@@ -13,7 +13,7 @@ type family struct {
 	// Package and Out are the Go package and the file written, relative to
 	// the module root. The package has the hand-written part of the
 	// contracts (uamethod/method.go: Method, the argument checks and the
-	// call).
+	// call; for another namespace pack, gds/gdsmethod/pack.go).
 	Package, Out string
 	// Types are the BrowseNames of the ObjectTypes. The Methods of a type
 	// are its own HasComponent Methods, not those of its supertypes.

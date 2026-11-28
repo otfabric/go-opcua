@@ -32,12 +32,7 @@ type DirectoryTypeFindApplicationsInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *DirectoryTypeFindApplicationsInput) Pack() []*ua.Variant {
-	args, err := DirectoryTypeFindApplications.PackArguments(false, x.ApplicationURI)
-	if err != nil {
-		// The fields have the Go types of the declared arguments.
-		panic(err)
-	}
-	return args
+	return pack(DirectoryTypeFindApplications, false, x.ApplicationURI)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -62,12 +57,7 @@ type DirectoryTypeFindApplicationsOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *DirectoryTypeFindApplicationsOutput) Pack() []*ua.Variant {
-	args, err := DirectoryTypeFindApplications.PackArguments(true, x.Applications)
-	if err != nil {
-		// The fields have the Go types of the declared arguments.
-		panic(err)
-	}
-	return args
+	return pack(DirectoryTypeFindApplications, true, x.Applications)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
@@ -126,12 +116,7 @@ type DirectoryTypeRegisterApplicationInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *DirectoryTypeRegisterApplicationInput) Pack() []*ua.Variant {
-	args, err := DirectoryTypeRegisterApplication.PackArguments(false, x.Application)
-	if err != nil {
-		// The fields have the Go types of the declared arguments.
-		panic(err)
-	}
-	return args
+	return pack(DirectoryTypeRegisterApplication, false, x.Application)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -154,12 +139,7 @@ type DirectoryTypeRegisterApplicationOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *DirectoryTypeRegisterApplicationOutput) Pack() []*ua.Variant {
-	args, err := DirectoryTypeRegisterApplication.PackArguments(true, x.ApplicationID)
-	if err != nil {
-		// The fields have the Go types of the declared arguments.
-		panic(err)
-	}
-	return args
+	return pack(DirectoryTypeRegisterApplication, true, x.ApplicationID)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
@@ -216,12 +196,7 @@ type DirectoryTypeUpdateApplicationInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *DirectoryTypeUpdateApplicationInput) Pack() []*ua.Variant {
-	args, err := DirectoryTypeUpdateApplication.PackArguments(false, x.Application)
-	if err != nil {
-		// The fields have the Go types of the declared arguments.
-		panic(err)
-	}
-	return args
+	return pack(DirectoryTypeUpdateApplication, false, x.Application)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -272,12 +247,7 @@ type DirectoryTypeUnregisterApplicationInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *DirectoryTypeUnregisterApplicationInput) Pack() []*ua.Variant {
-	args, err := DirectoryTypeUnregisterApplication.PackArguments(false, x.ApplicationID)
-	if err != nil {
-		// The fields have the Go types of the declared arguments.
-		panic(err)
-	}
-	return args
+	return pack(DirectoryTypeUnregisterApplication, false, x.ApplicationID)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -330,12 +300,7 @@ type DirectoryTypeGetApplicationInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *DirectoryTypeGetApplicationInput) Pack() []*ua.Variant {
-	args, err := DirectoryTypeGetApplication.PackArguments(false, x.ApplicationID)
-	if err != nil {
-		// The fields have the Go types of the declared arguments.
-		panic(err)
-	}
-	return args
+	return pack(DirectoryTypeGetApplication, false, x.ApplicationID)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -360,12 +325,7 @@ type DirectoryTypeGetApplicationOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *DirectoryTypeGetApplicationOutput) Pack() []*ua.Variant {
-	args, err := DirectoryTypeGetApplication.PackArguments(true, x.Application)
-	if err != nil {
-		// The fields have the Go types of the declared arguments.
-		panic(err)
-	}
-	return args
+	return pack(DirectoryTypeGetApplication, true, x.Application)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
@@ -448,12 +408,7 @@ type DirectoryTypeQueryApplicationsInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *DirectoryTypeQueryApplicationsInput) Pack() []*ua.Variant {
-	args, err := DirectoryTypeQueryApplications.PackArguments(false, x.StartingRecordID, x.MaxRecordsToReturn, x.ApplicationName, x.ApplicationURI, x.ApplicationType, x.ProductURI, x.Capabilities)
-	if err != nil {
-		// The fields have the Go types of the declared arguments.
-		panic(err)
-	}
-	return args
+	return pack(DirectoryTypeQueryApplications, false, x.StartingRecordID, x.MaxRecordsToReturn, x.ApplicationName, x.ApplicationURI, x.ApplicationType, x.ProductURI, x.Capabilities)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -482,12 +437,7 @@ type DirectoryTypeQueryApplicationsOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *DirectoryTypeQueryApplicationsOutput) Pack() []*ua.Variant {
-	args, err := DirectoryTypeQueryApplications.PackArguments(true, x.LastCounterResetTime, x.NextRecordID, x.Applications)
-	if err != nil {
-		// The fields have the Go types of the declared arguments.
-		panic(err)
-	}
-	return args
+	return pack(DirectoryTypeQueryApplications, true, x.LastCounterResetTime, x.NextRecordID, x.Applications)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
@@ -565,12 +515,7 @@ type DirectoryTypeQueryServersInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *DirectoryTypeQueryServersInput) Pack() []*ua.Variant {
-	args, err := DirectoryTypeQueryServers.PackArguments(false, x.StartingRecordID, x.MaxRecordsToReturn, x.ApplicationName, x.ApplicationURI, x.ProductURI, x.ServerCapabilities)
-	if err != nil {
-		// The fields have the Go types of the declared arguments.
-		panic(err)
-	}
-	return args
+	return pack(DirectoryTypeQueryServers, false, x.StartingRecordID, x.MaxRecordsToReturn, x.ApplicationName, x.ApplicationURI, x.ProductURI, x.ServerCapabilities)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -596,12 +541,7 @@ type DirectoryTypeQueryServersOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *DirectoryTypeQueryServersOutput) Pack() []*ua.Variant {
-	args, err := DirectoryTypeQueryServers.PackArguments(true, x.LastCounterResetTime, x.Servers)
-	if err != nil {
-		// The fields have the Go types of the declared arguments.
-		panic(err)
-	}
-	return args
+	return pack(DirectoryTypeQueryServers, true, x.LastCounterResetTime, x.Servers)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
@@ -670,12 +610,7 @@ type CertificateDirectoryTypeStartSigningRequestInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *CertificateDirectoryTypeStartSigningRequestInput) Pack() []*ua.Variant {
-	args, err := CertificateDirectoryTypeStartSigningRequest.PackArguments(false, x.ApplicationID, x.CertificateGroupID, x.CertificateTypeID, x.CertificateRequest)
-	if err != nil {
-		// The fields have the Go types of the declared arguments.
-		panic(err)
-	}
-	return args
+	return pack(CertificateDirectoryTypeStartSigningRequest, false, x.ApplicationID, x.CertificateGroupID, x.CertificateTypeID, x.CertificateRequest)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -698,12 +633,7 @@ type CertificateDirectoryTypeStartSigningRequestOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *CertificateDirectoryTypeStartSigningRequestOutput) Pack() []*ua.Variant {
-	args, err := CertificateDirectoryTypeStartSigningRequest.PackArguments(true, x.RequestID)
-	if err != nil {
-		// The fields have the Go types of the declared arguments.
-		panic(err)
-	}
-	return args
+	return pack(CertificateDirectoryTypeStartSigningRequest, true, x.RequestID)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
@@ -784,12 +714,7 @@ type CertificateDirectoryTypeStartNewKeyPairRequestInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *CertificateDirectoryTypeStartNewKeyPairRequestInput) Pack() []*ua.Variant {
-	args, err := CertificateDirectoryTypeStartNewKeyPairRequest.PackArguments(false, x.ApplicationID, x.CertificateGroupID, x.CertificateTypeID, x.SubjectName, x.DomainNames, x.PrivateKeyFormat, x.PrivateKeyPassword)
-	if err != nil {
-		// The fields have the Go types of the declared arguments.
-		panic(err)
-	}
-	return args
+	return pack(CertificateDirectoryTypeStartNewKeyPairRequest, false, x.ApplicationID, x.CertificateGroupID, x.CertificateTypeID, x.SubjectName, x.DomainNames, x.PrivateKeyFormat, x.PrivateKeyPassword)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -812,12 +737,7 @@ type CertificateDirectoryTypeStartNewKeyPairRequestOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *CertificateDirectoryTypeStartNewKeyPairRequestOutput) Pack() []*ua.Variant {
-	args, err := CertificateDirectoryTypeStartNewKeyPairRequest.PackArguments(true, x.RequestID)
-	if err != nil {
-		// The fields have the Go types of the declared arguments.
-		panic(err)
-	}
-	return args
+	return pack(CertificateDirectoryTypeStartNewKeyPairRequest, true, x.RequestID)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
@@ -880,12 +800,7 @@ type CertificateDirectoryTypeFinishRequestInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *CertificateDirectoryTypeFinishRequestInput) Pack() []*ua.Variant {
-	args, err := CertificateDirectoryTypeFinishRequest.PackArguments(false, x.ApplicationID, x.RequestID)
-	if err != nil {
-		// The fields have the Go types of the declared arguments.
-		panic(err)
-	}
-	return args
+	return pack(CertificateDirectoryTypeFinishRequest, false, x.ApplicationID, x.RequestID)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -914,12 +829,7 @@ type CertificateDirectoryTypeFinishRequestOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *CertificateDirectoryTypeFinishRequestOutput) Pack() []*ua.Variant {
-	args, err := CertificateDirectoryTypeFinishRequest.PackArguments(true, x.Certificate, x.PrivateKey, x.IssuerCertificates)
-	if err != nil {
-		// The fields have the Go types of the declared arguments.
-		panic(err)
-	}
-	return args
+	return pack(CertificateDirectoryTypeFinishRequest, true, x.Certificate, x.PrivateKey, x.IssuerCertificates)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
@@ -978,12 +888,7 @@ type CertificateDirectoryTypeRevokeCertificateInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *CertificateDirectoryTypeRevokeCertificateInput) Pack() []*ua.Variant {
-	args, err := CertificateDirectoryTypeRevokeCertificate.PackArguments(false, x.ApplicationID, x.Certificate)
-	if err != nil {
-		// The fields have the Go types of the declared arguments.
-		panic(err)
-	}
-	return args
+	return pack(CertificateDirectoryTypeRevokeCertificate, false, x.ApplicationID, x.Certificate)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -1036,12 +941,7 @@ type CertificateDirectoryTypeGetCertificateGroupsInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *CertificateDirectoryTypeGetCertificateGroupsInput) Pack() []*ua.Variant {
-	args, err := CertificateDirectoryTypeGetCertificateGroups.PackArguments(false, x.ApplicationID)
-	if err != nil {
-		// The fields have the Go types of the declared arguments.
-		panic(err)
-	}
-	return args
+	return pack(CertificateDirectoryTypeGetCertificateGroups, false, x.ApplicationID)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -1064,12 +964,7 @@ type CertificateDirectoryTypeGetCertificateGroupsOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *CertificateDirectoryTypeGetCertificateGroupsOutput) Pack() []*ua.Variant {
-	args, err := CertificateDirectoryTypeGetCertificateGroups.PackArguments(true, x.CertificateGroupIDs)
-	if err != nil {
-		// The fields have the Go types of the declared arguments.
-		panic(err)
-	}
-	return args
+	return pack(CertificateDirectoryTypeGetCertificateGroups, true, x.CertificateGroupIDs)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
@@ -1131,12 +1026,7 @@ type CertificateDirectoryTypeGetCertificatesInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *CertificateDirectoryTypeGetCertificatesInput) Pack() []*ua.Variant {
-	args, err := CertificateDirectoryTypeGetCertificates.PackArguments(false, x.ApplicationID, x.CertificateGroupID)
-	if err != nil {
-		// The fields have the Go types of the declared arguments.
-		panic(err)
-	}
-	return args
+	return pack(CertificateDirectoryTypeGetCertificates, false, x.ApplicationID, x.CertificateGroupID)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -1162,12 +1052,7 @@ type CertificateDirectoryTypeGetCertificatesOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *CertificateDirectoryTypeGetCertificatesOutput) Pack() []*ua.Variant {
-	args, err := CertificateDirectoryTypeGetCertificates.PackArguments(true, x.CertificateTypeIDs, x.Certificates)
-	if err != nil {
-		// The fields have the Go types of the declared arguments.
-		panic(err)
-	}
-	return args
+	return pack(CertificateDirectoryTypeGetCertificates, true, x.CertificateTypeIDs, x.Certificates)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
@@ -1228,12 +1113,7 @@ type CertificateDirectoryTypeGetTrustListInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *CertificateDirectoryTypeGetTrustListInput) Pack() []*ua.Variant {
-	args, err := CertificateDirectoryTypeGetTrustList.PackArguments(false, x.ApplicationID, x.CertificateGroupID)
-	if err != nil {
-		// The fields have the Go types of the declared arguments.
-		panic(err)
-	}
-	return args
+	return pack(CertificateDirectoryTypeGetTrustList, false, x.ApplicationID, x.CertificateGroupID)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -1256,12 +1136,7 @@ type CertificateDirectoryTypeGetTrustListOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *CertificateDirectoryTypeGetTrustListOutput) Pack() []*ua.Variant {
-	args, err := CertificateDirectoryTypeGetTrustList.PackArguments(true, x.TrustListID)
-	if err != nil {
-		// The fields have the Go types of the declared arguments.
-		panic(err)
-	}
-	return args
+	return pack(CertificateDirectoryTypeGetTrustList, true, x.TrustListID)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
@@ -1326,12 +1201,7 @@ type CertificateDirectoryTypeGetCertificateStatusInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *CertificateDirectoryTypeGetCertificateStatusInput) Pack() []*ua.Variant {
-	args, err := CertificateDirectoryTypeGetCertificateStatus.PackArguments(false, x.ApplicationID, x.CertificateGroupID, x.CertificateTypeID)
-	if err != nil {
-		// The fields have the Go types of the declared arguments.
-		panic(err)
-	}
-	return args
+	return pack(CertificateDirectoryTypeGetCertificateStatus, false, x.ApplicationID, x.CertificateGroupID, x.CertificateTypeID)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -1354,12 +1224,7 @@ type CertificateDirectoryTypeGetCertificateStatusOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *CertificateDirectoryTypeGetCertificateStatusOutput) Pack() []*ua.Variant {
-	args, err := CertificateDirectoryTypeGetCertificateStatus.PackArguments(true, x.UpdateRequired)
-	if err != nil {
-		// The fields have the Go types of the declared arguments.
-		panic(err)
-	}
-	return args
+	return pack(CertificateDirectoryTypeGetCertificateStatus, true, x.UpdateRequired)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
@@ -1417,12 +1282,7 @@ type CertificateDirectoryTypeCheckRevocationStatusInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *CertificateDirectoryTypeCheckRevocationStatusInput) Pack() []*ua.Variant {
-	args, err := CertificateDirectoryTypeCheckRevocationStatus.PackArguments(false, x.Certificate)
-	if err != nil {
-		// The fields have the Go types of the declared arguments.
-		panic(err)
-	}
-	return args
+	return pack(CertificateDirectoryTypeCheckRevocationStatus, false, x.Certificate)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -1448,12 +1308,7 @@ type CertificateDirectoryTypeCheckRevocationStatusOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *CertificateDirectoryTypeCheckRevocationStatusOutput) Pack() []*ua.Variant {
-	args, err := CertificateDirectoryTypeCheckRevocationStatus.PackArguments(true, x.CertificateStatus, x.ValidityTime)
-	if err != nil {
-		// The fields have the Go types of the declared arguments.
-		panic(err)
-	}
-	return args
+	return pack(CertificateDirectoryTypeCheckRevocationStatus, true, x.CertificateStatus, x.ValidityTime)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
