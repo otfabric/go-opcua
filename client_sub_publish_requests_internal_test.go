@@ -3,7 +3,9 @@
 package opcua
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"sync"
 	"testing"
 	"time"
@@ -92,6 +94,30 @@ func TestPublish_TooManyPublishRequestsLowersLimit(t *testing.T) {
 	require.NotNil(t, l)
 	require.Same(t, session, l.session)
 	require.Equal(t, 2, l.limit)
+}
+
+// TestPublish_DeletesOrphanSubscription: a Publish response for a
+// subscription the client does not know, after a CreateSubscription request
+// was lost, makes the publish loop delete that subscription; the delete
+// fails here without a connection, so the lost request stays counted.
+func TestPublish_DeletesOrphanSubscription(t *testing.T) {
+	var logs bytes.Buffer
+	c, err := NewClient("opc.tcp://example.com:4840", InsecureNoSecurity(),
+		WithLogger(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))))
+	require.NoError(t, err)
+	c.setSession(&Session{})
+	c.subCreatesLost.Store(1)
+	hook := func(context.Context, *Client, []*ua.SubscriptionAcknowledgement) (*ua.PublishResponse, error) {
+		return &ua.PublishResponse{SubscriptionID: 9, Results: []ua.StatusCode{},
+			NotificationMessage: &ua.NotificationMessage{SequenceNumber: 1}}, nil
+	}
+	prev := publishRequestFn.Swap(&hook)
+	cleanup.Register(t, func() { publishRequestFn.Store(prev) })
+
+	require.NoError(t, c.publish(context.Background()))
+	require.Contains(t, logs.String(), "publish: deleting unknown subscription failed")
+	require.Contains(t, logs.String(), "sub_id=9")
+	require.Equal(t, int32(1), c.subCreatesLost.Load())
 }
 
 // TestMonitorSubscriptions_Outstanding: the publish loop keeps
