@@ -21,6 +21,7 @@ import (
 	"github.com/otfabric/go-opcua/internal/testutil/testpki"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uamethod"
 	"github.com/otfabric/go-opcua/uapolicy"
 )
 
@@ -430,6 +431,65 @@ func TestPull_MisbehavingGDS(t *testing.T) {
 	})
 	_, err = pc.FinishRequest(ctx, nil, nil)
 	require.Error(t, err)
+}
+
+// TestPull_Outputs checks the outputs against the contracts of OPC
+// 10000-12 §6.5 and §7.9: null Variants are empty results, a null
+// structure and an output of another ValueRank are errors.
+func TestPull_Outputs(t *testing.T) {
+	t.Parallel()
+	ctx := ctxOf(t)
+	null := ua.NewExtensionObject(nil)
+	nulls := func(n int) pullHandler {
+		return func([]*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+			res := make([]*ua.Variant, n)
+			for i := range res {
+				res[i] = &ua.Variant{}
+			}
+			return res, ua.StatusOK
+		}
+	}
+	pc := fakeGDS(t, map[uint32]pullHandler{
+		gdsid.DirectoryRegisterApplication:   nulls(1),
+		gdsid.DirectoryFindApplications:      nulls(1),
+		gdsid.DirectoryGetApplication:        outs(null),
+		gdsid.DirectoryQueryApplications:     outs(time.Time{}, uint32(3), []*ua.ExtensionObject{null}),
+		gdsid.DirectoryQueryServers:          nulls(2),
+		gdsid.DirectoryGetCertificates:       nulls(2),
+		gdsid.DirectoryCheckRevocationStatus: nulls(2),
+		gdsid.DirectoryGetCertificateStatus:  nulls(1),
+		gdsid.DirectoryGetCertificateGroups:  outs([]*ua.NodeID{ua.NewNumericNodeID(0, 1)}, uint32(1)),
+	})
+	appID, err := pc.RegisterApplication(ctx, serverRecord("urn:x"))
+	require.NoError(t, err)
+	require.Nil(t, appID)
+	rs, err := pc.FindApplications(ctx, "urn:x")
+	require.NoError(t, err)
+	require.Empty(t, rs)
+	_, err = pc.GetApplication(ctx, nil)
+	require.ErrorContains(t, err, "GetApplication")
+	_, err = pc.QueryApplications(ctx, nil)
+	require.ErrorContains(t, err, "returned a null")
+	srvs, err := pc.QueryServers(ctx, nil)
+	require.NoError(t, err)
+	require.NotNil(t, srvs.Servers)
+	require.Empty(t, srvs.Servers)
+	types, certs, err := pc.GetCertificates(ctx, nil, nil)
+	require.NoError(t, err)
+	require.Nil(t, types)
+	require.Nil(t, certs)
+	st, until, err := pc.CheckRevocationStatus(ctx, nil)
+	require.NoError(t, err)
+	require.Equal(t, ua.StatusOK, st)
+	require.True(t, until.IsZero())
+	// UpdateRequired is a Boolean: null is not one.
+	_, err = pc.GetCertificateStatus(ctx, nil, nil, nil)
+	require.ErrorIs(t, err, ua.StatusBadTypeMismatch)
+	// More outputs than declared (OPC 10000-4 §5.12.2.2).
+	_, err = pc.GetCertificateGroups(ctx, nil)
+	var ae *uamethod.ArgumentError
+	require.ErrorAs(t, err, &ae)
+	require.True(t, ae.Output)
 }
 
 func TestNewCertificateRequest(t *testing.T) {

@@ -164,7 +164,7 @@ type ApplicationQuery struct {
 }
 ```
 
-ApplicationQuery is the filter of QueryApplications (Part 12 §6.6.10). The names and URIs are patterns of the Like operator; empty matches everything.
+ApplicationQuery is the filter of QueryApplications (OPC 10000-12 §6.5.10). The names and URIs are patterns of the Like operator; empty matches everything.
 
 ### type ApplicationQueryResult
 
@@ -538,7 +538,7 @@ type NewKeyPairRequest struct {
 }
 ```
 
-NewKeyPairRequest is the input of StartNewKeyPairRequest (Part 12 §7.9.5).
+NewKeyPairRequest is the input of StartNewKeyPairRequest (OPC 10000-12 §7.9.4).
 
 ### type Properties
 
@@ -582,7 +582,7 @@ NewPullClient returns a PullClient that uses the session of c.
 func (p *PullClient) CheckRevocationStatus(ctx context.Context, cert []byte) (status ua.StatusCode, validUntil time.Time, err error)
 ```
 
-CheckRevocationStatus asks the GDS whether a certificate is valid (Part 12 §7.9.14): status is Good or why it is not (for example Bad\_CertificateRevoked); validUntil is when to ask again.
+CheckRevocationStatus asks the GDS whether a certificate is valid (OPC 10000-12 §7.9.11): status is Good or why it is not (for example Bad\_CertificateRevoked); validUntil is when to ask again.
 
 #### func (PullClient) DefaultApplicationGroup
 
@@ -606,7 +606,7 @@ Enroll obtains an application instance certificate from the GDS: it finds or reg
 func (p *PullClient) FindApplications(ctx context.Context, applicationURI string) ([]*ApplicationRecord, error)
 ```
 
-FindApplications returns the records with the ApplicationUri (Part 12 §6.6.4).
+FindApplications returns the records with the ApplicationUri (OPC 10000-12 §6.5.4).
 
 #### func (PullClient) FinishRequest
 
@@ -614,7 +614,7 @@ FindApplications returns the records with the ApplicationUri (Part 12 §6.6.4).
 func (p *PullClient) FinishRequest(ctx context.Context, applicationID, requestID *ua.NodeID) (*IssuedCertificate, error)
 ```
 
-FinishRequest completes a certificate request (Part 12 §7.9.6). While the request waits for approval the error is Bad\_NothingToDo (errors.Is(err, ua.StatusBadNothingToDo)); a rejected request fails with Bad\_RequestNotAllowed.
+FinishRequest completes a certificate request (OPC 10000-12 §7.9.5). While the request waits for approval the error is Bad\_NothingToDo (errors.Is(err, ua.StatusBadNothingToDo)); a rejected request fails with Bad\_RequestNotAllowed.
 
 #### func (PullClient) GetApplication
 
@@ -622,7 +622,7 @@ FinishRequest completes a certificate request (Part 12 §7.9.6). While the reque
 func (p *PullClient) GetApplication(ctx context.Context, applicationID *ua.NodeID) (*ApplicationRecord, error)
 ```
 
-GetApplication returns the record of an application (Part 12 §6.6.8).
+GetApplication returns the record of an application (OPC 10000-12 §6.5.9).
 
 #### func (PullClient) GetCertificateGroups
 
@@ -630,7 +630,7 @@ GetApplication returns the record of an application (Part 12 §6.6.8).
 func (p *PullClient) GetCertificateGroups(ctx context.Context, applicationID *ua.NodeID) ([]*ua.NodeID, error)
 ```
 
-GetCertificateGroups returns the certificate groups of the application (Part 12 §7.9.10).
+GetCertificateGroups returns the certificate groups of the application (OPC 10000-12 §7.9.7).
 
 #### func (PullClient) GetCertificateStatus
 
@@ -638,7 +638,7 @@ GetCertificateGroups returns the certificate groups of the application (Part 12 
 func (p *PullClient) GetCertificateStatus(ctx context.Context, applicationID, group, certificateType *ua.NodeID) (bool, error)
 ```
 
-GetCertificateStatus reports whether the application should ask for a new certificate of the type (nil: any type of the group) in the group (nil: the DefaultApplicationGroup) (Part 12 §7.9.13).
+GetCertificateStatus reports whether the application should ask for a new certificate of the type (nil: any type of the group) in the group (nil: the DefaultApplicationGroup) (OPC 10000-12 §7.9.10).
 
 #### func (PullClient) GetCertificates
 
@@ -646,7 +646,7 @@ GetCertificateStatus reports whether the application should ask for a new certif
 func (p *PullClient) GetCertificates(ctx context.Context, applicationID, group *ua.NodeID) (types []*ua.NodeID, certs [][]byte, err error)
 ```
 
-GetCertificates returns the certificates the GDS issued to the application in the group (nil: all groups) with their types (Part 12 §7.9.11).
+GetCertificates returns the certificates the GDS issued to the application in the group (nil: all groups) with their types (OPC 10000-12 §7.9.8).
 
 #### func (PullClient) GetTrustList
 
@@ -654,7 +654,7 @@ GetCertificates returns the certificates the GDS issued to the application in th
 func (p *PullClient) GetTrustList(ctx context.Context, applicationID, group *ua.NodeID) (*ua.NodeID, error)
 ```
 
-GetTrustList returns the NodeId of the TrustList object of the group (nil: the DefaultApplicationGroup) for the application (Part 12 §7.9.12).
+GetTrustList returns the NodeId of the TrustList object of the group (nil: the DefaultApplicationGroup) for the application (OPC 10000-12 §7.9.9).
 
 #### func (PullClient) Namespace
 
@@ -670,7 +670,7 @@ Namespace returns the index of the GDS namespace on the server.
 func (p *PullClient) QueryApplications(ctx context.Context, q *ApplicationQuery) (*ApplicationQueryResult, error)
 ```
 
-QueryApplications returns the registered applications that match the query (Part 12 §6.6.10).
+QueryApplications returns the registered applications that match the query (OPC 10000-12 §6.5.10).
 
 #### func (PullClient) QueryServers
 
@@ -678,7 +678,7 @@ QueryApplications returns the registered applications that match the query (Part
 func (p *PullClient) QueryServers(ctx context.Context, q *ServerQuery) (*ServerQueryResult, error)
 ```
 
-QueryServers returns the discovery URLs of the registered servers that match the query, one record each (Part 12 §6.6.9).
+QueryServers returns the discovery URLs of the registered servers that match the query, one record each (OPC 10000-12 §6.5.11).
 
 #### func (PullClient) ReadTrustList
 
@@ -694,7 +694,7 @@ ReadTrustList reads the trust list of the group (nil: the DefaultApplicationGrou
 func (p *PullClient) RegisterApplication(ctx context.Context, r *ApplicationRecord) (*ua.NodeID, error)
 ```
 
-RegisterApplication registers an application (Part 12 §6.6.5; the DiscoveryAdmin role) and returns its ApplicationId.
+RegisterApplication registers an application (OPC 10000-12 §6.5.6; the DiscoveryAdmin role) and returns its ApplicationId.
 
 #### func (PullClient) RevokeCertificate
 
@@ -702,7 +702,7 @@ RegisterApplication registers an application (Part 12 §6.6.5; the DiscoveryAdmi
 func (p *PullClient) RevokeCertificate(ctx context.Context, applicationID *ua.NodeID, cert []byte) error
 ```
 
-RevokeCertificate revokes a certificate the GDS issued to the application (Part 12 §7.9.9; the CertificateAuthorityAdmin role).
+RevokeCertificate revokes a certificate the GDS issued to the application (OPC 10000-12 §7.9.6; the CertificateAuthorityAdmin role).
 
 #### func (PullClient) StartNewKeyPairRequest
 
@@ -710,7 +710,7 @@ RevokeCertificate revokes a certificate the GDS issued to the application (Part 
 func (p *PullClient) StartNewKeyPairRequest(ctx context.Context, applicationID *ua.NodeID, r *NewKeyPairRequest) (*ua.NodeID, error)
 ```
 
-StartNewKeyPairRequest asks the GDS to generate a key pair and a certificate for the application (Part 12 §7.9.5). It returns the RequestId for FinishRequest.
+StartNewKeyPairRequest asks the GDS to generate a key pair and a certificate for the application (OPC 10000-12 §7.9.4). It returns the RequestId for FinishRequest.
 
 #### func (PullClient) StartSigningRequest
 
@@ -718,7 +718,7 @@ StartNewKeyPairRequest asks the GDS to generate a key pair and a certificate for
 func (p *PullClient) StartSigningRequest(ctx context.Context, applicationID, group, certificateType *ua.NodeID, csr []byte) (*ua.NodeID, error)
 ```
 
-StartSigningRequest asks the GDS to sign a PKCS #10 request (Part 12 §7.9.4) of the application for a certificate of the group (nil: the DefaultApplicationGroup of the GDS) and type (nil: the first type of the group). It returns the RequestId for FinishRequest.
+StartSigningRequest asks the GDS to sign a PKCS #10 request (OPC 10000-12 §7.9.3) of the application for a certificate of the group (nil: the DefaultApplicationGroup of the GDS) and type (nil: the first type of the group). It returns the RequestId for FinishRequest.
 
 #### func (PullClient) UnregisterApplication
 
@@ -726,7 +726,7 @@ StartSigningRequest asks the GDS to sign a PKCS #10 request (Part 12 §7.9.4) of
 func (p *PullClient) UnregisterApplication(ctx context.Context, applicationID *ua.NodeID) error
 ```
 
-UnregisterApplication removes an application (Part 12 §6.6.7); the GDS revokes the certificates it issued to it.
+UnregisterApplication removes an application (OPC 10000-12 §6.5.8); the GDS revokes the certificates it issued to it.
 
 #### func (PullClient) UpdateApplication
 
@@ -734,7 +734,7 @@ UnregisterApplication removes an application (Part 12 §6.6.7); the GDS revokes 
 func (p *PullClient) UpdateApplication(ctx context.Context, r *ApplicationRecord) error
 ```
 
-UpdateApplication replaces the record with r.ApplicationID (Part 12 §6.6.6).
+UpdateApplication replaces the record with r.ApplicationID (OPC 10000-12 §6.5.7).
 
 #### func (PullClient) WaitForCertificate
 
@@ -783,7 +783,7 @@ type ServerQuery struct {
 }
 ```
 
-ServerQuery is the filter of QueryServers (Part 12 §6.6.9).
+ServerQuery is the filter of QueryServers (OPC 10000-12 §6.5.11).
 
 ### type ServerQueryResult
 

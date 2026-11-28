@@ -12,6 +12,8 @@ For each Method there is a [Method](#type-method) value with the NodeIds of the 
 
 The Methods of FileType and FileDirectoryType (OPC 10000-20 §4.2, §4.3) are the first: the server package serves files with them (server.FileObject) and package filetransfer is the client. The TrustListType and ServerConfigurationType (OPC 10000-12 §7.8.2, §7.10), PubSubConfigurationType, PubSubKeyServiceType, SecurityGroupFolderType and PublishSubscribeType (OPC 10000-14 §9.1.3.7, §8.3, §8.5, §9.1.3) Methods of the server and of packages gds, pubsub/remote, pubsub/sks and uafx/fxcm use them too; those of PubSubKeyPushTargetType and PubSubKeyPushTargetFolderType (§8.6, §8.7) are contracts only.
 
+The contracts of Methods of another namespace are generated into a package of that namespace (gds/gdsmethod for the GDS DirectoryType and CertificateDirectoryType, OPC 10000-12 §6.5 and §7.9) with [NewMethod](#func-newmethod), [Method.PackArguments](#func-method-packarguments) and [Method.UnpackArguments](#func-method-unpackarguments); a DataType of that namespace is named by its namespace URI ([Argument](#type-argument)), and [Method.ArgumentsIn](#func-method-argumentsin) gives the Argument structures with the namespace index of a server.
+
 ## Functions
 
 ### func StatusOf
@@ -23,6 +25,30 @@ func StatusOf(err error) ua.StatusCode
 StatusOf returns the operation level status an error of Unpack stands for, so a Method handler can return it (OPC 10000-4 §5.12.2.2 and Table 61): Bad\_ArgumentsMissing or Bad\_TooManyArguments for the number of input arguments, Bad\_InvalidArgument for an input argument that "broke a constraint (e.g. wrong data type ...)", whose own Bad\_TypeMismatch (Table 62) is the Status of the \*ArgumentError; the Status of an \*ArgumentError of an output argument; Bad\_InvalidArgument for any other error. It returns StatusOK for nil.
 
 ## Types
+
+### type Argument
+
+```go
+type Argument struct {
+	Name string
+	// DataTypeNamespace is the URI of the namespace of the DataType, ""
+	// for namespace 0; it is "" or the Namespace of the Method. DataType is
+	// the numeric identifier of the DataType in it.
+	DataTypeNamespace string
+	DataType          uint32
+	// ValueRank is that of Part 3 §5.6.2: -1 a scalar, 1 an array of one
+	// dimension, and so on.
+	ValueRank int32
+	// BuiltinType is the built-in type of the values (a subtype of a
+	// built-in type is encoded as it, an Enumeration as an Int32 and a
+	// Structure as an ExtensionObject); 0 takes any built-in type
+	// (BaseDataType).
+	BuiltinType ua.TypeID
+	Description string
+}
+```
+
+Argument is a declared argument of a contract that NewMethod makes: the Argument DataType of Part 3 §8.6, with the built-in type its values are encoded as (Part 6 §5.1.2).
 
 ### type ArgumentError
 
@@ -128,6 +154,22 @@ type Method struct {
 
 Method is the contract of a Method declaration: its BrowseName, the ObjectType it is a component of, and its arguments (Part 3 §5.7.1, the Argument DataType of §8.6).
 
+#### func NewMethod
+
+```go
+func NewMethod(m Method, in, out []Argument) *Method
+```
+
+NewMethod returns the contract m with the input arguments in and the output arguments out, in the order of their declaration. The Methods of namespace 0 are in this package; NewMethod makes those of other models: cmd/methods generates the contracts of the GDS namespace of OPC 10000-12 with it (package gds/gdsmethod), whose Input and Output types pack and unpack their fields with PackArguments and UnpackArguments.
+
+#### func (Method) ArgumentsIn
+
+```go
+func (m *Method) ArgumentsIn(ns uint16) (in, out []*ua.Argument)
+```
+
+ArgumentsIn returns the values of the InputArguments and OutputArguments Properties, as InputArguments and OutputArguments do, with the namespace index ns for the DataTypes outside namespace 0 (those of Namespace).
+
 #### func (Method) Call
 
 ```go
@@ -142,7 +184,7 @@ Call calls m on the Object obj with the input arguments in, and returns the outp
 func (m *Method) InputArguments() []*ua.Argument
 ```
 
-InputArguments returns the value of the InputArguments Property of the declaration, nil when the Method has no input arguments. The slice and the Arguments are new on each call.
+InputArguments returns the value of the InputArguments Property of the declaration, nil when the Method has no input arguments. The slice and the Arguments are new on each call. A DataType of the namespace of a Method outside namespace 0 has the namespace index 0 here, as NodeID(0) has: ArgumentsIn gives it the index of a server.
 
 #### func (Method) NodeID
 
@@ -168,6 +210,14 @@ func (m *Method) OutputArguments() []*ua.Argument
 
 OutputArguments returns the value of the OutputArguments Property of the declaration, nil when the Method has no output arguments.
 
+#### func (Method) PackArguments
+
+```go
+func (m *Method) PackArguments(output bool, values ...any) ([]*ua.Variant, error)
+```
+
+PackArguments returns the input arguments (the output arguments if output) with the values, one per declared argument in their order, as the Pack of a generated contract makes them: a value of the Go type of its built-in type (see UnpackArguments) is its Variant; a nil \*ua.NodeID is the null NodeId (Part 3 §8.2.4), in an array too, a nil \*ua.LocalizedText the null LocalizedText and a nil \*ua.ExtensionObject the null ExtensionObject. For an argument of a Structure DataType a pointer to a structure (or a slice of them) is the ExtensionObject whose body it is, the null ExtensionObject for a nil one. A \*ua.Variant is that Variant, and nil or a nil \*ua.Variant the null Variant. An error is an \*ArgumentError: for the number of values (Bad\_ArgumentsMissing, Bad\_TooManyArguments), or for a value that has no Variant or whose Variant is not of the declared built-in type and ValueRank (Bad\_TypeMismatch).
+
 #### func (Method) String
 
 ```go
@@ -175,3 +225,11 @@ func (m *Method) String() string
 ```
 
 String returns "ObjectType.Name".
+
+#### func (Method) UnpackArguments
+
+```go
+func (m *Method) UnpackArguments(output bool, args []*ua.Variant, dst ...any) error
+```
+
+UnpackArguments sets the variables that dst points to from the input arguments args of a call (the output arguments if output), with the checks of the Unpack of a generated contract: the number of arguments, then the built-in type and the ValueRank of each, then the Go type of its value. dst has a pointer per declared argument, in their order, to a variable of the Go type package ua decodes the built-in type as (string, uint32, time.Time, \[]byte, \*ua.NodeID, ua.StatusCode, \[]string, ...). A \*ua.Variant takes the Variant as it is. For an argument of a Structure DataType a pointer to its Go type (a slice of them for an array) takes the body of the ExtensionObject, nil for a null ExtensionObject, and a \*ua.ExtensionObject the ExtensionObject itself. An error of the arguments is an \*ArgumentError, and the variables are unchanged then; dst of another length, or with an element that is not a non-nil pointer, is an error that is not.
