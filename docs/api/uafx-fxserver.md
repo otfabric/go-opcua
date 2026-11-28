@@ -378,6 +378,9 @@ type ConnectionOptions struct {
 	// failCapabilities, set by tests, makes setSupportsPersistence fail
 	// with it.
 
+	// failListEncode, set by tests, makes the encoding of a stored value in
+	// ListStoredVariables fail with it.
+
 	// Logger logs what the connections do; nil is slog.Default().
 	Logger *slog.Logger
 
