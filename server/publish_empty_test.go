@@ -117,5 +117,7 @@ func TestReturnKeepAlive_NoChannel(t *testing.T) {
 	sub := NewSubscription()
 	sub.srv = srv.SubscriptionService
 	sub.Session = srv.sb.NewSession()
-	require.Error(t, sub.returnKeepAlive(PubReq{Req: &ua.PublishRequest{RequestHeader: &ua.RequestHeader{}}}, nil))
+	err := sub.returnKeepAlive(PubReq{Req: &ua.PublishRequest{RequestHeader: &ua.RequestHeader{}}}, nil)
+	require.Error(t, err)
+	sub.logKeepAlive(err) // and goes on
 }

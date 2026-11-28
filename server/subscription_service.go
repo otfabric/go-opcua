@@ -1046,6 +1046,16 @@ func (s *Subscription) returnKeepAlive(pubreq PubReq, ackResults []ua.StatusCode
 	return nil
 }
 
+// logKeepAlive logs the error of a keep-alive that could not be sent. The
+// connection of its request is gone. That does not end the subscription: the
+// client may come back and send new Publish requests until the lifetime
+// expires (Part 4 §5.13.1.1).
+func (s *Subscription) logKeepAlive(err error) {
+	if err != nil {
+		s.srv.srv.cfg.logger.Warn("problem sending keepalive", "sub_id", s.ID, "error", err)
+	}
+}
+
 // touchSession restarts the timeout of the owning session after a Publish
 // response was sent. A client whose only activity is waiting for Publish
 // responses issues its next request only after the keep-alive interval,
@@ -1186,15 +1196,7 @@ func (s *Subscription) run() {
 						if pubreq, ok := s.srv.srv.takePublishRequest(sess); ok {
 							keepaliveCounter = 0
 							lifetimeCounter = 0
-							err := s.keepalive(pubreq)
-							if err != nil {
-								// The connection of this request is gone. That does
-								// not end the subscription: the client may come
-								// back and send new Publish requests until the
-								// lifetime expires (Part 4 §5.13.1.1).
-								s.srv.srv.cfg.logger.Warn("problem sending keepalive", "sub_id", s.ID, "error", err)
-								continue
-							}
+							s.logKeepAlive(s.keepalive(pubreq))
 						}
 					}
 					continue // nothing to publish this interval
@@ -1304,9 +1306,7 @@ func (s *Subscription) run() {
 				// request gets a keep-alive (Part 4 §5.14.1.2, state table
 				// row 11), which carries the next sequence number and does
 				// not use it up (§5.14.1.1).
-				if err := s.returnKeepAlive(pubreq, ackResults); err != nil {
-					s.srv.srv.cfg.logger.Warn("problem sending keepalive", "sub_id", s.ID, "error", err)
-				}
+				s.logKeepAlive(s.returnKeepAlive(pubreq, ackResults))
 				continue
 			}
 
