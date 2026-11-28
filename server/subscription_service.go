@@ -1000,11 +1000,20 @@ func (s *Subscription) sessionChannel() (*session, *uasc.SecureChannel) {
 }
 
 func (s *Subscription) keepalive(pubreq PubReq) error {
+	if _, ch := s.sessionChannel(); ch == nil {
+		return fmt.Errorf("subscription %d has no channel", s.ID)
+	}
+	ackResults := s.srv.ackPublishAcknowledgements(s.srv.srv.session(pubreq.Req.RequestHeader), pubreq.Req.SubscriptionAcknowledgements)
+	return s.returnKeepAlive(pubreq, ackResults)
+}
+
+// returnKeepAlive answers pubreq, whose acknowledgements had the results
+// ackResults, with a keep-alive.
+func (s *Subscription) returnKeepAlive(pubreq PubReq, ackResults []ua.StatusCode) error {
 	_, ch := s.sessionChannel()
 	if ch == nil {
 		return fmt.Errorf("subscription %d has no channel", s.ID)
 	}
-	ackResults := s.srv.ackPublishAcknowledgements(s.srv.srv.session(pubreq.Req.RequestHeader), pubreq.Req.SubscriptionAcknowledgements)
 
 	// Keepalive: empty NotificationData, next sequence number (not consumed).
 	msg := ua.NotificationMessage{
@@ -1035,6 +1044,16 @@ func (s *Subscription) keepalive(pubreq PubReq) error {
 	}
 	s.touchSession()
 	return nil
+}
+
+// logKeepAlive logs the error of a keep-alive that could not be sent. The
+// connection of its request is gone. That does not end the subscription: the
+// client may come back and send new Publish requests until the lifetime
+// expires (Part 4 §5.13.1.1).
+func (s *Subscription) logKeepAlive(err error) {
+	if err != nil {
+		s.srv.srv.cfg.logger.Warn("problem sending keepalive", "sub_id", s.ID, "error", err)
+	}
 }
 
 // touchSession restarts the timeout of the owning session after a Publish
@@ -1116,9 +1135,11 @@ func (s *Subscription) run() {
 			return
 		}
 
-		// NotifyChannel wakes are ignored for payload; real samples live in
-		// per-monitored-item queues (Part 4 QueueSize / DiscardOldest).
-		pendingData := false
+		// NotifyChannel wakes are ignored: the samples live in
+		// per-monitored-item queues (Part 4 QueueSize / DiscardOldest), and
+		// those alone tell whether there is something to publish. A wake
+		// outlives its sample when the sample is published, or its item
+		// deleted, before the wake is read.
 		if unsent != nil && !s.retransmittable(unsent.SequenceNumber) {
 			// Acknowledged after a Republish, or evicted: the client has it
 			// or can no longer get it.
@@ -1132,7 +1153,6 @@ func (s *Subscription) run() {
 			case <-s.shutdown:
 				return
 			case <-s.NotifyChannel:
-				pendingData = true
 			case evt := <-s.EventNotifyChannel:
 				s.queueLooseEvent(evt)
 			case <-ticker.C:
@@ -1168,7 +1188,7 @@ func (s *Subscription) run() {
 				// are calculated when the publishing timer expires (Part 4
 				// §7.22.4).
 				s.srv.srv.MonitoredItemService.calculateAggregates(s.ID, time.Now())
-				hasQueued := unsent != nil || pendingData || s.srv.srv.MonitoredItemService.PendingReportableNotifications(s.ID)
+				hasQueued := unsent != nil || s.srv.srv.MonitoredItemService.PendingReportableNotifications(s.ID)
 				if (!hasQueued && !s.pendingEvents()) || !enabled {
 					keepaliveCounter++
 					if keepaliveCounter > maxKeepAlive {
@@ -1176,15 +1196,7 @@ func (s *Subscription) run() {
 						if pubreq, ok := s.srv.srv.takePublishRequest(sess); ok {
 							keepaliveCounter = 0
 							lifetimeCounter = 0
-							err := s.keepalive(pubreq)
-							if err != nil {
-								// The connection of this request is gone. That does
-								// not end the subscription: the client may come
-								// back and send new Publish requests until the
-								// lifetime expires (Part 4 §5.13.1.1).
-								s.srv.srv.cfg.logger.Warn("problem sending keepalive", "sub_id", s.ID, "error", err)
-								continue
-							}
+							s.logKeepAlive(s.keepalive(pubreq))
 						}
 					}
 					continue // nothing to publish this interval
@@ -1216,7 +1228,6 @@ func (s *Subscription) run() {
 				}
 				break L2
 			case <-s.NotifyChannel:
-				pendingData = true
 			case evt := <-s.EventNotifyChannel:
 				s.queueLooseEvent(evt)
 
@@ -1253,13 +1264,6 @@ func (s *Subscription) run() {
 			msg, unsent = *unsent, nil
 			s.srv.srv.cfg.logger.Debug("resending publish response", "sub_id", s.ID, "sequence_id", msg.SequenceNumber)
 		} else {
-			s.SequenceID++
-			if s.SequenceID == 0 {
-				s.SequenceID = 1
-			}
-			s.seq.Store(s.SequenceID)
-			s.srv.srv.cfg.logger.Debug("got publish request", "sub_id", s.ID, "sequence_id", s.SequenceID)
-
 			s.Mu.Lock()
 			maxNotif := s.MaxNotificationsPerPublish
 			s.Mu.Unlock()
@@ -1295,6 +1299,20 @@ func (s *Subscription) run() {
 				eo = append(eo, enlEO)
 			}
 
+			if len(eo) == 0 {
+				// What was queued when the publishing timer expired is gone
+				// (its items were deleted, or left the Reporting mode, while
+				// the subscription waited for a Publish request): the
+				// request gets a keep-alive (Part 4 §5.14.1.2, state table
+				// row 11), which carries the next sequence number and does
+				// not use it up (§5.14.1.1).
+				s.logKeepAlive(s.returnKeepAlive(pubreq, ackResults))
+				continue
+			}
+
+			s.SequenceID = nextSequenceNumber(s.SequenceID)
+			s.seq.Store(s.SequenceID)
+			s.srv.srv.cfg.logger.Debug("got publish request", "sub_id", s.ID, "sequence_id", s.SequenceID)
 			msg = ua.NotificationMessage{
 				SequenceNumber:   s.SequenceID,
 				PublishTime:      time.Now(),

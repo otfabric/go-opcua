@@ -477,7 +477,7 @@ application that changes a default documents its own value.
 | Subscriptions | not limited by the client: the server's MaxSubscriptionsPerSession applies | |
 | Publish requests | one per Subscription and one more outstanding, at most 10; after `Bad_TooManyPublishRequests`, no more than the server held for the rest of the session | `MaxPublishRequests` |
 | MonitoredItems | not limited by the client; `Monitor` sends its items in one CreateMonitoredItems request, within the server's MaxMonitoredItemsPerCall | |
-| Retransmission queue | none in the client: a sequence number gap is filled with Republish from the server's queue | |
+| Retransmission queue | none in the client: a sequence number gap is filled with Republish from the server's queue; the messages of the subscription received meanwhile wait, the other subscriptions go on | |
 | Notifications per Publish response | 10000 requested (MaxNotificationsPerPublish) | `SubscriptionParameters` |
 | Queue of a Subscription | the channel the application passes to `Subscribe`; a notification that does not fit is dropped and counted in the stats | |
 

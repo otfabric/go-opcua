@@ -388,6 +388,13 @@ type Client struct {
 	// deliverMu serialises the delivery of live PublishResponses with the
 	// republishing done during a connection recovery.
 
+	// gaps are the gaps in sequence numbers being filled, by subscription.
+	// Guarded by deliverMu.
+
+	// receivedMu guards received, the Publish responses received and not
+	// processed yet, in the order they were received. It is held for moments
+	// only: the secure channel takes it as it receives a response.
+
 	// mctx is the context of the connection monitor and the publish loop;
 	// mcancel stops them. Both are created with the client so that Close and
 	// Connect can be called concurrently.
