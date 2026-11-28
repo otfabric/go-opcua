@@ -331,8 +331,8 @@ func TestTransferSubscriptions_PublishDuringTheTransfer(t *testing.T) {
 }
 
 // TestAnnounceWithoutPublishRequest: a StatusChangeNotification announced
-// while the session has no queued Publish request is kept on the session
-// for the next one.
+// while the session has no queued Publish request, or only one that cannot
+// be answered, is kept on the session for the next one.
 func TestAnnounceWithoutPublishRequest(t *testing.T) {
 	srv, err := New(EndPoint("localhost", 0), InsecureNoSecurity(), EnableAuthMode(ua.UserTokenTypeAnonymous))
 	require.NoError(t, err)
@@ -355,6 +355,15 @@ func TestAnnounceWithoutPublishRequest(t *testing.T) {
 	change := pendingStatusChange{subID: 7, seq: 1, status: ua.StatusBadTimeout}
 	sub.announce(sess, nil, change)
 	got, ok := sess.takeStatusChange()
+	require.True(t, ok, "the notification waits on the session")
+	require.Equal(t, change, got)
+
+	// A queued Publish request whose channel is gone is used up, and the
+	// notification waits on the session for the next one.
+	srv.queuePublishRequest(sess, PubReq{Req: &ua.PublishRequest{RequestHeader: reqHeader()}, ID: 9})
+	sub.announce(sess, nil, change)
+	require.Empty(t, sess.PublishRequests, "the request was taken")
+	got, ok = sess.takeStatusChange()
 	require.True(t, ok, "the notification waits on the session")
 	require.Equal(t, change, got)
 }
