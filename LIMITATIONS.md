@@ -47,8 +47,9 @@ behaviour you may notice, and the deviations of peers are in
   CommandBundleRequired that subscribe to each other in a cycle (the
   Connection fails instead). Persistent ConnectionEndpoints of an
   AutomationComponent (with `ConnectionOptions.Store`) keep the endpoints,
-  their control and the PubSub components they reference, not
-  ConfigurationData or the VariableStorage Methods (§6.4.6), and not the
+  their control, the PubSub components they reference and the
+  ConfigurationData stored with the VariableStorage Methods (§6.4.6) or by
+  SetConfigurationDataCmd of a persistent endpoint (§6.2.4.3.7), not the
   rest of the server's PubSub configuration (OPC 10000-14 §9.1.2). With a
   Store the ConnectionManager keeps its sets, endpoint records with their
   evidence and run journal; after a restart it re-proves the records
@@ -276,12 +277,29 @@ behaviour you may notice, and the deviations of peers are in
   restart). A restored secured group gates its whole SecurityGroup until a
   key newer than the restart becomes current
   ([docs/uafx.md](docs/uafx.md#persistence)).
-- UAFX ConfigurationData of a persistent ConnectionEndpoint (OPC 10000-81
-  §6.2.4.3.7): SetConfigurationDataCmd writes the values, but
-  SetStoredVariables (§6.4.6.3), which the clause requires for an
-  endpoint with IsPersistent set, is not implemented, so the values are
-  not stored and a restart does not apply them again. The endpoint
-  itself is restored.
+- UAFX stored ConfigurationData (OPC 10000-81 §5.4, §6.4.6): the stored
+  values are applied at `EnableConnections` as the server writes
+  (Node.SetAttribute), not through a ValueWriter of the application, so a
+  Variable whose value the application serves sees them only on its node.
+  A configuration Variable the server has no node of (one of a
+  MapNamespace or another NameSpace that serves its own values) is not
+  stored (`Bad_NotSupported`).
+  A record whose Variable is gone, is no longer a configuration Variable,
+  became NonVolatile or changed type is not applied and stays in the store
+  (`PersistenceStatus.StoredNotApplied`); ClearStoredVariables cannot name
+  it (a NonVolatile Variable is `Bad_NotSupported`, one that is not a
+  configuration Variable `Bad_InvalidArgument`), and the library has no
+  other way to remove it. The server does not keep a Variable
+  NonVolatile itself: the bit is the application's (OPC 10000-3 §8.58).
+  ListStoredVariables leaves out the Variables the caller may not read, a
+  library interpretation (§6.4.6.5 does not say). A failed store of
+  SetConfigurationDataCmd is `Bad_ResourceUnavailable` or
+  `Bad_InternalError` in its ConfigurationDataResult, also a library
+  interpretation (Table 14 has no code for it). The ConformanceUnit "UAFX
+  ConfigurationDataFolder VariableStorage" (OPC 10000-84 Table 6) is not
+  claimed. A version before v1.43.0 quarantines the `sv/` records, which
+  fences EstablishConnections on every AutomationComponent until they are
+  discarded.
 - UAFX CloseConnections after `Connections.Close` returns the Method
   status `Bad_InvalidState`; OPC 10000-81 Table 23 lists only Uncertain,
   so this is a library interpretation using the general code of Part 4.

@@ -74,6 +74,13 @@ func WithFailCapabilities(o ConnectionOptions, err error) ConnectionOptions {
 	return o
 }
 
+// WithFailListEncode makes the encoding of a stored value in
+// ListStoredVariables fail with err.
+func WithFailListEncode(o ConnectionOptions, err error) ConnectionOptions {
+	o.failListEncode = err
+	return o
+}
+
 // ModificationTime returns the ModificationTime the connections keep for
 // the endpoint n (Part 81 Table 74), also of one without the Variable.
 func ModificationTime(c *Connections, n *ua.NodeID) time.Time {
@@ -206,4 +213,12 @@ func SetAfterChange(c *Connections, f func(error)) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.afterChange = f
+}
+
+// StoredRecord returns the key in the store ("ac/sv/...") and the record of
+// the stored Variable n with the value v, written with the NamespaceArray
+// ns.
+func StoredRecord(ns []string, n *ua.NodeID, v *ua.Variant) (string, []byte, error) {
+	b, err := encodeStored(&storedRecord{Namespaces: ns, Variable: n, Value: v})
+	return "ac/" + storedKey(n, ns), b, err
 }

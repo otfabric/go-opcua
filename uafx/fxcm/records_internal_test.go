@@ -94,6 +94,37 @@ func keyOf(r any) string {
 	return "counters"
 }
 
+// paramsOf returns the parameters of the record r.
+func paramsOf(r any) []*storedParam {
+	var out []*storedParam
+	switch r := r.(type) {
+	case *epStored:
+		out = append(out, &r.Param)
+	case *callRecord:
+		for i := range r.Params {
+			out = append(out, &r.Params[i])
+		}
+	}
+	return out
+}
+
+// equalRecord requires that the records want and got are equal. A NaN, which
+// the decoder takes and the semantic check refuses, equals itself here.
+func equalRecord(t *testing.T, want, got any) {
+	t.Helper()
+	w, g := paramsOf(want), paramsOf(got)
+	require.Len(t, g, len(w))
+	for i, p := range w {
+		if !math.IsNaN(p.CleanupTimeout) || !math.IsNaN(g[i].CleanupTimeout) {
+			continue
+		}
+		wp, gp := p.CleanupTimeout, g[i].CleanupTimeout
+		p.CleanupTimeout, g[i].CleanupTimeout = 0, 0
+		defer func() { p.CleanupTimeout, g[i].CleanupTimeout = wp, gp }()
+	}
+	require.Equal(t, want, got)
+}
+
 // FuzzDecodeRecord: a record from the store, which a restarted Manager
 // reads, never panics the decoder or its semantic check (check, against
 // its own key and the highest counters), and one that decodes encodes back
@@ -133,7 +164,7 @@ func FuzzDecodeRecord(f *testing.F) {
 			require.NoError(t, err)
 			back := v()
 			require.NoError(t, decodeRecord(again, back))
-			require.Equal(t, out, back)
+			equalRecord(t, out, back)
 			if s, ok := out.(*setRecord); ok {
 				_, _ = decodeConf(s.Conf)
 			}

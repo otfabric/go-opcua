@@ -67,7 +67,21 @@ func goneP(t *testing.T, f *fx) {
 	require.Empty(t, f.srv.PubSub().Configuration().Connections)
 }
 
+// storeGain stores Gain after it is set to 5 (prepare).
+func storeGain(t *testing.T, f *fx) { _, _, _ = f.storeVars(t, motionCfgID, gainID) }
+
+func setGain(t *testing.T, f *fx) { setValue(t, f.srv, f.id(gainID), 5.0) }
+
+func storedGain(want float64, n int) func(t *testing.T, f *fx) {
+	return func(t *testing.T, f *fx) {
+		require.Equal(t, want, f.value(t, gainID))
+		require.Equal(t, n, f.conns.Persistence().StoredVariables)
+	}
+}
+
 var crashScenarios = map[string]crashScenario{
+	"store before the commit":     {point: "stored.before-commit", prepare: setGain, act: storeGain, check: storedGain(1, 0)},
+	"store after the commit":      {point: "stored.after-commit", prepare: setGain, act: storeGain, check: storedGain(5, 1)},
 	"establish before the commit": {point: "establish.before-commit", act: establishP, check: goneP},
 	"establish after the commit":  {point: "establish.after-commit", act: establishP, check: restoredP(uafx.ConnectionEndpointOperational)},
 	"disable before the intent":   {point: "disable.before-intent", prepare: establishP, act: closeP(false), check: restoredP(uafx.ConnectionEndpointOperational)},

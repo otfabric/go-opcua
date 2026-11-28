@@ -42,6 +42,11 @@ type persistence struct {
 	nodes map[string]bool
 	// restored are the endpoints the start restored.
 	restored []*ua.NodeID
+	// vars are the stored configuration Variables (storedvars.go), by
+	// key ("sv/..."); notApplied is the number of them the start did not
+	// apply.
+	vars       map[string]*storedVar
+	notApplied int
 
 	// own: the PubSub transaction running is one of this package's own
 	// (Connections.change), set and cleared in it.
@@ -106,7 +111,7 @@ func (c *Connections) keyOf(ac *automationComponent, e *endpoint) string {
 // NodeId to be completed: it is in the mirror as written.
 func (p *persistence) reload() {
 	cur := p.c.namespaces()
-	p.eps, p.comps = map[string]*epRecord{}, map[string]*compRecord{}
+	p.eps, p.comps, p.vars = map[string]*epRecord{}, map[string]*compRecord{}, map[string]*storedVar{}
 	unmapped := map[string]string{} // endpoint key -> reason
 	st := p.d.State()
 	p.reconcileQuarLocked(st)
@@ -134,6 +139,8 @@ func (p *persistence) reload() {
 			}
 			id.Namespaces = cur
 			p.eps[k] = &epRecord{key: k, id: id, body: body}
+		case strings.HasPrefix(k, "sv/"):
+			p.loadStoredLocked(k, v, cur)
 		case strings.HasPrefix(k, "pc/"):
 			cr, err := decodeComponent(v)
 			if err != nil {
@@ -185,7 +192,7 @@ func (p *persistence) reconcileQuarLocked(st map[string][]byte) {
 			continue
 		}
 		where := ""
-		if !q.component {
+		if q.endpoint() {
 			suffix := strings.TrimPrefix(strings.TrimPrefix(k, "q/"), "ep/")
 			for _, alt := range []string{"q/" + suffix, "ep/" + suffix} {
 				if _, ok := st[alt]; ok {
@@ -1056,6 +1063,14 @@ type PersistenceStatus struct {
 	// change the runtime made that the records do not follow. The store
 	// is not fenced for them.
 	Diverged int
+	// StoredVariables is the number of configuration Variables stored
+	// with SetStoredVariables, or by SetConfigurationDataCmd for a
+	// persistent endpoint (Part 81 §6.4.6.3, §6.2.4.3.7).
+	StoredVariables int
+	// StoredNotApplied is the number of them the start did not apply
+	// (a namespace or the Variable is missing, the Variable is
+	// NonVolatile or of another type); their records stay.
+	StoredNotApplied int
 }
 
 // Persistence returns the state of the persistent ConnectionEndpoints.
@@ -1067,7 +1082,8 @@ func (c *Connections) Persistence() PersistenceStatus {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	st := PersistenceStatus{Enabled: true, Store: p.d.Status(), Restored: slices.Clone(p.restored),
-		Records: len(p.eps), Quarantined: len(p.quar), Diverged: p.diverged}
+		Records: len(p.eps), Quarantined: len(p.quar), Diverged: p.diverged,
+		StoredVariables: len(p.vars), StoredNotApplied: p.notApplied}
 	if d, ok := c.opts.Store.(interface{ Durability() fxstore.Durability }); ok {
 		st.Durability = d.Durability()
 	}

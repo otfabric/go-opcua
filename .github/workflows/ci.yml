@@ -35,9 +35,12 @@ jobs:
       # The shared workflow has one exclusion list for its test, race and
       # coverage jobs, so the server job runs all three for them.
       test-exclude-regex: "(/example(s)?($|/)|/chaos($|/)|/server$|/uafx/fxcm$|/uafx/fxserver$)"
-      # Match Makefile COVER_PKGS so Codecov uses the same merged metric as
-      # `make coverage` (conformance hits count toward core packages).
-      coverpkg: github.com/otfabric/go-opcua,github.com/otfabric/go-opcua/ua,github.com/otfabric/go-opcua/uacp,github.com/otfabric/go-opcua/uasc,github.com/otfabric/go-opcua/uapolicy,github.com/otfabric/go-opcua/server,github.com/otfabric/go-opcua/server/aggregate,github.com/otfabric/go-opcua/server/pushstore,github.com/otfabric/go-opcua/server/pubsubstore,github.com/otfabric/go-opcua/server/rolestore,github.com/otfabric/go-opcua/monitor,github.com/otfabric/go-opcua/errors,github.com/otfabric/go-opcua/id,github.com/otfabric/go-opcua/internal/stats,github.com/otfabric/go-opcua/internal/mdns,github.com/otfabric/go-opcua/internal/profiles
+      # COVER_PKGS of the Makefile, so that Codecov uses the same merged metric
+      # as `make coverage` (conformance hits count toward core packages). A
+      # package missing here is in no Codecov report, and codecov/patch passes
+      # whatever its coverage. TestCoverPkgsOfCI (internal/cmd/coverage-gate,
+      # run by this job) fails when this list or COVERPKG below differs.
+      coverpkg: github.com/otfabric/go-opcua,github.com/otfabric/go-opcua/ua,github.com/otfabric/go-opcua/uacp,github.com/otfabric/go-opcua/uasc,github.com/otfabric/go-opcua/uapolicy,github.com/otfabric/go-opcua/server,github.com/otfabric/go-opcua/server/attrs,github.com/otfabric/go-opcua/server/refs,github.com/otfabric/go-opcua/server/aggregate,github.com/otfabric/go-opcua/server/pushstore,github.com/otfabric/go-opcua/server/pubsubstore,github.com/otfabric/go-opcua/server/rolestore,github.com/otfabric/go-opcua/uamethod,github.com/otfabric/go-opcua/filetransfer,github.com/otfabric/go-opcua/rolemgmt,github.com/otfabric/go-opcua/monitor,github.com/otfabric/go-opcua/errors,github.com/otfabric/go-opcua/id,github.com/otfabric/go-opcua/internal/stats,github.com/otfabric/go-opcua/internal/mdns,github.com/otfabric/go-opcua/internal/websocket,github.com/otfabric/go-opcua/pubsub,github.com/otfabric/go-opcua/pubsub/message,github.com/otfabric/go-opcua/pubsub/uadp,github.com/otfabric/go-opcua/pubsub/jsonmsg,github.com/otfabric/go-opcua/pubsub/transport,github.com/otfabric/go-opcua/pubsub/transport/udp,github.com/otfabric/go-opcua/pubsub/transport/eth,github.com/otfabric/go-opcua/pubsub/transport/mqtt,github.com/otfabric/go-opcua/pubsub/transport/amqp,github.com/otfabric/go-opcua/pubsub/security,github.com/otfabric/go-opcua/pubsub/sks,github.com/otfabric/go-opcua/pubsub/remote,github.com/otfabric/go-opcua/gds,github.com/otfabric/go-opcua/gds/gdsmethod,github.com/otfabric/go-opcua/gds/gdsserver,github.com/otfabric/go-opcua/internal/mqtt,github.com/otfabric/go-opcua/internal/amqp,github.com/otfabric/go-opcua/uafx,github.com/otfabric/go-opcua/uafx/fxserver,github.com/otfabric/go-opcua/uafx/fxcm,github.com/otfabric/go-opcua/uafx/fxstore,github.com/otfabric/go-opcua/uafx/fxstore/storetest,github.com/otfabric/go-opcua/internal/nodeset,github.com/otfabric/go-opcua/internal/fakeclock,github.com/otfabric/go-opcua/internal/goid,github.com/otfabric/go-opcua/internal/goname,github.com/otfabric/go-opcua/internal/profiles
     secrets: inherit
 
   # The chaos-monkey and parallelism suites (chaos/..., see chaos/doc.go)
@@ -145,8 +148,8 @@ jobs:
         if: ${{ failure() }}
         run: sudo dmesg | grep -iE 'out of memory|oom-kill|killed process' || echo "none"
 
-  # The shared coverage job no longer runs the tests of the server and
-  # uafx/fxcm packages, so this job runs them with the same -coverpkg, merges the profile into the
+  # The shared coverage job no longer runs the tests of the server, uafx/fxcm
+  # and uafx/fxserver packages, so this job runs them with the same -coverpkg, merges the profile into the
   # shared job's (go tool cover adds up blocks seen in both), gates the total
   # at the repository minimum and uploads the server profile to Codecov, which
   # merges uploads of one commit.
@@ -165,8 +168,9 @@ jobs:
         run: git config --global url."https://x-access-token:${TOKEN}@github.com/".insteadOf "https://github.com/"
       - name: Server, uafx/fxcm and uafx/fxserver tests with coverage
         env:
-          # Must match coverpkg of the ci job.
-          COVERPKG: github.com/otfabric/go-opcua,github.com/otfabric/go-opcua/ua,github.com/otfabric/go-opcua/uacp,github.com/otfabric/go-opcua/uasc,github.com/otfabric/go-opcua/uapolicy,github.com/otfabric/go-opcua/server,github.com/otfabric/go-opcua/server/aggregate,github.com/otfabric/go-opcua/server/pushstore,github.com/otfabric/go-opcua/server/pubsubstore,github.com/otfabric/go-opcua/server/rolestore,github.com/otfabric/go-opcua/monitor,github.com/otfabric/go-opcua/errors,github.com/otfabric/go-opcua/id,github.com/otfabric/go-opcua/internal/stats,github.com/otfabric/go-opcua/internal/mdns,github.com/otfabric/go-opcua/internal/profiles
+          # COVER_PKGS of the Makefile, like coverpkg of the ci job
+          # (TestCoverPkgsOfCI).
+          COVERPKG: github.com/otfabric/go-opcua,github.com/otfabric/go-opcua/ua,github.com/otfabric/go-opcua/uacp,github.com/otfabric/go-opcua/uasc,github.com/otfabric/go-opcua/uapolicy,github.com/otfabric/go-opcua/server,github.com/otfabric/go-opcua/server/attrs,github.com/otfabric/go-opcua/server/refs,github.com/otfabric/go-opcua/server/aggregate,github.com/otfabric/go-opcua/server/pushstore,github.com/otfabric/go-opcua/server/pubsubstore,github.com/otfabric/go-opcua/server/rolestore,github.com/otfabric/go-opcua/uamethod,github.com/otfabric/go-opcua/filetransfer,github.com/otfabric/go-opcua/rolemgmt,github.com/otfabric/go-opcua/monitor,github.com/otfabric/go-opcua/errors,github.com/otfabric/go-opcua/id,github.com/otfabric/go-opcua/internal/stats,github.com/otfabric/go-opcua/internal/mdns,github.com/otfabric/go-opcua/internal/websocket,github.com/otfabric/go-opcua/pubsub,github.com/otfabric/go-opcua/pubsub/message,github.com/otfabric/go-opcua/pubsub/uadp,github.com/otfabric/go-opcua/pubsub/jsonmsg,github.com/otfabric/go-opcua/pubsub/transport,github.com/otfabric/go-opcua/pubsub/transport/udp,github.com/otfabric/go-opcua/pubsub/transport/eth,github.com/otfabric/go-opcua/pubsub/transport/mqtt,github.com/otfabric/go-opcua/pubsub/transport/amqp,github.com/otfabric/go-opcua/pubsub/security,github.com/otfabric/go-opcua/pubsub/sks,github.com/otfabric/go-opcua/pubsub/remote,github.com/otfabric/go-opcua/gds,github.com/otfabric/go-opcua/gds/gdsmethod,github.com/otfabric/go-opcua/gds/gdsserver,github.com/otfabric/go-opcua/internal/mqtt,github.com/otfabric/go-opcua/internal/amqp,github.com/otfabric/go-opcua/uafx,github.com/otfabric/go-opcua/uafx/fxserver,github.com/otfabric/go-opcua/uafx/fxcm,github.com/otfabric/go-opcua/uafx/fxstore,github.com/otfabric/go-opcua/uafx/fxstore/storetest,github.com/otfabric/go-opcua/internal/nodeset,github.com/otfabric/go-opcua/internal/fakeclock,github.com/otfabric/go-opcua/internal/goid,github.com/otfabric/go-opcua/internal/goname,github.com/otfabric/go-opcua/internal/profiles
         # 10m like the race run of the server job: with -covermode=atomic and
         # this -coverpkg, uafx/fxcm alone took 120.3 s on a 2-CPU runner
         # after C3.3 (74 s on 10 cores); its tests' own deadlines are

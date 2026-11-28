@@ -32,7 +32,7 @@ The interop images and PKI variables are listed in [INTEROP.md](INTEROP.md#envir
 
 ## Coverage
 
-Two gates. `make coverage` measures `COVER_PKGS`, conformance tests included, and fails below 90; the `coverage-merged` job of `.github/workflows/ci.yml` requires `COVERAGE_MIN` (94, `make coverage-merged-check`) on the merged profile of the shared jobs and the `server` job, with the same `coverpkg`. `make coverage-pkg-check` requires `COVER_PKG_MIN` (90) per library package, generated code excluded. `cmd/`, `examples/`, `tests/`, `interop/`, `chaos/` and `conformance/` are test or tool code and are not library packages.
+Two gates. `make coverage` measures `COVER_PKGS`, conformance tests included, and fails below 90; the `coverage-merged` job of `.github/workflows/ci.yml` requires `COVERAGE_MIN` (94, `make coverage-merged-check`) on the merged profile of the shared jobs and the `server` job, with the same `coverpkg`. `COVER_PKGS` has every library package with statements outside generated code; add a new package to `COVER_PKGS` in the Makefile and to both lists of `.github/workflows/ci.yml` (`coverpkg`, `COVERPKG`), or Codecov does not see it. The tests of `internal/cmd/coverage-gate` fail when a list differs or a package is missing. `make coverage-pkg-check` requires `COVER_PKG_MIN` (90) per library package, generated code excluded. `cmd/`, `examples/`, `tests/`, `interop/`, `chaos/` and `conformance/` are test or tool code and are not library packages.
 
 ## Fixtures of parallel tests
 

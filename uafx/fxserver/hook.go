@@ -113,7 +113,7 @@ func (p *persistence) HeldPubSubIDs() (groups, writers []uint16, refuse bool) {
 // all AutomationComponents).
 func (p *persistence) allocFencedLocked() bool {
 	for _, q := range p.quar {
-		if q.id == nil && !q.component {
+		if q.fences() {
 			return true
 		}
 	}
