@@ -45,7 +45,7 @@ func (c *Client) HistoryReleaseContinuationPoints(ctx context.Context, details a
 		ReleaseContinuationPoints: true,
 		NodesToRead:               nodes,
 	}
-	resp, err := send[ua.HistoryReadResponse](ctx, c, req)
+	resp, err := c.sendHistoryRead(ctx, req)
 	if err != nil {
 		return nil, err
 	}
@@ -238,13 +238,14 @@ func historyPages[T any](ctx context.Context, c *Client, nodeID *ua.NodeID, deta
 // done, so it is sent without the cancellation of ctx, bounded by the
 // request timeout; its outcome has no one to go to.
 func (c *Client) releaseHistoryContinuation(ctx context.Context, details any, nodeID *ua.NodeID, cp []byte) {
-	rctx := context.WithoutCancel(ctx)
-	if d := c.cfg.sechan.RequestTimeout; d > 0 {
-		var cancel context.CancelFunc
-		rctx, cancel = context.WithTimeout(rctx, d)
-		defer cancel()
-	}
-	_, _ = c.HistoryReleaseContinuationPoints(rctx, details, &ua.HistoryReadValueID{NodeID: nodeID, ContinuationPoint: cp})
+	c.releaseHistory(ctx, details, &ua.HistoryReadValueID{NodeID: nodeID, ContinuationPoint: cp})
+}
+
+// releaseHistory releases the continuation points of nodes, best effort.
+func (c *Client) releaseHistory(ctx context.Context, details any, nodes ...*ua.HistoryReadValueID) {
+	ctx, cancel := c.undoContext(ctx)
+	defer cancel()
+	_, _ = c.HistoryReleaseContinuationPoints(ctx, details, nodes...)
 }
 
 // HistoryReadAnnotations sends a HistoryRead with ReadAnnotationDataDetails
@@ -282,7 +283,7 @@ func (c *Client) HistoryUpdateStructureData(ctx context.Context, details ...*ua.
 			Value:        d,
 		}
 	}
-	return send[ua.HistoryUpdateResponse](ctx, c, &ua.HistoryUpdateRequest{HistoryUpdateDetails: eos})
+	return c.sendHistoryUpdate(ctx, eos, historyUpdateDataLimit)
 }
 
 // HistoryAnnotation is an Annotation (Part 11 §6.6.6) of the history of a

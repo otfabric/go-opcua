@@ -196,7 +196,7 @@ func (c *Client) sessionDiagnosticsNode(ctx context.Context, sessionID *ua.NodeI
 		}
 		sessionID = s.SessionID()
 	}
-	resp, err := send[ua.TranslateBrowsePathsToNodeIDsResponse](ctx, c, &ua.TranslateBrowsePathsToNodeIDsRequest{
+	resp, err := c.TranslateBrowsePathsToNodeIDs(ctx, &ua.TranslateBrowsePathsToNodeIDsRequest{
 		BrowsePaths: []*ua.BrowsePath{{
 			StartingNode: sessionID,
 			RelativePath: &ua.RelativePath{Elements: []*ua.RelativePathElement{{

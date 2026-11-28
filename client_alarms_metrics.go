@@ -45,14 +45,8 @@ func (c *Client) ReadAlarmMetrics(ctx context.Context, metricsID *ua.NodeID) (*A
 		}
 		req.BrowsePaths = append(req.BrowsePaths, &ua.BrowsePath{StartingNode: metricsID, RelativePath: rp})
 	}
-	var tr *ua.TranslateBrowsePathsToNodeIDsResponse
-	if err := c.Send(ctx, req, func(r ua.Response) error {
-		var ok bool
-		if tr, ok = r.(*ua.TranslateBrowsePathsToNodeIDsResponse); !ok {
-			return fmt.Errorf("opcua: ReadAlarmMetrics: unexpected %T", r)
-		}
-		return nil
-	}); err != nil {
+	tr, err := c.TranslateBrowsePathsToNodeIDs(ctx, req)
+	if err != nil {
 		return nil, err
 	}
 	if len(tr.Results) != len(alarmMetricsPaths) {

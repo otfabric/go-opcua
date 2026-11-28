@@ -2162,7 +2162,7 @@ func (c *Client) Read(ctx context.Context, req *ua.ReadRequest) (*ua.ReadRespons
 	req = cloneReadRequest(req)
 
 	if b := chunks(len(req.NodesToRead), c.operationLimits(ctx, len(req.NodesToRead)).read); len(b) > 1 {
-		return c.readChunks(ctx, req, b)
+		return c.readChunks(req, b, func(part *ua.ReadRequest) (*ua.ReadResponse, error) { return c.read(ctx, part) })
 	}
 	return c.read(ctx, req)
 }
@@ -2318,6 +2318,23 @@ func (c *Client) BrowseNext(ctx context.Context, req *ua.BrowseNextRequest) (*ua
 	return send[ua.BrowseNextResponse](ctx, c, req)
 }
 
+// TranslateBrowsePathsToNodeIDs executes a synchronous
+// TranslateBrowsePathsToNodeIds request (Part 4 §5.9.4), with one result per
+// browse path. [Node.TranslateBrowsePathsToNodeIDs] resolves one path.
+//
+// A request with more paths than the
+// MaxNodesPerTranslateBrowsePathsToNodeIds of the server (OPC 10000-5
+// §6.3.11) is sent as several requests, see [Client.Write].
+func (c *Client) TranslateBrowsePathsToNodeIDs(ctx context.Context, req *ua.TranslateBrowsePathsToNodeIDsRequest) (*ua.TranslateBrowsePathsToNodeIDsResponse, error) {
+	stats.Client().Add("TranslateBrowsePathsToNodeIDs", 1)
+	stats.Client().Add("BrowsePaths", int64(len(req.BrowsePaths)))
+
+	if b := chunks(len(req.BrowsePaths), c.operationLimits(ctx, len(req.BrowsePaths)).translate); len(b) > 1 {
+		return c.translateChunks(ctx, req, b)
+	}
+	return send[ua.TranslateBrowsePathsToNodeIDsResponse](ctx, c, req)
+}
+
 // RegisterNodes registers node ids for more efficient reads.
 //
 // Part 4, Section 5.8.5.
@@ -2325,6 +2342,9 @@ func (c *Client) RegisterNodes(ctx context.Context, req *ua.RegisterNodesRequest
 	stats.Client().Add("RegisterNodes", 1)
 	stats.Client().Add("NodesToRegister", int64(len(req.NodesToRegister)))
 
+	if b := chunks(len(req.NodesToRegister), c.operationLimits(ctx, len(req.NodesToRegister)).registerNodes); len(b) > 1 {
+		return c.registerChunks(ctx, req, b)
+	}
 	return send[ua.RegisterNodesResponse](ctx, c, req)
 }
 
@@ -2335,6 +2355,9 @@ func (c *Client) UnregisterNodes(ctx context.Context, req *ua.UnregisterNodesReq
 	stats.Client().Add("UnregisterNodes", 1)
 	stats.Client().Add("NodesToUnregister", int64(len(req.NodesToUnregister)))
 
+	if b := chunks(len(req.NodesToUnregister), c.operationLimits(ctx, len(req.NodesToUnregister)).registerNodes); len(b) > 1 {
+		return c.unregisterChunks(ctx, req, b)
+	}
 	return send[ua.UnregisterNodesResponse](ctx, c, req)
 }
 
@@ -2375,6 +2398,9 @@ func (c *Client) AddNodes(ctx context.Context, req *ua.AddNodesRequest) (*ua.Add
 	stats.Client().Add("AddNodes", 1)
 	stats.Client().Add("NodesToAdd", int64(len(req.NodesToAdd)))
 
+	if b := chunks(len(req.NodesToAdd), c.operationLimits(ctx, len(req.NodesToAdd)).nodeManagement); len(b) > 1 {
+		return c.addNodesChunks(ctx, req, b)
+	}
 	return send[ua.AddNodesResponse](ctx, c, req)
 }
 
@@ -2385,6 +2411,9 @@ func (c *Client) DeleteNodes(ctx context.Context, req *ua.DeleteNodesRequest) (*
 	stats.Client().Add("DeleteNodes", 1)
 	stats.Client().Add("NodesToDelete", int64(len(req.NodesToDelete)))
 
+	if b := chunks(len(req.NodesToDelete), c.operationLimits(ctx, len(req.NodesToDelete)).nodeManagement); len(b) > 1 {
+		return c.deleteNodesChunks(ctx, req, b)
+	}
 	return send[ua.DeleteNodesResponse](ctx, c, req)
 }
 
@@ -2395,6 +2424,9 @@ func (c *Client) AddReferences(ctx context.Context, req *ua.AddReferencesRequest
 	stats.Client().Add("AddReferences", 1)
 	stats.Client().Add("ReferencesToAdd", int64(len(req.ReferencesToAdd)))
 
+	if b := chunks(len(req.ReferencesToAdd), c.operationLimits(ctx, len(req.ReferencesToAdd)).nodeManagement); len(b) > 1 {
+		return c.addReferencesChunks(ctx, req, b)
+	}
 	return send[ua.AddReferencesResponse](ctx, c, req)
 }
 
@@ -2405,6 +2437,9 @@ func (c *Client) DeleteReferences(ctx context.Context, req *ua.DeleteReferencesR
 	stats.Client().Add("DeleteReferences", 1)
 	stats.Client().Add("ReferencesToDelete", int64(len(req.ReferencesToDelete)))
 
+	if b := chunks(len(req.ReferencesToDelete), c.operationLimits(ctx, len(req.ReferencesToDelete)).nodeManagement); len(b) > 1 {
+		return c.deleteReferencesChunks(ctx, req, b)
+	}
 	return send[ua.DeleteReferencesResponse](ctx, c, req)
 }
 
@@ -2493,7 +2528,7 @@ func (c *Client) HistoryReadAtTime(ctx context.Context, nodes []*ua.HistoryReadV
 // historyRead sends a HistoryRead request and decodes, with the
 // DynamicTypeDecoding option, the values and events of its results.
 func (c *Client) historyRead(ctx context.Context, req *ua.HistoryReadRequest) (*ua.HistoryReadResponse, error) {
-	res, err := send[ua.HistoryReadResponse](ctx, c, req)
+	res, err := c.sendHistoryRead(ctx, req)
 	if err != nil || res == nil {
 		return res, err
 	}
@@ -2520,11 +2555,7 @@ func (c *Client) HistoryUpdateData(ctx context.Context, details ...*ua.UpdateDat
 		}
 	}
 
-	req := &ua.HistoryUpdateRequest{
-		HistoryUpdateDetails: eos,
-	}
-
-	return send[ua.HistoryUpdateResponse](ctx, c, req)
+	return c.sendHistoryUpdate(ctx, eos, historyUpdateDataLimit)
 }
 
 // HistoryUpdateEvents updates historical events for one or more nodes.
@@ -2542,11 +2573,7 @@ func (c *Client) HistoryUpdateEvents(ctx context.Context, details ...*ua.UpdateE
 		}
 	}
 
-	req := &ua.HistoryUpdateRequest{
-		HistoryUpdateDetails: eos,
-	}
-
-	return send[ua.HistoryUpdateResponse](ctx, c, req)
+	return c.sendHistoryUpdate(ctx, eos, historyUpdateEventsLimit)
 }
 
 // HistoryDeleteRawModified deletes raw or modified historical data within a time range.
@@ -2564,11 +2591,7 @@ func (c *Client) HistoryDeleteRawModified(ctx context.Context, details ...*ua.De
 		}
 	}
 
-	req := &ua.HistoryUpdateRequest{
-		HistoryUpdateDetails: eos,
-	}
-
-	return send[ua.HistoryUpdateResponse](ctx, c, req)
+	return c.sendHistoryUpdate(ctx, eos, historyUpdateDataLimit)
 }
 
 // HistoryDeleteAtTime deletes historical data values at specific timestamps.
@@ -2586,11 +2609,7 @@ func (c *Client) HistoryDeleteAtTime(ctx context.Context, details ...*ua.DeleteA
 		}
 	}
 
-	req := &ua.HistoryUpdateRequest{
-		HistoryUpdateDetails: eos,
-	}
-
-	return send[ua.HistoryUpdateResponse](ctx, c, req)
+	return c.sendHistoryUpdate(ctx, eos, historyUpdateDataLimit)
 }
 
 // HistoryDeleteEvents deletes historical events matching specific event IDs.
@@ -2608,11 +2627,7 @@ func (c *Client) HistoryDeleteEvents(ctx context.Context, details ...*ua.DeleteE
 		}
 	}
 
-	req := &ua.HistoryUpdateRequest{
-		HistoryUpdateDetails: eos,
-	}
-
-	return send[ua.HistoryUpdateResponse](ctx, c, req)
+	return c.sendHistoryUpdate(ctx, eos, historyUpdateEventsLimit)
 }
 
 // NamespaceArray returns the list of namespaces registered on the server.

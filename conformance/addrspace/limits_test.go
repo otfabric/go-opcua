@@ -86,7 +86,8 @@ func TestOperationLimits_EnforcedAndAdvertised(t *testing.T) {
 }
 
 // TestOperationLimits_DefaultMonitoredItemsPerCall: the default
-// MaxMonitoredItemsPerCall is 32.
+// MaxMonitoredItemsPerCall is 32. A request with more goes out with
+// Client.Send: Subscription.Monitor splits it.
 func TestOperationLimits_DefaultMonitoredItemsPerCall(t *testing.T) {
 	c, f, ctx := setup(t)
 	require.Equal(t, uint32(32), readCapability(t, c, id.ServerServerCapabilitiesOperationLimitsMaxMonitoredItemsPerCall))
@@ -96,11 +97,15 @@ func TestOperationLimits_DefaultMonitoredItemsPerCall(t *testing.T) {
 	for i := range reqs {
 		reqs[i] = opcua.NewMonitoredItemCreateRequestWithDefaults(f.Int32, ua.AttributeIDValue, uint32(i))
 	}
-	_, err = sub.Monitor(ctx, ua.TimestampsToReturnNeither, reqs...)
+	err = c.Send(ctx, &ua.CreateMonitoredItemsRequest{
+		SubscriptionID: sub.SubscriptionID, TimestampsToReturn: ua.TimestampsToReturnNeither, ItemsToCreate: reqs,
+	}, func(ua.Response) error { return nil })
 	require.True(t, errors.Is(err, ua.StatusBadTooManyOperations), "got %v", err)
-	resp, err := sub.Monitor(ctx, ua.TimestampsToReturnNeither, reqs[:32]...)
-	require.NoError(t, err)
-	require.Len(t, resp.Results, 32)
+	for _, n := range []int{32, 33} {
+		resp, err := sub.Monitor(ctx, ua.TimestampsToReturnNeither, reqs[:n]...)
+		require.NoError(t, err)
+		require.Len(t, resp.Results, n)
+	}
 }
 
 // TestMonitoredItemLimits: CreateMonitoredItems answers

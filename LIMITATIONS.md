@@ -219,15 +219,12 @@ behaviour you may notice, and the deviations of peers are in
 - A Publish request whose timeoutHint elapsed in the queue (`server`) is
   answered with Bad_Timeout without processing its Acknowledgements.
   A later Publish request acknowledges them again.
-- OperationLimits of the server (OPC 10000-5 §6.3.11) in the client: `Read`,
-  `Write`, `Browse` and `BrowseNext` read MaxNodesPerRead, MaxNodesPerWrite
-  and MaxNodesPerBrowse once per session and split a larger request, and
-  `Call` sends one Method per request. TranslateBrowsePathsToNodeIds,
-  RegisterNodes, UnregisterNodes, HistoryRead, HistoryUpdate, the
-  MonitoredItem services (MaxMonitoredItemsPerCall) and `Client.Send` send
-  the request as the application built it. A split `Write` is not atomic: when
-  a later request fails, the values of the earlier ones are written, and the
-  call returns the error.
+- OperationLimits of the server (OPC 10000-5 §6.3.11) in the client:
+  `Client.Send` sends the request as the application built it. A request the
+  client splits is not atomic: when a later request fails, the earlier ones
+  of a `Write`, a HistoryUpdate, a NodeManagement or a MonitoredItem service
+  have been carried out, and the call returns the error without their results
+  (docs/client-guide.md#operation-limits).
 - Profiles of OPC 10000-7: the server claims none. Its default
   ServerProfileArray is the list of Profiles whose mandatory ConformanceUnits
   are all evidenced in [docs/profiles.md](docs/profiles.md), and neither
@@ -238,8 +235,7 @@ behaviour you may notice, and the deviations of peers are in
   - The SemanticsChanged bit for a change made by a SetValueFunc or another
     data source.
 
-  The Standard UA Client 2025 Profile lacks the OperationLimits honoured by
-  every service (above), re-discovery, a fallback to Read without
+  The Standard UA Client 2025 Profile lacks re-discovery, a fallback to Read without
   Subscriptions, a default ApplicationInstanceCertificate, a pulled
   revocation list applied, acceptance of an unknown certificate by
   administration, and obsolete security policies behind administrative

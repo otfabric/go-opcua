@@ -471,15 +471,44 @@ application that changes a default documents its own value.
 | Requests in flight | not limited by the client; each waits up to the request timeout (10 s) | `RequestTimeout` |
 | Message size | 65535-byte buffers; a message up to the server's MaxMessageSize and MaxChunkCount, or 2 MiB and 512 chunks when the server sets none | `Dialer` (`uacp.Acknowledge`) |
 | Variant array | 65535 elements over all dimensions (`ua.MaxVariantArrayLength`) | |
-| Operations per request | the server's MaxNodesPerRead, MaxNodesPerWrite and MaxNodesPerBrowse: `Read`, `Write`, `Browse` and `BrowseNext` split a larger request; `Call` sends one Method; `ReadMulti` sends at most 32 nodes per Read | `ReadMultiWithChunkSize` |
+| Operations per request | the OperationLimits of the server (OPC 10000-5 §6.3.11): every service they apply to splits a larger request, see [operation limits](#operation-limits); `Call` sends one Method; `Client.Send` sends the request as it is; `ReadMulti` sends at most 32 nodes per Read | `ReadMultiWithChunkSize` |
 | Browse continuation points | not limited by the client; `BrowseAll` and `Node.BrowseAll` follow one continuation point per node until it is used up, within the server's MaxBrowseContinuationPoints | |
 | History continuation points | not limited by the client; `ReadHistoryAll` follows one and releases it when the iteration stops early | |
 | Subscriptions | not limited by the client: the server's MaxSubscriptionsPerSession applies | |
 | Publish requests | one per Subscription and one more outstanding, at most 10; after `Bad_TooManyPublishRequests`, no more than the server held for the rest of the session | `MaxPublishRequests` |
-| MonitoredItems | not limited by the client; `Monitor` sends its items in one CreateMonitoredItems request, within the server's MaxMonitoredItemsPerCall | |
+| MonitoredItems | not limited by the client; `Monitor` splits its items by the server's MaxMonitoredItemsPerCall | |
 | Retransmission queue | none in the client: a sequence number gap is filled with Republish from the server's queue; the messages of the subscription received meanwhile wait, the other subscriptions go on | |
 | Notifications per Publish response | 10000 requested (MaxNotificationsPerPublish) | `SubscriptionParameters` |
 | Queue of a Subscription | the channel the application passes to `Subscribe`; a notification that does not fit is dropped and counted in the stats | |
+
+
+### Operation limits
+
+The client honours the OperationLimits of the server (OPC 10000-5 §6.3.11):
+"The Client shall honour Server limits described in ServerCapabilites Object
+of Server" (OPC 10000-7, Base Info Client Honour Operation Limits). It reads
+them once per session, before the first request with more than one operation.
+A request with more operations than its limit goes as several requests, one
+after the other, and their results come back as one response, in the order of
+the operations.
+
+| Limit | Requests |
+|---|---|
+| MaxNodesPerRead, MaxNodesPerWrite | `Read`, `Write` and the calls built on them |
+| MaxNodesPerBrowse | `Browse`, `BrowseNext` |
+| MaxNodesPerRegisterNodes | `RegisterNodes`, `UnregisterNodes` |
+| MaxNodesPerTranslateBrowsePathsToNodeIds | `TranslateBrowsePathsToNodeIDs` |
+| MaxNodesPerNodeManagement | `AddNodes`, `DeleteNodes`, `AddReferences`, `DeleteReferences` |
+| MaxNodesPerHistoryReadData, MaxNodesPerHistoryReadEvents | the HistoryRead calls; the AggregateType list of `HistoryReadProcessed` is split with the nodes |
+| MaxNodesPerHistoryUpdateData, MaxNodesPerHistoryUpdateEvents | the HistoryUpdate calls |
+| MaxMonitoredItemsPerCall | `Monitor`, `ModifyMonitoredItems`, `SetMonitoringMode`, `Unmonitor`, `SetTriggering` (the sum of its links, the links to remove first), and the recreation of a subscription after a reconnect |
+
+When one of the requests fails, the call fails with its error. What the
+requests before it left on the server and the caller does not get is undone,
+best effort: `RegisterNodes` unregisters, `Monitor` deletes the items it
+created, and Browse and history continuation points are released. Other
+changes stay: the values of a `Write`, for example, are written. A server
+that exposes no limit, or whose limits cannot be read, gets the request whole.
 
 ### Time synchronization
 
