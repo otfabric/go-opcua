@@ -16,8 +16,8 @@ import (
 )
 
 // publishRequestsQueued returns the CurrentPublishRequestsInQueue of the
-// session of c, from the SessionDiagnosticsArray of the server (OPC 10000-5
-// §6.3.4).
+// session of c, from the SessionDiagnosticsArray of the server (its
+// SessionDiagnosticsDataType, OPC 10000-5).
 func publishRequestsQueued(t *testing.T, c *opcua.Client) uint32 {
 	t.Helper()
 	dv, err := c.ReadValue(context.Background(), ua.NewNumericNodeID(0, id.ServerServerDiagnosticsSessionsDiagnosticsSummarySessionDiagnosticsArray))

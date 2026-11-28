@@ -196,6 +196,15 @@ behaviour you may notice, and the deviations of peers are in
 - The Methods of the Server Object (GetMonitoredItems, ResendData,
   SetSubscriptionDurable, RequestServerStateChange) are tested against
   go-opcua only.
+- OperationLimits of the server (OPC 10000-5 §6.3.11) in the client: `Read`,
+  `Write`, `Browse` and `BrowseNext` read MaxNodesPerRead, MaxNodesPerWrite
+  and MaxNodesPerBrowse once per session and split a larger request, and
+  `Call` sends one Method per request. TranslateBrowsePathsToNodeIds,
+  RegisterNodes, UnregisterNodes, HistoryRead, HistoryUpdate, the
+  MonitoredItem services (MaxMonitoredItemsPerCall) and `Client.Send` send
+  the request as the application built it. A split `Write` is not atomic: when
+  a later request fails, the values of the earlier ones are written, and the
+  call returns the error.
 - Profiles of OPC 10000-7: the server claims none. Its default
   ServerProfileArray is the list of Profiles whose mandatory ConformanceUnits
   are all evidenced in [docs/profiles.md](docs/profiles.md), and neither
@@ -206,10 +215,11 @@ behaviour you may notice, and the deviations of peers are in
   served in parallel (one dispatcher serves every session), the RequestHandle
   of a ServiceFault on an error path, a default ApplicationInstanceCertificate
   and documented capacities and time synchronization; the Standard UA Client
-  2025 Profile lacks more than one outstanding Publish request, Republish on a
-  sequence gap in a live session, the OperationLimits honoured, re-discovery,
-  obsolete security policies behind administrative intervention and
-  documented capacities and time synchronization. The ServerCapabilities
+  2025 Profile lacks the OperationLimits honoured by every service (below),
+  re-discovery, a fallback to Read without Subscriptions, a default
+  ApplicationInstanceCertificate, a pulled revocation list applied,
+  acceptance of an unknown certificate by administration, and obsolete
+  security policies behind administrative intervention. The ServerCapabilities
   ConformanceUnits Property (Optional) is not served. The Part 14 PubSub
   Profiles are not in the inventory yet.
 

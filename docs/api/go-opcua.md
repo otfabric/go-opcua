@@ -62,6 +62,12 @@ const (
 ```
 
 ```go
+const DefaultMaxPublishRequests = 10
+```
+
+DefaultMaxPublishRequests is the default of [MaxPublishRequests](#func-maxpublishrequests).
+
+```go
 const DefaultReadMultiChunkSize = 32
 ```
 
@@ -363,6 +369,10 @@ type Client struct {
 	// publishPaused is the desired state of the publish loop and publishGen
 	// counts how often it was resumed. See setPublishPaused.
 
+	// publishOutstanding counts the Publish requests sent and not answered
+	// yet, publishLimit the bound a server set by answering
+	// Bad_TooManyPublishRequests in its session. See publishRequestTarget.
+
 	// subRecoverCh wakes the connection monitor when a subscription was
 	// found to have ended on the server while the connection is fine. See
 	// recoverBrokenSubscriptions.
@@ -396,6 +406,9 @@ type Client struct {
 	// []string
 
 	// monitorOnce ensures only one connection monitor is running
+
+	// opLimits are the OperationLimits of the server, read in the session
+	// they name. See operationLimits.
 
 	// discoveredEndpoints is the endpoint list the client selected its
 	// endpoint from (DiscoveredEndpoints, or the GetEndpoints response of
@@ -484,6 +497,8 @@ func (c *Client) Browse(ctx context.Context, req *ua.BrowseRequest) (*ua.BrowseR
 
 Browse executes a synchronous browse request.
 
+A request with more nodes than the MaxNodesPerBrowse of the server (OPC 10000-5 §6.3.11) is sent as several Browse requests, see [Client.Write](#func-client-write).
+
 #### func (Client) BrowseAll
 
 ```go
@@ -504,6 +519,8 @@ func (c *Client) BrowseNext(ctx context.Context, req *ua.BrowseNextRequest) (*ua
 
 BrowseNext executes a synchronous browse request.
 
+A request with more continuation points than the MaxNodesPerBrowse of the server (OPC 10000-5 §6.3.11: it limits "the continuationPoints array when a Client calls the BrowseNext Service") is sent as several BrowseNext requests, see [Client.Write](#func-client-write).
+
 #### func (Client) Call
 
 ```go
@@ -511,6 +528,8 @@ func (c *Client) Call(ctx context.Context, req *ua.CallMethodRequest) (*ua.CallM
 ```
 
 Call executes a synchronous call request for a single method.
+
+The CallRequest carries this one Method, which is within any MaxNodesPerMethodCall of the server (OPC 10000-5 §6.3.11).
 
 #### func (Client) CallMethod
 
@@ -1009,6 +1028,8 @@ Read executes a synchronous read request.
 
 By default, the function requests the value of the nodes in the default encoding of the server.
 
+A request with more nodes than the MaxNodesPerRead of the server (OPC 10000-5 §6.3.11) is sent as several Read requests of at most that many nodes, one after the other, and their results are returned as one response, in the order of the nodes; see [Client.Write](#func-client-write) for how the limits are read and how the responses are joined.
+
 #### func (Client) ReadAlarmMetrics
 
 ```go
@@ -1506,6 +1527,8 @@ func (c *Client) Write(ctx context.Context, req *ua.WriteRequest) (*ua.WriteResp
 
 Write executes a synchronous write request.
 
+The client honours the OperationLimits of the server (OPC 10000-5 §6.3.11; the ConformanceUnit Base Info Client Honour Operation Limits of OPC 10000-7). The first Read, Write, Browse or BrowseNext of a session with more than one operation reads MaxNodesPerRead, MaxNodesPerWrite and MaxNodesPerBrowse. A request with more operations than its limit is sent as several requests of at most that many, one after the other. The results come back as one response, in the order of the operations; its header is that of the first response, with the string tables of all of them, and the DiagnosticInfos refer to that table. When one of the requests fails, the call fails with its error, and the operations of the requests before it have been carried out: for Write, those values are written. A response with another number of results than its request fails the call with [ua.StatusBadUnknownResponse](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#StatusBadUnknownResponse). A server that exposes no limit, or whose limits cannot be read, gets the request whole.
+
 #### func (Client) WriteAttribute
 
 ```go
@@ -1678,6 +1701,9 @@ type Config struct {
 
 	// keepAlive is the SessionKeepAlive interval (0: half the revised
 	// session timeout), and keepAliveOff is set by SessionKeepAlive(0).
+
+	// maxPublishRequests is the MaxPublishRequests bound, 0 for
+	// DefaultMaxPublishRequests.
 
 }
 ```
@@ -2296,6 +2322,16 @@ func MaxMessageSize(n uint32) Option
 ```
 
 MaxMessageSize sets the maximum message size for the UACP handshake: the largest response body the client accepts (Part 6 §7.1.2.3). The client accepts no more than this even if the server announces a larger limit; 0, the default, takes the server's limit, or uacp.DefaultMaxMessageSize when the server has none.
+
+#### func MaxPublishRequests
+
+```go
+func MaxPublishRequests(n int) Option
+```
+
+MaxPublishRequests sets the largest number of Publish requests the client keeps outstanding in its session. The default is DefaultMaxPublishRequests; n \< 1 is an error.
+
+The client supplies "a sufficient number of Publish requests to the Server so that Notifications can be sent whenever a publish timer expires" (the ConformanceUnit Subscription Client Basic of OPC 10000-7; Subscription Client Publish Multiple: "Send multiple Publish Service requests to assure that the Server is always able to send Notifications"). It keeps one Publish request per Subscription outstanding, and one more for the response on its way back ("the Client may wish to pipeline Publish requests", OPC 10000-4 §5.14.5.1), but no more than n. A server that answers Bad\_TooManyPublishRequests gets fewer for the rest of the session: "it shall not issue another Publish request before one of its outstanding Publish requests is returned from the Server" (§5.14.5.1). MaxPublishRequests(1) keeps one Publish request outstanding, whatever the number of Subscriptions.
 
 #### func PrivateKey
 

@@ -456,6 +456,43 @@ if _, err := c.Read(ctx, req); err != nil {
 | `HTTPClient(c)` | `*http.Client` of `opc.https` endpoints |
 | `ReturnDiagnostics(mask)` | Ask the server for DiagnosticInfos on every request ([DiagnosticInfo](#diagnosticinfo)) |
 | `DynamicTypeDecoding(bool)` | Decode Structures without a Go type with the server's DataTypeDefinition ([structures without a Go type](#structures-without-a-go-type)) |
+| `MaxPublishRequests(n)` | Largest number of Publish requests kept outstanding (default 10), see [Capacities](#capacities) |
+
+### Capacities
+
+The core capacities of a client, as the ConformanceUnit Documentation - Core
+Capacities of OPC 10000-7 asks an application to document them. An
+application that changes a default documents its own value.
+
+| Capacity | Default | Option |
+|---|---|---|
+| SecureChannels | one per `Client`; a reconnect replaces it. The library does not limit the number of `Client`s of a process | |
+| Sessions | one per `Client` at a time (the ConformanceUnit Session Client Single Session); a reconnect activates it again or replaces it | |
+| Requests in flight | not limited by the client; each waits up to the request timeout (10 s) | `RequestTimeout` |
+| Message size | 65535-byte buffers; a message up to the server's MaxMessageSize and MaxChunkCount, or 2 MiB and 512 chunks when the server sets none | `Dialer` (`uacp.Acknowledge`) |
+| Variant array | 65535 elements over all dimensions (`ua.MaxVariantArrayLength`) | |
+| Operations per request | the server's MaxNodesPerRead, MaxNodesPerWrite and MaxNodesPerBrowse: `Read`, `Write`, `Browse` and `BrowseNext` split a larger request; `Call` sends one Method; `ReadMulti` sends at most 32 nodes per Read | `ReadMultiWithChunkSize` |
+| Browse continuation points | not limited by the client; `BrowseAll` and `Node.BrowseAll` follow one continuation point per node until it is used up, within the server's MaxBrowseContinuationPoints | |
+| History continuation points | not limited by the client; `ReadHistoryAll` follows one and releases it when the iteration stops early | |
+| Subscriptions | not limited by the client: the server's MaxSubscriptionsPerSession applies | |
+| Publish requests | one per Subscription and one more outstanding, at most 10; after `Bad_TooManyPublishRequests`, no more than the server held for the rest of the session | `MaxPublishRequests` |
+| MonitoredItems | not limited by the client; `Monitor` sends its items in one CreateMonitoredItems request, within the server's MaxMonitoredItemsPerCall | |
+| Retransmission queue | none in the client: a sequence number gap is filled with Republish from the server's queue | |
+| Notifications per Publish response | 10000 requested (MaxNotificationsPerPublish) | `SubscriptionParameters` |
+| Queue of a Subscription | the channel the application passes to `Subscribe`; a notification that does not fit is dropped and counted in the stats | |
+
+### Time synchronization
+
+The client takes every timestamp it writes (the Timestamp of the
+RequestHeader of each request, and the times it compares certificates and
+timers against) from the clock of the operating system, through the Go
+runtime (`time.Now`), and never sets that clock. Its time synchronization
+mechanism is the one of the operating system (the ConformanceUnit Time Sync –
+OS based support of OPC 10000-7): synchronize the host with NTP (chrony,
+systemd-timesyncd, ntpd, the Windows Time service) or PTP (linuxptp), as the
+deployment requires. The library implements no NTP, PTP, IEEE 802.1AS or OPC
+UA based time synchronization of its own, and has no setting for an acceptable
+clock skew (Time Sync - Configure Clock Skew).
 
 ---
 

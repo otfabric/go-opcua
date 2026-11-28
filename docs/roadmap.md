@@ -212,15 +212,28 @@ verified rows of `interop/coverage.json`, as evidenced, partial or missing;
 `go test ./internal/profiles` fails on a test that no longer exists or a
 ConformanceUnit without an entry. Micro Embedded Device 2025 Server: 16 of
 30 mandatory ConformanceUnits evidenced, 10 partial, 4 missing. Standard UA
-Client 2025: 33 of 48 evidenced, 12 partial, 3 missing. Neither is claimed,
+Client 2025: 40 of 48 evidenced, 7 partial, 1 missing. Neither is claimed,
 so the computed ServerProfileArray is empty; the gaps are listed in the
 report and in LIMITATIONS.md.
+
+Client slice (v1.43.0): the client keeps one Publish request per
+Subscription and one more outstanding (at most `MaxPublishRequests`, fewer
+after Bad_TooManyPublishRequests), fills a sequence number gap in a live
+session with Republish, splits Read, Write, Browse and BrowseNext by the
+OperationLimits of the server, and documents its capacities and time
+synchronization ([client-guide.md](client-guide.md#capacities)); tests show
+case-sensitive NodeIds and BrowseNames, a DerivedSignatureKeyLength of 0 for
+SecurityPolicy None and a client against a server without type nodes. Left
+of the mandatory client units: the OperationLimits of the services that are
+not split, the two Discovery dynamic units, Subscription Client Fallback,
+the pulled revocation list of the GDS pull model, Security Administration,
+Security Policy Required and a default ApplicationInstanceCertificate.
 
 Next slices: close the mandatory gaps of the server Profile (AccessLevelEx,
 the missing ServerCapabilities and Server Object values, GetEndpoints
 ProfileUris, the RequestHandle of every ServiceFault, sessions served in
 parallel, the capacity and time synchronization documentation, a default
-certificate) and of the client Profile; make a claim depend on the
+certificate) and the rest of the client Profile; make a claim depend on the
 configuration of the server (a Profile is claimed only for the endpoints,
 security and limits it is configured with), and only then serve the
 ConformanceUnits Property; ledger rows against independent peers for the
