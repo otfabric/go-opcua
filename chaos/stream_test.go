@@ -97,12 +97,22 @@ func openStream(ctx context.Context, e *env, c *opcua.Client, name string, bufSi
 
 // openStreamWith is openStream with explicit subscription parameters.
 func openStreamWith(ctx context.Context, e *env, c *opcua.Client, name string, bufSize int, params *opcua.SubscriptionParameters, counters ...int) (*stream, error) {
+	return openStreamChecked(ctx, e, c, name, bufSize, params, false, counters...)
+}
+
+// openStreamChecked is openStreamWith that, when lenient, disables all
+// content checks from the start. It is used when the transport corrupts
+// messages, so that any value or error may legitimately arrive; a stream
+// made lenient after it opened checked the notifications that arrived
+// before strictly.
+func openStreamChecked(ctx context.Context, e *env, c *opcua.Client, name string, bufSize int, params *opcua.SubscriptionParameters, lenient bool, counters ...int) (*stream, error) {
 	s := &stream{
 		name:     name,
 		ch:       make(chan *opcua.PublishNotificationData, bufSize),
 		last:     make(map[uint32]int64),
 		seq:      make(map[uint32][]int64),
 		ordered:  true,
+		lenient:  lenient,
 		counters: counters,
 		stop:     make(chan struct{}),
 		done:     make(chan struct{}),
@@ -209,14 +219,6 @@ func (s *stream) problem(format string, args ...any) {
 func (s *stream) setUnordered() {
 	s.mu.Lock()
 	s.ordered = false
-	s.mu.Unlock()
-}
-
-// setLenient disables all content checks. It is used when the transport
-// corrupts messages, so that any value or error may legitimately arrive.
-func (s *stream) setLenient() {
-	s.mu.Lock()
-	s.lenient = true
 	s.mu.Unlock()
 }
 

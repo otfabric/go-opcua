@@ -642,6 +642,10 @@ func TestCleanupTimeout(t *testing.T) {
 // 81 §6.4.8, §10.34, §9.1.2).
 func TestConnectionHealth(t *testing.T) {
 	t.Parallel()
+	// 20 s, as waitStatus: the health follows the endpoints, which become
+	// Operational when the data of the first publishing intervals arrived,
+	// which a loaded race runner can take more than 5 s for.
+	const settle = 20 * time.Second
 	f := newFX(t, fxserver.ConnectionOptions{})
 	opHealth := func() uint32 { v, _ := f.value(t, motionOH).(uint32); return v }
 	aggregated := func() uint32 {
@@ -652,14 +656,14 @@ func TestConnectionHealth(t *testing.T) {
 		return uint32(b[2]) | uint32(b[3])<<8 | uint32(b[4])<<16 | uint32(b[5])<<24
 	}
 	// Preset references nothing: Initial.
-	require.Eventually(t, func() bool { return opHealth() == 0x10000|1 }, 5*time.Second, 5*time.Millisecond, "the vendor bits stay")
+	require.Eventually(t, func() bool { return opHealth() == 0x10000|1 }, settle, 5*time.Millisecond, "the vendor bits stay")
 	assert.Equal(t, uint32(0x10000|1), aggregated())
 
 	res := f.establish(t, f.fullRequest("H"))
 	require.Equal(t, ua.StatusOK, res.Status)
 	_, _, err := uafx.CloseConnections(context.Background(), f.c, f.id(ctlID), []*ua.NodeID{f.id(presetID)}, true)
 	require.NoError(t, err)
-	require.Eventually(t, func() bool { return opHealth()&0xffff == 1 }, 5*time.Second, 5*time.Millisecond, "Preset is still Initial")
+	require.Eventually(t, func() bool { return opHealth()&0xffff == 1 }, settle, 5*time.Millisecond, "Preset is still Initial")
 
 	setValue(t, f.srv, f.id(motionOH), uint32(0x20000|1))
 	// The AggregatedOperationalHealth ORs that of every FunctionalEntity:
@@ -669,7 +673,7 @@ func TestConnectionHealth(t *testing.T) {
 	require.Eventually(t, func() bool {
 		f.conns.RefreshHealth()
 		return aggregated() == 0x20000|1
-	}, 5*time.Second, 5*time.Millisecond, "the vendor bits of Motion and the Initial Preset only")
+	}, settle, 5*time.Millisecond, "the vendor bits of Motion and the Initial Preset only")
 }
 
 // TestEstablishVerify: VerifyAssetCmd and VerifyFunctionalEntityCmd
