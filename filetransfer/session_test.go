@@ -87,13 +87,19 @@ func TestFileHandleSurvivesChannel(t *testing.T) {
 }
 
 // TestInfoReadFails: a Read the server refuses fails Info with the status.
+// The server limits a Read to 2 nodes but does not publish MaxNodesPerRead,
+// so the client, which honours a published limit, sends the Read of the
+// Properties whole.
 func TestInfoReadFails(t *testing.T) {
 	ctx := context.Background()
 	srv, url := testutil.NewTestServer(t, server.WithOperationLimits(server.OperationalLimits{MaxNodesPerRead: 2}))
+	ns0, err := srv.Namespace(0)
+	require.NoError(t, err)
+	require.Equal(t, ua.StatusGood, ns0.(*server.NodeNameSpace).DeleteNode(ua.NewNumericNodeID(0, id.ServerServerCapabilitiesOperationLimitsMaxNodesPerRead)))
 	ns := server.NewNodeNameSpace(srv, "urn:test:filetransfer:limits")
 	e := &env{srv: srv, ns: ns, url: url, c: testutil.NewTestClient(t, url)}
 	nid, _ := e.addFile(t, "f", server.FileConfig{Backend: server.NewMemoryFile([]byte("abc"))})
-	_, err := filetransfer.NewObject(e.c, nid).Info(ctx)
+	_, err = filetransfer.NewObject(e.c, nid).Info(ctx)
 	require.ErrorIs(t, err, ua.StatusBadTooManyOperations)
 	require.ErrorContains(t, err, "filetransfer: reading the Properties")
 }

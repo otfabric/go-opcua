@@ -187,6 +187,12 @@ type Client struct {
 	publishRecovering bool
 	publishGen        uint64
 
+	// publishOutstanding counts the Publish requests sent and not answered
+	// yet, publishLimit the bound a server set by answering
+	// Bad_TooManyPublishRequests in its session. See publishRequestTarget.
+	publishOutstanding atomic.Int32
+	publishLimit       atomic.Pointer[sessionPublishLimit]
+
 	// subRecoverCh wakes the connection monitor when a subscription was
 	// found to have ended on the server while the connection is fine. See
 	// recoverBrokenSubscriptions.

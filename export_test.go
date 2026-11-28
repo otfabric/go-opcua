@@ -106,3 +106,28 @@ func (s *Subscription) TestingTriggers() map[uint32][]uint32 {
 	}
 	return out
 }
+
+// TestingPublishHook makes fn send the Publish requests of c: send sends one
+// with the acknowledgements given on the wire. The Publish requests of other
+// clients go on the wire as usual. The returned func removes the hook.
+func TestingPublishHook(c *Client, fn func(ctx context.Context, send func(acks []*ua.SubscriptionAcknowledgement) (*ua.PublishResponse, error), acks []*ua.SubscriptionAcknowledgement) (*ua.PublishResponse, error)) (restore func()) {
+	hook := func(ctx context.Context, cl *Client, acks []*ua.SubscriptionAcknowledgement) (*ua.PublishResponse, error) {
+		if cl != c {
+			return cl.sendPublishRequestOnWire(ctx, acks)
+		}
+		send := func(a []*ua.SubscriptionAcknowledgement) (*ua.PublishResponse, error) {
+			return c.sendPublishRequestOnWire(ctx, a)
+		}
+		return fn(ctx, send, acks)
+	}
+	prev := publishRequestFn.Swap(&hook)
+	return func() { publishRequestFn.Store(prev) }
+}
+
+// TestingForgetSubscription removes the subscription id from the client, as
+// Cancel does once the server has deleted it, without a request.
+func (c *Client) TestingForgetSubscription(id uint32) {
+	c.subMux.Lock()
+	defer c.subMux.Unlock()
+	c.forgetSubscriptionNeedsSubMuxLock(context.Background(), id)
+}

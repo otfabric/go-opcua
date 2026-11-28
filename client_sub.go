@@ -747,8 +747,19 @@ func (c *Client) resumeSubscriptions(ctx context.Context) {
 
 // monitorSubscriptions sends publish requests and handles publish responses
 // for all active subscriptions.
+//
+// It keeps publishRequestTarget Publish requests outstanding, each sent and
+// answered by a goroutine of its own, and waits for them before it returns.
 func (c *Client) monitorSubscriptions(ctx context.Context) {
 	defer c.cfg.logger.Debug("monitorSubscriptions: done")
+
+	done := make(chan struct{}, c.cfg.publishRequestBound())
+	inflight := 0
+	defer func() {
+		for ; inflight > 0; inflight-- {
+			<-done
+		}
+	}()
 
 	for {
 		if ctx.Err() != nil {
@@ -757,12 +768,16 @@ func (c *Client) monitorSubscriptions(ctx context.Context) {
 		}
 
 		paused, gen := c.publishState()
-		if paused {
-			c.cfg.logger.Debug("monitorSubscriptions: pause")
+		if paused || inflight >= c.publishRequestTarget() {
+			if paused {
+				c.cfg.logger.Debug("monitorSubscriptions: pause")
+			}
 			select {
 			case <-ctx.Done():
 			case <-c.resumech:
 			case <-c.pausech:
+			case <-done:
+				inflight--
 			}
 			continue
 		}
@@ -777,25 +792,85 @@ func (c *Client) monitorSubscriptions(ctx context.Context) {
 		default:
 		}
 
-		if err := c.publish(ctx); err != nil {
-			c.cfg.logger.Debug("monitorSubscriptions: error", "error", err)
-			c.pausePublishIfGen(gen)
+		inflight++
+		go func() {
+			if err := c.publish(ctx); err != nil {
+				c.cfg.logger.Debug("monitorSubscriptions: error", "error", err)
+				c.pausePublishIfGen(gen)
+			}
+			done <- struct{}{}
+		}()
+	}
+}
+
+// sessionPublishLimit is the number of Publish requests a server takes in a
+// session, learnt from its Bad_TooManyPublishRequests.
+type sessionPublishLimit struct {
+	session *Session
+	limit   int
+}
+
+// publishRequestTarget returns how many Publish requests the publish loop
+// keeps outstanding: one per Subscription and one more, so that the server
+// holds a request for every publishing timer that expires while a response
+// is on its way (the ConformanceUnits Subscription Client Basic and
+// Subscription Client Publish Multiple of OPC 10000-7; OPC 10000-4
+// §5.14.5.1). It is at most the MaxPublishRequests bound, and at most the
+// limit the server set in the current session.
+func (c *Client) publishRequestTarget() int {
+	c.subMux.RLock()
+	n := len(c.subs) + 1
+	c.subMux.RUnlock()
+	n = min(n, c.cfg.publishRequestBound())
+	if l := c.publishLimit.Load(); l != nil && l.session == c.Session() {
+		n = min(n, l.limit)
+	}
+	return max(n, 1)
+}
+
+// lowerPublishLimit is the answer to Bad_TooManyPublishRequests for one of
+// outstanding Publish requests sent in session: "The Server has reached the
+// maximum number of queued Publish requests" (OPC 10000-4 §5.14.5.3), so it
+// holds the others, and the client "shall not issue another Publish request
+// before one of its outstanding Publish requests is returned from the
+// Server" (§5.14.5.1). The session gets no more than those others from now
+// on, and at least one.
+func (c *Client) lowerPublishLimit(session *Session, outstanding int) {
+	limit := max(outstanding-1, 1)
+	for {
+		cur := c.publishLimit.Load()
+		if cur != nil && cur.session == session && cur.limit <= limit {
+			return
+		}
+		if c.publishLimit.CompareAndSwap(cur, &sessionPublishLimit{session: session, limit: limit}) {
+			c.cfg.logger.Debug("publish: the server takes fewer Publish requests", "limit", limit)
+			return
 		}
 	}
 }
 
 // publish sends a publish request and handles the response.
 func (c *Client) publish(ctx context.Context) error {
-	c.subMux.RLock()
-	c.cfg.logger.Debug("publish: pending acks", "pending_acks", c.pendingAcks)
+	// The request takes the pending acknowledgements along; the response
+	// answers for them (handleAcksNeedsSubMuxLock), and a request that
+	// fails gives them back for the next one.
+	c.subMux.Lock()
+	acks := c.pendingAcks
+	c.pendingAcks = []*ua.SubscriptionAcknowledgement{}
 	gen := c.subGen
-	c.subMux.RUnlock()
+	c.subMux.Unlock()
+	c.cfg.logger.Debug("publish: acks", "acks", acks)
 
 	// send the next publish request
 	// note that res contains data even if an error was returned
 	session := c.Session()
-	res, err := c.sendPublishRequest(ctx)
+	outstanding := int(c.publishOutstanding.Add(1))
+	res, err := c.sendPublishRequest(ctx, acks)
+	c.publishOutstanding.Add(-1)
 	stats.RecordError(err)
+	if err != nil {
+		c.restorePendingAcks(acks)
+	}
 	left := session != c.Session() || session != nil && session == c.leaving.Load()
 	switch {
 	case err != nil && left && (staleSessionError(err) || errors.Is(err, ua.StatusBadNoSubscription)):
@@ -832,6 +907,7 @@ func (c *Client) publish(ctx context.Context) error {
 		c.cfg.logger.Debug("publish: sequence number unknown during ACK", "error", err)
 
 	case errors.Is(err, ua.StatusBadTooManyPublishRequests):
+		c.lowerPublishLimit(session, outstanding)
 		c.cfg.logger.Debug("publish: too many publish requests, backing off for 1s", "error", err)
 		select {
 		case <-ctx.Done():
@@ -868,7 +944,7 @@ func (c *Client) publish(ctx context.Context) error {
 		return err
 
 	default:
-		if orphan := c.deliverPublishResponseOf(ctx, res, session); orphan != 0 {
+		if orphan := c.deliverPublishResponseOf(ctx, res, session, acks); orphan != 0 {
 			c.deleteOrphanSubscription(ctx, orphan)
 		}
 	}
@@ -891,13 +967,31 @@ func staleSessionError(err error) bool {
 // It returns the id of the subscription of the response if that is one a
 // failed CreateSubscription request left behind on the server, which the
 // caller is to delete, and 0 otherwise.
+//
+// The response answers for the pending acknowledgements, as if the request
+// had carried them.
 func (c *Client) deliverPublishResponse(ctx context.Context, res *ua.PublishResponse) (orphan uint32) {
-	return c.deliverPublishResponseOf(ctx, res, c.Session())
+	c.subMux.Lock()
+	acks := c.pendingAcks
+	c.pendingAcks = []*ua.SubscriptionAcknowledgement{}
+	c.subMux.Unlock()
+	return c.deliverPublishResponseOf(ctx, res, c.Session(), acks)
+}
+
+// restorePendingAcks gives the acknowledgements of a Publish request that
+// failed back, ahead of those collected since, for the next request.
+func (c *Client) restorePendingAcks(acks []*ua.SubscriptionAcknowledgement) {
+	if len(acks) == 0 {
+		return
+	}
+	c.subMux.Lock()
+	c.pendingAcks = append(acks, c.pendingAcks...)
+	c.subMux.Unlock()
 }
 
 // deliverPublishResponseOf is deliverPublishResponse for a response to a
-// request sent in session sentIn.
-func (c *Client) deliverPublishResponseOf(ctx context.Context, res *ua.PublishResponse, sentIn *Session) (orphan uint32) {
+// request sent in session sentIn with the acknowledgements acks.
+func (c *Client) deliverPublishResponseOf(ctx context.Context, res *ua.PublishResponse, sentIn *Session, acks []*ua.SubscriptionAcknowledgement) (orphan uint32) {
 	// For markSilentSubscriptions: a response arrived, and it was for this
 	// subscription.
 	now := time.Now().UnixNano()
@@ -920,12 +1014,15 @@ func (c *Client) deliverPublishResponseOf(ctx context.Context, res *ua.PublishRe
 	// after newer ones. It has not been acknowledged, so the server keeps it.
 	if c.publishRecoveryInProgress() {
 		c.cfg.logger.Debug("publish: response arrived during recovery, leaving it to republish", "sub_id", res.SubscriptionID)
+		c.subMux.Lock()
+		c.handleAcksNeedsSubMuxLock(acks, res.Results)
+		c.subMux.Unlock()
 		return 0
 	}
 
 	c.subMux.Lock()
-	// handle pending acks for all subscriptions
-	c.handleAcksNeedsSubMuxLock(res.Results)
+	// handle the acks the request carried
+	c.handleAcksNeedsSubMuxLock(acks, res.Results)
 
 	sub, ok := c.subs[res.SubscriptionID]
 	if !ok {
@@ -969,7 +1066,13 @@ func (c *Client) deliverPublishResponseOf(ctx context.Context, res *ua.PublishRe
 	// by the time it gets its turn, the check above lets it pass: without
 	// this one the consumer would receive the message twice, the second
 	// time after newer values. It is acknowledged again and dropped.
-	if msg := res.NotificationMessage; len(msg.NotificationData) > 0 && sub.lastSeq != 0 && msg.SequenceNumber == sub.lastSeq {
+	//
+	// With several Publish requests outstanding, the responses that carry
+	// two messages of a subscription can also be delivered in the other
+	// order: a message older than the next expected one was delivered
+	// already, by the Republish of the gap the newer one showed (see
+	// republishMissing).
+	if msg := res.NotificationMessage; len(msg.NotificationData) > 0 && sub.lastSeq != 0 && seqBefore(msg.SequenceNumber, sub.nextSeq) {
 		c.pendingAcks = append(c.pendingAcks, &ua.SubscriptionAcknowledgement{
 			SubscriptionID: res.SubscriptionID,
 			SequenceNumber: msg.SequenceNumber,
@@ -977,6 +1080,22 @@ func (c *Client) deliverPublishResponseOf(ctx context.Context, res *ua.PublishRe
 		c.subMux.Unlock()
 		c.cfg.logger.Debug("publish: notification message was delivered already, dropping it", "sub_id", res.SubscriptionID, "seq_num", msg.SequenceNumber)
 		return 0
+	}
+
+	// Notification messages the client did not receive (Subscription
+	// Client Republish of OPC 10000-7: "Evaluate the sequence number in
+	// Notifications to detect lost Notifications. Use Republish to request
+	// missing Notifications"): get them from the retransmission queue of
+	// the server first, so that they are delivered in order.
+	if missing := missingSequenceNumbers(sub.nextSeq, res); len(missing) > 0 {
+		c.subMux.Unlock()
+		c.republishMissing(ctx, sub, missing)
+		c.subMux.Lock()
+		if c.subs[res.SubscriptionID] != sub {
+			// cancelled meanwhile
+			c.subMux.Unlock()
+			return 0
+		}
 	}
 
 	// handle the publish response for a specific subscription
@@ -1113,17 +1232,20 @@ func (c *Client) recoverBrokenSubscriptions(ctx context.Context) {
 	}
 }
 
-func (c *Client) handleAcksNeedsSubMuxLock(res []ua.StatusCode) {
-	// we assume that the number of results in the response match
-	// the number of pending acks from the previous PublishRequest.
-	if len(c.pendingAcks) != len(res) {
-		c.cfg.logger.Debug("publish: pending ACK count mismatch", "got", len(res), "want", len(c.pendingAcks))
-		c.pendingAcks = []*ua.SubscriptionAcknowledgement{}
+// handleAcksNeedsSubMuxLock handles the results of the acknowledgements sent
+// with a Publish request: "The size and order of the list matches the size
+// and order of the subscriptionAcknowledgements request parameter" (OPC
+// 10000-4 §5.14.5.2). An acknowledgement to try again goes back to the
+// pending ones.
+func (c *Client) handleAcksNeedsSubMuxLock(sent []*ua.SubscriptionAcknowledgement, res []ua.StatusCode) {
+	if len(sent) != len(res) {
+		c.cfg.logger.Debug("publish: ACK result count mismatch", "got", len(res), "want", len(sent))
+		return
 	}
 
 	// find the messages which we have received but which we have not acked.
 	var notAcked []*ua.SubscriptionAcknowledgement
-	for i, ack := range c.pendingAcks {
+	for i, ack := range sent {
 		err := res[i]
 		switch err {
 		case ua.StatusOK:
@@ -1139,7 +1261,7 @@ func (c *Client) handleAcksNeedsSubMuxLock(res []ua.StatusCode) {
 			c.cfg.logger.Debug("publish: retrying ACK", "sub_id", ack.SubscriptionID, "seq_num", ack.SequenceNumber, "error", err)
 		}
 	}
-	c.pendingAcks = notAcked
+	c.pendingAcks = append(c.pendingAcks, notAcked...)
 	c.cfg.logger.Debug("publish: not acked", "not_acked", notAcked)
 }
 
@@ -1147,8 +1269,15 @@ func (c *Client) handleNotificationNeedsSubMuxLock(sub *Subscription, res *ua.Pu
 	// keep-alive message
 	// Per OPC-UA Part 4 §7.21, keep-alive messages reuse the last sequence number.
 	// Updating nextSeq to the server's value is correct.
+	//
+	// An older number is not taken: a keep-alive sent before the last
+	// message and delivered after it (several Publish requests are
+	// outstanding), or one of a server that sends the last sequence number
+	// instead of the next.
 	if len(res.NotificationMessage.NotificationData) == 0 {
-		sub.nextSeq = res.NotificationMessage.SequenceNumber
+		if !seqBefore(res.NotificationMessage.SequenceNumber, sub.nextSeq) {
+			sub.nextSeq = res.NotificationMessage.SequenceNumber
+		}
 		return
 	}
 
@@ -1169,21 +1298,26 @@ func (c *Client) handleNotificationNeedsSubMuxLock(sub *Subscription, res *ua.Pu
 // atomic because the publish loop of a client closed by an earlier test may
 // still be on its way out (Close does not wait for it) when a test installs
 // the hook.
-var publishRequestFn atomic.Pointer[func(ctx context.Context, c *Client) (*ua.PublishResponse, error)]
+// The hook gets the acknowledgements of the request; it may send it with
+// sendPublishRequestOnWire.
+var publishRequestFn atomic.Pointer[func(ctx context.Context, c *Client, acks []*ua.SubscriptionAcknowledgement) (*ua.PublishResponse, error)]
 
-func (c *Client) sendPublishRequest(ctx context.Context) (*ua.PublishResponse, error) {
+// sendPublishRequest sends a Publish request with the acknowledgements acks.
+func (c *Client) sendPublishRequest(ctx context.Context, acks []*ua.SubscriptionAcknowledgement) (*ua.PublishResponse, error) {
 	if fn := publishRequestFn.Load(); fn != nil {
-		return (*fn)(ctx, c)
+		return (*fn)(ctx, c, acks)
 	}
+	return c.sendPublishRequestOnWire(ctx, acks)
+}
 
-	c.subMux.RLock()
+// sendPublishRequestOnWire is sendPublishRequest without the test hook.
+func (c *Client) sendPublishRequestOnWire(ctx context.Context, acks []*ua.SubscriptionAcknowledgement) (*ua.PublishResponse, error) {
 	req := &ua.PublishRequest{
-		SubscriptionAcknowledgements: c.pendingAcks,
+		SubscriptionAcknowledgements: acks,
 	}
 	if req.SubscriptionAcknowledgements == nil {
 		req.SubscriptionAcknowledgements = []*ua.SubscriptionAcknowledgement{}
 	}
-	c.subMux.RUnlock()
 
 	c.cfg.logger.Debug("publish: publish request", "request", req)
 	var res *ua.PublishResponse
