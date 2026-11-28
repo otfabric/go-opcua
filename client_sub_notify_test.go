@@ -177,8 +177,8 @@ func TestHandleAcksNeedsSubMuxLock(t *testing.T) {
 	ackUnknownSeq := &ua.SubscriptionAcknowledgement{SubscriptionID: 1, SequenceNumber: 4}
 
 	c.subMux.Lock()
-	c.pendingAcks = []*ua.SubscriptionAcknowledgement{ackOK, ackRetry, ackBadSub, ackUnknownSeq}
-	c.handleAcksNeedsSubMuxLock([]ua.StatusCode{
+	c.pendingAcks = []*ua.SubscriptionAcknowledgement{}
+	c.handleAcksNeedsSubMuxLock([]*ua.SubscriptionAcknowledgement{ackOK, ackRetry, ackBadSub, ackUnknownSeq}, []ua.StatusCode{
 		ua.StatusOK,
 		ua.StatusBadTimeout,
 		ua.StatusBadSubscriptionIDInvalid,
@@ -187,9 +187,14 @@ func TestHandleAcksNeedsSubMuxLock(t *testing.T) {
 	require.Len(t, c.pendingAcks, 1)
 	assert.Equal(t, ackRetry, c.pendingAcks[0])
 
-	c.pendingAcks = []*ua.SubscriptionAcknowledgement{ackOK}
-	c.handleAcksNeedsSubMuxLock(nil)
-	assert.Empty(t, c.pendingAcks)
+	// A response with another number of results says nothing about the
+	// acknowledgements: they are dropped, and the pending ones are kept.
+	ackPending := &ua.SubscriptionAcknowledgement{SubscriptionID: 1, SequenceNumber: 5}
+	c.pendingAcks = []*ua.SubscriptionAcknowledgement{ackPending}
+	c.handleAcksNeedsSubMuxLock([]*ua.SubscriptionAcknowledgement{ackOK}, nil)
+	assert.Equal(t, []*ua.SubscriptionAcknowledgement{ackPending}, c.pendingAcks)
+	c.handleAcksNeedsSubMuxLock([]*ua.SubscriptionAcknowledgement{ackRetry}, []ua.StatusCode{ua.StatusBadTimeout})
+	assert.Equal(t, []*ua.SubscriptionAcknowledgement{ackPending, ackRetry}, c.pendingAcks, "a retry is added to the pending ones")
 	c.subMux.Unlock()
 }
 

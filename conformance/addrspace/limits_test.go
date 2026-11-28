@@ -44,7 +44,9 @@ func reads(n int, node *ua.NodeID) []*ua.ReadValueID {
 
 // TestOperationLimits_EnforcedAndAdvertised: a request with more operations
 // than its OperationLimit fails as a whole with Bad_TooManyOperations (Part 4
-// §7.38), and the limit is the one published in ServerCapabilities.
+// §7.38), and the limit is the one published in ServerCapabilities. Such a
+// request goes out with Client.Send: Client.Read and Client.Browse honour the
+// limits and split it.
 func TestOperationLimits_EnforcedAndAdvertised(t *testing.T) {
 	c, f, _, _ := setupWith(t, nil, server.WithOperationLimits(server.OperationalLimits{
 		MaxNodesPerRead:   4,
@@ -59,13 +61,24 @@ func TestOperationLimits_EnforcedAndAdvertised(t *testing.T) {
 	resp, err := c.Read(ctx, &ua.ReadRequest{NodesToRead: reads(4, f.Int32)})
 	require.NoError(t, err)
 	require.Len(t, resp.Results, 4)
-	_, err = c.Read(ctx, &ua.ReadRequest{NodesToRead: reads(5, f.Int32)})
+	raw := reads(5, f.Int32)
+	for _, rv := range raw {
+		rv.DataEncoding = &ua.QualifiedName{}
+	}
+	ignore := func(ua.Response) error { return nil }
+	err = c.Send(ctx, &ua.ReadRequest{NodesToRead: raw}, ignore)
 	require.True(t, errors.Is(err, ua.StatusBadTooManyOperations), "got %v", err)
+	resp, err = c.Read(ctx, &ua.ReadRequest{NodesToRead: reads(5, f.Int32)})
+	require.NoError(t, err, "the client sends 4 and 1")
+	require.Len(t, resp.Results, 5)
 
 	desc := &ua.BrowseDescription{NodeID: ua.NewNumericNodeID(0, id.ObjectsFolder), BrowseDirection: ua.BrowseDirectionForward,
 		ReferenceTypeID: ua.NewNumericNodeID(0, id.HierarchicalReferences), IncludeSubtypes: true, ResultMask: uint32(ua.BrowseResultMaskAll)}
-	_, err = c.Browse(ctx, &ua.BrowseRequest{NodesToBrowse: []*ua.BrowseDescription{desc, desc, desc}})
+	err = c.Send(ctx, &ua.BrowseRequest{View: &ua.ViewDescription{ViewID: ua.NewTwoByteNodeID(0)}, NodesToBrowse: []*ua.BrowseDescription{desc, desc, desc}}, ignore)
 	require.True(t, errors.Is(err, ua.StatusBadTooManyOperations), "got %v", err)
+	br, err := c.Browse(ctx, &ua.BrowseRequest{NodesToBrowse: []*ua.BrowseDescription{desc, desc, desc}})
+	require.NoError(t, err, "the client sends 2 and 1")
+	require.Len(t, br.Results, 3)
 
 	// The connection stays usable.
 	_, err = c.Read(ctx, &ua.ReadRequest{NodesToRead: reads(1, f.Int32)})
