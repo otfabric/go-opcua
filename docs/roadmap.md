@@ -296,8 +296,25 @@ a SpanContext with its calls (`fxcm.Options.TraceCalls`), so that the
 records of the AutomationComponents follow those of the ConnectionManager;
 the client reads them with `uafx.ReadLog`. Not done: persistent storage of
 the records (so no Logging Facet of Part 84), MaxStorageDuration,
-LogOverflowEventType, the records of monitored state changes. Next:
-publisher QoS.
+LogOverflowEventType, the records of monitored state changes. Publisher
+QoS, first slice: SetCommunicationConfigurationCmd checks the QosCategory
+and DatagramQos of the WriterGroup of a publishing endpoint against the
+SupportedQos of the PublisherCapabilities of the AutomationComponent, its
+FunctionalEntities and their OutputData and refuses a QoS they lack with
+`Bad_ConfigurationError` before anything is applied (Part 81
+§6.2.4.3.9.2, §6.2.7, §6.4.2, §6.4.5); the PubSub runtime checks the
+datagram QoS of WriterGroups and PubSubConnections (OPC 10000-14
+§6.4.1.1.1, §6.4.1.2.5, §6.4.1.2.6, §6.4.1.3.5, §6.4.1.3.6) and refuses
+the priority category, which it cannot provide without a
+PriorityMappingTable (§5.4.6.4). Not done: priority on the wire (a
+PriorityMappingTable of OPC 10000-22 mapping PriorityLabels to DSCP or
+PCP), the subscriber side (the DataSetReader QoS against the
+SubscriberCapabilities, ReceiveQos), the Qos and ReceiveQos Variables of a
+flow in the address space of the ConnectionManager and their reflection
+onto the PubSub configuration (Part 84 ConformanceUnits UAFX
+ConnectionManager PubSubCommunicationFlowConfiguration Qos and
+SubscriberConfiguration ReceiveQos). Next: ConfigurationData and
+VariableStorage persisted.
 
 ## Later, on demand
 

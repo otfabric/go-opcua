@@ -29,7 +29,11 @@ behaviour you may notice, and the deviations of peers are in
   by `uafx/fxserver` and called by `uafx`), with ControlGroups; a
   ControlGroup a client controls has no Controls Reference (Part 81
   §6.5.2 wants it from the Object of the client connection, which the
-  server does not have).
+  server does not have). Publisher QoS is best effort only:
+  SetCommunicationConfigurationCmd refuses a WriterGroup QoS the
+  SupportedQos of the PublisherCapabilities lack, the PubSub runtime
+  refuses the priority category, and the QoS of a DataSetReader is not
+  checked against the SubscriberCapabilities (docs/uafx.md#publisher-qos).
   The ConnectionManager (`uafx/fxcm`, served by
   `fxserver.EnableConnectionManager`) keeps its sets and the records of its
   endpoints in memory, and with a Store also durably; its ConnectionManagerLog and the
@@ -319,3 +323,8 @@ behaviour you may notice, and the deviations of peers are in
   Foundation .NET stack 2.x where the specification is ambiguous; open62541
   1.5.10 sends and accepts neither.
 - PubSub over AMQP sends ExactlyOnce as AtLeastOnce.
+- PubSub datagram QoS (UDP, Ethernet) is best effort only: a WriterGroup or
+  PubSubConnection with the QosCategory `opc.qos.cat://priority` is refused,
+  as the runtime has no PriorityMappingTable (OPC 10000-22) to translate a
+  PriorityLabel (OPC 10000-14 §5.4.6.4); the QoS of a DataSetReader is not
+  checked (docs/pubsub.md#datagram-qos).

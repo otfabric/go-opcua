@@ -236,6 +236,9 @@ func connectionDiscovery(c *ua.PubSubConnectionDataType, broker bool) (datagramD
 		// DiscoveryAnnounceRate is in seconds (§6.4.1.2.3).
 		d.announce = time.Duration(ts.DiscoveryAnnounceRate) * time.Second
 		d.maxSize = int(ts.DiscoveryMaxMessageSize)
+		if err := checkDatagramQos(ts.QosCategory, ts.DatagramQos, false); err != nil {
+			return d, err
+		}
 	default:
 		return d, nil
 	}
@@ -255,6 +258,59 @@ func connectionDiscovery(c *ua.PubSubConnectionDataType, broker bool) (datagramD
 		return d, errors.New("DiscoveryAddress must be a NetworkAddressUrlDataType")
 	}
 	return d, nil
+}
+
+// QosCategoryPriority is the standard QosCategory of priority-based
+// delivery (Part 14 §6.4.1.1.1, Table 118). A null or empty QosCategory is
+// best effort.
+const QosCategoryPriority = "opc.qos.cat://priority"
+
+// checkDatagramQos checks the QosCategory and DatagramQos of the datagram
+// TransportSettings of a PubSubConnection (Part 14 §6.4.1.2.5, §6.4.1.2.6)
+// or, with transmit, of a WriterGroup (§6.4.1.3.5, §6.4.1.3.6). The
+// DatagramQos of a WriterGroup holds TransmitQosDataTypes (Table 135), that
+// of a connection any QosDataType (Table 131); each holds one instance of
+// a concrete subtype at most (§6.4.1.2.6, §6.4.1.3.6). Best effort (an
+// empty QosCategory) has an empty DatagramQos and priority a priority
+// element (Table 118).
+//
+// The runtime delivers best effort only. A PriorityLabel is translated into
+// the values on the wire by the PriorityMappingTable of the network
+// interface (OPC 10000-22), and when the QosCategory and PriorityLabel are
+// not in it "the communication cannot be established" (Part 14 §5.4.6.4):
+// the runtime has no such table, so it refuses the priority category, as
+// it refuses a QosCategory Table 118 does not define.
+func checkDatagramQos(category string, qos []*ua.ExtensionObject, transmit bool) error {
+	seen := map[reflect.Type]bool{}
+	for i, eo := range qos {
+		switch v := eoValue(eo).(type) {
+		case *ua.TransmitQosPriorityDataType:
+		case *ua.ReceiveQosPriorityDataType:
+			if transmit {
+				return fmt.Errorf("DatagramQos[%d]: a ReceiveQosPriorityDataType is not a TransmitQosDataType", i)
+			}
+		default:
+			return fmt.Errorf("DatagramQos[%d]: %T is not a concrete QosDataType of Part 14 §6.4.1.1", i, v)
+		}
+		t := reflect.TypeOf(eo.Value)
+		if seen[t] {
+			return fmt.Errorf("DatagramQos[%d]: a second %s", i, t.Elem().Name())
+		}
+		seen[t] = true
+	}
+	switch category {
+	case "":
+		if len(qos) > 0 {
+			return errors.New("DatagramQos must be empty when the QosCategory is (best effort)")
+		}
+		return nil
+	case QosCategoryPriority:
+		if len(qos) == 0 {
+			return fmt.Errorf("QosCategory %s needs a priority element in DatagramQos", category)
+		}
+		return fmt.Errorf("QosCategory %s cannot be provided: the runtime has no PriorityMappingTable (OPC 10000-22) for its PriorityLabel, so the communication cannot be established (Part 14 §5.4.6.4)", category)
+	}
+	return fmt.Errorf("QosCategory %q is not supported (Part 14 Table 118)", category)
 }
 
 // sharedAddress tells whether the address of a datagram connection reaches
@@ -687,6 +743,9 @@ func validateWriterGroup(path, profile string, broker bool, wg *ua.WriterGroupDa
 		}
 		if eoValue(ts.Address) != nil {
 			return configErr(path, "DatagramWriterGroupTransport2DataType: an Address of the writer group is not supported")
+		}
+		if err := checkDatagramQos(ts.QosCategory, ts.DatagramQos, true); err != nil {
+			return configErr(path, "DatagramWriterGroupTransport2DataType: %v", err)
 		}
 	case *ua.BrokerWriterGroupTransportDataType:
 		if !broker {

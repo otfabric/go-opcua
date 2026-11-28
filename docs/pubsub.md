@@ -557,6 +557,32 @@ MaxPastKeyCount, folder) returns its SecurityGroupId and NodeId with
 a KeyLifetime of 0 and an empty SecurityPolicyUri instead of taking the
 defaults of the SKS (§8.5.2).
 
+## Datagram QoS
+
+The datagram transports (UDP, Ethernet) deliver best effort. The
+`QosCategory` and `DatagramQos` of a `DatagramWriterGroupTransport2DataType`
+(Part 14 §6.4.1.3.5, §6.4.1.3.6) and of a
+`DatagramConnectionTransport2DataType` (§6.4.1.2.5, §6.4.1.2.6) are checked
+when the configuration is validated, created or changed, and a violation is
+a `*ConfigError` (`Bad_ConfigurationError`):
+
+- An empty `QosCategory` is best effort and needs an empty `DatagramQos`
+  (Table 118).
+- `DatagramQos` holds concrete QoS structures, one of each type at most:
+  `TransmitQosPriorityDataType` in a WriterGroup (Table 135), also
+  `ReceiveQosPriorityDataType` in a PubSubConnection (Table 131).
+- `pubsub.QosCategoryPriority` (`opc.qos.cat://priority`) needs a priority
+  element (Table 118) and is then refused: the PriorityLabel is translated
+  into the values on the wire by the PriorityMappingTable of the network
+  interface (OPC 10000-22), and without an entry for it "the communication
+  cannot be established" (§5.4.6.4). The runtime has no PriorityMappingTable,
+  so it does not mark frames by priority. The PCP of an `opc.eth://` address
+  is set by the address, not by a QoS.
+- Any other `QosCategory` is refused: Table 118 defines none.
+
+The QoS of a DataSetReader (`DatagramDataSetReaderTransportDataType`,
+§6.4.1.6.2, §6.4.1.6.3) is not checked yet.
+
 ## Chunked NetworkMessages
 
 A UADP DataSetMessage that does not fit the `MaxNetworkMessageSize` of its

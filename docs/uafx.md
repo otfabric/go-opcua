@@ -237,7 +237,7 @@ EstablishConnections runs the commands of its CommandMask in the order of
 | EstablishControlCmd | See [ControlGroups](#controlgroups) |
 | SetConfigurationDataCmd | Writes the ConfigurationData Variables with the rights of the caller (`server.WriteValue`) |
 | ReassignControlCmd | See [ControlGroups](#controlgroups) |
-| SetCommunicationConfigurationCmd | Applies the PubSub configuration as CloseAndUpdate does (Part 14 §9.1.3.7.6) and links each endpoint to its DataSetReader and DataSetWriter, after checking that they exist and that their DataSets carry the Variables of the endpoint |
+| SetCommunicationConfigurationCmd | Applies the PubSub configuration as CloseAndUpdate does (Part 14 §9.1.3.7.6) and links each endpoint to its DataSetReader and DataSetWriter, after checking that they exist, that their DataSets carry the Variables of the endpoint and that the PublisherCapabilities allow the QoS of its WriterGroup ([Publisher QoS](#publisher-qos)) |
 | EnableCommunicationCmd | Enables the DataSetReaders and DataSetWriters of the endpoints and their groups and connections |
 
 The PubSub commands and the writes run with the session of the caller, as
@@ -297,6 +297,43 @@ RelatedEndpoint, so that the caller can see the endpoint and close it
 again. A reader or writer that is disabled already, or gone, is not a
 failure, and a removal that succeeds after a failed disable stops the
 component as well.
+
+### Publisher QoS
+
+For UDP-UADP the QoS of a publishing endpoint is the `QosCategory` and
+`DatagramQos` of the `DatagramWriterGroupTransport2DataType` of the
+WriterGroup its DataSetWriterRef names (Part 81 E.6.2; OPC 10000-14
+§6.4.1.3.5, §6.4.1.3.6). SetCommunicationConfigurationCmd checks it before
+it applies the configuration: "If communication configuration exceeds
+capabilities (PublisherCapabilities, …) … Bad_ConfigurationError shall be
+set in the Result field" (§6.2.4.3.9.2). The call is then aborted
+(§6.2.4.3.11) with `Bad_ConfigurationError` in the Result of the
+CommunicationConfigurationResults and nothing applied. The SupportedQos
+(`PublisherQosDataType[]`, §6.2.7, §10.40) of these PublisherCapabilities
+apply:
+
+- of the AutomationComponent (§6.2.2);
+- of the FunctionalEntity of the endpoint and of the FunctionalEntities it
+  is a SubFunctionalEntity of (§6.4.2);
+- of a SubFunctionalEntity, and of the OutputData of the FunctionalEntity
+  or a SubFunctionalEntity, when the endpoint publishes Variables of that
+  OutputData (§6.4.2, §6.4.5).
+
+A PublisherCapabilities without SupportedQos, or a SupportedQos without an
+array value, defines no restriction (§6.2.7). Library interpretations: an
+empty `QosCategory` ("QoS is not configured via PubSubConfiguration",
+§10.40) needs no capability; an entry of SupportedQos allows the QoS when
+its QosCategory is the same and each element of the DatagramQos is one of
+its DatagramQos; an entry that does not decode as a PublisherQosDataType
+allows nothing.
+
+A QoS the capabilities allow still has to be one the PubSub runtime can
+provide, and it provides best effort only: it has no PriorityMappingTable
+(OPC 10000-22) for a PriorityLabel, so it refuses the priority category
+(OPC 10000-14 §5.4.6.4, [docs/pubsub.md](pubsub.md#datagram-qos)), which the
+call reports as `Bad_ConfigurationError` as well (§6.2.4.3.9.2: the
+configuration "cannot be applied"). The QoS of a subscribing endpoint (the
+DataSetReader) is not checked against the SubscriberCapabilities.
 
 ### Status, health and cleanup
 
@@ -2022,6 +2059,12 @@ The test address space is `internal/testutil/fxtest`.
   ConnectionManager does not log the changes of state of the Connections
   it monitors (§6.8.2 "should"), and the AdditionalData of the record of a
   call are its ServerAddress and CommandMask, not its structures.
+- Publisher QoS ([Publisher QoS](#publisher-qos)): best effort only. A
+  WriterGroup QoS outside the SupportedQos of the PublisherCapabilities is
+  refused, and so is the priority category, since the PubSub runtime has no
+  PriorityMappingTable (OPC 10000-22) to put a PriorityLabel on the wire.
+  The QoS of a DataSetReader is checked neither by the runtime nor against
+  the SubscriberCapabilities.
 - The CleanupTimeout and the Status are checked every `Interval`, so they
   lag by up to one Interval.
 - No offline engineering descriptors (Part 83), no networking or time
