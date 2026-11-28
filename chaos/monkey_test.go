@@ -107,12 +107,9 @@ func (s *scenario) start() {
 		mc.c = s.e.connect(mc.rec, persistentOptions()...)
 		// one synchronous and one buffered notification channel per client
 		for j, counters := range [][]int{{0, 1}, {2, 3}} {
-			st, err := openStreamWith(ctx, s.e, mc.c, fmt.Sprintf("%s.s%d", mc.name, j), j*8, faultStreamParams(), counters...)
+			st, err := openStreamChecked(ctx, s.e, mc.c, fmt.Sprintf("%s.s%d", mc.name, j), j*8, faultStreamParams(), !s.strict, counters...)
 			if err != nil {
 				s.t.Fatalf("client %s: %v", mc.name, err)
-			}
-			if !s.strict {
-				st.setLenient()
 			}
 			mc.streams = append(mc.streams, st)
 		}
@@ -389,10 +386,7 @@ func (s *scenario) ephemeralClients(rng *rand.Rand) {
 		_ = s.wd.do("ephemeral stream", func() error {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			st, _ = openStreamWith(ctx, s.e, c, name, rng.Intn(2), shortLivedParams(), rng.Intn(numCounters))
-			if st != nil && !s.strict {
-				st.setLenient()
-			}
+			st, _ = openStreamChecked(ctx, s.e, c, name, rng.Intn(2), shortLivedParams(), !s.strict, rng.Intn(numCounters))
 			return nil
 		})
 
