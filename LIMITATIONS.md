@@ -236,7 +236,8 @@ behaviour you may notice, and the deviations of peers are in
   a slow store or the generation of a key in one of them holds up every
   session.
 - Default certificate (`server.WithDefaultCertificate`): RSA only, self-signed,
-  valid for 365 days and not renewed. A server whose default certificate
+  valid for 365 days and not renewed, with the ManufacturerName as Organization,
+  where OPC 10000-6 §6.2.2 recommends the operator's. A server whose default certificate
   expired does not start until the files are replaced or removed.
 - Profiles of OPC 10000-7: the server claims the Micro Embedded Device 2025
   Server Profile, whose mandatory ConformanceUnits are all evidenced in

@@ -924,7 +924,7 @@ func (rs *RoleSet) addRoleNodes(r *managedRole) {
 			a[ua.AttributeIDValueRank] = DataValueFromValue(int32(1))
 			a[ua.AttributeIDArrayDimensions] = DataValueFromValue([]uint32{0})
 		}
-		pn := NewNode(child(p.name), a, nil, rs.propertyValue(r, p.name))
+		pn := NewNode(child(p.name), a, nil, rs.propertyValue(r, p.name)).serverValue()
 		copyAccess(pn, s.childNamed(tmpl, id.HasProperty, p.name))
 		if w := rs.propertyWriter(r, p.name); w != nil {
 			pn.writer = w

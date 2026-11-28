@@ -168,7 +168,8 @@ func (s *Server) ServeFile(obj *ua.NodeID, cfg FileConfig) (*FileObject, error) 
 		case id.HasProperty:
 			if v := f.Property(c.name); v != nil {
 				c.node.mu.Lock()
-				c.node.val = v
+				// Size and LastModifiedTime call the FileBackend.
+				c.node.val, c.node.appVal = v, true
 				c.node.mu.Unlock()
 				switch c.name {
 				case "Size", "OpenCount", "LastModifiedTime":

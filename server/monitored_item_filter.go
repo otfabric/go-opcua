@@ -412,6 +412,9 @@ type itemSample struct {
 	now   time.Time
 	force bool
 	seq   uint64
+	// readAt is when the value was read, dv the value.
+	readAt time.Time
+	dv     *ua.DataValue
 }
 
 // sampleItem takes one sample of a data item and queues it when the filter
@@ -419,17 +422,61 @@ type itemSample struct {
 // an item, which is always reported. Caller must hold s.Mu.
 func (s *MonitoredItemService) sampleItem(item *MonitoredItem, now time.Time, force bool) {
 	p := s.beginSample(item, now, force)
-	s.endSample(p, s.readSample(item))
+	p.dv = s.readSample(item)
+	s.endSample(p)
 }
 
 // takeSample reads the sample p and ends it, unless the item was deleted or
 // disabled meanwhile. Caller must not hold s.Mu.
 func (s *MonitoredItemService) takeSample(p itemSample) {
-	dv := s.readSample(p.item)
+	p.readAt = time.Now()
+	defer func() {
+		s.Mu.Lock()
+		defer s.Mu.Unlock()
+		s.endRead(p)
+	}()
+	p.dv = s.readSample(p.item)
+}
+
+// beginRead begins a sample whose value is read without s.Mu; takeSample or
+// abandonSamples ends it. Caller must hold s.Mu.
+func (s *MonitoredItemService) beginRead(item *MonitoredItem, now time.Time, force bool) itemSample {
+	item.reading++
+	return s.beginSample(item, now, force)
+}
+
+// endRead ends the sample p of beginRead; p.dv is nil when its value was not
+// read. Caller must hold s.Mu.
+func (s *MonitoredItemService) endRead(p itemSample) {
+	item := p.item
+	item.reading--
+	if s.Items[item.ID] != item || item.Mode == ua.MonitoringModeDisabled {
+		return
+	}
+	if !p.readAt.IsZero() && p.seq == item.sampleSeq {
+		// The sampling interval separates the times the values are read,
+		// not those at which the samples are begun.
+		item.lastSampled = p.readAt
+	}
+	if p.dv != nil {
+		s.endSample(p)
+	}
+	if item.resample && item.reading == 0 {
+		item.resample = false
+		s.deferSample(item, item.lastSampled.Add(item.samplingInterval))
+	}
+}
+
+// abandonSamples ends samples of beginRead whose values are not read. Caller
+// must not hold s.Mu.
+func (s *MonitoredItemService) abandonSamples(ps []itemSample) {
+	if len(ps) == 0 {
+		return
+	}
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
-	if s.Items[p.item.ID] == p.item && p.item.Mode != ua.MonitoringModeDisabled {
-		s.endSample(p, dv)
+	for _, p := range ps {
+		s.endRead(p)
 	}
 }
 
@@ -456,11 +503,11 @@ func (s *MonitoredItemService) beginSample(item *MonitoredItem, now time.Time, f
 	return itemSample{item: item, now: now, force: force, seq: item.sampleSeq}
 }
 
-// endSample queues the sample p, whose value is dv, when the filter lets it
-// through. A sample that a later one of the item overtook is dropped: its
+// endSample queues the sample p when the filter lets its value through. A
+// sample that a later one of the item overtook is dropped: its
 // value is the older. Caller must hold s.Mu.
-func (s *MonitoredItemService) endSample(p itemSample, dv *ua.DataValue) {
-	item, now := p.item, p.now
+func (s *MonitoredItemService) endSample(p itemSample) {
+	item, now, dv := p.item, p.now, p.dv
 	if p.seq <= item.sampleDone {
 		return
 	}
@@ -582,7 +629,11 @@ func (s *MonitoredItemService) beginDueSamples() []itemSample {
 		if s.Items[id] != item || item.Mode == ua.MonitoringModeDisabled {
 			continue
 		}
-		due = append(due, s.beginSample(item, now, false))
+		if item.reading > 0 {
+			item.resample = true
+			continue
+		}
+		due = append(due, s.beginRead(item, now, false))
 	}
 	if !next.IsZero() {
 		s.armSampler(next)

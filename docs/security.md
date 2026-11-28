@@ -339,7 +339,7 @@ srv, err := server.New(
 )
 ```
 
-- **Subject:** CommonName the `ServerName`, Organization the `ManufacturerName`
+- **Subject:** CommonName the `ServerName`, Organization the `ManufacturerName` (Table 50 says the Organization should be the one that operates the server, which the library does not know; a CA-signed certificate can name it)
 - **subjectAltName:** the ApplicationUri (the `ApplicationURI` option, else `urn:<host name>:<ServerName>`), the host names and addresses of the endpoints and the host name of the machine
 - **keyUsage:** digitalSignature, nonRepudiation, keyEncipherment, dataEncipherment and keyCertSign (self-signed); **extendedKeyUsage:** serverAuth and clientAuth; **basicConstraints:** cA FALSE; subject and authority key identifiers
 - **Validity:** 365 days. `server.New` fails on a certificate that is not valid now (OPC 10000-4 §6.1.3), on a key that does not belong to it, on one file without the other and on a certificate for another ApplicationUri than the `ApplicationURI` option. It never replaces the files: delete both to have new ones created.

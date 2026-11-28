@@ -61,6 +61,7 @@ func (s *Server) ownNode(nid uint32) *Node {
 		attr:            n.cloneAttr(),
 		refs:            slices.Clone(n.refs),
 		val:             n.val,
+		appVal:          n.appVal,
 		rolePermissions: n.rolePermissions,
 	}
 	n.mu.RUnlock()
@@ -324,7 +325,7 @@ func (m *pubsubModel) variableT(c *psComp, parent *Node, refType uint32, nsIndex
 		ua.AttributeIDValueRank:       DataValueFromValue(valueRank),
 		ua.AttributeIDAccessLevel:     DataValueFromValue(byte(ua.AccessLevelTypeCurrentRead)),
 		ua.AttributeIDUserAccessLevel: DataValueFromValue(byte(ua.AccessLevelTypeCurrentRead)),
-	}, nil, val)
+	}, nil, val).serverValue()
 	m.ns.AddNode(n)
 	m.typeDef(n, typeDef)
 	linkChild(parent, n, refType)

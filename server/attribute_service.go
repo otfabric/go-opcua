@@ -50,7 +50,7 @@ func (s *AttributeService) Read(ctx context.Context, sc *uasc.SecureChannel, r u
 		s.srv.cfg.logger.Debug("read", "node_id", n.NodeID, "attribute", n.AttributeID)
 
 		var allowed ua.StatusCode
-		outside(ctx, func(ctx context.Context) { allowed = s.srv.checkRead(ctx, sess, n.NodeID) })
+		s.srv.outsideAccess(ctx, func(ctx context.Context) { allowed = s.srv.checkRead(ctx, sess, n.NodeID) })
 		if allowed != ua.StatusOK {
 			// Error DataValues must not receive fabricated timestamps.
 			results[i] = &ua.DataValue{
@@ -132,10 +132,19 @@ func (s *AttributeService) Read(ctx context.Context, sc *uasc.SecureChannel, r u
 
 // readAttribute reads an attribute for a Read request. The Value, and the
 // DataType that follows from it (variableDataType), may take as long as the
-// value function of the application. A MapNamespace has none; its map is
-// read with the lock of the request, as its Write writes it.
+// value function of the application. Everything else is read with the lock
+// of the request: the values of one Read that a Write or a Method of another
+// session changes together are then read all before or all after it.
 func readAttribute(ctx context.Context, ns NameSpace, nid *ua.NodeID, attr ua.AttributeID) (dv *ua.DataValue) {
-	if _, ok := ns.(*MapNamespace); ok || attr != ua.AttributeIDValue && attr != ua.AttributeIDDataType {
+	app := attr == ua.AttributeIDValue || attr == ua.AttributeIDDataType
+	switch ns := ns.(type) {
+	case *MapNamespace:
+		app = false // it has no value functions
+	case *NodeNameSpace:
+		n := ns.Node(nid)
+		app = app && n != nil && n.appValue()
+	}
+	if !app {
 		return ns.Attribute(nid, attr)
 	}
 	outside(ctx, func(context.Context) { dv = ns.Attribute(nid, attr) })

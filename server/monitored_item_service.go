@@ -281,7 +281,13 @@ func (s *MonitoredItemService) PendingReportableNotifications(subID uint32) bool
 // sample is queued when the item's DataChangeFilter lets it through; see
 // monitored_item_filter.go.
 func (s *MonitoredItemService) ChangeNotification(n *ua.NodeID) {
-	for _, p := range s.beginSamples(n) {
+	due := s.beginSamples(n)
+	taken := 0
+	// A panic of a value function ends the call; the items left are not
+	// sampled, but must not count as being read.
+	defer func() { s.abandonSamples(due[taken:]) }()
+	for _, p := range due {
+		taken++
 		s.takeSample(p)
 	}
 }
@@ -315,8 +321,13 @@ func (s *MonitoredItemService) beginSamples(n *ua.NodeID) []itemSample {
 				s.deferSample(item, due)
 				continue
 			}
+			if item.reading > 0 {
+				// The interval counts from the sample that is being read.
+				item.resample = true
+				continue
+			}
 		}
-		due = append(due, s.beginSample(item, now, false))
+		due = append(due, s.beginRead(item, now, false))
 	}
 	return due
 }
@@ -385,8 +396,12 @@ type MonitoredItem struct {
 	// sampleSeq numbers the samples begun, sampleDone is the latest ended;
 	// see itemSample.
 	sampleSeq, sampleDone uint64
-	last                  sampleState
-	hasLast               bool
+	// reading counts the samples whose value is being read without Mu;
+	// resample says that a sample became due meanwhile.
+	reading  int
+	resample bool
+	last     sampleState
+	hasLast  bool
 	// agg is the state of an item with an AggregateFilter, nil for any
 	// other item; see monitored_item_aggregate.go.
 	agg *aggregateItem
@@ -660,7 +675,7 @@ func (s *MonitoredItemService) createItems(req *ua.CreateMonitoredItemsRequest, 
 			FilterResult:            filterResult,
 		}
 		if !isEventItem && item.Mode != ua.MonitoringModeDisabled {
-			initial = append(initial, s.beginSample(&item, time.Now(), true))
+			initial = append(initial, s.beginRead(&item, time.Now(), true))
 		}
 
 	}
@@ -864,6 +879,7 @@ func (s *MonitoredItemService) SetMonitoringMode(ctx context.Context, sc *uasc.S
 			item.sampleDone = item.sampleSeq
 			// A disabled item is not sampled, so nothing stays postponed.
 			s.cancelDeferredSample(item)
+			item.resample = false
 			if item.agg != nil {
 				item.agg.raw = nil
 			}

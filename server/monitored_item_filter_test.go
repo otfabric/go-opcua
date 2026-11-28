@@ -308,7 +308,7 @@ func TestSampler_SurvivesPanickingValueFunction(t *testing.T) {
 	require.NotPanics(t, f.svc.runSampler)
 
 	f.svc.Mu.Lock()
-	initial := f.svc.beginSample(item, time.Now(), true)
+	initial := f.svc.beginRead(item, time.Now(), true)
 	f.svc.Mu.Unlock()
 	require.NotPanics(t, func() { f.svc.takeSampleSafe(initial, "sampling the initial value") })
 	require.Empty(t, f.queued(item))
@@ -325,7 +325,7 @@ func TestSample_Overtaken(t *testing.T) {
 	begin := func() itemSample {
 		f.svc.Mu.Lock()
 		defer f.svc.Mu.Unlock()
-		return f.svc.beginSample(item, time.Now(), true)
+		return f.svc.beginRead(item, time.Now(), true)
 	}
 
 	first, second := begin(), begin()

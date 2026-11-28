@@ -192,7 +192,7 @@ func (t *TrustListObject) setProperty(name string, nid *ua.NodeID) {
 		return
 	}
 	n.mu.Lock()
-	n.val = v
+	n.val, n.appVal = v, true
 	n.mu.Unlock()
 	if dynamic {
 		t.props = append(t.props, nid)

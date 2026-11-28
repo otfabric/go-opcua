@@ -272,7 +272,7 @@ func (d *serverDiagnostics) variable(sn *sessionNodes, ns *NodeNameSpace, parent
 		ua.AttributeIDUserAccessLevel:         DataValueFromValue(byte(ua.AccessLevelTypeCurrentRead)),
 		ua.AttributeIDMinimumSamplingInterval: DataValueFromValue(float64(0)),
 		ua.AttributeIDHistorizing:             DataValueFromValue(false),
-	}, nil, val)
+	}, nil, val).serverValue()
 	ns.AddNode(n)
 	d.typeDef(n, typeDef)
 	linkChild(parent, n, refType)

@@ -41,7 +41,8 @@ const defaultCertKeyBits = 2048
 //
 // The certificate New creates is a self-signed one as OPC 10000-6 §6.2.2
 // (Table 50) describes it: X.509 v3, the ServerName as CommonName and the
-// ManufacturerName as Organization of the subject, the ApplicationUri as
+// ManufacturerName as Organization of the subject (Table 50 recommends the
+// organization that operates the server, which New does not know), the ApplicationUri as
 // its only URI subjectAltName and the host names and addresses of the
 // endpoints and of the machine as dNSName and iPAddress; keyUsage
 // digitalSignature, nonRepudiation, keyEncipherment, dataEncipherment and,
@@ -164,8 +165,8 @@ func (s *serverConfig) createDefaultCertificate(d *defaultCertificate) (certPEM,
 	}
 	certPEM = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 	keyPEM = pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})
-	// The key first: a certificate without its key would make the next
-	// start fail.
+	// The key first. When only one file can be written, the next start
+	// refuses the half pair until it is removed.
 	for _, f := range []struct {
 		path string
 		data []byte

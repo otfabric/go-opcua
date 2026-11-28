@@ -335,7 +335,7 @@ func (c *Condition) build(src *Node) {
 			val = c.valueFunc(f)
 			c.vars = append(c.vars, nid)
 		}
-		n := NewNode(nid, a, nil, val)
+		n := NewNode(nid, a, nil, val).serverValue()
 		c.ns.AddNode(n)
 		if tn := s.Node(ua.NewNumericNodeID(0, f.typeDef)); tn != nil {
 			n.AddRef(tn, RefType(id.HasTypeDefinition), true)

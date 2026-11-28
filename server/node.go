@@ -77,6 +77,10 @@ type Node struct {
 	attr Attributes
 	refs References
 	val  ValueFunc
+	// appVal says that val comes from the application and may be slow: a
+	// Read calls it without the lock of the request (readAttribute).
+	// Guarded by mu.
+	appVal bool
 
 	// typeDef caches the target of the first forward HasTypeDefinition
 	// reference (nil when there is none); valid only while typeDefKnown is
@@ -146,7 +150,7 @@ func (n *Node) cloneAttr() Attributes {
 }
 
 func NewNode(id *ua.NodeID, attr Attributes, refs References, val ValueFunc) *Node {
-	n := &Node{id: id, attr: attr, refs: refs, val: val}
+	n := &Node{id: id, attr: attr, refs: refs, val: val, appVal: val != nil}
 	n.sanitize()
 	return n
 }
@@ -206,8 +210,9 @@ func NewVariableNode(nodeID *ua.NodeID, name string, value any) *Node {
 	case func() *ua.DataValue:
 		val = f
 	}
+	app := val != nil
 	switch {
-	case val != nil:
+	case app:
 		// The DataType of a function is that of the value it returns,
 		// worked out when it is read (see variableDataType).
 		attr[ua.AttributeIDDataType] = DataValueFromValue(ua.NewNumericExpandedNodeID(0, id.VariableNode))
@@ -224,7 +229,23 @@ func NewVariableNode(nodeID *ua.NodeID, name string, value any) *Node {
 			attr[ua.AttributeIDArrayDimensions] = DataValueFromValue(dims)
 		}
 	}
-	return NewNode(nodeID, attr, []*ua.ReferenceDescription{}, val)
+	n := NewNode(nodeID, attr, []*ua.ReferenceDescription{}, val)
+	n.appVal = app
+	return n
+}
+
+// serverValue marks the value function of n as one of the server, which
+// returns at once. It is called before n is added to a namespace.
+func (n *Node) serverValue() *Node {
+	n.appVal = false
+	return n
+}
+
+// appValue tells whether the value function of n comes from the application.
+func (n *Node) appValue() bool {
+	n.mu.RLock()
+	defer n.mu.RUnlock()
+	return n.appVal
 }
 
 func (n *Node) sanitize() {
@@ -353,6 +374,7 @@ func (n *Node) setAttribute(id ua.AttributeID, val *ua.DataValue) (*attributeCha
 		n.val = func() *ua.DataValue {
 			return val
 		}
+		n.appVal = false
 		n.semanticValue, n.semanticSeen = val, true
 
 		return change, nil
@@ -532,6 +554,8 @@ func (n *Node) AddVariable(o *Node) *Node {
 		attr: o.cloneAttr(),
 		refs: o.refsSnapshot(),
 		val:  o.val,
+		// The value function is the one of o.
+		appVal: o.appVal,
 	}
 	if n.attr == nil {
 		n.attr = Attributes{}

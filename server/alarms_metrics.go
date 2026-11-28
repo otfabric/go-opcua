@@ -319,7 +319,7 @@ func (m *AlarmMetrics) build(name string) {
 			ua.AttributeIDValueRank:       DataValueFromValue(int32(-1)),
 			ua.AttributeIDAccessLevel:     DataValueFromValue(byte(ua.AccessLevelTypeCurrentRead)),
 			ua.AttributeIDUserAccessLevel: DataValueFromValue(byte(ua.AccessLevelTypeCurrentRead)),
-		}, nil, func() *ua.DataValue { return DataValueFromValue(get(m.Values())) })
+		}, nil, func() *ua.DataValue { return DataValueFromValue(get(m.Values())) }).serverValue()
 		m.ns.AddNode(n)
 		if tn := s.Node(ua.NewNumericNodeID(0, typeDef)); tn != nil {
 			n.AddRef(tn, RefType(id.HasTypeDefinition), true)

@@ -89,6 +89,17 @@ func outside(ctx context.Context, f func(ctx context.Context)) {
 	f(context.WithValue(ctx, serviceLockKey{}, (*serviceLock)(nil)))
 }
 
+// outsideAccess is outside for a call of the AccessController, which the
+// lock is kept for when it is one of this package: it only computes.
+func (s *Server) outsideAccess(ctx context.Context, f func(ctx context.Context)) {
+	switch s.cfg.accessController.(type) {
+	case DefaultAccessController, *RBACAccessController:
+		f(ctx)
+	default:
+		outside(ctx, f)
+	}
+}
+
 // requestOrder orders the requests of each session: a request waits for the
 // one of its session that arrived before it.
 type requestOrder struct {

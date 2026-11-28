@@ -325,7 +325,7 @@ func pushProperty(s *Server, ns *NodeNameSpace, nid *ua.NodeID, name string, dat
 		ua.AttributeIDValueRank:       DataValueFromValue(valueRank),
 		ua.AttributeIDAccessLevel:     DataValueFromValue(byte(ua.AccessLevelTypeCurrentRead)),
 		ua.AttributeIDUserAccessLevel: DataValueFromValue(byte(ua.AccessLevelTypeCurrentRead)),
-	}, nil, v)
+	}, nil, v).serverValue()
 	ns.AddNode(n)
 	if t := s.Node(ua.NewNumericNodeID(0, id.PropertyType)); t != nil {
 		n.AddRef(t, RefType(id.HasTypeDefinition), true)

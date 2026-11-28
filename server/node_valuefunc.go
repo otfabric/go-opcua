@@ -9,5 +9,5 @@ package server
 func (n *Node) SetValueFunc(f ValueFunc) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	n.val = f
+	n.val, n.appVal = f, f != nil
 }
