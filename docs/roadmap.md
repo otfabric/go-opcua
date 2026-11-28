@@ -257,11 +257,25 @@ those three, each with tests:
 The server Profile now has 30 of 30 evidenced and is the default
 ServerProfileArray, for a configuration with an opc.tcp endpoint, a
 certificate and a SecurityPolicy other than None, parallel sessions and model
-change events. Standard UA Client 2025 has 33 of 48 evidenced, 12 partial and
-3 missing and is not claimed; the gaps are listed in the report and in
-LIMITATIONS.md.
+change events.
 
-Next slices: close the gaps of the client Profile; make the claim depend on
+Client slice (v1.43.0): the client keeps one Publish request per
+Subscription and one more outstanding (at most `MaxPublishRequests`, fewer
+after Bad_TooManyPublishRequests), fills a sequence number gap in a live
+session with Republish, splits Read, Write, Browse and BrowseNext by the
+OperationLimits of the server, and documents its capacities and time
+synchronization ([client-guide.md](client-guide.md#capacities)); tests show
+case-sensitive NodeIds and BrowseNames, a DerivedSignatureKeyLength of 0 for
+SecurityPolicy None and a client against a server without type nodes. Left
+of the mandatory client units: the OperationLimits of the services that are
+not split, the two Discovery dynamic units, Subscription Client Fallback,
+the pulled revocation list of the GDS pull model, Security Administration,
+Security Policy Required and a default ApplicationInstanceCertificate.
+
+Standard UA Client 2025 has 40 of 48 evidenced, 7 partial and 1 missing and
+is not claimed; the gaps are listed in the report and in LIMITATIONS.md.
+
+Next slices: close the rest of the client Profile; make the claim depend on
 the limits the server is configured with as well, and then serve the
 ConformanceUnits Property; ledger rows against independent peers for the
 units tested Go to Go only; the Part 14 UDP UADP Periodic Fixed publisher
@@ -290,8 +304,18 @@ a SpanContext with its calls (`fxcm.Options.TraceCalls`), so that the
 records of the AutomationComponents follow those of the ConnectionManager;
 the client reads them with `uafx.ReadLog`. Not done: persistent storage of
 the records (so no Logging Facet of Part 84), MaxStorageDuration,
-LogOverflowEventType, the records of monitored state changes. Next:
-publisher QoS.
+LogOverflowEventType, the records of monitored state changes.
+ConfigurationData and VariableStorage are persisted (Part 81 §5.4, §6.4.6,
+§6.2.4.3.7): with a Store, the ConfigurationData folder of every
+FunctionalEntity has SetStoredVariables, ClearStoredVariables and
+ListStoredVariables; SetConfigurationDataCmd of a persistent endpoint
+stores the Variables it writes; the values are `sv/` records of the Store,
+one Apply per change, applied again by `EnableConnections`; the client
+calls them with `uafx.SetStoredVariables`, `uafx.ClearStoredVariables` and
+`uafx.ListStoredVariables`. Not done: the ConformanceUnit "UAFX
+ConfigurationDataFolder VariableStorage" (Part 84 Table 6) is not claimed,
+the stored values bypass a ValueWriter of the application, a record of a
+Variable that is gone stays. Next: publisher QoS.
 
 ## Later, on demand
 

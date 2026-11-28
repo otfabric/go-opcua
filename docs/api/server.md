@@ -2682,6 +2682,8 @@ type MonitoredItem struct {
 	// 0 = exception based
 
 	// non-zero while a postponed sample is pending
+	// sampleSeq numbers the samples begun, sampleDone is the latest ended;
+	// see itemSample.
 
 	// agg is the state of an item with an AggregateFilter, nil for any
 	// other item; see monitored_item_aggregate.go.
@@ -2977,6 +2979,14 @@ type Node struct {
 
 	// writer takes clients' Writes of the Value instead of the node
 	// (SetValueWriter). Guarded by mu.
+
+	// semanticValue is the Value the server last saw of a Property with
+	// the SemanticChange bit, valid while semanticSeen is set: the one set
+	// with SetAttribute or seen at a ChangeNotification
+	// (sourceSemanticChange). Guarded by mu.
+
+	// attrMu guards the map attr; mu does not always. It is a leaf: nothing
+	// else is locked with it held.
 
 }
 ```
@@ -3843,6 +3853,20 @@ WithClientCertificateValidator sets the validator of the application certificate
 
 It replaces the validator of [WithClientCertificateTrustList](#func-withclientcertificatetrustlist) (the option given last applies) and cannot be combined with [WithPushManagement](#func-withpushmanagement), which validates against its own trust list.
 
+#### func WithDefaultCertificate
+
+```go
+func WithDefaultCertificate(certFile, keyFile string) Option
+```
+
+WithDefaultCertificate gives the server a default ApplicationInstanceCertificate (ConformanceUnit Security Default ApplicationInstance Certificate, OPC 10000-7): the certificate and RSA private key in the files certFile and keyFile, which New creates when neither exists.
+
+The certificate New creates is a self-signed one as OPC 10000-6 §6.2.2 (Table 50) describes it: X.509 v3, the ServerName as CommonName and the ManufacturerName as Organization of the subject, the ApplicationUri as its only URI subjectAltName and the host names and addresses of the endpoints and of the machine as dNSName and iPAddress; keyUsage digitalSignature, nonRepudiation, keyEncipherment, dataEncipherment and, for a self-signed certificate, keyCertSign; extendedKeyUsage serverAuth and clientAuth; basicConstraints with cA FALSE; subject and authority key identifiers. The key has 2048 bits, which every RSA SecurityPolicy accepts, and the certificate is valid for 365 days. The ApplicationUri is that of the ApplicationURI option, else "urn:\<host name>:\<ServerName>". Both files are PEM encoded; the key file (PKCS #8) is written with mode 0600, and missing directories with mode 0700.
+
+When the files exist, New reads them: a PEM or DER certificate and a key that uapolicy.ParsePrivateKey reads. It fails when only one of them exists, when the key does not belong to the certificate, when the certificate is not valid now (its validity period, OPC 10000-4 §6.1.3 Table 100) or when its URI is not the ApplicationUri of the ApplicationURI option (OPC 10000-6 §6.2.2); it does not replace them.
+
+A server configured with a certificate (Certificate and PrivateKey, or ApplicationIdentity) uses that one: the default is neither read nor created. A self-signed certificate is trusted by a client only when it is added to the client's trust list; replace it with a CA-signed one for production (docs/security.md).
+
 #### func WithDiscoveryRegistration
 
 ```go
@@ -4066,6 +4090,18 @@ The limits apply as follows:
   - MaxNodesPerHistoryReadData / MaxNodesPerHistoryReadEvents: HistoryRead of data / of events
   - MaxNodesPerHistoryUpdateData / MaxNodesPerHistoryUpdateEvents: the data / event details of HistoryUpdate
 
+#### func WithParallelSessions
+
+```go
+func WithParallelSessions(enabled bool) Option
+```
+
+WithParallelSessions sets whether the requests of different sessions are handled in parallel. It is on by default: a slow Method, value function or history provider holds up only the session whose request it serves, and the application code the server calls ([MethodHandler](#type-methodhandler), [ValueFunc](#type-valuefunc), [HistoryProvider](#type-historyprovider), [AccessController](#type-accesscontroller), the validators of user tokens) may be called concurrently for different sessions. The requests of one session are handled one after the other, in the order they arrived.
+
+Some application code is still called while other sessions wait, and must return promptly: a Method of [Server.RegisterSerialMethod](#func-server-registerserialmethod); the AccessController in services other than Read, Call, HistoryRead, HistoryUpdate and CreateMonitoredItems; the value function of a Variable that a client writes or queries, or has a MonitoredItem with a deadband or an AggregateFilter of; the methods of a [NameSpace](#type-namespace) of the application other than reading a Value; the [SessionObserver](#type-sessionobserver).
+
+WithParallelSessions(false) restores the behaviour of v1.42 and earlier: one goroutine handles the requests of every session in turn.
+
 #### func WithPubSub
 
 ```go
@@ -4180,7 +4216,7 @@ WithServerDiagnostics sets whether the server collects diagnostics from the star
 func WithServerProfiles(uris ...string) Option
 ```
 
-WithServerProfiles sets the ServerProfileArray of the ServerCapabilities (OPC 10000-5 §6.3.2): the URIs of the Profiles of OPC 10000-7 the server supports, "limited to the Profiles the Server supports in its current configuration". Without the option the array holds the Profiles the library evidences: those whose mandatory ConformanceUnits all have tests in the inventory of docs/profiles.md. No Profile is evidenced yet, so the default array is empty. The option replaces that list; with no URIs the array is empty.
+WithServerProfiles sets the ServerProfileArray of the ServerCapabilities (OPC 10000-5 §6.3.2): the URIs of the Profiles of OPC 10000-7 the server supports, "limited to the Profiles the Server supports in its current configuration". Without the option the array holds the Profiles the library evidences, those whose mandatory ConformanceUnits all have tests in the inventory of docs/profiles.md, when the configuration keeps what they need: an opc.tcp endpoint, a SecurityPolicy other than None with an ApplicationInstanceCertificate, [WithParallelSessions](#func-withparallelsessions) and [WithModelChangeEvents](#func-withmodelchangeevents); else it is empty. A server that turns off something else a Profile needs (see docs/profiles.md) uses the option, which replaces that list; with no URIs the array is empty.
 
 #### func WithServerStateChange
 
@@ -5259,6 +5295,9 @@ type Server struct {
 
 	// writers counts the ValueWriter goroutines; Close waits for them.
 
+	// order orders the requests of each session, serviceMu is the lock
+	// requests are handled with (request_order.go).
+
 	SubscriptionService  *SubscriptionService
 	MonitoredItemService *MonitoredItemService
 
@@ -5449,6 +5488,10 @@ CertificateGroupID returns the NodeId of the certificate group with the BrowseNa
 func (s *Server) ChangeNotification(n *ua.NodeID)
 ```
 
+ChangeNotification tells the server that the Value of the node n changed: the MonitoredItems of it sample it. It is how a value from a data source (a [ValueFunc](#type-valuefunc), [Node.SetValueFunc](#func-node-setvaluefunc)) reaches the MonitoredItems.
+
+For a Property with the SemanticChange bit of its AccessLevel the server also compares the Value with the one it last saw (from SetAttribute, a client's Write or the previous ChangeNotification) and, when it differs or there is none to compare with, reports a semantic change: a SemanticChangeEvent and the SemanticsChanged bit on the next data change Notification of each MonitoredItem of the Value of the parent node (Part 3 §5.6.2, §9.33; Part 4 §7.38.1). See [WithModelChangeEvents](#func-withmodelchangeevents).
+
 #### func (Server) ChangePubSubConfiguration
 
 ```go
@@ -5471,7 +5514,7 @@ ChangePubSubConfigurationThen is [Server.ChangePubSubConfiguration](#func-server
 func (s *Server) Close() error
 ```
 
-Close gracefully shuts the server down by closing all open connections, and stops listening on all endpoints.
+Close gracefully shuts the server down by closing all open connections, and stops listening on all endpoints. It cancels the context of the requests still being handled and of the ValueWriters still running, and waits for the ValueWriters.
 
 #### func (Server) CloseSession
 
@@ -5723,6 +5766,16 @@ func (s *Server) RegisterMethod(objectID, methodID *ua.NodeID, handler MethodHan
 ```
 
 RegisterMethod registers a handler for a server-side method call. The handler is invoked when a client calls the specified method on the given object.
+
+The handler may be called concurrently for different sessions, and while requests of other sessions are handled, so a slow Method holds up only the session that called it: "a long running operation shall not block another Session" (ConformanceUnit Session Multiple, OPC 10000-7). See [Server.RegisterSerialMethod](#func-server-registerserialmethod) and [WithParallelSessions](#func-withparallelsessions).
+
+#### func (Server) RegisterSerialMethod
+
+```go
+func (s *Server) RegisterSerialMethod(objectID, methodID *ua.NodeID, handler MethodHandler)
+```
+
+RegisterSerialMethod is RegisterMethod for a handler that must not run while the server handles another request that changes its state, such as another call of a serial Method, a Write or an AddNodes: the handler is called with the lock those requests take. It must return promptly, as the requests of every session wait for it. The Methods this module provides are registered this way.
 
 #### func (Server) RegisteredServers
 
@@ -6562,7 +6615,7 @@ ValueWriter takes a client's Write of the Value of a Variable in place of the se
 
 The server does not store the value: the writer decides what the Variable holds afterwards, typically by updating it with [Node.SetAttribute](#func-node-setattribute) or its value function and calling [Server.ChangeNotification](#func-server-changenotification).
 
-A writer may take as long as the application needs, e.g. to write a device and read the value back. It runs off the goroutine that handles the requests of every client, so a slow writer holds up only the Write request it serves. The writes of one session reach the writers in the order the session sent them. ctx ends when the server closes or when the TimeoutHint of the request elapsed.
+A writer may take as long as the application needs, e.g. to write a device and read the value back. It runs off the goroutine that handles the request, so a slow writer holds up only the Write request it serves. The writes of one session reach the writers in the order the session sent them. ctx ends when the server closes or when the TimeoutHint of the request elapsed.
 
 ### type ViewService
 

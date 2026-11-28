@@ -103,10 +103,11 @@ func closeConnections(ctx context.Context, c methodClient, ac *ua.NodeID, endpoi
 }
 
 // resolveMethod returns the index of the UAFX Data namespace and the
-// Method name (in the AC namespace) of ac.
+// Method name (in the AC namespace) of ac, an AutomationComponent or a
+// ConfigurationData folder.
 func resolveMethod(ctx context.Context, c methodClient, ac *ua.NodeID, name string) (uint16, *ua.NodeID, error) {
 	if ac == nil {
-		return 0, nil, fmt.Errorf("%w: no AutomationComponent", ErrCall)
+		return 0, nil, fmt.Errorf("%w: no Object for %s", ErrCall, name)
 	}
 	nsa, err := c.NamespaceArray(ctx)
 	if err != nil {

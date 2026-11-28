@@ -46,6 +46,11 @@ type QuarantinedEndpoint struct {
 	Fences bool
 	// Component: the record is a component record that does not decode.
 	Component bool
+	// StoredVariable: the record is the record of a stored configuration
+	// Variable (SetStoredVariables, Part 81 §6.4.6.3) that does not
+	// decode. It is not applied; it fences nothing and can only be
+	// discarded.
+	StoredVariable bool
 	// WriterGroupIDs and DataSetWriterIDs are the PubSub identifiers it
 	// reserves.
 	WriterGroupIDs, DataSetWriterIDs []uint16
@@ -65,6 +70,7 @@ type quarantined struct {
 	reason    string
 	retryable bool
 	component bool
+	stored    bool   // a stored configuration Variable record
 	acHash    string // of an unreadable identity; "*" for an unreadable key
 	// nodes and fe are the NodeIds the record reserves and its
 	// FunctionalEntity, qualified by namespace URI (qualified), so that
@@ -92,6 +98,14 @@ func (q *quarantined) withIdentity(idn *epIdentity, cur []string) *quarantined {
 	}
 	return q
 }
+
+// endpoint reports whether q is the record of an endpoint, not one of a
+// component or a stored Variable.
+func (q *quarantined) endpoint() bool { return !q.component && !q.stored }
+
+// fences reports whether q is an endpoint record whose identities cannot be
+// read: it fences EstablishConnections and the PubSub id allocation.
+func (q *quarantined) fences() bool { return q.id == nil && q.endpoint() }
 
 // qualifiedNodes returns the nodes of the identity idn qualified by
 // namespace URI.
@@ -163,6 +177,10 @@ func (c *Connections) openPersistence() error {
 				for _, n := range qualifiedNodes(idn) {
 					p.nodes[n] = true
 				}
+			}
+		case strings.HasPrefix(k, "sv/") && validHash(strings.TrimPrefix(k, "sv/")):
+			if _, err := decodeStored(v); err != nil {
+				p.quar[k] = &quarantined{key: k, value: v, stored: true, reason: "the stored Variable record does not decode: " + err.Error()}
 			}
 		case strings.HasPrefix(k, "pc/") && validHash(strings.TrimPrefix(k, "pc/")):
 			if _, err := decodeComponent(v); err != nil {
@@ -706,7 +724,7 @@ func (c *Connections) Quarantined() []QuarantinedEndpoint {
 	for _, k := range sortedKeys(p.quar) {
 		q := p.quar[k]
 		qe := QuarantinedEndpoint{ID: k, Reason: q.reason, Retryable: q.retryable, Component: q.component,
-			Fences: q.id == nil && !q.component}
+			StoredVariable: q.stored, Fences: q.fences()}
 		if q.id != nil {
 			qe.AutomationComponent, qe.Endpoint, qe.FunctionalEntity, qe.Name = q.id.AC, q.id.Endpoint, q.id.FunctionalEntity, q.id.Name
 			qe.WriterGroupIDs, qe.DataSetWriterIDs = slices.Clone(q.id.WriterGroupIDs), slices.Clone(q.id.DataSetWriterIDs)
@@ -740,7 +758,7 @@ func (c *Connections) RetryRestore(ctx context.Context, id string) error {
 		p.mu.Unlock()
 		return fmt.Errorf("%w: no quarantined record %q", ErrQuarantine, id)
 	}
-	if q.id == nil || q.component {
+	if q.id == nil || !q.endpoint() {
 		p.mu.Unlock()
 		return fmt.Errorf("%w: the record %q does not decode; it can only be discarded", ErrQuarantine, id)
 	}
@@ -863,7 +881,7 @@ func (c *Connections) Discard(ctx context.Context, id string) error {
 		return fmt.Errorf("%w: no quarantined record %q", ErrQuarantine, id)
 	}
 	s := p.begin()
-	if !q.component {
+	if q.endpoint() {
 		// The component records lose the references of the record.
 		ref := "ep/" + strings.TrimPrefix(strings.TrimPrefix(id, "q/"), "ep/")
 		for _, k := range sortedKeys(s.comps) {
@@ -901,7 +919,7 @@ func (p *persistence) establishFence(ac *automationComponent) string {
 	defer p.mu.Unlock()
 	for _, k := range sortedKeys(p.quar) {
 		q := p.quar[k]
-		if q.id == nil && !q.component && (q.acHash == "*" || q.acHash == h) {
+		if q.fences() && (q.acHash == "*" || q.acHash == h) {
 			return "the quarantined record " + k + " has identities that cannot be read"
 		}
 	}

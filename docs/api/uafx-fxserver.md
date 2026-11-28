@@ -378,6 +378,9 @@ type ConnectionOptions struct {
 	// failCapabilities, set by tests, makes setSupportsPersistence fail
 	// with it.
 
+	// failListEncode, set by tests, makes the encoding of a stored value in
+	// ListStoredVariables fail with it.
+
 	// Logger logs what the connections do; nil is slog.Default().
 	Logger *slog.Logger
 
@@ -738,6 +741,14 @@ type PersistenceStatus struct {
 	// change the runtime made that the records do not follow. The store
 	// is not fenced for them.
 	Diverged int
+	// StoredVariables is the number of configuration Variables stored
+	// with SetStoredVariables, or by SetConfigurationDataCmd for a
+	// persistent endpoint (Part 81 §6.4.6.3, §6.2.4.3.7).
+	StoredVariables int
+	// StoredNotApplied is the number of them the start did not apply
+	// (a namespace or the Variable is missing, the Variable is
+	// NonVolatile or of another type); their records stay.
+	StoredNotApplied int
 }
 ```
 
@@ -766,6 +777,11 @@ type QuarantinedEndpoint struct {
 	Fences bool
 	// Component: the record is a component record that does not decode.
 	Component bool
+	// StoredVariable: the record is the record of a stored configuration
+	// Variable (SetStoredVariables, Part 81 §6.4.6.3) that does not
+	// decode. It is not applied; it fences nothing and can only be
+	// discarded.
+	StoredVariable bool
 	// WriterGroupIDs and DataSetWriterIDs are the PubSub identifiers it
 	// reserves.
 	WriterGroupIDs, DataSetWriterIDs []uint16

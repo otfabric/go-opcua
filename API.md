@@ -236,7 +236,9 @@ func (c *Client) ReadMulti(ctx context.Context, items []ReadItem, opts ...ReadMu
 
 `ReadMulti` performs a batch read of N node/attribute pairs in one or more Read calls, chunking by `DefaultReadMultiChunkSize` (32) or by the size given via `ReadMultiWithChunkSize`. Results are in the same order as `items`; each result has `DataValue` and `StatusCode`. Use for large subtrees or bulk export to minimize round-trips. Empty or nil `items` returns `(nil, nil)` without a request.
 
-`ReadMulti`, `ReadValues`, `WriteValues` and `Node.Attributes` (which `Node.Summary` uses) return one result per operation, in the order of the request: a response with another number of results, in any chunk of a `ReadMulti`, fails with an error matching `ua.StatusBadUnknownResponse`. `Read` and `Write` return the response as the server sent it.
+`ReadMulti`, `ReadValues`, `WriteValues` and `Node.Attributes` (which `Node.Summary` uses) return one result per operation, in the order of the request: a response with another number of results, in any chunk of a `ReadMulti`, fails with an error matching `ua.StatusBadUnknownResponse`. `Read` and `Write` return the response as the server sent it, unless they split it.
+
+`Read`, `Write`, `Browse` and `BrowseNext` honour the OperationLimits of the server (MaxNodesPerRead, MaxNodesPerWrite, MaxNodesPerBrowse; OPC 10000-5 §6.3.11): a request with more operations than the limit is sent as several requests, and the response joins their results and DiagnosticInfos in the order of the request, each request checked for one result per operation (`ua.StatusBadUnknownResponse`). The limits are read once per session, when a request has more than one operation; a limit the server does not publish is no limit. A split request fails as a whole when one of its requests fails, and a split `Write` is not atomic: the values of the requests before it are written. `Call` sends one Method per request; `Client.Send` sends a request as it is.
 
 ```go
 type ReadItem struct {
@@ -921,6 +923,7 @@ All option functions return `Option` and are passed to `NewClient`:
 | `InsecureSkipDiscoveredEndpointsCheck()` | Turn the comparison of the discovered endpoint list off (the behaviour of v1.32.1) |
 | `SessionName(s string)` | Session name |
 | `SessionTimeout(d time.Duration)` | Session timeout |
+| `MaxPublishRequests(n int)` | Largest number of Publish requests the client keeps outstanding (default `DefaultMaxPublishRequests`, 10): one per Subscription and one more, fewer after `Bad_TooManyPublishRequests` in the session (Part 4 §5.14.5.1); `MaxPublishRequests(1)` keeps one; below 1 is an error |
 | `SessionKeepAlive(d time.Duration)` | Idle time after which a connected client reads the State of the ServerStatus (`i=2259`) to keep its session open (Part 4 §5.7.2.1, §6.7). Default: half the revised session timeout; an interval at or above it is replaced by half of it; `0` turns it off; negative is an error. A keep-alive without response within the `RequestTimeout`, or answered with `Bad_SessionClosed`, is handled as a lost connection (`Disconnected`, then recovery with `AutoReconnect`); see [docs/client-guide.md](docs/client-guide.md#session-keep-alive) |
 | `SkipNamespaceUpdate()` | Skip automatic namespace table update on connect |
 | `Certificate(cert []byte)` | Client application certificate (DER) |
@@ -985,6 +988,7 @@ const (
     DefaultSubscriptionInterval                    = 100 * time.Millisecond
     DefaultSubscriptionPriority                    = 0
     DefaultDialTimeout                             = 10 * time.Second
+    DefaultMaxPublishRequests                      = 10
 )
 ```
 
@@ -3582,6 +3586,15 @@ func AutomationComponentLog(ctx context.Context, c *opcua.Client, ac *ua.NodeID)
 func ConnectionManagerLog(ctx context.Context, c *opcua.Client) (*ua.NodeID, error)
 func GetRecords(ctx context.Context, c *opcua.Client, log *ua.NodeID, req GetRecordsRequest) (*GetRecordsResult, error) // §5.3
 func ReadLog(ctx context.Context, c *opcua.Client, log *ua.NodeID, req GetRecordsRequest) ([]*ua.LogRecord, error)     // follows the continuation points
+```
+
+The VariableStorage Methods of a ConfigurationData folder (OPC 10000-81
+§6.4.6, [docs/uafx.md](docs/uafx.md#persistence)):
+
+```go
+func SetStoredVariables(ctx context.Context, c *opcua.Client, folder *ua.NodeID, vars []*ua.NodeID) (ua.StatusCode, []ua.StatusCode, error)   // §6.4.6.3
+func ClearStoredVariables(ctx context.Context, c *opcua.Client, folder *ua.NodeID, vars []*ua.NodeID) (ua.StatusCode, []ua.StatusCode, error) // §6.4.6.4
+func ListStoredVariables(ctx context.Context, c *opcua.Client, folder *ua.NodeID) ([]*NodeIDValuePair, error)                                  // §6.4.6.5
 ```
 
 ## Package `uafx/fxserver`

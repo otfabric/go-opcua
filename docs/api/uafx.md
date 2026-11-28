@@ -56,6 +56,14 @@ func AutomationComponentLog(ctx context.Context, c *opcua.Client, ac *ua.NodeID)
 
 AutomationComponentLog returns the NodeId of the AutomationComponentLog of the AutomationComponent ac (Part 81 §6.2.2 Table 4), an error when the server has no AC namespace or ac has none.
 
+### func ClearStoredVariables
+
+```go
+func ClearStoredVariables(ctx context.Context, c *opcua.Client, folder *ua.NodeID, vars []*ua.NodeID) (ua.StatusCode, []ua.StatusCode, error)
+```
+
+ClearStoredVariables calls the ClearStoredVariables Method of the ConfigurationData folder of a FunctionalEntity (Part 81 §6.4.6.4): the server removes the Variables vars from the Variables it applies after a power cycle. It returns the status of the call, Good or Uncertain, and one result per Variable. A Bad status of the call is an error.
+
 ### func CloseConnections
 
 ```go
@@ -127,6 +135,14 @@ func ReadLog(ctx context.Context, c *opcua.Client, log *ua.NodeID, req GetRecord
 ```
 
 ReadLog calls GetRecords with req until the server returns no continuation point, and returns the records, oldest first. The records added between two calls may or may not be in the result.
+
+### func SetStoredVariables
+
+```go
+func SetStoredVariables(ctx context.Context, c *opcua.Client, folder *ua.NodeID, vars []*ua.NodeID) (ua.StatusCode, []ua.StatusCode, error)
+```
+
+SetStoredVariables calls the SetStoredVariables Method of the ConfigurationData folder of a FunctionalEntity (Part 81 §6.4.6.3): the server stores the current values of the configuration Variables vars, which the FunctionalEntity applies again after a power cycle. It returns the status of the call, Good or Uncertain (Table 51), and one result per Variable (Table 52). A Bad status of the call is an error.
 
 ## Types
 

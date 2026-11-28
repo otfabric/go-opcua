@@ -265,8 +265,8 @@ func (n *Node) Value() *ua.DataValue {
 }
 
 func (n *Node) attribute(id ua.AttributeID) (*AttrValue, error) {
-	switch {
-	case id == ua.AttributeIDRolePermissions || id == ua.AttributeIDUserRolePermissions:
+	switch id {
+	case ua.AttributeIDRolePermissions, ua.AttributeIDUserRolePermissions:
 		// The node does not know the session: for UserRolePermissions it
 		// returns all RolePermissions, and the Read service and the
 		// monitored items reduce them to the roles of the session
