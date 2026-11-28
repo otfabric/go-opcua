@@ -37,16 +37,17 @@ func TestDatagramQos(t *testing.T) {
 	}{
 		"group best effort":              {group(""), ""},
 		"group best effort with qos":     {group("", tx("opc.qos.lbl://high")), "DatagramQos must be empty"},
-		"group priority":                 {group(QosCategoryPriority, tx("opc.qos.lbl://high")), "cannot be provided"},
-		"group priority without element": {group(QosCategoryPriority), "needs a priority element"},
-		"group receive element":          {group(QosCategoryPriority, rx("opc.qos.lbl://high")), "not a TransmitQosDataType"},
-		"group abstract element":         {group(QosCategoryPriority, eo(&ua.TransmitQosDataType{})), "not a concrete QosDataType"},
-		"group null element":             {group(QosCategoryPriority, nil), "<nil> is not a concrete QosDataType"},
-		"group duplicate":                {group(QosCategoryPriority, tx("a"), tx("b")), "a second TransmitQosPriorityDataType"},
+		"group priority":                 {group(qosCategoryPriority, tx("opc.qos.lbl://high")), "cannot be provided"},
+		"group priority without element": {group(qosCategoryPriority), "needs a priority element"},
+		"group receive element":          {group(qosCategoryPriority, rx("opc.qos.lbl://high")), "not a TransmitQosDataType"},
+		"group abstract element":         {group(qosCategoryPriority, eo(&ua.TransmitQosDataType{})), "not a concrete QosDataType"},
+		"group null element":             {group(qosCategoryPriority, nil), "<nil> is not a concrete QosDataType"},
+		"group duplicate":                {group(qosCategoryPriority, tx("a"), tx("b")), "a second TransmitQosPriorityDataType"},
+		"group priority as in Table 118": {group("Opc.qos.cat://priority", tx("a")), "cannot be provided"},
 		"group unknown category":         {group("opc.qos.cat://deadline"), `QosCategory "opc.qos.cat://deadline" is not supported`},
 		"connection best effort":         {conn(""), ""},
-		"connection priority":            {conn(QosCategoryPriority, tx("a"), rx("a")), "cannot be provided"},
-		"connection duplicate":           {conn(QosCategoryPriority, rx("a"), rx("b")), "a second ReceiveQosPriorityDataType"},
+		"connection priority":            {conn(qosCategoryPriority, tx("a"), rx("a")), "cannot be provided"},
+		"connection duplicate":           {conn(qosCategoryPriority, rx("a"), rx("b")), "a second ReceiveQosPriorityDataType"},
 		"connection unknown category":    {conn("x"), "TransportSettings: QosCategory"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -73,7 +74,7 @@ func TestDatagramQosAddWriterGroup(t *testing.T) {
 	cleanup.Register(t, func() { _ = p.Close() })
 	conn := p.Components()[0].ID
 	g := WriterGroup("wg", 1, time.Second)
-	g.TransportSettings = ua.NewExtensionObject(&ua.DatagramWriterGroupTransport2DataType{QosCategory: QosCategoryPriority,
+	g.TransportSettings = ua.NewExtensionObject(&ua.DatagramWriterGroupTransport2DataType{QosCategory: qosCategoryPriority,
 		DatagramQos: []*ua.ExtensionObject{ua.NewExtensionObject(&ua.TransmitQosPriorityDataType{PriorityLabel: "opc.qos.lbl://high"})}})
 	_, err = p.AddWriterGroup(conn, g)
 	require.ErrorIs(t, err, ua.StatusBadConfigurationError)

@@ -260,10 +260,12 @@ func connectionDiscovery(c *ua.PubSubConnectionDataType, broker bool) (datagramD
 	return d, nil
 }
 
-// QosCategoryPriority is the standard QosCategory of priority-based
-// delivery (Part 14 §6.4.1.1.1, Table 118). A null or empty QosCategory is
-// best effort.
-const QosCategoryPriority = "opc.qos.cat://priority"
+// qosCategoryPriority is the standard QosCategory of priority-based
+// delivery (Part 14 §6.4.1.1.1, Table 118). Table 118 of 1.05.06 prints it
+// as "Opc.qos.cat://priority" and Part 82 §5.6.4.2 as below; it is compared
+// without regard to case (library interpretation). A null or empty
+// QosCategory is best effort.
+const qosCategoryPriority = "opc.qos.cat://priority"
 
 // checkDatagramQos checks the QosCategory and DatagramQos of the datagram
 // TransportSettings of a PubSubConnection (Part 14 §6.4.1.2.5, §6.4.1.2.6)
@@ -277,9 +279,11 @@ const QosCategoryPriority = "opc.qos.cat://priority"
 // The runtime delivers best effort only. A PriorityLabel is translated into
 // the values on the wire by the PriorityMappingTable of the network
 // interface (OPC 10000-22), and when the QosCategory and PriorityLabel are
-// not in it "the communication cannot be established" (Part 14 §5.4.6.4):
-// the runtime has no such table, so it refuses the priority category, as
-// it refuses a QosCategory Table 118 does not define.
+// not in it "the communication cannot be established" (Part 14 §5.4.6.4).
+// The runtime has no such table. Library interpretation, as §5.4.6.4 names
+// no state or StatusCode for it: the configuration is refused, with the
+// priority category and with any other, rather than accepted and not
+// communicating.
 func checkDatagramQos(category string, qos []*ua.ExtensionObject, transmit bool) error {
 	seen := map[reflect.Type]bool{}
 	for i, eo := range qos {
@@ -298,19 +302,19 @@ func checkDatagramQos(category string, qos []*ua.ExtensionObject, transmit bool)
 		}
 		seen[t] = true
 	}
-	switch category {
-	case "":
+	switch {
+	case category == "":
 		if len(qos) > 0 {
 			return errors.New("DatagramQos must be empty when the QosCategory is (best effort)")
 		}
 		return nil
-	case QosCategoryPriority:
+	case strings.EqualFold(category, qosCategoryPriority):
 		if len(qos) == 0 {
 			return fmt.Errorf("QosCategory %s needs a priority element in DatagramQos", category)
 		}
 		return fmt.Errorf("QosCategory %s cannot be provided: the runtime has no PriorityMappingTable (OPC 10000-22) for its PriorityLabel, so the communication cannot be established (Part 14 §5.4.6.4)", category)
 	}
-	return fmt.Errorf("QosCategory %q is not supported (Part 14 Table 118)", category)
+	return fmt.Errorf("QosCategory %q is not supported", category)
 }
 
 // sharedAddress tells whether the address of a datagram connection reaches

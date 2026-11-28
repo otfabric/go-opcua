@@ -9,12 +9,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx"
 	"github.com/otfabric/go-opcua/uafx/fxserver"
 )
+
+// The priority QosCategory (Part 14 Table 118, Part 82 §5.6.4.2).
+const qosPriority = "opc.qos.cat://priority"
 
 var (
 	qosHigh = ua.NewExtensionObject(&ua.TransmitQosPriorityDataType{PriorityLabel: "opc.qos.lbl://high"})
@@ -97,50 +99,50 @@ func TestPublisherQos(t *testing.T) {
 	t.Run("no capabilities", func(t *testing.T) {
 		t.Parallel()
 		f := newFX(t, fxserver.ConnectionOptions{})
-		refused(t, f, withQos(f.fullRequest("Q"), pubsub.QosCategoryPriority, qosHigh), 1)
+		refused(t, f, withQos(f.fullRequest("Q"), qosPriority, qosHigh), 1)
 	})
 	t.Run("AutomationComponent", func(t *testing.T) {
 		t.Parallel()
 		f := newFX(t, fxserver.ConnectionOptions{})
-		f.addPublisherCapabilities(t, ctl(f), "ac.pc", nil, pq("opc.qos.cat://other", qosHigh), pq(pubsub.QosCategoryPriority, qosLow))
-		refused(t, f, withQos(f.fullRequest("Q"), pubsub.QosCategoryPriority, qosHigh), 0)
+		f.addPublisherCapabilities(t, ctl(f), "ac.pc", nil, pq("opc.qos.cat://other", qosHigh), pq(qosPriority, qosLow))
+		refused(t, f, withQos(f.fullRequest("Q"), qosPriority, qosHigh), 0)
 	})
 	t.Run("FunctionalEntity", func(t *testing.T) {
 		t.Parallel()
 		f := newFX(t, fxserver.ConnectionOptions{})
-		f.addPublisherCapabilities(t, ctl(f), "ac.pc", nil, pq(pubsub.QosCategoryPriority, qosHigh, qosLow))
+		f.addPublisherCapabilities(t, ctl(f), "ac.pc", nil, pq(qosPriority, qosHigh, qosLow))
 		f.addPublisherCapabilities(t, motion(f), "fe.pc", nil)
-		refused(t, f, withQos(f.fullRequest("Q"), pubsub.QosCategoryPriority, qosHigh), 0)
+		refused(t, f, withQos(f.fullRequest("Q"), qosPriority, qosHigh), 0)
 	})
 	t.Run("OutputData", func(t *testing.T) {
 		t.Parallel()
 		f := newFX(t, fxserver.ConnectionOptions{})
-		f.addPublisherCapabilities(t, motion(f), "fe.pc", nil, pq(pubsub.QosCategoryPriority, qosHigh))
-		f.addPublisherCapabilities(t, f.id(1230), "out.pc", nil, pq(pubsub.QosCategoryPriority, qosLow))
-		refused(t, f, withQos(f.fullRequest("Q"), pubsub.QosCategoryPriority, qosHigh), 0)
+		f.addPublisherCapabilities(t, motion(f), "fe.pc", nil, pq(qosPriority, qosHigh))
+		f.addPublisherCapabilities(t, f.id(1230), "out.pc", nil, pq(qosPriority, qosLow))
+		refused(t, f, withQos(f.fullRequest("Q"), qosPriority, qosHigh), 0)
 	})
 	t.Run("undecodable entry", func(t *testing.T) {
 		t.Parallel()
 		f := newFX(t, fxserver.ConnectionOptions{})
 		f.addPublisherCapabilities(t, ctl(f), "ac.pc", []*ua.ExtensionObject{qosHigh})
-		refused(t, f, withQos(f.fullRequest("Q"), pubsub.QosCategoryPriority, qosHigh), 0)
+		refused(t, f, withQos(f.fullRequest("Q"), qosPriority, qosHigh), 0)
 	})
 	t.Run("allowed", func(t *testing.T) {
 		t.Parallel()
 		f := newFX(t, fxserver.ConnectionOptions{})
-		f.addPublisherCapabilities(t, ctl(f), "ac.pc", nil, pq(pubsub.QosCategoryPriority, qosHigh, qosLow))
-		f.addPublisherCapabilities(t, motion(f), "fe.pc", nil, pq(pubsub.QosCategoryPriority, qosHigh))
-		f.addPublisherCapabilities(t, f.id(1230), "out.pc", nil, pq(pubsub.QosCategoryPriority, qosHigh))
+		f.addPublisherCapabilities(t, ctl(f), "ac.pc", nil, pq(qosPriority, qosHigh, qosLow))
+		f.addPublisherCapabilities(t, motion(f), "fe.pc", nil, pq(qosPriority, qosHigh))
+		f.addPublisherCapabilities(t, f.id(1230), "out.pc", nil, pq(qosPriority, qosHigh))
 		// SupportedQos of a SubFunctionalEntity whose OutputData the
 		// Connection does not publish do not apply (§6.4.2).
 		f.addPublisherCapabilities(t, f.id(axisID), "axis.pc", nil)
-		refused(t, f, withQos(f.fullRequest("Q"), pubsub.QosCategoryPriority, qosHigh), 1)
+		refused(t, f, withQos(f.fullRequest("Q"), qosPriority, qosHigh), 1)
 	})
 	t.Run("null SupportedQos", func(t *testing.T) {
 		t.Parallel()
 		f := newFX(t, fxserver.ConnectionOptions{})
 		f.addPublisherCapabilities(t, ctl(f), "ac.pc", ua.MustVariant(nil))
-		refused(t, f, withQos(f.fullRequest("Q"), pubsub.QosCategoryPriority, qosHigh), 1)
+		refused(t, f, withQos(f.fullRequest("Q"), qosPriority, qosHigh), 1)
 	})
 	t.Run("best effort", func(t *testing.T) {
 		t.Parallel()
@@ -158,7 +160,7 @@ func TestPublisherQos(t *testing.T) {
 		out := f.addNode(t, f.id(axisID), server.NewFolderNode(ua.NewStringNodeID(f.test, "axis.out"), "OutputData"), "OutputData")
 		v := f.addNode(t, out.ID(), server.NewVariableNode(ua.NewStringNodeID(f.test, "axis.out.v"), "AxisOut", 1.5), "AxisOut")
 		f.addPublisherCapabilities(t, motion(f), "fe.pc", nil)
-		r := withQos(f.fullRequest("Q"), pubsub.QosCategoryPriority, qosHigh)
+		r := withQos(f.fullRequest("Q"), qosPriority, qosHigh)
 		r.CommandMask = uafx.CreateConnectionEndpointCmd | uafx.SetCommunicationConfigurationCmd
 		el := r.ConnectionEndpointConfigurations[0]
 		el.FunctionalEntityNode = f.id(axisID)

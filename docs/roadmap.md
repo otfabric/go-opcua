@@ -306,7 +306,8 @@ FunctionalEntities and their OutputData and refuses a QoS they lack with
 datagram QoS of WriterGroups and PubSubConnections (OPC 10000-14
 §6.4.1.1.1, §6.4.1.2.5, §6.4.1.2.6, §6.4.1.3.5, §6.4.1.3.6) and refuses
 the priority category, which it cannot provide without a
-PriorityMappingTable (§5.4.6.4). Not done: priority on the wire (a
+PriorityMappingTable (§5.4.6.4). No QoS but best effort can be
+established yet. Not done: priority on the wire (a
 PriorityMappingTable of OPC 10000-22 mapping PriorityLabels to DSCP or
 PCP), the subscriber side (the DataSetReader QoS against the
 SubscriberCapabilities, ReceiveQos), the Qos and ReceiveQos Variables of a

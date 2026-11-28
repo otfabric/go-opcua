@@ -571,14 +571,21 @@ a `*ConfigError` (`Bad_ConfigurationError`):
 - `DatagramQos` holds concrete QoS structures, one of each type at most:
   `TransmitQosPriorityDataType` in a WriterGroup (Table 135), also
   `ReceiveQosPriorityDataType` in a PubSubConnection (Table 131).
-- `pubsub.QosCategoryPriority` (`opc.qos.cat://priority`) needs a priority
+- The priority category (`opc.qos.cat://priority`, in either case: Table 118
+  prints `Opc.`, Part 82 §5.6.4.2 `opc.`) needs a priority
   element (Table 118) and is then refused: the PriorityLabel is translated
   into the values on the wire by the PriorityMappingTable of the network
   interface (OPC 10000-22), and without an entry for it "the communication
   cannot be established" (§5.4.6.4). The runtime has no PriorityMappingTable,
-  so it does not mark frames by priority. The PCP of an `opc.eth://` address
+  so it does not mark frames by priority. §5.4.6.4 names no state or
+  StatusCode: refusing the configuration is a library interpretation. The PCP of an `opc.eth://` address
   is set by the address, not by a QoS.
-- Any other `QosCategory` is refused: Table 118 defines none.
+- Any other `QosCategory` is refused (library interpretation: other
+  specifications may define categories, the runtime provides none).
+
+A stored configuration (`server.WithPubSubStore`) with such a QoS, accepted
+by an earlier release, fails the restore and the server does not start:
+remove the QoS from the configuration before the upgrade.
 
 The QoS of a DataSetReader (`DatagramDataSetReaderTransportDataType`,
 §6.4.1.6.2, §6.4.1.6.3) is not checked yet.

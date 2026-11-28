@@ -75,12 +75,6 @@ const DefaultJSONDecompressionLimit = 16 << 20
 
 DefaultJSONDecompressionLimit is the largest JSON NetworkMessage a subscriber decompresses from a gzip compressed message by default (see [WithJSONDecompressionLimit](#func-withjsondecompressionlimit)).
 
-```go
-const QosCategoryPriority = "opc.qos.cat://priority"
-```
-
-QosCategoryPriority is the standard QosCategory of priority-based delivery (Part 14 §6.4.1.1.1, Table 118). A null or empty QosCategory is best effort.
-
 ## Variables
 
 ```go

@@ -324,7 +324,7 @@ array value, defines no restriction (§6.2.7). Library interpretations: an
 empty `QosCategory` ("QoS is not configured via PubSubConfiguration",
 §10.40) needs no capability; an entry of SupportedQos allows the QoS when
 its QosCategory is the same and each element of the DatagramQos is one of
-its DatagramQos; an entry that does not decode as a PublisherQosDataType
+its DatagramQos (Part 81 defines no matching); an entry that does not decode as a PublisherQosDataType
 allows nothing.
 
 A QoS the capabilities allow still has to be one the PubSub runtime can
@@ -332,7 +332,9 @@ provide, and it provides best effort only: it has no PriorityMappingTable
 (OPC 10000-22) for a PriorityLabel, so it refuses the priority category
 (OPC 10000-14 §5.4.6.4, [docs/pubsub.md](pubsub.md#datagram-qos)), which the
 call reports as `Bad_ConfigurationError` as well (§6.2.4.3.9.2: the
-configuration "cannot be applied"). The QoS of a subscribing endpoint (the
+configuration "cannot be applied"). Until the runtime provides a category,
+no priority QoS can be established, and both refusals have the same
+result. The QoS of a subscribing endpoint (the
 DataSetReader) is not checked against the SubscriberCapabilities.
 
 ### Status, health and cleanup
