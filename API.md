@@ -3585,6 +3585,15 @@ func GetRecords(ctx context.Context, c *opcua.Client, log *ua.NodeID, req GetRec
 func ReadLog(ctx context.Context, c *opcua.Client, log *ua.NodeID, req GetRecordsRequest) ([]*ua.LogRecord, error)     // follows the continuation points
 ```
 
+The VariableStorage Methods of a ConfigurationData folder (OPC 10000-81
+§6.4.6, [docs/uafx.md](docs/uafx.md#persistence)):
+
+```go
+func SetStoredVariables(ctx context.Context, c *opcua.Client, folder *ua.NodeID, vars []*ua.NodeID) (ua.StatusCode, []ua.StatusCode, error)   // §6.4.6.3
+func ClearStoredVariables(ctx context.Context, c *opcua.Client, folder *ua.NodeID, vars []*ua.NodeID) (ua.StatusCode, []ua.StatusCode, error) // §6.4.6.4
+func ListStoredVariables(ctx context.Context, c *opcua.Client, folder *ua.NodeID) ([]*NodeIDValuePair, error)                                  // §6.4.6.5
+```
+
 ## Package `uafx/fxserver`
 
 ```go

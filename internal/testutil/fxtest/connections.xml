@@ -2,9 +2,9 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- AutomationComponents for the connection tests of package fxserver: Ctl,
      whose FunctionalEntity Motion has InputData, OutputData,
-     ConfigurationData, ControlGroups, a SubFunctionalEntity (Axis) and a
-     preconfigured PubSubConnectionEndpoint (Preset), and Peer, a second
-     AutomationComponent. -->
+     ConfigurationData, ControlGroups, a SubFunctionalEntity (Axis, with
+     ConfigurationData) and a preconfigured PubSubConnectionEndpoint
+     (Preset), and Peer, a second AutomationComponent. -->
 <UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
   <NamespaceUris>
     <Uri>urn:go-opcua:fxserver:connections</Uri>
@@ -221,6 +221,21 @@
       <Reference ReferenceType="Organizes" IsForward="false">ns=1;i=1261</Reference>
     </References>
     <Value><Double xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd">0</Double></Value>
+  </UAVariable>
+  <UAObject NodeId="ns=1;i=1263" BrowseName="3:ConfigurationData">
+    <DisplayName>ConfigurationData</DisplayName>
+    <References>
+      <Reference ReferenceType="HasTypeDefinition">i=61</Reference>
+      <Reference ReferenceType="HasComponent" IsForward="false">ns=1;i=1260</Reference>
+    </References>
+  </UAObject>
+  <UAVariable NodeId="ns=1;i=1264" BrowseName="1:AxisGain" DataType="i=11" AccessLevel="3" UserAccessLevel="3">
+    <DisplayName>AxisGain</DisplayName>
+    <References>
+      <Reference ReferenceType="HasTypeDefinition">i=63</Reference>
+      <Reference ReferenceType="Organizes" IsForward="false">ns=1;i=1263</Reference>
+    </References>
+    <Value><Double xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd">0.5</Double></Value>
   </UAVariable>
   <UAObject NodeId="ns=1;i=1300" BrowseName="1:Preset">
     <DisplayName>Preset</DisplayName>

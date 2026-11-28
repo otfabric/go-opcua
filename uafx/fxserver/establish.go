@@ -1070,7 +1070,8 @@ func (x *call) controlOne(el *element, n *ua.NodeID, reassign bool) ua.StatusCod
 // --- SetConfigurationDataCmd ---------------------------------------------
 
 // configure runs SetConfigurationDataCmd (Part 81 §6.2.4.3.7): it writes
-// each value with the rights of the caller.
+// each value with the rights of the caller and, for a persistent endpoint,
+// stores the Variables (storeConfiguration).
 func (x *call) configure() bool {
 	for _, el := range x.els {
 		if len(el.cfg.ConfigurationData) == 0 {
@@ -1086,6 +1087,9 @@ func (x *call) configure() bool {
 			if sc != ua.StatusOK {
 				return false
 			}
+		}
+		if !x.storeConfiguration(el) {
+			return false
 		}
 	}
 	return true

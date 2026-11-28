@@ -99,7 +99,7 @@ What v1.39.1 does with persistence today:
 | AP-10 | CloseConnections disables the CleanupTimeout processing | §6.2.5.2 ("shall"); §6.6.2 ("may") |
 | AP-11 | Table 12 has Bad_NotSupported for "The requested IsPersistent was not supported." | §6.2.4.2 Table 12 |
 | AP-12 | Stored ConfigurationData values are applied "after a power cycle" (SetStoredVariables, ClearStoredVariables, ListStoredVariables) | §6.4.6.2 to §6.4.6.5 |
-| AP-13 | What happens to the ConfigurationData of a closed Connection is vendor-specific; for an endpoint with IsPersistent set, EstablishConnections shall call SetStoredVariables for the Variables of its ConfigurationData that are not NonVolatile (not implemented: a known deviation, LIMITATIONS.md) | §6.2.5.2, §6.2.4.3.7 |
+| AP-13 | What happens to the ConfigurationData of a closed Connection is vendor-specific; for an endpoint with IsPersistent set, EstablishConnections shall call SetStoredVariables for the Variables of its ConfigurationData that are not NonVolatile (implemented in v1.43.0 on the store, `sv/` records; docs/uafx.md, Persistence) | §6.2.5.2, §6.2.4.3.7 |
 | AP-14 | CreationTime and ModificationTime (DateTime, optional) in the Diagnostics of a ConnectionEndpoint; CUs "UAFX ConnectionEndpoint Diagnostics CreationTime" and "... ModificationTime" | §6.6.2 Table 73/74; OPC 10000-84 Table 6 |
 
 ### 2.2 The persisted check of SetCommunicationConfigurationCmd (§6.2.4.3.9.2)
@@ -599,7 +599,9 @@ gate there and tests it with every case of the table.
 
 - ConfigurationData is not stored with the endpoint (AP-13). The
   VariableStorage Methods are out of C3 (C3-D7); the store can serve them
-  later under its own key prefix.
+  later under its own key prefix. (v1.43.0 does: `sv/` records of the
+  "ac" namespace, one per Variable, written by the VariableStorage
+  Methods and by SetConfigurationDataCmd of a persistent endpoint.)
 - Non-persistent endpoints: memory only (AP-6 by construction).
 - IsPersistent of an established endpoint cannot change (G9): an establish of
   an existing Name fails as today (Bad_BrowseNameDuplicated).
@@ -945,7 +947,7 @@ ConnectionManagerApplicationUri.
 | C3-D4 | CleanupTimeout | Bad_InvalidArgument for IsPersistent TRUE with zero, positive, NaN or infinite, before any mutation; `fxcm` validates too; never normalized (§4.3, §6.7) |
 | C3-D5 | Verification | Revised: starts after New without needing the ACs, bounded and cancellable, recovery status per set; Process accepts the run and verifies inside it (§6.4) |
 | C3-D6 | Adoption | In C3.3 with safeguards: generation and fingerprint, actual configuration verified, action-aware, subject to RollbackOnError, never unverified (§6.6) |
-| C3-D7 | VariableStorage Methods | Out of C3; the store is reusable for them |
+| C3-D7 | VariableStorage Methods | Out of C3; the store is reusable for them (done in v1.43.0, phase 6: `sv/` records) |
 | C3-D8 | Remove FALSE | Restored disabled with control, disabled state durable, every enable and disable persisted, Remove TRUE prevents restoration; shared components keep what other endpoints need (§4.4) |
 | C3-D9 | Delivery | Three stage PRs, one release; each intermediate main safe (C3.2 trusts no loaded record, §6.4) |
 | C3-D10 | Failed records | Kept, reported, quarantined with their resources reserved until an administrative decision (§4.7) |

@@ -736,6 +736,70 @@ supported; platforms without flock cannot open a FileStore. `MemoryStore` surviv
 An application can supply its own `Store`; `storetest.Run` checks it
 against the contract.
 
+**ConfigurationData** (Part 81 §5.4, §6.4.6). A configuration Variable
+without the NonVolatile bit of its AccessLevelEx (OPC 10000-3 §8.58) has
+"an unspecified value" after a power cycle unless it is stored (§5.4).
+With a Store the server supports that storage: the ConfigurationData
+folder of every FunctionalEntity and SubFunctionalEntity has
+SetStoredVariables, ClearStoredVariables and ListStoredVariables
+(§6.4.6.2: all three; the instance's own are served, the missing ones
+added with the Arguments of the ConfigurationDataFolderType). A Method
+covers the configuration Variables of its FunctionalEntity and its
+SubFunctionalEntities:
+
+- SetStoredVariables (§6.4.6.3) stores the current values of its
+  Variables in one Apply. Per Variable: `Bad_InvalidArgument` when it is
+  not one of them, `Bad_NotSupported` when it is NonVolatile, the server
+  has no node of it (a Variable of a MapNamespace or another NameSpace
+  that serves its own values) or its value does not encode,
+  `Bad_ResourceUnavailable` when the store does not commit (over its
+  Limits, fenced or failed: "There are not enough resources to store this
+  Variable", Table 52); the call is Uncertain when one is Bad (Table 51).
+- ClearStoredVariables (§6.4.6.4) deletes their records in one Apply:
+  `Bad_NotSupported` for a NonVolatile Variable or one without a record; a
+  write that does not commit is the call status `Bad_ResourceUnavailable`.
+- ListStoredVariables (§6.4.6.5) returns a NodeIdValuePair per stored
+  Variable with its stored value, ordered by NodeId, without the Variables
+  the caller may not read with the Read service (library interpretation:
+  the clause does not say; a caller does not learn a value it may not
+  read).
+- A write with an unknown outcome is `Bad_InternalError`; the store is
+  fenced, and once it is settled the change is undone (decision C3-D13, as
+  for the endpoints): a call that failed changed nothing. After
+  `Connections.Close` SetStoredVariables and ClearStoredVariables are
+  `Bad_InvalidState`; ListStoredVariables still answers.
+
+SetConfigurationDataCmd stores, for a persistent endpoint, the Variables it
+wrote that are not NonVolatile ("SetStoredVariables (see 6.4.6.3) shall be
+called for all Variables indicated by Key and having the NonVolatile bit in
+the AccessLevelEx Attribute not set", §6.2.4.3.7): one Apply per endpoint
+configuration, after its values are written and before the commit point
+of the endpoint. When it fails, the ConfigurationDataResult of each
+Variable to store is `Bad_ResourceUnavailable` (not committed) or
+`Bad_InternalError` (unknown; library interpretation: Table 14 has no code
+for it, and the ConnectionManager reads these two as definite and unknown),
+and the call is aborted (§6.2.4.3.11). The values written stay (Table 21),
+and so do stored values when a later command of the call fails. A
+CloseConnections leaves them (§6.2.5.2: what happens to the
+ConfigurationData of a closed Connection is vendor-specific);
+ClearStoredVariables removes them.
+
+At the start EnableConnections applies the stored values, as the server
+writes (Node.SetAttribute, the monitored items notified), before it
+restores the endpoints and before any client connects ("The FunctionalEntity
+shall apply the stored values to the configuration variables after a power
+cycle", §6.4.6.3). A record is not applied, and stays, when a namespace of
+it is not in the server, its Variable is not a configuration Variable of a
+FunctionalEntity or is NonVolatile, or its value is not of the type of the
+Variable's; the log says why, and `PersistenceStatus.StoredNotApplied`
+counts them (`StoredVariables` counts the records). A record that does not
+decode is quarantined (`QuarantinedEndpoint.StoredVariable`): it fences
+nothing and can only be discarded. The records are `sv/<hash>` keys of the
+"ac" namespace of the store, with the NamespaceArray they were written
+with; their NodeIds, the Variable's and those in the value, are mapped by
+namespace URI at load. A value served by a ValueReader or taken by a
+ValueWriter of the application is applied to the node, not through them.
+
 #### The PubSub configuration store of the server
 
 `server.WithPubSubStore` persists the PubSub configuration of the server
@@ -2006,10 +2070,11 @@ The test address space is `internal/testutil/fxtest`.
   server does not have). An item in two lists of one ControlGroup is not
   refused.
 - Persistence ([Persistence](#persistence)) keeps the endpoints, their
-  control and their PubSub components, not ConfigurationData and not the
-  Methods of §6.4.6 (VariableStorage): §6.2.4.3.7 requires
-  SetStoredVariables for the ConfigurationData of a persistent endpoint,
-  a known deviation (LIMITATIONS.md). Without `server.WithPubSubStore`
+  control, their PubSub components and the stored ConfigurationData
+  (§6.4.6, and SetConfigurationDataCmd of a persistent endpoint,
+  §6.2.4.3.7). The stored values are applied as the server writes, not
+  through a ValueWriter of the application; a record whose Variable is
+  gone stays in the store (no Method can name it). Without `server.WithPubSubStore`
   the PubSub configuration of the server is not persisted as a whole
   (Part 14 §9.1.2 is not met): only the components persistent endpoints
   reference. With it, a component another mechanism adds below a component
