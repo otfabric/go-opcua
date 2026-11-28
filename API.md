@@ -3286,6 +3286,35 @@ func (x *FileTypeReadInput) Unpack(args []*ua.Variant) error // count, built-in 
 func CallFileTypeRead(ctx context.Context, c Caller, obj, method *ua.NodeID, in *FileTypeReadInput) (*FileTypeReadOutput, error)
 ```
 
+The contracts of Methods of another namespace are generated into a package
+of that namespace with `NewMethod`; a DataType of that namespace is named by
+its namespace URI (a Structure is an `*ua.ExtensionObject`):
+
+```go
+type Argument struct {
+    Name, DataTypeNamespace string // "": namespace 0
+    DataType                uint32
+    ValueRank               int32
+    BuiltinType             ua.TypeID
+    Description             string
+}
+func NewMethod(m Method, in, out []Argument) *Method
+func (m *Method) ArgumentsIn(ns uint16) (in, out []*ua.Argument)        // with the namespace index of the server
+func (m *Method) PackArguments(output bool, values ...any) ([]*ua.Variant, error)
+func (m *Method) UnpackArguments(output bool, args []*ua.Variant, dst ...any) error // dst: pointers
+```
+
+Package `gds/gdsmethod` has those of the GDS DirectoryType and
+CertificateDirectoryType (OPC 10000-12 §6.5, §7.9), which `gds/gdsserver`
+and `gds.PullClient` use, for example:
+
+```go
+var DirectoryTypeRegisterApplication *uamethod.Method
+type DirectoryTypeRegisterApplicationInput struct { Application *ua.ExtensionObject } // ApplicationRecordDataType
+type DirectoryTypeRegisterApplicationOutput struct { ApplicationID *ua.NodeID }
+func CallDirectoryTypeRegisterApplication(ctx context.Context, c uamethod.Caller, obj, method *ua.NodeID, in *DirectoryTypeRegisterApplicationInput) (*DirectoryTypeRegisterApplicationOutput, error)
+```
+
 ---
 
 ## Package `filetransfer`

@@ -810,6 +810,23 @@ PubSubKeyPushTargetFolderType and PublishSubscribeType (OPC 10000-14
 PubSubConfiguration and SKS Methods of the server (SetSecurityKeys of
 `EnableSecurityKeyPush` among them) use them.
 
+The contracts of Methods of another namespace are in a package of their
+own, generated from that namespace's NodeSet read with the one of
+namespace 0: `gds/gdsmethod` has those of DirectoryType and
+CertificateDirectoryType (OPC 10000-12 §6.5, §7.9), which the Directory of
+`gds/gdsserver` serves. An argument of a Structure of that namespace (the
+ApplicationRecordDataType of RegisterApplication, UpdateApplication,
+FindApplications and GetApplication) is an `*ua.ExtensionObject`: its
+encoding NodeId carries the namespace index the server gives the
+namespace, so `gds.EncodeApplicationRecord` and
+`gds.DecodeApplicationRecord` convert it. `uamethod.NewMethod` builds such
+a contract by hand, `PackArguments` and `UnpackArguments` pack and unpack
+it, and `ArgumentsIn` gives its Argument structures with the namespace
+index of the server. The Directory answers Bad_TypeMismatch, not
+Bad_InvalidArgument, for an argument of another built-in type, as it did
+before the contracts; it takes a null Variant of a NodeId, ByteString or
+String array argument as the null value (OPC 10000-6 §5.1.9).
+
 ---
 
 ## Files (Part 20)

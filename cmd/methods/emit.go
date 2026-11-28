@@ -26,6 +26,11 @@ func (e *emitter) comment(indent, s string) {
 	}
 }
 
+// contractsPackage is the package of the contracts of namespace 0, which
+// has the hand-written part of the contracts (uamethod/method.go); a
+// family of another package makes its contracts with uamethod.NewMethod.
+const contractsPackage = "uamethod"
+
 // emit returns the source of a family.
 func emit(f family, types []*objectType) ([]byte, error) {
 	e := &emitter{}
@@ -39,10 +44,17 @@ func emit(f family, types []*objectType) ([]byte, error) {
 	}
 	e.p("")
 	e.p(`"github.com/otfabric/go-opcua/ua"`)
+	if f.Package != contractsPackage {
+		e.p(`"github.com/otfabric/go-opcua/uamethod"`)
+	}
 	e.p(")")
 	for _, t := range types {
 		for _, m := range t.methods {
-			e.method(f, t, m)
+			if f.Package == contractsPackage {
+				e.method(f, t, m)
+			} else {
+				e.foreignMethod(f, t, m)
+			}
 		}
 	}
 	out, err := format.Source(e.buf.Bytes())
@@ -76,6 +88,26 @@ func (a *arg) goType() string {
 		return "[]" + a.kind.array
 	}
 	return a.kind.goType
+}
+
+// doc is the documentation of the field of an argument.
+func (a *arg) doc() string {
+	doc := fmt.Sprintf("%s is the argument %s, %s", a.field, a.name, a.dataTypeName)
+	if a.valueRank == 1 {
+		doc += " array"
+	}
+	if a.dataTypeNS != "" {
+		doc += " of " + a.dataTypeNS
+		if a.kind == abstract {
+			doc += " (an ExtensionObject: the namespace index of its encoding is that of the server)"
+		}
+	}
+	if a.description != "" {
+		doc += ": " + strings.TrimSuffix(strings.TrimSpace(a.description), ".") + "."
+	} else {
+		doc += "."
+	}
+	return doc
 }
 
 // getter returns the call that reads argument i into the field.
@@ -160,16 +192,7 @@ func (e *emitter) method(f family, t *objectType, m *method) {
 			if i > 0 {
 				e.p("")
 			}
-			doc := fmt.Sprintf("%s is the argument %s, %s", a.field, a.name, a.dataTypeName)
-			if a.valueRank == 1 {
-				doc += " array"
-			}
-			if a.description != "" {
-				doc += ": " + strings.TrimSuffix(strings.TrimSpace(a.description), ".") + "."
-			} else {
-				doc += "."
-			}
-			e.comment("\t", wrap(doc, 72))
+			e.comment("\t", wrap(a.doc(), 72))
 			e.p("%s %s", a.field, a.goType())
 		}
 		e.p("}")
@@ -248,5 +271,125 @@ func wrap(s string, n int) string {
 		b.WriteString(w)
 		line += len(w)
 	}
+	return b.String()
+}
+
+// foreignMethod emits the contract of a Method of a family outside package
+// uamethod: a uamethod.NewMethod, and Input and Output types that pack and
+// unpack their fields with PackArguments and UnpackArguments, which have
+// the checks of the generated helpers of package uamethod.
+func (e *emitter) foreignMethod(f family, t *objectType, m *method) {
+	desc := m.goName
+	where := t.name
+	if m.clause != "" {
+		where += " (" + m.clause + ")"
+	}
+	e.p("")
+	e.comment("", wrap(fmt.Sprintf("%s is the contract of the Method %s of %s.", desc, m.name, where), 76))
+	e.p("var %s = uamethod.NewMethod(uamethod.Method{", desc)
+	e.p("Name: %q, ObjectType: %q, Namespace: %q,", m.name, t.name, f.Namespace)
+	e.p("ID: %d, ObjectTypeID: %d,", m.id, t.id)
+	e.p("Clause: %q, Mandatory: %v,", m.clause, m.mandatory)
+	e.p("}, %s, %s)", foreignArgs(m.in), foreignArgs(m.out))
+
+	for _, x := range []struct {
+		suffix, prop string
+		output       bool
+		args         []*arg
+	}{{"Input", "InputArguments", false, m.in}, {"Output", "OutputArguments", true, m.out}} {
+		if len(x.args) == 0 {
+			continue
+		}
+		name := desc + x.suffix
+		e.p("")
+		e.comment("", fmt.Sprintf("%s are the %s of %s.%s.", name, x.prop, t.name, m.name))
+		e.p("type %s struct {", name)
+		fields, ptrs := make([]string, len(x.args)), make([]string, len(x.args))
+		for i, a := range x.args {
+			if i > 0 {
+				e.p("")
+			}
+			e.comment("\t", wrap(a.doc(), 72))
+			e.p("%s %s", a.field, a.goType())
+			fields[i], ptrs[i] = "x."+a.field, "&y."+a.field
+		}
+		e.p("}")
+		e.p("")
+		e.comment("", fmt.Sprintf("Pack returns the %s in the order of their declaration.", x.prop))
+		e.p("func (x *%s) Pack() []*ua.Variant {", name)
+		e.p("args, err := %s.PackArguments(%v, %s)", desc, x.output, strings.Join(fields, ", "))
+		e.p("if err != nil {")
+		e.p("// The fields have the Go types of the declared arguments.")
+		e.p("panic(err)")
+		e.p("}")
+		e.p("return args")
+		e.p("}")
+		e.p("")
+		e.comment("", fmt.Sprintf(`Unpack sets x from the %s of a call. An error is a
+*uamethod.ArgumentError: Bad_ArgumentsMissing, Bad_TooManyArguments or
+Bad_TypeMismatch, as the Call service gives them; x is unchanged then.`, x.prop))
+		e.p("func (x *%s) Unpack(args []*ua.Variant) error {", name)
+		e.p("var y %s", name)
+		e.p("if err := %s.UnpackArguments(%v, args, %s); err != nil { return err }", desc, x.output, strings.Join(ptrs, ", "))
+		e.p("*x = y")
+		e.p("return nil")
+		e.p("}")
+	}
+
+	// The client call.
+	e.p("")
+	e.comment("", wrap(fmt.Sprintf(`Call%s calls %s of the Object obj. method is the
+NodeId of the Method: that of the Method of obj, or that of the
+declaration with the namespace index the server has for %s
+(%s.NodeID(ns)), which the server maps to the Method of obj. A Bad result
+is a *uamethod.CallError; outputs that do not match the declaration are
+a *uamethod.ArgumentError.`, desc, m.name, f.Namespace, desc), 76))
+	params := "ctx context.Context, c uamethod.Caller, obj, method *ua.NodeID"
+	in := "nil"
+	if len(m.in) > 0 {
+		params += ", in *" + desc + "Input"
+		in = "in.Pack()"
+	}
+	if len(m.out) > 0 {
+		e.p("func Call%s(%s) (*%sOutput, error) {", desc, params, desc)
+	} else {
+		e.p("func Call%s(%s) error {", desc, params)
+	}
+	if len(m.in) > 0 {
+		e.p("if in == nil { in = new(%sInput) }", desc)
+	}
+	e.p("args, err := %s.Call(ctx, c, obj, method, %s)", desc, in)
+	if len(m.out) > 0 {
+		e.p("if err != nil { return nil, err }")
+		e.p("out := new(%sOutput)", desc)
+		e.p("if err := out.Unpack(args); err != nil { return nil, err }")
+		e.p("return out, nil")
+	} else {
+		e.p("if err != nil { return err }")
+		e.p("return %s.UnpackArguments(true, args)", desc)
+	}
+	e.p("}")
+}
+
+// foreignArgs returns the []uamethod.Argument of the arguments, "nil" for
+// none.
+func foreignArgs(as []*arg) string {
+	if len(as) == 0 {
+		return "nil"
+	}
+	var b strings.Builder
+	b.WriteString("[]uamethod.Argument{\n")
+	for _, a := range as {
+		typ := a.kind.typeID
+		if typ == "" {
+			typ = "0"
+		}
+		ns := ""
+		if a.dataTypeNS != "" {
+			ns = fmt.Sprintf("DataTypeNamespace: %q, ", a.dataTypeNS)
+		}
+		fmt.Fprintf(&b, "{Name: %q, %sDataType: %d, ValueRank: %d, BuiltinType: %s, Description: %q},\n", a.name, ns, a.dataType, a.valueRank, typ, a.description)
+	}
+	b.WriteString("}")
 	return b.String()
 }

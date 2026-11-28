@@ -1200,6 +1200,19 @@ out, err := uamethod.CallFileTypeRead(ctx, c, fileObject, nil,
 // err: *uamethod.CallError for a Bad result, *uamethod.ArgumentError for outputs that do not match
 ```
 
+The contracts of the GDS DirectoryType and CertificateDirectoryType (OPC
+10000-12 §6.5, §7.9) are in package `gds/gdsmethod`, which `gds.PullClient`
+uses. Their NodeIds are in the GDS namespace, so a call names the Method
+with the namespace index of the server (`gdsid` has the identifiers); an
+ApplicationRecordDataType argument is an `*ua.ExtensionObject`
+(`gds.EncodeApplicationRecord`, `gds.DecodeApplicationRecord`):
+
+```go
+in := gdsmethod.DirectoryTypeFindApplicationsInput{ApplicationURI: uri}
+out, err := gdsmethod.CallDirectoryTypeFindApplications(ctx, c,
+    ua.NewNumericNodeID(ns, gdsid.Directory), ua.NewNumericNodeID(ns, gdsid.DirectoryFindApplications), &in)
+```
+
 ---
 
 ## Files (Part 20)
@@ -1644,6 +1657,12 @@ Registering needs the DiscoveryAdmin role and a certificate request the
 CertificateAuthorityAdmin role, or a session of the application itself.
 `WaitForCertificate` polls FinishRequest (`DefaultPollInterval`) while the
 request waits for approval. See [examples/gds-pull](../examples/gds-pull/main.go).
+The outputs are checked against the contracts of `gds/gdsmethod`: more
+outputs than declared, or one of another built-in type or ValueRank, is an
+error wrapping an `*uamethod.ArgumentError` (OPC 10000-4 §5.12.2.2). A
+null Variant is the null or empty value, as before the contracts, except
+where a value is needed: the Boolean of GetCertificateStatus and the record
+of GetApplication.
 
 `NewCertificateRequest` makes a request for a key of any certificate type
 (RSA, NIST and Brainpool ECDSA, Ed25519, Ed448). A key the GDS generates

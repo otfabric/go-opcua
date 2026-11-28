@@ -110,12 +110,16 @@ for the SKS and the `uafx/fxcm` RemoteSKS; PublishSubscribeType (§9.1.3:
 SetSecurityKeys, AddConnection, RemoveConnection), whose SetSecurityKeys
 `EnableSecurityKeyPush` and `pubsub/sks` use; and PubSubKeyPushTargetType
 and PubSubKeyPushTargetFolderType (§8.6, §8.7), contracts only, as the
-server has no push targets. What remains: the GDS DirectoryType and
-CertificateDirectoryType, whose arguments are DataTypes outside namespace
-0 (ApplicationRecordDataType of the GDS NodeSet) or subtypes of built-in
-types the GDS NodeSet alone does not resolve (`TestNextFamilies`), need
-the generator to read a NodeSet with the one of namespace 0 and a
-contracts package per namespace; the PubSub configuration Methods of the
+server has no push targets. The GDS families are done: the generator
+reads a NodeSet with the one of namespace 0, resolves DataTypes across
+both (the built-in type of a subtype by its supertypes, a Structure of
+another namespace as an ExtensionObject, NodeIds by namespace URI) and
+emits a contracts package per namespace; `gds/gdsmethod` has the
+DirectoryType and CertificateDirectoryType Methods (OPC 10000-12 §6.5,
+§7.9), which the Directory of `gds/gdsserver` and `gds.PullClient` use.
+What remains: the UAFX AutomationComponentType and FunctionalEntityType
+Methods, whose arguments are DataTypes of a third NodeSet (UAFX Data, see
+`TestNextFamilies`); the PubSub configuration Methods of the
 server (AddConnection, RemoveConnection and the Methods of the
 PubSubConnection, group and DataSet types in `server/pubsub_model.go`),
 of alarms and of UAFX, still written by hand; and the events a Method

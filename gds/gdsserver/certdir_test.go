@@ -171,6 +171,8 @@ func TestCertificates_SigningRequestErrors(t *testing.T) {
 	}
 	_, err = self.StartSigningRequest(ctx, appID, nil, nil, good)
 	require.ErrorIs(t, err, ua.StatusBadTooManyOperations)
+	_, err = self.StartNewKeyPairRequest(ctx, appID, nil)
+	require.ErrorIs(t, err, ua.StatusBadTooManyOperations)
 
 	// FinishRequest with a request of another application or none.
 	_, err = e.caAdmin().FinishRequest(ctx, otherID, ua.NewGUIDNodeID(e.gds.Namespace(), e.gds.Requests()[0].ID))

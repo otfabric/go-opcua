@@ -23,9 +23,9 @@ type family struct {
 // families are the Method families generated. A new family is a new entry:
 // an ObjectType whose Methods use a DataType the generator does not know
 // fails the generator (builtinTypes in model.go), which is where to add it.
-//
-// Next: the GDS DirectoryType and CertificateDirectoryType, which need
-// DataTypes outside namespace 0 and a package of their own (gds/gdsmethod).
+// A family of another namespace than 0 is read with the NodeSet of
+// namespace 0, which its DataTypes derive from, and goes into a package of
+// its own, whose contracts uamethod.NewMethod makes.
 var families = []family{
 	{
 		NodeSet: "internal/schema/Opc.Ua.NodeSet2.xml",
@@ -63,6 +63,15 @@ var families = []family{
 		Package: "uamethod",
 		Out:     "uamethod/serverconfig_gen.go",
 		Types:   []string{"ServerConfigurationType"},
+	},
+	// The Directory of a Global Discovery Server (OPC 10000-12 §6.5.3)
+	// and its certificate management (§7.9.2), in the GDS namespace.
+	{
+		NodeSet:   "internal/schema/Opc.Ua.Gds.NodeSet2.xml",
+		Namespace: "http://opcfoundation.org/UA/GDS/",
+		Package:   "gdsmethod",
+		Out:       "gds/gdsmethod/directory_gen.go",
+		Types:     []string{"DirectoryType", "CertificateDirectoryType"},
 	},
 	// The SecurityGroup folders (OPC 10000-14 §8.5), the key push targets
 	// of an SKS (§8.6, §8.7) and the Methods of the PublishSubscribe
