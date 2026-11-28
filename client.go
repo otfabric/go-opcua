@@ -187,6 +187,12 @@ type Client struct {
 	publishRecovering bool
 	publishGen        uint64
 
+	// publishOutstanding counts the Publish requests sent and not answered
+	// yet, publishLimit the bound a server set by answering
+	// Bad_TooManyPublishRequests in its session. See publishRequestTarget.
+	publishOutstanding atomic.Int32
+	publishLimit       atomic.Pointer[sessionPublishLimit]
+
 	// subRecoverCh wakes the connection monitor when a subscription was
 	// found to have ended on the server while the connection is fine. See
 	// recoverBrokenSubscriptions.
@@ -232,6 +238,10 @@ type Client struct {
 
 	// monitorOnce ensures only one connection monitor is running
 	monitorOnce sync.Once
+
+	// opLimits are the OperationLimits of the server, read in the session
+	// they name. See operationLimits.
+	opLimits atomic.Pointer[sessionOperationLimits]
 
 	// discoveredEndpoints is the endpoint list the client selected its
 	// endpoint from (DiscoveredEndpoints, or the GetEndpoints response of
@@ -2126,6 +2136,12 @@ func cloneReadRequest(req *ua.ReadRequest) *ua.ReadRequest {
 //
 // By default, the function requests the value of the nodes
 // in the default encoding of the server.
+//
+// A request with more nodes than the MaxNodesPerRead of the server (OPC
+// 10000-5 §6.3.11) is sent as several Read requests of at most that many
+// nodes, one after the other, and their results are returned as one
+// response, in the order of the nodes; see [Client.Write] for how the
+// limits are read and how the responses are joined.
 func (c *Client) Read(ctx context.Context, req *ua.ReadRequest) (*ua.ReadResponse, error) {
 	stats.Client().Add("Read", 1)
 	stats.Client().Add("NodesToRead", int64(len(req.NodesToRead)))
@@ -2134,6 +2150,14 @@ func (c *Client) Read(ctx context.Context, req *ua.ReadRequest) (*ua.ReadRespons
 	// manipulating them in-place.
 	req = cloneReadRequest(req)
 
+	if b := chunks(len(req.NodesToRead), c.operationLimits(ctx, len(req.NodesToRead)).read); len(b) > 1 {
+		return c.readChunks(ctx, req, b)
+	}
+	return c.read(ctx, req)
+}
+
+// read sends a Read request that is within the OperationLimits.
+func (c *Client) read(ctx context.Context, req *ua.ReadRequest) (*ua.ReadResponse, error) {
 	var res *ua.ReadResponse
 	// The status of each value the client may still decode with the
 	// DynamicTypeDecoding option.
@@ -2179,10 +2203,28 @@ func (c *Client) Read(ctx context.Context, req *ua.ReadRequest) (*ua.ReadRespons
 }
 
 // Write executes a synchronous write request.
+//
+// The client honours the OperationLimits of the server (OPC 10000-5
+// §6.3.11; the ConformanceUnit Base Info Client Honour Operation Limits of
+// OPC 10000-7). The first Read, Write, Browse or BrowseNext of a session with
+// more than one operation reads MaxNodesPerRead, MaxNodesPerWrite and
+// MaxNodesPerBrowse. A request with more operations than its limit is sent
+// as several requests of at most that many, one after the other. The
+// results come back as one response, in the order of the operations; its
+// header is that of the first response, with the string tables of all of
+// them, and the DiagnosticInfos refer to that table. When one of the
+// requests fails, the call fails with its error, and the operations of the
+// requests before it have been carried out: for Write, those values are
+// written. A response with another number of results than its request fails
+// the call with [ua.StatusBadUnknownResponse]. A server that exposes no
+// limit, or whose limits cannot be read, gets the request whole.
 func (c *Client) Write(ctx context.Context, req *ua.WriteRequest) (*ua.WriteResponse, error) {
 	stats.Client().Add("Write", 1)
 	stats.Client().Add("NodesToWrite", int64(len(req.NodesToWrite)))
 
+	if b := chunks(len(req.NodesToWrite), c.operationLimits(ctx, len(req.NodesToWrite)).write); len(b) > 1 {
+		return c.writeChunks(ctx, req, b)
+	}
 	return send[ua.WriteResponse](ctx, c, req)
 }
 
@@ -2212,6 +2254,9 @@ func cloneBrowseRequest(req *ua.BrowseRequest) *ua.BrowseRequest {
 }
 
 // Browse executes a synchronous browse request.
+//
+// A request with more nodes than the MaxNodesPerBrowse of the server (OPC
+// 10000-5 §6.3.11) is sent as several Browse requests, see [Client.Write].
 func (c *Client) Browse(ctx context.Context, req *ua.BrowseRequest) (*ua.BrowseResponse, error) {
 	stats.Client().Add("Browse", 1)
 	stats.Client().Add("NodesToBrowse", int64(len(req.NodesToBrowse)))
@@ -2220,10 +2265,16 @@ func (c *Client) Browse(ctx context.Context, req *ua.BrowseRequest) (*ua.BrowseR
 	// manipulating them in-place.
 	req = cloneBrowseRequest(req)
 
+	if b := chunks(len(req.NodesToBrowse), c.operationLimits(ctx, len(req.NodesToBrowse)).browse); len(b) > 1 {
+		return c.browseChunks(ctx, req, b)
+	}
 	return send[ua.BrowseResponse](ctx, c, req)
 }
 
 // Call executes a synchronous call request for a single method.
+//
+// The CallRequest carries this one Method, which is within any
+// MaxNodesPerMethodCall of the server (OPC 10000-5 §6.3.11).
 func (c *Client) Call(ctx context.Context, req *ua.CallMethodRequest) (*ua.CallMethodResult, error) {
 	stats.Client().Add("Call", 1)
 
@@ -2242,9 +2293,17 @@ func (c *Client) Call(ctx context.Context, req *ua.CallMethodRequest) (*ua.CallM
 }
 
 // BrowseNext executes a synchronous browse request.
+//
+// A request with more continuation points than the MaxNodesPerBrowse of the
+// server (OPC 10000-5 §6.3.11: it limits "the continuationPoints array when
+// a Client calls the BrowseNext Service") is sent as several BrowseNext
+// requests, see [Client.Write].
 func (c *Client) BrowseNext(ctx context.Context, req *ua.BrowseNextRequest) (*ua.BrowseNextResponse, error) {
 	stats.Client().Add("BrowseNext", 1)
 
+	if b := chunks(len(req.ContinuationPoints), c.operationLimits(ctx, len(req.ContinuationPoints)).browse); len(b) > 1 {
+		return c.browseNextChunks(ctx, req, b)
+	}
 	return send[ua.BrowseNextResponse](ctx, c, req)
 }
 

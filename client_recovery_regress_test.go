@@ -349,7 +349,7 @@ func TestPublish_SubscriptionTransferred(t *testing.T) {
 
 	t.Run("taken by another session", func(t *testing.T) {
 		c, _, ch := setup(t)
-		require.Zero(t, c.deliverPublishResponseOf(context.Background(), transferred(7, 5), in))
+		require.Zero(t, c.deliverPublishResponseOf(context.Background(), transferred(7, 5), in, nil))
 		require.Len(t, ch, 1, "the consumer sees the notification")
 		n := <-ch
 		sc, ok := n.Value.(*ua.StatusChangeNotification)
@@ -364,7 +364,7 @@ func TestPublish_SubscriptionTransferred(t *testing.T) {
 
 	t.Run("moved away by the client", func(t *testing.T) {
 		c, sub, ch := setup(t)
-		require.Zero(t, c.deliverPublishResponseOf(context.Background(), transferred(7, 5), elsewhere))
+		require.Zero(t, c.deliverPublishResponseOf(context.Background(), transferred(7, 5), elsewhere, nil))
 		assert.Empty(t, ch)
 		assert.Equal(t, []uint32{7}, c.SubscriptionIDs())
 		assert.Equal(t, uint32(4), sub.lastSeq)
