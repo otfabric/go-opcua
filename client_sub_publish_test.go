@@ -17,7 +17,10 @@ import (
 
 func withPublishHook(t *testing.T, fn func(context.Context, *Client) (*ua.PublishResponse, error)) {
 	t.Helper()
-	prev := publishRequestFn.Swap(&fn)
+	hook := func(ctx context.Context, c *Client, _ []*ua.SubscriptionAcknowledgement) (*ua.PublishResponse, error) {
+		return fn(ctx, c)
+	}
+	prev := publishRequestFn.Swap(&hook)
 	cleanup.Register(t, func() { publishRequestFn.Store(prev) })
 }
 
@@ -37,7 +40,7 @@ func TestPublishHookWhilePublishLoopRuns(t *testing.T) {
 				return
 			default:
 			}
-			_, _ = c.sendPublishRequest(context.Background())
+			_, _ = c.sendPublishRequest(context.Background(), nil)
 			if i == 0 {
 				close(running)
 			}

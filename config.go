@@ -121,6 +121,10 @@ type Config struct {
 	// session timeout), and keepAliveOff is set by SessionKeepAlive(0).
 	keepAlive    time.Duration
 	keepAliveOff bool
+
+	// maxPublishRequests is the MaxPublishRequests bound, 0 for
+	// DefaultMaxPublishRequests.
+	maxPublishRequests int
 }
 
 func DefaultDialer() *uacp.Dialer {
@@ -383,6 +387,44 @@ func SessionKeepAlive(d time.Duration) Option {
 		cfg.keepAlive, cfg.keepAliveOff = d, d == 0
 		return nil
 	}
+}
+
+// DefaultMaxPublishRequests is the default of [MaxPublishRequests].
+const DefaultMaxPublishRequests = 10
+
+// MaxPublishRequests sets the largest number of Publish requests the client
+// keeps outstanding in its session. The default is
+// [DefaultMaxPublishRequests]; n < 1 is an error.
+//
+// The client supplies "a sufficient number of Publish requests to the Server
+// so that Notifications can be sent whenever a publish timer expires" (the
+// ConformanceUnit Subscription Client Basic of OPC 10000-7; Subscription
+// Client Publish Multiple: "Send multiple Publish Service requests to assure
+// that the Server is always able to send Notifications"). It keeps one
+// Publish request per Subscription outstanding, and one more for the
+// response on its way back ("the Client may wish to pipeline Publish
+// requests", OPC 10000-4 §5.14.5.1), but no more than n. A server that
+// answers Bad_TooManyPublishRequests gets fewer for the rest of the
+// session: "it shall not issue another Publish request before one of its
+// outstanding Publish requests is returned from the Server" (§5.14.5.1).
+// MaxPublishRequests(1) keeps one Publish request outstanding, whatever the
+// number of Subscriptions.
+func MaxPublishRequests(n int) Option {
+	return func(cfg *Config) error {
+		if n < 1 {
+			return fmt.Errorf("opcua: MaxPublishRequests: %d is less than 1", n)
+		}
+		cfg.maxPublishRequests = n
+		return nil
+	}
+}
+
+// publishRequestBound returns the MaxPublishRequests bound.
+func (cfg *Config) publishRequestBound() int {
+	if cfg.maxPublishRequests == 0 {
+		return DefaultMaxPublishRequests
+	}
+	return cfg.maxPublishRequests
 }
 
 // keepAliveInterval returns how long a session with the revised timeout
