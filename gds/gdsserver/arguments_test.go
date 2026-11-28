@@ -3,6 +3,7 @@
 package gdsserver
 
 import (
+	"context"
 	"slices"
 	"sync"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/otfabric/go-opcua/gds"
 	"github.com/otfabric/go-opcua/gds/gdsid"
 	"github.com/otfabric/go-opcua/gds/gdsmethod"
+	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uamethod"
 )
@@ -201,5 +203,194 @@ func (e *env) badRecord() *ua.ExtensionObject {
 		EncodingMask: ua.ExtensionObjectBinary,
 		TypeID:       ua.NewExpandedNodeID(gds.ApplicationRecordEncodingID(e.gds.Namespace()), "", 0),
 		Value:        []byte{1, 2, 3},
+	}
+}
+
+// validArgs returns arguments of the declared types for every Method of
+// the Directory that acts on the application app.
+func (e *env) validArgs(app *ua.NodeID) map[uint32][]*ua.Variant {
+	e.t.Helper()
+	null := ua.NewTwoByteNodeID(0)
+	rec := record("urn:otfabric:test:unauthorized")
+	rec.ApplicationID = app
+	eo, err := gds.EncodeApplicationRecord(e.gds.Namespace(), rec)
+	require.NoError(e.t, err)
+	out := map[uint32][]*ua.Variant{}
+	for mid, args := range map[uint32][]any{
+		gdsid.DirectoryFindApplications:       {"urn:x"},
+		gdsid.DirectoryRegisterApplication:    {eo},
+		gdsid.DirectoryUpdateApplication:      {eo},
+		gdsid.DirectoryUnregisterApplication:  {app},
+		gdsid.DirectoryGetApplication:         {app},
+		gdsid.DirectoryQueryApplications:      {uint32(0), uint32(0), "", "", uint32(0), "", []string{}},
+		gdsid.DirectoryQueryServers:           {uint32(0), uint32(0), "", "", "", []string{}},
+		gdsid.DirectoryStartSigningRequest:    {app, null, null, []byte{1}},
+		gdsid.DirectoryStartNewKeyPairRequest: {app, null, null, "", []string{}, "", ""},
+		gdsid.DirectoryFinishRequest:          {app, null},
+		gdsid.DirectoryRevokeCertificate:      {app, []byte{1}},
+		gdsid.DirectoryGetCertificateGroups:   {app},
+		gdsid.DirectoryGetCertificates:        {app, null},
+		gdsid.DirectoryGetTrustList:           {app, null},
+		gdsid.DirectoryGetCertificateStatus:   {app, null, null},
+		gdsid.DirectoryCheckRevocationStatus:  {[]byte{1}},
+	} {
+		for _, a := range args {
+			out[mid] = append(out[mid], ua.MustVariant(a))
+		}
+	}
+	return out
+}
+
+// TestCall_InvalidArguments_Unauthorized: the Call service checks the
+// arguments before the handler checks the privileges of the GDS, so a
+// caller without them gets Bad_InvalidArgument for malformed arguments and
+// the refusal for the others. The result of malformed arguments tells
+// nothing of the Directory: it is the same for a registered application and
+// for none, has no output, and no call changes the Directory.
+func TestCall_InvalidArguments_Unauthorized(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, Config{})
+	ctx := ctxT(t)
+	appID, err := e.admin().RegisterApplication(ctx, record("urn:otfabric:test:other"))
+	require.NoError(t, err)
+	before, err := e.store.Load(ctx)
+	require.NoError(t, err)
+	var (
+		mu     sync.Mutex
+		writes []string
+	)
+	e.store.failWith(func(op string) error {
+		if op != "Load" {
+			mu.Lock()
+			writes = append(writes, op)
+			mu.Unlock()
+		}
+		return nil
+	})
+	valid, unknown := e.validArgs(appID), e.validArgs(ua.NewGUIDNodeID(e.gds.Namespace(), "00000000-0000-0000-0000-000000000001"))
+	// Methods any client may call, and GetApplication any authenticated
+	// user (OPC 10000-12 §6.5.4, §6.5.9 to §6.5.11, §7.9.11).
+	public := []uint32{gdsid.DirectoryFindApplications, gdsid.DirectoryQueryApplications, gdsid.DirectoryQueryServers}
+	// Methods with AccessRestrictions in the NodeSet of the GDS: the Call
+	// service refuses them over a channel without security before it looks
+	// at the arguments.
+	restricted := []uint32{
+		gdsid.DirectoryRegisterApplication, gdsid.DirectoryUpdateApplication, gdsid.DirectoryUnregisterApplication,
+		gdsid.DirectoryStartSigningRequest, gdsid.DirectoryStartNewKeyPairRequest, gdsid.DirectoryFinishRequest,
+		gdsid.DirectoryRevokeCertificate, gdsid.DirectoryGetCertificateGroups, gdsid.DirectoryGetCertificates,
+		gdsid.DirectoryGetTrustList, gdsid.DirectoryGetCertificateStatus,
+	}
+
+	for _, tc := range []struct {
+		name   string
+		c      dialOpts
+		open   []uint32                 // Methods the caller may call
+		status map[uint32]ua.StatusCode // other than Bad_UserAccessDenied
+	}{
+		{"user", dialOpts{user: userPlain}, append(slices.Clone(public), gdsid.DirectoryGetApplication, gdsid.DirectoryCheckRevocationStatus), nil},
+		{"anonymous", dialOpts{}, append(slices.Clone(public), gdsid.DirectoryCheckRevocationStatus), nil},
+		{"anonymous without security", dialOpts{mode: ua.MessageSecurityModeNone}, public, map[uint32]ua.StatusCode{
+			gdsid.DirectoryCheckRevocationStatus: ua.StatusBadSecurityModeInsufficient,
+		}},
+	} {
+		c := e.dial(tc.c)
+		none := tc.c.mode == ua.MessageSecurityModeNone
+		for _, m := range directoryMethods {
+			name := tc.name + " " + m.contract.String()
+			n := len(valid[m.id])
+			require.Len(t, m.contract.InputArguments(), n, name)
+
+			if none && slices.Contains(restricted, m.id) {
+				for _, args := range [][]*ua.Variant{
+					slices.Repeat([]*ua.Variant{ua.MustVariant(1.5)}, n),
+					slices.Repeat([]*ua.Variant{ua.MustVariant(1.5)}, n+1),
+					nil,
+					valid[m.id],
+				} {
+					res := e.rawResult(c, m.id, args...)
+					require.Equal(t, ua.StatusBadSecurityModeInsufficient, res.StatusCode, name)
+					require.Empty(t, res.InputArgumentResults, name)
+					require.Empty(t, res.OutputArguments, name)
+				}
+				continue
+			}
+
+			// Each argument of the wrong type in turn.
+			for i := range n {
+				want := statuses(n, ua.StatusOK)
+				want[i] = ua.StatusBadTypeMismatch
+				for _, args := range [][]*ua.Variant{slices.Clone(valid[m.id]), slices.Clone(unknown[m.id])} {
+					args[i] = ua.MustVariant(1.5)
+					res := e.rawResult(c, m.id, args...)
+					require.Equal(t, ua.StatusBadInvalidArgument, res.StatusCode, "%s %d", name, i)
+					require.Equal(t, want, res.InputArgumentResults, "%s %d", name, i)
+					require.Empty(t, res.OutputArguments, "%s %d", name, i)
+				}
+			}
+			res := e.rawResult(c, m.id, valid[m.id][1:]...)
+			require.Equal(t, ua.StatusBadArgumentsMissing, res.StatusCode, name)
+			res = e.rawResult(c, m.id, append(slices.Clone(valid[m.id]), ua.MustVariant(""))...)
+			require.Equal(t, ua.StatusBadTooManyArguments, res.StatusCode, name)
+
+			if slices.Contains(tc.open, m.id) {
+				continue
+			}
+			want, ok := tc.status[m.id]
+			if !ok {
+				want = ua.StatusBadUserAccessDenied
+			}
+			for _, args := range [][]*ua.Variant{valid[m.id], unknown[m.id]} {
+				res = e.rawResult(c, m.id, args...)
+				require.Equal(t, want, res.StatusCode, name)
+				require.Empty(t, res.InputArgumentResults, name)
+				require.Empty(t, res.OutputArguments, name)
+			}
+		}
+		// An undecodable record: the handler refuses it after the role.
+		res := e.rawResult(c, gdsid.DirectoryRegisterApplication, ua.MustVariant(e.badRecord()))
+		want := ua.StatusBadUserAccessDenied
+		if none {
+			want = ua.StatusBadSecurityModeInsufficient
+		}
+		require.Equal(t, want, res.StatusCode, tc.name)
+		require.Empty(t, res.InputArgumentResults, tc.name)
+	}
+
+	mu.Lock()
+	require.Empty(t, writes, "no store write")
+	mu.Unlock()
+	after, err := e.store.Load(ctx)
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+	require.Empty(t, e.gds.Requests(), "no request started")
+}
+
+// denyCalls is an AccessController that refuses every Method.
+type denyCalls struct{ server.DefaultAccessController }
+
+func (denyCalls) CheckCall(context.Context, *server.Session, *ua.NodeID) ua.StatusCode {
+	return ua.StatusBadUserAccessDenied
+}
+
+// TestCall_InvalidArguments_AccessController: the AccessController of the
+// server comes before the arguments, for an administrator of the GDS too.
+func TestCall_InvalidArguments_AccessController(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, Config{}, server.WithAccessController(denyCalls{}))
+	c := e.dial(dialOpts{user: userDiscoveryAdmin})
+	valid := e.validArgs(ua.NewTwoByteNodeID(0))
+	for _, m := range directoryMethods {
+		n := len(valid[m.id])
+		for _, args := range [][]*ua.Variant{
+			slices.Repeat([]*ua.Variant{ua.MustVariant(1.5)}, n),
+			slices.Repeat([]*ua.Variant{ua.MustVariant(1.5)}, n+1),
+			nil,
+			valid[m.id],
+		} {
+			res := e.rawResult(c, m.id, args...)
+			require.Equal(t, ua.StatusBadUserAccessDenied, res.StatusCode, m.contract.String())
+			require.Empty(t, res.InputArgumentResults, m.contract.String())
+			require.Empty(t, res.OutputArguments, m.contract.String())
+		}
 	}
 }

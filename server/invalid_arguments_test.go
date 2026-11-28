@@ -210,3 +210,61 @@ func TestInvalidArguments(t *testing.T) {
 	require.Equal(t, ua.StatusBadInvalidArgument, ArgumentStatus(context.Background(), &uamethod.ArgumentError{Index: 0, Status: ua.StatusBadTypeMismatch}))
 	require.Equal(t, ua.StatusOK, ArgumentStatus(context.Background(), nil))
 }
+
+// TestCall_UnauthorizedInvalidArguments: the Call service authorizes a call
+// before it looks at the arguments. A caller the AccessController, the
+// RolePermissions, the AccessRestrictions or a Guard refuses gets that
+// result, with no inputArgumentResults, whatever the arguments are; the
+// handler is not called.
+func TestCall_UnauthorizedInvalidArguments(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		refuse func(srv *Server, method *ua.NodeID)
+		want   ua.StatusCode
+	}{
+		{"AccessController", func(srv *Server, _ *ua.NodeID) {
+			srv.cfg.accessController = denyAllController{}
+		}, ua.StatusBadUserAccessDenied},
+		{"RolePermissions", func(srv *Server, method *ua.NodeID) {
+			srv.cfg.accessController = NewRBACAccessController(srv)
+			srv.Node(method).rolePermissions = []*ua.RolePermissionType{
+				{RoleID: ua.RoleAnonymous.NodeID(), Permissions: ua.PermissionTypeBrowse},
+				{RoleID: ua.RoleSecurityAdmin.NodeID(), Permissions: ua.PermissionTypeCall},
+			}
+		}, ua.StatusBadUserAccessDenied},
+		{"AccessRestrictions", func(srv *Server, method *ua.NodeID) {
+			require.NoError(t, srv.Node(method).SetAttribute(ua.AttributeIDAccessRestrictions,
+				DataValueFromValue(uint16(ua.AccessRestrictionTypeEncryptionRequired))))
+		}, ua.StatusBadSecurityModeInsufficient},
+		{"Guard", func(srv *Server, method *ua.NodeID) {
+			srv.AddGuard(&testGuard{deny: map[string]ua.StatusCode{method.String(): ua.StatusBadLocked}})
+		}, ua.StatusBadLocked},
+	} {
+		srv := newTestServer()
+		ns, obj := addTestNamespace(srv)
+		calls := 0
+		method := addArgsMethod(srv, ns, obj, "m", []*ua.Argument{
+			{Name: "n", DataType: ua.NewNumericNodeID(0, id.Int32), ValueRank: -1},
+		}, func(context.Context, *ua.NodeID, *ua.NodeID, []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+			calls++
+			return nil, ua.StatusOK
+		})
+		one, x := ua.MustVariant(int32(1)), ua.MustVariant("x")
+
+		// Allowed: the arguments decide.
+		res := call1(t, srv, obj.ID(), method, x)
+		require.Equal(t, ua.StatusBadInvalidArgument, res.StatusCode, tc.name)
+		require.Equal(t, []ua.StatusCode{ua.StatusBadTypeMismatch}, res.InputArgumentResults, tc.name)
+		require.Equal(t, ua.StatusOK, call1(t, srv, obj.ID(), method, one).StatusCode, tc.name)
+		require.Equal(t, 1, calls, tc.name)
+
+		tc.refuse(srv, method)
+		for _, args := range [][]*ua.Variant{{x}, {{}}, {nil}, {}, {one, one}, {one}} {
+			res := call1(t, srv, obj.ID(), method, args...)
+			require.Equal(t, tc.want, res.StatusCode, "%s %v", tc.name, args)
+			require.Empty(t, res.InputArgumentResults, "%s %v", tc.name, args)
+			require.Empty(t, res.OutputArguments, "%s %v", tc.name, args)
+		}
+		require.Equal(t, 1, calls, tc.name)
+	}
+}
