@@ -34,11 +34,19 @@ func withConnectionQos(c *ua.PubSubConnectionDataType, cat string, q ...*ua.Exte
 	return c
 }
 
+// withReaderQos sets the QoS of a DataSetReader.
+func withReaderQos(r *ua.DataSetReaderDataType, cat string, q ...*ua.ExtensionObject) *ua.DataSetReaderDataType {
+	r.TransportSettings = ua.NewExtensionObject(&ua.DatagramDataSetReaderTransportDataType{QosCategory: cat, DatagramQos: q})
+	return r
+}
+
 // TestDatagramQos: the QosCategory and DatagramQos of the datagram
-// TransportSettings of a WriterGroup (Part 14 §6.4.1.3.5, §6.4.1.3.6) and of
-// a PubSubConnection (§6.4.1.2.5, §6.4.1.2.6) are checked against Table 118,
-// and a QoS the runtime cannot provide is refused (§5.4.6.4). The error names
-// the connection, the group and the field.
+// TransportSettings of a WriterGroup (Part 14 §6.4.1.3.5, §6.4.1.3.6), of a
+// DataSetReader (§6.4.1.6.2, §6.4.1.6.3) and of a PubSubConnection
+// (§6.4.1.2.5, §6.4.1.2.6) are checked against Table 118, and a QoS the
+// runtime cannot provide is refused (§5.4.6.4). The error names the
+// connection, the group, the reader and the field. A QoS where it has no
+// place, as in a ReaderGroup (§6.4.1.4), is refused too.
 func TestDatagramQos(t *testing.T) {
 	t.Parallel()
 	group := func(cat string, q ...*ua.ExtensionObject) func(*ua.PubSubConfigurationDataType) {
@@ -47,8 +55,30 @@ func TestDatagramQos(t *testing.T) {
 	conn := func(cat string, q ...*ua.ExtensionObject) func(*ua.PubSubConfigurationDataType) {
 		return func(c *ua.PubSubConfigurationDataType) { withConnectionQos(c.Connections[0], cat, q...) }
 	}
+	reader := func(cat string, q ...*ua.ExtensionObject) func(*ua.PubSubConfigurationDataType) {
+		return func(c *ua.PubSubConfigurationDataType) {
+			withReaderQos(c.Connections[0].ReaderGroups[0].DataSetReaders[0], cat, q...)
+		}
+	}
+	readerTS := func(ts ua.DatagramDataSetReaderTransportDataType) func(*ua.PubSubConfigurationDataType) {
+		return func(c *ua.PubSubConfigurationDataType) {
+			c.Connections[0].ReaderGroups[0].DataSetReaders[0].TransportSettings = ua.NewExtensionObject(&ts)
+		}
+	}
+	readerGroup := func(ts any) func(*ua.PubSubConfigurationDataType) {
+		return func(c *ua.PubSubConfigurationDataType) {
+			c.Connections[0].ReaderGroups[0].TransportSettings = ua.NewExtensionObject(ts)
+		}
+	}
+	connTS := func(ts any) func(*ua.PubSubConfigurationDataType) {
+		return func(c *ua.PubSubConfigurationDataType) {
+			c.Connections[0].TransportSettings = ua.NewExtensionObject(ts)
+		}
+	}
 	further := &ua.ExtensionObject{EncodingMask: ua.ExtensionObjectBinary, TypeID: ua.NewNumericExpandedNodeID(7, 1), RawBody: []byte{1}}
 	const gpath, cpath = `connection "c": writer group "wg": TransportSettings.`, `connection "c": TransportSettings.`
+	const rgpath, cts = `connection "c": reader group "rg": TransportSettings`, `connection "c": TransportSettings`
+	const rpath = `connection "c": reader group "rg": reader "r"`
 	for name, tc := range map[string]struct {
 		adjust    func(*ua.PubSubConfigurationDataType)
 		path, msg string
@@ -61,15 +91,46 @@ func TestDatagramQos(t *testing.T) {
 		"group priority without element":  {group(qos.CategoryPriority), gpath + "DatagramQos", "needs a priority element"},
 		"group receive element":           {group(qos.CategoryPriority, txPriority("a"), rxPriority("a")), gpath + "DatagramQos[1]", "not a TransmitQosDataType"},
 		"group unknown category":          {group("opc.qos.cat://deadline"), gpath + "QosCategory", `"opc.qos.cat://deadline" is not supported`},
-		"connection best effort":          {adjust: conn("")},
-		"connection priority":             {conn(qos.CategoryPriority, txPriority("a"), rxPriority("a")), cpath + "QosCategory", "cannot be provided"},
-		"connection duplicate":            {conn(qos.CategoryPriority, rxPriority("a"), rxPriority("b")), cpath + "DatagramQos[1]", "a second ReceiveQosPriorityDataType"},
-		"connection null element":         {conn(qos.CategoryPriority, nil), cpath + "DatagramQos[0]", "an element without a type"},
-		"connection unknown category":     {conn("x"), cpath + "QosCategory", `"x" is not supported`},
+		"reader best effort":              {adjust: reader("")},
+		"reader best effort with qos":     {reader("", rxPriority("a")), rpath + ": TransportSettings.DatagramQos", "must be empty"},
+		"reader priority":                 {reader(qos.CategoryPriority, rxPriority("a")), rpath + ": TransportSettings.QosCategory", "cannot be provided"},
+		"reader priority, Table 118":      {reader("Opc.qos.cat://priority", rxPriority("a"), further), rpath + ": TransportSettings.QosCategory", "cannot be provided"},
+		"reader priority, no element":     {reader(qos.CategoryPriority), rpath + ": TransportSettings.DatagramQos", "needs a priority element"},
+		"reader transmit element":         {reader(qos.CategoryPriority, rxPriority("a"), txPriority("a")), rpath + ": TransportSettings.DatagramQos[1]", "not a ReceiveQosDataType"},
+		"reader duplicate":                {reader(qos.CategoryPriority, rxPriority("a"), rxPriority("b")), rpath + ": TransportSettings.DatagramQos[1]", "a second ReceiveQosPriorityDataType"},
+		"reader null element":             {reader("x", nil), rpath + ": TransportSettings.DatagramQos[0]", "an element without a type"},
+		"reader unknown category":         {reader("opc.qos.cat://deadline"), rpath + ": TransportSettings.QosCategory", `"opc.qos.cat://deadline" is not supported`},
+		"reader null address":             {adjust: readerTS(ua.DatagramDataSetReaderTransportDataType{Address: &ua.ExtensionObject{TypeID: ua.NewTwoByteExpandedNodeID(0)}})},
+		"reader address":                  {readerTS(ua.DatagramDataSetReaderTransportDataType{Address: ua.NewExtensionObject(&ua.NetworkAddressURLDataType{})}), rpath, "an Address of the reader is not supported"},
+		"reader unknown address":          {readerTS(ua.DatagramDataSetReaderTransportDataType{Address: further}), rpath, "an Address of the reader is not supported"},
+		"reader topic":                    {readerTS(ua.DatagramDataSetReaderTransportDataType{Topic: "t"}), rpath, "a Topic is not supported"},
+		"reader on a broker connection": {func(c *ua.PubSubConfigurationDataType) {
+			r := withReaderQos(c.Connections[0].ReaderGroups[0].DataSetReaders[0], "")
+			c.Connections[0] = AttachReaderGroups(MQTTConnection("c", "mqtt://localhost:1883", uint16(1), MappingUADP), ReaderGroup("rg", r))
+		}, rpath, "DatagramDataSetReaderTransportDataType on a broker connection"},
+		"reader group":                          {adjust: readerGroup(&ua.ReaderGroupTransportDataType{})},
+		"reader group, best effort of a reader": {adjust: readerGroup(&ua.DatagramDataSetReaderTransportDataType{})},
+		"reader group, QoS of a reader":         {readerGroup(&ua.DatagramDataSetReaderTransportDataType{QosCategory: "x"}), rgpath, "a QoS in a *ua.DatagramDataSetReaderTransportDataType, which is not for a ReaderGroup"},
+		"reader group, QoS of a writer group":   {readerGroup(&ua.DatagramWriterGroupTransport2DataType{DatagramQos: []*ua.ExtensionObject{further}}), rgpath, "which is not for a ReaderGroup"},
+		"reader group, QoS of a connection":     {readerGroup(&ua.DatagramConnectionTransport2DataType{QosCategory: "x"}), rgpath, "which is not for a ReaderGroup"},
+		"connection, QoS of a reader":           {connTS(&ua.DatagramDataSetReaderTransportDataType{QosCategory: "x"}), cts, "which is not for a PubSubConnection"},
+		"connection, QoS of a writer group":     {connTS(&ua.DatagramWriterGroupTransport2DataType{QosCategory: "x"}), cts, "which is not for a PubSubConnection"},
+		"writer group, QoS of a reader": {func(c *ua.PubSubConfigurationDataType) {
+			c.Connections[0].WriterGroups[0].TransportSettings = ua.NewExtensionObject(&ua.DatagramDataSetReaderTransportDataType{QosCategory: "x"})
+		}, `connection "c": writer group "wg"`, "is not supported"},
+		"reader, QoS of a writer group": {func(c *ua.PubSubConfigurationDataType) {
+			c.Connections[0].ReaderGroups[0].DataSetReaders[0].TransportSettings = ua.NewExtensionObject(&ua.DatagramWriterGroupTransport2DataType{QosCategory: "x"})
+		}, rpath, "is not supported"},
+		"connection best effort":      {adjust: conn("")},
+		"connection priority":         {conn(qos.CategoryPriority, txPriority("a"), rxPriority("a")), cpath + "QosCategory", "cannot be provided"},
+		"connection duplicate":        {conn(qos.CategoryPriority, rxPriority("a"), rxPriority("b")), cpath + "DatagramQos[1]", "a second ReceiveQosPriorityDataType"},
+		"connection null element":     {conn(qos.CategoryPriority, nil), cpath + "DatagramQos[0]", "an element without a type"},
+		"connection unknown category": {conn("x"), cpath + "QosCategory", `"x" is not supported`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			cfg := NewConfiguration(nil, AttachWriterGroups(UDPConnection("c", "opc.udp://239.0.0.1:4840", uint16(1)), WriterGroup("wg", 1, time.Second)))
+			cfg := NewConfiguration(nil, AttachReaderGroups(AttachWriterGroups(UDPConnection("c", "opc.udp://239.0.0.1:4840", uint16(1)), WriterGroup("wg", 1, time.Second)),
+				ReaderGroup("rg", DataSetReader("r", uint16(2), 1, 1, nil))))
 			tc.adjust(cfg)
 			err := Validate(cfg)
 			if tc.path == "" {
@@ -124,6 +185,65 @@ func TestDatagramQosRejectedUpdate(t *testing.T) {
 	_, err := pub.AddWriterGroup(conn, withGroupQos(group(), ""))
 	require.NoError(t, err)
 	flow()
+}
+
+// TestDatagramReaderQosRejectedUpdate is TestDatagramQosRejectedUpdate for a
+// DataSetReader, added to a ReaderGroup, with a ReaderGroup or with a
+// PubSubConnection. A best-effort one is added then, keeps its
+// TransportSettings and receives.
+func TestDatagramReaderQosRejectedUpdate(t *testing.T) {
+	t.Parallel()
+	_, sub, ds, rec := pubSubPair(t, 10*time.Millisecond, nil)
+	flow := func(reader string) {
+		t.Helper()
+		n := len(rec.dataSets())
+		require.Eventually(t, func() bool {
+			got := 0
+			for _, d := range rec.dataSets()[n:] {
+				if d.ReaderName == reader {
+					got++
+				}
+			}
+			return got > 2
+		}, 5*time.Second, time.Millisecond)
+	}
+	flow("r")
+	conn := mustID(t, sub, KindConnection, Root, "sub")
+	group := mustID(t, sub, KindReaderGroup, conn, "rg")
+	components, before := sub.Components(), sub.Configuration()
+	reader := func() *ua.DataSetReaderDataType { return DataSetReader("r2", uint16(7), 10, 20, nil) }
+	for i := range 20 {
+		require.NoError(t, ds.Set(nodeA, int32(100+i)))
+		_, err := sub.AddDataSetReader(group, withReaderQos(reader(), "Opc.qos.cat://priority", rxPriority("opc.qos.lbl://high")))
+		require.ErrorIs(t, err, ua.StatusBadConfigurationError)
+		require.ErrorContains(t, err, `connection "sub": reader group "rg": reader "r2": TransportSettings.QosCategory: `)
+		require.ErrorContains(t, err, "§5.4.6.4")
+		_, err = sub.AddDataSetReader(group, withReaderQos(reader(), qos.CategoryPriority, txPriority("a")))
+		require.ErrorContains(t, err, `connection "sub": reader group "rg": reader "r2": TransportSettings.DatagramQos[0]: `)
+		_, err = sub.AddReaderGroup(conn, ReaderGroup("rg2", reader(), withReaderQos(DataSetReader("r3", nil, 0, 0, nil), "x")))
+		require.ErrorContains(t, err, `connection "sub": reader group "rg2": reader "r3": TransportSettings.QosCategory: `)
+		_, err = sub.AddConnection(AttachReaderGroups(memConnection("c2", memURL(t), nil), ReaderGroup("rg2", withReaderQos(reader(), "x"))))
+		require.ErrorContains(t, err, `connection "c2": reader group "rg2": reader "r2": TransportSettings.QosCategory: `)
+	}
+	require.Equal(t, components, sub.Components())
+	require.Equal(t, before, sub.Configuration())
+	require.Eventually(t, func() bool {
+		s := rec.dataSets()
+		return int32Values(s[len(s)-1])[0] == 119
+	}, 5*time.Second, time.Millisecond)
+	flow("r")
+
+	_, err := sub.AddDataSetReader(group, nil)
+	require.ErrorContains(t, err, `connection "sub": reader group "rg": reader: nil reader`)
+	r := withReaderQos(reader(), "")
+	r.DataSetMetaData = before.Connections[0].ReaderGroups[0].DataSetReaders[0].DataSetMetaData
+	rid, err := sub.AddDataSetReader(group, r)
+	require.NoError(t, err)
+	got, err := sub.DataSetReaderConfig(rid)
+	require.NoError(t, err)
+	require.IsType(t, &ua.DatagramDataSetReaderTransportDataType{}, got.TransportSettings.Value)
+	flow("r2")
+	flow("r")
 }
 
 // TestDatagramQosAddBestEffort: a WriterGroup with best effort keeps its
