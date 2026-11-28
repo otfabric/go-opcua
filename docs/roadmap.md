@@ -325,22 +325,23 @@ calls them with `uafx.SetStoredVariables`, `uafx.ClearStoredVariables` and
 ConfigurationDataFolder VariableStorage" (Part 84 Table 6) is not claimed,
 the stored values bypass a ValueWriter of the application, a record of a
 Variable that is gone stays.
-Publisher QoS, first slice: validation of the QoS configuration of the
-publisher side; QoS delivery is not implemented (best effort only).
-The PubSub runtime checks the datagram QoS of WriterGroups and
-PubSubConnections (OPC 10000-14 §6.4.1.1.1, §6.4.1.2.5, §6.4.1.2.6,
-§6.4.1.3.5, §6.4.1.3.6) and refuses what it cannot provide, which without a
-PriorityMappingTable is every QosCategory (§5.4.6.4).
+Datagram QoS: validation of the QoS configuration of both sides; QoS
+delivery is not implemented (best effort only).
+The PubSub runtime checks the datagram QoS of WriterGroups, DataSetReaders
+and PubSubConnections (OPC 10000-14 §6.4.1.1.1, §6.4.1.2.5, §6.4.1.2.6,
+§6.4.1.3.5, §6.4.1.3.6, §6.4.1.6.2, §6.4.1.6.3) and refuses what it cannot
+provide, which without a PriorityMappingTable is every QosCategory
+(§5.4.6.4).
 SetCommunicationConfigurationCmd checks the WriterGroup of a publishing
 endpoint against the SupportedQos of the PublisherCapabilities of the
-AutomationComponent, its FunctionalEntities and their OutputData and refuses
-a QoS they lack with `Bad_ConfigurationError` before anything is applied
-(Part 81 §6.2.4.3.9.2, §6.2.7, §6.4.2, §6.4.5).
+AutomationComponent, its FunctionalEntities and their OutputData, and the
+DataSetReader of a subscribing endpoint against those of the
+SubscriberCapabilities and the InputData, and refuses a QoS they lack with
+`Bad_ConfigurationError` before anything is applied (Part 81 §6.2.4.3.9.2,
+§6.2.7, §6.2.8, §6.4.2, §6.4.4, §6.4.5).
 
-Next slice, before v1.43.0 if possible: the same refusal of the QoS of a
-DataSetReader (`DatagramDataSetReaderTransportDataType`, OPC 10000-14
-§6.4.1.6.2, §6.4.1.6.3), which is ignored today. Until then the validation
-is not complete.
+Follow-up: TransportSettings of a type the library does not know are ignored
+at each level, where those of a known type that is not supported are refused.
 
 Follow-up: investigate starting a server with only the affected PubSub
 components in the Error state. Part 14 §5.4.6.4 prohibits the communication
@@ -350,9 +351,7 @@ of the server to be unavailable, as it is when the configuration of
 
 Not done after that: priority on the wire (a
 PriorityMappingTable of OPC 10000-22 mapping PriorityLabels to DSCP or
-PCP), the DataSetReader QoS against the SubscriberCapabilities, the Qos and
-ReceiveQos Variables of a
-flow in the address space of the ConnectionManager and their reflection
+PCP), the Qos and ReceiveQos Variables of a flow in the address space of the ConnectionManager and their reflection
 onto the PubSub configuration (Part 84 ConformanceUnits UAFX
 ConnectionManager PubSubCommunicationFlowConfiguration Qos and
 SubscriberConfiguration ReceiveQos).

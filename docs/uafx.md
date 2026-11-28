@@ -237,7 +237,7 @@ EstablishConnections runs the commands of its CommandMask in the order of
 | EstablishControlCmd | See [ControlGroups](#controlgroups) |
 | SetConfigurationDataCmd | Writes the ConfigurationData Variables with the rights of the caller (`server.WriteValue`) |
 | ReassignControlCmd | See [ControlGroups](#controlgroups) |
-| SetCommunicationConfigurationCmd | Applies the PubSub configuration as CloseAndUpdate does (Part 14 §9.1.3.7.6) and links each endpoint to its DataSetReader and DataSetWriter, after checking that they exist, that their DataSets carry the Variables of the endpoint and that the PublisherCapabilities allow the QoS of its WriterGroup ([Publisher QoS](#publisher-qos)) |
+| SetCommunicationConfigurationCmd | Applies the PubSub configuration as CloseAndUpdate does (Part 14 §9.1.3.7.6) and links each endpoint to its DataSetReader and DataSetWriter, after checking that they exist, that their DataSets carry the Variables of the endpoint and that the PublisherCapabilities and SubscriberCapabilities allow the QoS of its WriterGroup and DataSetReader ([QoS](#qos)) |
 | EnableCommunicationCmd | Enables the DataSetReaders and DataSetWriters of the endpoints and their groups and connections |
 
 The PubSub commands and the writes run with the session of the caller, as
@@ -298,17 +298,19 @@ again. A reader or writer that is disabled already, or gone, is not a
 failure, and a removal that succeeds after a failed disable stops the
 component as well.
 
-### Publisher QoS
+### QoS
 
 QoS *delivery* is not implemented: communication is best effort only. What
-is implemented is the *validation of the configuration*, for the publisher
-side only; the QoS of a subscribing endpoint (the DataSetReader) is ignored,
-so the validation is not complete (the next slice of docs/roadmap.md).
+is implemented is the *validation of the configuration*, of publishing and of
+subscribing endpoints.
 
 For UDP-UADP the QoS of a publishing endpoint is the `QosCategory` and
 `DatagramQos` of the `DatagramWriterGroupTransport2DataType` of the
 WriterGroup its DataSetWriterRef names (Part 81 E.6.2; OPC 10000-14
-§6.4.1.3.5, §6.4.1.3.6). Whether a QoS is well-formed and whether it can be
+§6.4.1.3.5, §6.4.1.3.6), and that of a subscribing endpoint those of the
+`DatagramDataSetReaderTransportDataType` of the DataSetReader its
+DataSetReaderRef names (Part 81 E.6.5; OPC 10000-14 §6.4.1.6.2, §6.4.1.6.3).
+Whether a QoS is well-formed and whether it can be
 provided is decided by the PubSub runtime
 ([docs/pubsub.md](pubsub.md#datagram-qos)): it provides best effort and
 refuses everything else. UAFX adds the capabilities to it and has no QoS
@@ -323,26 +325,29 @@ before is not touched, and the ids the call reserved stay reserved and the
 ConfigurationData it wrote stays written (Table 21).
 
 SetCommunicationConfigurationCmd checks the capabilities before it applies
-the configuration. The SupportedQos (`PublisherQosDataType[]`, §6.2.7, §10.40)
-of these PublisherCapabilities apply:
+the configuration. For a publishing endpoint the SupportedQos
+(`PublisherQosDataType[]`, §6.2.7, §10.40) of these PublisherCapabilities
+apply, for a subscribing endpoint those (`SubscriberQosDataType[]`, §6.2.8,
+§10.48) of these SubscriberCapabilities:
 
 - of the AutomationComponent (§6.2.2);
 - of the FunctionalEntity of the endpoint and of the FunctionalEntities it
   is a SubFunctionalEntity of (§6.4.2);
-- of a SubFunctionalEntity, and of the OutputData of the FunctionalEntity
-  or a SubFunctionalEntity, when the endpoint publishes Variables of that
-  OutputData (§6.4.2, §6.4.5).
+- of a SubFunctionalEntity, and of the OutputData or InputData of the
+  FunctionalEntity or a SubFunctionalEntity, when the endpoint publishes
+  Variables of that OutputData or receives Variables of that InputData
+  (§6.4.2, §6.4.4, §6.4.5).
 
 | SupportedQos | Meaning |
 |---|---|
-| No PublisherCapabilities Object, or no SupportedQos Variable | No restriction ("If this capability is not present, it indicates that no restrictions are defined by this instance", §6.2.7) |
+| No PublisherCapabilities or SubscriberCapabilities Object, or no SupportedQos Variable | No restriction ("If this capability is not present, it indicates that no restrictions are defined by this instance", §6.2.7; §6.2.8 has the same) |
 | A null value or an empty array, which are the same (Part 6 §5.1.11) | No QoS is supported: only best effort |
 | An array of well-formed entries | The QoS of one of them |
-| Anything else: a StatusCode that is not Good, no value, another type, an element that is null, does not decode or breaks §10.40 or Part 14 Table 118, also beside valid ones | Cannot be read: only best effort. It is never taken for a missing capability |
+| Anything else: a StatusCode that is not Good, no value, another type, an element that is null, does not decode or breaks §10.40, §10.48 or Part 14 Table 118, also beside valid ones | Cannot be read: only best effort. It is never taken for a missing capability |
 
 Library interpretations, as Part 81 defines no matching: an empty
-`QosCategory` ("QoS is not configured via PubSubConfiguration", §10.40) needs
-no capability; an entry allows the QoS when its QosCategory is the same (the
+`QosCategory` ("QoS is not configured via PubSubConfiguration", §10.40, §10.48)
+needs no capability; an entry allows the QoS when its QosCategory is the same (the
 comparison of [docs/pubsub.md](pubsub.md#datagram-qos)) and it has each
 element of the DatagramQos, by concrete type and PriorityLabel (as they are);
 an element of a type the library does not know is in no entry; an entry may
@@ -2150,12 +2155,11 @@ The test address space is `internal/testutil/fxtest`.
   ConnectionManager does not log the changes of state of the Connections
   it monitors (§6.8.2 "should"), and the AdditionalData of the record of a
   call are its ServerAddress and CommandMask, not its structures.
-- QoS ([Publisher QoS](#publisher-qos)): delivery is best effort only. The
-  configuration is validated on the publisher side only: a WriterGroup QoS
-  outside the SupportedQos of the PublisherCapabilities is refused, and so is
-  any QoS the PubSub runtime cannot provide, which is all but best effort.
-  The QoS of a DataSetReader is ignored, by the runtime and against the
-  SubscriberCapabilities.
+- QoS ([QoS](#qos)): delivery is best effort only. The QoS configuration of
+  both sides is validated: a WriterGroup QoS outside the SupportedQos of the
+  PublisherCapabilities and a DataSetReader QoS outside that of the
+  SubscriberCapabilities are refused, and so is any QoS the PubSub runtime
+  cannot provide, which is all but best effort.
 - The CleanupTimeout and the Status are checked every `Interval`, so they
   lag by up to one Interval.
 - No offline engineering descriptors (Part 83), no networking or time
