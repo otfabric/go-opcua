@@ -6,6 +6,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/otfabric/go-opcua/internal/receipt"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uasc"
 )
@@ -115,8 +116,10 @@ func TestingPublishHook(c *Client, fn func(ctx context.Context, send func(acks [
 		if cl != c {
 			return cl.sendPublishRequestOnWire(ctx, acks)
 		}
+		// What send returns is received when fn returns it, not before.
+		sendCtx := receipt.With(ctx, receipt.Options{})
 		send := func(a []*ua.SubscriptionAcknowledgement) (*ua.PublishResponse, error) {
-			return c.sendPublishRequestOnWire(ctx, a)
+			return c.sendPublishRequestOnWire(sendCtx, a)
 		}
 		return fn(ctx, send, acks)
 	}
@@ -130,4 +133,48 @@ func (c *Client) TestingForgetSubscription(id uint32) {
 	c.subMux.Lock()
 	defer c.subMux.Unlock()
 	c.forgetSubscriptionNeedsSubMuxLock(context.Background(), id)
+}
+
+// TestingPublishReturnHook calls fn with every response to a Publish request
+// of c that was received on the wire, before the goroutine that sent the
+// request gets it. The returned func removes the hook.
+func TestingPublishReturnHook(c *Client, fn func(ctx context.Context, res *ua.PublishResponse)) (restore func()) {
+	hook := func(ctx context.Context, cl *Client, acks []*ua.SubscriptionAcknowledgement) (*ua.PublishResponse, error) {
+		res, err := cl.sendPublishRequestOnWire(ctx, acks)
+		if cl == c && err == nil {
+			fn(ctx, res)
+		}
+		return res, err
+	}
+	prev := publishRequestFn.Swap(&hook)
+	return func() { publishRequestFn.Store(prev) }
+}
+
+// deliverPublishResponse processes res as the response to a Publish request
+// that was sent in the session of the client with the pending
+// acknowledgements.
+func (c *Client) deliverPublishResponse(ctx context.Context, res *ua.PublishResponse) (orphan uint32) {
+	c.subMux.Lock()
+	acks := c.pendingAcks
+	c.pendingAcks = []*ua.SubscriptionAcknowledgement{}
+	c.subMux.Unlock()
+	return c.deliverPublishResponseOf(ctx, res, c.Session(), acks)
+}
+
+// deliverPublishResponseOf is deliverPublishResponse for a request sent in
+// session sentIn with the acknowledgements acks.
+func (c *Client) deliverPublishResponseOf(ctx context.Context, res *ua.PublishResponse, sentIn *Session, acks []*ua.SubscriptionAcknowledgement) (orphan uint32) {
+	p := &receivedPublish{session: sentIn, acks: acks}
+	c.receivePublish(p, res)
+	c.noteActivity(res)
+	return c.deliverReceived(ctx, p)
+}
+
+// TestingRecoverSubscription has the connection monitor recreate the
+// subscription id.
+func (c *Client) TestingRecoverSubscription(id uint32) {
+	c.subMux.RLock()
+	sub := c.subs[id]
+	c.subMux.RUnlock()
+	c.recreateSubscriptionLater(sub)
 }

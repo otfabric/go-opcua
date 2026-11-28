@@ -34,7 +34,9 @@ type method struct {
 type arg struct {
 	name     string
 	field    string // Go field name
-	dataType uint32 // in namespace 0
+	dataType uint32
+	// dataTypeNS is the namespace URI of the DataType, "" for namespace 0.
+	dataTypeNS string
 	// dataTypeName is the BrowseName of the DataType.
 	dataTypeName string
 	valueRank    int32
@@ -102,24 +104,107 @@ var enumeration = builtinTypes[6]
 // (Part 6 §5.2.2.15) whose body is the structure.
 var structure = &kind{typeID: "ua.TypeIDExtensionObject", get: "structure"}
 
-// abstract is an abstract structure DataType: any ExtensionObject.
+// abstract is an abstract structure DataType: any ExtensionObject. A
+// structure DataType outside namespace 0, which package ua has no Go type
+// for, is one too: the ExtensionObject, whose encoding has the namespace
+// index of the server.
 var abstract = &kind{typeID: "ua.TypeIDExtensionObject", goType: "*ua.ExtensionObject", get: "pointer", pack: "ua.MustVariant(orNullObject(%s))", array: "*ua.ExtensionObject"}
 
-// load reads the NodeSet of a family and resolves its types.
+// ns0NodeSet is the NodeSet of namespace 0, which the DataTypes of the
+// NodeSet of another namespace derive from.
+const ns0NodeSet = "internal/schema/Opc.Ua.NodeSet2.xml"
+
+// model is the NodeSet of a family with the NodeSet of namespace 0.
+type model struct {
+	set *nodeset.Set
+	// ns0 is the NodeSet of namespace 0: set itself for a family of
+	// namespace 0.
+	ns0 *nodeset.Set
+}
+
+// load reads the NodeSet of a family, with that of namespace 0 for a
+// family of another namespace, and resolves its types.
 func load(f family) ([]*objectType, error) {
-	raw, err := os.ReadFile(f.NodeSet)
+	set, err := parse(f.NodeSet)
+	if err != nil {
+		return nil, err
+	}
+	m := model{set: set, ns0: set}
+	if f.Namespace != "" {
+		if m.ns0, err = parse(ns0NodeSet); err != nil {
+			return nil, err
+		}
+	}
+	return resolve(m, f)
+}
+
+func parse(path string) (*nodeset.Set, error) {
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
 	set, err := nodeset.Parse(raw)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", f.NodeSet, err)
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	return resolve(set, f)
+	return set, nil
 }
 
-// resolve finds the ObjectTypes of a family in set.
-func resolve(set *nodeset.Set, f family) ([]*objectType, error) {
+// qid is a numeric NodeId by the URI of its namespace ("" for namespace
+// 0), not by an index, which differs from NodeSet to NodeSet.
+type qid struct {
+	ns string
+	id uint32
+}
+
+func (q qid) String() string {
+	if q.ns == "" {
+		return "i=" + strconv.FormatUint(uint64(q.id), 10)
+	}
+	return "nsu=" + q.ns + ";i=" + strconv.FormatUint(uint64(q.id), 10)
+}
+
+// qualify returns the qid of a numeric NodeId as set writes it.
+func qualify(set *nodeset.Set, nodeID string) (qid, bool) {
+	id := set.Resolve(nodeID)
+	ns := ""
+	if rest, ok := strings.CutPrefix(id, "ns="); ok {
+		i := strings.IndexByte(rest, ';')
+		if i < 0 {
+			return qid{}, false
+		}
+		n, err := strconv.Atoi(rest[:i])
+		if err != nil || n < 0 || n > len(set.NamespaceURIs) {
+			return qid{}, false
+		}
+		if n > 0 {
+			ns = set.NamespaceURIs[n-1]
+		}
+		id = rest[i+1:]
+	}
+	s, ok := strings.CutPrefix(id, "i=")
+	if !ok {
+		return qid{}, false
+	}
+	n, err := strconv.ParseUint(s, 10, 32)
+	return qid{ns, uint32(n)}, err == nil
+}
+
+// node returns the node of q and the NodeSet that has it, nil if neither
+// NodeSet has it.
+func (m model) node(q qid) (*nodeset.Node, *nodeset.Set) {
+	if q.ns == "" {
+		return m.ns0.Node(q.String()), m.ns0
+	}
+	if i := indexOf(m.set.NamespaceURIs, q.ns); i >= 0 {
+		return m.set.Node("ns=" + strconv.Itoa(i+1) + ";i=" + strconv.FormatUint(uint64(q.id), 10)), m.set
+	}
+	return nil, nil
+}
+
+// resolve finds the ObjectTypes of a family in its NodeSet.
+func resolve(m model, f family) ([]*objectType, error) {
+	set := m.set
 	byName := map[string]*nodeset.Node{}
 	for _, n := range set.OfClass(nodeset.ObjectType) {
 		if _, dup := byName[n.BrowseName]; !dup {
@@ -150,11 +235,11 @@ func resolve(set *nodeset.Set, f family) ([]*objectType, error) {
 			if mn == nil || mn.Class != nodeset.Method {
 				continue
 			}
-			m, err := resolveMethod(set, f, t, mn)
+			mt, err := resolveMethod(m, f, t, mn)
 			if err != nil {
 				return nil, fmt.Errorf("%s.%s: %w", name, mn.BrowseName, err)
 			}
-			t.methods = append(t.methods, m)
+			t.methods = append(t.methods, mt)
 		}
 		if len(t.methods) == 0 {
 			return nil, fmt.Errorf("%s: ObjectType %s has no Methods", f.NodeSet, name)
@@ -164,7 +249,8 @@ func resolve(set *nodeset.Set, f family) ([]*objectType, error) {
 	return out, nil
 }
 
-func resolveMethod(set *nodeset.Set, f family, t *objectType, n *nodeset.Node) (*method, error) {
+func resolveMethod(mod model, f family, t *objectType, n *nodeset.Node) (*method, error) {
+	set := mod.set
 	name := localName(n.BrowseName)
 	m := &method{
 		name:      name,
@@ -186,7 +272,7 @@ func resolveMethod(set *nodeset.Set, f family, t *objectType, n *nodeset.Node) (
 	}{{in, &m.in}, {out, &m.out}} {
 		seen := map[string]bool{}
 		for _, a := range x.src {
-			r, err := resolveArg(set, a)
+			r, err := resolveArg(mod, a)
 			if err != nil {
 				return nil, fmt.Errorf("argument %s: %w", a.Name, err)
 			}
@@ -207,21 +293,21 @@ func resolveMethod(set *nodeset.Set, f family, t *objectType, n *nodeset.Node) (
 // IPAddresses.
 var fieldInitialisms = strings.NewReplacer("IpAddress", "IPAddress")
 
-func resolveArg(set *nodeset.Set, a nodeset.Argument) (*arg, error) {
+func resolveArg(m model, a nodeset.Argument) (*arg, error) {
 	r := &arg{name: a.Name, field: fieldInitialisms.Replace(goname.Format(a.Name)), valueRank: a.ValueRank, description: a.Description.Text}
 	if !goname.IsValidIdent(r.field) {
 		return nil, fmt.Errorf("no Go name for %q", a.Name)
 	}
-	dt, ok := ns0ID(set.Resolve(a.DataType))
+	dt, ok := qualify(m.set, a.DataType)
 	if !ok {
-		return nil, fmt.Errorf("DataType %s is not of namespace 0", a.DataType)
+		return nil, fmt.Errorf("DataType %s is not a numeric NodeId", a.DataType)
 	}
-	r.dataType = dt
-	r.dataTypeName = "i=" + strconv.FormatUint(uint64(dt), 10)
-	if n := set.Node(r.dataTypeName); n != nil {
+	r.dataType, r.dataTypeNS = dt.id, dt.ns
+	r.dataTypeName = dt.String()
+	if n, _ := m.node(dt); n != nil {
 		r.dataTypeName = localName(n.BrowseName)
 	}
-	k, st, err := kindOf(set, dt)
+	k, st, err := kindOf(m, dt)
 	if err != nil {
 		return nil, err
 	}
@@ -230,7 +316,7 @@ func resolveArg(set *nodeset.Set, a nodeset.Argument) (*arg, error) {
 	case -1:
 	case 1:
 		if k.array == "" && k != structure {
-			return nil, fmt.Errorf("arrays of DataType i=%d are not supported", dt)
+			return nil, fmt.Errorf("arrays of DataType %s are not supported", dt)
 		}
 	default:
 		// Any, ScalarOrOneDimension, OneOrMoreDimensions and more
@@ -241,35 +327,40 @@ func resolveArg(set *nodeset.Set, a nodeset.Argument) (*arg, error) {
 	return r, nil
 }
 
-// kindOf returns how a value of the DataType dt of namespace 0 is held:
-// its built-in type, or for a structure the Go type of package ua.
-func kindOf(set *nodeset.Set, dt uint32) (*kind, string, error) {
-	seen := map[uint32]bool{}
+// kindOf returns how a value of the DataType dt is held: its built-in
+// type, or for a structure of namespace 0 the Go type of package ua. The
+// supertypes of a DataType of another namespace lead to namespace 0 (Part
+// 3 §8: a DataType is a subtype of a built-in type, of Enumeration or of
+// Structure), which the NodeSet of namespace 0 resolves.
+func kindOf(m model, dt qid) (*kind, string, error) {
+	seen := map[qid]bool{}
 	for cur := dt; ; {
-		if k := builtinTypes[cur]; k != nil {
-			return k, "", nil
-		}
-		switch cur {
-		case dtEnumeration:
-			return enumeration, "", nil
-		case dtStructure:
-			n := set.Node("i=" + strconv.FormatUint(uint64(dt), 10))
-			if dt == dtStructure || n == nil || n.IsAbstract {
-				return abstract, "", nil
+		if cur.ns == "" {
+			if k := builtinTypes[cur.id]; k != nil {
+				return k, "", nil
 			}
-			return structure, "ua." + goname.Format(localName(n.BrowseName)), nil
+			switch cur.id {
+			case dtEnumeration:
+				return enumeration, "", nil
+			case dtStructure:
+				n, _ := m.node(dt)
+				if dt == cur || n == nil || n.IsAbstract || dt.ns != "" {
+					return abstract, "", nil
+				}
+				return structure, "ua." + goname.Format(localName(n.BrowseName)), nil
+			}
 		}
 		if seen[cur] {
-			return nil, "", fmt.Errorf("DataType i=%d: the supertypes form a loop", dt)
+			return nil, "", fmt.Errorf("DataType %s: the supertypes form a loop", dt)
 		}
 		seen[cur] = true
-		n := set.Node("i=" + strconv.FormatUint(uint64(cur), 10))
+		n, set := m.node(cur)
 		if n == nil {
-			return nil, "", fmt.Errorf("DataType i=%d is not supported", cur)
+			return nil, "", fmt.Errorf("DataType %s is not supported", cur)
 		}
-		sup, ok := ns0ID(set.SuperType(n))
+		sup, ok := qualify(set, set.SuperType(n))
 		if !ok {
-			return nil, "", fmt.Errorf("DataType i=%d is not supported", cur)
+			return nil, "", fmt.Errorf("DataType %s is not supported", cur)
 		}
 		cur = sup
 	}
@@ -306,17 +397,6 @@ func numericID(set *nodeset.Set, nodeID, namespace string) (uint32, error) {
 	return uint32(n), nil
 }
 
-// ns0ID returns the identifier of a numeric NodeId of namespace 0.
-func ns0ID(id string) (uint32, bool) {
-	id = strings.TrimPrefix(id, "ns=0;")
-	s, ok := strings.CutPrefix(id, "i=")
-	if !ok {
-		return 0, false
-	}
-	n, err := strconv.ParseUint(s, 10, 32)
-	return uint32(n), err == nil
-}
-
 func indexOf(xs []string, s string) int {
 	for i, x := range xs {
 		if x == s {
@@ -340,7 +420,12 @@ func localName(bn string) string {
 // Foundation: https://reference.opcfoundation.org/v105/Core/docs/Part20/4.2.2,
 // or a page with the anchor of a subclause of it,
 // https://reference.opcfoundation.org/v105/Core/docs/Part12/7.8.2/#7.8.2.3.
-var docURL = regexp.MustCompile(`/Part(\d+)/(\d+(?:\.\d+)*)/?(?:#(\d+(?:\.\d+)*))?$`)
+// The GDS NodeSet names the pages of OPC 10000-12 by its own path:
+// https://reference.opcfoundation.org/GDS/docs/6.5.4.
+var docURL = regexp.MustCompile(`/(?:Part(\d+)|(GDS)(?:/v\d+)?/docs)/(\d+(?:\.\d+)*)/?(?:#(\d+(?:\.\d+)*))?$`)
+
+// docParts are the Parts of the documents docURL names by a path.
+var docParts = map[string]string{"GDS": "12"}
 
 // clause returns "OPC 10000-<part> §<clause>" for the Documentation URL of
 // a node (the subclause of the anchor when there is one), "" when it names
@@ -350,8 +435,12 @@ func clause(doc string) string {
 	if m == nil {
 		return ""
 	}
-	if m[3] != "" {
-		return "OPC 10000-" + m[1] + " §" + m[3]
+	part := m[1]
+	if m[2] != "" {
+		part = docParts[m[2]]
 	}
-	return "OPC 10000-" + m[1] + " §" + m[2]
+	if m[4] != "" {
+		return "OPC 10000-" + part + " §" + m[4]
+	}
+	return "OPC 10000-" + part + " §" + m[3]
 }

@@ -19,6 +19,7 @@ import (
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/gds/gdsid"
+	"github.com/otfabric/go-opcua/gds/gdsmethod"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uapolicy"
@@ -98,15 +99,20 @@ func (p *PullClient) call(ctx context.Context, name string, method uint32, outpu
 	return res.OutputArguments, nil
 }
 
-func outValue[T any](name string, v *ua.Variant) (T, error) {
-	x, ok := v.Value().(T)
-	if !ok && v.Value() != nil {
-		return x, fmt.Errorf("gds: %s returned %T, want %T", name, v.Value(), x)
+// unpack sets o from the output arguments of a call of the GDS, with a
+// null Variant at each position of null taken as the value null gives (an
+// empty array, or the zero value), as the PullClient took them before the
+// generated contracts. An error is an *uamethod.ArgumentError, wrapped:
+// more outputs than declared or an output of another built-in type or
+// ValueRank (OPC 10000-4 §5.12.2.2).
+func unpack(o interface{ Unpack([]*ua.Variant) error }, out []*ua.Variant, null map[int]any) error {
+	if err := o.Unpack(nullArrays(out, null)); err != nil {
+		return fmt.Errorf("gds: %w", err)
 	}
-	return x, nil
+	return nil
 }
 
-// RegisterApplication registers an application (Part 12 §6.6.5; the
+// RegisterApplication registers an application (OPC 10000-12 §6.5.6; the
 // DiscoveryAdmin role) and returns its ApplicationId.
 func (p *PullClient) RegisterApplication(ctx context.Context, r *ApplicationRecord) (*ua.NodeID, error) {
 	ns, err := p.Namespace(ctx)
@@ -119,15 +125,20 @@ func (p *PullClient) RegisterApplication(ctx context.Context, r *ApplicationReco
 	if err != nil {
 		return nil, err
 	}
-	out, err := p.call(ctx, "RegisterApplication", gdsid.DirectoryRegisterApplication, 1, ua.MustVariant(eo))
+	in := gdsmethod.DirectoryTypeRegisterApplicationInput{Application: eo}
+	out, err := p.call(ctx, "RegisterApplication", gdsid.DirectoryRegisterApplication, 0, in.Pack()...)
 	if err != nil {
 		return nil, err
 	}
-	return outValue[*ua.NodeID]("RegisterApplication", out[0])
+	var o gdsmethod.DirectoryTypeRegisterApplicationOutput
+	if err := unpack(&o, out, map[int]any{0: (*ua.NodeID)(nil)}); err != nil {
+		return nil, err
+	}
+	return o.ApplicationID, nil
 }
 
-// UpdateApplication replaces the record with r.ApplicationID (Part 12
-// §6.6.6).
+// UpdateApplication replaces the record with r.ApplicationID (OPC 10000-12
+// §6.5.7).
 func (p *PullClient) UpdateApplication(ctx context.Context, r *ApplicationRecord) error {
 	ns, err := p.Namespace(ctx)
 	if err != nil {
@@ -137,31 +148,24 @@ func (p *PullClient) UpdateApplication(ctx context.Context, r *ApplicationRecord
 	if err != nil {
 		return err
 	}
-	_, err = p.call(ctx, "UpdateApplication", gdsid.DirectoryUpdateApplication, 0, ua.MustVariant(eo))
+	in := gdsmethod.DirectoryTypeUpdateApplicationInput{Application: eo}
+	_, err = p.call(ctx, "UpdateApplication", gdsid.DirectoryUpdateApplication, 0, in.Pack()...)
 	return err
 }
 
-// UnregisterApplication removes an application (Part 12 §6.6.7); the GDS
-// revokes the certificates it issued to it.
+// UnregisterApplication removes an application (OPC 10000-12 §6.5.8); the
+// GDS revokes the certificates it issued to it.
 func (p *PullClient) UnregisterApplication(ctx context.Context, applicationID *ua.NodeID) error {
-	_, err := p.call(ctx, "UnregisterApplication", gdsid.DirectoryUnregisterApplication, 0, ua.MustVariant(nodeOrNull(applicationID)))
+	in := gdsmethod.DirectoryTypeUnregisterApplicationInput{ApplicationID: applicationID}
+	_, err := p.call(ctx, "UnregisterApplication", gdsid.DirectoryUnregisterApplication, 0, in.Pack()...)
 	return err
 }
 
-func (p *PullClient) records(ctx context.Context, name string, v *ua.Variant) ([]*ApplicationRecord, error) {
+// records decodes the ApplicationRecordDataTypes of a result.
+func (p *PullClient) records(ctx context.Context, name string, eos []*ua.ExtensionObject) ([]*ApplicationRecord, error) {
 	ns, err := p.Namespace(ctx)
 	if err != nil {
 		return nil, err
-	}
-	var eos []*ua.ExtensionObject
-	switch x := v.Value().(type) {
-	case nil:
-	case []*ua.ExtensionObject:
-		eos = x
-	case *ua.ExtensionObject:
-		eos = []*ua.ExtensionObject{x}
-	default:
-		return nil, fmt.Errorf("gds: %s returned %T", name, x)
 	}
 	out := make([]*ApplicationRecord, 0, len(eos))
 	for _, eo := range eos {
@@ -174,33 +178,42 @@ func (p *PullClient) records(ctx context.Context, name string, v *ua.Variant) ([
 	return out, nil
 }
 
-// FindApplications returns the records with the ApplicationUri (Part 12
-// §6.6.4).
+// FindApplications returns the records with the ApplicationUri (OPC
+// 10000-12 §6.5.4).
 func (p *PullClient) FindApplications(ctx context.Context, applicationURI string) ([]*ApplicationRecord, error) {
-	out, err := p.call(ctx, "FindApplications", gdsid.DirectoryFindApplications, 1, ua.MustVariant(applicationURI))
+	in := gdsmethod.DirectoryTypeFindApplicationsInput{ApplicationURI: applicationURI}
+	out, err := p.call(ctx, "FindApplications", gdsid.DirectoryFindApplications, 0, in.Pack()...)
 	if err != nil {
 		return nil, err
 	}
-	return p.records(ctx, "FindApplications", out[0])
+	var o gdsmethod.DirectoryTypeFindApplicationsOutput
+	if err := unpack(&o, out, map[int]any{0: []*ua.ExtensionObject(nil)}); err != nil {
+		return nil, err
+	}
+	return p.records(ctx, "FindApplications", o.Applications)
 }
 
-// GetApplication returns the record of an application (Part 12 §6.6.8).
+// GetApplication returns the record of an application (OPC 10000-12
+// §6.5.9).
 func (p *PullClient) GetApplication(ctx context.Context, applicationID *ua.NodeID) (*ApplicationRecord, error) {
-	out, err := p.call(ctx, "GetApplication", gdsid.DirectoryGetApplication, 1, ua.MustVariant(nodeOrNull(applicationID)))
+	in := gdsmethod.DirectoryTypeGetApplicationInput{ApplicationID: applicationID}
+	out, err := p.call(ctx, "GetApplication", gdsid.DirectoryGetApplication, 0, in.Pack()...)
 	if err != nil {
 		return nil, err
 	}
-	rs, err := p.records(ctx, "GetApplication", out[0])
-	if err != nil {
+	var o gdsmethod.DirectoryTypeGetApplicationOutput
+	if err := unpack(&o, out, nil); err != nil {
 		return nil, err
 	}
-	if len(rs) != 1 {
-		return nil, fmt.Errorf("gds: GetApplication returned %d records", len(rs))
+	rs, err := p.records(ctx, "GetApplication", []*ua.ExtensionObject{o.Application})
+	if err != nil {
+		return nil, err
 	}
 	return rs[0], nil
 }
 
-// ApplicationQuery is the filter of QueryApplications (Part 12 §6.6.10).
+// ApplicationQuery is the filter of QueryApplications (OPC 10000-12
+// §6.5.10).
 // The names and URIs are patterns of the Like operator; empty matches
 // everything.
 type ApplicationQuery struct {
@@ -224,30 +237,30 @@ type ApplicationQueryResult struct {
 }
 
 // QueryApplications returns the registered applications that match the
-// query (Part 12 §6.6.10).
+// query (OPC 10000-12 §6.5.10).
 func (p *PullClient) QueryApplications(ctx context.Context, q *ApplicationQuery) (*ApplicationQueryResult, error) {
 	if q == nil {
 		q = &ApplicationQuery{}
 	}
-	out, err := p.call(ctx, "QueryApplications", gdsid.DirectoryQueryApplications, 3,
-		ua.MustVariant(q.StartingRecordID), ua.MustVariant(q.MaxRecordsToReturn),
-		ua.MustVariant(q.ApplicationName), ua.MustVariant(q.ApplicationURI),
-		ua.MustVariant(q.ApplicationType), ua.MustVariant(q.ProductURI), ua.MustVariant(strs(q.ServerCapabilities)))
+	in := gdsmethod.DirectoryTypeQueryApplicationsInput{
+		StartingRecordID: q.StartingRecordID, MaxRecordsToReturn: q.MaxRecordsToReturn,
+		ApplicationName: q.ApplicationName, ApplicationURI: q.ApplicationURI,
+		ApplicationType: q.ApplicationType, ProductURI: q.ProductURI, Capabilities: strs(q.ServerCapabilities),
+	}
+	out, err := p.call(ctx, "QueryApplications", gdsid.DirectoryQueryApplications, 0, in.Pack()...)
 	if err != nil {
 		return nil, err
 	}
-	res := &ApplicationQueryResult{}
-	if res.LastCounterResetTime, err = outValue[time.Time]("QueryApplications", out[0]); err != nil {
+	var o gdsmethod.DirectoryTypeQueryApplicationsOutput
+	if err := unpack(&o, out, map[int]any{0: time.Time{}, 1: uint32(0), 2: []*ua.ExtensionObject(nil)}); err != nil {
 		return nil, err
 	}
-	if res.NextRecordID, err = outValue[uint32]("QueryApplications", out[1]); err != nil {
-		return nil, err
-	}
-	res.Applications, err = eosAs[ua.ApplicationDescription]("QueryApplications", out[2])
+	res := &ApplicationQueryResult{LastCounterResetTime: o.LastCounterResetTime, NextRecordID: o.NextRecordID}
+	res.Applications, err = present("QueryApplications", o.Applications)
 	return res, err
 }
 
-// ServerQuery is the filter of QueryServers (Part 12 §6.6.9).
+// ServerQuery is the filter of QueryServers (OPC 10000-12 §6.5.11).
 type ServerQuery struct {
 	StartingRecordID   uint32
 	MaxRecordsToReturn uint32 // 0: no limit
@@ -264,23 +277,26 @@ type ServerQueryResult struct {
 }
 
 // QueryServers returns the discovery URLs of the registered servers that
-// match the query, one record each (Part 12 §6.6.9).
+// match the query, one record each (OPC 10000-12 §6.5.11).
 func (p *PullClient) QueryServers(ctx context.Context, q *ServerQuery) (*ServerQueryResult, error) {
 	if q == nil {
 		q = &ServerQuery{}
 	}
-	out, err := p.call(ctx, "QueryServers", gdsid.DirectoryQueryServers, 2,
-		ua.MustVariant(q.StartingRecordID), ua.MustVariant(q.MaxRecordsToReturn),
-		ua.MustVariant(q.ApplicationName), ua.MustVariant(q.ApplicationURI),
-		ua.MustVariant(q.ProductURI), ua.MustVariant(strs(q.ServerCapabilities)))
+	in := gdsmethod.DirectoryTypeQueryServersInput{
+		StartingRecordID: q.StartingRecordID, MaxRecordsToReturn: q.MaxRecordsToReturn,
+		ApplicationName: q.ApplicationName, ApplicationURI: q.ApplicationURI,
+		ProductURI: q.ProductURI, ServerCapabilities: strs(q.ServerCapabilities),
+	}
+	out, err := p.call(ctx, "QueryServers", gdsid.DirectoryQueryServers, 0, in.Pack()...)
 	if err != nil {
 		return nil, err
 	}
-	res := &ServerQueryResult{}
-	if res.LastCounterResetTime, err = outValue[time.Time]("QueryServers", out[0]); err != nil {
+	var o gdsmethod.DirectoryTypeQueryServersOutput
+	if err := unpack(&o, out, map[int]any{0: time.Time{}, 1: []*ua.ExtensionObject(nil)}); err != nil {
 		return nil, err
 	}
-	res.Servers, err = eosAs[ua.ServerOnNetwork]("QueryServers", out[1])
+	res := &ServerQueryResult{LastCounterResetTime: o.LastCounterResetTime}
+	res.Servers, err = present("QueryServers", o.Servers)
 	return res, err
 }
 
@@ -291,24 +307,22 @@ func strs(xs []string) []string {
 	return xs
 }
 
-func eosAs[T any](name string, v *ua.Variant) ([]*T, error) {
-	eos, err := outValue[[]*ua.ExtensionObject](name, v)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]*T, 0, len(eos))
-	for _, eo := range eos {
-		x, ok := eo.Value.(*T)
-		if !ok {
-			return nil, fmt.Errorf("gds: %s returned %T, want %T", name, eo.Value, x)
+// present returns the structures of a result, an empty slice for none; a
+// null ExtensionObject is an error.
+func present[T any](name string, xs []*T) ([]*T, error) {
+	for _, x := range xs {
+		if x == nil {
+			return nil, fmt.Errorf("gds: %s returned a null %T", name, x)
 		}
-		out = append(out, x)
 	}
-	return out, nil
+	if xs == nil {
+		xs = []*T{}
+	}
+	return xs, nil
 }
 
-// StartSigningRequest asks the GDS to sign a PKCS #10 request (Part 12
-// §7.9.4) of the application for a certificate of the group (nil: the
+// StartSigningRequest asks the GDS to sign a PKCS #10 request (OPC
+// 10000-12 §7.9.3) of the application for a certificate of the group (nil: the
 // DefaultApplicationGroup of the GDS) and type (nil: the first type of the
 // group). It returns the RequestId for FinishRequest.
 func (p *PullClient) StartSigningRequest(ctx context.Context, applicationID, group, certificateType *ua.NodeID, csr []byte) (*ua.NodeID, error) {
@@ -318,12 +332,18 @@ func (p *PullClient) StartSigningRequest(ctx context.Context, applicationID, gro
 			return nil, err
 		}
 	}
-	out, err := p.call(ctx, "StartSigningRequest", gdsid.DirectoryStartSigningRequest, 1,
-		ua.MustVariant(nodeOrNull(applicationID)), ua.MustVariant(group), ua.MustVariant(nodeOrNull(certificateType)), ua.MustVariant(byteString(csr)))
+	in := gdsmethod.CertificateDirectoryTypeStartSigningRequestInput{
+		ApplicationID: applicationID, CertificateGroupID: group, CertificateTypeID: certificateType, CertificateRequest: byteString(csr),
+	}
+	out, err := p.call(ctx, "StartSigningRequest", gdsid.DirectoryStartSigningRequest, 0, in.Pack()...)
 	if err != nil {
 		return nil, err
 	}
-	return outValue[*ua.NodeID]("StartSigningRequest", out[0])
+	var o gdsmethod.CertificateDirectoryTypeStartSigningRequestOutput
+	if err := unpack(&o, out, map[int]any{0: (*ua.NodeID)(nil)}); err != nil {
+		return nil, err
+	}
+	return o.RequestID, nil
 }
 
 func byteString(b []byte) []byte {
@@ -333,8 +353,8 @@ func byteString(b []byte) []byte {
 	return b
 }
 
-// NewKeyPairRequest is the input of StartNewKeyPairRequest (Part 12
-// §7.9.5).
+// NewKeyPairRequest is the input of StartNewKeyPairRequest (OPC 10000-12
+// §7.9.4).
 type NewKeyPairRequest struct {
 	// CertificateGroup (nil: the DefaultApplicationGroup) and
 	// CertificateType (nil: the first type of the group).
@@ -355,7 +375,7 @@ type NewKeyPairRequest struct {
 }
 
 // StartNewKeyPairRequest asks the GDS to generate a key pair and a
-// certificate for the application (Part 12 §7.9.5). It returns the
+// certificate for the application (OPC 10000-12 §7.9.4). It returns the
 // RequestId for FinishRequest.
 func (p *PullClient) StartNewKeyPairRequest(ctx context.Context, applicationID *ua.NodeID, r *NewKeyPairRequest) (*ua.NodeID, error) {
 	if r == nil {
@@ -372,13 +392,19 @@ func (p *PullClient) StartNewKeyPairRequest(ctx context.Context, applicationID *
 	if format == "" {
 		format = PrivateKeyFormatPEM
 	}
-	out, err := p.call(ctx, "StartNewKeyPairRequest", gdsid.DirectoryStartNewKeyPairRequest, 1,
-		ua.MustVariant(nodeOrNull(applicationID)), ua.MustVariant(group), ua.MustVariant(nodeOrNull(r.CertificateType)),
-		ua.MustVariant(r.SubjectName), ua.MustVariant(strs(r.DomainNames)), ua.MustVariant(format), ua.MustVariant(r.PrivateKeyPassword))
+	in := gdsmethod.CertificateDirectoryTypeStartNewKeyPairRequestInput{
+		ApplicationID: applicationID, CertificateGroupID: group, CertificateTypeID: r.CertificateType,
+		SubjectName: r.SubjectName, DomainNames: strs(r.DomainNames), PrivateKeyFormat: format, PrivateKeyPassword: r.PrivateKeyPassword,
+	}
+	out, err := p.call(ctx, "StartNewKeyPairRequest", gdsid.DirectoryStartNewKeyPairRequest, 0, in.Pack()...)
 	if err != nil {
 		return nil, err
 	}
-	return outValue[*ua.NodeID]("StartNewKeyPairRequest", out[0])
+	var o gdsmethod.CertificateDirectoryTypeStartNewKeyPairRequestOutput
+	if err := unpack(&o, out, map[int]any{0: (*ua.NodeID)(nil)}); err != nil {
+		return nil, err
+	}
+	return o.RequestID, nil
 }
 
 // IssuedCertificate is the result of FinishRequest.
@@ -392,26 +418,21 @@ type IssuedCertificate struct {
 	IssuerCertificates [][]byte
 }
 
-// FinishRequest completes a certificate request (Part 12 §7.9.6). While
+// FinishRequest completes a certificate request (OPC 10000-12 §7.9.5). While
 // the request waits for approval the error is Bad_NothingToDo
 // (errors.Is(err, ua.StatusBadNothingToDo)); a rejected request fails with
 // Bad_RequestNotAllowed.
 func (p *PullClient) FinishRequest(ctx context.Context, applicationID, requestID *ua.NodeID) (*IssuedCertificate, error) {
-	out, err := p.call(ctx, "FinishRequest", gdsid.DirectoryFinishRequest, 3,
-		ua.MustVariant(nodeOrNull(applicationID)), ua.MustVariant(nodeOrNull(requestID)))
+	in := gdsmethod.CertificateDirectoryTypeFinishRequestInput{ApplicationID: applicationID, RequestID: requestID}
+	out, err := p.call(ctx, "FinishRequest", gdsid.DirectoryFinishRequest, 0, in.Pack()...)
 	if err != nil {
 		return nil, err
 	}
-	res := &IssuedCertificate{}
-	if res.Certificate, err = outValue[[]byte]("FinishRequest", out[0]); err != nil {
+	var o gdsmethod.CertificateDirectoryTypeFinishRequestOutput
+	if err := unpack(&o, out, map[int]any{0: []byte(nil), 1: []byte(nil), 2: [][]byte(nil)}); err != nil {
 		return nil, err
 	}
-	if res.PrivateKey, err = outValue[[]byte]("FinishRequest", out[1]); err != nil {
-		return nil, err
-	}
-	if res.IssuerCertificates, err = outValue[[][]byte]("FinishRequest", out[2]); err != nil {
-		return nil, err
-	}
+	res := &IssuedCertificate{Certificate: o.Certificate, PrivateKey: o.PrivateKey, IssuerCertificates: o.IssuerCertificates}
 	if len(res.Certificate) == 0 {
 		return nil, errors.New("gds: FinishRequest returned no certificate")
 	}
@@ -442,42 +463,47 @@ func (p *PullClient) WaitForCertificate(ctx context.Context, applicationID, requ
 }
 
 // RevokeCertificate revokes a certificate the GDS issued to the application
-// (Part 12 §7.9.9; the CertificateAuthorityAdmin role).
+// (OPC 10000-12 §7.9.6; the CertificateAuthorityAdmin role).
 func (p *PullClient) RevokeCertificate(ctx context.Context, applicationID *ua.NodeID, cert []byte) error {
-	_, err := p.call(ctx, "RevokeCertificate", gdsid.DirectoryRevokeCertificate, 0,
-		ua.MustVariant(nodeOrNull(applicationID)), ua.MustVariant(byteString(cert)))
+	in := gdsmethod.CertificateDirectoryTypeRevokeCertificateInput{ApplicationID: applicationID, Certificate: byteString(cert)}
+	_, err := p.call(ctx, "RevokeCertificate", gdsid.DirectoryRevokeCertificate, 0, in.Pack()...)
 	return err
 }
 
 // GetCertificateGroups returns the certificate groups of the application
-// (Part 12 §7.9.10).
+// (OPC 10000-12 §7.9.7).
 func (p *PullClient) GetCertificateGroups(ctx context.Context, applicationID *ua.NodeID) ([]*ua.NodeID, error) {
-	out, err := p.call(ctx, "GetCertificateGroups", gdsid.DirectoryGetCertificateGroups, 1, ua.MustVariant(nodeOrNull(applicationID)))
+	in := gdsmethod.CertificateDirectoryTypeGetCertificateGroupsInput{ApplicationID: applicationID}
+	out, err := p.call(ctx, "GetCertificateGroups", gdsid.DirectoryGetCertificateGroups, 0, in.Pack()...)
 	if err != nil {
 		return nil, err
 	}
-	return outValue[[]*ua.NodeID]("GetCertificateGroups", out[0])
+	var o gdsmethod.CertificateDirectoryTypeGetCertificateGroupsOutput
+	if err := unpack(&o, out, map[int]any{0: []*ua.NodeID(nil)}); err != nil {
+		return nil, err
+	}
+	return o.CertificateGroupIDs, nil
 }
 
 // GetCertificates returns the certificates the GDS issued to the
-// application in the group (nil: all groups) with their types (Part 12
-// §7.9.11).
+// application in the group (nil: all groups) with their types (OPC
+// 10000-12 §7.9.8).
 func (p *PullClient) GetCertificates(ctx context.Context, applicationID, group *ua.NodeID) (types []*ua.NodeID, certs [][]byte, err error) {
-	out, err := p.call(ctx, "GetCertificates", gdsid.DirectoryGetCertificates, 2,
-		ua.MustVariant(nodeOrNull(applicationID)), ua.MustVariant(nodeOrNull(group)))
+	in := gdsmethod.CertificateDirectoryTypeGetCertificatesInput{ApplicationID: applicationID, CertificateGroupID: group}
+	out, err := p.call(ctx, "GetCertificates", gdsid.DirectoryGetCertificates, 0, in.Pack()...)
 	if err != nil {
 		return nil, nil, err
 	}
-	if types, err = outValue[[]*ua.NodeID]("GetCertificates", out[0]); err != nil {
+	var o gdsmethod.CertificateDirectoryTypeGetCertificatesOutput
+	if err := unpack(&o, out, map[int]any{0: []*ua.NodeID(nil), 1: [][]byte(nil)}); err != nil {
 		return nil, nil, err
 	}
-	certs, err = outValue[[][]byte]("GetCertificates", out[1])
-	return types, certs, err
+	return o.CertificateTypeIDs, o.Certificates, nil
 }
 
 // GetTrustList returns the NodeId of the TrustList object of the group
-// (nil: the DefaultApplicationGroup) for the application (Part 12
-// §7.9.12).
+// (nil: the DefaultApplicationGroup) for the application (OPC 10000-12
+// §7.9.9).
 func (p *PullClient) GetTrustList(ctx context.Context, applicationID, group *ua.NodeID) (*ua.NodeID, error) {
 	if group == nil {
 		var err error
@@ -485,12 +511,16 @@ func (p *PullClient) GetTrustList(ctx context.Context, applicationID, group *ua.
 			return nil, err
 		}
 	}
-	out, err := p.call(ctx, "GetTrustList", gdsid.DirectoryGetTrustList, 1,
-		ua.MustVariant(nodeOrNull(applicationID)), ua.MustVariant(group))
+	in := gdsmethod.CertificateDirectoryTypeGetTrustListInput{ApplicationID: applicationID, CertificateGroupID: group}
+	out, err := p.call(ctx, "GetTrustList", gdsid.DirectoryGetTrustList, 0, in.Pack()...)
 	if err != nil {
 		return nil, err
 	}
-	return outValue[*ua.NodeID]("GetTrustList", out[0])
+	var o gdsmethod.CertificateDirectoryTypeGetTrustListOutput
+	if err := unpack(&o, out, map[int]any{0: (*ua.NodeID)(nil)}); err != nil {
+		return nil, err
+	}
+	return o.TrustListID, nil
 }
 
 // ReadTrustList reads the trust list of the group (nil: the
@@ -508,7 +538,7 @@ func (p *PullClient) ReadTrustList(ctx context.Context, applicationID, group *ua
 
 // GetCertificateStatus reports whether the application should ask for a
 // new certificate of the type (nil: any type of the group) in the group
-// (nil: the DefaultApplicationGroup) (Part 12 §7.9.13).
+// (nil: the DefaultApplicationGroup) (OPC 10000-12 §7.9.10).
 func (p *PullClient) GetCertificateStatus(ctx context.Context, applicationID, group, certificateType *ua.NodeID) (bool, error) {
 	if group == nil {
 		var err error
@@ -516,27 +546,34 @@ func (p *PullClient) GetCertificateStatus(ctx context.Context, applicationID, gr
 			return false, err
 		}
 	}
-	out, err := p.call(ctx, "GetCertificateStatus", gdsid.DirectoryGetCertificateStatus, 1,
-		ua.MustVariant(nodeOrNull(applicationID)), ua.MustVariant(group), ua.MustVariant(nodeOrNull(certificateType)))
+	in := gdsmethod.CertificateDirectoryTypeGetCertificateStatusInput{
+		ApplicationID: applicationID, CertificateGroupID: group, CertificateTypeID: certificateType,
+	}
+	out, err := p.call(ctx, "GetCertificateStatus", gdsid.DirectoryGetCertificateStatus, 0, in.Pack()...)
 	if err != nil {
 		return false, err
 	}
-	return boolOut("GetCertificateStatus", out[0])
+	var o gdsmethod.CertificateDirectoryTypeGetCertificateStatusOutput
+	if err := unpack(&o, out, nil); err != nil {
+		return false, err
+	}
+	return o.UpdateRequired, nil
 }
 
-// CheckRevocationStatus asks the GDS whether a certificate is valid (Part
-// 12 §7.9.14): status is Good or why it is not (for example
+// CheckRevocationStatus asks the GDS whether a certificate is valid (OPC
+// 10000-12 §7.9.11): status is Good or why it is not (for example
 // Bad_CertificateRevoked); validUntil is when to ask again.
 func (p *PullClient) CheckRevocationStatus(ctx context.Context, cert []byte) (status ua.StatusCode, validUntil time.Time, err error) {
-	out, err := p.call(ctx, "CheckRevocationStatus", gdsid.DirectoryCheckRevocationStatus, 2, ua.MustVariant(byteString(cert)))
+	in := gdsmethod.CertificateDirectoryTypeCheckRevocationStatusInput{Certificate: byteString(cert)}
+	out, err := p.call(ctx, "CheckRevocationStatus", gdsid.DirectoryCheckRevocationStatus, 0, in.Pack()...)
 	if err != nil {
 		return 0, time.Time{}, err
 	}
-	if status, err = outValue[ua.StatusCode]("CheckRevocationStatus", out[0]); err != nil {
+	var o gdsmethod.CertificateDirectoryTypeCheckRevocationStatusOutput
+	if err := unpack(&o, out, map[int]any{0: ua.StatusCode(0), 1: time.Time{}}); err != nil {
 		return 0, time.Time{}, err
 	}
-	validUntil, err = outValue[time.Time]("CheckRevocationStatus", out[1])
-	return status, validUntil, err
+	return o.CertificateStatus, o.ValidityTime, nil
 }
 
 // NewCertificateRequest returns a PKCS #10 request for StartSigningRequest:

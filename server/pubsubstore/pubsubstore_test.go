@@ -402,14 +402,20 @@ func TestOpenErrors(t *testing.T) {
 		"twice": func(m map[string][]byte) {
 			m[k(rootKey)] = root{pds: []string{"Data"}, conns: []string{"A", "A"}}.encode()
 		},
-		"invalid": func(m map[string][]byte) {
-			// The writer names a PublishedDataSet the store does not have.
-			m[k(rootKey)] = root{conns: []string{"A"}}.encode()
-			delete(m, k(nameKey(pdsPrefix, "Data")))
-		},
 	} {
 		require.ErrorIs(t, with(edit), fxstore.ErrCorrupt, name)
 	}
+
+	// A configuration that is not valid is not corrupt: it can be loaded and
+	// corrected. Here the writer names a PublishedDataSet the store does not
+	// have.
+	delete(st, k(nameKey(pdsPrefix, "Data")))
+	st[k(rootKey)] = root{conns: []string{"A"}}.encode()
+	s, err = Open(ctx, mapStore(st), Options{Owner: owner})
+	require.NoError(t, err)
+	cfg, err := s.LoadPubSubConfiguration(ctx, nsA)
+	require.NoError(t, err)
+	require.ErrorIs(t, pubsub.Validate(cfg), ua.StatusBadConfigurationError)
 
 	// OpenDir: a directory that cannot be one, and a store of another
 	// owner (the FileStore is closed again: a second open works).

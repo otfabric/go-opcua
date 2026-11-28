@@ -19,13 +19,21 @@ import (
 // the status of the call.
 func (e *env) rawCall(c *opcua.Client, method uint32, args ...*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	e.t.Helper()
+	res := e.rawResult(c, method, args...)
+	return res.OutputArguments, res.StatusCode
+}
+
+// rawResult calls a method of the Directory with any arguments and returns
+// the CallMethodResult.
+func (e *env) rawResult(c *opcua.Client, method uint32, args ...*ua.Variant) *ua.CallMethodResult {
+	e.t.Helper()
 	res, err := c.Call(context.Background(), &ua.CallMethodRequest{
 		ObjectID:       e.gds.node(gdsid.Directory),
 		MethodID:       e.gds.node(method),
 		InputArguments: args,
 	})
 	require.NoError(e.t, err)
-	return res.OutputArguments, res.StatusCode
+	return res
 }
 
 func TestDirectory_RegisterFindGet(t *testing.T) {
@@ -126,13 +134,17 @@ func TestDirectory_Validation(t *testing.T) {
 	_, err := admin.RegisterApplication(ctx, r)
 	require.NoError(t, err)
 
-	// Arguments of the wrong type, or a record of another type.
+	// Arguments of the wrong type, or a record of another type: the
+	// inputArgumentResult says which (OPC 10000-4 §5.12.2.4, Tables 61 and
+	// 62).
 	c := e.dial(dialOpts{user: userDiscoveryAdmin})
-	_, sc := e.rawCall(c, gdsid.DirectoryRegisterApplication, ua.MustVariant("x"))
-	require.Equal(t, ua.StatusBadTypeMismatch, sc)
+	res := e.rawResult(c, gdsid.DirectoryRegisterApplication, ua.MustVariant("x"))
+	require.Equal(t, ua.StatusBadInvalidArgument, res.StatusCode)
+	require.Equal(t, []ua.StatusCode{ua.StatusBadTypeMismatch}, res.InputArgumentResults)
 	eo := ua.NewExtensionObject(&ua.Range{Low: 1, High: 2})
-	_, sc = e.rawCall(c, gdsid.DirectoryRegisterApplication, ua.MustVariant(eo))
-	require.Equal(t, ua.StatusBadDecodingError, sc)
+	res = e.rawResult(c, gdsid.DirectoryRegisterApplication, ua.MustVariant(eo))
+	require.Equal(t, ua.StatusBadInvalidArgument, res.StatusCode)
+	require.Equal(t, []ua.StatusCode{ua.StatusBadTypeMismatch}, res.InputArgumentResults)
 }
 
 func TestDirectory_UpdateUnregister(t *testing.T) {
@@ -197,8 +209,9 @@ func TestDirectory_UpdateUnregister(t *testing.T) {
 	// The Call service refuses the wrong type (Part 4 §5.12.2.2).
 	_, sc := e.rawCall(c, gdsid.DirectoryUnregisterApplication, ua.MustVariant("x"))
 	require.Equal(t, ua.StatusBadInvalidArgument, sc)
-	_, sc = e.rawCall(c, gdsid.DirectoryUpdateApplication, ua.MustVariant(ua.NewExtensionObject(&ua.Range{})))
-	require.Equal(t, ua.StatusBadDecodingError, sc)
+	res := e.rawResult(c, gdsid.DirectoryUpdateApplication, ua.MustVariant(ua.NewExtensionObject(&ua.Range{})))
+	require.Equal(t, ua.StatusBadInvalidArgument, res.StatusCode)
+	require.Equal(t, []ua.StatusCode{ua.StatusBadTypeMismatch}, res.InputArgumentResults)
 }
 
 const testClientURI = "urn:otfabric:conformance:client"

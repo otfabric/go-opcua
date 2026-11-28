@@ -162,6 +162,14 @@ func AlarmsConditionsSupported() bool
 
 AlarmsConditionsSupported reports whether the server implements Alarms & Conditions (Part 9): condition instances with their state machines, the condition methods and ConditionRefresh. See [Server.AddCondition](#func-server-addcondition).
 
+### func ArgumentStatus
+
+```go
+func ArgumentStatus(ctx context.Context, err error) ua.StatusCode
+```
+
+ArgumentStatus is the result of a MethodHandler for an error of the Unpack of a generated Method contract (package uamethod): for an input argument Unpack refuses, Bad\_InvalidArgument with its StatusCode (Bad\_TypeMismatch) in the inputArgumentResults and Good for the others (InvalidArguments; OPC 10000-4 §5.12.2.4, Tables 61 and 62); otherwise uamethod.StatusOf(err), Bad\_ArgumentsMissing and Bad\_TooManyArguments for the number of arguments. Unpack stops at the first argument it refuses, so one argument is named; the Call service has named every one of the wrong built-in type or ValueRank before the handler runs.
+
 ### func BranchIDFromContext
 
 ```go
@@ -185,6 +193,16 @@ func DefaultRoleMapper(token ua.IdentityToken) []*ua.NodeID
 ```
 
 DefaultRoleMapper maps anonymous tokens to the Anonymous role and all other token types to AuthenticatedUser.
+
+### func InvalidArguments
+
+```go
+func InvalidArguments(ctx context.Context, results []ua.StatusCode) ua.StatusCode
+```
+
+InvalidArguments is the result of a MethodHandler that refuses one or more of its input arguments: it returns Bad\_InvalidArgument, the operation level result "that one or more of the input arguments are invalid", and makes results the inputArgumentResults of the call, which "contain the specific status code for each invalid argument" (OPC 10000-4 §5.12.2.4, Table 61). results has one StatusCode per input argument, in their order ("the same length as the inputArguments list", §5.12.2.2): Good for a valid argument, a code of Table 62 (Bad\_TypeMismatch, Bad\_OutOfRange, Bad\_DecodingError) for an invalid one. ctx is the context the handler was called with; results of another length are not used, and the inputArgumentResults stay empty.
+
+The Call service checks the number of arguments and their built-in type and ValueRank against the InputArguments Property before the handler runs, with the same results; a handler names what only it can check.
 
 ## Types
 

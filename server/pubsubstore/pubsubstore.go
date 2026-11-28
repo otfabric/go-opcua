@@ -107,8 +107,9 @@ var ErrClosed = errors.New("pubsubstore: closed")
 // Open opens the store on the backend s, which holds nothing else: the
 // namespace "pubsub" must be the only one in it. It fails when s cannot be
 // loaded, belongs to another owner, was written by a newer version, or
-// holds records that do not decode or a configuration that is not valid
-// (fxstore.ErrCorrupt). Close does not close s.
+// holds records that do not decode (fxstore.ErrCorrupt). A configuration
+// that pubsub.Validate refuses can be opened, loaded, corrected and stored;
+// the server that restores it fails. Close does not close s.
 func Open(ctx context.Context, s fxstore.Store, o Options) (*Store, error) {
 	d, err := fxstore.OpenDomain(ctx, s, fxstore.DomainOptions{Namespace: Namespace, Owner: o.Owner, Schema: Schema, Limits: o.Limits})
 	if err != nil {

@@ -202,6 +202,16 @@ type Client struct {
 	// republishing done during a connection recovery.
 	deliverMu sync.Mutex
 
+	// gaps are the gaps in sequence numbers being filled, by subscription.
+	// Guarded by deliverMu.
+	gaps map[uint32]*subscriptionGap
+
+	// receivedMu guards received, the Publish responses received and not
+	// processed yet, in the order they were received. It is held for moments
+	// only: the secure channel takes it as it receives a response.
+	receivedMu sync.Mutex
+	received   []*receivedPublish
+
 	// mctx is the context of the connection monitor and the publish loop;
 	// mcancel stops them. Both are created with the client so that Close and
 	// Connect can be called concurrently.
@@ -283,6 +293,7 @@ func NewClient(endpoint string, opts ...Option) (*Client, error) {
 		monitorDone:  make(chan struct{}),
 		subRecoverCh: make(chan struct{}, 1),
 		sechanErr:    make(chan error, 1),
+		gaps:         make(map[uint32]*subscriptionGap),
 		subs:         make(map[uint32]*Subscription),
 		pendingAcks:  make([]*ua.SubscriptionAcknowledgement, 0),
 		pausech:      make(chan struct{}, 2),

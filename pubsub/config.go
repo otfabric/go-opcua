@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/qos"
 	"github.com/otfabric/go-opcua/pubsub/message"
 	"github.com/otfabric/go-opcua/pubsub/transport"
 	"github.com/otfabric/go-opcua/pubsub/transport/eth"
@@ -255,6 +256,22 @@ func connectionDiscovery(c *ua.PubSubConnectionDataType, broker bool) (datagramD
 		return d, errors.New("DiscoveryAddress must be a NetworkAddressUrlDataType")
 	}
 	return d, nil
+}
+
+// checkDatagramQos checks the QosCategory and DatagramQos of the datagram
+// TransportSettings of a PubSubConnection (Part 14 §6.4.1.2.5, §6.4.1.2.6)
+// or, with transmit, of a WriterGroup (§6.4.1.3.5, §6.4.1.3.6). A QoS that
+// the library cannot provide is refused; it is never sent best effort.
+// path is the path of the element.
+func checkDatagramQos(path, category string, datagramQos []*ua.ExtensionObject, transmit bool) error {
+	s, e := qos.Parse(category, datagramQos, transmit)
+	if e == nil {
+		e = s.Unsupported()
+	}
+	if e != nil {
+		return configErr(path+": TransportSettings."+e.Field, "%s", e.Msg)
+	}
+	return nil
 }
 
 // sharedAddress tells whether the address of a datagram connection reaches
@@ -587,6 +604,11 @@ func validateConnection(path string, c *ua.PubSubConnectionDataType, pds dataSet
 	if _, err := connectionDiscovery(c, broker); err != nil {
 		return configErr(path, "TransportSettings: %v", err)
 	}
+	if ts, ok := eoValue(c.TransportSettings).(*ua.DatagramConnectionTransport2DataType); ok {
+		if err := checkDatagramQos(path, ts.QosCategory, ts.DatagramQos, false); err != nil {
+			return err
+		}
+	}
 	wgNames := map[string]bool{}
 	wgIDs := map[uint16]bool{}
 	for i, wg := range c.WriterGroups {
@@ -687,6 +709,9 @@ func validateWriterGroup(path, profile string, broker bool, wg *ua.WriterGroupDa
 		}
 		if eoValue(ts.Address) != nil {
 			return configErr(path, "DatagramWriterGroupTransport2DataType: an Address of the writer group is not supported")
+		}
+		if err := checkDatagramQos(path, ts.QosCategory, ts.DatagramQos, true); err != nil {
+			return err
 		}
 	case *ua.BrokerWriterGroupTransportDataType:
 		if !broker {

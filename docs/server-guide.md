@@ -785,13 +785,30 @@ one of a nullable built-in type (String, ByteString, NodeId, an
 ExtensionObject and the others of Table 1 of §5.1.2), and the Call service
 refuses it as the wrong type for Boolean, the integer and floating-point
 types and StatusCode. The DataType of an Argument is a NodeId of
-namespace 0 in any of its numeric encodings. The inputArgumentResults are empty
-in every other result ("This list is empty unless the operation level
-result is Bad_InvalidArgument"), and the output arguments of a handler
-are dropped when its status is Bad ("The list shall be empty if the
-statusCode Severity is Bad"): a handler that has outputs to return with
-an error returns a status of Severity Uncertain. A nil list leaves that
-Property out; calling it again replaces the arguments.
+namespace 0 in any of its numeric encodings, or a DataType of another
+namespace, which is checked as the built-in type of its supertypes in
+namespace 0: a Structure of a companion specification is an
+ExtensionObject (OPC 10000-6 §5.1.8). A ByteString is taken for an array
+of Byte ("A Server shall accept a ByteString if an array of Byte is
+expected", Table 62). A DataType the address space does not know,
+BaseDataType and Enumerations are not checked. The output
+arguments of a handler are dropped when its status is Bad ("The list
+shall be empty if the statusCode Severity is Bad"): a handler that has
+outputs to return with an error returns a status of Severity Uncertain. A
+nil list leaves that Property out; calling it again replaces the
+arguments.
+
+A handler names the arguments it refuses itself (the body of a Structure,
+a range) with `server.InvalidArguments(ctx, results)`: it returns
+`Bad_InvalidArgument` and makes `results`, one StatusCode per input
+argument in their order (Good, or `Bad_TypeMismatch`, `Bad_OutOfRange` or
+`Bad_DecodingError` of Table 62), the inputArgumentResults of the call;
+Table 61: "The inputArgumentResults contain the specific status code for
+each invalid argument". `server.ArgumentStatus(ctx, err)` does that for
+an error of the `Unpack` of a generated contract and gives
+`Bad_ArgumentsMissing` and `Bad_TooManyArguments` for the number. The
+inputArgumentResults are empty in every other result ("This list is empty
+unless the operation level result is Bad_InvalidArgument").
 
 ```go
 method := server.NewFolderNode(methodID, "Double")
@@ -834,6 +851,30 @@ PubSubKeyPushTargetFolderType and PublishSubscribeType (OPC 10000-14
 `cmd/methods/config.go`. The TrustList, push certificate management,
 PubSubConfiguration and SKS Methods of the server (SetSecurityKeys of
 `EnableSecurityKeyPush` among them) use them.
+
+The contracts of Methods of another namespace are in a package of their
+own, generated from that namespace's NodeSet read with the one of
+namespace 0: `gds/gdsmethod` has those of DirectoryType and
+CertificateDirectoryType (OPC 10000-12 §6.5, §7.9), which the Directory of
+`gds/gdsserver` serves. An argument of a Structure of that namespace (the
+ApplicationRecordDataType of RegisterApplication, UpdateApplication,
+FindApplications and GetApplication) is an `*ua.ExtensionObject`: its
+encoding NodeId carries the namespace index the server gives the
+namespace, so `gds.EncodeApplicationRecord` and
+`gds.DecodeApplicationRecord` convert it. `uamethod.NewMethod` builds such
+a contract by hand, `PackArguments` and `UnpackArguments` pack and unpack
+it, and `ArgumentsIn` gives its Argument structures with the namespace
+index of the server. An argument of the wrong type makes the result of
+a Directory Method `Bad_InvalidArgument`, with `Bad_TypeMismatch` in its
+inputArgumentResult and Good in the others (OPC 10000-4 §5.12.2.4, Tables
+61 and 62): the Call service checks the built-in type of every argument,
+the record an ExtensionObject, and the Directory the record itself
+(`Bad_TypeMismatch` for a null record or a Structure of another DataType,
+`Bad_DecodingError` for one that does not decode). A null Variant of a
+NodeId, ByteString, String or String array argument is the null value
+(OPC 10000-6 §5.1.9). The results of the GDS for valid arguments, such as
+`Bad_InvalidArgument` for an empty ApplicationUri, keep empty
+inputArgumentResults.
 
 ---
 
@@ -1688,7 +1729,7 @@ srv, err := server.New(
 
 | | Behaviour |
 |---|---|
-| Restore | Once, in the PubSub transaction, before the first change, `BuildPubSubModel` or `Start`: the stored configuration replaces that of `WithPubSub`, which only an empty store keeps. A store that does not load, a configuration that is not valid, or a NodeId in a namespace the server does not have (`pubsubstore.ErrNamespace`; the namespace indexes are mapped by URI) fail them all until the restore succeeds; nothing runs on a partial configuration |
+| Restore | Once, in the PubSub transaction, before the first change, `BuildPubSubModel` or `Start`: the stored configuration replaces that of `WithPubSub`, which only an empty store keeps. A store that does not load, a configuration that is not valid, or a NodeId in a namespace the server does not have (`pubsubstore.ErrNamespace`; the namespace indexes are mapped by URI) fail them all until the restore succeeds; nothing runs on a partial configuration. A configuration that is not valid is not corrupt: see [Before an upgrade](pubsub.md#before-an-upgrade) for how to correct it |
 | What is written | Each change, in the transaction, after the `PubSubConfigurationHook` accepted it: the configuration Methods (§9.1.3, Enable and Disable of PublishSubscribe and of each component included), CloseAndUpdate of the PubSubConfiguration file (§9.1.3.7.6), `UpdatePubSubConfiguration` and `Revert`, `ChangePubSubConfiguration` and `ChangePubSubConfigurationThen`. One `fxstore.Domain.Apply` of the records that change, the PublishSubscribe Enabled and one record per PublishedDataSet and PubSubConnection with its groups, writers and readers |
 | A write that fails | The runtime goes back to the configuration before the change and the change fails with `Bad_InternalError` (none of the result codes of §9.1.3 is for a store failure); a hook sees the undo as a Revert. A write with an unknown outcome fences the store: `Store.Settle`, or the next change, finds what landed and writes the configuration the server has back, so a restart never brings a change the server did not apply |
 | Not written | A component with 0:NotPersisted TRUE (§6.2.2 Table 4: the Boolean in namespace 0 in its ConnectionProperties, GroupProperties, DataSetWriterProperties or DataSetReaderProperties), with what is below it, and a DataSetWriter of a PublishedDataSet that is not written. A configuration that is not valid without them (an Action WriterGroup with a PublishingInterval of 0 whose writers are all NotPersisted) is refused with `Bad_ConfigurationError` |

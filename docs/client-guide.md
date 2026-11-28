@@ -477,7 +477,7 @@ application that changes a default documents its own value.
 | Subscriptions | not limited by the client: the server's MaxSubscriptionsPerSession applies | |
 | Publish requests | one per Subscription and one more outstanding, at most 10; after `Bad_TooManyPublishRequests`, no more than the server held for the rest of the session | `MaxPublishRequests` |
 | MonitoredItems | not limited by the client; `Monitor` sends its items in one CreateMonitoredItems request, within the server's MaxMonitoredItemsPerCall | |
-| Retransmission queue | none in the client: a sequence number gap is filled with Republish from the server's queue | |
+| Retransmission queue | none in the client: a sequence number gap is filled with Republish from the server's queue; the messages of the subscription received meanwhile wait, the other subscriptions go on | |
 | Notifications per Publish response | 10000 requested (MaxNotificationsPerPublish) | `SubscriptionParameters` |
 | Queue of a Subscription | the channel the application passes to `Subscribe`; a notification that does not fit is dropped and counted in the stats | |
 
@@ -1237,6 +1237,19 @@ out, err := uamethod.CallFileTypeRead(ctx, c, fileObject, nil,
 // err: *uamethod.CallError for a Bad result, *uamethod.ArgumentError for outputs that do not match
 ```
 
+The contracts of the GDS DirectoryType and CertificateDirectoryType (OPC
+10000-12 §6.5, §7.9) are in package `gds/gdsmethod`, which `gds.PullClient`
+uses. Their NodeIds are in the GDS namespace, so a call names the Method
+with the namespace index of the server (`gdsid` has the identifiers); an
+ApplicationRecordDataType argument is an `*ua.ExtensionObject`
+(`gds.EncodeApplicationRecord`, `gds.DecodeApplicationRecord`):
+
+```go
+in := gdsmethod.DirectoryTypeFindApplicationsInput{ApplicationURI: uri}
+out, err := gdsmethod.CallDirectoryTypeFindApplications(ctx, c,
+    ua.NewNumericNodeID(ns, gdsid.Directory), ua.NewNumericNodeID(ns, gdsid.DirectoryFindApplications), &in)
+```
+
 ---
 
 ## Files (Part 20)
@@ -1681,6 +1694,12 @@ Registering needs the DiscoveryAdmin role and a certificate request the
 CertificateAuthorityAdmin role, or a session of the application itself.
 `WaitForCertificate` polls FinishRequest (`DefaultPollInterval`) while the
 request waits for approval. See [examples/gds-pull](../examples/gds-pull/main.go).
+The outputs are checked against the contracts of `gds/gdsmethod`: more
+outputs than declared, or one of another built-in type or ValueRank, is an
+error wrapping an `*uamethod.ArgumentError` (OPC 10000-4 §5.12.2.2). A
+null Variant is the null or empty value, as before the contracts, except
+where a value is needed: the Boolean of GetCertificateStatus and the record
+of GetApplication.
 
 `NewCertificateRequest` makes a request for a key of any certificate type
 (RSA, NIST and Brainpool ECDSA, Ed25519, Ed448). A key the GDS generates
