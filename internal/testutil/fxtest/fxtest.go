@@ -71,6 +71,7 @@ const (
 	ConnSetpoint  = 1221 // Motion/InputData/Setpoint, Double
 	ConnLimit     = 1222 // Motion/InputData/Limit, Double
 	ConnActual    = 1231 // Motion/OutputData/Actual, Double 42.5
+	ConnMotionCfg = 1240 // Motion/ConfigurationData
 	ConnGain      = 1241 // Motion/ConfigurationData/Gain, Double 1, writable
 	ConnFixed     = 1242 // Motion/ConfigurationData/Fixed, Double 7, read-only
 	ConnTable     = 1243 // Motion/ConfigurationData/Table, Double[] {1, 2, 3}
@@ -89,15 +90,17 @@ const (
 	// ExitLock, BreakLock at +7 to +10), ListToRestrict at +11 (Lock at
 	// +12, ...), IsControlled at +23 and the Methods EstablishControl,
 	// ReleaseControl, ReassignControl at +24 to +26.
-	ConnControl = 1400
-	ConnMonitor = 1440
-	ConnReset   = 1297 // Motion/Reset, a Method of control_groups.xml
-	ConnHome    = 1298 // Axis/Home, a Method of control_groups.xml
-	ConnAxis    = 1260 // Motion/Axis, a SubFunctionalEntity
-	ConnAxisIn  = 1262 // Axis/InputData/AxisIn, Double
-	ConnPreset  = 1300 // Motion/ConnectionEndpoints/Preset, Subscriber of Setpoint
-	ConnPeer    = 3000 // the AutomationComponent Peer
-	ConnRemote  = 3200 // Peer/FunctionalEntities/Remote
+	ConnControl  = 1400
+	ConnMonitor  = 1440
+	ConnReset    = 1297 // Motion/Reset, a Method of control_groups.xml
+	ConnHome     = 1298 // Axis/Home, a Method of control_groups.xml
+	ConnAxis     = 1260 // Motion/Axis, a SubFunctionalEntity
+	ConnAxisIn   = 1262 // Axis/InputData/AxisIn, Double
+	ConnAxisCfg  = 1263 // Axis/ConfigurationData
+	ConnAxisGain = 1264 // Axis/ConfigurationData/AxisGain, Double 0.5, writable
+	ConnPreset   = 1300 // Motion/ConnectionEndpoints/Preset, Subscriber of Setpoint
+	ConnPeer     = 3000 // the AutomationComponent Peer
+	ConnRemote   = 3200 // Peer/FunctionalEntities/Remote
 )
 
 //go:embed control_groups.xml

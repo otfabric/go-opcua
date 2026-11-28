@@ -452,19 +452,19 @@ func TestLockTime(t *testing.T) {
 
 // TestControlItemLimit: an item of a ControlItemFolder that stands for more
 // nodes than the limit fails EnableConnections instead of leaving the rest
-// unprotected. Axis stands for itself, InputData, AxisIn and Home: a limit
-// of 3 fails, 4 does not (on the same server, which a failed
-// EnableConnections leaves usable).
+// unprotected. Axis stands for itself, InputData, AxisIn, ConfigurationData,
+// AxisGain and Home: a limit of 5 fails, 6 does not (on the same server,
+// which a failed EnableConnections leaves usable).
 func TestControlItemLimit(t *testing.T) {
 	t.Parallel()
 	srv := newServer(t, server.WithPubSub(nil))
 	ns, _, err := fxtest.PrepareControlGroups(srv)
 	require.NoError(t, err)
 	opts := fxserver.ConnectionOptions{Logger: slog.New(slog.DiscardHandler)}
-	_, err = fxserver.EnableConnections(srv, ns, fxserver.WithMaxControlled(opts, 3))
+	_, err = fxserver.EnableConnections(srv, ns, fxserver.WithMaxControlled(opts, 5))
 	require.ErrorIs(t, err, fxserver.ErrConnections)
-	assert.ErrorContains(t, err, "more than 3 nodes")
-	c, err := fxserver.EnableConnections(srv, ns, fxserver.WithMaxControlled(opts, 4))
+	assert.ErrorContains(t, err, "more than 5 nodes")
+	c, err := fxserver.EnableConnections(srv, ns, fxserver.WithMaxControlled(opts, 6))
 	require.NoError(t, err)
 	require.NoError(t, c.Close())
 }

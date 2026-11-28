@@ -276,3 +276,70 @@ func FuzzDecodeComponent(f *testing.F) {
 		}
 	})
 }
+
+// FuzzDecodeStored: the record of a stored configuration Variable is
+// untrusted as well: it decodes or fails with errRecord, never panics, and
+// what decodes encodes again and remaps; the harness frames the mutated
+// part with its length and CRC-32C.
+func FuzzDecodeStored(f *testing.F) {
+	r := &storedRecord{Namespaces: []string{"http://opcfoundation.org/UA/", "urn:app"}, Variable: ua.NewNumericNodeID(1, 7),
+		Value: ua.MustVariant([]float64{1, 2})}
+	b, err := ua.Encode(r)
+	if err != nil {
+		f.Fatal(err)
+	}
+	n, err := ua.Encode(&storedRecord{Namespaces: r.Namespaces, Variable: ua.NewStringNodeID(1, "v"), Value: ua.MustVariant(ua.NewNumericNodeID(1, 3))})
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Add(b)
+	f.Add(n)
+	f.Add(b[:len(b)-1])
+	f.Fuzz(func(t *testing.T, part []byte) {
+		for _, v := range [][]byte{appendPart([]byte{recordFormat}, part), part} {
+			got, err := decodeStored(v)
+			if err != nil {
+				require.ErrorIs(t, err, errRecord)
+				continue
+			}
+			_, err = encodeStored(got)
+			require.NoError(t, err)
+			_ = newRemapper(got.Namespaces, r.Namespaces).remap(got)
+		}
+	})
+}
+
+// TestDecodeStored: the framing and the Variable of a stored record are
+// checked.
+func TestDecodeStored(t *testing.T) {
+	v, err := encodeStored(&storedRecord{Variable: ua.NewNumericNodeID(1, 7), Value: ua.MustVariant(1.5)})
+	require.NoError(t, err)
+	got, err := decodeStored(v)
+	require.NoError(t, err)
+	require.Equal(t, 1.5, got.Value.Value())
+	for name, b := range map[string][]byte{
+		"empty":    nil,
+		"format":   append([]byte{9}, v[1:]...),
+		"trailing": append(append([]byte{}, v...), 0),
+		"checksum": append(append([]byte{}, v[:len(v)-1]...), v[len(v)-1]^1),
+	} {
+		_, err := decodeStored(b)
+		require.ErrorIs(t, err, errRecord, name)
+	}
+	nv, err := ua.Encode(&storedRecord{Value: ua.MustVariant(1.5)})
+	require.NoError(t, err)
+	_, err = decodeStored(appendPart([]byte{recordFormat}, nv))
+	require.ErrorIs(t, err, errRecord, "no Variable")
+	bad, err := ua.Encode(&storedRecord{Variable: ua.NewNumericNodeID(1, 7)})
+	require.NoError(t, err)
+	_, err = decodeStored(appendPart([]byte{recordFormat}, bad[:len(bad)-2]))
+	require.ErrorIs(t, err, errRecord, "a body that does not decode")
+}
+
+// TestLoadStoredCorrupt: a stored record that does not decode is not
+// loaded into the mirror (openPersistence quarantined it).
+func TestLoadStoredCorrupt(t *testing.T) {
+	p := &persistence{vars: map[string]*storedVar{}}
+	p.loadStoredLocked("sv/x", []byte{recordFormat}, nil)
+	require.Empty(t, p.vars)
+}

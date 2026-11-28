@@ -129,6 +129,9 @@ type ConnectionOptions struct {
 	// failCapabilities, set by tests, makes setSupportsPersistence fail
 	// with it.
 	failCapabilities error
+	// failListEncode, set by tests, makes the encoding of a stored value in
+	// ListStoredVariables fail with it.
+	failListEncode error
 	// Logger logs what the connections do; nil is slog.Default().
 	Logger *slog.Logger
 }
@@ -329,6 +332,13 @@ func EnableConnections(srv *server.Server, ns Namespaces, opts ConnectionOptions
 		return nil, err
 	}
 	if c.pers != nil {
+		// The storage of the ConfigurationData (Part 81 §6.4.6): its
+		// Methods, and the stored values applied before any endpoint
+		// communicates again.
+		if err := c.setupStorage(); err != nil {
+			return nil, err
+		}
+		c.applyStored()
 		// Restore, then announce SupportsPersistence, then follow the
 		// other configuration mechanisms (design §4.1, §4.5).
 		c.restoreAll()
