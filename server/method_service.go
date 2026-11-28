@@ -4,12 +4,15 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uamethod"
 	"github.com/otfabric/go-opcua/uasc"
 )
 
@@ -116,21 +119,79 @@ func (s *MethodService) callMethod(ctx context.Context, m *ua.CallMethodRequest)
 		return result
 	}
 
-	outputs, status := h(ctx, m.ObjectID, m.MethodID, m.InputArguments)
+	ar := &argumentResults{n: len(m.InputArguments)}
+	outputs, status := h(context.WithValue(ctx, argumentResultsKey{}, ar), m.ObjectID, m.MethodID, m.InputArguments)
 	// "The list shall be empty if the statusCode Severity is Bad" (OPC
-	// 10000-4 §5.12.2.2, outputArguments). The inputArgumentResults stay
-	// empty: the handler names no argument, and the list "is empty unless
-	// the operation level result is Bad_InvalidArgument" and then "has the
-	// same length as the inputArguments list" when populated.
+	// 10000-4 §5.12.2.2, outputArguments). The inputArgumentResults are
+	// those the handler gave with InvalidArguments, else empty: the list
+	// "is empty unless the operation level result is Bad_InvalidArgument"
+	// and then "has the same length as the inputArguments list" when
+	// populated.
 	if isBad(status) {
 		outputs = nil
 	}
+	inputResults := []ua.StatusCode{}
+	if status == ua.StatusBadInvalidArgument && ar.results != nil {
+		inputResults = ar.results
+	}
 	return &ua.CallMethodResult{
 		StatusCode:                   status,
-		InputArgumentResults:         []ua.StatusCode{},
+		InputArgumentResults:         inputResults,
 		InputArgumentDiagnosticInfos: []*ua.DiagnosticInfo{},
 		OutputArguments:              outputs,
 	}
+}
+
+// argumentResultsKey is the context key of the argumentResults of a call.
+type argumentResultsKey struct{}
+
+// argumentResults are the inputArgumentResults a MethodHandler gives with
+// InvalidArguments for its n input arguments.
+type argumentResults struct {
+	n       int
+	results []ua.StatusCode
+}
+
+// InvalidArguments is the result of a MethodHandler that refuses one or
+// more of its input arguments: it returns Bad_InvalidArgument, the
+// operation level result "that one or more of the input arguments are
+// invalid", and makes results the inputArgumentResults of the call, which
+// "contain the specific status code for each invalid argument" (OPC
+// 10000-4 §5.12.2.4, Table 61). results has one StatusCode per input
+// argument, in their order ("the same length as the inputArguments list",
+// §5.12.2.2): Good for a valid argument, a code of Table 62
+// (Bad_TypeMismatch, Bad_OutOfRange, Bad_DecodingError) for an invalid one.
+// ctx is the context the handler was called with; results of another
+// length are not used, and the inputArgumentResults stay empty.
+//
+// The Call service checks the number of arguments and their built-in type
+// and ValueRank against the InputArguments Property before the handler
+// runs, with the same results; a handler names what only it can check.
+func InvalidArguments(ctx context.Context, results []ua.StatusCode) ua.StatusCode {
+	if ar, ok := ctx.Value(argumentResultsKey{}).(*argumentResults); ok && len(results) == ar.n {
+		ar.results = slices.Clone(results)
+	}
+	return ua.StatusBadInvalidArgument
+}
+
+// ArgumentStatus is the result of a MethodHandler for an error of the
+// Unpack of a generated Method contract (package uamethod): for an input
+// argument Unpack refuses, Bad_InvalidArgument with its StatusCode
+// (Bad_TypeMismatch) in the inputArgumentResults and Good for the others
+// (InvalidArguments; OPC 10000-4 §5.12.2.4, Tables 61 and 62); otherwise
+// uamethod.StatusOf(err), Bad_ArgumentsMissing and Bad_TooManyArguments
+// for the number of arguments. Unpack stops at the first argument it
+// refuses, so one argument is named; the Call service has named every one
+// of the wrong built-in type or ValueRank before the handler runs.
+func ArgumentStatus(ctx context.Context, err error) ua.StatusCode {
+	var ae *uamethod.ArgumentError
+	ar, ok := ctx.Value(argumentResultsKey{}).(*argumentResults)
+	if !errors.As(err, &ae) || ae.Output || ae.Index < 0 || !ok || ae.Index >= ar.n {
+		return uamethod.StatusOf(err)
+	}
+	results := make([]ua.StatusCode, ar.n)
+	results[ae.Index] = ae.Status
+	return InvalidArguments(ctx, results)
 }
 
 // instanceMethod returns the call of the Method of the Object when the
@@ -297,19 +358,17 @@ func declaredInputArguments(srv *Server, methodID *ua.NodeID) []*ua.Argument {
 }
 
 // variantMatchesArgument reports whether v is compatible with the declared
-// Argument DataType / ValueRank for data types in namespace 0. A subtype of
-// a built-in type (IntegerId, Duration, UtcTime, ...) takes the encoding of
-// the built-in type it derives from; BaseDataType and the abstract types
-// below it accept any value.
+// Argument DataType / ValueRank. A subtype of a built-in type (IntegerId,
+// Duration, UtcTime, ...) takes the encoding of the built-in type it
+// derives from; BaseDataType and the abstract types below it accept any
+// value. A DataType of another namespace is the built-in type of its
+// supertypes in namespace 0 (argumentBuiltinType); one the address space
+// does not know accepts any value.
 func variantMatchesArgument(srv *Server, v *ua.Variant, arg *ua.Argument) bool {
 	if arg == nil || arg.DataType == nil {
 		return true
 	}
-	// Built-in DataType NodeIDs in ns=0 use the TypeID numeric identifier.
-	if arg.DataType.Namespace() != 0 {
-		return true // cannot validate custom types here
-	}
-	want, ok := builtinTypeOf(srv, arg.DataType)
+	want, ok := argumentBuiltinType(srv, arg.DataType)
 	if !ok {
 		return true
 	}
@@ -320,6 +379,14 @@ func variantMatchesArgument(srv *Server, v *ua.Variant, arg *ua.Argument) bool {
 		// (§5.1.2, §5.1.11), and of a nullable built-in type (Table 1), and
 		// the Method takes it; for the others it is the wrong type.
 		return arg.ValueRank != -1 || nullableBuiltin(want)
+	}
+	if want == ua.TypeIDByte && v.Type() == ua.TypeIDByteString && !v.IsArray() {
+		// "A ByteString is structurally the same as a one dimensional array
+		// of Byte. A Server shall accept a ByteString if an array of Byte is
+		// expected" (OPC 10000-4 §5.12.2.4, Table 62, Bad_TypeMismatch).
+		// The ValueRanks that allow one dimension: 1, OneOrMoreDimensions
+		// (0), Any (-2) and ScalarOrOneDimension (-3).
+		return arg.ValueRank == 1 || arg.ValueRank == 0 || arg.ValueRank == -2 || arg.ValueRank == -3
 	}
 	if v.Type() != want {
 		return false
@@ -351,6 +418,29 @@ func nullableBuiltin(t ua.TypeID) bool {
 		return true
 	}
 	return true
+}
+
+// argumentBuiltinType returns the built-in type a DataType is encoded as:
+// builtinTypeOf for namespace 0, and for a DataType of another namespace
+// that of its first supertype in namespace 0, by the inverse HasSubtype
+// References of the address space. A Structure of a companion
+// specification (the ApplicationRecordDataType of the GDS) is a subtype
+// of Structure (i=22) and so an ExtensionObject: "Structured DataTypes are
+// represented in a Server address space as sub-types of the Structure
+// DataType" and "An ExtensionObject is a container for any Structure"
+// (OPC 10000-6 §5.1.8). The DataTypes of other namespaces are not cached:
+// a model can be imported later.
+func argumentBuiltinType(srv *Server, dt *ua.NodeID) (ua.TypeID, bool) {
+	for range maxTypeDepth {
+		if dt == nil || dt.Namespace() == 0 {
+			return builtinTypeOf(srv, dt)
+		}
+		if srv == nil {
+			return 0, false
+		}
+		dt = srv.superType(dt)
+	}
+	return 0, false
 }
 
 // builtinTypeOf returns the built-in type a namespace 0 DataType is encoded

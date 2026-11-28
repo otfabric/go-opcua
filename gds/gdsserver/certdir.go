@@ -19,6 +19,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/otfabric/go-opcua/gds"
+	"github.com/otfabric/go-opcua/gds/gdsmethod"
+	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uapolicy"
 )
@@ -77,8 +79,9 @@ func (g *GDS) pruneRequestsLocked(ctx context.Context) {
 	}
 }
 
-// addRequestLocked stores a new request of the application.
-func (g *GDS) addRequestLocked(ctx context.Context, req *Request) ([]*ua.Variant, ua.StatusCode) {
+// addRequestLocked stores a new request of the application and returns
+// its RequestId.
+func (g *GDS) addRequestLocked(ctx context.Context, req *Request) (*ua.NodeID, ua.StatusCode) {
 	g.pruneRequestsLocked(ctx)
 	n := 0
 	for _, r := range g.reqs {
@@ -100,7 +103,7 @@ func (g *GDS) addRequestLocked(ctx context.Context, req *Request) ([]*ua.Variant
 	}
 	g.reqs[req.ID] = req
 	g.log.Info("gds: certificate request", "application_id", req.ApplicationID, "request_id", req.ID, "state", req.State)
-	return []*ua.Variant{ua.MustVariant(g.guidNode(req.ID))}, ua.StatusOK
+	return g.guidNode(req.ID), ua.StatusOK
 }
 
 // parseCSR parses a PKCS #10 request, with the keys of every certificate
@@ -116,7 +119,7 @@ func parseCSR(der []byte) (*x509.CertificateRequest, error) {
 	return csr, nil
 }
 
-// startSigningRequest is StartSigningRequest (Part 12 §7.9.4): the
+// startSigningRequest is StartSigningRequest (OPC 10000-12 §7.9.3): the
 // CertificateAuthorityAdmin role or the application itself, over an
 // encrypted channel. The request must have a key of the certificate type
 // and carry the ApplicationUri of the application (an HTTPS certificate
@@ -125,20 +128,18 @@ func (g *GDS) startSigningRequest(ctx context.Context, c *caller, args []*ua.Var
 	if sc := c.channelCheck(true); sc != ua.StatusOK {
 		return nil, sc
 	}
-	appID, ok1 := argNodeID(args, 0)
-	group, ok2 := argNodeID(args, 1)
-	typ, ok3 := argNodeID(args, 2)
-	der, ok4 := argBytes(args, 3)
-	if !ok1 || !ok2 || !ok3 || !ok4 {
-		return nil, ua.StatusBadTypeMismatch
+	var in gdsmethod.CertificateDirectoryTypeStartSigningRequestInput
+	if err := in.Unpack(nullArgs(args, map[int]any{0: nullNodeID, 1: nullNodeID, 2: nullNodeID, 3: nullBytes})); err != nil {
+		return nil, server.ArgumentStatus(ctx, err)
 	}
+	der := in.CertificateRequest
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	gr, ct, sc := g.target(c, group, typ)
+	gr, ct, sc := g.target(c, in.CertificateGroupID, in.CertificateTypeID)
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
-	app, sc := g.authorizeAppLocked(c, g.guidOf(appID), g.isCAAdmin(c))
+	app, sc := g.authorizeAppLocked(c, g.guidOf(in.ApplicationID), g.isCAAdmin(c))
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
@@ -160,13 +161,18 @@ func (g *GDS) startSigningRequest(ctx context.Context, c *caller, args []*ua.Var
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
-	return g.addRequestLocked(ctx, &Request{
+	rid, sc := g.addRequestLocked(ctx, &Request{
 		ApplicationID:      app.ID,
 		CertificateType:    ct.id,
 		CertificateGroup:   gr.key,
 		CertificateRequest: slices.Clone(der),
 		DomainNames:        hosts,
 	})
+	if sc != ua.StatusOK {
+		return nil, sc
+	}
+	out := gdsmethod.CertificateDirectoryTypeStartSigningRequestOutput{RequestID: rid}
+	return out.Pack(), ua.StatusOK
 }
 
 // recordHosts returns the host names and IP addresses of the DiscoveryUrls
@@ -188,7 +194,7 @@ func recordHosts(rec *gds.ApplicationRecord) ([]string, ua.StatusCode) {
 	return hosts, ua.StatusOK
 }
 
-// startNewKeyPairRequest is StartNewKeyPairRequest (Part 12 §7.9.5): the
+// startNewKeyPairRequest is StartNewKeyPairRequest (OPC 10000-12 §7.9.4): the
 // CertificateAuthorityAdmin role or the application itself, over an
 // encrypted channel. The application itself may only ask for the host
 // names of its discovery URLs. The private key format is PEM (PKCS #8,
@@ -198,24 +204,19 @@ func (g *GDS) startNewKeyPairRequest(ctx context.Context, c *caller, args []*ua.
 	if sc := c.channelCheck(true); sc != ua.StatusOK {
 		return nil, sc
 	}
-	appID, ok1 := argNodeID(args, 0)
-	group, ok2 := argNodeID(args, 1)
-	typ, ok3 := argNodeID(args, 2)
-	subject, ok4 := argValue[string](args, 3)
-	domains, ok5 := argStrings(args, 4)
-	format, ok6 := argValue[string](args, 5)
-	password, ok7 := argValue[string](args, 6)
-	if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 || !ok6 || !ok7 {
-		return nil, ua.StatusBadTypeMismatch
+	var in gdsmethod.CertificateDirectoryTypeStartNewKeyPairRequestInput
+	if err := in.Unpack(nullArgs(args, map[int]any{0: nullNodeID, 1: nullNodeID, 2: nullNodeID, 3: nullString, 4: nullStrings, 5: nullString, 6: nullString})); err != nil {
+		return nil, server.ArgumentStatus(ctx, err)
 	}
+	subject, domains, format, password := in.SubjectName, in.DomainNames, in.PrivateKeyFormat, in.PrivateKeyPassword
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	gr, ct, sc := g.target(c, group, typ)
+	gr, ct, sc := g.target(c, in.CertificateGroupID, in.CertificateTypeID)
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
 	admin := g.isCAAdmin(c)
-	app, sc := g.authorizeAppLocked(c, g.guidOf(appID), admin)
+	app, sc := g.authorizeAppLocked(c, g.guidOf(in.ApplicationID), admin)
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
@@ -253,7 +254,7 @@ func (g *GDS) startNewKeyPairRequest(ctx context.Context, c *caller, args []*ua.
 			return nil, sc
 		}
 	}
-	return g.addRequestLocked(ctx, &Request{
+	rid, sc := g.addRequestLocked(ctx, &Request{
 		ApplicationID:      app.ID,
 		CertificateType:    ct.id,
 		CertificateGroup:   gr.key,
@@ -262,9 +263,14 @@ func (g *GDS) startNewKeyPairRequest(ctx context.Context, c *caller, args []*ua.
 		PrivateKeyFormat:   format,
 		PrivateKeyPassword: password,
 	})
+	if sc != ua.StatusOK {
+		return nil, sc
+	}
+	out := gdsmethod.CertificateDirectoryTypeStartNewKeyPairRequestOutput{RequestID: rid}
+	return out.Pack(), ua.StatusOK
 }
 
-// finishRequest is FinishRequest (Part 12 §7.9.6): the
+// finishRequest is FinishRequest (OPC 10000-12 §7.9.5): the
 // CertificateAuthorityAdmin role or the application itself, over an
 // encrypted channel. It issues the certificate of an approved request and
 // removes the request: Bad_NothingToDo while the request waits for
@@ -274,15 +280,14 @@ func (g *GDS) finishRequest(ctx context.Context, c *caller, args []*ua.Variant) 
 	if sc := c.channelCheck(true); sc != ua.StatusOK {
 		return nil, sc
 	}
-	appID, ok1 := argNodeID(args, 0)
-	reqID, ok2 := argNodeID(args, 1)
-	if !ok1 || !ok2 {
-		return nil, ua.StatusBadTypeMismatch
+	var in gdsmethod.CertificateDirectoryTypeFinishRequestInput
+	if err := in.Unpack(nullArgs(args, map[int]any{0: nullNodeID, 1: nullNodeID})); err != nil {
+		return nil, server.ArgumentStatus(ctx, err)
 	}
-	rid := g.guidOf(reqID)
+	rid := g.guidOf(in.RequestID)
 
 	g.mu.Lock()
-	app, sc := g.authorizeAppLocked(c, g.guidOf(appID), g.isCAAdmin(c))
+	app, sc := g.authorizeAppLocked(c, g.guidOf(in.ApplicationID), g.isCAAdmin(c))
 	if sc != ua.StatusOK {
 		g.mu.Unlock()
 		return nil, sc
@@ -337,11 +342,12 @@ func (g *GDS) finishRequest(ctx context.Context, c *caller, args []*ua.Variant) 
 	}
 	delete(g.reqs, rid)
 	g.log.Info("gds: certificate issued", "application_uri", app.Record.ApplicationURI, "request_id", rid)
-	return []*ua.Variant{
-		ua.MustVariant(certDER),
-		ua.MustVariant(keyPEM),
-		ua.MustVariant([][]byte{slices.Clone(issuer.cert.Raw)}),
-	}, ua.StatusOK
+	out := gdsmethod.CertificateDirectoryTypeFinishRequestOutput{
+		Certificate:        certDER,
+		PrivateKey:         keyPEM,
+		IssuerCertificates: [][]byte{slices.Clone(issuer.cert.Raw)},
+	}
+	return out.Pack(), ua.StatusOK
 }
 
 // newKey makes the key of a new key pair request: of the certificate type,
@@ -456,24 +462,24 @@ func (g *GDS) revokeLocked(ctx context.Context, ic *IssuedCertificate) ua.Status
 	return ua.StatusOK
 }
 
-// revokeCertificate is RevokeCertificate (Part 12 §7.9.9): the
+// revokeCertificate is RevokeCertificate (OPC 10000-12 §7.9.6): the
 // CertificateAuthorityAdmin role. The certificate must be one the GDS
 // issued to the application.
 func (g *GDS) revokeCertificate(ctx context.Context, c *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	if sc := c.channelCheck(false); sc != ua.StatusOK {
 		return nil, sc
 	}
-	appID, ok1 := argNodeID(args, 0)
-	der, ok2 := argBytes(args, 1)
-	if !ok1 || !ok2 {
-		return nil, ua.StatusBadTypeMismatch
+	var in gdsmethod.CertificateDirectoryTypeRevokeCertificateInput
+	if err := in.Unpack(nullArgs(args, map[int]any{0: nullNodeID, 1: nullBytes})); err != nil {
+		return nil, server.ArgumentStatus(ctx, err)
 	}
+	der := in.Certificate
 	if !g.isCAAdmin(c) {
 		return nil, ua.StatusBadUserAccessDenied
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	app, sc := g.authorizeAppLocked(c, g.guidOf(appID), true)
+	app, sc := g.authorizeAppLocked(c, g.guidOf(in.ApplicationID), true)
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
@@ -496,24 +502,24 @@ func (g *GDS) revokeCertificate(ctx context.Context, c *caller, args []*ua.Varia
 	return nil, ua.StatusOK
 }
 
-// getCertificateGroups is GetCertificateGroups (Part 12 §7.9.10): the
+// getCertificateGroups is GetCertificateGroups (OPC 10000-12 §7.9.7): the
 // groups of the application (see groupsOf).
-func (g *GDS) getCertificateGroups(_ context.Context, c *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	appID, ok := argNodeID(args, 0)
-	if !ok {
-		return nil, ua.StatusBadTypeMismatch
+func (g *GDS) getCertificateGroups(ctx context.Context, c *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+	var in gdsmethod.CertificateDirectoryTypeGetCertificateGroupsInput
+	if err := in.Unpack(nullArgs(args, map[int]any{0: nullNodeID})); err != nil {
+		return nil, server.ArgumentStatus(ctx, err)
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	app, sc := g.authorizeAppLocked(c, g.guidOf(appID), g.isCAAdmin(c))
+	app, sc := g.authorizeAppLocked(c, g.guidOf(in.ApplicationID), g.isCAAdmin(c))
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
-	var ids []*ua.NodeID
+	var out gdsmethod.CertificateDirectoryTypeGetCertificateGroupsOutput
 	for _, gr := range g.groupsOf(app) {
-		ids = append(ids, g.node(gr.node))
+		out.CertificateGroupIDs = append(out.CertificateGroupIDs, g.node(gr.node))
 	}
-	return []*ua.Variant{ua.MustVariant(ids)}, ua.StatusOK
+	return out.Pack(), ua.StatusOK
 }
 
 // validIssuedLocked returns the certificates of a group of the application
@@ -535,71 +541,69 @@ func (g *GDS) validIssuedLocked(app *Application, gr *group) []*IssuedCertificat
 	return out
 }
 
-// getCertificates is GetCertificates (Part 12 §7.9.11): the certificates
-// of the group the GDS issued to the application and did not revoke.
-func (g *GDS) getCertificates(_ context.Context, c *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	appID, ok1 := argNodeID(args, 0)
-	group, ok2 := argNodeID(args, 1)
-	if !ok1 || !ok2 {
-		return nil, ua.StatusBadTypeMismatch
+// getCertificates is GetCertificates (OPC 10000-12 §7.9.8): the
+// certificates of the group the GDS issued to the application and did not
+// revoke.
+func (g *GDS) getCertificates(ctx context.Context, c *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+	var in gdsmethod.CertificateDirectoryTypeGetCertificatesInput
+	if err := in.Unpack(nullArgs(args, map[int]any{0: nullNodeID, 1: nullNodeID})); err != nil {
+		return nil, server.ArgumentStatus(ctx, err)
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	app, sc := g.authorizeAppLocked(c, g.guidOf(appID), g.isCAAdmin(c))
+	app, sc := g.authorizeAppLocked(c, g.guidOf(in.ApplicationID), g.isCAAdmin(c))
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
-	gr := g.groupOf(group)
+	gr := g.groupOf(in.CertificateGroupID)
 	if gr == nil {
 		return nil, ua.StatusBadInvalidArgument
 	}
-	types := []*ua.NodeID{}
-	certs := [][]byte{}
+	out := gdsmethod.CertificateDirectoryTypeGetCertificatesOutput{CertificateTypeIDs: []*ua.NodeID{}, Certificates: [][]byte{}}
 	for _, ic := range g.validIssuedLocked(app, gr) {
-		types = append(types, ua.NewNumericNodeID(0, ic.CertificateType))
-		certs = append(certs, slices.Clone(ic.Certificate))
+		out.CertificateTypeIDs = append(out.CertificateTypeIDs, ua.NewNumericNodeID(0, ic.CertificateType))
+		out.Certificates = append(out.Certificates, slices.Clone(ic.Certificate))
 	}
-	return []*ua.Variant{ua.MustVariant(types), ua.MustVariant(certs)}, ua.StatusOK
+	return out.Pack(), ua.StatusOK
 }
 
-// getTrustList is GetTrustList (Part 12 §7.9.12): the TrustList object of
-// the group.
-func (g *GDS) getTrustList(_ context.Context, c *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	appID, ok1 := argNodeID(args, 0)
-	group, ok2 := argNodeID(args, 1)
-	if !ok1 || !ok2 {
-		return nil, ua.StatusBadTypeMismatch
+// getTrustList is GetTrustList (OPC 10000-12 §7.9.9): the TrustList object
+// of the group.
+func (g *GDS) getTrustList(ctx context.Context, c *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+	var in gdsmethod.CertificateDirectoryTypeGetTrustListInput
+	if err := in.Unpack(nullArgs(args, map[int]any{0: nullNodeID, 1: nullNodeID})); err != nil {
+		return nil, server.ArgumentStatus(ctx, err)
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if _, sc := g.authorizeAppLocked(c, g.guidOf(appID), g.isCAAdmin(c)); sc != ua.StatusOK {
+	if _, sc := g.authorizeAppLocked(c, g.guidOf(in.ApplicationID), g.isCAAdmin(c)); sc != ua.StatusOK {
 		return nil, sc
 	}
-	gr := g.groupOf(group)
+	gr := g.groupOf(in.CertificateGroupID)
 	if gr == nil {
 		return nil, ua.StatusBadInvalidArgument
 	}
-	return []*ua.Variant{ua.MustVariant(g.node(gr.trustNode))}, ua.StatusOK
+	out := gdsmethod.CertificateDirectoryTypeGetTrustListOutput{TrustListID: g.node(gr.trustNode)}
+	return out.Pack(), ua.StatusOK
 }
 
-// getCertificateStatus is GetCertificateStatus (Part 12 §7.9.13): true
+// getCertificateStatus is GetCertificateStatus (OPC 10000-12 §7.9.10): true
 // when the application should ask for a new certificate of the type (of
 // any type of the group for a null type): it has none, or the one it has
 // passed two thirds of its validity or is of a CA the GDS no longer uses.
-func (g *GDS) getCertificateStatus(_ context.Context, c *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	appID, ok1 := argNodeID(args, 0)
-	group, ok2 := argNodeID(args, 1)
-	typ, ok3 := argNodeID(args, 2)
-	if !ok1 || !ok2 || !ok3 {
-		return nil, ua.StatusBadTypeMismatch
+func (g *GDS) getCertificateStatus(ctx context.Context, c *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+	var in gdsmethod.CertificateDirectoryTypeGetCertificateStatusInput
+	if err := in.Unpack(nullArgs(args, map[int]any{0: nullNodeID, 1: nullNodeID, 2: nullNodeID})); err != nil {
+		return nil, server.ArgumentStatus(ctx, err)
 	}
+	typ := in.CertificateTypeID
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	app, sc := g.authorizeAppLocked(c, g.guidOf(appID), g.isCAAdmin(c))
+	app, sc := g.authorizeAppLocked(c, g.guidOf(in.ApplicationID), g.isCAAdmin(c))
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
-	gr := g.groupOf(group)
+	gr := g.groupOf(in.CertificateGroupID)
 	if gr == nil {
 		return nil, ua.StatusBadInvalidArgument
 	}
@@ -630,25 +634,27 @@ func (g *GDS) getCertificateStatus(_ context.Context, c *caller, args []*ua.Vari
 			update = true
 		}
 	}
-	return []*ua.Variant{ua.MustVariant(update)}, ua.StatusOK
+	out := gdsmethod.CertificateDirectoryTypeGetCertificateStatusOutput{UpdateRequired: update}
+	return out.Pack(), ua.StatusOK
 }
 
-// checkRevocationStatus is CheckRevocationStatus (Part 12 §7.9.14): any
+// checkRevocationStatus is CheckRevocationStatus (OPC 10000-12 §7.9.11): any
 // client over a signed channel. The status is that of the certificate with
 // the CAs of the GDS; ValidityTime is when the answer has to be checked
 // again (the NextUpdate of the CRL).
-func (g *GDS) checkRevocationStatus(_ context.Context, c *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+func (g *GDS) checkRevocationStatus(ctx context.Context, c *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	if sc := c.channelCheck(false); sc != ua.StatusOK {
 		return nil, sc
 	}
-	der, ok := argBytes(args, 0)
-	if !ok {
-		return nil, ua.StatusBadTypeMismatch
+	var in gdsmethod.CertificateDirectoryTypeCheckRevocationStatusInput
+	if err := in.Unpack(nullArgs(args, map[int]any{0: nullBytes})); err != nil {
+		return nil, server.ArgumentStatus(ctx, err)
 	}
 	out := func(sc ua.StatusCode, t time.Time) []*ua.Variant {
-		return []*ua.Variant{ua.MustVariant(sc), ua.MustVariant(t)}
+		o := gdsmethod.CertificateDirectoryTypeCheckRevocationStatusOutput{CertificateStatus: sc, ValidityTime: t}
+		return o.Pack()
 	}
-	cert, err := uapolicy.ParseCertificate(der)
+	cert, err := uapolicy.ParseCertificate(in.Certificate)
 	if err != nil {
 		return out(ua.StatusBadCertificateInvalid, time.Time{}), ua.StatusOK
 	}
