@@ -23,11 +23,20 @@
 // Methods of the server and of packages gds, pubsub/remote, pubsub/sks
 // and uafx/fxcm use them too; those of PubSubKeyPushTargetType and
 // PubSubKeyPushTargetFolderType (§8.6, §8.7) are contracts only.
+//
+// The contracts of Methods of another namespace are generated into a
+// package of that namespace (gds/gdsmethod for the GDS DirectoryType and
+// CertificateDirectoryType, OPC 10000-12 §6.5 and §7.9) with [NewMethod],
+// [Method.PackArguments] and [Method.UnpackArguments]; a DataType of that
+// namespace is named by its namespace URI ([Argument]), and
+// [Method.ArgumentsIn] gives the Argument structures with the namespace
+// index of a server.
 package uamethod
 
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -64,10 +73,54 @@ type Method struct {
 // value is encoded as (Part 6 §5.1.2).
 type argument struct {
 	name        string
-	dataType    uint32 // in namespace 0
+	ns          string // the namespace URI of the DataType, "" for namespace 0
+	dataType    uint32
 	valueRank   int32
 	builtin     ua.TypeID // 0: any (BaseDataType)
 	description string
+}
+
+// Argument is a declared argument of a contract that NewMethod makes: the
+// Argument DataType of Part 3 §8.6, with the built-in type its values are
+// encoded as (Part 6 §5.1.2).
+type Argument struct {
+	Name string
+	// DataTypeNamespace is the URI of the namespace of the DataType, ""
+	// for namespace 0; it is "" or the Namespace of the Method. DataType is
+	// the numeric identifier of the DataType in it.
+	DataTypeNamespace string
+	DataType          uint32
+	// ValueRank is that of Part 3 §5.6.2: -1 a scalar, 1 an array of one
+	// dimension, and so on.
+	ValueRank int32
+	// BuiltinType is the built-in type of the values (a subtype of a
+	// built-in type is encoded as it, an Enumeration as an Int32 and a
+	// Structure as an ExtensionObject); 0 takes any built-in type
+	// (BaseDataType).
+	BuiltinType ua.TypeID
+	Description string
+}
+
+// NewMethod returns the contract m with the input arguments in and the
+// output arguments out, in the order of their declaration. The Methods of
+// namespace 0 are in this package; NewMethod makes those of other models:
+// cmd/methods generates the contracts of the GDS namespace of OPC 10000-12
+// with it (package gds/gdsmethod), whose Input and Output types pack and
+// unpack their fields with PackArguments and UnpackArguments.
+func NewMethod(m Method, in, out []Argument) *Method {
+	m.in, m.out = declare(in), declare(out)
+	return &m
+}
+
+func declare(as []Argument) []argument {
+	var out []argument
+	for _, a := range as {
+		out = append(out, argument{
+			name: a.Name, ns: a.DataTypeNamespace, dataType: a.DataType, valueRank: a.ValueRank,
+			builtin: a.BuiltinType, description: a.Description,
+		})
+	}
+	return out
 }
 
 // The ValueRanks of Part 3 §5.6.2.
@@ -95,22 +148,36 @@ func (m *Method) ObjectTypeNodeID(ns uint16) *ua.NodeID {
 
 // InputArguments returns the value of the InputArguments Property of the
 // declaration, nil when the Method has no input arguments. The slice and
-// the Arguments are new on each call.
-func (m *Method) InputArguments() []*ua.Argument { return arguments(m.in) }
+// the Arguments are new on each call. A DataType of the namespace of a
+// Method outside namespace 0 has the namespace index 0 here, as NodeID(0)
+// has: ArgumentsIn gives it the index of a server.
+func (m *Method) InputArguments() []*ua.Argument { return arguments(m.in, 0) }
 
 // OutputArguments returns the value of the OutputArguments Property of
 // the declaration, nil when the Method has no output arguments.
-func (m *Method) OutputArguments() []*ua.Argument { return arguments(m.out) }
+func (m *Method) OutputArguments() []*ua.Argument { return arguments(m.out, 0) }
 
-func arguments(as []argument) []*ua.Argument {
+// ArgumentsIn returns the values of the InputArguments and
+// OutputArguments Properties, as InputArguments and OutputArguments do,
+// with the namespace index ns for the DataTypes outside namespace 0 (those
+// of Namespace).
+func (m *Method) ArgumentsIn(ns uint16) (in, out []*ua.Argument) {
+	return arguments(m.in, ns), arguments(m.out, ns)
+}
+
+func arguments(as []argument, ns uint16) []*ua.Argument {
 	if len(as) == 0 {
 		return nil
 	}
 	out := make([]*ua.Argument, len(as))
 	for i, a := range as {
+		dtns := uint16(0)
+		if a.ns != "" {
+			dtns = ns
+		}
 		out[i] = &ua.Argument{
 			Name:            a.name,
-			DataType:        ua.NewNumericNodeID(0, a.dataType),
+			DataType:        ua.NewNumericNodeID(dtns, a.dataType),
 			ValueRank:       a.valueRank,
 			ArrayDimensions: []uint32{},
 			Description:     ua.NewLocalizedText(a.description),
@@ -190,18 +257,26 @@ func (m *Method) argErr(output bool, i int, sc ua.StatusCode, detail string) *Ar
 // count checks the number of arguments: "The size and order of this list
 // matches the size and order of the input arguments defined by the input
 // InputArguments Property of the Method" (Part 4 §5.12.2.2 in 1.05.06).
-func (m *Method) count(output bool, args []*ua.Variant) error {
-	want := len(m.in)
-	if output {
-		want = len(m.out)
-	}
+func (m *Method) count(output bool, args []*ua.Variant) error { return m.countOf(output, len(args)) }
+
+// countOf checks a number n of arguments.
+func (m *Method) countOf(output bool, n int) error {
+	want := len(m.declared(output))
 	switch {
-	case len(args) < want:
-		return m.argErr(output, -1, ua.StatusBadArgumentsMissing, fmt.Sprintf("%d arguments, want %d", len(args), want))
-	case len(args) > want:
-		return m.argErr(output, -1, ua.StatusBadTooManyArguments, fmt.Sprintf("%d arguments, want %d", len(args), want))
+	case n < want:
+		return m.argErr(output, -1, ua.StatusBadArgumentsMissing, fmt.Sprintf("%d arguments, want %d", n, want))
+	case n > want:
+		return m.argErr(output, -1, ua.StatusBadTooManyArguments, fmt.Sprintf("%d arguments, want %d", n, want))
 	}
 	return nil
+}
+
+// declared returns the input or the output arguments.
+func (m *Method) declared(output bool) []argument {
+	if output {
+		return m.out
+	}
+	return m.in
 }
 
 // typeName is the name of a built-in type: "Uint32" for ua.TypeIDUint32.
@@ -210,11 +285,7 @@ func typeName(t ua.TypeID) string { return strings.TrimPrefix(t.String(), "TypeI
 // shape checks the built-in type and the ValueRank of argument i. A nil
 // Variant is the null Variant.
 func (m *Method) shape(output bool, args []*ua.Variant, i int) error {
-	as := m.in
-	if output {
-		as = m.out
-	}
-	a := as[i]
+	a := m.declared(output)[i]
 	v := args[i]
 	typ, array, dims := ua.TypeIDNull, false, 0
 	if v != nil {
@@ -243,97 +314,265 @@ func (m *Method) shape(output bool, args []*ua.Variant, i int) error {
 	return nil
 }
 
-// scalar returns argument i of a scalar built-in type T.
-func scalar[T any](m *Method, output bool, args []*ua.Variant, i int) (T, error) {
-	var zero T
+// The Go types the helpers tell apart.
+var (
+	variantType = reflect.TypeFor[*ua.Variant]()
+	objectType  = reflect.TypeFor[*ua.ExtensionObject]()
+)
+
+// isStructure reports whether t is a pointer to a structure other than
+// ua.ExtensionObject: the Go type of the body of an ExtensionObject.
+func isStructure(t reflect.Type) bool {
+	return t.Kind() == reflect.Pointer && t != objectType && t.Elem().Kind() == reflect.Struct
+}
+
+// isStructures reports whether t is a slice of pointers to structures.
+func isStructures(t reflect.Type) bool { return t.Kind() == reflect.Slice && isStructure(t.Elem()) }
+
+// value returns argument i as a value of the Go type t, after the checks
+// of shape: the Variant itself for *ua.Variant (BaseDataType, or a
+// ValueRank a Go type does not express); for an argument of a structure
+// DataType and a pointer to a structure (or a slice of them), the body of
+// the ExtensionObject (Part 6 §5.2.2.15), nil for a null ExtensionObject;
+// else the value of the Variant, which must be of the type t. A null array
+// (Part 6 §5.2.5: length -1) decodes as a nil slice of its type.
+func (m *Method) value(output bool, args []*ua.Variant, i int, t reflect.Type) (reflect.Value, error) {
 	if err := m.shape(output, args, i); err != nil {
+		return reflect.Value{}, err
+	}
+	structure := m.declared(output)[i].builtin == ua.TypeIDExtensionObject
+	switch {
+	case t == variantType:
+		return reflect.ValueOf(args[i]), nil
+	case structure && isStructure(t):
+		eo, ok := args[i].Value().(*ua.ExtensionObject)
+		if !ok {
+			return reflect.Value{}, m.mismatch(output, args, i, objectType)
+		}
+		return m.body(output, i, eo, t, "")
+	case structure && isStructures(t):
+		eos, ok := args[i].Value().([]*ua.ExtensionObject)
+		if !ok {
+			return reflect.Value{}, m.mismatch(output, args, i, reflect.TypeFor[[]*ua.ExtensionObject]())
+		}
+		if eos == nil {
+			return reflect.Zero(t), nil
+		}
+		out := reflect.MakeSlice(t, len(eos), len(eos))
+		for j, eo := range eos {
+			x, err := m.body(output, i, eo, t.Elem(), fmt.Sprintf("element %d: ", j))
+			if err != nil {
+				return reflect.Value{}, err
+			}
+			out.Index(j).Set(x)
+		}
+		return out, nil
+	}
+	x := args[i].Value()
+	if x == nil || reflect.TypeOf(x) != t {
+		return reflect.Value{}, m.mismatch(output, args, i, t)
+	}
+	return reflect.ValueOf(x), nil
+}
+
+// mismatch is the error of argument i whose value is not of the Go type t.
+func (m *Method) mismatch(output bool, args []*ua.Variant, i int, t reflect.Type) error {
+	return m.argErr(output, i, ua.StatusBadTypeMismatch, fmt.Sprintf("a value of %T, want %s", args[i].Value(), t))
+}
+
+// body returns the body of the ExtensionObject eo of argument i, which
+// must be of the Go type t; nil for a null ExtensionObject.
+func (m *Method) body(output bool, i int, eo *ua.ExtensionObject, t reflect.Type, where string) (reflect.Value, error) {
+	if eo == nil || eo.Value == nil {
+		return reflect.Zero(t), nil
+	}
+	if reflect.TypeOf(eo.Value) != t {
+		return reflect.Value{}, m.argErr(output, i, ua.StatusBadTypeMismatch, fmt.Sprintf("%san ExtensionObject of %T, want %s", where, eo.Value, t))
+	}
+	return reflect.ValueOf(eo.Value), nil
+}
+
+// get returns argument i as a T (see value).
+func get[T any](m *Method, output bool, args []*ua.Variant, i int) (T, error) {
+	var zero T
+	v, err := m.value(output, args, i, reflect.TypeFor[T]())
+	if err != nil {
 		return zero, err
 	}
-	x, ok := args[i].Value().(T)
-	if !ok {
-		return zero, m.argErr(output, i, ua.StatusBadTypeMismatch, fmt.Sprintf("a value of %T, want %T", args[i].Value(), zero))
-	}
-	return x, nil
+	return v.Interface().(T), nil
+}
+
+// scalar returns argument i of a scalar built-in type T.
+func scalar[T any](m *Method, output bool, args []*ua.Variant, i int) (T, error) {
+	return get[T](m, output, args, i)
 }
 
 // pointer returns argument i of a scalar built-in type that is a pointer
 // in Go (NodeId, LocalizedText, ...).
 func pointer[T any](m *Method, output bool, args []*ua.Variant, i int) (*T, error) {
-	return scalar[*T](m, output, args, i)
+	return get[*T](m, output, args, i)
 }
 
 // array returns argument i of a one-dimensional array of built-in type T.
 // A null array (Part 6 §5.2.5: length -1) is nil.
 func array[T any](m *Method, output bool, args []*ua.Variant, i int) ([]T, error) {
-	if err := m.shape(output, args, i); err != nil {
-		return nil, err
-	}
-	// A null array decodes as a nil slice of its type.
-	if x, ok := args[i].Value().([]T); ok {
-		return x, nil
-	}
-	return nil, m.argErr(output, i, ua.StatusBadTypeMismatch, fmt.Sprintf("a value of %T, want %T", args[i].Value(), []T(nil)))
+	return get[[]T](m, output, args, i)
 }
 
 // variant returns argument i as it is: BaseDataType, or a ValueRank a Go
 // type does not express.
 func variant(m *Method, output bool, args []*ua.Variant, i int) (*ua.Variant, error) {
-	if err := m.shape(output, args, i); err != nil {
-		return nil, err
-	}
-	return args[i], nil
+	return get[*ua.Variant](m, output, args, i)
 }
 
 // structure returns argument i of a structure DataType: an ExtensionObject
 // whose body is a *T (Part 6 §5.2.2.15). A null ExtensionObject is nil.
 func structure[T any](m *Method, output bool, args []*ua.Variant, i int) (*T, error) {
-	eo, err := pointer[ua.ExtensionObject](m, output, args, i)
-	if err != nil || eo == nil || eo.Value == nil {
-		return nil, err
-	}
-	x, ok := eo.Value.(*T)
-	if !ok {
-		return nil, m.argErr(output, i, ua.StatusBadTypeMismatch, fmt.Sprintf("an ExtensionObject of %T, want %T", eo.Value, x))
-	}
-	return x, nil
+	return get[*T](m, output, args, i)
 }
 
 // structures returns argument i of a one-dimensional array of a structure
 // DataType; a null element is nil.
 func structures[T any](m *Method, output bool, args []*ua.Variant, i int) ([]*T, error) {
-	eos, err := array[*ua.ExtensionObject](m, output, args, i)
-	if err != nil || eos == nil {
-		return nil, err
-	}
-	out := make([]*T, len(eos))
-	for j, eo := range eos {
-		if eo == nil || eo.Value == nil {
-			continue
-		}
-		x, ok := eo.Value.(*T)
-		if !ok {
-			return nil, m.argErr(output, i, ua.StatusBadTypeMismatch, fmt.Sprintf("element %d: an ExtensionObject of %T, want %T", j, eo.Value, x))
-		}
-		out[j] = x
-	}
-	return out, nil
+	return get[[]*T](m, output, args, i)
 }
 
 // packStructures returns the Variant of an array of structures; a nil
 // element is the null ExtensionObject.
-func packStructures[T any](xs []*T) *ua.Variant {
-	if xs == nil {
+func packStructures[T any](xs []*T) *ua.Variant { return packBodies(reflect.ValueOf(xs)) }
+
+// packBodies returns the Variant of a slice of pointers to structures:
+// the ExtensionObjects whose bodies they are, the null ExtensionObject for
+// a nil one; a nil slice is the null array.
+func packBodies(xs reflect.Value) *ua.Variant {
+	if xs.IsNil() {
 		return ua.MustVariant([]*ua.ExtensionObject(nil))
 	}
-	eos := make([]*ua.ExtensionObject, len(xs))
-	for i, x := range xs {
-		if x == nil {
+	eos := make([]*ua.ExtensionObject, xs.Len())
+	for i := range eos {
+		if x := xs.Index(i); x.IsNil() {
 			eos[i] = ua.NewExtensionObject(nil)
 		} else {
-			eos[i] = ua.NewExtensionObject(x)
+			eos[i] = ua.NewExtensionObject(x.Interface())
 		}
 	}
 	return ua.MustVariant(eos)
+}
+
+// UnpackArguments sets the variables that dst points to from the input
+// arguments args of a call (the output arguments if output), with the
+// checks of the Unpack of a generated contract: the number of arguments,
+// then the built-in type and the ValueRank of each, then the Go type of
+// its value. dst has a pointer per declared argument, in their order, to a
+// variable of the Go type package ua decodes the built-in type as (string,
+// uint32, time.Time, []byte, *ua.NodeID, ua.StatusCode, []string, ...).
+// A *ua.Variant takes the Variant as it is. For an argument of a Structure
+// DataType a pointer to its Go type (a slice of them for an array) takes
+// the body of the ExtensionObject, nil for a null ExtensionObject, and a
+// *ua.ExtensionObject the ExtensionObject itself. An error of the
+// arguments is an *ArgumentError, and the variables are unchanged then;
+// dst of another length, or with an element that is not a non-nil
+// pointer, is an error that is not.
+func (m *Method) UnpackArguments(output bool, args []*ua.Variant, dst ...any) error {
+	if err := m.variables(output, dst); err != nil {
+		return err
+	}
+	if err := m.count(output, args); err != nil {
+		return err
+	}
+	vs := make([]reflect.Value, len(dst))
+	for i, d := range dst {
+		v, err := m.value(output, args, i, reflect.TypeOf(d).Elem())
+		if err != nil {
+			return err
+		}
+		vs[i] = v
+	}
+	for i, d := range dst {
+		reflect.ValueOf(d).Elem().Set(vs[i])
+	}
+	return nil
+}
+
+// variables checks the variables of UnpackArguments.
+func (m *Method) variables(output bool, dst []any) error {
+	if n := len(m.declared(output)); len(dst) != n {
+		return fmt.Errorf("uamethod: %s: %d variables for %d arguments", m, len(dst), n)
+	}
+	for i, d := range dst {
+		if v := reflect.ValueOf(d); v.Kind() != reflect.Pointer || v.IsNil() {
+			return fmt.Errorf("uamethod: %s: variable %d is a %T, not a pointer", m, i, d)
+		}
+	}
+	return nil
+}
+
+// PackArguments returns the input arguments (the output arguments if
+// output) with the values, one per declared argument in their order, as
+// the Pack of a generated contract makes them: a value of the Go type of
+// its built-in type (see UnpackArguments) is its Variant; a nil *ua.NodeID
+// is the null NodeId (Part 3 §8.2.4), in an array too, a nil
+// *ua.LocalizedText the null LocalizedText and a nil *ua.ExtensionObject
+// the null ExtensionObject. For an argument of a Structure DataType a
+// pointer to a structure (or a slice of them) is the ExtensionObject whose
+// body it is, the null ExtensionObject for a nil one. A *ua.Variant is
+// that Variant, and nil or a nil *ua.Variant the null Variant. An error is
+// an *ArgumentError: for the number of values (Bad_ArgumentsMissing,
+// Bad_TooManyArguments), or for a value that has no Variant or whose
+// Variant is not of the declared built-in type and ValueRank
+// (Bad_TypeMismatch).
+func (m *Method) PackArguments(output bool, values ...any) ([]*ua.Variant, error) {
+	if err := m.countOf(output, len(values)); err != nil {
+		return nil, err
+	}
+	out := make([]*ua.Variant, len(values))
+	for i, x := range values {
+		v, err := m.pack(output, i, x)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = v
+	}
+	for i, v := range out {
+		if v.Type() == ua.TypeIDNull {
+			continue
+		}
+		if err := m.shape(output, out, i); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// pack returns the Variant of the value x of argument i.
+func (m *Method) pack(output bool, i int, x any) (*ua.Variant, error) {
+	switch v := x.(type) {
+	case nil:
+		return &ua.Variant{}, nil
+	case *ua.Variant:
+		return orNull(v), nil
+	case *ua.NodeID:
+		x = nodeID(v)
+	case []*ua.NodeID:
+		x = nodeIDs(v)
+	case *ua.LocalizedText:
+		x = localizedText(v)
+	case *ua.ExtensionObject:
+		x = orNullObject(v)
+	}
+	if t := reflect.TypeOf(x); m.declared(output)[i].builtin == ua.TypeIDExtensionObject {
+		switch {
+		case isStructure(t):
+			return ua.MustVariant(ua.NewExtensionObject(x)), nil
+		case isStructures(t):
+			return packBodies(reflect.ValueOf(x)), nil
+		}
+	}
+	v, err := ua.NewVariant(x)
+	if err != nil {
+		return nil, m.argErr(output, i, ua.StatusBadTypeMismatch, fmt.Sprintf("a value of %T: %v", x, err))
+	}
+	return v, nil
 }
 
 // orNull returns v, or the null Variant for nil.

@@ -10,7 +10,6 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx/fxstore"
 )
@@ -170,9 +169,10 @@ type stored struct {
 
 // decodeState decodes the records of the domain. A store without records
 // holds no configuration (nil). Records without the root record, a record
-// the root does not name or a name without its record, a record under a
-// key that is not its name's, and a configuration that is not valid
-// (pubsub.Validate) are corrupt.
+// the root does not name or a name without its record, and a record under a
+// key that is not its name's are corrupt. Whether the configuration is valid
+// (pubsub.Validate) is for the server that restores it: one that an earlier
+// version accepted is not corrupt, and can be loaded and corrected.
 func decodeState(state map[string][]byte) (*stored, error) {
 	if len(state) == 0 {
 		return nil, nil
@@ -217,9 +217,6 @@ func decodeState(state map[string][]byte) (*stored, error) {
 				return nil, corrupt("the record %q is not in the root record", k)
 			}
 		}
-	}
-	if err := pubsub.Validate(st.config()); err != nil {
-		return nil, corrupt("the stored configuration: %v", err)
 	}
 	return st, nil
 }

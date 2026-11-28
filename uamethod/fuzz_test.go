@@ -35,3 +35,39 @@ func FuzzUnpack(f *testing.F) {
 		}
 	})
 }
+
+// FuzzUnpackArguments: UnpackArguments of a contract that NewMethod made
+// checks the arguments of a peer without panicking, and what it accepts
+// PackArguments packs to arguments it accepts again.
+func FuzzUnpackArguments(f *testing.F) {
+	for _, x := range []*modelArgs{{Name: "n"}, {Ranges: []*ua.Range{{Low: 1}, nil}, Nodes: []*ua.NodeID{nil}}} {
+		vs, err := modelMethod.PackArguments(false, x.values()...)
+		if err != nil {
+			f.Fatal(err)
+		}
+		b, err := ua.Encode(vs)
+		if err != nil {
+			f.Fatal(err)
+		}
+		f.Add(b)
+	}
+	f.Add([]byte{})
+	f.Fuzz(func(t *testing.T, b []byte) {
+		var vs []*ua.Variant
+		if _, err := ua.Decode(b, &vs); err != nil {
+			return
+		}
+		var x modelArgs
+		if modelMethod.UnpackArguments(false, vs, x.ptrs()...) != nil {
+			return
+		}
+		again, err := modelMethod.PackArguments(false, x.values()...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var y modelArgs
+		if err := modelMethod.UnpackArguments(false, again, y.ptrs()...); err != nil {
+			t.Fatal(err)
+		}
+	})
+}

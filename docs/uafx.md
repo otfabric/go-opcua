@@ -237,7 +237,7 @@ EstablishConnections runs the commands of its CommandMask in the order of
 | EstablishControlCmd | See [ControlGroups](#controlgroups) |
 | SetConfigurationDataCmd | Writes the ConfigurationData Variables with the rights of the caller (`server.WriteValue`) |
 | ReassignControlCmd | See [ControlGroups](#controlgroups) |
-| SetCommunicationConfigurationCmd | Applies the PubSub configuration as CloseAndUpdate does (Part 14 §9.1.3.7.6) and links each endpoint to its DataSetReader and DataSetWriter, after checking that they exist and that their DataSets carry the Variables of the endpoint |
+| SetCommunicationConfigurationCmd | Applies the PubSub configuration as CloseAndUpdate does (Part 14 §9.1.3.7.6) and links each endpoint to its DataSetReader and DataSetWriter, after checking that they exist, that their DataSets carry the Variables of the endpoint and that the PublisherCapabilities allow the QoS of its WriterGroup ([Publisher QoS](#publisher-qos)) |
 | EnableCommunicationCmd | Enables the DataSetReaders and DataSetWriters of the endpoints and their groups and connections |
 
 The PubSub commands and the writes run with the session of the caller, as
@@ -297,6 +297,69 @@ RelatedEndpoint, so that the caller can see the endpoint and close it
 again. A reader or writer that is disabled already, or gone, is not a
 failure, and a removal that succeeds after a failed disable stops the
 component as well.
+
+### Publisher QoS
+
+QoS *delivery* is not implemented: communication is best effort only. What
+is implemented is the *validation of the configuration*, for the publisher
+side only; the QoS of a subscribing endpoint (the DataSetReader) is ignored,
+so the validation is not complete (the next slice of docs/roadmap.md).
+
+For UDP-UADP the QoS of a publishing endpoint is the `QosCategory` and
+`DatagramQos` of the `DatagramWriterGroupTransport2DataType` of the
+WriterGroup its DataSetWriterRef names (Part 81 E.6.2; OPC 10000-14
+§6.4.1.3.5, §6.4.1.3.6). Whether a QoS is well-formed and whether it can be
+provided is decided by the PubSub runtime
+([docs/pubsub.md](pubsub.md#datagram-qos)): it provides best effort and
+refuses everything else. UAFX adds the capabilities to it and has no QoS
+policy of its own. Both have the same result: "If communication configuration
+exceeds capabilities (PublisherCapabilities, SubscriberCapabilities or
+ComponentCapabilities) of the AutomationComponent, FunctionalEntities,
+InputData or OutputData, or if communication configuration cannot be applied,
+Bad_ConfigurationError shall be set in the Result field of the result
+structure" (§6.2.4.3.9.2). The call is aborted (§6.2.4.3.11): the endpoints
+and the PubSub components of the call are removed, what was established
+before is not touched, and the ids the call reserved stay reserved and the
+ConfigurationData it wrote stays written (Table 21).
+
+SetCommunicationConfigurationCmd checks the capabilities before it applies
+the configuration. The SupportedQos (`PublisherQosDataType[]`, §6.2.7, §10.40)
+of these PublisherCapabilities apply:
+
+- of the AutomationComponent (§6.2.2);
+- of the FunctionalEntity of the endpoint and of the FunctionalEntities it
+  is a SubFunctionalEntity of (§6.4.2);
+- of a SubFunctionalEntity, and of the OutputData of the FunctionalEntity
+  or a SubFunctionalEntity, when the endpoint publishes Variables of that
+  OutputData (§6.4.2, §6.4.5).
+
+| SupportedQos | Meaning |
+|---|---|
+| No PublisherCapabilities Object, or no SupportedQos Variable | No restriction ("If this capability is not present, it indicates that no restrictions are defined by this instance", §6.2.7) |
+| A null value or an empty array, which are the same (Part 6 §5.1.11) | No QoS is supported: only best effort |
+| An array of well-formed entries | The QoS of one of them |
+| Anything else: a StatusCode that is not Good, no value, another type, an element that is null, does not decode or breaks §10.40 or Part 14 Table 118, also beside valid ones | Cannot be read: only best effort. It is never taken for a missing capability |
+
+Library interpretations, as Part 81 defines no matching: an empty
+`QosCategory` ("QoS is not configured via PubSubConfiguration", §10.40) needs
+no capability; an entry allows the QoS when its QosCategory is the same (the
+comparison of [docs/pubsub.md](pubsub.md#datagram-qos)) and it has each
+element of the DatagramQos, by concrete type and PriorityLabel (as they are);
+an element of a type the library does not know is in no entry; an entry may
+have further elements. The meaning of a null, empty or unreadable value is a
+library interpretation too.
+
+A persistent endpoint of a store of v1.42, which accepted a priority QoS and
+sent best effort, is not restored by v1.43.0: the server starts, the other
+endpoints are restored, and its record is quarantined
+([Persistence](#persistence)) as retryable, with the connection, the group
+and the field in the Reason, and unchanged. `RetryRestore` fails with the
+same reason. To recover, before the upgrade close the Connection with Remove
+and establish it without the QoS, or after it `Discard` the quarantined
+record (the only copy of it; back up the store first) and establish the
+Connection again. Until then the record reserves its name and PubSub ids. The
+check to run before an upgrade is in
+[docs/pubsub.md](pubsub.md#before-an-upgrade).
 
 ### Status, health and cleanup
 
@@ -2087,6 +2150,12 @@ The test address space is `internal/testutil/fxtest`.
   ConnectionManager does not log the changes of state of the Connections
   it monitors (§6.8.2 "should"), and the AdditionalData of the record of a
   call are its ServerAddress and CommandMask, not its structures.
+- QoS ([Publisher QoS](#publisher-qos)): delivery is best effort only. The
+  configuration is validated on the publisher side only: a WriterGroup QoS
+  outside the SupportedQos of the PublisherCapabilities is refused, and so is
+  any QoS the PubSub runtime cannot provide, which is all but best effort.
+  The QoS of a DataSetReader is ignored, by the runtime and against the
+  SubscriberCapabilities.
 - The CleanupTimeout and the Status are checked every `Interval`, so they
   lag by up to one Interval.
 - No offline engineering descriptors (Part 83), no networking or time

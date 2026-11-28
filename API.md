@@ -1773,6 +1773,8 @@ type MethodHandler func(ctx context.Context, objectID, methodID *ua.NodeID, args
 
 func (s *Server) RegisterMethod(objectID, methodID *ua.NodeID, handler MethodHandler)
 func (n *Node) SetMethodArguments(in, out []*ua.Argument) error
+func InvalidArguments(ctx context.Context, results []ua.StatusCode) ua.StatusCode // Bad_InvalidArgument with these inputArgumentResults
+func ArgumentStatus(ctx context.Context, err error) ua.StatusCode                  // the same for an error of a contract's Unpack
 ```
 
 `SetMethodArguments` adds (or replaces) the InputArguments and
@@ -1786,6 +1788,13 @@ InputArguments; `Client.MethodArguments` reads both. Errors:
 `Bad_NodeClassInvalid` for a node that is not a Method,
 `Bad_NodeIdUnknown` for one in no namespace, `Bad_InvalidArgument` for a nil
 argument.
+
+The check takes a DataType of another namespace as the built-in type of its
+supertypes in namespace 0 (a Structure is an ExtensionObject). A handler
+returns `InvalidArguments(ctx, results)` for the arguments it refuses
+itself: `Bad_InvalidArgument`, and `results` (one StatusCode per input
+argument, Good for the valid ones) become the inputArgumentResults (OPC
+10000-4 §5.12.2.4, Tables 61 and 62).
 
 #### Custom service handlers
 
@@ -3288,6 +3297,35 @@ type FileTypeReadOutput struct { Data []byte }
 func (x *FileTypeReadInput) Pack() []*ua.Variant
 func (x *FileTypeReadInput) Unpack(args []*ua.Variant) error // count, built-in type, ValueRank
 func CallFileTypeRead(ctx context.Context, c Caller, obj, method *ua.NodeID, in *FileTypeReadInput) (*FileTypeReadOutput, error)
+```
+
+The contracts of Methods of another namespace are generated into a package
+of that namespace with `NewMethod`; a DataType of that namespace is named by
+its namespace URI (a Structure is an `*ua.ExtensionObject`):
+
+```go
+type Argument struct {
+    Name, DataTypeNamespace string // "": namespace 0
+    DataType                uint32
+    ValueRank               int32
+    BuiltinType             ua.TypeID
+    Description             string
+}
+func NewMethod(m Method, in, out []Argument) *Method
+func (m *Method) ArgumentsIn(ns uint16) (in, out []*ua.Argument)        // with the namespace index of the server
+func (m *Method) PackArguments(output bool, values ...any) ([]*ua.Variant, error)
+func (m *Method) UnpackArguments(output bool, args []*ua.Variant, dst ...any) error // dst: pointers
+```
+
+Package `gds/gdsmethod` has those of the GDS DirectoryType and
+CertificateDirectoryType (OPC 10000-12 §6.5, §7.9), which `gds/gdsserver`
+and `gds.PullClient` use, for example:
+
+```go
+var DirectoryTypeRegisterApplication *uamethod.Method
+type DirectoryTypeRegisterApplicationInput struct { Application *ua.ExtensionObject } // ApplicationRecordDataType
+type DirectoryTypeRegisterApplicationOutput struct { ApplicationID *ua.NodeID }
+func CallDirectoryTypeRegisterApplication(ctx context.Context, c uamethod.Caller, obj, method *ua.NodeID, in *DirectoryTypeRegisterApplicationInput) (*DirectoryTypeRegisterApplicationOutput, error)
 ```
 
 ---

@@ -180,21 +180,6 @@ func (g *Client) call(ctx context.Context, obj *ua.NodeID, name string, fallback
 	return res.OutputArguments, nil
 }
 
-func boolOut(name string, v *ua.Variant) (bool, error) {
-	b, ok := v.Value().(bool)
-	if !ok {
-		return false, fmt.Errorf("gds: %s returned %T, want a Boolean", name, v.Value())
-	}
-	return b, nil
-}
-
-func nodeOrNull(n *ua.NodeID) *ua.NodeID {
-	if n == nil {
-		return ua.NewTwoByteNodeID(0)
-	}
-	return n
-}
-
 func groupOrDefault(n *ua.NodeID) *ua.NodeID {
 	if n == nil {
 		return DefaultApplicationGroup

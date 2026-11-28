@@ -20,10 +20,12 @@ func chdirRoot(t *testing.T) {
 	t.Chdir(filepath.Join("..", ".."))
 }
 
-const ns0NodeSet = "internal/schema/Opc.Ua.NodeSet2.xml"
+// ns0Path is the NodeSet of namespace 0 from the directory of the
+// package, where the tests start (chdirRoot changes it).
+var ns0Path, _ = filepath.Abs(filepath.Join("..", "..", ns0NodeSet))
 
 var ns0 = sync.OnceValues(func() (*nodeset.Set, error) {
-	raw, err := os.ReadFile(filepath.Join("..", "..", ns0NodeSet))
+	raw, err := os.ReadFile(ns0Path)
 	if err != nil {
 		return nil, err
 	}
@@ -70,27 +72,142 @@ func TestGenerated(t *testing.T) {
 // TestNextFamilies: the ObjectTypes the roadmap names next do not resolve
 // with the generator as it is (ServerConfigurationType,
 // SecurityGroupFolderType and the key push targets of namespace 0 did, and
-// are families now: TestFamiliesOfPhase2). The Methods of the GDS DirectoryType have
-// arguments of DataTypes outside namespace 0 (ApplicationRecordDataType of
-// the GDS NodeSet); those of CertificateDirectoryType have arguments of
-// subtypes of built-in types (UtcTime) that the GDS NodeSet alone does not
-// resolve. When one resolves, add it to families.
+// the GDS DirectoryType and CertificateDirectoryType, read with the
+// NodeSet of namespace 0: TestFamiliesOfPhase2, TestGDSFamilies). The
+// Methods of the UAFX AutomationComponentType and FunctionalEntityType
+// have arguments of DataTypes of the FX Data model, a third NodeSet the
+// generator does not read with them. When one resolves, add it to
+// families.
 func TestNextFamilies(t *testing.T) {
 	chdirRoot(t)
 	for typ, want := range map[string]string{
-		"DirectoryType":            "is not of namespace 0",
-		"CertificateDirectoryType": "DataType i=294 is not supported",
+		"AutomationComponentType": "DataType nsu=http://opcfoundation.org/UA/FX/Data/;i=1024 is not supported",
+		"FunctionalEntityType":    "DataType nsu=http://opcfoundation.org/UA/FX/Data/;i=1028 is not supported",
 	} {
 		_, err := load(family{
-			NodeSet:   "internal/schema/Opc.Ua.Gds.NodeSet2.xml",
-			Namespace: "http://opcfoundation.org/UA/GDS/",
-			Package:   "gdsmethod",
+			NodeSet:   "uafx/internal/model/opc.ua.fx.ac.nodeset2.xml",
+			Namespace: "http://opcfoundation.org/UA/FX/AC/",
+			Package:   "fxmethod",
 			Out:       "unused",
 			Types:     []string{typ},
 		})
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %q (when it resolves, add it to families)", typ, err, want)
 		}
+	}
+}
+
+// gdsFamily is the family of the GDS Directory.
+func gdsFamily(t *testing.T) family {
+	t.Helper()
+	for _, f := range families {
+		if f.Package == "gdsmethod" {
+			return f
+		}
+	}
+	t.Fatal("no gdsmethod family")
+	return family{}
+}
+
+// TestGDSFamilies: DirectoryType and CertificateDirectoryType of the GDS
+// NodeSet resolve with the NodeSet of namespace 0: an
+// ApplicationRecordDataType (OPC 10000-12 §6.5.5), a Structure of the GDS
+// namespace, is an ExtensionObject with its DataType by the namespace URI;
+// UtcTime is the DateTime it derives from, ApplicationDescription the Go
+// type of package ua; the clauses are those of the Documentation of the GDS
+// NodeSet (https://reference.opcfoundation.org/GDS/docs/6.5.4).
+func TestGDSFamilies(t *testing.T) {
+	chdirRoot(t)
+	f := gdsFamily(t)
+	types, err := load(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ms := map[string]*method{}
+	for _, typ := range types {
+		for _, m := range typ.methods {
+			ms[typ.name+"."+m.name] = m
+		}
+	}
+	if len(ms) != 16 {
+		t.Errorf("%d Methods, want 16", len(ms))
+	}
+	find := ms["DirectoryType.FindApplications"]
+	if find == nil || find.clause != "OPC 10000-12 §6.5.4" || !find.mandatory || find.id != 15 {
+		t.Fatalf("FindApplications: %+v", find)
+	}
+	rec := find.out[0]
+	if rec.dataTypeNS != f.Namespace || rec.dataType != 1 || rec.kind != abstract || rec.goType() != "[]*ua.ExtensionObject" ||
+		rec.dataTypeName != "ApplicationRecordDataType" || !strings.Contains(rec.doc(), "namespace index") {
+		t.Errorf("Applications: %+v", rec)
+	}
+	query := ms["DirectoryType.QueryApplications"]
+	if got := query.out[0]; got.dataType != 294 || got.dataTypeNS != "" || got.goType() != "time.Time" {
+		t.Errorf("LastCounterResetTime: %+v", got)
+	}
+	if got := query.out[2]; got.structure != "ua.ApplicationDescription" || got.goType() != "[]*ua.ApplicationDescription" {
+		t.Errorf("Applications: %+v", got)
+	}
+	revoke := ms["CertificateDirectoryType.RevokeCertificate"]
+	if revoke.mandatory || revoke.clause != "OPC 10000-12 §7.9.6" {
+		t.Errorf("RevokeCertificate: %+v", revoke)
+	}
+}
+
+// TestDataTypesAcrossNodeSets: a DataType of the family's namespace
+// derives from namespace 0, a DataType of a third namespace or a NodeId
+// that is not numeric is not resolved.
+func TestDataTypesAcrossNodeSets(t *testing.T) {
+	chdirRoot(t)
+	ns0 := ns0Set(t)
+	gds, err := parse(gdsFamily(t).NodeSet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := model{set: gds, ns0: ns0}
+	uri := gds.NamespaceURIs[0]
+	for _, c := range []struct {
+		id   string
+		want qid
+		ok   bool
+	}{
+		{"i=12", qid{"", 12}, true},
+		{"ns=0;i=12", qid{"", 12}, true},
+		{"ns=1;i=1", qid{uri, 1}, true},
+		{"String", qid{"", 12}, true}, // an alias
+		{"ns=2;i=1", qid{}, false},
+		{"ns=x;i=1", qid{}, false},
+		{"ns=1", qid{}, false},
+		{"ns=1;s=a", qid{}, false},
+		{"i=x", qid{}, false},
+	} {
+		got, ok := qualify(gds, c.id)
+		if ok != c.ok || ok && got != c.want {
+			t.Errorf("qualify(%q) = %v %v, want %v %v", c.id, got, ok, c.want, c.ok)
+		}
+	}
+	if n, _ := m.node(qid{"urn:none", 1}); n != nil {
+		t.Error("a node of a namespace of neither NodeSet")
+	}
+	if got := (qid{uri, 1}).String(); got != "nsu="+uri+";i=1" {
+		t.Error(got)
+	}
+	k, st, err := kindOf(m, qid{uri, 1})
+	if err != nil || k != abstract || st != "" {
+		t.Errorf("ApplicationRecordDataType: %v %q %v", k, st, err)
+	}
+	if _, _, err := kindOf(m, qid{"urn:none", 1}); err == nil || !strings.Contains(err.Error(), "nsu=urn:none;i=1 is not supported") {
+		t.Errorf("a DataType of a third namespace: %v", err)
+	}
+	// An argument whose DataType is not a numeric NodeId.
+	if _, err := resolveArg(m, nodeset.Argument{Name: "A", DataType: "ns=1;s=x", ValueRank: -1}); err == nil || !strings.Contains(err.Error(), "not a numeric NodeId") {
+		t.Errorf("a string NodeId: %v", err)
+	}
+	// An array of a DataType of another namespace that is no structure
+	// but has no array type: an Enumeration is an Int32, whose arrays are
+	// supported.
+	if _, err := resolveArg(m, nodeset.Argument{Name: "A", DataType: "i=3", ValueRank: 1}); err == nil || !strings.Contains(err.Error(), "arrays of DataType i=3") {
+		t.Errorf("an array of Byte: %v", err)
 	}
 }
 
@@ -111,7 +228,7 @@ func TestFamiliesOfPhase2(t *testing.T) {
 	if len(want) > 0 {
 		t.Errorf("not families: %v", want)
 	}
-	types, err := resolve(ns0Set(t), family{NodeSet: ns0NodeSet, Types: []string{"ServerConfigurationType"}})
+	types, err := resolve(model{set: ns0Set(t), ns0: ns0Set(t)}, family{NodeSet: ns0NodeSet, Types: []string{"ServerConfigurationType"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +250,7 @@ func TestLoadErrors(t *testing.T) {
 		{NodeSet: ns0NodeSet, Types: []string{"NoSuchType"}},
 		{NodeSet: ns0NodeSet, Namespace: "urn:none", Types: []string{"FileType"}},
 	} {
-		if _, err := resolve(set, f); err == nil {
+		if _, err := resolve(model{set: set, ns0: set}, f); err == nil {
 			t.Errorf("%+v: no error", f)
 		}
 	}
@@ -153,6 +270,8 @@ func TestClause(t *testing.T) {
 		"https://reference.opcfoundation.org/v105/Core/docs/Part12/7.8.2/#7.8.2.3": "OPC 10000-12 §7.8.2.3",
 		"":                          "",
 		"https://example.com/other": "",
+		"https://reference.opcfoundation.org/GDS/docs/6.5.4":       "OPC 10000-12 §6.5.4",
+		"https://reference.opcfoundation.org/GDS/v105/docs/7.9.11": "OPC 10000-12 §7.9.11",
 	} {
 		if got := clause(doc); got != want {
 			t.Errorf("clause(%q) = %q, want %q", doc, got, want)

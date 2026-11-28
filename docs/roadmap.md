@@ -110,12 +110,29 @@ for the SKS and the `uafx/fxcm` RemoteSKS; PublishSubscribeType (§9.1.3:
 SetSecurityKeys, AddConnection, RemoveConnection), whose SetSecurityKeys
 `EnableSecurityKeyPush` and `pubsub/sks` use; and PubSubKeyPushTargetType
 and PubSubKeyPushTargetFolderType (§8.6, §8.7), contracts only, as the
-server has no push targets. What remains: the GDS DirectoryType and
-CertificateDirectoryType, whose arguments are DataTypes outside namespace
-0 (ApplicationRecordDataType of the GDS NodeSet) or subtypes of built-in
-types the GDS NodeSet alone does not resolve (`TestNextFamilies`), need
-the generator to read a NodeSet with the one of namespace 0 and a
-contracts package per namespace; the PubSub configuration Methods of the
+server has no push targets. The GDS families are done: the generator
+reads a NodeSet with the one of namespace 0, resolves DataTypes across
+both (the built-in type of a subtype by its supertypes, a Structure of
+another namespace as an ExtensionObject, NodeIds by namespace URI) and
+emits a contracts package per namespace; `gds/gdsmethod` has the
+DirectoryType and CertificateDirectoryType Methods (OPC 10000-12 §6.5,
+§7.9), which the Directory of `gds/gdsserver` and `gds.PullClient` use.
+The Call service checks the built-in type and ValueRank of the arguments
+of every namespace against the InputArguments Property (a DataType of a
+companion specification by its supertypes), and a handler names the
+arguments it refuses itself with `server.InvalidArguments`. What remains:
+the validation is not yet one layer driven by the generated contracts:
+the Call service checks built-in types only, while the exact DataType of
+an ExtensionObject body (by its encoding NodeId), the compatibility of a
+subtype with the declared DataType, null Variants of scalar arguments and
+the semantic constraints of a Method (value ranges, enumerations, required
+Strings), with their own status per argument, are checked by each handler
+(the GDS Directory with `gds/gdsmethod`); a server binding of the
+generated contracts would check them once for core, GDS, PubSub, UAFX and
+companion specifications. Also remaining:
+the UAFX AutomationComponentType and FunctionalEntityType Methods, whose
+arguments are DataTypes of a third NodeSet (UAFX Data, see
+`TestNextFamilies`); the PubSub configuration Methods of the
 server (AddConnection, RemoveConnection and the Methods of the
 PubSubConnection, group and DataSet types in `server/pubsub_model.go`),
 of alarms and of UAFX, still written by hand; and the events a Method
@@ -307,7 +324,38 @@ calls them with `uafx.SetStoredVariables`, `uafx.ClearStoredVariables` and
 `uafx.ListStoredVariables`. Not done: the ConformanceUnit "UAFX
 ConfigurationDataFolder VariableStorage" (Part 84 Table 6) is not claimed,
 the stored values bypass a ValueWriter of the application, a record of a
-Variable that is gone stays. Next: publisher QoS.
+Variable that is gone stays.
+Publisher QoS, first slice: validation of the QoS configuration of the
+publisher side; QoS delivery is not implemented (best effort only).
+The PubSub runtime checks the datagram QoS of WriterGroups and
+PubSubConnections (OPC 10000-14 §6.4.1.1.1, §6.4.1.2.5, §6.4.1.2.6,
+§6.4.1.3.5, §6.4.1.3.6) and refuses what it cannot provide, which without a
+PriorityMappingTable is every QosCategory (§5.4.6.4).
+SetCommunicationConfigurationCmd checks the WriterGroup of a publishing
+endpoint against the SupportedQos of the PublisherCapabilities of the
+AutomationComponent, its FunctionalEntities and their OutputData and refuses
+a QoS they lack with `Bad_ConfigurationError` before anything is applied
+(Part 81 §6.2.4.3.9.2, §6.2.7, §6.4.2, §6.4.5).
+
+Next slice, before v1.43.0 if possible: the same refusal of the QoS of a
+DataSetReader (`DatagramDataSetReaderTransportDataType`, OPC 10000-14
+§6.4.1.6.2, §6.4.1.6.3), which is ignored today. Until then the validation
+is not complete.
+
+Follow-up: investigate starting a server with only the affected PubSub
+components in the Error state. Part 14 §5.4.6.4 prohibits the communication
+that cannot be established; it does not require the unrelated functionality
+of the server to be unavailable, as it is when the configuration of
+`server.WithPubSub` or `server.WithPubSubStore` is refused.
+
+Not done after that: priority on the wire (a
+PriorityMappingTable of OPC 10000-22 mapping PriorityLabels to DSCP or
+PCP), the DataSetReader QoS against the SubscriberCapabilities, the Qos and
+ReceiveQos Variables of a
+flow in the address space of the ConnectionManager and their reflection
+onto the PubSub configuration (Part 84 ConformanceUnits UAFX
+ConnectionManager PubSubCommunicationFlowConfiguration Qos and
+SubscriberConfiguration ReceiveQos).
 
 ## Later, on demand
 
