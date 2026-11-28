@@ -2598,6 +2598,12 @@ type MethodCaller struct {
 	// the client sent with CreateSession (Part 4 §5.6.2); "" without a
 	// session.
 	ClientApplicationURI string
+	// SpanContext is the SpanContextDataType the client passed in the
+	// AdditionalHeader of the request header (OPC 10000-26 §5.6.4, OPC
+	// 10000-4 §7.32): the trace the LogRecords of the call belong to. Nil
+	// when the request has none, or one with SpanId 0 (an invalid SpanId,
+	// OPC 10000-26 §5.6.2).
+	SpanContext *ua.SpanContextDataType
 }
 ```
 
@@ -4245,6 +4251,11 @@ type PubReq struct {
 	// the session lives on a new channel, while the channel the subscription
 	// was created on is gone.
 	Channel *uasc.SecureChannel
+
+	// received is when the request arrived, from which its TimeoutHint
+	// counts (publishTimedOut); the zero time for a request queued
+	// without it, which never times out.
+
 }
 ```
 
