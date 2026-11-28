@@ -20,6 +20,7 @@ import (
 
 	"github.com/otfabric/go-opcua/gds"
 	"github.com/otfabric/go-opcua/gds/gdsmethod"
+	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uapolicy"
 )
@@ -129,7 +130,7 @@ func (g *GDS) startSigningRequest(ctx context.Context, c *caller, args []*ua.Var
 	}
 	var in gdsmethod.CertificateDirectoryTypeStartSigningRequestInput
 	if err := in.Unpack(nullArgs(args, map[int]any{0: nullNodeID, 1: nullNodeID, 2: nullNodeID, 3: nullBytes})); err != nil {
-		return nil, argStatus(err)
+		return nil, server.ArgumentStatus(ctx, err)
 	}
 	der := in.CertificateRequest
 	g.mu.Lock()
@@ -204,8 +205,8 @@ func (g *GDS) startNewKeyPairRequest(ctx context.Context, c *caller, args []*ua.
 		return nil, sc
 	}
 	var in gdsmethod.CertificateDirectoryTypeStartNewKeyPairRequestInput
-	if err := in.Unpack(nullArgs(args, map[int]any{0: nullNodeID, 1: nullNodeID, 2: nullNodeID, 4: nullStrings})); err != nil {
-		return nil, argStatus(err)
+	if err := in.Unpack(nullArgs(args, map[int]any{0: nullNodeID, 1: nullNodeID, 2: nullNodeID, 3: nullString, 4: nullStrings, 5: nullString, 6: nullString})); err != nil {
+		return nil, server.ArgumentStatus(ctx, err)
 	}
 	subject, domains, format, password := in.SubjectName, in.DomainNames, in.PrivateKeyFormat, in.PrivateKeyPassword
 	g.mu.Lock()
@@ -281,7 +282,7 @@ func (g *GDS) finishRequest(ctx context.Context, c *caller, args []*ua.Variant) 
 	}
 	var in gdsmethod.CertificateDirectoryTypeFinishRequestInput
 	if err := in.Unpack(nullArgs(args, map[int]any{0: nullNodeID, 1: nullNodeID})); err != nil {
-		return nil, argStatus(err)
+		return nil, server.ArgumentStatus(ctx, err)
 	}
 	rid := g.guidOf(in.RequestID)
 
@@ -470,7 +471,7 @@ func (g *GDS) revokeCertificate(ctx context.Context, c *caller, args []*ua.Varia
 	}
 	var in gdsmethod.CertificateDirectoryTypeRevokeCertificateInput
 	if err := in.Unpack(nullArgs(args, map[int]any{0: nullNodeID, 1: nullBytes})); err != nil {
-		return nil, argStatus(err)
+		return nil, server.ArgumentStatus(ctx, err)
 	}
 	der := in.Certificate
 	if !g.isCAAdmin(c) {
@@ -503,10 +504,10 @@ func (g *GDS) revokeCertificate(ctx context.Context, c *caller, args []*ua.Varia
 
 // getCertificateGroups is GetCertificateGroups (OPC 10000-12 §7.9.7): the
 // groups of the application (see groupsOf).
-func (g *GDS) getCertificateGroups(_ context.Context, c *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+func (g *GDS) getCertificateGroups(ctx context.Context, c *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	var in gdsmethod.CertificateDirectoryTypeGetCertificateGroupsInput
 	if err := in.Unpack(nullArgs(args, map[int]any{0: nullNodeID})); err != nil {
-		return nil, argStatus(err)
+		return nil, server.ArgumentStatus(ctx, err)
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -543,10 +544,10 @@ func (g *GDS) validIssuedLocked(app *Application, gr *group) []*IssuedCertificat
 // getCertificates is GetCertificates (OPC 10000-12 §7.9.8): the
 // certificates of the group the GDS issued to the application and did not
 // revoke.
-func (g *GDS) getCertificates(_ context.Context, c *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+func (g *GDS) getCertificates(ctx context.Context, c *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	var in gdsmethod.CertificateDirectoryTypeGetCertificatesInput
 	if err := in.Unpack(nullArgs(args, map[int]any{0: nullNodeID, 1: nullNodeID})); err != nil {
-		return nil, argStatus(err)
+		return nil, server.ArgumentStatus(ctx, err)
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -568,10 +569,10 @@ func (g *GDS) getCertificates(_ context.Context, c *caller, args []*ua.Variant) 
 
 // getTrustList is GetTrustList (OPC 10000-12 §7.9.9): the TrustList object
 // of the group.
-func (g *GDS) getTrustList(_ context.Context, c *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+func (g *GDS) getTrustList(ctx context.Context, c *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	var in gdsmethod.CertificateDirectoryTypeGetTrustListInput
 	if err := in.Unpack(nullArgs(args, map[int]any{0: nullNodeID, 1: nullNodeID})); err != nil {
-		return nil, argStatus(err)
+		return nil, server.ArgumentStatus(ctx, err)
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -590,10 +591,10 @@ func (g *GDS) getTrustList(_ context.Context, c *caller, args []*ua.Variant) ([]
 // when the application should ask for a new certificate of the type (of
 // any type of the group for a null type): it has none, or the one it has
 // passed two thirds of its validity or is of a CA the GDS no longer uses.
-func (g *GDS) getCertificateStatus(_ context.Context, c *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+func (g *GDS) getCertificateStatus(ctx context.Context, c *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	var in gdsmethod.CertificateDirectoryTypeGetCertificateStatusInput
 	if err := in.Unpack(nullArgs(args, map[int]any{0: nullNodeID, 1: nullNodeID, 2: nullNodeID})); err != nil {
-		return nil, argStatus(err)
+		return nil, server.ArgumentStatus(ctx, err)
 	}
 	typ := in.CertificateTypeID
 	g.mu.Lock()
@@ -641,13 +642,13 @@ func (g *GDS) getCertificateStatus(_ context.Context, c *caller, args []*ua.Vari
 // client over a signed channel. The status is that of the certificate with
 // the CAs of the GDS; ValidityTime is when the answer has to be checked
 // again (the NextUpdate of the CRL).
-func (g *GDS) checkRevocationStatus(_ context.Context, c *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+func (g *GDS) checkRevocationStatus(ctx context.Context, c *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	if sc := c.channelCheck(false); sc != ua.StatusOK {
 		return nil, sc
 	}
 	var in gdsmethod.CertificateDirectoryTypeCheckRevocationStatusInput
 	if err := in.Unpack(nullArgs(args, map[int]any{0: nullBytes})); err != nil {
-		return nil, argStatus(err)
+		return nil, server.ArgumentStatus(ctx, err)
 	}
 	out := func(sc ua.StatusCode, t time.Time) []*ua.Variant {
 		o := gdsmethod.CertificateDirectoryTypeCheckRevocationStatusOutput{CertificateStatus: sc, ValidityTime: t}

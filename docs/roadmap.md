@@ -117,8 +117,18 @@ another namespace as an ExtensionObject, NodeIds by namespace URI) and
 emits a contracts package per namespace; `gds/gdsmethod` has the
 DirectoryType and CertificateDirectoryType Methods (OPC 10000-12 §6.5,
 §7.9), which the Directory of `gds/gdsserver` and `gds.PullClient` use.
-What remains: the UAFX AutomationComponentType and FunctionalEntityType
-Methods, whose arguments are DataTypes of a third NodeSet (UAFX Data, see
+The Call service checks the built-in type and ValueRank of the arguments
+of every namespace against the InputArguments Property (a DataType of a
+companion specification by its supertypes), and a handler names the
+arguments it refuses itself with `server.InvalidArguments`. What remains:
+the validation is not yet one layer driven by the generated contracts:
+the Call service checks built-in types only, while the DataType of an
+ExtensionObject body, null Variants of scalar arguments and value ranges
+are checked by each handler (the GDS Directory with `gds/gdsmethod`); a
+server binding of the generated contracts would check them once for
+core, GDS, PubSub, UAFX and companion specifications. Also remaining:
+the UAFX AutomationComponentType and FunctionalEntityType Methods, whose
+arguments are DataTypes of a third NodeSet (UAFX Data, see
 `TestNextFamilies`); the PubSub configuration Methods of the
 server (AddConnection, RemoveConnection and the Methods of the
 PubSubConnection, group and DataSet types in `server/pubsub_model.go`),

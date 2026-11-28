@@ -14,8 +14,8 @@ import (
 
 	"github.com/otfabric/go-opcua/gds"
 	"github.com/otfabric/go-opcua/gds/gdsmethod"
+	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
-	"github.com/otfabric/go-opcua/uamethod"
 )
 
 // Limits of an ApplicationRecordDataType.
@@ -30,16 +30,18 @@ const (
 var (
 	nullNodeID  = ua.NewTwoByteNodeID(0)
 	nullBytes   = []byte(nil)
+	nullString  = ""
 	nullStrings = []string(nil)
 )
 
 // nullArgs returns args with the null Variant (a Variant without a value)
-// at each position of null replaced by the value null gives: the Directory
-// Methods take a null Variant for a null NodeId, an empty ByteString and an
-// empty String array, as they did before the generated contracts, whose
-// Unpack refuses a Variant of no built-in type. The Call service passes the
-// null Variant for an array and a nullable built-in type (OPC 10000-6
-// §5.1.9). args is not changed.
+// at each position of null replaced by the null value of the argument's
+// DataType: a null NodeId, an empty ByteString, String or String array.
+// "A null value in a Variant may not be the same as a null value for data
+// types that support nulls such as Strings", and "applications shall not
+// rely on this distinction" (OPC 10000-6 §5.1.9): the Call service passes
+// the null Variant for an array and a nullable built-in type, which the
+// Unpack of the generated contracts refuses. args is not changed.
 func nullArgs(args []*ua.Variant, null map[int]any) []*ua.Variant {
 	out := slices.Clone(args)
 	for i, v := range null {
@@ -50,37 +52,41 @@ func nullArgs(args []*ua.Variant, null map[int]any) []*ua.Variant {
 	return out
 }
 
-// argStatus is the status of an error of Unpack: Bad_ArgumentsMissing or
-// Bad_TooManyArguments for the number of arguments (uamethod.StatusOf),
-// Bad_TypeMismatch for an argument of another built-in type or ValueRank,
-// as the Directory Methods answered before the generated contracts. The
-// Call service checks the number of arguments and the arguments of the
-// DataTypes of namespace 0 before a handler runs (OPC 10000-4 §5.12.2.2);
-// the ApplicationRecordDataType of the GDS namespace and a null Variant
-// for a String argument reach the handler.
-func argStatus(err error) ua.StatusCode {
-	if sc := uamethod.StatusOf(err); sc != ua.StatusBadInvalidArgument {
-		return sc
-	}
-	return ua.StatusBadTypeMismatch
-}
-
 func isNull(n *ua.NodeID) bool {
 	return n == nil || (n.Namespace() == 0 && n.Type() == ua.NodeIDTypeTwoByte && n.IntID() == 0) ||
 		(n.Namespace() == 0 && n.Type() == ua.NodeIDTypeNumeric && n.IntID() == 0)
 }
 
 // argRecord decodes the ApplicationRecordDataType argument (OPC 10000-12
-// §6.5.5).
-func (g *GDS) argRecord(eo *ua.ExtensionObject) (*gds.ApplicationRecord, ua.StatusCode) {
-	if eo == nil {
-		return nil, ua.StatusBadTypeMismatch
+// §6.5.5), the only input argument of RegisterApplication and
+// UpdateApplication. The Call service checks that it is an
+// ExtensionObject; an invalid one makes the result Bad_InvalidArgument
+// (OPC 10000-4 §5.12.2.4, Table 61) with the inputArgumentResult of Table
+// 62: Bad_TypeMismatch for a null ExtensionObject or a Structure of
+// another DataType ("does not have the correct data type"),
+// Bad_DecodingError for an ApplicationRecordDataType that "cannot be
+// decoded".
+func (g *GDS) argRecord(ctx context.Context, eo *ua.ExtensionObject) (*gds.ApplicationRecord, ua.StatusCode) {
+	if eo == nil || eo.TypeID == nil || eo.TypeID.NodeID == nil || isNull(eo.TypeID.NodeID) || otherStructure(eo) {
+		return nil, server.InvalidArguments(ctx, []ua.StatusCode{ua.StatusBadTypeMismatch})
 	}
 	r, err := gds.DecodeApplicationRecord(g.ns, eo)
 	if err != nil {
-		return nil, ua.StatusBadDecodingError
+		return nil, server.InvalidArguments(ctx, []ua.StatusCode{ua.StatusBadDecodingError})
 	}
 	return r, ua.StatusOK
+}
+
+// otherStructure reports an ExtensionObject that package ua decoded to a
+// Structure it knows: none of namespace 0 is an ApplicationRecordDataType,
+// whose body package ua keeps undecoded (or a program registered as
+// *gds.ApplicationRecord).
+func otherStructure(eo *ua.ExtensionObject) bool {
+	switch eo.Value.(type) {
+	case nil, []byte, *gds.ApplicationRecord:
+		return false
+	}
+	return true
 }
 
 func absoluteURI(s string) bool {
@@ -190,10 +196,10 @@ func (g *GDS) putApplicationLocked(ctx context.Context, app *Application, meta *
 
 // findApplications is FindApplications (OPC 10000-12 §6.5.4): any client
 // may call it. The ApplicationUri must not be empty.
-func (g *GDS) findApplications(_ context.Context, _ *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+func (g *GDS) findApplications(ctx context.Context, _ *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	var in gdsmethod.DirectoryTypeFindApplicationsInput
-	if err := in.Unpack(args); err != nil {
-		return nil, argStatus(err)
+	if err := in.Unpack(nullArgs(args, map[int]any{0: nullString})); err != nil {
+		return nil, server.ArgumentStatus(ctx, err)
 	}
 	if strings.TrimSpace(in.ApplicationURI) == "" {
 		return nil, ua.StatusBadInvalidArgument
@@ -223,9 +229,9 @@ func (g *GDS) registerApplication(ctx context.Context, c *caller, args []*ua.Var
 	}
 	var in gdsmethod.DirectoryTypeRegisterApplicationInput
 	if err := in.Unpack(args); err != nil {
-		return nil, argStatus(err)
+		return nil, server.ArgumentStatus(ctx, err)
 	}
-	rec, sc := g.argRecord(in.Application)
+	rec, sc := g.argRecord(ctx, in.Application)
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
@@ -263,9 +269,9 @@ func (g *GDS) updateApplication(ctx context.Context, c *caller, args []*ua.Varia
 	}
 	var in gdsmethod.DirectoryTypeUpdateApplicationInput
 	if err := in.Unpack(args); err != nil {
-		return nil, argStatus(err)
+		return nil, server.ArgumentStatus(ctx, err)
 	}
-	rec, sc := g.argRecord(in.Application)
+	rec, sc := g.argRecord(ctx, in.Application)
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
@@ -306,7 +312,7 @@ func (g *GDS) unregisterApplication(ctx context.Context, c *caller, args []*ua.V
 	}
 	var in gdsmethod.DirectoryTypeUnregisterApplicationInput
 	if err := in.Unpack(nullArgs(args, map[int]any{0: nullNodeID})); err != nil {
-		return nil, argStatus(err)
+		return nil, server.ArgumentStatus(ctx, err)
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -343,10 +349,10 @@ func (g *GDS) unregisterApplication(ctx context.Context, c *caller, args []*ua.V
 
 // getApplication is GetApplication (OPC 10000-12 §6.5.9): an
 // authenticated user, an administrator or the application itself.
-func (g *GDS) getApplication(_ context.Context, c *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+func (g *GDS) getApplication(ctx context.Context, c *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	var in gdsmethod.DirectoryTypeGetApplicationInput
 	if err := in.Unpack(nullArgs(args, map[int]any{0: nullNodeID})); err != nil {
-		return nil, argStatus(err)
+		return nil, server.ArgumentStatus(ctx, err)
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -422,10 +428,10 @@ func (g *GDS) appsByRecordIDLocked() []*Application {
 
 // queryApplications is QueryApplications (OPC 10000-12 §6.5.10): any
 // client.
-func (g *GDS) queryApplications(_ context.Context, _ *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+func (g *GDS) queryApplications(ctx context.Context, _ *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	var in gdsmethod.DirectoryTypeQueryApplicationsInput
-	if err := in.Unpack(nullArgs(args, map[int]any{6: nullStrings})); err != nil {
-		return nil, argStatus(err)
+	if err := in.Unpack(nullArgs(args, map[int]any{2: nullString, 3: nullString, 5: nullString, 6: nullStrings})); err != nil {
+		return nil, server.ArgumentStatus(ctx, err)
 	}
 	start, maxRecords, appType := in.StartingRecordID, in.MaxRecordsToReturn, in.ApplicationType
 	if appType > 3 {
@@ -467,10 +473,10 @@ func (g *GDS) queryApplications(_ context.Context, _ *caller, args []*ua.Variant
 
 // queryServers is QueryServers (OPC 10000-12 §6.5.11): any client. Every
 // discovery URL of a server is one record.
-func (g *GDS) queryServers(_ context.Context, _ *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+func (g *GDS) queryServers(ctx context.Context, _ *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	var in gdsmethod.DirectoryTypeQueryServersInput
-	if err := in.Unpack(nullArgs(args, map[int]any{5: nullStrings})); err != nil {
-		return nil, argStatus(err)
+	if err := in.Unpack(nullArgs(args, map[int]any{2: nullString, 3: nullString, 4: nullString, 5: nullStrings})); err != nil {
+		return nil, server.ArgumentStatus(ctx, err)
 	}
 	start, maxRecords := in.StartingRecordID, in.MaxRecordsToReturn
 	q, sc := newQuery(in.ApplicationName, in.ApplicationURI, in.ProductURI, in.ServerCapabilities)

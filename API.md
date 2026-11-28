@@ -1769,6 +1769,8 @@ type MethodHandler func(ctx context.Context, objectID, methodID *ua.NodeID, args
 
 func (s *Server) RegisterMethod(objectID, methodID *ua.NodeID, handler MethodHandler)
 func (n *Node) SetMethodArguments(in, out []*ua.Argument) error
+func InvalidArguments(ctx context.Context, results []ua.StatusCode) ua.StatusCode // Bad_InvalidArgument with these inputArgumentResults
+func ArgumentStatus(ctx context.Context, err error) ua.StatusCode                  // the same for an error of a contract's Unpack
 ```
 
 `SetMethodArguments` adds (or replaces) the InputArguments and
@@ -1782,6 +1784,13 @@ InputArguments; `Client.MethodArguments` reads both. Errors:
 `Bad_NodeClassInvalid` for a node that is not a Method,
 `Bad_NodeIdUnknown` for one in no namespace, `Bad_InvalidArgument` for a nil
 argument.
+
+The check takes a DataType of another namespace as the built-in type of its
+supertypes in namespace 0 (a Structure is an ExtensionObject). A handler
+returns `InvalidArguments(ctx, results)` for the arguments it refuses
+itself: `Bad_InvalidArgument`, and `results` (one StatusCode per input
+argument, Good for the valid ones) become the inputArgumentResults (OPC
+10000-4 §5.12.2.4, Tables 61 and 62).
 
 #### Custom service handlers
 
