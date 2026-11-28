@@ -44,8 +44,7 @@ func TestServerWithoutTypeNodes(t *testing.T) {
 	require.True(t, ok, "namespace 0 lists its Nodes")
 	types := 0
 	for _, n := range nodes.Nodes() {
-		switch n.NodeClass() {
-		case ua.NodeClassObjectType, ua.NodeClassVariableType, ua.NodeClassDataType, ua.NodeClassReferenceType:
+		if isTypeNodeClass(n.NodeClass()) {
 			require.Equal(t, ua.StatusGood, ns0.(*server.NodeNameSpace).DeleteNode(n.ID()))
 			types++
 		}
@@ -132,4 +131,9 @@ func TestServerWithoutTypeNodes(t *testing.T) {
 			}
 		})
 	}
+}
+
+// isTypeNodeClass reports whether c is the NodeClass of a type Node.
+func isTypeNodeClass(c ua.NodeClass) bool {
+	return c == ua.NodeClassObjectType || c == ua.NodeClassVariableType || c == ua.NodeClassDataType || c == ua.NodeClassReferenceType
 }
