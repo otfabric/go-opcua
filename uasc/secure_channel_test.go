@@ -13,6 +13,7 @@ import (
 
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/receipt"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uacp"
 	"github.com/otfabric/go-opcua/uapolicy"
@@ -507,20 +508,30 @@ func TestNotifyMonitor(t *testing.T) {
 
 	// Response is nil → should return true (not a reconnect trigger)
 	bodyNoResp := &MessageBody{body: &ua.ReadRequest{}}
-	if !sc.notifyMonitor(bodyNoResp) {
+	if !sc.notifyMonitor(bodyNoResp, receipt.Options{}) {
 		t.Error("notifyMonitor with non-response body should return true")
 	}
 
 	// Response present, no error → isReconnectTrigger returns false
 	bodyWithResp := &MessageBody{body: &ua.ReadResponse{}}
-	if sc.notifyMonitor(bodyWithResp) {
+	if sc.notifyMonitor(bodyWithResp, receipt.Options{}) {
 		t.Error("notifyMonitor with response and nil error should return false")
 	}
 
 	// Response present, reconnect trigger error → true
 	bodyWithErr := &MessageBody{body: &ua.ReadResponse{}, Err: ua.StatusBadSessionIDInvalid}
-	if !sc.notifyMonitor(bodyWithErr) {
+	if !sc.notifyMonitor(bodyWithErr, receipt.Options{}) {
 		t.Error("notifyMonitor with reconnect trigger error should return true")
+	}
+
+	// A fault its caller keeps is not reported; another one is.
+	keep := receipt.Options{CallerFault: func(st ua.StatusCode) bool { return st == ua.StatusBadSubscriptionIDInvalid }}
+	gone := &MessageBody{body: &ua.ServiceFault{}, Err: ua.StatusBadSubscriptionIDInvalid}
+	if sc.notifyMonitor(gone, keep) {
+		t.Error("notifyMonitor with a fault kept by its caller should return false")
+	}
+	if !sc.notifyMonitor(gone, receipt.Options{}) || !sc.notifyMonitor(bodyWithErr, keep) {
+		t.Error("notifyMonitor with a fault not kept by its caller should return true")
 	}
 }
 

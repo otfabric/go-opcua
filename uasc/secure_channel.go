@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/errors"
+	"github.com/otfabric/go-opcua/internal/receipt"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uacp"
 	"github.com/otfabric/go-opcua/uapolicy"
@@ -355,7 +356,7 @@ func (s *SecureChannel) dispatcher() {
 			return
 		default:
 			msg := s.Receive(ctx)
-			if msg.Err != nil && s.notifyMonitor(msg) {
+			if msg.Err != nil && s.notifyMonitor(msg, s.pending(msg.RequestID).opts) {
 				select {
 				case <-s.closing:
 					return
@@ -374,7 +375,7 @@ func (s *SecureChannel) dispatcher() {
 			if msg.Err != nil {
 				s.cfg.Logger.Debug("error", "channel_id", s.c.ID(), "request_id", msg.RequestID, "error", msg.Err)
 
-				ch, ok := s.popHandler(msg.RequestID)
+				h, ok := s.popHandler(msg.RequestID)
 				if !ok && msg.RequestID == 0 {
 					// Connection-level error (e.g. OPC UA ERR message from the server)
 					// carries no request ID. Broadcast it to all pending handlers so
@@ -383,7 +384,7 @@ func (s *SecureChannel) dispatcher() {
 					s.failHandlers(msg)
 				} else if ok {
 					select {
-					case ch <- msg:
+					case h.ch <- msg:
 					default:
 					}
 				}
@@ -392,7 +393,7 @@ func (s *SecureChannel) dispatcher() {
 				s.cfg.Logger.Debug("received", "channel_id", s.c.ID(), "request_id", msg.RequestID, "type", fmt.Sprintf("%T", msg.body))
 			}
 
-			ch, ok := s.popHandler(msg.RequestID)
+			h, ok := s.popHandler(msg.RequestID)
 
 			if !ok {
 				s.cfg.Logger.Debug("no handler", "channel_id", s.c.ID(), "request_id", msg.RequestID, "type", fmt.Sprintf("%T", msg.body))
@@ -407,8 +408,9 @@ func (s *SecureChannel) dispatcher() {
 			}
 
 			s.cfg.Logger.Debug("sending to handler", "channel_id", s.c.ID(), "request_id", msg.RequestID, "type", fmt.Sprintf("%T", msg.body))
+			h.opts.Notify(msg.Response())
 			select {
-			case ch <- msg:
+			case h.ch <- msg:
 			default:
 				// this should never happen since the chan is of size one
 				s.cfg.Logger.Warn("unexpected state: channel write should always succeed", "channel_id", s.c.ID(), "request_id", msg.RequestID)
@@ -438,12 +440,13 @@ func (s *SecureChannel) dispatcher() {
 // carries a fully decoded response is an operation-level ServiceFault: it is
 // returned to the waiting caller and must NOT tear down the channel, unless the
 // fault indicates that the secure channel, session, or subscriptions must be
-// recreated (which only the monitor can do).
-func (s *SecureChannel) notifyMonitor(msg *MessageBody) bool {
+// recreated (which only the monitor can do) and the request, sent with opts,
+// does not keep it to its caller.
+func (s *SecureChannel) notifyMonitor(msg *MessageBody, opts receipt.Options) bool {
 	if msg.Response() == nil {
 		return true
 	}
-	return isReconnectTrigger(msg.Err)
+	return isReconnectTrigger(msg.Err) && !opts.Keeps(msg.Err)
 }
 
 // RequestFault is how the secure channel reports a service fault that asks
@@ -468,10 +471,7 @@ func (s *SecureChannel) monitorError(msg *MessageBody) error {
 	if msg.Response() == nil {
 		return msg.Err
 	}
-	s.handlersMu.Lock()
-	h := s.handlers[msg.RequestID]
-	s.handlersMu.Unlock()
-	return &RequestFault{Err: msg.Err, AuthToken: h.authToken}
+	return &RequestFault{Err: msg.Err, AuthToken: s.pending(msg.RequestID).authToken}
 }
 
 // isReconnectTrigger reports whether a service-level fault requires the secure
@@ -1452,13 +1452,22 @@ func (s *SecureChannel) awaitResponse(ctx context.Context, reqID uint32, ch <-ch
 }
 
 // pendingRequest is a request waiting for its response: the channel the
-// response goes to and the authentication token the request was sent with.
+// response goes to, and the authentication token and the options the request
+// was sent with.
 type pendingRequest struct {
 	ch        chan *MessageBody
 	authToken *ua.NodeID
+	opts      receipt.Options
 }
 
-func (s *SecureChannel) popHandler(reqID uint32) (chan *MessageBody, bool) {
+// pending returns the request reqID, the zero value when none is waiting.
+func (s *SecureChannel) pending(reqID uint32) pendingRequest {
+	s.handlersMu.Lock()
+	defer s.handlersMu.Unlock()
+	return s.handlers[reqID]
+}
+
+func (s *SecureChannel) popHandler(reqID uint32) (pendingRequest, bool) {
 	s.handlersMu.Lock()
 	defer s.handlersMu.Unlock()
 
@@ -1466,7 +1475,7 @@ func (s *SecureChannel) popHandler(reqID uint32) (chan *MessageBody, bool) {
 	if ok {
 		delete(s.handlers, reqID)
 	}
-	return h.ch, ok
+	return h, ok
 }
 
 func (s *SecureChannel) Renew(ctx context.Context) error {
@@ -1536,7 +1545,7 @@ func (s *SecureChannel) sendAsyncWithTimeout(
 			return nil, fmt.Errorf("%w: request id %d", errors.ErrDuplicateHandler, reqID)
 		}
 
-		s.handlers[reqID] = pendingRequest{ch: resp, authToken: authToken}
+		s.handlers[reqID] = pendingRequest{ch: resp, authToken: authToken, opts: receipt.From(ctx)}
 		s.handlersMu.Unlock()
 	}
 

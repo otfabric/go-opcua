@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/errors"
+	"github.com/otfabric/go-opcua/internal/receipt"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uapolicy"
 )
@@ -359,13 +360,15 @@ func (s *SecureChannel) sendDirect(ctx context.Context, req ua.Request, authToke
 	if err != nil {
 		return err
 	}
-	if msg.Err != nil && s.notifyMonitor(msg) {
+	opts := receipt.From(ctx)
+	if msg.Err != nil && s.notifyMonitor(msg, opts) {
 		s.report(&RequestFault{Err: msg.Err, AuthToken: authToken})
 	}
 	if msg.Err != nil {
 		_ = h(msg.Response()) // msg.Err takes precedence
 		return msg.Err
 	}
+	opts.Notify(msg.Response())
 	return h(msg.Response())
 }
 

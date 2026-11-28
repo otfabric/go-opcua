@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/errors"
+	"github.com/otfabric/go-opcua/internal/receipt"
 	"github.com/otfabric/go-opcua/internal/stats"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uasc"
@@ -194,6 +195,8 @@ func (c *Client) partitionSubscriptions() (intact, broken []uint32) {
 // recreated; missing is set when it was, but the server did not create all
 // of its triggering links again.
 func (c *Client) recreateSubscription(ctx context.Context, id uint32) (missing, err error) {
+	c.awaitGap(ctx, id)
+
 	c.subMux.Lock()
 	defer c.subMux.Unlock()
 
@@ -347,8 +350,7 @@ func (c *Client) sendRepublishRequests(ctx context.Context, sub *Subscription, a
 
 	// Republishing reads and advances the subscription's sequence numbers and
 	// delivers to its consumer, just like the publish loop does for a live
-	// PublishResponse. deliverMu keeps the two apart, see
-	// deliverPublishResponse.
+	// PublishResponse. deliverMu keeps the two apart, see processResponse.
 	c.deliverMu.Lock()
 	defer c.deliverMu.Unlock()
 
@@ -864,9 +866,20 @@ func (c *Client) publish(ctx context.Context) error {
 	// send the next publish request
 	// note that res contains data even if an error was returned
 	session := c.Session()
+	p := &receivedPublish{session: session, acks: acks}
 	outstanding := int(c.publishOutstanding.Add(1))
-	res, err := c.sendPublishRequest(ctx, acks)
+	res, err := c.sendPublishRequest(receipt.With(ctx, receipt.Options{
+		Received: func(res ua.Response) { c.receivePublish(p, res) },
+	}), acks)
 	c.publishOutstanding.Add(-1)
+	switch {
+	case err == nil:
+		c.receivePublish(p, res) // unless the secure channel did
+	case !c.abandonPublish(p):
+		// The request timed out or was given up just as its response was
+		// received: it is in the queue, and takes the acknowledgements.
+		err = nil
+	}
 	stats.RecordError(err)
 	if err != nil {
 		c.restorePendingAcks(acks)
@@ -944,7 +957,8 @@ func (c *Client) publish(ctx context.Context) error {
 		return err
 
 	default:
-		if orphan := c.deliverPublishResponseOf(ctx, res, session, acks); orphan != 0 {
+		c.noteActivity(p.res)
+		if orphan := c.deliverReceived(ctx, p); orphan != 0 {
 			c.deleteOrphanSubscription(ctx, orphan)
 		}
 	}
@@ -960,22 +974,16 @@ func staleSessionError(err error) bool {
 		errors.Is(err, ua.StatusBadSessionNotActivated)
 }
 
-// deliverPublishResponse processes a successful PublishResponse: it updates
-// the acknowledgement and sequence number bookkeeping and hands the
-// notification to its subscription.
-//
-// It returns the id of the subscription of the response if that is one a
-// failed CreateSubscription request left behind on the server, which the
-// caller is to delete, and 0 otherwise.
-//
-// The response answers for the pending acknowledgements, as if the request
-// had carried them.
-func (c *Client) deliverPublishResponse(ctx context.Context, res *ua.PublishResponse) (orphan uint32) {
-	c.subMux.Lock()
-	acks := c.pendingAcks
-	c.pendingAcks = []*ua.SubscriptionAcknowledgement{}
-	c.subMux.Unlock()
-	return c.deliverPublishResponseOf(ctx, res, c.Session(), acks)
+// noteActivity notes for markSilentSubscriptions that the response res
+// arrived, and for which subscription.
+func (c *Client) noteActivity(res *ua.PublishResponse) {
+	now := time.Now().UnixNano()
+	c.lastPublishResponse.Store(now)
+	c.subMux.RLock()
+	defer c.subMux.RUnlock()
+	if sub, ok := c.subs[res.SubscriptionID]; ok {
+		sub.lastActivity.Store(now)
+	}
 }
 
 // restorePendingAcks gives the acknowledgements of a Publish request that
@@ -987,139 +995,6 @@ func (c *Client) restorePendingAcks(acks []*ua.SubscriptionAcknowledgement) {
 	c.subMux.Lock()
 	c.pendingAcks = append(acks, c.pendingAcks...)
 	c.subMux.Unlock()
-}
-
-// deliverPublishResponseOf is deliverPublishResponse for a response to a
-// request sent in session sentIn with the acknowledgements acks.
-func (c *Client) deliverPublishResponseOf(ctx context.Context, res *ua.PublishResponse, sentIn *Session, acks []*ua.SubscriptionAcknowledgement) (orphan uint32) {
-	// For markSilentSubscriptions: a response arrived, and it was for this
-	// subscription.
-	now := time.Now().UnixNano()
-	c.lastPublishResponse.Store(now)
-	c.subMux.RLock()
-	if sub, ok := c.subs[res.SubscriptionID]; ok {
-		sub.lastActivity.Store(now)
-	}
-	c.subMux.RUnlock()
-
-	// deliverMu orders this delivery with the republishing done by the
-	// reconnect logic, which delivers to the same subscriptions.
-	c.deliverMu.Lock()
-	defer c.deliverMu.Unlock()
-
-	// The response belongs to a request that was sent before a recovery
-	// started. The recovery republishes everything from the subscription's
-	// next expected sequence number on, including this message, so
-	// delivering it here as well would duplicate it or, worse, deliver it
-	// after newer ones. It has not been acknowledged, so the server keeps it.
-	if c.publishRecoveryInProgress() {
-		c.cfg.logger.Debug("publish: response arrived during recovery, leaving it to republish", "sub_id", res.SubscriptionID)
-		c.subMux.Lock()
-		c.handleAcksNeedsSubMuxLock(acks, res.Results)
-		c.subMux.Unlock()
-		return 0
-	}
-
-	c.subMux.Lock()
-	// handle the acks the request carried
-	c.handleAcksNeedsSubMuxLock(acks, res.Results)
-
-	sub, ok := c.subs[res.SubscriptionID]
-	if !ok {
-		isOrphan := c.orphanSubscriptionNeedsSubMuxLock()
-		c.subMux.Unlock()
-		// Subscription may have been deleted between PublishRequest and PublishResponse.
-		// Returning is correct — the warning log is sufficient.
-		c.cfg.logger.Debug("publish: unknown subscription", "sub_id", res.SubscriptionID)
-		if isOrphan {
-			return res.SubscriptionID
-		}
-		return 0
-	}
-
-	// Good_SubscriptionTransferred (Part 4 §5.13.7): the subscription has
-	// left the session the request was sent in. When the client had put it
-	// there, another session (of this application or another) took it: it
-	// is no longer this client's, and recreating it would duplicate it.
-	// Otherwise the client moved it away itself (its reconnect, or the
-	// application, transferred it), possibly long before the session was
-	// used again: nothing changes, and the message, which carries the
-	// subscription's next sequence number, must not be taken for a
-	// notification of it.
-	if subscriptionTransferred(res.NotificationMessage) {
-		if sub.session.Load() != sentIn {
-			c.subMux.Unlock()
-			c.cfg.logger.Debug("publish: subscription transferred from a session the client has left", "sub_id", res.SubscriptionID)
-			return 0
-		}
-		c.forgetSubscriptionNeedsSubMuxLock(ctx, res.SubscriptionID)
-		c.subMux.Unlock()
-		c.cfg.logger.Debug("publish: subscription transferred to another session, forgetting it", "sub_id", res.SubscriptionID)
-		c.notifySubscription(ctx, sub, res.NotificationMessage)
-		return 0
-	}
-
-	// The notification message the subscription delivered last, once more.
-	// The recovery republishes from the subscription's next sequence number
-	// while a Publish response with the same message, sent before the
-	// recovery began, waits for deliverMu above. When the recovery is over
-	// by the time it gets its turn, the check above lets it pass: without
-	// this one the consumer would receive the message twice, the second
-	// time after newer values. It is acknowledged again and dropped.
-	//
-	// With several Publish requests outstanding, the responses that carry
-	// two messages of a subscription can also be delivered in the other
-	// order: a message older than the next expected one was delivered
-	// already, by the Republish of the gap the newer one showed (see
-	// republishMissing).
-	if msg := res.NotificationMessage; len(msg.NotificationData) > 0 && sub.lastSeq != 0 && seqBefore(msg.SequenceNumber, sub.nextSeq) {
-		c.pendingAcks = append(c.pendingAcks, &ua.SubscriptionAcknowledgement{
-			SubscriptionID: res.SubscriptionID,
-			SequenceNumber: msg.SequenceNumber,
-		})
-		c.subMux.Unlock()
-		c.cfg.logger.Debug("publish: notification message was delivered already, dropping it", "sub_id", res.SubscriptionID, "seq_num", msg.SequenceNumber)
-		return 0
-	}
-
-	// Notification messages the client did not receive (Subscription
-	// Client Republish of OPC 10000-7: "Evaluate the sequence number in
-	// Notifications to detect lost Notifications. Use Republish to request
-	// missing Notifications"): get them from the retransmission queue of
-	// the server first, so that they are delivered in order.
-	if missing := missingSequenceNumbers(sub.nextSeq, res); len(missing) > 0 {
-		c.subMux.Unlock()
-		c.republishMissing(ctx, sub, missing)
-		c.subMux.Lock()
-		if c.subs[res.SubscriptionID] != sub {
-			// cancelled meanwhile
-			c.subMux.Unlock()
-			return 0
-		}
-	}
-
-	// handle the publish response for a specific subscription
-	c.handleNotificationNeedsSubMuxLock(sub, res)
-
-	// The server announces the end of a subscription (typically BadTimeout,
-	// its lifetime expired because no Publish request reached the server in
-	// time) with a StatusChangeNotification. Nothing more will ever arrive
-	// for it, so have it recreated. The notification itself is still
-	// delivered to the consumer below.
-	ended := c.cfg.sechan.AutoReconnect && subscriptionEnded(res.NotificationMessage)
-	if ended {
-		sub.needsRecreate = true
-	}
-	c.subMux.Unlock()
-
-	c.notifySubscription(ctx, sub, res.NotificationMessage)
-	c.cfg.logger.Debug("publish: notification received", "seq_num", res.NotificationMessage.SequenceNumber)
-
-	if ended {
-		c.cfg.logger.Debug("publish: subscription ended on the server, scheduling its recreation", "sub_id", res.SubscriptionID)
-		c.requestSubscriptionRecovery()
-	}
-	return 0
 }
 
 // subscriptionEnded reports whether a notification message carries a
@@ -1299,7 +1174,8 @@ func (c *Client) handleNotificationNeedsSubMuxLock(sub *Subscription, res *ua.Pu
 // still be on its way out (Close does not wait for it) when a test installs
 // the hook.
 // The hook gets the acknowledgements of the request; it may send it with
-// sendPublishRequestOnWire.
+// sendPublishRequestOnWire. The secure channel then reports the response as
+// received with the receipt.Options of ctx, which the hook may also do itself.
 var publishRequestFn atomic.Pointer[func(ctx context.Context, c *Client, acks []*ua.SubscriptionAcknowledgement) (*ua.PublishResponse, error)]
 
 // sendPublishRequest sends a Publish request with the acknowledgements acks.
