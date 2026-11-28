@@ -74,6 +74,13 @@ func WithFailCapabilities(o ConnectionOptions, err error) ConnectionOptions {
 	return o
 }
 
+// WithFailListEncode makes the encoding of a stored value in
+// ListStoredVariables fail with err.
+func WithFailListEncode(o ConnectionOptions, err error) ConnectionOptions {
+	o.failListEncode = err
+	return o
+}
+
 // ModificationTime returns the ModificationTime the connections keep for
 // the endpoint n (Part 81 Table 74), also of one without the Variable.
 func ModificationTime(c *Connections, n *ua.NodeID) time.Time {

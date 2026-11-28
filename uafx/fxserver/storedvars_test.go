@@ -467,6 +467,15 @@ func TestStoredVariablesFaults(t *testing.T) {
 	require.Equal(t, []ua.StatusCode{ua.StatusBadResourceUnavailable, ua.StatusBadInvalidArgument, ua.StatusBadResourceUnavailable}, res)
 	require.Empty(t, f.listed(t, motionCfgID))
 	require.False(t, f.conns.Persistence().Store.Fenced)
+
+	// A stored value that does not encode: Bad_InternalError.
+	f.stop(t)
+	f = newFX(t, fxserver.WithFailListEncode(fxserver.ConnectionOptions{Store: &fxstore.MemoryStore{}}, errors.New("injected")))
+	sc, _, err = f.storeVars(t, motionCfgID, gainID)
+	require.NoError(t, err)
+	require.Equal(t, ua.StatusOK, sc)
+	_, err = uafx.ListStoredVariables(context.Background(), f.c, f.id(motionCfgID))
+	require.Equal(t, ua.StatusBadInternalError, statusOf(t, err))
 }
 
 // TestStoredVariablesClosed: after Close nothing writes the store: the

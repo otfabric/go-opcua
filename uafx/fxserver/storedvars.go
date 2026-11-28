@@ -389,6 +389,9 @@ func (c *Connections) listStored(ctx context.Context, fe *ua.NodeID) ([]*ua.Vari
 			continue
 		}
 		eo, err := uafx.EncodeStructure(&uafx.NodeIDValuePair{Key: &uafx.NodeIDArray{Node: r.Variable}, Value: r.Value}, uafx.NamespaceIndexes{Data: c.ns.Data})
+		if err == nil {
+			err = c.opts.failListEncode
+		}
 		if err != nil {
 			c.log.Error("uafx: ListStoredVariables: a stored value does not encode", "variable", r.Variable, "error", err)
 			return nil, ua.StatusBadInternalError

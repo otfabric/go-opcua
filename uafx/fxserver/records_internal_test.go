@@ -335,3 +335,11 @@ func TestDecodeStored(t *testing.T) {
 	_, err = decodeStored(appendPart([]byte{recordFormat}, bad[:len(bad)-2]))
 	require.ErrorIs(t, err, errRecord, "a body that does not decode")
 }
+
+// TestLoadStoredCorrupt: a stored record that does not decode is not
+// loaded into the mirror (openPersistence quarantined it).
+func TestLoadStoredCorrupt(t *testing.T) {
+	p := &persistence{vars: map[string]*storedVar{}}
+	p.loadStoredLocked("sv/x", []byte{recordFormat}, nil)
+	require.Empty(t, p.vars)
+}
