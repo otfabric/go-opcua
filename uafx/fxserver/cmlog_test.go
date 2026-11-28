@@ -96,24 +96,30 @@ func TestConnectionManagerLog(t *testing.T) {
 	require.Error(t, err)
 	_, _, err = uafx.ProcessConnectionConfigurationSets(ctx, f.c, 99, []*ua.NodeID{f.set})
 	require.Error(t, err)
+	// An argument of the wrong type is refused by the Call service
+	// (OPC 10000-4 §5.12.2.2): the Method is not invoked, and there is no
+	// LogRecord "in the invocation of this Method" (Part 81 §6.7.4, §6.7.5).
 	res, err := f.c.Call(ctx, &ua.CallMethodRequest{ObjectID: cm,
 		MethodID:       ua.NewNumericNodeID(f.ns.CM, fxcmid.FxRootConnectionManagerEditConnectionConfigurationSets),
 		InputArguments: []*ua.Variant{ua.MustVariant(int32(uafx.StartEditing)), ua.MustVariant("x")}})
 	require.NoError(t, err)
-	require.NotEqual(t, ua.StatusOK, res.StatusCode)
+	require.Equal(t, ua.StatusBadInvalidArgument, res.StatusCode)
 	res, err = f.c.Call(ctx, &ua.CallMethodRequest{ObjectID: cm,
 		MethodID:       ua.NewNumericNodeID(f.ns.CM, fxcmid.FxRootConnectionManagerProcessConnectionConfigurationSets),
 		InputArguments: []*ua.Variant{ua.MustVariant(int32(uafx.ActionEstablishConnections)), ua.MustVariant("x")}})
 	require.NoError(t, err)
-	require.NotEqual(t, ua.StatusOK, res.StatusCode)
+	require.Equal(t, ua.StatusBadInvalidArgument, res.StatusCode)
 	_, rs, err := uafx.EditConnectionConfigurationSets(ctx, f.c, uafx.DiscardUpdates, nil)
 	require.NoError(t, err)
 	require.Empty(t, rs)
 	for _, p := range []string{"ConnectionManager/EditConnection FxEdit(99): ", "ConnectionManager/ProcessConnection FxProcess(99): ",
-		"ConnectionManager/EditConnection : ", "ConnectionManager/ProcessConnection : ", "ConnectionManager/EditConnection DiscardUpdates: "} {
+		"ConnectionManager/EditConnection DiscardUpdates: "} {
 		r := find(l, p)
 		require.Len(t, r, 1, p)
 		assert.True(t, r[0].SourceNode.Equal(cm), p)
+	}
+	for _, p := range []string{"ConnectionManager/EditConnection : ", "ConnectionManager/ProcessConnection : "} {
+		require.Empty(t, find(l, p), p)
 	}
 
 	// Process: the run fails, as no server is reachable.
@@ -155,8 +161,8 @@ func TestConnectionManagerLog(t *testing.T) {
 	_, _, err = uafx.ProcessConnectionConfigurationSets(ctx, f.c, uafx.ActionEstablishConnections, []*ua.NodeID{f.set})
 	require.ErrorIs(t, err, ua.StatusBadShutdown)
 	r := find(l, "ConnectionManager/ProcessConnection : ")
-	require.Len(t, r, 2)
-	assert.Equal(t, ua.StatusBadShutdown, data(r[1])["ErrorCode"])
+	require.Len(t, r, 1)
+	assert.Equal(t, ua.StatusBadShutdown, data(r[0])["ErrorCode"])
 }
 
 // TestConnectionManagerLogEvents: the records of the Events of the
