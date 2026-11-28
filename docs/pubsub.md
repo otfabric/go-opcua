@@ -559,36 +559,105 @@ defaults of the SKS (§8.5.2).
 
 ## Datagram QoS
 
-The datagram transports (UDP, Ethernet) deliver best effort. The
-`QosCategory` and `DatagramQos` of a `DatagramWriterGroupTransport2DataType`
-(Part 14 §6.4.1.3.5, §6.4.1.3.6) and of a
-`DatagramConnectionTransport2DataType` (§6.4.1.2.5, §6.4.1.2.6) are checked
-when the configuration is validated, created or changed, and a violation is
-a `*ConfigError` (`Bad_ConfigurationError`):
+Two things are kept apart here:
 
-- An empty `QosCategory` is best effort and needs an empty `DatagramQos`
-  (Table 118).
-- `DatagramQos` holds concrete QoS structures, one of each type at most:
-  `TransmitQosPriorityDataType` in a WriterGroup (Table 135), also
-  `ReceiveQosPriorityDataType` in a PubSubConnection (Table 131).
-- The priority category (`opc.qos.cat://priority`, in either case: Table 118
-  prints `Opc.`, Part 82 §5.6.4.2 `opc.`) needs a priority
-  element (Table 118) and is then refused: the PriorityLabel is translated
-  into the values on the wire by the PriorityMappingTable of the network
-  interface (OPC 10000-22), and without an entry for it "the communication
-  cannot be established" (§5.4.6.4). The runtime has no PriorityMappingTable,
-  so it does not mark frames by priority. §5.4.6.4 names no state or
-  StatusCode: refusing the configuration is a library interpretation. The PCP of an `opc.eth://` address
-  is set by the address, not by a QoS.
+- **QoS delivery is not implemented.** The datagram transports (UDP,
+  Ethernet) deliver best effort only. The PCP of an `opc.eth://` address is
+  set by the address, not by a QoS.
+- **QoS configuration validation is implemented for the publisher side
+  only**: the settings of WriterGroups and PubSubConnections. A QoS that is
+  asked for and cannot be delivered is refused; it is never sent best effort
+  instead. The QoS of a DataSetReader (`DatagramDataSetReaderTransportDataType`,
+  Part 14 §6.4.1.6.2, §6.4.1.6.3) is still ignored, so the validation is not
+  complete; refusing it is the next slice of docs/roadmap.md.
+
+There is no option to accept such a QoS.
+
+The `QosCategory` and `DatagramQos` of a
+`DatagramWriterGroupTransport2DataType` (§6.4.1.3.5, §6.4.1.3.6) and of a
+`DatagramConnectionTransport2DataType` (§6.4.1.2.5, §6.4.1.2.6) are checked
+when the configuration is validated, created or changed. A violation is a
+`*ConfigError` (`Bad_ConfigurationError`) whose Path names the connection,
+the group and the field, as in
+`connection "c": writer group "wg": TransportSettings.QosCategory`; nothing
+of the change is applied and the running components are not touched. The
+rules:
+
+- An empty `QosCategory` is best effort and needs a null or empty
+  `DatagramQos` (Table 118).
+- The elements of `DatagramQos` have concrete types, each at most once: in a
+  WriterGroup subtypes of `TransmitQosDataType` (§6.4.1.3.6), in a
+  PubSubConnection subtypes of `QosDataType` (§6.4.1.2.6). A type the library
+  does not know is allowed as a further element (Table 118).
+- The priority category needs a `TransmitQosPriorityDataType` or, in a
+  PubSubConnection, a `ReceiveQosPriorityDataType` (Table 118). It is then
+  refused: the PriorityLabel is translated into the values on the wire by
+  the PriorityMappingTable of the network interface (OPC 10000-22), and
+  without an entry for it "the communication cannot be established"
+  (§5.4.6.4). The runtime has no PriorityMappingTable. §5.4.6.4 names no
+  state or StatusCode: refusing the configuration is a library
+  interpretation.
 - Any other `QosCategory` is refused (library interpretation: other
   specifications may define categories, the runtime provides none).
 
-A stored configuration (`server.WithPubSubStore`) with such a QoS, accepted
-by an earlier release, fails the restore and the server does not start:
-remove the QoS from the configuration before the upgrade.
+Two `QosCategory` values are the same when they are equal after the ASCII
+letters of the scheme and the host of the URI are lower-cased (RFC 3986 §3.1,
+§6.2.2.1); what follows the host, and a value that has no `://`, is compared as
+it is. This is a library interpretation: Table 118 prints
+`Opc.qos.cat://priority` and Part 82 §5.6.4.2 `opc.qos.cat://priority`. The
+SupportedQos of UAFX is compared in the same way
+([docs/uafx.md](uafx.md#publisher-qos)).
 
-The QoS of a DataSetReader (`DatagramDataSetReaderTransportDataType`,
-§6.4.1.6.2, §6.4.1.6.3) is not checked yet.
+The RequestedDeliveryGuarantee of broker WriterGroups and DataSetWriters
+(§6.4.2) is not a datagram QoS and is not affected.
+
+### Before an upgrade
+
+Versions before v1.43.0 ignored the QoS of a WriterGroup or PubSubConnection
+and sent best effort. A configuration that has one is refused now:
+
+| Configuration | What happens | The configuration |
+|---|---|---|
+| `pubsub.New`, `server.WithPubSub(cfg)` | `New` returns the `*ConfigError` | `cfg` is not changed |
+| `server.WithPubSubStore` (since v1.43.0) | `Start` and `BuildPubSubModel` return it, and so does every change of the configuration; the server does not start | The store is not written |
+| A persistent UAFX endpoint of a store of v1.42 | The server starts; the endpoint is not restored, its record is quarantined | The record stays, see [docs/uafx.md](uafx.md#publisher-qos) |
+
+Check before the upgrade, with the new version of the library, the
+configuration of the old one: the file or code it is made from, the
+PubSubConfiguration file of the running server, or what
+`srv.PubSub().Configuration()` returned (which has the components of the UAFX
+endpoints too):
+
+```go
+if err := pubsub.Validate(cfg); err != nil {
+	var ce *pubsub.ConfigError
+	if errors.As(err, &ce) {
+		fmt.Println(ce.Path, ce.Msg)
+	}
+}
+```
+
+`Validate` reports the first violation: correct it and run it again. To
+correct a QoS, set the `QosCategory` to "" and the `DatagramQos` to null, which
+is how the messages were sent, or remove the component, in the running server
+of the old version (CloseAndUpdate with ElementModify, or RemoveGroup) or in
+the code.
+
+To correct a configuration in a store of `server/pubsubstore` after the
+upgrade, with the server stopped:
+
+```go
+st, err := pubsubstore.OpenDir(ctx, dir, pubsubstore.Options{Owner: appURI})
+// namespaces is the NamespaceArray of the server.
+cfg, err := st.LoadPubSubConfiguration(ctx, namespaces)
+// Edit cfg until pubsub.Validate(cfg) returns nil.
+err = st.StorePubSubConfiguration(ctx, cfg, namespaces)
+err = st.Close()
+```
+
+To give the configuration up, move the directory of the store away (it is
+the backup as well): the server then starts with the configuration of
+`WithPubSub`.
 
 ## Chunked NetworkMessages
 

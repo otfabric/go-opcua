@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/qos"
 	"github.com/otfabric/go-opcua/pubsub/message"
 	"github.com/otfabric/go-opcua/pubsub/transport"
 	"github.com/otfabric/go-opcua/pubsub/transport/eth"
@@ -236,9 +237,6 @@ func connectionDiscovery(c *ua.PubSubConnectionDataType, broker bool) (datagramD
 		// DiscoveryAnnounceRate is in seconds (§6.4.1.2.3).
 		d.announce = time.Duration(ts.DiscoveryAnnounceRate) * time.Second
 		d.maxSize = int(ts.DiscoveryMaxMessageSize)
-		if err := checkDatagramQos(ts.QosCategory, ts.DatagramQos, false); err != nil {
-			return d, err
-		}
 	default:
 		return d, nil
 	}
@@ -260,61 +258,20 @@ func connectionDiscovery(c *ua.PubSubConnectionDataType, broker bool) (datagramD
 	return d, nil
 }
 
-// qosCategoryPriority is the standard QosCategory of priority-based
-// delivery (Part 14 §6.4.1.1.1, Table 118). Table 118 of 1.05.06 prints it
-// as "Opc.qos.cat://priority" and Part 82 §5.6.4.2 as below; it is compared
-// without regard to case (library interpretation). A null or empty
-// QosCategory is best effort.
-const qosCategoryPriority = "opc.qos.cat://priority"
-
 // checkDatagramQos checks the QosCategory and DatagramQos of the datagram
 // TransportSettings of a PubSubConnection (Part 14 §6.4.1.2.5, §6.4.1.2.6)
-// or, with transmit, of a WriterGroup (§6.4.1.3.5, §6.4.1.3.6). The
-// DatagramQos of a WriterGroup holds TransmitQosDataTypes (Table 135), that
-// of a connection any QosDataType (Table 131); each holds one instance of
-// a concrete subtype at most (§6.4.1.2.6, §6.4.1.3.6). Best effort (an
-// empty QosCategory) has an empty DatagramQos and priority a priority
-// element (Table 118).
-//
-// The runtime delivers best effort only. A PriorityLabel is translated into
-// the values on the wire by the PriorityMappingTable of the network
-// interface (OPC 10000-22), and when the QosCategory and PriorityLabel are
-// not in it "the communication cannot be established" (Part 14 §5.4.6.4).
-// The runtime has no such table. Library interpretation, as §5.4.6.4 names
-// no state or StatusCode for it: the configuration is refused, with the
-// priority category and with any other, rather than accepted and not
-// communicating.
-func checkDatagramQos(category string, qos []*ua.ExtensionObject, transmit bool) error {
-	seen := map[reflect.Type]bool{}
-	for i, eo := range qos {
-		switch v := eoValue(eo).(type) {
-		case *ua.TransmitQosPriorityDataType:
-		case *ua.ReceiveQosPriorityDataType:
-			if transmit {
-				return fmt.Errorf("DatagramQos[%d]: a ReceiveQosPriorityDataType is not a TransmitQosDataType", i)
-			}
-		default:
-			return fmt.Errorf("DatagramQos[%d]: %T is not a concrete QosDataType of Part 14 §6.4.1.1", i, v)
-		}
-		t := reflect.TypeOf(eo.Value)
-		if seen[t] {
-			return fmt.Errorf("DatagramQos[%d]: a second %s", i, t.Elem().Name())
-		}
-		seen[t] = true
+// or, with transmit, of a WriterGroup (§6.4.1.3.5, §6.4.1.3.6). A QoS that
+// the library cannot provide is refused; it is never sent best effort.
+// path is the path of the element.
+func checkDatagramQos(path, category string, datagramQos []*ua.ExtensionObject, transmit bool) error {
+	s, e := qos.Parse(category, datagramQos, transmit)
+	if e == nil {
+		e = s.Unsupported()
 	}
-	switch {
-	case category == "":
-		if len(qos) > 0 {
-			return errors.New("DatagramQos must be empty when the QosCategory is (best effort)")
-		}
-		return nil
-	case strings.EqualFold(category, qosCategoryPriority):
-		if len(qos) == 0 {
-			return fmt.Errorf("QosCategory %s needs a priority element in DatagramQos", category)
-		}
-		return fmt.Errorf("QosCategory %s cannot be provided: the runtime has no PriorityMappingTable (OPC 10000-22) for its PriorityLabel, so the communication cannot be established (Part 14 §5.4.6.4)", category)
+	if e != nil {
+		return configErr(path+": TransportSettings."+e.Field, "%s", e.Msg)
 	}
-	return fmt.Errorf("QosCategory %q is not supported", category)
+	return nil
 }
 
 // sharedAddress tells whether the address of a datagram connection reaches
@@ -647,6 +604,11 @@ func validateConnection(path string, c *ua.PubSubConnectionDataType, pds dataSet
 	if _, err := connectionDiscovery(c, broker); err != nil {
 		return configErr(path, "TransportSettings: %v", err)
 	}
+	if ts, ok := eoValue(c.TransportSettings).(*ua.DatagramConnectionTransport2DataType); ok {
+		if err := checkDatagramQos(path, ts.QosCategory, ts.DatagramQos, false); err != nil {
+			return err
+		}
+	}
 	wgNames := map[string]bool{}
 	wgIDs := map[uint16]bool{}
 	for i, wg := range c.WriterGroups {
@@ -748,8 +710,8 @@ func validateWriterGroup(path, profile string, broker bool, wg *ua.WriterGroupDa
 		if eoValue(ts.Address) != nil {
 			return configErr(path, "DatagramWriterGroupTransport2DataType: an Address of the writer group is not supported")
 		}
-		if err := checkDatagramQos(ts.QosCategory, ts.DatagramQos, true); err != nil {
-			return configErr(path, "DatagramWriterGroupTransport2DataType: %v", err)
+		if err := checkDatagramQos(path, ts.QosCategory, ts.DatagramQos, true); err != nil {
+			return err
 		}
 	case *ua.BrokerWriterGroupTransportDataType:
 		if !broker {

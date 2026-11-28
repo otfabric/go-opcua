@@ -97,7 +97,7 @@ Store is the store of the PubSub configuration of one server. It implements serv
 func Open(ctx context.Context, s fxstore.Store, o Options) (*Store, error)
 ```
 
-Open opens the store on the backend s, which holds nothing else: the namespace "pubsub" must be the only one in it. It fails when s cannot be loaded, belongs to another owner, was written by a newer version, or holds records that do not decode or a configuration that is not valid (fxstore.ErrCorrupt). Close does not close s.
+Open opens the store on the backend s, which holds nothing else: the namespace "pubsub" must be the only one in it. It fails when s cannot be loaded, belongs to another owner, was written by a newer version, or holds records that do not decode (fxstore.ErrCorrupt). A configuration that pubsub.Validate refuses can be opened, loaded, corrected and stored; the server that restores it fails. Close does not close s.
 
 #### func OpenDir
 
