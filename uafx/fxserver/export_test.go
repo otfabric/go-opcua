@@ -207,3 +207,11 @@ func SetAfterChange(c *Connections, f func(error)) {
 	defer c.mu.Unlock()
 	c.afterChange = f
 }
+
+// StoredRecord returns the key in the store ("ac/sv/...") and the record of
+// the stored Variable n with the value v, written with the NamespaceArray
+// ns.
+func StoredRecord(ns []string, n *ua.NodeID, v *ua.Variant) (string, []byte, error) {
+	b, err := encodeStored(&storedRecord{Namespaces: ns, Variable: n, Value: v})
+	return "ac/" + storedKey(n, ns), b, err
+}

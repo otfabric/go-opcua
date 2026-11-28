@@ -329,6 +329,13 @@ func EnableConnections(srv *server.Server, ns Namespaces, opts ConnectionOptions
 		return nil, err
 	}
 	if c.pers != nil {
+		// The storage of the ConfigurationData (Part 81 §6.4.6): its
+		// Methods, and the stored values applied before any endpoint
+		// communicates again.
+		if err := c.setupStorage(); err != nil {
+			return nil, err
+		}
+		c.applyStored()
 		// Restore, then announce SupportsPersistence, then follow the
 		// other configuration mechanisms (design §4.1, §4.5).
 		c.restoreAll()

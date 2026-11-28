@@ -283,8 +283,18 @@ a SpanContext with its calls (`fxcm.Options.TraceCalls`), so that the
 records of the AutomationComponents follow those of the ConnectionManager;
 the client reads them with `uafx.ReadLog`. Not done: persistent storage of
 the records (so no Logging Facet of Part 84), MaxStorageDuration,
-LogOverflowEventType, the records of monitored state changes. Next:
-publisher QoS.
+LogOverflowEventType, the records of monitored state changes.
+ConfigurationData and VariableStorage are persisted (Part 81 §5.4, §6.4.6,
+§6.2.4.3.7): with a Store, the ConfigurationData folder of every
+FunctionalEntity has SetStoredVariables, ClearStoredVariables and
+ListStoredVariables; SetConfigurationDataCmd of a persistent endpoint
+stores the Variables it writes; the values are `sv/` records of the Store,
+one Apply per change, applied again by `EnableConnections`; the client
+calls them with `uafx.SetStoredVariables`, `uafx.ClearStoredVariables` and
+`uafx.ListStoredVariables`. Not done: the ConformanceUnit "UAFX
+ConfigurationDataFolder VariableStorage" (Part 84 Table 6) is not claimed,
+the stored values bypass a ValueWriter of the application, a record of a
+Variable that is gone stays. Next: publisher QoS.
 
 ## Later, on demand
 

@@ -39,6 +39,17 @@ func (f *fx) persistentRequest(name string) *uafx.EstablishConnectionsRequest {
 	return r
 }
 
+// withoutConfiguration returns r without SetConfigurationDataCmd: its only
+// write of the store is the commit point of the endpoint (design §4.3), not
+// the stored Variables of the command (Part 81 §6.2.4.3.7).
+func withoutConfiguration(r *uafx.EstablishConnectionsRequest) *uafx.EstablishConnectionsRequest {
+	r.CommandMask &^= uafx.SetConfigurationDataCmd
+	for _, e := range r.ConnectionEndpointConfigurations {
+		e.ConfigurationData = nil
+	}
+	return r
+}
+
 // persistent establishes the persistent endpoint name and waits until it
 // is Operational.
 func (f *fx) persistent(t *testing.T, name string) *ua.NodeID {
@@ -239,8 +250,12 @@ func TestPersistentDisableAndRemove(t *testing.T) {
 	require.Empty(t, f.srv.PubSub().Configuration().Connections)
 	keys, err := store.Load(context.Background())
 	require.NoError(t, err)
+	// The stored ConfigurationData of the endpoint (Gain, Part 81
+	// §6.2.4.3.7) stays: what happens to it at a close is vendor-specific
+	// (§6.2.5.2); ClearStoredVariables removes it.
+	require.Equal(t, 1, f.conns.Persistence().StoredVariables)
 	for k := range keys {
-		require.True(t, k == "ac/meta", "key %q left", k)
+		require.True(t, k == "ac/meta" || strings.HasPrefix(k, "ac/sv/"), "key %q left", k)
 	}
 }
 
@@ -282,7 +297,7 @@ func TestPersistentCommitFaults(t *testing.T) {
 	f := newFX(t, fxserver.ConnectionOptions{Store: store})
 
 	store.FailApply(storetest.FailNotCommitted)
-	res := f.establish(t, f.persistentRequest("P"))
+	res := f.establish(t, withoutConfiguration(f.persistentRequest("P")))
 	require.Equal(t, ua.StatusUncertain, res.Status)
 	er := res.ConnectionEndpointConfigurationResults[0]
 	require.Equal(t, ua.StatusBadResourceUnavailable, er.ConnectionEndpointResult)
@@ -295,7 +310,7 @@ func TestPersistentCommitFaults(t *testing.T) {
 		// The fence holds while the settling cannot load the store.
 		store.FailLoadsWith(storetest.ErrInjected)
 		store.FailApply(fault)
-		res = f.establish(t, f.persistentRequest("P"))
+		res = f.establish(t, withoutConfiguration(f.persistentRequest("P")))
 		require.Equal(t, ua.StatusUncertain, res.Status)
 		require.Equal(t, ua.StatusBadInternalError, res.ConnectionEndpointConfigurationResults[0].ConnectionEndpointResult)
 		require.Nil(t, f.endpointNamed("P"))
@@ -1651,13 +1666,19 @@ func TestCommitFailureResult(t *testing.T) {
 type limitStore struct {
 	fxstore.Store
 	refuse atomic.Bool
+	// prefix is that of the records it refuses; "" is "ac/ep/".
+	prefix string
 }
 
 func (s *limitStore) Apply(ctx context.Context, b fxstore.Batch) error {
 	if s.refuse.Load() {
-		touches := slices.ContainsFunc(b.Deletes, func(k string) bool { return strings.HasPrefix(k, "ac/ep/") })
+		prefix := s.prefix
+		if prefix == "" {
+			prefix = "ac/ep/"
+		}
+		touches := slices.ContainsFunc(b.Deletes, func(k string) bool { return strings.HasPrefix(k, prefix) })
 		for k := range b.Puts {
-			touches = touches || strings.HasPrefix(k, "ac/ep/")
+			touches = touches || strings.HasPrefix(k, prefix)
 		}
 		if touches {
 			return fxstore.AsNotCommitted(fmt.Errorf("%w: test", fxstore.ErrLimit))
