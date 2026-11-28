@@ -38,7 +38,7 @@ func (c *Condition) registerMethods() {
 		if audit != 0 {
 			h = c.audited(audit, h)
 		}
-		s.RegisterMethod(obj, mid, h)
+		s.RegisterSerialMethod(obj, mid, h)
 		c.methods = append(c.methods, [2]*ua.NodeID{obj, mid})
 	}
 	// ConditionType (Part 9 §5.5.4 - §5.5.6)

@@ -104,6 +104,10 @@ type Server struct {
 	cancelMonitor context.CancelFunc
 	// writers counts the ValueWriter goroutines; Close waits for them.
 	writers sync.WaitGroup
+	// order orders the requests of each session, serviceMu is the lock
+	// requests are handled with (request_order.go).
+	order     requestOrder
+	serviceMu sync.Mutex
 
 	SubscriptionService  *SubscriptionService
 	MonitoredItemService *MonitoredItemService
@@ -162,6 +166,10 @@ type Server struct {
 
 type serverConfig struct {
 	addrSpace addressSpaceConfig // model change and namespace defaults
+	// serialRequests: WithParallelSessions(false).
+	serialRequests bool
+	// defaultCert: WithDefaultCertificate.
+	defaultCert *defaultCertificate
 	// idMu guards privateKey, certificate and identities, which push
 	// certificate management replaces at run time (push_methods.go).
 	idMu           sync.RWMutex
@@ -346,6 +354,9 @@ func New(opts ...Option) (*Server, error) {
 		if err := opt(cfg); err != nil {
 			return nil, err
 		}
+	}
+	if err := cfg.applyDefaultCertificate(); err != nil {
+		return nil, err
 	}
 	if cfg.accessController == nil {
 		cfg.accessController = DefaultAccessController{}
@@ -577,17 +588,48 @@ func (s *Server) Namespaces() []NameSpace {
 	return s.namespaces
 }
 
+// ChangeNotification tells the server that the Value of the node n changed:
+// the MonitoredItems of it sample it. It is how a value from a data source (a
+// [ValueFunc], [Node.SetValueFunc]) reaches the MonitoredItems.
+//
+// For a Property with the SemanticChange bit of its AccessLevel the server
+// also compares the Value with the one it last saw (from SetAttribute, a
+// client's Write or the previous ChangeNotification) and, when it differs or
+// there is none to compare with, reports a semantic change: a
+// SemanticChangeEvent and the SemanticsChanged bit on the next data change
+// Notification of each MonitoredItem of the Value of the parent node (Part 3
+// §5.6.2, §9.33; Part 4 §7.38.1). See [WithModelChangeEvents].
 func (s *Server) ChangeNotification(n *ua.NodeID) {
 	if s.MonitoredItemService == nil {
 		// Service not yet initialized (called before Start()).
 		return
 	}
+	s.sourceSemanticChange(n)
 	s.MonitoredItemService.ChangeNotification(n)
 }
 
 // RegisterMethod registers a handler for a server-side method call.
 // The handler is invoked when a client calls the specified method on the given object.
+//
+// The handler may be called concurrently for different sessions, and while
+// requests of other sessions are handled, so a slow Method holds up only the
+// session that called it: "a long running operation shall not block another
+// Session" (ConformanceUnit Session Multiple, OPC 10000-7). See
+// [Server.RegisterSerialMethod] and [WithParallelSessions].
 func (s *Server) RegisterMethod(objectID, methodID *ua.NodeID, handler MethodHandler) {
+	s.RegisterSerialMethod(objectID, methodID, func(ctx context.Context, objectID, methodID *ua.NodeID, args []*ua.Variant) (out []*ua.Variant, st ua.StatusCode) {
+		outside(ctx, func(ctx context.Context) { out, st = handler(ctx, objectID, methodID, args) })
+		return out, st
+	})
+}
+
+// RegisterSerialMethod is RegisterMethod for a handler that must not run
+// while the server handles another request that changes its state, such as
+// another call of a serial Method, a Write or an AddNodes: the handler is
+// called with the lock those requests take. It must return promptly, as the
+// requests of every session wait for it. The Methods this module provides
+// are registered this way.
+func (s *Server) RegisterSerialMethod(objectID, methodID *ua.NodeID, handler MethodHandler) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.methods[methodKey(objectID, methodID)] = handler
@@ -841,7 +883,9 @@ func (s *Server) setServerState(state ua.ServerState) {
 }
 
 // Close gracefully shuts the server down by closing all open connections,
-// and stops listening on all endpoints.
+// and stops listening on all endpoints. It cancels the context of the
+// requests still being handled and of the ValueWriters still running, and
+// waits for the ValueWriters.
 func (s *Server) Close() error {
 	s.setServerState(ua.ServerStateShutdown)
 
@@ -994,27 +1038,35 @@ func (s *Server) monitorConnections(ctx context.Context) {
 			continue // ctx is likely done, ctx.Err will be non-nil
 		}
 		s.cfg.logger.Debug("monitorConnections: received message", "type", fmt.Sprintf("%T", in.req))
-
-		// Requests are handled one at a time: the services rely on it (a
-		// Write and the data change it triggers, for example, are applied
-		// in request order). What must not happen here is waiting for a
-		// client, so the response is only queued on the channel's writer.
-		l := &later{srv: s, sc: in.sc, w: in.w, reqID: in.reqID}
-		rctx := context.WithValue(context.WithValue(ctx, secureChannelIDKey{}, in.secureChannelID), laterKey{}, l)
-		resp := s.serve(rctx, in.sc, in.reqID, in.req)
-		if resp == nil {
-			if l.kept {
-				// answered later by the handler (a Write a ValueWriter
-				// takes): the request keeps its slot until then
-				continue
-			}
-			// answered later (Publish): the request is no longer in flight
-			in.w.release()
+		if s.cfg.serialRequests {
+			// WithParallelSessions(false): the requests of every session
+			// are handled here, one at a time.
+			s.handleRequest(ctx, in)
 			continue
 		}
-		if err := in.w.send(in.reqID, resp); err != nil {
-			s.cfg.logger.Debug("response dropped", "error", err)
+		s.dispatch(ctx, in)
+	}
+}
+
+// handleRequest handles one request and queues its response. What must not
+// happen here is waiting for a client, so the response is only queued on
+// the channel's writer.
+func (s *Server) handleRequest(ctx context.Context, in inbound) {
+	l := &later{srv: s, sc: in.sc, w: in.w, reqID: in.reqID}
+	rctx := context.WithValue(context.WithValue(ctx, secureChannelIDKey{}, in.secureChannelID), laterKey{}, l)
+	resp := s.serve(rctx, in.sc, in.reqID, in.req)
+	if resp == nil {
+		if l.kept {
+			// answered later by the handler (a Write a ValueWriter
+			// takes): the request keeps its slot until then
+			return
 		}
+		// answered later (Publish): the request is no longer in flight
+		in.w.release()
+		return
+	}
+	if err := in.w.send(in.reqID, resp); err != nil {
+		s.cfg.logger.Debug("response dropped", "error", err)
 	}
 }
 

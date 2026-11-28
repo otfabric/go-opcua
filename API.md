@@ -1768,6 +1768,7 @@ GeneralModelChangeEvents (Part 3 §9.32.2). See the
 type MethodHandler func(ctx context.Context, objectID, methodID *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode)
 
 func (s *Server) RegisterMethod(objectID, methodID *ua.NodeID, handler MethodHandler)
+func (s *Server) RegisterSerialMethod(objectID, methodID *ua.NodeID, handler MethodHandler) // one call at a time
 func (n *Node) SetMethodArguments(in, out []*ua.Argument) error
 ```
 
@@ -1891,6 +1892,8 @@ server publishes it with `SetServerState`. Without one every request is
 | `SoftwareVersion(s string)` | Software version string |
 | `SetLogger(l *slog.Logger)`, `WithSlogLogger(l *slog.Logger)` | Logger (`*slog.Logger`; silent by default; `nil` restores silent) |
 | `WithResponseWriteTimeout(d time.Duration)` | Close the connection of a client that has not read a response for `d` (default 15 s) |
+| `WithParallelSessions(enabled bool)` | Serve the requests of different sessions in parallel (default true); `false` serves all sessions from one goroutine, as v1.42 did |
+| `WithDefaultCertificate(certFile, keyFile string)` | Read the application instance certificate from these PEM files, or create a self-signed one there on the first start; ignored with a certificate of another option |
 | `WithMaxPendingResponses(n int)` | Stop reading a client's requests while `n` of its responses are unwritten (default 256; waiting Publish requests do not count) |
 | `WithMaxSessions(n int)` | Most sessions the server keeps, activated or not (default 100); CreateSession beyond it fails with `BadTooManySessions`; published as ServerCapabilities `MaxSessions` |
 | `WithMaxSubscriptions(n int)` | Most subscriptions over all sessions (default 1024); CreateSubscription beyond it fails with `BadTooManySubscriptions`; published as `MaxSubscriptions` |

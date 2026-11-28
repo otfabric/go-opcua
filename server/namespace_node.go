@@ -253,7 +253,10 @@ func (as *NodeNameSpace) Attribute(id *ua.NodeID, attr ua.AttributeID) *ua.DataV
 		// due to the ua.NodeClass type. Convert at read time until the root type is fixed.
 		x, ok := a.Value.Value.Value().(uint32)
 		if ok {
-			a.Value.Value = ua.MustVariant(int32(x))
+			// The stored DataValue is shared: the reader gets a copy.
+			cp := *a.Value
+			cp.Value = ua.MustVariant(int32(x))
+			a = &AttrValue{Value: &cp}
 		}
 	case ua.AttributeIDDataType:
 		a, err = n.Attribute(attr)

@@ -315,7 +315,40 @@ Each policy can operate in three modes:
 
 ## Certificate Generation
 
-OPC-UA requires X.509 certificates for secure communication. The library includes a certificate generator for testing.
+OPC-UA requires X.509 certificates for secure communication. A server can create its own default certificate; the library also includes a certificate generator for testing.
+
+### Default Certificate
+
+`server.WithDefaultCertificate(certFile, keyFile)` gives a server installed
+without a certificate a valid default ApplicationInstanceCertificate
+(ConformanceUnit Security Default ApplicationInstance Certificate). On the
+first start `server.New` creates a self-signed certificate with a new
+2048-bit RSA key as OPC 10000-6 §6.2.2 (Table 50) describes it, and writes
+both, PEM encoded (the key as PKCS #8 with mode 0600); every later start
+reads them:
+
+```go
+srv, err := server.New(
+    server.EndPoint("plc.example", 4840),
+    server.ServerName("Pump"),
+    server.ManufacturerName("Acme"),
+    server.ApplicationURI("urn:acme:pump"), // optional
+    server.WithDefaultCertificate("/var/lib/pump/pki/own/certs/pump.pem",
+        "/var/lib/pump/pki/own/private/pump.pem"),
+    server.EnableSecurity(ua.SecurityPolicyURIBasic256Sha256, ua.MessageSecurityModeSignAndEncrypt),
+)
+```
+
+- **Subject:** CommonName the `ServerName`, Organization the `ManufacturerName`
+- **subjectAltName:** the ApplicationUri (the `ApplicationURI` option, else `urn:<host name>:<ServerName>`), the host names and addresses of the endpoints and the host name of the machine
+- **keyUsage:** digitalSignature, nonRepudiation, keyEncipherment, dataEncipherment and keyCertSign (self-signed); **extendedKeyUsage:** serverAuth and clientAuth; **basicConstraints:** cA FALSE; subject and authority key identifiers
+- **Validity:** 365 days. `server.New` fails on a certificate that is not valid now (OPC 10000-4 §6.1.3), on a key that does not belong to it, on one file without the other and on a certificate for another ApplicationUri than the `ApplicationURI` option. It never replaces the files: delete both to have new ones created.
+
+A server configured with `Certificate` and `PrivateKey` or `ApplicationIdentity`
+uses that certificate; the default is neither read nor created. Clients trust
+a self-signed certificate only once it is in their trust list; replace it
+with a CA-signed certificate for production (push management, below, can do
+that at run time).
 
 ### Test Certificates
 

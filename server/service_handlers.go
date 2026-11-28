@@ -122,6 +122,9 @@ func (s *Server) RegisterHandler(typeID uint16, h Handler) {
 func (s *Server) serve(ctx context.Context, sc *uasc.SecureChannel, reqID uint32, req ua.Request) (resp ua.Response) {
 	s.cfg.logger.Debug("handleService", "type", fmt.Sprintf("%T", req))
 
+	ctx, unlock := s.lockService(ctx)
+	defer unlock()
+
 	m := s.cfg.metrics
 	var svc string
 	var start time.Time

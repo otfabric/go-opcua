@@ -27,8 +27,8 @@ func (d *serverDiagnostics) bind() {
 		}
 		n.mu.Lock()
 		n.val = val
-		n.attr[ua.AttributeIDAccessLevel] = DataValueFromValue(access)
-		n.attr[ua.AttributeIDUserAccessLevel] = DataValueFromValue(access)
+		n.setAttr(ua.AttributeIDAccessLevel, DataValueFromValue(access))
+		n.setAttr(ua.AttributeIDUserAccessLevel, DataValueFromValue(access))
 		n.mu.Unlock()
 		return n
 	}

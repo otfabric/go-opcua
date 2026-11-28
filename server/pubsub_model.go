@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
@@ -59,7 +58,7 @@ func (s *Server) ownNode(nid uint32) *Node {
 	n.mu.RLock()
 	cp := &Node{
 		id:              n.id,
-		attr:            maps.Clone(n.attr),
+		attr:            n.cloneAttr(),
 		refs:            slices.Clone(n.refs),
 		val:             n.val,
 		rolePermissions: n.rolePermissions,
@@ -144,18 +143,18 @@ func (s *Server) buildPubSubModel() error {
 	state.mu.Unlock()
 	s.addMethodRef(status, id.PubSubStatusTypeEnable)
 	s.addMethodRef(status, id.PubSubStatusTypeDisable)
-	s.RegisterMethod(status.ID(), ua.NewNumericNodeID(0, id.PubSubStatusTypeEnable), m.enableMethod(pubsub.Root, true))
-	s.RegisterMethod(status.ID(), ua.NewNumericNodeID(0, id.PubSubStatusTypeDisable), m.enableMethod(pubsub.Root, false))
+	s.RegisterSerialMethod(status.ID(), ua.NewNumericNodeID(0, id.PubSubStatusTypeEnable), m.enableMethod(pubsub.Root, true))
+	s.RegisterSerialMethod(status.ID(), ua.NewNumericNodeID(0, id.PubSubStatusTypeDisable), m.enableMethod(pubsub.Root, false))
 
 	m.buildConfigFile()
-	s.RegisterMethod(root.ID(), ua.NewNumericNodeID(0, id.PublishSubscribeAddConnection), m.change("AddConnection", m.addConnection))
-	s.RegisterMethod(root.ID(), ua.NewNumericNodeID(0, id.PublishSubscribeRemoveConnection), m.change("RemoveConnection", m.removeConnection))
+	s.RegisterSerialMethod(root.ID(), ua.NewNumericNodeID(0, id.PublishSubscribeAddConnection), m.change("AddConnection", m.addConnection))
+	s.RegisterSerialMethod(root.ID(), ua.NewNumericNodeID(0, id.PublishSubscribeRemoveConnection), m.change("RemoveConnection", m.removeConnection))
 	for _, mid := range []uint32{id.DataSetFolderTypeAddPublishedDataItems, id.DataSetFolderTypeAddPublishedDataItemsTemplate, id.DataSetFolderTypeRemovePublishedDataSet} {
 		s.addMethodRef(pdsDir, mid)
 	}
-	s.RegisterMethod(pdsDir.ID(), ua.NewNumericNodeID(0, id.DataSetFolderTypeAddPublishedDataItems), m.change("AddPublishedDataItems", m.addPublishedDataItems))
-	s.RegisterMethod(pdsDir.ID(), ua.NewNumericNodeID(0, id.DataSetFolderTypeAddPublishedDataItemsTemplate), m.change("AddPublishedDataItemsTemplate", m.addPublishedDataItemsTemplate))
-	s.RegisterMethod(pdsDir.ID(), ua.NewNumericNodeID(0, id.DataSetFolderTypeRemovePublishedDataSet), m.change("RemovePublishedDataSet", m.removePublishedDataSet))
+	s.RegisterSerialMethod(pdsDir.ID(), ua.NewNumericNodeID(0, id.DataSetFolderTypeAddPublishedDataItems), m.change("AddPublishedDataItems", m.addPublishedDataItems))
+	s.RegisterSerialMethod(pdsDir.ID(), ua.NewNumericNodeID(0, id.DataSetFolderTypeAddPublishedDataItemsTemplate), m.change("AddPublishedDataItemsTemplate", m.addPublishedDataItemsTemplate))
+	s.RegisterSerialMethod(pdsDir.ID(), ua.NewNumericNodeID(0, id.DataSetFolderTypeRemovePublishedDataSet), m.change("RemovePublishedDataSet", m.removePublishedDataSet))
 
 	if n := s.ownNode(id.PublishSubscribeSupportedTransportProfiles); n != nil {
 		dv := DataValueFromValue(supportedTransportProfiles())
@@ -401,7 +400,7 @@ func (m *pubsubModel) status(c *psComp) {
 
 func (m *pubsubModel) register(c *psComp, obj *ua.NodeID, method uint32, h MethodHandler) {
 	mid := ua.NewNumericNodeID(0, method)
-	m.s.RegisterMethod(obj, mid, h)
+	m.s.RegisterSerialMethod(obj, mid, h)
 	c.methods = append(c.methods, [2]*ua.NodeID{obj, mid})
 }
 

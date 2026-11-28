@@ -633,8 +633,8 @@ func (s *Server) registerAlarmMethods() {
 	refresh2 := ua.NewNumericNodeID(0, id.ConditionTypeConditionRefresh2)
 	for _, obj := range []uint32{id.ConditionType, id.Server} {
 		o := ua.NewNumericNodeID(0, obj)
-		s.RegisterMethod(o, refresh, s.conditionRefreshMethod)
-		s.RegisterMethod(o, refresh2, s.conditionRefresh2Method)
+		s.RegisterSerialMethod(o, refresh, s.conditionRefreshMethod)
+		s.RegisterSerialMethod(o, refresh2, s.conditionRefresh2Method)
 	}
 }
 

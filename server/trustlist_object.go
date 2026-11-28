@@ -142,7 +142,7 @@ func (s *Server) ServeTrustList(obj *ua.NodeID, cfg TrustListConfig) (*TrustList
 			}
 			found[name] = true
 			write := writes[name]
-			s.RegisterMethod(obj, target, func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+			s.RegisterSerialMethod(obj, target, func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 				c, ok := MethodCallerFromContext(ctx)
 				if !ok || c.SessionID == nil {
 					return nil, ua.StatusBadUserAccessDenied

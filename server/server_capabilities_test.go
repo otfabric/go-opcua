@@ -3,6 +3,7 @@
 package server
 
 import (
+	"path/filepath"
 	"testing"
 
 	"github.com/otfabric/go-opcua/id"
@@ -54,13 +55,34 @@ func TestServerCapabilitiesOptions(t *testing.T) {
 
 // TestServerProfilesDefault: without WithServerProfiles the
 // ServerProfileArray is the list the inventory evidences
-// (server_profiles_gen.go, docs/profiles.md), never Null; WithServerProfiles
-// with no URIs replaces it with the empty array.
+// (server_profiles_gen.go, docs/profiles.md) if the configuration keeps the
+// units of its Profiles (Part 5 §6.3.2, "in its current configuration"),
+// never Null; WithServerProfiles with no URIs replaces it with the empty
+// array.
 func TestServerProfilesDefault(t *testing.T) {
-	require.NotNil(t, evidencedServerProfiles)
-	srv, err := New()
-	require.NoError(t, err)
-	require.Equal(t, evidencedServerProfiles, capabilityOf(t, srv, id.ServerServerCapabilitiesServerProfileArray))
+	require.Equal(t, []string{"http://opcfoundation.org/UA-Profile/Server/MicroEmbeddedDevice2025"}, evidencedServerProfiles)
+	dir := t.TempDir()
+	cert := WithDefaultCertificate(filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem"))
+	tcp := EndPoint("localhost", 4840)
+	secure := EnableSecurity(ua.SecurityPolicyURIBasic256Sha256, ua.MessageSecurityModeSignAndEncrypt)
+	for _, tc := range []struct {
+		name string
+		opts []Option
+		want []string
+	}{
+		{"Full", []Option{tcp, secure, cert}, evidencedServerProfiles},
+		{"NoEndpoint", []Option{secure, cert}, []string{}},
+		{"NoSecurity", []Option{tcp, InsecureNoSecurity(), cert}, []string{}},
+		{"NoCertificate", []Option{tcp, secure}, []string{}},
+		{"Serial", []Option{tcp, secure, cert, WithParallelSessions(false)}, []string{}},
+		{"NoModelChange", []Option{tcp, secure, cert, WithModelChangeEvents(false)}, []string{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, err := New(tc.opts...)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, capabilityOf(t, srv, id.ServerServerCapabilitiesServerProfileArray))
+		})
+	}
 
 	cfg := &serverConfig{}
 	require.NoError(t, WithServerProfiles()(cfg))

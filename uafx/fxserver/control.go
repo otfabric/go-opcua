@@ -399,7 +399,7 @@ func (c *Connections) setupGroup(n *ua.NodeID) error {
 			if err := c.ensureArgumentsIn(mid, ua.NewNumericNodeID(c.ns.DI, m.decl)); err != nil {
 				return err
 			}
-			c.srv.RegisterMethod(lock, mid, m.h)
+			c.srv.RegisterSerialMethod(lock, mid, m.h)
 		}
 	}
 	c.write(g.isControlled, false)
@@ -421,7 +421,7 @@ func (c *Connections) setupGroup(n *ua.NodeID) error {
 				return err
 			}
 		}
-		c.srv.RegisterMethod(n, mid, m.h)
+		c.srv.RegisterSerialMethod(n, mid, m.h)
 	}
 	return nil
 }

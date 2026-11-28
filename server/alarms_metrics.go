@@ -162,7 +162,7 @@ func (s *Server) AddAlarmMetrics(cfg AlarmMetricsConfig) (*AlarmMetrics, error) 
 	if root := s.Node(mid); root != nil {
 		s.addMethodRef(root, id.AlarmMetricsTypeReset)
 	}
-	s.RegisterMethod(mid, reset, m.resetMethod)
+	s.RegisterSerialMethod(mid, reset, m.resetMethod)
 	return m, nil
 }
 

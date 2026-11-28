@@ -404,17 +404,67 @@ func (s *MonitoredItemService) readSample(item *MonitoredItem) *ua.DataValue {
 	return &cp
 }
 
+// itemSample is one sample of a data item: begun with Mu held, read without
+// (the value function of the application may be slow, and every session
+// waits for Mu) and ended with it.
+type itemSample struct {
+	item  *MonitoredItem
+	now   time.Time
+	force bool
+	seq   uint64
+}
+
 // sampleItem takes one sample of a data item and queues it when the filter
 // lets it through. force skips the filter; it is used for the first sample of
 // an item, which is always reported. Caller must hold s.Mu.
 func (s *MonitoredItemService) sampleItem(item *MonitoredItem, now time.Time, force bool) {
+	p := s.beginSample(item, now, force)
+	s.endSample(p, s.readSample(item))
+}
+
+// takeSample reads the sample p and ends it, unless the item was deleted or
+// disabled meanwhile. Caller must not hold s.Mu.
+func (s *MonitoredItemService) takeSample(p itemSample) {
+	dv := s.readSample(p.item)
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	if s.Items[p.item.ID] == p.item && p.item.Mode != ua.MonitoringModeDisabled {
+		s.endSample(p, dv)
+	}
+}
+
+// takeSampleSafe is takeSample that survives a panic of the value function.
+// what says what is sampled, for the log.
+func (s *MonitoredItemService) takeSampleSafe(p itemSample, what string) {
+	defer func() {
+		if r := recover(); r != nil {
+			logPanic(s.SubService.srv.cfg.logger, what, r)
+		}
+	}()
+	s.takeSample(p)
+}
+
+// beginSample begins a sample of a data item. Caller must hold s.Mu.
+func (s *MonitoredItemService) beginSample(item *MonitoredItem, now time.Time, force bool) itemSample {
 	// This sample is the one a postponed sample was waiting for. Leaving the
 	// postponed one pending would sample the item a second time within the
 	// same sampling interval: a change can arrive after the interval ended
 	// but before the sampler timer got to run.
 	s.cancelDeferredSample(item)
 	item.lastSampled = now
-	dv := s.readSample(item)
+	item.sampleSeq++
+	return itemSample{item: item, now: now, force: force, seq: item.sampleSeq}
+}
+
+// endSample queues the sample p, whose value is dv, when the filter lets it
+// through. A sample that a later one of the item overtook is dropped: its
+// value is the older. Caller must hold s.Mu.
+func (s *MonitoredItemService) endSample(p itemSample, dv *ua.DataValue) {
+	item, now := p.item, p.now
+	if p.seq <= item.sampleDone {
+		return
+	}
+	item.sampleDone = p.seq
 	if item.agg != nil {
 		// An aggregate item calculates from its samples instead of
 		// reporting them (monitored_item_aggregate.go).
@@ -422,7 +472,7 @@ func (s *MonitoredItemService) sampleItem(item *MonitoredItem, now time.Time, fo
 		return
 	}
 	cur := stateOf(dv)
-	if !force && item.hasLast && !item.filter.changed(item.last, cur) {
+	if !p.force && item.hasLast && !item.filter.changed(item.last, cur) {
 		return
 	}
 	item.last, item.hasLast = cur, true
@@ -503,17 +553,21 @@ func (s *MonitoredItemService) armSampler(due time.Time) {
 func (s *MonitoredItemService) runSampler() {
 	s.samplerRuns.Add(1)
 	defer s.samplerRuns.Add(-1)
-	defer func() {
+	for _, p := range s.beginDueSamples() {
 		// A value function of the application may panic; that must not end
 		// the process.
-		if r := recover(); r != nil {
-			logPanic(s.SubService.srv.cfg.logger, "sampling monitored items", r)
-		}
-	}()
+		s.takeSampleSafe(p, "sampling monitored items")
+	}
+}
+
+// beginDueSamples begins the samples that are due and re-arms the timer for
+// the next one.
+func (s *MonitoredItemService) beginDueSamples() []itemSample {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 
 	s.samplerAt = time.Time{}
+	var due []itemSample
 	now := time.Now()
 	var next time.Time
 	for id, item := range s.due {
@@ -528,9 +582,10 @@ func (s *MonitoredItemService) runSampler() {
 		if s.Items[id] != item || item.Mode == ua.MonitoringModeDisabled {
 			continue
 		}
-		s.sampleItem(item, now, false)
+		due = append(due, s.beginSample(item, now, false))
 	}
 	if !next.IsZero() {
 		s.armSampler(next)
 	}
+	return due
 }

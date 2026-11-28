@@ -49,11 +49,13 @@ func (s *AttributeService) Read(ctx context.Context, sc *uasc.SecureChannel, r u
 	for i, n := range req.NodesToRead {
 		s.srv.cfg.logger.Debug("read", "node_id", n.NodeID, "attribute", n.AttributeID)
 
-		if sc := s.srv.checkRead(ctx, sess, n.NodeID); sc != ua.StatusOK {
+		var allowed ua.StatusCode
+		outside(ctx, func(ctx context.Context) { allowed = s.srv.checkRead(ctx, sess, n.NodeID) })
+		if allowed != ua.StatusOK {
 			// Error DataValues must not receive fabricated timestamps.
 			results[i] = &ua.DataValue{
 				EncodingMask: ua.DataValueStatusCode,
-				Status:       sc,
+				Status:       allowed,
 			}
 			continue
 		}
@@ -77,7 +79,7 @@ func (s *AttributeService) Read(ctx context.Context, sc *uasc.SecureChannel, r u
 			}
 		}
 
-		dv := ns.Attribute(n.NodeID, n.AttributeID)
+		dv := readAttribute(ctx, ns, n.NodeID, n.AttributeID)
 		if s.srv.readsSessionRoles(n.NodeID, n.AttributeID) {
 			dv = forSessionRoles(dv, sess)
 		}
@@ -126,6 +128,18 @@ func (s *AttributeService) Read(ctx context.Context, sc *uasc.SecureChannel, r u
 	}
 
 	return response, nil
+}
+
+// readAttribute reads an attribute for a Read request. The Value, and the
+// DataType that follows from it (variableDataType), may take as long as the
+// value function of the application. A MapNamespace has none; its map is
+// read with the lock of the request, as its Write writes it.
+func readAttribute(ctx context.Context, ns NameSpace, nid *ua.NodeID, attr ua.AttributeID) (dv *ua.DataValue) {
+	if _, ok := ns.(*MapNamespace); ok || attr != ua.AttributeIDValue && attr != ua.AttributeIDDataType {
+		return ns.Attribute(nid, attr)
+	}
+	outside(ctx, func(context.Context) { dv = ns.Attribute(nid, attr) })
+	return dv
 }
 
 // HistoryRead implements the OPC UA HistoryRead service.
@@ -213,21 +227,24 @@ func (s *AttributeService) HistoryRead(ctx context.Context, sc *uasc.SecureChann
 			}
 		}
 
+		// The HistoryProvider may take as long as its store needs.
 		var result *ua.HistoryReadResult
-		if isEvent {
-			result = &ua.HistoryReadResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}
-			if p, ok := historian.(EventHistoryProvider); ok && eventSupported {
-				result = s.readEventHistory(ctx, sc, sess, p, eventDetails, n.NodeID, providerCP)
+		outside(ctx, func(ctx context.Context) {
+			if isEvent {
+				result = &ua.HistoryReadResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}
+				if p, ok := historian.(EventHistoryProvider); ok && eventSupported {
+					result = s.readEventHistory(ctx, sc, sess, p, eventDetails, n.NodeID, providerCP)
+				}
+			} else if st := s.srv.checkDataHistory(ctx, sc, sess, n.NodeID, false); st != ua.StatusOK {
+				result = &ua.HistoryReadResult{StatusCode: st}
+			} else {
+				var err error
+				result, err = s.historyReadData(ctx, sc, sess, historian, req, i, details, n.NodeID, providerCP)
+				if err != nil {
+					result = &ua.HistoryReadResult{StatusCode: ua.StatusBadInternalError}
+				}
 			}
-		} else if st := s.srv.checkDataHistory(ctx, sc, sess, n.NodeID, false); st != ua.StatusOK {
-			result = &ua.HistoryReadResult{StatusCode: st}
-		} else {
-			result, err = s.historyReadData(ctx, sc, sess, historian, req, i, details, n.NodeID, providerCP)
-			if err != nil {
-				results[i] = &ua.HistoryReadResult{StatusCode: ua.StatusBadInternalError}
-				continue
-			}
-		}
+		})
 		if result == nil {
 			results[i] = &ua.HistoryReadResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}
 			continue
@@ -784,7 +801,10 @@ func (s *AttributeService) HistoryUpdate(ctx context.Context, sc *uasc.SecureCha
 	results := make([]*ua.HistoryUpdateResult, len(req.HistoryUpdateDetails))
 	for i, detailEO := range req.HistoryUpdateDetails {
 		var a historyUpdateAudit
-		results[i] = s.dispatchHistoryUpdate(ctx, sc, sess, historian, detailEO, &a)
+		// The HistoryProvider may take as long as its store needs.
+		outside(ctx, func(ctx context.Context) {
+			results[i] = s.dispatchHistoryUpdate(ctx, sc, sess, historian, detailEO, &a)
+		})
 		if s.srv.auditsChanges() {
 			s.srv.auditHistoryUpdate(sess, req.RequestHeader, historyDetails(detailEO), results[i], a)
 		}

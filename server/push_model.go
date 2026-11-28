@@ -68,7 +68,7 @@ func (s *Server) buildPushModel() error {
 	}
 	register := func(obj uint32, ms []method) {
 		for _, x := range ms {
-			s.RegisterMethod(ua.NewNumericNodeID(0, obj), ua.NewNumericNodeID(0, x.method), m.method(x.name, x.h))
+			s.RegisterSerialMethod(ua.NewNumericNodeID(0, obj), ua.NewNumericNodeID(0, x.method), m.method(x.name, x.h))
 		}
 	}
 	// GetCertificates and CreateSelfSignedCertificate are optional and not
@@ -117,7 +117,7 @@ func (s *Server) buildPushModel() error {
 			if d := g.def; d != nil {
 				mid = d.methodID(x.name)
 			}
-			s.RegisterMethod(g.trustList, ua.NewNumericNodeID(0, mid), m.method(x.name, handlers[x.name]))
+			s.RegisterSerialMethod(g.trustList, ua.NewNumericNodeID(0, mid), m.method(x.name, handlers[x.name]))
 		}
 	}
 	if m.cfg.Alarms != nil {

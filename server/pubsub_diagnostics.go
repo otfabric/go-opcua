@@ -287,7 +287,7 @@ func (m *pubsubModel) bindRootDiagnostics() {
 	if d == nil {
 		return
 	}
-	m.s.RegisterMethod(d.ID(), ua.NewNumericNodeID(0, id.PublishSubscribeDiagnosticsReset), m.resetMethod(pubsub.Root))
+	m.s.RegisterSerialMethod(d.ID(), ua.NewNumericNodeID(0, id.PublishSubscribeDiagnosticsReset), m.resetMethod(pubsub.Root))
 	m.bindDiagChildren(d, "", "PublishSubscribe_Diagnostics")
 }
 

@@ -332,8 +332,8 @@ func (s *Server) bindRoleSet() {
 		rs.roles = append(rs.roles, r)
 		rs.bindRole(r, n)
 	}
-	s.RegisterMethod(roleSetNodeID, roleSetAddRoleID, rs.handler("AddRole", rs.callAddRole))
-	s.RegisterMethod(roleSetNodeID, roleSetRemoveRoleID, rs.handler("RemoveRole", rs.callRemoveRole))
+	s.RegisterSerialMethod(roleSetNodeID, roleSetAddRoleID, rs.handler("AddRole", rs.callAddRole))
+	s.RegisterSerialMethod(roleSetNodeID, roleSetRemoveRoleID, rs.handler("RemoveRole", rs.callRemoveRole))
 	s.roleSet = rs
 }
 
@@ -410,13 +410,13 @@ func (rs *RoleSet) bindRole(r *managedRole, n *Node) {
 				// which makes it CurrentRead. The writer checks the user
 				// (§4.4.1), so UserAccessLevel is the AccessLevel.
 				p.mu.Lock()
-				p.attr[ua.AttributeIDUserAccessLevel] = DataValueFromValue(byte(ua.AccessLevelTypeCurrentRead | ua.AccessLevelTypeCurrentWrite))
+				p.setAttr(ua.AttributeIDUserAccessLevel, DataValueFromValue(byte(ua.AccessLevelTypeCurrentRead|ua.AccessLevelTypeCurrentWrite)))
 				p.mu.Unlock()
 			}
 			r.props = append(r.props, child)
 		default:
 			if h := rs.roleMethod(r, name); h != nil {
-				s.RegisterMethod(r.id, child, h)
+				s.RegisterSerialMethod(r.id, child, h)
 			}
 		}
 	}
@@ -839,11 +839,11 @@ func copyAccess(n, template *Node) {
 	}
 	template.mu.RLock()
 	perms := slices.Clone(template.rolePermissions)
-	ar := template.attr[ua.AttributeIDAccessRestrictions]
+	ar := template.getAttr(ua.AttributeIDAccessRestrictions)
 	template.mu.RUnlock()
 	n.rolePermissions = perms
 	if ar != nil {
-		n.attr[ua.AttributeIDAccessRestrictions] = ar
+		n.setAttr(ua.AttributeIDAccessRestrictions, ar)
 	}
 }
 
@@ -971,7 +971,7 @@ func (rs *RoleSet) addRoleNodes(r *managedRole) {
 				linkChild(mn, an, id.HasProperty)
 			}
 		}
-		s.RegisterMethod(r.id, mid, rs.roleMethod(r, m.name))
+		s.RegisterSerialMethod(r.id, mid, rs.roleMethod(r, m.name))
 	}
 	r.nodes = nodes
 	if set := s.Node(roleSetNodeID); set != nil {

@@ -441,9 +441,10 @@ prevent (OPC 10000-100 §7.2): InitLock and EstablishControl return
 LockStatus -1 (EstablishControlCmd `Bad_Locked`) while a write or call of
 an item runs that is not the new owner's, or any for ListToBlock. §7.2
 gives no LockStatus for it; -1, which a client tries again, is the
-library's choice. The server handles requests one at a time, so this is a
-Write a `server.ValueWriter` takes, which runs after its request handler
-returned, until it is answered; the Lock follows the operations with a
+library's choice. The server handles these Methods and its other services one
+at a time, so this is a Write a `server.ValueWriter` takes, which runs after
+its request handler returned, until it is answered, or a call of an
+application's Method (`RegisterMethod`); the Lock follows the operations with a
 `server.OperationGuard`. ReassignControl is not a lock request and is not
 refused. Expiry and the end of a
 session wait for an EstablishConnections or CloseConnections call in

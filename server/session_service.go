@@ -101,7 +101,9 @@ func (s *SessionService) CreateSession(ctx context.Context, sc *uasc.SecureChann
 	// no validator is configured (the secure channel still enforces message
 	// integrity; this is an additional application-level trust check).
 	if s.srv.cfg.clientCertificateValidator != nil && len(clientCert) > 0 {
-		if err := s.srv.cfg.clientCertificateValidator(clientCert); err != nil {
+		var err error
+		outside(ctx, func(context.Context) { err = s.srv.cfg.clientCertificateValidator(clientCert) })
+		if err != nil {
 			s.srv.cfg.logger.Warn("client certificate rejected", "error", err)
 			// The client never learns of the session: do not keep it
 			// until its timeout.
@@ -239,7 +241,9 @@ func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureCha
 		uname.Password = password
 		uname.EncryptionAlgorithm = ""
 		if v := s.srv.cfg.usernameValidator; v != nil {
-			if err := v(uname.UserName, string(uname.Password)); err != nil {
+			var err error
+			outside(ctx, func(context.Context) { err = v(uname.UserName, string(uname.Password)) })
+			if err != nil {
 				s.srv.cfg.logger.Info("ActivateSession username rejected",
 					"username", uname.UserName,
 					"password_len", len(uname.Password),
@@ -275,7 +279,9 @@ func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureCha
 			s.srv.cfg.logger.Warn("ActivateSession issued token rejected: no IssuedTokenValidator configured")
 			return nil, ua.StatusBadIdentityTokenRejected
 		}
-		if err := v(issued); err != nil {
+		var err error
+		outside(ctx, func(context.Context) { err = v(issued) })
+		if err != nil {
 			s.srv.cfg.logger.Info("ActivateSession issued token rejected by validator", "error", err)
 			return nil, ua.StatusBadIdentityTokenRejected
 		}
@@ -283,7 +289,7 @@ func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureCha
 
 	// Validate X.509 identity token (OPC UA Part 4 §5.6.3.3).
 	if x509tok, ok := identity.(*ua.X509IdentityToken); ok {
-		if err := s.validateX509UserToken(sc, sess, req, x509tok); err != nil {
+		if err := s.validateX509UserToken(ctx, sc, sess, req, x509tok); err != nil {
 			return nil, err
 		}
 	}
@@ -339,6 +345,7 @@ func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureCha
 //  3. The server's configured X509UserValidator is called for trust-store and
 //     application-level policy decisions.
 func (s *SessionService) validateX509UserToken(
+	ctx context.Context,
 	sc *uasc.SecureChannel,
 	sess *session,
 	req *ua.ActivateSessionRequest,
@@ -416,7 +423,9 @@ func (s *SessionService) validateX509UserToken(
 
 	// Delegate trust-store and policy decisions to the configured validator.
 	if v := s.srv.cfg.x509UserValidator; v != nil {
-		if err := v(tok.CertificateData); err != nil {
+		var err error
+		outside(ctx, func(context.Context) { err = v(tok.CertificateData) })
+		if err != nil {
 			s.srv.cfg.logger.Info("ActivateSession X.509 user token rejected by validator",
 				"subject", userCert.Subject.String(),
 				"error", err,
