@@ -4080,7 +4080,7 @@ The limits apply as follows:
   - MaxNodesPerRegisterNodes: RegisterNodes, UnregisterNodes
   - MaxNodesPerTranslateBrowsePathsToNodeIDs: TranslateBrowsePathsToNodeIds
   - MaxNodesPerNodeManagement: AddNodes, AddReferences, DeleteNodes, DeleteReferences
-  - MaxMonitoredItemsPerCall: CreateMonitoredItems, ModifyMonitoredItems, SetMonitoringMode, DeleteMonitoredItems, SetTriggering (each of its link lists)
+  - MaxMonitoredItemsPerCall: CreateMonitoredItems, ModifyMonitoredItems, SetMonitoringMode, DeleteMonitoredItems, SetTriggering (the sum of its link lists)
   - MaxNodesPerHistoryReadData / MaxNodesPerHistoryReadEvents: HistoryRead of data / of events
   - MaxNodesPerHistoryUpdateData / MaxNodesPerHistoryUpdateEvents: the data / event details of HistoryUpdate
 

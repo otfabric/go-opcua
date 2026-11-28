@@ -2217,18 +2217,19 @@ func (c *Client) read(ctx context.Context, req *ua.ReadRequest) (*ua.ReadRespons
 //
 // The client honours the OperationLimits of the server (OPC 10000-5
 // §6.3.11; the ConformanceUnit Base Info Client Honour Operation Limits of
-// OPC 10000-7). The first Read, Write, Browse or BrowseNext of a session with
-// more than one operation reads MaxNodesPerRead, MaxNodesPerWrite and
-// MaxNodesPerBrowse. A request with more operations than its limit is sent
-// as several requests of at most that many, one after the other. The
-// results come back as one response, in the order of the operations; its
-// header is that of the first response, with the string tables of all of
-// them, and the DiagnosticInfos refer to that table. When one of the
-// requests fails, the call fails with its error, and the operations of the
-// requests before it have been carried out: for Write, those values are
-// written. A response with another number of results than its request fails
-// the call with [ua.StatusBadUnknownResponse]. A server that exposes no
-// limit, or whose limits cannot be read, gets the request whole.
+// OPC 10000-7), in every service they apply to. The first request of a
+// session with more than one operation reads them. A request with more
+// operations than its limit is sent as several requests of at most that
+// many, one after the other. The results come back as one response, in the
+// order of the operations; its header is that of the first response, with
+// the string tables of all of them, and the DiagnosticInfos refer to that
+// table. When one of the requests fails, the call fails with its error, and
+// the operations of the requests before it have been carried out: for Write,
+// those values are written; RegisterNodes, Browse, HistoryRead and
+// [Subscription.Monitor] undo, best effort, what the caller does not get. A
+// response with another number of results than its request fails the call
+// with [ua.StatusBadUnknownResponse]. A server that exposes no limit, or
+// whose limits cannot be read, gets the request whole.
 func (c *Client) Write(ctx context.Context, req *ua.WriteRequest) (*ua.WriteResponse, error) {
 	stats.Client().Add("Write", 1)
 	stats.Client().Add("NodesToWrite", int64(len(req.NodesToWrite)))
