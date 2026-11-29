@@ -29,15 +29,17 @@ import (
 // At ActivateSession a session gets the roles of the RoleMapper
 // ([WithRoleMapper], [DefaultRoleMapper] without one) and then every role of
 // the RoleSet whose Identities, Applications and Endpoints it complies with
-// (§4.4.1): the union, the roles of the RoleMapper first, each role once.
+// (§4.4.1): the union, the roles of the RoleMapper first, each role once. The
+// server assigns Anonymous, AuthenticatedUser and TrustedApplication itself,
+// with and without the RoleSet (see [RoleMapper]).
 // When the configuration of a role changes, the roles of the active
 // sessions are evaluated again (§4.4.1: "the Role assignment to active
 // Session shall be re-evaluated and applied"); the roles of the RoleMapper
 // are those of the last activation, as the RoleMapper is not called again.
 //
-// Without WithRoleManagement nothing of this applies: the roles come from
-// the RoleMapper alone, the Methods are not served (Bad_MethodInvalid) and
-// the Properties have the values of the NodeSet, as in v1.42 and earlier.
+// Without WithRoleManagement the RoleSet grants no roles, the Methods are not
+// served (Bad_MethodInvalid) and the Properties have the values of the
+// NodeSet, as in v1.42 and earlier.
 //
 // The library's choices, where the specification leaves one:
 //
@@ -73,11 +75,13 @@ import (
 //     and Writes check it themselves; Browse and Read of the Properties are
 //     left to the RolePermissions and AccessRestrictions of the nodes, which
 //     the [RBACAccessController] enforces.
-//   - A Client Certificate is trusted when the server validates client
-//     certificates ([WithClientCertificateTrustList],
-//     [WithClientCertificateValidator] or [WithPushManagement]) and the
-//     session uses a signed channel; without a validator the server accepts
-//     every certificate, so none is trusted. The Applications and the
+//   - A Client Certificate is trusted when the server validated it
+//     successfully ([WithClientTrustList], [WithClientCertificateTrustList],
+//     [WithClientCertificateValidator] or [WithPushManagement]; errors
+//     suppressed by [WithTrustListValidation] included) and the session uses
+//     a signed channel, opc.https with a SecurityPolicy among them; without
+//     a validator the server accepts every certificate, so none is trusted.
+//     The Applications and the
 //     Application rules use the ApplicationUri of the certificate (its URI
 //     subjectAltName, Part 6 §6.2.2).
 //   - The Endpoint of a session is the configured EndpointDescription with
@@ -140,9 +144,9 @@ type RoleManagement struct {
 
 // WithRoleManagement serves the RoleSet of OPC 10000-18 and grants the
 // sessions the roles whose rules they comply with, in addition to the roles
-// of the RoleMapper (see [RoleSet]). Without it the roles come from the
-// RoleMapper alone and the RoleSet Methods are not served, as in v1.42 and
-// earlier.
+// of the RoleMapper (see [RoleSet]) and those of the authentication of the
+// session (see [RoleMapper]). Without it the RoleSet Methods are not served, as
+// in v1.42 and earlier.
 func WithRoleManagement(cfg RoleManagement) Option {
 	return func(s *serverConfig) error {
 		c := cfg

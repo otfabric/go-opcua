@@ -988,7 +988,7 @@ s, err := server.New(
 )
 ```
 
-`server.Session` is the session of the request, nil without one: `ID()`, `Identity()` (the user identity token as the client sent it), `Roles()` (from the `RoleMapper` and, with `WithRoleManagement`, the managed RoleSet) and `ClientCertificate()`. It does not expose the AuthenticationToken or the nonces.
+`server.Session` is the session of the request, nil without one: `ID()`, `Identity()` (the user identity token as the client sent it), `Roles()` (see [the roles of a session](#the-roles-of-a-session)) and `ClientCertificate()`. It does not expose the AuthenticationToken or the nonces.
 
 The `DefaultAccessController` allows all operations. Override it to enforce your security model.
 
@@ -1032,7 +1032,23 @@ Any other controller is asked `CheckRead` for a HistoryRead and `CheckWrite` for
 
 UserAccessLevel, UserWriteMask and UserExecutable are read with what the session may do (Part 3 §5.6.2, §5.2.8, §5.7), in Read, monitored items and Query: what the node stores for every user, without the bits whose permission the session lacks. That holds for the `RBACAccessController` and for an `AccessController` that implements `AttributeAccessController` or `HistoryAccessController`, which is asked for each of them; any other controller is not, and every session reads what the node stores.
 
-Reading the UserRolePermissions Attribute of a node (with Read, a monitored item or Query) returns the entries of its RolePermissions for the roles of the session only (Part 3 §5.2.10); a request without a session, or a session the `RoleMapper` gave no role, has the Anonymous role, as for the `RBACAccessController`. RolePermissions lists every role.
+Reading the UserRolePermissions Attribute of a node (with Read, a monitored item or Query) returns the entries of its RolePermissions for the roles of the session only (Part 3 §5.2.10); a request without a session has the Anonymous role, as for the `RBACAccessController`. RolePermissions lists every role.
+
+### The roles of a session
+
+The server assigns three roles itself (Part 3 §4.9.1, OPC 10000-18 §4.3), whatever grants the others:
+
+| Role | Sessions |
+|---|---|
+| Anonymous | every activated session, also one with a user |
+| AuthenticatedUser | a session whose UserNameIdentityToken, X509IdentityToken or IssuedIdentityToken the server accepted |
+| TrustedApplication | a session whose application certificate the server validated successfully, on a channel with mode Sign or SignAndEncrypt |
+
+The `RoleMapper` (`WithRoleMapper`) and the managed RoleSet (`WithRoleManagement`) add roles. They cannot take one of the three away, and AuthenticatedUser or TrustedApplication that a `RoleMapper` returns for a session that does not meet the condition is ignored. Each role is listed once. The roles are assigned at each ActivateSession, when the user identity of a session expires, and when a role of the RoleSet changes.
+
+- Permissions add up: "the Server goes through the list of Roles granted to the Session and logically ORs the Permissions" (Part 3 §4.9.3). What RolePermissions, or the DefaultRolePermissions of a namespace, grant to Anonymous they grant to everybody. RolePermissions cannot give the Anonymous role what authenticated sessions do not get.
+- Anonymous is a baseline role, not proof that a session has no user. Code that has to know looks at `Session.Identity()` (`MethodCaller.Identity`).
+- TrustedApplication follows from the validation of the certificate (`WithClientTrustList`, `WithClientCertificateTrustList`, `WithClientCertificateValidator` or push management), not from the configuration of a validator: the certificate of the session was accepted, is that of the SecureChannel, which is validated when the channel is opened and its token renewed (Part 4 §6.1.7), and the client proved the possession of its key. Without a validator the server accepts every certificate, so no session has the role. A validator of the application that returns nil has decided that it trusts the client. Errors suppressed with `WithTrustListValidation` do not take the trust away: the trust list check itself cannot be suppressed (Part 4 §6.1.3 Table 100). A session of opc.https with a SecurityPolicy other than None can have the role: its certificate is checked in the CreateSession / ActivateSession handshake (Part 6 §7.4.1). The certificate of an X.509 user is not that of the application.
 
 ### Managed roles (OPC 10000-18)
 
@@ -1047,11 +1063,9 @@ ApplicationsExclude and EndpointsExclude. What it means for security:
   with `Server.RoleSet().AddIdentity` (or the `RoleMapper`), as the
   RoleSet starts without one.
 - A session gets the roles of the `RoleMapper` plus the roles whose rules
-  it complies with (§4.4.1); a change applies to the active sessions at
-  once. The defaults of §4.3 apply: every session has the Anonymous role,
-  an authenticated one AuthenticatedUser too, and a session on a signed
-  channel with a Client Certificate the server validated has
-  TrustedApplication. Grant permissions to Anonymous with that in mind.
+  it complies with (§4.4.1) plus those of
+  [its authentication](#the-roles-of-a-session); a change applies to the
+  active sessions at once.
 - An Anonymous rule cannot be given to SecurityAdmin, ConfigureAdmin or
   SecurityKeyServerAdmin (`Bad_RequestNotAllowed`, §4.4.1).
 - "The Properties and Methods of the RoleType ... shall only be

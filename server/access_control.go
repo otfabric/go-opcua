@@ -155,24 +155,32 @@ func checkAccessRestrictionsForBrowse(sc *uasc.SecureChannel, n *Node) ua.Status
 	return checkAccessRestrictions(sc, n)
 }
 
-// RoleMapper resolves the set of well-known role NodeIDs for a given identity
-// token. Implementations should return the appropriate roles based on the
-// token type and credentials (e.g. AnonymousIdentityToken → [Anonymous],
-// UserNameIdentityToken → [AuthenticatedUser, ...]).
+// RoleMapper resolves the roles for the identity token of a session, for
+// example Operator for some user names. The server calls it when a session is
+// activated and when the identity of a session expires, and grants the
+// session the roles it returns, the managed RoleSet ([WithRoleManagement])
+// those whose rules the session complies with, each once.
+//
+// The roles that follow from the authentication of the session are assigned
+// by the server (OPC 10000-3 §4.9.1, OPC 10000-18 §4.3), and a RoleMapper
+// need not return them: Anonymous to every session, AuthenticatedUser to one
+// whose user was authenticated, and TrustedApplication to one with a trusted
+// application certificate on a channel that is at least signed. A RoleMapper
+// cannot withhold them, and the AuthenticatedUser or TrustedApplication role
+// that it returns for a session that does not meet the condition is ignored.
+//
+// So the Anonymous role is no proof that a session is anonymous; its
+// permissions are the least that every session has. See [Session.Identity].
 type RoleMapper func(token ua.IdentityToken) []*ua.NodeID
 
-// DefaultRoleMapper maps anonymous tokens to the Anonymous role and all other
-// token types to AuthenticatedUser.
+// DefaultRoleMapper maps every token to the Anonymous role and the tokens of
+// users, all but an anonymous one, to AuthenticatedUser as well.
 func DefaultRoleMapper(token ua.IdentityToken) []*ua.NodeID {
-	switch token.(type) {
-	case *ua.AnonymousIdentityToken, nil:
-		return []*ua.NodeID{ua.RoleAnonymous.NodeID()}
-	default:
-		return []*ua.NodeID{ua.RoleAuthenticatedUser.NodeID()}
-	}
+	return (&roleFacts{anonymous: tokenTypeOf(token) == ua.UserTokenTypeAnonymous}).mandatoryRoles()
 }
 
-// WithRoleMapper configures a custom role mapper for session identity → role resolution.
+// WithRoleMapper sets the [RoleMapper], which grants the sessions roles in
+// addition to those that the server assigns.
 func WithRoleMapper(rm RoleMapper) Option {
 	return func(s *serverConfig) error {
 		s.roleMapper = rm

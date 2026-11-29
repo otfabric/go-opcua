@@ -139,9 +139,9 @@ func TestAccessControl_RolePermissionsPerUser(t *testing.T) {
 		want expect
 	}{
 		{"", expect{readRecipe: ua.StatusOK, writeRecipe: denied, readSecret: denied, browseVault: denied, call: denied}},
-		{"guest", expect{readRecipe: denied, writeRecipe: denied, readSecret: denied, browseVault: denied, call: denied}},
+		{"guest", expect{readRecipe: ua.StatusOK /* as Anonymous */, writeRecipe: denied, readSecret: denied, browseVault: denied, call: denied}},
 		{"olivia", expect{readRecipe: ua.StatusOK, writeRecipe: ua.StatusOK, readSecret: denied, browseVault: ua.StatusOK, call: ua.StatusOK, seen: []*ua.NodeID{recipe, dispense}}},
-		{"sam", expect{readRecipe: ua.StatusOK, writeRecipe: ua.StatusOK, readSecret: ua.StatusOK, browseVault: ua.StatusOK, call: denied, seen: []*ua.NodeID{recipe, secret}}},
+		{"sam", expect{readRecipe: ua.StatusOK, writeRecipe: ua.StatusOK, readSecret: ua.StatusOK, browseVault: ua.StatusOK, call: denied, seen: []*ua.NodeID{recipe, secret, dispense /* as Anonymous */}}},
 	} {
 		name := tc.user
 		if name == "" {

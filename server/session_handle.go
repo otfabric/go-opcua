@@ -47,8 +47,12 @@ func (h *Session) Identity() ua.IdentityToken {
 	return tok
 }
 
-// Roles returns the role NodeIds granted to the session (Part 18 §4.4). The
-// slice is a copy.
+// Roles returns the role NodeIds granted to the session (Part 18 §4.4): those
+// of the [RoleMapper] and the managed RoleSet, and those that every session
+// with the same authentication has (Part 3 §4.9.1). Anonymous is among them
+// for every session, so it does not tell that a session has no user; that is
+// what [Session.Identity] does. The slice is a copy, empty before
+// ActivateSession.
 func (h *Session) Roles() []*ua.NodeID {
 	if h == nil {
 		return nil

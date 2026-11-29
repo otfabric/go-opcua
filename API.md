@@ -1996,8 +1996,8 @@ server publishes it with `SetServerState`. Without one every request is
 | `WithDurableSubscriptions(d DurableSubscriptions)` | Limits of SetSubscriptionDurable (OPC 10000-5 §9.3): the longest lifetime in hours (default 24) and the largest queue of an item of a durable subscription (default 10000); `Disabled` restores v1.42 and earlier. See [Methods of the Server Object](#methods-of-the-server-object) |
 | `WithServerStateChange(f ServerStateChangeFunc)` | The application's handler of RequestServerStateChange (OPC 10000-5 §9.4); without one every request is `Bad_InvalidState` |
 | `WithServerDiagnostics(enabled bool)` | Collect server diagnostics (`Server.ServerDiagnostics`, default true); see the [server guide](docs/server-guide.md#server-diagnostics) |
-| `WithRoleMapper(rm RoleMapper)` | Maps a session's identity token to its role NodeIDs (`RoleMapper func(token ua.IdentityToken) []*ua.NodeID`); used by the default access controller |
-| `WithRoleManagement(cfg RoleManagement)` | Serve the RoleSet of OPC 10000-18 (AddRole, RemoveRole and the Role Methods) and grant the sessions the roles whose rules they comply with, in addition to those of the RoleMapper; see [Role management (server)](#role-management-server). Without it the roles come from the RoleMapper alone, as in v1.42 and earlier |
+| `WithRoleMapper(rm RoleMapper)` | Maps a session's identity token to role NodeIDs (`RoleMapper func(token ua.IdentityToken) []*ua.NodeID`), in addition to Anonymous, AuthenticatedUser and TrustedApplication, which the server assigns itself and a mapper can neither withhold nor assert; used by the `RBACAccessController`. See [docs/security.md](docs/security.md#the-roles-of-a-session) |
+| `WithRoleManagement(cfg RoleManagement)` | Serve the RoleSet of OPC 10000-18 (AddRole, RemoveRole and the Role Methods) and grant the sessions the roles whose rules they comply with, in addition to those of the RoleMapper; see [Role management (server)](#role-management-server) |
 | `ApplicationURI(uri string)` | ApplicationUri of the server; only needed without a certificate (`Certificate` sets it from the URI SAN) |
 | `WithReverseConnect(clientURL string, opts ...ReverseConnectOption)` | Open reverse connections to the client listening at `clientURL`; see [Reverse connect (server)](#reverse-connect-server) |
 | `WebSocketEndPoint(host string, port int)` | Add an `opc.wss://host:port` endpoint (Part 6 §7.5, wss-uasc-uabinary); the server listens on the first one, port 0 picks a free port |
@@ -2283,7 +2283,7 @@ the nonces.
 ```go
 func (s *Session) ID() *ua.NodeID                 // SessionId
 func (s *Session) Identity() ua.IdentityToken     // as the client sent it, without a password; nil before ActivateSession
-func (s *Session) Roles() []*ua.NodeID            // from the RoleMapper and the managed RoleSet; a copy
+func (s *Session) Roles() []*ua.NodeID            // Anonymous, AuthenticatedUser, TrustedApplication, and those of the RoleMapper and the managed RoleSet; a copy
 func (s *Session) ClientCertificate() []byte      // of CreateSession; a copy; nil with SecurityPolicy None
 ```
 

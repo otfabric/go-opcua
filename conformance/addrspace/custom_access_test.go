@@ -98,8 +98,8 @@ func TestAccessControl_CustomController(t *testing.T) {
 	defer ac.mu.Unlock()
 	roles, ok := ac.seen[olivia.Session().SessionID().String()]
 	require.True(t, ok, "the controller saw olivia's SessionId")
-	require.Len(t, roles, 1)
-	require.Equal(t, ua.RoleOperator.NodeID().String(), roles[0].String())
+	require.Equal(t, ids(ua.RoleOperator.NodeID(), ua.RoleAnonymous.NodeID(), ua.RoleAuthenticatedUser.NodeID()), ids(roles...),
+		"the role of the RoleMapper and those every user has (Part 3 §4.9.1)")
 	_, ok = ac.seen[bob.Session().SessionID().String()]
 	require.True(t, ok, "the controller saw bob's SessionId")
 	require.Zero(t, ac.certs, "no client certificate over SecurityPolicy None")

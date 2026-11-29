@@ -198,10 +198,13 @@ func TestDefaultRoleMapper(t *testing.T) {
 		assert.Equal(t, ua.RoleAnonymous.NodeID().String(), roles[0].String())
 	})
 
-	t.Run("UserNameIdentityToken maps to AuthenticatedUser", func(t *testing.T) {
-		roles := DefaultRoleMapper(&ua.UserNameIdentityToken{UserName: "admin"})
-		require.Len(t, roles, 1)
-		assert.Equal(t, ua.RoleAuthenticatedUser.NodeID().String(), roles[0].String())
+	t.Run("a user token maps to Anonymous and AuthenticatedUser", func(t *testing.T) {
+		for _, tok := range []ua.IdentityToken{&ua.UserNameIdentityToken{UserName: "admin"}, &ua.X509IdentityToken{}, &ua.IssuedIdentityToken{}} {
+			roles := DefaultRoleMapper(tok)
+			require.Len(t, roles, 2)
+			assert.Equal(t, ua.RoleAnonymous.NodeID().String(), roles[0].String())
+			assert.Equal(t, ua.RoleAuthenticatedUser.NodeID().String(), roles[1].String())
+		}
 	})
 }
 

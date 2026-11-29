@@ -193,7 +193,7 @@ DataValueFromValue returns val as a DataValue: a DataValue or Variant as is, any
 func DefaultRoleMapper(token ua.IdentityToken) []*ua.NodeID
 ```
 
-DefaultRoleMapper maps anonymous tokens to the Anonymous role and all other token types to AuthenticatedUser.
+DefaultRoleMapper maps every token to the Anonymous role and the tokens of users, all but an anonymous one, to AuthenticatedUser as well.
 
 ### func InvalidArguments
 
@@ -2740,7 +2740,8 @@ type MethodCaller struct {
 	Identity ua.IdentityToken
 	// userID is the ClientUserId of the session for audit events.
 
-	// Roles are the role NodeIds granted to the session.
+	// Roles are the role NodeIds granted to the session (see
+	// [Session.Roles]), Anonymous among them for every session.
 	Roles []*ua.NodeID
 	// AuditEntryID is the AuditEntryId of the request header (Part 4
 	// §7.32), which audit events report as ClientAuditEntryId.
@@ -4472,7 +4473,7 @@ WithReverseConnect makes the server open reverse connections to the client liste
 func WithRoleManagement(cfg RoleManagement) Option
 ```
 
-WithRoleManagement serves the RoleSet of OPC 10000-18 and grants the sessions the roles whose rules they comply with, in addition to the roles of the RoleMapper (see [RoleSet](#type-roleset)). Without it the roles come from the RoleMapper alone and the RoleSet Methods are not served, as in v1.42 and earlier.
+WithRoleManagement serves the RoleSet of OPC 10000-18 and grants the sessions the roles whose rules they comply with, in addition to the roles of the RoleMapper (see [RoleSet](#type-roleset)) and those of the authentication of the session (see [RoleMapper](#type-rolemapper)). Without it the RoleSet Methods are not served, as in v1.42 and earlier.
 
 #### func WithRoleMapper
 
@@ -4480,7 +4481,7 @@ WithRoleManagement serves the RoleSet of OPC 10000-18 and grants the sessions th
 func WithRoleMapper(rm RoleMapper) Option
 ```
 
-WithRoleMapper configures a custom role mapper for session identity → role resolution.
+WithRoleMapper sets the [RoleMapper](#type-rolemapper), which grants the sessions roles in addition to those that the server assigns.
 
 #### func WithRoleSetStore
 
@@ -5457,7 +5458,11 @@ RoleManagement configures the managed RoleSet ([WithRoleManagement](#func-withro
 type RoleMapper func(token ua.IdentityToken) []*ua.NodeID
 ```
 
-RoleMapper resolves the set of well-known role NodeIDs for a given identity token. Implementations should return the appropriate roles based on the token type and credentials (e.g. AnonymousIdentityToken → \[Anonymous], UserNameIdentityToken → \[AuthenticatedUser, ...]).
+RoleMapper resolves the roles for the identity token of a session, for example Operator for some user names. The server calls it when a session is activated and when the identity of a session expires, and grants the session the roles it returns, the managed RoleSet ([WithRoleManagement](#func-withrolemanagement)) those whose rules the session complies with, each once.
+
+The roles that follow from the authentication of the session are assigned by the server (OPC 10000-3 §4.9.1, OPC 10000-18 §4.3), and a RoleMapper need not return them: Anonymous to every session, AuthenticatedUser to one whose user was authenticated, and TrustedApplication to one with a trusted application certificate on a channel that is at least signed. A RoleMapper cannot withhold them, and the AuthenticatedUser or TrustedApplication role that it returns for a session that does not meet the condition is ignored.
+
+So the Anonymous role is no proof that a session is anonymous; its permissions are the least that every session has. See [Session.Identity](#func-session-identity).
 
 ### type RoleSet
 
@@ -6678,7 +6683,7 @@ Identity returns the user identity token the session was activated with; nil bef
 func (h *Session) Roles() []*ua.NodeID
 ```
 
-Roles returns the role NodeIds granted to the session (Part 18 §4.4). The slice is a copy.
+Roles returns the role NodeIds granted to the session (Part 18 §4.4): those of the [RoleMapper](#type-rolemapper) and the managed RoleSet, and those that every session with the same authentication has (Part 3 §4.9.1). Anonymous is among them for every session, so it does not tell that a session has no user; that is what [Session.Identity](#func-session-identity) does. The slice is a copy, empty before ActivateSession.
 
 ### type SessionCloseReason
 

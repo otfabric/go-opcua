@@ -373,3 +373,44 @@ func requireUserTokenPolicy(t *testing.T, ep *ua.EndpointDescription, want strin
 	}
 	t.Fatalf("%s %s %s offers no UserName token", ep.EndpointURL, shortPolicy(ep.SecurityPolicyURI), ep.SecurityMode)
 }
+
+// TestTransportHTTPS_TrustedApplication: "Applications which use the HTTPS
+// transport and require application authentication shall check application
+// Certificates during the CreateSession / ActivateSession handshake" (Part 6
+// §7.4.1). A session whose certificate the server validated there has the
+// TrustedApplication role (Part 3 §4.9.1), one with the policy None has not.
+func TestTransportHTTPS_TrustedApplication(t *testing.T) {
+	for name, opts := range map[string][]server.Option{
+		"TrustList":   {server.WithClientCertificateTrustList(pki(t).ClientCert)},
+		"NoValidator": nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, srv, urls := transportServer(t, secureServerOpts(t, opts...)...)
+			addr := urls[ua.TransportProfileHTTPS]
+			require.NoError(t, srv.Node(f.Int32).SetAttribute(ua.AttributeIDRolePermissions, server.DataValueFromValue([]*ua.ExtensionObject{
+				ua.NewExtensionObject(&ua.RolePermissionType{RoleID: ua.RoleAnonymous.NodeID(), Permissions: ua.PermissionTypeRead}),
+				ua.NewExtensionObject(&ua.RolePermissionType{RoleID: ua.RoleTrustedApplication.NodeID(), Permissions: ua.PermissionTypeRead}),
+			})))
+			roles := func(c *opcua.Client) []string {
+				v, err := c.Node(f.Int32).Attribute(context.Background(), ua.AttributeIDUserRolePermissions)
+				require.NoError(t, err)
+				eos, ok := v.Value().([]*ua.ExtensionObject)
+				require.True(t, ok)
+				var out []string
+				for _, eo := range eos {
+					rp, ok := eo.Value.(*ua.RolePermissionType)
+					require.True(t, ok)
+					out = append(out, ua.WellKnownRole(rp.RoleID.IntID()).String())
+				}
+				return out
+			}
+			ep := endpointForTLS(t, addr, ua.SecurityPolicyURIBasic256Sha256, ua.MessageSecurityModeSignAndEncrypt)
+			want := []string{"Anonymous"}
+			require.Equal(t, want, roles(newClient(t, addr, tlsClient(t))))
+			if opts != nil {
+				want = append(want, "TrustedApplication")
+			}
+			require.Equal(t, want, roles(newClient(t, addr, append(secureClientOpts(t, ep, ua.UserTokenTypeAnonymous), tlsClient(t))...)))
+		})
+	}
+}

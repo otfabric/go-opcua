@@ -73,8 +73,7 @@ func TestRoleSetDisabled(t *testing.T) {
 
 	sess := s.sb.NewSession()
 	s.grantRoles(nil, sess, &ua.UserNameIdentityToken{UserName: "alice"})
-	require.Equal(t, []string{"i=15656"}, nodeStrings(sess.currentRoles()))
-	require.Nil(t, sess.roleFacts)
+	require.Equal(t, []string{"i=15644", "i=15656"}, nodeStrings(sess.currentRoles()))
 }
 
 func TestRoleSetDefaults(t *testing.T) {
@@ -372,20 +371,25 @@ func TestRoleSetFacts(t *testing.T) {
 	require.Empty(t, jwt.newRoleFacts(nil, jwt.sb.NewSession(), &ua.IssuedIdentityToken{TokenData: []byte("x")}).roles)
 
 	// The channel: signed, the Client Certificate and its ApplicationUri,
-	// trusted only with a validator.
+	// trusted only when it was validated.
 	p := pushPKI(t)
+	withCert := func(s *Server, cert []byte, trusted bool) *session {
+		sess := s.sb.NewSession()
+		sess.remoteCertificate, sess.clientTrusted = cert, trusted
+		return sess
+	}
 	sc := uasc.NewCryptoChannel(&uasc.Config{SecurityMode: ua.MessageSecurityModeSign,
 		SecurityPolicyURI: ua.SecurityPolicyURIBasic256Sha256, RemoteCertificate: p.ClientCert})
-	f = s.newRoleFacts(sc, sess, nil)
+	f = s.newRoleFacts(sc, withCert(s, p.ClientCert, false), nil)
 	require.True(t, f.signed)
 	require.False(t, f.trusted)
 	require.Equal(t, "urn:otfabric:conformance:client", f.appURI)
 	v := newRoleSetTestServer(t, RoleManagement{}, WithClientCertificateValidator(func([]byte) error { return nil }))
-	f = v.newRoleFacts(sc, v.sb.NewSession(), nil)
+	f = v.newRoleFacts(sc, withCert(v, p.ClientCert, true), nil)
 	require.True(t, f.trustedApp())
 	selfNoURI := uasc.NewCryptoChannel(&uasc.Config{SecurityMode: ua.MessageSecurityModeSignAndEncrypt,
 		SecurityPolicyURI: ua.SecurityPolicyURIBasic256Sha256, RemoteCertificate: cert})
-	f = v.newRoleFacts(selfNoURI, v.sb.NewSession(), nil)
+	f = v.newRoleFacts(selfNoURI, withCert(v, cert, true), nil)
 	require.True(t, f.trustedApp())
 	require.Empty(t, f.appURI)
 

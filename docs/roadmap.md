@@ -519,6 +519,9 @@ PCP).
 
 ## Access control follow-up
 
+- The mandatory roles of a session (Part 3 §4.9.1, Part 18 §4.3), Anonymous,
+  AuthenticatedUser and TrustedApplication, assigned by the server whatever the
+  RoleMapper returns: done in v1.43.0.
 - Audit of the `DefaultAccessController`, which allows every operation, and of
   the `RBACAccessController`, which allows a node without RolePermissions in a
   namespace without default ones.

@@ -14,83 +14,7 @@ import (
 	"unicode"
 
 	"github.com/otfabric/go-opcua/ua"
-	"github.com/otfabric/go-opcua/uapolicy"
-	"github.com/otfabric/go-opcua/uasc"
 )
-
-// roleFacts is what the rules of the RoleSet are evaluated against: the
-// identity of a session and the channel and Endpoint it uses, as they were
-// at its last ActivateSession (OPC 10000-18 §4.4.1, §4.4.3).
-type roleFacts struct {
-	anonymous bool
-	userName  string
-	isUser    bool
-	// thumbprint, subject and issuer are those of the user certificate of
-	// an X509IdentityToken; subject or issuer is "" when its name cannot be
-	// written as an X509Subject criteria.
-	thumbprint      string
-	subject, issuer string
-	// roles and groups are the claims of a JWT, prefixed with the issuer
-	// (§4.4.3).
-	roles, groups []string
-	// signed: the channel is Sign or SignAndEncrypt. trusted: the server
-	// validated the Client Certificate of the channel. appURI is the
-	// ApplicationUri of that certificate.
-	signed  bool
-	trusted bool
-	appURI  string
-	// endpoints are the configured Endpoints the session uses; none when
-	// its endpointUrl names no configured Endpoint.
-	endpoints []*ua.EndpointDescription
-}
-
-// trustedApp reports a "Client application with a trusted ApplicationInstance
-// Certificate" on "at least a signed communication channel" (§4.4.3).
-func (f *roleFacts) trustedApp() bool { return f.signed && f.trusted }
-
-// newRoleFacts returns the facts of the session sess activated with
-// identity over sc. identity is the token as the client sent it; only its
-// user name, certificate and issued token data are kept.
-func (s *Server) newRoleFacts(sc *uasc.SecureChannel, sess *session, identity ua.IdentityToken) *roleFacts {
-	f := &roleFacts{}
-	switch t := identity.(type) {
-	case *ua.AnonymousIdentityToken, nil:
-		f.anonymous = true
-	case *ua.UserNameIdentityToken:
-		f.isUser, f.userName = true, t.UserName
-	case *ua.X509IdentityToken:
-		if cert, err := uapolicy.LeafCertificate(t.CertificateData); err == nil {
-			f.thumbprint = thumbprint(cert.Raw)
-			f.subject, _ = subjectCriteria(cert.Subject)
-			f.issuer, _ = subjectCriteria(cert.Issuer)
-		}
-	case *ua.IssuedIdentityToken:
-		if s.cfg.issuedTokenType == IssuedTokenTypeJWT {
-			if c, ok := parseJWTClaims(t.TokenData); ok {
-				f.roles, f.groups = c.qualified()
-			}
-		}
-	}
-	mode, policy := ua.MessageSecurityModeNone, ua.SecurityPolicyURINone
-	var cert []byte
-	if sc != nil {
-		mode, policy, cert = sc.SecurityMode(), sc.SecurityPolicyURI(), sc.RemoteCertificate()
-	}
-	f.signed = mode == ua.MessageSecurityModeSign || mode == ua.MessageSecurityModeSignAndEncrypt
-	if c, err := uapolicy.LeafCertificate(cert); err == nil {
-		f.trusted = s.cfg.clientCertificateValidator != nil
-		if len(c.URIs) > 0 {
-			f.appURI = c.URIs[0].String()
-		}
-	}
-	key := endpointURLKey(sess.obs.snapshot().EndpointURL)
-	for _, ep := range s.Endpoints() {
-		if endpointURLKey(ep.EndpointURL) == key && ep.SecurityPolicyURI == policy && ep.SecurityMode == mode {
-			f.endpoints = append(f.endpoints, ep)
-		}
-	}
-	return f
-}
 
 // grantedLocked returns the roles of the RoleSet whose rules f complies
 // with (§4.4.1). rs.mu must be held.
@@ -446,42 +370,6 @@ func (c *jwtClaims) qualified() (roles, groups []string) {
 	return q(c.Roles), q(c.Groups)
 }
 
-// rolesFor returns the function that grants the session sess its roles when
-// it is activated with identity over sc: those of the RoleMapper and, with
-// the managed RoleSet, those whose rules the session complies with. The
-// function is called with sess.rolesMu held.
-func (s *Server) rolesFor(sc *uasc.SecureChannel, sess *session, identity ua.IdentityToken) func() {
-	rm := s.cfg.roleMapper
-	if rm == nil {
-		rm = DefaultRoleMapper
-	}
-	mapped := rm(identity)
-	rs := s.roleSet
-	if rs == nil {
-		return func() { sess.roles = mapped }
-	}
-	facts := s.newRoleFacts(sc, sess, identity)
-	return func() {
-		sess.mappedRoles, sess.roleFacts = mapped, facts
-		sess.roles = rs.rolesOf(mapped, facts)
-	}
-}
-
-// rolesOf returns the roles of the RoleMapper, then those the RoleSet
-// grants for the facts f, each once.
-func (rs *RoleSet) rolesOf(mapped []*ua.NodeID, f *roleFacts) []*ua.NodeID {
-	rs.mu.RLock()
-	granted := rs.grantedLocked(f)
-	rs.mu.RUnlock()
-	out := make([]*ua.NodeID, 0, len(mapped)+len(granted))
-	for _, r := range append(slices.Clone(mapped), granted...) {
-		if r != nil && !slices.ContainsFunc(out, r.Equal) {
-			out = append(out, r)
-		}
-	}
-	return out
-}
-
 // reevaluate gives the activated sessions their roles again after a change
 // of the RoleSet: "If the configuration of a Role is changed, the Role
 // assignment to active Session shall be re-evaluated and applied"
@@ -493,7 +381,7 @@ func (rs *RoleSet) reevaluate() {
 			sess.rolesMu.Unlock()
 			continue
 		}
-		roles := rs.rolesOf(sess.mappedRoles, sess.roleFacts)
+		roles := rs.s.grantedRoles(sess.mappedRoles, sess.roleFacts)
 		sess.roles = roles
 		sess.rolesMu.Unlock()
 		sd := &sess.diag

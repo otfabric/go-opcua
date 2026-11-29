@@ -26,6 +26,10 @@ type session struct {
 	// bound signatures of ActivateSession cover it.
 	clientNonce       []byte
 	remoteCertificate []byte
+	// clientTrusted: the server's ClientCertificateValidator or trust list
+	// accepted remoteCertificate in CreateSession. False without one, as
+	// nothing has been validated then.
+	clientTrusted bool
 	// applicationURI is the ApplicationUri of the clientDescription of
 	// CreateSession, which matches the client certificate unless the channel
 	// has no security.
@@ -50,16 +54,17 @@ type session struct {
 	// time for one that does not (identity_expiry.go). Guarded by rolesMu.
 	identityExpires time.Time
 
-	// roles is the set of role NodeIDs assigned to this session based on
-	// the identity token. Set during ActivateSession, and again when the
-	// managed RoleSet changes (roleset.go). rolesMu guards roles,
+	// roles is the set of role NodeIDs granted to this session
+	// (session_roles.go). Set during ActivateSession, when the user identity
+	// expires, and again when the managed RoleSet changes (roleset.go); the
+	// slice is replaced, not changed. rolesMu guards roles,
 	// mappedRoles and roleFacts, and the identity they were granted to; read
 	// them with sessionRoles or Roles.
 	rolesMu sync.RWMutex
 	roles   []*ua.NodeID
 	// mappedRoles are the roles of the RoleMapper at the last activation,
-	// and roleFacts what the managed RoleSet evaluates its rules against;
-	// both nil without WithRoleManagement.
+	// and roleFacts what the mandatory roles and the rules of the managed
+	// RoleSet are evaluated against; both nil before it.
 	mappedRoles []*ua.NodeID
 	roleFacts   *roleFacts
 

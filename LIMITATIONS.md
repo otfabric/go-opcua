@@ -305,6 +305,11 @@ behaviour you may notice, and the deviations of peers are in
   without one every request is Bad_InvalidState. Administrative rights are
   the ConfigureAdmin and SecurityAdmin roles of the session (from the
   RoleMapper and, with `server.WithRoleManagement`, the RoleSet).
+- TrustedApplication (`server`, OPC 10000-3 §4.9.1): a session of opc.https
+  has no SecureChannel whose token is renewed, so its certificate is validated
+  again only when the trust list changes (`Server.SetClientTrustList`, push
+  management), which closes the session, not by an own
+  `ClientCertificateValidator`.
 - The Methods of the Server Object (GetMonitoredItems, ResendData,
   SetSubscriptionDurable, RequestServerStateChange) are tested against
   go-opcua only.

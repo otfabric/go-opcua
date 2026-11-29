@@ -124,6 +124,7 @@ func (s *SessionService) CreateSession(ctx context.Context, sc *uasc.SecureChann
 			_ = s.srv.sb.Close(sess.AuthTokenID)
 			return nil, trustlist.ServiceStatus(check.status())
 		}
+		sess.clientTrusted = true
 	}
 
 	sig, alg, err := sc.NewCreateSessionSignature(req.ClientCertificate, req.ClientNonce, nonce)
@@ -367,8 +368,8 @@ func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureCha
 
 	// The role mapper gets the token the client sent, with its password in
 	// clear text; the session keeps it without (Session.Identity). The
-	// managed RoleSet adds the roles whose rules the session complies with
-	// (roleset.go).
+	// server adds the mandatory roles, and the managed RoleSet those whose
+	// rules the session complies with (session_roles.go).
 	grant := s.srv.rolesFor(sc, sess, identity)
 	if uname, ok := identity.(*ua.UserNameIdentityToken); ok {
 		identity = withoutSecrets(uname)
