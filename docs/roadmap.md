@@ -363,8 +363,31 @@ SubscriberCapabilities and the InputData, and refuses a QoS they lack with
 `Bad_ConfigurationError` before anything is applied (Part 81 §6.2.4.3.9.2,
 §6.2.7, §6.2.8, §6.4.2, §6.4.4, §6.4.5).
 
-Follow-up: TransportSettings of a type the library does not know are ignored
-at each level, where those of a known type that is not supported are refused.
+TransportSettings are checked in one place for the five levels, and what the
+runtime does not execute is refused
+([pubsub.md](pubsub.md#transportsettings)).
+
+Follow-up, from the audit of the other ExtensionObjects of the PubSub
+configuration, where unknown and absent are still taken for the same:
+
+- MessageSettings of a WriterGroup, DataSetWriter or DataSetReader of an
+  unknown type, or without a body: the default content masks apply. Those of
+  a ReaderGroup are not looked at.
+- The SubscribedDataSet of a DataSetReader of an unknown type: the DataSets
+  are received and written to nothing.
+- The DiscoveryAddress of a PubSubConnection and the Address of a
+  `DatagramWriterGroupTransport2DataType` of an unknown type: ignored. The
+  Address of a `DatagramDataSetReaderTransportDataType` with an unknown TypeId
+  and no body: ignored, with a body it is refused.
+- The DataSetSource of a PublishedDataSet of an unknown type: refused when its
+  DataSetMetaData has fields, with an error that does not name the TypeId, and
+  taken for an empty DataSet otherwise.
+- The Address of a PubSubConnection of an unknown type is refused, with an
+  error that does not name its TypeId.
+- ResourceUri and AuthenticationProfileUri of a broker PubSubConnection,
+  WriterGroup, DataSetWriter and DataSetReader (Part 14 §6.4.2): ignored.
+- uafx/fxcm takes MessageSettings without a decoded body for none when it
+  compares a configuration for adoption.
 
 Follow-up: investigate starting a server with only the affected PubSub
 components in the Error state. Part 14 §5.4.6.4 prohibits the communication

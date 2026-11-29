@@ -523,7 +523,7 @@ func (p *PubSub) addConnectionLocked(in *ua.PubSubConnectionDataType) (Component
 	c.pubID, c.hasPub, _ = publisherIDOf(cfg.PublisherID)
 	c.url, c.iface, _ = connectionURL(cfg)
 	c.broker = isBroker(cfg.TransportProfileURI, c.url)
-	c.disc, _ = connectionDiscovery(cfg, c.broker)
+	c.disc, _ = datagramDiscoveryOf("", eoValue(cfg.TransportSettings))
 	c.shared = !c.broker && sharedAddress(c.url)
 	c.reasm = uadp.NewReassembler(p.opts.reassembly)
 	c.nonces = newNonceTracker()
@@ -750,9 +750,9 @@ func (p *PubSub) AddDataSetWriter(group ComponentID, cfg *ua.DataSetWriterDataTy
 }
 
 func (p *PubSub) addWriterLocked(g *writerGroup, in *ua.DataSetWriterDataType) (ComponentID, error) {
-	path := fmt.Sprintf("writer group %q: writer", g.name)
+	path := fmt.Sprintf("connection %q: writer group %q: writer", g.conn.name, g.name)
 	if in != nil {
-		path = fmt.Sprintf("writer group %q: writer %q", g.name, in.Name)
+		path = fmt.Sprintf("connection %q: writer group %q: writer %q", g.conn.name, g.name, in.Name)
 	}
 	if err := validateWriter(path, g.enc, g.conn.broker, in, p.pdsNames()); err != nil {
 		return 0, err
