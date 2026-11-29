@@ -112,6 +112,9 @@ func (p *cpProvider) ReadRaw(nodeID *ua.NodeID, _, _ time.Time, _ uint32, _ bool
 	if len(cp) > 0 {
 		p.read[string(cp)] = true
 	}
+	if nodeID.StringID() == "nothing" {
+		return nil, nil
+	}
 	if nodeID.Equal(p.bad) {
 		return &ua.HistoryReadResult{StatusCode: ua.StatusBadNoData}, nil
 	}
@@ -157,6 +160,10 @@ func TestHistoryRead_ContinuationPoints(t *testing.T) {
 	again := func(cp []byte) *ua.HistoryReadValueID {
 		return &ua.HistoryReadValueID{NodeID: good, ContinuationPoint: cp}
 	}
+
+	// A provider without an answer.
+	_, st := read(raw, &ua.HistoryReadValueID{NodeID: ua.NewStringNodeID(ns.ID(), "nothing")})
+	require.Equal(t, []ua.StatusCode{ua.StatusBadHistoryOperationUnsupported}, st)
 
 	// More operations than points: the rest is Bad_NoContinuationPoints.
 	many := make([]*ua.HistoryReadValueID, maxHistoryContinuationPoints+2)
