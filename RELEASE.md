@@ -374,6 +374,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server: the claims of a JWT are matched by their exact names (RFC 7519 §10.1.1: claim names are case-sensitive). `Roles` or `GROUPS` counted as `roles` and `groups` for the managed RoleSet.
 - server (a specification fix, OPC 10000-4 §5.7.3.1): an ActivateSession refused with `Bad_SecurityPolicyRejected` because of the ephemeral key it asks for leaves the session with its user and roles; the new ones were already taken.
 - server (a specification fix, OPC 10000-4 §5.7.3.1): refuses an ActivateSession over a new SecureChannel with mode Sign when the user is anonymous (`Bad_IdentityTokenRejected`). A client that loses its connection there gets a new Session and transfers its Subscriptions; go-opcua's client does that on its own and loses no notification. Users that authenticate, and anonymous users of SignAndEncrypt, keep their Session.
+- server (a specification fix, OPC 10000-4 §5.9.5.1): RegisterNodes copies the NodeIds of the request to the response, unknown ones too, where an unknown one came back as a null NodeId. A NodeId with an identifier longer than 4096 characters or bytes (OPC 10000-3 §8.2.4) fails the request with `Bad_NodeIdInvalid` (Table 44).
 
 ### Fixed
 

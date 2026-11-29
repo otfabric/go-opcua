@@ -4,9 +4,12 @@ package server
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
@@ -338,29 +341,42 @@ func (s *ViewService) RegisterNodes(ctx context.Context, sc *uasc.SecureChannel,
 		return nil, err
 	}
 
-	// Per OPC-UA spec, RegisterNodes is a performance hint. The server may
-	// create optimised handles but is not required to. Our implementation
-	// validates that the requested nodes exist and returns the same NodeIDs.
-	registered := make([]*ua.NodeID, len(req.NodesToRegister))
-	for i, nid := range req.NodesToRegister {
-		if nid == nil {
-			continue
+	// "RegisterNodes does not validate the NodeIds from the request. Servers
+	// will simply copy unknown NodeIds in the response. Structural NodeId
+	// errors (size violations, invalid id types) will cause the complete
+	// Service to fail" (Part 4 §5.9.5.1). An invalid id type does not decode.
+	// There is no optimised handle, so the response has the NodeIds of the
+	// request (§5.9.5.2).
+	for _, nid := range req.NodesToRegister {
+		if nodeIDTooLong(nid) {
+			return nil, ua.StatusBadNodeIDInvalid
 		}
-		ns, nsErr := s.srv.Namespace(int(nid.Namespace()))
-		if nsErr != nil {
-			continue
-		}
-		n := ns.Node(nid)
-		if n == nil {
-			continue
-		}
-		registered[i] = nid
 	}
 
 	return &ua.RegisterNodesResponse{
 		ResponseHeader:    responseHeader(req.RequestHeader.RequestHandle, ua.StatusOK),
-		RegisteredNodeIDs: registered,
+		RegisteredNodeIDs: req.NodesToRegister,
 	}, nil
+}
+
+// maxNodeIDLength is the longest identifier of a String NodeId in characters
+// and of an Opaque one in bytes (Part 3 §8.2.4).
+const maxNodeIDLength = 4096
+
+// nodeIDTooLong reports whether the identifier of n is longer than Part 3
+// §8.2.4 allows.
+func nodeIDTooLong(n *ua.NodeID) bool {
+	if n == nil {
+		return false
+	}
+	switch n.Type() {
+	case ua.NodeIDTypeString:
+		return utf8.RuneCountInString(n.StringID()) > maxNodeIDLength
+	case ua.NodeIDTypeByteString:
+		id := n.StringID() // the bytes in base64
+		return base64.StdEncoding.DecodedLen(len(id))-strings.Count(id, "=") > maxNodeIDLength
+	}
+	return false
 }
 
 // UnregisterNodes implements the OPC UA UnregisterNodes service.

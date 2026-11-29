@@ -407,7 +407,7 @@ func TestViewService_RegisterNodes(t *testing.T) {
 		assert.Equal(t, nodeIDs[1].String(), regResp.RegisteredNodeIDs[1].String())
 	})
 
-	t.Run("register nonexistent node returns nil entry", func(t *testing.T) {
+	t.Run("register nonexistent node returns its NodeID", func(t *testing.T) {
 		req := &ua.RegisterNodesRequest{
 			RequestHeader: reqHeader(),
 			NodesToRegister: []*ua.NodeID{
@@ -419,7 +419,7 @@ func TestViewService_RegisterNodes(t *testing.T) {
 
 		regResp := resp.(*ua.RegisterNodesResponse)
 		require.Len(t, regResp.RegisteredNodeIDs, 1)
-		assert.Nil(t, regResp.RegisteredNodeIDs[0])
+		assert.Equal(t, req.NodesToRegister[0], regResp.RegisteredNodeIDs[0])
 	})
 
 	t.Run("register empty list", func(t *testing.T) {
