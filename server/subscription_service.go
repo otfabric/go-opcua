@@ -248,6 +248,7 @@ func (s *SubscriptionService) ModifySubscription(ctx context.Context, sc *uasc.S
 	// message only re-arms; if the channel is full a wake-up is already
 	// pending.
 	sub.Update(req)
+	sub.resetLifetime()
 	select {
 	case sub.ModifyChannel <- nil:
 	default:
@@ -294,6 +295,7 @@ func (s *SubscriptionService) SetPublishingMode(ctx context.Context, sc *uasc.Se
 		sub.Mu.Lock()
 		sub.publishingEnabled = req.PublishingEnabled
 		sub.Mu.Unlock()
+		sub.resetLifetime()
 		results[i] = ua.StatusOK
 	}
 
@@ -568,6 +570,8 @@ func (s *SubscriptionService) Republish(ctx context.Context, sc *uasc.SecureChan
 		}, nil
 	}
 
+	sub.resetLifetime()
+
 	// A message with something the session may not receive any more is not
 	// available to it.
 	var msg *ua.NotificationMessage
@@ -664,6 +668,7 @@ func (s *SubscriptionService) transfer(req *ua.TransferSubscriptionsRequest, req
 		if owner == requester {
 			// "the Subscription is already owned by the Session"
 			// (Table 96); its channel is the one of the session.
+			sub.resetLifetime()
 			results[i] = &ua.TransferResult{
 				StatusCode: ua.StatusBadNothingToDo,
 			}
@@ -697,6 +702,7 @@ func (s *SubscriptionService) transfer(req *ua.TransferSubscriptionsRequest, req
 		sub.moveLocked(requester)
 		sub.Channel = sc
 		sub.Mu.Unlock()
+		sub.resetLifetime()
 
 		// The current value of each data item in Reporting mode, or the next
 		// one queued, with the next publishing interval: before the
@@ -1081,6 +1087,21 @@ func (s *Subscription) touchSession() {
 	}
 }
 
+// resetLifetime restarts the lifetime counter: "Any Service call that uses the
+// SubscriptionId or the processing of a Publish response resets the lifetime
+// counter of this Subscription" (Part 4 §5.14.1.1). A call of a Session that
+// the subscription is not assigned to does not (§5.14.1.2, Table 79 row 26).
+func (s *Subscription) resetLifetime() { s.lifetimeCount.Store(0) }
+
+// rearm restarts the publishing timer after a ModifySubscription.
+func (s *Subscription) rearm(ticker *time.Ticker, update *ua.ModifySubscriptionRequest) {
+	if update != nil {
+		s.Update(update)
+	}
+	interval, _, _ := s.timing()
+	ticker.Reset(interval)
+}
+
 // this function should be run as a go-routine and will handle sending data out
 // to the client at the correct rate assuming there are publish requests queued up.
 // if the function returns it deletes the subscription.
@@ -1112,12 +1133,17 @@ func (s *Subscription) run() {
 	}
 
 	keepaliveCounter := 0
-	lifetimeCounter := 0
-	setLifetime := func(n int) {
-		lifetimeCounter = n
-		s.lifetimeCount.Store(uint32(n))
+	// messageSent is MessageSent of the state table: "either a
+	// NotificationMessage or a keep-alive Message is sent out the first time
+	// the publishing timer expires" (Part 4 §5.14.1.3).
+	messageSent := false
+	// lifetimeEnds counts a publishing cycle without a Publish request and
+	// reports whether the lifetime of the subscription ends with it: "when
+	// this counter reaches the value calculated for the lifetime" (§5.14.1.1).
+	lifetimeEnds := func() bool {
+		_, _, maxLifetime := s.timing()
+		return int(s.lifetimeCount.Add(1)) >= maxLifetime
 	}
-	//TODO: if a sub is modified, this ticker time may need to change.
 	interval, _, _ := s.timing()
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -1141,8 +1167,8 @@ func (s *Subscription) run() {
 	//
 	// L0 waits for our notification interval to expire.  Any notifications that come in
 	// while waiting will be stored in the publishQueue.  Once the interval expires, we'll move on to L2 if we've got notifications.
-	// In L2 we wait for a publish request.  If we get one, we'll publish the notifications in the publishQueue.  If we don't
-	// get a publish request, we'll continue to count intervals without a publish request.
+	// In L2 we wait for a publish request, also for a keep-alive that is due.  If we get one, we'll publish the notifications
+	// in the publishQueue.  If we don't get a publish request, we'll continue to count intervals without a publish request.
 	//
 	// In L0 and L2, If we get to the lifetime count without a publish request, we'll kill the subscription.
 	for {
@@ -1183,7 +1209,7 @@ func (s *Subscription) run() {
 				s.Mu.Lock()
 				enabled := s.publishingEnabled
 				s.Mu.Unlock()
-				_, maxKeepAlive, maxLifetime := s.timing()
+				_, maxKeepAlive, _ := s.timing()
 
 				// The lifetime counter counts consecutive publishing cycles
 				// without a Publish request to answer (Part 4 §5.14.1.1). It
@@ -1192,14 +1218,13 @@ func (s *Subscription) run() {
 				// lives for keep-alive × lifetime cycles, i.e. practically
 				// forever with common parameters.
 				if len(sess.PublishRequests) == 0 {
-					setLifetime(lifetimeCounter + 1)
-					if lifetimeCounter > maxLifetime {
+					if lifetimeEnds() {
 						s.srv.srv.cfg.logger.Warn("subscription timed out", "sub_id", s.ID)
 						s.announceExpiry(sess)
 						return
 					}
 				} else {
-					setLifetime(0)
+					s.resetLifetime()
 				}
 
 				// The intervals of the AggregateFilters that have completed
@@ -1212,21 +1237,32 @@ func (s *Subscription) run() {
 					s.srv.srv.MonitoredItemService.endTriggers(s.ID)
 				}
 				if idle || !enabled {
+					// The first message "is sent at the end of the first
+					// publishing cycle", a keep-alive if there is nothing to
+					// report, later ones "when the maximum keep-alive count
+					// is reached" (Part 4 §5.14.1.1).
 					keepaliveCounter++
-					if keepaliveCounter > maxKeepAlive {
-						// Without a Publish request the keep-alive stays due.
-						if pubreq, ok := s.srv.srv.takePublishRequest(sess); ok {
-							keepaliveCounter = 0
-							setLifetime(0)
-							s.enter(publishKeepAlive)
-							s.logKeepAlive(s.keepalive(pubreq))
-						} else {
-							s.enter(publishLate)
-						}
-					} else {
+					if messageSent && keepaliveCounter < maxKeepAlive {
 						s.enter(publishKeepAlive)
+						continue // nothing to publish this interval
 					}
-					continue // nothing to publish this interval
+					pubreq, ok := s.srv.srv.takePublishRequest(sess)
+					if !ok {
+						// "if there are no Publish requests queued, the
+						// Server waits for the next one to be received and
+						// sends the keep-alive immediately".
+						s.enter(publishLate)
+						break L0
+					}
+					if messageSent {
+						s.enter(publishKeepAlive)
+					} else {
+						s.enter(publishNormal) // row 7 of the state table
+					}
+					keepaliveCounter, messageSent = 0, true
+					s.resetLifetime()
+					s.logKeepAlive(s.keepalive(pubreq))
+					continue
 				}
 				if len(sess.PublishRequests) == 0 {
 					s.enter(publishLate)
@@ -1235,11 +1271,7 @@ func (s *Subscription) run() {
 				}
 				break L0
 			case update := <-s.ModifyChannel:
-				if update != nil {
-					s.Update(update)
-				}
-				interval, _, _ := s.timing()
-				ticker.Reset(interval)
+				s.rearm(ticker, update)
 			}
 		}
 		var pubreq PubReq
@@ -1258,7 +1290,15 @@ func (s *Subscription) run() {
 				if s.srv.srv.publishTimedOut(pubreq) {
 					continue // answered with Bad_Timeout: the next one is used
 				}
+				if cur, _ := s.sessionChannel(); cur != nil && cur != sess {
+					// The subscription left the session, which has others.
+					s.srv.srv.queuePublishRequest(sess, pubreq)
+					sess = cur
+					continue
+				}
 				break L2
+			case update := <-s.ModifyChannel:
+				s.rearm(ticker, update)
 			case <-s.NotifyChannel:
 			case evt := <-s.EventNotifyChannel:
 				s.queueLooseEvent(evt)
@@ -1270,21 +1310,31 @@ func (s *Subscription) run() {
 				}
 				s.srv.srv.MonitoredItemService.calculateAggregates(s.ID, time.Now())
 				s.enter(publishLate)
-				setLifetime(lifetimeCounter + 1)
-				if _, _, maxLifetime := s.timing(); lifetimeCounter > maxLifetime {
+				if lifetimeEnds() {
 					s.srv.srv.cfg.logger.Warn("subscription timed out", "sub_id", s.ID)
 					s.announceExpiry(sess)
 					return
 				}
 			}
 		}
-		setLifetime(0)
-		keepaliveCounter = 0
+		s.resetLifetime()
+		keepaliveCounter, messageSent = 0, true
 
 		// select picks at random among ready cases: the Publish request may
 		// have been taken while events emitted before it were still in the
 		// channel. They belong in this notification message, in order.
 		s.drainEvents()
+
+		s.Mu.Lock()
+		enabled := s.publishingEnabled
+		s.Mu.Unlock()
+		if !enabled {
+			// A keep-alive was due, or publishing was disabled while the
+			// subscription waited (row 11 of the state table).
+			s.enter(publishKeepAlive)
+			s.logKeepAlive(s.keepalive(pubreq))
+			continue
+		}
 
 		var (
 			msg                  ua.NotificationMessage

@@ -328,13 +328,14 @@ func TestDiagnostics_SubscriptionStatesLive(t *testing.T) {
 		return res
 	}
 
-	// KEEPALIVE, and LATE once the keep-alive is due.
+	// LATE, as the first message is due with the first publishing cycle, then
+	// KEEPALIVE, and LATE once the next keep-alive is due.
 	diag(func(d *ua.SubscriptionDiagnosticsDataType) bool {
-		return d.CurrentKeepAliveCount == 1 && d.LatePublishRequestCount == 1 && d.CurrentLifetimeCount > 5 && d.NextSequenceNumber == 1
+		return d.CurrentKeepAliveCount == 0 && d.LatePublishRequestCount == 1 && d.CurrentLifetimeCount > 5 && d.NextSequenceNumber == 1
 	})
 	require.Empty(t, publish().NotificationMessage.NotificationData, "the keep-alive")
 	diag(func(d *ua.SubscriptionDiagnosticsDataType) bool {
-		return d.CurrentKeepAliveCount == 2 && d.LatePublishRequestCount == 2 && d.CurrentLifetimeCount > 0
+		return d.CurrentKeepAliveCount == 1 && d.LatePublishRequestCount == 2 && d.CurrentLifetimeCount > 0
 	})
 
 	// Notifications without a Publish request: LATE still. Two of them fit
@@ -358,7 +359,7 @@ func TestDiagnostics_SubscriptionStatesLive(t *testing.T) {
 	})
 	require.NotEmpty(t, publish().NotificationMessage.NotificationData)
 	diag(func(d *ua.SubscriptionDiagnosticsDataType) bool {
-		return d.NextSequenceNumber == 2 && d.UnacknowledgedMessageCount == 1 && d.CurrentKeepAliveCount == 3 && d.LatePublishRequestCount == 3 &&
+		return d.NextSequenceNumber == 2 && d.UnacknowledgedMessageCount == 1 && d.CurrentKeepAliveCount == 2 && d.LatePublishRequestCount == 3 &&
 			d.DiscardedMessageCount == 0 && d.EventQueueOverflowCount == 0
 	})
 }

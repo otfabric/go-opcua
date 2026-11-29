@@ -720,6 +720,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - ua: `EventFilterBuilder.Where` called more than once combines the conditions with And, where all but the first had no effect ("If an element cannot be traced back to the starting element it is ignored", OPC 10000-4 §7.7.1). With a condition that has an ElementOperand the elements stay as the caller gives them.
 - server: a node of `NewFolderNode` has a HasTypeDefinition reference to FolderType ("Each Object shall have exactly one type definition", OPC 10000-3 §5.5.1), where it had none. Another HasTypeDefinition added to it replaces this one, and `SetNodeClass` with another NodeClass drops it.
 - server: `EmitBaseEvent` and `EmitEvent` at an Object with the SubscribeToEvents bit report at the Views that support Events and have it too, as `ReportEvent` does: such a View "shall provide all Events that occur in any Object used as EventNotifier that is part of the content of the View" (OPC 10000-3 §5.4). An application that emits its events at such a View itself reports them twice there.
+- server (a specification fix, OPC 10000-4 §5.14.1.1, §5.14.1.2): the publishing of a Subscription follows the state table. The first message is sent at the end of the first publishing cycle, a keep-alive if there is nothing to report; it took the maximum keep-alive count and one cycle. Later keep-alives come after MaxKeepAliveCount cycles without notifications, not one more. A keep-alive that is due without a queued Publish request answers the next one at once, not at the end of the publishing cycle; the subscription counts as LATE meanwhile (LatePublishRequestCount), and no KEEPALIVE state precedes the first message. The lifetime ends when the counter reaches the LifetimeCount, one cycle earlier than before, and ModifySubscription, SetPublishingMode, Republish, TransferSubscriptions and the MonitoredItem services reset the counter when the Subscription is assigned to the session that calls.
 
 ### Fixed
 
@@ -760,6 +761,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - uafx: the JSON and XML encodings of the structures have the names of the NodeSets, `SecurityPolicyUri` and not `SecurityPolicyURI`, and the name of the DataType for the elements of an XML array (OPC 10000-6 §5.3.5, §5.4.6): `cmd/uafx` generates struct tags and `uafx/structs_gen.go`, and refuses a Structure with a field UaType, UaTypeId or EncodingMask ("not permitted in Structures").
 - server: a Reference without its ReferenceTypeId or its target among the references of a Node (`NewNode`) ended the Browse that asked for a ReferenceType with a panic; a Browse leaves it out. A Read of a key of a `MapNamespace` whose value is of a Go type that has no built-in type panicked; it is `Bad_InternalError` (OPC 10000-4 Table 179).
 - ua, server: an IndexRange selects the characters of a String, and the final index those of the Strings and ByteStrings of an array ("treated as two dimensional arrays where the final index specifies the substring range", OPC 10000-4 §7.27, Table 166), where both were `Bad_IndexRangeInvalid`; so was one of an array of ByteStrings. A Write replaces a part of a String; one of the parts of the elements of an array is `Bad_WriteNotSupported`.
+- server: ModifySubscription changes the publishing interval of a subscription that waits for a Publish request at once, not after the next one; and a subscription that is transferred while it waits takes no Publish request of its old session any more.
 
 ### Tests
 
@@ -999,6 +1001,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - ua: the conditions of `TestEventFilterBuilder`. server: the operands of different size and the Strings in `TestFilter_NullPropagation`. Changed because they asserted the deviations: these two, `TestVariantComparison`, `TestFilter_ValidateOperands`, `TestEventMonitorCov_ExtractNodeIDFromOperand`, and in `conformance/subscription` `TestEvents_WhereClauseOperators` and `TestEvents_OfType`.
 - server: `TestNewFolderNode_TypeDefinition`; `TestAddRefRecordsBothEnds`, `TestAddRefInverseTypeDefinition`, `TestModelChangeGoAPI` and `TestNode_TypeDefinitionCacheFollowsReferences` follow, in `conformance/addrspace` `TestView_BrowseDirection`, `TestView_BrowseReferenceTypeAndSubtypes`, `TestNode_ReferenceHelpers` and `TestNode_Summary`.
 - server: `EmitBaseEvent` and `EmitEvent` in `TestViewEvents_Notifier`.
+- server: `TestSubscriptionState_FirstMessage`, `…LateKeepAlive`, `…LateModify`, `…LateTransfer` and `…Lifetime` (the state table on a fake clock), `TestSubscriptionLifetime_Services`; `TestDiagnostics_SubscriptionStatesLive` follows the state table.
 
 ---
 

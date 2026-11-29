@@ -1944,11 +1944,11 @@ the range the item reports `BadIndexRangeNoData` until it does.
 The server manages subscriptions with these services:
 - **CreateSubscription** / **ModifySubscription** — revise publishing interval; enforce `LifetimeCount >= 3 × MaxKeepAliveCount`
 - **CreateMonitoredItems** — client adds nodes (or event notifiers) to watch
-- **Publish** — notifications, keepalives, `MoreNotifications`, ACK / AvailableSequenceNumbers
+- **Publish** — notifications, keepalives, `MoreNotifications`, ACK / AvailableSequenceNumbers; the first message, a keep-alive if there is nothing to report, at the end of the first publishing interval; a keep-alive that is due without a Publish request answers the next one at once
 - **SetPublishingMode** — pause holds queues; resume delivers queued windows
 - **SetMonitoringMode** — Disabled / Sampling / Reporting per item
 - **Republish** / **TransferSubscriptions** — retransmission and ownership transfer, to a session of the same user ([Sessions and SecureChannels](security.md#sessions-and-securechannels-server)); `sendInitialValues` repeats the last value of every reporting data item without a queued one
-- **DeleteSubscriptions** — remove subscriptions; lifetime expiry also removes idle subs
+- **DeleteSubscriptions** — remove subscriptions; lifetime expiry also removes idle subs: after LifetimeCount publishing intervals without a Publish request and without a Service call of the session that names the subscription (Part 4 §5.14.1.1)
 
 ### Methods of the Server Object
 

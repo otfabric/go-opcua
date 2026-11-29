@@ -600,6 +600,7 @@ func (s *MonitoredItemService) createItems(req *ua.CreateMonitoredItemsRequest, 
 			DiagnosticInfos: []*ua.DiagnosticInfo{},
 		}, nil, nil
 	}
+	sub.resetLifetime()
 
 	ts := req.TimestampsToReturn
 	if sc := ua.ApplyTimestampsToReturn(&ua.DataValue{}, ts); sc != ua.StatusOK {
@@ -822,6 +823,7 @@ func (s *MonitoredItemService) ownSubscription(h *ua.RequestHeader, id uint32) (
 	if !ok || !sub.ownedBy(s.SubService.srv.session(h)) {
 		return nil, ua.StatusBadSubscriptionIDInvalid
 	}
+	sub.resetLifetime()
 	return sub, nil
 }
 
