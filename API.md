@@ -2170,7 +2170,8 @@ func NewVariableNode(nodeID *ua.NodeID, name string, value any) *Node
 ```
 
 `NewFolderNode` and `NewVariableNode` put the BrowseName in the namespace of
-`nodeID`. `NewVariableNode` sets the DataType attribute to the DataType of
+`nodeID`. The Object of `NewFolderNode` has a HasTypeDefinition to FolderType
+until it gets another type definition or NodeClass (Part 3 §5.5.1). `NewVariableNode` sets the DataType attribute to the DataType of
 the initial value (Part 3 §5.6.2): the built-in type of its Variant
 (`float64` → Double i=11, `int` → Int32, `[]string` → String, ...), the
 DataType of a namespace-0 structure, `Structure` for other structures and

@@ -61,14 +61,15 @@ func TestView_BrowseDirection(t *testing.T) {
 
 	fwd := browseOne(t, c, &ua.BrowseDescription{NodeID: f.Plant, BrowseDirection: ua.BrowseDirectionForward, ReferenceTypeID: refType(id.References), IncludeSubtypes: true}, 0)
 	require.Equal(t, ua.StatusOK, fwd.StatusCode)
-	require.Equal(t, ids(f.Line1, f.Line2), targets(fwd.References))
-	for _, r := range fwd.References {
+	require.Equal(t, ids(refType(id.FolderType), f.Line1, f.Line2), targets(fwd.References))
+	require.Equal(t, uint32(id.HasTypeDefinition), fwd.References[0].ReferenceTypeID.IntID())
+	for _, r := range fwd.References[1:] {
 		require.True(t, r.IsForward)
 		require.Equal(t, uint32(id.HasComponent), r.ReferenceTypeID.IntID())
 		require.Equal(t, ua.NodeClassObject, r.NodeClass)
 	}
-	require.Equal(t, "Line1", fwd.References[0].BrowseName.Name)
-	require.Equal(t, "Line1", fwd.References[0].DisplayName.Text)
+	require.Equal(t, "Line1", fwd.References[1].BrowseName.Name)
+	require.Equal(t, "Line1", fwd.References[1].DisplayName.Text)
 
 	// Plant is organized by the fixture's Objects folder and by the standard
 	// Objects folder (i=85, a single AddRef): both are inverse references.
@@ -81,7 +82,7 @@ func TestView_BrowseDirection(t *testing.T) {
 	}
 
 	both := browseOne(t, c, &ua.BrowseDescription{NodeID: f.Plant, BrowseDirection: ua.BrowseDirectionBoth, ReferenceTypeID: refType(id.References), IncludeSubtypes: true}, 0)
-	require.ElementsMatch(t, ids(f.MethodObject, objects, f.Line1, f.Line2), targets(both.References))
+	require.ElementsMatch(t, ids(f.MethodObject, objects, f.Line1, f.Line2, refType(id.FolderType)), targets(both.References))
 }
 
 func TestView_BrowseReferenceTypeAndSubtypes(t *testing.T) {
@@ -101,8 +102,8 @@ func TestView_BrowseReferenceTypeAndSubtypes(t *testing.T) {
 		{"AggregatesCoversComponentAndProperty", f.Motor, id.Aggregates, true, []*ua.NodeID{f.MotorSpeed, f.MotorSerial}},
 		{"HasPropertyOnly", f.Motor, id.HasProperty, true, []*ua.NodeID{f.MotorSerial}},
 		{"HasChildIncludesAggregates", f.Motor, id.HasChild, true, []*ua.NodeID{f.MotorSpeed, f.MotorSerial}},
-		{"UnrelatedBranchOfTypeTree", f.Motor, id.NonHierarchicalReferences, true, nil},
-		{"NullReferenceTypeMeansAll", f.Line1, 0, false, []*ua.NodeID{f.Motor, f.Line2}},
+		{"UnrelatedBranchOfTypeTree", f.Motor, id.NonHierarchicalReferences, true, []*ua.NodeID{refType(id.FolderType)}},
+		{"NullReferenceTypeMeansAll", f.Line1, 0, false, []*ua.NodeID{refType(id.FolderType), f.Motor, f.Line2}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -579,7 +580,7 @@ func TestNode_ReferenceHelpers(t *testing.T) {
 
 	all, err := motor.ReferencedNodes(ctx, 0, ua.BrowseDirectionBoth, 0, true)
 	require.NoError(t, err)
-	require.ElementsMatch(t, ids(f.Line1, f.MotorSpeed, f.MotorSerial), nodeIDs(all))
+	require.ElementsMatch(t, ids(f.Line1, f.MotorSpeed, f.MotorSerial, refType(id.FolderType)), nodeIDs(all))
 
 	refs, err := motor.References(ctx, id.HasComponent, ua.BrowseDirectionForward, ua.NodeClassAll, false)
 	require.NoError(t, err)
@@ -728,7 +729,7 @@ func TestNode_Summary(t *testing.T) {
 	require.Equal(t, ua.NodeClassObject, s.NodeClass)
 	require.Equal(t, "Motor", s.BrowseName.Name)
 	require.Nil(t, s.Value)
-	require.Nil(t, s.TypeDefinition)
+	require.Equal(t, refType(id.FolderType).String(), s.TypeDefinition.String())
 }
 
 // TestView_MapNamespace serves a namespace backed by a plain Go map and
