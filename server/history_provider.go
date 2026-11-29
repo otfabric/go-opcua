@@ -35,9 +35,9 @@ type AtTimeHistoryDeleter interface {
 
 // AtTimeHistoryReader optionally supports ReadAtTimeDetails.
 //
-// Interpolation rule for the default [*Historian]: for each requested time,
-// return the nearest previous sample (or exact match). If none exists, return
-// a DataValue with StatusCode BadNoData.
+// "When no value exists for a specified timestamp, a value shall be
+// Interpolated from the surrounding values" (Part 11 §6.5.5.2), as the
+// default [*Historian] does with [aggregate.ValuesAt].
 type AtTimeHistoryReader interface {
 	ReadAtTime(nodeID *ua.NodeID, reqTimes []time.Time, useSimpleBounds bool) (*ua.HistoryReadResult, error)
 }
@@ -53,6 +53,21 @@ type ModifiedHistoryReader interface {
 // rather than pulling all raw samples generically for every backend.
 type ProcessedHistoryReader interface {
 	ReadProcessed(nodeID *ua.NodeID, startTime, endTime time.Time, processingInterval float64, aggregateType *ua.NodeID, aggregateConfiguration *ua.AggregateConfiguration) (*ua.HistoryReadResult, error)
+}
+
+// ProcessedIntervalReader is optionally implemented by a
+// [ProcessedHistoryReader] that can calculate some of the intervals of a
+// read. The server then returns the intervals of a long read in several
+// responses, with a continuation point: "The standard ContinuationPoint
+// rules (see 6.3) apply" (Part 11 §6.5.4.2). What ReadProcessed returns goes
+// into one response.
+type ProcessedIntervalReader interface {
+	ProcessedHistoryReader
+
+	// ReadProcessedIntervals is ReadProcessed for the count intervals from
+	// the interval first on, counted from 0 in the direction of the read,
+	// and reports whether intervals are left after them.
+	ReadProcessedIntervals(nodeID *ua.NodeID, startTime, endTime time.Time, processingInterval float64, aggregateType *ua.NodeID, aggregateConfiguration *ua.AggregateConfiguration, first, count int) (result *ua.HistoryReadResult, more bool, err error)
 }
 
 // EventHistoryProvider optionally keeps the event history of notifiers

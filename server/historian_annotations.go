@@ -146,7 +146,6 @@ func (h *Historian) withExtraData(key string, annotations bool, sample *ua.DataV
 		return sample
 	}
 	c := cloneDataValue(sample)
-	c.Status |= ua.StatusCodeHistorianExtraData | ua.StatusCodeInfoTypeDataValue
-	c.EncodingMask |= ua.DataValueStatusCode
+	setExtraData(c)
 	return c
 }

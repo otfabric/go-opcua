@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: MIT
+
+package server
+
+import (
+	"context"
+	"reflect"
+
+	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/ua"
+)
+
+// The audit events of Method calls (Part 4 §6.5.9): a Method that "modifies
+// the AddressSpace, writes a value or modifies the state of the system"
+// reports one "for both successful and failed service invocations". A call
+// that the Call service refuses before the Method runs is a failed one: the
+// Methods with audit events register what to report for it.
+
+// RefusedCallReport reports the audit event of a call that the Call service
+// refused with status before the handler of the Method ran. args are the
+// arguments of the client, whose number and types may be wrong: a Method
+// with a secret argument must not report any of them by its position.
+type RefusedCallReport func(ctx context.Context, objectID, methodID *ua.NodeID, args []*ua.Variant, status ua.StatusCode)
+
+// AuditRefusedCalls makes report report, with auditing on ([WithAuditing]),
+// each call of the Method methodID of the Object objectID that the Call
+// service refuses before its handler runs: by the [AccessController], the
+// AccessRestrictions, a [Guard], or for the number or type of its arguments.
+// It is for an application whose handler reports an audit event of its own
+// ([Server.ReportAuditEvent]). It holds until another handler of the Method
+// is registered or report is nil; call it after registering the handler.
+func (s *Server) AuditRefusedCalls(objectID, methodID *ua.NodeID, report RefusedCallReport) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if report == nil {
+		delete(s.refusedCalls, methodKey(objectID, methodID))
+		return
+	}
+	s.refusedCalls[methodKey(objectID, methodID)] = report
+}
+
+// RegisterAuditedMethod is RegisterSerialMethod for a Method that modifies
+// the AddressSpace, writes a value or modifies the state of the system: with
+// auditing on ([WithAuditing]) each call reports an
+// AuditUpdateMethodEventType event (Part 4 §6.5.9, Part 5 §6.4.27), also one
+// that the Call service refuses before the handler runs. The event has the
+// arguments of the call; redact, when it is not nil, returns them without
+// their secrets (passwords, keys). It gets a copy, which it may change, also
+// of the arguments of a refused call, whose number and types may be wrong.
+func (s *Server) RegisterAuditedMethod(objectID, methodID *ua.NodeID, handler MethodHandler, redact func(args []*ua.Variant) []*ua.Variant) {
+	report := func(ctx context.Context, object, method *ua.NodeID, args, out []*ua.Variant, sc ua.StatusCode) {
+		if !s.auditing.Load() {
+			return
+		}
+		if redact != nil {
+			args = redact(append([]*ua.Variant(nil), args...))
+		}
+		s.emitMethodAudit(ctx, id.AuditUpdateMethodEventType, s.methodName(method), object, method, "", args, out, sc, nil, nil)
+	}
+	s.RegisterSerialMethod(objectID, methodID, func(ctx context.Context, object, method *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		out, sc := handler(ctx, object, method, args)
+		report(ctx, object, method, args, out, sc)
+		return out, sc
+	})
+	s.AuditRefusedCalls(objectID, methodID, func(ctx context.Context, object, method *ua.NodeID, args []*ua.Variant, sc ua.StatusCode) {
+		report(ctx, object, method, args, nil, sc)
+	})
+}
+
+// methodName is the name of the Method nid in the Message of its events.
+func (s *Server) methodName(nid *ua.NodeID) string {
+	if n := s.Node(nid); n != nil {
+		return n.BrowseName().Name
+	}
+	return nid.String()
+}
+
+// refuseCall is the result of the call m that is refused with res before its
+// handler runs.
+func (s *Server) refuseCall(ctx context.Context, m *ua.CallMethodRequest, res *ua.CallMethodResult) *ua.CallMethodResult {
+	if m.ObjectID == nil || m.MethodID == nil || !s.auditing.Load() {
+		return res
+	}
+	s.mu.Lock()
+	report := s.refusedCalls[methodKey(m.ObjectID, m.MethodID)]
+	s.mu.Unlock()
+	if report != nil {
+		report(ctx, m.ObjectID, m.MethodID, m.InputArguments, res.StatusCode)
+	}
+	return res
+}
+
+// withoutArguments returns a null value for each of args.
+func withoutArguments(args []*ua.Variant) []*ua.Variant {
+	out := make([]*ua.Variant, len(args))
+	for i := range out {
+		out[i] = ua.MustVariant(nil)
+	}
+	return out
+}
+
+// withoutSecretProperties returns args with a null value for each that has a
+// KeyValuePair whose key names a secret (isSecretProperty), or a structure
+// the server cannot look into.
+func withoutSecretProperties(args []*ua.Variant) []*ua.Variant {
+	for i, a := range args {
+		if hasSecretProperty(reflect.ValueOf(a)) {
+			args[i] = ua.MustVariant(nil)
+		}
+	}
+	return args
+}
+
+func hasSecretProperty(v reflect.Value) bool {
+	switch v.Kind() {
+	case reflect.Pointer:
+		if v.IsNil() {
+			return false
+		}
+		switch x := v.Interface().(type) {
+		case *ua.Variant:
+			return hasSecretProperty(reflect.ValueOf(x.Value()))
+		case *ua.ExtensionObject:
+			if x.Value == nil {
+				return len(x.RawBody) > 0
+			}
+			return hasSecretProperty(reflect.ValueOf(x.Value))
+		case *ua.KeyValuePair:
+			if x.Key != nil && isSecretProperty(x.Key.Name) {
+				return true
+			}
+			return hasSecretProperty(reflect.ValueOf(x.Value))
+		}
+		return hasSecretProperty(v.Elem())
+	case reflect.Slice:
+		for i := range v.Len() {
+			if hasSecretProperty(v.Index(i)) {
+				return true
+			}
+		}
+	case reflect.Struct:
+		for i := range v.NumField() {
+			if v.Type().Field(i).IsExported() && hasSecretProperty(v.Field(i)) {
+				return true
+			}
+		}
+	default:
+	}
+	return false
+}

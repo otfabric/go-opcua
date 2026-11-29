@@ -118,9 +118,9 @@ type Node struct {
 	writer ValueWriter
 
 	// semanticValue is the Value the server last saw of a Property with
-	// the SemanticChange bit, valid while semanticSeen is set: the one set
-	// with SetAttribute or seen at a ChangeNotification
-	// (sourceSemanticChange). Guarded by mu.
+	// the SemanticChange bit or a Variable with the Constant bit, valid
+	// while semanticSeen is set: the one set with SetAttribute or seen at a
+	// ChangeNotification (sourceChange). Guarded by mu.
 	semanticValue *ua.DataValue
 	semanticSeen  bool
 
@@ -263,6 +263,9 @@ func (n *Node) sanitize() {
 	if n.DisplayName().Text == "" {
 		n.SetDisplayName(n.BrowseName().Name, "")
 	}
+	if perms, ok := parseRolePermissions(n.getAttr(ua.AttributeIDRolePermissions)); ok {
+		n.rolePermissions = perms
+	}
 	if n.getAttr(ua.AttributeIDDescription) == nil {
 		n.SetDescription("", "")
 	}
@@ -308,7 +311,7 @@ func (n *Node) attribute(id ua.AttributeID) (*AttrValue, error) {
 				Value:        v,
 			}), nil
 		}
-		return nil, ua.StatusBadAttributeIDInvalid
+		return n.overridableRolePermissions(id)
 	default:
 		if v := n.getAttr(id); v != nil {
 			return NewAttrValue(v), nil
@@ -340,11 +343,16 @@ func (n *Node) SetAttribute(id ua.AttributeID, val *ua.DataValue) error {
 		change.report()
 	}
 	switch id {
-	case ua.AttributeIDAccessRestrictions, ua.AttributeIDAccessLevel, ua.AttributeIDUserAccessLevel, ua.AttributeIDAccessLevelEx:
+	case ua.AttributeIDAccessRestrictions, ua.AttributeIDAccessLevel, ua.AttributeIDUserAccessLevel, ua.AttributeIDAccessLevelEx,
+		ua.AttributeIDRolePermissions:
+		if err != nil {
+			break
+		}
 		// MonitoredItems report the change of the access rights (Part 4
 		// §5.13.2.1).
 		if s := n.server(); s != nil {
 			s.ChangeNotification(n.ID())
+			s.constantAdded(n)
 		}
 	case ua.AttributeIDBrowseName:
 		if val == nil || val.Value == nil {
@@ -425,6 +433,15 @@ func (n *Node) setAttribute(id ua.AttributeID, val *ua.DataValue) (*attributeCha
 		n.semanticValue, n.semanticSeen = val, true
 
 		return change, nil
+	case ua.AttributeIDRolePermissions:
+		// "If the administrator wishes to remove overridden Permissions, an
+		// empty array shall be written to this Attribute" (Part 3 §5.2.9).
+		perms, ok := parseRolePermissions(val)
+		if !ok {
+			return nil, ua.StatusBadTypeMismatch
+		}
+		n.rolePermissions = perms
+		return nil, nil
 	default:
 		n.setAttr(id, val)
 		return change, nil

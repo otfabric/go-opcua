@@ -23,6 +23,7 @@ import (
 	"github.com/otfabric/go-opcua/uafx/fxacid"
 	"github.com/otfabric/go-opcua/uafx/fxdataid"
 	"github.com/otfabric/go-opcua/uafx/fxserver"
+	"github.com/otfabric/go-opcua/uafx/fxstore"
 )
 
 // callStatus returns the Bad status of a failed EstablishConnections call.
@@ -953,7 +954,7 @@ func nextFXAudit(t *testing.T, ch <-chan fxAudit, typ *ua.NodeID) fxAudit {
 // §6.2.4.1, §6.2.5.1, §6.6.2, §8.3, §8.4).
 func TestConnectionsAudit(t *testing.T) {
 	t.Parallel()
-	f := newFX(t, fxserver.ConnectionOptions{}, server.WithAuditing(true))
+	f := newFX(t, fxserver.ConnectionOptions{Store: &fxstore.MemoryStore{}}, server.WithAuditing(true))
 	ch := watchAudit(t, f)
 	methodResult := ua.NewNumericNodeID(f.ns.Data, fxdataid.AuditUpdateMethodResultEventType)
 
@@ -979,6 +980,17 @@ func TestConnectionsAudit(t *testing.T) {
 	assert.True(t, a.status)
 	assert.Equal(t, ua.StatusUncertain, a.code)
 	assert.Equal(t, 1, a.outputs)
+
+	// A call the Call service refuses, and the Methods without an EventType
+	// of their own (Part 4 §6.5.9).
+	_, err = f.c.Call(context.Background(), &ua.CallMethodRequest{ObjectID: f.id(ctlID), MethodID: f.child(t, f.id(ctlID), "CloseConnections")})
+	require.NoError(t, err)
+	a = nextFXAudit(t, ch, methodResult)
+	assert.False(t, a.status)
+	assert.Equal(t, ua.StatusBadArgumentsMissing, a.code)
+	_, _, _ = f.clearVars(t, motionCfgID, gainID)
+	a = nextFXAudit(t, ch, ua.NewNumericNodeID(0, id.AuditUpdateMethodEventType))
+	assert.True(t, sameNode(f.id(motionCfgID), a.source))
 
 	// Operational, then not: a CleanupTimeout of 0 cleans up at once.
 	ep := res.ConnectionEndpointConfigurationResults[0].ConnectionEndpointID

@@ -506,7 +506,7 @@ type AtTimeHistoryReader interface {
 
 AtTimeHistoryReader optionally supports ReadAtTimeDetails.
 
-Interpolation rule for the default [\*Historian](#type-historian): for each requested time, return the nearest previous sample (or exact match). If none exists, return a DataValue with StatusCode BadNoData.
+"When no value exists for a specified timestamp, a value shall be Interpolated from the surrounding values" (Part 11 §6.5.5.2), as the default [\*Historian](#type-historian) does with [aggregate.ValuesAt](https://pkg.go.dev/github.com/otfabric/go-opcua/server/aggregate#ValuesAt).
 
 ### type AttrValue
 
@@ -1987,7 +1987,8 @@ type Historian struct {
 
 	// continuations stores active continuation points.
 
-	// modifications records HistoryUpdate changes for ReadModified.
+	// modifications records HistoryUpdate changes for ReadModified; modSeq
+	// orders them.
 
 	// events holds the event history per notifier (EnableEvents), keyed by
 	// NodeID.String(); eventCPs the continuation points of event reads.
@@ -2104,7 +2105,7 @@ ReadAnnotations implements [AnnotationHistoryProvider](#type-annotationhistorypr
 func (h *Historian) ReadAtTime(nodeID *ua.NodeID, reqTimes []time.Time, useSimpleBounds bool) (*ua.HistoryReadResult, error)
 ```
 
-ReadAtTime implements AtTimeHistoryReader (nearest-previous / exact match).
+ReadAtTime implements [AtTimeHistoryReader](#type-attimehistoryreader): for each time the sample at it, or the value interpolated from the samples around it (Part 11 §6.5.5.2), with the configuration of [Historian.AggregateConfig](#func-historian-aggregateconfig); see [aggregate.ValuesAt](https://pkg.go.dev/github.com/otfabric/go-opcua/server/aggregate#ValuesAt). A time without a value is Bad\_NoData.
 
 #### func (Historian) ReadEvents
 
@@ -2122,7 +2123,7 @@ The range (Part 11 §6.5.2.2): with startTime before endTime the events from sta
 func (h *Historian) ReadModified(nodeID *ua.NodeID, startTime, endTime time.Time, numValues uint32, continuationPoint []byte) (*ua.HistoryReadResult, error)
 ```
 
-ReadModified implements ModifiedHistoryReader.
+ReadModified implements [ModifiedHistoryReader](#type-modifiedhistoryreader): the modifications of the time domain of startTime, endTime and numValues, as ReadRaw reads the samples, at most numValues of them with a continuation point when there are more (Part 11 §6.5.3.3). Those of the same timestamp come "from the most recent to oldest modification timestamp", in a reverse read the other way around. The value of an inserted one is the new value, that of any other "the old value that was changed".
 
 #### func (Historian) ReadProcessed
 
@@ -2132,15 +2133,29 @@ func (h *Historian) ReadProcessed(nodeID *ua.NodeID, startTime, endTime time.Tim
 
 ReadProcessed implements ProcessedHistoryReader: it calculates every Aggregate of [aggregate.Functions](https://pkg.go.dev/github.com/otfabric/go-opcua/server/aggregate#Functions) over the samples of nodeID (Part 11 §6.5.4, Part 13 §5.4), AnnotationCount over its Annotations, with the configuration of [Historian.AggregateConfig](#func-historian-aggregateconfig) overridden by aggregateConfiguration. A node without history is Bad\_HistoryOperationUnsupported; the other results are those of [aggregate.Request.Check](https://pkg.go.dev/github.com/otfabric/go-opcua/server/aggregate#Request.Check) and [aggregate.Request.Calculate](https://pkg.go.dev/github.com/otfabric/go-opcua/server/aggregate#Request.Calculate).
 
+#### func (Historian) ReadProcessedIntervals
+
+```go
+func (h *Historian) ReadProcessedIntervals(nodeID *ua.NodeID, startTime, endTime time.Time, processingInterval float64, aggregateType *ua.NodeID, aggregateConfiguration *ua.AggregateConfiguration, first, count int) (*ua.HistoryReadResult, bool, error)
+```
+
+ReadProcessedIntervals implements [ProcessedIntervalReader](#type-processedintervalreader).
+
 #### func (Historian) ReadRaw
 
 ```go
 func (h *Historian) ReadRaw(nodeID *ua.NodeID, startTime, endTime time.Time, numValues uint32, returnBounds bool, continuationPoint []byte) (*ua.HistoryReadResult, error)
 ```
 
-ReadRaw implements ReadRawModifiedDetails for a single node. It returns the matching DataValues and a continuation point if results are truncated.
+ReadRaw implements [HistoryProvider](#type-historyprovider): the samples of nodeID in the time domain of startTime, endTime and numValues (Part 11 §6.5.3.2), "at least two of these shall be specified":
 
-A sample with an Annotation at its SourceTimestamp has the Extra Data bit (Part 4 §7.38.1, Table 177): Part 11 §5.1.2 has a client find the times of the Annotations of a node in the values of a raw read of the node that carry the ExtraData flag.
+  - startTime before endTime: the samples from startTime up to but not including endTime, the earliest first;
+  - startTime after endTime, or no startTime: "the data will be returned in reverse order, with later data coming first", from startTime (or endTime) down to but not including endTime;
+  - startTime equal to endTime: the sample of that time.
+
+At most numValues of them (0: no limit) are returned, with a continuation point when there are more. With returnBounds the Bounding Values at both ends of the time domain are returned too and count for numValues, as in the examples of §4.6 (Table 1); one that is not found is a null value with the status Bad\_BoundNotFound. Without values the result is Good\_NoData.
+
+"For cases where there are multiple values for a given timestamp ... the Server shall return the most recent value", with the Extra Data bit. A sample with an Annotation at its SourceTimestamp has that bit too (Part 4 §7.38.1, Table 177): Part 11 §5.1.2 has a client find the times of the Annotations of a node in the values of a raw read of the node that carry the ExtraData flag.
 
 #### func (Historian) ReadRawAnnotations
 
@@ -3101,9 +3116,9 @@ type Node struct {
 	// (SetValueWriter). Guarded by mu.
 
 	// semanticValue is the Value the server last saw of a Property with
-	// the SemanticChange bit, valid while semanticSeen is set: the one set
-	// with SetAttribute or seen at a ChangeNotification
-	// (sourceSemanticChange). Guarded by mu.
+	// the SemanticChange bit or a Variable with the Constant bit, valid
+	// while semanticSeen is set: the one set with SetAttribute or seen at a
+	// ChangeNotification (sourceChange). Guarded by mu.
 
 	// attrMu guards the map attr; mu does not always. It is a leaf: nothing
 	// else is locked with it held.
@@ -3398,8 +3413,12 @@ DeleteReferences implements the OPC UA DeleteReferences service. [https://refere
 
 ```go
 type NodeNameSpace struct {
+
+	// constant is set once a Variable of the namespace had the Constant
+	// bit (configuration_version.go).
+
 	ExternalNotification chan *ua.NodeID
-	// contains filtered or unexported fields
+
 }
 ```
 
@@ -4462,6 +4481,21 @@ type ProcessedHistoryReader interface {
 
 ProcessedHistoryReader optionally supports ReadProcessedDetails. Aggregates are provider-owned; the server type-asserts this interface rather than pulling all raw samples generically for every backend.
 
+### type ProcessedIntervalReader
+
+```go
+type ProcessedIntervalReader interface {
+	ProcessedHistoryReader
+
+	// ReadProcessedIntervals is ReadProcessed for the count intervals from
+	// the interval first on, counted from 0 in the direction of the read,
+	// and reports whether intervals are left after them.
+	ReadProcessedIntervals(nodeID *ua.NodeID, startTime, endTime time.Time, processingInterval float64, aggregateType *ua.NodeID, aggregateConfiguration *ua.AggregateConfiguration, first, count int) (result *ua.HistoryReadResult, more bool, err error)
+}
+```
+
+ProcessedIntervalReader is optionally implemented by a [ProcessedHistoryReader](#type-processedhistoryreader) that can calculate some of the intervals of a read. The server then returns the intervals of a long read in several responses, with a continuation point: "The standard ContinuationPoint rules (see 6.3) apply" (Part 11 §6.5.4.2). What ReadProcessed returns goes into one response.
+
 ### type PubReq
 
 ```go
@@ -4481,6 +4515,9 @@ type PubReq struct {
 	// received is when the request arrived, from which its TimeoutHint
 	// counts (publishTimedOut); the zero time for a request queued
 	// without it, which never times out.
+
+	// ackResults are the results of its SubscriptionAcknowledgements, which
+	// were processed when it was received (Part 4 §5.14.1.2).
 
 }
 ```
@@ -4972,6 +5009,14 @@ type RefType int
 ```go
 type References []*ua.ReferenceDescription
 ```
+
+### type RefusedCallReport
+
+```go
+type RefusedCallReport func(ctx context.Context, objectID, methodID *ua.NodeID, args []*ua.Variant, status ua.StatusCode)
+```
+
+RefusedCallReport reports the audit event of a call that the Call service refused with status before the handler of the Method ran. args are the arguments of the client, whose number and types may be wrong: a Method with a secret argument must not report any of them by its position.
 
 ### type RegistrationEvent
 
@@ -5574,6 +5619,9 @@ type Server struct {
 
 	// methods stores registered server-side method handlers keyed by "objectID\x00methodID".
 
+	// refusedCalls are the reports of the audit events of refused calls,
+	// by the key of methods (AuditRefusedCalls).
+
 	// files are the FileObjects, whose handles end with their session.
 
 	// guards are the Guards of AddGuard: a slice AddGuard replaces, never
@@ -5752,6 +5800,14 @@ func (s *Server) ApplicationURI() string
 
 ApplicationURI returns the ApplicationUri of the server, from the [ApplicationURI](#func-applicationuri) option or the URI of its certificate; "" when neither gives one.
 
+#### func (Server) AuditRefusedCalls
+
+```go
+func (s *Server) AuditRefusedCalls(objectID, methodID *ua.NodeID, report RefusedCallReport)
+```
+
+AuditRefusedCalls makes report report, with auditing on ([WithAuditing](#func-withauditing)), each call of the Method methodID of the Object objectID that the Call service refuses before its handler runs: by the [AccessController](#type-accesscontroller), the AccessRestrictions, a [Guard](#type-guard), or for the number or type of its arguments. It is for an application whose handler reports an audit event of its own ([Server.ReportAuditEvent](#func-server-reportauditevent)). It holds until another handler of the Method is registered or report is nil; call it after registering the handler.
+
 #### func (Server) Auditing
 
 ```go
@@ -5784,7 +5840,7 @@ func (s *Server) ChangeNotification(n *ua.NodeID)
 
 ChangeNotification tells the server that the Value of the node n changed: the MonitoredItems of it sample it. It is how a value from a data source (a [ValueFunc](#type-valuefunc), [Node.SetValueFunc](#func-node-setvaluefunc)) reaches the MonitoredItems.
 
-For a Property with the SemanticChange bit of its AccessLevel the server also compares the Value with the one it last saw (from SetAttribute, a client's Write or the previous ChangeNotification) and, when it differs or there is none to compare with, reports a semantic change: a SemanticChangeEvent and the SemanticsChanged bit on the next data change Notification of each MonitoredItem of the Value of the parent node (Part 3 §5.6.2, §9.33; Part 4 §7.38.1). See [WithModelChangeEvents](#func-withmodelchangeevents).
+For a Property with the SemanticChange bit of its AccessLevel the server also compares the Value with the one it last saw (from SetAttribute, a client's Write or the previous ChangeNotification) and, when it differs or there is none to compare with, reports a semantic change: a SemanticChangeEvent and the SemanticsChanged bit on the next data change Notification of each MonitoredItem of the Value of the parent node (Part 3 §5.6.2, §9.33; Part 4 §7.38.1). See [WithModelChangeEvents](#func-withmodelchangeevents). In the same way it changes the ConfigurationVersion of the namespace for a Variable with the Constant bit of its AccessLevelEx (Part 3 §8.58).
 
 #### func (Server) ChangePubSubConfiguration
 
@@ -6063,6 +6119,14 @@ ReadValue reads the Value of the Variable nodeID for the session of the Method c
 
 It returns the DataValue and Good, or a Bad status: Bad\_SessionIDInvalid outside a Method call with a session, Bad\_NodeIDUnknown for a node the server does not have, or the status of the refused read.
 
+#### func (Server) RegisterAuditedMethod
+
+```go
+func (s *Server) RegisterAuditedMethod(objectID, methodID *ua.NodeID, handler MethodHandler, redact func(args []*ua.Variant) []*ua.Variant)
+```
+
+RegisterAuditedMethod is RegisterSerialMethod for a Method that modifies the AddressSpace, writes a value or modifies the state of the system: with auditing on ([WithAuditing](#func-withauditing)) each call reports an AuditUpdateMethodEventType event (Part 4 §6.5.9, Part 5 §6.4.27), also one that the Call service refuses before the handler runs. The event has the arguments of the call; redact, when it is not nil, returns them without their secrets (passwords, keys). It gets a copy, which it may change, also of the arguments of a refused call, whose number and types may be wrong.
+
 #### func (Server) RegisterHandler
 
 ```go
@@ -6271,7 +6335,7 @@ SetHistorian attaches a HistoryProvider for HistoryRead support. Pass nil to dis
 func (s *Server) SetNamespaceDefaults(namespaceURI string, d NamespaceDefaults) error
 ```
 
-SetNamespaceDefaults sets the default permissions of the namespace with the URI namespaceURI: the DefaultRolePermissions, DefaultUserRolePermissions and DefaultAccessRestrictions Properties of its NamespaceMetadata Object, which apply to the nodes of the namespace that have no RolePermissions or AccessRestrictions of their own (Part 3 §4.9.3, §5.2.9, §5.2.11). The RolePermissions take effect under the [RBACAccessController](#type-rbacaccesscontroller); the AccessRestrictions under every AccessController. A zero NamespaceDefaults removes the defaults. It replaces the defaults of an imported NodeSet Model. It returns an error when the server has no such namespace.
+SetNamespaceDefaults sets the default permissions of the namespace with the URI namespaceURI: the DefaultRolePermissions, DefaultUserRolePermissions and DefaultAccessRestrictions Properties of its NamespaceMetadata Object, which apply to the nodes of the namespace that have no RolePermissions or AccessRestrictions of their own (Part 3 §4.9.3, §5.2.9, §5.2.11). The RolePermissions take effect under the [RBACAccessController](#type-rbacaccesscontroller); the AccessRestrictions under every AccessController. A zero NamespaceDefaults removes the defaults. It replaces the defaults of an imported NodeSet Model. It returns an error when the server has no such namespace, and for the defaults of a MapNamespace, which every session may read and write.
 
 #### func (Server) SetPubSubComponentOwner
 

@@ -383,6 +383,11 @@ func (g *GDS) buildModel() error {
 			g.audit(ctx, c, mid, args, out, sc)
 			return out, sc
 		})
+		if _, ok := auditMethods[mid]; ok {
+			g.srv.AuditRefusedCalls(dir, g.node(mid), func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant, sc ua.StatusCode) {
+				g.auditRefused(ctx, mid, args, sc)
+			})
+		}
 	}
 
 	for _, gr := range g.groups {

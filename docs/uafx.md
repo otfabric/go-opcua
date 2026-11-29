@@ -1920,7 +1920,7 @@ Both Methods return Good when every set's result is Good,
 Uncertain (Tables 81 and 85). With auditing on (`server.WithAuditing`),
 every call reports an AuditUpdateMethodResultEventType event, also one
 refused before it reaches a set (bad arguments, an unknown Action, a
-ConnectionManager that is closing), and every write of a set an AuditUpdateConnectionConfigurationSetEventType event
+ConnectionManager that is closing, a call the Call service refuses), and every write of a set an AuditUpdateConnectionConfigurationSetEventType event
 (§8.5).
 
 ### Audit events of the calls

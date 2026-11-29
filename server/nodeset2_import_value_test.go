@@ -235,7 +235,7 @@ func TestImportNodeSet_StandardValues(t *testing.T) {
 const rangeNodeSet = `<?xml version="1.0" encoding="utf-8"?>
 <UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
   <NamespaceUris><Uri>urn:test:ranges</Uri></NamespaceUris>
-  <UAVariable NodeId="ns=1;i=7001" BrowseName="1:Wide" DataType="i=6" ValueRank="4294967297" AccessLevel="259" UserAccessLevel="256">
+  <UAVariable NodeId="ns=1;i=7001" BrowseName="1:Wide" DataType="i=6" ValueRank="4294967297" AccessLevel="32771" UserAccessLevel="256">
     <DisplayName>Wide</DisplayName>
   </UAVariable>
   <UAVariable NodeId="ns=1;i=7002" BrowseName="1:Low" DataType="i=6" ValueRank="-4" AccessLevel="255" UserAccessLevel="1">
@@ -244,11 +244,14 @@ const rangeNodeSet = `<?xml version="1.0" encoding="utf-8"?>
   <UAVariable NodeId="ns=1;i=7003" BrowseName="1:Any" DataType="i=6" ValueRank="-3">
     <DisplayName>Any</DisplayName>
   </UAVariable>
+  <UAVariable NodeId="ns=1;i=7004" BrowseName="1:Constant" DataType="i=6" AccessLevel="12545">
+    <DisplayName>Constant</DisplayName>
+  </UAVariable>
 </UANodeSet>`
 
 // TestImportNodeSetXML_OutOfRange checks that a ValueRank outside Int32 or
-// below -3 and an AccessLevel or UserAccessLevel above a Byte (Part 3
-// §5.6.2) are ignored with a warning, the way invalid ArrayDimensions are,
+// below -3, an AccessLevel with a reserved bit of AccessLevelExType (Part 3
+// §8.58) and a UserAccessLevel above a Byte (§5.6.2) are ignored with a warning, the way invalid ArrayDimensions are,
 // instead of being truncated.
 func TestImportNodeSetXML_OutOfRange(t *testing.T) {
 	srv := newTestServer()
@@ -270,7 +273,9 @@ func TestImportNodeSetXML_OutOfRange(t *testing.T) {
 	vr, _ := value(7001, ua.AttributeIDValueRank)
 	require.Equal(t, int32(-1), vr, "ValueRank 2^32+1 falls back to Scalar")
 	al, _ := value(7001, ua.AttributeIDAccessLevel)
-	require.Equal(t, byte(ua.AccessLevelTypeCurrentRead), al, "AccessLevel 259 is not cut to 3; the schema default applies")
+	require.Equal(t, byte(ua.AccessLevelTypeCurrentRead), al, "AccessLevel 32771 is not cut to 3; the schema default applies")
+	_, ok := value(7001, ua.AttributeIDAccessLevelEx)
+	require.False(t, ok)
 	al, _ = value(7001, ua.AttributeIDUserAccessLevel)
 	require.Equal(t, byte(ua.AccessLevelTypeCurrentRead), al, "UserAccessLevel 256 is not cut to 0; the schema default applies")
 
@@ -283,6 +288,16 @@ func TestImportNodeSetXML_OutOfRange(t *testing.T) {
 
 	vr, _ = value(7003, ua.AttributeIDValueRank)
 	require.Equal(t, int32(-3), vr)
+
+	// The AccessLevel "is a UInt32 that includes all of the bits exposed by
+	// the AccessLevelEx" (Part 6 §F.8).
+	al, _ = value(7004, ua.AttributeIDAccessLevel)
+	require.Equal(t, byte(ua.AccessLevelTypeCurrentRead), al)
+	const ex = uint32(ua.AccessLevelExTypeCurrentRead | ua.AccessLevelExTypeNonatomicRead | ua.AccessLevelExTypeNonVolatile | ua.AccessLevelExTypeConstant)
+	al, _ = value(7004, ua.AttributeIDAccessLevelEx)
+	require.Equal(t, ex, al)
+	dv := srv.namespaces[1].Attribute(ua.NewNumericNodeID(1, 7004), ua.AttributeIDAccessLevelEx)
+	require.Equal(t, ex, dv.Value.Value())
 
 	out := logs.String()
 	require.Equal(t, 2, strings.Count(out, "nodeset import: invalid value rank"), out)

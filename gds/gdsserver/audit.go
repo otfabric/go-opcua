@@ -99,6 +99,19 @@ func (g *GDS) audit(ctx context.Context, c *caller, mid uint32, args, out []*ua.
 	}, dir)
 }
 
+// auditRefused reports the audit event of a call that the Call service
+// refused before the method ran. Its arguments may be of the wrong number or
+// type: those of a method with a secret argument are left out.
+func (g *GDS) auditRefused(ctx context.Context, mid uint32, args []*ua.Variant, sc ua.StatusCode) {
+	if auditMethods[mid].secretIn >= 0 {
+		args = make([]*ua.Variant, len(args))
+		for i := range args {
+			args[i] = ua.MustVariant(nil)
+		}
+	}
+	g.audit(ctx, &caller{}, mid, args, nil, sc)
+}
+
 // nodeOrNull returns n, or the null NodeId for nil.
 func nodeOrNull(n *ua.NodeID) *ua.NodeID {
 	if n == nil {

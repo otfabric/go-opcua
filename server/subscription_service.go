@@ -358,11 +358,16 @@ func (s *SubscriptionService) Publish(ctx context.Context, sc *uasc.SecureChanne
 		return response, nil
 	}
 
+	// "These acknowledgements are processed when the Publish request is
+	// received" (Part 4 §5.14.1.2): also those of a request that is answered
+	// with a ServiceFault later (publishTimedOut, queuePublishRequest).
+	ackResults := s.ackPublishAcknowledgements(session, req.SubscriptionAcknowledgements)
+
 	// A subscription of this session ended (its lifetime expired) while no
 	// Publish request was available. Tell the client now, before anything
 	// else: this is how it learns that the subscription is gone.
 	if change, ok := session.takeStatusChange(); ok {
-		return statusChangeResponse(req, change, s.ackPublishAcknowledgements(session, req.SubscriptionAcknowledgements)), nil
+		return statusChangeResponse(req, change, ackResults), nil
 	}
 
 	// Part 4 §5.14.5.3: a Publish request for a session without subscriptions
@@ -373,12 +378,12 @@ func (s *SubscriptionService) Publish(ctx context.Context, sc *uasc.SecureChanne
 		// Good_SubscriptionTransferred before it left: it may not have
 		// been there yet when the queue was looked at above.
 		if change, ok := session.takeStatusChange(); ok {
-			return statusChangeResponse(req, change, s.ackPublishAcknowledgements(session, req.SubscriptionAcknowledgements)), nil
+			return statusChangeResponse(req, change, ackResults), nil
 		}
 		return nil, ua.StatusBadNoSubscription
 	}
 
-	s.srv.queuePublishRequest(session, PubReq{Req: req, ID: reqID, Channel: sc, received: time.Now()})
+	s.srv.queuePublishRequest(session, PubReq{Req: req, ID: reqID, Channel: sc, received: time.Now(), ackResults: ackResults})
 
 	// The last subscription may have left the session, and the requests queued
 	// before this one may have been answered, since it was looked at above.
@@ -434,7 +439,7 @@ func nextSequenceNumber(last uint32) uint32 {
 // request that does not name its own.
 func (s *Subscription) announce(sess *session, ch *uasc.SecureChannel, change pendingStatusChange) {
 	if pubreq, ok := s.srv.srv.takePublishRequest(sess); ok {
-		resp := statusChangeResponse(pubreq.Req, change, s.srv.ackPublishAcknowledgements(sess, pubreq.Req.SubscriptionAcknowledgements))
+		resp := statusChangeResponse(pubreq.Req, change, pubreq.ackResults)
 		if err := s.srv.srv.sendPublishResponse(pubreq.replyChannel(ch), pubreq.ID, resp); err == nil {
 			return
 		}
@@ -456,7 +461,7 @@ func (s *Subscription) sendStatusChange(sess *session, ch *uasc.SecureChannel) {
 		s.srv.srv.queuePublishRequest(sess, pubreq)
 		return
 	}
-	resp := statusChangeResponse(pubreq.Req, change, s.srv.ackPublishAcknowledgements(sess, pubreq.Req.SubscriptionAcknowledgements))
+	resp := statusChangeResponse(pubreq.Req, change, pubreq.ackResults)
 	if err := s.srv.srv.sendPublishResponse(pubreq.replyChannel(ch), pubreq.ID, resp); err != nil {
 		sess.addStatusChange(change)
 	}
@@ -515,7 +520,7 @@ func (s *SubscriptionService) endPublishRequests(sess *session) {
 			s.srv.faultPublishRequest(pr, nil, ua.StatusBadNoSubscription)
 			continue
 		}
-		resp := statusChangeResponse(pr.Req, change, s.ackPublishAcknowledgements(sess, pr.Req.SubscriptionAcknowledgements))
+		resp := statusChangeResponse(pr.Req, change, pr.ackResults)
 		if err := s.srv.sendPublishResponse(pr.replyChannel(nil), pr.ID, resp); err != nil {
 			sess.addStatusChange(change)
 		}
@@ -832,6 +837,10 @@ type PubReq struct {
 	// counts (publishTimedOut); the zero time for a request queued
 	// without it, which never times out.
 	received time.Time
+
+	// ackResults are the results of its SubscriptionAcknowledgements, which
+	// were processed when it was received (Part 4 §5.14.1.2).
+	ackResults []ua.StatusCode
 }
 
 // replyChannel returns the secure channel on which the response to this
@@ -1069,17 +1078,8 @@ func (s *Subscription) sessionChannel() (*session, *uasc.SecureChannel) {
 	return s.Session, s.Channel
 }
 
+// keepalive answers pubreq with a keep-alive.
 func (s *Subscription) keepalive(pubreq PubReq) error {
-	if _, ch := s.sessionChannel(); ch == nil {
-		return fmt.Errorf("subscription %d has no channel", s.ID)
-	}
-	ackResults := s.srv.ackPublishAcknowledgements(s.srv.srv.session(pubreq.Req.RequestHeader), pubreq.Req.SubscriptionAcknowledgements)
-	return s.returnKeepAlive(pubreq, ackResults)
-}
-
-// returnKeepAlive answers pubreq, whose acknowledgements had the results
-// ackResults, with a keep-alive.
-func (s *Subscription) returnKeepAlive(pubreq PubReq, ackResults []ua.StatusCode) error {
 	_, ch := s.sessionChannel()
 	if ch == nil {
 		return fmt.Errorf("subscription %d has no channel", s.ID)
@@ -1105,7 +1105,7 @@ func (s *Subscription) returnKeepAlive(pubreq PubReq, ackResults []ua.StatusCode
 		MoreNotifications:        false,
 		NotificationMessage:      &msg,
 		AvailableSequenceNumbers: s.availableSequenceNumbers(),
-		Results:                  ackResults,
+		Results:                  pubreq.ackResults,
 		DiagnosticInfos:          []*ua.DiagnosticInfo{},
 	}
 	err := s.srv.srv.sendPublishResponse(pubreq.replyChannel(ch), pubreq.ID, response)
@@ -1327,8 +1327,6 @@ func (s *Subscription) run() {
 		// channel. They belong in this notification message, in order.
 		s.drainEvents()
 
-		ackResults := s.srv.ackPublishAcknowledgements(s.srv.srv.session(pubreq.Req.RequestHeader), pubreq.Req.SubscriptionAcknowledgements)
-
 		var (
 			msg                  ua.NotificationMessage
 			finalItems           []*ua.MonitoredItemNotification
@@ -1390,7 +1388,7 @@ func (s *Subscription) run() {
 				// request gets a keep-alive (Part 4 §5.14.1.2, state table
 				// row 11), which carries the next sequence number and does
 				// not use it up (§5.14.1.1).
-				s.logKeepAlive(s.returnKeepAlive(pubreq, ackResults))
+				s.logKeepAlive(s.keepalive(pubreq))
 				continue
 			}
 
@@ -1418,7 +1416,7 @@ func (s *Subscription) run() {
 			MoreNotifications:        moreData || moreEvents,
 			NotificationMessage:      &msg,
 			AvailableSequenceNumbers: s.availableSequenceNumbers(),
-			Results:                  ackResults,
+			Results:                  pubreq.ackResults,
 			DiagnosticInfos:          []*ua.DiagnosticInfo{},
 		}
 		// Re-read channel in case TransferSubscriptions reassigned it.

@@ -52,9 +52,11 @@ import (
 //     (Part 6 §F.3), and it is allowed as a node without RolePermissions was.
 //   - The defaults set with SetNamespaceDefaults take the place of those of
 //     a Model, whenever the NodeSet is imported.
-//   - Reading the RolePermissions, UserRolePermissions or AccessRestrictions
-//     Attribute of a node without its own still answers as before; the
-//     defaults are read from the NamespaceMetadata Object.
+//   - A node without its own RolePermissions or AccessRestrictions does not
+//     have these optional Attributes (Bad_AttributeIdInvalid), nor
+//     UserRolePermissions; the defaults are read from the NamespaceMetadata
+//     Object. A node whose WriteMask lets clients override the Permissions
+//     has them (overridableRolePermissions).
 //   - "The DefaultRolePermissions Property and RolePermissions Attribute
 //     shall only be readable by administrators" (Part 3 §5.2.9): the server
 //     gives the DefaultRolePermissions Property it fills RolePermissions that
@@ -77,8 +79,9 @@ import (
 //     own NamespaceMetadata ("If the completeness is unknown, this Property
 //     shall be set to TRUE", Part 5 §6.3.13); StaticNodeIdTypes and
 //     StaticNumericNodeIdRange are empty and StaticStringNodeIdPattern null:
-//     the server promises no static node. NamespaceFile and
-//     ConfigurationVersion are not provided.
+//     the server promises no static node. NamespaceFile is not provided;
+//     ConfigurationVersion is for a namespace that has a Variable with the
+//     Constant bit (configuration_version.go).
 
 // NamespaceDefaults are the default permissions of the nodes of a namespace
 // that have none of their own: the DefaultRolePermissions,
@@ -137,10 +140,14 @@ type namespaceMeta struct {
 	defaults atomic.Pointer[map[uint16]*nsDefaults]
 	// imported marks the namespaces an import added. Guarded by mu.
 	imported map[uint16]bool
+	// versioned marks the namespaces whose ConfigurationVersion the server
+	// maintains (configuration_version.go). Guarded by mu.
+	versioned map[uint16]bool
 	// started is set by Start: namespaces added from then on get their
 	// NamespaceMetadata Object when they are added.
 	started atomic.Bool
-	// versionMu serializes the NodeVersion increments (model_change.go).
+	// versionMu serializes the NodeVersion increments (model_change.go) and
+	// those of the ConfigurationVersion.
 	versionMu sync.Mutex
 }
 
@@ -167,11 +174,17 @@ func WithModelDefaultPermissions(enabled bool) Option {
 // [RBACAccessController]; the AccessRestrictions under every
 // AccessController. A zero NamespaceDefaults removes the defaults. It
 // replaces the defaults of an imported NodeSet Model. It returns an error
-// when the server has no such namespace.
+// when the server has no such namespace, and for the defaults of a
+// MapNamespace, which every session may read and write.
 func (s *Server) SetNamespaceDefaults(namespaceURI string, d NamespaceDefaults) error {
 	idx, ok := s.namespaceLookup(namespaceURI)
 	if !ok {
 		return fmt.Errorf("server: no namespace %q", namespaceURI)
+	}
+	if ns, err := s.Namespace(int(idx)); err == nil && !d.empty() {
+		if _, ok := ns.(*MapNamespace); ok {
+			return fmt.Errorf("server: default permissions do not apply to the MapNamespace %q", namespaceURI)
+		}
 	}
 	s.setNamespaceDefaults(idx, d)
 	s.reevaluateItems(func(item *MonitoredItem) bool { return item.Req.ItemToMonitor.NodeID.Namespace() == idx })
@@ -398,6 +411,7 @@ var (
 	propDefaultUserRolePerms = metadataProperty{"DefaultUserRolePermissions", id.RolePermissionType, 1}
 	propDefaultRestrictions  = metadataProperty{"DefaultAccessRestrictions", id.AccessRestrictionType, -1}
 	propModelVersion         = metadataProperty{"ModelVersion", id.SemanticVersionString, -1}
+	propConfigurationVersion = metadataProperty{"ConfigurationVersion", id.VersionTime, -1}
 )
 
 // publishNamespaceMetadata finds or creates the NamespaceMetadata Object of
@@ -434,6 +448,9 @@ func (s *Server) publishNamespaceMetadata(idx uint16, m *nodeset.Model) {
 	s.fillMetadata(obj, propStaticStringPattern, "")
 	if modelVersion != "" {
 		s.fillMetadata(obj, propModelVersion, modelVersion)
+	}
+	if nns, ok := ns.(*NodeNameSpace); ok && nns.constant.Load() && !s.nsMeta.versioned[idx] {
+		s.startConfigurationVersion(idx, obj)
 	}
 	s.publishDefaults(obj, s.namespaceDefaults(idx))
 }

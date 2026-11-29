@@ -169,11 +169,14 @@ behaviour you may notice, and the deviations of peers are in
   EventIds of the inserted events in the Message. A Write or HistoryUpdate
   the service refuses as a whole reports one event, with the Server object as
   SourceNode.
-- Certificate management audit events (Part 4 §6.5.9, Part 12 §7.8.2.12,
-  §7.10.26): a call that the Call service refuses before the Method runs (a
-  wrong number of arguments, AccessRestrictions, the AccessController) reports
-  none. CreateSigningRequest reports none: its Nonce is entropy of a private
-  key. The FileType Methods of a TrustList (Open, Write, Close) report none.
+- Method audit events (Part 4 §6.5.9): CreateSigningRequest reports none: its
+  Nonce is entropy of a private key. The FileType Methods (Open, Write, Close)
+  of a TrustList, of the PubSubConfiguration and of the application's files
+  report none. A refused call of a Method with a secret argument
+  (UpdateCertificate with the wrong arguments, StartNewKeyPairRequest,
+  SetSecurityKeys) reports null for each argument. The LogRecords of a UAFX
+  AutomationComponent and ConnectionManager have no entry for a call that the
+  Call service refuses.
 - ResetToServerDefaults (Part 12 §7.10.13) publishes SHUTDOWN_4 but does not
   restart the server: the application does (`PushManagement.OnReset`).
 - Part 13 Aggregates: the AggregateFilter of a monitored item (Part 4
@@ -194,9 +197,7 @@ behaviour you may notice, and the deviations of peers are in
   Directory, `di/dimethod` for the Locks of OPC 10000-100 and
   `uafx/fxmethod` for UAFX) cover FileType, FileDirectoryType and the
   families of docs/roadmap.md phase 2.
-  Audit events of the alarm Methods are
-  generated for the calls that reach their handlers: a call the Call service
-  refuses (access, number or type of the arguments) has none. `filetransfer.Directory.Entries` recognizes the Objects
+  `filetransfer.Directory.Entries` recognizes the Objects
   whose TypeDefinition is FileType or FileDirectoryType, not those of a
   subtype. The FileType Methods are tested against go-opcua only, besides
   the TrustList reads and writes of the interop suite.
@@ -230,13 +231,12 @@ behaviour you may notice, and the deviations of peers are in
   end there, and the BrowseName and the TypeDefinition of the Reference are empty.
   The ServerArray keeps at most 1000 servers and forgets them, and the References,
   with the process.
-- NamespaceMetadata (`server`): a `MapNamespace` has none; NamespaceFile and
-  ConfigurationVersion are not provided; StaticNodeIdTypes,
-  StaticNumericNodeIdRange and StaticStringNodeIdPattern promise no static
-  node. Reading the RolePermissions, UserRolePermissions or
-  AccessRestrictions Attribute of a node without its own does not answer
-  with the defaults of its namespace, which are read from the
-  NamespaceMetadata Object.
+- NamespaceMetadata (`server`): a `MapNamespace` has none (OPC 10000-5
+  §6.3.14 does not ask for it); NamespaceFile is not provided;
+  StaticNodeIdTypes, StaticNumericNodeIdRange and StaticStringNodeIdPattern
+  promise no static node. The ConfigurationVersion (OPC 10000-3 §8.58) follows
+  a change by a `SetValueFunc` or another data source when the application
+  announces it with `Server.ChangeNotification`.
 - Managed RoleSet (`server.WithRoleManagement`, OPC 10000-18): the
   configuration of the roles lives in memory unless `server.WithRoleSetStore`
   persists it (`server/rolestore`, v1.43.0). The store keeps the roles
@@ -285,9 +285,10 @@ behaviour you may notice, and the deviations of peers are in
 - The Methods of the Server Object (GetMonitoredItems, ResendData,
   SetSubscriptionDurable, RequestServerStateChange) are tested against
   go-opcua only.
-- AccessLevelEx (`server`, OPC 10000-3 §8.58) never sets NoSubDataTypes,
-  NonVolatile or Constant (bits 11 to 13). It serves only the NonatomicRead,
-  NonatomicWrite and WriteFullArrayOnly bits that an application sets.
+- AccessLevelEx (`server`, OPC 10000-3 §8.58) has the bits 8 to 13 that an
+  application or a NodeSet states. The server does not persist the Value of a
+  Variable: that a NonVolatile one is persisted over a restart is the
+  application's.
 - ServiceLevel (`server`, OPC 10000-4 §6.6.2.4.2) follows the ServerState
   only. A Running server is always Healthy (255), because the server does not
   measure a degraded state of its own.
@@ -295,8 +296,6 @@ behaviour you may notice, and the deviations of peers are in
   10000-4 §6.6.2).
 - The profileUris of GetEndpoints (`server`) filter only by the
   TransportProfileUri of an Endpoint.
-- A Publish request whose timeoutHint elapsed in the queue (`server`) is
-  answered with Bad_Timeout without processing its Acknowledgements.
   A later Publish request acknowledges them again.
 - Servers without Subscriptions: `Client.WatchValues` falls back to Read when
   it starts, for the Value attribute. `Subscribe`, `SubscriptionBuilder` and

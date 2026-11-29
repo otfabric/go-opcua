@@ -146,3 +146,63 @@ func TestPublish_TimedOutRequestNotUsed(t *testing.T) {
 	}
 	require.True(t, timedOut())
 }
+
+// TestPublish_AcknowledgementsProcessedOnReceipt: "These acknowledgements
+// are processed when the Publish request is received" (Part 4 §5.14.1.2),
+// so a request answered with Bad_Timeout (§7.32) or
+// Bad_TooManyPublishRequests (§5.14.5) has its acknowledgements processed,
+// and the response to the others has the results.
+func TestPublish_AcknowledgementsProcessedOnReceipt(t *testing.T) {
+	srv := newTestServer()
+	faults := recordFaults(srv)
+	svc, sub, hdr := newTestSubscription(srv)
+	for seq := uint32(1); seq <= 3; seq++ {
+		sub.storeSentMessage(&ua.NotificationMessage{SequenceNumber: seq}, nil)
+	}
+	publish := func(id, hint uint32, acks ...uint32) {
+		t.Helper()
+		req := &ua.PublishRequest{RequestHeader: &ua.RequestHeader{
+			AuthenticationToken: hdr.AuthenticationToken, TimeoutHint: hint}}
+		for _, seq := range acks {
+			req.SubscriptionAcknowledgements = append(req.SubscriptionAcknowledgements,
+				&ua.SubscriptionAcknowledgement{SubscriptionID: sub.ID, SequenceNumber: seq})
+		}
+		resp, err := svc.Publish(context.Background(), scNone(), req, id)
+		require.NoError(t, err)
+		require.Nil(t, resp, "the request is queued")
+	}
+
+	publish(1, 1, 1, 9)
+	require.False(t, sub.retransmittable(1), "acknowledged when the request is received")
+	require.True(t, sub.retransmittable(2))
+	publish(2, 0, 2)
+	require.False(t, sub.retransmittable(2))
+
+	require.Eventually(t, func() bool {
+		pr := <-sub.Session.PublishRequests
+		if !srv.publishTimedOut(pr) {
+			sub.Session.PublishRequests <- pr
+			return false
+		}
+		require.Equal(t, uint32(1), pr.ID)
+		require.Equal(t, []ua.StatusCode{ua.StatusOK, ua.StatusBadSequenceNumberUnknown}, pr.ackResults)
+		return true
+	}, 5*time.Second, 2*time.Millisecond)
+	require.Equal(t, ua.StatusBadTimeout, faults.status[1])
+
+	pr, ok := srv.takePublishRequest(sub.Session)
+	require.True(t, ok)
+	require.Equal(t, uint32(2), pr.ID)
+	require.Equal(t, []ua.StatusCode{ua.StatusOK}, pr.ackResults)
+
+	// A StatusChangeNotification that is due answers the request at once, with
+	// the results.
+	sub.Session.addStatusChange(pendingStatusChange{subID: 77, seq: 1, status: ua.StatusBadTimeout})
+	resp, err := svc.Publish(context.Background(), scNone(), &ua.PublishRequest{
+		RequestHeader:                hdr,
+		SubscriptionAcknowledgements: []*ua.SubscriptionAcknowledgement{{SubscriptionID: sub.ID, SequenceNumber: 3}},
+	}, 3)
+	require.NoError(t, err)
+	require.Equal(t, []ua.StatusCode{ua.StatusOK}, resp.(*ua.PublishResponse).Results)
+	require.False(t, sub.retransmittable(3))
+}

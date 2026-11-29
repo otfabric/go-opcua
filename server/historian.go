@@ -5,7 +5,6 @@ package server
 import (
 	"crypto/rand"
 	"encoding/hex"
-	"sort"
 	"sync"
 	"time"
 
@@ -28,8 +27,10 @@ type Historian struct {
 	// continuations stores active continuation points.
 	continuations map[string]*historyContinuation
 
-	// modifications records HistoryUpdate changes for ReadModified.
+	// modifications records HistoryUpdate changes for ReadModified; modSeq
+	// orders them.
 	modifications map[string][]historyModification
+	modSeq        uint64
 
 	// events holds the event history per notifier (EnableEvents), keyed by
 	// NodeID.String(); eventCPs the continuation points of event reads.
@@ -56,16 +57,24 @@ type nodeHistory struct {
 	maxSize int
 }
 
+// historyContinuation is the rest of a raw or modified read. The position
+// is that of the last value returned, so that values stored or dropped
+// meanwhile do not move it.
 type historyContinuation struct {
 	nodeKey string
 	// annotations: the continuation point of a read of the Annotations of
-	// the node (ReadRawAnnotations).
-	annotations bool
-	startTime   time.Time
-	endTime     time.Time
-	nextIndex   int
-	numValues   uint32
-	bounds      bool
+	// the node (ReadRawAnnotations); modified: of a ReadModified.
+	annotations, modified bool
+	startTime             time.Time
+	endTime               time.Time
+	numValues             uint32
+	bounds                bool
+	// begun: a value was returned, lastTime is its SourceTimestamp and
+	// lastSeq its modification. Not set when only the bounding value at the
+	// start was.
+	begun    bool
+	lastTime time.Time
+	lastSeq  uint64
 }
 
 const defaultHistoryMaxSamples = 1000
@@ -123,139 +132,6 @@ func (h *Historian) IsEnabled(nodeID *ua.NodeID) bool {
 	defer h.mu.Unlock()
 	_, ok := h.stores[nodeID.String()]
 	return ok
-}
-
-// ReadRaw implements ReadRawModifiedDetails for a single node.
-// It returns the matching DataValues and a continuation point if results are truncated.
-//
-// A sample with an Annotation at its SourceTimestamp has the Extra Data bit
-// (Part 4 §7.38.1, Table 177): Part 11 §5.1.2 has a client find the times
-// of the Annotations of a node in the values of a raw read of the node
-// that carry the ExtraData flag.
-func (h *Historian) ReadRaw(nodeID *ua.NodeID, startTime, endTime time.Time, numValues uint32, returnBounds bool, continuationPoint []byte) (*ua.HistoryReadResult, error) {
-	return h.readRaw(nodeID, false, startTime, endTime, numValues, returnBounds, continuationPoint)
-}
-
-// readRaw reads the samples of nodeID, or its Annotations.
-func (h *Historian) readRaw(nodeID *ua.NodeID, annotations bool, startTime, endTime time.Time, numValues uint32, returnBounds bool, continuationPoint []byte) (*ua.HistoryReadResult, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	nodeKey := nodeID.String()
-
-	// Handle continuation point.
-	var cont *historyContinuation
-	if len(continuationPoint) > 0 {
-		cpKey := hex.EncodeToString(continuationPoint)
-		cont = h.continuations[cpKey]
-		if cont == nil || cont.annotations != annotations {
-			return &ua.HistoryReadResult{
-				StatusCode: ua.StatusBadContinuationPointInvalid,
-			}, nil
-		}
-		delete(h.continuations, cpKey)
-		nodeKey = cont.nodeKey
-		startTime = cont.startTime
-		endTime = cont.endTime
-		numValues = cont.numValues
-		returnBounds = cont.bounds
-	}
-
-	nh, ok := h.stores[nodeKey]
-	if !ok {
-		return &ua.HistoryReadResult{
-			StatusCode: ua.StatusBadHistoryOperationUnsupported,
-		}, nil
-	}
-	if annotations {
-		nh = h.annotations[nodeKey]
-		if nh == nil {
-			nh = &nodeHistory{}
-		}
-	}
-
-	// Determine time range direction.
-	reverse := !startTime.IsZero() && !endTime.IsZero() && startTime.After(endTime)
-
-	// Samples are walked in the direction of the read: oldest first for a
-	// forward read, newest first for a reverse read (startTime > endTime).
-	// Walking a reverse read forwards would make NumValuesPerNode keep the
-	// oldest values of the range instead of the newest ones, and hand out
-	// the pages of a continued read in the wrong order.
-	step, startIdx := 1, 0
-	if reverse {
-		step, startIdx = -1, len(nh.samples)-1
-	}
-	if cont != nil {
-		startIdx = cont.nextIndex
-	}
-
-	// Collect matching samples.
-	var matches []*ua.DataValue
-	for i := startIdx; i >= 0 && i < len(nh.samples); i += step {
-		sample := nh.samples[i]
-		ts := sample.SourceTimestamp
-
-		if !startTime.IsZero() && !reverse && ts.Before(startTime) {
-			continue
-		}
-		if !endTime.IsZero() && !reverse && !ts.Before(endTime) {
-			continue
-		}
-		if !startTime.IsZero() && reverse && ts.After(startTime) {
-			continue
-		}
-		if !endTime.IsZero() && reverse && !ts.After(endTime) {
-			continue
-		}
-
-		matches = append(matches, h.withExtraData(nodeKey, annotations, sample))
-
-		if numValues > 0 && uint32(len(matches)) >= numValues {
-			// Create continuation point for remaining data.
-			if next := i + step; next >= 0 && next < len(nh.samples) {
-				cpBytes := generateContinuationPoint()
-				cpKey := hex.EncodeToString(cpBytes)
-				h.continuations[cpKey] = &historyContinuation{
-					nodeKey:     nodeKey,
-					annotations: annotations,
-					startTime:   startTime,
-					endTime:     endTime,
-					nextIndex:   next,
-					numValues:   numValues,
-					bounds:      returnBounds,
-				}
-
-				if reverse {
-					sort.SliceStable(matches, func(a, b int) bool {
-						return matches[a].SourceTimestamp.After(matches[b].SourceTimestamp)
-					})
-				}
-				histData := &ua.HistoryData{DataValues: matches}
-				return &ua.HistoryReadResult{
-					StatusCode:        ua.StatusOK,
-					ContinuationPoint: cpBytes,
-					HistoryData:       ua.NewExtensionObject(histData),
-				}, nil
-			}
-			break
-		}
-	}
-
-	if reverse {
-		sort.SliceStable(matches, func(a, b int) bool {
-			return matches[a].SourceTimestamp.After(matches[b].SourceTimestamp)
-		})
-	}
-
-	// returnBounds is accepted and persisted on continuation points, but
-	// interpolated/bounding values are not yet implemented for raw reads.
-
-	histData := &ua.HistoryData{DataValues: matches}
-	return &ua.HistoryReadResult{
-		StatusCode:  ua.StatusOK,
-		HistoryData: ua.NewExtensionObject(histData),
-	}, nil
 }
 
 // ReleaseContinuation releases a continuation point without returning data.

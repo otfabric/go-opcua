@@ -114,11 +114,15 @@ func (s *Server) auditPush(ctx context.Context, r *pushReport, name string, obje
 	}
 	certEvent := s.auditCerts(r)
 	event := func(auditType uint32, subject string, fields map[string]*ua.NodeID) {
-		s.emitTrustAudit(ctx, auditType, name, object, method, subject, args, out, sc, certEvent, fields)
+		s.emitMethodAudit(ctx, auditType, name, object, method, subject, args, out, sc, certEvent, fields)
 	}
 	if name == "UpdateCertificate" {
 		// "If a PrivateKey was one of the InputArguments then that argument
 		// is set to NULL before generating this Event."
+		if validateMethodInputs(s, method, args) != nil {
+			// Any of them may be the PrivateKey.
+			args = withoutArguments(args)
+		}
 		args = slices.Clone(args)
 		for i := updateCertificatePrivateKey; i < len(args); i++ {
 			args[i] = ua.MustVariant(nil)
@@ -174,9 +178,9 @@ func changesState(method string) bool {
 	return false
 }
 
-// emitTrustAudit reports the audit event of type auditType of the Method name
+// emitMethodAudit reports the audit event of type auditType of the Method name
 // of object: of what it changed, or of the call without one.
-func (s *Server) emitTrustAudit(ctx context.Context, auditType uint32, name string, object, method *ua.NodeID, changed string, args, out []*ua.Variant, sc ua.StatusCode, certEvent []byte, fields map[string]*ua.NodeID) {
+func (s *Server) emitMethodAudit(ctx context.Context, auditType uint32, name string, object, method *ua.NodeID, changed string, args, out []*ua.Variant, sc ua.StatusCode, certEvent []byte, fields map[string]*ua.NodeID) {
 	subject := object.String()
 	if n := s.Node(object); n != nil && n.BrowseName() != nil {
 		subject = n.BrowseName().Name

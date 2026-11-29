@@ -388,7 +388,7 @@ func (c *Connections) setupGroup(n *ua.NodeID) error {
 			if err := c.ensureArgumentsIn(mid, m.NodeID(c.ns.DI)); err != nil {
 				return err
 			}
-			c.srv.RegisterSerialMethod(lock, mid, m.handler(c.lockHandler(l, m.f)))
+			c.srv.RegisterAuditedMethod(lock, mid, m.handler(c.lockHandler(l, m.f)), nil)
 		}
 	}
 	c.write(g.isControlled, false)
@@ -410,7 +410,7 @@ func (c *Connections) setupGroup(n *ua.NodeID) error {
 				return err
 			}
 		}
-		c.srv.RegisterSerialMethod(n, mid, m.h)
+		c.srv.RegisterAuditedMethod(n, mid, m.h, nil)
 	}
 	return nil
 }
