@@ -3,6 +3,7 @@
 package pubsub
 
 import (
+	"log/slog"
 	"net"
 	"testing"
 	"time"
@@ -118,6 +119,12 @@ func TestActionHelpers(t *testing.T) {
 	to, ok := (&PubSub{}).replyAddress(&connection{url: "opc.udp://239.0.0.1"}, encUADP, nm, &transport.Message{Source: src})
 	require.True(t, ok)
 	require.Empty(t, to.dest, "the address of the connection")
+	local := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1}
+	require.True(t, replyAllowed("opc.udp://localhost:4841", local))
+	require.False(t, replyAllowed("opc.udp://localhost:4841", src), "localhost is the host of the Requestor")
+	nm.Action.ResponseAddress = "opc.udp://localhost"
+	_, ok = (&PubSub{log: slog.New(slog.DiscardHandler)}).replyAddress(&connection{url: "opc.udp://localhost"}, encUADP, nm, &transport.Message{Source: src})
+	require.False(t, ok, "localhost is not the address of the Responder")
 	require.True(t, replyAllowed("opc.udp://10.0.0.1:4840", src))
 	require.False(t, replyAllowed("opc.udp://10.0.0.2:4840", src))
 	require.True(t, replyAllowed("opc.udp://239.0.0.1:4840", src))
