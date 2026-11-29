@@ -7,7 +7,7 @@
 export GOWORK := off
 
 # docsync release of docs-check (DOC-008).
-DOCSYNC_VERSION := v0.4.0
+DOCSYNC_VERSION := v0.6.0
 
 # Library packages measured by `make coverage`: every package of LIB_PKGS (below)
 # with statements outside generated code, and some with generated code only. Both

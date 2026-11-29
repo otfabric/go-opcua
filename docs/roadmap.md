@@ -454,13 +454,9 @@ SubscriberConfiguration ReceiveQos).
 
 ## Release housekeeping
 
-- v1.43.0: `.otfabric/docsync.json` accepts the DS-REL finding of v1.43.0,
-  whose notes are older than a day while it is developed. Remove the entry in
-  a PR of its own right after v1.43.0 is tagged: before the tag, the removal
-  fails the check it restores.
-- docsync: DS-REL does not tell notes of a release under development from
-  those of a forgotten one. Follow-up there: an explicit draft state of a
-  release section, with the rule enforced for finalized notes.
+- v1.43.0: the section in RELEASE.md carries `**Status:** draft`, which docsync
+  (v0.6.0) accepts for longer than a day. The PR that finalizes the notes
+  removes the line (the Release workflow does not refuse a draft); the version is then to be tagged within a day.
 
 ## Later, on demand
 
