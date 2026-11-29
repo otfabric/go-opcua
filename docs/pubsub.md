@@ -875,6 +875,10 @@ Versions before v1.43.0 ignored, and v1.43.0 refuses:
   the layout;
 - a SamplingOffset or PublishingOffset that is not finite.
 
+They sent, and v1.43.0 does not send, the messages of a WriterGroup without an
+Address on a connection to `opc.udp://localhost:port`: it is in the Error state
+([UDP addresses](#udp-addresses)).
+
 They sent, and v1.43.0 sends as not valid, a RawData DataSet with a string
 without MaxStringLength or an array without ArrayDimensions (see
 [RawData](#rawdata)).

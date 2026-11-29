@@ -364,7 +364,9 @@ discovery" of [pubsub.md](pubsub.md).
 
 Next slices: the partial units of the two PubSub Profiles (ReceiveOffset and
 ProcessingOffset; a GroupVersion that follows the configuration, which touches
-the reconcile of a refused change and the persisted and adopted configuration;
+the reconcile of a refused change and the persisted and adopted configuration:
+kept at run time only it would go back at a restart and differ from the one the
+address space and the stored configuration show;
 the use of DataSetWriter configuration announcements by a reader); ledger rows against independent peers for
 the units tested Go to Go only.
 
@@ -439,8 +441,7 @@ configuration, where unknown and absent are still taken for the same:
   a ReaderGroup are not looked at.
 - The SubscribedDataSet of a DataSetReader of an unknown type: the DataSets
   are received and written to nothing.
-- The DiscoveryAddress of a PubSubConnection and the Address of a
-  `DatagramWriterGroupTransport2DataType` of an unknown type: ignored. The
+- The DiscoveryAddress of a PubSubConnection of an unknown type: ignored. The
   Address of a `DatagramDataSetReaderTransportDataType` with an unknown TypeId
   and no body: ignored, with a body it is refused.
 - The DataSetSource of a PublishedDataSet of an unknown type: refused when its
