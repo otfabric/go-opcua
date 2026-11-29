@@ -169,14 +169,15 @@ func madeFolders(have map[string]bool, path []string) {
 // sksResult is the result of an operation on a SecurityGroup or push target:
 // the name is the one it has.
 func sksResult(kind int, name string, op ua.PubSubConfigurationRefMask) (ua.StatusCode, configPath, *ua.PubSubConfigurationValueDataType) {
-	switch op {
-	case ua.PubSubConfigurationRefMaskElementAdd:
-		// "A null Identifier" (Part 14 §9.1.3.7.4).
-		return ua.StatusOK, configPath{sks: kind, names: []string{name}}, configValue(name)
-	case ua.PubSubConfigurationRefMaskElementModify:
-		return ua.StatusOK, configPath{sks: kind, names: []string{name}}, nil
+	if op == ua.PubSubConfigurationRefMaskElementRemove {
+		return ua.StatusOK, configPath{}, nil
 	}
-	return ua.StatusOK, configPath{}, nil
+	path := configPath{sks: kind, names: []string{name}}
+	if op == ua.PubSubConfigurationRefMaskElementAdd {
+		// "A null Identifier" (Part 14 §9.1.3.7.4).
+		return ua.StatusOK, path, configValue(name)
+	}
+	return ua.StatusOK, path, nil
 }
 
 // securityGroup stages an operation on a SecurityGroup. The Name is the key.
