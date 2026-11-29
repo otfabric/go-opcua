@@ -345,11 +345,11 @@ func TestLostResponse(t *testing.T) {
 		res := process(t, m, uafx.ActionEstablishConnectionsEnabled, cfg.Key())
 		require.Equal(t, fxcm.StateError, res.State)
 		assert.Contains(t, res.Failures, fxcm.Failure{FxError: uafx.FxErrorCreateConnectionEndpointError, Status: ua.StatusBadCommunicationError})
-		assert.Empty(t, a.endpoints(), "the rollback closes A")
+		assert.Empty(t, a.endpoints(), "the rollback closes A: %+v", res.Failures)
 		if exclusive {
 			assert.Empty(t, res.Unresolved)
-			assert.Empty(t, b.endpoints(), "a KnownOwned endpoint is rolled back")
-			assert.True(t, res.RollbackComplete)
+			assert.Empty(t, b.endpoints(), "a KnownOwned endpoint is rolled back: %+v", res.Failures)
+			assert.True(t, res.RollbackComplete, "%+v", res.Failures)
 			continue
 		}
 		require.Len(t, res.Unresolved, 1)
