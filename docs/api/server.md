@@ -5107,7 +5107,7 @@ func (ac *RBACAccessController) CheckRead(ctx context.Context, sess *Session, no
 func (ac *RBACAccessController) CheckReceiveEvents(_ context.Context, sess *Session, eventType *ua.NodeID) ua.StatusCode
 ```
 
-CheckReceiveEvents grants the events of eventType to the sessions with the ReceiveEvents permission of the event type node.
+CheckReceiveEvents grants the audit events of eventType to the sessions with the ReceiveEvents permission of the event type node, and of the nearest supertype with RolePermissions of its own if it has none: "the ability to subscribe for Audit Events is restricted to appropriate users and/or applications" (Part 2 §4.14.1).
 
 #### func (RBACAccessController) CheckReceiveEventsFrom
 

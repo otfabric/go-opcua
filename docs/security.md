@@ -1107,6 +1107,7 @@ Data monitored items have the rights of the session and channel their subscripti
 Event monitored items deliver the events that the session may receive:
 
 - "A Client only receives an Event if this bit is set on the Node identified by the EventTypeId field and on the Node identified by the SourceNode field" (Part 3 §8.55, ReceiveEvents): the `RBACAccessController` checks both for every event. A node without RolePermissions, also by the defaults of its namespace, grants it, as does a SourceNode that is null or not in the address space. An `AccessController` of your own does this with `EventSourceAccessController` (`CheckReceiveEventsFrom`); without it every session receives every event, audit events excepted (`EventAccessController`).
+- An audit event is one that the server reports as such or whose EventType is the AuditEventType or a subtype, also of another namespace. An `EventAccessController` is asked for each. Under the `RBACAccessController` a type without RolePermissions of its own also needs those of the nearest supertype that has some: "the ability to subscribe for Audit Events is restricted to appropriate users and/or applications" (Part 2 §4.14.1).
 - The AccessRestrictions of the notifier (§8.56) hold for its event items: CreateMonitoredItems answers `Bad_SecurityModeInsufficient`, and a notifier that gets them later delivers nothing over a channel that does not fulfil them.
 - Both are checked when the event occurs, when it goes into a Publish response, and when a message is sent again (Republish).
 

@@ -69,10 +69,14 @@ func TestEventAccess_ReceiveEvents(t *testing.T) {
 		"unknown nodes":       {f.node("nosuch"), f.node("nosuch"), 1},
 	} {
 		for _, audit := range []bool{false, true} {
+			want := c.want
+			if audit && f.srv.Node(c.eventType) == nil {
+				want = 0 // that of the AuditEventType
+			}
 			emit(c.eventType, c.source, audit)
 			evs, sent, _ := f.sub.takeEvents(0, true)
-			require.Len(t, evs, c.want, "%s audit=%v", name, audit)
-			require.Len(t, sent, c.want, name)
+			require.Len(t, evs, want, "%s audit=%v", name, audit)
+			require.Len(t, sent, want, name)
 		}
 	}
 

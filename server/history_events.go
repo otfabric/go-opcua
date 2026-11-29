@@ -500,7 +500,7 @@ func (s *Server) eventFieldLists(events []*HistoricalEvent, clauses []*ua.Simple
 // live (mayReceive): "A Client only receives an Event if this bit is set" on the
 // Nodes of both (Part 3 §8.55).
 func (s *Server) mayReadEvent(ctx context.Context, sess *session, eventType, sourceNode *ua.NodeID) bool {
-	return s.mayReceiveEvent(ctx, sess, eventType, sourceNode, s.isAuditEventType(eventType))
+	return s.mayReceiveEvent(ctx, sess, eventType, sourceNode, false)
 }
 
 // updateEventHistory serves UpdateEventDetails (Part 11 §6.9.4).

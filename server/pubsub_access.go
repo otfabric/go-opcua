@@ -263,17 +263,9 @@ func (s *Server) checkPublishedEvents(ctx context.Context, sess *session, ev *ua
 	if base == nil {
 		base = ua.NewNumericNodeID(0, id.BaseEventType)
 	}
-	audits := map[string]bool{}
-	for _, t := range getSubRefs(s, ua.NewNumericNodeID(0, id.AuditEventType)) {
-		audits[t.String()] = true
-	}
-	audits[ua.NewNumericNodeID(0, id.AuditEventType).String()] = true
 	for _, t := range append(getSubRefs(s, base), base) {
-		audit := audits[t.String()]
-		if audit && s.checkRolePermission(sess, t, ua.PermissionTypeReceiveEvents) != ua.StatusOK {
-			return ua.StatusBadUserAccessDenied
-		}
-		if !s.mayReceiveEvent(ctx, sess, t, ev.EventNotifier, audit) {
+		if s.isAuditEventType(t) && s.checkReceiveAudit(sess, t) != ua.StatusOK ||
+			!s.mayReceiveEvent(ctx, sess, t, ev.EventNotifier, false) {
 			return ua.StatusBadUserAccessDenied
 		}
 	}
