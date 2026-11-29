@@ -90,6 +90,18 @@ func TestNodeNameSpace_Attribute(t *testing.T) {
 		ns.AddNode(noAccess)
 		dv := ns.Attribute(ua.NewStringNodeID(ns.ID(), "locked"), ua.AttributeIDValue)
 		assert.Equal(t, ua.StatusBadNotReadable, dv.Status)
+
+		// AccessLevel is about the Value only (Part 3 §5.6.2).
+		for attr, want := range map[ua.AttributeID]any{
+			ua.AttributeIDNodeClass:       int32(ua.NodeClassVariable),
+			ua.AttributeIDBrowseName:      &ua.QualifiedName{Name: "locked"},
+			ua.AttributeIDAccessLevel:     byte(ua.AccessLevelTypeNone),
+			ua.AttributeIDUserAccessLevel: byte(ua.AccessLevelTypeNone),
+		} {
+			dv := ns.Attribute(noAccess.ID(), attr)
+			require.Equal(t, ua.StatusOK, dv.Status, attr)
+			require.Equal(t, want, dv.Value.Value(), attr)
+		}
 	})
 }
 

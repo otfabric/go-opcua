@@ -219,11 +219,16 @@ func (as *NodeNameSpace) Attribute(id *ua.NodeID, attr ua.AttributeID) *ua.DataV
 		}
 	}
 
-	if st := n.AccessStatus(ua.AccessLevelTypeCurrentRead); st != ua.StatusOK {
-		return &ua.DataValue{
-			EncodingMask:    ua.DataValueServerTimestamp | ua.DataValueStatusCode,
-			ServerTimestamp: time.Now(),
-			Status:          st,
+	// AccessLevel and UserAccessLevel govern the Value Attribute only: they
+	// indicate "how the Value of a Variable can be accessed" (Part 3 §5.6.2,
+	// §8.57).
+	if attr == ua.AttributeIDValue {
+		if st := n.AccessStatus(ua.AccessLevelTypeCurrentRead); st != ua.StatusOK {
+			return &ua.DataValue{
+				EncodingMask:    ua.DataValueServerTimestamp | ua.DataValueStatusCode,
+				ServerTimestamp: time.Now(),
+				Status:          st,
+			}
 		}
 	}
 

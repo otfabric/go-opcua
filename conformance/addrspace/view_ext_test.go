@@ -683,9 +683,10 @@ func TestNode_AttributeHelpers(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, tc.read && tc.write, ok)
 	}
-	// A node that may not be read does not even reveal its access level.
-	_, err = c.Node(f.NoAccess).AccessLevel(ctx)
-	require.ErrorIs(t, err, ua.StatusBadNotReadable)
+	// The access level of a node whose value may not be read is readable.
+	al, err := c.Node(f.NoAccess).AccessLevel(ctx)
+	require.NoError(t, err)
+	require.Equal(t, ua.AccessLevelTypeNone, al)
 
 	// Errors for a node that does not exist.
 	ghost := c.Node(ua.NewStringNodeID(f.NSIndex, "Ghost"))
