@@ -474,6 +474,11 @@ behaviour you may notice, and the deviations of peers are in
 - PubSub over AMQP has no ExactlyOnce: a WriterGroup, DataSetWriter or
   DataSetReader that asks for it is refused (docs/pubsub.md, OPC 10000-14
   Annex B.3.5).
+- PubSub NamespaceIndexes (Part 14 §6.2.3.2.2): those in JSON messages are mapped
+  by URI (`pubsub.WithNamespaceArray`). Those in UADP messages are not: they are
+  delivered, and written to TargetVariables, as the Publisher sent them, indexes of
+  the Namespaces of its DataSetMetaData. The runtime does not fill in the Namespaces
+  of a DataSetMetaData that has none.
 - PubSub datagram QoS (UDP, Ethernet) is not delivered: best effort only. A
   WriterGroup, DataSetReader or PubSubConnection with a QosCategory is
   refused, as the runtime has no PriorityMappingTable (OPC 10000-22) to

@@ -8,7 +8,8 @@
 // abstract structures, and their binary encoding with the namespace index
 // the server has for each namespace.
 //
-// It writes uafx/types_gen.go, uafx/codec_gen.go and
+// It writes uafx/types_gen.go, uafx/codec_gen.go, uafx/enums_gen.go (the names
+// of the values of the enumerations for the JSON and XML encodings) and
 // uafx/schema_gen_test.go, which the tests compare with the Binary Schemas
 // of the NodeSets (schema/opc.ua.fx.*.nodeset2.bsd).
 package main
@@ -39,6 +40,7 @@ func run(in, out string) error {
 	for name, f := range map[string]func(*emitter){
 		"types_gen.go":       (*emitter).types,
 		"codec_gen.go":       (*emitter).codec,
+		"enums_gen.go":       (*emitter).enumInfo,
 		"schema_gen_test.go": (*emitter).schema,
 	} {
 		e := &emitter{m: m}

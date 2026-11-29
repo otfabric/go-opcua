@@ -67,3 +67,32 @@ func TestStartFinish(t *testing.T) {
 		}
 	}
 }
+
+// TestConditions compares the conditions with the generated tables: every
+// Transition has its condition, and leaves the state it was asked for.
+func TestConditions(t *testing.T) {
+	got := map[Transition]bool{}
+	for s := range states {
+		for _, f := range []func() (Transition, error){
+			func() (Transition, error) { return Start(s) },
+			func() (Transition, error) { return Finish(s, false) },
+			func() (Transition, error) { return Finish(s, true) },
+		} {
+			tr, err := f()
+			if err != nil {
+				continue
+			}
+			if got[tr] = true; tr.From() != s {
+				t.Errorf("%v leaves %v, not %v", tr, tr.From(), s)
+			}
+		}
+	}
+	if len(got) != len(transitions) || len(states) != 3 {
+		t.Errorf("%d of %d transitions, %d states", len(got), len(transitions), len(states))
+	}
+	for tr := range transitions {
+		if !got[tr] {
+			t.Errorf("%v has no condition", tr)
+		}
+	}
+}

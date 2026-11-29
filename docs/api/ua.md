@@ -349,6 +349,16 @@ Without it a custom structure still round-trips through [EncodeJSON](#func-encod
 
 The two registrations may come in either order and at any time, also while other goroutines encode and decode. A document can name the type by the NodeIds given here once the type is registered as an extension object as well; until then the decoders treat it as unknown.
 
+### func RegisterEnumInfo
+
+```go
+func RegisterEnumInfo(v interface{}, info EnumInfo)
+```
+
+RegisterEnumInfo attaches JSON/XML metadata to the integer type of v, a value of an Enumeration or OptionSet (OPC 10000-6 §5.3.3, §5.4.4). Without it the encoders write a number, which the decoders accept as well.
+
+It can be called at any time, also while other goroutines encode and decode.
+
 ### func RegisterExtensionObject
 
 ```go
@@ -1099,6 +1109,36 @@ func (s *DynamicTypes) TypeByEncoding(encodingID *NodeID) *DynamicType
 
 TypeByEncoding returns the Structure whose DefaultEncodingId is encodingID, nil if the set has none.
 
+### type EnumInfo
+
+```go
+type EnumInfo struct {
+	// Name is the name of the DataType, the element name of a value in an
+	// XML array. It defaults to the name of the Go type.
+	Name string
+
+	// OptionSet is true for an OptionSet, whose values are numbers.
+	OptionSet bool
+
+	// Values are the values of an Enumeration, which the verbose JSON and
+	// the XML encoding write as "Name_Value".
+	Values []EnumValue
+}
+```
+
+EnumInfo describes how an Enumeration or OptionSet that is a Go type of its own appears in the JSON and XML DataEncodings.
+
+### type EnumValue
+
+```go
+type EnumValue struct {
+	Name  string // as the specification of the Enumeration writes it
+	Value int64
+}
+```
+
+EnumValue is a value of an Enumeration.
+
 ### type EventFilterBuilder
 
 ```go
@@ -1534,7 +1574,8 @@ const (
 	// JSONLegacyReversible is the reversible encoding of OPC UA 1.04
 	// (Part 6 Annex H in 1.05): NodeIds, QualifiedNames, Variants and
 	// ExtensionObjects are JSON objects ({"IdType":..}, {"Type":..,"Body":..})
-	// and a StatusCode is a number.
+	// and a StatusCode is a number. As in the Compact encoding, structure
+	// fields holding their default value are omitted.
 	JSONLegacyReversible
 
 	// JSONLegacyNonReversible is the non-reversible encoding of OPC UA 1.04.

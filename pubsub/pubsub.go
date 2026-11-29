@@ -112,7 +112,7 @@ func New(cfg *ua.PubSubConfigurationDataType, opts ...Option) (*PubSub, error) {
 	p.log = slog.New(safeHandler{h: p.log.Handler(), panics: &p.panics})
 	codecs := p.opts.codecs
 	if codecs == nil {
-		codecs = defaultCodecs
+		codecs = p.defaultCodecs
 	}
 	p.codecs = func(e encoding) codec { return safeCodec{p: p, c: codecs(e)} }
 	if p.opts.retryInterval <= 0 {

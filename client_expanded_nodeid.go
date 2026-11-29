@@ -5,6 +5,7 @@ package opcua
 import (
 	"slices"
 
+	"github.com/otfabric/go-opcua/internal/nodeids"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -90,9 +91,4 @@ func (c *Client) localizeDataSets(sets []*ua.QueryDataSet) {
 
 // localTarget returns the NodeId of a target in a response of the client, nil
 // for one that is not of this server or of a namespace it does not know.
-func localTarget(e *ua.ExpandedNodeID) *ua.NodeID {
-	if e == nil || e.ServerIndex != 0 || e.NamespaceURI != "" {
-		return nil
-	}
-	return e.NodeID
-}
+func localTarget(e *ua.ExpandedNodeID) *ua.NodeID { return nodeids.Local(e) }

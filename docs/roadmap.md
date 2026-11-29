@@ -164,10 +164,12 @@ specification) checks its own with `server.InvalidArguments`. The
 Transitions of ShelvedStateMachineType and ExclusiveLimitStateMachineType
 (FromState, ToState) and the mandatory children `uafx.Inspect` looks for are
 generated (`cmd/methods`, `server/statemachines_gen.go`,
-`uafx/mandatory_gen.go`). Also remaining: the state machine of
-`uafx/fxcm/statemachine.go`, whose conditions and events are written by hand
-with its Transitions, and the members `uafx/fxcm/verify.go` reads, a selection
-of optional and mandatory ones that no ModellingRule makes.
+`uafx/mandatory_gen.go`), and so are the States and Transitions of
+ConnectionConfigurationSetStateMachineType with their numbers and effects
+(`uafx/fxcm/statemachine_gen.go`). Their conditions (OPC 10000-81 §6.9.2) are text
+in the specification and stay by hand, compared with the table by a test. Not
+generated: the members `uafx/fxcm/verify.go` reads, a selection of optional and
+mandatory ones that no ModellingRule makes.
 
 ## Phase 3: core symmetry
 

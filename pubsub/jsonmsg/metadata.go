@@ -23,7 +23,8 @@ import (
 //	 "Timestamp":"..","MetaData":{..}}
 //
 // The names and the Timestamp are omitted when empty; MetaData is encoded
-// with the Compact encoding.
+// with the Compact encoding. Its NodeIds and QualifiedNames have the URIs of
+// its own Namespaces, if it has any.
 func EncodeMetaData(m *MetaDataMessage, opts *EncodeOptions) ([]byte, error) {
 	if m == nil || m.MetaData == nil {
 		return nil, errors.New("pubsub/jsonmsg: metadata message without MetaData")
@@ -50,7 +51,7 @@ func EncodeMetaData(m *MetaDataMessage, opts *EncodeOptions) ([]byte, error) {
 		}
 	}
 	o.key("MetaData")
-	if err := e.value(m.MetaData); err != nil {
+	if err := e.value(m.MetaData, ownNamespaces(m.MetaData)...); err != nil {
 		return nil, err
 	}
 	o.end()
@@ -106,8 +107,8 @@ func DecodeMetaData(b []byte, opts *DecodeOptions) (*MetaDataMessage, error) {
 			if isNull(m.val) {
 				continue
 			}
-			md := new(ua.DataSetMetaDataType)
-			if derr := ua.DecodeJSON(m.val, md, d.co...); derr != nil {
+			md, derr := d.dataSetMetaData(m.val)
+			if derr != nil {
 				return nil, errorf("MetaData: %v", derr)
 			}
 			out.MetaData = md
@@ -120,6 +121,22 @@ func DecodeMetaData(b []byte, opts *DecodeOptions) (*MetaDataMessage, error) {
 		return nil, errorf("ua-metadata message without MetaData")
 	}
 	return out, nil
+}
+
+// dataSetMetaData decodes a DataSetMetaData, whose NamespaceIndexes are those of
+// its own Namespaces, if it has any.
+func (d *decoder) dataSetMetaData(raw json.RawMessage) (*ua.DataSetMetaDataType, error) {
+	md := new(ua.DataSetMetaDataType)
+	if err := ua.DecodeJSON(raw, md, d.co...); err != nil {
+		return nil, err
+	}
+	own := ownNamespaces(md)
+	if own == nil {
+		return md, nil
+	}
+	md = new(ua.DataSetMetaDataType)
+	err := ua.DecodeJSON(raw, md, own...)
+	return md, err
 }
 
 // EncodeStatus encodes a "ua-status" message:
@@ -323,11 +340,11 @@ func EncodeActionMetaData(m *ActionMetaDataMessage, opts *EncodeOptions) ([]byte
 		return nil, err
 	}
 	o.key("Request")
-	if err := e.value(m.Request); err != nil {
+	if err := e.value(m.Request, ownNamespaces(m.Request)...); err != nil {
 		return nil, err
 	}
 	o.key("Response")
-	if err := e.value(m.Response); err != nil {
+	if err := e.value(m.Response, ownNamespaces(m.Response)...); err != nil {
 		return nil, err
 	}
 	if len(m.ActionMethods) > 0 {
@@ -379,13 +396,15 @@ func DecodeActionMetaData(b []byte, opts *DecodeOptions) (*ActionMetaDataMessage
 			}
 		case "Request":
 			if !isNull(m.val) {
-				out.Request = new(ua.DataSetMetaDataType)
-				err = structure("Request", m.val, out.Request)
+				if out.Request, err = d.dataSetMetaData(m.val); err != nil {
+					err = errorf("Request: %v", err)
+				}
 			}
 		case "Response":
 			if !isNull(m.val) {
-				out.Response = new(ua.DataSetMetaDataType)
-				err = structure("Response", m.val, out.Response)
+				if out.Response, err = d.dataSetMetaData(m.val); err != nil {
+					err = errorf("Response: %v", err)
+				}
 			}
 		case "ActionMethods":
 			if !isNull(m.val) {

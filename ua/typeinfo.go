@@ -106,6 +106,46 @@ func RegisterDataTypeInfo(v interface{}, info DataTypeInfo) {
 	}
 }
 
+// EnumValue is a value of an Enumeration.
+type EnumValue struct {
+	Name  string // as the specification of the Enumeration writes it
+	Value int64
+}
+
+// EnumInfo describes how an Enumeration or OptionSet that is a Go type of its
+// own appears in the JSON and XML DataEncodings.
+type EnumInfo struct {
+	// Name is the name of the DataType, the element name of a value in an
+	// XML array. It defaults to the name of the Go type.
+	Name string
+
+	// OptionSet is true for an OptionSet, whose values are numbers.
+	OptionSet bool
+
+	// Values are the values of an Enumeration, which the verbose JSON and
+	// the XML encoding write as "Name_Value".
+	Values []EnumValue
+}
+
+// RegisterEnumInfo attaches JSON/XML metadata to the integer type of v, a value
+// of an Enumeration or OptionSet (OPC 10000-6 §5.3.3, §5.4.4). Without it the
+// encoders write a number, which the decoders accept as well.
+//
+// It can be called at any time, also while other goroutines encode and decode.
+func RegisterEnumInfo(v interface{}, info EnumInfo) {
+	t := reflect.TypeOf(v)
+	ei := &enumInfo{name: info.Name, optionSet: info.OptionSet}
+	if ei.name == "" {
+		ei.name = t.Name()
+	}
+	for _, ev := range info.Values {
+		ei.values = append(ei.values, enumValue{ev.Name, ev.Value})
+	}
+	codecTypes.mu.Lock()
+	defer codecTypes.mu.Unlock()
+	codecTypes.enums[t] = ei
+}
+
 // structInfo is the JSON/XML view of a structure type. It is immutable once
 // it is in the registry; see RegisterDataTypeInfo.
 type structInfo struct {
@@ -323,7 +363,9 @@ func (r *typeInfoRegistry) newByTypeID(id *NodeID) interface{} {
 }
 
 func (r *typeInfoRegistry) enumInfo(t reflect.Type) *enumInfo {
-	return r.enums[t] // written during init only
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.enums[t]
 }
 
 // registeredStructs returns a new zero value of every generated or registered

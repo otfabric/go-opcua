@@ -183,7 +183,7 @@ EncodeMetaData encodes a "ua-metadata" message:
 	 "DataSetWriterId":1,"WriterGroupName":"..","DataSetWriterName":"..",
 	 "Timestamp":"..","MetaData":{..}}
 
-The names and the Timestamp are omitted when empty; MetaData is encoded with the Compact encoding.
+The names and the Timestamp are omitted when empty; MetaData is encoded with the Compact encoding. Its NodeIds and QualifiedNames have the URIs of its own Namespaces, if it has any.
 
 ### func EncodeStatus
 
@@ -265,7 +265,9 @@ DecodeActionResponder decodes a "ua-action-responder" message.
 type DecodeOptions struct {
 	// MetaData supplies the DataSetMetaData of a writer, needed to order
 	// fields and to type RawData fields.
-	MetaData       message.MetaDataLookup
+	MetaData message.MetaDataLookup
+	// NamespaceArray is the array the NamespaceIndexes of the decoded
+	// values are of, as in [EncodeOptions].
 	NamespaceArray []string
 
 	// DataSetWriterID is used for DataSetMessages that carry no
@@ -289,7 +291,11 @@ DecodeOptions control the decoders.
 
 ```go
 type EncodeOptions struct {
-	// NamespaceArray, if set, makes NodeIds in values use namespace URIs.
+	// NamespaceArray is the array the NamespaceIndexes of the values are
+	// of: their NodeIds and QualifiedNames have the namespace URIs (OPC
+	// 10000-6 §5.4.2.10). If it is empty, the indexes are those of the
+	// Namespaces of the DataSetMetaData, if it has any. The indexes in a
+	// DataSetMetaData with Namespaces are always of these.
 	NamespaceArray []string
 	// MetaData, if set, supplies the field names of fields whose Name is
 	// empty (by their Index) and the types of the Verbose encoding.

@@ -710,26 +710,30 @@ func (n *Node) TranslateBrowsePathsToNodeIDs(ctx context.Context, pathNames []*u
 	return nodeID, err
 }
 
-// pathTarget returns the NodeID of the first target of a browse path. Beside
-// those in other Servers (Uncertain_ReferenceOutOfServer) it is the first one in
-// this Server that the whole path leads to (OPC 10000-4 §5.9.4).
+// pathTarget returns the NodeID of the first target of a browse path in this
+// Server (OPC 10000-4 §5.9.4, §7.16): the NodeId of a target in another Server,
+// or in a namespace the client does not know, is that of another Node here.
+// Beside targets the Server cannot follow (Uncertain_ReferenceOutOfServer) it is
+// the first one that the whole path leads to.
 func pathTarget(res *ua.BrowsePathResult) (*ua.NodeID, error) {
-	switch res.StatusCode {
-	case ua.StatusOK:
-		if len(res.Targets) == 0 {
-			return nil, ua.StatusBadUnexpectedError
-		}
-		return res.Targets[0].TargetID.NodeID, nil
-	case ua.StatusUncertainReferenceOutOfServer:
-		for _, t := range res.Targets {
-			if t.TargetID.ServerIndex == 0 && t.RemainingPathIndex == math.MaxUint32 {
-				return t.TargetID.NodeID, nil
-			}
-		}
-		return nil, res.StatusCode
-	default:
+	if res == nil || res.StatusCode == ua.StatusOK && len(res.Targets) == 0 {
+		return nil, ua.StatusBadUnexpectedError
+	}
+	if res.StatusCode != ua.StatusOK && res.StatusCode != ua.StatusUncertainReferenceOutOfServer {
 		return nil, res.StatusCode
 	}
+	for _, t := range res.Targets {
+		if t == nil || res.StatusCode != ua.StatusOK && t.RemainingPathIndex != math.MaxUint32 {
+			continue
+		}
+		if n := localTarget(t.TargetID); n != nil {
+			return n, nil
+		}
+	}
+	if res.StatusCode != ua.StatusOK {
+		return nil, res.StatusCode
+	}
+	return nil, ua.StatusBadNoMatch
 }
 
 // TranslateBrowsePathInNamespaceToNodeID resolves a dot-separated browse path to a NodeID, with all segments in one namespace.

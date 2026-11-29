@@ -119,19 +119,8 @@ func (e *encoder) str(s string) {
 
 func (e *encoder) uint(n uint64) { e.buf.WriteString(strconv.FormatUint(n, 10)) }
 
-func (e *encoder) codecOptions(verbose bool) []ua.CodecOption {
-	var co []ua.CodecOption
-	if e.opts.NamespaceArray != nil {
-		co = append(co, ua.WithNamespaceArray(e.opts.NamespaceArray))
-	}
-	if verbose {
-		co = append(co, ua.WithJSONForm(ua.JSONVerbose))
-	}
-	return co
-}
-
-func (e *encoder) value(v interface{}) error {
-	b, err := ua.EncodeJSON(v, e.codecOptions(false)...)
+func (e *encoder) value(v interface{}, co ...ua.CodecOption) error {
+	b, err := ua.EncodeJSON(v, append(valueNamespaces(e.opts.NamespaceArray, nil), co...)...)
 	if err != nil {
 		return fmt.Errorf("pubsub/jsonmsg: %w", err)
 	}
@@ -319,10 +308,15 @@ func (e *encoder) payload(m *message.DataSetMessage) error {
 	// the deprecated NonReversibleEncoding has no UaType, as with RawData
 	// here.
 	compact := m.JSONMask&ua.JSONDataSetMessageContentMaskFieldEncoding1 != 0
-	co := e.codecOptions(verbose(m.JSONMask))
 	var md *ua.DataSetMetaDataType
-	if verbose(m.JSONMask) && e.nm.Action == nil {
+	if e.nm.Action == nil {
 		md = e.metaData(m)
+	}
+	co := valueNamespaces(e.opts.NamespaceArray, md)
+	if verbose(m.JSONMask) {
+		co = append(co, ua.WithJSONForm(ua.JSONVerbose))
+	} else {
+		md = nil // of the VerboseEncoding only
 	}
 	fm := m.FieldContentMask
 	if compact {

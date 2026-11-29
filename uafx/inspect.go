@@ -13,6 +13,7 @@ import (
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/di/diid"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/nodeids"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx/fxacid"
 	"github.com/otfabric/go-opcua/uafx/fxcmid"
@@ -782,7 +783,7 @@ func (in *inspector) readCM(ctx context.Context, n Node) (ConnectionManager, err
 			return out, err
 		}
 		for _, s := range sets {
-			if s.NodeClass == ua.NodeClassObject && s.NodeID != nil && in.visit(s.NodeID.NodeID) {
+			if s.NodeClass == ua.NodeClassObject && in.visit(s.NodeID.NodeID) {
 				out.ConnectionConfigurationSets = append(out.ConnectionConfigurationSets, nodeOf(s))
 			}
 		}
@@ -913,11 +914,11 @@ func (in *inspector) browse(ctx context.Context, n *ua.NodeID, refType uint32, m
 		}
 		refs = append(refs, page...)
 	}
-	// A reference without a target is of no use and would have to be
-	// checked everywhere.
+	// A reference without a target, or to a node of another server (Part 4
+	// §7.16), is of no use and would have to be checked everywhere.
 	out := refs[:0:0]
 	for _, r := range refs {
-		if r != nil && r.NodeID != nil && r.NodeID.NodeID != nil {
+		if nodeids.Target(r) != nil {
 			out = append(out, r)
 		}
 	}
@@ -1090,8 +1091,8 @@ func (in *inspector) supertype(ctx context.Context, typ *ua.NodeID) (*ua.NodeID,
 		in.release(ctx, res.ContinuationPoint)
 	}
 	for _, ref := range res.References {
-		if ref != nil && ref.NodeID != nil && ref.NodeID.NodeID != nil {
-			return ref.NodeID.NodeID, nil
+		if n := nodeids.Target(ref); n != nil {
+			return n, nil
 		}
 	}
 	return nil, nil
@@ -1105,9 +1106,7 @@ func nodeOf(ref *ua.ReferenceDescription) Node {
 	if ref.DisplayName != nil {
 		n.DisplayName = ref.DisplayName.Text
 	}
-	if ref.TypeDefinition != nil {
-		n.TypeDefinition = ref.TypeDefinition.NodeID
-	}
+	n.TypeDefinition = nodeids.Local(ref.TypeDefinition)
 	return n
 }
 
@@ -1128,7 +1127,7 @@ func (m members) get(ns uint16, name string) *ua.ReferenceDescription {
 func index(refs []*ua.ReferenceDescription) members {
 	m := make(members, len(refs))
 	for _, r := range refs {
-		if r.BrowseName == nil || r.NodeID == nil {
+		if r.BrowseName == nil || nodeids.Target(r) == nil {
 			continue
 		}
 		if _, ok := m[*r.BrowseName]; !ok {

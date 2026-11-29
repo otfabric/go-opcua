@@ -132,6 +132,36 @@ func TestMulticastIPv6(t *testing.T) {
 	testMulticast(t, "[ff15::4299]", true)
 }
 
+// testOtherGroup: a connection does not receive the datagrams of a group another
+// connection of the host joined on the same interface and port.
+func testOtherGroup(t *testing.T, group, other string, v6 bool) {
+	url, ifName, cols := multicastSetup(t, group, v6)
+	_, port, err := ParseURL(url)
+	require.NoError(t, err)
+	url = fmt.Sprintf("opc.udp://%s:%d", other, port)
+	col := newCollector()
+	_, err = open(t, transport.Config{URL: url, Interface: ifName}).Subscribe(context.Background(), "", 0, col.handle)
+	require.NoError(t, err)
+	require.NoError(t, open(t, transport.Config{URL: url, Interface: ifName}).Send(context.Background(), []byte("other"), transport.PublishOptions{}))
+	require.True(t, col.wait(t, 1, 5*time.Second))
+	for _, c := range cols {
+		require.False(t, c.wait(t, 1, 300*time.Millisecond))
+	}
+}
+
+func TestMulticastOtherGroupIPv4(t *testing.T) {
+	testOtherGroup(t, "239.255.42.98", "239.255.42.97", false)
+}
+
+func TestMulticastOtherGroupIPv6(t *testing.T) {
+	if c, err := net.ListenPacket("udp6", "[::1]:0"); err != nil {
+		t.Skipf("no IPv6: %v", err)
+	} else {
+		_ = c.Close()
+	}
+	testOtherGroup(t, "[ff15::4298]", "[ff15::4297]", true)
+}
+
 func TestMulticastZoneSelectsInterface(t *testing.T) {
 	ifs := candidateInterfaces(true)
 	if len(ifs) < 2 {

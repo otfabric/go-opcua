@@ -138,7 +138,9 @@ func browseWithWalkLimit(ctx context.Context, c *opcua.Client, root *opcua.Node,
 			return nil, err
 		}
 		ref := wr.Ref
-		if ref == nil || ref.NodeID.NodeID == nil {
+		// A node of another server, or of a namespace the server does not
+		// have, cannot be read here.
+		if ref == nil || ref.NodeID == nil || ref.NodeID.ServerIndex != 0 || ref.NodeID.NamespaceURI != "" {
 			continue
 		}
 		// Update path stack: depth 0 = first level of refs, so path has (depth+1) segments

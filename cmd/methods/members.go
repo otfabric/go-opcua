@@ -3,8 +3,10 @@
 package main
 
 import (
+	"encoding/xml"
 	"fmt"
 	"go/format"
+	"maps"
 	"slices"
 	"strings"
 
@@ -33,6 +35,14 @@ type membersVar struct {
 	// BrowseNames, without the namespace, of the children with the
 	// ModellingRule Mandatory (OPC 10000-3 §6.4.4.4.1), sorted.
 	Transitions bool
+	// Key, if set, makes the variable a map of a state machine whose
+	// application numbers its states: by StateNumber of type Key, the name
+	// and the identifier of the States, or with Transitions, by
+	// TransitionNumber, those of the Transitions with the StateNumbers of
+	// FromState and ToState and the identifier of the effect, all NodeIds of
+	// Namespace (OPC 10000-16 §4.4.9, §4.4.11, §4.4.15). Elem is the type of
+	// an element, which has these in this order.
+	Key, Elem string
 }
 
 // memberFiles are the members files generated. The code that uses them has
@@ -45,6 +55,14 @@ var memberFiles = []members{
 		Vars: []membersVar{
 			{NodeSet: ns0NodeSet, Type: "ShelvedStateMachineType", Name: "shelvedTransitions", Transitions: true},
 			{NodeSet: ns0NodeSet, Type: "ExclusiveLimitStateMachineType", Name: "exclusiveLimitTransitions", Transitions: true},
+		},
+	},
+	{
+		Package: "fxcm",
+		Out:     "uafx/fxcm/statemachine_gen.go",
+		Vars: []membersVar{
+			{NodeSet: cmNodeSet, Namespace: cmNamespace, Type: "ConnectionConfigurationSetStateMachineType", Name: "states", Key: "State", Elem: "stateInfo"},
+			{NodeSet: cmNodeSet, Namespace: cmNamespace, Type: "ConnectionConfigurationSetStateMachineType", Name: "transitions", Transitions: true, Key: "Transition", Elem: "transitionInfo"},
 		},
 	},
 	{
@@ -84,7 +102,9 @@ func emitMembers(f members, parse func(path string) (*nodeset.Set, error)) ([]by
 		if err != nil {
 			return nil, err
 		}
-		if v.Transitions {
+		if v.Key != "" {
+			err = body.numbered(set, n, v)
+		} else if v.Transitions {
 			err = body.transitions(set, n, v)
 		} else {
 			err = body.mandatory(set, n, v)
@@ -108,7 +128,34 @@ func (e *emitter) transitions(set *nodeset.Set, n *nodeset.Node, v membersVar) e
 	e.p("// %s are the Transitions of %s by", v.Name, v.Type)
 	e.p("// {FromState, ToState}, NodeIds of namespace 0.")
 	e.p("var %s = map[[2]uint32]uint32{", v.Name)
-	count := 0
+	ts, err := transitionsOf(set, n)
+	if err != nil {
+		return err
+	}
+	for _, t := range ts {
+		ids := make([]uint32, 0, 3)
+		for _, node := range []string{t.from, t.to, t.NodeID} {
+			id, err := numericID(set, node, "")
+			if err != nil {
+				return err
+			}
+			ids = append(ids, id)
+		}
+		e.p("{%d, %d}: %d, // %s", ids[0], ids[1], ids[2], goname.Format(t.BrowseName))
+	}
+	e.p("}")
+	return nil
+}
+
+// transition is a Transition of a state machine with the NodeIds of its states.
+type transition struct {
+	*nodeset.Node
+	from, to string
+}
+
+// transitionsOf returns the Transitions of the state machine n.
+func transitionsOf(set *nodeset.Set, n *nodeset.Node) ([]transition, error) {
+	var out []transition
 	for _, c := range set.Related(n, nodeset.HasComponent, true) {
 		t := set.Node(c)
 		if t == nil {
@@ -119,24 +166,96 @@ func (e *emitter) transitions(set *nodeset.Set, n *nodeset.Node, v membersVar) e
 			continue
 		}
 		if len(from) != 1 || len(to) != 1 {
-			return fmt.Errorf("the Transition %s has %d FromStates and %d ToStates", t.BrowseName, len(from), len(to))
+			return nil, fmt.Errorf("the Transition %s has %d FromStates and %d ToStates", t.BrowseName, len(from), len(to))
 		}
-		ids := make([]uint32, 0, 3)
-		for _, node := range []string{from[0], to[0], t.NodeID} {
-			id, err := numericID(set, node, "")
+		out = append(out, transition{t, from[0], to[0]})
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("no Transitions")
+	}
+	return out, nil
+}
+
+// numbered emits the States or Transitions of the state machine n by number, in
+// the order of their numbers.
+func (e *emitter) numbered(set *nodeset.Set, n *nodeset.Node, v membersVar) error {
+	rows := map[uint32]string{}
+	states := map[string]uint32{}
+	for _, c := range set.Related(n, nodeset.HasComponent, true) {
+		s := set.Node(c)
+		num, ok, err := numberOf(set, s, "StateNumber")
+		if err != nil {
+			return err
+		}
+		if !ok {
+			continue
+		}
+		id, err := numericID(set, c, v.Namespace)
+		if err != nil {
+			return err
+		}
+		states[set.Resolve(c)] = num
+		rows[num] = fmt.Sprintf("{%q, %d}", localName(s.BrowseName), id)
+	}
+	what := "States"
+	if v.Transitions {
+		what, rows = "Transitions", map[uint32]string{}
+		ts, err := transitionsOf(set, n)
+		if err != nil {
+			return err
+		}
+		for _, t := range ts {
+			num, ok, err := numberOf(set, t.Node, "TransitionNumber")
 			if err != nil {
 				return err
 			}
-			ids = append(ids, id)
+			from, to := states[set.Resolve(t.from)], states[set.Resolve(t.to)]
+			effects := set.Related(t.Node, nodeset.HasEffect, true)
+			if !ok || from == 0 || to == 0 || len(effects) != 1 {
+				return fmt.Errorf("the Transition %s has no TransitionNumber, no StateNumbers of its states or %d effects", t.BrowseName, len(effects))
+			}
+			id, err := numericID(set, t.NodeID, v.Namespace)
+			if err != nil {
+				return err
+			}
+			event, err := numericID(set, effects[0], v.Namespace)
+			if err != nil {
+				return err
+			}
+			rows[num] = fmt.Sprintf("{%q, %d, %d, %d, %d}", localName(t.BrowseName), from, to, id, event)
 		}
-		e.p("{%d, %d}: %d, // %s", ids[0], ids[1], ids[2], goname.Format(t.BrowseName))
-		count++
+	}
+	if len(rows) == 0 {
+		return fmt.Errorf("no %s", what)
+	}
+	e.p("")
+	e.p("// %s are the %s of %s by number.", v.Name, what, v.Type)
+	e.p("var %s = map[%s]%s{", v.Name, v.Key, v.Elem)
+	for _, num := range slices.Sorted(maps.Keys(rows)) {
+		e.p("%d: %s,", num, rows[num])
 	}
 	e.p("}")
-	if count == 0 {
-		return fmt.Errorf("no Transitions")
-	}
 	return nil
+}
+
+// numberOf returns the value of the Property of n, the StateNumber of a State or
+// the TransitionNumber of a Transition (OPC 10000-16 §4.4.9, §4.4.11); ok is false
+// if it has none.
+func numberOf(set *nodeset.Set, n *nodeset.Node, property string) (num uint32, ok bool, err error) {
+	if n == nil {
+		return 0, false, nil
+	}
+	for _, id := range set.Related(n, nodeset.HasProperty, true) {
+		p := set.Node(id)
+		if p == nil || localName(p.BrowseName) != property || p.Value == nil {
+			continue
+		}
+		if err := xml.Unmarshal([]byte(p.Value.XML), &num); err != nil {
+			return 0, false, fmt.Errorf("%s of %s: %w", property, n.BrowseName, err)
+		}
+		return num, true, nil
+	}
+	return 0, false, nil
 }
 
 // mandatory emits the mandatory children of n in its namespace, not those of

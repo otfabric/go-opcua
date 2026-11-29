@@ -484,6 +484,7 @@ func (d *xmlDecoder) dataValue(n *xmlNode) (*DataValue, error) {
 			}
 		}
 	}
+	dv.dropPicoseconds()
 	return dv, nil
 }
 

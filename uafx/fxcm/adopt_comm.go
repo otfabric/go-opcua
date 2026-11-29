@@ -10,6 +10,7 @@ import (
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/extobj"
+	"github.com/otfabric/go-opcua/internal/nodeids"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx"
 )
@@ -229,13 +230,14 @@ func parentOf(ctx context.Context, t *target, n *ua.NodeID, ref uint32) (*ua.Nod
 	}
 	var out *ua.NodeID
 	for _, r := range res.Results[0].References {
-		if r == nil || r.IsForward || r.NodeID == nil || r.NodeID.NodeID == nil || r.NodeID.ServerIndex != 0 {
+		parent := nodeids.Target(r)
+		if parent == nil || r.IsForward {
 			continue
 		}
 		if out != nil {
 			return nil, fmt.Errorf("fxcm: %v has more than one parent by %d", n, ref)
 		}
-		out = r.NodeID.NodeID
+		out = parent
 	}
 	if out == nil {
 		return nil, fmt.Errorf("fxcm: %v has no parent by %d", n, ref)

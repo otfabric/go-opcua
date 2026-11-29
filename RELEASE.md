@@ -200,6 +200,8 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server: `Server.AuditRefusedCalls` with `RefusedCallReport`, the audit events of the calls of a Method that the Call service refuses before its handler runs, and `Server.RegisterAuditedMethod`, a Method with an AuditUpdateMethodEventType event for every call, whose arguments a function can make null ("for both successful and failed service invocations", OPC 10000-4 §6.5.9).
 - server: the ConfigurationVersion Property of the NamespaceMetadata (OPC 10000-5 §6.3.13) of a namespace with a Variable whose AccessLevelEx has the Constant bit; each change of the Value of such a Variable changes it (OPC 10000-3 §8.58).
 - server: the NoSubDataTypes, NonVolatile and Constant bits of AccessLevelEx (OPC 10000-3 §8.58), set by the application or by the AccessLevel of a NodeSet, "specified as AccessLevelEx" (OPC 10000-6 §F.8).
+- ua: `RegisterEnumInfo`, with `EnumInfo` and `EnumValue`, registers an Enumeration, with the names the VerboseEncoding and XML write, or an OptionSet (OPC 10000-6 §5.3.3, §5.4.4.2); those of `uafx` are registered, generated from its NodeSets (`uafx/enums_gen.go`).
+- pubsub: `WithNamespaceArray(func() []string)`, the NamespaceArray of the NodeIds and QualifiedNames in JSON messages (OPC 10000-6 §5.4.2.10, §5.4.2.14, OPC 10000-14 §6.2.3.2.2). The runtime of `server.WithPubSub` has the one of the server.
 
 ### Changed
 
@@ -245,6 +247,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - docs and comments: the clauses of OPC 10000-4 are cited by their 1.05 numbers (Discovery 5.5 to Subscription 5.14, common types 7.1 to 7.44, Query in Annex B.2), where part of them had the numbers of 1.04.
 - The arguments of the Methods of the server, the GDS Directory and UAFX are checked in one place, `internal/methodargs`, against their generated contracts; `gds/gdsmethod`, `uafx/fxmethod` and `di/dimethod` pack theirs there as well. No exported API changes.
 - The Transitions of the shelving and exclusive limit state machines (`server`) and the mandatory children that `uafx.Inspect` looks for are generated from the NodeSets by `cmd/methods`, in place of lists written by hand; they are the same ones.
+- uafx/fxcm: the States and Transitions of ConnectionConfigurationSetStateMachineType, with their numbers, states and effects (OPC 10000-81 §6.9.2 Tables 91 to 93), are generated from the NodeSet by `cmd/methods` (`uafx/fxcm/statemachine_gen.go`).
 
 ### Behaviour changes
 
@@ -635,6 +638,17 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
   - A call that the Call service refuses before the Method runs (the AccessController, the AccessRestrictions, a `Guard`, the number or type of its arguments) reports the audit event of the Method: push certificate management and TrustLists (OPC 10000-12 §7.8.2.12), the RoleSet, the alarm Methods (OPC 10000-9), the GDS Directory, EstablishConnections, CloseConnections and the Methods of the ConnectionManager.
   - More Methods report an AuditUpdateMethodEventType event for each call: RequestServerStateChange, the PubSub configuration Methods, ReserveIds and CloseAndUpdate of the PubSubConfiguration, the SecurityGroups and push targets of an SKS, SetSecurityKeys, the directories of a FileDirectory, Reset of the PubSub diagnostics, and of UAFX the Locks, the ControlGroups, SetStoredVariables and ClearStoredVariables.
   - No event has a secret: PrivateKey, password, keys and the PubSub arguments with a property that is named one are null.
+- client, gds, rolemgmt, filetransfer, pubsub/remote, uafx, uafx/fxcm and uafx/fxserver (specification fixes, OPC 10000-4 §7.16, OPC 10000-6 §5.2.2.10): a Reference or the target of a browse path in another server, or in a namespace the client does not know, is passed over; the Node of the connected server with the same NodeId was taken for it. `Node.TranslateBrowsePathsToNodeIDs` and the path helpers return the first target in the server, `Bad_NoMatch` if there is none. `pubsub/remote` compares the TypeDefinition of a component with its namespace.
+- ua, JSON (specification fixes, OPC 10000-6):
+  - The members of a Structure that have their default value are left out in the 1.04 reversible form, "largely the same as the CompactEncoding" (§H.1, §5.4.6 Table 45); they were written.
+  - The VerboseEncoding and the non-reversible form write the names of the UAFX Enumerations (§5.4.4.2), which were numbers.
+- ua (a specification fix, OPC 10000-6 §5.1.4, "The Picoseconds shall be set to 0 when the DateTime value is DateTime.MinValue or DateTime.MaxValue"): Picoseconds of a timestamp at or after 9999-12-31T23:59:59Z, or of none, are neither encoded nor decoded, in any of the encodings.
+- ua, binary (a specification fix, OPC 10000-6 §5.2.2.5): a negative DateTime, one before 1601, is decoded as the null DateTime; it was the last one.
+- pubsub and pubsub/jsonmsg (specification fixes, OPC 10000-14 §6.2.3.2.2, OPC 10000-6 §5.4.2.10, §5.4.2.14):
+  - The NodeIds and QualifiedNames of other namespaces in the JSON messages of a server have the URIs of its NamespaceArray, and those it receives become its NamespaceIndexes; both had the index of the other side. A Subscriber that does not know a URI gets the NodeId of namespace 0 with the text: give it `WithNamespaceArray`, or the DataSetMetaData its Namespaces.
+  - Without a NamespaceArray they are those of the Namespaces of the DataSetMetaData, if it has any.
+  - The NodeIds in a DataSetMetaData with Namespaces are of these in "ua-metadata" and "ua-action-metadata" messages ("The first entry in this array maps to NamespaceIndex 1", OPC 10000-5 §12.31), where a NamespaceArray was applied to them.
+- pubsub/transport/udp, Linux: a connection receives the datagrams of the multicast group it joined only (`IP_MULTICAST_ALL` and `IPV6_MULTICAST_ALL` are 0). A socket bound to the wildcard address also received those of groups other sockets of the host had joined with the same port.
 
 ### Fixed
 
@@ -878,6 +892,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server, Views and node management: `TestView_*`, `TestBrowse_InvalidDescription`, `TestBrowse_SymmetricReferences`, `TestTranslate_MapNamespace`, `TestQuery_MapNamespacePath`, `TestMapNamespace_BrowseSelects`, `TestNodeNameSpace_ObjectsBrowseName`, `TestImportNodeSetXML_ReferenceTypeWithoutAlias`, `TestAddNodes_*`, `TestAddReferences_Remote`, `TestDeleteReferences_Remote`. Changed because they asserted the deviations: `TestQuery_FilterOperators` (`conformance/addrspace`), `TestFilter_CastEval` and `TestFilter_NullPropagation` (InView of no View), `TestMapNamespace_Browse` (an unknown key), the digests of the Objects nodes in `testdata/nodeset_golden.txt` and the browse path of `TestNodeFromPathInNamespace`.
 - server, parameters and permissions: `TestMonitoringMode_Invalid`, `TestModifyMonitoredItems_TimestampsToReturnInvalid`, `TestRead_MaxAgeInvalid`, `TestHistoryRead_TimestampsToReturnInvalid`, `TestHistoryUpdate_PerformUpdateInvalid`, `TestEmitEvent_DataItems`, `TestUserAttributes_*`, `TestHistoryPermissions`, `TestHistoryReadEvents_ReceiveEvents`, `TestCall_NotExecutable`; `TestAcceptSecurityMode` and `TestServerOPN_Refused` (`uasc`). Changed because it asserted the deviation: `TestHistory_UpdateData` (`conformance/history`).
 - client: `TestExpandedNodeID_Remote`, `TestExpandedNodeID_Query`.
+- `TestOtherServers` (`gds`, `rolemgmt`, `filetransfer`, `pubsub/remote`, `uafx`, `uafx/fxcm`), `TestExpandedNodeID_PathsRemote` (client) and the targets in another server of `TestPathTarget`; `TestPicosecondsOfMinAndMax`, `TestReadTime_Before1601`, `TestRegisterEnumInfo` (`ua`), `TestEnumNames` (`uafx`); `TestValueNamespaces`, `TestMetaDataNamespaces` (`pubsub/jsonmsg`), `TestNamespaceArray` (`pubsub`), `TestPubSubNamespaceArray` (`server`); `TestMulticastOtherGroupIPv4`, `TestMulticastOtherGroupIPv6` and, on Linux, `TestMulticastAllOff`; `TestConditions` (`uafx/fxcm`) and `TestNumbered` (`cmd/methods`). `TestVerboseOwnNamespaces` and the tables of the JSON forms follow the fixes.
 
 ---
 

@@ -240,6 +240,28 @@ func (e *emitter) structType(t *dataType) {
 	e.p("")
 }
 
+// enumInfo registers the enumerations and OptionSets with package ua.
+func (e *emitter) enumInfo() {
+	e.p("%spackage uafx\n", header)
+	e.p("import \"github.com/otfabric/go-opcua/ua\"\n")
+	e.p("func init() {")
+	for _, t := range e.m.order {
+		switch t.kind {
+		case kEnum:
+			e.p("ua.RegisterEnumInfo(%s(0), ua.EnumInfo{Name: %q, Values: []ua.EnumValue{", t.goName, t.name)
+			for _, v := range t.values {
+				e.p("{Name: %q, Value: %d},", v.name, v.v)
+			}
+			e.p("}})")
+		case kOptionSet:
+			e.p("ua.RegisterEnumInfo(%s(0), ua.EnumInfo{Name: %q, OptionSet: true})", t.goName, t.name)
+		case kStruct, kUnion:
+			// Their codec is generated.
+		}
+	}
+	e.p("}")
+}
+
 // --- codec --------------------------------------------------------------------
 
 func (e *emitter) codec() {

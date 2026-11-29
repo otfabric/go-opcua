@@ -5,6 +5,7 @@ package pubsub
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -257,7 +258,18 @@ func TestPubSub_ActionDiscoveryServerBroker(t *testing.T) {
 				return err == nil && st.State == ua.PubSubStateOperational
 			}, 10*time.Second, 10*time.Millisecond)
 
-			req := psRuntime(t, pubsub.NewConfiguration(nil, pubsub.MQTTConnection("Requestor", b.URL(), "req-"+name, m)))
+			// A NodeId on the wire has the NamespaceUri in JSON (Part 6
+			// §5.4.2.10), the Responder's NamespaceIndex in UADP: the
+			// Requestor has the namespace at another index.
+			want := f.SquareMethod.String()
+			if m == pubsub.MappingJSON {
+				want = strings.Replace(want, fmt.Sprintf("ns=%d;", f.SquareMethod.Namespace()), "ns=3;", 1)
+				require.NotEqual(t, f.SquareMethod.String(), want)
+			}
+			req := psRuntime(t, pubsub.NewConfiguration(nil, pubsub.MQTTConnection("Requestor", b.URL(), "req-"+name, m)),
+				pubsub.WithNamespaceArray(func() []string {
+					return []string{"http://opcfoundation.org/UA/", "urn:requestor", "urn:other", "http://otfabric.com/conformance"}
+				}))
 			require.Eventually(t, func() bool {
 				for _, c := range req.Components() {
 					if st, err := req.Status(c.ID); c.Kind == pubsub.KindConnection && err == nil && st.State == ua.PubSubStateOperational {
@@ -275,7 +287,7 @@ func TestPubSub_ActionDiscoveryServerBroker(t *testing.T) {
 			require.Equal(t, "result", md.Response.Fields[0].Name)
 			require.Equal(t, md.Response.ConfigurationVersion, md.Request.ConfigurationVersion)
 			require.Len(t, md.ActionMethods, 1)
-			require.Equal(t, f.SquareMethod.String(), md.ActionMethods[0].MethodID.String())
+			require.Equal(t, want, md.ActionMethods[0].MethodID.String())
 			res, err := req.CallAction(context.Background(), md.Apply(tg), []*ua.Variant{ua.MustVariant(int32(7))})
 			require.NoError(t, err)
 			require.Equal(t, ua.StatusGood, res.Status)
