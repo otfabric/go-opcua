@@ -28,7 +28,8 @@ func boolTVL(b bool) tvl {
 	return tvlFalse
 }
 
-// filterEvaluator evaluates a ContentFilter against a single candidate node.
+// filterEvaluator evaluates a ContentFilter against a single candidate node
+// or event.
 //
 // Every element evaluates to a *ua.Variant. A nil variant represents the NULL
 // result; a Boolean variant represents TRUE/FALSE for the logical operators.
@@ -48,6 +49,9 @@ type filterEvaluator struct {
 	// scope, if set, tells the References that the filter may follow and the
 	// Attributes that it may read: one that it may not is NULL.
 	scope *queryScope
+	// event, if set, is the event that the WhereClause of an EventFilter is
+	// evaluated for: a SimpleAttributeOperand is a field of it (event_filter.go).
+	event eventView
 	// views are the Views of InView.
 	views *views
 	// relations, relatedMemo and relatedLeft are the RelatedTo elements, what
@@ -93,26 +97,27 @@ func evalFilterFor(srv *Server, node *Node, filter *ua.ContentFilter, scope *que
 	if filter == nil || len(filter.Elements) == 0 {
 		return tvlTrue
 	}
-	n := len(filter.Elements)
-	ev := &filterEvaluator{
-		srv:      srv,
-		node:     node,
-		nodeID:   node.ID(),
-		typeDef:  nodeTypeDefinition(node),
-		elements: filter.Elements,
-		visiting: make([]bool, n),
-		done:     make([]bool, n),
-		memo:     make([]*ua.Variant, n),
-		memoSt:   make([]ua.StatusCode, n),
-		scope:    scope,
-
-		relatedLeft: maxPathReferences,
-	}
+	ev := newFilterEvaluator(srv, filter)
+	ev.node, ev.nodeID, ev.typeDef = node, node.ID(), nodeTypeDefinition(node)
+	ev.scope, ev.relatedLeft = scope, maxPathReferences
 	if scope != nil {
 		ev.views = scope.views
 	}
 	v, _ := ev.evalElement(0)
 	return variantTVL(v)
+}
+
+// newFilterEvaluator returns the evaluator of filter, without a candidate.
+func newFilterEvaluator(srv *Server, filter *ua.ContentFilter) *filterEvaluator {
+	n := len(filter.Elements)
+	return &filterEvaluator{
+		srv:      srv,
+		elements: filter.Elements,
+		visiting: make([]bool, n),
+		done:     make([]bool, n),
+		memo:     make([]*ua.Variant, n),
+		memoSt:   make([]ua.StatusCode, n),
+	}
 }
 
 // maxFilterElements is the largest number of elements a ContentFilter of a
@@ -213,6 +218,9 @@ func validateOperand(filter *ua.ContentFilter, elemIdx int, op *ua.ExtensionObje
 func operandConcrete(op *ua.ExtensionObject) interface{} {
 	switch v := op.Value.(type) {
 	case *ua.LiteralOperand:
+		if v == nil {
+			return nil
+		}
 		return v
 	case ua.LiteralOperand:
 		return &v
@@ -256,8 +264,10 @@ func (ev *filterEvaluator) evalElement(i int) (*ua.Variant, ua.StatusCode) {
 
 // evalElementOnce evaluates element i; evalElement memoises its result.
 func (ev *filterEvaluator) evalElementOnce(i int) (*ua.Variant, ua.StatusCode) {
-
 	el := ev.elements[i]
+	if ev.event != nil && !eventOperator(el.FilterOperator) {
+		return nil, ua.StatusBadFilterOperatorUnsupported
+	}
 	if !validArity(el.FilterOperator, len(el.FilterOperands)) {
 		return nil, ua.StatusBadFilterOperandCountMismatch
 	}
@@ -286,7 +296,7 @@ func (ev *filterEvaluator) evalElementOnce(i int) (*ua.Variant, ua.StatusCode) {
 		return ev.compareOrd(el, func(c int) bool { return c <= 0 })
 
 	case ua.FilterOperatorIsNull:
-		return tvlVariant(boolTVL(ev.operand(el, 0) == nil)), ua.StatusGood
+		return tvlVariant(boolTVL(ev.isNull(el))), ua.StatusGood
 
 	case ua.FilterOperatorLike:
 		return ev.evalLike(el)
@@ -338,12 +348,40 @@ func (ev *filterEvaluator) resolveOperand(op *ua.ExtensionObject) (*ua.Variant, 
 	case *ua.ElementOperand:
 		return ev.evalElement(int(v.Index))
 	case *ua.AttributeOperand:
+		if ev.event != nil {
+			// It "may not be used in an EventFilter" (Part 4 §7.22.3).
+			return nil, ua.StatusBadFilterOperandInvalid
+		}
 		return ev.resolveAttributeOperand(v), ua.StatusGood
 	case *ua.SimpleAttributeOperand:
+		if ev.event != nil {
+			return ev.srv.whereField(ev.event, v), ua.StatusGood
+		}
 		return ev.resolveSimpleAttributeOperand(v), ua.StatusGood
 	default:
 		return nil, ua.StatusBadFilterOperandInvalid
 	}
+}
+
+// isNull reports whether the operand of IsNull "is a null value", or "a
+// StatusCode instead of the field DataType" of an event (Part 4 Table 118).
+func (ev *filterEvaluator) isNull(el *ua.ContentFilterElement) bool {
+	v := ev.operand(el, 0)
+	if isNullVariant(v) {
+		return true
+	}
+	if rv := reflect.ValueOf(v.Value()); rv.Kind() == reflect.Slice && rv.IsNil() {
+		return true
+	}
+	if ev.event == nil || v.Type() != ua.TypeIDStatusCode {
+		return false
+	}
+	op, ok := operandConcrete(el.FilterOperands[0]).(*ua.SimpleAttributeOperand)
+	if !ok {
+		return false
+	}
+	typ, known := ev.srv.fieldType(ev.srv.eventDeclaration(ev.event.eventTypeID(), op.BrowsePath))
+	return known && typ != ua.TypeIDStatusCode
 }
 
 func (ev *filterEvaluator) resolveAttributeOperand(op *ua.AttributeOperand) *ua.Variant {
@@ -440,25 +478,21 @@ func (ev *filterEvaluator) compareEq(el *ua.ContentFilterElement) (*ua.Variant, 
 }
 
 func (ev *filterEvaluator) compareOrd(el *ua.ContentFilterElement, keep func(int) bool) (*ua.Variant, ua.StatusCode) {
-	a := ev.operand(el, 0)
-	b := ev.operand(el, 1)
-	c, ok := variantOrder(a, b)
-	if !ok {
-		return nil, ua.StatusGood // NULL
+	c, ordered := variantOrder(ev.operand(el, 0), ev.operand(el, 1))
+	if ordered != tvlTrue {
+		return tvlVariant(ordered), ua.StatusGood
 	}
 	return tvlVariant(boolTVL(keep(c))), ua.StatusGood
 }
 
 func (ev *filterEvaluator) evalBetween(el *ua.ContentFilterElement) (*ua.Variant, ua.StatusCode) {
 	a := ev.operand(el, 0)
-	lo := ev.operand(el, 1)
-	hi := ev.operand(el, 2)
-	cLo, ok1 := variantOrder(a, lo)
-	cHi, ok2 := variantOrder(a, hi)
-	if !ok1 || !ok2 {
+	cLo, lo := variantOrder(a, ev.operand(el, 1))
+	cHi, hi := variantOrder(a, ev.operand(el, 2))
+	if lo == tvlNull || hi == tvlNull {
 		return nil, ua.StatusGood // NULL
 	}
-	return tvlVariant(boolTVL(cLo >= 0 && cHi <= 0)), ua.StatusGood
+	return tvlVariant(boolTVL(lo == tvlTrue && hi == tvlTrue && cLo >= 0 && cHi <= 0)), ua.StatusGood
 }
 
 func (ev *filterEvaluator) evalInList(el *ua.ContentFilterElement) (*ua.Variant, ua.StatusCode) {
@@ -487,13 +521,14 @@ func (ev *filterEvaluator) evalInList(el *ua.ContentFilterElement) (*ua.Variant,
 func (ev *filterEvaluator) evalLike(el *ua.ContentFilterElement) (*ua.Variant, ua.StatusCode) {
 	a := ev.operand(el, 0)
 	pat := ev.operand(el, 1)
-	if a == nil || pat == nil {
+	if isNullVariant(a) || isNullVariant(pat) {
 		return nil, ua.StatusGood
 	}
 	s, ok1 := stringOf(a)
 	p, ok2 := stringOf(pat)
 	if !ok1 || !ok2 {
-		return nil, ua.StatusGood
+		// "resolves to FALSE if no operand can be resolved to a string".
+		return tvlVariant(tvlFalse), ua.StatusGood
 	}
 	re, err := likeToRegexp(p)
 	if err != nil {
@@ -504,16 +539,15 @@ func (ev *filterEvaluator) evalLike(el *ua.ContentFilterElement) (*ua.Variant, u
 
 func (ev *filterEvaluator) evalCast(el *ua.ContentFilterElement) (*ua.Variant, ua.StatusCode) {
 	src := ev.operand(el, 0)
-	typ := ev.operand(el, 1)
-	if src == nil || typ == nil {
+	typ := nodeIDOperand(ev.operand(el, 1))
+	if isNullVariant(src) || typ == nil {
 		return nil, ua.StatusGood
 	}
-	nid := typ.NodeID()
-	if nid == nil {
+	to, ok := argumentBuiltinType(ev.srv, typ)
+	if !ok {
 		return nil, ua.StatusGood
 	}
-	out := castVariant(src, nid.IntID())
-	return out, ua.StatusGood
+	return castVariant(src, to), ua.StatusGood
 }
 
 func (ev *filterEvaluator) evalOfType(el *ua.ContentFilterElement) (*ua.Variant, ua.StatusCode) {
@@ -524,6 +558,9 @@ func (ev *filterEvaluator) evalOfType(el *ua.ContentFilterElement) (*ua.Variant,
 	nid := typ.NodeID()
 	if nid == nil {
 		return tvlVariant(tvlFalse), ua.StatusGood
+	}
+	if ev.event != nil {
+		return tvlVariant(boolTVL(ev.srv.eventTypeMatches(ev.event.eventTypeID(), nid))), ua.StatusGood
 	}
 	if ev.typeDef == nil {
 		return tvlVariant(tvlFalse), ua.StatusGood
@@ -661,81 +698,31 @@ func tvlVariant(t tvl) *ua.Variant {
 
 // --- value helpers --------------------------------------------------------
 
-// variantEquals compares two operands for equality with implicit conversion.
-// ok is false when the comparison is undefined (NULL result).
-func variantEquals(a, b *ua.Variant) (bool, bool) {
-	if a == nil || b == nil || a.Value() == nil || b.Value() == nil {
+// variantEquals compares two operands for equality with implicit conversion. It
+// "resolves to FALSE if no implicit conversion is available and the operands are
+// of different types", and if it fails (Part 4 Table 118). ok is false for a
+// null operand (NULL result).
+func variantEquals(a, b *ua.Variant) (eq, ok bool) {
+	if isNullVariant(a) || isNullVariant(b) {
 		return false, false
 	}
-	if fa, ok1 := floatOf(a); ok1 {
-		if fb, ok2 := floatOf(b); ok2 {
-			return fa == fb, true
-		}
-	}
-	if sa, ok1 := a.Value().(string); ok1 {
-		if sb, ok2 := b.Value().(string); ok2 {
-			return sa == sb, true
-		}
-	}
-	if ba, ok1 := a.Value().(bool); ok1 {
-		if bb, ok2 := b.Value().(bool); ok2 {
-			return ba == bb, true
-		}
-	}
-	return reflect.DeepEqual(a.Value(), b.Value()), true
+	a, b, ok = commonOperands(a, b)
+	return ok && equalValues(a.Value(), b.Value()), true
 }
 
-// variantOrder returns -1/0/1 for a<b / a==b / a>b. ok is false when the
-// ordering is undefined (NULL result).
-func variantOrder(a, b *ua.Variant) (int, bool) {
-	if a == nil || b == nil || a.Value() == nil || b.Value() == nil {
-		return 0, false
+// variantOrder returns -1/0/1 for a<b / a==b / a>b, with "the same conversion
+// rules as defined for Equals" (Part 4 Table 118). ordered is TRUE for operands
+// that are ordered, FALSE if there is no conversion to a common type, and NULL
+// for a null operand or a type that is not ordered.
+func variantOrder(a, b *ua.Variant) (c int, ordered tvl) {
+	if isNullVariant(a) || isNullVariant(b) {
+		return 0, tvlNull
 	}
-	if fa, ok1 := floatOf(a); ok1 {
-		if fb, ok2 := floatOf(b); ok2 {
-			switch {
-			case fa < fb:
-				return -1, true
-			case fa > fb:
-				return 1, true
-			default:
-				return 0, true
-			}
-		}
+	a, b, ok := commonOperands(a, b)
+	if !ok {
+		return 0, tvlFalse
 	}
-	if sa, ok1 := a.Value().(string); ok1 {
-		if sb, ok2 := b.Value().(string); ok2 {
-			return strings.Compare(sa, sb), true
-		}
-	}
-	return 0, false
-}
-
-func floatOf(v *ua.Variant) (float64, bool) {
-	switch x := v.Value().(type) {
-	case int8:
-		return float64(x), true
-	case int16:
-		return float64(x), true
-	case int32:
-		return float64(x), true
-	case int64:
-		return float64(x), true
-	case uint8:
-		return float64(x), true
-	case uint16:
-		return float64(x), true
-	case uint32:
-		return float64(x), true
-	case uint64:
-		return float64(x), true
-	case float32:
-		return float64(x), true
-	case float64:
-		return x, true
-	default:
-		return 0, false
-	}
+	return orderValues(a.Value(), b.Value())
 }
 
 func intOf(v *ua.Variant) (int64, bool) {
@@ -761,7 +748,12 @@ func intOf(v *ua.Variant) (int64, bool) {
 	}
 }
 
+// stringOf returns the String of an operand that "resolves to a String".
 func stringOf(v *ua.Variant) (string, bool) {
+	v = implicitCast(v, ua.TypeIDString)
+	if v == nil {
+		return "", false
+	}
 	s, ok := v.Value().(string)
 	return s, ok
 }
@@ -779,48 +771,6 @@ func nodeIDOperand(v *ua.Variant) *ua.NodeID {
 	return nil
 }
 
-// castVariant converts a value to the numeric datatype identified by the
-// built-in datatype id. It handles the common built-in scalar types and
-// returns nil when the conversion is undefined.
-func castVariant(src *ua.Variant, dataType uint32) *ua.Variant {
-	switch dataType {
-	case 1: // Boolean
-		if b, ok := src.Value().(bool); ok {
-			return ua.MustVariant(b)
-		}
-		if f, ok := floatOf(src); ok {
-			return ua.MustVariant(f != 0)
-		}
-	case 6: // Int32
-		if f, ok := floatOf(src); ok {
-			return ua.MustVariant(int32(f))
-		}
-	case 8: // Int64
-		if f, ok := floatOf(src); ok {
-			return ua.MustVariant(int64(f))
-		}
-	case 7: // UInt32
-		if f, ok := floatOf(src); ok {
-			return ua.MustVariant(uint32(f))
-		}
-	case 9: // UInt64
-		if f, ok := floatOf(src); ok {
-			return ua.MustVariant(uint64(f))
-		}
-	case 10: // Float
-		if f, ok := floatOf(src); ok {
-			return ua.MustVariant(float32(f))
-		}
-	case 11: // Double
-		if f, ok := floatOf(src); ok {
-			return ua.MustVariant(f)
-		}
-	case 12: // String
-		return ua.MustVariant(src.String())
-	}
-	return nil
-}
-
 // likeToRegexp translates an OPC UA Like pattern into a Go regular expression.
 //
 // Grammar (Part 4, §7.7.3, Table 120): % matches zero or more chars, _ matches a
@@ -828,7 +778,7 @@ func castVariant(src *ua.Variant, dataType uint32) *ua.Variant {
 // character.
 func likeToRegexp(pattern string) (*regexp.Regexp, error) {
 	var b strings.Builder
-	b.WriteString("^")
+	b.WriteString("(?s)^")
 	runes := []rune(pattern)
 	for i := 0; i < len(runes); i++ {
 		c := runes[i]

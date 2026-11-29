@@ -82,6 +82,10 @@ func newNodeNameSpace(srv *Server, name string) *NodeNameSpace {
 	)
 
 	ns.AddNode(objectsNode)
+	// "Each Object shall have exactly one type definition" (Part 3 §5.5.1).
+	if t := srv.Node(ua.NewNumericNodeID(0, id.FolderType)); t != nil {
+		objectsNode.AddRef(t, RefType(id.HasTypeDefinition), true)
+	}
 
 	return ns
 
@@ -139,6 +143,7 @@ func (as *NodeNameSpace) addNode(n *Node) *Node {
 
 	as.m[k] = n
 	n.ns = as
+	as.srv.noteView(n)
 	return n
 }
 

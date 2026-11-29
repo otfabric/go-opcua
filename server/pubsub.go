@@ -422,6 +422,6 @@ func (s *Server) forwardPubSubEvent(nodeID *ua.NodeID, event *BaseEvent) {
 		if f := sub.events.Filter; f != nil && len(f.Elements) > 0 && !s.evalEventFilter(event, f) {
 			continue
 		}
-		sub.deliver(selectEventFields(event, sub.events.SelectedFields))
+		sub.deliver(s.selectEventFields(event, sub.events.SelectedFields))
 	}
 }

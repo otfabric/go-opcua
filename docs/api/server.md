@@ -1627,7 +1627,7 @@ type EventMonitoredItem struct {
 }
 ```
 
-EventMonitoredItem extends MonitoredItem with event-specific state: the validated SelectClauses, the OfType filter (if any), and the full WhereClause stored for runtime evaluation during emission.
+EventMonitoredItem extends MonitoredItem with event-specific state: the SelectClauses, nil for one that has an error, the WhereClause, and the type of an OfType element of it, which applies to an item without a WhereClause only.
 
 ### type EventSourceAccessController
 
@@ -4257,7 +4257,7 @@ WithMetrics sets a metrics callback handler for the server. All methods are call
 func WithModelChangeEvents(enabled bool) Option
 ```
 
-WithModelChangeEvents sets whether the server maintains the NodeVersion Property of the nodes that have one and reports their changes in GeneralModelChangeEvents, and whether it reports SemanticChangeEvents and the SemanticsChanged bit of data change Notifications (Part 3 §9.32, §9.33, §5.6.2). It is on by default. WithModelChangeEvents(false) restores the behaviour of v1.42 and earlier: no NodeVersion changes, no GeneralModelChangeEvent, no SemanticChangeEvent and no SemanticsChanged bit. A server whose address space has no NodeVersion Property and no Property with the SemanticChange bit behaves the same either way.
+WithModelChangeEvents sets whether the server maintains the NodeVersion Property of the nodes that have one and reports their changes in GeneralModelChangeEvents, and whether it reports SemanticChangeEvents and the SemanticsChanged bit of data change Notifications (Part 3 §9.32, §9.33, §5.6.2), and updates the ViewVersion Property of the Views that have one (§5.4). It is on by default. WithModelChangeEvents(false) restores the behaviour of v1.42 and earlier: no NodeVersion or ViewVersion changes, no GeneralModelChangeEvent, no SemanticChangeEvent and no SemanticsChanged bit. A server whose address space has no NodeVersion or ViewVersion Property and no Property with the SemanticChange bit behaves the same either way.
 
 #### func WithModelDefaultPermissions
 
@@ -4285,7 +4285,7 @@ Multicast discovery tells everybody on the local network segment that the server
 func WithNodeVersionOnAddNodes(enabled bool) Option
 ```
 
-WithNodeVersionOnAddNodes sets whether every node the AddNodes service adds gets a NodeVersion Property, so that the changes of the nodes that clients add are reported in GeneralModelChangeEvents (see [WithModelChangeEvents](#func-withmodelchangeevents)); DeleteNodes deletes the Property with its node. The nodes that AddNodes adds beneath it from its TypeDefinition get none. It is off by default.
+WithNodeVersionOnAddNodes sets whether every node the AddNodes service adds gets a NodeVersion Property, so that the changes of the nodes that clients add are reported in GeneralModelChangeEvents (see [WithModelChangeEvents](#func-withmodelchangeevents)); DeleteNodes deletes the Property with its node. A Property gets none (Part 3 §5.6.2), and neither do the nodes that AddNodes adds beneath a node from its TypeDefinition: NodeVersion is an optional Property. It is off by default.
 
 #### func WithOperationLimits
 
@@ -5695,6 +5695,8 @@ type Server struct {
 
 	// nsMeta: NamespaceMetadata Objects and namespace defaults.
 
+	// viewTracker has the content of the Views (view_events.go).
+
 	// diag holds the server diagnostics (diagnostics.go).
 
 	// push is the push certificate management (push.go), nil without
@@ -5961,6 +5963,8 @@ EnableSecurityKeyPush makes the server a target of SetSecurityKeys (Part 14 §9.
 The method only runs over a SignAndEncrypt secure channel and for callers the SKSAuthorizer allows. Unknown groups are Bad\_NotFound, a policy other than the ring's Bad\_SecurityPolicyRejected and keys of the wrong length Bad\_SecurityChecksFailed (as open62541). Call it before Start.
 
 "The OPC UA Client calling this Method shall be the SKS application with the ApplicationUri that matches the ApplicationUri in the SecurityKeyServices parameter of the WriterGroup, ReaderGroup or DataSetReader objects using the SecurityGroupId" (§9.1.3.3): on a server with a PubSub runtime ([WithPubSub](#func-withpubsub)), or with the option [SKSConfiguration](#func-sksconfiguration), the client certificate of the secure channel must be for the ApplicationUri of an element of the SecurityKeyServices of a WriterGroup, ReaderGroup or DataSetReader of the configuration that secures messages with the SecurityGroupId (a DataSetReader without SecurityKeyServices has those of its ReaderGroup, §6.2.9.11, and a group without has the DefaultSecurityKeyServices of the server, §6.2.12.4), else the call is Bad\_UserAccessDenied: also when the configuration has no such object, or none of them names an SKS. Without either there is no configuration to compare with, and the Authorizer alone decides.
+
+It creates no nodes, but the namespace DefaultSKSNamespaceURI if the server does not have it, as EnableSecurityKeyService does, whose index the indexes of the namespaces added later follow. With SKSNamespace it creates none.
 
 #### func (Server) EnableSecurityKeyService
 

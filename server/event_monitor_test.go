@@ -80,19 +80,19 @@ func TestValidateEventFilter_NoWhere(t *testing.T) {
 
 func TestValidateEventFilter_UnsupportedOperator(t *testing.T) {
 	var s *Server
-	// Like (6) is not yet implemented — should be accepted at creation with
-	// BadFilterOperatorUnsupported on the element, not fail the whole filter.
+	// InView (13) is not permitted in an EventFilter (Part 4 §7.22.3) — should be
+	// accepted at creation with BadFilterOperatorUnsupported on the element, not
+	// fail the whole filter.
 	filter := &ua.EventFilter{
 		SelectClauses: []*ua.SimpleAttributeOperand{
-			{BrowsePath: []*ua.QualifiedName{{Name: "Severity"}}},
+			{TypeDefinitionID: ua.NewNumericNodeID(0, id.BaseEventType), BrowsePath: []*ua.QualifiedName{{Name: "Severity"}}, AttributeID: ua.AttributeIDValue},
 		},
 		WhereClause: &ua.ContentFilter{
 			Elements: []*ua.ContentFilterElement{
 				{
-					FilterOperator: ua.FilterOperatorLike,
+					FilterOperator: ua.FilterOperatorInView,
 					FilterOperands: []*ua.ExtensionObject{
-						ua.NewExtensionObject(&ua.LiteralOperand{Value: ua.MustVariant("*")}),
-						ua.NewExtensionObject(&ua.LiteralOperand{Value: ua.MustVariant("foo*")}),
+						ua.NewExtensionObject(&ua.LiteralOperand{Value: ua.MustVariant(ua.NewNumericNodeID(0, id.ViewsFolder))}),
 					},
 				},
 			},
@@ -151,7 +151,7 @@ func TestSelectEventFields(t *testing.T) {
 		{BrowsePath: []*ua.QualifiedName{{Name: "UnknownField"}}},
 	}
 
-	fields := selectEventFields(event, clauses)
+	fields := (*Server)(nil).selectEventFields(event, clauses)
 	if len(fields) != 4 {
 		t.Fatalf("fields=%d, want 4", len(fields))
 	}
@@ -319,11 +319,18 @@ func TestEvalEventFilter_Operators(t *testing.T) {
 			wantPass: true,
 		},
 		{
-			name: "unsupported operator passthrough",
+			name: "Like",
 			clause: &ua.ContentFilter{Elements: []*ua.ContentFilterElement{
-				cfe(ua.FilterOperatorLike, lit(ua.MustVariant("a")), lit(ua.MustVariant("a*"))),
+				cfe(ua.FilterOperatorLike, saoOp(ua.AttributeIDValue, &ua.QualifiedName{Name: "Message"}), lit(ua.MustVariant("m%"))),
 			}},
 			wantPass: true,
+		},
+		{
+			name: "unsupported operator",
+			clause: &ua.ContentFilter{Elements: []*ua.ContentFilterElement{
+				cfe(ua.FilterOperatorInView, lit(ua.MustVariant(ua.NewNumericNodeID(0, id.ViewsFolder)))),
+			}},
+			wantPass: false,
 		},
 		{
 			name: "custom field Equals",
@@ -347,19 +354,19 @@ func TestEvalEventFilter_Operators(t *testing.T) {
 func TestEvalEventFilter_CycleAndBadIndex(t *testing.T) {
 	srv := newTestServer()
 	ev := sampleBaseEvent(10)
-	// ElementOperand pointing at self → NULL → treated as pass-through (!= false).
+	// ElementOperand pointing at self → NULL → FALSE (Part 4 §7.7.3).
 	clause := &ua.ContentFilter{Elements: []*ua.ContentFilterElement{
 		cfe(ua.FilterOperatorEquals, elemOp(0), lit(ua.MustVariant(int32(1)))),
 	}}
-	if !srv.evalEventFilter(ev, clause) {
-		t.Fatal("cyclic filter should not reject (NULL ≠ false)")
+	if srv.evalEventFilter(ev, clause) {
+		t.Fatal("cyclic filter should reject")
 	}
-	// Out-of-range element index → NULL → pass.
+	// Out-of-range element index → NULL → FALSE.
 	clause = &ua.ContentFilter{Elements: []*ua.ContentFilterElement{
 		cfe(ua.FilterOperatorNot, elemOp(99)),
 	}}
-	if !srv.evalEventFilter(ev, clause) {
-		t.Fatal("bad index should not reject")
+	if srv.evalEventFilter(ev, clause) {
+		t.Fatal("bad index should reject")
 	}
 }
 

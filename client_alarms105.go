@@ -149,7 +149,10 @@ var auditFields = []conditionField{
 	{"ActionTimeStamp", id.AuditEventType}, {"Status", id.AuditEventType}, {"ServerId", id.AuditEventType},
 	{"ClientAuditEntryId", id.AuditEventType}, {"ClientUserId", id.AuditEventType},
 	{"MethodId", id.AuditUpdateMethodEventType}, {"InputArguments", id.AuditUpdateMethodEventType},
-	{"ConditionEventId", id.AuditConditionCommentEventType}, {"Comment", id.AuditConditionCommentEventType},
+	// AuditConditionCommentEventType, AuditConditionAcknowledgeEventType and
+	// AuditConditionConfirmEventType declare them: "the same ... browsePath
+	// will apply to multiple EventTypes" (Part 4 §7.22.3).
+	{"ConditionEventId", id.BaseEventType}, {"Comment", id.BaseEventType},
 	{"SelectedResponse", id.AuditConditionRespondEventType}, {"ShelvingTime", id.AuditConditionShelvingEventType},
 }
 

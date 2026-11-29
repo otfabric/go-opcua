@@ -161,6 +161,7 @@ func (s *Server) importNodeSet(nodes *nodeset.Set) error {
 	if err != nil {
 		return fmt.Errorf("opcua: problem creating references: %w", err)
 	}
+	s.compareViews()
 	// The DataTypeDefinitions need the HasSubtype and HasEncoding
 	// References of the DataTypes.
 	s.importDataTypeDefinitions(nodes)
@@ -316,6 +317,7 @@ func (s *Server) nodesImportNodeSet(nodes *nodeset.Set) error {
 	}
 
 	// set up the variable Types
+	aliases := nodeSetAliases(nodes)
 	for _, ot := range nodes.OfClass(nodeset.VariableType) {
 		nid, err := ua.ParseNodeID(ot.NodeID)
 		if err != nil {
@@ -337,10 +339,12 @@ func (s *Server) nodesImportNodeSet(nodes *nodeset.Set) error {
 			attrs[ua.AttributeIDDescription] = DataValueFromValue(ua.NewLocalizedText(ot.Description[0].Text))
 		}
 		attrs[ua.AttributeIDNodeClass] = DataValueFromValue(uint32(ua.NodeClassVariableType))
+		attrs[ua.AttributeIDIsAbstract] = DataValueFromValue(ot.IsAbstract)
+		s.importVariableAttributes(attrs, ot, aliases)
 
 		var refs References = make([]*ua.ReferenceDescription, 0)
 
-		n := NewNode(nid, attrs, refs, nil)
+		n := NewNode(nid, attrs, refs, s.importVariableValue(ot)).serverValue()
 		n.rolePermissions = resolveRolePermissions(ot.RolePermissions, nid)
 		importPermissionFlags(n, ot)
 		ns, err := s.Namespace(int(nid.Namespace()))
@@ -353,7 +357,6 @@ func (s *Server) nodesImportNodeSet(nodes *nodeset.Set) error {
 	}
 
 	// set up the variables
-	aliases := nodeSetAliases(nodes)
 	for _, ot := range nodes.OfClass(nodeset.Variable) {
 		nid, err := ua.ParseNodeID(ot.NodeID)
 		if err != nil {
@@ -503,7 +506,8 @@ func nodeSetAliases(nodes *nodeset.Set) map[string]string {
 }
 
 // importVariableAttributes applies the DataType, ValueRank, ArrayDimensions,
-// AccessLevel and UserAccessLevel attributes of a UAVariable.
+// AccessLevel and UserAccessLevel attributes of a UAVariable, and those of
+// them that a UAVariableType has (Part 6 Annex F).
 //
 // DataType and ValueRank get the defaults of the NodeSet schema (BaseDataType
 // and Scalar) when the attribute is absent, and so does AccessLevel:
@@ -527,6 +531,10 @@ func (s *Server) importVariableAttributes(attrs Attributes, v *nodeset.Node, ali
 		}
 	}
 	attrs[ua.AttributeIDDataType] = DataValueFromValue(ua.NewExpandedNodeID(dataType, "", 0))
+	if v.Class == nodeset.VariableType {
+		// A NodeId (Part 3 §5.6.5), as of a VariableType that AddNodes adds.
+		attrs[ua.AttributeIDDataType] = DataValueFromValue(dataType)
+	}
 
 	valueRank := int32(-1) // Scalar
 	// ValueRank is an Int32 of at least -3, ScalarOrOneDimension (Part 3
@@ -553,6 +561,10 @@ func (s *Server) importVariableAttributes(attrs Attributes, v *nodeset.Node, ali
 			attrs[ua.AttributeIDArrayDimensions] = DataValueFromValue(dims)
 		}
 	}
+	if v.Class == nodeset.VariableType {
+		// It has no AccessLevel (Part 3 §5.6.5).
+		return
+	}
 	// The AccessLevel of a UAVariable "is a UInt32 that includes all of the
 	// bits exposed by the AccessLevelEx" (Part 6 §F.8): those above the
 	// AccessLevel, a Byte, go into the AccessLevelEx. The bits above bit 13
@@ -576,10 +588,10 @@ func (s *Server) importVariableAttributes(attrs Attributes, v *nodeset.Node, ali
 	attrs[ua.AttributeIDUserAccessLevel] = DataValueFromValue(importedUserAccessLevel(v, level))
 }
 
-// importVariableValue decodes the <Value> element of a UAVariable, which
-// holds the value in the OPC UA XML DataEncoding, and returns the function
-// the node serves its Value attribute from. It returns nil if the variable
-// has no (decodable) value.
+// importVariableValue decodes the <Value> element of a UAVariable or
+// UAVariableType, which holds the value in the OPC UA XML DataEncoding, and
+// returns the function the node serves its Value attribute from. It returns
+// nil if the node has no (decodable) value.
 func (s *Server) importVariableValue(v *nodeset.Node) ValueFunc {
 	if v.Value == nil || strings.TrimSpace(v.Value.XML) == "" {
 		return nil

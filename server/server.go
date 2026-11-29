@@ -168,6 +168,8 @@ type Server struct {
 	ps pubsubState
 	// nsMeta: NamespaceMetadata Objects and namespace defaults.
 	nsMeta namespaceMeta
+	// viewTracker has the content of the Views (view_events.go).
+	viewTracker viewTracker
 
 	// diag holds the server diagnostics (diagnostics.go).
 	diag *serverDiagnostics
@@ -469,9 +471,11 @@ func New(opts ...Option) (*Server, error) {
 		// Variants themselves: importVariableValue gives every node a
 		// copy of its own.
 		builtinNodeSetValues = make(map[*nodeset.Value]*ua.Variant)
-		for _, v := range builtinNodeSet.OfClass(nodeset.Variable) {
-			if v.Value != nil {
-				builtinNodeSetValues[v.Value] = decodeNodeSetValue(v.Value)
+		for _, class := range []nodeset.NodeClass{nodeset.Variable, nodeset.VariableType} {
+			for _, v := range builtinNodeSet.OfClass(class) {
+				if v.Value != nil {
+					builtinNodeSetValues[v.Value] = decodeNodeSetValue(v.Value)
+				}
 			}
 		}
 	})
@@ -857,6 +861,7 @@ func (s *Server) Start(ctx context.Context) error {
 	// Register all service handlers
 	s.initHandlers()
 	s.startNamespaceMetadata()
+	s.startViews()
 
 	if s.url == "" {
 		s.url = defaultListenAddr

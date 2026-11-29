@@ -203,7 +203,7 @@ func TestFilter_Like(t *testing.T) {
 
 func TestFilter_Cast(t *testing.T) {
 	require.Equal(t, "5", castVariant(ua.MustVariant(int32(5)), 12).Value())
-	require.Equal(t, int32(3), castVariant(ua.MustVariant(float64(3.7)), 6).Value())
+	require.Equal(t, int32(4), castVariant(ua.MustVariant(float64(3.7)), 6).Value(), "rounded")
 	require.Equal(t, float64(2), castVariant(ua.MustVariant(int32(2)), 11).Value())
 	require.Equal(t, true, castVariant(ua.MustVariant(int32(1)), 1).Value())
 	require.Nil(t, castVariant(ua.MustVariant("x"), 6))
@@ -337,6 +337,7 @@ func TestFilter_RelatedTo(t *testing.T) {
 	require.Equal(t, tvlFalse, evalFilter(srv, child, f))
 }
 
+// TestFloatOf: every number converts to a Double (Part 4 Table 121).
 func TestFloatOf(t *testing.T) {
 	tests := []struct {
 		v      *ua.Variant
@@ -356,9 +357,9 @@ func TestFloatOf(t *testing.T) {
 		{ua.MustVariant("str"), 0, false},
 	}
 	for _, tt := range tests {
-		got, ok := floatOf(tt.v)
-		if ok != tt.wantOk || (ok && got != tt.want) {
-			t.Errorf("floatOf(%v) = (%v, %v), want (%v, %v)", tt.v, got, ok, tt.want, tt.wantOk)
+		got := castVariant(tt.v, ua.TypeIDDouble)
+		if tt.wantOk != (got != nil) || (tt.wantOk && got.Value() != tt.want) {
+			t.Errorf("castVariant(%v, Double) = %v, want (%v, %v)", tt.v, got, tt.want, tt.wantOk)
 		}
 	}
 }
@@ -407,7 +408,7 @@ func TestNodeIDOperand(t *testing.T) {
 func TestCastVariant(t *testing.T) {
 	tests := []struct {
 		src      *ua.Variant
-		dataType uint32
+		dataType ua.TypeID
 		wantNil  bool
 	}{
 		{ua.MustVariant(int32(1)), 1, false},  // to bool

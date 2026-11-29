@@ -161,9 +161,11 @@ func (s *Subscription) overflowEvent(item *MonitoredItem) *ua.EventFieldList {
 		Message:    ua.NewLocalizedText("Event queue overflow"),
 		Severity:   1,
 	}
+	var srv *Server
 	var clauses []*ua.SimpleAttributeOperand
 	if s.srv != nil && s.srv.srv != nil && s.srv.srv.eventItems != nil {
-		if emi := s.srv.srv.eventItems.get(item.ID); emi != nil {
+		srv = s.srv.srv
+		if emi := srv.eventItems.get(item.ID); emi != nil {
 			clauses = emi.SelectClauses
 		}
 	}
@@ -171,7 +173,7 @@ func (s *Subscription) overflowEvent(item *MonitoredItem) *ua.EventFieldList {
 	if item.Req != nil && item.Req.RequestedParameters != nil {
 		h = item.Req.RequestedParameters.ClientHandle
 	}
-	return &ua.EventFieldList{ClientHandle: h, EventFields: selectEventFields(ev, clauses)}
+	return &ua.EventFieldList{ClientHandle: h, EventFields: srv.selectEventFields(ev, clauses)}
 }
 
 // queueLooseEvent queues an event that was sent to EventNotifyChannel

@@ -121,13 +121,16 @@ func TestMapNamespace_BrowseSelects(t *testing.T) {
 		return m.Browse(d)
 	}
 	objects := m.Objects().ID()
-	require.Equal(t, []string{"key"}, refNames(browse(objects, nil).References))
+	children := func(d *ua.BrowseDescription) {
+		d.ReferenceTypeID, d.IncludeSubtypes = ua.NewNumericNodeID(0, id.HierarchicalReferences), true
+	}
+	require.Equal(t, []string{"key"}, refNames(browse(objects, children).References))
 	require.Empty(t, browse(objects, func(d *ua.BrowseDescription) { d.BrowseDirection = ua.BrowseDirectionInverse }).References)
 	require.Empty(t, browse(objects, func(d *ua.BrowseDescription) { d.NodeClassMask = uint32(ua.NodeClassObject) }).References)
 	require.Empty(t, browse(objects, func(d *ua.BrowseDescription) { d.ReferenceTypeID = ua.NewNumericNodeID(0, id.Organizes) }).References)
 	require.Equal(t, ua.StatusGood, browse(ua.NewStringNodeID(m.ID(), "key"), nil).StatusCode)
 	require.Equal(t, ua.StatusBadNodeIDUnknown, browse(ua.NewStringNodeID(m.ID(), "gone"), nil).StatusCode)
-	root := browse(m.Root().ID(), nil)
+	root := browse(m.Root().ID(), children)
 	require.Len(t, root.References, 1)
 	require.Equal(t, m.Objects().BrowseName(), root.References[0].BrowseName)
 
@@ -145,4 +148,14 @@ func TestNodeNameSpace_ObjectsBrowseName(t *testing.T) {
 	ns := NewNodeNameSpace(s, "urn:test:objects")
 	want := &ua.QualifiedName{NamespaceIndex: ns.ID(), Name: "urn:test:objects"}
 	require.Equal(t, want, ns.Objects().BrowseName())
+
+	// "Each Object shall have exactly one type definition" (Part 3 §5.5.1).
+	res := ns.Browse(&ua.BrowseDescription{
+		NodeID:          ns.Objects().ID(),
+		BrowseDirection: ua.BrowseDirectionForward,
+		ReferenceTypeID: ua.NewTwoByteNodeID(0),
+		ResultMask:      uint32(ua.BrowseResultMaskAll),
+	})
+	require.Len(t, res.References, 1)
+	requireTypeRef(t, res.References[0], id.FolderType, ua.NodeClassObjectType)
 }

@@ -595,6 +595,7 @@ func (n *Node) noteRefAppended(ref *ua.ReferenceDescription) {
 
 func (n *Node) SetNodeClass(nc ua.NodeClass) {
 	n.setAttr(ua.AttributeIDNodeClass, DataValueFromValue(uint32(nc)))
+	n.server().noteView(n)
 }
 
 func (n *Node) NodeClass() ua.NodeClass {

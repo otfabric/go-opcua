@@ -378,12 +378,85 @@ func TestEvents_FilterValidation(t *testing.T) {
 
 	t.Run("UnsupportedOperatorReported", func(t *testing.T) {
 		res := whereResult(
-			element(ua.FilterOperatorLike, fieldOperand("SourceName"), lit("src%")),
+			// "only the OfType FilterOperator from Table 119 is permitted"
+			// (Part 4 §7.22.3).
+			element(ua.FilterOperatorInView, lit(ua.NewNumericNodeID(0, id.ViewsFolder))),
 			element(ua.FilterOperatorEquals, fieldOperand("Severity"), lit(uint16(1))),
+			element(ua.FilterOperatorLike, fieldOperand("SourceName"), lit("src%")),
+			element(ua.FilterOperator(99), fieldOperand("SourceName")),
 		)
 		require.Equal(t, ua.StatusBadFilterOperatorUnsupported, res[0].StatusCode)
 		require.Equal(t, ua.StatusOK, res[1].StatusCode)
+		require.Equal(t, ua.StatusOK, res[2].StatusCode)
+		require.Equal(t, ua.StatusBadFilterOperatorInvalid, res[3].StatusCode)
 	})
+}
+
+// TestEvents_NullWhereClause: "A ContentFilter which evaluates to NULL after all
+// elements are evaluated is evaluated as FALSE" (Part 4 §7.7.3).
+func TestEvents_NullWhereClause(t *testing.T) {
+	f, url := eventSetup(t)
+	rig := newEventRig(t, f, url)
+	for i, where := range [][]*ua.ContentFilterElement{
+		{element(ua.FilterOperatorInView, lit(ua.NewNumericNodeID(0, id.ViewsFolder)))},
+		{element(ua.FilterOperatorGreaterThan, fieldOperand("NoSuchField"), lit(uint16(0)))},
+		{element(ua.FilterOperatorEquals, fieldOperand("Severity"))},
+		{
+			element(ua.FilterOperatorNot, elementOperand(1)),
+			element(ua.FilterOperatorGreaterThan, fieldOperand("NoSuchField"), lit(uint16(0))),
+		},
+	} {
+		rig.addItem(uint32(10+i), eventFilter([]string{"Severity"}, where...))
+	}
+	rig.addItem(1, eventFilter([]string{"Severity"},
+		element(ua.FilterOperatorOr, elementOperand(1), elementOperand(2)),
+		element(ua.FilterOperatorGreaterThan, fieldOperand("NoSuchField"), lit(uint16(0))),
+		element(ua.FilterOperatorIsNull, fieldOperand("NoSuchField")),
+	))
+	rig.emit(&server.BaseEvent{Severity: 10})
+	require.Equal(t, map[uint32][]any{1: {uint16(10)}}, rig.collectUntil(1, uint16(10)))
+}
+
+// TestEvents_SelectClauseResults: the selectClauseResults of Part 4 §7.22.3,
+// Table 145, of CreateMonitoredItems.
+func TestEvents_SelectClauseResults(t *testing.T) {
+	f, url := eventSetup(t)
+	rig := newEventRig(t, f, url)
+	clause := func(typ *ua.NodeID, name string, attr ua.AttributeID, rng string) *ua.SimpleAttributeOperand {
+		return &ua.SimpleAttributeOperand{TypeDefinitionID: typ, BrowsePath: []*ua.QualifiedName{{Name: name}}, AttributeID: attr, IndexRange: rng}
+	}
+	base := ua.NewNumericNodeID(0, id.BaseEventType)
+	filter := &ua.EventFilter{SelectClauses: []*ua.SimpleAttributeOperand{
+		clause(ua.NewTwoByteNodeID(0), "Severity", ua.AttributeIDValue, ""),
+		clause(f.Int32, "Severity", ua.AttributeIDValue, ""),
+		clause(base, "", ua.AttributeIDValue, ""),
+		clause(base, "Severity", ua.AttributeIDDisplayName, ""),
+		clause(base, "SourceName", ua.AttributeIDValue, "2:1"),
+		clause(base, "Severity", ua.AttributeIDValue, "0"),
+		clause(ua.NewNumericNodeID(0, id.SystemEventType), "Severity", ua.AttributeIDValue, ""),
+		clause(base, "SourceName", ua.AttributeIDValue, "1:2"),
+		clause(base, "Severity", ua.AttributeIDValue, ""),
+	}, WhereClause: &ua.ContentFilter{}}
+	_, efr := rig.addItem(1, ua.NewExtensionObject(filter))
+	require.Equal(t, []ua.StatusCode{
+		ua.StatusBadTypeDefinitionInvalid, ua.StatusBadTypeDefinitionInvalid, ua.StatusBadBrowseNameInvalid,
+		ua.StatusBadAttributeIDInvalid, ua.StatusBadIndexRangeInvalid, ua.StatusBadTypeMismatch,
+		ua.StatusOK, ua.StatusOK, ua.StatusOK,
+	}, efr.SelectClauseResults)
+	rig.emit(&server.BaseEvent{Severity: 10, SourceName: "pump"})
+	evs := eventsOf(publish(t, rig.c))
+	require.Len(t, evs, 1)
+	for i, want := range []any{nil, nil, nil, nil, nil, nil, nil, "um", uint16(10)} {
+		require.Equal(t, want, evs[0].EventFields[i].Value(), "field %d", i)
+	}
+
+	filter.SelectClauses = filter.SelectClauses[:2]
+	res := rig.sub.createItems(ua.TimestampsToReturnNeither, itemSpec{
+		node: f.EventObject, attr: ua.AttributeIDEventNotifier, handle: 2, queue: 1, filter: ua.NewExtensionObject(filter),
+	})[0]
+	require.Equal(t, ua.StatusBadEventFilterInvalid, res.StatusCode)
+	require.Equal(t, []ua.StatusCode{ua.StatusBadTypeDefinitionInvalid, ua.StatusBadTypeDefinitionInvalid},
+		res.FilterResult.Value.(*ua.EventFilterResult).SelectClauseResults)
 }
 
 // TestEvents_ModifyFilter verifies ModifyMonitoredItems replaces the event

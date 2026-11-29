@@ -696,8 +696,8 @@ go func() {
 
 **Best for:** IoT, sensor data, edge devices, minimal overhead.
 
-The Objects node of either namespace has the NamespaceUri as its BrowseName, in
-the namespace itself: `2:http://example.com/sensors` for namespace 2. The keys of
+The Objects node of either namespace is of the FolderType and has the NamespaceUri
+as its BrowseName, in the namespace itself: `2:http://example.com/sensors` for namespace 2. The keys of
 a `MapNamespace` are in its namespace as well (`2:temperature`), and a browse path
 leads to them and through them.
 
@@ -849,8 +849,9 @@ answers them with `Bad_ServiceUnsupported`. Turn them on with
 
 A Node of any NodeClass is added with the NodeAttributes it specifies (Part 4
 §7.24) and the defaults for the others, for a Variable those of its VariableType,
-below its parent by a ReferenceType of any namespace and with its TypeDefinition.
-Attributes that do not belong to the NodeClass are `Bad_NodeAttributesInvalid`, a
+below its parent by a ReferenceType of any namespace and with its TypeDefinition. A
+VariableType of a NodeSet has the IsAbstract, DataType, ValueRank, ArrayDimensions and
+Value that the NodeSet gives it (Part 3 §5.6.5). Attributes that do not belong to the NodeClass are `Bad_NodeAttributesInvalid`, a
 ReferenceType that is abstract or not hierarchical `Bad_ReferenceNotAllowed`, no
 parent `Bad_ParentNodeIdInvalid`, a BrowseName that the parent has already by this
 ReferenceType `Bad_BrowseNameDuplicated`, and a TypeDefinition that is missing for
@@ -901,6 +902,20 @@ them (§7.7.3):
 
 The View is computed for each request, from its Nodes of that time. A BrowseNext
 of a Node that left it is `Bad_NodeNotInView`.
+
+While the server runs, it increments the ViewVersion Property (UInt32) of a View that
+has one when Nodes enter or leave the View and when it reports a ModelChangeEvent on it
+(Part 3 §5.4, §9.32.3); the application sets the first value, and provides every value
+with a value function or with `server.WithModelChangeEvents(false)`. It sees the
+changes of `NodeNameSpace` and `Node`, the node management services and a NodeSet
+import, not those of a `MapNamespace` or another `NameSpace`, nor the changes since an
+earlier run.
+
+A View whose EventNotifier has the SubscribeToEvents bit provides the events of
+`ReportEvent` and of conditions that occur in an Object of its content that is an
+EventNotifier itself (§5.4), and the
+[model change and semantic change events](#model-change-and-semantic-change-events) in
+its context.
 
 ---
 
@@ -1323,12 +1338,23 @@ Server Object (`i=2253`, EventNotifier SubscribeToEvents), the notifier of
 the default View (§9.32.3); SourceNode is the Server Object, SourceName
 `Server` and Severity 1.
 
+An update of Nodes of a [View](#views) whose EventNotifier has the
+SubscribeToEvents bit is reported in the context of the View too: SourceNode is
+the View, SourceName the name of its BrowseName, and the Changes are those of its
+Nodes, with `NodeAdded` for a Node that entered the View and `NodeDeleted` for one
+that left it (Part 5 §12.16). The event is reported at the View and at the Server
+Object: a client that wants the changes of the address space only filters for
+SourceNode (Part 3 §9.32.3). A Node that enters or leaves a View because of a
+Reference of another Node triggers none (§5.4: "Servers may also generate" it).
+
 "Only those Nodes of the AddressSpace having a NodeVersion shall trigger a
 ModelChangeEvent", and "every time a ModelChangeEvent is issued for a
 Node, its NodeVersion shall be changed" (Part 3 §9.32.2). A node takes
 part when it has a NodeVersion Property: from its NodeSet, from
 `NodeNameSpace.AddNodeVersion`, or from AddNodes with
-`server.WithNodeVersionOnAddNodes(true)` (off by default). For such a node
+`server.WithNodeVersionOnAddNodes(true)` (off by default), which gives one to the
+nodes of the request, but to no Property (§5.6.2) and to none of the nodes that
+AddNodes adds beneath them: NodeVersion is an optional Property. For such a node
 the server reports, and increments the NodeVersion, when
 
 - it is added (`NodeAdded`) or deleted (`NodeDeleted`), by AddNodes,
@@ -1794,8 +1820,28 @@ Requests the server cannot honour are rejected per item:
 `ModifyMonitoredItems` validates a new filter the same way; an item whose new
 filter is rejected keeps its current parameters. A modify without a filter
 restores the default. An event item keeps its parameters as well when its new
-filter is not valid: `BadEventFilterInvalid` for none or one without select
-clauses, `BadFilterNotAllowed` for a `DataChangeFilter` or an `AggregateFilter`.
+filter is not valid: `BadEventFilterInvalid` for none or one without a valid select
+clause, `BadFilterNotAllowed` for a `DataChangeFilter` or an `AggregateFilter`.
+
+**Event filters** (Part 4 §7.22.3). The `EventFilterResult` has the StatusCode of
+each select clause and WhereClause element:
+
+| Select clause | StatusCode |
+|---------------|------------|
+| Without a typeDefinitionId, or with one that is no EventType | `BadTypeDefinitionInvalid` |
+| A path with a null name | `BadBrowseNameInvalid` |
+| Another Attribute than Value of a Variable or NodeId of an Object | `BadAttributeIdInvalid` |
+| Malformed `IndexRange` | `BadIndexRangeInvalid` |
+| `IndexRange` of a scalar that is no String or ByteString | `BadTypeMismatch` |
+
+The field of a clause with an error is null. A field that no EventType declares is
+accepted, as applications report events with fields of their own
+(`BaseEvent.Fields`). The typeDefinitionId restricts a clause to events of that type
+and its subtypes; with BaseEventType it selects the field of any event.
+
+The WhereClause has every operator but InView and RelatedTo, and no
+AttributeOperand. An element with an error is NULL, and a filter whose first element
+is NULL passes no event.
 
 To make a variable usable with a percent deadband, give it an `EURange`
 property holding a `ua.Range`:

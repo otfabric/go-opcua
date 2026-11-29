@@ -18,27 +18,31 @@ func TestEventMonitorCov_ExtractNodeIDFromOperand(t *testing.T) {
 	for name, tc := range map[string]struct {
 		eo   *ua.ExtensionObject
 		want *ua.NodeID
+		st   ua.StatusCode
 	}{
-		"nil object":             {nil, nil},
-		"nil value":              {&ua.ExtensionObject{}, nil},
-		"value literal":          {&ua.ExtensionObject{Value: ua.LiteralOperand{Value: ua.MustVariant(want)}}, want},
-		"value literal no val":   {&ua.ExtensionObject{Value: ua.LiteralOperand{}}, nil},
-		"value literal string":   {&ua.ExtensionObject{Value: ua.LiteralOperand{Value: ua.MustVariant("x")}}, nil},
-		"pointer literal":        {lit(ua.MustVariant(want)), want},
-		"nil pointer literal":    {&ua.ExtensionObject{Value: nilLit}, nil},
-		"pointer literal no val": {&ua.ExtensionObject{Value: &ua.LiteralOperand{}}, nil},
-		"pointer literal int":    {lit(ua.MustVariant(int32(3))), nil},
-		"not a literal":          {elemOp(0), nil},
+		"nil object":             {nil, nil, ua.StatusBadFilterOperandInvalid},
+		"nil value":              {&ua.ExtensionObject{}, nil, ua.StatusBadFilterOperandInvalid},
+		"value literal":          {&ua.ExtensionObject{Value: ua.LiteralOperand{Value: ua.MustVariant(want)}}, want, ua.StatusOK},
+		"value literal no val":   {&ua.ExtensionObject{Value: ua.LiteralOperand{}}, nil, ua.StatusBadFilterLiteralInvalid},
+		"value literal string":   {&ua.ExtensionObject{Value: ua.LiteralOperand{Value: ua.MustVariant("x")}}, nil, ua.StatusBadFilterOperandInvalid},
+		"pointer literal":        {lit(ua.MustVariant(want)), want, ua.StatusOK},
+		"nil pointer literal":    {&ua.ExtensionObject{Value: nilLit}, nil, ua.StatusBadFilterOperandInvalid},
+		"pointer literal no val": {&ua.ExtensionObject{Value: &ua.LiteralOperand{}}, nil, ua.StatusBadFilterLiteralInvalid},
+		"pointer literal int":    {lit(ua.MustVariant(int32(3))), nil, ua.StatusBadFilterOperandInvalid},
+		"not a literal":          {elemOp(0), nil, ua.StatusBadFilterElementInvalid},
 	} {
 		t.Run(name, func(t *testing.T) {
-			require.Equal(t, tc.want, extractNodeIDFromOperand(tc.eo))
+			res, typ := newTestServer().validateWhere(&ua.ContentFilter{Elements: []*ua.ContentFilterElement{cfe(ua.FilterOperatorOfType, tc.eo)}})
+			require.Equal(t, tc.want, typ)
+			require.Equal(t, []ua.StatusCode{tc.st}, res.ElementResults[0].OperandStatusCodes)
+			require.Equal(t, tc.st == ua.StatusOK, res.ElementResults[0].StatusCode == ua.StatusOK)
 		})
 	}
 }
 
 func TestEventMonitorCov_ValidateWhereOperandCounts(t *testing.T) {
 	s := newTestServer()
-	sel := []*ua.SimpleAttributeOperand{{BrowsePath: []*ua.QualifiedName{{Name: "Severity"}}}}
+	sel := []*ua.SimpleAttributeOperand{{TypeDefinitionID: ua.NewNumericNodeID(0, id.BaseEventType), BrowsePath: []*ua.QualifiedName{{Name: "Severity"}}, AttributeID: ua.AttributeIDValue}}
 	sev := saoOp(ua.AttributeIDValue, &ua.QualifiedName{Name: "Severity"})
 	base := lit(ua.MustVariant(ua.NewNumericNodeID(0, id.BaseEventType)))
 	elems := []*ua.ContentFilterElement{
@@ -131,7 +135,7 @@ func TestEventMonitorCov_ResolveFields(t *testing.T) {
 		{BrowsePath: []*ua.QualifiedName{{Name: "Nope"}}},
 		{}, // no browse path
 	}
-	f := selectEventFields(ev, clauses)
+	f := (*Server)(nil).selectEventFields(ev, clauses)
 	require.Equal(t, []byte("evt-1"), f[0].Value())
 	require.True(t, ev.EventType.Equal(f[1].Value().(*ua.NodeID)))
 	require.True(t, ev.SourceNode.Equal(f[2].Value().(*ua.NodeID)))
@@ -150,37 +154,48 @@ func TestEventMonitorCov_EvalNullResults(t *testing.T) {
 	sev := saoOp(ua.AttributeIDValue, &ua.QualifiedName{Name: "Severity"})
 	str := lit(ua.MustVariant("ten"))
 	eval := func(ev *BaseEvent, elems ...*ua.ContentFilterElement) tvl {
-		n := len(elems)
-		return s.evalEventElement(ev, elems, 0, &eventEvalState{visiting: make([]bool, n), done: make([]bool, n), memo: make([]tvl, n)})
+		e := newFilterEvaluator(s, &ua.ContentFilter{Elements: elems})
+		e.event = ev
+		v, _ := e.evalElement(0)
+		return variantTVL(v)
 	}
 
-	// OfType that cannot be decided.
 	require.Equal(t, tvlNull, eval(ev, cfe(ua.FilterOperatorOfType)))
-	require.Equal(t, tvlNull, eval(ev, cfe(ua.FilterOperatorOfType, str)))
+	// "If operand[0] does not resolve to a NodeId that identifies an
+	// ObjectType or VariableType Node, this operation shall always be False"
+	// (Part 4 Table 119).
+	require.Equal(t, tvlFalse, eval(ev, cfe(ua.FilterOperatorOfType, str)))
 	noType := sampleBaseEvent(10)
 	noType.EventType = nil
-	require.Equal(t, tvlNull, eval(noType, ua.OfType(ua.NewNumericNodeID(0, id.SystemEventType))))
+	require.Equal(t, tvlFalse, eval(noType, ua.OfType(ua.NewNumericNodeID(0, id.SystemEventType))))
 	require.Equal(t, tvlFalse, eval(ev, ua.OfType(ua.NewNumericNodeID(0, id.SystemEventType))))
 
-	// Values of different types are not equal, but cannot be ordered: an
-	// ordering comparison of them is NULL, not false.
+	// Values that have no conversion to a common type are neither equal nor
+	// ordered: "This operator returns FALSE if the implicit conversion fails"
+	// (Part 4 Table 118).
 	require.Equal(t, tvlFalse, eval(ev, cfe(ua.FilterOperatorEquals, sev, str)))
 	for _, op := range []ua.FilterOperator{
 		ua.FilterOperatorGreaterThan, ua.FilterOperatorLessThan,
 		ua.FilterOperatorGreaterThanOrEqual, ua.FilterOperatorLessThanOrEqual,
 	} {
-		require.Equal(t, tvlNull, eval(ev, cfe(op, sev, str)), "operator %v", op)
+		require.Equal(t, tvlFalse, eval(ev, cfe(op, sev, str)), "operator %v", op)
 	}
 	// Missing operands (too few, nil) and unsupported operand types.
 	require.Equal(t, tvlNull, eval(ev, cfe(ua.FilterOperatorEquals, sev)))
 	require.Equal(t, tvlNull, eval(ev, cfe(ua.FilterOperatorEquals, nil, sev)))
 	attrOp := ua.NewExtensionObject(&ua.AttributeOperand{NodeID: ua.NewNumericNodeID(0, id.Server), AttributeID: ua.AttributeIDValue})
 	require.Equal(t, tvlNull, eval(ev, cfe(ua.FilterOperatorEquals, attrOp, sev)))
+	// The operators that need a Node (Part 4 §7.22.3).
+	require.Equal(t, tvlNull, eval(ev, cfe(ua.FilterOperatorInView, lit(ua.MustVariant(ua.NewNumericNodeID(0, id.ViewsFolder))))))
 
-	// A NULL condition keeps the event: the filter does not reject on it.
-	require.True(t, s.evalEventFilter(ev, &ua.ContentFilter{Elements: []*ua.ContentFilterElement{
-		cfe(ua.FilterOperatorNot, elemOp(1)), cfe(ua.FilterOperatorGreaterThan, sev, str),
-	}}))
+	// "A ContentFilter which evaluates to NULL after all elements are
+	// evaluated is evaluated as FALSE" (Part 4 §7.7.3).
+	gone := saoOp(ua.AttributeIDValue, &ua.QualifiedName{Name: "Gone"})
+	where := &ua.ContentFilter{Elements: []*ua.ContentFilterElement{
+		cfe(ua.FilterOperatorNot, elemOp(1)), cfe(ua.FilterOperatorGreaterThan, sev, gone),
+	}}
+	require.Equal(t, tvlNull, eval(ev, where.Elements...))
+	require.False(t, s.evalEventFilter(ev, where))
 }
 
 func TestEventMonitorCov_EventTypeMatches(t *testing.T) {

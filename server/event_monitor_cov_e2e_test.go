@@ -83,7 +83,7 @@ func TestEventMonitorCovOfTypeOverTheWire(t *testing.T) {
 	// OfType a node that is not an ObjectType, and one that does not exist:
 	// the filter is accepted with the element results telling why.
 	bad := monitor(other.ID(), 2, &ua.EventFilter{
-		SelectClauses: []*ua.SimpleAttributeOperand{{BrowsePath: []*ua.QualifiedName{{Name: "Severity"}}}},
+		SelectClauses: ua.NewEventFilter().Select("Severity").Build().SelectClauses,
 		WhereClause: &ua.ContentFilter{Elements: []*ua.ContentFilterElement{
 			ua.OfType(variable.ID()),
 			ua.OfType(ua.NewStringNodeID(ns.ID(), "Missing")),

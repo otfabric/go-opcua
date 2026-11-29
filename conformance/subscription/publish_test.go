@@ -455,7 +455,7 @@ func TestPublish_PublishingDisabled(t *testing.T) {
 		PublishingEnabled: true,
 		SubscriptionIDs:   []uint32{sub.id, other.id, other.id + 1000},
 	})
-	require.Equal(t, []ua.StatusCode{ua.StatusOK, ua.StatusBadSessionIDInvalid, ua.StatusBadSubscriptionIDInvalid}, res.Results)
+	require.Equal(t, []ua.StatusCode{ua.StatusOK, ua.StatusBadSubscriptionIDInvalid, ua.StatusBadSubscriptionIDInvalid}, res.Results)
 }
 
 // TestSubscription_ParameterRevision verifies how the server revises the
@@ -545,7 +545,7 @@ func TestSubscription_ModifyTakesEffect(t *testing.T) {
 	_, err := modify(c, sub.id+1000)
 	require.ErrorIs(t, err, ua.StatusBadSubscriptionIDInvalid)
 	_, err = modify(newClient(t, url), sub.id)
-	require.ErrorIs(t, err, ua.StatusBadSessionIDInvalid)
+	require.ErrorIs(t, err, ua.StatusBadSubscriptionIDInvalid, "Part 4 §5.14.3.3")
 
 	// ...until the interval is modified down to 10ms.
 	res, err := modify(c, sub.id)
@@ -638,7 +638,7 @@ func TestSubscription_DeleteStatuses(t *testing.T) {
 	res := mustSendRaw[ua.DeleteSubscriptionsResponse](t, c, &ua.DeleteSubscriptionsRequest{
 		SubscriptionIDs: []uint32{mine.id, foreign.id, foreign.id + 1000},
 	})
-	require.Equal(t, []ua.StatusCode{ua.StatusOK, ua.StatusBadSessionIDInvalid, ua.StatusBadSubscriptionIDInvalid}, res.Results)
+	require.Equal(t, []ua.StatusCode{ua.StatusOK, ua.StatusBadSubscriptionIDInvalid, ua.StatusBadSubscriptionIDInvalid}, res.Results)
 
 	// The subscription and its items disappear.
 	eventually(t, func() bool {
@@ -684,7 +684,7 @@ func TestSubscription_TransferBetweenSessions(t *testing.T) {
 
 	// Ownership moved: the old session is refused, the new one accepted.
 	old := mustSendRaw[ua.SetPublishingModeResponse](t, c1, &ua.SetPublishingModeRequest{PublishingEnabled: true, SubscriptionIDs: []uint32{sub.id}})
-	require.Equal(t, []ua.StatusCode{ua.StatusBadSessionIDInvalid}, old.Results)
+	require.Equal(t, []ua.StatusCode{ua.StatusBadSubscriptionIDInvalid}, old.Results)
 	cur := mustSendRaw[ua.SetPublishingModeResponse](t, c2, &ua.SetPublishingModeRequest{PublishingEnabled: true, SubscriptionIDs: []uint32{sub.id}})
 	require.Equal(t, []ua.StatusCode{ua.StatusOK}, cur.Results)
 

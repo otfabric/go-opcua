@@ -716,7 +716,7 @@ func (s *MonitoredItemService) createItems(req *ua.CreateMonitoredItemsRequest, 
 			if st != ua.StatusOK {
 				res[i] = &ua.MonitoredItemCreateResult{
 					StatusCode:   st,
-					FilterResult: ua.NewExtensionObject(nil),
+					FilterResult: efr,
 				}
 				continue
 			}
@@ -834,10 +834,11 @@ func (s *MonitoredItemService) itemOf(sub *Subscription, id uint32) *MonitoredIt
 }
 
 // parseEventFilter reads the filter of an event item (Part 4 §7.22.3) and
-// returns its EventFilterResult as well.
+// returns its EventFilterResult as well, which an invalid filter has too ("error
+// results associated with the MonitoringFilter", §5.13.2.2).
 func (s *MonitoredItemService) parseEventFilter(eo *ua.ExtensionObject) (*EventMonitoredItem, *ua.ExtensionObject, ua.StatusCode) {
 	if eo == nil || eo.Value == nil {
-		return nil, nil, ua.StatusBadEventFilterInvalid
+		return nil, ua.NewExtensionObject(nil), ua.StatusBadEventFilterInvalid
 	}
 	var ef *ua.EventFilter
 	switch v := eo.Value.(type) {
@@ -848,11 +849,14 @@ func (s *MonitoredItemService) parseEventFilter(eo *ua.ExtensionObject) (*EventM
 	case *ua.DataChangeFilter, ua.DataChangeFilter, *ua.AggregateFilter, ua.AggregateFilter:
 		// "A monitoring filter cannot be used in combination with the
 		// attribute specified" (Part 4 Table 178).
-		return nil, nil, ua.StatusBadFilterNotAllowed
+		return nil, ua.NewExtensionObject(nil), ua.StatusBadFilterNotAllowed
 	default:
-		return nil, nil, ua.StatusBadMonitoredItemFilterInvalid
+		return nil, ua.NewExtensionObject(nil), ua.StatusBadMonitoredItemFilterInvalid
 	}
 	emi, efr, st := s.SubService.srv.validateEventFilter(ef)
+	if efr == nil {
+		return nil, ua.NewExtensionObject(nil), st
+	}
 	return emi, ua.NewExtensionObject(efr), st
 }
 
@@ -906,7 +910,7 @@ func (s *MonitoredItemService) modifyItems(req *ua.ModifyMonitoredItemsRequest, 
 			if st != ua.StatusOK {
 				results[i] = &ua.MonitoredItemModifyResult{
 					StatusCode:   st,
-					FilterResult: ua.NewExtensionObject(nil),
+					FilterResult: efr,
 				}
 				continue
 			}
