@@ -61,9 +61,10 @@ behaviour you may notice, and the deviations of peers are in
   AutomationComponentLogs keep their records in memory, and with `LogOptions.Store` also
   durably, written after the call that made them (docs/uafx.md#logs); it lists no
   GlobalDiscoveryServers; it configures the SecurityKeyServer of a
-  set with the pull model only (no PubSubKeyPushTargets, no RolePermissions,
-  GroupProperties or SecurityGroupFolder of a SecurityGroup), does not keep
-  secured endpoints in place after its restart (they are closed and
+  set without RolePermissions, GroupProperties or a SecurityGroupFolder of a
+  SecurityGroup and without a PushTargetFolder or PushTargetProperties of a
+  PubSubKeyPushTarget (docs/uafx.md#the-push-model-of-a-set), does not keep
+  endpoints with SecurityKeyServices in place after its restart (they are closed and
   established again), asks no GDS, resolves no AliasNames, generates no PubSub configuration
   from the flows, and cannot adapt subscribers to the PublisherId of a
   matched PubSubConnection on AutomationComponents with

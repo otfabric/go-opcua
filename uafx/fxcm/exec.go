@@ -336,6 +336,7 @@ func (x *run) establishRun(ctx context.Context) {
 		return
 	}
 	if x.adopt(ctx) {
+		x.pushKeys(ctx)
 		return
 	}
 	if x.anyFailed() {
@@ -357,7 +358,9 @@ func (x *run) establishRun(ctx context.Context) {
 	x.adaptSubscribers(ctx)
 	if x.anyFailed() {
 		x.stop(ctx)
+		return
 	}
+	x.pushKeys(ctx)
 }
 
 // step runs f on acs and reports whether the run stopped after it.
@@ -2738,7 +2741,8 @@ func (x *run) rollback(ctx context.Context) {
 // remove run its Connection fails with CloseConnectionError and
 // Bad_InvalidState, so that the set is not removed while it may have
 // Connections (design §5.4). A remove run that removed them all removes
-// the SecurityGroups of the set from its SKS (§6.7.3.3, removeSKS).
+// the SecurityGroups and push targets of the set from its SKS (§6.7.3.3,
+// removeSKS).
 func (x *run) closeRun(ctx context.Context, remove bool) {
 	if remove {
 		defer x.removeSKSAfter(ctx)

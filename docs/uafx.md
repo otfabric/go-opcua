@@ -1301,10 +1301,11 @@ With `Options.SecurityKeyServer` the Manager configures the SKS a set
 names in its SecurityKeyServer (§6.7.3.2, §6.8.2, §9.3): before an
 establish run configures an AutomationComponent it adds each
 SecurityGroup of the set to that SKS (AddSecurityGroup, OPC 10000-14
-§8.5.2), and it names the SKS in the SecurityKeyServices of the secured
+§8.5.2), and in the pull model it names the SKS in the SecurityKeyServices of the secured
 WriterGroups, ReaderGroups and DataSetReaders of the set's PubSub
 configurations whose SecurityGroupId is one of the set's (the pull model
-of E.5). The AutomationComponents pull their keys from it themselves.
+of E.5). The AutomationComponents pull their keys from it themselves. A set
+with UsePushModel has its keys pushed ([below](#the-push-model-of-a-set)).
 Without the option the SecurityKeyServer of a set is validated and not
 used, as before.
 
@@ -1359,9 +1360,6 @@ RemoveConnections run of a set tries again.
 
 **Library interpretations**:
 
-- Only the pull model. UsePushModel TRUE and PubSubKeyPushTargets are
-  ConnectionConfigurationSetInvalid with `Bad_NotSupported`
-  (AddPushTarget and ConnectSecurityGroups of E.5 are not called).
 - A SecurityGroup of the set needs a Name, a SecurityGroupId that is empty
   or the Name (OPC 10000-14 §6.2.12.2) and a KeyLifetime above 0
   (`Bad_ConfigurationError`); one with RolePermissions, GroupProperties or
@@ -1376,6 +1374,69 @@ RemoveConnections run of a set tries again.
 - `RemoteSKS` finds the NodeId of a group with GetSecurityGroup
   (§8.3.3); `Bad_NotFound`, which the go-opcua SKS answers, counts as
   `Bad_NoMatch`.
+
+#### The push model of a set
+
+With UsePushModel TRUE (§9.3) the Manager configures the SKS for push
+(§13.4, E.5):
+the SecurityGroups of the set with AddSecurityGroup, its
+PubSubKeyPushTargets with AddPushTarget (OPC 10000-14 §8.7.2), and the
+SecurityGroups each target names with ConnectSecurityGroups (§8.6.3), one
+session per target. The SKS then pushes the keys to the targets
+([pubsub.md](pubsub.md#push-model)). `RemoteSKS` does it with the Methods of
+the SKS, `LocalSKS` with a `security.KeyPusher`; another `SecurityKeyServer`
+needs the Methods of `SecurityKeyPushServer`. Without them the set fails
+with ConnectionConfigurationSetInvalid and `Bad_NotSupported` before any
+AutomationComponent is called.
+
+```go
+pusher, err := security.NewKeyPusher(ks, security.KeyPusherConfig{Dial: (&sks.PushDialer{Options: sksOpts, Certificate: cert}).Dial})
+m, err := fxcm.New(fxcm.Options{
+	SecurityKeyServer: &fxcm.LocalSKS{KeyService: ks, KeyPusher: pusher},
+	// ...
+})
+
+// The AutomationComponent takes the keys of the SecurityGroupIds it knows.
+ring := security.NewKeyRing("SG", security.Aes128CTR())
+rings.Add(ring)
+srv, err := server.New(server.WithPubSub(nil, pubsub.WithKeySource("SG", ring)) /* ... */)
+err = srv.EnableSecurityKeyPush(&rings)
+```
+
+| Step | What the Manager does | Clause |
+|---|---|---|
+| Establish | Checks the groups and targets before any AutomationComponent is called, and adds them as the last step, also when the endpoints were kept in place: "it is recommended that the ConnectionManager establishes the Connections on the AutomationComponents before updating the SKS". A target the SKS has with the same arguments is found (`Good_DataIgnored`), one with others is `Bad_NodeIdExists` | §6.7.3.2, E.5; OPC 10000-14 §8.7.2 |
+| Remove | After a RemoveConnections run that closed every endpoint of the set: RemovePushTarget of each target the Manager added that no other set in use has; otherwise DisconnectSecurityGroups of those it connected that no other set connects. Then the SecurityGroups, as above | §6.7.3.3; OPC 10000-14 §8.6.4, §8.7.3 |
+| Failure | Every Connection of the set fails, and a set with RollbackOnError closes its endpoints; the errors are those above. What the SKS did before the failure is recorded | §10.19 NOTE, §10.25, §6.8.2 |
+
+The Manager removes only what it added: `PushTargets` has, per SKS and
+ApplicationUri, whether it added the target and which SecurityGroups it
+connected, kept with a Store as `push/` records across a restart. A target
+the SKS had before stays, without the connections the Manager made.
+
+Library interpretations of the push model:
+
+- A target is connected to the SecurityGroups of its own `SecurityGroups`
+  ("List of security groups related to the push target", OPC 10000-14
+  §6.2.12.3), which may also be groups the SKS has from elsewhere; one the
+  SKS does not have is ExternalSksProcessingError.
+- A target needs an ApplicationUri, an EndpointUrl, a RequestedKeyCount of
+  at least 3 (§6.2.12.3) and a RetryInterval above 0
+  (`Bad_ConfigurationError`). A PushTargetFolder or PushTargetProperties
+  are `Bad_NotSupported`: the folder needs the Methods of §8.7.4, and
+  AddPushTarget has no argument for the properties.
+- PubSubKeyPushTargets with UsePushModel FALSE ("If FALSE, use the SKS pull
+  model") are ConnectionConfigurationSetInvalid with `Bad_NotSupported`:
+  the targets are not left out silently.
+- The Manager does not fill SecurityKeyServices in the push model: E.6.2 and
+  E.6.3 have the SKS in a group for the pull model. A push target compares
+  the SKS with the SecurityKeyServices of its groups (OPC 10000-14
+  §9.1.3.3), so either the PubSub configuration of the set names the SKS
+  there (Table 40, ApplicationType CLIENT) or the AutomationComponent has
+  DefaultSecurityKeyServices (§6.2.12.4).
+- `RemoteSKS` finds a target to disconnect or remove by its BrowseName in
+  PublishSubscribe.KeyPushTargets ("The ApplicationUri is used as name of
+  the resulting PubSubKeyPushTarget object", §8.7.2).
 
 ### Persistence of the ConnectionManager
 
@@ -2290,7 +2351,7 @@ go run ./examples/uafx/cm -port 4856
 | Persistence: an endpoint restored at its NodeIds with its CreationTime, control and communication after a restart; disable and remove durable; C3-D4 and the persisted check (PC-1, PC-2 with StrictNotPersisted); every store outcome at the commit point and at close (not committed, unknown, fenced, settled); the hook (changes, refusals, NotPersisted, removed components, held ids); quarantine of a corrupt body, a corrupt identity, a conflict (RetryRestore) and an unknown key, and Discard; the gate of a secured group with a static key and after a rotation; a start on a foreign or failing store | `uafx/fxserver` |
 | Crash: the server killed as a subprocess at seven points of establish, close and disable, then restarted on the same FileStore: the endpoint is restored as committed and no durable disable or removal is undone (`TestCrash`) | `uafx/fxserver` |
 | The store contract (`storetest.Run`) on MemoryStore and FileStore, the Domain (fence, Require, Settle, batch identity of a confirming Apply) and the fault injector; fuzz: the state file (`FuzzDecodeState`) and the domain metadata (`FuzzDecodeMeta`) | `uafx/fxstore` |
-| The SecurityKeyServer of a set: two AutomationComponents and a remote SKS over SignAndEncrypt, the SecurityGroup added, the SKS named in the SecurityKeyServices, keys pulled and SignAndEncrypt data flowing, the group kept by a disable and removed with the Connections; a LocalSKS, a group two sets list, a group the SKS had before; a restart of an AutomationComponent and of the Manager on their stores; an SKS that is down or refuses, the push model, PushTargets, invalid SecurityGroups, a record not written, a removal that fails; the results of the SKS Methods; corrupt `sks/` records | `uafx/fxcm`, `uafx/fxserver`, `pubsub/sks` |
+| The SecurityKeyServer of a set: two AutomationComponents and a remote SKS over SignAndEncrypt, the SecurityGroup added, the SKS named in the SecurityKeyServices, keys pulled and SignAndEncrypt data flowing, the group kept by a disable and removed with the Connections; a LocalSKS, a group two sets list, a group the SKS had before; a restart of an AutomationComponent and of the Manager on their stores; an SKS that is down or refuses, invalid SecurityGroups, a record not written, a removal that fails; the push model with keys pushed to both AutomationComponents, shared push targets, those the SKS had before, a restart of the Manager that keeps the endpoints in place; the results of the SKS Methods; corrupt `sks/` and `push/` records | `uafx/fxcm`, `uafx/fxserver`, `pubsub/sks` |
 | The key gate: rotation, wraparound, an SKS that reissues ids or material, static and unavailable sources, a new KeySource | `pubsub` |
 | Fuzz: a hostile server (`FuzzInspectHostileServer`), the UAFX structures (`FuzzDecodeStructures`, and every generated structure with `FuzzDecodeStructure`), the arguments of EstablishConnections (`FuzzDecodeEstablishConnections`), the namespace mapping of NodeSet documents (`FuzzRemap`, and `FuzzScanners` against the regular expressions its scanners replace), the records of persistent endpoints and components (`FuzzDecodeEndpoint`, `FuzzDecodeComponent`) | `uafx`, `internal/nodeset`, `uafx/fxserver` |
 | End to end: every RSA and ECC security policy in both secure modes, anonymous and username identity, multi-chunk responses, concurrent clients, OperationLimits of one node | [`conformance/uafx`](../conformance/uafx) |
@@ -2340,9 +2401,9 @@ The test address space is `internal/testutil/fxtest`.
   What it cannot prove it reports and never closes; it does not take over
   an endpoint it did not record (no adoption of a lost record, Classify
   makes it Unresolved), and a set change is completed by Reconcile only.
-  It configures the SecurityKeyServer of a set with the pull model only,
-  without PubSubKeyPushTargets, RolePermissions, GroupProperties or a
-  SecurityGroupFolder
+  It configures the SecurityKeyServer of a set without RolePermissions,
+  GroupProperties or a SecurityGroupFolder of a SecurityGroup and without a
+  PushTargetFolder or PushTargetProperties of a PubSubKeyPushTarget
   ([The SecurityKeyServer of a set](#the-securitykeyserver-of-a-set)); a
   KeyService that is not persisted loses the groups at a restart of its
   process, which the Manager adds again only at the next establish. A

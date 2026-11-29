@@ -239,7 +239,7 @@ what part is planned.
 | PR-1 to PR-9 | §6.7.5 | C2.2 (engine), C2.3 (Method) | All six actions |
 | PR-10 | Part 84 | C2.3 | Met by PR-3 to PR-8 |
 | EC-1 to EC-8 | §6.7.3.2 | C2.2 | |
-| EC-9, EC-16 | §6.7.3, §13.4, E.5 | partial | C2.2: a set whose flows need no security, or whose SKS keys are already in place (SecurityMode None, or keys provisioned outside the CM). Configuring an SKS (AddSecurityGroup, AddPushTarget, ConnectSecurityGroups, removal) is later, D3. A set that needs SKS configuration the CM cannot do is `ConnectionConfigurationSetInvalid`, not silently established |
+| EC-9, EC-16 | §6.7.3, §13.4, E.5 | C2.2, v1.43.0 | C2.2: a set whose flows need no security, or whose SKS keys are already in place (SecurityMode None, or keys provisioned outside the CM). v1.43.0: the SKS of a set, AddSecurityGroup, AddPushTarget, ConnectSecurityGroups and their removal ([uafx.md](../uafx.md#the-securitykeyserver-of-a-set)). A set that needs SKS configuration the CM cannot do is `ConnectionConfigurationSetInvalid`, not silently established |
 | EC-10, EC-15 | §6.7.3 | C2.2 | See §5 |
 | EC-11 | §6.7.3.2 | C2.2 | As CS-10 |
 | EC-12 | §6.7.3.2 | C2.2 (AuditEntryId, `opcua.WithAuditEntryID`), v1.43.0 (client audit event on the CM's server) | An AuditEntryId and an AuditClientUpdateMethodResultEventType event per call |

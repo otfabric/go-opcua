@@ -631,10 +631,22 @@ IdentifiedSession is a Session that knows the identity of its server. The sessio
 ```go
 type LocalSKS struct {
 	KeyService *security.KeyService
+	// KeyPusher pushes the keys of KeyService to the PubSubKeyPushTargets
+	// of the sets with UsePushModel. Nil: such a set fails with
+	// Bad_NotSupported.
+	KeyPusher *security.KeyPusher
 }
 ```
 
 LocalSKS is a SecurityKeyServer of a KeyService in the process of the ConnectionManager, such as the one a server serves with server.EnableSecurityKeyService. The address of the set is not used.
+
+#### func (LocalSKS) AddPushTarget
+
+```go
+func (l *LocalSKS) AddPushTarget(_ context.Context, _ uafx.SecurityKeyServerAddress, t *ua.PubSubKeyPushTargetDataType) (created bool, connected []string, err error)
+```
+
+AddPushTarget implements SecurityKeyPushServer.
 
 #### func (LocalSKS) AddSecurityGroup
 
@@ -643,6 +655,22 @@ func (l *LocalSKS) AddSecurityGroup(_ context.Context, _ uafx.SecurityKeyServerA
 ```
 
 AddSecurityGroup implements SecurityKeyServer.
+
+#### func (LocalSKS) DisconnectSecurityGroups
+
+```go
+func (l *LocalSKS) DisconnectSecurityGroups(_ context.Context, _ uafx.SecurityKeyServerAddress, applicationURI string, securityGroupIDs []string) error
+```
+
+DisconnectSecurityGroups implements SecurityKeyPushServer.
+
+#### func (LocalSKS) RemovePushTarget
+
+```go
+func (l *LocalSKS) RemovePushTarget(_ context.Context, _ uafx.SecurityKeyServerAddress, applicationURI string) error
+```
+
+RemovePushTarget implements SecurityKeyPushServer.
 
 #### func (LocalSKS) RemoveSecurityGroup
 
@@ -701,10 +729,11 @@ type Manager struct {
 	// (readStatus; a test replaces it before the monitor starts).
 
 	// sksStep serializes the SKS steps of the runs (configureSKS,
-	// removeSKS), so that a SecurityGroup a run adds is not removed by
-	// another that has not seen its set. sks are the SecurityGroups the
-	// Manager added, by their store key (sksKey), under sksMu, which is
-	// taken after every other lock.
+	// pushKeys, removeSKS), so that a SecurityGroup or push target a run
+	// adds is not removed by another that has not seen its set. sks are the
+	// SecurityGroups and pushTargets the push targets the Manager added, by
+	// their store key (sksKey, pushKey), under sksMu, which is taken after
+	// every other lock.
 
 	// p keeps the Manager in Options.Store; nil without one.
 
@@ -811,6 +840,14 @@ func (m *Manager) Process(action uafx.FxProcess, keys ...SetKey) []Started
 ```
 
 Process starts the processing of the sets with action (§6.7.5) and returns at once, one Started per key in the order of keys: Err is ua.StatusBadNodeIDUnknown for a key without a set, ua.StatusBadNotSupported for an action that is not one of FxProcessEnum, ua.StatusBadInvalidState for a set in Processing (Table 86); Run is set when the run started. A set in edit is processed with its last committed Config (decision D7).
+
+#### func (Manager) PushTargets
+
+```go
+func (m *Manager) PushTargets() []PushTargetRecord
+```
+
+PushTargets returns the push targets the Manager added to an SKS or connected SecurityGroups to, and has not removed (with a Store also those of before a restart), sorted.
 
 #### func (Manager) Reconcile
 
@@ -1025,9 +1062,11 @@ type Options struct {
 	// first step of every run of a set.
 	Verify VerifyOptions
 	// SecurityKeyServer configures the SecurityGroups of the sets on
-	// their SKS (§6.7.3.2, §6.7.3.3, E.5; the pull model only) and names
-	// the SKS in the SecurityKeyServices of the secured groups of their
-	// AutomationComponents. LocalSKS is an SKS in this process, RemoteSKS
+	// their SKS (§6.7.3.2, §6.7.3.3, E.5) and names the SKS in the
+	// SecurityKeyServices of the secured groups of their
+	// AutomationComponents (the pull model). One that is a
+	// SecurityKeyPushServer also configures the PubSubKeyPushTargets of
+	// the sets with UsePushModel. LocalSKS is an SKS in this process, RemoteSKS
 	// one reached over OPC UA. Nil: the SecurityKeyServer of a set is
 	// validated and otherwise not used.
 	SecurityKeyServer SecurityKeyServer
@@ -1230,6 +1269,26 @@ type PlannedChange struct {
 
 PlannedChange is one operation of a set change that is owed.
 
+### type PushTargetRecord
+
+```go
+type PushTargetRecord struct {
+	// Address, SecurityPolicyURI and ServerURI are those of the
+	// SecurityKeyServer of the set it was added for (§9.3); Address and
+	// ServerURI identify the SKS.
+	Address, SecurityPolicyURI, ServerURI string
+	// ApplicationURI identifies the push target (OPC 10000-14 §8.7.2).
+	ApplicationURI string
+	// Created reports that the Manager added the push target.
+	Created bool
+	// SecurityGroups are the SecurityGroupIds the Manager connected to it,
+	// sorted.
+	SecurityGroups []string
+}
+```
+
+PushTargetRecord is what a Manager added to a push target of an SKS, which it removes when no set lists it any more.
+
 ### type Recovery
 
 ```go
@@ -1277,6 +1336,14 @@ type RemoteSKS struct {
 
 RemoteSKS is a SecurityKeyServer reached with Dialer, always with SecurityMode SignAndEncrypt (§9.3), the SecurityPolicyUri and the ServerUri of the set: AddSecurityGroup and RemoveSecurityGroup of PublishSubscribe.SecurityGroups, GetSecurityGroup of PublishSubscribe (OPC 10000-14 §8.5.2, §8.5.3, §8.3.3), one session per operation. The identity of the Dialer must be allowed to configure the SKS.
 
+#### func (RemoteSKS) AddPushTarget
+
+```go
+func (r *RemoteSKS) AddPushTarget(ctx context.Context, sks uafx.SecurityKeyServerAddress, t *ua.PubSubKeyPushTargetDataType) (created bool, connected []string, err error)
+```
+
+AddPushTarget implements SecurityKeyPushServer: AddPushTarget of PublishSubscribe.KeyPushTargets and ConnectSecurityGroups of the target, in one session.
+
 #### func (RemoteSKS) AddSecurityGroup
 
 ```go
@@ -1284,6 +1351,22 @@ func (r *RemoteSKS) AddSecurityGroup(ctx context.Context, sks uafx.SecurityKeySe
 ```
 
 AddSecurityGroup implements SecurityKeyServer.
+
+#### func (RemoteSKS) DisconnectSecurityGroups
+
+```go
+func (r *RemoteSKS) DisconnectSecurityGroups(ctx context.Context, sks uafx.SecurityKeyServerAddress, applicationURI string, securityGroupIDs []string) error
+```
+
+DisconnectSecurityGroups implements SecurityKeyPushServer.
+
+#### func (RemoteSKS) RemovePushTarget
+
+```go
+func (r *RemoteSKS) RemovePushTarget(ctx context.Context, sks uafx.SecurityKeyServerAddress, applicationURI string) error
+```
+
+RemovePushTarget implements SecurityKeyPushServer.
 
 #### func (RemoteSKS) RemoveSecurityGroup
 
@@ -1467,6 +1550,30 @@ type SecurityGroupRecord struct {
 ```
 
 SecurityGroupRecord is a SecurityGroup a Manager added to an SKS, which it removes when no set lists it any more.
+
+### type SecurityKeyPushServer
+
+```go
+type SecurityKeyPushServer interface {
+	SecurityKeyServer
+	// AddPushTarget adds the push target t, or finds one with its
+	// parameters (OPC 10000-14 §8.7.2), and connects the SecurityGroups t
+	// names to it (§8.6.3). created reports that it added the target,
+	// connected are the SecurityGroupIds that were not connected before;
+	// both are also what was done when err is not nil. A target with the
+	// ApplicationUri and other parameters is an error.
+	AddPushTarget(ctx context.Context, sks uafx.SecurityKeyServerAddress, t *ua.PubSubKeyPushTargetDataType) (created bool, connected []string, err error)
+	// DisconnectSecurityGroups disconnects the SecurityGroups from the push
+	// target (§8.6.4); a target or SecurityGroup the SKS does not have is
+	// no error.
+	DisconnectSecurityGroups(ctx context.Context, sks uafx.SecurityKeyServerAddress, applicationURI string, securityGroupIDs []string) error
+	// RemovePushTarget removes the push target (§8.7.3); one the SKS does
+	// not have is no error.
+	RemovePushTarget(ctx context.Context, sks uafx.SecurityKeyServerAddress, applicationURI string) error
+}
+```
+
+SecurityKeyPushServer is a SecurityKeyServer with the push model (OPC 10000-14 §8.6, §8.7): the PubSubKeyPushTargets of a set with UsePushModel. LocalSKS with a KeyPusher and RemoteSKS are.
 
 ### type SecurityKeyServer
 

@@ -419,8 +419,9 @@ to `pubsub/sks` with the pull model (Part 81 §6.7.3.2, §6.7.3.3, E.5):
 the SecurityGroups of a set, kept as `sks/` records of the Store, and names
 the SKS in the SecurityKeyServices; `fxserver.ConnectionOptions.SecurityKeys`
 (`sks.Puller`, `sks.EndpointDialer`) pulls the keys on the
-AutomationComponents. Not done: the push model and PubSubKeyPushTargets of a
-set; no ledger row (no peer of opcua-interop implements UAFX). The push model
+AutomationComponents. With UsePushModel it adds the PubSubKeyPushTargets of a
+set and connects their SecurityGroups (`fxcm.SecurityKeyPushServer`, `push/`
+records; OPC 10000-14 §8.6, §8.7). No ledger row (no peer of opcua-interop implements UAFX). The push model
 of the SKS itself is done (OPC 10000-14 §8.6, §8.7): `security.KeyPusher`,
 `sks.PushDialer` and the KeyPushTargets of the address space
 (`server.SKSKeyPusher`), InvalidateKeys and ForceKeyRotation (§8.4.2,
