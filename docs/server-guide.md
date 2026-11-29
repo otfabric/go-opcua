@@ -1476,9 +1476,18 @@ h.RecordValue(nodeID, dv)
 
 Clients then call HistoryRead / HistoryUpdate against the provider. Default `*Historian`
 supports raw, modified, at-time, and processed reads with the Part 13 Aggregates (see
-below), plus UpdateData and raw/at-time deletes. Continuations are session-bound (30s TTL, max 100).
-`returnBounds` is accepted but bounding/interpolation is not implemented. Without
-`SetHistorian`, HistoryRead reports unsupported / non-historized.
+below), plus UpdateData and raw/at-time deletes. Continuation points belong to a session
+(at most 100). Without `SetHistorian`, HistoryRead reports unsupported / non-historized.
+
+| Read | `*Historian` (Part 11) |
+|---|---|
+| Raw (§6.5.3.2) | The time domain needs two of startTime, endTime and numValuesPerNode (`Bad_HistoryOperationInvalid` otherwise). endTime before startTime, or endTime and a count alone, read backwards; equal times read the value of that time. At most numValuesPerNode values, with a continuation point when there are more; `returnBounds` returns the Bounding Values of §4.6 (Table 1), `Bad_BoundNotFound` for one that is not found. The most recent value of a timestamp, with the ExtraData bit when it hides others. `Good_NoData` without values |
+| Modified (§6.5.3.3) | The same time domain and continuation points, ordered by SourceTimestamp; the value of an INSERT is the new one, of the others the one that was changed. `returnBounds` is `Bad_InvalidArgument` |
+| At time (§6.5.5) | The raw value at the time, or the value Interpolated with the AggregateConfiguration of the node (Simple Bounding Values with useSimpleBounds), see `aggregate.ValuesAt` |
+| Processed (§6.5.4) | See below |
+
+TimestampsToReturn Neither is `Bad_TimestampsToReturnInvalid` (§4.5), and an indexRange
+`Bad_NotSupported` (§6.4), for every `HistoryProvider`.
 
 ### Processed reads (Part 13 Aggregates)
 
@@ -1508,13 +1517,17 @@ result is `Bad_AggregateListMismatch` otherwise) and source timestamps:
 TimestampsToReturn Server or Neither is `Bad_TimestampsToReturnInvalid`
 (Part 13 §5.4.3.1); Both is accepted.
 
+A response has at most 10000 intervals of a node; a longer read (up to
+`aggregate.MaxIntervals`) goes on with a continuation point (Part 11 §6.5.4.2, §6.3).
+
 A custom `HistoryProvider` gets the Aggregates for free: when it does not implement
 `ProcessedHistoryReader`, the server reads its raw values with `ReadRaw` from one
 ProcessingInterval before the first interval to one after the last (Part 13 §3.1.8:
 the search for bounding values covers at least a ProcessingInterval), follows its
 continuation points, and calculates. Implement `AggregateConfigProvider` to give the
 configuration of each Variable. A provider that implements `ProcessedHistoryReader`
-calculates the Aggregates itself; with `AggregateFunctionLister` it lists them in
+calculates the Aggregates itself, and what it returns goes into one response unless it
+is a `ProcessedIntervalReader`; with `AggregateFunctionLister` it lists them in
 the AggregateFunctions folder of the HistoryServerCapabilities, which otherwise
 lists `aggregate.Functions()` for a provider without `ProcessedHistoryReader` and
 nothing for one with it. The package can also be used directly:

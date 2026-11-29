@@ -217,24 +217,32 @@ func (s *AttributeService) HistoryRead(ctx context.Context, sc *uasc.SecureChann
 		}, nil
 	}
 
+	if st := checkHistoryReadData(details, req.TimestampsToReturn); st != ua.StatusOK {
+		return &ua.HistoryReadResponse{
+			ResponseHeader:  responseHeader(req.RequestHeader.RequestHandle, st),
+			Results:         []*ua.HistoryReadResult{},
+			DiagnosticInfos: []*ua.DiagnosticInfo{},
+		}, nil
+	}
+
 	// The operations the request continues: their points are taken first, so
 	// that those that begin do not free them and leave them their places.
 	results := make([]*ua.HistoryReadResult, len(req.NodesToRead))
 	cpReq := cps.begin(sessionKey(sess))
-	providerCPs := make([][]byte, len(req.NodesToRead))
+	points := make([]historyCP, len(req.NodesToRead))
 	for i, n := range req.NodesToRead {
 		var st ua.StatusCode
-		if providerCPs[i], st = cpReq.resume(n.ContinuationPoint); st != ua.StatusOK {
+		if points[i], st = cpReq.resume(n.ContinuationPoint); st != ua.StatusOK {
 			results[i] = &ua.HistoryReadResult{StatusCode: st}
 		}
 	}
 
 	for i, n := range req.NodesToRead {
-		providerCP := providerCPs[i]
+		providerCP := points[i].provider
 		switch {
 		case results[i] != nil:
 			continue
-		case len(providerCP) > 0:
+		case len(n.ContinuationPoint) > 0:
 			cpReq.settle()
 		case cpReq.full():
 			results[i] = &ua.HistoryReadResult{StatusCode: ua.StatusBadNoContinuationPoints}
@@ -243,6 +251,7 @@ func (s *AttributeService) HistoryRead(ctx context.Context, sc *uasc.SecureChann
 
 		// The HistoryProvider may take as long as its store needs.
 		var result *ua.HistoryReadResult
+		next := 0
 		outside(ctx, func(ctx context.Context) {
 			if isEvent {
 				result = &ua.HistoryReadResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}
@@ -251,9 +260,15 @@ func (s *AttributeService) HistoryRead(ctx context.Context, sc *uasc.SecureChann
 				}
 			} else if st := s.srv.checkDataHistory(ctx, sc, sess, n.NodeID, false); st != ua.StatusOK {
 				result = &ua.HistoryReadResult{StatusCode: st}
+			} else if n.IndexRange != "" {
+				// "If the Historian does not support index ranges, but an
+				// indexRange parameter is provided, then the Server shall
+				// return Bad_NotSupported" (Part 11 §6.4): the
+				// HistoryProvider has none.
+				result = &ua.HistoryReadResult{StatusCode: ua.StatusBadNotSupported}
 			} else {
 				var err error
-				result, err = s.historyReadData(ctx, sc, sess, historian, req, i, details, n.NodeID, providerCP)
+				result, next, err = s.historyReadData(ctx, sc, sess, historian, req, i, details, points[i])
 				if err != nil {
 					result = &ua.HistoryReadResult{StatusCode: ua.StatusBadInternalError}
 				}
@@ -266,7 +281,7 @@ func (s *AttributeService) HistoryRead(ctx context.Context, sc *uasc.SecureChann
 			// The provider may not have seen the point, or kept it.
 			historian.ReleaseContinuation(providerCP)
 		}
-		result.ContinuationPoint = cpReq.bind(result.ContinuationPoint)
+		result.ContinuationPoint = cpReq.bind(result.ContinuationPoint, next)
 		results[i] = result
 	}
 
@@ -302,29 +317,69 @@ func unsupportedHistoryRead(req *ua.HistoryReadRequest) *ua.HistoryReadResponse 
 	}
 }
 
-// historyReadData reads the data history of operation i of req, nodeID:
-// the Annotations of the node for ReadAnnotationDataDetails and for the
+// checkHistoryReadData checks the parameters of a HistoryRead of data that
+// hold for every node: NEITHER "is not a valid setting for any HistoryRead
+// accessing HistoricalDataNodes" (Part 11 §4.5), of startTime, endTime and
+// numValuesPerNode "at least two of these shall be specified" (§6.5.3.2,
+// §6.5.3.3), and for modified values "the returnBounds parameter shall be set
+// to FALSE for this case, otherwise the Server returns a
+// Bad_InvalidArgument StatusCode". The answers are service results (Part 4
+// §5.11.3 Table 51).
+func checkHistoryReadData(details any, ttr ua.TimestampsToReturn) ua.StatusCode {
+	if _, _, isEvent := eventReadDetails(details); isEvent {
+		return ua.StatusOK // "This parameter is ignored" (Part 11 §4.5)
+	}
+	if ttr > ua.TimestampsToReturnBoth {
+		return ua.StatusBadTimestampsToReturnInvalid
+	}
+	d := rawModifiedDetails(details)
+	switch {
+	case d == nil:
+		return ua.StatusOK
+	case !timeDomainGiven(d.NumValuesPerNode, d.StartTime, d.EndTime):
+		return ua.StatusBadHistoryOperationInvalid
+	case d.IsReadModified && d.ReturnBounds:
+		return ua.StatusBadInvalidArgument
+	}
+	return ua.StatusOK
+}
+
+// historyReadData reads the data history of operation i of req: the
+// Annotations of the node for ReadAnnotationDataDetails and for the
 // ReadRawModifiedDetails of its Annotations Property (Part 11 §5.1.2,
 // §6.5.6), when the provider keeps them; the values of the node otherwise
-// (dispatchHistoryRead).
-func (s *AttributeService) historyReadData(ctx context.Context, sc *uasc.SecureChannel, sess *session, h HistoryProvider, req *ua.HistoryReadRequest, i int, details any, nodeID *ua.NodeID, continuationPoint []byte) (*ua.HistoryReadResult, error) {
+// (dispatchHistoryRead). cp is the point the operation goes on from; next is
+// the interval a processed read goes on with, 0 for none.
+func (s *AttributeService) historyReadData(ctx context.Context, sc *uasc.SecureChannel, sess *session, h HistoryProvider, req *ua.HistoryReadRequest, i int, details any, cp historyCP) (res *ua.HistoryReadResult, next int, err error) {
+	nodeID := req.NodesToRead[i].NodeID
+	if d := processedDetails(details); d != nil {
+		// HistoryRead checked that there is an aggregateType per node.
+		return readProcessed(h, d, nodeID, d.AggregateType[i], req.TimestampsToReturn, cp.interval, maxProcessedIntervals)
+	}
+	if cp.interval > 0 {
+		// The point of a processed read.
+		return &ua.HistoryReadResult{StatusCode: ua.StatusBadContinuationPointInvalid}, 0, nil
+	}
 	if d := annotationReadDetails(details); d != nil {
-		return s.readAnnotations(ctx, sc, sess, h, d, nodeID)
+		res, err = s.readAnnotations(ctx, sc, sess, h, d, nodeID)
+		return res, 0, err
 	}
 	if p, ok := h.(AnnotationHistoryProvider); ok {
 		if d := rawModifiedDetails(details); d != nil {
 			if owner := s.srv.annotationsPropertyOwner(nodeID); owner != nil {
 				if st := s.srv.checkDataHistory(ctx, sc, sess, owner, false); st != ua.StatusOK {
-					return &ua.HistoryReadResult{StatusCode: st}, nil
+					return &ua.HistoryReadResult{StatusCode: st}, 0, nil
 				}
 				if d.IsReadModified {
-					return &ua.HistoryReadResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}, nil
+					return &ua.HistoryReadResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}, 0, nil
 				}
-				return p.ReadRawAnnotations(owner, d.StartTime, d.EndTime, d.NumValuesPerNode, continuationPoint)
+				res, err = p.ReadRawAnnotations(owner, d.StartTime, d.EndTime, d.NumValuesPerNode, cp.provider)
+				return res, 0, err
 			}
 		}
 	}
-	return s.dispatchHistoryRead(h, req, i, details, nodeID, continuationPoint)
+	res, err = s.dispatchHistoryRead(h, details, nodeID, cp.provider)
+	return res, 0, err
 }
 
 // continues reports whether a HistoryRead with the details given continues at
@@ -346,8 +401,8 @@ func rawModifiedDetails(details any) *ua.ReadRawModifiedDetails {
 	return nil
 }
 
-// dispatchHistoryRead reads the history of operation i of req, nodeID.
-func (s *AttributeService) dispatchHistoryRead(h HistoryProvider, req *ua.HistoryReadRequest, i int, details any, nodeID *ua.NodeID, continuationPoint []byte) (*ua.HistoryReadResult, error) {
+// dispatchHistoryRead reads the raw, modified or at time history of nodeID.
+func (s *AttributeService) dispatchHistoryRead(h HistoryProvider, details any, nodeID *ua.NodeID, continuationPoint []byte) (*ua.HistoryReadResult, error) {
 	switch v := details.(type) {
 	case *ua.ReadRawModifiedDetails:
 		return readRawModified(h, v, nodeID, continuationPoint)
@@ -365,13 +420,8 @@ func (s *AttributeService) dispatchHistoryRead(h HistoryProvider, req *ua.Histor
 			return &ua.HistoryReadResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}, nil
 		}
 		return reader.ReadAtTime(nodeID, v.ReqTimes, v.UseSimpleBounds)
-	case *ua.ReadProcessedDetails, ua.ReadProcessedDetails:
-		d := processedDetails(v)
-		if d == nil {
-			return &ua.HistoryReadResult{StatusCode: ua.StatusBadHistoryOperationInvalid}, nil
-		}
-		// HistoryRead checked that there is an aggregateType per node.
-		return readProcessed(h, d, nodeID, d.AggregateType[i], req.TimestampsToReturn)
+	case *ua.ReadProcessedDetails: // nil
+		return &ua.HistoryReadResult{StatusCode: ua.StatusBadHistoryOperationInvalid}, nil
 	default:
 		return &ua.HistoryReadResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}, nil
 	}

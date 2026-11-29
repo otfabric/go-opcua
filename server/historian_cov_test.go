@@ -82,8 +82,9 @@ func TestHistorianCov_ReverseRead(t *testing.T) {
 	require.NotEmpty(t, res.ContinuationPoint)
 	res, err = h.ReadRaw(nodeID, time.Time{}, time.Time{}, 0, false, res.ContinuationPoint)
 	require.NoError(t, err)
-	// The older samples (2, 1, 0) are outside the range: last page.
-	require.Equal(t, []float64{3}, histValues(t, res))
+	// The samples 1 and 0 are outside the range: last page.
+	// The bounding value at the end comes last.
+	require.Equal(t, []float64{3, 2}, histValues(t, res))
 	require.Empty(t, res.ContinuationPoint)
 }
 
@@ -143,7 +144,7 @@ func TestHistorianCov_SetHistorianNil(t *testing.T) {
 		t.Helper()
 		resp, err := svc.HistoryRead(context.Background(), nil, &ua.HistoryReadRequest{
 			RequestHeader:      reqHeader(),
-			HistoryReadDetails: ua.NewExtensionObject(&ua.ReadRawModifiedDetails{NumValuesPerNode: 10}),
+			HistoryReadDetails: ua.NewExtensionObject(&ua.ReadRawModifiedDetails{StartTime: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), NumValuesPerNode: 10}),
 			NodesToRead:        []*ua.HistoryReadValueID{{NodeID: nodeID}},
 		}, 1)
 		require.NoError(t, err)

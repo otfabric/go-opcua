@@ -15,11 +15,12 @@ import (
 
 // bind and resolve are requests of their own.
 func (r *historyCPRegistry) bind(sessionAuth string, providerCP []byte) []byte {
-	return r.begin(sessionAuth).bind(providerCP)
+	return r.begin(sessionAuth).bind(providerCP, 0)
 }
 
 func (r *historyCPRegistry) resolve(sessionAuth string, outer []byte) ([]byte, ua.StatusCode) {
-	return r.begin(sessionAuth).resume(outer)
+	cp, st := r.begin(sessionAuth).resume(outer)
+	return cp.provider, st
 }
 
 func TestHistoryCPRegistry_Empty(t *testing.T) {

@@ -18,12 +18,13 @@ var (
 	_ AtTimeHistoryDeleter    = (*Historian)(nil)
 	_ AtTimeHistoryReader     = (*Historian)(nil)
 	_ ModifiedHistoryReader   = (*Historian)(nil)
-	_ ProcessedHistoryReader  = (*Historian)(nil)
+	_ ProcessedIntervalReader = (*Historian)(nil)
 	_ AggregateFunctionLister = (*Historian)(nil)
 	_ AggregateConfigProvider = (*Historian)(nil)
 )
 
 type historyModification struct {
+	seq              uint64
 	value            *ua.DataValue
 	modificationTime time.Time
 	updateType       ua.HistoryUpdateType
@@ -76,9 +77,7 @@ func (h *Historian) UpdateData(nodeID *ua.NodeID, perform ua.PerformUpdateType, 
 			}
 			nh.samples = insertSample(nh.samples, cloneDataValue(dv))
 			trimSamples(nh)
-			h.modifications[nodeKey] = append(h.modifications[nodeKey], historyModification{
-				value: cloneDataValue(dv), modificationTime: time.Now().UTC(), updateType: ua.HistoryUpdateTypeInsert,
-			})
+			h.addModificationLocked(nodeKey, dv, ua.HistoryUpdateTypeInsert)
 			ops[i] = ua.StatusOK
 
 		case ua.PerformUpdateTypeReplace:
@@ -86,24 +85,18 @@ func (h *Historian) UpdateData(nodeID *ua.NodeID, perform ua.PerformUpdateType, 
 				ops[i] = ua.StatusBadNoEntryExists
 				continue
 			}
+			h.addModificationLocked(nodeKey, nh.samples[idx], ua.HistoryUpdateTypeReplace)
 			nh.samples[idx] = cloneDataValue(dv)
-			h.modifications[nodeKey] = append(h.modifications[nodeKey], historyModification{
-				value: cloneDataValue(dv), modificationTime: time.Now().UTC(), updateType: ua.HistoryUpdateTypeReplace,
-			})
 			ops[i] = ua.StatusOK
 
 		case ua.PerformUpdateTypeUpdate:
 			if exists {
+				h.addModificationLocked(nodeKey, nh.samples[idx], ua.HistoryUpdateTypeReplace)
 				nh.samples[idx] = cloneDataValue(dv)
-				h.modifications[nodeKey] = append(h.modifications[nodeKey], historyModification{
-					value: cloneDataValue(dv), modificationTime: time.Now().UTC(), updateType: ua.HistoryUpdateTypeReplace,
-				})
 			} else {
 				nh.samples = insertSample(nh.samples, cloneDataValue(dv))
 				trimSamples(nh)
-				h.modifications[nodeKey] = append(h.modifications[nodeKey], historyModification{
-					value: cloneDataValue(dv), modificationTime: time.Now().UTC(), updateType: ua.HistoryUpdateTypeInsert,
-				})
+				h.addModificationLocked(nodeKey, dv, ua.HistoryUpdateTypeInsert)
 			}
 			ops[i] = ua.StatusOK
 
@@ -217,78 +210,6 @@ func (h *Historian) DeleteAtTime(nodeID *ua.NodeID, reqTimes []time.Time) *ua.Hi
 	return &ua.HistoryUpdateResult{StatusCode: ua.StatusOK, OperationResults: ops}
 }
 
-// ReadAtTime implements AtTimeHistoryReader (nearest-previous / exact match).
-func (h *Historian) ReadAtTime(nodeID *ua.NodeID, reqTimes []time.Time, useSimpleBounds bool) (*ua.HistoryReadResult, error) {
-	_ = useSimpleBounds
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	nh, ok := h.stores[nodeID.String()]
-	if !ok {
-		return &ua.HistoryReadResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}, nil
-	}
-
-	out := make([]*ua.DataValue, len(reqTimes))
-	for i, ts := range reqTimes {
-		dv := nearestPrevious(nh.samples, ts)
-		if dv == nil {
-			out[i] = &ua.DataValue{
-				EncodingMask:    ua.DataValueStatusCode | ua.DataValueSourceTimestamp,
-				Status:          ua.StatusBadNoData,
-				SourceTimestamp: ts,
-			}
-			continue
-		}
-		out[i] = cloneDataValue(dv)
-	}
-	return &ua.HistoryReadResult{
-		StatusCode:  ua.StatusOK,
-		HistoryData: ua.NewExtensionObject(&ua.HistoryData{DataValues: out}),
-	}, nil
-}
-
-// ReadModified implements ModifiedHistoryReader.
-func (h *Historian) ReadModified(nodeID *ua.NodeID, startTime, endTime time.Time, numValues uint32, continuationPoint []byte) (*ua.HistoryReadResult, error) {
-	if len(continuationPoint) > 0 {
-		return &ua.HistoryReadResult{StatusCode: ua.StatusBadContinuationPointInvalid}, nil
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	nodeKey := nodeID.String()
-	if _, ok := h.stores[nodeKey]; !ok {
-		return &ua.HistoryReadResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}, nil
-	}
-
-	mods := h.modifications[nodeKey]
-	var values []*ua.DataValue
-	var infos []*ua.ModificationInfo
-	for _, m := range mods {
-		ts := m.value.SourceTimestamp
-		if !startTime.IsZero() && ts.Before(startTime) {
-			continue
-		}
-		if !endTime.IsZero() && ts.After(endTime) {
-			continue
-		}
-		values = append(values, cloneDataValue(m.value))
-		infos = append(infos, &ua.ModificationInfo{
-			ModificationTime: m.modificationTime,
-			UpdateType:       m.updateType,
-		})
-		if numValues > 0 && uint32(len(values)) >= numValues {
-			break
-		}
-	}
-	return &ua.HistoryReadResult{
-		StatusCode: ua.StatusOK,
-		HistoryData: ua.NewExtensionObject(&ua.HistoryModifiedData{
-			DataValues:        values,
-			ModificationInfos: infos,
-		}),
-	}, nil
-}
-
 // ReadProcessed implements ProcessedHistoryReader: it calculates every
 // Aggregate of [aggregate.Functions] over the samples of nodeID (Part 11
 // §6.5.4, Part 13 §5.4), AnnotationCount over its Annotations, with the configuration of [Historian.AggregateConfig]
@@ -296,11 +217,17 @@ func (h *Historian) ReadModified(nodeID *ua.NodeID, startTime, endTime time.Time
 // Bad_HistoryOperationUnsupported; the other results are those of
 // [aggregate.Request.Check] and [aggregate.Request.Calculate].
 func (h *Historian) ReadProcessed(nodeID *ua.NodeID, startTime, endTime time.Time, processingInterval float64, aggregateType *ua.NodeID, aggregateConfiguration *ua.AggregateConfiguration) (*ua.HistoryReadResult, error) {
+	res, _, err := h.ReadProcessedIntervals(nodeID, startTime, endTime, processingInterval, aggregateType, aggregateConfiguration, 0, aggregate.MaxIntervals)
+	return res, err
+}
+
+// ReadProcessedIntervals implements [ProcessedIntervalReader].
+func (h *Historian) ReadProcessedIntervals(nodeID *ua.NodeID, startTime, endTime time.Time, processingInterval float64, aggregateType *ua.NodeID, aggregateConfiguration *ua.AggregateConfiguration, first, count int) (*ua.HistoryReadResult, bool, error) {
 	h.mu.Lock()
 	nh, ok := h.stores[nodeID.String()]
 	if !ok {
 		h.mu.Unlock()
-		return &ua.HistoryReadResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}, nil
+		return &ua.HistoryReadResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}, false, nil
 	}
 	cfg := h.aggregateConfigLocked(nodeID)
 	samples := slices.Clone(nh.samples)
@@ -312,9 +239,10 @@ func (h *Historian) ReadProcessed(nodeID *ua.NodeID, startTime, endTime time.Tim
 
 	r, st := processedRequest(startTime, endTime, processingInterval, aggregateType, cfg.Override(aggregateConfiguration))
 	if st != ua.StatusOK {
-		return &ua.HistoryReadResult{StatusCode: st}, nil
+		return &ua.HistoryReadResult{StatusCode: st}, false, nil
 	}
-	return processedResult(r, samples, annotations), nil
+	res, more := processedResult(r, samples, annotations, first, count)
+	return res, more, nil
 }
 
 // AggregateFunctions implements [AggregateFunctionLister]: the Historian
@@ -378,17 +306,4 @@ func cloneDataValue(dv *ua.DataValue) *ua.DataValue {
 	}
 	cp := *dv
 	return &cp
-}
-
-func nearestPrevious(samples []*ua.DataValue, ts time.Time) *ua.DataValue {
-	var best *ua.DataValue
-	for _, s := range samples {
-		if s.SourceTimestamp.After(ts) {
-			continue
-		}
-		if best == nil || s.SourceTimestamp.After(best.SourceTimestamp) {
-			best = s
-		}
-	}
-	return best
 }

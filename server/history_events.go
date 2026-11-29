@@ -378,19 +378,25 @@ func eventReadDetails(details any) (d *ua.ReadEventDetails, supported, ok bool) 
 	return nil, false, false
 }
 
+// timeDomainGiven reports whether a HistoryRead specifies at least two of
+// numValuesPerNode, startTime and endTime (Part 11 §6.5.2.1, §6.5.3.1).
+func timeDomainGiven(numValues uint32, start, end time.Time) bool {
+	given := 0
+	for _, ok := range []bool{numValues > 0, !start.IsZero(), !end.IsZero()} {
+		if ok {
+			given++
+		}
+	}
+	return given >= 2
+}
+
 // checkReadEventDetails checks the parameters of a ReadEventDetails that
 // hold for every node of the request (Part 11 §6.5.2.1 Table 29): at least
 // two of NumValuesPerNode, StartTime and EndTime, and a Filter with at least
 // one SelectClause. The answers are service results (Part 4 §5.11.3 Table
 // 51).
 func checkReadEventDetails(d *ua.ReadEventDetails) ua.StatusCode {
-	given := 0
-	for _, ok := range []bool{d.NumValuesPerNode > 0, !d.StartTime.IsZero(), !d.EndTime.IsZero()} {
-		if ok {
-			given++
-		}
-	}
-	if given < 2 {
+	if !timeDomainGiven(d.NumValuesPerNode, d.StartTime, d.EndTime) {
 		return ua.StatusBadHistoryOperationInvalid
 	}
 	if d.Filter == nil || len(d.Filter.SelectClauses) == 0 {
