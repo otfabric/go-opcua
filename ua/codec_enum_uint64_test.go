@@ -24,10 +24,15 @@ func TestEnum_Uint64HighBit(t *testing.T) {
 
 	j, err := EncodeJSON(&in)
 	require.NoError(t, err)
-	require.Contains(t, string(j), "9223372036854775813")
-	var jout testOptionSet64Holder
-	require.NoError(t, DecodeJSON(j, &jout))
-	require.Equal(t, in, jout)
+	// "Int64 and UInt64 values shall be formatted as a decimal number encoded
+	// as a JSON string" (OPC 10000-6 §5.4.2.3).
+	require.Equal(t, `{"Mask":"9223372036854775813"}`, string(j))
+	for _, doc := range []string{string(j), `{"Mask":9223372036854775813}`} {
+		var jout testOptionSet64Holder
+		require.NoError(t, DecodeJSON([]byte(doc), &jout))
+		require.Equal(t, in, jout)
+	}
+	require.ErrorIs(t, DecodeJSON([]byte(`{"Mask":"x"}`), new(testOptionSet64Holder)), StatusBadDecodingError)
 
 	x, err := EncodeXML(&in)
 	require.NoError(t, err)

@@ -148,7 +148,7 @@ func TestBinaryNilSafety(t *testing.T) {
 		"DiagnosticInfo":     {(*DiagnosticInfo)(nil), "00"},
 		"GUID":               {(*GUID)(nil), "00000000000000000000000000000000"},
 		"GUID short":         {&GUID{Data1: 1}, "01000000000000000000000000000000"},
-		"DataValue no value": {&DataValue{EncodingMask: DataValueValue}, "0100"},
+		"DataValue no value": {&DataValue{EncodingMask: DataValueValue}, "00"},
 		"struct fields":      {&KeyValuePair{}, "0000ffffffff00"},
 		"null ext object":    {&ExtensionObject{EncodingMask: ExtensionObjectBinary, TypeID: NewTwoByteExpandedNodeID(9)}, "000901ffffffff"},
 		"no type or body":    {&ExtensionObject{}, "000000"},

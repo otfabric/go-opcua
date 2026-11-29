@@ -160,6 +160,44 @@ func TestJSONDefaultMembers(t *testing.T) {
 	require.ErrorIs(t, err, StatusBadEncodingLimitsExceeded)
 }
 
+// TestBinaryDefaultMembers: the bits of the mask are False "if the Value is
+// Null", "if the StatusCode is Good" and "if the SourceTimestamp is
+// DateTime.MinValue", and the Picoseconds without a timestamp "are ignored"
+// (OPC 10000-6 §5.2.2.17 Table 27).
+func TestBinaryDefaultMembers(t *testing.T) {
+	const all = DataValueValue | DataValueStatusCode | DataValueSourceTimestamp | DataValueSourcePicoseconds |
+		DataValueServerTimestamp | DataValueServerPicoseconds
+	ts := time.Date(1601, 1, 1, 0, 0, 0, 100, time.UTC)
+	for _, c := range []struct {
+		name string
+		v    *DataValue
+		want string
+	}{
+		{"defaults", &DataValue{EncodingMask: all}, "00"},
+		{"null Variant", &DataValue{EncodingMask: all, Value: &Variant{}, SourcePicoseconds: 1, ServerPicoseconds: 2}, "00"},
+		{"before 1601", &DataValue{EncodingMask: all, SourceTimestamp: time.Unix(-1<<40, 0), ServerTimestamp: ts}, "280100000000000000" + "0000"},
+		{"no bits", &DataValue{Value: MustVariant(true), Status: StatusBad, SourceTimestamp: ts, SourcePicoseconds: 1}, "00"},
+		{"picoseconds", &DataValue{EncodingMask: all, Value: MustVariant(true), Status: StatusBad, SourceTimestamp: ts, SourcePicoseconds: 65535, ServerTimestamp: ts, ServerPicoseconds: 10000},
+			"3f" + "0101" + "00000080" + "0100000000000000" + "0f27" + "0100000000000000" + "0f27"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			require.Equal(t, c.want, binOf(t, c.v))
+		})
+	}
+
+	// "The decoder shall treat values greater than or equal to 10 000 as the
+	// value '9999'."
+	var dv DataValue
+	_, err := dv.Decode([]byte{0x3c, 1, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 1, 0, 0, 0, 0, 0, 0, 0, 0x10, 0x27})
+	require.NoError(t, err)
+	require.Equal(t, uint16(9999), dv.SourcePicoseconds)
+	require.Equal(t, uint16(9999), dv.ServerPicoseconds)
+	dv = DataValue{}
+	_, err = dv.Decode([]byte{0x30, 1, 0, 2, 0})
+	require.NoError(t, err)
+	require.Equal(t, DataValue{Value: &Variant{}}, dv)
+}
+
 // TestJSONNullExtensionObject: "The default value for an ExtensionObject is
 // serialized as an empty JSON object in the VerboseEncoding and omitted in
 // the CompactEncoding" (OPC 10000-6 §5.4.2.16); as an element of an array a
@@ -179,7 +217,7 @@ func TestJSONNullExtensionObject(t *testing.T) {
 			}{
 				{JSONCompact, `null`, `{"MonitoredItemId":1}`, `[null]`},
 				{JSONVerbose, `{}`, `{"StatusCode":{},"MonitoredItemId":1,"RevisedSamplingInterval":0,"RevisedQueueSize":0,"FilterResult":{}}`, `[null]`},
-				{JSONLegacyReversible, `null`, `{"StatusCode":0,"MonitoredItemId":1,"RevisedSamplingInterval":0,"RevisedQueueSize":0,"FilterResult":null}`, `[null]`},
+				{JSONLegacyReversible, `null`, `{"MonitoredItemId":1,"RevisedSamplingInterval":0,"RevisedQueueSize":0,"FilterResult":null}`, `[null]`},
 			} {
 				b, err := EncodeJSON(null, WithJSONForm(c.form))
 				require.NoError(t, err)

@@ -63,7 +63,51 @@ func (d *DataValue) decodeDepth(b []byte, depth int) (int, error) {
 	if d.Has(DataValueServerPicoseconds) {
 		d.ServerPicoseconds = buf.ReadUint16()
 	}
+	// "The decoder shall treat values greater than or equal to 10 000 as the
+	// value '9999'", and "If the source timestamp is missing the Picoseconds
+	// are ignored" (Part 6 §5.2.2.17).
+	d.SourcePicoseconds = min(d.SourcePicoseconds, maxPicoseconds)
+	d.ServerPicoseconds = min(d.ServerPicoseconds, maxPicoseconds)
+	if !d.Has(DataValueSourceTimestamp) {
+		d.SourcePicoseconds = 0
+		d.EncodingMask &^= DataValueSourcePicoseconds
+	}
+	if !d.Has(DataValueServerTimestamp) {
+		d.ServerPicoseconds = 0
+		d.EncodingMask &^= DataValueServerPicoseconds
+	}
 	return buf.Pos(), buf.Error()
+}
+
+// maxPicoseconds is the largest number of 10 ps intervals of a timestamp, whose
+// resolution is 100 ns (Part 6 §5.2.2.17).
+const maxPicoseconds = 9999
+
+// binaryMask is the encoding mask of the binary encoding. A bit is "False if
+// the Value is Null", "if the StatusCode is Good" and "if the SourceTimestamp
+// is DateTime.MinValue" (Part 6 §5.2.2.17 Table 27), whatever the mask; the
+// Picoseconds go with their timestamp (§5.1.4).
+func (d *DataValue) binaryMask() byte {
+	mask := d.EncodingMask
+	if isNullVariant(d.Value) {
+		mask &^= DataValueValue
+	}
+	if d.Status == StatusOK {
+		mask &^= DataValueStatusCode
+	}
+	if isNullDateTime(d.SourceTimestamp) {
+		mask &^= DataValueSourceTimestamp
+	}
+	if isNullDateTime(d.ServerTimestamp) {
+		mask &^= DataValueServerTimestamp
+	}
+	if mask&DataValueSourceTimestamp == 0 {
+		mask &^= DataValueSourcePicoseconds
+	}
+	if mask&DataValueServerTimestamp == 0 {
+		mask &^= DataValueServerPicoseconds
+	}
+	return mask
 }
 
 func (d *DataValue) Encode() ([]byte, error) {
@@ -80,25 +124,26 @@ func (d *DataValue) encodeDepth(depth int) ([]byte, error) {
 		buf.WriteUint8(0)
 		return buf.Bytes(), buf.Error()
 	}
-	buf.WriteUint8(d.EncodingMask)
+	mask := d.binaryMask()
+	buf.WriteUint8(mask)
 
-	if d.Has(DataValueValue) {
+	if mask&DataValueValue != 0 {
 		buf.WriteStruct(d.Value)
 	}
-	if d.Has(DataValueStatusCode) {
+	if mask&DataValueStatusCode != 0 {
 		buf.WriteUint32(uint32(d.Status))
 	}
-	if d.Has(DataValueSourceTimestamp) {
+	if mask&DataValueSourceTimestamp != 0 {
 		buf.WriteTime(d.SourceTimestamp)
 	}
-	if d.Has(DataValueSourcePicoseconds) {
-		buf.WriteUint16(d.SourcePicoseconds)
+	if mask&DataValueSourcePicoseconds != 0 {
+		buf.WriteUint16(min(d.SourcePicoseconds, maxPicoseconds))
 	}
-	if d.Has(DataValueServerTimestamp) {
+	if mask&DataValueServerTimestamp != 0 {
 		buf.WriteTime(d.ServerTimestamp)
 	}
-	if d.Has(DataValueServerPicoseconds) {
-		buf.WriteUint16(d.ServerPicoseconds)
+	if mask&DataValueServerPicoseconds != 0 {
+		buf.WriteUint16(min(d.ServerPicoseconds, maxPicoseconds))
 	}
 	return buf.Bytes(), buf.Error()
 }
