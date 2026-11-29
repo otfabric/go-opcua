@@ -943,13 +943,7 @@ func (s *Server) Close() error {
 
 // sessionRemoved is called by the session broker after it forgot a session.
 func (s *Server) sessionRemoved(sess *session, reason SessionCloseReason) {
-	// Part 4 §7.9: the continuation points of a session are released with it.
-	if s.view != nil {
-		s.view.store().releaseSession(sessionKey(sess))
-	}
-	if s.query != nil {
-		s.query.store().releaseSession(sessionKey(sess))
-	}
+	s.releaseContinuationPoints(sess)
 	s.diag.sessionRemoved(sess, reason == SessionTimedOut)
 	s.observeSessionClosed(sess, reason)
 	// OPC 10000-20 §4.2.2: a fileHandle is valid in its session only.
@@ -958,6 +952,27 @@ func (s *Server) sessionRemoved(sess *session, reason SessionCloseReason) {
 	s.push.sessionEnded(sess.ID)
 	s.guardSessionEnded(sess)
 	s.auditSessionEnd(sess, reason)
+}
+
+// releaseContinuationPoints frees the continuation points of a session, which
+// end with it (Part 4 §7.9).
+func (s *Server) releaseContinuationPoints(sess *session) {
+	if s.view != nil {
+		s.view.store().releaseSession(sessionKey(sess))
+	}
+	if s.query != nil {
+		s.query.store().releaseSession(sessionKey(sess))
+	}
+	_, cps := s.history()
+	cps.releaseSession(sessionKey(sess))
+}
+
+// releaseOfEnded frees the continuation points of a session that ended while
+// a request of it was handled.
+func (s *Server) releaseOfEnded(sess *session) {
+	if sess != nil && !s.sb.has(sess) {
+		s.releaseContinuationPoints(sess)
+	}
 }
 
 // sessionReapInterval is how often the server looks for timed-out sessions.
@@ -978,9 +993,6 @@ func (s *Server) reapSessions(ctx context.Context) {
 		case now := <-t.C:
 			for _, sess := range s.sb.reapExpired(now) {
 				s.cfg.logger.Info("session timed out", "session_id", sess.ID)
-				if _, cps := s.history(); cps != nil && sess.AuthTokenID != nil {
-					cps.releaseSession(sess.AuthTokenID.String())
-				}
 			}
 		}
 	}

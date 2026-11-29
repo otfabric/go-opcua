@@ -142,8 +142,8 @@ func TestMonitoredItemLimits(t *testing.T) {
 }
 
 // TestBrowseContinuationPoints_SessionBound: Browse continuation points are
-// limited per session (Bad_NoContinuationPoints) and belong to their session
-// (Part 4 §7.9).
+// limited per session, those of earlier requests make room for new ones, and
+// they belong to their session (Part 4 §7.9).
 func TestBrowseContinuationPoints_SessionBound(t *testing.T) {
 	c, _, _, url := setupWith(t, nil, server.WithMaxBrowseContinuationPoints(1))
 	other := testutil.NewTestClient(t, url)
@@ -162,7 +162,14 @@ func TestBrowseContinuationPoints_SessionBound(t *testing.T) {
 	first := browse(c)
 	require.Equal(t, ua.StatusOK, first.StatusCode)
 	require.NotEmpty(t, first.ContinuationPoint)
-	require.Equal(t, ua.StatusBadNoContinuationPoints, browse(c).StatusCode)
+	// A point of an earlier request makes room for a new one; a request
+	// that needs more than the maximum is Bad_NoContinuationPoints.
+	earlier := first
+	first = browse(c)
+	require.Equal(t, ua.StatusOK, first.StatusCode)
+	freed, err := c.BrowseNext(ctx, &ua.BrowseNextRequest{ContinuationPoints: [][]byte{earlier.ContinuationPoint}})
+	require.NoError(t, err)
+	require.Equal(t, ua.StatusBadContinuationPointInvalid, freed.Results[0].StatusCode)
 
 	next := func(c *opcua.Client) ua.StatusCode {
 		resp, err := c.BrowseNext(ctx, &ua.BrowseNextRequest{ContinuationPoints: [][]byte{first.ContinuationPoint}})
@@ -185,8 +192,11 @@ func TestQuery_ContinuationPointsSessionBound(t *testing.T) {
 	resp, err := queryByType(ctx, c, f.CustomVarType, true, nil, 1)
 	require.NoError(t, err)
 	require.NotEmpty(t, resp.ContinuationPoint)
-	_, err = queryByType(ctx, c, f.CustomVarType, true, nil, 1)
-	require.True(t, errors.Is(err, ua.StatusBadNoContinuationPoints), "got %v", err)
+	earlier := resp.ContinuationPoint
+	resp, err = queryByType(ctx, c, f.CustomVarType, true, nil, 1)
+	require.NoError(t, err)
+	_, err = c.QueryNext(ctx, &ua.QueryNextRequest{ContinuationPoint: earlier})
+	require.True(t, errors.Is(err, ua.StatusBadContinuationPointInvalid), "got %v", err)
 
 	_, err = other.QueryNext(ctx, &ua.QueryNextRequest{ContinuationPoint: resp.ContinuationPoint})
 	require.True(t, errors.Is(err, ua.StatusBadContinuationPointInvalid), "got %v", err)
@@ -234,7 +244,7 @@ func TestServerCapabilities_Mandatory(t *testing.T) {
 	require.Equal(t, float64(0), dvs[2].Value.Value())
 	require.Equal(t, uint16(10), dvs[3].Value.Value())
 	require.Equal(t, uint16(5), dvs[4].Value.Value())
-	require.Equal(t, uint16(0), dvs[5].Value.Value())
+	require.Equal(t, uint16(100), dvs[5].Value.Value())
 	require.Equal(t, ua.TypeIDExtensionObject, dvs[6].Value.Type())
 	require.Equal(t, int32(0), dvs[6].Value.ArrayLength())
 }

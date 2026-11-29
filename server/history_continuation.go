@@ -3,147 +3,66 @@
 package server
 
 import (
-	"crypto/rand"
-	"encoding/hex"
-	"sync"
-	"time"
-
 	"github.com/otfabric/go-opcua/ua"
 )
 
 // historyCPRegistry binds opaque OPC UA continuation points to sessions.
 // Provider tokens remain internal; clients only ever see registry-owned bytes.
+// A session holds at most maxHistoryContinuationPoints; see [cpStore]. The
+// provider is told about the points that are freed (onRelease).
 type historyCPRegistry struct {
-	mu        sync.Mutex
-	items     map[string]*historyCPBinding
-	onRelease func([]byte)
-}
-
-type historyCPBinding struct {
-	sessionAuth string
-	providerCP  []byte
-	created     time.Time
+	cps *cpStore[[]byte]
 }
 
 func newHistoryCPRegistry(onRelease func([]byte)) *historyCPRegistry {
-	return &historyCPRegistry{
-		items:     make(map[string]*historyCPBinding),
-		onRelease: onRelease,
-	}
+	r := &historyCPRegistry{cps: newCPStore[[]byte]()}
+	r.cps.onFree = onRelease
+	return r
 }
 
-func (r *historyCPRegistry) bind(sessionAuth string, providerCP []byte) []byte {
-	if r == nil || len(providerCP) == 0 {
-		return providerCP
-	}
-	outer := make([]byte, 16)
-	_, _ = rand.Read(outer)
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.evictLocked()
-	r.items[hex.EncodeToString(outer)] = &historyCPBinding{
-		sessionAuth: sessionAuth,
-		providerCP:  append([]byte(nil), providerCP...),
-		created:     time.Now(),
-	}
-	return outer
+// historyCPRequest is the use one HistoryRead makes of the continuation
+// points of its session.
+type historyCPRequest struct {
+	*cpRequest[[]byte]
 }
 
-// resolve returns the provider CP for a client-supplied outer CP.
-// On session mismatch or unknown/expired CP, returns BadContinuationPointInvalid.
-func (r *historyCPRegistry) resolve(sessionAuth string, outer []byte) ([]byte, ua.StatusCode) {
+func (r *historyCPRegistry) begin(sessionAuth string) historyCPRequest {
+	return historyCPRequest{r.cps.begin(sessionAuth, maxHistoryContinuationPoints)}
+}
+
+// resume returns the provider's point of the point outer of the session; nil
+// for none. The point is used up: the provider issues a new one if needed.
+// Anything but a point of the session is BadContinuationPointInvalid.
+func (q historyCPRequest) resume(outer []byte) ([]byte, ua.StatusCode) {
 	if len(outer) == 0 {
 		return nil, ua.StatusOK
 	}
-	if r == nil {
-		return outer, ua.StatusOK
-	}
-	key := hex.EncodeToString(outer)
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.evictLocked()
-	b, ok := r.items[key]
+	cp, ok := q.take(outer)
 	if !ok {
 		return nil, ua.StatusBadContinuationPointInvalid
 	}
-	if b.sessionAuth != sessionAuth {
-		return nil, ua.StatusBadContinuationPointInvalid
-	}
-	// One-shot: consume outer binding; provider will issue a new inner CP if needed.
-	delete(r.items, key)
-	return append([]byte(nil), b.providerCP...), ua.StatusOK
+	return cp, ua.StatusOK
 }
 
-// release frees the provider CP of an outer CP owned by sessionAuth. An
-// unknown or expired CP, or one of another session, is left alone and
-// reported as BadContinuationPointInvalid (Part 4 §5.11.3).
+// bind stores the point of the provider and returns the one for the client.
+func (q historyCPRequest) bind(providerCP []byte) []byte {
+	if len(providerCP) == 0 {
+		return nil
+	}
+	return q.store(append([]byte(nil), providerCP...))
+}
+
+// release frees the point outer of the session. Anything but a point of the
+// session is left alone and reported as BadContinuationPointInvalid (Part 4
+// §5.11.3).
 func (r *historyCPRegistry) release(sessionAuth string, outer []byte) ua.StatusCode {
-	if r == nil || len(outer) == 0 {
-		return ua.StatusOK
+	q := r.begin(sessionAuth)
+	cp, st := q.resume(outer)
+	if len(cp) > 0 {
+		r.cps.free([][]byte{cp})
 	}
-	key := hex.EncodeToString(outer)
-	r.mu.Lock()
-	r.evictLocked()
-	b, ok := r.items[key]
-	if !ok || b.sessionAuth != sessionAuth {
-		r.mu.Unlock()
-		return ua.StatusBadContinuationPointInvalid
-	}
-	delete(r.items, key)
-	fn := r.onRelease
-	r.mu.Unlock()
-	if fn != nil {
-		fn(b.providerCP)
-	}
-	return ua.StatusOK
+	return st
 }
 
-func (r *historyCPRegistry) releaseSession(sessionAuth string) {
-	if r == nil || sessionAuth == "" {
-		return
-	}
-	r.mu.Lock()
-	var provider [][]byte
-	for k, b := range r.items {
-		if b.sessionAuth == sessionAuth {
-			provider = append(provider, b.providerCP)
-			delete(r.items, k)
-		}
-	}
-	fn := r.onRelease
-	r.mu.Unlock()
-	if fn != nil {
-		for _, cp := range provider {
-			fn(cp)
-		}
-	}
-}
-
-func (r *historyCPRegistry) evictLocked() {
-	now := time.Now()
-	for k, v := range r.items {
-		if now.Sub(v.created) > historyContinuationTTL {
-			if r.onRelease != nil {
-				r.onRelease(v.providerCP)
-			}
-			delete(r.items, k)
-		}
-	}
-	for len(r.items) > maxHistoryContinuationPoints {
-		var oldest string
-		var oldestTime time.Time
-		for k, v := range r.items {
-			if oldest == "" || v.created.Before(oldestTime) {
-				oldest = k
-				oldestTime = v.created
-			}
-		}
-		if oldest == "" {
-			break
-		}
-		if r.onRelease != nil {
-			r.onRelease(r.items[oldest].providerCP)
-		}
-		delete(r.items, oldest)
-	}
-}
+// releaseSession frees the points of the session.
+func (r *historyCPRegistry) releaseSession(sessionAuth string) { r.cps.releaseSession(sessionAuth) }

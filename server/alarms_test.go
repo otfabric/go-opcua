@@ -204,7 +204,7 @@ func TestClientUserID(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Equal(t, "", clientUserID(context.Background()))
-	require.Equal(t, "Anonymous", clientUserID(callerCtx(&ua.AnonymousIdentityToken{})))
+	require.Empty(t, clientUserID(callerCtx(&ua.AnonymousIdentityToken{})), "null (OPC 10000-5 §6.4.3)")
 	require.Equal(t, "bob", clientUserID(callerCtx(&ua.UserNameIdentityToken{UserName: "bob"})))
 	require.Equal(t, "CN=operator", clientUserID(callerCtx(&ua.X509IdentityToken{CertificateData: der})))
 	// A certificate chain (leaf | issuer) names the subject of its leaf.

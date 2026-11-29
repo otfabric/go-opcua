@@ -74,9 +74,6 @@ func (s *SessionService) CreateSession(ctx context.Context, sc *uasc.SecureChann
 	sess.channelID.Store(requestChannelID(ctx))
 	if reclaimed != nil {
 		s.srv.cfg.logger.Info("session closed to make room: its secure channel is gone", "session_id", reclaimed.ID, "max_sessions", s.srv.cfg.sessionLimit())
-		if _, cps := s.srv.history(); cps != nil && reclaimed.AuthTokenID != nil {
-			cps.releaseSession(reclaimed.AuthTokenID.String())
-		}
 	}
 
 	// Ensure session timeout is reasonable
@@ -590,10 +587,6 @@ func (s *SessionService) CloseSession(ctx context.Context, sc *uasc.SecureChanne
 	if sess := s.srv.sb.peek(authToken); sess != nil && !sess.boundTo(sc) {
 		return nil, ua.StatusBadSecureChannelIDInvalid
 	}
-	if _, cps := s.srv.history(); cps != nil && authToken != nil {
-		cps.releaseSession(authToken.String())
-	}
-
 	// The Publish requests queued for the session will not be answered by
 	// a subscription any more: answer them now (Part 4 §5.7.4).
 	if ss := s.srv.SubscriptionService; ss != nil && authToken != nil {

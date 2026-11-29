@@ -18,7 +18,9 @@ import (
 // Retention is bounded: each EnableNode call sets a per-node ring buffer
 // (default 1000 samples), each EnableEvents call one of events per notifier
 // (default 1000 events). Storage is not durable across process restarts.
-// Continuation points expire after 30s and are capped at 100 active tokens.
+// A continuation point stays until it is read on or released
+// (ReleaseContinuation); the server limits those of a session and releases
+// them with it.
 type Historian struct {
 	mu     sync.Mutex
 	stores map[string]*nodeHistory // keyed by NodeID.String()
@@ -64,14 +66,9 @@ type historyContinuation struct {
 	nextIndex   int
 	numValues   uint32
 	bounds      bool
-	created     time.Time
 }
 
-const (
-	defaultHistoryMaxSamples     = 1000
-	historyContinuationTTL       = 30 * time.Second
-	maxHistoryContinuationPoints = 100
-)
+const defaultHistoryMaxSamples = 1000
 
 // NewHistorian creates a new in-memory historian.
 func NewHistorian() *Historian {
@@ -227,9 +224,7 @@ func (h *Historian) readRaw(nodeID *ua.NodeID, annotations bool, startTime, endT
 					nextIndex:   next,
 					numValues:   numValues,
 					bounds:      returnBounds,
-					created:     time.Now(),
 				}
-				h.cleanExpiredContinuations()
 
 				if reverse {
 					sort.SliceStable(matches, func(a, b int) bool {
@@ -270,45 +265,6 @@ func (h *Historian) ReleaseContinuation(continuationPoint []byte) {
 	cpKey := hex.EncodeToString(continuationPoint)
 	delete(h.continuations, cpKey)
 	delete(h.eventCPs, cpKey)
-}
-
-func (h *Historian) cleanExpiredContinuations() {
-	now := time.Now()
-	for k, v := range h.continuations {
-		if now.Sub(v.created) > historyContinuationTTL {
-			delete(h.continuations, k)
-		}
-	}
-	if len(h.continuations) > maxHistoryContinuationPoints {
-		// Evict oldest.
-		var oldest string
-		var oldestTime time.Time
-		for k, v := range h.continuations {
-			if oldest == "" || v.created.Before(oldestTime) {
-				oldest = k
-				oldestTime = v.created
-			}
-		}
-		if oldest != "" {
-			delete(h.continuations, oldest)
-		}
-	}
-	for k, v := range h.eventCPs {
-		if now.Sub(v.created) > historyContinuationTTL {
-			delete(h.eventCPs, k)
-		}
-	}
-	for len(h.eventCPs) > maxHistoryContinuationPoints {
-		var oldest string
-		var oldestTime time.Time
-		for k, v := range h.eventCPs {
-			if oldest == "" || v.created.Before(oldestTime) {
-				oldest = k
-				oldestTime = v.created
-			}
-		}
-		delete(h.eventCPs, oldest)
-	}
 }
 
 func generateContinuationPoint() []byte {

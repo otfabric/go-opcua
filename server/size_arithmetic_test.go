@@ -104,7 +104,7 @@ func TestDecryptUserPasswordLengthBoundaries(t *testing.T) {
 func TestQueryFirstMaxDataSetsToReturnBoundaries(t *testing.T) {
 	srv := newTestServer()
 	srv.cfg.query = true
-	svc := &QueryService{srv: srv, cps: newCPStore[[]*ua.QueryDataSet]()}
+	svc := &QueryService{srv: srv, cps: newCPStore[queryContinuation]()}
 	query := func(max uint32) *ua.QueryFirstResponse {
 		t.Helper()
 		resp, err := svc.QueryFirst(context.Background(), nil, &ua.QueryFirstRequest{
@@ -129,7 +129,7 @@ func TestQueryFirstMaxDataSetsToReturnBoundaries(t *testing.T) {
 		}
 		require.Len(t, r.QueryDataSets, int(max), "MaxDataSetsToReturn %#x", max)
 		require.NotEmpty(t, r.ContinuationPoint, "MaxDataSetsToReturn %#x", max)
-		svc.cps = newCPStore[[]*ua.QueryDataSet]()
+		svc.cps = newCPStore[queryContinuation]()
 	}
 }
 

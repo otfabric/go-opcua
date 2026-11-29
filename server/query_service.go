@@ -5,6 +5,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uasc"
@@ -23,7 +24,14 @@ type QueryService struct {
 
 	// cps holds the QueryDataSets that did not fit within a client's
 	// MaxDataSetsToReturn limit, to be retrieved via QueryNext.
-	cps *cpStore[[]*ua.QueryDataSet]
+	cps *cpStore[queryContinuation]
+}
+
+// queryContinuation is a query that goes on: the QueryDataSets left and the
+// MaxDataSetsToReturn of the QueryFirst.
+type queryContinuation struct {
+	sets []*ua.QueryDataSet
+	max  int
 }
 
 // WithQuery enables the Query service set (QueryFirst, QueryNext, Part 4
@@ -43,9 +51,9 @@ func WithQuery(enabled bool) Option {
 
 // store returns the continuation point store, creating it for a
 // QueryService that was built without one.
-func (s *QueryService) store() *cpStore[[]*ua.QueryDataSet] {
+func (s *QueryService) store() *cpStore[queryContinuation] {
 	if s.cps == nil {
-		s.cps = newCPStore[[]*ua.QueryDataSet]()
+		s.cps = newCPStore[queryContinuation]()
 	}
 	return s.cps
 }
@@ -71,6 +79,7 @@ func (s *QueryService) QueryFirst(ctx context.Context, sc *uasc.SecureChannel, r
 		return nil, ua.StatusBadServiceUnsupported
 	}
 	sess := s.srv.sb.Session(req.RequestHeader.AuthenticationToken)
+	defer s.srv.releaseOfEnded(sess)
 	scope := &queryScope{ctx: ctx, sess: sess, sc: sc}
 
 	// Views are not maintained by this server. A null/absent view means the
@@ -130,18 +139,7 @@ func (s *QueryService) QueryFirst(ctx context.Context, sc *uasc.SecureChannel, r
 	// A limit above the largest int is no limit, where int has 32 bits
 	// too.
 	max := intOfUint32(req.MaxDataSetsToReturn)
-	if max > 0 && len(sets) > max {
-		cp, ok := s.storeContinuation(sess, sets[max:])
-		if !ok {
-			// Part 4 §7.9: all continuation points of the session are
-			// in use.
-			return nil, ua.StatusBadNoContinuationPoints
-		}
-		resp.QueryDataSets = sets[:max]
-		resp.ContinuationPoint = cp
-	} else {
-		resp.QueryDataSets = sets
-	}
+	resp.ContinuationPoint, resp.QueryDataSets = page(s.begin(sess), sets, max)
 
 	return resp, nil
 }
@@ -280,13 +278,18 @@ func (s *QueryService) readDataDescription(scope *queryScope, node *Node, dd *ua
 	return dv.Value
 }
 
-// storeContinuation saves overflow data sets for sess and returns a
-// continuation token, or false when sess holds all the continuation points
-// it may (Part 4 §7.9).
-func (s *QueryService) storeContinuation(sess *session, sets []*ua.QueryDataSet) ([]byte, bool) {
-	stored := make([]*ua.QueryDataSet, len(sets))
-	copy(stored, sets)
-	return s.store().store(sessionKey(sess), s.srv.cfg.queryContinuationPointLimit(), stored)
+// begin starts the use of the continuation points by one request.
+func (s *QueryService) begin(sess *session) *cpRequest[queryContinuation] {
+	return s.store().begin(sessionKey(sess), s.srv.cfg.queryContinuationPointLimit())
+}
+
+// page returns the first max data sets of sets and the continuation point of
+// the others, nil when there are none.
+func page(cps *cpRequest[queryContinuation], sets []*ua.QueryDataSet, max int) ([]byte, []*ua.QueryDataSet) {
+	if max <= 0 || len(sets) <= max {
+		return nil, sets
+	}
+	return cps.store(queryContinuation{sets: slices.Clone(sets[max:]), max: max}), sets[:max]
 }
 
 // QueryNext implements the OPC UA QueryNext service.
@@ -309,11 +312,14 @@ func (s *QueryService) QueryNext(ctx context.Context, sc *uasc.SecureChannel, r 
 
 	// A continuation point belongs to the session that created it (Part 4
 	// §7.9): for any other session it is Bad_ContinuationPointInvalid.
-	owner := sessionKey(s.srv.sb.Session(req.RequestHeader.AuthenticationToken))
-	sets, ok := s.store().take(owner, req.ContinuationPoint)
+	sess := s.srv.sb.Session(req.RequestHeader.AuthenticationToken)
+	defer s.srv.releaseOfEnded(sess)
+	cps := s.begin(sess)
+	cont, ok := cps.take(req.ContinuationPoint)
 	if !ok {
 		return nil, ua.StatusBadContinuationPointInvalid
 	}
+	cps.settle()
 
 	if req.ReleaseContinuationPoint {
 		return &ua.QueryNextResponse{
@@ -322,10 +328,10 @@ func (s *QueryService) QueryNext(ctx context.Context, sc *uasc.SecureChannel, r 
 		}, nil
 	}
 
-	// Return all remaining data sets and retire the continuation point. This
-	// server does not re-paginate a QueryNext batch.
+	cp, sets := page(cps, cont.sets, cont.max)
 	return &ua.QueryNextResponse{
-		ResponseHeader: responseHeader(req.RequestHeader.RequestHandle, ua.StatusOK),
-		QueryDataSets:  sets,
+		ResponseHeader:           responseHeader(req.RequestHeader.RequestHandle, ua.StatusOK),
+		QueryDataSets:            sets,
+		RevisedContinuationPoint: cp,
 	}, nil
 }

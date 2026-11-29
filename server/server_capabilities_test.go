@@ -31,7 +31,7 @@ func TestServerCapabilitiesMandatory(t *testing.T) {
 	require.Equal(t, float64(0), capabilityOf(t, srv, id.ServerServerCapabilitiesMinSupportedSampleRate))
 	require.Equal(t, uint16(defaultMaxBrowseContinuationPoints), capabilityOf(t, srv, id.ServerServerCapabilitiesMaxBrowseContinuationPoints))
 	require.Equal(t, uint16(defaultMaxQueryContinuationPoints), capabilityOf(t, srv, id.ServerServerCapabilitiesMaxQueryContinuationPoints))
-	require.Equal(t, uint16(0), capabilityOf(t, srv, id.ServerServerCapabilitiesMaxHistoryContinuationPoints))
+	require.Equal(t, uint16(maxHistoryContinuationPoints), capabilityOf(t, srv, id.ServerServerCapabilitiesMaxHistoryContinuationPoints))
 	require.Equal(t, []*ua.ExtensionObject{}, capabilityOf(t, srv, id.ServerServerCapabilitiesSoftwareCertificates))
 }
 

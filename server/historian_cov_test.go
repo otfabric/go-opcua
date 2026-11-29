@@ -104,60 +104,31 @@ func TestHistorianCov_ExactPageHasNoContinuation(t *testing.T) {
 	h.mu.Unlock()
 }
 
-func TestHistorianCov_ContinuationExpiryAndCap(t *testing.T) {
+// A continuation point stays until it is read on or released (Part 4 §7.9).
+func TestHistorianCov_ContinuationReadOnOrReleased(t *testing.T) {
 	h := NewHistorian()
 	nodeID := ua.NewStringNodeID(2, "Cov.Cap")
 	h.EnableNode(nodeID, 100)
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	histFill(h, nodeID, base, 5)
 
-	newCP := func() []byte {
-		t.Helper()
+	var cps [][]byte
+	for range maxHistoryContinuationPoints + 5 {
 		res, err := h.ReadRaw(nodeID, time.Time{}, time.Time{}, 1, false, nil)
 		require.NoError(t, err)
 		require.NotEmpty(t, res.ContinuationPoint)
-		return res.ContinuationPoint
+		cps = append(cps, res.ContinuationPoint)
 	}
-
-	// An expired continuation point is dropped the next time one is created.
-	expired := newCP()
-	h.mu.Lock()
-	for _, c := range h.continuations {
-		c.created = time.Now().Add(-2 * historyContinuationTTL)
-	}
-	h.mu.Unlock()
-	_ = newCP()
-	res, err := h.ReadRaw(nodeID, time.Time{}, time.Time{}, 0, false, expired)
-	require.NoError(t, err)
-	require.Equal(t, ua.StatusBadContinuationPointInvalid, res.StatusCode)
-
-	// Fill up to the cap, the first one being clearly the oldest.
-	h.mu.Lock()
-	for k := range h.continuations {
-		delete(h.continuations, k)
-	}
-	h.mu.Unlock()
-	oldest := newCP()
-	h.mu.Lock()
-	for _, c := range h.continuations {
-		c.created = time.Now().Add(-time.Second)
-	}
-	h.mu.Unlock()
-	var newest [][]byte
-	for i := 0; i < maxHistoryContinuationPoints; i++ {
-		newest = append(newest, newCP())
-	}
-	h.mu.Lock()
-	require.Len(t, h.continuations, maxHistoryContinuationPoints)
-	h.mu.Unlock()
-
-	// The oldest was evicted, the newer ones still work.
-	res, err = h.ReadRaw(nodeID, time.Time{}, time.Time{}, 0, false, oldest)
-	require.NoError(t, err)
-	require.Equal(t, ua.StatusBadContinuationPointInvalid, res.StatusCode)
-	res, err = h.ReadRaw(nodeID, time.Time{}, time.Time{}, 0, false, newest[len(newest)-1])
+	res, err := h.ReadRaw(nodeID, time.Time{}, time.Time{}, 0, false, cps[0])
 	require.NoError(t, err)
 	require.Equal(t, []float64{1}, histValues(t, res))
+	res, err = h.ReadRaw(nodeID, time.Time{}, time.Time{}, 0, false, cps[0])
+	require.NoError(t, err)
+	require.Equal(t, ua.StatusBadContinuationPointInvalid, res.StatusCode, "read on")
+	h.ReleaseContinuation(cps[1])
+	res, err = h.ReadRaw(nodeID, time.Time{}, time.Time{}, 0, false, cps[1])
+	require.NoError(t, err)
+	require.Equal(t, ua.StatusBadContinuationPointInvalid, res.StatusCode, "released")
 }
 
 func TestHistorianCov_SetHistorianNil(t *testing.T) {

@@ -58,7 +58,6 @@ type eventContinuation struct {
 	numValues   uint32
 	lastTime    time.Time
 	lastSeq     uint64
-	created     time.Time
 }
 
 // EnableEvents keeps the event history of notifier, at most maxEvents
@@ -189,9 +188,7 @@ func (h *Historian) ReadEvents(notifier *ua.NodeID, startTime, endTime time.Time
 			numValues:   numValues,
 			lastTime:    last.time,
 			lastSeq:     last.seq,
-			created:     time.Now(),
 		}
-		h.cleanExpiredContinuations()
 		h.mu.Unlock()
 	}
 	if len(out) == 0 {

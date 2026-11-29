@@ -45,7 +45,7 @@ func (s *Server) initHandlers() {
 	s.RegisterHandler(id.DeleteNodesRequestEncodingDefaultBinary, node.DeleteNodes)
 	s.RegisterHandler(id.DeleteReferencesRequestEncodingDefaultBinary, node.DeleteReferences)
 
-	view := &ViewService{srv: s, cps: newCPStore[[]*ua.ReferenceDescription]()}
+	view := &ViewService{srv: s, cps: newCPStore[browseContinuation]()}
 	s.view = view
 	s.RegisterHandler(id.BrowseRequestEncodingDefaultBinary, view.Browse)
 	s.RegisterHandler(id.BrowseNextRequestEncodingDefaultBinary, view.BrowseNext)
@@ -53,7 +53,7 @@ func (s *Server) initHandlers() {
 	s.RegisterHandler(id.RegisterNodesRequestEncodingDefaultBinary, view.RegisterNodes)
 	s.RegisterHandler(id.UnregisterNodesRequestEncodingDefaultBinary, view.UnregisterNodes)
 
-	query := &QueryService{srv: s, cps: newCPStore[[]*ua.QueryDataSet]()}
+	query := &QueryService{srv: s, cps: newCPStore[queryContinuation]()}
 	s.query = query
 	s.RegisterHandler(id.QueryFirstRequestEncodingDefaultBinary, query.QueryFirst)
 	s.RegisterHandler(id.QueryNextRequestEncodingDefaultBinary, query.QueryNext)

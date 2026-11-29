@@ -153,7 +153,13 @@ func TestQuery_Pagination(t *testing.T) {
 		ContinuationPoint: first.ContinuationPoint,
 	})
 	require.NoError(t, err)
-	require.Len(t, next.QueryDataSets, 2, "remaining datasets returned")
+	// QueryNext returns no more than MaxDataSetsToReturn either (OPC 10000-4
+	// §7.9).
+	require.Len(t, next.QueryDataSets, 1)
+	last, err := c.QueryNext(ctx, &ua.QueryNextRequest{ContinuationPoint: next.RevisedContinuationPoint})
+	require.NoError(t, err)
+	require.Len(t, last.QueryDataSets, 1)
+	require.Empty(t, last.RevisedContinuationPoint)
 
 	// The continuation point is retired after use.
 	_, err = c.QueryNext(ctx, &ua.QueryNextRequest{

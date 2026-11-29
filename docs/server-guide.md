@@ -64,10 +64,9 @@ users, no Anonymous and no client certificate validation).
 independent; nothing is certified by the OPC Foundation.
 `WithLocaleIDs(locales...)` sets the LocaleIdArray, `["en"]` by default, the
 locale of the texts the server writes. MinSupportedSampleRate is 0 (a sampling
-interval of 0 is exception-based sampling), MaxHistoryContinuationPoints is 0
-(the server refuses no HistoryRead for a count of continuation points; a
-`HistoryProvider` may release those it cannot keep, OPC 10000-4 §7.9), and
-SoftwareCertificates is empty. The continuation point limits are UInt16.
+interval of 0 is exception-based sampling), MaxHistoryContinuationPoints is
+100, what a session may hold, and SoftwareCertificates is empty. The
+continuation point limits are UInt16.
 
 Unsupported services return consistent OPC UA status codes. Any request type
 not registered with the server returns `StatusBadServiceUnsupported`.
@@ -362,7 +361,7 @@ application that changes a default documents its own value.
 | Sessions | 100 | `WithMaxSessions` | MaxSessions |
 | Browse continuation points | 10 per Session | `WithMaxBrowseContinuationPoints` | MaxBrowseContinuationPoints |
 | Query continuation points | 5 per Session | `WithMaxQueryContinuationPoints` | MaxQueryContinuationPoints |
-| History continuation points | not limited by the server | | MaxHistoryContinuationPoints 0 |
+| History continuation points | 100 per Session | | MaxHistoryContinuationPoints |
 | Subscriptions | 1024 in all, 64 per Session | `WithMaxSubscriptions`, `WithMaxSubscriptionsPerSession` | MaxSubscriptions, MaxSubscriptionsPerSession |
 | Publish requests | max(100, MaxSubscriptionsPerSession + 1) queued per Session; the oldest is answered `Bad_TooManyPublishRequests` | follows `WithMaxSubscriptionsPerSession` | |
 | MonitoredItems | 100000 in all, 20000 per Session, 10000 per Subscription | `WithMaxMonitoredItems`, `WithMaxMonitoredItemsPerSession`, `WithMaxMonitoredItemsPerSubscription` | MaxMonitoredItems, MaxMonitoredItemsPerSubscription |

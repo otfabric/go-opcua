@@ -21,8 +21,8 @@ import (
 // mode Sign does not move to a new SecureChannel (OPC 10000-4 §5.7.3.1). A
 // client that loses its connection gets a new Session, takes its Subscription
 // over with TransferSubscriptions (§5.14.7.1 allows that for mode Sign) and
-// misses no value. A user, and an anonymous Session of mode SignAndEncrypt,
-// keep their Session.
+// misses no value. A user, the owner of an issued token among them, and an
+// anonymous Session of mode SignAndEncrypt keep their Session.
 func TestSessionMove_AnonymousSign(t *testing.T) {
 	parallel(t)
 	for _, tc := range []struct {
@@ -33,13 +33,17 @@ func TestSessionMove_AnonymousSign(t *testing.T) {
 	}{
 		{"AnonymousSign", ua.MessageSecurityModeSign, ua.UserTokenTypeAnonymous, false},
 		{"UserSign", ua.MessageSecurityModeSign, ua.UserTokenTypeUserName, true},
+		{"IssuedTokenSign", ua.MessageSecurityModeSign, ua.UserTokenTypeIssuedToken, true},
 		{"AnonymousSignAndEncrypt", ua.MessageSecurityModeSignAndEncrypt, ua.UserTokenTypeAnonymous, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			parallel(t)
 			f, url := secureServer(t,
 				server.EnableAuthMode(ua.UserTokenTypeUserName),
+				server.EnableAuthMode(ua.UserTokenTypeIssuedToken),
 				server.WithUsernameValidator(userValidator),
+				server.WithIssuedTokenValidator(func(*ua.IssuedIdentityToken) error { return nil }),
+				server.WithIssuedTokenOwner(func(*ua.IssuedIdentityToken) string { return "alice" }),
 			)
 			ep := endpointFor(t, url, ua.SecurityPolicyURIBasic256Sha256, tc.mode)
 			var port int
@@ -60,8 +64,11 @@ func TestSessionMove_AnonymousSign(t *testing.T) {
 					outcomes = append(outcomes, ev.Outcome)
 				}),
 			)
-			if tc.auth == ua.UserTokenTypeUserName {
+			switch tc.auth {
+			case ua.UserTokenTypeUserName:
 				opts = append(opts, opcua.AuthUsername("alice", "wonderland"))
+			case ua.UserTokenTypeIssuedToken:
+				opts = append(opts, opcua.AuthIssuedToken([]byte("token")))
 			}
 			c := newClient(t, proxy.EndpointURL(), opts...)
 			session := c.Session().SessionID().String()

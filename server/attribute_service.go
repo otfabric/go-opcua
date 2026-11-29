@@ -162,10 +162,7 @@ func (s *AttributeService) HistoryRead(ctx context.Context, sc *uasc.SecureChann
 	}
 
 	sess := s.srv.sb.Session(req.RequestHeader.AuthenticationToken)
-	sessionAuth := ""
-	if sess != nil && sess.AuthTokenID != nil {
-		sessionAuth = sess.AuthTokenID.String()
-	}
+	defer s.srv.releaseOfEnded(sess)
 	historian, cps := s.srv.history()
 
 	// If ReleaseContinuationPoints is set, just release them.
@@ -174,11 +171,7 @@ func (s *AttributeService) HistoryRead(ctx context.Context, sc *uasc.SecureChann
 		for i, n := range req.NodesToRead {
 			st := ua.StatusOK
 			if len(n.ContinuationPoint) > 0 {
-				if cps != nil {
-					st = cps.release(sessionAuth, n.ContinuationPoint)
-				} else {
-					historian.ReleaseContinuation(n.ContinuationPoint)
-				}
+				st = cps.release(sessionKey(sess), n.ContinuationPoint)
 			}
 			results[i] = &ua.HistoryReadResult{StatusCode: st}
 		}
@@ -224,16 +217,28 @@ func (s *AttributeService) HistoryRead(ctx context.Context, sc *uasc.SecureChann
 		}, nil
 	}
 
+	// The operations the request continues: their points are taken first, so
+	// that those that begin do not free them and leave them their places.
 	results := make([]*ua.HistoryReadResult, len(req.NodesToRead))
+	cpReq := cps.begin(sessionKey(sess))
+	providerCPs := make([][]byte, len(req.NodesToRead))
 	for i, n := range req.NodesToRead {
-		providerCP := n.ContinuationPoint
-		if len(providerCP) > 0 && cps != nil {
-			var st ua.StatusCode
-			providerCP, st = cps.resolve(sessionAuth, providerCP)
-			if st != ua.StatusOK {
-				results[i] = &ua.HistoryReadResult{StatusCode: st}
-				continue
-			}
+		var st ua.StatusCode
+		if providerCPs[i], st = cpReq.resume(n.ContinuationPoint); st != ua.StatusOK {
+			results[i] = &ua.HistoryReadResult{StatusCode: st}
+		}
+	}
+
+	for i, n := range req.NodesToRead {
+		providerCP := providerCPs[i]
+		switch {
+		case results[i] != nil:
+			continue
+		case len(providerCP) > 0:
+			cpReq.settle()
+		case cpReq.full():
+			results[i] = &ua.HistoryReadResult{StatusCode: ua.StatusBadNoContinuationPoints}
+			continue
 		}
 
 		// The HistoryProvider may take as long as its store needs.
@@ -255,12 +260,13 @@ func (s *AttributeService) HistoryRead(ctx context.Context, sc *uasc.SecureChann
 			}
 		})
 		if result == nil {
-			results[i] = &ua.HistoryReadResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}
-			continue
+			result = &ua.HistoryReadResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}
 		}
-		if len(result.ContinuationPoint) > 0 && cps != nil {
-			result.ContinuationPoint = cps.bind(sessionAuth, result.ContinuationPoint)
+		if len(providerCP) > 0 && (isBad(result.StatusCode) || !continues(details)) {
+			// The provider may not have seen the point, or kept it.
+			historian.ReleaseContinuation(providerCP)
 		}
+		result.ContinuationPoint = cpReq.bind(result.ContinuationPoint)
 		results[i] = result
 	}
 
@@ -319,6 +325,13 @@ func (s *AttributeService) historyReadData(ctx context.Context, sc *uasc.SecureC
 		}
 	}
 	return s.dispatchHistoryRead(h, req, i, details, nodeID, continuationPoint)
+}
+
+// continues reports whether a HistoryRead with the details given continues at
+// a continuation point: the other reads have none.
+func continues(details any) bool {
+	_, _, isEvent := eventReadDetails(details)
+	return isEvent || rawModifiedDetails(details) != nil
 }
 
 // rawModifiedDetails returns the ReadRawModifiedDetails of a HistoryRead,

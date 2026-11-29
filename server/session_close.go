@@ -28,9 +28,6 @@ func (s *Server) CloseSession(sessionID *ua.NodeID) error {
 		ss.releasePublishRequests(sess, ua.StatusBadSessionClosed)
 		ss.deleteSessionSubscriptions(sess.AuthTokenID)
 	}
-	if _, cps := s.history(); cps != nil && sess.AuthTokenID != nil {
-		cps.releaseSession(sess.AuthTokenID.String())
-	}
 	if s.sb.removed != nil {
 		s.sb.removed(sess, SessionClosedByServer)
 	}
