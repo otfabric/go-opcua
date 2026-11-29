@@ -564,34 +564,35 @@ Two things are kept apart here:
 - **QoS delivery is not implemented.** The datagram transports (UDP,
   Ethernet) deliver best effort only. The PCP of an `opc.eth://` address is
   set by the address, not by a QoS.
-- **QoS configuration validation is implemented for the publisher side
-  only**: the settings of WriterGroups and PubSubConnections. A QoS that is
-  asked for and cannot be delivered is refused; it is never sent best effort
-  instead. The QoS of a DataSetReader (`DatagramDataSetReaderTransportDataType`,
-  Part 14 §6.4.1.6.2, §6.4.1.6.3) is still ignored, so the validation is not
-  complete; refusing it is the next slice of docs/roadmap.md.
+- **The QoS configuration of both sides is validated**: the settings of
+  WriterGroups, DataSetReaders and PubSubConnections. A QoS that is asked for
+  and cannot be delivered is refused; it is never sent or received best
+  effort instead.
 
 There is no option to accept such a QoS.
 
 The `QosCategory` and `DatagramQos` of a
-`DatagramWriterGroupTransport2DataType` (§6.4.1.3.5, §6.4.1.3.6) and of a
+`DatagramWriterGroupTransport2DataType` (Part 14 §6.4.1.3.5, §6.4.1.3.6), of a
+`DatagramDataSetReaderTransportDataType` (§6.4.1.6.2, §6.4.1.6.3) and of a
 `DatagramConnectionTransport2DataType` (§6.4.1.2.5, §6.4.1.2.6) are checked
 when the configuration is validated, created or changed. A violation is a
 `*ConfigError` (`Bad_ConfigurationError`) whose Path names the connection,
-the group and the field, as in
-`connection "c": writer group "wg": TransportSettings.QosCategory`; nothing
-of the change is applied and the running components are not touched. The
-rules:
+the group, the reader and the field, as in
+`connection "c": writer group "wg": TransportSettings.QosCategory` and
+`connection "c": reader group "rg": reader "r": TransportSettings.QosCategory`;
+nothing of the change is applied and the running components are not touched.
+The rules:
 
 - An empty `QosCategory` is best effort and needs a null or empty
   `DatagramQos` (Table 118).
 - The elements of `DatagramQos` have concrete types, each at most once: in a
   WriterGroup subtypes of `TransmitQosDataType` (§6.4.1.3.6), in a
-  PubSubConnection subtypes of `QosDataType` (§6.4.1.2.6). A type the library
-  does not know is allowed as a further element (Table 118).
-- The priority category needs a `TransmitQosPriorityDataType` or, in a
-  PubSubConnection, a `ReceiveQosPriorityDataType` (Table 118). It is then
-  refused: the PriorityLabel is translated into the values on the wire by
+  DataSetReader subtypes of `ReceiveQosDataType` (§6.4.1.6.3), in a
+  PubSubConnection subtypes of `QosDataType`, which are both (§6.4.1.2.6). A
+  type the library does not know is allowed as a further element (Table 118).
+- The priority category needs a `TransmitQosPriorityDataType` in a
+  WriterGroup, a `ReceiveQosPriorityDataType` in a DataSetReader and one of
+  them in a PubSubConnection (Table 118). It is then refused: the PriorityLabel is translated into the values on the wire by
   the PriorityMappingTable of the network interface (OPC 10000-22), and
   without an entry for it "the communication cannot be established"
   (§5.4.6.4). The runtime has no PriorityMappingTable. §5.4.6.4 names no
@@ -599,6 +600,18 @@ rules:
   interpretation.
 - Any other `QosCategory` is refused (library interpretation: other
   specifications may define categories, the runtime provides none).
+- One of these structures with a QoS in the TransportSettings of a
+  PubSubConnection or ReaderGroup it is not for is refused, as it would not be
+  read there. A ReaderGroup and a DataSetWriter have no datagram
+  TransportSettings (§6.4.1.4, §6.4.1.5), and MessageSettings and
+  SubscribedDataSets (TargetVariables, SubscribedDataSetMirror,
+  StandaloneSubscribedDataSets) carry no QoS.
+
+A DataSetReader with a `DatagramDataSetReaderTransportDataType` without a QoS
+is best effort and receives from the address of its PubSubConnection; an
+Address (§6.4.1.6.1) or a Topic (§6.4.1.6.4) in it is not supported and is
+refused. TransportSettings whose type the library does not know, and so
+cannot decode, are ignored at each level, whatever they ask for.
 
 Two `QosCategory` values are the same when they are equal after the ASCII
 letters of the scheme and the host of the URI are lower-cased (RFC 3986 §3.1,
@@ -606,21 +619,25 @@ letters of the scheme and the host of the URI are lower-cased (RFC 3986 §3.1,
 it is. This is a library interpretation: Table 118 prints
 `Opc.qos.cat://priority` and Part 82 §5.6.4.2 `opc.qos.cat://priority`. The
 SupportedQos of UAFX is compared in the same way
-([docs/uafx.md](uafx.md#publisher-qos)).
+([docs/uafx.md](uafx.md#qos)).
 
 The RequestedDeliveryGuarantee of broker WriterGroups and DataSetWriters
 (§6.4.2) is not a datagram QoS and is not affected.
 
 ### Before an upgrade
 
-Versions before v1.43.0 ignored the QoS of a WriterGroup or PubSubConnection
-and sent best effort. A configuration that has one is refused now:
+Versions before v1.43.0 ignored the QoS of a WriterGroup or PubSubConnection,
+and of a structure in the TransportSettings of a ReaderGroup or
+PubSubConnection it is not for, and sent best effort. A configuration that has one is refused now. A
+DataSetReader needs no check: those versions refused a
+`DatagramDataSetReaderTransportDataType` altogether, so no configuration of
+theirs has one in a DataSetReader.
 
 | Configuration | What happens | The configuration |
 |---|---|---|
 | `pubsub.New`, `server.WithPubSub(cfg)` | `New` returns the `*ConfigError` | `cfg` is not changed |
 | `server.WithPubSubStore` (since v1.43.0) | `Start` and `BuildPubSubModel` return it, and so does every change of the configuration; the server does not start | The store is not written |
-| A persistent UAFX endpoint of a store of v1.42 | The server starts; the endpoint is not restored, its record is quarantined | The record stays, see [docs/uafx.md](uafx.md#publisher-qos) |
+| A persistent UAFX endpoint of a store of v1.42 | The server starts; the endpoint is not restored, its record is quarantined | The record stays, see [docs/uafx.md](uafx.md#qos) |
 
 Check before the upgrade, with the new version of the library, the
 configuration of the old one: the file or code it is made from, the

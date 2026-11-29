@@ -259,17 +259,40 @@ func connectionDiscovery(c *ua.PubSubConnectionDataType, broker bool) (datagramD
 }
 
 // checkDatagramQos checks the QosCategory and DatagramQos of the datagram
-// TransportSettings of a PubSubConnection (Part 14 §6.4.1.2.5, §6.4.1.2.6)
-// or, with transmit, of a WriterGroup (§6.4.1.3.5, §6.4.1.3.6). A QoS that
-// the library cannot provide is refused; it is never sent best effort.
-// path is the path of the element.
-func checkDatagramQos(path, category string, datagramQos []*ua.ExtensionObject, transmit bool) error {
-	s, e := qos.Parse(category, datagramQos, transmit)
+// TransportSettings of a PubSubConnection (Part 14 §6.4.1.2.5, §6.4.1.2.6),
+// a WriterGroup (§6.4.1.3.5, §6.4.1.3.6) or a DataSetReader (§6.4.1.6.2,
+// §6.4.1.6.3), by the direction d. A QoS that the library cannot provide is
+// refused; it is never sent or received best effort. path is the path of the
+// element.
+func checkDatagramQos(path, category string, datagramQos []*ua.ExtensionObject, d qos.Direction) error {
+	s, e := qos.Parse(category, datagramQos, d)
 	if e == nil {
 		e = s.Unsupported()
 	}
 	if e != nil {
 		return configErr(path+": TransportSettings."+e.Field, "%s", e.Msg)
+	}
+	return nil
+}
+
+// checkNoDatagramQos refuses the QoS of a datagram TransportSettings
+// structure of another element in the TransportSettings ts of element, a
+// PubSubConnection or a ReaderGroup ("There are no datagram-specific
+// transport mapping parameters defined for the ReaderGroup", Part 14
+// §6.4.1.4), where it would not be read.
+func checkNoDatagramQos(path, element string, ts *ua.ExtensionObject) error {
+	var category string
+	var datagramQos []*ua.ExtensionObject
+	switch v := eoValue(ts).(type) {
+	case *ua.DatagramConnectionTransport2DataType:
+		category, datagramQos = v.QosCategory, v.DatagramQos
+	case *ua.DatagramWriterGroupTransport2DataType:
+		category, datagramQos = v.QosCategory, v.DatagramQos
+	case *ua.DatagramDataSetReaderTransportDataType:
+		category, datagramQos = v.QosCategory, v.DatagramQos
+	}
+	if category != "" || len(datagramQos) > 0 {
+		return configErr(path+": TransportSettings", "a QoS in a %T, which is not for a %s", eoValue(ts), element)
 	}
 	return nil
 }
@@ -605,9 +628,11 @@ func validateConnection(path string, c *ua.PubSubConnectionDataType, pds dataSet
 		return configErr(path, "TransportSettings: %v", err)
 	}
 	if ts, ok := eoValue(c.TransportSettings).(*ua.DatagramConnectionTransport2DataType); ok {
-		if err := checkDatagramQos(path, ts.QosCategory, ts.DatagramQos, false); err != nil {
+		if err := checkDatagramQos(path, ts.QosCategory, ts.DatagramQos, qos.Both); err != nil {
 			return err
 		}
+	} else if err := checkNoDatagramQos(path, "PubSubConnection", c.TransportSettings); err != nil {
+		return err
 	}
 	wgNames := map[string]bool{}
 	wgIDs := map[uint16]bool{}
@@ -710,7 +735,7 @@ func validateWriterGroup(path, profile string, broker bool, wg *ua.WriterGroupDa
 		if eoValue(ts.Address) != nil {
 			return configErr(path, "DatagramWriterGroupTransport2DataType: an Address of the writer group is not supported")
 		}
-		if err := checkDatagramQos(path, ts.QosCategory, ts.DatagramQos, true); err != nil {
+		if err := checkDatagramQos(path, ts.QosCategory, ts.DatagramQos, qos.Transmit); err != nil {
 			return err
 		}
 	case *ua.BrokerWriterGroupTransportDataType:
@@ -796,6 +821,9 @@ func validateReaderGroup(path, profile string, broker bool, rg *ua.ReaderGroupDa
 	if rg.Name == "" {
 		return configErr(path, "Name is empty")
 	}
+	if err := checkNoDatagramQos(path, "ReaderGroup", rg.TransportSettings); err != nil {
+		return err
+	}
 	if err := validateSecurity(path, rg.SecurityMode, rg.SecurityGroupID, encUADP); err != nil {
 		return err
 	}
@@ -844,6 +872,10 @@ func validateReader(path, profile string, broker bool, r *ua.DataSetReaderDataTy
 		if !broker {
 			return configErr(path, "BrokerDataSetReaderTransportDataType on a datagram connection")
 		}
+	case *ua.DatagramDataSetReaderTransportDataType:
+		if err := validateDatagramReader(path, broker, ts); err != nil {
+			return err
+		}
 	default:
 		return configErr(path, "TransportSettings of type %T is not supported", ts)
 	}
@@ -884,6 +916,23 @@ func validateReader(path, profile string, broker bool, r *ua.DataSetReaderDataTy
 		return configErr(path, "SubscribedDataSet of type %T is not supported", sds)
 	}
 	return nil
+}
+
+// validateDatagramReader checks the datagram TransportSettings of a
+// DataSetReader (Part 14 §6.4.1.6). The runtime receives from the address of
+// the connection, best effort, and selects by the ids of the reader: an
+// Address, which "overwrites the Address on the PubSubConnection"
+// (§6.4.1.6.1), a QoS and a Topic (§6.4.1.6.4) are refused.
+func validateDatagramReader(path string, broker bool, ts *ua.DatagramDataSetReaderTransportDataType) error {
+	switch {
+	case broker:
+		return configErr(path, "DatagramDataSetReaderTransportDataType on a broker connection")
+	case ts.Address != nil && (eoValue(ts.Address) != nil || len(ts.Address.RawBody) > 0):
+		return configErr(path, "DatagramDataSetReaderTransportDataType: an Address of the reader is not supported")
+	case ts.Topic != "":
+		return configErr(path, "DatagramDataSetReaderTransportDataType: a Topic is not supported")
+	}
+	return checkDatagramQos(path, ts.QosCategory, ts.DatagramQos, qos.Receive)
 }
 
 // hasFieldID reports whether a DataSetFieldId is set (not the null GUID).

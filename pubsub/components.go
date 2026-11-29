@@ -978,9 +978,9 @@ func (p *PubSub) AddDataSetReader(group ComponentID, cfg *ua.DataSetReaderDataTy
 }
 
 func (p *PubSub) addReaderLocked(g *readerGroup, in *ua.DataSetReaderDataType) (ComponentID, error) {
-	path := fmt.Sprintf("reader group %q: reader", g.name)
+	path := fmt.Sprintf("connection %q: reader group %q: reader", g.conn.name, g.name)
 	if in != nil {
-		path = fmt.Sprintf("reader group %q: reader %q", g.name, in.Name)
+		path = fmt.Sprintf("connection %q: reader group %q: reader %q", g.conn.name, g.name, in.Name)
 	}
 	if err := validateReader(path, g.conn.cfg.TransportProfileURI, g.conn.broker, in); err != nil {
 		return 0, err

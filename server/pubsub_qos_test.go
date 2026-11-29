@@ -37,6 +37,13 @@ func withConnectionQos(c *ua.PubSubConnectionDataType) *ua.PubSubConnectionDataT
 	return c
 }
 
+var qosReceiveHigh = ua.NewExtensionObject(&ua.ReceiveQosPriorityDataType{PriorityLabel: "opc.qos.lbl://high"})
+
+func withReaderQos(r *ua.DataSetReaderDataType) *ua.DataSetReaderDataType {
+	r.TransportSettings = ua.NewExtensionObject(&ua.DatagramDataSetReaderTransportDataType{QosCategory: qosPriority, DatagramQos: []*ua.ExtensionObject{qosReceiveHigh}})
+	return r
+}
+
 // flowServer is a server whose PubSub publishes and receives a DataSet.
 type flowServer struct {
 	srv  *server.Server
@@ -135,7 +142,8 @@ func testPubSubQosRejected(t *testing.T, backend *fxstore.MemoryStore) {
 		f.flows(t)
 	}
 
-	// The Methods AddConnection and AddWriterGroup.
+	// The Methods AddConnection, AddWriterGroup, AddReaderGroup and
+	// AddDataSetReader.
 	cid, ok := rt.Lookup(pubsub.KindConnection, pubsub.Root, "pub")
 	require.True(t, ok)
 	conn, ok := f.srv.PubSubNodeID(cid)
@@ -149,6 +157,26 @@ func testPubSubQosRejected(t *testing.T, backend *fxstore.MemoryStore) {
 	_, err = r.AddWriterGroup(ctx, conn, withGroupQos(pubsub.WriterGroup("g", ids.WriterGroupIDs[0], time.Second)))
 	require.ErrorIs(t, err, ua.StatusBadConfigurationError)
 	unchanged("AddWriterGroup")
+	subID, ok := rt.Lookup(pubsub.KindConnection, pubsub.Root, "sub")
+	require.True(t, ok)
+	rgID, ok := rt.Lookup(pubsub.KindReaderGroup, subID, "rg")
+	require.True(t, ok)
+	subNode, ok := f.srv.PubSubNodeID(subID)
+	require.True(t, ok)
+	rgNode, ok := f.srv.PubSubNodeID(rgID)
+	require.True(t, ok)
+	reader := func(name string) *ua.DataSetReaderDataType {
+		return pubsub.DataSetReader(name, uint16(1), 1, 1, nil)
+	}
+	_, err = r.AddConnection(ctx, pubsub.AttachReaderGroups(psConn("new", 9), pubsub.ReaderGroup("g", withReaderQos(reader("gr")))))
+	require.ErrorIs(t, err, ua.StatusBadConfigurationError)
+	unchanged("AddConnection with a DataSetReader")
+	_, err = r.AddReaderGroup(ctx, subNode, pubsub.ReaderGroup("g", reader("ok"), withReaderQos(reader("gr"))))
+	require.ErrorIs(t, err, ua.StatusBadConfigurationError)
+	unchanged("AddReaderGroup")
+	_, err = r.AddDataSetReader(ctx, rgNode, withReaderQos(reader("gr")))
+	require.ErrorIs(t, err, ua.StatusBadConfigurationError)
+	unchanged("AddDataSetReader")
 
 	// A change on the runtime in the transaction.
 	err = f.srv.ChangePubSubConfiguration(func(rt *pubsub.PubSub) error {
@@ -158,6 +186,19 @@ func testPubSubQosRejected(t *testing.T, backend *fxstore.MemoryStore) {
 	require.ErrorIs(t, err, ua.StatusBadConfigurationError)
 	require.ErrorContains(t, err, `connection "pub": writer group "g": TransportSettings.QosCategory`)
 	unchanged("ChangePubSubConfiguration")
+	err = f.srv.ChangePubSubConfiguration(func(rt *pubsub.PubSub) error {
+		_, err := rt.AddDataSetReader(rgID, withReaderQos(reader("gr")))
+		return err
+	})
+	require.ErrorIs(t, err, ua.StatusBadConfigurationError)
+	require.ErrorContains(t, err, `connection "sub": reader group "rg": reader "gr": TransportSettings.QosCategory`)
+	unchanged("ChangePubSubConfiguration with a DataSetReader")
+	err = f.srv.ChangePubSubConfiguration(func(rt *pubsub.PubSub) error {
+		_, err := rt.AddReaderGroup(subID, pubsub.ReaderGroup("g", withReaderQos(reader("gr"))))
+		return err
+	})
+	require.ErrorContains(t, err, `connection "sub": reader group "g": reader "gr": TransportSettings.QosCategory`)
+	unchanged("ChangePubSubConfiguration with a ReaderGroup")
 
 	// CloseAndUpdate and UpdatePubSubConfiguration: add a group with
 	// reserved ids, modify the group that publishes, modify its connection;
@@ -174,6 +215,21 @@ func testPubSubQosRejected(t *testing.T, backend *fxstore.MemoryStore) {
 	withGroupQos(modify.WriterGroups[0])
 	modifyConn := withConnectionQos(connection())
 	good := psConn("good", 10)
+	receiving := func() *ua.PubSubConnectionDataType {
+		c, err := rt.ConnectionConfig(subID)
+		require.NoError(t, err)
+		return c
+	}
+	addReader := receiving()
+	addReader.ReaderGroups[0].DataSetReaders = []*ua.DataSetReaderDataType{withReaderQos(reader("gr"))}
+	addReaderGroup := receiving()
+	addReaderGroup.ReaderGroups = []*ua.ReaderGroupDataType{pubsub.ReaderGroup("g", reader("ok"), withReaderQos(reader("gr")))}
+	modifyReader := receiving()
+	withReaderQos(modifyReader.ReaderGroups[0].DataSetReaders[0])
+	addReceiving := psConn("g", 11)
+	addReceiving.ReaderGroups = addReaderGroup.ReaderGroups
+	qosReaderGroup := receiving()
+	qosReaderGroup.ReaderGroups[0].TransportSettings = withReaderQos(reader("gr")).TransportSettings
 	for _, u := range []struct {
 		name    string
 		conns   []*ua.PubSubConnectionDataType
@@ -191,6 +247,20 @@ func testPubSubQosRejected(t *testing.T, backend *fxstore.MemoryStore) {
 			[]ua.StatusCode{ua.StatusBadConfigurationError}},
 		{"with an element in order", []*ua.PubSubConnectionDataType{good, modify},
 			[]*ua.PubSubConfigurationRefDataType{remote.Ref(refAdd, refConn, 0, 0, 0), remote.Ref(refModify, refWG, 1, 0, 0)},
+			[]ua.StatusCode{ua.StatusOK, ua.StatusBadConfigurationError}},
+		{"add a reader", []*ua.PubSubConnectionDataType{addReader}, []*ua.PubSubConfigurationRefDataType{remote.Ref(refAdd, refReader, 0, 0, 0)},
+			[]ua.StatusCode{ua.StatusBadConfigurationError}},
+		{"add a reader group", []*ua.PubSubConnectionDataType{addReaderGroup}, []*ua.PubSubConfigurationRefDataType{remote.Ref(refAdd, refRG, 0, 0, 0), remote.Ref(refAdd, refReader, 0, 0, 1)},
+			[]ua.StatusCode{ua.StatusOK, ua.StatusBadConfigurationError}},
+		{"add a receiving connection", []*ua.PubSubConnectionDataType{addReceiving},
+			[]*ua.PubSubConfigurationRefDataType{remote.Ref(refAdd, refConn, 0, 0, 0), remote.Ref(refAdd, refRG, 0, 0, 0), remote.Ref(refAdd, refReader, 0, 0, 1)},
+			[]ua.StatusCode{ua.StatusOK, ua.StatusOK, ua.StatusBadConfigurationError}},
+		{"modify the reader", []*ua.PubSubConnectionDataType{modifyReader}, []*ua.PubSubConfigurationRefDataType{remote.Ref(refModify, refReader, 0, 0, 0)},
+			[]ua.StatusCode{ua.StatusBadConfigurationError}},
+		{"a QoS in the reader group", []*ua.PubSubConnectionDataType{qosReaderGroup}, []*ua.PubSubConfigurationRefDataType{remote.Ref(refModify, refRG, 0, 0, 0)},
+			[]ua.StatusCode{ua.StatusBadConfigurationError}},
+		{"reader with an element in order", []*ua.PubSubConnectionDataType{good, modifyReader},
+			[]*ua.PubSubConfigurationRefDataType{remote.Ref(refAdd, refConn, 0, 0, 0), remote.Ref(refModify, refReader, 1, 0, 0)},
 			[]ua.StatusCode{ua.StatusOK, ua.StatusBadConfigurationError}},
 	} {
 		file := &ua.PubSubConfiguration2DataType{Connections: u.conns}
@@ -240,6 +310,18 @@ func testPubSubQosRejected(t *testing.T, backend *fxstore.MemoryStore) {
 		require.Equal(t, c, now)
 	}
 	f.flows(t)
+	good.Name = "good reader"
+	res = updateResult(t, r, &ua.PubSubConfiguration2DataType{Connections: []*ua.PubSubConnectionDataType{good, modifyReader}}, false,
+		remote.Ref(refAdd, refConn, 0, 0, 0), remote.Ref(refModify, refReader, 1, 0, 0))
+	require.True(t, res.ChangesApplied)
+	require.Equal(t, []ua.StatusCode{ua.StatusOK, ua.StatusBadConfigurationError}, res.Results)
+	f.flows(t)
+	// The same reader in best effort.
+	ts := modifyReader.ReaderGroups[0].DataSetReaders[0].TransportSettings.Value.(*ua.DatagramDataSetReaderTransportDataType)
+	ts.QosCategory, ts.DatagramQos = "", nil
+	res = updateResult(t, r, &ua.PubSubConfiguration2DataType{Connections: []*ua.PubSubConnectionDataType{modifyReader}}, true, remote.Ref(refModify, refReader, 0, 0, 0))
+	require.True(t, res.ChangesApplied)
+	f.flows(t)
 	// The same group in best effort, with the reserved ids.
 	add.WriterGroups[0].TransportSettings = nil
 	res = updateResult(t, r, &ua.PubSubConfiguration2DataType{Connections: []*ua.PubSubConnectionDataType{add}}, true, remote.Ref(refAdd, refWG, 0, 0, 0))
@@ -266,6 +348,15 @@ func TestPubSubQosStartup(t *testing.T) {
 			`connection "c": writer group "wg": TransportSettings.QosCategory`,
 			func(c *ua.PubSubConfigurationDataType) {
 				ts := c.Connections[1].WriterGroups[1].TransportSettings.Value.(*ua.DatagramWriterGroupTransport2DataType)
+				ts.QosCategory, ts.DatagramQos = "", nil
+			},
+		},
+		"reader": {
+			pubsub.NewConfiguration(nil, pubsub.AttachReaderGroups(psConn("c", 2), pubsub.ReaderGroup("ok"),
+				pubsub.ReaderGroup("rg", pubsub.DataSetReader("ok", uint16(1), 1, 1, nil), withReaderQos(pubsub.DataSetReader("r", uint16(1), 1, 1, nil))))),
+			`connection "c": reader group "rg": reader "r": TransportSettings.QosCategory`,
+			func(c *ua.PubSubConfigurationDataType) {
+				ts := c.Connections[0].ReaderGroups[1].DataSetReaders[1].TransportSettings.Value.(*ua.DatagramDataSetReaderTransportDataType)
 				ts.QosCategory, ts.DatagramQos = "", nil
 			},
 		},

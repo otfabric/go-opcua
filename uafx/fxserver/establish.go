@@ -1190,7 +1190,7 @@ func (x *call) communicate() bool {
 			out.Result = ua.StatusBadNothingToDo
 			return false
 		}
-		if !x.c.publisherQosSupported(x.ac, el.ep, cc.PubSubConfiguration, el.cfg.CommunicationLinks) {
+		if !x.c.qosSupported(x.ac, el.ep, cc.PubSubConfiguration, el.cfg.CommunicationLinks) {
 			out.Result = ua.StatusBadConfigurationError
 			return false
 		}
