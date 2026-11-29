@@ -407,6 +407,7 @@ func (s *SessionService) validateX509UserToken(
 	userCert, err := uapolicy.LeafCertificate(tok.CertificateData)
 	if err != nil {
 		s.srv.cfg.logger.Warn("ActivateSession X.509 user token: cannot parse certificate", "error", err)
+		reportCheck(ctx, certCheck{err: ua.StatusBadCertificateInvalid})
 		return ua.StatusBadIdentityTokenInvalid
 	}
 
@@ -445,17 +446,16 @@ func (s *SessionService) validateX509UserToken(
 				return ua.StatusBadUserSignatureInvalid
 			}
 
-			remoteKey, keyErr := uapolicy.CertificatePublicKey(tok.CertificateData)
-			if keyErr != nil {
-				s.srv.cfg.logger.Warn("ActivateSession X.509 user token: cannot extract public key", "error", keyErr)
-				return ua.StatusBadIdentityTokenInvalid
-			}
-
 			// The key type of the user certificate has to fit the policy: an
 			// ECC policy verifies ECDSA signatures only, ECC_curve25519
 			// Ed25519 ones and ECC_curve448 Ed448 ones.
-			if encErr := uapolicy.CheckPublicKey(policyURI, remoteKey); encErr != nil {
-				s.srv.cfg.logger.Warn("ActivateSession X.509 user token: cannot build asymmetric context", "error", encErr)
+			remoteKey, keyErr := uapolicy.CertificatePublicKey(tok.CertificateData)
+			if keyErr == nil {
+				keyErr = uapolicy.CheckPublicKey(policyURI, remoteKey)
+			}
+			if keyErr != nil {
+				s.srv.cfg.logger.Warn("ActivateSession X.509 user token: the key of the certificate does not fit the policy", "error", keyErr)
+				reportCheck(ctx, certCheck{err: ua.StatusBadCertificatePolicyCheckFailed})
 				return ua.StatusBadIdentityTokenInvalid
 			}
 

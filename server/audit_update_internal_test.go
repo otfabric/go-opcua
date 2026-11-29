@@ -22,6 +22,14 @@ func auditTestServer(t *testing.T, opts ...Option) (*Server, *Historian, func(ty
 	for _, o := range opts {
 		require.NoError(t, o(s.cfg))
 	}
+	h, audits := auditHistory(t, s)
+	return s, h, audits
+}
+
+// auditHistory turns the auditing of s on and keeps its events; the function
+// returns those of a type that it has not returned yet.
+func auditHistory(t *testing.T, s *Server) (*Historian, func(typ uint32) []*HistoricalEvent) {
+	t.Helper()
 	s.SetAuditing(true)
 	h := NewHistorian()
 	serverObj := ua.NewNumericNodeID(0, id.Server)
@@ -29,7 +37,7 @@ func auditTestServer(t *testing.T, opts ...Option) (*Server, *Historian, func(ty
 	s.SetHistorian(h)
 	require.NoError(t, s.EnableEventHistory(serverObj, EventHistoryOptions{}))
 	seen := map[string]bool{}
-	return s, h, func(typ uint32) []*HistoricalEvent {
+	return h, func(typ uint32) []*HistoricalEvent {
 		t.Helper()
 		evs, _, st := h.ReadEvents(serverObj, time.Now().Add(-time.Hour), time.Now().Add(time.Hour), 0,
 			func(*HistoricalEvent) bool { return true }, nil)

@@ -4,8 +4,9 @@ package server
 
 import (
 	"crypto/x509"
-	"errors"
+	"fmt"
 	"slices"
+	"time"
 
 	"github.com/otfabric/go-opcua/internal/trustlist"
 	"github.com/otfabric/go-opcua/ua"
@@ -147,19 +148,29 @@ func newTrustList(d *ua.TrustListDataType, maxSize uint32) (*trustList, ua.Statu
 // requires that the TrustList associated with the CertificateGroup already
 // contains the IssuerCertificates"). What may not be suppressed of Part 4
 // §6.1.3 Table 100 is the chain, its signatures, the trust list check and the
-// revocation.
-func (tl *trustList) verifyOwn(cert *x509.Certificate) (ua.StatusCode, error) {
-	_, err := tl.list.VerifyPeer([]*x509.Certificate{cert}, trustlist.Options{
+// revocation; the errors that are ignored are the suppressed ones of the check.
+func (tl *trustList) verifyOwn(cert *x509.Certificate) certCheck {
+	var c certCheck
+	o := trustlist.Options{
 		SuppressRevocationUnknown:       true,
 		SuppressIssuerRevocationUnknown: true,
-		SuppressValidityPeriod:          true,
-	})
-	sc := ua.StatusOK
-	if err != nil {
-		sc = ua.StatusBadCertificateInvalid
-		_ = errors.As(err, &sc)
+		Now:                             time.Now(),
+		OnSuppressed:                    func(err error) { c.suppressed = append(c.suppressed, err) },
 	}
-	return sc, err
+	_, err := tl.list.VerifyPeer([]*x509.Certificate{cert}, o)
+	if err == nil {
+		return c
+	}
+	o.SuppressValidityPeriod = true
+	if _, err := tl.list.VerifyPeer([]*x509.Certificate{cert}, o); err != nil {
+		return certCheck{err: err}
+	}
+	sc := ua.StatusBadCertificateIssuerTimeInvalid
+	if o.Now.Before(cert.NotBefore) || o.Now.After(cert.NotAfter) {
+		sc = ua.StatusBadCertificateTimeInvalid
+	}
+	c.suppressed = append(c.suppressed, fmt.Errorf("%w: %w", sc, err))
+	return c
 }
 
 // crlIssuer returns the RawIssuer of a DER CRL, nil if it does not parse.
