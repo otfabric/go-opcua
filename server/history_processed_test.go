@@ -5,6 +5,7 @@ package server
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -333,6 +334,23 @@ func TestHistoryAggregateFunctions(t *testing.T) {
 	s.SetHistorian(nil)
 	require.Empty(t, listed())
 	require.False(t, avg.hasRefTo(ua.NewNumericNodeID(0, aggregateFunctionsFolder), ua.NewNumericNodeID(0, id.Organizes), false))
+}
+
+// TestHistoryAggregateFunctionsMalformed: a Reference of an application that
+// lacks parts.
+func TestHistoryAggregateFunctionsMalformed(t *testing.T) {
+	s, err := New(InsecureNoSecurity())
+	require.NoError(t, err)
+	folder := s.Node(ua.NewNumericNodeID(0, aggregateFunctionsFolder))
+	organizes := ua.NewNumericNodeID(0, id.Organizes)
+	malformed := References{nil, {IsForward: true, ReferenceTypeID: organizes},
+		{IsForward: true, ReferenceTypeID: organizes, NodeID: &ua.ExpandedNodeID{}}, {IsForward: true, NodeID: &ua.ExpandedNodeID{}}}
+	folder.refs = append(slices.Clone(malformed), folder.refs...)
+	s.SetHistorian(NewHistorian())
+	require.Equal(t, malformed, folder.refsSnapshot()[:len(malformed)])
+	n := folder.refCount()
+	s.SetHistorian(nil)
+	require.Equal(t, n-len(aggregate.Functions()), folder.refCount())
 }
 
 // TestHistoryAggregateFunctionsWithoutFolder: a server without the folder

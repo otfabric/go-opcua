@@ -783,6 +783,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server, client: the response to an ActivateSession that is refused after it used the ephemeral key of the session brings the next key in its AdditionalHeader, as that of a successful one (the rules of OPC 10000-6 §6.8.2 do not depend on the result). The key was spent and no new one came, so that a password or token behind an ECC policy could not be replaced in the session until it was activated without a secret; the client takes the key, and a renewal of an issued token that was refused is tried again on the same connection. A key is good for one secret as before.
 - uafx (a specification fix, OPC 10000-6 §5.2.8): an ApplicationId (`ApplicationID`) whose field is a null or empty IdByteString stays that ("A Union with any field present is not a NULL value even if the value of the field itself is NULL"): `IDByteString` is an empty slice. It was decoded as the null union and encoded again without its SwitchField.
 - server: a keep-alive and a StatusChangeNotification could be sent to a Publish request whose HTTPS client had gone, and were lost; such a request is left out, as it is for a notification message.
+- server: `SetHistorian` panicked with a nil Reference, or one without its target, among the References of the AggregateFunctions folder.
 
 ### Tests
 
@@ -1043,6 +1044,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server: `TestTakePublishRequest_Abandoned`.
 - server: `TestNewVariableNode_TypeDefinition`; `TestNewFolderNode_TypeDefinition` asserted the Variable without a type definition, and `TestBrowse_TypeDefinition` adds its type definition as `AddRef` does.
 - server: the modified deletes in `TestAuditHistoryUpdate`, which asserted no OldValues, and in `TestAuditOldValuesUnavailable`.
+- server: `TestHistoryAggregateFunctionsMalformed`.
 
 ---
 

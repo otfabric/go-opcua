@@ -254,7 +254,7 @@ func (s *Server) syncAggregateFunctions(h HistoryProvider) {
 	}
 	organizes := ua.NewNumericNodeID(0, id.Organizes)
 	for _, r := range folder.refsSnapshot() {
-		if r.IsForward && sameNodeID(r.ReferenceTypeID, organizes) && r.NodeID != nil && !listed(r.NodeID.NodeID) {
+		if r != nil && r.IsForward && sameNodeID(r.ReferenceTypeID, organizes) && r.NodeID != nil && r.NodeID.NodeID != nil && !listed(r.NodeID.NodeID) {
 			folder.RemoveRef(r.NodeID, organizes, true)
 		}
 	}
