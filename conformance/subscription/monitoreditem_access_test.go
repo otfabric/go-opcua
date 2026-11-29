@@ -5,6 +5,7 @@ package subscription
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
@@ -57,7 +58,8 @@ func TestMonitoredItem_AccessRights(t *testing.T) {
 	var last uint32
 	next := func() *ua.DataValue {
 		t.Helper()
-		for {
+		for deadline := time.Now().Add(waitTimeout); ; {
+			require.True(t, time.Now().Before(deadline), "no notification")
 			p := publish(t, c)
 			if len(p.NotificationMessage.NotificationData) == 0 {
 				continue
