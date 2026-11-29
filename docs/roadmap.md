@@ -275,9 +275,14 @@ synchronization ([client-guide.md](client-guide.md#capacities)); tests show
 case-sensitive NodeIds and BrowseNames, a DerivedSignatureKeyLength of 0 for
 SecurityPolicy None and a client against a server without type nodes. Left
 of the mandatory client units: the OperationLimits of the services that are
-not split, the two Discovery dynamic units, Subscription Client Fallback,
-the pulled revocation list of the GDS pull model, Security Administration,
-Security Policy Required and a default ApplicationInstanceCertificate.
+not split, the pulled revocation list of the GDS pull model, Security
+Administration, Security Policy Required and a default
+ApplicationInstanceCertificate.
+
+Discovery and fallback slice (v1.43.0): `WatchServers` and `WatchEndpoints`
+(Discovery Client Find Servers Dynamic and Get Endpoints Dynamic) and
+`Client.WatchValues` (Subscription Client Fallback), all opt in. Standard UA
+Client 2025 has 43 of 48 evidenced, 5 partial and none missing.
 
 Next slices: close the three partial units of the server Profile. These are
 sessions served in parallel (Session Multiple), a default certificate

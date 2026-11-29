@@ -426,7 +426,21 @@ func (c *Client) SetPublishingMode(ctx context.Context, publishingEnabled bool, 
 func (c *Client) Republish(ctx context.Context, subscriptionID, sequenceNumber uint32) (*ua.RepublishResponse, error)
 func (c *Client) TransferSubscriptions(ctx context.Context, subscriptionIDs []uint32, sendInitialValues bool) (*ua.TransferSubscriptionsResponse, error)
 func (c *Client) NewSubscription() *SubscriptionBuilder
+
+const DefaultWatchInterval = time.Second
+func (c *Client) WatchValues(ctx context.Context, interval time.Duration, nodeIDs ...*ua.NodeID) iter.Seq2[ValueChange, error]
+
+type ValueChange struct {
+    Index  int // in nodeIDs
+    NodeID *ua.NodeID
+    Value  *ua.DataValue
+    Read   bool // read: the server does not support Subscriptions
+}
 ```
+
+`WatchValues` reports values and their changes with a Subscription, and with
+Read from a server that does not support Subscriptions, see the
+[client guide](docs/client-guide.md#servers-without-subscriptions).
 
 The Methods of the Server Object (OPC 10000-5 §9), called with the contracts of
 package [`uamethod`](#package-uamethod) on the Server Object (i=2253). A Bad result
@@ -835,6 +849,20 @@ const DiscoveryPort = 4840
 func DiscoveryURL(host string) string
 func DiscoverServers(ctx context.Context, host string, opts ...Option) (*DiscoveryResult, error)
 
+const DefaultDiscoveryWatchInterval = time.Minute
+func WatchServers(ctx context.Context, endpoint string, interval time.Duration, opts ...Option) iter.Seq2[ServersChange, error]
+func WatchEndpoints(ctx context.Context, endpoint string, interval time.Duration, opts ...Option) iter.Seq2[EndpointsChange, error]
+
+type ServersChange struct {
+    Servers []*ua.ApplicationDescription // the FindServers response
+    New     []*ua.ApplicationDescription // not in the response before
+}
+
+type EndpointsChange struct {
+    Endpoints      []*ua.EndpointDescription // the GetEndpoints response
+    Added, Removed []*ua.EndpointDescription // compared with the response before
+}
+
 type DiscoveryResult struct {
     DiscoveryServerURL   string
     Servers              []*ua.ApplicationDescription // FindServers
@@ -846,6 +874,10 @@ type DiscoveryResult struct {
 
 The helpers accept [`ReverseConnect`](#reverse-connect-client) and then run
 over a connection the server opened.
+
+`WatchServers` and `WatchEndpoints` call FindServers and GetEndpoints again
+and again and yield new servers and changed endpoints, see the
+[client guide](docs/client-guide.md#detecting-new-servers-and-changed-endpoints).
 
 ---
 

@@ -8,7 +8,7 @@
 
 | Service Set | Client Methods | Status |
 |-------------|---------------|--------|
-| **Discovery** | `GetEndpoints`, `FindServers`, `FindServersWithFilter`, `FindServersOnNetwork`, `FindServersOnNetworkWithFilter`, `RegisterServer`, `RegisterServer2`, `DiscoverServers` | Fully implemented |
+| **Discovery** | `GetEndpoints`, `FindServers`, `FindServersWithFilter`, `FindServersOnNetwork`, `FindServersOnNetworkWithFilter`, `RegisterServer`, `RegisterServer2`, `DiscoverServers`, `WatchServers`, `WatchEndpoints` | Fully implemented |
 | **Session** | Automatic via `Connect` / `Close` | Fully implemented |
 | **Attribute** | `Read`, `ReadValue`, `Write`, `WriteValue` | Fully implemented (`IndexRange`, `TimestampsToReturn`) |
 | **Attribute (History)** | `HistoryReadRawModified`, `HistoryReadProcessed`, `HistoryReadAtTime`, `HistoryReadEvent`, `HistoryReleaseContinuationPoints`, `HistoryUpdateData`, `HistoryUpdateEvents`, `HistoryDeleteRawModified`, `HistoryDeleteAtTime`, `HistoryDeleteEvents`; Annotations: `HistoryReadAnnotations`, `HistoryUpdateStructureData`, `ReadAnnotations`, `UpdateAnnotations` | Fully implemented (server-dependent; go-opcua default `*Historian` covers raw/modified/at-time/processed and events + update/delete) |
@@ -18,7 +18,7 @@
 | **Method** | `Call`, `CallMethod`; typed contracts of package `uamethod` | Fully implemented |
 | **Files** (Part 20, over Method + Call) | package `filetransfer`: FileType (`Open`, `Read`, `Write`, `Position`, `SetPosition`, `Close`, `ReadAll`, `WriteAll`, `Info`, `io.Reader` / `io.Writer`) and FileDirectoryType (`Entries`, `CreateDirectory`, `CreateFile`, `Delete`, `MoveOrCopy`) | Implemented; see [Files](#files-part-20) |
 | **Role management** (Part 18, over Method + Call, Read, Write) | package `rolemgmt`: RoleSet (`Roles`, `AddRole`, `RemoveRole`) and roles (`Config`, `AddIdentity`, `RemoveIdentity`, `AddApplication`, `RemoveApplication`, `AddEndpoint`, `RemoveEndpoint`, `SetApplicationsExclude`, `SetEndpointsExclude`) | Implemented; see [Role management](#role-management-opc-10000-18) |
-| **Subscription** | `Subscribe`, `SubscriptionBuilder`, `SetPublishingMode`, `Republish`, `TransferSubscriptions` | Fully implemented; reconnect recovery via `WithSubscriptionRecoveryHandler` |
+| **Subscription** | `Subscribe`, `SubscriptionBuilder`, `SetPublishingMode`, `Republish`, `TransferSubscriptions`, `WatchValues` | Fully implemented; reconnect recovery via `WithSubscriptionRecoveryHandler`; Read instead on [servers without Subscriptions](#servers-without-subscriptions) |
 | **Monitored Items** | `Monitor`, `ModifyMonitoredItems`, `Unmonitor`, `SetMonitoringMode`, `SetTriggering` | Fully implemented (exact queues / Overflow on go-opcua servers) |
 | **Query** | `QueryFirst`, `QueryNext` | Fully implemented (server-dependent) |
 | **Alarms & Conditions** (Part 9, over Method + Monitored Items) | `NewConditionEventFilter`, `ParseConditionEvent`, `Acknowledge`, `Confirm`, `AddComment`, `EnableCondition`, `DisableCondition`, `TimedShelve`, `OneShotShelve`, `Unshelve`, `ConditionRefresh`, `ConditionRefresh2`; of Part 9 1.05 `Suppress`, `Unsuppress`, `RemoveFromService`, `PlaceInService`, `Silence`, `Reset`, `Respond`, `GetGroupMemberships` and the `*2` variants; `ReadAlarmMetrics`, `ResetAlarmMetrics`; `NewAuditConditionEventFilter`, `ParseAuditConditionEvent` | Implemented; see [Alarms and Conditions](#alarms-and-conditions) |
@@ -367,6 +367,50 @@ with the certificate of the server that is being registered, and the
 registration expires unless it is renewed (every 10 minutes is customary). A
 go-opcua server does all of it by itself: see
 `server.WithDiscoveryRegistration` in the [server guide](server-guide.md#discovery).
+
+### Detecting new servers and changed endpoints
+
+`WatchServers` and `WatchEndpoints` call FindServers and GetEndpoints again
+and again and report what is different: the ConformanceUnits Discovery Client
+Find Servers Dynamic ("Detect new Servers after an initial FindServers Service
+call") and Discovery Client Get Endpoints Dynamic ("Detect changes to the
+Endpoints after an initial GetEndpoints Service call") of OPC 10000-7. Nothing
+polls unless an application ranges over one of them.
+
+```go
+for change, err := range opcua.WatchServers(ctx, opcua.DiscoveryURL("plant-gateway"), time.Minute) {
+    if err != nil {
+        log.Println(err) // this call failed (the last error is ctx.Err()); the next one is a minute away
+        continue
+    }
+    for _, app := range change.New { // empty the first time: change.Servers has the initial list
+        fmt.Println("new server", app.ApplicationURI, app.DiscoveryURLs)
+    }
+}
+
+for change, err := range opcua.WatchEndpoints(ctx, "opc.tcp://server:4840", time.Minute) {
+    // change.Endpoints, change.Added, change.Removed
+}
+```
+
+- The first value has the initial list. After that, a value comes only when
+  there is a new server, or a change of the endpoints.
+- A server is its ApplicationUri (Part 4 §5.5.2.1). One that was gone from a
+  response and is back is new again; a server that is gone is not reported.
+- Endpoints are compared by the fields of Part 4 §5.5.1 (ApplicationUri,
+  EndpointUrl, SecurityMode, SecurityPolicyUri, UserIdentityTokens,
+  TransportProfileUri, SecurityLevel) and the server certificate, in any
+  order. An endpoint that changed is in `Added` as it is now and in `Removed`
+  as it was.
+- Bounds: one call at a time, the interval counted from the end of the call
+  before (default `opcua.DefaultDiscoveryWatchInterval`, a minute; at least
+  100 ms), each within the `DialTimeout` and the `RequestTimeout` of the
+  options. The calls run in the goroutine of the loop and no call is made
+  while its body runs: there is nothing to close. `break` or a done `ctx` ends
+  the watch.
+- The answers come over a channel without security. A new server is a hint,
+  and changed endpoints are a reason to select one again; a connected client
+  is not changed.
 
 ### Connection diagnostics (ping)
 
@@ -979,6 +1023,45 @@ for msg := range notifyCh {
 ```
 
 The same EOF wrapping applies: if the server closes the connection during `Subscribe` or `Monitor`, the error wraps `io.EOF` with a hint; use `errors.Is(err, io.EOF)` to detect it.
+
+### Servers without Subscriptions
+
+`WatchValues` reports values and their changes with a Subscription, and from a
+server that does not support Subscriptions with the Read service alone: the
+ConformanceUnit Subscription Client Fallback of OPC 10000-7, "The Client shall
+interoperate with Servers that do not support Subscriptions by only using Read
+Service".
+
+```go
+for change, err := range c.WatchValues(ctx, time.Second, temperature, pressure) {
+    if err != nil {
+        log.Println(err) // a Read failed, or the last error of the watch
+        continue
+    }
+    fmt.Println(change.NodeID, change.Value.Status, change.Value.Value.Value())
+}
+```
+
+- `interval` is the publishing and the sampling interval, or the pause between
+  two Reads (default `opcua.DefaultWatchInterval`, 1 s; at least 10 ms between
+  Reads). `change.Read` tells which of the two is used.
+- It reads when the server answers CreateSubscription or CreateMonitoredItems
+  with `Bad_ServiceUnsupported`, `Bad_NotImplemented` or `Bad_NotSupported`.
+  Any other error, `Bad_TooManySubscriptions` for example, ends the watch. The
+  choice is made once, at the start.
+- With Read, the first value of each node and every later one with another
+  status or value is reported, as a Subscription with the trigger STATUS_VALUE
+  does (Part 4 §7.10). A change that is undone before the next Read is not
+  seen. A Read that fails, during a reconnect for example, is reported, and
+  the watch goes on.
+- A node that cannot be read or monitored is a value with its Bad status and
+  no `Value`.
+- The Reads run in the goroutine of the loop, one at a time, within the
+  `RequestTimeout`, and split by MaxNodesPerRead: there is nothing to close.
+  `break`, a done `ctx` or `Client.Close` ends the watch, and the Subscription
+  is deleted.
+- Events need a Subscription. `Subscribe`, the builder and the `monitor`
+  package do not fall back: they return the error of the server.
 
 ### Server Object Methods for subscriptions
 

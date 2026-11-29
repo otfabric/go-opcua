@@ -228,6 +228,15 @@ behaviour you may notice, and the deviations of peers are in
   the request as the application built it. A split `Write` is not atomic: when
   a later request fails, the values of the earlier ones are written, and the
   call returns the error.
+- Servers without Subscriptions: `Client.WatchValues` falls back to Read when
+  it starts, for the Value attribute. `Subscribe`, `SubscriptionBuilder` and
+  the `monitor` package return the error of the server. `WatchValues` does
+  not change the service later, when a reconnect reaches a server that no
+  longer supports Subscriptions, and a Read does not see a change that is
+  undone before the next one.
+- `WatchServers` and `WatchEndpoints` see what the DiscoveryEndpoint answers
+  at their interval, without security. They change no connected client. They
+  are tested against go-opcua only.
 - Profiles of OPC 10000-7: the server claims none. Its default
   ServerProfileArray is the list of Profiles whose mandatory ConformanceUnits
   are all evidenced in [docs/profiles.md](docs/profiles.md), and neither
@@ -239,8 +248,7 @@ behaviour you may notice, and the deviations of peers are in
     data source.
 
   The Standard UA Client 2025 Profile lacks the OperationLimits honoured by
-  every service (above), re-discovery, a fallback to Read without
-  Subscriptions, a default ApplicationInstanceCertificate, a pulled
+  every service (above), a default ApplicationInstanceCertificate, a pulled
   revocation list applied, acceptance of an unknown certificate by
   administration, and obsolete security policies behind administrative
   intervention. The ServerCapabilities

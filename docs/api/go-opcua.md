@@ -62,6 +62,12 @@ const (
 ```
 
 ```go
+const DefaultDiscoveryWatchInterval = time.Minute
+```
+
+DefaultDiscoveryWatchInterval is the time [WatchServers](#func-watchservers) and [WatchEndpoints](#func-watchendpoints) wait between two calls when they are given no interval.
+
+```go
 const DefaultMaxPublishRequests = 10
 ```
 
@@ -72,6 +78,12 @@ const DefaultReadMultiChunkSize = 32
 ```
 
 DefaultReadMultiChunkSize is the default max items per Read request when using ReadMulti, to stay under typical server MaxNodesPerRead limits.
+
+```go
+const DefaultWatchInterval = time.Second
+```
+
+DefaultWatchInterval is the interval of [Client.WatchValues](#func-client-watchvalues) when it is given none.
 
 ```go
 const DiscoveryPort = 4840
@@ -212,6 +224,34 @@ func SelectEndpointForTransport(endpoints []*ua.EndpointDescription, transportPr
 ```
 
 SelectEndpointForTransport is SelectEndpoint for the endpoints with the transport profile transportProfileURI, such as ua.TransportProfileWSS or ua.TransportProfileHTTPS. An endpoint without a TransportProfileUri counts as opc.tcp.
+
+### func WatchEndpoints
+
+```go
+func WatchEndpoints(ctx context.Context, endpoint string, interval time.Duration, opts ...Option) iter.Seq2[EndpointsChange, error]
+```
+
+WatchEndpoints calls GetEndpoints at endpoint, a DiscoveryEndpoint, and then again and again, interval after the call before has ended, and yields the changes: the ConformanceUnit Discovery Client Get Endpoints Dynamic of OPC 10000-7, "Detect changes to the Endpoints after an initial GetEndpoints Service call".
+
+The first value has the endpoints of the initial call; after that, a value is yielded only when the endpoints changed. Compared are the fields Part 4 §5.5.1 compares, ApplicationUri, EndpointUrl, SecurityMode, SecurityPolicyUri, UserIdentityTokens (in any order), TransportProfileUri and SecurityLevel, and the server certificate, a part of the security configuration of an endpoint (§5.5.4.1). The order of the endpoints, and how often one occurs, does not matter.
+
+A call that fails yields its error, and the watch goes on with the next call; break out of the loop to end it. A done ctx ends the watch with ctx.Err(). The calls are made by the loop that ranges over the result, in its goroutine: nothing runs in the background, and no call is made while the body of the loop runs. Each call opens a connection of its own with opts, as [GetEndpoints](#func-getendpoints) does, within the [DialTimeout](#func-dialtimeout) and the [RequestTimeout](#func-requesttimeout), and closes it.
+
+An interval of 0 or less is DefaultDiscoveryWatchInterval; the shortest is 100 ms. The response comes over a channel without security. A change is a reason to select an endpoint again; a client that connects with one of Endpoints and [SecurityFromEndpoint](#func-securityfromendpoint) verifies the list as one that [GetEndpoints](#func-getendpoints) returned. A connected [Client](#type-client) is not changed.
+
+### func WatchServers
+
+```go
+func WatchServers(ctx context.Context, endpoint string, interval time.Duration, opts ...Option) iter.Seq2[ServersChange, error]
+```
+
+WatchServers calls FindServers at endpoint, a DiscoveryEndpoint, and then again and again, interval after the call before has ended, and yields the servers that are new: the ConformanceUnit Discovery Client Find Servers Dynamic of OPC 10000-7, "Detect new Servers after an initial FindServers Service call".
+
+The first value has the servers of the initial call; after that, a value is yielded only when a server is new. A server is its applicationUri, the ServerUri that is globally unique (Part 4 §5.5.2.1): a record of the same server with another discovery URL is not a new server, and one that was gone from a response and is back is.
+
+A call that fails yields its error, and the watch goes on with the next call; break out of the loop to end it. A done ctx ends the watch with ctx.Err(). The calls are made by the loop that ranges over the result, in its goroutine: nothing runs in the background, and no call is made while the body of the loop runs. Each call opens a connection of its own with opts, as [FindServers](#func-findservers) does, within the [DialTimeout](#func-dialtimeout) and the [RequestTimeout](#func-requesttimeout), and closes it.
+
+An interval of 0 or less is DefaultDiscoveryWatchInterval; the shortest is 100 ms. The response comes over a channel without security: a new server is a hint, not a server to trust.
 
 ### func WithAuditEntryID
 
@@ -1534,6 +1574,24 @@ func (c *Client) UpdateNamespaces(ctx context.Context) error
 
 UpdateNamespaces updates the list of cached namespaces from the server.
 
+#### func (Client) WatchValues
+
+```go
+func (c *Client) WatchValues(ctx context.Context, interval time.Duration, nodeIDs ...*ua.NodeID) iter.Seq2[ValueChange, error]
+```
+
+WatchValues reports the Value attributes of nodeIDs and their changes: with a Subscription, and from a server that does not support Subscriptions with the Read service alone. That is the ConformanceUnit Subscription Client Fallback of OPC 10000-7, "The Client shall interoperate with Servers that do not support Subscriptions by only using Read Service".
+
+It creates a Subscription and a MonitoredItem for each node, with interval as the publishing and the sampling interval. When the server answers CreateSubscription or CreateMonitoredItems with Bad\_ServiceUnsupported ("The Server does not support the requested service", Part 4 §7.38.2), Bad\_NotImplemented or Bad\_NotSupported, WatchValues reads the values instead, with maxAge 0 (Part 4 §5.11.2.2), and again interval after the Read before has ended. It yields the first value of each node, and then a value whose status or value differs from the one before, as a Subscription does (DataChangeTrigger STATUS\_VALUE, Part 4 §7.10). No other error makes it read: Bad\_TooManySubscriptions comes from a server that supports Subscriptions and has no room for another one.
+
+Read gives the value at the time of the Read: a change that is undone before the next one is not reported, where a Subscription queues the last 10 samples of a node. Events cannot be read and are not covered.
+
+A Read that fails, a StatusChangeNotification and an error of the Subscription are yielded as errors, and the watch goes on; break out of the loop to end it. It ends by itself, with a last error, when the Subscription cannot be created for another reason, when ctx is done (ctx.Err()) and when the client is closed (Bad\_ConnectionClosed). It deletes the Subscription when it ends, also when ctx is done, within the [RequestTimeout](#func-requesttimeout).
+
+The values are read by the loop that ranges over the result, in its goroutine: nothing runs in the background, and nothing is read while the body of the loop runs. With a Subscription the body must not block for long either: the notifications wait in a queue of 256, and those of every Subscription of the client wait while it is full.
+
+An interval of 0 or less is DefaultWatchInterval; the shortest interval between two Read requests is 10 ms. Which service is used is decided once, at the start: when the client reconnects to a server that no longer supports Subscriptions, Read does not take over.
+
 #### func (Client) Write
 
 ```go
@@ -1794,6 +1852,23 @@ func DiscoverServers(ctx context.Context, host string, opts ...Option) (*Discove
 DiscoverServers asks the Local Discovery Server of a host which servers it knows. host is a host name or IP address, to which the well-known discovery port 4840 is added (see [DiscoveryURL](#func-discoveryurl)), or a complete opc.tcp URL.
 
 It calls FindServers and FindServersOnNetwork. The latter is optional: a discovery server without the multicast extension is not an error.
+
+### type EndpointsChange
+
+```go
+type EndpointsChange struct {
+	// Endpoints are all the endpoints of the GetEndpoints response.
+	Endpoints []*ua.EndpointDescription
+	// Added are those of Endpoints that the GetEndpoints response before did
+	// not contain, and Removed those of the response before that Endpoints
+	// does not contain. An endpoint that changed is in both, as it is now
+	// and as it was. Both are empty in the first value, which has the
+	// endpoints of the initial call.
+	Added, Removed []*ua.EndpointDescription
+}
+```
+
+EndpointsChange is what [WatchEndpoints](#func-watchendpoints) reports.
 
 ### type ExponentialBackoffConfig
 
@@ -2777,6 +2852,21 @@ ReverseServerURI makes the client accept a reverse connection only from the serv
 
 It is required to tell servers apart when several of them connect to the same listener (see [ReverseConnectListener](#func-reverseconnectlistener)) and recommended otherwise. Note that the announcement alone proves nothing: see [ReverseConnect](#func-reverseconnect).
 
+### type ServersChange
+
+```go
+type ServersChange struct {
+	// Servers are all the servers of the FindServers response.
+	Servers []*ua.ApplicationDescription
+	// New are those of Servers that the FindServers response before did not
+	// contain. It is empty in the first value, which has the servers of the
+	// initial call.
+	New []*ua.ApplicationDescription
+}
+```
+
+ServersChange is what [WatchServers](#func-watchservers) reports.
+
 ### type ServiceError
 
 ```go
@@ -3245,6 +3335,25 @@ const (
 	SubscriptionRecoveryUnrecoverableGap SubscriptionRecoveryOutcome = "unrecoverable_gap"
 )
 ```
+
+### type ValueChange
+
+```go
+type ValueChange struct {
+	// Index is the index of the node in the nodeIDs of WatchValues.
+	Index int
+	// NodeID is the node.
+	NodeID *ua.NodeID
+	// Value is the value, or the status of a node that cannot be read or
+	// monitored.
+	Value *ua.DataValue
+	// Read tells that the value comes from the Read service, because the
+	// server does not support Subscriptions.
+	Read bool
+}
+```
+
+ValueChange is a value [Client.WatchValues](#func-client-watchvalues) reports.
 
 ### type WalkResult
 
