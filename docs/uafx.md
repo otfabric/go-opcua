@@ -2064,6 +2064,9 @@ AutomationComponent, and `cm.ConnectionManagerLog` in the CM namespace.
 | `MaxStorageDuration` | none | A record whose Time is longer ago is deleted (§5.2: "may be deleted"). Negative is `ErrLog`. |
 | `MinimumSeverity` | none | A record with a lower Severity is not kept (§5.2). 1 to 1000; a higher value is `ErrLog`. |
 | `MaxReturnRecords` | 100 (`DefaultLogMaxReturnRecords`) | The most records one GetRecords call returns (§5.3: "The Server can also impose a limit"). |
+| `Store` | none | Where the records survive a restart (see below). |
+| `StoreTimeout` | 10 s | The limit of one write of the Store. |
+| `OnStoreError` | none | Gets every error of the Store. |
 
 A log with a MaxStorageDuration that deletes a record for a new one before
 that time generates a LogOverflowEventType event (§5.2, §6.4): SourceNode the
@@ -2073,9 +2076,45 @@ without a MaxStorageDuration generates none, as it has no duration its
 storage is exceeded before; one event is generated until a record fits again;
 its Severity is 200 (Warning, §5.5 Table 9).
 
-The records are kept in memory only: a restart of the process loses them
-(§5.1 leaves storage to the server; the ConformanceUnit LogObject
-Persistent Storage is not implemented, see [Limits](#limits)).
+Without `LogOptions.Store` the records are kept in memory only: a restart
+of the process loses them (§5.1 leaves storage to the server). With it they
+"will be retained following a restart" (§5.1; the ConformanceUnit LogObject
+Persistent Storage of Part 84 Tables 20 and 48, "Support persisting
+LogRecords through a power outage"). The Store is a `fxstore.Store` of its
+own, not that of `ConnectionOptions.Store` or `fxcm.Options.Store` (`ErrLog`):
+namespace `aclog` with the records of all AutomationComponents of the server,
+or `cmlog`. How far a record survives is the durability of the Store: a
+`fxstore.FileStore` keeps it through a power outage on Unix.
+
+- A call never waits for the Store and never fails because of it. One
+  goroutine writes the records in batches; the records of the last write
+  before a crash are in the log of the process, not in the Store.
+  `Log.Flush(ctx)` waits until the Store has the records, and
+  `Connections.Close` and `ConnectionManager.Close` write what is left once.
+- A write that fails is logged, given to `OnStoreError` and counted in
+  `Log.StoreStatus` (`LogStoreStatus`: `Pending`, `Failures`, `Lost`, `Err`),
+  and made again after 100 ms, doubling to 30 s; an unknown outcome is
+  settled first. The records pending are never more than the log holds, plus
+  one delete for every record of the Store. A record over the limits of the
+  Store, or one that does not encode, is lost for the Store and counted in
+  `Lost`; the others are written.
+- The Store holds what the log holds: a record MaxRecords or
+  MaxStorageDuration deletes is deleted there too.
+- On start the log has the records of the Store again, with their fields
+  and Times, oldest first, those of one Time in the order they were added
+  (a LogRecord has no identifier, §5.5 Table 8). Records older than
+  MaxStorageDuration are deleted ("on startup a number of LogRecords may be
+  deleted, depending on the duration of the downtime", §5.2), as are the
+  oldest over MaxRecords; no LogOverflowEventType event is generated for
+  them. MinimumSeverity is not applied: it "is only checked when a LogRecord
+  is being generated" (§5.2). NodeIds follow the NamespaceUris; in a namespace
+  the server no longer has, EventType and SourceNode are null and the
+  element of AdditionalData is left out. A record that does not decode is
+  reported to `OnStoreError` and deleted. The records of an
+  AutomationComponent that is gone stay in the Store.
+- A continuation point of before the restart is
+  `Bad_ContinuationPointInvalid`.
+
 `Connections.Log(ac)` and `ConnectionManager.Log()` return the `*Log`.
 `Log.Add` adds a record of the application (§6.2.2: "LogObject records can
 also be generated without the generation of an Event"), and `Log.Records`
@@ -2302,9 +2341,9 @@ The test address space is `internal/testutil/fxtest`.
   reflect Qos and ReceiveQos of an edited flow
   ([Editing](#editing)).
 - The AutomationComponentLog and the ConnectionManagerLog ([Logs](#logs))
-  keep their records in memory: the ConformanceUnit LogObject Persistent
-  Storage of the Logging Facets of Part 84 (Tables 20 and 48) is not
-  implemented, so neither Facet is claimed. They have no
+  keep their records in memory, with `LogOptions.Store` also durably. The
+  Logging Facets of Part 84 (Tables 20 and 48) are not claimed: their
+  ConformanceUnits have tests of this repository only. The logs have no
   ReleaseContinuationPoint (Optional, §5.4). The AdditionalData of the record
   of a call are its ServerAddress and CommandMask, not its structures. The
   audit events of the calls of the ConnectionManager have no ClientUserId, and

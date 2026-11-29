@@ -86,14 +86,7 @@ func (p *persistence) ctx() (context.Context, context.CancelFunc) {
 }
 
 // namespaces returns the NamespaceArray of the server.
-func (c *Connections) namespaces() []string {
-	nss := c.srv.Namespaces()
-	out := make([]string, len(nss))
-	for i, n := range nss {
-		out[i] = n.Name()
-	}
-	return out
-}
+func (c *Connections) namespaces() []string { return namespaceArray(c.srv) }
 
 // keyOf returns the record key of the endpoint e of the AutomationComponent
 // ac.

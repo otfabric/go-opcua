@@ -441,8 +441,11 @@ OPC 10000-26 §5): `fxserver.ConnectionOptions.Log` and
 fed by the calls, cleanups, runs, transitions and writes; the Manager passes
 a SpanContext with its calls (`fxcm.Options.TraceCalls`), so that the
 records of the AutomationComponents follow those of the ConnectionManager;
-the client reads them with `uafx.ReadLog`. Not done: persistent storage of
-the records (so no Logging Facet of Part 84). MaxStorageDuration, the
+the client reads them with `uafx.ReadLog`. `fxserver.LogOptions.Store`
+persists the records (OPC 10000-26 §5.1; the ConformanceUnit LogObject
+Persistent Storage of the Logging Facets of Part 84 Tables 20 and 48); the
+facets have tests of the repository only and are not claimed.
+MaxStorageDuration, the
 LogOverflowEventType event and the records of monitored state changes
 (Part 81 §6.8.2) are done, and so are the AuditClientUpdateMethodResultEventType
 events of the calls of the ConnectionManager (§6.7.3.2) and its
