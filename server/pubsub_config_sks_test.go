@@ -567,8 +567,9 @@ func (m *memGroups) StoreSecurityGroups(context.Context, []pubsubsec.StoredGroup
 
 func topFile(uri string, conns ...*ua.PubSubConnectionDataType) *ua.PubSubConfiguration2DataType {
 	return &ua.PubSubConfiguration2DataType{
-		Connections:                conns,
-		DefaultSecurityKeyServices: []*ua.EndpointDescription{{EndpointURL: "opc.tcp://sks:4840", Server: &ua.ApplicationDescription{ApplicationURI: uri}}},
+		Connections: conns,
+		DefaultSecurityKeyServices: []*ua.EndpointDescription{{EndpointURL: "opc.tcp://sks:4840", Server: &ua.ApplicationDescription{ApplicationURI: uri},
+			SecurityMode: ua.MessageSecurityModeSignAndEncrypt}},
 	}
 }
 

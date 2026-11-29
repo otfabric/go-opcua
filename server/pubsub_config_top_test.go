@@ -6,6 +6,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -106,4 +107,68 @@ func TestPubSubTopOptionErrors(t *testing.T) {
 		_, err := server.New(opts...)
 		require.ErrorContains(t, err, "server: WithPubSub", name)
 	}
+}
+
+// TestPubSubConfigurationKeyServices: CloseAndUpdate refuses
+// SecurityKeyServices that are not those of OPC 10000-14 §6.2.5.4 Table 40, at
+// the top level and of groups and DataSetReaders, and takes those the
+// configuration has.
+func TestPubSubConfigurationKeyServices(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := startCfgSKS(t, newKeyService(t), pubsubsec.KeyPusherConfig{})
+	url := pubsubUDPURL(t)
+	// Set by the application, whose configuration is not checked.
+	noMode := func() []*ua.EndpointDescription {
+		ep := defaultSKS("urn:sks", ua.ApplicationTypeServer)
+		ep.SecurityMode = ua.MessageSecurityModeNone
+		return []*ua.EndpointDescription{ep}
+	}
+	conn := func() *ua.PubSubConnectionDataType {
+		rd := pubsub.DataSetReader("rd", uint16(1), 1, 1, pubsub.MetaData("ds"))
+		wg, rg := pubsub.WriterGroup("wg", 1, time.Second), pubsub.ReaderGroup("rg", rd)
+		wg.SecurityKeyServices, rg.SecurityKeyServices, rd.SecurityKeyServices = noMode(), noMode(), noMode()
+		return pubsub.AttachReaderGroups(pubsub.AttachWriterGroups(pubsub.UDPConnection("c", url, uint16(1)), wg), rg)
+	}
+	_, err := s.srv.PubSub().AddConnection(conn())
+	require.NoError(t, err)
+	r := s.remote(t, signAndEncrypt, "alice")
+	all := []*ua.PubSubConfigurationRefDataType{remote.Ref(refModify, refWG, 0, 0, 0), remote.Ref(refModify, refRG, 0, 0, 0), remote.Ref(refModify, refReader, 0, 0, 0)}
+	results := func(file *ua.PubSubConfiguration2DataType, ops ...*ua.PubSubConfigurationRefDataType) []ua.StatusCode {
+		t.Helper()
+		return updateResult(t, r, file, false, ops...).Results
+	}
+	file := func(c *ua.PubSubConnectionDataType) *ua.PubSubConfiguration2DataType {
+		return &ua.PubSubConfiguration2DataType{Connections: []*ua.PubSubConnectionDataType{c}}
+	}
+	ok, bad := ua.StatusOK, ua.StatusBadConfigurationError
+	require.Equal(t, []ua.StatusCode{ok, ok, ok}, results(file(conn()), all...), "as they are")
+
+	for name, ep := range map[string]*ua.EndpointDescription{
+		"no URI": defaultSKS("", ua.ApplicationTypeClient),
+		"type":   defaultSKS("urn:sks", ua.ApplicationTypeDiscoveryServer),
+		"mode":   {Server: &ua.ApplicationDescription{ApplicationURI: "urn:new"}, SecurityMode: ua.MessageSecurityModeSign},
+	} {
+		c := conn()
+		eps := []*ua.EndpointDescription{defaultSKS("urn:sks", ua.ApplicationTypeServer), ep}
+		wg, rg := c.WriterGroups[0], c.ReaderGroups[0]
+		wg.SecurityKeyServices, rg.SecurityKeyServices, rg.DataSetReaders[0].SecurityKeyServices = eps, eps, eps
+		require.Equal(t, []ua.StatusCode{bad, bad, bad}, results(file(c), all...), name)
+		// An ElementAdd is checked too; nothing of an ElementMatch is used.
+		wg.Name, wg.WriterGroupID = "wg2", 2
+		require.Equal(t, []ua.StatusCode{bad, ua.StatusBadNoMatch}, results(file(c), remote.Ref(refAdd, refWG, 0, 0, 0), remote.Ref(refMatch, refRG, 0, 0, 0)), name)
+
+		top := file(conn())
+		top.DefaultSecurityKeyServices = eps
+		_, err := r.UpdateConfiguration(ctx, top, []*ua.PubSubConfigurationRefDataType{remote.Ref(refRemove, refWG, 0, 0, 0)}, false)
+		require.ErrorIs(t, err, bad, name)
+		require.Empty(t, s.srv.PubSubDefaultSecurityKeyServices(), name)
+		require.Len(t, s.srv.PubSub().Configuration().Connections[0].WriterGroups, 1, "nothing is applied")
+	}
+	c := conn()
+	c.WriterGroups[0].SecurityKeyServices = []*ua.EndpointDescription{defaultSKS("urn:sks", ua.ApplicationTypeServer)}
+	require.Equal(t, []ua.StatusCode{ok}, results(file(c), all[0]))
+	require.Equal(t, signAndEncrypt, s.srv.PubSub().Configuration().Connections[0].WriterGroups[0].SecurityKeyServices[0].SecurityMode)
+	// What has others is removed as before.
+	require.Equal(t, []ua.StatusCode{ok}, results(file(conn()), remote.Ref(refRemove, refRG, 0, 0, 0)))
 }

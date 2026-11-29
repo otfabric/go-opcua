@@ -3,6 +3,7 @@
 package server
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 
@@ -41,18 +42,37 @@ func (s *Server) pubsubTop() *pubsubTop {
 func WithPubSubDefaultSecurityKeyServices(services ...*ua.EndpointDescription) Option {
 	return func(c *serverConfig) error {
 		for i, ep := range services {
-			switch {
-			case ep == nil || ep.Server == nil || ep.Server.ApplicationURI == "":
-				return fmt.Errorf("server: WithPubSubDefaultSecurityKeyServices: %d has no ApplicationUri", i)
-			case ep.Server.ApplicationType != ua.ApplicationTypeServer && ep.Server.ApplicationType != ua.ApplicationTypeClient:
-				return fmt.Errorf("server: WithPubSubDefaultSecurityKeyServices: %d has the ApplicationType %v", i, ep.Server.ApplicationType)
-			case ep.SecurityMode != ua.MessageSecurityModeSignAndEncrypt:
-				return fmt.Errorf("server: WithPubSubDefaultSecurityKeyServices: %d has the SecurityMode %v", i, ep.SecurityMode)
+			if err := checkKeyService(ep); err != nil {
+				return fmt.Errorf("server: WithPubSubDefaultSecurityKeyServices: %d %w", i, err)
 			}
 		}
 		c.pubsubTop.services = slices.Clone(services)
 		return nil
 	}
+}
+
+// checkKeyService checks an element of SecurityKeyServices: the ApplicationUri,
+// "the main key for the identification of the SKS", and the ApplicationTypes
+// and the SecurityMode Table 40 allows (Part 14 §6.2.5.4).
+func checkKeyService(ep *ua.EndpointDescription) error {
+	switch {
+	case ep == nil || ep.Server == nil || ep.Server.ApplicationURI == "":
+		return errors.New("has no ApplicationUri")
+	case ep.Server.ApplicationType != ua.ApplicationTypeServer && ep.Server.ApplicationType != ua.ApplicationTypeClient:
+		return fmt.Errorf("has the ApplicationType %v", ep.Server.ApplicationType)
+	case ep.SecurityMode != ua.MessageSecurityModeSignAndEncrypt:
+		return fmt.Errorf("has the SecurityMode %v", ep.SecurityMode)
+	}
+	return nil
+}
+
+// validKeyServices reports whether the SecurityKeyServices of a file are valid
+// (§6.2.12.4: "The general definition for the SecurityKeyServices parameter is
+// in 6.2.5.4"). Those the configuration has, old, are: a file that is read and
+// written changes nothing.
+func validKeyServices(services, old []*ua.EndpointDescription) bool {
+	return !slices.ContainsFunc(services, func(ep *ua.EndpointDescription) bool { return ep != nil && checkKeyService(ep) != nil }) ||
+		sameEncoding(&ua.WriterGroupDataType{SecurityKeyServices: services}, &ua.WriterGroupDataType{SecurityKeyServices: old})
 }
 
 // WithPubSubConfigurationProperties sets the ConfigurationProperties of the

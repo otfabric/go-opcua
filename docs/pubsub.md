@@ -528,6 +528,13 @@ cfg, err := r.ReadConfiguration(ctx)
 - `server.WithPubSubAuthorizer` gets the method names (Open, Read, Write,
   CloseAndUpdate, ReserveIds, ...).
 
+SecurityKeyServices of the file need an ApplicationUri, the ApplicationType
+SERVER or CLIENT and the SecurityMode SignAndEncrypt (§6.2.5.4 Table 40):
+else an added or modified group or DataSetReader is Bad_ConfigurationError,
+and so is CloseAndUpdate for the DefaultSecurityKeyServices. Those the
+configuration has already are not refused, and
+`Server.UpdatePubSubConfiguration` does not check them.
+
 The DefaultSecurityKeyServices of the file replace those of the server unless
 they are null or empty; the ConfigurationProperties are merged by key, a null
 value deletes one (§9.1.3.7.6). Both are in the file, the Properties of

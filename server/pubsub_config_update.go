@@ -36,6 +36,9 @@ type configUpdate struct {
 	file *ua.PubSubConfiguration2DataType
 	cfg  *ua.PubSubConfigurationDataType
 
+	// fromFile is set when the SecurityKeyServices are checked.
+	fromFile bool
+
 	// sks stages the operations on SecurityGroups and push targets; nil
 	// when the server is no SKS.
 	sks *sksUpdate
@@ -226,6 +229,9 @@ func (u *configUpdate) apply(r *ua.PubSubConfigurationRefDataType) (ua.StatusCod
 	}
 
 	var undo func()
+	if u.fromFile && op&(ua.PubSubConfigurationRefMaskElementAdd|ua.PubSubConfigurationRefMaskElementModify) != 0 && !validKeyServices(e.services, e.oldServices) {
+		return ua.StatusBadConfigurationError, configPath{}, nil, nil
+	}
 	switch op {
 	case ua.PubSubConfigurationRefMaskElementRemove:
 		if undo = e.remove(); undo == nil {
@@ -282,8 +288,11 @@ type element struct {
 	add    func() (func(), ua.StatusCode)
 	match  func() ua.StatusCode
 	modify func() func() // nil without an element of the name
-	remove func() func()
-	value  func() *ua.PubSubConfigurationValueDataType
+	// services are the SecurityKeyServices of a group or DataSetReader in the
+	// file, oldServices those of the element the name is of.
+	services, oldServices []*ua.EndpointDescription
+	remove                func() func()
+	value                 func() *ua.PubSubConfigurationValueDataType
 	// commit records an added or matched parent.
 	commit func()
 }
@@ -560,8 +569,11 @@ func (u *configUpdate) writerGroupElement(r *ua.PubSubConfigurationRefDataType) 
 	nameOf := func(g *ua.WriterGroupDataType) string { return g.Name }
 	cp := *in
 	cp.DataSetWriters = nil
-	e := &element{path: configPath{kind: pubsub.KindWriterGroup}}
+	e := &element{path: configPath{kind: pubsub.KindWriterGroup}, services: in.SecurityKeyServices}
 	at := func() int { return findByName(c.WriterGroups, cp.Name, nameOf) }
+	if i := at(); i >= 0 {
+		e.oldServices = c.WriterGroups[i].SecurityKeyServices
+	}
 	var got *ua.WriterGroupDataType
 	e.exists = func() bool { return groupNameTaken(c, cp.Name) }
 	e.add = func() (func(), ua.StatusCode) {
@@ -645,8 +657,11 @@ func (u *configUpdate) readerGroupElement(r *ua.PubSubConfigurationRefDataType) 
 	nameOf := func(g *ua.ReaderGroupDataType) string { return g.Name }
 	cp := *in
 	cp.DataSetReaders = nil
-	e := &element{path: configPath{kind: pubsub.KindReaderGroup}}
+	e := &element{path: configPath{kind: pubsub.KindReaderGroup}, services: in.SecurityKeyServices}
 	at := func() int { return findByName(c.ReaderGroups, cp.Name, nameOf) }
+	if i := at(); i >= 0 {
+		e.oldServices = c.ReaderGroups[i].SecurityKeyServices
+	}
 	var got *ua.ReaderGroupDataType
 	e.exists = func() bool { return groupNameTaken(c, cp.Name) }
 	e.add = func() (func(), ua.StatusCode) {
@@ -818,8 +833,11 @@ func (u *configUpdate) readerElement(r *ua.PubSubConfigurationRefDataType) (*ele
 	}
 	nameOf := func(x *ua.DataSetReaderDataType) string { return x.Name }
 	cp := *in
-	e := &element{path: configPath{kind: pubsub.KindDataSetReader}}
+	e := &element{path: configPath{kind: pubsub.KindDataSetReader}, services: in.SecurityKeyServices}
 	at := func() int { return findByName(g.DataSetReaders, cp.Name, nameOf) }
+	if i := at(); i >= 0 {
+		e.oldServices = g.DataSetReaders[i].SecurityKeyServices
+	}
 	e.exists = func() bool { return at() >= 0 }
 	e.add = func() (func(), ua.StatusCode) {
 		if cp.Name == "" {

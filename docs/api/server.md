@@ -6511,7 +6511,7 @@ The opc.tcp endpoints come first, then the opc.wss and the opc.https ones.
 func (s *Server) UpdatePubSubConfiguration(ctx context.Context, cfg *ua.PubSubConfiguration2DataType, requireCompleteUpdate bool, refs []*ua.PubSubConfigurationRefDataType) (*PubSubConfigurationUpdate, ua.StatusCode)
 ```
 
-UpdatePubSubConfiguration applies cfg to the PubSub configuration of the server for the session of the Method call in ctx, as the CloseAndUpdate Method of PublishSubscribe.PubSubConfiguration (Part 14 §9.1.3.7.6) does with a file holding cfg: requireCompleteUpdate and refs have the meaning of its arguments of the same name.
+UpdatePubSubConfiguration applies cfg to the PubSub configuration of the server for the session of the Method call in ctx, as the CloseAndUpdate Method of PublishSubscribe.PubSubConfiguration (Part 14 §9.1.3.7.6) does with a file holding cfg: requireCompleteUpdate and refs have the meaning of its arguments of the same name. The SecurityKeyServices of cfg are not checked as those of a file are.
 
 It returns Bad\_NotSupported when the server has no PubSub information model ([WithPubSub](#func-withpubsub)), Bad\_NothingToDo without refs, and Bad\_TypeMismatch without cfg.
 
