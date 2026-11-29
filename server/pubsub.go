@@ -130,6 +130,7 @@ func (s *Server) PubSub() *pubsub.PubSub {
 			pubsub.WithEventSource(serverEventSource{s}),
 			pubsub.WithEventHandler(s.onPubSubEvent),
 			pubsub.WithActionMethodCaller(s.callActionMethod),
+			pubsub.WithNamespaceArray(s.namespaceURIs),
 		}
 		s.ps.rt, s.ps.err = pubsub.New(s.cfg.pubsub.cfg, append(opts, s.cfg.pubsub.opts...)...)
 	})

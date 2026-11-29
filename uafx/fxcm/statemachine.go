@@ -6,7 +6,6 @@ import (
 	"strconv"
 
 	"github.com/otfabric/go-opcua/ua"
-	"github.com/otfabric/go-opcua/uafx/fxcmid"
 )
 
 // State is a state of the ConnectionConfigurationSetStateMachine (§6.9.2
@@ -20,14 +19,15 @@ const (
 	StateError      State = 3
 )
 
+// stateInfo is an element of states.
+type stateInfo struct {
+	name string
+	id   uint32
+}
+
 func (s State) String() string {
-	switch s {
-	case StateReady:
-		return "Ready"
-	case StateProcessing:
-		return "Processing"
-	case StateError:
-		return "Error"
+	if d, ok := states[s]; ok {
+		return d.name
 	}
 	return "State(" + strconv.FormatUint(uint64(s), 10) + ")"
 }
@@ -35,17 +35,7 @@ func (s State) String() string {
 // ID returns the identifier of the state Object of the
 // ConnectionConfigurationSetStateMachineType in the CM namespace (package
 // fxcmid), 0 for an unknown state.
-func (s State) ID() uint32 {
-	switch s {
-	case StateReady:
-		return fxcmid.ConnectionConfigurationSetStateMachineTypeReady
-	case StateProcessing:
-		return fxcmid.ConnectionConfigurationSetStateMachineTypeProcessing
-	case StateError:
-		return fxcmid.ConnectionConfigurationSetStateMachineTypeError
-	}
-	return 0
-}
+func (s State) ID() uint32 { return states[s].id }
 
 // Transition is a transition of the ConnectionConfigurationSetStateMachine
 // (§6.9.2 Table 91); its value is the TransitionNumber.
@@ -59,16 +49,12 @@ const (
 	ErrorToProcessing Transition = 4
 )
 
-var transitions = map[Transition]struct {
+// transitionInfo is an element of transitions.
+type transitionInfo struct {
 	name     string
 	from, to State
 	id       uint32
 	event    uint32
-}{
-	ReadyToProcessing: {"ReadyToProcessing", StateReady, StateProcessing, fxcmid.ConnectionConfigurationSetStateMachineTypeReadyToProcessing, fxcmid.ConnectionConfigurationSetProcessingStartedEventType},
-	ProcessingToReady: {"ProcessingToReady", StateProcessing, StateReady, fxcmid.ConnectionConfigurationSetStateMachineTypeProcessingToReady, fxcmid.ConnectionConfigurationSetProcessingSucceededEventType},
-	ProcessingToError: {"ProcessingToError", StateProcessing, StateError, fxcmid.ConnectionConfigurationSetStateMachineTypeProcessingToError, fxcmid.ConnectionConfigurationSetProcessingFailedEventType},
-	ErrorToProcessing: {"ErrorToProcessing", StateError, StateProcessing, fxcmid.ConnectionConfigurationSetStateMachineTypeErrorToProcessing, fxcmid.ConnectionConfigurationSetProcessingStartedEventType},
 }
 
 func (t Transition) String() string {

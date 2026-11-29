@@ -19,6 +19,9 @@
 //     group on Config.Interface (the system default if empty). Datagrams
 //     are sent with Config.MulticastTTL (default 1) out of Config.Interface,
 //     and loop back to this host unless Config.MulticastLoopback is false.
+//     A connection receives the datagrams of its group only, not those of a
+//     group another socket of the host joined with the same port (on Linux
+//     with IP_MULTICAST_ALL and IPV6_MULTICAST_ALL at 0).
 //   - A broadcast address, 255.255.255.255 or that of a network of this host
 //     (opc.udp://192.168.1.255), is the destination of Send. Subscribe binds
 //     the port like that of a multicast group, without joining one. With
@@ -463,6 +466,7 @@ func (c *Conn) openRecv() (*net.UDPConn, error) {
 		err := rc.Control(func(fd uintptr) {
 			serr = setReuse(fd, !c.Unicast())
 			_ = growBuffer(fd, soRcvBuf, recvBuffer) // best effort, the system may cap it
+			joinedGroupsOnly(fd)
 		})
 		if err != nil {
 			return err

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"cmp"
 	"go/format"
 	"os"
 	"path/filepath"
@@ -472,6 +473,61 @@ func TestMembers(t *testing.T) {
 	} {
 		got, err := emitMembers(members{Package: "p", Vars: []membersVar{{Type: tc.typ, Name: "v", Transitions: tc.transitions}}},
 			func(string) (*nodeset.Set, error) { return doc(tc.refs), nil })
+		if (err == nil) != (tc.want != "") || !strings.Contains(string(got), tc.want) {
+			t.Errorf("%s: %s, %v", tc.name, got, err)
+		}
+	}
+}
+
+// TestNumbered: the States and Transitions of a state machine by number, and
+// those that miss a number, a state or an effect.
+func TestNumbered(t *testing.T) {
+	const ns = "urn:test"
+	doc := func(state, transition, refs, value, tnumber string) *nodeset.Set {
+		set, err := nodeset.Parse([]byte(`<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd" xmlns:uax="http://opcfoundation.org/UA/2008/02/Types.xsd">
+<NamespaceUris><Uri>` + ns + `</Uri></NamespaceUris>
+<UAObjectType NodeId="ns=1;i=1" BrowseName="1:T"><References>
+<Reference ReferenceType="i=47">` + state + `</Reference><Reference ReferenceType="i=47">` + transition + `</Reference><Reference ReferenceType="i=47">ns=1;i=9</Reference></References></UAObjectType>
+<UAObjectType NodeId="ns=1;i=7" BrowseName="1:Empty"/>
+<UAObject NodeId="` + state + `" BrowseName="1:A"><References><Reference ReferenceType="i=46">ns=1;i=4</Reference></References></UAObject>
+<UAObject NodeId="` + transition + `" BrowseName="1:AToA"><References>` + refs + `</References></UAObject>
+<UAVariable NodeId="ns=1;i=4" BrowseName="StateNumber"><Value><uax:UInt32>` + value + `</uax:UInt32></Value></UAVariable>
+<UAVariable NodeId="ns=1;i=5" BrowseName="TransitionNumber"><Value><uax:UInt32>` + tnumber + `</uax:UInt32></Value></UAVariable>
+</UANodeSet>`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return set
+	}
+	const (
+		from   = `<Reference ReferenceType="i=51">ns=1;i=2</Reference>`
+		to     = `<Reference ReferenceType="i=52">ns=1;i=2</Reference>`
+		effect = `<Reference ReferenceType="i=54">ns=1;i=6</Reference>`
+		number = `<Reference ReferenceType="i=46">ns=1;i=5</Reference>`
+	)
+	for _, tc := range []struct {
+		name, refs, value, typ, want string
+		transitions                  bool
+		state, transition, tnumber   string
+	}{
+		{name: "states", value: "5", typ: "T", want: `5: {"A", 2},`},
+		{name: "transitions", refs: from + to + effect + number, value: "5", typ: "T", transitions: true, want: `5: {"AToA", 5, 5, 3, 6},`},
+		{name: "no states", value: "5", typ: "Empty"},
+		{name: "no transitions", value: "5", typ: "T", transitions: true},
+		{name: "a StateNumber that is none", value: "x", typ: "T"},
+		{name: "no TransitionNumber", refs: from + to + effect, value: "5", typ: "T", transitions: true},
+		{name: "no effect", refs: from + to + number, value: "5", typ: "T", transitions: true},
+		{name: "a state without number", refs: from + `<Reference ReferenceType="i=52">ns=1;i=8</Reference>` + effect + number, value: "5", typ: "T", transitions: true},
+		{name: "a state of another namespace", value: "5", typ: "T", state: "i=2"},
+		{name: "a transition of another namespace", refs: from + to + effect + number, value: "5", typ: "T", transitions: true, transition: "i=3"},
+		{name: "a TransitionNumber that is none", refs: from + to + effect + number, value: "5", typ: "T", transitions: true, tnumber: "x"},
+		{name: "two FromStates", refs: from + `<Reference ReferenceType="i=51">ns=1;i=8</Reference>` + to + effect + number, value: "5", typ: "T", transitions: true},
+		{name: "an effect of another namespace", refs: from + to + `<Reference ReferenceType="i=54">i=6</Reference>` + number, value: "5", typ: "T", transitions: true},
+	} {
+		got, err := emitMembers(members{Package: "p", Vars: []membersVar{{Namespace: ns, Type: tc.typ, Name: "v", Transitions: tc.transitions, Key: "K", Elem: "E"}}},
+			func(string) (*nodeset.Set, error) {
+				return doc(cmp.Or(tc.state, "ns=1;i=2"), cmp.Or(tc.transition, "ns=1;i=3"), tc.refs, tc.value, cmp.Or(tc.tnumber, tc.value)), nil
+			})
 		if (err == nil) != (tc.want != "") || !strings.Contains(string(got), tc.want) {
 			t.Errorf("%s: %s, %v", tc.name, got, err)
 		}

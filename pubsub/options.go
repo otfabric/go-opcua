@@ -131,6 +131,7 @@ type options struct {
 	methodCaller    ActionMethodCaller
 	inflateLimit    int
 	nonceForToken   bool
+	namespaces      func() []string
 }
 
 // WithNonceSequencePerToken makes the receivers keep the last MessageNonce
@@ -149,6 +150,24 @@ func WithNonceSequencePerToken(on bool) Option {
 // WithLogger sets the logger. The default discards log output.
 func WithLogger(l *slog.Logger) Option {
 	return func(o *options) { o.logger = l }
+}
+
+// WithNamespaceArray sets the NamespaceArray the NamespaceIndexes of the
+// application are of: the NodeIds and QualifiedNames of other namespaces have
+// their URIs in JSON messages (Part 6 §5.4.2.10, §5.4.2.14). f is called for
+// every message, as the array of a server grows, and must not call the runtime,
+// which does not change the result. Without it the indexes are those of the Namespaces of the
+// DataSetMetaData, if it has any (Part 14 §6.2.3.2.2).
+func WithNamespaceArray(f func() []string) Option {
+	return func(o *options) { o.namespaces = f }
+}
+
+// namespaceArray is the NamespaceArray of WithNamespaceArray, nil without one.
+func (p *PubSub) namespaceArray() (uris []string) {
+	if p.opts.namespaces != nil {
+		p.protect("namespace array", func() { uris = p.opts.namespaces() })
+	}
+	return uris
 }
 
 // WithDataSource sets the source of the values of PublishedDataItems.
