@@ -137,24 +137,46 @@ type sendStats struct {
 }
 
 // publishCycle samples the writers of a group, builds their DataSetMessages
-// and sends them, at their offsets from begin if the group has a schedule.
+// and sends them, at their offsets from begin if the group has a schedule. It
+// begins again if the layout changes meanwhile, so that all the messages of a
+// cycle have the GroupVersion of their layout.
 func (p *PubSub) publishCycle(ctx context.Context, g *writerGroup, gen uint64, begin int64) {
+	for {
+		waited, ok := p.waitReleased(ctx, g, gen)
+		if !ok || waited && g.schedule != nil {
+			// The PublishingInterval of begin may be over.
+			return
+		}
+		if p.publishLayout(ctx, g, gen, begin) {
+			return
+		}
+	}
+}
+
+// publishLayout is publishCycle for the layout the group has. It returns false
+// if that changed before the messages were built.
+func (p *PubSub) publishLayout(ctx context.Context, g *writerGroup, gen uint64, begin int64) bool {
 	if !g.seqs.pubMu.lock(ctx) {
-		return
+		return true
 	}
 	defer g.seqs.pubMu.unlock()
 
 	start := time.Now()
 	ks, mode, ok := p.groupKeys(g, gen)
 	if !ok {
-		return
+		return true
 	}
 
 	p.lock()
 	if g.gen != gen || g.state != ua.PubSubStateOperational || g.conn.tc == nil {
 		p.unlock()
-		return
+		return true
 	}
+	if g.held {
+		p.unlock()
+		return false
+	}
+	version := g.version()
 	tc := groupTC(g)
 	pubID := g.conn.pubID
 	announce := p.announceRate(g)
@@ -188,7 +210,7 @@ func (p *PubSub) publishCycle(ctx context.Context, g *writerGroup, gen uint64, b
 		p.sendActionAnnouncements(ctx, c, cgen, anns)
 	}
 	st := &sendStats{dsm: map[*dataSetWriter]uint64{}, ka: map[*dataSetWriter]uint64{}, meta: map[*dataSetWriter]bool{}, lost: map[*dataSetWriter]bool{}, failed: map[*dataSetWriter]uint64{}}
-	enc := &encoder{p: p, g: g, tc: tc, pubID: pubID, ks: ks, mode: mode, st: st, start: start, begin: begin}
+	enc := &encoder{p: p, g: g, tc: tc, pubID: pubID, ks: ks, mode: mode, st: st, start: start, begin: begin, version: version}
 	if config != nil && !enc.announce(ctx, config) {
 		// Announced in a later interval.
 		p.lock()
@@ -199,7 +221,7 @@ func (p *PubSub) publishCycle(ctx context.Context, g *writerGroup, gen uint64, b
 	}
 	if len(plan) == 0 {
 		p.countSent(g, st, at)
-		return
+		return true
 	}
 
 	values := make([][]*ua.DataValue, len(plan))
@@ -217,8 +239,14 @@ func (p *PubSub) publishCycle(ctx context.Context, g *writerGroup, gen uint64, b
 	p.lock()
 	if g.gen != gen {
 		p.unlock()
-		return
+		return true
 	}
+	if g.held || g.version() != version {
+		p.unlock()
+		p.countSent(g, st, at)
+		return false
+	}
+	g.use()
 	for i, e := range plan {
 		w := e.w
 		if !w.running {
@@ -283,6 +311,7 @@ func (p *PubSub) publishCycle(ctx context.Context, g *writerGroup, gen uint64, b
 		enc.sendMetaData(ctx, w, metaTCs[w])
 	}
 	p.countSent(g, st, now)
+	return true
 }
 
 // countSent counts what a publish cycle of a writer group sent and failed to
@@ -728,6 +757,8 @@ type encoder struct {
 	start time.Time
 	begin int64
 	paced int
+	// version is the GroupVersion of the messages.
+	version uint32
 }
 
 var errTooLarge = errors.New("pubsub: DataSetMessage exceeds MaxNetworkMessageSize")
@@ -1218,7 +1249,7 @@ func (e *encoder) dataMessage(chunk []*outDSM, number uint16) *message.NetworkMe
 		nm.UADPMask = g.uadpMsg.NetworkMessageContentMask
 		nm.GroupHeader = message.GroupHeader{
 			WriterGroupID:        g.cfg.WriterGroupID,
-			GroupVersion:         g.uadpMsg.GroupVersion,
+			GroupVersion:         e.version,
 			NetworkMessageNumber: number,
 			SequenceNumber:       g.seqs.next(),
 		}

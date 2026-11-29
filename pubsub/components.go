@@ -152,6 +152,18 @@ type writerGroup struct {
 	schedule *schedule
 	mode     ua.MessageSecurityMode
 	writers  []*dataSetWriter
+	// versions are the used GroupVersions, layout is the current layout and
+	// versionUsed whether its version is used. configured is the configured
+	// version until then, 0 for none. building: the group is added or
+	// removed with its writers.
+	versions    *groupVersions
+	layout      groupLayout
+	versionUsed bool
+	configured  uint32
+	building    bool
+	// held: a change holds the group back (Change); versionChanged: it
+	// changed the version.
+	held, versionChanged bool
 
 	gen    uint64
 	cancel context.CancelFunc
@@ -526,14 +538,25 @@ func (p *PubSub) RemovePublishedDataSet(id ComponentID) error {
 	if !ok {
 		return notFound(KindPublishedDataSet, id)
 	}
-	for _, c := range p.conns {
-		for _, g := range c.wgs {
-			for _, w := range append([]*dataSetWriter(nil), g.writers...) {
-				if w.pds == d {
-					p.removeWriterLocked(w)
-				}
+	var layouts []layoutChange
+	publishes := func(w *dataSetWriter) bool { return w.pds == d }
+	for _, g := range p.writerGroups() {
+		if !slices.ContainsFunc(g.writers, publishes) {
+			continue
+		}
+		c, err := p.planLayout(g, slices.DeleteFunc(slices.Clone(g.writers), publishes))
+		if err != nil {
+			return err
+		}
+		layouts = append(layouts, c)
+	}
+	for _, l := range layouts {
+		for _, w := range slices.Clone(l.g.writers) {
+			if w.pds == d {
+				p.removeWriterLocked(w)
 			}
 		}
+		p.setLayout(l)
 	}
 	for i, x := range p.pdss {
 		if x == d {
@@ -693,6 +716,7 @@ func (p *PubSub) ConnectionConfig(id ComponentID) (*ua.PubSubConnectionDataType,
 	if !ok {
 		return nil, notFound(KindConnection, id)
 	}
+	p.useVersions(c.wgs...)
 	return c.config(), nil
 }
 
@@ -753,8 +777,10 @@ func (p *PubSub) addWriterGroupLocked(c *connection, in *ua.WriterGroupDataType)
 		keepAlive: duration(cfg.KeepAliveTime),
 		mode:      securityMode(cfg.SecurityMode),
 		auth:      queueAuth(c.cfg.TransportSettings, cfg.TransportSettings),
+		building:  true,
 	}
 	g.seqs = p.seqs.takeGroup(g)
+	g.versions = p.versions.take(g.versionKeys())
 	switch ms := eoValue(cfg.MessageSettings).(type) {
 	case *ua.UADPWriterGroupMessageDataType:
 		g.uadpMsg = ms
@@ -765,9 +791,6 @@ func (p *PubSub) addWriterGroupLocked(c *connection, in *ua.WriterGroupDataType)
 		if g.uadpMsg == nil {
 			g.uadpMsg = &ua.UADPWriterGroupMessageDataType{NetworkMessageContentMask: DefaultUADPNetworkMessageContentMask}
 			cfg.MessageSettings = ua.NewExtensionObject(g.uadpMsg)
-		}
-		if g.uadpMsg.GroupVersion == 0 {
-			g.uadpMsg.GroupVersion = versionTime(time.Now())
 		}
 		g.schedule = newSchedule(g.interval, g.uadpMsg)
 	} else if g.jsonMsg == nil {
@@ -793,6 +816,10 @@ func (p *PubSub) addWriterGroupLocked(c *connection, in *ua.WriterGroupDataType)
 			return 0, err
 		}
 	}
+	if err := p.startVersion(g); err != nil {
+		p.removeWriterGroupLocked(g)
+		return 0, err
+	}
 	return g.id, nil
 }
 
@@ -815,6 +842,7 @@ func (p *PubSub) removeWriterGroupLocked(g *writerGroup) {
 	}
 	p.stopWriterGroup(g)
 	p.seqs.keepGroup(g)
+	p.versions.keep(g.versionKeys(), g.versions)
 	c := g.conn
 	for i, x := range c.wgs {
 		if x == g {
@@ -836,6 +864,7 @@ func (p *PubSub) WriterGroupConfig(id ComponentID) (*ua.WriterGroupDataType, err
 	if !ok {
 		return nil, notFound(KindWriterGroup, id)
 	}
+	p.useVersions(g)
 	return g.config(), nil
 }
 
@@ -904,7 +933,6 @@ func (p *PubSub) addWriterLocked(g *writerGroup, in *ua.DataSetWriterDataType) (
 		cfg:   cfg,
 		auth:  queueAuth(g.conn.cfg.TransportSettings, g.cfg.TransportSettings, cfg.TransportSettings),
 	}
-	w.seq = p.seqs.take(w.sequenceKey()).seq
 	if cfg.DataSetName != "" {
 		w.pds = p.pdsByName(cfg.DataSetName)
 	}
@@ -926,9 +954,15 @@ func (p *PubSub) addWriterLocked(g *writerGroup, in *ua.DataSetWriterDataType) (
 	if ts, ok := eoValue(cfg.TransportSettings).(*ua.BrokerDataSetWriterTransportDataType); ok {
 		w.brokerTS = ts
 	}
+	layout, err := p.planLayout(g, append(slices.Clone(g.writers), w))
+	if err != nil {
+		return 0, err
+	}
+	w.seq = p.seqs.take(w.sequenceKey()).seq
 	w.changed = p.running
 	p.writerChanged(g, cfg.DataSetWriterID)
 	g.writers = append(g.writers, w)
+	p.setLayout(layout)
 	p.comps[w.id] = w
 	p.emit(Event{Type: EventAdded, Component: w.info()})
 	return w.id, nil
@@ -942,7 +976,13 @@ func (p *PubSub) RemoveDataSetWriter(id ComponentID) error {
 	if !ok {
 		return notFound(KindDataSetWriter, id)
 	}
+	g := w.group
+	layout, err := p.planLayout(g, slices.DeleteFunc(slices.Clone(g.writers), func(x *dataSetWriter) bool { return x == w }))
+	if err != nil {
+		return err
+	}
 	p.removeWriterLocked(w)
+	p.setLayout(layout)
 	p.reconcileLocked()
 	return nil
 }

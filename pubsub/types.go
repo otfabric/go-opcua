@@ -81,6 +81,10 @@ const (
 	EventRemoved
 	// EventStateChanged reports a state transition.
 	EventStateChanged
+	// EventGroupVersionChanged reports a WriterGroup that has another
+	// GroupVersion: the layout of its NetworkMessages changed (Part 14
+	// §6.3.1.1.2).
+	EventGroupVersionChanged
 )
 
 func (t EventType) String() string {
@@ -91,12 +95,14 @@ func (t EventType) String() string {
 		return "Removed"
 	case EventStateChanged:
 		return "StateChanged"
+	case EventGroupVersionChanged:
+		return "GroupVersionChanged"
 	}
 	return "EventType(" + strconv.Itoa(int(t)) + ")"
 }
 
 // Event reports a change of the runtime: a component that was added or
-// removed, or a state transition. Events are delivered in order to the
+// removed, a state transition, or another GroupVersion. Events are delivered in order to the
 // handlers given with [WithEventHandler], outside the runtime's lock.
 type Event struct {
 	Type      EventType
