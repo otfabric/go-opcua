@@ -203,6 +203,14 @@ func TestViewEvents(t *testing.T) {
 	require.NoError(t, e.view.SetAttribute(ua.AttributeIDEventNotifier, DataValueFromValue(byte(0))))
 	e.ns.DeleteNode(e.b.ID())
 	e.expect(2)
+	// An update of Nodes in and out of the View; a ViewVersion without a Value.
+	require.NoError(t, e.version.SetAttribute(ua.AttributeIDValue, &ua.DataValue{}))
+	require.Zero(t, e.s.viewVersion(e.view.ID()))
+	require.NoError(t, e.view.SetAttribute(ua.AttributeIDEventNotifier, DataValueFromValue(byte(1))))
+	above := permObject(e.ns, "above", "above", false)
+	e.ns.AddNodeVersion(above)
+	above.AddRef(e.a, id.Organizes, true)
+	e.expect(1, verbs{"a": verbRefAdded})
 	// The application's ViewVersion stays as it is.
 	require.NoError(t, e.view.SetAttribute(ua.AttributeIDEventNotifier, DataValueFromValue(byte(1))))
 	e.version.SetValueFunc(func() *ua.DataValue { return DataValueFromValue(uint32(40)) })

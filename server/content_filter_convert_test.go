@@ -260,6 +260,12 @@ func TestVariantComparison(t *testing.T) {
 	require.Equal(t, tvlFalse, evalRoot(t, cfe(ua.FilterOperatorBetween, i32(1), nan, i32(3))))
 	require.Equal(t, tvlTrue, evalRoot(t, cfe(ua.FilterOperatorIsNull, lit(ua.MustVariant([]int32(nil))))))
 	require.Equal(t, tvlFalse, evalRoot(t, cfe(ua.FilterOperatorIsNull, lit(ua.MustVariant([]int32{})))))
+	// Cast to a subtype of a type of Table 121, and to what is no DataType.
+	duration, objects := lit(ua.MustVariant(ua.NewNumericNodeID(0, 290))), lit(ua.MustVariant(ua.NewNumericNodeID(0, 85)))
+	v, _ := evalWithStatus(newTestServer(), anonNode(), cfe(ua.FilterOperatorCast, i32(1), duration))
+	require.Equal(t, float64(1), v.Value())
+	v, _ = evalWithStatus(newTestServer(), anonNode(), cfe(ua.FilterOperatorCast, i32(1), objects))
+	require.Nil(t, v)
 	// "resolves to FALSE if no operand can be resolved to a string".
 	require.Equal(t, tvlFalse, evalRoot(t, cfe(ua.FilterOperatorLike, lit(ua.MustVariant(when)), str("%"))))
 }
