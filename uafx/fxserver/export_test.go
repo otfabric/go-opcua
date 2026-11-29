@@ -230,3 +230,15 @@ func StoredRecord(ns []string, n *ua.NodeID, v *ua.Variant) (string, []byte, err
 	b, err := encodeStored(&storedRecord{Namespaces: ns, Variable: n, Value: v})
 	return "ac/" + storedKey(n, ns), b, err
 }
+
+// Cleanup returns the CleanupTimeout of the ConnectionEndpoint ep.
+func Cleanup(c *Connections, ep *ua.NodeID) time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, e := range c.endpoints {
+		if e.id.Equal(ep) {
+			return e.cleanup
+		}
+	}
+	return 0
+}
