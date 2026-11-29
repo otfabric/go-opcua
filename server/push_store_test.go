@@ -181,6 +181,10 @@ func TestPushBatchStoreFailure(t *testing.T) {
 	require.Equal(t, ua.StatusBadInternalError, sc)
 	require.Nil(t, s2.push.tx)
 	require.Equal(t, [][]byte{p.ClientCert}, s2.TrustList().TrustedCertificates)
+	s2.push.https.Store(nil)
+	_, sc = selfSigned(t, s2, ctx2, httpsGroup, nullNode, "CN=localhost", nil, nil, 2, 0)
+	require.Equal(t, ua.StatusBadInternalError, sc)
+	require.Nil(t, s2.push.https.Load())
 
 	// ResetToServerDefaults keeps the pending transaction and changes
 	// nothing when the store fails.

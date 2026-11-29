@@ -312,11 +312,8 @@ func (s *QueryService) page(scope *queryScope, cps *cpRequest[queryContinuation]
 // other than a NodeNameSpace may make its Nodes for each call.
 func (s *QueryService) gone(node *Node) bool {
 	ns, err := s.srv.Namespace(int(node.ID().Namespace()))
-	if err != nil {
-		return true
-	}
 	nodes, ok := ns.(*NodeNameSpace)
-	return ok && nodes.Node(node.ID()) != node
+	return err != nil || ok && nodes.Node(node.ID()) != node
 }
 
 // QueryNext implements the OPC UA QueryNext service.

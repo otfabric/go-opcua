@@ -49,12 +49,7 @@ func UserServer() []server.Option {
 	return []server.Option{
 		server.EnableAuthMode(ua.UserTokenTypeUserName),
 		server.AllowUsernameOnNone(),
-		server.WithUsernameValidator(func(user, _ string) error {
-			if user == "" {
-				return ua.StatusBadUserAccessDenied
-			}
-			return nil
-		}),
+		server.WithUsernameValidator(func(_, _ string) error { return nil }),
 	}
 }
 
