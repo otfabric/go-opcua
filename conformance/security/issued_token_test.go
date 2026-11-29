@@ -77,6 +77,7 @@ func TestIssuedToken_Expires(t *testing.T) {
 		server.WithIssuedTokenPolicy(server.IssuedTokenTypeJWT, ""),
 		server.WithIssuedTokenValidator(func(*ua.IssuedIdentityToken) error { return nil }),
 		server.WithAccessController(readsOfUsers{}),
+		server.WithIdentityExpiryDelay(50*time.Millisecond),
 		server.WithIssuedTokenExpiry(func(tok *ua.IssuedIdentityToken) time.Time {
 			switch {
 			case strings.Contains(string(tok.TokenData), expiredJWT):

@@ -465,6 +465,8 @@ func TestTransferSubscriptions_AccessRights(t *testing.T) {
 	require.Equal(t, []any{int32(1)}, f.drain())
 
 	to := f.srv.sb.NewSession()
+	asAlice(f.sub.Session)
+	asAlice(to)
 	resp, err := f.srv.SubscriptionService.TransferSubscriptions(context.Background(), scNone(), &ua.TransferSubscriptionsRequest{
 		RequestHeader:   &ua.RequestHeader{AuthenticationToken: to.AuthTokenID},
 		SubscriptionIDs: []uint32{f.sub.ID},

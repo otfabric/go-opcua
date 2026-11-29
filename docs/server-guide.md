@@ -1675,7 +1675,7 @@ The server manages subscriptions with these services:
 - **Publish** — notifications, keepalives, `MoreNotifications`, ACK / AvailableSequenceNumbers
 - **SetPublishingMode** — pause holds queues; resume delivers queued windows
 - **SetMonitoringMode** — Disabled / Sampling / Reporting per item
-- **Republish** / **TransferSubscriptions** — retransmission and ownership transfer
+- **Republish** / **TransferSubscriptions** — retransmission and ownership transfer, to a session of the same user ([Sessions and SecureChannels](security.md#sessions-and-securechannels-server)); `sendInitialValues` repeats the last value of every reporting data item without a queued one
 - **DeleteSubscriptions** — remove subscriptions; lifetime expiry also removes idle subs
 
 ### Methods of the Server Object

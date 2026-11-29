@@ -59,7 +59,14 @@ type recoveryRig struct {
 	refuse func(msg any) (ua.StatusCode, bool)
 }
 
+// newRecoveryRig returns a rig whose client is the user alice: an anonymous
+// one cannot transfer its subscriptions without message security.
 func newRecoveryRig(t *testing.T, opts ...opcua.Option) *recoveryRig {
+	t.Helper()
+	return newAnonymousRecoveryRig(t, append(testutil.AsUser("alice"), opts...)...)
+}
+
+func newAnonymousRecoveryRig(t *testing.T, opts ...opcua.Option) *recoveryRig {
 	t.Helper()
 	r := &recoveryRig{t: t, rec: &recorder{}, proxy: testutil.NewChaosProxy(t, "", 1)}
 	var srv atomic.Pointer[server.Server]
@@ -82,7 +89,7 @@ func newRecoveryRig(t *testing.T, opts ...opcua.Option) *recoveryRig {
 		id.TransferSubscriptionsRequestEncodingDefaultBinary: answered(func() server.Handler {
 			return srv.Load().SubscriptionService.TransferSubscriptions
 		}),
-	}, server.EndPoint("localhost", r.proxy.Port()), server.ListenOn("localhost:0"))
+	}, append(testutil.UserServer(), server.EndPoint("localhost", r.proxy.Port()), server.ListenOn("localhost:0"))...)
 	srv.Store(r.srv)
 	r.ns = testutil.AddTestNodes(t, r.srv)
 	r.proxy.SetBackend(fmt.Sprintf("localhost:%d", r.srv.Port()))
@@ -356,28 +363,31 @@ func TestRecovery_InterruptedAgain(t *testing.T) {
 		// message is there.
 		want      []uint32
 		transfers int // TransferSubscriptions requests
-		opts      []opcua.Option
+		// nothingToDo: the second one is answered with Bad_NothingToDo
+		// (OPC 10000-4 §5.14.7.4), without available sequence numbers.
+		nothingToDo bool
+		opts        []opcua.Option
 	}{
-		{"restored/republish request", dropped, message(2, cut, isMsg[*ua.RepublishRequest]), []uint32{2, 3, 3}, 0, nil},
-		{"restored/republish response", dropped, message(2, cut, isMsg[*ua.RepublishResponse]), []uint32{2, 3, 3}, 0, nil},
-		{"restored/first republish request", dropped, message(1, cut, isMsg[*ua.RepublishRequest]), []uint32{2, 2, 3}, 0, nil},
-		{"transferred/republish request", invalid, message(2, cut, isMsg[*ua.RepublishRequest]), []uint32{2, 3, 3}, 1, nil},
-		{"transferred/republish response", invalid, message(1, cut, isMsg[*ua.RepublishResponse]), []uint32{2, 2, 3}, 1, nil},
-		{"transferred/republish not answered", invalid, message(2, drop, isMsg[*ua.RepublishResponse]), []uint32{2, 3, 3}, 1,
+		{"restored/republish request", dropped, message(2, cut, isMsg[*ua.RepublishRequest]), []uint32{2, 3, 3}, 0, false, nil},
+		{"restored/republish response", dropped, message(2, cut, isMsg[*ua.RepublishResponse]), []uint32{2, 3, 3}, 0, false, nil},
+		{"restored/first republish request", dropped, message(1, cut, isMsg[*ua.RepublishRequest]), []uint32{2, 2, 3}, 0, false, nil},
+		{"transferred/republish request", invalid, message(2, cut, isMsg[*ua.RepublishRequest]), []uint32{2, 3, 3}, 1, false, nil},
+		{"transferred/republish response", invalid, message(1, cut, isMsg[*ua.RepublishResponse]), []uint32{2, 2, 3}, 1, false, nil},
+		{"transferred/republish not answered", invalid, message(2, drop, isMsg[*ua.RepublishResponse]), []uint32{2, 3, 3}, 1, false,
 			[]opcua.Option{opcua.RequestTimeout(5 * time.Second)}},
-		{"transfer request", invalid, message(1, cut, isMsg[*ua.TransferSubscriptionsRequest]), []uint32{2, 3}, 2, nil},
-		{"transfer response", invalid, message(1, cut, isMsg[*ua.TransferSubscriptionsResponse]), []uint32{2, 3}, 2, nil},
-		{"namespaces of the new session", invalid, message(1, cut, isMsg[*ua.ReadRequest]), []uint32{2, 3}, 1, nil},
-		{"activate request", dropped, message(1, cut, isMsg[*ua.ActivateSessionRequest]), []uint32{2, 3}, 0, nil},
-		{"activate response", dropped, message(1, cut, isMsg[*ua.ActivateSessionResponse]), []uint32{2, 3}, 0, nil},
-		{"activate not answered", dropped, message(1, drop, isMsg[*ua.ActivateSessionResponse]), []uint32{2, 3}, 0,
+		{"transfer request", invalid, message(1, cut, isMsg[*ua.TransferSubscriptionsRequest]), []uint32{2, 3}, 2, false, nil},
+		{"transfer response", invalid, message(1, cut, isMsg[*ua.TransferSubscriptionsResponse]), []uint32{2, 3}, 2, true, nil},
+		{"namespaces of the new session", invalid, message(1, cut, isMsg[*ua.ReadRequest]), []uint32{2, 3}, 1, false, nil},
+		{"activate request", dropped, message(1, cut, isMsg[*ua.ActivateSessionRequest]), []uint32{2, 3}, 0, false, nil},
+		{"activate response", dropped, message(1, cut, isMsg[*ua.ActivateSessionResponse]), []uint32{2, 3}, 0, false, nil},
+		{"activate not answered", dropped, message(1, drop, isMsg[*ua.ActivateSessionResponse]), []uint32{2, 3}, 0, false,
 			[]opcua.Option{opcua.RequestTimeout(5 * time.Second)}},
-		{"activate request of the new session", invalid, message(1, cut, isMsg[*ua.ActivateSessionRequest]), []uint32{2, 3}, 1, nil},
-		{"activate response of the new session", invalid, message(1, cut, isMsg[*ua.ActivateSessionResponse]), []uint32{2, 3}, 1, nil},
-		{"republish/session invalid", dropped, republish(ua.StatusBadSessionIDInvalid), []uint32{2, 3, 3}, 0, nil},
-		{"republish/session closed", dropped, republish(ua.StatusBadSessionClosed), []uint32{2, 3, 3}, 0, nil},
-		{"republish/session not activated", dropped, republish(ua.StatusBadSessionNotActivated), []uint32{2, 3, 3}, 0, nil},
-		{"republish/secure channel invalid", dropped, republish(ua.StatusBadSecureChannelIDInvalid), []uint32{2, 3, 3}, 0, nil},
+		{"activate request of the new session", invalid, message(1, cut, isMsg[*ua.ActivateSessionRequest]), []uint32{2, 3}, 1, false, nil},
+		{"activate response of the new session", invalid, message(1, cut, isMsg[*ua.ActivateSessionResponse]), []uint32{2, 3}, 1, false, nil},
+		{"republish/session invalid", dropped, republish(ua.StatusBadSessionIDInvalid), []uint32{2, 3, 3}, 0, false, nil},
+		{"republish/session closed", dropped, republish(ua.StatusBadSessionClosed), []uint32{2, 3, 3}, 0, false, nil},
+		{"republish/session not activated", dropped, republish(ua.StatusBadSessionNotActivated), []uint32{2, 3, 3}, 0, false, nil},
+		{"republish/secure channel invalid", dropped, republish(ua.StatusBadSecureChannelIDInvalid), []uint32{2, 3, 3}, 0, false, nil},
 		{"transfer/session invalid", invalid, func(r *recoveryRig) {
 			var once sync.Once
 			r.answers(func(req ua.Request, res ua.Response) (_ ua.Response, err error) {
@@ -386,7 +396,7 @@ func TestRecovery_InterruptedAgain(t *testing.T) {
 				}
 				return res, err
 			})
-		}, []uint32{2, 3}, 2, nil},
+		}, []uint32{2, 3}, 2, true, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -413,7 +423,7 @@ func TestRecovery_InterruptedAgain(t *testing.T) {
 			require.Len(t, evs[s.id], 1)
 			require.Equal(t, opcua.SubscriptionRecoveryRepublished, evs[s.id][0].Outcome, "%+v", evs)
 			require.Contains(t, evs[s.id][0].Detail, "2 notifications")
-			require.Equal(t, tt.transfers > 0, slices.Contains(evs[s.id][0].AvailableSequenceNumbers, 3), "%+v", evs)
+			require.Equal(t, tt.transfers > 0 && !tt.nothingToDo, slices.Contains(evs[s.id][0].AvailableSequenceNumbers, 3), "%+v", evs)
 
 			// Publishing goes on.
 			r.set("IntVar", 30)
@@ -497,6 +507,25 @@ func TestRecovery_TransferNothingToDo(t *testing.T) {
 
 	require.Equal(t, 2, count[*ua.TransferSubscriptionsRequest](r))
 	require.True(t, s.sub.TestingInSession(r.c.Session()))
+}
+
+// A server that refuses to transfer the subscription, as it has to when the
+// client is anonymous and has no message security (OPC 10000-4 §5.14.7.1): the
+// subscription is recreated, and its consumer and the recovery event tell. The
+// client does not republish the one it was refused.
+func TestRecovery_TransferRefused(t *testing.T) {
+	t.Parallel()
+	r := newAnonymousRecoveryRig(t)
+	s := r.subscribe("IntVar")
+	s.miss(10)
+	r.recover(func() { r.c.TestingInjectChannelError(ua.StatusBadSessionIDInvalid) })
+	evs := r.outcomes()
+	require.Len(t, evs[s.id], 1)
+	require.Equal(t, opcua.SubscriptionRecoveryRecreated, evs[s.id][0].Outcome)
+	require.Contains(t, evs[s.id][0].Detail, "StatusBadUserAccessDenied")
+	require.Empty(t, r.republished())
+	require.NotContains(t, r.c.SubscriptionIDs(), s.id)
+	require.Equal(t, int32(10), s.next(), "the value missed is the initial one of the new subscription")
 }
 
 // The server says that the subscription is gone: "If the Republish returns
@@ -797,7 +826,7 @@ func TestRecovery_TransferredBeforeNoSubscription(t *testing.T) {
 	s := r.subscribe("IntVar")
 	cleanup.Register(t, free)
 
-	other := connectCovClient(t, r.proxy.EndpointURL())
+	other := connectCovClient(t, r.proxy.EndpointURL(), testutil.AsUser("alice")...)
 	res, err := other.TransferSubscriptions(context.Background(), []uint32{s.id}, false)
 	require.NoError(t, err)
 	require.Equal(t, ua.StatusOK, res.Results[0].StatusCode)

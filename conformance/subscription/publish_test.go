@@ -660,8 +660,7 @@ func TestSubscription_DeleteStatuses(t *testing.T) {
 // TestSubscription_TransferBetweenSessions moves a subscription to another
 // session and verifies ownership and delivery follow it.
 func TestSubscription_TransferBetweenSessions(t *testing.T) {
-	c1, f, url := rawSetup(t)
-	c2 := newClient(t, url)
+	c1, c2, f, url := transferSetup(t)
 	ctx := context.Background()
 
 	sub := newRawSub(t, c1, rawSubParams{})
@@ -701,6 +700,87 @@ func TestSubscription_TransferBetweenSessions(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, resp.Results, 1)
 	require.Equal(t, ua.StatusBadSubscriptionIDInvalid, resp.Results[0].StatusCode)
+
+	// "This result code is returned if the Subscription is already owned by
+	// the Session" (OPC 10000-4 Table 96).
+	resp, err = c2.TransferSubscriptions(ctx, []uint32{sub.id}, true)
+	require.NoError(t, err)
+	require.Equal(t, ua.StatusBadNothingToDo, resp.Results[0].StatusCode)
+
+	// Another user, and an anonymous one.
+	for _, c := range []*opcua.Client{newClient(t, url, testutil.AsUser("bob")...), newClient(t, url)} {
+		resp, err = c.TransferSubscriptions(ctx, []uint32{sub.id}, false)
+		require.NoError(t, err)
+		require.Equal(t, ua.StatusBadUserAccessDenied, resp.Results[0].StatusCode)
+	}
+}
+
+// TestSubscription_TransferAnonymous: the subscription of an anonymous client
+// is not transferred without message security, "the Server shall validate if
+// the ApplicationUri is the same for the old and the new Session and the
+// MessageSecurityMode is SIGN or SIGNANDENCRYPT" (OPC 10000-4 §5.14.7.1).
+func TestSubscription_TransferAnonymous(t *testing.T) {
+	c1, f, url := rawSetup(t)
+	c2 := newClient(t, url)
+	sub := newRawSub(t, c1, rawSubParams{})
+	sub.mustCreateItems(ua.TimestampsToReturnNeither, itemSpec{node: f.Int32, handle: 9, queue: 1, discard: true})
+	resp, err := c2.TransferSubscriptions(context.Background(), []uint32{sub.id}, false)
+	require.NoError(t, err)
+	require.Equal(t, ua.StatusBadUserAccessDenied, resp.Results[0].StatusCode)
+	sub.primeItem(int32(42))
+}
+
+// TestSubscription_TransferInitialValues: with sendInitialValues "the first
+// Publish response(s) after the TransferSubscriptions call shall contain the
+// current value for each data MonitoredItem in the Subscription where the
+// Monitoring Mode is set to Reporting. If a value is queued for a data
+// MonitoredItem, the next value in the queue is sent in the Publish response.
+// If no value is queued for a data MonitoredItem, the last value sent is
+// repeated"; without it they "contain only the value changes since the last
+// Publish response was sent" (OPC 10000-4 §5.14.7.2).
+func TestSubscription_TransferInitialValues(t *testing.T) {
+	c1, c2, f, _ := transferSetup(t)
+	ctx := context.Background()
+	sub := newRawSub(t, c1, rawSubParams{})
+	res := sub.mustCreateItems(ua.TimestampsToReturnNeither,
+		itemSpec{node: f.Int32, handle: 1, queue: 10, discard: true},
+		itemSpec{node: f.Int16, handle: 2, queue: 10, discard: true},
+		itemSpec{node: f.Int64, handle: 3, queue: 10, discard: true})
+	got := map[uint32]any{}
+	for len(got) < 3 {
+		d := dataOf(t, publish(t, c1))
+		for i, h := range handles(d) {
+			got[h] = values(d)[i]
+		}
+	}
+	mode := mustSendRaw[ua.SetMonitoringModeResponse](t, c1, &ua.SetMonitoringModeRequest{
+		SubscriptionID: sub.id, MonitoringMode: ua.MonitoringModeSampling, MonitoredItemIDs: []uint32{res[2]},
+	})
+	require.Equal(t, []ua.StatusCode{ua.StatusOK}, mode.Results)
+	writeInt32(t, c1, f.Int32, 555)
+
+	resp, err := c2.TransferSubscriptions(ctx, []uint32{sub.id}, true)
+	require.NoError(t, err)
+	require.Equal(t, ua.StatusOK, resp.Results[0].StatusCode)
+	d := dataOf(t, publish(t, c2))
+	require.ElementsMatch(t, []uint32{1, 2}, handles(d))
+	require.ElementsMatch(t, []any{int32(555), got[2]}, values(d))
+
+	resp, err = c1.TransferSubscriptions(ctx, []uint32{sub.id}, false)
+	require.NoError(t, err)
+	require.Equal(t, ua.StatusOK, resp.Results[0].StatusCode)
+	writeInt32(t, c2, f.Int32, 556)
+	d = dataOf(t, publish(t, c1))
+	require.Equal(t, []uint32{1}, handles(d))
+	require.Equal(t, []any{int32(556)}, values(d))
+}
+
+// transferSetup returns two clients of one user of a server.
+func transferSetup(t *testing.T) (c1, c2 *opcua.Client, f *testutil.Fixture, url string) {
+	t.Helper()
+	srv, url := newServer(t, testutil.UserServer()...)
+	f = testutil.AddFixture(t, srv)
+	return newClient(t, url, testutil.AsUser("alice")...), newClient(t, url, testutil.AsUser("alice")...), f, url
 }
 
 // TestSubscription_MultiplePerSession verifies several subscriptions in one

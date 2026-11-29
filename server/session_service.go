@@ -8,6 +8,7 @@ import (
 	"crypto"
 	"crypto/rand"
 	"crypto/subtle"
+	"crypto/x509/pkix"
 	"encoding/binary"
 	"fmt"
 	"time"
@@ -104,6 +105,7 @@ func (s *SessionService) CreateSession(ctx context.Context, sc *uasc.SecureChann
 		clientCert = nil
 	}
 	sess.remoteCertificate = clientCert
+	sess.applicationURI = clientApplicationURI(req)
 
 	// Validate the client's application certificate against the server's
 	// configured trust store (Part 4 §5.7.2.2, §6.1.3). Skip validation when
@@ -998,7 +1000,8 @@ func sameChannelSecurity(a, b *uasc.SecureChannel) bool {
 
 // sameIdentity reports whether the user identity tokens a and b, of the
 // issued users ia and ib, name the same user: same token type and the same
-// user name, certificate or owner of the issued token.
+// ClientUserId (Part 5 §6.4.3), which is the user name, the subject name of
+// the certificate or the owner of the issued token.
 func sameIdentity(a, b ua.IdentityToken, ia, ib issuedUser) bool {
 	if tokenTypeOf(a) != tokenTypeOf(b) {
 		return false
@@ -1009,9 +1012,35 @@ func sameIdentity(a, b ua.IdentityToken, ia, ib issuedUser) bool {
 		return bt != nil && at.UserName == bt.UserName
 	case *ua.X509IdentityToken:
 		bt, _ := b.(*ua.X509IdentityToken)
-		return bt != nil && bytes.Equal(at.CertificateData, bt.CertificateData)
+		return bt != nil && sameSubject(at.CertificateData, bt.CertificateData)
 	case *ua.IssuedIdentityToken:
 		return ia.same(ib)
 	}
 	return true
+}
+
+// sameSubject reports whether the user certificates a and b are the same or
+// have the same subject name: "If the UserIdentityToken is an
+// X509IdentityToken then the ClientUserId shall be the X509 Subject Name of
+// the Certificate" (Part 5 §6.4.3). An empty one names nobody.
+func sameSubject(a, b []byte) bool {
+	if bytes.Equal(a, b) {
+		return true
+	}
+	x, y := subjectName(a), subjectName(b)
+	return x != "" && x == y
+}
+
+// subjectName returns the subject name of a certificate with all of its
+// attributes ([pkix.Name] has the last common name only); "" without one.
+func subjectName(cert []byte) string {
+	leaf, err := uapolicy.LeafCertificate(cert)
+	if err != nil {
+		return ""
+	}
+	var name pkix.RDNSequence
+	for _, attr := range leaf.Subject.Names {
+		name = append(name, pkix.RelativeDistinguishedNameSET{attr})
+	}
+	return name.String()
 }

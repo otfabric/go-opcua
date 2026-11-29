@@ -226,7 +226,7 @@ func newTriggerServer(t *testing.T) *triggerServer {
 		id.TransferSubscriptionsRequestEncodingDefaultBinary: transfer,
 		id.RepublishRequestEncodingDefaultBinary:             republish,
 		id.CreateSubscriptionRequestEncodingDefaultBinary:    create,
-	})
+	}, testutil.UserServer()...)
 	ts.srv.Store(srv)
 	ts.url = url
 	return ts
@@ -250,7 +250,7 @@ func TestClientCovMonitorTriggers(t *testing.T) {
 	t.Parallel()
 	ts := newTriggerServer(t)
 	rec := &recorder{}
-	c := connectCovClient(t, ts.url, rec.options()...)
+	c := connectCovClient(t, ts.url, append(rec.options(), testutil.AsUser("alice")...)...)
 	subID := subscribe(t, c)
 	ctx := context.Background()
 

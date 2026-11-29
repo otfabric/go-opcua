@@ -727,7 +727,11 @@ For per-subscription reconnect recovery outcomes, see [Subscription recovery](#s
 When `AutoReconnect` is enabled (default), a lost connection triggers background
 recovery that attempts, per subscription:
 
-1. **TransferSubscriptions** onto the new session
+1. **TransferSubscriptions** onto the new session. A server refuses it to an
+   anonymous client without message security
+   ([Sessions and SecureChannels](docs/security.md#sessions-and-securechannels-server)): the subscription is
+   then recreated, and the notifications sent meanwhile are lost. The `Detail`
+   of the event has the status code
 2. **Republish** of available sequence numbers
 3. **Recreate** the subscription if the server refuses the transfer or the
    republish, with its parameters, the
@@ -781,7 +785,7 @@ type SubscriptionRecoveryEvent struct {
 |---------|---------|
 | `SubscriptionRecoveryTransferred` | Transfer succeeded; nothing needed to republish |
 | `SubscriptionRecoveryRepublished` | Transfer succeeded and buffered notifications were republished |
-| `SubscriptionRecoveryRecreated` | Transfer failed; a new subscription was created |
+| `SubscriptionRecoveryRecreated` | Transfer failed or was refused (`Detail` has the status code); a new subscription was created |
 | `SubscriptionRecoveryPartial` | Some sequence numbers republished; a gap remains. Or: a new subscription was created, but the server did not create all of its triggering links again (`Detail` names them; they are tried again with the next recreation) |
 | `SubscriptionRecoveryUnrecoverableGap` | Expected next sequence is absent from the server retransmission buffer; notifications are permanently lost |
 

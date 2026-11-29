@@ -1393,7 +1393,19 @@ user (`Bad_IdentityChangeNotSupported` otherwise; Part 4 §5.7.3.1). An
 anonymous session of a channel with mode Sign does not move: ActivateSession
 over a new one fails with `Bad_IdentityTokenRejected` (Part 4 §5.7.3.1). The
 client then creates a new session and takes its subscriptions over with
-TransferSubscriptions, as go-opcua's client does on its own. opc.https
+TransferSubscriptions, as go-opcua's client does on its own. "The same user"
+is the same ClientUserId (Part 5 §6.4.3): the user name, the subject name of the
+user certificate, which may be a renewed one, or the owner of the issued token.
+
+TransferSubscriptions moves a subscription to a session of the same user. An
+anonymous client gets one only when both sessions have the same ApplicationUri
+and mode Sign or SignAndEncrypt (Part 4 §5.14.7.1): without security anybody can
+claim an ApplicationUri and guess a SubscriptionId. Anything else is
+`Bad_UserAccessDenied`, and a subscription the session owns already
+`Bad_NothingToDo`. A client without security that lost its session recreates its
+subscriptions, as go-opcua's client does on its own.
+
+opc.https
 and opcua+uajson have one virtual channel per security policy, so there the
 session is tied to the policy, and TLS protects the AuthenticationToken.
 

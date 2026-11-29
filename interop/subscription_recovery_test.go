@@ -15,6 +15,7 @@ import (
 	"time"
 
 	opcua "github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -131,8 +132,10 @@ func TestGoServer_RepublishInvalidSubscription(t *testing.T) {
 // TestGoServer_TransferSubscription verifies TransferSubscriptions ownership
 // reassignment and AvailableSequenceNumbers.
 func TestGoServer_TransferSubscription(t *testing.T) {
-	endpoint := startGoServer(t)
-	c := dialClient(t, endpoint)
+	// An anonymous client takes no subscription over without message
+	// security (OPC 10000-4 §5.14.7.1).
+	endpoint, _ := startGoServerWithOptions(t, testutil.UserServer()...)
+	c, c2 := dialUserClient(t, endpoint), dialUserClient(t, endpoint)
 	_, nsIdx := findNS(t, c)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -157,8 +160,7 @@ func TestGoServer_TransferSubscription(t *testing.T) {
 	writeInt32(t, c, ctx, nodeID, 777)
 	_ = collectDataChange(t, notifyCh, 1, 5*time.Second)
 
-	// Transfer the subscription to itself (same session, same channel).
-	transferResp, err := c.TransferSubscriptions(ctx, []uint32{sub.SubscriptionID}, false)
+	transferResp, err := c2.TransferSubscriptions(ctx, []uint32{sub.SubscriptionID}, false)
 	if err != nil {
 		t.Fatalf("TransferSubscriptions: %v", err)
 	}
@@ -194,8 +196,8 @@ func TestGoServer_TransferSubscriptionInvalid(t *testing.T) {
 // TestGoServer_ACKRemovesFromAvailable verifies that acknowledging a sequence
 // number removes it from AvailableSequenceNumbers.
 func TestGoServer_ACKRemovesFromAvailable(t *testing.T) {
-	endpoint := startGoServer(t)
-	c := dialClient(t, endpoint)
+	endpoint, _ := startGoServerWithOptions(t, testutil.UserServer()...)
+	c, c2 := dialUserClient(t, endpoint), dialUserClient(t, endpoint)
 	_, nsIdx := findNS(t, c)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -226,7 +228,7 @@ func TestGoServer_ACKRemovesFromAvailable(t *testing.T) {
 
 	// The subscription should have sequences stored. Transfer to see them.
 	var transferResp *ua.TransferSubscriptionsResponse
-	err = c.Send(ctx, &ua.TransferSubscriptionsRequest{
+	err = c2.Send(ctx, &ua.TransferSubscriptionsRequest{
 		SubscriptionIDs:   []uint32{sub.SubscriptionID},
 		SendInitialValues: false,
 	}, func(r ua.Response) error {
@@ -245,4 +247,27 @@ func TestGoServer_ACKRemovesFromAvailable(t *testing.T) {
 		t.Skip("no available sequences to verify ACK removal")
 	}
 
+}
+
+// dialUserClient connects a client as a user of testutil.UserServer.
+func dialUserClient(t *testing.T, endpoint string) *opcua.Client {
+	t.Helper()
+	c, err := opcua.NewClient(endpoint, opcua.InsecureNoSecurity(),
+		opcua.SecurityModeString("None"),
+		opcua.AuthUsername("alice", "secret"),
+	)
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), dialTimeout)
+	defer cancel()
+	if err := c.Connect(ctx); err != nil {
+		t.Fatalf("Connect(%q): %v", endpoint, err)
+	}
+	cleanup.Register(t, func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = c.Close(ctx)
+	})
+	return c
 }

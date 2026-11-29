@@ -121,6 +121,12 @@ func (s *Server) resendDataMethod(ctx context.Context, _, _ *ua.NodeID, args []*
 func (s *MonitoredItemService) resend(subID uint32) bool {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
+	return s.resendLocked(subID)
+}
+
+// resendLocked is resend, which is also what sendInitialValues of
+// TransferSubscriptions asks for (Part 4 §5.14.7.2). Caller must hold s.Mu.
+func (s *MonitoredItemService) resendLocked(subID uint32) bool {
 	pending := false
 	for _, it := range s.Subs[subID] {
 		if it == nil || it.isEvent || it.Mode != ua.MonitoringModeReporting {

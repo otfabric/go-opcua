@@ -97,9 +97,9 @@ func TestAudit_TransferSubscriptions(t *testing.T) {
 	// A Subscription that is not transferred is a failure.
 	evs = transfer(sess, 7, 8, 9)
 	require.Len(t, evs, 1)
-	requireAudit(t, evs[0], ua.StatusBadSubscriptionIDInvalid, sess, sess.ID)
-	require.Contains(t, fieldOf(evs[0], "Message").(*ua.LocalizedText).Text, "subscription 8")
-	require.Contains(t, fieldOf(evs[0], "Message").(*ua.LocalizedText).Text, "the first of 2 failures, of 3 subscriptions")
+	requireAudit(t, evs[0], ua.StatusBadNothingToDo, sess, sess.ID)
+	require.Contains(t, fieldOf(evs[0], "Message").(*ua.LocalizedText).Text, "subscription 7")
+	require.Contains(t, fieldOf(evs[0], "Message").(*ua.LocalizedText).Text, "the first of 3 failures, of 3 subscriptions")
 
 	// A request of no session.
 	evs = transfer(nil, 7)

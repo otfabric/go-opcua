@@ -26,6 +26,10 @@ type session struct {
 	// bound signatures of ActivateSession cover it.
 	clientNonce       []byte
 	remoteCertificate []byte
+	// applicationURI is the ApplicationUri of the clientDescription of
+	// CreateSession, which matches the client certificate unless the channel
+	// has no security.
+	applicationURI string
 
 	// ecdhKey is the ephemeral key handed to the client for the next user
 	// identity token that is protected with an ECC security policy
