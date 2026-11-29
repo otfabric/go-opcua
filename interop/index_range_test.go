@@ -77,13 +77,13 @@ func TestGoServer_MatrixIndexRangeRead(t *testing.T) {
 			}
 		}},
 		{"TooManyDims", "0:1,0:1,0", func(t *testing.T, dv *ua.DataValue) {
-			if dv.Status != ua.StatusBadIndexRangeInvalid {
-				t.Errorf("got %v, want BadIndexRangeInvalid", dv.Status)
+			if dv.Status != ua.StatusBadIndexRangeNoData {
+				t.Errorf("got %v, want BadIndexRangeNoData", dv.Status)
 			}
 		}},
 		{"OneDimOnMatrix", "0:1", func(t *testing.T, dv *ua.DataValue) {
-			if dv.Status != ua.StatusBadIndexRangeInvalid {
-				t.Errorf("got %v, want BadIndexRangeInvalid", dv.Status)
+			if dv.Status != ua.StatusBadIndexRangeNoData {
+				t.Errorf("got %v, want BadIndexRangeNoData", dv.Status)
 			}
 		}},
 		{"OutOfRange", "10:11,0:1", func(t *testing.T, dv *ua.DataValue) {
@@ -302,7 +302,7 @@ func TestGoServer_IndexRangeHardening(t *testing.T) {
 			t.Fatal(err)
 		}
 		dv := r.Results[0]
-		if dv.Status != ua.StatusBadIndexRangeInvalid {
+		if dv.Status != ua.StatusBadIndexRangeNoData {
 			t.Fatalf("status %v", dv.Status)
 		}
 		if dv.EncodingMask&ua.DataValueSourceTimestamp != 0 || dv.EncodingMask&ua.DataValueServerTimestamp != 0 {

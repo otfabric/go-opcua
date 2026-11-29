@@ -782,6 +782,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 
 ### Tests
 
+- conformance/pubsub: `TestPubSub_ConfigurationTopOptions`, `TestPubSub_KeyCredentials`, `TestPubSub_ManagedKeyCredentials`. interop: a NumericRange with other dimensions than the value is `Bad_IndexRangeNoData` (`TestGoServer_MatrixIndexRangeRead`, `TestGoServer_IndexRangeHardening`).
 - server: `TestManagedKeyCredentials`, `TestManagedKeyCredentialsErrors`, `TestManagedCredentials_Arguments`, `TestManagedCredentials_Caller`, `TestManagedCredentials_Audit`, `TestManagedCredentials_Namespace0`, `TestServiceStatus`. pubsub: `TestKeyCredentialAttempt`.
 - pubsub: `TestQueueAuth`, `TestQueueCredentialsConfig`, `TestLinkConfig`, `TestQueueCredentialsOnly`, `TestQueueCredentialsClose`, `TestUnused`, `TestFailingConn`.
 - server: `TestPubSubConfigurationKeyServices`. pubsub/sks: `TestEndpointDialer_KeyCredential`.
