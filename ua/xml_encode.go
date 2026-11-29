@@ -452,8 +452,20 @@ func (e *xmlEncoder) diagnosticInfo(x *xmlElem, d *DiagnosticInfo) error {
 
 func (e *xmlEncoder) structure(x *xmlElem, v reflect.Value) error {
 	info := codecTypes.structInfo(v.Type())
+	if info.union {
+		return e.union(x, info, v)
+	}
+	if info.optional != nil {
+		if info.tooManyOptional() {
+			return codecError(StatusBadEncodingError, "xml", "", "%s has more than %d optional fields", info.name, maxOptionalFields)
+		}
+		x.addText(encodingMaskName, strconv.FormatUint(uint64(info.encodingMask(v)), 10)) // Part 6 §5.3.6
+	}
 	for i, name := range info.fields {
 		f := v.Field(i)
+		if _, optional := info.optional[i]; optional && !isPresent(f) {
+			continue
+		}
 		if isNullValue(f) {
 			continue
 		}
@@ -462,6 +474,20 @@ func (e *xmlEncoder) structure(x *xmlElem, v reflect.Value) error {
 		}
 	}
 	return nil
+}
+
+// union writes the SwitchField and the field of a union, or a SwitchField of 0
+// for a NULL union (Part 6 §5.3.7).
+func (e *xmlEncoder) union(x *xmlElem, info *structInfo, v reflect.Value) error {
+	idx, ok := info.unionField(v)
+	if !ok {
+		return codecError(StatusBadEncodingError, "xml", "", "the union %s has more than one field", info.name)
+	}
+	x.addText(switchFieldName, strconv.Itoa(idx+1))
+	if idx < 0 {
+		return nil
+	}
+	return e.content(x.add(info.fields[idx]), v.Field(idx))
 }
 
 // isNullValue reports whether a structure field holds a null: a nil pointer,

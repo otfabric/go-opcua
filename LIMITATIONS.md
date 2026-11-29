@@ -93,8 +93,8 @@ behaviour you may notice, and the deviations of peers are in
   same ApplicationUri; adoption compares the PubSub properties of the
   endpoint's own reader, writer, groups and connections, not the rest of
   the server's PubSub configuration, and never adopts a configuration
-  with transport or broker settings, group or connection properties
-  or a PublishingOffset, which it cannot compare
+  with transport or broker settings, group or connection properties,
+  LocaleIds or a PublishingOffset, which it cannot compare
   ([docs/uafx.md](docs/uafx.md#persistence-of-the-connectionmanager)).
   Enable and Disable of a persisted
   component with the Methods of its Status Object are not persisted: after
@@ -491,11 +491,14 @@ behaviour you may notice, and the deviations of peers are in
 - PubSub over AMQP has no ExactlyOnce: a WriterGroup, DataSetWriter or
   DataSetReader that asks for it is refused (docs/pubsub.md, OPC 10000-14
   Annex B.3.5).
-- UAFX structures in JSON and XML (`ua.EncodeJSON`, `ua.EncodeXML`): only those
-  without optional fields, unions and fields of an abstract DataType. The EncodingMask
-  and SwitchField (OPC 10000-6 §5.3.6, §5.3.7, §5.4.7, §5.4.8) are not written, and a pointer to a
-  built-in value is not decoded. A UAFX structure has no TypeId of its own there, as
-  that depends on the namespaces of the server.
+- The ConnectionManager does not map the NodeIds and QualifiedNames in the body of a
+  Structure without a registered Go type in the PubSub configuration of a set
+  (OPC 10000-81 §6.16.3.2), as it is not decoded.
+- UAFX structures in JSON and XML (`ua.EncodeJSON`, `ua.EncodeXML`): a field whose
+  DataType is abstract or that allows subtypes is written as the structure, without
+  the TypeId of an ExtensionObject (OPC 10000-6 §5.1.7), which depends on the
+  namespaces of the server; one of an abstract DataType is not decoded
+  (`ConnectionConfigurationSetConf`, `AutomationComponentConfigurationConf`).
 - PubSub NamespaceIndexes (Part 14 §6.2.3.2.2) are mapped by URI with
   `pubsub.WithNamespaceArray`, in UADP messages where the DataSetMetaData has
   Namespaces. Those in the body of a Structure without a registered Go type are

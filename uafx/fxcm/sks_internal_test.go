@@ -59,19 +59,28 @@ func TestRemoteSKSResults(t *testing.T) {
 		return &RemoteSKS{Dialer: sksDialer{s}}, &reqs
 	}
 
+	// Without an Address there is no remote SKS (Part 81 §9.3.2).
+	r, reqs := run()
+	_, err := r.AddSecurityGroup(ctx, uafx.SecurityKeyServerAddress{ServerURI: "urn:sks"}, testGroup())
+	assert.ErrorIs(t, err, ErrConfig)
+	assert.ErrorIs(t, err, ua.StatusBadConfigurationError)
+	assert.NotErrorIs(t, err, ErrSKSConnection)
+	assert.Empty(t, *reqs)
+
 	// AddSecurityGroup: the SecurityGroupId is the Name (§6.2.12.2).
-	r, reqs := run(answer{res: &ua.CallMethodResult{}})
-	created, err := r.AddSecurityGroup(ctx, uafx.SecurityKeyServerAddress{}, testGroup())
+	at := uafx.SecurityKeyServerAddress{Address: "opc.tcp://sks"}
+	r, reqs = run(answer{res: &ua.CallMethodResult{}})
+	created, err := r.AddSecurityGroup(ctx, at, testGroup())
 	require.NoError(t, err)
 	assert.True(t, created)
 	req := (*reqs)[0]
 	assert.Equal(t, ua.NewNumericNodeID(0, id.PublishSubscribeSecurityGroupsAddSecurityGroup), req.MethodID)
 	assert.Equal(t, "g", req.InputArguments[0].Value())
 	r, _ = run(answer{err: errCall})
-	_, err = r.AddSecurityGroup(ctx, uafx.SecurityKeyServerAddress{}, testGroup())
+	_, err = r.AddSecurityGroup(ctx, at, testGroup())
 	assert.ErrorIs(t, err, errCall)
 	r, _ = run(answer{res: &ua.CallMethodResult{StatusCode: ua.StatusBadUserAccessDenied}})
-	_, err = r.AddSecurityGroup(ctx, uafx.SecurityKeyServerAddress{}, testGroup())
+	_, err = r.AddSecurityGroup(ctx, at, testGroup())
 	assert.ErrorIs(t, err, ua.StatusBadUserAccessDenied)
 
 	// RemoveSecurityGroup.
@@ -90,7 +99,7 @@ func TestRemoteSKSResults(t *testing.T) {
 		"remove refused":       {[]answer{{res: found}, {res: &ua.CallMethodResult{StatusCode: ua.StatusBadUserAccessDenied}}}, ua.StatusBadUserAccessDenied},
 	} {
 		r, reqs := run(tc.answers...)
-		err := r.RemoveSecurityGroup(ctx, uafx.SecurityKeyServerAddress{}, "g")
+		err := r.RemoveSecurityGroup(ctx, at, "g")
 		if tc.want == nil {
 			assert.NoError(t, err, name)
 		} else {

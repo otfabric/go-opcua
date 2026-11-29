@@ -664,8 +664,9 @@ PubSub components (one of the same path that is equal is adopted, one that
 differs is a conflict, a missing one it created is added), the endpoint at
 its stored NodeIds, its References, the control of its ControlGroups (the
 endpoint is the owner; G4, library interpretation) and its enablement.
-NodeIds are stored with the NamespaceArray of the record and mapped to the
-server's at load, also inside the PubSub structures (design §4.8). The
+NodeIds and QualifiedNames are stored with the NamespaceArray of the record
+and mapped to the server's at load, also inside the PubSub structures (design
+§4.8; a QualifiedName with an index that array does not have stays). The
 Status then follows the readers and writers (§6.6.3). Every record ends
 the start accounted for: restored, completed (a RemovePending record,
 which needs no NodeId), or quarantined.
@@ -850,8 +851,8 @@ or the Variable may be there at the next start. A record that does not
 decode is quarantined (`QuarantinedEndpoint.StoredVariable`): it fences
 nothing and can only be discarded. The records are `sv/<hash>` keys of the
 "ac" namespace of the store, with the NamespaceArray they were written
-with; their NodeIds, the Variable's and those in the value, are mapped by
-namespace URI at load. The value of a Variable with a ValueWriter goes to
+with; their NodeIds, the Variable's and those in the value, and the
+QualifiedNames in the value are mapped by namespace URI at load. The value of a Variable with a ValueWriter goes to
 `ConnectionOptions.ApplyStoredValue` when it is set, which applies it to the
 device as the ValueWriter does (the ValueWriter takes the Write of a session,
 and at the start there is none); a status other than Good leaves the record
@@ -949,8 +950,9 @@ in `uafx/internal/model`, with their binary encoding (Part 6 §5.2.6 to
 The JSON and XML encodings of package `ua` have the names of the NodeSets
 (Part 6 §5.3.5, §5.4.6): those of the fields from the `opcua` tags of the Go
 structs, those of the structures, the elements of an XML array, from
-`structs_gen.go`. Optional fields and unions are not encoded as Part 6 §5.3.6,
-§5.3.7, §5.4.7 and §5.4.8 say (LIMITATIONS.md).
+`structs_gen.go`. Optional fields and unions have the EncodingMask and SwitchField
+of Part 6 §5.3.6, §5.3.7, §5.4.7 and §5.4.8 ([encodings.md](encodings.md)); a field
+of an abstract DataType is not decoded (LIMITATIONS.md).
 
 Package `ua` cannot register these structures: their encoding NodeIds
 depend on the namespace indexes of each server. `EncodeStructure` and
@@ -1202,7 +1204,12 @@ are resolved on each server (NodeIds by the Namespaces of their
 ServerAddress, RelativePaths with TranslateBrowsePathsToNodeIds, the
 placeholders of the Translation namespace through the TranslationTable,
 §6.16.3, §13.3), cached per server with its NamespaceArray and
-NamespacePublicationDates; ReserveCommunicationIdsCmd gives the ids, the
+NamespacePublicationDates. All NamespaceIndexes of the PubSub configuration are
+those of the Namespaces (§6.16.3.2): the QualifiedNames, such as the keys of the
+configuration properties, and the NodeIds in their values are mapped to the server
+too, and one whose namespace the server does not have fails with
+ResolvingNamespacesError; a DataSetMetaData with Namespaces has NodeIds of its own table
+(OPC 10000-14 §6.2.3.2.2) and is left as it is. ReserveCommunicationIdsCmd gives the ids, the
 DataSetReaders of the subscribers of each flow get the PublisherId,
 WriterGroupId and DataSetWriterId of its publisher, and one call per
 AutomationComponent verifies, creates the endpoints and configures them
@@ -1325,7 +1332,8 @@ m, err := fxcm.New(fxcm.Options{
 	// the ServerUri of the set (§9.3), as a user the SKS lets
 	// configure SecurityGroups.
 	SecurityKeyServer: &fxcm.RemoteSKS{Dialer: &fxcm.ClientDialer{Options: cmUser}},
-	// Or the KeyService of this process (§9.3: co-located):
+	// Or the KeyService of this process (§9.3.2: co-located, the Address,
+	// SecurityPolicyUri and ServerUri of the set may be empty):
 	// SecurityKeyServer: &fxcm.LocalSKS{KeyService: ks},
 })
 ```
@@ -1379,6 +1387,12 @@ RemoveConnections run of a set tries again.
   removes them.
 - A SecurityKeyServices the set's configuration already has is left as it
   is, and so is a group of a SecurityGroupId that is not the set's.
+- A set without an Address (§9.3.2: an SKS co-located with the
+  ConnectionManager) names no SKS for the SecurityKeyServices, which are left
+  as they are: the configuration names the SKS the AutomationComponents pull
+  their keys from, or the AutomationComponents have the keys otherwise.
+  `RemoteSKS` refuses it with `Bad_ConfigurationError`
+  (ConnectionConfigurationSetInvalid).
 - `RemoteSKS` finds the NodeId of a group with GetSecurityGroup
   (§8.3.3); `Bad_NotFound`, which the go-opcua SKS answers, counts as
   `Bad_NoMatch`.
@@ -1768,13 +1782,14 @@ as its Mode needs, of the configured Names (ToDataSetReader,
 ToDataSetWriter), the ControlGroups it controls (Controls, §6.5.2), and
 the PubSub configuration of the run (OPC 10000-14 §9.1.4–§9.1.8) as the
 address space shows it: of the DataSetWriter (DataSetWriterId,
-DataSetFieldContentMask, KeyFrameCount), its WriterGroup (WriterGroupId,
+DataSetFieldContentMask, KeyFrameCount, DataSetWriterProperties), its WriterGroup (WriterGroupId,
 PublishingInterval, KeepAliveTime, Priority, HeaderLayoutUri,
 SecurityMode, SecurityGroupId, SecurityKeyServices) and PubSubConnection (PublisherId,
 TransportProfileUri, Address), the Variables of its PublishedDataSet, and
 of the DataSetReader (PublisherId, WriterGroupId, DataSetWriterId,
 DataSetFieldContentMask, MessageReceiveTimeout, KeyFrameCount,
-HeaderLayoutUri, SecurityMode, SecurityGroupId, SecurityKeyServices), the PubSubConnection of
+HeaderLayoutUri, SecurityMode, SecurityGroupId, SecurityKeyServices,
+DataSetReaderProperties), the PubSubConnection of
 its ReaderGroup, and its TargetVariables. Also compared: the
 MaxNetworkMessageSize and the UADP MessageSettings (GroupVersion when the
 configuration sets it, DataSetOrdering, NetworkMessageContentMask,
@@ -1794,7 +1809,14 @@ Optional members, not the structure it is configured with (OPC 10000-14
 field, in their order; an AutomationComponent that has others, or some where
 the configuration has none, is refused, and so is an endpoint of a
 SecurityGroup the run had to add to the SKS, as its keys are of an earlier
-one. An id the Manager allocates is
+one. DataSetWriterProperties and DataSetReaderProperties (OPC 10000-14
+§6.2.4.4, §6.2.9.12) are compared in their order with those the run sends,
+with the 0:NotPersisted it sets from IsPersistent; one the AutomationComponent
+does not show the value of (a password) is not proven equal.
+ConnectionProperties, GroupProperties and LocaleIds (OPC 10000-14 §6.2.7.4,
+§6.2.5.6, §6.2.6.5) the AutomationComponent has where the configuration has
+none refuse the endpoint, other than 0:NotPersisted FALSE, the default
+(§6.2.2 Table 4), which the run sets above a persistent endpoint. An id the Manager allocates is
 compared with the one the AC has where the configuration leaves it to
 the AC, and a reader is adopted only with the ids of the writer it
 subscribes to as adopted. A writer or reader changed, or replaced, under

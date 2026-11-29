@@ -52,7 +52,7 @@ import "github.com/otfabric/go-opcua/ua"
 
 func init() {
 	ua.RegisterDataTypeInfo(new(Thing), ua.DataTypeInfo{Name: "ThingDataType"})
-	ua.RegisterDataTypeInfo(new(Choice), ua.DataTypeInfo{Name: "ChoiceUnion"})
+	ua.RegisterDataTypeInfo(new(Choice), ua.DataTypeInfo{Name: "ChoiceUnion", Union: true})
 }
 `, string(src))
 

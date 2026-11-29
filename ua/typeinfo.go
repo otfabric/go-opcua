@@ -41,6 +41,11 @@ type DataTypeInfo struct {
 	// JSONEncodingID is the NodeId of the "Default JSON" encoding node. It
 	// is only accepted when decoding.
 	JSONEncodingID *NodeID
+
+	// Union is true for a union, of which at most one field is present
+	// (OPC 10000-6 §5.3.7, §5.4.8): the one that is not nil, or not zero if
+	// its type has no nil. A union without one is NULL.
+	Union bool
 }
 
 // RegisterDataTypeInfo attaches JSON/XML metadata to a structure type that is
@@ -52,6 +57,12 @@ type DataTypeInfo struct {
 // struct tag) and the body is identified by the NodeId passed to
 // RegisterExtensionObject. Registering the DataType NodeId is what makes the
 // documents portable to other stacks.
+//
+// A field with the tag `opcua:"Name,optional"` or `opcua:",optional"` is an
+// optional field (OPC 10000-6 §5.3.6, §5.4.7). It is absent when it is nil, or
+// zero if its type has no nil; use a pointer, such as *int32, to tell a present
+// zero from an absent field. The tag and Union say nothing about the binary
+// encoding, which the type has to implement itself ([BinaryEncoder]).
 //
 // The two registrations may come in either order and at any time, also while
 // other goroutines encode and decode. A document can name the type by the
@@ -85,6 +96,7 @@ func RegisterDataTypeInfo(v interface{}, info DataTypeInfo) {
 	if info.JSONEncodingID != nil {
 		next.jsonID = info.JSONEncodingID
 	}
+	next.union = next.union || info.Union
 	codecTypes.byType[t] = next
 	for k, si := range codecTypes.byID {
 		if si == cur {
@@ -164,6 +176,9 @@ type structInfo struct {
 
 	fields []string       // specification name of every Go field, in order
 	byName map[string]int // specification name -> field index
+
+	optional map[int]int // index of an optional field -> bit of the EncodingMask
+	union    bool
 }
 
 type enumValue struct {
@@ -254,8 +269,15 @@ func (r *typeInfoRegistry) structInfo(t reflect.Type) *structInfo {
 	for i := 0; i < t.NumField(); i++ {
 		f := t.Field(i)
 		name := f.Name
-		if tag := f.Tag.Get("opcua"); tag != "" {
+		tag, optional := parseFieldTag(f.Tag.Get("opcua"))
+		if tag != "" {
 			name = tag
+		}
+		if optional && f.IsExported() {
+			if si.optional == nil {
+				si.optional = map[int]int{}
+			}
+			si.optional[i] = len(si.optional)
 		}
 		si.fields = append(si.fields, name)
 		si.byName[name] = i

@@ -40,7 +40,7 @@ var ErrSKSConnection = errors.New("fxcm: no session with the SKS")
 // SecurityKeyServer configures SecurityGroups on the SKS of a set: the
 // SecurityKeyServerAddress (§10.45) has the current values of the
 // SecurityKeyServer of the set (§9.3). LocalSKS is a KeyService in the
-// process of the ConnectionManager (§9.3: "If the SKS is co-located with
+// process of the ConnectionManager (§9.3.2: "If the SKS is co-located with
 // the ConnectionManager, the ConnectionManager may use internal
 // vendor-specific communication with the SKS"), RemoteSKS a server with the
 // SKS Methods of OPC 10000-14 §8.
@@ -66,7 +66,8 @@ type SecurityGroupRecord struct {
 
 // LocalSKS is a SecurityKeyServer of a KeyService in the process of the
 // ConnectionManager, such as the one a server serves with
-// server.EnableSecurityKeyService. The address of the set is not used.
+// server.EnableSecurityKeyService. The address of the set is not used; it may
+// be empty (§9.3.2).
 type LocalSKS struct {
 	KeyService *security.KeyService
 	// KeyPusher pushes the keys of KeyService to the PubSubKeyPushTargets
@@ -110,7 +111,12 @@ type RemoteSKS struct {
 	Dialer Dialer
 }
 
+// dial opens the session. An empty Address is that of a co-located SKS
+// (§9.3.2), which is no remote one.
 func (r *RemoteSKS) dial(ctx context.Context, sks uafx.SecurityKeyServerAddress) (Session, error) {
+	if sks.Address == "" {
+		return nil, configError(ua.StatusBadConfigurationError, "the SecurityKeyServer has no Address: a co-located SKS (§9.3.2) is not a RemoteSKS")
+	}
 	s, err := r.Dialer.Dial(ctx, ServerAddress{
 		Address: sks.Address, SecurityMode: ua.MessageSecurityModeSignAndEncrypt,
 		SecurityPolicyURI: sks.SecurityPolicyURI, ServerURI: sks.ServerURI,

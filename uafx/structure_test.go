@@ -115,6 +115,24 @@ func TestOptionalNullArray(t *testing.T) {
 	assert.Equal(t, "05000000"+"0100000061"+"00000000"+"0100000070"+"00000000"+"0100000073"+"00", hex.EncodeToString(eo.Value.([]byte)))
 }
 
+// TestUnionNullByteString: "A Union with any field present is not a NULL value
+// even if the value of the field itself is NULL" (Part 6 §5.2.8): a ByteString
+// that is null or empty stays the field of the union.
+func TestUnionNullByteString(t *testing.T) {
+	eo, err := EncodeStructure(&ApplicationID{IDByteString: []byte{}}, testNS)
+	require.NoError(t, err)
+	empty := []byte{4, 0, 0, 0, 0, 0, 0, 0}
+	require.Equal(t, empty, eo.Value)
+	for _, raw := range [][]byte{empty, {4, 0, 0, 0, 0xff, 0xff, 0xff, 0xff}} {
+		v, err := DecodeStructure(&ua.ExtensionObject{EncodingMask: ua.ExtensionObjectBinary, TypeID: eo.TypeID, Value: raw}, testNS)
+		require.NoError(t, err)
+		require.Equal(t, &ApplicationID{IDByteString: []byte{}}, v)
+		again, err := EncodeStructure(v, testNS)
+		require.NoError(t, err)
+		require.Equal(t, empty, again.Value)
+	}
+}
+
 func ptr[T any](v T) *T { return &v }
 
 // --- every generated structure ---------------------------------------------

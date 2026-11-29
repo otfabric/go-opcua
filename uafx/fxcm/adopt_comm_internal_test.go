@@ -40,12 +40,18 @@ func commFixture() (*ua.PubSubConfiguration2DataType, *uafx.PubSubCommunicationL
 		DataSetReaderRef: &ua.PubSubConfigurationRefDataType{ConnectionIndex: 1},
 	}
 	v := ua.MustVariant
+	// 0:NotPersisted as fillNotPersisted sets it for an endpoint that is not
+	// persistent.
+	props := func() *ua.Variant {
+		return v([]*ua.ExtensionObject{ua.NewExtensionObject(&ua.KeyValuePair{Key: &ua.QualifiedName{Name: "NotPersisted"}, Value: v(true)})})
+	}
 	conn := func(c *ua.PubSubConnectionDataType) map[string]*ua.Variant {
 		return map[string]*ua.Variant{
 			"PublisherId":              c.PublisherID,
 			"TransportProfileUri":      v(c.TransportProfileURI),
 			"Address/Url":              v(c.Address.Value.(*ua.NetworkAddressURLDataType).URL),
 			"Address/NetworkInterface": v(""),
+			"ConnectionProperties":     v([]*ua.ExtensionObject{}),
 		}
 	}
 	c := &commActual{
@@ -53,6 +59,7 @@ func commFixture() (*ua.PubSubConfiguration2DataType, *uafx.PubSubCommunicationL
 			"DataSetWriterId":         v(w.DataSetWriterID),
 			"DataSetFieldContentMask": v(uint32(w.DataSetFieldContentMask)),
 			"KeyFrameCount":           v(w.KeyFrameCount),
+			"DataSetWriterProperties": props(),
 		},
 		group: map[string]*ua.Variant{
 			"WriterGroupId":                             v(wg.WriterGroupID),
@@ -67,6 +74,8 @@ func commFixture() (*ua.PubSubConfiguration2DataType, *uafx.PubSubCommunicationL
 			"MessageSettings/DataSetOrdering":           v(int32(0)),
 			"MessageSettings/NetworkMessageContentMask": v(uint32(wg.MessageSettings.Value.(*ua.UADPWriterGroupMessageDataType).NetworkMessageContentMask)),
 			"MessageSettings/SamplingOffset":            v(float64(0)),
+			"GroupProperties":                           v([]*ua.ExtensionObject{}),
+			"LocaleIds":                                 v([]string{}),
 		},
 		wconn:     conn(wconn),
 		published: pds.DataSetSource.Value.(*ua.PublishedDataItemsDataType).PublishedData,
@@ -81,11 +90,13 @@ func commFixture() (*ua.PubSubConfiguration2DataType, *uafx.PubSubCommunicationL
 			"SecurityMode":            v(int32(r.SecurityMode)),
 			"SecurityGroupId":         v(r.SecurityGroupID),
 			"DataSetMetaData":         v(ua.NewExtensionObject(md)),
+			"DataSetReaderProperties": props(),
 		},
 		rgroup: map[string]*ua.Variant{
 			"SecurityMode":          v(int32(ua.MessageSecurityModeNone)),
 			"SecurityGroupId":       v(""),
 			"MaxNetworkMessageSize": v(uint32(0)),
+			"GroupProperties":       v([]*ua.ExtensionObject{}),
 		},
 		rconn:   conn(rconn),
 		targets: r.SubscribedDataSet.Value.(*ua.TargetVariablesDataType).TargetVariables,
@@ -99,9 +110,9 @@ func commFixture() (*ua.PubSubConfiguration2DataType, *uafx.PubSubCommunicationL
 func TestSameComm(t *testing.T) {
 	t.Parallel()
 	cfg, l, c := commFixture()
-	ok, why := sameCommAt(cfg, l, c)
+	ok, why := sameCommAt(cfg, l, false, c)
 	assert.True(t, ok, why)
-	ok, _ = sameCommAt(nil, l, c)
+	ok, _ = sameCommAt(nil, l, false, c)
 	assert.True(t, ok, "no configuration: nothing to compare")
 
 	v := ua.MustVariant
@@ -145,16 +156,63 @@ func TestSameComm(t *testing.T) {
 		cfg, l, c := commFixture()
 		m := map[string]map[string]*ua.Variant{"writer": c.writer, "group": c.group, "wconn": c.wconn, "reader": c.reader, "rgroup": c.rgroup, "rconn": c.rconn}[tc.el]
 		m[tc.prop] = tc.val
-		ok, why := sameCommAt(cfg, l, c)
+		ok, why := sameCommAt(cfg, l, false, c)
 		assert.False(t, ok, "%s %s", tc.el, tc.prop)
 		assert.Equal(t, tc.want, why, "%s %s", tc.el, tc.prop)
 	}
 
+	t.Run("properties the configuration has not", func(t *testing.T) {
+		kv := func(ns uint16, key string, val any) *ua.ExtensionObject {
+			return ua.NewExtensionObject(&ua.KeyValuePair{Key: &ua.QualifiedName{NamespaceIndex: ns, Name: key}, Value: v(val)})
+		}
+		for _, tc := range []struct {
+			el, prop string
+			want     string
+		}{
+			{"group", "GroupProperties", "the GroupProperties of its WriterGroup"},
+			{"wconn", "ConnectionProperties", "the ConnectionProperties of its PubSubConnection"},
+			{"rgroup", "GroupProperties", "the GroupProperties of its ReaderGroup"},
+			{"rconn", "ConnectionProperties", "the ConnectionProperties of the PubSubConnection of its DataSetReader"},
+		} {
+			for name, hv := range map[string]struct {
+				have *ua.Variant
+				ok   bool
+			}{
+				"null":                    {v(nil), true},
+				"NotPersisted FALSE":      {v([]*ua.ExtensionObject{kv(0, "NotPersisted", false)}), true},
+				"NotPersisted TRUE":       {v([]*ua.ExtensionObject{kv(0, "NotPersisted", true)}), false},
+				"NotPersisted no value":   {v([]*ua.ExtensionObject{kv(0, "NotPersisted", nil)}), false},
+				"NotPersisted of another": {v([]*ua.ExtensionObject{kv(1, "NotPersisted", false)}), false},
+				"another property":        {v([]*ua.ExtensionObject{kv(0, "NotPersisted", false), kv(2, "a", int32(1))}), false},
+				"no key":                  {v([]*ua.ExtensionObject{ua.NewExtensionObject(&ua.KeyValuePair{})}), false},
+				"a null element":          {v([]*ua.ExtensionObject{nil}), false},
+				"no structures":           {v("a"), false},
+			} {
+				cfg, l, c := commFixture()
+				m := map[string]map[string]*ua.Variant{"group": c.group, "wconn": c.wconn, "rgroup": c.rgroup, "rconn": c.rconn}[tc.el]
+				m[tc.prop] = hv.have
+				ok, why := sameCommAt(cfg, l, false, c)
+				assert.Equal(t, hv.ok, ok, "%s: %s: %s", tc.want, name, why)
+				if !hv.ok {
+					assert.Equal(t, tc.want, why, name)
+				}
+			}
+		}
+		cfg, l, c := commFixture()
+		c.group["LocaleIds"] = v(nil)
+		ok, why := sameCommAt(cfg, l, false, c)
+		assert.True(t, ok, why)
+		for _, bad := range []*ua.Variant{v([]string{"en"}), v("en")} {
+			c.group["LocaleIds"] = bad
+			_, why := sameCommAt(cfg, l, false, c)
+			assert.Equal(t, "the LocaleIds of its WriterGroup", why)
+		}
+	})
 	t.Run("GroupVersion set by the configuration", func(t *testing.T) {
 		cfg, l, c := commFixture()
 		_, g, _ := writerAt(cfg, l.DataSetWriterRef)
 		g.MessageSettings.Value.(*ua.UADPWriterGroupMessageDataType).GroupVersion = 78
-		_, why := sameCommAt(cfg, l, c)
+		_, why := sameCommAt(cfg, l, false, c)
 		assert.Equal(t, "the GroupVersion of its WriterGroup", why)
 	})
 	t.Run("DataSetMetaData fields", func(t *testing.T) {
@@ -164,10 +222,10 @@ func TestSameComm(t *testing.T) {
 		f.BuiltInType++
 		md.Fields = []*ua.FieldMetaData{&f}
 		c.reader["DataSetMetaData"] = v(ua.NewExtensionObject(&md))
-		_, why := sameCommAt(cfg, l, c)
+		_, why := sameCommAt(cfg, l, false, c)
 		assert.Equal(t, "the DataSetMetaData of its DataSetReader", why)
 		md.Fields = []*ua.FieldMetaData{nil}
-		_, why = sameCommAt(cfg, l, c)
+		_, why = sameCommAt(cfg, l, false, c)
 		assert.Equal(t, "the DataSetMetaData of its DataSetReader", why, "nil field")
 		assert.True(t, sameMetaData(nil, nil), "neither has fields")
 	})
@@ -212,10 +270,69 @@ func TestSameComm(t *testing.T) {
 		} {
 			cfg, l, c := commFixture()
 			tc.change(cfg)
-			ok, why := sameCommAt(cfg, l, c)
+			ok, why := sameCommAt(cfg, l, false, c)
 			assert.False(t, ok, tc.name)
 			assert.Equal(t, tc.want, why, tc.name)
 		}
+	})
+	t.Run("properties", func(t *testing.T) {
+		kv := func(ns uint16, key string, val any) *ua.KeyValuePair {
+			return &ua.KeyValuePair{Key: &ua.QualifiedName{NamespaceIndex: ns, Name: key}, Value: v(val)}
+		}
+		eos := func(kvs ...*ua.KeyValuePair) *ua.Variant {
+			out := []*ua.ExtensionObject{}
+			for _, p := range kvs {
+				out = append(out, ua.NewExtensionObject(p))
+			}
+			return v(out)
+		}
+		a, b := kv(2, "a", int32(1)), kv(0, "b", "x")
+		np := func(val bool) *ua.KeyValuePair { return kv(0, "NotPersisted", val) }
+		type kvs = []*ua.KeyValuePair
+		for what, el := range map[string]func(cfg *ua.PubSubConfiguration2DataType, c *commActual) (*kvs, map[string]*ua.Variant){
+			"DataSetWriter": func(cfg *ua.PubSubConfiguration2DataType, c *commActual) (*kvs, map[string]*ua.Variant) {
+				return &cfg.Connections[0].WriterGroups[0].DataSetWriters[0].DataSetWriterProperties, c.writer
+			},
+			"DataSetReader": func(cfg *ua.PubSubConfiguration2DataType, c *commActual) (*kvs, map[string]*ua.Variant) {
+				return &cfg.Connections[1].ReaderGroups[0].DataSetReaders[0].DataSetReaderProperties, c.reader
+			},
+		} {
+			for _, tc := range []struct {
+				name       string
+				want       kvs
+				have       *ua.Variant
+				persistent bool
+				ok         bool
+			}{
+				{"the same", kvs{a, b}, eos(a, b, np(true)), false, true},
+				{"persistent", kvs{a}, eos(a, np(false)), true, true},
+				{"NotPersisted in the configuration", kvs{np(true), a}, eos(np(true), a), false, true},
+				{"NotPersisted of the other kind", nil, eos(np(false)), false, false},
+				{"another value", kvs{a}, eos(kv(2, "a", int32(2)), np(true)), false, false},
+				{"another type of value", kvs{a}, eos(kv(2, "a", uint32(1)), np(true)), false, false},
+				{"another namespace", kvs{a}, eos(kv(1, "a", int32(1)), np(true)), false, false},
+				{"another order", kvs{a, b}, eos(b, a, np(true)), false, false},
+				{"one the configuration lacks", kvs{a}, eos(a, b, np(true)), false, false},
+				{"one is missing", kvs{a, b}, eos(a, np(true)), false, false},
+				{"a value that is not shown", kvs{kv(0, "password", "x")}, eos(kv(0, "password", nil), np(true)), false, false},
+				{"no value", kvs{kv(0, "password", nil)}, eos(kv(0, "password", nil), np(true)), false, false},
+				{"a null element", kvs{nil}, eos(nil, np(true)), false, false},
+				{"none", nil, eos(), false, false},
+				{"not an array of structures", nil, v("a"), false, false},
+			} {
+				cfg, l, c := commFixture()
+				c.writer["DataSetWriterProperties"], c.reader["DataSetReaderProperties"] = eos(np(!tc.persistent)), eos(np(!tc.persistent))
+				props, m := el(cfg, c)
+				*props, m[what+"Properties"] = tc.want, tc.have
+				ok, why := sameCommAt(cfg, l, tc.persistent, c)
+				assert.Equal(t, tc.ok, ok, "%s: %s: %s", what, tc.name, why)
+				if !tc.ok {
+					assert.Equal(t, "the "+what+"Properties of its "+what, why, tc.name)
+				}
+			}
+		}
+		assert.True(t, sameShownProperties(nil, nil), "no Property is the empty array")
+		assert.True(t, sameShownProperties(v(nil), nil))
 	})
 	t.Run("SecurityKeyServices", func(t *testing.T) {
 		svc := func(uri string) *ua.EndpointDescription {
@@ -266,7 +383,7 @@ func TestSameComm(t *testing.T) {
 				if tc.have != nil {
 					props["SecurityKeyServices"] = tc.have
 				}
-				ok, why := sameCommAt(cfg, l, c)
+				ok, why := sameCommAt(cfg, l, false, c)
 				assert.Equal(t, tc.ok, ok, "%s: %s", what, tc.name)
 				if !tc.ok {
 					assert.Equal(t, "the SecurityKeyServices of its "+what, why, tc.name)
@@ -312,14 +429,14 @@ func TestSameComm(t *testing.T) {
 					c.targets = nil
 				}
 				change(cfg)
-				ok, why := sameCommAt(cfg, l, c)
+				ok, why := sameCommAt(cfg, l, false, c)
 				assert.False(t, ok, name)
 				assert.Equal(t, want, why, name)
 			}
 		}
 		cfg, l, c := commFixture()
 		cfg.Connections[0].WriterGroups[0].MessageSettings = nil
-		_, why := sameCommAt(cfg, l, c)
+		_, why := sameCommAt(cfg, l, false, c)
 		assert.Equal(t, "its WriterGroup has no UADP MessageSettings", why)
 		// Null ones are.
 		cfg, l, c = commFixture()
@@ -327,11 +444,11 @@ func TestSameComm(t *testing.T) {
 		cfg.Connections[0].WriterGroups[0].DataSetWriters[0].MessageSettings = null
 		cfg.Connections[1].ReaderGroups[0].MessageSettings = null
 		cfg.Connections[1].ReaderGroups[0].DataSetReaders[0].MessageSettings = null
-		ok, why := sameCommAt(cfg, l, c)
+		ok, why := sameCommAt(cfg, l, false, c)
 		assert.True(t, ok, why)
 		cfg.Connections[1].ReaderGroups[0].DataSetReaders[0].SubscribedDataSet = null
 		c.targets = nil
-		ok, why = sameCommAt(cfg, l, c)
+		ok, why = sameCommAt(cfg, l, false, c)
 		assert.True(t, ok, why)
 	})
 	t.Run("absent properties", func(t *testing.T) {
@@ -341,20 +458,20 @@ func TestSameComm(t *testing.T) {
 		delete(c.group, "HeaderLayoutUri")
 		delete(c.rgroup, "SecurityGroupId")
 		delete(c.reader, "SecurityGroupId")
-		ok, why := sameCommAt(cfg, l, c)
+		ok, why := sameCommAt(cfg, l, false, c)
 		assert.True(t, ok, why)
 		delete(c.writer, "KeyFrameCount")
-		_, why = sameCommAt(cfg, l, c)
+		_, why = sameCommAt(cfg, l, false, c)
 		assert.Equal(t, "the KeyFrameCount of its DataSetWriter", why)
 		cfg, l, c = commFixture()
 		delete(c.reader, "PublisherId")
-		_, why = sameCommAt(cfg, l, c)
+		_, why = sameCommAt(cfg, l, false, c)
 		assert.Equal(t, "the PublisherId of its DataSetReader", why)
 	})
 	t.Run("published", func(t *testing.T) {
 		cfg, l, c := commFixture()
 		c.published = nil
-		_, why := sameCommAt(cfg, l, c)
+		_, why := sameCommAt(cfg, l, false, c)
 		assert.Equal(t, "the PublishedData of its PublishedDataSet", why)
 		assert.False(t, samePublished(cfg, "other", c.published), "no such PublishedDataSet")
 	})
@@ -363,23 +480,23 @@ func TestSameComm(t *testing.T) {
 		tv := *c.targets[0]
 		tv.AttributeID = ua.AttributeIDDescription
 		c.targets = []*ua.FieldTargetDataType{&tv}
-		_, why := sameCommAt(cfg, l, c)
+		_, why := sameCommAt(cfg, l, false, c)
 		assert.Equal(t, "the TargetVariables of its DataSetReader", why)
 		c.targets = nil
-		_, why = sameCommAt(cfg, l, c)
+		_, why = sameCommAt(cfg, l, false, c)
 		assert.Equal(t, "the TargetVariables of its DataSetReader", why, "missing")
 		c.targets = []*ua.FieldTargetDataType{nil}
-		_, why = sameCommAt(cfg, l, c)
+		_, why = sameCommAt(cfg, l, false, c)
 		assert.Equal(t, "the TargetVariables of its DataSetReader", why, "nil")
 	})
 	t.Run("no element in the configuration", func(t *testing.T) {
 		cfg, l, c := commFixture()
 		l.DataSetWriterRef = &ua.PubSubConfigurationRefDataType{GroupIndex: 9}
-		_, why := sameCommAt(cfg, l, c)
+		_, why := sameCommAt(cfg, l, false, c)
 		assert.Equal(t, "the configuration has no DataSetWriter for it", why)
 		cfg, l, c = commFixture()
 		l.DataSetReaderRef = &ua.PubSubConfigurationRefDataType{ConnectionIndex: 1, ElementIndex: 9}
-		_, why = sameCommAt(cfg, l, c)
+		_, why = sameCommAt(cfg, l, false, c)
 		assert.Equal(t, "the configuration has no DataSetReader for it", why)
 	})
 	t.Run("allocated ids are not compared with the configuration", func(t *testing.T) {
@@ -388,7 +505,7 @@ func TestSameComm(t *testing.T) {
 		w.DataSetWriterID, g.WriterGroupID = 0, 0
 		cfg.Connections[0].PublisherID = nil
 		c.writer["DataSetWriterId"], c.group["WriterGroupId"], c.wconn["PublisherId"] = v(uint16(100)), v(uint16(101)), v(uint16(102))
-		ok, why := sameCommAt(cfg, l, c)
+		ok, why := sameCommAt(cfg, l, false, c)
 		assert.True(t, ok, why)
 	})
 }

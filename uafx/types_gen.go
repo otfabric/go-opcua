@@ -711,7 +711,7 @@ type AssetVerificationConf struct {
 	ExpectedVerificationVariables           []*NodeIdentifierValuePair
 	ExpectedAdditionalVerificationVariables []*NodeIdentifierValuePair
 	// AssetProperties is optional.
-	AssetProperties []*ua.KeyValuePair
+	AssetProperties []*ua.KeyValuePair `opcua:",optional"`
 }
 
 // AutomationComponentConfigurationConf is the AutomationComponentConfigurationConfDataType of Part 81.
@@ -737,47 +737,47 @@ type CommunicationFlowConfigurationConf interface {
 type PubSubCommunicationFlowConfigurationConf struct {
 	BrowseName string
 	// FlowProperties is optional.
-	FlowProperties []*ua.KeyValuePair
+	FlowProperties []*ua.KeyValuePair `opcua:",optional"`
 	// Address is optional.
-	Address *AddressSelection
+	Address *AddressSelection `opcua:",optional"`
 	// TransportProfileURI is optional.
-	TransportProfileURI *string `opcua:"TransportProfileUri"`
+	TransportProfileURI *string `opcua:"TransportProfileUri,optional"`
 	// TransportProfileURISelection is optional.
-	TransportProfileURISelection []string `opcua:"TransportProfileUriSelection"`
+	TransportProfileURISelection []string `opcua:"TransportProfileUriSelection,optional"`
 	// TransportProfileURIModify is optional.
-	TransportProfileURIModify *bool `opcua:"TransportProfileUriModify"`
+	TransportProfileURIModify *bool `opcua:"TransportProfileUriModify,optional"`
 	// HeaderLayoutURI is optional.
-	HeaderLayoutURI *string `opcua:"HeaderLayoutUri"`
+	HeaderLayoutURI *string `opcua:"HeaderLayoutUri,optional"`
 	// HeaderLayoutURISelection is optional.
-	HeaderLayoutURISelection []string `opcua:"HeaderLayoutUriSelection"`
+	HeaderLayoutURISelection []string `opcua:"HeaderLayoutUriSelection,optional"`
 	// HeaderLayoutURIModify is optional.
-	HeaderLayoutURIModify *bool `opcua:"HeaderLayoutUriModify"`
+	HeaderLayoutURIModify *bool `opcua:"HeaderLayoutUriModify,optional"`
 	// PublishingInterval is optional.
-	PublishingInterval *float64
+	PublishingInterval *float64 `opcua:",optional"`
 	// PublishingIntervalSelection is optional.
-	PublishingIntervalSelection []float64
+	PublishingIntervalSelection []float64 `opcua:",optional"`
 	// PublishingIntervalModify is optional.
-	PublishingIntervalModify *bool
+	PublishingIntervalModify *bool `opcua:",optional"`
 	// Qos is optional.
-	Qos *CommunicationFlowQos
+	Qos *CommunicationFlowQos `opcua:",optional"`
 	// QosSelection is optional.
-	QosSelection []*CommunicationFlowQos
+	QosSelection []*CommunicationFlowQos `opcua:",optional"`
 	// QosModify is optional.
-	QosModify *bool
+	QosModify *bool `opcua:",optional"`
 	// SecurityMode is optional.
-	SecurityMode *ua.MessageSecurityMode
+	SecurityMode *ua.MessageSecurityMode `opcua:",optional"`
 	// SecurityModeSelection is optional.
-	SecurityModeSelection []ua.MessageSecurityMode
+	SecurityModeSelection []ua.MessageSecurityMode `opcua:",optional"`
 	// SecurityModeModify is optional.
-	SecurityModeModify *bool
+	SecurityModeModify *bool `opcua:",optional"`
 	// SecurityGroupID is optional.
-	SecurityGroupID *string `opcua:"SecurityGroupId"`
+	SecurityGroupID *string `opcua:"SecurityGroupId,optional"`
 	// SecurityGroupIDSelection is optional.
-	SecurityGroupIDSelection []string `opcua:"SecurityGroupIdSelection"`
+	SecurityGroupIDSelection []string `opcua:"SecurityGroupIdSelection,optional"`
 	// SecurityGroupIDModify is optional.
-	SecurityGroupIDModify *bool `opcua:"SecurityGroupIdModify"`
+	SecurityGroupIDModify *bool `opcua:"SecurityGroupIdModify,optional"`
 	// SubscriberConfigurations is optional.
-	SubscriberConfigurations []*SubscriberConfigurationConf
+	SubscriberConfigurations []*SubscriberConfigurationConf `opcua:",optional"`
 }
 
 func (*PubSubCommunicationFlowConfigurationConf) isCommunicationFlowConfigurationConf() {}
@@ -809,9 +809,9 @@ type ConnectionConfigurationConf struct {
 	BrowseName string
 	Endpoint1  *ConnectionEndpointConfigurationConf
 	// Endpoint2 is optional.
-	Endpoint2 *ConnectionEndpointConfigurationConf
+	Endpoint2 *ConnectionEndpointConfigurationConf `opcua:",optional"`
 	// ConnectionProperties is optional.
-	ConnectionProperties []*ua.KeyValuePair
+	ConnectionProperties []*ua.KeyValuePair `opcua:",optional"`
 }
 
 // ConnectionConfigurationSetConf is the ConnectionConfigurationSetConfDataType of Part 81.
@@ -843,45 +843,45 @@ type ConnectionDiagnostics struct {
 type ConnectionEndpointConfigurationConf struct {
 	FunctionalEntityNode *NodeIdentifier
 	// FunctionalEntityNodeSelection is optional.
-	FunctionalEntityNodeSelection []*NodeIdentifier
+	FunctionalEntityNodeSelection []*NodeIdentifier `opcua:",optional"`
 	// FunctionalEntityNodeModify is optional.
-	FunctionalEntityNodeModify *bool
+	FunctionalEntityNodeModify *bool `opcua:",optional"`
 	Name                       string
 	// NameSelection is optional.
-	NameSelection []string
+	NameSelection []string `opcua:",optional"`
 	// NameModify is optional.
-	NameModify               *bool
+	NameModify               *bool      `opcua:",optional"`
 	ConnectionEndpointTypeID *ua.NodeID `opcua:"ConnectionEndpointTypeId"`
 	// InputVariableIDs is optional.
-	InputVariableIDs []*NodeIdentifier `opcua:"InputVariableIds"`
+	InputVariableIDs []*NodeIdentifier `opcua:"InputVariableIds,optional"`
 	// OutputVariableIDs is optional.
-	OutputVariableIDs []*NodeIdentifier `opcua:"OutputVariableIds"`
+	OutputVariableIDs []*NodeIdentifier `opcua:"OutputVariableIds,optional"`
 	IsPersistent      bool
 	CleanupTimeout    float64
 	IsPreconfigured   bool
 	// CommunicationLinks is optional.
-	CommunicationLinks *ua.ExtensionObject
+	CommunicationLinks *ua.ExtensionObject `opcua:",optional"`
 	// PreconfiguredPublishedDataSet is optional.
-	PreconfiguredPublishedDataSet *string
+	PreconfiguredPublishedDataSet *string `opcua:",optional"`
 	// PublishedDataSetData is optional.
-	PublishedDataSetData *ua.PublishedDataSetDataType
+	PublishedDataSetData *ua.PublishedDataSetDataType `opcua:",optional"`
 	// PreconfiguredSubscribedDataSet is optional.
-	PreconfiguredSubscribedDataSet *string
+	PreconfiguredSubscribedDataSet *string `opcua:",optional"`
 	// SubscribedDataSetData is optional.
-	SubscribedDataSetData *ua.StandaloneSubscribedDataSetDataType
+	SubscribedDataSetData *ua.StandaloneSubscribedDataSetDataType `opcua:",optional"`
 	// ExpectedVerificationVariables is optional.
-	ExpectedVerificationVariables []*NodeIdentifierValuePair
+	ExpectedVerificationVariables []*NodeIdentifierValuePair `opcua:",optional"`
 	// ControlGroups is optional.
-	ControlGroups []*NodeIdentifier
+	ControlGroups []*NodeIdentifier `opcua:",optional"`
 	// ConfigurationData is optional.
-	ConfigurationData []*NodeIdentifierValuePair
+	ConfigurationData []*NodeIdentifierValuePair `opcua:",optional"`
 	// EndpointProperties is optional.
-	EndpointProperties       []*ua.KeyValuePair
+	EndpointProperties       []*ua.KeyValuePair `opcua:",optional"`
 	AutomationComponentIndex int32
 	// OutboundFlowIndex is optional.
-	OutboundFlowIndex *int32
+	OutboundFlowIndex *int32 `opcua:",optional"`
 	// InboundFlowIndex is optional.
-	InboundFlowIndex []int32
+	InboundFlowIndex []int32 `opcua:",optional"`
 }
 
 // NodeIdentifierValuePair is the NodeIdentifierValuePair of Part 81.
@@ -940,26 +940,26 @@ type ReceiveQosSelection struct {
 type SecurityKeyServerAddressConf struct {
 	Address string
 	// AddressSelection is optional.
-	AddressSelection []string
+	AddressSelection []string `opcua:",optional"`
 	// AddressModify is optional.
-	AddressModify     *bool
+	AddressModify     *bool  `opcua:",optional"`
 	SecurityPolicyURI string `opcua:"SecurityPolicyUri"`
 	// SecurityPolicyURISelection is optional.
-	SecurityPolicyURISelection []string `opcua:"SecurityPolicyUriSelection"`
+	SecurityPolicyURISelection []string `opcua:"SecurityPolicyUriSelection,optional"`
 	// SecurityPolicyURIModify is optional.
-	SecurityPolicyURIModify *bool  `opcua:"SecurityPolicyUriModify"`
+	SecurityPolicyURIModify *bool  `opcua:"SecurityPolicyUriModify,optional"`
 	ServerURI               string `opcua:"ServerUri"`
 	// ServerURISelection is optional.
-	ServerURISelection []string `opcua:"ServerUriSelection"`
+	ServerURISelection []string `opcua:"ServerUriSelection,optional"`
 	// ServerURIModify is optional.
-	ServerURIModify *bool `opcua:"ServerUriModify"`
+	ServerURIModify *bool `opcua:"ServerUriModify,optional"`
 	UsePushModel    bool
 	// SecurityGroups is optional.
-	SecurityGroups []*ua.SecurityGroupDataType
+	SecurityGroups []*ua.SecurityGroupDataType `opcua:",optional"`
 	// PubSubKeyPushTargets is optional.
-	PubSubKeyPushTargets []*ua.PubSubKeyPushTargetDataType
+	PubSubKeyPushTargets []*ua.PubSubKeyPushTargetDataType `opcua:",optional"`
 	// SksProperties is optional.
-	SksProperties []*ua.KeyValuePair
+	SksProperties []*ua.KeyValuePair `opcua:",optional"`
 }
 
 // SecurityKeyServerAddress is the SecurityKeyServerAddressDataType of Part 81.
@@ -975,26 +975,26 @@ type ServerAddressConf struct {
 	BrowseName string
 	Address    string
 	// AddressSelection is optional.
-	AddressSelection []string
+	AddressSelection []string `opcua:",optional"`
 	// AddressModify is optional.
-	AddressModify *bool
+	AddressModify *bool `opcua:",optional"`
 	SecurityMode  ua.MessageSecurityMode
 	// SecurityModeSelection is optional.
-	SecurityModeSelection []ua.MessageSecurityMode
+	SecurityModeSelection []ua.MessageSecurityMode `opcua:",optional"`
 	// SecurityModeModify is optional.
-	SecurityModeModify *bool
+	SecurityModeModify *bool  `opcua:",optional"`
 	SecurityPolicyURI  string `opcua:"SecurityPolicyUri"`
 	// SecurityPolicyURISelection is optional.
-	SecurityPolicyURISelection []string `opcua:"SecurityPolicyUriSelection"`
+	SecurityPolicyURISelection []string `opcua:"SecurityPolicyUriSelection,optional"`
 	// SecurityPolicyURIModify is optional.
-	SecurityPolicyURIModify *bool  `opcua:"SecurityPolicyUriModify"`
+	SecurityPolicyURIModify *bool  `opcua:"SecurityPolicyUriModify,optional"`
 	ServerURI               string `opcua:"ServerUri"`
 	// ServerURISelection is optional.
-	ServerURISelection []string `opcua:"ServerUriSelection"`
+	ServerURISelection []string `opcua:"ServerUriSelection,optional"`
 	// ServerURIModify is optional.
-	ServerURIModify *bool `opcua:"ServerUriModify"`
+	ServerURIModify *bool `opcua:"ServerUriModify,optional"`
 	// ServerProperties is optional.
-	ServerProperties []*ua.KeyValuePair
+	ServerProperties []*ua.KeyValuePair `opcua:",optional"`
 	Namespaces       []string
 }
 
@@ -1010,16 +1010,16 @@ type ServerAddress struct {
 type SubscriberConfigurationConf struct {
 	BrowseName string
 	// Address is optional.
-	Address               *AddressSelection
+	Address               *AddressSelection `opcua:",optional"`
 	MessageReceiveTimeout float64
 	// MessageReceiveTimeoutSelection is optional.
-	MessageReceiveTimeoutSelection []float64
+	MessageReceiveTimeoutSelection []float64 `opcua:",optional"`
 	// MessageReceiveTimeoutModify is optional.
-	MessageReceiveTimeoutModify *bool
+	MessageReceiveTimeoutModify *bool `opcua:",optional"`
 	// ReceiveQos is optional.
-	ReceiveQos *ReceiveQosSelection
+	ReceiveQos *ReceiveQosSelection `opcua:",optional"`
 	// SubscriberProperties is optional.
-	SubscriberProperties []*ua.KeyValuePair
+	SubscriberProperties []*ua.KeyValuePair `opcua:",optional"`
 }
 
 // NodeIdentifier is the NodeIdentifier union of Part 81. At most one field is set; none is the
