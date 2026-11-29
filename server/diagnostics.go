@@ -345,6 +345,7 @@ func (s *Subscription) enter(st publishState) {
 	}
 	s.state = st
 	switch st {
+	case publishNormal:
 	case publishLate:
 		s.countSub(func(c *subscriptionCounters) *atomic.Uint32 { return &c.late })
 	case publishKeepAlive:
