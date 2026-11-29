@@ -310,7 +310,7 @@ func (s *AttributeService) updateAnnotations(ctx context.Context, sc *uasc.Secur
 		return &ua.HistoryUpdateResult{StatusCode: ua.StatusOK, OperationResults: ops}, nil, nil
 	}
 	if perform != ua.PerformUpdateTypeInsert && s.srv.auditsChanges() {
-		oldValues = s.srv.oldAnnotations(p, target, values)
+		oldValues = s.srv.oldAnnotations(p, target, valueTimes(values))
 	}
 	r := p.UpdateAnnotations(target, perform, values)
 	if r == nil {
@@ -329,13 +329,9 @@ func (s *AttributeService) updateAnnotations(ctx context.Context, sc *uasc.Secur
 	return &ua.HistoryUpdateResult{StatusCode: r.StatusCode, OperationResults: ops}, values, oldValues
 }
 
-// oldAnnotations returns the Annotations the provider holds at the times
-// of values, for the OldValues of an audit event.
-func (s *Server) oldAnnotations(p AnnotationHistoryProvider, nodeID *ua.NodeID, values []*ua.DataValue) []*ua.DataValue {
-	times := make([]time.Time, len(values))
-	for i, v := range values {
-		times[i] = v.SourceTimestamp
-	}
+// oldAnnotations returns the Annotations the provider holds at times, for the
+// OldValues of an audit event.
+func (s *Server) oldAnnotations(p AnnotationHistoryProvider, nodeID *ua.NodeID, times []time.Time) []*ua.DataValue {
 	res, err := p.ReadAnnotations(nodeID, times)
 	if err != nil {
 		return nil

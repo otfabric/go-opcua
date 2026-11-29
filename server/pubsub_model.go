@@ -47,8 +47,9 @@ type psComp struct {
 	refType uint32
 	nodes   []*ua.NodeID
 	methods [][2]*ua.NodeID
-	pds     *psComp // the published data set of a writer
-	sds     *Node   // SubscribedDataSet of a reader
+	version *ua.NodeID // GroupVersion of a WriterGroup
+	pds     *psComp    // the published data set of a writer
+	sds     *Node      // SubscribedDataSet of a reader
 	mirror  *Node
 	mvars   map[string]*Node
 }
@@ -239,6 +240,22 @@ func (s *Server) onPubSubEvent(ev pubsub.Event) {
 		if n := m.comps[ev.Component.ID]; n != nil && n.obj != nil {
 			s.ChangeNotification(n.obj.ID())
 		}
+	case pubsub.EventGroupVersionChanged:
+		if n := m.comps[ev.Component.ID]; n != nil && n.version != nil {
+			s.ChangeNotification(n.version)
+		}
+	}
+}
+
+// groupVersion is the GroupVersion of a WriterGroup: the one that is published,
+// also while a change is in progress.
+func (m *pubsubModel) groupVersion(g pubsub.ComponentID) ValueFunc {
+	return func() *ua.DataValue {
+		v, err := m.rt.GroupVersion(g)
+		if err != nil {
+			return badValue(ua.StatusBadNodeIDUnknown)
+		}
+		return DataValueFromValue(v)
 	}
 }
 
@@ -553,7 +570,8 @@ func (m *pubsubModel) addWriterGroupNodes(c *psComp, info pubsub.ComponentInfo) 
 	switch ms := cfg.MessageSettings.Value.(type) {
 	case *ua.UADPWriterGroupMessageDataType:
 		o := m.object(c, c.obj, id.HasComponent, "MessageSettings", 0, id.UADPWriterGroupMessageType)
-		m.prop(c, o, "GroupVersion", id.VersionTime, -1, ms.GroupVersion)
+		// It follows the layout of the group (Part 14 §6.3.1.1.2).
+		c.version = m.variable(c, o, id.HasProperty, "GroupVersion", id.VersionTime, -1, m.groupVersion(info.ID)).ID()
 		m.prop(c, o, "DataSetOrdering", id.DataSetOrderingType, -1, int32(ms.DataSetOrdering))
 		m.prop(c, o, "NetworkMessageContentMask", id.UADPNetworkMessageContentMask, -1, uint32(ms.NetworkMessageContentMask))
 		m.prop(c, o, "SamplingOffset", id.Duration, -1, ms.SamplingOffset)
@@ -815,6 +833,7 @@ func (m *pubsubModel) change(name string, f pubsubHandler) MethodHandler {
 	return m.method(name, func(ctx context.Context, obj *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 		m.s.ps.txn.Lock()
 		defer m.s.ps.txn.Unlock()
+		defer m.s.beginPubSubChange()()
 		h := m.s.pubsubHook()
 		before, ids := m.rt.Configuration(), m.s.restorerSnapshot(h)
 		out, sc := f(ctx, obj, args)

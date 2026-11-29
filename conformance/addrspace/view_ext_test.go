@@ -606,6 +606,12 @@ func TestNode_ReferenceHelpers(t *testing.T) {
 	require.Equal(t, f.CustomVarSubType.String(), td.String())
 	td, err = c.Node(f.MotorSpeed).TypeDefinition(ctx)
 	require.NoError(t, err)
+	require.Equal(t, uint32(id.BaseDataVariableType), td.IntID(), "each Variable has one (Part 3 §5.6.2)")
+	td, err = c.Node(f.MotorSerial).TypeDefinition(ctx)
+	require.NoError(t, err)
+	require.Equal(t, uint32(id.PropertyType), td.IntID(), "a Property (Part 3 §5.6.3)")
+	td, err = c.Node(f.SquareMethod).TypeDefinition(ctx)
+	require.NoError(t, err)
 	require.Nil(t, td, "a node without HasTypeDefinition has no type definition")
 
 	// NodeFromExpandedNodeID round-trips a browse result into a usable node.
@@ -844,7 +850,7 @@ func TestNode_BrowseHelpersUnknownNode(t *testing.T) {
 	require.ErrorIs(t, err, ua.StatusBadNodeIDUnknown)
 
 	// A known node without references is still an empty, error-free result.
-	refs, err := c.Node(f.MotorSpeed).References(ctx, id.HasTypeDefinition, ua.BrowseDirectionForward, 0, false)
+	refs, err := c.Node(f.MotorSpeed).References(ctx, id.GeneratesEvent, ua.BrowseDirectionForward, 0, false)
 	require.NoError(t, err)
 	require.Empty(t, refs)
 }

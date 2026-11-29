@@ -941,5 +941,5 @@ func versionTime(now time.Time) uint32 {
 	if s <= 0 {
 		return 1
 	}
-	return uint32(s)
+	return uint32(min(s, math.MaxUint32))
 }

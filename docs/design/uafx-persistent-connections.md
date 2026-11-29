@@ -368,10 +368,13 @@ persistent endpoints:
 2. **Stage** in memory, in the command order of §6.2.4.3.1: create the endpoint
    nodes, establish control, write ConfigurationData, apply the PubSub
    configuration with the components disabled, reserve the ids. Nothing
-   publishes yet.
+   publishes yet, and a WriterGroup that publishes already and gets a
+   DataSetWriter does not either (`server.HoldPubSubConfiguration`): its new
+   GroupVersion (Part 14 §6.3.1.1.2) is durable before it is published, and a
+   crash before the commit point leaves none on the wire.
 3. **Persist**: one Apply with the endpoint and component records (State
    Active, Enabled as EnableCommunicationCmd will set it). This is the
-   commit point.
+   commit point. The WriterGroups of step 2 publish again.
 4. **Activate** after a committed Apply: EnableCommunicationCmd enables the
    components. The call returns Good.
 
@@ -386,7 +389,10 @@ The outcomes of step 3:
 Activation can fail after the commit (the PubSub runtime refuses to
 enable). The call then rolls back, and the rollback of a committed endpoint
 is the durable removal of §4.4; until that commits, the endpoint is
-disabled, RemovePending in memory and its resources quarantined.
+disabled, RemovePending in memory and its resources quarantined. The component
+records that come back keep the GroupVersion of the runtime, which is greater
+than the one that may have been published since the commit point; the
+WriterGroups are held until they are written.
 
 What a failed call can leave, stated plainly:
 
@@ -442,7 +448,9 @@ change touches in one Apply.
   (provenance unchanged). If the Apply is definitely not committed, the change
   is refused with Bad_ResourceUnavailable (library interpretation) so the
   store and the runtime agree; if unknown, the change stands and the record
-  is reconciled.
+  is reconciled. The WriterGroups of the change do not publish until it is
+  (`PubSubChange.Unsettled`): the record has the GroupVersion (Part 14
+  §6.3.1.1.2), which a restart must not take back.
 - A removed component: the endpoints that referenced it lose their reader or
   writer and go to Status Initial (§6.6.3); their records keep the reference
   marked "removed by another mechanism", and a restart does not re-create the
@@ -466,7 +474,13 @@ PublishedDataSets, writers and readers, endpoint, control, enablement), it
    is the preconfigured endpoint the record took and it is free.
 3. Each component: one of the same id that is equal is adopted (the
    application may have configured it first); one that differs is a conflict;
-   a missing Created component is added.
+   a missing Created component is added. The GroupVersion is not compared: it
+   follows the layout. The record of a WriterGroup has the GroupVersion that
+   was published last and the layout it is of. The runtime gets them before
+   (`RestoreGroupVersions`) and holds the groups until the restore is complete and
+   the records follow it, so that a group whose DataSetWriters are all restored
+   ends with the GroupVersion of its record and another one with a greater one,
+   which is in the record before it is published.
 4. The ControlGroups are not controlled by someone else.
 5. The secure-restart rule (§4.10).
 

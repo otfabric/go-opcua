@@ -3,6 +3,7 @@
 package fxserver
 
 import (
+	"errors"
 	"reflect"
 	"slices"
 
@@ -62,7 +63,7 @@ func (p *persistence) PubSubConfigurationChanged(ch *server.PubSubChange) (err e
 	s.refresh()
 	b, err := s.batch()
 	if err != nil {
-		return ua.StatusBadInternalError
+		return recordError(err)
 	}
 	if b.Empty() {
 		return nil
@@ -86,8 +87,18 @@ func (p *persistence) PubSubConfigurationChanged(ch *server.PubSubChange) (err e
 		// fenced by that intent; design §4.4): the change stands and the
 		// store follows.
 		p.requireLocked(ctx, b, "uafx: the record of a changed PubSub component is owed; the store is fenced until it is written", "error", err)
+		ch.Unsettled(func() bool { return !p.fenced() })
 		return nil
 	}
+}
+
+// recordError is the error of a change whose records cannot be written:
+// Bad_InternalError, or that of a GroupVersion that cannot be told.
+func recordError(err error) error {
+	if errors.Is(err, pubsub.ErrGroupVersionExhausted) {
+		return err
+	}
+	return ua.StatusBadInternalError
 }
 
 // HeldPubSubIDs returns the WriterGroupIds and DataSetWriterIds the
@@ -343,7 +354,8 @@ func safeConnection(b, a *ua.PubSubConnectionDataType) bool {
 		if i < 0 {
 			return false
 		}
-		bg, ag := *b.WriterGroups[i], *x
+		// The GroupVersion follows the DataSetWriters (Part 14 §6.3.1.1.2).
+		bg, ag := *withGroupVersion(b.WriterGroups[i], 0), *withGroupVersion(x, 0)
 		bg.DataSetWriters, ag.DataSetWriters = nil, nil
 		if !offOnly(&bg.Enabled, &ag.Enabled) || !reflect.DeepEqual(bg, ag) {
 			return false

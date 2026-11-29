@@ -257,6 +257,9 @@ func (h *Historian) deleteRawModified(nodeID *ua.NodeID, isDeleteModified bool, 
 // 1601-01-01T00:00:00Z as well.
 var dateTimeEpoch = time.Date(1601, time.January, 1, 0, 0, 0, 0, time.UTC)
 
+// lastDateTime is the latest DateTime (Part 6 §5.2.2.5).
+var lastDateTime = time.Date(9999, time.December, 31, 23, 59, 59, 0, time.UTC)
+
 // checkDeleteRawRange checks the range of DeleteRawModifiedDetails, raw and
 // modified deletes alike, before anything is deleted: "Both startTime and
 // endTime shall be defined. The startTime shall be less than the endTime"

@@ -66,8 +66,11 @@ func TestPubSubCov_ReadPublished(t *testing.T) {
 		{PublishedVariable: arr.ID(), AttributeID: ua.AttributeIDBrowseName, IndexRange: "1"},
 		{PublishedVariable: ua.NewStringNodeID(ns.ID(), "missing"), AttributeID: ua.AttributeIDValue, IndexRange: "1"},
 		{PublishedVariable: arr.ID(), AttributeID: ua.AttributeIDValue, IndexRange: "7"},
+		{PublishedVariable: arr.ID(), IndexRange: "1:1"},
+		{PublishedVariable: ua.NewStringNodeID(ns.ID(), "missing"), IndexRange: "x"},
+		{PublishedVariable: arr.ID(), AttributeID: ua.AttributeIDArrayDimensions, IndexRange: "0"},
 	})
-	require.Len(t, out, 9)
+	require.Len(t, out, 12)
 	for i := 0; i < 4; i++ {
 		require.Equal(t, ua.StatusBadNodeIDUnknown, out[i].Status, "entry %d", i)
 	}
@@ -75,9 +78,13 @@ func TestPubSubCov_ReadPublished(t *testing.T) {
 	require.Equal(t, []int32{10, 20, 30}, out[4].Value.Value())
 	require.Equal(t, ua.StatusOK, out[5].Status)
 	require.Equal(t, []int32{20}, out[5].Value.Value())
-	require.Equal(t, ua.StatusBadIndexRangeInvalid, out[6].Status, "IndexRange on a non-Value attribute")
-	require.Equal(t, ua.StatusBadIndexRangeInvalid, out[7].Status, "IndexRange on a Bad value")
+	// "Bad_IndexRangeInvalid is only used for invalid syntax" (Part 4 §7.27).
+	require.Equal(t, ua.StatusBadIndexRangeNoData, out[6].Status, "the BrowseName is no array")
+	require.Equal(t, ua.StatusBadNodeIDUnknown, out[7].Status, "a value that could not be read keeps its status")
 	require.Equal(t, ua.StatusBadIndexRangeNoData, out[8].Status)
+	require.Equal(t, ua.StatusBadIndexRangeInvalid, out[9].Status)
+	require.Equal(t, ua.StatusBadIndexRangeInvalid, out[10].Status)
+	require.Equal(t, []uint32{0}, out[11].Value.Value(), "an Attribute that is an array")
 }
 
 func TestPubSubCov_FieldMetaData(t *testing.T) {
@@ -194,14 +201,19 @@ func TestPubSubCov_WriteTarget(t *testing.T) {
 
 	one := DataValueFromValue([]int32{5})
 	// A WriteIndexRange needs the Value attribute and a value to merge.
-	require.Equal(t, ua.StatusBadIndexRangeInvalid, s.writeTarget(&ua.FieldTargetDataType{
+	require.Equal(t, ua.StatusBadWriteNotSupported, s.writeTarget(&ua.FieldTargetDataType{
 		TargetNodeID: arr.ID(), AttributeID: ua.AttributeIDDisplayName, WriteIndexRange: "1"}, one))
-	require.Equal(t, ua.StatusBadIndexRangeInvalid, s.writeTarget(&ua.FieldTargetDataType{
+	require.Equal(t, ua.StatusBadTypeMismatch, s.writeTarget(&ua.FieldTargetDataType{
 		TargetNodeID: arr.ID(), WriteIndexRange: "1"}, &ua.DataValue{}))
+	// "Bad_IndexRangeInvalid is only used for invalid syntax" (Part 4 §7.27).
+	require.Equal(t, ua.StatusBadIndexRangeInvalid, s.writeTarget(&ua.FieldTargetDataType{
+		TargetNodeID: hidden.ID(), WriteIndexRange: "1:1"}, one))
+	require.Equal(t, ua.StatusBadIndexRangeNoData, s.writeTarget(&ua.FieldTargetDataType{
+		TargetNodeID: arr.ID(), WriteIndexRange: "3"}, one))
 	// The current value cannot be read: nothing to merge the range into.
-	require.Equal(t, ua.StatusBadIndexRangeInvalid, s.writeTarget(&ua.FieldTargetDataType{
+	require.Equal(t, ua.StatusBadIndexRangeNoData, s.writeTarget(&ua.FieldTargetDataType{
 		TargetNodeID: hidden.ID(), WriteIndexRange: "1"}, one))
-	require.Equal(t, ua.StatusBadIndexRangeInvalid, s.writeTarget(&ua.FieldTargetDataType{
+	require.Equal(t, ua.StatusBadNodeIDUnknown, s.writeTarget(&ua.FieldTargetDataType{
 		TargetNodeID: ua.NewStringNodeID(ns.ID(), "missing"), WriteIndexRange: "1"}, one))
 
 	require.Equal(t, ua.StatusOK, s.writeTarget(&ua.FieldTargetDataType{TargetNodeID: arr.ID(), WriteIndexRange: "1"}, one))

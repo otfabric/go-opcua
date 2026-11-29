@@ -45,7 +45,10 @@ type PubSubConfigurationStore interface {
 	// that: the configuration could not be restored. After an error the store must hold the
 	// configuration it held before, or refuse later writes until it does,
 	// so that a restarted server never starts with a change it did not
-	// apply. cfg leaves out the components with 0:NotPersisted TRUE and
+	// apply. An error that wraps [ErrPubSubOutcomeUnknown] says that it may
+	// hold cfg: if the change is one of WriterGroups the server then stores
+	// the configuration before again, and these do not publish until it did.
+	// cfg leaves out the components with 0:NotPersisted TRUE and
 	// those a [PubSubComponentOwner] keeps; the store does not keep it. It has
 	// the PublishedDataSets, the Connections, Enabled, the
 	// DefaultSecurityKeyServices, the ConfigurationProperties and the
@@ -151,8 +154,13 @@ func (s *Server) PersistPubSubConfiguration(ctx context.Context) error {
 	if err := s.restorePubSubLocked(); err != nil {
 		return err
 	}
+	defer s.beginPubSubChange()()
 	cfg := rt.Configuration()
-	return s.storePubSubLocked(&PubSubChange{Context: ctx, Before: cfg, After: cfg, version: s.ps.version.Load()})
+	err := s.storePubSubLocked(&PubSubChange{Context: ctx, Before: cfg, After: cfg, version: s.ps.version.Load()})
+	if err == nil {
+		s.ps.unsettled, s.ps.broken = false, false
+	}
+	return err
 }
 
 // restorePubSub is restorePubSubLocked in the PubSub transaction.
@@ -180,9 +188,29 @@ func (s *Server) restorePubSubLocked() error {
 	}
 	if stored != nil {
 		cfg := &ua.PubSubConfigurationDataType{PublishedDataSets: stored.PublishedDataSets, Connections: stored.Connections, Enabled: stored.Enabled}
+		// A WriterGroup whose layout is the stored one has the stored
+		// GroupVersion: it is that of the last change of the layout, also
+		// when the runtime has it from components added one by one (Part 14
+		// §6.3.1.1.2).
 		if err := pubsub.Validate(cfg); err != nil {
 			return fmt.Errorf("server: pubsub: the stored configuration: %w", err)
 		}
+		rt.RestoreGroupVersions(cfg)
+		versions := storedVersions(cfg)
+		// Without what the store adds to the WriterGroups.
+		cfg = mapWriterGroups(cfg, func(_ string, g *ua.WriterGroupDataType) *ua.WriterGroupDataType {
+			if pubsub.StoredGroupLayout(g) == nil {
+				return g
+			}
+			// The GroupVersion is not that of the layout in cfg.
+			g = pubsub.WithGroupLayout(g, nil)
+			g.MessageSettings = withGroupVersion(g.MessageSettings, 0)
+			return g
+		})
+		// The WriterGroups publish when the runtime starts: a component owner
+		// may restore the rest of their DataSetWriters before (publishRestored).
+		c := rt.BeginChange()
+		defer c.End(false)
 		before := rt.Configuration()
 		if err := reconcileTo(rt, cfg); err != nil {
 			if rerr := reconcileTo(rt, before); rerr != nil {
@@ -193,7 +221,11 @@ func (s *Server) restorePubSubLocked() error {
 		gateRestored(rt, cfg)
 		s.ps.top.Store((&pubsubTop{}).merge(stored))
 		s.ps.version.Store(stored.ConfigurationVersion)
-		cfg = rt.Configuration()
+		s.ps.reserved = versions
+		cfg = mapWriterGroups(rt.Configuration(), func(conn string, g *ua.WriterGroupDataType) *ua.WriterGroupDataType {
+			gg, _ := s.persistedGroup(conn, g, g.DataSetWriters) // with all of them it does not fail
+			return gg
+		})
 		out := &ua.PubSubConfiguration2DataType{PublishedDataSets: cfg.PublishedDataSets, Connections: cfg.Connections, Enabled: cfg.Enabled}
 		s.pubsubTop().fill(out)
 		s.ps.stored = storedPubSub{digest: digestOf(out), version: stored.ConfigurationVersion}
@@ -231,7 +263,10 @@ func gateRestored(rt *pubsub.PubSub, cfg *ua.PubSubConfigurationDataType) {
 // namespace of, Bad_InternalError when the store
 // failed. The caller holds the PubSub transaction.
 func (s *Server) storePubSubLocked(ch *PubSubChange) error {
-	cfg := s.persistedConfig(ch)
+	cfg, err := s.persistedConfig(ch)
+	if err != nil {
+		return fmt.Errorf("%w: server: pubsub: the configuration to persist: %w", ua.StatusBadConfigurationError, err)
+	}
 	if err := pubsub.Validate(cfg); err != nil {
 		// A component may need one that is not persisted (an Action
 		// WriterGroup without a PublishingInterval its writers): the
@@ -276,9 +311,9 @@ func digestOf(cfg *ua.PubSubConfiguration2DataType) [sha256.Size]byte {
 // the components with 0:NotPersisted TRUE (Part 14 §6.2.2 Table 4, §9.1.2)
 // and those the PubSubComponentOwner keeps, and without what is below
 // them, which cannot be restored without them; a DataSetWriter of a
-// PublishedDataSet that is not persisted is left out too. The components
-// are shallow copies: the caller does not change them.
-func (s *Server) persistedConfig(ch *PubSubChange) *ua.PubSubConfigurationDataType {
+// PublishedDataSet that is not persisted is left out too. The components are
+// shallow copies: the caller does not change them.
+func (s *Server) persistedConfig(ch *PubSubChange) (*ua.PubSubConfigurationDataType, error) {
 	o := s.pubsubOwner()
 	skip := func(props []*ua.KeyValuePair, kind pubsub.ComponentKind, path ...string) bool {
 		return notPersisted(props) || o != nil && o.OwnsPubSubComponent(ch, kind, path)
@@ -303,15 +338,18 @@ func (s *Server) persistedConfig(ch *PubSubChange) *ua.PubSubConfigurationDataTy
 			if skip(g.GroupProperties, pubsub.KindWriterGroup, c.Name, g.Name) {
 				continue
 			}
-			gg := *g
-			gg.DataSetWriters = nil
+			var writers []*ua.DataSetWriterDataType
 			for _, w := range g.DataSetWriters {
 				if w.DataSetName != "" && !pds[w.DataSetName] || skip(w.DataSetWriterProperties, pubsub.KindDataSetWriter, c.Name, g.Name, w.Name) {
 					continue
 				}
-				gg.DataSetWriters = append(gg.DataSetWriters, w)
+				writers = append(writers, w)
 			}
-			cc.WriterGroups = append(cc.WriterGroups, &gg)
+			gg, err := s.persistedGroup(c.Name, g, writers)
+			if err != nil {
+				return nil, err
+			}
+			cc.WriterGroups = append(cc.WriterGroups, gg)
 		}
 		for _, g := range c.ReaderGroups {
 			if skip(g.GroupProperties, pubsub.KindReaderGroup, c.Name, g.Name) {
@@ -329,7 +367,7 @@ func (s *Server) persistedConfig(ch *PubSubChange) *ua.PubSubConfigurationDataTy
 		}
 		out.Connections = append(out.Connections, &cc)
 	}
-	return out
+	return out, nil
 }
 
 // notPersisted reports whether the configuration properties props have

@@ -227,7 +227,7 @@ func diff(cur, want map[string][]byte) fxstore.Batch {
 // does not have, which could not be loaded again, fails with
 // ua.StatusBadConfigurationError. An error wraps
 // fxstore.ErrNotCommitted when nothing of cfg is durable; any other error
-// is an unknown outcome, which fences the store until Settle.
+// wraps server.ErrPubSubOutcomeUnknown and fences the store until Settle.
 func (s *Store) StorePubSubConfiguration(ctx context.Context, cfg *ua.PubSubConfiguration2DataType, namespaces []string) error {
 	err := checkConfig(cfg, namespaces)
 	var want map[string][]byte
@@ -256,7 +256,7 @@ func (s *Store) StorePubSubConfiguration(ctx context.Context, cfg *ua.PubSubConf
 		return nil
 	case fxstore.Unknown:
 		s.restore = before
-		return fmt.Errorf("pubsubstore: the outcome of the write is unknown; the store is fenced until it is settled: %w", err)
+		return fmt.Errorf("pubsubstore: %w; the store is fenced until it is settled: %w", server.ErrPubSubOutcomeUnknown, err)
 	default:
 		return fmt.Errorf("pubsubstore: %w", err)
 	}

@@ -161,7 +161,7 @@ func readRawRange(h HistoryProvider, nodeID *ua.NodeID, from, to time.Time) ([]*
 	})
 }
 
-// readPages reads every page of a raw read of h, following its
+// readPages reads every page of a raw or modified read of h, following its
 // continuation points. A read that stops early releases its continuation
 // point.
 func readPages(h HistoryProvider, read func(cp []byte) (*ua.HistoryReadResult, error)) ([]*ua.DataValue, ua.StatusCode, error) {
@@ -187,13 +187,17 @@ func readPages(h HistoryProvider, read func(cp []byte) (*ua.HistoryReadResult, e
 	return nil, ua.StatusBadInternalError, nil
 }
 
-// historyDataValues returns the DataValues of the HistoryData of a
-// HistoryReadResult; none for a result that is Bad or holds no HistoryData.
+// historyDataValues returns the DataValues of the HistoryData, or of its
+// subtype HistoryModifiedData, of a HistoryReadResult; none for a result that
+// is Bad or holds neither.
 func historyDataValues(res *ua.HistoryReadResult) []*ua.DataValue {
 	if res == nil || isBad(res.StatusCode) || res.HistoryData == nil {
 		return nil
 	}
-	if hd, ok := res.HistoryData.Value.(*ua.HistoryData); ok {
+	switch hd := res.HistoryData.Value.(type) {
+	case *ua.HistoryData:
+		return hd.DataValues
+	case *ua.HistoryModifiedData:
 		return hd.DataValues
 	}
 	return nil
@@ -250,7 +254,7 @@ func (s *Server) syncAggregateFunctions(h HistoryProvider) {
 	}
 	organizes := ua.NewNumericNodeID(0, id.Organizes)
 	for _, r := range folder.refsSnapshot() {
-		if r.IsForward && sameNodeID(r.ReferenceTypeID, organizes) && r.NodeID != nil && !listed(r.NodeID.NodeID) {
+		if r != nil && r.IsForward && sameNodeID(r.ReferenceTypeID, organizes) && r.NodeID != nil && r.NodeID.NodeID != nil && !listed(r.NodeID.NodeID) {
 			folder.RemoveRef(r.NodeID, organizes, true)
 		}
 	}

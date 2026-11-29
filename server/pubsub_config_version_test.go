@@ -5,6 +5,7 @@ package server_test
 import (
 	"context"
 	"errors"
+	"math"
 	"testing"
 	"time"
 
@@ -197,4 +198,72 @@ func TestPubSubConfigurationVersionStore(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, future+1, configVersion(t, c))
 	require.Equal(t, future+1, stored())
+}
+
+// TestPubSubConfigurationVersionExhausted: without a greater ConfigurationVersion
+// (Part 4 §7.43) no change of the configuration is made, whatever makes it, and
+// its version stays.
+func TestPubSubConfigurationVersionExhausted(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	backend := &fxstore.MemoryStore{}
+	p := startPSStore(t, backend, nil)
+	_, err := p.rt.AddConnection(psConn("C", 1))
+	require.NoError(t, err)
+	require.NoError(t, p.srv.PersistPubSubConfiguration(ctx))
+	cfg, err := p.st.LoadPubSubConfiguration(ctx, p.uris())
+	require.NoError(t, err)
+	cfg.ConfigurationVersion = math.MaxUint32 - 1
+	require.NoError(t, p.st.StorePubSubConfiguration(ctx, cfg, p.uris()))
+	p = p.restart(t, backend, nil)
+	c := testutil.NewTestClient(t, p.url)
+	r := remote.New(c)
+
+	// The last one.
+	var u *server.PubSubConfigurationUpdate
+	require.Equal(t, ua.StatusOK, p.call(t, func(ctx context.Context) (sc ua.StatusCode) {
+		u, sc = p.srv.UpdatePubSubConfiguration(ctx, configuration2(pubsub.NewConfiguration(nil, psConn("U", 2))), true, []*ua.PubSubConfigurationRefDataType{remote.Ref(refAdd, refConn, 0, 0, 0)})
+		return sc
+	}))
+	require.True(t, u.ChangesApplied)
+	require.Equal(t, uint32(math.MaxUint32), configVersion(t, c))
+	before := p.rt.Configuration()
+	stored := p.stored(t)
+	refused := func(what string, err error) {
+		t.Helper()
+		require.ErrorIs(t, err, ua.StatusBadConfigurationError, what)
+		requireConfig(t, before, p.rt.Configuration())
+		requireConfig(t, stored, p.stored(t))
+		require.Equal(t, uint32(math.MaxUint32), configVersion(t, c), what)
+	}
+
+	_, err = r.AddConnection(ctx, psConn("M", 3))
+	refused("a Method", err)
+	remove := func(rt *pubsub.PubSub) error {
+		cid, _ := rt.Lookup(pubsub.KindConnection, pubsub.Root, "U")
+		return rt.RemoveConnection(cid)
+	}
+	err = p.srv.ChangePubSubConfiguration(remove)
+	refused("ChangePubSubConfiguration", err)
+	require.ErrorIs(t, err, server.ErrPubSubVersionExhausted)
+	err = u.Revert()
+	refused("Revert", err)
+	require.ErrorIs(t, err, server.ErrPubSubVersionExhausted)
+	_, err = r.UpdateConfiguration(ctx, configuration2(pubsub.NewConfiguration(nil, psConn("F", 4))), []*ua.PubSubConfigurationRefDataType{remote.Ref(refAdd, refConn, 0, 0, 0)}, true)
+	refused("CloseAndUpdate", err)
+	// What changes nothing needs none.
+	require.NoError(t, p.srv.ChangePubSubConfiguration(func(*pubsub.PubSub) error { return nil }))
+	require.NoError(t, p.srv.PersistPubSubConfiguration(ctx))
+
+	// The hook does not see the change, and is told what came back.
+	h := &restoringHook{srv: p.srv}
+	p.srv.SetPubSubConfigurationHook(h)
+	err = p.srv.ChangePubSubConfiguration(remove)
+	refused("with a hook", err)
+	require.Empty(t, h.take())
+	require.Len(t, h.moves, 1)
+	p = p.restart(t, backend, nil)
+	c = testutil.NewTestClient(t, p.url)
+	require.Equal(t, uint32(math.MaxUint32), configVersion(t, c))
+	requireConfig(t, before, p.rt.Configuration())
 }

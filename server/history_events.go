@@ -470,23 +470,29 @@ func (s *AttributeService) readEventHistory(ctx context.Context, sc *uasc.Secure
 	if isBad(st) {
 		return &ua.HistoryReadResult{StatusCode: st}
 	}
+	return &ua.HistoryReadResult{
+		StatusCode:        st,
+		ContinuationPoint: cp,
+		HistoryData:       ua.NewExtensionObject(&ua.HistoryEvent{Events: s.srv.eventFieldLists(events, d.Filter.SelectClauses, stored)}),
+	}
+}
+
+// eventFieldLists returns the fields of the SelectClauses of events; one the
+// history does not store (stored) is Bad_NoData.
+func (s *Server) eventFieldLists(events []*HistoricalEvent, clauses []*ua.SimpleAttributeOperand, stored map[string]bool) []*ua.HistoryEventFieldList {
 	out := make([]*ua.HistoryEventFieldList, len(events))
 	for i, e := range events {
-		fields := make([]*ua.Variant, len(d.Filter.SelectClauses))
-		for j, c := range d.Filter.SelectClauses {
+		fields := make([]*ua.Variant, len(clauses))
+		for j, c := range clauses {
 			if stored != nil && c != nil && !stored[clauseKey(c)] {
 				fields[j] = ua.MustVariant(ua.StatusBadNoData)
 				continue
 			}
-			fields[j] = s.srv.selectField(e, c)
+			fields[j] = s.selectField(e, c)
 		}
 		out[i] = &ua.HistoryEventFieldList{EventFields: fields}
 	}
-	return &ua.HistoryReadResult{
-		StatusCode:        st,
-		ContinuationPoint: cp,
-		HistoryData:       ua.NewExtensionObject(&ua.HistoryEvent{Events: out}),
-	}
+	return out
 }
 
 // mayReadEvent reports whether the session may read an event of eventType and
@@ -521,42 +527,42 @@ func (s *Server) mayReadEvent(ctx context.Context, sess *session, eventType, sou
 // new EventId, and null EventType and Time default to BaseEventType and the
 // current time.
 //
-// inserted are the EventIds of the events the provider inserted, for the
-// audit event (Part 11 §5.8.1).
-func (s *AttributeService) updateEventHistory(ctx context.Context, sc *uasc.SecureChannel, sess *session, h HistoryProvider, d *ua.UpdateEventDetails) (_ *ua.HistoryUpdateResult, inserted [][]byte) {
+// a gets the EventIds of the events the provider inserted (Part 11 §5.8.1)
+// and, when the server audits, the events before the update (§5.8.2).
+func (s *AttributeService) updateEventHistory(ctx context.Context, sc *uasc.SecureChannel, sess *session, h HistoryProvider, d *ua.UpdateEventDetails, a *historyUpdateAudit) *ua.HistoryUpdateResult {
 	up, ok := h.(EventHistoryUpdater)
 	if !ok {
-		return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}, nil
+		return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}
 	}
 	n, st := s.srv.eventHistoryNode(ctx, sc, sess, d.NodeID, historyUpdatePermission(d.PerformInsertReplace))
 	if st != ua.StatusOK {
-		return &ua.HistoryUpdateResult{StatusCode: st}, nil
+		return &ua.HistoryUpdateResult{StatusCode: st}
 	}
 	perform := d.PerformInsertReplace
 	switch perform {
 	case ua.PerformUpdateTypeInsert, ua.PerformUpdateTypeReplace, ua.PerformUpdateTypeUpdate:
 	default:
-		return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadInvalidArgument}, nil
+		return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadInvalidArgument}
 	}
 	f := d.Filter
 	if f == nil || len(f.SelectClauses) == 0 || f.WhereClause != nil && len(f.WhereClause.Elements) > 0 {
-		return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadEventFilterInvalid}, nil
+		return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadEventFilterInvalid}
 	}
 	keys := make([]string, len(f.SelectClauses))
 	selected := map[string]bool{}
 	for i, c := range f.SelectClauses {
 		if c == nil {
-			return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadEventFilterInvalid}, nil
+			return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadEventFilterInvalid}
 		}
 		if c.IndexRange != "" {
-			return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadIndexRangeInvalid}, nil
+			return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadIndexRangeInvalid}
 		}
 		keys[i] = clauseKey(c)
 		selected[keys[i]] = true
 	}
 	if perform == ua.PerformUpdateTypeReplace && !selected["EventId"] ||
 		perform != ua.PerformUpdateTypeReplace && (!selected["EventType"] || !selected["Time"]) {
-		return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadArgumentsMissing}, nil
+		return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadArgumentsMissing}
 	}
 
 	stored := storedFields(s.srv.storageFilter(d.NodeID, n))
@@ -579,14 +585,17 @@ func (s *AttributeService) updateEventHistory(ctx context.Context, sc *uasc.Secu
 		ignored = append(ignored, ign)
 	}
 	if len(events) == 0 {
-		return &ua.HistoryUpdateResult{StatusCode: ua.StatusOK, OperationResults: ops}, nil
+		return &ua.HistoryUpdateResult{StatusCode: ua.StatusOK, OperationResults: ops}
+	}
+	if perform != ua.PerformUpdateTypeInsert && s.srv.auditsChanges() {
+		a.oldEvents = s.srv.oldEvents(h, d, stored, events)
 	}
 	res := up.UpdateEvents(d.NodeID, perform, events)
 	if res == nil {
-		return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadInternalError}, nil
+		return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadInternalError}
 	}
 	if isBad(res.StatusCode) {
-		return &ua.HistoryUpdateResult{StatusCode: res.StatusCode}, nil
+		return &ua.HistoryUpdateResult{StatusCode: res.StatusCode}
 	}
 	for j, i := range index {
 		op := ua.StatusBadInternalError
@@ -594,14 +603,44 @@ func (s *AttributeService) updateEventHistory(ctx context.Context, sc *uasc.Secu
 			op = res.OperationResults[j]
 		}
 		if op == ua.StatusGoodEntryInserted {
-			inserted = append(inserted, events[j].EventID())
+			a.inserted = append(a.inserted, events[j].EventID())
 		}
 		if ignored[j] && op.Uint32()&0xC0000000 == 0 {
 			op = ua.StatusGoodDataIgnored
 		}
 		ops[i] = op
 	}
-	return &ua.HistoryUpdateResult{StatusCode: res.StatusCode, OperationResults: ops}, inserted
+	return &ua.HistoryUpdateResult{StatusCode: res.StatusCode, OperationResults: ops}
+}
+
+// oldEvents returns the events that an update replaces, read from h before it,
+// with the fields of the SelectClauses: "the value that the Events contained
+// before the update. It is acceptable for a Server that does not have this
+// information to report a null value" (Part 11 §5.8.2).
+func (s *Server) oldEvents(h HistoryProvider, d *ua.UpdateEventDetails, stored map[string]bool, events []*HistoricalEvent) []*ua.HistoryEventFieldList {
+	p, ok := h.(EventHistoryProvider)
+	if !ok {
+		return nil
+	}
+	ids := map[string]bool{}
+	for _, e := range events {
+		ids[string(e.EventID())] = true
+	}
+	match := func(e *HistoricalEvent) bool { return ids[string(e.EventID())] }
+	var old []*HistoricalEvent
+	var cp []byte
+	for range maxRawPages {
+		page, next, st := p.ReadEvents(d.NodeID, dateTimeEpoch, lastDateTime, 0, match, cp)
+		if isBad(st) {
+			return nil
+		}
+		old = append(old, page...)
+		if cp = next; len(cp) == 0 {
+			return s.eventFieldLists(old, d.Filter.SelectClauses, stored)
+		}
+	}
+	h.ReleaseContinuation(cp)
+	return nil
 }
 
 // historicalEventOf builds the event of one HistoryEventFieldList of

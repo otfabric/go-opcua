@@ -414,7 +414,17 @@ Methods or the PubSubConfiguration file is gone after a restart.
 §9.1.2): every change, one atomic write each, restored when the server starts
 ([server-guide.md](server-guide.md#pubsub-configuration-persistence)).
 `server.SetPubSubConfigurationHook` sees every change, in its transaction, for
-an application that stores it itself.
+an application that stores it itself. A hook that does not know whether its
+store has the change calls `PubSubChange.Unsettled`: the WriterGroups of the
+change do not publish until the store is known to have it, so that a restart
+never goes back behind a GroupVersion that was published. One that changes the
+configuration in several calls and stores it at the end holds the WriterGroups of
+its changes meanwhile (`server.HoldPubSubConfiguration`).
+
+An element of CloseAndUpdate, or of `UpdatePubSubConfiguration`, with a WriterGroup whose GroupVersion
+is lower than that of the group with its name or WriterGroupId is
+`Bad_ConfigurationError` in its reference result (OPC 10000-14 §6.3.1.1.2, OPC
+10000-4 §7.43); 0 leaves the version to the server.
 
 `(*Server).PubSub()` returns the runtime; `PubSubNodeID` and
 `PubSubComponentID` map between components and their nodes. See
@@ -633,7 +643,9 @@ Service do not update it. The one of a file that is written is ignored
 (§9.1.3.7.6). `server.WithPubSubStore` keeps it with the configuration: a change
 of components that are not persisted only does not touch the stored one, so that
 the configuration of a restart has its own version. Without a stored one the server
-starts with the current time.
+starts with the current time. After the last value of the UInt32 there is no greater
+one: a change fails with `Bad_ConfigurationError` (`server.ErrPubSubVersionExhausted`)
+and is not made, in the runtime, for the hook or in the store.
 
 Not supported: SubscribedDataSets references (Bad_NotSupported).
 
@@ -1534,9 +1546,52 @@ ContentMasks, KeyFrameCount and DataSetOrdering. Those of a reader that are 0 ar
 not configured and not checked. Another URI is a custom layout and not checked,
 and the layouts are not for Action writers (Annex A.1).
 
-The GroupVersion of a group is the configured one, or the time the group was
-added. It does not follow a DataSetWriter added or removed while the runtime
-runs: change the GroupVersion with the configuration (§6.3.1.1.2).
+The GroupVersion of a UADP WriterGroup "reflects the time of the last layout
+change of the content of the NetworkMessages published by the WriterGroup"
+(§6.3.1.1.2), and follows its configuration:
+
+- A new layout is another NetworkMessageContentMask of the group, or another
+  DataSetWriterId, DataSetOffset, DataSetFieldContentMask,
+  DataSetMessageContentMask or MinorVersion of the DataSet of one of its
+  DataSetWriters (the list of §6.3.1.1.2), a new MajorVersion or other types of
+  the fields, or a DataSetWriter added or removed. Enable and Disable, the
+  PublishingInterval, the security and the addresses are none: a disabled
+  DataSetWriter keeps its place (§6.3.1.3.1).
+- A new layout gets the VersionTime of the change, or the GroupVersion before
+  plus one if that is greater: two changes in one second, or a clock that was
+  set back, give two versions ("If the version is updated, the new value shall
+  be greater than the previous value", Part 4 §7.43). A change after the last
+  value of the UInt32 fails with `ErrGroupVersionExhausted`.
+- A configured GroupVersion is taken as it is, unless the group used it, or a
+  greater one, for another layout. A lower one than the group has is refused
+  (`ErrGroupVersionLower`), both with `Bad_ConfigurationError`.
+- The old layout that comes back after a new one was used gets a new version
+  too: a subscriber may have the one between. A version that nothing outside
+  the runtime saw is not used, and forgotten with its layout: a change that is
+  refused costs none. A group that is removed and added again keeps its
+  versions.
+- The GroupVersion is in one place, the MessageSettings of the group:
+  `Configuration`, the GroupHeader, the DataSetWriter configuration announcement
+  (sent before the first NetworkMessage of the new version, §7.2.4.6.9) and,
+  on a server, the PubSubConfiguration file, the GroupVersion Property and the
+  store have the same value. `EventGroupVersionChanged` reports a new one,
+  `(*PubSub).GroupVersion` reads it.
+
+A change in several steps, or one that may have to be undone, goes between
+`BeginChange` (`BeginUndo` to bring back an earlier configuration) and
+`Change.End`. The WriterGroups it adds and those whose DataSetWriters it changes
+neither publish nor are announced meanwhile, the others go on;
+`End(true)` lets them publish with the GroupVersion of the end,
+`StandingConfiguration` is the configuration before. Every PubSub transaction of
+a server is one. A runtime without a server has no store: an application that
+stores the configuration stores `Configuration`, GroupVersions included, after a
+change and calls `RestoreGroupVersions` with it before it adds its components
+one by one; `New` with it keeps them anyway. One that leaves DataSetWriters out
+stores the layout with the GroupVersion (`GroupLayout`, `WithGroupLayout`), as the
+stored configuration does not tell it: the GroupVersion is then not used for the
+layout without them, and is kept when they are added again before the runtime
+publishes. `WithGroupLayout(g, nil)` is the configuration to add. The GroupVersions
+must be stored before the change ends with `End(true)`.
 
 PublisherIds are equal if their DataType and value are (Table 154): a reader for
 the UInt16 7 does not take the messages of the UInt32 7. JSON carries a

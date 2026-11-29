@@ -296,6 +296,7 @@ func (s *SubscriptionService) SetPublishingMode(ctx context.Context, sc *uasc.Se
 		sub.publishingEnabled = req.PublishingEnabled
 		sub.Mu.Unlock()
 		sub.resetLifetime()
+		sub.wake() // the remaining notifications may be sent now (see run)
 		results[i] = ua.StatusOK
 	}
 
@@ -1102,6 +1103,49 @@ func (s *Subscription) rearm(ticker *time.Ticker, update *ua.ModifySubscriptionR
 	ticker.Reset(interval)
 }
 
+// wake makes run look at the state of the subscription again.
+func (s *Subscription) wake() {
+	select {
+	case s.NotifyChannel <- &ua.MonitoredItemNotification{}:
+	default:
+	}
+}
+
+// enabled reports whether publishing is enabled.
+func (s *Subscription) enabled() bool {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	return s.publishingEnabled
+}
+
+// follow returns the session of the subscription, which was sess: it may have
+// been transferred.
+func (s *Subscription) follow(sess *session) *session {
+	if cur, _ := s.sessionChannel(); cur != nil {
+		return cur
+	}
+	return sess
+}
+
+// usable reports whether the subscription can answer pubreq, which it took
+// from the queue of sess.
+func (s *Subscription) usable(sess *session, pubreq PubReq) bool {
+	if s.srv.srv.publishAbandoned(pubreq) {
+		// Its client has gone (HTTPS): a notification message sent there
+		// would be lost.
+		return false
+	}
+	if s.srv.srv.publishTimedOut(pubreq) {
+		return false // answered with Bad_Timeout: the next one is used
+	}
+	if s.follow(sess) != sess {
+		// The subscription left the session, which has others.
+		s.srv.srv.queuePublishRequest(sess, pubreq)
+		return false
+	}
+	return true
+}
+
 // this function should be run as a go-routine and will handle sending data out
 // to the client at the correct rate assuming there are publish requests queued up.
 // if the function returns it deletes the subscription.
@@ -1159,6 +1203,12 @@ func (s *Subscription) run() {
 	// publishing intervals away.
 	var unsent *ua.NotificationMessage
 
+	// moreNotifications is MoreNotifications of the state table: the last
+	// response said that there are more, which go out with the next Publish
+	// request, at once (Part 4 §5.14.1.2 case (a), Table 79 row 5;
+	// §5.14.1.4 ReturnNotifications).
+	moreNotifications := false
+
 	// This is the master run event loop.  It has effectively 3 states that it can be in.  The first two are designated with
 	// the labels L0, and L2.  Everything after the L2 loop is the third state where we send any pending notifications.
 	// The states always go L0 -> L2 -> Sending -> L0.  L0 and L2 are both places where we wait so they are done as for loops with
@@ -1169,6 +1219,9 @@ func (s *Subscription) run() {
 	// while waiting will be stored in the publishQueue.  Once the interval expires, we'll move on to L2 if we've got notifications.
 	// In L2 we wait for a publish request, also for a keep-alive that is due.  If we get one, we'll publish the notifications
 	// in the publishQueue.  If we don't get a publish request, we'll continue to count intervals without a publish request.
+	//
+	// Notifications that did not fit into the last message do not wait for the interval: with moreNotifications L0 takes the
+	// next publish request and goes to sending.
 	//
 	// In L0 and L2, If we get to the lifetime count without a publish request, we'll kill the subscription.
 	for {
@@ -1191,11 +1244,29 @@ func (s *Subscription) run() {
 		}
 
 		// Collect notifications until our publication interval is ready
+		var pubreq PubReq
+		taken := false
 	L0:
 		for {
+			var more <-chan PubReq
+			if moreNotifications && s.enabled() {
+				more = sess.PublishRequests
+			}
 			select {
 			case <-s.shutdown:
 				return
+			case pubreq = <-more:
+				switch {
+				case !s.usable(sess, pubreq):
+					sess = s.follow(sess)
+				case !s.enabled():
+					// "Receive Publish Request && PublishingEnabled ==
+					// FALSE: EnqueuePublishingReq()" (row 4).
+					s.srv.srv.queuePublishRequest(sess, pubreq)
+				default:
+					taken = true
+					break L0
+				}
 			case <-s.NotifyChannel:
 			case evt := <-s.EventNotifyChannel:
 				s.queueLooseEvent(evt)
@@ -1203,12 +1274,8 @@ func (s *Subscription) run() {
 				// TransferSubscriptions may have moved the subscription to
 				// another session while this loop was waiting. Follow it, so
 				// the Publish requests of the new session are the ones served.
-				if cur, _ := s.sessionChannel(); cur != nil {
-					sess = cur
-				}
-				s.Mu.Lock()
-				enabled := s.publishingEnabled
-				s.Mu.Unlock()
+				sess = s.follow(sess)
+				enabled := s.enabled()
 				_, maxKeepAlive, _ := s.timing()
 
 				// The lifetime counter counts consecutive publishing cycles
@@ -1274,29 +1341,17 @@ func (s *Subscription) run() {
 				s.rearm(ticker, update)
 			}
 		}
-		var pubreq PubReq
 
 	L2:
-		for {
+		for !taken {
 			select {
 			case <-s.shutdown:
 				return
 			case pubreq = <-sess.PublishRequests:
-				if s.srv.srv.publishAbandoned(pubreq) {
-					// Its client has gone (HTTPS): a notification
-					// message sent there would be lost.
-					continue
+				if s.usable(sess, pubreq) {
+					break L2
 				}
-				if s.srv.srv.publishTimedOut(pubreq) {
-					continue // answered with Bad_Timeout: the next one is used
-				}
-				if cur, _ := s.sessionChannel(); cur != nil && cur != sess {
-					// The subscription left the session, which has others.
-					s.srv.srv.queuePublishRequest(sess, pubreq)
-					sess = cur
-					continue
-				}
-				break L2
+				sess = s.follow(sess)
 			case update := <-s.ModifyChannel:
 				s.rearm(ticker, update)
 			case <-s.NotifyChannel:
@@ -1305,9 +1360,7 @@ func (s *Subscription) run() {
 
 			case <-ticker.C:
 				// See L0: keep following a transferred subscription.
-				if cur, _ := s.sessionChannel(); cur != nil {
-					sess = cur
-				}
+				sess = s.follow(sess)
 				s.srv.srv.MonitoredItemService.calculateAggregates(s.ID, time.Now())
 				s.enter(publishLate)
 				if lifetimeEnds() {
@@ -1325,10 +1378,7 @@ func (s *Subscription) run() {
 		// channel. They belong in this notification message, in order.
 		s.drainEvents()
 
-		s.Mu.Lock()
-		enabled := s.publishingEnabled
-		s.Mu.Unlock()
-		if !enabled {
+		if !s.enabled() {
 			// A keep-alive was due, or publishing was disabled while the
 			// subscription waited (row 11 of the state table).
 			s.enter(publishKeepAlive)
@@ -1347,8 +1397,11 @@ func (s *Subscription) run() {
 			// and may not receive what it has.
 			again, unsent = s.resendable(unsent.SequenceNumber), nil
 		}
+		moreNotifications = false
 		if again != nil {
 			msg = *again
+			moreData = s.srv.srv.MonitoredItemService.PendingReportableNotifications(s.ID)
+			moreEvents = s.pendingEvents()
 			s.srv.srv.cfg.logger.Debug("resending publish response", "sub_id", s.ID, "sequence_id", msg.SequenceNumber)
 		} else {
 			s.Mu.Lock()
@@ -1449,14 +1502,7 @@ func (s *Subscription) run() {
 		s.srv.srv.cfg.logger.Debug("published items", "count", len(finalItems), "more", moreData, "sub_id", s.ID)
 		s.touchSession()
 
-		// If MoreNotifications is set, wake the loop so the next interval can
-		// publish remaining queued samples without waiting for a new write.
-		if moreData || moreEvents {
-			select {
-			case s.NotifyChannel <- &ua.MonitoredItemNotification{}:
-			default:
-			}
-		}
+		moreNotifications = moreData || moreEvents
 	}
 }
 
