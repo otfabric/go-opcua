@@ -1072,11 +1072,7 @@ func (p *PubSub) processDSM(r *dataSetReader, nm *message.NetworkMessage, dsm *m
 		fields = st.fields
 	}
 	for j, f := range msgFields {
-		v := normalizeValue(f.Value, mdFields, idxs[j])
-		if enc == encUADP {
-			v = headerStatus(v, dsm)
-		}
-		fields[idxs[j]] = v
+		fields[idxs[j]] = headerStatus(normalizeValue(f.Value, mdFields, idxs[j]), dsm, enc)
 	}
 
 	ds := &ReceivedDataSet{
@@ -1177,14 +1173,23 @@ func sameFieldName(a, b string) bool {
 	return a == b
 }
 
-// headerStatus applies the Status of a UADP DataSetMessage header to a field
-// (Part 14 §6.2.4.2 Table 34): a Bad one leaves no value, an Uncertain one is
-// that of the RawData fields, which have none of their own.
-func headerStatus(dv *ua.DataValue, dsm *message.DataSetMessage) *ua.DataValue {
+// jsonDataValueBits select the DataValue representation of JSON fields.
+const jsonDataValueBits = ua.DataSetFieldContentMaskStatusCode | ua.DataSetFieldContentMaskSourceTimestamp |
+	ua.DataSetFieldContentMaskServerTimestamp | ua.DataSetFieldContentMaskSourcePicoSeconds | ua.DataSetFieldContentMaskServerPicoSeconds
+
+// headerStatus applies the Status of a DataSetMessage header to a field (Part
+// 14 §6.2.4.2 Tables 34 and 35): a Bad one leaves no value, an Uncertain one is
+// that of the fields which have none of their own, RawData fields of UADP and
+// those of JSON in the Variant representation with a value.
+func headerStatus(dv *ua.DataValue, dsm *message.DataSetMessage, enc encoding) *ua.DataValue {
+	own := dsm.FieldEncoding != message.FieldEncodingRawData
+	if enc == encJSON {
+		own = dsm.FieldContentMask&jsonDataValueBits != 0 || isBad(dv.Status)
+	}
 	switch {
 	case isBad(dsm.Status):
 		return &ua.DataValue{EncodingMask: ua.DataValueStatusCode, Status: dsm.Status}
-	case !isGood(dsm.Status) && dsm.FieldEncoding == message.FieldEncodingRawData:
+	case !isGood(dsm.Status) && !own:
 		cp := *dv
 		cp.Status = dsm.Status
 		cp.EncodingMask |= ua.DataValueStatusCode

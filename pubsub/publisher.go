@@ -423,6 +423,7 @@ func (p *PubSub) buildMessages(w *dataSetWriter, vals []*ua.DataValue, now time.
 		} else {
 			w.sinceKey++
 			var dsm *message.DataSetMessage
+			var changed []*ua.DataValue
 			for i, v := range vals {
 				if sameValue(w.last[i], v) {
 					continue
@@ -431,9 +432,11 @@ func (p *PubSub) buildMessages(w *dataSetWriter, vals []*ua.DataValue, now time.
 					dsm = p.newDSM(w, message.DataSetMessageDeltaFrame, now)
 				}
 				dsm.Fields = append(dsm.Fields, p.field(w, dsm.FieldEncoding, i, v))
+				changed = append(changed, v)
 				w.last[i] = v
 			}
 			if dsm != nil {
+				w.setJSONStatus(dsm, changed)
 				out = append(out, dsm)
 			}
 		}
@@ -471,6 +474,7 @@ func (p *PubSub) keyFrame(w *dataSetWriter, vals []*ua.DataValue, now time.Time)
 	if w.rawData() {
 		dsm.Status = rawDataStatus(vals)
 	}
+	w.setJSONStatus(dsm, vals)
 	w.last = vals
 	w.sinceKey = 0
 	w.needKey = false
@@ -481,7 +485,7 @@ func (p *PubSub) keyFrame(w *dataSetWriter, vals []*ua.DataValue, now time.Time)
 // encoding of UADP; for JSON the bit of the DataSetFieldContentMask is
 // another option (Part 14 §6.2.4.2 Table 32).
 func (w *dataSetWriter) rawData() bool {
-	return w.group.enc == encUADP && fieldEncoding(w.cfg.DataSetFieldContentMask) == message.FieldEncodingRawData
+	return fieldEncoding(w.group.enc, w.cfg.DataSetFieldContentMask) == message.FieldEncodingRawData
 }
 
 // noRawValue reports whether a field has no value RawData can carry.
@@ -507,6 +511,22 @@ func rawDataStatus(vals []*ua.DataValue) ua.StatusCode {
 		return ua.StatusBad
 	default:
 		return ua.StatusUncertainSubNormal
+	}
+}
+
+// setJSONStatus sets the header Status of a JSON DataSetMessage with the
+// fields vals in the Variant representation: "A uncertain status is ignored on
+// the field level and results in a header status of Uncertain" (Part 14
+// §6.2.4.2 Table 35, note b).
+func (w *dataSetWriter) setJSONStatus(dsm *message.DataSetMessage, vals []*ua.DataValue) {
+	if w.group.enc != encJSON || dsm.FieldEncoding != message.FieldEncodingVariant {
+		return
+	}
+	for _, v := range vals {
+		if !isGood(v.Status) && !isBad(v.Status) {
+			dsm.Status = ua.StatusUncertain
+			return
+		}
 	}
 }
 
@@ -546,7 +566,7 @@ func (p *PubSub) newDSM(w *dataSetWriter, t message.DataSetMessageType, now time
 		UADPMask:          w.uadpMask,
 		JSONMask:          w.jsonMask,
 		FieldContentMask:  mask,
-		FieldEncoding:     fieldEncoding(mask),
+		FieldEncoding:     fieldEncoding(g.enc, mask),
 		Timestamp:         now,
 		Status:            ua.StatusGood,
 		DataSetWriterName: w.name,
@@ -566,10 +586,13 @@ func (p *PubSub) newDSM(w *dataSetWriter, t message.DataSetMessageType, now time
 	return dsm
 }
 
-// fieldEncoding returns the UADP field encoding of a DataSetFieldContentMask.
-func fieldEncoding(mask ua.DataSetFieldContentMask) message.FieldEncoding {
+// fieldEncoding returns the field representation of a DataSetFieldContentMask.
+// "If this bit is set for JSON message mapping, it is used as an option in
+// VerboseEncoding and it can be combined with the other bits" (Part 14 §6.2.4.2
+// Table 32): RawData is a representation for UADP only.
+func fieldEncoding(enc encoding, mask ua.DataSetFieldContentMask) message.FieldEncoding {
 	switch {
-	case mask&ua.DataSetFieldContentMaskRawData != 0:
+	case enc == encUADP && mask&ua.DataSetFieldContentMaskRawData != 0:
 		return message.FieldEncodingRawData
 	case mask&(ua.DataSetFieldContentMaskStatusCode|ua.DataSetFieldContentMaskSourceTimestamp|
 		ua.DataSetFieldContentMaskServerTimestamp|ua.DataSetFieldContentMaskSourcePicoSeconds|

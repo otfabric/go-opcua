@@ -84,11 +84,108 @@ func TestFieldStatus(t *testing.T) {
 func TestHeaderStatus(t *testing.T) {
 	t.Parallel()
 	dv := statusValue(int32(1), ua.StatusGood)
-	require.Equal(t, statusValue(nil, ua.StatusBadSensorFailure), headerStatus(dv, &message.DataSetMessage{Status: ua.StatusBadSensorFailure}))
-	require.Same(t, dv, headerStatus(dv, &message.DataSetMessage{Status: ua.StatusUncertain}))
-	require.Same(t, dv, headerStatus(dv, &message.DataSetMessage{FieldEncoding: message.FieldEncodingRawData}))
-	require.Equal(t, statusValue(int32(1), ua.StatusUncertain), headerStatus(dv, &message.DataSetMessage{Status: ua.StatusUncertain, FieldEncoding: message.FieldEncodingRawData}))
+	require.Equal(t, statusValue(nil, ua.StatusBadSensorFailure), headerStatus(dv, &message.DataSetMessage{Status: ua.StatusBadSensorFailure}, encUADP))
+	require.Same(t, dv, headerStatus(dv, &message.DataSetMessage{Status: ua.StatusUncertain}, encUADP))
+	require.Same(t, dv, headerStatus(dv, &message.DataSetMessage{FieldEncoding: message.FieldEncodingRawData}, encUADP))
+	require.Equal(t, statusValue(int32(1), ua.StatusUncertain), headerStatus(dv, &message.DataSetMessage{Status: ua.StatusUncertain, FieldEncoding: message.FieldEncodingRawData}, encUADP))
 	require.Equal(t, ua.StatusGood, dv.Status)
+
+	// Table 35: the fields of JSON in the Variant representation.
+	uncertain := statusValue(int32(1), ua.StatusUncertain)
+	bad := statusValue(nil, ua.StatusBadSensorFailure)
+	require.Equal(t, bad, headerStatus(dv, &message.DataSetMessage{Status: ua.StatusBadSensorFailure}, encJSON))
+	require.Equal(t, uncertain, headerStatus(dv, &message.DataSetMessage{Status: ua.StatusUncertain}, encJSON))
+	require.Equal(t, uncertain, headerStatus(dv, &message.DataSetMessage{Status: ua.StatusUncertain, FieldContentMask: ua.DataSetFieldContentMaskRawData}, encJSON))
+	require.Same(t, bad, headerStatus(bad, &message.DataSetMessage{Status: ua.StatusUncertain}, encJSON))
+	require.Same(t, dv, headerStatus(dv, &message.DataSetMessage{Status: ua.StatusUncertain, FieldContentMask: ua.DataSetFieldContentMaskSourceTimestamp}, encJSON))
+	require.Same(t, dv, headerStatus(dv, &message.DataSetMessage{}, encJSON))
+}
+
+// TestFieldStatusJSON: the Status of fields and DataSetMessages of Part 14
+// §6.2.4.2 Table 35, from the publisher to a reader.
+func TestFieldStatusJSON(t *testing.T) {
+	t.Parallel()
+	const (
+		raw     = ua.DataSetFieldContentMaskRawData
+		variant = ua.DataSetFieldContentMaskNone
+		value   = ua.DataSetFieldContentMaskStatusCode
+	)
+	good, uncertain, bad := ua.StatusGood, ua.StatusUncertainInitialValue, ua.StatusBadSensorFailure
+	type vals = []*ua.DataValue
+	for _, tc := range []struct {
+		name   string
+		mask   ua.DataSetFieldContentMask
+		in     vals
+		header ua.StatusCode
+		out    vals
+	}{
+		{"Variant, Good", variant, vals{statusValue(int32(1), good), statusValue(int32(2), good)}, good, vals{statusValue(int32(1), good), statusValue(int32(2), good)}},
+		{"Variant, Uncertain", variant, vals{statusValue(int32(1), uncertain), statusValue(int32(2), good)}, ua.StatusUncertain,
+			vals{statusValue(int32(1), ua.StatusUncertain), statusValue(int32(2), ua.StatusUncertain)}},
+		{"Variant, Bad", variant, vals{statusValue(int32(1), good), statusValue(nil, bad)}, good, vals{statusValue(int32(1), good), statusValue(nil, bad)}},
+		{"Variant, Bad and Uncertain", variant, vals{statusValue(nil, bad), statusValue(int32(2), uncertain)}, ua.StatusUncertain,
+			vals{statusValue(nil, bad), statusValue(int32(2), ua.StatusUncertain)}},
+		{"RawData, Uncertain", raw, vals{statusValue(int32(1), uncertain), statusValue(int32(2), good)}, ua.StatusUncertain,
+			vals{statusValue(int32(1), ua.StatusUncertain), statusValue(int32(2), ua.StatusUncertain)}},
+		{"RawData, Bad", raw, vals{statusValue(int32(1), good), statusValue(nil, bad)}, good, vals{statusValue(int32(1), good), statusValue(nil, bad)}},
+		{"DataValue", value, vals{statusValue(int32(1), uncertain), statusValue(nil, bad)}, good, vals{statusValue(int32(1), uncertain), statusValue(nil, bad)}},
+		{"DataValue, RawData", value | raw, vals{statusValue(int32(1), uncertain), statusValue(int32(2), good)}, good,
+			vals{statusValue(int32(1), uncertain), statusValue(int32(2), good)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			url := memURL(t)
+			pds := PublishedDataItems("pds", Var("a", nodeA, ua.TypeIDInt32), Var("b", nodeB, ua.TypeIDInt32))
+			w := DataSetWriter("w", 1, "pds")
+			w.DataSetFieldContentMask = tc.mask
+			rec := &recorder{}
+			newRuntime(t, NewConfiguration(nil, AttachReaderGroups(brokerConnection("sub", url, nil, MappingJSON),
+				ReaderGroup("rg", SetReaderQueue(DataSetReader("r", "p", 1, 1, DataSetMetaDataOf(pds)), "q", "")))), WithDataSetHandler(rec.handler))
+			newRuntime(t, NewConfiguration([]*ua.PublishedDataSetDataType{pds}, AttachWriterGroups(brokerConnection("pub", url, "p", MappingJSON),
+				JSONWriterGroup("wg", 1, 10*time.Millisecond, "q", w))), WithDataSource(valuesSource(tc.in...)))
+			require.Eventually(t, func() bool { return len(rec.dataSets()) > 0 }, 10*time.Second, time.Millisecond)
+			d := rec.dataSets()[0]
+			require.Equal(t, tc.header, d.Status)
+			for i, f := range d.Fields {
+				require.Equal(t, tc.out[i].Status, f.Value.Status, "field %d", i)
+				require.Equal(t, variantValue(tc.out[i].Value), variantValue(f.Value.Value), "field %d", i)
+			}
+		})
+	}
+}
+
+// TestFieldStatusJSONDelta: the header Status of a delta frame is that of its
+// own fields.
+func TestFieldStatusJSONDelta(t *testing.T) {
+	t.Parallel()
+	url := memURL(t)
+	pds := PublishedDataItems("pds", Var("a", nodeA, ua.TypeIDInt32), Var("b", nodeB, ua.TypeIDInt32))
+	w := DataSetWriter("w", 1, "pds")
+	w.KeyFrameCount = 1000
+	rec := &recorder{}
+	newRuntime(t, NewConfiguration(nil, AttachReaderGroups(brokerConnection("sub", url, nil, MappingJSON),
+		ReaderGroup("rg", SetReaderQueue(DataSetReader("r", "p", 1, 1, DataSetMetaDataOf(pds)), "q", "")))), WithDataSetHandler(rec.handler))
+	n := 0
+	newRuntime(t, NewConfiguration([]*ua.PublishedDataSetDataType{pds}, AttachWriterGroups(brokerConnection("pub", url, "p", MappingJSON),
+		JSONWriterGroup("wg", 1, 10*time.Millisecond, "q", w))),
+		WithDataSource(DataSourceFunc(func(context.Context, []*ua.PublishedVariableDataType) []*ua.DataValue {
+			n++
+			b := statusValue(int32(0), ua.StatusGood)
+			if n == 2 {
+				b = statusValue(int32(0), ua.StatusUncertainInitialValue)
+			}
+			return []*ua.DataValue{statusValue(int32(0), ua.StatusGood), b}
+		})))
+	require.Eventually(t, func() bool { return len(rec.dataSets()) >= 3 }, 10*time.Second, time.Millisecond)
+	ds := rec.dataSets()
+	require.Equal(t, message.DataSetMessageKeyFrame, ds[0].MessageType)
+	require.Equal(t, ua.StatusGood, ds[0].Status)
+	require.Equal(t, message.DataSetMessageDeltaFrame, ds[1].MessageType)
+	require.Equal(t, ua.StatusUncertain, ds[1].Status)
+	require.Equal(t, ua.StatusGood, ds[1].Fields[0].Value.Status)
+	require.Equal(t, ua.StatusUncertain, ds[1].Fields[1].Value.Status)
+	require.Equal(t, ua.StatusGood, ds[2].Status)
+	require.Equal(t, ua.StatusGood, ds[2].Fields[1].Value.Status)
 }
 
 // TestRawDataNotValid: "The DataSetMessage valid bit 0 in DataSetFlags1 shall

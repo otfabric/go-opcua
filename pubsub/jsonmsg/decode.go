@@ -413,12 +413,30 @@ func (d *decoder) field(raw json.RawMessage, fmd *ua.FieldMetaData) (*ua.DataVal
 		if err == nil && isDataValueShape(ms) && (len(ms) > 0 || !structure) {
 			return d.dataValue(raw, ms, fmd)
 		}
+		if err == nil && !structure && isStatusShape(ms) && (fmd == nil || fmd.BuiltInType != byte(ua.TypeIDStatusCode)) {
+			// "A bad status is transferred instead of a value for the
+			// variant encoding" (Part 14 §6.2.4.2 Table 35), without its
+			// UaType with the RawData bit.
+			if sc, serr := statusValue(raw, "Status"); serr == nil && uint32(sc)&0x80000000 != 0 {
+				return &ua.DataValue{EncodingMask: ua.DataValueValue, Value: ua.MustVariant(sc)}, ua.DataSetFieldContentMaskRawData, nil
+			}
+		}
 	}
 	v, err := d.rawValue(raw, fmd)
 	if err != nil {
 		return nil, 0, err
 	}
 	return &ua.DataValue{EncodingMask: ua.DataValueValue, Value: v}, ua.DataSetFieldContentMaskRawData, nil
+}
+
+// isStatusShape tells a StatusCode object.
+func isStatusShape(ms []member) bool {
+	for _, m := range ms {
+		if m.key != "Code" && m.key != "Symbol" {
+			return false
+		}
+	}
+	return len(ms) > 0
 }
 
 func isDataValueShape(ms []member) bool {

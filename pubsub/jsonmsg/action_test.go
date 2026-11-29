@@ -136,6 +136,11 @@ func TestActionJSONResponse(t *testing.T) {
 	b, err = Encode(in, &EncodeOptions{MetaData: lookup})
 	require.NoError(t, err)
 	require.Contains(t, string(b), `"Payload":{"out":1.5}`)
+	// With the DataValue bits too.
+	in.Messages[0].FieldContentMask |= ua.DataSetFieldContentMaskStatusCode
+	c, err := Encode(in, &EncodeOptions{MetaData: lookup})
+	require.NoError(t, err)
+	require.Contains(t, string(c), `"Payload":{"out":1.5}`)
 	out, err = Decode(b, &DecodeOptions{MetaData: lookup})
 	require.NoError(t, err)
 	require.Equal(t, 1.5, out.Messages[0].Fields[0].Value.Value.Value())

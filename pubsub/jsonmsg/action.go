@@ -175,9 +175,9 @@ func (e *encoder) actionDataSetMessage(m *message.DataSetMessage) error {
 	o.key("Payload")
 	// The DataValue encoding is not allowed: such fields are Variants.
 	saved := m.FieldContentMask
-	if saved&dataValueBits != 0 && saved&ua.DataSetFieldContentMaskRawData == 0 {
+	if saved&dataValueBits != 0 {
 		cp := *m
-		cp.FieldContentMask = 0
+		cp.FieldContentMask &= ua.DataSetFieldContentMaskRawData
 		m = &cp
 	}
 	if err := e.payload(m); err != nil {

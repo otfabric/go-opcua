@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 
 	"github.com/google/uuid"
@@ -317,9 +318,8 @@ func (e *encoder) field(dv *ua.DataValue, fm ua.DataSetFieldContentMask, co []ua
 	} else if dv != nil && dv.EncodingMask == 0 && dv.Value != nil {
 		v = dv.Value // a DataValue built without its mask
 	}
+	raw := fm&ua.DataSetFieldContentMaskRawData != 0
 	switch {
-	case fm&ua.DataSetFieldContentMaskRawData != 0:
-		return e.raw(v, co)
 	case fm&(ua.DataSetFieldContentMaskStatusCode|ua.DataSetFieldContentMaskSourceTimestamp|
 		ua.DataSetFieldContentMaskServerTimestamp|ua.DataSetFieldContentMaskSourcePicoSeconds|
 		ua.DataSetFieldContentMaskServerPicoSeconds) != 0:
@@ -350,13 +350,31 @@ func (e *encoder) field(dv *ua.DataValue, fm ua.DataSetFieldContentMask, co []ua
 				}
 			}
 		}
-		return e.encodeValue(out, co)
+		return e.dataValue(out, raw, co)
+	case raw:
+		return e.raw(v, co)
 	default:
 		if v == nil {
 			v = &ua.Variant{}
 		}
 		return e.encodeValue(v, co)
 	}
+}
+
+// dataValue writes a DataValue, without its UaType if raw: "The RawData bit
+// only affects the presence of UaType and UaTypeId" (Part 14 §6.2.4.2
+// Table 35).
+func (e *encoder) dataValue(dv *ua.DataValue, raw bool, co []ua.CodecOption) error {
+	if !raw {
+		return e.encodeValue(dv, co)
+	}
+	b, err := ua.EncodeJSON(dv, co...)
+	if err != nil {
+		return err
+	}
+	ms, _ := objectMembers(b, math.MaxInt32) // the object just written
+	e.buf.Write(withoutMember(ms, "UaType"))
+	return nil
 }
 
 func (e *encoder) encodeValue(v interface{}, co []ua.CodecOption) error {

@@ -981,6 +981,13 @@ the DataSetMetaData says all of it:
 With the Variant encoding an Uncertain field is a DataValue with its status,
 a Bad one its StatusCode (Table 34).
 
+In the JSON mapping RawData is not an encoding of its own: it leaves the UaType
+out, of a Variant as of a DataValue (§6.2.4.2 Tables 32 and 35). With the Variant
+encoding a Bad field is its StatusCode there too, and the status of an Uncertain
+one is not sent: the Status of the DataSetMessage is Uncertain (Table 35), and a
+reader gives it to the fields that are not Bad. It needs the Status in the
+JsonDataSetMessageContentMask, which the default one has.
+
 A DataSetMessage that cannot be decoded, in a NetworkMessage with PayloadHeader
 or at its DataSetOffset, fails for the readers that take it; the others and those
 nobody reads do not matter. A NetworkMessage with a reserved bit in its flags is

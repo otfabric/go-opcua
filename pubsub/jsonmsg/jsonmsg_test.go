@@ -877,3 +877,70 @@ func TestActionResponderMessage(t *testing.T) {
 		require.ErrorIs(t, err, ErrDecode, bad)
 	}
 }
+
+// TestFieldRawDataBit: "The RawData bit only affects the presence of UaType and
+// UaTypeId" (Part 14 §6.2.4.2 Table 35), in both representations.
+func TestFieldRawDataBit(t *testing.T) {
+	const raw = ua.DataSetFieldContentMaskRawData
+	bad := ua.MustVariant(ua.StatusBadSensorFailure)
+	md := func(message.PublisherID, uint16, uint16) *ua.DataSetMetaDataType {
+		return &ua.DataSetMetaDataType{Fields: []*ua.FieldMetaData{{Name: "f", BuiltInType: byte(ua.TypeIDInt32)}}}
+	}
+	for _, tc := range []struct {
+		name string
+		mask ua.DataSetFieldContentMask
+		dv   *ua.DataValue
+		want string
+	}{
+		{"Variant", 0, &ua.DataValue{EncodingMask: ua.DataValueValue, Value: ua.MustVariant(int32(1))}, `{"UaType":6,"Value":1}`},
+		{"Variant, RawData", raw, &ua.DataValue{EncodingMask: ua.DataValueValue, Value: ua.MustVariant(int32(1))}, `1`},
+		{"Variant, Bad", 0, &ua.DataValue{EncodingMask: ua.DataValueValue, Value: bad}, `{"UaType":19,"Value":{"Code":2156658688}}`},
+		{"Variant, Bad, RawData", raw, &ua.DataValue{EncodingMask: ua.DataValueValue, Value: bad}, `{"Code":2156658688}`},
+		{"DataValue", ua.DataSetFieldContentMaskStatusCode, &ua.DataValue{EncodingMask: ua.DataValueValue | ua.DataValueStatusCode, Value: ua.MustVariant(int32(1)), Status: ua.StatusUncertain},
+			`{"UaType":6,"Value":1,"Status":{"Code":1073741824}}`},
+		{"DataValue, RawData", ua.DataSetFieldContentMaskStatusCode | raw, &ua.DataValue{EncodingMask: ua.DataValueValue | ua.DataValueStatusCode, Value: ua.MustVariant(int32(1)), Status: ua.StatusUncertain},
+			`{"Value":1,"Status":{"Code":1073741824}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			nm := &message.NetworkMessage{Type: message.NetworkMessageDataSet, JSONMask: single, Messages: []*message.DataSetMessage{{
+				Type: message.DataSetMessageKeyFrame, FieldContentMask: tc.mask, Fields: []*message.Field{{Name: "f", Value: tc.dv}},
+			}}}
+			b, err := Encode(nm, nil)
+			require.NoError(t, err)
+			require.Equal(t, `{"f":`+tc.want+`}`, string(b))
+			out, err := Decode(b, &DecodeOptions{MetaData: md})
+			require.NoError(t, err)
+			got := out.Messages[0].Fields[0].Value
+			require.Equal(t, tc.dv.Value.Value(), got.Value.Value())
+			require.Equal(t, tc.dv.Status, got.Status)
+		})
+	}
+
+	// A DataValue that cannot be encoded.
+	deep := ua.MustVariant(int32(1))
+	for range 200 {
+		deep = ua.MustVariant([]*ua.Variant{deep})
+	}
+	nm := &message.NetworkMessage{Type: message.NetworkMessageDataSet, JSONMask: single, Messages: []*message.DataSetMessage{{
+		Type: message.DataSetMessageKeyFrame, FieldContentMask: ua.DataSetFieldContentMaskStatusCode | raw,
+		Fields: []*message.Field{{Name: "f", Value: &ua.DataValue{EncodingMask: ua.DataValueValue, Value: deep}}},
+	}}}
+	_, err := Encode(nm, nil)
+	require.Error(t, err)
+
+	// Only a Bad StatusCode stands for a value, and not where the field is
+	// a StatusCode.
+	for _, s := range []string{`{"f":{"Code":0}}`, `{"f":{"Code":"x"}}`, `{"f":{"Symbol":"x","z":1}}`} {
+		out, err := Decode([]byte(s), nil)
+		require.NoError(t, err, s)
+		require.Equal(t, ua.TypeIDString, out.Messages[0].Fields[0].Value.Value.Type(), s)
+	}
+	out, err := Decode([]byte(`{"f":{"Code":2156658688,"Symbol":"Bad"}}`), nil)
+	require.NoError(t, err)
+	require.Equal(t, ua.StatusBadSensorFailure, out.Messages[0].Fields[0].Value.Value.Value())
+	out, err = Decode([]byte(`{"f":{"Code":2156658688}}`), &DecodeOptions{MetaData: func(message.PublisherID, uint16, uint16) *ua.DataSetMetaDataType {
+		return &ua.DataSetMetaDataType{Fields: []*ua.FieldMetaData{{Name: "f", BuiltInType: byte(ua.TypeIDStatusCode)}}}
+	}})
+	require.NoError(t, err)
+	require.Equal(t, ua.StatusBadSensorFailure, out.Messages[0].Fields[0].Value.Value.Value())
+}
