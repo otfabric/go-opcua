@@ -321,7 +321,7 @@ func TestHistory_ReadAtTime(t *testing.T) {
 	require.True(t, times[2].Equal(dvs[2].SourceTimestamp), "a missing value echoes the requested time")
 
 	require.Equal(t, float64(9), dvs[3].Value.Value())
-	require.Equal(t, ua.StatusUncertainDataSubNormal|ua.StatusCodeHistorianInterpolated, dvs[3].Status, "extrapolated")
+	require.Equal(t, ua.StatusUncertainDataSubNormal|ua.StatusCodeInfoTypeDataValue|ua.StatusCodeHistorianInterpolated, dvs[3].Status, "extrapolated")
 }
 
 func TestHistory_ReadProcessed(t *testing.T) {
@@ -507,7 +507,7 @@ func TestHistory_UpdateData(t *testing.T) {
 	t.Run("Update", func(t *testing.T) {
 		r := update(f.HistoryVar, ua.PerformUpdateTypeUpdate, histSample(3, 30), histSample(5, 50))
 		require.Equal(t, ua.StatusOK, r.StatusCode)
-		require.Equal(t, []ua.StatusCode{ua.StatusOK, ua.StatusOK}, r.OperationResults)
+		require.Equal(t, []ua.StatusCode{ua.StatusGoodEntryReplaced, ua.StatusGoodEntryInserted}, r.OperationResults, "Part 11 §6.9.2.4")
 		require.Equal(t, []float64{0, 1, 1.5, 20, 30, 4, 50, 7}, current())
 	})
 
@@ -534,7 +534,8 @@ func TestHistory_UpdateData(t *testing.T) {
 	t.Run("ReadModified", func(t *testing.T) {
 		// The modification log lists every successful change above, in the
 		// order of the source timestamps, a replaced value as it was before
-		// (Part 11 §6.5.3.3).
+		// (Part 11 §6.5.3.3). DeleteAtTime deleted the modification of the
+		// value 6 as well (§6.9.6.2).
 		resp, err := c.HistoryReadRawModified(ctx,
 			[]*ua.HistoryReadValueID{{NodeID: f.HistoryVar}},
 			&ua.ReadRawModifiedDetails{IsReadModified: true, StartTime: histAt(-100), EndTime: histAt(100)})
@@ -543,12 +544,11 @@ func TestHistory_UpdateData(t *testing.T) {
 		md, ok := resp.Results[0].HistoryData.Value.(*ua.HistoryModifiedData)
 		require.True(t, ok, "expected *ua.HistoryModifiedData, got %T", resp.Results[0].HistoryData.Value)
 
-		require.Equal(t, []float64{1.5, 2, 3, 50, 6, 7}, floats(md.DataValues))
+		require.Equal(t, []float64{1.5, 2, 3, 50, 7}, floats(md.DataValues))
 		wantTypes := []ua.HistoryUpdateType{
 			ua.HistoryUpdateTypeInsert,
 			ua.HistoryUpdateTypeReplace, ua.HistoryUpdateTypeReplace,
 			ua.HistoryUpdateTypeInsert, ua.HistoryUpdateTypeInsert,
-			ua.HistoryUpdateTypeInsert,
 		}
 		require.Len(t, md.ModificationInfos, len(wantTypes))
 		for i, mi := range md.ModificationInfos {
@@ -569,7 +569,7 @@ func TestHistory_UpdateData(t *testing.T) {
 			&ua.ReadRawModifiedDetails{IsReadModified: true, StartTime: histAt(2), EndTime: histAt(100), NumValuesPerNode: 2})
 		require.NoError(t, err)
 		md = resp.Results[0].HistoryData.Value.(*ua.HistoryModifiedData)
-		require.Equal(t, []float64{50, 6}, floats(md.DataValues))
+		require.Equal(t, []float64{50, 7}, floats(md.DataValues))
 
 		// Modified reads on a node without history are refused.
 		resp, err = c.HistoryReadRawModified(ctx,

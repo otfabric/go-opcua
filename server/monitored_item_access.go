@@ -301,11 +301,9 @@ func (s *Server) mayReceiveNow(item *MonitoredItem, event *BaseEvent) (ok bool) 
 // that the session may not receive any more is removed and not sent again.
 // Caller must not hold s.Mu.
 func (s *Subscription) resendable(seq uint32) *ua.NotificationMessage {
-	s.Mu.Lock()
-	msg, sent := s.sentMessages[seq], s.sentItems[seq]
-	s.Mu.Unlock()
+	m, _ := s.sentMessage(seq)
 	checked := make(map[*MonitoredItem]bool)
-	for _, x := range sent {
+	for _, x := range m.items {
 		ok := true
 		switch {
 		case x.event != nil:
@@ -315,18 +313,9 @@ func (s *Subscription) resendable(seq uint32) *ua.NotificationMessage {
 			ok = s.srv.srv.MonitoredItemService.itemAccess(x.item) == ua.StatusOK
 		}
 		if !ok {
-			s.Mu.Lock()
-			s.dropSentLocked(seq)
-			s.Mu.Unlock()
+			s.dropSentMessage(seq)
 			return nil
 		}
 	}
-	return msg
-}
-
-// dropSentLocked removes a message from the retransmission queue. s.Mu must
-// be held.
-func (s *Subscription) dropSentLocked(seq uint32) {
-	delete(s.sentMessages, seq)
-	delete(s.sentItems, seq)
+	return m.msg
 }

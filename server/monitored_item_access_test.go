@@ -544,7 +544,7 @@ func TestRepublish_AccessRights(t *testing.T) {
 	require.Equal(t, ua.StatusOK, republish(2))
 	require.Equal(t, []ua.StatusCode{ua.StatusOK}, svc.ackPublishAcknowledgements(f.sub.Session,
 		[]*ua.SubscriptionAcknowledgement{{SubscriptionID: f.sub.ID, SequenceNumber: 2}}))
-	require.Empty(t, f.sub.sentItems)
+	require.False(t, f.sub.retransmittable(2))
 }
 
 // TestUnsentMessage_AccessRights: a message whose connection was gone is not

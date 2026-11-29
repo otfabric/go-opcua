@@ -275,8 +275,9 @@ behaviour you may notice, and the deviations of peers are in
   outlive the session for the revised lifetime and another session takes
   them over with TransferSubscriptions, but a restart of the server loses
   them (OPC 10000-4 §6.8 lets a Server store them; this one does not). The
-  retransmission queue for Republish keeps the last 10 NotificationMessages,
-  as for every subscription. Limits: `server.DurableSubscriptions` (24 hours
+  retransmission queue for Republish is that of the session, as for every
+  subscription: the last 200 NotificationMessages of its subscriptions, or
+  twice its Publish requests (OPC 10000-4 §5.14.1.1). Limits: `server.DurableSubscriptions` (24 hours
   and 10000 values by default).
 - RequestServerStateChange (`server`, OPC 10000-5 §9.4) changes the
   ServerStatus only: the application's `server.ServerStateChangeFunc` decides

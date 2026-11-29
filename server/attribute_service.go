@@ -278,6 +278,7 @@ func (s *AttributeService) HistoryRead(ctx context.Context, sc *uasc.SecureChann
 				if err != nil {
 					result = &ua.HistoryReadResult{StatusCode: ua.StatusBadInternalError}
 				}
+				result = returnTimestamps(historian, result, req.TimestampsToReturn, processedDetails(details) == nil)
 			}
 		})
 		if result == nil {

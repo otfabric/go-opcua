@@ -408,11 +408,15 @@ func TestValuesAt(t *testing.T) {
 	cfg := DefaultConfig()
 	got := ValuesAt(values, []time.Time{at(5), at(10), at(30), at(-1)}, cfg, false)
 	require.Equal(t, 5.0, got[0].Value.Value(), "over the Bad value")
-	require.Equal(t, ua.StatusUncertainDataSubNormal|ua.StatusCodeHistorianInterpolated, got[0].Status)
+	require.Equal(t, ua.StatusUncertainDataSubNormal|ua.StatusCodeInfoTypeDataValue|ua.StatusCodeHistorianInterpolated, got[0].Status)
 	require.Same(t, values[1], got[1], "a Bad raw value is the value at its time")
 	require.Same(t, values[4], got[2], "the most recent one of the time")
 	require.Equal(t, ua.StatusBadNoData, got[3].Status)
 	require.Nil(t, got[3].Value)
+	for _, i := range []int{0, 3} {
+		require.Equal(t, got[i].SourceTimestamp, got[i].ServerTimestamp, "Part 11 §4.5")
+		require.NotZero(t, got[i].EncodingMask&ua.DataValueServerTimestamp)
+	}
 
 	got = ValuesAt(values, []time.Time{at(5), at(15), at(25)}, cfg, true)
 	require.Equal(t, 0.0, got[0].Value.Value(), "the value before: the one after is Bad")
@@ -422,7 +426,7 @@ func TestValuesAt(t *testing.T) {
 	text := []*ua.DataValue{raw(0, "a", ua.StatusOK), raw(10, "b", ua.StatusOK)}
 	got = ValuesAt(text, []time.Time{at(5)}, cfg, false)
 	require.Equal(t, "a", got[0].Value.Value(), "holds until the next one")
-	require.Equal(t, ua.StatusOK|ua.StatusCodeHistorianInterpolated, got[0].Status)
+	require.Equal(t, ua.StatusOK|ua.StatusCodeInfoTypeDataValue|ua.StatusCodeHistorianInterpolated, got[0].Status)
 
 	require.Equal(t, ua.StatusBadNoData, ValuesAt(nil, []time.Time{at(0)}, cfg, false)[0].Status)
 }

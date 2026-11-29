@@ -117,6 +117,7 @@ func (s *SubscriptionService) finishDelete(id uint32, sub *Subscription) {
 			sub.running = false
 			close(sub.shutdown)
 		}
+		sub.forgetSentLocked()
 		sub.Mu.Unlock()
 	}
 
@@ -707,7 +708,7 @@ func (s *SubscriptionService) transfer(req *ua.TransferSubscriptionsRequest, req
 
 		// Reassign the subscription to the requesting session and channel.
 		sub.Mu.Lock()
-		sub.Session = requester
+		sub.moveLocked(requester)
 		sub.Channel = sc
 		sub.Mu.Unlock()
 
@@ -886,11 +887,10 @@ type Subscription struct {
 	EventNotifyChannel chan *ua.EventFieldList
 	ModifyChannel      chan *ua.ModifySubscriptionRequest
 
-	// sentMessages stores the last N notification messages for retransmission via Republish.
-	sentMessages map[uint32]*ua.NotificationMessage
-	// sentItems has, by sequence number, what of these messages needs access
-	// rights when the message is sent again (monitored_item_access.go).
-	sentItems map[uint32][]sentItem
+	// loose is the retransmission queue of a subscription without a session
+	// (retransmission.go); deleted is set once the subscription is deleted.
+	loose   retransmissionQueue
+	deleted bool
 
 	// the running flag and shutdown channel are used to signal the background task that it should stop.
 	// multiple places can kill the subscription so make sure you check the running flag using the mutex
@@ -959,8 +959,6 @@ func NewSubscription() *Subscription {
 		NotifyChannel:      make(chan *ua.MonitoredItemNotification, 100),
 		EventNotifyChannel: make(chan *ua.EventFieldList, 100),
 		ModifyChannel:      make(chan *ua.ModifySubscriptionRequest, 2),
-		sentMessages:       make(map[uint32]*ua.NotificationMessage),
-		sentItems:          make(map[uint32][]sentItem),
 		shutdown:           make(chan struct{}),
 	}
 }
@@ -1015,61 +1013,13 @@ func (s *SubscriptionService) ackPublishAcknowledgements(sess *session, acks []*
 			results[i] = ua.StatusBadSubscriptionIDInvalid
 			continue
 		}
-		sub.Mu.Lock()
-		if _, exists := sub.sentMessages[ack.SequenceNumber]; exists {
-			sub.dropSentLocked(ack.SequenceNumber)
+		if sub.dropSentMessage(ack.SequenceNumber) {
 			results[i] = ua.StatusOK
 		} else {
 			results[i] = ua.StatusBadSequenceNumberUnknown
 		}
-		sub.Mu.Unlock()
 	}
 	return results
-}
-
-// maxRetransmissionQueueSize is the maximum number of notification messages kept for Republish.
-const maxRetransmissionQueueSize = 10
-
-// storeSentMessage saves a notification message for potential retransmission.
-// It caps the queue at maxRetransmissionQueueSize by evicting the oldest entry.
-// sent is what of the message needs access rights when it is sent again.
-func (s *Subscription) storeSentMessage(msg *ua.NotificationMessage, sent []sentItem) {
-	s.Mu.Lock()
-	defer s.Mu.Unlock()
-	s.sentMessages[msg.SequenceNumber] = msg
-	if len(sent) > 0 {
-		s.sentItems[msg.SequenceNumber] = sent
-	}
-	if len(s.sentMessages) > maxRetransmissionQueueSize {
-		// evict oldest (lowest sequence number)
-		var oldest uint32
-		for seq := range s.sentMessages {
-			if oldest == 0 || seq < oldest {
-				oldest = seq
-			}
-		}
-		s.dropSentLocked(oldest)
-	}
-}
-
-// retransmittable reports whether the message with sequence number seq is
-// still in the retransmission queue.
-func (s *Subscription) retransmittable(seq uint32) bool {
-	s.Mu.Lock()
-	defer s.Mu.Unlock()
-	_, ok := s.sentMessages[seq]
-	return ok
-}
-
-// availableSequenceNumbers returns the sequence numbers available for retransmission.
-func (s *Subscription) availableSequenceNumbers() []uint32 {
-	s.Mu.Lock()
-	defer s.Mu.Unlock()
-	nums := make([]uint32, 0, len(s.sentMessages))
-	for seq := range s.sentMessages {
-		nums = append(nums, seq)
-	}
-	return nums
 }
 
 func (s *Subscription) Start() {

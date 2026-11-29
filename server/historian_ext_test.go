@@ -63,7 +63,7 @@ func TestHistorian_UpdateDataSemantics(t *testing.T) {
 		Value:           ua.MustVariant(float64(4)),
 		SourceTimestamp: base.Add(3 * time.Second),
 	}})
-	if upd.OperationResults[0] != ua.StatusOK || upd.OperationResults[1] != ua.StatusOK {
+	if upd.OperationResults[0] != ua.StatusGoodEntryReplaced || upd.OperationResults[1] != ua.StatusGoodEntryInserted {
 		t.Fatalf("update results: %v", upd.OperationResults)
 	}
 }

@@ -27,8 +27,8 @@ type Historian struct {
 	// continuations stores active continuation points.
 	continuations map[string]*historyContinuation
 
-	// modifications records HistoryUpdate changes for ReadModified; modSeq
-	// orders them.
+	// modifications records HistoryUpdate changes for ReadModified, as many
+	// per node as its samples; modSeq orders them.
 	modifications map[string][]historyModification
 	modSeq        uint64
 
@@ -101,6 +101,7 @@ func (h *Historian) EnableNode(nodeID *ua.NodeID, maxSamples int) {
 		maxSize: maxSamples,
 	}
 	delete(h.annotations, nodeID.String())
+	delete(h.modifications, nodeID.String())
 }
 
 // RecordValue stores a historical sample for a node. If the node is not

@@ -31,8 +31,8 @@ import (
 //
 // "For cases where there are multiple values for a given timestamp ... the
 // Server shall return the most recent value", with the Extra Data bit. A
-// sample with an Annotation at its SourceTimestamp has that bit too (Part 4
-// §7.38.1, Table 177): Part 11 §5.1.2 has a client find the times of the
+// sample with a modification (§3.1.7) or an Annotation at its SourceTimestamp
+// has that bit too (Part 4 §7.38.1, Table 177): Part 11 §5.1.2 has a client find the times of the
 // Annotations of a node in the values of a raw read of the node that carry
 // the ExtraData flag.
 func (h *Historian) ReadRaw(nodeID *ua.NodeID, startTime, endTime time.Time, numValues uint32, returnBounds bool, continuationPoint []byte) (*ua.HistoryReadResult, error) {
@@ -91,9 +91,13 @@ func (h *Historian) readRaw(nodeID *ua.NodeID, annotations bool, startTime, endT
 		}
 		cp = h.storeContinuationLocked(&next)
 	}
+	var extra map[int64]bool
+	if !annotations {
+		extra = h.extraTimes(cont.nodeKey)
+	}
 	values := make([]*ua.DataValue, len(out))
 	for i, dv := range out {
-		values[i] = h.withExtraData(cont.nodeKey, annotations, dv)
+		values[i] = withExtraData(extra, dv)
 	}
 	res := &ua.HistoryReadResult{
 		StatusCode:        ua.StatusOK,
@@ -275,12 +279,18 @@ func (h *Historian) ReadModified(nodeID *ua.NodeID, startTime, endTime time.Time
 }
 
 // addModificationLocked records a modification of a sample of node key for
-// ReadModified. Caller holds h.mu.
+// ReadModified. As many modifications as samples are kept, the most recent
+// ones: "It is Server dependent whether multiple modifications are kept"
+// (Part 11 §6.5.3.3). Caller holds h.mu.
 func (h *Historian) addModificationLocked(key string, value *ua.DataValue, typ ua.HistoryUpdateType) {
 	h.modSeq++
-	h.modifications[key] = append(h.modifications[key], historyModification{
+	mods := append(h.modifications[key], historyModification{
 		seq: h.modSeq, value: cloneDataValue(value), modificationTime: time.Now().UTC(), updateType: typ,
 	})
+	if n := len(mods) - h.stores[key].maxSize; n > 0 {
+		mods = slices.Delete(mods, 0, n)
+	}
+	h.modifications[key] = mods
 }
 
 // ReadAtTime implements [AtTimeHistoryReader]: for each time the sample at

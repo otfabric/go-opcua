@@ -3,7 +3,6 @@
 package server
 
 import (
-	"sort"
 	"time"
 
 	"github.com/otfabric/go-opcua/ua"
@@ -25,7 +24,8 @@ var _ AnnotationHistoryProvider = (*Historian)(nil)
 // A full history drops its oldest Annotation for a new one; an Annotation
 // older than all of a full history cannot be stored, Bad_OutOfRange. A
 // value without a SourceTimestamp, or without an Annotation but for
-// Remove, is Bad_InvalidArgument. A node that is not enabled is
+// Remove, is Bad_InvalidArgument. The ServerTimestamp of an Annotation is the
+// time it was received. A node that is not enabled is
 // Bad_HistoryOperationUnsupported; a PerformUpdateType that is none of the
 // four is Bad_InvalidArgument.
 func (h *Historian) UpdateAnnotations(nodeID *ua.NodeID, perform ua.PerformUpdateType, values []*ua.DataValue) *ua.HistoryUpdateResult {
@@ -67,14 +67,14 @@ func (h *Historian) UpdateAnnotations(nodeID *ua.NodeID, perform ua.PerformUpdat
 		case idx >= 0 && perform == ua.PerformUpdateTypeInsert:
 			ops[i] = ua.StatusBadEntryExists
 		case idx >= 0:
-			ah.samples[idx] = annotationValue(annotationOf(dv), dv.SourceTimestamp)
+			ah.samples[idx] = receivedValue(annotationValue(annotationOf(dv), dv.SourceTimestamp))
 			ops[i] = ua.StatusGoodEntryReplaced
 		case perform == ua.PerformUpdateTypeReplace:
 			ops[i] = ua.StatusBadNoEntryExists
 		case len(ah.samples) >= ah.maxSize && !dv.SourceTimestamp.After(ah.samples[0].SourceTimestamp):
 			ops[i] = ua.StatusBadOutOfRange
 		default:
-			ah.samples = insertSample(ah.samples, annotationValue(annotationOf(dv), dv.SourceTimestamp))
+			ah.samples = insertSample(ah.samples, receivedValue(annotationValue(annotationOf(dv), dv.SourceTimestamp)))
 			trimSamples(ah)
 			ops[i] = ua.StatusGoodEntryInserted
 		}
@@ -131,21 +131,28 @@ func (h *Historian) annotationsOfLocked(key string) []*ua.DataValue {
 	return append([]*ua.DataValue(nil), ah.samples...)
 }
 
-// withExtraData returns the sample of a raw read of node key, with the
-// Extra Data bit when an Annotation has its timestamp. Caller holds h.mu.
-func (h *Historian) withExtraData(key string, annotations bool, sample *ua.DataValue) *ua.DataValue {
-	if annotations {
-		return sample
+// extraTimes returns the times of node key with an Annotation or a
+// modification: "Whenever a Server has modified data available for an entry in
+// the historical collection it shall set the ExtraData bit in the StatusCode"
+// (Part 11 §3.1.7). Caller holds h.mu.
+func (h *Historian) extraTimes(key string) map[int64]bool {
+	out := make(map[int64]bool)
+	for _, a := range h.annotationsOfLocked(key) {
+		out[a.SourceTimestamp.UnixNano()] = true
 	}
-	ah := h.annotations[key]
-	if ah == nil {
-		return sample
+	for _, m := range h.modifications[key] {
+		out[m.value.SourceTimestamp.UnixNano()] = true
 	}
-	i := sort.Search(len(ah.samples), func(i int) bool { return !ah.samples[i].SourceTimestamp.Before(sample.SourceTimestamp) })
-	if i == len(ah.samples) || !ah.samples[i].SourceTimestamp.Equal(sample.SourceTimestamp) {
-		return sample
+	return out
+}
+
+// withExtraData returns the value of a raw read, with the Extra Data bit when
+// there is more at its time.
+func withExtraData(extra map[int64]bool, dv *ua.DataValue) *ua.DataValue {
+	if dv.Status == ua.StatusBadBoundNotFound || !extra[dv.SourceTimestamp.UnixNano()] {
+		return dv
 	}
-	c := cloneDataValue(sample)
+	c := cloneDataValue(dv)
 	setExtraData(c)
 	return c
 }
