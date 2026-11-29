@@ -35,7 +35,8 @@
 // {"Value":27,"Status":..}; OPC 10000-14 §6.2.4.2 Table 35). The values
 // use the Compact JSON encoding of OPC UA 1.05.04 (see [ua.EncodeJSON]),
 // or the Verbose encoding when the FieldEncoding2 bit of the DataSetMessage
-// content mask is set.
+// content mask is set and the FieldEncoding1 bit is not. With FieldEncoding1
+// the RawData bit is ignored (§6.3.2.3.1 Table 112).
 //
 // # Actions
 //

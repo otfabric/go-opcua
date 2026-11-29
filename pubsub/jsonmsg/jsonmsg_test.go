@@ -149,6 +149,7 @@ func TestRoundTrip(t *testing.T) {
 		ua.JSONDataSetMessageContentMaskDataSetWriterID | ua.JSONDataSetMessageContentMaskMinorVersion | ua.JSONDataSetMessageContentMaskMessageType,
 		allDSM | ua.JSONDataSetMessageContentMaskFieldEncoding2,
 		allDSM | ua.JSONDataSetMessageContentMaskFieldEncoding1,
+		allDSM | ua.JSONDataSetMessageContentMaskFieldEncoding1 | ua.JSONDataSetMessageContentMaskFieldEncoding2,
 	}
 	fieldMasks := []ua.DataSetFieldContentMask{
 		0,
@@ -263,13 +264,17 @@ func checkRoundTrip(t *testing.T, in, out *message.NetworkMessage, b []byte) {
 			require.Empty(t, om.Fields)
 			continue
 		}
-		require.Equal(t, im.FieldContentMask&(dvMask|ua.DataSetFieldContentMaskRawData), om.FieldContentMask&(dvMask|ua.DataSetFieldContentMaskRawData))
+		fm := im.FieldContentMask
+		if im.JSONMask&ua.JSONDataSetMessageContentMaskFieldEncoding1 != 0 {
+			fm &^= ua.DataSetFieldContentMaskRawData // ignored, Table 112
+		}
+		require.Equal(t, fm&(dvMask|ua.DataSetFieldContentMaskRawData), om.FieldContentMask&(dvMask|ua.DataSetFieldContentMaskRawData))
 		require.Len(t, om.Fields, len(im.Fields))
 		for j, f := range im.Fields {
 			g := om.Fields[j]
 			require.Equal(t, f.Name, g.Name)
 			require.Equal(t, f.Index, g.Index)
-			require.Equal(t, expectField(f.Value, im.FieldContentMask), g.Value, "field %s in %s", f.Name, b)
+			require.Equal(t, expectField(f.Value, fm), g.Value, "field %s in %s", f.Name, b)
 		}
 	}
 }
@@ -326,6 +331,41 @@ func TestEncodeRawData(t *testing.T) {
 		"Bool": true, "Int32": int64(-5), "Double": 3.25, "String": `hello "world"`,
 		"Ints": []int64{1, 2, 3}, "Time": "2024-05-06T07:08:09.1234567Z", "Node": "ns=2;i=70000",
 	}, got)
+}
+
+// Part 14 §6.3.2.3.1 Table 112: the RawData bit is an option of the
+// VerboseEncoding; FieldEncoding1 and FieldEncoding2 are the CompactEncoding.
+func TestFieldEncodings(t *testing.T) {
+	const fe1, fe2 = ua.JSONDataSetMessageContentMaskFieldEncoding1, ua.JSONDataSetMessageContentMaskFieldEncoding2
+	zero := &message.Field{Name: "a", Value: &ua.DataValue{EncodingMask: ua.DataValueValue, Value: ua.MustVariant(int32(0))}}
+	bad := &message.Field{Name: "c", Value: &ua.DataValue{EncodingMask: ua.DataValueStatusCode, Status: ua.StatusBadInternalError}}
+	one := &message.Field{Name: "b", Value: &ua.DataValue{EncodingMask: ua.DataValueValue, Value: ua.MustVariant(int32(1))}}
+	for name, tc := range map[string]struct {
+		mask ua.JSONDataSetMessageContentMask
+		fm   ua.DataSetFieldContentMask
+		want string
+	}{
+		"verbose":             {fe2, 0, `{"a":{"UaType":6,"Value":0},"b":{"UaType":6,"Value":1}}`},
+		"verbose RawData":     {fe2, ua.DataSetFieldContentMaskRawData, `{"a":0,"b":1}`},
+		"compact":             {fe1 | fe2, 0, `{"a":{"UaType":6,"Value":0},"b":{"UaType":6,"Value":1}}`},
+		"compact RawData":     {fe1 | fe2, ua.DataSetFieldContentMaskRawData, `{"a":{"UaType":6,"Value":0},"b":{"UaType":6,"Value":1}}`},
+		"compact DataValue":   {fe1 | fe2, ua.DataSetFieldContentMaskRawData | ua.DataSetFieldContentMaskStatusCode, `{"a":{"UaType":6,"Value":0},"b":{"UaType":6,"Value":1}}`},
+		"reversible RawData":  {fe1, ua.DataSetFieldContentMaskRawData, `{"a":{"UaType":6,"Value":0},"b":{"UaType":6,"Value":1}}`},
+		"deprecated, RawData": {0, ua.DataSetFieldContentMaskRawData, `{"a":0,"b":1}`},
+	} {
+		nm := testMessage(single, 0, tc.fm, message.DataSetMessageKeyFrame, 1)
+		nm.Messages[0].JSONMask = tc.mask
+		nm.Messages[0].Fields = []*message.Field{zero, one}
+		b, err := Encode(nm, nil)
+		require.NoError(t, err)
+		require.Equal(t, tc.want, string(b), name)
+
+		nm.Messages[0].FieldContentMask = ua.DataSetFieldContentMaskStatusCode
+		nm.Messages[0].Fields = []*message.Field{bad}
+		b, err = Encode(nm, nil)
+		require.NoError(t, err)
+		require.Equal(t, tc.mask == fe2, strings.Contains(string(b), "Symbol"), name)
+	}
 }
 
 func TestRawDataWithoutMetaData(t *testing.T) {

@@ -1086,7 +1086,13 @@ With the Variant encoding an Uncertain field is a DataValue with its status,
 a Bad one its StatusCode (Table 34).
 
 In the JSON mapping RawData is not an encoding of its own: it leaves the UaType
-out, of a Variant as of a DataValue (§6.2.4.2 Tables 32 and 35). Events are
+out, of a Variant as of a DataValue (§6.2.4.2 Tables 32 and 35). It is an option
+of the VerboseEncoding (FieldEncoding2 of the JsonDataSetMessageContentMask) and
+ignored in the CompactEncoding (FieldEncoding1 and FieldEncoding2) and the
+deprecated ReversibleFieldEncoding (FieldEncoding1), §6.3.2.3.1 Table 112.
+Without these bits, where Table 112 has the deprecated NonReversibleEncoding
+without UaType, the CompactEncoding is sent, and the UaType left out with
+RawData. Events are
 encoded as Variant when DataValue bits are set (§7.2.5.4.1). With the Variant
 encoding a Bad field is its StatusCode there too, and the status of an Uncertain
 one is not sent: the Status of the DataSetMessage is Uncertain (Table 35), and a
