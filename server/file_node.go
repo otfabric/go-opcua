@@ -106,7 +106,9 @@ func (s *Server) addFileNodes(f *FileObject, ns NameSpace, parent *Node, nodeID 
 		}
 	}
 	for _, m := range fileMethods {
-		added = append(added, s.addMethodNode(ns, obj, m, f.Method(m.Name))...)
+		nodes := s.addMethodNode(ns, obj, m, f.Method(m.Name))
+		f.RegisterFileMethod(obj.ID(), nodes[0], m.Name, nil)
+		added = append(added, nodes...)
 	}
 	f.mu.Lock()
 	f.nodes = append(f.nodes, dynamic...)
@@ -161,9 +163,9 @@ func (s *Server) ServeFile(obj *ua.NodeID, cfg FileConfig) (*FileObject, error) 
 	for _, c := range s.fileChildren(n) {
 		switch c.refType {
 		case id.HasComponent:
-			if h := f.Method(c.name); h != nil {
+			if f.Method(c.name) != nil {
 				found[c.name] = true
-				s.RegisterSerialMethod(obj, c.node.ID(), h)
+				f.RegisterFileMethod(obj, c.node.ID(), c.name, nil)
 			}
 		case id.HasProperty:
 			if v := f.Property(c.name); v != nil {

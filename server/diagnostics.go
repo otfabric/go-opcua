@@ -1096,7 +1096,7 @@ func (d *serverDiagnostics) subscriptionDiagnostics(sub *Subscription) *ua.Subsc
 		MaxLifetimeCount:           sub.RevisedLifetimeCount,
 		MaxNotificationsPerPublish: sub.MaxNotificationsPerPublish,
 		PublishingEnabled:          sub.publishingEnabled,
-		UnacknowledgedMessageCount: uint32(len(sub.sentMessages)),
+		UnacknowledgedMessageCount: uint32(len(sub.retransmissionLocked().sequenceNumbers(sub))),
 	}
 	if sub.Session != nil {
 		out.SessionID = sub.Session.ID

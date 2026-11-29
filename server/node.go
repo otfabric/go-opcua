@@ -431,12 +431,7 @@ func (n *Node) setAttribute(id ua.AttributeID, val *ua.DataValue) (*attributeCha
 			}
 		}
 
-		n.val = func() *ua.DataValue {
-			return val
-		}
-		n.appVal = false
-		n.semanticValue, n.semanticSeen = val, true
-
+		n.setValueLocked(val)
 		return change, nil
 	case ua.AttributeIDRolePermissions:
 		// "If the administrator wishes to remove overridden Permissions, an
@@ -451,6 +446,25 @@ func (n *Node) setAttribute(id ua.AttributeID, val *ua.DataValue) (*attributeCha
 		n.setAttr(id, val)
 		return change, nil
 	}
+}
+
+// setOtherValue sets the Value to one of another type (takesOtherValue).
+func (n *Node) setOtherValue(val *ua.DataValue) {
+	n.mu.Lock()
+	change := n.attributeChange(ua.AttributeIDValue, val)
+	n.setValueLocked(val)
+	n.mu.Unlock()
+	if change != nil {
+		change.report()
+	}
+}
+
+func (n *Node) setValueLocked(val *ua.DataValue) {
+	n.val = func() *ua.DataValue {
+		return val
+	}
+	n.appVal = false
+	n.semanticValue, n.semanticSeen = val, true
 }
 
 func (n *Node) BrowseName() *ua.QualifiedName {

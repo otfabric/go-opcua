@@ -772,6 +772,48 @@ func TestConnectionManagerAudit(t *testing.T) {
 	nextEvent(t, events, ua.NewNumericNodeID(0, id.AuditUpdateMethodEventType))
 }
 
+// TestConnectionManagerFileAudit: the Methods that write the
+// ConnectionManagerConfiguration, or change the sets with it, have an audit
+// event (OPC 10000-4 §6.5.9), without the content of the file.
+func TestConnectionManagerFileAudit(t *testing.T) {
+	t.Parallel()
+	f := newCMFX(t, fxserver.ConnectionManagerOptions{File: true}, server.WithAuditing(true))
+	events := watchEvents(t, f.c, ua.NewNumericNodeID(0, id.Server), "EventType", "MethodId", "Status", "InputArguments")
+	m := func(name string) *ua.NodeID { return ua.NewStringNodeID(f.ns.CM, "cm.File."+name) }
+	call := func(name string, args ...any) *ua.CallMethodResult {
+		t.Helper()
+		in := make([]*ua.Variant, len(args))
+		for i, a := range args {
+			in[i] = ua.MustVariant(a)
+		}
+		res, err := f.c.Call(context.Background(), &ua.CallMethodRequest{ObjectID: ua.NewStringNodeID(f.ns.CM, "cm.File"), MethodID: m(name), InputArguments: in})
+		require.NoError(t, err)
+		return res
+	}
+	audited := func(name string, ok bool) []*ua.Variant {
+		t.Helper()
+		ev := nextEvent(t, events, ua.NewNumericNodeID(0, id.AuditUpdateMethodEventType))
+		assert.Equal(t, m(name).String(), ev[1].Value().(*ua.NodeID).String())
+		assert.Equal(t, ok, ev[2].Value())
+		in, _ := ev[3].Value().([]*ua.Variant)
+		return in
+	}
+	// A reader has no event: the next one is that of the writer.
+	h := call("Open", uint8(0x01)).OutputArguments[0].Value().(uint32)
+	require.Equal(t, ua.StatusOK, call("Read", h, int32(8)).StatusCode)
+	require.Equal(t, ua.StatusOK, call("Close", h).StatusCode)
+	h = call("Open", uint8(0x06)).OutputArguments[0].Value().(uint32)
+	audited("Open", true)
+	require.Equal(t, ua.StatusOK, call("Write", h, []byte("content")).StatusCode)
+	if in := audited("Write", true); assert.Len(t, in, 2) {
+		assert.Nil(t, in[1].Value())
+	}
+	require.NotEqual(t, ua.StatusOK, call("CloseAndUpdate", h, true, []uint32{}).StatusCode)
+	audited("CloseAndUpdate", false)
+	require.Equal(t, ua.StatusBadArgumentsMissing, call("CloseAndUpdate").StatusCode)
+	audited("CloseAndUpdate", false)
+}
+
 // TestEnableConnectionManagerErrors: the model and the Manager are needed.
 func TestEnableConnectionManagerErrors(t *testing.T) {
 	t.Parallel()

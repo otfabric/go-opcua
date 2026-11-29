@@ -13,7 +13,8 @@ import (
 // session of the Method call in ctx, with the checks the Write service
 // makes for that session (Part 4 §5.11.4): the AccessController
 // (CheckWrite), the AccessRestrictions of the node, and the CurrentWrite
-// bit of AccessLevel and UserAccessLevel (Part 3 §5.6.2). A ValueWriter of
+// bit of AccessLevel and UserAccessLevel (Part 3 §5.6.2), and the type of the
+// value (Bad_TypeMismatch). A ValueWriter of
 // the node takes the value as with Write. It lets a Method of a companion
 // specification write what its caller asks for, such as the
 // ConfigurationData of EstablishConnections (OPC 10000-81 §6.2.4.3.7),
@@ -36,6 +37,10 @@ func (s *Server) WriteValue(ctx context.Context, nodeID *ua.NodeID, value *ua.Va
 	}
 	if st := node.AccessStatus(ua.AccessLevelTypeCurrentWrite); st != ua.StatusOK {
 		return st
+	}
+	value, ok := s.writableValue(node, value)
+	if !ok {
+		return ua.StatusBadTypeMismatch
 	}
 	dv := &ua.DataValue{EncodingMask: ua.DataValueValue, Value: value}
 	if w := node.ValueWriter(); w != nil {

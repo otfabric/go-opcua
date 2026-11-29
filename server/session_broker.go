@@ -75,6 +75,10 @@ type session struct {
 	// writes orders the Writes of the session that a ValueWriter takes.
 	writes writeQueue
 
+	// retransmission holds the NotificationMessages sent to the session
+	// (retransmission.go).
+	retransmission retransmissionQueue
+
 	// statusChanges holds the StatusChangeNotifications of subscriptions that
 	// ended while no Publish request was available to announce it. They are
 	// delivered with the next Publish request of the session.
@@ -315,6 +319,7 @@ func (sb *sessionBroker) newSessionWithin(limit int, channelOpen func(id uint32)
 		AuthTokenID:     newAuthenticationToken(),
 		PublishRequests: make(chan PubReq, max(sb.publishQueue, minPublishQueue)),
 	}
+	s.retransmission.publishRequests = cap(s.PublishRequests)
 	s.pub.s = s
 	s.diag.created = time.Now()
 	s.obs.info.Created = s.diag.created

@@ -238,11 +238,13 @@ func TestHistorian_ReadModified_Pages(t *testing.T) {
 		perform ua.PerformUpdateType
 		sec     int
 		v       float64
+		want    ua.StatusCode
 	}{
-		{ua.PerformUpdateTypeInsert, 1, 10}, {ua.PerformUpdateTypeReplace, 1, 11}, {ua.PerformUpdateTypeUpdate, 1, 12},
-		{ua.PerformUpdateTypeInsert, 0, 1}, {ua.PerformUpdateTypeUpdate, 2, 20},
+		{ua.PerformUpdateTypeInsert, 1, 10, ua.StatusOK}, {ua.PerformUpdateTypeReplace, 1, 11, ua.StatusOK},
+		{ua.PerformUpdateTypeUpdate, 1, 12, ua.StatusGoodEntryReplaced},
+		{ua.PerformUpdateTypeInsert, 0, 1, ua.StatusOK}, {ua.PerformUpdateTypeUpdate, 2, 20, ua.StatusGoodEntryInserted},
 	} {
-		require.Equal(t, []ua.StatusCode{ua.StatusOK}, h.UpdateData(n, u.perform, value(u.sec, u.v)).OperationResults)
+		require.Equal(t, []ua.StatusCode{u.want}, h.UpdateData(n, u.perform, value(u.sec, u.v)).OperationResults)
 	}
 	read := func(start, end time.Time, num uint32) (vals []float64, types []ua.HistoryUpdateType, pages int) {
 		t.Helper()
@@ -310,7 +312,7 @@ func TestHistorian_ReadAtTime(t *testing.T) {
 		}
 		return dvs
 	}
-	const interpolated = ua.StatusCodeHistorianInterpolated
+	const interpolated = ua.StatusCodeInfoTypeDataValue | ua.StatusCodeHistorianInterpolated
 	dvs := read(false)
 	require.Equal(t, 1.5, dvs[0].Value.Value())
 	require.Equal(t, interpolated, dvs[0].Status&interpolated)

@@ -90,6 +90,29 @@ func (s *Server) refuseCall(ctx context.Context, m *ua.CallMethodRequest, res *u
 	return res
 }
 
+// auditCallFault reports the audit event of a Call request that the server
+// refused as a whole with st, which is a failed invocation of each of its
+// Methods (Part 4 §6.5.9). There is one event for the request, as for a Write
+// (library interpretation: a client without a Session gets no more of them
+// than it sends requests), without the arguments. Its SourceNode is "the
+// Object that the Method resides on" (Part 5 §6.4.27) for a request with one
+// Method, else the Server object, with a null MethodId.
+func (s *Server) auditCallFault(sess *session, r *ua.CallRequest, st ua.StatusCode) {
+	if len(r.MethodsToCall) == 0 || !s.auditing.Load() {
+		return // no Method was invoked
+	}
+	var object, method *ua.NodeID
+	if m := r.MethodsToCall[0]; len(r.MethodsToCall) == 1 && m != nil {
+		object, method = m.ObjectID, m.MethodID
+	}
+	ev := s.changeAuditEvent(id.AuditUpdateMethodEventType, sourceCall, object, "Call"+failure(st), false, sess, r.RequestHeader)
+	ev.Fields["MethodId"] = ua.MustVariant(method)
+	ev.Fields["StatusCodeId"] = ua.MustVariant(st)
+	ev.Fields["InputArguments"] = ua.MustVariant([]*ua.Variant{})
+	ev.Fields["OutputArguments"] = ua.MustVariant([]*ua.Variant{})
+	s.emitAudit(ev)
+}
+
 // withoutArguments returns a null value for each of args.
 func withoutArguments(args []*ua.Variant) []*ua.Variant {
 	out := make([]*ua.Variant, len(args))

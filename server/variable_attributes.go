@@ -168,6 +168,9 @@ func (s *Server) refusesSubtype(n *Node, v *ua.Variant) bool {
 func (s *Server) structureDataType(eo *ua.ExtensionObject) *ua.NodeID {
 	if eo != nil && eo.TypeID != nil {
 		if enc := s.Node(eo.TypeID.NodeID); enc != nil {
+			if enc.NodeClass() == ua.NodeClassDataType {
+				return enc.ID() // as the JSON encoding has it (Part 6 §5.4.2.16)
+			}
 			for _, r := range enc.refsSnapshot() {
 				if r != nil && !r.IsForward && r.ReferenceTypeID != nil && r.ReferenceTypeID.Namespace() == 0 &&
 					r.ReferenceTypeID.IntID() == id.HasEncoding && r.NodeID != nil {

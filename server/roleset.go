@@ -406,8 +406,8 @@ func (rs *RoleSet) bindRole(r *managedRole, n *Node) {
 			p.SetValueFunc(v)
 			if w := rs.propertyWriter(r, name); w != nil {
 				p.SetValueWriter(w)
-				// The NodeSet has no UserAccessLevel for these Properties,
-				// which makes it CurrentRead. The writer checks the user
+				// The import of namespace 0 makes these Properties CurrentRead
+				// (importedUserAccessLevel). The writer checks the user
 				// (§4.4.1), so UserAccessLevel is the AccessLevel.
 				p.mu.Lock()
 				p.setAttr(ua.AttributeIDUserAccessLevel, DataValueFromValue(byte(ua.AccessLevelTypeCurrentRead|ua.AccessLevelTypeCurrentWrite)))

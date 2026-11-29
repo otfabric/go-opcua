@@ -353,6 +353,19 @@ func TestPushAudit_TrustList(t *testing.T) {
 	_, sc = tlCall(t, s, ctx, mClose, out[0].Value())
 	require.Equal(t, ua.StatusOK, sc)
 	require.Empty(t, audits(id.TrustListUpdateRequestedAuditEventType))
+	// Those that write the file are Part 4 §6.5.9: the Open and the Write of
+	// writeTrustList, not the Open and the Close of a reader.
+	var written []uint32
+	for _, ev := range audits(id.AuditUpdateMethodEventType) {
+		if n := fieldOf(ev, "MethodId").(*ua.NodeID).IntID(); n != mApply {
+			written = append(written, n)
+		}
+		for _, v := range fieldOf(ev, "InputArguments").([]*ua.Variant) {
+			_, content := v.Value().([]byte)
+			require.False(t, content, "the content of the file")
+		}
+	}
+	require.Equal(t, []uint32{mOpen, mWrite}, written)
 
 	require.Empty(t, audits(id.TrustListUpdatedAuditEventType))
 	trustIn(t, s, ctx, groupUserToken, p.StrangerCert)
@@ -499,6 +512,7 @@ func TestServeTrustList_Audit(t *testing.T) {
 	_, sc = writeTrustList(t, s, ctx, encodeTL(t, emptyTrustListData()))
 	require.Equal(t, ua.StatusOK, sc)
 	requested("CloseAndUpdate", sc)
+	require.Len(t, audits(id.AuditUpdateMethodEventType), 2, "the Open and the Write")
 	_, sc = tlCall(t, s, context.Background(), mAdd, p.StrangerCert, true)
 	require.Equal(t, ua.StatusBadUserAccessDenied, sc)
 	requested("AddCertificate", sc)

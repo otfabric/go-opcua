@@ -194,23 +194,24 @@ func TestChangeNotification_HighThroughput(t *testing.T) {
 // queue handles rapid sequence number overflow correctly.
 func TestSubscription_RetransmissionQueueOverflow(t *testing.T) {
 	sub := NewSubscription()
+	size := sub.loose.size()
 
 	// Store messages beyond the limit.
-	for i := uint32(1); i <= uint32(maxRetransmissionQueueSize*3); i++ {
+	for i := uint32(1); i <= uint32(size*3); i++ {
 		sub.storeSentMessage(&ua.NotificationMessage{SequenceNumber: i}, nil)
 	}
 
-	// Only the most recent maxRetransmissionQueueSize should remain.
+	// Only the most recent messages should remain.
 	nums := sub.availableSequenceNumbers()
-	assert.Len(t, nums, maxRetransmissionQueueSize)
+	assert.Len(t, nums, size)
 
 	// The oldest should have been evicted.
-	for i := uint32(1); i <= uint32(maxRetransmissionQueueSize*2); i++ {
+	for i := uint32(1); i <= uint32(size*2); i++ {
 		assert.Nil(t, sub.resendable(i), "message %d should have been evicted", i)
 	}
 
 	// The newest should still be available.
-	newest := uint32(maxRetransmissionQueueSize * 3)
+	newest := uint32(size * 3)
 	assert.NotNil(t, sub.resendable(newest))
 }
 

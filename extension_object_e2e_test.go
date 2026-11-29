@@ -43,6 +43,8 @@ func TestExtensionObjectRoundTrip_Server(t *testing.T) {
 		want = append(want, w...)
 	}
 	node := ns.AddNewVariableStringNode("v", []*ua.ExtensionObject{ua.NewExtensionObject(&ua.Range{})})
+	// Its values are of any structure.
+	require.NoError(t, node.SetAttribute(ua.AttributeIDDataType, server.DataValueFromValue(ua.NewNumericNodeID(0, id.Structure))))
 	objects.AddRef(node, id.HasComponent, true)
 	method := ua.NewNumericNodeID(ns.ID(), 5000)
 	m := ns.AddNode(server.NewNode(method, map[ua.AttributeID]*ua.DataValue{

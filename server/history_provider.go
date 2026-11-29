@@ -9,13 +9,27 @@ import (
 )
 
 // HistoryProvider is the baseline server-facing HistoryRead surface (raw).
+//
+// A value should have both its SourceTimestamp and its ServerTimestamp: the
+// server returns those the TimestampsToReturn of the request names, and
+// Bad_TimestampNotSupported for a stored value whose ServerTimestamp the
+// client asked for and the provider does not have (Part 11 §4.5). A value
+// that is not stored (Interpolated or Calculated, Bad_NoData,
+// Bad_BoundNotFound) needs its SourceTimestamp only. The server does not
+// change the values it is given.
+//
 // Optional capabilities are discovered via type assertion on the same value.
 type HistoryProvider interface {
 	ReadRaw(nodeID *ua.NodeID, startTime, endTime time.Time, numValues uint32, returnBounds bool, continuationPoint []byte) (*ua.HistoryReadResult, error)
 	ReleaseContinuation(continuationPoint []byte)
 }
 
-// HistoryDataUpdater optionally supports HistoryUpdate UpdateDataDetails.
+// HistoryDataUpdater optionally supports HistoryUpdate UpdateDataDetails with
+// one OperationResult per value: Bad_EntryExists of an Insert and
+// Bad_NoEntryExists of a Replace, and "it should use Good_EntryInserted or
+// Good_EntryReplaced" of an Update (Part 11 §6.9.2.2 to §6.9.2.4); a time the
+// history cannot store is Bad_OutOfRange. The values are what the client
+// sent: one without a ServerTimestamp should get the time it was received.
 type HistoryDataUpdater interface {
 	UpdateData(nodeID *ua.NodeID, perform ua.PerformUpdateType, values []*ua.DataValue) *ua.HistoryUpdateResult
 }

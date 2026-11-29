@@ -460,6 +460,10 @@ func (as *NodeNameSpace) SetAttribute(id *ua.NodeID, attr ua.AttributeID, val *u
 	}
 
 	err := n.SetAttribute(attr, val)
+	if attr == ua.AttributeIDValue && err == error(ua.StatusBadTypeMismatch) && n.takesOtherValue(val.Value) {
+		n.setOtherValue(val)
+		err = nil
+	}
 	if err != nil {
 		// Propagate StatusCode errors (e.g. BadTypeMismatch) so clients see
 		// the Part 4 status rather than a collapsed BadAttributeIDInvalid.

@@ -223,7 +223,10 @@ func (r Request) CalculateIntervalsWithAnnotations(raw, annotations []*ua.DataVa
 // be Raw. If the value is Interpolated from the surrounding values, then the
 // Server will set the StatusCode InfoBits to be Interpolated" (Part 11
 // §6.5.5.2). A value that is not a number holds until the next one. A time
-// without a bounding value is Bad_NoData.
+// without a bounding value is Bad_NoData. The SourceTimestamp and the
+// ServerTimestamp of a value that is not a raw one are the time: a reference
+// to timestamps "will represent either ServerTimestamp or SourceTimestamp as
+// dictated by the type requested" (Part 11 §4.5).
 func ValuesAt(raw []*ua.DataValue, times []time.Time, cfg Config, useSimpleBounds bool) []*ua.DataValue {
 	s := newSeries(raw, cfg)
 	out := make([]*ua.DataValue, len(times))
@@ -237,6 +240,13 @@ func ValuesAt(raw []*ua.DataValue, times []time.Time, cfg Config, useSimpleBound
 			b = s.simple(t)
 		}
 		out[i] = result(t, b.value(), b.st)
+		out[i].ServerTimestamp = t
+		out[i].EncodingMask |= ua.DataValueServerTimestamp
+		if out[i].Status&ua.StatusCodeHistorianBits != 0 {
+			// With another InfoType "the info bits are not used and shall be
+			// set to zero" (Part 4 §7.38.1, Table 176).
+			out[i].Status |= ua.StatusCodeInfoTypeDataValue
+		}
 	}
 	return out
 }

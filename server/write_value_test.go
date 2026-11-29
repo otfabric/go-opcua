@@ -37,6 +37,8 @@ func TestWriteValue(t *testing.T) {
 
 	require.Equal(t, ua.StatusOK, write(rw.ID(), 2.0))
 	require.Equal(t, 2.0, rw.Value().Value.Value())
+	require.Equal(t, ua.StatusBadTypeMismatch, write(rw.ID(), "2"))
+	require.Equal(t, 2.0, rw.Value().Value.Value())
 	require.Equal(t, ua.StatusBadNotWritable, write(ro.ID(), 2.0))
 	require.Equal(t, ua.StatusBadNodeIDUnknown, write(ua.NewStringNodeID(ns.ID(), "nosuch"), 2.0))
 	require.Equal(t, ua.StatusBadNodeIDUnknown, write(ua.NewStringNodeID(99, "nosuch"), 2.0))

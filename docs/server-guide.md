@@ -25,6 +25,19 @@
 | **Server Object Methods** (Part 5 §9) | GetMonitoredItems, ResendData, SetSubscriptionDurable, RequestServerStateChange | Implemented; durable subscriptions in memory only, the state change through `WithServerStateChange`; see [Methods of the Server Object](#methods-of-the-server-object) |
 | **Query** | QueryFirst, QueryNext | Opt-in with `WithQuery(true)` (`BadServiceUnsupported` otherwise); results honour the access controller and AccessRestrictions |
 
+A Write of a Value whose type is not the DataType of the Variable or a subtype
+is `Bad_TypeMismatch` (Part 4 §5.11.4.2): the built-in type of a simple DataType,
+Int32 for an Enumeration, the built-in types below an abstract DataType, and the
+structures (by the encodings in the address space) of a structured one; every
+type for BaseDataType. A ByteString is taken for an array of Byte. The ValueRank
+decides whether a value may have another shape than the current one. A value of
+the type of the current one is taken for a Variable whose DataType the address
+space does not have, or that has none of its own: a `NewVariableNode` with a value
+function has the DataType of its value, and so has a key of a `MapNamespace`, which
+takes any type. The check comes before a `ValueWriter`, and applies to
+`Server.WriteValue`; `Node.SetAttribute` is the server's own and takes values of
+the type of the current one.
+
 Every service checks the number of operations of a request against the
 OperationLimits of the server (`WithOperationLimits`, default 32 each, a zero
 field is no limit) and fails a larger request with `BadTooManyOperations`. A request without operations is `BadNothingToDo`.
@@ -254,8 +267,23 @@ invocations" (Part 4 §6.5.9). No event has a secret: the PrivateKey of
 UpdateCertificate, the password of StartNewKeyPairRequest, the keys of
 SetSecurityKeys and a PubSub argument with a property whose name contains
 "password" or "secret" are null, and so are all the arguments of a refused
-call in which one of the first three may be anywhere. CreateSigningRequest and
-the FileType Methods (Open, Read, Write, Close) report none.
+call in which one of the first three may be anywhere. CreateSigningRequest
+reports none.
+
+The FileType Methods that write a file (`AddFile`, `ServeFile`, a
+FileDirectory, a TrustList, the PubSubConfiguration, the
+ConnectionManagerConfiguration of `uafx/fxserver`) report an
+AuditUpdateMethodEventType event: Open for writing, Write, and Close of a
+handle that is not the caller's for reading. The InputArguments have the Mode
+or the FileHandle and null for the others: no event has the content of a file.
+A FileObject of `Server.NewFile` reports them for the Methods registered with
+`FileObject.RegisterFileMethod`.
+
+A Call request the server refuses as a whole (no session, more Methods than
+MaxNodesPerMethodCall, a handler that panics) reports one
+AuditUpdateMethodEventType event with Status false and without arguments. Its
+SourceNode and MethodId are the Object and the Method of a request with one
+Method; for several they are the Server object and null.
 
 MethodId and the Message name the method. A change the application or the
 server makes without a call (`Condition.Enable`, an acknowledgement by
@@ -400,7 +428,7 @@ application that changes a default documents its own value.
 | Subscriptions | 1024 in all, 64 per Session | `WithMaxSubscriptions`, `WithMaxSubscriptionsPerSession` | MaxSubscriptions, MaxSubscriptionsPerSession |
 | Publish requests | max(100, MaxSubscriptionsPerSession + 1) queued per Session; the oldest is answered `Bad_TooManyPublishRequests` | follows `WithMaxSubscriptionsPerSession` | |
 | MonitoredItems | 100000 in all, 20000 per Session, 10000 per Subscription | `WithMaxMonitoredItems`, `WithMaxMonitoredItemsPerSession`, `WithMaxMonitoredItemsPerSubscription` | MaxMonitoredItems, MaxMonitoredItemsPerSubscription |
-| Retransmission queue | 10 NotificationMessages per Subscription | | |
+| Retransmission queue | 2 × the Publish requests per Session, at least 200 NotificationMessages, shared by the Subscriptions of the Session; the oldest sent is dropped | follows `WithMaxSubscriptionsPerSession` | |
 | Queue of a sampled (data) MonitoredItem | 100; up to 10000 in a durable Subscription | `WithDurableSubscriptions` | MaxMonitoredItemsQueueSize (the larger) |
 | Queue of an event MonitoredItem | 1000 for QueueSize 0, at most 10000 | | |
 | Operations per call | 32 per service | `WithOperationLimits` | OperationLimits |
@@ -1123,15 +1151,20 @@ The importer handles:
 - Node attributes (BrowseName, DisplayName, Description, etc.)
 - For variables: the `<Value>` (decoded with `ua.DecodeXML`, see
   [JSON and XML Data Encodings](encodings.md)), `DataType` (NodeId or alias),
-  `ValueRank`, `ArrayDimensions`, `AccessLevel` and `UserAccessLevel`
+  `ValueRank`, `ArrayDimensions` and `AccessLevel`
 - Aliases
 - For DataTypes: the `DataTypeDefinition` Attribute (see below)
 
 `DataType` and `ValueRank` get the defaults of the NodeSet schema
-(`BaseDataType`, scalar) when the attribute is absent, and so do
-`AccessLevel` and `UserAccessLevel`: `CurrentRead` (UANodeSet.xsd default
-`1`, Part 3 §5.6.2). A variable is writable by clients only where the
-NodeSet says so (`AccessLevel="3"`). Server code still updates the value
+(`BaseDataType`, scalar) when the attribute is absent, and so does
+`AccessLevel`: `CurrentRead` (UANodeSet.xsd default `1`, Part 3 §5.6.2). A
+variable is writable by clients only where the NodeSet says so
+(`AccessLevel="3"`). The `UserAccessLevel`, `UserWriteMask` and
+`UserExecutable` of a NodeSet are "Not used" (Part 6 Annex F): the
+Attributes are the AccessLevel, the WriteMask and the Executable of the
+node, and `RolePermissions` or the AccessController say which user may do
+what. The Variables of namespace 0, and the ApplicationsExclude and
+EndpointsExclude of the roles of other models, stay `CurrentRead`. Server code still updates the value
 of a read-only variable with `Node.SetAttribute`, which does not apply the
 AccessLevel (see below). A `<Value>` that cannot be decoded - or
 whose structure type is not registered - is logged and skipped; it does not
@@ -1561,13 +1594,23 @@ below), plus UpdateData and raw/at-time deletes. Continuation points belong to a
 
 | Read | `*Historian` (Part 11) |
 |---|---|
-| Raw (§6.5.3.2) | The time domain needs two of startTime, endTime and numValuesPerNode (`Bad_HistoryOperationInvalid` otherwise). endTime before startTime, or endTime and a count alone, read backwards; equal times read the value of that time. At most numValuesPerNode values, with a continuation point when there are more; `returnBounds` returns the Bounding Values of §4.6 (Table 1), `Bad_BoundNotFound` for one that is not found. The most recent value of a timestamp, with the ExtraData bit when it hides others. `Good_NoData` without values |
-| Modified (§6.5.3.3) | The same time domain and continuation points, ordered by SourceTimestamp; the value of an INSERT is the new one, of the others the one that was changed. `returnBounds` is `Bad_InvalidArgument` |
+| Raw (§6.5.3.2) | The time domain needs two of startTime, endTime and numValuesPerNode (`Bad_HistoryOperationInvalid` otherwise). endTime before startTime, or endTime and a count alone, read backwards; equal times read the value of that time. At most numValuesPerNode values, with a continuation point when there are more; `returnBounds` returns the Bounding Values of §4.6 (Table 1), `Bad_BoundNotFound` for one that is not found. The most recent value of a timestamp, with the ExtraData bit when it hides others, has modifications (§3.1.7) or an Annotation. `Good_NoData` without values |
+| Modified (§6.5.3.3) | The same time domain and continuation points, ordered by SourceTimestamp; the value of an INSERT is the new one, of the others the one that was changed. What UpdateData inserted and replaced and DeleteRaw deleted, the most recent ones, as many as the samples of the node. `returnBounds` is `Bad_InvalidArgument` |
 | At time (§6.5.5) | The raw value at the time, or the value Interpolated with the AggregateConfiguration of the node (Simple Bounding Values with useSimpleBounds), see `aggregate.ValuesAt` |
 | Processed (§6.5.4) | See below |
 
 TimestampsToReturn Neither is `Bad_TimestampsToReturnInvalid` (§4.5), and an indexRange
-`Bad_NotSupported` (§6.4), for every `HistoryProvider`.
+`Bad_NotSupported` (§6.4), for every `HistoryProvider`. The values of a raw, modified,
+at-time or annotation read have the timestamps that TimestampsToReturn names; a stored
+value without the ServerTimestamp asked for makes the operation
+`Bad_TimestampNotSupported` (§4.5), so a `HistoryProvider` should keep both. The
+`Historian` does.
+
+| Update | `*Historian` (Part 11) |
+|---|---|
+| UpdateData (§6.9.2) | Insert `Good` or `Bad_EntryExists`, Replace `Good` or `Bad_NoEntryExists`, Update `Good_EntryInserted` or `Good_EntryReplaced`; `Bad_OutOfRange` for a time older than all of a full history. A missing ServerTimestamp is the time of receipt |
+| Delete raw (§6.9.5.2) | The deleted values are modifications with the update type Delete; `Bad_NoData` when there is none. Deleting modified values is `Bad_HistoryOperationUnsupported` |
+| Delete at time (§6.9.6.2) | Deletes the raw values, the modifications and the Annotations of each time, `Bad_NoEntryExists` when there is none |
 
 ### Processed reads (Part 13 Aggregates)
 
