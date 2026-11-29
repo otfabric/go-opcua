@@ -16,16 +16,18 @@ import (
 )
 
 // A request keeps its session alive when it arrives, not only once the
-// handler gets to it: requests are handled one at a time, and one waiting
-// behind a slow request must not let its session time out (Part 4 §5.6.2
-// counts from the last request the server received).
+// handler gets to it: a request that waits behind a slow one (of its own
+// session, or of any with WithParallelSessions(false)) must not let its
+// session time out (Part 4 §5.6.2 counts from the last request the server
+// received).
 //
 // Before the fix the session was touched by the handler only, so a session
 // whose request was queued behind a blocked handler stayed idle.
 func TestSessionTouchedWhenRequestArrives(t *testing.T) {
 	srv, err := New(EndPoint("localhost", 0),
 		InsecureNoSecurity(),
-		EnableAuthMode(ua.UserTokenTypeAnonymous))
+		EnableAuthMode(ua.UserTokenTypeAnonymous),
+		WithParallelSessions(false))
 	require.NoError(t, err)
 	ns, obj := addTestNamespace(srv)
 	methodID := ua.NewStringNodeID(ns.ID(), "block")

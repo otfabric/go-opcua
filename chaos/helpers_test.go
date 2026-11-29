@@ -474,18 +474,30 @@ func (e *env) resources() testhook.ServerResources {
 // possibly well after the worker gave up on it. A check of the server's
 // state right after the storm would then race with that request.
 //
-// Once no channel is left, every request read has been handed to the
-// server's request handler, which handles the requests of all channels one
-// at a time in the order it takes them. The session that a new client then
-// creates is handled after them, so when Connect returns they are done. The
-// clients of the storm must all be closed.
+// Once no channel is left, every request read is on its way to the server's
+// dispatcher, which takes the requests of all channels in turn. The requests
+// of a new client reach it after them, so once that client connected they
+// are all counted, and they are done when none is left: the server handles
+// the requests of different sessions in parallel, so the Connect alone does
+// not tell. The clients of the storm must all be closed.
 func (e *env) settleRequests() {
 	e.t.Helper()
 	if !eventually(settleLimit, func() bool { return e.resources().Channels == 0 }) {
 		e.t.Fatalf("server still holds %d channel(s) after the storm", e.resources().Channels)
 	}
+	e.requireNoRequests()
 	c := e.connect(nil, opcua.AutoReconnect(false))
 	closeClient(c, nil)
+	e.requireNoRequests()
+}
+
+// requireNoRequests waits until the server has handled every request it read.
+func (e *env) requireNoRequests() {
+	e.t.Helper()
+	pending := func() int64 { return testhook.ServerRequestsOf(e.server()) }
+	if !eventually(settleLimit, func() bool { return pending() == 0 }) {
+		e.t.Fatalf("server still handles %d request(s) after the storm", pending())
+	}
 }
 
 // requireServerDrained waits until the current server holds no channels,

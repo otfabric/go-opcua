@@ -483,8 +483,9 @@ func (sb *sessionBroker) Session(authToken *ua.NodeID) *session {
 // touchToken restarts the timeout of the session with the given
 // authentication token, if there is one. The channels call it when a request
 // arrives: Part 4 §5.6.2 counts the time since the server received a request,
-// and requests are handled one at a time, so a request waiting behind slow
-// ones must already keep its session alive.
+// and a request may wait behind slow ones (those of its session, or of every
+// session with WithParallelSessions(false)), so it must already keep its
+// session alive.
 func (sb *sessionBroker) touchToken(authToken *ua.NodeID) {
 	sb.touchTokenOn(authToken, 0)
 }

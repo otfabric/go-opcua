@@ -404,17 +404,116 @@ func (s *MonitoredItemService) readSample(item *MonitoredItem) *ua.DataValue {
 	return &cp
 }
 
+// itemSample is one sample of a data item: begun with Mu held, read without
+// (the value function of the application may be slow, and every session
+// waits for Mu) and ended with it.
+type itemSample struct {
+	item  *MonitoredItem
+	now   time.Time
+	force bool
+	seq   uint64
+	// readAt is when the read of the value began and readEnd when it was
+	// there, dv the value.
+	readAt, readEnd time.Time
+	dv              *ua.DataValue
+}
+
 // sampleItem takes one sample of a data item and queues it when the filter
 // lets it through. force skips the filter; it is used for the first sample of
 // an item, which is always reported. Caller must hold s.Mu.
 func (s *MonitoredItemService) sampleItem(item *MonitoredItem, now time.Time, force bool) {
+	p := s.beginSample(item, now, force)
+	p.dv = s.readSample(item)
+	s.endSample(p)
+}
+
+// takeSample reads the sample p and ends it, unless the item was deleted or
+// disabled meanwhile. Caller must not hold s.Mu.
+func (s *MonitoredItemService) takeSample(p itemSample) {
+	p.readAt = time.Now()
+	defer func() {
+		s.Mu.Lock()
+		defer s.Mu.Unlock()
+		s.endRead(p)
+	}()
+	p.dv = s.readSample(p.item)
+	p.readEnd = time.Now()
+}
+
+// beginRead begins a sample whose value is read without s.Mu; takeSample or
+// abandonSamples ends it. Caller must hold s.Mu.
+func (s *MonitoredItemService) beginRead(item *MonitoredItem, now time.Time, force bool) itemSample {
+	item.reading++
+	return s.beginSample(item, now, force)
+}
+
+// endRead ends the sample p of beginRead; p.readEnd is zero when its value was
+// not read. Caller must hold s.Mu.
+func (s *MonitoredItemService) endRead(p itemSample) {
+	item := p.item
+	item.reading--
+	if s.Items[item.ID] != item || item.Mode == ua.MonitoringModeDisabled {
+		return
+	}
+	if !p.readAt.IsZero() && p.seq == item.sampleSeq {
+		// The sampling interval separates the times the values are read,
+		// not those at which the samples are begun.
+		item.lastSampled = p.readAt
+	}
+	if !p.readEnd.IsZero() {
+		s.endSample(p)
+	}
+	if item.resample && item.reading == 0 {
+		item.resample = false
+		s.deferSample(item, item.lastSampled.Add(item.samplingInterval))
+	}
+}
+
+// abandonSamples ends samples of beginRead whose values are not read. Caller
+// must not hold s.Mu.
+func (s *MonitoredItemService) abandonSamples(ps []itemSample) {
+	if len(ps) == 0 {
+		return
+	}
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	for _, p := range ps {
+		s.endRead(p)
+	}
+}
+
+// takeSampleSafe is takeSample that survives a panic of the value function.
+// what says what is sampled, for the log.
+func (s *MonitoredItemService) takeSampleSafe(p itemSample, what string) {
+	defer func() {
+		if r := recover(); r != nil {
+			logPanic(s.SubService.srv.cfg.logger, what, r)
+		}
+	}()
+	s.takeSample(p)
+}
+
+// beginSample begins a sample of a data item. Caller must hold s.Mu.
+func (s *MonitoredItemService) beginSample(item *MonitoredItem, now time.Time, force bool) itemSample {
 	// This sample is the one a postponed sample was waiting for. Leaving the
 	// postponed one pending would sample the item a second time within the
 	// same sampling interval: a change can arrive after the interval ended
 	// but before the sampler timer got to run.
 	s.cancelDeferredSample(item)
 	item.lastSampled = now
-	dv := s.readSample(item)
+	item.sampleSeq++
+	return itemSample{item: item, now: now, force: force, seq: item.sampleSeq}
+}
+
+// endSample queues the sample p when the filter lets its value through. A
+// sample that a later one of the item overtook is dropped: its
+// value is the older. Caller must hold s.Mu.
+func (s *MonitoredItemService) endSample(p itemSample) {
+	item, now, dv := p.item, p.now, p.dv
+	if p.seq <= item.sampleDone {
+		return
+	}
+	item.sampleDone = p.seq
 	if item.agg != nil {
 		// An aggregate item calculates from its samples instead of
 		// reporting them (monitored_item_aggregate.go).
@@ -422,11 +521,16 @@ func (s *MonitoredItemService) sampleItem(item *MonitoredItem, now time.Time, fo
 		return
 	}
 	cur := stateOf(dv)
-	if !force && item.hasLast && !item.filter.changed(item.last, cur) {
+	if !p.force && item.hasLast && !item.filter.changed(item.last, cur) {
 		return
 	}
 	item.last, item.hasLast = cur, true
 
+	if !p.readEnd.IsZero() && dv != nil && dv.ServerTimestamp.IsZero() {
+		// The time of the read: this call may have waited for Mu since.
+		dv.ServerTimestamp = p.readEnd
+		dv.EncodingMask |= ua.DataValueServerTimestamp
+	}
 	_ = ua.ApplyTimestampsToReturn(dv, item.timestampsToReturn)
 	val := &ua.MonitoredItemNotification{
 		ClientHandle: item.Req.RequestedParameters.ClientHandle,
@@ -503,17 +607,21 @@ func (s *MonitoredItemService) armSampler(due time.Time) {
 func (s *MonitoredItemService) runSampler() {
 	s.samplerRuns.Add(1)
 	defer s.samplerRuns.Add(-1)
-	defer func() {
+	for _, p := range s.beginDueSamples() {
 		// A value function of the application may panic; that must not end
 		// the process.
-		if r := recover(); r != nil {
-			logPanic(s.SubService.srv.cfg.logger, "sampling monitored items", r)
-		}
-	}()
+		s.takeSampleSafe(p, "sampling monitored items")
+	}
+}
+
+// beginDueSamples begins the samples that are due and re-arms the timer for
+// the next one.
+func (s *MonitoredItemService) beginDueSamples() []itemSample {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 
 	s.samplerAt = time.Time{}
+	var due []itemSample
 	now := time.Now()
 	var next time.Time
 	for id, item := range s.due {
@@ -528,9 +636,14 @@ func (s *MonitoredItemService) runSampler() {
 		if s.Items[id] != item || item.Mode == ua.MonitoringModeDisabled {
 			continue
 		}
-		s.sampleItem(item, now, false)
+		if item.reading > 0 {
+			item.resample = true
+			continue
+		}
+		due = append(due, s.beginRead(item, now, false))
 	}
 	if !next.IsZero() {
 		s.armSampler(next)
 	}
+	return due
 }

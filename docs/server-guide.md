@@ -77,7 +77,7 @@ The server maintains `Server.ServerDiagnostics` (i=2274, Part 5 §6.3.3) live:
   session objects are gone. Switching them on resets the counters (the
   cumulated counts start at what exists) and recreates the session objects.
 
-The counters are atomics bumped by the request dispatcher; reading the
+The counters are atomics bumped after each request; reading the
 diagnostics builds the values on demand, so a server that nobody asks pays a
 few atomic adds per request.
 
@@ -150,9 +150,9 @@ func (logObserver) OnSessionActivated(i server.SessionInfo) {
 s, err := server.New(server.EndPoint("localhost", 4840), server.WithSessionObserver(logObserver{}))
 ```
 
-The methods run synchronously, on the connection's goroutine or the request
-dispatcher, and must not block: the dispatcher serves all clients, so a slow
-session method delays every client. A panic in them is recovered and logged. A
+The methods run synchronously, on the connection's goroutine or where a
+request is handled, and must not block: a slow session method delays every
+client. A panic in them is recovered and logged. A
 connection loss does not end a session: the session ends when the client
 closes it or its timeout elapses, so a lost client shows
 `OnConnectionClosed` first and `OnSessionClosed` with `SessionTimedOut`
@@ -677,12 +677,37 @@ to take or refuse: some clients (asyncua) send a Good StatusCode with every
 write. AccessLevel, UserAccessLevel, AccessRestrictions and the
 `AccessController` are applied before the writer is called.
 
-Writers run off the goroutine that handles the requests of every client, so a
+Writers run off the goroutine that handles the request, so a
 slow writer holds up only the Write request it serves; that request keeps its
 in-flight slot until every writer in it returned. The writes of one session
 reach the writers in the order the session sent them. `ctx` ends when the
 server closes or the request's TimeoutHint elapses; `Close` waits for the
 writers to return.
+
+### Sessions in Parallel
+
+The server serves its sessions in parallel: "a long running operation shall not
+block another Session" (ConformanceUnit Session Multiple, OPC 10000-7). Every
+request runs on a goroutine of its own. The requests of one session still run
+one after the other, in the order they arrived. The server does its own work
+(the address space, sessions, subscriptions) one request at a time and lets the
+requests of other sessions go on while a request waits for the application:
+
+| Application code | Called for different sessions |
+|---|---|
+| A Method of `RegisterMethod` | concurrently |
+| A `ValueFunc` that is read or monitored | concurrently |
+| A `HistoryProvider` | concurrently |
+| The `AccessController` of Read, Call, HistoryRead, HistoryUpdate and CreateMonitoredItems | concurrently |
+| `WithUsernameValidator`, `WithIssuedTokenValidator`, `WithX509UserValidator`, `WithClientCertificateValidator` | concurrently |
+| A `ValueWriter` | concurrently; in order within a session |
+| A Method of `RegisterSerialMethod`, as all Methods of this module are | one at a time; other sessions wait |
+| The rest (see LIMITATIONS.md) | one at a time; other sessions wait |
+
+Guard the state these handlers share. A handler that was written for one call
+at a time is registered with `RegisterSerialMethod`, or the server is created
+with `WithParallelSessions(false)`, which serves all sessions from one
+goroutine, as v1.42 did.
 
 ### Dynamic Node Management
 

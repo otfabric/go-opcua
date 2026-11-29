@@ -206,7 +206,7 @@ func (s *NodeManagementService) addNode(item *ua.AddNodesItem, mc *modelChanges)
 	}
 	if item.BrowseName != nil {
 		// The BrowseName the client asked for, in its namespace.
-		n.attr[ua.AttributeIDBrowseName] = DataValueFromValue(&ua.QualifiedName{NamespaceIndex: item.BrowseName.NamespaceIndex, Name: item.BrowseName.Name})
+		n.setAttr(ua.AttributeIDBrowseName, DataValueFromValue(&ua.QualifiedName{NamespaceIndex: item.BrowseName.NamespaceIndex, Name: item.BrowseName.Name}))
 	}
 	nns, isNodeNS := ns.(*NodeNameSpace)
 	if isNodeNS {
@@ -270,24 +270,24 @@ func applyVariableAttributes(n *Node, va *ua.VariableAttributes) {
 		n.SetDescription(va.Description.Text, va.Description.Locale)
 	}
 	if specified(ua.NodeAttributesMaskDataType) && va.DataType != nil {
-		n.attr[ua.AttributeIDDataType] = DataValueFromValue(ua.NewExpandedNodeID(va.DataType, "", 0))
+		n.setAttr(ua.AttributeIDDataType, DataValueFromValue(ua.NewExpandedNodeID(va.DataType, "", 0)))
 	}
 	if specified(ua.NodeAttributesMaskValueRank) {
-		n.attr[ua.AttributeIDValueRank] = DataValueFromValue(va.ValueRank)
+		n.setAttr(ua.AttributeIDValueRank, DataValueFromValue(va.ValueRank))
 	}
 	if specified(ua.NodeAttributesMaskAccessLevel) {
-		n.attr[ua.AttributeIDAccessLevel] = DataValueFromValue(va.AccessLevel)
+		n.setAttr(ua.AttributeIDAccessLevel, DataValueFromValue(va.AccessLevel))
 	}
 	if specified(ua.NodeAttributesMaskUserAccessLevel) {
-		n.attr[ua.AttributeIDUserAccessLevel] = DataValueFromValue(va.UserAccessLevel)
+		n.setAttr(ua.AttributeIDUserAccessLevel, DataValueFromValue(va.UserAccessLevel))
 	}
 	// The Write service lets clients write the other attributes only where
 	// the WriteMask allows it (Part 3 §5.2.7, §5.2.8).
 	if specified(ua.NodeAttributesMaskWriteMask) {
-		n.attr[ua.AttributeIDWriteMask] = DataValueFromValue(va.WriteMask)
+		n.setAttr(ua.AttributeIDWriteMask, DataValueFromValue(va.WriteMask))
 	}
 	if specified(ua.NodeAttributesMaskUserWriteMask) {
-		n.attr[ua.AttributeIDUserWriteMask] = DataValueFromValue(va.UserWriteMask)
+		n.setAttr(ua.AttributeIDUserWriteMask, DataValueFromValue(va.UserWriteMask))
 	}
 }
 

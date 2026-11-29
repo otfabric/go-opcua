@@ -66,12 +66,12 @@ func variableAttribute(n *Node, attr ua.AttributeID) (*ua.DataValue, bool) {
 	case ua.AttributeIDAccessLevel:
 		return DataValueFromValue(n.accessLevelLocked()), true
 	case ua.AttributeIDUserAccessLevel:
-		if dv := n.attr[ua.AttributeIDUserAccessLevel]; dv != nil {
+		if dv := n.getAttr(ua.AttributeIDUserAccessLevel); dv != nil {
 			return dv, true
 		}
 		return DataValueFromValue(n.accessLevelLocked()), true
 	case ua.AttributeIDHistorizing:
-		if dv := n.attr[ua.AttributeIDHistorizing]; dv != nil {
+		if dv := n.getAttr(ua.AttributeIDHistorizing); dv != nil {
 			return dv, true
 		}
 		return DataValueFromValue(false), true
@@ -86,7 +86,7 @@ func variableAttribute(n *Node, attr ua.AttributeID) (*ua.DataValue, bool) {
 // 0 for a stored value of another type (Node.access then grants nothing),
 // defaultVariableAccessLevel when there is none. Caller holds n.mu.
 func (n *Node) accessLevelLocked() byte {
-	dv := n.attr[ua.AttributeIDAccessLevel]
+	dv := n.getAttr(ua.AttributeIDAccessLevel)
 	if dv == nil {
 		return defaultVariableAccessLevel
 	}
@@ -100,7 +100,7 @@ func (n *Node) accessLevelLocked() byte {
 // accessLevelExLocked returns the stored AccessLevelEx Attribute, 0 when
 // there is none or it is not a UInt32. Caller holds n.mu.
 func (n *Node) accessLevelExLocked() uint32 {
-	dv := n.attr[ua.AttributeIDAccessLevelEx]
+	dv := n.getAttr(ua.AttributeIDAccessLevelEx)
 	if dv == nil || dv.Value == nil {
 		return 0
 	}

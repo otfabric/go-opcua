@@ -308,9 +308,46 @@ func TestSampler_SurvivesPanickingValueFunction(t *testing.T) {
 	require.NotPanics(t, f.svc.runSampler)
 
 	f.svc.Mu.Lock()
-	require.NotPanics(t, func() { f.svc.sampleInitial(item) })
+	initial := f.svc.beginRead(item, time.Now(), true)
 	f.svc.Mu.Unlock()
+	require.NotPanics(t, func() { f.svc.takeSampleSafe(initial, "sampling the initial value") })
 	require.Empty(t, f.queued(item))
+}
+
+// TestSample_Overtaken: a sample that a later one of the item overtook, or
+// whose item was disabled or deleted while its value was read, is dropped.
+func TestSample_Overtaken(t *testing.T) {
+	f := newSamplerFixture(t)
+	nodeID := f.node("overtaken")
+	n := NewVariableNode(nodeID, "overtaken", int32(1))
+	f.ns.AddNode(n)
+	item := f.add(1, nodeID, nil)
+	begin := func() itemSample {
+		f.svc.Mu.Lock()
+		defer f.svc.Mu.Unlock()
+		return f.svc.beginRead(item, time.Now(), true)
+	}
+
+	first, second := begin(), begin()
+	f.svc.takeSample(second)
+	require.Len(t, f.queued(item), 1)
+	f.svc.takeSample(first)
+	require.Len(t, f.queued(item), 1, "the older sample is dropped")
+
+	pending := begin()
+	f.svc.Mu.Lock()
+	item.Mode = ua.MonitoringModeDisabled
+	f.svc.Mu.Unlock()
+	f.svc.takeSample(pending)
+	require.Len(t, f.queued(item), 1, "the item is disabled")
+
+	pending = begin()
+	f.svc.Mu.Lock()
+	item.Mode = ua.MonitoringModeReporting
+	delete(f.svc.Items, item.ID)
+	f.svc.Mu.Unlock()
+	f.svc.takeSample(pending)
+	require.Len(t, f.queued(item), 1, "the item is deleted")
 }
 
 // TestReadSample_Edges covers the paths of readSample that a wire test does

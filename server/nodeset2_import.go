@@ -376,7 +376,7 @@ func (s *Server) nodesImportNodeSet(nodes *nodeset.Set) error {
 
 		var refs References = make([]*ua.ReferenceDescription, 0)
 
-		n := NewNode(nid, attrs, refs, s.importVariableValue(ot))
+		n := NewNode(nid, attrs, refs, s.importVariableValue(ot)).serverValue()
 		n.rolePermissions = resolveRolePermissions(ot.RolePermissions, nid)
 		importPermissionFlags(n, ot)
 		ns, err := s.Namespace(int(nid.Namespace()))

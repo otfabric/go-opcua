@@ -222,8 +222,8 @@ func EnableConnectionManager(srv *server.Server, ns Namespaces, opts ConnectionM
 			return nil, fmt.Errorf("%w: ConnectionManagerLog: %w", ErrConnectionManager, err)
 		}
 	}
-	srv.RegisterMethod(c.id, edit, c.editHandler)
-	srv.RegisterMethod(c.id, process, c.processHandler)
+	srv.RegisterSerialMethod(c.id, edit, c.editHandler)
+	srv.RegisterSerialMethod(c.id, process, c.processHandler)
 	srv.AddGuard(cmGuard{c})
 	c.remove = c.m.AddObserver(fxcm.ObserverFunc(c.enqueue))
 	c.mu.Lock()

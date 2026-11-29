@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/otfabric/go-opcua/server/aggregate"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uasc"
 )
@@ -280,14 +281,28 @@ func (s *MonitoredItemService) PendingReportableNotifications(subID uint32) bool
 // sample is queued when the item's DataChangeFilter lets it through; see
 // monitored_item_filter.go.
 func (s *MonitoredItemService) ChangeNotification(n *ua.NodeID) {
+	due := s.beginSamples(n)
+	taken := 0
+	// A panic of a value function ends the call; the items left are not
+	// sampled, but must not count as being read.
+	defer func() { s.abandonSamples(due[taken:]) }()
+	for _, p := range due {
+		taken++
+		s.takeSample(p)
+	}
+}
+
+// beginSamples begins the samples a change of the node n makes due now.
+func (s *MonitoredItemService) beginSamples(n *ua.NodeID) []itemSample {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 	items, ok := s.Nodes[n.String()]
 	if !ok {
 		// this node isn't monitored - don't have to do anything.
-		return
+		return nil
 	}
 
+	var due []itemSample
 	now := time.Now()
 	for i := range items {
 		item := items[i]
@@ -306,21 +321,15 @@ func (s *MonitoredItemService) ChangeNotification(n *ua.NodeID) {
 				s.deferSample(item, due)
 				continue
 			}
+			if item.reading > 0 {
+				// The interval counts from the sample that is being read.
+				item.resample = true
+				continue
+			}
 		}
-		s.sampleItem(item, now, false)
+		due = append(due, s.beginRead(item, now, false))
 	}
-}
-
-// sampleInitial queues the first value of a newly created item. Only that
-// item is sampled: its siblings on the same node have nothing new to report.
-// Caller must hold s.Mu.
-func (s *MonitoredItemService) sampleInitial(item *MonitoredItem) {
-	defer func() {
-		if r := recover(); r != nil {
-			logPanic(s.SubService.srv.cfg.logger, "sampling the initial value of a monitored item", r)
-		}
-	}()
-	s.sampleItem(item, time.Now(), true)
+	return due
 }
 
 // nodeExists reports whether the given node id resolves to a node in a
@@ -384,8 +393,15 @@ type MonitoredItem struct {
 	samplingInterval time.Duration // 0 = exception based
 	lastSampled      time.Time
 	sampleDue        time.Time // non-zero while a postponed sample is pending
-	last             sampleState
-	hasLast          bool
+	// sampleSeq numbers the samples begun, sampleDone is the latest ended;
+	// see itemSample.
+	sampleSeq, sampleDone uint64
+	// reading counts the samples whose value is being read without Mu;
+	// resample says that a sample became due meanwhile.
+	reading  int
+	resample bool
+	last     sampleState
+	hasLast  bool
 	// agg is the state of an item with an AggregateFilter, nil for any
 	// other item; see monitored_item_aggregate.go.
 	agg *aggregateItem
@@ -409,8 +425,54 @@ func (s *MonitoredItemService) CreateMonitoredItems(ctx context.Context, sc *uas
 		return nil, err
 	}
 	// The aggregate configuration comes from the history provider, which
-	// is not called with Mu held.
-	cfgs := s.createAggregateConfigs(req.ItemsToCreate)
+	// is not called with Mu held; nor are the AccessController and the value
+	// functions of the items, nor any of them with the lock of the request.
+	var cfgs map[int]aggregate.Config
+	var checks []ua.StatusCode
+	outside(ctx, func(ctx context.Context) {
+		cfgs = s.createAggregateConfigs(req.ItemsToCreate)
+		checks = s.checkItemsToCreate(ctx, sc, req)
+	})
+	resp, initial, err := s.createItems(req, cfgs, checks)
+	outside(ctx, func(context.Context) {
+		// A data item reports its current value first (Part 4 §5.13.1.1); an
+		// aggregate item keeps it as its first raw value. Only the new items
+		// are sampled: their siblings have nothing new to report.
+		for _, p := range initial {
+			s.takeSampleSafe(p, "sampling the initial value of a monitored item")
+		}
+	})
+	return resp, err
+}
+
+// checkItemsToCreate tells for each item to create whether its node exists
+// and the session may monitor it.
+func (s *MonitoredItemService) checkItemsToCreate(ctx context.Context, sc *uasc.SecureChannel, req *ua.CreateMonitoredItemsRequest) []ua.StatusCode {
+	checks := make([]ua.StatusCode, len(req.ItemsToCreate))
+	sess := s.SubService.srv.session(req.RequestHeader)
+	if sess == nil {
+		return checks // createItems refuses the request
+	}
+	for i, it := range req.ItemsToCreate {
+		if it == nil || it.ItemToMonitor == nil {
+			continue // createItems refuses the item
+		}
+		// Validate the node exists. Reject unknown nodes individually so a
+		// single bad node id does not fail the whole batch (Part 4 §5.12.2).
+		if !s.nodeExists(it.ItemToMonitor.NodeID) {
+			checks[i] = ua.StatusBadNodeIDUnknown
+			continue
+		}
+		// The diagnostics of other sessions cannot be monitored either; a data
+		// item needs what Read needs.
+		checks[i] = s.SubService.srv.checkMonitorRead(ctx, sc, sess, it.ItemToMonitor)
+	}
+	return checks
+}
+
+// createItems creates the items of req, given their aggregate configurations
+// and checks, and begins the samples of their initial values.
+func (s *MonitoredItemService) createItems(req *ua.CreateMonitoredItemsRequest, cfgs map[int]aggregate.Config, checks []ua.StatusCode) (_ ua.Response, initial []itemSample, _ error) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 
@@ -426,7 +488,7 @@ func (s *MonitoredItemService) CreateMonitoredItems(ctx context.Context, sc *uas
 	if !ok {
 		// Part 4 §5.12.2.3: an unknown subscription is a service-level
 		// BadSubscriptionIdInvalid, not an internal error.
-		return nil, ua.StatusBadSubscriptionIDInvalid
+		return nil, nil, ua.StatusBadSubscriptionIDInvalid
 	}
 	// Session and timing may be changed concurrently by TransferSubscriptions
 	// and ModifySubscription.
@@ -448,7 +510,7 @@ func (s *MonitoredItemService) CreateMonitoredItems(ctx context.Context, sc *uas
 			},
 			Results:         res,
 			DiagnosticInfos: []*ua.DiagnosticInfo{},
-		}, nil
+		}, nil, nil
 	}
 
 	ts := req.TimestampsToReturn
@@ -464,7 +526,7 @@ func (s *MonitoredItemService) CreateMonitoredItems(ctx context.Context, sc *uas
 			},
 			Results:         res,
 			DiagnosticInfos: []*ua.DiagnosticInfo{},
-		}, nil
+		}, nil, nil
 	}
 
 	counts := s.itemCountsLocked(sess, subID)
@@ -487,19 +549,8 @@ func (s *MonitoredItemService) CreateMonitoredItems(ctx context.Context, sc *uas
 		}
 		nodeid := itemreq.ItemToMonitor.NodeID
 
-		// Validate the node exists. Reject unknown nodes individually so a
-		// single bad node id does not fail the whole batch (Part 4 §5.12.2).
-		if !s.nodeExists(nodeid) {
-			s.SubService.srv.cfg.logger.Debug("rejecting monitored item for unknown node", "node_id", nodeid, "sub_id", subID)
-			res[i] = &ua.MonitoredItemCreateResult{
-				StatusCode:   ua.StatusBadNodeIDUnknown,
-				FilterResult: ua.NewExtensionObject(nil),
-			}
-			continue
-		}
-		// The diagnostics of other sessions cannot be monitored either; a data
-		// item needs what Read needs.
-		if st := s.SubService.srv.checkMonitorRead(ctx, sc, sess, itemreq.ItemToMonitor); st != ua.StatusOK {
+		if st := checks[i]; st != ua.StatusOK {
+			s.SubService.srv.cfg.logger.Debug("rejecting monitored item", "node_id", nodeid, "sub_id", subID, "status", st)
 			res[i] = &ua.MonitoredItemCreateResult{StatusCode: st, FilterResult: ua.NewExtensionObject(nil)}
 			continue
 		}
@@ -623,10 +674,8 @@ func (s *MonitoredItemService) CreateMonitoredItems(ctx context.Context, sc *uas
 			RevisedQueueSize:        qsize,
 			FilterResult:            filterResult,
 		}
-		// A data item reports its current value first (Part 4 §5.13.1.1); an
-		// aggregate item keeps it as its first raw value.
 		if !isEventItem && item.Mode != ua.MonitoringModeDisabled {
-			s.sampleInitial(&item)
+			initial = append(initial, s.beginRead(&item, time.Now(), true))
 		}
 
 	}
@@ -644,7 +693,7 @@ func (s *MonitoredItemService) CreateMonitoredItems(ctx context.Context, sc *uas
 		DiagnosticInfos: []*ua.DiagnosticInfo{}, //          []*DiagnosticInfo
 	}
 
-	return resp, nil
+	return resp, initial, nil
 
 }
 
@@ -658,7 +707,8 @@ func (s *MonitoredItemService) ModifyMonitoredItems(ctx context.Context, sc *uas
 		return nil, err
 	}
 
-	cfgs := s.modifyAggregateConfigs(req.ItemsToModify)
+	var cfgs map[uint32]aggregate.Config
+	outside(ctx, func(context.Context) { cfgs = s.modifyAggregateConfigs(req.ItemsToModify) })
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 
@@ -825,8 +875,11 @@ func (s *MonitoredItemService) SetMonitoringMode(ctx context.Context, sc *uasc.S
 			// Nothing is cached while disabled: the first change after the
 			// item is enabled again is reported whatever the filter.
 			item.hasLast = false
+			// Nor is a sample that was begun before.
+			item.sampleDone = item.sampleSeq
 			// A disabled item is not sampled, so nothing stays postponed.
 			s.cancelDeferredSample(item)
+			item.resample = false
 			if item.agg != nil {
 				item.agg.raw = nil
 			}

@@ -24,10 +24,13 @@ var defaultLocaleIDs = []string{"en"}
 // (OPC 10000-5 §6.3.2): the URIs of the Profiles of OPC 10000-7 the server
 // supports, "limited to the Profiles the Server supports in its current
 // configuration". Without the option the array holds the Profiles the
-// library evidences: those whose mandatory ConformanceUnits all have tests
-// in the inventory of docs/profiles.md. No Profile is evidenced yet, so the
-// default array is empty. The option replaces that list; with no URIs the
-// array is empty.
+// library evidences, those whose mandatory ConformanceUnits all have tests in
+// the inventory of docs/profiles.md, when the configuration keeps what they
+// need: an opc.tcp endpoint, a SecurityPolicy other than None with an
+// ApplicationInstanceCertificate, [WithParallelSessions] and
+// [WithModelChangeEvents]; else it is empty. A server that turns off
+// something else a Profile needs (see docs/profiles.md) uses the option,
+// which replaces that list; with no URIs the array is empty.
 func WithServerProfiles(uris ...string) Option {
 	return func(s *serverConfig) error {
 		s.serverProfiles = append([]string{}, uris...)
@@ -48,10 +51,24 @@ func WithLocaleIDs(locales ...string) Option {
 }
 
 func (s *serverConfig) serverProfileArray() []string {
-	if s.serverProfiles == nil {
-		return slices.Clone(evidencedServerProfiles)
+	if s.serverProfiles != nil {
+		return slices.Clone(s.serverProfiles)
 	}
-	return slices.Clone(s.serverProfiles)
+	if !s.keepsProfileUnits() {
+		return []string{}
+	}
+	return slices.Clone(evidencedServerProfiles)
+}
+
+// keepsProfileUnits reports whether the configuration has what the
+// ConformanceUnits of the evidenced Profiles need: an opc.tcp endpoint
+// (Protocol UA TCP), a SecurityPolicy other than None with a certificate
+// (Security Default ApplicationInstance Certificate), sessions served in
+// parallel (Session Multiple) and the SemanticsChanged bit (Base Info
+// SemanticChange Bit).
+func (s *serverConfig) keepsProfileUnits() bool {
+	secured := slices.ContainsFunc(s.enabledSec, func(sec security) bool { return sec.secPolicy != ua.SecurityPolicyURINone })
+	return len(s.endpoints) > 0 && secured && s.canSecure() && !s.serialRequests && !s.addrSpace.modelChangeOff
 }
 
 func (s *serverConfig) localeIDArray() []string {

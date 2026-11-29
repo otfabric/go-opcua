@@ -114,8 +114,8 @@ func (s *Server) EnableSecurityKeyService(ks *pubsubsec.KeyService, opts ...SKSO
 	h.folders[""] = root
 
 	pubSub := ua.NewNumericNodeID(0, id.PublishSubscribe)
-	s.RegisterMethod(pubSub, ua.NewNumericNodeID(0, id.PublishSubscribeGetSecurityKeys), h.getSecurityKeys)
-	s.RegisterMethod(pubSub, ua.NewNumericNodeID(0, id.PublishSubscribeGetSecurityGroup), h.getSecurityGroup)
+	s.RegisterSerialMethod(pubSub, ua.NewNumericNodeID(0, id.PublishSubscribeGetSecurityKeys), h.getSecurityKeys)
+	s.RegisterSerialMethod(pubSub, ua.NewNumericNodeID(0, id.PublishSubscribeGetSecurityGroup), h.getSecurityGroup)
 	h.registerFolderMethods(root.ID(), true)
 	for _, m := range []uint32{
 		id.PublishSubscribeGetSecurityKeys, id.PublishSubscribeGetSecurityGroup,
@@ -155,7 +155,7 @@ func (s *Server) EnableSecurityKeyPush(rings *pubsubsec.KeyRings, opts ...SKSOpt
 		return errors.New("server: EnableSecurityKeyPush: nil KeyRings")
 	}
 	o := s.sksOptions(opts)
-	s.RegisterMethod(ua.NewNumericNodeID(0, id.PublishSubscribe), ua.NewNumericNodeID(0, id.PublishSubscribeSetSecurityKeys),
+	s.RegisterSerialMethod(ua.NewNumericNodeID(0, id.PublishSubscribe), ua.NewNumericNodeID(0, id.PublishSubscribeSetSecurityKeys),
 		func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 			return setSecurityKeys(ctx, rings, o.authorizer, args)
 		})
@@ -189,7 +189,7 @@ func (s *Server) sksOptions(opts []SKSOption) sksOptions {
 func (s *Server) restrictToEncryption(method uint32) {
 	if n := s.Node(ua.NewNumericNodeID(0, method)); n != nil {
 		n.mu.Lock()
-		n.attr[ua.AttributeIDAccessRestrictions] = DataValueFromValue(accessRestrictionEncryptionRequired)
+		n.setAttr(ua.AttributeIDAccessRestrictions, DataValueFromValue(accessRestrictionEncryptionRequired))
 		n.mu.Unlock()
 	}
 }
@@ -245,11 +245,11 @@ func (h *SecurityKeyService) registerFolderMethods(folder *ua.NodeID, root bool)
 		return h.removeSecurityGroup(ctx, args)
 	}
 	if root {
-		h.srv.RegisterMethod(folder, ua.NewNumericNodeID(0, id.PublishSubscribeSecurityGroupsAddSecurityGroup), add)
-		h.srv.RegisterMethod(folder, ua.NewNumericNodeID(0, id.PublishSubscribeSecurityGroupsRemoveSecurityGroup), remove)
+		h.srv.RegisterSerialMethod(folder, ua.NewNumericNodeID(0, id.PublishSubscribeSecurityGroupsAddSecurityGroup), add)
+		h.srv.RegisterSerialMethod(folder, ua.NewNumericNodeID(0, id.PublishSubscribeSecurityGroupsRemoveSecurityGroup), remove)
 	}
-	h.srv.RegisterMethod(folder, ua.NewNumericNodeID(0, id.SecurityGroupFolderTypeAddSecurityGroup), add)
-	h.srv.RegisterMethod(folder, ua.NewNumericNodeID(0, id.SecurityGroupFolderTypeRemoveSecurityGroup), remove)
+	h.srv.RegisterSerialMethod(folder, ua.NewNumericNodeID(0, id.SecurityGroupFolderTypeAddSecurityGroup), add)
+	h.srv.RegisterSerialMethod(folder, ua.NewNumericNodeID(0, id.SecurityGroupFolderTypeRemoveSecurityGroup), remove)
 }
 
 // sksCaller converts the MethodCaller of a call for the security package.

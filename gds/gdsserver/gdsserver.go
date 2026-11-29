@@ -353,7 +353,7 @@ func (g *GDS) buildModel() error {
 	} {
 		mid, h := m.id, m.h
 		perms := g.rolePermissions(g.node(mid))
-		g.srv.RegisterMethod(dir, g.node(mid), func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		g.srv.RegisterSerialMethod(dir, g.node(mid), func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 			if !g.enter() {
 				return nil, ua.StatusBadShutdown
 			}

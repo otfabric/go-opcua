@@ -60,7 +60,9 @@ import (
 // Variable carries the SemanticsChanged bit (Part 3 §5.6.2, §9.33; Part 4
 // §7.38.1). The server does that when the Value of such a Property is set
 // with SetAttribute, by the server or by a client's Write, to a value other
-// than the one it had; NodeVersion does not change (Part 3 §9.33.2). The
+// than the one it had, and when a data source (a ValueFunc) announces a
+// change with ChangeNotification and the Value differs from the one the
+// server last saw; NodeVersion does not change (Part 3 §9.33.2). The
 // program or the NodeSet sets the bit: the server does not set it on
 // EngineeringUnits, EURange or any other Property.
 
@@ -373,7 +375,7 @@ type attributeChange struct {
 func (n *Node) attributeChange(id ua.AttributeID, val *ua.DataValue) *attributeChange {
 	switch id {
 	case ua.AttributeIDValue:
-		if !hasAccessBit(n.attr[ua.AttributeIDAccessLevel], ua.AccessLevelTypeSemanticChange) {
+		if !hasAccessBit(n.getAttr(ua.AttributeIDAccessLevel), ua.AccessLevelTypeSemanticChange) {
 			return nil
 		}
 		var cur *ua.DataValue
@@ -390,7 +392,7 @@ func (n *Node) attributeChange(id ua.AttributeID, val *ua.DataValue) *attributeC
 		default:
 			return nil
 		}
-		if sameValue(n.attr[id], val) {
+		if sameValue(n.getAttr(id), val) {
 			return nil
 		}
 		if id == ua.AttributeIDDataType {
@@ -477,6 +479,45 @@ func (s *Server) semanticChange(p *Node) {
 		s.MonitoredItemService.semanticsChanged(owner.ID())
 	}
 	s.emitEvent(ua.NewNumericNodeID(0, id.Server), ev, false)
+}
+
+// sourceSemanticChange reports a semantic change of the Property nid when
+// its Value, which a data source may have changed, differs from the one the
+// server last saw (ChangeNotification). "Servers that support Event
+// Subscriptions shall generate a SemanticChangeEvent whenever a Property
+// with SemanticChange flag set changes" (Part 3 §5.6.2), whatever changed
+// it. Without an earlier Value to compare with, the change the data source
+// announces is taken as one: a needless SemanticsChanged bit makes a client
+// re-read the metadata, a missing one lets it compute with the old
+// (Part 4 §7.38.1).
+func (s *Server) sourceSemanticChange(nid *ua.NodeID) {
+	if s.cfg.addrSpace.modelChangeOff || nid == nil {
+		return
+	}
+	if p := s.Node(nid); p != nil && p.semanticValueChanged() {
+		s.semanticChange(p)
+	}
+}
+
+// semanticValueChanged reports whether the node is a Property with the
+// SemanticChange bit whose Value differs from the one last seen, and makes
+// the current Value the one last seen.
+func (n *Node) semanticValueChanged() bool {
+	if !hasAccessBit(n.getAttr(ua.AttributeIDAccessLevel), ua.AccessLevelTypeSemanticChange) {
+		return false
+	}
+	// The value function is not called with mu held.
+	cur := n.Value()
+	if cur == nil {
+		return false
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.semanticSeen && sameValue(n.semanticValue, cur) {
+		return false
+	}
+	n.semanticValue, n.semanticSeen = cur, true
+	return true
 }
 
 // semanticsChanged marks the data items of the Value of the node nid: the

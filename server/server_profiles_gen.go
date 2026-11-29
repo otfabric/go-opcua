@@ -8,5 +8,6 @@ package server
 // in its ServerProfileArray without WithServerProfiles: those whose
 // mandatory ConformanceUnits, and those of the Profiles they include, are
 // all evidenced in internal/profiles/inventory.json (docs/profiles.md).
-// No target Profile is yet.
-var evidencedServerProfiles = []string{}
+var evidencedServerProfiles = []string{
+	"http://opcfoundation.org/UA-Profile/Server/MicroEmbeddedDevice2025",
+}

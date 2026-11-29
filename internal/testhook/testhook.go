@@ -27,6 +27,12 @@ type ServerResources struct {
 // cycle.
 var ServerResourcesOf func(srv any) ServerResources
 
+// ServerRequestsOf returns the number of requests a *server.Server has read
+// and not handled yet, those of closed channels included; a Publish request
+// that waits for a Notification is handled. It is installed by the server
+// package.
+var ServerRequestsOf func(srv any) int64
+
 // ServerMulticastTransport returns a server.Option (typed as any to avoid an
 // import cycle) that makes the mDNS responder of a server use an in-memory
 // link instead of the network interfaces of the machine. link must be a

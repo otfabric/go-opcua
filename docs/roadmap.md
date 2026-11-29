@@ -153,7 +153,7 @@ transitions, which are not generated.
 | AuditWriteUpdate, AuditHistoryUpdate, AuditNodeManagement events | done in v1.43.0, with auditing on (`server.WithChangeAuditing(false)` turns them off); no ledger row |
 | History annotations (UpdateStructureData) | done in v1.43.0: UpdateStructureDataDetails, ReadAnnotationDataDetails, the Annotations Property (`EnableAnnotations`), `AnnotationHistoryProvider`, client helpers; no ledger row |
 | Client session keepalive while idle | done in v1.43.0 |
-| ServerProfileArray | done in v1.43.0: every Mandatory ServerCapabilities Property has a value (Part 5 §6.3.2); ServerProfileArray from `WithServerProfiles`, else the Profiles phase 5 evidences, none yet |
+| ServerProfileArray | done in v1.43.0: every Mandatory ServerCapabilities Property has a value (Part 5 §6.3.2); ServerProfileArray from `WithServerProfiles`, else the Profiles phase 5 evidences |
 
 Done in v1.43.0: the DataTypeDefinition Attribute of every Structure, Union,
 Enumeration and OptionSet DataType of namespace 0 and of the imported models,
@@ -261,10 +261,20 @@ with tests:
 - The capacities and time synchronization documentation (Core Capacities,
   Time Sync - Support).
 
-The server Profile now has 27 of 30 evidenced, 3 partial and none missing.
-Standard UA Client 2025 has 41 of 48 evidenced, 6 partial and 1 missing.
-Neither is claimed, so the computed ServerProfileArray is empty; the gaps are
-listed in the report and in LIMITATIONS.md.
+That left 27 of 30 evidenced and 3 partial. The third slice (v1.43.0) closed
+those three, each with tests:
+
+- Sessions served in parallel (Session Multiple): a request that waits for
+  the application holds up its session only.
+- A default certificate, `server.WithDefaultCertificate` (Security Default
+  ApplicationInstance Certificate).
+- The SemanticsChanged bit for a value from a data source, announced with
+  `Server.ChangeNotification` (SemanticChange Bit).
+
+The server Profile now has 30 of 30 evidenced and is the default
+ServerProfileArray, for a configuration with an opc.tcp endpoint, a
+certificate and a SecurityPolicy other than None, parallel sessions and model
+change events.
 
 Client slice (v1.43.0): the client keeps one Publish request per
 Subscription and one more outstanding (at most `MaxPublishRequests`, fewer
@@ -283,13 +293,10 @@ Discovery and fallback slice (v1.43.0): `WatchServers` and `WatchEndpoints`
 `Client.WatchValues` (Subscription Client Fallback), all opt in. Standard UA
 Client 2025 has 44 of 48 evidenced, 4 partial and none missing.
 
-Next slices: close the three partial units of the server Profile. These are
-sessions served in parallel (Session Multiple), a default certificate
-(Security Default ApplicationInstance Certificate) and the SemanticsChanged
-bit for a value from a data source (SemanticChange Bit). Then close the rest
-of the client Profile; make a claim depend on the
-configuration of the server (a Profile is claimed only for the endpoints,
-security and limits it is configured with), and only then serve the
+Standard UA Client 2025 is not claimed; the gaps are listed in the report and in LIMITATIONS.md.
+
+Next slices: close the rest of the client Profile; make the claim depend on
+the limits the server is configured with as well, and then serve the
 ConformanceUnits Property; ledger rows against independent peers for the
 units tested Go to Go only; the Part 14 UDP UADP Periodic Fixed publisher
 and subscriber Profiles.

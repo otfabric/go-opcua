@@ -296,7 +296,9 @@ func ServerStatusNodes(s *Server, ServerNode *Node) []*Node {
 	)
 
 	nodes := []*Node{sState, mName, pName, pURI, sVersion, bNumber, bDate, timeStart, timeCurrent, bInfo, sTillShutdown, sReason}
+	sStatus.serverValue()
 	for i := range nodes {
+		nodes[i].serverValue()
 		sStatus.AddRef(nodes[i], id.HasComponent, true)
 	}
 	// The standard nodeset already links Server to ServerStatus; only add the

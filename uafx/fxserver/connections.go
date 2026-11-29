@@ -307,8 +307,8 @@ func EnableConnections(srv *server.Server, ns Namespaces, opts ConnectionOptions
 				return nil, err
 			}
 		}
-		srv.RegisterMethod(n, est, c.establishHandler(ac))
-		srv.RegisterMethod(n, closeID, c.closeHandler(ac))
+		srv.RegisterSerialMethod(n, est, c.establishHandler(ac))
+		srv.RegisterSerialMethod(n, closeID, c.closeHandler(ac))
 		c.acs = append(c.acs, ac)
 	}
 	if len(c.acs) == 0 {

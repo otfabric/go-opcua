@@ -49,8 +49,10 @@ func (s *MethodService) Call(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 		m = s.srv.instanceMethod(m)
 		done := noDone
 		if m.MethodID != nil {
-			if sc := ac.CheckCall(ctx, sess.handle(), m.MethodID); sc != ua.StatusOK {
-				results[i] = &ua.CallMethodResult{StatusCode: sc}
+			var allowed ua.StatusCode
+			outside(ctx, func(ctx context.Context) { allowed = ac.CheckCall(ctx, sess.handle(), m.MethodID) })
+			if allowed != ua.StatusOK {
+				results[i] = &ua.CallMethodResult{StatusCode: allowed}
 				continue
 			}
 			if node := s.srv.Node(m.MethodID); node != nil {
@@ -316,10 +318,7 @@ func declaredInputArguments(srv *Server, methodID *ua.NodeID) []*ua.Argument {
 	if methodNode == nil {
 		return nil
 	}
-	methodNode.mu.RLock()
-	defer methodNode.mu.RUnlock()
-
-	for _, ref := range methodNode.refs {
+	for _, ref := range methodNode.refsSnapshot() {
 		if ref == nil || ref.BrowseName == nil || ref.NodeID == nil || ref.NodeID.NodeID == nil {
 			continue
 		}

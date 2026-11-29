@@ -133,7 +133,7 @@ func (c *Connections) setupStorage() error {
 				if err != nil {
 					return err
 				}
-				c.srv.RegisterMethod(folder, mid, c.storedHandler(fe, m.name))
+				c.srv.RegisterSerialMethod(folder, mid, c.storedHandler(fe, m.name))
 			}
 		}
 	}

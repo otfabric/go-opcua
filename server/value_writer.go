@@ -37,9 +37,8 @@ type ValueWrite struct {
 //
 // A writer may take as long as the application needs, e.g. to write a device
 // and read the value back. It runs off the goroutine that handles the
-// requests of every client, so a slow writer holds up only the Write request
-// it serves. The writes of one session reach the writers in the order the
-// session sent them. ctx ends when the server closes or when the TimeoutHint
+// request, so a slow writer holds up only the Write request it serves. The
+// writes of one session reach the writers in the order the session sent them. ctx ends when the server closes or when the TimeoutHint
 // of the request elapsed.
 type ValueWriter func(ctx context.Context, w *ValueWrite) ua.StatusCode
 

@@ -126,7 +126,7 @@ func (m *pubsubModel) buildConfigFile() {
 		{"CloseAndUpdate", id.PublishSubscribePubSubConfigurationCloseAndUpdate, f.closeAndUpdate},
 	} {
 		s.addMethodRef(obj, x.method)
-		s.RegisterMethod(obj.ID(), ua.NewNumericNodeID(0, x.method), m.method(x.name, x.h))
+		s.RegisterSerialMethod(obj.ID(), ua.NewNumericNodeID(0, x.method), m.method(x.name, x.h))
 	}
 }
 

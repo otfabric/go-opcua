@@ -92,7 +92,7 @@ func (c *ConnectionManager) buildLock(p *projector, obj *server.Node, sid string
 		}
 		*m.at = n.ID()
 		h, key := m.h, s.key
-		c.srv.RegisterMethod(lk.ID(), n.ID(), func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		c.srv.RegisterSerialMethod(lk.ID(), n.ID(), func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 			if c.isClosed() {
 				return nil, ua.StatusBadShutdown
 			}

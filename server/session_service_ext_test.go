@@ -280,17 +280,17 @@ func TestSessionService_validateX509UserToken(t *testing.T) {
 	sess := srv.sb.NewSession()
 	sess.serverNonce = []byte("server-nonce")
 
-	err := svc.validateX509UserToken(sc, sess, &ua.ActivateSessionRequest{}, &ua.X509IdentityToken{})
+	err := svc.validateX509UserToken(context.Background(), sc, sess, &ua.ActivateSessionRequest{}, &ua.X509IdentityToken{})
 	require.ErrorIs(t, err, ua.StatusBadIdentityTokenInvalid)
 
-	err = svc.validateX509UserToken(sc, sess, &ua.ActivateSessionRequest{}, &ua.X509IdentityToken{
+	err = svc.validateX509UserToken(context.Background(), sc, sess, &ua.ActivateSessionRequest{}, &ua.X509IdentityToken{
 		CertificateData: []byte("not-der"),
 	})
 	require.ErrorIs(t, err, ua.StatusBadIdentityTokenInvalid)
 
 	key, der := testUserCert(t)
 	_ = key
-	err = svc.validateX509UserToken(sc, sess, &ua.ActivateSessionRequest{}, &ua.X509IdentityToken{
+	err = svc.validateX509UserToken(context.Background(), sc, sess, &ua.ActivateSessionRequest{}, &ua.X509IdentityToken{
 		CertificateData: der,
 	})
 	require.ErrorIs(t, err, ua.StatusBadIdentityTokenRejected)
@@ -298,13 +298,13 @@ func TestSessionService_validateX509UserToken(t *testing.T) {
 	// On a None channel without a token SecurityPolicy there is nothing to
 	// prove the key with: the token is rejected even with a validator.
 	srv.cfg.x509UserValidator = func([]byte) error { return nil }
-	err = svc.validateX509UserToken(sc, sess, &ua.ActivateSessionRequest{}, &ua.X509IdentityToken{
+	err = svc.validateX509UserToken(context.Background(), sc, sess, &ua.ActivateSessionRequest{}, &ua.X509IdentityToken{
 		CertificateData: der,
 	})
 	require.ErrorIs(t, err, ua.StatusBadIdentityTokenRejected)
 
 	srv.cfg.x509UserValidator = func([]byte) error { return errors.New("nope") }
-	err = svc.validateX509UserToken(sc, sess, &ua.ActivateSessionRequest{}, &ua.X509IdentityToken{
+	err = svc.validateX509UserToken(context.Background(), sc, sess, &ua.ActivateSessionRequest{}, &ua.X509IdentityToken{
 		CertificateData: der,
 	})
 	require.ErrorIs(t, err, ua.StatusBadIdentityTokenRejected)
@@ -352,34 +352,34 @@ func TestSessionService_validateX509UserToken_Signature(t *testing.T) {
 		UserTokenSignature: &ua.SignatureData{Signature: sig, Algorithm: enc.SignatureURI()},
 	}
 
-	require.NoError(t, svc.validateX509UserToken(sc, sess, req, tok))
+	require.NoError(t, svc.validateX509UserToken(context.Background(), sc, sess, req, tok))
 
 	// The validator still decides about a token with a valid signature.
 	srv.cfg.x509UserValidator = func([]byte) error { return errors.New("nope") }
-	require.ErrorIs(t, svc.validateX509UserToken(sc, sess, req, tok), ua.StatusBadIdentityTokenRejected)
+	require.ErrorIs(t, svc.validateX509UserToken(context.Background(), sc, sess, req, tok), ua.StatusBadIdentityTokenRejected)
 	srv.cfg.x509UserValidator = func([]byte) error { return nil }
 
 	// Tampered signature must fail.
 	bad := append([]byte(nil), sig...)
 	bad[0] ^= 0xff
 	req.UserTokenSignature.Signature = bad
-	err = svc.validateX509UserToken(sc, sess, req, tok)
+	err = svc.validateX509UserToken(context.Background(), sc, sess, req, tok)
 	require.ErrorIs(t, err, ua.StatusBadUserSignatureInvalid)
 
 	// Fall back to channel policy when PolicyID is empty.
 	tok.PolicyID = ""
 	req.UserTokenSignature.Signature = sig
-	require.NoError(t, svc.validateX509UserToken(sc, sess, req, tok))
+	require.NoError(t, svc.validateX509UserToken(context.Background(), sc, sess, req, tok))
 
 	// Unknown PolicyID keeps the channel policy (still valid).
 	tok.PolicyID = "missing"
-	require.NoError(t, svc.validateX509UserToken(sc, sess, req, tok))
+	require.NoError(t, svc.validateX509UserToken(context.Background(), sc, sess, req, tok))
 
 	// Unsupported token policy URI fails asymmetric setup.
 	srv.endpoints[0].UserIdentityTokens[0].PolicyID = "bad-policy"
 	srv.endpoints[0].UserIdentityTokens[0].SecurityPolicyURI = "http://example/unsupported"
 	tok.PolicyID = "bad-policy"
-	err = svc.validateX509UserToken(sc, sess, req, tok)
+	err = svc.validateX509UserToken(context.Background(), sc, sess, req, tok)
 	require.ErrorIs(t, err, ua.StatusBadIdentityTokenInvalid)
 
 	// A token whose policy resolves to SecurityPolicy#None is rejected: the
@@ -390,7 +390,7 @@ func TestSessionService_validateX509UserToken_Signature(t *testing.T) {
 	})
 	tok.PolicyID = ""
 	req.UserTokenSignature.Signature = []byte("ignored")
-	require.ErrorIs(t, svc.validateX509UserToken(scNonePol, sess, req, tok), ua.StatusBadIdentityTokenRejected)
+	require.ErrorIs(t, svc.validateX509UserToken(context.Background(), scNonePol, sess, req, tok), ua.StatusBadIdentityTokenRejected)
 	req.UserTokenSignature.Signature = sig
 
 	// Non-RSA user cert fails public-key extraction during signature verify.
@@ -410,7 +410,7 @@ func TestSessionService_validateX509UserToken_Signature(t *testing.T) {
 	srv.endpoints[0].UserIdentityTokens[0].PolicyID = "x509"
 	srv.endpoints[0].UserIdentityTokens[0].SecurityPolicyURI = policy
 	req.UserTokenSignature.Signature = sig
-	err = svc.validateX509UserToken(sc, sess, req, tok)
+	err = svc.validateX509UserToken(context.Background(), sc, sess, req, tok)
 	require.ErrorIs(t, err, ua.StatusBadIdentityTokenInvalid)
 }
 

@@ -27,8 +27,8 @@ func (d *serverDiagnostics) bind() {
 		}
 		n.mu.Lock()
 		n.val = val
-		n.attr[ua.AttributeIDAccessLevel] = DataValueFromValue(access)
-		n.attr[ua.AttributeIDUserAccessLevel] = DataValueFromValue(access)
+		n.setAttr(ua.AttributeIDAccessLevel, DataValueFromValue(access))
+		n.setAttr(ua.AttributeIDUserAccessLevel, DataValueFromValue(access))
 		n.mu.Unlock()
 		return n
 	}
@@ -272,7 +272,7 @@ func (d *serverDiagnostics) variable(sn *sessionNodes, ns *NodeNameSpace, parent
 		ua.AttributeIDUserAccessLevel:         DataValueFromValue(byte(ua.AccessLevelTypeCurrentRead)),
 		ua.AttributeIDMinimumSamplingInterval: DataValueFromValue(float64(0)),
 		ua.AttributeIDHistorizing:             DataValueFromValue(false),
-	}, nil, val)
+	}, nil, val).serverValue()
 	ns.AddNode(n)
 	d.typeDef(n, typeDef)
 	linkChild(parent, n, refType)

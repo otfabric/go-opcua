@@ -456,7 +456,7 @@ func logNodes(srv *server.Server, parent *ua.NodeID, bn *ua.QualifiedName, prefi
 		logs.AddRef(obj, server.RefTypeIDOrganizes, true)
 	}
 	l.node = obj.ID()
-	srv.RegisterMethod(obj.ID(), method.ID(), l.getRecords)
+	srv.RegisterSerialMethod(obj.ID(), method.ID(), l.getRecords)
 	return added, nil
 }
 

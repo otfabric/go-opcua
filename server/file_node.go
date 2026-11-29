@@ -130,7 +130,7 @@ func (s *Server) addMethodNode(ns NameSpace, obj *Node, m *uamethod.Method, h Me
 	linkChild(obj, mn, id.HasComponent)
 	in, out := m.InputArguments(), m.OutputArguments()
 	_ = mn.SetMethodArguments(in, out) // a Method node of a namespace
-	s.RegisterMethod(obj.ID(), mn.ID(), h)
+	s.RegisterSerialMethod(obj.ID(), mn.ID(), h)
 	added := []*ua.NodeID{mn.ID()}
 	if len(in) > 0 {
 		added = append(added, childPropertyID(mn.ID(), "InputArguments"))
@@ -163,12 +163,13 @@ func (s *Server) ServeFile(obj *ua.NodeID, cfg FileConfig) (*FileObject, error) 
 		case id.HasComponent:
 			if h := f.Method(c.name); h != nil {
 				found[c.name] = true
-				s.RegisterMethod(obj, c.node.ID(), h)
+				s.RegisterSerialMethod(obj, c.node.ID(), h)
 			}
 		case id.HasProperty:
 			if v := f.Property(c.name); v != nil {
 				c.node.mu.Lock()
-				c.node.val = v
+				// Size and LastModifiedTime call the FileBackend.
+				c.node.val, c.node.appVal = v, true
 				c.node.mu.Unlock()
 				switch c.name {
 				case "Size", "OpenCount", "LastModifiedTime":

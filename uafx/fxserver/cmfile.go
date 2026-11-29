@@ -112,7 +112,7 @@ func (c *ConnectionManager) addFile() (*cmFile, error) {
 			return nil, err
 		}
 		h := m.h
-		c.srv.RegisterMethod(obj.ID(), n.ID(), func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		c.srv.RegisterSerialMethod(obj.ID(), n.ID(), func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 			if c.isClosed() {
 				return nil, ua.StatusBadShutdown
 			}
