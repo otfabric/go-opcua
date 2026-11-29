@@ -291,7 +291,7 @@ func receiveQosSel(get func(c *conf) *uafx.ReceiveQosSelection) selection {
 			if r == nil {
 				return nil, []*ua.ExtensionObject{}, false
 			}
-			rows := receiveQosRows(r)
+			rows := extobj.Rows(r.ReceiveQosSelection)
 			if len(rows) == 0 && !r.ReceiveQosModify {
 				rows = [][]*ua.ExtensionObject{r.ReceiveQos}
 			}
@@ -310,31 +310,13 @@ func receiveQosSel(get func(c *conf) *uafx.ReceiveQosSelection) selection {
 			if r == nil {
 				return ua.StatusBadNotWritable
 			}
-			if !allowed(q, &r.ReceiveQos, receiveQosRows(r), r.ReceiveQosModify, sameEOs) {
+			if !allowed(q, &r.ReceiveQos, extobj.Rows(r.ReceiveQosSelection), r.ReceiveQosModify, sameEOs) {
 				return ua.StatusBadOutOfRange
 			}
 			r.ReceiveQos = q
 			return ua.StatusGood
 		},
 	}
-}
-
-// receiveQosRows returns the rows of the ReceiveQosSelection of r, without
-// the null ExtensionObjects that fill them; none when it is not a matrix.
-func receiveQosRows(r *uafx.ReceiveQosSelection) [][]*ua.ExtensionObject {
-	if r.ReceiveQosSelection == nil {
-		return nil
-	}
-	m, _ := r.ReceiveQosSelection.Value().([][]*ua.ExtensionObject)
-	out := make([][]*ua.ExtensionObject, len(m))
-	for i, row := range m {
-		for _, eo := range row {
-			if !extobj.Absent(eo) {
-				out[i] = append(out[i], eo)
-			}
-		}
-	}
-	return out
 }
 
 // matrix returns rows with null ExtensionObjects at the end of the shorter

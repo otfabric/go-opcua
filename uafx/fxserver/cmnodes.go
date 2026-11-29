@@ -242,6 +242,9 @@ func shapeOf(conf *uafx.ConnectionConfigurationSetConf) string {
 	for _, s := range conf.ServerAddresses {
 		fmt.Fprintf(&b, "S%q;", s.BrowseName)
 	}
+	if s := sksOf(conf); s != nil {
+		fmt.Fprintf(&b, "K%t%t;", s.SecurityGroups != nil, s.PubSubKeyPushTargets != nil)
+	}
 	for _, a := range conf.AutomationComponentConfigurations {
 		fmt.Fprintf(&b, "A%q/%d;", a.BrowseName, a.ServerAddressIndex)
 	}
@@ -403,6 +406,9 @@ func (c *ConnectionManager) buildSetLocked(k fxcm.SetKey, conf *uafx.ConnectionC
 		return nil, err
 	}
 
+	if err := pb.securityKeys(obj, sid, conf); err != nil {
+		return nil, err
+	}
 	servers, err := pb.servers(obj, sid, conf)
 	if err != nil {
 		return nil, err
@@ -543,7 +549,12 @@ func (p *projector) servers(obj *server.Node, sid string, conf *uafx.ConnectionC
 		}
 		ssid := fmt.Sprintf("%s.ServerAddress[%s]", sid, idPart(sa.BrowseName))
 		x, err := p.v(obj, ssid, qn(cmNS, sa.BrowseName), ua.NewNumericNodeID(cmNS, fxcmid.ServerAddressDataType), -1,
-			ua.NewNumericNodeID(cmNS, fxcmid.ServerAddressType), false, func(*cmView) any { return nil })
+			ua.NewNumericNodeID(cmNS, fxcmid.ServerAddressType), false, func(v *cmView) any {
+				// Its value has the values selected in its components (§9.2.2).
+				s := at(v.conf)
+				return p.structure(&uafx.ServerAddress{Address: s.Address, SecurityMode: s.SecurityMode,
+					SecurityPolicyURI: s.SecurityPolicyURI, ServerURI: s.ServerURI})
+			})
 		if err != nil {
 			return nil, err
 		}
@@ -556,19 +567,20 @@ func (p *projector) servers(obj *server.Node, sid string, conf *uafx.ConnectionC
 			dt   uint32
 			s    selection
 		}{
-			{"Address", id.String, strSel(func(c *uafx.ConnectionConfigurationSetConf) (*string, []string, *bool) {
+			{"Address", id.URIString, strSel(func(c *uafx.ConnectionConfigurationSetConf) (*string, []string, *bool) {
 				s := at(c)
 				return &s.Address, s.AddressSelection, s.AddressModify
 			})},
 			{"SecurityMode", id.MessageSecurityMode, modeSel(func(c *uafx.ConnectionConfigurationSetConf) (*ua.MessageSecurityMode, []ua.MessageSecurityMode, *bool) {
+				// "RestrictToList shall be set to TRUE" (§9.2.2).
 				s := at(c)
-				return &s.SecurityMode, s.SecurityModeSelection, s.SecurityModeModify
+				return &s.SecurityMode, s.SecurityModeSelection, nil
 			})},
 			{"SecurityPolicyUri", id.String, strSel(func(c *uafx.ConnectionConfigurationSetConf) (*string, []string, *bool) {
 				s := at(c)
-				return &s.SecurityPolicyURI, s.SecurityPolicyURISelection, s.SecurityPolicyURIModify
+				return &s.SecurityPolicyURI, s.SecurityPolicyURISelection, nil
 			})},
-			{"ServerUri", id.String, strSel(func(c *uafx.ConnectionConfigurationSetConf) (*string, []string, *bool) {
+			{"ServerUri", id.URIString, strSel(func(c *uafx.ConnectionConfigurationSetConf) (*string, []string, *bool) {
 				s := at(c)
 				return &s.ServerURI, s.ServerURISelection, s.ServerURIModify
 			})},

@@ -1061,7 +1061,9 @@ What `NewConfig` checks:
 Library interpretations, each named in its Finding: the set, its Folders
 and its elements need a non-empty BrowseName, unique among the elements of
 one kind; a SelectionList whose Modify field is absent or FALSE
-(RestrictToList TRUE) has its current value among its Selection (F.1.2.3);
+(RestrictToList TRUE) has its current value among its Selection (F.1.2.3),
+a ReceiveQos among the rows of its ReceiveQosSelection (F.1.19; one that is
+not a matrix has none);
 a flow has one publisher; a flow is unicast or multicast by the kind of its
 IP address, and one with a host name is not checked; index 0 of the
 Namespaces of a ServerAddress is the OPC UA namespace, as in a
@@ -1881,7 +1883,20 @@ NodeIds of its own.
   10000-5 §7.18, §6.8.1): the value, its Selections and RestrictToList,
   TRUE unless the set's `<Var>Modify` is TRUE (F.1.2.3). A field without
   a Selection has its value as its only Selection. CleanupTimeout and
-  IsPersistent are shown, not writable.
+  IsPersistent are shown, not writable. The SecurityMode and
+  SecurityPolicyUri of a ServerAddress and the SecurityPolicyUri of the
+  SecurityKeyServer have RestrictToList TRUE whatever the `<Var>Modify` of
+  the set says (§9.2.2, §9.3.2).
+- The value of a ServerAddress and of the SecurityKeyServer is the structure
+  with the values selected in its components (§9.2.2, §9.3.2).
+- SecurityKeyServer, SecurityGroups and PubSubKeyPushTargets are Optional
+  (Table 89): a set with a null SecurityKeyServer has none of them, and the
+  arrays are there when the set has them. The components of SecurityKeyServer
+  except UsePushModel are SelectionLists; UsePushModel and the arrays are
+  read-only, changed with the configuration of the set. No clause restricts
+  who reads them, so (library interpretation) the properties of a
+  SecurityGroup and of a push target are shown with their keys and null
+  values: what they hold is vendor-specific and may be a secret.
 - A MessageSecurityMode is shown as an Int32 (Part 6 §5.2.4).
 - A NodeIdentifier is shown as the PortableNodeIdentifier the NodeSet
   gives the Variable (CM DataType 3012): its namespace indexes are mapped

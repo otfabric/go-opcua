@@ -8,6 +8,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/otfabric/go-opcua/internal/extobj"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx"
 	"github.com/otfabric/go-opcua/uafx/fxacid"
@@ -188,6 +189,9 @@ func (c *Config) buildFlows(k *checker) []*flow {
 			}
 			if sc.ReceiveQos != nil && fc.Qos == nil {
 				k.add(q+".ReceiveQos", "§6.13.3", "present while the flow has no Qos")
+			}
+			if sc.ReceiveQos != nil {
+				receiveQosSelection(k, q+".ReceiveQos", sc.ReceiveQos)
 			}
 			optSelection(k, q+".MessageReceiveTimeout", &sc.MessageReceiveTimeout, sc.MessageReceiveTimeoutSelection, flag(sc.MessageReceiveTimeoutModify))
 		}
@@ -419,6 +423,26 @@ func optSelection[T comparable](k *checker, path string, cur *T, sel []T, modify
 	if cur != nil {
 		selection(k, path, *cur, sel, modify)
 	}
+}
+
+// receiveQosSelection checks the SelectionList of a ReceiveQos (F.1.2.3,
+// F.1.19): each row of the matrix is one value. A ReceiveQosSelection that is
+// not a matrix holds no rows.
+func receiveQosSelection(k *checker, path string, r *uafx.ReceiveQosSelection) {
+	rows := extobj.Rows(r.ReceiveQosSelection)
+	if len(rows) == 0 || r.ReceiveQosModify {
+		return
+	}
+	if !slices.ContainsFunc(rows, func(row []*ua.ExtensionObject) bool { return slices.EqualFunc(row, r.ReceiveQos, sameEO) }) {
+		k.add(path, libInterp+": F.1.2.3, F.1.19", "not one of the rows of the ReceiveQosSelection and ReceiveQosModify is FALSE")
+	}
+}
+
+// sameEO reports whether a and b have the same binary encoding.
+func sameEO(a, b *ua.ExtensionObject) bool {
+	x, err1 := ua.Encode(a)
+	y, err2 := ua.Encode(b)
+	return err1 == nil && err2 == nil && bytes.Equal(x, y)
 }
 
 // address returns the Address of an AddressSelection, nil when absent.
