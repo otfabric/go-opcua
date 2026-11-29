@@ -370,6 +370,10 @@ func (s *Server) writeTarget(t *ua.FieldTargetDataType, dv *ua.DataValue) ua.Sta
 		if attr != ua.AttributeIDValue {
 			return ua.StatusBadWriteNotSupported // Part 4 §5.11.4.2
 		}
+		// So is a Variable with WriteFullArrayOnly (Part 3 §8.58).
+		if n := s.Node(t.TargetNodeID); n != nil && n.writeFullArrayOnly() {
+			return ua.StatusBadWriteNotSupported
+		}
 		cur := ns.Attribute(t.TargetNodeID, ua.AttributeIDValue)
 		switch {
 		case cur != nil && cur.Status == ua.StatusBadNodeIDUnknown:

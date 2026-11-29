@@ -761,6 +761,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server: the audit event of an event Replace or Update has the events before it as OldValues, with the fields of the SelectClauses (OPC 10000-11 §5.8.2), read with the `ReadEvents` of the history provider; they were null. That of a delete at times has the modified values and the Annotations it deletes, too ("A Server should report all deleted values", §5.8.7; "all raw values, ModifiedValues, and Annotations", §6.9.6.2).
 - server (a specification fix, OPC 10000-4 §7.12, "There are no symbolicIds provided for standard StatusCodes", "The symbolicId shall not contain StatusCodes", "The namespaceUri shall not be the standard OPC UA namespace"): the DiagnosticInfos of a response have no SymbolicId and no NamespaceUri; they had the name of the StatusCode in the namespace of OPC UA. A request that asks for symbolic ids only gets no DiagnosticInfos. The description of the StatusCode stays in the LocalizedText.
 - server, HistoryUpdate of events (a specification fix, OPC 10000-11 §6.9.4.2, "If the selectClause specifies fields which are not valid for the EventType or cannot be saved by the Historian then the related operationResults entry shall indicate Good_DataIgnored", §6.9.4.3): a field that the EventType of the event and its supertypes do not declare, a ConditionId of an event that is no Condition and an Attribute other than the Value of a Variable are ignored, with `Good_DataIgnored`; they were stored. It is `Good_DataIgnored` for a null value too. A Replace without EventType is checked against the EventType of the stored event.
+- server, PubSub (a specification fix, OPC 10000-3 §8.58, WriteFullArrayOnly "Indicates if Write of IndexRange is supported", with OPC 10000-4 §5.11.4.2): a target variable with a WriteIndexRange whose Variable sets WriteFullArrayOnly is not written, `Bad_WriteNotSupported`, as by the Write service; the range was merged.
 
 ### Fixed
 
@@ -1076,6 +1077,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server: the event updates in `TestAuditHistoryEvents`, the delete at times in `TestAuditHistoryUpdate`, `TestAuditOldEventsUnavailable`.
 - `TestAddDiagnostics_Bits` and `TestDiagBuilder_Info` (`server`): no SymbolicId for a StatusCode, and no description longer than a localizedText may be. Changed as the clause asks: `TestAddDiagnostics_*` and `TestDiagnostics_ReturnDiagnostics` (`conformance`), which expected the name of the StatusCode as SymbolicId.
 - server: the diagnostics in `TestHistoryUpdateEvents`, `TestAddDiagnostics_HistoryUpdate`.
+- server: WriteFullArrayOnly in `TestPubSubCov_WriteTarget`.
 
 ---
 

@@ -217,6 +217,14 @@ func TestPubSubCov_WriteTarget(t *testing.T) {
 		TargetNodeID: ua.NewStringNodeID(ns.ID(), "missing"), WriteIndexRange: "1"}, one))
 
 	require.Equal(t, ua.StatusOK, s.writeTarget(&ua.FieldTargetDataType{TargetNodeID: arr.ID(), WriteIndexRange: "1"}, one))
+
+	// A Variable with WriteFullArrayOnly takes the whole array only.
+	full := ns.AddNewVariableStringNode("full", []int32{1, 2, 3})
+	require.NoError(t, full.SetAttribute(ua.AttributeIDAccessLevelEx, DataValueFromValue(uint32(ua.AccessLevelExTypeWriteFullArrayOnly))))
+	require.Equal(t, ua.StatusBadWriteNotSupported, s.writeTarget(&ua.FieldTargetDataType{TargetNodeID: full.ID(), WriteIndexRange: "1"}, one))
+	require.Equal(t, []int32{1, 2, 3}, full.Value().Value.Value(), "nothing written")
+	require.Equal(t, ua.StatusOK, s.writeTarget(&ua.FieldTargetDataType{TargetNodeID: full.ID()}, one))
+	require.Equal(t, one.Value.Value(), full.Value().Value.Value())
 	require.Equal(t, []int32{7, 5, 9}, arr.Value().Value.Value())
 }
 
