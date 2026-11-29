@@ -271,7 +271,8 @@ func (q *queryScope) readStatus(srv *Server, id *ua.NodeID) ua.StatusCode {
 func (s *QueryService) readDataDescription(scope *queryScope, node *Node, dd *ua.QueryDataDescription) *ua.Variant {
 	target := node.ID()
 	if dd.RelativePath != nil && len(dd.RelativePath.Elements) > 0 {
-		resolved, st := s.srv.resolveRelativePath(node.ID(), dd.RelativePath, scope.canBrowse(s.srv))
+		canBrowse := scope.canBrowse(s.srv)
+		resolved, st := s.srv.resolveRelativePath(node.ID(), dd.RelativePath, func(n *Node) bool { return canBrowse(n.ID()) })
 		if st != ua.StatusGood {
 			return &ua.Variant{}
 		}

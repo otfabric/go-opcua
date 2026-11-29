@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"iter"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/otfabric/go-opcua/id"
@@ -656,7 +657,8 @@ func (n *Node) BrowseAll(ctx context.Context, refType uint32, dir ua.BrowseDirec
 // Start node: the receiver node n (StartingNode in the request).
 // Namespace: each segment can specify its own namespace via pathNames[i].NamespaceIndex.
 // Path format: slice of QualifiedName; traversal uses HierarchicalReferences.
-// Error behavior: returns (nil, err) if the path does not resolve (no targets or non-OK status), the service fails, or the client is not connected. err may be a ua.StatusCode (e.g. StatusBadNotFound).
+// Several targets: the first one is returned, which the type definition of n declares if one does (OPC 10000-4 §5.9.4).
+// Error behavior: returns (nil, err) if the path does not resolve (no targets in the server or a Bad status), the service fails, or the client is not connected. err may be a ua.StatusCode (e.g. StatusBadNoMatch).
 // For a dot-separated path string with one namespace for all segments, use TranslateBrowsePathInNamespaceToNodeID.
 func (n *Node) TranslateBrowsePathsToNodeIDs(ctx context.Context, pathNames []*ua.QualifiedName) (*ua.NodeID, error) {
 	req := ua.TranslateBrowsePathsToNodeIDsRequest{
@@ -686,19 +688,35 @@ func (n *Node) TranslateBrowsePathsToNodeIDs(ctx context.Context, pathNames []*u
 				return ua.StatusBadUnexpectedError
 			}
 
-			if resp.Results[0].StatusCode != ua.StatusOK {
-				return resp.Results[0].StatusCode
-			}
-
-			if len(resp.Results[0].Targets) == 0 {
-				return ua.StatusBadUnexpectedError
-			}
-			nodeID = resp.Results[0].Targets[0].TargetID.NodeID
-			return nil
+			var err error
+			nodeID, err = pathTarget(resp.Results[0])
+			return err
 		}
 		return ua.StatusBadUnexpectedError
 	})
 	return nodeID, err
+}
+
+// pathTarget returns the NodeID of the first target of a browse path. Beside
+// those in other Servers (Uncertain_ReferenceOutOfServer) it is the first one in
+// this Server that the whole path leads to (OPC 10000-4 §5.9.4).
+func pathTarget(res *ua.BrowsePathResult) (*ua.NodeID, error) {
+	i := -1
+	switch res.StatusCode {
+	case ua.StatusOK:
+		if len(res.Targets) == 0 {
+			return nil, ua.StatusBadUnexpectedError
+		}
+		i = 0
+	case ua.StatusUncertainReferenceOutOfServer:
+		i = slices.IndexFunc(res.Targets, func(t *ua.BrowsePathTarget) bool {
+			return t.TargetID.ServerIndex == 0 && t.RemainingPathIndex == math.MaxUint32
+		})
+	}
+	if i < 0 {
+		return nil, res.StatusCode
+	}
+	return res.Targets[i].TargetID.NodeID, nil
 }
 
 // TranslateBrowsePathInNamespaceToNodeID resolves a dot-separated browse path to a NodeID, with all segments in one namespace.

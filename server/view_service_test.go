@@ -320,7 +320,7 @@ func TestViewService_TranslateBrowsePathsToNodeIDs(t *testing.T) {
 						ReferenceTypeID: ua.NewNumericNodeID(0, id.HasComponent),
 						IsInverse:       false,
 						IncludeSubtypes: true,
-						TargetName:      &ua.QualifiedName{Name: "target_node"},
+						TargetName:      &ua.QualifiedName{NamespaceIndex: ns.ID(), Name: "target_node"},
 					}},
 				},
 			}},

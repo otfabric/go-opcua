@@ -130,16 +130,22 @@ func (s *Server) resolve(e *ua.ExpandedNodeID) (*ua.ExpandedNodeID, bool) {
 		if ns.Name() != e.NamespaceURI {
 			continue
 		}
-		n := ua.NewNodeIDFromExpandedNodeID(e)
-		switch n.Type() {
-		case ua.NodeIDTypeTwoByte, ua.NodeIDTypeFourByte, ua.NodeIDTypeNumeric:
-			n = ua.NewNumericNodeID(uint16(i), n.IntID())
-		default:
-			_ = n.SetNamespace(uint16(i))
-		}
+		n := nodeIDIn(e.NodeID, uint16(i))
 		return ua.NewExpandedNodeID(n, "", e.ServerIndex), true
 	}
 	return nil, false
+}
+
+// nodeIDIn returns n with the NamespaceIndex ns.
+func nodeIDIn(n *ua.NodeID, ns uint16) *ua.NodeID {
+	switch n.Type() {
+	case ua.NodeIDTypeTwoByte, ua.NodeIDTypeFourByte, ua.NodeIDTypeNumeric:
+		return ua.NewNumericNodeID(ns, n.IntID())
+	default:
+		n = ua.NewNodeIDFromExpandedNodeID(ua.NewExpandedNodeID(n, "", 0))
+		_ = n.SetNamespace(ns)
+		return n
+	}
 }
 
 // resolveItem returns item with the ExpandedNodeIds resolved.

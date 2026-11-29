@@ -343,9 +343,45 @@ func (n *Node) SetAttribute(id ua.AttributeID, val *ua.DataValue) error {
 		if s := n.server(); s != nil {
 			s.ChangeNotification(n.ID())
 		}
+	case ua.AttributeIDBrowseName:
+		if val == nil || val.Value == nil {
+			break
+		}
+		if name, ok := val.Value.Value().(*ua.QualifiedName); ok {
+			n.renameRefs(name)
+		}
 	default:
 	}
 	return err
+}
+
+// renameRefs gives the references to n its new BrowseName, which is that of a
+// ReferenceDescription (Part 4 §7.29) and what a RelativePath is followed by
+// (§7.30). They are those whose inverse n holds.
+func (n *Node) renameRefs(name *ua.QualifiedName) {
+	for _, r := range n.refsSnapshot() {
+		if r == nil || r.NodeID == nil || r.NodeID.NodeID == nil || r.NodeID.ServerIndex != 0 {
+			continue
+		}
+		if t := n.lookup(r.NodeID.NodeID); t != nil {
+			t.renameRefsTo(n.ID(), name)
+		}
+	}
+}
+
+// renameRefsTo gives the references of n to the node to the BrowseName name.
+// A ReferenceDescription may be in use: a renamed one is another.
+func (n *Node) renameRefsTo(to *ua.NodeID, name *ua.QualifiedName) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for i, r := range n.refs {
+		if r != nil && r.NodeID != nil && r.NodeID.ServerIndex == 0 && sameNodeID(r.NodeID.NodeID, to) {
+			renamed := *r
+			renamed.BrowseName = name
+			n.refs[i] = &renamed
+			n.nodeVersionKnown = false
+		}
+	}
 }
 
 // setAttribute is SetAttribute without the model and semantic change
@@ -401,7 +437,9 @@ func (n *Node) BrowseName() *ua.QualifiedName {
 }
 
 func (n *Node) SetBrowseName(s string) {
-	n.setAttr(ua.AttributeIDBrowseName, DataValueFromValue(&ua.QualifiedName{Name: s}))
+	name := &ua.QualifiedName{Name: s}
+	n.setAttr(ua.AttributeIDBrowseName, DataValueFromValue(name))
+	n.renameRefs(name)
 }
 
 func (n *Node) DisplayName() *ua.LocalizedText {
@@ -548,6 +586,7 @@ func (n *Node) AddObject(o *Node) *Node {
 	}
 	nn.SetNodeClass(ua.NodeClassObject)
 	ref := refs.Organizes(nn.id, nn.BrowseName().Name, nn.DisplayName().Text, nn.DataType())
+	ref.BrowseName = nn.BrowseName()
 	n.mu.Lock()
 	n.refs = append(n.refs, ref)
 	n.noteRefAppended(ref)
@@ -570,6 +609,7 @@ func (n *Node) AddVariable(o *Node) *Node {
 	}
 	nn.SetNodeClass(ua.NodeClassVariable)
 	ref := refs.Organizes(nn.id, nn.BrowseName().Name, nn.DisplayName().Text, nn.DataType())
+	ref.BrowseName = nn.BrowseName()
 	n.mu.Lock()
 	n.refs = append(n.refs, ref)
 	n.noteRefAppended(ref)

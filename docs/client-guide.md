@@ -845,6 +845,8 @@ The **TranslateBrowsePathsToNodeIDs** service resolves a path of browse names to
 | `node.TranslateBrowsePathInNamespaceToNodeID(ctx, ns, path)` | Receiver node | All segments use ns | (nil, err); err may be ua.StatusCode |
 | `node.TranslateBrowsePathsToNodeIDs(ctx, pathNames)` | Receiver node | Per-segment (QualifiedName.NamespaceIndex) | Same |
 
+A segment is the BrowseName of a node with its namespace: namespace 0 is the namespace of the OPC UA standard, not a wildcard (OPC 10000-4 A.2). A path that leads to several nodes resolves to the first target of the server, which is the one the type definition of the start node declares, if there is one (OPC 10000-4 §5.9.4); `Client.TranslateBrowsePathsToNodeIDs` returns all of them.
+
 ### High-level: resolve from Objects folder
 
 **NodeFromPath** resolves a dot-separated path from the server's Objects folder (namespace 0):
