@@ -309,12 +309,13 @@ func testCertMgmtPushExt(t *testing.T, pc pushExtClient) {
 			if containsCert(srv.TrustList().TrustedCertificates, extra) || out.TrustListAfter == nil || out.TrustListAfter.has(extra) {
 				t.Fatal("the certificate is still trusted after RemoveCertificate")
 			}
-			// --issuer: AddCertificate to the issuer list.
+			// --issuer: "If FALSE Bad_CertificateInvalid is returned" (OPC
+			// 10000-12 §7.8.2.6, IsTrustedCertificate).
 			issuer := selfSigned(t, "issuer")
-			out = push(t, endpoint, map[string][]byte{"issuer.der": issuer}, "--add-certificate", "/work/issuer.der", "--issuer", "--apply")
-			if !good(out.AddCertificateStatus) || !containsCert(srv.TrustList().IssuerCertificates, issuer) ||
-				containsCert(srv.TrustList().TrustedCertificates, issuer) {
-				t.Fatalf("AddCertificate --issuer %+v: not (only) in the issuer list of the go server", out.AddCertificateStatus)
+			_, out = runPushExt(t, pc, endpoint, map[string][]byte{"issuer.der": issuer}, "--add-certificate", "/work/issuer.der", "--issuer")
+			if out.AddCertificateStatus == nil || ua.StatusCode(out.AddCertificateStatus.Code) != ua.StatusBadCertificateInvalid ||
+				containsCert(srv.TrustList().IssuerCertificates, issuer) || containsCert(srv.TrustList().TrustedCertificates, issuer) {
+				t.Fatalf("AddCertificate --issuer %+v: want Bad_CertificateInvalid and no change", out.AddCertificateStatus)
 			}
 		})
 	}

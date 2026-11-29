@@ -66,9 +66,12 @@ func TestView_NodeChildrenAndReferences(t *testing.T) {
 func TestView_TranslateBrowsePath(t *testing.T) {
 	c, f, ctx := setup(t)
 
-	// Browse names are registered in namespace 0 even for custom-namespace nodes.
+	// The browse name of a node is in its own namespace, and a TargetName in
+	// namespace 0 is not that (OPC 10000-4 §7.30, A.2).
 	n := c.Node(f.MethodObject)
-	target, err := n.TranslateBrowsePathInNamespaceToNodeID(ctx, 0, "Int32")
+	_, err := n.TranslateBrowsePathInNamespaceToNodeID(ctx, 0, "Int32")
+	require.ErrorIs(t, err, ua.StatusBadNoMatch)
+	target, err := n.TranslateBrowsePathInNamespaceToNodeID(ctx, f.NSIndex, "Int32")
 	require.NoError(t, err)
 	require.NotNil(t, target)
 	require.Equal(t, f.Int32.String(), target.String())

@@ -546,6 +546,8 @@ func (n *Node) TranslateBrowsePathsToNodeIDs(ctx context.Context, pathNames []*u
 func (n *Node) TranslateBrowsePathInNamespaceToNodeID(ctx context.Context, ns uint16, browsePath string) (*ua.NodeID, error)
 ```
 
+Namespace 0 is that of the OPC UA standard, not a wildcard. Of several targets they return the first (OPC 10000-4 §5.9.4); `Client.TranslateBrowsePathsToNodeIDs` returns all.
+
 `TranslateBrowsePathInNamespaceToNodeID` splits `browsePath` on "." and builds a path of [QualifiedName](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#QualifiedName) segments in the given namespace. Use when the path starts from this node (e.g. custom root). For paths from the server's Objects folder, use `Client.NodeFromPath` or `Client.NodeFromPathInNamespace` instead.
 
 #### Walk
@@ -2230,6 +2232,19 @@ to deny. `CheckBrowse` is also asked for the target of each Reference that
 Browse, BrowseNext, Query and TranslateBrowsePathsToNodeIds return or follow:
 the References to a node it denies are left out (OPC 10000-3 §8.55).
 
+A controller that also implements `AttributeAccessController` is asked for the
+Attributes other than the Value with their AttributeId. The
+`RBACAccessController` checks the permission of each Attribute (OPC 10000-3
+§8.55); `RBACAccessController.Attributes()` has these checks for a controller
+of the application.
+
+```go
+type AttributeAccessController interface {
+    CheckReadAttribute(ctx context.Context, session *Session, nodeID *ua.NodeID, attributeID ua.AttributeID) ua.StatusCode
+    CheckWriteAttribute(ctx context.Context, session *Session, nodeID *ua.NodeID, attributeID ua.AttributeID) ua.StatusCode
+}
+```
+
 ```go
 type DefaultAccessController struct{}  // allows all operations
 ```
@@ -3131,6 +3146,7 @@ type PushManagement struct {
     TrustListUpdateFrequency time.Duration         // UpdateFrequency; drives TrustListOutOfDate
     Alarms                   *CertificateAlarms    // CertificateExpired and TrustListOutOfDate alarms
     CertificateGroups        []CertificateGroup    // certificate groups of the application
+    OnReset                  func()                // after ResetToServerDefaults: the application restarts the server
 }
 type CertificateGroup struct {
     Name             string                // BrowseName; NodeId "CertificateGroups.<Name>" in CertificateAlarmsNamespaceURI

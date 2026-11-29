@@ -105,18 +105,14 @@ func (m *pushManager) reportCerts(r *pushReport, before map[certKey]string) {
 //   - a TrustListUpdatedAuditEventType event for each trust list that changed
 //     (§7.8.2.13) and a CertificateUpdatedAuditEventType event for each
 //     certificate (§7.10.27: "If ApplyChanges affects multiple Certificates
-//     then this Event is raised for each changed Certificate").
+//     then this Event is raised for each changed Certificate");
+//   - an AuditUpdateMethodEventType event for the other Methods that modify the
+//     state of the server, or were refused, without one of these (changesState).
 func (s *Server) auditPush(ctx context.Context, r *pushReport, name string, object, method *ua.NodeID, args, out []*ua.Variant, sc ua.StatusCode) {
 	if !s.auditing.Load() {
 		return
 	}
-	var certEvent []byte
-	for _, x := range r.certs {
-		s.auditCheck(x.cert, certCheck{suppressed: x.check.suppressed})
-		if err := x.check.err; err != nil {
-			certEvent = s.auditCertificate(x.cert, err, x.check.status(), r.invalidURI)
-		}
-	}
+	certEvent := s.auditCerts(r)
 	event := func(auditType uint32, subject string, fields map[string]*ua.NodeID) {
 		s.emitTrustAudit(ctx, auditType, name, object, method, subject, args, out, sc, certEvent, fields)
 	}
@@ -132,6 +128,9 @@ func (s *Server) auditPush(ctx context.Context, r *pushReport, name string, obje
 	if changesTrustList(name) {
 		event(id.TrustListUpdateRequestedAuditEventType, "", nil)
 	}
+	if changesState(name) && len(r.trustLists)+len(r.slots) == 0 {
+		event(id.AuditUpdateMethodEventType, "", nil)
+	}
 	for _, g := range r.trustLists {
 		event(id.TrustListUpdatedAuditEventType, "the TrustList of "+g.name, map[string]*ua.NodeID{"TrustListId": g.trustListID()})
 	}
@@ -143,10 +142,36 @@ func (s *Server) auditPush(ctx context.Context, r *pushReport, name string, obje
 	}
 }
 
+// auditCerts reports the audit events of the certificates that a call
+// validated. It returns the EventId of that of the one it was refused for.
+func (s *Server) auditCerts(r *pushReport) (certEvent []byte) {
+	for _, x := range r.certs {
+		s.auditCheck(x.cert, certCheck{suppressed: x.check.suppressed})
+		if err := x.check.err; err != nil {
+			certEvent = s.auditCertificate(x.cert, err, x.check.status(), r.invalidURI)
+		}
+	}
+	return certEvent
+}
+
 // changesTrustList reports whether a Method of TrustListType changes the
 // TrustList (Part 12 §7.8.2.12).
 func changesTrustList(method string) bool {
 	return method == "CloseAndUpdate" || method == "AddCertificate" || method == "RemoveCertificate"
+}
+
+// changesState reports whether a Method of ServerConfigurationType without an
+// EventType of its own modifies the state of the server: the calls "shall
+// generate an audit Event of type AuditUpdateMethodEventType or subtypes of it",
+// "for both successful and failed service invocations" (Part 4 §6.5.9).
+// CreateSigningRequest is not one of them: its Nonce is entropy of a private
+// key.
+func changesState(method string) bool {
+	switch method {
+	case "CreateSelfSignedCertificate", "DeleteCertificate", "ApplyChanges", "CancelChanges", "ResetToServerDefaults":
+		return true
+	}
+	return false
 }
 
 // emitTrustAudit reports the audit event of type auditType of the Method name

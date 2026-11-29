@@ -368,22 +368,16 @@ func (s *ViewService) translatePath(sc *uasc.SecureChannel, sess *session, bp *u
 		return &ua.BrowsePathResult{StatusCode: st}
 	}
 
-	target, st := s.srv.resolveRelativePath(bp.StartingNode, bp.RelativePath, func(n *ua.NodeID) bool {
-		return s.browseAccess(sc, sess, n) == ua.StatusOK
+	// "The last element in the relativePath shall always have a targetName
+	// specified" (Part 4 §5.9.4.2), as the others (§7.30), and "the relativePath
+	// contained an empty list" is Bad_NothingToDo (Table 42).
+	if bp.RelativePath == nil || len(bp.RelativePath.Elements) == 0 {
+		return &ua.BrowsePathResult{StatusCode: ua.StatusBadNothingToDo}
+	}
+	targets, st := s.srv.relativePathTargets(bp.StartingNode, bp.RelativePath, func(n *Node) bool {
+		return s.browseAccess(sc, sess, n.ID()) == ua.StatusOK
 	})
-	if st != ua.StatusGood {
-		return &ua.BrowsePathResult{StatusCode: st}
-	}
-
-	return &ua.BrowsePathResult{
-		StatusCode: ua.StatusGood,
-		Targets: []*ua.BrowsePathTarget{
-			{
-				TargetID:           ua.NewExpandedNodeID(target, "", 0),
-				RemainingPathIndex: 0xFFFFFFFF, // indicates complete resolution
-			},
-		},
-	}
+	return &ua.BrowsePathResult{StatusCode: st, Targets: targets}
 }
 
 // RegisterNodes implements the OPC UA RegisterNodes service.

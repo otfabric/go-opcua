@@ -130,6 +130,16 @@ type PushManagement struct {
 	// itself: the application reads them with Server.GroupCertificate and
 	// validates against their trust lists with Server.VerifyGroupCertificate.
 	CertificateGroups []CertificateGroup
+
+	// OnReset, if set, is called in a goroutine of its own after a
+	// ResetToServerDefaults. The server has the configuration it was started
+	// with again and announces SHUTDOWN_4 ("after this Method completes the
+	// Server shall set the ServerState to SHUTDOWN", Part 12 §7.10.13), with
+	// ten seconds in SecondsTillShutdown for the client to receive the
+	// response. It does not stop by itself: the application restarts it after
+	// that time, or calls Server.SetServerState with RUNNING_0 when it goes
+	// on without.
+	OnReset func()
 }
 
 // CertificateGroup is a certificate group of the application (see

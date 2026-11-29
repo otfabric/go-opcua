@@ -228,10 +228,10 @@ func TestBrowsePermission_Query(t *testing.T) {
 	mid.AddRef(leaf, id.HasComponent, true)
 
 	path := &ua.RelativePath{}
-	for _, n := range []string{"mid", "leaf"} {
+	for _, n := range []*ua.QualifiedName{mid.BrowseName(), leaf.BrowseName()} {
 		path.Elements = append(path.Elements, &ua.RelativePathElement{
 			ReferenceTypeID: ua.NewNumericNodeID(0, id.HasComponent), IncludeSubtypes: true,
-			TargetName: &ua.QualifiedName{Name: n},
+			TargetName: n,
 		})
 	}
 	query := func(filter *ua.ContentFilter) []*ua.QueryDataSet {
@@ -263,7 +263,7 @@ func TestBrowsePermission_Query(t *testing.T) {
 	}
 	simple := filter(ua.FilterOperatorEquals,
 		ua.NewExtensionObject(&ua.SimpleAttributeOperand{
-			BrowsePath:  []*ua.QualifiedName{{Name: "mid"}, {Name: "leaf"}},
+			BrowsePath:  []*ua.QualifiedName{mid.BrowseName(), leaf.BrowseName()},
 			AttributeID: ua.AttributeIDValue,
 		}), lit(ua.MustVariant(int32(7))))
 	related := filter(ua.FilterOperatorRelatedTo, lit(ua.MustVariant(typ)),

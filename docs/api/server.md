@@ -228,6 +228,8 @@ CheckBrowse is asked for the Node of a Browse, BrowseNext, Query or TranslateBro
 
 The [Session](#type-session) parameter is the session of the request (nil without one): its SessionId, user identity and roles, for role-based or user-based access control.
 
+CheckRead and CheckWrite are asked for every Attribute, unless the controller is an [AttributeAccessController](#type-attributeaccesscontroller).
+
 Provide a custom implementation via [WithAccessController](#func-withaccesscontroller). The default is [DefaultAccessController](#type-defaultaccesscontroller) which allows all operations.
 
 ### type AggregateConfigProvider
@@ -520,6 +522,17 @@ type AttrValue struct {
 ```go
 func NewAttrValue(v *ua.DataValue) *AttrValue
 ```
+
+### type AttributeAccessController
+
+```go
+type AttributeAccessController interface {
+	CheckReadAttribute(ctx context.Context, session *Session, nodeID *ua.NodeID, attributeID ua.AttributeID) ua.StatusCode
+	CheckWriteAttribute(ctx context.Context, session *Session, nodeID *ua.NodeID, attributeID ua.AttributeID) ua.StatusCode
+}
+```
+
+AttributeAccessController is an optional interface of an [AccessController](#type-accesscontroller) that tells the Attributes apart. The Read, Write and Query services and the MonitoredItems ask it instead of CheckRead and CheckWrite for the Attributes other than the Value, for which a permission of their own decides (Part 3 §8.55); CheckRead and CheckWrite are asked for the Value, the history of a node and the changes that are no Write. [RBACAccessController.Attributes](#func-rbacaccesscontroller-attributes) is one that a controller with an RBACAccessController can ask.
 
 ### type AttributeService
 
@@ -3355,7 +3368,7 @@ AddReferences implements the OPC UA AddReferences service. [https://reference.op
 func (s *NodeManagementService) DeleteNodes(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error)
 ```
 
-DeleteNodes implements the OPC UA DeleteNodes service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8.4](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8.4)
+DeleteNodes implements the OPC UA DeleteNodes service. With deleteTargetReferences it deletes the references from the nodes of this server that the deleted node holds the inverse end of; "the Server cannot guarantee that it is able to delete all References from TargetNodes", and a reference from another server is Uncertain\_ReferenceNotDeleted. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8.4](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8.4)
 
 #### func (NodeManagementService) DeleteReferences
 
@@ -3446,7 +3459,7 @@ ChangeNotification notifies OPC UA subscribers if a node was changed without usi
 func (as *NodeNameSpace) DeleteNode(nid *ua.NodeID) ua.StatusCode
 ```
 
-DeleteNode removes the node nid and the references it is the source of, also from the targets that hold their inverse direction (Part 4 §5.8.4: deleting a Node deletes its References; AddRef records both ends). The references of which it is the target stay with their source nodes.
+DeleteNode removes the node nid and the references it is the source of, also from the targets that hold their inverse direction (Part 4 §5.8.4: deleting a Node deletes its References; AddRef records both ends). The references of which it is the target stay with their source nodes, as with DeleteNodes and deleteTargetReferences FALSE.
 
 The node, and the targets whose references go, report the change when they have a NodeVersion Property (see [WithModelChangeEvents](#func-withmodelchangeevents)).
 
@@ -4756,6 +4769,16 @@ type PushManagement struct {
 	// itself: the application reads them with Server.GroupCertificate and
 	// validates against their trust lists with Server.VerifyGroupCertificate.
 	CertificateGroups []CertificateGroup
+
+	// OnReset, if set, is called in a goroutine of its own after a
+	// ResetToServerDefaults. The server has the configuration it was started
+	// with again and announces SHUTDOWN_4 ("after this Method completes the
+	// Server shall set the ServerState to SHUTDOWN", Part 12 §7.10.13), with
+	// ten seconds in SecondsTillShutdown for the client to receive the
+	// response. It does not stop by itself: the application restarts it after
+	// that time, or calls Server.SetServerState with RUNNING_0 when it goes
+	// on without.
+	OnReset func()
 }
 ```
 
@@ -4814,6 +4837,8 @@ RBACAccessController enforces OPC UA role-based access control by checking the n
 
 For each operation, it looks up the target node, retrieves its rolePermissions, and verifies that at least one of the session's roles has the required permission. A node without RolePermissions is checked against the DefaultRolePermissions of its namespace (Part 3 §4.9.3, §5.2.9; see [Server.SetNamespaceDefaults](#func-server-setnamespacedefaults)). If neither is defined, the operation is allowed.
 
+The Value needs the Read and Write permissions, the other Attributes those of [RBACAccessController.Attributes](#func-rbacaccesscontroller-attributes). A type that embeds an RBACAccessController is asked CheckRead and CheckWrite, which it may override, for all Attributes; it has Attributes as its own with the methods of an [AttributeAccessController](#type-attributeaccesscontroller).
+
 #### func NewRBACAccessController
 
 ```go
@@ -4821,6 +4846,14 @@ func NewRBACAccessController(srv *Server) *RBACAccessController
 ```
 
 NewRBACAccessController creates an RBAC access controller bound to the given server.
+
+#### func (RBACAccessController) Attributes
+
+```go
+func (ac *RBACAccessController) Attributes() AttributeAccessController
+```
+
+Attributes returns the checks of the Attributes by their permissions (Part 3 §8.55). A Client reads the RolePermissions with the ReadRolePermissions permission, the Value with Read and the others with Browse. It writes the RolePermissions with WriteRolePermissions, Historizing with WriteHistorizing, the Value with Write and the others with WriteAttribute.
 
 #### func (RBACAccessController) CheckAddNodes
 
@@ -6826,6 +6859,14 @@ type TrustListConfig struct {
 	// nil makes the object read-only: the writing methods return
 	// Bad_NotWritable.
 	Update func(ctx context.Context, caller *MethodCaller, tl *ua.TrustListDataType) ua.StatusCode
+
+	// Purpose is the Purpose of the certificate group of the TrustList (Part
+	// 12 §7.8.3.1), for which CloseAndUpdate and AddCertificate validate the
+	// certificates: with ApplicationCertificateType they have to pass the
+	// validation of Part 4 §6.1.3 with the certificates and CRLs of the list,
+	// "all suppressible errors shall be ignored" (§7.8.2.5, §7.8.2.6). The
+	// rules of other Purposes, and of none (nil), are not defined.
+	Purpose *ua.NodeID
 
 	// MaxSize is the most bytes the encoded trust list may have. Zero
 	// selects 1 MiB.

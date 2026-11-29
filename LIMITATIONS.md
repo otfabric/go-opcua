@@ -169,9 +169,13 @@ behaviour you may notice, and the deviations of peers are in
   EventIds of the inserted events in the Message. A Write or HistoryUpdate
   the service refuses as a whole reports one event, with the Server object as
   SourceNode.
-- Certificate management audit events (Part 12 §7.8.2.12, §7.10.26): a call
-  that the Call service refuses before the Method runs (a wrong number of
-  arguments, AccessRestrictions, the AccessController) reports none.
+- Certificate management audit events (Part 4 §6.5.9, Part 12 §7.8.2.12,
+  §7.10.26): a call that the Call service refuses before the Method runs (a
+  wrong number of arguments, AccessRestrictions, the AccessController) reports
+  none. CreateSigningRequest reports none: its Nonce is entropy of a private
+  key. The FileType Methods of a TrustList (Open, Write, Close) report none.
+- ResetToServerDefaults (Part 12 §7.10.13) publishes SHUTDOWN_4 but does not
+  restart the server: the application does (`PushManagement.OnReset`).
 - Part 13 Aggregates: the AggregateFilter of a monitored item (Part 4
   §7.22.4) reads no history, and refuses AnnotationCount, which "applies to
   Historical Aggregates only" (Part 13 Table 5). A startTime in the past

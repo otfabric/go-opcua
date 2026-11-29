@@ -348,9 +348,9 @@ func TestTransactionOfOneSession(t *testing.T) {
 	require.NoError(t, a.CancelChanges(ctx))
 	require.Equal(t, [][]byte{p.ClientCert}, srv.TrustList().TrustedCertificates)
 
-	require.NoError(t, b.AddCertificate(ctx, p.CACert, false))
+	require.NoError(t, b.AddCertificate(ctx, p.CACert, true))
 	require.NoError(t, b.ApplyChanges(ctx))
-	require.Equal(t, [][]byte{p.CACert}, srv.TrustList().IssuerCertificates)
+	require.Equal(t, [][]byte{p.ClientCert, p.CACert}, srv.TrustList().TrustedCertificates)
 }
 
 func TestTrustListCodec(t *testing.T) {

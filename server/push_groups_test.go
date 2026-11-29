@@ -84,10 +84,30 @@ func replaceSelfSigned(t *testing.T, s *Server, ctx context.Context, group, typ 
 // DefaultApplicationGroup in the transaction of the session.
 func trustCerts(t *testing.T, s *Server, ctx context.Context, certs ...[]byte) {
 	t.Helper()
-	for _, c := range certs {
-		_, sc := tlCall(t, s, ctx, mAdd, c, true)
+	trustIn(t, s, ctx, groupApplication, certs...)
+}
+
+// trustIn adds certificates to the trust list of a group in the transaction of
+// the session, with CloseAndUpdate.
+func trustIn(t *testing.T, s *Server, ctx context.Context, kind groupKind, certs ...[]byte) {
+	t.Helper()
+	c, ok := MethodCallerFromContext(ctx)
+	require.True(t, ok)
+	g := s.push.groups[kind]
+	s.push.mu.Lock()
+	base := s.push.baseTrustLocked(g, c.SessionID)
+	s.push.mu.Unlock()
+	call := func(name string, args ...any) []*ua.Variant {
+		out, sc := pushCall(t, s, ctx, g.trustList.IntID(), g.def.methodID(name), args...)
 		require.Equal(t, ua.StatusOK, sc)
+		return out
 	}
+	h := call("Open", byte(0x06))[0].Value()
+	call("Write", h, encodeTL(t, &ua.TrustListDataType{
+		SpecifiedLists:      uint32(ua.TrustListMasksTrustedCertificates),
+		TrustedCertificates: slices.Concat(base.data.TrustedCertificates, certs),
+	}))
+	call("CloseAndUpdate", h)
 }
 
 func TestPushGetCertificates(t *testing.T) {
@@ -617,7 +637,7 @@ func TestPushGroupTrustListFiles(t *testing.T) {
 		encodeTL(t, &ua.TrustListDataType{SpecifiedLists: uint32(ua.TrustListMasksTrustedCertificates), TrustedCertificates: [][]byte{p.CACert}}))
 	require.Equal(t, ua.StatusOK, sc)
 	// The application group's trust list can be changed meanwhile.
-	_, sc = tlCall(t, s, ctx, mAdd, p.CACert, false)
+	_, sc = tlCall(t, s, ctx, mAdd, p.CACert, true)
 	require.Equal(t, ua.StatusOK, sc)
 	out, sc = pushCall(t, s, ctx, httpsTL, id.ServerConfigurationCertificateGroupsDefaultHTTPSGroupTrustListCloseAndUpdate, h)
 	require.Equal(t, ua.StatusOK, sc)
@@ -625,7 +645,7 @@ func TestPushGroupTrustListFiles(t *testing.T) {
 	_, sc = pushCall(t, s, ctx, scObj, mApply)
 	require.Equal(t, ua.StatusOK, sc)
 	require.Equal(t, [][]byte{p.CACert}, s.GroupTrustList(httpsGroup).TrustedCertificates)
-	require.Equal(t, [][]byte{p.CACert}, s.TrustList().IssuerCertificates)
+	require.Contains(t, s.TrustList().TrustedCertificates, p.CACert)
 	require.Empty(t, s.GroupTrustList(userGroup).TrustedCertificates)
 }
 
@@ -687,15 +707,15 @@ func TestPushResetToServerDefaults(t *testing.T) {
 	p := pushPKI(t)
 	p256 := p.ECC.Server[testpki.CurveP256]
 	st := &groupStore{}
-	s := newPushServer(t, PushManagement{Store: st}, ApplicationIdentity(p256.Cert, p256.Key))
+	resets := make(chan struct{}, 2)
+	s := newPushServer(t, PushManagement{Store: st, OnReset: func() { resets <- struct{}{} }}, ApplicationIdentity(p256.Cert, p256.Key))
 	ctx, sess := adminCtx(s)
 	initial := s.TrustList()
 
 	// Change everything.
 	_, sc := tlCall(t, s, ctx, mAdd, p.CACert, true)
 	require.Equal(t, ua.StatusOK, sc)
-	_, sc = pushCall(t, s, ctx, userTL, id.ServerConfigurationCertificateGroupsDefaultUserTokenGroupTrustListAddCertificate, p.UserCert, true)
-	require.Equal(t, ua.StatusOK, sc)
+	trustIn(t, s, ctx, groupUserToken, p.UserCert)
 	_, sc = replaceSelfSigned(t, s, ctx, defaultGroup, rsaType, "", nil, nil, 2, 0)
 	require.Equal(t, ua.StatusOK, sc)
 	_, sc = replaceSelfSigned(t, s, ctx, defaultGroup, ua.NewNumericNodeID(0, id.EccNistP256ApplicationCertificateType), "", nil, nil, 2, 0)
@@ -722,6 +742,7 @@ func TestPushResetToServerDefaults(t *testing.T) {
 	_ = sess
 	_, sc = pushCall(t, s, other, scObj, mReset)
 	require.Equal(t, ua.StatusBadTransactionPending, sc)
+	require.NotEqual(t, ua.ServerStateShutdown, s.Status().State)
 	require.NoError(t, s.sb.Close(otherSess.AuthTokenID))
 
 	_, sc = pushCall(t, s, ctx, scObj, mReset)
@@ -739,6 +760,15 @@ func TestPushResetToServerDefaults(t *testing.T) {
 	d := s.push.diagnostics()
 	require.Equal(t, ua.StatusBadRequestCancelledByClient, d.result)
 
+	// "The Server shall set the ServerState to SHUTDOWN" (Part 12 §7.10.13).
+	status := s.Status()
+	require.Equal(t, ua.ServerStateShutdown, status.State)
+	require.Equal(t, uint32(10), status.SecondsTillShutdown)
+	require.Contains(t, status.ShutdownReason.Text, "credentials may not work")
+	require.Equal(t, "en", status.ShutdownReason.Locale)
+	<-resets
+	s.SetServerState(ServerStateChange{State: ua.ServerStateRunning})
+
 	// What the reset applied was stored.
 	st.mu.Lock()
 	require.Len(t, st.trust, 3)
@@ -753,6 +783,7 @@ func TestPushResetToServerDefaults(t *testing.T) {
 	st.setErr(errors.New("disk full"))
 	_, sc = pushCall(t, s, ctx, scObj, mReset)
 	require.Equal(t, ua.StatusBadInternalError, sc)
+	require.NotEqual(t, ua.ServerStateShutdown, s.Status().State)
 	require.Len(t, s.TrustList().TrustedCertificates, 2)
 }
 
@@ -866,18 +897,31 @@ func TestPushTransactionDiagnostics(t *testing.T) {
 		require.NotNil(t, dv)
 		return dv.Value.Value()
 	}
-	require.Equal(t, ua.StatusOK, value(id.ServerConfigurationTransactionDiagnosticsResult))
-	require.Equal(t, []*ua.NodeID{}, value(id.ServerConfigurationTransactionDiagnosticsAffectedTrustLists))
+	// "If no transaction has started the values of all Variables have a status
+	// of Bad_OutOfService" (Part 12 §7.10.17).
+	for nid := uint32(id.ServerConfigurationTransactionDiagnosticsStartTime); nid <= id.ServerConfigurationTransactionDiagnosticsErrors; nid++ {
+		dv := s.Node(ua.NewNumericNodeID(0, nid)).Value()
+		require.Equal(t, ua.StatusBadOutOfService, dv.Status, nid)
+		require.Nil(t, dv.Value, nid)
+	}
 
 	_, sc := tlCall(t, s, ctx, mAdd, p.CACert, true)
 	require.Equal(t, ua.StatusOK, sc)
-	_, sc = pushCall(t, s, ctx, httpsTL, id.ServerConfigurationCertificateGroupsDefaultHTTPSGroupTrustListAddCertificate, p.CACert, true)
-	require.Equal(t, ua.StatusOK, sc)
+	trustIn(t, s, ctx, groupHTTPS, p.CACert)
 	_, sc = replaceSelfSigned(t, s, ctx, defaultGroup, rsaType, "", nil, nil, 2, 0)
 	require.Equal(t, ua.StatusOK, sc)
 	require.Equal(t, clock, value(id.ServerConfigurationTransactionDiagnosticsStartTime))
 	require.Equal(t, []*ua.NodeID{ua.NewNumericNodeID(0, tlObj), ua.NewNumericNodeID(0, httpsTL)}, value(id.ServerConfigurationTransactionDiagnosticsAffectedTrustLists))
 	require.Equal(t, []*ua.NodeID{defaultGroup}, value(id.ServerConfigurationTransactionDiagnosticsAffectedCertificateGroups))
+	inProgress := func() {
+		t.Helper()
+		dv := s.Node(ua.NewNumericNodeID(0, id.ServerConfigurationTransactionDiagnosticsResult)).Value()
+		require.Equal(t, ua.StatusBadInvalidState, dv.Status, "a transaction has started but not completed")
+		require.Nil(t, dv.Value)
+		require.Equal(t, time.Time{}, value(id.ServerConfigurationTransactionDiagnosticsEndTime))
+		require.Equal(t, []*ua.ExtensionObject{}, value(id.ServerConfigurationTransactionDiagnosticsErrors))
+	}
+	inProgress()
 	clock = clock.Add(time.Minute)
 	_, sc = pushCall(t, s, ctx, scObj, mApply)
 	require.Equal(t, ua.StatusOK, sc)
@@ -907,7 +951,7 @@ func TestPushTransactionDiagnostics(t *testing.T) {
 	s.push.mu.Unlock()
 	_, sc = tlCall(t, s, other, mAdd, p.IssuedCert, true)
 	require.Equal(t, ua.StatusOK, sc)
-	require.Equal(t, ua.StatusOK, value(id.ServerConfigurationTransactionDiagnosticsResult))
+	inProgress()
 
 	// Errors are bounded.
 	for i := range maxTransactionErrors + 3 {

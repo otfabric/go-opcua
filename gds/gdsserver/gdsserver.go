@@ -394,7 +394,12 @@ func (g *GDS) buildModel() error {
 			dv := server.DataValueFromValue(types)
 			n.SetValueFunc(func() *ua.DataValue { return dv })
 		}
+		var purpose *ua.NodeID
+		if gr.key == GroupApplication {
+			purpose = ua.NewNumericNodeID(0, id.ApplicationCertificateType)
+		}
 		tl, err := g.srv.ServeTrustList(g.node(gr.trustNode), server.TrustListConfig{
+			Purpose:   purpose,
 			Load:      func() *ua.TrustListDataType { return g.trustListOf(gr) },
 			Authorize: g.authorizeTrustList,
 			Update: func(ctx context.Context, _ *server.MethodCaller, tl *ua.TrustListDataType) ua.StatusCode {

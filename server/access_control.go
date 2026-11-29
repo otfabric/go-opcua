@@ -35,6 +35,9 @@ import (
 // its SessionId, user identity and roles, for role-based or user-based
 // access control.
 //
+// CheckRead and CheckWrite are asked for every Attribute, unless the
+// controller is an [AttributeAccessController].
+//
 // Provide a custom implementation via [WithAccessController]. The default
 // is [DefaultAccessController] which allows all operations.
 type AccessController interface {
@@ -42,6 +45,18 @@ type AccessController interface {
 	CheckWrite(ctx context.Context, session *Session, nodeID *ua.NodeID) ua.StatusCode
 	CheckBrowse(ctx context.Context, session *Session, nodeID *ua.NodeID) ua.StatusCode
 	CheckCall(ctx context.Context, session *Session, methodID *ua.NodeID) ua.StatusCode
+}
+
+// AttributeAccessController is an optional interface of an [AccessController]
+// that tells the Attributes apart. The Read, Write and Query services and the
+// MonitoredItems ask it instead of CheckRead and CheckWrite for the Attributes
+// other than the Value, for which a permission of their own decides (Part 3
+// §8.55); CheckRead and CheckWrite are asked for the Value, the history of a
+// node and the changes that are no Write. [RBACAccessController.Attributes] is
+// one that a controller with an RBACAccessController can ask.
+type AttributeAccessController interface {
+	CheckReadAttribute(ctx context.Context, session *Session, nodeID *ua.NodeID, attributeID ua.AttributeID) ua.StatusCode
+	CheckWriteAttribute(ctx context.Context, session *Session, nodeID *ua.NodeID, attributeID ua.AttributeID) ua.StatusCode
 }
 
 // DefaultAccessController is a permissive access controller that allows all
@@ -156,6 +171,12 @@ func WithRoleMapper(rm RoleMapper) Option {
 // A node without RolePermissions is checked against the DefaultRolePermissions
 // of its namespace (Part 3 §4.9.3, §5.2.9; see [Server.SetNamespaceDefaults]).
 // If neither is defined, the operation is allowed.
+//
+// The Value needs the Read and Write permissions, the other Attributes those
+// of [RBACAccessController.Attributes]. A type that embeds an
+// RBACAccessController is asked CheckRead and CheckWrite, which it may
+// override, for all Attributes; it has Attributes as its own with the methods
+// of an [AttributeAccessController].
 type RBACAccessController struct {
 	srv *Server
 }
@@ -171,6 +192,48 @@ func (ac *RBACAccessController) CheckRead(ctx context.Context, sess *Session, no
 
 func (ac *RBACAccessController) CheckWrite(ctx context.Context, sess *Session, nodeID *ua.NodeID) ua.StatusCode {
 	return ac.checkPermission(sess, nodeID, ua.PermissionTypeWrite)
+}
+
+// Attributes returns the checks of the Attributes by their permissions (Part 3
+// §8.55). A Client reads the RolePermissions with the ReadRolePermissions
+// permission, the Value with Read and the others with Browse. It writes the
+// RolePermissions with WriteRolePermissions, Historizing with
+// WriteHistorizing, the Value with Write and the others with WriteAttribute.
+func (ac *RBACAccessController) Attributes() AttributeAccessController {
+	return rbacAttributes{ac}
+}
+
+type rbacAttributes struct{ ac *RBACAccessController }
+
+// CheckReadAttribute implements AttributeAccessController. "Browse: The Client
+// is allowed to see the references to and from the Node. This implies that the
+// Client is able to Read to Attributes other than the Value or the
+// RolePermissions Attribute" (Part 3 §8.55).
+func (a rbacAttributes) CheckReadAttribute(_ context.Context, sess *Session, nodeID *ua.NodeID, attr ua.AttributeID) ua.StatusCode {
+	switch attr {
+	case ua.AttributeIDValue:
+		return a.ac.checkPermission(sess, nodeID, ua.PermissionTypeRead)
+	case ua.AttributeIDRolePermissions:
+		return a.ac.checkPermission(sess, nodeID, ua.PermissionTypeReadRolePermissions)
+	default:
+		return a.ac.checkPermission(sess, nodeID, ua.PermissionTypeBrowse)
+	}
+}
+
+// CheckWriteAttribute implements AttributeAccessController. "WriteAttribute:
+// The Client is allowed to write to Attributes other than the Value,
+// Historizing or RolePermissions Attribute" (Part 3 §8.55).
+func (a rbacAttributes) CheckWriteAttribute(_ context.Context, sess *Session, nodeID *ua.NodeID, attr ua.AttributeID) ua.StatusCode {
+	switch attr {
+	case ua.AttributeIDValue:
+		return a.ac.checkPermission(sess, nodeID, ua.PermissionTypeWrite)
+	case ua.AttributeIDHistorizing:
+		return a.ac.checkPermission(sess, nodeID, ua.PermissionTypeWriteHistorizing)
+	case ua.AttributeIDRolePermissions:
+		return a.ac.checkPermission(sess, nodeID, ua.PermissionTypeWriteRolePermissions)
+	default:
+		return a.ac.checkPermission(sess, nodeID, ua.PermissionTypeWriteAttribute)
+	}
 }
 
 func (ac *RBACAccessController) CheckBrowse(ctx context.Context, sess *Session, nodeID *ua.NodeID) ua.StatusCode {
@@ -228,7 +291,7 @@ func (s *Server) checkMonitorRead(ctx context.Context, sc *uasc.SecureChannel, s
 		}
 		return s.checkNodeRestrictions(sc, nid)
 	}
-	if st := s.checkRead(ctx, sess, rv.NodeID); st != ua.StatusOK {
+	if st := s.checkReadAttribute(ctx, sess, rv.NodeID, rv.AttributeID); st != ua.StatusOK {
 		return st
 	}
 	return s.checkNodeRestrictions(sc, rv.NodeID)

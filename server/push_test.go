@@ -313,7 +313,7 @@ func TestPushCloseAndUpdate(t *testing.T) {
 	require.Equal(t, ua.StatusBadCertificateInvalid, sc)
 	// What is written fits, the trust list it makes does not.
 	_, sc = writeTrustList(t, s, ctx, encodeTL(t, &ua.TrustListDataType{SpecifiedLists: 4, IssuerCertificates: [][]byte{p.CACert, p.StrangerCert}}))
-	require.Equal(t, ua.StatusBadEncodingLimitsExceeded, sc)
+	require.Equal(t, ua.StatusBadRequestTooLarge, sc)
 	_, sc = tlCall(t, s, ctx, mCloseUpd, "h")
 	require.Equal(t, ua.StatusBadInvalidArgument, sc)
 
@@ -371,7 +371,7 @@ func TestPushAddRemove(t *testing.T) {
 	s2 := newPushServer(t, PushManagement{MaxTrustListSize: uint32(len(encodeTL(t, &ua.TrustListDataType{TrustedCertificates: [][]byte{p.ClientCert}})) + 10)})
 	ctx2, _ := adminCtx(s2)
 	_, sc = tlCall(t, s2, ctx2, mAdd, p.StrangerCert, true)
-	require.Equal(t, ua.StatusBadEncodingLimitsExceeded, sc)
+	require.Equal(t, ua.StatusBadRequestTooLarge, sc)
 }
 
 func toUpper(s string) string {
@@ -408,8 +408,13 @@ func TestPushTransactions(t *testing.T) {
 	_, sc = pushCall(t, s, b, scObj, mCancel)
 	require.Equal(t, ua.StatusBadSessionIDInvalid, sc, "the session is not valid for the active transaction (Part 12 §7.10.11)")
 	// The session sees its own pending trust list.
-	_, sc = tlCall(t, s, a, mAdd, p.CACert, false)
+	_, sc = tlCall(t, s, a, mAdd, p.CACert, true)
+	require.Equal(t, ua.StatusBadTransactionPending, sc, "also of its own (Part 12 §7.8.2.6)")
+	_, sc = tlCall(t, s, a, mRemove, gdsThumb(p.StrangerCert), true)
+	require.Equal(t, ua.StatusBadTransactionPending, sc, "also of its own (Part 12 §7.8.2.7)")
+	_, sc = writeTrustList(t, s, a, encodeTL(t, &ua.TrustListDataType{SpecifiedLists: uint32(ua.TrustListMasksIssuerCertificates), IssuerCertificates: [][]byte{p.CACert}}))
 	require.Equal(t, ua.StatusOK, sc)
+	require.Contains(t, s.push.tx.trust[groupApplication].data.TrustedCertificates, p.StrangerCert)
 	require.Equal(t, [][]byte{p.ClientCert}, s.TrustList().TrustedCertificates)
 
 	// The transaction of a closed session is dropped.
@@ -580,7 +585,7 @@ func TestPushUpdateCertificateErrors(t *testing.T) {
 	// "The validation process requires that the TrustList associated with the
 	// CertificateGroup already contains the IssuerCertificates."
 	require.Equal(t, ua.StatusBadCertificateChainIncomplete, update(defaultGroup, rsaType, issued, [][]byte{p.CACert}, "", []byte{}))
-	_, st := tlCall(t, s, ctx, mAdd, p.CACert, false)
+	_, st := writeTrustList(t, s, ctx, encodeTL(t, &ua.TrustListDataType{SpecifiedLists: uint32(ua.TrustListMasksIssuerCertificates), IssuerCertificates: [][]byte{p.CACert}}))
 	require.Equal(t, ua.StatusOK, st)
 	require.Equal(t, ua.StatusBadCertificateUntrusted, update(defaultGroup, rsaType, issued, [][]byte{p.CACert}, "", []byte{}))
 	trustCerts(t, s, ctx, p.CACert)
@@ -873,7 +878,7 @@ func TestPushValidateClient(t *testing.T) {
 		many[i] = []byte{byte(i), byte(i >> 8)}
 	}
 	_, sc = newTrustList(&ua.TrustListDataType{TrustedCertificates: many}, 0)
-	require.Equal(t, ua.StatusBadEncodingLimitsExceeded, sc)
+	require.Equal(t, ua.StatusBadRequestTooLarge, sc)
 }
 
 func TestPushModel(t *testing.T) {

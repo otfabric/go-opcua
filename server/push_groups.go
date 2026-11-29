@@ -51,6 +51,13 @@ func isAppType(t uint32) bool {
 	return isRSAType(t) || ecc
 }
 
+// forApplications reports whether the Purpose of a group is
+// ApplicationCertificateType, for which the validation of the certificates of
+// its TrustList is defined (Part 12 §7.8.2.5, §7.8.3.4).
+func (g *certGroup) forApplications() bool {
+	return g.kind == groupApplication || g.custom != nil && slices.ContainsFunc(g.custom.types, isAppType)
+}
+
 // isTLSType reports whether t is a certificate type of TLS connections.
 func isTLSType(t uint32) bool {
 	return t == id.HTTPSCertificateType || t == id.TLSServerCertificateType || t == id.TLSClientCertificateType

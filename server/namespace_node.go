@@ -142,7 +142,8 @@ func (as *NodeNameSpace) addNode(n *Node) *Node {
 // DeleteNode removes the node nid and the references it is the source of,
 // also from the targets that hold their inverse direction (Part 4 §5.8.4:
 // deleting a Node deletes its References; AddRef records both ends). The
-// references of which it is the target stay with their source nodes.
+// references of which it is the target stay with their source nodes, as with
+// DeleteNodes and deleteTargetReferences FALSE.
 //
 // The node, and the targets whose references go, report the change when
 // they have a NodeVersion Property (see [WithModelChangeEvents]).

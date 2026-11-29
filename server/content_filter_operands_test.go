@@ -183,6 +183,17 @@ func TestFilter_SimpleAttributeOperandPath(t *testing.T) {
 	require.Equal(t, tvlTrue, eq42(obj, saoOp(0, rw.BrowseName())))
 	require.Equal(t, tvlTrue, eq42(rw, rawOp(ua.SimpleAttributeOperand{})))
 	require.Equal(t, tvlNull, eq42(obj, saoOp(ua.AttributeIDValue, &ua.QualifiedName{NamespaceIndex: ns.ID(), Name: "missing"})))
+
+	// Only the hierarchical References to Objects and Variables are followed
+	// (Part 4 §7.7.4.5). Regression: all were.
+	other := ns.AddNewVariableStringNode("other", int32(42))
+	require.Equal(t, tvlNull, eq42(obj, saoOp(ua.AttributeIDValue, other.BrowseName())))
+	rw.AddRef(other, id.HasDescription, true)
+	require.Equal(t, tvlNull, eq42(rw, saoOp(ua.AttributeIDValue, other.BrowseName())))
+	rw.AddRef(other, id.HasProperty, true)
+	require.Equal(t, tvlTrue, eq42(rw, saoOp(ua.AttributeIDValue, other.BrowseName())))
+	require.NoError(t, other.SetAttribute(ua.AttributeIDNodeClass, DataValueFromValue(uint32(ua.NodeClassVariableType))))
+	require.Equal(t, tvlNull, eq42(rw, saoOp(ua.AttributeIDValue, other.BrowseName())))
 }
 
 func TestFilter_NullPropagation(t *testing.T) {

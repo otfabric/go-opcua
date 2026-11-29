@@ -107,7 +107,7 @@ func TestNodeMgmt_AddedNodesAreFullyUsable(t *testing.T) {
 	require.Equal(t, ua.StatusOK, st)
 	awaitValue(t, ch, 0, uint32(19))
 
-	got, err := c.NodeFromPath(ctx, "Plant.Counter")
+	got, err := c.NodeFromPathInNamespace(ctx, f.NSIndex, "Plant.Counter")
 	require.NoError(t, err)
 	require.Equal(t, counter.String(), got.ID.String())
 }
@@ -145,7 +145,7 @@ func TestNodeMgmt_ReferencesAndDeletion(t *testing.T) {
 		require.Equal(t, ids(f.Motor), forward(f.Line2, id.Organizes))
 		require.Equal(t, ids(f.Line2), inverse(f.Motor, id.Organizes))
 		// The new edge is usable for path resolution.
-		got, err := c.Node(f.Line2).TranslateBrowsePathInNamespaceToNodeID(ctx, 0, "Motor.SerialNumber")
+		got, err := c.Node(f.Line2).TranslateBrowsePathInNamespaceToNodeID(ctx, f.NSIndex, "Motor.SerialNumber")
 		require.NoError(t, err)
 		require.Equal(t, f.MotorSerial.String(), got.String())
 	})
@@ -809,4 +809,44 @@ func TestNodeSet_ImportIsServedToClients(t *testing.T) {
 		require.Equal(t, ua.StatusOK, res.StatusCode)
 		require.Equal(t, "started", res.OutputArguments[0].Value())
 	})
+}
+
+// TestView_TranslateSeveralTargets: a path that leads to several Nodes has them
+// all, one after the other (OPC 10000-4 §5.9.4.1).
+func TestView_TranslateSeveralTargets(t *testing.T) {
+	c, f, ctx := setupNodeMgmt(t)
+
+	added, err := c.AddNodes(ctx, &ua.AddNodesRequest{NodesToAdd: []*ua.AddNodesItem{{
+		ParentNodeID:       ua.NewExpandedNodeID(f.Line2, "", 0),
+		ReferenceTypeID:    ua.NewNumericNodeID(0, id.Organizes),
+		RequestedNewNodeID: ua.NewExpandedNodeID(ua.NewStringNodeID(f.NSIndex, "OtherSpeed"), "", 0),
+		BrowseName:         &ua.QualifiedName{NamespaceIndex: f.NSIndex, Name: "Speed"},
+		NodeClass:          ua.NodeClassObject,
+		TypeDefinition:     ua.NewExpandedNodeID(ua.NewNumericNodeID(0, id.FolderType), "", 0),
+		NodeAttributes:     ua.NewExtensionObject(nil),
+	}}})
+	require.NoError(t, err)
+	require.Equal(t, ua.StatusOK, added.Results[0].StatusCode)
+
+	path := func(names ...string) *ua.BrowsePath {
+		rp := &ua.RelativePath{Elements: []*ua.RelativePathElement{}}
+		for _, n := range names {
+			rp.Elements = append(rp.Elements, &ua.RelativePathElement{
+				ReferenceTypeID: ua.NewNumericNodeID(0, id.HierarchicalReferences), IncludeSubtypes: true,
+				TargetName: &ua.QualifiedName{NamespaceIndex: f.NSIndex, Name: n},
+			})
+		}
+		return &ua.BrowsePath{StartingNode: f.Plant, RelativePath: rp}
+	}
+	res, err := c.TranslateBrowsePathsToNodeIDs(ctx, &ua.TranslateBrowsePathsToNodeIDsRequest{BrowsePaths: []*ua.BrowsePath{
+		path("Line2", "Speed"), path("Line1", "Line2", "Speed"), path(),
+	}})
+	require.NoError(t, err)
+	for _, r := range res.Results[:2] {
+		require.Equal(t, ua.StatusOK, r.StatusCode)
+		require.Len(t, r.Targets, 2)
+		require.Equal(t, f.Line2Speed.String(), r.Targets[0].TargetID.NodeID.String())
+		require.Equal(t, added.Results[0].AddedNodeID.String(), r.Targets[1].TargetID.NodeID.String())
+	}
+	require.Equal(t, ua.StatusBadNothingToDo, res.Results[2].StatusCode)
 }

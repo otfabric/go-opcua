@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -46,7 +47,7 @@ type filterEvaluator struct {
 	memoSt []ua.StatusCode
 	// canRead, if set, decides whether an attribute of a node may be read
 	// for the filter; an attribute that may not is NULL.
-	canRead func(*ua.NodeID) bool
+	canRead func(*ua.NodeID, ua.AttributeID) bool
 	// canBrowse, if set, decides whether the filter may follow the
 	// References to and from a node.
 	canBrowse func(*ua.NodeID) bool
@@ -83,7 +84,7 @@ func evalFilter(srv *Server, node *Node, filter *ua.ContentFilter) tvl {
 
 // evalFilterFor is evalFilter with a read check for the attributes the
 // filter reads and a browse check for the References it follows (nil: all).
-func evalFilterFor(srv *Server, node *Node, filter *ua.ContentFilter, canRead, canBrowse func(*ua.NodeID) bool) tvl {
+func evalFilterFor(srv *Server, node *Node, filter *ua.ContentFilter, canRead func(*ua.NodeID, ua.AttributeID) bool, canBrowse func(*ua.NodeID) bool) tvl {
 	if filter == nil || len(filter.Elements) == 0 {
 		return tvlTrue
 	}
@@ -347,7 +348,7 @@ func (ev *filterEvaluator) resolveAttributeOperand(op *ua.AttributeOperand) *ua.
 		if !ev.sees(start) {
 			return nil
 		}
-		resolved, st := ev.srv.resolveRelativePath(start, op.BrowsePath, ev.canBrowse)
+		resolved, st := ev.srv.resolveRelativePath(start, op.BrowsePath, ev.seesNode)
 		if st != ua.StatusGood {
 			return nil
 		}
@@ -359,14 +360,23 @@ func (ev *filterEvaluator) resolveAttributeOperand(op *ua.AttributeOperand) *ua.
 func (ev *filterEvaluator) resolveSimpleAttributeOperand(op *ua.SimpleAttributeOperand) *ua.Variant {
 	target := ev.nodeID
 	if len(op.BrowsePath) > 0 {
+		// "The list of BrowseNames is equivalent to a RelativePath that
+		// specifies forward references which are subtypes of the
+		// HierarchicalReferences ReferenceType. All Nodes followed by the
+		// browsePath shall be of the NodeClass Object or Variable" (Part 4
+		// §7.7.4.5).
 		rp := &ua.RelativePath{Elements: make([]*ua.RelativePathElement, len(op.BrowsePath))}
 		for i, qn := range op.BrowsePath {
 			rp.Elements[i] = &ua.RelativePathElement{
+				ReferenceTypeID: ua.NewNumericNodeID(0, id.HierarchicalReferences),
 				IncludeSubtypes: true,
 				TargetName:      qn,
 			}
 		}
-		resolved, st := ev.srv.resolveRelativePath(target, rp, ev.canBrowse)
+		resolved, st := ev.srv.resolveRelativePath(target, rp, func(n *Node) bool {
+			class := n.NodeClass()
+			return (class == ua.NodeClassObject || class == ua.NodeClassVariable) && ev.seesNode(n)
+		})
 		if st != ua.StatusGood {
 			return nil
 		}
@@ -383,11 +393,13 @@ func (ev *filterEvaluator) resolveSimpleAttributeOperand(op *ua.SimpleAttributeO
 // node.
 func (ev *filterEvaluator) sees(n *ua.NodeID) bool { return ev.canBrowse == nil || ev.canBrowse(n) }
 
+func (ev *filterEvaluator) seesNode(n *Node) bool { return ev.sees(n.ID()) }
+
 func (ev *filterEvaluator) readAttribute(nodeID *ua.NodeID, attr ua.AttributeID) *ua.Variant {
 	if nodeID == nil {
 		return nil
 	}
-	if ev.canRead != nil && !ev.canRead(nodeID) {
+	if ev.canRead != nil && !ev.canRead(nodeID, attr) {
 		return nil
 	}
 	ns, err := ev.srv.Namespace(int(nodeID.Namespace()))

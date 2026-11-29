@@ -131,14 +131,39 @@ func (d *serverDiagnostics) writeEnabledFlag(wv *ua.WriteValue) ua.StatusCode {
 	return ua.StatusOK
 }
 
+// attributeAccess returns what is asked for an Attribute other than the Value,
+// nil if CheckRead and CheckWrite are. An RBACAccessController that another
+// type embeds is not asked: that would pass by the CheckRead and CheckWrite of
+// that type.
+func (s *Server) attributeAccess(attr ua.AttributeID) AttributeAccessController {
+	if attr == ua.AttributeIDValue {
+		return nil
+	}
+	switch ac := s.cfg.accessController.(type) {
+	case *RBACAccessController:
+		return ac.Attributes()
+	case AttributeAccessController:
+		return ac
+	}
+	return nil
+}
+
 // checkRead runs the diagnostics access rules and the AccessController of
-// the server for reading a node.
+// the server for reading the Value of a node.
 func (s *Server) checkRead(ctx context.Context, sess *session, nid *ua.NodeID) ua.StatusCode {
+	return s.checkReadAttribute(ctx, sess, nid, ua.AttributeIDValue)
+}
+
+// checkReadAttribute is checkRead for an Attribute of a node.
+func (s *Server) checkReadAttribute(ctx context.Context, sess *session, nid *ua.NodeID, attr ua.AttributeID) ua.StatusCode {
 	if st := s.diag.checkRead(sess, nid); st != ua.StatusOK {
 		return st
 	}
 	if st := s.push.checkRead(sess, nid); st != ua.StatusOK {
 		return st
+	}
+	if ac := s.attributeAccess(attr); ac != nil {
+		return ac.CheckReadAttribute(ctx, sess.handle(), nid, attr)
 	}
 	return s.cfg.accessController.CheckRead(ctx, sess.handle(), nid)
 }
@@ -146,10 +171,21 @@ func (s *Server) checkRead(ctx context.Context, sess *session, nid *ua.NodeID) u
 // checkWrite is checkRead for writing a node. When it allows the write,
 // done tells the OperationGuards it is over; else it is a no-op.
 func (s *Server) checkWrite(ctx context.Context, sess *session, nid *ua.NodeID) (ua.StatusCode, func()) {
+	return s.checkWriteAttribute(ctx, sess, nid, ua.AttributeIDValue)
+}
+
+// checkWriteAttribute is checkWrite for an Attribute of a node.
+func (s *Server) checkWriteAttribute(ctx context.Context, sess *session, nid *ua.NodeID, attr ua.AttributeID) (ua.StatusCode, func()) {
 	if st := s.diag.checkWrite(sess, nid); st != ua.StatusOK {
 		return st, noDone
 	}
-	if st := s.cfg.accessController.CheckWrite(ctx, sess.handle(), nid); st != ua.StatusOK {
+	var st ua.StatusCode
+	if ac := s.attributeAccess(attr); ac != nil {
+		st = ac.CheckWriteAttribute(ctx, sess.handle(), nid, attr)
+	} else {
+		st = s.cfg.accessController.CheckWrite(ctx, sess.handle(), nid)
+	}
+	if st != ua.StatusOK {
 		return st, noDone
 	}
 	return s.guardWrite(ctx, sess, nid)

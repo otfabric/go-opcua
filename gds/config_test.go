@@ -37,14 +37,18 @@ func TestConfigurationMethods(t *testing.T) {
 	}
 	_, err = g.CreateSelfSignedCertificate(ctx, self)
 	require.ErrorIs(t, err, ua.StatusBadInvalidState)
+	d, err := g.TransactionDiagnostics(ctx)
+	require.NoError(t, err)
+	require.Equal(t, &gds.TransactionDiagnostics{Result: ua.StatusBadOutOfService}, d, "no transaction has started")
 	require.NoError(t, g.DeleteCertificate(ctx, nil, gds.RsaSha256ApplicationCertificateType))
 	cert, err := g.CreateSelfSignedCertificate(ctx, self)
 	require.NoError(t, err)
 	parsed, err := uapolicy.ParseCertificate(cert)
 	require.NoError(t, err)
 	require.Equal(t, "renewed", parsed.Subject.CommonName)
-	d, err := g.TransactionDiagnostics(ctx)
+	d, err = g.TransactionDiagnostics(ctx)
 	require.NoError(t, err)
+	require.Equal(t, ua.StatusBadInvalidState, d.Result)
 	require.Equal(t, []*ua.NodeID{gds.DefaultApplicationGroup}, d.AffectedCertificateGroups)
 	require.Empty(t, d.AffectedTrustLists)
 	require.True(t, d.EndTime.IsZero() || d.EndTime.Before(d.StartTime), "in progress")
@@ -59,9 +63,17 @@ func TestConfigurationMethods(t *testing.T) {
 	// The HTTPS trust list over its own TrustList object.
 	h := g.WithTrustList(gds.HTTPSTrustList)
 	require.NoError(t, h.AddCertificate(ctx, p.CACert, true))
+	require.ErrorIs(t, h.RemoveCertificate(ctx, gds.Thumbprint(p.CACert), true), ua.StatusBadTransactionPending, "Part 12 §7.8.2.7")
+	require.NoError(t, g.ApplyChanges(ctx))
 	require.NoError(t, h.RemoveCertificate(ctx, gds.Thumbprint(p.CACert), true))
-	require.NoError(t, h.AddCertificate(ctx, p.CACert, false))
-	required, err := h.WriteTrustList(ctx, &ua.TrustListDataType{SpecifiedLists: uint32(ua.TrustListMasksTrustedCertificates), TrustedCertificates: [][]byte{p.UserCert}})
+	require.ErrorIs(t, h.AddCertificate(ctx, p.CACert, true), ua.StatusBadTransactionPending, "Part 12 §7.8.2.6")
+	require.NoError(t, g.ApplyChanges(ctx))
+	require.ErrorIs(t, h.AddCertificate(ctx, p.CACert, false), ua.StatusBadCertificateInvalid, "Part 12 §7.8.2.6: no issuer certificates")
+	required, err := h.WriteTrustList(ctx, &ua.TrustListDataType{
+		SpecifiedLists:      uint32(ua.TrustListMasksTrustedCertificates | ua.TrustListMasksIssuerCertificates),
+		TrustedCertificates: [][]byte{p.UserCert},
+		IssuerCertificates:  [][]byte{p.CACert},
+	})
 	require.NoError(t, err)
 	require.True(t, required)
 	d, err = g.TransactionDiagnostics(ctx)
@@ -75,6 +87,7 @@ func TestConfigurationMethods(t *testing.T) {
 	require.Equal(t, tl.TrustedCertificates, srv.GroupTrustList(gds.DefaultHTTPSGroup).TrustedCertificates)
 
 	require.NoError(t, g.ResetToServerDefaults(ctx))
+	require.Equal(t, ua.ServerStateShutdown, srv.Status().State, "Part 12 §7.10.13")
 	_, certs, err = g.GetCertificates(ctx, nil)
 	require.NoError(t, err)
 	require.Equal(t, [][]byte{p.ServerCert}, certs)

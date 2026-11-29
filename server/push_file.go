@@ -5,6 +5,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
 	"encoding/hex"
 	"slices"
 	"strings"
@@ -113,7 +114,7 @@ func (m *pushManager) fileMethod(name string) func(context.Context, *MethodCalle
 	}
 }
 
-// fileCloseAndUpdate is CloseAndUpdate (Part 12 §7.8.2.3): closes a handle
+// fileCloseAndUpdate is CloseAndUpdate (Part 12 §7.8.2.5): closes a handle
 // opened for writing and replaces the lists the written TrustListDataType
 // specifies. The output tells whether ApplyChanges is required.
 func (m *pushManager) fileCloseAndUpdate(ctx context.Context, c *MethodCaller, g *certGroup, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
@@ -137,6 +138,11 @@ func (m *pushManager) fileCloseAndUpdate(ctx context.Context, c *MethodCaller, g
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
+	if g.forApplications() {
+		if sc := tl.verifyEntries(pushReportOf(ctx), tl.trusted, tl.issuers); sc != ua.StatusOK {
+			return nil, sc
+		}
+	}
 	required, sc := m.changeTrustLocked(ctx, c.SessionID, g, tl)
 	if sc != ua.StatusOK {
 		return nil, sc
@@ -151,32 +157,57 @@ func (m *pushManager) openLocked(g *certGroup) bool {
 	return g.file.OpenCount() > 0
 }
 
-// addCertificate is AddCertificate (Part 12 §7.8.2.4): adds one certificate
-// to the trusted or to the issuer certificates.
+// changeLocked reports whether AddCertificate and RemoveCertificate may change
+// the trust list: they "cannot be called if the containing TrustList Object is
+// open" and return "Bad_TransactionPending if a transaction is in progress",
+// also that of the session (Part 12 §7.8.2.6, §7.8.2.7).
+func (m *pushManager) changeLocked(g *certGroup, session *ua.NodeID) ua.StatusCode {
+	switch {
+	case m.openLocked(g):
+		return ua.StatusBadInvalidState
+	case m.tx != nil && m.tx.session.Equal(session), m.otherTxLocked(session):
+		return ua.StatusBadTransactionPending
+	}
+	return ua.StatusOK
+}
+
+// trustedCertificate returns the certificate that AddCertificate adds to the
+// trusted certificates: "if FALSE", for an issuer certificate,
+// "Bad_CertificateInvalid is returned" (Part 12 §7.8.2.6).
+func trustedCertificate(in *uamethod.TrustListTypeAddCertificateInput) (*x509.Certificate, ua.StatusCode) {
+	cert, err := uapolicy.ParseCertificate(in.Certificate)
+	if err != nil || !bytes.Equal(cert.Raw, in.Certificate) || !in.IsTrustedCertificate {
+		return nil, ua.StatusBadCertificateInvalid
+	}
+	return cert, ua.StatusOK
+}
+
+// addCertificate is AddCertificate (Part 12 §7.8.2.6): adds one certificate
+// to the trusted certificates.
 func (m *pushManager) addCertificate(ctx context.Context, c *MethodCaller, g *certGroup, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	in, sc := unpackArguments[uamethod.TrustListTypeAddCertificateInput](ctx, uamethod.TrustListTypeAddCertificate, args)
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
-	der, trusted := in.Certificate, in.IsTrustedCertificate
-	cert, err := uapolicy.ParseCertificate(der)
-	if err != nil || !bytes.Equal(cert.Raw, der) {
-		return nil, ua.StatusBadCertificateInvalid
+	cert, sc := trustedCertificate(in)
+	if sc != ua.StatusOK {
+		return nil, sc
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.openLocked(g) {
-		return nil, ua.StatusBadInvalidState
+	if sc := m.changeLocked(g, c.SessionID); sc != ua.StatusOK {
+		return nil, sc
 	}
-	d := cloneTrustListData(m.baseTrustLocked(g, c.SessionID).data)
-	if trusted {
-		d.TrustedCertificates = append(d.TrustedCertificates, slices.Clone(der))
-	} else {
-		d.IssuerCertificates = append(d.IssuerCertificates, slices.Clone(der))
-	}
+	d := cloneTrustListData(g.trust.Load().data)
+	d.TrustedCertificates = append(d.TrustedCertificates, cert.Raw)
 	tl, sc := newTrustList(d, m.cfg.MaxTrustListSize)
 	if sc != ua.StatusOK {
 		return nil, sc
+	}
+	if g.forApplications() {
+		if sc := tl.verifyEntries(pushReportOf(ctx), []*x509.Certificate{cert}, nil); sc != ua.StatusOK {
+			return nil, sc
+		}
 	}
 	if _, sc := m.changeTrustLocked(ctx, c.SessionID, g, tl); sc != ua.StatusOK {
 		return nil, sc
@@ -184,7 +215,7 @@ func (m *pushManager) addCertificate(ctx context.Context, c *MethodCaller, g *ce
 	return nil, ua.StatusOK
 }
 
-// removeCertificate is RemoveCertificate (Part 12 §7.8.2.5): removes the
+// removeCertificate is RemoveCertificate (Part 12 §7.8.2.7): removes the
 // certificate with the thumbprint (hexadecimal SHA-1) from the trusted or
 // the issuer certificates, with the CRLs it issued.
 func (m *pushManager) removeCertificate(ctx context.Context, c *MethodCaller, g *certGroup, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
@@ -195,10 +226,10 @@ func (m *pushManager) removeCertificate(ctx context.Context, c *MethodCaller, g 
 	thumb, trusted := in.Thumbprint, in.IsTrustedCertificate
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.openLocked(g) {
-		return nil, ua.StatusBadInvalidState
+	if sc := m.changeLocked(g, c.SessionID); sc != ua.StatusOK {
+		return nil, sc
 	}
-	base := m.baseTrustLocked(g, c.SessionID)
+	base := g.trust.Load()
 	d := cloneTrustListData(base.data)
 	certs, crls, parsed := &d.TrustedCertificates, &d.TrustedCrls, base.trusted
 	if !trusted {
@@ -210,14 +241,17 @@ func (m *pushManager) removeCertificate(ctx context.Context, c *MethodCaller, g 
 	if i < 0 {
 		return nil, unknownThumbprint(ctx)
 	}
-	subject := parsed[i].RawSubject
+	cert := parsed[i]
 	*certs = slices.Delete(*certs, i, i+1)
 	*crls = slices.DeleteFunc(*crls, func(der []byte) bool {
-		return bytes.Equal(crlIssuer(der), subject)
+		return bytes.Equal(crlIssuer(der), cert.RawSubject)
 	})
 	tl, sc := newTrustList(d, m.cfg.MaxTrustListSize)
 	if sc != ua.StatusOK {
 		return nil, sc
+	}
+	if tl.needs(cert) {
+		return nil, ua.StatusBadCertificateChainIncomplete
 	}
 	if _, sc := m.changeTrustLocked(ctx, c.SessionID, g, tl); sc != ua.StatusOK {
 		return nil, sc

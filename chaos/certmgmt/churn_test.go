@@ -514,7 +514,12 @@ func adminOp(rng *rand.Rand, g *gds.Client, f *fixture) error {
 	case 3:
 		_, err = g.WriteTrustList(ctx, &ua.TrustListDataType{SpecifiedLists: uint32(ua.TrustListMasksTrustedCertificates), TrustedCertificates: f.listB.TrustedCertificates})
 	case 4:
-		err = g.AddCertificate(ctx, p.UserCert, rng.Intn(2) == 0)
+		// Issuer certificates cannot be added (Part 12 §7.8.2.6).
+		trusted := rng.Intn(2) == 0
+		err = g.AddCertificate(ctx, p.UserCert, trusted)
+		if !trusted && errors.Is(err, ua.StatusBadCertificateInvalid) {
+			return nil
+		}
 	case 5:
 		err = g.RemoveCertificate(ctx, gds.Thumbprint(p.UserCert), rng.Intn(2) == 0)
 	case 6:

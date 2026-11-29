@@ -130,16 +130,22 @@ func (s *Server) resolve(e *ua.ExpandedNodeID) (*ua.ExpandedNodeID, bool) {
 		if ns.Name() != e.NamespaceURI {
 			continue
 		}
-		n := ua.NewNodeIDFromExpandedNodeID(e)
-		switch n.Type() {
-		case ua.NodeIDTypeTwoByte, ua.NodeIDTypeFourByte, ua.NodeIDTypeNumeric:
-			n = ua.NewNumericNodeID(uint16(i), n.IntID())
-		default:
-			_ = n.SetNamespace(uint16(i))
-		}
+		n := nodeIDIn(e.NodeID, uint16(i))
 		return ua.NewExpandedNodeID(n, "", e.ServerIndex), true
 	}
 	return nil, false
+}
+
+// nodeIDIn returns n with the NamespaceIndex ns.
+func nodeIDIn(n *ua.NodeID, ns uint16) *ua.NodeID {
+	switch n.Type() {
+	case ua.NodeIDTypeTwoByte, ua.NodeIDTypeFourByte, ua.NodeIDTypeNumeric:
+		return ua.NewNumericNodeID(ns, n.IntID())
+	default:
+		n = ua.NewNodeIDFromExpandedNodeID(ua.NewExpandedNodeID(n, "", 0))
+		_ = n.SetNamespace(ns)
+		return n
+	}
 }
 
 // resolveItem returns item with the ExpandedNodeIds resolved.
@@ -431,7 +437,11 @@ func (s *NodeManagementService) AddReferences(ctx context.Context, sc *uasc.Secu
 	}, nil
 }
 
-// DeleteNodes implements the OPC UA DeleteNodes service.
+// DeleteNodes implements the OPC UA DeleteNodes service. With
+// deleteTargetReferences it deletes the references from the nodes of this server
+// that the deleted node holds the inverse end of; "the Server cannot guarantee
+// that it is able to delete all References from TargetNodes", and a reference
+// from another server is Uncertain_ReferenceNotDeleted.
 // https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8.4
 func (s *NodeManagementService) DeleteNodes(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
 	s.srv.cfg.logger.Debug("handling request", "type", fmt.Sprintf("%T", r))
@@ -481,6 +491,11 @@ func (s *NodeManagementService) DeleteNodes(ctx context.Context, sc *uasc.Secure
 			self := ua.NewExpandedNodeID(item.NodeID, "", 0)
 			for _, r := range sources {
 				if r == nil || r.IsForward || r.NodeID == nil || r.NodeID.NodeID == nil {
+					continue
+				}
+				if r.NodeID.ServerIndex != 0 {
+					// The source node is on another server.
+					results[i] = ua.StatusUncertainReferenceNotDeleted
 					continue
 				}
 				if src := s.srv.Node(r.NodeID.NodeID); src != nil && src.removeRefEnd(self, r.ReferenceTypeID, true) {

@@ -3,7 +3,9 @@
 package server
 
 import (
+	"bytes"
 	"crypto/x509"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -110,14 +112,14 @@ func dedupe(xs [][]byte) [][]byte {
 // CRL; the encoded list may have at most maxSize bytes (0: no limit).
 //
 // It returns Bad_CertificateInvalid for an entry that does not parse and
-// Bad_EncodingLimitsExceeded for a list that is too large.
+// Bad_RequestTooLarge for a list that is too large (Part 12 §7.8.2.5).
 func newTrustList(d *ua.TrustListDataType, maxSize uint32) (*trustList, ua.StatusCode) {
 	if d == nil {
 		d = emptyTrustListData()
 	}
 	for _, l := range [][][]byte{d.TrustedCertificates, d.TrustedCrls, d.IssuerCertificates, d.IssuerCrls} {
 		if len(l) > maxTrustListEntries {
-			return nil, ua.StatusBadEncodingLimitsExceeded
+			return nil, ua.StatusBadRequestTooLarge
 		}
 	}
 	d = &ua.TrustListDataType{
@@ -132,7 +134,7 @@ func newTrustList(d *ua.TrustListDataType, maxSize uint32) (*trustList, ua.Statu
 		return nil, ua.StatusBadEncodingError
 	}
 	if maxSize > 0 && len(b) > int(maxSize) {
-		return nil, ua.StatusBadEncodingLimitsExceeded
+		return nil, ua.StatusBadRequestTooLarge
 	}
 	l, sc := trustlist.New(d)
 	if sc != ua.StatusOK {
@@ -150,8 +152,56 @@ func newTrustList(d *ua.TrustListDataType, maxSize uint32) (*trustList, ua.Statu
 // §6.1.3 Table 100 is the chain, its signatures, the trust list check and the
 // revocation; the errors that are ignored are the suppressed ones of the check.
 func (tl *trustList) verifyOwn(cert *x509.Certificate) certCheck {
+	return tl.verify(cert, false)
+}
+
+// verifyEntries validates certificates of a TrustList for application instance
+// certificates (Part 12 §7.8.2.5, §7.8.2.6): "the Server shall verify that every
+// Certificate in the new TrustList is valid using the validation process defined
+// in OPC 10000-4. All suppressible errors shall be ignored", with the
+// certificates and CRLs of the list. An issuer certificate is not asked to be
+// trusted, which is what being in the other list would mean. The result "may be
+// returned after the first failed validation check".
+func (tl *trustList) verifyEntries(report *pushReport, trusted, issuers []*x509.Certificate) ua.StatusCode {
+	for i, cert := range slices.Concat(trusted, issuers) {
+		check := tl.verify(cert, i >= len(trusted))
+		if check.err != nil || len(check.suppressed) > 0 {
+			report.checked(cert.Raw, check)
+		}
+		if check.err != nil {
+			return check.status()
+		}
+	}
+	return ua.StatusOK
+}
+
+// needs reports whether a certificate of the list was issued by ca and by no
+// other certificate of it: ca "is a CA Certificate needed to validate another
+// Certificate in the TrustList" (Part 12 §7.8.2.7).
+func (tl *trustList) needs(ca *x509.Certificate) bool {
+	all := slices.Concat(tl.trusted, tl.issuers)
+	return slices.ContainsFunc(all, func(c *x509.Certificate) bool {
+		return !c.Equal(ca) && issuedBy(c, ca) &&
+			!slices.ContainsFunc(all, func(x *x509.Certificate) bool { return issuedBy(c, x) })
+	})
+}
+
+// issuedBy reports whether ca issued c, or may have: a signature that cannot be
+// checked is not held against it.
+func issuedBy(c, ca *x509.Certificate) bool {
+	if !bytes.Equal(c.RawIssuer, ca.RawSubject) {
+		return false
+	}
+	err := c.CheckSignatureFrom(ca)
+	return err == nil || errors.Is(err, x509.ErrUnsupportedAlgorithm)
+}
+
+// verify validates cert with the trust list, in which it need not be trusted
+// with untrusted. The errors that may be suppressed are.
+func (tl *trustList) verify(cert *x509.Certificate, untrusted bool) certCheck {
 	var c certCheck
 	o := trustlist.Options{
+		AcceptUntrusted:                 untrusted,
 		SuppressRevocationUnknown:       true,
 		SuppressIssuerRevocationUnknown: true,
 		Now:                             time.Now(),

@@ -4,6 +4,7 @@ package addrspace
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"sort"
 	"testing"
@@ -317,24 +318,24 @@ func TestView_TranslateBrowsePaths(t *testing.T) {
 	objects := c.Node(f.MethodObject)
 
 	t.Run("MultiHop", func(t *testing.T) {
-		got, err := objects.TranslateBrowsePathInNamespaceToNodeID(ctx, 0, "Plant.Line1.Motor.Speed")
+		got, err := objects.TranslateBrowsePathInNamespaceToNodeID(ctx, f.NSIndex, "Plant.Line1.Motor.Speed")
 		require.NoError(t, err)
 		require.Equal(t, f.MotorSpeed.String(), got.String())
 
-		got, err = objects.TranslateBrowsePathInNamespaceToNodeID(ctx, 0, "Plant.Line2.Speed")
+		got, err = objects.TranslateBrowsePathInNamespaceToNodeID(ctx, f.NSIndex, "Plant.Line2.Speed")
 		require.NoError(t, err)
 		require.Equal(t, f.Line2Speed.String(), got.String())
 
 		// Via the second, Organizes path to Line2.
-		got, err = objects.TranslateBrowsePathInNamespaceToNodeID(ctx, 0, "Plant.Line1.Line2.Speed")
+		got, err = objects.TranslateBrowsePathInNamespaceToNodeID(ctx, f.NSIndex, "Plant.Line1.Line2.Speed")
 		require.NoError(t, err)
 		require.Equal(t, f.Line2Speed.String(), got.String())
 	})
 
 	t.Run("FromIntermediateNode", func(t *testing.T) {
 		got, err := c.Node(f.Line1).TranslateBrowsePathsToNodeIDs(ctx, []*ua.QualifiedName{
-			{Name: "Motor"},
-			{Name: "SerialNumber"},
+			{NamespaceIndex: f.NSIndex, Name: "Motor"},
+			{NamespaceIndex: f.NSIndex, Name: "SerialNumber"},
 		})
 		require.NoError(t, err)
 		require.Equal(t, f.MotorSerial.String(), got.String())
@@ -342,15 +343,15 @@ func TestView_TranslateBrowsePaths(t *testing.T) {
 
 	t.Run("ClientPathHelpers", func(t *testing.T) {
 		// These helpers start at the standard Objects folder (i=85).
-		n, err := c.NodeFromPath(ctx, "Plant.Line1.Motor.Speed")
+		n, err := c.NodeFromPathInNamespace(ctx, f.NSIndex, "Plant.Line1.Motor.Speed")
 		require.NoError(t, err)
 		require.Equal(t, f.MotorSpeed.String(), n.ID.String())
 
-		n, err = c.NodeFromPathInNamespace(ctx, 0, "Plant.Line2")
+		n, err = c.NodeFromPathInNamespace(ctx, f.NSIndex, "Plant.Line2")
 		require.NoError(t, err)
 		require.Equal(t, f.Line2.String(), n.ID.String())
 
-		n, err = c.NodeFromQualifiedPath(ctx, "0:Plant.0:Line1.0:Motor.0:SerialNumber")
+		n, err = c.NodeFromQualifiedPath(ctx, fmt.Sprintf("%[1]d:Plant.%[1]d:Line1.%[1]d:Motor.%[1]d:SerialNumber", f.NSIndex))
 		require.NoError(t, err)
 		require.Equal(t, f.MotorSerial.String(), n.ID.String())
 
@@ -358,11 +359,13 @@ func TestView_TranslateBrowsePaths(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, uint32(id.ServerServerStatus), n.ID.IntID())
 
-		_, err = c.NodeFromPath(ctx, "Plant.Line1.Nope")
+		_, err = c.NodeFromPathInNamespace(ctx, f.NSIndex, "Plant.Line1.Nope")
 		require.ErrorIs(t, err, ua.StatusBadNoMatch)
 		// A segment qualified with the wrong namespace does not match.
-		_, err = c.NodeFromQualifiedPath(ctx, "0:Plant.7:Line1")
+		_, err = c.NodeFromQualifiedPath(ctx, fmt.Sprintf("%d:Plant.7:Line1", f.NSIndex))
 		require.ErrorIs(t, err, ua.StatusBadNoMatch)
+		_, err = c.NodeFromPath(ctx, "Plant")
+		require.ErrorIs(t, err, ua.StatusBadNoMatch, "namespace 0 is one like the others (OPC 10000-4 A.2)")
 		_, err = c.NodeFromPathInNamespace(ctx, 7, "Plant")
 		require.ErrorIs(t, err, ua.StatusBadNoMatch)
 
@@ -374,14 +377,14 @@ func TestView_TranslateBrowsePaths(t *testing.T) {
 	})
 
 	t.Run("Negative", func(t *testing.T) {
-		_, err := objects.TranslateBrowsePathInNamespaceToNodeID(ctx, 0, "Plant.Line1.Motor.Torque")
+		_, err := objects.TranslateBrowsePathInNamespaceToNodeID(ctx, f.NSIndex, "Plant.Line1.Motor.Torque")
 		require.ErrorIs(t, err, ua.StatusBadNoMatch, "last hop missing")
-		_, err = objects.TranslateBrowsePathInNamespaceToNodeID(ctx, 0, "Factory.Line1")
+		_, err = objects.TranslateBrowsePathInNamespaceToNodeID(ctx, f.NSIndex, "Factory.Line1")
 		require.ErrorIs(t, err, ua.StatusBadNoMatch, "first hop missing")
 		// Right name, wrong namespace.
 		_, err = objects.TranslateBrowsePathInNamespaceToNodeID(ctx, f.NSIndex+5, "Plant")
 		require.ErrorIs(t, err, ua.StatusBadNoMatch)
-		_, err = c.Node(ua.NewStringNodeID(f.NSIndex, "Nope")).TranslateBrowsePathInNamespaceToNodeID(ctx, 0, "Plant")
+		_, err = c.Node(ua.NewStringNodeID(f.NSIndex, "Nope")).TranslateBrowsePathInNamespaceToNodeID(ctx, f.NSIndex, "Plant")
 		require.ErrorIs(t, err, ua.StatusBadNodeIDUnknown, "unknown starting node")
 	})
 
@@ -394,7 +397,7 @@ func TestView_TranslateBrowsePaths(t *testing.T) {
 			require.Len(t, res.Results, 1)
 			return res.Results[0]
 		}
-		name := func(s string) *ua.QualifiedName { return &ua.QualifiedName{Name: s} }
+		name := func(s string) *ua.QualifiedName { return &ua.QualifiedName{NamespaceIndex: f.NSIndex, Name: s} }
 
 		// Forward via the exact reference type.
 		r := translate(f.Motor, &ua.RelativePathElement{ReferenceTypeID: refType(id.HasProperty), TargetName: name("SerialNumber")})

@@ -55,7 +55,6 @@ func TestPushApplyChangesValidates(t *testing.T) {
 	issued := issuedByCA(t, p)
 	leaf, err := x509.ParseCertificate(issued)
 	require.NoError(t, err)
-	thumb := hex.EncodeToString(uapolicy.Thumbprint(p.CACert))
 	https := reissue(t, p.ServerCert, p.ServerKey, time.Now().Add(-time.Hour), time.Now().Add(time.Hour))
 
 	for _, tc := range []struct {
@@ -65,7 +64,9 @@ func TestPushApplyChangesValidates(t *testing.T) {
 		audit  uint32
 	}{
 		{"issuer removed", func(t *testing.T, s *Server, ctx context.Context) {
-			_, sc := tlCall(t, s, ctx, mRemove, thumb, true)
+			_, sc := writeTrustList(t, s, ctx, encodeTL(t, &ua.TrustListDataType{
+				SpecifiedLists:      uint32(ua.TrustListMasksTrustedCertificates),
+				TrustedCertificates: [][]byte{p.ClientCert}}))
 			require.Equal(t, ua.StatusOK, sc)
 		}, ua.StatusBadCertificateChainIncomplete, id.AuditCertificateInvalidEventType},
 		{"issuer not trusted", func(t *testing.T, s *Server, ctx context.Context) {
@@ -81,8 +82,7 @@ func TestPushApplyChangesValidates(t *testing.T) {
 			require.Equal(t, ua.StatusOK, sc)
 		}, ua.StatusBadCertificateRevoked, id.AuditCertificateRevokedEventType},
 		{"another certificate added", func(t *testing.T, s *Server, ctx context.Context) {
-			_, sc := tlCall(t, s, ctx, mAdd, p.StrangerCert, true)
-			require.Equal(t, ua.StatusOK, sc)
+			trustCerts(t, s, ctx, p.StrangerCert)
 		}, ua.StatusOK, 0},
 		{"no change", func(*testing.T, *Server, context.Context) {}, ua.StatusOK, 0},
 	} {
@@ -231,13 +231,14 @@ func TestPushAudit_ApplyImmediately(t *testing.T) {
 	ctx, _ := adminCtx(s)
 	method := func(ev *HistoricalEvent) uint32 { return fieldOf(ev, "MethodId").(*ua.NodeID).IntID() }
 
-	trustCerts(t, s, ctx, good)
+	_, sc := tlCall(t, s, ctx, mAdd, good, true)
+	require.Equal(t, ua.StatusOK, sc)
 	evs := audits(id.TrustListUpdatedAuditEventType)
 	require.Len(t, evs, 1)
 	require.Equal(t, uint32(mAdd), method(evs[0]))
 	require.True(t, fieldOf(evs[0], "SourceNode").(*ua.NodeID).Equal(ua.NewNumericNodeID(0, tlObj)))
 	require.True(t, fieldOf(evs[0], "TrustListId").(*ua.NodeID).Equal(ua.NewNumericNodeID(0, tlObj)))
-	_, sc := pushCall(t, s, ctx, scObj, mUpdate, defaultGroup, rsaType, good, [][]byte{}, "", []byte{})
+	_, sc = pushCall(t, s, ctx, scObj, mUpdate, defaultGroup, rsaType, good, [][]byte{}, "", []byte{})
 	require.Equal(t, ua.StatusOK, sc)
 	require.Len(t, audits(id.CertificateUpdateRequestedAuditEventType), 1)
 	evs = audits(id.CertificateUpdatedAuditEventType)
@@ -257,6 +258,53 @@ func TestPushAudit_ApplyImmediately(t *testing.T) {
 	require.Equal(t, ua.StatusOK, sc)
 	require.Empty(t, audits(id.CertificateUpdatedAuditEventType))
 	require.Empty(t, audits(id.TrustListUpdatedAuditEventType))
+}
+
+// TestPushAudit_Methods: the calls of the Methods that modify the state of the
+// server "shall generate an audit Event of type AuditUpdateMethodEventType or
+// subtypes of it", "for both successful and failed service invocations" (Part 4
+// §6.5.9).
+func TestPushAudit_Methods(t *testing.T) {
+	s := newPushServer(t, PushManagement{})
+	_, audits := auditHistory(t, s)
+	ctx, _ := adminCtx(s)
+	call := func(ctx context.Context, method uint32, want ua.StatusCode, args ...any) {
+		t.Helper()
+		_, sc := pushCall(t, s, ctx, scObj, method, args...)
+		require.Equal(t, want, sc)
+		evs := audits(id.AuditUpdateMethodEventType)
+		require.Len(t, evs, 1)
+		require.Equal(t, method, fieldOf(evs[0], "MethodId").(*ua.NodeID).IntID())
+		require.True(t, fieldOf(evs[0], "SourceNode").(*ua.NodeID).Equal(ua.NewNumericNodeID(0, scObj)))
+		require.Equal(t, want, fieldOf(evs[0], "StatusCodeId"))
+		require.Equal(t, want == ua.StatusOK, fieldOf(evs[0], "Status"))
+		require.Len(t, fieldOf(evs[0], "InputArguments"), len(args))
+	}
+	selfSigned := []any{defaultGroup, rsaType, "", []string{"localhost"}, []string{}, uint16(2), uint16(0)}
+	call(ctx, id.ServerConfigurationCreateSelfSignedCertificate, ua.StatusBadInvalidState, selfSigned...)
+	call(ctx, id.ServerConfigurationDeleteCertificate, ua.StatusOK, defaultGroup, rsaType)
+	call(ctx, id.ServerConfigurationDeleteCertificate, ua.StatusBadInvalidState, defaultGroup, rsaType)
+	call(ctx, id.ServerConfigurationCreateSelfSignedCertificate, ua.StatusOK, selfSigned...)
+	call(ctx, mCancel, ua.StatusOK)
+	call(ctx, mCancel, ua.StatusBadNothingToDo)
+	call(ctx, mApply, ua.StatusBadNothingToDo)
+	call(ctx, mReset, ua.StatusOK)
+	call(context.Background(), mReset, ua.StatusBadUserAccessDenied)
+
+	// With the event of what changed there is one, a subtype.
+	call(ctx, id.ServerConfigurationDeleteCertificate, ua.StatusOK, defaultGroup, rsaType)
+	call(ctx, id.ServerConfigurationCreateSelfSignedCertificate, ua.StatusOK, selfSigned...)
+	_, sc := pushCall(t, s, ctx, scObj, mApply)
+	require.Equal(t, ua.StatusOK, sc)
+	require.Len(t, audits(id.CertificateUpdatedAuditEventType), 1)
+	require.Empty(t, audits(id.AuditUpdateMethodEventType))
+
+	// The Methods that read do not generate any.
+	_, sc = pushCall(t, s, ctx, scObj, id.ServerConfigurationGetRejectedList)
+	require.Equal(t, ua.StatusOK, sc)
+	_, sc = pushCall(t, s, ctx, scObj, mCSR, defaultGroup, rsaType, "", true, make([]byte, 32))
+	require.Equal(t, ua.StatusOK, sc)
+	require.Empty(t, audits(id.AuditUpdateMethodEventType))
 }
 
 // TestPushAudit_TrustList: TrustListUpdateRequestedAuditEventType is "raised
@@ -285,6 +333,12 @@ func TestPushAudit_TrustList(t *testing.T) {
 	require.Equal(t, ua.StatusBadCertificateInvalid, sc)
 	requested(mAdd, sc)
 	_, sc = tlCall(t, s, ctx, mRemove, hex.EncodeToString(uapolicy.Thumbprint(p.CACert)), true)
+	require.Equal(t, ua.StatusBadTransactionPending, sc)
+	requested(mRemove, sc)
+	_, sc = pushCall(t, s, ctx, scObj, mApply)
+	require.Equal(t, ua.StatusOK, sc)
+	require.Len(t, audits(id.TrustListUpdatedAuditEventType), 1)
+	_, sc = tlCall(t, s, ctx, mRemove, hex.EncodeToString(uapolicy.Thumbprint(p.CACert)), true)
 	require.Equal(t, ua.StatusOK, sc)
 	requested(mRemove, ua.StatusOK)
 	_, sc = tlCall(t, s, ctx, mCloseUpd, uint32(99))
@@ -301,9 +355,7 @@ func TestPushAudit_TrustList(t *testing.T) {
 	require.Empty(t, audits(id.TrustListUpdateRequestedAuditEventType))
 
 	require.Empty(t, audits(id.TrustListUpdatedAuditEventType))
-	_, sc = pushCall(t, s, ctx, id.ServerConfigurationCertificateGroupsDefaultUserTokenGroupTrustList,
-		id.ServerConfigurationCertificateGroupsDefaultUserTokenGroupTrustListAddCertificate, p.CACert, true)
-	require.Equal(t, ua.StatusOK, sc)
+	trustIn(t, s, ctx, groupUserToken, p.CACert)
 	_, sc = pushCall(t, s, ctx, scObj, mApply)
 	require.Equal(t, ua.StatusOK, sc)
 	evs := audits(id.TrustListUpdatedAuditEventType)
@@ -378,9 +430,9 @@ func TestPushAudit_Certificates(t *testing.T) {
 			s.cfg.applicationURI = srv.URIs[0].String()
 			_, audits := auditHistory(t, s)
 			ctx, _ := adminCtx(s)
-			for _, c := range tc.trust {
-				_, sc := tlCall(t, s, ctx, mAdd, c, true)
-				require.Equal(t, ua.StatusOK, sc)
+			trustCerts(t, s, ctx, tc.trust...)
+			if tc.event != 0 {
+				audits(tc.event) // what CloseAndUpdate suppressed
 			}
 			_, sc := pushCall(t, s, ctx, scObj, mUpdate, tc.group, tc.typ, tc.cert, [][]byte{}, "", []byte{})
 			require.Equal(t, tc.want, sc)

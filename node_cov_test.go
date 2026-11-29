@@ -518,14 +518,14 @@ func TestNodeCovTranslateBrowsePaths(t *testing.T) {
 	t.Parallel()
 	c, f, ctx := setupFixture(t)
 
-	// resolves from a custom start node, one namespace for all segments (the
-	// fixture's browse names are in namespace 0)
-	nid, err := c.Node(f.Plant).TranslateBrowsePathInNamespaceToNodeID(ctx, 0, "Line1.Motor.Speed")
+	// resolves from a custom start node, one namespace for all segments (that
+	// of the fixture's nodes)
+	nid, err := c.Node(f.Plant).TranslateBrowsePathInNamespaceToNodeID(ctx, f.NSIndex, "Line1.Motor.Speed")
 	require.NoError(t, err)
 	require.Equal(t, f.MotorSpeed, nid)
 
 	// a path that does not resolve reports the status of the result
-	_, err = c.Node(f.Plant).TranslateBrowsePathInNamespaceToNodeID(ctx, 0, "Line1.NoSuchChild")
+	_, err = c.Node(f.Plant).TranslateBrowsePathInNamespaceToNodeID(ctx, f.NSIndex, "Line1.NoSuchChild")
 	require.Error(t, err)
 	require.ErrorIs(t, err, ua.StatusBadNoMatch)
 }

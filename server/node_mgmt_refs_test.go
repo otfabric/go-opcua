@@ -71,3 +71,37 @@ func TestNodeManagementService_DeleteNodesTargetReferences(t *testing.T) {
 		require.Equal(t, want, countRefs(obj, n.ID(), id.HasComponent, true), "deleteTargetReferences=%v", deleteTarget)
 	}
 }
+
+// TestNodeManagementService_DeleteNodesRemoteSource: "The Server was not able to
+// delete all target references" when one is from a node on another server (Part
+// 4 §5.8.4.4); the node and the references from local nodes go.
+func TestNodeManagementService_DeleteNodesRemoteSource(t *testing.T) {
+	for _, deleteTarget := range []bool{false, true} {
+		srv := newTestServer()
+		ns, obj := addTestNamespace(srv)
+		srv.cfg.nodeManagement = true
+		svc := &NodeManagementService{srv: srv}
+		n := ns.Node(ua.NewStringNodeID(ns.ID(), "rw_int32"))
+		// A node on another server with the NodeId of a local one, which does
+		// not lose its own reference.
+		local := ns.AddNewVariableStringNode("local", int32(1))
+		local.appendRef(refTo(n, ua.NewNumericNodeID(0, id.Organizes), true))
+		remote := refTo(local, ua.NewNumericNodeID(0, id.Organizes), false)
+		remote.NodeID = ua.NewExpandedNodeID(local.ID(), "", 1)
+		n.appendRef(remote)
+
+		resp, err := svc.DeleteNodes(context.Background(), nil, &ua.DeleteNodesRequest{
+			RequestHeader: reqHeader(),
+			NodesToDelete: []*ua.DeleteNodesItem{{NodeID: n.ID(), DeleteTargetReferences: deleteTarget}},
+		}, 1)
+		require.NoError(t, err)
+		want, refs := ua.StatusOK, 1
+		if deleteTarget {
+			want, refs = ua.StatusUncertainReferenceNotDeleted, 0
+		}
+		require.Equal(t, want, resp.(*ua.DeleteNodesResponse).Results[0])
+		require.Nil(t, srv.Node(n.ID()))
+		require.Equal(t, refs, countRefs(obj, n.ID(), id.HasComponent, true))
+		require.Equal(t, 1, countRefs(local, n.ID(), id.Organizes, true))
+	}
+}

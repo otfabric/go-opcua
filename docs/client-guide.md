@@ -854,6 +854,8 @@ The **TranslateBrowsePathsToNodeIDs** service resolves a path of browse names to
 | `node.TranslateBrowsePathInNamespaceToNodeID(ctx, ns, path)` | Receiver node | All segments use ns | (nil, err); err may be ua.StatusCode |
 | `node.TranslateBrowsePathsToNodeIDs(ctx, pathNames)` | Receiver node | Per-segment (QualifiedName.NamespaceIndex) | Same |
 
+A segment is the BrowseName of a node with its namespace: namespace 0 is the namespace of the OPC UA standard, not a wildcard (OPC 10000-4 A.2). A path that leads to several nodes resolves to the first target of the server, which is the one the type definition of the start node declares, if there is one (OPC 10000-4 §5.9.4); `Client.TranslateBrowsePathsToNodeIDs` returns all of them.
+
 ### High-level: resolve from Objects folder
 
 **NodeFromPath** resolves a dot-separated path from the server's Objects folder (namespace 0):
@@ -1735,12 +1737,22 @@ g := gds.New(c)
 tl, _ := g.ReadTrustList(ctx, ua.TrustListMasksAll)
 tl.TrustedCertificates = append(tl.TrustedCertificates, newClientCA)
 required, _ := g.WriteTrustList(ctx, tl)     // Open, Write, CloseAndUpdate
-_ = g.AddCertificate(ctx, peerCert, true)     // or one certificate at a time
+if required {
+    _ = g.ApplyChanges(ctx) // or CancelChanges
+}
+
+// Or one trusted certificate at a time, without a transaction in progress
+// (Part 12 §7.8.2.6, §7.8.2.7). Issuer certificates go with WriteTrustList.
+_ = g.AddCertificate(ctx, peerCert, true)
+_ = g.ApplyChanges(ctx)
 _ = g.RemoveCertificate(ctx, gds.Thumbprint(oldCert), true)
+_ = g.ApplyChanges(ctx)
 
 // A new application instance certificate (Part 12 §7.10.5, §7.10.10). The
 // server validates it with its trust list, which needs the CA first.
-_ = g.AddCertificate(ctx, myCA.Cert, true)
+tl.TrustedCertificates = append(tl.TrustedCertificates, myCA.Cert)
+tl.TrustedCrls = append(tl.TrustedCrls, myCA.CRL)
+_, _ = g.WriteTrustList(ctx, tl)
 csr, _ := g.CreateSigningRequest(ctx, &gds.SigningRequest{
     CertificateType: gds.RsaSha256ApplicationCertificateType,
 })
@@ -1768,7 +1780,7 @@ tlsCert, _ := g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{
     LifetimeInDays:   365, // from a day ago; less than 2 is Bad_NotSupported
 })
 _ = g.ApplyChanges(ctx)
-diag, _ := g.TransactionDiagnostics(ctx) // Result, AffectedTrustLists, Errors, …
+diag, _ := g.TransactionDiagnostics(ctx) // Result (Bad_OutOfService: no transaction yet, Bad_InvalidState: in progress), …
 
 // Delete a certificate (it goes at ApplyChanges; a server refuses to delete
 // the one its endpoints use) and fill the slot again in the same transaction.
