@@ -221,10 +221,11 @@ func TestRefusedArguments(t *testing.T) {
 		{sc, "CreateSigningRequest", []any{defaultGroup, rsaType, "X=1", false, nonce}, ua.StatusBadInvalidArgument, []int{2}},
 		{sc, "CreateSigningRequest", []any{defaultGroup, rsaType, "", true, nonce[:31]}, ua.StatusBadInvalidArgument, []int{4}},
 		{sc, "CreateSelfSignedCertificate", []any{none, rsaType, "", []string{}, []string{}, uint16(1), uint16(0)}, ua.StatusBadInvalidArgument, []int{0}},
-		{sc, "CreateSelfSignedCertificate", []any{defaultGroup, rsaType, "X=1", []string{}, []string{}, uint16(1), uint16(0)}, ua.StatusBadInvalidArgument, []int{2}},
+		{sc, "CreateSelfSignedCertificate", []any{defaultGroup, rsaType, "X=1", []string{"a"}, []string{}, uint16(1), uint16(0)}, ua.StatusBadInvalidArgument, []int{2}},
 		{sc, "CreateSelfSignedCertificate", []any{defaultGroup, rsaType, "", []string{""}, []string{}, uint16(1), uint16(0)}, ua.StatusBadInvalidArgument, []int{3}},
 		{sc, "CreateSelfSignedCertificate", []any{defaultGroup, rsaType, "", []string{}, []string{"x"}, uint16(1), uint16(0)}, ua.StatusBadInvalidArgument, []int{4}},
-		{sc, "CreateSelfSignedCertificate", []any{defaultGroup, rsaType, "", []string{}, []string{}, uint16(1), uint16(1024)}, ua.StatusBadOutOfRange, nil},
+		{sc, "CreateSelfSignedCertificate", []any{defaultGroup, rsaType, "", []string{}, []string{}, uint16(1), uint16(0)}, ua.StatusBadInvalidArgument, []int{3, 4}},
+		{sc, "CreateSelfSignedCertificate", []any{defaultGroup, rsaType, "", []string{"a"}, []string{}, uint16(1), uint16(1024)}, ua.StatusBadInvalidState, nil},
 		{sc, "GetCertificates", []any{none}, ua.StatusBadInvalidArgument, []int{0}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

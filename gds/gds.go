@@ -259,7 +259,9 @@ type CertificateUpdate struct {
 	CertificateType *ua.NodeID
 	// Certificate is the new application instance certificate (DER).
 	Certificate []byte
-	// IssuerCertificates are the CA certificates that issued it (DER).
+	// IssuerCertificates are the CA certificates that issued it (DER). A
+	// server ignores those of an application instance certificate: they
+	// have to be in the trust list of the group.
 	IssuerCertificates [][]byte
 	// PrivateKeyFormat ("PEM" or "PFX") and PrivateKey carry the private
 	// key of a certificate the server did not request; both are empty when

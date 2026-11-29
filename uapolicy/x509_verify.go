@@ -137,7 +137,7 @@ func dedupCertificates(certs []*x509.Certificate) []*x509.Certificate {
 // issuer is searched, to a trust anchor.
 func (b *ed448Builder) build(chain []*x509.Certificate) error {
 	c := chain[len(chain)-1]
-	err := fmt.Errorf("%w: certificate %q is signed by an unknown authority", errors.ErrInvalidCertificate, c.Subject.String())
+	err := fmt.Errorf("%w: certificate %q: %w", errors.ErrInvalidCertificate, c.Subject.String(), x509.UnknownAuthorityError{Cert: c})
 	if len(chain) >= maxChainLength {
 		return fmt.Errorf("%w: certificate chain is too long", errors.ErrInvalidCertificate)
 	}
@@ -249,7 +249,9 @@ func checkIssuer(chain []*x509.Certificate, parent *x509.Certificate, now time.T
 
 func checkCertificateValidity(c *x509.Certificate, now time.Time) error {
 	if now.Before(c.NotBefore) || now.After(c.NotAfter) {
-		return fmt.Errorf("%w: certificate %q is not valid at %s", errors.ErrInvalidCertificate, c.Subject.String(), now.Format(time.RFC3339))
+		return fmt.Errorf("%w: certificate %q: %w", errors.ErrInvalidCertificate, c.Subject.String(), x509.CertificateInvalidError{
+			Cert: c, Reason: x509.Expired, Detail: "not valid at " + now.Format(time.RFC3339),
+		})
 	}
 	if len(c.UnhandledCriticalExtensions) > 0 {
 		return fmt.Errorf("%w: certificate %q has an unknown critical extension", errors.ErrInvalidCertificate, c.Subject.String())

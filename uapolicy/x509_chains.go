@@ -78,7 +78,7 @@ func ed448Chains(leaf *x509.Certificate, intermediates, anchors []*x509.Certific
 // within the same bounds, and adds the complete chains to out.
 func (b *ed448Builder) collect(chain []*x509.Certificate, out *[][]*x509.Certificate) error {
 	c := chain[len(chain)-1]
-	err := fmt.Errorf("%w: certificate %q is signed by an unknown authority", errors.ErrInvalidCertificate, c.Subject.String())
+	err := fmt.Errorf("%w: certificate %q: %w", errors.ErrInvalidCertificate, c.Subject.String(), x509.UnknownAuthorityError{Cert: c})
 	if len(chain) >= maxChainLength {
 		return fmt.Errorf("%w: certificate chain is too long", errors.ErrInvalidCertificate)
 	}

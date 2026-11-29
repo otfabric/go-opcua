@@ -61,11 +61,15 @@ func TestGDSPush_DeleteCertificate(t *testing.T) {
 	require.ErrorIs(t, g.DeleteCertificate(ctx, nil, p384Type), ua.StatusBadInvalidState)
 
 	// The type can be filled again, and delete-then-create replaces.
-	cert, err := g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{CertificateType: p384Type, SubjectName: "CN=p384/O=otfabric"})
+	cert, err := g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{CertificateType: p384Type, SubjectName: "CN=p384/O=otfabric", DNSNames: []string{"localhost"}})
 	require.NoError(t, err)
 	require.NoError(t, g.ApplyChanges(ctx))
+	_, err = g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{CertificateType: p384Type, DNSNames: []string{"localhost"}})
+	require.ErrorIs(t, err, ua.StatusBadInvalidState, "Part 12 §7.10.6: the slot has a certificate")
 	require.NoError(t, g.DeleteCertificate(ctx, nil, p384Type))
-	cert2, err := g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{CertificateType: p384Type})
+	_, err = g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{CertificateType: p384Type})
+	require.ErrorIs(t, err, ua.StatusBadInvalidArgument, "Part 12 §7.10.6: no DNS name and no IP address")
+	cert2, err := g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{CertificateType: p384Type, DNSNames: []string{"localhost"}})
 	require.NoError(t, err)
 	require.NoError(t, g.ApplyChanges(ctx))
 	_, certs, err = g.GetCertificates(ctx, nil)
@@ -73,7 +77,7 @@ func TestGDSPush_DeleteCertificate(t *testing.T) {
 	require.Equal(t, [][]byte{p.serverCert, cert2}, certs)
 	parsed, err := x509.ParseCertificate(cert2)
 	require.NoError(t, err)
-	require.Equal(t, "p384", parsed.Subject.CommonName, "the subject of the deleted certificate")
+	require.Equal(t, "GOPCUA", parsed.Subject.CommonName, "the name of the application")
 	require.NotEqual(t, cert, cert2)
 
 	// The certificate of the endpoints stays.
@@ -160,7 +164,7 @@ func TestGDSPush_ApplicationGroups(t *testing.T) {
 		Certificate: issued, IssuerCertificates: [][]byte{src.CACert},
 	})
 	require.NoError(t, err)
-	tlsCert, err := g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{CertificateGroup: out.Group, CertificateType: tlsClient, SubjectName: "CN=tls-client"})
+	tlsCert, err := g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{CertificateGroup: out.Group, CertificateType: tlsClient, SubjectName: "CN=tls-client", DNSNames: []string{"localhost"}})
 	require.NoError(t, err)
 	d, err := g.TransactionDiagnostics(ctx)
 	require.NoError(t, err)
@@ -175,7 +179,7 @@ func TestGDSPush_ApplicationGroups(t *testing.T) {
 	require.NoError(t, srv.VerifyGroupCertificate(out.Group, src.IssuedCert))
 	cert, issuers, key := srv.GroupCertificate(out.Group, gds.RsaSha256ApplicationCertificateType)
 	require.Equal(t, issued, cert)
-	require.Equal(t, [][]byte{src.CACert}, issuers)
+	require.Empty(t, issuers, "the issuers of an application instance certificate are in the trust list")
 	require.NotNil(t, key)
 	// The certificates of the PKI are valid for a day: the alarm of the
 	// group becomes active (evaluated by the server's goroutine).

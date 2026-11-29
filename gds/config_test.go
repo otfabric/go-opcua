@@ -29,12 +29,16 @@ func TestConfigurationMethods(t *testing.T) {
 	require.Equal(t, []*ua.NodeID{gds.RsaSha256ApplicationCertificateType}, types)
 	require.Equal(t, [][]byte{p.ServerCert}, certs)
 
-	cert, err := g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{
+	self := &gds.SelfSignedCertificate{
 		CertificateType: gds.RsaSha256ApplicationCertificateType,
 		SubjectName:     "CN=renewed/O=otfabric",
 		DNSNames:        []string{"localhost"},
 		LifetimeInDays:  10,
-	})
+	}
+	_, err = g.CreateSelfSignedCertificate(ctx, self)
+	require.ErrorIs(t, err, ua.StatusBadInvalidState)
+	require.NoError(t, g.DeleteCertificate(ctx, nil, gds.RsaSha256ApplicationCertificateType))
+	cert, err := g.CreateSelfSignedCertificate(ctx, self)
 	require.NoError(t, err)
 	parsed, err := uapolicy.ParseCertificate(cert)
 	require.NoError(t, err)
@@ -175,7 +179,7 @@ func TestDeleteCertificateAndGroups(t *testing.T) {
 
 	// Its trust list and certificate.
 	require.NoError(t, g.WithTrustList(out.TrustList).AddCertificate(ctx, p.CACert, true))
-	cert, err := g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{CertificateGroup: out.Group, SubjectName: "CN=outgoing"})
+	cert, err := g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{CertificateGroup: out.Group, SubjectName: "CN=outgoing", IPAddresses: []string{"127.0.0.1"}})
 	require.NoError(t, err)
 	require.NoError(t, g.ApplyChanges(ctx))
 	require.Equal(t, [][]byte{p.CACert}, srv.GroupTrustList(out.Group).TrustedCertificates)

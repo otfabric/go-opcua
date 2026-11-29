@@ -190,7 +190,7 @@ func TestPushCustomGroups(t *testing.T) {
 	cert, _, key := s.GroupCertificate(gid, nil)
 	require.Equal(t, tlsc.Cert, cert)
 	require.Equal(t, tlsc.Key, key)
-	newTLS, sc := selfSigned(t, s, ctx, gid, ua.NewNumericNodeID(0, id.TLSCertificateType), "", nil, nil, 30, 0)
+	newTLS, sc := replaceSelfSigned(t, s, ctx, gid, ua.NewNumericNodeID(0, id.TLSCertificateType), "CN=outgoing", nil, nil, 30, 0)
 	require.Equal(t, ua.StatusOK, sc)
 	out, sc = pushCall(t, s, ctx, scObj, mCSR, gid, p256Type, "CN=outgoing-ecc", true, make([]byte, 32))
 	require.Equal(t, ua.StatusOK, sc)
@@ -198,7 +198,19 @@ func TestPushCustomGroups(t *testing.T) {
 	caX := mustParse(t, ca.Cert)
 	issued, err := testpki.IssueFromCSR(out[0].Value().([]byte), caX, ca.Key)
 	require.NoError(t, err)
-	out, sc = pushCall(t, s, ctx, scObj, mUpdate, gid, p256Type, issued, [][]byte{ca.Cert}, "", []byte{})
+	// The trust list of the group, not that of another one, has to have the
+	// issuer of an application instance certificate (Part 12 §7.10.5).
+	_, sc = tlCall(t, s, ctx, mAdd, ca.Cert, true)
+	require.Equal(t, ua.StatusOK, sc)
+	_, sc = pushCall(t, s, ctx, scObj, mUpdate, gid, p256Type, issued, [][]byte{ca.Cert}, "", []byte{})
+	require.Equal(t, ua.StatusBadCertificateChainIncomplete, sc)
+	s.push.mu.Lock()
+	tl, sc := newTrustList(&ua.TrustListDataType{TrustedCertificates: [][]byte{ca.Cert}}, 0)
+	grp, _ := s.push.group(gid)
+	s.push.tx.trust[grp.kind] = tl
+	s.push.mu.Unlock()
+	require.Equal(t, ua.StatusOK, sc)
+	out, sc = pushCall(t, s, ctx, scObj, mUpdate, gid, p256Type, issued, [][]byte{p.StrangerCert}, "", []byte{})
 	require.Equal(t, ua.StatusOK, sc)
 	require.Equal(t, true, out[0].Value())
 	// The certificates of the other types do not fit.
@@ -218,7 +230,7 @@ func TestPushCustomGroups(t *testing.T) {
 	require.Equal(t, [][]byte{newTLS, issued}, certs)
 	cert, issuers, _ := s.GroupCertificate(gid, p256Type)
 	require.Equal(t, issued, cert)
-	require.Equal(t, [][]byte{ca.Cert}, issuers)
+	require.Empty(t, issuers, "the IssuerCertificates are ignored")
 	require.Len(t, s.GroupTrustList(partners).TrustedCertificates, 1)
 	st.mu.Lock()
 	require.Contains(t, st.trust, partners.String())
@@ -263,7 +275,11 @@ func TestPushCustomGroupTypes(t *testing.T) {
 	}}})
 	ctx, _ := adminCtx(s)
 	gid := s.CertificateGroupID("All")
-	for _, tc := range []struct {
+	_, sc := selfSigned(t, s, ctx, gid, userCertType, "CN=x", nil, nil, 2, 0)
+	require.Equal(t, ua.StatusBadInvalidState, sc, "the slot has a certificate")
+	_, sc = pushCall(t, s, ctx, scObj, mDelete, gid, userCertType)
+	require.Equal(t, ua.StatusOK, sc)
+	for i, tc := range []struct {
 		want, have *ua.NodeID
 	}{
 		{nullNode, rsaType},
@@ -273,15 +289,19 @@ func TestPushCustomGroupTypes(t *testing.T) {
 		{httpsType, httpsType},
 		{ua.NewNumericNodeID(0, id.TLSCertificateType), ua.NewNumericNodeID(0, id.TLSServerCertificateType)},
 	} {
-		der, sc := selfSigned(t, s, ctx, gid, tc.want, "CN=x", nil, nil, 1, 0)
+		if i == 1 || i == 2 {
+			_, sc = pushCall(t, s, ctx, scObj, mDelete, gid, tc.have)
+			require.Equal(t, ua.StatusOK, sc)
+		}
+		der, sc := selfSigned(t, s, ctx, gid, tc.want, "CN=localhost", nil, nil, 2, 0)
 		require.Equal(t, ua.StatusOK, sc, "%v", tc.want)
 		cert, _, key := s.GroupCertificate(gid, tc.have)
 		require.Equal(t, der, cert, "%v", tc.want)
 		require.NotNil(t, key)
 	}
-	_, sc := selfSigned(t, s, ctx, gid, p256Type, "CN=x", nil, nil, 1, 0)
+	_, sc = selfSigned(t, s, ctx, gid, p256Type, "CN=x", nil, nil, 2, 0)
 	require.Equal(t, ua.StatusBadInvalidArgument, sc)
-	_, sc = selfSigned(t, s, ctx, gid, ua.NewNumericNodeID(0, id.TLSClientCertificateType), "CN=x", nil, nil, 1, 0)
+	_, sc = selfSigned(t, s, ctx, gid, ua.NewNumericNodeID(0, id.TLSClientCertificateType), "CN=x", nil, nil, 2, 0)
 	require.Equal(t, ua.StatusBadInvalidArgument, sc)
 	require.True(t, groupTypeMatches(0, id.UserCertificateType))
 	require.False(t, groupTypeMatches(id.HTTPSCertificateType, id.UserCertificateType))
