@@ -4,6 +4,7 @@ package fxserver
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"strings"
 	"sync/atomic"
@@ -633,11 +634,11 @@ type flowNodes struct {
 
 func (p *projector) flows(obj *server.Node, sid string, conf *uafx.ConnectionConfigurationSetConf) ([]flowNodes, error) {
 	cmNS := p.c.ns.CM
-	var out []flowNodes
+	out := make([]flowNodes, len(conf.CommunicationFlows))
+	var optional error
 	for i, f := range conf.CommunicationFlows {
 		ps, ok := f.(*uafx.PubSubCommunicationFlowConfigurationConf)
 		if !ok {
-			out = append(out, flowNodes{})
 			continue
 		}
 		i := i
@@ -724,15 +725,14 @@ func (p *projector) flows(obj *server.Node, sid string, conf *uafx.ConnectionCon
 			// ReceiveQos "shall only be present if Qos is present in the
 			// parent Object" (§6.13.3.3): the Manager has no other set.
 			if sc.ReceiveQos != nil {
-				if _, err := p.sel(sn, ssid, "ReceiveQos", dt0(id.ReceiveQosDataType),
-					receiveQosSel(func(c *uafx.ConnectionConfigurationSetConf) *uafx.ReceiveQosSelection { return sat(c).ReceiveQos })); err != nil {
-					return nil, err
-				}
+				_, err := p.sel(sn, ssid, "ReceiveQos", dt0(id.ReceiveQosDataType),
+					receiveQosSel(func(c *uafx.ConnectionConfigurationSetConf) *uafx.ReceiveQosSelection { return sat(c).ReceiveQos }))
+				optional = errors.Join(optional, err)
 			}
 		}
-		out = append(out, nodes)
+		out[i] = nodes
 	}
-	return out, nil
+	return out, optional
 }
 
 // --- Connections ------------------------------------------------------------

@@ -329,8 +329,9 @@ func TestLogStoreLimits(t *testing.T) {
 	note(l, time.Second, "1")
 	note(l, 2*time.Second, strings.Repeat("x", 5000))
 	note(l, 3*time.Second, "3")
-	l.Add(ua.LogRecord{Time: logT0.Add(4 * time.Second), Severity: 1, Message: ua.NewLocalizedText("no"),
-		AdditionalData: []*ua.NameValuePair{{Name: "x", Value: ua.MustVariant(ua.NewExtensionObject(&unencodable{}))}}})
+	bad := ua.LogRecord{Time: logT0.Add(4 * time.Second), Severity: 1, Message: ua.NewLocalizedText("no"),
+		AdditionalData: []*ua.NameValuePair{{Name: "x", Value: ua.MustVariant(ua.NewExtensionObject(&unencodable{}))}}}
+	l.Add(bad)
 	l.s.start()
 	cleanup.Register(t, l.stop)
 	l.flush(t)
@@ -346,6 +347,13 @@ func TestLogStoreLimits(t *testing.T) {
 	note(l, 6*time.Second, "6")
 	l.flush(t)
 	assert.Equal(t, uint64(3), l.StoreStatus().Lost)
+	// One that does not encode on its own: nothing to write.
+	l3 := openLog(t, new(fxstore.MemoryStore), LogOptions{})
+	l3.Add(bad)
+	l3.s.start()
+	cleanup.Register(t, l3.stop)
+	l3.flush(t)
+	assert.Equal(t, uint64(1), l3.StoreStatus().Lost)
 	l.stop()
 	l2 := startLog(t, store, LogOptions{})
 	assert.Equal(t, []string{"3", "6"}, l2.messages())

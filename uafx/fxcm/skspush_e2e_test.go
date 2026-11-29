@@ -400,6 +400,17 @@ func TestSKSPushFailures(t *testing.T) {
 	res = process(t, m2, uafx.ActionEstablishConnectionsEnabled, cfg.Key())
 	require.Equal(t, fxcm.StateError, res.State)
 	assert.Equal(t, ua.StatusBadNotSupported, res.Failures[0].Status)
+	require.NoError(t, m2.Close())
+
+	// An SKS that refuses the removal: ExternalSksProcessingError.
+	require.NoError(t, kp.Close())
+	m3 := newManager(t, fxcm.Options{Store: mem, SecurityKeyServer: &fxcm.LocalSKS{KeyService: ks, KeyPusher: kp}})
+	res = process(t, m3, uafx.ActionRemoveConnections, cfg.Key())
+	require.Equal(t, fxcm.StateError, res.State)
+	require.Len(t, res.Failures, 2)
+	assert.Equal(t, uafx.FxErrorExternalSksProcessingError, res.Failures[0].FxError)
+	assert.Equal(t, ua.StatusBadInvalidState, res.Failures[0].Status)
+	assert.Len(t, m3.PushTargets(), 2)
 }
 
 // TestRemoteSKSPush: the push Methods of a remote SKS add, find (OPC

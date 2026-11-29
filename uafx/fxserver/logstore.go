@@ -257,7 +257,8 @@ func (s *logStore) run() {
 	for {
 		select {
 		case <-s.stop:
-			for s.unwritten() && s.write() {
+			for more := true; more; {
+				more = s.unwritten() && s.write()
 			}
 			return
 		case <-s.wake:
