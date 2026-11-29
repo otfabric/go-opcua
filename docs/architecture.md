@@ -67,6 +67,7 @@ Packages are tiered by intended audience and stability commitment:
 | `server/pushstore/` | The store of push certificate management on a `Domain` of `uafx/fxstore`: one atomic write per ApplyChanges, restored by `server.New` |
 | `server/pubsubstore/` | The store of the PubSub configuration of the server on a `Domain` of `uafx/fxstore`: one atomic write per change, restored when the server starts (see [PubSub configuration persistence](#pubsub-configuration-persistence)) |
 | `server/rolestore/` | The store of the managed RoleSet on a `Domain` of `uafx/fxstore`: one atomic write per change of a role, restored at `Server.Start` (see [RoleSet persistence](#roleset-persistence)) |
+| `pubsub/sksstore/` | The store of the SecurityGroups and push targets of a Security Key Service on a `Domain` of `uafx/fxstore`, without keys: one atomic write per change, restored by `security.OpenKeyService` and `security.NewKeyPusher` |
 
 **Tier 3 — Internal.** Not part of the supported public API. May change without notice.
 
@@ -100,8 +101,11 @@ Its users are the UAFX AutomationComponent and ConnectionManager
 (`uafx/fxserver`, `uafx/fxcm`) and the push certificate management of the
 server (`server/pushstore`, namespace `push`, from v1.43.0), the PubSub
 configuration of the server (`server/pubsubstore`, namespace `pubsub`, from
-v1.43.0, below) and the managed RoleSet (`server/rolestore`, namespace
-`roles`, from v1.43.0, below). The server
+v1.43.0, below), the managed RoleSet (`server/rolestore`, namespace
+`roles`, from v1.43.0, below) and the SecurityGroups and push targets of a
+Security Key Service (`pubsub/sksstore`, namespace `sks`, from v1.43.0, for
+the interfaces `SecurityGroupStore` and `PushTargetStore` of
+`pubsub/security`; [docs/pubsub.md](pubsub.md#sks-persistence)). The server
 package itself does not import it: `server` defines the interfaces of its
 store (`CertificateStore`, `CertificateBatchStore`, `CertificateLoadStore`)
 and `server/pushstore` implements them on `fxstore`, so the dependencies run

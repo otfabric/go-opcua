@@ -63,3 +63,36 @@ func TestMonitorDropsObservationAcrossRun(t *testing.T) {
 	s.mu.Unlock()
 	require.Equal(t, EventMonitor, (<-events).Kind)
 }
+
+// TestStateChanges: an Event with a Record has the change of its Connection
+// only, an EventTransition those of every Connection, each once; the others
+// and a Manager that does not monitor have none (§6.8.2).
+func TestStateChanges(t *testing.T) {
+	t.Parallel()
+	m, err := New(Options{Dialer: offline{}, ApplicationURI: cmURI})
+	require.NoError(t, err)
+	cleanup.Register(t, func() { _ = m.Close() })
+	key := SetKey{Name: "S"}
+	s := &set{cfg: &Config{key: key}, records: map[string]*record{}}
+	m.sets[keyString(key)] = s
+	m.opts.Monitor = &MonitorOptions{} // without its goroutine
+	rec := func(conn string, st uafx.ConnectionEndpointStatus) *EndpointRecord {
+		r := &record{EndpointRecord: EndpointRecord{Set: key, Endpoint: EndpointRef{Connection: conn, Endpoint: 1},
+			NodeID: ua.NewStringNodeID(1, conn), Class: KnownOwned}, monitored: true, state: st}
+		s.records[conn] = r
+		return &r.EndpointRecord
+	}
+	for _, n := range []string{"A", "B"} {
+		s.cfg.conns = append(s.cfg.conns, &connection{name: n, endpoints: []*endpoint{{number: 1}}})
+	}
+	a := rec("A", uafx.ConnectionEndpointReady)
+	rec("B", uafx.ConnectionEndpointOperational)
+	require.Empty(t, m.stateChanges(Event{Kind: EventCall, Set: key}))
+	require.Empty(t, m.stateChanges(Event{Kind: EventTransition, Set: SetKey{Name: "Gone"}}))
+	require.Equal(t, []ConnectionStateChange{{"A", uafx.ConnectionNotEstablished, uafx.ConnectionReady}}, m.stateChanges(Event{Kind: EventMonitor, Set: key, Record: a}))
+	require.Equal(t, []ConnectionStateChange{{"B", uafx.ConnectionNotEstablished, uafx.ConnectionOperational}}, m.stateChanges(Event{Kind: EventTransition, Set: key}))
+	require.Empty(t, m.stateChanges(Event{Kind: EventTransition, Set: key}))
+	m.opts.Monitor = nil
+	rec("A", uafx.ConnectionEndpointError)
+	require.Empty(t, m.stateChanges(Event{Kind: EventTransition, Set: key}))
+}

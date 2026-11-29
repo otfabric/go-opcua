@@ -43,10 +43,9 @@ type persistence struct {
 	// restored are the endpoints the start restored.
 	restored []*ua.NodeID
 	// vars are the stored configuration Variables (storedvars.go), by
-	// key ("sv/..."); notApplied is the number of them the start did not
-	// apply.
+	// key ("sv/..."); notApplied are those the start did not apply.
 	vars       map[string]*storedVar
-	notApplied int
+	notApplied map[string]StoredVariable
 
 	// own: the PubSub transaction running is one of this package's own
 	// (Connections.change), set and cleared in it.
@@ -1069,7 +1068,9 @@ type PersistenceStatus struct {
 	StoredVariables int
 	// StoredNotApplied is the number of them the start did not apply
 	// (a namespace or the Variable is missing, the Variable is
-	// NonVolatile or of another type); their records stay.
+	// NonVolatile or of another type, or ApplyStoredValue refused the
+	// value) and that were not stored again, cleared or discarded since;
+	// their records stay (Connections.StoredNotApplied).
 	StoredNotApplied int
 }
 
@@ -1083,7 +1084,7 @@ func (c *Connections) Persistence() PersistenceStatus {
 	defer p.mu.Unlock()
 	st := PersistenceStatus{Enabled: true, Store: p.d.Status(), Restored: slices.Clone(p.restored),
 		Records: len(p.eps), Quarantined: len(p.quar), Diverged: p.diverged,
-		StoredVariables: len(p.vars), StoredNotApplied: p.notApplied}
+		StoredVariables: len(p.vars), StoredNotApplied: len(p.notApplied)}
 	if d, ok := c.opts.Store.(interface{ Durability() fxstore.Durability }); ok {
 		st.Durability = d.Durability()
 	}

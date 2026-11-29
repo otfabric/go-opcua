@@ -334,6 +334,7 @@ func (c *Connections) clearLocked(fe *ua.NodeID, nodes []*ua.NodeID) ([]ua.Statu
 // p.mu.
 func (p *persistence) writeStoredLocked(b fxstore.Batch, op string) ua.StatusCode {
 	st := p.d.State()
+	changed := append(sortedKeys(b.Puts), b.Deletes...)
 	for k, v := range b.Puts {
 		if old, ok := st[k]; ok && string(old) == string(v) {
 			delete(b.Puts, k)
@@ -350,6 +351,9 @@ func (p *persistence) writeStoredLocked(b fxstore.Batch, op string) ua.StatusCod
 	switch o {
 	case fxstore.Committed:
 		p.reload()
+		for _, k := range changed {
+			delete(p.notApplied, k)
+		}
 		p.c.crashPoint("stored.after-commit")
 		return ua.StatusOK
 	case fxstore.NotCommitted:
@@ -474,7 +478,8 @@ func (x *call) storeConfiguration(el *element) bool {
 // not applied, and stays in the store, when a namespace of it is not in the
 // server, its Variable is not a configuration Variable of a
 // FunctionalEntity, is NonVolatile (it keeps its own value, §5.4), or its
-// value is not of the type of the Variable's; the log says why.
+// value is not of the type of the Variable's or refused by
+// ConnectionOptions.ApplyStoredValue; the log says why.
 func (c *Connections) applyStored() {
 	p := c.pers
 	vars := map[string]bool{}
@@ -489,10 +494,11 @@ func (c *Connections) applyStored() {
 		recs = append(recs, p.vars[k])
 	}
 	p.mu.Unlock()
-	notApplied := 0
+	notApplied := map[string]StoredVariable{}
 	for _, sv := range recs {
 		if why := c.applyOne(sv, vars); why != "" {
-			notApplied++
+			uri, _, _ := strings.Cut(qualified(sv.rec.Variable, sv.rec.Namespaces), "|")
+			notApplied[sv.key] = StoredVariable{ID: sv.key, Variable: sv.rec.Variable, NamespaceURI: uri, Reason: why}
 			c.log.Warn("uafx: a stored configuration Variable is not applied", "record", sv.key, "variable", sv.rec.Variable, "reason", why)
 		}
 	}
@@ -518,9 +524,48 @@ func (c *Connections) applyOne(sv *storedVar, vars map[string]bool) string {
 	// The node refuses a value of another type than its own
 	// (Bad_TypeMismatch); a null value is the value that was stored.
 	v := sv.rec.Value
+	if apply := c.opts.ApplyStoredValue; apply != nil && c.node(n).ValueWriter() != nil {
+		if sc := apply(n, v); sc != ua.StatusOK {
+			return "ApplyStoredValue: " + sc.Error()
+		}
+		return ""
+	}
 	if err := c.node(n).SetAttribute(ua.AttributeIDValue, &ua.DataValue{EncodingMask: ua.DataValueValue, Value: v}); err != nil {
 		return fmt.Sprintf("the stored value is a %T, the Variable has a %T: %v", val(v), val(c.value(n)), err)
 	}
 	c.srv.ChangeNotification(n)
 	return ""
+}
+
+// StoredVariable is a stored configuration Variable the start did not apply.
+type StoredVariable struct {
+	// ID identifies the record for Connections.Discard.
+	ID string
+	// Variable is its NodeId, with the namespace index of the record when
+	// the server does not have a namespace of the record, and NamespaceURI
+	// the URI of its namespace.
+	Variable     *ua.NodeID
+	NamespaceURI string
+	// Reason is why its value was not applied.
+	Reason string
+}
+
+// StoredNotApplied returns the stored configuration Variables whose values
+// the start did not apply (Part 81 §6.4.6.3), for example because the
+// Variable is gone, and that were not stored again or cleared since. Their
+// records stay: the namespace or Variable may be there at the next start.
+// Discard removes one, which ClearStoredVariables cannot when the NodeId "is
+// not a ConfigurationData Variable" any more (§6.4.6.4, Table 56).
+func (c *Connections) StoredNotApplied() []StoredVariable {
+	p := c.pers
+	if p == nil {
+		return nil
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var out []StoredVariable
+	for _, k := range sortedKeys(p.notApplied) {
+		out = append(out, p.notApplied[k])
+	}
+	return out
 }

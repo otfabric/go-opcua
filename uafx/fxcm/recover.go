@@ -308,7 +308,7 @@ func (x *run) completeSetChange() {
 			s := m.sets[ks]
 			s.mu.Lock()
 			s.cfg, s.diags, s.records, s.lastEstablish, s.retries = c.next, newDiagnostics(c.next), map[string]*record{}, nil, 0
-			s.gen, s.fp = gens[i], fps[i]
+			s.gen, s.fp, s.states = gens[i], fps[i], nil
 			if s != x.s {
 				s.state, s.held = StateReady, false
 			}

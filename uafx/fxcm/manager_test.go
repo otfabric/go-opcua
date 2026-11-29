@@ -89,10 +89,12 @@ func TestSets(t *testing.T) {
 	// Replace: a new Version 1 in Ready, nothing to close.
 	c := named("B")
 	c.RollbackOnError = false
+	m.lookup(b.Key()).states = map[string]uafx.ConnectionState{"C": uafx.ConnectionReady}
 	r, err := m.Replace(context.Background(), c)
 	require.NoError(t, err)
 	assert.Equal(t, uint32(1), r.Version())
 	assert.False(t, r.RollbackOnError())
+	assert.Nil(t, m.lookup(b.Key()).states, "its Connections are new ones")
 	st, _ := m.Status(b.Key())
 	assert.Equal(t, StateReady, st.State)
 	assert.Nil(t, st.Current)

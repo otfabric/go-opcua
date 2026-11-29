@@ -59,8 +59,7 @@ behaviour you may notice, and the deviations of peers are in
   `fxserver.EnableConnectionManager`) keeps its sets and the records of its
   endpoints in memory, and with a Store also durably; its ConnectionManagerLog and the
   AutomationComponentLogs keep their records in memory only (no LogObject Persistent
-  Storage, no MaxStorageDuration, no LogOverflowEventType, no records of the changes of
-  state of monitored Connections, see docs/uafx.md#logs); it lists no
+  Storage, see docs/uafx.md#logs); it lists no
   GlobalDiscoveryServers, reflects no Qos or ReceiveQos of an edited flow
   onto the PubSub configuration; it configures the SecurityKeyServer of a
   set with the pull model only (no PubSubKeyPushTargets, no RolePermissions,
@@ -109,22 +108,26 @@ behaviour you may notice, and the deviations of peers are in
 - Time-scheduled Ethernet (TSN) and AMQP over WebSockets.
 - The push model of the Security Key Service (Part 14 §8.6, §8.7,
   `security.KeyPusher`, `server.SKSKeyPusher`, v1.43.0): no
-  PubSubKeyPushTargets in the PubSubConfiguration file (§8.6.2), and the
-  push targets are in memory, like the SecurityGroups and their folders. The
+  PubSubKeyPushTargets in the PubSubConfiguration file (§8.6.2). The
   previous key is not pushed: SetSecurityKeys (§9.1.3.3) has no argument for
   it. A target (`EnableSecurityKeyPush`) has one KeyRing per SecurityGroupId:
   objects that name different SKS for the same SecurityGroupId share it, and
   each of those SKS may set its keys. The
   ConnectionManager does not configure push targets. Tested go-opcua to
   go-opcua only (see [docs/pubsub.md](docs/pubsub.md#push-model)).
+- The SecurityGroups and push targets of a Security Key Service live in memory
+  unless `security.OpenKeyService` and `KeyPusherConfig.Store` persist them
+  (`pubsub/sksstore`, v1.43.0). The store has no keys: the groups have new
+  keys after a restart of the SKS, as after InvalidateKeys, and empty
+  SecurityGroupFolders are not stored (see
+  [docs/pubsub.md](docs/pubsub.md#sks-persistence)).
 - Unplanned key rotation of PubSub (Part 14 §8.4.2, §8.4.3, v1.43.0): a
   Publisher that gets keys of an unknown token, after an InvalidateKeys, uses
   them at once. It does not send "Force key reset" for five KeepAliveTimes
   before it (§7.2.4.4.2), and a Subscriber that receives that bit does not
   fetch keys because of it, only for an unknown token. A SecurityGroup of a
   restored configuration is gated after it until the next key change. The
-  SKS has no SupportedSecurityPolicyUris (§8.5.1) and no RolePermissions of
-  a SecurityGroup (its Authorizer decides).
+  SKS has no RolePermissions of a SecurityGroup (its Authorizer decides).
 - The PubSub configuration of a server (`server.WithPubSub`, the configuration
   Methods and the PubSubConfiguration file) lives in memory unless
   `server.WithPubSubStore` persists it (Part 14 §9.1.2, `server/pubsubstore`,
@@ -363,7 +366,8 @@ behaviour you may notice, and the deviations of peers are in
 - UAFX stored ConfigurationData (OPC 10000-81 §5.4, §6.4.6): the stored
   values are applied at `EnableConnections` as the server writes
   (Node.SetAttribute), not through a ValueWriter of the application, so a
-  Variable whose value the application serves sees them only on its node.
+  Variable whose value the application serves sees them only on its node
+  unless `ConnectionOptions.ApplyStoredValue` takes them.
   A configuration Variable the server has no node of (one of a
   MapNamespace or another NameSpace that serves its own values) is not
   stored (`Bad_NotSupported`).
@@ -371,8 +375,8 @@ behaviour you may notice, and the deviations of peers are in
   became NonVolatile or changed type is not applied and stays in the store
   (`PersistenceStatus.StoredNotApplied`); ClearStoredVariables cannot name
   it (a NonVolatile Variable is `Bad_NotSupported`, one that is not a
-  configuration Variable `Bad_InvalidArgument`), and the library has no
-  other way to remove it. The server does not keep a Variable
+  configuration Variable `Bad_InvalidArgument`); `Connections.StoredNotApplied`
+  lists it and `Connections.Discard` removes it. The server does not keep a Variable
   NonVolatile itself: the bit is the application's (OPC 10000-3 §8.58).
   ListStoredVariables leaves out the Variables the caller may not read, a
   library interpretation (§6.4.6.5 does not say). A failed store of

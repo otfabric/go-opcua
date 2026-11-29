@@ -180,6 +180,7 @@ func TestStoredVariablesWithoutStore(t *testing.T) {
 	}
 	_, _, err := f.storeVars(t, motionCfgID, gainID)
 	require.ErrorIs(t, err, uafx.ErrCall)
+	require.Nil(t, f.conns.StoredNotApplied())
 	_, err = uafx.ListStoredVariables(context.Background(), f.c, nil)
 	require.ErrorIs(t, err, uafx.ErrCall)
 }
@@ -237,11 +238,12 @@ func TestStoredVariablesNotApplied(t *testing.T) {
 		put[k] = b
 		return k
 	}
-	add(ns, f.id(setpointID), 1.0)                                                  // not a configuration Variable
-	add(ns, f.id(9999), 1.0)                                                        // no such node
-	add(ns, f.id(gainID), int32(3))                                                 // another type
-	add(ns, f.id(fixedID), 9.0)                                                     // NonVolatile at the start
-	add(late, ua.NewStringNodeID(uint16(len(ns)), "gone"), 1.0)                     // a namespace that is missing
+	add(ns, f.id(setpointID), 1.0)   // not a configuration Variable
+	gone := add(ns, f.id(9999), 1.0) // no such node
+	add(ns, f.id(gainID), int32(3))  // another type
+	add(ns, f.id(fixedID), 9.0)      // NonVolatile at the start
+	lateID := ua.NewStringNodeID(uint16(len(ns)), "gone")
+	lateVar := add(late, lateID, 1.0)                                               // a namespace that is missing
 	lateValue := add(late, f.id(tableID), ua.NewStringNodeID(uint16(len(ns)), "x")) // in its value
 	add(ns, f.id(axisGainID), 0.25)                                                 // applied
 	corrupt := storedPrefix + strings.Repeat("ab", 16)
@@ -282,6 +284,78 @@ func TestStoredVariablesNotApplied(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, ua.StatusOK, sc, "%v", res)
 	require.NotContains(t, storedKeys(t, mem), lateValue)
+
+	// The others are known, and go when they are stored again (Gain, by P),
+	// cleared or discarded.
+	byID := func() map[string]fxserver.StoredVariable {
+		m := map[string]fxserver.StoredVariable{}
+		for _, v := range f.conns.StoredNotApplied() {
+			m[v.ID] = v
+		}
+		return m
+	}
+	m := byID()
+	require.Len(t, m, 4)
+	require.Equal(t, 4, f.conns.Persistence().StoredNotApplied)
+	gone, lateVar = strings.TrimPrefix(gone, "ac/"), strings.TrimPrefix(lateVar, "ac/")
+	require.Equal(t, fxserver.StoredVariable{ID: gone, Variable: f.id(9999), NamespaceURI: ns[f.id(9999).Namespace()],
+		Reason: "the Variable is not a configuration Variable of a FunctionalEntity"}, m[gone])
+	require.Equal(t, fxserver.StoredVariable{ID: lateVar, Variable: lateID, NamespaceURI: "urn:go-opcua:test:late",
+		Reason: "a namespace of the record is not in the server"}, m[lateVar])
+	for _, id := range []string{gone, lateVar} {
+		require.NoError(t, f.conns.Discard(context.Background(), id))
+		require.NotContains(t, storedKeys(t, mem), "ac/"+id)
+		require.ErrorIs(t, f.conns.Discard(context.Background(), id), fxserver.ErrQuarantine)
+	}
+	require.Len(t, byID(), 2)
+	require.Equal(t, 2, f.conns.Persistence().StoredNotApplied)
+}
+
+// TestStoredVariablesValueWriter: the stored value of a Variable with a
+// ValueWriter goes to ApplyStoredValue, and to the node without it; a value
+// it refuses is not applied.
+func TestStoredVariablesValueWriter(t *testing.T) {
+	t.Parallel()
+	opts := fxserver.ConnectionOptions{Store: &fxstore.MemoryStore{}}
+	f := newFX(t, opts)
+	setValue(t, f.srv, f.id(gainID), 5.0)
+	setValue(t, f.srv, f.id(axisGainID), 0.75)
+	sc, _, err := f.storeVars(t, motionCfgID, gainID, axisGainID)
+	require.NoError(t, err)
+	require.Equal(t, ua.StatusOK, sc)
+	f.stop(t)
+
+	prepare := func(srv *server.Server) (fxserver.Namespaces, uint16, error) {
+		nss, idx, err := fxtest.PrepareConnections(srv)
+		if err == nil {
+			srv.Node(ua.NewNumericNodeID(idx, gainID)).SetValueWriter(func(context.Context, *server.ValueWrite) ua.StatusCode {
+				t.Error("no session writes")
+				return ua.StatusBadInternalError
+			})
+		}
+		return nss, idx, err
+	}
+	f = newFXWith(t, prepare, opts)
+	require.Equal(t, 5.0, f.value(t, gainID))
+	f.stop(t)
+	var got []any
+	result := ua.StatusOK
+	opts.ApplyStoredValue = func(n *ua.NodeID, v *ua.Variant) ua.StatusCode {
+		got = append(got, n.String(), v.Value())
+		return result
+	}
+	f = newFXWith(t, prepare, opts)
+	require.Equal(t, []any{f.key(gainID), 5.0}, got, "not the one without a ValueWriter")
+	require.Equal(t, 1.0, f.value(t, gainID), "what the application makes of it")
+	require.Equal(t, 0.75, f.value(t, axisGainID))
+	require.Empty(t, f.conns.StoredNotApplied())
+	f.stop(t)
+	result = ua.StatusBadDeviceFailure
+	f = newFXWith(t, prepare, opts)
+	na := f.conns.StoredNotApplied()
+	require.Len(t, na, 1)
+	require.Equal(t, "ApplyStoredValue: "+ua.StatusBadDeviceFailure.Error(), na[0].Reason)
+	require.Equal(t, 1, f.conns.Persistence().StoredNotApplied)
 }
 
 // TestStoredVariablesValues: SetStoredVariables of a Variable without a

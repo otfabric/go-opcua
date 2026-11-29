@@ -55,6 +55,13 @@ type LogOptions struct {
 	// (§5.2): when the log holds MaxRecords records, a new record deletes
 	// the oldest one. 0: DefaultLogMaxRecords.
 	MaxRecords uint32
+	// MaxStorageDuration is the MaxStorageDuration Property (§5.2): a
+	// record whose Time is longer ago is deleted. A log that deletes a
+	// record for a new one (MaxRecords) before it is that old generates a
+	// LogOverflowEventType event (§6.4), once until a record fits again: to
+	// the Server Object and the parent of the LogObject. 0: no limit, no
+	// Property and no such event.
+	MaxStorageDuration time.Duration
 	// MinimumSeverity is the MinimumSeverity Property (§5.2): a record with
 	// a lower Severity is not kept. 0: no restriction and no Property;
 	// otherwise 1 to 1000.
@@ -69,6 +76,9 @@ func (o *LogOptions) check() error {
 	if o.MinimumSeverity > 1000 {
 		return fmt.Errorf("%w: MinimumSeverity %d is not 1 to 1000 (OPC 10000-26 §5.2)", ErrLog, o.MinimumSeverity)
 	}
+	if o.MaxStorageDuration < 0 {
+		return fmt.Errorf("%w: MaxStorageDuration %v is negative", ErrLog, o.MaxStorageDuration)
+	}
 	return nil
 }
 
@@ -77,6 +87,7 @@ func (o *LogOptions) check() error {
 type Log struct {
 	node     *ua.NodeID
 	max      int
+	maxAge   time.Duration // 0: none
 	minSev   uint16
 	page     int
 	instance uint64 // identifies the continuation points of the log
@@ -87,6 +98,11 @@ type Log struct {
 	// gone is the greatest key a deleted record had; valid with lost.
 	gone logKey
 	lost bool
+	// full: the last record deleted one that was not maxAge old.
+	full bool
+
+	// overflow reports a LogOverflowEventType event, set by logNodes.
+	overflow func()
 
 	spans atomic.Uint64
 	now   func() time.Time // time.Now; tests replace it
@@ -110,7 +126,8 @@ type logEntry struct {
 }
 
 func newLog(o LogOptions) *Log {
-	l := &Log{max: int(o.MaxRecords), minSev: o.MinimumSeverity, page: int(o.MaxReturnRecords), now: time.Now}
+	l := &Log{max: int(o.MaxRecords), maxAge: o.MaxStorageDuration, minSev: o.MinimumSeverity, page: int(o.MaxReturnRecords),
+		overflow: func() {}, now: time.Now}
 	if l.max <= 0 {
 		l.max = DefaultLogMaxRecords
 	}
@@ -133,8 +150,10 @@ func (l *Log) Node() *ua.NodeID { return l.node }
 // (§5.2). A zero Time is the time of the call; the time is kept in UTC with
 // the 100 ns resolution of a DateTime (OPC 10000-6 §5.2.2.5), and a
 // Severity outside 1 to 1000 is moved into that range (§5.5 Table 8). When
-// the log is full, the oldest record is deleted (MaxRecords, §5.2). The log
-// keeps r: the caller must not change it, or what it points to, afterwards.
+// the log is full, the oldest record is deleted (MaxRecords, §5.2), which
+// may report an event (MaxStorageDuration): do not call it with a lock held
+// that other calls need. The log keeps r: the caller must not change it, or
+// what it points to, afterwards.
 func (l *Log) Add(r ua.LogRecord) {
 	if r.Time.IsZero() {
 		r.Time = l.now()
@@ -144,6 +163,14 @@ func (l *Log) Add(r ua.LogRecord) {
 	if r.Severity < l.minSev {
 		return
 	}
+	if l.add(r) {
+		l.overflow()
+	}
+}
+
+// add adds r. It returns whether the log overflows since r: r deleted a
+// record before the MaxStorageDuration, and the record before it did not.
+func (l *Log) add(r ua.LogRecord) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.seq++
@@ -155,13 +182,34 @@ func (l *Log) Add(r ua.LogRecord) {
 		i, _ = slices.BinarySearchFunc(l.recs, e.key, func(a logEntry, k logKey) int { return a.key.compare(k) })
 	}
 	l.recs = slices.Insert(l.recs, i, e)
-	if len(l.recs) > l.max {
-		if !l.lost || l.recs[0].key.compare(l.gone) > 0 {
-			l.gone = l.recs[0].key
-		}
-		l.lost = true
-		l.recs[0] = logEntry{}
-		l.recs = l.recs[1:]
+	l.expireLocked()
+	before := l.full
+	l.full = len(l.recs) > l.max
+	if l.full {
+		l.dropLocked()
+	}
+	return l.full && !before && l.maxAge > 0
+}
+
+// dropLocked deletes the oldest record.
+func (l *Log) dropLocked() {
+	if !l.lost || l.recs[0].key.compare(l.gone) > 0 {
+		l.gone = l.recs[0].key
+	}
+	l.lost = true
+	l.recs[0] = logEntry{}
+	l.recs = l.recs[1:]
+}
+
+// expireLocked deletes the records older than the MaxStorageDuration:
+// "LogRecords that are older than the maximum duration may be deleted"
+// (§5.2).
+func (l *Log) expireLocked() {
+	if l.maxAge <= 0 {
+		return
+	}
+	for now := l.now(); len(l.recs) > 0 && now.Sub(l.recs[0].key.t) > l.maxAge; {
+		l.dropLocked()
 	}
 }
 
@@ -170,6 +218,7 @@ func (l *Log) Add(r ua.LogRecord) {
 func (l *Log) Records() []*ua.LogRecord {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.expireLocked()
 	out := make([]*ua.LogRecord, len(l.recs))
 	for i := range l.recs {
 		r := l.recs[i].rec
@@ -256,6 +305,7 @@ func (l *Log) getRecords(ctx context.Context, _, _ *ua.NodeID, args []*ua.Varian
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.expireLocked()
 	var i int
 	if len(cp) == 0 {
 		i, _ = slices.BinarySearchFunc(l.recs, start, func(e logEntry, t time.Time) int {
@@ -355,8 +405,8 @@ func masked(r *ua.LogRecord, m ua.LogRecordMask) *ua.LogRecord {
 
 // logNodes adds, or completes, the LogObject of a log as the component bn
 // of parent (OPC 10000-26 §5.2 Table 1): an Object of LogObjectType with
-// the GetRecords Method and the MaxRecords and, when set, MinimumSeverity
-// Properties, organized by the Logs Object (§7.3) when the server has it.
+// the GetRecords Method and the MaxRecords and, when set,
+// MaxStorageDuration and MinimumSeverity Properties, organized by the Logs Object (§7.3) when the server has it.
 // Members the parent has already, from a NodeSet, are taken. The new nodes
 // get string NodeIds in the namespace of parent that start with prefix. It
 // registers GetRecords and returns the NodeIds it added, in their order,
@@ -422,17 +472,17 @@ func logNodes(srv *server.Server, parent *ua.NodeID, bn *ua.QualifiedName, prefi
 		}
 		add(property(srv, method, pid, name, id.Argument, 1, decl.Value()))
 	}
-	props := []struct {
+	type logProp struct {
 		name string
 		dt   uint32
 		v    any
-	}{{"MaxRecords", id.UInt32, uint32(l.max)}}
+	}
+	props := []logProp{{"MaxRecords", id.UInt32, uint32(l.max)}}
+	if l.maxAge > 0 {
+		props = append(props, logProp{"MaxStorageDuration", id.Duration, float64(l.maxAge) / float64(time.Millisecond)})
+	}
 	if l.minSev > 0 {
-		props = append(props, struct {
-			name string
-			dt   uint32
-			v    any
-		}{"MinimumSeverity", id.UInt16, l.minSev})
+		props = append(props, logProp{"MinimumSeverity", id.UInt16, l.minSev})
 	}
 	for _, p := range props {
 		dv := server.DataValueFromValue(p.v)
@@ -450,8 +500,41 @@ func logNodes(srv *server.Server, parent *ua.NodeID, bn *ua.QualifiedName, prefi
 		logs.AddRef(obj, server.RefTypeIDOrganizes, true)
 	}
 	l.node = obj.ID()
+	// "The SourceNode Property for Events of this type shall be set to the
+	// NodeId of the LogObject. The SourceName for Events of this type shall
+	// be "LogObject/Overflow"" (§6.4). The type is abstract, as every
+	// EventType is ("never instantiated in the AddressSpace. Event
+	// occurrences of those EventTypes are only exposed via a Subscription",
+	// OPC 10000-3 §4.7). The Severity is that of a Warning (library
+	// interpretation).
+	l.overflow = func() {
+		ev := newEvent(server.BaseEvent{
+			EventType:  ua.NewNumericNodeID(0, id.LogOverflowEventType),
+			SourceNode: l.node,
+			SourceName: "LogObject/Overflow",
+			Message: ua.NewLocalizedText(fmt.Sprintf("the log %v deletes records before its MaxStorageDuration (%v): MaxRecords is %d",
+				l.node, l.maxAge, l.max)),
+			Severity: SeverityWarning,
+		})
+		_ = srv.EmitBaseEvent(ua.NewNumericNodeID(0, id.Server), ev)
+		_ = srv.EmitBaseEvent(parent, ev)
+	}
 	srv.RegisterSerialMethod(obj.ID(), method.ID(), l.getRecords)
 	return added, nil
+}
+
+// newEvent returns ev with the EventId, Time and ReceiveTime every event has
+// (OPC 10000-5 §6.4.2).
+func newEvent(ev server.BaseEvent) *server.BaseEvent {
+	ev.EventID = make([]byte, 16)
+	_, _ = rand.Read(ev.EventID)
+	now := time.Now()
+	ev.Time = now
+	if ev.Fields == nil {
+		ev.Fields = map[string]*ua.Variant{}
+	}
+	ev.Fields["ReceiveTime"] = ua.MustVariant(now)
+	return &ev
 }
 
 // property returns a new Property nid of parent with a constant value.

@@ -593,17 +593,21 @@ one GetSecurityKeys result (65535): the Method AddSecurityGroup adjusts a
 `MaxPastKeyCount` + `MaxFutureKeyCount` above 65534 to the limit ("If the
 requested value exceeds the limits defined by the SKS, the value is
 adjusted", §8.5.2), and `KeyService.AddSecurityGroup` refuses it. A KeyLifetime
-of 0 is 1 hour and a null or empty SecurityPolicyUri that of
-PubSub-Aes256-CTR, the defaults of the SKS; another SecurityPolicyUri the SKS
-does not support is `Bad_InvalidArgument`.
+below 100 ms is adjusted to that (negative ones too) and one above 292 years to
+that; NaN is `Bad_InvalidArgument`. A KeyLifetime of 0 is 1 hour, a
+MaxFutureKeyCount of 0 is 2 (with the current key, the keys of the smallest
+push) and a null or empty SecurityPolicyUri that of PubSub-Aes256-CTR, the
+defaults of the SKS; another SecurityPolicyUri the SKS does not support is
+`Bad_InvalidArgument`. Those it supports are the SupportedSecurityPolicyUris of
+PublishSubscribe.SecurityGroups, the default first (§8.5.1). The
+`SecurityGroupConfig` of the Go API has no defaults: a MaxFutureKeyCount of 0
+is no future keys.
 An `AddSecurityGroup` of a SecurityGroup the SKS has with the same
 parameters (SecurityPolicyUri, KeyLifetime, MaxFutureKeyCount,
 MaxPastKeyCount, folder) returns its SecurityGroupId and NodeId with
 `Good_DataIgnored`; with other parameters it is `Bad_NodeIdExists` (Part 14
 §8.5.2). GetSecurityGroup of an unknown SecurityGroupId is `Bad_NoMatch`
-(§8.3.3). Deviations (§8.5.2): a MaxFutureKeyCount of 0 is 0 and not the
-default of the SKS, and a KeyLifetime outside the range of the SKS is refused
-and not adjusted.
+(§8.3.3).
 
 SecurityGroups are in SecurityGroupFolders (`SecurityGroupFolder` of the
 `SecurityGroupConfig`, or AddSecurityGroupFolder), which their parent folder
@@ -761,8 +765,48 @@ have no keys.
 - Removing a push target cancels a push in progress and does not wait for
   it: a SetSecurityKeys request already sent may still be executed.
 
-Not supported: the PubSubKeyPushTargets of a PubSubConfiguration file, and
-push targets that survive a restart (they are in memory, like the SecurityGroups).
+Not supported: the PubSubKeyPushTargets of a PubSubConfiguration file.
+
+### SKS persistence
+
+The SecurityGroups of a KeyService and the push targets of a KeyPusher live in
+memory. `pubsub/sksstore` keeps them in a directory, opt in:
+
+```go
+st, err := sksstore.OpenDir(ctx, "/var/lib/sks", sksstore.Options{Owner: "urn:plant:sks"})
+defer st.Close()
+ks, err := security.OpenKeyService(ctx, st)                                    // instead of NewKeyService
+pusher, err := security.NewKeyPusher(ks, security.KeyPusherConfig{Dial: dialer.Dial, Store: st})
+```
+
+- A change of the Go API or of a Method is written in one atomic write before
+  it is made. One the store refuses is `Bad_InternalError` and changes
+  nothing. After a write with an unknown outcome the store refuses writes
+  until it holds the state before that change again: at its next write, or
+  with `Settle`.
+- **The store has no keys.** A restored SecurityGroup has new keys, with
+  SecurityTokenIds beyond those it had, as after InvalidateKeys ("The new
+  current SecurityTokenId shall be incremented beyond the SecurityTokenId of
+  the last invalidated future key", Part 14 §8.4.2). A restart of the SKS is
+  therefore an unplanned key rotation: Publishers and Subscribers that pull
+  change keys at their next fetch, and those with future keys of the old
+  list may use different keys until then. Push targets get the new keys at
+  once ("The first push is started at the time a SecurityGroup is assigned",
+  §8.6.2).
+- "The SecurityTokenId is incremented by 1 each time the KeyLifetime elapses
+  even if no keys are requested" (§8.3.2): the time the SKS was not running
+  counts, by the clock. A clock set back over the restart does not repeat a
+  SecurityTokenId that was the last one at the last write of the group, but
+  may repeat those of rotations since then.
+- Not stored: SecurityGroupFolders of AddSecurityGroupFolder that no
+  SecurityGroup is in, the times of the last push and error of a push target,
+  and the UserTokenPolicy fields that are not used (the store has no
+  identity; `PushDialer` has those).
+- A SecurityGroup removed while the push targets could not be written is
+  removed from them at the next start.
+
+Other backends implement `security.SecurityGroupStore` and
+`security.PushTargetStore`.
 
 ## TransportSettings
 
