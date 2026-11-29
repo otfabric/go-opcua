@@ -5,6 +5,8 @@ package pubsub
 import (
 	"context"
 	"fmt"
+	"net"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -15,7 +17,9 @@ import (
 	"github.com/otfabric/go-opcua/internal/testutil/amqpbroker"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/internal/testutil/mqttbroker"
+	"github.com/otfabric/go-opcua/pubsub/message"
 	"github.com/otfabric/go-opcua/pubsub/transport"
+	"github.com/otfabric/go-opcua/pubsub/uadp"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -81,6 +85,38 @@ func TestE2EActionUDP(t *testing.T) {
 			require.NoError(t, resp.Close())
 			require.NoError(t, req.Close())
 		})
+	}
+}
+
+// §7.3.2.3: "If the ResponseAddress is not provided, the sender IP address and
+// port of the ActionRequest is used."
+func TestActionUDPSenderAddress(t *testing.T) {
+	t.Parallel()
+	url := fmt.Sprintf("opc.udp://127.0.0.1:%d", freeUDPPort(t))
+	cfg := responderConfig(url, 50*time.Millisecond, ua.MessageSecurityModeNone)
+	cfg.Connections[0] = AttachWriterGroups(UDPConnection("Responder", url, uint16(1)), cfg.Connections[0].WriterGroups...)
+	resp := startReal(t, cfg, WithActionHandler("Calc", 1, addHandler))
+	waitResponder(t, resp)
+	to, err := net.ResolveUDPAddr("udp", strings.TrimPrefix(url, "opc.udp://"))
+	require.NoError(t, err)
+	conn, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	require.NoError(t, err)
+	cleanup.Register(t, func() { _ = conn.Close() })
+	_, err = conn.WriteTo(rawRequest(t, 1, 1, 1, ua.ActionStateExecuting, "corr", 2, 3), to)
+	require.NoError(t, err)
+	require.NoError(t, conn.SetReadDeadline(time.Now().Add(10*time.Second)))
+	buf := make([]byte, 65536)
+	for {
+		n, err := conn.Read(buf)
+		require.NoError(t, err)
+		nm, err := uadp.Decode(buf[:n], nil)
+		require.NoError(t, err)
+		require.NotNil(t, nm.Action)
+		require.Equal(t, message.ActionResponse, nm.Action.Type)
+		if nm.Messages[0].ActionState == ua.ActionStateDone {
+			require.Equal(t, int32(5), nm.Messages[0].Fields[0].Value.Value.Value())
+			return
+		}
 	}
 }
 

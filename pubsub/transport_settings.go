@@ -184,13 +184,8 @@ func groupAddressError(g *writerGroup) error {
 	if scheme, _ := transport.Scheme(c.url); scheme != udp.Scheme {
 		return nil
 	}
-	shared := c.shared
-	if u, ok := rawConn(c.tc).(interface{ Unicast() bool }); ok {
-		// The name of the address is resolved.
-		shared = !u.Unicast()
-	}
 	switch {
-	case shared && g.url != "":
+	case !unicast(c) && g.url != "":
 		return errGroupAddress
 	case g.url == "" && unicastLocalhost(c.url):
 		return errNoGroupAddress
@@ -270,4 +265,14 @@ func datagramDiscoveryOf(path string, v any) (datagramDiscovery, error) {
 	}
 	d.url, d.iface = url, iface
 	return d, nil
+}
+
+// unicast tells whether a UDP connection has neither a multicast nor a
+// broadcast address. p.mu is held.
+func unicast(c *connection) bool {
+	if u, ok := rawConn(c.tc).(interface{ Unicast() bool }); ok {
+		// The name of the address is resolved.
+		return u.Unicast()
+	}
+	return !c.shared
 }

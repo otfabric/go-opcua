@@ -1350,7 +1350,9 @@ res, err := requestor.CallAction(ctx, pubsub.ActionTarget{
   (`ActionTarget.RequestAddress`, default the Requestor's own address, e.g. a
   shared multicast group) and the responses to the ResponseAddress, which a
   Responder only accepts for the host the request came from or a multicast
-  group, else to its own connection address. The writer group of a
+  group. Without a ResponseAddress they go to the IP address and port the request
+  came from (UDP unicast, §7.3.2.3), on multicast and broadcast to its own
+  connection address. The writer group of a
   Responder (and its Action writers) is PreOperational until its connection
   is subscribed to where the requests arrive (the request queue on a broker,
   after the SUBACK or attach): once it is Operational, requests are heard.
