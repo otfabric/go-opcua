@@ -469,7 +469,7 @@ func (p *PubSub) open(ctx context.Context, cfg transport.Config) (transport.Conn
 	// attempt so that a failure shows as the Error state.
 	octx, cancel := context.WithTimeout(ctx, openTimeout)
 	defer cancel()
-	return transport.Open(octx, cfg)
+	return p.openTransport(octx, cfg)
 }
 
 // reconcileWriter runs or stops a DataSetWriter.

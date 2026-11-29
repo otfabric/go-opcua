@@ -57,7 +57,7 @@ func (p *PubSub) body(c *connection, tc transport.Connection, enc encoding, b []
 	if enc != encJSON || !c.gzip {
 		return b, enc.contentType(), nil
 	}
-	if v, ok := tc.(versioned); !ok || v.Version() != mqtttransport.Version5 {
+	if v, ok := rawConn(tc).(versioned); !ok || v.Version() != mqtttransport.Version5 {
 		if !c.gzipWarned.Swap(true) {
 			p.log.Warn("pubsub: the connection runs MQTT 3.1.1, which cannot carry a content type: JSON messages are sent uncompressed", "connection", c.name)
 		}

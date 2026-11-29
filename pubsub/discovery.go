@@ -270,16 +270,12 @@ func (p *PubSub) handleProbe(c *connection, gen uint64, payload []byte) {
 	p.unlock()
 	opts := &decodeOptions{}
 	if groupID != "" {
-		keys := p.KeySource(groupID)
+		keys := p.source(groupID)
 		opts.Security = func(*message.NetworkMessage) (ua.MessageSecurityMode, security.KeySource, error) {
 			return ua.MessageSecurityModeNone, keys, nil
 		}
 	}
-	var nm *message.NetworkMessage
-	var err error
-	if p.protect("decode", func() { nm, err = p.codecs(encUADP).Decode(payload, opts) }) {
-		err = errDecodePanic
-	}
+	nm, err := p.codecs(encUADP).Decode(payload, opts)
 	if err == nil && nm.Request == nil {
 		err = uadp.ErrMalformed
 	}
@@ -388,7 +384,8 @@ func (p *PubSub) answersLocked(c *connection, req *message.DiscoveryRequest, now
 	case message.InformationPublisherEndpoints:
 		d := &message.Discovery{Type: message.DiscoveryPublisherEndpoints, StatusCode: ua.StatusBadNotSupported}
 		if o.Endpoints != nil {
-			d.Endpoints, d.StatusCode = o.Endpoints(), ua.StatusGood
+			d.StatusCode = ua.StatusBadInternalError
+			p.protect("DiscoveryOptions.Endpoints", func() { d.Endpoints, d.StatusCode = o.Endpoints(), ua.StatusGood })
 		}
 		add(key(req.InformationType, 0), d, nil, disc)
 	case message.InformationDataSetMetaData:
@@ -579,7 +576,7 @@ func (p *PubSub) applicationInformation(now time.Time) *message.ApplicationInfor
 func (p *PubSub) sendAnnouncement(ctx context.Context, a announcement, maxSize int) (uint64, bool) {
 	opts := &uadp.EncodeOptions{}
 	if g := a.g; g != nil && g.mode > ua.MessageSecurityModeNone {
-		ks := p.KeySource(g.cfg.SecurityGroupID)
+		ks := p.source(g.cfg.SecurityGroupID)
 		if ks == nil {
 			return 0, false
 		}

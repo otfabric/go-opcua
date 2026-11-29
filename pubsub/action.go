@@ -648,7 +648,7 @@ func (p *PubSub) receiveAction(c *connection, gen uint64, enc encoding, m *trans
 					mode = m
 				}
 				if m > ua.MessageSecurityModeNone && ks == nil {
-					ks = p.KeySource(groupID)
+					ks = p.source(groupID)
 					keyGroup = groupID
 				}
 			})
@@ -673,11 +673,7 @@ func (p *PubSub) receiveAction(c *connection, gen uint64, enc encoding, m *trans
 		},
 	}
 	cd := p.codecs(enc)
-	var nm *message.NetworkMessage
-	var err error
-	if p.protect("decode", func() { nm, err = cd.Decode(m.Payload, opts) }) {
-		err = errDecodePanic
-	}
+	nm, err := cd.Decode(m.Payload, opts)
 	if err == nil && nm.Action != nil && !p.freshNonce(c, gen, nm, keyGroup, 0, time.Now()) {
 		return
 	}
@@ -1302,7 +1298,7 @@ func (p *PubSub) encodeAction(s *actionSend, maxSize int) ([][]byte, error) {
 		opts.MetaData = func(message.PublisherID, uint16, uint16) *ua.DataSetMetaDataType { return md }
 	}
 	if s.enc == encUADP && s.mode > ua.MessageSecurityModeNone {
-		ks := p.KeySource(s.groupID)
+		ks := p.source(s.groupID)
 		if ks == nil {
 			return nil, fmt.Errorf("pubsub: no keys of SecurityGroup %q: %w", s.groupID, security.ErrNoKeys)
 		}
@@ -1314,11 +1310,7 @@ func (p *PubSub) encodeAction(s *actionSend, maxSize int) ([][]byte, error) {
 		}
 	}
 	cd := p.codecs(s.enc)
-	var b []byte
-	var err error
-	if p.protect("encode", func() { b, err = cd.Encode(s.nm, opts) }) {
-		err = errors.New("pubsub: encoding the action message panicked")
-	}
+	b, err := cd.Encode(s.nm, opts)
 	if err != nil || maxSize <= 0 || len(b) <= maxSize {
 		return [][]byte{b}, err
 	}
@@ -1331,11 +1323,7 @@ func (p *PubSub) encodeAction(s *actionSend, maxSize int) ([][]byte, error) {
 	dsm := *nm.Messages[0]
 	dsm.SequenceNumber = uint32(uint16(p.actSeq.Add(1)))
 	nm.Messages = []*message.DataSetMessage{&dsm}
-	var parts [][]byte
-	if p.protect("encode", func() { parts, err = cd.EncodeChunks(&nm, opts, maxSize) }) {
-		err = errors.New("pubsub: encoding the action message panicked")
-	}
-	return parts, err
+	return cd.EncodeChunks(&nm, opts, maxSize)
 }
 
 // actionMaxSize returns the largest action NetworkMessage s may be sent

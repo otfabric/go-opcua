@@ -234,10 +234,6 @@ func (s *readerSnap) matches(nm *message.NetworkMessage, dsm *message.DataSetMes
 	return true
 }
 
-// errDecodePanic is the decode error of a message whose decoding panicked
-// (recovered and logged by protect).
-var errDecodePanic = errors.New("pubsub: decoding the message panicked")
-
 // receive handles a message received on a connection.
 func (p *PubSub) receive(c *connection, gen uint64, m *transport.Message) {
 	var enc encoding
@@ -355,7 +351,7 @@ func (p *PubSub) receive(c *connection, gen uint64, m *transport.Message) {
 					mode = rm
 				}
 				if s.mode > ua.MessageSecurityModeNone && ks == nil {
-					ks = p.KeySource(s.groupID)
+					ks = p.source(s.groupID)
 					keyGroup = s.groupID
 				}
 			}
@@ -400,11 +396,7 @@ func (p *PubSub) receive(c *connection, gen uint64, m *transport.Message) {
 		}
 	}
 	if enc == encJSON && (isMeta || isJSONMetaData(m.Payload)) {
-		var md *jsonmsg.MetaDataMessage
-		var err error
-		if p.protect("decode", func() { md, err = cd.DecodeMetaData(m.Payload, opts) }) {
-			err = errDecodePanic
-		}
+		md, err := cd.DecodeMetaData(m.Payload, opts)
 		if err == nil {
 			err = checkNetworkMetaData(md.MetaData)
 		}
@@ -433,11 +425,7 @@ func (p *PubSub) receive(c *connection, gen uint64, m *transport.Message) {
 			}
 		}
 	}
-	var nm *message.NetworkMessage
-	var err error
-	if p.protect("decode", func() { nm, err = cd.Decode(m.Payload, opts) }) {
-		err = errDecodePanic
-	}
+	nm, err := cd.Decode(m.Payload, opts)
 	if head != nil && head.Type == message.NetworkMessageDataSet && !isSecurityError(err) {
 		p.heard(c, gen, hdr)
 	}
@@ -622,11 +610,7 @@ func (p *PubSub) reassemble(c *connection, gen uint64, cd codec, chunk *message.
 	if payload == nil {
 		return nil, nil
 	}
-	var nm *message.NetworkMessage
-	var err error
-	if p.protect("decode", func() { nm, err = cd.DecodeReassembled(chunk, payload, opts) }) {
-		err = errDecodePanic
-	}
+	nm, err := cd.DecodeReassembled(chunk, payload, opts)
 	if err != nil {
 		return nil, err
 	}

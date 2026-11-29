@@ -688,8 +688,8 @@ type Counters struct {
 	StateChanges uint64
 	// Panics counts panics the runtime recovered from: in an application
 	// callback (DataSetHandler, DataSource, TargetWriter, event handler,
-	// WithTransportConfig hook, ...), in its log handler or while decoding a
-	// received message. All but those of the log handler are logged with
+	// WithTransportConfig hook, ...), its KeySource, its transport or its log
+	// handler, or while encoding or decoding a message. All but those of the log handler are logged with
 	// their stack.
 	Panics uint64
 

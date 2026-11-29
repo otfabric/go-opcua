@@ -434,7 +434,9 @@ func (p *PubSub) Diagnostics(id ComponentID) (Diagnostics, error) {
 	}
 	p.unlock()
 	if groupID != "" {
-		d.LiveValues.SecurityTokenID, d.LiveValues.TimeToNextTokenID = tokenOf(p.KeySource(groupID))
+		p.protect("KeySource", func() {
+			d.LiveValues.SecurityTokenID, d.LiveValues.TimeToNextTokenID = tokenOf(p.KeySource(groupID))
+		})
 	}
 	return d, nil
 }

@@ -280,7 +280,7 @@ func (p *PubSub) sendActionAnnouncements(ctx context.Context, c *connection, gen
 			enc = encUADP
 			opts := &uadp.EncodeOptions{}
 			if g := a.g; g != nil && g.mode > ua.MessageSecurityModeNone {
-				ks := p.KeySource(g.cfg.SecurityGroupID)
+				ks := p.source(g.cfg.SecurityGroupID)
 				if ks == nil {
 					continue
 				}
@@ -569,17 +569,13 @@ func (p *PubSub) receiveActionMetaData(c *connection, gen uint64, enc encoding, 
 				mode = w.mode
 			}
 			if w.mode > ua.MessageSecurityModeNone && ks == nil {
-				ks, keyGroup = p.KeySource(w.groupID), w.groupID
+				ks, keyGroup = p.source(w.groupID), w.groupID
 			}
 		}
 		return max(mode, ua.MessageSecurityModeNone), ks, nil
 	}
 	cd := p.codecs(encUADP)
-	var nm *message.NetworkMessage
-	var err error
-	if p.protect("decode", func() { nm, err = cd.Decode(m.Payload, opts) }) {
-		return false
-	}
+	nm, err := cd.Decode(m.Payload, opts)
 	if err != nil {
 		return false
 	}
@@ -603,8 +599,7 @@ func (p *PubSub) receiveActionMetaData(c *connection, gen uint64, enc encoding, 
 		if err != nil || payload == nil {
 			return false
 		}
-		chunkNM := nm
-		if p.protect("decode", func() { nm, err = cd.DecodeReassembled(chunkNM, payload, opts) }) || err != nil {
+		if nm, err = cd.DecodeReassembled(nm, payload, opts); err != nil {
 			return false
 		}
 	}

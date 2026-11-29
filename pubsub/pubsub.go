@@ -109,10 +109,11 @@ func New(cfg *ua.PubSubConfigurationDataType, opts ...Option) (*PubSub, error) {
 	}
 	// The runtime logs while it holds its locks.
 	p.log = slog.New(safeHandler{h: p.log.Handler(), panics: &p.panics})
-	p.codecs = p.opts.codecs
-	if p.codecs == nil {
-		p.codecs = defaultCodecs
+	codecs := p.opts.codecs
+	if codecs == nil {
+		codecs = defaultCodecs
 	}
+	p.codecs = func(e encoding) codec { return safeCodec{p: p, c: codecs(e)} }
 	if p.opts.retryInterval <= 0 {
 		p.opts.retryInterval = defaultRetryInterval
 	}
@@ -424,7 +425,8 @@ func (p *PubSub) sourceOf(securityGroupID string) (security.KeySource, *keyGate,
 	// The lookups are fixed for the life of the runtime; a source set
 	// meanwhile starts a new generation, which refuses this one.
 	for _, l := range p.opts.keyLookups {
-		if ks := l(securityGroupID); ks != nil {
+		p.protect("KeySourceLookup", func() { ks = l(securityGroupID) })
+		if ks != nil {
 			return ks, g, gen
 		}
 	}

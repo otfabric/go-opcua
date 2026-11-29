@@ -218,7 +218,7 @@ func (p *PubSub) freshNonce(c *connection, gen uint64, nm *message.NetworkMessag
 	if nm == nil || nm.Security == nil || !nm.Security.Signed || keyGroup == "" {
 		return true
 	}
-	ks := p.KeySource(keyGroup)
+	ks := p.source(keyGroup)
 	seq, ok := nonceSequence(nm.Security, ks)
 	if !ok {
 		return true

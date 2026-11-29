@@ -5,6 +5,7 @@ package pubsub
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -94,6 +95,55 @@ func TestDiscoverActionDatagram(t *testing.T) {
 				require.ErrorIs(t, err, ua.StatusBadTimeout)
 			}
 		})
+	}
+}
+
+// TestDiscoverActionChunked: a Requestor reassembles the ActionMetaData that
+// exceeds the DiscoveryMaxMessageSize.
+func TestDiscoverActionChunked(t *testing.T) {
+	url := memURL(t)
+	cfg := responderConfig(url, 50*time.Millisecond, ua.MessageSecurityModeNone)
+	withDiscoveryAddress(cfg.Connections[0], "", 0, 120)
+	resp := startReal(t, cfg, WithActionHandler("Calc", 1, addHandler))
+	req := startReal(t, requestorConfig(url))
+	waitRunning(t, resp, "Responder")
+	waitRunning(t, req, "Requestor")
+	waitResponder(t, resp)
+	tg := calcTarget()
+	tg.ResponseMetaData = nil
+	m, err := req.DiscoverAction(context.Background(), tg)
+	require.NoError(t, err)
+	checkCalcMetaData(t, m)
+
+	// Chunks of something that is no announcement are not an answer.
+	require.NoError(t, resp.Close())
+	nm := &message.NetworkMessage{
+		Type: message.NetworkMessageDiscoveryResponse, UADPMask: ua.UADPNetworkMessageContentMaskPublisherID,
+		PublisherID: message.NewPublisherID(message.PublisherIDUInt16, 1),
+		Discovery:   m.discovery(),
+	}
+	parts, err := uadp.EncodeChunks(nm, nil, 120)
+	require.NoError(t, err)
+	tg.Timeout = time.Second
+	done := make(chan error, 1)
+	go func() {
+		_, err := req.DiscoverAction(context.Background(), tg)
+		done <- err
+	}()
+	for {
+		for _, b := range parts {
+			b = slices.Clone(b)
+			for i := len(b) - 60; i < len(b); i++ {
+				b[i] = 0x7f
+			}
+			bus.inject(url, "", b)
+		}
+		select {
+		case err := <-done:
+			require.ErrorIs(t, err, ua.StatusBadTimeout)
+			return
+		case <-time.After(20 * time.Millisecond):
+		}
 	}
 }
 

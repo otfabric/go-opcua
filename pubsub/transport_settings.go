@@ -192,7 +192,7 @@ func groupAddressError(g *writerGroup) error {
 		return nil
 	}
 	shared := c.shared
-	if u, ok := c.tc.(interface{ Unicast() bool }); ok {
+	if u, ok := rawConn(c.tc).(interface{ Unicast() bool }); ok {
 		// The name of the address is resolved.
 		shared = !u.Unicast()
 	}

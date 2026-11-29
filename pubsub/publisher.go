@@ -333,7 +333,7 @@ func (p *PubSub) groupKeys(g *writerGroup, gen uint64) (ks security.KeySource, m
 	if mode <= ua.MessageSecurityModeNone {
 		return nil, mode, true
 	}
-	ks = p.KeySource(groupID)
+	ks = p.source(groupID)
 	ok = ks != nil
 	if ok {
 		_, err := ks.CurrentKeys()
