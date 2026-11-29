@@ -82,6 +82,7 @@ func TestVerifyCertificateChainsAt(t *testing.T) {
 		t.Run(family, func(t *testing.T) {
 			ca := newTestCert(t, caTemplate("ca "+family), keys[family], nil)
 			tmpl := certTemplate("leaf " + family)
+			tmpl.NotAfter = ca.cert.NotAfter // not that of a later second
 			leaf := newTestCert(t, tmpl, extKeys(t)[family], ca)
 			verify := func(now time.Time) error {
 				_, err := VerifyCertificateChainsAt([]*x509.Certificate{leaf.cert}, poolOf(ca.cert), []*x509.Certificate{ca.cert}, now)
