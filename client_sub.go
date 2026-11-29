@@ -57,7 +57,7 @@ func (c *Client) Subscribe(ctx context.Context, params *SubscriptionParameters, 
 	c.subCreating.Add(1)
 	defer c.subCreating.Add(-1)
 
-	res, err := c.createSubscription(ctx, req)
+	res, in, err := c.createSubscription(ctx, req)
 	if err != nil {
 		if errors.Is(err, io.EOF) {
 			return nil, fmt.Errorf("connection closed while creating subscription (server may not support subscriptions): %w", err)
@@ -94,7 +94,7 @@ func (c *Client) Subscribe(ctx context.Context, params *SubscriptionParameters, 
 
 	c.subs[sub.id()] = sub
 	c.subGen++
-	sub.session.Store(c.Session())
+	sub.session.Store(in)
 	c.updatePublishTimeoutNeedsSubMuxLock()
 
 	// Start the publish loop if it isn't already running. This is done while
@@ -117,12 +117,13 @@ func (c *Client) Subscribe(ctx context.Context, params *SubscriptionParameters, 
 // nobody knows its id. The failure is counted so that the subscription is
 // deleted when it shows up in a Publish response, see
 // orphanSubscriptionNeedsSubMuxLock.
-func (c *Client) createSubscription(ctx context.Context, req *ua.CreateSubscriptionRequest) (*ua.CreateSubscriptionResponse, error) {
-	res, err := send[ua.CreateSubscriptionResponse](ctx, c, req)
+func (c *Client) createSubscription(ctx context.Context, req *ua.CreateSubscriptionRequest) (res *ua.CreateSubscriptionResponse, in *Session, err error) {
+	ctx, sentIn := c.withSentIn(ctx)
+	res, err = send[ua.CreateSubscriptionResponse](ctx, c, req)
 	if err != nil {
 		c.subCreatesLost.Add(1)
 	}
-	return res, err
+	return res, sentIn.Load(), err
 }
 
 // orphanSubscriptionNeedsSubMuxLock reports whether a Publish response for a subscription
@@ -281,15 +282,15 @@ func (c *Client) TransferSubscriptions(ctx context.Context, subscriptionIDs []ui
 		SubscriptionIDs:   subscriptionIDs,
 		SendInitialValues: sendInitialValues,
 	}
-	session := c.Session()
+	ctx, in := c.withSentIn(ctx)
 	res, err := send[ua.TransferSubscriptionsResponse](ctx, c, req)
 	if err == nil && res != nil {
-		// The subscriptions of this client that moved now live in session.
+		// The subscriptions of this client that moved now live in the session the request was sent in.
 		c.subMux.RLock()
 		for i, r := range res.Results {
 			if i < len(subscriptionIDs) && r != nil && r.StatusCode == ua.StatusOK {
 				if sub := c.subs[subscriptionIDs[i]]; sub != nil {
-					sub.session.Store(session)
+					sub.session.Store(in.Load())
 				}
 			}
 		}
@@ -466,8 +467,9 @@ func retransmissionGap(availableSeq []uint32, nextSeq uint32) bool {
 	return false
 }
 
-// registerSubscriptionNeedsSubMuxLock registers a subscription.
-func (c *Client) registerSubscriptionNeedsSubMuxLock(sub *Subscription) error {
+// registerSubscriptionNeedsSubMuxLock registers a subscription that was
+// created in the session in.
+func (c *Client) registerSubscriptionNeedsSubMuxLock(sub *Subscription, in *Session) error {
 	if sub.id() == 0 {
 		return ua.StatusBadSubscriptionIDInvalid
 	}
@@ -478,7 +480,7 @@ func (c *Client) registerSubscriptionNeedsSubMuxLock(sub *Subscription) error {
 
 	c.subs[sub.id()] = sub
 	c.subGen++
-	sub.session.Store(c.Session())
+	sub.session.Store(in)
 	sub.lastActivity.Store(time.Now().UnixNano())
 	return nil
 }
@@ -865,10 +867,10 @@ func (c *Client) publish(ctx context.Context) error {
 
 	// send the next publish request
 	// note that res contains data even if an error was returned
-	session := c.Session()
-	p := &receivedPublish{session: session, acks: acks}
+	sendCtx, sentIn := c.withSentIn(ctx)
+	p := &receivedPublish{sentIn: sentIn, acks: acks}
 	outstanding := int(c.publishOutstanding.Add(1))
-	res, err := c.sendPublishRequest(receipt.With(ctx, receipt.Options{
+	res, err := c.sendPublishRequest(receipt.With(sendCtx, receipt.Options{
 		Received: func(res ua.Response) { c.receivePublish(p, res) },
 	}), acks)
 	c.publishOutstanding.Add(-1)
@@ -884,6 +886,7 @@ func (c *Client) publish(ctx context.Context) error {
 	if err != nil {
 		c.restorePendingAcks(acks)
 	}
+	session := sentIn.Load()
 	left := session != c.Session() || session != nil && session == c.leaving.Load()
 	switch {
 	case err != nil && left && (staleSessionError(err) || errors.Is(err, ua.StatusBadNoSubscription)):

@@ -756,7 +756,7 @@ func (s *Subscription) recreateCreate(ctx context.Context) error {
 		MaxNotificationsPerPublish:  params.MaxNotificationsPerPublish,
 		Priority:                    params.Priority,
 	}
-	res, err := s.c.createSubscription(ctx, req)
+	res, in, err := s.c.createSubscription(ctx, req)
 	if err != nil {
 		s.c.cfg.logger.Debug("recreateCreate: failed to recreate subscription", "sub_id", s.id())
 		return err
@@ -777,7 +777,7 @@ func (s *Subscription) recreateCreate(ctx context.Context) error {
 	s.lastSeq = 0
 	s.nextSeq = 1
 
-	if err := s.c.registerSubscriptionNeedsSubMuxLock(s); err != nil {
+	if err := s.c.registerSubscriptionNeedsSubMuxLock(s, in); err != nil {
 		return err
 	}
 	s.c.cfg.logger.Debug("recreateCreate: subscription registered", "sub_id", s.id())

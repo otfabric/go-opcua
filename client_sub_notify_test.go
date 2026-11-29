@@ -41,12 +41,12 @@ func TestRegisterSubscriptionNeedsSubMuxLock(t *testing.T) {
 	defer c.subMux.Unlock()
 
 	sub0, _ := newNotifyTestSub(0)
-	require.ErrorIs(t, c.registerSubscriptionNeedsSubMuxLock(sub0), ua.StatusBadSubscriptionIDInvalid)
+	require.ErrorIs(t, c.registerSubscriptionNeedsSubMuxLock(sub0, c.Session()), ua.StatusBadSubscriptionIDInvalid)
 
 	sub, _ := newNotifyTestSub(7)
-	require.NoError(t, c.registerSubscriptionNeedsSubMuxLock(sub))
+	require.NoError(t, c.registerSubscriptionNeedsSubMuxLock(sub, c.Session()))
 	dup, _ := newNotifyTestSub(7)
-	err := c.registerSubscriptionNeedsSubMuxLock(dup)
+	err := c.registerSubscriptionNeedsSubMuxLock(dup, c.Session())
 	require.Error(t, err)
 	assert.ErrorIs(t, err, errors.ErrInvalidSubscriptionID)
 }
