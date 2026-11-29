@@ -40,7 +40,7 @@ func (c *Connections) closeCall(ctx context.Context, ac *automationComponent, ar
 		// lists Uncertain only, for errors of single Connections; this
 		// is no such error, and Bad_InvalidState is the general code of
 		// an operation that cannot run in the current state (Part 4
-		// §7.38, Table 182): a library interpretation, as for
+		// §7.38.2, Table 178): a library interpretation, as for
 		// EstablishConnections (Table 9).
 		return nil, ua.StatusBadInvalidState
 	}

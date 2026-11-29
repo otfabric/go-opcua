@@ -65,7 +65,7 @@ func (s *Server) initHandlers() {
 	s.RegisterHandler(id.HistoryUpdateRequestEncodingDefaultBinary, attr.HistoryUpdate)
 
 	method := &MethodService{s}
-	// CallRequest is the correct service-level handler per Part 4 §5.11.2.
+	// CallRequest is the correct service-level handler per Part 4 §5.12.2.
 	// CallMethodRequest is the per-method detail within a CallRequest, not a service message.
 	s.RegisterHandler(id.CallRequestEncodingDefaultBinary, method.Call)
 

@@ -1741,7 +1741,7 @@ func TestAsyncuaServer_BatchWrite(t *testing.T) {
 	if resp.Results[0] != ua.StatusOK {
 		t.Errorf("Access.ReadWrite: got %v, want Good", resp.Results[0])
 	}
-	// Part 4 §5.10.4: BadNotWritable, or BadUserAccessDenied for an
+	// Part 4 §5.11.4: BadNotWritable, or BadUserAccessDenied for an
 	// access-level check by user.
 	if resp.Results[1] != ua.StatusBadUserAccessDenied && resp.Results[1] != ua.StatusBadNotWritable {
 		t.Errorf("Access.ReadOnly: got %v, want BadNotWritable or BadUserAccessDenied", resp.Results[1])
@@ -1947,7 +1947,7 @@ func TestAsyncuaServer_WriteEncodingMask(t *testing.T) {
 		t.Fatalf("timestamp write: %v", err)
 	}
 	// A server that does not write timestamps answers BadWriteNotSupported
-	// (Part 4 §5.10.4). Accepting the Write is the stack's deviation.
+	// (Part 4 §5.11.4). Accepting the Write is the stack's deviation.
 	switch bad.Results[0] {
 	case ua.StatusBadWriteNotSupported:
 	case ua.StatusOK:
@@ -1980,7 +1980,7 @@ func TestAsyncuaServer_TimestampsToReturn(t *testing.T) {
 	if v, ok := dv.Value.Value().(int32); !ok || v != -123456789 {
 		t.Errorf("value: %v, want -123456789", dv.Value.Value())
 	}
-	// Part 4 §7.40: Neither returns no SourceTimestamp and no ServerTimestamp.
+	// Part 4 §7.39: Neither returns no SourceTimestamp and no ServerTimestamp.
 	if dv.EncodingMask&(ua.DataValueSourceTimestamp|ua.DataValueServerTimestamp) != 0 {
 		asyncuaDeviation(t, "the server ignores TimestampsToReturn (asyncua/server never reads it): "+
 			"Read with Neither returned mask=%#x (source and server timestamps)", dv.EncodingMask)

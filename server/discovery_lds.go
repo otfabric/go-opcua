@@ -263,7 +263,7 @@ func (d *discoveryManager) cleanupLoop(ctx context.Context) {
 
 // cleanup removes the registrations whose semaphore file is gone or that
 // were not renewed in time. A registration with a semaphore file lives as
-// long as the file does (Part 4 §5.4.5).
+// long as the file does (Part 4 §5.5.5).
 func (d *discoveryManager) cleanup(now time.Time) {
 	timeout := d.ldsConfig().registrationTimeout()
 	d.annMu.Lock()
@@ -305,8 +305,8 @@ func (d *discoveryManager) removeLocked(uri string) {
 	}
 }
 
-// register implements RegisterServer and RegisterServer2 (Part 4 §5.4.5,
-// §5.4.6). It returns the service result and one result per discovery
+// register implements RegisterServer and RegisterServer2 (Part 4 §5.5.5,
+// §5.5.6). It returns the service result and one result per discovery
 // configuration.
 func (d *discoveryManager) register(sc *uasc.SecureChannel, rs *ua.RegisteredServer, configs []*ua.ExtensionObject) (ua.StatusCode, []ua.StatusCode) {
 	cfg := d.ldsConfig()
@@ -506,7 +506,7 @@ func (s *Server) applicationDescription() *ua.ApplicationDescription {
 	}
 }
 
-// findServers implements FindServers (Part 4 §5.4.2): the server itself
+// findServers implements FindServers (Part 4 §5.5.2): the server itself
 // followed by the registered servers, restricted to the requested ServerUris.
 func (d *discoveryManager) findServers(req *ua.FindServersRequest) []*ua.ApplicationDescription {
 	wanted := func(uri string) bool {

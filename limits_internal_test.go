@@ -27,7 +27,7 @@ func TestNodeClassOf(t *testing.T) {
 }
 
 // TestClampMillis: the secure channel lifetime is a UInt32 of milliseconds
-// (Part 4 §5.5.2.2); durations outside it are clamped, not wrapped.
+// (Part 4 §5.6.2.2); durations outside it are clamped, not wrapped.
 func TestClampMillis(t *testing.T) {
 	t.Parallel()
 	require.EqualValues(t, 10, clampMillis(10*time.Millisecond))

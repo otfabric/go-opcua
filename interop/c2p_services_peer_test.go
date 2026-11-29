@@ -908,7 +908,7 @@ func assertDiagnosticInfo(t *testing.T, d *ua.DiagnosticInfo, table []string, de
 
 // assertPeerReturnDiagnostics reads a fixture variable and an unknown node,
 // once without and once with ReturnDiagnostics. Without the mask a server
-// returns no DiagnosticInfos (Part 4 §7.33); with it, one per operation or
+// returns no DiagnosticInfos (Part 4 §7.32); with it, one per operation or
 // none, and every DiagnosticInfo that comes back must decode against the
 // string table. A server that returns none for the failed operation has no
 // operation diagnostics to claim.

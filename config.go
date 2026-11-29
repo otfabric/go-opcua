@@ -244,7 +244,7 @@ func ReconnectInterval(d time.Duration) Option {
 }
 
 // Lifetime sets the lifetime of the secure channel in milliseconds.
-// The RequestedLifetime is a UInt32 (Part 4 §5.5.2.2): a negative duration
+// The RequestedLifetime is a UInt32 (Part 4 §5.6.2.2): a negative duration
 // is sent as 0 and one longer than about 49.7 days as the largest value.
 func Lifetime(d time.Duration) Option {
 	return func(cfg *Config) error {
@@ -900,7 +900,7 @@ func AuthPrivateKeySigner(key crypto.Signer) Option {
 //
 // tokenData is the opaque token value whose format depends on the token type
 // advertised by the server's UserTokenPolicy (e.g. SAML, JWT, WS-Security).
-// See OPC-UA Part 4, §7.36.6 for details on IssuedIdentityToken encoding.
+// See OPC-UA Part 4, §7.40.6 for details on IssuedIdentityToken encoding.
 //
 // The policy ID is typically set via SecurityFromEndpoint.
 // It can also be set explicitly with AuthPolicyID (in any order).

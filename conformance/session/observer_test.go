@@ -77,10 +77,10 @@ func (e *sessionEvents) closedCount() int {
 }
 
 // TestSession_ObserverReportsLifecycle checks the session observer against
-// the session state machine of Part 4 §5.6 over a secured channel: the
-// session is reported once activated (§5.6.3) with the security of its
+// the session state machine of Part 4 §5.7 over a secured channel: the
+// session is reported once activated (§5.7.3) with the security of its
 // channel and the client's CreateSession description, and its end with
-// CloseSession (§5.6.4) and with the session timeout (§5.6.2), which a
+// CloseSession (§5.7.4) and with the session timeout (§5.7.2), which a
 // lost connection does not shortcut.
 func TestSession_ObserverReportsLifecycle(t *testing.T) {
 	events := &sessionEvents{}

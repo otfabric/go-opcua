@@ -883,7 +883,7 @@ func (in *inspector) browse(ctx context.Context, n *ua.NodeID, refType uint32, m
 	refs := res.References
 	cp := res.ContinuationPoint
 	// A continuation point holds resources of the session until it is
-	// used up or released (Part 4 §5.8.3): release it on every way out.
+	// used up or released (Part 4 §5.9.3): release it on every way out.
 	defer func() {
 		if len(cp) > 0 {
 			in.release(ctx, cp)

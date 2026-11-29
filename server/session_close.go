@@ -7,7 +7,7 @@ import "github.com/otfabric/go-opcua/ua"
 // CloseSession ends a session on the application's behalf, e.g. when the user
 // it was activated for has been disabled or has lost a role. The session is
 // closed as a CloseSession with DeleteSubscriptions would close it (Part 4
-// §5.6.4): its subscriptions are deleted, its queued Publish requests are
+// §5.7.4): its subscriptions are deleted, its queued Publish requests are
 // answered with Bad_SessionClosed and its continuation points released. The
 // client's next request of the session fails with Bad_SessionIdInvalid, so it
 // has to create and activate a new one, with credentials the server checks

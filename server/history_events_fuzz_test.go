@@ -26,7 +26,7 @@ var fuzzEventStatuses = []ua.StatusCode{
 // FuzzHistoryEventDetails: whatever ReadEventDetails, UpdateEventDetails or
 // DeleteEventDetails a client sends (decoded from the fuzz input), the
 // HistoryRead and HistoryUpdate services never panic, answer one result per
-// operation with a status of Part 11 §6.2 or Part 4 §5.10, and their
+// operation with a status of Part 11 §6.2 or Part 4 §5.11, and their
 // responses encode.
 func FuzzHistoryEventDetails(f *testing.F) {
 	enc := func(v any) []byte {

@@ -12,7 +12,7 @@ import (
 )
 
 // TestSecurity_DiscoveredEndpoints: the client verifies the endpoint list it
-// selected from with the serverEndpoints of CreateSession (Part 4 §5.6.2).
+// selected from with the serverEndpoints of CreateSession (Part 4 §5.7.2).
 // The go-opcua server returns the same endpoints in both services, so the
 // GetEndpoints answer and the full list given with DiscoveredEndpoints
 // connect; a list without one of the server's endpoints is refused with

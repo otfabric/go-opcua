@@ -73,7 +73,7 @@ DefaultFileMaxByteStringLength is the most one Read of a FileObject returns when
 ```go
 const (
 	// DefaultRegisterInterval is how often a server renews its registration
-	// with a discovery server (Part 4 §5.4.5 recommends 10 minutes at most).
+	// with a discovery server (Part 4 §5.5.5 recommends 10 minutes at most).
 	DefaultRegisterInterval = 10 * time.Minute
 )
 ```
@@ -526,7 +526,7 @@ type AttributeService struct {
 
 AttributeService implements the Attribute Service Set.
 
-[https://reference.opcfoundation.org/Core/Part4/v105/docs/5.10](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.10)
+[https://reference.opcfoundation.org/Core/Part4/v105/docs/5.11](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.11)
 
 #### func (AttributeService) HistoryRead
 
@@ -534,7 +534,7 @@ AttributeService implements the Attribute Service Set.
 func (s *AttributeService) HistoryRead(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error)
 ```
 
-HistoryRead implements the OPC UA HistoryRead service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.10.3](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.10.3)
+HistoryRead implements the OPC UA HistoryRead service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.11.3](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.11.3)
 
 #### func (AttributeService) HistoryUpdate
 
@@ -542,7 +542,7 @@ HistoryRead implements the OPC UA HistoryRead service. [https://reference.opcfou
 func (s *AttributeService) HistoryUpdate(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error)
 ```
 
-HistoryUpdate implements the OPC UA HistoryUpdate service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.10.5](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.10.5)
+HistoryUpdate implements the OPC UA HistoryUpdate service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.11.5](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.11.5)
 
 #### func (AttributeService) Read
 
@@ -550,7 +550,7 @@ HistoryUpdate implements the OPC UA HistoryUpdate service. [https://reference.op
 func (s *AttributeService) Read(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error)
 ```
 
-Read implements the OPC UA Read service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.10.2](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.10.2)
+Read implements the OPC UA Read service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.11.2](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.11.2)
 
 #### func (AttributeService) Write
 
@@ -558,7 +558,7 @@ Read implements the OPC UA Read service. [https://reference.opcfoundation.org/Co
 func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error)
 ```
 
-Write implements the OPC UA Write service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.10.4](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.10.4)
+Write implements the OPC UA Write service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.11.4](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.11.4)
 
 ### type Attributes
 
@@ -1424,7 +1424,7 @@ type DiscoveryService struct {
 
 DiscoveryService implements the Discovery Service Set
 
-[https://reference.opcfoundation.org/Core/Part4/v105/docs/5.4](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.4)
+[https://reference.opcfoundation.org/Core/Part4/v105/docs/5.5](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.5)
 
 #### func (DiscoveryService) FindServers
 
@@ -1432,7 +1432,7 @@ DiscoveryService implements the Discovery Service Set
 func (s *DiscoveryService) FindServers(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error)
 ```
 
-FindServers implements the OPC UA FindServers service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.4.2](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.4.2)
+FindServers implements the OPC UA FindServers service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.5.2](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.5.2)
 
 #### func (DiscoveryService) FindServersOnNetwork
 
@@ -1440,7 +1440,7 @@ FindServers implements the OPC UA FindServers service. [https://reference.opcfou
 func (s *DiscoveryService) FindServersOnNetwork(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error)
 ```
 
-FindServersOnNetwork implements the OPC UA FindServersOnNetwork service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.4.3](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.4.3)
+FindServersOnNetwork implements the OPC UA FindServersOnNetwork service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.5.3](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.5.3)
 
 #### func (DiscoveryService) GetEndpoints
 
@@ -1448,7 +1448,7 @@ FindServersOnNetwork implements the OPC UA FindServersOnNetwork service. [https:
 func (s *DiscoveryService) GetEndpoints(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error)
 ```
 
-GetEndpoints implements the OPC UA GetEndpoints service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.4.4](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.4.4)
+GetEndpoints implements the OPC UA GetEndpoints service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.5.4](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.5.4)
 
 #### func (DiscoveryService) RegisterServer
 
@@ -1456,7 +1456,7 @@ GetEndpoints implements the OPC UA GetEndpoints service. [https://reference.opcf
 func (s *DiscoveryService) RegisterServer(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error)
 ```
 
-RegisterServer implements the OPC UA RegisterServer service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.4.5](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.4.5)
+RegisterServer implements the OPC UA RegisterServer service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.5.5](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.5.5)
 
 #### func (DiscoveryService) RegisterServer2
 
@@ -1464,7 +1464,7 @@ RegisterServer implements the OPC UA RegisterServer service. [https://reference.
 func (s *DiscoveryService) RegisterServer2(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error)
 ```
 
-RegisterServer2 implements the OPC UA RegisterServer2 service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.4.6](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.4.6)
+RegisterServer2 implements the OPC UA RegisterServer2 service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.5.6](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.5.6)
 
 ### type DurableSubscriptions
 
@@ -2607,7 +2607,7 @@ type MethodCaller struct {
 	// Roles are the role NodeIds granted to the session.
 	Roles []*ua.NodeID
 	// AuditEntryID is the AuditEntryId of the request header (Part 4
-	// §7.33), which audit events report as ClientAuditEntryId.
+	// §7.32), which audit events report as ClientAuditEntryId.
 	AuditEntryID string
 	// ClientCertificate is the application instance certificate (DER, the
 	// leaf first if the client sent a chain) the client opened the secure
@@ -2615,7 +2615,7 @@ type MethodCaller struct {
 	// handshake proved that the client holds its key.
 	ClientCertificate []byte
 	// ClientApplicationURI is the ApplicationUri of the ApplicationDescription
-	// the client sent with CreateSession (Part 4 §5.6.2); "" without a
+	// the client sent with CreateSession (Part 4 §5.7.2); "" without a
 	// session.
 	ClientApplicationURI string
 	// SpanContext is the SpanContextDataType the client passed in the
@@ -2657,7 +2657,7 @@ type MethodService struct {
 
 MethodService implements the Method Service Set.
 
-[https://reference.opcfoundation.org/Core/Part4/v105/docs/5.11](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.11)
+[https://reference.opcfoundation.org/Core/Part4/v105/docs/5.12](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.12)
 
 #### func (MethodService) Call
 
@@ -2665,7 +2665,7 @@ MethodService implements the Method Service Set.
 func (s *MethodService) Call(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error)
 ```
 
-Call implements the OPC UA Call service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.11.2](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.11.2)
+Call implements the OPC UA Call service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.12.2](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.12.2)
 
 ### type ModifiedHistoryReader
 
@@ -2685,7 +2685,7 @@ type MonitoredItem struct {
 	Sub *Subscription
 	Req *ua.MonitoredItemCreateRequest
 
-	// Mode controls sampling and Publish delivery (Part 4 §5.12.1.3):
+	// Mode controls sampling and Publish delivery (Part 4 §5.13.1.3):
 	// Disabled = no enqueue; Sampling = enqueue only; Reporting = enqueue + Publish.
 	Mode ua.MonitoringMode
 
@@ -2712,7 +2712,7 @@ type MonitoredItem struct {
 	// other item; see monitored_item_aggregate.go.
 
 	// triggers are the ids of the items this item triggers (SetTriggering,
-	// Part 4 §5.12.1.6): when this item's notifications are reported, the
+	// Part 4 §5.13.1.6): when this item's notifications are reported, the
 	// queued notifications of those in Sampling mode are reported with them.
 
 	// semanticsPending: the next data change Notification carries the
@@ -2750,7 +2750,7 @@ type MonitoredItemService struct {
 
 MonitoredItemService implements the MonitoredItem Service Set.
 
-[https://reference.opcfoundation.org/Core/Part4/v105/docs/5.12](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.12)
+[https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13)
 
 #### func (MonitoredItemService) ChangeNotification
 
@@ -2766,7 +2766,7 @@ ChangeNotification tells the service that the node changed. Every enabled data i
 func (s *MonitoredItemService) CreateMonitoredItems(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error)
 ```
 
-CreateMonitoredItems implements the OPC UA CreateMonitoredItems service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.12.2](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.12.2)
+CreateMonitoredItems implements the OPC UA CreateMonitoredItems service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.2](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.2)
 
 #### func (MonitoredItemService) DeleteMonitoredItem
 
@@ -2782,7 +2782,7 @@ DeleteMonitoredItem removes all references to a specific monitored item by ID.
 func (s *MonitoredItemService) DeleteMonitoredItems(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error)
 ```
 
-DeleteMonitoredItems implements the OPC UA DeleteMonitoredItems service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.12.6](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.12.6)
+DeleteMonitoredItems implements the OPC UA DeleteMonitoredItems service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.6](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.6)
 
 #### func (MonitoredItemService) DeleteSub
 
@@ -2808,7 +2808,7 @@ max limits how many notifications are returned in this Publish (0 = unlimited). 
 func (s *MonitoredItemService) ModifyMonitoredItems(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error)
 ```
 
-ModifyMonitoredItems implements the OPC UA ModifyMonitoredItems service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.12.3](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.12.3)
+ModifyMonitoredItems implements the OPC UA ModifyMonitoredItems service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.3](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.3)
 
 #### func (MonitoredItemService) NextID
 
@@ -2838,7 +2838,7 @@ PendingReportableNotifications reports whether any Reporting-mode item for subID
 func (s *MonitoredItemService) SetMonitoringMode(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error)
 ```
 
-SetMonitoringMode implements the OPC UA SetMonitoringMode service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.12.4](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.12.4)
+SetMonitoringMode implements the OPC UA SetMonitoringMode service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.4](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.4)
 
 #### func (MonitoredItemService) SetTriggering
 
@@ -2846,7 +2846,7 @@ SetMonitoringMode implements the OPC UA SetMonitoringMode service. [https://refe
 func (s *MonitoredItemService) SetTriggering(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error)
 ```
 
-SetTriggering implements the OPC UA SetTriggering service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.12.5](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.12.5)
+SetTriggering implements the OPC UA SetTriggering service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.5](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.5)
 
 ### type MulticastOption
 
@@ -3102,7 +3102,7 @@ func (n *Node) AddObject(o *Node) *Node
 func (n *Node) AddRef(o *Node, rt RefType, forward bool)
 ```
 
-AddRef adds a reference of type rt between n and o: n -rt-> o when forward, o -rt-> n otherwise. A Reference has a forward and an inverse direction and Browse returns either (Part 3 §7.1, Part 4 §5.8.2), so both ends record it: n gets the reference to o and o the opposite direction to n. Adding a reference both ends already hold (also from the other end, as parent.AddRef(child, rt, true) followed by child.AddRef(parent, rt, false)) does not add it again.
+AddRef adds a reference of type rt between n and o: n -rt-> o when forward, o -rt-> n otherwise. A Reference has a forward and an inverse direction and Browse returns either (Part 3 §7.1, Part 4 §5.9.2), so both ends record it: n gets the reference to o and o the opposite direction to n. Adding a reference both ends already hold (also from the other end, as parent.AddRef(child, rt, true) followed by child.AddRef(parent, rt, false)) does not add it again.
 
 A node at either end that has a NodeVersion Property gets a new NodeVersion and a GeneralModelChangeEvent reports the reference (Part 3 §9.32; see [WithModelChangeEvents](#func-withmodelchangeevents)).
 
@@ -3265,9 +3265,9 @@ type NodeManagementService struct {
 
 NodeManagementService implements the Node Management Service Set.
 
-The service set is optional (Part 4 §5.7; the Node Management facets of Part 7) and off unless the server is created with [EnableNodeManagement](#func-enablenodemanagement): without it AddNodes, AddReferences, DeleteNodes and DeleteReferences answer Bad\_ServiceUnsupported. With it, each operation is authorized; see [NodeManagementAccessController](#type-nodemanagementaccesscontroller).
+The service set is optional (Part 4 §5.8; the Node Management facets of Part 7) and off unless the server is created with [EnableNodeManagement](#func-enablenodemanagement): without it AddNodes, AddReferences, DeleteNodes and DeleteReferences answer Bad\_ServiceUnsupported. With it, each operation is authorized; see [NodeManagementAccessController](#type-nodemanagementaccesscontroller).
 
-[https://reference.opcfoundation.org/Core/Part4/v105/docs/5.7](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.7)
+[https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8)
 
 #### func (NodeManagementService) AddNodes
 
@@ -3275,7 +3275,7 @@ The service set is optional (Part 4 §5.7; the Node Management facets of Part 7)
 func (s *NodeManagementService) AddNodes(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error)
 ```
 
-AddNodes implements the OPC UA AddNodes service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.7.2](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.7.2)
+AddNodes implements the OPC UA AddNodes service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8.2](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8.2)
 
 #### func (NodeManagementService) AddReferences
 
@@ -3283,7 +3283,7 @@ AddNodes implements the OPC UA AddNodes service. [https://reference.opcfoundatio
 func (s *NodeManagementService) AddReferences(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error)
 ```
 
-AddReferences implements the OPC UA AddReferences service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.7.3](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.7.3)
+AddReferences implements the OPC UA AddReferences service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8.3](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8.3)
 
 #### func (NodeManagementService) DeleteNodes
 
@@ -3291,7 +3291,7 @@ AddReferences implements the OPC UA AddReferences service. [https://reference.op
 func (s *NodeManagementService) DeleteNodes(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error)
 ```
 
-DeleteNodes implements the OPC UA DeleteNodes service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.7.4](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.7.4)
+DeleteNodes implements the OPC UA DeleteNodes service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8.4](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8.4)
 
 #### func (NodeManagementService) DeleteReferences
 
@@ -3299,7 +3299,7 @@ DeleteNodes implements the OPC UA DeleteNodes service. [https://reference.opcfou
 func (s *NodeManagementService) DeleteReferences(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error)
 ```
 
-DeleteReferences implements the OPC UA DeleteReferences service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.7.5](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.7.5)
+DeleteReferences implements the OPC UA DeleteReferences service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8.5](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8.5)
 
 ### type NodeNameSpace
 
@@ -3382,7 +3382,7 @@ ChangeNotification notifies OPC UA subscribers if a node was changed without usi
 func (as *NodeNameSpace) DeleteNode(nid *ua.NodeID) ua.StatusCode
 ```
 
-DeleteNode removes the node nid and the references it is the source of, also from the targets that hold their inverse direction (Part 4 §5.7.4: deleting a Node deletes its References; AddRef records both ends). The references of which it is the target stay with their source nodes.
+DeleteNode removes the node nid and the references it is the source of, also from the targets that hold their inverse direction (Part 4 §5.8.4: deleting a Node deletes its References; AddRef records both ends). The references of which it is the target stay with their source nodes.
 
 The node, and the targets whose references go, report the change when they have a NodeVersion Property (see [WithModelChangeEvents](#func-withmodelchangeevents)).
 
@@ -3627,7 +3627,7 @@ Option is an option function type to modify the configuration.
 func AllowUsernameOnNone() Option
 ```
 
-AllowUsernameOnNone permits the server to advertise UserName token policies on None/None (unencrypted) endpoints.  The OPC UA specification permits this for test deployments (Part 4 §5.6.3.2).  By default, non-anonymous tokens are only advertised on encrypted endpoints.
+AllowUsernameOnNone permits the server to advertise UserName token policies on None/None (unencrypted) endpoints, where the password is sent in clear text: "This configuration should not be used unless the network traffic is encrypted in some other manner such as a VPN" (Part 4 §7.40.4).  By default, non-anonymous tokens are only advertised on encrypted endpoints.
 
 #### func ApplicationIdentity
 
@@ -3695,7 +3695,7 @@ EnableNodeManagement lets clients change the address space with the AddNodes, Ad
   - An [AccessController](#type-accesscontroller) that implements [NodeManagementAccessController](#type-nodemanagementaccesscontroller) decides every operation ([RBACAccessController](#type-rbacaccesscontroller) does, from the AddNode, DeleteNode, AddReference and RemoveReference permissions).
   - Any other AccessController, the [DefaultAccessController](#type-defaultaccesscontroller) included, is asked CheckWrite for the node the operation changes: the parent of AddNodes, the node of DeleteNodes and the source node of AddReferences and DeleteReferences. Nodes of namespace 0 cannot be added or deleted and their references cannot be changed.
 
-The diagnostics nodes of other sessions are never changed. A refused operation answers Bad\_UserAccessDenied (Part 4 §5.7.2 to §5.7.5).
+The diagnostics nodes of other sessions are never changed. A refused operation answers Bad\_UserAccessDenied (Part 4 §5.8.2 to §5.8.5).
 
 #### func EnableSecurity
 
@@ -3972,7 +3972,7 @@ WithLocaleIDs sets the LocaleIdArray of the ServerCapabilities (OPC 10000-5 §6.
 func WithMaxBrowseContinuationPoints(n int) Option
 ```
 
-WithMaxBrowseContinuationPoints sets how many Browse continuation points one session may hold. A Browse that would need more answers Bad\_NoContinuationPoints for that node (Part 4 §5.8.2, §7.9). The limit is published as ServerCapabilities.MaxBrowseContinuationPoints (Part 5 §6.3.2).
+WithMaxBrowseContinuationPoints sets how many Browse continuation points one session may hold. A Browse that would need more answers Bad\_NoContinuationPoints for that node (Part 4 §5.9.2, §7.9). The limit is published as ServerCapabilities.MaxBrowseContinuationPoints (Part 5 §6.3.2).
 
 The default is 10. Zero or a negative value selects the default.
 
@@ -3982,7 +3982,7 @@ The default is 10. Zero or a negative value selects the default.
 func WithMaxMonitoredItems(n int) Option
 ```
 
-WithMaxMonitoredItems sets how many monitored items the server keeps at a time over all subscriptions. CreateMonitoredItems answers Bad\_TooManyMonitoredItems for the items beyond it (Part 4 §5.12.2). The limit is published as ServerCapabilities.MaxMonitoredItems (Part 5 §6.3.2).
+WithMaxMonitoredItems sets how many monitored items the server keeps at a time over all subscriptions. CreateMonitoredItems answers Bad\_TooManyMonitoredItems for the items beyond it (Part 4 §5.13.2). The limit is published as ServerCapabilities.MaxMonitoredItems (Part 5 §6.3.2).
 
 The default is 100000. Zero or a negative value selects the default.
 
@@ -3992,7 +3992,7 @@ The default is 100000. Zero or a negative value selects the default.
 func WithMaxMonitoredItemsPerSession(n int) Option
 ```
 
-WithMaxMonitoredItemsPerSession sets how many monitored items the subscriptions of one session may have together. CreateMonitoredItems answers Bad\_TooManyMonitoredItems for the items beyond it (Part 4 §5.12.2). The spec defines no ServerCapabilities variable for this limit.
+WithMaxMonitoredItemsPerSession sets how many monitored items the subscriptions of one session may have together. CreateMonitoredItems answers Bad\_TooManyMonitoredItems for the items beyond it (Part 4 §5.13.2). The spec defines no ServerCapabilities variable for this limit.
 
 The default is 20000. Zero or a negative value selects the default.
 
@@ -4002,7 +4002,7 @@ The default is 20000. Zero or a negative value selects the default.
 func WithMaxMonitoredItemsPerSubscription(n int) Option
 ```
 
-WithMaxMonitoredItemsPerSubscription sets how many monitored items one subscription may have. CreateMonitoredItems answers Bad\_TooManyMonitoredItems for the items beyond it (Part 4 §5.12.2). The limit is published as ServerCapabilities.MaxMonitoredItemsPerSubscription (Part 5 §6.3.2).
+WithMaxMonitoredItemsPerSubscription sets how many monitored items one subscription may have. CreateMonitoredItems answers Bad\_TooManyMonitoredItems for the items beyond it (Part 4 §5.13.2). The limit is published as ServerCapabilities.MaxMonitoredItemsPerSubscription (Part 5 §6.3.2).
 
 The default is 10000. Zero or a negative value selects the default.
 
@@ -4185,7 +4185,7 @@ WithPushManagement enables certificate management by the push model of Part 12 �
 func WithQuery(enabled bool) Option
 ```
 
-WithQuery enables the Query service set (QueryFirst, QueryNext, Part 4 §5.9). It is off by default: Query is an optional facet, and a query scans the whole address space. When it is off, QueryFirst and QueryNext answer Bad\_ServiceUnsupported.
+WithQuery enables the Query service set (QueryFirst, QueryNext, Part 4 §5.10). It is off by default: Query is an optional facet, and a query scans the whole address space. When it is off, QueryFirst and QueryNext answer Bad\_ServiceUnsupported.
 
 A query only returns nodes the session may browse and attribute values it may read: the AccessController, the diagnostics access rules and the AccessRestrictions of the nodes apply as for Browse and Read.
 
@@ -4626,7 +4626,9 @@ type QueryService struct {
 
 QueryService implements the Query Service Set. It is only served when the server is created WithQuery(true); otherwise QueryFirst and QueryNext answer Bad\_ServiceUnsupported.
 
-[https://reference.opcfoundation.org/Core/Part4/v105/docs/5.9](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.9)
+Part 4 §5.10 deprecates the Service Set since 1.05.06 and refers to the informative description in Annex B.2.
+
+[https://reference.opcfoundation.org/Core/Part4/v105/docs/5.10](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.10)
 
 #### func (QueryService) QueryFirst
 
@@ -4634,7 +4636,7 @@ QueryService implements the Query Service Set. It is only served when the server
 func (s *QueryService) QueryFirst(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error)
 ```
 
-QueryFirst implements the OPC UA QueryFirst service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.9.3](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.9.3)
+QueryFirst implements the OPC UA QueryFirst service. [https://reference.opcfoundation.org/specs/OPC-10000-4/b-2-3](https://reference.opcfoundation.org/specs/OPC-10000-4/b-2-3)
 
 #### func (QueryService) QueryNext
 
@@ -4642,7 +4644,7 @@ QueryFirst implements the OPC UA QueryFirst service. [https://reference.opcfound
 func (s *QueryService) QueryNext(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error)
 ```
 
-QueryNext implements the OPC UA QueryNext service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.9.4](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.9.4)
+QueryNext implements the OPC UA QueryNext service. [https://reference.opcfoundation.org/specs/OPC-10000-4/b-2-4](https://reference.opcfoundation.org/specs/OPC-10000-4/b-2-4)
 
 ### type RBACAccessController
 
@@ -4870,7 +4872,7 @@ RegisterSecurity pins the security policy and mode of the SecureChannel to the d
 func RegisterSemaphoreFile(path string) RegistrationOption
 ```
 
-RegisterSemaphoreFile sets the semaphore file path of the registration (Part 4 §5.4.5). The discovery server, which must be on the same machine, keeps the registration for as long as the file exists; the server is responsible for creating and deleting it.
+RegisterSemaphoreFile sets the semaphore file path of the registration (Part 4 §5.5.5). The discovery server, which must be on the same machine, keeps the registration for as long as the file exists; the server is responsible for creating and deleting it.
 
 #### func RegisterServerCapabilities
 
@@ -5585,7 +5587,7 @@ Close gracefully shuts the server down by closing all open connections, and stop
 func (s *Server) CloseSession(sessionID *ua.NodeID) error
 ```
 
-CloseSession ends a session on the application's behalf, e.g. when the user it was activated for has been disabled or has lost a role. The session is closed as a CloseSession with DeleteSubscriptions would close it (Part 4 §5.6.4): its subscriptions are deleted, its queued Publish requests are answered with Bad\_SessionClosed and its continuation points released. The client's next request of the session fails with Bad\_SessionIdInvalid, so it has to create and activate a new one, with credentials the server checks again. The [SessionObserver](#type-sessionobserver) is told SessionClosedByServer.
+CloseSession ends a session on the application's behalf, e.g. when the user it was activated for has been disabled or has lost a role. The session is closed as a CloseSession with DeleteSubscriptions would close it (Part 4 §5.7.4): its subscriptions are deleted, its queued Publish requests are answered with Bad\_SessionClosed and its continuation points released. The client's next request of the session fails with Bad\_SessionIdInvalid, so it has to create and activate a new one, with credentials the server checks again. The [SessionObserver](#type-sessionobserver) is told SessionClosedByServer.
 
 sessionID is the SessionId (SessionInfo.ID, [Session.ID](#func-session-id)). CloseSession returns ua.StatusBadSessionIDInvalid if the server has no such session.
 
@@ -5816,7 +5818,7 @@ PubSubNodeID returns the NodeId of the object of a PubSub component in the infor
 func (s *Server) ReadValue(ctx context.Context, nodeID *ua.NodeID) (*ua.DataValue, ua.StatusCode)
 ```
 
-ReadValue reads the Value of the Variable nodeID for the session of the Method call in ctx, with the checks the Read service makes for that session (Part 4 §5.10.2): the AccessController (CheckRead) and the access rules of the diagnostics and certificate nodes, the AccessRestrictions of the node, and the CurrentRead bit of AccessLevel and UserAccessLevel (Part 3 §5.6.2). It lets a Method of a companion specification compare what its caller supplies with a value, such as the Verify of OPC 10000-81 §6.4.3, with the caller's rights instead of those of the server, so that a caller cannot learn a value it may not read.
+ReadValue reads the Value of the Variable nodeID for the session of the Method call in ctx, with the checks the Read service makes for that session (Part 4 §5.11.2): the AccessController (CheckRead) and the access rules of the diagnostics and certificate nodes, the AccessRestrictions of the node, and the CurrentRead bit of AccessLevel and UserAccessLevel (Part 3 §5.6.2). It lets a Method of a companion specification compare what its caller supplies with a value, such as the Verify of OPC 10000-81 §6.4.3, with the caller's rights instead of those of the server, so that a caller cannot learn a value it may not read.
 
 It returns the DataValue and Good, or a Bad status: Bad\_SessionIDInvalid outside a Method call with a session, Bad\_NodeIDUnknown for a node the server does not have, or the status of the refused read.
 
@@ -6100,7 +6102,7 @@ WebSocketAddr returns the address the opc.wss listener is bound to, nil before S
 func (s *Server) WriteValue(ctx context.Context, nodeID *ua.NodeID, value *ua.Variant) ua.StatusCode
 ```
 
-WriteValue writes value to the Value of the Variable nodeID for the session of the Method call in ctx, with the checks the Write service makes for that session (Part 4 §5.10.4): the AccessController (CheckWrite), the AccessRestrictions of the node, and the CurrentWrite bit of AccessLevel and UserAccessLevel (Part 3 §5.6.2). A ValueWriter of the node takes the value as with Write. It lets a Method of a companion specification write what its caller asks for, such as the ConfigurationData of EstablishConnections (OPC 10000-81 §6.2.4.3.7), with the caller's rights instead of those of the server.
+WriteValue writes value to the Value of the Variable nodeID for the session of the Method call in ctx, with the checks the Write service makes for that session (Part 4 §5.11.4): the AccessController (CheckWrite), the AccessRestrictions of the node, and the CurrentWrite bit of AccessLevel and UserAccessLevel (Part 3 §5.6.2). A ValueWriter of the node takes the value as with Write. It lets a Method of a companion specification write what its caller asks for, such as the ConfigurationData of EstablishConnections (OPC 10000-81 §6.2.4.3.7), with the caller's rights instead of those of the server.
 
 It returns Bad\_SessionIDInvalid outside a Method call with a session and Bad\_NodeIDUnknown for a node the server does not have.
 
@@ -6182,7 +6184,7 @@ Session is the session a request came in on, as an [AccessController](#type-acce
 func (h *Session) ClientApplicationURI() string
 ```
 
-ClientApplicationURI returns the ApplicationUri of the ApplicationDescription the client sent with CreateSession (Part 4 §5.6.2); "" for a nil Session or a client that sent none.
+ClientApplicationURI returns the ApplicationUri of the ApplicationDescription the client sent with CreateSession (Part 4 §5.7.2); "" for a nil Session or a client that sent none.
 
 #### func (Session) ClientCertificate
 
@@ -6226,10 +6228,10 @@ SessionCloseReason tells why a session ended.
 
 ```go
 const (
-	// SessionClosedByClient: the client called CloseSession (Part 4 §5.6.4).
+	// SessionClosedByClient: the client called CloseSession (Part 4 §5.7.4).
 	SessionClosedByClient SessionCloseReason = iota + 1
 	// SessionTimedOut: the client did not use the session within its
-	// revised session timeout (Part 4 §5.6.2), e.g. because its connection
+	// revised session timeout (Part 4 §5.7.2), e.g. because its connection
 	// was lost and it did not come back.
 	SessionTimedOut
 	// SessionClosedByServer: the server shut down, or it was full and closed
@@ -6306,7 +6308,7 @@ type SessionObserver interface {
 	OnConnectionClosed(remote net.Addr, duration time.Duration)
 
 	// OnSessionActivated is called after a successful ActivateSession
-	// (Part 4 §5.6.3), the first one of a session and every later one
+	// (Part 4 §5.7.3), the first one of a session and every later one
 	// (info.Reactivated), e.g. when the client moves the session to a new
 	// secure channel after a reconnect.
 	OnSessionActivated(info SessionInfo)
@@ -6338,7 +6340,7 @@ type SessionService struct {
 
 SessionService implements the Session Service Set.
 
-[https://reference.opcfoundation.org/Core/Part4/v105/docs/5.6](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.6)
+[https://reference.opcfoundation.org/Core/Part4/v105/docs/5.7](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.7)
 
 #### func (SessionService) ActivateSession
 
@@ -6346,7 +6348,7 @@ SessionService implements the Session Service Set.
 func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error)
 ```
 
-ActivateSession implements the OPC UA ActivateSession service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.6.3](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.6.3)
+ActivateSession implements the OPC UA ActivateSession service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.7.3](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.7.3)
 
 #### func (SessionService) Cancel
 
@@ -6364,7 +6366,7 @@ Cancel implements the OPC UA Cancel service. [https://reference.opcfoundation.or
 func (s *SessionService) CloseSession(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error)
 ```
 
-CloseSession implements the OPC UA CloseSession service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.6.4](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.6.4)
+CloseSession implements the OPC UA CloseSession service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.7.4](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.7.4)
 
 #### func (SessionService) CreateSession
 
@@ -6513,7 +6515,7 @@ type SubscriptionService struct {
 
 SubscriptionService implements the Subscription Service Set.
 
-[https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13)
+[https://reference.opcfoundation.org/Core/Part4/v105/docs/5.14](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.14)
 
 #### func (SubscriptionService) CreateSubscription
 
@@ -6665,14 +6667,14 @@ type ValueWrite struct {
 	NodeID *ua.NodeID
 	// Value is the DataValue as the client wrote it. Its StatusCode and
 	// timestamps, which the server refuses for a value it stores
-	// (Bad_WriteNotSupported, Part 4 §5.10.4), are the writer's to take or
+	// (Bad_WriteNotSupported, Part 4 §5.11.4), are the writer's to take or
 	// refuse. With an IndexRange it is the current value with the range
 	// replaced, without status or timestamps.
 	Value *ua.DataValue
 }
 ```
 
-ValueWrite is a client's Write of the Value Attribute of a Variable that has a [ValueWriter](#type-valuewriter) (Part 4 §5.10.4).
+ValueWrite is a client's Write of the Value Attribute of a Variable that has a [ValueWriter](#type-valuewriter) (Part 4 §5.11.4).
 
 ### type ValueWriter
 
@@ -6699,7 +6701,7 @@ type ViewService struct {
 
 ViewService implements the View Service Set.
 
-[https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8)
+[https://reference.opcfoundation.org/Core/Part4/v105/docs/5.9](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.9)
 
 #### func (ViewService) Browse
 
@@ -6707,7 +6709,7 @@ ViewService implements the View Service Set.
 func (s *ViewService) Browse(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error)
 ```
 
-Browse implements the OPC UA Browse service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8.2](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8.2)
+Browse implements the OPC UA Browse service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.9.2](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.9.2)
 
 #### func (ViewService) BrowseNext
 
@@ -6723,7 +6725,7 @@ BrowseNext implements the OPC UA BrowseNext service. [https://reference.opcfound
 func (s *ViewService) RegisterNodes(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error)
 ```
 
-RegisterNodes implements the OPC UA RegisterNodes service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8.5](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8.5)
+RegisterNodes implements the OPC UA RegisterNodes service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.9.5](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.9.5)
 
 #### func (ViewService) TranslateBrowsePathsToNodeIDs
 
@@ -6731,7 +6733,7 @@ RegisterNodes implements the OPC UA RegisterNodes service. [https://reference.op
 func (s *ViewService) TranslateBrowsePathsToNodeIDs(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error)
 ```
 
-TranslateBrowsePathsToNodeIDs implements the OPC UA TranslateBrowsePathsToNodeIDs service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8.4](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8.4)
+TranslateBrowsePathsToNodeIDs implements the OPC UA TranslateBrowsePathsToNodeIDs service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.9.4](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.9.4)
 
 #### func (ViewService) UnregisterNodes
 
@@ -6739,7 +6741,7 @@ TranslateBrowsePathsToNodeIDs implements the OPC UA TranslateBrowsePathsToNodeID
 func (s *ViewService) UnregisterNodes(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error)
 ```
 
-UnregisterNodes implements the OPC UA UnregisterNodes service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8.6](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8.6)
+UnregisterNodes implements the OPC UA UnregisterNodes service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.9.6](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.9.6)
 
 ### type X509UserValidator
 

@@ -1328,7 +1328,7 @@ func sessionScoped(mask uafx.FxCommandMask) bool {
 	return mask != 0 && mask&^(uafx.ReserveCommunicationIDsCmd|uafx.VerifyAssetCmd|uafx.VerifyFunctionalEntityCmd) == 0
 }
 
-// bad reports whether st is a Bad StatusCode (OPC 10000-4 §7.39).
+// bad reports whether st is a Bad StatusCode (OPC 10000-4 §7.38.1).
 func bad(st ua.StatusCode) bool { return st.Uint32()&0x80000000 != 0 }
 
 func assetFailure(res *uafx.EstablishConnectionsResult) (Failure, bool) {

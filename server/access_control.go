@@ -197,8 +197,9 @@ func (ac *RBACAccessController) checkPermission(sess *Session, nodeID *ua.NodeID
 // checkMonitorRead authorizes the creation of a monitored item: the
 // diagnostics rules for every item and, for a data item, what the Read
 // service checks (the AccessController and the AccessRestrictions of the
-// node), so that a subscription delivers only values Read would return
-// (Part 4 §5.12.2: Bad_UserAccessDenied as the result of the item).
+// node), so that a subscription delivers only values Read would return. The
+// status is the result of the item, which is not created. Part 4 §5.13.2.1
+// has the item created and the status returned in the Publish response.
 func (s *Server) checkMonitorRead(ctx context.Context, sc *uasc.SecureChannel, sess *session, rv *ua.ReadValueID) ua.StatusCode {
 	if rv == nil || rv.AttributeID == ua.AttributeIDEventNotifier {
 		var nid *ua.NodeID

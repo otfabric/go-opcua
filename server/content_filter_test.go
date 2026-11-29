@@ -148,7 +148,7 @@ func TestFilter_Bitwise(t *testing.T) {
 }
 
 // TestFilter_BitwiseUInt64 checks that BitwiseAnd and BitwiseOr of UInt64
-// operands give a UInt64 (Part 4 §7.4.3 FilterOperator: the result has the size of
+// operands give a UInt64 (Part 4 §7.7.3 FilterOperator: the result has the size of
 // the largest operand), so values of 2^63 and above keep their value.
 func TestFilter_BitwiseUInt64(t *testing.T) {
 	srv := newTestServer()

@@ -323,7 +323,7 @@ func (s *MonitoredItemService) modifyAggregateConfigs(items []*ua.MonitoredItemM
 // none. An item that gets an AggregateFilter keeps the current value as its
 // first raw value; one that keeps one carries its raw values over to the
 // new intervals; one that loses it reports the current value, as a new data
-// item does (Part 4 §5.13.1.1). Caller must hold s.Mu.
+// item does (Part 4 §7.25.2). Caller must hold s.Mu.
 func (s *MonitoredItemService) setAggregate(mi *MonitoredItem, agg *aggregateItem, now time.Time) {
 	old := mi.agg
 	switch {

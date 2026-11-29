@@ -20,13 +20,14 @@ const (
 )
 
 // continuationPointTTL is how long an unused continuation point of Browse or
-// Query is kept. Part 4 §7.9 lets a server release continuation points it
-// cannot keep; the client then gets Bad_ContinuationPointInvalid.
+// Query is kept; a later use gets Bad_ContinuationPointInvalid, as that of any
+// released one (Part 4 §7.9). The time is a limit of this server: Part 4 §7.9
+// names no such expiry.
 const continuationPointTTL = 10 * time.Minute
 
 // WithMaxBrowseContinuationPoints sets how many Browse continuation points
 // one session may hold. A Browse that would need more answers
-// Bad_NoContinuationPoints for that node (Part 4 §5.8.2, §7.9). The limit is
+// Bad_NoContinuationPoints for that node (Part 4 §5.9.2, §7.9). The limit is
 // published as ServerCapabilities.MaxBrowseContinuationPoints (Part 5
 // §6.3.2).
 //

@@ -16,7 +16,7 @@ const (
 
 // DiagnosticInfo represents the DiagnosticInfo.
 //
-// Specification: Part 4, 7.8.
+// Specification: Part 4, 7.12.
 type DiagnosticInfo struct {
 	EncodingMask        uint8
 	SymbolicID          int32

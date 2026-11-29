@@ -20,7 +20,7 @@ import (
 // the operating system (docs/client-guide.md, Time synchronization; the
 // ConformanceUnits Time Sync - Support and Time Sync – OS based support of
 // OPC 10000-7): the Timestamp of the RequestHeader of every request ("The
-// time the Client sent the request", OPC 10000-4 §7.33) is that of time.Now.
+// time the Client sent the request", OPC 10000-4 §7.32) is that of time.Now.
 func TestClientTimestampsFromHostClock(t *testing.T) {
 	t.Parallel()
 	var mu sync.Mutex

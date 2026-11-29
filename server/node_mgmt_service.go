@@ -13,13 +13,13 @@ import (
 
 // NodeManagementService implements the Node Management Service Set.
 //
-// The service set is optional (Part 4 §5.7; the Node Management facets of
+// The service set is optional (Part 4 §5.8; the Node Management facets of
 // Part 7) and off unless the server is created with [EnableNodeManagement]:
 // without it AddNodes, AddReferences, DeleteNodes and DeleteReferences
 // answer Bad_ServiceUnsupported. With it, each operation is authorized; see
 // [NodeManagementAccessController].
 //
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.7
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8
 type NodeManagementService struct {
 	srv *Server
 }
@@ -38,7 +38,7 @@ type NodeManagementService struct {
 //     added or deleted and their references cannot be changed.
 //
 // The diagnostics nodes of other sessions are never changed. A refused
-// operation answers Bad_UserAccessDenied (Part 4 §5.7.2 to §5.7.5).
+// operation answers Bad_UserAccessDenied (Part 4 §5.8.2 to §5.8.5).
 func EnableNodeManagement() Option {
 	return func(s *serverConfig) error {
 		s.nodeManagement = true
@@ -119,7 +119,7 @@ func expandedLocal(e *ua.ExpandedNodeID) *ua.NodeID {
 }
 
 // AddNodes implements the OPC UA AddNodes service.
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.7.2
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8.2
 func (s *NodeManagementService) AddNodes(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
 	s.srv.cfg.logger.Debug("handling request", "type", fmt.Sprintf("%T", r))
 
@@ -254,7 +254,7 @@ func variableAttributeSpecified(va *ua.VariableAttributes, m ua.NodeAttributesMa
 }
 
 // applyVariableAttributes copies the attributes the client marked as specified
-// onto a freshly created Variable node (Part 4 §5.7.2, Part 3 §5.6.2). The
+// onto a freshly created Variable node (Part 4 §5.8.2, Part 3 §5.6.2). The
 // initial Value is handled by the caller. Unspecified attributes keep the
 // server defaults.
 func applyVariableAttributes(n *Node, va *ua.VariableAttributes) {
@@ -292,7 +292,7 @@ func applyVariableAttributes(n *Node, va *ua.VariableAttributes) {
 }
 
 // AddReferences implements the OPC UA AddReferences service.
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.7.3
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8.3
 func (s *NodeManagementService) AddReferences(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
 	s.srv.cfg.logger.Debug("handling request", "type", fmt.Sprintf("%T", r))
 
@@ -344,7 +344,7 @@ func (s *NodeManagementService) AddReferences(ctx context.Context, sc *uasc.Secu
 		}
 
 		// A ReferenceType of any namespace, which must exist as a
-		// ReferenceType node (Part 4 §5.7.3).
+		// ReferenceType node (Part 4 §5.8.3).
 		if rt := s.srv.Node(item.ReferenceTypeID); rt == nil || rt.NodeClass() != ua.NodeClassReferenceType {
 			results[i] = ua.StatusBadReferenceTypeIDInvalid
 			continue
@@ -375,7 +375,7 @@ func (s *NodeManagementService) AddReferences(ctx context.Context, sc *uasc.Secu
 }
 
 // DeleteNodes implements the OPC UA DeleteNodes service.
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.7.4
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8.4
 func (s *NodeManagementService) DeleteNodes(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
 	s.srv.cfg.logger.Debug("handling request", "type", fmt.Sprintf("%T", r))
 
@@ -412,7 +412,7 @@ func (s *NodeManagementService) DeleteNodes(ctx context.Context, sc *uasc.Secure
 			continue
 		}
 		// deleteTargetReferences: the references of which the node is the
-		// target go from their source nodes too (Part 4 §5.7.4). Those of
+		// target go from their source nodes too (Part 4 §5.8.4). Those of
 		// which it is the source always go, with DeleteNode.
 		n := s.srv.Node(item.NodeID)
 		var sources []*ua.ReferenceDescription
@@ -468,7 +468,7 @@ func (s *NodeManagementService) deleteNode(ns NameSpace, n *Node, nid *ua.NodeID
 }
 
 // DeleteReferences implements the OPC UA DeleteReferences service.
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.7.5
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8.5
 func (s *NodeManagementService) DeleteReferences(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
 	s.srv.cfg.logger.Debug("handling request", "type", fmt.Sprintf("%T", r))
 
@@ -513,7 +513,7 @@ func (s *NodeManagementService) DeleteReferences(ctx context.Context, sc *uasc.S
 			continue
 		}
 
-		// The source end only, unless deleteBidirectional (Part 4 §5.7.5).
+		// The source end only, unless deleteBidirectional (Part 4 §5.8.5).
 		removed := sourceNode.removeRefEnd(item.TargetNodeID, item.ReferenceTypeID, item.IsForward)
 		if !removed {
 			results[i] = ua.StatusBadNotFound

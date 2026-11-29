@@ -76,7 +76,7 @@ func (r *historyCPRegistry) resolve(sessionAuth string, outer []byte) ([]byte, u
 
 // release frees the provider CP of an outer CP owned by sessionAuth. An
 // unknown or expired CP, or one of another session, is left alone and
-// reported as BadContinuationPointInvalid (Part 4 §5.10.3).
+// reported as BadContinuationPointInvalid (Part 4 §5.11.3).
 func (r *historyCPRegistry) release(sessionAuth string, outer []byte) ua.StatusCode {
 	if r == nil || len(outer) == 0 {
 		return ua.StatusOK

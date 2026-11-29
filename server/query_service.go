@@ -14,7 +14,10 @@ import (
 // server is created WithQuery(true); otherwise QueryFirst and QueryNext
 // answer Bad_ServiceUnsupported.
 //
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.9
+// Part 4 §5.10 deprecates the Service Set since 1.05.06 and refers to the
+// informative description in Annex B.2.
+//
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.10
 type QueryService struct {
 	srv *Server
 
@@ -24,7 +27,7 @@ type QueryService struct {
 }
 
 // WithQuery enables the Query service set (QueryFirst, QueryNext, Part 4
-// §5.9). It is off by default: Query is an optional facet, and a query
+// §5.10). It is off by default: Query is an optional facet, and a query
 // scans the whole address space. When it is off, QueryFirst and QueryNext
 // answer Bad_ServiceUnsupported.
 //
@@ -56,7 +59,7 @@ type queryScope struct {
 }
 
 // QueryFirst implements the OPC UA QueryFirst service.
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.9.3
+// https://reference.opcfoundation.org/specs/OPC-10000-4/b-2-3
 func (s *QueryService) QueryFirst(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
 	s.srv.cfg.logger.Debug("handling request", "type", fmt.Sprintf("%T", r))
 
@@ -101,7 +104,7 @@ func (s *QueryService) QueryFirst(ctx context.Context, sc *uasc.SecureChannel, r
 		}
 		if ntd == nil || ntd.TypeDefinitionNode == nil || ntd.TypeDefinitionNode.NodeID == nil ||
 			ntd.TypeDefinitionNode.NodeID.Equal(ua.NewTwoByteNodeID(0)) || !s.isTypeNode(ntd.TypeDefinitionNode.NodeID) {
-			// Part 4 §5.9.3: the NodeId does not reference an
+			// Part 4 Annex B.2.3: the NodeId does not reference an
 			// appropriate type node (none, or not an ObjectType or
 			// VariableType).
 			pr.StatusCode = ua.StatusBadTypeDefinitionInvalid
@@ -287,7 +290,7 @@ func (s *QueryService) storeContinuation(sess *session, sets []*ua.QueryDataSet)
 }
 
 // QueryNext implements the OPC UA QueryNext service.
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.9.4
+// https://reference.opcfoundation.org/specs/OPC-10000-4/b-2-4
 func (s *QueryService) QueryNext(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
 	s.srv.cfg.logger.Debug("handling request", "type", fmt.Sprintf("%T", r))
 

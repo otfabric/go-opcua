@@ -42,8 +42,8 @@ func TestEndpointURLKey(t *testing.T) {
 	}
 }
 
-// TestGetEndpointsAndCreateSessionAgree: GetEndpoints (Part 4 §5.4.4) and
-// CreateSession (§5.6.2) answer each URL with the same endpoints: those of
+// TestGetEndpointsAndCreateSessionAgree: GetEndpoints (Part 4 §5.5.4) and
+// CreateSession (§5.7.2) answer each URL with the same endpoints: those of
 // the URL, compared as endpointURLKey writes it, or all of them when none
 // matches.
 func TestGetEndpointsAndCreateSessionAgree(t *testing.T) {

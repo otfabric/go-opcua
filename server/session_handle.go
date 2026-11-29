@@ -66,7 +66,7 @@ func (h *Session) ClientCertificate() []byte {
 }
 
 // ClientApplicationURI returns the ApplicationUri of the ApplicationDescription
-// the client sent with CreateSession (Part 4 §5.6.2); "" for a nil Session or
+// the client sent with CreateSession (Part 4 §5.7.2); "" for a nil Session or
 // a client that sent none.
 func (h *Session) ClientApplicationURI() string {
 	if h == nil {

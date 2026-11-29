@@ -457,7 +457,7 @@ func (n *Node) Attributes(ctx context.Context, attrID ...ua.AttributeID) ([]*ua.
 // Children returns the child nodes which match the node class mask.
 //
 // A Bad StatusCode of the BrowseResult or of a BrowseNext result (e.g.
-// Bad_NodeIdUnknown for an unknown node, Part 4 §5.8.2.2) is returned as the
+// Bad_NodeIdUnknown for an unknown node, Part 4 §5.9.2.4) is returned as the
 // error, a [ua.StatusCode].
 func (n *Node) Children(ctx context.Context, refs uint32, mask ua.NodeClass) ([]*Node, error) {
 	if refs == 0 {
@@ -469,7 +469,7 @@ func (n *Node) Children(ctx context.Context, refs uint32, mask ua.NodeClass) ([]
 // ReferencedNodes returns the nodes referenced by this node.
 //
 // A Bad StatusCode of the BrowseResult or of a BrowseNext result (e.g.
-// Bad_NodeIdUnknown for an unknown node, Part 4 §5.8.2.2) is returned as the
+// Bad_NodeIdUnknown for an unknown node, Part 4 §5.9.2.4) is returned as the
 // error, a [ua.StatusCode].
 func (n *Node) ReferencedNodes(ctx context.Context, refs uint32, dir ua.BrowseDirection, mask ua.NodeClass, includeSubtypes bool) ([]*Node, error) {
 	if refs == 0 {
@@ -490,7 +490,7 @@ func (n *Node) ReferencedNodes(ctx context.Context, refs uint32, dir ua.BrowseDi
 // following continuation points for large result sets.
 //
 // A Bad StatusCode of the BrowseResult or of a BrowseNext result (e.g.
-// Bad_NodeIdUnknown for an unknown node, Part 4 §5.8.2.2) is returned as the
+// Bad_NodeIdUnknown for an unknown node, Part 4 §5.9.2.4) is returned as the
 // error, a [ua.StatusCode].
 func (n *Node) References(ctx context.Context, refType uint32, dir ua.BrowseDirection, mask ua.NodeClass, includeSubtypes bool) ([]*ua.ReferenceDescription, error) {
 	if refType == 0 {
@@ -556,7 +556,7 @@ func (n *Node) browseNext(ctx context.Context, results []*ua.BrowseResult) ([]*u
 }
 
 // browseResultError returns the StatusCode of a Browse or BrowseNext result
-// as the error when it is Bad. Part 4 §5.8.2.2 / §5.8.3.2: a Bad result
+// as the error when it is Bad. Part 4 §5.9.2.4 / §5.9.3.4: a Bad result
 // StatusCode (Bad_NodeIdUnknown, Bad_ViewIdUnknown,
 // Bad_ReferenceTypeIdInvalid, Bad_BrowseDirectionInvalid,
 // Bad_ContinuationPointInvalid, ...) means the operation for that node
@@ -574,7 +574,7 @@ func browseResultError(r *ua.BrowseResult) error {
 // without accumulating in memory.
 //
 // A Bad StatusCode of the BrowseResult or of a BrowseNext result (e.g.
-// Bad_NodeIdUnknown for an unknown node, Part 4 §5.8.2.2) is returned as the
+// Bad_NodeIdUnknown for an unknown node, Part 4 §5.9.2.4) is returned as the
 // error, a [ua.StatusCode].
 func (n *Node) BrowseAll(ctx context.Context, refType uint32, dir ua.BrowseDirection, mask ua.NodeClass, includeSubtypes bool) iter.Seq2[*ua.ReferenceDescription, error] {
 	return func(yield func(*ua.ReferenceDescription, error) bool) {

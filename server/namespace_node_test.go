@@ -370,7 +370,7 @@ func TestDataType_NilReferenceTypeID(t *testing.T) {
 
 // Browse reports the TypeDefinition of a target Object or Variable — the
 // target of its HasTypeDefinition reference — and the null NodeId for other
-// node classes (Part 4 §7.30). It reported the DataType of a Variable.
+// node classes (Part 4 §7.29). It reported the DataType of a Variable.
 func TestBrowse_TypeDefinition(t *testing.T) {
 	srv := newTestServer()
 	ns := NewNodeNameSpace(srv, "urn:test:typedef")

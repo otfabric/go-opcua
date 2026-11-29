@@ -268,7 +268,7 @@ func (c *channelBroker) RegisterConn(ctx context.Context, conn *uacp.Conn, local
 // OpenSecureChannel requests, which are answered right here: a renewal that
 // the client sent in time must not sit unread in the socket behind requests
 // that wait for the handler while the lifetime of the token it renews runs
-// out (Part 4 §5.5.2.1). The in-flight slots still bound what a channel may
+// out (Part 4 §5.6.2.1). The in-flight slots still bound what a channel may
 // queue, so a client that does not read its responses is held off by TCP
 // back pressure as before.
 func (c *channelBroker) receive(ctx context.Context, sc *uasc.SecureChannel, w *channelWriter, secureChannelID uint32) {
@@ -306,7 +306,7 @@ func (c *channelBroker) receive(ctx context.Context, sc *uasc.SecureChannel, w *
 
 		msg := sc.Receive(ctx)
 		if msg.Err == io.EOF {
-			// The client sent CloseSecureChannel (Part 4 §5.5.3) or closed
+			// The client sent CloseSecureChannel (Part 4 §5.6.3) or closed
 			// the connection: the normal end of a channel, logged at the
 			// level its opening is. Protocol errors, decode failures and
 			// timeouts take the paths below and stay Warn / Error.

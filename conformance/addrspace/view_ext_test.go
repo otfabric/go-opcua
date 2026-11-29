@@ -480,7 +480,7 @@ func TestNode_WalkVariants(t *testing.T) {
 	require.Equal(t, 3, seen)
 
 	// A walk from an unknown node reports the browse status once and stops
-	// (Part 4 §5.8.2.2).
+	// (Part 4 §5.9.2.4).
 	var errs []error
 	for _, err := range c.Node(ua.NewStringNodeID(f.NSIndex, "Nope")).Walk(ctx) {
 		errs = append(errs, err)
@@ -797,7 +797,7 @@ func TestView_MapNamespace(t *testing.T) {
 }
 
 // TestNode_BrowseHelpersUnknownNode: the result StatusCode of Browse for an
-// unknown node is Bad_NodeIdUnknown (Part 4 §5.8.2.2), and the client helpers
+// unknown node is Bad_NodeIdUnknown (Part 4 §5.9.2.4), and the client helpers
 // built on Browse return it as the error instead of an empty reference list.
 func TestNode_BrowseHelpersUnknownNode(t *testing.T) {
 	c, f, ctx := setup(t)
@@ -838,7 +838,7 @@ func TestNode_BrowseHelpersUnknownNode(t *testing.T) {
 // with a single Node.AddRef (here Objects -Organizes-> Demo, as opcuactl
 // serve does) is browsable from both ends. A Reference has a forward and an
 // inverse direction (Part 3 §7.1) and Browse returns the references
-// of the requested direction (Part 4 §5.8.2.2): Demo's Inverse and Both
+// of the requested direction (Part 4 §5.9.2.2): Demo's Inverse and Both
 // browses list the Organizes reference from Objects, and its components
 // list their parent.
 func TestView_BrowseInverseOfAddRef(t *testing.T) {

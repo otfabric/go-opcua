@@ -579,7 +579,7 @@ const (
 
 // AddRef adds a reference of type rt between n and o: n -rt-> o when forward,
 // o -rt-> n otherwise. A Reference has a forward and an inverse direction
-// and Browse returns either (Part 3 §7.1, Part 4 §5.8.2), so both ends
+// and Browse returns either (Part 3 §7.1, Part 4 §5.9.2), so both ends
 // record it: n gets the reference to o and o the opposite direction to n.
 // Adding a reference both ends already hold (also from the other end, as
 // parent.AddRef(child, rt, true) followed by child.AddRef(parent, rt, false))
@@ -727,7 +727,7 @@ func (n *Node) removeRef(targetID *ua.ExpandedNodeID, refTypeID *ua.NodeID, forw
 
 // removeRefEnd removes the reference of type refTypeID to targetID in the
 // given direction from n only, as the DeleteReferences service does without
-// deleteBidirectional (Part 4 §5.7.5). It reports whether n held it.
+// deleteBidirectional (Part 4 §5.8.5). It reports whether n held it.
 func (n *Node) removeRefEnd(targetID *ua.ExpandedNodeID, refTypeID *ua.NodeID, forward bool) bool {
 	if targetID == nil || targetID.NodeID == nil || refTypeID == nil {
 		return false
@@ -804,7 +804,7 @@ func (n *Node) Access(flag ua.AccessLevelType) bool {
 	return n.access(flag)
 }
 
-// accessStatus is the status of a read or write that needs flag (Part 4 §5.10):
+// accessStatus is the status of a read or write that needs flag (Part 4 §5.11):
 // BadNotReadable or BadNotWritable when AccessLevel rules it out for everyone,
 // BadUserAccessDenied when only UserAccessLevel does.
 func (n *Node) accessStatus(flag ua.AccessLevelType) ua.StatusCode {

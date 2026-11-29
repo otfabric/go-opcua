@@ -330,7 +330,7 @@ func (s *Server) writeTarget(t *ua.FieldTargetDataType, dv *ua.DataValue) ua.Sta
 	cp.UpdateMask()
 	// An Attribute other than the Value is written as by the Write service:
 	// only where the WriteMask allows it, with a value of its DataType
-	// (Part 3 §5.2.7, Part 4 §5.10.4). The Value is governed by AccessLevel,
+	// (Part 3 §5.2.7, Part 4 §5.11.4). The Value is governed by AccessLevel,
 	// which NodeNameSpace.SetAttribute checks.
 	if attr != ua.AttributeIDValue {
 		if st := checkAttributeWrite(ns, t.TargetNodeID, attr, &cp); st != ua.StatusOK {

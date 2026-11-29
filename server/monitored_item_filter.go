@@ -46,7 +46,7 @@ const (
 	maxSamplingIntervalMS = maxPublishingIntervalMS
 )
 
-// reviseSamplingInterval applies Part 4 §5.13.1.2 / §7.21.1 to a requested
+// reviseSamplingInterval applies Part 4 §5.13.1.2 / §7.21 to a requested
 // sampling interval. publishingMS is the publishing interval of the
 // subscription, used when the client asks for the default (a negative value).
 func reviseSamplingInterval(requestedMS, publishingMS float64) float64 {

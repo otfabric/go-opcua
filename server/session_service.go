@@ -26,7 +26,7 @@ const (
 
 // SessionService implements the Session Service Set.
 //
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.6
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.7
 type SessionService struct {
 	srv *Server
 }
@@ -43,7 +43,7 @@ func (s *SessionService) CreateSession(ctx context.Context, sc *uasc.SecureChann
 
 	// A session may only be created over a SecureChannel whose security
 	// policy and mode match one of the endpoints this server exposes
-	// (Part 4 §5.6.2). Without this check a client could simply pick a weaker
+	// (Part 4 §5.7.2). Without this check a client could simply pick a weaker
 	// policy/mode than any the operator enabled.
 	if st := s.checkChannelSecurity(sc); st != ua.StatusOK {
 		s.srv.cfg.logger.Warn("CreateSession rejected: secure channel security not enabled on this server",
@@ -64,7 +64,7 @@ func (s *SessionService) CreateSession(ctx context.Context, sc *uasc.SecureChann
 
 	// New session. The server keeps a bounded number of sessions; closed
 	// and timed-out ones have left the broker and do not count
-	// (Part 4 §5.6.2: Bad_TooManySessions). A full server closes the
+	// (Part 4 §5.7.2: Bad_TooManySessions). A full server closes the
 	// session whose secure channel has been gone longest to make room.
 	sess, reclaimed := s.srv.sb.newSessionWithin(s.srv.cfg.sessionLimit(), s.srv.cb.channelOpen)
 	if sess == nil {
@@ -131,7 +131,7 @@ func (s *SessionService) CreateSession(ctx context.Context, sc *uasc.SecureChann
 	}
 
 	// The endpoints of the URL the client used, as GetEndpoints returns
-	// them for that URL (Part 4 §5.6.2, serverEndpoints).
+	// them for that URL (Part 4 §5.7.2, serverEndpoints).
 	matchingEndpoints := endpointsForURL(s.srv.endpoints, req.EndpointURL)
 
 	hdr := responseHeader(req.RequestHeader.RequestHandle, ua.StatusOK)
@@ -169,7 +169,7 @@ func clientApplicationURI(req *ua.CreateSessionRequest) string {
 }
 
 // ActivateSession implements the OPC UA ActivateSession service.
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.6.3
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.7.3
 func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
 	s.srv.cfg.logger.Debug("handling request", "type", fmt.Sprintf("%T", r))
 
@@ -224,8 +224,8 @@ func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureCha
 
 	// Extract user identity, validate credentials, and resolve roles. The
 	// session takes the identity only once it has been accepted: a rejected
-	// ActivateSession leaves the session as it was (Part 4 §5.6.3).
-	// A null or empty token is an anonymous one (Part 4 §5.6.3). The
+	// ActivateSession leaves the session as it was (Part 4 §5.7.3).
+	// A null or empty token is an anonymous one (Part 4 §5.7.3). The
 	// server accepts only the token types an endpoint of the channel offers.
 	var identity ua.IdentityToken = &ua.AnonymousIdentityToken{}
 	if req.UserIdentityToken != nil && req.UserIdentityToken.Value != nil {
@@ -250,7 +250,7 @@ func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureCha
 			return nil, ua.StatusBadUserAccessDenied
 		}
 		// On secured channels the password arrives encrypted with the server
-		// certificate (Part 4 §7.41). Decrypt it before validation.
+		// certificate (Part 4 §7.40.4). Decrypt it before validation.
 		password, st := s.decryptUserPassword(sc, sess, uname, prevNonce)
 		if st != ua.StatusOK {
 			s.srv.cfg.logger.Warn("ActivateSession username token: cannot decrypt password",
@@ -306,7 +306,7 @@ func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureCha
 		}
 	}
 
-	// Validate X.509 identity token (OPC UA Part 4 §5.6.3.3).
+	// Validate X.509 identity token (OPC UA Part 4 §5.7.3.1, §7.40.5).
 	if x509tok, ok := identity.(*ua.X509IdentityToken); ok {
 		if err := s.validateX509UserToken(ctx, sc, sess, req, x509tok); err != nil {
 			return nil, err
@@ -314,8 +314,9 @@ func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureCha
 	}
 
 	// "the Server shall verify that the Client supplied a UserIdentityToken
-	// that is identical to the token currently associated with the Session"
-	// (Part 4 §5.7.3.1) when the session moves to another channel.
+	// that contains the same ClientUserId as the token currently associated
+	// with the Session" (Part 4 §5.7.3.1) when the session moves to another
+	// channel.
 	if rebind && !sameIdentity(sess.identityToken, identity) {
 		s.srv.cfg.logger.Warn("ActivateSession rejected: new channel with another user identity")
 		return nil, ua.StatusBadIdentityChangeNotSupported
@@ -356,7 +357,7 @@ func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureCha
 
 // validateX509UserToken verifies an X509IdentityToken presented in ActivateSession.
 //
-// Per OPC UA Part 4 §5.6.3.3:
+// Per OPC UA Part 4 §5.7.3.1, §6.1.8 and §7.40.5:
 //  1. The certificate in the token must be parseable.
 //  2. The UserTokenSignature must be a valid signature over (serverCertificate || serverNonce)
 //     using the private key that corresponds to the token certificate. This proves the
@@ -429,9 +430,10 @@ func (s *SessionService) validateX509UserToken(
 				return ua.StatusBadIdentityTokenInvalid
 			}
 
-			// Message is serverCertificate || serverNonce per Part 4 §7.37,
-			// or the channel bound data of Part 4 §6.1.8 if the policies of
-			// the channel and of the token have SecureChannelEnhancements.
+			// The signed data of Part 4 §6.1.8: serverCertificate ||
+			// serverNonce (Table 102), or the channel bound data (Table 101)
+			// if the policies of the channel and of the token have
+			// SecureChannelEnhancements.
 			sigErr := sc.VerifySessionUserTokenSignature(policyURI, tok.CertificateData, s.serverCertificate(sc), sess.serverNonce, sess.clientNonce, req.UserTokenSignature.Signature)
 			if sigErr != nil {
 				s.srv.cfg.logger.Warn("ActivateSession X.509 user token: signature verification failed", "error", sigErr)
@@ -497,7 +499,7 @@ func (s *SessionService) checkChannelSecurity(sc *uasc.SecureChannel) ua.StatusC
 // server certificate's public key using the asymmetric algorithm of the
 // security policy of the token policy, which is that of the SecureChannel
 // unless the token policy names one (see tokenSecurityPolicy), and has the
-// layout (Part 4 §7.41.2.3):
+// layout (Part 4 §7.40.2.2):
 //
 //	UInt32 length | password bytes | serverNonce
 //
@@ -562,7 +564,7 @@ func (s *SessionService) decryptUserPassword(sc *uasc.SecureChannel, sess *sessi
 }
 
 // CloseSession implements the OPC UA CloseSession service.
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.6.4
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.7.4
 func (s *SessionService) CloseSession(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
 	s.srv.cfg.logger.Debug("handling request", "type", fmt.Sprintf("%T", r))
 
@@ -581,7 +583,7 @@ func (s *SessionService) CloseSession(ctx context.Context, sc *uasc.SecureChanne
 	}
 
 	// The Publish requests queued for the session will not be answered by
-	// a subscription any more: answer them now (Part 4 §5.6.4).
+	// a subscription any more: answer them now (Part 4 §5.7.4).
 	if ss := s.srv.SubscriptionService; ss != nil && authToken != nil {
 		ss.releasePublishRequests(s.srv.sb.peek(authToken), ua.StatusBadSessionClosed)
 	}
@@ -591,7 +593,7 @@ func (s *SessionService) CloseSession(ctx context.Context, sc *uasc.SecureChanne
 		return nil, ua.StatusBadSessionIDInvalid
 	}
 
-	// Per Part 4 §5.6.4, if DeleteSubscriptions is true the server should
+	// Per Part 4 §5.7.4, if DeleteSubscriptions is true the server should
 	// delete all subscriptions associated with the session.
 	if req.DeleteSubscriptions {
 		if ss := s.srv.SubscriptionService; ss != nil {
@@ -852,7 +854,7 @@ func (s *SessionService) issueEphemeralKey(sc *uasc.SecureChannel, sess *session
 
 // decryptEccSecret returns the secret of a user identity token that is
 // protected with an ECC security policy: an EccEncryptedSecret (Part 4
-// §7.41.2.3) made for the ephemeral key this server handed out for the
+// §7.40.2.5) made for the ephemeral key this server handed out for the
 // session.
 //
 // The secret must be signed with the application instance key of the client
@@ -895,7 +897,7 @@ func tokenTypeOf(tok ua.IdentityToken) ua.UserTokenType {
 
 // tokenOffered reports whether an endpoint the client can have reached sc
 // through offers a user token policy of type tt: the EndpointDescription
-// says which UserIdentityTokens the server accepts (Part 4 §5.6.3). The
+// says which UserIdentityTokens the server accepts (Part 4 §5.7.3). The
 // endpoints of the channel are those of its security policy and mode, of
 // the opc.https and opcua+uajson transports for a virtual channel and of
 // the others for a real one.

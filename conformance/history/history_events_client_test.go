@@ -20,7 +20,7 @@ import (
 
 // The client's event history helpers (ReadEventHistory, ReadEventHistoryAll,
 // HistoryReleaseContinuationPoints) against the event history of the
-// go-opcua server (Part 4 §5.10.3, Part 11 §6.5.2).
+// go-opcua server (Part 4 §5.11.3, Part 11 §6.5.2).
 
 // recordingHistorian is the built-in historian that records the
 // continuation points its event reads hand out and the ones the server

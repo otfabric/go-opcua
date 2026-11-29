@@ -140,7 +140,7 @@ func (as *NodeNameSpace) addNode(n *Node) *Node {
 }
 
 // DeleteNode removes the node nid and the references it is the source of,
-// also from the targets that hold their inverse direction (Part 4 §5.7.4:
+// also from the targets that hold their inverse direction (Part 4 §5.8.4:
 // deleting a Node deletes its References; AddRef records both ends). The
 // references of which it is the target stay with their source nodes.
 //
@@ -437,7 +437,7 @@ func (as *NodeNameSpace) SetAttribute(id *ua.NodeID, attr ua.AttributeID, val *u
 
 // browseTypeDefinition is the TypeDefinition of a ReferenceDescription to n:
 // the target of its HasTypeDefinition reference if n is an Object or a
-// Variable, the null NodeId otherwise (Part 4 §7.30).
+// Variable, the null NodeId otherwise (Part 4 §7.29).
 func browseTypeDefinition(n *Node) *ua.ExpandedNodeID {
 	if n == nil {
 		return ua.NewTwoByteExpandedNodeID(0)

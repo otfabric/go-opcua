@@ -17,7 +17,7 @@ import (
 
 // MonitoredItemService implements the MonitoredItem Service Set.
 //
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.12
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13
 type MonitoredItemService struct {
 	SubService *SubscriptionService
 	Mu         sync.Mutex
@@ -101,7 +101,7 @@ func (s *MonitoredItemService) removeItemsNeedsLock(items []*MonitoredItem) {
 		return
 	}
 	// The links of a deleted item go with it, and so do the links of other
-	// items to it (Part 4 §5.12.6: deleting an item deletes its links).
+	// items to it (Part 4 §5.13.6: deleting an item deletes its links).
 	for k := range subs {
 		for _, m := range s.Subs[k] {
 			if m == nil || len(m.triggers) == 0 {
@@ -224,7 +224,7 @@ func (s *MonitoredItemService) DrainQueuedNotifications(subID uint32, max uint32
 			return out, true
 		}
 		// The triggering item reported: the items it triggers that are in
-		// Sampling mode report what they queued (Part 4 §5.12.1.6). One in
+		// Sampling mode report what they queued (Part 4 §5.13.1.6). One in
 		// Reporting mode reports by itself, a Disabled one has nothing.
 		for _, id := range sortedIDs(item.triggers) {
 			linked := s.Items[id]
@@ -310,7 +310,7 @@ func (s *MonitoredItemService) beginSamples(n *ua.NodeID) []itemSample {
 		if item == nil || item.isEvent {
 			continue
 		}
-		// Disabled: do not sample or enqueue (Part 4 §5.12.1.3).
+		// Disabled: do not sample or enqueue (Part 4 §5.13.1.3).
 		if item.Mode == ua.MonitoringModeDisabled {
 			continue
 		}
@@ -368,7 +368,7 @@ type MonitoredItem struct {
 	Sub *Subscription
 	Req *ua.MonitoredItemCreateRequest
 
-	// Mode controls sampling and Publish delivery (Part 4 §5.12.1.3):
+	// Mode controls sampling and Publish delivery (Part 4 §5.13.1.3):
 	// Disabled = no enqueue; Sampling = enqueue only; Reporting = enqueue + Publish.
 	Mode ua.MonitoringMode
 
@@ -406,7 +406,7 @@ type MonitoredItem struct {
 	// other item; see monitored_item_aggregate.go.
 	agg *aggregateItem
 	// triggers are the ids of the items this item triggers (SetTriggering,
-	// Part 4 §5.12.1.6): when this item's notifications are reported, the
+	// Part 4 §5.13.1.6): when this item's notifications are reported, the
 	// queued notifications of those in Sampling mode are reported with them.
 	triggers map[uint32]struct{}
 	// semanticsPending: the next data change Notification carries the
@@ -416,7 +416,7 @@ type MonitoredItem struct {
 }
 
 // CreateMonitoredItems implements the OPC UA CreateMonitoredItems service.
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.12.2
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.2
 func (s *MonitoredItemService) CreateMonitoredItems(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
 	s.SubService.srv.cfg.logger.Debug("handling request", "type", fmt.Sprintf("%T", r))
 
@@ -435,7 +435,7 @@ func (s *MonitoredItemService) CreateMonitoredItems(ctx context.Context, sc *uas
 	})
 	resp, initial, err := s.createItems(req, cfgs, checks)
 	outside(ctx, func(context.Context) {
-		// A data item reports its current value first (Part 4 §5.13.1.1); an
+		// A data item reports its current value first (Part 4 §7.25.2); an
 		// aggregate item keeps it as its first raw value. Only the new items
 		// are sampled: their siblings have nothing new to report.
 		for _, p := range initial {
@@ -458,7 +458,7 @@ func (s *MonitoredItemService) checkItemsToCreate(ctx context.Context, sc *uasc.
 			continue // createItems refuses the item
 		}
 		// Validate the node exists. Reject unknown nodes individually so a
-		// single bad node id does not fail the whole batch (Part 4 §5.12.2).
+		// single bad node id does not fail the whole batch (Part 4 §5.13.2).
 		if !s.nodeExists(it.ItemToMonitor.NodeID) {
 			checks[i] = ua.StatusBadNodeIDUnknown
 			continue
@@ -486,7 +486,7 @@ func (s *MonitoredItemService) createItems(req *ua.CreateMonitoredItemsRequest, 
 	sub, ok := s.SubService.Subs[subID]
 	s.SubService.Mu.Unlock()
 	if !ok {
-		// Part 4 §5.12.2.3: an unknown subscription is a service-level
+		// Part 4 §5.13.2.3: an unknown subscription is a service-level
 		// BadSubscriptionIdInvalid, not an internal error.
 		return nil, nil, ua.StatusBadSubscriptionIDInvalid
 	}
@@ -533,7 +533,7 @@ func (s *MonitoredItemService) createItems(req *ua.CreateMonitoredItemsRequest, 
 	for i := range req.ItemsToCreate {
 		itemreq := req.ItemsToCreate[i]
 		if counts.full(s.SubService.srv.cfg) {
-			// Part 4 §5.12.2: Bad_TooManyMonitoredItems.
+			// Part 4 §5.13.2: Bad_TooManyMonitoredItems.
 			res[i] = &ua.MonitoredItemCreateResult{
 				StatusCode:   ua.StatusBadTooManyMonitoredItems,
 				FilterResult: ua.NewExtensionObject(nil),
@@ -698,7 +698,7 @@ func (s *MonitoredItemService) createItems(req *ua.CreateMonitoredItemsRequest, 
 }
 
 // ModifyMonitoredItems implements the OPC UA ModifyMonitoredItems service.
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.12.3
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.3
 func (s *MonitoredItemService) ModifyMonitoredItems(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
 	s.SubService.srv.cfg.logger.Debug("handling request", "type", fmt.Sprintf("%T", r))
 
@@ -839,7 +839,7 @@ func (s *MonitoredItemService) ModifyMonitoredItems(ctx context.Context, sc *uas
 }
 
 // SetMonitoringMode implements the OPC UA SetMonitoringMode service.
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.12.4
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.4
 func (s *MonitoredItemService) SetMonitoringMode(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
 	s.SubService.srv.cfg.logger.Debug("handling request", "type", fmt.Sprintf("%T", r))
 
@@ -920,7 +920,7 @@ func (s *MonitoredItemService) SetMonitoringMode(ctx context.Context, sc *uasc.S
 }
 
 // SetTriggering implements the OPC UA SetTriggering service.
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.12.5
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.5
 func (s *MonitoredItemService) SetTriggering(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
 	s.SubService.srv.cfg.logger.Debug("handling request", "type", fmt.Sprintf("%T", r))
 
@@ -946,7 +946,7 @@ func (s *MonitoredItemService) SetTriggering(ctx context.Context, sc *uasc.Secur
 			ResponseHeader: responseHeader(req.RequestHeader.RequestHandle, ua.StatusBadSessionIDInvalid),
 		}, nil
 	}
-	// Part 4 §5.12.5.4: nothing to add or remove is Bad_NothingToDo.
+	// Part 4 §5.13.5.3: nothing to add or remove is Bad_NothingToDo.
 	if len(req.LinksToAdd) == 0 && len(req.LinksToRemove) == 0 {
 		return &ua.SetTriggeringResponse{
 			ResponseHeader: responseHeader(req.RequestHeader.RequestHandle, ua.StatusBadNothingToDo),
@@ -959,8 +959,8 @@ func (s *MonitoredItemService) SetTriggering(ctx context.Context, sc *uasc.Secur
 		}, nil
 	}
 
-	// A linked item must be one of the same subscription (Part 4 §5.13.5.2:
-	// Bad_MonitoredItemIdInvalid otherwise). "The list of linksToRemove is
+	// A linked item must be one of the same subscription (Part 4 §5.13.5.1;
+	// Bad_MonitoredItemIdInvalid otherwise, §5.13.5.4). "The list of linksToRemove is
 	// processed before the linksToAdd" (§5.13.5.2, Table 72), so a link
 	// named in both lists exists afterwards. Each list of results has "the
 	// size and order" of its own list in the request.
@@ -1008,7 +1008,7 @@ func (s *MonitoredItemService) SetTriggering(ctx context.Context, sc *uasc.Secur
 }
 
 // DeleteMonitoredItems implements the OPC UA DeleteMonitoredItems service.
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.12.6
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.6
 func (s *MonitoredItemService) DeleteMonitoredItems(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
 	s.SubService.srv.cfg.logger.Debug("handling request", "type", fmt.Sprintf("%T", r))
 

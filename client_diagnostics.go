@@ -12,7 +12,7 @@ import (
 )
 
 // ReturnDiagnostics sets the ReturnDiagnostics mask of the RequestHeader of
-// every request the client sends (Part 4 §7.33), e.g.
+// every request the client sends (Part 4 §7.32), e.g.
 // ua.ReturnDiagnosticsAll. A request that sets a mask of its own keeps it.
 //
 // The server then returns DiagnosticInfos: the operation diagnostics are in

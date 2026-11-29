@@ -644,7 +644,7 @@ func TestChurnWithReaders(t *testing.T) {
 	// renews every 80 ms, but on a starved runner (race detector, other
 	// test processes) a renewal can come later than the registration
 	// timeout. The discovery server then rightly removes the registration
-	// (Part 4 §5.4.5) and the next renewal brings the server back, with a
+	// (Part 4 §5.5.5) and the next renewal brings the server back, with a
 	// new ServerOnNetwork record. Every answer is still checked against
 	// the model (checkServers, checkRecords, the record ids).
 	var got table
