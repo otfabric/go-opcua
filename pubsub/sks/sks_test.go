@@ -452,8 +452,17 @@ func TestKeySourceRefreshOnUnknownToken(t *testing.T) {
 	require.Equal(t, int32(2), fetches.Load(), "one fetch per MinRetry")
 	require.True(t, src.ahead(cur+1))
 	require.False(t, src.ahead(0))
+	// After InvalidateKeys (Part 14 §8.4.2) a peer is one key beyond all the
+	// future keys the source holds.
+	require.NoError(t, src.Ring().SetKeys(security.PolicyURIAes128CTR, cur, [][]byte{key52(), key52(), key52(), key52(), key52(), key52(),
+		key52(), key52(), key52(), key52(), key52()}, time.Hour, time.Hour))
+	require.True(t, src.ahead(cur+11))
+	require.False(t, src.ahead(cur+10), "held")
+	require.False(t, src.ahead(cur+10+missWindow+1))
 	require.False(t, (&KeySource{ring: security.NewKeyRing("x", security.Aes128CTR())}).ahead(1), "empty ring")
 }
+
+func key52() []byte { return make([]byte, 52) }
 
 // TestInstallCountsFromTheResponse: TimeToNextKey counts from the SKS's
 // response, so the time between the response and the install (closing the

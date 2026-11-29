@@ -104,7 +104,8 @@ UpdateCertificate, CreateSelfSignedCertificate, DeleteCertificate,
 GetCertificates, ApplyChanges, CreateSigningRequest, CancelChanges,
 GetRejectedList, ResetToServerDefaults) for push certificate management
 (`server/push_methods.go`) and the `gds` push client;
-SecurityGroupFolderType (OPC 10000-14 §8.5: AddSecurityGroup,
+SecurityGroupType (OPC 10000-14 §8.4: InvalidateKeys, ForceKeyRotation)
+and SecurityGroupFolderType (§8.5: AddSecurityGroup,
 RemoveSecurityGroup, AddSecurityGroupFolder, RemoveSecurityGroupFolder)
 for the SKS and the `uafx/fxcm` RemoteSKS; PublishSubscribeType (§9.1.3:
 SetSecurityKeys, AddConnection, RemoveConnection), whose SetSecurityKeys
@@ -342,11 +343,13 @@ AutomationComponents. Not done: the push model and PubSubKeyPushTargets of a
 set; no ledger row (no peer of opcua-interop implements UAFX). The push model
 of the SKS itself is done (OPC 10000-14 §8.6, §8.7): `security.KeyPusher`,
 `sks.PushDialer` and the KeyPushTargets of the address space
-(`server.SKSKeyPusher`). Not done: InvalidateKeys and ForceKeyRotation
-(§8.4.2, §8.4.3, Optional), which push too; PubSubKeyPushTargets of a
+(`server.SKSKeyPusher`), InvalidateKeys and ForceKeyRotation (§8.4.2,
+§8.4.3), which push too, the SecurityGroupFolder Methods (§8.5.4, §8.5.5),
+and the check of the target that the caller is the SKS of its
+SecurityKeyServices (§9.1.3.3). Not done: PubSubKeyPushTargets of a
 PubSubConfiguration file (§8.6.2, CloseAndUpdate); push targets that survive
-a restart; the check of the target that the caller is the SKS of its
-SecurityKeyServices (§9.1.3.3); no ledger row. The
+a restart; the Force key reset bit of a Publisher (§7.2.4.4.2);
+SupportedSecurityPolicyUris (§8.5.1); no ledger row. The
 AutomationComponentLog and the ConnectionManagerLog (Part 81 §6.2.2, §6.7.2;
 OPC 10000-26 §5): `fxserver.ConnectionOptions.Log` and
 `fxserver.ConnectionManagerOptions.Log` add the LogObjects with GetRecords,

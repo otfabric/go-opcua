@@ -12,7 +12,7 @@ import (
 // Operation is a Security Key Service operation subject to authorization.
 type Operation int
 
-// Operations of the Security Key Service (Part 14 §8.3, §8.4).
+// Operations of the Security Key Service (Part 14 §8.3 to §8.7).
 const (
 	// OpGetSecurityKeys reads the keys of a SecurityGroup.
 	OpGetSecurityKeys Operation = iota + 1
@@ -34,6 +34,14 @@ const (
 	// to that Server.
 	OpConnectSecurityGroup
 	OpDisconnectSecurityGroup
+	// OpConfigureSecurityGroupFolders adds or removes a SecurityGroupFolder
+	// (Part 14 §8.5.4, §8.5.5); it names no SecurityGroup. Removing a folder
+	// needs OpRemoveSecurityGroup for every SecurityGroup in it as well.
+	OpConfigureSecurityGroupFolders
+	// OpInvalidateKeys and OpForceKeyRotation replace the keys of a
+	// SecurityGroup and rotate them early (Part 14 §8.4.2, §8.4.3).
+	OpInvalidateKeys
+	OpForceKeyRotation
 )
 
 func (o Operation) String() string {
@@ -54,13 +62,26 @@ func (o Operation) String() string {
 		return "ConnectSecurityGroup"
 	case OpDisconnectSecurityGroup:
 		return "DisconnectSecurityGroup"
+	case OpConfigureSecurityGroupFolders:
+		return "ConfigureSecurityGroupFolders"
+	case OpInvalidateKeys:
+		return "InvalidateKeys"
+	case OpForceKeyRotation:
+		return "ForceKeyRotation"
 	}
 	return "Operation(?)"
 }
 
-// signed reports whether a signed channel is enough for the operation.
+// signed reports whether a signed channel is enough for the operation: those
+// on the configuration of the SKS, which carry no keys.
 func (o Operation) signed() bool {
-	return o == OpConfigurePushTargets || o == OpConnectSecurityGroup || o == OpDisconnectSecurityGroup
+	switch o {
+	case OpAddSecurityGroup, OpRemoveSecurityGroup, OpConfigureSecurityGroupFolders, OpInvalidateKeys, OpForceKeyRotation,
+		OpConfigurePushTargets, OpConnectSecurityGroup, OpDisconnectSecurityGroup:
+		return true
+	case OpGetSecurityKeys, OpSetSecurityKeys, OpGetSecurityGroup:
+	}
+	return false
 }
 
 // Caller describes the session that calls a Security Key Service method.
@@ -142,11 +163,12 @@ func RequireRoles(roles ...*ua.NodeID) Authorizer {
 }
 
 // Authorize checks a call to a Security Key Service method: the secure
-// channel must use SignAndEncrypt (Part 14 §8.3.2, §8.4: the keys must only
-// travel encrypted; Bad_SecurityModeInsufficient otherwise), then the
+// channel must use SignAndEncrypt (Part 14 §8.3.2, §9.1.3.3: the keys must
+// only travel encrypted; Bad_SecurityModeInsufficient otherwise), then the
 // Authorizer (DefaultAuthorizer if nil) decides (Bad_UserAccessDenied). The
-// operations on push targets carry no keys and need "at least a signed
-// communication channel" (§8.6.3 to §8.6.5, §8.7.2, §8.7.3): Sign or
+// operations on SecurityGroups, their folders and push targets carry no keys
+// and need "at least a signed communication channel" (§8.4.2, §8.4.3,
+// §8.5.2, §8.5.3, §8.6.3 to §8.6.5, §8.7.2, §8.7.3): Sign or
 // SignAndEncrypt.
 func Authorize(ctx context.Context, a Authorizer, c *Caller, op Operation, securityGroupID string) error {
 	if c == nil || c.SecurityMode != ua.MessageSecurityModeSignAndEncrypt &&

@@ -60,8 +60,8 @@ type Config struct {
 // NewKeySource and then in the background: right after the key change that
 // leaves the source with at most one future key, so that whenever the SKS
 // hands out future keys a fetch has two key lifetimes to complete before
-// the source runs out of keys. A received message with a token just ahead
-// of the current one that the source does not hold (the peer fetched
+// the source runs out of keys. A received message with a token just after
+// the last one the source holds (the peer fetched
 // first) triggers a fetch too, at most once per MinRetry. Failed fetches
 // are retried with exponential backoff. Close stops it.
 //
@@ -85,9 +85,11 @@ type KeySource struct {
 	lastMissRef time.Time // last Refresh triggered by an unknown token
 }
 
-// missWindow is how far ahead of the current token an unknown token may be
-// to trigger a fetch: a peer that fetched first is a few keys ahead at
-// most, anything further is not worth asking the SKS about.
+// missWindow is how far after the last token held an unknown token may be
+// to trigger a fetch: a peer that fetched first, also one that did so after
+// the SKS invalidated all keys up to the last future one (Part 14 §8.4.2),
+// is a few keys ahead at most, anything further is not worth asking the SKS
+// about.
 const missWindow = 8
 
 var _ security.KeySource = (*KeySource)(nil)
@@ -158,15 +160,16 @@ func (s *KeySource) KeysForToken(tokenID uint32) (*security.Keys, error) {
 }
 
 // ahead reports whether tokenID is one of the missWindow tokens after the
-// current one (token ids wrap around from 0xFFFFFFFF to 1).
+// last one held (token ids wrap around from 0xFFFFFFFF to 1).
 func (s *KeySource) ahead(tokenID uint32) bool {
-	cur := s.ring.CurrentTokenID()
-	if cur == 0 || tokenID == 0 {
+	held := s.ring.TokenIDs()
+	if len(held) == 0 || tokenID == 0 {
 		return false
 	}
+	last := held[len(held)-1]
 	for range missWindow {
-		cur = security.NextTokenID(cur)
-		if cur == tokenID {
+		last = security.NextTokenID(last)
+		if last == tokenID {
 			return true
 		}
 	}

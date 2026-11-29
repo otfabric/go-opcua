@@ -305,7 +305,7 @@ This creates a server with:
 | `WithAuditing(enabled)`, `WithAlarmClock(clock)` | Audit events of the condition methods and of the GDS; the clock of the alarm timers ([Alarms and Conditions](#alarms-and-conditions)) |
 | `WithPushManagement(pm)` | ServerConfiguration push model ([Certificate Management](#certificate-management-push-model)) |
 | `WithPubSub(cfg, opts...)` | PubSub runtime with the PublishSubscribe information model ([PubSub](pubsub.md)) |
-| `Server.EnableSecurityKeyService(ks, opts...)`, `Server.EnableSecurityKeyPush(rings, opts...)` | Security Key Service of SecurityGroups, with `SKSKeyPusher(p)` its push targets too; target of pushed keys ([PubSub security](pubsub.md#security)) |
+| `Server.EnableSecurityKeyService(ks, opts...)`, `Server.EnableSecurityKeyPush(rings, opts...)` | Security Key Service of SecurityGroups and their folders, with `SKSKeyPusher(p)` its push targets too; target of the keys an SKS of the SecurityKeyServices pushes, those of the PubSub runtime of the server or of `SKSConfiguration(f)` ([PubSub security](pubsub.md#security)) |
 | `WithPubSubStore(st)` | Persist the PubSub configuration ([PubSub configuration persistence](#pubsub-configuration-persistence)) |
 
 The full list is in [API.md](../API.md#server-configuration-options).
@@ -846,10 +846,10 @@ The contracts are those of FileType and FileDirectoryType, of
 RoleSetType and RoleType (OPC 10000-18), of ServerType (OPC 10000-5 §9),
 of TrustListType and ServerConfigurationType (OPC 10000-12 §7.8.2,
 §7.10), and of PubSubConfigurationType, PubSubKeyServiceType,
-SecurityGroupFolderType, PubSubKeyPushTargetType,
+SecurityGroupType, SecurityGroupFolderType, PubSubKeyPushTargetType,
 PubSubKeyPushTargetFolderType, PublishSubscribeType, DataSetFolderType,
 PubSubConnectionType, WriterGroupType, ReaderGroupType, PubSubStatusType
-and PubSubDiagnosticsType (OPC 10000-14 §9.1.3.7, §8.3, §8.5, §8.6, §8.7,
+and PubSubDiagnosticsType (OPC 10000-14 §9.1.3.7, §8.3 to §8.7,
 §9.1.3, §9.1.4.5, §9.1.5, §9.1.6, §9.1.10, §9.1.11), and of ConditionType,
 DialogConditionType, AcknowledgeableConditionType, AlarmConditionType,
 ShelvedStateMachineType and AlarmMetricsType (OPC 10000-9 §5.5, §5.6, §5.7,

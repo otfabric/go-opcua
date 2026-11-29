@@ -317,3 +317,145 @@ func TestAuthorize(t *testing.T) {
 	require.Equal(t, []string{"GetSecurityKeys:g", "SetSecurityKeys:g", "AddSecurityGroup:g", "RemoveSecurityGroup:g", "GetSecurityGroup:g"}, seen)
 	require.Equal(t, "Operation(?)", Operation(0).String())
 }
+
+// keysOf returns the keys of all tokens a group holds, from the oldest.
+func keysOf(t *testing.T, ks *KeyService, id string) (first uint32, keys [][]byte) {
+	t.Helper()
+	r, err := ks.GetSecurityKeys(id, 0xFFFFFFF0, 0xFFFFFFFF) // an unknown token
+	require.NoError(t, err)
+	return r.FirstTokenID, r.Keys
+}
+
+// TestInvalidateKeys: OPC 10000-14 §8.4.2: "The new current SecurityTokenId
+// shall be incremented beyond the SecurityTokenId of the last invalidated
+// future key", and no key of before is handed out any more.
+func TestInvalidateKeys(t *testing.T) {
+	clk := newFakeClock()
+	ks := newService(t, clk, group("sg", 3, 2), group("none", 0, 0))
+	src, err := ks.KeySource("sg")
+	require.NoError(t, err)
+	clk.Advance(2*time.Second + 400*time.Millisecond)
+	first, old := keysOf(t, ks, "sg")
+	require.Equal(t, uint32(1), first)
+	require.Len(t, old, 6, "tokens 1 to 6")
+
+	require.NoError(t, ks.InvalidateKeys("sg"))
+	r, err := ks.GetSecurityKeys("sg", 0, 10)
+	require.NoError(t, err)
+	require.Equal(t, uint32(7), r.FirstTokenID)
+	require.Len(t, r.Keys, 4)
+	require.Equal(t, time.Second, r.TimeToNextKey, "the KeyLifetime of the new key starts")
+	first, now := keysOf(t, ks, "sg")
+	require.Equal(t, uint32(7), first, "the past keys are gone")
+	for _, k := range now {
+		require.NotContains(t, old, k)
+	}
+	k, err := src.CurrentKeys()
+	require.NoError(t, err)
+	require.Equal(t, uint32(7), k.TokenID)
+	_, err = src.KeysForToken(3)
+	require.ErrorIs(t, err, ErrNoKeys)
+	clk.Advance(time.Second)
+	cur, err := ks.CurrentTokenID("sg")
+	require.NoError(t, err)
+	require.Equal(t, uint32(8), cur, "it rotates on")
+
+	// A rotation that is due comes first: token 2 was handed out.
+	require.NoError(t, ks.InvalidateKeys("none"))
+	cur, err = ks.CurrentTokenID("none")
+	require.NoError(t, err)
+	require.Equal(t, uint32(5), cur, "4 after three lifetimes")
+	require.ErrorIs(t, ks.InvalidateKeys("nope"), ua.StatusBadNotFound)
+}
+
+// TestForceKeyRotation: OPC 10000-14 §8.4.3: "a key update prior to
+// expiration of KeyLifetime ... The future keys of this SecurityGroup remain
+// valid".
+func TestForceKeyRotation(t *testing.T) {
+	clk := newFakeClock()
+	ks := newService(t, clk, group("sg", 2, 1), group("none", 0, 0))
+	clk.Advance(400 * time.Millisecond)
+	_, old := keysOf(t, ks, "sg")
+	require.NoError(t, ks.ForceKeyRotation("sg"))
+	r, err := ks.GetSecurityKeys("sg", 0, 2)
+	require.NoError(t, err)
+	require.Equal(t, uint32(2), r.FirstTokenID)
+	require.Equal(t, old[1:], r.Keys[:2])
+	require.Len(t, r.Keys, 3, "a new future key")
+	require.Equal(t, time.Second, r.TimeToNextKey)
+	first, _ := keysOf(t, ks, "sg")
+	require.Equal(t, uint32(1), first, "the key before is a past key")
+	require.NoError(t, ks.ForceKeyRotation("sg"))
+	first, _ = keysOf(t, ks, "sg")
+	require.Equal(t, uint32(2), first, "MaxPastKeyCount")
+
+	// A KeyRing that has the future keys goes on with them.
+	p := Aes128CTR()
+	ring := NewKeyRing("sg", p, WithClock(clk.Now))
+	push := func() {
+		r, err := ks.GetSecurityKeys("sg", 0, 1)
+		require.NoError(t, err)
+		require.NoError(t, ring.SetKeys(p.URI(), r.FirstTokenID, r.Keys, r.TimeToNextKey, r.KeyLifetime))
+	}
+	push()
+	require.Equal(t, []uint32{3, 4}, ring.TokenIDs())
+	require.NoError(t, ks.ForceKeyRotation("sg"))
+	push()
+	require.Equal(t, []uint32{3, 4, 5}, ring.TokenIDs())
+	require.Equal(t, uint32(4), ring.CurrentTokenID())
+	require.NoError(t, ks.InvalidateKeys("sg"))
+	push()
+	require.Equal(t, []uint32{7, 8}, ring.TokenIDs(), "the keys before are discarded")
+
+	// Without a future key the next one is new.
+	require.NoError(t, ks.ForceKeyRotation("none"))
+	cur, err := ks.CurrentTokenID("none")
+	require.NoError(t, err)
+	require.Equal(t, uint32(2), cur)
+	require.ErrorIs(t, ks.ForceKeyRotation("nope"), ua.StatusBadNotFound)
+}
+
+// TestRekeyRandomFailure: without random keys a group keeps those it has.
+func TestRekeyRandomFailure(t *testing.T) {
+	clk := newFakeClock()
+	fr := &flakyReader{}
+	ks := NewKeyService(WithClock(clk.Now), WithRandom(fr))
+	require.NoError(t, ks.AddSecurityGroup(group("sg", 1, 1)))
+	told := 0
+	cancel := ks.onRekey(func(string) { told++ })
+	require.NoError(t, ks.ForceKeyRotation("sg"))
+	require.Equal(t, 1, told)
+	fr.fail = true
+	for _, f := range []func(string) error{ks.InvalidateKeys, ks.ForceKeyRotation} {
+		require.ErrorIs(t, f("sg"), ua.StatusBadInternalError)
+	}
+	cur, err := ks.CurrentTokenID("sg")
+	require.NoError(t, err)
+	require.Equal(t, uint32(2), cur)
+	clk.Advance(time.Second) // the rotation that is due fails
+	require.ErrorIs(t, ks.InvalidateKeys("sg"), ua.StatusBadInternalError)
+	require.Equal(t, 1, told)
+	fr.fail = false
+	cancel()
+	require.NoError(t, ks.InvalidateKeys("sg"))
+	require.Equal(t, 1, told)
+}
+
+// TestAuthorize_Configuration: the operations on SecurityGroups and their
+// folders need "at least a signed communication channel" (OPC 10000-14
+// §8.4.2, §8.4.3, §8.5.2, §8.5.3).
+func TestAuthorize_Configuration(t *testing.T) {
+	ctx := context.Background()
+	for op, name := range map[Operation]string{
+		OpAddSecurityGroup: "AddSecurityGroup", OpRemoveSecurityGroup: "RemoveSecurityGroup",
+		OpConfigureSecurityGroupFolders: "ConfigureSecurityGroupFolders",
+		OpInvalidateKeys:                "InvalidateKeys", OpForceKeyRotation: "ForceKeyRotation",
+	} {
+		require.Equal(t, name, op.String())
+		require.NoError(t, Authorize(ctx, AllowAll, &Caller{SecurityMode: ua.MessageSecurityModeSign}, op, "sg"))
+		require.ErrorIs(t, Authorize(ctx, AllowAll, &Caller{SecurityMode: ua.MessageSecurityModeNone}, op, "sg"), ua.StatusBadSecurityModeInsufficient)
+	}
+	for _, op := range []Operation{OpGetSecurityKeys, OpSetSecurityKeys, OpGetSecurityGroup} {
+		require.ErrorIs(t, Authorize(ctx, AllowAll, &Caller{SecurityMode: ua.MessageSecurityModeSign}, op, "sg"), ua.StatusBadSecurityModeInsufficient)
+	}
+}

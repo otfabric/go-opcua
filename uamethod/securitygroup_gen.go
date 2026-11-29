@@ -10,6 +10,48 @@ import (
 	"github.com/otfabric/go-opcua/ua"
 )
 
+// SecurityGroupTypeInvalidateKeys is the contract of the Method InvalidateKeys
+// of SecurityGroupType (OPC 10000-14 §8.4.2).
+var SecurityGroupTypeInvalidateKeys = &Method{
+	Name: "InvalidateKeys", ObjectType: "SecurityGroupType", Namespace: "",
+	ID: 25624, ObjectTypeID: 15471,
+	Clause: "OPC 10000-14 §8.4.2", Mandatory: false,
+}
+
+// CallSecurityGroupTypeInvalidateKeys calls InvalidateKeys of the Object obj.
+// method is the NodeId of the Method: that of the Method of obj, or nil for
+// the declaration (SecurityGroupTypeInvalidateKeys.NodeID(0)), which the
+// server maps to the Method of obj. A Bad result is a *CallError; outputs that
+// do not match the declaration are an *ArgumentError.
+func CallSecurityGroupTypeInvalidateKeys(ctx context.Context, c Caller, obj, method *ua.NodeID) error {
+	args, err := SecurityGroupTypeInvalidateKeys.Call(ctx, c, obj, method, nil)
+	if err != nil {
+		return err
+	}
+	return SecurityGroupTypeInvalidateKeys.count(true, args)
+}
+
+// SecurityGroupTypeForceKeyRotation is the contract of the Method
+// ForceKeyRotation of SecurityGroupType (OPC 10000-14 §8.4.3).
+var SecurityGroupTypeForceKeyRotation = &Method{
+	Name: "ForceKeyRotation", ObjectType: "SecurityGroupType", Namespace: "",
+	ID: 25625, ObjectTypeID: 15471,
+	Clause: "OPC 10000-14 §8.4.3", Mandatory: false,
+}
+
+// CallSecurityGroupTypeForceKeyRotation calls ForceKeyRotation of the Object
+// obj. method is the NodeId of the Method: that of the Method of obj, or nil
+// for the declaration (SecurityGroupTypeForceKeyRotation.NodeID(0)), which the
+// server maps to the Method of obj. A Bad result is a *CallError; outputs that
+// do not match the declaration are an *ArgumentError.
+func CallSecurityGroupTypeForceKeyRotation(ctx context.Context, c Caller, obj, method *ua.NodeID) error {
+	args, err := SecurityGroupTypeForceKeyRotation.Call(ctx, c, obj, method, nil)
+	if err != nil {
+		return err
+	}
+	return SecurityGroupTypeForceKeyRotation.count(true, args)
+}
+
 // SecurityGroupFolderTypeAddSecurityGroup is the contract of the Method
 // AddSecurityGroup of SecurityGroupFolderType (OPC 10000-14 §8.5.2).
 var SecurityGroupFolderTypeAddSecurityGroup = &Method{

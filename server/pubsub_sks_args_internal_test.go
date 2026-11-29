@@ -24,15 +24,23 @@ func TestSKSHandlersUnpack(t *testing.T) {
 	wrong := []*ua.Variant{ua.MustVariant(int32(1))}
 	for name, call := range map[string]func([]*ua.Variant) ua.StatusCode{
 		"AddSecurityGroup": func(a []*ua.Variant) ua.StatusCode {
-			_, st := h.addSecurityGroup(ctx, nil, a)
+			_, st := h.addSecurityGroup(ctx, nil, nil, a)
 			return st
 		},
 		"RemoveSecurityGroup": func(a []*ua.Variant) ua.StatusCode {
-			_, st := h.removeSecurityGroup(ctx, a)
+			_, st := h.removeSecurityGroup(ctx, nil, nil, a)
+			return st
+		},
+		"GetSecurityKeys": func(a []*ua.Variant) ua.StatusCode {
+			_, st := h.getSecurityKeys(ctx, nil, nil, a)
+			return st
+		},
+		"GetSecurityGroup": func(a []*ua.Variant) ua.StatusCode {
+			_, st := h.getSecurityGroup(ctx, nil, nil, a)
 			return st
 		},
 		"SetSecurityKeys": func(a []*ua.Variant) ua.StatusCode {
-			_, st := setSecurityKeys(ctx, nil, nil, a)
+			_, st := setSecurityKeys(ctx, nil, &sksOptions{}, a)
 			return st
 		},
 	} {
@@ -49,12 +57,14 @@ func TestSKSHandlersUnpack(t *testing.T) {
 }
 
 // argCount is the number of InputArguments of the SKS Methods (OPC
-// 10000-14 §8.5.2, §8.5.3, §9.1.3.3).
+// 10000-14 §8.3.2, §8.3.3, §8.5.2, §8.5.3, §9.1.3.3).
 func argCount(name string) int {
 	switch name {
 	case "AddSecurityGroup":
 		return 5
-	case "RemoveSecurityGroup":
+	case "GetSecurityKeys":
+		return 3
+	case "RemoveSecurityGroup", "GetSecurityGroup":
 		return 1
 	default:
 		return 7

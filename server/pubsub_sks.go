@@ -23,11 +23,6 @@ import (
 // created in unless SKSNamespace selects another one.
 const DefaultSKSNamespaceURI = "urn:otfabric:go-opcua:pubsub:sks"
 
-// accessRestrictionEncryptionRequired is the AccessRestrictions of the
-// Security Key Service methods: they must be called over an encrypted
-// channel (Part 14 §8.3, §8.4).
-const accessRestrictionEncryptionRequired = uint16(ua.AccessRestrictionTypeEncryptionRequired)
-
 // SKSOption configures EnableSecurityKeyService and EnableSecurityKeyPush.
 type SKSOption func(*sksOptions)
 
@@ -35,6 +30,7 @@ type sksOptions struct {
 	ns         *NodeNameSpace
 	authorizer pubsubsec.Authorizer
 	pusher     *pubsubsec.KeyPusher
+	config     func() *ua.PubSubConfigurationDataType
 }
 
 // SKSNamespace selects the namespace the SecurityGroup and
@@ -56,6 +52,15 @@ func SKSAuthorizer(a pubsubsec.Authorizer) SKSOption {
 // §8.7. p is a KeyPusher of the same KeyService. The application closes it.
 func SKSKeyPusher(p *pubsubsec.KeyPusher) SKSOption {
 	return func(o *sksOptions) { o.pusher = p }
+}
+
+// SKSConfiguration sets the PubSub configuration EnableSecurityKeyPush
+// compares the caller of SetSecurityKeys with, for rings of a PubSub runtime
+// that is not the one of the server: config is called at every call,
+// (*pubsub.PubSub).Configuration of that runtime for example. The default
+// is the runtime of the server ([WithPubSub]).
+func SKSConfiguration(config func() *ua.PubSubConfigurationDataType) SKSOption {
+	return func(o *sksOptions) { o.config = config }
 }
 
 // SecurityKeyService is a KeyService published in the address space of a
@@ -90,19 +95,31 @@ type SecurityKeyService struct {
 //     SecurityGroupId String, SecurityGroupNodeId NodeId.
 //   - SecurityGroups.RemoveSecurityGroup (i=15447, and i=15464 on every
 //     SecurityGroupFolder): in SecurityGroupNodeId NodeId.
+//   - AddSecurityGroupFolder (i=25312) and RemoveSecurityGroupFolder
+//     (i=25315) of SecurityGroups and every SecurityGroupFolder: in Name
+//     String, out SecurityGroupFolderNodeId NodeId; in
+//     SecurityGroupFolderNodeId NodeId. Removing a folder removes the
+//     SecurityGroups and folders in it.
+//   - InvalidateKeys (i=25624) and ForceKeyRotation (i=25625) of every
+//     SecurityGroup, without arguments: KeyService.InvalidateKeys and
+//     KeyService.ForceKeyRotation.
 //
 // Every SecurityGroup of ks gets a SecurityGroupType node below
 // PublishSubscribe.SecurityGroups (or the SecurityGroupFolder of its
 // SecurityGroupFolder path) with the properties SecurityGroupId,
 // KeyLifetime, SecurityPolicyUri, MaxFutureKeyCount and MaxPastKeyCount;
-// nodes follow groups added or removed later through ks.
+// nodes follow groups added or removed later through ks. A folder stays
+// when the last SecurityGroup in it is removed.
 //
 // AddSecurityGroup refuses a MaxPastKeyCount + MaxFutureKeyCount above
 // 65534 with Bad_InvalidArgument (see pubsubsec.SecurityGroupConfig).
 //
-// The methods only run over a SignAndEncrypt secure channel
-// (Bad_SecurityModeInsufficient) and for callers the Authorizer of ks
-// allows (Bad_UserAccessDenied). Call it once, before Start.
+// GetSecurityKeys and GetSecurityGroup only run over a SignAndEncrypt secure
+// channel, the other methods, which carry no keys, over a Sign channel too
+// ("at least a signed communication channel", §8.4.2, §8.4.3, §8.5.2,
+// §8.5.3; Bad_SecurityModeInsufficient); all of them only for callers the
+// Authorizer of ks allows (Bad_UserAccessDenied). Call it once, before
+// Start.
 //
 // With the option [SKSKeyPusher] it implements the push model too: the
 // Methods AddPushTarget, RemovePushTarget, AddPushTargetFolder and
@@ -110,9 +127,8 @@ type SecurityKeyService struct {
 // every folder below it, and a PubSubKeyPushTargetType node per push target
 // with its Properties, ConnectSecurityGroups, DisconnectSecurityGroups and
 // TriggerKeyUpdate, and a HasPushedSecurityGroup reference to every
-// SecurityGroup connected to it. These Methods carry no keys and also run
-// over a Sign channel ("at least a signed communication channel", §8.6.3 to
-// §8.7.3).
+// SecurityGroup connected to it. These Methods also run over a Sign channel
+// (§8.6.3 to §8.7.3).
 func (s *Server) EnableSecurityKeyService(ks *pubsubsec.KeyService, opts ...SKSOption) (*SecurityKeyService, error) {
 	if ks == nil {
 		return nil, errors.New("server: EnableSecurityKeyService: nil KeyService")
@@ -138,14 +154,10 @@ func (s *Server) EnableSecurityKeyService(ks *pubsubsec.KeyService, opts ...SKSO
 	pubSub := ua.NewNumericNodeID(0, id.PublishSubscribe)
 	s.RegisterSerialMethod(pubSub, ua.NewNumericNodeID(0, id.PublishSubscribeGetSecurityKeys), h.getSecurityKeys)
 	s.RegisterSerialMethod(pubSub, ua.NewNumericNodeID(0, id.PublishSubscribeGetSecurityGroup), h.getSecurityGroup)
-	h.registerFolderMethods(root.ID(), true)
-	for _, m := range []uint32{
-		id.PublishSubscribeGetSecurityKeys, id.PublishSubscribeGetSecurityGroup,
-		id.PublishSubscribeSecurityGroupsAddSecurityGroup, id.PublishSubscribeSecurityGroupsRemoveSecurityGroup,
-		id.SecurityGroupFolderTypeAddSecurityGroup, id.SecurityGroupFolderTypeRemoveSecurityGroup,
-	} {
-		s.restrictToEncryption(m)
-	}
+	s.restrictSKSMethods(securityGroupMethods)
+	h.method(root, id.PublishSubscribeSecurityGroupsAddSecurityGroup, h.addSecurityGroup)
+	h.method(root, id.PublishSubscribeSecurityGroupsRemoveSecurityGroup, h.removeSecurityGroup)
+	h.addFolderMethods(root)
 
 	h.cancel = ks.OnChange(func(ev pubsubsec.GroupEvent) {
 		if ev.Added {
@@ -164,7 +176,7 @@ func (s *Server) EnableSecurityKeyService(ks *pubsubsec.KeyService, opts ...SKSO
 }
 
 // EnableSecurityKeyPush makes the server a target of SetSecurityKeys (Part
-// 14 §8.3.4, PublishSubscribe.SetSecurityKeys i=17364): an SKS pushes the
+// 14 §9.1.3.3, PublishSubscribe.SetSecurityKeys i=17364): an SKS pushes the
 // keys of a SecurityGroup to the KeyRing registered in rings under its
 // SecurityGroupId. Arguments: SecurityGroupId String, SecurityPolicyUri
 // String, CurrentTokenId IntegerId, CurrentKey ByteString, FutureKeys
@@ -175,17 +187,103 @@ func (s *Server) EnableSecurityKeyService(ks *pubsubsec.KeyService, opts ...SKSO
 // policy other than the ring's Bad_SecurityPolicyRejected and keys of the
 // wrong length Bad_SecurityChecksFailed (as open62541). Call it before
 // Start.
+//
+// "The OPC UA Client calling this Method shall be the SKS application with
+// the ApplicationUri that matches the ApplicationUri in the
+// SecurityKeyServices parameter of the WriterGroup, ReaderGroup or
+// DataSetReader objects using the SecurityGroupId" (§9.1.3.3): on a server
+// with a PubSub runtime ([WithPubSub]), or with the option
+// [SKSConfiguration], the client certificate of the secure channel must be
+// for the ApplicationUri of an element of the SecurityKeyServices of a
+// WriterGroup, ReaderGroup or DataSetReader of the configuration that
+// secures messages with the SecurityGroupId (a DataSetReader without
+// SecurityKeyServices has those of its ReaderGroup, §6.2.9.11), else the
+// call is Bad_UserAccessDenied: also when the configuration has no such
+// object, or none of them names an SKS. Without either there is no
+// configuration to compare with, and the Authorizer alone decides.
 func (s *Server) EnableSecurityKeyPush(rings *pubsubsec.KeyRings, opts ...SKSOption) error {
 	if rings == nil {
 		return errors.New("server: EnableSecurityKeyPush: nil KeyRings")
 	}
 	o := s.sksOptions(opts)
+	if o.config == nil && s.cfg.pubsub != nil {
+		o.config = s.pubsubConfiguration
+	}
 	s.RegisterSerialMethod(ua.NewNumericNodeID(0, id.PublishSubscribe), ua.NewNumericNodeID(0, id.PublishSubscribeSetSecurityKeys),
 		func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-			return setSecurityKeys(ctx, rings, o.authorizer, args)
+			return setSecurityKeys(ctx, rings, &o, args)
 		})
-	s.restrictToEncryption(id.PublishSubscribeSetSecurityKeys)
 	return nil
+}
+
+// pubsubConfiguration returns the configuration of the PubSub runtime, nil
+// without one.
+func (s *Server) pubsubConfiguration() *ua.PubSubConfigurationDataType {
+	rt := s.PubSub()
+	if rt == nil {
+		return nil
+	}
+	return rt.Configuration()
+}
+
+// securityKeyServers returns the ApplicationUris of the SecurityKeyServices
+// of the WriterGroups, ReaderGroups and DataSetReaders of cfg that secure
+// messages with the SecurityGroup gid. "The main key for the identification
+// of the SKS is the ApplicationUri" (Part 14 §6.2.5.4): the rest of an
+// element, such as its ApplicationType, is not looked at.
+func securityKeyServers(cfg *ua.PubSubConfigurationDataType, gid string) []string {
+	var uris []string
+	add := func(mode ua.MessageSecurityMode, group string, services []*ua.EndpointDescription) {
+		if group != gid || mode != ua.MessageSecurityModeSign && mode != ua.MessageSecurityModeSignAndEncrypt {
+			return
+		}
+		for _, ep := range services {
+			if ep != nil && ep.Server != nil && ep.Server.ApplicationURI != "" {
+				uris = append(uris, ep.Server.ApplicationURI)
+			}
+		}
+	}
+	for _, c := range cfg.Connections {
+		if c == nil {
+			continue
+		}
+		for _, wg := range c.WriterGroups {
+			if wg != nil {
+				add(wg.SecurityMode, wg.SecurityGroupID, wg.SecurityKeyServices)
+			}
+		}
+		for _, rg := range c.ReaderGroups {
+			if rg == nil {
+				continue
+			}
+			add(rg.SecurityMode, rg.SecurityGroupID, rg.SecurityKeyServices)
+			for _, r := range rg.DataSetReaders {
+				if r == nil {
+					continue
+				}
+				services := r.SecurityKeyServices
+				if len(services) == 0 {
+					services = rg.SecurityKeyServices
+				}
+				add(r.SecurityMode, r.SecurityGroupID, services)
+			}
+		}
+	}
+	return uris
+}
+
+// isSecurityKeyServer reports whether the caller is the SKS application of a
+// SecurityGroup of cfg (Part 14 §9.1.3.3). Its ApplicationUri is the one of
+// its certificate, whose key the secure channel proved, and which
+// CreateSession compared with its ApplicationDescription.
+func isSecurityKeyServer(ctx context.Context, cfg *ua.PubSubConfigurationDataType, gid string) bool {
+	mc, ok := MethodCallerFromContext(ctx)
+	if !ok || cfg == nil {
+		return false
+	}
+	return slices.ContainsFunc(securityKeyServers(cfg, gid), func(uri string) bool {
+		return certificateHasURI(mc.ClientCertificate, uri)
+	})
 }
 
 func (s *Server) sksOptions(opts []SKSOption) sksOptions {
@@ -206,17 +304,6 @@ func (s *Server) sksOptions(opts []SKSOption) sksOptions {
 		}
 	}
 	return o
-}
-
-// restrictToEncryption sets the AccessRestrictions of a namespace 0 method
-// node to EncryptionRequired, so that the Call service rejects calls over
-// unencrypted channels and clients can see the requirement.
-func (s *Server) restrictToEncryption(method uint32) {
-	if n := s.Node(ua.NewNumericNodeID(0, method)); n != nil {
-		n.mu.Lock()
-		n.setAttr(ua.AttributeIDAccessRestrictions, DataValueFromValue(accessRestrictionEncryptionRequired))
-		n.mu.Unlock()
-	}
 }
 
 // Close detaches the server from the KeyService and the KeyPusher: groups
@@ -247,7 +334,8 @@ func (h *SecurityKeyService) SecurityGroupNodeID(securityGroupID string) (*ua.No
 
 // SecurityGroupFolderNodeID returns the NodeId of a SecurityGroupFolder by
 // its path below PublishSubscribe.SecurityGroups (empty: SecurityGroups).
-// Folders are created for the SecurityGroupFolder paths of the groups.
+// Folders are created for the SecurityGroupFolder paths of the groups and
+// by AddSecurityGroupFolder.
 func (h *SecurityKeyService) SecurityGroupFolderNodeID(path ...string) (*ua.NodeID, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -264,21 +352,6 @@ func folderKey(path []string) string {
 		esc[i] = url.PathEscape(p)
 	}
 	return strings.Join(esc, "/")
-}
-
-func (h *SecurityKeyService) registerFolderMethods(folder *ua.NodeID, root bool) {
-	add := func(ctx context.Context, obj, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-		return h.addSecurityGroup(ctx, obj, args)
-	}
-	remove := func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-		return h.removeSecurityGroup(ctx, args)
-	}
-	if root {
-		h.srv.RegisterSerialMethod(folder, ua.NewNumericNodeID(0, id.PublishSubscribeSecurityGroupsAddSecurityGroup), add)
-		h.srv.RegisterSerialMethod(folder, ua.NewNumericNodeID(0, id.PublishSubscribeSecurityGroupsRemoveSecurityGroup), remove)
-	}
-	h.srv.RegisterSerialMethod(folder, ua.NewNumericNodeID(0, id.SecurityGroupFolderTypeAddSecurityGroup), add)
-	h.srv.RegisterSerialMethod(folder, ua.NewNumericNodeID(0, id.SecurityGroupFolderTypeRemoveSecurityGroup), remove)
 }
 
 // sksCaller converts the MethodCaller of a call for the security package.
@@ -312,7 +385,7 @@ func (h *SecurityKeyService) getSecurityKeys(ctx context.Context, _, _ *ua.NodeI
 	}
 	var in uamethod.PubSubKeyServiceTypeGetSecurityKeysInput
 	if err := in.Unpack(args); err != nil {
-		return nil, uamethod.StatusOf(err)
+		return nil, ArgumentStatus(ctx, err)
 	}
 	gid := in.SecurityGroupID
 	if _, ok := h.ks.SecurityGroup(gid); !ok {
@@ -342,7 +415,7 @@ func (h *SecurityKeyService) getSecurityGroup(ctx context.Context, _, _ *ua.Node
 	}
 	var in uamethod.PubSubKeyServiceTypeGetSecurityGroupInput
 	if err := in.Unpack(args); err != nil {
-		return nil, uamethod.StatusOf(err)
+		return nil, ArgumentStatus(ctx, err)
 	}
 	gid := in.SecurityGroupID
 	nid, ok := h.SecurityGroupNodeID(gid)
@@ -356,14 +429,12 @@ func (h *SecurityKeyService) getSecurityGroup(ctx context.Context, _, _ *ua.Node
 	return out.Pack(), ua.StatusOK
 }
 
-func (h *SecurityKeyService) addSecurityGroup(ctx context.Context, folder *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	c := sksCaller(ctx)
-	if st := requireEncryption(c); st != ua.StatusOK {
-		return nil, st
-	}
+// addSecurityGroup is AddSecurityGroup (Part 14 §8.5.2).
+func (h *SecurityKeyService) addSecurityGroup(ctx context.Context, folder, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	var in uamethod.SecurityGroupFolderTypeAddSecurityGroupInput
-	if err := in.Unpack(args); err != nil {
-		return nil, uamethod.StatusOf(err)
+	c, st := signedCall(ctx, args, &in)
+	if st != ua.StatusOK {
+		return nil, st
 	}
 	path, ok := h.folderPath(folder)
 	if !ok {
@@ -413,27 +484,20 @@ func sameSecurityGroup(a, b pubsubsec.SecurityGroupConfig) bool {
 		slices.Equal(a.SecurityGroupFolder, b.SecurityGroupFolder)
 }
 
-func (h *SecurityKeyService) removeSecurityGroup(ctx context.Context, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	c := sksCaller(ctx)
-	if st := requireEncryption(c); st != ua.StatusOK {
+// removeSecurityGroup is RemoveSecurityGroup (Part 14 §8.5.3). The Authorizer
+// decides first, for a node that is no SecurityGroup as well.
+func (h *SecurityKeyService) removeSecurityGroup(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+	var in uamethod.SecurityGroupFolderTypeRemoveSecurityGroupInput
+	c, st := signedCall(ctx, args, &in)
+	if st != ua.StatusOK {
 		return nil, st
 	}
-	var in uamethod.SecurityGroupFolderTypeRemoveSecurityGroupInput
-	if err := in.Unpack(args); err != nil {
-		return nil, uamethod.StatusOf(err)
-	}
-	nid := in.SecurityGroupNodeID
-	h.mu.Lock()
-	gid, ok := "", false
-	if nid != nil {
-		gid, ok = h.byNode[nid.String()]
-	}
-	h.mu.Unlock()
-	if !ok {
-		return nil, ua.StatusBadNodeIDUnknown
-	}
+	gid, ok := h.groupOf(in.SecurityGroupNodeID)
 	if err := h.ks.Authorize(ctx, c, pubsubsec.OpRemoveSecurityGroup, gid); err != nil {
 		return nil, pubsubsec.StatusCode(err)
+	}
+	if !ok {
+		return nil, h.notOfType(in.SecurityGroupNodeID)
 	}
 	if err := h.ks.RemoveSecurityGroup(gid); err != nil {
 		return nil, ua.StatusBadNodeIDUnknown
@@ -441,14 +505,14 @@ func (h *SecurityKeyService) removeSecurityGroup(ctx context.Context, args []*ua
 	return nil, ua.StatusOK
 }
 
-func setSecurityKeys(ctx context.Context, rings *pubsubsec.KeyRings, a pubsubsec.Authorizer, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+func setSecurityKeys(ctx context.Context, rings *pubsubsec.KeyRings, o *sksOptions, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	c := sksCaller(ctx)
 	if st := requireEncryption(c); st != ua.StatusOK {
 		return nil, st
 	}
 	var in uamethod.PublishSubscribeTypeSetSecurityKeysInput
 	if err := in.Unpack(args); err != nil {
-		return nil, uamethod.StatusOf(err)
+		return nil, ArgumentStatus(ctx, err)
 	}
 	gid, uri, tokenID := in.SecurityGroupID, in.SecurityPolicyURI, in.CurrentTokenID
 	current, future, ttnk, lifetime := in.CurrentKey, in.FutureKeys, in.TimeToNextKey, in.KeyLifetime
@@ -456,8 +520,11 @@ func setSecurityKeys(ctx context.Context, rings *pubsubsec.KeyRings, a pubsubsec
 	if !ok {
 		return nil, ua.StatusBadNotFound
 	}
-	if err := pubsubsec.Authorize(ctx, a, c, pubsubsec.OpSetSecurityKeys, gid); err != nil {
+	if err := pubsubsec.Authorize(ctx, o.authorizer, c, pubsubsec.OpSetSecurityKeys, gid); err != nil {
 		return nil, pubsubsec.StatusCode(err)
+	}
+	if o.config != nil && !isSecurityKeyServer(ctx, o.config(), gid) {
+		return nil, ua.StatusBadUserAccessDenied
 	}
 	ttnkD, ok1 := msDuration(ttnk)
 	lifeD, ok2 := msDuration(lifetime)
@@ -491,17 +558,22 @@ func (h *SecurityKeyService) folderPath(folder *ua.NodeID) ([]string, bool) {
 	defer h.mu.Unlock()
 	for key, n := range h.folders {
 		if n.ID().Equal(folder) {
-			if key == "" {
-				return nil, true
-			}
-			parts := strings.Split(key, "/")
-			for i, p := range parts {
-				parts[i], _ = url.PathUnescape(p)
-			}
-			return parts, true
+			return splitFolderKey(key), true
 		}
 	}
 	return nil, false
+}
+
+// splitFolderKey returns the path of a folderKey.
+func splitFolderKey(key string) []string {
+	if key == "" {
+		return nil
+	}
+	parts := strings.Split(key, "/")
+	for i, p := range parts {
+		parts[i], _ = url.PathUnescape(p)
+	}
+	return parts
 }
 
 // folderLocked returns the SecurityGroupFolder node of a path, creating
@@ -513,13 +585,8 @@ func (h *SecurityKeyService) folderLocked(path []string) *Node {
 		f, ok := h.folders[key]
 		if !ok {
 			f = h.addObject("SecurityGroupFolder/"+key, path[i], id.SecurityGroupFolderType)
-			linkChild(parent, f, id.HasComponent)
-			for _, m := range []uint32{id.SecurityGroupFolderTypeAddSecurityGroup, id.SecurityGroupFolderTypeRemoveSecurityGroup} {
-				if mn := h.srv.Node(ua.NewNumericNodeID(0, m)); mn != nil {
-					f.AddRef(mn, RefTypeIDHasComponent, true)
-				}
-			}
-			h.registerFolderMethods(f.ID(), false)
+			linkChild(parent, f, id.Organizes) // §8.5.1 Table 216
+			h.addFolderMethods(f)
 			h.folders[key] = f
 		}
 		parent = f
@@ -551,6 +618,13 @@ func (h *SecurityKeyService) addGroupNode(cfg pubsubsec.SecurityGroupConfig) {
 	for _, p := range props {
 		dv := DataValueFromValue(p.value)
 		h.addProperty(g, base, p.name, p.dataType, func() *ua.DataValue { return dv })
+	}
+	for m, f := range map[uint32]MethodHandler{
+		id.SecurityGroupTypeInvalidateKeys:   h.invalidateKeys,
+		id.SecurityGroupTypeForceKeyRotation: h.forceKeyRotation,
+	} {
+		h.method(g, m, f)
+		h.srv.addMethodRef(g, m)
 	}
 	linkChild(parent, g, id.HasComponent)
 	h.groups[cfg.SecurityGroupID] = g
@@ -623,7 +697,7 @@ func (h *SecurityKeyService) removeGroupNode(securityGroupID string) {
 	}
 	delete(h.groups, securityGroupID)
 	delete(h.byNode, g.ID().String())
-	h.removeObject(g)
+	h.removeWithMethods(g, securityGroupMethods)
 }
 
 // addTypeDefinition adds the HasTypeDefinition reference of a node.

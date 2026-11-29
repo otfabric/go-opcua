@@ -218,7 +218,7 @@ func TestDataTypesAcrossNodeSets(t *testing.T) {
 // it (IpAddresses of OPC 10000-12 §7.10.6).
 func TestFamiliesOfPhase2(t *testing.T) {
 	want := map[string]bool{
-		"ServerConfigurationType": true, "SecurityGroupFolderType": true,
+		"ServerConfigurationType": true, "SecurityGroupType": true, "SecurityGroupFolderType": true,
 		"PubSubKeyPushTargetType": true, "PubSubKeyPushTargetFolderType": true, "PublishSubscribeType": true,
 		"DataSetFolderType": true, "PubSubConnectionType": true, "WriterGroupType": true, "ReaderGroupType": true,
 		"PubSubStatusType": true, "PubSubDiagnosticsType": true,

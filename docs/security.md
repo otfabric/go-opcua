@@ -623,7 +623,13 @@ they are connected to ([pubsub.md](pubsub.md#push-model); Part 14 §8.6).
   `security.RequireRoles(ua.RoleSecurityKeyServerAdmin.NodeID())`, the Role
   of §8.8, or an Authorizer of your own. With an `RBACAccessController` the
   Methods also have the RolePermissions of AddPushTarget
-  (SecurityKeyServerAdmin) on every Object.
+  (SecurityKeyServerAdmin) on every Object. The same holds for the Methods
+  of SecurityGroups and their folders (§8.4, §8.5; operations
+  `OpAddSecurityGroup`, `OpRemoveSecurityGroup`,
+  `OpConfigureSecurityGroupFolders`, `OpInvalidateKeys`,
+  `OpForceKeyRotation`), which carry no keys and run over a signed channel
+  too. To exclude an application that has the keys, remove its access and
+  call InvalidateKeys ([pubsub.md](pubsub.md#security)).
 - **The target.** `sks.PushDialer` connects over SignAndEncrypt with the
   SecurityPolicyUri of the target only, and fails with
   `Bad_ServerUriInvalid` when the endpoint has another ApplicationUri; the
@@ -637,8 +643,14 @@ they are connected to ([pubsub.md](pubsub.md#push-model); Part 14 §8.6).
   the Application of the SKS and the Identity Anonymous, and
   `server.SKSAuthorizer(security.RequireRoles(ua.RoleSecurityKeyServerPush.NodeID()))`;
   the default Authorizer denies anonymous callers. For another type,
-  `PushDialer.Credentials` gives the identity. The target does not compare
-  the caller with the SecurityKeyServices of its groups (§9.1.3.3).
+  `PushDialer.Credentials` gives the identity.
+- **The SKS a target takes keys from** is the application whose ApplicationUri
+  the SecurityKeyServices of the groups and readers with the SecurityGroupId
+  name (§9.1.3.3), compared with the client certificate of the secure
+  channel; another caller is `Bad_UserAccessDenied`, whatever the Authorizer
+  says. A target without a PubSub runtime (`WithPubSub`) and without
+  `server.SKSConfiguration` has no configuration to compare with: there the
+  Authorizer alone decides ([pubsub.md](pubsub.md#pushed-keys)).
 - **The keys** are in no log, event, error or Variable. The copies made for
   a push are cleared after it.
 

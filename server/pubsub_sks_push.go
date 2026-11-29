@@ -59,23 +59,7 @@ type pushTargetNode struct {
 // PublishSubscribe.KeyPushTargets.
 func (h *SecurityKeyService) enablePush(p *pubsubsec.KeyPusher) {
 	s := h.srv
-	var perms []*ua.RolePermissionType
-	for _, m := range pushMethods {
-		// "at least a signed communication channel" (Part 14 §8.6.3 to
-		// §8.7.3); the NodeSet has it on KeyPushTargets only. The same
-		// holds for the RolePermissions of SecurityKeyServerAdmin (§8.8),
-		// which an instance below KeyPushTargets needs as well.
-		n := s.ownNode(m)
-		n.mu.Lock()
-		n.setAttr(ua.AttributeIDAccessRestrictions, DataValueFromValue(uint16(ua.AccessRestrictionTypeSigningRequired)))
-		if perms == nil {
-			perms = n.rolePermissions
-		}
-		if len(n.rolePermissions) == 0 {
-			n.rolePermissions = perms
-		}
-		n.mu.Unlock()
-	}
+	s.restrictSKSMethods(pushMethods)
 	root := s.ownNode(id.PublishSubscribeKeyPushTargets)
 	h.mu.Lock()
 	h.push = &pushTargets{p: p, root: root, folders: []*pushFolder{{node: root}}, targets: make(map[string]*pushTargetNode)}
@@ -87,7 +71,28 @@ func (h *SecurityKeyService) enablePush(p *pubsubsec.KeyPusher) {
 	h.pushChanged("")
 }
 
-// method registers a Method handler of a push target or folder.
+// restrictSKSMethods gives the Methods of SecurityGroups or push targets the
+// AccessRestrictions and RolePermissions of the first of them, that of the
+// instance of the NodeSet: "at least a signed communication channel" (Part
+// 14 §8.4.2 to §8.7.3) and SecurityKeyServerAdmin (§8.8). The NodeSet has
+// neither on the Methods of the types, which the instances below use.
+func (s *Server) restrictSKSMethods(methods []uint32) {
+	var perms []*ua.RolePermissionType
+	for _, m := range methods {
+		n := s.ownNode(m)
+		n.mu.Lock()
+		n.setAttr(ua.AttributeIDAccessRestrictions, DataValueFromValue(uint16(ua.AccessRestrictionTypeSigningRequired)))
+		if perms == nil {
+			perms = n.rolePermissions
+		}
+		if len(n.rolePermissions) == 0 {
+			n.rolePermissions = perms
+		}
+		n.mu.Unlock()
+	}
+}
+
+// method registers a Method handler of an Object of the service.
 func (h *SecurityKeyService) method(n *Node, method uint32, f MethodHandler) {
 	h.srv.RegisterSerialMethod(n.ID(), ua.NewNumericNodeID(0, method), f)
 }
@@ -132,13 +137,13 @@ func (h *SecurityKeyService) syncPushLocked() {
 	for uri, t := range h.push.targets {
 		if w := want[uri]; w == nil || !samePushTarget(w.PushTarget, t.cfg) {
 			delete(h.push.targets, uri)
-			h.removePushNode(t.node)
+			h.removeWithMethods(t.node, pushMethods)
 		}
 	}
 	h.push.folders = slices.DeleteFunc(h.push.folders, func(f *pushFolder) bool {
 		gone := len(f.path) > 0 && !slices.ContainsFunc(folders, func(p []string) bool { return slices.Equal(p, f.path) })
 		if gone {
-			h.removePushNode(f.node)
+			h.removeWithMethods(f.node, pushMethods)
 		}
 		return gone
 	})
@@ -230,10 +235,10 @@ func (h *SecurityKeyService) addPushTargetLocked(st *pubsubsec.PushTargetState) 
 	}
 }
 
-// removePushNode removes the node of a push target or folder and its Method
-// handlers.
-func (h *SecurityKeyService) removePushNode(n *Node) {
-	for _, m := range pushMethods {
+// removeWithMethods removes the node of an Object of the service and its
+// handlers of the methods.
+func (h *SecurityKeyService) removeWithMethods(n *Node, methods []uint32) {
+	for _, m := range methods {
 		h.srv.unregisterMethod(n.ID(), ua.NewNumericNodeID(0, m))
 	}
 	h.removeObject(n)
@@ -248,9 +253,10 @@ func samePushTarget(a, b pubsubsec.PushTarget) bool {
 		slices.Equal(a.Folder, b.Folder)
 }
 
-// pushModelCall checks the channel of a call of a Method of the push model and
-// unpacks its arguments (nil: none).
-func pushModelCall(ctx context.Context, args []*ua.Variant, in interface{ Unpack([]*ua.Variant) error }) (*pubsubsec.Caller, ua.StatusCode) {
+// signedCall checks the channel of a call of a Method that needs "at least a
+// signed communication channel" (Part 14 §8.4.2 to §8.7.3) and unpacks its
+// arguments (nil: none).
+func signedCall(ctx context.Context, args []*ua.Variant, in interface{ Unpack([]*ua.Variant) error }) (*pubsubsec.Caller, ua.StatusCode) {
 	c := sksCaller(ctx)
 	if c == nil || c.SecurityMode != ua.MessageSecurityModeSign && c.SecurityMode != ua.MessageSecurityModeSignAndEncrypt {
 		return nil, ua.StatusBadSecurityModeInsufficient
@@ -301,7 +307,7 @@ func (h *SecurityKeyService) groupOf(n *ua.NodeID) (string, bool) {
 
 // notOfType is the StatusCode of a NodeId that is not that of an Object of
 // the kind a Method takes: Bad_NodeIdInvalid for another node,
-// Bad_NodeIdUnknown for none (Part 14 §8.6.3, §8.6.4, §8.7.3).
+// Bad_NodeIdUnknown for none (Part 14 §8.5.3, §8.6.3, §8.6.4, §8.7.3).
 func (h *SecurityKeyService) notOfType(n *ua.NodeID) ua.StatusCode {
 	if n != nil && h.srv.Node(n) != nil {
 		return ua.StatusBadNodeIDInvalid
@@ -312,7 +318,7 @@ func (h *SecurityKeyService) notOfType(n *ua.NodeID) ua.StatusCode {
 // addPushTarget is AddPushTarget (Part 14 §8.7.2).
 func (h *SecurityKeyService) addPushTarget(ctx context.Context, folder, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	var in uamethod.PubSubKeyPushTargetFolderTypeAddPushTargetInput
-	c, st := pushModelCall(ctx, args, &in)
+	c, st := signedCall(ctx, args, &in)
 	if st != ua.StatusOK {
 		return nil, st
 	}
@@ -376,7 +382,7 @@ func refusedArguments(ctx context.Context, m *uamethod.Method, names []string) u
 // removePushTarget is RemovePushTarget (Part 14 §8.7.3).
 func (h *SecurityKeyService) removePushTarget(ctx context.Context, folder, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	var in uamethod.PubSubKeyPushTargetFolderTypeRemovePushTargetInput
-	c, st := pushModelCall(ctx, args, &in)
+	c, st := signedCall(ctx, args, &in)
 	if st != ua.StatusOK {
 		return nil, st
 	}
@@ -406,7 +412,7 @@ func pushStatus(err error) ua.StatusCode {
 // addPushTargetFolder is AddPushTargetFolder (Part 14 §8.7.4).
 func (h *SecurityKeyService) addPushTargetFolder(ctx context.Context, folder, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	var in uamethod.PubSubKeyPushTargetFolderTypeAddPushTargetFolderInput
-	c, st := pushModelCall(ctx, args, &in)
+	c, st := signedCall(ctx, args, &in)
 	if st != ua.StatusOK {
 		return nil, st
 	}
@@ -437,7 +443,7 @@ func (h *SecurityKeyService) addPushTargetFolder(ctx context.Context, folder, _ 
 // removePushTargetFolder is RemovePushTargetFolder (Part 14 §8.7.5).
 func (h *SecurityKeyService) removePushTargetFolder(ctx context.Context, folder, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	var in uamethod.PubSubKeyPushTargetFolderTypeRemovePushTargetFolderInput
-	c, st := pushModelCall(ctx, args, &in)
+	c, st := signedCall(ctx, args, &in)
 	if st != ua.StatusOK {
 		return nil, st
 	}
@@ -485,7 +491,7 @@ func (h *SecurityKeyService) groupCall(ctx context.Context, c *pubsubsec.Caller,
 // connectSecurityGroups is ConnectSecurityGroups (Part 14 §8.6.3).
 func (h *SecurityKeyService) connectSecurityGroups(ctx context.Context, target, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	var in uamethod.PubSubKeyPushTargetTypeConnectSecurityGroupsInput
-	c, st := pushModelCall(ctx, args, &in)
+	c, st := signedCall(ctx, args, &in)
 	if st != ua.StatusOK {
 		return nil, st
 	}
@@ -509,7 +515,7 @@ func (h *SecurityKeyService) connectSecurityGroups(ctx context.Context, target, 
 // disconnectSecurityGroups is DisconnectSecurityGroups (Part 14 §8.6.4).
 func (h *SecurityKeyService) disconnectSecurityGroups(ctx context.Context, target, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	var in uamethod.PubSubKeyPushTargetTypeDisconnectSecurityGroupsInput
-	c, st := pushModelCall(ctx, args, &in)
+	c, st := signedCall(ctx, args, &in)
 	if st != ua.StatusOK {
 		return nil, st
 	}
@@ -528,7 +534,7 @@ func (h *SecurityKeyService) disconnectSecurityGroups(ctx context.Context, targe
 
 // triggerKeyUpdate is TriggerKeyUpdate (Part 14 §8.6.5).
 func (h *SecurityKeyService) triggerKeyUpdate(ctx context.Context, target, _ *ua.NodeID, _ []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	c, st := pushModelCall(ctx, nil, nil)
+	c, st := signedCall(ctx, nil, nil)
 	if st != ua.StatusOK {
 		return nil, st
 	}

@@ -34,6 +34,8 @@ func TestServerConfigurationAndSecurityGroupContracts(t *testing.T) {
 		{uamethod.ServerConfigurationTypeCancelChanges, id.ServerConfigurationTypeCancelChanges, id.ServerConfigurationType, "OPC 10000-12 §7.10.11", false, 0, 0},
 		{uamethod.ServerConfigurationTypeGetRejectedList, id.ServerConfigurationTypeGetRejectedList, id.ServerConfigurationType, "OPC 10000-12 §7.10.12", true, 0, 1},
 		{uamethod.ServerConfigurationTypeResetToServerDefaults, id.ServerConfigurationTypeResetToServerDefaults, id.ServerConfigurationType, "OPC 10000-12 §7.10.13", false, 0, 0},
+		{uamethod.SecurityGroupTypeInvalidateKeys, id.SecurityGroupTypeInvalidateKeys, id.SecurityGroupType, "OPC 10000-14 §8.4.2", false, 0, 0},
+		{uamethod.SecurityGroupTypeForceKeyRotation, id.SecurityGroupTypeForceKeyRotation, id.SecurityGroupType, "OPC 10000-14 §8.4.3", false, 0, 0},
 		{uamethod.SecurityGroupFolderTypeAddSecurityGroup, id.SecurityGroupFolderTypeAddSecurityGroup, id.SecurityGroupFolderType, "OPC 10000-14 §8.5.2", true, 5, 2},
 		{uamethod.SecurityGroupFolderTypeRemoveSecurityGroup, id.SecurityGroupFolderTypeRemoveSecurityGroup, id.SecurityGroupFolderType, "OPC 10000-14 §8.5.3", true, 1, 0},
 		{uamethod.SecurityGroupFolderTypeAddSecurityGroupFolder, id.SecurityGroupFolderTypeAddSecurityGroupFolder, id.SecurityGroupFolderType, "OPC 10000-14 §8.5.4", false, 1, 1},
@@ -180,6 +182,8 @@ func TestCallServerConfigurationAndSecurityGroup(t *testing.T) {
 			_, err := uamethod.CallPubSubKeyPushTargetTypeDisconnectSecurityGroups(ctx, c, obj, nil, nil)
 			return err
 		},
+		func() error { return uamethod.CallSecurityGroupTypeInvalidateKeys(ctx, c, obj, nil) },
+		func() error { return uamethod.CallSecurityGroupTypeForceKeyRotation(ctx, c, obj, nil) },
 		func() error { return uamethod.CallPubSubKeyPushTargetTypeTriggerKeyUpdate(ctx, c, obj, nil) },
 		func() error {
 			_, err := uamethod.CallPubSubKeyPushTargetFolderTypeAddPushTarget(ctx, c, obj, nil, nil)

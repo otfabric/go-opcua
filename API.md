@@ -3309,9 +3309,9 @@ FileDirectoryType (OPC 10000-20 §4.2, §4.3), RoleSetType and RoleType
 AddIdentity is its Go type, `*ua.IdentityMappingRuleType`), ServerType
 (OPC 10000-5 §9), TrustListType and ServerConfigurationType (OPC 10000-12
 §7.8.2, §7.10), PubSubConfigurationType, PubSubKeyServiceType,
-SecurityGroupFolderType, PubSubKeyPushTargetType,
+SecurityGroupType, SecurityGroupFolderType, PubSubKeyPushTargetType,
 PubSubKeyPushTargetFolderType and PublishSubscribeType (OPC 10000-14
-§9.1.3.7, §8.3, §8.5–§8.7, §9.1.3), the PubSub configuration model (§9.1.4.5
+§9.1.3.7, §8.3–§8.7, §9.1.3), the PubSub configuration model (§9.1.4.5
 to §9.1.6, §9.1.10, §9.1.11), and ConditionType, DialogConditionType,
 AcknowledgeableConditionType, AlarmConditionType, ShelvedStateMachineType and
 AlarmMetricsType (OPC 10000-9 §5.5–§5.8, §9.4).
@@ -3509,7 +3509,7 @@ configuration (`*ConfigError`), `NewMemoryDataSource` holds values to publish.
 | `pubsub/uadp` | `Encode(nm, *EncodeOptions)`, `Decode(b, *DecodeOptions)`; errors `ErrFiltered`, `ErrMalformed`, `ErrUnsupported`, `ErrSecurityMode`, `ErrSecurityChecksFailed`, `ErrNoMetaData` |
 | `pubsub/jsonmsg` | `Encode`, `Decode`, `DecodeAny`, `EncodeMetaData` / `DecodeMetaData`, `EncodeStatus` / `DecodeStatus`, `MessageType`, `MaxCorrelationData` (4096: CorrelationData, String PublisherId and RequestorId, also in UADP) |
 | `pubsub/transport` | `Open(ctx, Config)`, `Connection`, `Register`; `udp` registers `opc.udp`, `eth` registers `opc.eth` (`ParseURL`, `Address`, `EtherType`, `MaxPayload`, `ErrNotSupported`, `Supported`), `mqtt` registers `mqtt` and `mqtts`, `amqp` registers `amqp` and `amqps` |
-| `pubsub/security` | `Aes128CTR()`, `Aes256CTR()`, `PolicyByURI`, `KeyRing`, `KeyRings`, `KeyService` (`AddSecurityGroup`, `GetSecurityKeys`, `KeySource`) |
+| `pubsub/security` | `Aes128CTR()`, `Aes256CTR()`, `PolicyByURI`, `KeyRing`, `KeyRings`, `KeyService` (`AddSecurityGroup`, `GetSecurityKeys`, `InvalidateKeys`, `ForceKeyRotation`, `KeySource`) |
 | `pubsub/sks` | `GetSecurityKeys`, `SetSecurityKeys`, `Push`, `NewKeySource(ctx, Config)` |
 | `pubsub/remote` | `New(*opcua.Client)`; `AddConnection`, `AddWriterGroup`, `AddReaderGroup`, `AddDataSetWriter`, `AddDataSetReader`, `AddPublishedDataItems`, `AddPublishedDataItemsTemplate`, `Remove*`, `Enable`, `Disable`, `State`, `Property`, `Connections`, `WriterGroups`, `ReaderGroups`, `DataSetWriters`, `DataSetReaders`, `PublishedDataSets` |
 
@@ -3523,6 +3523,7 @@ func (s *Server) PubSubNodeID(c pubsub.ComponentID) (*ua.NodeID, bool)
 func (s *Server) PubSubComponentID(nodeID *ua.NodeID) (pubsub.ComponentID, bool)
 func (s *Server) EnableSecurityKeyService(ks *security.KeyService, opts ...SKSOption) (*SecurityKeyService, error)
 func (s *Server) EnableSecurityKeyPush(rings *security.KeyRings, opts ...SKSOption) error
+func SKSConfiguration(config func() *ua.PubSubConfigurationDataType) SKSOption
 func MethodCallerFromContext(ctx context.Context) (*MethodCaller, bool)
 ```
 

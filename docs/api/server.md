@@ -5241,6 +5241,14 @@ func SKSAuthorizer(a pubsubsec.Authorizer) SKSOption
 
 SKSAuthorizer sets the Authorizer of SetSecurityKeys for EnableSecurityKeyPush (default pubsubsec.DefaultAuthorizer). The methods of EnableSecurityKeyService use the Authorizer of the KeyService.
 
+#### func SKSConfiguration
+
+```go
+func SKSConfiguration(config func() *ua.PubSubConfigurationDataType) SKSOption
+```
+
+SKSConfiguration sets the PubSub configuration EnableSecurityKeyPush compares the caller of SetSecurityKeys with, for rings of a PubSub runtime that is not the one of the server: config is called at every call, (\*pubsub.PubSub).Configuration of that runtime for example. The default is the runtime of the server ([WithPubSub](#func-withpubsub)).
+
 #### func SKSKeyPusher
 
 ```go
@@ -5294,7 +5302,7 @@ KeyService returns the KeyService of the server.
 func (h *SecurityKeyService) SecurityGroupFolderNodeID(path ...string) (*ua.NodeID, bool)
 ```
 
-SecurityGroupFolderNodeID returns the NodeId of a SecurityGroupFolder by its path below PublishSubscribe.SecurityGroups (empty: SecurityGroups). Folders are created for the SecurityGroupFolder paths of the groups.
+SecurityGroupFolderNodeID returns the NodeId of a SecurityGroupFolder by its path below PublishSubscribe.SecurityGroups (empty: SecurityGroups). Folders are created for the SecurityGroupFolder paths of the groups and by AddSecurityGroupFolder.
 
 #### func (SecurityKeyService) SecurityGroupNodeID
 
@@ -5627,9 +5635,11 @@ EnableEventHistory makes the Object or View notifier a HistoricalEventNode (Part
 func (s *Server) EnableSecurityKeyPush(rings *pubsubsec.KeyRings, opts ...SKSOption) error
 ```
 
-EnableSecurityKeyPush makes the server a target of SetSecurityKeys (Part 14 §8.3.4, PublishSubscribe.SetSecurityKeys i=17364): an SKS pushes the keys of a SecurityGroup to the KeyRing registered in rings under its SecurityGroupId. Arguments: SecurityGroupId String, SecurityPolicyUri String, CurrentTokenId IntegerId, CurrentKey ByteString, FutureKeys ByteString\[], TimeToNextKey Duration, KeyLifetime Duration.
+EnableSecurityKeyPush makes the server a target of SetSecurityKeys (Part 14 §9.1.3.3, PublishSubscribe.SetSecurityKeys i=17364): an SKS pushes the keys of a SecurityGroup to the KeyRing registered in rings under its SecurityGroupId. Arguments: SecurityGroupId String, SecurityPolicyUri String, CurrentTokenId IntegerId, CurrentKey ByteString, FutureKeys ByteString\[], TimeToNextKey Duration, KeyLifetime Duration.
 
 The method only runs over a SignAndEncrypt secure channel and for callers the SKSAuthorizer allows. Unknown groups are Bad\_NotFound, a policy other than the ring's Bad\_SecurityPolicyRejected and keys of the wrong length Bad\_SecurityChecksFailed (as open62541). Call it before Start.
+
+"The OPC UA Client calling this Method shall be the SKS application with the ApplicationUri that matches the ApplicationUri in the SecurityKeyServices parameter of the WriterGroup, ReaderGroup or DataSetReader objects using the SecurityGroupId" (§9.1.3.3): on a server with a PubSub runtime ([WithPubSub](#func-withpubsub)), or with the option [SKSConfiguration](#func-sksconfiguration), the client certificate of the secure channel must be for the ApplicationUri of an element of the SecurityKeyServices of a WriterGroup, ReaderGroup or DataSetReader of the configuration that secures messages with the SecurityGroupId (a DataSetReader without SecurityKeyServices has those of its ReaderGroup, §6.2.9.11), else the call is Bad\_UserAccessDenied: also when the configuration has no such object, or none of them names an SKS. Without either there is no configuration to compare with, and the Authorizer alone decides.
 
 #### func (Server) EnableSecurityKeyService
 
@@ -5643,14 +5653,16 @@ EnableSecurityKeyService makes the server a Security Key Service (Part 14 §8) f
   - GetSecurityGroup (i=15440): in SecurityGroupId String; out SecurityGroupNodeId NodeId.
   - SecurityGroups.AddSecurityGroup (i=15444, and SecurityGroupFolderType AddSecurityGroup i=15461 on every SecurityGroupFolder): in SecurityGroupName String, KeyLifetime Duration, SecurityPolicyUri String, MaxFutureKeyCount UInt32, MaxPastKeyCount UInt32; out SecurityGroupId String, SecurityGroupNodeId NodeId.
   - SecurityGroups.RemoveSecurityGroup (i=15447, and i=15464 on every SecurityGroupFolder): in SecurityGroupNodeId NodeId.
+  - AddSecurityGroupFolder (i=25312) and RemoveSecurityGroupFolder (i=25315) of SecurityGroups and every SecurityGroupFolder: in Name String, out SecurityGroupFolderNodeId NodeId; in SecurityGroupFolderNodeId NodeId. Removing a folder removes the SecurityGroups and folders in it.
+  - InvalidateKeys (i=25624) and ForceKeyRotation (i=25625) of every SecurityGroup, without arguments: KeyService.InvalidateKeys and KeyService.ForceKeyRotation.
 
-Every SecurityGroup of ks gets a SecurityGroupType node below PublishSubscribe.SecurityGroups (or the SecurityGroupFolder of its SecurityGroupFolder path) with the properties SecurityGroupId, KeyLifetime, SecurityPolicyUri, MaxFutureKeyCount and MaxPastKeyCount; nodes follow groups added or removed later through ks.
+Every SecurityGroup of ks gets a SecurityGroupType node below PublishSubscribe.SecurityGroups (or the SecurityGroupFolder of its SecurityGroupFolder path) with the properties SecurityGroupId, KeyLifetime, SecurityPolicyUri, MaxFutureKeyCount and MaxPastKeyCount; nodes follow groups added or removed later through ks. A folder stays when the last SecurityGroup in it is removed.
 
 AddSecurityGroup refuses a MaxPastKeyCount + MaxFutureKeyCount above 65534 with Bad\_InvalidArgument (see pubsubsec.SecurityGroupConfig).
 
-The methods only run over a SignAndEncrypt secure channel (Bad\_SecurityModeInsufficient) and for callers the Authorizer of ks allows (Bad\_UserAccessDenied). Call it once, before Start.
+GetSecurityKeys and GetSecurityGroup only run over a SignAndEncrypt secure channel, the other methods, which carry no keys, over a Sign channel too ("at least a signed communication channel", §8.4.2, §8.4.3, §8.5.2, §8.5.3; Bad\_SecurityModeInsufficient); all of them only for callers the Authorizer of ks allows (Bad\_UserAccessDenied). Call it once, before Start.
 
-With the option [SKSKeyPusher](#func-skskeypusher) it implements the push model too: the Methods AddPushTarget, RemovePushTarget, AddPushTargetFolder and RemovePushTargetFolder of PublishSubscribe.KeyPushTargets (i=25440) and of every folder below it, and a PubSubKeyPushTargetType node per push target with its Properties, ConnectSecurityGroups, DisconnectSecurityGroups and TriggerKeyUpdate, and a HasPushedSecurityGroup reference to every SecurityGroup connected to it. These Methods carry no keys and also run over a Sign channel ("at least a signed communication channel", §8.6.3 to §8.7.3).
+With the option [SKSKeyPusher](#func-skskeypusher) it implements the push model too: the Methods AddPushTarget, RemovePushTarget, AddPushTargetFolder and RemovePushTargetFolder of PublishSubscribe.KeyPushTargets (i=25440) and of every folder below it, and a PubSubKeyPushTargetType node per push target with its Properties, ConnectSecurityGroups, DisconnectSecurityGroups and TriggerKeyUpdate, and a HasPushedSecurityGroup reference to every SecurityGroup connected to it. These Methods also run over a Sign channel (§8.6.3 to §8.7.3).
 
 #### func (Server) Endpoints
 

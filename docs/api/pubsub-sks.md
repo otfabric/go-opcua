@@ -136,7 +136,7 @@ type KeySource struct {
 }
 ```
 
-KeySource is a security.KeySource for one SecurityGroup that pulls the keys from an SKS with GetSecurityKeys. It fetches the keys once in NewKeySource and then in the background: right after the key change that leaves the source with at most one future key, so that whenever the SKS hands out future keys a fetch has two key lifetimes to complete before the source runs out of keys. A received message with a token just ahead of the current one that the source does not hold (the peer fetched first) triggers a fetch too, at most once per MinRetry. Failed fetches are retried with exponential backoff. Close stops it.
+KeySource is a security.KeySource for one SecurityGroup that pulls the keys from an SKS with GetSecurityKeys. It fetches the keys once in NewKeySource and then in the background: right after the key change that leaves the source with at most one future key, so that whenever the SKS hands out future keys a fetch has two key lifetimes to complete before the source runs out of keys. A received message with a token just after the last one the source holds (the peer fetched first) triggers a fetch too, at most once per MinRetry. Failed fetches are retried with exponential backoff. Close stops it.
 
 A fetch returns the current key and the future keys, not the past ones: a subscriber whose first fetch comes just after a key change does not hold the previous key, and rejects the messages that a publisher which has not changed keys yet still secures with it (at most the publisher's response delay). Where a publisher and a subscriber start together, create the subscriber's KeySource first.
 
