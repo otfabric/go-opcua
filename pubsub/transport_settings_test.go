@@ -216,7 +216,7 @@ func TestTransportSettingsSupported(t *testing.T) {
 		{KindWriterGroup, true, &ua.BrokerWriterGroupTransportDataType{QueueName: "q", RequestedDeliveryGuarantee: ua.BrokerTransportQoSAtLeastOnce}},
 		{KindDataSetWriter, true, &ua.BrokerDataSetWriterTransportDataType{QueueName: "q"}},
 		{KindDataSetReader, false, &ua.DatagramDataSetReaderTransportDataType{}},
-		{KindDataSetReader, true, &ua.BrokerDataSetReaderTransportDataType{QueueName: "q"}},
+		{KindDataSetReader, true, &ua.BrokerDataSetReaderTransportDataType{QueueName: "q", RequestedDeliveryGuarantee: ua.BrokerTransportQoSAtLeastOnce}},
 	} {
 		b, err := ua.Encode(ua.NewExtensionObject(tc.v))
 		require.NoError(t, err)

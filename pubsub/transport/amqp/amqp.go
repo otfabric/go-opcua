@@ -28,7 +28,8 @@
 // pre-settled messages and receive on links the broker settles (a message
 // can be lost); at least once (QoS 1) sends unsettled messages and Send
 // returns when the broker accepted it (it is sent again after a reconnect,
-// so it can arrive twice); exactly once is downgraded to at least once.
+// so it can arrive twice). Exactly once is not supported: a component with
+// that RequestedDeliveryGuarantee is in the Error state. QoS 2 is as QoS 1.
 // DataSetMetaData is sent at least once. AMQP has no retained messages:
 // PublishOptions.Retain is ignored, so a subscriber that starts late waits
 // for the next metadata the publisher sends (MetaDataUpdateTime).

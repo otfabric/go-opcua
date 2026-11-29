@@ -5,6 +5,7 @@ package fxcm
 import (
 	"context"
 
+	"github.com/otfabric/go-opcua/internal/extobj"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx"
 	"github.com/otfabric/go-opcua/uafx/fxdataid"
@@ -186,12 +187,12 @@ func (x *run) prepareComm(ctx context.Context, a *acRun) (*commModel, error) {
 // another kind (events, mirrors) is not supported.
 func walkPubSubNodeIDs(cfg *ua.PubSubConfiguration2DataType, f func(*ua.NodeID) (*ua.NodeID, error)) error {
 	for _, p := range cfg.PublishedDataSets {
-		if p == nil || p.DataSetSource == nil || p.DataSetSource.EncodingMask == ua.ExtensionObjectEmpty {
+		if p == nil || extobj.Absent(p.DataSetSource) {
 			continue
 		}
-		items, ok := p.DataSetSource.Value.(*ua.PublishedDataItemsDataType)
+		items, ok := structure(p.DataSetSource).(*ua.PublishedDataItemsDataType)
 		if !ok {
-			return failure(uafx.FxErrorConnectionConfigurationSetInvalid, ua.StatusBadNotSupported, "the PublishedDataSet %q has a DataSetSource of %T", p.Name, p.DataSetSource.Value)
+			return failure(uafx.FxErrorConnectionConfigurationSetInvalid, ua.StatusBadNotSupported, "the PublishedDataSet %q has a DataSetSource of %T, %s", p.Name, p.DataSetSource.Value, extobj.TypeID(p.DataSetSource))
 		}
 		for _, v := range items.PublishedData {
 			if v == nil {
@@ -205,12 +206,12 @@ func walkPubSubNodeIDs(cfg *ua.PubSubConfiguration2DataType, f func(*ua.NodeID) 
 		}
 	}
 	subscribed := func(name string, eo *ua.ExtensionObject) error {
-		if eo == nil || eo.EncodingMask == ua.ExtensionObjectEmpty {
+		if extobj.Absent(eo) {
 			return nil
 		}
-		tv, ok := eo.Value.(*ua.TargetVariablesDataType)
+		tv, ok := structure(eo).(*ua.TargetVariablesDataType)
 		if !ok {
-			return failure(uafx.FxErrorConnectionConfigurationSetInvalid, ua.StatusBadNotSupported, "%q has a SubscribedDataSet of %T", name, eo.Value)
+			return failure(uafx.FxErrorConnectionConfigurationSetInvalid, ua.StatusBadNotSupported, "%q has a SubscribedDataSet of %T, %s", name, eo.Value, extobj.TypeID(eo))
 		}
 		for _, t := range tv.TargetVariables {
 			if t == nil {

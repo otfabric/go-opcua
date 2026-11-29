@@ -275,7 +275,7 @@ func TestBrokerDeliveryGuarantee(t *testing.T) {
 		// The MQTT QoS of a message of the group and of the writer.
 		groupQoS, writerQoS byte
 	}{
-		{ua.BrokerTransportQoSNotSpecified, ua.BrokerTransportQoSNotSpecified, 0, 0},
+		{ua.BrokerTransportQoSBestEffort, ua.BrokerTransportQoSNotSpecified, 0, 0},
 		{ua.BrokerTransportQoSBestEffort, ua.BrokerTransportQoSAtLeastOnce, 0, 1},
 		{ua.BrokerTransportQoSAtLeastOnce, ua.BrokerTransportQoSNotSpecified, 1, 1},
 		{ua.BrokerTransportQoSAtMostOnce, ua.BrokerTransportQoSExactlyOnce, 0, 2},

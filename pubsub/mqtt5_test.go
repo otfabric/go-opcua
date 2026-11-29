@@ -59,7 +59,7 @@ func TestMQTT5EndToEnd(t *testing.T) {
 				wg = JSONWriterGroup("wg", 1, 10*time.Millisecond, "m5/group", w)
 			} else {
 				wg = WriterGroup("wg", 1, 10*time.Millisecond, w)
-				wg.TransportSettings = ua.NewExtensionObject(&ua.BrokerWriterGroupTransportDataType{QueueName: "m5/group"})
+				wg.TransportSettings = ua.NewExtensionObject(&ua.BrokerWriterGroupTransportDataType{QueueName: "m5/group", RequestedDeliveryGuarantee: ua.BrokerTransportQoSBestEffort})
 			}
 			pubConn := SetMQTTVersion(MQTTConnection("pub", b.URL(), "p5", mapping), MQTTVersion5)
 			pub, err := New(NewConfiguration([]*ua.PublishedDataSetDataType{pds}, AttachWriterGroups(pubConn, wg)), WithDataSource(ds))

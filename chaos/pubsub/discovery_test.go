@@ -188,7 +188,14 @@ func TestChaosDiscovery(t *testing.T) {
 	seg.set(faults{})
 	close(stop)
 	wg.Wait()
-	elapsed := time.Since(start)
+	// What the flood made the publishers send: the delayed announcements
+	// (§7.2.4.6.12.2) follow it.
+	flood := make([]uint64, len(pubs))
+	elapsed := make([]time.Duration, len(pubs))
+	for i, p := range pubs {
+		flood[i] = status(t, p, pubsub.Root).Counters.DiscoveryResponsesSent
+		elapsed[i] = time.Since(start)
+	}
 
 	// Every reader learns its DataSetMetaData and then delivers data sets
 	// with the field names.
@@ -211,8 +218,8 @@ func TestChaosDiscovery(t *testing.T) {
 		c := status(t, p, pubsub.Root).Counters
 		t.Logf("publisher %d: requests %d ignored %d responses %d", pubIDs[i], c.DiscoveryRequestsReceived, c.DiscoveryRequestsIgnored, c.DiscoveryResponsesSent)
 		// The token bucket bounds the answers to probes.
-		if limit := uint64(burst + rate*elapsed.Seconds() + 1); c.DiscoveryResponsesSent > limit {
-			t.Errorf("publisher %d sent %d announcements in %v, limit %d", pubIDs[i], c.DiscoveryResponsesSent, elapsed, limit)
+		if limit := uint64(burst + rate*elapsed[i].Seconds() + 1); flood[i] > limit {
+			t.Errorf("publisher %d sent %d announcements in %v, limit %d", pubIDs[i], flood[i], elapsed[i], limit)
 		}
 		if c.DiscoveryRequestsIgnored == 0 {
 			t.Errorf("publisher %d ignored no probe", pubIDs[i])
@@ -224,6 +231,19 @@ func TestChaosDiscovery(t *testing.T) {
 	for i, s := range subs {
 		c := status(t, s.rt, pubsub.Root).Counters
 		t.Logf("subscriber %d: probes sent %d, announcements received %d, decode errors %d", i, c.DiscoveryRequestsSent, c.DiscoveryResponsesReceived, c.DecodeErrors)
+	}
+
+	// The delayed announcements end: each is sent once.
+	for i, p := range pubs {
+		sent, since := uint64(0), time.Now()
+		if !chaoskit.Eventually(settle, func() bool {
+			if n := status(t, p, pubsub.Root).Counters.DiscoveryResponsesSent; n != sent {
+				sent, since = n, time.Now()
+			}
+			return time.Since(since) > time.Second
+		}) {
+			t.Fatalf("publisher %d still announces: %d sent, %d at the end of the flood", pubIDs[i], sent, flood[i])
+		}
 	}
 
 	// After the flood, a new subscriber probes for itself: the rate limits

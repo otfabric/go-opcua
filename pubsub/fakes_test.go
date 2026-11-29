@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -43,7 +44,7 @@ type memBus struct {
 	// connection is closed, like a broker transport waiting for an
 	// acknowledgement during an outage.
 	blockSend map[string]bool
-	// failSub refuses the subscriptions to a topic.
+	// failSub refuses the subscriptions to a topic, or at a URL.
 	failSub map[string]bool
 	opened  map[string]int
 }
@@ -142,6 +143,14 @@ func (b *memBus) deliver(url, topic string, payload []byte) {
 	}
 }
 
+// subscribed reports whether url has a subscription to topic. Messages sent
+// before are lost, as on a broker.
+func (b *memBus) subscribed(url, topic string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.ContainsFunc(b.subs[url], func(s *memSub) bool { return s.topic == topic })
+}
+
 // settled reports whether the subscribers of url have handled every message
 // delivered to them: the runtime counts a message before it calls its
 // handlers, so a counter alone does not tell that they ran.
@@ -208,7 +217,7 @@ func (c *memConn) Send(ctx context.Context, payload []byte, opts transport.Publi
 
 func (c *memConn) Subscribe(ctx context.Context, topic string, qos byte, h transport.Handler) (func() error, error) {
 	bus.mu.Lock()
-	refuse := bus.failSub[topic]
+	refuse := bus.failSub[topic] || bus.failSub[c.url]
 	bus.mu.Unlock()
 	if strings.Contains(topic, "fail") || refuse {
 		return nil, errors.New("mem: subscribe refused")

@@ -153,7 +153,7 @@ func TestWriterGroupAddressState(t *testing.T) {
 		conn, group string
 		want        error
 	}{
-		"multicast with an Address":     {"opc.udp://224.0.2.14:%d", "opc.udp://127.0.0.1:%d", errGroupAddress},
+		"multicast with an Address":     {"opc.udp://239.255.41.2:%d", "opc.udp://127.0.0.1:%d", errGroupAddress},
 		"broadcast with an Address":     {"opc.udp://255.255.255.255:%d", "opc.udp://127.0.0.1:%d", errGroupAddress},
 		"localhost without an Address":  {"opc.udp://localhost:%d", "", errNoGroupAddress},
 		"no host without an Address":    {"opc.udp://:%d", "", errNoGroupAddress},

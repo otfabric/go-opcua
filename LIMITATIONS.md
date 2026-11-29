@@ -324,13 +324,11 @@ behaviour you may notice, and the deviations of peers are in
   lists). Nothing is certified by the OPC Foundation.
 
   The Part 14 Profiles UDP UADP Periodic Fixed 2022 are not fully evidenced:
-  13 of 14 mandatory ConformanceUnits of the Publisher and 10 of 15 of the
-  Subscriber are, the others are partial. The main gaps: the PublishingInterval,
-  ReceiveOffset and ProcessingOffset of a reader are not applied; the
-  GroupVersion does not follow a DataSetWriter added or removed at run time,
-  and a reader that meets another GroupVersion needs a new configuration; an
-  Address of a DataSetReader is refused;
-  a reader does not use the DataSetWriter configuration announcements.
+  13 of 14 mandatory ConformanceUnits of the Publisher and 13 of 15 of the
+  Subscriber are, the others are partial. The main gaps: the
+  GroupVersion does not follow a DataSetWriter added or removed at run time; an
+  Address of a DataSetReader is refused; a reader does not use the
+  PubSubConnection announcements.
 
 ## Verification
 
@@ -435,12 +433,9 @@ behaviour you may notice, and the deviations of peers are in
 - PubSub TransportSettings: the standard types of docs/pubsub.md#transportsettings
   are supported, any other is refused, also a vendor type that decodes; an
   application cannot add one. The ResourceUri and AuthenticationProfileUri (key
-  credentials) of the broker types are ignored: the credentials are those of
-  `WithTransportConfig`.
-- PubSub: MessageSettings, SubscribedDataSets and the addresses inside
-  TransportSettings (DiscoveryAddress, the Address of a WriterGroup or
-  DataSetReader) of a type the library does not know, or without a body, are
-  taken for absent in some places (docs/roadmap.md, phase 6).
+  credentials) of the broker types are not looked up: the credentials are those
+  of `WithTransportConfig`, one set for a connection
+  (docs/pubsub.md#credentials-of-a-broker).
 - PubSub DataSetReaders: an Address or a Topic in a
   DatagramDataSetReaderTransportDataType (OPC 10000-14 §6.4.1.6) is refused.
 - A server whose PubSub configuration has a datagram QoS, or TransportSettings

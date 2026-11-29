@@ -165,6 +165,8 @@ func TestFieldStatusJSONDelta(t *testing.T) {
 	rec := &recorder{}
 	newRuntime(t, NewConfiguration(nil, AttachReaderGroups(brokerConnection("sub", url, nil, MappingJSON),
 		ReaderGroup("rg", SetReaderQueue(DataSetReader("r", "p", 1, 1, DataSetMetaDataOf(pds)), "q", "")))), WithDataSetHandler(rec.handler))
+	// The publisher sends each of the three DataSets once.
+	require.Eventually(t, func() bool { return bus.subscribed(url, "q") }, 10*time.Second, time.Millisecond)
 	n := 0
 	newRuntime(t, NewConfiguration([]*ua.PublishedDataSetDataType{pds}, AttachWriterGroups(brokerConnection("pub", url, "p", MappingJSON),
 		JSONWriterGroup("wg", 1, 10*time.Millisecond, "q", w))),
@@ -437,14 +439,14 @@ func TestPublisherIDTypeOfProbe(t *testing.T) {
 	require.NoError(t, err)
 	wide, err := message.PublisherIDFromVariant(ua.MustVariant(uint32(7)))
 	require.NoError(t, err)
-	r := &dataSetReader{running: true, hasPub: true, pub: num, cfg: &ua.DataSetReaderDataType{}}
+	r := &dataSetReader{running: true, hasPub: true, pub: num, cfg: &ua.DataSetReaderDataType{}, meta: probing{info: message.InformationDataSetMetaData}}
 	c := &connection{rgs: []*readerGroup{{readers: []*dataSetReader{r}}}}
 	nm := &message.NetworkMessage{PublisherID: wide, UADPMask: ua.UADPNetworkMessageContentMaskPublisherID, Request: &message.DiscoveryRequest{
 		Layout: message.DiscoveryLayoutSpec, ProbeType: message.ProbePublisherInformation, InformationType: message.InformationDataSetMetaData}}
 	now := time.Now()
 	p.markProbeSeen(c, nm, now)
-	require.Zero(t, r.probeSeen)
+	require.Zero(t, r.meta.seen)
 	nm.PublisherID = num
 	p.markProbeSeen(c, nm, now)
-	require.Equal(t, now, r.probeSeen)
+	require.Equal(t, now, r.meta.seen)
 }
