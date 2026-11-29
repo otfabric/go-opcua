@@ -224,6 +224,7 @@ type serverConfig struct {
 	clientTrust                *clientTrust               // WithClientTrustList
 	trustListOptions           trustlist.Options          // WithTrustListValidation
 	allowUsernameOnNone        bool
+	invalidTokenPadding        bool
 	eccSignLegacyKeyLength     bool
 	uajson                     bool
 	metrics                    ServerMetrics

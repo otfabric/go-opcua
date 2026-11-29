@@ -9,6 +9,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/binary"
 	"math/big"
+	"strings"
 	"testing"
 	"time"
 
@@ -142,6 +143,48 @@ func TestSecureChannelCrypto_SecretsOfTokens(t *testing.T) {
 	}
 	_, err := (&SecureChannel{cfg: &Config{SecurityPolicyURI: b256}}).EncryptIssuedToken("", []byte("token"), []byte("no certificate"), nonce)
 	require.Error(t, err)
+}
+
+// TestSecureChannelCrypto_LongPassword: "When using an RSA based SecurityPolicy
+// and the password exceeds 64 bytes, it is encrypted and serialized as described
+// in 7.40.2.4" (Part 4 §7.40.4); the bytes are those of the UTF-8 string.
+//
+// Regression: every password was sent in the legacy format.
+func TestSecureChannelCrypto_LongPassword(t *testing.T) {
+	key, cert := testRSACert(t)
+	nonce := []byte("0123456789abcdef0123456789abcdef")
+	for _, policy := range []string{
+		ua.SecurityPolicyURIBasic128Rsa15, ua.SecurityPolicyURIBasic256, ua.SecurityPolicyURIBasic256Sha256,
+		ua.SecurityPolicyURIAes128Sha256RsaOaep, ua.SecurityPolicyURIAes256Sha256RsaPss,
+	} {
+		for _, tc := range []struct {
+			password string
+			secret   bool
+		}{
+			{"", false},
+			{strings.Repeat("a", 64), false},
+			{strings.Repeat("a", 65), true},
+			{strings.Repeat("é", 32), false},
+			{strings.Repeat("é", 33), true},
+			{strings.Repeat("a", 5000), true},
+		} {
+			sc := &SecureChannel{cfg: &Config{SecurityPolicyURI: policy, SecurityMode: ua.MessageSecurityModeSign, ObsoleteSecurityPolicies: []string{policy}}}
+			data, alg, err := sc.EncryptUserPassword("", tc.password, cert, nonce)
+			require.NoError(t, err)
+			require.Equal(t, tc.secret, uapolicy.IsRSASecret(data), "%s, %d bytes", policy, len(tc.password))
+			// "EncryptionAlgorithm: The URI of the AsymmetricEncryptionAlgorithm" (Table 188).
+			enc, err := uapolicy.AsymmetricKeys(policy, key, &key.PublicKey)
+			require.NoError(t, err)
+			require.Equal(t, enc.EncryptionURI(), alg)
+			if !tc.secret {
+				continue
+			}
+			secret, err := uapolicy.DecryptRSASecret(policy, key, cert, data)
+			require.NoError(t, err)
+			require.Equal(t, tc.password, string(secret.Secret))
+			require.Equal(t, nonce, secret.Nonce)
+		}
+	}
 }
 
 func TestSecureChannelCrypto_EncryptUserPassword_RoundTrip(t *testing.T) {

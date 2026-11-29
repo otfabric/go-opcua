@@ -54,8 +54,15 @@ func (s *SecureChannel) VerifySessionSignature(cert, nonce, signature []byte) er
 	return verifyLegacySignature(enc, s.cfg.Certificate, nonce, signature)
 }
 
-// EncryptUserPassword encrypts the password of a user name token for the ActivateSessionRequest. It
-// refuses a token policy None on a channel with mode Sign.
+// maxLegacyPassword is the length in bytes of the longest password in the
+// legacy format: "When using an RSA based SecurityPolicy and the password
+// exceeds 64 bytes, it is encrypted and serialized as described in 7.40.2.4"
+// (Part 4 §7.40.4).
+const maxLegacyPassword = 64
+
+// EncryptUserPassword encrypts the password of a user name token for the ActivateSessionRequest: in
+// the legacy format of Part 4 §7.40.2.2, or as an RsaEncryptedSecret (§7.40.2.4) if it has more than
+// 64 bytes (§7.40.4). It refuses a token policy None on a channel with mode Sign.
 func (s *SecureChannel) EncryptUserPassword(policyURI, password string, cert, nonce []byte) ([]byte, string, error) {
 	// If the User ID Token's policy was null, then default to the secure channel's policy
 	if policyURI == "" {
@@ -92,17 +99,20 @@ func (s *SecureChannel) EncryptUserPassword(policyURI, password string, cert, no
 	if l > math.MaxInt32 {
 		return nil, "", fmt.Errorf("%w: password and nonce of %d bytes", errors.ErrArrayTooLarge, l)
 	}
-	secret := make([]byte, 4)
-	binary.LittleEndian.PutUint32(secret, uint32(l))
-	secret = append(secret, []byte(password)...)
-	secret = append(secret, nonce...)
-	pass, err := enc.Encrypt(secret)
+	var pass []byte
+	if len(password) > maxLegacyPassword {
+		pass, err = uapolicy.EncryptRSASecret(policyURI, cert, nonce, []byte(password), s.timeNow())
+	} else {
+		secret := make([]byte, 4)
+		binary.LittleEndian.PutUint32(secret, uint32(l))
+		secret = append(secret, []byte(password)...)
+		secret = append(secret, nonce...)
+		pass, err = enc.Encrypt(secret)
+	}
 	if err != nil {
 		return nil, "", err
 	}
-	passAlg := enc.EncryptionURI()
-
-	return pass, passAlg, nil
+	return pass, enc.EncryptionURI(), nil
 }
 
 // EncryptIssuedToken protects the data of an issued token for the

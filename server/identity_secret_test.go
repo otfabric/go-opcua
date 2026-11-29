@@ -3,6 +3,8 @@
 package server
 
 import (
+	"encoding/binary"
+	"strings"
 	"testing"
 	"time"
 
@@ -97,4 +99,82 @@ func TestRSASecretsOfIdentityTokens(t *testing.T) {
 	srv.cfg.privateKey = nil
 	_, st = svc.decryptIssuedToken(noKey, &session{}, &ua.IssuedIdentityToken{TokenData: sealed(b256, cert, nonce)}, nonce)
 	require.Equal(t, ua.StatusBadIdentityTokenInvalid, st)
+}
+
+// TestLegacyPasswordPadding: "Servers shall reject UserIdentityTokens with
+// invalid padding. Administrators shall be able to configure Servers to accept
+// UserIdentityTokens with invalid padding" (Part 4 §7.40.2.2).
+//
+// Regression: what followed the secret was not looked at.
+func TestLegacyPasswordPadding(t *testing.T) {
+	key, cert := testUserCert(t)
+	srv := newTestServer()
+	srv.cfg.certificate = cert
+	srv.cfg.privateKey = key
+	svc := &SessionService{srv: srv}
+	policy := ua.SecurityPolicyURIBasic256Sha256
+	sc := uasc.NewCryptoChannel(&uasc.Config{SecurityPolicyURI: policy, SecurityMode: ua.MessageSecurityModeSign, Certificate: cert, LocalKey: key})
+	enc, err := uapolicy.AsymmetricKeys(policy, nil, &key.PublicKey)
+	require.NoError(t, err)
+	nonce := []byte("0123456789abcdef0123456789abcdef")
+	token := func(password string, padding []byte) *ua.UserNameIdentityToken {
+		plain := binary.LittleEndian.AppendUint32(nil, uint32(len(password)+len(nonce)))
+		plain = append(append(append(plain, password...), nonce...), padding...)
+		data, err := enc.Encrypt(plain)
+		require.NoError(t, err)
+		return &ua.UserNameIdentityToken{Password: data, EncryptionAlgorithm: enc.EncryptionURI()}
+	}
+	decrypt := func(tok *ua.UserNameIdentityToken) (string, ua.StatusCode) {
+		password, st := svc.decryptUserPassword(sc, &session{}, tok, nonce)
+		return string(password), st
+	}
+	for _, padding := range [][]byte{nil, {0}, make([]byte, 50)} {
+		password, st := decrypt(token("s3cret", padding))
+		require.Equal(t, ua.StatusOK, st)
+		require.Equal(t, "s3cret", password)
+	}
+	invalid := [][]byte{{1}, {0, 0, 7, 0}, append(make([]byte, 50), 1), []byte("\x04\x04\x04\x04")}
+	for _, padding := range invalid {
+		_, st := decrypt(token("s3cret", padding))
+		require.Equal(t, ua.StatusBadIdentityTokenInvalid, st, "%x", padding)
+	}
+
+	// The longest secret of the legacy format that is decrypted.
+	block := key.Size() - 42 // OAEP with SHA-1
+	long := strings.Repeat("a", maxLegacySecretBlocks*block-4-len(nonce))
+	password, st := decrypt(token(long, nil))
+	require.Equal(t, ua.StatusOK, st, "a password of %d bytes", len(long))
+	require.Equal(t, long, password)
+	_, st = decrypt(token(long+"a", nil))
+	require.Equal(t, ua.StatusBadIdentityTokenInvalid, st)
+
+	require.NoError(t, AllowInvalidUserTokenPadding()(srv.cfg))
+	for _, padding := range invalid {
+		password, st := decrypt(token("s3cret", padding))
+		require.Equal(t, ua.StatusOK, st, "%x", padding)
+		require.Equal(t, "s3cret", password)
+	}
+}
+
+// TestPasswordsOfClients: the passwords as the client of this library sends
+// them, in the legacy format and, for more than 64 bytes, as an
+// RsaEncryptedSecret (Part 4 §7.40.4).
+func TestPasswordsOfClients(t *testing.T) {
+	key, cert := testUserCert(t)
+	srv := newTestServer()
+	srv.cfg.certificate = cert
+	srv.cfg.privateKey = key
+	svc := &SessionService{srv: srv}
+	nonce := []byte("0123456789abcdef0123456789abcdef")
+	for _, policy := range []string{ua.SecurityPolicyURIBasic256Sha256, ua.SecurityPolicyURIAes128Sha256RsaOaep, ua.SecurityPolicyURIAes256Sha256RsaPss} {
+		sc := uasc.NewCryptoChannel(&uasc.Config{SecurityPolicyURI: policy, SecurityMode: ua.MessageSecurityModeSign, Certificate: cert, LocalKey: key})
+		for _, n := range []int{0, 1, 64, 65, 256, 10000} {
+			want := strings.Repeat("p", n)
+			data, alg, err := sc.EncryptUserPassword("", want, cert, nonce)
+			require.NoError(t, err)
+			got, st := svc.decryptUserPassword(sc, &session{}, &ua.UserNameIdentityToken{Password: data, EncryptionAlgorithm: alg}, nonce)
+			require.Equal(t, ua.StatusOK, st, "%s, %d bytes", policy, n)
+			require.Equal(t, want, string(got))
+		}
+	}
 }

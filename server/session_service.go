@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/subtle"
 	"crypto/x509/pkix"
 	"encoding/binary"
@@ -521,6 +522,12 @@ func (s *SessionService) checkChannelSecurity(sc *uasc.SecureChannel) ua.StatusC
 	return ua.StatusBadSecurityPolicyRejected
 }
 
+// maxLegacySecretBlocks is the most blocks of the asymmetric algorithm a
+// secret in the legacy format may have: the sender does not decide how often
+// the private key is used. 16 blocks hold a password of 3 KiB for a key of
+// 2048 bits. The limit is one of this server.
+const maxLegacySecretBlocks = 16
+
 // decryptUserPassword returns the clear-text password of a UserNameIdentityToken.
 //
 // The security policy of the token is that of its UserTokenPolicy, or that of
@@ -532,6 +539,8 @@ func (s *SessionService) checkChannelSecurity(sc *uasc.SecureChannel) ua.StatusC
 //     says about its EncryptionAlgorithm (decryptEccSecret);
 //   - an RSA policy: the password is an RsaEncryptedSecret (§7.40.2.4, for
 //     passwords of more than 64 bytes) or in the legacy format of §7.40.2.2.
+//     One of more than 64 bytes in the legacy format, as clients without the
+//     RsaEncryptedSecret send it, is accepted up to maxLegacySecretBlocks.
 //     "This token shall be encrypted by the Client if required by the
 //     SecurityPolicy of the UserTokenPolicy": a password in clear text is
 //     refused.
@@ -542,7 +551,10 @@ func (s *SessionService) checkChannelSecurity(sc *uasc.SecureChannel) ua.StatusC
 //	UInt32 length | password bytes | serverNonce
 //
 // The trailing nonce must match the nonce this server last issued for the
-// session, which binds the secret to this activation and prevents replay.
+// session, which binds the secret to this activation and prevents replay. "A
+// Server shall check for padding added by Clients and ensure that all padding
+// bytes are zeros" (§7.40.2.2), unless AllowInvalidUserTokenPadding accepts
+// any.
 func (s *SessionService) decryptUserPassword(sc *uasc.SecureChannel, sess *session, tok *ua.UserNameIdentityToken, serverNonce []byte) ([]byte, ua.StatusCode) {
 	if uapolicy.IsECC(s.userTokenPolicy(sc)) {
 		return s.decryptEccSecret(sc, sess, tok.Password, serverNonce)
@@ -565,6 +577,9 @@ func (s *SessionService) decryptUserPassword(sc *uasc.SecureChannel, sess *sessi
 	if enc.EncryptionURI() != tok.EncryptionAlgorithm {
 		return nil, ua.StatusBadIdentityTokenInvalid
 	}
+	if rsaKey, ok := key.(*rsa.PrivateKey); !ok || len(tok.Password) > maxLegacySecretBlocks*rsaKey.Size() {
+		return nil, ua.StatusBadIdentityTokenInvalid
+	}
 	plain, err := enc.Decrypt(tok.Password)
 	if err != nil || len(plain) < 4 {
 		return nil, ua.StatusBadIdentityTokenInvalid
@@ -578,6 +593,10 @@ func (s *SessionService) decryptUserPassword(sc *uasc.SecureChannel, sess *sessi
 	}
 	n := int(l)
 	secret := plain[4 : 4+n]
+	if padding := plain[4+n:]; !s.srv.cfg.invalidTokenPadding && len(bytes.Trim(padding, "\x00")) > 0 {
+		s.srv.cfg.logger.Warn("ActivateSession username token: the padding of the secret is not zero")
+		return nil, ua.StatusBadIdentityTokenInvalid
+	}
 	pwLen := n - len(serverNonce)
 	if !bytes.Equal(secret[pwLen:], serverNonce) {
 		return nil, ua.StatusBadIdentityTokenInvalid
