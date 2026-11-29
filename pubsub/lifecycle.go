@@ -610,7 +610,8 @@ func (p *PubSub) startReader(r *dataSetReader) {
 	r.streams = map[streamKey]*stream{}
 	r.lastRecv = time.Now()
 	r.needMeta = false
-	r.probeWait = 0
+	r.layout.needed = false
+	r.meta.wait, r.conf.wait = 0, 0
 	r.heard = false
 	p.setState(&r.base, ua.PubSubStatePreOperational, nil)
 	p.armTimer(r)
@@ -628,10 +629,8 @@ func (p *PubSub) stopReader(r *dataSetReader, override bool) {
 		r.timer.t.Stop()
 		r.timer = nil
 	}
-	if r.probe != nil {
-		r.probe.t.Stop()
-		r.probe = nil
-	}
+	r.meta.stop()
+	r.conf.stop()
 	if override && r.state == ua.PubSubStateOperational {
 		p.applyOverrides(r)
 	}

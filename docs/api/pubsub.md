@@ -750,7 +750,7 @@ Counters are the diagnostic counters of a component. The counters of a group inc
 type DataSetHandler func(ds *ReceivedDataSet)
 ```
 
-DataSetHandler receives the DataSets of all DataSetReaders. It is called outside the runtime's lock, in the order the messages were received on a connection, and must not block for long. It runs on the receiving goroutine of the transport, which [PubSub.Close](#func-pubsub-close) waits for: a handler must not call Close (it may start it in a goroutine of its own). Nor may it wait for [PubSub.CallAction](#func-pubsub-callaction): the response would arrive on the goroutine the handler blocks.
+DataSetHandler receives the DataSets of all DataSetReaders. It is called outside the runtime's lock, in the order the messages were received on a connection, and must not block for long. It runs on the receiving goroutine of the transport, or at the ProcessingOffset of its DataSetReader (Part 14 §6.3.1.4.9) on one of its own, which [PubSub.Close](#func-pubsub-close) waits for: a handler must not call Close (it may start it in a goroutine of its own). Nor may it wait for [PubSub.CallAction](#func-pubsub-callaction): the response would arrive on the goroutine the handler blocks.
 
 ### type DataSource
 

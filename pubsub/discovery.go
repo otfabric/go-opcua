@@ -321,13 +321,13 @@ func (p *PubSub) handleProbe(c *connection, gen uint64, payload []byte) {
 	p.unlock()
 }
 
-// markProbeSeen notes a probe for the DataSetMetaData of the readers of a
-// connection: they wait for its announcement instead of probing themselves
+// markProbeSeen notes a probe for the DataSetMetaData or the DataSetWriter
+// configuration of the readers of a connection: they wait for its announcement instead of probing themselves
 // (§7.2.4.6.12.2). A reader's own probe, which comes back on a shared
 // address, does not count. p.mu is held.
 func (p *PubSub) markProbeSeen(c *connection, nm *message.NetworkMessage, now time.Time) {
 	req := nm.Request
-	if req.ProbeType != message.ProbePublisherInformation || req.InformationType != message.InformationDataSetMetaData {
+	if req.ProbeType != message.ProbePublisherInformation {
 		return
 	}
 	hasPub := req.Layout == message.DiscoveryLayoutSpec && nm.UADPMask&ua.UADPNetworkMessageContentMaskPublisherID != 0
@@ -339,10 +339,11 @@ func (p *PubSub) markProbeSeen(c *connection, nm *message.NetworkMessage, now ti
 			if len(req.DataSetWriterIDs) > 0 && !slices.Contains(req.DataSetWriterIDs, r.cfg.DataSetWriterID) {
 				continue
 			}
-			if now.Sub(r.probeSent) < p.opts.discovery.MinInterval {
-				continue
+			for _, s := range []*probing{&r.meta, &r.conf} {
+				if s.info == req.InformationType && now.Sub(s.sent) >= p.opts.discovery.MinInterval {
+					s.seen = now
+				}
 			}
-			r.probeSeen = now
 		}
 	}
 }
@@ -603,17 +604,40 @@ func (p *PubSub) sendAnnouncement(ctx context.Context, a announcement, maxSize i
 	return 0, true
 }
 
-// wantsProbe tells whether a reader probes for its DataSetMetaData: a UADP
-// reader of a datagram connection with a discovery channel, for a writer
-// with PublisherId and DataSetWriterId that receives messages, without
-// DataSetMetaData or with a version mismatch. p.mu is held.
-func (p *PubSub) wantsProbe(r *dataSetReader) bool {
+// probing is what a reader asks the Publisher for (Part 14 §7.2.4.6.12): timer
+// is that of the next probe, wait the current interval between probes, sent
+// and seen when this reader and another subscriber last asked. It is guarded
+// by PubSub.mu.
+type probing struct {
+	info  message.InformationType
+	timer *timerRef
+	wait  time.Duration
+	sent  time.Time
+	seen  time.Time
+}
+
+func (s *probing) stop() {
+	if s.timer != nil {
+		s.timer.t.Stop()
+		s.timer = nil
+	}
+}
+
+// wantsProbe tells whether a reader probes for its DataSetMetaData or for its
+// DataSetWriter configuration: a UADP reader of a datagram connection with a
+// discovery channel, for a writer with PublisherId and DataSetWriterId that
+// receives messages, without DataSetMetaData, with a version mismatch or with
+// another GroupVersion. p.mu is held.
+func (p *PubSub) wantsProbe(r *dataSetReader, s *probing) bool {
 	c := r.group.conn
 	if p.opts.discovery.Disabled || !r.running || r.enc != encUADP || c.broker || !r.hasPub || r.cfg.DataSetWriterID == 0 {
 		return false
 	}
 	if c.disc.url == "" && !c.shared {
 		return false
+	}
+	if s.info == message.InformationDataSetWriterConfig {
+		return r.layout.needed
 	}
 	return r.heard && (r.md == nil || len(r.md.Fields) == 0) || r.needMeta
 }
@@ -634,44 +658,44 @@ func (p *PubSub) heard(c *connection, gen uint64, hdr []*readerSnap) {
 			continue
 		}
 		s.r.heard = true
-		if p.wantsProbe(s.r) {
-			p.scheduleProbe(s.r, firstProbeDelay())
+		if p.wantsProbe(s.r, &s.r.meta) {
+			p.scheduleProbe(s.r, &s.r.meta, firstProbeDelay())
 		}
 	}
 }
 
 // scheduleProbe arms the probe timer of a reader, unless it is armed.
 // p.mu is held.
-func (p *PubSub) scheduleProbe(r *dataSetReader, d time.Duration) {
-	if r.probe != nil {
+func (p *PubSub) scheduleProbe(r *dataSetReader, s *probing, d time.Duration) {
+	if s.timer != nil {
 		return
 	}
 	ref := &timerRef{}
-	ref.t = time.AfterFunc(d, func() { p.probeTimer(r, ref) })
-	r.probe = ref
+	ref.t = time.AfterFunc(d, func() { p.probeTimer(r, s, ref) })
+	s.timer = ref
 }
 
 // nextProbeWait doubles the interval between the probes of a reader, from
 // MinInterval up to MaxProbeInterval. p.mu is held.
-func (p *PubSub) nextProbeWait(r *dataSetReader) time.Duration {
+func (p *PubSub) nextProbeWait(s *probing) time.Duration {
 	o := &p.opts.discovery
-	if r.probeWait == 0 {
-		r.probeWait = o.MinInterval
+	if s.wait == 0 {
+		s.wait = o.MinInterval
 	} else {
-		r.probeWait = min(2*r.probeWait, o.MaxProbeInterval)
+		s.wait = min(2*s.wait, o.MaxProbeInterval)
 	}
-	return r.probeWait
+	return s.wait
 }
 
 // probeTimer sends the probe of a reader and arms the next one.
-func (p *PubSub) probeTimer(r *dataSetReader, ref *timerRef) {
+func (p *PubSub) probeTimer(r *dataSetReader, s *probing, ref *timerRef) {
 	p.lock()
-	if r.probe != ref {
+	if s.timer != ref {
 		p.unlock()
 		return
 	}
-	r.probe = nil
-	if p.closed || !p.wantsProbe(r) {
+	s.timer = nil
+	if p.closed || !p.wantsProbe(r, s) {
 		p.unlock()
 		return
 	}
@@ -679,10 +703,10 @@ func (p *PubSub) probeTimer(r *dataSetReader, ref *timerRef) {
 	o := &p.opts.discovery
 	ch := p.discoveryChannel(c)
 	now := time.Now()
-	if ch == nil || (!r.probeSeen.IsZero() && now.Sub(r.probeSeen) < o.MinInterval) {
+	if ch == nil || (!s.seen.IsZero() && now.Sub(s.seen) < o.MinInterval) {
 		// Not open yet, or another subscriber asked: wait for the
 		// announcement.
-		p.scheduleProbe(r, p.nextProbeWait(r))
+		p.scheduleProbe(r, s, p.nextProbeWait(s))
 		p.unlock()
 		return
 	}
@@ -692,13 +716,13 @@ func (p *PubSub) probeTimer(r *dataSetReader, ref *timerRef) {
 		PublisherID: r.pub,
 		Request: &message.DiscoveryRequest{
 			ProbeType:        message.ProbePublisherInformation,
-			InformationType:  message.InformationDataSetMetaData,
+			InformationType:  s.info,
 			DataSetWriterIDs: []uint16{r.cfg.DataSetWriterID},
 			Layout:           o.Layout,
 		},
 	}
-	r.probeSent = now
-	p.scheduleProbe(r, p.nextProbeWait(r))
+	s.sent = now
+	p.scheduleProbe(r, s, p.nextProbeWait(s))
 	c.ctr.DiscoveryRequestsSent++
 	p.wg.Add(1)
 	ctx := p.ctx
@@ -718,12 +742,18 @@ func (p *PubSub) probeTimer(r *dataSetReader, ref *timerRef) {
 // current probe interval if it probed before. p.mu is held.
 func (p *PubSub) metaDataMismatch(r *dataSetReader) {
 	r.needMeta = true
-	if !p.wantsProbe(r) || r.probe != nil {
+	p.wantProbe(r, &r.meta)
+}
+
+// wantProbe arms the probe timer of a reader that wants it, at the current
+// probe interval if it probed before. p.mu is held.
+func (p *PubSub) wantProbe(r *dataSetReader, s *probing) {
+	if !p.wantsProbe(r, s) || s.timer != nil {
 		return
 	}
 	d := firstProbeDelay()
-	if r.probeWait > 0 {
-		d = p.nextProbeWait(r)
+	if s.wait > 0 {
+		d = p.nextProbeWait(s)
 	}
-	p.scheduleProbe(r, d)
+	p.scheduleProbe(r, s, d)
 }

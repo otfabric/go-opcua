@@ -260,16 +260,14 @@ type dataSetReader struct {
 	lastGood []*ua.DataValue
 	// Discovery (Part 14 §7.2.4.6.12): heard is set by a NetworkMessage
 	// the header of which matches, needMeta by a DataSetMessage of
-	// another MajorVersion; probe is the timer of the
-	// next probe, probeWait the current interval between probes,
-	// probeSent and probeSeen when this reader and another subscriber
-	// last asked for the DataSetMetaData.
-	heard     bool
-	needMeta  bool
-	probe     *timerRef
-	probeWait time.Duration
-	probeSent time.Time
-	probeSeen time.Time
+	// another MajorVersion; meta and conf are the probes for the
+	// DataSetMetaData and the DataSetWriter configuration.
+	heard    bool
+	needMeta bool
+	meta     probing
+	conf     probing
+	// layout is the configuration of the layout from the network.
+	layout readerLayout
 	// names is the index of the field names of md, built for namesOf
 	// (see fieldNames); guarded by PubSub.mu.
 	names   map[string]int
@@ -1066,10 +1064,13 @@ func (p *PubSub) addReaderLocked(g *readerGroup, in *ua.DataSetReaderDataType) (
 		timeout: duration(cfg.MessageReceiveTimeout),
 		md:      cfg.DataSetMetaData,
 		streams: map[streamKey]*stream{},
+		meta:    probing{info: message.InformationDataSetMetaData},
+		conf:    probing{info: message.InformationDataSetWriterConfig},
 	}
 	r.pub, r.hasPub, _ = publisherIDOf(cfg.PublisherID)
 	if ms, ok := eoValue(cfg.MessageSettings).(*ua.UADPDataSetReaderMessageDataType); ok {
 		r.groupVersion, r.nmNumber, r.dsOffset = ms.GroupVersion, ms.NetworkMessageNumber, ms.DataSetOffset
+		r.layout.number, r.layout.offset = r.nmNumber != 0, r.dsOffset != 0
 		if hasFieldID(ms.DataSetClassID) {
 			r.classID = ms.DataSetClassID
 		}

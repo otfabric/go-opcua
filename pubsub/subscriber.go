@@ -152,9 +152,17 @@ func (s *readerSnap) version(nm *message.NetworkMessage, enc encoding) bool {
 	if enc != encUADP || s.groupVersion == 0 || nm.Type != message.NetworkMessageDataSet {
 		return true
 	}
+	return groupVersionOf(nm) == s.groupVersion
+}
+
+// groupVersionOf returns the GroupVersion of a UADP NetworkMessage, 0 if it has
+// none.
+func groupVersionOf(nm *message.NetworkMessage) uint32 {
 	m := nm.UADPMask
-	return m&ua.UADPNetworkMessageContentMaskGroupHeader != 0 && m&ua.UADPNetworkMessageContentMaskGroupVersion != 0 &&
-		nm.GroupHeader.GroupVersion == s.groupVersion
+	if m&ua.UADPNetworkMessageContentMaskGroupHeader != 0 && m&ua.UADPNetworkMessageContentMaskGroupVersion != 0 {
+		return nm.GroupHeader.GroupVersion
+	}
+	return 0
 }
 
 // topicMatch matches an MQTT topic against a filter with + and #.
@@ -513,6 +521,9 @@ func (p *PubSub) receive(c *connection, gen uint64, m *transport.Message) {
 			}
 			p.applyMetaData(c, gen, enc, nm.PublisherID, d.DataSetWriterID, d.MetaData, securityOf(nm), keyGroup)
 		}
+		if d := nm.Discovery; d != nil && d.Type == message.DiscoveryDataSetWriterConfig && d.WriterGroup != nil {
+			p.applyWriterConfig(c, gen, nm.PublisherID, d, got, keyGroup)
+		}
 		return
 	}
 	if nm.Type != message.NetworkMessageDataSet {
@@ -602,8 +613,13 @@ func (p *PubSub) groupVersionMismatch(c *connection, gen uint64, hdr []*readerSn
 // held.
 func (p *PubSub) refuseVersion(hdr []*readerSnap, nm *message.NetworkMessage, enc encoding, got ua.MessageSecurityMode, keyGroup string) {
 	for _, s := range hdr {
-		if !s.version(nm, enc) && s.secured(got, keyGroup) && s.r.active() {
+		switch {
+		case !s.secured(got, keyGroup) || !s.r.active():
+		case s.version(nm, enc):
+			s.r.layout.needed = false
+		default:
 			p.versionMismatch(s.r)
+			p.layoutMismatch(s.r, groupVersionOf(nm))
 		}
 	}
 }
@@ -835,7 +851,7 @@ func (p *PubSub) applyMetaData(c *connection, gen uint64, enc encoding, pub mess
 				// one, which it does not announce.
 				continue
 			}
-			r.probeWait = 0
+			r.meta.wait = 0
 			cp, err := clone(md)
 			if err != nil {
 				continue

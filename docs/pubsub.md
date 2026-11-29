@@ -1139,8 +1139,15 @@ A DataSetReader with UADPDataSetReaderMessageDataType settings (§6.3.1.4):
 
 - GroupVersion: a NetworkMessage of another GroupVersion, or without one, is
   refused. It counts as VersionMismatch and FailedDataSetMessages, not as
-  malformed, and the reader asks for the DataSetMetaData of its writer. The
-  reader takes the new layout with a new configuration. 0 takes any version.
+  malformed, and the reader asks for the DataSetMetaData and the DataSetWriter
+  configuration of its writer. It takes the GroupVersion of the messages, and the
+  NetworkMessageNumber and DataSetOffset it was configured with, from the
+  announcement with that GroupVersion, at once or with the next message of that
+  version (§7.2.4.6.9); the message that shows the new version is lost. What it
+  takes is of the running reader: the configuration, the address space and what
+  is stored keep the configured values, with which a restarted reader begins.
+  Without discovery the reader takes a new configuration. 0 takes any version and
+  learns none.
 - NetworkMessageNumber: the reader takes the NetworkMessages with this number;
   one without the field has number 1. 0 takes any.
 - DataSetOffset: without PayloadHeader the reader takes the DataSetMessage at
@@ -1263,11 +1270,16 @@ stack (`message.DiscoveryLayoutDotNet`).
   messages it receives, probes for it after a random delay of 100 to 500 ms,
   on the DiscoveryAddress or a multicast connection address, once it receives
   messages. A DataSetMetaData with fields and no ConfigurationVersion is for every
-  version: announced DataSetMetaData replace it if they have other fields. The
-  reader does not use the DataSetWriter configuration announcements. It does not probe
+  version: announced DataSetMetaData replace it if they have other fields. A
+  reader with a GroupVersion probes for the DataSetWriter configuration, too, when
+  its messages have another one, see "Distribution and fixed layout". It does not probe
   while another subscriber's probe for the same writer is recent, and repeats
   the probe at an interval doubling from 500 ms to `MaxProbeInterval`
-  (default 8 s) until the announcement arrives.
+  (default 8 s) until the announcement arrives. A DataSetWriter configuration that
+  is denied, or without a usable layout, is not asked for again until the messages
+  have the next GroupVersion. Announcements are taken with the security the reader
+  requires of its messages; they have no replay protection, which Part 14
+  §7.2.4.4.3.2 has for DataSetMessages.
 
 Set the options with `pubsub.WithDiscovery(pubsub.DiscoveryOptions{...})`;
 `Disabled` turns discovery off. Limits: probes are sent and expected
