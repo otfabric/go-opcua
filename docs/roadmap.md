@@ -496,8 +496,9 @@ SubscriberConfiguration ReceiveQos).
 ## Release housekeeping
 
 - v1.43.0: the section in RELEASE.md carries `**Status:** draft`, which docsync
-  (v0.6.0) accepts for longer than a day. The PR that finalizes the notes
-  removes the line (the Release workflow does not refuse a draft); the version is then to be tagged within a day.
+  (v0.6.1) accepts without a time limit and the Release workflow (otfabric/.github
+  v3.9.0) refuses to publish. The PR that finalizes the notes removes the line;
+  the version is then to be tagged within a day of its merge.
 
 ## Later, on demand
 
