@@ -494,11 +494,11 @@ behaviour you may notice, and the deviations of peers are in
 - PubSub over AMQP has no ExactlyOnce: a WriterGroup, DataSetWriter or
   DataSetReader that asks for it is refused (docs/pubsub.md, OPC 10000-14
   Annex B.3.5).
-- UAFX structures in JSON and XML (`ua.EncodeJSON`, `ua.EncodeXML`): only those
-  without optional fields, unions and fields of an abstract DataType. The EncodingMask
-  and SwitchField (OPC 10000-6 §5.3.6, §5.3.7, §5.4.7, §5.4.8) are not written, and a pointer to a
-  built-in value is not decoded. A UAFX structure has no TypeId of its own there, as
-  that depends on the namespaces of the server.
+- UAFX structures in JSON and XML (`ua.EncodeJSON`, `ua.EncodeXML`): a field whose
+  DataType is abstract or that allows subtypes is written as the structure, without
+  the TypeId of an ExtensionObject (OPC 10000-6 §5.1.7), which depends on the
+  namespaces of the server; one of an abstract DataType is not decoded
+  (`ConnectionConfigurationSetConf`, `AutomationComponentConfigurationConf`).
 - PubSub NamespaceIndexes (Part 14 §6.2.3.2.2) are mapped by URI with
   `pubsub.WithNamespaceArray`, in UADP messages where the DataSetMetaData has
   Namespaces. Those in the body of a Structure without a registered Go type are

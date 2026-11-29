@@ -136,6 +136,9 @@ const (
 `, emit(t, m, func(e *emitter) { e.enum(m.order[0]) }))
 }
 
+// tagged is the struct tag of an optional field whose name is that of the Go field.
+const tagged = "`opcua:\",optional\"`"
+
 func TestEmitTypes(t *testing.T) {
 	m := testModel(t)
 	src := emit(t, m, func(e *emitter) {
@@ -171,17 +174,17 @@ type ChoiceUnion struct {
 type Options struct {
 	Name string
 	// Limit is optional.
-	Limit *int32
+	Limit *int32 `+tagged+`
 	// Color is optional.
-	Color *Color
+	Color *Color `+tagged+`
 	// Raw is optional.
-	Raw []byte
+	Raw []byte `+tagged+`
 	// Choice is optional.
-	Choice *ChoiceUnion
+	Choice *ChoiceUnion `+tagged+`
 	// Shapes is optional.
-	Shapes []Shape
+	Shapes []Shape `+tagged+`
 	// Circle is optional.
-	Circle *Circle
+	Circle *Circle `+tagged+`
 }
 `, src)
 

@@ -243,13 +243,21 @@ func (e *emitter) structType(t *dataType) {
 // tag is the struct tag of a field whose name in the NodeSet, which the JSON and
 // XML encodings have (Part 6 §5.3.5, §5.4.6), is not that of the Go field.
 func tag(f *field) string {
-	if f.name == fieldName(f) {
+	t := ""
+	if f.name != fieldName(f) {
+		t = f.name
+	}
+	if f.optional {
+		t += ",optional"
+	}
+	if t == "" {
 		return ""
 	}
-	return fmt.Sprintf(" `opcua:%q`", f.name)
+	return fmt.Sprintf(" `opcua:%q`", t)
 }
 
-// structInfo registers the names of the structures with package ua, which has
+// structInfo registers the names of the structures, and which of them are
+// unions, with package ua, which has
 // their fields from the Go types. Their NodeIds depend on the server.
 func (e *emitter) structInfo() {
 	e.p("%spackage uafx\n", header)
@@ -257,7 +265,11 @@ func (e *emitter) structInfo() {
 	e.p("func init() {")
 	for _, t := range e.m.order {
 		if (t.kind == kStruct || t.kind == kUnion) && !t.abstract {
-			e.p("ua.RegisterDataTypeInfo(new(%s), ua.DataTypeInfo{Name: %q})", t.goName, t.name)
+			union := ""
+			if t.kind == kUnion {
+				union = ", Union: true"
+			}
+			e.p("ua.RegisterDataTypeInfo(new(%s), ua.DataTypeInfo{Name: %q%s})", t.goName, t.name, union)
 		}
 	}
 	e.p("}")

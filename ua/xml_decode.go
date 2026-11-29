@@ -154,7 +154,19 @@ func (d *xmlDecoder) value(n *xmlNode, dst reflect.Value) error {
 	k := kindOf(t)
 	switch k {
 	case kindInvalid:
-		return d.errorf(n, "unsupported type %s", t)
+		if !decodablePointer(t) {
+			return d.errorf(n, "unsupported type %s", t)
+		}
+		if n.null {
+			dst.SetZero()
+			return nil
+		}
+		p := reflect.New(t.Elem())
+		if err := d.value(n, p.Elem()); err != nil {
+			return err
+		}
+		dst.Set(p)
+		return nil
 	case kindEnum:
 		if !dst.CanInt() {
 			// An unsigned 64-bit option set above MaxInt64, which
@@ -648,16 +660,99 @@ func (d *xmlDecoder) diagnosticInfo(n *xmlNode) (*DiagnosticInfo, error) {
 
 func (d *xmlDecoder) structure(n *xmlNode, dst reflect.Value) error {
 	info := codecTypes.structInfo(dst.Type())
+	info.clearOptional(dst)
+	if info.union {
+		return d.union(n, info, dst)
+	}
+	mask, masked, err := d.encodingMask(n, info)
+	if err != nil {
+		return err
+	}
 	for _, kid := range n.kids {
 		idx, ok := info.byName[kid.name]
 		if !ok {
 			continue
 		}
+		bit, optional := info.optional[idx]
+		if optional && masked && mask&(1<<bit) == 0 {
+			if kid.null {
+				continue
+			}
+			return d.errorf(n, "%s.%s is not in the EncodingMask", info.name, kid.name)
+		}
 		if err := d.value(kid, dst.Field(idx)); err != nil {
 			return fmt.Errorf("%s.%s: %w", info.name, kid.name, err)
 		}
+		if optional {
+			mask |= 1 << bit
+		}
+	}
+	for idx, bit := range info.optional {
+		// "Any field can be omitted from the XML" (Part 6 §5.3.6), a present
+		// one then has the default value.
+		if mask&(1<<bit) != 0 && !ensurePresent(dst.Field(idx)) {
+			return d.errorf(n, "unsupported type %s", dst.Field(idx).Type())
+		}
 	}
 	fillRequired(dst)
+	return nil
+}
+
+// encodingMask reads the EncodingMask, an unsignedLong, of a structure with
+// optional fields; "decoders shall ignore unused bits" (Part 6 §5.3.6). Without
+// one the elements say which fields are present.
+func (d *xmlDecoder) encodingMask(n *xmlNode, info *structInfo) (mask uint32, ok bool, err error) {
+	if info.optional == nil {
+		return 0, false, nil
+	}
+	if info.tooManyOptional() {
+		return 0, false, d.errorf(n, "%s has more than %d optional fields", info.name, maxOptionalFields)
+	}
+	m := n.child(encodingMaskName)
+	if m == nil || m.null {
+		return 0, false, nil
+	}
+	v, err := strconv.ParseUint(strings.TrimSpace(m.text), 10, 64)
+	if err != nil {
+		return 0, false, d.errorf(m, "%q is not a valid EncodingMask", m.text)
+	}
+	return uint32(v & (1<<len(info.optional) - 1)), true, nil
+}
+
+// union decodes a union: the first element is the SwitchField, whose name "may
+// be any valid text", the second the field. "If the SwitchField is missing or 0
+// then the union has a NULL value" (Part 6 §5.3.7).
+func (d *xmlDecoder) union(n *xmlNode, info *structInfo, dst reflect.Value) error {
+	kids := n.kids
+	sw := 0
+	if len(kids) > 0 {
+		if _, field := info.byName[kids[0].name]; !field {
+			v, err := strconv.ParseUint(strings.TrimSpace(kids[0].text), 10, 32)
+			if err != nil {
+				return d.errorf(kids[0], "%q is not a valid SwitchField", kids[0].text)
+			}
+			if v > uint64(len(info.fields)) {
+				return d.errorf(kids[0], "the SwitchField %d of %s has no field", v, info.name)
+			}
+			sw, kids = int(v), kids[1:]
+		}
+	}
+	if len(kids) > 1 || len(kids) == 1 && (sw == 0 || kids[0].name != info.fields[sw-1]) {
+		// "No additional elements in the sequence are permitted."
+		return d.errorf(n, "%s has elements that are not of the field %d", info.name, sw)
+	}
+	if sw == 0 {
+		return nil
+	}
+	f := dst.Field(sw - 1)
+	if len(kids) == 1 {
+		if err := d.value(kids[0], f); err != nil {
+			return fmt.Errorf("%s.%s: %w", info.name, kids[0].name, err)
+		}
+	}
+	if !ensurePresent(f) {
+		return d.errorf(n, "unsupported type %s", f.Type())
+	}
 	return nil
 }
 

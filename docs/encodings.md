@@ -163,6 +163,8 @@ Things worth knowing:
 | ExtensionObject | `<TypeId><Identifier>i=297</Identifier></TypeId><Body><Argument>..</Argument></Body>` - the TypeId is the **DefaultXml encoding** NodeId |
 | Enumeration | `Running_0` |
 | Structure | one child element per field, in order; null fields are left out |
+| Structure with optional fields | `<EncodingMask>` and the mandatory and present optional fields (§5.3.6) |
+| Union | `<SwitchField>` and the field; 0 for a NULL union (§5.3.7) |
 | Array | one child element per value, named after the element type |
 
 `DecodeXML` matches elements by local name whatever their prefix and does not
@@ -230,6 +232,41 @@ func init() {
     })
 }
 ```
+
+Optional fields have the option `optional` in their tag, and a union is
+registered as such:
+
+```go
+type Axis struct {
+    Name  string
+    Limit *float64 `opcua:",optional"`
+    Notes []string `opcua:"Comments,optional"`
+}
+
+type Target struct { // at most one is not nil
+    Position *float64
+    Label    *string
+}
+
+func init() {
+    ua.RegisterDataTypeInfo(new(Target), ua.DataTypeInfo{Union: true})
+}
+```
+
+- A nil field is absent. A field whose type has no nil is absent when it is
+  zero, so use a pointer. At most 32 fields are optional (§5.2.7).
+- JSON (§5.4.7, §5.4.8): `JSONCompact` and `JSONLegacyReversible` write
+  `EncodingMask` and `SwitchField`; `JSONVerbose` and
+  `JSONLegacyNonReversible` only the fields. A NULL union is `{}`.
+- A document without `EncodingMask` (or, in JSON, `SwitchField`) has the fields
+  it shows. A field it shows and the mask or `SwitchField` excludes is an
+  error, and so are two fields of a union and a `SwitchField` without a field.
+  Bits without a field are an error in JSON (§5.4.7, §5.2.7) and ignored in XML
+  (§5.3.6).
+- A present field that a document leaves out, or has as null, gets the default
+  value of its type and stays present.
+- This is about JSON and XML: the type implements the binary encoding itself
+  (`ua.BinaryEncoder`, `ua.BinaryDecoder`).
 
 The names of an Enumeration, which the JSON Verbose form and XML
 write for its values (§5.3.3, §5.4.4.2), come from `ua.RegisterEnumInfo`; those

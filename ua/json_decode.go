@@ -110,7 +110,7 @@ func setBuiltin(dst reflect.Value, p interface{}) {
 // has no null encoding for. A document may leave such a field out, so the
 // decoders fill it in with the null ExpandedNodeId - also in nested
 // structures that were left out as a whole, which the binary encoder writes
-// field by field.
+// field by field. An optional field or the field of a union stays absent.
 
 var needsFillCache sync.Map // reflect.Type (struct) -> bool
 
@@ -162,9 +162,13 @@ func fillRequired(v reflect.Value) {
 	if !needsFill(v.Type()) {
 		return
 	}
+	info := codecTypes.structInfo(v.Type())
+	if info.union {
+		return
+	}
 	for i := 0; i < v.NumField(); i++ {
 		f := v.Field(i)
-		if !f.CanSet() {
+		if _, optional := info.optional[i]; optional || !f.CanSet() {
 			continue
 		}
 		switch kindOf(f.Type()) {
@@ -201,7 +205,19 @@ func (d *jsonDecoder) value(n *jsonNode, dst reflect.Value) error {
 	t := dst.Type()
 	k := kindOf(t)
 	if k == kindInvalid {
-		return d.errorf("unsupported type %s", t)
+		if !decodablePointer(t) {
+			return d.errorf("unsupported type %s", t)
+		}
+		if n.isNull() {
+			dst.SetZero()
+			return nil
+		}
+		p := reflect.New(t.Elem())
+		if err := d.value(n, p.Elem()); err != nil {
+			return err
+		}
+		dst.Set(p)
+		return nil
 	}
 	if n.isNull() {
 		dst.SetZero()
@@ -981,15 +997,101 @@ func (d *jsonDecoder) structure(n *jsonNode, dst reflect.Value) error {
 		return d.mismatch(n, dst.Type().String())
 	}
 	info := codecTypes.structInfo(dst.Type())
+	info.clearOptional(dst)
+	if info.union {
+		return d.union(n, info, dst)
+	}
+	mask, masked, err := d.encodingMask(n, info)
+	if err != nil {
+		return err
+	}
 	for i, key := range n.keys {
 		idx, ok := info.byName[key]
 		if !ok {
 			continue // unknown members are ignored, incl. UaTypeId
 		}
+		bit, optional := info.optional[idx]
+		if optional && masked && mask&(1<<bit) == 0 {
+			if n.arr[i].isNull() {
+				continue
+			}
+			return d.errorf("%s.%s is not in the EncodingMask", info.name, key)
+		}
+		if err := d.value(&n.arr[i], dst.Field(idx)); err != nil {
+			return fmt.Errorf("%s.%s: %w", info.name, key, err)
+		}
+		if optional {
+			// "In the VerboseEncoding the bits in the EncodingMask are
+			// determined by the presence of a field" (Part 6 §5.4.7).
+			mask |= 1 << bit
+		}
+	}
+	for idx, bit := range info.optional {
+		// A present field that is left out or NULL has the default value
+		// (Table 47).
+		if mask&(1<<bit) != 0 && !ensurePresent(dst.Field(idx)) {
+			return d.errorf("unsupported type %s", dst.Field(idx).Type())
+		}
+	}
+	fillRequired(dst)
+	return nil
+}
+
+// encodingMask reads the EncodingMask of a structure with optional fields. It
+// is in any position, and left out of the Verbose form (Part 6 §5.4.7).
+func (d *jsonDecoder) encodingMask(n *jsonNode, info *structInfo) (mask uint32, ok bool, err error) {
+	if info.optional == nil {
+		return 0, false, nil
+	}
+	if info.tooManyOptional() {
+		return 0, false, d.errorf("%s has more than %d optional fields", info.name, maxOptionalFields)
+	}
+	m := n.get(encodingMaskName)
+	if m.isNull() {
+		return 0, false, nil
+	}
+	if err := d.setInt(m, reflect.ValueOf(&mask).Elem()); err != nil {
+		return 0, false, fmt.Errorf("%s.%s: %w", info.name, encodingMaskName, err)
+	}
+	if mask>>len(info.optional) != 0 {
+		// §5.2.7, to which Table 46 refers
+		return 0, false, d.errorf("the EncodingMask %d of %s has unassigned bits", mask, info.name)
+	}
+	return mask, true, nil
+}
+
+// union decodes the members of a union. The SwitchField, which the Verbose
+// form leaves out, and the field have to agree (Part 6 §5.4.8).
+func (d *jsonDecoder) union(n *jsonNode, info *structInfo, dst reflect.Value) error {
+	var sw uint32
+	m := n.get(switchFieldName)
+	if !m.isNull() {
+		if err := d.setInt(m, reflect.ValueOf(&sw).Elem()); err != nil {
+			return fmt.Errorf("%s.%s: %w", info.name, switchFieldName, err)
+		}
+		if uint64(sw) > uint64(len(info.fields)) {
+			return d.errorf("the SwitchField %d of %s has no field", sw, info.name)
+		}
+	}
+	found := -1
+	for i, key := range n.keys {
+		idx, ok := info.byName[key]
+		if !ok {
+			continue
+		}
+		if found >= 0 || !m.isNull() && int(sw) != idx+1 {
+			return d.errorf("%s is not the only field of the union %s", key, info.name)
+		}
+		found = idx
 		if err := d.value(&n.arr[i], dst.Field(idx)); err != nil {
 			return fmt.Errorf("%s.%s: %w", info.name, key, err)
 		}
 	}
-	fillRequired(dst)
+	if found < 0 {
+		found = int(sw) - 1 // left out with its default value, if any
+	}
+	if found >= 0 && !ensurePresent(dst.Field(found)) {
+		return d.errorf("unsupported type %s", dst.Field(found).Type())
+	}
 	return nil
 }

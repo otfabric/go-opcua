@@ -855,9 +855,33 @@ func (e *jsonEncoder) structure(v reflect.Value, head func(*jsonObj)) error {
 	if head != nil {
 		head(o)
 	}
+	if info.union {
+		if err := e.union(o, info, v); err != nil {
+			return err
+		}
+		o.end()
+		return nil
+	}
+	mask := info.encodingMask(v)
+	if info.optional != nil {
+		if info.tooManyOptional() {
+			return codecError(StatusBadEncodingError, "json", "", "%s has more than %d optional fields", info.name, maxOptionalFields)
+		}
+		if e.omitsDefaults() {
+			// The Verbose form, which shows every present field, has no
+			// EncodingMask (Part 6 §5.4.7 Table 46).
+			o.key(encodingMaskName)
+			e.uint(uint64(mask))
+		}
+	}
 	for i, name := range info.fields {
 		f := v.Field(i)
-		if e.omitsDefaults() && isDefaultValue(f) || e.isLegacyGood(f) {
+		if bit, ok := info.optional[i]; ok {
+			// Table 47
+			if mask&(1<<bit) == 0 || e.omitsDefaults() && isDefaultPresent(f) {
+				continue
+			}
+		} else if e.omitsDefaults() && isDefaultValue(f) || e.isLegacyGood(f) {
 			continue
 		}
 		o.key(name)
@@ -867,6 +891,25 @@ func (e *jsonEncoder) structure(v reflect.Value, head func(*jsonObj)) error {
 	}
 	o.end()
 	return nil
+}
+
+// union writes the members of a union: the SwitchField, which is "only present
+// in the CompactEncoding", and the field, or none for a NULL union (Part 6
+// §5.4.8 Table 48).
+func (e *jsonEncoder) union(o *jsonObj, info *structInfo, v reflect.Value) error {
+	idx, ok := info.unionField(v)
+	if !ok {
+		return codecError(StatusBadEncodingError, "json", "", "the union %s has more than one field", info.name)
+	}
+	if idx < 0 {
+		return nil
+	}
+	if e.omitsDefaults() {
+		o.key(switchFieldName)
+		e.int(int64(idx) + 1)
+	}
+	o.key(info.fields[idx])
+	return e.value(v.Field(idx))
 }
 
 // isDefaultValue reports whether v holds the default value of its type, which
@@ -882,12 +925,7 @@ func isDefaultValue(v reflect.Value) bool {
 	case kindStructPtr:
 		return v.IsNil() || isDefaultValue(v.Elem())
 	case kindStruct:
-		for i := 0; i < v.NumField(); i++ {
-			if !isDefaultValue(v.Field(i)) {
-				return false
-			}
-		}
-		return true
+		return codecTypes.structInfo(v.Type()).isDefault(v)
 	case kindArray:
 		return v.IsNil()
 	}
