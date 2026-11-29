@@ -9,6 +9,7 @@ import (
 	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"slices"
 	"testing"
 
@@ -208,4 +209,110 @@ func TestApplicationIdentity_Reactivation(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, ua.StatusOK, status)
 	}
+}
+
+// onlyFor makes the Value of node readable for sessions with role alone.
+func onlyFor(t *testing.T, srv *server.Server, node *ua.NodeID, role ua.WellKnownRole) {
+	t.Helper()
+	require.NoError(t, srv.Node(node).SetAttribute(ua.AttributeIDRolePermissions, server.DataValueFromValue([]*ua.ExtensionObject{
+		ua.NewExtensionObject(&ua.RolePermissionType{RoleID: role.NodeID(), Permissions: ua.PermissionTypeBrowse | ua.PermissionTypeRead}),
+	})))
+}
+
+// TestApplicationIdentity_TrustedApplication: TrustedApplication on opc.https
+// needs an application that was authenticated in the CreateSession /
+// ActivateSession handshake (Part 3 §4.9.1, Part 6 §7.4.1): a certificate the
+// server trusts, and the proof of its key. A TLS client certificate that the
+// listener validated proves nothing of it.
+func TestApplicationIdentity_TrustedApplication(t *testing.T) {
+	p := pki(t)
+	f, srv, urls := transportServer(t, secureServerOpts(t, tlsClientAuth(t),
+		server.WithAccessController(server.NewRBACAccessController(nil)),
+		server.WithClientTrustList(&ua.TrustListDataType{TrustedCertificates: [][]byte{p.CACert}, TrustedCrls: [][]byte{p.CACRL}}))...)
+	onlyFor(t, srv, f.Int32, ua.RoleTrustedApplication)
+	url := urls[ua.TransportProfileHTTPS]
+	trusted, stranger := issuedApp(t), clientApp(t)
+	withTLS := tlsCertificate(t, trusted)
+
+	// No application, with and without a TLS certificate.
+	for _, opt := range []opcua.Option{tlsClient(t), withTLS} {
+		dv, err := identityClient(t, url, ua.MessageSecurityModeNone, stranger, opt).ReadValue(context.Background(), f.Int32)
+		require.NoError(t, err)
+		require.Equal(t, ua.StatusBadUserAccessDenied, dv.Status)
+	}
+
+	// The trusted application, with and without one.
+	for _, opt := range []opcua.Option{tlsClient(t), withTLS} {
+		dv, err := identityClient(t, url, httpsMode, trusted, opt).ReadValue(context.Background(), f.Int32)
+		require.NoError(t, err)
+		require.Equal(t, ua.StatusOK, dv.Status)
+	}
+
+	// Another application that has the TLS certificate of the trusted one.
+	ep := endpointForTLS(t, url, identityPolicy, httpsMode)
+	_, err := dialClient(t, url, append(secureClientOpts(t, ep, ua.UserTokenTypeAnonymous), withTLS)...)
+	require.ErrorIs(t, err, ua.StatusBadSecurityChecksFailed)
+
+	// Another application that presents the certificate of the trusted one,
+	// which is public, also on the connection of the trusted one.
+	sc := identityClient(t, url, httpsMode, trusted, withTLS).SecureChannel()
+	s := &rawSession{t: t, a: app{trusted.cert, stranger.key}}
+	require.NoError(t, s.create(sc, url, trusted.cert))
+	require.ErrorIs(t, s.activate(sc, anonymous()), ua.StatusBadSecurityChecksFailed)
+	_, err = s.read(sc, f.Int32)
+	require.ErrorIs(t, err, ua.StatusBadSessionNotActivated)
+
+	// The key proves it.
+	s.a.key = trusted.key
+	require.NoError(t, s.activate(sc, anonymous()))
+	status, err := s.read(sc, f.Int32)
+	require.NoError(t, err)
+	require.Equal(t, ua.StatusOK, status)
+}
+
+// TestApplicationIdentity_AuthorizationChanges: a change of what authorizes a
+// session of opc.https applies to it: the permissions of a Node at the next
+// request, the user with the next ActivateSession, which calculates the roles
+// anew, and the trust list at once.
+func TestApplicationIdentity_AuthorizationChanges(t *testing.T) {
+	p := pki(t)
+	list := &ua.TrustListDataType{TrustedCertificates: [][]byte{p.CACert}, TrustedCrls: [][]byte{p.CACRL}}
+	f, srv, urls := transportServer(t, secureServerOpts(t,
+		server.EnableAuthMode(ua.UserTokenTypeUserName), server.WithUsernameValidator(userValidator),
+		server.WithAccessController(server.NewRBACAccessController(nil)),
+		server.WithClientTrustList(list))...)
+	onlyFor(t, srv, f.Int32, ua.RoleTrustedApplication)
+	url := urls[ua.TransportProfileHTTPS]
+	a := issuedApp(t)
+	sc := identityClient(t, url, httpsMode, a).SecureChannel()
+	s := &rawSession{t: t, a: a}
+	require.NoError(t, s.create(sc, url, a.cert))
+	require.NoError(t, s.activate(sc, anonymous()))
+	requireRead := func(want ua.StatusCode) {
+		t.Helper()
+		status, err := s.read(sc, f.Int32)
+		require.NoError(t, err)
+		require.Equal(t, want, status)
+	}
+	requireRead(ua.StatusOK)
+
+	onlyFor(t, srv, f.Int32, ua.RoleAuthenticatedUser)
+	requireRead(ua.StatusBadUserAccessDenied)
+
+	password, alg, err := sc.EncryptUserPassword(identityPolicy, "wonderland", s.server, s.nonce)
+	require.NoError(t, err)
+	require.NoError(t, s.activate(sc, &ua.UserNameIdentityToken{PolicyID: "username_basic256sha256", UserName: "alice", Password: password, EncryptionAlgorithm: alg}))
+	requireRead(ua.StatusOK)
+	require.NoError(t, s.activate(sc, anonymous()))
+	requireRead(ua.StatusBadUserAccessDenied)
+
+	onlyFor(t, srv, f.Int32, ua.RoleTrustedApplication)
+	requireRead(ua.StatusOK)
+	list.TrustedCertificates = [][]byte{p.ClientCert}
+	require.NoError(t, srv.SetClientTrustList(list))
+	eventually(t, func() bool {
+		_, err := s.read(sc, f.Int32)
+		return errors.Is(err, ua.StatusBadSessionIDInvalid)
+	}, "the session is closed")
+	require.ErrorIs(t, s.activate(sc, anonymous()), ua.StatusBadSessionIDInvalid)
 }

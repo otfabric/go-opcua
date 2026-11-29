@@ -1443,7 +1443,7 @@ func (c *Client) SetTrustList(tl *ua.TrustListDataType) error
 
 SetTrustList replaces the list of [TrustList](#func-trustlist), or sets one, for example after reading it from the GDS again. The whole list is replaced at once: every validation uses either the old or the new one, and those from now on the new one, of a new connection and of the renewal of a SecurityToken ("ApplicationInstanceCertificates verification shall be executed every time the SecurityToken is renewed for a SecureChannel", OPC 10000-4 §6.1.7).
 
-When it no longer accepts the server certificate of the current connection, the client closes that connection (§6.1.7: "OPC UA Applications may do additional verifications between SecurityToken renews e.g. if the TrustList is updated from a GDS"); with AutoReconnect it then tries to reconnect, which the server certificate has to pass. A renewal that finds the certificate no longer valid does the same.
+When it no longer accepts the server certificate of the current connection, the client closes that connection (§6.1.7: "OPC UA Applications may do additional verifications between SecurityToken renews e.g. if the TrustList is updated from a GDS"); with AutoReconnect it then tries to reconnect, which the server certificate has to pass. A renewal that finds the certificate no longer valid does the same, and on opc.https, which has none, the check at that rate.
 
 The current list stays when tl is nil or does not parse; the error wraps errors.ErrInvalidSecurityConfig.
 
@@ -2472,7 +2472,7 @@ This is INSECURE and should only be used for development and testing.
 func Lifetime(d time.Duration) Option
 ```
 
-Lifetime sets the lifetime of the secure channel in milliseconds. The RequestedLifetime is a UInt32 (Part 4 §5.6.2.2): a negative duration is sent as 0 and one longer than about 49.7 days as the largest value.
+Lifetime sets the lifetime of the secure channel in milliseconds. After 75 % of it the client renews the SecurityToken, or on opc.https, which has none, validates the server certificate again (Part 4 §6.1.7). The RequestedLifetime is a UInt32 (Part 4 §5.6.2.2): a negative duration is sent as 0 and one longer than about 49.7 days as the largest value.
 
 #### func Locales
 
@@ -2514,7 +2514,7 @@ The client supplies "a sufficient number of Publish requests to the Server so th
 func OnUntrustedCertificate(h UntrustedCertificateHandler) Option
 ```
 
-OnUntrustedCertificate makes h decide about the server certificates the trust list does not contain, which the client otherwise refuses: an application can ask its user, or compare with a pinned certificate. h is called when a SecureChannel is opened, on a reconnect too, when its SecurityToken is renewed (by default every 45 minutes, see [Lifetime](#func-lifetime)), by [Client.SetTrustList](#func-client-settrustlist), and for the certificate of the CreateSession response, only with a certificate that is otherwise valid (OPC 10000-4 §6.1.3 Table 100):
+OnUntrustedCertificate makes h decide about the server certificates the trust list does not contain, which the client otherwise refuses: an application can ask its user, or compare with a pinned certificate. h is called when a SecureChannel is opened, on a reconnect too, when its SecurityToken is renewed (by default every 45 minutes, see [Lifetime](#func-lifetime)) and as often on opc.https, which has none, by [Client.SetTrustList](#func-client-settrustlist), and for the certificate of the CreateSession response, only with a certificate that is otherwise valid (OPC 10000-4 §6.1.3 Table 100):
 
   - its chain is complete, up to a self-signed certificate, with valid signatures, and nothing in it has expired;
   - nothing in it is revoked by the list of [TrustList](#func-trustlist), if there is one, or misses a revocation list that [TrustListValidation](#func-trustlistvalidation) does not excuse;
