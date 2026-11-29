@@ -4355,6 +4355,24 @@ WithPubSubAuthorizer restricts the PubSub configuration methods. Without it ever
 
 Whatever the authorizer, a session that configures a reader must be allowed to write its TargetVariables (CheckWrite and AccessLevel for the Value, CheckWrite and WriteMask for other Attributes), and one that adds published variables must be allowed to read them (CheckRead): Bad\_UserAccessDenied, Bad\_NotWritable otherwise. The runtime writes a target Attribute other than the Value only where its WriteMask allows it.
 
+#### func WithPubSubConfigurationProperties
+
+```go
+func WithPubSubConfigurationProperties(props ...*ua.KeyValuePair) Option
+```
+
+WithPubSubConfigurationProperties sets the ConfigurationProperties of the PubSub configuration: "additional properties for the PubSub configuration", whose meaning is that of transport protocol mappings or vendor-specific (Part 14 §6.2.12.4). They are in the PubSubConfiguration file, whose CloseAndUpdate merges others into them by key (§9.1.3.7.6). Those of a configuration [WithPubSubStore](#func-withpubsubstore) restores, none included, replace them. It needs [WithPubSub](#func-withpubsub).
+
+#### func WithPubSubDefaultSecurityKeyServices
+
+```go
+func WithPubSubDefaultSecurityKeyServices(services ...*ua.EndpointDescription) Option
+```
+
+WithPubSubDefaultSecurityKeyServices sets the DefaultSecurityKeyServices of the PubSub configuration: "The value is as default if not overwritten in the groups or DataSetReaders" (Part 14 §6.2.12.4). They are in the PubSubConfiguration file, whose CloseAndUpdate replaces them, and the caller of SetSecurityKeys for a group without SecurityKeyServices must be one of them ([Server.EnableSecurityKeyPush](#func-server-enablesecuritykeypush)). An sks.Puller pulls from them with [Server.PubSubDefaultSecurityKeyServices](#func-server-pubsubdefaultsecuritykeyservices). Those of a configuration [WithPubSubStore](#func-withpubsubstore) restores, none included, replace them.
+
+Each needs an ApplicationUri, the ApplicationType Server (pull) or Client (push), and the SecurityMode SignAndEncrypt (§6.2.5.4 Table 40). It needs [WithPubSub](#func-withpubsub).
+
 #### func WithPubSubStore
 
 ```go
@@ -6147,7 +6165,7 @@ PubSubComponentID returns the PubSub component of an object of the information m
 func (s *Server) PubSubDefaultSecurityKeyServices() []*ua.EndpointDescription
 ```
 
-PubSubDefaultSecurityKeyServices returns the DefaultSecurityKeyServices of the PubSub configuration: those of the groups and DataSetReaders that have no SecurityKeyServices (Part 14 §6.2.12.4). CloseAndUpdate sets them, and [WithPubSubStore](#func-withpubsubstore) keeps them. It is the DefaultSecurityKeyServices of an sks.Puller on the runtime of the server. The caller does not change the elements.
+PubSubDefaultSecurityKeyServices returns the DefaultSecurityKeyServices of the PubSub configuration: those of the groups and DataSetReaders that have no SecurityKeyServices (Part 14 §6.2.12.4). [WithPubSubDefaultSecurityKeyServices](#func-withpubsubdefaultsecuritykeyservices) and CloseAndUpdate set them, and [WithPubSubStore](#func-withpubsubstore) keeps them. It is the DefaultSecurityKeyServices of an sks.Puller on the runtime of the server. The caller does not change the elements.
 
 #### func (Server) PubSubNodeID
 

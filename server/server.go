@@ -290,6 +290,9 @@ type serverConfig struct {
 	pubsubAuth PubSubAuthorizer
 	// pubsubStore persists the PubSub configuration (WithPubSubStore).
 	pubsubStore PubSubConfigurationStore
+	// pubsubTop are the top-level fields of the PubSub configuration
+	// (WithPubSubDefaultSecurityKeyServices, WithPubSubConfigurationProperties).
+	pubsubTop pubsubTop
 
 	// diagnosticsOff starts the server with EnabledFlag false
 	// (WithServerDiagnostics).
@@ -392,6 +395,9 @@ func New(opts ...Option) (*Server, error) {
 	}
 	if cfg.pubsubStore != nil && cfg.pubsub == nil {
 		return nil, stderrors.New("server: WithPubSubStore needs WithPubSub")
+	}
+	if len(cfg.pubsubTop.services)+len(cfg.pubsubTop.props) > 0 && cfg.pubsub == nil {
+		return nil, stderrors.New("server: WithPubSubDefaultSecurityKeyServices and WithPubSubConfigurationProperties need WithPubSub")
 	}
 	if cfg.roleSetStore != nil && cfg.roleMgmt == nil {
 		return nil, stderrors.New("server: WithRoleSetStore needs WithRoleManagement")

@@ -411,6 +411,7 @@ This creates a server with:
 | `WithPushManagement(pm)` | ServerConfiguration push model ([Certificate Management](#certificate-management-push-model)) |
 | `WithPubSub(cfg, opts...)` | PubSub runtime with the PublishSubscribe information model ([PubSub](pubsub.md)) |
 | `Server.EnableSecurityKeyService(ks, opts...)`, `Server.EnableSecurityKeyPush(rings, opts...)` | Security Key Service of SecurityGroups and their folders, with `SKSKeyPusher(p)` its push targets too; target of the keys an SKS of the SecurityKeyServices pushes, those of the PubSub runtime of the server or of `SKSConfiguration(f)` ([PubSub security](pubsub.md#security)) |
+| `WithPubSubDefaultSecurityKeyServices(services...)`, `WithPubSubConfigurationProperties(props...)` | Top-level fields of the PubSub configuration ([PubSub](pubsub.md#the-pubsubconfiguration-file)) |
 | `WithPubSubStore(st)` | Persist the PubSub configuration ([PubSub configuration persistence](#pubsub-configuration-persistence)) |
 
 The full list is in [API.md](../API.md#server-configuration-options).

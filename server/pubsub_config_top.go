@@ -3,6 +3,7 @@
 package server
 
 import (
+	"fmt"
 	"slices"
 
 	"github.com/otfabric/go-opcua/ua"
@@ -16,15 +17,61 @@ type pubsubTop struct {
 	props    []*ua.KeyValuePair
 }
 
-// noPubSubTop are the top-level fields of a server without any.
-var noPubSubTop = &pubsubTop{}
-
-// pubsubTop returns the top-level fields, never nil.
+// pubsubTop returns the top-level fields, never nil: those of the options of
+// the server before others are applied.
 func (s *Server) pubsubTop() *pubsubTop {
 	if t := s.ps.top.Load(); t != nil {
 		return t
 	}
-	return noPubSubTop
+	return &s.cfg.pubsubTop
+}
+
+// WithPubSubDefaultSecurityKeyServices sets the DefaultSecurityKeyServices of
+// the PubSub configuration: "The value is as default if not overwritten in the
+// groups or DataSetReaders" (Part 14 §6.2.12.4). They are in the
+// PubSubConfiguration file, whose CloseAndUpdate replaces them, and the caller
+// of SetSecurityKeys for a group without SecurityKeyServices must be one of
+// them ([Server.EnableSecurityKeyPush]). An sks.Puller pulls from them with
+// [Server.PubSubDefaultSecurityKeyServices]. Those of a configuration
+// [WithPubSubStore] restores, none included, replace them.
+//
+// Each needs an ApplicationUri, the ApplicationType Server (pull) or Client
+// (push), and the SecurityMode SignAndEncrypt (§6.2.5.4 Table 40). It needs
+// [WithPubSub].
+func WithPubSubDefaultSecurityKeyServices(services ...*ua.EndpointDescription) Option {
+	return func(c *serverConfig) error {
+		for i, ep := range services {
+			switch {
+			case ep == nil || ep.Server == nil || ep.Server.ApplicationURI == "":
+				return fmt.Errorf("server: WithPubSubDefaultSecurityKeyServices: %d has no ApplicationUri", i)
+			case ep.Server.ApplicationType != ua.ApplicationTypeServer && ep.Server.ApplicationType != ua.ApplicationTypeClient:
+				return fmt.Errorf("server: WithPubSubDefaultSecurityKeyServices: %d has the ApplicationType %v", i, ep.Server.ApplicationType)
+			case ep.SecurityMode != ua.MessageSecurityModeSignAndEncrypt:
+				return fmt.Errorf("server: WithPubSubDefaultSecurityKeyServices: %d has the SecurityMode %v", i, ep.SecurityMode)
+			}
+		}
+		c.pubsubTop.services = slices.Clone(services)
+		return nil
+	}
+}
+
+// WithPubSubConfigurationProperties sets the ConfigurationProperties of the
+// PubSub configuration: "additional properties for the PubSub configuration",
+// whose meaning is that of transport protocol mappings or vendor-specific (Part
+// 14 §6.2.12.4). They are in the PubSubConfiguration file, whose CloseAndUpdate
+// merges others into them by key (§9.1.3.7.6). Those of a configuration
+// [WithPubSubStore] restores, none included, replace them. It needs
+// [WithPubSub].
+func WithPubSubConfigurationProperties(props ...*ua.KeyValuePair) Option {
+	return func(c *serverConfig) error {
+		for i, kv := range props {
+			if kv == nil || kv.Key == nil || kv.Key.Name == "" {
+				return fmt.Errorf("server: WithPubSubConfigurationProperties: %d has no key", i)
+			}
+		}
+		c.pubsubTop.props = (&pubsubTop{}).merge(&ua.PubSubConfiguration2DataType{ConfigurationProperties: props}).props
+		return nil
+	}
 }
 
 // fill sets the top-level fields of cfg.
@@ -76,8 +123,8 @@ func withoutNil[T any](xs []*T) []*T {
 
 // PubSubDefaultSecurityKeyServices returns the DefaultSecurityKeyServices of
 // the PubSub configuration: those of the groups and DataSetReaders that have
-// no SecurityKeyServices (Part 14 §6.2.12.4). CloseAndUpdate sets them, and
-// [WithPubSubStore] keeps them. It is the DefaultSecurityKeyServices of an
+// no SecurityKeyServices (Part 14 §6.2.12.4). [WithPubSubDefaultSecurityKeyServices] and
+// CloseAndUpdate set them, and [WithPubSubStore] keeps them. It is the DefaultSecurityKeyServices of an
 // sks.Puller on the runtime of the server. The caller does not change the
 // elements.
 func (s *Server) PubSubDefaultSecurityKeyServices() []*ua.EndpointDescription {

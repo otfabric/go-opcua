@@ -535,7 +535,9 @@ PublishSubscribe and the store of `server.WithPubSubStore`. They are applied
 unless RequireCompleteUpdate is TRUE and a reference failed; a
 ConfigurationProperty with the name of a credential is not in the file and its
 value is null in the address space (a file that was read and is written back
-keeps it). The DefaultSecurityKeyServices are the SecurityKeyServices of the
+keeps it). `server.WithPubSubDefaultSecurityKeyServices` and
+`server.WithPubSubConfigurationProperties` set the initial ones, those of an
+empty store. The DefaultSecurityKeyServices are the SecurityKeyServices of the
 groups and DataSetReaders that have none (§6.2.12.4), for the caller check of
 SetSecurityKeys (§9.1.3.3) and, with
 `sks.PullerOptions.DefaultSecurityKeyServices`
