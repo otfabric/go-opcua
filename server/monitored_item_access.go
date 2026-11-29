@@ -88,17 +88,17 @@ func (s *Server) monitorAccess(ctx context.Context, sc *uasc.SecureChannel, sess
 	return n.AccessStatus(ua.AccessLevelTypeCurrentRead)
 }
 
-// deniedItems returns the data items to modify of sess whose filter asks for
-// a deadband and that the session may not read.
-func (s *MonitoredItemService) deniedItems(sess *session, items []*ua.MonitoredItemModifyRequest) map[uint32]bool {
+// deniedItems returns the data items of sub to modify whose filter asks for a
+// deadband and that its session may not read.
+func (s *MonitoredItemService) deniedItems(sub *Subscription, items []*ua.MonitoredItemModifyRequest) map[uint32]bool {
 	var found []*MonitoredItem
 	s.Mu.Lock()
 	for _, it := range items {
 		if it == nil || it.RequestedParameters == nil || it.RequestedParameters.Filter == nil {
 			continue
 		}
-		mi := s.Items[it.MonitoredItemID]
-		if mi == nil || mi.isEvent || !mi.Sub.ownedBy(sess) {
+		mi := s.itemOf(sub, it.MonitoredItemID)
+		if mi == nil || mi.isEvent {
 			continue
 		}
 		if f, _ := uncheckedDataChangeFilter(mi.Req.ItemToMonitor, it.RequestedParameters.Filter); f.unchecked != nil {

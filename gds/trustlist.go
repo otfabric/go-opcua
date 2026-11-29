@@ -90,8 +90,10 @@ func (g *Client) ReadTrustList(ctx context.Context, masks ua.TrustListMasks) (*u
 // CloseAndUpdate (Part 12 §7.8.2.3): the server replaces the lists that
 // tl.SpecifiedLists names. It reports whether ApplyChanges must be called
 // before the server uses the new trust list. Open starts the transaction of the
-// session (Part 12 §7.8.2.2): it stays open if WriteTrustList fails, until
-// ApplyChanges or CancelChanges.
+// session, or continues it (Part 12 §7.8.2.2). It stays open if WriteTrustList
+// fails, until ApplyChanges, which applies the changes before, or
+// CancelChanges, which discards those too: "If a Method called within a
+// transaction fails", the state of the transaction does not change (§7.10.2).
 func (g *Client) WriteTrustList(ctx context.Context, tl *ua.TrustListDataType) (applyChangesRequired bool, err error) {
 	b, err := EncodeTrustList(tl)
 	if err != nil {

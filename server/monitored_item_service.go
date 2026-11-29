@@ -712,31 +712,16 @@ func (s *MonitoredItemService) createItems(req *ua.CreateMonitoredItemsRequest, 
 		// Check for event monitoring (AttributeIDEventNotifier with EventFilter).
 		var filterResult *ua.ExtensionObject
 		if isEventItem {
-			var ef *ua.EventFilter
-			if itemreq.RequestedParameters != nil && itemreq.RequestedParameters.Filter != nil {
-				if filter, ok := itemreq.RequestedParameters.Filter.Value.(*ua.EventFilter); ok {
-					ef = filter
-				} else if filter, ok := itemreq.RequestedParameters.Filter.Value.(ua.EventFilter); ok {
-					ef = &filter
-				}
-			}
-			if ef == nil {
+			emi, efr, st := s.parseEventFilter(itemreq.RequestedParameters.Filter)
+			if st != ua.StatusOK {
 				res[i] = &ua.MonitoredItemCreateResult{
-					StatusCode:   ua.StatusBadEventFilterInvalid,
-					FilterResult: ua.NewExtensionObject(nil),
-				}
-				continue
-			}
-			emi, efr, sc := s.SubService.srv.validateEventFilter(ef)
-			if sc != ua.StatusOK {
-				res[i] = &ua.MonitoredItemCreateResult{
-					StatusCode:   sc,
+					StatusCode:   st,
 					FilterResult: ua.NewExtensionObject(nil),
 				}
 				continue
 			}
 			s.SubService.srv.eventItems.register(item.ID, emi)
-			filterResult = ua.NewExtensionObject(efr)
+			filterResult = efr
 		} else if agg != nil {
 			filterResult = agg.filterResult()
 			s.aggItems.Add(1)
@@ -808,15 +793,67 @@ func (s *MonitoredItemService) ModifyMonitoredItems(ctx context.Context, sc *uas
 		return nil, st
 	}
 
+	sub, err := s.ownSubscription(req.RequestHeader, req.SubscriptionID)
+	if err != nil {
+		return nil, err
+	}
+
 	var cfgs map[uint32]aggregate.Config
 	var denied map[uint32]bool
 	outside(ctx, func(context.Context) {
-		cfgs = s.modifyAggregateConfigs(req.ItemsToModify)
-		denied = s.deniedItems(s.SubService.srv.session(req.RequestHeader), req.ItemsToModify)
+		cfgs = s.modifyAggregateConfigs(sub, req.ItemsToModify)
+		denied = s.deniedItems(sub, req.ItemsToModify)
 	})
-	resp, samples := s.modifyItems(req, cfgs, denied)
+	resp, samples, err := s.modifyItems(req, cfgs, denied)
 	outside(ctx, func(context.Context) { s.takeSamples(samples) })
-	return resp, nil
+	return resp, err
+}
+
+// ownSubscription returns the Subscription id, which "qualif[ies] the
+// monitoredItemId" of the MonitoredItem services. It is
+// Bad_SubscriptionIdInvalid when it "is not known or is not valid in the
+// context of the Session" of the request (Part 4 §5.13.3.3, §5.13.4.3,
+// §5.13.5.3, §5.13.6.3, Table 178).
+func (s *MonitoredItemService) ownSubscription(h *ua.RequestHeader, id uint32) (*Subscription, error) {
+	s.SubService.Mu.Lock()
+	sub, ok := s.SubService.Subs[id]
+	s.SubService.Mu.Unlock()
+	if !ok || !sub.ownedBy(s.SubService.srv.session(h)) {
+		return nil, ua.StatusBadSubscriptionIDInvalid
+	}
+	return sub, nil
+}
+
+// itemOf returns the item id if it is one of sub, or nil, for which the
+// status is Bad_MonitoredItemIdInvalid. Caller must hold s.Mu.
+func (s *MonitoredItemService) itemOf(sub *Subscription, id uint32) *MonitoredItem {
+	if item := s.Items[id]; item != nil && item.Sub == sub {
+		return item
+	}
+	return nil
+}
+
+// parseEventFilter reads the filter of an event item (Part 4 §7.22.3) and
+// returns its EventFilterResult as well.
+func (s *MonitoredItemService) parseEventFilter(eo *ua.ExtensionObject) (*EventMonitoredItem, *ua.ExtensionObject, ua.StatusCode) {
+	if eo == nil || eo.Value == nil {
+		return nil, nil, ua.StatusBadEventFilterInvalid
+	}
+	var ef *ua.EventFilter
+	switch v := eo.Value.(type) {
+	case *ua.EventFilter:
+		ef = v
+	case ua.EventFilter:
+		ef = &v
+	case *ua.DataChangeFilter, ua.DataChangeFilter, *ua.AggregateFilter, ua.AggregateFilter:
+		// "A monitoring filter cannot be used in combination with the
+		// attribute specified" (Part 4 Table 178).
+		return nil, nil, ua.StatusBadFilterNotAllowed
+	default:
+		return nil, nil, ua.StatusBadMonitoredItemFilterInvalid
+	}
+	emi, efr, st := s.SubService.srv.validateEventFilter(ef)
+	return emi, ua.NewExtensionObject(efr), st
 }
 
 // takeSamples takes the samples that a request has begun.
@@ -829,25 +866,25 @@ func (s *MonitoredItemService) takeSamples(samples []itemSample) {
 // modifyItems modifies the items of req, given their aggregate
 // configurations and those that the user may not read, and begins the
 // samples of those that start to report values or to calculate them.
-func (s *MonitoredItemService) modifyItems(req *ua.ModifyMonitoredItemsRequest, cfgs map[uint32]aggregate.Config, denied map[uint32]bool) (_ ua.Response, samples []itemSample) {
+func (s *MonitoredItemService) modifyItems(req *ua.ModifyMonitoredItemsRequest, cfgs map[uint32]aggregate.Config, denied map[uint32]bool) (_ ua.Response, samples []itemSample, _ error) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 
-	sess := s.SubService.srv.session(req.RequestHeader)
+	sub, err := s.ownSubscription(req.RequestHeader, req.SubscriptionID)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	results := make([]*ua.MonitoredItemModifyResult, len(req.ItemsToModify))
 	for i, item := range req.ItemsToModify {
-		mi, ok := s.Items[item.MonitoredItemID]
-		if !ok {
-			results[i] = &ua.MonitoredItemModifyResult{
-				StatusCode: ua.StatusBadMonitoredItemIDInvalid,
-			}
-			continue
+		var mi *MonitoredItem
+		if item != nil {
+			mi = s.itemOf(sub, item.MonitoredItemID)
 		}
-
-		if !mi.Sub.ownedBy(sess) {
+		if mi == nil {
 			results[i] = &ua.MonitoredItemModifyResult{
-				StatusCode: ua.StatusBadSessionIDInvalid,
+				StatusCode:   ua.StatusBadMonitoredItemIDInvalid,
+				FilterResult: ua.NewExtensionObject(nil),
 			}
 			continue
 		}
@@ -859,11 +896,23 @@ func (s *MonitoredItemService) modifyItems(req *ua.ModifyMonitoredItemsRequest, 
 			continue
 		}
 
-		// A data item gets its new filter validated first: an item whose
-		// filter is rejected keeps all its current parameters.
+		// The new filter is validated first: an item whose filter is rejected
+		// keeps all its current parameters.
 		revisedSampling := float64(mi.samplingInterval) / float64(time.Millisecond)
 		filterResult := ua.NewExtensionObject(nil)
 		sample := false
+		if item.RequestedParameters != nil && mi.isEvent {
+			emi, efr, st := s.parseEventFilter(item.RequestedParameters.Filter)
+			if st != ua.StatusOK {
+				results[i] = &ua.MonitoredItemModifyResult{
+					StatusCode:   st,
+					FilterResult: ua.NewExtensionObject(nil),
+				}
+				continue
+			}
+			s.SubService.srv.eventItems.register(mi.ID, emi)
+			filterResult = efr
+		}
 		if item.RequestedParameters != nil && !mi.isEvent {
 			pubInterval, _, _ := mi.Sub.timing()
 			pubMS := float64(pubInterval) / float64(time.Millisecond)
@@ -914,22 +963,6 @@ func (s *MonitoredItemService) modifyItems(req *ua.ModifyMonitoredItemsRequest, 
 				// Keep the newest samples when shrinking the queue.
 				mi.queue = mi.queue[len(mi.queue)-int(mi.queueSize):]
 			}
-			// Re-validate and update event filter when the item monitors events.
-			if mi.isEvent && item.RequestedParameters.Filter != nil {
-				var ef *ua.EventFilter
-				switch fv := item.RequestedParameters.Filter.Value.(type) {
-				case *ua.EventFilter:
-					ef = fv
-				case ua.EventFilter:
-					ef = &fv
-				}
-				if ef != nil {
-					srv := s.SubService.srv
-					if emi, _, sc := srv.validateEventFilter(ef); sc == ua.StatusOK && emi != nil {
-						srv.eventItems.register(mi.ID, emi)
-					}
-				}
-			}
 		}
 		mi.timestampsToReturn = ts
 		if sample {
@@ -955,7 +988,7 @@ func (s *MonitoredItemService) modifyItems(req *ua.ModifyMonitoredItemsRequest, 
 		},
 		Results:         results,
 		DiagnosticInfos: []*ua.DiagnosticInfo{},
-	}, samples
+	}, samples, nil
 }
 
 // monitoringModeValid reports whether mode is one of the enumeration (Part 4
@@ -977,31 +1010,27 @@ func (s *MonitoredItemService) SetMonitoringMode(ctx context.Context, sc *uasc.S
 	if !monitoringModeValid(req.MonitoringMode) {
 		return nil, ua.StatusBadMonitoringModeInvalid
 	}
-	resp, samples := s.setModes(req)
+	resp, samples, err := s.setModes(req)
 	outside(ctx, func(context.Context) { s.takeSamples(samples) })
-	return resp, nil
+	return resp, err
 }
 
 // setModes sets the mode of the items of req and begins the samples of those
 // whose calculation starts again.
-func (s *MonitoredItemService) setModes(req *ua.SetMonitoringModeRequest) (_ ua.Response, samples []itemSample) {
+func (s *MonitoredItemService) setModes(req *ua.SetMonitoringModeRequest) (_ ua.Response, samples []itemSample, _ error) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 
+	sub, err := s.ownSubscription(req.RequestHeader, req.SubscriptionID)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	results := make([]ua.StatusCode, len(req.MonitoredItemIDs))
-
-	sess := s.SubService.srv.session(req.RequestHeader)
-
-	for i := range req.MonitoredItemIDs {
-		id := req.MonitoredItemIDs[i]
-		item, ok := s.Items[id]
-		if !ok {
+	for i, id := range req.MonitoredItemIDs {
+		item := s.itemOf(sub, id)
+		if item == nil {
 			results[i] = ua.StatusBadMonitoredItemIDInvalid
-			continue
-		}
-
-		if !item.Sub.ownedBy(sess) {
-			results[i] = ua.StatusBadSessionIDInvalid
 			continue
 		}
 
@@ -1057,7 +1086,7 @@ func (s *MonitoredItemService) setModes(req *ua.SetMonitoringModeRequest) (_ ua.
 		},
 		Results:         results,
 		DiagnosticInfos: []*ua.DiagnosticInfo{},
-	}, samples
+	}, samples, nil
 
 }
 
@@ -1074,19 +1103,9 @@ func (s *MonitoredItemService) SetTriggering(ctx context.Context, sc *uasc.Secur
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 
-	// Validate the triggering item exists.
-	triggerItem, ok := s.Items[req.TriggeringItemID]
-	if !ok {
-		return &ua.SetTriggeringResponse{
-			ResponseHeader: responseHeader(req.RequestHeader.RequestHandle, ua.StatusBadMonitoredItemIDInvalid),
-		}, nil
-	}
-
-	sess := s.SubService.srv.session(req.RequestHeader)
-	if !triggerItem.Sub.ownedBy(sess) {
-		return &ua.SetTriggeringResponse{
-			ResponseHeader: responseHeader(req.RequestHeader.RequestHandle, ua.StatusBadSessionIDInvalid),
-		}, nil
+	sub, err := s.ownSubscription(req.RequestHeader, req.SubscriptionID)
+	if err != nil {
+		return nil, err
 	}
 	// Part 4 §5.13.5.3: nothing to add or remove is Bad_NothingToDo.
 	if len(req.LinksToAdd) == 0 && len(req.LinksToRemove) == 0 {
@@ -1095,7 +1114,8 @@ func (s *MonitoredItemService) SetTriggering(ctx context.Context, sc *uasc.Secur
 		}, nil
 	}
 	// The triggering item is one of the subscription the request names.
-	if triggerItem.Sub == nil || triggerItem.Sub.ID != req.SubscriptionID {
+	triggerItem := s.itemOf(sub, req.TriggeringItemID)
+	if triggerItem == nil {
 		return &ua.SetTriggeringResponse{
 			ResponseHeader: responseHeader(req.RequestHeader.RequestHandle, ua.StatusBadMonitoredItemIDInvalid),
 		}, nil
@@ -1106,10 +1126,7 @@ func (s *MonitoredItemService) SetTriggering(ctx context.Context, sc *uasc.Secur
 	// processed before the linksToAdd" (§5.13.5.2, Table 72), so a link
 	// named in both lists exists afterwards. Each list of results has "the
 	// size and order" of its own list in the request.
-	linked := func(id uint32) bool {
-		it, exists := s.Items[id]
-		return exists && it.Sub == triggerItem.Sub
-	}
+	linked := func(id uint32) bool { return s.itemOf(sub, id) != nil }
 	removeResults := make([]ua.StatusCode, len(req.LinksToRemove))
 	for i, linkID := range req.LinksToRemove {
 		if _, ok := triggerItem.triggers[linkID]; !ok || !linked(linkID) {
@@ -1133,9 +1150,9 @@ func (s *MonitoredItemService) SetTriggering(ctx context.Context, sc *uasc.Secur
 	}
 	// A triggered item that already holds samples is reported with the next
 	// notification of its trigger: wake Publish if the trigger has one queued.
-	if len(triggerItem.queue) > 0 && triggerItem.Mode == ua.MonitoringModeReporting && triggerItem.Sub != nil {
+	if len(triggerItem.queue) > 0 && triggerItem.Mode == ua.MonitoringModeReporting {
 		select {
-		case triggerItem.Sub.NotifyChannel <- &ua.MonitoredItemNotification{}:
+		case sub.NotifyChannel <- &ua.MonitoredItemNotification{}:
 		default:
 		}
 	}
@@ -1162,19 +1179,15 @@ func (s *MonitoredItemService) DeleteMonitoredItems(ctx context.Context, sc *uas
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 
-	sess := s.SubService.srv.session(req.RequestHeader)
+	sub, err := s.ownSubscription(req.RequestHeader, req.SubscriptionID)
+	if err != nil {
+		return nil, err
+	}
 
 	results := make([]ua.StatusCode, len(req.MonitoredItemIDs))
-	for i := range req.MonitoredItemIDs {
-		id := req.MonitoredItemIDs[i]
-		item, ok := s.Items[id]
-		if !ok {
+	for i, id := range req.MonitoredItemIDs {
+		if s.itemOf(sub, id) == nil {
 			results[i] = ua.StatusBadMonitoredItemIDInvalid
-			continue
-		}
-
-		if !item.Sub.ownedBy(sess) {
-			results[i] = ua.StatusBadSessionIDInvalid
 			continue
 		}
 

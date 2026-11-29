@@ -68,9 +68,11 @@ func (s *AttributeService) Read(ctx context.Context, sc *uasc.SecureChannel, r u
 
 		ns, err := s.srv.Namespace(int(n.NodeID.Namespace()))
 		if err != nil {
+			// "The node id refers to a node that does not exist in the
+			// Server address space" (Part 4 §5.11.2.4, Table 179).
 			results[i] = &ua.DataValue{
 				EncodingMask: ua.DataValueStatusCode,
-				Status:       ua.StatusBad,
+				Status:       ua.StatusBadNodeIDUnknown,
 			}
 			continue
 		}
@@ -515,7 +517,7 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 
 		ns, err := s.srv.Namespace(int(n.NodeID.Namespace()))
 		if err != nil {
-			status[i] = ua.StatusBadNodeNotInView
+			status[i] = ua.StatusBadNodeIDUnknown // Part 4 §5.11.4.4
 			continue
 		}
 		remember := func() {

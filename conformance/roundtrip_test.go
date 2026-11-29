@@ -27,7 +27,7 @@ func addFreshNode(t *testing.T, c *opcua.Client, f *testutil.Fixture, ctx contex
 			RequestedNewNodeID: ua.NewExpandedNodeID(nid, "", 0),
 			BrowseName:         &ua.QualifiedName{NamespaceIndex: f.NSIndex, Name: "rt_" + name},
 			NodeClass:          ua.NodeClassVariable,
-			TypeDefinition:     ua.NewNumericExpandedNodeID(0, 0),
+			TypeDefinition:     ua.NewNumericExpandedNodeID(0, id.BaseDataVariableType),
 		}},
 	})
 	require.NoError(t, err)

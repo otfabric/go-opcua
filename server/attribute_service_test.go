@@ -67,7 +67,7 @@ func TestAttributeService_Read(t *testing.T) {
 
 		readResp := resp.(*ua.ReadResponse)
 		require.Len(t, readResp.Results, 1)
-		assert.Equal(t, ua.StatusBad, readResp.Results[0].Status)
+		assert.Equal(t, ua.StatusBadNodeIDUnknown, readResp.Results[0].Status)
 	})
 
 	t.Run("read unknown node", func(t *testing.T) {
@@ -203,7 +203,7 @@ func TestAttributeService_Write(t *testing.T) {
 
 		writeResp := resp.(*ua.WriteResponse)
 		require.Len(t, writeResp.Results, 1)
-		assert.Equal(t, ua.StatusBadNodeNotInView, writeResp.Results[0])
+		assert.Equal(t, ua.StatusBadNodeIDUnknown, writeResp.Results[0])
 	})
 
 	t.Run("write to no-access node", func(t *testing.T) {

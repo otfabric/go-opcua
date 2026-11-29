@@ -70,7 +70,7 @@ func nodeAttributes(item *ua.AddNodesItem) ([]nodeAttribute, bool) {
 		if mask&ua.NodeAttributesMaskValue != 0 && v != nil && v.Value() != nil {
 			out = append(out, nodeAttribute{ua.AttributeIDValue, v})
 		}
-		if dataType != nil {
+		if !isNullNodeID(dataType) {
 			add(ua.NodeAttributesMaskDataType, ua.AttributeIDDataType, dataType)
 		}
 		add(ua.NodeAttributesMaskValueRank, ua.AttributeIDValueRank, rank)
@@ -165,8 +165,10 @@ func nodeAttributes(item *ua.AddNodesItem) ([]nodeAttribute, bool) {
 }
 
 // newNode returns the Node of an AddNodesItem, with the Attributes that it
-// specifies and the defaults of the server for the others.
-func newNode(nid *ua.NodeID, item *ua.AddNodesItem, attributes []nodeAttribute) *Node {
+// specifies. For the others of a Variable "the Server shall use the default
+// values from the TypeDefinitionNode" typ (Part 4 §5.8.2.2), where the
+// VariableType has them, otherwise defaults of its own.
+func newNode(nid *ua.NodeID, item *ua.AddNodesItem, typ *Node, attributes []nodeAttribute) *Node {
 	name := item.BrowseName.Name
 	var initial any
 	for _, a := range attributes {
@@ -176,7 +178,17 @@ func newNode(nid *ua.NodeID, item *ua.AddNodesItem, attributes []nodeAttribute) 
 	}
 	var n *Node
 	if item.NodeClass == ua.NodeClassVariable {
+		if v := initialValue(typ); initial == nil && v != nil {
+			initial = v().Value
+		}
 		n = NewVariableNode(nid, name, initial)
+		if dv := typ.getAttr(ua.AttributeIDDataType); dv != nil {
+			n.setAttr(ua.AttributeIDDataType, dv)
+		}
+		if dv := typ.getAttr(ua.AttributeIDValueRank); dv != nil {
+			n.setAttr(ua.AttributeIDValueRank, dv)
+			n.setAttr(ua.AttributeIDArrayDimensions, typ.getAttr(ua.AttributeIDArrayDimensions))
+		}
 	} else {
 		n = NewFolderNode(nid, name)
 		n.SetNodeClass(item.NodeClass)

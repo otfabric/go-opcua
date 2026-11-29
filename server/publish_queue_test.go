@@ -251,16 +251,19 @@ func TestPublish_FullQueueAnswersOldest(t *testing.T) {
 	sess := sessionOf(c)
 	limit := cap(sess.PublishRequests)
 	done := make([]chan error, limit+1)
+	var first uint32
 	for i := range done {
 		done[i] = make(chan error, 1)
 		publish(c, done[i])
 		want := min(i+1, limit)
 		require.Eventually(t, func() bool { return len(sess.PublishRequests) == want }, 10*time.Second, time.Millisecond)
 		if i == limit-1 {
-			require.Equal(t, limit, len(queuedIDs(sess)))
+			// Before the request that the queue has no room for is sent.
+			ids := queuedIDs(sess)
+			require.Len(t, ids, limit)
+			first = ids[0]
 		}
 	}
-	first := queuedIDs(sess)[0]
 
 	select {
 	case err := <-done[0]:

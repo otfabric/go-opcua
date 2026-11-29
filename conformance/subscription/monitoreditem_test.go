@@ -251,10 +251,10 @@ func TestMonitoredItem_MonitoringModes(t *testing.T) {
 	foreign := newClient(t, url)
 	require.Equal(t, []ua.StatusCode{ua.StatusOK, ua.StatusBadMonitoredItemIDInvalid},
 		sub.setMode(ua.MonitoringModeReporting, id, id+1000))
-	res := mustSendRaw[ua.SetMonitoringModeResponse](t, foreign, &ua.SetMonitoringModeRequest{
+	_, err := sendRaw[ua.SetMonitoringModeResponse](t, foreign, &ua.SetMonitoringModeRequest{
 		SubscriptionID: sub.id, MonitoringMode: ua.MonitoringModeDisabled, MonitoredItemIDs: []uint32{id},
 	})
-	require.Equal(t, []ua.StatusCode{ua.StatusBadSessionIDInvalid}, res.Results)
+	require.ErrorIs(t, err, ua.StatusBadSubscriptionIDInvalid)
 	// The foreign request must not have disabled the item.
 	writeInt32(t, c, f.Int32, 6)
 	require.Equal(t, []any{int32(6)}, values(sub.nextData()))
@@ -327,9 +327,11 @@ func TestMonitoredItem_Modify(t *testing.T) {
 	require.Equal(t, uint32(100), res[1].RevisedQueueSize)
 	require.Equal(t, ua.StatusBadMonitoredItemIDInvalid, res[2].StatusCode)
 
-	res = modify(newClient(t, url), ua.TimestampsToReturnNeither,
-		&ua.MonitoredItemModifyRequest{MonitoredItemID: id, RequestedParameters: params(99, 1, true)})
-	require.Equal(t, ua.StatusBadSessionIDInvalid, res[0].StatusCode)
+	_, err := sendRaw[ua.ModifyMonitoredItemsResponse](t, newClient(t, url), &ua.ModifyMonitoredItemsRequest{
+		SubscriptionID: sub.id, TimestampsToReturn: ua.TimestampsToReturnNeither,
+		ItemsToModify: []*ua.MonitoredItemModifyRequest{{MonitoredItemID: id, RequestedParameters: params(99, 1, true)}},
+	})
+	require.ErrorIs(t, err, ua.StatusBadSubscriptionIDInvalid)
 	// The foreign modify must not have changed the handle.
 	writeInt32(t, c, f.Int32, 9)
 	require.Equal(t, []uint32{50}, handles(sub.nextData()))
@@ -369,7 +371,7 @@ func TestMonitoredItem_DeleteAndTriggeringStatuses(t *testing.T) {
 		_, err = sendRaw[ua.SetTriggeringResponse](t, foreign, &ua.SetTriggeringRequest{
 			SubscriptionID: sub.id, TriggeringItemID: trig, LinksToAdd: []uint32{a},
 		})
-		require.ErrorIs(t, err, ua.StatusBadSessionIDInvalid)
+		require.ErrorIs(t, err, ua.StatusBadSubscriptionIDInvalid)
 	})
 
 	t.Run("Delete", func(t *testing.T) {
@@ -382,12 +384,12 @@ func TestMonitoredItem_DeleteAndTriggeringStatuses(t *testing.T) {
 			return len(seen) == 3
 		}, "initial values of all three items")
 
-		res := mustSendRaw[ua.DeleteMonitoredItemsResponse](t, foreign, &ua.DeleteMonitoredItemsRequest{
+		_, err := sendRaw[ua.DeleteMonitoredItemsResponse](t, foreign, &ua.DeleteMonitoredItemsRequest{
 			SubscriptionID: sub.id, MonitoredItemIDs: []uint32{a},
 		})
-		require.Equal(t, []ua.StatusCode{ua.StatusBadSessionIDInvalid}, res.Results)
+		require.ErrorIs(t, err, ua.StatusBadSubscriptionIDInvalid)
 
-		res = mustSendRaw[ua.DeleteMonitoredItemsResponse](t, c, &ua.DeleteMonitoredItemsRequest{
+		res := mustSendRaw[ua.DeleteMonitoredItemsResponse](t, c, &ua.DeleteMonitoredItemsRequest{
 			SubscriptionID: sub.id, MonitoredItemIDs: []uint32{a, a + 1000},
 		})
 		require.Equal(t, []ua.StatusCode{ua.StatusOK, ua.StatusBadMonitoredItemIDInvalid}, res.Results)

@@ -640,16 +640,19 @@ func TestSubscription_DeleteStatuses(t *testing.T) {
 		r := mustSendRaw[ua.SetPublishingModeResponse](t, c, &ua.SetPublishingModeRequest{SubscriptionIDs: []uint32{mine.id}})
 		return r.Results[0] == ua.StatusBadSubscriptionIDInvalid
 	}, "subscription deleted")
-	eventually(t, func() bool {
-		return mine.setMode(ua.MonitoringModeReporting, itemIDs...)[0] == ua.StatusBadMonitoredItemIDInvalid
-	}, "monitored items deleted with their subscription")
+	_, err := sendRaw[ua.SetMonitoringModeResponse](t, c, &ua.SetMonitoringModeRequest{
+		SubscriptionID: mine.id, MonitoringMode: ua.MonitoringModeReporting, MonitoredItemIDs: itemIDs,
+	})
+	require.ErrorIs(t, err, ua.StatusBadSubscriptionIDInvalid)
+	other := newRawSub(t, c, rawSubParams{})
+	require.Equal(t, []ua.StatusCode{ua.StatusBadMonitoredItemIDInvalid}, other.setMode(ua.MonitoringModeReporting, itemIDs...))
 
 	// Deleting again reports the subscription as unknown.
 	res = mustSendRaw[ua.DeleteSubscriptionsResponse](t, c, &ua.DeleteSubscriptionsRequest{SubscriptionIDs: []uint32{mine.id}})
 	require.Equal(t, []ua.StatusCode{ua.StatusBadSubscriptionIDInvalid}, res.Results)
 
 	// Creating items on a deleted subscription is refused.
-	_, err := sendRaw[ua.CreateMonitoredItemsResponse](t, c, &ua.CreateMonitoredItemsRequest{
+	_, err = sendRaw[ua.CreateMonitoredItemsResponse](t, c, &ua.CreateMonitoredItemsRequest{
 		SubscriptionID:     mine.id,
 		TimestampsToReturn: ua.TimestampsToReturnNeither,
 		ItemsToCreate:      []*ua.MonitoredItemCreateRequest{itemSpec{node: f.Int32, handle: 1}.request()},

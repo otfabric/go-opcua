@@ -336,3 +336,32 @@ func TestBrowse_SymmetricReferences(t *testing.T) {
 	require.Empty(t, browse(f.out, ua.BrowseDirectionInverse))
 	require.Empty(t, browse(f.a, ua.BrowseDirectionInverse))
 }
+
+// TestTranslate_SymmetricReferences: as in Browse, "Symmetric References are
+// always considered to be in forward direction" (Part 4 §5.9.2.2): a path
+// follows one from both ends, and by neither as an inverse one.
+func TestTranslate_SymmetricReferences(t *testing.T) {
+	f := newViewFixture(t)
+	sym := NewFolderNode(ua.NewStringNodeID(f.ns.ID(), "IsPeerOf"), "IsPeerOf")
+	sym.SetNodeClass(ua.NodeClassReferenceType)
+	sym.setAttr(ua.AttributeIDSymmetric, DataValueFromValue(true))
+	f.ns.AddNode(sym)
+	require.True(t, f.a.addRef(f.out, sym.ID(), true))
+	require.True(t, f.b.addRef(f.out, sym.ID(), true))
+	require.True(t, f.out.addRef(f.b, sym.ID(), true))
+	path := func(from, to *Node, inverse bool) (targets []*ua.NodeID) {
+		got, st := f.srv.relativePathTargets(from.ID(), &ua.RelativePath{Elements: []*ua.RelativePathElement{
+			{ReferenceTypeID: sym.ID(), IsInverse: inverse, TargetName: to.BrowseName()}}}, nil)
+		require.Equal(t, len(got) == 0, st != ua.StatusOK)
+		for _, p := range got {
+			targets = append(targets, p.TargetID.NodeID)
+		}
+		return targets
+	}
+	require.Equal(t, []*ua.NodeID{f.out.ID()}, path(f.a, f.out, false))
+	require.Equal(t, []*ua.NodeID{f.a.ID()}, path(f.out, f.a, false))
+	// Both directions of it are one relationship.
+	require.Equal(t, []*ua.NodeID{f.b.ID()}, path(f.out, f.b, false))
+	require.Empty(t, path(f.a, f.out, true))
+	require.Empty(t, path(f.out, f.a, true))
+}

@@ -113,6 +113,11 @@ type Node struct {
 	// is added.
 	sessionRoles bool
 
+	// instances are the Nodes that AddNodes added beneath the Node, from its
+	// TypeDefinition (addInstances), which DeleteNodes deletes with it.
+	// Guarded by mu.
+	instances []*Node
+
 	// writer takes clients' Writes of the Value instead of the node
 	// (SetValueWriter). Guarded by mu.
 	writer ValueWriter

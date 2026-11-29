@@ -28,7 +28,7 @@ func TestNodeManagementService_AddNodes(t *testing.T) {
 				RequestedNewNodeID: ua.NewExpandedNodeID(newNodeID, "", 0),
 				BrowseName:         &ua.QualifiedName{NamespaceIndex: ns.ID(), Name: "dynamic_var_1"},
 				NodeClass:          ua.NodeClassVariable,
-				TypeDefinition:     ua.NewExpandedNodeID(nil, "", 0),
+				TypeDefinition:     ua.NewExpandedNodeID(ua.NewNumericNodeID(0, id.BaseDataVariableType), "", 0),
 			}},
 		}
 		resp, err := svc.AddNodes(context.Background(), nil, req, 1)
@@ -56,6 +56,7 @@ func TestNodeManagementService_AddNodes(t *testing.T) {
 				RequestedNewNodeID: ua.NewExpandedNodeID(newNodeID, "", 0),
 				BrowseName:         &ua.QualifiedName{NamespaceIndex: ns.ID(), Name: "dynamic_var_mask"},
 				NodeClass:          ua.NodeClassVariable,
+				TypeDefinition:     ua.NewExpandedNodeID(ua.NewNumericNodeID(0, id.BaseDataVariableType), "", 0),
 				NodeAttributes: ua.NewExtensionObject(&ua.VariableAttributes{
 					SpecifiedAttributes: uint32(ua.NodeAttributesMaskWriteMask | ua.NodeAttributesMaskUserWriteMask),
 					WriteMask:           uint32(ua.AttributeWriteMaskDisplayName),
@@ -98,7 +99,7 @@ func TestNodeManagementService_AddNodes(t *testing.T) {
 		assert.Equal(t, ua.StatusBadNodeIDExists, addResp.Results[0].StatusCode)
 	})
 
-	t.Run("add node with nil node ID returns error", func(t *testing.T) {
+	t.Run("add node with nil node ID and no parent returns error", func(t *testing.T) {
 		req := &ua.AddNodesRequest{
 			RequestHeader: reqHeader(),
 			NodesToAdd: []*ua.AddNodesItem{{
@@ -112,7 +113,7 @@ func TestNodeManagementService_AddNodes(t *testing.T) {
 
 		addResp := resp.(*ua.AddNodesResponse)
 		require.Len(t, addResp.Results, 1)
-		assert.Equal(t, ua.StatusBadNodeIDInvalid, addResp.Results[0].StatusCode)
+		assert.Equal(t, ua.StatusBadParentNodeIDInvalid, addResp.Results[0].StatusCode)
 	})
 
 	t.Run("wrong request type", func(t *testing.T) {

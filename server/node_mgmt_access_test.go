@@ -24,6 +24,7 @@ func nodeMgmtCalls(t *testing.T, svc *NodeManagementService, hdr *ua.RequestHead
 		RequestedNewNodeID: ua.NewExpandedNodeID(newID, "", 0),
 		BrowseName:         &ua.QualifiedName{NamespaceIndex: nsIdx, Name: "added"},
 		NodeClass:          ua.NodeClassVariable,
+		TypeDefinition:     ua.NewExpandedNodeID(ua.NewNumericNodeID(0, id.BaseDataVariableType), "", 0),
 	}}}, 1)
 	require.NoError(t, err)
 	r2, err := svc.AddReferences(ctx, nil, &ua.AddReferencesRequest{RequestHeader: hdr, ReferencesToAdd: []*ua.AddReferencesItem{{
@@ -116,6 +117,7 @@ func TestNodeManagement_Namespace0Protected(t *testing.T) {
 		RequestedNewNodeID: ua.NewExpandedNodeID(ua.NewStringNodeID(ns.ID(), "x"), "", 0),
 		BrowseName:         &ua.QualifiedName{NamespaceIndex: ns.ID(), Name: "x"},
 		NodeClass:          ua.NodeClassObject,
+		TypeDefinition:     ua.NewExpandedNodeID(ua.NewNumericNodeID(0, id.BaseObjectType), "", 0),
 	}, nil}}, 1)
 	require.NoError(t, err)
 	res := resp.(*ua.AddNodesResponse).Results
@@ -141,7 +143,7 @@ func TestNodeManagement_Namespace0Protected(t *testing.T) {
 	require.NoError(t, err)
 	res = resp.(*ua.AddNodesResponse).Results
 	require.Equal(t, ua.StatusBadUserAccessDenied, res[0].StatusCode)
-	require.Equal(t, ua.StatusBadNodeIDInvalid, res[1].StatusCode)
+	require.Equal(t, ua.StatusBadUserAccessDenied, res[1].StatusCode)
 }
 
 // nmController decides node management by itself.
@@ -228,6 +230,26 @@ func TestNodeManagement_RBAC(t *testing.T) {
 	}
 	grant(obj, ua.PermissionTypeAddNode|ua.PermissionTypeAddReference|ua.PermissionTypeRemoveReference)
 	grant(srv.Node(victim), ua.PermissionTypeDeleteNode)
+	// AddNode is the permission of a namespace (Part 3 §8.55): the parent
+	// cannot grant it.
+	add, _, _, _ = nodeMgmtCalls(t, svc, hdr, ns.ID(), obj.ID(), ua.NewStringNodeID(ns.ID(), "gone"))
+	require.Equal(t, ua.StatusBadUserAccessDenied, add)
+	defaults := func(uri string, role *ua.NodeID, p ua.PermissionType) {
+		t.Helper()
+		require.NoError(t, srv.SetNamespaceDefaults(uri, NamespaceDefaults{
+			RolePermissions: []*ua.RolePermissionType{{RoleID: role, Permissions: p}}}))
+	}
+	// Nor another namespace, or another role.
+	defaults("http://opcfoundation.org/UA/", ua.RoleOperator.NodeID(), ua.PermissionTypeAddNode)
+	defaults(ns.Name(), ua.RoleSecurityAdmin.NodeID(), ua.PermissionTypeAddNode)
+	add, _, _, _ = nodeMgmtCalls(t, svc, hdr, ns.ID(), obj.ID(), ua.NewStringNodeID(ns.ID(), "gone"))
+	require.Equal(t, ua.StatusBadUserAccessDenied, add)
+	defaults(ns.Name(), ua.RoleOperator.NodeID(), ua.PermissionTypeAddNode)
+	// The parent has to grant the Reference to the new Node.
+	grant(obj, ua.PermissionTypeAddNode)
+	add, _, _, _ = nodeMgmtCalls(t, svc, hdr, ns.ID(), obj.ID(), ua.NewStringNodeID(ns.ID(), "gone"))
+	require.Equal(t, ua.StatusBadUserAccessDenied, add)
+	grant(obj, ua.PermissionTypeAddReference|ua.PermissionTypeRemoveReference)
 	add, addRef, delRef, del = nodeMgmtCalls(t, svc, hdr, ns.ID(), obj.ID(), victim)
 	require.Equal(t, []ua.StatusCode{ua.StatusOK, ua.StatusOK, ua.StatusOK, ua.StatusOK}, []ua.StatusCode{add, addRef, delRef, del})
 
@@ -244,6 +266,14 @@ func TestNodeManagement_RBAC(t *testing.T) {
 	ac := srv.cfg.accessController.(*RBACAccessController)
 	require.Equal(t, ua.StatusBadUserAccessDenied, ac.CheckAddNodes(context.Background(), nil, &ua.AddNodesItem{}))
 	require.Equal(t, ua.StatusBadUserAccessDenied, ac.CheckAddNodes(context.Background(), nil, nil))
+	parent := ua.NewExpandedNodeID(obj.ID(), "", 0)
+	for _, requested := range []*ua.ExpandedNodeID{nil, ua.NewTwoByteExpandedNodeID(0),
+		ua.NewExpandedNodeID(ua.NewNumericNodeID(0, 1), "urn:unknown", 0)} {
+		require.Equal(t, ua.StatusBadUserAccessDenied, ac.CheckAddNodes(context.Background(), sess.handle(),
+			&ua.AddNodesItem{ParentNodeID: parent, RequestedNewNodeID: requested}))
+	}
+	require.Equal(t, ua.StatusOK, ac.CheckAddNodes(context.Background(), sess.handle(),
+		&ua.AddNodesItem{ParentNodeID: parent, RequestedNewNodeID: ua.NewExpandedNodeID(ua.NewNumericNodeID(0, 1), ns.Name(), 0)}))
 	require.Equal(t, ua.StatusOK, ac.CheckDeleteNodes(context.Background(), nil, &ua.DeleteNodesItem{NodeID: ua.NewStringNodeID(ns.ID(), "gone")}))
 	require.Equal(t, ua.StatusOK, ac.CheckDeleteNodes(context.Background(), nil, &ua.DeleteNodesItem{}))
 	require.Equal(t, ua.StatusBadUserAccessDenied, ac.CheckDeleteNodes(context.Background(), nil, nil))

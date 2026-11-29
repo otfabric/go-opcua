@@ -66,13 +66,20 @@ func TestMonitoredItem_Triggering(t *testing.T) {
 	writeInt32(t, c, f.Int32, 9)
 	require.Equal(t, []uint32{1}, handles(sub.nextData()))
 
-	// Nothing to add or remove, and a trigger of another subscription.
+	// Nothing to add or remove, an unknown subscription, and a trigger of
+	// another one.
 	_, err := sendRaw[ua.SetTriggeringResponse](t, c, &ua.SetTriggeringRequest{SubscriptionID: sub.id, TriggeringItemID: trig})
 	require.ErrorIs(t, err, ua.StatusBadNothingToDo)
 	_, err = sendRaw[ua.SetTriggeringResponse](t, c, &ua.SetTriggeringRequest{
 		SubscriptionID: sub.id + 1000, TriggeringItemID: trig, LinksToAdd: []uint32{linked},
 	})
+	require.ErrorIs(t, err, ua.StatusBadSubscriptionIDInvalid)
+	other := newRawSub(t, c, rawSubParams{})
+	_, err = sendRaw[ua.SetTriggeringResponse](t, c, &ua.SetTriggeringRequest{
+		SubscriptionID: other.id, TriggeringItemID: trig, LinksToAdd: []uint32{linked},
+	})
 	require.ErrorIs(t, err, ua.StatusBadMonitoredItemIDInvalid)
+	mustSendRaw[ua.DeleteSubscriptionsResponse](t, c, &ua.DeleteSubscriptionsRequest{SubscriptionIDs: []uint32{other.id}})
 
 	// Linked again, then the triggering item deleted: its links go with it.
 	mustSendRaw[ua.SetTriggeringResponse](t, c, &ua.SetTriggeringRequest{

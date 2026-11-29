@@ -630,6 +630,18 @@ func (s *Server) Namespaces() []NameSpace {
 // way it changes the ConfigurationVersion of the namespace for a Variable
 // with the Constant bit of its AccessLevelEx (Part 3 §8.58).
 func (s *Server) ChangeNotification(n *ua.NodeID) {
+	if n != nil && s.monitoredItems() != nil {
+		if ns, err := s.Namespace(int(n.Namespace())); err == nil {
+			if m, ok := ns.(*MapNamespace); ok && m.announceLater(n) {
+				return
+			}
+		}
+	}
+	s.changeNotification(n)
+}
+
+// changeNotification is ChangeNotification for a Node whose value can be read.
+func (s *Server) changeNotification(n *ua.NodeID) {
 	m := s.monitoredItems()
 	if m == nil {
 		// Service not yet initialized (called before Start()).
@@ -1346,6 +1358,9 @@ func (s *Server) ns0() NameSpace {
 }
 
 func (s *Server) Node(nid *ua.NodeID) *Node {
+	if nid == nil {
+		return nil
+	}
 	v := s.nsView.Load()
 	if v == nil {
 		return nil

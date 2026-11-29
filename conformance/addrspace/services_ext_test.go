@@ -36,6 +36,12 @@ func TestNodeMgmt_AddedNodesAreFullyUsable(t *testing.T) {
 			NodeClass:          class,
 			TypeDefinition:     ua.NewTwoByteExpandedNodeID(0),
 		}
+		if class == ua.NodeClassObject {
+			item.TypeDefinition = ua.NewNumericExpandedNodeID(0, id.BaseObjectType)
+		}
+		if class == ua.NodeClassVariable {
+			item.TypeDefinition = ua.NewNumericExpandedNodeID(0, id.BaseDataVariableType)
+		}
 		if attrs != nil {
 			item.NodeAttributes = ua.NewExtensionObject(attrs)
 		} else {
@@ -212,7 +218,7 @@ func TestNodeMgmt_ReferencesAndDeletion(t *testing.T) {
 				SpecifiedAttributes: uint32(ua.NodeAttributesMaskValue),
 				Value:               ua.MustVariant("SN-0002"),
 			}),
-			TypeDefinition: ua.NewTwoByteExpandedNodeID(0),
+			TypeDefinition: ua.NewNumericExpandedNodeID(0, id.PropertyType),
 		}}})
 		require.NoError(t, err)
 		require.Equal(t, ua.StatusOK, add.Results[0].StatusCode)
@@ -324,7 +330,7 @@ func TestQuery_FilterOperators(t *testing.T) {
 
 		related := func(src, ref, tgt *ua.NodeID) []int32 {
 			resp, err := queryByType(ctx, c, f.CustomVarType, true, &ua.ContentFilter{Elements: []*ua.ContentFilterElement{
-				element(ua.FilterOperatorRelatedTo, lit(src), lit(ref), lit(tgt), lit(uint32(1))),
+				element(ua.FilterOperatorRelatedTo, lit(src), lit(tgt), lit(ref), lit(uint32(1)), lit(true), lit(true)),
 			}}, 0)
 			require.NoError(t, err)
 			var got []int32

@@ -2426,6 +2426,9 @@ type MapNamespace struct {
 	// This can be used to be alerted when a value is changed from the opc server
 	ExternalNotification chan string
 
+	// later are the Nodes whose change is announced once Mu is free, by
+	// the one goroutine that announces says is running. Guarded by laterMu.
+
 }
 ```
 
@@ -2465,7 +2468,7 @@ func (ns *MapNamespace) Browse(bd *ua.BrowseDescription) *ua.BrowseResult
 func (ns *MapNamespace) ChangeNotification(key string)
 ```
 
-ChangeNotification notifies OPC UA subscribers if a key was changed without using the SetValue function.
+ChangeNotification notifies OPC UA subscribers if a key was changed without using the SetValue function. It may be called with Mu locked (not with Mu read-locked): the subscribers then get the value that the key has when Mu is unlocked.
 
 #### func (MapNamespace) DeleteNode
 
@@ -3111,6 +3114,10 @@ type Node struct {
 	// RolePermissions that Read reduces to the roles of the session
 	// (DefaultUserRolePermissions, Part 3 §5.2.9). Set before the node
 	// is added.
+
+	// instances are the Nodes that AddNodes added beneath the Node, from its
+	// TypeDefinition (addInstances), which DeleteNodes deletes with it.
+	// Guarded by mu.
 
 	// writer takes clients' Writes of the Value instead of the node
 	// (SetValueWriter). Guarded by mu.
@@ -3812,7 +3819,7 @@ func EnableNodeManagement() Option
 
 EnableNodeManagement lets clients change the address space with the AddNodes, AddReferences, DeleteNodes and DeleteReferences services. Each operation is authorized:
 
-  - An [AccessController](#type-accesscontroller) that implements [NodeManagementAccessController](#type-nodemanagementaccesscontroller) decides every operation ([RBACAccessController](#type-rbacaccesscontroller) does, from the AddNode, DeleteNode, AddReference and RemoveReference permissions).
+  - An [AccessController](#type-accesscontroller) that implements [NodeManagementAccessController](#type-nodemanagementaccesscontroller) decides every operation ([RBACAccessController](#type-rbacaccesscontroller) does, from the AddNode, DeleteNode, AddReference and RemoveReference permissions). The RequestedNewNodeID of an AddNodesItem it is asked about is the one that the server assigned, where the client requested none.
   - Any other AccessController, the [DefaultAccessController](#type-defaultaccesscontroller) included, is asked CheckWrite for the node the operation changes: the parent of AddNodes, the node of DeleteNodes and the source node of AddReferences and DeleteReferences. Nodes of namespace 0 cannot be added or deleted and their references cannot be changed.
 
 The diagnostics nodes of other sessions are never changed. A refused operation answers Bad\_UserAccessDenied (Part 4 §5.8.2 to §5.8.5).
@@ -4264,7 +4271,7 @@ Multicast discovery tells everybody on the local network segment that the server
 func WithNodeVersionOnAddNodes(enabled bool) Option
 ```
 
-WithNodeVersionOnAddNodes sets whether every node the AddNodes service adds gets a NodeVersion Property, so that the changes of the nodes that clients add are reported in GeneralModelChangeEvents (see [WithModelChangeEvents](#func-withmodelchangeevents)); DeleteNodes deletes the Property with its node. It is off by default: AddNodes adds the node the client asked for and no other.
+WithNodeVersionOnAddNodes sets whether every node the AddNodes service adds gets a NodeVersion Property, so that the changes of the nodes that clients add are reported in GeneralModelChangeEvents (see [WithModelChangeEvents](#func-withmodelchangeevents)); DeleteNodes deletes the Property with its node. The nodes that AddNodes adds beneath it from its TypeDefinition get none. It is off by default.
 
 #### func WithOperationLimits
 
@@ -4915,7 +4922,7 @@ Attributes returns the checks of the Attributes by their permissions (Part 3 §8
 func (ac *RBACAccessController) CheckAddNodes(_ context.Context, sess *Session, item *ua.AddNodesItem) ua.StatusCode
 ```
 
-CheckAddNodes allows AddNodes below a parent node whose RolePermissions grant one of the session's roles the AddNode permission (Part 3 §8.55). Unlike the other checks of the RBACAccessController, node management needs an explicit permission: a parent without RolePermissions, or no parent, refuses it.
+CheckAddNodes allows AddNodes where the DefaultRolePermissions of the namespace of the new Node grant one of the session's roles the AddNode permission, the only RolePermissions that it is used in, and the parent grants the AddReference permission for the Reference to the new Node (Part 3 §8.55). Unlike the other checks of the RBACAccessController, node management needs an explicit permission: a namespace without DefaultRolePermissions, a parent without RolePermissions, or no parent, refuses it.
 
 #### func (RBACAccessController) CheckAddReferences
 

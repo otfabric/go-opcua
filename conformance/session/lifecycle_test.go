@@ -291,25 +291,23 @@ func TestSession_CloseDeletesSubscriptionsAndItems(t *testing.T) {
 	require.NoError(t, err)
 	itemID := mon.Results[0].MonitoredItemID
 
-	itemState := func() ua.StatusCode {
-		var out ua.StatusCode
-		err := observer.Send(ctx, &ua.SetMonitoringModeRequest{
-			SubscriptionID:   sub.SubscriptionID,
-			MonitoringMode:   ua.MonitoringModeReporting,
-			MonitoredItemIDs: []uint32{itemID},
-		}, func(r ua.Response) error {
-			out = r.(*ua.SetMonitoringModeResponse).Results[0]
-			return nil
-		})
-		require.NoError(t, err)
-		return out
+	itemExists := func() bool {
+		srv.MonitoredItemService.Mu.Lock()
+		defer srv.MonitoredItemService.Mu.Unlock()
+		return srv.MonitoredItemService.Items[itemID] != nil
 	}
-	require.Equal(t, ua.StatusBadSessionIDInvalid, itemState(), "item must exist and belong to another session")
+	require.True(t, itemExists())
+	// Another session has no access to it.
+	require.ErrorIs(t, observer.Send(ctx, &ua.SetMonitoringModeRequest{
+		SubscriptionID:   sub.SubscriptionID,
+		MonitoringMode:   ua.MonitoringModeReporting,
+		MonitoredItemIDs: []uint32{itemID},
+	}, func(ua.Response) error { return nil }), ua.StatusBadSubscriptionIDInvalid)
 
 	require.NoError(t, c.CloseSession(ctx))
 	require.Nil(t, c.Session())
 	require.Equal(t, subscriptionGone, subscriptionState(t, observer, sub.SubscriptionID))
-	require.Equal(t, ua.StatusBadMonitoredItemIDInvalid, itemState())
+	require.False(t, itemExists())
 
 	// A second CloseSession without a session is a no-op.
 	require.NoError(t, c.CloseSession(ctx))

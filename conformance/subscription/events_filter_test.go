@@ -341,7 +341,7 @@ func TestEvents_FilterValidation(t *testing.T) {
 
 	t.Run("NotAnEventFilter", func(t *testing.T) {
 		res := create(ua.NewExtensionObject(&ua.DataChangeFilter{Trigger: ua.DataChangeTriggerStatusValue}))
-		require.Equal(t, ua.StatusBadEventFilterInvalid, res.StatusCode)
+		require.Equal(t, ua.StatusBadFilterNotAllowed, res.StatusCode)
 	})
 
 	whereResult := func(where ...*ua.ContentFilterElement) []*ua.ContentFilterElementResult {
@@ -438,6 +438,57 @@ func TestEvents_ModifyFilter(t *testing.T) {
 	require.Len(t, mine[0].EventFields, 2)
 	require.Equal(t, "passes", mine[0].EventFields[0].Value().(*ua.LocalizedText).Text)
 	require.Equal(t, uint16(600), mine[0].EventFields[1].Value())
+}
+
+// TestEvents_ModifyInvalidFilter: a filter that is not valid is refused as at
+// CreateMonitoredItems, and the item keeps its parameters; one that is accepted
+// answers its EventFilterResult (Part 4 §5.13.3.2, §5.13.3.4, §7.22.3).
+func TestEvents_ModifyInvalidFilter(t *testing.T) {
+	f, url := eventSetup(t)
+	rig := newEventRig(t, f, url)
+	id1, _ := rig.addItem(1, eventFilter([]string{"Severity"}))
+
+	modify := func(filter *ua.ExtensionObject) *ua.MonitoredItemModifyResult {
+		t.Helper()
+		res := mustSendRaw[ua.ModifyMonitoredItemsResponse](t, rig.c, &ua.ModifyMonitoredItemsRequest{
+			SubscriptionID:     rig.sub.id,
+			TimestampsToReturn: ua.TimestampsToReturnNeither,
+			ItemsToModify: []*ua.MonitoredItemModifyRequest{{
+				MonitoredItemID:     id1,
+				RequestedParameters: &ua.MonitoringParameters{ClientHandle: 9, QueueSize: 10, Filter: filter},
+			}},
+		})
+		return res.Results[0]
+	}
+	for name, tc := range map[string]struct {
+		filter *ua.ExtensionObject
+		want   ua.StatusCode
+	}{
+		"no filter":           {nil, ua.StatusBadEventFilterInvalid},
+		"no select clause":    {eventFilter(nil), ua.StatusBadEventFilterInvalid},
+		"DataChangeFilter":    {ua.NewExtensionObject(&ua.DataChangeFilter{}), ua.StatusBadFilterNotAllowed},
+		"AggregateFilter":     {ua.NewExtensionObject(&ua.AggregateFilter{AggregateConfiguration: &ua.AggregateConfiguration{}}), ua.StatusBadFilterNotAllowed},
+		"not a filter at all": {ua.NewExtensionObject(&ua.Argument{}), ua.StatusBadMonitoredItemFilterInvalid},
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.Equal(t, tc.want, modify(tc.filter).StatusCode)
+			rig.emit(&server.BaseEvent{Severity: 400, Message: ua.NewLocalizedText("kept")})
+			require.Equal(t, []any{uint16(400)}, rig.collectUntil(1, uint16(400))[1])
+
+			res := rig.sub.createItems(ua.TimestampsToReturnNeither, itemSpec{
+				node: f.EventObject, attr: ua.AttributeIDEventNotifier, handle: 3, queue: 1, filter: tc.filter,
+			})
+			require.Equal(t, tc.want, res[0].StatusCode)
+		})
+	}
+
+	// An element of the where clause that is not supported is told.
+	res := modify(eventFilter([]string{"Severity"}, element(ua.FilterOperatorInView, lit(uint16(1)))))
+	require.Equal(t, ua.StatusOK, res.StatusCode)
+	efr, ok := res.FilterResult.Value.(*ua.EventFilterResult)
+	require.True(t, ok)
+	require.Equal(t, []ua.StatusCode{ua.StatusOK}, efr.SelectClauseResults)
+	require.Equal(t, ua.StatusBadFilterOperatorUnsupported, efr.WhereClauseResult.ElementResults[0].StatusCode)
 }
 
 // TestEvents_MonitoringModeAndDelete verifies event items honour the

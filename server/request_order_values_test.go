@@ -203,6 +203,7 @@ func TestSample_KeepsParametersOfItsBegin(t *testing.T) {
 	f := newSamplerFixture(t)
 	sess := f.srv.sb.NewSession()
 	f.sub.Session = sess
+	f.srv.SubscriptionService.Subs[f.sub.ID] = f.sub
 	nodeID := f.node("modified")
 	entered, release := make(chan struct{}, 1), make(chan struct{})
 	f.ns.AddNode(NewVariableNode(nodeID, "modified", ValueFunc(func() *ua.DataValue {

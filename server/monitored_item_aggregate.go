@@ -300,15 +300,15 @@ func (s *MonitoredItemService) createAggregateConfigs(items []*ua.MonitoredItemC
 }
 
 // modifyAggregateConfigs returns the configuration of the Variable of every
-// item to modify that gets an AggregateFilter, by MonitoredItemId.
-func (s *MonitoredItemService) modifyAggregateConfigs(items []*ua.MonitoredItemModifyRequest) map[uint32]aggregate.Config {
+// item of sub to modify that gets an AggregateFilter, by MonitoredItemId.
+func (s *MonitoredItemService) modifyAggregateConfigs(sub *Subscription, items []*ua.MonitoredItemModifyRequest) map[uint32]aggregate.Config {
 	nodes := make(map[uint32]*ua.NodeID)
 	s.Mu.Lock()
 	for _, it := range items {
 		if it == nil || it.RequestedParameters == nil || aggregateFilterOf(it.RequestedParameters.Filter) == nil {
 			continue
 		}
-		if mi := s.Items[it.MonitoredItemID]; mi != nil && !mi.isEvent {
+		if mi := s.itemOf(sub, it.MonitoredItemID); mi != nil && !mi.isEvent {
 			nodes[mi.ID] = mi.Req.ItemToMonitor.NodeID
 		}
 	}

@@ -3,7 +3,9 @@
 package server
 
 import (
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
@@ -188,4 +190,104 @@ func TestMapNamespace_Attribute_NodeID(t *testing.T) {
 	// NodeID attribute
 	dv := ns.Attribute(nid, ua.AttributeIDNodeID)
 	require.Equal(t, ua.StatusOK, dv.Status)
+}
+
+// TestMapNamespace_Concurrent: the Attributes and Browse read Data under its
+// lock, and so does the sample of a monitored item, which SetValue and a Write
+// cause (run with -race).
+func TestMapNamespace_Concurrent(t *testing.T) {
+	f := newSamplerFixture(t)
+	ns := NewMapNamespace(f.srv, "map_ns")
+	ns.SetValue("k", int32(0))
+	nid := ua.NewStringNodeID(ns.ID(), "k")
+	item := f.add(1, nid, nil)
+	var wg sync.WaitGroup
+	for _, work := range []func(i int){
+		func(i int) { ns.SetValue("k", int32(i)) },
+		func(i int) { ns.SetValue("other", int32(i)) },
+		func(i int) { _ = ns.SetAttribute(nid, ua.AttributeIDValue, DataValueFromValue(int32(i))) },
+		func(int) { _ = ns.Attribute(nid, ua.AttributeIDValue) },
+		func(int) { _ = ns.Attribute(nid, ua.AttributeIDDataType) },
+		func(int) {
+			_ = ns.Browse(&ua.BrowseDescription{NodeID: ua.NewNumericNodeID(ns.ID(), id.ObjectsFolder), ResultMask: uint32(ua.BrowseResultMaskAll)})
+		},
+	} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range 100 {
+				work(i)
+			}
+		}()
+	}
+	wg.Wait()
+	ns.SetValue("k", int32(1000))
+	require.Eventually(t, func() bool {
+		got := f.queued(item)
+		return len(got) > 0 && got[len(got)-1] == int32(1000)
+	}, 5*time.Second, time.Millisecond)
+}
+
+// TestMapNamespace_ChangeNotificationLocked: ChangeNotification with Mu locked,
+// as the map_server example calls it, announces the value that the keys have
+// when it is unlocked.
+func TestMapNamespace_ChangeNotificationLocked(t *testing.T) {
+	f := newSamplerFixture(t)
+	ns := NewMapNamespace(f.srv, "map_ns")
+	ns.SetValue("a", int32(0))
+	ns.SetValue("b", int32(0))
+	a := f.add(1, ua.NewStringNodeID(ns.ID(), "a"), nil)
+	b := f.add(2, ua.NewStringNodeID(ns.ID(), "b"), nil)
+
+	ns.Mu.Lock()
+	for i := int32(1); i <= 3; i++ {
+		ns.Data["a"], ns.Data["b"] = i, i*10
+		ns.ChangeNotification("a")
+		ns.ChangeNotification("b")
+	}
+	ns.Mu.Unlock()
+	require.Eventually(t, func() bool {
+		qa, qb := f.queued(a), f.queued(b)
+		return len(qa) > 0 && qa[len(qa)-1] == int32(3) && len(qb) > 0 && qb[len(qb)-1] == int32(30)
+	}, 5*time.Second, time.Millisecond)
+
+	// The announcements end, and begin again.
+	idle := func() bool {
+		ns.laterMu.Lock()
+		defer ns.laterMu.Unlock()
+		return !ns.announces
+	}
+	require.Eventually(t, idle, 5*time.Second, time.Millisecond)
+	ns.Mu.Lock()
+	ns.Data["a"] = int32(4)
+	ns.ChangeNotification("a")
+	ns.Mu.Unlock()
+	require.Eventually(t, func() bool {
+		q := f.queued(a)
+		return q[len(q)-1] == int32(4)
+	}, 5*time.Second, time.Millisecond)
+	require.Eventually(t, idle, 5*time.Second, time.Millisecond)
+}
+
+// TestMapNamespace_AnnouncePanic: a panic while a change is announced does not
+// end the process.
+func TestMapNamespace_AnnouncePanic(t *testing.T) {
+	f := newSamplerFixture(t)
+	ns := NewMapNamespace(f.srv, "map_ns")
+	ns.SetValue("k", int32(0))
+	nid := ua.NewStringNodeID(ns.ID(), "k")
+	item := f.add(1, nid, nil)
+	item.Req = &ua.MonitoredItemCreateRequest{} // no ItemToMonitor
+	require.Panics(t, func() { f.srv.changeNotification(nid) })
+	require.NotPanics(t, func() { ns.announceNode(nid) })
+}
+
+// TestNamespaceObjects_NoDataType: the Attributes of an Object have no DataType
+// (Part 3 §5.5.1).
+func TestNamespaceObjects_NoDataType(t *testing.T) {
+	srv := newTestServer()
+	for _, ns := range []NameSpace{NewNodeNameSpace(srv, "urn:node"), NewMapNamespace(srv, "urn:map")} {
+		_, err := ns.Objects().Attribute(ua.AttributeIDDataType)
+		require.ErrorIs(t, err, ua.StatusBadAttributeIDInvalid, "%T", ns)
+	}
 }

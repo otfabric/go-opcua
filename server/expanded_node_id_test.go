@@ -33,7 +33,7 @@ func TestExpandedNodeIDNamespaceURI(t *testing.T) {
 		t.Helper()
 		resp, err := svc.AddNodes(ctx, nil, &ua.AddNodesRequest{RequestHeader: reqHeader(), NodesToAdd: []*ua.AddNodesItem{{
 			ParentNodeID: parent, ReferenceTypeID: ua.NewNumericNodeID(0, id.Organizes), RequestedNewNodeID: requested,
-			BrowseName: &ua.QualifiedName{NamespaceIndex: ns.ID(), Name: "N"}, NodeClass: ua.NodeClassObject, TypeDefinition: typ,
+			BrowseName: &ua.QualifiedName{NamespaceIndex: ns.ID(), Name: requested.NodeID.String()}, NodeClass: ua.NodeClassObject, TypeDefinition: typ,
 		}}}, 1)
 		require.NoError(t, err)
 		return resp.(*ua.AddNodesResponse).Results[0]
