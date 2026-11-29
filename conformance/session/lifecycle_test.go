@@ -19,6 +19,7 @@ import (
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
+	"github.com/otfabric/go-opcua/internal/testutil/testport"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uacp"
@@ -319,16 +320,15 @@ func TestSession_CloseDeletesSubscriptionsAndItems(t *testing.T) {
 // the Hello. The server needs a fixed port here: on port 0 the check this guards
 // against never compared the port.
 func TestClient_ServerPublishedOnAnotherPort(t *testing.T) {
-	probe, err := net.Listen("tcp", "localhost:0")
-	require.NoError(t, err)
-	listenPort := probe.Addr().(*net.TCPAddr).Port
-	require.NoError(t, probe.Close())
-
-	srv, err := server.New(server.EndPoint("localhost", listenPort), server.InsecureNoSecurity(),
-		server.EnableAuthMode(ua.UserTokenTypeAnonymous))
-	require.NoError(t, err)
-	require.NoError(t, srv.Start(context.Background()))
-	cleanup.Register(t, func() { _ = srv.Close() })
+	var srv *server.Server
+	listenPort := testport.BindTCP(t, func(port int) error {
+		var err error
+		srv, err = server.New(server.EndPoint("localhost", port), server.InsecureNoSecurity(),
+			server.EnableAuthMode(ua.UserTokenTypeAnonymous))
+		require.NoError(t, err)
+		cleanup.Register(t, func() { _ = srv.Close() })
+		return srv.Start(context.Background())
+	})
 	require.Equal(t, listenPort, srv.Port())
 	f := testutil.AddFixture(t, srv)
 

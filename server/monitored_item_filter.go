@@ -416,6 +416,11 @@ type itemSample struct {
 	// there, dv the value.
 	readAt, readEnd time.Time
 	dv              *ua.DataValue
+	// What ModifyMonitoredItems changes, as it was when the sample began: new
+	// parameters apply to the samples begun after them.
+	filter             dataChangeFilter
+	clientHandle       uint32
+	timestampsToReturn ua.TimestampsToReturn
 }
 
 // sampleItem takes one sample of a data item and queues it when the filter
@@ -502,7 +507,12 @@ func (s *MonitoredItemService) beginSample(item *MonitoredItem, now time.Time, f
 	s.cancelDeferredSample(item)
 	item.lastSampled = now
 	item.sampleSeq++
-	return itemSample{item: item, now: now, force: force, seq: item.sampleSeq}
+	return itemSample{
+		item: item, now: now, force: force, seq: item.sampleSeq,
+		filter:             item.filter,
+		clientHandle:       item.Req.RequestedParameters.ClientHandle,
+		timestampsToReturn: item.timestampsToReturn,
+	}
 }
 
 // endSample queues the sample p when the filter lets its value through. A
@@ -521,7 +531,7 @@ func (s *MonitoredItemService) endSample(p itemSample) {
 		return
 	}
 	cur := stateOf(dv)
-	if !p.force && item.hasLast && !item.filter.changed(item.last, cur) {
+	if !p.force && item.hasLast && !p.filter.changed(item.last, cur) {
 		return
 	}
 	item.last, item.hasLast = cur, true
@@ -531,9 +541,9 @@ func (s *MonitoredItemService) endSample(p itemSample) {
 		dv.ServerTimestamp = p.readEnd
 		dv.EncodingMask |= ua.DataValueServerTimestamp
 	}
-	_ = ua.ApplyTimestampsToReturn(dv, item.timestampsToReturn)
+	_ = ua.ApplyTimestampsToReturn(dv, p.timestampsToReturn)
 	val := &ua.MonitoredItemNotification{
-		ClientHandle: item.Req.RequestedParameters.ClientHandle,
+		ClientHandle: p.clientHandle,
 		Value:        dv,
 	}
 	item.enqueue(val)
