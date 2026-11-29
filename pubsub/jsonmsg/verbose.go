@@ -1,0 +1,190 @@
+// SPDX-License-Identifier: MIT
+
+package jsonmsg
+
+import (
+	"bytes"
+	"encoding/json"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/otfabric/go-opcua/ua"
+)
+
+// metaDataOf returns the metadata of a field of md, nil if there is none.
+func metaDataOf(md *ua.DataSetMetaDataType, index uint16) *ua.FieldMetaData {
+	if md == nil || int(index) >= len(md.Fields) {
+		return nil
+	}
+	return md.Fields[index]
+}
+
+// verboseField writes x, a Variant or DataValue with the value v, as a DataSet
+// field with the metadata f in md: the UaType and UaTypeId of a concrete
+// DataType are omitted and a Variant is collapsed to its Value (Part 14
+// §7.2.5.4.2). "If RawData =FALSE, then the Publisher always includes the full
+// Variant with the UaType or ExtensionObject with UaTypeId" for the fields the
+// DataSetMetaData does not type (§7.2.5.4.3); if it is TRUE, they have no UaType
+// and UaTypeId (Table 186).
+func (e *encoder) verboseField(x any, v *ua.Variant, md *ua.DataSetMetaDataType, f *ua.FieldMetaData, raw, dataValue bool, co []ua.CodecOption) error {
+	b, err := ua.EncodeJSON(x, co...)
+	if err != nil {
+		return err
+	}
+	if kind(b) != '{' {
+		e.buf.Write(b) // a Variant without value
+		return nil
+	}
+	ms, _ := objectMembers(b, math.MaxInt32) // the object just written
+	concrete := byte(ua.TypeIDNull)
+	if v != nil {
+		concrete = byte(v.Type())
+	}
+	// A value of another type (a bad status in place of the value, Table 35)
+	// is not the one the metadata describes.
+	typed := concrete == f.BuiltInType
+	// "BaseDataType" and the ValueRanks Any (-2) and OneOrMoreDimensions (0).
+	abstract := f.BuiltInType == byte(ua.TypeIDVariant) || f.ValueRank == -2 || f.ValueRank == 0
+	_, matrix := lookup(ms, "Dimensions")
+	if raw && !typed && concrete == byte(ua.TypeIDStatusCode) {
+		abstract = false // in place of the value too
+	}
+
+	var out []member
+	value := json.RawMessage("null")
+	for _, m := range ms {
+		switch m.key {
+		case "UaType":
+			if raw || (typed && !abstract) {
+				continue
+			}
+		case "Value":
+			m.val = verboseMember(m.val, md, f, raw, typed, abstract, co)
+			value = m.val
+		}
+		out = append(out, m)
+	}
+	if !dataValue && !matrix && (raw || typed) && !abstract {
+		e.buf.Write(value)
+		return nil
+	}
+	o := e.object()
+	for _, m := range out {
+		o.key(m.key)
+		e.buf.Write(m.val)
+	}
+	o.end()
+	return nil
+}
+
+// verboseMember writes the Value of a field.
+func verboseMember(val json.RawMessage, md *ua.DataSetMetaDataType, f *ua.FieldMetaData, raw, typed, abstract bool, co []ua.CodecOption) json.RawMessage {
+	if raw {
+		val = withoutTypes(val)
+	}
+	if !typed {
+		return val
+	}
+	if f.BuiltInType == byte(ua.TypeIDExtensionObject) {
+		// "Structure using subtype of the DataType in the FieldMetaData" has
+		// its UaTypeId (Table 186).
+		id, _ := ua.EncodeJSON(f.DataType, co...)
+		return each(val, func(x json.RawMessage) json.RawMessage { return withoutTypeID(x, id) })
+	}
+	if f.BuiltInType == byte(ua.TypeIDInt32) {
+		// "When an Enumeration is encoded in a Variant [...] the value is
+		// encoded as a JSON number" (OPC 10000-6 §5.4.4.2).
+		if def := enumOf(md, f); def != nil && !abstract {
+			return each(val, func(x json.RawMessage) json.RawMessage { return verboseEnum(x, def) })
+		}
+	}
+	return val
+}
+
+// each applies f to a value or to every element of an array.
+func each(val json.RawMessage, f func(json.RawMessage) json.RawMessage) json.RawMessage {
+	if kind(val) != '[' {
+		return f(val)
+	}
+	var els []json.RawMessage
+	_ = json.Unmarshal(val, &els) // the array just written
+	var b bytes.Buffer
+	b.WriteByte('[')
+	for i, x := range els {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.Write(f(x))
+	}
+	b.WriteByte(']')
+	return b.Bytes()
+}
+
+// withoutTypeID is a structure without the UaTypeId id.
+func withoutTypeID(x json.RawMessage, id []byte) json.RawMessage {
+	if kind(x) != '{' {
+		return x
+	}
+	ms, _ := objectMembers(x, math.MaxInt32)
+	if t, ok := lookup(ms, "UaTypeId"); !ok || !bytes.Equal(t, id) {
+		return x
+	}
+	return withoutMember(ms, "UaTypeId")
+}
+
+// withoutTypes is a value without any UaType and UaTypeId, which are no names
+// of structure fields (OPC 10000-6 §5.4.6).
+func withoutTypes(x json.RawMessage) json.RawMessage {
+	switch kind(x) {
+	case '[':
+		return each(x, withoutTypes)
+	case '{':
+		ms, _ := objectMembers(x, math.MaxInt32)
+		out := slices.DeleteFunc(ms, func(m member) bool { return m.key == "UaType" || m.key == "UaTypeId" })
+		for i := range out {
+			out[i].val = withoutTypes(out[i].val)
+		}
+		return withoutMember(out, "")
+	}
+	return x
+}
+
+// enumOf returns the definition of the Enumeration DataType of a field in its
+// DataSetMetaData, nil if it has none.
+func enumOf(md *ua.DataSetMetaDataType, f *ua.FieldMetaData) *ua.EnumDefinition {
+	for _, d := range md.EnumDataTypes {
+		if d != nil && d.DataTypeID != nil && f.DataType != nil && d.DataTypeID.Equal(f.DataType) && ua.TypeID(d.BuiltInType) == ua.TypeIDInt32 {
+			return d.EnumDefinition
+		}
+	}
+	return nil
+}
+
+// verboseEnum writes the value of an Enumeration as <name>_<value>, one without
+// a name as a String (OPC 10000-6 §5.4.4.2).
+func verboseEnum(x json.RawMessage, def *ua.EnumDefinition) json.RawMessage {
+	n := string(x)
+	for _, f := range def.Fields {
+		if f != nil && strconv.FormatInt(f.Value, 10) == n {
+			b, _ := json.Marshal(f.Name + "_" + n)
+			return b
+		}
+	}
+	return json.RawMessage(strconv.Quote(n))
+}
+
+// enumNumber is the number of an Enumeration in either encoding.
+func enumNumber(x json.RawMessage) json.RawMessage {
+	if kind(x) != '"' {
+		return x
+	}
+	var s string
+	_ = json.Unmarshal(x, &s) // a String of a valid document
+	n := s[strings.LastIndexByte(s, '_')+1:]
+	if _, err := strconv.ParseInt(n, 10, 32); err != nil {
+		return x
+	}
+	return json.RawMessage(n)
+}

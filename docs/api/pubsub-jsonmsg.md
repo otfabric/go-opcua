@@ -22,9 +22,11 @@ whose Messages member is an array of DataSetMessages, or a single DataSetMessage
 	 "MinorVersion":1,"Timestamp":"..","Status":{..},
 	 "MessageType":"ua-keyframe","Payload":{"Field":..}}
 
-with the members its [ua.JSONDataSetMessageContentMask](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#JSONDataSetMessageContentMask) selects; without the bit it is the Payload object alone.
+with the members its [ua.JSONDataSetMessageContentMask](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#JSONDataSetMessageContentMask) selects; without the bit it is the Payload object alone, {} for a keep-alive. The PublisherId and the WriterGroupName are in the DataSetMessages when the NetworkMessage has no header with them (§7.2.5.4.1 Table 185).
 
 The fields of the Payload are written as the [ua.DataSetFieldContentMask](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#DataSetFieldContentMask) of the DataSetMessage asks: as a Variant ({"UaType":7,"Value":27}) when no bit is set, as a DataValue ({"UaType":7,"Value":27,"Status":.., "SourceTimestamp":..}) when one of the StatusCode, timestamp or picoseconds bits is set. With the RawData bit the UaType is left out (27, or {"Value":27,"Status":..}; OPC 10000-14 §6.2.4.2 Table 35). The values use the Compact JSON encoding of OPC UA 1.05.04 (see [ua.EncodeJSON](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#EncodeJSON)), or the Verbose encoding when the FieldEncoding2 bit of the DataSetMessage content mask is set and the FieldEncoding1 bit is not. With FieldEncoding1 the RawData bit is ignored (§6.3.2.3.1 Table 112).
+
+In the Verbose encoding the DataSetMetaData of the writer ([EncodeOptions.MetaData](#func-encodeoptions-metadata)) has the types: a field of a concrete DataType has no UaType, a Structure no UaTypeId, and a Variant is its Value, with RawData and without (§7.2.5.4.2, §7.2.5.4.3 Table 186). Without RawData, fields of the abstract DataTypes and of the ValueRanks Any and OneOrMoreDimensions are whole Variants; enumerations are "name\_value" (OPC 10000-6 §5.4.4.2). Decode needs the same DataSetMetaData for the types of these fields. A writer without DataSetMetaData sends the UaType.
 
 #### Actions {#hdr-Actions}
 
@@ -290,7 +292,7 @@ type EncodeOptions struct {
 	// NamespaceArray, if set, makes NodeIds in values use namespace URIs.
 	NamespaceArray []string
 	// MetaData, if set, supplies the field names of fields whose Name is
-	// empty (by their Index).
+	// empty (by their Index) and the types of the Verbose encoding.
 	MetaData message.MetaDataLookup
 	// NumericPublisherID writes numeric PublisherIds as JSON numbers, as
 	// some 1.04 implementations expect, instead of the strings of Part 14

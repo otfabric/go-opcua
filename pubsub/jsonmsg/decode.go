@@ -3,8 +3,10 @@
 package jsonmsg
 
 import (
+	"bytes"
 	"encoding/json"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -207,6 +209,11 @@ func (d *decoder) messages(nm *message.NetworkMessage, raw json.RawMessage) erro
 			dsm, err = d.dataSetMessage(nm, ms)
 		} else {
 			dsm = d.newDataSetMessage()
+			if len(ms) == 0 {
+				// A keep-alive without header is "an empty JSON object"
+				// (Part 14 §7.2.5.4.1 Table 185).
+				dsm.Type = message.DataSetMessageKeepAlive
+			}
 			err = d.payload(nm, dsm, ms)
 		}
 		if err != nil {
@@ -422,7 +429,7 @@ func (d *decoder) field(raw json.RawMessage, fmd *ua.FieldMetaData) (*ua.DataVal
 			}
 		}
 	}
-	v, err := d.rawValue(raw, fmd)
+	v, err := d.rawValue(raw, nil, fmd)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -466,11 +473,13 @@ func (d *decoder) dataValue(raw json.RawMessage, ms []member, fmd *ua.FieldMetaD
 		if _, typed := lookup(ms, "UaType"); typed || !hasValue {
 			return nil, 0, err
 		}
-		v, verr := d.rawValue(val, fmd)
+		dims, _ := lookup(ms, "Dimensions")
+		v, verr := d.rawValue(val, dims, fmd)
 		if verr != nil {
 			return nil, 0, err
 		}
 		dv = ua.DataValue{}
+		ms = slices.DeleteFunc(ms, func(m member) bool { return m.key == "Dimensions" })
 		if derr := ua.DecodeJSON(withoutMember(ms, "Value"), &dv, d.co...); derr != nil {
 			return nil, 0, derr
 		}
@@ -496,9 +505,9 @@ func (d *decoder) dataValue(raw json.RawMessage, ms []member, fmd *ua.FieldMetaD
 	return &dv, fm, nil
 }
 
-// rawValue decodes a RawData field: with metadata as its declared type,
-// without by its JSON form.
-func (d *decoder) rawValue(raw json.RawMessage, fmd *ua.FieldMetaData) (*ua.Variant, error) {
+// rawValue decodes a field without UaType, with the Dimensions dims of a matrix:
+// with metadata as its declared type, without by its JSON form.
+func (d *decoder) rawValue(raw, dims json.RawMessage, fmd *ua.FieldMetaData) (*ua.Variant, error) {
 	bt := byte(0)
 	if fmd != nil {
 		bt = fmd.BuiltInType
@@ -512,6 +521,9 @@ func (d *decoder) rawValue(raw json.RawMessage, fmd *ua.FieldMetaData) (*ua.Vari
 		}
 	case bt > 0 && bt <= byte(ua.TypeIDDiagnosticInfo):
 		value := raw
+		if bt == byte(ua.TypeIDInt32) && bytes.IndexByte(raw, '"') >= 0 {
+			value = each(raw, enumNumber)
+		}
 		if bt == byte(ua.TypeIDExtensionObject) && kind(raw) == '{' && fmd.DataType != nil {
 			// The structure without its UaTypeId: add the DataType.
 			if ms, err := objectMembers(raw, math.MaxInt32); err == nil {
@@ -532,6 +544,10 @@ func (d *decoder) rawValue(raw json.RawMessage, fmd *ua.FieldMetaData) (*ua.Vari
 		doc = strconv.AppendUint(doc, uint64(bt), 10)
 		doc = append(doc, `,"Value":`...)
 		doc = append(doc, value...)
+		if dims != nil {
+			doc = append(doc, `,"Dimensions":`...)
+			doc = append(doc, dims...)
+		}
 		doc = append(doc, '}')
 		var v ua.Variant
 		if err := ua.DecodeJSON(doc, &v, d.co...); err != nil {
@@ -672,7 +688,8 @@ func withoutMember(ms []member, key string) []byte {
 		if len(b) > 1 {
 			b = append(b, ',')
 		}
-		b = strconv.AppendQuote(b, m.key)
+		k, _ := json.Marshal(m.key)
+		b = append(b, k...)
 		b = append(b, ':')
 		b = append(b, m.val...)
 	}

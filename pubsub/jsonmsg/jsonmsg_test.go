@@ -174,10 +174,7 @@ func TestRoundTrip(t *testing.T) {
 						count = 1
 					}
 					hasDSMHeader := nmMask&dsmHeader != 0
-					if typ == message.DataSetMessageKeepAlive && !hasDSMHeader {
-						continue
-					}
-					if typ != message.DataSetMessageKeyFrame && dsmMask&ua.JSONDataSetMessageContentMaskMessageType == 0 {
+					if typ != message.DataSetMessageKeyFrame && (typ != message.DataSetMessageKeepAlive || hasDSMHeader) && dsmMask&ua.JSONDataSetMessageContentMaskMessageType == 0 {
 						continue // the type cannot travel
 					}
 					name := fmt.Sprintf("nm=%d/dsm=%d/fm=%d/%s", nmMask, dsmMask, fm, typ)
@@ -189,6 +186,22 @@ func TestRoundTrip(t *testing.T) {
 						require.True(t, json.Valid(b), "%s", b)
 						out, err := Decode(b, &DecodeOptions{MetaData: md, DataSetWriterID: 10})
 						require.NoError(t, err, "%s", b)
+						checkRoundTrip(t, in, out, b)
+
+						// With the DataSetMetaData the VerboseEncoding needs
+						// no UaType.
+						b, err = Encode(in, &EncodeOptions{MetaData: md})
+						require.NoError(t, err)
+						out, err = Decode(b, &DecodeOptions{MetaData: md, DataSetWriterID: 10})
+						require.NoError(t, err, "%s", b)
+						if dsmMask&(ua.JSONDataSetMessageContentMaskFieldEncoding1|ua.JSONDataSetMessageContentMaskFieldEncoding2) == ua.JSONDataSetMessageContentMaskFieldEncoding2 &&
+							fm == 0 && typ != message.DataSetMessageKeepAlive {
+							require.NotContains(t, string(b), "UaType")
+							for _, m := range out.Messages {
+								require.Equal(t, ua.DataSetFieldContentMaskRawData, m.FieldContentMask, "%s", b)
+								m.FieldContentMask = 0
+							}
+						}
 						checkRoundTrip(t, in, out, b)
 					})
 				}
@@ -226,13 +239,24 @@ func checkRoundTrip(t *testing.T, in, out *message.NetworkMessage, b []byte) {
 		require.True(t, om.Valid)
 		if in.JSONMask&dsmHeader == 0 {
 			require.Zero(t, om.JSONMask)
-			require.Equal(t, message.DataSetMessageKeyFrame, om.Type)
+			if im.Type == message.DataSetMessageKeepAlive {
+				require.Equal(t, im.Type, om.Type)
+			} else {
+				require.Equal(t, message.DataSetMessageKeyFrame, om.Type)
+			}
 			require.Equal(t, uint16(10), om.DataSetWriterID) // from the options
 		} else {
 			wantDSM := im.JSONMask &^ (ua.JSONDataSetMessageContentMaskFieldEncoding1 | ua.JSONDataSetMessageContentMaskFieldEncoding2)
+			if in.JSONMask&nmHeader != 0 {
+				// Omitted if they are in the NetworkMessage header, Table 185.
+				wantDSM &^= ua.JSONDataSetMessageContentMaskPublisherID
+				if in.JSONMask&ua.JSONNetworkMessageContentMaskWriterGroupName != 0 {
+					wantDSM &^= ua.JSONDataSetMessageContentMaskWriterGroupName
+				}
+			}
 			require.Equal(t, wantDSM, om.JSONMask)
 			require.Equal(t, im.Type, om.Type)
-			m := im.JSONMask
+			m := wantDSM
 			if m&ua.JSONDataSetMessageContentMaskDataSetWriterID != 0 {
 				require.Equal(t, im.DataSetWriterID, om.DataSetWriterID)
 			}
@@ -573,8 +597,6 @@ func TestEncodeErrors(t *testing.T) {
 	_, err = Encode(&message.NetworkMessage{Messages: []*message.DataSetMessage{nil}}, nil)
 	require.Error(t, err)
 	_, err = Encode(&message.NetworkMessage{Messages: []*message.DataSetMessage{{Type: 9}}}, nil)
-	require.Error(t, err)
-	_, err = Encode(&message.NetworkMessage{Messages: []*message.DataSetMessage{{Type: message.DataSetMessageKeepAlive}}}, nil)
 	require.Error(t, err)
 	_, err = Encode(&message.NetworkMessage{Messages: []*message.DataSetMessage{{Fields: []*message.Field{nil}}}}, nil)
 	require.Error(t, err)
