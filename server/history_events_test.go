@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/channelsec"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/stretchr/testify/require"
 )
@@ -638,11 +639,38 @@ func TestHistoryReadAuditEvents(t *testing.T) {
 	require.Equal(t, []string{"plain"}, idsOf(t, historyReadEvents(t, svc, d, false, node).Results[0]))
 
 	audit := ua.NewNumericNodeID(0, id.AuditEventType)
-	require.False(t, s.mayReadEvent(context.Background(), &session{}, audit, nil))
+	require.False(t, s.mayReadEvent(context.Background(), channelsec.Message(ua.MessageSecurityModeNone), &session{}, audit, nil))
 	s.cfg.accessController = eventDenier{allow: true}
-	require.True(t, s.mayReadEvent(context.Background(), &session{}, audit, nil))
-	require.False(t, s.mayReadEvent(context.Background(), nil, audit, nil))
-	require.True(t, s.mayReadEvent(context.Background(), nil, ua.NewNumericNodeID(0, id.BaseEventType), nil))
+	require.True(t, s.mayReadEvent(context.Background(), channelsec.Message(ua.MessageSecurityModeNone), &session{}, audit, nil))
+	require.False(t, s.mayReadEvent(context.Background(), channelsec.Message(ua.MessageSecurityModeNone), nil, audit, nil))
+	require.True(t, s.mayReadEvent(context.Background(), channelsec.Message(ua.MessageSecurityModeNone), nil, ua.NewNumericNodeID(0, id.BaseEventType), nil))
+}
+
+// Events in the history go over a channel that fulfils the AccessRestrictions of
+// their EventType and SourceNode, as live ones do.
+func TestHistoryReadEvents_Restrictions(t *testing.T) {
+	s, svc, _, src := eventHistoryServer(t)
+	ns := NewNodeNameSpace(s, "urn:test:restricted")
+	part := ns.AddNode(NewNode(ua.NewStringNodeID(ns.ID(), "part"), Attributes{ua.AttributeIDNodeClass: DataValueFromValue(uint32(ua.NodeClassObject))}, nil, nil))
+	emitAt(s, src.ID(), "own", 1, nil)
+	require.NoError(t, s.EmitBaseEvent(src.ID(), &BaseEvent{EventID: []byte("part"), EventType: ua.NewNumericNodeID(0, id.BaseEventType), SourceNode: part.ID(), Time: evAt(2)}))
+	require.NoError(t, s.EmitBaseEvent(src.ID(), &BaseEvent{EventID: []byte("none"), EventType: ua.NewNumericNodeID(0, id.BaseEventType), Time: evAt(3)}))
+	d := &ua.ReadEventDetails{StartTime: evAt(0), EndTime: evAt(100), Filter: ua.NewEventFilter().Select("EventId").Build()}
+	read := func(mode ua.MessageSecurityMode) []string {
+		t.Helper()
+		resp, err := svc.HistoryRead(context.Background(), scMode(mode), &ua.HistoryReadRequest{RequestHeader: reqHeader(),
+			HistoryReadDetails: ua.NewExtensionObject(d), TimestampsToReturn: ua.TimestampsToReturnBoth, NodesToRead: []*ua.HistoryReadValueID{{NodeID: src.ID()}}}, 1)
+		require.NoError(t, err)
+		return idsOf(t, resp.(*ua.HistoryReadResponse).Results[0])
+	}
+	all := []string{"own", "part", "none"}
+	require.Equal(t, all, read(ua.MessageSecurityModeNone))
+	require.NoError(t, s.SetNamespaceDefaults("urn:test:restricted", NamespaceDefaults{HasAccessRestrictions: true, AccessRestrictions: ua.AccessRestrictionTypeSigningRequired}))
+	require.Equal(t, []string{"own", "none"}, read(ua.MessageSecurityModeNone))
+	require.Equal(t, all, read(ua.MessageSecurityModeSign))
+	require.NoError(t, part.SetAttribute(ua.AttributeIDAccessRestrictions, DataValueFromValue(uint16(ua.AccessRestrictionTypeEncryptionRequired))))
+	require.Equal(t, []string{"own", "none"}, read(ua.MessageSecurityModeSign))
+	require.Equal(t, all, read(ua.MessageSecurityModeSignAndEncrypt))
 }
 
 func TestHistoryServerCapabilities(t *testing.T) {

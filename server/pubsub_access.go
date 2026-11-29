@@ -204,12 +204,20 @@ func (m *pubsubModel) checkPublishedRead(ctx context.Context, v *ua.PublishedVar
 // checkCallerRestrictions checks the AccessRestrictions of the node nid (Part 3
 // §8.56) against the channel of the Method call of ctx.
 func (s *Server) checkCallerRestrictions(ctx context.Context, nid *ua.NodeID) ua.StatusCode {
-	c, ok := MethodCallerFromContext(ctx)
 	n := s.Node(nid)
-	if !ok || n == nil {
+	if n == nil {
 		return ua.StatusOK
 	}
-	return accessRestrictionsFor(channelsec.FromContext(ctx, c.SecurityMode), n)
+	return accessRestrictionsFor(callerSecurity(ctx), n)
+}
+
+// callerSecurity is the security of the channel of the Method call of ctx.
+func callerSecurity(ctx context.Context) channelsec.Security {
+	mode := ua.MessageSecurityModeNone
+	if c, ok := MethodCallerFromContext(ctx); ok {
+		mode = c.SecurityMode
+	}
+	return channelsec.FromContext(ctx, mode)
 }
 
 // checkPublishedDataSet authorizes a PublishedDataSet that a client configures:
@@ -265,7 +273,7 @@ func (s *Server) checkPublishedEvents(ctx context.Context, sess *session, ev *ua
 	}
 	for _, t := range append(getSubRefs(s, base), base) {
 		if s.isAuditEventType(t) && s.checkReceiveAudit(sess, t) != ua.StatusOK ||
-			!s.mayReceiveEvent(ctx, sess, t, ev.EventNotifier, false) {
+			!s.mayReceiveEvent(ctx, sess, callerSecurity(ctx), t, ev.EventNotifier, false) {
 			return ua.StatusBadUserAccessDenied
 		}
 	}

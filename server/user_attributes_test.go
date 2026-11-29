@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/channelsec"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -296,7 +297,7 @@ func TestHistoryReadEvents_ReceiveEvents(t *testing.T) {
 	grant(eventType, all)
 	require.Equal(t, []string{"open", "type", "source", "none"}, read())
 
-	require.False(t, s.mayReadEvent(context.Background(), nil, base.ID(), src.ID()), "no session")
+	require.False(t, s.mayReadEvent(context.Background(), channelsec.Message(ua.MessageSecurityModeNone), nil, base.ID(), src.ID()), "no session")
 	require.Nil(t, (&HistoricalEvent{}).sourceNode())
 }
 

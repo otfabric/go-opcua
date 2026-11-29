@@ -373,18 +373,24 @@ func (s *Server) checkMonitorRead(ctx context.Context, sc *uasc.SecureChannel, s
 		if st := s.diag.checkRead(sess, nid); st != ua.StatusOK || nid == nil {
 			return st
 		}
-		return s.checkNodeRestrictions(sc, nid)
+		return s.restrictionsOf(s.requestSecurity(sess, sc), nid)
 	}
 	if st := s.checkReadAttribute(ctx, sess, rv.NodeID, rv.AttributeID); st != ua.StatusOK {
 		return st
 	}
-	return s.checkNodeRestrictions(sc, rv.NodeID)
+	return s.restrictionsOf(s.requestSecurity(sess, sc), rv.NodeID)
 }
 
 // checkNodeRestrictions is checkAccessRestrictions of the node nid.
 func (s *Server) checkNodeRestrictions(sc *uasc.SecureChannel, nid *ua.NodeID) ua.StatusCode {
+	return s.restrictionsOf(s.securityOf(sc), nid)
+}
+
+// restrictionsOf checks the AccessRestrictions of the node nid for a channel
+// with the security ch.
+func (s *Server) restrictionsOf(ch channelsec.Security, nid *ua.NodeID) ua.StatusCode {
 	if n := s.Node(nid); n != nil {
-		return s.checkAccessRestrictions(sc, n)
+		return accessRestrictionsFor(ch, n)
 	}
 	return ua.StatusOK
 }

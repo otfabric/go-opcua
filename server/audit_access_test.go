@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/channelsec"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -45,18 +46,18 @@ func TestAuditEventTypes_Access(t *testing.T) {
 		for _, typ := range types {
 			require.True(t, s.isAuditEventType(typ), typ)
 			for _, source := range []*ua.NodeID{nil, ua.NewNumericNodeID(0, id.Server), ns.Objects().ID()} {
-				require.True(t, s.mayReceiveEvent(ctx, admin, typ, source, false), "%s %s %s", name, typ, source)
-				require.False(t, s.mayReceiveEvent(ctx, user, typ, source, false), "%s %s %s", name, typ, source)
-				require.False(t, s.mayReceiveEvent(ctx, nil, typ, source, false))
+				require.True(t, s.mayReceiveEvent(ctx, admin, channelsec.Message(ua.MessageSecurityModeNone), typ, source, false), "%s %s %s", name, typ, source)
+				require.False(t, s.mayReceiveEvent(ctx, user, channelsec.Message(ua.MessageSecurityModeNone), typ, source, false), "%s %s %s", name, typ, source)
+				require.False(t, s.mayReceiveEvent(ctx, nil, channelsec.Message(ua.MessageSecurityModeNone), typ, source, false))
 			}
 		}
 		// An audit event with the type of nothing.
-		require.False(t, s.mayReceiveEvent(ctx, user, nil, nil, true))
-		require.True(t, s.mayReceiveEvent(ctx, admin, nil, nil, true))
+		require.False(t, s.mayReceiveEvent(ctx, user, channelsec.Message(ua.MessageSecurityModeNone), nil, nil, true))
+		require.True(t, s.mayReceiveEvent(ctx, admin, channelsec.Message(ua.MessageSecurityModeNone), nil, nil, true))
 		// Other events are as before.
 		require.False(t, s.isAuditEventType(ua.NewNumericNodeID(0, id.SystemEventType)))
 		require.False(t, s.isAuditEventType(nil))
-		require.True(t, s.mayReceiveEvent(ctx, user, ua.NewNumericNodeID(0, id.SystemEventType), nil, false))
+		require.True(t, s.mayReceiveEvent(ctx, user, channelsec.Message(ua.MessageSecurityModeNone), ua.NewNumericNodeID(0, id.SystemEventType), nil, false))
 	}
 
 	// The nearest type that has RolePermissions decides, and its own.

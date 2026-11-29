@@ -30,11 +30,7 @@ func (s *Server) mayCall(ctx context.Context, sess *session, objectID, methodID 
 	if st := s.checkCall(ctx, sess, objectID, methodID); st != ua.StatusOK {
 		return st
 	}
-	mode := ua.MessageSecurityModeNone
-	if c, ok := MethodCallerFromContext(ctx); ok {
-		mode = c.SecurityMode
-	}
-	return s.callable(channelsec.FromContext(ctx, mode), objectID, methodID)
+	return s.callable(callerSecurity(ctx), objectID, methodID)
 }
 
 // callable tells whether the nodes allow a call of the Method methodID on

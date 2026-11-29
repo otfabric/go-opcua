@@ -283,6 +283,20 @@ func TestHTTPSGuards(t *testing.T) {
 			}
 			check(encrypted, tc.encrypted)
 			check(signed, tc.signed)
+
+			// The events of a SourceNode with EncryptionRequired.
+			messages := subscribeMessages(t, c, nid(id.Server))
+			emit := func(message string, source *ua.NodeID) {
+				require.NoError(t, g.srv.EmitBaseEvent(nid(id.Server), &server.BaseEvent{EventID: []byte(message), EventType: nid(id.BaseEventType),
+					SourceNode: source, Time: time.Now(), Message: ua.NewLocalizedText(message), Severity: 1}))
+			}
+			emit("restricted", g.restricted)
+			emit("end", nid(id.Server))
+			if got := messages("end"); tc.encrypted {
+				require.Equal(t, []string{"restricted"}, got)
+			} else {
+				require.Empty(t, got)
+			}
 		})
 	}
 

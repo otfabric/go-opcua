@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/channelsec"
 	"github.com/otfabric/go-opcua/server/attrs"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uasc"
@@ -464,7 +465,7 @@ func (s *AttributeService) readEventHistory(ctx context.Context, sc *uasc.Secure
 		if where != nil && len(where.Elements) > 0 && !s.srv.evalEventFilter(e, where) {
 			return false
 		}
-		return s.srv.mayReadEvent(ctx, sess, e.EventType(), e.sourceNode())
+		return s.srv.mayReadEvent(ctx, s.srv.requestSecurity(sess, sc), sess, e.EventType(), e.sourceNode())
 	}
 	events, cp, st := p.ReadEvents(nodeID, d.StartTime, d.EndTime, d.NumValuesPerNode, match, continuationPoint)
 	if isBad(st) {
@@ -499,8 +500,8 @@ func (s *Server) eventFieldLists(events []*HistoricalEvent, clauses []*ua.Simple
 // sourceNode (nil: of no Node) from the history: those that it may receive
 // live (mayReceive): "A Client only receives an Event if this bit is set" on the
 // Nodes of both (Part 3 §8.55).
-func (s *Server) mayReadEvent(ctx context.Context, sess *session, eventType, sourceNode *ua.NodeID) bool {
-	return s.mayReceiveEvent(ctx, sess, eventType, sourceNode, false)
+func (s *Server) mayReadEvent(ctx context.Context, ch channelsec.Security, sess *session, eventType, sourceNode *ua.NodeID) bool {
+	return s.mayReceiveEvent(ctx, sess, ch, eventType, sourceNode, false)
 }
 
 // updateEventHistory serves UpdateEventDetails (Part 11 §6.9.4).

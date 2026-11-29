@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/channelsec"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uamethod"
 )
@@ -127,19 +128,31 @@ func (ac *RBACAccessController) CheckReceiveEventsFrom(_ context.Context, sess *
 
 // mayReceive reports whether the session of an event item may receive an
 // event: by the AccessController and, for the channel it uses, by the
-// AccessRestrictions of the notifier (Part 3 §8.56).
+// AccessRestrictions of the notifier, the EventType and the SourceNode.
 func (s *Server) mayReceive(item *MonitoredItem, event *BaseEvent) bool {
 	sess, sc := item.Sub.access()
-	if item.Req != nil && item.Req.ItemToMonitor != nil && s.checkNodeRestrictions(sc, item.Req.ItemToMonitor.NodeID) != ua.StatusOK {
+	ch := s.requestSecurity(sess, sc)
+	if item.Req != nil && item.Req.ItemToMonitor != nil && s.restrictionsOf(ch, item.Req.ItemToMonitor.NodeID) != ua.StatusOK {
 		return false
 	}
-	return s.mayReceiveEvent(context.Background(), sess, event.EventType, event.SourceNode, event.audit)
+	return s.mayReceiveEvent(context.Background(), sess, ch, event.EventType, event.SourceNode, event.audit)
 }
 
 // mayReceiveEvent asks the AccessController whether sess may receive an event
 // of eventType and sourceNode; audit tells that it is an audit event, whatever
-// its type.
-func (s *Server) mayReceiveEvent(ctx context.Context, sess *session, eventType, sourceNode *ua.NodeID, audit bool) bool {
+// its type. The AccessRestrictions of both nodes apply to the channel of sess,
+// which has the security ch. This is a deliberate interpretation: the
+// permission ReceiveEvents is one of the nodes that the EventType and SourceNode
+// fields identify (Part 3 §8.55), the restrictions of a node apply to all its
+// permissions but Browse (§8.56), and "Operations can only be performed on a Node
+// if the Client has the necessary Permissions and has satisfied all of the
+// AccessRestrictions" (Part 2 §3.1.1). A null SourceNode restricts nothing.
+func (s *Server) mayReceiveEvent(ctx context.Context, sess *session, ch channelsec.Security, eventType, sourceNode *ua.NodeID, audit bool) bool {
+	for _, nid := range []*ua.NodeID{eventType, sourceNode} {
+		if n := s.Node(nid); n != nil && accessRestrictionsFor(ch, n) != ua.StatusOK {
+			return false
+		}
+	}
 	if eac, ok := s.cfg.accessController.(EventAccessController); ok && (audit || s.isAuditEventType(eventType)) {
 		if sess == nil || eac.CheckReceiveEvents(ctx, sess.handle(), eventType) != ua.StatusOK {
 			return false
