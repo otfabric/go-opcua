@@ -353,7 +353,7 @@ func (e *xmlEncoder) extensionObject(x *xmlElem, p *ExtensionObject) error {
 }
 
 func (e *xmlEncoder) dataValue(x *xmlElem, d *DataValue) error {
-	if d.Has(DataValueValue) && d.Value != nil && d.Value.Type() != TypeIDNull {
+	if d.Has(DataValueValue) && !isNullVariant(d.Value) {
 		if err := e.variant(x.add("Value"), d.Value); err != nil {
 			return err
 		}
@@ -379,10 +379,11 @@ func (e *xmlEncoder) dataValue(x *xmlElem, d *DataValue) error {
 // variant writes <Value><Type>..</Type></Value>, <Value><ListOfType>.. or,
 // for a matrix, <Value><Matrix><Dimensions>..<Elements>..
 func (e *xmlEncoder) variant(x *xmlElem, m *Variant) error {
-	typ := m.Type()
-	if typ == TypeIDNull {
+	m = m.unwrapped()
+	if m == nil || m.Type() == TypeIDNull {
 		return nil
 	}
+	typ := m.Type()
 	val := x.add("Value")
 	name := builtinTypeNames[typ]
 	rv := reflect.ValueOf(m.value)

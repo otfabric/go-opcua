@@ -528,6 +528,9 @@ func (d *xmlDecoder) variant(n *xmlNode) (*Variant, error) {
 	if !ok {
 		return nil, d.errorf(val, "unknown Variant type")
 	}
+	if typ == TypeIDVariant {
+		return nil, d.errorf(val, "the value of a Variant is a Variant") // Part 6 §5.2.2.16
+	}
 	et := variantTypeIDToType[typ]
 	out := reflect.New(et).Elem()
 	if err := d.variantElement(val, typ, out); err != nil {

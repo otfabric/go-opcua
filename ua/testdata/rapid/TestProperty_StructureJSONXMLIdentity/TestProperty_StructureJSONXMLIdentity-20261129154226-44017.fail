@@ -1,0 +1,115 @@
+# 2026/11/29 15:42:26.291589 [TestProperty_StructureJSONXMLIdentity] [rapid] draw type: 3
+# 2026/11/29 15:42:26.291592 [TestProperty_StructureJSONXMLIdentity] [rapid] draw n: 3
+# 2026/11/29 15:42:26.291593 [TestProperty_StructureJSONXMLIdentity] [rapid] draw u64: 0x1
+# 2026/11/29 15:42:26.291593 [TestProperty_StructureJSONXMLIdentity] [rapid] draw n: 5720
+# 2026/11/29 15:42:26.291595 [TestProperty_StructureJSONXMLIdentity] [rapid] draw u64: 0x0
+# 2026/11/29 15:42:26.291596 [TestProperty_StructureJSONXMLIdentity] [rapid] draw u64: 0x0
+# 2026/11/29 15:42:26.291596 [TestProperty_StructureJSONXMLIdentity] [rapid] draw n: 1
+# 2026/11/29 15:42:26.291597 [TestProperty_StructureJSONXMLIdentity] [rapid] draw n: 0
+# 2026/11/29 15:42:26.291597 [TestProperty_StructureJSONXMLIdentity] [rapid] draw n: 1
+# 2026/11/29 15:42:26.291598 [TestProperty_StructureJSONXMLIdentity] [rapid] draw n: 2
+# 2026/11/29 15:42:26.291598 [TestProperty_StructureJSONXMLIdentity] [rapid] draw n: 3
+# 2026/11/29 15:42:26.291599 [TestProperty_StructureJSONXMLIdentity] [rapid] draw n: 1
+# 2026/11/29 15:42:26.291599 [TestProperty_StructureJSONXMLIdentity] [rapid] draw n: 0
+# 2026/11/29 15:42:26.291600 [TestProperty_StructureJSONXMLIdentity] [rapid] draw n: 0
+# 2026/11/29 15:42:26.291600 [TestProperty_StructureJSONXMLIdentity] [rapid] draw n: 0
+# 2026/11/29 15:42:26.291600 [TestProperty_StructureJSONXMLIdentity] [rapid] draw n: 0
+# 2026/11/29 15:42:26.291601 [TestProperty_StructureJSONXMLIdentity] [rapid] draw n: 0
+# 2026/11/29 15:42:26.291601 [TestProperty_StructureJSONXMLIdentity] [rapid] draw n: 0
+# 2026/11/29 15:42:26.291603 [TestProperty_StructureJSONXMLIdentity] [rapid] draw n: 1
+# 2026/11/29 15:42:26.291603 [TestProperty_StructureJSONXMLIdentity] [rapid] draw n: 0
+# 2026/11/29 15:42:26.291603 [TestProperty_StructureJSONXMLIdentity] [rapid] draw n: 0
+# 2026/11/29 15:42:26.291604 [TestProperty_StructureJSONXMLIdentity] [rapid] draw n: 0
+# 2026/11/29 15:42:26.291605 [TestProperty_StructureJSONXMLIdentity] [rapid] draw n: 1
+# 2026/11/29 15:42:26.291605 [TestProperty_StructureJSONXMLIdentity] [rapid] draw n: 0
+# 2026/11/29 15:42:26.291605 [TestProperty_StructureJSONXMLIdentity] [rapid] draw n: 1
+# 2026/11/29 15:42:26.291606 [TestProperty_StructureJSONXMLIdentity] [rapid] draw n: 0
+# 2026/11/29 15:42:26.291606 [TestProperty_StructureJSONXMLIdentity] [rapid] draw n: 1
+# 2026/11/29 15:42:26.291607 [TestProperty_StructureJSONXMLIdentity] [rapid] draw n: 1
+# 2026/11/29 15:42:26.291622 [TestProperty_StructureJSONXMLIdentity] *ua.ActivateSessionResponse: json/compact changed the value
+#  doc:  {"ResponseHeader":{"Timestamp":"1970-01-01T00:00:01.000572Z","ServiceDiagnostics":{"SymbolicId":1,"Locale":1,"LocalizedText":1,"AdditionalInfo":"baa","InnerDiagnosticInfo":{"Locale":1}}},"Results":[],"DiagnosticInfos":[]}
+#  want: d82cd7d5deb19d0100000000000000005d010000000100000001000000030000006261610c01000000ffffffffffffffff000000ffffffff0000000000000000
+#  got:  d82cd7d5deb19d0100000000000000005d010000000100000001000000030000006261610801000000ffffffff000000ffffffff0000000000000000
+# 
+v0.4.8#1686994163211763910
+0x119d11477142ee
+0x5e5e8bb97acb8
+0x3
+0x9abcbe009a799
+0xf1c963c2f15e4
+0x3
+0x3
+0x1
+0x0
+0x16589728cc1997
+0x1658
+0x1da4b036bd748
+0x0
+0x0
+0x0
+0x0
+0xcea9b1a105731
+0x1
+0x1
+0x4106940824de7
+0x0
+0x1
+0x420355678bc
+0x1
+0x2
+0x1ab5380052458d
+0x2
+0x0
+0x1dcfcfc15bc157
+0x3
+0x0
+0x13a542c7429a29
+0x1
+0x19041fcf4b5506
+0x54557cfd787a3
+0x0
+0x1ea3b92cce21a2
+0x18067223aaf6a7
+0x0
+0x156b9e10d07b12
+0x10ddf5a4b44fb4
+0x0
+0x54c91b4b40c36
+0x1b458322d74d93
+0x0
+0x1630ec474d1bed
+0xa8b83d35163cf
+0x0
+0xd02d0eb88a5cf
+0xe
+0x0
+0xc8970f227198
+0x0
+0x1
+0x46d79b23efd91
+0x0
+0x0
+0x969918a9aeb9c
+0x1
+0x0
+0xe25eefa13ccee
+0x1
+0x0
+0x1f4960092b6e1e
+0x1fffffffffffff
+0xe5a623626c922
+0x10dbbd13aba373
+0x1
+0x0
+0x17dc0d277c5d44
+0x0
+0x1
+0x1923982fff64dc
+0x1
+0x0
+0x66d05dbbbda09
+0x2
+0x1
+0x1add995db74cb4
+0x1
+0x1

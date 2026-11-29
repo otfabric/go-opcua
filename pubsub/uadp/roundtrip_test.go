@@ -238,7 +238,20 @@ func TestRawDataTypes(t *testing.T) {
 		require.NoError(t, err, "%T", v)
 		got, err := Decode(b, &DecodeOptions{MetaData: metaLookup(md)})
 		require.NoError(t, err, "%T", v)
-		require.Equal(t, nm, got, "%T", v)
+		want := *nm
+		if inner, ok := v.(*ua.Variant); ok {
+			// The value of a Variant is not a Variant (OPC 10000-6
+			// §5.2.2.16): what arrives is the Variant it holds.
+			wm := *msg
+			wm.Fields = append([]*message.Field(nil), msg.Fields...)
+			f := *msg.Fields[0]
+			dv := *f.Value
+			dv.Value = inner
+			f.Value = &dv
+			wm.Fields[0] = &f
+			want.Messages = []*message.DataSetMessage{&wm}
+		}
+		require.Equal(t, &want, got, "%T", v)
 
 		// Without metadata, the encoder writes the same bytes.
 		b2, err := Encode(nm, nil)

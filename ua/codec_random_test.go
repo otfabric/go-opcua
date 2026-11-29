@@ -166,12 +166,15 @@ func (g *valueGen) diagnosticInfo(depth int) *DiagnosticInfo {
 		SymbolicID:      int32(g.src.intn(3)),
 		NamespaceURI:    int32(g.src.intn(3)),
 		Locale:          int32(g.src.intn(3)),
-		LocalizedText:   int32(g.src.intn(3)) - 1,
+		LocalizedText:   []int32{-2, 0, 1}[g.src.intn(3)], // -1 is no value, see TestJSONDefaultMembers
 		AdditionalInfo:  g.str(),
 		InnerStatusCode: StatusCode(g.src.intn(2)) * StatusBadInternalError,
 	}
 	if depth < 2 && g.src.intn(2) == 0 {
-		d.InnerDiagnosticInfo = g.diagnosticInfo(depth + 1)
+		// One without a field is null (OPC 10000-6 §5.1.2).
+		if in := g.diagnosticInfo(depth + 1); in.EncodingMask != 0 {
+			d.InnerDiagnosticInfo = in
+		}
 	}
 	d.UpdateMask()
 	return d

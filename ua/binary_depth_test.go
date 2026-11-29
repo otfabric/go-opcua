@@ -15,11 +15,15 @@ func nestedDiagnosticInfo(n int) []byte {
 	return append(bytes.Repeat([]byte{DiagnosticInfoInnerDiagnosticInfo}, n-1), 0)
 }
 
-// nestedVariant returns the encoding of n Variants, each holding the next;
-// the innermost one is null.
+// nestedVariant returns the encoding of n Variants, each holding an array
+// with the next; the innermost one is null.
 func nestedVariant(n int) []byte {
-	return append(bytes.Repeat([]byte{byte(TypeIDVariant)}, n-1), 0)
+	return append(bytes.Repeat(variantOfOne, n-1), 0)
 }
+
+// variantOfOne is the start of the encoding of a Variant with an array of
+// one Variant.
+var variantOfOne = []byte{byte(TypeIDVariant) | VariantArrayValues, 1, 0, 0, 0}
 
 func TestBinaryNestingDepthDiagnosticInfo(t *testing.T) {
 	d := new(DiagnosticInfo)
@@ -46,7 +50,7 @@ func TestBinaryNestingDepthVariant(t *testing.T) {
 
 	_, err = v.Encode()
 	require.NoError(t, err)
-	_, err = MustVariant(v).Encode()
+	_, err = MustVariant([]*Variant{v}).Encode()
 	require.ErrorIs(t, err, StatusBadEncodingLimitsExceeded)
 }
 
@@ -68,7 +72,7 @@ func TestBinaryNestingDepthMixed(t *testing.T) {
 	require.NoError(t, err)
 
 	// Wrapping the encoding in enough Variants exceeds the limit.
-	deeper := append(bytes.Repeat([]byte{byte(TypeIDVariant)}, MaxBinaryNestingDepth-levels+1), b...)
+	deeper := append(bytes.Repeat(variantOfOne, MaxBinaryNestingDepth-levels+1), b...)
 	_, err = new(Variant).Decode(deeper)
 	require.ErrorIs(t, err, StatusBadEncodingLimitsExceeded)
 
@@ -91,4 +95,10 @@ func TestBinaryNestingDepthLargeInput(t *testing.T) {
 	b = bytes.Repeat([]byte{byte(TypeIDDataValue), DataValueValue}, 1<<20)
 	_, err = new(Variant).Decode(b)
 	require.ErrorIs(t, err, StatusBadEncodingLimitsExceeded)
+
+	// A run of Variants that hold a Variant ends at the first.
+	b = bytes.Repeat([]byte{byte(TypeIDVariant)}, 2<<20)
+	n, err := new(Variant).Decode(b)
+	require.ErrorIs(t, err, StatusBadDecodingError)
+	require.Equal(t, 1, n)
 }

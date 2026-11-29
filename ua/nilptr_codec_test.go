@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/otfabric/go-opcua/id"
@@ -225,13 +226,16 @@ func TestNilPointerCodec_Variant(t *testing.T) {
 		"zero ExtensionObject": {&ExtensionObject{}, []*ExtensionObject{{}}, "000000", `{"UaType":22}`, "", "",
 			&ExtensionObject{TypeID: NewTwoByteExpandedNodeID(0)}},
 		"DataValue":      {(*DataValue)(nil), []*DataValue{nil}, "00", `{"UaType":23}`, "", "", &DataValue{}},
-		"Variant":        {(*Variant)(nil), []*Variant{nil}, "00", `{"UaType":24}`, "", "", &Variant{}},
 		"DiagnosticInfo": {(*DiagnosticInfo)(nil), []*DiagnosticInfo{nil}, "00", `{"UaType":25}`, "", "", &DiagnosticInfo{}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			element, legacy := "null", "null"
 			if c.element != "" {
 				element, legacy = c.element, c.legacyBody
+			}
+			if strings.HasSuffix(name, "ExtensionObject") {
+				// An empty object outside of an array (§5.4.2.16).
+				legacy = "{}"
 			}
 			scalar, array := MustVariant(c.scalar), MustVariant(c.array)
 			typ := fmt.Sprintf("%02x", scalar.EncodingMask())

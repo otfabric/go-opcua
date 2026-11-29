@@ -39,7 +39,10 @@ type ByteArray []byte
 
 // Variant is a union of the built-in types.
 //
-// Specification: Part 6, 5.1.2 Table 1.
+// The value of a Variant that is encoded is not a Variant, but it may be an
+// array of Variants.
+//
+// Specification: Part 6, 5.1.2 Table 1 and 5.2.2.16.
 type Variant struct {
 	// mask contains the type and the array flags
 	// bits 0:5: built-in type id 1-25
@@ -70,6 +73,10 @@ type Variant struct {
 	value interface{}
 }
 
+// NewVariant returns a Variant with the value v.
+//
+// The value of a Variant is not a Variant on the wire (Part 6 §5.2.2.16): a
+// Variant made of a *Variant encodes as that Variant.
 func NewVariant(v interface{}) (*Variant, error) {
 	va := &Variant{}
 	if !isBuiltinType(v) {
@@ -139,6 +146,17 @@ func VariantAs[T any](v *Variant) (T, error) {
 	return val, nil
 }
 
+// unwrapped returns the Variant that m encodes as: "The value shall not be a
+// Variant but it could be an array of Variants" (Part 6 §5.2.2.16), so a
+// Variant that holds one encodes as the Variant it holds, nil being the null
+// Variant.
+func (m *Variant) unwrapped() *Variant {
+	for m != nil && m.Type() == TypeIDVariant && !m.Has(VariantArrayValues) {
+		m, _ = m.value.(*Variant)
+	}
+	return m
+}
+
 // Decode implements the codec interface.
 func (m *Variant) Decode(b []byte) (int, error) {
 	return m.decodeDepth(b, 0)
@@ -160,6 +178,12 @@ func (m *Variant) decodeDepth(b []byte, depth int) (int, error) {
 	typ, ok := variantTypeIDToType[m.Type()]
 	if !ok {
 		return buf.Pos(), fmt.Errorf("%w: id=%d", errors.ErrUnsupportedType, m.Type())
+	}
+
+	// "The value shall not be a Variant but it could be an array of
+	// Variants" (Part 6 §5.2.2.16).
+	if m.Type() == TypeIDVariant && !m.Has(VariantArrayValues) {
+		return buf.Pos(), fmt.Errorf("ua: binary: the value of a Variant is a Variant: %w", StatusBadDecodingError)
 	}
 
 	// read single value and return. ArrayDimensions are only encoded for
@@ -395,7 +419,7 @@ func (m *Variant) encodeDepth(depth int) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if m == nil {
+	if m = m.unwrapped(); m == nil {
 		// A nil pointer is the null Variant. Structures routinely leave
 		// optional Variant fields unset, which must not crash the encoder.
 		buf.WriteUint8(0)

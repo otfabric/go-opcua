@@ -1,0 +1,169 @@
+# 2026/11/29 15:42:26.199733 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 1
+# 2026/11/29 15:42:26.199735 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 2
+# 2026/11/29 15:42:26.199736 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 77
+# 2026/11/29 15:42:26.199737 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 3
+# 2026/11/29 15:42:26.199737 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw u64: 0x2
+# 2026/11/29 15:42:26.199738 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 33
+# 2026/11/29 15:42:26.199738 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 2
+# 2026/11/29 15:42:26.199739 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 2
+# 2026/11/29 15:42:26.199739 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 6
+# 2026/11/29 15:42:26.199740 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 24
+# 2026/11/29 15:42:26.199740 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 1
+# 2026/11/29 15:42:26.199740 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 2
+# 2026/11/29 15:42:26.199743 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 0
+# 2026/11/29 15:42:26.199744 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 1
+# 2026/11/29 15:42:26.199744 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 1
+# 2026/11/29 15:42:26.199744 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 0
+# 2026/11/29 15:42:26.199745 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 7
+# 2026/11/29 15:42:26.199745 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 1
+# 2026/11/29 15:42:26.199746 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 0
+# 2026/11/29 15:42:26.199746 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 0
+# 2026/11/29 15:42:26.199746 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 0
+# 2026/11/29 15:42:26.199747 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 0
+# 2026/11/29 15:42:26.199747 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 0
+# 2026/11/29 15:42:26.199747 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 37
+# 2026/11/29 15:42:26.199748 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 1
+# 2026/11/29 15:42:26.199748 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 1
+# 2026/11/29 15:42:26.199749 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 2
+# 2026/11/29 15:42:26.199749 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 2
+# 2026/11/29 15:42:26.199749 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 2
+# 2026/11/29 15:42:26.199750 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 1
+# 2026/11/29 15:42:26.199750 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 7
+# 2026/11/29 15:42:26.199750 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 0
+# 2026/11/29 15:42:26.199751 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 1
+# 2026/11/29 15:42:26.199751 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 2
+# 2026/11/29 15:42:26.199751 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 1
+# 2026/11/29 15:42:26.199752 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 2
+# 2026/11/29 15:42:26.199752 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 2
+# 2026/11/29 15:42:26.199756 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 0
+# 2026/11/29 15:42:26.199756 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 1
+# 2026/11/29 15:42:26.199756 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 1
+# 2026/11/29 15:42:26.199757 [TestProperty_DataValueJSONXMLIdentity] [rapid] draw n: 2
+# 2026/11/29 15:42:26.199764 [TestProperty_DataValueJSONXMLIdentity] json/compact changed the value
+#  doc:  {"UaType":25,"Value":[{"NamespaceUri":1,"Locale":1,"AdditionalInfo":"baaaaa🙂","InnerStatusCode":{"Code":2147614720}},{"SymbolicId":2,"NamespaceUri":2,"Locale":2,"AdditionalInfo":"abcbcca","InnerStatusCode":{"Code":2147614720}}],"Status":{"Code":2150891520},"SourceTimestamp":"1678-01-02T03:04:05.0000006Z","SourcePicoseconds":2,"ServerTimestamp":"1970-01-01T00:00:02.0000033Z","ServerPicoseconds":2}
+#  want: 3f99020000003e0100000001000000ffffffff0a000000626161616161f09f9982000002803b020000000200000002000000070000006162636263636100000280000034808600605bd2545600020021ad6fd6deb19d010200
+#  got:  3f99020000003a01000000010000000a000000626161616161f09f9982000002803b020000000200000002000000070000006162636263636100000280000034808600605bd2545600020021ad6fd6deb19d010200
+# 
+v0.4.8#3125137568952348522
+0x1fc86b7b406a7b
+0x7316ea093cfb1
+0x1
+0x1f4b445e31b693
+0x1d3efce3773020
+0x2
+0x1d523cd802e6f1
+0x1cc52637e20012
+0x4d
+0xb95b547b6811a
+0x8e73d5371e881
+0x3
+0x3163c4b98345c
+0x2
+0x1739c98bb28ef8
+0xd000462dfc73a
+0x21
+0x1b8f50d883d17a
+0x4e5db2c858491
+0x2
+0x5846c8b318444
+0x1ee4d4c30d0f93
+0x2
+0x1005d122887d3a
+0x127d0a8c1a4aad
+0x6
+0x1b7634a3f56de5
+0x1fa683a2b46cf6
+0xffffffffffffffff
+0x159bf5612711f1
+0x16db1332f0d364
+0x1
+0x4008a2d4e3bc6
+0x1a5b9366bb9603
+0x2
+0x14ddc0bc76045a
+0xc1f5d21225cee
+0x0
+0x18a28694cc657c
+0xab5cfc92891f1
+0x1
+0x1eb01ad073aa93
+0x659d8cc8f3be0
+0x1
+0x3be40f333ae3b
+0x1c631a87783845
+0x0
+0x3df728ef4da7c
+0x8a6005df5ec15
+0x7
+0x17f50e93f89c87
+0xd4801d50fa7f7
+0x1
+0xb0c9275f01b1f
+0x44a66b2053991
+0x0
+0x745c711106111
+0x6e9604a58f379
+0x0
+0x99149d34bab84
+0xc2faeea372226
+0x0
+0x168fec028d356a
+0x1ef9b558d74f5a
+0x0
+0xd09a794933c11
+0x72c8352adc3b9
+0x0
+0x6a1e7f0715b34
+0x1fb5d4ec22a793
+0xffffffffffffffff
+0x1a97ee9836a572
+0x1dcdf11fe1ddc7
+0x1
+0x1da188cae7d158
+0x156483e7bd6206
+0x1
+0xbe06b088629eb
+0x98f61083af345
+0x2
+0x4f7e3a330f52a
+0x123a3541ccd261
+0x2
+0x7335da081257
+0x1a24e42c75a4a1
+0x2
+0x120531a5d77155
+0x1927178b4a642
+0x1
+0xeda651afdc2da
+0x7304cb7d31edf
+0x7
+0x65186cb7d6b1f
+0x1227d38b5f81fa
+0x0
+0x191e80c4601b96
+0x113c73529df485
+0x1
+0x5ffc1b7318172
+0x11bbc53ca4ac24
+0x2
+0x195ca9ec709f2
+0x1c1267828327b0
+0x1
+0x1e38f2701395b6
+0xeca7be2485f2b
+0x2
+0x1016280303266d
+0x15777a42181b8b
+0x2
+0x2151c902d2422
+0x6a68ed3a74282
+0x0
+0x1dbd0f3fdc4520
+0x1a27e6039ad9ab
+0x1
+0x10b37378066576
+0x78cff28d0f885
+0x1
+0x19ecd96c33a3d9
+0x610fd23497bd0
+0x2
