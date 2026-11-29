@@ -73,3 +73,23 @@ func TestVerifyCertificateChains(t *testing.T) {
 		require.ErrorIs(t, err, errors.ErrInvalidCertificate)
 	})
 }
+
+// TestVerifyCertificateChainsAt: the validity periods are those at the given
+// time, of the leaf and of its issuers.
+func TestVerifyCertificateChainsAt(t *testing.T) {
+	keys := extKeys(t)
+	for _, family := range []string{"p256", "ed448"} {
+		t.Run(family, func(t *testing.T) {
+			ca := newTestCert(t, caTemplate("ca "+family), keys[family], nil)
+			tmpl := certTemplate("leaf " + family)
+			leaf := newTestCert(t, tmpl, extKeys(t)[family], ca)
+			verify := func(now time.Time) error {
+				_, err := VerifyCertificateChainsAt([]*x509.Certificate{leaf.cert}, poolOf(ca.cert), []*x509.Certificate{ca.cert}, now)
+				return err
+			}
+			require.NoError(t, verify(leaf.cert.NotAfter))
+			require.Error(t, verify(leaf.cert.NotAfter.Add(time.Second)))
+			require.Error(t, verify(leaf.cert.NotBefore.Add(-time.Second)))
+		})
+	}
+}

@@ -119,11 +119,12 @@ func (l *List) isRevoked(c *x509.Certificate) bool {
 // merely carries the name of an issuer has no say. With several chains one
 // without a revoked issuer suffices.
 //
-// It returns Bad_CertificateUntrusted, Bad_CertificateRevoked or
+// now is the time validity periods are checked against. It returns
+// Bad_CertificateUntrusted, Bad_CertificateRevoked or
 // Bad_CertificateIssuerRevoked.
-func (l *List) Verify(certs []*x509.Certificate) ua.StatusCode {
+func (l *List) Verify(certs []*x509.Certificate, now time.Time) ua.StatusCode {
 	chain := slices.Concat(certs, l.issuers)
-	chains, err := uapolicy.VerifyCertificateChains(chain, l.roots, l.trusted)
+	chains, err := uapolicy.VerifyCertificateChainsAt(chain, l.roots, l.trusted, now)
 	if err != nil || len(chains) == 0 {
 		return ua.StatusBadCertificateUntrusted
 	}
@@ -150,6 +151,9 @@ type Options struct {
 	// the issuers of its issuers (Part 12 §7.8.2.10, bits 2 and 4).
 	SuppressRevocationUnknown       bool
 	SuppressIssuerRevocationUnknown bool
+	// Now is the time the validity periods and the revocation lists are
+	// checked against, the current one by default.
+	Now time.Time
 }
 
 // VerifyPeer validates a peer certificate (chain) with the steps of Part 4
@@ -167,6 +171,9 @@ type Options struct {
 // StatusCode of the failed step. With several chains one that passes
 // suffices.
 func (l *List) VerifyPeer(certs []*x509.Certificate, o Options) (bool, error) {
+	if o.Now.IsZero() {
+		o.Now = time.Now()
+	}
 	leaf, presented := certs[0], certs[1:]
 	trusted := slices.Concat(l.trusted, o.Trusted)
 	listed := slices.Concat(trusted, l.issuers)
@@ -192,9 +199,9 @@ func (l *List) VerifyPeer(certs []*x509.Certificate, o Options) (bool, error) {
 	for _, c := range roots {
 		pool.AddCert(c)
 	}
-	chains, err := uapolicy.VerifyCertificateChains(slices.Concat([]*x509.Certificate{leaf}, rest), pool, roots)
+	chains, err := uapolicy.VerifyCertificateChainsAt(slices.Concat([]*x509.Certificate{leaf}, rest), pool, roots, o.Now)
 	if err != nil {
-		return false, fmt.Errorf("%w: %w", chainStatus(leaf, err), err)
+		return false, fmt.Errorf("%w: %w", chainStatus(leaf, err, o.Now), err)
 	}
 
 	isTrusted := func(c *x509.Certificate) bool { return slices.ContainsFunc(trusted, c.Equal) }
@@ -226,8 +233,7 @@ func selfIssued(c *x509.Certificate) bool {
 }
 
 // chainStatus is the StatusCode of a chain that could not be verified.
-func chainStatus(leaf *x509.Certificate, err error) ua.StatusCode {
-	now := time.Now()
+func chainStatus(leaf *x509.Certificate, err error, now time.Time) ua.StatusCode {
 	if now.Before(leaf.NotBefore) || now.After(leaf.NotAfter) {
 		return ua.StatusBadCertificateTimeInvalid
 	}
@@ -248,7 +254,7 @@ func chainStatus(leaf *x509.Certificate, err error) ua.StatusCode {
 func (l *List) checkRevocation(chain []*x509.Certificate, o Options) error {
 	var unknown error
 	for i := range len(chain) - 1 {
-		found, revoked := l.revocation(chain[i], chain[i+1])
+		found, revoked := l.revocation(chain[i], chain[i+1], o.Now)
 		sc, missing, suppress := ua.StatusBadCertificateRevoked, ua.StatusBadCertificateRevocationUnknown, o.SuppressRevocationUnknown
 		if i > 0 {
 			sc, missing, suppress = ua.StatusBadCertificateIssuerRevoked, ua.StatusBadCertificateIssuerRevocationUnknown, o.SuppressIssuerRevocationUnknown
@@ -268,9 +274,8 @@ func (l *List) checkRevocation(chain []*x509.Certificate, o Options) error {
 // not passed, and it has no critical extension, of the list or of an entry,
 // as all that RFC 5280 defines make the list a partial or an indirect one
 // (§5.2.4, §5.2.5, §5.3.3). A certificate on any of the lists is revoked.
-func (l *List) revocation(c, issuer *x509.Certificate) (found, revoked bool) {
+func (l *List) revocation(c, issuer *x509.Certificate, now time.Time) (found, revoked bool) {
 	revoked = l.isRevoked(c)
-	now := time.Now()
 	for _, crl := range l.crls[string(issuer.RawSubject)] {
 		if uapolicy.CheckRevocationListSignature(crl, issuer) != nil {
 			continue

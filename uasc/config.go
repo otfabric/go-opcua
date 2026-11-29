@@ -111,11 +111,23 @@ type Config struct {
 	Logger *slog.Logger
 
 	// ClientCertificateValidator, when set on a server SecureChannel, is
-	// invoked during OpenSecureChannel after the peer certificate is known.
-	// Return nil to accept; return a ua.StatusCode (typically
-	// StatusBadCertificateUntrusted) to reject the channel open.
+	// invoked for every OpenSecureChannel, issue or renewal (OPC 10000-4
+	// §6.1.7), after the peer certificate is known. Return nil to accept;
+	// return a ua.StatusCode (typically StatusBadCertificateUntrusted) to
+	// reject the request, which closes the connection.
 	// Nil means no application-certificate trust check at channel open.
 	ClientCertificateValidator func(certDER []byte) error
+
+	// RenewalCertificateValidator, when set on a client SecureChannel with
+	// message security, is called with RemoteCertificate before every
+	// renewal of the SecurityToken ("ApplicationInstanceCertificates
+	// verification shall be executed every time the SecurityToken is
+	// renewed for a SecureChannel", OPC 10000-4 §6.1.7). An error refuses
+	// the renewal: the channel closes, as applications "shall never
+	// communicate with another application that they do not trust"
+	// (§6.1.3), and reports the error. Nil means no check. The opening of
+	// the channel is not checked here.
+	RenewalCertificateValidator func(certDER []byte) error
 
 	// OpenSecureChannelHook, when set on a server SecureChannel, is called
 	// for every OpenSecureChannel request the channel handled, issue or

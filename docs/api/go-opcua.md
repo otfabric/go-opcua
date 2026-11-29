@@ -372,8 +372,8 @@ type Client struct {
 	// peer is the PeerCertificate of the channel it names, recorded when
 	// the client validated it (PeerCertificate).
 
-	// trustMu keeps SetTrustList out between the check of a server
-	// certificate and the recording of its peer.
+	// trustMu keeps SetTrustList from replacing the trust list between the
+	// check of a server certificate and the recording of its result.
 
 	// sechanErr receives the errors of the current secure channel. Every
 	// secure channel gets its own channel (see Dial) so that an error of a
@@ -1430,7 +1430,9 @@ SetSubscriptionDurable calls SetSubscriptionDurable (OPC 10000-5 §9.3, OPC 1000
 func (c *Client) SetTrustList(tl *ua.TrustListDataType) error
 ```
 
-SetTrustList replaces the list of [TrustList](#func-trustlist), or sets one, for example after reading it from the GDS again. Every validation from now on uses it. When it no longer accepts the server certificate of the current connection, the client closes that connection (OPC 10000-4 §6.1.7: "OPC UA Applications may do additional verifications between SecurityToken renews e.g. if the TrustList is updated from a GDS"); with AutoReconnect it then tries to reconnect, which the server certificate has to pass.
+SetTrustList replaces the list of [TrustList](#func-trustlist), or sets one, for example after reading it from the GDS again. The whole list is replaced at once: every validation uses either the old or the new one, and those from now on the new one, of a new connection and of the renewal of a SecurityToken ("ApplicationInstanceCertificates verification shall be executed every time the SecurityToken is renewed for a SecureChannel", OPC 10000-4 §6.1.7).
+
+When it no longer accepts the server certificate of the current connection, the client closes that connection (§6.1.7: "OPC UA Applications may do additional verifications between SecurityToken renews e.g. if the TrustList is updated from a GDS"); with AutoReconnect it then tries to reconnect, which the server certificate has to pass. A renewal that finds the certificate no longer valid does the same.
 
 The current list stays when tl is nil or does not parse; the error wraps errors.ErrInvalidSecurityConfig.
 
@@ -2462,7 +2464,7 @@ The client supplies "a sufficient number of Publish requests to the Server so th
 func OnUntrustedCertificate(h UntrustedCertificateHandler) Option
 ```
 
-OnUntrustedCertificate makes h decide about the server certificates the trust list does not contain, which the client otherwise refuses: an application can ask its user, or compare with a pinned certificate. h is called when a SecureChannel is opened, on a reconnect too, and for the certificate of the CreateSession response, only with a certificate that is otherwise valid (OPC 10000-4 §6.1.3 Table 100):
+OnUntrustedCertificate makes h decide about the server certificates the trust list does not contain, which the client otherwise refuses: an application can ask its user, or compare with a pinned certificate. h is called when a SecureChannel is opened, on a reconnect too, when its SecurityToken is renewed (by default every 45 minutes, see [Lifetime](#func-lifetime)), by [Client.SetTrustList](#func-client-settrustlist), and for the certificate of the CreateSession response, only with a certificate that is otherwise valid (OPC 10000-4 §6.1.3 Table 100):
 
   - its chain is complete, up to a self-signed certificate, with valid signatures, and nothing in it has expired;
   - nothing in it is revoked by the list of [TrustList](#func-trustlist), if there is one, or misses a revocation list that [TrustListValidation](#func-trustlistvalidation) does not excuse;
@@ -2470,7 +2472,7 @@ OnUntrustedCertificate makes h decide about the server certificates the trust li
   - one of its host names is the host of the endpoint URL;
   - its URI is the ApplicationUri of the server, which must be known from [SecurityFromEndpoint](#func-securityfromendpoint).
 
-The client logs an accepted certificate at Warn, and its [PeerCertificate](#type-peercertificate) is not Verified. A refusal wraps the error of h and Bad\_CertificateUntrusted. h must be safe for concurrent use and must not call the Client.
+The client logs an accepted certificate at Warn, and its [PeerCertificate](#type-peercertificate) is not Verified. A refusal wraps the error of h and Bad\_CertificateUntrusted. h must be safe for concurrent use and must not call the Client. While it decides about a renewal the connection goes on with the SecurityToken in use, which has a quarter of its lifetime left.
 
 #### func PrivateKey
 
@@ -2803,7 +2805,8 @@ type PeerCertificate struct {
 	SecurityMode      ua.MessageSecurityMode
 	SecurityPolicyURI string
 	// Verified: the client validated Certificate when it opened the
-	// channel (trust list, validity, key usage, OPC 10000-4 §6.1.3);
+	// channel, renewed its SecurityToken or got a new trust list, whichever
+	// came last (trust list, validity, key usage, OPC 10000-4 §6.1.3);
 	// false with InsecureSkipVerify, for a certificate that is not trusted
 	// but accepted (OnUntrustedCertificate), or without message security.
 	Verified bool

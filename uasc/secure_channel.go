@@ -3,6 +3,7 @@
 package uasc
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	"encoding/binary"
@@ -183,6 +184,13 @@ type SecureChannel struct {
 	// kind indicates whether this is a server or a client channel.
 	kind channelKind
 
+	// serverCert and serverThumbprint are the RemoteCertificate and the
+	// Thumbprint of cfg when a client channel was made. A reconnect changes
+	// those of cfg when the server has a new certificate, for the next
+	// channel; this one keeps its own.
+	serverCert       []byte
+	serverThumbprint []byte
+
 	// peerCert is the certificate a client opened this (server) channel
 	// with. It is kept apart from cfg so that it can be read while the
 	// channel is in use.
@@ -283,6 +291,9 @@ func newSecureChannel(endpoint string, c *uacp.Conn, cfg *Config, kind channelKi
 		chunks:       make(map[uint32][]*MessageChunk),
 		handlers:     make(map[uint32]pendingRequest),
 	}
+	if kind == client {
+		s.serverCert, s.serverThumbprint = cfg.RemoteCertificate, cfg.Thumbprint
+	}
 
 	return s, nil
 }
@@ -309,7 +320,14 @@ func (s *SecureChannel) RemoteCertificate() []byte {
 	if p := s.peerCert.Load(); p != nil {
 		return *p
 	}
-	return s.cfg.RemoteCertificate
+	switch {
+	case s.kind == server && s.c != nil:
+		return nil // not opened yet, or without security
+	case s.serverCert != nil:
+		return s.serverCert
+	default:
+		return s.cfg.RemoteCertificate
+	}
 }
 
 // SecurityPolicyURI returns the security policy URI configured for this channel.
@@ -769,6 +787,14 @@ func (s *SecureChannel) readChunk() (*MessageChunk, error) {
 			if m.SecurityPolicyURI != s.cfg.SecurityPolicyURI {
 				return nil, ua.StatusBadSecurityPolicyRejected
 			}
+			// "The Client shall close the SecureChannel if the Certificate
+			// used to sign the response is not the same as the Certificate
+			// used to encrypt the request" (Part 6 §6.7.4). The signature
+			// is verified with the key of the latter.
+			if m.SecurityPolicyURI != ua.SecurityPolicyURINone && !bytes.Equal(leafDER(m.SenderCertificate), leafDER(s.serverCert)) {
+				_ = s.c.Close()
+				return nil, fmt.Errorf("sechan: the OpenSecureChannel response is signed with another certificate: %w", ua.StatusBadSecurityChecksFailed)
+			}
 			decryptWith = opening
 			break
 		}
@@ -837,6 +863,15 @@ func (s *SecureChannel) readChunk() (*MessageChunk, error) {
 	// Decrypt the block and put data back into m.Data
 	m.Data, err = s.verifyAndDecrypt(m, b, decryptWith)
 	if err != nil {
+		// "OpenSecureChannel returns Bad_CertificateInvalid in the case of a
+		// new Server ApplicationInstanceCertificate" (Part 4 §6.7): the
+		// client used an earlier one, and gets the new one with
+		// GetEndpoints.
+		if s.kind == server && decryptWith != nil && len(m.ReceiverCertificateThumbprint) > 0 &&
+			!bytes.Equal(m.ReceiverCertificateThumbprint, uapolicy.Thumbprint(s.cfg.Certificate)) {
+			s.c.SendError(ua.StatusBadCertificateInvalid)
+			return nil, ua.StatusBadCertificateInvalid
+		}
 		return nil, err
 	}
 
@@ -1001,7 +1036,7 @@ func (s *SecureChannel) open(ctx context.Context, instance *channelInstance, req
 	if s.cfg.SecurityMode != ua.MessageSecurityModeNone {
 		localKey = s.cfg.localKey()
 		var err error
-		if remoteKey, err = uapolicy.CertificatePublicKey(s.cfg.RemoteCertificate); err != nil {
+		if remoteKey, err = uapolicy.CertificatePublicKey(s.serverCert); err != nil {
 			return err
 		}
 	}
@@ -1160,8 +1195,11 @@ func (s *SecureChannel) handleOpenSecureChannelRequest(reqID uint32, svc ua.Requ
 		return err
 	}
 
-	// Reject untrusted client application certificates at channel open
-	// (OPC UA application authentication), before issuing a SecurityToken.
+	// Reject untrusted client application certificates (OPC UA application
+	// authentication) before issuing a SecurityToken, the first one and
+	// every renewed one: "ApplicationInstanceCertificates verification shall
+	// be executed every time the SecurityToken is renewed for a
+	// SecureChannel" (Part 4 §6.1.7).
 	if s.cfg.ClientCertificateValidator != nil &&
 		s.cfg.SecurityMode != ua.MessageSecurityModeNone &&
 		len(s.cfg.RemoteCertificate) > 0 {
@@ -1173,14 +1211,18 @@ func (s *SecureChannel) handleOpenSecureChannelRequest(reqID uint32, svc ua.Requ
 			s.cfg.Logger.Warn("client certificate rejected at OpenSecureChannel", "error", verr)
 			// Part 6 §6.7.2/§7.1.5: a failed OpenSecureChannel is reported with
 			// a transport-level Error message, after which the connection is
-			// closed. No SecurityToken has been issued yet, so a ServiceFault
-			// secured with the (not yet established) symmetric keys could not
-			// be decoded by the client.
+			// closed. For the first one no SecurityToken has been issued yet,
+			// so a ServiceFault secured with the (not yet established)
+			// symmetric keys could not be decoded by the client; a channel
+			// whose renewal is refused ends as well, as applications "shall
+			// never communicate with another application that they do not
+			// trust" (Part 4 §6.1.3).
 			if hook := s.cfg.OpenSecureChannelHook; hook != nil {
 				hook(req, sc)
 				hooked = true
 			}
 			s.c.SendError(sc)
+			_ = s.c.Close()
 			return sc
 		}
 	}
@@ -1343,6 +1385,12 @@ func (s *SecureChannel) scheduleRenewal(instance *channelInstance) {
 	}
 
 	if err := s.renew(instance); err != nil {
+		select {
+		case <-s.closing:
+			// closed meanwhile, or by renew, which has reported why
+			return
+		default:
+		}
 		// Do not block forever if nobody is listening any more (the owner
 		// closed the channel, or already has an error pending).
 		select {
@@ -1352,7 +1400,42 @@ func (s *SecureChannel) scheduleRenewal(instance *channelInstance) {
 	}
 }
 
+// checkServerCertificate has the RenewalCertificateValidator check the
+// server certificate before a renewal. If it is refused the channel closes.
+func (s *SecureChannel) checkServerCertificate() error {
+	if s.cfg.RenewalCertificateValidator == nil || s.cfg.SecurityMode == ua.MessageSecurityModeNone {
+		return nil
+	}
+	err := s.cfg.RenewalCertificateValidator(s.serverCert)
+	if err == nil {
+		return nil
+	}
+	err = fmt.Errorf("opcua: security token renewal refused: %w", err)
+	select {
+	case <-s.closing:
+		return err // closed meanwhile, whoever did knows why
+	default:
+	}
+	s.cfg.Logger.Warn("server certificate rejected at the renewal of the security token, closing the secure channel", "channel_id", s.c.ID(), "error", err)
+	_ = s.Close()
+	// The dispatcher of a channel that was closed reports no error. Whoever
+	// reads the errors must learn of this one even when another one, which
+	// may not matter, is pending; if nobody does it is dropped.
+	t := time.NewTimer(s.cfg.RequestTimeout)
+	defer t.Stop()
+	select {
+	case s.errch <- err:
+	case <-t.C:
+	}
+	return err
+}
+
 func (s *SecureChannel) renew(instance *channelInstance) error {
+	// Before any lock is taken: requests go on under the token in use.
+	if err := s.checkServerCertificate(); err != nil {
+		return err
+	}
+
 	// The write side of sendGate ensures that no one else renews at the same
 	// time and that no request is in the middle of being sent.
 	s.sendGate.Lock()

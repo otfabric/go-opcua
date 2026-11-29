@@ -23,7 +23,6 @@ import (
 	"github.com/otfabric/go-opcua/internal/stats"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uacp"
-	"github.com/otfabric/go-opcua/uapolicy"
 	"github.com/otfabric/go-opcua/uasc"
 )
 
@@ -123,8 +122,8 @@ type Client struct {
 	// peer is the PeerCertificate of the channel it names, recorded when
 	// the client validated it (PeerCertificate).
 	peer atomic.Pointer[channelPeer]
-	// trustMu keeps SetTrustList out between the check of a server
-	// certificate and the recording of its peer.
+	// trustMu keeps SetTrustList from replacing the trust list between the
+	// check of a server certificate and the recording of its result.
 	trustMu sync.RWMutex
 
 	// sechanErr receives the errors of the current secure channel. Every
@@ -305,6 +304,9 @@ func NewClient(endpoint string, opts ...Option) (*Client, error) {
 		stateFunc:    cfg.stateFunc,
 		recoveryFunc: cfg.recoveryFunc,
 	}
+	// The certificate of the server is validated again whenever the
+	// SecurityToken is renewed (OPC 10000-4 §6.1.7).
+	cfg.sechan.RenewalCertificateValidator = c.recheckPeer
 	c.pauseSubscriptions(context.Background())
 	c.setPublishTimeout(uasc.MaxTimeout)
 	// cannot use setState here since it would trigger the stateCh
@@ -463,7 +465,10 @@ func (c *Client) monitor(ctx context.Context) {
 		silence = t.C
 	}
 
-	var action reconnectAction
+	var (
+		action  reconnectAction
+		refetch bool // fetch the certificate of the server before the next Dial
+	)
 	for {
 		select {
 		case <-ctx.Done():
@@ -533,25 +538,10 @@ func (c *Client) monitor(ctx context.Context) {
 				// the subscription has been rejected by the server
 				action = transferSubscriptions
 
-			case errors.Is(err, ua.StatusBadCertificateInvalid):
-				// The server certificate may have been rotated. Re-fetch
-				// endpoints to obtain the current certificate before
-				// reconnecting.
-				if eps, epErr := c.refetchEndpoints(ctx); epErr == nil {
-					c.useRefetchedEndpoints(eps)
-					for _, ep := range eps {
-						if ep.SecurityPolicyURI == c.cfg.sechan.SecurityPolicyURI &&
-							ep.SecurityMode == c.cfg.sechan.SecurityMode {
-							c.cfg.sechan.RemoteCertificate = ep.ServerCertificate
-							c.cfg.sechan.Thumbprint = uapolicy.Thumbprint(ep.ServerCertificate)
-							break
-						}
-					}
-				}
-				action = createSecureChannel
-
 			default:
-				// unknown error has occurred
+				// Unknown error has occurred, or a security failure: the
+				// server may have a new certificate.
+				refetch = c.refetchAfter(err)
 				action = createSecureChannel
 			}
 
@@ -605,7 +595,11 @@ func (c *Client) monitor(ctx context.Context) {
 
 						c.cfg.logger.Debug("monitor: trying to recreate secure channel")
 						for {
+							if refetch {
+								c.refetchServerCertificate(ctx)
+							}
 							if err := c.Dial(ctx); err != nil {
+								refetch = c.refetchAfter(err)
 								select {
 								case <-ctx.Done():
 									return
@@ -617,6 +611,7 @@ func (c *Client) monitor(ctx context.Context) {
 							break
 						}
 						c.cfg.logger.Debug("monitor: secure channel recreated")
+						refetch = false
 						action = restoreSession
 
 					case restoreSession:
@@ -1288,7 +1283,8 @@ type PeerCertificate struct {
 	SecurityMode      ua.MessageSecurityMode
 	SecurityPolicyURI string
 	// Verified: the client validated Certificate when it opened the
-	// channel (trust list, validity, key usage, OPC 10000-4 §6.1.3);
+	// channel, renewed its SecurityToken or got a new trust list, whichever
+	// came last (trust list, validity, key usage, OPC 10000-4 §6.1.3);
 	// false with InsecureSkipVerify, for a certificate that is not trusted
 	// but accepted (OnUntrustedCertificate), or without message security.
 	Verified bool
@@ -1307,18 +1303,24 @@ type channelPeer struct {
 // the client has just validated; verified tells whether against its trust
 // list.
 func (c *Client) recordPeer(sc *uasc.SecureChannel, verified bool) {
+	c.peer.Store(&channelPeer{sc: sc, pc: c.peerCertificate(c.cfg.sechan.RemoteCertificate, verified)})
+}
+
+// peerCertificate is the PeerCertificate of a channel to a server with the
+// certificate der.
+func (c *Client) peerCertificate(der []byte, verified bool) PeerCertificate {
 	pc := PeerCertificate{
 		SecurityMode:      c.cfg.sechan.SecurityMode,
 		SecurityPolicyURI: c.cfg.sechan.SecurityPolicyURI,
 	}
 	if pc.SecurityMode != ua.MessageSecurityModeNone && pc.SecurityMode != ua.MessageSecurityModeInvalid {
-		pc.Certificate = slices.Clone(c.cfg.sechan.RemoteCertificate)
+		pc.Certificate = slices.Clone(der)
 		pc.Verified = verified && len(pc.Certificate) > 0
 		if pc.Verified {
 			pc.ApplicationURI = c.cfg.certValidator.serverApplicationURI
 		}
 	}
-	c.peer.Store(&channelPeer{sc: sc, pc: pc})
+	return pc
 }
 
 // PeerCertificate returns the PeerCertificate of the active secure channel

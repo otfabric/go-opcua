@@ -78,8 +78,7 @@ func TestRenewal_Automatic(t *testing.T) {
 
 // TestRenewal_RefusedTokenExpires has the server refuse to renew the token
 // (the client's certificate was revoked in the meantime). The client reports
-// that the renewal failed, and the server closes the channel when the token
-// it could not replace expires.
+// that the renewal failed, and the server closes the channel.
 func TestRenewal_RefusedTokenExpires(t *testing.T) {
 	var opens atomic.Int32
 	p := newCovPair(t, covRSA, covOpts{

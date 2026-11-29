@@ -39,6 +39,10 @@ type serverCertValidator struct {
 	trustList        atomic.Pointer[trustlist.List]
 	trustListOptions ua.TrustListValidationOptions
 	onUntrusted      UntrustedCertificateHandler
+
+	// now is the clock of the validation against a trust list, nil for
+	// the current time.
+	now func() time.Time
 }
 
 const (

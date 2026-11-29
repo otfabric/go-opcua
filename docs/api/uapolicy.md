@@ -327,6 +327,14 @@ func VerifyCertificateChains(certs []*x509.Certificate, roots *x509.CertPool, an
 
 VerifyCertificateChains verifies certs like VerifyCertificate and returns the verified chains, each running from certs\[0] to a trust anchor. Every certificate in a chain is linked to the next one by a verified signature, so a check that has to follow the certification path, such as the revocation of the issuers (Part 4 §6.1.3), can use them.
 
+### func VerifyCertificateChainsAt
+
+```go
+func VerifyCertificateChainsAt(certs []*x509.Certificate, roots *x509.CertPool, anchors []*x509.Certificate, now time.Time) ([][]*x509.Certificate, error)
+```
+
+VerifyCertificateChainsAt is VerifyCertificateChains with now as the time the validity periods are checked against.
+
 ## Types
 
 ### type AES

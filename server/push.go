@@ -405,6 +405,8 @@ type pushManager struct {
 	alarms *certAlarms
 	// now is the clock of the alarms and the transaction diagnostics.
 	now func() time.Time
+	// trustNow is the clock of the validation against the trust lists.
+	trustNow func() time.Time
 }
 
 // certKey names a certificate of a group.
@@ -437,9 +439,10 @@ func (p *pendingCert) deletes() bool { return p.cert == nil }
 
 func newPushManager(cfg *PushManagement, sc *serverConfig) *pushManager {
 	m := &pushManager{
-		cfg:     *cfg,
-		csrKeys: map[certKey]crypto.Signer{},
-		now:     time.Now,
+		cfg:      *cfg,
+		csrKeys:  map[certKey]crypto.Signer{},
+		now:      time.Now,
+		trustNow: time.Now,
 	}
 	m.diag.result = ua.StatusOK
 	initial := [numDefaultGroups]*ua.TrustListDataType{cfg.TrustList, cfg.HTTPSTrustList, cfg.UserTokenTrustList}
@@ -499,7 +502,7 @@ func (m *pushManager) validateWith(k groupKind, der []byte) ua.StatusCode {
 		m.reject(der)
 		return ua.StatusBadCertificateInvalid
 	}
-	if sc := m.groups[k].trust.Load().verify(certs); sc != ua.StatusOK {
+	if sc := m.groups[k].trust.Load().verify(certs, m.trustNow()); sc != ua.StatusOK {
 		m.reject(certs[0].Raw)
 		return sc
 	}
