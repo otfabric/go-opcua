@@ -18,16 +18,28 @@ import (
 	"github.com/otfabric/go-opcua/ua"
 )
 
+// removedCondition is the condition that TestChaosAlarmBranches removes and
+// adds.
+const removedCondition = "BranchyTemp"
+
 // branchStreamCheck verifies the events of conditions with branches and the
 // Part 9 1.05 states.
 type branchStreamCheck struct {
 	last    map[string]time.Time // per condition and branch
 	byEvent map[string]time.Time
 	latest  map[string][]byte // latest EventId per condition and branch
+	// branches are the branches per condition that their events have as
+	// retained. They are all of them once a refresh has ended (complete),
+	// unless events are lost; until then a condition that is retained for a
+	// branch not seen yet is in unexplained.
+	branches    map[string]map[string]bool
+	complete    bool
+	unexplained map[string]error
 }
 
 func newBranchStreamCheck() *branchStreamCheck {
-	return &branchStreamCheck{last: map[string]time.Time{}, byEvent: map[string]time.Time{}, latest: map[string][]byte{}}
+	return &branchStreamCheck{last: map[string]time.Time{}, byEvent: map[string]time.Time{}, latest: map[string][]byte{},
+		branches: map[string]map[string]bool{}, unexplained: map[string]error{}}
 }
 
 func branchKey(ev *opcua.ConditionEvent) string {
@@ -43,10 +55,19 @@ func branchKey(ev *opcua.ConditionEvent) string {
 // OutOfServiceState, time never goes back per condition and branch, and an
 // EventId denotes one event.
 func (s *branchStreamCheck) check(ev *opcua.ConditionEvent) error {
-	if ev.IsRefreshStart() || ev.IsRefreshEnd() || ev.ConditionID == nil {
+	switch {
+	case ev.IsRefreshEnd():
+		return s.refreshed()
+	case ev.EventType.Equal(ua.NewNumericNodeID(0, id.EventQueueOverflowEventType)):
+		s.complete = false
+		return nil
+	case ev.IsRefreshStart() || ev.ConditionID == nil:
 		return nil
 	}
 	key := branchKey(ev)
+	if ev.IsBranch() {
+		s.branch(ev)
+	}
 	if ev.Enabled {
 		if ev.Active == nil || ev.Acked == nil || ev.Confirmed == nil || ev.Latched == nil || ev.Suppressed == nil || ev.OutOfService == nil {
 			return fmt.Errorf("%s: enabled condition without state: %+v", key, ev)
@@ -55,7 +76,13 @@ func (s *branchStreamCheck) check(ev *opcua.ConditionEvent) error {
 		switch {
 		case !ev.IsBranch():
 			if want = want || *ev.Active || *ev.Latched; ev.Retain != want {
-				return fmt.Errorf("%s: Retain %v with active=%v latched=%v acked=%v confirmed=%v", key, ev.Retain, *ev.Active, *ev.Latched, *ev.Acked, *ev.Confirmed)
+				err := fmt.Errorf("%s: Retain %v with active=%v latched=%v acked=%v confirmed=%v", key, ev.Retain, *ev.Active, *ev.Latched, *ev.Acked, *ev.Confirmed)
+				if !ev.Retain {
+					return err
+				}
+				if err := s.retainedForBranch(ev, err); err != nil {
+					return err
+				}
 			}
 		case ev.Retain && !want:
 			// A branch that needs nothing more ends (Retain false); one
@@ -81,6 +108,49 @@ func (s *branchStreamCheck) check(ev *opcua.ConditionEvent) error {
 	} else {
 		delete(s.latest, key)
 	}
+	return nil
+}
+
+// branch notes the Retain of a branch.
+func (s *branchStreamCheck) branch(ev *opcua.ConditionEvent) {
+	cond := ev.ConditionID.String()
+	delete(s.unexplained, cond)
+	if !ev.Retain {
+		delete(s.branches[cond], branchKey(ev))
+		return
+	}
+	if s.branches[cond] == nil {
+		s.branches[cond] = map[string]bool{}
+	}
+	s.branches[cond][branchKey(ev)] = true
+}
+
+// retainedForBranch checks a condition that is retained and needs nothing
+// itself: "The retain bit on the current Event is True, as long as any
+// ConditionBranches require Operator input" (Part 9 §5.5.2). It returns err
+// if it has no such branch. Before the branches are known, the last event of
+// the branch or its copy in a refresh has to follow; the condition that the
+// test removes takes its branches with it without an event.
+func (s *branchStreamCheck) retainedForBranch(ev *opcua.ConditionEvent, err error) error {
+	cond := ev.ConditionID.String()
+	switch {
+	case len(s.branches[cond]) > 0:
+		return nil
+	case s.complete:
+		return err
+	case ev.ConditionID.StringID() != removedCondition:
+		s.unexplained[cond] = err
+	}
+	return nil
+}
+
+// refreshed checks, at the end of a refresh, that every condition which was
+// retained for a branch had one.
+func (s *branchStreamCheck) refreshed() error {
+	for _, err := range s.unexplained {
+		return err
+	}
+	s.complete = true
 	return nil
 }
 
@@ -123,6 +193,58 @@ func (s *branchStreamCheck) eventIDs() [][]byte {
 	return out
 }
 
+// TestBranchStreamCheck: a condition that needs nothing itself is retained for
+// its branches only.
+func TestBranchStreamCheck(t *testing.T) {
+	t.Parallel()
+	typ := ua.NewNumericNodeID(0, id.AlarmConditionType)
+	ends := &opcua.ConditionEvent{EventType: ua.NewNumericNodeID(0, id.RefreshEndEventType)}
+	lost := &opcua.ConditionEvent{EventType: ua.NewNumericNodeID(0, id.EventQueueOverflowEventType)}
+	n := byte(0)
+	event := func(branch bool, acked, retain bool) *opcua.ConditionEvent {
+		n++
+		f, yes := false, true
+		ev := &opcua.ConditionEvent{
+			EventType: typ, EventID: []byte{n}, Time: time.Unix(int64(n), 0),
+			ConditionID: ua.NewStringNodeID(1, "c"), Enabled: true, Retain: retain,
+			Active: &f, Latched: &f, Acked: &acked, Confirmed: &yes,
+			Suppressed: &f, OutOfService: &f, SuppressedOrShelved: &f,
+		}
+		if branch {
+			ev.BranchID = ua.NewStringNodeID(1, "b")
+		}
+		return ev
+	}
+	quiet := func() *opcua.ConditionEvent { return event(false, true, true) }
+	begins := func() *opcua.ConditionEvent { return event(true, false, true) }
+	ended := func() *opcua.ConditionEvent { return event(true, true, false) }
+	for name, tt := range map[string]struct {
+		events []*opcua.ConditionEvent
+		ok     bool
+	}{
+		"branch known":           {[]*opcua.ConditionEvent{ends, begins(), quiet()}, true},
+		"branch in the refresh":  {[]*opcua.ConditionEvent{quiet(), begins(), ends}, true},
+		"branch ends":            {[]*opcua.ConditionEvent{quiet(), ended(), ends}, true},
+		"no branch":              {[]*opcua.ConditionEvent{ends, quiet()}, false},
+		"no branch in a refresh": {[]*opcua.ConditionEvent{quiet(), ends}, false},
+		"branch ended":           {[]*opcua.ConditionEvent{ends, begins(), ended(), quiet()}, false},
+		"not retained":           {[]*opcua.ConditionEvent{event(false, false, false)}, false},
+		"events lost":            {[]*opcua.ConditionEvent{ends, lost, quiet(), begins(), ends}, true},
+		"events lost, no branch": {[]*opcua.ConditionEvent{ends, lost, quiet(), ends}, false},
+	} {
+		check := newBranchStreamCheck()
+		var err error
+		for _, ev := range tt.events {
+			if err = check.check(ev); err != nil {
+				break
+			}
+		}
+		if (err == nil) != tt.ok {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 // TestChaosAlarmBranches: sessions acknowledge and confirm conditions and
 // their branches by EventId, suppress, take out of service, silence and
 // reset them, with auditing on, while the server flips the states (each
@@ -162,9 +284,9 @@ func TestChaosAlarmBranches(t *testing.T) {
 		}
 		conds[i] = c
 	}
-	tempID := ua.NewStringNodeID(nsp.ID(), "BranchyTemp")
+	tempID := ua.NewStringNodeID(nsp.ID(), removedCondition)
 	addTemp := func() {
-		if _, err := srv.AddCondition(cfg("BranchyTemp")); err != nil {
+		if _, err := srv.AddCondition(cfg(removedCondition)); err != nil {
 			t.Error(err)
 		}
 	}
