@@ -300,6 +300,18 @@ func TestAuditHistoryUpdate(t *testing.T) {
 	require.Equal(t, false, fieldOf(e, "Status"))
 	require.Len(t, fieldOf(e, "OldValues"), 1)
 	require.Len(t, fieldOf(e, "ReqTimes"), 2)
+	// "All raw values, ModifiedValues, and Annotations" (Part 11 §6.9.6.2).
+	at := base.Add(4 * time.Second)
+	note := sample(at, 0)
+	note.Value = ua.MustVariant(ua.NewExtensionObject(&ua.Annotation{Message: "note"}))
+	require.Equal(t, ua.StatusOK, h.UpdateAnnotations(node, ua.PerformUpdateTypeInsert, []*ua.DataValue{note}).StatusCode)
+	h.UpdateData(node, ua.PerformUpdateTypeReplace, []*ua.DataValue{sample(at, 40)})
+	auditHistoryUpdateCall(t, svc, &ua.DeleteAtTimeDetails{NodeID: node, ReqTimes: []time.Time{at}})
+	old = fieldOf(audits(id.AuditHistoryAtTimeDeleteEventType)[0], "OldValues").([]*ua.DataValue)
+	require.Len(t, old, 3)
+	require.Equal(t, 40.0, old[0].Value.Value())
+	require.Equal(t, 4.0, old[1].Value.Value())
+	require.Equal(t, "note", annotationOf(old[2]).Message)
 	auditHistoryUpdateCall(t, svc, &ua.DeleteAtTimeDetails{NodeID: node})
 	e = audits(id.AuditHistoryAtTimeDeleteEventType)[0]
 	require.Empty(t, fieldOf(e, "ReqTimes"))
@@ -374,6 +386,29 @@ func TestAuditHistoryEvents(t *testing.T) {
 	require.Len(t, fieldOf(e, "NewValues"), 1)
 	require.Empty(t, fieldOf(e, "OldValues"))
 
+	// Replace and Update: the events before it, with the fields of the filter.
+	for i, perform := range []ua.PerformUpdateType{ua.PerformUpdateTypeReplace, ua.PerformUpdateTypeUpdate} {
+		texts := []string{"inserted", "replaced", "updated"}
+		row := func(eventID []byte, text string) *ua.HistoryEventFieldList {
+			return &ua.HistoryEventFieldList{EventFields: []*ua.Variant{
+				ua.MustVariant(eventID), ua.MustVariant(ua.NewNumericNodeID(0, id.BaseEventType)), ua.MustVariant(time.Now()),
+				ua.MustVariant(ua.NewLocalizedText(text)),
+			}}
+		}
+		res = auditHistoryUpdateCall(t, svc, &ua.UpdateEventDetails{NodeID: obj.ID(), PerformInsertReplace: perform, Filter: filter,
+			EventData: []*ua.HistoryEventFieldList{row(eventID, texts[i+1]), row([]byte{9, byte(i)}, "new")}})
+		require.Equal(t, ua.StatusGoodEntryReplaced, res[0].OperationResults[0])
+		e = audits(id.AuditHistoryEventUpdateEventType)[0]
+		old := fieldOf(e, "OldValues").([]*ua.ExtensionObject)
+		require.Len(t, old, 1)
+		fields := old[0].Value.(*ua.HistoryEventFieldList).EventFields
+		require.Len(t, fields, 4)
+		require.Equal(t, eventID, fields[0].Value())
+		require.Equal(t, texts[i], fields[3].Value().(*ua.LocalizedText).Text)
+		_, err := ua.Encode(ua.MustVariant(old))
+		require.NoError(t, err)
+	}
+
 	// Without a filter: refused, an empty Filter.
 	auditHistoryUpdateCall(t, svc, ua.UpdateEventDetails{NodeID: obj.ID(), PerformInsertReplace: ua.PerformUpdateTypeInsert})
 	e = audits(id.AuditHistoryEventUpdateEventType)[0]
@@ -412,9 +447,36 @@ func (failingProvider) ReadRaw(*ua.NodeID, time.Time, time.Time, uint32, bool, [
 	return &ua.HistoryReadResult{StatusCode: ua.StatusBadInternalError}, nil
 }
 
+// pagedEvents is an event history whose reads have the status st, and without
+// a Bad one always more events.
+type pagedEvents struct {
+	*Historian
+	st       ua.StatusCode
+	released int
+}
+
+func (p *pagedEvents) ReadEvents(*ua.NodeID, time.Time, time.Time, uint32, func(*HistoricalEvent) bool, []byte) ([]*HistoricalEvent, []byte, ua.StatusCode) {
+	return nil, []byte{1}, p.st
+}
+
+func (p *pagedEvents) ReleaseContinuation([]byte) { p.released++ }
+
+func TestAuditOldEventsUnavailable(t *testing.T) {
+	s := newTestServer()
+	d := &ua.UpdateEventDetails{NodeID: ua.NewStringNodeID(1, "x"), Filter: &ua.EventFilter{}}
+	require.Nil(t, s.oldEvents(failingProvider{}, d, nil, nil), "no event history")
+	p := &pagedEvents{st: ua.StatusBadInternalError}
+	require.Nil(t, s.oldEvents(p, d, nil, nil))
+	require.Zero(t, p.released)
+	p.st = ua.StatusOK
+	require.Nil(t, s.oldEvents(p, d, nil, nil))
+	require.Equal(t, 1, p.released)
+}
+
 func TestAuditOldValuesUnavailable(t *testing.T) {
 	ts := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	require.Nil(t, oldRawValues(failingProvider{}, ua.NewStringNodeID(1, "x"), []time.Time{ts}))
+	require.Nil(t, newTestServer().oldAtTimes(failingProvider{}, ua.NewStringNodeID(1, "x"), []time.Time{ts}))
 	for _, modified := range []bool{false, true} {
 		// failingProvider has no ReadModified.
 		require.Nil(t, oldRange(failingProvider{}, &ua.DeleteRawModifiedDetails{NodeID: ua.NewStringNodeID(1, "x"), IsDeleteModified: modified, StartTime: ts, EndTime: ts.Add(time.Second)}))

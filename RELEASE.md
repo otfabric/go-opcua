@@ -739,6 +739,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server (a specification fix, OPC 10000-3 §5.6.2, §5.6.3): a node of `NewVariableNode` (`AddNewVariableNode`, `AddNewVariableStringNode`) has a HasTypeDefinition reference, to BaseDataVariableType ("Each Variable shall have exactly one type definition"), where it had none; that of a HasProperty reference has one to PropertyType ("all Properties shall point to the PropertyType"). Another HasTypeDefinition that is added replaces it. `SetNodeClass` gives a node of `NewFolderNode` or `NewVariableNode` that becomes a Variable or an Object BaseDataVariableType or BaseObjectType, so `AddVariable` of a `NewFolderNode` has a type definition, too. Query finds these Variables by BaseDataVariableType.
 - server: the audit event of a modified delete has the modified values it deletes as OldValues ("A Server should report all deleted values", OPC 10000-11 §5.8.6), read before it with the `ReadModified` of the history provider; they were null, and are for a provider without one.
 - server, PubSub (a specification fix, OPC 10000-4 §7.27): the IndexRange of a PublishedVariable and the WriteIndexRange of a target variable have the results of Read and Write. `Bad_IndexRangeInvalid` is only for "invalid syntax of the NumericRange"; it was also the result for a value that could not be read (the status of the value now, `Bad_NodeIdUnknown` for a target that does not exist), for a target value that has nothing to write into (`Bad_IndexRangeNoData`), a received field without a value (`Bad_TypeMismatch`) and a target Attribute other than the Value (`Bad_WriteNotSupported`, §5.11.4.2). A range of another published Attribute is read.
+- server: the audit event of an event Replace or Update has the events before it as OldValues, with the fields of the SelectClauses (OPC 10000-11 §5.8.2), read with the `ReadEvents` of the history provider; they were null. That of a delete at times has the modified values and the Annotations it deletes, too ("A Server should report all deleted values", §5.8.7; "all raw values, ModifiedValues, and Annotations", §6.9.6.2).
 
 ### Fixed
 
@@ -1047,6 +1048,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server: the modified deletes in `TestAuditHistoryUpdate`, which asserted no OldValues, and in `TestAuditOldValuesUnavailable`.
 - server: `TestHistoryAggregateFunctionsMalformed`.
 - server: the ranges in `TestPubSubCov_ReadPublished` and `TestPubSubCov_WriteTarget`, which asserted `Bad_IndexRangeInvalid`.
+- server: the event updates in `TestAuditHistoryEvents`, the delete at times in `TestAuditHistoryUpdate`, `TestAuditOldEventsUnavailable`.
 
 ---
 

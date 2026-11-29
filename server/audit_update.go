@@ -51,11 +51,10 @@ import (
 //
 // OldValues: the values a HistoryUpdate replaces or deletes are read from
 // the provider before the update (ReadRaw of their times, ReadModified for a
-// modified delete, ReadAnnotations); Part 11 §5.8 accepts null where they are
-// not available, and they are null for an insert and for events (the
-// OldValues of AuditHistoryEventUpdateEventType and
-// AuditHistoryEventDeleteEventType: the HistoryEventFieldList needs a
-// filter the delete does not have). "When HistoryUpdate inserts historical
+// modified delete, ReadAnnotations, all three for a delete at times,
+// ReadEvents); Part 11 §5.8 accepts null where they are not available, and
+// they are null for an insert and in AuditHistoryEventDeleteEventType (the
+// HistoryEventFieldList needs a filter the delete does not have). "When HistoryUpdate inserts historical
 // events, the event must contain the EventId of the inserted event" (Part
 // 11 §5.8.1): the Message of AuditHistoryEventUpdateEventType lists the
 // EventIds of the inserted events.
@@ -185,10 +184,11 @@ func nodeName(n *ua.NodeID) string {
 
 // historyUpdateAudit is what a HistoryUpdateDetails changed, for its audit
 // event: the values it replaced or deleted and, of UpdateStructureData,
-// the Annotations as given to the provider; of UpdateEvent the EventIds of
-// the inserted events.
+// the Annotations as given to the provider; of UpdateEvent the events it
+// replaced and the EventIds of the inserted ones.
 type historyUpdateAudit struct {
 	newValues, oldValues []*ua.DataValue
+	oldEvents            []*ua.HistoryEventFieldList
 	inserted             [][]byte
 }
 
@@ -317,7 +317,7 @@ func (s *Server) auditHistoryUpdate(sess *session, hdr *ua.RequestHeader, detail
 		fields["PerformInsertReplace"] = ua.MustVariant(int32(d.PerformInsertReplace))
 		fields["Filter"] = ua.MustVariant(extensionObject(d.Filter))
 		fields["NewValues"] = ua.MustVariant(extensionObjects(d.EventData))
-		fields["OldValues"] = ua.MustVariant([]*ua.ExtensionObject{})
+		fields["OldValues"] = ua.MustVariant(extensionObjects(a.oldEvents))
 		if len(a.inserted) > 0 {
 			ids := make([]string, len(a.inserted))
 			for i, b := range a.inserted {
@@ -395,6 +395,30 @@ func historyDetails(eo *ua.ExtensionObject) any {
 // oldRawValues returns the raw values of nodeID at the times given, read
 // from h before they change, for the OldValues of an audit event.
 func oldRawValues(h HistoryProvider, nodeID *ua.NodeID, times []time.Time) []*ua.DataValue {
+	return valuesAt(times, func(from, to time.Time) ([]*ua.DataValue, ua.StatusCode, error) {
+		return readRawRange(h, nodeID, from, to)
+	})
+}
+
+// oldAtTimes returns what a delete at times removes, read from h before it:
+// "all raw values, ModifiedValues, and Annotations" (Part 11 §6.9.6.2), of
+// which "a Server should report all" (§5.8.7).
+func (s *Server) oldAtTimes(h HistoryProvider, nodeID *ua.NodeID, times []time.Time) []*ua.DataValue {
+	out := oldRawValues(h, nodeID, times)
+	if r, ok := h.(ModifiedHistoryReader); ok {
+		out = append(out, valuesAt(times, func(from, to time.Time) ([]*ua.DataValue, ua.StatusCode, error) {
+			return readModifiedRange(h, r, nodeID, from, to)
+		})...)
+	}
+	if p, ok := h.(AnnotationHistoryProvider); ok && len(times) > 0 {
+		out = append(out, s.oldAnnotations(p, nodeID, times)...)
+	}
+	return out
+}
+
+// valuesAt returns the values at times of those that read returns for their
+// range.
+func valuesAt(times []time.Time, read func(from, to time.Time) ([]*ua.DataValue, ua.StatusCode, error)) []*ua.DataValue {
 	if len(times) == 0 {
 		return nil
 	}
@@ -404,17 +428,24 @@ func oldRawValues(h HistoryProvider, nodeID *ua.NodeID, times []time.Time) []*ua
 		from, to = minTime(from, t), maxTime(to, t)
 		want[t.UnixNano()] = true
 	}
-	raw, st, err := readRawRange(h, nodeID, from, to.Add(time.Nanosecond))
+	values, st, err := read(from, to.Add(time.Nanosecond))
 	if err != nil || isBad(st) {
 		return nil
 	}
 	var out []*ua.DataValue
-	for _, dv := range raw {
+	for _, dv := range values {
 		if dv != nil && want[dv.SourceTimestamp.UnixNano()] {
 			out = append(out, dv)
 		}
 	}
 	return out
+}
+
+// readModifiedRange reads every modified value of nodeID from from to to.
+func readModifiedRange(h HistoryProvider, r ModifiedHistoryReader, nodeID *ua.NodeID, from, to time.Time) ([]*ua.DataValue, ua.StatusCode, error) {
+	return readPages(h, func(cp []byte) (*ua.HistoryReadResult, error) {
+		return r.ReadModified(nodeID, from, to, 0, cp)
+	})
 }
 
 // oldRange returns the values a raw or modified delete removes
@@ -433,9 +464,7 @@ func oldRange(h HistoryProvider, d *ua.DeleteRawModifiedDetails) []*ua.DataValue
 			return nil
 		}
 		read = func() ([]*ua.DataValue, ua.StatusCode, error) {
-			return readPages(h, func(cp []byte) (*ua.HistoryReadResult, error) {
-				return reader.ReadModified(d.NodeID, d.StartTime, to, 0, cp)
-			})
+			return readModifiedRange(h, reader, d.NodeID, d.StartTime, to)
 		}
 	}
 	values, st, err := read()

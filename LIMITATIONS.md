@@ -170,10 +170,11 @@ behaviour you may notice, and the deviations of peers are in
   the Property does not delete the Annotations of the provider. An empty
   userName is the user of the session, not left empty.
 - Change audit events (Part 4 §6.5.7, §6.5.8; Part 11 §5.8): the OldValues
-  of an event update or delete are null (the provider keeps no event before
-  an update), and those of a modified delete need a `ModifiedHistoryReader`.
-  The OldValues of a data update or delete are read from the provider before it,
-  outside the update: a concurrent writer can change them in between. An event insert names the
+  of an event delete are null (§5.8.8 has a HistoryEventFieldList, and the
+  details no filter that says which fields it has), and those of a modified
+  delete need a `ModifiedHistoryReader`. OldValues are read from the provider
+  before the update or delete, outside it: a concurrent writer can change them
+  in between. An event insert names the
   EventIds of the inserted events in the Message. A Write or HistoryUpdate
   the service refuses as a whole reports one event, with the Server object as
   SourceNode.

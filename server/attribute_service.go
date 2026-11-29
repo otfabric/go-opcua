@@ -982,13 +982,11 @@ func (s *AttributeService) dispatchHistoryUpdate(ctx context.Context, sc *uasc.S
 			return unsupported
 		}
 		if audit {
-			a.oldValues = oldRawValues(h, v.NodeID, v.ReqTimes)
+			a.oldValues = s.srv.oldAtTimes(h, v.NodeID, v.ReqTimes)
 		}
 		return deleter.DeleteAtTime(v.NodeID, v.ReqTimes)
 	case *ua.UpdateEventDetails:
-		var res *ua.HistoryUpdateResult
-		res, a.inserted = s.updateEventHistory(ctx, sc, sess, h, v)
-		return res
+		return s.updateEventHistory(ctx, sc, sess, h, v, a)
 	case *ua.DeleteEventDetails:
 		return s.deleteEventHistory(ctx, sc, sess, h, v)
 	default:
