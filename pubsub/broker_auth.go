@@ -33,44 +33,52 @@ func brokerAuthOf(eo *ua.ExtensionObject) brokerAuth {
 	return brokerAuth{}
 }
 
-// checkQueueAuth checks the ResourceUri and AuthenticationProfileUri of the
-// TransportSettings eo of a component below a connection with the
-// TransportSettings conn. A value that is not empty "overrides" that of the
-// connection "to use for authenticating access to the specified queue" (Part
-// 14 §6.4.2.3.2, §6.4.2.3.3, §6.4.2.5.2, §6.4.2.5.3, §6.4.2.6.2, §6.4.2.6.3).
-// The runtime authenticates a connection once, for all its queues: other
-// credentials for one of them are refused.
-func checkQueueAuth(path string, conn, eo *ua.ExtensionObject) error {
-	have, want := brokerAuthOf(conn), brokerAuthOf(eo)
-	path += ": TransportSettings"
-	if want.resource != "" && want.resource != have.resource {
-		return configErr(path+".ResourceUri", "credentials of a queue are not supported: %q is not the ResourceUri of the connection", want.resource)
+// override returns a with the values of b that are not empty (Part 14
+// §6.4.2.3.2, §6.4.2.3.3, §6.4.2.5.2, §6.4.2.5.3, §6.4.2.6.2, §6.4.2.6.3).
+func (a brokerAuth) override(b brokerAuth) brokerAuth {
+	if b.resource != "" {
+		a.resource = b.resource
 	}
-	if want.profile != "" && want.profile != have.profile {
-		return configErr(path+".AuthenticationProfileUri", "credentials of a queue are not supported: %q is not the AuthenticationProfileUri of the connection", want.profile)
+	if b.profile != "" {
+		a.profile = b.profile
 	}
-	return nil
+	return a
 }
 
-// checkGroupAuth is checkQueueAuth for a WriterGroup and its DataSetWriters.
-func checkGroupAuth(path string, conn *ua.ExtensionObject, g *ua.WriterGroupDataType) error {
-	if err := checkQueueAuth(path, conn, g.TransportSettings); err != nil {
-		return err
+// queueAuth is what authenticates the access to the queues of a component below
+// a connection, zero for what authenticates the connection. settings are the
+// TransportSettings of the connection, then those down to the component.
+func queueAuth(settings ...*ua.ExtensionObject) brokerAuth {
+	conn := brokerAuthOf(settings[0])
+	a := conn
+	for _, eo := range settings[1:] {
+		a = a.override(brokerAuthOf(eo))
 	}
-	for _, w := range g.DataSetWriters {
-		if err := checkQueueAuth(fmt.Sprintf("%s: writer %q", path, w.Name), conn, w.TransportSettings); err != nil {
-			return err
-		}
+	if a == conn {
+		return brokerAuth{}
 	}
-	return nil
+	return a
 }
 
-// checkReaderAuth is checkQueueAuth for the DataSetReaders of a ReaderGroup.
-func checkReaderAuth(path string, conn *ua.ExtensionObject, g *ua.ReaderGroupDataType) error {
-	for _, r := range g.DataSetReaders {
-		if err := checkQueueAuth(fmt.Sprintf("%s: reader %q", path, r.Name), conn, r.TransportSettings); err != nil {
-			return err
+// checkQueueAuth checks the credentials of the queues of a WriterGroup with the
+// DataSetWriters writers, of a connection with the TransportSettings conn. Those
+// of a DataSetWriter are "to use for authenticating access to the specified
+// queue" (Part 14 §6.4.2.5.2), its QueueName or MetaDataQueueName. The requests
+// and responses of Actions use the connection: credentials for them are refused.
+func checkQueueAuth(path string, conn *ua.ExtensionObject, g *ua.WriterGroupDataType, writers []*ua.DataSetWriterDataType, pds dataSets) error {
+	group := queueAuth(conn, g.TransportSettings)
+	own, action := group != (brokerAuth{}), false
+	for _, w := range writers {
+		a := queueAuth(conn, g.TransportSettings, w.TransportSettings)
+		own = own || a != (brokerAuth{})
+		action = action || w.DataSetName != "" && pds[w.DataSetName] == dataSetAction
+		ts, _ := eoValue(w.TransportSettings).(*ua.BrokerDataSetWriterTransportDataType)
+		if a != group && ts.QueueName == "" && ts.MetaDataQueueName == "" {
+			return configErr(fmt.Sprintf("%s: writer %q: TransportSettings", path, w.Name), "a ResourceUri or AuthenticationProfileUri without a QueueName or MetaDataQueueName")
 		}
+	}
+	if own && action {
+		return configErr(path+": TransportSettings", "credentials of the queues of Actions are not supported")
 	}
 	return nil
 }

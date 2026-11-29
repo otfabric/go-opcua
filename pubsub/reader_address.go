@@ -106,17 +106,22 @@ func (p *PubSub) receives(addr string, but *connection) string {
 }
 
 // addressReceiver receives from the Address of the DataSetReaders of a
-// connection.
+// connection, or from their queues with the credentials auth.
 type addressReceiver struct {
 	at     receiveAddress
+	auth   brokerAuth
 	cancel context.CancelFunc
 	// err is why the address is not open, guarded by PubSub.mu.
 	err   error
 	reasm *uadp.Reassembler
 }
 
-// receiveError is why the Address of a reader is not open. p.mu is held.
+// receiveError is why the Address of a reader, or the transport of its queues,
+// is not open. p.mu is held.
 func (r *dataSetReader) receiveError() error {
+	if _, err := r.group.conn.linkState(r.auth); err != nil {
+		return err
+	}
 	if rc := r.group.conn.receivers[r.at]; rc != nil {
 		return rc.err
 	}

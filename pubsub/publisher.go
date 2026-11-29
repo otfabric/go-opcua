@@ -86,6 +86,8 @@ type outDSM struct {
 	w     *dataSetWriter
 	topic string
 	qos   byte
+	// tc is where it is sent.
+	tc transport.Connection
 	// own: the writer has its own queue, its messages are sent alone.
 	own bool
 	// filler: not a message, the place of a writer without one in a
@@ -99,10 +101,11 @@ type outDSM struct {
 	size int
 }
 
-// newOut returns a DataSetMessage of w with the queue it is sent to.
+// newOut returns a DataSetMessage of w with the queue it is sent to. p.mu is
+// held.
 func newOut(w *dataSetWriter, dsm *message.DataSetMessage) *outDSM {
 	g := w.group
-	o := &outDSM{dsm: dsm, w: w}
+	o := &outDSM{dsm: dsm, w: w, tc: groupTC(g)}
 	if g.brokerTS != nil {
 		o.topic = g.brokerTS.QueueName
 		o.qos = qosOf(g.brokerTS.RequestedDeliveryGuarantee, 0)
@@ -111,6 +114,7 @@ func newOut(w *dataSetWriter, dsm *message.DataSetMessage) *outDSM {
 		o.topic = w.brokerTS.QueueName
 		o.qos = qosOf(w.brokerTS.RequestedDeliveryGuarantee, o.qos)
 		o.own = true
+		o.tc = w.tc()
 	}
 	return o
 }
@@ -209,6 +213,7 @@ func (p *PubSub) publishCycle(ctx context.Context, g *writerGroup, gen uint64, b
 	var outs []*outDSM
 	withMessage := map[*dataSetWriter]bool{}
 	var metas, first []*dataSetWriter
+	metaTCs := map[*dataSetWriter]transport.Connection{}
 	p.lock()
 	if g.gen != gen {
 		p.unlock()
@@ -229,6 +234,7 @@ func (p *PubSub) publishCycle(ctx context.Context, g *writerGroup, gen uint64, b
 			upd := duration(w.brokerTS.MetaDataUpdateTime)
 			if w.metaPending || (upd > 0 && now.Sub(w.metaSentAt) >= upd) {
 				metas = append(metas, w)
+				metaTCs[w] = w.tc()
 			}
 		} else if w.pds != nil && w.pds.md != nil && w.metaPending {
 			// Before the first messages that have it.
@@ -268,13 +274,13 @@ func (p *PubSub) publishCycle(ctx context.Context, g *writerGroup, gen uint64, b
 	}
 	enc.now = now
 	for _, w := range first {
-		enc.sendMetaData(ctx, w)
+		enc.sendMetaData(ctx, w, nil)
 	}
 	if len(outs) > 0 {
 		enc.sendData(ctx, outs)
 	}
 	for _, w := range metas {
-		enc.sendMetaData(ctx, w)
+		enc.sendMetaData(ctx, w, metaTCs[w])
 	}
 	p.countSent(g, st, now)
 }
@@ -754,7 +760,14 @@ func (e *encoder) sendData(ctx context.Context, outs []*outDSM) {
 	}
 	maxSize := int(g.cfg.MaxNetworkMessageSize)
 	if maxSize == 0 {
-		maxSize = e.tc.MaxMessageSize()
+		// That of the transport, whatever the credentials. The place of a
+		// writer that is not running may have none.
+		for _, o := range outs {
+			if o.tc != nil {
+				maxSize = o.tc.MaxMessageSize()
+				break
+			}
+		}
 	}
 	outs = e.sendStatic(ctx, outs, ordering, maxSize)
 	// Bucket by queue: the group queue first, then the writer queues.
@@ -1053,7 +1066,7 @@ func (e *encoder) sendMessages(ctx context.Context, outs []*outDSM, maxSize int)
 	large := maxSize > 0 && len(b) > maxSize
 	var ct string
 	if err == nil && !large {
-		b, ct, err = e.p.body(e.g.conn, e.tc, e.g.enc, b)
+		b, ct, err = e.p.body(e.g.conn, outs[0].tc, e.g.enc, b)
 	}
 	if err != nil {
 		e.fail(err, true)
@@ -1086,7 +1099,7 @@ func (e *encoder) transmit(ctx context.Context, outs []*outDSM, b []byte, conten
 	}
 	opts := transport.PublishOptions{Topic: outs[0].topic, QoS: outs[0].qos,
 		ContentType: contentType, MessageType: transport.MessageTypeData, Properties: messageProperties(g, own)}
-	if !e.pace(ctx) || !e.send(ctx, b, opts) {
+	if !e.pace(ctx) || !e.send(ctx, outs[0].tc, b, opts) {
 		e.lose(outs)
 		return
 	}
@@ -1132,7 +1145,7 @@ func (e *encoder) sendChunks(ctx context.Context, o *outDSM, maxSize int) {
 	opts := transport.PublishOptions{Topic: o.topic, QoS: o.qos,
 		ContentType: g.enc.contentType(), MessageType: transport.MessageTypeData, Properties: messageProperties(g, own)}
 	for _, b := range parts {
-		if !e.pace(ctx) || !e.send(ctx, b, opts) {
+		if !e.pace(ctx) || !e.send(ctx, o.tc, b, opts) {
 			e.lose([]*outDSM{o})
 			return
 		}
@@ -1178,7 +1191,7 @@ func (e *encoder) announce(ctx context.Context, d *message.Discovery) bool {
 		return false
 	}
 	for _, b := range parts {
-		if !e.send(ctx, b, transport.PublishOptions{}) {
+		if !e.send(ctx, e.tc, b, transport.PublishOptions{}) {
 			return false
 		}
 		if len(parts) > 1 {
@@ -1289,8 +1302,8 @@ func (e *encoder) fail(err error, encode bool) {
 
 // send sends an encoded message, repeating it as the datagram transport
 // settings ask.
-func (e *encoder) send(ctx context.Context, b []byte, opts transport.PublishOptions) bool {
-	if err := e.tc.Send(ctx, b, opts); err != nil {
+func (e *encoder) send(ctx context.Context, tc transport.Connection, b []byte, opts transport.PublishOptions) bool {
+	if err := tc.Send(ctx, b, opts); err != nil {
 		if ctx.Err() == nil {
 			e.fail(err, false)
 		}
@@ -1310,7 +1323,7 @@ func (e *encoder) send(ctx context.Context, b []byte, opts transport.PublishOpti
 				case <-t.C:
 				}
 			}
-			if err := e.tc.Send(ctx, b, opts); err != nil {
+			if err := tc.Send(ctx, b, opts); err != nil {
 				return true
 			}
 			e.st.nm++
@@ -1321,9 +1334,9 @@ func (e *encoder) send(ctx context.Context, b []byte, opts transport.PublishOpti
 }
 
 // sendMetaData announces the DataSetMetaData of a writer on its
-// MetaDataQueueName, retained by the broker for late subscribers, or on the
-// datagram connection.
-func (e *encoder) sendMetaData(ctx context.Context, w *dataSetWriter) {
+// MetaDataQueueName over tc, retained by the broker for late subscribers, or on
+// the datagram connection.
+func (e *encoder) sendMetaData(ctx context.Context, w *dataSetWriter, tc transport.Connection) {
 	g := e.g
 	md := w.pds.md
 	if w.brokerTS == nil {
@@ -1362,14 +1375,14 @@ func (e *encoder) sendMetaData(ctx context.Context, w *dataSetWriter) {
 	// The body of a metadata message is a JSON ua-metadata message or a
 	// UADP discovery response: the content type is that of the mapping
 	// (Part 14 §7.3.4.9).
-	b, ct, err := e.p.body(g.conn, e.tc, g.enc, b)
+	b, ct, err := e.p.body(g.conn, tc, g.enc, b)
 	if err != nil {
 		e.fail(err, true)
 		return
 	}
 	opts := transport.PublishOptions{Topic: w.brokerTS.MetaDataQueueName, QoS: 1, Retain: true,
 		ContentType: ct, MessageType: transport.MessageTypeMetaData, Properties: messageProperties(g, w)}
-	if e.send(ctx, b, opts) {
+	if e.send(ctx, tc, b, opts) {
 		e.st.meta[w] = true
 	}
 }

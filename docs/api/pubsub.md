@@ -1641,7 +1641,7 @@ ReaderGroupConfig returns the configuration of a ReaderGroup with its readers.
 func (p *PubSub) Ready(ctx context.Context) error
 ```
 
-Ready waits until every running connection has opened its transport and made its first subscriptions: those of its readers, its discovery listener and its Action requests and responses. A datagram or broker message sent to the runtime after Ready reaches it; one sent before may be lost. A subscription that failed is retried in the background and shows in the Status of the connection; Ready does not wait for the retry.
+Ready waits until every running connection has opened its transport, and those of the queues with credentials of their own, and made its first subscriptions: those of its readers, its discovery listener and its Action requests and responses. A datagram or broker message sent to the runtime after Ready reaches it; one sent before may be lost. A subscription that failed is retried in the background and shows in the Status of the connection; Ready does not wait for the retry.
 
 Ready waits as long as a transport does not open (a broker that is not reachable): bound it with ctx. It returns an error if the runtime is not running or stops while waiting, or ctx ends.
 

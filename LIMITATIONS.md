@@ -119,7 +119,7 @@ behaviour you may notice, and the deviations of peers are in
 - The KeyCredentials of brokers and of the SKS (`server.WithKeyCredentials`, Part 14
   §6.4.2.2, §6.2.5.4, Part 12 §8.6.5, v1.43.0) are those of the application: the Methods of the push
   model of Part 12 §8.6, the CredentialId and ServiceStatus Properties and the
-  audit events are not there, and neither are credentials of a single queue.
+  audit events are not there. The queues of Actions use those of their connection.
 - The push model of the Security Key Service (Part 14 §8.6, §8.7,
   `security.KeyPusher`, `server.SKSKeyPusher`, v1.43.0): the previous key is not pushed: SetSecurityKeys (§9.1.3.3) has no argument for
   it. A target (`EnableSecurityKeyPush`) has one KeyRing per SecurityGroupId:
@@ -516,10 +516,7 @@ behaviour you may notice, and the deviations of peers are in
   translate a PriorityLabel (OPC 10000-14 §5.4.6.4).
 - PubSub TransportSettings: the standard types of docs/pubsub.md#transportsettings
   are supported, any other is refused, also a vendor type that decodes; an
-  application cannot add one. The ResourceUri and AuthenticationProfileUri (key
-  credentials) of the broker types are not looked up: the credentials are those
-  of `WithTransportConfig`, one set for a connection
-  (docs/pubsub.md#credentials-of-a-broker).
+  application cannot add one.
 - PubSub Actions over UDP: a host name in the ResponseAddress of a request
   (OPC 10000-14 §7.3.2.3) is refused, so that a request does not have the
   Responder look up names (docs/pubsub.md#actions).

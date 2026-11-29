@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
-	"strings"
 	"testing"
 	"time"
 
@@ -257,81 +256,6 @@ func authConnection(res, prof string) *ua.PubSubConnectionDataType {
 	c := tsConnection(true)
 	c.TransportSettings = ua.NewExtensionObject(&ua.BrokerConnectionTransportDataType{ResourceURI: res, AuthenticationProfileURI: prof})
 	return c
-}
-
-// TestQueueCredentials: the ResourceUri and AuthenticationProfileUri of a
-// WriterGroup, DataSetWriter and DataSetReader override those of the
-// connection (Part 14 §6.4.2.3.2, §6.4.2.5.2, §6.4.2.6.2): others than those
-// of the connection are refused, at every way into the runtime.
-func TestQueueCredentials(t *testing.T) {
-	t.Parallel()
-	const res, prof = "mqtts://user@broker", "http://opcfoundation.org/UA-Profile/Authentication/mqtt-username"
-	group := func(r, p string) *ua.ExtensionObject {
-		return ua.NewExtensionObject(&ua.BrokerWriterGroupTransportDataType{QueueName: "q", RequestedDeliveryGuarantee: ua.BrokerTransportQoSAtLeastOnce, ResourceURI: r, AuthenticationProfileURI: p})
-	}
-	writer := func(r, p string) *ua.ExtensionObject {
-		return ua.NewExtensionObject(&ua.BrokerDataSetWriterTransportDataType{QueueName: "q", ResourceURI: r, AuthenticationProfileURI: p})
-	}
-	reader := func(r, p string) *ua.ExtensionObject {
-		return ua.NewExtensionObject(&ua.BrokerDataSetReaderTransportDataType{QueueName: "q", RequestedDeliveryGuarantee: ua.BrokerTransportQoSAtLeastOnce, ResourceURI: r, AuthenticationProfileURI: p})
-	}
-	places := []struct {
-		path  string
-		apply func(c *ua.PubSubConnectionDataType, r, p string)
-	}{
-		{`connection "c": writer group "wg"`, func(c *ua.PubSubConnectionDataType, r, p string) {
-			c.WriterGroups[0].TransportSettings = group(r, p)
-		}},
-		{`connection "c": writer group "wg": writer "w"`, func(c *ua.PubSubConnectionDataType, r, p string) {
-			c.WriterGroups[0].DataSetWriters[0].TransportSettings = writer(r, p)
-		}},
-		{`connection "c": reader group "rg": reader "r"`, func(c *ua.PubSubConnectionDataType, r, p string) {
-			c.ReaderGroups[0].DataSetReaders[0].TransportSettings = reader(r, p)
-		}},
-	}
-	for _, place := range places {
-		for field, v := range map[string][2]string{"ResourceUri": {"mqtts://other@broker", ""}, "AuthenticationProfileUri": {"", "urn:other"}} {
-			c := authConnection(res, prof)
-			place.apply(c, v[0], v[1])
-			var ce *ConfigError
-			require.ErrorAs(t, Validate(NewConfiguration(nil, c)), &ce)
-			require.Equal(t, place.path+": TransportSettings."+field, ce.Path)
-
-			// Added to a runtime with the connection.
-			bare := authConnection(res, prof)
-			bare.WriterGroups, bare.ReaderGroups = nil, nil
-			p, err := New(NewConfiguration(nil, bare))
-			require.NoError(t, err)
-			cleanup.Register(t, func() { require.NoError(t, p.Close()) })
-			conn := mustID(t, p, KindConnection, Root, "c")
-			if strings.Contains(place.path, "reader") {
-				_, err = p.AddReaderGroup(conn, c.ReaderGroups[0])
-			} else {
-				_, err = p.AddWriterGroup(conn, c.WriterGroups[0])
-			}
-			require.ErrorAs(t, err, &ce)
-			require.Equal(t, place.path+": TransportSettings."+field, ce.Path)
-			require.Len(t, p.Components(), 1)
-
-			good := authConnection(res, prof)
-			wg, err := p.AddWriterGroup(conn, good.WriterGroups[0])
-			require.NoError(t, err)
-			rg, err := p.AddReaderGroup(conn, good.ReaderGroups[0])
-			require.NoError(t, err)
-			w, r := DataSetWriter("w2", 2, ""), DataSetReader("r2", uint16(2), 1, 1, nil)
-			w.TransportSettings, r.TransportSettings = writer(v[0], v[1]), reader(v[0], v[1])
-			_, err = p.AddDataSetWriter(wg, w)
-			require.ErrorContains(t, err, `writer "w2": TransportSettings.`+field)
-			_, err = p.AddDataSetReader(rg, r)
-			require.ErrorContains(t, err, `reader "r2": TransportSettings.`+field)
-		}
-		// Those of the connection, and none, ask for nothing else.
-		for _, v := range [][2]string{{res, prof}, {res, ""}, {"", ""}} {
-			c := authConnection(res, prof)
-			place.apply(c, v[0], v[1])
-			require.NoError(t, Validate(NewConfiguration(nil, c)))
-		}
-	}
 }
 
 // TestConnectionCredentials: a connection whose TransportSettings name

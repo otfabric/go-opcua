@@ -1102,9 +1102,22 @@ comes first, sets any credentials in the `transport.Config`.
   connection property and no TLS client certificate (§6.4.2.2.2). It tries again
   as after any failure to open. An AuthenticationProfileUri without ResourceUri
   asks for credentials too (library interpretation).
-- A WriterGroup, DataSetWriter or DataSetReader with a value that is not empty
-  and not that of its connection is refused: it "overrides" the credentials for
-  one queue, and the runtime authenticates a connection once.
+- A value that is not empty of a WriterGroup or DataSetReader "overrides" that
+  of the connection for its queue (§6.4.2.3.2, §6.4.2.6.2), one of a
+  DataSetWriter that of the group for its QueueName and MetaDataQueueName
+  (§6.4.2.5.2). A broker authenticates a transport once: the queues of each pair
+  of ResourceUri and AuthenticationProfileUri have a transport of their own, with
+  the KeyCredential of that pair and never the credentials of the connection,
+  those of the hook included. A ClientID of the configuration gets a suffix per
+  pair, as one client identifier has one session. While it is not open the
+  WriterGroup, DataSetWriter or DataSetReader is in the Error state, and the
+  others run.
+- A PubSubConnection without the two whose queues all have some is not opened
+  itself (§6.4.2.2.1: anonymous authentication is assumed "unless authentication
+  settings are provided on a subordinated WriterGroup or a DataSetWriter").
+- Refused are such a value of a DataSetWriter without a QueueName or
+  MetaDataQueueName, and of a WriterGroup with Action writers: the requests and
+  responses of Actions use the transport of the connection.
 
 ## Datagram QoS
 
@@ -1193,8 +1206,9 @@ Versions before v1.43.0 ignored, and v1.43.0 refuses:
   DataSetReader of a type they do not know or without a decoded body, and
   MessageSettings of a ReaderGroup
   ([Other ExtensionObjects](#other-extensionobjects));
-- a ResourceUri or AuthenticationProfileUri of a broker WriterGroup,
-  DataSetWriter or DataSetReader that is not that of its connection;
+- a ResourceUri or AuthenticationProfileUri, other than that of the connection,
+  of the queues of Actions, and one of a DataSetWriter without a queue
+  ([credentials](#credentials-of-a-broker));
 - those of a PubSubConnection that are not for it;
 - a HeaderLayoutUri of Part 14 Annex A beside parameters that are not those of
   the layout;
@@ -1209,7 +1223,8 @@ Address on a connection to `opc.udp://localhost:port`: it is in the Error state
 ([UDP addresses](#udp-addresses)).
 
 They connected without credentials to a broker whose PubSubConnection has a
-ResourceUri or AuthenticationProfileUri; v1.43.0 does not
+ResourceUri or AuthenticationProfileUri, and ignored those of a WriterGroup,
+DataSetWriter or DataSetReader; v1.43.0 does not
 ([credentials](#credentials-of-a-broker)).
 
 They sent, and v1.43.0 sends as not valid, a RawData DataSet with a string
