@@ -3,6 +3,7 @@
 package server
 
 import (
+	"reflect"
 	"slices"
 
 	"github.com/otfabric/go-opcua/id"
@@ -87,9 +88,11 @@ func (n *Node) takesRank(dims int) bool {
 		return false
 	}
 	rank, ok := dv.Value.Value().(int32)
-	if !ok {
-		return false
-	}
+	return ok && rankTakes(rank, dims)
+}
+
+// rankTakes is takesRank of the ValueRank rank.
+func rankTakes(rank int32, dims int) bool {
 	switch {
 	case rank == valueRankAny:
 		return true
@@ -110,12 +113,16 @@ func (n *Node) takesOtherValue(v *ua.Variant) bool {
 	if s == nil {
 		return false
 	}
-	dims := 0
-	if v.IsArray() {
-		dims = max(1, len(v.ArrayDimensions()))
-	}
 	takes, known := s.takesType(n.ownDataType(), v)
-	return known && takes && n.takesRank(dims)
+	return known && takes && n.takesRank(dimensionsOf(v))
+}
+
+// dimensionsOf returns the number of dimensions of v, 0 for a scalar.
+func dimensionsOf(v *ua.Variant) int {
+	if !v.IsArray() {
+		return 0
+	}
+	return max(1, len(v.ArrayDimensions()))
 }
 
 // takesType reports whether a Variable of the DataType def takes v, and false
@@ -144,16 +151,12 @@ func (s *Server) takesType(def *ua.NodeID, v *ua.Variant) (takes, known bool) {
 	case ua.TypeIDExtensionObject:
 		return s.takesStructures(def, v), true
 	case ua.TypeIDVariant:
-		values, ok := v.Value().([]*ua.Variant)
-		if !ok {
-			return false, false
-		}
-		for _, x := range values {
-			if takes, known := s.takesType(def, x); !takes {
-				return false, known
-			}
-		}
-		return true, true
+		takes = everyElement(v, func(x *ua.Variant) bool {
+			var ok bool
+			ok, known = s.takesType(def, x)
+			return ok
+		})
+		return takes, takes || known
 	case ua.TypeIDInt32:
 		if s.derivesFrom(def, ua.NewNumericNodeID(0, id.Enumeration)) {
 			return true, true
@@ -172,13 +175,25 @@ func (s *Server) takesStructures(def *ua.NodeID, v *ua.Variant) bool {
 	if standardID(def) == id.Structure {
 		return true
 	}
-	switch x := v.Value().(type) {
-	case *ua.ExtensionObject:
-		return s.takesStructure(def, x)
-	case []*ua.ExtensionObject:
-		return !slices.ContainsFunc(x, func(eo *ua.ExtensionObject) bool { return !s.takesStructure(def, eo) })
+	return everyElement(v, func(eo *ua.ExtensionObject) bool { return s.takesStructure(def, eo) })
+}
+
+// everyElement reports whether f holds for v, which is a T, or for every
+// element of v, which is an array or matrix of them.
+func everyElement[T any](v *ua.Variant, f func(T) bool) bool {
+	var every func(reflect.Value) bool
+	every = func(x reflect.Value) bool {
+		if e, ok := x.Interface().(T); ok {
+			return f(e)
+		}
+		for i := range x.Len() {
+			if !every(x.Index(i)) {
+				return false
+			}
+		}
+		return true
 	}
-	return true
+	return every(reflect.ValueOf(v.Value()))
 }
 
 // takesStructure is takesStructures of one of them. A null structure has no

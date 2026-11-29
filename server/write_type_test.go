@@ -130,7 +130,9 @@ func TestWrite_DataType(t *testing.T) {
 		{"ByteString", i0(id.ByteString), -1, []byte{1}, []byte{2}, ok},
 		{"a subtype of ByteString", i0(id.ImagePNG), -1, []byte{1}, []byte{2}, ok},
 		{"an array of Byte is no ByteString", i0(id.ByteString), -1, []byte{1}, ua.ByteArray{2}, bad},
-		{"a matrix of Variants", i0(id.Number), -2, int32(1), [][]*ua.Variant{{ua.MustVariant(int32(1))}}, bad},
+		{"a matrix of Variants", i0(id.Number), -2, int32(1), [][]*ua.Variant{{ua.MustVariant(int32(1))}, {nil}}, ok},
+		{"a matrix of Variants, not all Numbers", i0(id.Number), 2, [][]*ua.Variant{{nil}}, [][]*ua.Variant{{ua.MustVariant(int32(1))}, {ua.MustVariant("x")}}, bad},
+		{"a matrix of Variants for a concrete type", i0(id.Int32), 2, [][]int32{{1}}, [][]*ua.Variant{{ua.MustVariant(int32(1))}}, bad},
 	} {
 		n := s.variable("v "+x.name+x.dataType.String(), x.dataType, x.rank, x.current)
 		require.Equal(t, x.want, s.write(n, x.value), "%s: %T to %v", x.name, x.value, x.dataType)
@@ -187,8 +189,14 @@ func TestWrite_StructureDataType(t *testing.T) {
 	n := s.variable("array", base, 1, []*ua.ExtensionObject{cur})
 	require.Equal(t, ok, s.write(n, []*ua.ExtensionObject{structureOf(baseEnc), structureOf(subEnc), nil}))
 	require.Equal(t, bad, s.write(n, []*ua.ExtensionObject{structureOf(baseEnc), rp}))
-	// The structures of a matrix are not looked at.
-	require.True(t, s.srv.takesStructures(base, ua.MustVariant([][]*ua.ExtensionObject{{rp}})))
+	n = s.variable("matrix", base, 2, [][]*ua.ExtensionObject{{cur}})
+	require.Equal(t, ok, s.write(n, [][]*ua.ExtensionObject{{structureOf(baseEnc), structureOf(subEnc)}, {nil, cur}}))
+	require.Equal(t, bad, s.write(n, [][]*ua.ExtensionObject{{structureOf(baseEnc), cur}, {cur, rp}}))
+	require.Equal(t, bad, s.writeAt(n, "0:0,0:0", [][]*ua.ExtensionObject{{rp}}))
+	require.Equal(t, ok, s.writeAt(n, "0:0,0:0", [][]*ua.ExtensionObject{{cur}}))
+	n = s.variable("cube", base, 0, [][][]*ua.ExtensionObject{{{cur}}})
+	require.Equal(t, ok, s.write(n, [][][]*ua.ExtensionObject{{{cur, cur}}, {{cur, nil}}}))
+	require.Equal(t, bad, s.write(n, [][][]*ua.ExtensionObject{{{cur, cur}}, {{cur, structureOf(other)}}}))
 }
 
 // "A ByteString is structurally the same as a one dimensional array of Byte. A

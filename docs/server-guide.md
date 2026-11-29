@@ -28,13 +28,13 @@
 A Write of a Value whose type is not the DataType of the Variable or a subtype
 is `Bad_TypeMismatch` (Part 4 §5.11.4.2): the built-in type of a simple DataType,
 Int32 for an Enumeration, the built-in types below an abstract DataType, and the
-structures (by the encodings in the address space) of a structured one; every
-type for BaseDataType. A ByteString is taken for an array of Byte. The ValueRank
+structures (by the encodings in the address space) of a structured one, also
+those of an array or a matrix; every type for BaseDataType. A ByteString is taken for an array of Byte. The ValueRank
 decides whether a value may have another shape than the current one. A value of
 the type of the current one is taken for a Variable whose DataType the address
 space does not have, or that has none of its own: a `NewVariableNode` with a value
-function has the DataType of its value, and so has a key of a `MapNamespace`, which
-takes any type. The check comes before a `ValueWriter`, and applies to
+function has the DataType of its value. A key of a `MapNamespace` has the DataType
+and the ValueRank of its value, and takes values of those. The check comes before a `ValueWriter`, and applies to
 `Server.WriteValue`; `Node.SetAttribute` is the server's own and takes values of
 the type of the current one.
 
@@ -689,7 +689,13 @@ go func() {
 }()
 ```
 
-**Supported types:** `string`, `int` (stored as `int64`), `float64`, `bool`, `time.Time`
+**Supported types:** `string`, `int` (read and written as `int64`), `float64`, `bool`, `time.Time`
+and the other types of a `ua.Variant`, with arrays of them
+
+The DataType and ValueRank of a key are those of its value: a client that writes a
+value of another type gets `Bad_TypeMismatch`, one that writes to a key the map does
+not have `Bad_NodeIdUnknown`. A key keeps its type when a client writes a null value;
+`SetValue` gives it another.
 
 **Best for:** IoT, sensor data, edge devices, minimal overhead.
 

@@ -255,6 +255,9 @@ func TestWrite_NoSubDataTypes(t *testing.T) {
 	rps := []*ua.ExtensionObject{rp}
 	require.Equal(t, ua.StatusBadTypeMismatch, write(variable("structure", id.Structure, rp, no), rp))
 	require.Equal(t, ua.StatusBadTypeMismatch, write(variable("structures", id.Structure, rps, no), rps))
+	matrix := [][]*ua.ExtensionObject{rps}
+	require.Equal(t, ua.StatusBadTypeMismatch, write(variable("matrix", id.Structure, matrix, no), matrix))
+	require.Equal(t, ua.StatusOK, write(variable("role matrix", id.RolePermissionType, matrix, no), matrix))
 	require.Equal(t, ua.StatusOK, write(variable("role", id.RolePermissionType, rp, no), rp))
 	require.Equal(t, ua.StatusOK, write(variable("roles", id.RolePermissionType, rps, no), rps))
 	unknown := &ua.ExtensionObject{TypeID: ua.NewExpandedNodeID(ua.NewStringNodeID(9, "x"), "", 0)}

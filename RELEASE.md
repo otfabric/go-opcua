@@ -257,6 +257,8 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 
 ### Behaviour changes
 
+- server, `MapNamespace` (specification fixes, OPC 10000-4 §5.11.4.2, OPC 10000-3 §5.6.2): a Write of a value whose type is not that of the key is `Bad_TypeMismatch`; every type was taken, and a Write changed the DataType of the key. The DataType and the ValueRank of a key are those of its value for every type of a Variant, where a key with another value than a string, bool, int, int32 or float had the DataType BaseDataType, and an array the ValueRank Scalar. A key keeps its type when a client writes a null value. A Write to a key the map does not have is `Bad_NodeIdUnknown` (§5.11.4.4), and one of the Value of its Objects node `Bad_AttributeIdInvalid`; each added a key. A ByteString is taken for an array of Byte. `SetValue` and `Data` are the application's own and take any value.
+- server (a specification fix, OPC 10000-4 §5.11.4.2): a Write of a matrix of structures is checked as one of an array is, also for NoSubDataTypes (OPC 10000-3 §8.58); structures of any type were taken. So is a matrix of Variants for a Variable with an abstract DataType, which was refused unless the current value was one, and then not checked.
 - pubsub, UADP publisher (specification fixes, OPC 10000-14):
   - `AscendingWriterId` fills up each NetworkMessage up to MaxNetworkMessageSize ("shall fill up each NetworkMessage", §6.3.1.1.3), where one that was too large was halved; so does `Undefined`.
   - More than 255 DataSetMessages, and DataSetMessages that exceed 65535 bytes together or of which one does, go to separate NetworkMessages ("If the payload size exceeds 65535, the DataSetMessages shall be allocated to separate NetworkMessages", §7.2.4.5.3), where more than 255 and one DataSetMessage above 65535 bytes were an encode error that lost all. A payload of several DataSetMessages above 65535 bytes, which was sent, is split too.
@@ -721,6 +723,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 
 ### Tests
 
+- server: `TestMapNamespace_WriteType`, and the matrices in `TestWrite_DataType` (a matrix of Variants of the subtypes is taken), `TestWrite_StructureDataType` and `TestWrite_NoSubDataTypes`. `TestMapNamespace_ValueAndDataTypeByGoType` expects the DataType UInt16 for a uint16.
 - server: `TestHistoryUpdate_UserName`, `TestHistoryUpdate_UserHistoryProvider`.
 - server: `TestDiagnostics_DiscardedMessages`, `TestDiagnostics_SubscriptionStates`, `TestDiagnostics_SubscriptionStatesLive`, `TestDiagnostics_QueueOverflows`; `TestEventAccess_ReceiveEvents` with the discarded message.
 - client: `TestIssuedTokenRenewed`, `TestIssuedTokenRenewalRefused`, `TestIssuedTokenRenewalNotAnswered`, `TestIssuedTokenReconnect`, `TestIssuedTokenClose`, `TestIssuedTokenSourceFails`, `TestTokenRenewalClock` and `TestTokenRenewalStep` (on a fake clock), `TestTokenRenewalTimes`, `TestTokenSource`, `TestTokenSourceBlocks`, `TestAuthIssuedTokenSourceOption`; conformance/security: `TestIssuedToken_Renewed` (RSA and ECC).
