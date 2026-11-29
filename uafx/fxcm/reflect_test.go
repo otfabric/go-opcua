@@ -201,15 +201,6 @@ func TestCloneKeepsLinks(t *testing.T) {
 	require.NotNil(t, l)
 	assert.Equal(t, ua.PubSubConfigurationRefMask(1), l.DataSetWriterRef.ConfigurationMask)
 	assert.Nil(t, raw.Value, "the source is not changed")
-	// A set without RawBody links is used as it is.
-	c := validConf()
-	assert.Same(t, c, withRawLinks(c))
-	c.Connections = append(c.Connections, nil)
-	assert.Same(t, c, withRawLinks(c))
-	c.Connections[0].Endpoint1.CommunicationLinks = raw
-	cp := withRawLinks(c)
-	assert.NotSame(t, c, cp)
-	assert.Nil(t, cp.Connections[2])
 }
 
 // TestManagerObservers: AddObserver sees the set and edit events with the

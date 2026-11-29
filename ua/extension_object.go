@@ -35,6 +35,24 @@ const (
 // ExtensionObject is encoded as sequence of bytes prefixed by the NodeId of its DataTypeEncoding
 // and the number of bytes encoded.
 //
+// An object whose body Decode does not decode is opaque: it keeps its
+// TypeID, its EncodingMask and its body, and Encode writes them back as
+// they were read. The states Decode distinguishes are
+//
+//   - no body: EncodingMask is ExtensionObjectEmpty, Value and RawBody are
+//     nil;
+//   - the null length (-1): EncodingMask says which body it is, Value and
+//     RawBody are nil;
+//   - a binary body of a type that is registered: Value is a pointer to the
+//     structure;
+//   - a binary body of any other type, and one of length zero that is no
+//     body of its registered type: Value is nil and RawBody holds it;
+//   - an XML body, of any type: Value is an *[XMLElement] that holds the
+//     UTF-8 text, which is not parsed.
+//
+// The bytes that follow the structure in the body of a registered type are
+// not kept.
+//
 // Specification: Part 6, 5.2.2.15.
 type ExtensionObject struct {
 	EncodingMask uint8
@@ -46,7 +64,12 @@ type ExtensionObject struct {
 	// then. It lets a user decode a type whose encoding NodeId depends on
 	// the namespace table of the peer (a type of a companion
 	// specification such as the ApplicationRecordDataType of Part 12),
-	// which cannot be registered once for every peer. Encode ignores it.
+	// which cannot be registered once for every peer.
+	//
+	// RawBody is a copy: it does not alias the input of Decode. When Value
+	// is nil, Encode, EncodeJSON and EncodeXML write it back unchanged; a
+	// Value that is set takes precedence over it. It is empty but not nil
+	// for a body of length zero, and nil for a body with the null length.
 	RawBody []byte
 }
 
@@ -69,6 +92,7 @@ func (e *ExtensionObject) decodeDepth(b []byte, depth int) (int, error) {
 		return 0, err
 	}
 	e.TypeID = new(ExpandedNodeID)
+	e.Value, e.RawBody = nil, nil
 	buf.ReadStruct(e.TypeID)
 
 	e.EncodingMask = buf.ReadUint8()
@@ -84,33 +108,48 @@ func (e *ExtensionObject) decodeDepth(b []byte, depth int) (int, error) {
 	}
 
 	length := buf.ReadUint32()
-	if length == 0 || length == 0xffffffff || buf.Error() != nil {
+	if length == null || buf.Error() != nil {
 		return buf.Pos(), buf.Error()
 	}
-
-	body := NewBuffer(buf.readLen(length))
-	body.depth = buf.depth
+	raw := buf.readLen(length)
 	if buf.Error() != nil {
 		return buf.Pos(), buf.Error()
 	}
 
 	if e.EncodingMask == ExtensionObjectXML {
-		v := new(XMLElement)
+		// The Length is that of the text: "For XmlElement bodies this
+		// field contains the XML encoded as a UTF-8 string without any
+		// null terminator" (Part 6 §5.2.2.15 Table 25).
+		v := XMLElement(raw)
+		e.Value = &v
+		return buf.Pos(), nil
+	}
+
+	var v interface{}
+	if e.TypeID.local() {
+		v = eotypes.New(e.TypeID.NodeID)
+	}
+	if v == nil {
+		slog.Default().Debug("unknown extension object", "type_id", e.TypeID.NodeID)
+		e.RawBody = append([]byte{}, raw...)
+		return buf.Pos(), nil
+	}
+
+	body := NewBuffer(raw)
+	body.depth = buf.depth
+	body.ReadStruct(v)
+	switch {
+	case body.Error() == nil:
 		e.Value = v
-		body.ReadStruct(v)
+	case length == 0:
+		// Not a body of the type, which has fields: an object without
+		// a value, as a body of the null length is.
+		e.RawBody = []byte{}
+	default:
+		e.Value = v
 		return buf.Pos(), body.Error()
 	}
-
-	typeID := e.TypeID.NodeID
-	e.Value = eotypes.New(typeID)
-	if e.Value == nil {
-		slog.Default().Debug("unknown extension object", "type_id", typeID)
-		e.RawBody = append([]byte(nil), body.Bytes()...)
-		return buf.Pos(), buf.Error()
-	}
-
-	body.ReadStruct(e.Value)
-	return buf.Pos(), body.Error()
+	return buf.Pos(), nil
 }
 
 func (e *ExtensionObject) Encode() ([]byte, error) {
@@ -122,13 +161,23 @@ func (e *ExtensionObject) encodeDepth(depth int) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if e == nil {
+	if e.isZero() {
 		e = &ExtensionObject{TypeID: NewTwoByteExpandedNodeID(0), EncodingMask: ExtensionObjectEmpty}
 	}
 	buf.WriteStruct(e.TypeID)
-	if e.EncodingMask == ExtensionObjectEmpty || e.Value == nil {
-		// No body. This includes an object of an unknown type as left by
-		// Decode, which keeps the type id but not the body.
+	if e.EncodingMask == ExtensionObjectEmpty {
+		_ = buf.WriteByte(ExtensionObjectEmpty)
+		return buf.Bytes(), buf.Error()
+	}
+	if raw, _, ok := e.opaqueBody(); ok {
+		// The body as Decode, or the JSON or XML decoder, kept it. It is
+		// a ByteString (Part 6 §5.2.2.15): nil is the null length.
+		_ = buf.WriteByte(e.EncodingMask)
+		buf.WriteByteString(raw)
+		return buf.Bytes(), buf.Error()
+	}
+	if e.Value == nil {
+		// An encoding Part 6 does not define, and no Value.
 		_ = buf.WriteByte(ExtensionObjectEmpty)
 		return buf.Bytes(), buf.Error()
 	}
@@ -136,13 +185,7 @@ func (e *ExtensionObject) encodeDepth(depth int) ([]byte, error) {
 
 	body := NewBuffer(nil)
 	body.depth = buf.depth
-	if raw, ok := e.Value.([]byte); ok {
-		// An opaque, already encoded body, as the JSON and XML decoders
-		// keep it for types that are not registered.
-		body.Write(raw)
-	} else {
-		body.WriteStruct(e.Value)
-	}
+	body.WriteStruct(e.Value)
 	if body.Error() != nil {
 		return nil, body.Error()
 	}
@@ -155,12 +198,46 @@ func (e *ExtensionObject) encodeDepth(depth int) ([]byte, error) {
 	return buf.Bytes(), buf.Error()
 }
 
+// isZero reports whether e is nil or the zero ExtensionObject, which encode
+// as the null ExtensionObject: "A null value for an ExtensionObject is
+// encoded with a TypeId set to 'i=0' and the Encoding set to 0" (Part 6
+// §5.2.2.15).
+func (e *ExtensionObject) isZero() bool {
+	return e == nil || e.TypeID == nil && e.EncodingMask == ExtensionObjectEmpty && e.Value == nil && e.RawBody == nil
+}
+
+// opaqueBody returns the body of an object that has no structure as its
+// Value, and whether it is XML: the text of an XMLElement, a []byte Value,
+// or without a Value the RawBody. ok is false when there is no such body.
+// The body is nil for the null length.
+func (e *ExtensionObject) opaqueBody() (body []byte, isXML, ok bool) {
+	isXML = e.EncodingMask == ExtensionObjectXML
+	switch v := e.Value.(type) {
+	case nil:
+		return e.RawBody, isXML, isXML || e.EncodingMask == ExtensionObjectBinary
+	case []byte:
+		if v == nil {
+			v = []byte{} // a Value, of length zero
+		}
+		return v, isXML, true
+	case XMLElement:
+		return []byte(v), true, true
+	case *XMLElement:
+		if v == nil {
+			return nil, true, true
+		}
+		return []byte(*v), true, true
+	}
+	return nil, false, false
+}
+
 func (e *ExtensionObject) UpdateMask() {
-	if e.Value == nil {
+	switch e.Value.(type) {
+	case nil:
 		e.EncodingMask = ExtensionObjectEmpty
-	} else if _, ok := e.Value.(*XMLElement); ok {
+	case *XMLElement, XMLElement:
 		e.EncodingMask = ExtensionObjectXML
-	} else {
+	default:
 		e.EncodingMask = ExtensionObjectBinary
 	}
 }

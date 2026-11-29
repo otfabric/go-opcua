@@ -407,16 +407,16 @@ func (d *xmlDecoder) statusCode(n *xmlNode) (StatusCode, error) {
 }
 
 func (d *xmlDecoder) extensionObject(n *xmlNode) (*ExtensionObject, error) {
+	typeID := NewTwoByteExpandedNodeID(0)
+	if t := n.child("TypeId"); t != nil {
+		typeID.NodeID = d.nodeID(t)
+	}
 	body := n.child("Body")
 	if body == nil || len(body.kids) == 0 {
-		return NewExtensionObject(nil), nil
+		return &ExtensionObject{EncodingMask: ExtensionObjectEmpty, TypeID: typeID}, nil
 	}
 	if len(body.kids) != 1 {
 		return nil, d.errorf(body, "an ExtensionObject body holds exactly one element")
-	}
-	typeID := NewTwoByteNodeID(0)
-	if t := n.child("TypeId"); t != nil {
-		typeID = d.nodeID(t)
 	}
 	content := body.kids[0]
 	if content.name == "ByteString" {
@@ -424,13 +424,13 @@ func (d *xmlDecoder) extensionObject(n *xmlNode) (*ExtensionObject, error) {
 		if err != nil {
 			return nil, d.errorf(content, "invalid base64 in ExtensionObject body")
 		}
-		return binaryExtensionObject(typeID, raw)
+		return binaryExtensionObject(typeID.NodeID, raw)
 	}
-	v := codecTypes.newByTypeID(typeID)
+	v := codecTypes.newByTypeID(typeID.NodeID)
 	if v == nil {
 		// Unknown type: keep the body as it is.
 		x := XMLElement(body.inner)
-		return &ExtensionObject{EncodingMask: ExtensionObjectXML, TypeID: &ExpandedNodeID{NodeID: typeID}, Value: &x}, nil
+		return &ExtensionObject{EncodingMask: ExtensionObjectXML, TypeID: typeID, Value: &x}, nil
 	}
 	if err := d.value(content, reflect.ValueOf(v).Elem()); err != nil {
 		return nil, err

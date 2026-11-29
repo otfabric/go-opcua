@@ -50,7 +50,8 @@ var (
 const maxDepth = 64
 
 // remap rewrites, in place, the namespace index of every NodeId reachable
-// from v: in structures, slices, ExtensionObjects and Variants. An
+// from v: in structures, slices, ExtensionObjects and Variants, but not in
+// the body of an ExtensionObject that has no Go type. An
 // ExpandedNodeId with a NamespaceUri or a ServerIndex is left alone. It
 // fails with
 // ErrNamespace for an index whose URI the target does not have.
