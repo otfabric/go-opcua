@@ -2738,6 +2738,16 @@ func (m *MemoryFile) Size() (uint64, error)
 
 Size implements FileBackend.
 
+### type MethodAccessController
+
+```go
+type MethodAccessController interface {
+	CheckCallMethod(ctx context.Context, session *Session, objectID, methodID *ua.NodeID) ua.StatusCode
+}
+```
+
+MethodAccessController is an optional interface of an [AccessController](#type-accesscontroller) that is also asked for the Object or ObjectType of a Call, on which the permission Call counts, too (Part 3 §8.55). The server asks it once CheckCall allowed the Method: both have to allow the call. methodID is the Method after the InstanceDeclaration of a client's request was replaced by the Method of the Object (Part 4 §5.12.2.2).
+
 ### type MethodCaller
 
 ```go
@@ -5058,6 +5068,14 @@ func (ac *RBACAccessController) CheckBrowse(ctx context.Context, sess *Session, 
 ```go
 func (ac *RBACAccessController) CheckCall(ctx context.Context, sess *Session, nodeID *ua.NodeID) ua.StatusCode
 ```
+
+#### func (RBACAccessController) CheckCallMethod
+
+```go
+func (ac *RBACAccessController) CheckCallMethod(_ context.Context, sess *Session, objectID, methodID *ua.NodeID) ua.StatusCode
+```
+
+CheckCallMethod implements MethodAccessController: "The Client is allowed to call the Method if this bit is set on the Object or ObjectType Node passed in the Call request and the Method Instance associated with that Object or ObjectType" (Part 3 §8.55, Call).
 
 #### func (RBACAccessController) CheckDeleteNodes
 

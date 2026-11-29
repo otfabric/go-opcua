@@ -39,7 +39,7 @@ const rbacNodeSet = `<?xml version="1.0" encoding="utf-8"?>
   <UAObject NodeId="ns=1;i=100" BrowseName="1:Vault">
     <DisplayName>Vault</DisplayName>
     <RolePermissions>
-      <RolePermission Permissions="1">Operator</RolePermission>
+      <RolePermission Permissions="4097">Operator</RolePermission>
       <RolePermission Permissions="131071">SecurityAdmin</RolePermission>
     </RolePermissions>
     <References>

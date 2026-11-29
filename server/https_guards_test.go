@@ -34,6 +34,7 @@ type guardsServer struct {
 	urls                map[string]string
 	signing, encryption *ua.NodeID // Variables with AccessRestrictions
 	readIt, writeIt     *ua.NodeID // Methods whose handlers read and write encryption
+	restricted          *ua.NodeID // an Object with EncryptionRequired and the Method readIt
 }
 
 // newGuardsServer starts a server on opc.tcp, opc.wss and opc.https with the
@@ -82,6 +83,14 @@ func newGuardsServer(t *testing.T) *guardsServer {
 	srv.RegisterMethod(nid(id.ObjectsFolder), g.readIt, func(ctx context.Context, _, _ *ua.NodeID, _ []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 		_, st := srv.ReadValue(ctx, g.encryption)
 		return nil, st
+	})
+	object := server.NewNode(ua.NewStringNodeID(ns.ID(), "object"), server.Attributes{
+		ua.AttributeIDNodeClass:  server.DataValueFromValue(uint32(ua.NodeClassObject)),
+		ua.AttributeIDBrowseName: server.DataValueFromValue(&ua.QualifiedName{NamespaceIndex: ns.ID(), Name: "object"}),
+	}, nil, nil)
+	g.restricted = add(ns.AddNode(object), ua.AccessRestrictionTypeEncryptionRequired)
+	srv.RegisterMethod(g.restricted, g.readIt, func(context.Context, *ua.NodeID, *ua.NodeID, []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		return nil, ua.StatusOK
 	})
 	srv.RegisterMethod(nid(id.ObjectsFolder), g.writeIt, func(ctx context.Context, _, _ *ua.NodeID, _ []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 		return nil, srv.WriteValue(ctx, g.encryption, ua.MustVariant(int32(4)))
@@ -201,6 +210,9 @@ func TestHTTPSGuards(t *testing.T) {
 				return ua.StatusOK // the next check: it has no events
 			}
 			return st
+		}},
+		{"Call, EncryptionRequired of the Object", func(t *testing.T, c *opcua.Client, _ string) ua.StatusCode {
+			return call(t, c, g.restricted, g.readIt).StatusCode
 		}},
 		{"RoleSet AddRole", func(t *testing.T, c *opcua.Client, unique string) ua.StatusCode {
 			_, err := uamethod.CallRoleSetTypeAddRole(ctx, c, nid(id.ServerServerCapabilitiesRoleSet), nid(id.ServerServerCapabilitiesRoleSetAddRole), &uamethod.RoleSetTypeAddRoleInput{RoleName: unique})

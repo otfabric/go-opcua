@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: MIT
+
+package server
+
+import (
+	"context"
+
+	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/channelsec"
+	"github.com/otfabric/go-opcua/ua"
+)
+
+// checkCall asks the AccessController for a call of the Method methodID on
+// objectID by sess.
+func (s *Server) checkCall(ctx context.Context, sess *session, objectID, methodID *ua.NodeID) ua.StatusCode {
+	ac := s.cfg.accessController
+	if st := ac.CheckCall(ctx, sess.handle(), methodID); st != ua.StatusOK {
+		return st
+	}
+	if mac, ok := ac.(MethodAccessController); ok && objectID != nil {
+		return mac.CheckCallMethod(ctx, sess.handle(), objectID, methodID)
+	}
+	return ua.StatusOK
+}
+
+// callable tells whether the nodes allow a call of the Method methodID on
+// objectID over a channel with the security ch:
+//
+//   - the AccessRestrictions of the Object and of the Method (Part 3 §8.56):
+//     the permission Call is one to access both (§8.55), and it is not the one
+//     that the restrictions do not apply to, Browse;
+//   - the Executable and UserExecutable Attributes of the Method (Part 4
+//     §5.12.2.4, Part 3 §5.7).
+//
+// What does not exist is left to the service, which refuses the call.
+func (s *Server) callable(ch channelsec.Security, objectID, methodID *ua.NodeID) ua.StatusCode {
+	if o := s.Node(objectID); o != nil {
+		if st := accessRestrictionsFor(ch, o); st != ua.StatusOK {
+			return st
+		}
+	}
+	methods := s.calledMethods(objectID, methodID)
+	for _, m := range methods {
+		if st := accessRestrictionsFor(ch, m); st != ua.StatusOK {
+			return st
+		}
+	}
+	return s.executable(methods)
+}
+
+// executable checks the Executable and UserExecutable Attributes of methods.
+func (s *Server) executable(methods []*Node) ua.StatusCode {
+	for _, m := range methods {
+		if !m.mayExecute(ua.AttributeIDExecutable) {
+			// Part 4 §5.12.2.4, Table 61.
+			return ua.StatusBadNotExecutable
+		}
+	}
+	for _, m := range methods {
+		if !m.mayExecute(ua.AttributeIDUserExecutable) {
+			// What Read tells (Part 3 §5.7).
+			return ua.StatusBadUserAccessDenied
+		}
+	}
+	return ua.StatusOK
+}
+
+// calledMethods returns the Method nodes that decide about a call: methodID and,
+// where that is the Method of the ObjectType, the one that the Object has
+// itself. "Independent of the methodId parameter, the RolePermissions are
+// always verified with the Method Node that is the target of a HasComponent from
+// the Node defined by objectId" (Part 4 §5.12.2.2).
+func (s *Server) calledMethods(objectID, methodID *ua.NodeID) []*Node {
+	m := s.Node(methodID)
+	if m == nil {
+		return nil
+	}
+	methods := []*Node{m}
+	obj := s.Node(objectID)
+	if obj == nil || hasComponent(obj, methodID) {
+		return methods
+	}
+	name := m.BrowseName()
+	for _, r := range obj.refsSnapshot() {
+		if r == nil || !r.IsForward || r.ReferenceTypeID == nil || standardID(r.ReferenceTypeID) != id.HasComponent || r.NodeID == nil {
+			continue
+		}
+		t := s.Node(r.NodeID.NodeID)
+		if t == nil || t.NodeClass() != ua.NodeClassMethod {
+			continue
+		}
+		if own := t.BrowseName(); own != nil && name != nil && *own == *name {
+			methods = append(methods, t)
+		}
+	}
+	return methods
+}

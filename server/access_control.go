@@ -77,6 +77,16 @@ type HistoryAccessController interface {
 	CheckUpdateHistory(ctx context.Context, session *Session, nodeID *ua.NodeID, permission ua.PermissionType) ua.StatusCode
 }
 
+// MethodAccessController is an optional interface of an [AccessController] that
+// is also asked for the Object or ObjectType of a Call, on which the
+// permission Call counts, too (Part 3 §8.55). The server asks it once
+// CheckCall allowed the Method: both have to allow the call. methodID is the
+// Method after the InstanceDeclaration of a client's request was replaced by the
+// Method of the Object (Part 4 §5.12.2.2).
+type MethodAccessController interface {
+	CheckCallMethod(ctx context.Context, session *Session, objectID, methodID *ua.NodeID) ua.StatusCode
+}
+
 // DefaultAccessController is a permissive access controller that allows all
 // operations. It is used when no custom [AccessController] is configured.
 type DefaultAccessController struct{}
@@ -291,6 +301,22 @@ func (ac *RBACAccessController) CheckBrowse(ctx context.Context, sess *Session, 
 
 func (ac *RBACAccessController) CheckCall(ctx context.Context, sess *Session, nodeID *ua.NodeID) ua.StatusCode {
 	return ac.checkPermission(sess, nodeID, ua.PermissionTypeCall)
+}
+
+// CheckCallMethod implements MethodAccessController: "The Client is allowed to
+// call the Method if this bit is set on the Object or ObjectType Node passed in
+// the Call request and the Method Instance associated with that Object or
+// ObjectType" (Part 3 §8.55, Call).
+func (ac *RBACAccessController) CheckCallMethod(_ context.Context, sess *Session, objectID, methodID *ua.NodeID) ua.StatusCode {
+	if st := ac.checkPermission(sess, objectID, ua.PermissionTypeCall); st != ua.StatusOK {
+		return st
+	}
+	for _, n := range ac.srv.calledMethods(objectID, methodID) {
+		if st := ac.checkPermission(sess, n.ID(), ua.PermissionTypeCall); st != ua.StatusOK {
+			return st
+		}
+	}
+	return ua.StatusOK
 }
 
 func (ac *RBACAccessController) checkPermission(sess *Session, nodeID *ua.NodeID, required ua.PermissionType) ua.StatusCode {
