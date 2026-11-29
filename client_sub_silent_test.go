@@ -30,7 +30,7 @@ func TestMarkSilentSubscriptions(t *testing.T) {
 	c.subMux.Lock()
 	for _, s := range []*Subscription{slow, fast, other} {
 		s.c = c
-		require.NoError(t, c.registerSubscriptionNeedsSubMuxLock(s))
+		require.NoError(t, c.registerSubscriptionNeedsSubMuxLock(s, c.Session()))
 	}
 	c.subMux.Unlock()
 
@@ -143,7 +143,7 @@ func TestDeliverPublishResponse_DropsARepeatedMessage(t *testing.T) {
 	sub.c = c
 	sub.nextSeq = 1
 	c.subMux.Lock()
-	require.NoError(t, c.registerSubscriptionNeedsSubMuxLock(sub))
+	require.NoError(t, c.registerSubscriptionNeedsSubMuxLock(sub, c.Session()))
 	c.subMux.Unlock()
 
 	data := func(seq uint32) *ua.PublishResponse {

@@ -34,7 +34,7 @@ func TestPublishLoop_UnknownSubscriptionIsDeletedOnlyAfterALostCreate(t *testing
 	assert.Zero(t, c.deliverPublishResponse(ctx, keepAlive(9)), "no CreateSubscription request failed")
 
 	// A request failed without a connection: it is counted.
-	_, err := c.createSubscription(ctx, &ua.CreateSubscriptionRequest{})
+	_, _, err := c.createSubscription(ctx, &ua.CreateSubscriptionRequest{})
 	require.Error(t, err)
 	require.Equal(t, int32(1), c.subCreatesLost.Load())
 	assert.Equal(t, uint32(9), c.deliverPublishResponse(ctx, keepAlive(9)), "the subscription the failed request left behind")

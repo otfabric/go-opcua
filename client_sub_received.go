@@ -4,6 +4,7 @@ package opcua
 
 import (
 	"context"
+	"sync/atomic"
 
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -11,8 +12,8 @@ import (
 // receivedPublish is a Publish request and the response the client received
 // to it.
 type receivedPublish struct {
-	session *Session                          // the session the request was sent in
-	acks    []*ua.SubscriptionAcknowledgement // the acknowledgements it carried
+	sentIn *atomic.Pointer[Session]          // the session the request was sent in, see withSentIn
+	acks   []*ua.SubscriptionAcknowledgement // the acknowledgements it carried
 
 	// res is the response, nil until it is received. It is guarded by
 	// Client.receivedMu until then; once set it does not change.
@@ -193,7 +194,7 @@ func (c *Client) deliverInOrder(ctx context.Context, sub *Subscription, p *recei
 	// subscription's next sequence number, must not be taken for a
 	// notification of it.
 	if subscriptionTransferred(res.NotificationMessage) {
-		if sub.session.Load() != p.session {
+		if sub.session.Load() != p.sentIn.Load() {
 			c.subMux.Unlock()
 			c.cfg.logger.Debug("publish: subscription transferred from a session the client has left", "sub_id", res.SubscriptionID)
 			return

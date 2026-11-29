@@ -1975,11 +1975,30 @@ func (c *Client) sendWithTimeout(ctx context.Context, req ua.Request, timeout ti
 		return ua.StatusBadServerNotConnected
 	}
 	var authToken *ua.NodeID
-	if s := c.Session(); s != nil {
+	s := c.Session()
+	if s != nil {
 		authToken = s.resp.AuthenticationToken
 		c.noteSessionRequest()
 	}
+	if in, ok := ctx.Value(sentInKey{}).(*atomic.Pointer[Session]); ok {
+		in.Store(s)
+	}
 	return sc.SendRequestWithTimeout(ctx, req, authToken, timeout, h)
+}
+
+// sentInKey is the context key of withSentIn.
+type sentInKey struct{}
+
+// withSentIn returns a context for a request whose session matters: once the
+// request is sent, in holds the session it was sent in (the last one, if it
+// was sent again). Asking for the session of the client before or after the
+// request does not tell: the application or the reconnect logic may activate
+// another one at any time. in starts as the session the client has now, for
+// a request that is not sent at all.
+func (c *Client) withSentIn(ctx context.Context) (_ context.Context, in *atomic.Pointer[Session]) {
+	in = new(atomic.Pointer[Session])
+	in.Store(c.Session())
+	return context.WithValue(ctx, sentInKey{}, in), in
 }
 
 // Node returns a node object which accesses its attributes

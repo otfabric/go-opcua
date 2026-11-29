@@ -390,7 +390,7 @@ func TestPublish_NoSubscriptionOfLeftSession(t *testing.T) {
 	sub, _ := newNotifyTestSub(7)
 	sub.c = c
 	c.subMux.Lock()
-	require.NoError(t, c.registerSubscriptionNeedsSubMuxLock(sub))
+	require.NoError(t, c.registerSubscriptionNeedsSubMuxLock(sub, c.Session()))
 	c.subMux.Unlock()
 	prev := &Session{resp: &ua.CreateSessionResponse{AuthenticationToken: ua.NewNumericNodeID(0, 1)}}
 	next := &Session{resp: &ua.CreateSessionResponse{AuthenticationToken: ua.NewNumericNodeID(0, 2)}}

@@ -5,6 +5,7 @@ package opcua
 import (
 	"context"
 	"slices"
+	"sync/atomic"
 
 	"github.com/otfabric/go-opcua/internal/receipt"
 	"github.com/otfabric/go-opcua/ua"
@@ -164,19 +165,29 @@ func (c *Client) deliverPublishResponse(ctx context.Context, res *ua.PublishResp
 // deliverPublishResponseOf is deliverPublishResponse for a request sent in
 // session sentIn with the acknowledgements acks.
 func (c *Client) deliverPublishResponseOf(ctx context.Context, res *ua.PublishResponse, sentIn *Session, acks []*ua.SubscriptionAcknowledgement) (orphan uint32) {
-	p := &receivedPublish{session: sentIn, acks: acks}
+	p := &receivedPublish{sentIn: new(atomic.Pointer[Session]), acks: acks}
+	p.sentIn.Store(sentIn)
 	c.receivePublish(p, res)
 	c.noteActivity(res)
 	return c.deliverReceived(ctx, p)
 }
 
+// TestingActivateSession is ActivateSession without having the subscriptions
+// recreated in s.
+func (c *Client) TestingActivateSession(ctx context.Context, s *Session) error {
+	_, err := c.activateSession(ctx, s)
+	return err
+}
+
 // TestingRecoverSubscription has the connection monitor recreate the
-// subscription id.
+// subscription id, if the client has it.
 func (c *Client) TestingRecoverSubscription(id uint32) {
 	c.subMux.RLock()
 	sub := c.subs[id]
 	c.subMux.RUnlock()
-	c.recreateSubscriptionLater(sub)
+	if sub != nil {
+		c.recreateSubscriptionLater(sub)
+	}
 }
 
 // TestingSetID gives the subscription another id, as a recreation does.

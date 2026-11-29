@@ -2,7 +2,7 @@
 
 ## v1.43.0
 
-**Date:** 2026-11-28
+**Date:** 2026-11-29
 **Previous release:** v1.42.1
 
 Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase 4, the first three slices of phase 5, the first three items of phase 6 and the datagram QoS (validation of the configuration of both sides; no delivery).
@@ -298,6 +298,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server: `NodeNameSpace.GetNextNodeID` set the start of its sequence with a plain store, a data race with concurrent callers (AddNodes requests of two sessions); it is a compare-and-swap.
 - client: a subscription with more items than the MaxMonitoredItemsPerCall of the server (32 by default on this server), monitored in several `Monitor` calls, was not recreated after a reconnect: the recreation sent all items in one request, which the server refused with `Bad_TooManyOperations`. The same for a triggering item with more links.
 - uafx/fxserver: two refreshes of the health at a time, the monitor's and that of a call, could write in another order than they read the Status of the ConnectionEndpoints, which left an old CommHealth, OperationalHealth or AggregatedOperationalHealth until the next change of a Status. They run one at a time.
+- client: a subscription could be forgotten without being recreated when the application activated another session (`ActivateSession`) while a Publish request was about to be sent. The Good_SubscriptionTransferred of the activated session was attributed to the session the client had before, so the subscription counted as taken by another client (OPC 10000-4 §5.13.7). The client now records the session each Publish, CreateSubscription and TransferSubscriptions request is sent in.
 
 ### Tests
 
