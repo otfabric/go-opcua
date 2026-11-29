@@ -542,10 +542,6 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 					status[i] = st
 					continue
 				}
-				if n.Value != nil && s.srv.refusesSubtype(node, n.Value.Value) {
-					status[i] = ua.StatusBadTypeMismatch
-					continue
-				}
 			}
 		}
 		// A Value a ValueWriter takes is written by the writer after the loop.
@@ -562,6 +558,14 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 		if writer == nil && n.Value != nil && n.Value.EncodingMask&unsupportedWriteMask != 0 {
 			status[i] = ua.StatusBadWriteNotSupported
 			continue
+		}
+		if node != nil && n.AttributeID == ua.AttributeIDValue && n.Value != nil {
+			v, ok := s.srv.writableValue(node, n.Value.Value)
+			if !ok {
+				status[i] = ua.StatusBadTypeMismatch
+				continue
+			}
+			n = writeOf(n, v)
 		}
 
 		if n.IndexRange != "" {

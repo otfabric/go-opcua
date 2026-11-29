@@ -4,6 +4,7 @@ package subscription
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"testing"
 	"time"
@@ -322,7 +323,9 @@ func TestPublish_SequenceNumbersAcksAndRepublish(t *testing.T) {
 }
 
 // TestPublish_RetransmissionQueueIsBounded verifies the server keeps only the
-// most recent unacknowledged messages.
+// most recent unacknowledged messages of the Session, as many as "two times
+// the number of Publish requests per Session the Server supports" (Part 4
+// §5.14.1.1).
 func TestPublish_RetransmissionQueueIsBounded(t *testing.T) {
 	c, f, _ := rawSetup(t)
 	ctx := context.Background()
@@ -330,14 +333,16 @@ func TestPublish_RetransmissionQueueIsBounded(t *testing.T) {
 	sub.mustCreateItems(ua.TimestampsToReturnNeither, itemSpec{node: f.Int32, handle: 1, queue: 1, discard: true})
 	sub.primeItem(int32(42)) // sequence number 1
 
-	const total = 13 // server retains 10
+	const total = 203 // the server queues 100 Publish requests of a session
 	var last *ua.PublishResponse
 	for seq := uint32(2); seq <= total; seq++ {
 		writeInt32(t, c, f.Int32, int32(seq))
 		last = publish(t, c) // never acknowledge
 		require.Equal(t, seq, last.NotificationMessage.SequenceNumber)
 	}
-	require.Equal(t, []uint32{4, 5, 6, 7, 8, 9, 10, 11, 12, 13}, sorted(last.AvailableSequenceNumbers))
+	require.Len(t, last.AvailableSequenceNumbers, 200)
+	require.Equal(t, uint32(4), last.AvailableSequenceNumbers[0])
+	require.True(t, slices.IsSorted(last.AvailableSequenceNumbers))
 
 	_, err := c.Republish(ctx, sub.id, 3)
 	require.ErrorIs(t, err, ua.StatusBadMessageNotAvailable, "evicted message")
