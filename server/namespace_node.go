@@ -239,6 +239,13 @@ func (as *NodeNameSpace) Attribute(id *ua.NodeID, attr ua.AttributeID) *ua.DataV
 	case ua.AttributeIDNodeID:
 		a = &AttrValue{Value: DataValueFromValue(id)}
 	case ua.AttributeIDEventNotifier:
+		if !hasEventNotifier(n) {
+			return &ua.DataValue{
+				EncodingMask:    ua.DataValueServerTimestamp | ua.DataValueStatusCode,
+				ServerTimestamp: time.Now(),
+				Status:          ua.StatusBadAttributeIDInvalid,
+			}
+		}
 		a, err = n.Attribute(attr)
 		if err != nil {
 			// Default to EventNotifier=0 (no events) if not set.
@@ -368,9 +375,8 @@ func (as *NodeNameSpace) Browse(bd *ua.BrowseDescription) *ua.BrowseResult {
 		td := as.srv.Node(r.NodeID.NodeID)
 
 		// The target may be gone (deleted concurrently, or a dangling
-		// reference left behind by DeleteNode). A nil ExpandedNodeID cannot
-		// be encoded and would make the whole Browse response unsendable, so
-		// report the null NodeId instead.
+		// reference left behind by DeleteNode): its TypeDefinition is the
+		// null NodeId.
 		typeDefinition := browseTypeDefinition(td)
 
 		isTypeDef := r.ReferenceTypeID != nil && r.ReferenceTypeID.IntID() == id.HasTypeDefinition && r.IsForward

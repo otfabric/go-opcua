@@ -300,6 +300,11 @@ type XMLElement string
 
 func (x *XMLElement) Encode() ([]byte, error) {
 	buf := NewBuffer(nil)
+	if x == nil {
+		// The null XmlElement (Part 6 §5.1.2 Table 1).
+		buf.WriteString("")
+		return buf.Bytes(), buf.Error()
+	}
 	buf.WriteString(string(*x))
 	return buf.Bytes(), buf.Error()
 }

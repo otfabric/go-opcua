@@ -107,24 +107,35 @@ func (e *ExpandedNodeID) Decode(b []byte) (int, error) {
 	return buf.Pos(), buf.Error()
 }
 
+// Encode writes the NamespaceURI and the ServerIndex when they are there: the
+// first is "Not present if null or empty", the second "Not present if 0" (Part
+// 6 §5.2.2.10 Table 21), whatever the flags of the NodeID say. "If the
+// NamespaceUri is present, then the encoder shall encode the NamespaceIndex as
+// 0 in the stream".
 func (e *ExpandedNodeID) Encode() ([]byte, error) {
 	buf := NewBuffer(nil)
-	if e == nil {
-		return []byte{}, fmt.Errorf("%w: ExpandedNodeID is nil", errors.ErrInvalidNodeID)
-	}
-	if e.NodeID == nil {
+	if e == nil || e.NodeID == nil {
+		// The null ExpandedNodeId is i=0 (Part 6 §5.1.2 Table 1).
 		buf.WriteInt16(0)
-	} else {
-		buf.WriteStruct(e.NodeID)
-		if e.HasNamespaceURI() {
-			buf.WriteString(e.NamespaceURI)
-		}
-		if e.HasServerIndex() {
-			buf.WriteUint32(e.ServerIndex)
-		}
+		return buf.Bytes(), buf.Error()
+	}
+	n := *e.NodeID
+	n.mask &^= 0xC0 // the flags of the NamespaceURI and the ServerIndex
+	if e.NamespaceURI != "" {
+		n.SetURIFlag()
+		n.ns = 0
+	}
+	if e.ServerIndex != 0 {
+		n.SetIndexFlag()
+	}
+	buf.WriteStruct(&n)
+	if e.NamespaceURI != "" {
+		buf.WriteString(e.NamespaceURI)
+	}
+	if e.ServerIndex != 0 {
+		buf.WriteUint32(e.ServerIndex)
 	}
 	return buf.Bytes(), buf.Error()
-
 }
 
 // HasNamespaceURI checks if an ExpandedNodeID has NamespaceURI Flag.

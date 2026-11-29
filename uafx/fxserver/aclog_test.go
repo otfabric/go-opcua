@@ -273,6 +273,11 @@ func TestLogOverflowEvent(t *testing.T) {
 	paths := []string{"EventType", "SourceNode", "SourceName", "Severity", "EventId", "Time", "ReceiveTime"}
 	atServer := watchEvents(t, f.c, ua.NewNumericNodeID(0, id.Server), paths...)
 	atAC := watchEvents(t, f.c, f.id(ctlID), paths...)
+	for _, n := range []uint32{ctlID, motionID} { // the component and a FunctionalEntity
+		rr, err := f.c.Read(t.Context(), &ua.ReadRequest{NodesToRead: []*ua.ReadValueID{{NodeID: f.id(n), AttributeID: ua.AttributeIDEventNotifier}}})
+		require.NoError(t, err)
+		require.Equal(t, byte(ua.EventNotifierTypeSubscribeToEvents), rr.Results[0].Value.Value(), "OPC 10000-3 §4.7.1")
+	}
 	l := f.conns.Log(f.id(ctlID))
 	for _, r := range browse(t, f.c, l.Node(), id.HasProperty) {
 		if r.BrowseName.Name == "MaxStorageDuration" {

@@ -334,6 +334,10 @@ func (g *GDS) load(ctx context.Context) error {
 // buildModel serves the methods and properties of the Directory object.
 func (g *GDS) buildModel() error {
 	dir := g.node(gdsid.Directory)
+	// The Directory reports the audit events of its methods (audit): "The
+	// EventNotifier Attribute of those Nodes identifies if the Node allows
+	// subscribing to Events" (Part 3 §4.7.1).
+	_ = g.srv.Node(dir).SetAttribute(ua.AttributeIDEventNotifier, server.DataValueFromValue(byte(ua.EventNotifierTypeSubscribeToEvents)))
 	type method struct {
 		id uint32
 		h  func(context.Context, *caller, []*ua.Variant) ([]*ua.Variant, ua.StatusCode)

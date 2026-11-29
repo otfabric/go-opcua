@@ -184,5 +184,5 @@ func TestGDSPull_AuditEvents(t *testing.T) {
 	require.NoError(t, admin.RevokeCertificate(ctx, appID, res.Certificate))
 	ev = next()
 	require.True(t, ev[0].Value().(*ua.NodeID).Equal(ua.NewNumericNodeID(ns, gdsid.CertificateRevokedAuditEventType)))
-	require.Equal(t, "Method/RevokeCertificate", ev[1].Value())
+	require.Equal(t, "Attribute/Call", ev[1].Value(), "Part 5 §6.4.27")
 }

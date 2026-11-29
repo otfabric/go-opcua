@@ -1901,7 +1901,8 @@ LastTransition.Id. The outcome is in the events and the state of the set:
   §8.9) on transitions 1 and 4, 2 and 3 of §6.9.2, SourceNode the
   ConnectionManager, with ConnectionConfigurationSetNode, Name and Action.
   They are at the ConnectionManager, whose EventNotifier has the
-  SubscribeToEvents bit (OPC 10000-3 §4.7.1), and at the Server Object ("All
+  SubscribeToEvents bit (OPC 10000-3 §4.7.1; so do the AutomationComponents and
+  FunctionalEntities, for theirs), and at the Server Object ("All
   Events of the Server shall be accessible subscribing to the Events of the
   Server Object", OPC 10000-5 §8.3.2): the same event, once at each.
 - AggregatedCurrentState is TRUE while one or more sets are in Error

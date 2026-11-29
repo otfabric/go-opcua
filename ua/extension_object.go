@@ -164,6 +164,10 @@ func (e *ExtensionObject) encodeDepth(depth int) ([]byte, error) {
 	if e.isZero() {
 		e = &ExtensionObject{TypeID: NewTwoByteExpandedNodeID(0), EncodingMask: ExtensionObjectEmpty}
 	}
+	if e.TypeID == nil {
+		// A body needs the type that tells what it is (Part 6 §5.2.2.15).
+		return nil, fmt.Errorf("%w: ExtensionObject without TypeID", errors.ErrInvalidNodeID)
+	}
 	buf.WriteStruct(e.TypeID)
 	if e.EncodingMask == ExtensionObjectEmpty {
 		_ = buf.WriteByte(ExtensionObjectEmpty)

@@ -518,6 +518,8 @@ func TestEvents_FanOutAcrossSessions(t *testing.T) {
 	b.addItem(2, eventFilter([]string{"Message", "SourceName"}))
 
 	// A monitored item on a different notifier must stay silent.
+	require.NoError(t, f.Srv.Node(f.Plant).SetAttribute(ua.AttributeIDEventNotifier,
+		server.DataValueFromValue(byte(ua.EventNotifierTypeSubscribeToEvents))))
 	other := newEventRig(t, f, url)
 	res := other.sub.createItems(ua.TimestampsToReturnNeither, itemSpec{
 		node: f.Plant, attr: ua.AttributeIDEventNotifier, handle: 3, queue: 1, filter: eventFilter([]string{"Severity"}),

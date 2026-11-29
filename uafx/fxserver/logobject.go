@@ -521,6 +521,19 @@ func logNodes(srv *server.Server, parent *ua.NodeID, bn *ua.QualifiedName, prefi
 	return added, nil
 }
 
+// makeNotifier lets clients subscribe to the events of n: "Objects and Views
+// can be used to subscribe to Events. The EventNotifier Attribute of those
+// Nodes identifies if the Node allows subscribing to Events" (OPC 10000-3
+// §4.7.1). The other bits are the application's.
+func makeNotifier(n *server.Node) {
+	bits := byte(ua.EventNotifierTypeSubscribeToEvents)
+	if av, err := n.Attribute(ua.AttributeIDEventNotifier); err == nil {
+		have, _ := av.Value.Value.Value().(byte)
+		bits |= have
+	}
+	_ = n.SetAttribute(ua.AttributeIDEventNotifier, server.DataValueFromValue(bits))
+}
+
 // property returns a new Property nid of parent with a constant value.
 func property(srv *server.Server, parent *server.Node, nid *ua.NodeID, name string, dt uint32, rank int32, dv *ua.DataValue) *server.Node {
 	n := server.NewNode(nid, server.Attributes{

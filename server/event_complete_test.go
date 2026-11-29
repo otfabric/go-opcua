@@ -98,7 +98,7 @@ func TestEventCompleted(t *testing.T) {
 	require.Nil(t, f[4])
 
 	// An event the server builds for one item: received when it occurred.
-	ev := refreshEvent(id.RefreshStartEventType, "refresh")
+	ev := s.refreshEvent(id.RefreshStartEventType, "refresh")
 	require.Equal(t, ev.Time, resolveBaseEventField(ev, "ReceiveTime").Value())
 }
 

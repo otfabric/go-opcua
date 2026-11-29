@@ -233,6 +233,27 @@ Server URI, the Server names, the Discovery URLs and isOnline.
 The server does not know what the methods of an application change (Part 4
 §6.5.9): their handlers report with `Server.ReportAuditEvent`.
 
+### Method audit events
+
+The methods the server implements report a subtype of
+AuditUpdateMethodEventType when auditing is on:
+
+| Methods | SourceName | SourceNode |
+|---------|------------|------------|
+| conditions (AuditCondition…EventType, Part 9 §5.10) | `Method/` and the name of the method (Part 9 §5.10.2) | the ConditionId |
+| RoleSet and roles (RoleMappingRuleChangedAuditEventType, AuditUpdateMethodEventType), Reset of alarm metrics, the GDS Directory | `Attribute/Call` (Part 5 §6.4.27) | the object of the method |
+
+MethodId and the Message name the method. A change the application or the
+server makes without a call (`Condition.Enable`, an acknowledgement by
+`Condition.Update`, a TimedShelve that ends, a suppression group) reports the
+event of the method of the same function with the SourceName `Internal/` and
+its name: AuditConditionEventTypes "shall also be notified if the functionality
+of such a Method is performed by some other Server-specific means" (Part 9
+§5.10.1, §5.10.3). A FinishRequest or RevokeCertificate of the GDS that fails
+reports an AuditUpdateMethodEventType: CertificateDeliveredAuditEventType and
+CertificateRevokedAuditEventType are for calls that complete (Part 12 §7.9.13,
+§7.9.14).
+
 ### Change audit events
 
 With auditing on the server also reports the audit events of the services
@@ -1141,8 +1162,9 @@ err := s.EmitBaseEvent(nodeID, &server.BaseEvent{
     Severity:   500,
 })
 
-// The same event at the Server Object, the notifiers given and those above
-// them (HasNotifier): one event with one EventId
+// The same event at the Server Object, its SourceNode, the notifiers given
+// and those above them (HasEventSource, HasNotifier): one event with one
+// EventId
 s.ReportEvent(&server.BaseEvent{ /* ... */ }, nodeID)
 ```
 
@@ -1155,6 +1177,26 @@ call of `EmitBaseEvent`: for one event at several nodes use `ReportEvent`, or se
 the EventID. "All Events of the Server shall be accessible subscribing to the
 Events of the Server Object" (Part 5 §8.3.2), which `EmitBaseEvent` on another
 node does not do.
+
+**Notifiers.** A client subscribes to the events of an Object or View whose
+EventNotifier attribute has the SubscribeToEvents bit (Part 3 §5.5.1, §8.59).
+An event item on another Node is refused by CreateMonitoredItems:
+Bad_AttributeIdInvalid on a Node without the attribute, Bad_NotSupported
+without the bit. The Server Object has it; `AddCondition` and
+`EnableEventHistory` set it, and other notifiers get it from the NodeSet or
+the application:
+
+```go
+_ = n.SetAttribute(ua.AttributeIDEventNotifier,
+    server.DataValueFromValue(byte(ua.EventNotifierTypeSubscribeToEvents)))
+```
+
+An event of `ReportEvent` or of a condition is "also provided in the SourceNode
+of the Reference" (Part 3 §7.17, §7.18) for every HasEventSource and
+HasNotifier Reference (and subtypes) that leads to its source, directly or
+through other nodes, once at each notifier however many paths there are. A
+loop of these References, which the specification does not allow, does no
+harm.
 
 ### Model change and semantic change events
 
@@ -1223,8 +1265,13 @@ standard components of its type: ConditionType, AcknowledgeableConditionType,
 AlarmConditionType (the default) and its subtypes, including the exclusive and
 non-exclusive limit alarms (level, deviation, rate of change) and the
 off-normal alarms. The condition gets a HasCondition reference from its
-source, the source becomes an event notifier, and the Server object reports
-its events (HasNotifier) unless a notifier path already exists.
+source. A source Object becomes an event notifier; the Server object refers to
+it with HasNotifier, and to a source that is a Variable or Method with
+HasEventSource, unless another notifier does already. The notifiers above the
+source report the events of the condition too. A Severity outside 1 to 1000 is
+refused (`ErrConditionSeverity`, Part 5 §6.4.2). ConditionClassName is the
+DisplayName of the ConditionClassType unless it is configured, and LastSeverity
+is 0 until the Severity changes first (Part 9 §5.5.2).
 
 ```go
 src := server.NewFolderNode(ua.NewStringNodeID(ns.ID(), "Tank"), "Tank")
@@ -1280,10 +1327,12 @@ sets the Comment of the condition.
 
 An argument of the wrong type is Bad_InvalidArgument with
 inputArgumentResults. The method sets Comment (a null comment keeps it; for
-AddComment it is an error) and ClientUserId (the user name, the certificate subject, the owner of an issued
+AddComment it is an error) and, with a comment, ClientUserId ("the identity of the user who
+inserted the most recent Comment": the user name, the certificate subject, the owner of an issued
 token or `IssuedToken` when the server does not know it, or `Anonymous`). Retain follows the state: an acknowledgeable condition is
 retained while it is unacknowledged or (if confirmable) unconfirmed, an
-alarm also while it is active; a disabled condition is not retained, reports
+alarm also while it is active, a condition with branches while one of them is
+retained; a disabled condition is not retained, reports
 no events and reads `Bad_ConditionDisabled` for its non-identifying
 variables (§5.5.2).
 
@@ -1303,8 +1352,8 @@ OutOfServiceState, SilenceState and LatchedState to an alarm, with their
 methods; `Condition.Update` sets them from the application as well. A latching
 alarm latches when it becomes active and stays latched after it returns to
 inactive until a client calls Reset. SuppressedOrShelved is true while the
-alarm is suppressed, shelved or out of service. Silence ends when the alarm
-becomes active again.
+alarm is suppressed, shelved or out of service. An acknowledgement silences the
+alarm (§5.8.2); silence ends when the alarm becomes active again.
 
 **Dialogs.** A condition of `DialogConditionType` with a `Dialog` config has
 DialogState, Prompt, ResponseOptionSet, DefaultResponse, OkResponse,
@@ -1333,7 +1382,8 @@ as a branch: a copy of the state with its own BranchId and EventIds.
 `CreateBranch` makes one explicitly. ConditionRefresh reports the condition
 and then every retained branch; Acknowledge and Confirm find the branch by
 the EventId, and a branch that needs no more action reports a last event with
-Retain false and is deleted. The `On*` hooks read the branch with
+Retain false and is deleted; a condition that was retained for it only reports
+its own event with Retain false. The `On*` hooks read the branch with
 `BranchIDFromContext`. A condition keeps at most 256 branches
 (`ErrTooManyBranches`); disabling it ends all of them.
 
@@ -1363,8 +1413,9 @@ to normal in the same way, and an activation during OffDelay cancels it.
 `State().PendingActive` / `PendingInactive` tell that a delay runs; the
 other fields of an update apply at once. `ReAlarmTime` re-annunciates an
 alarm that stays active: each time it ends, ReAlarmRepeatCount counts up and
-the alarm needs a new acknowledgement (and confirmation), its silence ends
-and a latching alarm latches; with `Branching` the previous occurrence moves
+the alarm needs a new acknowledgement (and confirmation), its silence ends,
+its active time is that of the re-alarm and a latching alarm latches; the
+count is 0 again when the alarm returns to normal (§5.8.2). With `Branching` the previous occurrence moves
 to a branch. The properties are Durations in milliseconds.
 
 **AudibleSound.** `ConditionConfig.AudibleSound` adds AudibleEnabled (true

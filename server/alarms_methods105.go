@@ -27,12 +27,13 @@ const (
 	opReset
 )
 
-// applyCommentLocked sets the Comment of the condition to a non-empty
-// comment of a method (Part 9: a NULL Comment leaves it unchanged). mu must
-// be held.
-func (c *Condition) applyCommentLocked(comment *ua.LocalizedText, now time.Time) {
+// applyComment sets the Comment of the condition or the branch to a
+// non-empty comment of a method (Part 9: a NULL Comment leaves it unchanged)
+// and the ClientUserId to user, "the identity of the user who inserted the
+// most recent Comment" (§5.5.2).
+func (st *conditionState) applyComment(comment *ua.LocalizedText, user string, now time.Time) {
 	if !isNullText(comment) {
-		c.st.comment, c.st.commentTime = comment, now
+		st.comment, st.commentTime, st.clientUserID = comment, now, user
 	}
 }
 
@@ -140,8 +141,7 @@ func (c *Condition) alarmMethod(op alarmOp, decode commentDecoder) MethodHandler
 		case opReset:
 			st.latched, st.latchedTime = false, now
 		}
-		st.clientUserID = user
-		c.applyCommentLocked(comment, now)
+		st.applyComment(comment, user, now)
 		ev := c.newEventLocked()
 		c.mu.Unlock()
 		c.deliver(ev)
@@ -228,8 +228,7 @@ func (c *Condition) respondMethod(decode respondDecoder) MethodHandler {
 		st := &c.st
 		st.lastResponse = selected
 		st.dialogActive, st.dialogTime = false, now
-		st.clientUserID = user
-		c.applyCommentLocked(comment, now)
+		st.applyComment(comment, user, now)
 		ev := c.newEventLocked()
 		c.mu.Unlock()
 		c.deliver(ev)

@@ -404,8 +404,7 @@ func (g *valueGen) fill(v reflect.Value, depth int) {
 			return
 		}
 		// Always allocated: the binary encoder writes a nil structure as
-		// its zero value, but refuses the nil ExpandedNodeId that may hide
-		// in it.
+		// its zero value.
 		p := reflect.New(t.Elem())
 		g.fill(p.Elem(), depth+1)
 		v.Set(p)

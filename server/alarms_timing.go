@@ -234,6 +234,9 @@ func (c *Condition) reAlarm(gen uint64) {
 	}
 	count := st.reAlarmCount
 	evs := c.annunciateLocked(nil, now)
+	// "The Alarm active time is set to the time of the re-alarm" (Part 9
+	// §5.8.2).
+	st.activeTime = now
 	c.metricsLocked(func(m *AlarmMetrics) { m.reAlarmed(count) })
 	evs = append(evs, c.newEventLocked())
 	c.mu.Unlock()

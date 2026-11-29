@@ -545,6 +545,12 @@ func (e *jsonEncoder) variantMembers(o *jsonObj, m *Variant) error {
 	}
 	o.key(keyType)
 	e.uint(uint64(m.Type()))
+	if e.o.form == JSONCompact && !m.Has(VariantArrayValues) && isNullScalar(reflect.ValueOf(m.value)) {
+		// "The field is not encoded if the value is a NULL for nullable
+		// built-in types" (Part 6 §5.4.2.17). The other forms write the
+		// JSON literal null (§5.4.2.1).
+		return nil
+	}
 	o.key(keyValue)
 	if err := e.variantValue(m, false); err != nil {
 		return err
@@ -561,6 +567,21 @@ func (e *jsonEncoder) variantMembers(o *jsonObj, m *Variant) error {
 		e.buf = append(e.buf, ']')
 	}
 	return nil
+}
+
+// isNullScalar reports whether the value of a scalar Variant is the null
+// value of its type.
+func isNullScalar(v reflect.Value) bool {
+	if !v.IsValid() {
+		return true
+	}
+	switch x := v.Interface().(type) {
+	case []byte:
+		return x == nil
+	case *ExtensionObject, *Variant:
+		return isDefaultValue(v)
+	}
+	return v.Kind() == reflect.Pointer && v.IsNil()
 }
 
 // variantValue writes the value of a Variant: a scalar, a flat array, or -

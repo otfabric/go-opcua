@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/otfabric/go-opcua/gds/gdsid"
+	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -15,6 +16,10 @@ import (
 type auditMethod struct {
 	name      string
 	eventType uint32 // in the GDS namespace
+	// onSuccess: the event type is that of a call that "completes
+	// successfully" (Part 12 §7.9.13, §7.9.14); a failed one reports an
+	// AuditUpdateMethodEventType event (Part 4 §6.5.9).
+	onSuccess bool
 	// secretIn and secretOut are the indexes of the arguments the event
 	// leaves out (a password, a private key); -1 for none.
 	secretIn, secretOut int
@@ -24,13 +29,13 @@ type auditMethod struct {
 // (Part 12 §6.6.x, §7.9.x): the changes of the directory, certificate
 // requests, issued certificates and revocations.
 var auditMethods = map[uint32]auditMethod{
-	gdsid.DirectoryRegisterApplication:    {"RegisterApplication", gdsid.ApplicationRegistrationChangedAuditEventType, -1, -1},
-	gdsid.DirectoryUpdateApplication:      {"UpdateApplication", gdsid.ApplicationRegistrationChangedAuditEventType, -1, -1},
-	gdsid.DirectoryUnregisterApplication:  {"UnregisterApplication", gdsid.ApplicationRegistrationChangedAuditEventType, -1, -1},
-	gdsid.DirectoryStartSigningRequest:    {"StartSigningRequest", gdsid.CertificateRequestedAuditEventType, -1, -1},
-	gdsid.DirectoryStartNewKeyPairRequest: {"StartNewKeyPairRequest", gdsid.CertificateRequestedAuditEventType, 6, -1},
-	gdsid.DirectoryFinishRequest:          {"FinishRequest", gdsid.CertificateDeliveredAuditEventType, -1, 1},
-	gdsid.DirectoryRevokeCertificate:      {"RevokeCertificate", gdsid.CertificateRevokedAuditEventType, -1, -1},
+	gdsid.DirectoryRegisterApplication:    {"RegisterApplication", gdsid.ApplicationRegistrationChangedAuditEventType, false, -1, -1},
+	gdsid.DirectoryUpdateApplication:      {"UpdateApplication", gdsid.ApplicationRegistrationChangedAuditEventType, false, -1, -1},
+	gdsid.DirectoryUnregisterApplication:  {"UnregisterApplication", gdsid.ApplicationRegistrationChangedAuditEventType, false, -1, -1},
+	gdsid.DirectoryStartSigningRequest:    {"StartSigningRequest", gdsid.CertificateRequestedAuditEventType, false, -1, -1},
+	gdsid.DirectoryStartNewKeyPairRequest: {"StartNewKeyPairRequest", gdsid.CertificateRequestedAuditEventType, false, 6, -1},
+	gdsid.DirectoryFinishRequest:          {"FinishRequest", gdsid.CertificateDeliveredAuditEventType, true, -1, 1},
+	gdsid.DirectoryRevokeCertificate:      {"RevokeCertificate", gdsid.CertificateRevokedAuditEventType, true, -1, -1},
 }
 
 // redact returns vs with the value at index i replaced by null. An
@@ -65,6 +70,10 @@ func (g *GDS) audit(ctx context.Context, c *caller, mid uint32, args, out []*ua.
 		return
 	}
 	good := sc.Uint32()&0xC0000000 == 0
+	eventType := g.node(m.eventType)
+	if m.onSuccess && !good {
+		eventType = ua.NewNumericNodeID(0, id.AuditUpdateMethodEventType)
+	}
 	msg := m.name
 	if !good {
 		msg += ": " + sc.Error()
@@ -76,15 +85,15 @@ func (g *GDS) audit(ctx context.Context, c *caller, mid uint32, args, out []*ua.
 		"InputArguments":  ua.MustVariant(redact(args, m.secretIn)),
 		"OutputArguments": ua.MustVariant(redact(out, m.secretOut)),
 	}
-	if m.eventType == gdsid.CertificateRequestedAuditEventType || m.eventType == gdsid.CertificateDeliveredAuditEventType {
+	if m.eventType == gdsid.CertificateRequestedAuditEventType || (m.eventType == gdsid.CertificateDeliveredAuditEventType && good) {
 		f["CertificateGroup"] = ua.MustVariant(nodeOrNull(c.auditGroup))
 		f["CertificateType"] = ua.MustVariant(nodeOrNull(c.auditType))
 	}
 	dir := g.node(gdsid.Directory)
 	g.srv.ReportAuditEvent(ctx, &server.BaseEvent{
-		EventType:  g.node(m.eventType),
+		EventType:  eventType,
 		SourceNode: dir,
-		SourceName: "Method/" + m.name,
+		SourceName: "Attribute/Call", // Part 5 §6.4.27
 		Message:    ua.NewLocalizedTextWithLocale(msg, "en"),
 		Fields:     f,
 	}, dir)

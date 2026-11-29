@@ -451,6 +451,10 @@ func (s *Server) nodesImportNodeSet(nodes *nodeset.Set) error {
 		}
 
 		attrs[ua.AttributeIDNodeClass] = DataValueFromValue(uint32(ua.NodeClassObject))
+		if ot.EventNotifier != 0 {
+			// An Object without the attribute reads 0.
+			attrs[ua.AttributeIDEventNotifier] = DataValueFromValue(ot.EventNotifier)
+		}
 
 		var refs References = make([]*ua.ReferenceDescription, 0)
 

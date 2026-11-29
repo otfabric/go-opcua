@@ -22,8 +22,10 @@ import (
 // AuditConditionSilenceEventType, AuditConditionResetEventType,
 // AuditConditionRespondEventType), refused calls too (Status false). The
 // SourceNode of the event is the ConditionId; it is reported to the
-// notifiers of the condition, as its events are. The Server object's
-// Auditing Property tells whether auditing is on.
+// notifiers of the condition, as its events are. A change that the server or
+// the application makes without a call reports the event of the method of the
+// same function (Part 9 §5.10.1). The Server object's Auditing Property tells
+// whether auditing is on.
 //
 // Audit events carry the user and the arguments of the call: an
 // AccessController that implements [EventAccessController] (the
@@ -108,10 +110,58 @@ func (c *Condition) audited(m *uamethod.Method, h MethodHandler) MethodHandler {
 	}
 }
 
+// conditionAudit is an action on a condition that no client requested: the
+// functionality of the method m, with the arguments of the audit event.
+type conditionAudit struct {
+	m    *uamethod.Method
+	args []*ua.Variant
+}
+
+// actedLocked records an action of the server or of the application, to be
+// audited after the change. mu must be held.
+func (c *Condition) actedLocked(m *uamethod.Method, args ...*ua.Variant) {
+	c.actions = append(c.actions, conditionAudit{m, args})
+}
+
+// reportActions reports the audit events of the actions: they "shall also be
+// notified if the functionality of such a Method is performed by some other
+// Server-specific means. In this case, the SourceName Property shall contain a
+// proper description of this internal means" (Part 9 §5.10.1), as
+// "Internal/Enable" (§5.10.3).
+func (c *Condition) reportActions(actions []conditionAudit) {
+	if !c.srv.auditing.Load() {
+		return
+	}
+	for _, a := range actions {
+		for _, e := range a.m.Events {
+			ev := c.auditEvent(context.Background(), a.m, e.ID, a.m.NodeID(0), a.args, nil, ua.StatusOK)
+			ev.SourceName = "Internal/" + calledMethodName(a.m.NodeID(0))
+			c.deliverAudit(ev)
+		}
+	}
+}
+
+// acted reports an action of the application.
+func (c *Condition) acted(m *uamethod.Method) { c.reportActions([]conditionAudit{{m: m}}) }
+
+// methodOf returns yes or, for a state that is off, no.
+func methodOf(on bool, yes, no *uamethod.Method) *uamethod.Method {
+	if on {
+		return yes
+	}
+	return no
+}
+
+// eventArgs are the arguments of an Acknowledge or Confirm of the last event
+// of st without a Comment.
+func (st *conditionState) eventArgs() []*ua.Variant {
+	return []*ua.Variant{ua.MustVariant(st.eventID), ua.MustVariant(&ua.LocalizedText{})}
+}
+
 // deliverAudit reports an audit event to the notifiers of the condition.
 func (c *Condition) deliverAudit(ev *BaseEvent) {
 	ev = c.srv.completeEvent(c.id, ev)
-	for _, t := range c.targets {
+	for _, t := range c.targets() {
 		c.srv.emitEvent(t, ev, true)
 	}
 }
@@ -120,6 +170,8 @@ func (c *Condition) deliverAudit(ev *BaseEvent) {
 // condition method methodID, which has the contract m.
 func (c *Condition) auditEvent(ctx context.Context, m *uamethod.Method, auditType uint32, methodID *ua.NodeID, args, out []*ua.Variant, sc ua.StatusCode) *BaseEvent {
 	ev := c.srv.methodAuditEvent(ctx, auditType, methodID, c.id, c.cfg.Name, args, out, sc)
+	// "Method/" and the name of the Service (Part 9 §5.10.2).
+	ev.SourceName = "Method/" + calledMethodName(methodID)
 	f := ev.Fields
 	arg := func(i int) *ua.Variant {
 		if i < len(args) && args[i] != nil {
@@ -153,17 +205,26 @@ func selectedResponse(v *ua.Variant) *ua.Variant {
 	return ua.MustVariant(nil)
 }
 
+// sourceCall is the SourceName of AuditUpdateMethodEventType events (Part 5
+// §6.4.27) and of their subtypes that define no other.
+const sourceCall = "Attribute/Call"
+
+// calledMethodName returns the BrowseName of a method of namespace 0: the
+// generated names carry the type ("AcknowledgeableConditionType_Acknowledge").
+func calledMethodName(methodID *ua.NodeID) string {
+	name := id.MethodName(methodID.IntID())
+	if i := strings.LastIndexByte(name, '_'); i >= 0 {
+		name = name[i+1:]
+	}
+	return name
+}
+
 // methodAuditEvent builds the AuditUpdateMethodEventType event (Part 5
 // §6.4.27) of type auditType for a call of methodID on object, which is
 // named subject in the Message.
 func (s *Server) methodAuditEvent(ctx context.Context, auditType uint32, methodID, object *ua.NodeID, subject string, args, out []*ua.Variant, sc ua.StatusCode) *BaseEvent {
 	now := s.now()
-	// The BrowseName of the method: the generated names carry the type
-	// ("AcknowledgeableConditionType_Acknowledge").
-	name := id.MethodName(methodID.IntID())
-	if i := strings.LastIndexByte(name, '_'); i >= 0 {
-		name = name[i+1:]
-	}
+	name := calledMethodName(methodID)
 	auditEntry := ""
 	if caller, ok := MethodCallerFromContext(ctx); ok && caller != nil {
 		auditEntry = caller.AuditEntryID
@@ -183,7 +244,7 @@ func (s *Server) methodAuditEvent(ctx context.Context, auditType uint32, methodI
 		EventID:    newEventID(),
 		EventType:  ua.NewNumericNodeID(0, auditType),
 		SourceNode: object,
-		SourceName: "Method/" + name,
+		SourceName: sourceCall,
 		Time:       now,
 		Message:    ua.NewLocalizedTextWithLocale(msg, "en"),
 		Severity:   100,

@@ -296,10 +296,8 @@ func (c *Condition) actionMethod(a conditionAction) MethodHandler {
 			return nil, sc
 		}
 		now := c.srv.now()
-		if !isNullText(comment) {
-			st.comment, st.commentTime = comment, now
-		}
-		st.clientUserID = user
+		st.applyComment(comment, user, now)
+		retained := c.retainLocked()
 		switch a {
 		case actionAcknowledge:
 			c.setAckedLocked(st, true, now)
@@ -307,15 +305,17 @@ func (c *Condition) actionMethod(a conditionAction) MethodHandler {
 			st.confirmed, st.confirmedTime = true, now
 		case actionAddComment:
 		}
-		var ev *BaseEvent
+		var evs []*BaseEvent
 		if st.branchID != nil && !c.retainOfLocked(st) {
 			// A branch that needs nothing more ends (Part 9 §5.5.2).
-			ev = c.endBranchLocked(st)
+			evs = c.endBranchLocked(st, retained)
 		} else {
-			ev = c.newEventOfLocked(st)
+			evs = append(evs, c.newEventOfLocked(st))
 		}
 		c.mu.Unlock()
-		c.deliver(ev)
+		for _, ev := range evs {
+			c.deliver(ev)
+		}
 		c.notifyChanges()
 		return nil, ua.StatusOK
 	}
@@ -392,8 +392,7 @@ func (c *Condition) shelveMethod(to ShelvingState, decode shelveDecoder) MethodH
 			return nil, sc
 		}
 		now := c.srv.now()
-		c.st.clientUserID = clientUserID(ctx)
-		c.applyCommentLocked(in.Comment, now)
+		c.st.applyComment(in.Comment, clientUserID(ctx), now)
 		c.setShelvingLocked(to, d, now)
 		ev := c.newEventLocked()
 		c.mu.Unlock()
@@ -425,6 +424,12 @@ func (s *Server) conditionRefresh2Method(ctx context.Context, _, _ *ua.NodeID, a
 type refreshTarget struct {
 	item *MonitoredItem
 	node *ua.NodeID
+}
+
+// refreshCondition is a condition of a ConditionRefresh with its notifiers.
+type refreshCondition struct {
+	*Condition
+	targets []*ua.NodeID
 }
 
 // conditionRefresh implements ConditionRefresh (Part 9 §5.5.7) and, with
@@ -494,8 +499,11 @@ func (s *Server) conditionRefresh(ctx context.Context, subID, itemID uint32, one
 		s.alarms.mu.Unlock()
 	}()
 
-	conds := s.alarms.list()
-	start := refreshEvent(id.RefreshStartEventType, "ConditionRefresh start")
+	var conds []refreshCondition
+	for _, c := range s.alarms.list() {
+		conds = append(conds, refreshCondition{c, c.targets()})
+	}
+	start := s.refreshEvent(id.RefreshStartEventType, "ConditionRefresh start")
 	for _, t := range targets {
 		s.deliverToItem(t.item, start, true, true)
 	}
@@ -526,7 +534,7 @@ func (s *Server) conditionRefresh(ctx context.Context, subID, itemID uint32, one
 			c.emitMu.Unlock()
 		}
 	}
-	end := refreshEvent(id.RefreshEndEventType, "ConditionRefresh end")
+	end := s.refreshEvent(id.RefreshEndEventType, "ConditionRefresh end")
 	for _, t := range targets {
 		s.deliverToItem(t.item, end, true, true)
 	}
@@ -535,13 +543,13 @@ func (s *Server) conditionRefresh(ctx context.Context, subID, itemID uint32, one
 
 // refreshEvent is a RefreshStartEvent or RefreshEndEvent (Part 9 §5.11.2,
 // §5.11.3) of the Server object.
-func refreshEvent(typ uint32, msg string) *BaseEvent {
+func (s *Server) refreshEvent(typ uint32, msg string) *BaseEvent {
 	return &BaseEvent{
 		EventID:    newEventID(),
 		EventType:  ua.NewNumericNodeID(0, typ),
 		SourceNode: ua.NewNumericNodeID(0, id.Server),
 		SourceName: "Server",
-		Time:       time.Now(),
+		Time:       s.now(),
 		Message:    ua.NewLocalizedTextWithLocale(msg, "en"),
 		Severity:   100,
 	}

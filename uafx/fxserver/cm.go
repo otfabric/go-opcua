@@ -227,16 +227,7 @@ func EnableConnectionManager(srv *server.Server, ns Namespaces, opts ConnectionM
 			return nil, fmt.Errorf("%w: ConnectionManagerLog: %w", ErrConnectionManager, err)
 		}
 	}
-	// The ConnectionManager is a notifier: "Objects and Views can be used to
-	// subscribe to Events. The EventNotifier Attribute of those Nodes
-	// identifies if the Node allows subscribing to Events" (OPC 10000-3
-	// §4.7.1). The other bits are the application's.
-	bits := byte(ua.EventNotifierTypeSubscribeToEvents)
-	if av, err := srv.Node(c.id).Attribute(ua.AttributeIDEventNotifier); err == nil {
-		have, _ := av.Value.Value.Value().(byte)
-		bits |= have
-	}
-	_ = srv.Node(c.id).SetAttribute(ua.AttributeIDEventNotifier, server.DataValueFromValue(bits))
+	makeNotifier(srv.Node(c.id))
 	srv.RegisterSerialMethod(c.id, edit, c.editHandler)
 	srv.RegisterSerialMethod(c.id, process, c.processHandler)
 	srv.AddGuard(cmGuard{c})

@@ -28,6 +28,8 @@ type condField struct {
 	// always marks the fields that stay valid while the condition is
 	// disabled (Part 9 §5.5.2); the others read Bad_ConditionDisabled.
 	always bool
+	// at is the SourceTimestamp of a ConditionVariable (Part 9 §5.3).
+	at func(st *conditionState) time.Time
 }
 
 func nullNodeID(n *ua.NodeID) *ua.NodeID {
@@ -66,7 +68,7 @@ func prop(path string, dataType uint32, always bool, v func(c *Condition, st *co
 func conditionVariable(fs []condField, name string, dataType uint32, v func(c *Condition, st *conditionState) any, at func(st *conditionState) time.Time) []condField {
 	return append(fs,
 		condField{path: name, refType: id.HasComponent, typeDef: id.ConditionVariableType, dataType: dataType, valueRank: -1,
-			value: v},
+			value: v, at: at},
 		prop(name+"/SourceTimestamp", id.UtcTime, false, func(_ *Condition, st *conditionState) any { return at(st) }))
 }
 
@@ -362,14 +364,19 @@ func (c *Condition) build(src *Node) {
 	root.AddRef(src, RefType(id.HasCondition), false)
 	linkChild(src, root, id.HasComponent)
 	srvID := ua.NewNumericNodeID(0, id.Server)
-	var srvNode *Node
 	if !src.ID().Equal(srvID) {
-		// Keep the history bits of a HistoricalEventNode (Part 11 §5.4.4).
-		_ = src.SetAttribute(ua.AttributeIDEventNotifier, DataValueFromValue(eventNotifierOf(src)|byte(ua.EventNotifierTypeSubscribeToEvents)))
-		if !hasForwardRef(srvNode0(s), src.ID(), id.HasNotifier) && !hasInverseNotifier(src) {
-			srvNode = s.ownNode(id.Server)
-			if srvNode != nil {
-				linkChild(srvNode, src, id.HasNotifier)
+		// "Each ConditionSource shall be the target of a HasEventSource
+		// Reference or a sub type" (Part 9 §5.12). The target of HasNotifier
+		// is an Object that is a source of Event Subscriptions (Part 3
+		// §7.18).
+		ref := uint32(id.HasEventSource)
+		if hasEventNotifier(src) {
+			s.makeEventNotifier(src.ID())
+			ref = id.HasNotifier
+		}
+		if len(s.notifiersOf(src)) == 0 {
+			if srvNode := s.ownNode(id.Server); srvNode != nil {
+				linkChild(srvNode, src, ref)
 			}
 		}
 	}
@@ -381,27 +388,6 @@ func (c *Condition) build(src *Node) {
 	}
 }
 
-func srvNode0(s *Server) *Node {
-	n := s.Node(ua.NewNumericNodeID(0, id.Server))
-	if n == nil {
-		return &Node{}
-	}
-	return n
-}
-
-// hasInverseNotifier reports whether a notifier already reports the events
-// of n (an inverse HasNotifier or HasEventSource reference).
-func hasInverseNotifier(n *Node) bool {
-	for _, r := range n.refsSnapshot() {
-		if r != nil && !r.IsForward && r.ReferenceTypeID != nil {
-			if t := r.ReferenceTypeID.IntID(); t == id.HasNotifier || t == id.HasEventSource {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 // valueFunc is the value of the variable of a field.
 func (c *Condition) valueFunc(f *condField) ValueFunc {
 	return func() *ua.DataValue {
@@ -410,6 +396,14 @@ func (c *Condition) valueFunc(f *condField) ValueFunc {
 		if !c.st.enabled && !f.always {
 			return badValue(ua.StatusBadConditionDisabled)
 		}
-		return DataValueFromValue(c.fieldValueLocked(&c.st, f))
+		dv := DataValueFromValue(c.fieldValueLocked(&c.st, f))
+		if f.at != nil {
+			// SourceTimestamp "shall be the same time that would be returned
+			// from the Read Service inside the DataValue structure" (Part 9
+			// §5.3).
+			dv.SourceTimestamp = f.at(&c.st)
+			dv.EncodingMask |= ua.DataValueSourceTimestamp
+		}
+		return dv
 	}
 }

@@ -1286,6 +1286,8 @@ func (e *ExpandedNodeID) Decode(b []byte) (int, error)
 func (e *ExpandedNodeID) Encode() ([]byte, error)
 ```
 
+Encode writes the NamespaceURI and the ServerIndex when they are there: the first is "Not present if null or empty", the second "Not present if 0" (Part 6 §5.2.2.10 Table 21), whatever the flags of the NodeID say. "If the NamespaceUri is present, then the encoder shall encode the NamespaceIndex as 0 in the stream".
+
 #### func (ExpandedNodeID) HasNamespaceURI
 
 ```go
