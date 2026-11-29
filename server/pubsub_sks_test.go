@@ -309,10 +309,8 @@ func TestSKS_AddRemoveSecurityGroup(t *testing.T) {
 		{"exists", []any{"sg2", 1000.0, pubsubsec.PolicyURIAes128CTR, uint32(0), uint32(0)}, ua.StatusBadNodeIDExists, nil},
 		{"policy", []any{"sg3", 1000.0, "urn:none", uint32(0), uint32(0)}, ua.StatusBadInvalidArgument, []int{2}},
 		{"lifetime", []any{"sg3", math.NaN(), pubsubsec.PolicyURIAes128CTR, uint32(0), uint32(0)}, ua.StatusBadInvalidArgument, []int{1}},
-		{"short lifetime", []any{"sg3", 1e-7, pubsubsec.PolicyURIAes128CTR, uint32(0), uint32(0)}, ua.StatusBadInvalidArgument, []int{1}},
-		{"negative lifetime", []any{"sg3", -1.0, pubsubsec.PolicyURIAes128CTR, uint32(0), uint32(0)}, ua.StatusBadInvalidArgument, []int{1}},
 		{"name", []any{"", 1000.0, pubsubsec.PolicyURIAes128CTR, uint32(0), uint32(0)}, ua.StatusBadInvalidArgument, []int{0}},
-		{"long name, lifetime and policy", []any{strings.Repeat("n", pubsubsec.MaxSecurityGroupIDLength+1), -1.0, "urn:none", uint32(0), uint32(0)}, ua.StatusBadInvalidArgument, []int{0, 1, 2}},
+		{"long name, lifetime and policy", []any{strings.Repeat("n", pubsubsec.MaxSecurityGroupIDLength+1), math.NaN(), "urn:none", uint32(0), uint32(0)}, ua.StatusBadInvalidArgument, []int{0, 1, 2}},
 		// A wrong type is refused by the Call service (Part 4 §5.12.2.2).
 		{"types", []any{"sg3", "1000", pubsubsec.PolicyURIAes128CTR, uint32(0), uint32(0)}, ua.StatusBadInvalidArgument, nil},
 	}
@@ -337,7 +335,8 @@ func TestSKS_AddRemoveSecurityGroup(t *testing.T) {
 	for i, c := range []struct{ future, past, wantFuture, wantPast uint32 }{
 		{32767, 32767, 32767, 32767},
 		{65535, 0, 65534, 0},
-		{0, 65535, 0, 65534},
+		{0, 65535, 2, 65532}, // the default MaxFutureKeyCount
+		{0, 0, 2, 0},
 		{32767, 32768, 32767, 32767},
 		{0xffffffff, 0xffffffff, 65534, 0},
 	} {
@@ -348,6 +347,38 @@ func TestSKS_AddRemoveSecurityGroup(t *testing.T) {
 		require.Equal(t, c.wantFuture, cfg.MaxFutureKeyCount)
 		require.Equal(t, c.wantPast, cfg.MaxPastKeyCount)
 	}
+	// A KeyLifetime that "exceeds the limits defined by the SKS" is adjusted.
+	for i, c := range []struct {
+		ms   float64
+		want time.Duration
+	}{
+		{1e-7, 100 * time.Millisecond},
+		{99.9, 100 * time.Millisecond},
+		{100, 100 * time.Millisecond},
+		{-1, 100 * time.Millisecond},
+		{math.Inf(-1), 100 * time.Millisecond},
+		{100.5, 100500 * time.Microsecond},
+		{1e13, math.MaxInt64 / time.Millisecond * time.Millisecond},
+		{math.Inf(1), math.MaxInt64 / time.Millisecond * time.Millisecond},
+	} {
+		name := fmt.Sprintf("lifetime %d", i)
+		require.Equal(t, ua.StatusOK, call(t, alice, groupsID, addGroupID, name, c.ms, pubsubsec.PolicyURIAes128CTR, uint32(1), uint32(0)).StatusCode)
+		cfg, ok = ks.SecurityGroup(name)
+		require.True(t, ok)
+		require.Equal(t, c.want, cfg.KeyLifetime, "%v", c.ms)
+		// The same request again finds the group with the revised values.
+		require.Equal(t, ua.StatusGoodDataIgnored, call(t, alice, groupsID, addGroupID, name, c.ms, pubsubsec.PolicyURIAes128CTR, uint32(1), uint32(0)).StatusCode)
+	}
+	// SupportedSecurityPolicyUris of the root folder: "The default
+	// SecurityPolicyUri is the first array element" (§8.5.1).
+	policies := ua.NewNumericNodeID(0, id.PublishSubscribeSecurityGroupsSupportedSecurityPolicyURIs)
+	pv, err := alice.Node(policies).Value(ctx)
+	require.NoError(t, err)
+	require.Equal(t, []string{pubsubsec.PolicyURIAes256CTR, pubsubsec.PolicyURIAes128CTR}, pv.Value())
+	ps, err := alice.Node(groupsID).ReferencedNodes(ctx, id.HasProperty, ua.BrowseDirectionForward, ua.NodeClassVariable, false)
+	require.NoError(t, err)
+	require.Len(t, ps, 1)
+	require.Equal(t, policies, ps[0].ID)
 	// "If 0 is passed in, the SKS sets the default KeyLifetime", and for a null
 	// or empty String the default SecurityPolicyUri.
 	for name, uri := range map[string]any{"default empty": "", "default null": nil} {

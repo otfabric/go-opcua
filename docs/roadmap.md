@@ -397,8 +397,9 @@ of the SKS itself is done (OPC 10000-14 §8.6, §8.7): `security.KeyPusher`,
 and the check of the target that the caller is the SKS of its
 SecurityKeyServices (§9.1.3.3). Not done: PubSubKeyPushTargets of a
 PubSubConfiguration file (§8.6.2, CloseAndUpdate); push targets that survive
-a restart; the Force key reset bit of a Publisher (§7.2.4.4.2);
-SupportedSecurityPolicyUris (§8.5.1); no ledger row. The
+a restart; the Force key reset bit of a Publisher (§7.2.4.4.2); no ledger
+row. SupportedSecurityPolicyUris (§8.5.1) and the limits and defaults of
+AddSecurityGroup (§8.5.2) are done. The
 AutomationComponentLog and the ConnectionManagerLog (Part 81 §6.2.2, §6.7.2;
 OPC 10000-26 §5): `fxserver.ConnectionOptions.Log` and
 `fxserver.ConnectionManagerOptions.Log` add the LogObjects with GetRecords,

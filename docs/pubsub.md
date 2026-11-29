@@ -587,17 +587,21 @@ one GetSecurityKeys result (65535): the Method AddSecurityGroup adjusts a
 `MaxPastKeyCount` + `MaxFutureKeyCount` above 65534 to the limit ("If the
 requested value exceeds the limits defined by the SKS, the value is
 adjusted", §8.5.2), and `KeyService.AddSecurityGroup` refuses it. A KeyLifetime
-of 0 is 1 hour and a null or empty SecurityPolicyUri that of
-PubSub-Aes256-CTR, the defaults of the SKS; another SecurityPolicyUri the SKS
-does not support is `Bad_InvalidArgument`.
+below 100 ms is adjusted to that (negative ones too) and one above 292 years to
+that; NaN is `Bad_InvalidArgument`. A KeyLifetime of 0 is 1 hour, a
+MaxFutureKeyCount of 0 is 2 (with the current key, the keys of the smallest
+push) and a null or empty SecurityPolicyUri that of PubSub-Aes256-CTR, the
+defaults of the SKS; another SecurityPolicyUri the SKS does not support is
+`Bad_InvalidArgument`. Those it supports are the SupportedSecurityPolicyUris of
+PublishSubscribe.SecurityGroups, the default first (§8.5.1). The
+`SecurityGroupConfig` of the Go API has no defaults: a MaxFutureKeyCount of 0
+is no future keys.
 An `AddSecurityGroup` of a SecurityGroup the SKS has with the same
 parameters (SecurityPolicyUri, KeyLifetime, MaxFutureKeyCount,
 MaxPastKeyCount, folder) returns its SecurityGroupId and NodeId with
 `Good_DataIgnored`; with other parameters it is `Bad_NodeIdExists` (Part 14
 §8.5.2). GetSecurityGroup of an unknown SecurityGroupId is `Bad_NoMatch`
-(§8.3.3). Deviations (§8.5.2): a MaxFutureKeyCount of 0 is 0 and not the
-default of the SKS, and a KeyLifetime outside the range of the SKS is refused
-and not adjusted.
+(§8.3.3).
 
 SecurityGroups are in SecurityGroupFolders (`SecurityGroupFolder` of the
 `SecurityGroupConfig`, or AddSecurityGroupFolder), which their parent folder

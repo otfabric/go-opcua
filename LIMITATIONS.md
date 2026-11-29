@@ -123,8 +123,7 @@ behaviour you may notice, and the deviations of peers are in
   before it (§7.2.4.4.2), and a Subscriber that receives that bit does not
   fetch keys because of it, only for an unknown token. A SecurityGroup of a
   restored configuration is gated after it until the next key change. The
-  SKS has no SupportedSecurityPolicyUris (§8.5.1) and no RolePermissions of
-  a SecurityGroup (its Authorizer decides).
+  SKS has no RolePermissions of a SecurityGroup (its Authorizer decides).
 - The PubSub configuration of a server (`server.WithPubSub`, the configuration
   Methods and the PubSubConfiguration file) lives in memory unless
   `server.WithPubSubStore` persists it (Part 14 §9.1.2, `server/pubsubstore`,

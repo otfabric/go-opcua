@@ -113,8 +113,11 @@ type SecurityKeyService struct {
 // when the last SecurityGroup in it is removed.
 //
 // AddSecurityGroup adjusts a MaxPastKeyCount + MaxFutureKeyCount above 65534
-// (see pubsubsec.SecurityGroupConfig) to the limit, and takes a KeyLifetime of 0
-// as 1 hour and a null or empty SecurityPolicyUri as that of PubSub-Aes256-CTR.
+// (see pubsubsec.SecurityGroupConfig) and a KeyLifetime below 100 ms or above
+// 292 years to the limit, and takes a KeyLifetime of 0 as 1 hour, a
+// MaxFutureKeyCount of 0 as 2 and a null or empty SecurityPolicyUri as that of
+// PubSub-Aes256-CTR, the first of the SupportedSecurityPolicyUris of
+// PublishSubscribe.SecurityGroups (§8.5.1).
 //
 // GetSecurityKeys and GetSecurityGroup only run over a SignAndEncrypt secure
 // channel, the other methods, which carry no keys, over a Sign channel too
@@ -160,6 +163,11 @@ func (s *Server) EnableSecurityKeyService(ks *pubsubsec.KeyService, opts ...SKSO
 	h.method(root, id.PublishSubscribeSecurityGroupsAddSecurityGroup, h.addSecurityGroup)
 	h.method(root, id.PublishSubscribeSecurityGroupsRemoveSecurityGroup, h.removeSecurityGroup)
 	h.addFolderMethods(root)
+	// "The Property shall be provided at the root SecurityGroupFolder. The
+	// default SecurityPolicyUri is the first array element" (§8.5.1).
+	policies := DataValueFromValue([]string{pubsubsec.PolicyURIAes256CTR, pubsubsec.PolicyURIAes128CTR})
+	h.addTo(s.ns0(), root, ua.NewNumericNodeID(0, id.PublishSubscribeSecurityGroupsSupportedSecurityPolicyURIs),
+		"SupportedSecurityPolicyUris", id.String, 1, func() *ua.DataValue { return policies })
 
 	h.cancel = ks.OnChange(func(ev pubsubsec.GroupEvent) {
 		if ev.Added {
@@ -436,6 +444,17 @@ const (
 	// defaultKeyLifetime is the KeyLifetime of a SecurityGroup: "If 0 is
 	// passed in, the SKS sets the default KeyLifetime" (Part 14 §8.5.2).
 	defaultKeyLifetime = time.Hour
+	// minKeyLifetime and maxKeyLifetime are the limits of a KeyLifetime: "If
+	// the requested value exceeds the limits defined by the SKS, the value is
+	// adjusted by the SKS" (Part 14 §8.5.2). The least one is the least time
+	// between two pushes of a SecurityGroup (pubsubsec.KeyPusher).
+	minKeyLifetime = 100 * time.Millisecond
+	maxKeyLifetime = math.MaxInt64 / time.Millisecond * time.Millisecond
+	// defaultFutureKeys is the MaxFutureKeyCount of a SecurityGroup: "If 0 is
+	// passed in, the SKS sets the default MaxFutureKeyCount" (§8.5.2). With
+	// the current key they are the keys of the smallest push
+	// (pubsubsec.MinRequestedKeyCount).
+	defaultFutureKeys = pubsubsec.MinRequestedKeyCount - 1
 	// maxSecurityGroupKeys is the most past and future keys a SecurityGroup
 	// has beside the current one (pubsubsec.KeyService.AddSecurityGroup).
 	maxSecurityGroupKeys = 0xfffe
@@ -462,15 +481,11 @@ func (h *SecurityKeyService) addSecurityGroup(ctx context.Context, folder, _ *ua
 	if uri == "" {
 		uri = pubsubsec.PolicyURIAes256CTR
 	}
-	d, ok := msDuration(in.KeyLifetime)
-	if in.KeyLifetime == 0 {
-		d = defaultKeyLifetime
-	}
 	var bad []string
 	if name == "" || len(name) > pubsubsec.MaxSecurityGroupIDLength {
 		bad = append(bad, "SecurityGroupName")
 	}
-	if !ok || d == 0 {
+	if math.IsNaN(in.KeyLifetime) {
 		bad = append(bad, "KeyLifetime")
 	}
 	if _, err := pubsubsec.PolicyByURI(uri); err != nil {
@@ -479,13 +494,14 @@ func (h *SecurityKeyService) addSecurityGroup(ctx context.Context, folder, _ *ua
 	if bad != nil {
 		return nil, methodargs.OutOfRange(ctx, ua.StatusBadInvalidArgument, uamethod.SecurityGroupFolderTypeAddSecurityGroup, bad...)
 	}
-	// "If the requested value exceeds the limits defined by the SKS, the value
-	// is adjusted by the SKS."
 	maxFuture := min(in.MaxFutureKeyCount, maxSecurityGroupKeys)
+	if maxFuture == 0 {
+		maxFuture = defaultFutureKeys
+	}
 	cfg := pubsubsec.SecurityGroupConfig{
 		SecurityGroupID:     name,
 		SecurityPolicyURI:   uri,
-		KeyLifetime:         d,
+		KeyLifetime:         revisedKeyLifetime(in.KeyLifetime),
 		MaxFutureKeyCount:   maxFuture,
 		MaxPastKeyCount:     min(in.MaxPastKeyCount, maxSecurityGroupKeys-maxFuture),
 		SecurityGroupFolder: path,
@@ -507,6 +523,21 @@ func (h *SecurityKeyService) addSecurityGroup(ctx context.Context, folder, _ *ua
 	}
 	out := uamethod.SecurityGroupFolderTypeAddSecurityGroupOutput{SecurityGroupID: name, SecurityGroupNodeID: nid}
 	return out.Pack(), status
+}
+
+// revisedKeyLifetime is the KeyLifetime of a SecurityGroup for which
+// AddSecurityGroup asked for one of ms milliseconds.
+func revisedKeyLifetime(ms float64) time.Duration {
+	if ms == 0 {
+		return defaultKeyLifetime
+	}
+	if ms < durationMS(minKeyLifetime) {
+		return minKeyLifetime
+	}
+	if ms >= durationMS(maxKeyLifetime) {
+		return maxKeyLifetime
+	}
+	return time.Duration(ms * float64(time.Millisecond))
 }
 
 // sameSecurityGroup reports whether a and b have the parameters of
@@ -680,17 +711,22 @@ func (h *SecurityKeyService) addGroupNode(cfg pubsubsec.SecurityGroupConfig) {
 // addProperty adds a read-only scalar Property to the Object n, whose
 // NodeId has the identifier base.
 func (h *SecurityKeyService) addProperty(n *Node, base, name string, dataType uint32, value func() *ua.DataValue) *Node {
-	pn := NewNode(ua.NewStringNodeID(h.ns.ID(), base+"/"+name), Attributes{
+	return h.addTo(h.ns, n, ua.NewStringNodeID(h.ns.ID(), base+"/"+name), name, dataType, -1, value)
+}
+
+// addTo adds a read-only Property with the NodeId nid in ns to the Object n.
+func (h *SecurityKeyService) addTo(ns interface{ AddNode(*Node) *Node }, n *Node, nid *ua.NodeID, name string, dataType uint32, rank int32, value func() *ua.DataValue) *Node {
+	pn := NewNode(nid, Attributes{
 		ua.AttributeIDNodeClass:       DataValueFromValue(uint32(ua.NodeClassVariable)),
 		ua.AttributeIDBrowseName:      DataValueFromValue(&ua.QualifiedName{NamespaceIndex: 0, Name: name}),
 		ua.AttributeIDDisplayName:     DataValueFromValue(attrs.DisplayName(name, "")),
 		ua.AttributeIDDescription:     DataValueFromValue(&ua.LocalizedText{}),
 		ua.AttributeIDDataType:        DataValueFromValue(ua.NewNumericExpandedNodeID(0, dataType)),
-		ua.AttributeIDValueRank:       DataValueFromValue(int32(-1)),
+		ua.AttributeIDValueRank:       DataValueFromValue(rank),
 		ua.AttributeIDAccessLevel:     DataValueFromValue(byte(ua.AccessLevelTypeCurrentRead)),
 		ua.AttributeIDUserAccessLevel: DataValueFromValue(byte(ua.AccessLevelTypeCurrentRead)),
 	}, nil, value)
-	h.ns.AddNode(pn)
+	ns.AddNode(pn)
 	h.addTypeDefinition(pn, id.PropertyType)
 	linkChild(n, pn, id.HasProperty)
 	return pn
