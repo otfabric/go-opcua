@@ -66,6 +66,18 @@ func (s *SessionService) CreateSession(ctx context.Context, sc *uasc.SecureChann
 		}
 	}
 
+	// "If the SecurityMode is not None, the Server shall verify that this
+	// ApplicationInstanceCertificate is the same as the one it used to create
+	// the SecureChannel" (Part 4 §5.7.2.2). The channels of opc.https and
+	// opcua+uajson are not created with one: "The Client and Server
+	// SecureChannel Certificates may be different from the Client and Server
+	// Certificate when using transports such as HTTPS" (§6.1.8), so a TLS
+	// certificate is not compared.
+	if !s.sentChannelCertificate(sc, req.ClientCertificate) {
+		s.srv.cfg.logger.Warn("CreateSession rejected: the client certificate is not the one of the secure channel")
+		return nil, ua.StatusBadSecurityChecksFailed
+	}
+
 	// New session. The server keeps a bounded number of sessions; closed
 	// and timed-out ones have left the broker and do not count
 	// (Part 4 §5.7.2: Bad_TooManySessions). A full server closes the
@@ -1034,14 +1046,37 @@ func (s *Server) tokenOffered(sc *uasc.SecureChannel, tt ua.UserTokenType) bool 
 }
 
 // sameChannelSecurity reports whether channel b is secured like channel a:
-// same security policy and mode, opened with the same client certificate.
+// same security policy and mode, opened with the same client certificate (Part
+// 4 §5.7.3.1).
 func sameChannelSecurity(a, b *uasc.SecureChannel) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
 	return a.SecurityPolicyURI() == b.SecurityPolicyURI() &&
 		a.SecurityMode() == b.SecurityMode() &&
-		bytes.Equal(a.RemoteCertificate(), b.RemoteCertificate())
+		sameCertificate(a.RemoteCertificate(), b.RemoteCertificate())
+}
+
+// sameCertificate reports whether a and b are the same certificate. Either may
+// be followed by its issuers (Part 6 §6.7.2), and need not be in the other.
+func sameCertificate(a, b []byte) bool {
+	if bytes.Equal(a, b) {
+		return true
+	}
+	x, err := uapolicy.LeafCertificate(a)
+	if err != nil {
+		return false
+	}
+	y, err := uapolicy.LeafCertificate(b)
+	return err == nil && x.Equal(y)
+}
+
+// sentChannelCertificate reports whether cert, the clientCertificate of a
+// CreateSession request, is the certificate the client opened sc with, or
+// need not be.
+func (s *SessionService) sentChannelCertificate(sc *uasc.SecureChannel, cert []byte) bool {
+	return sc == nil || sc.SecurityMode() == ua.MessageSecurityModeNone || s.srv.isVirtualChannel(sc) ||
+		sameCertificate(cert, sc.RemoteCertificate())
 }
 
 // sameIdentity reports whether the user identity tokens a and b, of the

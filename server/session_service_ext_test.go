@@ -138,6 +138,7 @@ func TestSessionService_CreateSession_ClientCertRejected(t *testing.T) {
 	sc := uasc.NewCryptoChannel(&uasc.Config{
 		SecurityMode:      ua.MessageSecurityModeSignAndEncrypt,
 		SecurityPolicyURI: ua.SecurityPolicyURIBasic256Sha256,
+		RemoteCertificate: cert,
 	})
 	_, err := svc.CreateSession(context.Background(), sc, req, 1)
 	require.Equal(t, ua.StatusBadSecurityChecksFailed, err, "Bad_CertificateUntrusted is for the audit (Part 4 §6.1.3 Table 100)")

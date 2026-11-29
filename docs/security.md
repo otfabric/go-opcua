@@ -1566,7 +1566,14 @@ Before a secure channel is open, and on a channel without security, a peer is no
 A session belongs to the SecureChannel it was created on and, after that, to
 the channel of its last successful ActivateSession (Part 4 §5.7.3). The server
 serves the requests of a session only on that channel; on any other channel
-they fail with `Bad_SecureChannelIdInvalid`, CloseSession included. The first
+they fail with `Bad_SecureChannelIdInvalid`, CloseSession included. The client
+certificate of CreateSession has to be the one the client opened the channel with,
+issuers aside (`Bad_SecurityChecksFailed`; Part 4 §5.7.2.2: "the Server shall verify
+that this ApplicationInstanceCertificate is the same as the one it used to create the
+SecureChannel"), on opc.tcp and opc.wss. With SecurityPolicy None it is ignored. On
+opc.https the channel has no application certificate, and the TLS certificate may be
+another one (§6.1.8): there the certificate of CreateSession is validated, and the
+ClientSignature of ActivateSession proves its key. The first
 ActivateSession has to come over the channel of CreateSession. A client that
 lost its channel moves the session to a new one with ActivateSession, which
 the server accepts when the new channel has the same security policy and mode,

@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"math/big"
+	"slices"
 	"testing"
 	"time"
 
@@ -123,6 +124,7 @@ func TestCreateSession_CertificateAudit(t *testing.T) {
 	sc := uasc.NewCryptoChannel(&uasc.Config{
 		SecurityMode:      ua.MessageSecurityModeSignAndEncrypt,
 		SecurityPolicyURI: ua.SecurityPolicyURIBasic256Sha256,
+		RemoteCertificate: p.IssuedCert,
 	})
 	resp := srv.serve(context.Background(), sc, 1, &ua.CreateSessionRequest{
 		RequestHeader:           auditHeader(nil),
@@ -283,4 +285,57 @@ func TestSetGroupTrustList(t *testing.T) {
 	s = newPushServer(t, PushManagement{TrustList: caList(p, false), Store: failingStore{}})
 	require.Equal(t, ua.StatusBadInternalError, s.SetClientTrustList(caList(p, true)))
 	require.Equal(t, ua.StatusBadCertificateRevocationUnknown, s.push.validateClient(p.IssuedCert), "the list stays")
+}
+
+// TestCreateSession_ChannelCertificate: "If the SecurityMode is not None, the
+// Server shall verify that this ApplicationInstanceCertificate is the same as
+// the one it used to create the SecureChannel" (Part 4 §5.7.2.2).
+func TestCreateSession_ChannelCertificate(t *testing.T) {
+	p := pushPKI(t)
+	srv := newTestServer()
+	svc := &SessionService{srv: srv}
+	channel := func(mode ua.MessageSecurityMode, cert []byte) *uasc.SecureChannel {
+		if mode == ua.MessageSecurityModeNone {
+			return uasc.NewCryptoChannel(&uasc.Config{SecurityPolicyURI: ua.SecurityPolicyURINone, SecurityMode: mode})
+		}
+		return uasc.NewCryptoChannel(&uasc.Config{SecurityPolicyURI: ua.SecurityPolicyURIBasic256Sha256, SecurityMode: mode,
+			Certificate: p.ServerCert, LocalPrivateKey: p.ServerKey, RemoteCertificate: cert})
+	}
+	sign, encrypt := ua.MessageSecurityModeSign, ua.MessageSecurityModeSignAndEncrypt
+	https := channel(sign, nil)
+	srv.hs = &httpsServer{vc: &virtualChannels{channels: map[string]*virtualChannel{"": {sc: https}}}}
+	chain := slices.Concat(p.IssuedCert, p.CACert)
+	for name, tc := range map[string]struct {
+		sc   *uasc.SecureChannel
+		cert []byte
+		want ua.StatusCode
+	}{
+		"same, Sign":            {channel(sign, p.IssuedCert), p.IssuedCert, ua.StatusOK},
+		"same, SignAndEncrypt":  {channel(encrypt, p.IssuedCert), p.IssuedCert, ua.StatusOK},
+		"without the issuers":   {channel(sign, chain), p.IssuedCert, ua.StatusOK},
+		"with the issuers":      {channel(sign, p.IssuedCert), chain, ua.StatusOK},
+		"other, Sign":           {channel(sign, p.ClientCert), p.IssuedCert, ua.StatusBadSecurityChecksFailed},
+		"other, SignAndEncrypt": {channel(encrypt, p.IssuedCert), p.ClientCert, ua.StatusBadSecurityChecksFailed},
+		"none":                  {channel(sign, p.IssuedCert), nil, ua.StatusBadCertificateURIInvalid},
+		"channel without":       {channel(sign, nil), p.IssuedCert, ua.StatusBadSecurityChecksFailed},
+		"policy None":           {channel(ua.MessageSecurityModeNone, nil), p.IssuedCert, ua.StatusOK},
+		"https":                 {https, p.IssuedCert, ua.StatusOK},
+	} {
+		n := srv.sb.count()
+		_, err := svc.CreateSession(context.Background(), tc.sc, &ua.CreateSessionRequest{
+			RequestHeader:           reqHeader(),
+			EndpointURL:             "opc.tcp://localhost:4840",
+			RequestedSessionTimeout: 60000,
+			ClientCertificate:       tc.cert,
+			ClientDescription:       &ua.ApplicationDescription{ApplicationURI: testpki.ClientAppURI},
+			ClientNonce:             make([]byte, 32),
+		}, 1)
+		if tc.want == ua.StatusOK {
+			require.NoError(t, err, name)
+			n++
+		} else {
+			require.ErrorIs(t, err, tc.want, name)
+		}
+		require.Equal(t, n, srv.sb.count(), name)
+	}
 }
