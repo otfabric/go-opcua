@@ -4,15 +4,13 @@ package server
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"slices"
 	"sync"
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/methodargs"
 	"github.com/otfabric/go-opcua/ua"
-	"github.com/otfabric/go-opcua/uamethod"
 	"github.com/otfabric/go-opcua/uasc"
 )
 
@@ -121,8 +119,8 @@ func (s *MethodService) callMethod(ctx context.Context, m *ua.CallMethodRequest)
 		return result
 	}
 
-	ar := &argumentResults{n: len(m.InputArguments)}
-	outputs, status := h(context.WithValue(ctx, argumentResultsKey{}, ar), m.ObjectID, m.MethodID, m.InputArguments)
+	ar := &methodargs.Results{N: len(m.InputArguments)}
+	outputs, status := h(methodargs.With(ctx, ar), m.ObjectID, m.MethodID, m.InputArguments)
 	// "The list shall be empty if the statusCode Severity is Bad" (OPC
 	// 10000-4 §5.12.2.2, outputArguments). The inputArgumentResults are
 	// those the handler gave with InvalidArguments, else empty: the list
@@ -133,8 +131,8 @@ func (s *MethodService) callMethod(ctx context.Context, m *ua.CallMethodRequest)
 		outputs = nil
 	}
 	inputResults := []ua.StatusCode{}
-	if status == ua.StatusBadInvalidArgument && ar.results != nil {
-		inputResults = ar.results
+	if status == ua.StatusBadInvalidArgument && ar.Codes != nil {
+		inputResults = ar.Codes
 	}
 	return &ua.CallMethodResult{
 		StatusCode:                   status,
@@ -142,16 +140,6 @@ func (s *MethodService) callMethod(ctx context.Context, m *ua.CallMethodRequest)
 		InputArgumentDiagnosticInfos: []*ua.DiagnosticInfo{},
 		OutputArguments:              outputs,
 	}
-}
-
-// argumentResultsKey is the context key of the argumentResults of a call.
-type argumentResultsKey struct{}
-
-// argumentResults are the inputArgumentResults a MethodHandler gives with
-// InvalidArguments for its n input arguments.
-type argumentResults struct {
-	n       int
-	results []ua.StatusCode
 }
 
 // InvalidArguments is the result of a MethodHandler that refuses one or
@@ -170,10 +158,7 @@ type argumentResults struct {
 // and ValueRank against the InputArguments Property before the handler
 // runs, with the same results; a handler names what only it can check.
 func InvalidArguments(ctx context.Context, results []ua.StatusCode) ua.StatusCode {
-	if ar, ok := ctx.Value(argumentResultsKey{}).(*argumentResults); ok && len(results) == ar.n {
-		ar.results = slices.Clone(results)
-	}
-	return ua.StatusBadInvalidArgument
+	return methodargs.Refuse(ctx, results)
 }
 
 // ArgumentStatus is the result of a MethodHandler for an error of the
@@ -186,14 +171,7 @@ func InvalidArguments(ctx context.Context, results []ua.StatusCode) ua.StatusCod
 // refuses, so one argument is named; the Call service has named every one
 // of the wrong built-in type or ValueRank before the handler runs.
 func ArgumentStatus(ctx context.Context, err error) ua.StatusCode {
-	var ae *uamethod.ArgumentError
-	ar, ok := ctx.Value(argumentResultsKey{}).(*argumentResults)
-	if !errors.As(err, &ae) || ae.Output || ae.Index < 0 || !ok || ae.Index >= ar.n {
-		return uamethod.StatusOf(err)
-	}
-	results := make([]ua.StatusCode, ar.n)
-	results[ae.Index] = ae.Status
-	return InvalidArguments(ctx, results)
+	return methodargs.Error(ctx, err)
 }
 
 // instanceMethod returns the call of the Method of the Object when the

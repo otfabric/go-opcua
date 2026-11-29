@@ -8,6 +8,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/methodargs"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uamethod"
 )
@@ -32,7 +33,7 @@ type DirectoryTypeFindApplicationsInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *DirectoryTypeFindApplicationsInput) Pack() []*ua.Variant {
-	return pack(DirectoryTypeFindApplications, false, x.ApplicationURI)
+	return methodargs.Pack(DirectoryTypeFindApplications, false, x.ApplicationURI)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -57,7 +58,7 @@ type DirectoryTypeFindApplicationsOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *DirectoryTypeFindApplicationsOutput) Pack() []*ua.Variant {
-	return pack(DirectoryTypeFindApplications, true, x.Applications)
+	return methodargs.Pack(DirectoryTypeFindApplications, true, x.Applications)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
@@ -116,7 +117,7 @@ type DirectoryTypeRegisterApplicationInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *DirectoryTypeRegisterApplicationInput) Pack() []*ua.Variant {
-	return pack(DirectoryTypeRegisterApplication, false, x.Application)
+	return methodargs.Pack(DirectoryTypeRegisterApplication, false, x.Application)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -139,7 +140,7 @@ type DirectoryTypeRegisterApplicationOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *DirectoryTypeRegisterApplicationOutput) Pack() []*ua.Variant {
-	return pack(DirectoryTypeRegisterApplication, true, x.ApplicationID)
+	return methodargs.Pack(DirectoryTypeRegisterApplication, true, x.ApplicationID)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
@@ -196,7 +197,7 @@ type DirectoryTypeUpdateApplicationInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *DirectoryTypeUpdateApplicationInput) Pack() []*ua.Variant {
-	return pack(DirectoryTypeUpdateApplication, false, x.Application)
+	return methodargs.Pack(DirectoryTypeUpdateApplication, false, x.Application)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -247,7 +248,7 @@ type DirectoryTypeUnregisterApplicationInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *DirectoryTypeUnregisterApplicationInput) Pack() []*ua.Variant {
-	return pack(DirectoryTypeUnregisterApplication, false, x.ApplicationID)
+	return methodargs.Pack(DirectoryTypeUnregisterApplication, false, x.ApplicationID)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -300,7 +301,7 @@ type DirectoryTypeGetApplicationInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *DirectoryTypeGetApplicationInput) Pack() []*ua.Variant {
-	return pack(DirectoryTypeGetApplication, false, x.ApplicationID)
+	return methodargs.Pack(DirectoryTypeGetApplication, false, x.ApplicationID)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -325,7 +326,7 @@ type DirectoryTypeGetApplicationOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *DirectoryTypeGetApplicationOutput) Pack() []*ua.Variant {
-	return pack(DirectoryTypeGetApplication, true, x.Application)
+	return methodargs.Pack(DirectoryTypeGetApplication, true, x.Application)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
@@ -408,7 +409,7 @@ type DirectoryTypeQueryApplicationsInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *DirectoryTypeQueryApplicationsInput) Pack() []*ua.Variant {
-	return pack(DirectoryTypeQueryApplications, false, x.StartingRecordID, x.MaxRecordsToReturn, x.ApplicationName, x.ApplicationURI, x.ApplicationType, x.ProductURI, x.Capabilities)
+	return methodargs.Pack(DirectoryTypeQueryApplications, false, x.StartingRecordID, x.MaxRecordsToReturn, x.ApplicationName, x.ApplicationURI, x.ApplicationType, x.ProductURI, x.Capabilities)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -437,7 +438,7 @@ type DirectoryTypeQueryApplicationsOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *DirectoryTypeQueryApplicationsOutput) Pack() []*ua.Variant {
-	return pack(DirectoryTypeQueryApplications, true, x.LastCounterResetTime, x.NextRecordID, x.Applications)
+	return methodargs.Pack(DirectoryTypeQueryApplications, true, x.LastCounterResetTime, x.NextRecordID, x.Applications)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
@@ -515,7 +516,7 @@ type DirectoryTypeQueryServersInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *DirectoryTypeQueryServersInput) Pack() []*ua.Variant {
-	return pack(DirectoryTypeQueryServers, false, x.StartingRecordID, x.MaxRecordsToReturn, x.ApplicationName, x.ApplicationURI, x.ProductURI, x.ServerCapabilities)
+	return methodargs.Pack(DirectoryTypeQueryServers, false, x.StartingRecordID, x.MaxRecordsToReturn, x.ApplicationName, x.ApplicationURI, x.ProductURI, x.ServerCapabilities)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -541,7 +542,7 @@ type DirectoryTypeQueryServersOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *DirectoryTypeQueryServersOutput) Pack() []*ua.Variant {
-	return pack(DirectoryTypeQueryServers, true, x.LastCounterResetTime, x.Servers)
+	return methodargs.Pack(DirectoryTypeQueryServers, true, x.LastCounterResetTime, x.Servers)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
@@ -610,7 +611,7 @@ type CertificateDirectoryTypeStartSigningRequestInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *CertificateDirectoryTypeStartSigningRequestInput) Pack() []*ua.Variant {
-	return pack(CertificateDirectoryTypeStartSigningRequest, false, x.ApplicationID, x.CertificateGroupID, x.CertificateTypeID, x.CertificateRequest)
+	return methodargs.Pack(CertificateDirectoryTypeStartSigningRequest, false, x.ApplicationID, x.CertificateGroupID, x.CertificateTypeID, x.CertificateRequest)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -633,7 +634,7 @@ type CertificateDirectoryTypeStartSigningRequestOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *CertificateDirectoryTypeStartSigningRequestOutput) Pack() []*ua.Variant {
-	return pack(CertificateDirectoryTypeStartSigningRequest, true, x.RequestID)
+	return methodargs.Pack(CertificateDirectoryTypeStartSigningRequest, true, x.RequestID)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
@@ -714,7 +715,7 @@ type CertificateDirectoryTypeStartNewKeyPairRequestInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *CertificateDirectoryTypeStartNewKeyPairRequestInput) Pack() []*ua.Variant {
-	return pack(CertificateDirectoryTypeStartNewKeyPairRequest, false, x.ApplicationID, x.CertificateGroupID, x.CertificateTypeID, x.SubjectName, x.DomainNames, x.PrivateKeyFormat, x.PrivateKeyPassword)
+	return methodargs.Pack(CertificateDirectoryTypeStartNewKeyPairRequest, false, x.ApplicationID, x.CertificateGroupID, x.CertificateTypeID, x.SubjectName, x.DomainNames, x.PrivateKeyFormat, x.PrivateKeyPassword)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -737,7 +738,7 @@ type CertificateDirectoryTypeStartNewKeyPairRequestOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *CertificateDirectoryTypeStartNewKeyPairRequestOutput) Pack() []*ua.Variant {
-	return pack(CertificateDirectoryTypeStartNewKeyPairRequest, true, x.RequestID)
+	return methodargs.Pack(CertificateDirectoryTypeStartNewKeyPairRequest, true, x.RequestID)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
@@ -800,7 +801,7 @@ type CertificateDirectoryTypeFinishRequestInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *CertificateDirectoryTypeFinishRequestInput) Pack() []*ua.Variant {
-	return pack(CertificateDirectoryTypeFinishRequest, false, x.ApplicationID, x.RequestID)
+	return methodargs.Pack(CertificateDirectoryTypeFinishRequest, false, x.ApplicationID, x.RequestID)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -829,7 +830,7 @@ type CertificateDirectoryTypeFinishRequestOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *CertificateDirectoryTypeFinishRequestOutput) Pack() []*ua.Variant {
-	return pack(CertificateDirectoryTypeFinishRequest, true, x.Certificate, x.PrivateKey, x.IssuerCertificates)
+	return methodargs.Pack(CertificateDirectoryTypeFinishRequest, true, x.Certificate, x.PrivateKey, x.IssuerCertificates)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
@@ -888,7 +889,7 @@ type CertificateDirectoryTypeRevokeCertificateInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *CertificateDirectoryTypeRevokeCertificateInput) Pack() []*ua.Variant {
-	return pack(CertificateDirectoryTypeRevokeCertificate, false, x.ApplicationID, x.Certificate)
+	return methodargs.Pack(CertificateDirectoryTypeRevokeCertificate, false, x.ApplicationID, x.Certificate)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -941,7 +942,7 @@ type CertificateDirectoryTypeGetCertificateGroupsInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *CertificateDirectoryTypeGetCertificateGroupsInput) Pack() []*ua.Variant {
-	return pack(CertificateDirectoryTypeGetCertificateGroups, false, x.ApplicationID)
+	return methodargs.Pack(CertificateDirectoryTypeGetCertificateGroups, false, x.ApplicationID)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -964,7 +965,7 @@ type CertificateDirectoryTypeGetCertificateGroupsOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *CertificateDirectoryTypeGetCertificateGroupsOutput) Pack() []*ua.Variant {
-	return pack(CertificateDirectoryTypeGetCertificateGroups, true, x.CertificateGroupIDs)
+	return methodargs.Pack(CertificateDirectoryTypeGetCertificateGroups, true, x.CertificateGroupIDs)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
@@ -1026,7 +1027,7 @@ type CertificateDirectoryTypeGetCertificatesInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *CertificateDirectoryTypeGetCertificatesInput) Pack() []*ua.Variant {
-	return pack(CertificateDirectoryTypeGetCertificates, false, x.ApplicationID, x.CertificateGroupID)
+	return methodargs.Pack(CertificateDirectoryTypeGetCertificates, false, x.ApplicationID, x.CertificateGroupID)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -1052,7 +1053,7 @@ type CertificateDirectoryTypeGetCertificatesOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *CertificateDirectoryTypeGetCertificatesOutput) Pack() []*ua.Variant {
-	return pack(CertificateDirectoryTypeGetCertificates, true, x.CertificateTypeIDs, x.Certificates)
+	return methodargs.Pack(CertificateDirectoryTypeGetCertificates, true, x.CertificateTypeIDs, x.Certificates)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
@@ -1113,7 +1114,7 @@ type CertificateDirectoryTypeGetTrustListInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *CertificateDirectoryTypeGetTrustListInput) Pack() []*ua.Variant {
-	return pack(CertificateDirectoryTypeGetTrustList, false, x.ApplicationID, x.CertificateGroupID)
+	return methodargs.Pack(CertificateDirectoryTypeGetTrustList, false, x.ApplicationID, x.CertificateGroupID)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -1136,7 +1137,7 @@ type CertificateDirectoryTypeGetTrustListOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *CertificateDirectoryTypeGetTrustListOutput) Pack() []*ua.Variant {
-	return pack(CertificateDirectoryTypeGetTrustList, true, x.TrustListID)
+	return methodargs.Pack(CertificateDirectoryTypeGetTrustList, true, x.TrustListID)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
@@ -1201,7 +1202,7 @@ type CertificateDirectoryTypeGetCertificateStatusInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *CertificateDirectoryTypeGetCertificateStatusInput) Pack() []*ua.Variant {
-	return pack(CertificateDirectoryTypeGetCertificateStatus, false, x.ApplicationID, x.CertificateGroupID, x.CertificateTypeID)
+	return methodargs.Pack(CertificateDirectoryTypeGetCertificateStatus, false, x.ApplicationID, x.CertificateGroupID, x.CertificateTypeID)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -1224,7 +1225,7 @@ type CertificateDirectoryTypeGetCertificateStatusOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *CertificateDirectoryTypeGetCertificateStatusOutput) Pack() []*ua.Variant {
-	return pack(CertificateDirectoryTypeGetCertificateStatus, true, x.UpdateRequired)
+	return methodargs.Pack(CertificateDirectoryTypeGetCertificateStatus, true, x.UpdateRequired)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
@@ -1282,7 +1283,7 @@ type CertificateDirectoryTypeCheckRevocationStatusInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *CertificateDirectoryTypeCheckRevocationStatusInput) Pack() []*ua.Variant {
-	return pack(CertificateDirectoryTypeCheckRevocationStatus, false, x.Certificate)
+	return methodargs.Pack(CertificateDirectoryTypeCheckRevocationStatus, false, x.Certificate)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -1308,7 +1309,7 @@ type CertificateDirectoryTypeCheckRevocationStatusOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *CertificateDirectoryTypeCheckRevocationStatusOutput) Pack() []*ua.Variant {
-	return pack(CertificateDirectoryTypeCheckRevocationStatus, true, x.CertificateStatus, x.ValidityTime)
+	return methodargs.Pack(CertificateDirectoryTypeCheckRevocationStatus, true, x.CertificateStatus, x.ValidityTime)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a

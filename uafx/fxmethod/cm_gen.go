@@ -7,6 +7,7 @@ package fxmethod
 import (
 	"context"
 
+	"github.com/otfabric/go-opcua/internal/methodargs"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uamethod"
 )
@@ -38,7 +39,7 @@ type ConnectionManagerTypeEditConnectionConfigurationSetsInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *ConnectionManagerTypeEditConnectionConfigurationSetsInput) Pack() []*ua.Variant {
-	return pack(ConnectionManagerTypeEditConnectionConfigurationSets, false, x.Action, x.ConnectionConfigurationSets)
+	return methodargs.Pack(ConnectionManagerTypeEditConnectionConfigurationSets, false, x.Action, x.ConnectionConfigurationSets)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -61,7 +62,7 @@ type ConnectionManagerTypeEditConnectionConfigurationSetsOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *ConnectionManagerTypeEditConnectionConfigurationSetsOutput) Pack() []*ua.Variant {
-	return pack(ConnectionManagerTypeEditConnectionConfigurationSets, true, x.Results)
+	return methodargs.Pack(ConnectionManagerTypeEditConnectionConfigurationSets, true, x.Results)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
@@ -125,7 +126,7 @@ type ConnectionManagerTypeProcessConnectionConfigurationSetsInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *ConnectionManagerTypeProcessConnectionConfigurationSetsInput) Pack() []*ua.Variant {
-	return pack(ConnectionManagerTypeProcessConnectionConfigurationSets, false, x.Action, x.ConnectionConfigurationSets)
+	return methodargs.Pack(ConnectionManagerTypeProcessConnectionConfigurationSets, false, x.Action, x.ConnectionConfigurationSets)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -148,7 +149,7 @@ type ConnectionManagerTypeProcessConnectionConfigurationSetsOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *ConnectionManagerTypeProcessConnectionConfigurationSetsOutput) Pack() []*ua.Variant {
-	return pack(ConnectionManagerTypeProcessConnectionConfigurationSets, true, x.Results)
+	return methodargs.Pack(ConnectionManagerTypeProcessConnectionConfigurationSets, true, x.Results)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
@@ -218,7 +219,7 @@ type ConnectionManagerConfigurationTypeCloseAndUpdateInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *ConnectionManagerConfigurationTypeCloseAndUpdateInput) Pack() []*ua.Variant {
-	return pack(ConnectionManagerConfigurationTypeCloseAndUpdate, false, x.FileHandle, x.RequireCompleteUpdate, x.Operations)
+	return methodargs.Pack(ConnectionManagerConfigurationTypeCloseAndUpdate, false, x.FileHandle, x.RequireCompleteUpdate, x.Operations)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -247,7 +248,7 @@ type ConnectionManagerConfigurationTypeCloseAndUpdateOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *ConnectionManagerConfigurationTypeCloseAndUpdateOutput) Pack() []*ua.Variant {
-	return pack(ConnectionManagerConfigurationTypeCloseAndUpdate, true, x.ChangesApplied, x.OperationResults, x.ConfigurationObjects)
+	return methodargs.Pack(ConnectionManagerConfigurationTypeCloseAndUpdate, true, x.ChangesApplied, x.OperationResults, x.ConfigurationObjects)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a

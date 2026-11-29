@@ -7,6 +7,7 @@ package dimethod
 import (
 	"context"
 
+	"github.com/otfabric/go-opcua/internal/methodargs"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uamethod"
 )
@@ -31,7 +32,7 @@ type LockingServicesTypeInitLockInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *LockingServicesTypeInitLockInput) Pack() []*ua.Variant {
-	return pack(LockingServicesTypeInitLock, false, x.Context)
+	return methodargs.Pack(LockingServicesTypeInitLock, false, x.Context)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -54,7 +55,7 @@ type LockingServicesTypeInitLockOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *LockingServicesTypeInitLockOutput) Pack() []*ua.Variant {
-	return pack(LockingServicesTypeInitLock, true, x.InitLockStatus)
+	return methodargs.Pack(LockingServicesTypeInitLock, true, x.InitLockStatus)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
@@ -109,7 +110,7 @@ type LockingServicesTypeRenewLockOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *LockingServicesTypeRenewLockOutput) Pack() []*ua.Variant {
-	return pack(LockingServicesTypeRenewLock, true, x.RenewLockStatus)
+	return methodargs.Pack(LockingServicesTypeRenewLock, true, x.RenewLockStatus)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
@@ -161,7 +162,7 @@ type LockingServicesTypeExitLockOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *LockingServicesTypeExitLockOutput) Pack() []*ua.Variant {
-	return pack(LockingServicesTypeExitLock, true, x.ExitLockStatus)
+	return methodargs.Pack(LockingServicesTypeExitLock, true, x.ExitLockStatus)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
@@ -213,7 +214,7 @@ type LockingServicesTypeBreakLockOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *LockingServicesTypeBreakLockOutput) Pack() []*ua.Variant {
-	return pack(LockingServicesTypeBreakLock, true, x.BreakLockStatus)
+	return methodargs.Pack(LockingServicesTypeBreakLock, true, x.BreakLockStatus)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a

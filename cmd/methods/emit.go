@@ -43,6 +43,9 @@ func emit(f family, types []*objectType) ([]byte, error) {
 		e.p(`"time"`)
 	}
 	e.p("")
+	if f.Package != contractsPackage {
+		e.p(`"github.com/otfabric/go-opcua/internal/methodargs"`)
+	}
 	e.p(`"github.com/otfabric/go-opcua/ua"`)
 	if f.Package != contractsPackage {
 		e.p(`"github.com/otfabric/go-opcua/uamethod"`)
@@ -294,7 +297,7 @@ func wrap(s string, n int) string {
 
 // foreignMethod emits the contract of a Method of a family outside package
 // uamethod: a uamethod.NewMethod, and Input and Output types that pack and
-// unpack their fields with PackArguments (the pack of the package) and
+// unpack their fields with PackArguments (methodargs.Pack) and
 // UnpackArguments, which have the checks of the generated helpers of
 // package uamethod.
 func (e *emitter) foreignMethod(f family, t *objectType, m *method) {
@@ -337,7 +340,7 @@ func (e *emitter) foreignMethod(f family, t *objectType, m *method) {
 		e.p("")
 		e.comment("", fmt.Sprintf("Pack returns the %s in the order of their declaration.", x.prop))
 		e.p("func (x *%s) Pack() []*ua.Variant {", name)
-		e.p("return pack(%s, %v, %s)", desc, x.output, strings.Join(fields, ", "))
+		e.p("return methodargs.Pack(%s, %v, %s)", desc, x.output, strings.Join(fields, ", "))
 		e.p("}")
 		e.p("")
 		e.comment("", fmt.Sprintf(`Unpack sets x from the %s of a call. An error is a
