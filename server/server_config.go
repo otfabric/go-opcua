@@ -455,11 +455,6 @@ type ClientCertificateValidator func(certDER []byte) error
 // Passing an empty list configures a server that rejects all client certificates.
 func WithClientCertificateTrustList(caCertDER ...[]byte) Option {
 	return func(s *serverConfig) error {
-		for _, der := range caCertDER {
-			if _, err := uapolicy.ParseCertificate(der); err != nil {
-				return fmt.Errorf("WithClientCertificateTrustList: %w", err)
-			}
-		}
 		if sc := s.setClientTrust(&ua.TrustListDataType{TrustedCertificates: caCertDER}); sc != ua.StatusOK {
 			return fmt.Errorf("WithClientCertificateTrustList: %w", sc)
 		}
