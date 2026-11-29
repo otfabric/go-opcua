@@ -129,6 +129,11 @@ func TestWriterGroupAddressRetry(t *testing.T) {
 	bus.mu.Unlock()
 	p3 := newRuntime(t, cfg(), WithDataSource(ds), WithRetryInterval(time.Millisecond))
 	waitState(t, p3, wgID(t, p3), ua.PubSubStatePreOperational)
+	require.Eventually(t, func() bool {
+		bus.mu.Lock()
+		defer bus.mu.Unlock()
+		return bus.held[groupURL] == 1
+	}, 5*time.Second, time.Millisecond)
 	require.NoError(t, p3.Disable(wgID(t, p3)))
 	close(hold)
 	require.Eventually(t, func() bool {
