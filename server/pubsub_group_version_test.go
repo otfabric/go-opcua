@@ -127,6 +127,8 @@ func gvGroup(v uint32, ids ...uint16) *ua.WriterGroupDataType {
 	}
 	ms := g.MessageSettings.Value.(*ua.UADPWriterGroupMessageDataType)
 	ms.GroupVersion = v
+	// Undefined leaves the order open and is no layout (Part 14 §6.3.1.1.3).
+	ms.DataSetOrdering = ua.DataSetOrderingTypeAscendingWriterID
 	ms.NetworkMessageContentMask |= ua.UADPNetworkMessageContentMaskGroupHeader | ua.UADPNetworkMessageContentMaskGroupVersion
 	return g
 }
