@@ -147,10 +147,10 @@ func (m *pubsubModel) buildConfigFile() {
 }
 
 // content returns the file as a client reads it: the configuration of the
-// runtime, the top-level fields, and the SecurityGroups and push targets of
+// runtime, without a change that is in progress, the top-level fields, and the SecurityGroups and push targets of
 // the SKS, in a UABinaryFileDataType.
 func (f *configFile) content() ([]byte, error) {
-	cfg := f.m.rt.Configuration()
+	cfg := f.m.rt.StandingConfiguration()
 	var uris []string
 	for _, ns := range f.m.s.Namespaces() {
 		uris = append(uris, ns.Name())
@@ -407,6 +407,7 @@ func (f *configFile) applyLocked(ctx context.Context, file *ua.PubSubConfigurati
 		return nil, st
 	}
 
+	defer f.m.s.beginPubSubChange()()
 	old := f.m.rt.Configuration()
 	f.mu.Lock()
 	usedG, usedW := f.usedIDsLocked(old.Connections)
@@ -429,9 +430,7 @@ func (f *configFile) applyLocked(ctx context.Context, file *ua.PubSubConfigurati
 		ids := f.m.s.componentsByPath()
 		if err := reconcilePubSubRecord(f.m.rt, u.cfg, func(id pubsub.ComponentID) { created[id] = true }); err != nil {
 			f.m.s.cfg.logger.Warn("pubsub: CloseAndUpdate failed, restoring the configuration", "error", err)
-			if rerr := reconcilePubSub(f.m.rt, old); rerr != nil {
-				f.m.s.cfg.logger.Error("pubsub: restoring the configuration failed", "error", rerr)
-			}
+			f.m.s.undoPubSub("before the CloseAndUpdate", old)
 			return nil, statusOf(err)
 		}
 		moved = movesBetween(ids, f.m.s.componentsByPath(), u.removed)

@@ -371,6 +371,7 @@ func (p *PubSub) beginChange(undo bool) *Change {
 		}
 		if p.released == nil {
 			p.released = make(chan struct{})
+			p.standing = p.configuration()
 		}
 	}
 	p.changes++
@@ -417,7 +418,16 @@ func (c *Change) End(publish bool) {
 		}
 	}
 	close(p.released)
-	p.released = nil
+	p.released, p.standing = nil, nil
+}
+
+// Holds reports whether WriterGroups are held back, by this change or one
+// before it that ended without publishing.
+func (c *Change) Holds() bool {
+	p := c.p
+	p.lock()
+	defer p.unlock()
+	return slices.ContainsFunc(p.writerGroups(), func(g *writerGroup) bool { return g.held })
 }
 
 func (p *PubSub) writerGroups() []*writerGroup {
