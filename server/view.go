@@ -185,6 +185,16 @@ func (s *Server) viewOf(ctx context.Context, sc *uasc.SecureChannel, sess *sessi
 // viewVersion returns the ViewVersion Property of a View, "always greater than
 // 0" (Part 3 §5.4), and 0 for a View without one.
 func (s *Server) viewVersion(view *ua.NodeID) uint32 {
+	p := s.viewVersionProperty(view)
+	if p == nil {
+		return 0
+	}
+	return viewVersionOf(p)
+}
+
+// viewVersionProperty returns the ViewVersion Property of a View, nil for a View
+// without one.
+func (s *Server) viewVersionProperty(view *ua.NodeID) *Node {
 	for _, r := range s.references(view) {
 		if r == nil || !r.IsForward || r.ReferenceTypeID == nil || r.NodeID == nil || r.BrowseName == nil ||
 			!r.ReferenceTypeID.Equal(ua.NewNumericNodeID(0, id.HasProperty)) ||
@@ -192,11 +202,18 @@ func (s *Server) viewVersion(view *ua.NodeID) uint32 {
 			continue
 		}
 		if p := s.Node(r.NodeID.NodeID); p != nil {
-			if dv := p.Value(); dv != nil && dv.Value != nil {
-				v, _ := dv.Value.Value().(uint32)
-				return v
-			}
+			return p
 		}
 	}
-	return 0
+	return nil
+}
+
+// viewVersionOf returns the Value of the ViewVersion Property p.
+func viewVersionOf(p *Node) uint32 {
+	dv := p.Value()
+	if dv == nil || dv.Value == nil {
+		return 0
+	}
+	v, _ := dv.Value.Value().(uint32)
+	return v
 }

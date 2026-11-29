@@ -45,9 +45,10 @@ import (
 //     ModelChangeEvent (§9.32.2), but Part 5 §12.16 has no verb for it: the
 //     server reports it with a BaseModelChangeEvent, which "does not contain
 //     information about the changes" (Part 5 §6.4.31).
-//   - The events go to the Server Object, the notifier of the default View
-//     (Part 3 §9.32.3); the server has no other View. SourceNode is the
-//     Server Object and SourceName "Server" (Part 5 §6.4.31); Severity is 1.
+//   - The events in the context of the whole AddressSpace go to the Server
+//     Object, the notifier of the default View (Part 3 §9.32.3). SourceNode is
+//     the Server Object and SourceName "Server" (Part 5 §6.4.31); Severity is 1.
+//     view_events.go has those in the context of other Views.
 //   - ImportNodeSetXML reports nothing: the import is not a change of nodes
 //     that existed, and the nodes it brings carry the NodeVersion of the
 //     NodeSet.
@@ -81,11 +82,13 @@ type addressSpaceConfig struct {
 // Property of the nodes that have one and reports their changes in
 // GeneralModelChangeEvents, and whether it reports SemanticChangeEvents and
 // the SemanticsChanged bit of data change Notifications (Part 3 §9.32,
-// §9.33, §5.6.2). It is on by default. WithModelChangeEvents(false)
-// restores the behaviour of v1.42 and earlier: no NodeVersion changes, no
-// GeneralModelChangeEvent, no SemanticChangeEvent and no SemanticsChanged
-// bit. A server whose address space has no NodeVersion Property and no
-// Property with the SemanticChange bit behaves the same either way.
+// §9.33, §5.6.2), and updates the ViewVersion Property of the Views that have
+// one (§5.4). It is on by default. WithModelChangeEvents(false)
+// restores the behaviour of v1.42 and earlier: no NodeVersion or ViewVersion
+// changes, no GeneralModelChangeEvent, no SemanticChangeEvent and no
+// SemanticsChanged bit. A server whose address space has no NodeVersion or
+// ViewVersion Property and no Property with the SemanticChange bit behaves the
+// same either way.
 func WithModelChangeEvents(enabled bool) Option {
 	return func(s *serverConfig) error {
 		s.addrSpace.modelChangeOff = !enabled
@@ -238,7 +241,7 @@ func (mc *modelChanges) flush() {
 	if mc == nil || len(mc.nodes) == 0 {
 		return
 	}
-	var changes []*ua.ExtensionObject
+	var changes []*ua.ModelChangeStructureDataType
 	for _, n := range mc.nodes {
 		vid := n.nodeVersionID()
 		if vid == nil {
@@ -248,23 +251,32 @@ func (mc *modelChanges) flush() {
 		if verb&(ua.ModelChangeStructureVerbMaskNodeAdded|ua.ModelChangeStructureVerbMaskNodeDeleted) == 0 {
 			mc.s.bumpNodeVersion(vid)
 		}
-		changes = append(changes, ua.NewExtensionObject(&ua.ModelChangeStructureDataType{
+		changes = append(changes, &ua.ModelChangeStructureDataType{
 			Affected:     n.ID(),
 			AffectedType: affectedType(n),
 			Verb:         uint8(verb),
-		}))
+		})
 	}
+	if len(changes) > 0 {
+		list := make([]*ua.ExtensionObject, len(changes))
+		for i, c := range changes {
+			list[i] = ua.NewExtensionObject(c)
+		}
+		mc.s.emitEvent(ua.NewNumericNodeID(0, id.Server), modelChangeEvent(list, mc.base), false)
+	}
+	mc.reportToViews(changes)
 	mc.nodes, mc.verbs = nil, nil
-	if len(changes) == 0 {
-		return
+}
+
+// modelChangeEvent returns the ModelChangeEvent of changes, which a
+// BaseModelChangeEvent (base) does not have.
+func modelChangeEvent(changes []*ua.ExtensionObject, base bool) *BaseEvent {
+	if base {
+		return changeEvent(id.BaseModelChangeEventType, "The address space changed")
 	}
 	ev := changeEvent(id.GeneralModelChangeEventType, "The address space changed")
-	if mc.base {
-		ev = changeEvent(id.BaseModelChangeEventType, "The address space changed")
-	} else {
-		ev.Fields = map[string]*ua.Variant{"Changes": ua.MustVariant(changes)}
-	}
-	mc.s.emitEvent(ua.NewNumericNodeID(0, id.Server), ev, false)
+	ev.Fields = map[string]*ua.Variant{"Changes": ua.MustVariant(changes)}
+	return ev
 }
 
 // changeEvent returns a ModelChangeEvent or SemanticChangeEvent of the type
@@ -349,6 +361,7 @@ func (as *NodeNameSpace) AddNodeVersion(n *Node) *Node {
 		p.addRef(pt, ua.NewNumericNodeID(0, id.HasTypeDefinition), true)
 	}
 	n.addRef(p, ua.NewNumericNodeID(0, id.HasProperty), true)
+	as.srv.viewsChanged(n)
 	return p
 }
 
@@ -475,14 +488,20 @@ func (s *Server) semanticChange(p *Node) {
 	if owner == nil {
 		return
 	}
-	ev := changeEvent(id.SemanticChangeEventType, "The semantics of a node changed")
-	ev.Fields = map[string]*ua.Variant{"Changes": ua.MustVariant([]*ua.ExtensionObject{
-		ua.NewExtensionObject(&ua.SemanticChangeStructureDataType{Affected: owner.ID(), AffectedType: affectedType(owner)}),
-	})}
+	event := func() *BaseEvent {
+		ev := changeEvent(id.SemanticChangeEventType, "The semantics of a node changed")
+		ev.Fields = map[string]*ua.Variant{"Changes": ua.MustVariant([]*ua.ExtensionObject{
+			ua.NewExtensionObject(&ua.SemanticChangeStructureDataType{Affected: owner.ID(), AffectedType: affectedType(owner)}),
+		})}
+		return ev
+	}
 	if m := s.monitoredItems(); m != nil {
 		m.semanticsChanged(owner.ID())
 	}
-	s.emitEvent(ua.NewNumericNodeID(0, id.Server), ev, false)
+	s.emitEvent(ua.NewNumericNodeID(0, id.Server), event(), false)
+	for _, view := range s.viewsWith(func(c *viewContent) bool { return c.hasNode(owner.ID()) }) {
+		s.emitViewEvent(view, event())
+	}
 }
 
 // sourceChange reports a semantic change of the Property nid, and a change

@@ -166,6 +166,7 @@ func (s *Server) importNodeSet(nodes *nodeset.Set) error {
 	s.importDataTypeDefinitions(nodes)
 	// The defaults of the Models and their NamespaceMetadata Objects.
 	s.importModels(nodes.Models)
+	s.compareViews()
 	return nil
 }
 

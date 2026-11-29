@@ -373,7 +373,10 @@ func (s *Server) ReportEvent(ev *BaseEvent, notifiers ...*ua.NodeID) {
 // HasNotifier, directly or through others (Part 3 §7.17, §7.18), each once.
 // "It is permitted that, following the References, there may be more than one
 // path leading to another Node"; a loop, which is not, ends at the node it
-// returns to.
+// returns to. The Views that support Events and have one of these Objects that
+// is an EventNotifier follow: such a View "shall provide all Events that occur
+// in any Object used as EventNotifier that is part of the content of the View"
+// (§5.4).
 func (s *Server) notifierChain(notifiers []*ua.NodeID) []*ua.NodeID {
 	serverObj := ua.NewNumericNodeID(0, id.Server)
 	seen := map[string]bool{serverObj.String(): true}
@@ -393,6 +396,10 @@ func (s *Server) notifierChain(notifiers []*ua.NodeID) []*ua.NodeID {
 				add(p)
 			}
 		}
+	}
+	objects := slices.DeleteFunc(slices.Clone(out[1:]), func(n *ua.NodeID) bool { return s.isView(n) || !s.reportsEvents(n) })
+	for _, view := range s.viewsWith(func(c *viewContent) bool { return slices.ContainsFunc(objects, c.hasNode) }) {
+		add(view)
 	}
 	return out
 }

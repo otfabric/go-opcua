@@ -210,8 +210,7 @@ behaviour you may notice, and the deviations of peers are in
   connection and names no reaction to its value); see
   [docs/client-guide.md](docs/client-guide.md#session-keep-alive).
 - Model change events (`server`): only nodes with a NodeVersion Property are
-  reported (Part 3 §9.32.2), and the events go to the Server Object only, not
-  to the Views of an imported NodeSet. `ImportNodeSetXML` reports
+  reported (Part 3 §9.32.2). `ImportNodeSetXML` reports
   nothing. A change of a Property with the SemanticChange bit by a
   `SetValueFunc` or another data source is seen when the application
   announces it with `Server.ChangeNotification`; the server does not poll.
@@ -219,9 +218,17 @@ behaviour you may notice, and the deviations of peers are in
   References lead to from it; an application cannot narrow it. The server has the
   current version only: a Browse or Query of a View at a timestamp is
   Bad_ViewTimestampInvalid, one of another viewVersion than its ViewVersion
-  Property Bad_ViewVersionInvalid. The application provides and changes that
-  Property. A View provides the events that the application and the References
-  to it report there, not those of its content (Part 3 §5.4).
+  Property Bad_ViewVersionInvalid. The server updates that Property for the changes
+  it sees while it runs, not those of a `MapNamespace`, nor what changed since an
+  earlier run. A Node that enters or leaves a View because of a Reference of another
+  Node triggers no ModelChangeEvent (Part 3 §5.4 leaves it to the server).
+  `EmitBaseEvent` and `EmitEvent` report at one Node, not at the Views it is in.
+- Event filters (`server`): a select clause or operand with a path that no EventType
+  declares is accepted and null, not Bad_NodeIdUnknown (Part 4 Table 145), because
+  applications report events with fields of their own. An error in the WhereClause
+  does not refuse the item: the element is NULL. Strings are ordered by GreaterThan,
+  LessThan and Between, and a null typeDefinitionId in an operand is taken as
+  BaseEventType.
 - AddNodes (`server`): RolePermissions and AccessRestrictions are no
   NodeAttributes it takes: they are written with Write. Of the children of a type
   it adds those with the ModellingRule Mandatory only, at most 1000, and only in a

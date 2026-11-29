@@ -168,6 +168,8 @@ type Server struct {
 	ps pubsubState
 	// nsMeta: NamespaceMetadata Objects and namespace defaults.
 	nsMeta namespaceMeta
+	// viewTracker has the content of the Views (view_events.go).
+	viewTracker viewTracker
 
 	// diag holds the server diagnostics (diagnostics.go).
 	diag *serverDiagnostics
@@ -859,6 +861,7 @@ func (s *Server) Start(ctx context.Context) error {
 	// Register all service handlers
 	s.initHandlers()
 	s.startNamespaceMetadata()
+	s.startViews()
 
 	if s.url == "" {
 		s.url = defaultListenAddr

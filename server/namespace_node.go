@@ -143,6 +143,7 @@ func (as *NodeNameSpace) addNode(n *Node) *Node {
 
 	as.m[k] = n
 	n.ns = as
+	as.srv.noteView(n)
 	return n
 }
 

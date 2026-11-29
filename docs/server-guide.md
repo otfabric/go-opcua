@@ -875,6 +875,20 @@ them (§7.7.3):
 The View is computed for each request, from its Nodes of that time. A BrowseNext
 of a Node that left it is `Bad_NodeNotInView`.
 
+While the server runs, it increments the ViewVersion Property (UInt32) of a View that
+has one when Nodes enter or leave the View and when it reports a ModelChangeEvent on it
+(Part 3 §5.4, §9.32.3); the application sets the first value, and provides every value
+with a value function or with `server.WithModelChangeEvents(false)`. It sees the
+changes of `NodeNameSpace` and `Node`, the node management services and a NodeSet
+import, not those of a `MapNamespace` or another `NameSpace`, nor the changes since an
+earlier run.
+
+A View whose EventNotifier has the SubscribeToEvents bit provides the events of
+`ReportEvent` and of conditions that occur in an Object of its content that is an
+EventNotifier itself (§5.4), and the
+[model change and semantic change events](#model-change-and-semantic-change-events) in
+its context.
+
 ---
 
 ## Methods
@@ -1294,6 +1308,15 @@ the meaning of a Variable in SemanticChangeEvents (Part 3 §9.33, Part 5
 Server Object (`i=2253`, EventNotifier SubscribeToEvents), the notifier of
 the default View (§9.32.3); SourceNode is the Server Object, SourceName
 `Server` and Severity 1.
+
+An update of Nodes of a [View](#views) whose EventNotifier has the
+SubscribeToEvents bit is reported in the context of the View too: SourceNode is
+the View, SourceName the name of its BrowseName, and the Changes are those of its
+Nodes, with `NodeAdded` for a Node that entered the View and `NodeDeleted` for one
+that left it (Part 5 §12.16). The event is reported at the View and at the Server
+Object: a client that wants the changes of the address space only filters for
+SourceNode (Part 3 §9.32.3). A Node that enters or leaves a View because of a
+Reference of another Node triggers none (§5.4: "Servers may also generate" it).
 
 "Only those Nodes of the AddressSpace having a NodeVersion shall trigger a
 ModelChangeEvent", and "every time a ModelChangeEvent is issued for a
