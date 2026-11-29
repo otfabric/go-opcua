@@ -42,31 +42,57 @@ func NewTestServer(t *testing.T, opts ...server.Option) (*server.Server, string)
 	return srv, fmt.Sprintf("opc.tcp://localhost:%d", srv.Port())
 }
 
+// UserServer are the options of a server without security that takes every
+// user name and password. A subscription of a user can be transferred without
+// security, that of an anonymous client cannot (OPC 10000-4 §5.14.7.1).
+func UserServer() []server.Option {
+	return []server.Option{
+		server.EnableAuthMode(ua.UserTokenTypeUserName),
+		server.AllowUsernameOnNone(),
+		server.WithUsernameValidator(func(_, _ string) error { return nil }),
+	}
+}
+
+// AsUser are the options of a client of a [UserServer].
+func AsUser(name string) []opcua.Option {
+	return []opcua.Option{opcua.AuthUsername(name, "secret")}
+}
+
 func NewTestClient(t *testing.T, url string) *opcua.Client {
 	t.Helper()
-	return NewTestClientWithACK(t, url, &uacp.Acknowledge{
+	return NewTestClientWithACK(t, url, defaultACK())
+}
+
+// NewTestUserClient is NewTestClient for the user name of a [UserServer].
+func NewTestUserClient(t *testing.T, url, name string) *opcua.Client {
+	t.Helper()
+	return NewTestClientWithACK(t, url, defaultACK(), AsUser(name)...)
+}
+
+func defaultACK() *uacp.Acknowledge {
+	return &uacp.Acknowledge{
 		ReceiveBufSize: uacp.DefaultReceiveBufSize,
 		SendBufSize:    uacp.DefaultSendBufSize,
 		MaxChunkCount:  0,
 		MaxMessageSize: 0,
-	})
+	}
 }
 
 // NewTestClientWithACK connects a client using the given UACP buffer parameters.
 // A small ReceiveBufSize forces the server to split large responses across
 // multiple chunks, which is useful for exercising the chunking paths.
-func NewTestClientWithACK(t *testing.T, url string, ack *uacp.Acknowledge) *opcua.Client {
+func NewTestClientWithACK(t *testing.T, url string, ack *uacp.Acknowledge, opts ...opcua.Option) *opcua.Client {
 	t.Helper()
 	ctx := context.Background()
-	c, err := opcua.NewClient(url,
+	c, err := opcua.NewClient(url, append([]opcua.Option{
 		opcua.InsecureNoSecurity(),
-		opcua.DialTimeout(30*time.Second),    // allow time for server to accept under load (e.g. race detector)
-		opcua.RequestTimeout(30*time.Second), // allow handshake to complete under load
+		opcua.DialTimeout(30 * time.Second),    // allow time for server to accept under load (e.g. race detector)
+		opcua.RequestTimeout(30 * time.Second), // allow handshake to complete under load
 		opcua.Dialer(&uacp.Dialer{
 			Dialer:    &net.Dialer{},
 			ClientACK: ack,
 		}),
-	)
+	}, opts...)...)
 	if err != nil {
 		t.Fatalf("testutil: new client: %v", err)
 	}

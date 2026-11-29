@@ -340,11 +340,19 @@ func testCertMgmtPushExt(t *testing.T, pc pushExtClient) {
 
 	t.Run("coverage/certmgmt.push.create-self-signed/"+dir, func(t *testing.T) {
 		requireV015(t, pc, "clientFeatures", "push-certificates")
+		requireV015(t, pc, "clientFeatures", "push-groups")
 		endpoint, srv := startPushGoServer(t)
-		before := groupCertificate(t, srv)
-		cn := pc.name + " self-signed"
-		out := push(t, endpoint, nil, "--create-self-signed",
-			"--certificate-type-id", appType,
+		// The slot has to be empty (Part 12 §7.10.6): the go server has no
+		// certificate of the DefaultHttpsGroup, and one of the
+		// DefaultApplicationGroup.
+		res, refused := runPushExt(t, pc, endpoint, nil, "--create-self-signed", "--certificate-type-id", appType,
+			"--subject", "CN=occupied", "--dns", "interop.example")
+		if res.Success || refused.CreateSelfSignedCertificateStatus == nil ||
+			refused.CreateSelfSignedCertificateStatus.Code != uint32(ua.StatusBadInvalidState) {
+			t.Fatalf("CreateSelfSignedCertificate for an occupied slot: success %v, %+v; want Bad_InvalidState", res.Success, refused.CreateSelfSignedCertificateStatus)
+		}
+		const cn = "interop.example"
+		out := push(t, endpoint, nil, "--group", "Https", "--create-self-signed",
 			"--subject", "CN="+cn+"/O=otfabric",
 			"--dns", "interop.example", "--ip", "192.0.2.7",
 			"--lifetime-days", "2", "--key-size", "2048")
@@ -376,8 +384,8 @@ func testCertMgmtPushExt(t *testing.T, pc pushExtClient) {
 		if lifetime := x.NotAfter.Sub(x.NotBefore); lifetime < 47*time.Hour || lifetime > 49*time.Hour {
 			t.Errorf("lifetime %v, want about 2 days", lifetime)
 		}
-		// CancelChanges: the go server keeps its certificate.
-		if !bytes.Equal(groupCertificate(t, srv), before) {
+		// CancelChanges: the go server has no certificate of the group.
+		if got, _, _ := srv.GroupCertificate(gds.DefaultHTTPSGroup, gds.HTTPSCertificateType); len(got) > 0 {
 			t.Fatal("the go server installed the cancelled self-signed certificate")
 		}
 	})

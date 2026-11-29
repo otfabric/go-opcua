@@ -31,6 +31,13 @@ import (
 //   - for every value of a NotificationMessage that is sent again, with
 //     Republish or after its connection was gone (Subscription.resendable).
 //
+// The result of CreateMonitoredItems and ModifyMonitoredItems does not tell
+// the DataType of a Variable the user may not read: a deadband of such an
+// item is checked against it with the first sample the user may read
+// (resolveFilter). "Servers should return all other errors defined in
+// 5.13.2.4 as CreateMonitoredItems results but all possible errors are
+// allowed to be returned in the Publish response" (§5.13.2.1).
+//
 // The second and third check make the first one an optimization as far as
 // values are concerned: no value leaves the server that the user may not
 // read. A change of the rights the server knows about makes the items due
@@ -62,18 +69,48 @@ func (s *MonitoredItemService) itemAccess(item *MonitoredItem) (st ua.StatusCode
 		}
 	}()
 	sess, sc := item.Sub.access()
-	rv := item.Req.ItemToMonitor
-	if st := srv.checkMonitorRead(context.Background(), sc, sess, rv); st != ua.StatusOK {
+	return srv.monitorAccess(context.Background(), sc, sess, item.Req.ItemToMonitor)
+}
+
+// monitorAccess returns the status of reading what a data item for rv would
+// monitor: that of checkMonitorRead and, for a value, of the AccessLevel.
+func (s *Server) monitorAccess(ctx context.Context, sc *uasc.SecureChannel, sess *session, rv *ua.ReadValueID) ua.StatusCode {
+	if st := s.checkMonitorRead(ctx, sc, sess, rv); st != ua.StatusOK {
 		return st
 	}
 	if rv.AttributeID != ua.AttributeIDValue {
 		return ua.StatusOK
 	}
-	n := srv.Node(rv.NodeID)
+	n := s.Node(rv.NodeID)
 	if _, ok := n.nodeNamespace(); !ok {
 		return ua.StatusOK
 	}
 	return n.AccessStatus(ua.AccessLevelTypeCurrentRead)
+}
+
+// deniedItems returns the data items to modify of sess whose filter asks for
+// a deadband and that the session may not read.
+func (s *MonitoredItemService) deniedItems(sess *session, items []*ua.MonitoredItemModifyRequest) map[uint32]bool {
+	var found []*MonitoredItem
+	s.Mu.Lock()
+	for _, it := range items {
+		if it == nil || it.RequestedParameters == nil || it.RequestedParameters.Filter == nil {
+			continue
+		}
+		mi := s.Items[it.MonitoredItemID]
+		if mi == nil || mi.isEvent || !mi.Sub.ownedBy(sess) {
+			continue
+		}
+		if f, _ := uncheckedDataChangeFilter(mi.Req.ItemToMonitor, it.RequestedParameters.Filter); f.unchecked != nil {
+			found = append(found, mi)
+		}
+	}
+	s.Mu.Unlock()
+	denied := make(map[uint32]bool)
+	for _, mi := range found {
+		denied[mi.ID] = deniedInPublish(mi.Req.ItemToMonitor, s.itemAccess(mi))
+	}
+	return denied
 }
 
 // access returns the session of the Subscription and the channel that

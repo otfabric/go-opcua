@@ -26,6 +26,10 @@ type session struct {
 	// bound signatures of ActivateSession cover it.
 	clientNonce       []byte
 	remoteCertificate []byte
+	// applicationURI is the ApplicationUri of the clientDescription of
+	// CreateSession, which matches the client certificate unless the channel
+	// has no security.
+	applicationURI string
 
 	// ecdhKey is the ephemeral key handed to the client for the next user
 	// identity token that is protected with an ECC security policy
@@ -42,6 +46,9 @@ type session struct {
 	// by rolesMu; read them with identity.
 	identityToken ua.IdentityToken
 	issued        issuedUser
+	// identityExpires is when the user identity token expires, the zero
+	// time for one that does not (identity_expiry.go). Guarded by rolesMu.
+	identityExpires time.Time
 
 	// roles is the set of role NodeIDs assigned to this session based on
 	// the identity token. Set during ActivateSession, and again when the

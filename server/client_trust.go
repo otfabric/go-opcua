@@ -220,6 +220,7 @@ func (s *Server) recheckChannels() {
 func (s *Server) recheckSessions(app, user bool) {
 	type item struct {
 		sess  *session
+		user  ua.IdentityToken // nil for an application certificate
 		cert  []byte
 		check func([]byte) certCheck
 	}
@@ -227,11 +228,11 @@ func (s *Server) recheckSessions(app, user bool) {
 	s.serviceMu.Lock()
 	for _, sess := range s.sb.all() {
 		if app && len(sess.remoteCertificate) > 0 && s.isVirtualChannel(sess.channel.Load()) {
-			items = append(items, item{sess, sess.remoteCertificate, s.cfg.checkClientCertificate})
+			items = append(items, item{sess, nil, sess.remoteCertificate, s.cfg.checkClientCertificate})
 		}
 		if tok, _ := sess.identity(); user && tokenTypeOf(tok) == ua.UserTokenTypeCertificate {
 			if x, ok := tok.(*ua.X509IdentityToken); ok {
-				items = append(items, item{sess, x.CertificateData, s.push.checkUser})
+				items = append(items, item{sess, x, x.CertificateData, s.push.recheckUser})
 			}
 		}
 	}
@@ -239,7 +240,7 @@ func (s *Server) recheckSessions(app, user bool) {
 	for _, x := range items {
 		c := x.check(x.cert)
 		s.auditCheck(x.cert, c)
-		if c.err == nil {
+		if c.err == nil || !x.sess.hasIdentity(x.user) {
 			continue
 		}
 		s.cfg.logger.Warn("the trust list no longer accepts a certificate of the session, closing it", "session_id", x.sess.ID, "error", c.err)

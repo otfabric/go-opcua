@@ -113,7 +113,11 @@ func TestSubscriptionService_Republish(t *testing.T) {
 
 func TestSubscriptionService_TransferSubscriptions(t *testing.T) {
 	srv := newTestServer()
-	svc, sub, hdr := newTestSubscription(srv)
+	svc, sub, ownHdr := newTestSubscription(srv)
+	asAlice(sub.Session)
+	requester := srv.sb.NewSession()
+	asAlice(requester)
+	hdr := &ua.RequestHeader{RequestHandle: 1, AuthenticationToken: requester.AuthTokenID}
 
 	t.Run("transfer existing subscription", func(t *testing.T) {
 		req := &ua.TransferSubscriptionsRequest{
@@ -128,6 +132,21 @@ func TestSubscriptionService_TransferSubscriptions(t *testing.T) {
 		assert.Equal(t, ua.StatusOK, transResp.ResponseHeader.ServiceResult)
 		require.Len(t, transResp.Results, 1)
 		assert.Equal(t, ua.StatusOK, transResp.Results[0].StatusCode)
+	})
+
+	// "This result code is returned if the Subscription is already owned by
+	// the Session used to call TransferSubscription" (Part 4 Table 96).
+	t.Run("transfer a subscription of the session", func(t *testing.T) {
+		for _, tt := range []struct {
+			hdr  *ua.RequestHeader
+			want ua.StatusCode
+		}{{hdr, ua.StatusBadNothingToDo}, {ownHdr, ua.StatusOK}, {ownHdr, ua.StatusBadNothingToDo}, {hdr, ua.StatusOK}} {
+			resp, err := svc.TransferSubscriptions(context.Background(), nil, &ua.TransferSubscriptionsRequest{RequestHeader: tt.hdr, SubscriptionIDs: []uint32{sub.ID}}, 1)
+			require.NoError(t, err)
+			res := resp.(*ua.TransferSubscriptionsResponse).Results
+			require.Len(t, res, 1)
+			require.Equal(t, tt.want, res[0].StatusCode)
+		}
 	})
 
 	t.Run("transfer nonexistent subscription", func(t *testing.T) {
@@ -155,7 +174,7 @@ func TestSubscriptionService_TransferSubscriptions(t *testing.T) {
 
 		transResp := resp.(*ua.TransferSubscriptionsResponse)
 		require.Len(t, transResp.Results, 2)
-		assert.Equal(t, ua.StatusOK, transResp.Results[0].StatusCode)
+		assert.Equal(t, ua.StatusBadNothingToDo, transResp.Results[0].StatusCode)
 		assert.Equal(t, ua.StatusBadSubscriptionIDInvalid, transResp.Results[1].StatusCode)
 	})
 

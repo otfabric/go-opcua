@@ -30,10 +30,11 @@ type ViewService struct {
 	cps *cpStore[browseContinuation]
 }
 
-// browseContinuation is a Browse operation that goes on: the references left
-// and the RequestedMaxReferencesPerNode of the Browse, which holds for every
-// BrowseNext too (Part 4 §5.9.3.1).
+// browseContinuation is a Browse operation that goes on: the node and its
+// references left, and the RequestedMaxReferencesPerNode of the Browse, which
+// holds for every BrowseNext too (Part 4 §5.9.3.1).
 type browseContinuation struct {
+	node *ua.NodeID
 	refs []*ua.ReferenceDescription
 	max  uint32
 }
@@ -75,8 +76,8 @@ func (s *ViewService) Browse(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 		br := req.NodesToBrowse[i]
 		s.srv.cfg.logger.Debug("browse", "node_id", br.NodeID)
 
-		if sc := s.srv.checkBrowse(context.Background(), sess, br.NodeID); sc != ua.StatusOK {
-			resp.Results[i] = &ua.BrowseResult{StatusCode: sc}
+		if st := s.browseAccess(sc, sess, br.NodeID); st != ua.StatusOK {
+			resp.Results[i] = &ua.BrowseResult{StatusCode: st}
 			continue
 		}
 
@@ -88,18 +89,11 @@ func (s *ViewService) Browse(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 			continue
 		}
 
-		if node := ns.Node(br.NodeID); node != nil {
-			if st := checkAccessRestrictionsForBrowse(sc, node); st != ua.StatusOK {
-				resp.Results[i] = &ua.BrowseResult{StatusCode: st}
-				continue
-			}
-		}
-
 		result := ns.Browse(br)
 		s.srv.diag.filterBrowse(sess, br.NodeID, result)
 
 		if maxRefs > 0 {
-			result.ContinuationPoint, result.References = s.page(cps, result.References, maxRefs)
+			result.ContinuationPoint, result.References = s.page(cps, browseContinuation{node: br.NodeID, refs: result.References, max: maxRefs})
 		}
 		resp.Results[i] = result
 	}
@@ -107,13 +101,41 @@ func (s *ViewService) Browse(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 	return resp, nil
 }
 
-// page returns the first max references of refs and the continuation point
-// of the others, nil when there are none.
-func (s *ViewService) page(cps *cpRequest[browseContinuation], refs []*ua.ReferenceDescription, max uint32) ([]byte, []*ua.ReferenceDescription) {
+// browseAccess returns the status of browsing the node for the session and
+// the channel of a request.
+func (s *ViewService) browseAccess(sc *uasc.SecureChannel, sess *session, node *ua.NodeID) ua.StatusCode {
+	if st := s.srv.checkBrowse(context.Background(), sess, node); st != ua.StatusOK {
+		return st
+	}
+	if n := s.srv.Node(node); n != nil {
+		return checkAccessRestrictionsForBrowse(sc, n)
+	}
+	return ua.StatusOK
+}
+
+// page returns the first references of cont and the continuation point of the
+// others, nil when there are none.
+func (s *ViewService) page(cps *cpRequest[browseContinuation], cont browseContinuation) ([]byte, []*ua.ReferenceDescription) {
+	refs, max := cont.refs, cont.max
 	if uint32(len(refs)) <= max {
 		return nil, refs
 	}
-	return cps.store(browseContinuation{refs: slices.Clone(refs[max:]), max: max}), refs[:max]
+	cont.refs = slices.Clone(refs[max:])
+	return cps.store(cont), refs[:max]
+}
+
+// next is the BrowseResult of a BrowseNext of cont. The user, the roles or
+// the channel of the session may be others than those of the Browse: the
+// rights are those of this request.
+func (s *ViewService) next(cps *cpRequest[browseContinuation], sc *uasc.SecureChannel, sess *session, cont browseContinuation) *ua.BrowseResult {
+	if st := s.browseAccess(sc, sess, cont.node); st != ua.StatusOK {
+		return &ua.BrowseResult{StatusCode: st}
+	}
+	res := &ua.BrowseResult{StatusCode: ua.StatusGood, References: cont.refs}
+	s.srv.diag.filterBrowse(sess, cont.node, res)
+	cont.refs = res.References
+	res.ContinuationPoint, res.References = s.page(cps, cont)
+	return res
 }
 
 // store returns the continuation point store, creating it for a ViewService
@@ -154,8 +176,7 @@ func (s *ViewService) BrowseNext(ctx context.Context, sc *uasc.SecureChannel, r 
 		case !ok:
 			results = append(results, &ua.BrowseResult{StatusCode: ua.StatusBadContinuationPointInvalid})
 		default:
-			cp, refs := s.page(cps, cont.refs, cont.max)
-			results = append(results, &ua.BrowseResult{StatusCode: ua.StatusGood, ContinuationPoint: cp, References: refs})
+			results = append(results, s.next(cps, sc, sess, cont))
 		}
 	}
 

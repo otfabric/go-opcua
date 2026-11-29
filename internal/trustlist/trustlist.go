@@ -123,13 +123,17 @@ type Options struct {
 	// the issuers of its issuers (Part 12 §7.8.2.10, bits 2 and 4).
 	SuppressRevocationUnknown       bool
 	SuppressIssuerRevocationUnknown bool
+	// SuppressValidityPeriod ignores the validity periods of the
+	// certificates.
+	SuppressValidityPeriod bool
 	// Now is the time the validity periods and the revocation lists are
 	// checked against, the current one by default.
 	Now time.Time
 	// OnSuppressed, if set, is called with every error that the options
 	// suppressed for a certificate that passes: "Suppressed validation errors
 	// are always reported via auditing" (Part 4 §6.1.3). The error has the
-	// StatusCode of the step.
+	// StatusCode of the step. The validity periods that
+	// SuppressValidityPeriod ignores are not reported.
 	OnSuppressed func(error)
 }
 
@@ -192,9 +196,13 @@ func (l *List) VerifyPeer(certs []*x509.Certificate, o Options) (bool, error) {
 	if o.Now.IsZero() {
 		o.Now = time.Now()
 	}
-	leaf, presented := certs[0], certs[1:]
 	trusted := slices.Concat(l.trusted, o.Trusted)
-	listed := slices.Concat(trusted, l.issuers)
+	issuers := l.issuers
+	if o.SuppressValidityPeriod {
+		certs, trusted, issuers = undated(certs, o.Now), undated(trusted, o.Now), undated(issuers, o.Now)
+	}
+	leaf, presented := certs[0], certs[1:]
+	listed := slices.Concat(trusted, issuers)
 
 	// The chain ends at a self-signed certificate. One of the lists is
 	// there as it is, whatever the algorithm of its signature; one the peer
@@ -257,6 +265,17 @@ func (l *List) VerifyPeer(certs []*x509.Certificate, o Options) (bool, error) {
 		}
 	}
 	return verified, nil
+}
+
+// undated returns copies of certs that are valid at now.
+func undated(certs []*x509.Certificate, now time.Time) []*x509.Certificate {
+	out := make([]*x509.Certificate, len(certs))
+	for i, c := range certs {
+		u := *c
+		u.NotBefore, u.NotAfter = now, now
+		out[i] = &u
+	}
+	return out
 }
 
 // selfIssued reports whether c names itself as its issuer.

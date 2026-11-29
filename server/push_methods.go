@@ -256,9 +256,10 @@ func isNullNodeID(n *ua.NodeID) bool {
 	return n == nil || isNumericNodeID(n) && n.Namespace() == 0 && n.IntID() == 0
 }
 
-// checkNewCert checks a certificate of a type: the key the type can use,
-// the ApplicationUri of an application instance certificate and the
-// validity period.
+// checkNewCert checks a certificate of a type: the key the type can use and,
+// for an application instance certificate, the ApplicationUri, otherwise the
+// validity period. That of an application instance certificate is a
+// suppressible error, which UpdateCertificate ignores (Part 12 §7.10.5).
 func (m *pushManager) checkNewCert(certType uint32, der []byte) (*x509.Certificate, ua.StatusCode) {
 	cert, err := uapolicy.ParseCertificate(der)
 	if err != nil || !bytes.Equal(cert.Raw, der) {
@@ -271,16 +272,27 @@ func (m *pushManager) checkNewCert(certType uint32, der []byte) (*x509.Certifica
 		return nil, ua.StatusBadCertificateURIInvalid
 	}
 	if now := time.Now(); now.Before(cert.NotBefore) || now.After(cert.NotAfter) {
-		return nil, ua.StatusBadCertificateTimeInvalid
+		if !isAppType(certType) {
+			return nil, ua.StatusBadCertificateTimeInvalid
+		}
+		m.logger().Warn("push management: the new certificate is not valid now", "not_before", cert.NotBefore, "not_after", cert.NotAfter)
 	}
 	return cert, ua.StatusOK
 }
 
 // updateCertificate is UpdateCertificate (Part 12 §7.10.5): a new
-// certificate of a group, with its issuers and, if the server did not make
-// the key, its private key (PEM or PFX): "The PrivateKey is invalid or the
-// format is not supported" is Bad_NotSupported. It replaces the certificate of the
-// type for new channels or TLS connections when the changes are applied.
+// certificate of a group and, if the server did not make the key, its private
+// key (PEM or PFX): "The PrivateKey is invalid or the format is not
+// supported" is Bad_NotSupported. It replaces the certificate of the type for
+// new channels or TLS connections when the changes are applied.
+//
+// An application instance certificate is validated with the trust list of the
+// group, that of the transaction if it has one, and its IssuerCertificates
+// are not looked at: "this list is redundant because the IssuerCertificates
+// are already required to be in the associated TrustList, therefore the
+// Server shall ignore this list". Another certificate, whose validation rules
+// Part 12 does not define, has to be issued by one of the issuers if there
+// are any.
 func (m *pushManager) updateCertificate(ctx context.Context, c *MethodCaller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	in, sc := unpackArguments[uamethod.ServerConfigurationTypeUpdateCertificateInput](ctx, uamethod.ServerConfigurationTypeUpdateCertificate, args)
 	if sc != ua.StatusOK {
@@ -295,16 +307,10 @@ func (m *pushManager) updateCertificate(ctx context.Context, c *MethodCaller, ar
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
-	var parsedIssuers []*x509.Certificate
-	for _, b := range issuers {
-		ic, err := uapolicy.ParseCertificate(b)
-		if err != nil || !bytes.Equal(ic.Raw, b) {
-			return nil, ua.StatusBadCertificateInvalid
-		}
-		parsedIssuers = append(parsedIssuers, ic)
-	}
-	if !issuedByOneOf(cert, parsedIssuers) {
-		return nil, ua.StatusBadSecurityChecksFailed
+	if isAppType(certType) {
+		issuers = nil
+	} else if sc := checkIssuers(cert, issuers); sc != ua.StatusOK {
+		return nil, sc
 	}
 
 	key := certKey{g.kind, certType}
@@ -358,12 +364,35 @@ func (m *pushManager) updateCertificate(ctx context.Context, c *MethodCaller, ar
 	if _, isRSA := priv.(*rsa.PrivateKey); isRSAType(certType) && !isRSA {
 		return nil, ua.StatusBadSecurityChecksFailed
 	}
+	if isAppType(certType) {
+		if sc, err := m.baseTrustLocked(g, c.SessionID).verifyOwn(cert); sc != ua.StatusOK {
+			m.logger().Info("push management: certificate rejected", "error", err)
+			return nil, sc
+		}
+	}
 	required, sc := m.addCertLocked(ctx, c.SessionID, g, &pendingCert{key: key, old: cur.cert, cert: slices.Clone(der), issuers: issuers, priv: priv})
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
 	out := uamethod.ServerConfigurationTypeUpdateCertificateOutput{ApplyChangesRequired: required}
 	return out.Pack(), ua.StatusOK
+}
+
+// checkIssuers checks the IssuerCertificates of a certificate that is no
+// application instance certificate.
+func checkIssuers(cert *x509.Certificate, issuers [][]byte) ua.StatusCode {
+	var parsed []*x509.Certificate
+	for _, b := range issuers {
+		ic, err := uapolicy.ParseCertificate(b)
+		if err != nil || !bytes.Equal(ic.Raw, b) {
+			return ua.StatusBadCertificateInvalid
+		}
+		parsed = append(parsed, ic)
+	}
+	if !issuedByOneOf(cert, parsed) {
+		return ua.StatusBadSecurityChecksFailed
+	}
+	return ua.StatusOK
 }
 
 // issuedByOneOf reports whether cert is self-signed or signed by one of the
@@ -586,9 +615,11 @@ func parseSubjectName(s string) (pkix.Name, error) {
 const defaultCertLifetime = 365
 
 // createSelfSignedCertificate is CreateSelfSignedCertificate (Part 12
-// §7.10.6): a new key and a self-signed certificate of the group and type,
-// which replaces the current one when the changes are applied. It returns
-// the certificate.
+// §7.10.6): a new key and a self-signed certificate for a slot, the group and
+// type, that is empty, when the changes are applied. It returns the
+// certificate. The status codes are those of its Method Result Codes, and
+// Bad_InvalidArgument for an argument that is malformed or that the clause
+// does not allow.
 func (m *pushManager) createSelfSignedCertificate(ctx context.Context, c *MethodCaller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	in, sc := unpackArguments[uamethod.ServerConfigurationTypeCreateSelfSignedCertificateInput](ctx, uamethod.ServerConfigurationTypeCreateSelfSignedCertificate, args)
 	if sc != ua.StatusOK {
@@ -599,41 +630,45 @@ func (m *pushManager) createSelfSignedCertificate(ctx context.Context, c *Method
 		return nil, sc
 	}
 	subject, dnsNames, ipNames, days, bits := in.SubjectName, in.DNSNames, in.IPAddresses, in.LifetimeInDays, in.KeySizeInBits
-	refuse := func(argument string) ua.StatusCode {
-		return methodargs.OutOfRange(ctx, ua.StatusBadInvalidArgument, uamethod.ServerConfigurationTypeCreateSelfSignedCertificate, argument)
+	refuse := func(arguments ...string) ua.StatusCode {
+		return methodargs.OutOfRange(ctx, ua.StatusBadInvalidArgument, uamethod.ServerConfigurationTypeCreateSelfSignedCertificate, arguments...)
 	}
 	tmpl := &x509.Certificate{}
-	if cur.cert != nil {
-		curCert, err := uapolicy.ParseCertificate(cur.cert)
-		if err != nil {
-			return nil, ua.StatusBadInternalError
-		}
-		tmpl.Subject, tmpl.DNSNames, tmpl.IPAddresses = curCert.Subject, curCert.DNSNames, curCert.IPAddresses
-	} else if subject == "" {
-		return nil, refuse("SubjectName")
-	}
-	if subject != "" {
+	switch {
+	case subject != "":
 		name, err := parseSubjectName(subject)
 		if err != nil {
 			return nil, refuse("SubjectName")
 		}
 		tmpl.Subject = name
+	case isAppType(certType):
+		// "the SubjectName may be omitted and the Server creates a suitable
+		// default based on the Server's ApplicationIdentity".
+		tmpl.Subject = m.defaultSubject()
+	default:
+		return nil, refuse("SubjectName")
 	}
-	if len(dnsNames) > 0 || len(ipNames) > 0 {
-		tmpl.DNSNames, tmpl.IPAddresses = nil, nil
-		for _, d := range dnsNames {
-			if d = strings.TrimSpace(d); d == "" || strings.ContainsAny(d, " /\\@") {
-				return nil, refuse("DnsNames")
-			}
-			tmpl.DNSNames = append(tmpl.DNSNames, d)
+	// "There shall be at least one entry in dnsName or IP address lists."
+	if len(dnsNames) == 0 && len(ipNames) == 0 {
+		return nil, refuse("DnsNames", "IpAddresses")
+	}
+	for _, d := range dnsNames {
+		if d = strings.TrimSpace(d); d == "" || strings.ContainsAny(d, " /\\@") {
+			return nil, refuse("DnsNames")
 		}
-		for _, s := range ipNames {
-			ip := net.ParseIP(strings.TrimSpace(s))
-			if ip == nil {
-				return nil, refuse("IpAddresses")
-			}
-			tmpl.IPAddresses = append(tmpl.IPAddresses, ip)
+		tmpl.DNSNames = append(tmpl.DNSNames, d)
+	}
+	for _, s := range ipNames {
+		ip := net.ParseIP(strings.TrimSpace(s))
+		if ip == nil {
+			return nil, refuse("IpAddresses")
 		}
+		tmpl.IPAddresses = append(tmpl.IPAddresses, ip)
+	}
+	// "For HttpsCertificateTypes the SubjectName shall be specified and have
+	// the dnsName or IP Address as the common name."
+	if certType == id.HTTPSCertificateType && !namesHost(tmpl) {
+		return nil, refuse("SubjectName")
 	}
 	if uri := m.s.cfg.applicationURI; uri != "" {
 		u, err := url.Parse(uri)
@@ -645,7 +680,11 @@ func (m *pushManager) createSelfSignedCertificate(ctx context.Context, c *Method
 	if days == 0 {
 		days = defaultCertLifetime
 	}
-	key, err := generateKey(certType, cur.key, int(bits))
+	key := certKey{g.kind, certType}
+	if sc := m.checkEmpty(key, cur, c.SessionID); sc != ua.StatusOK {
+		return nil, sc
+	}
+	signer, err := generateKey(certType, cur.key, int(bits))
 	if err != nil {
 		// "The keySizeInBits is not supported."
 		return nil, ua.StatusBadOutOfRange
@@ -656,29 +695,85 @@ func (m *pushManager) createSelfSignedCertificate(ctx context.Context, c *Method
 	}
 	now := time.Now()
 	tmpl.SerialNumber = serial
-	tmpl.NotBefore = now.Add(-5 * time.Minute)
-	tmpl.NotAfter = now.Add(time.Duration(days) * 24 * time.Hour)
+	// "The validity period shall begin 1 day prior to calling this Method."
+	tmpl.NotBefore = now.Add(-24 * time.Hour)
+	tmpl.NotAfter = tmpl.NotBefore.Add(time.Duration(days) * 24 * time.Hour)
+	if !tmpl.NotAfter.After(now) {
+		m.logger().Info("push management: the self-signed certificate would not be valid", "lifetime_in_days", days)
+		return nil, ua.StatusBadNotSupported
+	}
 	tmpl.BasicConstraintsValid = true
 	tmpl.KeyUsage = x509.KeyUsageDigitalSignature | x509.KeyUsageContentCommitment | x509.KeyUsageCertSign
-	if _, ok := key.(*rsa.PrivateKey); ok {
+	if _, ok := signer.(*rsa.PrivateKey); ok {
 		tmpl.KeyUsage |= x509.KeyUsageKeyEncipherment | x509.KeyUsageDataEncipherment
 	}
 	tmpl.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth}
-	der, err := uapolicy.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
+	der, err := uapolicy.CreateCertificate(rand.Reader, tmpl, tmpl, signer.Public(), signer)
 	if err != nil {
+		// "A Certificate cannot be created that matches the parameters
+		// provided."
 		m.logger().Warn("push management: creating the self-signed certificate failed", "error", err)
-		return nil, ua.StatusBadInternalError
+		return nil, ua.StatusBadNotSupported
 	}
 	if _, sc := m.checkNewCert(certType, der); sc != ua.StatusOK {
-		return nil, sc
+		m.logger().Warn("push management: the self-signed certificate does not fit its type", "status", sc)
+		return nil, ua.StatusBadNotSupported
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, sc := m.addCertLocked(ctx, c.SessionID, g, &pendingCert{key: certKey{g.kind, certType}, old: cur.cert, cert: der, priv: key}); sc != ua.StatusOK {
+	if _, sc := m.addCertLocked(ctx, c.SessionID, g, &pendingCert{key: key, old: cur.cert, cert: der, priv: signer}); sc != ua.StatusOK {
 		return nil, sc
 	}
 	out := uamethod.ServerConfigurationTypeCreateSelfSignedCertificateOutput{Certificate: der}
 	return out.Pack(), ua.StatusOK
+}
+
+// checkEmpty returns the status of creating a certificate for a slot: "If a
+// Certificate is already assigned to the CertificateType slot then a
+// Bad_InvalidState error is returned. If a transaction is in progress on
+// another Session then the Server shall return Bad_TransactionPending" (Part
+// 12 §7.10.6).
+func (m *pushManager) checkEmpty(key certKey, cur groupCert, session *ua.NodeID) ua.StatusCode {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	switch {
+	case m.otherTxLocked(session):
+		return ua.StatusBadTransactionPending
+	case m.assignedLocked(key, cur, session):
+		return ua.StatusBadInvalidState
+	}
+	return ua.StatusOK
+}
+
+// assignedLocked reports whether a slot, whose certificate is cur, has a
+// certificate, counting the changes of the transaction of the session.
+func (m *pushManager) assignedLocked(key certKey, cur groupCert, session *ua.NodeID) bool {
+	if m.tx != nil && m.tx.session.Equal(session) {
+		if p := m.tx.certs[key]; p != nil {
+			return !p.deletes()
+		}
+	}
+	return cur.cert != nil
+}
+
+// defaultSubject is the subject of an application instance certificate that
+// is created without a SubjectName: the name and the manufacturer of the
+// application.
+func (m *pushManager) defaultSubject() pkix.Name {
+	n := pkix.Name{CommonName: m.s.cfg.applicationName}
+	if o := m.s.cfg.manufacturerName; o != "" {
+		n.Organization = []string{o}
+	}
+	return n
+}
+
+// namesHost reports whether the common name of a certificate is one of its
+// DNS names or IP addresses.
+func namesHost(c *x509.Certificate) bool {
+	cn := c.Subject.CommonName
+	ip := net.ParseIP(cn)
+	return slices.ContainsFunc(c.DNSNames, func(d string) bool { return strings.EqualFold(d, cn) }) ||
+		ip != nil && slices.ContainsFunc(c.IPAddresses, ip.Equal)
 }
 
 // deleteCertificate is DeleteCertificate (Part 12 §7.10.7): removes the
@@ -700,13 +795,7 @@ func (m *pushManager) deleteCertificate(ctx context.Context, c *MethodCaller, ar
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	key := certKey{g.kind, certType}
-	present := cur.cert != nil
-	if m.tx != nil && m.tx.session.Equal(c.SessionID) {
-		if p := m.tx.certs[key]; p != nil {
-			present = !p.deletes()
-		}
-	}
-	if !present {
+	if !m.assignedLocked(key, cur, c.SessionID) {
 		return nil, ua.StatusBadInvalidState
 	}
 	if _, sc := m.addCertLocked(ctx, c.SessionID, g, &pendingCert{key: key, old: cur.cert}); sc != ua.StatusOK {

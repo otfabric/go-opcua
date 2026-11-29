@@ -434,6 +434,38 @@ func TestChainStatus(t *testing.T) {
 	require.Equal(t, ua.StatusBadCertificateInvalid, chainStatus(leaf, errors.New("other"), time.Now()))
 }
 
+// TestVerifyPeer_SuppressValidityPeriod: the validity periods of the
+// certificate and its issuers are ignored, nothing else.
+func TestVerifyPeer_SuppressValidityPeriod(t *testing.T) {
+	expired := func(c *x509.Certificate) { c.NotAfter = time.Now().Add(-time.Minute) }
+	o := Options{SuppressValidityPeriod: true, SuppressRevocationUnknown: true, SuppressIssuerRevocationUnknown: true}
+	for _, curve := range []string{testpki.CurveP256, testpki.CurveEd448, testpki.CurveBrainpoolP256r1} {
+		root := newCA(t, curve, "root", nil, expired)
+		inter := newCA(t, curve, "intermediate", root, expired)
+		leaf := newLeaf(t, curve, "leaf", inter, expired)
+		self := newLeaf(t, curve, "self-signed", nil, expired)
+		d := &ua.TrustListDataType{TrustedCertificates: ders(root, self), IssuerCertificates: ders(inter)}
+		for _, c := range []*testpki.Identity{leaf, self} {
+			_, err := newList(t, d).VerifyPeer(chain(c), Options{})
+			require.ErrorIs(t, err, ua.StatusBadCertificateTimeInvalid)
+			trusted, err := newList(t, d).VerifyPeer(chain(c), o)
+			require.NoError(t, err)
+			require.True(t, trusted)
+			require.True(t, c.X509.NotAfter.Before(time.Now()), "the certificate is not changed")
+		}
+		_, err := newList(t, &ua.TrustListDataType{IssuerCertificates: ders(root, inter, self)}).VerifyPeer(chain(self), o)
+		require.ErrorIs(t, err, ua.StatusBadCertificateUntrusted)
+		_, err = newList(t, &ua.TrustListDataType{TrustedCertificates: ders(root)}).VerifyPeer(chain(leaf), o)
+		require.ErrorIs(t, err, ua.StatusBadCertificateChainIncomplete)
+		valid := newLeaf(t, curve, "valid", inter, nil)
+		_, err = newList(t, d).VerifyPeer(chain(valid), Options{})
+		require.ErrorIs(t, err, ua.StatusBadCertificateIssuerTimeInvalid)
+		d.IssuerCrls = [][]byte{newCRL(t, inter, nil, leaf)}
+		_, err = newList(t, d).VerifyPeer(chain(leaf), o)
+		require.ErrorIs(t, err, ua.StatusBadCertificateRevoked)
+	}
+}
+
 // TestVerifyPeer_Now: the validity periods and the revocation lists are those
 // at the given time.
 func TestVerifyPeer_Now(t *testing.T) {

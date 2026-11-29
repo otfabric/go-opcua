@@ -141,6 +141,14 @@ func EncodePFX(key crypto.Signer, certs [][]byte, password string) ([]byte, erro
 
 EncodePFX encodes a private key and its certificates (DER) as a PKCS #12 file protected with the password, as OpenSSL 3 does by default: the key in a pkcs8ShroudedKeyBag and the certificates in encryptedData, both with PBES2 (PBKDF2 with HMAC-SHA-256, 2048 iterations, AES-256-CBC), and an HMAC-SHA-256 MAC (2048 iterations), with random salts and IVs. The key is encoded with MarshalPrivateKey. One of the certificates must be the key's; a localKeyId attribute links it to the key.
 
+### func EncryptRSASecret
+
+```go
+func EncryptRSASecret(uri string, receiverCertificate, nonce, secret []byte, signingTime time.Time) ([]byte, error)
+```
+
+EncryptRSASecret creates an RsaEncryptedSecret (Part 4 §7.40.2.4) for the RSA security policy uri. receiverCertificate is the application instance certificate of the receiver, nonce its last session nonce and secret the value to protect.
+
 ### func EncryptSecret
 
 ```go
@@ -166,6 +174,14 @@ func IsECC(uri string) bool
 ```
 
 IsECC reports whether uri names a supported ECC security policy.
+
+### func IsRSASecret
+
+```go
+func IsRSASecret(data []byte) bool
+```
+
+IsRSASecret reports whether data, the password or the token data of a user identity token, is in the RsaEncryptedSecret format: "The EncryptedSecret format starts with a TypeId, EncodingMask and Length" (Part 4 §7.40.2.1).
 
 ### func IsSelfSigned
 
@@ -901,3 +917,13 @@ type Secret struct {
 ```
 
 Secret is the content of a decrypted EccEncryptedSecret.
+
+#### func DecryptRSASecret
+
+```go
+func DecryptRSASecret(uri string, key crypto.PrivateKey, receiverCertificate, data []byte) (*Secret, error)
+```
+
+DecryptRSASecret verifies and decrypts an RsaEncryptedSecret for the RSA security policy uri that was made for receiverCertificate, whose private key is key. Secret.Certificate of the result is empty: an RsaEncryptedSecret does not say who created it.
+
+The caller must still compare Secret.Nonce with the nonce it issued.

@@ -4,6 +4,7 @@ package server
 
 import (
 	"crypto/x509"
+	"errors"
 	"slices"
 
 	"github.com/otfabric/go-opcua/internal/trustlist"
@@ -137,6 +138,28 @@ func newTrustList(d *ua.TrustListDataType, maxSize uint32) (*trustList, ua.Statu
 		return nil, sc
 	}
 	return &trustList{data: d, size: len(b), list: l, trusted: l.Trusted(), issuers: l.Issuers()}, ua.StatusOK
+}
+
+// verifyOwn validates a new application instance certificate of the server
+// (Part 12 §7.10.5): "the Server shall verify the Certificate using the
+// validation process defined in OPC 10000-4. All suppressible errors shall be
+// ignored", with the issuers of the trust list ("The validation process
+// requires that the TrustList associated with the CertificateGroup already
+// contains the IssuerCertificates"). What may not be suppressed of Part 4
+// §6.1.3 Table 100 is the chain, its signatures, the trust list check and the
+// revocation.
+func (tl *trustList) verifyOwn(cert *x509.Certificate) (ua.StatusCode, error) {
+	_, err := tl.list.VerifyPeer([]*x509.Certificate{cert}, trustlist.Options{
+		SuppressRevocationUnknown:       true,
+		SuppressIssuerRevocationUnknown: true,
+		SuppressValidityPeriod:          true,
+	})
+	sc := ua.StatusOK
+	if err != nil {
+		sc = ua.StatusBadCertificateInvalid
+		_ = errors.As(err, &sc)
+	}
+	return sc, err
 }
 
 // crlIssuer returns the RawIssuer of a DER CRL, nil if it does not parse.

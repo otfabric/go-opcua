@@ -41,6 +41,7 @@ func TestTransferSubscriptions_AnswersThePublishRequestOfTheOldSession(t *testin
 		require.NoError(t, err)
 		h := reqHeader()
 		h.AuthenticationToken = resp.(*ua.CreateSessionResponse).AuthenticationToken
+		asAlice(srv.sb.peek(h.AuthenticationToken))
 		return h
 	}
 	oldHeader, newHeader := newSession(), newSession()
@@ -119,6 +120,7 @@ func TestTransferSubscriptions_AnnouncesTheTransferToTheOldSession(t *testing.T)
 		require.NoError(t, err)
 		h := reqHeader()
 		h.AuthenticationToken = resp.(*ua.CreateSessionResponse).AuthenticationToken
+		asAlice(srv.sb.peek(h.AuthenticationToken))
 		return h
 	}
 	oldHeader, newHeader := newSession(), newSession()
@@ -202,6 +204,7 @@ func TestTransferSubscriptions_BackDropsTheStaleAnnouncement(t *testing.T) {
 		require.NoError(t, err)
 		h := reqHeader()
 		h.AuthenticationToken = resp.(*ua.CreateSessionResponse).AuthenticationToken
+		asAlice(srv.sb.peek(h.AuthenticationToken))
 		return h
 	}
 	aHeader, bHeader := newSession(), newSession()
@@ -277,6 +280,7 @@ func TestTransferSubscriptions_PublishDuringTheTransfer(t *testing.T) {
 		require.NoError(t, err)
 		h := reqHeader()
 		h.AuthenticationToken = resp.(*ua.CreateSessionResponse).AuthenticationToken
+		asAlice(srv.sb.peek(h.AuthenticationToken))
 		return h
 	}
 	oldHeader, newHeader := newSession(), newSession()
@@ -308,11 +312,12 @@ func TestTransferSubscriptions_PublishDuringTheTransfer(t *testing.T) {
 			}, 5)
 		})
 		close(start)
-		_, err := subs.TransferSubscriptions(context.Background(), scNone(), &ua.TransferSubscriptionsRequest{
+		resp, err := subs.TransferSubscriptions(context.Background(), scNone(), &ua.TransferSubscriptionsRequest{
 			RequestHeader:   newHeader,
 			SubscriptionIDs: []uint32{id},
 		}, 4)
 		require.NoError(t, err)
+		require.Equal(t, ua.StatusOK, resp.(*ua.TransferSubscriptionsResponse).Results[0].StatusCode)
 		wg.Wait()
 		require.NotErrorIs(t, pubErr, ua.StatusBadNoSubscription, "iteration %d", i)
 

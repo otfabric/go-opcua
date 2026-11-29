@@ -174,6 +174,47 @@ func TestEncryptedSecret_Layout(t *testing.T) {
 	require.NoError(t, v.Verify(data[:len(data)-64], data[len(data)-64:]))
 }
 
+// TestEncryptedSecret_MalformedPayload: a secret that is sealed and signed as
+// it should be, but whose payload is none, is refused.
+func TestEncryptedSecret_MalformedPayload(t *testing.T) {
+	f := newSecretFixture(t, ua.SecurityPolicyURIECCNistP256)
+	p := eccPolicies[f.uri]
+	for name, plain := range map[string][]byte{
+		"no ByteString":    bytes.Repeat([]byte{0x7f}, 16),
+		"no padding size":  make([]byte, 9),
+		"wrong padding":    append(make([]byte, 8), 1, 0),
+		"too much padding": append(make([]byte, 14), 5, 0),
+	} {
+		t.Run(name, func(t *testing.T) {
+			sender, err := NewEphemeralKey(f.uri)
+			require.NoError(t, err)
+			key, iv, err := p.secretKeys(sender, sender.public, f.receiver.PublicKey(), f.receiver.PublicKey())
+			require.NoError(t, err)
+			buf := ua.NewBuffer(nil)
+			buf.Write([]byte{0x01, 0x00, 0x8a, 0x44, 1, 0, 0, 0, 0})
+			buf.WriteString(f.uri)
+			buf.WriteByteString(f.cert)
+			buf.WriteTime(time.Unix(0, 0))
+			buf.WriteUint16(uint16(8 + len(sender.public) + len(f.receiver.PublicKey())))
+			buf.WriteByteString(sender.public)
+			buf.WriteByteString(f.receiver.PublicKey())
+			header := buf.Bytes()
+			// The payload is a whole number of blocks.
+			padded := append(plain, make([]byte, (16-len(plain)%16)%16)...)
+			sealed, err := p.symmetric.sealSecret(key, iv, header, padded)
+			require.NoError(t, err)
+			out := append(append([]byte{}, header...), sealed...)
+			binary.LittleEndian.PutUint32(out[5:], uint32(len(out)-9+f.sigLen))
+			signer, _, err := p.signature.signer(f.key)
+			require.NoError(t, err)
+			sig, err := signer.Signature(out)
+			require.NoError(t, err)
+			_, err = f.receiver.DecryptSecret(append(out, sig...), f.signer())
+			require.ErrorIs(t, err, errors.ErrInvalidCiphertext)
+		})
+	}
+}
+
 func TestEncryptedSecret_Tamper(t *testing.T) {
 	for _, uri := range eccTestPolicies() {
 		t.Run(uri, func(t *testing.T) {

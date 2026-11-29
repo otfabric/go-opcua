@@ -248,6 +248,7 @@ func TestSigningRequestAndUpdateCertificate(t *testing.T) {
 	cert, err := testpki.IssueFromCSR(csr, ca, p.CAKey)
 	require.NoError(t, err)
 
+	require.NoError(t, g.AddCertificate(ctx, p.CACert, true))
 	required, err := g.UpdateCertificate(ctx, &gds.CertificateUpdate{
 		CertificateType:    gds.RsaSha256ApplicationCertificateType,
 		Certificate:        cert,
@@ -279,6 +280,7 @@ func TestUpdateCertificateWithPrivateKey(t *testing.T) {
 	cert, key, err := testpki.SelfSigned("replacement server", testpki.ServerAppURI)
 	require.NoError(t, err)
 	pemKey := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
+	require.NoError(t, g.AddCertificate(ctx, cert, true))
 	required, err := g.UpdateCertificate(ctx, &gds.CertificateUpdate{
 		CertificateType:  gds.RsaSha256ApplicationCertificateType,
 		Certificate:      cert,

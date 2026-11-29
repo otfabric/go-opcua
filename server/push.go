@@ -244,7 +244,8 @@ type CertificateStore interface {
 	StoreTrustList(ctx context.Context, tl *ua.TrustListDataType) error
 	// StoreCertificate persists a new application instance certificate of
 	// the certificate type (for example
-	// RsaSha256ApplicationCertificateType), its issuer chain and its key.
+	// RsaSha256ApplicationCertificateType) and its key. Its issuers are in
+	// the trust list (Part 12 §7.10.5): issuers is empty.
 	StoreCertificate(ctx context.Context, certificateType *ua.NodeID, cert []byte, issuers [][]byte, key crypto.Signer) error
 }
 
@@ -256,7 +257,9 @@ type CertificateGroupStore interface {
 	// StoreGroupTrustList persists the trust list of a certificate group.
 	StoreGroupTrustList(ctx context.Context, certificateGroup *ua.NodeID, tl *ua.TrustListDataType) error
 	// StoreGroupCertificate persists a certificate of a certificate group
-	// (for the DefaultHttpsGroup: HttpsCertificateType).
+	// (for the DefaultHttpsGroup: HttpsCertificateType). issuers are those
+	// UpdateCertificate got for a certificate that is no application
+	// instance certificate.
 	StoreGroupCertificate(ctx context.Context, certificateGroup, certificateType *ua.NodeID, cert []byte, issuers [][]byte, key crypto.Signer) error
 }
 
@@ -533,8 +536,11 @@ func (m *pushManager) group(n *ua.NodeID) (*certGroup, bool) {
 // with the validation options of the group; a rejected certificate goes to
 // the rejected list.
 func (m *pushManager) check(k groupKind, der []byte) certCheck {
-	g := m.groups[k]
-	c := checkTrustList(g.trust.Load().list, g.validation, der, m.trustNow())
+	return m.checkWith(k, m.groups[k].validation, der, m.trustNow())
+}
+
+func (m *pushManager) checkWith(k groupKind, o trustlist.Options, der []byte, now time.Time) certCheck {
+	c := checkTrustList(m.groups[k].trust.Load().list, o, der, now)
 	if c.err != nil {
 		if leaf, err := uapolicy.LeafCertificate(der); err == nil {
 			der = leaf.Raw
@@ -566,6 +572,16 @@ func (m *pushManager) checkClient(der []byte) certCheck {
 // checkUser validates the certificate of an X.509 user identity token against
 // the trust list of the DefaultUserTokenGroup.
 func (m *pushManager) checkUser(der []byte) certCheck { return m.check(groupUserToken, der) }
+
+// recheckUser is checkUser for the certificate of an identity that a session
+// has. That the certificate expired since is left to expireIdentities, which
+// takes the identity and keeps the session (Part 4 §7.40.5).
+func (m *pushManager) recheckUser(der []byte) certCheck {
+	o, now := m.groups[groupUserToken].validation, m.trustNow()
+	leaf, err := uapolicy.LeafCertificate(der)
+	o.SuppressValidityPeriod = err == nil && now.After(leaf.NotAfter)
+	return m.checkWith(groupUserToken, o, der, now)
+}
 
 // validateClient is the ClientCertificateValidator of a server with push
 // management: the client certificate (chain) against the trust list of the

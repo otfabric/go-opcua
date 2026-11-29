@@ -53,9 +53,10 @@ func TestGDSPush_HTTPSGroup(t *testing.T) {
 	require.Empty(t, types)
 	require.Equal(t, p.serverCert, tlsPeerCertificate(t, srv.HTTPSAddr()))
 
+	require.NoError(t, g.DeleteCertificate(ctx, gds.DefaultHTTPSGroup, gds.HTTPSCertificateType))
 	tlsCert, err := g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{
 		CertificateGroup: gds.DefaultHTTPSGroup,
-		SubjectName:      "CN=https/O=otfabric",
+		SubjectName:      "CN=localhost/O=otfabric",
 		DNSNames:         []string{"localhost"},
 		IPAddresses:      []string{"127.0.0.1"},
 		LifetimeInDays:   2,
@@ -63,7 +64,7 @@ func TestGDSPush_HTTPSGroup(t *testing.T) {
 	require.NoError(t, err)
 	parsed, err := x509.ParseCertificate(tlsCert)
 	require.NoError(t, err)
-	require.Equal(t, "https", parsed.Subject.CommonName)
+	require.Equal(t, "localhost", parsed.Subject.CommonName)
 	require.Equal(t, p.serverCert, tlsPeerCertificate(t, srv.HTTPSAddr()), "not before ApplyChanges")
 	require.NoError(t, g.ApplyChanges(ctx))
 	require.Equal(t, tlsCert, tlsPeerCertificate(t, srv.HTTPSAddr()))
@@ -179,13 +180,17 @@ func TestGDSPush_PFXAndAlarms(t *testing.T) {
 	require.NoError(t, err)
 	pfx, err := uapolicy.EncodePFX(p.serverKey, [][]byte{cert, src.CACert}, "pfx-secret")
 	require.NoError(t, err)
-	required, err := g.UpdateCertificate(ctx, &gds.CertificateUpdate{
+	update := &gds.CertificateUpdate{
 		CertificateType:    gds.RsaSha256ApplicationCertificateType,
 		Certificate:        cert,
 		IssuerCertificates: [][]byte{src.CACert},
 		PrivateKeyFormat:   "PFX",
 		PrivateKey:         pfx,
-	})
+	}
+	_, err = g.UpdateCertificate(ctx, update)
+	require.ErrorIs(t, err, ua.StatusBadCertificateChainIncomplete, "Part 12 §7.10.5: the issuers are those of the trust list")
+	require.NoError(t, g.AddCertificate(ctx, src.CACert, true))
+	required, err := g.UpdateCertificate(ctx, update)
 	require.NoError(t, err)
 	require.True(t, required)
 	require.NoError(t, g.ApplyChanges(ctx))

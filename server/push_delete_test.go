@@ -97,11 +97,8 @@ func TestPushDeleteCertificate(t *testing.T) {
 	// A signing request for the empty type needs a subject and a new key.
 	_, sc = pushCall(t, s, ctx, scObj, mCSR, defaultGroup, p256Type, "", true, make([]byte, 32))
 	require.Equal(t, ua.StatusBadInvalidArgument, sc)
-	_, sc = selfSigned(t, s, ctx, defaultGroup, p256Type, "", nil, nil, 1, 0)
-	require.Equal(t, ua.StatusBadInvalidArgument, sc)
-
 	// CreateSelfSignedCertificate fills it again.
-	der, sc := selfSigned(t, s, ctx, defaultGroup, p256Type, "CN=again/O=otfabric", nil, nil, 1, 0)
+	der, sc := selfSigned(t, s, ctx, defaultGroup, p256Type, "CN=again/O=otfabric", nil, nil, 2, 0)
 	require.Equal(t, ua.StatusOK, sc)
 	_, sc = pushCall(t, s, ctx, scObj, mApply)
 	require.Equal(t, ua.StatusOK, sc)
@@ -112,14 +109,14 @@ func TestPushDeleteCertificate(t *testing.T) {
 	// Delete and create in one transaction replace the certificate.
 	_, sc = pushCall(t, s, ctx, scObj, mDelete, defaultGroup, p256Type)
 	require.Equal(t, ua.StatusOK, sc)
-	der2, sc := selfSigned(t, s, ctx, defaultGroup, p256Type, "", nil, nil, 1, 0)
+	der2, sc := selfSigned(t, s, ctx, defaultGroup, p256Type, "", nil, nil, 2, 0)
 	require.Equal(t, ua.StatusOK, sc)
 	// Created after the deletion, the type has a certificate again.
 	_, sc = pushCall(t, s, ctx, scObj, mDelete, defaultGroup, p256Type)
 	require.Equal(t, ua.StatusOK, sc)
 	_, sc = pushCall(t, s, ctx, scObj, mDelete, defaultGroup, p256Type)
 	require.Equal(t, ua.StatusBadInvalidState, sc)
-	_, sc = selfSigned(t, s, ctx, defaultGroup, p256Type, "", nil, nil, 1, 0)
+	_, sc = selfSigned(t, s, ctx, defaultGroup, p256Type, "", nil, nil, 2, 0)
 	require.Equal(t, ua.StatusOK, sc)
 	_, sc = pushCall(t, s, ctx, scObj, mApply)
 	require.Equal(t, ua.StatusOK, sc)
@@ -222,7 +219,7 @@ func TestPushResetDeletesCertificates(t *testing.T) {
 	s.push.initial.https = nil
 	s.push.https.Store(nil)
 	ctx, _ := adminCtx(s)
-	_, sc := selfSigned(t, s, ctx, httpsGroup, nullNode, "CN=tls", nil, nil, 1, 0)
+	_, sc := selfSigned(t, s, ctx, httpsGroup, nullNode, "CN=localhost", nil, nil, 2, 0)
 	require.Equal(t, ua.StatusOK, sc)
 	_, sc = pushCall(t, s, ctx, scObj, mApply)
 	require.Equal(t, ua.StatusOK, sc)

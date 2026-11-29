@@ -4,8 +4,14 @@ package server
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/hex"
 	"errors"
+	"math/big"
 	"testing"
 	"time"
 
@@ -146,7 +152,7 @@ func TestUserCertificateTrustChange(t *testing.T) {
 	user := func() *session {
 		x := s.sb.NewSession()
 		x.channel.Store(scNone())
-		x.setIdentity(&ua.X509IdentityToken{CertificateData: p.IssuedCert}, issuedUser{})
+		x.setIdentity(&ua.X509IdentityToken{CertificateData: p.IssuedCert}, issuedUser{}, time.Time{}, func() {})
 		return x
 	}
 	open := func(x *session) bool { return s.sb.peek(x.AuthTokenID) != nil }
@@ -160,7 +166,7 @@ func TestUserCertificateTrustChange(t *testing.T) {
 	}
 	a := user()
 	named := s.sb.NewSession()
-	named.setIdentity(&ua.UserNameIdentityToken{UserName: "alice"}, issuedUser{})
+	named.setIdentity(&ua.UserNameIdentityToken{UserName: "alice"}, issuedUser{}, time.Time{}, func() {})
 	setUsers(caList(p, true))
 	s.cb.wg.Wait()
 	require.True(t, open(a))
@@ -180,6 +186,48 @@ func TestUserCertificateTrustChange(t *testing.T) {
 	s.activateSessionDone(scNone(), req, ua.StatusOK, rep)
 	s.cb.wg.Wait()
 	require.False(t, open(b))
+}
+
+// TestUserCertificateTrustChangeExpired: a change of the trust list of users
+// does not close the session of a user whose certificate expired, which the
+// expiration of the identity is for (Part 4 §7.40.5); a revoked one it does.
+func TestUserCertificateTrustChangeExpired(t *testing.T) {
+	now := time.Now()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "users CA"}, NotBefore: now.Add(-2 * time.Hour), NotAfter: now.Add(time.Hour),
+		BasicConstraintsValid: true, IsCA: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageCRLSign, SubjectKeyId: []byte{1}}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
+	require.NoError(t, err)
+	ca, err := x509.ParseCertificate(der)
+	require.NoError(t, err)
+	leaf := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "alice"}, NotBefore: now.Add(-2 * time.Hour), NotAfter: now.Add(-time.Hour), KeyUsage: x509.KeyUsageDigitalSignature}
+	user, err := x509.CreateCertificate(rand.Reader, leaf, ca, key.Public(), key)
+	require.NoError(t, err)
+	crl, err := testpki.NewCRL(ca, key, nil)
+	require.NoError(t, err)
+	revoked, err := testpki.NewCRL(ca, key, nil, leaf)
+	require.NoError(t, err)
+
+	s := newPushServer(t, PushManagement{UserTokenTrustList: &ua.TrustListDataType{}})
+	x := s.sb.NewSession()
+	tok := &ua.X509IdentityToken{CertificateData: user}
+	x.setIdentity(tok, issuedUser{}, now.Add(-time.Hour), func() {})
+	require.Equal(t, ua.StatusBadCertificateTimeInvalid, s.push.checkUser(user).status())
+	setUsers := func(crl []byte) {
+		require.NoError(t, s.SetGroupTrustList(context.Background(), ua.NewNumericNodeID(0, id.ServerConfigurationCertificateGroupsDefaultUserTokenGroup),
+			&ua.TrustListDataType{TrustedCertificates: [][]byte{ca.Raw}, TrustedCrls: [][]byte{crl}}))
+		s.cb.wg.Wait()
+	}
+	setUsers(crl)
+	require.NotNil(t, s.sb.peek(x.AuthTokenID))
+	setUsers(revoked)
+	require.Nil(t, s.sb.peek(x.AuthTokenID))
+
+	// A session that has another identity by now.
+	require.True(t, x.hasIdentity(nil))
+	require.True(t, x.hasIdentity(tok))
+	require.False(t, x.hasIdentity(&ua.X509IdentityToken{CertificateData: user}))
 }
 
 func TestCertCheckStatus(t *testing.T) {

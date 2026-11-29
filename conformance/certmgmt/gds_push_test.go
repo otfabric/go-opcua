@@ -237,6 +237,7 @@ func TestGDSPush_SigningRequest(t *testing.T) {
 	require.NoError(t, err)
 	cert, err := testpki.IssueFromCSR(csr, ca, src.CAKey)
 	require.NoError(t, err)
+	require.NoError(t, g.AddCertificate(ctx, src.CACert, true))
 	required, err := g.UpdateCertificate(ctx, &gds.CertificateUpdate{
 		CertificateType:    gds.RsaSha256ApplicationCertificateType,
 		Certificate:        cert,

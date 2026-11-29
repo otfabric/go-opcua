@@ -47,13 +47,12 @@ func TestAdversarial_ReadInvalidAttribute(t *testing.T) {
 func TestAdversarial_ReadEmptyBatch(t *testing.T) {
 	c, _, ctx := setup(t)
 
-	resp, err := c.Read(ctx, &ua.ReadRequest{
+	// OPC 10000-4 §5.11.2.3, Table 48.
+	_, err := c.Read(ctx, &ua.ReadRequest{
 		TimestampsToReturn: ua.TimestampsToReturnBoth,
 		NodesToRead:        []*ua.ReadValueID{},
 	})
-	require.NoError(t, err)
-	require.NotNil(t, resp)
-	require.Empty(t, resp.Results)
+	require.ErrorIs(t, err, ua.StatusBadNothingToDo)
 }
 
 func TestAdversarial_ReadLargeBatch(t *testing.T) {

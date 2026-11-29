@@ -90,17 +90,19 @@ type SelfSignedCertificate struct {
 	// CertificateGroup is the certificate group (nil: the
 	// DefaultApplicationGroup).
 	CertificateGroup *ua.NodeID
-	// CertificateType is the type of the certificate to replace (nil: a
-	// null NodeId).
+	// CertificateType is the type of the certificate to create (nil: a
+	// null NodeId). The group has no certificate of the type.
 	CertificateType *ua.NodeID
 	// SubjectName is the subject as X.500 name value pairs separated by
-	// '/'; empty keeps the subject of the current certificate.
+	// '/'. It may be empty for an application instance certificate; that of
+	// an HttpsCertificateType has a DNS name or IP address as common name.
 	SubjectName string
-	// DNSNames and IPAddresses are the names of the certificate; with both
-	// empty the server keeps those of the current certificate.
+	// DNSNames and IPAddresses are the names of the certificate, at least
+	// one.
 	DNSNames    []string
 	IPAddresses []string
-	// LifetimeInDays is the validity (0: the server's default).
+	// LifetimeInDays is the length of the validity period, which begins
+	// one day before the call (0: the server's default).
 	LifetimeInDays uint16
 	// KeySizeInBits is the size of the new key (0: the server's default).
 	KeySizeInBits uint16
@@ -114,8 +116,9 @@ func stringsOrEmpty(xs []string) []string {
 }
 
 // CreateSelfSignedCertificate has the server create a new key and a
-// self-signed certificate for it, which replaces the current certificate
-// of the type when the changes are applied. It returns the certificate.
+// self-signed certificate for it when the changes are applied. It returns the
+// certificate. A type that has a certificate is Bad_InvalidState: call
+// DeleteCertificate first, in the same transaction to replace it.
 func (g *Client) CreateSelfSignedCertificate(ctx context.Context, req *SelfSignedCertificate) ([]byte, error) {
 	in := uamethod.ServerConfigurationTypeCreateSelfSignedCertificateInput{
 		CertificateGroupID: groupOrDefault(req.CertificateGroup),

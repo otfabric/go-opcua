@@ -772,6 +772,7 @@ func (c *Client) monitor(ctx context.Context) {
 						}
 						rec.transfer = false
 						rec.available = map[uint32][]uint32{}
+						rec.refused = nil
 						switch {
 
 						case len(subIDs) == 0:
@@ -795,10 +796,16 @@ func (c *Client) monitor(ctx context.Context) {
 									continue
 								}
 								transferResult := res.Results[i]
-								switch transferResult.StatusCode {
-								case ua.StatusBadSubscriptionIDInvalid:
-									c.cfg.logger.Debug("monitor: transfer subscription failed", "sub_id", subID)
+								// Bad_NothingToDo: "the Subscription is already owned by
+								// the Session" (Part 4 §5.14.7.4), the answer to an
+								// earlier request was lost.
+								switch st := transferResult.StatusCode; {
+								case st&0x80000000 != 0 && st != ua.StatusBadNothingToDo:
+									// For instance Bad_UserAccessDenied, for an
+									// anonymous user without message security.
+									c.cfg.logger.Info("monitor: transfer subscription refused, recreating it", "sub_id", subID, "status", st)
 									subsToRecreate = append(subsToRecreate, subID)
+									rec.refuse(subID, st)
 
 								default:
 									subsToRepublish = append(subsToRepublish, subID)
@@ -831,8 +838,7 @@ func (c *Client) monitor(ctx context.Context) {
 								c.notifySubscriptionOfError(ctx, subID, err)
 								continue
 							}
-							c.notifyRecoveryFromMonitor(recreatedEvent(subID,
-								"subscription recreated as new; previous notification history lost", missing))
+							c.notifyRecoveryFromMonitor(recreatedEvent(subID, rec.recreatedDetail(subID), missing))
 							activeSubs++
 						}
 
@@ -1842,7 +1848,14 @@ func (c *Client) doActivateSession(ctx context.Context, s *Session, replaced *bo
 				return err
 			}
 			protected.TokenData = data
+			break
 		}
+		data, err := sc.EncryptIssuedToken(s.cfg.AuthPolicyURI, tok.TokenData, s.serverCertificate, s.serverNonce)
+		if err != nil {
+			c.cfg.logger.Warn("error encrypting issued token", "error", err)
+			return err
+		}
+		protected.TokenData = data
 	}
 
 	req := &ua.ActivateSessionRequest{

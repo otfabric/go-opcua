@@ -162,6 +162,8 @@ func (s *Server) serve(ctx context.Context, sc *uasc.SecureChannel, reqID uint32
 		err = status
 	} else if st := s.checkOperationLimits(req); ok && st != ua.StatusOK {
 		err = st
+	} else if ok && hasNothingToDo(req) {
+		err = ua.StatusBadNothingToDo
 	} else if ok {
 		resp, err = h(ctx, sc, req, reqID)
 	} else {

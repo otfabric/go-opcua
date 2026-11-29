@@ -90,7 +90,7 @@ func TestIssuedTokenMovesSession(t *testing.T) {
 			RequestHeader:   &ua.RequestHeader{AuthenticationToken: token},
 			ClientSignature: &ua.SignatureData{},
 			UserIdentityToken: ua.NewExtensionObject(&ua.IssuedIdentityToken{
-				TokenData: jwt(fmt.Sprintf(`{"iss":"urn:as#","sub":%q,"exp":%d}`, user, exp)),
+				TokenData: jwt(fmt.Sprintf(`{"iss":"urn:as#","sub":%q,"exp":%d}`, user, 4102444800+exp)),
 			}),
 		}, 2)
 		return err
