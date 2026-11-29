@@ -786,10 +786,14 @@ func (c *Connections) RetryRestore(ctx context.Context, id string) error {
 	r := &epRecord{key: key, id: idn, body: body}
 	// The record's own reservations do not stand in its way.
 	delete(p.quar, id)
+	p.retrying = idn
 	comps := p.comps
 	p.mu.Unlock()
 	p.restoreVersions()
 	e, retry, err := c.restoreOne(r, comps)
+	p.mu.Lock()
+	p.retrying = nil
+	p.mu.Unlock()
 	if err != nil {
 		p.mu.Lock()
 		q.reason, q.retryable = err.Error(), retry

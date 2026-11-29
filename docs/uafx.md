@@ -687,7 +687,8 @@ the store no longer has is gone with its reservations. A record
 whose identity still reads reserves its Name in its FunctionalEntity
 (`Bad_BrowseNameDuplicated`), its NodeIds and its WriterGroupIds and
 DataSetWriterIds (ReserveIds and CloseAndUpdate do not hand them out, on
-the whole server). A record whose identity does not read fences
+the whole server). `RetryRestore` of a record may add the components that it
+shares with another quarantined one. A record whose identity does not read fences
 EstablishConnections of its AC (the Method status `Bad_InvalidState`,
 Table 9; also while a write of the store is unresolved) and the PubSub id
 allocation of the server (`Bad_ResourceUnavailable`), and a key that is none of the records fences

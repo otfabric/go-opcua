@@ -202,27 +202,35 @@ func componentsIn(cfg *ua.PubSubConfigurationDataType) []added {
 // checkAdditionsLocked refuses additions that could take what a
 // quarantined record or a write with an unknown outcome reserves: its
 // component paths, its WriterGroupIds and DataSetWriterIds, or any of them
-// when they cannot be told (design §3.5, §4.7). Bad_ResourceUnavailable.
+// when they cannot be told (design §3.5, §4.7). Bad_ResourceUnavailable. A
+// component that the record RetryRestore restores shares with a quarantined one is
+// the same component, of one record.
 func (p *persistence) checkAdditionsLocked(add []added) ua.StatusCode {
 	if len(add) == 0 {
 		return ua.StatusOK
 	}
 	fence := p.allocFencedLocked() || p.fenced()
-	var paths []string
-	var groups, writers []uint16
-	for _, q := range p.quar {
-		if q.id != nil {
-			paths = append(paths, q.id.Paths...)
-			groups = append(groups, q.id.WriterGroupIDs...)
-			writers = append(writers, q.id.DataSetWriterIDs...)
+	var own []string
+	if p.own && p.retrying != nil {
+		own = p.retrying.Paths
+	}
+	taken := func(a added) bool {
+		for _, q := range p.quar {
+			if q.id == nil {
+				continue
+			}
+			path := slices.Contains(q.id.Paths, a.path)
+			if path && slices.Contains(own, a.path) {
+				continue
+			}
+			if path || a.group != 0 && slices.Contains(q.id.WriterGroupIDs, a.group) || a.writer != 0 && slices.Contains(q.id.DataSetWriterIDs, a.writer) {
+				return true
+			}
 		}
+		return false
 	}
 	for _, a := range add {
-		switch {
-		case a.ids && fence,
-			slices.Contains(paths, a.path),
-			a.group != 0 && slices.Contains(groups, a.group),
-			a.writer != 0 && slices.Contains(writers, a.writer):
+		if a.ids && fence || taken(a) {
 			p.c.log.Warn("uafx: a PubSub component is refused: a quarantined persistent record or an unsettled store reserves it", "component", a.path)
 			return ua.StatusBadResourceUnavailable
 		}
