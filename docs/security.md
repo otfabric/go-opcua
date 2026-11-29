@@ -1088,6 +1088,7 @@ Protected are the nodes for which the document does not tell who may write them,
 
 - the nodes of namespace 0, and nodes with a BrowseName of namespace 0 or of another model of the OPC Foundation (a namespace below `http://opcfoundation.org/UA/`): the declarations, status, capabilities and configuration of DI, UAFX and the others, and the Properties of Roles;
 - types and the nodes of type definitions. A Mandatory child that AddNodes makes of an InstanceDeclaration begins with its attributes and is closed too;
+- variables of SelectionListType, whose RestrictToList (OPC 10000-5 §7.18) the application enforces;
 - nodes with RolePermissions, of their own or the default ones of their Model, when the server has the `DefaultAccessController`, which does not enforce them.
 
 To open a protected node, set the attribute in the NodeSet (`UserAccessLevel="3"`) or with `Node.SetAttribute`, or take the writes with `Node.SetValueWriter`. The AccessController, AccessRestrictions and OperationGuards, such as the Locks of a ControlGroup, apply to every node.

@@ -216,6 +216,8 @@ func protectedNodes() []string {
 		// Of a model of the OPC Foundation, a Role among them.
 		accessVariable(20, "2:Status", al, ref("HasComponent", "ns=1;i=103")),
 		accessVariable(21, "ApplicationsExclude", al, ref("HasProperty", "ns=1;i=103")),
+		// A SelectionListType.
+		accessVariable(22, "1:Selection", al, `<Reference ReferenceType="HasTypeDefinition">i=16309</Reference>`),
 		// With RolePermissions.
 		strings.Replace(accessVariable(30, "1:Restricted", al), "</UAVariable>",
 			`<RolePermissions><RolePermission Permissions="1">i=15644</RolePermission></RolePermissions></UAVariable>`, 1),
@@ -234,7 +236,7 @@ func TestImportNodeSet_ProtectedNodes(t *testing.T) {
 		require.Equal(t, user, accessAttr(t, srv, i, ua.AttributeIDUserAccessLevel), i)
 		require.Equal(t, mask, accessAttr(t, srv, i, ua.AttributeIDUserWriteMask), i)
 	}
-	protected := []uint32{10, 11, 12, 13, 14, 15, 16, 20, 21}
+	protected := []uint32{10, 11, 12, 13, 14, 15, 16, 20, 21, 22}
 	for name, controller := range map[string]func(*Server) AccessController{
 		"default":  func(*Server) AccessController { return DefaultAccessController{} },
 		"pointer":  func(*Server) AccessController { return &DefaultAccessController{} },

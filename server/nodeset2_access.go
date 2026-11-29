@@ -106,6 +106,8 @@ func (s *Server) importAccess(nodes *nodeset.Set) {
 //     Role (Part 18 §4.4.1), are those of their specification;
 //   - a type, and a Node of a type definition: what AddNodes makes of an
 //     InstanceDeclaration begins with its Attributes (Part 3 §6.4.2);
+//   - a SelectionListType Variable, whose RestrictToList (Part 5 §7.18) is
+//     the application's to enforce;
 //   - a Node with RolePermissions, its own or the default ones, that the
 //     DefaultAccessController does not enforce.
 func (s *Server) protectedNode(n *Node, x *nodeset.Node) bool {
@@ -119,7 +121,7 @@ func (s *Server) protectedNode(n *Node, x *nodeset.Node) bool {
 		}
 	default:
 	}
-	if s.ofTypeDefinition(n) {
+	if s.isSubtypeOf(nodeTypeDefinition(n), ua.NewNumericNodeID(0, id.SelectionListType)) || s.ofTypeDefinition(n) {
 		return true
 	}
 	// A child may name its parent without a Reference to it (Part 6 §F.7). One
