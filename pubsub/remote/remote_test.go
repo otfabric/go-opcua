@@ -151,8 +151,8 @@ func TestRemoteConfiguration(t *testing.T) {
 	require.Equal(t, "AddDataSetWriter", re.Method)
 	require.Contains(t, re.Error(), "AddDataSetWriter")
 	require.ErrorIs(t, r.RemoveGroup(ctx, sconn, wg), ua.StatusBadNodeIDUnknown, "wg is not a group of sconn")
-	require.ErrorIs(t, r.RemoveDataSetWriter(ctx, wg, rd), ua.StatusBadNodeIDUnknown)
-	require.ErrorIs(t, r.RemoveDataSetReader(ctx, rg, w), ua.StatusBadNodeIDUnknown)
+	require.ErrorIs(t, r.RemoveDataSetWriter(ctx, wg, rd), ua.StatusBadNodeIDInvalid, "not a DataSetWriter (OPC 10000-14 §9.1.6.5)")
+	require.ErrorIs(t, r.RemoveDataSetReader(ctx, rg, w), ua.StatusBadNodeIDInvalid, "not a DataSetReader (§9.1.6.11)")
 	require.ErrorIs(t, r.RemoveConnection(ctx, wg), ua.StatusBadNodeIDUnknown)
 	_, err = r.State(ctx, src.ID())
 	require.ErrorIs(t, err, ua.StatusBadNotFound)
@@ -283,9 +283,11 @@ func TestRemoteMalformedServer(t *testing.T) {
 	_, err = r.AddConnection(ctx, pubsub.UDPConnection("c", "opc.udp://127.0.0.1:4840", uint16(1)))
 	require.ErrorContains(t, err, "output arguments")
 	_, err = r.AddPublishedDataItems(ctx, "p", nil, nil, nil)
-	require.ErrorContains(t, err, "want a NodeId")
+	require.ErrorIs(t, err, ua.StatusBadTypeMismatch)
+	require.ErrorContains(t, err, "output argument 0 (DataSetNodeId): a String, want a NodeID")
 	_, _, err = r.AddPublishedDataItemsTemplate(ctx, "p", pubsub.MetaData("p"), nil)
-	require.ErrorContains(t, err, "want a NodeId")
+	require.ErrorIs(t, err, ua.StatusBadTypeMismatch)
+	require.ErrorContains(t, err, "output argument 0 (DataSetNodeId): a String, want a NodeID")
 	_, err = r.State(ctx, comp.ID())
 	require.ErrorContains(t, err, "State is string")
 	_, err = r.State(ctx, status.ID())
@@ -301,6 +303,110 @@ func TestRemoteMalformedServer(t *testing.T) {
 	require.Error(t, err)
 	_, err = r.AddConnection(ctx, pubsub.UDPConnection("c", "opc.udp://127.0.0.1:4840", uint16(1)))
 	require.Error(t, err, "the method is cached, the call itself fails")
+}
+
+// TestRemoteOutputs: the outputs of the configuration Methods are unpacked
+// with their contracts (OPC 10000-14 §9.1.3 to §9.1.6): a null Variant after
+// the NodeId is the null value of the output (OPC 10000-6 §5.1.9), and an
+// output of another type or one too many is an error (OPC 10000-4 §5.12.2.2).
+func TestRemoteOutputs(t *testing.T) {
+	t.Parallel()
+	srv, url := testutil.NewTestServer(t)
+	ns := server.NewNodeNameSpace(srv, "outputs")
+	root, err := srv.Namespace(0)
+	require.NoError(t, err)
+	obj := ns.AddNode(server.NewNode(ua.NewStringNodeID(ns.ID(), "obj"), map[ua.AttributeID]*ua.DataValue{
+		ua.AttributeIDNodeClass:   server.DataValueFromValue(uint32(ua.NodeClassObject)),
+		ua.AttributeIDBrowseName:  server.DataValueFromValue(attrs.BrowseName("obj")),
+		ua.AttributeIDDisplayName: server.DataValueFromValue(attrs.DisplayName("obj", "obj")),
+	}, nil, nil))
+	root.Objects().AddRef(obj, id.Organizes, true)
+	var (
+		mu  sync.Mutex
+		out []*ua.Variant
+	)
+	answer := func(vs ...*ua.Variant) {
+		mu.Lock()
+		defer mu.Unlock()
+		out = vs
+	}
+	h := func(context.Context, *ua.NodeID, *ua.NodeID, []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		mu.Lock()
+		defer mu.Unlock()
+		return out, ua.StatusOK
+	}
+	srv.RegisterMethod(remote.PublishSubscribe, ua.NewNumericNodeID(0, id.PublishSubscribeAddConnection), h)
+	for _, m := range []uint32{id.DataSetFolderTypeAddPublishedDataItems, id.DataSetFolderTypeAddPublishedDataItemsTemplate} {
+		srv.RegisterMethod(remote.PublishedDataSets, ua.NewNumericNodeID(0, m), h)
+	}
+	for _, m := range []uint32{
+		id.PubSubConnectionTypeAddWriterGroup, id.PubSubConnectionTypeAddReaderGroup,
+		id.WriterGroupTypeAddDataSetWriter, id.ReaderGroupTypeAddDataSetReader,
+	} {
+		srv.RegisterMethod(obj.ID(), ua.NewNumericNodeID(0, m), h)
+	}
+	c := testutil.NewTestClient(t, url)
+	r := remote.New(c)
+	ctx := context.Background()
+	n := ua.NewNumericNodeID(1, 7)
+
+	adds := map[string]func() (*ua.NodeID, error){
+		"AddConnection": func() (*ua.NodeID, error) { return r.AddConnection(ctx, &ua.PubSubConnectionDataType{}) },
+		"AddWriterGroup": func() (*ua.NodeID, error) {
+			return r.AddWriterGroup(ctx, obj.ID(), &ua.WriterGroupDataType{})
+		},
+		"AddReaderGroup": func() (*ua.NodeID, error) {
+			return r.AddReaderGroup(ctx, obj.ID(), &ua.ReaderGroupDataType{})
+		},
+		"AddDataSetWriter": func() (*ua.NodeID, error) {
+			return r.AddDataSetWriter(ctx, obj.ID(), &ua.DataSetWriterDataType{})
+		},
+		"AddDataSetReader": func() (*ua.NodeID, error) {
+			return r.AddDataSetReader(ctx, obj.ID(), &ua.DataSetReaderDataType{})
+		},
+	}
+	for name, add := range adds {
+		answer(ua.MustVariant(n))
+		got, err := add()
+		require.NoError(t, err, name)
+		require.Equal(t, n, got, name)
+		answer(ua.MustVariant("x"))
+		_, err = add()
+		require.ErrorIs(t, err, ua.StatusBadTypeMismatch, name)
+		answer(ua.MustVariant(nil))
+		_, err = add()
+		require.ErrorIs(t, err, ua.StatusBadTypeMismatch, name)
+		answer(ua.MustVariant(n), ua.MustVariant(n))
+		_, err = add()
+		require.ErrorIs(t, err, ua.StatusBadTooManyArguments, name)
+		answer()
+		_, err = add()
+		require.ErrorContains(t, err, name+": 0 output arguments, want 1")
+	}
+
+	// Null outputs after the DataSetNodeId.
+	null := ua.MustVariant(nil)
+	answer(ua.MustVariant(n), null, null)
+	res, err := r.AddPublishedDataItems(ctx, "p", nil, nil, nil)
+	require.NoError(t, err)
+	require.Equal(t, &remote.PublishedDataItemsResult{DataSetNodeID: n}, res)
+	answer(null, null, null)
+	_, err = r.AddPublishedDataItems(ctx, "p", nil, nil, nil)
+	require.ErrorIs(t, err, ua.StatusBadTypeMismatch)
+	answer(ua.MustVariant(n), null, ua.MustVariant("x"))
+	_, err = r.AddPublishedDataItems(ctx, "p", nil, nil, nil)
+	require.ErrorContains(t, err, "AddResults")
+	version := &ua.ConfigurationVersionDataType{MajorVersion: 1, MinorVersion: 2}
+	answer(ua.MustVariant(n), ua.MustVariant(ua.NewExtensionObject(version)), ua.MustVariant([]ua.StatusCode{ua.StatusOK}))
+	res, err = r.AddPublishedDataItems(ctx, "p", nil, nil, nil)
+	require.NoError(t, err)
+	require.Equal(t, version, res.ConfigurationVersion)
+
+	answer(ua.MustVariant(n), null)
+	node, results, err := r.AddPublishedDataItemsTemplate(ctx, "p", pubsub.MetaData("p"), nil)
+	require.NoError(t, err)
+	require.Equal(t, n, node)
+	require.Empty(t, results)
 }
 
 // TestRemoteConfigFileOutputs: the outputs of ReserveIds and CloseAndUpdate

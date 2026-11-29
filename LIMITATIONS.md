@@ -135,7 +135,7 @@ behaviour you may notice, and the deviations of peers are in
   generated Method contracts (`uamethod`, and `gds/gdsmethod` for the GDS
   Directory) cover FileType, FileDirectoryType and the families of
   docs/roadmap.md phase 2; the Method handlers and clients outside them
-  (the PubSub configuration model, alarms, UAFX) keep their argument code. `filetransfer.Directory.Entries` recognizes the Objects
+  (alarms, UAFX) keep their argument code. `filetransfer.Directory.Entries` recognizes the Objects
   whose TypeDefinition is FileType or FileDirectoryType, not those of a
   subtype. The FileType Methods are tested against go-opcua only, besides
   the TrustList reads and writes of the interop suite.

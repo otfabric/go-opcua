@@ -11,6 +11,7 @@ import (
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/server/attrs"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uamethod"
 )
 
 // The PubSub diagnostics objects (Part 14 §9.1.11): a Diagnostics object of
@@ -224,7 +225,7 @@ func (m *pubsubModel) diagValue(cid pubsub.ComponentID, path string) (ValueFunc,
 
 // resetMethod is the Reset method of a diagnostics object (§9.1.11.3).
 func (m *pubsubModel) resetMethod(cid pubsub.ComponentID) MethodHandler {
-	return m.method("Reset", func(context.Context, *ua.NodeID, []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+	return m.method(uamethod.PubSubDiagnosticsTypeReset.Name, func(context.Context, *ua.NodeID, []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 		return nil, statusOf(m.rt.ResetDiagnostics(cid))
 	})
 }
@@ -250,8 +251,7 @@ func (m *pubsubModel) diagnostics(c *psComp) {
 	m.variable(c, d, id.HasComponent, "DiagnosticsLevel", id.DiagnosticsLevel, -1, val)
 	m.counterVar(c, d, "TotalInformation", "TotalInformation")
 	m.counterVar(c, d, "TotalError", "TotalError")
-	m.s.addMethodRef(d, id.PubSubDiagnosticsTypeReset)
-	m.register(c, d.ID(), id.PubSubDiagnosticsTypeReset, m.resetMethod(c.id))
+	m.serveHandler(c, d, uamethod.PubSubDiagnosticsTypeReset, m.resetMethod(c.id))
 	val, _ = m.diagValue(c.id, "SubError")
 	m.variable(c, d, id.HasComponent, "SubError", id.Boolean, -1, val)
 	ctrs := m.object(c, d, id.HasComponent, "Counters", 0, id.BaseObjectType)

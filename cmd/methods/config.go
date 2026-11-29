@@ -85,4 +85,17 @@ var families = []family{
 			"PubSubKeyPushTargetFolderType", "PublishSubscribeType",
 		},
 	},
+	// The PubSub configuration model (OPC 10000-14): the DataSet folders
+	// (§9.1.4.5), the PubSubConnections (§9.1.5), the writer and reader
+	// groups (§9.1.6), and the Status (§9.1.10) and Diagnostics (§9.1.11) of
+	// the components.
+	{
+		NodeSet: "internal/schema/Opc.Ua.NodeSet2.xml",
+		Package: "uamethod",
+		Out:     "uamethod/pubsubmodel_gen.go",
+		Types: []string{
+			"DataSetFolderType", "PubSubConnectionType", "WriterGroupType",
+			"ReaderGroupType", "PubSubStatusType", "PubSubDiagnosticsType",
+		},
+	},
 }

@@ -326,7 +326,11 @@ ActiveMQ Artemis.
   session the AccessController lets call them, as open62541; the
   `RBACAccessController` allows ConfigureAdmin only, the RolePermissions the
   standard NodeSet gives AddConnection and the server gives every other
-  configuration method).
+  configuration method). An argument that is not the Structure its Method
+  declares is `Bad_InvalidArgument` with `Bad_TypeMismatch` in the
+  inputArgumentResults; RemovePublishedDataSet, RemoveDataSetWriter and
+  RemoveDataSetReader answer `Bad_NodeIdUnknown` for an unknown NodeId and
+  `Bad_NodeIdInvalid` for the NodeId of something else.
 - whatever the authorizer, a session that configures a reader (AddConnection,
   AddReaderGroup, AddDataSetReader, CloseAndUpdate of the configuration file)
   must be allowed to write each of its `TargetVariables`: `CheckWrite` of the

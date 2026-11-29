@@ -37,6 +37,15 @@ func psCall(t *testing.T, c *opcua.Client, obj, method *ua.NodeID, args ...*ua.V
 	return res
 }
 
+// refusedArgs requires a Bad_InvalidArgument with the given
+// inputArgumentResults and no outputs (OPC 10000-4 §5.12.2.2, §5.12.2.4).
+func refusedArgs(t *testing.T, res *ua.CallMethodResult, want ...ua.StatusCode) {
+	t.Helper()
+	require.Equal(t, ua.StatusBadInvalidArgument, res.StatusCode)
+	require.Equal(t, want, res.InputArgumentResults)
+	require.Empty(t, res.OutputArguments)
+}
+
 func eoArg(v any) *ua.Variant { return ua.MustVariant(ua.NewExtensionObject(v)) }
 
 func browseNames(t *testing.T, c *opcua.Client, n *ua.NodeID) map[string]*ua.ReferenceDescription {
@@ -201,7 +210,7 @@ func TestPubSubMethodArguments(t *testing.T) {
 	conn := res.OutputArguments[0].Value().(*ua.NodeID)
 	// Wrong structure, invalid configuration, denied.
 	res = psCall(t, c, ps, nid(id.PublishSubscribeAddConnection), eoArg(&ua.WriterGroupDataType{}))
-	require.Equal(t, ua.StatusBadTypeMismatch, res.StatusCode)
+	refusedArgs(t, res, ua.StatusBadTypeMismatch)
 	res = psCall(t, c, ps, nid(id.PublishSubscribeAddConnection), eoArg(&ua.PubSubConnectionDataType{Name: "x"}))
 	require.Equal(t, ua.StatusBadConfigurationError, res.StatusCode)
 	res = psCall(t, c, ps, nid(id.PublishSubscribeRemoveConnection), ua.MustVariant(conn))
@@ -211,24 +220,26 @@ func TestPubSubMethodArguments(t *testing.T) {
 
 	for _, m := range []uint32{id.PubSubConnectionTypeAddWriterGroup, id.PubSubConnectionTypeAddReaderGroup} {
 		res = psCall(t, c, conn, nid(m), eoArg(&ua.PubSubConnectionDataType{}))
-		require.Equal(t, ua.StatusBadTypeMismatch, res.StatusCode)
+		refusedArgs(t, res, ua.StatusBadTypeMismatch)
 	}
 	res = psCall(t, c, conn, nid(id.PubSubConnectionTypeAddWriterGroup), eoArg(pubsub.WriterGroup("wg", 1, time.Second)))
 	require.Equal(t, ua.StatusOK, res.StatusCode)
 	wg := res.OutputArguments[0].Value().(*ua.NodeID)
 	res = psCall(t, c, wg, nid(id.WriterGroupTypeAddDataSetWriter), eoArg(&ua.WriterGroupDataType{}))
-	require.Equal(t, ua.StatusBadTypeMismatch, res.StatusCode)
+	refusedArgs(t, res, ua.StatusBadTypeMismatch)
 	res = psCall(t, c, conn, nid(id.PubSubConnectionTypeAddReaderGroup), eoArg(pubsub.ReaderGroup("rg")))
 	require.Equal(t, ua.StatusOK, res.StatusCode)
 	rg := res.OutputArguments[0].Value().(*ua.NodeID)
 	res = psCall(t, c, rg, nid(id.ReaderGroupTypeAddDataSetReader), eoArg(&ua.WriterGroupDataType{}))
-	require.Equal(t, ua.StatusBadTypeMismatch, res.StatusCode)
+	refusedArgs(t, res, ua.StatusBadTypeMismatch)
 
 	// AddPublishedDataItems: argument lengths must agree; flags and index
 	// ranges are kept.
 	vars := []*ua.ExtensionObject{ua.NewExtensionObject(&ua.PublishedVariableDataType{PublishedVariable: v.ID(), IndexRange: "1"})}
 	res = psCall(t, c, dir, nid(id.DataSetFolderTypeAddPublishedDataItems), ua.MustVariant("p"), ua.MustVariant([]string{}), ua.MustVariant([]uint16{}), ua.MustVariant(vars))
-	require.Equal(t, ua.StatusBadInvalidArgument, res.StatusCode)
+	refusedArgs(t, res, ua.StatusOK, ua.StatusBadOutOfRange, ua.StatusOK, ua.StatusOK)
+	res = psCall(t, c, dir, nid(id.DataSetFolderTypeAddPublishedDataItems), ua.MustVariant("p"), ua.MustVariant([]string{"x", "y"}), ua.MustVariant([]uint16{1, 1}), ua.MustVariant(vars))
+	refusedArgs(t, res, ua.StatusOK, ua.StatusBadOutOfRange, ua.StatusBadOutOfRange, ua.StatusOK)
 	res = psCall(t, c, dir, nid(id.DataSetFolderTypeAddPublishedDataItems), ua.MustVariant("p"), ua.MustVariant([]string{"x"}), ua.MustVariant([]uint16{uint16(ua.DataSetFieldFlagsPromotedField)}), ua.MustVariant(vars))
 	require.Equal(t, ua.StatusOK, res.StatusCode)
 	cid, ok := srv.PubSubComponentID(res.OutputArguments[0].Value().(*ua.NodeID))
@@ -240,11 +251,11 @@ func TestPubSubMethodArguments(t *testing.T) {
 	res = psCall(t, c, dir, nid(id.DataSetFolderTypeAddPublishedDataItems), ua.MustVariant("p"), ua.MustVariant([]string{"x"}), ua.MustVariant([]uint16{}), ua.MustVariant(vars))
 	require.Equal(t, ua.StatusBadBrowseNameDuplicated, res.StatusCode)
 	res = psCall(t, c, dir, nid(id.DataSetFolderTypeAddPublishedDataItemsTemplate), ua.MustVariant("t"), eoArg(pubsub.MetaData("t")), ua.MustVariant(vars))
-	require.Equal(t, ua.StatusBadInvalidArgument, res.StatusCode)
+	refusedArgs(t, res, ua.StatusOK, ua.StatusOK, ua.StatusBadOutOfRange)
 	res = psCall(t, c, dir, nid(id.DataSetFolderTypeAddPublishedDataItemsTemplate), ua.MustVariant("t"), eoArg(&ua.WriterGroupDataType{}), ua.MustVariant(vars))
-	require.Equal(t, ua.StatusBadTypeMismatch, res.StatusCode)
+	refusedArgs(t, res, ua.StatusOK, ua.StatusBadTypeMismatch, ua.StatusOK)
 	res = psCall(t, c, dir, nid(id.DataSetFolderTypeRemovePublishedDataSet), ua.MustVariant(conn))
-	require.Equal(t, ua.StatusBadNodeIDUnknown, res.StatusCode)
+	require.Equal(t, ua.StatusBadNodeIDInvalid, res.StatusCode, "not a NodeId of a published DataSet (OPC 10000-14 §9.1.4.5.6)")
 
 	// Enable on an enabled component.
 	res = psCall(t, c, nid(id.PublishSubscribeStatus), nid(id.PubSubStatusTypeEnable))
@@ -404,21 +415,34 @@ func TestPubSubRemoveMethods(t *testing.T) {
 	require.Equal(t, ua.StatusBadBrowseNameDuplicated, res.StatusCode)
 
 	// Wrong argument types and wrong parents.
-	for _, tc := range []struct{ obj, method *ua.NodeID }{
-		{ps, nid(id.PublishSubscribeRemoveConnection)},
-		{conn, nid(id.PubSubConnectionTypeRemoveGroup)},
-		{wg, nid(id.WriterGroupTypeRemoveDataSetWriter)},
-		{rg, nid(id.ReaderGroupTypeRemoveDataSetReader)},
-		{dir, nid(id.DataSetFolderTypeRemovePublishedDataSet)},
+	for _, tc := range []struct {
+		obj, method *ua.NodeID
+		other       ua.StatusCode // a NodeId that is not one of the removed kind
+	}{
+		{ps, nid(id.PublishSubscribeRemoveConnection), ua.StatusBadNodeIDUnknown},         // OPC 10000-14 §9.1.3.5
+		{conn, nid(id.PubSubConnectionTypeRemoveGroup), ua.StatusBadNodeIDUnknown},        // §9.1.5.5
+		{wg, nid(id.WriterGroupTypeRemoveDataSetWriter), ua.StatusBadNodeIDInvalid},       // §9.1.6.5
+		{rg, nid(id.ReaderGroupTypeRemoveDataSetReader), ua.StatusBadNodeIDInvalid},       // §9.1.6.11
+		{dir, nid(id.DataSetFolderTypeRemovePublishedDataSet), ua.StatusBadNodeIDInvalid}, // §9.1.4.5.6
 	} {
 		// The Call service refuses the wrong type (Part 4 §5.12.2.2).
 		res = psCall(t, c, tc.obj, tc.method, ua.MustVariant("x"))
-		require.Equal(t, ua.StatusBadInvalidArgument, res.StatusCode)
-		require.Equal(t, []ua.StatusCode{ua.StatusBadTypeMismatch}, res.InputArgumentResults)
+		refusedArgs(t, res, ua.StatusBadTypeMismatch)
+		res = psCall(t, c, tc.obj, tc.method, ua.MustVariant(ua.NewStringNodeID(9, "nosuch")))
+		require.Equal(t, ua.StatusBadNodeIDUnknown, res.StatusCode)
 		res = psCall(t, c, tc.obj, tc.method, ua.MustVariant(nid(1)))
+		require.Equal(t, tc.other, res.StatusCode)
+		// A null Variant is the null NodeId (OPC 10000-6 §5.1.9).
+		res = psCall(t, c, tc.obj, tc.method, ua.MustVariant(nil))
 		require.Equal(t, ua.StatusBadNodeIDUnknown, res.StatusCode)
 	}
-	require.Equal(t, ua.StatusBadNodeIDUnknown, psCall(t, c, rg, nid(id.ReaderGroupTypeRemoveDataSetReader), ua.MustVariant(w)).StatusCode)
+	require.Equal(t, ua.StatusBadNodeIDInvalid, psCall(t, c, rg, nid(id.ReaderGroupTypeRemoveDataSetReader), ua.MustVariant(w)).StatusCode)
+	// A DataSetWriter of another group is not one of this group.
+	res = psCall(t, c, conn, nid(id.PubSubConnectionTypeAddWriterGroup), eoArg(pubsub.WriterGroup("wg2", 2, time.Second)))
+	require.Equal(t, ua.StatusOK, res.StatusCode)
+	wg2 := res.OutputArguments[0].Value().(*ua.NodeID)
+	require.Equal(t, ua.StatusBadNodeIDUnknown, psCall(t, c, wg2, nid(id.WriterGroupTypeRemoveDataSetWriter), ua.MustVariant(w)).StatusCode)
+	require.Equal(t, ua.StatusOK, psCall(t, c, conn, nid(id.PubSubConnectionTypeRemoveGroup), ua.MustVariant(wg2)).StatusCode)
 
 	// Disable and Enable through the Status objects.
 	st := browseNames(t, c, w)["Status"].NodeID.NodeID
@@ -443,7 +467,7 @@ func TestPubSubRemoveMethods(t *testing.T) {
 	require.Equal(t, []ua.StatusCode{ua.StatusBadNodeIDUnknown}, res.OutputArguments[1].Value())
 	res = psCall(t, c, dir, nid(id.DataSetFolderTypeAddPublishedDataItemsTemplate), ua.MustVariant("t"),
 		eoArg(pubsub.MetaData("t", pubsub.Field{Name: "x"})), ua.MustVariant([]*ua.ExtensionObject{ua.NewExtensionObject(&ua.KeyValuePair{})}))
-	require.Equal(t, ua.StatusBadTypeMismatch, res.StatusCode)
+	refusedArgs(t, res, ua.StatusOK, ua.StatusOK, ua.StatusBadTypeMismatch)
 	res = psCall(t, c, dir, nid(id.DataSetFolderTypeAddPublishedDataItemsTemplate), ua.MustVariant("t"),
 		eoArg(pubsub.MetaData("t", pubsub.Field{Name: "x"})), ua.MustVariant([]*ua.ExtensionObject{ua.NewExtensionObject(&ua.PublishedVariableDataType{PublishedVariable: ua.NewStringNodeID(9, "nope")})}))
 	require.Equal(t, ua.StatusBadBrowseNameDuplicated, res.StatusCode)
@@ -498,4 +522,123 @@ func TestPubSubPublishedActionNode(t *testing.T) {
 	require.Contains(t, pn, "DataSetMetaData")
 	require.Contains(t, pn, "w")
 	require.NotContains(t, pn, "PublishedData")
+}
+
+// TestPubSubMethodContracts: the arguments of the configuration Methods are
+// those of their generated contracts (OPC 10000-14 §9.1.3 to §9.1.6): every
+// argument that is refused has its status in the inputArgumentResults, a null
+// Variant is the null value of its DataType (OPC 10000-6 §5.1.9), and a null
+// Structure is none.
+func TestPubSubMethodContracts(t *testing.T) {
+	t.Parallel()
+	srv, surl := testutil.NewTestServer(t, server.WithPubSub(nil))
+	ns := server.NewNodeNameSpace(srv, "test")
+	v := ns.AddNewVariableStringNode("v", int32(1))
+	c := testutil.NewTestClient(t, surl)
+	ps, dir := nid(id.PublishSubscribe), nid(id.PublishSubscribePublishedDataSets)
+	null := ua.MustVariant(nil)
+	nullEO := ua.MustVariant(ua.NewExtensionObject(nil))
+	variable := ua.NewExtensionObject(&ua.PublishedVariableDataType{PublishedVariable: v.ID()})
+	vars := ua.MustVariant([]*ua.ExtensionObject{variable})
+	nullVar := ua.MustVariant([]*ua.ExtensionObject{variable, ua.NewExtensionObject(nil)})
+	md := eoArg(pubsub.MetaData("m", pubsub.Field{Name: "x"}))
+	// A Structure package ua has no Go type for.
+	unknown := ua.MustVariant(&ua.ExtensionObject{
+		TypeID: ua.NewExpandedNodeID(ua.NewStringNodeID(9, "unknown"), "", 0), EncodingMask: ua.ExtensionObjectBinary, Value: []byte{1},
+	})
+
+	res := psCall(t, c, ps, nid(id.PublishSubscribeAddConnection), eoArg(pubsub.UDPConnection("c", pubsubUDPURL(t), uint16(1))))
+	require.Equal(t, ua.StatusOK, res.StatusCode)
+	conn := res.OutputArguments[0].Value().(*ua.NodeID)
+	res = psCall(t, c, conn, nid(id.PubSubConnectionTypeAddWriterGroup), eoArg(pubsub.WriterGroup("wg", 1, time.Second)))
+	require.Equal(t, ua.StatusOK, res.StatusCode)
+	wg := res.OutputArguments[0].Value().(*ua.NodeID)
+	res = psCall(t, c, conn, nid(id.PubSubConnectionTypeAddReaderGroup), eoArg(pubsub.ReaderGroup("rg")))
+	require.Equal(t, ua.StatusOK, res.StatusCode)
+	rg := res.OutputArguments[0].Value().(*ua.NodeID)
+	before := srv.PubSub().Components()
+
+	for _, tc := range []struct{ obj, method *ua.NodeID }{
+		{ps, nid(id.PublishSubscribeAddConnection)},
+		{conn, nid(id.PubSubConnectionTypeAddWriterGroup)},
+		{conn, nid(id.PubSubConnectionTypeAddReaderGroup)},
+		{wg, nid(id.WriterGroupTypeAddDataSetWriter)},
+		{rg, nid(id.ReaderGroupTypeAddDataSetReader)},
+	} {
+		for _, arg := range []*ua.Variant{null, nullEO, unknown, eoArg(&ua.KeyValuePair{}), ua.MustVariant("x")} {
+			refusedArgs(t, psCall(t, c, tc.obj, tc.method, arg), ua.StatusBadTypeMismatch)
+		}
+		require.Equal(t, ua.StatusBadArgumentsMissing, psCall(t, c, tc.obj, tc.method).StatusCode)
+		require.Equal(t, ua.StatusBadTooManyArguments, psCall(t, c, tc.obj, tc.method, null, null).StatusCode)
+	}
+
+	ok, bad := ua.StatusOK, ua.StatusBadTypeMismatch
+	items, tmpl := nid(id.DataSetFolderTypeAddPublishedDataItems), nid(id.DataSetFolderTypeAddPublishedDataItemsTemplate)
+	aliases, flags := ua.MustVariant([]string{"x"}), ua.MustVariant([]uint16{0})
+	name := ua.MustVariant("p")
+	for _, tc := range []struct {
+		method *ua.NodeID
+		args   []*ua.Variant
+		want   []ua.StatusCode
+	}{
+		{items, []*ua.Variant{name, aliases, flags, nullVar}, []ua.StatusCode{ok, ok, ok, bad}},
+		{items, []*ua.Variant{name, aliases, flags, ua.MustVariant([]*ua.ExtensionObject{unknown.Value().(*ua.ExtensionObject)})}, []ua.StatusCode{ok, ok, ok, bad}},
+		{items, []*ua.Variant{ua.MustVariant(int32(1)), ua.MustVariant("x"), flags, vars}, []ua.StatusCode{bad, bad, ok, ok}},
+		{tmpl, []*ua.Variant{name, null, vars}, []ua.StatusCode{ok, bad, ok}},
+		{tmpl, []*ua.Variant{name, nullEO, nullVar}, []ua.StatusCode{ok, bad, bad}},
+		{tmpl, []*ua.Variant{name, eoArg(&ua.KeyValuePair{}), ua.MustVariant([]*ua.ExtensionObject{ua.NewExtensionObject(&ua.KeyValuePair{})})}, []ua.StatusCode{ok, bad, bad}},
+		{tmpl, []*ua.Variant{name, md, nullVar}, []ua.StatusCode{ok, ok, bad}},
+	} {
+		refusedArgs(t, psCall(t, c, dir, tc.method, tc.args...), tc.want...)
+	}
+	require.Equal(t, before, srv.PubSub().Components(), "a refused call changes nothing")
+
+	// Null arrays are empty ones, a null Name is the empty one.
+	res = psCall(t, c, dir, items, ua.MustVariant("null"), null, null, null)
+	require.Equal(t, ua.StatusOK, res.StatusCode)
+	require.Len(t, res.OutputArguments, 3)
+	require.Equal(t, []ua.StatusCode{}, res.OutputArguments[2].Value())
+	res = psCall(t, c, dir, items, null, null, null, null)
+	want := psCall(t, c, dir, items, ua.MustVariant(""), null, null, null)
+	require.NotEqual(t, ua.StatusOK, want.StatusCode)
+	require.Equal(t, want.StatusCode, res.StatusCode)
+}
+
+// TestPubSubMethodAccessBeforeArguments: a caller the authorizer refuses gets
+// that result whatever Structures it sends; the Methods of the contracts are
+// called by their BrowseNames.
+func TestPubSubMethodAccessBeforeArguments(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	var calls []string
+	_, surl := testutil.NewTestServer(t, server.WithPubSub(nil), server.WithPubSubAuthorizer(func(_ context.Context, _ *server.MethodCaller, method string) ua.StatusCode {
+		mu.Lock()
+		defer mu.Unlock()
+		calls = append(calls, method)
+		return ua.StatusBadUserAccessDenied
+	}))
+	c := testutil.NewTestClient(t, surl)
+	ps, dir := nid(id.PublishSubscribe), nid(id.PublishSubscribePublishedDataSets)
+	wrong := eoArg(&ua.KeyValuePair{})
+	noVars := ua.MustVariant([]*ua.ExtensionObject{ua.NewExtensionObject(nil)})
+	for _, tc := range []struct {
+		obj, method *ua.NodeID
+		args        []*ua.Variant
+	}{
+		{ps, nid(id.PublishSubscribeAddConnection), []*ua.Variant{wrong}},
+		{ps, nid(id.PublishSubscribeRemoveConnection), []*ua.Variant{ua.MustVariant(nil)}},
+		{dir, nid(id.DataSetFolderTypeAddPublishedDataItems), []*ua.Variant{ua.MustVariant("p"), ua.MustVariant(nil), ua.MustVariant(nil), noVars}},
+		{dir, nid(id.DataSetFolderTypeAddPublishedDataItemsTemplate), []*ua.Variant{ua.MustVariant("p"), wrong, noVars}},
+		{dir, nid(id.DataSetFolderTypeRemovePublishedDataSet), []*ua.Variant{ua.MustVariant(nid(1))}},
+		{nid(id.PublishSubscribeStatus), nid(id.PubSubStatusTypeEnable), nil},
+		{nid(id.PublishSubscribeStatus), nid(id.PubSubStatusTypeDisable), nil},
+		{nid(id.PublishSubscribeDiagnostics), nid(id.PublishSubscribeDiagnosticsReset), nil},
+	} {
+		res := psCall(t, c, tc.obj, tc.method, tc.args...)
+		require.Equal(t, ua.StatusBadUserAccessDenied, res.StatusCode)
+		require.Empty(t, res.InputArgumentResults)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	require.Equal(t, []string{"AddConnection", "RemoveConnection", "AddPublishedDataItems", "AddPublishedDataItemsTemplate", "RemovePublishedDataSet", "Enable", "Disable", "Reset"}, calls)
 }

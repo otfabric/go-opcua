@@ -821,11 +821,14 @@ RoleSetType and RoleType (OPC 10000-18), of ServerType (OPC 10000-5 §9),
 of TrustListType and ServerConfigurationType (OPC 10000-12 §7.8.2,
 §7.10), and of PubSubConfigurationType, PubSubKeyServiceType,
 SecurityGroupFolderType, PubSubKeyPushTargetType,
-PubSubKeyPushTargetFolderType and PublishSubscribeType (OPC 10000-14
-§9.1.3.7, §8.3, §8.5, §8.6, §8.7, §9.1.3); the families are chosen in
-`cmd/methods/config.go`. The TrustList, push certificate management,
-PubSubConfiguration and SKS Methods of the server (SetSecurityKeys of
-`EnableSecurityKeyPush` among them) use them.
+PubSubKeyPushTargetFolderType, PublishSubscribeType, DataSetFolderType,
+PubSubConnectionType, WriterGroupType, ReaderGroupType, PubSubStatusType
+and PubSubDiagnosticsType (OPC 10000-14 §9.1.3.7, §8.3, §8.5, §8.6, §8.7,
+§9.1.3, §9.1.4.5, §9.1.5, §9.1.6, §9.1.10, §9.1.11); the families are
+chosen in `cmd/methods/config.go`. The TrustList, push certificate
+management, PubSubConfiguration, PubSub configuration model and SKS Methods
+of the server (SetSecurityKeys of `EnableSecurityKeyPush` among them) use
+them.
 
 The contracts of Methods of another namespace are in a package of their
 own, generated from that namespace's NodeSet read with the one of

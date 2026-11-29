@@ -15,11 +15,13 @@ package remote
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uamethod"
 )
 
 // Well-known nodes of the PublishSubscribe object.
@@ -106,79 +108,117 @@ func (r *Client) call(ctx context.Context, obj *ua.NodeID, name string, fallback
 	return res.OutputArguments, nil
 }
 
-func structArg(v any) *ua.Variant { return ua.MustVariant(ua.NewExtensionObject(v)) }
-
-func structsArg[T any](xs []*T) *ua.Variant {
-	out := make([]*ua.ExtensionObject, len(xs))
-	for i, x := range xs {
-		out[i] = ua.NewExtensionObject(x)
+// unpack sets o, the Output of a generated Method contract, from the output
+// arguments of a call. An error is a wrapped *uamethod.ArgumentError: an
+// output of another built-in type, ValueRank or Structure than declared, or
+// more outputs (OPC 10000-4 §5.12.2.2).
+func unpack(o interface{ Unpack([]*ua.Variant) error }, out []*ua.Variant) error {
+	if err := o.Unpack(out); err != nil {
+		return fmt.Errorf("remote: %w", err)
 	}
-	return ua.MustVariant(out)
+	return nil
 }
 
-func nodeIDOut(name string, v *ua.Variant) (*ua.NodeID, error) {
-	n, ok := v.Value().(*ua.NodeID)
-	if !ok {
-		return nil, fmt.Errorf("remote: %s returned %T, want a NodeId", name, v.Value())
-	}
-	return n, nil
-}
-
-func (r *Client) addCall(ctx context.Context, obj *ua.NodeID, name string, fallback uint32, cfg any) (*ua.NodeID, error) {
-	out, err := r.call(ctx, obj, name, fallback, 1, structArg(cfg))
+// addCall calls a Method that adds a component: its only output is the
+// NodeId of the component.
+func (r *Client) addCall(ctx context.Context, obj *ua.NodeID, m *uamethod.Method, method uint32, in []*ua.Variant, o interface{ Unpack([]*ua.Variant) error }) error {
+	out, err := r.call(ctx, obj, m.Name, method, 1, in...)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return nodeIDOut(name, out[0])
+	return unpack(o, out)
+}
+
+// nullOutputs returns out with the null Variants after the first output
+// replaced by the null values of null, the Pack of the zero Output:
+// "applications shall not rely on this distinction" (OPC 10000-6 §5.1.9).
+// The NodeId of the component, the first output, is required.
+func nullOutputs(out, null []*ua.Variant) []*ua.Variant {
+	vs := slices.Clone(out)
+	for i := 1; i < min(len(vs), len(null)); i++ {
+		if vs[i] == nil || vs[i].Type() == ua.TypeIDNull {
+			vs[i] = null[i]
+		}
+	}
+	return vs
 }
 
 // AddConnection adds a PubSubConnection (with its groups, writers and
 // readers) and returns the NodeId of its object.
 func (r *Client) AddConnection(ctx context.Context, cfg *ua.PubSubConnectionDataType) (*ua.NodeID, error) {
-	return r.addCall(ctx, PublishSubscribe, "AddConnection", id.PublishSubscribeAddConnection, cfg)
+	in := uamethod.PublishSubscribeTypeAddConnectionInput{Configuration: cfg}
+	var out uamethod.PublishSubscribeTypeAddConnectionOutput
+	if err := r.addCall(ctx, PublishSubscribe, uamethod.PublishSubscribeTypeAddConnection, id.PublishSubscribeAddConnection, in.Pack(), &out); err != nil {
+		return nil, err
+	}
+	return out.ConnectionID, nil
 }
 
 // RemoveConnection removes a PubSubConnection.
 func (r *Client) RemoveConnection(ctx context.Context, conn *ua.NodeID) error {
-	_, err := r.call(ctx, PublishSubscribe, "RemoveConnection", id.PublishSubscribeRemoveConnection, 0, ua.MustVariant(conn))
+	in := uamethod.PublishSubscribeTypeRemoveConnectionInput{ConnectionID: conn}
+	_, err := r.call(ctx, PublishSubscribe, uamethod.PublishSubscribeTypeRemoveConnection.Name, id.PublishSubscribeRemoveConnection, 0, in.Pack()...)
 	return err
 }
 
 // AddWriterGroup adds a WriterGroup to the connection conn.
 func (r *Client) AddWriterGroup(ctx context.Context, conn *ua.NodeID, cfg *ua.WriterGroupDataType) (*ua.NodeID, error) {
-	return r.addCall(ctx, conn, "AddWriterGroup", id.PubSubConnectionTypeAddWriterGroup, cfg)
+	in := uamethod.PubSubConnectionTypeAddWriterGroupInput{Configuration: cfg}
+	var out uamethod.PubSubConnectionTypeAddWriterGroupOutput
+	if err := r.addCall(ctx, conn, uamethod.PubSubConnectionTypeAddWriterGroup, uamethod.PubSubConnectionTypeAddWriterGroup.ID, in.Pack(), &out); err != nil {
+		return nil, err
+	}
+	return out.GroupID, nil
 }
 
 // AddReaderGroup adds a ReaderGroup to the connection conn.
 func (r *Client) AddReaderGroup(ctx context.Context, conn *ua.NodeID, cfg *ua.ReaderGroupDataType) (*ua.NodeID, error) {
-	return r.addCall(ctx, conn, "AddReaderGroup", id.PubSubConnectionTypeAddReaderGroup, cfg)
+	in := uamethod.PubSubConnectionTypeAddReaderGroupInput{Configuration: cfg}
+	var out uamethod.PubSubConnectionTypeAddReaderGroupOutput
+	if err := r.addCall(ctx, conn, uamethod.PubSubConnectionTypeAddReaderGroup, uamethod.PubSubConnectionTypeAddReaderGroup.ID, in.Pack(), &out); err != nil {
+		return nil, err
+	}
+	return out.GroupID, nil
 }
 
 // RemoveGroup removes a WriterGroup or ReaderGroup of the connection conn.
 func (r *Client) RemoveGroup(ctx context.Context, conn, group *ua.NodeID) error {
-	_, err := r.call(ctx, conn, "RemoveGroup", id.PubSubConnectionTypeRemoveGroup, 0, ua.MustVariant(group))
+	in := uamethod.PubSubConnectionTypeRemoveGroupInput{GroupID: group}
+	_, err := r.call(ctx, conn, uamethod.PubSubConnectionTypeRemoveGroup.Name, uamethod.PubSubConnectionTypeRemoveGroup.ID, 0, in.Pack()...)
 	return err
 }
 
 // AddDataSetWriter adds a DataSetWriter to the WriterGroup group.
 func (r *Client) AddDataSetWriter(ctx context.Context, group *ua.NodeID, cfg *ua.DataSetWriterDataType) (*ua.NodeID, error) {
-	return r.addCall(ctx, group, "AddDataSetWriter", id.WriterGroupTypeAddDataSetWriter, cfg)
+	in := uamethod.WriterGroupTypeAddDataSetWriterInput{Configuration: cfg}
+	var out uamethod.WriterGroupTypeAddDataSetWriterOutput
+	if err := r.addCall(ctx, group, uamethod.WriterGroupTypeAddDataSetWriter, uamethod.WriterGroupTypeAddDataSetWriter.ID, in.Pack(), &out); err != nil {
+		return nil, err
+	}
+	return out.DataSetWriterNodeID, nil
 }
 
 // RemoveDataSetWriter removes a DataSetWriter of the WriterGroup group.
 func (r *Client) RemoveDataSetWriter(ctx context.Context, group, writer *ua.NodeID) error {
-	_, err := r.call(ctx, group, "RemoveDataSetWriter", id.WriterGroupTypeRemoveDataSetWriter, 0, ua.MustVariant(writer))
+	in := uamethod.WriterGroupTypeRemoveDataSetWriterInput{DataSetWriterNodeID: writer}
+	_, err := r.call(ctx, group, uamethod.WriterGroupTypeRemoveDataSetWriter.Name, uamethod.WriterGroupTypeRemoveDataSetWriter.ID, 0, in.Pack()...)
 	return err
 }
 
 // AddDataSetReader adds a DataSetReader to the ReaderGroup group.
 func (r *Client) AddDataSetReader(ctx context.Context, group *ua.NodeID, cfg *ua.DataSetReaderDataType) (*ua.NodeID, error) {
-	return r.addCall(ctx, group, "AddDataSetReader", id.ReaderGroupTypeAddDataSetReader, cfg)
+	in := uamethod.ReaderGroupTypeAddDataSetReaderInput{Configuration: cfg}
+	var out uamethod.ReaderGroupTypeAddDataSetReaderOutput
+	if err := r.addCall(ctx, group, uamethod.ReaderGroupTypeAddDataSetReader, uamethod.ReaderGroupTypeAddDataSetReader.ID, in.Pack(), &out); err != nil {
+		return nil, err
+	}
+	return out.DataSetReaderNodeID, nil
 }
 
 // RemoveDataSetReader removes a DataSetReader of the ReaderGroup group.
 func (r *Client) RemoveDataSetReader(ctx context.Context, group, reader *ua.NodeID) error {
-	_, err := r.call(ctx, group, "RemoveDataSetReader", id.ReaderGroupTypeRemoveDataSetReader, 0, ua.MustVariant(reader))
+	in := uamethod.ReaderGroupTypeRemoveDataSetReaderInput{DataSetReaderNodeID: reader}
+	_, err := r.call(ctx, group, uamethod.ReaderGroupTypeRemoveDataSetReader.Name, uamethod.ReaderGroupTypeRemoveDataSetReader.ID, 0, in.Pack()...)
 	return err
 }
 
@@ -195,49 +235,53 @@ type PublishedDataItemsResult struct {
 // field names, one per variable; flags may be nil or one per variable
 // (ua.DataSetFieldFlagsPromotedField).
 func (r *Client) AddPublishedDataItems(ctx context.Context, name string, aliases []string, flags []ua.DataSetFieldFlags, vars []*ua.PublishedVariableDataType) (*PublishedDataItemsResult, error) {
-	if aliases == nil {
-		aliases = []string{}
+	in := uamethod.DataSetFolderTypeAddPublishedDataItemsInput{
+		Name: name,
+		// None are an empty array, not the null array.
+		FieldNameAliases: append([]string{}, aliases...),
+		FieldFlags:       make([]uint16, len(flags)),
+		VariablesToAdd:   append([]*ua.PublishedVariableDataType{}, vars...),
 	}
-	fl := make([]uint16, len(flags))
 	for i, f := range flags {
-		fl[i] = uint16(f)
+		in.FieldFlags[i] = uint16(f)
 	}
-	out, err := r.call(ctx, PublishedDataSets, "AddPublishedDataItems", id.DataSetFolderTypeAddPublishedDataItems, 3,
-		ua.MustVariant(name), ua.MustVariant(aliases), ua.MustVariant(fl), structsArg(vars))
+	m := uamethod.DataSetFolderTypeAddPublishedDataItems
+	out, err := r.call(ctx, PublishedDataSets, m.Name, m.ID, 3, in.Pack()...)
 	if err != nil {
 		return nil, err
 	}
-	res := &PublishedDataItemsResult{}
-	if res.DataSetNodeID, err = nodeIDOut("AddPublishedDataItems", out[0]); err != nil {
+	var o uamethod.DataSetFolderTypeAddPublishedDataItemsOutput
+	if err := unpack(&o, nullOutputs(out, o.Pack())); err != nil {
 		return nil, err
 	}
-	if e, ok := out[1].Value().(*ua.ExtensionObject); ok && e != nil {
-		res.ConfigurationVersion, _ = e.Value.(*ua.ConfigurationVersionDataType)
-	}
-	res.AddResults, _ = out[2].Value().([]ua.StatusCode)
-	return res, nil
+	return &PublishedDataItemsResult{DataSetNodeID: o.DataSetNodeID, ConfigurationVersion: o.ConfigurationVersion, AddResults: o.AddResults}, nil
 }
 
 // AddPublishedDataItemsTemplate adds a PublishedDataItems data set with
 // given DataSetMetaData (one field per variable). It returns the NodeId of
 // the data set and one status per variable.
 func (r *Client) AddPublishedDataItemsTemplate(ctx context.Context, name string, md *ua.DataSetMetaDataType, vars []*ua.PublishedVariableDataType) (*ua.NodeID, []ua.StatusCode, error) {
-	out, err := r.call(ctx, PublishedDataSets, "AddPublishedDataItemsTemplate", id.DataSetFolderTypeAddPublishedDataItemsTemplate, 2,
-		ua.MustVariant(name), structArg(md), structsArg(vars))
+	in := uamethod.DataSetFolderTypeAddPublishedDataItemsTemplateInput{
+		Name: name, DataSetMetaData: md,
+		// None are an empty array, not the null array.
+		VariablesToAdd: append([]*ua.PublishedVariableDataType{}, vars...),
+	}
+	m := uamethod.DataSetFolderTypeAddPublishedDataItemsTemplate
+	out, err := r.call(ctx, PublishedDataSets, m.Name, m.ID, 2, in.Pack()...)
 	if err != nil {
 		return nil, nil, err
 	}
-	n, err := nodeIDOut("AddPublishedDataItemsTemplate", out[0])
-	if err != nil {
+	var o uamethod.DataSetFolderTypeAddPublishedDataItemsTemplateOutput
+	if err := unpack(&o, nullOutputs(out, o.Pack())); err != nil {
 		return nil, nil, err
 	}
-	results, _ := out[1].Value().([]ua.StatusCode)
-	return n, results, nil
+	return o.DataSetNodeID, o.AddResults, nil
 }
 
 // RemovePublishedDataSet removes a published data set (and its writers).
 func (r *Client) RemovePublishedDataSet(ctx context.Context, dataSet *ua.NodeID) error {
-	_, err := r.call(ctx, PublishedDataSets, "RemovePublishedDataSet", id.DataSetFolderTypeRemovePublishedDataSet, 0, ua.MustVariant(dataSet))
+	in := uamethod.DataSetFolderTypeRemovePublishedDataSetInput{DataSetNodeID: dataSet}
+	_, err := r.call(ctx, PublishedDataSets, uamethod.DataSetFolderTypeRemovePublishedDataSet.Name, uamethod.DataSetFolderTypeRemovePublishedDataSet.ID, 0, in.Pack()...)
 	return err
 }
 
@@ -270,7 +314,7 @@ func (r *Client) Enable(ctx context.Context, component *ua.NodeID) error {
 	if err != nil {
 		return err
 	}
-	_, err = r.call(ctx, st, "Enable", id.PubSubStatusTypeEnable, 0)
+	_, err = r.call(ctx, st, uamethod.PubSubStatusTypeEnable.Name, uamethod.PubSubStatusTypeEnable.ID, 0)
 	return err
 }
 
@@ -280,7 +324,7 @@ func (r *Client) Disable(ctx context.Context, component *ua.NodeID) error {
 	if err != nil {
 		return err
 	}
-	_, err = r.call(ctx, st, "Disable", id.PubSubStatusTypeDisable, 0)
+	_, err = r.call(ctx, st, uamethod.PubSubStatusTypeDisable.Name, uamethod.PubSubStatusTypeDisable.ID, 0)
 	return err
 }
 

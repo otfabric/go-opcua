@@ -1225,9 +1225,10 @@ Package `uamethod` has generated contracts of Methods of namespace 0
 (FileType, FileDirectoryType, RoleSetType, RoleType, ServerType,
 TrustListType, ServerConfigurationType, PubSubConfigurationType,
 PubSubKeyServiceType, SecurityGroupFolderType, PubSubKeyPushTargetType,
-PubSubKeyPushTargetFolderType and PublishSubscribeType; the `gds`,
-`pubsub/remote`, `pubsub/sks` and `uafx/fxcm` clients use them): typed inputs and outputs and a
-call function that checks the outputs against the declaration. A nil
+PubSubKeyPushTargetFolderType, PublishSubscribeType, DataSetFolderType,
+PubSubConnectionType, WriterGroupType, ReaderGroupType, PubSubStatusType
+and PubSubDiagnosticsType; the `gds`, `pubsub/remote`, `pubsub/sks` and
+`uafx/fxcm` clients use them): typed inputs and outputs and a call function that checks the outputs against the declaration. A nil
 method NodeId calls the declaration of the type, which a server maps to
 the Method of the Object (Part 4 §5.12.2.2 in 1.05.06):
 
