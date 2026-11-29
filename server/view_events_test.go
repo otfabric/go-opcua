@@ -190,7 +190,7 @@ func TestViewEvents(t *testing.T) {
 	e.expect(8, verbs{"a": verbRefDeleted, "b": verbRefDeleted})
 	e.a.RemoveRef(ua.NewExpandedNodeID(e.b.ID(), "", 0), ua.NewNumericNodeID(0, id.Organizes), true)
 	e.expect(9, verbs{"a": verbRefDeleted, "b": verbRefDeleted | verbNodeDeleted})
-	e.ns.DeleteNode(v.ID())
+	require.Equal(t, ua.StatusGood, e.ns.DeleteNode(v.ID()))
 	e.expect(10, verbs{"v": verbNodeDeleted})
 
 	// "The value of the ViewVersion shall always be greater than 0".
@@ -201,7 +201,7 @@ func TestViewEvents(t *testing.T) {
 	// A View without Events: the ViewVersion only, also for a Node that is
 	// deleted and still the target of a Reference.
 	require.NoError(t, e.view.SetAttribute(ua.AttributeIDEventNotifier, DataValueFromValue(byte(0))))
-	e.ns.DeleteNode(e.b.ID())
+	require.Equal(t, ua.StatusGood, e.ns.DeleteNode(e.b.ID()))
 	e.expect(2)
 	// An update of Nodes in and out of the View; a ViewVersion without a Value.
 	require.NoError(t, e.version.SetAttribute(ua.AttributeIDValue, &ua.DataValue{}))
@@ -218,7 +218,7 @@ func TestViewEvents(t *testing.T) {
 	e.expect(40, verbs{"a": verbRefAdded})
 
 	// The View is gone.
-	e.ns.DeleteNode(e.view.ID())
+	require.Equal(t, ua.StatusGood, e.ns.DeleteNode(e.view.ID()))
 	e.atView.take()
 	e.a.AddRef(plain, id.Organizes, true)
 	require.Empty(t, e.atView.take())
