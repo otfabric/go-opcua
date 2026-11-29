@@ -122,9 +122,10 @@ func TestMapNamespace_Browse(t *testing.T) {
 		ResultMask:      uint32(ua.BrowseResultMaskAll),
 	})
 	require.Equal(t, ua.StatusGood, root.StatusCode)
-	require.Len(t, root.References, 1)
-	require.Equal(t, ua.NewNumericNodeID(0, id.Organizes), root.References[0].ReferenceTypeID)
-	require.Equal(t, ua.NewNumericExpandedNodeID(0, id.FolderType), root.References[0].TypeDefinition)
+	requireTypeRef(t, root.References[0], id.FolderType, ua.NodeClassObjectType)
+	require.Len(t, root.References, 2)
+	require.Equal(t, ua.NewNumericNodeID(0, id.Organizes), root.References[1].ReferenceTypeID)
+	require.Equal(t, ua.NewNumericExpandedNodeID(0, id.FolderType), root.References[1].TypeDefinition)
 
 	objects := ns.Browse(&ua.BrowseDescription{
 		NodeID:          ua.NewNumericNodeID(0, id.ObjectsFolder),
@@ -132,10 +133,19 @@ func TestMapNamespace_Browse(t *testing.T) {
 		ResultMask:      uint32(ua.BrowseResultMaskAll),
 	})
 	require.Equal(t, ua.StatusGood, objects.StatusCode)
-	require.Len(t, objects.References, 2)
-	for _, r := range objects.References {
+	require.Len(t, objects.References, 3)
+	requireTypeRef(t, objects.References[0], id.FolderType, ua.NodeClassObjectType)
+	for _, r := range objects.References[1:] {
 		require.Equal(t, ua.NewNumericExpandedNodeID(0, id.BaseDataVariableType), r.TypeDefinition)
 	}
+
+	key := ns.Browse(&ua.BrowseDescription{
+		NodeID:          ua.NewStringNodeID(ns.ID(), "a"),
+		BrowseDirection: ua.BrowseDirectionForward,
+		ResultMask:      uint32(ua.BrowseResultMaskAll),
+	})
+	require.Len(t, key.References, 1)
+	requireTypeRef(t, key.References[0], id.BaseDataVariableType, ua.NodeClassVariableType)
 
 	unknown := ns.Browse(&ua.BrowseDescription{
 		NodeID:          ua.NewNumericNodeID(0, 9999),
@@ -143,6 +153,16 @@ func TestMapNamespace_Browse(t *testing.T) {
 	})
 	require.Equal(t, ua.StatusBadNodeIDUnknown, unknown.StatusCode)
 	require.Empty(t, unknown.References)
+}
+
+// requireTypeRef checks the HasTypeDefinition Reference of an Object (Part 3
+// §5.5.1) or a Variable (§5.6.2).
+func requireTypeRef(t *testing.T, r *ua.ReferenceDescription, typ uint32, class ua.NodeClass) {
+	t.Helper()
+	require.Equal(t, ua.NewNumericNodeID(0, id.HasTypeDefinition), r.ReferenceTypeID)
+	require.True(t, r.IsForward)
+	require.Equal(t, ua.NewNumericExpandedNodeID(0, typ).String(), r.NodeID.String())
+	require.Equal(t, class, r.NodeClass)
 }
 
 func TestMapNamespace_Name(t *testing.T) {
@@ -169,16 +189,27 @@ func TestMapNamespace_Attribute_NumericIDs(t *testing.T) {
 	srv := newTestServer()
 	ns := NewMapNamespace(srv, "map_ns_numeric")
 
-	// IntID != 0 but == ObjectsFolder - exercises Objects() read path
-	objFolderNID := ua.NewNumericNodeID(0, 85 /* id.ObjectsFolder */)
-	dv := ns.Attribute(objFolderNID, ua.AttributeIDBrowseName)
-	// May fail with bad attribute, but shouldn't panic.
-	_ = dv
+	// The Objects and Root Objects have the Attributes of the Object NodeClass
+	// (Part 3 §5.5.1).
+	for _, n := range []*Node{ns.Objects(), ns.Root()} {
+		for a, want := range map[ua.AttributeID]any{
+			ua.AttributeIDNodeClass:     int32(ua.NodeClassObject),
+			ua.AttributeIDBrowseName:    n.BrowseName(),
+			ua.AttributeIDDisplayName:   n.DisplayName(),
+			ua.AttributeIDDescription:   &ua.LocalizedText{},
+			ua.AttributeIDEventNotifier: byte(0),
+			ua.AttributeIDNodeID:        n.ID(),
+		} {
+			dv := ns.Attribute(n.ID(), a)
+			require.Equal(t, ua.StatusOK, dv.Status, "%v %v", n.ID(), a)
+			require.Equal(t, want, dv.Value.Value(), "%v %v", n.ID(), a)
+		}
+		require.Equal(t, ua.StatusBadAttributeIDInvalid, ns.Attribute(n.ID(), ua.AttributeIDValue).Status)
+	}
 
-	// IntID != 0 and != ObjectsFolder - exercises BadNodeIDInvalid path
+	// A numeric NodeId that is not in the AddressSpace (Part 4 Table 179).
 	unknownNumID := ua.NewNumericNodeID(0, 9999)
-	dv2 := ns.Attribute(unknownNumID, ua.AttributeIDValue)
-	require.Equal(t, ua.StatusBadNodeIDInvalid, dv2.Status)
+	require.Equal(t, ua.StatusBadNodeIDUnknown, ns.Attribute(unknownNumID, ua.AttributeIDValue).Status)
 }
 
 func TestMapNamespace_Attribute_NodeID(t *testing.T) {

@@ -469,9 +469,11 @@ func New(opts ...Option) (*Server, error) {
 		// Variants themselves: importVariableValue gives every node a
 		// copy of its own.
 		builtinNodeSetValues = make(map[*nodeset.Value]*ua.Variant)
-		for _, v := range builtinNodeSet.OfClass(nodeset.Variable) {
-			if v.Value != nil {
-				builtinNodeSetValues[v.Value] = decodeNodeSetValue(v.Value)
+		for _, class := range []nodeset.NodeClass{nodeset.Variable, nodeset.VariableType} {
+			for _, v := range builtinNodeSet.OfClass(class) {
+				if v.Value != nil {
+					builtinNodeSetValues[v.Value] = decodeNodeSetValue(v.Value)
+				}
 			}
 		}
 	})

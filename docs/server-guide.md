@@ -668,8 +668,8 @@ go func() {
 
 **Best for:** IoT, sensor data, edge devices, minimal overhead.
 
-The Objects node of either namespace has the NamespaceUri as its BrowseName, in
-the namespace itself: `2:http://example.com/sensors` for namespace 2. The keys of
+The Objects node of either namespace is of the FolderType and has the NamespaceUri
+as its BrowseName, in the namespace itself: `2:http://example.com/sensors` for namespace 2. The keys of
 a `MapNamespace` are in its namespace as well (`2:temperature`), and a browse path
 leads to them and through them.
 
@@ -821,8 +821,9 @@ answers them with `Bad_ServiceUnsupported`. Turn them on with
 
 A Node of any NodeClass is added with the NodeAttributes it specifies (Part 4
 §7.24) and the defaults for the others, for a Variable those of its VariableType,
-below its parent by a ReferenceType of any namespace and with its TypeDefinition.
-Attributes that do not belong to the NodeClass are `Bad_NodeAttributesInvalid`, a
+below its parent by a ReferenceType of any namespace and with its TypeDefinition. A
+VariableType of a NodeSet has the IsAbstract, DataType, ValueRank, ArrayDimensions and
+Value that the NodeSet gives it (Part 3 §5.6.5). Attributes that do not belong to the NodeClass are `Bad_NodeAttributesInvalid`, a
 ReferenceType that is abstract or not hierarchical `Bad_ReferenceNotAllowed`, no
 parent `Bad_ParentNodeIdInvalid`, a BrowseName that the parent has already by this
 ReferenceType `Bad_BrowseNameDuplicated`, and a TypeDefinition that is missing for
@@ -1299,7 +1300,9 @@ ModelChangeEvent", and "every time a ModelChangeEvent is issued for a
 Node, its NodeVersion shall be changed" (Part 3 §9.32.2). A node takes
 part when it has a NodeVersion Property: from its NodeSet, from
 `NodeNameSpace.AddNodeVersion`, or from AddNodes with
-`server.WithNodeVersionOnAddNodes(true)` (off by default). For such a node
+`server.WithNodeVersionOnAddNodes(true)` (off by default), which gives one to the
+nodes of the request, but to no Property (§5.6.2) and to none of the nodes that
+AddNodes adds beneath them: NodeVersion is an optional Property. For such a node
 the server reports, and increments the NodeVersion, when
 
 - it is added (`NodeAdded`) or deleted (`NodeDeleted`), by AddNodes,

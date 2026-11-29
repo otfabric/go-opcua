@@ -226,10 +226,7 @@ behaviour you may notice, and the deviations of peers are in
   NodeAttributes it takes: they are written with Write. Of the children of a type
   it adds those with the ModellingRule Mandatory only, at most 1000, and only in a
   `NodeNameSpace` other than namespace 0; their values are those of the
-  InstanceDeclarations, but for one with a value function. A VariableType from a
-  NodeSet has no DataType, ValueRank, Value and IsAbstract: its Variables get
-  the defaults of the server for what the client does not specify, and one that
-  is abstract is not refused.
+  InstanceDeclarations, but for one with a value function.
 - References to Nodes of other servers (`server`, AddReferences): the server does
   not connect to the other server. It neither checks the Node nor adds the other
   end there, and the BrowseName and the TypeDefinition of the Reference are empty.

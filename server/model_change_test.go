@@ -433,6 +433,38 @@ func TestModelChangeNodeManagementBatch(t *testing.T) {
 	require.Empty(t, rec.take(t))
 }
 
+// NodeVersion "does not apply to Properties" (Part 3 §5.6.2): a Property that
+// AddNodes adds gets none, a DataVariable does.
+func TestModelChangeAddNodesProperty(t *testing.T) {
+	s, ns := newModelChangeServer(t, EnableNodeManagement(), WithNodeVersionOnAddNodes(true))
+	parent := NewFolderNode(ua.NewStringNodeID(ns.ID(), "P"), "P")
+	ns.AddNode(parent)
+	svc := &NodeManagementService{srv: s}
+	for _, tc := range []struct {
+		name     string
+		ref, typ uint32
+		version  bool
+	}{
+		{"property", id.HasProperty, id.PropertyType, false},
+		{"by type", id.HasComponent, id.PropertyType, false},
+		{"by reference", id.HasProperty, id.BaseDataVariableType, false},
+		{"variable", id.HasComponent, id.BaseDataVariableType, true},
+	} {
+		r, err := svc.AddNodes(context.Background(), nil, &ua.AddNodesRequest{RequestHeader: reqHeader(), NodesToAdd: []*ua.AddNodesItem{{
+			ParentNodeID:       ua.NewExpandedNodeID(parent.ID(), "", 0),
+			ReferenceTypeID:    ua.NewNumericNodeID(0, tc.ref),
+			RequestedNewNodeID: ua.NewExpandedNodeID(ua.NewStringNodeID(ns.ID(), tc.name), "", 0),
+			BrowseName:         &ua.QualifiedName{NamespaceIndex: ns.ID(), Name: tc.name},
+			NodeClass:          ua.NodeClassVariable,
+			TypeDefinition:     ua.NewNumericExpandedNodeID(0, tc.typ),
+		}}}, 1)
+		require.NoError(t, err)
+		res := r.(*ua.AddNodesResponse).Results[0]
+		require.Equal(t, ua.StatusGood, res.StatusCode, tc.name)
+		require.Equal(t, tc.version, s.Node(res.AddedNodeID).nodeVersionID() != nil, tc.name)
+	}
+}
+
 // Without WithNodeVersionOnAddNodes the nodes AddNodes adds have no
 // NodeVersion: only a parent with one is reported.
 func TestModelChangeAddNodesWithoutNodeVersion(t *testing.T) {

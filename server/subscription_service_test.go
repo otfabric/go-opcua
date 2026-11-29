@@ -239,8 +239,9 @@ func TestDeleteSubscriptions_NilSession(t *testing.T) {
 		resp, err := svc.DeleteSubscriptions(context.Background(), nil, req, 1)
 		require.NoError(t, err)
 		r := resp.(*ua.DeleteSubscriptionsResponse)
-		// Session was nil so the subscription ownership check must reject it.
-		require.Equal(t, ua.StatusBadSessionIDInvalid, r.Results[0])
+		// Session was nil so the subscription ownership check must reject it
+		// (Part 4 §5.14.8.4).
+		require.Equal(t, ua.StatusBadSubscriptionIDInvalid, r.Results[0])
 	})
 }
 

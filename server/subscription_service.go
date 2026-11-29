@@ -211,26 +211,15 @@ func (s *SubscriptionService) ModifySubscription(ctx context.Context, sc *uasc.S
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 
+	// "The Subscription id is not known or is not valid in the context of the
+	// Session" (Part 4 §5.14.3.3, Table 178).
 	sub, ok := s.Subs[req.SubscriptionID]
-	if !ok {
+	if !ok || !sub.ownedBy(session) {
 		return &ua.ModifySubscriptionResponse{
 			ResponseHeader: &ua.ResponseHeader{
 				Timestamp:          time.Now(),
 				RequestHandle:      req.RequestHeader.RequestHandle,
 				ServiceResult:      ua.StatusBadSubscriptionIDInvalid,
-				ServiceDiagnostics: &ua.DiagnosticInfo{},
-				StringTable:        []string{},
-				AdditionalHeader:   ua.NewExtensionObject(nil),
-			},
-		}, nil
-	}
-
-	if !sub.ownedBy(session) {
-		return &ua.ModifySubscriptionResponse{
-			ResponseHeader: &ua.ResponseHeader{
-				Timestamp:          time.Now(),
-				RequestHandle:      req.RequestHeader.RequestHandle,
-				ServiceResult:      ua.StatusBadSessionIDInvalid,
 				ServiceDiagnostics: &ua.DiagnosticInfo{},
 				StringTable:        []string{},
 				AdditionalHeader:   ua.NewExtensionObject(nil),
@@ -295,13 +284,10 @@ func (s *SubscriptionService) SetPublishingMode(ctx context.Context, sc *uasc.Se
 
 	results := make([]ua.StatusCode, len(req.SubscriptionIDs))
 	for i, subID := range req.SubscriptionIDs {
+		// Part 4 §5.14.4.4, Table 178.
 		sub, ok := s.Subs[subID]
-		if !ok {
+		if !ok || !sub.ownedBy(session) {
 			results[i] = ua.StatusBadSubscriptionIDInvalid
-			continue
-		}
-		if !sub.ownedBy(session) {
-			results[i] = ua.StatusBadSessionIDInvalid
 			continue
 		}
 		sub.Mu.Lock()
@@ -783,13 +769,10 @@ func (s *SubscriptionService) DeleteSubscriptions(ctx context.Context, sc *uasc.
 
 		subid := req.SubscriptionIDs[i]
 		s.srv.cfg.logger.Info("subscription deleted by client", "sub_id", subid)
+		// Part 4 §5.14.8.4, Table 178.
 		sub, ok := s.Subs[subid]
-		if !ok {
+		if !ok || !sub.ownedBy(session) {
 			results[i] = ua.StatusBadSubscriptionIDInvalid
-			continue
-		}
-		if !sub.ownedBy(session) {
-			results[i] = ua.StatusBadSessionIDInvalid
 			continue
 		}
 		removed[subid] = s.removeNeedsLock(subid)

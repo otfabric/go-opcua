@@ -363,7 +363,9 @@ func (s *NodeManagementService) addNode(item *ua.AddNodesItem, mc *modelChanges)
 
 	n := newNode(nid, item, typ, attributes)
 	if isNodeNS {
-		if s.srv.cfg.addrSpace.nodeVersionOnAdd && mc != nil {
+		// The NodeVersion "does not apply to Properties" (Part 3 §5.6.2),
+		// which "are not allowed to have Properties" (§4.5.2).
+		if s.srv.cfg.addrSpace.nodeVersionOnAdd && mc != nil && !s.srv.isProperty(item, typ) {
 			nns.AddNodeVersion(n)
 		}
 		nns.addNode(n)
@@ -383,6 +385,14 @@ func (s *NodeManagementService) addNode(item *ua.AddNodesItem, mc *modelChanges)
 		StatusCode:  ua.StatusGood,
 		AddedNodeID: nid,
 	}
+}
+
+// isProperty reports whether item adds a Property: a Variable of the PropertyType,
+// or one that its parent references with HasProperty (Part 3 §4.5.2).
+func (s *Server) isProperty(item *ua.AddNodesItem, typ *Node) bool {
+	return item.NodeClass == ua.NodeClassVariable &&
+		(s.isSubtypeOf(typ.ID(), ua.NewNumericNodeID(0, id.PropertyType)) ||
+			s.isSubtypeOf(item.ReferenceTypeID, ua.NewNumericNodeID(0, id.HasProperty)))
 }
 
 // AddReferences implements the OPC UA AddReferences service.

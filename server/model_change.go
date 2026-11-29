@@ -97,8 +97,9 @@ func WithModelChangeEvents(enabled bool) Option {
 // adds gets a NodeVersion Property, so that the changes of the nodes that
 // clients add are reported in GeneralModelChangeEvents (see
 // [WithModelChangeEvents]); DeleteNodes deletes the Property with its node.
-// The nodes that AddNodes adds beneath it from its TypeDefinition get none. It
-// is off by default.
+// A Property gets none (Part 3 §5.6.2), and neither do the nodes that AddNodes
+// adds beneath a node from its TypeDefinition: NodeVersion is an optional
+// Property. It is off by default.
 func WithNodeVersionOnAddNodes(enabled bool) Option {
 	return func(s *serverConfig) error {
 		s.addrSpace.nodeVersionOnAdd = enabled

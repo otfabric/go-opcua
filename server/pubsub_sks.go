@@ -224,6 +224,10 @@ func (s *Server) EnableSecurityKeyService(ks *pubsubsec.KeyService, opts ...SKSO
 // call is Bad_UserAccessDenied: also when the configuration has no such
 // object, or none of them names an SKS. Without either there is no
 // configuration to compare with, and the Authorizer alone decides.
+//
+// It creates no nodes, but the namespace DefaultSKSNamespaceURI if the server
+// does not have it, as EnableSecurityKeyService does, whose index the indexes of
+// the namespaces added later follow. With SKSNamespace it creates none.
 func (s *Server) EnableSecurityKeyPush(rings *pubsubsec.KeyRings, opts ...SKSOption) error {
 	if rings == nil {
 		return errors.New("server: EnableSecurityKeyPush: nil KeyRings")

@@ -17,6 +17,7 @@ import (
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/errors"
+	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/internal/testutil/testport"
@@ -27,18 +28,23 @@ import (
 )
 
 // subscriptionState asks the server, from a session that does not own the
-// subscription, whether subID exists. A subscription owned by another session
-// answers BadSessionIDInvalid; a deleted one BadSubscriptionIDInvalid.
+// subscription, whether subID exists: GetMonitoredItems of a subscription of
+// another session is Bad_UserAccessDenied, of a deleted one
+// Bad_SubscriptionIdInvalid (Part 5 §9.1). The Services answer both with
+// Bad_SubscriptionIdInvalid (Part 4 Table 178).
 func subscriptionState(t *testing.T, observer *opcua.Client, subID uint32) ua.StatusCode {
 	t.Helper()
-	resp, err := observer.SetPublishingMode(context.Background(), true, subID)
+	res, err := observer.Call(context.Background(), &ua.CallMethodRequest{
+		ObjectID:       ua.NewNumericNodeID(0, id.Server),
+		MethodID:       ua.NewNumericNodeID(0, id.ServerGetMonitoredItems),
+		InputArguments: []*ua.Variant{ua.MustVariant(subID)},
+	})
 	require.NoError(t, err)
-	require.Len(t, resp.Results, 1)
-	return resp.Results[0]
+	return res.StatusCode
 }
 
 var (
-	subscriptionAlive = ua.StatusBadSessionIDInvalid
+	subscriptionAlive = ua.StatusBadUserAccessDenied
 	subscriptionGone  = ua.StatusBadSubscriptionIDInvalid
 )
 
