@@ -591,10 +591,14 @@ func TestPubSubConfigurationSKS_Rollback(t *testing.T) {
 	require.True(t, updateResult(t, r, &ua.PubSubConfiguration2DataType{Connections: []*ua.PubSubConnectionDataType{pubsub.UDPConnection("base", url, uint16(1))}},
 		true, remote.Ref(refAdd, refConn, 0, 0, 0)).ChangesApplied)
 	require.Equal(t, [2]int{1, 0}, hook.counts())
+	var version uint32
 	stored := func() []byte {
 		t.Helper()
 		cfg, err := st.LoadPubSubConfiguration(ctx, []string{"http://opcfoundation.org/UA/"})
 		require.NoError(t, err)
+		// An update that was undone has used its ConfigurationVersion.
+		require.GreaterOrEqual(t, cfg.ConfigurationVersion, version)
+		version, cfg.ConfigurationVersion = cfg.ConfigurationVersion, 0
 		b, err := ua.Encode(cfg)
 		require.NoError(t, err)
 		return b

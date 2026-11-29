@@ -54,5 +54,15 @@ func FuzzRecords(f *testing.F) {
 		if !bytes.Equal(a, b) {
 			t.Fatal("the configuration changed in a round trip")
 		}
+		// The mapping to other namespaces.
+		for i, c := range st2.conns {
+			_ = newNSMap(st2.cnNS[i], nsA[:2]).remap(c)
+		}
+		for i, d := range st2.pds {
+			_ = newNSMap(st2.pdsNS[i], nsA[:2]).remap(d)
+		}
+		if st2.top != nil {
+			_ = newNSMap(st2.topNS, nsA[:2]).remap(st2.top)
+		}
 	})
 }

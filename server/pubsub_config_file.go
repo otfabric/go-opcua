@@ -85,6 +85,7 @@ func (m *pubsubModel) buildConfigFile() {
 		OnChange:            f.changed,
 	})
 	m.file = f
+	s.ps.version.CompareAndSwap(0, versionTime(time.Now()))
 	set := func(nid uint32, v ValueFunc, dynamic bool) {
 		if n := s.ownNode(nid); n != nil {
 			n.mu.Lock()
@@ -107,6 +108,9 @@ func (m *pubsubModel) buildConfigFile() {
 	}, true)
 	set(id.PublishSubscribePubSubConfigurationLastModifiedTime, func() *ua.DataValue {
 		return DataValueFromValue(time.Unix(0, f.modified.Load()).UTC())
+	}, true)
+	set(id.PublishSubscribeConfigurationVersion, func() *ua.DataValue {
+		return DataValueFromValue(s.ps.version.Load())
 	}, true)
 	set(id.PublishSubscribeDefaultSecurityKeyServices, func() *ua.DataValue {
 		return DataValueFromValue(eos(f.m.s.pubsubTop().services))
@@ -150,6 +154,10 @@ func (f *configFile) content() ([]byte, error) {
 		PublishedDataSets: cfg.PublishedDataSets,
 		Connections:       cfg.Connections,
 		Enabled:           cfg.Enabled,
+		// "the Client should open the file with Read + Write (0x03), read
+		// the file, compare the version information and then write the
+		// changes" (§9.1.3.7.1).
+		ConfigurationVersion: f.m.s.ps.version.Load(),
 	}
 	f.m.s.pubsubTop().fill(body)
 	// Left out, not redacted: a null value in a file that is written deletes
@@ -419,7 +427,7 @@ func (f *configFile) applyLocked(ctx context.Context, file *ua.PubSubConfigurati
 			return nil, statusOf(err)
 		}
 		moved = movesBetween(ids, f.m.s.componentsByPath(), u.removed)
-		if err := f.m.s.topChanged(top, &PubSubChange{Context: ctx, Before: old, Moved: moved}, ids); err != nil {
+		if err := f.m.s.topChanged(top, &PubSubChange{Context: ctx, Before: old, Moved: moved, top: u.sks != nil && u.sks.changed, applied: true}, ids); err != nil {
 			return nil, statusOf(err)
 		}
 		// Last, as only its undo is not the same as if it had not been: the
@@ -428,7 +436,7 @@ func (f *configFile) applyLocked(ctx context.Context, file *ua.PubSubConfigurati
 			var err error
 			if undoSKS, err = u.sks.commit(); err != nil {
 				f.m.s.cfg.logger.Warn("pubsub: CloseAndUpdate of SecurityGroups and push targets failed, restoring the configuration", "error", err)
-				if _, rerr := f.restoreLocked(ctx, old, oldTop); rerr != nil {
+				if _, rerr := f.restoreLocked(ctx, old, oldTop, false); rerr != nil {
 					f.m.s.cfg.logger.Error("pubsub: restoring the configuration failed", "error", rerr)
 				}
 				return nil, pubsubsec.StatusCode(err)

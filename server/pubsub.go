@@ -45,11 +45,16 @@ type pubsubState struct {
 	owner atomic.Pointer[pubsubOwnerBox]
 	// top are the top-level fields of the configuration, replaced in txn.
 	top atomic.Pointer[pubsubTop]
+	// version is the ConfigurationVersion of the configuration, 0 before there
+	// is one, written in txn.
+	version atomic.Uint32
 	// sks is the service of EnableSecurityKeyService, until it is closed.
 	sks atomic.Pointer[SecurityKeyService]
 	// restored: the configuration of WithPubSubStore was restored; under
 	// txn.
 	restored bool
+	// stored is what the store of WithPubSubStore holds; under txn.
+	stored storedPubSub
 
 	evMu   sync.Mutex
 	evSubs map[*pubsubEventSub]struct{}

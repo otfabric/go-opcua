@@ -592,9 +592,19 @@ res, err := r.UpdateConfiguration(ctx, &ua.PubSubConfiguration2DataType{
   PubSub transaction then: they do not change the PubSub configuration of the
   server.
 
-Not supported: SubscribedDataSets references (Bad_NotSupported). The
-ConfigurationVersion of the file is ignored and that of the server is not
-updated.
+The ConfigurationVersion, a VersionTime (OPC 10000-4 §7.43), is the time of the
+last change, in the file and as the Property of PublishSubscribe (§9.1.3.2,
+§9.1.3.7.1, §9.1.3.7.6). Each change in the PubSub transaction gives it a new,
+greater value: the Methods of §9.1.3, a CloseAndUpdate that applied changes,
+`UpdatePubSubConfiguration`, `Revert` and `ChangePubSubConfiguration`. A change made
+on the runtime directly (`Server.PubSub()`) and the Methods of the Security Key
+Service do not update it. The one of a file that is written is ignored
+(§9.1.3.7.6). `server.WithPubSubStore` keeps it with the configuration: a change
+of components that are not persisted only does not touch the stored one, so that
+the configuration of a restart has its own version. Without a stored one the server
+starts with the current time.
+
+Not supported: SubscribedDataSets references (Bad_NotSupported).
 
 ## Security
 

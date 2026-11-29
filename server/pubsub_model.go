@@ -114,6 +114,17 @@ func (s *Server) BuildPubSubModel() error {
 	return s.buildPubSubModel()
 }
 
+// pubsubNamespace returns the namespace of the information model, which it adds
+// once.
+func (s *Server) pubsubNamespace() *NodeNameSpace {
+	for _, x := range s.Namespaces() {
+		if ns, ok := x.(*NodeNameSpace); ok && x.Name() == PubSubNamespaceURI {
+			return ns
+		}
+	}
+	return NewNodeNameSpace(s, PubSubNamespaceURI)
+}
+
 // buildPubSubModel publishes the runtime in the address space.
 func (s *Server) buildPubSubModel() error {
 	s.ps.mu.Lock()
@@ -129,16 +140,7 @@ func (s *Server) buildPubSubModel() error {
 	if root == nil || pdsDir == nil || status == nil || state == nil {
 		return errors.New("server: pubsub: the PublishSubscribe object is missing from namespace 0")
 	}
-	var ns *NodeNameSpace
-	for _, x := range s.Namespaces() {
-		if nns, ok := x.(*NodeNameSpace); ok && x.Name() == PubSubNamespaceURI {
-			ns = nns
-		}
-	}
-	if ns == nil {
-		ns = NewNodeNameSpace(s, PubSubNamespaceURI)
-	}
-	m := &pubsubModel{s: s, rt: rt, ns: ns, root: root, pdsDir: pdsDir,
+	m := &pubsubModel{s: s, rt: rt, ns: s.pubsubNamespace(), root: root, pdsDir: pdsDir,
 		comps: map[pubsub.ComponentID]*psComp{}, byNode: map[string]pubsub.ComponentID{}}
 
 	state.mu.Lock()
@@ -794,9 +796,6 @@ func (m *pubsubModel) change(name string, f pubsubHandler) MethodHandler {
 		m.s.ps.txn.Lock()
 		defer m.s.ps.txn.Unlock()
 		h := m.s.pubsubHook()
-		if h == nil && m.s.cfg.pubsubStore == nil {
-			return f(ctx, obj, args)
-		}
 		before, ids := m.rt.Configuration(), m.s.restorerSnapshot(h)
 		out, sc := f(ctx, obj, args)
 		if err := m.s.pubsubChanged(h, &PubSubChange{Context: ctx, Before: before, ids: ids}); err != nil {
