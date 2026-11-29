@@ -62,9 +62,9 @@ func (s *Server) ownedSubscription(ctx context.Context, subID uint32) (*Subscrip
 // MonitoredItems of the subscription, data and event items, in the order
 // they were created.
 func (s *Server) getMonitoredItemsMethod(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	var in uamethod.ServerTypeGetMonitoredItemsInput
-	if err := in.Unpack(args); err != nil {
-		return nil, uamethod.StatusOf(err)
+	in, sc := unpackArguments[uamethod.ServerTypeGetMonitoredItemsInput](ctx, uamethod.ServerTypeGetMonitoredItems, args)
+	if sc != ua.StatusOK {
+		return nil, sc
 	}
 	if _, sc := s.ownedSubscription(ctx, in.SubscriptionID); sc != ua.StatusOK {
 		return nil, sc
@@ -98,9 +98,9 @@ func (s *Server) getMonitoredItemsMethod(ctx context.Context, _, _ *ua.NodeID, a
 // items in Sampling or Disabled mode are left alone; an item that has sent
 // nothing yet has nothing to repeat.
 func (s *Server) resendDataMethod(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	var in uamethod.ServerTypeResendDataInput
-	if err := in.Unpack(args); err != nil {
-		return nil, uamethod.StatusOf(err)
+	in, sc := unpackArguments[uamethod.ServerTypeResendDataInput](ctx, uamethod.ServerTypeResendData, args)
+	if sc != ua.StatusOK {
+		return nil, sc
 	}
 	sub, sc := s.ownedSubscription(ctx, in.SubscriptionID)
 	if sc != ua.StatusOK {
@@ -158,9 +158,9 @@ func copyNotification(n *ua.MonitoredItemNotification) *ua.MonitoredItemNotifica
 // Subscription" (Part 4 §6.8): the count of publishing intervals of that
 // many hours (see DurableSubscriptions).
 func (s *Server) setSubscriptionDurableMethod(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	var in uamethod.ServerTypeSetSubscriptionDurableInput
-	if err := in.Unpack(args); err != nil {
-		return nil, uamethod.StatusOf(err)
+	in, sc := unpackArguments[uamethod.ServerTypeSetSubscriptionDurableInput](ctx, uamethod.ServerTypeSetSubscriptionDurable, args)
+	if sc != ua.StatusOK {
+		return nil, sc
 	}
 	sub, sc := s.ownedSubscription(ctx, in.SubscriptionID)
 	if sc != ua.StatusOK {
@@ -199,9 +199,9 @@ func (s *Server) setSubscriptionDurableMethod(ctx context.Context, _, _ *ua.Node
 // handler, and for a State that is no ServerState (Part 5 §12.6), the
 // server does not accept the requested state (Bad_InvalidState).
 func (s *Server) requestServerStateChangeMethod(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	var in uamethod.ServerTypeRequestServerStateChangeInput
-	if err := in.Unpack(args); err != nil {
-		return nil, uamethod.StatusOf(err)
+	in, sc := unpackArguments[uamethod.ServerTypeRequestServerStateChangeInput](ctx, uamethod.ServerTypeRequestServerStateChange, args)
+	if sc != ua.StatusOK {
+		return nil, sc
 	}
 	caller, _ := MethodCallerFromContext(ctx)
 	if caller == nil || caller.SessionID == nil || !callerHasRole(caller, ua.RoleConfigureAdmin, ua.RoleSecurityAdmin) {

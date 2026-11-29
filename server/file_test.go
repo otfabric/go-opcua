@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/otfabric/go-opcua/internal/methodargs"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -722,8 +723,15 @@ func TestConfigFileInternals(t *testing.T) {
 	require.Equal(t, ua.StatusBadInvalidArgument, sc)
 	// A null element of ConfigurationReferences is no
 	// PubSubConfigurationRefDataType.
-	_, sc = f.closeAndUpdate(ctx, nil, []*ua.Variant{ua.MustVariant(h), ua.MustVariant(false), ua.MustVariant([]*ua.ExtensionObject{ua.NewExtensionObject(nil)})})
-	require.Equal(t, ua.StatusBadTypeMismatch, sc)
+	ar := &methodargs.Results{N: 3}
+	_, sc = f.closeAndUpdate(methodargs.With(ctx, ar), nil, []*ua.Variant{ua.MustVariant(h), ua.MustVariant(false), ua.MustVariant([]*ua.ExtensionObject{ua.NewExtensionObject(nil)})})
+	require.Equal(t, ua.StatusBadInvalidArgument, sc)
+	require.Equal(t, []ua.StatusCode{ua.StatusOK, ua.StatusOK, ua.StatusBadTypeMismatch}, ar.Codes)
+	// "The file handle is not valid."
+	ref := ua.NewExtensionObject(&ua.PubSubConfigurationRefDataType{})
+	_, sc = f.closeAndUpdate(methodargs.With(ctx, ar), nil, []*ua.Variant{ua.MustVariant(h + 1), ua.MustVariant(false), ua.MustVariant([]*ua.ExtensionObject{ref})})
+	require.Equal(t, ua.StatusBadInvalidArgument, sc)
+	require.Equal(t, []ua.StatusCode{ua.StatusBadOutOfRange, ua.StatusOK, ua.StatusOK}, ar.Codes)
 	// The second argument of ReserveIds is missing.
 	_, sc = f.reserveIDs(ctx, nil, []*ua.Variant{ua.MustVariant("profile")})
 	require.Equal(t, ua.StatusBadArgumentsMissing, sc)

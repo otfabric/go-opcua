@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/otfabric/go-opcua/internal/methodargs"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -58,13 +59,15 @@ func TestHandlerArguments(t *testing.T) {
 		_, sc := tc.h(ctx, c, nil)
 		require.Equal(t, ua.StatusBadArgumentsMissing, sc, tc.name)
 
-		// No argument of the Directory is a Double.
+		// No argument of the Directory is a Double: every one is named.
 		args := make([]*ua.Variant, tc.n)
 		for i := range args {
 			args[i] = ua.MustVariant(float64(1))
 		}
-		_, sc = tc.h(ctx, c, args)
+		r := &methodargs.Results{N: tc.n}
+		_, sc = tc.h(methodargs.With(ctx, r), c, args)
 		require.Equal(t, ua.StatusBadInvalidArgument, sc, tc.name)
+		require.Equal(t, statuses(tc.n, ua.StatusBadTypeMismatch), r.Codes, tc.name)
 
 		for i := range args {
 			args[i] = &ua.Variant{}
@@ -74,20 +77,8 @@ func TestHandlerArguments(t *testing.T) {
 		for i := range args {
 			require.Nil(t, args[i].Value(), "%s: the arguments are not changed", tc.name)
 		}
+		// Nor does a handler need the Variants.
+		_, sc = tc.h(ctx, c, make([]*ua.Variant, tc.n))
+		require.Equal(t, tc.null, sc, tc.name)
 	}
-}
-
-// TestNullArgs: only the null Variants at the given positions are
-// replaced, in a copy.
-func TestNullArgs(t *testing.T) {
-	t.Parallel()
-	args := []*ua.Variant{{}, ua.MustVariant("x"), nil, {}}
-	out := nullArgs(args, map[int]any{0: nullStrings, 1: nullStrings, 2: nullStrings, 3: nullString, 4: nullStrings})
-	require.Len(t, out, 4)
-	require.IsType(t, []string(nil), out[0].Value())
-	require.Empty(t, out[0].Value())
-	require.Equal(t, "x", out[1].Value())
-	require.Nil(t, out[2])
-	require.Equal(t, "", out[3].Value())
-	require.Nil(t, args[0].Value())
 }

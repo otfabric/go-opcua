@@ -103,7 +103,7 @@ func TestServeTrustList_ReadOnly(t *testing.T) {
 	_, sc = tlCall(t, s, ctx, mOpen, byte(fileModeWrite|fileModeEraseExisting))
 	require.Equal(t, ua.StatusBadNotWritable, sc)
 	_, sc = tlCall(t, s, ctx, mOpen, byte(0x40))
-	require.Equal(t, ua.StatusBadInvalidArgument, sc)
+	require.Equal(t, ua.StatusBadNotSupported, sc, "Part 12 §7.8.2.2")
 	_, sc = tlCall(t, s, ctx, mOpen, "x")
 	require.Equal(t, ua.StatusBadInvalidArgument, sc)
 	_, sc = tlCall(t, s, ctx, mOpenMasks, "x")

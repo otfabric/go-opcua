@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/methodargs"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uamethod"
@@ -227,7 +228,7 @@ const (
 // getRecords is the GetRecords Method (OPC 10000-26 §5.3, Tables 2 and 3).
 func (l *Log) getRecords(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	var in uamethod.LogObjectTypeGetRecordsInput
-	if sc := unpack(ctx, uamethod.LogObjectTypeGetRecords, args, &in); sc != ua.StatusOK {
+	if sc := methodargs.Unpack(ctx, uamethod.LogObjectTypeGetRecords, args, &in); sc != ua.StatusOK {
 		return nil, sc
 	}
 	// "If EndTime is earlier than StartTime, then the error
@@ -266,7 +267,7 @@ func (l *Log) getRecords(ctx context.Context, _, _ *ua.NodeID, args []*ua.Varian
 	} else {
 		k, sc := l.decodeCP(cp, digest)
 		if sc != ua.StatusGood {
-			return nil, sc
+			return nil, methodargs.OutOfRange(ctx, sc, uamethod.LogObjectTypeGetRecords, "ContinuationPointIn")
 		}
 		i, _ = slices.BinarySearchFunc(l.recs, k, func(e logEntry, k logKey) int { return e.key.compare(k) })
 	}

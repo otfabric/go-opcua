@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/methodargs"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uamethod"
 )
@@ -296,30 +297,30 @@ func (d *FileDirectory) authorize(ctx context.Context, op, p string) ua.StatusCo
 	return d.cfg.Authorize(ctx, c, op, p)
 }
 
-// newEntryLocked checks a name for a new entry of dir: "A directory with
-// the name already exists" or a file is Bad_BrowseNameDuplicated (OPC
+// newEntryLocked checks a name for a new entry of dir, the argument of m:
+// "A directory with the name already exists" or a file is Bad_BrowseNameDuplicated (OPC
 // 10000-20 §4.3.3, §4.3.4: the name is the BrowseName of the Object, which
 // is unique among those dir Organizes).
-func (d *FileDirectory) newEntryLocked(ctx context.Context, op string, dir *dirEntry, name string) ua.StatusCode {
+func (d *FileDirectory) newEntryLocked(ctx context.Context, m *uamethod.Method, argument string, dir *dirEntry, name string) ua.StatusCode {
 	if sc := validName(name); sc != ua.StatusOK {
-		return sc
+		return methodargs.OutOfRange(ctx, sc, m, argument)
 	}
 	if _, ok := dir.children[name]; ok {
 		return ua.StatusBadBrowseNameDuplicated
 	}
-	return d.authorize(ctx, op, childPath(dir, name))
+	return d.authorize(ctx, m.Name, childPath(dir, name))
 }
 
 // createDirectory is CreateDirectory (OPC 10000-20 §4.3.3).
 func (d *FileDirectory) createDirectory(dir *dirEntry) MethodHandler {
 	return func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-		var in uamethod.FileDirectoryTypeCreateDirectoryInput
-		if err := in.Unpack(args); err != nil {
-			return nil, uamethod.StatusOf(err)
+		in, sc := unpackArguments[uamethod.FileDirectoryTypeCreateDirectoryInput](ctx, uamethod.FileDirectoryTypeCreateDirectory, args)
+		if sc != ua.StatusOK {
+			return nil, sc
 		}
 		d.mu.Lock()
 		defer d.mu.Unlock()
-		if sc := d.newEntryLocked(ctx, "CreateDirectory", dir, in.DirectoryName); sc != ua.StatusOK {
+		if sc := d.newEntryLocked(ctx, uamethod.FileDirectoryTypeCreateDirectory, "DirectoryName", dir, in.DirectoryName); sc != ua.StatusOK {
 			return nil, sc
 		}
 		if err := d.cfg.Backend.Mkdir(childPath(dir, in.DirectoryName)); err != nil {
@@ -337,13 +338,13 @@ func (d *FileDirectory) createDirectory(dir *dirEntry) MethodHandler {
 // status of Open.
 func (d *FileDirectory) createFile(dir *dirEntry) MethodHandler {
 	return func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-		var in uamethod.FileDirectoryTypeCreateFileInput
-		if err := in.Unpack(args); err != nil {
-			return nil, uamethod.StatusOf(err)
+		in, sc := unpackArguments[uamethod.FileDirectoryTypeCreateFileInput](ctx, uamethod.FileDirectoryTypeCreateFile, args)
+		if sc != ua.StatusOK {
+			return nil, sc
 		}
 		d.mu.Lock()
 		defer d.mu.Unlock()
-		if sc := d.newEntryLocked(ctx, "CreateFile", dir, in.FileName); sc != ua.StatusOK {
+		if sc := d.newEntryLocked(ctx, uamethod.FileDirectoryTypeCreateFile, "FileName", dir, in.FileName); sc != ua.StatusOK {
 			return nil, sc
 		}
 		if err := d.cfg.Backend.CreateFile(childPath(dir, in.FileName)); err != nil {
@@ -382,9 +383,9 @@ func (d *FileDirectory) childLocked(dir *dirEntry, nid *ua.NodeID) (*dirEntry, u
 // delete is Delete (OPC 10000-20 §4.3.5).
 func (d *FileDirectory) delete(dir *dirEntry) MethodHandler {
 	return func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-		var in uamethod.FileDirectoryTypeDeleteInput
-		if err := in.Unpack(args); err != nil {
-			return nil, uamethod.StatusOf(err)
+		in, sc := unpackArguments[uamethod.FileDirectoryTypeDeleteInput](ctx, uamethod.FileDirectoryTypeDelete, args)
+		if sc != ua.StatusOK {
+			return nil, sc
 		}
 		d.mu.Lock()
 		defer d.mu.Unlock()
@@ -414,9 +415,9 @@ func (d *FileDirectory) delete(dir *dirEntry) MethodHandler {
 // code for it).
 func (d *FileDirectory) moveOrCopy(dir *dirEntry) MethodHandler {
 	return func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-		var in uamethod.FileDirectoryTypeMoveOrCopyInput
-		if err := in.Unpack(args); err != nil {
-			return nil, uamethod.StatusOf(err)
+		in, sc := unpackArguments[uamethod.FileDirectoryTypeMoveOrCopyInput](ctx, uamethod.FileDirectoryTypeMoveOrCopy, args)
+		if sc != ua.StatusOK {
+			return nil, sc
 		}
 		d.mu.Lock()
 		defer d.mu.Unlock()
@@ -428,13 +429,12 @@ func (d *FileDirectory) moveOrCopy(dir *dirEntry) MethodHandler {
 		if in.TargetDirectory != nil {
 			target = d.byID[in.TargetDirectory.String()]
 		}
-		if target == nil || !target.dir {
-			return nil, ua.StatusBadInvalidArgument
-		}
+		valid := target != nil && target.dir
 		for t := target; t != nil; t = t.parent {
-			if t == e {
-				return nil, ua.StatusBadInvalidArgument
-			}
+			valid = valid && t != e
+		}
+		if !valid {
+			return nil, methodargs.OutOfRange(ctx, ua.StatusBadInvalidArgument, uamethod.FileDirectoryTypeMoveOrCopy, "TargetDirectory")
 		}
 		name := in.NewName
 		if name == "" {
@@ -443,7 +443,7 @@ func (d *FileDirectory) moveOrCopy(dir *dirEntry) MethodHandler {
 		if lockedLocked(e) {
 			return nil, ua.StatusBadInvalidState
 		}
-		if sc := d.newEntryLocked(ctx, "MoveOrCopy", target, name); sc != ua.StatusOK {
+		if sc := d.newEntryLocked(ctx, uamethod.FileDirectoryTypeMoveOrCopy, "NewName", target, name); sc != ua.StatusOK {
 			return nil, sc
 		}
 		to := childPath(target, name)

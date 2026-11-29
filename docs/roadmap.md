@@ -151,17 +151,16 @@ Locks of the ControlGroups and ConnectionConfigurationSets of
 `uafx/fxserver`.
 The Call service checks the built-in type and ValueRank of the arguments
 of every namespace against the InputArguments Property (a DataType of a
-companion specification by its supertypes), and a handler names the
-arguments it refuses itself with `server.InvalidArguments`. What remains:
-the validation is not yet one layer driven by the generated contracts:
-the Call service checks built-in types only, while the exact DataType of
-an ExtensionObject body (by its encoding NodeId), the compatibility of a
-subtype with the declared DataType, null Variants of scalar arguments and
-the semantic constraints of a Method (value ranges, enumerations, required
-Strings), with their own status per argument, are checked by each handler
-(the GDS Directory with `gds/gdsmethod`); a server binding of the
-generated contracts would check them once for core, GDS, PubSub, UAFX and
-companion specifications. Also remaining: the mandatory children and state machine transitions, which are not
+companion specification by its supertypes). The handlers of core, PubSub, SKS,
+push, the GDS Directory and UAFX check the rest against the generated
+contracts in one place (`internal/methodargs`): the null Variants of OPC
+10000-6 §5.1.9, the DataType of a Structure package `ua` knows, and the
+inputArgumentResults of every argument that is refused. What remains: a
+Structure of another namespace (an ApplicationRecordDataType, the UAFX
+DataTypes) and the semantic constraints of a Method (value ranges,
+enumerations, required Strings), which no NodeSet has, are checked by the
+handlers, which name the argument; a handler of an application (a companion
+specification) checks its own with `server.InvalidArguments`. Also remaining: the mandatory children and state machine transitions, which are not
 generated.
 
 ## Phase 3: core symmetry

@@ -7,6 +7,7 @@ import (
 	"math"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/methodargs"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx"
@@ -151,7 +152,7 @@ func (f *cmFile) closeAndUpdate(c *ConnectionManager) func(ctx context.Context, 
 		// OptionSet of Byte (Table F.39): an array of Byte, or the
 		// ByteString that is taken for it (OPC 10000-4 §5.12.2.4).
 		var in fxmethod.ConnectionManagerConfigurationTypeCloseAndUpdateInput
-		if sc := unpack(ctx, fxmethod.ConnectionManagerConfigurationTypeCloseAndUpdate, args, &in); sc != ua.StatusOK {
+		if sc := methodargs.Unpack(ctx, fxmethod.ConnectionManagerConfigurationTypeCloseAndUpdate, args, &in); sc != ua.StatusOK {
 			return nil, sc
 		}
 		var ops []uafx.ConnectionConfigurationSetOperation

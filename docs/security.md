@@ -547,7 +547,9 @@ GetRejectedList.
   resumed ones included. The HTTPS group certificate is the TLS certificate; it
   is swapped at ApplyChanges without a restart.
 - **PFX private keys** carry no password in Part 12: the server asks
-  `PushManagement.PFXPassword`. A wrong password is `Bad_SecurityChecksFailed`.
+  `PushManagement.PFXPassword`. A wrong password is `Bad_NotSupported`, as any
+  PrivateKey that is not valid (Part 12 §7.10.5); a key that is not the one of
+  the certificate is `Bad_SecurityChecksFailed`.
 - **TransactionDiagnostics** are readable by SecurityAdmin sessions only.
   ResetToServerDefaults restores the trust lists and certificates the server
   started with and is refused (`Bad_TransactionPending`) while another

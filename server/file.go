@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/methodargs"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uamethod"
 )
@@ -705,63 +706,80 @@ func (f *FileObject) SetPosition(ctx context.Context, h uint32, pos uint64) ua.S
 // node has them (validateMethodInputs).
 
 func (f *FileObject) handleOpen(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	var in uamethod.FileTypeOpenInput
-	if err := in.Unpack(args); err != nil {
-		return nil, uamethod.StatusOf(err)
+	in, sc := unpackArguments[uamethod.FileTypeOpenInput](ctx, uamethod.FileTypeOpen, args)
+	if sc != ua.StatusOK {
+		return nil, sc
 	}
 	h, sc := f.Open(ctx, ua.OpenFileMode(in.Mode))
 	if sc != ua.StatusOK {
-		return nil, sc
+		// "Mode setting is invalid" (§4.2.2)
+		return nil, methodargs.OutOfRange(ctx, sc, uamethod.FileTypeOpen, "Mode")
 	}
 	return (&uamethod.FileTypeOpenOutput{FileHandle: h}).Pack(), ua.StatusOK
 }
 
 func (f *FileObject) handleClose(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	var in uamethod.FileTypeCloseInput
-	if err := in.Unpack(args); err != nil {
-		return nil, uamethod.StatusOf(err)
+	in, sc := unpackArguments[uamethod.FileTypeCloseInput](ctx, uamethod.FileTypeClose, args)
+	if sc != ua.StatusOK {
+		return nil, sc
 	}
-	return nil, f.Close(ctx, in.FileHandle)
+	return nil, fileHandleStatus(ctx, f.Close(ctx, in.FileHandle), uamethod.FileTypeClose)
 }
 
 func (f *FileObject) handleRead(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	var in uamethod.FileTypeReadInput
-	if err := in.Unpack(args); err != nil {
-		return nil, uamethod.StatusOf(err)
+	in, sc := unpackArguments[uamethod.FileTypeReadInput](ctx, uamethod.FileTypeRead, args)
+	if sc != ua.StatusOK {
+		return nil, sc
 	}
 	b, sc := f.Read(ctx, in.FileHandle, in.Length)
 	if sc != ua.StatusOK {
-		return nil, sc
+		// "Invalid file handle in call or non-positive length" (§4.2.4)
+		var bad []string
+		if x, sc := f.handle(ctx, in.FileHandle); sc != ua.StatusOK {
+			bad = append(bad, "FileHandle")
+		} else {
+			x.mu.Unlock()
+		}
+		if in.Length <= 0 {
+			bad = append(bad, "Length")
+		}
+		return nil, methodargs.OutOfRange(ctx, sc, uamethod.FileTypeRead, bad...)
 	}
 	return (&uamethod.FileTypeReadOutput{Data: b}).Pack(), ua.StatusOK
 }
 
 func (f *FileObject) handleWrite(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	var in uamethod.FileTypeWriteInput
-	if err := in.Unpack(args); err != nil {
-		return nil, uamethod.StatusOf(err)
+	in, sc := unpackArguments[uamethod.FileTypeWriteInput](ctx, uamethod.FileTypeWrite, args)
+	if sc != ua.StatusOK {
+		return nil, sc
 	}
-	return nil, f.Write(ctx, in.FileHandle, in.Data)
+	return nil, fileHandleStatus(ctx, f.Write(ctx, in.FileHandle, in.Data), uamethod.FileTypeWrite)
 }
 
 func (f *FileObject) handleGetPosition(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	var in uamethod.FileTypeGetPositionInput
-	if err := in.Unpack(args); err != nil {
-		return nil, uamethod.StatusOf(err)
+	in, sc := unpackArguments[uamethod.FileTypeGetPositionInput](ctx, uamethod.FileTypeGetPosition, args)
+	if sc != ua.StatusOK {
+		return nil, sc
 	}
 	pos, sc := f.GetPosition(ctx, in.FileHandle)
 	if sc != ua.StatusOK {
-		return nil, sc
+		return nil, fileHandleStatus(ctx, sc, uamethod.FileTypeGetPosition)
 	}
 	return (&uamethod.FileTypeGetPositionOutput{Position: pos}).Pack(), ua.StatusOK
 }
 
 func (f *FileObject) handleSetPosition(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	var in uamethod.FileTypeSetPositionInput
-	if err := in.Unpack(args); err != nil {
-		return nil, uamethod.StatusOf(err)
+	in, sc := unpackArguments[uamethod.FileTypeSetPositionInput](ctx, uamethod.FileTypeSetPosition, args)
+	if sc != ua.StatusOK {
+		return nil, sc
 	}
-	return nil, f.SetPosition(ctx, in.FileHandle, in.Position)
+	return nil, fileHandleStatus(ctx, f.SetPosition(ctx, in.FileHandle, in.Position), uamethod.FileTypeSetPosition)
+}
+
+// fileHandleStatus is the result sc of a Method of a file: "Invalid file
+// handle in call" is Bad_InvalidArgument (OPC 10000-20 §4.2.3 to §4.2.7).
+func fileHandleStatus(ctx context.Context, sc ua.StatusCode, m *uamethod.Method) ua.StatusCode {
+	return methodargs.OutOfRange(ctx, sc, m, "FileHandle")
 }
 
 // fileRegistry are the FileObjects of a server, whose handles end with

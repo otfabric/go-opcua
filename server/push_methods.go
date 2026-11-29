@@ -26,6 +26,7 @@ import (
 	"github.com/cloudflare/circl/sign/ed448"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/methodargs"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uamethod"
 	"github.com/otfabric/go-opcua/uapolicy"
@@ -217,39 +218,28 @@ func (m *pushManager) slot(g *certGroup, want uint32) (groupCert, uint32, bool) 
 // certOfType returns the certificate of the CertificateGroupId gid (null
 // is the DefaultApplicationGroup) and the CertificateTypeId typ with its
 // concrete type. The certificate of a type the group has no certificate of
-// is empty.
-func (m *pushManager) certOfType(gid, typ *ua.NodeID) (*certGroup, groupCert, uint32, ua.StatusCode) {
+// is empty. Another CertificateGroupId or CertificateTypeId of a call of method
+// is Bad_InvalidArgument.
+func (m *pushManager) certOfType(ctx context.Context, method *uamethod.Method, gid, typ *ua.NodeID) (*certGroup, groupCert, uint32, ua.StatusCode) {
+	refuse := func(argument string) (*certGroup, groupCert, uint32, ua.StatusCode) {
+		return nil, groupCert{}, 0, methodargs.OutOfRange(ctx, ua.StatusBadInvalidArgument, method, argument)
+	}
 	g, ok := m.group(gid)
 	if !ok {
-		return nil, groupCert{}, 0, ua.StatusBadInvalidArgument
+		return refuse("CertificateGroupId")
 	}
 	var want uint32
 	if !isNullNodeID(typ) {
 		if typ.Namespace() != 0 || !isNumericNodeID(typ) {
-			return nil, groupCert{}, 0, ua.StatusBadInvalidArgument
+			return refuse("CertificateTypeId")
 		}
 		want = typ.IntID()
 	}
 	cur, t, ok := m.slot(g, want)
 	if !ok {
-		return nil, groupCert{}, 0, ua.StatusBadInvalidArgument
+		return refuse("CertificateTypeId")
 	}
 	return g, cur, t, ua.StatusOK
-}
-
-// nullArgs returns args with the null Variant at each position of null
-// replaced by the null value of the declared type: the push Methods take a
-// null Variant for an empty IssuerCertificates, PrivateKey, Nonce,
-// DnsNames or IpAddresses, as they did before the generated contracts,
-// which refuse a Variant of another built-in type. args is not changed.
-func nullArgs(args []*ua.Variant, null map[int]any) []*ua.Variant {
-	out := slices.Clone(args)
-	for i, v := range null {
-		if i < len(out) && (out[i] == nil || out[i].Value() == nil) {
-			out[i] = ua.MustVariant(v)
-		}
-	}
-	return out
 }
 
 func isNumericNodeID(n *ua.NodeID) bool {
@@ -288,14 +278,15 @@ func (m *pushManager) checkNewCert(certType uint32, der []byte) (*x509.Certifica
 
 // updateCertificate is UpdateCertificate (Part 12 §7.10.5): a new
 // certificate of a group, with its issuers and, if the server did not make
-// the key, its private key (PEM or PFX). It replaces the certificate of the
+// the key, its private key (PEM or PFX): "The PrivateKey is invalid or the
+// format is not supported" is Bad_NotSupported. It replaces the certificate of the
 // type for new channels or TLS connections when the changes are applied.
 func (m *pushManager) updateCertificate(ctx context.Context, c *MethodCaller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	var in uamethod.ServerConfigurationTypeUpdateCertificateInput
-	if err := in.Unpack(nullArgs(args, map[int]any{3: [][]byte(nil), 5: []byte(nil)})); err != nil {
-		return nil, uamethod.StatusOf(err)
+	in, sc := unpackArguments[uamethod.ServerConfigurationTypeUpdateCertificateInput](ctx, uamethod.ServerConfigurationTypeUpdateCertificate, args)
+	if sc != ua.StatusOK {
+		return nil, sc
 	}
-	g, cur, certType, sc := m.certOfType(in.CertificateGroupID, in.CertificateTypeID)
+	g, cur, certType, sc := m.certOfType(ctx, uamethod.ServerConfigurationTypeUpdateCertificate, in.CertificateGroupID, in.CertificateTypeID)
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
@@ -321,12 +312,12 @@ func (m *pushManager) updateCertificate(ctx context.Context, c *MethodCaller, ar
 	switch strings.ToUpper(format) {
 	case "":
 		if len(keyData) > 0 {
-			return nil, ua.StatusBadInvalidArgument
+			return nil, ua.StatusBadNotSupported
 		}
 	case "PEM":
 		k, err := uapolicy.ParsePrivateKey(keyData)
 		if err != nil {
-			return nil, ua.StatusBadSecurityChecksFailed
+			return nil, ua.StatusBadNotSupported
 		}
 		priv = k
 	case "PFX":
@@ -342,7 +333,7 @@ func (m *pushManager) updateCertificate(ctx context.Context, c *MethodCaller, ar
 		k, _, err := uapolicy.ParsePFX(keyData, password)
 		if err != nil {
 			m.logger().Info("push management: PFX private key rejected", "error", err)
-			return nil, ua.StatusBadSecurityChecksFailed
+			return nil, ua.StatusBadNotSupported
 		}
 		priv = k
 	default:
@@ -401,16 +392,19 @@ func issuedByOneOf(cert *x509.Certificate, issuers []*x509.Certificate) bool {
 // key the server has or a new one (RegeneratePrivateKey), which
 // UpdateCertificate then takes with the certificate issued for it. RSA,
 // ECDSA (NIST and Brainpool), Ed25519 and Ed448 keys are supported.
-func (m *pushManager) createSigningRequest(_ context.Context, _ *MethodCaller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	var in uamethod.ServerConfigurationTypeCreateSigningRequestInput
-	if err := in.Unpack(nullArgs(args, map[int]any{4: []byte(nil)})); err != nil {
-		return nil, uamethod.StatusOf(err)
+func (m *pushManager) createSigningRequest(ctx context.Context, _ *MethodCaller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+	in, sc := unpackArguments[uamethod.ServerConfigurationTypeCreateSigningRequestInput](ctx, uamethod.ServerConfigurationTypeCreateSigningRequest, args)
+	if sc != ua.StatusOK {
+		return nil, sc
 	}
-	g, cur, certType, sc := m.certOfType(in.CertificateGroupID, in.CertificateTypeID)
+	g, cur, certType, sc := m.certOfType(ctx, uamethod.ServerConfigurationTypeCreateSigningRequest, in.CertificateGroupID, in.CertificateTypeID)
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
 	subject, regenerate, nonce := in.SubjectName, in.RegeneratePrivateKey, in.Nonce
+	refuse := func(arguments ...string) ua.StatusCode {
+		return methodargs.OutOfRange(ctx, ua.StatusBadInvalidArgument, uamethod.ServerConfigurationTypeCreateSigningRequest, arguments...)
+	}
 	tmpl := &x509.CertificateRequest{}
 	if cur.cert != nil {
 		curCert, err := uapolicy.ParseCertificate(cur.cert)
@@ -421,7 +415,14 @@ func (m *pushManager) createSigningRequest(_ context.Context, _ *MethodCaller, a
 	} else if subject == "" || !regenerate {
 		// A group without a certificate of the type has neither a subject
 		// nor a key to sign the request with.
-		return nil, ua.StatusBadInvalidArgument
+		var bad []string
+		if subject == "" {
+			bad = append(bad, "SubjectName")
+		}
+		if !regenerate {
+			bad = append(bad, "RegeneratePrivateKey")
+		}
+		return nil, refuse(bad...)
 	} else if uri := m.s.cfg.applicationURI; isAppType(certType) && uri != "" {
 		// The ApplicationUri an application instance certificate needs.
 		u, err := url.Parse(uri)
@@ -433,14 +434,14 @@ func (m *pushManager) createSigningRequest(_ context.Context, _ *MethodCaller, a
 	if subject != "" {
 		name, err := parseSubjectName(subject)
 		if err != nil {
-			return nil, ua.StatusBadInvalidArgument
+			return nil, refuse("SubjectName")
 		}
 		tmpl.Subject = name
 	}
 	key := cur.key
 	if regenerate {
 		if len(nonce) < minCSRNonce {
-			return nil, ua.StatusBadInvalidArgument
+			return nil, refuse("Nonce")
 		}
 		var err error
 		if key, err = generateKey(certType, cur.key, 0); err != nil {
@@ -589,15 +590,18 @@ const defaultCertLifetime = 365
 // which replaces the current one when the changes are applied. It returns
 // the certificate.
 func (m *pushManager) createSelfSignedCertificate(ctx context.Context, c *MethodCaller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	var in uamethod.ServerConfigurationTypeCreateSelfSignedCertificateInput
-	if err := in.Unpack(nullArgs(args, map[int]any{3: []string(nil), 4: []string(nil)})); err != nil {
-		return nil, uamethod.StatusOf(err)
+	in, sc := unpackArguments[uamethod.ServerConfigurationTypeCreateSelfSignedCertificateInput](ctx, uamethod.ServerConfigurationTypeCreateSelfSignedCertificate, args)
+	if sc != ua.StatusOK {
+		return nil, sc
 	}
-	g, cur, certType, sc := m.certOfType(in.CertificateGroupID, in.CertificateTypeID)
+	g, cur, certType, sc := m.certOfType(ctx, uamethod.ServerConfigurationTypeCreateSelfSignedCertificate, in.CertificateGroupID, in.CertificateTypeID)
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
 	subject, dnsNames, ipNames, days, bits := in.SubjectName, in.DNSNames, in.IPAddresses, in.LifetimeInDays, in.KeySizeInBits
+	refuse := func(argument string) ua.StatusCode {
+		return methodargs.OutOfRange(ctx, ua.StatusBadInvalidArgument, uamethod.ServerConfigurationTypeCreateSelfSignedCertificate, argument)
+	}
 	tmpl := &x509.Certificate{}
 	if cur.cert != nil {
 		curCert, err := uapolicy.ParseCertificate(cur.cert)
@@ -606,12 +610,12 @@ func (m *pushManager) createSelfSignedCertificate(ctx context.Context, c *Method
 		}
 		tmpl.Subject, tmpl.DNSNames, tmpl.IPAddresses = curCert.Subject, curCert.DNSNames, curCert.IPAddresses
 	} else if subject == "" {
-		return nil, ua.StatusBadInvalidArgument
+		return nil, refuse("SubjectName")
 	}
 	if subject != "" {
 		name, err := parseSubjectName(subject)
 		if err != nil {
-			return nil, ua.StatusBadInvalidArgument
+			return nil, refuse("SubjectName")
 		}
 		tmpl.Subject = name
 	}
@@ -619,14 +623,14 @@ func (m *pushManager) createSelfSignedCertificate(ctx context.Context, c *Method
 		tmpl.DNSNames, tmpl.IPAddresses = nil, nil
 		for _, d := range dnsNames {
 			if d = strings.TrimSpace(d); d == "" || strings.ContainsAny(d, " /\\@") {
-				return nil, ua.StatusBadInvalidArgument
+				return nil, refuse("DnsNames")
 			}
 			tmpl.DNSNames = append(tmpl.DNSNames, d)
 		}
 		for _, s := range ipNames {
 			ip := net.ParseIP(strings.TrimSpace(s))
 			if ip == nil {
-				return nil, ua.StatusBadInvalidArgument
+				return nil, refuse("IpAddresses")
 			}
 			tmpl.IPAddresses = append(tmpl.IPAddresses, ip)
 		}
@@ -643,7 +647,8 @@ func (m *pushManager) createSelfSignedCertificate(ctx context.Context, c *Method
 	}
 	key, err := generateKey(certType, cur.key, int(bits))
 	if err != nil {
-		return nil, ua.StatusBadInvalidArgument
+		// "The keySizeInBits is not supported."
+		return nil, ua.StatusBadOutOfRange
 	}
 	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 127))
 	if err != nil {
@@ -684,11 +689,11 @@ func (m *pushManager) createSelfSignedCertificate(ctx context.Context, c *Method
 // Deleting and then creating or updating the certificate of the type in
 // one transaction replaces it.
 func (m *pushManager) deleteCertificate(ctx context.Context, c *MethodCaller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	var in uamethod.ServerConfigurationTypeDeleteCertificateInput
-	if err := in.Unpack(args); err != nil {
-		return nil, uamethod.StatusOf(err)
+	in, sc := unpackArguments[uamethod.ServerConfigurationTypeDeleteCertificateInput](ctx, uamethod.ServerConfigurationTypeDeleteCertificate, args)
+	if sc != ua.StatusOK {
+		return nil, sc
 	}
-	g, cur, certType, sc := m.certOfType(in.CertificateGroupID, in.CertificateTypeID)
+	g, cur, certType, sc := m.certOfType(ctx, uamethod.ServerConfigurationTypeDeleteCertificate, in.CertificateGroupID, in.CertificateTypeID)
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
@@ -720,14 +725,14 @@ func (m *pushManager) deleteCertificate(ctx context.Context, c *MethodCaller, ar
 
 // getCertificates is GetCertificates (Part 12 §7.10.8): the certificate
 // types and the certificates of a group that are in use.
-func (m *pushManager) getCertificates(_ context.Context, _ *MethodCaller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	var in uamethod.ServerConfigurationTypeGetCertificatesInput
-	if err := in.Unpack(args); err != nil {
-		return nil, uamethod.StatusOf(err)
+func (m *pushManager) getCertificates(ctx context.Context, _ *MethodCaller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+	in, sc := unpackArguments[uamethod.ServerConfigurationTypeGetCertificatesInput](ctx, uamethod.ServerConfigurationTypeGetCertificates, args)
+	if sc != ua.StatusOK {
+		return nil, sc
 	}
 	g, ok := m.group(in.CertificateGroupID)
 	if !ok {
-		return nil, ua.StatusBadInvalidArgument
+		return nil, methodargs.OutOfRange(ctx, ua.StatusBadInvalidArgument, uamethod.ServerConfigurationTypeGetCertificates, "CertificateGroupId")
 	}
 	types, certs := m.groupCerts(g)
 	tids := make([]*ua.NodeID, len(types))

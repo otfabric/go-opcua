@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/otfabric/go-opcua/gds/gdsmethod"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -58,7 +59,9 @@ func TestQueryPatternLengthIsCheckedBeforeCompiling(t *testing.T) {
 				args[i] = tt.pattern
 				var q *query
 				var sc ua.StatusCode
-				n := allocatedBytes(func() { q, sc = newQuery(args[0], args[1], args[2], nil) })
+				n := allocatedBytes(func() {
+					q, sc = newQuery(t.Context(), gdsmethod.DirectoryTypeQueryServers, args[0], args[1], args[2], "ServerCapabilities", nil)
+				})
 				require.Equal(t, tt.want, sc, "argument %d", i)
 				if sc != ua.StatusOK {
 					require.Nil(t, q)
@@ -163,7 +166,9 @@ func FuzzCompileLike(f *testing.F) {
 	f.Fuzz(func(t *testing.T, pattern string) {
 		if !validString(pattern) {
 			var sc ua.StatusCode
-			n := allocatedBytes(func() { _, sc = newQuery(pattern, "", "", nil) })
+			n := allocatedBytes(func() {
+				_, sc = newQuery(t.Context(), gdsmethod.DirectoryTypeQueryServers, pattern, "", "", "ServerCapabilities", nil)
+			})
 			if sc != ua.StatusBadInvalidArgument {
 				t.Fatalf("a pattern of %d bytes is not refused: %v", len(pattern), sc)
 			}

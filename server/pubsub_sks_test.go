@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -283,7 +285,7 @@ func TestSKS_AddRemoveSecurityGroup(t *testing.T) {
 	res = call(t, alice, pubSubID, getGroupID, "sg2")
 	require.Equal(t, ua.StatusOK, res.StatusCode)
 	require.Equal(t, nid, res.OutputArguments[0].Value())
-	require.Equal(t, ua.StatusBadNotFound, call(t, alice, pubSubID, getGroupID, "nope").StatusCode)
+	require.Equal(t, ua.StatusBadNoMatch, call(t, alice, pubSubID, getGroupID, "nope").StatusCode, "§8.3.3")
 	// The arguments of GetSecurityGroup (Part 14 §8.3.3).
 	require.Equal(t, ua.StatusBadInvalidArgument, call(t, alice, pubSubID, getGroupID, uint32(2)).StatusCode)
 	require.Equal(t, ua.StatusBadArgumentsMissing, call(t, alice, pubSubID, getGroupID).StatusCode)
@@ -300,33 +302,61 @@ func TestSKS_AddRemoveSecurityGroup(t *testing.T) {
 		name string
 		args []any
 		want ua.StatusCode
+		// bad are the arguments that are Bad_OutOfRange in the
+		// inputArgumentResults.
+		bad []int
 	}{
-		{"exists", []any{"sg2", 1000.0, pubsubsec.PolicyURIAes128CTR, uint32(0), uint32(0)}, ua.StatusBadNodeIDExists},
-		{"policy", []any{"sg3", 1000.0, "urn:none", uint32(0), uint32(0)}, ua.StatusBadSecurityPolicyRejected},
-		{"lifetime", []any{"sg3", 0.0, pubsubsec.PolicyURIAes128CTR, uint32(0), uint32(0)}, ua.StatusBadInvalidArgument},
-		{"negative lifetime", []any{"sg3", -1.0, pubsubsec.PolicyURIAes128CTR, uint32(0), uint32(0)}, ua.StatusBadInvalidArgument},
-		{"name", []any{"", 1000.0, pubsubsec.PolicyURIAes128CTR, uint32(0), uint32(0)}, ua.StatusBadInvalidArgument},
+		{"exists", []any{"sg2", 1000.0, pubsubsec.PolicyURIAes128CTR, uint32(0), uint32(0)}, ua.StatusBadNodeIDExists, nil},
+		{"policy", []any{"sg3", 1000.0, "urn:none", uint32(0), uint32(0)}, ua.StatusBadInvalidArgument, []int{2}},
+		{"lifetime", []any{"sg3", math.NaN(), pubsubsec.PolicyURIAes128CTR, uint32(0), uint32(0)}, ua.StatusBadInvalidArgument, []int{1}},
+		{"short lifetime", []any{"sg3", 1e-7, pubsubsec.PolicyURIAes128CTR, uint32(0), uint32(0)}, ua.StatusBadInvalidArgument, []int{1}},
+		{"negative lifetime", []any{"sg3", -1.0, pubsubsec.PolicyURIAes128CTR, uint32(0), uint32(0)}, ua.StatusBadInvalidArgument, []int{1}},
+		{"name", []any{"", 1000.0, pubsubsec.PolicyURIAes128CTR, uint32(0), uint32(0)}, ua.StatusBadInvalidArgument, []int{0}},
+		{"long name, lifetime and policy", []any{strings.Repeat("n", pubsubsec.MaxSecurityGroupIDLength+1), -1.0, "urn:none", uint32(0), uint32(0)}, ua.StatusBadInvalidArgument, []int{0, 1, 2}},
 		// A wrong type is refused by the Call service (Part 4 §5.12.2.2).
-		{"types", []any{"sg3", "1000", pubsubsec.PolicyURIAes128CTR, uint32(0), uint32(0)}, ua.StatusBadInvalidArgument},
-		// MaxPastKeyCount + MaxFutureKeyCount is at most 65534.
-		{"future keys", []any{"sg3", 1000.0, pubsubsec.PolicyURIAes128CTR, uint32(65535), uint32(0)}, ua.StatusBadInvalidArgument},
-		{"past keys", []any{"sg3", 1000.0, pubsubsec.PolicyURIAes128CTR, uint32(0), uint32(65535)}, ua.StatusBadInvalidArgument},
-		{"past and future keys", []any{"sg3", 1000.0, pubsubsec.PolicyURIAes128CTR, uint32(32767), uint32(32768)}, ua.StatusBadInvalidArgument},
-		{"largest key counts", []any{"sg3", 1000.0, pubsubsec.PolicyURIAes128CTR, uint32(0xffffffff), uint32(0xffffffff)}, ua.StatusBadInvalidArgument},
+		{"types", []any{"sg3", "1000", pubsubsec.PolicyURIAes128CTR, uint32(0), uint32(0)}, ua.StatusBadInvalidArgument, nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			require.Equal(t, c.want, call(t, alice, groupsID, addGroupID, c.args...).StatusCode)
+			res := call(t, alice, groupsID, addGroupID, c.args...)
+			require.Equal(t, c.want, res.StatusCode)
+			if c.bad == nil {
+				return
+			}
+			want := make([]ua.StatusCode, 5)
+			for _, i := range c.bad {
+				want[i] = ua.StatusBadOutOfRange
+			}
+			require.Equal(t, want, res.InputArgumentResults)
 		})
 	}
 	_, ok = ks.SecurityGroup("sg3")
 	require.False(t, ok, "no group was added")
-	// At the limit the group is added.
-	res = call(t, alice, groupsID, addGroupID, "sg4", 1000.0, pubsubsec.PolicyURIAes128CTR, uint32(32767), uint32(32767))
-	require.Equal(t, ua.StatusOK, res.StatusCode)
-	cfg, ok = ks.SecurityGroup("sg4")
-	require.True(t, ok)
-	require.Equal(t, uint32(32767), cfg.MaxFutureKeyCount)
+	// MaxPastKeyCount + MaxFutureKeyCount is at most 65534: "If the requested
+	// value exceeds the limits defined by the SKS, the value is adjusted".
+	for i, c := range []struct{ future, past, wantFuture, wantPast uint32 }{
+		{32767, 32767, 32767, 32767},
+		{65535, 0, 65534, 0},
+		{0, 65535, 0, 65534},
+		{32767, 32768, 32767, 32767},
+		{0xffffffff, 0xffffffff, 65534, 0},
+	} {
+		name := fmt.Sprintf("counts %d", i)
+		require.Equal(t, ua.StatusOK, call(t, alice, groupsID, addGroupID, name, 1000.0, pubsubsec.PolicyURIAes128CTR, c.future, c.past).StatusCode)
+		cfg, ok = ks.SecurityGroup(name)
+		require.True(t, ok)
+		require.Equal(t, c.wantFuture, cfg.MaxFutureKeyCount)
+		require.Equal(t, c.wantPast, cfg.MaxPastKeyCount)
+	}
+	// "If 0 is passed in, the SKS sets the default KeyLifetime", and for a null
+	// or empty String the default SecurityPolicyUri.
+	for name, uri := range map[string]any{"default empty": "", "default null": nil} {
+		require.Equal(t, ua.StatusOK, call(t, alice, groupsID, addGroupID, name, 0.0, uri, uint32(0), uint32(0)).StatusCode, name)
+		cfg, ok = ks.SecurityGroup(name)
+		require.True(t, ok)
+		require.Equal(t, time.Hour, cfg.KeyLifetime)
+		require.Equal(t, pubsubsec.PolicyURIAes256CTR, cfg.SecurityPolicyURI)
+	}
 
 	// A group in a SecurityGroupFolder, added through the folder.
 	folder, ok := s.sks.SecurityGroupFolderNodeID("plant", "line 1")
@@ -447,6 +477,11 @@ func TestSKS_SetSecurityKeys(t *testing.T) {
 		{"matrix of future keys", []any{"pushed", p.URI(), uint32(1), key(1), ua.MustVariant([][][]byte{{key(2)}, {key(3)}}), 0.0, 1000.0}, ua.StatusBadInvalidArgument},
 		{"missing", []any{"pushed", p.URI()}, ua.StatusBadArgumentsMissing},
 	}
+	// The inputArgumentResults (OPC 10000-4 §5.12.2.4, Table 61).
+	res = call(t, alice, pubSubID, setKeysID, "pushed", p.URI(), uint32(0), key(1), [][]byte{}, -1.0, -5.0)
+	require.Equal(t, ua.StatusBadInvalidArgument, res.StatusCode)
+	bad := ua.StatusBadOutOfRange
+	require.Equal(t, []ua.StatusCode{0, 0, bad, 0, 0, bad, bad}, res.InputArgumentResults)
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			require.Equal(t, c.want, call(t, alice, pubSubID, setKeysID, c.args...).StatusCode)

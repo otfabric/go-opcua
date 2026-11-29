@@ -142,7 +142,7 @@ func TestCertificates_SigningRequestErrors(t *testing.T) {
 	require.ErrorIs(t, err, ua.StatusBadInvalidArgument, "the user token group issues nothing")
 	_, err = self.StartSigningRequest(ctx, appID, e.gds.node(gdsid.DirectoryCertificateGroupsDefaultHTTPSGroup), nil,
 		csrFor(t, newKey(t, testpki.CurveP384), testClientURI))
-	require.ErrorIs(t, err, ua.StatusBadInvalidArgument, "an HTTPS key the GDS has no CA for")
+	require.ErrorIs(t, err, ua.StatusBadNotSupported, "an HTTPS key the GDS has no CA for")
 	_, err = self.StartSigningRequest(ctx, appID, nil, ua.NewNumericNodeID(0, id.RsaSha256ApplicationCertificateType), good)
 	require.ErrorIs(t, err, ua.StatusBadInvalidArgument, "a type the group does not issue")
 	_, err = self.StartSigningRequest(ctx, appID, nil, ua.NewNumericNodeID(3, id.EccNistP256ApplicationCertificateType), good)

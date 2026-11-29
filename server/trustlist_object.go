@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/methodargs"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uamethod"
 	"github.com/otfabric/go-opcua/uapolicy"
@@ -241,13 +242,26 @@ func (t *TrustListObject) readContent(masks ua.TrustListMasks) ([]byte, ua.Statu
 func (t *TrustListObject) open(ctx context.Context, _ *MethodCaller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.file.Method("Open")(ctx, nil, nil, args)
+	return openTrustList(ctx, t.file, args)
+}
+
+// openTrustList is Open of a TrustList: "If other modes are requested the
+// return code is Bad_NotSupported" (OPC 10000-12 §7.8.2.2).
+func openTrustList(ctx context.Context, f *FileObject, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+	in, sc := unpackArguments[uamethod.FileTypeOpenInput](ctx, uamethod.FileTypeOpen, args)
+	if sc != ua.StatusOK {
+		return nil, sc
+	}
+	if !slices.Contains(trustListModes, ua.OpenFileMode(in.Mode)) {
+		return nil, ua.StatusBadNotSupported
+	}
+	return f.handleOpen(ctx, nil, nil, args)
 }
 
 func (t *TrustListObject) openWithMasks(ctx context.Context, _ *MethodCaller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	var in uamethod.TrustListTypeOpenWithMasksInput
-	if err := in.Unpack(args); err != nil {
-		return nil, uamethod.StatusOf(err)
+	in, sc := unpackArguments[uamethod.TrustListTypeOpenWithMasksInput](ctx, uamethod.TrustListTypeOpenWithMasks, args)
+	if sc != ua.StatusOK {
+		return nil, sc
 	}
 	b, sc := t.readContent(ua.TrustListMasks(in.Masks))
 	if sc != ua.StatusOK {
@@ -288,15 +302,15 @@ func (t *TrustListObject) updateLocked(ctx context.Context, c *MethodCaller, d *
 }
 
 func (t *TrustListObject) closeAndUpdate(ctx context.Context, c *MethodCaller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	var in uamethod.TrustListTypeCloseAndUpdateInput
-	if err := in.Unpack(args); err != nil {
-		return nil, uamethod.StatusOf(err)
+	in, sc := unpackArguments[uamethod.TrustListTypeCloseAndUpdateInput](ctx, uamethod.TrustListTypeCloseAndUpdate, args)
+	if sc != ua.StatusOK {
+		return nil, sc
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	b, sc := t.file.CloseAndTake(ctx, in.FileHandle, nil)
 	if sc != ua.StatusOK {
-		return nil, sc
+		return nil, fileHandleStatus(ctx, sc, uamethod.TrustListTypeCloseAndUpdate)
 	}
 	upd, sc := decodeTrustList(b)
 	if sc != ua.StatusOK {
@@ -310,9 +324,9 @@ func (t *TrustListObject) closeAndUpdate(ctx context.Context, c *MethodCaller, a
 }
 
 func (t *TrustListObject) addCertificate(ctx context.Context, c *MethodCaller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	var in uamethod.TrustListTypeAddCertificateInput
-	if err := in.Unpack(args); err != nil {
-		return nil, uamethod.StatusOf(err)
+	in, sc := unpackArguments[uamethod.TrustListTypeAddCertificateInput](ctx, uamethod.TrustListTypeAddCertificate, args)
+	if sc != ua.StatusOK {
+		return nil, sc
 	}
 	der, trusted := in.Certificate, in.IsTrustedCertificate
 	if t.cfg.Update == nil {
@@ -337,9 +351,9 @@ func (t *TrustListObject) addCertificate(ctx context.Context, c *MethodCaller, a
 }
 
 func (t *TrustListObject) removeCertificate(ctx context.Context, c *MethodCaller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	var in uamethod.TrustListTypeRemoveCertificateInput
-	if err := in.Unpack(args); err != nil {
-		return nil, uamethod.StatusOf(err)
+	in, sc := unpackArguments[uamethod.TrustListTypeRemoveCertificateInput](ctx, uamethod.TrustListTypeRemoveCertificate, args)
+	if sc != ua.StatusOK {
+		return nil, sc
 	}
 	thumb, trusted := in.Thumbprint, in.IsTrustedCertificate
 	if t.cfg.Update == nil {
@@ -359,7 +373,7 @@ func (t *TrustListObject) removeCertificate(ctx context.Context, c *MethodCaller
 		return strings.EqualFold(hex.EncodeToString(uapolicy.Thumbprint(der)), strings.TrimSpace(thumb))
 	})
 	if i < 0 {
-		return nil, ua.StatusBadInvalidArgument
+		return nil, unknownThumbprint(ctx)
 	}
 	cert, err := uapolicy.ParseCertificate((*certs)[i])
 	*certs = slices.Delete(*certs, i, i+1)
@@ -369,4 +383,11 @@ func (t *TrustListObject) removeCertificate(ctx context.Context, c *MethodCaller
 		})
 	}
 	return nil, t.updateLocked(ctx, c, d)
+}
+
+// unknownThumbprint is the result of RemoveCertificate of a TrustList for a
+// Thumbprint that "does not match a Certificate in the TrustList" (OPC
+// 10000-12 §7.8.2.7).
+func unknownThumbprint(ctx context.Context) ua.StatusCode {
+	return methodargs.OutOfRange(ctx, ua.StatusBadInvalidArgument, uamethod.TrustListTypeRemoveCertificate, "Thumbprint")
 }

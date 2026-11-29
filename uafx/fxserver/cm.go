@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/methodargs"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx"
@@ -386,7 +387,7 @@ func (c *ConnectionManager) editHandler(ctx context.Context, object, method *ua.
 		return nil, ua.StatusBadShutdown
 	}
 	var in fxmethod.ConnectionManagerTypeEditConnectionConfigurationSetsInput
-	if sc := unpack(ctx, fxmethod.ConnectionManagerTypeEditConnectionConfigurationSets, args, &in); sc != ua.StatusGood {
+	if sc := methodargs.Unpack(ctx, fxmethod.ConnectionManagerTypeEditConnectionConfigurationSets, args, &in); sc != ua.StatusGood {
 		// §6.7.4: an audit event for all calls.
 		c.auditCall(ctx, method, args, nil, sc)
 		c.logMethod(ctx, cmEditTag, "", nil, nil, sc)
@@ -503,7 +504,7 @@ func (c *ConnectionManager) processHandler(ctx context.Context, object, method *
 		return nil, ua.StatusBadShutdown
 	}
 	var in fxmethod.ConnectionManagerTypeProcessConnectionConfigurationSetsInput
-	if sc := unpack(ctx, fxmethod.ConnectionManagerTypeProcessConnectionConfigurationSets, args, &in); sc != ua.StatusGood {
+	if sc := methodargs.Unpack(ctx, fxmethod.ConnectionManagerTypeProcessConnectionConfigurationSets, args, &in); sc != ua.StatusGood {
 		// §6.7.5: an audit event for all calls.
 		c.auditCall(ctx, method, args, nil, sc)
 		c.logMethod(ctx, cmProcessTag, "", nil, nil, sc)

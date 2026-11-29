@@ -204,5 +204,5 @@ func TestGDSPush_PFXAndAlarms(t *testing.T) {
 		CertificateType: gds.RsaSha256ApplicationCertificateType, Certificate: cert,
 		PrivateKeyFormat: "PFX", PrivateKey: wrong,
 	})
-	require.ErrorIs(t, err, ua.StatusBadSecurityChecksFailed)
+	require.ErrorIs(t, err, ua.StatusBadNotSupported, "Part 12 §7.10.5")
 }

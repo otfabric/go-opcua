@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/methodargs"
 	pubsubsec "github.com/otfabric/go-opcua/pubsub/security"
 	"github.com/otfabric/go-opcua/server/attrs"
 	"github.com/otfabric/go-opcua/ua"
@@ -111,8 +112,9 @@ type SecurityKeyService struct {
 // nodes follow groups added or removed later through ks. A folder stays
 // when the last SecurityGroup in it is removed.
 //
-// AddSecurityGroup refuses a MaxPastKeyCount + MaxFutureKeyCount above
-// 65534 with Bad_InvalidArgument (see pubsubsec.SecurityGroupConfig).
+// AddSecurityGroup adjusts a MaxPastKeyCount + MaxFutureKeyCount above 65534
+// (see pubsubsec.SecurityGroupConfig) to the limit, and takes a KeyLifetime of 0
+// as 1 hour and a null or empty SecurityPolicyUri as that of PubSub-Aes256-CTR.
 //
 // GetSecurityKeys and GetSecurityGroup only run over a SignAndEncrypt secure
 // channel, the other methods, which carry no keys, over a Sign channel too
@@ -383,9 +385,9 @@ func (h *SecurityKeyService) getSecurityKeys(ctx context.Context, _, _ *ua.NodeI
 	if st := requireEncryption(c); st != ua.StatusOK {
 		return nil, st
 	}
-	var in uamethod.PubSubKeyServiceTypeGetSecurityKeysInput
-	if err := in.Unpack(args); err != nil {
-		return nil, ArgumentStatus(ctx, err)
+	in, sc := unpackArguments[uamethod.PubSubKeyServiceTypeGetSecurityKeysInput](ctx, uamethod.PubSubKeyServiceTypeGetSecurityKeys, args)
+	if sc != ua.StatusOK {
+		return nil, sc
 	}
 	gid := in.SecurityGroupID
 	if _, ok := h.ks.SecurityGroup(gid); !ok {
@@ -413,14 +415,15 @@ func (h *SecurityKeyService) getSecurityGroup(ctx context.Context, _, _ *ua.Node
 	if st := requireEncryption(c); st != ua.StatusOK {
 		return nil, st
 	}
-	var in uamethod.PubSubKeyServiceTypeGetSecurityGroupInput
-	if err := in.Unpack(args); err != nil {
-		return nil, ArgumentStatus(ctx, err)
+	in, sc := unpackArguments[uamethod.PubSubKeyServiceTypeGetSecurityGroupInput](ctx, uamethod.PubSubKeyServiceTypeGetSecurityGroup, args)
+	if sc != ua.StatusOK {
+		return nil, sc
 	}
 	gid := in.SecurityGroupID
 	nid, ok := h.SecurityGroupNodeID(gid)
 	if !ok {
-		return nil, ua.StatusBadNotFound
+		// "The SecurityGroupId cannot be found in the Server." (§8.3.3)
+		return nil, ua.StatusBadNoMatch
 	}
 	if err := h.ks.Authorize(ctx, c, pubsubsec.OpGetSecurityGroup, gid); err != nil {
 		return nil, pubsubsec.StatusCode(err)
@@ -429,10 +432,22 @@ func (h *SecurityKeyService) getSecurityGroup(ctx context.Context, _, _ *ua.Node
 	return out.Pack(), ua.StatusOK
 }
 
-// addSecurityGroup is AddSecurityGroup (Part 14 §8.5.2).
+const (
+	// defaultKeyLifetime is the KeyLifetime of a SecurityGroup: "If 0 is
+	// passed in, the SKS sets the default KeyLifetime" (Part 14 §8.5.2).
+	defaultKeyLifetime = time.Hour
+	// maxSecurityGroupKeys is the most past and future keys a SecurityGroup
+	// has beside the current one (pubsubsec.KeyService.AddSecurityGroup).
+	maxSecurityGroupKeys = 0xfffe
+)
+
+// addSecurityGroup is AddSecurityGroup (Part 14 §8.5.2): "If a null or empty
+// String is passed in, the SKS sets the default SecurityPolicyUri", that of
+// PubSub-Aes256-CTR. A SecurityPolicyUri that "is not supported by the SKS" is
+// Bad_InvalidArgument.
 func (h *SecurityKeyService) addSecurityGroup(ctx context.Context, folder, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	var in uamethod.SecurityGroupFolderTypeAddSecurityGroupInput
-	c, st := signedCall(ctx, args, &in)
+	c, st := signedCall(ctx, uamethod.SecurityGroupFolderTypeAddSecurityGroup, args, &in)
 	if st != ua.StatusOK {
 		return nil, st
 	}
@@ -440,21 +455,39 @@ func (h *SecurityKeyService) addSecurityGroup(ctx context.Context, folder, _ *ua
 	if !ok {
 		return nil, ua.StatusBadNodeIDUnknown
 	}
-	name, lifetime, uri := in.SecurityGroupName, in.KeyLifetime, in.SecurityPolicyURI
-	maxFuture, maxPast := in.MaxFutureKeyCount, in.MaxPastKeyCount
+	name, uri := in.SecurityGroupName, in.SecurityPolicyURI
 	if err := h.ks.Authorize(ctx, c, pubsubsec.OpAddSecurityGroup, name); err != nil {
 		return nil, pubsubsec.StatusCode(err)
 	}
-	d, ok := msDuration(lifetime)
-	if !ok {
-		return nil, ua.StatusBadInvalidArgument
+	if uri == "" {
+		uri = pubsubsec.PolicyURIAes256CTR
 	}
+	d, ok := msDuration(in.KeyLifetime)
+	if in.KeyLifetime == 0 {
+		d = defaultKeyLifetime
+	}
+	var bad []string
+	if name == "" || len(name) > pubsubsec.MaxSecurityGroupIDLength {
+		bad = append(bad, "SecurityGroupName")
+	}
+	if !ok || d == 0 {
+		bad = append(bad, "KeyLifetime")
+	}
+	if _, err := pubsubsec.PolicyByURI(uri); err != nil {
+		bad = append(bad, "SecurityPolicyUri")
+	}
+	if bad != nil {
+		return nil, methodargs.OutOfRange(ctx, ua.StatusBadInvalidArgument, uamethod.SecurityGroupFolderTypeAddSecurityGroup, bad...)
+	}
+	// "If the requested value exceeds the limits defined by the SKS, the value
+	// is adjusted by the SKS."
+	maxFuture := min(in.MaxFutureKeyCount, maxSecurityGroupKeys)
 	cfg := pubsubsec.SecurityGroupConfig{
 		SecurityGroupID:     name,
 		SecurityPolicyURI:   uri,
 		KeyLifetime:         d,
 		MaxFutureKeyCount:   maxFuture,
-		MaxPastKeyCount:     maxPast,
+		MaxPastKeyCount:     min(in.MaxPastKeyCount, maxSecurityGroupKeys-maxFuture),
 		SecurityGroupFolder: path,
 	}
 	status := ua.StatusOK
@@ -488,7 +521,7 @@ func sameSecurityGroup(a, b pubsubsec.SecurityGroupConfig) bool {
 // decides first, for a node that is no SecurityGroup as well.
 func (h *SecurityKeyService) removeSecurityGroup(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	var in uamethod.SecurityGroupFolderTypeRemoveSecurityGroupInput
-	c, st := signedCall(ctx, args, &in)
+	c, st := signedCall(ctx, uamethod.SecurityGroupFolderTypeRemoveSecurityGroup, args, &in)
 	if st != ua.StatusOK {
 		return nil, st
 	}
@@ -510,9 +543,9 @@ func setSecurityKeys(ctx context.Context, rings *pubsubsec.KeyRings, o *sksOptio
 	if st := requireEncryption(c); st != ua.StatusOK {
 		return nil, st
 	}
-	var in uamethod.PublishSubscribeTypeSetSecurityKeysInput
-	if err := in.Unpack(args); err != nil {
-		return nil, ArgumentStatus(ctx, err)
+	in, sc := unpackArguments[uamethod.PublishSubscribeTypeSetSecurityKeysInput](ctx, uamethod.PublishSubscribeTypeSetSecurityKeys, args)
+	if sc != ua.StatusOK {
+		return nil, sc
 	}
 	gid, uri, tokenID := in.SecurityGroupID, in.SecurityPolicyURI, in.CurrentTokenID
 	current, future, ttnk, lifetime := in.CurrentKey, in.FutureKeys, in.TimeToNextKey, in.KeyLifetime
@@ -528,8 +561,18 @@ func setSecurityKeys(ctx context.Context, rings *pubsubsec.KeyRings, o *sksOptio
 	}
 	ttnkD, ok1 := msDuration(ttnk)
 	lifeD, ok2 := msDuration(lifetime)
-	if !ok1 || !ok2 {
-		return nil, ua.StatusBadInvalidArgument
+	var bad []string
+	if tokenID == 0 { // "It starts at 1"
+		bad = append(bad, "CurrentTokenId")
+	}
+	if !ok1 {
+		bad = append(bad, "TimeToNextKey")
+	}
+	if !ok2 {
+		bad = append(bad, "KeyLifetime")
+	}
+	if bad != nil {
+		return nil, methodargs.OutOfRange(ctx, ua.StatusBadInvalidArgument, uamethod.PublishSubscribeTypeSetSecurityKeys, bad...)
 	}
 	keys := append([][]byte{current}, future...)
 	if err := ring.SetKeys(uri, tokenID, keys, ttnkD, lifeD); err != nil {
