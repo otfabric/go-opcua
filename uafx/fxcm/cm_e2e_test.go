@@ -199,9 +199,10 @@ func TestConnectionManagerLifecycle(t *testing.T) {
 			Certificate: der,
 			AuthType:    ua.UserTokenTypeUserName,
 		},
-		Monitor: &fxcm.MonitorOptions{Interval: 20 * time.Millisecond},
+		Monitor:    &fxcm.MonitorOptions{Interval: 20 * time.Millisecond},
+		TraceCalls: true,
 	})
-	s := newCMServer(t, m)
+	s := newCMServerWith(t, fxserver.ConnectionManagerOptions{Manager: m, Editable: true, File: true, Log: &fxserver.LogOptions{}})
 	cmNode, err := uafx.ConnectionManagerNode(ctx, s.c)
 	require.NoError(t, err)
 	events := processingEvents(t, s.c, cmNode)
@@ -324,6 +325,31 @@ func TestConnectionManagerLifecycle(t *testing.T) {
 	}
 	diag(uafx.ConnectionNotEstablished)
 	assert.Equal(t, fxcm.StateReady.String(), s.state(t, "Life"))
+
+	// The ConnectionManagerLog has every change of state of the Connection,
+	// each from where the one before ended (§6.8.2).
+	s.cm.Flush()
+	state, reached := uafx.ConnectionNotEstablished, map[uafx.ConnectionState]int{}
+	for _, r := range s.cm.Log().Records() {
+		var from, to string
+		if n, _ := fmt.Sscanf(r.Message.Text, "state of "+r.SourceName+" from %s to %s", &from, &to); n != 2 {
+			continue
+		}
+		require.True(t, r.SourceNode.Equal(set))
+		require.Equal(t, state.String(), from)
+		for v := uafx.ConnectionNotMonitored; v <= uafx.ConnectionError; v++ {
+			if v.String() == to {
+				state = v
+			}
+		}
+		require.Equal(t, to, state.String())
+		reached[state]++
+	}
+	require.Equal(t, uafx.ConnectionNotEstablished, state)
+	require.Equal(t, 2, reached[uafx.ConnectionNotEstablished])
+	require.Positive(t, reached[uafx.ConnectionReady])
+	require.GreaterOrEqual(t, reached[uafx.ConnectionOperational], 2)
+
 	c := m.Counters()
 	assert.Zero(t, c.EstablishCallFailedCount)
 	assert.Zero(t, c.CloseCallFailedCount)

@@ -243,7 +243,7 @@ Every target has a goroutine of its own, which opens one session per round and p
 func NewKeyPusher(ks *KeyService, cfg KeyPusherConfig) (*KeyPusher, error)
 ```
 
-NewKeyPusher returns a KeyPusher for the SecurityGroups of ks, without push targets. A SecurityGroup that is removed from ks is disconnected from its targets. Close ends it.
+NewKeyPusher returns a KeyPusher for the SecurityGroups of ks, without push targets but those of the Store of cfg. A SecurityGroup that is removed from ks is disconnected from its targets. Close ends it. It fails when the Store cannot be loaded or holds a push target AddPushTarget refuses.
 
 #### func (KeyPusher) AddFolder
 
@@ -367,7 +367,15 @@ type KeyPusherConfig struct {
 	// Timeout bounds Dial and every SetSecurityKeys call; 0 is
 	// DefaultPushTimeout.
 	Timeout time.Duration
-	// OnError, if set, is called with the error of every failed push;
+	// Store, if set, has the push targets, their folders and the
+	// SecurityGroups connected to them: NewKeyPusher adds them, and every
+	// change is made when it is durable (Bad_InternalError when the store
+	// refuses it). A SecurityGroup that the KeyService no longer has is not
+	// connected. The keys of the connected ones are pushed at once. Use a
+	// KeyService of OpenKeyService.
+	Store PushTargetStore
+	// OnError, if set, is called with the error of every failed push, and of
+	// Store when it could not forget a SecurityGroup that was removed;
 	// securityGroupID is "" when the target could not be reached. It is
 	// called from the goroutine of the target, must not block, and must not
 	// call Close.
@@ -536,7 +544,9 @@ Remove unregisters the ring of a SecurityGroupId.
 
 ```go
 type KeyService struct {
-	// contains filtered or unexported fields
+
+	// nil: the groups are in memory
+
 }
 ```
 
@@ -550,13 +560,25 @@ func NewKeyService(opts ...Option) *KeyService
 
 NewKeyService returns an empty KeyService. Options: WithClock, WithRandom, WithAuthorizer.
 
+#### func OpenKeyService
+
+```go
+func OpenKeyService(ctx context.Context, st SecurityGroupStore, opts ...Option) (*KeyService, error)
+```
+
+OpenKeyService returns a KeyService with the SecurityGroups of st, which keeps them from then on: AddSecurityGroup, RemoveSecurityGroup, InvalidateKeys and ForceKeyRotation return when the change is durable, and change nothing when st refuses it (Bad\_InternalError). Options are those of NewKeyService.
+
+The store has no keys. A restored SecurityGroup gets new keys, with SecurityTokenIds after those it had, as after InvalidateKeys (Part 14 §8.4.2: "The new current SecurityTokenId shall be incremented beyond the SecurityTokenId of the last invalidated future key"): Publishers and Subscribers change to them at their next fetch, and get them at once from a KeyPusher. The SecurityTokenIds of the time the KeyService was not running are found with the clock; one that was set back over the restart may repeat some.
+
+It fails when st cannot be loaded or written, or holds a SecurityGroup AddSecurityGroup refuses.
+
 #### func (KeyService) AddSecurityGroup
 
 ```go
 func (ks *KeyService) AddSecurityGroup(cfg SecurityGroupConfig) error
 ```
 
-AddSecurityGroup creates a SecurityGroup with a current key (token id 1) and MaxFutureKeyCount future keys, as open62541 does. Errors carry the status codes of AddSecurityGroup: Bad\_InvalidArgument for an empty or too long id, a non-positive KeyLifetime or a MaxPastKeyCount + MaxFutureKeyCount above 65534, Bad\_NodeIdExists for an id in use, Bad\_SecurityPolicyRejected for an unknown policy.
+AddSecurityGroup creates a SecurityGroup with a current key (token id 1) and MaxFutureKeyCount future keys, as open62541 does. Errors carry the status codes of AddSecurityGroup: Bad\_InvalidArgument for an empty or too long id, a non-positive KeyLifetime or a MaxPastKeyCount + MaxFutureKeyCount above 65534, Bad\_NodeIdExists for an id in use, Bad\_SecurityPolicyRejected for an unknown policy, Bad\_InternalError when the store of OpenKeyService refuses it.
 
 #### func (KeyService) Authorize
 
@@ -626,7 +648,7 @@ OnChange registers a function called after a SecurityGroup was added or removed;
 func (ks *KeyService) RemoveSecurityGroup(securityGroupID string) error
 ```
 
-RemoveSecurityGroup deletes a SecurityGroup and its keys (Bad\_NotFound if there is none).
+RemoveSecurityGroup deletes a SecurityGroup and its keys (Bad\_NotFound if there is none, Bad\_InternalError when the store of OpenKeyService refuses it).
 
 #### func (KeyService) SecurityGroup
 
@@ -916,6 +938,21 @@ type PushTargetState struct {
 
 PushTargetState is a PushTarget of a KeyPusher with its state.
 
+### type PushTargetStore
+
+```go
+type PushTargetStore interface {
+	// LoadPushTargets returns the stored push targets, and the paths of the
+	// folders, a folder before the folders in it.
+	LoadPushTargets(ctx context.Context) (targets []StoredTarget, folders [][]string, err error)
+	// StorePushTargets makes targets and folders the stored ones, with the
+	// conditions of SecurityGroupStore.StoreSecurityGroups.
+	StorePushTargets(ctx context.Context, targets []StoredTarget, folders [][]string) error
+}
+```
+
+PushTargetStore keeps the push targets of a KeyPusher and their folders over a restart (KeyPusherConfig.Store). Package pubsub/sksstore has one on a directory.
+
 ### type SecurityGroupConfig
 
 ```go
@@ -947,6 +984,22 @@ type SecurityGroupConfig struct {
 
 SecurityGroupConfig configures a SecurityGroup of a KeyService (SecurityGroupType, Part 14 §9.1.5.3; AddSecurityGroup arguments).
 
+### type SecurityGroupStore
+
+```go
+type SecurityGroupStore interface {
+	// LoadSecurityGroups returns the stored SecurityGroups.
+	LoadSecurityGroups(ctx context.Context) ([]StoredGroup, error)
+	// StoreSecurityGroups makes groups the stored SecurityGroups, all or
+	// nothing, and returns nil when they are durable. After an error the
+	// store must hold the SecurityGroups it held before, or refuse later
+	// writes until it does. It does not keep groups.
+	StoreSecurityGroups(ctx context.Context, groups []StoredGroup) error
+}
+```
+
+SecurityGroupStore keeps the SecurityGroups of a KeyService over a restart (OpenKeyService). Package pubsub/sksstore has one on a directory.
+
 ### type SecurityKeys
 
 ```go
@@ -964,3 +1017,29 @@ type SecurityKeys struct {
 ```
 
 SecurityKeys is the result of GetSecurityKeys and the input of SetSecurityKeys (Part 14 §8.3.2, §9.1.3.3).
+
+### type StoredGroup
+
+```go
+type StoredGroup struct {
+	Config SecurityGroupConfig
+	// LastTokenID is the SecurityTokenId of the last key the group had at
+	// Since. It "is incremented by 1 each time the KeyLifetime elapses even
+	// if no keys are requested" (Part 14 §8.3.2).
+	LastTokenID uint32
+	Since       time.Time
+}
+```
+
+StoredGroup is what a SecurityGroupStore keeps of a SecurityGroup: its configuration and where its SecurityTokenIds are. It has no keys: a KeyService that restores the group makes new ones, with SecurityTokenIds after those the group had.
+
+### type StoredTarget
+
+```go
+type StoredTarget struct {
+	PushTarget
+	SecurityGroups []string
+}
+```
+
+StoredTarget is what a PushTargetStore keeps of a push target: its configuration and the SecurityGroupIds connected to it.

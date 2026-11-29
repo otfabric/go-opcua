@@ -357,6 +357,14 @@ type ConnectionOptions struct {
 	// (no NotPersisted TRUE on the component or its parents) always runs.
 	// It applies with a Store only.
 	StrictNotPersisted bool
+	// ApplyStoredValue, when set, takes the stored value of a configuration
+	// Variable that has a ValueWriter, in place of the node, when
+	// EnableConnections applies the stored values (Part 81 §6.4.6.3). The
+	// ValueWriter itself is not called: it takes the Write of a session,
+	// and there is none. A status other than Good leaves the record not
+	// applied (Connections.StoredNotApplied). EnableConnections waits for
+	// it. nil: the value is written to the node.
+	ApplyStoredValue func(variable *ua.NodeID, value *ua.Variant) ua.StatusCode
 	// SecurityKeys makes the server pull the keys of its secured PubSub
 	// groups from the SKS their SecurityKeyServices name (Part 81 E.5, the
 	// pull model; OPC 10000-14 §5.4.5.3, §6.2.5.4), such as those a
@@ -467,7 +475,7 @@ Close stops the Status updates, the CleanupTimeout of the endpoints and the sett
 func (c *Connections) Discard(ctx context.Context, id string) error
 ```
 
-Discard deletes the quarantined record id and releases what it reserves, in one committed Apply. It removes nothing at runtime: a quarantined record restored nothing (design §4.7). After Close it returns an error.
+Discard deletes the quarantined record id and releases what it reserves, or the stored configuration Variable id of StoredNotApplied, in one committed Apply. It removes nothing at runtime: a quarantined record restored nothing (design §4.7). After Close it returns an error.
 
 #### func (Connections) Endpoints
 
@@ -532,6 +540,14 @@ func (c *Connections) Status(endpoint *ua.NodeID) (uafx.ConnectionEndpointStatus
 ```
 
 Status returns the Status of the ConnectionEndpoint endpoint, and false if the connections do not manage it.
+
+#### func (Connections) StoredNotApplied
+
+```go
+func (c *Connections) StoredNotApplied() []StoredVariable
+```
+
+StoredNotApplied returns the stored configuration Variables whose values the start did not apply (Part 81 §6.4.6.3), for example because the Variable is gone, and that were not stored again or cleared since. Their records stay: the namespace or Variable may be there at the next start. Discard removes one, which ClearStoredVariables cannot when the NodeId "is not a ConfigurationData Variable" any more (§6.4.6.4, Table 56).
 
 ### type ControlAuthorizer
 
@@ -616,11 +632,17 @@ ControlRequest is an operation a ControlAuthorizer decides.
 ```go
 type Log struct {
 
+	// 0: none
+
 	// identifies the continuation points of the log
 
 	// by (time, seq)
 
 	// gone is the greatest key a deleted record had; valid with lost.
+
+	// full: the last record deleted one that was not maxAge old.
+
+	// overflow reports a LogOverflowEventType event, set by logNodes.
 
 	// time.Now; tests replace it
 
@@ -635,7 +657,7 @@ Log is a LogObject (OPC 10000-26 §5): the records of a log, oldest first, and i
 func (l *Log) Add(r ua.LogRecord)
 ```
 
-Add adds r to the log, unless its Severity is below the MinimumSeverity (§5.2). A zero Time is the time of the call; the time is kept in UTC with the 100 ns resolution of a DateTime (OPC 10000-6 §5.2.2.5), and a Severity outside 1 to 1000 is moved into that range (§5.5 Table 8). When the log is full, the oldest record is deleted (MaxRecords, §5.2). The log keeps r: the caller must not change it, or what it points to, afterwards.
+Add adds r to the log, unless its Severity is below the MinimumSeverity (§5.2). A zero Time is the time of the call; the time is kept in UTC with the 100 ns resolution of a DateTime (OPC 10000-6 §5.2.2.5), and a Severity outside 1 to 1000 is moved into that range (§5.5 Table 8). When the log is full, the oldest record is deleted (MaxRecords, §5.2), which may report an event (MaxStorageDuration): do not call it with a lock held that other calls need. The log keeps r: the caller must not change it, or what it points to, afterwards.
 
 #### func (Log) Node
 
@@ -661,6 +683,13 @@ type LogOptions struct {
 	// (§5.2): when the log holds MaxRecords records, a new record deletes
 	// the oldest one. 0: DefaultLogMaxRecords.
 	MaxRecords uint32
+	// MaxStorageDuration is the MaxStorageDuration Property (§5.2): a
+	// record whose Time is longer ago is deleted. A log that deletes a
+	// record for a new one (MaxRecords) before it is that old generates a
+	// LogOverflowEventType event (§6.4), once until a record fits again: to
+	// the Server Object and the parent of the LogObject. 0: no limit, no
+	// Property and no such event.
+	MaxStorageDuration time.Duration
 	// MinimumSeverity is the MinimumSeverity Property (§5.2): a record with
 	// a lower Severity is not kept. 0: no restriction and no Property;
 	// otherwise 1 to 1000.
@@ -754,7 +783,9 @@ type PersistenceStatus struct {
 	StoredVariables int
 	// StoredNotApplied is the number of them the start did not apply
 	// (a namespace or the Variable is missing, the Variable is
-	// NonVolatile or of another type); their records stay.
+	// NonVolatile or of another type, or ApplyStoredValue refused the
+	// value) and that were not stored again, cleared or discarded since;
+	// their records stay (Connections.StoredNotApplied).
 	StoredNotApplied int
 }
 ```
@@ -802,3 +833,21 @@ type QuarantinedEndpoint struct {
 ```
 
 QuarantinedEndpoint is a record of a persistent ConnectionEndpoint that the server did not restore (design §4.7, C3-D10). It is kept, and what it reserves stays reserved, until RetryRestore restores it or Discard deletes it.
+
+### type StoredVariable
+
+```go
+type StoredVariable struct {
+	// ID identifies the record for Connections.Discard.
+	ID string
+	// Variable is its NodeId, with the namespace index of the record when
+	// the server does not have a namespace of the record, and NamespaceURI
+	// the URI of its namespace.
+	Variable     *ua.NodeID
+	NamespaceURI string
+	// Reason is why its value was not applied.
+	Reason string
+}
+```
+
+StoredVariable is a stored configuration Variable the start did not apply.

@@ -592,7 +592,11 @@ func (c *ConnectionManager) enqueue(e fxcm.Event) {
 		fxcm.EventSetAdded, fxcm.EventSetReplaced, fxcm.EventSetRemoved,
 		fxcm.EventEditStarted, fxcm.EventCommitted, fxcm.EventEditEnded:
 	default:
-		return
+		// The others show nothing, unless the state of a Connection
+		// changed with them (an endpoint that was closed).
+		if len(e.StateChanges) == 0 {
+			return
+		}
 	}
 	c.qmu.Lock()
 	c.queue = append(c.queue, e)
@@ -690,7 +694,7 @@ func (c *ConnectionManager) emitTransition(s *cmSet, e fxcm.Event) {
 	if e.Transition == fxcm.ProcessingToError {
 		sev = 600
 	}
-	ev := &server.BaseEvent{
+	ev := newEvent(server.BaseEvent{
 		EventType:  ua.NewNumericNodeID(c.ns.CM, t),
 		SourceNode: c.id,
 		SourceName: "ConnectionManager",
@@ -701,7 +705,7 @@ func (c *ConnectionManager) emitTransition(s *cmSet, e fxcm.Event) {
 			"Name":                           ua.MustVariant(name),
 			"Action":                         ua.MustVariant(int32(action)),
 		},
-	}
+	})
 	if c.records != nil {
 		ev.Fields = logEntryClass(ev.Fields)
 	}

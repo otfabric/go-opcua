@@ -1,0 +1,317 @@
+// SPDX-License-Identifier: MIT
+
+package security
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/otfabric/go-opcua/internal/fakeclock"
+	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
+	"github.com/otfabric/go-opcua/ua"
+)
+
+// memStore is a SecurityGroupStore and PushTargetStore in memory.
+type memStore struct {
+	mu      sync.Mutex
+	groups  []StoredGroup
+	targets []StoredTarget
+	folders [][]string
+	err     error // of the next calls
+	writes  int
+}
+
+var errStore = errors.New("store: no")
+
+func (m *memStore) set(err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.err = err
+}
+
+func (m *memStore) LoadSecurityGroups(context.Context) ([]StoredGroup, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.groups, m.err
+}
+
+func (m *memStore) StoreSecurityGroups(_ context.Context, groups []StoredGroup) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.err != nil {
+		return m.err
+	}
+	m.writes++
+	m.groups = groups
+	return nil
+}
+
+func (m *memStore) LoadPushTargets(context.Context) ([]StoredTarget, [][]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.targets, m.folders, m.err
+}
+
+func (m *memStore) StorePushTargets(_ context.Context, targets []StoredTarget, folders [][]string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.err != nil {
+		return m.err
+	}
+	m.writes++
+	m.targets, m.folders = targets, slices.Clone(folders)
+	return nil
+}
+
+func (m *memStore) stored() ([]StoredGroup, []StoredTarget, [][]string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.groups, m.targets, m.folders
+}
+
+func storeGroup(id string, future uint32) SecurityGroupConfig {
+	return SecurityGroupConfig{SecurityGroupID: id, SecurityPolicyURI: PolicyURIAes128CTR, KeyLifetime: 10 * time.Minute,
+		MaxFutureKeyCount: future, MaxPastKeyCount: 1, SecurityGroupFolder: []string{"f"}}
+}
+
+// TestOpenKeyService: the SecurityGroups are those of the store after a
+// restart, with new keys and SecurityTokenIds after every one the group had
+// (OPC 10000-14 §8.3.2, §8.4.2), and a change the store refuses is not made.
+func TestOpenKeyService(t *testing.T) {
+	ctx := context.Background()
+	clk := fakeclock.New(pushStart)
+	st := &memStore{}
+	_, err := OpenKeyService(ctx, nil)
+	require.Error(t, err)
+	open := func() *KeyService {
+		t.Helper()
+		ks, err := OpenKeyService(ctx, st, WithClock(clk.Now))
+		require.NoError(t, err)
+		return ks
+	}
+	keys := func(ks *KeyService, id string) *SecurityKeys {
+		t.Helper()
+		k, err := ks.GetSecurityKeys(id, 0, 100)
+		require.NoError(t, err)
+		return k
+	}
+	ks := open()
+	require.Zero(t, st.writes, "an empty store is not written")
+	require.NoError(t, ks.AddSecurityGroup(storeGroup("b", 0)))
+	require.NoError(t, ks.AddSecurityGroup(storeGroup("a", 2)))
+	require.ErrorIs(t, ks.AddSecurityGroup(storeGroup("a", 2)), ua.StatusBadNodeIDExists)
+	before := keys(ks, "a")
+	require.Equal(t, uint32(1), before.FirstTokenID)
+	require.Len(t, before.Keys, 3)
+
+	// Restarted at once: beyond the future keys 2 and 3.
+	ks = open()
+	require.Equal(t, []SecurityGroupConfig{storeGroup("a", 2), storeGroup("b", 0)}, ks.SecurityGroups())
+	k := keys(ks, "a")
+	require.Equal(t, uint32(4), k.FirstTokenID)
+	require.Len(t, k.Keys, 3)
+	for _, old := range before.Keys {
+		for _, n := range k.Keys {
+			require.NotEqual(t, old, n)
+		}
+	}
+	require.Equal(t, uint32(2), keys(ks, "b").FirstTokenID)
+
+	// 2 key changes happen before and 1 after the KeyService ends: tokens 6
+	// to 9 may be known, whether they were read or not.
+	clk.Advance(30*time.Minute + time.Second)
+	ks = open()
+	k = keys(ks, "a")
+	require.Equal(t, uint32(10), k.FirstTokenID)
+	require.Equal(t, 10*time.Minute, k.TimeToNextKey)
+	// A clock that was set back.
+	clk.Advance(-time.Hour)
+	ks = open()
+	require.Equal(t, uint32(13), keys(ks, "a").FirstTokenID)
+
+	// Invalidated and rotated keys count.
+	require.NoError(t, ks.InvalidateKeys("a")) // 16 to 18
+	require.NoError(t, ks.ForceKeyRotation("a"))
+	require.Equal(t, uint32(17), keys(ks, "a").FirstTokenID)
+	ks = open()
+	require.Equal(t, uint32(20), keys(ks, "a").FirstTokenID)
+
+	// Refused by the store: nothing changes.
+	groups, _, _ := st.stored()
+	st.set(errStore)
+	want := ks.SecurityGroups()
+	events := 0
+	defer ks.OnChange(func(GroupEvent) { events++ })()
+	defer ks.onRekey(func(string) { events++ })()
+	for name, change := range map[string]func() error{
+		"add":        func() error { return ks.AddSecurityGroup(storeGroup("c", 1)) },
+		"remove":     func() error { return ks.RemoveSecurityGroup("a") },
+		"invalidate": func() error { return ks.InvalidateKeys("a") },
+		"rotate":     func() error { return ks.ForceKeyRotation("a") },
+	} {
+		err := change()
+		require.ErrorIs(t, err, errStore, name)
+		require.Equal(t, ua.StatusBadInternalError, StatusCode(err), name)
+	}
+	require.Zero(t, events)
+	require.Equal(t, want, ks.SecurityGroups())
+	require.Equal(t, uint32(20), keys(ks, "a").FirstTokenID)
+	_, err = OpenKeyService(ctx, st)
+	require.ErrorIs(t, err, errStore)
+
+	// Removed for good.
+	st.set(nil)
+	require.NoError(t, ks.RemoveSecurityGroup("a"))
+	ks = open()
+	require.Equal(t, []SecurityGroupConfig{storeGroup("b", 0)}, ks.SecurityGroups())
+
+	// What cannot be restored fails, and so does a store that cannot be
+	// written.
+	bad := groups[0]
+	bad.Config.KeyLifetime = 0
+	for name, gs := range map[string][]StoredGroup{"invalid": {bad}, "twice": {groups[0], groups[0]}} {
+		_, err := OpenKeyService(ctx, &memStore{groups: gs})
+		require.Error(t, err, name)
+	}
+	_, err = OpenKeyService(ctx, &readOnlyStore{memStore{groups: groups}})
+	require.ErrorIs(t, err, errStore)
+}
+
+// readOnlyStore is a store that cannot be written.
+type readOnlyStore struct{ memStore }
+
+func (*readOnlyStore) StoreSecurityGroups(context.Context, []StoredGroup) error { return errStore }
+
+// TestKeyPusher_Store: the push targets, their folders and the SecurityGroups
+// connected to them survive a restart, with a push at once (OPC 10000-14
+// §8.6.2: "The first push is started at the time a SecurityGroup is
+// assigned"), and a change the store refuses is not made.
+func TestKeyPusher_Store(t *testing.T) {
+	clk := fakeclock.New(pushStart)
+	net := &fakePushNet{clk: clk}
+	st := &memStore{}
+	ks := NewKeyService(WithClock(clk.Now))
+	for _, g := range []string{"a", "b"} {
+		require.NoError(t, ks.AddSecurityGroup(storeGroup(g, 2)))
+	}
+	var mu sync.Mutex
+	var failed []error
+	open := func() *KeyPusher {
+		t.Helper()
+		p, err := NewKeyPusher(ks, KeyPusherConfig{Dial: net.dial, Store: st, OnError: func(uri, g string, err error) {
+			mu.Lock()
+			defer mu.Unlock()
+			require.Empty(t, uri)
+			failed = append(failed, err)
+		}})
+		require.NoError(t, err)
+		cleanup.Register(t, func() { _ = p.Close() })
+		return p
+	}
+	p := open()
+	t1 := pushTestTarget("urn:t1")
+	t1.Folder = []string{"x", "y"}
+	require.NoError(t, p.AddPushTarget(t1))
+	require.NoError(t, p.AddPushTarget(pushTestTarget("urn:t2")))
+	require.NoError(t, p.AddPushTarget(pushTestTarget("urn:t3")))
+	require.NoError(t, p.AddFolder("z", "w"))
+	for _, g := range []string{"a", "b"} {
+		_, err := p.ConnectSecurityGroup("urn:t1", g)
+		require.NoError(t, err)
+		_, err = p.ConnectSecurityGroup("urn:t2", g)
+		require.NoError(t, err)
+	}
+	require.NoError(t, p.DisconnectSecurityGroup("urn:t1", "a"))
+	require.NoError(t, p.RemovePushTarget("urn:t3"))
+	n := st.writes
+	require.NoError(t, p.DisconnectSecurityGroup("urn:t1", "a"))
+	_, err := p.ConnectSecurityGroup("urn:t1", "b")
+	require.NoError(t, err)
+	require.Equal(t, n, st.writes, "nothing changed")
+	require.NoError(t, p.Close())
+	want := map[string][]string{"urn:t1": {"b"}, "urn:t2": {"a", "b"}}
+	groupsOf := func(p *KeyPusher) map[string][]string {
+		m := map[string][]string{}
+		for _, s := range p.PushTargets() {
+			m[s.ApplicationURI] = s.SecurityGroups
+		}
+		return m
+	}
+
+	before := len(net.pushes())
+	p = open()
+	require.Equal(t, want, groupsOf(p))
+	folders := [][]string{{"x"}, {"x", "y"}, {"z"}, {"z", "w"}}
+	require.Equal(t, folders, p.Folders())
+	s, ok := p.PushTarget("urn:t1")
+	require.True(t, ok)
+	require.Equal(t, t1.Folder, s.Folder)
+	require.Equal(t, ua.UserTokenTypeAnonymous, s.UserTokenType.TokenType)
+	for end := time.Now().Add(20 * time.Second); len(net.pushes()) < before+3; time.Sleep(time.Millisecond) {
+		require.False(t, time.Now().After(end), "3 pushes")
+	}
+
+	// Refused by the store: nothing changes.
+	st.set(errStore)
+	for name, change := range map[string]func() error{
+		"add":           func() error { return p.AddPushTarget(pushTestTarget("urn:t4")) },
+		"remove":        func() error { return p.RemovePushTarget("urn:t1") },
+		"add folder":    func() error { return p.AddFolder("v") },
+		"remove folder": func() error { return p.RemoveFolder("x") },
+		"connect":       func() error { _, err := p.ConnectSecurityGroup("urn:t1", "a"); return err },
+		"disconnect":    func() error { return p.DisconnectSecurityGroup("urn:t1", "b") },
+	} {
+		err := change()
+		require.ErrorIs(t, err, errStore, name)
+		require.Equal(t, ua.StatusBadInternalError, StatusCode(err), name)
+	}
+	require.Equal(t, want, groupsOf(p))
+	require.Equal(t, folders, p.Folders())
+	// The store keeps a SecurityGroup that is removed, and the next change
+	// forgets it.
+	require.NoError(t, ks.RemoveSecurityGroup("a"))
+	mu.Lock()
+	require.Len(t, failed, 1)
+	require.ErrorIs(t, failed[0], errStore)
+	mu.Unlock()
+	require.Equal(t, []string{"b"}, groupsOf(p)["urn:t2"])
+	_, targets, _ := st.stored()
+	require.Equal(t, []string{"a", "b"}, targets[1].SecurityGroups)
+	st.set(nil)
+	require.NoError(t, p.Close())
+	p = open() // "a" is not in the KeyService
+	require.Equal(t, []string{"b"}, groupsOf(p)["urn:t2"])
+
+	// The removal of a folder removes what is in it.
+	require.NoError(t, p.RemoveFolder("x"))
+	_, targets, stored := st.stored()
+	require.Len(t, targets, 1)
+	require.Equal(t, [][]string{{"z"}, {"z", "w"}}, stored)
+	require.Equal(t, []string{"b"}, targets[0].SecurityGroups, "forgotten with the change")
+	// A removed group that the store forgets.
+	require.NoError(t, ks.RemoveSecurityGroup("b"))
+	_, targets, _ = st.stored()
+	require.Empty(t, targets[0].SecurityGroups)
+	require.NoError(t, p.Close())
+
+	// What cannot be restored fails.
+	invalid := pushTestTarget("urn:i")
+	invalid.RequestedKeyCount = 1
+	ok1 := StoredTarget{PushTarget: pushTestTarget("urn:i")}
+	for name, st := range map[string]*memStore{
+		"load":         {err: errStore},
+		"target":       {targets: []StoredTarget{{PushTarget: invalid}}},
+		"twice":        {targets: []StoredTarget{ok1, ok1}},
+		"folder":       {folders: [][]string{{""}}},
+		"empty folder": {folders: [][]string{{}}},
+	} {
+		_, err := NewKeyPusher(ks, KeyPusherConfig{Dial: net.dial, Store: st})
+		require.Error(t, err, name)
+	}
+}

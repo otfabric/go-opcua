@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -47,7 +48,7 @@ func TestConnectionManagerLog(t *testing.T) {
 	ctx := context.Background()
 	f := newCMFX(t, fxserver.ConnectionManagerOptions{Editable: true, Log: &fxserver.LogOptions{MaxRecords: 200}}, server.WithAuditing(true))
 	audit := watchEvents(t, f.c, ua.NewNumericNodeID(0, id.Server), "EventType", "ConditionClassId")
-	cmEvents := watchEvents(t, f.c, ua.NewNumericNodeID(f.ns.CM, fxcmid.FxRootConnectionManager), "EventType", "ConditionClassId")
+	cmEvents := watchEvents(t, f.c, ua.NewNumericNodeID(f.ns.CM, fxcmid.FxRootConnectionManager), "EventType", "ConditionClassId", "EventId", "Time", "ReceiveTime")
 	l := f.cm.Log()
 	require.NotNil(t, l)
 	node, err := uafx.ConnectionManagerLog(ctx, f.c)
@@ -128,6 +129,10 @@ func TestConnectionManagerLog(t *testing.T) {
 	require.Equal(t, []ua.StatusCode{ua.StatusGood}, rs)
 	ev = nextEvent(t, cmEvents, ua.NewNumericNodeID(f.ns.CM, fxcmid.ConnectionConfigurationSetProcessingStartedEventType))
 	assert.Equal(t, logEntry, ev[1].Value().(*ua.NodeID).String())
+	// The fields of every event (OPC 10000-5 §6.4.2).
+	assert.Len(t, ev[2].Value(), 16)
+	assert.WithinDuration(t, time.Now(), ev[3].Value().(time.Time), time.Minute)
+	assert.Equal(t, ev[3].Value(), ev[4].Value())
 	nextEvent(t, cmEvents, ua.NewNumericNodeID(f.ns.CM, fxcmid.ConnectionConfigurationSetProcessingFailedEventType))
 	f.cm.Flush()
 	assert.Len(t, find(l, "ConnectionManager/ProcessConnection ActionEstablishConnections of "), 1)
@@ -192,10 +197,24 @@ func TestConnectionManagerLogEvents(t *testing.T) {
 	fxserver.LogEvent(f.cm, fxcm.Event{Kind: fxcm.EventTransition, Set: fxcm.SetKey{Name: "Gone"}, Transition: fxcm.ProcessingToReady,
 		Failures: []fxcm.RunFailure{{Endpoint: fxcm.EndpointRef{Connection: "C1"}, Failure: fxcm.Failure{FxError: uafx.FxErrorCreateConnectionEndpointError, Status: ua.StatusBad}}}})
 	fxserver.LogEvent(f.cm, fxcm.Event{Kind: fxcm.EventTransition, Set: key, Transition: 99})
+	// The changes of state of monitored Connections (§6.8.2), and one of a
+	// set that is gone, which has no NodeId.
+	changes := []fxcm.ConnectionStateChange{{Connection: "C1", From: uafx.ConnectionInitial, To: uafx.ConnectionOperational},
+		{Connection: "C2", From: uafx.ConnectionOperational, To: uafx.ConnectionError}}
+	fxserver.LogEvent(f.cm, fxcm.Event{Kind: fxcm.EventMonitor, Set: key, StateChanges: changes})
+	fxserver.LogEvent(f.cm, fxcm.Event{Kind: fxcm.EventMonitor, Set: fxcm.SetKey{Name: "Gone"}, StateChanges: changes})
 	fxserver.LogEvent(f.cm, fxcm.Event{Kind: fxcm.EventSettle, Set: key})
 
 	recs := l.Records()
-	require.Len(t, recs, 9)
+	require.Len(t, recs, 11)
+	for i, c := range changes {
+		r := recs[9+i]
+		assert.True(t, r.SourceNode.Equal(f.set))
+		assert.Equal(t, c.Connection, r.SourceName)
+		assert.Equal(t, "state of "+c.Connection+" from "+c.From.String()+" to "+c.To.String(), r.Message.Text)
+		assert.Equal(t, []uint16{fxserver.SeverityInformation, fxserver.SeverityError}[i], r.Severity)
+		assert.Nil(t, r.EventType)
+	}
 	cm := ua.NewNumericNodeID(f.ns.CM, fxcmid.FxRootConnectionManager)
 	call := ua.NewNumericNodeID(0, id.AuditClientUpdateMethodResultEventType)
 
