@@ -93,9 +93,7 @@ func (c *Client) deliverReceived(ctx context.Context, p *receivedPublish) (orpha
 	orphan, wait := p.orphan, p.wait
 	c.deliverMu.Unlock()
 
-	for len(gaps) > 0 {
-		gaps = append(gaps[1:], c.fillGap(ctx, gaps[0])...)
-	}
+	c.fillGaps(ctx, gaps)
 	if wait != nil {
 		select {
 		case <-wait.done:
@@ -103,6 +101,22 @@ func (c *Client) deliverReceived(ctx context.Context, p *receivedPublish) (orpha
 		}
 	}
 	return orphan
+}
+
+// deliverAllReceived processes every response received so far, as
+// deliverReceived does for the goroutine of one of them.
+func (c *Client) deliverAllReceived(ctx context.Context) {
+	c.deliverMu.Lock()
+	gaps := c.processReceived(ctx)
+	c.deliverMu.Unlock()
+	c.fillGaps(ctx, gaps)
+}
+
+// fillGaps fills gaps, and those found while it does. deliverMu is not held.
+func (c *Client) fillGaps(ctx context.Context, gaps []*subscriptionGap) {
+	for len(gaps) > 0 {
+		gaps = append(gaps[1:], c.fillGap(ctx, gaps[0])...)
+	}
 }
 
 // processReceived processes the responses in the queue, in the order they

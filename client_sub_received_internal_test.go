@@ -4,6 +4,7 @@ package opcua
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -163,4 +164,57 @@ func TestCompareSeq(t *testing.T) {
 	require.Zero(t, compareSeq(4, 4))
 	require.Equal(t, -1, compareSeq(0xFFFFFFFF, 1))
 	require.Equal(t, 1, compareSeq(1, 0xFFFFFFFF))
+}
+
+// Two Publish requests are outstanding when another session takes the last
+// subscription: the server answers one with Good_SubscriptionTransferred and
+// then the other with Bad_NoSubscription. The goroutine of the second may run
+// first; the message received before it counts, so the subscription is
+// forgotten and not recreated.
+func TestPublish_NoSubscriptionAfterTransferred(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		status ua.StatusCode
+		subs   []uint32 // the subscriptions that are left
+	}{
+		{"taken by another session", ua.StatusGoodSubscriptionTransferred, nil},
+		{"ended", ua.StatusBadTimeout, []uint32{7}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			c, err := NewClient("opc.tcp://example.com:4840", InsecureNoSecurity(), AutoReconnect(true))
+			require.NoError(t, err)
+			in := &Session{resp: &ua.CreateSessionResponse{AuthenticationToken: ua.NewNumericNodeID(0, 1)}}
+			c.setSession(in)
+			sub, ch := newNotifyTestSub(7)
+			sub.c = c
+			c.subMux.Lock()
+			require.NoError(t, c.registerSubscriptionNeedsSubMuxLock(sub, in))
+			c.subMux.Unlock()
+
+			first := &receivedPublish{sentIn: new(atomic.Pointer[Session])}
+			first.sentIn.Store(in)
+			withPublishHook(t, func(context.Context, *Client) (*ua.PublishResponse, error) {
+				// The secure channel receives the response to the first
+				// request; its goroutine does not run yet.
+				c.receivePublish(first, &ua.PublishResponse{
+					SubscriptionID: 7,
+					Results:        []ua.StatusCode{},
+					NotificationMessage: &ua.NotificationMessage{SequenceNumber: 1, NotificationData: []*ua.ExtensionObject{
+						ua.NewExtensionObject(&ua.StatusChangeNotification{Status: tt.status}),
+					}},
+				})
+				return nil, ua.StatusBadNoSubscription
+			})
+			require.ErrorIs(t, c.publish(context.Background()), ua.StatusBadNoSubscription)
+			require.Len(t, ch, 1, "the consumer sees the notification")
+			_, broken := c.partitionSubscriptions()
+			require.Equal(t, tt.subs, broken)
+			require.Equal(t, tt.subs, c.SubscriptionIDs())
+			require.Len(t, c.subRecoverCh, len(tt.subs))
+
+			// Its goroutine finds the response processed.
+			require.Zero(t, c.deliverReceived(context.Background(), first))
+			require.Len(t, ch, 1)
+		})
+	}
 }

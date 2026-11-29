@@ -937,8 +937,13 @@ func (c *Client) publish(ctx context.Context) error {
 	case errors.Is(err, ua.StatusBadNoSubscription):
 		// The session has no subscription on the server. If the client
 		// believes it has some that existed when the request was sent, they
-		// ended on the server (expired or deleted): recreate them.
+		// ended on the server (expired or deleted): recreate them. The
+		// responses received before this one may tell of their end, and
+		// wait for the goroutines of other Publish requests: a subscription
+		// that another session took (Good_SubscriptionTransferred, OPC
+		// 10000-4 §5.14.7.1) is not this client's to recreate.
 		c.cfg.logger.Debug("publish: no subscriptions but the publishing loop is still running", "error", err)
+		c.deliverAllReceived(ctx)
 		if c.cfg.sechan.AutoReconnect && c.markSubscriptionsBrokenSince(gen) > 0 {
 			c.requestSubscriptionRecovery()
 		}
