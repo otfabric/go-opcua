@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/testhook"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/stretchr/testify/require"
 )
@@ -93,4 +94,13 @@ func TestNew_DefaultCertificateError(t *testing.T) {
 	require.NoError(t, os.WriteFile(certFile, []byte("x"), 0o600))
 	_, err := New(EndPoint("localhost", 0), WithDefaultCertificate(certFile, keyFile))
 	require.ErrorContains(t, err, "reading the default certificate")
+}
+
+// TestServerRequestsOf: the requests in work, for the tests that wait until
+// the server has none.
+func TestServerRequestsOf(t *testing.T) {
+	s := &Server{}
+	require.Zero(t, testhook.ServerRequestsOf(s))
+	s.requests.Add(2)
+	require.EqualValues(t, 2, testhook.ServerRequestsOf(s))
 }

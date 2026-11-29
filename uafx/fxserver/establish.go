@@ -906,15 +906,22 @@ func (c *Connections) inUse(v *ua.Variant) bool {
 // Variables it writes (health, members of a ConnectionEndpoint) are
 // read-only to clients. It notifies the monitored items of n.
 func (c *Connections) write(n *ua.NodeID, v any) {
+	if c.set(n, v) {
+		c.srv.ChangeNotification(n)
+	}
+}
+
+// set is write without the notification; it reports whether v was written.
+func (c *Connections) set(n *ua.NodeID, v any) bool {
 	node := c.node(n)
 	if node == nil {
-		return
+		return false
 	}
 	if err := node.SetAttribute(ua.AttributeIDValue, server.DataValueFromValue(v)); err != nil {
 		c.log.Debug("uafx: value not written", "node", n, "error", err)
-		return
+		return false
 	}
-	c.srv.ChangeNotification(n)
+	return true
 }
 
 func sameNodes(a, b []*ua.NodeID) bool {

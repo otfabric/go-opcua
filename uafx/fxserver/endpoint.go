@@ -366,6 +366,17 @@ const (
 // FunctionalEntities (§10.34) and the AggregatedOperationalHealth of the
 // AutomationComponents (§9.1.2).
 func (c *Connections) refreshHealth() {
+	for _, n := range c.writeHealth() {
+		c.srv.ChangeNotification(n)
+	}
+}
+
+// writeHealth is refreshHealth without the notifications; it returns the
+// Variables it changed.
+func (c *Connections) writeHealth() []*ua.NodeID {
+	c.health.Lock()
+	defer c.health.Unlock()
+	var changed []*ua.NodeID
 	comm := map[string]uint16{}
 	folders := map[string]*ua.NodeID{}
 	c.mu.Lock()
@@ -382,33 +393,37 @@ func (c *Connections) refreshHealth() {
 		case uafx.ConnectionEndpointReady, uafx.ConnectionEndpointOperational:
 		}
 	}
-	acs := c.acs
+	acs, hook := c.acs, c.beforeHealth
 	c.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
 	for _, ac := range acs {
 		var agg uint32
 		for _, r := range c.children(ac.feFolder, id.HierarchicalReferences) {
 			if !c.isA(r.NodeID.NodeID, fxacid.FunctionalEntityType) {
 				continue
 			}
-			agg |= c.feHealth(r.NodeID.NodeID, comm, folders)
+			agg |= c.feHealth(r.NodeID.NodeID, comm, folders, &changed)
 		}
-		c.setAggregated(ac, agg)
+		c.setAggregated(ac, agg, &changed)
 	}
+	return changed
 }
 
 // feHealth updates the CommHealth and OperationalHealth of fe and its
 // SubFunctionalEntities and returns the OperationalHealth of fe.
-func (c *Connections) feHealth(fe *ua.NodeID, comm map[string]uint16, folders map[string]*ua.NodeID) uint32 {
+func (c *Connections) feHealth(fe *ua.NodeID, comm map[string]uint16, folders map[string]*ua.NodeID, changed *[]*ua.NodeID) uint32 {
 	for _, x := range c.feScope(fe)[1:] {
-		c.feHealth1(x, comm, folders)
+		c.feHealth1(x, comm, folders, changed)
 	}
-	return c.feHealth1(fe, comm, folders)
+	return c.feHealth1(fe, comm, folders, changed)
 }
 
-func (c *Connections) feHealth1(fe *ua.NodeID, comm map[string]uint16, folders map[string]*ua.NodeID) uint32 {
+func (c *Connections) feHealth1(fe *ua.NodeID, comm map[string]uint16, folders map[string]*ua.NodeID, changed *[]*ua.NodeID) uint32 {
 	bits := comm[fe.String()]
 	if f := folders[fe.String()]; f != nil {
-		c.setIfChanged(c.childID(f, "CommHealth"), bits)
+		c.setIfChanged(c.childID(f, "CommHealth"), bits, changed)
 	}
 	oh := c.childID(fe, "OperationalHealth")
 	if oh == nil {
@@ -416,24 +431,27 @@ func (c *Connections) feHealth1(fe *ua.NodeID, comm map[string]uint16, folders m
 	}
 	cur, _ := val(c.value(oh)).(uint32)
 	next := cur&^0xffff | uint32(bits)
-	c.setIfChanged(oh, next)
+	c.setIfChanged(oh, next, changed)
 	return next
 }
 
-// setIfChanged writes v to the Variable n unless it has that value.
-func (c *Connections) setIfChanged(n *ua.NodeID, v any) {
+// setIfChanged writes v to the Variable n, and adds n to changed, unless it
+// has that value.
+func (c *Connections) setIfChanged(n *ua.NodeID, v any, changed *[]*ua.NodeID) {
 	if n == nil {
 		return
 	}
 	if cur := c.value(n); cur != nil && cur.Value() == v {
 		return
 	}
-	c.write(n, v)
+	if c.set(n, v) {
+		*changed = append(*changed, n)
+	}
 }
 
 // setAggregated writes the AggregatedOperationalHealth of ac, keeping its
 // AggregatedDeviceHealth.
-func (c *Connections) setAggregated(ac *automationComponent, op uint32) {
+func (c *Connections) setAggregated(ac *automationComponent, op uint32, changed *[]*ua.NodeID) {
 	if ac.health == nil {
 		return
 	}
@@ -456,7 +474,9 @@ func (c *Connections) setAggregated(ac *automationComponent, op uint32) {
 	body := binary.LittleEndian.AppendUint16(nil, device)
 	body = binary.LittleEndian.AppendUint32(body, op)
 	eo := &ua.ExtensionObject{EncodingMask: ua.ExtensionObjectBinary, TypeID: ua.NewNumericExpandedNodeID(c.ns.AC, fxacid.AggregatedHealthDataTypeEncodingDefaultBinary), Value: body}
-	c.write(ac.health.ID(), eo)
+	if c.set(ac.health.ID(), eo) {
+		*changed = append(*changed, ac.health.ID())
+	}
 }
 
 // setAttrs sets the attributes of the new node n.

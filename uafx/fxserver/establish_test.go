@@ -5,6 +5,8 @@ package fxserver_test
 import (
 	"context"
 	"errors"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -674,6 +676,43 @@ func TestConnectionHealth(t *testing.T) {
 		f.conns.RefreshHealth()
 		return aggregated() == 0x20000|1
 	}, settle, 5*time.Millisecond, "the vendor bits of Motion and the Initial Preset only")
+}
+
+// TestConnectionHealthOrder: the health is refreshed one refresh at a time,
+// from reading the state of the endpoints to writing it, so that one that
+// read an older state does not overwrite what a later one wrote: the monitor
+// writes the health again only when a Status changes.
+func TestConnectionHealthOrder(t *testing.T) {
+	t.Parallel()
+	f := newFX(t, fxserver.ConnectionOptions{Interval: time.Hour}) // the monitor does not run
+	var n atomic.Int32
+	read, goOn := make(chan struct{}), make(chan struct{})
+	fxserver.SetBeforeHealth(f.conns, func() {
+		if n.Add(1) == 1 {
+			close(read)
+			<-goOn
+		}
+	})
+	var refreshes sync.WaitGroup
+	refreshes.Go(f.conns.RefreshHealth)
+	<-read
+	refreshes.Go(f.conns.RefreshHealth)
+	assert.Never(t, func() bool { return n.Load() > 1 }, 200*time.Millisecond, 5*time.Millisecond, "the second refresh waits")
+	close(goOn)
+	refreshes.Wait()
+	assert.Equal(t, int32(2), n.Load())
+	assert.Equal(t, uint32(0x10000|1), f.value(t, motionOH))
+}
+
+// TestConnectionHealthNotWritten: a health Variable that holds a value of
+// another type keeps it.
+func TestConnectionHealthNotWritten(t *testing.T) {
+	t.Parallel()
+	f := newFX(t, fxserver.ConnectionOptions{Interval: time.Hour}) // the monitor does not run
+	require.NoError(t, f.srv.Node(f.id(motionOH)).SetAttribute(ua.AttributeIDValue, &ua.DataValue{}))
+	setValue(t, f.srv, f.id(motionOH), "text")
+	f.conns.RefreshHealth()
+	assert.Equal(t, "text", f.value(t, motionOH))
 }
 
 // TestEstablishVerify: VerifyAssetCmd and VerifyFunctionalEntityCmd

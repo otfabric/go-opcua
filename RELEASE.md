@@ -280,6 +280,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server: a refused change (by the `PubSubConfigurationHook`) and `PubSubConfigurationUpdate.Revert` brought every component back but not the Enabled of PublishSubscribe itself: a refused Disable of `i=14443` left PubSub disabled. The reconcile follows it (`server/pubsub_config_reconcile.go`).
 - server: `NodeNameSpace.GetNextNodeID` set the start of its sequence with a plain store, a data race with concurrent callers (AddNodes requests of two sessions); it is a compare-and-swap.
 - client: a subscription with more items than the MaxMonitoredItemsPerCall of the server (32 by default on this server), monitored in several `Monitor` calls, was not recreated after a reconnect: the recreation sent all items in one request, which the server refused with `Bad_TooManyOperations`. The same for a triggering item with more links.
+- uafx/fxserver: two refreshes of the health at a time, the monitor's and that of a call, could write in another order than they read the Status of the ConnectionEndpoints, which left an old CommHealth, OperationalHealth or AggregatedOperationalHealth until the next change of a Status. They run one at a time.
 
 ### Tests
 

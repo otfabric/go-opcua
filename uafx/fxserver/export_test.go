@@ -46,6 +46,14 @@ func SetBeforeExpire(c *Connections, f func()) {
 	c.beforeExpire = f
 }
 
+// SetBeforeHealth sets the function refreshHealth runs between reading the
+// state of the endpoints and writing it.
+func SetBeforeHealth(c *Connections, f func()) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.beforeHealth = f
+}
+
 // SetRetryCleanup sets the shortest time after which a failed cleanup is
 // tried again.
 func SetRetryCleanup(c *Connections, d time.Duration) {

@@ -407,6 +407,13 @@ type Connections struct {
 	// DataSetWriter of an endpoint; CloseConnections with Remove removes
 	// them once nothing uses them (Part 81 §6.2.5.2). Guarded by mu.
 
+	// health serializes refreshHealth, so that an older state of the
+	// endpoints does not overwrite a newer one. It is taken before mu and
+	// not held while the server is notified.
+
+	// beforeHealth, when set by a test, runs in refreshHealth between
+	// reading the state of the endpoints and writing it; guarded by mu.
+
 	// beforeExpire, when set by a test, runs after the monitor found an
 	// expired CleanupTimeout and before it takes c.call; guarded by mu.
 
