@@ -728,7 +728,7 @@ A go-opcua server becomes a Security Key Service with
 `srv.EnableSecurityKeyService(ks)` (GetSecurityKeys, GetSecurityGroup,
 AddSecurityGroup, RemoveSecurityGroup, AddSecurityGroupFolder,
 RemoveSecurityGroupFolder, and InvalidateKeys and ForceKeyRotation of every
-SecurityGroup; keys are only handed out over SignAndEncrypt channels and, by
+SecurityGroup; keys are only handed out over encrypted channels (docs/security.md) and, by
 default, not to anonymous users; the configuration Methods, which carry no
 keys, need a signed channel, §8.4.2 to §8.5.3) and accepts pushed keys with
 `srv.EnableSecurityKeyPush` ([Pushed keys](#pushed-keys));
@@ -1103,7 +1103,7 @@ comes first, sets any credentials in the `transport.Config`.
   same without a server.
 - `server.WithManagedKeyCredentials(save, creds...)` serves the push model (Part
   12 §8.6): CreateCredential of the folder and UpdateCredential and
-  DeleteCredential of each Object, for SecurityAdmin over SignAndEncrypt only,
+  DeleteCredential of each Object, for SecurityAdmin over an encrypted channel only,
   whatever the AccessController. `save` keeps the KeyCredentials before a change
   takes effect; a failure of it is the result of the call, and there is no change.
   No method changes the EndpointUrls of a KeyCredential: who may create one cannot

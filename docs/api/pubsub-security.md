@@ -126,7 +126,7 @@ AllowAll is an Authorizer that allows every operation, including to anonymous ca
 func Authorize(ctx context.Context, a Authorizer, c *Caller, op Operation, securityGroupID string) error
 ```
 
-Authorize checks a call to a Security Key Service method: the secure channel must use SignAndEncrypt (Part 14 §8.3.2, §9.1.3.3: the keys must only travel encrypted; Bad\_SecurityModeInsufficient otherwise), then the Authorizer (DefaultAuthorizer if nil) decides (Bad\_UserAccessDenied). The operations on SecurityGroups, their folders and push targets carry no keys and need "at least a signed communication channel" (§8.4.2, §8.4.3, §8.5.2, §8.5.3, §8.6.3 to §8.6.5, §8.7.2, §8.7.3): Sign or SignAndEncrypt.
+Authorize checks a call to a Security Key Service method: the secure channel must be encrypted (Part 14 §8.3.2, §9.1.3.3: the keys must only travel encrypted; Bad\_SecurityModeInsufficient otherwise), then the Authorizer (DefaultAuthorizer if nil) decides (Bad\_UserAccessDenied). The operations on SecurityGroups, their folders and push targets carry no keys and need "at least a signed communication channel" (§8.4.2, §8.4.3, §8.5.2, §8.5.3, §8.6.3 to §8.6.5, §8.7.2, §8.7.3): Sign or SignAndEncrypt.
 
 ### func CheckSecurityGroup
 

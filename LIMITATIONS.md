@@ -378,10 +378,15 @@ behaviour you may notice, and the deviations of peers are in
   certificate changed by ApplyChanges does not make open channels renegotiate
   (OPC 10000-12 §7.10.9); a validator of `WithClientCertificateValidator` is asked again at
   renewals and these checks only.
-- opc.https (`server`, OPC 10000-6 §7.4.1): the SecurityMode is Sign, so what
-  needs SignAndEncrypt (docs/security.md) is not available there, although TLS
-  encrypts. The specification does not say that TLS counts as a SecureChannel
-  that encrypts all messages (OPC 10000-3 §8.56).
+- opc.https (`server`, OPC 10000-6 §7.4.1): the SecurityMode is Sign, or None, so a
+  policy that is enabled with SignAndEncrypt alone is not offered there, and the
+  connections whose clause names SignAndEncrypt (keys pulled from and pushed by a
+  Security Key Server, OPC 10000-14 §6.2.5.4 and §8.6.1; the SKS of UAFX, OPC
+  10000-81 §9.3) use opc.tcp or opc.wss. Operations that need an encrypted channel
+  work with a policy that has Sign and SignAndEncrypt enabled (docs/security.md).
+  A session there has no certificate of its channel: no registration with a
+  discovery server, no ApplicationSelfAdmin of a GDS, and no SetSecurityKeys where
+  the configuration names the SKS.
 - Profiles of OPC 10000-7: the server claims the Micro Embedded Device 2025
   Server Profile, whose mandatory ConformanceUnits are all evidenced in
   [docs/profiles.md](docs/profiles.md), in its default ServerProfileArray. It

@@ -2732,7 +2732,8 @@ Size implements FileBackend.
 type MethodCaller struct {
 	// SessionID is the NodeId of the session; nil without a session.
 	SessionID *ua.NodeID
-	// SecurityPolicyURI and SecurityMode are those of the secure channel.
+	// SecurityPolicyURI and SecurityMode are those of the secure channel. The
+	// mode of opc.https is Sign (Part 6 §7.4.1), though TLS encrypts.
 	SecurityPolicyURI string
 	SecurityMode      ua.MessageSecurityMode
 	// Identity is the user identity token of the session, without the
@@ -3904,7 +3905,7 @@ host is a host name or an IP address. An IPv6 literal is bracketed in the endpoi
 func HTTPSEndPoint(host string, port int) Option
 ```
 
-HTTPSEndPoint adds an opc.https endpoint at host and port: UA Binary over HTTPS (Part 6 §7.4, transport profile https-uabinary). Every request is an HTTP POST; there is no secure conversation, TLS protects the messages and the security policy only decides how the session nonces are signed. It offers each enabled security policy that does not need a secure conversation (see uasc.HTTPSPolicySupported) with the mode Sign, and None with the mode None (Part 6 §7.4.1), whichever modes are enabled for it. The server listens on the first HTTPS endpoint unless ListenHTTPSOn says otherwise; port 0 picks a free port. The TLS certificate is set with TLSConfig.
+HTTPSEndPoint adds an opc.https endpoint at host and port: UA Binary over HTTPS (Part 6 §7.4, transport profile https-uabinary). Every request is an HTTP POST; there is no secure conversation, TLS protects the messages and the security policy only decides how the session nonces are signed. It offers each enabled security policy that does not need a secure conversation (see uasc.HTTPSPolicySupported) with the mode Sign, if Sign is enabled for it, and None with the mode None (Part 6 §7.4.1). A policy that is enabled with SignAndEncrypt alone is left out, with a warning in the log, and Start fails when no policy is left; that is the policy of this library, not a requirement of OPC UA. Operations that need an encrypted channel accept a session here whose policy has SignAndEncrypt enabled too, because TLS encrypts; those that need the mode SignAndEncrypt do not. The server listens on the first HTTPS endpoint unless ListenHTTPSOn says otherwise; port 0 picks a free port. The TLS certificate is set with TLSConfig.
 
 #### func InsecureNoSecurity
 
@@ -4198,7 +4199,7 @@ func WithManagedKeyCredentials(save func(ctx context.Context, creds []KeyCredent
 
 WithManagedKeyCredentials is [WithKeyCredentials](#func-withkeycredentials) with the Methods of the push model (OPC 10000-12 §8.6): CreateCredential of the KeyCredentialConfiguration folder (§8.6.3), and UpdateCredential (§8.6.7) and DeleteCredential (§8.6.8) of each KeyCredential.
 
-They are for the SecurityAdmin role over a SignAndEncrypt channel, else Bad\_UserAccessDenied and Bad\_SecurityModeInsufficient, whatever the AccessController. save is called with all KeyCredentials, their secrets included, before a change takes effect, one call at a time; it keeps them, as the server has them in memory only, and the application gives them to the option again when it restarts. For an error of save there is no change and the result is its StatusCode, Bad\_InternalError without one; the server does not log it. save does not call [Server.SetKeyCredential](#func-server-setkeycredential).
+They are for the SecurityAdmin role over an encrypted channel, else Bad\_UserAccessDenied and Bad\_SecurityModeInsufficient, whatever the AccessController. save is called with all KeyCredentials, their secrets included, before a change takes effect, one call at a time; it keeps them, as the server has them in memory only, and the application gives them to the option again when it restarts. For an error of save there is no change and the result is its StatusCode, Bad\_InternalError without one; the server does not log it. save does not call [Server.SetKeyCredential](#func-server-setkeycredential).
 
 A KeyCredential that CreateCredential added has no CredentialId and is not used before UpdateCredential; one given to the option may have none either. The secret is plain inside the encrypted channel: GetEncryptingKey (§8.6.6), which is optional, is not served, and UpdateCredential with a SecurityPolicyUri is Bad\_SecurityPolicyRejected. The CredentialId and the secret are UTF-8 without NUL, as the protocols need them.
 
@@ -4875,7 +4876,7 @@ type PushManagement struct {
 	// Authorizer decides who may call the certificate management methods
 	// (nil: sessions with the SecurityAdmin role, Part 12 §7.2). Whatever it
 	// decides, the methods are refused on channels that are not
-	// SignAndEncrypt.
+	// encrypted.
 	Authorizer PushAuthorizer
 
 	// Store, if set, persists what ApplyChanges and ResetToServerDefaults
@@ -6038,7 +6039,7 @@ func (s *Server) EnableSecurityKeyPush(rings *pubsubsec.KeyRings, opts ...SKSOpt
 
 EnableSecurityKeyPush makes the server a target of SetSecurityKeys (Part 14 §9.1.3.3, PublishSubscribe.SetSecurityKeys i=17364): an SKS pushes the keys of a SecurityGroup to the KeyRing registered in rings under its SecurityGroupId. Arguments: SecurityGroupId String, SecurityPolicyUri String, CurrentTokenId IntegerId, CurrentKey ByteString, FutureKeys ByteString\[], TimeToNextKey Duration, KeyLifetime Duration.
 
-The method only runs over a SignAndEncrypt secure channel and for callers the SKSAuthorizer allows. Unknown groups are Bad\_NotFound, a policy other than the ring's Bad\_SecurityPolicyRejected and keys of the wrong length Bad\_SecurityChecksFailed (as open62541). Call it before Start.
+The method only runs over an encrypted channel (§9.1.3.3) and for callers the SKSAuthorizer allows. Unknown groups are Bad\_NotFound, a policy other than the ring's Bad\_SecurityPolicyRejected and keys of the wrong length Bad\_SecurityChecksFailed (as open62541). Call it before Start.
 
 "The OPC UA Client calling this Method shall be the SKS application with the ApplicationUri that matches the ApplicationUri in the SecurityKeyServices parameter of the WriterGroup, ReaderGroup or DataSetReader objects using the SecurityGroupId" (§9.1.3.3): on a server with a PubSub runtime ([WithPubSub](#func-withpubsub)), or with the option [SKSConfiguration](#func-sksconfiguration), the client certificate of the secure channel must be for the ApplicationUri of an element of the SecurityKeyServices of a WriterGroup, ReaderGroup or DataSetReader of the configuration that secures messages with the SecurityGroupId (a DataSetReader without SecurityKeyServices has those of its ReaderGroup, §6.2.9.11, and a group without has the DefaultSecurityKeyServices of the server, §6.2.12.4), else the call is Bad\_UserAccessDenied: also when the configuration has no such object, or none of them names an SKS. Without either there is no configuration to compare with, and the Authorizer alone decides.
 
@@ -6063,7 +6064,7 @@ Every SecurityGroup of ks gets a SecurityGroupType node below PublishSubscribe.S
 
 AddSecurityGroup adjusts a MaxPastKeyCount + MaxFutureKeyCount above 65534 (see pubsubsec.SecurityGroupConfig) and a KeyLifetime below 100 ms or above 292 years to the limit, and takes a KeyLifetime of 0 as 1 hour, a MaxFutureKeyCount of 0 as 2 and a null or empty SecurityPolicyUri as that of PubSub-Aes256-CTR, the first of the SupportedSecurityPolicyUris of PublishSubscribe.SecurityGroups (§8.5.1).
 
-GetSecurityKeys and GetSecurityGroup only run over a SignAndEncrypt secure channel, the other methods, which carry no keys, over a Sign channel too ("at least a signed communication channel", §8.4.2, §8.4.3, §8.5.2, §8.5.3; Bad\_SecurityModeInsufficient); all of them only for callers the Authorizer of ks allows (Bad\_UserAccessDenied). Call it once, before Start.
+GetSecurityKeys and GetSecurityGroup only run over an encrypted channel (§8.3.2), the other methods, which carry no keys, over a Sign channel too ("at least a signed communication channel", §8.4.2, §8.4.3, §8.5.2, §8.5.3; Bad\_SecurityModeInsufficient); all of them only for callers the Authorizer of ks allows (Bad\_UserAccessDenied). Call it once, before Start.
 
 With the option [SKSKeyPusher](#func-skskeypusher) it implements the push model too: the Methods AddPushTarget, RemovePushTarget, AddPushTargetFolder and RemovePushTargetFolder of PublishSubscribe.KeyPushTargets (i=25440) and of every folder below it, and a PubSubKeyPushTargetType node per push target with its Properties, ConnectSecurityGroups, DisconnectSecurityGroups and TriggerKeyUpdate, and a HasPushedSecurityGroup reference to every SecurityGroup connected to it. These Methods also run over a Sign channel (§8.6.3 to §8.7.3).
 
