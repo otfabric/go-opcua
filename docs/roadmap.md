@@ -175,10 +175,10 @@ of optional and mandatory ones that no ModellingRule makes.
 |---|---|
 | DataTypeDefinition Attribute on every DataType, imported and ns=0 | done in v1.43.0 |
 | Client decoding of structures it has no Go type for, from DataTypeDefinition, per session and namespace URI | done in v1.43.0, opt in (`opcua.DynamicTypeDecoding`) |
-| Part 13 aggregates and AggregateFilter in monitored items | HistoryRead processed: every standard Aggregate (`server/aggregate`, v1.43.0), AnnotationCount over the Annotations of an `AnnotationHistoryProvider`, for the Historian and any raw-only provider, checked against every example of Annex A; AggregateFilter of monitored items with the same calculation, at the publishing interval, AnnotationCount refused as historical only (v1.43.0); no ledger row (no peer of opcua-interop v0.20.0 reads processed history or aggregates monitored items) |
+| Part 13 aggregates and AggregateFilter in monitored items | HistoryRead processed: every standard Aggregate (`server/aggregate`, v1.43.0), AnnotationCount over the Annotations of an `AnnotationHistoryProvider`, for the Historian and any raw-only provider, checked against every example of Annex A, long reads in pages (Part 11 §6.5.4.2); AggregateFilter of monitored items with the same calculation, at the publishing interval, AnnotationCount refused as historical only (v1.43.0); no ledger row (no peer of opcua-interop v0.20.0 reads processed history or aggregates monitored items) |
 | Part 5 Methods: GetMonitoredItems, ResendData, SetSubscriptionDurable, RequestServerStateChange | done in v1.43.0 (Part 5 §9.1–§9.4), with typed client calls; durable subscriptions in memory only (LIMITATIONS.md); no ledger row (not tested against an independent stack) |
 | ModelChange and SemanticChange events | done in v1.43.0 |
-| NamespaceMetadata, DefaultRolePermissions | done in v1.43.0 |
+| NamespaceMetadata, DefaultRolePermissions | done in v1.43.0, with the ConfigurationVersion of the Constant Variables (Part 3 §8.58) |
 | RoleSet Methods (AddRole, AddIdentity and the others) | done in v1.43.0, opt in (`server.WithRoleManagement`; client package `rolemgmt`); persisted with `server.WithRoleSetStore` (`server/rolestore`, phase 4, v1.43.0); no ledger row (no peer of opcua-interop manages roles) |
 | AuditWriteUpdate, AuditHistoryUpdate, AuditNodeManagement events | done in v1.43.0, with auditing on (`server.WithChangeAuditing(false)` turns them off); no ledger row |
 | History annotations (UpdateStructureData) | done in v1.43.0: UpdateStructureDataDetails, ReadAnnotationDataDetails, the Annotations Property (`EnableAnnotations`), `AnnotationHistoryProvider`, client helpers; no ledger row |
@@ -279,7 +279,7 @@ with tests:
 
 - AccessLevel, UserAccessLevel, Historizing and AccessLevelEx on every
   Variable, and WriteFullArrayOnly (Address Space Base, Atomicity and Full
-  Array Only).
+  Array Only); later also NoSubDataTypes, NonVolatile and Constant.
 - ServerArray, ServiceLevel and RedundancySupport (Core Structure 2).
 - MaxArrayLength, MaxStringLength, MaxByteStringLength,
   MaxMonitoredItemsQueueSize and the ModellingRules and AggregateFunctions
