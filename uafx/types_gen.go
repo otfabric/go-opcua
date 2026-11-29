@@ -181,7 +181,7 @@ type ConnectionEndpointConfiguration struct {
 
 // ConnectionEndpointConfigurationResult is the ConnectionEndpointConfigurationResultDataType of Part 81 §10.15.
 type ConnectionEndpointConfigurationResult struct {
-	ConnectionEndpointID        *ua.NodeID
+	ConnectionEndpointID        *ua.NodeID `opcua:"ConnectionEndpointId"`
 	FunctionalEntityNodeResult  ua.StatusCode
 	ConnectionEndpointResult    ua.StatusCode
 	VerificationResult          FunctionalEntityVerificationResult
@@ -208,9 +208,9 @@ type ConnectionEndpointParameter interface {
 // subtype of which (Client-Server) Part 81 leaves to a future version.
 type PubSubConnectionEndpointParameter struct {
 	Name                     string
-	ConnectionEndpointTypeID *ua.NodeID
-	InputVariableIDs         []*ua.NodeID
-	OutputVariableIDs        []*ua.NodeID
+	ConnectionEndpointTypeID *ua.NodeID   `opcua:"ConnectionEndpointTypeId"`
+	InputVariableIDs         []*ua.NodeID `opcua:"InputVariableIds"`
+	OutputVariableIDs        []*ua.NodeID `opcua:"OutputVariableIds"`
 	IsPersistent             bool
 	// CleanupTimeout is a Duration in milliseconds; negative disables the
 	// cleanup (Part 81 §6.6.2).
@@ -263,9 +263,9 @@ type ReserveCommunicationIDs interface {
 
 // PubSubReserveCommunicationIDs1 is the PubSubReserveCommunicationIdsDataType of Part 81 §10.44.1.
 type PubSubReserveCommunicationIDs1 struct {
-	TransportProfileURI    string
-	NumReqWriterGroupIDs   uint16
-	NumReqDataSetWriterIDs uint16
+	TransportProfileURI    string `opcua:"TransportProfileUri"`
+	NumReqWriterGroupIDs   uint16 `opcua:"NumReqWriterGroupIds"`
+	NumReqDataSetWriterIDs uint16 `opcua:"NumReqDataSetWriterIds"`
 }
 
 func (*PubSubReserveCommunicationIDs1) isReserveCommunicationIDs() {}
@@ -277,9 +277,9 @@ func (*PubSubReserveCommunicationIDs1) isReserveCommunicationIDs() {}
 // [PubSubReserveCommunicationIDs1]) as well, with RequestTransportSpecificInfo
 // false.
 type PubSubReserveCommunicationIDs struct {
-	TransportProfileURI          string
-	NumReqWriterGroupIDs         uint16
-	NumReqDataSetWriterIDs       uint16
+	TransportProfileURI          string `opcua:"TransportProfileUri"`
+	NumReqWriterGroupIDs         uint16 `opcua:"NumReqWriterGroupIds"`
+	NumReqDataSetWriterIDs       uint16 `opcua:"NumReqDataSetWriterIds"`
 	RequestTransportSpecificInfo bool
 }
 
@@ -294,9 +294,9 @@ type ReserveCommunicationIDsResult interface {
 // PubSubReserveCommunicationIDsResult1 is the PubSubReserveCommunicationIdsResultDataType of Part 81 §10.43.3.
 type PubSubReserveCommunicationIDsResult1 struct {
 	Result             ua.StatusCode
-	DefaultPublisherID *ua.Variant
-	WriterGroupIDs     []uint16
-	DataSetWriterIDs   []uint16
+	DefaultPublisherID *ua.Variant `opcua:"DefaultPublisherId"`
+	WriterGroupIDs     []uint16    `opcua:"WriterGroupIds"`
+	DataSetWriterIDs   []uint16    `opcua:"DataSetWriterIds"`
 }
 
 func (*PubSubReserveCommunicationIDsResult1) isReserveCommunicationIDsResult() {}
@@ -304,9 +304,9 @@ func (*PubSubReserveCommunicationIDsResult1) isReserveCommunicationIDsResult() {
 // PubSubReserveCommunicationIDsResult is the PubSubReserveCommunicationIdsResult2DataType of Part 81 §10.43.4.
 type PubSubReserveCommunicationIDsResult struct {
 	Result             ua.StatusCode
-	DefaultPublisherID *ua.Variant
-	WriterGroupIDs     []uint16
-	DataSetWriterIDs   []uint16
+	DefaultPublisherID *ua.Variant `opcua:"DefaultPublisherId"`
+	WriterGroupIDs     []uint16    `opcua:"WriterGroupIds"`
+	DataSetWriterIDs   []uint16    `opcua:"DataSetWriterIds"`
 	// TransportSpecificInfo is, for UDP-UADP, the UDP port of unicast
 	// reception as a UInt16; nil otherwise.
 	TransportSpecificInfo *ua.Variant
@@ -461,10 +461,10 @@ type SubscriberQos struct {
 // ApplicationID is the ApplicationId union of Part 81 §10.2. At most one field is set; none is the
 // null union.
 type ApplicationID struct {
-	IDNumeric    *uint32
-	IDString     *string
-	IDGUID       *ua.GUID
-	IDByteString []byte
+	IDNumeric    *uint32  `opcua:"IdNumeric"`
+	IDString     *string  `opcua:"IdString"`
+	IDGUID       *ua.GUID `opcua:"IdGuid"`
+	IDByteString []byte   `opcua:"IdByteString"`
 }
 
 // ConnectionState is the ConnectionStateEnum enumeration of Part 81.
@@ -741,17 +741,17 @@ type PubSubCommunicationFlowConfigurationConf struct {
 	// Address is optional.
 	Address *AddressSelection
 	// TransportProfileURI is optional.
-	TransportProfileURI *string
+	TransportProfileURI *string `opcua:"TransportProfileUri"`
 	// TransportProfileURISelection is optional.
-	TransportProfileURISelection []string
+	TransportProfileURISelection []string `opcua:"TransportProfileUriSelection"`
 	// TransportProfileURIModify is optional.
-	TransportProfileURIModify *bool
+	TransportProfileURIModify *bool `opcua:"TransportProfileUriModify"`
 	// HeaderLayoutURI is optional.
-	HeaderLayoutURI *string
+	HeaderLayoutURI *string `opcua:"HeaderLayoutUri"`
 	// HeaderLayoutURISelection is optional.
-	HeaderLayoutURISelection []string
+	HeaderLayoutURISelection []string `opcua:"HeaderLayoutUriSelection"`
 	// HeaderLayoutURIModify is optional.
-	HeaderLayoutURIModify *bool
+	HeaderLayoutURIModify *bool `opcua:"HeaderLayoutUriModify"`
 	// PublishingInterval is optional.
 	PublishingInterval *float64
 	// PublishingIntervalSelection is optional.
@@ -771,11 +771,11 @@ type PubSubCommunicationFlowConfigurationConf struct {
 	// SecurityModeModify is optional.
 	SecurityModeModify *bool
 	// SecurityGroupID is optional.
-	SecurityGroupID *string
+	SecurityGroupID *string `opcua:"SecurityGroupId"`
 	// SecurityGroupIDSelection is optional.
-	SecurityGroupIDSelection []string
+	SecurityGroupIDSelection []string `opcua:"SecurityGroupIdSelection"`
 	// SecurityGroupIDModify is optional.
-	SecurityGroupIDModify *bool
+	SecurityGroupIDModify *bool `opcua:"SecurityGroupIdModify"`
 	// SubscriberConfigurations is optional.
 	SubscriberConfigurations []*SubscriberConfigurationConf
 }
@@ -851,11 +851,11 @@ type ConnectionEndpointConfigurationConf struct {
 	NameSelection []string
 	// NameModify is optional.
 	NameModify               *bool
-	ConnectionEndpointTypeID *ua.NodeID
+	ConnectionEndpointTypeID *ua.NodeID `opcua:"ConnectionEndpointTypeId"`
 	// InputVariableIDs is optional.
-	InputVariableIDs []*NodeIdentifier
+	InputVariableIDs []*NodeIdentifier `opcua:"InputVariableIds"`
 	// OutputVariableIDs is optional.
-	OutputVariableIDs []*NodeIdentifier
+	OutputVariableIDs []*NodeIdentifier `opcua:"OutputVariableIds"`
 	IsPersistent      bool
 	CleanupTimeout    float64
 	IsPreconfigured   bool
@@ -923,7 +923,7 @@ type PortableRelativePath struct {
 
 // PortableRelativePathElement is the PortableRelativePathElement of Part 81.
 type PortableRelativePathElement struct {
-	ReferenceTypeID *ua.PortableNodeID
+	ReferenceTypeID *ua.PortableNodeID `opcua:"ReferenceTypeId"`
 	IsInverse       bool
 	IncludeSubtypes bool
 	TargetName      *ua.PortableQualifiedName
@@ -943,16 +943,16 @@ type SecurityKeyServerAddressConf struct {
 	AddressSelection []string
 	// AddressModify is optional.
 	AddressModify     *bool
-	SecurityPolicyURI string
+	SecurityPolicyURI string `opcua:"SecurityPolicyUri"`
 	// SecurityPolicyURISelection is optional.
-	SecurityPolicyURISelection []string
+	SecurityPolicyURISelection []string `opcua:"SecurityPolicyUriSelection"`
 	// SecurityPolicyURIModify is optional.
-	SecurityPolicyURIModify *bool
-	ServerURI               string
+	SecurityPolicyURIModify *bool  `opcua:"SecurityPolicyUriModify"`
+	ServerURI               string `opcua:"ServerUri"`
 	// ServerURISelection is optional.
-	ServerURISelection []string
+	ServerURISelection []string `opcua:"ServerUriSelection"`
 	// ServerURIModify is optional.
-	ServerURIModify *bool
+	ServerURIModify *bool `opcua:"ServerUriModify"`
 	UsePushModel    bool
 	// SecurityGroups is optional.
 	SecurityGroups []*ua.SecurityGroupDataType
@@ -965,8 +965,8 @@ type SecurityKeyServerAddressConf struct {
 // SecurityKeyServerAddress is the SecurityKeyServerAddressDataType of Part 81.
 type SecurityKeyServerAddress struct {
 	Address           string
-	SecurityPolicyURI string
-	ServerURI         string
+	SecurityPolicyURI string `opcua:"SecurityPolicyUri"`
+	ServerURI         string `opcua:"ServerUri"`
 	UsePushModel      bool
 }
 
@@ -983,16 +983,16 @@ type ServerAddressConf struct {
 	SecurityModeSelection []ua.MessageSecurityMode
 	// SecurityModeModify is optional.
 	SecurityModeModify *bool
-	SecurityPolicyURI  string
+	SecurityPolicyURI  string `opcua:"SecurityPolicyUri"`
 	// SecurityPolicyURISelection is optional.
-	SecurityPolicyURISelection []string
+	SecurityPolicyURISelection []string `opcua:"SecurityPolicyUriSelection"`
 	// SecurityPolicyURIModify is optional.
-	SecurityPolicyURIModify *bool
-	ServerURI               string
+	SecurityPolicyURIModify *bool  `opcua:"SecurityPolicyUriModify"`
+	ServerURI               string `opcua:"ServerUri"`
 	// ServerURISelection is optional.
-	ServerURISelection []string
+	ServerURISelection []string `opcua:"ServerUriSelection"`
 	// ServerURIModify is optional.
-	ServerURIModify *bool
+	ServerURIModify *bool `opcua:"ServerUriModify"`
 	// ServerProperties is optional.
 	ServerProperties []*ua.KeyValuePair
 	Namespaces       []string
@@ -1002,8 +1002,8 @@ type ServerAddressConf struct {
 type ServerAddress struct {
 	Address           string
 	SecurityMode      ua.MessageSecurityMode
-	SecurityPolicyURI string
-	ServerURI         string
+	SecurityPolicyURI string `opcua:"SecurityPolicyUri"`
+	ServerURI         string `opcua:"ServerUri"`
 }
 
 // SubscriberConfigurationConf is the SubscriberConfigurationConfDataType of Part 81. A nil optional field is absent.

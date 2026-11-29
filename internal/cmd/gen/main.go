@@ -80,6 +80,7 @@ var generatedFiles = []string{
 	"uafx/enums_gen.go",
 	"uafx/mandatory_gen.go",
 	"uafx/schema_gen_test.go",
+	"uafx/structs_gen.go",
 	"uafx/types_gen.go",
 	"uafx/fxacid/id_DataType_gen.go",
 	"uafx/fxacid/id_Method_gen.go",

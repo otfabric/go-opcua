@@ -673,6 +673,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - pubsub: a DataSetMetaData of a PublishedDataSet without Namespaces gets those of `WithNamespaceArray`, in a server its NamespaceArray without the OPC UA namespace, when the runtime starts or the PublishedDataSet is added to one that runs: it "shall be populated with the necessary information. This includes all namespaces" (OPC 10000-14 §6.2.3.2.2, OPC 10000-5 §12.31). The array is in the configuration, the announcements and the DataSetMetaData Property from then on, and stays as it is ("A Publisher should keep the namespaces array in the DataSetMetaData unchanged"), with the same ConfigurationVersion. A value with a namespace that was registered later is sent as Bad_EncodingError in UADP messages. The RequestDataSetMetaData of Actions too.
 - ua: `ExpandedNodeID.String`, and with it the NodeId and TypeDefinition in `ReferenceDescription.String` and `ReferenceDescription.MarshalJSON`, have the ServerIndex and the NamespaceUri of one that has them: `svr=1;nsu=urn:x;i=5` (OPC 10000-6 §5.1.12). They were dropped, so that nodes of different servers and namespaces had the same text. The text of one without them is as it was. `ParseNodeID` refuses the new text.
 - ua, JSON and XML: an ExpandedNodeId with the NamespaceUri `http://opcfoundation.org/UA/` is written without it: those "shall only use the <identifier> form" (OPC 10000-6 §5.1.12).
+- uafx: `ua.EncodeJSON` and `ua.EncodeXML` of a UAFX structure write the field names of the NodeSets (OPC 10000-6 §5.3.5, §5.4.6), and `ua.DecodeJSON` and `ua.DecodeXML` expect them: a document of an earlier version has the Go names, such as `SecurityPolicyURI`, and has to be renamed. The binary encoding does not change.
 
 ### Fixed
 
@@ -706,6 +707,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server: `MapNamespace.Attribute` and the sample of a monitored item read `Data` without its lock, a data race with `SetValue` and Writes. `ChangeNotification` with `Mu` locked, as the `map_server` example calls it, notifies once `Mu` is unlocked.
 - server: `Server.Node` of a nil NodeId panicked; it is nil.
 - uafx/fxserver: the NodeIds in a stored DataSetMetaData with Namespaces are not mapped to the NamespaceArray of the server when an endpoint is restored; they are indexes of these Namespaces, which stay as they are (OPC 10000-14 §6.2.3.2.2).
+- uafx: the JSON and XML encodings of the structures have the names of the NodeSets, `SecurityPolicyUri` and not `SecurityPolicyURI`, and the name of the DataType for the elements of an XML array (OPC 10000-6 §5.3.5, §5.4.6): `cmd/uafx` generates struct tags and `uafx/structs_gen.go`, and refuses a Structure with a field UaType, UaTypeId or EncodingMask ("not permitted in Structures").
 
 ### Tests
 
@@ -927,6 +929,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - `TestConnectionManagerSecurityKeyServer`, `TestConnectionManagerServerAddress`, `TestSKSValues` and `TestSKSOf` (`uafx/fxserver`): the nodes, DataTypes, values and access of the SKS configuration of a set, that no value of a property is readable, and that the Variables follow the set; the value and RestrictToList of a ServerAddress. `TestRows` (`internal/extobj`) and the ReceiveQos cases of `TestValidate` and `TestValidateAccepts` (`uafx/fxcm`).
 - Adoption of secured endpoints (`uafx/fxcm`): `TestSKSRestartE2E` (kept in place by a restarted Manager, not when the SKS had lost the SecurityGroup), the SecurityKeyServices cases of `TestSameComm` and `TestAdoptionE2E` (equal, another one, another order, one more, one the configuration lacks, an AutomationComponent without the Property).
 - internal/nsindex, pubsub/uadp: fuzz targets `FuzzReceived` and `FuzzNamespaces` for the NamespaceIndexes of received messages.
+- cmd/uafx: `TestGenerated`, `TestStructInfo` and `TestReservedNames` hold the generator of the UAFX DataTypes.
 
 ---
 

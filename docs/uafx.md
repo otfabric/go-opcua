@@ -946,6 +946,12 @@ in `uafx/internal/model`, with their binary encoding (Part 6 §5.2.6 to
 - The names and docs of the types of v1.37.0 are kept
   (`cmd/uafx/config.go`).
 
+The JSON and XML encodings of package `ua` have the names of the NodeSets
+(Part 6 §5.3.5, §5.4.6): those of the fields from the `opcua` tags of the Go
+structs, those of the structures, the elements of an XML array, from
+`structs_gen.go`. Optional fields and unions are not encoded as Part 6 §5.3.6,
+§5.3.7, §5.4.7 and §5.4.8 say (LIMITATIONS.md).
+
 Package `ua` cannot register these structures: their encoding NodeIds
 depend on the namespace indexes of each server. `EncodeStructure` and
 `DecodeStructure` take them as `NamespaceIndexes`:
