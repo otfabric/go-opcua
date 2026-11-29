@@ -168,10 +168,13 @@ func TestGetRecordsMask(t *testing.T) {
 	assert.NotNil(t, r.SourceNode)
 }
 
-// TestGetRecordsArgumentErrors: Table 3 of §5.3.
+// TestGetRecordsArgumentErrors: the arguments of the contract, and Table 3
+// of §5.3. The inputArgumentResults are those of OPC 10000-4 §5.12.2.4,
+// Tables 61 and 62 (TestLogArgumentResults).
 func TestGetRecordsArgumentErrors(t *testing.T) {
 	t.Parallel()
 	l := newLog(LogOptions{})
+	addAt(l, 0, 100, "r")
 	end := logT0.Add(time.Hour)
 	ok := logArgs(logT0, end, 0, 1, 0, nil)
 	with := func(i int, v *ua.Variant) []*ua.Variant {
@@ -184,22 +187,30 @@ func TestGetRecordsArgumentErrors(t *testing.T) {
 		want ua.StatusCode
 	}{
 		"five arguments":       {ok[:5], ua.StatusBadArgumentsMissing},
-		"a nil argument":       {with(0, nil), ua.StatusBadInvalidArgument},
-		"StartTime":            {with(0, ua.MustVariant("x")), ua.StatusBadTypeMismatch},
-		"EndTime":              {with(1, ua.MustVariant("x")), ua.StatusBadTypeMismatch},
-		"MaxReturnRecords":     {with(2, ua.MustVariant(int32(1))), ua.StatusBadTypeMismatch},
-		"MinimumSeverity":      {with(3, ua.MustVariant(uint32(1))), ua.StatusBadTypeMismatch},
-		"RequestMask":          {with(4, ua.MustVariant(int32(1))), ua.StatusBadTypeMismatch},
-		"ContinuationPointIn":  {with(5, ua.MustVariant("x")), ua.StatusBadTypeMismatch},
+		"seven arguments":      {append(with(0, ok[0]), ok[0]), ua.StatusBadTooManyArguments},
+		"a nil argument":       {with(2, nil), ua.StatusBadInvalidArgument},
+		"a null argument":      {with(2, &ua.Variant{}), ua.StatusBadInvalidArgument},
+		"StartTime":            {with(0, ua.MustVariant("x")), ua.StatusBadInvalidArgument},
+		"EndTime":              {with(1, ua.MustVariant("x")), ua.StatusBadInvalidArgument},
+		"MaxReturnRecords":     {with(2, ua.MustVariant(int32(1))), ua.StatusBadInvalidArgument},
+		"MinimumSeverity":      {with(3, ua.MustVariant(uint32(1))), ua.StatusBadInvalidArgument},
+		"RequestMask":          {with(4, ua.MustVariant(int32(1))), ua.StatusBadInvalidArgument},
+		"ContinuationPointIn":  {with(5, ua.MustVariant("x")), ua.StatusBadInvalidArgument},
 		"EndTime < StartTime":  {logArgs(end, logT0, 0, 1, 0, nil), ua.StatusBadInvalidArgument},
+		"a null EndTime":       {with(1, &ua.Variant{}), ua.StatusBadInvalidArgument},
 		"MinimumSeverity 0":    {logArgs(logT0, end, 0, 0, 0, nil), ua.StatusBadInvalidArgument},
 		"MinimumSeverity 1001": {logArgs(logT0, end, 0, 1001, 0, nil), ua.StatusBadInvalidArgument},
 	} {
 		_, sc := l.getRecords(context.Background(), nil, nil, c.args)
 		assert.Equal(t, c.want, sc, name)
 	}
-	_, sc := l.getRecords(context.Background(), nil, nil, with(5, &ua.Variant{}))
-	assert.Equal(t, ua.StatusGood, sc, "a null ContinuationPointIn is none")
+	// An empty Variant is the null value (OPC 10000-6 §5.1.9): no
+	// continuation point, the earliest DateTime.
+	for _, i := range []int{0, 5} {
+		msgs, _, sc := page(t, l, with(i, &ua.Variant{}))
+		assert.Equal(t, ua.StatusGood, sc, i)
+		assert.Equal(t, []string{"r"}, msgs, i)
+	}
 }
 
 // TestLogNodesErrors: logNodes needs the parent; the NodeIds it would add

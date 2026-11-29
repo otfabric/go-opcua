@@ -143,6 +143,12 @@ of the server (`server/alarms_methods.go`, `server/alarms_methods105.go`,
 has the EventTypes of the AlwaysGeneratesEvent references of its Method
 (OPC 10000-3 §7.16; `Method.Events`), and the server generates the audit
 event of each alarm Method from them.
+The logs and Locks of UAFX are done: LogObjectType (OPC 10000-26 §5.3,
+§5.4) in `uamethod`, for GetRecords of `uafx/fxserver` and
+`uafx.GetRecords` (ReleaseContinuationPoint is a contract only), and
+LockingServicesType (OPC 10000-100 §7.5 to §7.8) in `di/dimethod`, for the
+Locks of the ControlGroups and ConnectionConfigurationSets of
+`uafx/fxserver`.
 The Call service checks the built-in type and ValueRank of the arguments
 of every namespace against the InputArguments Property (a DataType of a
 companion specification by its supertypes), and a handler names the
@@ -155,11 +161,7 @@ the semantic constraints of a Method (value ranges, enumerations, required
 Strings), with their own status per argument, are checked by each handler
 (the GDS Directory with `gds/gdsmethod`); a server binding of the
 generated contracts would check them once for core, GDS, PubSub, UAFX and
-companion specifications. Also remaining:
-GetRecords of LogObjectType (OPC 10000-26 §5.3, `uafx/fxserver`) and the
-Methods of the DI LockingServicesType (OPC 10000-100 §7), which are written
-by hand; and
-the mandatory children and state machine transitions, which are not
+companion specifications. Also remaining: the mandatory children and state machine transitions, which are not
 generated.
 
 ## Phase 3: core symmetry

@@ -478,13 +478,14 @@ func localName(bn string) string {
 // or a page with the anchor of a subclause of it,
 // https://reference.opcfoundation.org/v105/Core/docs/Part12/7.8.2/#7.8.2.3.
 // The GDS NodeSet names the pages of OPC 10000-12 by its own path,
-// https://reference.opcfoundation.org/GDS/docs/6.5.4, and the UAFX ones
-// those of OPC 10000-81 by the version of the document,
+// https://reference.opcfoundation.org/GDS/docs/6.5.4, the DI NodeSet those
+// of OPC 10000-100, https://reference.opcfoundation.org/DI/v105/docs/7.5, and
+// the UAFX ones those of OPC 10000-81 by the version of the document,
 // https://reference.opcfoundation.org/UAFX/Part81/v100/docs/6.4.3.
-var docURL = regexp.MustCompile(`/(?:Part(\d+)(?:/v\d+/docs)?|(GDS)(?:/v\d+)?/docs)/(\d+(?:\.\d+)*)/?(?:#(\d+(?:\.\d+)*))?$`)
+var docURL = regexp.MustCompile(`/(?:Part(\d+)(?:/v\d+/docs)?|(GDS|DI)(?:/v\d+)?/docs)/(\d+(?:\.\d+)*)/?(?:#(\d+(?:\.\d+)*))?$`)
 
 // docParts are the Parts of the documents docURL names by a path.
-var docParts = map[string]string{"GDS": "12"}
+var docParts = map[string]string{"GDS": "12", "DI": "100"}
 
 // clause returns "OPC 10000-<part> §<clause>" for the Documentation URL of
 // a node (the subclause of the anchor when there is one), "" when it names

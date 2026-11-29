@@ -18,6 +18,7 @@ import (
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uamethod"
 )
 
 // The defaults of LogOptions.
@@ -224,39 +225,32 @@ const (
 )
 
 // getRecords is the GetRecords Method (OPC 10000-26 §5.3, Tables 2 and 3).
-func (l *Log) getRecords(_ context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	if len(args) != 6 {
-		return nil, ua.StatusBadArgumentsMissing
-	}
-	for _, a := range args {
-		if a == nil {
-			return nil, ua.StatusBadInvalidArgument
-		}
-	}
-	start, ok1 := args[0].Value().(time.Time)
-	end, ok2 := args[1].Value().(time.Time)
-	maxRet, ok3 := args[2].Value().(uint32)
-	minSev, ok4 := args[3].Value().(uint16)
-	mask, ok5 := args[4].Value().(uint32)
-	cp, ok6 := args[5].Value().([]byte)
-	if args[5].Value() == nil {
-		cp, ok6 = nil, true
-	}
-	if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 || !ok6 {
-		return nil, ua.StatusBadTypeMismatch
+func (l *Log) getRecords(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+	var in uamethod.LogObjectTypeGetRecordsInput
+	if sc := unpack(ctx, uamethod.LogObjectTypeGetRecords, args, &in); sc != ua.StatusOK {
+		return nil, sc
 	}
 	// "If EndTime is earlier than StartTime, then the error
 	// Bad_InvalidArgument shall be returned"; "MinimumSeverity is a number
 	// between 1 and 1000 inclusive, a number outside of this range shall
-	// result in the error Bad_InvalidArgument" (§5.3; Table 3 names
-	// Bad_OutOfRange for it, the text of the clause is followed).
-	if end.Before(start) || minSev < 1 || minSev > 1000 {
-		return nil, ua.StatusBadInvalidArgument
+	// result in the error Bad_InvalidArgument" (§5.3). Bad_OutOfRange, which
+	// Table 3 names for the Severity, is the inputArgumentResult of the
+	// argument (OPC 10000-4 §5.12.2.4, Table 62).
+	results := make([]ua.StatusCode, len(args))
+	if in.EndTime.Before(in.StartTime) {
+		results[1] = ua.StatusBadOutOfRange
 	}
-	digest := cpDigest(start, end, maxRet, minSev, mask)
+	if in.MinimumSeverity < 1 || in.MinimumSeverity > 1000 {
+		results[3] = ua.StatusBadOutOfRange
+	}
+	if slices.Contains(results, ua.StatusBadOutOfRange) {
+		return nil, server.InvalidArguments(ctx, results)
+	}
+	start, cp := in.StartTime, in.ContinuationPointIn
+	digest := cpDigest(start, in.EndTime, in.MaxReturnRecords, in.MinimumSeverity, in.RequestMask)
 	limit := l.page
-	if maxRet > 0 && int64(maxRet) < int64(limit) {
-		limit = int(maxRet)
+	if m := in.MaxReturnRecords; m > 0 && int64(m) < int64(limit) {
+		limit = int(m)
 	}
 
 	l.mu.Lock()
@@ -278,21 +272,19 @@ func (l *Log) getRecords(_ context.Context, _, _ *ua.NodeID, args []*ua.Variant)
 	}
 	out := []*ua.LogRecord{}
 	var next []byte
-	for ; i < len(l.recs) && !l.recs[i].key.t.After(end); i++ {
+	for ; i < len(l.recs) && !l.recs[i].key.t.After(in.EndTime); i++ {
 		e := &l.recs[i]
-		if e.rec.Severity < minSev {
+		if e.rec.Severity < in.MinimumSeverity {
 			continue
 		}
 		if len(out) == limit {
 			next = encodeCP(l.instance, e.key, digest)
 			break
 		}
-		out = append(out, masked(&e.rec, ua.LogRecordMask(mask)))
+		out = append(out, masked(&e.rec, ua.LogRecordMask(in.RequestMask)))
 	}
-	return []*ua.Variant{
-		ua.MustVariant(ua.NewExtensionObject(&ua.LogRecordsDataType{LogRecordArray: out})),
-		ua.MustVariant(next),
-	}, ua.StatusGood
+	res := uamethod.LogObjectTypeGetRecordsOutput{Results: &ua.LogRecordsDataType{LogRecordArray: out}, ContinuationPointOut: next}
+	return res.Pack(), ua.StatusGood
 }
 
 // decodeCP returns the key a continuation point of l resumes at:
@@ -398,16 +390,17 @@ func logNodes(srv *server.Server, parent *ua.NodeID, bn *ua.QualifiedName, prefi
 		obj.AddReference(srv.Node(ua.NewNumericNodeID(0, id.LogObjectType)), ua.NewNumericNodeID(0, id.HasTypeDefinition), true)
 		pn.AddRef(obj, server.RefTypeIDHasComponent, true)
 	}
-	method := childNode(srv, obj.ID(), &ua.QualifiedName{Name: "GetRecords"})
+	contract := uamethod.LogObjectTypeGetRecords
+	method := childNode(srv, obj.ID(), &ua.QualifiedName{Name: contract.Name})
 	if method == nil {
-		mid, err := newID(".GetRecords")
+		mid, err := newID("." + contract.Name)
 		if err != nil {
 			return added, err
 		}
 		method = server.NewNode(mid, server.Attributes{
 			ua.AttributeIDNodeClass:      server.DataValueFromValue(uint32(ua.NodeClassMethod)),
-			ua.AttributeIDBrowseName:     server.DataValueFromValue(&ua.QualifiedName{Name: "GetRecords"}),
-			ua.AttributeIDDisplayName:    server.DataValueFromValue(ua.NewLocalizedText("GetRecords")),
+			ua.AttributeIDBrowseName:     server.DataValueFromValue(&ua.QualifiedName{Name: contract.Name}),
+			ua.AttributeIDDisplayName:    server.DataValueFromValue(ua.NewLocalizedText(contract.Name)),
 			ua.AttributeIDDescription:    server.DataValueFromValue(&ua.LocalizedText{}),
 			ua.AttributeIDExecutable:     server.DataValueFromValue(true),
 			ua.AttributeIDUserExecutable: server.DataValueFromValue(true),
@@ -421,8 +414,8 @@ func logNodes(srv *server.Server, parent *ua.NodeID, bn *ua.QualifiedName, prefi
 		if childNode(srv, method.ID(), &ua.QualifiedName{Name: name}) != nil {
 			continue
 		}
-		decl := childNode(srv, ua.NewNumericNodeID(0, id.LogObjectTypeGetRecords), &ua.QualifiedName{Name: name})
-		pid, err := newID(".GetRecords." + name)
+		decl := childNode(srv, contract.NodeID(0), &ua.QualifiedName{Name: name})
+		pid, err := newID("." + contract.Name + "." + name)
 		if err != nil {
 			return added, err
 		}

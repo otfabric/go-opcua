@@ -178,7 +178,7 @@ type respondDecoder func(ctx context.Context, args []*ua.Variant) (respondArgume
 
 // respondArgs is the respondDecoder of Respond.
 func respondArgs(ctx context.Context, args []*ua.Variant) (respondArguments, ua.StatusCode) {
-	in, sc := unpackArguments[uamethod.DialogConditionTypeRespondInput](ctx, args)
+	in, sc := unpackArguments[uamethod.DialogConditionTypeRespondInput](ctx, uamethod.DialogConditionTypeRespond, args)
 	if sc != ua.StatusOK {
 		return respondArguments{}, sc
 	}
@@ -187,7 +187,7 @@ func respondArgs(ctx context.Context, args []*ua.Variant) (respondArguments, ua.
 
 // respond2Args is the respondDecoder of Respond2.
 func respond2Args(ctx context.Context, args []*ua.Variant) (respondArguments, ua.StatusCode) {
-	in, sc := unpackArguments[uamethod.DialogConditionTypeRespond2Input](ctx, args)
+	in, sc := unpackArguments[uamethod.DialogConditionTypeRespond2Input](ctx, uamethod.DialogConditionTypeRespond2, args)
 	if sc != ua.StatusOK {
 		return respondArguments{}, sc
 	}

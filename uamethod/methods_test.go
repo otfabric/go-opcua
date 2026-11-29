@@ -176,6 +176,12 @@ func filled() []args {
 		&uamethod.ShelvedStateMachineTypeTimedShelve2Input{ShelvingTime: 1000, Comment: text},
 		&uamethod.ShelvedStateMachineTypeUnshelve2Input{Comment: text},
 		&uamethod.ShelvedStateMachineTypeOneShotShelve2Input{Comment: text},
+		&uamethod.LogObjectTypeGetRecordsInput{
+			StartTime: time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC), EndTime: time.Date(2030, 1, 2, 3, 4, 6, 0, time.UTC), MaxReturnRecords: 2,
+			MinimumSeverity: 100, RequestMask: uint32(ua.LogRecordMaskSourceName), ContinuationPointIn: []byte{1},
+		},
+		&uamethod.LogObjectTypeGetRecordsOutput{Results: logRecords, ContinuationPointOut: []byte{1}},
+		&uamethod.LogObjectTypeReleaseContinuationPointInput{ContinuationPointIn: []byte{1}},
 	}
 }
 
@@ -187,6 +193,8 @@ var (
 	operand = &ua.SimpleAttributeOperand{BrowsePath: []*ua.QualifiedName{{Name: "Severity"}}, AttributeID: ua.AttributeIDValue}
 	text    = ua.NewLocalizedTextWithLocale("c", "en")
 	filter  = &ua.ContentFilter{Elements: []*ua.ContentFilterElement{{FilterOperator: ua.FilterOperatorIsNull}}}
+
+	logRecords = &ua.LogRecordsDataType{LogRecordArray: []*ua.LogRecord{{Severity: 100, Message: text}}}
 
 	ref = &ua.PubSubConfigurationRefDataType{ConfigurationMask: ua.PubSubConfigurationRefMaskElementAdd, ConnectionIndex: 1}
 )

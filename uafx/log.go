@@ -12,6 +12,7 @@ import (
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx/fxacid"
 	"github.com/otfabric/go-opcua/uafx/fxcmid"
+	"github.com/otfabric/go-opcua/uamethod"
 )
 
 // MaxLogTime is the EndTime GetRecords sends for a zero EndTime: the
@@ -53,44 +54,34 @@ func GetRecords(ctx context.Context, c *opcua.Client, log *ua.NodeID, req GetRec
 }
 
 func getRecords(ctx context.Context, c methodClient, log *ua.NodeID, req GetRecordsRequest) (*GetRecordsResult, error) {
-	method, err := childOf(ctx, c, log, ua.NodeClassMethod, &ua.QualifiedName{Name: "GetRecords"})
+	m := uamethod.LogObjectTypeGetRecords
+	method, err := childOf(ctx, c, log, ua.NodeClassMethod, &ua.QualifiedName{Name: m.Name})
 	if err != nil {
 		return nil, err
 	}
-	end := req.EndTime
-	if end.IsZero() {
-		end = MaxLogTime
+	in := uamethod.LogObjectTypeGetRecordsInput{
+		StartTime: req.StartTime, EndTime: req.EndTime, MaxReturnRecords: req.MaxReturnRecords,
+		MinimumSeverity: max(req.MinimumSeverity, 1), RequestMask: uint32(req.RequestMask), ContinuationPointIn: req.ContinuationPoint,
 	}
-	sev := max(req.MinimumSeverity, 1)
-	res, err := call(ctx, c, log, method, []*ua.Variant{
-		ua.MustVariant(req.StartTime), ua.MustVariant(end), ua.MustVariant(req.MaxReturnRecords),
-		ua.MustVariant(sev), ua.MustVariant(uint32(req.RequestMask)), ua.MustVariant(req.ContinuationPoint),
-	})
+	if in.EndTime.IsZero() {
+		in.EndTime = MaxLogTime
+	}
+	res, err := call(ctx, c, log, method, in.Pack())
 	if err != nil {
-		return nil, fmt.Errorf("GetRecords: %w", err)
+		return nil, fmt.Errorf("%s: %w", m.Name, err)
 	}
-	if len(res.OutputArguments) != 2 || res.OutputArguments[0] == nil || res.OutputArguments[1] == nil {
-		return nil, fmt.Errorf("%w: GetRecords: %d output arguments", ErrCall, len(res.OutputArguments))
+	var out uamethod.LogObjectTypeGetRecordsOutput
+	if err := unpackOutputs(m, res, &out.Results, &out.ContinuationPointOut); err != nil {
+		return nil, err
 	}
-	eo, _ := res.OutputArguments[0].Value().(*ua.ExtensionObject)
-	var recs *ua.LogRecordsDataType
-	if eo != nil {
-		recs, _ = eo.Value.(*ua.LogRecordsDataType)
+	if out.Results == nil {
+		return nil, fmt.Errorf("%w: %s: no Results", ErrCall, m.Name)
 	}
-	if recs == nil {
-		return nil, fmt.Errorf("%w: GetRecords: Results is not a LogRecordsDataType", ErrCall)
+	r := &GetRecordsResult{Records: out.Results.LogRecordArray}
+	if len(out.ContinuationPointOut) > 0 {
+		r.ContinuationPoint = out.ContinuationPointOut
 	}
-	out := &GetRecordsResult{Records: recs.LogRecordArray}
-	switch v := res.OutputArguments[1].Value().(type) {
-	case []byte:
-		if len(v) > 0 {
-			out.ContinuationPoint = v
-		}
-	case nil:
-	default:
-		return nil, fmt.Errorf("%w: GetRecords: ContinuationPointOut is %T", ErrCall, v)
-	}
-	return out, nil
+	return r, nil
 }
 
 // ReadLog calls GetRecords with req until the server returns no

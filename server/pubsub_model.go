@@ -832,38 +832,32 @@ type contractInput[T any] interface {
 	Unpack([]*ua.Variant) error
 }
 
-// unpackArguments returns the input arguments of a Method as the Input of
+// unpackArguments returns the input arguments of a call of m as the Input of
 // its generated contract. A null Variant is the null value of the DataType of
-// the argument: "applications shall not rely on this distinction" (OPC
-// 10000-6 §5.1.9), where the DataType has one; for a Boolean, number or
-// StatusCode it is the wrong type (Table 1), as it is in the Call service. An
-// argument that is not of the declared DataType is refused, and a Structure
-// (or an array with one) that is null or of a DataType package ua does not
-// know: the result is Bad_InvalidArgument, with Bad_TypeMismatch in the
-// inputArgumentResults of each of them (OPC 10000-4 §5.12.2.4, Tables 61 and
-// 62). The Structures of the Input are not nil.
-func unpackArguments[T any, P contractInput[T]](ctx context.Context, args []*ua.Variant) (P, ua.StatusCode) {
-	in, null := P(new(T)), P(new(T)).Pack()
-	vs, results := slices.Clone(args), make([]ua.StatusCode, len(args))
-	for i := range min(len(vs), len(null)) {
-		switch {
-		case vs[i] == nil || vs[i].Type() == ua.TypeIDNull:
-			vs[i] = null[i]
-			if t := null[i].Type(); !null[i].IsArray() && (t == ua.TypeIDExtensionObject || !nullableBuiltin(t)) {
-				results[i] = ua.StatusBadTypeMismatch
-			}
-		case hasNullStructure(vs[i]):
+// the argument, where the DataType has one (Method.NullArguments); for a
+// Boolean, number or StatusCode it is the wrong type (OPC 10000-6 §5.1.2,
+// Table 1), as it is in the Call service. An argument that is not of the
+// declared DataType is refused, and a Structure (or an array with one) that
+// is null or of a DataType package ua does not know: the result is
+// Bad_InvalidArgument, with Bad_TypeMismatch in the inputArgumentResults of
+// each of them (OPC 10000-4 §5.12.2.4, Tables 61 and 62). The Structures of
+// the Input are not nil.
+func unpackArguments[T any, P contractInput[T]](ctx context.Context, m *uamethod.Method, args []*ua.Variant) (P, ua.StatusCode) {
+	in, zero := P(new(T)), P(new(T)).Pack()
+	vs, results := m.NullArguments(false, args), make([]ua.StatusCode, len(args))
+	for i, v := range vs {
+		if hasNullStructure(v) {
 			results[i] = ua.StatusBadTypeMismatch
 		}
 	}
-	// Unpack stops at the first argument it refuses: with the null value in
+	// Unpack stops at the first argument it refuses: with the zero value in
 	// its place it goes on to the next.
 	for err := in.Unpack(vs); err != nil; err = in.Unpack(vs) {
 		var ae *uamethod.ArgumentError
 		if !errors.As(err, &ae) || ae.Index < 0 {
 			return nil, uamethod.StatusOf(err)
 		}
-		results[ae.Index], vs[ae.Index] = ae.Status, null[ae.Index]
+		results[ae.Index], vs[ae.Index] = ae.Status, zero[ae.Index]
 	}
 	if slices.ContainsFunc(results, isBad) {
 		return nil, InvalidArguments(ctx, results)
@@ -874,6 +868,9 @@ func unpackArguments[T any, P contractInput[T]](ctx context.Context, args []*ua.
 // hasNullStructure reports a null ExtensionObject, or an array with one; one
 // of a DataType package ua does not know has no value either.
 func hasNullStructure(v *ua.Variant) bool {
+	if v == nil {
+		return false
+	}
 	null := func(eo *ua.ExtensionObject) bool { return eo == nil || eo.Value == nil }
 	switch x := v.Value().(type) {
 	case *ua.ExtensionObject:
@@ -925,7 +922,7 @@ func (m *pubsubModel) refusedNode(n *ua.NodeID, kind pubsub.ComponentKind) ua.St
 
 // addConnection is AddConnection (OPC 10000-14 §9.1.3.4).
 func (m *pubsubModel) addConnection(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	in, st := unpackArguments[uamethod.PublishSubscribeTypeAddConnectionInput](ctx, args)
+	in, st := unpackArguments[uamethod.PublishSubscribeTypeAddConnectionInput](ctx, uamethod.PublishSubscribeTypeAddConnection, args)
 	if st != ua.StatusOK {
 		return nil, st
 	}
@@ -942,7 +939,7 @@ func (m *pubsubModel) addConnection(ctx context.Context, _ *ua.NodeID, args []*u
 
 // removeConnection is RemoveConnection (OPC 10000-14 §9.1.3.5).
 func (m *pubsubModel) removeConnection(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	in, st := unpackArguments[uamethod.PublishSubscribeTypeRemoveConnectionInput](ctx, args)
+	in, st := unpackArguments[uamethod.PublishSubscribeTypeRemoveConnectionInput](ctx, uamethod.PublishSubscribeTypeRemoveConnection, args)
 	if st != ua.StatusOK {
 		return nil, st
 	}
@@ -956,7 +953,7 @@ func (m *pubsubModel) removeConnection(ctx context.Context, _ *ua.NodeID, args [
 // addWriterGroup is AddWriterGroup (OPC 10000-14 §9.1.5.3).
 func (m *pubsubModel) addWriterGroup(conn pubsub.ComponentID) pubsubHandler {
 	return func(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-		in, st := unpackArguments[uamethod.PubSubConnectionTypeAddWriterGroupInput](ctx, args)
+		in, st := unpackArguments[uamethod.PubSubConnectionTypeAddWriterGroupInput](ctx, uamethod.PubSubConnectionTypeAddWriterGroup, args)
 		if st != ua.StatusOK {
 			return nil, st
 		}
@@ -972,7 +969,7 @@ func (m *pubsubModel) addWriterGroup(conn pubsub.ComponentID) pubsubHandler {
 // addReaderGroup is AddReaderGroup (OPC 10000-14 §9.1.5.4).
 func (m *pubsubModel) addReaderGroup(conn pubsub.ComponentID) pubsubHandler {
 	return func(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-		in, st := unpackArguments[uamethod.PubSubConnectionTypeAddReaderGroupInput](ctx, args)
+		in, st := unpackArguments[uamethod.PubSubConnectionTypeAddReaderGroupInput](ctx, uamethod.PubSubConnectionTypeAddReaderGroup, args)
 		if st != ua.StatusOK {
 			return nil, st
 		}
@@ -991,7 +988,7 @@ func (m *pubsubModel) addReaderGroup(conn pubsub.ComponentID) pubsubHandler {
 // removeGroup is RemoveGroup (OPC 10000-14 §9.1.5.5).
 func (m *pubsubModel) removeGroup(conn pubsub.ComponentID) pubsubHandler {
 	return func(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-		in, st := unpackArguments[uamethod.PubSubConnectionTypeRemoveGroupInput](ctx, args)
+		in, st := unpackArguments[uamethod.PubSubConnectionTypeRemoveGroupInput](ctx, uamethod.PubSubConnectionTypeRemoveGroup, args)
 		if st != ua.StatusOK {
 			return nil, st
 		}
@@ -1006,7 +1003,7 @@ func (m *pubsubModel) removeGroup(conn pubsub.ComponentID) pubsubHandler {
 // addWriter is AddDataSetWriter (OPC 10000-14 §9.1.6.4).
 func (m *pubsubModel) addWriter(group pubsub.ComponentID) pubsubHandler {
 	return func(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-		in, st := unpackArguments[uamethod.WriterGroupTypeAddDataSetWriterInput](ctx, args)
+		in, st := unpackArguments[uamethod.WriterGroupTypeAddDataSetWriterInput](ctx, uamethod.WriterGroupTypeAddDataSetWriter, args)
 		if st != ua.StatusOK {
 			return nil, st
 		}
@@ -1022,7 +1019,7 @@ func (m *pubsubModel) addWriter(group pubsub.ComponentID) pubsubHandler {
 // removeWriter is RemoveDataSetWriter (OPC 10000-14 §9.1.6.5).
 func (m *pubsubModel) removeWriter(group pubsub.ComponentID) pubsubHandler {
 	return func(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-		in, st := unpackArguments[uamethod.WriterGroupTypeRemoveDataSetWriterInput](ctx, args)
+		in, st := unpackArguments[uamethod.WriterGroupTypeRemoveDataSetWriterInput](ctx, uamethod.WriterGroupTypeRemoveDataSetWriter, args)
 		if st != ua.StatusOK {
 			return nil, st
 		}
@@ -1037,7 +1034,7 @@ func (m *pubsubModel) removeWriter(group pubsub.ComponentID) pubsubHandler {
 // addReader is AddDataSetReader (OPC 10000-14 §9.1.6.10).
 func (m *pubsubModel) addReader(group pubsub.ComponentID) pubsubHandler {
 	return func(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-		in, st := unpackArguments[uamethod.ReaderGroupTypeAddDataSetReaderInput](ctx, args)
+		in, st := unpackArguments[uamethod.ReaderGroupTypeAddDataSetReaderInput](ctx, uamethod.ReaderGroupTypeAddDataSetReader, args)
 		if st != ua.StatusOK {
 			return nil, st
 		}
@@ -1056,7 +1053,7 @@ func (m *pubsubModel) addReader(group pubsub.ComponentID) pubsubHandler {
 // removeReader is RemoveDataSetReader (OPC 10000-14 §9.1.6.11).
 func (m *pubsubModel) removeReader(group pubsub.ComponentID) pubsubHandler {
 	return func(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-		in, st := unpackArguments[uamethod.ReaderGroupTypeRemoveDataSetReaderInput](ctx, args)
+		in, st := unpackArguments[uamethod.ReaderGroupTypeRemoveDataSetReaderInput](ctx, uamethod.ReaderGroupTypeRemoveDataSetReader, args)
 		if st != ua.StatusOK {
 			return nil, st
 		}
@@ -1090,7 +1087,7 @@ func (m *pubsubModel) publishedVariables(ctx context.Context, vars []*ua.Publish
 // the size of FieldNameAliases and of FieldFlags "shall match the
 // VariablesToAdd"; empty FieldFlags are none.
 func (m *pubsubModel) addPublishedDataItems(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	in, st := unpackArguments[uamethod.DataSetFolderTypeAddPublishedDataItemsInput](ctx, args)
+	in, st := unpackArguments[uamethod.DataSetFolderTypeAddPublishedDataItemsInput](ctx, uamethod.DataSetFolderTypeAddPublishedDataItems, args)
 	if st != ua.StatusOK {
 		return nil, st
 	}
@@ -1146,7 +1143,7 @@ func (m *pubsubModel) addPublishedDataItems(ctx context.Context, _ *ua.NodeID, a
 // 10000-14 §9.1.4.5.4): VariablesToAdd "shall match the size of the fields
 // array in the DataSetMetaData".
 func (m *pubsubModel) addPublishedDataItemsTemplate(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	in, st := unpackArguments[uamethod.DataSetFolderTypeAddPublishedDataItemsTemplateInput](ctx, args)
+	in, st := unpackArguments[uamethod.DataSetFolderTypeAddPublishedDataItemsTemplateInput](ctx, uamethod.DataSetFolderTypeAddPublishedDataItemsTemplate, args)
 	if st != ua.StatusOK {
 		return nil, st
 	}
@@ -1175,7 +1172,7 @@ func (m *pubsubModel) addPublishedDataItemsTemplate(ctx context.Context, _ *ua.N
 
 // removePublishedDataSet is RemovePublishedDataSet (OPC 10000-14 §9.1.4.5.6).
 func (m *pubsubModel) removePublishedDataSet(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	in, st := unpackArguments[uamethod.DataSetFolderTypeRemovePublishedDataSetInput](ctx, args)
+	in, st := unpackArguments[uamethod.DataSetFolderTypeRemovePublishedDataSetInput](ctx, uamethod.DataSetFolderTypeRemovePublishedDataSet, args)
 	if st != ua.StatusOK {
 		return nil, st
 	}

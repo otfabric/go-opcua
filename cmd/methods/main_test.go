@@ -297,9 +297,8 @@ func TestDataTypesAcrossNodeSets(t *testing.T) {
 }
 
 // TestFamiliesOfPhase2: the push certificate management, SecurityGroup
-// folder, key push target, PublishSubscribe, PubSub configuration model and
-// alarm Methods are families, and an
-// argument name with an initialism goname leaves alone gets a Go field with
+// folder, key push target, PublishSubscribe, PubSub configuration model,
+// alarm, LogObject and Lock Methods are families, and an argument name with an initialism goname leaves alone gets a Go field with
 // it (IpAddresses of OPC 10000-12 §7.10.6).
 func TestFamiliesOfPhase2(t *testing.T) {
 	want := map[string]bool{
@@ -309,6 +308,7 @@ func TestFamiliesOfPhase2(t *testing.T) {
 		"PubSubStatusType": true, "PubSubDiagnosticsType": true,
 		"ConditionType": true, "DialogConditionType": true, "AcknowledgeableConditionType": true,
 		"AlarmConditionType": true, "ShelvedStateMachineType": true, "AlarmMetricsType": true,
+		"LogObjectType": true, "LockingServicesType": true,
 	}
 	for _, f := range families {
 		for _, typ := range f.Types {
@@ -426,6 +426,8 @@ func TestClause(t *testing.T) {
 		"https://reference.opcfoundation.org/GDS/docs/6.5.4":              "OPC 10000-12 §6.5.4",
 		"https://reference.opcfoundation.org/GDS/v105/docs/7.9.11":        "OPC 10000-12 §7.9.11",
 		"https://reference.opcfoundation.org/UAFX/Part81/v100/docs/6.4.3": "OPC 10000-81 §6.4.3",
+		"https://reference.opcfoundation.org/DI/v105/docs/7.5":            "OPC 10000-100 §7.5",
+		"https://reference.opcfoundation.org/ADI/v105/docs/7.5":           "",
 	} {
 		if got := clause(doc); got != want {
 			t.Errorf("clause(%q) = %q, want %q", doc, got, want)

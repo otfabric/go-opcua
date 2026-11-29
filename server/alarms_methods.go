@@ -53,16 +53,16 @@ func (c *Condition) registerMethods() {
 			comment commentDecoder
 		}{
 			{uamethod.AlarmConditionTypeSuppress, opSuppress, c.cfg.Suppressible, nil},
-			{uamethod.AlarmConditionTypeSuppress2, opSuppress, c.cfg.Suppressible, commentArgs[uamethod.AlarmConditionTypeSuppress2Input]},
+			{uamethod.AlarmConditionTypeSuppress2, opSuppress, c.cfg.Suppressible, commentArgs[uamethod.AlarmConditionTypeSuppress2Input](uamethod.AlarmConditionTypeSuppress2)},
 			{uamethod.AlarmConditionTypeUnsuppress, opUnsuppress, c.cfg.Suppressible, nil},
-			{uamethod.AlarmConditionTypeUnsuppress2, opUnsuppress, c.cfg.Suppressible, commentArgs[uamethod.AlarmConditionTypeUnsuppress2Input]},
+			{uamethod.AlarmConditionTypeUnsuppress2, opUnsuppress, c.cfg.Suppressible, commentArgs[uamethod.AlarmConditionTypeUnsuppress2Input](uamethod.AlarmConditionTypeUnsuppress2)},
 			{uamethod.AlarmConditionTypeRemoveFromService, opRemoveFromService, c.cfg.Serviceable, nil},
-			{uamethod.AlarmConditionTypeRemoveFromService2, opRemoveFromService, c.cfg.Serviceable, commentArgs[uamethod.AlarmConditionTypeRemoveFromService2Input]},
+			{uamethod.AlarmConditionTypeRemoveFromService2, opRemoveFromService, c.cfg.Serviceable, commentArgs[uamethod.AlarmConditionTypeRemoveFromService2Input](uamethod.AlarmConditionTypeRemoveFromService2)},
 			{uamethod.AlarmConditionTypePlaceInService, opPlaceInService, c.cfg.Serviceable, nil},
-			{uamethod.AlarmConditionTypePlaceInService2, opPlaceInService, c.cfg.Serviceable, commentArgs[uamethod.AlarmConditionTypePlaceInService2Input]},
+			{uamethod.AlarmConditionTypePlaceInService2, opPlaceInService, c.cfg.Serviceable, commentArgs[uamethod.AlarmConditionTypePlaceInService2Input](uamethod.AlarmConditionTypePlaceInService2)},
 			{uamethod.AlarmConditionTypeSilence, opSilence, c.cfg.Silenceable, nil},
 			{uamethod.AlarmConditionTypeReset, opReset, c.cfg.Latching, nil},
-			{uamethod.AlarmConditionTypeReset2, opReset, c.cfg.Latching, commentArgs[uamethod.AlarmConditionTypeReset2Input]},
+			{uamethod.AlarmConditionTypeReset2, opReset, c.cfg.Latching, commentArgs[uamethod.AlarmConditionTypeReset2Input](uamethod.AlarmConditionTypeReset2)},
 		} {
 			if m.on {
 				c.serve(m.method, c.alarmMethod(m.op, m.comment))
@@ -86,8 +86,8 @@ func (c *Condition) registerMethods() {
 			{uamethod.ShelvedStateMachineTypeUnshelve, id.AlarmConditionTypeShelvingStateUnshelve, Unshelved, noShelveArgs},
 			{uamethod.ShelvedStateMachineTypeOneShotShelve, id.AlarmConditionTypeShelvingStateOneShotShelve, OneShotShelved, noShelveArgs},
 			{uamethod.ShelvedStateMachineTypeTimedShelve, id.AlarmConditionTypeShelvingStateTimedShelve, TimedShelved, timedShelveArgs},
-			{uamethod.ShelvedStateMachineTypeUnshelve2, id.AlarmConditionTypeShelvingStateUnshelve2, Unshelved, shelve2Args[uamethod.ShelvedStateMachineTypeUnshelve2Input]},
-			{uamethod.ShelvedStateMachineTypeOneShotShelve2, id.AlarmConditionTypeShelvingStateOneShotShelve2, OneShotShelved, shelve2Args[uamethod.ShelvedStateMachineTypeOneShotShelve2Input]},
+			{uamethod.ShelvedStateMachineTypeUnshelve2, id.AlarmConditionTypeShelvingStateUnshelve2, Unshelved, shelve2Args[uamethod.ShelvedStateMachineTypeUnshelve2Input](uamethod.ShelvedStateMachineTypeUnshelve2)},
+			{uamethod.ShelvedStateMachineTypeOneShotShelve2, id.AlarmConditionTypeShelvingStateOneShotShelve2, OneShotShelved, shelve2Args[uamethod.ShelvedStateMachineTypeOneShotShelve2Input](uamethod.ShelvedStateMachineTypeOneShotShelve2)},
 			{uamethod.ShelvedStateMachineTypeTimedShelve2, id.AlarmConditionTypeShelvingStateTimedShelve2, TimedShelved, timedShelve2Args},
 		} {
 			if on := c.srv.Node(c.shelvingID); on != nil {
@@ -124,11 +124,11 @@ type eventArguments struct {
 	Comment *ua.LocalizedText
 }
 
-// eventArgs returns the arguments of Acknowledge, Confirm or AddComment.
+// eventArgs returns the arguments of m: Acknowledge, Confirm or AddComment.
 func eventArgs[T uamethod.AcknowledgeableConditionTypeAcknowledgeInput |
 	uamethod.AcknowledgeableConditionTypeConfirmInput |
-	uamethod.ConditionTypeAddCommentInput, P contractInput[T]](ctx context.Context, args []*ua.Variant) (eventArguments, ua.StatusCode) {
-	in, sc := unpackArguments[T, P](ctx, args)
+	uamethod.ConditionTypeAddCommentInput, P contractInput[T]](ctx context.Context, m *uamethod.Method, args []*ua.Variant) (eventArguments, ua.StatusCode) {
+	in, sc := unpackArguments[T, P](ctx, m, args)
 	if sc != ua.StatusOK {
 		return eventArguments{}, sc
 	}
@@ -139,12 +139,12 @@ func eventArgs[T uamethod.AcknowledgeableConditionTypeAcknowledgeInput |
 func (a conditionAction) args(ctx context.Context, args []*ua.Variant) (eventArguments, ua.StatusCode) {
 	switch a {
 	case actionAcknowledge:
-		return eventArgs[uamethod.AcknowledgeableConditionTypeAcknowledgeInput](ctx, args)
+		return eventArgs[uamethod.AcknowledgeableConditionTypeAcknowledgeInput](ctx, uamethod.AcknowledgeableConditionTypeAcknowledge, args)
 	case actionConfirm:
-		return eventArgs[uamethod.AcknowledgeableConditionTypeConfirmInput](ctx, args)
+		return eventArgs[uamethod.AcknowledgeableConditionTypeConfirmInput](ctx, uamethod.AcknowledgeableConditionTypeConfirm, args)
 	case actionAddComment:
 	}
-	return eventArgs[uamethod.ConditionTypeAddCommentInput](ctx, args)
+	return eventArgs[uamethod.ConditionTypeAddCommentInput](ctx, uamethod.ConditionTypeAddComment, args)
 }
 
 // isNullText reports a NULL Comment: "both locale and text are empty" (Part
@@ -160,19 +160,21 @@ type commentDecoder func(ctx context.Context, args []*ua.Variant) (*ua.Localized
 // Comment.
 type commentArguments struct{ Comment *ua.LocalizedText }
 
-// commentArgs returns the Comment of the Input T of a method.
+// commentArgs is the commentDecoder of the method m with the Input T.
 func commentArgs[T uamethod.AlarmConditionTypeSuppress2Input |
 	uamethod.AlarmConditionTypeUnsuppress2Input |
 	uamethod.AlarmConditionTypeRemoveFromService2Input |
 	uamethod.AlarmConditionTypePlaceInService2Input |
 	uamethod.AlarmConditionTypeReset2Input |
 	uamethod.ShelvedStateMachineTypeUnshelve2Input |
-	uamethod.ShelvedStateMachineTypeOneShotShelve2Input, P contractInput[T]](ctx context.Context, args []*ua.Variant) (*ua.LocalizedText, ua.StatusCode) {
-	in, sc := unpackArguments[T, P](ctx, args)
-	if sc != ua.StatusOK {
-		return nil, sc
+	uamethod.ShelvedStateMachineTypeOneShotShelve2Input, P contractInput[T]](m *uamethod.Method) commentDecoder {
+	return func(ctx context.Context, args []*ua.Variant) (*ua.LocalizedText, ua.StatusCode) {
+		in, sc := unpackArguments[T, P](ctx, m, args)
+		if sc != ua.StatusOK {
+			return nil, sc
+		}
+		return commentArguments(*in).Comment, ua.StatusOK
 	}
-	return commentArguments(*in).Comment, ua.StatusOK
 }
 
 // shelveArguments are the arguments of the ShelvedStateMachine methods: the
@@ -191,16 +193,19 @@ func noShelveArgs(context.Context, []*ua.Variant) (shelveArguments, ua.StatusCod
 	return shelveArguments{}, ua.StatusOK
 }
 
-// shelve2Args is the shelveDecoder of Unshelve2 and OneShotShelve2.
+// shelve2Args is the shelveDecoder of m: Unshelve2 or OneShotShelve2.
 func shelve2Args[T uamethod.ShelvedStateMachineTypeUnshelve2Input |
-	uamethod.ShelvedStateMachineTypeOneShotShelve2Input, P contractInput[T]](ctx context.Context, args []*ua.Variant) (shelveArguments, ua.StatusCode) {
-	comment, sc := commentArgs[T, P](ctx, args)
-	return shelveArguments{Comment: comment}, sc
+	uamethod.ShelvedStateMachineTypeOneShotShelve2Input, P contractInput[T]](m *uamethod.Method) shelveDecoder {
+	comment := commentArgs[T, P](m)
+	return func(ctx context.Context, args []*ua.Variant) (shelveArguments, ua.StatusCode) {
+		c, sc := comment(ctx, args)
+		return shelveArguments{Comment: c}, sc
+	}
 }
 
 // timedShelveArgs is the shelveDecoder of TimedShelve.
 func timedShelveArgs(ctx context.Context, args []*ua.Variant) (shelveArguments, ua.StatusCode) {
-	in, sc := unpackArguments[uamethod.ShelvedStateMachineTypeTimedShelveInput](ctx, args)
+	in, sc := unpackArguments[uamethod.ShelvedStateMachineTypeTimedShelveInput](ctx, uamethod.ShelvedStateMachineTypeTimedShelve, args)
 	if sc != ua.StatusOK {
 		return shelveArguments{}, sc
 	}
@@ -209,7 +214,7 @@ func timedShelveArgs(ctx context.Context, args []*ua.Variant) (shelveArguments, 
 
 // timedShelve2Args is the shelveDecoder of TimedShelve2.
 func timedShelve2Args(ctx context.Context, args []*ua.Variant) (shelveArguments, ua.StatusCode) {
-	in, sc := unpackArguments[uamethod.ShelvedStateMachineTypeTimedShelve2Input](ctx, args)
+	in, sc := unpackArguments[uamethod.ShelvedStateMachineTypeTimedShelve2Input](ctx, uamethod.ShelvedStateMachineTypeTimedShelve2, args)
 	if sc != ua.StatusOK {
 		return shelveArguments{}, sc
 	}
@@ -401,7 +406,7 @@ func (c *Condition) shelveMethod(to ShelvingState, decode shelveDecoder) MethodH
 // --- ConditionRefresh ---------------------------------------------------------
 
 func (s *Server) conditionRefreshMethod(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	in, sc := unpackArguments[uamethod.ConditionTypeConditionRefreshInput](ctx, args)
+	in, sc := unpackArguments[uamethod.ConditionTypeConditionRefreshInput](ctx, uamethod.ConditionTypeConditionRefresh, args)
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
@@ -409,7 +414,7 @@ func (s *Server) conditionRefreshMethod(ctx context.Context, _, _ *ua.NodeID, ar
 }
 
 func (s *Server) conditionRefresh2Method(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	in, sc := unpackArguments[uamethod.ConditionTypeConditionRefresh2Input](ctx, args)
+	in, sc := unpackArguments[uamethod.ConditionTypeConditionRefresh2Input](ctx, uamethod.ConditionTypeConditionRefresh2, args)
 	if sc != ua.StatusOK {
 		return nil, sc
 	}

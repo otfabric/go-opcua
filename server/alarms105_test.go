@@ -99,7 +99,7 @@ func TestAlarmMethodsDirect(t *testing.T) {
 	call := func(op alarmOp, args ...*ua.Variant) ua.StatusCode {
 		var decode commentDecoder
 		if len(args) > 0 {
-			decode = commentArgs[uamethod.AlarmConditionTypePlaceInService2Input]
+			decode = commentArgs[uamethod.AlarmConditionTypePlaceInService2Input](uamethod.AlarmConditionTypePlaceInService2)
 		}
 		_, sc := c.alarmMethod(op, decode)(ctx, nil, nil, args)
 		return sc
@@ -111,7 +111,7 @@ func TestAlarmMethodsDirect(t *testing.T) {
 	require.Equal(t, ua.StatusOK, call(opPlaceInService, ua.MustVariant(ua.NewLocalizedText("x"))))
 	require.Equal(t, "x", c.State().Comment.Text)
 	require.Equal(t, ua.StatusBadInvalidArgument, call(opPlaceInService, ua.MustVariant(int32(1))))
-	_, sc := c.alarmMethod(opSuppress, commentArgs[uamethod.AlarmConditionTypeSuppress2Input])(ctx, nil, nil, nil)
+	_, sc := c.alarmMethod(opSuppress, commentArgs[uamethod.AlarmConditionTypeSuppress2Input](uamethod.AlarmConditionTypeSuppress2))(ctx, nil, nil, nil)
 	require.Equal(t, ua.StatusBadArgumentsMissing, sc)
 	require.Equal(t, ua.StatusOK, call(opSilence))
 	require.NoError(t, c.SetActive(true))

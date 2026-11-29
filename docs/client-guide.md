@@ -1370,7 +1370,14 @@ out, err := gdsmethod.CallDirectoryTypeFindApplications(ctx, c,
 ```
 
 Those of the UAFX Methods (OPC 10000-81) are in package `uafx/fxmethod`
-([uafx.md](uafx.md#method-contracts)).
+([uafx.md](uafx.md#method-contracts)), and those of the Lock of an Object
+(LockingServicesType, OPC 10000-100 §7.5 to §7.8) in package `di/dimethod`:
+
+```go
+out, err := dimethod.CallLockingServicesTypeInitLock(ctx, c, lock, initLock,
+    &dimethod.LockingServicesTypeInitLockInput{Context: "parameterization"})
+// out.InitLockStatus: 0 is OK, -1 E_AlreadyLocked, -2 E_Invalid (Table 68)
+```
 
 ---
 

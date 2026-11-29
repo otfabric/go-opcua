@@ -5,11 +5,14 @@ package fxserver_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/di/diid"
+	"github.com/otfabric/go-opcua/di/dimethod"
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx"
@@ -133,6 +136,93 @@ func TestControlArgumentResults(t *testing.T) {
 	requireInvalid(t, callRaw(t, a, f.id(controlID), f.id(controlID+reassignCtl), ua.MustVariant([]string{"x"})), ua.StatusBadTypeMismatch)
 }
 
+// TestLockArgumentResults: the Methods of the Locks of a ControlGroup and of
+// a ConnectionConfigurationSet (OPC 10000-100 §7.5 to §7.8) over the wire:
+// the arguments of their contracts, at the Method of the Object and at the
+// declaration.
+func TestLockArgumentResults(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	check := func(c *opcua.Client, di uint16, lock *ua.NodeID, method func(m *uamethod.Method) *ua.NodeID) {
+		t.Helper()
+		init := dimethod.LockingServicesTypeInitLock
+		for _, m := range []*ua.NodeID{method(init), init.NodeID(di)} {
+			requireInvalid(t, callRaw(t, c, lock, m, ua.MustVariant(int32(1))), ua.StatusBadTypeMismatch)
+			requireInvalid(t, callRaw(t, c, lock, m, ua.MustVariant([]string{"x"})), ua.StatusBadTypeMismatch)
+			require.Equal(t, ua.StatusBadArgumentsMissing, callRaw(t, c, lock, m).StatusCode)
+		}
+		for _, m := range []*uamethod.Method{dimethod.LockingServicesTypeRenewLock, dimethod.LockingServicesTypeExitLock, dimethod.LockingServicesTypeBreakLock} {
+			require.Equal(t, ua.StatusBadTooManyArguments, callRaw(t, c, lock, method(m), ua.MustVariant("x")).StatusCode, m.Name)
+		}
+		out, err := dimethod.CallLockingServicesTypeRenewLock(ctx, c, lock, method(dimethod.LockingServicesTypeRenewLock))
+		require.NoError(t, err)
+		require.Equal(t, &dimethod.LockingServicesTypeRenewLockOutput{RenewLockStatus: -1}, out, "E_NotLocked")
+	}
+
+	f := newControlFX(t, fxserver.ConnectionOptions{})
+	a := f.client(t, appA)
+	lock := f.id(controlID + blockLock)
+	method := func(m *uamethod.Method) *ua.NodeID {
+		return f.id(controlID + blockLock + map[string]uint32{
+			"InitLock": lockInit, "RenewLock": lockRenew, "ExitLock": lockExit, "BreakLock": lockBreak,
+		}[m.Name])
+	}
+	check(a, f.ns.DI, lock, method)
+	for _, in := range []*ua.Variant{{}, ua.MustVariant("parameterization")} {
+		res := callRaw(t, a, lock, method(dimethod.LockingServicesTypeInitLock), in)
+		require.Equal(t, ua.StatusOK, res.StatusCode, "an empty Variant is the null Context")
+		var out dimethod.LockingServicesTypeInitLockOutput
+		require.NoError(t, out.Unpack(res.OutputArguments))
+		require.Zero(t, out.InitLockStatus)
+		exit, err := dimethod.CallLockingServicesTypeExitLock(ctx, a, lock, method(dimethod.LockingServicesTypeExitLock))
+		require.NoError(t, err)
+		require.Zero(t, exit.ExitLockStatus)
+	}
+
+	cm := newCMFX(t, fxserver.ConnectionManagerOptions{Editable: true})
+	check(cm.c, cm.ns.DI, cm.node(".Lock"), func(m *uamethod.Method) *ua.NodeID { return cm.node(".Lock." + m.Name) })
+}
+
+// TestLogArgumentResults: the inputArgumentResults of GetRecords (OPC
+// 10000-26 §5.3, Table 3).
+func TestLogArgumentResults(t *testing.T) {
+	t.Parallel()
+	good, rng, typ := ua.StatusOK, ua.StatusBadOutOfRange, ua.StatusBadTypeMismatch
+	f := newCMFX(t, fxserver.ConnectionManagerOptions{Log: &fxserver.LogOptions{}})
+	log, err := uafx.ConnectionManagerLog(context.Background(), f.c)
+	require.NoError(t, err)
+	m := uamethod.LogObjectTypeGetRecords.NodeID(0)
+	t0 := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	args := func(mod func(in *uamethod.LogObjectTypeGetRecordsInput)) []*ua.Variant {
+		in := uamethod.LogObjectTypeGetRecordsInput{StartTime: t0, EndTime: t0.Add(time.Hour), MinimumSeverity: 1}
+		mod(&in)
+		return in.Pack()
+	}
+	for name, c := range map[string]struct {
+		mod  func(in *uamethod.LogObjectTypeGetRecordsInput)
+		want []ua.StatusCode
+	}{
+		"EndTime":    {func(in *uamethod.LogObjectTypeGetRecordsInput) { in.EndTime = t0.Add(-1) }, []ua.StatusCode{good, rng, good, good, good, good}},
+		"severity 0": {func(in *uamethod.LogObjectTypeGetRecordsInput) { in.MinimumSeverity = 0 }, []ua.StatusCode{good, good, good, rng, good, good}},
+		"both": {func(in *uamethod.LogObjectTypeGetRecordsInput) {
+			in.EndTime, in.MinimumSeverity = t0.Add(-time.Hour), 1001
+		}, []ua.StatusCode{good, rng, good, rng, good, good}},
+		"severity 900": {func(in *uamethod.LogObjectTypeGetRecordsInput) { in.MinimumSeverity = 900 }, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			res := callRaw(t, f.c, log, m, args(c.mod)...)
+			if c.want == nil {
+				require.Equal(t, ua.StatusOK, res.StatusCode)
+				return
+			}
+			requireInvalid(t, res, c.want...)
+		})
+	}
+	bad := args(func(*uamethod.LogObjectTypeGetRecordsInput) {})
+	bad[1], bad[5] = ua.MustVariant("x"), ua.MustVariant([][]byte{{1}})
+	requireInvalid(t, callRaw(t, f.c, log, m, bad...), good, typ, good, good, good, typ)
+}
+
 // TestCMArgumentResults: the Methods of the ConnectionManager (Part 81
 // §6.7.4, §6.7.5) and CloseAndUpdate of its file (F.3.3).
 func TestCMArgumentResults(t *testing.T) {
@@ -166,8 +256,8 @@ func TestCMArgumentResults(t *testing.T) {
 	requireInvalid(t, callRaw(t, f.c, file, m("CloseAndUpdate"), h, ua.MustVariant(false), ua.MustVariant(ua.ByteArray{1})), good, good, rng)
 }
 
-// TestContractsOfModel: the arguments of the contracts (package fxmethod)
-// are the InputArguments and OutputArguments of the declarations of the
+// TestContractsOfModel: the arguments of the contracts (packages fxmethod
+// and dimethod) are the InputArguments and OutputArguments of the declarations of the
 // imported NodeSets.
 func TestContractsOfModel(t *testing.T) {
 	t.Parallel()
@@ -182,6 +272,8 @@ func TestContractsOfModel(t *testing.T) {
 			return f.ns.Data
 		case fxacid.NamespaceURI:
 			return f.ns.AC
+		case diid.NamespaceURI:
+			return f.ns.DI
 		}
 		require.Equal(t, fxcmid.NamespaceURI, uri)
 		return f.ns.CM
@@ -194,6 +286,8 @@ func TestContractsOfModel(t *testing.T) {
 		fxmethod.ConfigurationDataFolderTypeListStoredVariables,
 		fxmethod.ConnectionManagerTypeEditConnectionConfigurationSets, fxmethod.ConnectionManagerTypeProcessConnectionConfigurationSets,
 		fxmethod.ConnectionManagerConfigurationTypeCloseAndUpdate,
+		dimethod.LockingServicesTypeInitLock, dimethod.LockingServicesTypeRenewLock, dimethod.LockingServicesTypeExitLock,
+		dimethod.LockingServicesTypeBreakLock,
 	} {
 		t.Run(m.String(), func(t *testing.T) {
 			br, err := f.c.Browse(ctx, &ua.BrowseRequest{NodesToBrowse: []*ua.BrowseDescription{{
