@@ -640,6 +640,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server: `ChangeNotification` and the event functions may be called while `Start` runs (a PubSub configuration that is restored does); they raced with it.
 - ua: the type of an ExtensionObject whose TypeId has the NamespaceUri of namespace 0 is that of namespace 0, whatever its NamespaceIndex ("the NamespaceIndex inside the NodeId shall be ignored", OPC 10000-6 §5.2.2.10); one with another index was opaque (`TestExtensionObjectTypeNamespaceURI`, a seed of `FuzzExtensionObjectDecode`).
 - client, uafx: a Duration of a server out of the range of a `time.Duration` (`AlarmMetrics`, `ConditionEvent.ShelvingTime`, the CleanupTimeout of a UAFX ConnectionEndpoint) is the nearest one on every processor; on amd64 a long one became negative.
+- pubsub: the last publish cycle of a WriterGroup that was removed could overlap with the first one of the group that was added again and goes on with its SequenceNumbers and MessageNonces: a number was sent twice or out of order, and receivers ignored a message (`TestSequenceLastCycle`).
 - pubsub/jsonmsg: the structures of an array without their UaTypeId, as the VerboseEncoding writes them, could not be decoded.
 
 - server: the targets of a browse path in other servers that have the same identifier, in different servers or namespaces, were one target.
