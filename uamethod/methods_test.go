@@ -96,6 +96,11 @@ func filled() []args {
 		},
 		&uamethod.ServerConfigurationTypeCreateSigningRequestOutput{CertificateRequest: []byte{0x30}},
 		&uamethod.ServerConfigurationTypeGetRejectedListOutput{Certificates: [][]byte{{0x30}}},
+		&uamethod.KeyCredentialConfigurationFolderTypeCreateCredentialInput{Name: "c", ResourceURI: "urn:r", ProfileURI: "urn:p", EndpointURLs: []string{"mqtts://h"}},
+		&uamethod.KeyCredentialConfigurationFolderTypeCreateCredentialOutput{CredentialNodeID: n},
+		&uamethod.KeyCredentialConfigurationTypeGetEncryptingKeyInput{CredentialID: "i", RequestedSecurityPolicyURI: "urn:policy"},
+		&uamethod.KeyCredentialConfigurationTypeGetEncryptingKeyOutput{PublicKey: []byte{1}, RevisedSecurityPolicyURI: "urn:policy"},
+		&uamethod.KeyCredentialConfigurationTypeUpdateCredentialInput{CredentialID: "i", CredentialSecret: []byte{1}, CertificateThumbprint: "t", SecurityPolicyURI: "urn:policy"},
 		&uamethod.SecurityGroupFolderTypeAddSecurityGroupInput{
 			SecurityGroupName: "sg", KeyLifetime: 1000, SecurityPolicyURI: "urn:policy", MaxFutureKeyCount: 2, MaxPastKeyCount: 1,
 		},

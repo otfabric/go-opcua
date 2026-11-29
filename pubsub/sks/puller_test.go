@@ -5,6 +5,7 @@ package sks
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"sync"
 	"sync/atomic"
@@ -19,6 +20,7 @@ import (
 	"github.com/otfabric/go-opcua/internal/testutil/testpki"
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/pubsub/security"
+	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -120,14 +122,15 @@ func TestEndpointDialer_KeyCredential(t *testing.T) {
 	s := startSKS(t, newKeyService(t, time.Hour, 1))
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	user := func(types ...ua.UserTokenType) *ua.EndpointDescription {
-		ep := pullEndpoint(s.url)
+	userAt := func(url string, types ...ua.UserTokenType) *ua.EndpointDescription {
+		ep := pullEndpoint(url)
 		ep.UserIdentityTokens = []*ua.UserTokenPolicy{nil}
 		for _, typ := range types {
 			ep.UserIdentityTokens = append(ep.UserIdentityTokens, &ua.UserTokenPolicy{TokenType: typ})
 		}
 		return ep
 	}
+	user := func(types ...ua.UserTokenType) *ua.EndpointDescription { return userAt(s.url, types...) }
 	cred := pubsub.KeyCredential{ResourceURI: testpki.ServerAppURI, ProfileURI: pubsub.ProfileUserNamePassword, EndpointURLs: []string{s.url}, CredentialID: "pub", Secret: "pw"}
 	var asked string
 	dialer := func(creds ...pubsub.KeyCredential) *EndpointDialer {
@@ -162,6 +165,44 @@ func TestEndpointDialer_KeyCredential(t *testing.T) {
 	_, err = GetSecurityKeys(ctx, c, "sg", 0, 0)
 	require.NoError(t, err, "SignAndEncrypt")
 	require.NoError(t, c.Close(ctx))
+	// OnAttempt has the result of each attempt, unless the caller ended it.
+	var attempts []error
+	asking := with(func(c *pubsub.KeyCredential) {
+		c.EndpointURLs = append(c.EndpointURLs, "opc.tcp://127.0.0.1:1")
+		c.OnAttempt = func(err error) { attempts = append(attempts, err) }
+	})
+	c, err = dialer(asking).Dial(ctx, user(ua.UserTokenTypeUserName))
+	require.NoError(t, err)
+	require.NoError(t, c.Close(ctx))
+	require.Equal(t, []error{nil}, attempts)
+	asking.Secret = "wrong"
+	_, err = dialer(asking).Dial(ctx, user(ua.UserTokenTypeUserName))
+	require.Error(t, err)
+	require.Len(t, attempts, 2)
+	require.Error(t, attempts[1])
+	unreachable := user(ua.UserTokenTypeUserName)
+	unreachable.Server.DiscoveryURLs = []string{"opc.tcp://127.0.0.1:1"}
+	_, err = dialer(asking).Dial(ctx, unreachable)
+	require.Error(t, err)
+	require.Len(t, attempts, 3)
+	require.Error(t, attempts[2])
+	// An SKS that takes no user name.
+	p, err := testpki.Get()
+	require.NoError(t, err)
+	srv, err := server.New(server.EndPoint("localhost", 0), server.Certificate(p.ServerCert), server.PrivateKey(p.ServerKey), server.EnableSecurity(policy256, encrypt))
+	require.NoError(t, err)
+	require.NoError(t, srv.Start(ctx))
+	cleanup.Register(t, func() { _ = srv.Close() })
+	url := fmt.Sprintf("opc.tcp://localhost:%d", srv.Port())
+	_, err = dialer(with(func(c *pubsub.KeyCredential) { c.EndpointURLs, c.OnAttempt = []string{url}, asking.OnAttempt })).Dial(ctx, userAt(url, ua.UserTokenTypeUserName))
+	require.ErrorIs(t, err, ua.StatusBadIdentityTokenInvalid)
+	require.Len(t, attempts, 4)
+	require.ErrorIs(t, attempts[3], ua.StatusBadIdentityTokenInvalid)
+	ended, end := context.WithCancel(ctx)
+	end()
+	_, err = dialer(asking).Dial(ended, unreachable)
+	require.Error(t, err)
+	require.Len(t, attempts, 4)
 
 	d := dialer(wrong...)
 	d.AuthType = ua.UserTokenTypeAnonymous

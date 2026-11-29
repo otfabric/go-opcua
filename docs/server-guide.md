@@ -412,7 +412,7 @@ This creates a server with:
 | `WithPubSub(cfg, opts...)` | PubSub runtime with the PublishSubscribe information model ([PubSub](pubsub.md)) |
 | `Server.EnableSecurityKeyService(ks, opts...)`, `Server.EnableSecurityKeyPush(rings, opts...)` | Security Key Service of SecurityGroups and their folders, with `SKSKeyPusher(p)` its push targets too; target of the keys an SKS of the SecurityKeyServices pushes, those of the PubSub runtime of the server or of `SKSConfiguration(f)` ([PubSub security](pubsub.md#security)) |
 | `WithPubSubDefaultSecurityKeyServices(services...)`, `WithPubSubConfigurationProperties(props...)` | Top-level fields of the PubSub configuration ([PubSub](pubsub.md#the-pubsubconfiguration-file)) |
-| `WithKeyCredentials(creds...)`, `Server.KeyCredentials`, `Server.SetKeyCredential` | Credentials of the brokers of the PubSubConnections and of the SKS, by ResourceUri, with their KeyCredentialConfigurationType Objects ([Credentials of a broker](pubsub.md#credentials-of-a-broker)) |
+| `WithKeyCredentials(creds...)`, `WithManagedKeyCredentials(save, creds...)`, `Server.KeyCredentials`, `Server.SetKeyCredential` | Credentials of the brokers of the PubSubConnections and of the SKS, by ResourceUri, with their KeyCredentialConfigurationType Objects; managed: with the Methods of the push model (OPC 10000-12 §8.6) ([Credentials of a broker](pubsub.md#credentials-of-a-broker)) |
 | `WithPubSubStore(st)` | Persist the PubSub configuration ([PubSub configuration persistence](#pubsub-configuration-persistence)) |
 
 The full list is in [API.md](../API.md#server-configuration-options).

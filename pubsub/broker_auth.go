@@ -137,6 +137,11 @@ type KeyCredential struct {
 	CredentialID string
 	// Secret is the secret, the password.
 	Secret string `json:"-"`
+	// OnAttempt, if set, is called after each attempt to open a connection to
+	// the resource with the credential, with its error (the ServiceStatus of
+	// Part 12 §8.6.5 is "the result of the last attempt to communicate with the
+	// resource"). A reconnect of the transport of a broker is none.
+	OnAttempt func(err error) `json:"-"`
 }
 
 // String implements fmt.Stringer.
@@ -186,8 +191,15 @@ func (c KeyCredential) IsFor(url string) bool {
 	})
 }
 
+// openConfig is the configuration of a transport and what is told of the
+// attempt to open it, nil for nothing.
+type openConfig struct {
+	transport.Config
+	attempt func(err error)
+}
+
 // useCredential sets the first of creds that fits in cfg.
-func useCredential(auth brokerAuth, creds []KeyCredential, cfg *transport.Config) bool {
+func useCredential(auth brokerAuth, creds []KeyCredential, cfg *openConfig) bool {
 	scheme, _ := endpointOf(cfg.URL)
 	profile := credentialProfiles[scheme]
 	if profile == "" {
@@ -198,7 +210,7 @@ func useCredential(auth brokerAuth, creds []KeyCredential, cfg *transport.Config
 			c.ProfileURI != profile || !c.IsFor(cfg.URL) {
 			continue
 		}
-		cfg.Username, cfg.Password = c.CredentialID, c.Secret
+		cfg.Username, cfg.Password, cfg.attempt = c.CredentialID, c.Secret, c.OnAttempt
 		return true
 	}
 	return false

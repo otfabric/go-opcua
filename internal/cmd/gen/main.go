@@ -115,6 +115,7 @@ var generatedFiles = []string{
 	"uamethod/roles_gen.go",
 	"uamethod/securitygroup_gen.go",
 	"uamethod/serverconfig_gen.go",
+	"uamethod/keycredential_gen.go",
 	"uamethod/trustlist_gen.go",
 }
 

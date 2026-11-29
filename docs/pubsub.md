@@ -1089,14 +1089,29 @@ comes first, sets any credentials in the `transport.Config`.
   not send the secret to another broker, nor without TLS to one whose
   EndpointUrls have TLS.
 - Each has an Object in the KeyCredentialConfiguration folder (Part 12 §8.6.4,
-  §8.6.5) with ResourceUri, ProfileUri and EndpointUrls, whose RolePermissions
+  §8.6.5) with ResourceUri, ProfileUri, EndpointUrls and ServiceStatus, whose RolePermissions
   are for SecurityAdmin and ConfigureAdmin (the `DefaultAccessController` does
   not enforce them). The secret and the CredentialId are in no node, event, log
   or error; `pubsub.KeyCredential` prints and marshals without the secret.
 - `Server.SetKeyCredential` replaces the CredentialId and the secret. A
-  connection that is open keeps the ones it has until it is opened again. The
-  push model (CreateCredential, GetEncryptingKey, UpdateCredential and
-  DeleteCredential, Part 12 §8.6) and the ServiceStatus are not implemented.
+  connection that is open keeps the ones it has until it is opened again, also
+  when its transport reconnects.
+- The ServiceStatus is that of the last time a connection was opened with the
+  KeyCredential: Good, Bad_IdentityTokenRejected for a broker that refuses it,
+  Bad_NoCommunication, or the StatusCode of an SKS (§8.6.5). Before the first time
+  its Value is Bad_WaitingForInitialData. `KeyCredential.OnAttempt` tells the
+  same without a server.
+- `server.WithManagedKeyCredentials(save, creds...)` serves the push model (Part
+  12 §8.6): CreateCredential of the folder and UpdateCredential and
+  DeleteCredential of each Object, for SecurityAdmin over SignAndEncrypt only,
+  whatever the AccessController. `save` keeps the KeyCredentials before a change
+  takes effect; a failure of it is the result of the call, and there is no change.
+  No method changes the EndpointUrls of a KeyCredential: who may create one cannot
+  have an existing secret sent elsewhere. The secret is plain inside the encrypted
+  channel: GetEncryptingKey, which is optional, is not served. The audit events
+  (§8.6.9, §8.6.10) do not have the secret, and the option needs an
+  `EventAccessController` (the `RBACAccessController`), which keeps them from
+  others than SecurityAdmin.
 - A PubSubConnection with one of the two is in the Error state, and nothing is
   opened, while neither the hook nor a KeyCredential gives credentials: no Username, no `username`
   connection property and no TLS client certificate (§6.4.2.2.2). It tries again

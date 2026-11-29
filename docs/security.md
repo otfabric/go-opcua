@@ -587,6 +587,10 @@ configuration of the server to disk (Part 14 §9.1.2):
   ConfigurationProperties. SecurityGroups, their keys and the
   PubSubKeyPushTargets are not in the records, nor are the KeyCredentials of
   `server.WithKeyCredentials`, which keep a password out of the configuration.
+  With `server.WithManagedKeyCredentials` a SecurityAdmin sets them over an
+  encrypted channel (OPC 10000-12 §8.6); the `save` function of the application
+  gets the secrets and protects them where it keeps them
+  ([pubsub.md](pubsub.md#credentials-of-a-broker)).
 - **Files.** `pubsubstore.OpenDir` creates its directory 0700 and its files
   0600 (`fxstore.FileStore`), refuses a directory the group or others may
   write, and holds an exclusive lock on it. For encryption at rest, pass

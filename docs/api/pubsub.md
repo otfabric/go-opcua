@@ -1113,6 +1113,11 @@ type KeyCredential struct {
 	CredentialID string
 	// Secret is the secret, the password.
 	Secret string `json:"-"`
+	// OnAttempt, if set, is called after each attempt to open a connection to
+	// the resource with the credential, with its error (the ServiceStatus of
+	// Part 12 §8.6.5 is "the result of the last attempt to communicate with the
+	// resource"). A reconnect of the transport of a broker is none.
+	OnAttempt func(err error) `json:"-"`
 }
 ```
 

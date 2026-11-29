@@ -166,7 +166,7 @@ func (c *connection) stopLinks() {
 
 // linkConfig builds the transport configuration of the queues with the
 // credentials auth. p.mu is held.
-func (p *PubSub) linkConfig(c *connection, auth brokerAuth) (transport.Config, error) {
+func (p *PubSub) linkConfig(c *connection, auth brokerAuth) (openConfig, error) {
 	cfg, err := p.connectionConfig(c, c.url, c.iface)
 	if err != nil {
 		return cfg, err

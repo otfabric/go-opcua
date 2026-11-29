@@ -91,7 +91,7 @@ func TestKeyCredentials(t *testing.T) {
 		require.NoError(t, err)
 		got[name.Name] = v.Value()
 	}
-	require.Equal(t, map[string]any{"ResourceUri": brokerResource, "ProfileUri": pubsub.ProfileMQTTUserName, "EndpointUrls": []string{b.URL()}}, got)
+	require.Equal(t, map[string]any{"ResourceUri": brokerResource, "ProfileUri": pubsub.ProfileMQTTUserName, "EndpointUrls": []string{b.URL()}, "ServiceStatus": ua.StatusOK}, got)
 }
 
 // TestKeyCredentials_RBAC: the Objects are for SecurityAdmin and ConfigureAdmin.

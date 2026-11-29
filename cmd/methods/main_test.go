@@ -310,6 +310,7 @@ func TestFamiliesOfPhase2(t *testing.T) {
 		"ConditionType": true, "DialogConditionType": true, "AcknowledgeableConditionType": true,
 		"AlarmConditionType": true, "ShelvedStateMachineType": true, "AlarmMetricsType": true,
 		"LogObjectType": true, "LockingServicesType": true,
+		"KeyCredentialConfigurationFolderType": true, "KeyCredentialConfigurationType": true,
 	}
 	for _, f := range families {
 		for _, typ := range f.Types {
