@@ -96,7 +96,6 @@ func psMQTT5GoPublishes(t *testing.T, p *psPeer) {
 				var wg *ua.WriterGroupDataType
 				if c.json {
 					mapping = pubsub.MappingJSON
-					w.MessageSettings = psJSONSettings()
 					wg = pubsub.JSONWriterGroup("InteropWriterGroup", psWriterGroupID, 100*time.Millisecond, topic, w)
 					wg.TransportSettings.Value.(*ua.BrokerWriterGroupTransportDataType).RequestedDeliveryGuarantee = ua.BrokerTransportQoSExactlyOnce
 				} else {

@@ -58,16 +58,12 @@ const (
 		ua.JSONNetworkMessageContentMaskDataSetMessageHeader |
 		ua.JSONNetworkMessageContentMaskPublisherID |
 		ua.JSONNetworkMessageContentMaskWriterGroupName
-	// The VerboseEncoding "is the recommended default encoding for
-	// DataSetMessages", and FieldEncoding2 "should always be set to true"
-	// (Part 14 §7.2.5.4.1, §7.2.5.4.2).
 	DefaultJSONDataSetMessageContentMask = ua.JSONDataSetMessageContentMaskDataSetWriterID |
 		ua.JSONDataSetMessageContentMaskMetaDataVersion |
 		ua.JSONDataSetMessageContentMaskSequenceNumber |
 		ua.JSONDataSetMessageContentMaskTimestamp |
 		ua.JSONDataSetMessageContentMaskStatus |
-		ua.JSONDataSetMessageContentMaskMessageType |
-		ua.JSONDataSetMessageContentMaskFieldEncoding2
+		ua.JSONDataSetMessageContentMaskMessageType
 )
 ```
 

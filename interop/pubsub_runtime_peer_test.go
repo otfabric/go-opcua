@@ -120,14 +120,6 @@ func startGoPubSubServer(t *testing.T, o goPubSubOpts, configure func(p *pubsub.
 	return &goPubSubServer{endpoint: fmt.Sprintf("opc.tcp://localhost:%d%s", s.Port(), endpointPath), srv: s, ns: ns.ID(), close: closeServer}
 }
 
-// psJSONSettings are MessageSettings without the VerboseEncoding of the default
-// mask: the peers decode a Variant by its UaType.
-func psJSONSettings() *ua.ExtensionObject {
-	return ua.NewExtensionObject(&ua.JSONDataSetWriterMessageDataType{
-		DataSetMessageContentMask: pubsub.DefaultJSONDataSetMessageContentMask &^ ua.JSONDataSetMessageContentMaskFieldEncoding2,
-	})
-}
-
 // psRuntimeDataSet is the PublishedDataItems of the PubSub.* variables of
 // a go-opcua server, with the DataSetMetaData of the open62541 reader.
 func psRuntimeDataSet(vars []psVar, ns uint16, maxStringLength uint32) *ua.PublishedDataSetDataType {
@@ -236,9 +228,6 @@ func psRuntimeGoPublishes(t *testing.T, p *psPeer) {
 				mustOK[pubsub.ComponentID](t)(p.AddPublishedDataSet(psRuntimeDataSet(c.vars, ns, c.maxStrLn)))
 				w := pubsub.DataSetWriter("InteropWriter", psWriterID, "InteropDataSet")
 				w.DataSetFieldContentMask = c.fcm
-				if c.json {
-					w.MessageSettings = psJSONSettings()
-				}
 				var conn *ua.PubSubConnectionDataType
 				var wg *ua.WriterGroupDataType
 				switch {

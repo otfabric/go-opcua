@@ -1297,16 +1297,15 @@ of the VerboseEncoding (FieldEncoding2 of the JsonDataSetMessageContentMask) and
 ignored in the CompactEncoding (FieldEncoding1 and FieldEncoding2) and the
 deprecated ReversibleFieldEncoding (FieldEncoding1), §6.3.2.3.1 Table 112.
 
-The default JsonDataSetMessageContentMask has the VerboseEncoding, "the
-recommended default encoding" (§7.2.5.4.2). Its fields have no UaType and
-UaTypeId where the DataSetMetaData has a concrete DataType, with and without
-RawData (§7.2.5.4.2): a subscriber needs the DataSetMetaData, configured or from
+The VerboseEncoding is "the recommended default encoding" (§7.2.5.4.1): set
+FieldEncoding2 in the JsonDataSetMessageContentMask, as
+`DefaultJSONDataSetMessageContentMask`, for subscribers without DataSetMetaData,
+does not. Its fields have no UaType and UaTypeId where the DataSetMetaData has a
+concrete DataType, with and without RawData (§7.2.5.4.2): a subscriber needs the DataSetMetaData, configured or from
 the metadata queue. Until that comes, a DataSetReader with a MetaDataQueueName
 does not deliver DataSetMessages with such fields (`VersionMismatches`;
 §6.2.9.4); one without queue and DataSetMetaData takes the types from the JSON
-values. Set FieldEncoding1 beside FieldEncoding2 (CompactEncoding) for
-subscribers without DataSetMetaData, and for those that take a Variant by its
-UaType only. Without RawData a field of an abstract DataType and of the
+values. Without RawData a field of an abstract DataType and of the
 ValueRanks Any and OneOrMoreDimensions is a whole Variant (§7.2.5.4.3; Table 186
 leaves the UaType out for these ValueRanks).
 
@@ -1674,8 +1673,8 @@ object: the nodeset has no PublishedActionType.
   same type (e.g. UInt16) on both sides.
 - open62541 1.5.10's JSON subscriber accepts only key frames and sequence
   numbers up to 65535 (go-opcua wraps JSON sequence numbers at 16 bits), and
-  takes a Variant by its UaType: clear FieldEncoding2 in the
-  JsonDataSetMessageContentMask of the writer, or set FieldEncoding1 too.
+  takes a Variant by its UaType: leave FieldEncoding2 in the
+  JsonDataSetMessageContentMask of the writer unset, or set FieldEncoding1 too.
 - open62541's MQTT client uses QoS 0, no TLS, and messages must stay small
   (about 1000 bytes).
 - open62541 publishes delta frames even with KeyFrameCount 1 and discards

@@ -391,7 +391,7 @@ func TestJSONHalved(t *testing.T) {
 
 // Table 107: a JSON NetworkMessage with SingleDataSetMessage has one
 // DataSetMessage, and the DataSetMessages of one with DataSetClassId are of
-// that class. The DataSetMessages are in VerboseEncoding by default (§7.2.5.4.2).
+// that class. The DataSetMessages are in VerboseEncoding (§7.2.5.4.2).
 func TestJSONSeparateNetworkMessages(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
@@ -415,7 +415,11 @@ func TestJSONSeparateNetworkMessages(t *testing.T) {
 					d.DataSetMetaData.DataSetClassID = &ua.GUID{Data1: c, Data4: make([]byte, 8)}
 				}
 				pds = append(pds, d)
-				ws = append(ws, DataSetWriter(n, uint16(i+1), n))
+				w := DataSetWriter(n, uint16(i+1), n)
+				w.MessageSettings = ua.NewExtensionObject(&ua.JSONDataSetWriterMessageDataType{
+					DataSetMessageContentMask: DefaultJSONDataSetMessageContentMask | ua.JSONDataSetMessageContentMaskFieldEncoding2,
+				})
+				ws = append(ws, w)
 			}
 			wg := JSONWriterGroup("wg", 1, time.Hour, "q", ws...)
 			wg.MessageSettings = ua.NewExtensionObject(&ua.JSONWriterGroupMessageDataType{
