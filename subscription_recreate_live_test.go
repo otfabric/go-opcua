@@ -9,6 +9,7 @@ import (
 	"time"
 
 	opcua "github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/ua"
@@ -164,4 +165,21 @@ func TestMonitor_RecreatedMeanwhile(t *testing.T) {
 		defer m.mu.Unlock()
 		return m.n["CreateMonitoredItems"] >= 2
 	}, 10*time.Second, 10*time.Millisecond)
+}
+
+// A subscription is recreated with an id the client knows another one by (a
+// server bug, Part 4 §5.14.2): it does not replace the other one, and the
+// recreation fails.
+func TestClient_recreateSubscription_IDInUse(t *testing.T) {
+	_, url := testutil.NewTestServer(t)
+	c := testutil.NewTestClient(t, url)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	sub, err := c.Subscribe(ctx, &opcua.SubscriptionParameters{Interval: 200 * time.Millisecond}, make(chan *opcua.PublishNotificationData, 16))
+	require.NoError(t, err)
+	cleanup.Register(t, func() { _ = c.CloseSession(context.Background()) })
+	// the server hands out consecutive ids
+	defer c.TestingOccupyID(sub.SubscriptionID + 1)()
+	require.ErrorIs(t, c.TestingRecreateSubscription(ctx, sub.SubscriptionID), errors.ErrInvalidSubscriptionID)
 }
