@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -413,4 +414,72 @@ func TestTransportHTTPS_TrustedApplication(t *testing.T) {
 			require.Equal(t, want, roles(newClient(t, addr, append(secureClientOpts(t, ep, ua.UserTokenTypeAnonymous), tlsClient(t))...)))
 		})
 	}
+}
+
+// closedSessions is told why sessions are closed.
+type closedSessions struct {
+	server.BaseSessionObserver
+	reasons chan server.SessionCloseReason
+}
+
+func (c closedSessions) OnSessionClosed(_ server.SessionInfo, reason server.SessionCloseReason) {
+	c.reasons <- reason
+}
+
+// TestTransportHTTPS_CertificateChecks: the application certificate of a
+// session is validated when the client connects again, as with the SecureChannel
+// another transport opens (Part 4 §6.1.7, Part 6 §7.4.1), also by a validator
+// of the application.
+func TestTransportHTTPS_CertificateChecks(t *testing.T) {
+	var refuse atomic.Bool
+	var checks atomic.Int32
+	closed := make(chan server.SessionCloseReason, 4)
+	f, _, urls := transportServer(t, secureServerOpts(t, server.WithSessionObserver(closedSessions{reasons: closed}), server.WithClientCertificateValidator(func([]byte) error {
+		checks.Add(1)
+		if refuse.Load() {
+			return ua.StatusBadCertificateUntrusted
+		}
+		return nil
+	}))...)
+	ctx := context.Background()
+	addr := urls[ua.TransportProfileHTTPS]
+	proxy := testutil.NewChaosProxy(t, hostPort(t, addr), 2)
+	via := strings.Replace(addr, hostPort(t, addr), proxy.Addr(), 1)
+	via = strings.Replace(via, "127.0.0.1", "localhost", 1)
+	eps, err := opcua.GetEndpoints(ctx, via, tlsClient(t))
+	require.NoError(t, err)
+	ep, err := opcua.SelectEndpointForTransport(eps, ua.TransportProfileHTTPS, ua.SecurityPolicyURIBasic256Sha256, httpsMode, pki(t).ClientCert)
+	require.NoError(t, err)
+	states := make(chan opcua.ConnState, 32)
+	c := newClient(t, via, append(secureClientOpts(t, ep, ua.UserTokenTypeAnonymous), tlsClient(t),
+		opcua.AutoReconnect(true), opcua.ReconnectInterval(20*time.Millisecond), opcua.WithConnStateChan(states))...)
+	sub, ch, err := c.NewSubscription().Interval(fastInterval).Monitor(f.Int32).Start(ctx)
+	require.NoError(t, err)
+	cleanup.Register(t, func() { _ = sub.Cancel(ctx) })
+	awaitValue(t, ch, 0, int32(42))
+	require.Equal(t, int32(1), checks.Load())
+
+	reconnect := func() {
+		proxy.SetRefuse(true)
+		proxy.DropAll()
+		awaitState(t, states, opcua.Reconnecting)
+		proxy.SetRefuse(false)
+	}
+	reconnect()
+	awaitState(t, states, opcua.Connected)
+	require.Equal(t, int32(2), checks.Load(), "ActivateSession validates it")
+	require.Empty(t, closed)
+
+	refuse.Store(true)
+	reconnect()
+	select {
+	case reason := <-closed:
+		require.Equal(t, server.SessionClosedByServer, reason)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the session is not closed")
+	}
+	refuse.Store(false)
+	awaitState(t, states, opcua.Connected)
+	_, err = c.ReadValue(ctx, f.Int32)
+	require.NoError(t, err, "a new session")
 }

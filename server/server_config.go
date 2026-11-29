@@ -468,8 +468,10 @@ func WithClientCertificateTrustList(caCertDER ...[]byte) Option {
 // keeps and changes while the server runs, and records the certificates it
 // refuses for an administrator to review (Part 12 §7.8.2.2 calls them the
 // rejected list). A trust list that changes applies to open channels when
-// their SecurityToken is renewed. The certificate the validator gets is the one the client
-// sent, which may be followed by its issuers (Part 6 §6.7.2).
+// their SecurityToken is renewed, and to the sessions of opc.https, which have
+// none, at that rate and when they are activated again (Part 4 §6.1.7). The
+// certificate the validator gets is the one the client sent, which may be
+// followed by its issuers (Part 6 §6.7.2).
 //
 // It replaces the trust list of [WithClientTrustList] and
 // [WithClientCertificateTrustList] (the option given last applies) and cannot be combined with [WithPushManagement], which

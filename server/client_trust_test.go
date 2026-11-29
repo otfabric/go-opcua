@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -13,6 +14,7 @@ import (
 	"errors"
 	"math/big"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,6 +22,7 @@ import (
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/testutil/testpki"
+	"github.com/otfabric/go-opcua/internal/trustlist"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uasc"
 )
@@ -338,4 +341,96 @@ func TestCreateSession_ChannelCertificate(t *testing.T) {
 		}
 		require.Equal(t, n, srv.sb.count(), name)
 	}
+}
+
+// TestRecheckApplications: "If the SecureChannel does not use
+// ApplicationInstanceCertificates, the OPC UA Application should execute
+// ApplicationInstanceCertificate checks for the Session at a rate used for
+// SecureChannel renewals" (Part 4 §6.1.7), with the validator of the
+// application too, and when the client activates the session again.
+func TestRecheckApplications(t *testing.T) {
+	p := pushPKI(t)
+	var refuse atomic.Pointer[error]
+	set := func(err error) { refuse.Store(&err) }
+	set(nil)
+	srv, _, audits := auditTestServer(t, WithClientCertificateValidator(func([]byte) error {
+		if err := *refuse.Load(); err != nil {
+			return err
+		}
+		return nil
+	}))
+	srv.initHandlers()
+	const policy = ua.SecurityPolicyURIBasic256Sha256
+	channel := func(local, remote []byte, key crypto.Signer) *uasc.SecureChannel {
+		return uasc.NewCryptoChannel(&uasc.Config{SecurityPolicyURI: policy, SecurityMode: ua.MessageSecurityModeSign,
+			Certificate: local, LocalPrivateKey: key, RemoteCertificate: remote})
+	}
+	client := channel(p.ClientCert, p.ServerCert, p.ClientKey)
+	https, tcp := channel(p.ServerCert, nil, p.ServerKey), channel(p.ServerCert, p.ClientCert, p.ServerKey)
+	srv.hs = &httpsServer{vc: &virtualChannels{channels: map[string]*virtualChannel{policy: {sc: https}}}}
+	offerTokens(srv, policy, ua.MessageSecurityModeSign, ua.UserTokenTypeAnonymous)
+	web := *srv.endpoints[len(srv.endpoints)-1]
+	web.TransportProfileURI = ua.TransportProfileHTTPS
+	srv.endpoints = append(srv.endpoints, &web)
+
+	svc := &SessionService{srv: srv}
+	create := func(sc *uasc.SecureChannel) *session {
+		resp, err := svc.CreateSession(context.Background(), sc, &ua.CreateSessionRequest{
+			RequestHeader:           reqHeader(),
+			EndpointURL:             "opc.tcp://localhost:4840",
+			RequestedSessionTimeout: 60000,
+			ClientCertificate:       p.ClientCert,
+			ClientDescription:       &ua.ApplicationDescription{ApplicationURI: testpki.ClientAppURI},
+			ClientNonce:             make([]byte, 32),
+		}, 1)
+		require.NoError(t, err)
+		return srv.sb.Session(resp.(*ua.CreateSessionResponse).AuthenticationToken)
+	}
+	activate := func(sc *uasc.SecureChannel, sess *session) error {
+		sig, _, err := client.NewActivateSessionSignature(p.ServerCert, sess.serverNonce, nil)
+		require.NoError(t, err)
+		_, err = svc.ActivateSession(context.Background(), sc, &ua.ActivateSessionRequest{
+			RequestHeader:   &ua.RequestHeader{AuthenticationToken: sess.AuthTokenID},
+			ClientSignature: &ua.SignatureData{Signature: sig},
+		}, 1)
+		return err
+	}
+	open := func(s *session) bool { return srv.sb.peek(s.AuthTokenID) != nil }
+	recheck := func(after time.Duration) {
+		srv.recheckApplications(time.Now().Add(after))
+		srv.cb.wg.Wait()
+	}
+
+	a, b, c := create(https), create(tcp), create(https)
+	require.NoError(t, activate(https, a))
+	require.NoError(t, activate(tcp, b))
+	recheck(2 * certRecheckInterval)
+	require.NoError(t, activate(https, a))
+	require.True(t, open(a) && open(b) && open(c), "the certificate is accepted")
+
+	// Only when it is due, which is an interval after the last time.
+	set(ua.StatusBadCertificateTimeInvalid)
+	recheck(2 * certRecheckInterval)
+	require.True(t, open(a))
+	require.Empty(t, audits(id.AuditCertificateExpiredEventType))
+
+	// When the session is activated again: the client is told
+	// Bad_SecurityChecksFailed or the error Table 100 has for it.
+	require.NoError(t, activate(tcp, b), "its channel is validated instead")
+	require.ErrorIs(t, activate(https, a), trustlist.ServiceStatus(ua.StatusBadCertificateTimeInvalid))
+	require.False(t, open(a))
+	require.Len(t, audits(id.AuditCertificateExpiredEventType), 1)
+
+	// At the rate of the renewals.
+	recheck(4 * certRecheckInterval)
+	require.False(t, open(c))
+	require.True(t, open(b))
+	require.Len(t, audits(id.AuditCertificateExpiredEventType), 1)
+
+	// A validator that panics accepts nothing.
+	set(nil)
+	d := create(https)
+	refuse.Store(nil)
+	recheck(2 * certRecheckInterval)
+	require.False(t, open(d))
 }

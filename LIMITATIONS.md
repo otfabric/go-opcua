@@ -305,11 +305,6 @@ behaviour you may notice, and the deviations of peers are in
   without one every request is Bad_InvalidState. Administrative rights are
   the ConfigureAdmin and SecurityAdmin roles of the session (from the
   RoleMapper and, with `server.WithRoleManagement`, the RoleSet).
-- TrustedApplication (`server`, OPC 10000-3 §4.9.1): a session of opc.https
-  has no SecureChannel whose token is renewed, so its certificate is validated
-  again only when the trust list changes (`Server.SetClientTrustList`, push
-  management), which closes the session, not by an own
-  `ClientCertificateValidator`.
 - The Methods of the Server Object (GetMonitoredItems, ResendData,
   SetSubscriptionDurable, RequestServerStateChange) are tested against
   go-opcua only.
@@ -378,12 +373,11 @@ behaviour you may notice, and the deviations of peers are in
   `WithClientCertificateValidator` check what the application makes them
   check.
 - Certificates of open connections (OPC 10000-4 §6.1.7) are validated again at
-  each renewal of the SecurityToken and when a trust list is replaced. Not
-  done: the check at the same rate of sessions without one (opc.https, and
-  opcua+uajson over opc.wss), which §6.1.7 recommends ("should"); a server
+  each renewal of the SecurityToken and when a trust list is replaced; those of
+  the sessions of opc.https, which have none, at that rate. Not done: a server
   certificate changed by ApplyChanges does not make open channels renegotiate
   (OPC 10000-12 §7.10.9); a validator of `WithClientCertificateValidator` is asked again at
-  renewals only.
+  renewals and these checks only.
 - Profiles of OPC 10000-7: the server claims the Micro Embedded Device 2025
   Server Profile, whose mandatory ConformanceUnits are all evidenced in
   [docs/profiles.md](docs/profiles.md), in its default ServerProfileArray. It

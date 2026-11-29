@@ -30,6 +30,10 @@ type session struct {
 	// accepted remoteCertificate in CreateSession. False without one, as
 	// nothing has been validated then.
 	clientTrusted bool
+	// recheckAt is when remoteCertificate is validated again, in nanoseconds
+	// since monoEpoch; 0 for a session whose certificate is validated with
+	// its SecureChannel, or not at all (Server.recheckApplications).
+	recheckAt atomic.Int64
 	// applicationURI is the ApplicationUri of the clientDescription of
 	// CreateSession, which matches the client certificate unless the channel
 	// has no security.

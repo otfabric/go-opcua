@@ -248,6 +248,52 @@ func (s *Server) recheckSessions(app, user bool) {
 	}
 }
 
+// certRecheckInterval is how often the application certificate of a session
+// without a SecureChannel of its own is validated again: "If the SecureChannel
+// does not use ApplicationInstanceCertificates, the OPC UA Application should
+// execute ApplicationInstanceCertificate checks for the Session at a rate used
+// for SecureChannel renewals" (Part 4 §6.1.7). It is the longest lifetime the
+// server gives a SecurityToken. The time runs from CreateSession, whatever TLS
+// connections the client uses meanwhile and however long it keeps them.
+var certRecheckInterval = time.Duration(defaultChannelConfig().Lifetime) * time.Millisecond
+
+// recheckIn sets when the application certificate is validated again.
+func (s *session) recheckIn(d time.Duration, now time.Time) {
+	s.recheckAt.Store(int64(now.Add(d).Sub(monoEpoch)))
+}
+
+// recheckApplications validates the application certificates of the sessions
+// whose time has come. The validator of the application may take its time, so
+// it does not hold up the caller.
+func (s *Server) recheckApplications(now time.Time) {
+	for _, sess := range s.sb.all() {
+		if at := sess.recheckAt.Load(); at != 0 && at <= int64(now.Sub(monoEpoch)) {
+			sess.recheckIn(certRecheckInterval, now)
+			s.cb.spawn(func() { _ = s.recheckApplication(sess) })
+		}
+	}
+}
+
+// recheckApplication validates the application certificate of a session again,
+// returns the result and closes the session if it is refused: "applications
+// shall never communicate with another application that they do not trust"
+// (Part 4 §6.1.3).
+func (s *Server) recheckApplication(sess *session) (status ua.StatusCode) {
+	defer func() {
+		if r := recover(); r != nil {
+			logPanic(s.cfg.logger, "validating a client certificate", r, "session_id", sess.ID)
+			status = ua.StatusBadInternalError
+		}
+		if status != ua.StatusOK {
+			s.cfg.logger.Warn("the application certificate of the session is no longer accepted, closing it", "session_id", sess.ID, "status", status)
+			_ = s.CloseSession(sess.ID) // it may have ended
+		}
+	}()
+	c := s.cfg.checkClientCertificate(sess.remoteCertificate)
+	s.auditCheck(sess.remoteCertificate, c)
+	return c.status()
+}
+
 // certReport is what the audit of a request of the Session service set needs
 // to know about the validation of a certificate.
 type certReport struct {

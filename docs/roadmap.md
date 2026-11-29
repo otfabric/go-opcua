@@ -326,7 +326,8 @@ whole pulled trust list with its revocation lists (Pull Model for Global
 Certificate and TrustList Management), and `OnUntrustedCertificate` and
 `InsecureAcceptAnyValidCertificate` (Security Administration), opt in. Client
 and server validate the certificate of the peer again at every renewal of the
-SecurityToken, with the trust list of that time (OPC 10000-4 §6.1.7).
+SecurityToken, with the trust list of that time (OPC 10000-4 §6.1.7), and at
+that rate for the sessions of opc.https, which have none.
 
 Obsolete security policies (v1.43.0): Basic128Rsa15 and Basic256 are refused
 by a client unless `AllowObsoleteSecurityPolicies` names them (Security Policy

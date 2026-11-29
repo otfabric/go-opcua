@@ -1053,9 +1053,10 @@ func (s *Server) releaseOfEnded(sess *session) {
 // sessionReapInterval is how often the server looks for timed-out sessions.
 const sessionReapInterval = 250 * time.Millisecond
 
-// reapSessions closes sessions whose timeout has elapsed, and takes the
-// identity from those whose user identity token expired
-// (identity_expiry.go), until ctx is done.
+// reapSessions closes sessions whose timeout has elapsed, takes the identity
+// from those whose user identity token expired (identity_expiry.go), and has
+// the application certificates validated that no SecureChannel renewal is for
+// (recheckApplications), until ctx is done.
 //
 // The subscriptions of a timed-out session are not deleted with it: Part 4
 // §5.14.1.1 keeps them alive until their own lifetime expires so that the
@@ -1072,6 +1073,7 @@ func (s *Server) reapSessions(ctx context.Context) {
 				s.cfg.logger.Info("session timed out", "session_id", sess.ID)
 			}
 			s.expireIdentities(time.Now())
+			s.recheckApplications(time.Now())
 		}
 	}
 }

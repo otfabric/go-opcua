@@ -27,3 +27,7 @@ func SetPubSubUpdateBefore(u *PubSubConfigurationUpdate, before *ua.PubSubConfig
 // SetTrustClock makes now the clock of the validation of certificates against
 // the trust lists of push management of s, which has not been started.
 func SetTrustClock(s *Server, now func() time.Time) { s.push.trustNow = now }
+
+// RecheckApplications has s validate the application certificates that are
+// due at now.
+func RecheckApplications(s *Server, now time.Time) { s.recheckApplications(now) }

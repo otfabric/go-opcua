@@ -137,6 +137,9 @@ func (s *SessionService) CreateSession(ctx context.Context, sc *uasc.SecureChann
 			return nil, trustlist.ServiceStatus(check.status())
 		}
 		sess.clientTrusted = true
+		if s.srv.isVirtualChannel(sc) {
+			sess.recheckIn(certRecheckInterval, time.Now())
+		}
 	}
 
 	sig, alg, err := sc.NewCreateSessionSignature(req.ClientCertificate, req.ClientNonce, nonce)
@@ -236,6 +239,16 @@ func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureCha
 	if err != nil {
 		s.srv.cfg.logger.Warn("error verifying session signature", "error", err)
 		return nil, ua.StatusBadSecurityChecksFailed
+	}
+
+	// A client that activates its session again has connected again, where
+	// another transport opens a SecureChannel and validates the certificate.
+	if sess.activated.Load() && sess.recheckAt.Load() != 0 {
+		var status ua.StatusCode
+		outside(ctx, func(context.Context) { status = s.srv.recheckApplication(sess) })
+		if status != ua.StatusOK {
+			return nil, trustlist.ServiceStatus(status)
+		}
 	}
 
 	// The client computed its user token signature / encrypted its password

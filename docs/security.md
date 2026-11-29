@@ -1048,7 +1048,7 @@ The `RoleMapper` (`WithRoleMapper`) and the managed RoleSet (`WithRoleManagement
 
 - Permissions add up: "the Server goes through the list of Roles granted to the Session and logically ORs the Permissions" (Part 3 §4.9.3). What RolePermissions, or the DefaultRolePermissions of a namespace, grant to Anonymous they grant to everybody. RolePermissions cannot give the Anonymous role what authenticated sessions do not get.
 - Anonymous is a baseline role, not proof that a session has no user. Code that has to know looks at `Session.Identity()` (`MethodCaller.Identity`).
-- TrustedApplication follows from the validation of the certificate (`WithClientTrustList`, `WithClientCertificateTrustList`, `WithClientCertificateValidator` or push management), not from the configuration of a validator: the certificate of the session was accepted, is that of the SecureChannel, which is validated when the channel is opened and its token renewed (Part 4 §6.1.7), and the client proved the possession of its key. Without a validator the server accepts every certificate, so no session has the role. A validator of the application that returns nil has decided that it trusts the client. Errors suppressed with `WithTrustListValidation` do not take the trust away: the trust list check itself cannot be suppressed (Part 4 §6.1.3 Table 100). A session of opc.https with a SecurityPolicy other than None can have the role: its certificate is checked in the CreateSession / ActivateSession handshake (Part 6 §7.4.1). The certificate of an X.509 user is not that of the application.
+- TrustedApplication follows from the validation of the certificate (`WithClientTrustList`, `WithClientCertificateTrustList`, `WithClientCertificateValidator` or push management), not from the configuration of a validator: the certificate of the session was accepted, is that of the SecureChannel, which is validated when the channel is opened and its token renewed (Part 4 §6.1.7), and the client proved the possession of its key. Without a validator the server accepts every certificate, so no session has the role. A validator of the application that returns nil has decided that it trusts the client. Errors suppressed with `WithTrustListValidation` do not take the trust away: the trust list check itself cannot be suppressed (Part 4 §6.1.3 Table 100). A session of opc.https with a SecurityPolicy other than None can have the role: its certificate is checked in the CreateSession / ActivateSession handshake (Part 6 §7.4.1) and at the rate of channel renewals (Part 4 §6.1.7). The certificate of an X.509 user is not that of the application.
 
 ### Managed roles (OPC 10000-18)
 
@@ -1308,7 +1308,8 @@ A certificate that is no longer accepted closes the channel: applications
 | Certificate trusted again, or replaced | With AutoReconnect, connects again, see below | Accepts the next OpenSecureChannel; the session can be activated on it |
 
 A validator of the application (`WithClientCertificateValidator`) that changes
-its mind takes effect for open channels at their next renewal.
+its mind takes effect for open channels at their next renewal, and for sessions of
+opc.https at their next hourly check or activation.
 
 **Reconnecting after a security failure.** With AutoReconnect a client that
 closed the connection, or whose connection the server closed for its
@@ -1358,9 +1359,13 @@ for _, der := range slices.Concat(tl.TrustedCrls, tl.IssuerCrls) {
   again as above.
 
 On opc.https, and on opc.wss with opcua+uajson, TLS protects the connection
-and there is no SecurityToken to renew: the application certificates of a
-session are validated when it is created and activated, and when the trust
-list of the server is replaced.
+and there is no SecurityToken to renew. The server validates the application
+certificate of a session when the session is created, when it is activated again (the
+client connected again), every hour ("should execute ApplicationInstanceCertificate
+checks for the Session at a rate used for SecureChannel renewals", §6.1.7; an hour
+is the longest SecurityToken the server gives), and when the trust list is replaced.
+A refused one closes the session and its subscriptions. TLS connections that are kept,
+TLS sessions that are resumed and the age of the session make no difference.
 
 ### Skipping Validation (Development Only)
 
