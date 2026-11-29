@@ -253,25 +253,20 @@ func TestHistorianEvents_PagingWhileChanging(t *testing.T) {
 	require.Equal(t, []string{"e2", "e4", "late", "e5"}, got)
 }
 
-func TestHistorianEvents_ContinuationExpiry(t *testing.T) {
+// TestHistorianEvents_ContinuationRelease: a point stays until it is read on
+// or released (Part 4 §7.9).
+func TestHistorianEvents_ContinuationRelease(t *testing.T) {
 	h, n := eventHistorian(t, 3)
-	_, cp, _ := h.ReadEvents(n, evAt(0), evAt(100), 1, nil, nil)
-	h.mu.Lock()
-	for _, c := range h.eventCPs {
-		c.created = time.Now().Add(-2 * historyContinuationTTL)
-	}
-	h.cleanExpiredContinuations()
-	require.Empty(t, h.eventCPs)
-	h.mu.Unlock()
-	_, _, st := h.ReadEvents(n, evAt(0), evAt(100), 1, nil, cp)
-	require.Equal(t, ua.StatusBadContinuationPointInvalid, st)
-
+	var cps [][]byte
 	for range maxHistoryContinuationPoints + 5 {
-		_, _, _ = h.ReadEvents(n, evAt(0), evAt(100), 1, nil, nil)
+		_, cp, _ := h.ReadEvents(n, evAt(0), evAt(100), 1, nil, nil)
+		cps = append(cps, cp)
 	}
-	h.mu.Lock()
-	require.LessOrEqual(t, len(h.eventCPs), maxHistoryContinuationPoints)
-	h.mu.Unlock()
+	_, _, st := h.ReadEvents(n, evAt(0), evAt(100), 1, nil, cps[0])
+	require.Equal(t, ua.StatusOK, st)
+	h.ReleaseContinuation(cps[1])
+	_, _, st = h.ReadEvents(n, evAt(0), evAt(100), 1, nil, cps[1])
+	require.Equal(t, ua.StatusBadContinuationPointInvalid, st)
 }
 
 func TestHistorianEvents_Update(t *testing.T) {

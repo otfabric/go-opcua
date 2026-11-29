@@ -5,6 +5,7 @@ package server
 import (
 	"crypto/sha1" //nolint:gosec // the certificate thumbprint of OPC UA is SHA-1 (Part 6 §6.2.2)
 	"encoding/hex"
+	"fmt"
 	"net"
 	"strconv"
 	"strings"
@@ -30,6 +31,9 @@ import (
 //   - AuditSessionEventType when a session ends ("Session/CloseSession",
 //     "Session/Timeout", "Session/Terminated") and for a failed
 //     CloseSession;
+//   - AuditCancelEventType for every Cancel (Part 5 §6.4.11);
+//   - AuditSessionEventType ("Session/TransferSubscriptions") for every
+//     TransferSubscriptions (Part 4 §6.5.10, Part 5 §6.4.7);
 //   - an AuditCertificateEventType subtype for an application or user
 //     certificate a request was refused for.
 //
@@ -78,6 +82,8 @@ const (
 	auditSourceCloseSession  = "Session/CloseSession"
 	auditSourceTimeout       = "Session/Timeout"
 	auditSourceTerminated    = "Session/Terminated"
+	auditSourceCancel        = "Session/Cancel"
+	auditSourceTransfer      = "Session/TransferSubscriptions"
 	auditSourceCertificate   = "Security/Certificate"
 )
 
@@ -135,10 +141,12 @@ func (s *Server) channelClosed(chID uint32) {
 	s.emitAudit(ev)
 }
 
-// sessionServiceDone audits a call of the Session service set and tells
-// the session observer about a refused one. It runs on the dispatcher after
-// the handler.
-func (s *Server) sessionServiceDone(sc *uasc.SecureChannel, req ua.Request, resp ua.Response, err error) {
+// sessionServiceDone audits a call of the Session service set or of
+// TransferSubscriptions and tells the session observer about a refused one.
+// It runs on the dispatcher after the handler. sess is the activated session
+// of the request, nil for the services that need none and for a request
+// that was refused for want of one.
+func (s *Server) sessionServiceDone(sc *uasc.SecureChannel, sess *session, req ua.Request, resp ua.Response, err error) {
 	st := statusOfResult(resp, err)
 	switch r := req.(type) {
 	case *ua.CreateSessionRequest:
@@ -154,7 +162,65 @@ func (s *Server) sessionServiceDone(sc *uasc.SecureChannel, req ua.Request, resp
 			ev.Fields["SessionId"] = ua.MustVariant((*ua.NodeID)(nil))
 			s.emitAudit(ev)
 		}
+	case *ua.CancelRequest:
+		if s.auditing.Load() {
+			ev := s.sessionAuditEvent(id.AuditCancelEventType, auditSourceCancel, "Cancel"+failure(st), st, sess, r.RequestHeader)
+			ev.Fields["RequestHandle"] = ua.MustVariant(r.RequestHandle)
+			s.emitAudit(ev)
+		}
+	case *ua.TransferSubscriptionsRequest:
+		if s.auditing.Load() {
+			s.emitAudit(s.transferAuditEvent(sess, r, resp, st))
+		}
 	}
+}
+
+// sessionAuditEvent builds an AuditSessionEventType event (Part 5 §6.4.7) of
+// type typ of a request of sess, which is nil when no session context
+// exists.
+func (s *Server) sessionAuditEvent(typ uint32, source, msg string, st ua.StatusCode, sess *session, hdr *ua.RequestHeader) *BaseEvent {
+	var user string
+	var sessionID *ua.NodeID
+	if sess != nil {
+		user, sessionID = sess.clientUserID(), sess.ID
+	}
+	ev := s.securityAuditEvent(typ, source, msg, st, user, auditEntryOf(hdr))
+	ev.Fields["SessionId"] = ua.MustVariant(sessionID)
+	return ev
+}
+
+// transferAuditEvent builds the audit event of a TransferSubscriptions:
+// "The TransferSubscriptions Service shall generate an audit Event of type
+// AuditSessionEventType or subtypes of it for both successful and failed
+// Service invocations" (Part 4 §6.5.10). "the SourceNode Property shall be
+// assigned to the SessionDiagnostics Object that represents the session"
+// (Part 5 §6.4.7), whose NodeId is the SessionId (§6.3.3). A call that did
+// not transfer every Subscription failed, as in nodeManagementAudit.
+func (s *Server) transferAuditEvent(sess *session, req *ua.TransferSubscriptionsRequest, resp ua.Response, st ua.StatusCode) *BaseEvent {
+	msg := "TransferSubscriptions" + failure(st)
+	if tr, ok := resp.(*ua.TransferSubscriptionsResponse); ok && !isBad(st) {
+		failed := 0
+		for i, subID := range req.SubscriptionIDs {
+			if i < len(tr.Results) && tr.Results[i] != nil && !isBad(tr.Results[i].StatusCode) {
+				continue
+			}
+			if failed++; failed == 1 {
+				st = ua.StatusBadInternalError
+				if i < len(tr.Results) && tr.Results[i] != nil {
+					st = tr.Results[i].StatusCode
+				}
+				msg += ": subscription " + strconv.FormatUint(uint64(subID), 10) + failure(st)
+			}
+		}
+		if failed > 1 {
+			msg += fmt.Sprintf(" (the first of %d failures, of %d subscriptions)", failed, len(req.SubscriptionIDs))
+		}
+	}
+	ev := s.sessionAuditEvent(id.AuditSessionEventType, auditSourceTransfer, msg, st, sess, req.RequestHeader)
+	if sess != nil {
+		ev.SourceNode = sess.ID
+	}
+	return ev
 }
 
 func (s *Server) createSessionDone(sc *uasc.SecureChannel, req *ua.CreateSessionRequest, resp ua.Response, st ua.StatusCode) {
@@ -244,8 +310,12 @@ func (s *Server) activateSessionDone(sc *uasc.SecureChannel, req *ua.ActivateSes
 	if bad {
 		msg += ": " + st.Error()
 	}
+	user := auditUserID(tok)
+	if !bad && sess != nil {
+		user = sess.clientUserID()
+	}
 	ev := s.securityAuditEvent(id.AuditActivateSessionEventType, auditSourceActivate, msg, st,
-		auditUserID(tok), auditEntryOf(req.RequestHeader))
+		user, auditEntryOf(req.RequestHeader))
 	f := ev.Fields
 	f["SessionId"] = ua.MustVariant(sessionID)
 	certs := make([]*ua.ExtensionObject, 0, len(req.ClientSoftwareCertificates))
@@ -276,7 +346,7 @@ func (s *Server) auditSessionEnd(sess *session, reason SessionCloseReason) {
 		source = auditSourceTerminated
 	}
 	ev := s.securityAuditEvent(id.AuditSessionEventType, source, "session "+reason.String(), ua.StatusOK,
-		auditUserID(sess.identityToken), "")
+		sess.clientUserID(), "")
 	ev.Fields["SessionId"] = ua.MustVariant(sess.ID)
 	s.emitAudit(ev)
 }
@@ -390,7 +460,9 @@ func withoutSecrets(tok ua.IdentityToken) ua.IdentityToken {
 }
 
 // auditUserID is the ClientUserId of an audit event of a user (Part 5
-// §6.4.3).
+// §6.4.3): "If an AnonymousIdentityToken is being used, the ClientUserId
+// shall be null". The owner of an issued token is known of an accepted one
+// only (session.clientUserID).
 func auditUserID(tok ua.IdentityToken) string {
 	switch t := tok.(type) {
 	case *ua.UserNameIdentityToken:
@@ -403,7 +475,7 @@ func auditUserID(tok ua.IdentityToken) string {
 	case *ua.IssuedIdentityToken:
 		return "IssuedToken"
 	}
-	return "Anonymous"
+	return ""
 }
 
 func auditEntryOf(hdr *ua.RequestHeader) string {

@@ -43,7 +43,8 @@ func (h *Session) Identity() ua.IdentityToken {
 	if h == nil {
 		return nil
 	}
-	return h.s.identityToken
+	tok, _ := h.s.identity()
+	return tok
 }
 
 // Roles returns the role NodeIds granted to the session (Part 18 §4.4). The

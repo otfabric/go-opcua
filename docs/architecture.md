@@ -408,7 +408,7 @@ The reconnect loop tries progressively more expensive recovery actions:
 
 1. **createSecureChannel** — Channel lost (EOF, invalid channel ID). Cheapest fix.
 2. **restoreSession** — Activates the existing session on the new channel.
-3. **recreateSession** — Session invalid on server, or ActivateSession failed. Creates new session.
+3. **recreateSession** — Session invalid on server, or ActivateSession failed (a server refuses it over a new SecureChannel with mode Sign when the user is anonymous, OPC 10000-4 §5.7.3.1). Creates new session.
 4. **transferSubscriptions** — Moves subscriptions to the new session.
 5. **restoreSubscriptions** — Republishes missed notifications using sequence numbers.
 6. **abortReconnect** — Critical failure (e.g., connection refused). No recovery possible.

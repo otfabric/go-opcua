@@ -246,11 +246,7 @@ func annotationUser(sess *session) string {
 	if sess == nil {
 		return ""
 	}
-	switch sess.identityToken.(type) {
-	case *ua.UserNameIdentityToken, *ua.X509IdentityToken, *ua.IssuedIdentityToken:
-		return auditUserID(sess.identityToken)
-	}
-	return ""
+	return sess.clientUserID()
 }
 
 // updateAnnotations serves UpdateStructureDataDetails (Part 11 §6.9.3) for

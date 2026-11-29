@@ -37,13 +37,17 @@ type session struct {
 	ecdhPolicy  string
 	ecdhKeyUsed bool
 
-	// identityToken is the user identity provided during ActivateSession.
+	// identityToken is the user identity provided during ActivateSession,
+	// and issued the user of an issued token (issued_token_user.go). Guarded
+	// by rolesMu; read them with identity.
 	identityToken ua.IdentityToken
+	issued        issuedUser
 
 	// roles is the set of role NodeIDs assigned to this session based on
 	// the identity token. Set during ActivateSession, and again when the
 	// managed RoleSet changes (roleset.go). rolesMu guards roles,
-	// mappedRoles and roleFacts; read them with sessionRoles or Roles.
+	// mappedRoles and roleFacts, and the identity they were granted to; read
+	// them with sessionRoles or Roles.
 	rolesMu sync.RWMutex
 	roles   []*ua.NodeID
 	// mappedRoles are the roles of the RoleMapper at the last activation,

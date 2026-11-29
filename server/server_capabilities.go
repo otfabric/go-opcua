@@ -235,10 +235,6 @@ func (s *serverConfig) localeIDArray() []string {
 //     including 0", and a sampling interval of 0 is supported, as
 //     exception-based sampling (reviseSamplingInterval, OPC 10000-4
 //     §5.13.1.2);
-//   - MaxHistoryContinuationPoints 0, which "indicates that the Server does
-//     not restrict the number of parallel continuation points": the server
-//     refuses no HistoryRead for a count of continuation points (a
-//     HistoryProvider may release those it cannot keep, OPC 10000-4 §7.9);
 //   - SoftwareCertificates, the empty array: the server has none.
 //
 // and the Optional Properties the ConformanceUnits Base Info Server
@@ -275,7 +271,6 @@ func (s *Server) bindServerCapabilities() {
 		{id.ServerServerCapabilitiesServerProfileArray, func() any { return s.cfg.serverProfileArray() }},
 		{id.ServerServerCapabilitiesLocaleIDArray, func() any { return s.cfg.localeIDArray() }},
 		{id.ServerServerCapabilitiesMinSupportedSampleRate, func() any { return float64(0) }},
-		{id.ServerServerCapabilitiesMaxHistoryContinuationPoints, func() any { return uint16(0) }},
 		{id.ServerServerCapabilitiesSoftwareCertificates, func() any { return []*ua.ExtensionObject{} }},
 		{id.ServerServerCapabilitiesMaxArrayLength, func() any { return capabilityValue(ua.MaxVariantArrayLength) }},
 		{id.ServerServerCapabilitiesMaxStringLength, func() any { return requestMessageLimit() }},

@@ -573,8 +573,12 @@ func (s *Server) deliverToItem(item *MonitoredItem, event *BaseEvent, bypassWher
 		}
 	}
 
+	var audit *BaseEvent
+	if event.audit {
+		audit = event
+	}
 	item.Sub.queueEvent(item, &ua.EventFieldList{
 		ClientHandle: item.Req.RequestedParameters.ClientHandle,
 		EventFields:  selectEventFields(event, emi.SelectClauses),
-	}, refresh)
+	}, refresh, audit)
 }

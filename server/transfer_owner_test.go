@@ -28,8 +28,10 @@ func TestSameUser(t *testing.T) {
 		}
 		return s
 	}
-	issued := func(app string) *session {
-		return &session{identityToken: &ua.IssuedIdentityToken{TokenData: []byte("differs per session")}, remoteCertificate: []byte(app)}
+	issued := func(user, app string) *session {
+		s := &session{identityToken: &ua.IssuedIdentityToken{TokenData: []byte("differs per session")}, remoteCertificate: []byte(app)}
+		s.issued.key = user
+		return s
 	}
 	alice := user("alice")
 
@@ -50,9 +52,11 @@ func TestSameUser(t *testing.T) {
 		{"anonymous, no application certificates", anon(""), anon(""), true},
 		{"anonymous without token object", &session{}, anon(""), true},
 		{"anonymous, one without certificate", anon("app1"), anon(""), false},
-		{"issued token, same application", issued("app1"), issued("app1"), true},
-		{"issued token, other application", issued("app1"), issued("app2"), false},
-		{"issued token to anonymous", issued("app1"), anon("app1"), false},
+		{"issued token, same owner", issued("alice", "app1"), issued("alice", "app1"), true},
+		{"issued token, same owner, other application", issued("alice", "app1"), issued("alice", "app2"), true},
+		{"issued token, other owner, same application", issued("alice", "app1"), issued("bob", "app1"), false},
+		{"issued token, unknown owner, same application", issued("", "app1"), issued("", "app1"), false},
+		{"issued token to anonymous", issued("alice", "app1"), anon("app1"), false},
 		{"no owner", nil, alice, false},
 		{"no session", alice, nil, false},
 	}

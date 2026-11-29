@@ -221,6 +221,8 @@ AccessController defines the interface for controlling access to server operatio
 
 Each method is called before the corresponding service executes. Return [ua.StatusOK](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#StatusOK) to allow the operation, or an appropriate status code (e.g., [ua.StatusBadUserAccessDenied](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#StatusBadUserAccessDenied)) to deny it.
 
+CheckRead is also asked for every data MonitoredItem: when it is created, when it is sampled and when its values are put into a Publish or Republish response, outside of a request and concurrently, also without [WithParallelSessions](#func-withparallelsessions). An item that it denies with [ua.StatusBadUserAccessDenied](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#StatusBadUserAccessDenied) or [ua.StatusBadNotReadable](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#StatusBadNotReadable) is created and reports the status (Part 4 §5.13.2.1). The items report a change of what it answers with their next sample or Publish response; call [Server.ChangeNotification](#func-server-changenotification) for the node to have it reported at once. The server itself sees to it when the user, the roles or the channel of a session change.
+
 The [Session](#type-session) parameter is the session of the request (nil without one): its SessionId, user identity and roles, for role-based or user-based access control.
 
 Provide a custom implementation via [WithAccessController](#func-withaccesscontroller). The default is [DefaultAccessController](#type-defaultaccesscontroller) which allows all operations.
@@ -1958,7 +1960,7 @@ type Historian struct {
 
 Historian is the default in-memory HistoryProvider.
 
-Retention is bounded: each EnableNode call sets a per-node ring buffer (default 1000 samples), each EnableEvents call one of events per notifier (default 1000 events). Storage is not durable across process restarts. Continuation points expire after 30s and are capped at 100 active tokens.
+Retention is bounded: each EnableNode call sets a per-node ring buffer (default 1000 samples), each EnableEvents call one of events per notifier (default 1000 events). Storage is not durable across process restarts. A continuation point stays until it is read on or released (ReleaseContinuation); the server limits those of a session and releases them with it.
 
 #### func NewHistorian
 
@@ -2233,6 +2235,14 @@ type HistoryProvider interface {
 ```
 
 HistoryProvider is the baseline server-facing HistoryRead surface (raw). Optional capabilities are discovered via type assertion on the same value.
+
+### type IssuedTokenOwner
+
+```go
+type IssuedTokenOwner func(tok *ua.IssuedIdentityToken) string
+```
+
+IssuedTokenOwner returns the owner of an issued token that the [IssuedTokenValidator](#type-issuedtokenvalidator) accepted, the ClientUserId of its session (OPC 10000-5 §6.4.3); "" for a token whose owner it does not know. Tokens of one user have the same owner, those of two users never: the server moves sessions and subscriptions between tokens with the same owner.
 
 ### type IssuedTokenValidator
 
@@ -2604,6 +2614,8 @@ type MethodCaller struct {
 	// Identity is the user identity token of the session, without the
 	// password of a UserNameIdentityToken.
 	Identity ua.IdentityToken
+	// userID is the ClientUserId of the session for audit events.
+
 	// Roles are the role NodeIds granted to the session.
 	Roles []*ua.NodeID
 	// AuditEntryID is the AuditEntryId of the request header (Part 4
@@ -2624,6 +2636,7 @@ type MethodCaller struct {
 	// when the request has none, or one with SpanId 0 (an invalid SpanId,
 	// OPC 10000-26 §5.6.2).
 	SpanContext *ua.SpanContextDataType
+
 }
 ```
 
@@ -2707,6 +2720,9 @@ type MonitoredItem struct {
 
 	// reading counts the samples whose value is being read without Mu;
 	// resample says that a sample became due meanwhile.
+
+	// denied is why the item may not be read, StatusOK if it may, at its
+	// last sample or Publish response; see monitored_item_access.go.
 
 	// agg is the state of an item with an AggregateFilter, nil for any
 	// other item; see monitored_item_aggregate.go.
@@ -2800,7 +2816,7 @@ func (s *MonitoredItemService) DrainQueuedNotifications(subID uint32, max uint32
 
 DrainQueuedNotifications removes and returns queued notifications for Reporting-mode items of the subscription, in monitored-item registration order. Same ClientHandle may appear multiple times when QueueSize > 1.
 
-max limits how many notifications are returned in this Publish (0 = unlimited). more is true when Reporting queues still hold samples after this drain.
+max limits how many notifications are returned in this Publish (0 = unlimited). more is true when Reporting queues still hold samples after this drain. The notifications of an item whose access rights are gone are replaced by one that tells so; the AccessController is asked.
 
 #### func (MonitoredItemService) ModifyMonitoredItems
 
@@ -3924,6 +3940,14 @@ func WithDurableSubscriptions(d DurableSubscriptions) Option
 
 WithDurableSubscriptions sets the limits of durable subscriptions, or with Disabled turns SetSubscriptionDurable off. Without it, the server has durable subscriptions with the default limits.
 
+#### func WithIssuedTokenOwner
+
+```go
+func WithIssuedTokenOwner(f IssuedTokenOwner) Option
+```
+
+WithIssuedTokenOwner sets how the server learns the owner of an issued token. It is not needed for JWTs announced as such (WithIssuedTokenPolicy(IssuedTokenTypeJWT, ...)), whose owner is their iss and sub claims. Without it a session with any other issued token moves to another SecureChannel, and its subscriptions to another session, only with the very same token.
+
 #### func WithIssuedTokenPolicy
 
 ```go
@@ -3972,7 +3996,7 @@ WithLocaleIDs sets the LocaleIdArray of the ServerCapabilities (OPC 10000-5 §6.
 func WithMaxBrowseContinuationPoints(n int) Option
 ```
 
-WithMaxBrowseContinuationPoints sets how many Browse continuation points one session may hold. A Browse that would need more answers Bad\_NoContinuationPoints for that node (Part 4 §5.9.2, §7.9). The limit is published as ServerCapabilities.MaxBrowseContinuationPoints (Part 5 §6.3.2).
+WithMaxBrowseContinuationPoints sets how many Browse continuation points one session may hold (Part 4 §7.9). A Browse that needs more frees those of earlier requests of the session, the oldest first; once its response holds that many, the remaining nodes of the request are Bad\_NoContinuationPoints. The limit is published as ServerCapabilities.MaxBrowseContinuationPoints (Part 5 §6.3.2).
 
 The default is 10. Zero or a negative value selects the default.
 
@@ -4024,7 +4048,7 @@ The default is 256. Zero or a negative value selects the default.
 func WithMaxQueryContinuationPoints(n int) Option
 ```
 
-WithMaxQueryContinuationPoints sets how many QueryFirst continuation points one session may hold. A QueryFirst that would need more fails with Bad\_NoContinuationPoints (Part 4 §7.9). The limit is published as ServerCapabilities.MaxQueryContinuationPoints (Part 5 §6.3.2).
+WithMaxQueryContinuationPoints sets how many QueryFirst continuation points one session may hold (Part 4 §7.9). A QueryFirst that needs one more frees the oldest. The limit is published as ServerCapabilities.MaxQueryContinuationPoints (Part 5 §6.3.2).
 
 The default is 5. Zero or a negative value selects the default.
 
@@ -4133,7 +4157,7 @@ func WithParallelSessions(enabled bool) Option
 
 WithParallelSessions sets whether the requests of different sessions are handled in parallel. It is on by default: a slow Method, value function or history provider holds up only the session whose request it serves, and the application code the server calls ([MethodHandler](#type-methodhandler), [ValueFunc](#type-valuefunc), [HistoryProvider](#type-historyprovider), [AccessController](#type-accesscontroller), the validators of user tokens) may be called concurrently for different sessions. The requests of one session are handled one after the other, in the order they arrived.
 
-Some application code is still called while other sessions wait, and must return promptly: a Method of [Server.RegisterSerialMethod](#func-server-registerserialmethod); the AccessController in services other than Read, Call, HistoryRead, HistoryUpdate and CreateMonitoredItems; the value function of a Variable that a client writes or queries, or has a MonitoredItem with a deadband or an AggregateFilter of; the methods of a [NameSpace](#type-namespace) of the application other than reading a Value; the [SessionObserver](#type-sessionobserver).
+Some application code is still called while other sessions wait, and must return promptly: a Method of [Server.RegisterSerialMethod](#func-server-registerserialmethod); the AccessController in services other than Read, Call, HistoryRead, HistoryUpdate, the MonitoredItem services and Publish; the value function of a Variable that a client writes or queries, or has a MonitoredItem with a deadband of; the methods of a [NameSpace](#type-namespace) of the application other than reading a Value; the [SessionObserver](#type-sessionobserver).
 
 WithParallelSessions(false) restores the behaviour of v1.42 and earlier: one goroutine handles the requests of every session in turn.
 
@@ -6455,6 +6479,9 @@ type Subscription struct {
 	ModifyChannel      chan *ua.ModifySubscriptionRequest
 
 	// sentMessages stores the last N notification messages for retransmission via Republish.
+
+	// sentItems has, by sequence number, what of these messages needs access
+	// rights when the message is sent again (monitored_item_access.go).
 
 	// the running flag and shutdown channel are used to signal the background task that it should stop.
 	// multiple places can kill the subscription so make sure you check the running flag using the mutex

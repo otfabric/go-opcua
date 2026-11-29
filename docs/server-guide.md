@@ -64,10 +64,9 @@ users, no Anonymous and no client certificate validation).
 independent; nothing is certified by the OPC Foundation.
 `WithLocaleIDs(locales...)` sets the LocaleIdArray, `["en"]` by default, the
 locale of the texts the server writes. MinSupportedSampleRate is 0 (a sampling
-interval of 0 is exception-based sampling), MaxHistoryContinuationPoints is 0
-(the server refuses no HistoryRead for a count of continuation points; a
-`HistoryProvider` may release those it cannot keep, OPC 10000-4 §7.9), and
-SoftwareCertificates is empty. The continuation point limits are UInt16.
+interval of 0 is exception-based sampling), MaxHistoryContinuationPoints is
+100, what a session may hold, and SoftwareCertificates is empty. The
+continuation point limits are UInt16.
 
 Unsupported services return consistent OPC UA status codes. Any request type
 not registered with the server returns `StatusBadServiceUnsupported`.
@@ -208,10 +207,13 @@ object:
 | AuditCreateSessionEventType | `Session/CreateSession` | every CreateSession |
 | AuditActivateSessionEventType | `Session/ActivateSession` | every ActivateSession |
 | AuditSessionEventType | `Session/CloseSession`, `Session/Timeout`, `Session/Terminated` | a session ended (CloseSession, its timeout, the server shut down), and a CloseSession that failed |
+| AuditCancelEventType | `Session/Cancel` | every Cancel |
+| AuditSessionEventType | `Session/TransferSubscriptions` | every TransferSubscriptions (Part 4 §6.5.10): the SourceNode is the SessionDiagnostics Object of the session that calls, the Message says which subscription was not transferred and why |
 | AuditCertificate…EventType | `Security/Certificate` | an application or user certificate was refused: Expired, Untrusted, Revoked, Mismatch, DataMismatch or Invalid by its status |
 
 They carry Status and StatusCodeId, ClientUserId (`System/OpenSecureChannel`
-and `System/CreateSession` where there is no user yet), ClientAuditEntryId,
+and `System/CreateSession` where there is no user yet, null for an anonymous
+user), ClientAuditEntryId,
 SessionId and SecureChannelId; AuditOpenSecureChannelEventType the client
 certificate, its thumbprint, RequestType, SecurityPolicyUri, SecurityMode,
 RequestedLifetime and, for a certificate error, the CertificateErrorEventId
@@ -222,6 +224,14 @@ an `EventAccessController` allows (RBAC: ReceiveEvents for SecurityAdmin).
 Channels of opc.https and opcua+uajson are not opened or closed and have no
 SecureChannelId. OpenSecureChannel requests the server cannot decrypt or
 verify are not reported.
+
+RegisterServer and RegisterServer2 of a discovery server have no event type
+of their own: their audit entries (Part 4 §6.5.4) are log entries, for a new
+registration, for the end of one and for a request that failed, with the
+Server URI, the Server names, the Discovery URLs and isOnline.
+
+The server does not know what the methods of an application change (Part 4
+§6.5.9): their handlers report with `Server.ReportAuditEvent`.
 
 ### Change audit events
 
@@ -351,7 +361,7 @@ application that changes a default documents its own value.
 | Sessions | 100 | `WithMaxSessions` | MaxSessions |
 | Browse continuation points | 10 per Session | `WithMaxBrowseContinuationPoints` | MaxBrowseContinuationPoints |
 | Query continuation points | 5 per Session | `WithMaxQueryContinuationPoints` | MaxQueryContinuationPoints |
-| History continuation points | not limited by the server | | MaxHistoryContinuationPoints 0 |
+| History continuation points | 100 per Session | | MaxHistoryContinuationPoints |
 | Subscriptions | 1024 in all, 64 per Session | `WithMaxSubscriptions`, `WithMaxSubscriptionsPerSession` | MaxSubscriptions, MaxSubscriptionsPerSession |
 | Publish requests | max(100, MaxSubscriptionsPerSession + 1) queued per Session; the oldest is answered `Bad_TooManyPublishRequests` | follows `WithMaxSubscriptionsPerSession` | |
 | MonitoredItems | 100000 in all, 20000 per Session, 10000 per Subscription | `WithMaxMonitoredItems`, `WithMaxMonitoredItemsPerSession`, `WithMaxMonitoredItemsPerSubscription` | MaxMonitoredItems, MaxMonitoredItemsPerSubscription |
@@ -725,7 +735,7 @@ requests of other sessions go on while a request waits for the application:
 | A Method of `RegisterMethod` | concurrently |
 | A `ValueFunc` that is read or monitored | concurrently |
 | A `HistoryProvider` | concurrently |
-| The `AccessController` of Read, Call, HistoryRead, HistoryUpdate and CreateMonitoredItems | concurrently |
+| The `AccessController` of Read, Call, HistoryRead, HistoryUpdate, the MonitoredItem services and Publish | concurrently; that of MonitoredItems also without parallel sessions |
 | `WithUsernameValidator`, `WithIssuedTokenValidator`, `WithX509UserValidator`, `WithClientCertificateValidator` | concurrently |
 | A `ValueWriter` | concurrently; in order within a session |
 | A Method of `RegisterSerialMethod`, as all Methods of this module are | one at a time; other sessions wait |
@@ -1256,8 +1266,8 @@ sets the Comment of the condition.
 
 An argument of the wrong type is Bad_InvalidArgument with
 inputArgumentResults. The method sets Comment (a null comment keeps it; for
-AddComment it is an error) and ClientUserId (the user name, the certificate subject, `IssuedToken` or
-`Anonymous`). Retain follows the state: an acknowledgeable condition is
+AddComment it is an error) and ClientUserId (the user name, the certificate subject, the owner of an issued
+token or `IssuedToken` when the server does not know it, or `Anonymous`). Retain follows the state: an acknowledgeable condition is
 retained while it is unacknowledged or (if confirmable) unconfirmed, an
 alarm also while it is active; a disabled condition is not retained, reports
 no events and reads `Bad_ConditionDisabled` for its non-identifying

@@ -274,9 +274,9 @@ behaviour you may notice, and the deviations of peers are in
   a request waits for (docs/server-guide.md, Sessions in Parallel). Application
   code it still calls with the lock holds up every session when it is slow: a
   Method of `RegisterSerialMethod`, the AccessController in services other than
-  Read, Call, HistoryRead, HistoryUpdate and CreateMonitoredItems, the value
-  function of a Variable that is written, queried or monitored with a deadband
-  or an AggregateFilter, the methods of an application's `NameSpace` other than
+  Read, Call, HistoryRead, HistoryUpdate, the MonitoredItem services and
+  Publish, the value function of a Variable that is written, queried or
+  monitored with a deadband, the methods of an application's `NameSpace` other than
   reading a Value, and the SessionObserver. The Methods of this module (push
   management, GDS, PubSub, RoleSet, files, alarms, UAFX) are serial Methods:
   a slow store or the generation of a key in one of them holds up every

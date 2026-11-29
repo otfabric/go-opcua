@@ -48,7 +48,7 @@ func TestAlarms_AcknowledgeConfirm(t *testing.T) {
 	ack := s.next(t, "acknowledged", of(cond, func(ev *opcua.ConditionEvent) bool { return is(ev.Acked, true) }))
 	require.NotEqual(t, act.EventID, ack.EventID, "every state change has a new EventId")
 	require.Equal(t, "on it", ack.Comment.Text)
-	require.Equal(t, "Anonymous", ack.ClientUserID)
+	require.Empty(t, ack.ClientUserID, "null for an anonymous user (OPC 10000-5 §6.4.3)")
 	require.True(t, ack.Retain, "active alarms are retained")
 	require.False(t, ack.Time.Before(act.Time))
 
@@ -86,7 +86,7 @@ func TestAlarms_AddComment(t *testing.T) {
 	require.NoError(t, e.c.AddComment(context.Background(), cond.NodeID(), ev.EventID, "checked"))
 	got := s.next(t, "comment", of(cond, func(ev *opcua.ConditionEvent) bool { return ev.Comment != nil && ev.Comment.Text == "checked" }))
 	require.True(t, is(got.Acked, false), "a comment does not acknowledge")
-	require.Equal(t, "Anonymous", got.ClientUserID)
+	require.Empty(t, got.ClientUserID, "null for an anonymous user (OPC 10000-5 §6.4.3)")
 	require.ErrorIs(t, e.c.AddComment(context.Background(), cond.NodeID(), []byte{1}, "x"), ua.StatusBadEventIDUnknown)
 
 	// "If the Comment field is NULL (both locale and text are empty) it shall

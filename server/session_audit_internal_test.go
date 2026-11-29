@@ -114,7 +114,7 @@ func TestAuditUserID(t *testing.T) {
 	require.Equal(t, "CN=audit", auditUserID(&ua.X509IdentityToken{CertificateData: selfSignedCert(t)}))
 	require.Equal(t, "X509", auditUserID(&ua.X509IdentityToken{CertificateData: []byte("x")}))
 	require.Equal(t, "IssuedToken", auditUserID(&ua.IssuedIdentityToken{}))
-	require.Equal(t, "Anonymous", auditUserID(nil))
+	require.Empty(t, auditUserID(nil))
 	require.Empty(t, auditEntryOf(nil))
 	require.Equal(t, "e", auditEntryOf(&ua.RequestHeader{AuditEntryID: "e"}))
 }
@@ -162,13 +162,13 @@ func TestSessionAudit_Paths(t *testing.T) {
 	require.Nil(t, s.auditCertificate(nil, ua.StatusBadCertificateUntrusted, ""))
 	require.Nil(t, s.auditCertificate([]byte{1}, ua.StatusBadUserAccessDenied, ""))
 
-	s.sessionServiceDone(sc, &ua.CreateSessionRequest{RequestHeader: reqHeader(), SessionName: "refused",
+	s.sessionServiceDone(sc, nil, &ua.CreateSessionRequest{RequestHeader: reqHeader(), SessionName: "refused",
 		ClientCertificate: selfSignedCert(t)}, nil, ua.StatusBadCertificateUntrusted)
-	s.sessionServiceDone(sc, &ua.CloseSessionRequest{RequestHeader: reqHeader()}, nil, ua.StatusBadSessionIDInvalid)
-	s.sessionServiceDone(sc, &ua.CloseSessionRequest{RequestHeader: reqHeader()}, &ua.CloseSessionResponse{ResponseHeader: &ua.ResponseHeader{}}, nil)
-	s.sessionServiceDone(sc, &ua.ActivateSessionRequest{RequestHeader: reqHeader(),
+	s.sessionServiceDone(sc, nil, &ua.CloseSessionRequest{RequestHeader: reqHeader()}, nil, ua.StatusBadSessionIDInvalid)
+	s.sessionServiceDone(sc, nil, &ua.CloseSessionRequest{RequestHeader: reqHeader()}, &ua.CloseSessionResponse{ResponseHeader: &ua.ResponseHeader{}}, nil)
+	s.sessionServiceDone(sc, nil, &ua.ActivateSessionRequest{RequestHeader: reqHeader(),
 		UserIdentityToken: ua.NewExtensionObject(&ua.X509IdentityToken{CertificateData: selfSignedCert(t)})}, nil, ua.StatusBadCertificateRevoked)
-	s.sessionServiceDone(sc, &ua.ReadRequest{}, nil, nil)
+	s.sessionServiceDone(sc, nil, &ua.ReadRequest{}, nil, nil)
 
 	got := rec.all()
 	require.Len(t, got, 3)

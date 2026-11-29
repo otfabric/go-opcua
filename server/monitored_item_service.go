@@ -199,7 +199,23 @@ func (item *MonitoredItem) enqueue(n *ua.MonitoredItemNotification) {
 //
 // max limits how many notifications are returned in this Publish (0 = unlimited).
 // more is true when Reporting queues still hold samples after this drain.
+// The notifications of an item whose access rights are gone are replaced by
+// one that tells so; the AccessController is asked.
 func (s *MonitoredItemService) DrainQueuedNotifications(subID uint32, max uint32) (out []*ua.MonitoredItemNotification, more bool) {
+	out, _, more = s.drainReadable(subID, max)
+	return out, more
+}
+
+// drainReadable is DrainQueuedNotifications that also returns the items of
+// the notifications: from[i] is that of out[i].
+func (s *MonitoredItemService) drainReadable(subID uint32, max uint32) (out []*ua.MonitoredItemNotification, from []*MonitoredItem, more bool) {
+	out, from, more = s.drain(subID, max)
+	out, from = s.withoutDenied(out, from)
+	return out, from, more
+}
+
+// drain takes the notifications of drainReadable from the queues.
+func (s *MonitoredItemService) drain(subID uint32, max uint32) (out []*ua.MonitoredItemNotification, from []*MonitoredItem, more bool) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 	items := s.Subs[subID]
@@ -210,7 +226,7 @@ func (s *MonitoredItemService) DrainQueuedNotifications(subID uint32, max uint32
 			if !unlimited && len(out) >= limit {
 				return false
 			}
-			out = append(out, item.queue[0])
+			out, from = append(out, item.queue[0]), append(from, item)
 			item.lastSent = item.queue[0]
 			item.queue = item.queue[1:]
 		}
@@ -221,7 +237,7 @@ func (s *MonitoredItemService) DrainQueuedNotifications(subID uint32, max uint32
 			continue
 		}
 		if !drain(item) {
-			return out, true
+			return out, from, true
 		}
 		// The triggering item reported: the items it triggers that are in
 		// Sampling mode report what they queued (Part 4 §5.13.1.6). One in
@@ -232,11 +248,11 @@ func (s *MonitoredItemService) DrainQueuedNotifications(subID uint32, max uint32
 				continue
 			}
 			if !drain(linked) {
-				return out, true
+				return out, from, true
 			}
 		}
 	}
-	return out, false
+	return out, from, false
 }
 
 // sortedIDs returns the ids of a set in increasing order: the triggered
@@ -402,6 +418,9 @@ type MonitoredItem struct {
 	resample bool
 	last     sampleState
 	hasLast  bool
+	// denied is why the item may not be read, StatusOK if it may, at its
+	// last sample or Publish response; see monitored_item_access.go.
+	denied ua.StatusCode
 	// agg is the state of an item with an AggregateFilter, nil for any
 	// other item; see monitored_item_aggregate.go.
 	agg *aggregateItem
@@ -464,8 +483,12 @@ func (s *MonitoredItemService) checkItemsToCreate(ctx context.Context, sc *uasc.
 			continue
 		}
 		// The diagnostics of other sessions cannot be monitored either; a data
-		// item needs what Read needs.
-		checks[i] = s.SubService.srv.checkMonitorRead(ctx, sc, sess, it.ItemToMonitor)
+		// item needs what Read needs, but is created all the same when the
+		// user may not read the node (monitored_item_access.go).
+		st := s.SubService.srv.checkMonitorRead(ctx, sc, sess, it.ItemToMonitor)
+		if !deniedInPublish(it.ItemToMonitor, st) {
+			checks[i] = st
+		}
 	}
 	return checks
 }
@@ -709,6 +732,22 @@ func (s *MonitoredItemService) ModifyMonitoredItems(ctx context.Context, sc *uas
 
 	var cfgs map[uint32]aggregate.Config
 	outside(ctx, func(context.Context) { cfgs = s.modifyAggregateConfigs(req.ItemsToModify) })
+	resp, samples := s.modifyItems(req, cfgs)
+	outside(ctx, func(context.Context) { s.takeSamples(samples) })
+	return resp, nil
+}
+
+// takeSamples takes the samples that a request has begun.
+func (s *MonitoredItemService) takeSamples(samples []itemSample) {
+	for _, p := range samples {
+		s.takeSampleSafe(p, "sampling a monitored item for a request")
+	}
+}
+
+// modifyItems modifies the items of req, given their aggregate
+// configurations, and begins the samples of those that start to report
+// values or to calculate them.
+func (s *MonitoredItemService) modifyItems(req *ua.ModifyMonitoredItemsRequest, cfgs map[uint32]aggregate.Config) (_ ua.Response, samples []itemSample) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 
@@ -747,6 +786,7 @@ func (s *MonitoredItemService) ModifyMonitoredItems(ctx context.Context, sc *uas
 		// filter is rejected keeps all its current parameters.
 		revisedSampling := float64(mi.samplingInterval) / float64(time.Millisecond)
 		filterResult := ua.NewExtensionObject(nil)
+		sample := false
 		if item.RequestedParameters != nil && !mi.isEvent {
 			pubInterval, _, _ := mi.Sub.timing()
 			pubMS := float64(pubInterval) / float64(time.Millisecond)
@@ -772,7 +812,7 @@ func (s *MonitoredItemService) ModifyMonitoredItems(ctx context.Context, sc *uas
 			revisedSampling = sampling
 			mi.samplingInterval = time.Duration(revisedSampling * float64(time.Millisecond))
 			mi.timestampsToReturn = ts
-			s.setAggregate(mi, agg, time.Now())
+			sample = s.setAggregate(mi, agg)
 			if agg != nil {
 				filterResult = agg.filterResult()
 			}
@@ -815,6 +855,9 @@ func (s *MonitoredItemService) ModifyMonitoredItems(ctx context.Context, sc *uas
 			}
 		}
 		mi.timestampsToReturn = ts
+		if sample {
+			samples = append(samples, s.beginRead(mi, time.Now(), true))
+		}
 
 		results[i] = &ua.MonitoredItemModifyResult{
 			StatusCode:              ua.StatusOK,
@@ -835,7 +878,7 @@ func (s *MonitoredItemService) ModifyMonitoredItems(ctx context.Context, sc *uas
 		},
 		Results:         results,
 		DiagnosticInfos: []*ua.DiagnosticInfo{},
-	}, nil
+	}, samples
 }
 
 // SetMonitoringMode implements the OPC UA SetMonitoringMode service.
@@ -847,6 +890,14 @@ func (s *MonitoredItemService) SetMonitoringMode(ctx context.Context, sc *uasc.S
 	if err != nil {
 		return nil, err
 	}
+	resp, samples := s.setModes(req)
+	outside(ctx, func(context.Context) { s.takeSamples(samples) })
+	return resp, nil
+}
+
+// setModes sets the mode of the items of req and begins the samples of those
+// whose calculation starts again.
+func (s *MonitoredItemService) setModes(req *ua.SetMonitoringModeRequest) (_ ua.Response, samples []itemSample) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 
@@ -889,7 +940,7 @@ func (s *MonitoredItemService) SetMonitoringMode(ctx context.Context, sc *uasc.S
 				// not sampled, from the current value.
 				now := time.Now()
 				item.agg.restart(now)
-				s.sampleItem(item, now, true)
+				samples = append(samples, s.beginRead(item, now, true))
 			}
 			if prev != ua.MonitoringModeReporting && req.MonitoringMode == ua.MonitoringModeReporting {
 				// Wake Publish so already-queued Sampling samples can be delivered.
@@ -915,7 +966,7 @@ func (s *MonitoredItemService) SetMonitoringMode(ctx context.Context, sc *uasc.S
 		},
 		Results:         results,
 		DiagnosticInfos: []*ua.DiagnosticInfo{},
-	}, nil
+	}, samples
 
 }
 

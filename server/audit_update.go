@@ -93,7 +93,7 @@ func (s *Server) changeAuditEvent(typ uint32, source string, sourceNode *ua.Node
 	now := s.now()
 	user := ""
 	if sess != nil {
-		user = auditUserID(sess.identityToken)
+		user = sess.clientUserID()
 	}
 	if sourceNode == nil {
 		sourceNode = ua.NewNumericNodeID(0, id.Server)

@@ -4,10 +4,9 @@ package server
 
 import (
 	"crypto/rand"
-	"encoding/hex"
 	"math"
+	"slices"
 	"sync"
-	"time"
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
@@ -19,17 +18,17 @@ const (
 	defaultMaxQueryContinuationPoints  = 5
 )
 
-// continuationPointTTL is how long an unused continuation point of Browse or
-// Query is kept; a later use gets Bad_ContinuationPointInvalid, as that of any
-// released one (Part 4 §7.9). The time is a limit of this server: Part 4 §7.9
-// names no such expiry.
-const continuationPointTTL = 10 * time.Minute
+// maxHistoryContinuationPoints is the number of HistoryRead continuation
+// points one session may hold, published as
+// ServerCapabilities.MaxHistoryContinuationPoints (Part 5 §6.3.2).
+const maxHistoryContinuationPoints = 100
 
 // WithMaxBrowseContinuationPoints sets how many Browse continuation points
-// one session may hold. A Browse that would need more answers
-// Bad_NoContinuationPoints for that node (Part 4 §5.9.2, §7.9). The limit is
-// published as ServerCapabilities.MaxBrowseContinuationPoints (Part 5
-// §6.3.2).
+// one session may hold (Part 4 §7.9). A Browse that needs more frees those of
+// earlier requests of the session, the oldest first; once its response holds
+// that many, the remaining nodes of the request are
+// Bad_NoContinuationPoints. The limit is published as
+// ServerCapabilities.MaxBrowseContinuationPoints (Part 5 §6.3.2).
 //
 // The default is 10. Zero or a negative value selects the default.
 func WithMaxBrowseContinuationPoints(n int) Option {
@@ -40,8 +39,8 @@ func WithMaxBrowseContinuationPoints(n int) Option {
 }
 
 // WithMaxQueryContinuationPoints sets how many QueryFirst continuation points
-// one session may hold. A QueryFirst that would need more fails with
-// Bad_NoContinuationPoints (Part 4 §7.9). The limit is published as
+// one session may hold (Part 4 §7.9). A QueryFirst that needs one more frees
+// the oldest. The limit is published as
 // ServerCapabilities.MaxQueryContinuationPoints (Part 5 §6.3.2).
 //
 // The default is 5. Zero or a negative value selects the default.
@@ -80,6 +79,7 @@ func (s *Server) bindContinuationPointCapabilities() {
 	}{
 		{id.ServerServerCapabilitiesMaxBrowseContinuationPoints, s.cfg.browseContinuationPointLimit},
 		{id.ServerServerCapabilitiesMaxQueryContinuationPoints, s.cfg.queryContinuationPointLimit},
+		{id.ServerServerCapabilitiesMaxHistoryContinuationPoints, func() int { return maxHistoryContinuationPoints }},
 	} {
 		n := s.ownNode(c.nodeID)
 		if n == nil {
@@ -94,96 +94,135 @@ func (s *Server) bindContinuationPointCapabilities() {
 
 // cpEntry is a stored continuation point.
 type cpEntry[T any] struct {
-	owner   string // the AuthenticationToken of the owning session
-	expires time.Time
-	data    T
+	owner string // the AuthenticationToken of the owning session
+	req   *cpRequest[T]
+	data  T
 }
 
 // cpStore holds the continuation points of a service. Continuation points
-// belong to the session that created them (Part 4 §7.9): another session
-// cannot use them, each session holds at most a limited number of them, and
-// they are released with the session.
+// belong to the session that created them: another session cannot use them.
+// They "remain active until the Client retrieves the remaining results, the
+// Client releases the ContinuationPoint or the Session is closed", and each
+// session holds at most a limited number of them: "A Server shall
+// automatically free ContinuationPoints from prior requests from a Session if
+// they are needed to process a new request from this Session" (Part 4 §7.9).
 type cpStore[T any] struct {
-	mu      sync.Mutex
-	cps     map[string]*cpEntry[T]
-	perSess map[string]int
-	now     func() time.Time
+	mu  sync.Mutex
+	cps map[string]*cpEntry[T]
+	// order has the tokens of a session, the oldest first.
+	order map[string][]string
+	// onFree is told about the points that are freed without being used.
+	onFree func(T)
 }
 
 func newCPStore[T any]() *cpStore[T] {
 	return &cpStore[T]{
-		cps:     make(map[string]*cpEntry[T]),
-		perSess: make(map[string]int),
-		now:     time.Now,
-	}
-}
-
-// expireLocked drops the expired continuation points. Caller holds c.mu.
-func (c *cpStore[T]) expireLocked(now time.Time) {
-	for tok, e := range c.cps {
-		if now.After(e.expires) {
-			c.dropLocked(tok, e)
-		}
+		cps:   make(map[string]*cpEntry[T]),
+		order: make(map[string][]string),
 	}
 }
 
 func (c *cpStore[T]) dropLocked(tok string, e *cpEntry[T]) {
 	delete(c.cps, tok)
-	if c.perSess[e.owner]--; c.perSess[e.owner] <= 0 {
-		delete(c.perSess, e.owner)
+	o := c.order[e.owner]
+	if o = slices.Delete(o, slices.Index(o, tok), slices.Index(o, tok)+1); len(o) == 0 {
+		delete(c.order, e.owner)
+		return
+	}
+	c.order[e.owner] = o
+}
+
+func (c *cpStore[T]) free(points []T) {
+	if c.onFree == nil {
+		return
+	}
+	for _, p := range points {
+		c.onFree(p)
 	}
 }
 
-// store saves data for owner and returns its token, or false when owner
-// already holds limit continuation points.
-func (c *cpStore[T]) store(owner string, limit int, data T) ([]byte, bool) {
-	var buf [16]byte
-	_, _ = rand.Read(buf[:])
-	tok := hex.EncodeToString(buf[:])
-
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	now := c.now()
-	if c.perSess[owner] >= limit {
-		c.expireLocked(now)
-		if c.perSess[owner] >= limit {
-			return nil, false
-		}
-	}
-	c.cps[tok] = &cpEntry[T]{owner: owner, expires: now.Add(continuationPointTTL), data: data}
-	c.perSess[owner]++
-	return []byte(tok), true
+// cpRequest is the use one request of a session makes of a cpStore. It is
+// used by one goroutine.
+type cpRequest[T any] struct {
+	c     *cpStore[T]
+	owner string
+	limit int
+	// used counts the points the request stored, resumed those it took of
+	// operations that go on: the place of each is kept for it, "Servers
+	// shall never return Bad_NoContinuationPoints error when continuing a
+	// previously halted operation" (Part 4 §7.9).
+	used, resumed int
 }
 
-// take removes and returns the continuation point tok of owner. It is false
-// for an unknown or expired token and for the token of another session.
-func (c *cpStore[T]) take(owner string, tok []byte) (T, bool) {
+// begin starts a request of owner, who may hold limit points.
+func (c *cpStore[T]) begin(owner string, limit int) *cpRequest[T] {
+	return &cpRequest[T]{c: c, owner: owner, limit: limit}
+}
+
+// full reports whether the response uses the maximum number of points: "Once
+// that happens the Server shall return a Bad_NoContinuationPoints error for
+// any remaining operations" (Part 4 §7.9), which are those that begin.
+func (q *cpRequest[T]) full() bool { return q.used+q.resumed >= q.limit }
+
+// take removes and returns the point tok of the owner. It is false for an
+// unknown token and for the token of another session. The operation keeps its
+// place until settle.
+func (q *cpRequest[T]) take(tok []byte) (T, bool) {
 	var zero T
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	e, ok := c.cps[string(tok)]
-	if !ok || e.owner != owner {
+	q.c.mu.Lock()
+	defer q.c.mu.Unlock()
+	e, ok := q.c.cps[string(tok)]
+	if !ok || e.owner != q.owner {
 		return zero, false
 	}
-	c.dropLocked(string(tok), e)
-	if c.now().After(e.expires) {
-		return zero, false
-	}
+	q.c.dropLocked(string(tok), e)
+	q.resumed++
 	return e.data, true
 }
 
-// releaseSession drops the continuation points of owner.
-func (c *cpStore[T]) releaseSession(owner string) {
+// settle ends the place of an operation that take resumed: it is over, or
+// stores its next point.
+func (q *cpRequest[T]) settle() { q.resumed-- }
+
+// store saves data for the owner and returns its token. Points of earlier
+// requests of the owner make room for it, the oldest first. The caller has
+// checked full, unless it continues an operation.
+func (q *cpRequest[T]) store(data T) []byte {
+	tok := make([]byte, 16)
+	_, _ = rand.Read(tok)
+
+	var freed []T
+	c := q.c
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.perSess[owner] == 0 {
-		return
-	}
-	for tok, e := range c.cps {
-		if e.owner == owner {
-			c.dropLocked(tok, e)
+	for len(c.order[q.owner])+q.resumed >= q.limit {
+		i := slices.IndexFunc(c.order[q.owner], func(t string) bool { return c.cps[t].req != q })
+		if i < 0 {
+			break
 		}
+		old := c.order[q.owner][i]
+		e := c.cps[old]
+		c.dropLocked(old, e)
+		freed = append(freed, e.data)
 	}
+	q.used++
+	c.cps[string(tok)] = &cpEntry[T]{owner: q.owner, req: q, data: data}
+	c.order[q.owner] = append(c.order[q.owner], string(tok))
+	c.mu.Unlock()
+	c.free(freed)
+	return tok
+}
+
+// releaseSession frees the points of owner.
+func (c *cpStore[T]) releaseSession(owner string) {
+	var freed []T
+	c.mu.Lock()
+	for _, tok := range c.order[owner] {
+		freed = append(freed, c.cps[tok].data)
+		delete(c.cps, tok)
+	}
+	delete(c.order, owner)
+	c.mu.Unlock()
+	c.free(freed)
 }
 
 // len returns the number of stored continuation points.

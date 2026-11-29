@@ -74,9 +74,6 @@ func (s *SessionService) CreateSession(ctx context.Context, sc *uasc.SecureChann
 	sess.channelID.Store(requestChannelID(ctx))
 	if reclaimed != nil {
 		s.srv.cfg.logger.Info("session closed to make room: its secure channel is gone", "session_id", reclaimed.ID, "max_sessions", s.srv.cfg.sessionLimit())
-		if _, cps := s.srv.history(); cps != nil && reclaimed.AuthTokenID != nil {
-			cps.releaseSession(reclaimed.AuthTokenID.String())
-		}
 	}
 
 	// Ensure session timeout is reasonable
@@ -240,6 +237,15 @@ func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureCha
 		return nil, ua.StatusBadIdentityTokenRejected
 	}
 
+	// "If an Anonymous UserIdentityToken is used, then ActivateSession over
+	// a new SecureChannel shall fail if the SecureChannel is using Sign"
+	// (Part 4 §5.7.3.1). The client creates a new Session and transfers its
+	// Subscriptions.
+	if rebind && tokenTypeOf(identity) == ua.UserTokenTypeAnonymous && sc.SecurityMode() == ua.MessageSecurityModeSign {
+		s.srv.cfg.logger.Warn("ActivateSession rejected: an anonymous session does not move to another channel with mode Sign")
+		return nil, ua.StatusBadIdentityTokenRejected
+	}
+
 	// Validate username/password credentials if the client presented a
 	// UserNameIdentityToken. Without a validator nobody can check them, so
 	// they are rejected.
@@ -317,9 +323,16 @@ func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureCha
 	// that contains the same ClientUserId as the token currently associated
 	// with the Session" (Part 4 §5.7.3.1) when the session moves to another
 	// channel.
-	if rebind && !sameIdentity(sess.identityToken, identity) {
+	issued := s.srv.issuedUserOf(ctx, identity)
+	current, currentIssued := sess.identity()
+	if rebind && !sameIdentity(current, identity, currentIssued, issued) {
 		s.srv.cfg.logger.Warn("ActivateSession rejected: new channel with another user identity")
 		return nil, ua.StatusBadIdentityChangeNotSupported
+	}
+
+	hdr := responseHeader(req.RequestHeader.RequestHandle, ua.StatusOK)
+	if st := s.issueEphemeralKey(sc, sess, req.RequestHeader, hdr, false); st != ua.StatusOK {
+		return nil, st
 	}
 
 	sess.serverNonce = nonce
@@ -328,22 +341,25 @@ func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureCha
 	// clear text; the session keeps it without (Session.Identity). The
 	// managed RoleSet adds the roles whose rules the session complies with
 	// (roleset.go).
-	s.srv.grantRoles(sc, sess, identity)
+	grant := s.srv.rolesFor(sc, sess, identity)
 	if uname, ok := identity.(*ua.UserNameIdentityToken); ok {
 		identity = withoutSecrets(uname)
 	}
-	sess.identityToken = identity
-
-	hdr := responseHeader(req.RequestHeader.RequestHandle, ua.StatusOK)
-	if st := s.issueEphemeralKey(sc, sess, req.RequestHeader, hdr, false); st != ua.StatusOK {
-		return nil, st
-	}
+	sess.setIdentity(identity, issued)
+	grant()
 
 	if sc != nil {
 		sess.channel.Store(sc)
 	}
 	reactivated := sess.activated.Swap(true)
 	s.srv.observeSessionActivated(sc, sess, reactivated)
+	if reactivated {
+		// "A Server shall re-evaluate the permissions of all MonitoredItems
+		// in Subscriptions assigned to the Session after a user identity
+		// change" (Part 4 §5.7.3.1); the roles and the channel of the
+		// session may have changed too.
+		s.srv.outsideAccess(ctx, func(context.Context) { s.srv.reevaluateItems(ofSession(sess)) })
+	}
 
 	response := &ua.ActivateSessionResponse{
 		ResponseHeader: hdr,
@@ -578,10 +594,6 @@ func (s *SessionService) CloseSession(ctx context.Context, sc *uasc.SecureChanne
 	if sess := s.srv.sb.peek(authToken); sess != nil && !sess.boundTo(sc) {
 		return nil, ua.StatusBadSecureChannelIDInvalid
 	}
-	if _, cps := s.srv.history(); cps != nil && authToken != nil {
-		cps.releaseSession(authToken.String())
-	}
-
 	// The Publish requests queued for the session will not be answered by
 	// a subscription any more: answer them now (Part 4 §5.7.4).
 	if ss := s.srv.SubscriptionService; ss != nil && authToken != nil {
@@ -931,9 +943,10 @@ func sameChannelSecurity(a, b *uasc.SecureChannel) bool {
 		bytes.Equal(a.RemoteCertificate(), b.RemoteCertificate())
 }
 
-// sameIdentity reports whether the user identity tokens a and b name the same
-// user: same token type and the same user name, certificate or issued token.
-func sameIdentity(a, b ua.IdentityToken) bool {
+// sameIdentity reports whether the user identity tokens a and b, of the
+// issued users ia and ib, name the same user: same token type and the same
+// user name, certificate or owner of the issued token.
+func sameIdentity(a, b ua.IdentityToken, ia, ib issuedUser) bool {
 	if tokenTypeOf(a) != tokenTypeOf(b) {
 		return false
 	}
@@ -944,6 +957,8 @@ func sameIdentity(a, b ua.IdentityToken) bool {
 	case *ua.X509IdentityToken:
 		bt, _ := b.(*ua.X509IdentityToken)
 		return bt != nil && bytes.Equal(at.CertificateData, bt.CertificateData)
+	case *ua.IssuedIdentityToken:
+		return ia.same(ib)
 	}
 	return true
 }

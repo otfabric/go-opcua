@@ -4,9 +4,12 @@ package server
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
@@ -24,7 +27,15 @@ type ViewService struct {
 	srv *Server
 	// cps holds the Browse continuation points: the references of a node
 	// that did not fit RequestedMaxReferencesPerNode.
-	cps *cpStore[[]*ua.ReferenceDescription]
+	cps *cpStore[browseContinuation]
+}
+
+// browseContinuation is a Browse operation that goes on: the references left
+// and the RequestedMaxReferencesPerNode of the Browse, which holds for every
+// BrowseNext too (Part 4 §5.9.3.1).
+type browseContinuation struct {
+	refs []*ua.ReferenceDescription
+	max  uint32
 }
 
 // Browse implements the OPC UA Browse service.
@@ -54,7 +65,13 @@ func (s *ViewService) Browse(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 	maxRefs := req.RequestedMaxReferencesPerNode
 
 	sess := s.srv.sb.Session(req.RequestHeader.AuthenticationToken)
+	defer s.srv.releaseOfEnded(sess)
+	cps := s.store().begin(sessionKey(sess), s.srv.cfg.browseContinuationPointLimit())
 	for i := range req.NodesToBrowse {
+		if cps.full() {
+			resp.Results[i] = &ua.BrowseResult{StatusCode: ua.StatusBadNoContinuationPoints}
+			continue
+		}
 		br := req.NodesToBrowse[i]
 		s.srv.cfg.logger.Debug("browse", "node_id", br.NodeID)
 
@@ -81,17 +98,8 @@ func (s *ViewService) Browse(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 		result := ns.Browse(br)
 		s.srv.diag.filterBrowse(sess, br.NodeID, result)
 
-		// Apply continuation point logic when maxRefs > 0 and there are more refs.
-		if maxRefs > 0 && uint32(len(result.References)) > maxRefs {
-			cp, ok := s.storeContinuation(sess, result.References[maxRefs:])
-			if !ok {
-				// Part 4 §5.9.2: all continuation points of the session
-				// are in use.
-				resp.Results[i] = &ua.BrowseResult{StatusCode: ua.StatusBadNoContinuationPoints}
-				continue
-			}
-			result.ContinuationPoint = cp
-			result.References = result.References[:maxRefs]
+		if maxRefs > 0 {
+			result.ContinuationPoint, result.References = s.page(cps, result.References, maxRefs)
 		}
 		resp.Results[i] = result
 	}
@@ -99,20 +107,20 @@ func (s *ViewService) Browse(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 	return resp, nil
 }
 
-// storeContinuation saves remaining references for sess and returns a
-// continuation point token, or false when sess holds all the continuation
-// points it may (Part 4 §7.9).
-func (s *ViewService) storeContinuation(sess *session, refs []*ua.ReferenceDescription) ([]byte, bool) {
-	stored := make([]*ua.ReferenceDescription, len(refs))
-	copy(stored, refs)
-	return s.store().store(sessionKey(sess), s.srv.cfg.browseContinuationPointLimit(), stored)
+// page returns the first max references of refs and the continuation point
+// of the others, nil when there are none.
+func (s *ViewService) page(cps *cpRequest[browseContinuation], refs []*ua.ReferenceDescription, max uint32) ([]byte, []*ua.ReferenceDescription) {
+	if uint32(len(refs)) <= max {
+		return nil, refs
+	}
+	return cps.store(browseContinuation{refs: slices.Clone(refs[max:]), max: max}), refs[:max]
 }
 
 // store returns the continuation point store, creating it for a ViewService
 // that was built without one.
-func (s *ViewService) store() *cpStore[[]*ua.ReferenceDescription] {
+func (s *ViewService) store() *cpStore[browseContinuation] {
 	if s.cps == nil {
-		s.cps = newCPStore[[]*ua.ReferenceDescription]()
+		s.cps = newCPStore[browseContinuation]()
 	}
 	return s.cps
 }
@@ -133,17 +141,21 @@ func (s *ViewService) BrowseNext(ctx context.Context, sc *uasc.SecureChannel, r 
 
 	// A continuation point belongs to the session that created it (Part 4
 	// §7.9): for any other session it is Bad_ContinuationPointInvalid.
-	owner := sessionKey(s.srv.sb.Session(req.RequestHeader.AuthenticationToken))
-	cps := s.store()
+	sess := s.srv.sb.Session(req.RequestHeader.AuthenticationToken)
+	defer s.srv.releaseOfEnded(sess)
+	cps := s.store().begin(sessionKey(sess), s.srv.cfg.browseContinuationPointLimit())
 	for _, cpBytes := range req.ContinuationPoints {
-		refs, ok := cps.take(owner, cpBytes)
+		cont, ok := cps.take(cpBytes)
+		if ok {
+			cps.settle()
+		}
 		switch {
 		case req.ReleaseContinuationPoints:
 		case !ok:
 			results = append(results, &ua.BrowseResult{StatusCode: ua.StatusBadContinuationPointInvalid})
 		default:
-			// Return all remaining references (no further pagination for simplicity).
-			results = append(results, &ua.BrowseResult{StatusCode: ua.StatusGood, References: refs})
+			cp, refs := s.page(cps, cont.refs, cont.max)
+			results = append(results, &ua.BrowseResult{StatusCode: ua.StatusGood, ContinuationPoint: cp, References: refs})
 		}
 	}
 
@@ -338,29 +350,43 @@ func (s *ViewService) RegisterNodes(ctx context.Context, sc *uasc.SecureChannel,
 		return nil, err
 	}
 
-	// Per OPC-UA spec, RegisterNodes is a performance hint. The server may
-	// create optimised handles but is not required to. Our implementation
-	// validates that the requested nodes exist and returns the same NodeIDs.
-	registered := make([]*ua.NodeID, len(req.NodesToRegister))
-	for i, nid := range req.NodesToRegister {
-		if nid == nil {
-			continue
+	// "RegisterNodes does not validate the NodeIds from the request. Servers
+	// will simply copy unknown NodeIds in the response. Structural NodeId
+	// errors (size violations, invalid id types) will cause the complete
+	// Service to fail" (Part 4 §5.9.5.1). An invalid id type does not decode.
+	// There is no optimised handle, so the response has the NodeIds of the
+	// request (§5.9.5.2).
+	for _, nid := range req.NodesToRegister {
+		if nodeIDTooLong(nid) {
+			return nil, ua.StatusBadNodeIDInvalid
 		}
-		ns, nsErr := s.srv.Namespace(int(nid.Namespace()))
-		if nsErr != nil {
-			continue
-		}
-		n := ns.Node(nid)
-		if n == nil {
-			continue
-		}
-		registered[i] = nid
 	}
 
 	return &ua.RegisterNodesResponse{
 		ResponseHeader:    responseHeader(req.RequestHeader.RequestHandle, ua.StatusOK),
-		RegisteredNodeIDs: registered,
+		RegisteredNodeIDs: req.NodesToRegister,
 	}, nil
+}
+
+// maxNodeIDLength is the longest identifier of a String NodeId in characters
+// and of an Opaque one in bytes (Part 3 §8.2.4).
+const maxNodeIDLength = 4096
+
+// nodeIDTooLong reports whether the identifier of n is longer than Part 3
+// §8.2.4 allows.
+func nodeIDTooLong(n *ua.NodeID) bool {
+	if n == nil {
+		return false
+	}
+	switch n.Type() {
+	case ua.NodeIDTypeString:
+		return utf8.RuneCountInString(n.StringID()) > maxNodeIDLength
+	case ua.NodeIDTypeByteString:
+		id := n.StringID() // the bytes in base64
+		return base64.StdEncoding.DecodedLen(len(id))-strings.Count(id, "=") > maxNodeIDLength
+	default:
+		return false
+	}
 }
 
 // UnregisterNodes implements the OPC UA UnregisterNodes service.

@@ -165,7 +165,7 @@ func TestViewService_BrowseDirection(t *testing.T) {
 
 func TestViewService_UnsupportedMethods(t *testing.T) {
 	srv := newTestServer()
-	svc := &ViewService{srv: srv, cps: newCPStore[[]*ua.ReferenceDescription]()}
+	svc := &ViewService{srv: srv, cps: newCPStore[browseContinuation]()}
 
 	t.Run("BrowseNext empty", func(t *testing.T) {
 		resp, err := svc.BrowseNext(context.Background(), nil, &ua.BrowseNextRequest{RequestHeader: reqHeader()}, 1)
@@ -199,7 +199,7 @@ func TestViewService_UnsupportedMethods(t *testing.T) {
 func TestViewService_BrowseNext(t *testing.T) {
 	srv := newTestServer()
 	ns, obj := addTestNamespace(srv)
-	svc := &ViewService{srv: srv, cps: newCPStore[[]*ua.ReferenceDescription]()}
+	svc := &ViewService{srv: srv, cps: newCPStore[browseContinuation]()}
 
 	// Add enough children to produce a continuation point.
 	for i := 0; i < 5; i++ {
@@ -304,7 +304,7 @@ func TestViewService_BrowseNext(t *testing.T) {
 func TestViewService_TranslateBrowsePathsToNodeIDs(t *testing.T) {
 	srv := newTestServer()
 	ns, obj := addTestNamespace(srv)
-	svc := &ViewService{srv: srv, cps: newCPStore[[]*ua.ReferenceDescription]()}
+	svc := &ViewService{srv: srv, cps: newCPStore[browseContinuation]()}
 
 	// Create a child node with a known browse name.
 	child := ns.AddNewVariableStringNode("target_node", int32(100))
@@ -407,7 +407,7 @@ func TestViewService_RegisterNodes(t *testing.T) {
 		assert.Equal(t, nodeIDs[1].String(), regResp.RegisteredNodeIDs[1].String())
 	})
 
-	t.Run("register nonexistent node returns nil entry", func(t *testing.T) {
+	t.Run("register nonexistent node returns its NodeID", func(t *testing.T) {
 		req := &ua.RegisterNodesRequest{
 			RequestHeader: reqHeader(),
 			NodesToRegister: []*ua.NodeID{
@@ -419,7 +419,7 @@ func TestViewService_RegisterNodes(t *testing.T) {
 
 		regResp := resp.(*ua.RegisterNodesResponse)
 		require.Len(t, regResp.RegisteredNodeIDs, 1)
-		assert.Nil(t, regResp.RegisteredNodeIDs[0])
+		assert.Equal(t, req.NodesToRegister[0], regResp.RegisteredNodeIDs[0])
 	})
 
 	t.Run("register empty list", func(t *testing.T) {

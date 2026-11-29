@@ -3,6 +3,8 @@
 package server
 
 import (
+	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -11,23 +13,26 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestHistoryCPRegistry_NilAndEmpty(t *testing.T) {
-	var nilReg *historyCPRegistry
-	assert.Equal(t, []byte("x"), nilReg.bind("s", []byte("x")))
-	inner, st := nilReg.resolve("s", []byte("outer"))
-	assert.Equal(t, ua.StatusOK, st)
-	assert.Equal(t, []byte("outer"), inner)
-	assert.Equal(t, ua.StatusOK, nilReg.release("s", []byte("outer")))
-	nilReg.releaseSession("s")
+// bind and resolve are requests of their own.
+func (r *historyCPRegistry) bind(sessionAuth string, providerCP []byte) []byte {
+	return r.begin(sessionAuth).bind(providerCP)
+}
 
+func (r *historyCPRegistry) resolve(sessionAuth string, outer []byte) ([]byte, ua.StatusCode) {
+	return r.begin(sessionAuth).resume(outer)
+}
+
+func TestHistoryCPRegistry_Empty(t *testing.T) {
 	reg := newHistoryCPRegistry(nil)
-	assert.Nil(t, reg.bind("s", nil))
-	assert.Len(t, reg.bind("s", []byte{}), 0)
-	inner, st = reg.resolve("s", nil)
+	assert.Empty(t, reg.bind("s", nil))
+	assert.Empty(t, reg.bind("s", []byte{}))
+	inner, st := reg.resolve("s", nil)
 	assert.Equal(t, ua.StatusOK, st)
 	assert.Nil(t, inner)
 	assert.Equal(t, ua.StatusOK, reg.release("s", nil))
 	reg.releaseSession("")
+	outer := reg.bind("s", []byte("x"))
+	assert.Equal(t, ua.StatusOK, reg.release("s", outer), "without a provider to tell")
 }
 
 func TestHistoryCPRegistry_ResolveUnknownAndOneShot(t *testing.T) {
@@ -70,48 +75,137 @@ func TestHistoryCPRegistry_BindCopiesProvider(t *testing.T) {
 	assert.Equal(t, []byte("abcd"), inner)
 }
 
-func TestHistoryCPRegistry_EvictTTL(t *testing.T) {
-	var released int
-	reg := newHistoryCPRegistry(func([]byte) { released++ })
-	outer := reg.bind("s", []byte("old"))
-
-	reg.mu.Lock()
-	for _, b := range reg.items {
-		b.created = time.Now().Add(-historyContinuationTTL - time.Second)
+// TestHistoryCPRegistry_Limit: a session holds at most
+// maxHistoryContinuationPoints, and points of other sessions are not freed for
+// its own (Part 4 §7.9).
+func TestHistoryCPRegistry_Limit(t *testing.T) {
+	var released [][]byte
+	reg := newHistoryCPRegistry(func(cp []byte) { released = append(released, cp) })
+	other := reg.bind("other", []byte("other"))
+	var outer [][]byte
+	for i := range maxHistoryContinuationPoints {
+		outer = append(outer, reg.bind("s", []byte{byte(i)}))
 	}
-	reg.mu.Unlock()
-
-	_, st := reg.resolve("s", outer)
-	assert.Equal(t, ua.StatusBadContinuationPointInvalid, st)
-	assert.Equal(t, 1, released)
+	require.Empty(t, released)
+	reg.bind("s", []byte("new"))
+	require.Equal(t, [][]byte{{0}}, released, "the oldest of the session")
+	_, st := reg.resolve("s", outer[0])
+	require.Equal(t, ua.StatusBadContinuationPointInvalid, st)
+	_, st = reg.resolve("s", outer[1])
+	require.Equal(t, ua.StatusOK, st)
+	_, st = reg.resolve("other", other)
+	require.Equal(t, ua.StatusOK, st)
+	reg.releaseSession("s")
+	require.Len(t, released, maxHistoryContinuationPoints)
+	require.Equal(t, 0, reg.cps.len())
 }
 
-func TestHistoryCPRegistry_EvictCapacity(t *testing.T) {
-	var released int
-	reg := newHistoryCPRegistry(func([]byte) { released++ })
+// cpProvider is a HistoryProvider whose reads all go on. It answers those of
+// the node bad with a Bad status.
+type cpProvider struct {
+	held, read map[string]bool
+	n          int
+	bad        *ua.NodeID
+}
 
-	for i := 0; i < maxHistoryContinuationPoints; i++ {
-		reg.bind("s", []byte{byte(i)})
+func (p *cpProvider) ReadRaw(nodeID *ua.NodeID, _, _ time.Time, _ uint32, _ bool, cp []byte) (*ua.HistoryReadResult, error) {
+	if len(cp) > 0 {
+		p.read[string(cp)] = true
 	}
-	// Distinct ages within TTL so only the capacity branch of evictLocked runs.
-	reg.mu.Lock()
-	i := 0
-	for _, b := range reg.items {
-		b.created = time.Now().Add(-time.Duration(i) * time.Millisecond)
-		i++
+	if nodeID.StringID() == "nothing" {
+		return nil, nil
 	}
-	reg.mu.Unlock()
+	if nodeID.Equal(p.bad) {
+		return &ua.HistoryReadResult{StatusCode: ua.StatusBadNoData}, nil
+	}
+	delete(p.held, string(cp))
+	p.n++
+	next := fmt.Sprint("cp", p.n)
+	p.held[next] = true
+	return &ua.HistoryReadResult{StatusCode: ua.StatusOK, ContinuationPoint: []byte(next), HistoryData: ua.NewExtensionObject(&ua.HistoryData{})}, nil
+}
 
-	// bind inserts after evictLocked, so the first overflow reaches max+1;
-	// the next bind (or resolve) runs capacity eviction.
-	reg.bind("s", []byte{0xff})
-	assert.Equal(t, 0, released)
-	reg.bind("s", []byte{0xfe})
-	assert.GreaterOrEqual(t, released, 1)
+func (p *cpProvider) ReleaseContinuation(cp []byte) { delete(p.held, string(cp)) }
 
-	_, _ = reg.resolve("s", []byte("missing")) // triggers another evictLocked
-	reg.mu.Lock()
-	n := len(reg.items)
-	reg.mu.Unlock()
-	assert.LessOrEqual(t, n, maxHistoryContinuationPoints)
+func (p *cpProvider) ReadAtTime(*ua.NodeID, []time.Time, bool) (*ua.HistoryReadResult, error) {
+	return &ua.HistoryReadResult{StatusCode: ua.StatusOK, HistoryData: ua.NewExtensionObject(&ua.HistoryData{})}, nil
+}
+
+// TestHistoryRead_ContinuationPoints: the points of a HistoryRead by Part 4
+// §7.9. Operations that go on always may, operations that begin free the
+// points of earlier requests, and no more than the maximum is used by one
+// response. The provider holds no point the server does not.
+func TestHistoryRead_ContinuationPoints(t *testing.T) {
+	srv := newTestServer()
+	ns, _ := addTestNamespace(srv)
+	good, bad := ua.NewStringNodeID(ns.ID(), "good"), ua.NewStringNodeID(ns.ID(), "bad")
+	p := &cpProvider{held: map[string]bool{}, read: map[string]bool{}, bad: bad}
+	srv.SetHistorian(p)
+	svc := &AttributeService{srv: srv}
+	sess, hdr := activatedSession(t, srv)
+
+	read := func(details any, nodes ...*ua.HistoryReadValueID) (cps [][]byte, st []ua.StatusCode) {
+		t.Helper()
+		resp, err := svc.HistoryRead(context.Background(), nil, &ua.HistoryReadRequest{RequestHeader: hdr,
+			HistoryReadDetails: ua.NewExtensionObject(details), NodesToRead: nodes}, 1)
+		require.NoError(t, err)
+		for _, r := range resp.(*ua.HistoryReadResponse).Results {
+			cps, st = append(cps, r.ContinuationPoint), append(st, r.StatusCode)
+		}
+		require.Len(t, p.held, srv.historyCPs.cps.len())
+		return cps, st
+	}
+	raw := &ua.ReadRawModifiedDetails{StartTime: time.Now().Add(-time.Hour), EndTime: time.Now(), NumValuesPerNode: 1}
+	begin := &ua.HistoryReadValueID{NodeID: good}
+	again := func(cp []byte) *ua.HistoryReadValueID {
+		return &ua.HistoryReadValueID{NodeID: good, ContinuationPoint: cp}
+	}
+
+	// A provider without an answer.
+	_, st := read(raw, &ua.HistoryReadValueID{NodeID: ua.NewStringNodeID(ns.ID(), "nothing")})
+	require.Equal(t, []ua.StatusCode{ua.StatusBadHistoryOperationUnsupported}, st)
+
+	// More operations than points: the rest is Bad_NoContinuationPoints.
+	many := make([]*ua.HistoryReadValueID, maxHistoryContinuationPoints+2)
+	for i := range many {
+		many[i] = begin
+	}
+	cps, st := read(raw, many...)
+	require.Equal(t, ua.StatusOK, st[maxHistoryContinuationPoints-1])
+	require.Equal(t, ua.StatusBadNoContinuationPoints, st[maxHistoryContinuationPoints])
+	require.Equal(t, ua.StatusBadNoContinuationPoints, st[maxHistoryContinuationPoints+1])
+	cps = cps[:maxHistoryContinuationPoints]
+
+	// All of them go on at once, behind one that begins.
+	all := []*ua.HistoryReadValueID{begin}
+	for _, cp := range cps {
+		all = append(all, again(cp))
+	}
+	next, st := read(raw, all...)
+	require.Equal(t, ua.StatusBadNoContinuationPoints, st[0])
+	for i := range cps {
+		require.Equal(t, ua.StatusOK, st[i+1])
+	}
+	cps = next[1:]
+
+	// A request that begins one frees the oldest, also ahead of one that goes
+	// on.
+	next, st = read(raw, begin, again(cps[0]), again(cps[0]), again([]byte("unknown")))
+	require.Equal(t, []ua.StatusCode{ua.StatusOK, ua.StatusOK, ua.StatusBadContinuationPointInvalid, ua.StatusBadContinuationPointInvalid}, st)
+	_, st = read(raw, again(cps[1]))
+	require.Equal(t, ua.StatusBadContinuationPointInvalid, st[0])
+
+	// A point whose operation fails, or is of another kind, is freed.
+	_, st = read(raw, &ua.HistoryReadValueID{NodeID: bad, ContinuationPoint: next[0]})
+	require.Equal(t, ua.StatusBadNoData, st[0])
+	_, st = read(&ua.ReadAtTimeDetails{}, again(next[1]))
+	require.Equal(t, ua.StatusOK, st[0])
+	_, st = read(raw, again(next[1]))
+	require.Equal(t, ua.StatusBadContinuationPointInvalid, st[0])
+	srv.cfg.accessController = denyController{read: good}
+	_, st = read(raw, again(cps[2]))
+	require.Equal(t, ua.StatusBadUserAccessDenied, st[0])
+
+	srv.sessionRemoved(sess, SessionTimedOut)
+	require.Empty(t, p.held)
 }

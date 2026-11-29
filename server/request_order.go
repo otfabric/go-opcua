@@ -46,9 +46,9 @@ import (
 // Some application code is still called while other sessions wait, and must
 // return promptly: a Method of [Server.RegisterSerialMethod]; the
 // AccessController in services other than Read, Call, HistoryRead,
-// HistoryUpdate and CreateMonitoredItems; the value function of a Variable
-// that a client writes or queries, or has a MonitoredItem with a deadband or
-// an AggregateFilter of; the methods of a [NameSpace] of the application
+// HistoryUpdate, the MonitoredItem services and Publish; the value function of a Variable
+// that a client writes or queries, or has a MonitoredItem with a deadband of;
+// the methods of a [NameSpace] of the application
 // other than reading a Value; the [SessionObserver].
 //
 // WithParallelSessions(false) restores the behaviour of v1.42 and earlier:

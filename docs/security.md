@@ -735,6 +735,8 @@ s, err := server.New(
 
 The client presents a token from an Authorization Service (`opcua.AuthIssuedToken`); the server accepts it only through `server.WithIssuedTokenValidator`. The IssuedToken UserTokenPolicy tells clients which kind of token the server takes: its IssuedTokenType is a URI, `server.IssuedTokenTypeJWT` for JSON Web Tokens (Part 6 §6.5.2.2), and its IssuerEndpointUrl depends on the Authorization Service, for a JWT a JSON object with the fields of Part 6 §6.5.2.2 (Part 4 §7.41). Set both with `server.WithIssuedTokenPolicy`; without it both are empty.
 
+The ClientUserId of an issued token is "a string that represents the owner of the token" (Part 5 §6.4.3). For a JWT, announced with `IssuedTokenTypeJWT`, the server takes the `iss` claim concatenated with the `sub` claim, or `sub` without an `iss`; `server.WithIssuedTokenOwner` gives the owner of any other token, or another owner of a JWT. The audit events and the session diagnostics report it as the ClientUserId. A session moves to another SecureChannel (Part 4 §5.7.3.1), and its subscriptions to another session (§5.14.7.1), with another token of the same owner, such as a refreshed JWT. A token whose owner the server does not know is of the same user as the very same token only.
+
 ```go
 s, err := server.New(
     server.EnableAuthMode(ua.UserTokenTypeIssuedToken),
@@ -909,6 +911,13 @@ s, err := server.New(
 `server.Session` is the session of the request, nil without one: `ID()`, `Identity()` (the user identity token as the client sent it), `Roles()` (from the `RoleMapper` and, with `WithRoleManagement`, the managed RoleSet) and `ClientCertificate()`. It does not expose the AuthenticationToken or the nonces.
 
 The `DefaultAccessController` allows all operations. Override it to enforce your security model.
+
+Data monitored items have the rights of the session and channel their subscription has at the time, not those it had when they were created (Part 4 §5.13.2.1, §5.7.3.1):
+
+- An item that the user may not read (`Bad_UserAccessDenied`, `Bad_NotReadable`) is created all the same and reports that status; any other status is the result of CreateMonitoredItems (`Bad_NodeIdUnknown`, `Bad_SecurityModeInsufficient` of AccessRestrictions).
+- `CheckRead`, the AccessRestrictions and the AccessLevel are checked before a value is sampled, again when it goes into a Publish response, and when a message is sent again (Republish, which answers `Bad_MessageNotAvailable` when the session may not read a value of the message). A value queued or sent under another user, role or channel is not delivered to one that may not read it. Audit events are checked the same way (`EventAccessController`).
+- An ActivateSession of an active session (another user, other roles, another channel), TransferSubscriptions, a change of the managed RoleSet, `Server.SetNamespaceDefaults` and `Node.SetAttribute` of AccessLevel, UserAccessLevel or AccessRestrictions re-evaluate the items: one that lost its rights reports the status once, one that got them starts to report values. A change that only an own `AccessController` knows of is reported with the next sample or Publish response of the item, or at once after `Server.ChangeNotification` for the node.
+- `CheckRead` is therefore called often, concurrently and outside of requests: it has to return promptly, and must not wait for a lock held around a call of `ChangeNotification` or `SetAttribute`.
 
 Reading the UserRolePermissions Attribute of a node (with Read or a monitored item) returns the entries of its RolePermissions for the roles of the session only (Part 3 §5.2.10); a request without a session, or a session the `RoleMapper` gave no role, has the Anonymous role, as for the `RBACAccessController`. RolePermissions lists every role.
 
@@ -1370,7 +1379,11 @@ ActivateSession has to come over the channel of CreateSession. A client that
 lost its channel moves the session to a new one with ActivateSession, which
 the server accepts when the new channel has the same security policy and mode,
 was opened with the same client certificate, and the user identity is the same
-user (`Bad_IdentityChangeNotSupported` otherwise; Part 4 §5.7.3.1). opc.https
+user (`Bad_IdentityChangeNotSupported` otherwise; Part 4 §5.7.3.1). An
+anonymous session of a channel with mode Sign does not move: ActivateSession
+over a new one fails with `Bad_IdentityTokenRejected` (Part 4 §5.7.3.1). The
+client then creates a new session and takes its subscriptions over with
+TransferSubscriptions, as go-opcua's client does on its own. opc.https
 and opcua+uajson have one virtual channel per security policy, so there the
 session is tied to the policy, and TLS protects the AuthenticationToken.
 
@@ -1402,12 +1415,12 @@ Size the limits to the clients you expect: an engineering tool and a few HMIs ne
 | `WithMaxMonitoredItems(n)` | 100000 (server) | CreateMonitoredItems: `Bad_TooManyMonitoredItems` per item beyond the limit |
 | `WithMaxMonitoredItemsPerSubscription(n)` | 10000 | as above |
 | `WithMaxMonitoredItemsPerSession(n)` | 20000 | as above |
-| `WithMaxBrowseContinuationPoints(n)` | 10 per session | Browse: `Bad_NoContinuationPoints` for the node |
-| `WithMaxQueryContinuationPoints(n)` | 5 per session | QueryFirst: `Bad_NoContinuationPoints` |
+| `WithMaxBrowseContinuationPoints(n)` | 10 per session | Browse, BrowseNext: see below |
+| `WithMaxQueryContinuationPoints(n)` | 5 per session | QueryFirst: see below |
 
-The values in force are published in ServerCapabilities (`OperationLimits`, `MaxMonitoredItems`, `MaxMonitoredItemsPerSubscription`, `MaxBrowseContinuationPoints`, `MaxQueryContinuationPoints`, the last two as UInt16 up to 65535).
+The values in force are published in ServerCapabilities (`OperationLimits`, `MaxMonitoredItems`, `MaxMonitoredItemsPerSubscription`, `MaxBrowseContinuationPoints`, `MaxQueryContinuationPoints`, `MaxHistoryContinuationPoints`, the last three as UInt16 up to 65535).
 
-- Browse and Query continuation points belong to the session that created them: another session gets `Bad_ContinuationPointInvalid`. They are released when the session is closed or times out, and an unused one expires after 10 minutes.
+- Continuation points (Browse, QueryFirst, HistoryRead) belong to the session that created them: another session gets `Bad_ContinuationPointInvalid`. They stay until the client reads on or releases them or the session ends (Part 4 §7.9); there is no expiry. A session that holds the maximum (10 of Browse, 5 of QueryFirst, 100 of HistoryRead) and needs another loses its oldest of earlier requests. One request gets no more than the maximum: the remaining nodes of a Browse or HistoryRead are `Bad_NoContinuationPoints`, which an operation that is continued (BrowseNext, QueryNext) never is.
 - The event queue of an event monitored item holds its revised QueueSize (default 1000 for QueueSize 0, at most 10000). On overflow an `EventQueueOverflowEventType` event marks the loss (Part 4 §5.13.1.5): with DiscardOldest the oldest event is dropped and the overflow event heads the queue, otherwise the new event is dropped.
 - A Publish response carries at most MaxNotificationsPerPublish data and event notifications together, with `MoreNotifications` when more remain.
 - Republish and the SubscriptionAcknowledgements of Publish only reach the subscriptions of the calling session (`Bad_SubscriptionIdInvalid` otherwise).

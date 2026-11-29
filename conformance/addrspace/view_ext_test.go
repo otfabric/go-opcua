@@ -263,7 +263,16 @@ func TestView_BrowseContinuation(t *testing.T) {
 		res := next(false, resp.Results[1].ContinuationPoint, []byte("garbage"), resp.Results[0].ContinuationPoint)
 		require.Equal(t, ids(f.MotorSerial), targets(res[0].References))
 		require.Equal(t, ua.StatusBadContinuationPointInvalid, res[1].StatusCode)
-		require.Equal(t, all[1:], targets(res[2].References))
+		// BrowseNext returns no more than the Browse asked for (OPC 10000-4
+		// §5.9.3.1), one at a time.
+		rest := targets(res[2].References)
+		for cp := res[2].ContinuationPoint; len(cp) > 0; {
+			r := next(false, cp)[0]
+			require.Len(t, r.References, 1)
+			rest = append(rest, targets(r.References)...)
+			cp = r.ContinuationPoint
+		}
+		require.Equal(t, all[1:], rest)
 	})
 }
 
@@ -278,6 +287,7 @@ func TestView_RegisteredNodeIDsAreUsable(t *testing.T) {
 	intID, speedID := reg.RegisteredNodeIDs[0], reg.RegisteredNodeIDs[2]
 	require.NotNil(t, intID)
 	require.NotNil(t, speedID)
+	require.Equal(t, ua.NewStringNodeID(f.NSIndex, "Nope").String(), reg.RegisteredNodeIDs[1].String(), "an unknown NodeId is copied (OPC 10000-4 §5.9.5.1)")
 
 	// The registered ids address the very same nodes for every service.
 	st, err := c.WriteNodeValue(ctx, intID, int32(808))

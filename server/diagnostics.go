@@ -786,7 +786,11 @@ func transportProfileOf(url string) string {
 // activated records the identity of a session after a successful
 // ActivateSession.
 func (d *serverDiagnostics) activated(sc *uasc.SecureChannel, sess *session, req *ua.ActivateSessionRequest) {
-	user, mech := userOf(sess.identityToken)
+	tok, issued := sess.identity()
+	user, mech := userOf(tok)
+	if issued.id != "" {
+		user = issued.id
+	}
 	sd := &sess.diag
 	sd.mu.Lock()
 	defer sd.mu.Unlock()
@@ -808,6 +812,7 @@ func (d *serverDiagnostics) activated(sc *uasc.SecureChannel, sess *session, req
 
 // userOf returns the user id of an identity token (ClientUserIdOfSession,
 // Part 5 §12.12) and the name of its UserTokenType (AuthenticationMechanism).
+// The user of an issued token is not in the token itself (issuedUser).
 // Secrets (passwords, token data) are never part of it.
 func userOf(tok ua.IdentityToken) (user, mechanism string) {
 	switch t := tok.(type) {

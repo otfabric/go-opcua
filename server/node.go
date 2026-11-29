@@ -337,6 +337,15 @@ func (n *Node) SetAttribute(id ua.AttributeID, val *ua.DataValue) error {
 	if err == nil && change != nil {
 		change.report()
 	}
+	switch id {
+	case ua.AttributeIDAccessRestrictions, ua.AttributeIDAccessLevel, ua.AttributeIDUserAccessLevel, ua.AttributeIDAccessLevelEx:
+		// MonitoredItems report the change of the access rights (Part 4
+		// §5.13.2.1).
+		if s := n.server(); s != nil {
+			s.ChangeNotification(n.ID())
+		}
+	default:
+	}
 	return err
 }
 

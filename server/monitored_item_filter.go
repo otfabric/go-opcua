@@ -416,6 +416,9 @@ type itemSample struct {
 	// there, dv the value.
 	readAt, readEnd time.Time
 	dv              *ua.DataValue
+	// access is the status of reading the item: anything but StatusOK
+	// denies it, and dv is no value.
+	access ua.StatusCode
 	// What ModifyMonitoredItems changes, as it was when the sample began: new
 	// parameters apply to the samples begun after them.
 	filter             dataChangeFilter
@@ -423,17 +426,9 @@ type itemSample struct {
 	timestampsToReturn ua.TimestampsToReturn
 }
 
-// sampleItem takes one sample of a data item and queues it when the filter
-// lets it through. force skips the filter; it is used for the first sample of
-// an item, which is always reported. Caller must hold s.Mu.
-func (s *MonitoredItemService) sampleItem(item *MonitoredItem, now time.Time, force bool) {
-	p := s.beginSample(item, now, force)
-	p.dv = s.readSample(item)
-	s.endSample(p)
-}
-
 // takeSample reads the sample p and ends it, unless the item was deleted or
-// disabled meanwhile. Caller must not hold s.Mu.
+// disabled meanwhile. The sample of an item that may not be read is the
+// status (monitored_item_access.go). Caller must not hold s.Mu.
 func (s *MonitoredItemService) takeSample(p itemSample) {
 	p.readAt = time.Now()
 	defer func() {
@@ -441,12 +436,17 @@ func (s *MonitoredItemService) takeSample(p itemSample) {
 		defer s.Mu.Unlock()
 		s.endRead(p)
 	}()
-	p.dv = s.readSample(p.item)
+	if p.access = s.itemAccess(p.item); p.access == ua.StatusOK {
+		p.dv = s.readSample(p.item)
+	} else {
+		p.dv = deniedValue(p.access)
+	}
 	p.readEnd = time.Now()
 }
 
 // beginRead begins a sample whose value is read without s.Mu; takeSample or
-// abandonSamples ends it. Caller must hold s.Mu.
+// abandonSamples ends it. force skips the filter; it is used for the first
+// sample of an item, which is always reported. Caller must hold s.Mu.
 func (s *MonitoredItemService) beginRead(item *MonitoredItem, now time.Time, force bool) itemSample {
 	item.reading++
 	return s.beginSample(item, now, force)
@@ -524,7 +524,8 @@ func (s *MonitoredItemService) endSample(p itemSample) {
 		return
 	}
 	item.sampleDone = p.seq
-	if item.agg != nil {
+	item.setAccess(p.access, now)
+	if item.agg != nil && p.access == ua.StatusOK {
 		// An aggregate item calculates from its samples instead of
 		// reporting them (monitored_item_aggregate.go).
 		item.agg.record(dv, now)

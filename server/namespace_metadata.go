@@ -173,11 +173,17 @@ func (s *Server) SetNamespaceDefaults(namespaceURI string, d NamespaceDefaults) 
 	if !ok {
 		return fmt.Errorf("server: no namespace %q", namespaceURI)
 	}
+	s.setNamespaceDefaults(idx, d)
+	s.reevaluateItems(func(item *MonitoredItem) bool { return item.Req.ItemToMonitor.NodeID.Namespace() == idx })
+	return nil
+}
+
+// setNamespaceDefaults sets the defaults of the namespace idx.
+func (s *Server) setNamespaceDefaults(idx uint16, d NamespaceDefaults) {
 	s.nsMeta.mu.Lock()
 	defer s.nsMeta.mu.Unlock()
 	s.storeDefaults(idx, d.clone(), false)
 	s.publishNamespaceMetadata(idx, nil)
-	return nil
 }
 
 // NamespaceDefaults returns the default permissions of the namespace with

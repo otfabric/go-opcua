@@ -1946,6 +1946,7 @@ server publishes it with `SetServerState`. Without one every request is
 | `AllowUsernameOnNone()` | Advertise `UserName` token on unencrypted (`None/None`) endpoints — for test deployments only; X.509 token policies there name a real security policy |
 | `WithUsernameValidator(v UsernameValidator)` | Callback `func(username, password string) error` called during `ActivateSession` for `UserNameIdentityToken`; without one, username tokens are rejected with `BadUserAccessDenied` |
 | `WithX509UserValidator(v X509UserValidator)` | Callback `func(certDER []byte) error` called during `ActivateSession` for `X509IdentityToken`; must also call `EnableAuthMode(ua.UserTokenTypeCertificate)`; without one, X.509 user tokens are rejected |
+| `WithIssuedTokenOwner(f IssuedTokenOwner)` | How the server learns the owner (ClientUserId) of an accepted issued token that is no JWT announced as such; without one only the very same token moves a session to another SecureChannel or its subscriptions to another session (Part 4 §5.7.3.1, §5.14.7.1) |
 | `WithIssuedTokenPolicy(issuedTokenType, issuerEndpointURL string)` | IssuedTokenType (a URI such as `IssuedTokenTypeJWT`, Part 6 §6.5.2.2) and IssuerEndpointUrl advertised by the IssuedToken UserTokenPolicy (Part 4 §7.41); empty by default |
 | `WithIssuedTokenValidator(v IssuedTokenValidator)` | Callback `func(tok *ua.IssuedIdentityToken) error` called during `ActivateSession` for `IssuedIdentityToken` (token data decrypted where the policy encrypts it); must also call `EnableAuthMode(ua.UserTokenTypeIssuedToken)`; without one, issued tokens are rejected with `BadIdentityTokenRejected` |
 | `WithClientCertificateTrustList(caCertDER ...[]byte)` | Verify the client application certificate (DER) at `OpenSecureChannel` (and again at `CreateSession`) against the provided CA pool; rejects untrusted certs with `BadCertificateUntrusted` |
@@ -1966,8 +1967,8 @@ server publishes it with `SetServerState`. Without one every request is
 | `WithMaxMonitoredItems(n int)` | Most monitored items over all subscriptions (default 100000); CreateMonitoredItems gives `BadTooManyMonitoredItems` for the items beyond it; published as `MaxMonitoredItems` |
 | `WithMaxMonitoredItemsPerSubscription(n int)` | Most monitored items of one subscription (default 10000); `BadTooManyMonitoredItems` beyond it; published as `MaxMonitoredItemsPerSubscription` |
 | `WithMaxMonitoredItemsPerSession(n int)` | Most monitored items of the subscriptions of one session (default 20000); `BadTooManyMonitoredItems` beyond it |
-| `WithMaxBrowseContinuationPoints(n int)` | Browse continuation points one session holds (default 10); `BadNoContinuationPoints` beyond it; published as `MaxBrowseContinuationPoints` |
-| `WithMaxQueryContinuationPoints(n int)` | QueryFirst continuation points one session holds (default 5); `BadNoContinuationPoints` beyond it; published as `MaxQueryContinuationPoints` |
+| `WithMaxBrowseContinuationPoints(n int)` | Browse continuation points one session holds (default 10): a Browse that needs more frees those of earlier requests, and its nodes beyond the limit are `BadNoContinuationPoints`; published as `MaxBrowseContinuationPoints` |
+| `WithMaxQueryContinuationPoints(n int)` | QueryFirst continuation points one session holds (default 5): a QueryFirst that needs one more frees the oldest; published as `MaxQueryContinuationPoints` |
 | `WithQuery(enabled bool)` | Serve QueryFirst / QueryNext (default off: `BadServiceUnsupported`); results honour the access controller and AccessRestrictions as Browse and Read do |
 | `WithMetrics(m ServerMetrics)` | Metrics handler |
 | `WithSessionObserver(o SessionObserver)` | Told about client connections and sessions as they begin and end; see [SessionObserver](#sessionobserver) |
@@ -2274,6 +2275,11 @@ type UsernameValidator func(username, password string) error
 // (a JWT, SAML or Kerberos token); TokenData is decrypted where the security
 // policy encrypts it. Return nil to accept, or ua.StatusBadIdentityTokenRejected.
 type IssuedTokenValidator func(tok *ua.IssuedIdentityToken) error
+
+// IssuedTokenOwner returns the owner of an accepted issued token, the
+// ClientUserId of its session (Part 5 §6.4.3); "" when it does not know it.
+// A JWT announced as IssuedTokenTypeJWT needs none: its owner is iss + sub.
+type IssuedTokenOwner func(tok *ua.IssuedIdentityToken) string
 
 // Without a configured validator the server rejects every UserName, X.509 and
 // issued identity token: credentials nobody checks are never accepted.

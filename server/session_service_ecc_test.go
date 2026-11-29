@@ -206,6 +206,11 @@ func TestSessionService_ECC_EphemeralKeyLifecycle(t *testing.T) {
 	require.Len(t, key3, 64)
 	require.NotEqual(t, key2, key3)
 
+	// An activation refused for the key it asks leaves the session as it was.
+	_, err = f.activate(cs.AuthenticationToken, as3.ServerNonce, &ua.AnonymousIdentityToken{}, ua.SecurityPolicyURIECCBrainpoolP256r1)
+	require.ErrorIs(t, err, ua.StatusBadSecurityPolicyRejected)
+	require.Equal(t, ua.UserTokenTypeUserName, tokenTypeOf(f.svc.srv.sb.Session(cs.AuthenticationToken).handle().Identity()))
+
 	// A wrong password is refused after decryption, and spends the key.
 	_, err = f.activate(cs.AuthenticationToken, as3.ServerNonce, f.username("guess", key3, as3.ServerNonce), "")
 	require.ErrorIs(t, err, ua.StatusBadUserAccessDenied)
