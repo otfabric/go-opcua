@@ -6,10 +6,11 @@
 // (testdata/ProfileSet_UACore_1.05.xml, provenance in
 // testdata/ProfileSet_UACore_1.05.source.json), maps every ConformanceUnit
 // of the target Profiles to the tests and interop ledger rows that
-// exercise it (inventory.json), and renders docs/profiles.md and the
-// Profiles the server may claim in its ServerProfileArray (OPC 10000-5
-// §6.3.2), server/server_profiles_gen.go. A Profile is claimed only when
-// every mandatory ConformanceUnit of it and of the Profiles it includes is
+// exercise it (inventory.json), and renders docs/profiles.md and, in
+// server/server_profiles_gen.go, the Profiles and the ConformanceUnits the
+// server may claim in its ServerProfileArray and its ConformanceUnits
+// Property (OPC 10000-5 §6.3.2). A Profile is claimed only when every
+// mandatory ConformanceUnit of it and of the Profiles it includes is
 // evidenced.
 //
 // internal/cmd/profiles writes the files; `make gen` runs it.

@@ -3880,6 +3880,14 @@ WithClientCertificateValidator sets the validator of the application certificate
 
 It replaces the validator of [WithClientCertificateTrustList](#func-withclientcertificatetrustlist) (the option given last applies) and cannot be combined with [WithPushManagement](#func-withpushmanagement), which validates against its own trust list.
 
+#### func WithConformanceUnits
+
+```go
+func WithConformanceUnits(units ...*ua.QualifiedName) Option
+```
+
+WithConformanceUnits sets the ConformanceUnits Property of the ServerCapabilities (OPC 10000-5 §6.3.2): the conformance units the server supports, "limited to the ConformanceUnits the Server supports in its current configuration". Without the option the Property holds the units of OPC 10000-7 the library evidences for a server (docs/profiles.md) and the configuration provides. The option replaces that list, for a server that supports more units, such as those of a companion specification, or turns off something a unit needs; with no units the array is empty.
+
 #### func WithDefaultCertificate
 
 ```go
@@ -4243,7 +4251,7 @@ WithServerDiagnostics sets whether the server collects diagnostics from the star
 func WithServerProfiles(uris ...string) Option
 ```
 
-WithServerProfiles sets the ServerProfileArray of the ServerCapabilities (OPC 10000-5 §6.3.2): the URIs of the Profiles of OPC 10000-7 the server supports, "limited to the Profiles the Server supports in its current configuration". Without the option the array holds the Profiles the library evidences, those whose mandatory ConformanceUnits all have tests in the inventory of docs/profiles.md, when the configuration keeps what they need: an opc.tcp endpoint, a SecurityPolicy other than None with an ApplicationInstanceCertificate, [WithParallelSessions](#func-withparallelsessions) and [WithModelChangeEvents](#func-withmodelchangeevents); else it is empty. A server that turns off something else a Profile needs (see docs/profiles.md) uses the option, which replaces that list; with no URIs the array is empty.
+WithServerProfiles sets the ServerProfileArray of the ServerCapabilities (OPC 10000-5 §6.3.2): the URIs of the Profiles of OPC 10000-7 the server supports, "limited to the Profiles the Server supports in its current configuration". Without the option the array holds the Profiles the library evidences, those whose mandatory ConformanceUnits all have tests in the inventory of docs/profiles.md, when the configuration provides these units: an opc.tcp endpoint, a SecurityPolicy other than None with an ApplicationInstanceCertificate, [WithParallelSessions](#func-withparallelsessions), [WithModelChangeEvents](#func-withmodelchangeevents) and limits not below the minimums of the units (two Sessions, two MonitoredItems per Subscription, Reads of two Nodes); else it is empty. A server that turns off something else a Profile needs (see docs/profiles.md) uses the option, which replaces that list; with no URIs the array is empty.
 
 #### func WithServerStateChange
 

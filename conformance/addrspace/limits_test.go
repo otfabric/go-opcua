@@ -238,3 +238,32 @@ func TestServerCapabilities_Mandatory(t *testing.T) {
 	require.Equal(t, ua.TypeIDExtensionObject, dvs[6].Value.Type())
 	require.Equal(t, int32(0), dvs[6].Value.ArrayLength())
 }
+
+// TestServerCapabilities_ConformanceUnits: a client reads the Optional
+// ConformanceUnits Property as a QualifiedName array (Part 5 §6.3.2): the
+// units the server evidences and its configuration provides, or those of
+// WithConformanceUnits.
+func TestServerCapabilities_ConformanceUnits(t *testing.T) {
+	node := ua.NewNumericNodeID(0, id.ServerServerCapabilitiesConformanceUnits)
+	read := func(opts ...server.Option) []string {
+		c, _, _, _ := setupWith(t, nil, opts...)
+		dv, err := c.ReadValue(context.Background(), node)
+		require.NoError(t, err)
+		require.Equal(t, ua.StatusOK, dv.Status)
+		require.Equal(t, ua.TypeIDQualifiedName, dv.Value.Type())
+		names := []string{}
+		if dv.Value.ArrayLength() > 0 {
+			for _, u := range dv.Value.Value().([]*ua.QualifiedName) {
+				require.Zero(t, u.NamespaceIndex)
+				names = append(names, u.Name)
+			}
+		}
+		return names
+	}
+	units := read(server.WithMaxSessions(1))
+	require.Contains(t, units, "View Basic 2")
+	require.Contains(t, units, "Monitor Items 2")
+	require.NotContains(t, units, "Session Multiple", "one Session only")
+	require.Equal(t, []string{"View Basic 2"}, read(server.WithConformanceUnits(&ua.QualifiedName{Name: "View Basic 2"})))
+	require.Empty(t, read(server.WithConformanceUnits()))
+}

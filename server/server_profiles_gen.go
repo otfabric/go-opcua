@@ -4,10 +4,92 @@
 
 package server
 
-// evidencedServerProfiles are the Profiles of OPC 10000-7 the server lists
-// in its ServerProfileArray without WithServerProfiles: those whose
-// mandatory ConformanceUnits, and those of the Profiles they include, are
-// all evidenced in internal/profiles/inventory.json (docs/profiles.md).
-var evidencedServerProfiles = []string{
-	"http://opcfoundation.org/UA-Profile/Server/MicroEmbeddedDevice2025",
+// evidencedServerProfiles are the Profiles of OPC 10000-7 whose mandatory
+// ConformanceUnits, and those of the Profiles they include, are all
+// evidenced in internal/profiles/inventory.json (docs/profiles.md), with
+// those units.
+var evidencedServerProfiles = []serverProfile{
+	{
+		uri: "http://opcfoundation.org/UA-Profile/Server/MicroEmbeddedDevice2025",
+		units: []string{
+			"Address Space Atomicity",
+			"Address Space Base",
+			"Address Space Full Array Only",
+			"Attribute Read",
+			"Base Info Core Structure 2",
+			"Base Info SemanticChange Bit",
+			"Base Info Server Capabilities 2",
+			"Base Info Server Capabilities MaxMonitoredItemsQueueSize",
+			"Base Info Server Capabilities Subscriptions",
+			"Discovery Find Servers Self",
+			"Discovery Get Endpoints",
+			"Documentation - Core Capacities",
+			"Monitor Basic",
+			"Monitor Items 2",
+			"Monitor Value Change V2",
+			"Protocol UA TCP",
+			"Security Default ApplicationInstance Certificate",
+			"SecurityPolicy Support",
+			"Session Base",
+			"Session General Service Behaviour",
+			"Session Multiple",
+			"Subscription Basic",
+			"Subscription Publish Basic",
+			"Subscription PublishRequest Queue Overflow",
+			"Time Sync - Support",
+			"UA Binary Encoding",
+			"UA Secure Conversation",
+			"View Basic 2",
+			"View RegisterNodes",
+			"View TranslateBrowsePath",
+		},
+	},
+}
+
+// evidencedServerUnits are the ConformanceUnits of OPC 10000-7, mandatory or
+// optional, the inventory evidences for a server.
+var evidencedServerUnits = []string{
+	"Address Space Atomicity",
+	"Address Space Base",
+	"Address Space Full Array Only",
+	"Attribute Read",
+	"Attribute Write Index",
+	"Attribute Write Values",
+	"Base Info Core Structure 2",
+	"Base Info Core Views Folder",
+	"Base Info Diagnostics",
+	"Base Info Estimated Return Time",
+	"Base Info Fixed SamplingInterval",
+	"Base Info SemanticChange Bit",
+	"Base Info Server Capabilities 2",
+	"Base Info Server Capabilities MaxMonitoredItemsQueueSize",
+	"Base Info Server Capabilities Subscriptions",
+	"Base Services Diagnostics",
+	"Discovery Find Servers Self",
+	"Discovery Get Endpoints",
+	"Documentation - Core Capacities",
+	"Monitor Basic",
+	"Monitor Items 2",
+	"Monitor Value Change V2",
+	"Protocol UA TCP",
+	"Security Administration",
+	"Security Default ApplicationInstance Certificate",
+	"Security ECC Policy",
+	"Security Role Server Authorization",
+	"Security – No Application Authentication",
+	"SecurityPolicy Support",
+	"Session Base",
+	"Session Change User",
+	"Session General Service Behaviour",
+	"Session Multiple",
+	"Subscription Basic",
+	"Subscription Publish Basic",
+	"Subscription PublishRequest Queue Overflow",
+	"Time Sync - Support",
+	"Time Sync – OS based support",
+	"UA Binary Encoding",
+	"UA Secure Conversation",
+	"View Basic 2",
+	"View RegisterNodes",
+	"View TranslateBrowsePath",
 }

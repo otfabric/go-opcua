@@ -287,6 +287,9 @@ type serverConfig struct {
 	stateChange ServerStateChangeFunc
 	// serverProfiles is the ServerProfileArray (WithServerProfiles).
 	serverProfiles []string
+	// conformanceUnits is the ConformanceUnits Property
+	// (WithConformanceUnits); nil: computed.
+	conformanceUnits []*ua.QualifiedName
 	// localeIDs is the LocaleIdArray (WithLocaleIDs); empty: ["en"].
 	localeIDs []string
 }

@@ -3,7 +3,9 @@
 package server
 
 import (
+	"errors"
 	"slices"
+	"strings"
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
@@ -25,15 +27,39 @@ var defaultLocaleIDs = []string{"en"}
 // supports, "limited to the Profiles the Server supports in its current
 // configuration". Without the option the array holds the Profiles the
 // library evidences, those whose mandatory ConformanceUnits all have tests in
-// the inventory of docs/profiles.md, when the configuration keeps what they
-// need: an opc.tcp endpoint, a SecurityPolicy other than None with an
-// ApplicationInstanceCertificate, [WithParallelSessions] and
-// [WithModelChangeEvents]; else it is empty. A server that turns off
-// something else a Profile needs (see docs/profiles.md) uses the option,
-// which replaces that list; with no URIs the array is empty.
+// the inventory of docs/profiles.md, when the configuration provides these
+// units: an opc.tcp endpoint, a SecurityPolicy other than None with an
+// ApplicationInstanceCertificate, [WithParallelSessions],
+// [WithModelChangeEvents] and limits not below the minimums of the units (two
+// Sessions, two MonitoredItems per Subscription, Reads of two Nodes); else it
+// is empty. A server that turns off something else a Profile needs (see
+// docs/profiles.md) uses the option, which replaces that list; with no URIs
+// the array is empty.
 func WithServerProfiles(uris ...string) Option {
 	return func(s *serverConfig) error {
 		s.serverProfiles = append([]string{}, uris...)
+		return nil
+	}
+}
+
+// WithConformanceUnits sets the ConformanceUnits Property of the
+// ServerCapabilities (OPC 10000-5 §6.3.2): the conformance units the server
+// supports, "limited to the ConformanceUnits the Server supports in its
+// current configuration". Without the option the Property holds the units of
+// OPC 10000-7 the library evidences for a server (docs/profiles.md) and the
+// configuration provides. The option replaces that list, for a server that
+// supports more units, such as those of a companion specification, or turns
+// off something a unit needs; with no units the array is empty.
+func WithConformanceUnits(units ...*ua.QualifiedName) Option {
+	return func(s *serverConfig) error {
+		list := make([]*ua.QualifiedName, len(units))
+		for i, u := range units {
+			if u == nil {
+				return errors.New("server: nil conformance unit")
+			}
+			list[i] = &ua.QualifiedName{NamespaceIndex: u.NamespaceIndex, Name: u.Name}
+		}
+		s.conformanceUnits = list
 		return nil
 	}
 }
@@ -50,25 +76,147 @@ func WithLocaleIDs(locales ...string) Option {
 	}
 }
 
+// serverProfile is a Profile of OPC 10000-7 with its mandatory
+// ConformanceUnits (server_profiles_gen.go).
+type serverProfile struct {
+	uri   string
+	units []string
+}
+
+// serverProfileArray returns the ServerProfileArray: that of
+// WithServerProfiles, or the evidenced Profiles whose mandatory units the
+// configuration provides.
 func (s *serverConfig) serverProfileArray() []string {
 	if s.serverProfiles != nil {
 		return slices.Clone(s.serverProfiles)
 	}
-	if !s.keepsProfileUnits() {
-		return []string{}
+	uris := []string{}
+	for _, p := range evidencedServerProfiles {
+		if !slices.ContainsFunc(p.units, func(u string) bool { return !s.providesUnit(u) }) {
+			uris = append(uris, p.uri)
+		}
 	}
-	return slices.Clone(evidencedServerProfiles)
+	return uris
 }
 
-// keepsProfileUnits reports whether the configuration has what the
-// ConformanceUnits of the evidenced Profiles need: an opc.tcp endpoint
-// (Protocol UA TCP), a SecurityPolicy other than None with a certificate
-// (Security Default ApplicationInstance Certificate), sessions served in
-// parallel (Session Multiple) and the SemanticsChanged bit (Base Info
-// SemanticChange Bit).
-func (s *serverConfig) keepsProfileUnits() bool {
-	secured := slices.ContainsFunc(s.enabledSec, func(sec security) bool { return sec.secPolicy != ua.SecurityPolicyURINone })
-	return len(s.endpoints) > 0 && secured && s.canSecure() && !s.serialRequests && !s.addrSpace.modelChangeOff
+// conformanceUnitArray returns the value of the ConformanceUnits Property:
+// that of WithConformanceUnits, or the evidenced units the configuration
+// provides, in namespace 0, that of OPC 10000-7.
+func (s *serverConfig) conformanceUnitArray() []*ua.QualifiedName {
+	units := []*ua.QualifiedName{}
+	if s.conformanceUnits != nil {
+		for _, u := range s.conformanceUnits {
+			units = append(units, &ua.QualifiedName{NamespaceIndex: u.NamespaceIndex, Name: u.Name})
+		}
+		return units
+	}
+	for _, u := range evidencedServerUnits {
+		if s.providesUnit(u) {
+			units = append(units, &ua.QualifiedName{Name: u})
+		}
+	}
+	return units
+}
+
+// providesUnit reports whether the configuration provides an evidenced
+// ConformanceUnit.
+func (s *serverConfig) providesUnit(unit string) bool {
+	provided, conditional := unitConditions[unit]
+	return !conditional || provided(s)
+}
+
+// unitConditions are the evidenced ConformanceUnits the configuration may
+// take from the server, with their condition. Every other unit is what each
+// server does. The numbers are those of the texts of the units; each is
+// compared with the limits that apply to it alone, because the limits are
+// what a client may reach, not what is reserved for it.
+var unitConditions = map[string]func(*serverConfig) bool{
+	// The transports.
+	"Protocol UA TCP": func(s *serverConfig) bool { return len(s.endpoints) > 0 },
+	"UA Secure Conversation": func(s *serverConfig) bool {
+		return len(s.endpoints)+len(s.wss.endpoints) > 0
+	},
+
+	// Security.
+	"Security Default ApplicationInstance Certificate": (*serverConfig).hasSecurity,
+	// "Support one of SecurityPolicy [ECC-A] or SecurityPolicy [ECC-B]":
+	// the policies of the curves 25519 and P-256.
+	"Security ECC Policy": func(s *serverConfig) bool {
+		return slices.ContainsFunc(s.enabledSec, func(sec security) bool {
+			name := strings.TrimPrefix(sec.secPolicy, ua.SecurityPolicyURIPrefix)
+			_, _, ok := s.identityFor(sec.secPolicy)
+			return ok && (strings.HasPrefix(name, "ECC_curve25519") || strings.HasPrefix(name, "ECC_nistP256"))
+		})
+	},
+	// "skip the trust check when validating certificates", "Certificates
+	// are just used for message security", "Users level is used for
+	// authentication".
+	"Security – No Application Authentication": func(s *serverConfig) bool {
+		return s.hasSecurity() && s.clientCertificateValidator == nil && s.offersUsers() && !s.offersAnonymous()
+	},
+	// The RBACAccessController applies the RolePermissions.
+	"Security Role Server Authorization": func(s *serverConfig) bool {
+		_, ok := s.accessController.(*RBACAccessController)
+		return ok
+	},
+	// A Session has another user to change to.
+	"Session Change User": (*serverConfig).offersUsers,
+
+	// Sessions: "multiple Sessions from same or different Clients", "the
+	// Sessions operate in parallel".
+	"Session Multiple": func(s *serverConfig) bool { return !s.serialRequests && s.sessionLimit() >= 2 },
+
+	// Views: "minimum 1 continuation point per Session".
+	"View Basic 2": func(s *serverConfig) bool { return s.browseContinuationPointLimit() >= 1 },
+
+	// Attributes: "one or more Attributes of one or more Nodes"; an
+	// OperationLimit of 0 is no limit.
+	"Attribute Read": func(s *serverConfig) bool { return !exceeds(2, s.cap.OperationalLimits.MaxNodesPerRead) },
+	"Attribute Write Values": func(s *serverConfig) bool {
+		return !exceeds(2, s.cap.OperationalLimits.MaxNodesPerWrite)
+	},
+
+	// Subscriptions: "at least 2 Publish Service requests per Session",
+	// "at least 2 MonitoredItems per Subscription".
+	"Subscription Publish Basic": func(s *serverConfig) bool {
+		return publishQueueSize(s.subscriptionsPerSessionLimit()) >= 2
+	},
+	"Monitor Items 2": func(s *serverConfig) bool {
+		return min(s.monitoredItemsPerSubscriptionLimit(), s.monitoredItemsPerSessionLimit(), s.monitoredItemLimit()) >= 2
+	},
+	"Base Info SemanticChange Bit": func(s *serverConfig) bool { return !s.addrSpace.modelChangeOff },
+}
+
+// hasSecurity reports whether the server has an
+// ApplicationInstanceCertificate and a SecurityPolicy other than None to use
+// it with.
+func (s *serverConfig) hasSecurity() bool {
+	return s.canSecure() && slices.ContainsFunc(s.enabledSec, func(sec security) bool { return sec.secPolicy != ua.SecurityPolicyURINone })
+}
+
+// offersUsers reports whether the server takes a user token other than
+// Anonymous: one it offers, has a validator for (without it every token is
+// rejected, see EnableAuthMode) and can protect, or may take unprotected
+// (AllowUsernameOnNone).
+func (s *serverConfig) offersUsers() bool {
+	return slices.ContainsFunc(s.enabledAuth, func(a authMode) bool {
+		switch a.tokenType {
+		case ua.UserTokenTypeUserName:
+			return s.usernameValidator != nil && (s.hasSecurity() || s.allowUsernameOnNone)
+		case ua.UserTokenTypeCertificate:
+			return s.x509UserValidator != nil && s.hasSecurity()
+		case ua.UserTokenTypeIssuedToken:
+			return s.issuedTokenValidator != nil && s.hasSecurity()
+		default:
+			return false
+		}
+	})
+}
+
+// offersAnonymous reports whether the server offers the Anonymous user
+// token.
+func (s *serverConfig) offersAnonymous() bool {
+	return slices.ContainsFunc(s.enabledAuth, func(a authMode) bool { return a.tokenType == ua.UserTokenTypeAnonymous })
 }
 
 func (s *serverConfig) localeIDArray() []string {
@@ -115,7 +263,10 @@ func (s *serverConfig) localeIDArray() []string {
 //     headers of the request take some of it;
 //   - MaxMonitoredItemsQueueSize, "the maximum size of data MonitoredItem
 //     queues": the largest QueueSize CreateMonitoredItems and
-//     ModifyMonitoredItems grant a data MonitoredItem (maxDataQueueSize).
+//     ModifyMonitoredItems grant a data MonitoredItem (maxDataQueueSize);
+//
+// and the Optional ConformanceUnits, "the set of conformance units the Server
+// supports", from WithConformanceUnits or computed (conformanceUnitArray).
 func (s *Server) bindServerCapabilities() {
 	for _, c := range []struct {
 		nodeID uint32
@@ -130,6 +281,7 @@ func (s *Server) bindServerCapabilities() {
 		{id.ServerServerCapabilitiesMaxStringLength, func() any { return requestMessageLimit() }},
 		{id.ServerServerCapabilitiesMaxByteStringLength, func() any { return requestMessageLimit() }},
 		{id.ServerServerCapabilitiesMaxMonitoredItemsQueueSize, func() any { return s.cfg.maxDataQueueSize() }},
+		{id.ServerServerCapabilitiesConformanceUnits, func() any { return s.cfg.conformanceUnitArray() }},
 	} {
 		n := s.ownNode(c.nodeID)
 		if n == nil {

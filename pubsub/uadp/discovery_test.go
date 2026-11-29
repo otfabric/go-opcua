@@ -170,6 +170,41 @@ func TestDiscoveryAnnouncements(t *testing.T) {
 	}
 }
 
+// TestDiscoveryConnectionDataTypes: the DataTypes of a connection, the reader
+// side included, pass through an announcement. (A Publisher leaves the
+// ReaderGroups out, Part 14 §7.2.4.6.8.)
+func TestDiscoveryConnectionDataTypes(t *testing.T) {
+	reader := func(sds any) *ua.DataSetReaderDataType {
+		return &ua.DataSetReaderDataType{Name: "r", Enabled: true, PublisherID: ua.MustVariant(uint16(5)), WriterGroupID: 7, DataSetWriterID: 3,
+			DataSetMetaData:       &ua.DataSetMetaDataType{Name: "ds", Fields: []*ua.FieldMetaData{{Name: "a", BuiltInType: uint8(ua.TypeIDInt32), ValueRank: -1}}},
+			MessageReceiveTimeout: 250, SubscribedDataSet: ua.NewExtensionObject(sds)}
+	}
+	conn := &ua.PubSubConnectionDataType{
+		Name: "c", Enabled: true, PublisherID: ua.MustVariant(uint16(5)), TransportProfileURI: "uri",
+		Address: ua.NewExtensionObject(&ua.NetworkAddressURLDataType{URL: "opc.udp://224.0.2.14:4840"}),
+		ReaderGroups: []*ua.ReaderGroupDataType{{Name: "rg", Enabled: true, MaxNetworkMessageSize: 1400, DataSetReaders: []*ua.DataSetReaderDataType{
+			reader(&ua.TargetVariablesDataType{TargetVariables: []*ua.FieldTargetDataType{{TargetNodeID: ua.NewStringNodeID(1, "x"), AttributeID: ua.AttributeIDValue}}}),
+			reader(&ua.SubscribedDataSetMirrorDataType{ParentNodeName: "mirror"}),
+		}}},
+	}
+	b, err := Encode(discoveryNM(&message.Discovery{Type: message.DiscoveryPubSubConnection, Connections: []*ua.PubSubConnectionDataType{conn}}), nil)
+	require.NoError(t, err)
+	dec, err := Decode(b, nil)
+	require.NoError(t, err)
+	require.Len(t, dec.Discovery.Connections, 1)
+	got := dec.Discovery.Connections[0]
+	require.Equal(t, encoded(t, conn), encoded(t, got))
+	rs := got.ReaderGroups[0].DataSetReaders
+	require.Len(t, rs, 2)
+	tv, ok := rs[0].SubscribedDataSet.Value.(*ua.TargetVariablesDataType)
+	require.True(t, ok)
+	require.Equal(t, "ns=1;s=x", tv.TargetVariables[0].TargetNodeID.String())
+	require.Equal(t, "a", rs[0].DataSetMetaData.Fields[0].Name)
+	m, ok := rs[1].SubscribedDataSet.Value.(*ua.SubscribedDataSetMirrorDataType)
+	require.True(t, ok)
+	require.Equal(t, "mirror", m.ParentNodeName)
+}
+
 func TestDiscoveryDotNetNumbering(t *testing.T) {
 	// The .NET layout numbers ApplicationInformation 4.
 	d := &message.Discovery{Type: message.DiscoveryApplicationInformation, Layout: message.DiscoveryLayoutDotNet,

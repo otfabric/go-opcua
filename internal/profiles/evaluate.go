@@ -5,6 +5,8 @@ package profiles
 import (
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 )
 
@@ -93,14 +95,44 @@ func Evaluate(ps *ProfileSet, inv *Inventory) (*Report, error) {
 	return rep, nil
 }
 
-// ServerProfiles returns the URIs of the claimed server Profiles, in the
-// order of the targets: the ServerProfileArray the inventory supports.
-func (r *Report) ServerProfiles() []string {
-	out := []string{}
+// ServerProfiles returns the claimed server Profiles, in the order of the
+// targets: the ServerProfileArray the inventory supports.
+func (r *Report) ServerProfiles() []ServerProfile {
+	out := []ServerProfile{}
 	for _, t := range r.Targets {
-		if t.Role == RoleServer && t.Claimed {
-			out = append(out, t.Profile.URI)
+		if t.Role != RoleServer || !t.Claimed {
+			continue
 		}
+		p := ServerProfile{URI: t.Profile.URI}
+		for _, row := range t.Rows {
+			if !row.Optional {
+				p.Units = append(p.Units, row.Unit.Name)
+			}
+		}
+		out = append(out, p)
 	}
 	return out
+}
+
+// ServerProfile is a claimed server Profile with the names of its mandatory
+// ConformanceUnits, those of the Profiles it includes among them.
+type ServerProfile struct {
+	URI   string
+	Units []string
+}
+
+// ServerUnits returns the names of the evidenced ConformanceUnits of the
+// server targets, mandatory or optional, each once and sorted: the
+// ConformanceUnits Property the inventory supports (OPC 10000-5 §6.3.2).
+// The units of other roles are not those of a Server.
+func (r *Report) ServerUnits() []string {
+	units := map[string]bool{}
+	for _, t := range r.Targets {
+		for _, row := range t.Rows {
+			if t.Role == RoleServer && row.Status == StatusEvidenced {
+				units[row.Unit.Name] = true
+			}
+		}
+	}
+	return slices.Sorted(maps.Keys(units))
 }

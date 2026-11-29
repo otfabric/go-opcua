@@ -310,12 +310,23 @@ behaviour you may notice, and the deviations of peers are in
   Server Profile, whose mandatory ConformanceUnits are all evidenced in
   [docs/profiles.md](docs/profiles.md), in its default ServerProfileArray. It
   claims it only with an opc.tcp endpoint, a certificate and a SecurityPolicy
-  other than None, parallel sessions and model change events; it does not
-  look at other options, such as small limits (`WithServerProfiles` sets the
-  array). Nothing is certified by the OPC Foundation.
+  other than None, parallel sessions, model change events and limits that
+  reach the minimums of the units (docs/server-guide.md). A limit over all
+  sessions counts as it is, not divided over the sessions. The claim does not
+  look at what an application puts into the address space or returns from its
+  callbacks (`WithServerProfiles` and `WithConformanceUnits` set the two
+  lists). Nothing is certified by the OPC Foundation.
 
-  The ServerCapabilities ConformanceUnits Property (Optional) is not served. The Part 14 PubSub
-  Profiles are not in the inventory yet.
+  The Part 14 Profiles UDP UADP Periodic Fixed 2022 are not fully evidenced:
+  6 of 14 mandatory ConformanceUnits of the Publisher and 6 of 15 of the
+  Subscriber are, the others are partial. The main gaps: no NetworkMessage
+  without PayloadHeader with several DataSetMessages; the GroupVersion,
+  NetworkMessageNumber and DataSetOffset of a reader are ignored, so that a
+  reader of the fixed layout takes the messages of every writer of its group;
+  AscendingWriterId halves a NetworkMessage that is too large instead of
+  filling it up; an Address of a WriterGroup or DataSetReader is refused;
+  changed DataSetMetaData and configurations are not announced unsolicited;
+  a reader without DataSetMetaData probes before it received a message.
 
 ## Verification
 

@@ -35,7 +35,33 @@ Every Mandatory Property of the ServerCapabilities (OPC 10000-5 §6.3.2) has a
 value. `WithServerProfiles(uris...)` sets the ServerProfileArray, the URIs of
 the OPC 10000-7 Profiles the server supports in its configuration. Without the
 option the array holds the Profiles whose mandatory ConformanceUnits the
-inventory in [profiles.md](profiles.md) evidences; none is yet, so it is empty.
+inventory in [profiles.md](profiles.md) evidences and the configuration
+provides: Micro Embedded Device 2025 Server, or nothing. What the
+configuration decides:
+
+| ConformanceUnit | Provided with |
+|---|---|
+| Protocol UA TCP | an opc.tcp endpoint |
+| UA Secure Conversation | an opc.tcp or opc.wss endpoint |
+| Security Default ApplicationInstance Certificate | a certificate and a SecurityPolicy other than None |
+| Session Multiple | parallel sessions (`WithParallelSessions`) and at least 2 sessions (`WithMaxSessions`) |
+| View Basic 2 | at least 1 continuation point per session (`WithMaxBrowseContinuationPoints`) |
+| Attribute Read, Attribute Write Values | MaxNodesPerRead and MaxNodesPerWrite other than 1 (`WithOperationLimits`; 0 is no limit) |
+| Subscription Publish Basic | at least 2 queued Publish requests per session (with the default or any `WithMaxSubscriptionsPerSession`) |
+| Monitor Items 2 | at least 2 monitored items per subscription, per session and in all (`WithMaxMonitoredItems…`) |
+| Base Info SemanticChange Bit | model change events (`WithModelChangeEvents`) |
+
+The minimums are those of the texts of the units, for one session or
+subscription alone: a limit over all sessions is not a reservation for each.
+ServerCapabilities.ConformanceUnits (Optional) lists the evidenced units,
+mandatory or optional, that the configuration provides, as QualifiedNames of
+namespace 0. The optional ones that depend on it: Security ECC Policy (an
+enabled curve25519 or nistP256 policy with a certificate), Security Role
+Server Authorization (an `RBACAccessController`), Session Change User (users
+can log on) and Security – No Application Authentication (message security,
+users, no Anonymous and no client certificate validation).
+`WithConformanceUnits(units...)` replaces the list. The two options are
+independent; nothing is certified by the OPC Foundation.
 `WithLocaleIDs(locales...)` sets the LocaleIdArray, `["en"]` by default, the
 locale of the texts the server writes. MinSupportedSampleRate is 0 (a sampling
 interval of 0 is exception-based sampling), MaxHistoryContinuationPoints is 0
