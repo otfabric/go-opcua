@@ -115,7 +115,7 @@ func TestJSONEncodeForms(t *testing.T) {
 			compact: `{"Locale":"theLocale","Text":"theText"}`, nonRev: `"theText"`},
 		{name: "LocalizedText empty", v: &LocalizedText{}, compact: `{}`, nonRev: `""`},
 
-		{name: "ExtensionObject null", v: NewExtensionObject(nil), compact: `null`},
+		{name: "ExtensionObject null", v: NewExtensionObject(nil), compact: `null`, verbose: `{}`, legacy: `null`, nonRev: `null`},
 		{name: "ExtensionObject structure", v: rng,
 			compact: `{"UaTypeId":"i=884","Low":1,"High":2}`,
 			legacy:  `{"TypeId":{"Id":15375},"Body":{"Low":1,"High":2}}`,

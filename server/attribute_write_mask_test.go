@@ -135,6 +135,13 @@ func TestWrite_NonValueAttributeWithWriteMaskBit(t *testing.T) {
 	setMask(t, f.o, ua.AttributeIDWriteMask, ua.AttributeWriteMaskEventNotifier)
 	require.Equal(t, ua.StatusOK, f.write(t, f.o, ua.AttributeIDEventNotifier, byte(ua.EventNotifierTypeSubscribeToEvents)))
 	require.Equal(t, byte(ua.EventNotifierTypeSubscribeToEvents), attrOf(t, f.o, ua.AttributeIDEventNotifier))
+
+	// The reserved bits "Shall always be zero" (Part 3 §8.59).
+	for _, bit := range []byte{1 << 1, 1 << 4, 1 << 5, 1 << 6, 1 << 7} {
+		require.Equal(t, ua.StatusBadOutOfRange, f.write(t, f.o, ua.AttributeIDEventNotifier, 1|bit))
+	}
+	require.Equal(t, byte(ua.EventNotifierTypeSubscribeToEvents), attrOf(t, f.o, ua.AttributeIDEventNotifier))
+	require.Equal(t, ua.StatusOK, f.write(t, f.o, ua.AttributeIDEventNotifier, eventNotifierMask))
 }
 
 // TestWrite_NonValueAttributeUserWriteMask: a UserWriteMask on the Node

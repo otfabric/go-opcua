@@ -352,7 +352,7 @@ func (c *Client) browseChunks(ctx context.Context, req *ua.BrowseRequest, bounds
 			part := *req
 			part.RequestHeader = chunkHeader(req.RequestHeader)
 			part.NodesToBrowse = req.NodesToBrowse[lo:hi]
-			return send[ua.BrowseResponse](ctx, c, &part)
+			return c.sendBrowse(ctx, &part)
 		},
 		func(done *ua.BrowseResponse) { c.releaseBrowse(ctx, done.Results) })
 }
@@ -368,7 +368,7 @@ func (c *Client) browseNextChunks(ctx context.Context, req *ua.BrowseNextRequest
 			part := *req
 			part.RequestHeader = chunkHeader(req.RequestHeader)
 			part.ContinuationPoints = req.ContinuationPoints[b[0]:b[1]]
-			res, err := send[ua.BrowseNextResponse](ctx, c, &part)
+			res, err := c.sendBrowseNext(ctx, &part)
 			if err != nil {
 				return nil, err
 			}
@@ -384,7 +384,7 @@ func (c *Client) browseNextChunks(ctx context.Context, req *ua.BrowseNextRequest
 			part := *req
 			part.RequestHeader = chunkHeader(req.RequestHeader)
 			part.ContinuationPoints = req.ContinuationPoints[lo:hi]
-			return send[ua.BrowseNextResponse](ctx, c, &part)
+			return c.sendBrowseNext(ctx, &part)
 		},
 		func(done *ua.BrowseNextResponse) { c.releaseBrowse(ctx, done.Results) })
 }
@@ -461,7 +461,7 @@ func (c *Client) translateChunks(ctx context.Context, req *ua.TranslateBrowsePat
 			part := *req
 			part.RequestHeader = chunkHeader(req.RequestHeader)
 			part.BrowsePaths = req.BrowsePaths[lo:hi]
-			return send[ua.TranslateBrowsePathsToNodeIDsResponse](ctx, c, &part)
+			return c.sendTranslate(ctx, &part)
 		}, nil)
 }
 

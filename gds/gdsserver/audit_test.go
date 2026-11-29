@@ -228,9 +228,17 @@ func TestAudit_RBAC(t *testing.T) {
 	require.ErrorIs(t, err, ua.StatusBadUserAccessDenied)
 
 	// The session without the SecurityAdmin role got none of them: the
-	// next event it sees is one the server emits to everybody.
+	// next event it sees is one the server emits to everybody, of a type
+	// without RolePermissions.
+	ns := server.NewNodeNameSpace(e.srv, "urn:otfabric:test:marker")
+	marker := server.NewNode(ua.NewStringNodeID(ns.ID(), "MarkerEventType"), server.Attributes{
+		ua.AttributeIDNodeClass:  server.DataValueFromValue(uint32(ua.NodeClassObjectType)),
+		ua.AttributeIDBrowseName: server.DataValueFromValue(&ua.QualifiedName{NamespaceIndex: ns.ID(), Name: "MarkerEventType"}),
+	}, nil, nil)
+	ns.AddNode(marker)
+	e.srv.Node(ua.NewNumericNodeID(0, id.AuditUpdateMethodEventType)).AddRef(marker, server.RefType(id.HasSubtype), true)
 	require.NoError(t, e.srv.EmitBaseEvent(ua.NewNumericNodeID(0, id.Server), &server.BaseEvent{
-		EventID: []byte("marker"), EventType: ua.NewNumericNodeID(0, id.AuditUpdateMethodEventType),
+		EventID: []byte("marker"), EventType: marker.ID(),
 		SourceName: "marker", Time: time.Now(), Severity: 1}))
 	require.Equal(t, "marker", plainEvents()["SourceName"])
 	require.Equal(t, "marker", next()["SourceName"])

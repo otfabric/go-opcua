@@ -210,24 +210,33 @@ func (ac *RBACAccessController) checkPermission(sess *Session, nodeID *ua.NodeID
 	return ua.StatusBadUserAccessDenied
 }
 
-// checkMonitorRead authorizes a monitored item: the diagnostics rules for
-// every item and, for a data item, what the Read service checks (the
-// AccessController and the AccessRestrictions of the node), so that a
-// subscription delivers only values Read would return. It is asked when the
-// item is created and, for a data item, whenever it is sampled or reported;
-// see monitored_item_access.go for what becomes of the status.
+// checkMonitorRead authorizes a monitored item: the diagnostics rules and the
+// AccessRestrictions of the node for every item and, for a data item, what
+// the AccessController tells of a Read, so that a subscription delivers only
+// values Read would return. It is asked when the item is created and, for a
+// data item, whenever it is sampled or reported; see monitored_item_access.go
+// for what becomes of the status. Which events an event item delivers is
+// decided for each of them (mayReceive).
 func (s *Server) checkMonitorRead(ctx context.Context, sc *uasc.SecureChannel, sess *session, rv *ua.ReadValueID) ua.StatusCode {
 	if rv == nil || rv.AttributeID == ua.AttributeIDEventNotifier {
 		var nid *ua.NodeID
 		if rv != nil {
 			nid = rv.NodeID
 		}
-		return s.diag.checkRead(sess, nid)
+		if st := s.diag.checkRead(sess, nid); st != ua.StatusOK || nid == nil {
+			return st
+		}
+		return s.checkNodeRestrictions(sc, nid)
 	}
 	if st := s.checkRead(ctx, sess, rv.NodeID); st != ua.StatusOK {
 		return st
 	}
-	if n := s.Node(rv.NodeID); n != nil {
+	return s.checkNodeRestrictions(sc, rv.NodeID)
+}
+
+// checkNodeRestrictions is checkAccessRestrictions of the node nid.
+func (s *Server) checkNodeRestrictions(sc *uasc.SecureChannel, nid *ua.NodeID) ua.StatusCode {
+	if n := s.Node(nid); n != nil {
 		return checkAccessRestrictions(sc, n)
 	}
 	return ua.StatusOK

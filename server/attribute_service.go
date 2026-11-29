@@ -652,6 +652,8 @@ var attributeWriteBits = map[ua.AttributeID]ua.AttributeWriteMask{
 //   - The value must be a scalar or array of the DataType Part 3 defines for
 //     the Attribute (Part 3 §5.2 to §5.8, summarised in §5.9), else
 //     Bad_TypeMismatch (Part 4 §5.11.4).
+//   - The reserved bits of an EventNotifier "Shall always be zero" (Part 3
+//     §8.59), else Bad_OutOfRange.
 //
 // Server-internal code that sets attributes through Node.SetAttribute or
 // NameSpace.SetAttribute is not subject to these checks.
@@ -675,6 +677,9 @@ func checkAttributeWrite(ns NameSpace, id *ua.NodeID, attr ua.AttributeID, dv *u
 	}
 	if !attributeValueTypeOK(attr, dv) {
 		return ua.StatusBadTypeMismatch
+	}
+	if attr == ua.AttributeIDEventNotifier && eventNotifierBits(dv)&^eventNotifierMask != 0 {
+		return ua.StatusBadOutOfRange
 	}
 	return ua.StatusOK
 }

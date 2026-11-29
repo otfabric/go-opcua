@@ -267,7 +267,7 @@ func (s *Server) reevaluateItems(match func(*MonitoredItem) bool) {
 }
 
 // sentItem is what a NotificationMessage has of a MonitoredItem that needs
-// access rights: a value or, with event, an audit event.
+// access rights: a value or, with event, an event.
 type sentItem struct {
 	item  *MonitoredItem
 	event *BaseEvent
@@ -285,8 +285,7 @@ func sentValues(out []*ua.MonitoredItemNotification, items []*MonitoredItem) []s
 	return sent
 }
 
-// mayReceiveNow is mayReceive for an event that was queued before. An
-// AccessController that panics denies.
+// mayReceiveNow is mayReceive; an AccessController that panics denies.
 func (s *Server) mayReceiveNow(item *MonitoredItem, event *BaseEvent) (ok bool) {
 	defer func() {
 		if r := recover(); r != nil {

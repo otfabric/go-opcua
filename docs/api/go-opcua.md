@@ -564,6 +564,8 @@ Browse executes a synchronous browse request.
 
 A request with more nodes than the MaxNodesPerBrowse of the server (OPC 10000-5 §6.3.11) is sent as several Browse requests, see [Client.Write](#func-client-write).
 
+A NodeID or TypeDefinition of a reference that has the NamespaceURI of a namespace in [Client.Namespaces](#func-client-namespaces) is returned with the index of that namespace and without the URI; [Client.BrowseNext](#func-client-browsenext) and [Client.TranslateBrowsePathsToNodeIDs](#func-client-translatebrowsepathstonodeids) do the same. "If it is specified, then the NamespaceIndex inside the NodeId shall be ignored" (OPC 10000-6 §5.2.2.10). An id of another server (ServerIndex) or with another URI is returned as the server sent it.
+
 #### func (Client) BrowseAll
 
 ```go
@@ -990,6 +992,8 @@ func (c *Client) NodeFromExpandedNodeID(id *ua.ExpandedNodeID) *Node
 ```
 
 NodeFromExpandedNodeID returns a node object which accesses its attributes through this client connection. This is usually needed when working with node ids returned from browse responses by the server.
+
+The namespace index of an id with a NamespaceURI is that of the URI in [Client.Namespaces](#func-client-namespaces) (OPC 10000-6 §5.2.2.10). For a URI that is not there, and for a node of another server (ServerIndex), the node has the NodeID as it is.
 
 #### func (Client) NodeFromPath
 

@@ -462,7 +462,7 @@ func (c *Client) resolveEncodingsLocked(ctx context.Context, d *dynamicTypes, ns
 			var target *ua.NodeID
 			if i < len(res.Results) && res.Results[i] != nil && res.Results[i].StatusCode == ua.StatusOK {
 				for _, r := range res.Results[i].References {
-					if r != nil && r.NodeID != nil && r.NodeID.NodeID != nil && r.NodeID.ServerIndex == 0 && r.NodeID.NamespaceURI == "" {
+					if r != nil && localTarget(r.NodeID) != nil {
 						target = r.NodeID.NodeID
 						break
 					}
@@ -671,7 +671,7 @@ func (c *Client) browseSupertypes(ctx context.Context, batch []*ua.NodeID, got m
 			continue
 		}
 		for _, r := range res.Results[i].References {
-			if r != nil && r.NodeID != nil && r.NodeID.NodeID != nil && r.NodeID.ServerIndex == 0 {
+			if r != nil && localTarget(r.NodeID) != nil {
 				got[n.String()].super = r.NodeID.NodeID
 				break
 			}

@@ -1044,7 +1044,7 @@ The importer handles:
   Namespace", Part 6 §5.1.12): the `InputArguments` of a companion Method
   is `0:InputArguments`. A prefix that names no namespace of the document
   fails the import
-- All node types (Objects, Variables, Methods, DataTypes, ObjectTypes, VariableTypes, ReferenceTypes)
+- All node types (Objects, Variables, Methods, Views, DataTypes, ObjectTypes, VariableTypes, ReferenceTypes)
 - Reference relationships
 - Node attributes (BrowseName, DisplayName, Description, etc.)
 - For variables: the `<Value>` (decoded with `ua.DecodeXML`, see
@@ -1171,8 +1171,9 @@ s.ReportEvent(&server.BaseEvent{ /* ... */ }, nodeID)
 The server provides what an event always has and the application leaves unset
 (Part 5 §6.4.2): the EventId, the EventType (BaseEventType), the Time and the
 ReceiveTime (the time of the report), and the Message (the BrowseName of the
-SourceNode, or of the notifier). The SourceNode, SourceName and Severity are the
-application's. A `BaseEvent` without an EventID gets another EventId in every
+SourceNode, or of the notifier). A Severity that is not set is 1, the lowest, and
+one above 1000 is 1000 ("Values will range from 1 to 1 000"). The SourceNode and
+SourceName are the application's. A `BaseEvent` without an EventID gets another EventId in every
 call of `EmitBaseEvent`: for one event at several nodes use `ReportEvent`, or set
 the EventID. "All Events of the Server shall be accessible subscribing to the
 Events of the Server Object" (Part 5 §8.3.2), which `EmitBaseEvent` on another
@@ -1190,6 +1191,10 @@ the application:
 _ = n.SetAttribute(ua.AttributeIDEventNotifier,
     server.DataValueFromValue(byte(ua.EventNotifierTypeSubscribeToEvents)))
 ```
+
+The reserved bits of an EventNotifier "Shall always be zero" (Part 3 §8.59): they
+read 0 whatever the application or the NodeSet set, and a client that writes
+them gets Bad_OutOfRange.
 
 An event of `ReportEvent` or of a condition is "also provided in the SourceNode
 of the Reference" (Part 3 §7.17, §7.18) for every HasEventSource and
@@ -1404,7 +1409,8 @@ request header's AuditEntryId), ClientUserId, MethodId, StatusCodeId,
 InputArguments and OutputArguments. An access controller that implements
 `EventAccessController` decides who receives them: the
 `RBACAccessController` requires the ReceiveEvents permission of the event
-type (namespace 0 grants it to SecurityAdmin, not to Anonymous).
+type (namespace 0 grants it to SecurityAdmin, not to Anonymous). Who receives
+the other events: [security.md](security.md#access-control-server).
 
 **Delays and re-alarming.** `OnDelay` holds an activation (ActiveState, a
 limit state or the non-exclusive limits) until it has lasted that long; an
@@ -1620,8 +1626,8 @@ _ = s.EmitBaseEvent(pumpID, &server.BaseEvent{ /* ... */ })
 
 - `QueueSize` is revised to `max(1, requested)` (cap 100, or `DurableSubscriptions.MaxQueueSize` in a durable subscription); Overflow InfoBit `0x480` when `QueueSize > 1` and the queue overflows.
 - `DiscardOldest=true` keeps the newest `QueueSize` samples; `false` keeps the oldest `QueueSize-1` plus the newest (e.g. writes `1..5` / QS=3 → `[1,2,5]`).
-- `SetMonitoringMode`: Disabled = no enqueue; Sampling = enqueue only; Reporting = enqueue + Publish.
-- `SetTriggering` (Part 4 §5.13.1.6): an item in Sampling mode linked to a triggering item is published with it — the samples it queued go out when the triggering item's notifications do. A link is to an item of the same subscription and goes when either item is deleted.
+- `SetMonitoringMode`: Disabled = no enqueue; Sampling = enqueue only; Reporting = enqueue + Publish. This holds for data items and event items; Disabled deletes what is queued (Part 4 §5.13.4.1).
+- `SetTriggering` (Part 4 §5.13.1.6): an item in Sampling mode, data or event, reports what it queued when an item it is linked to triggers, with the next Publish response. An item triggers when a notification is queued for it, in Sampling mode without being reported itself; a Disabled item does not trigger. "The first trigger shall occur when the first notification is queued for the triggering item after the creation of the link". A link is to an item of the same subscription and goes when either item is deleted.
 - Subscription `TimestampsToReturn` filters DataChange timestamps the same way as Read.
 - A new monitored item reports its current value once; items that already exist on the same node are not notified again.
 

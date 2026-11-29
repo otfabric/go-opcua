@@ -249,8 +249,9 @@ func (s *Server) isKnownEventType(nodeID *ua.NodeID) bool {
 // The server provides what an event always has (Part 5 §6.4.2) and the
 // application leaves unset, without changing the BaseEvent: the EventId, the
 // EventType (BaseEventType), the Time and the ReceiveTime (the time of the
-// report), and the Message (the BrowseName of the SourceNode, or of the node
-// the event is reported on). An application that receives an event from
+// report), the Message (the BrowseName of the SourceNode, or of the node the
+// event is reported on) and the Severity (1, the lowest; one above 1000, the
+// highest, is reported as 1000). An application that receives an event from
 // another server sets its EventID and Time, and ReceiveTime, when it is not
 // the time of the report, in Fields.
 type BaseEvent struct {
@@ -290,10 +291,13 @@ const fieldReceiveTime = "ReceiveTime"
 //   - ReceiveTime: "each Server applies its own ReceiveTime";
 //   - Message: "A null string is not a valid value; if the Server does not
 //     have a description, it shall return the string part of the BrowseName
-//     of the Node associated with the Event".
+//     of the Node associated with the Event";
+//   - Severity: "Values will range from 1 to 1 000". One that is not set is 1,
+//     "an Event which is informational in nature", one above 1 000 is 1 000.
 //
-// A field the application set is not changed, and neither is event: what is
-// unset is set in a copy. An event that is complete is returned as it is.
+// A field the application set is not changed, the Severity out of range
+// excepted, and neither is event: what is unset is set in a copy. An event that
+// is complete is returned as it is.
 func (s *Server) completeEvent(notifier *ua.NodeID, event *BaseEvent) *BaseEvent {
 	e := *event
 	changed := false
@@ -324,6 +328,9 @@ func (s *Server) completeEvent(notifier *ua.NodeID, event *BaseEvent) *BaseEvent
 				break
 			}
 		}
+	}
+	if sev := min(max(e.Severity, 1), maxSeverity); sev != e.Severity {
+		e.Severity, changed = sev, true
 	}
 	if !changed {
 		return event
@@ -757,8 +764,9 @@ func (s *Server) emitEvent(nodeID *ua.NodeID, event *BaseEvent, wait bool) {
 	items := s.MonitoredItemService.Nodes[nodeID.String()]
 	targets := make([]*MonitoredItem, 0, len(items))
 	for _, item := range items {
-		// Only items in Reporting mode deliver events.
-		if item != nil && item.Sub != nil && item.Mode == ua.MonitoringModeReporting {
+		// An item in Sampling mode queues the event, a disabled one does not
+		// (Part 4 §7.23).
+		if item != nil && item.Sub != nil && item.Mode != ua.MonitoringModeDisabled {
 			targets = append(targets, item)
 		}
 	}
@@ -778,7 +786,7 @@ func (s *Server) emitEvent(nodeID *ua.NodeID, event *BaseEvent, wait bool) {
 // exceed QueueSize up to maxEventQueueSize.
 func (s *Server) deliverToItem(item *MonitoredItem, event *BaseEvent, bypassWhere, refresh bool) {
 	emi := s.eventItems.get(item.ID)
-	if emi == nil || item.Sub == nil || !s.mayReceive(item, event) {
+	if emi == nil || item.Sub == nil || !s.mayReceiveNow(item, event) {
 		return
 	}
 	if !bypassWhere {
@@ -796,12 +804,9 @@ func (s *Server) deliverToItem(item *MonitoredItem, event *BaseEvent, bypassWher
 		}
 	}
 
-	var audit *BaseEvent
-	if event.audit {
-		audit = event
-	}
 	item.Sub.queueEvent(item, &ua.EventFieldList{
 		ClientHandle: item.Req.RequestedParameters.ClientHandle,
 		EventFields:  selectEventFields(event, emi.SelectClauses),
-	}, refresh, audit)
+	}, refresh, event.accessFields())
+	s.MonitoredItemService.trigger(item)
 }

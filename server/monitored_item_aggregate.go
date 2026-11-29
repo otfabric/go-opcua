@@ -277,6 +277,7 @@ func (s *MonitoredItemService) calculateAggregate(item *MonitoredItem, now time.
 		dv.EncodingMask |= ua.DataValueServerTimestamp
 		_ = ua.ApplyTimestampsToReturn(dv, item.timestampsToReturn)
 		item.enqueue(&ua.MonitoredItemNotification{ClientHandle: item.Req.RequestedParameters.ClientHandle, Value: dv})
+		s.triggerLocked(item)
 	}
 	a.next = r.End
 	a.prune()

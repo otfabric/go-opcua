@@ -820,6 +820,9 @@ func (d *jsonDecoder) variantOf(typeNode, value, dimsNode *jsonNode) (*Variant, 
 	if dims != nil {
 		return nil, d.errorf("scalar Variant with Dimensions")
 	}
+	if typ == TypeIDVariant {
+		return nil, d.errorf("the value of a Variant is a Variant") // Part 6 §5.2.2.16
+	}
 	val := reflect.New(et).Elem()
 	if value.isNull() {
 		val.Set(zeroBuiltin(et))

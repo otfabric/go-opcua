@@ -17,11 +17,54 @@ type queuedEvent struct {
 	seq      uint64
 	ef       *ua.EventFieldList
 	overflow bool // an EventQueueOverflowEventType event
-	// audit is the event when it is an audit event, which the session may
-	// not be allowed to receive any more when it is taken for a Publish
-	// response (takeEvents); item is its item.
-	audit *BaseEvent
+	// event is what tells who may receive the event (accessFields), nil for
+	// one that everyone may: the session may not be allowed to any more when
+	// it is taken for a Publish response (takeEvents). item is its item.
+	event *BaseEvent
 	item  *MonitoredItem
+}
+
+// eventMode is what the MonitoringMode of an event item (Part 4 §7.23) makes
+// of its events.
+type eventMode uint8
+
+const (
+	eventsReported  eventMode = iota // REPORTING
+	eventsQueued                     // SAMPLING: "queued", "reporting is disabled"
+	eventsDiscarded                  // DISABLED: "not generated or queued"
+)
+
+// eventModeOf returns the eventMode of an item in mode.
+func eventModeOf(mode ua.MonitoringMode) eventMode {
+	switch mode {
+	case ua.MonitoringModeDisabled:
+		return eventsDiscarded
+	case ua.MonitoringModeSampling:
+		return eventsQueued
+	default:
+		return eventsReported
+	}
+}
+
+// setEventMode sets what becomes of the events of item. "Setting the mode to
+// DISABLED causes all queued Notifications to be deleted" (Part 4
+// §5.13.4.1).
+func (item *MonitoredItem) setEventMode(mode eventMode) {
+	sub := item.Sub
+	sub.evMu.Lock()
+	defer sub.evMu.Unlock()
+	item.evMode = mode
+	if mode == eventsDiscarded {
+		item.events, item.evTriggered = nil, false
+		delete(sub.evItems, item)
+	}
+}
+
+// reportableLocked reports whether the queued events of item are for the
+// next Publish response: in Sampling mode they are when an item that triggers
+// it did (Part 4 §5.13.1.6). Sub.evMu must be held.
+func (item *MonitoredItem) reportableLocked() bool {
+	return item.evMode == eventsReported || item.evTriggered
 }
 
 // setEventQueue sets the revised QueueSize and DiscardOldest of an event item
@@ -47,13 +90,16 @@ func (item *MonitoredItem) setEventQueue(size uint32, discardOldest bool) {
 // heads the queue; otherwise the new event is discarded and the overflow
 // event ends the queue. A queue holds at most one overflow event, so it
 // never has more than QueueSize+1 entries. extra raises the bound to
-// maxEventQueueSize (the events of a ConditionRefresh). audit is the event
-// when it is an audit event.
-func (s *Subscription) queueEvent(item *MonitoredItem, ef *ua.EventFieldList, extra bool, audit *BaseEvent) {
+// maxEventQueueSize (the events of a ConditionRefresh). event tells who may
+// receive it, see queuedEvent. An item in the mode DISABLED queues nothing.
+func (s *Subscription) queueEvent(item *MonitoredItem, ef *ua.EventFieldList, extra bool, event *BaseEvent) {
 	s.evMu.Lock()
 	defer s.evMu.Unlock()
+	if item.evMode == eventsDiscarded {
+		return
+	}
 	s.evSeq++
-	e := queuedEvent{seq: s.evSeq, ef: ef, audit: audit, item: item}
+	e := queuedEvent{seq: s.evSeq, ef: ef, event: event, item: item}
 
 	size := int(item.evQueueSize)
 	if size <= 0 {
@@ -141,11 +187,19 @@ func (s *Subscription) queueLooseEvent(ef *ua.EventFieldList) {
 	s.looseEvents = append(s.looseEvents, queuedEvent{seq: s.evSeq, ef: ef})
 }
 
-// pendingEvents reports whether events wait for a Publish.
+// pendingEvents reports whether events wait for a Publish that takes them.
 func (s *Subscription) pendingEvents() bool {
 	s.evMu.Lock()
 	defer s.evMu.Unlock()
-	return len(s.looseEvents) > 0 || len(s.evItems) > 0
+	if len(s.looseEvents) > 0 {
+		return true
+	}
+	for it := range s.evItems {
+		if it.reportableLocked() {
+			return true
+		}
+	}
+	return false
 }
 
 // dropEventQueue discards the queued events of item, which is being
@@ -160,16 +214,16 @@ func (s *Subscription) dropEventQueue(item *MonitoredItem) {
 // takeEvents removes and returns the queued events of the subscription in
 // the order they were queued, at most limit of them unless unlimited. more
 // reports whether events are left (Part 4 §5.14.1.3 MoreNotifications). An
-// audit event that the session may not receive any more is left out; sent
-// has those it may.
+// event that the session may not receive any more is left out; sent has those
+// it may.
 func (s *Subscription) takeEvents(limit int, unlimited bool) (out []*ua.EventFieldList, sent []sentItem, more bool) {
 	taken, more := s.takeQueued(limit, unlimited)
 	for _, e := range taken {
-		if e.audit != nil {
-			if !s.srv.srv.mayReceiveNow(e.item, e.audit) {
+		if e.event != nil {
+			if !s.srv.srv.mayReceiveNow(e.item, e.event) {
 				continue
 			}
-			sent = append(sent, sentItem{item: e.item, event: e.audit})
+			sent = append(sent, sentItem{item: e.item, event: e.event})
 		}
 		out = append(out, e.ef)
 	}
@@ -193,7 +247,9 @@ func (s *Subscription) takeQueued(limit int, unlimited bool) (out []queuedEvent,
 	}
 	add(&s.looseEvents)
 	for it := range s.evItems {
-		add(&it.events)
+		if it.reportableLocked() {
+			add(&it.events)
+		}
 	}
 	if len(all) == 0 {
 		return nil, false

@@ -104,9 +104,9 @@ func TestDrainQueuedNotifications_MaxAndMode(t *testing.T) {
 	require.False(t, svc.PendingReportableNotifications(1))
 }
 
-// The Sampling-mode items a reporting item triggers are drained with it, in
-// the order of their ids, and the limit applies to them too: a linked item
-// cut off by it leaves more to report.
+// The Sampling-mode items an item triggered are drained too, in the order of
+// the subscription, and the limit applies to them: a linked item cut off by it
+// leaves more to report.
 func TestDrainQueuedNotifications_TriggeredItems(t *testing.T) {
 	sub := &Subscription{ID: 1}
 	trigger := &MonitoredItem{ID: 1, Sub: sub, Mode: ua.MonitoringModeReporting, queueSize: 10,
@@ -120,6 +120,10 @@ func TestDrainQueuedNotifications_TriggeredItems(t *testing.T) {
 		Subs:  map[uint32][]*MonitoredItem{1: {trigger, linked, reporting}},
 		Items: map[uint32]*MonitoredItem{1: trigger, 2: linked, 3: reporting, 4: other},
 	}
+
+	require.False(t, linked.reportable(), "nothing triggered yet")
+	svc.trigger(trigger)
+	require.True(t, svc.PendingReportableNotifications(1))
 
 	out, more := svc.DrainQueuedNotifications(1, 2)
 	require.Equal(t, []int32{1, 20}, valuesOf(out))

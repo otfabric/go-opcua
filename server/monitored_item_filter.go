@@ -598,6 +598,7 @@ func (s *MonitoredItemService) endSample(p itemSample) {
 		Value:        dv,
 	}
 	item.enqueue(val)
+	s.triggerLocked(item)
 	// Sampling queues without waking Publish; Reporting wakes the publish loop.
 	if item.Mode == ua.MonitoringModeReporting {
 		select {

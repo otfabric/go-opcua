@@ -357,11 +357,13 @@ func TestVariant(t *testing.T) {
 			},
 		},
 		{
-			Name:   "Variant",
-			Struct: MustVariant(MustVariant("abc")),
+			Name:   "[]Variant",
+			Struct: MustVariant([]*Variant{MustVariant("abc")}),
 			Bytes: []byte{
 				// variant encoding mask
-				0x18,
+				0x98,
+				// array length
+				0x01, 0x00, 0x00, 0x00,
 				// inner variant encoding mask
 				0x0c,
 				// inner variant value
