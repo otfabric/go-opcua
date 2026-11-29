@@ -161,9 +161,6 @@ func (s *Server) emitTrustAudit(ctx context.Context, auditType uint32, name stri
 	if changed != "" {
 		msg += " changed " + changed
 	}
-	// "The SourceName for Events of this type shall be "Attribute/Call""
-	// (Part 5 §6.4.27).
-	ev.SourceName = "Attribute/Call"
 	ev.Message = ua.NewLocalizedTextWithLocale(msg+failureDetail(sc, nil, certEvent), "en")
 	for k, v := range fields {
 		ev.Fields[k] = ua.MustVariant(v)
