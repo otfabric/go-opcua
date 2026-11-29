@@ -51,7 +51,7 @@ func TestOutOfRange(t *testing.T) {
 	require.Nil(t, r.Codes)
 	require.Equal(t, ua.StatusBadInvalidArgument, methodargs.OutOfRange(ctx, ua.StatusBadInvalidArgument, m, "Length"))
 	require.Equal(t, []ua.StatusCode{ua.StatusOK, ua.StatusBadOutOfRange}, r.Codes)
-	methodargs.OutOfRange(ctx, ua.StatusBadInvalidArgument, m, "Length", "FileHandle")
+	require.Equal(t, ua.StatusBadInvalidArgument, methodargs.OutOfRange(ctx, ua.StatusBadInvalidArgument, m, "Length", "FileHandle"))
 	require.Equal(t, []ua.StatusCode{ua.StatusBadOutOfRange, ua.StatusBadOutOfRange}, r.Codes)
 }
 

@@ -25,11 +25,10 @@ func nullable(s *Server, a *ua.Argument) bool {
 	if a.ValueRank >= 0 {
 		return true
 	}
-	switch typ, _ := argumentBuiltinType(s, a.DataType); typ {
-	case ua.TypeIDString, ua.TypeIDDateTime, ua.TypeIDByteString, ua.TypeIDNodeID, ua.TypeIDLocalizedText:
-		return true
-	}
-	return false
+	typ, _ := argumentBuiltinType(s, a.DataType)
+	return slices.Contains([]ua.TypeID{
+		ua.TypeIDString, ua.TypeIDDateTime, ua.TypeIDByteString, ua.TypeIDNodeID, ua.TypeIDLocalizedText,
+	}, typ)
 }
 
 // nullStructures are the Methods with a meaning for a null Structure: "The
