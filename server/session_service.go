@@ -546,6 +546,9 @@ func (s *SessionService) checkChannelSecurity(sc *uasc.SecureChannel) ua.StatusC
 		return ua.StatusOK
 	}
 	policy, mode := sc.SecurityPolicyURI(), sc.SecurityMode()
+	if s.srv.isVirtualChannel(sc) {
+		return ua.StatusOK // created for the enabled policies only (httpsModes)
+	}
 	policyKnown := false
 	for _, sec := range s.srv.cfg.enabledSec {
 		if sec.secPolicy != policy {

@@ -58,6 +58,10 @@ func (r *managedRole) applicationsAllow(f *roleFacts) bool {
 // endpointsAllow evaluates Endpoints and EndpointsExclude as
 // applicationsAllow does Applications. A session without a configured
 // Endpoint gets no role that has Endpoints.
+//
+// An EndpointsExclude entry with SignAndEncrypt also excludes the opc.https
+// Endpoint of its policy, which has the mode Sign (Part 6 §7.4.1): an entry
+// for the mode it had before v1.43.0 does not stop excluding it.
 func (r *managedRole) endpointsAllow(f *roleFacts) bool {
 	if len(r.endpoints) == 0 {
 		return r.epExclude
@@ -66,7 +70,15 @@ func (r *managedRole) endpointsAllow(f *roleFacts) bool {
 		return false
 	}
 	listed := slices.ContainsFunc(r.endpoints, func(x *ua.EndpointType) bool {
-		return slices.ContainsFunc(f.endpoints, func(ep *ua.EndpointDescription) bool { return endpointMatches(x, ep) })
+		return slices.ContainsFunc(f.endpoints, func(ep *ua.EndpointDescription) bool {
+			if r.epExclude && tlsOnly(ep.TransportProfileURI) && ep.SecurityMode == ua.MessageSecurityModeSign &&
+				x.SecurityMode == ua.MessageSecurityModeSignAndEncrypt {
+				y := *x
+				y.SecurityMode = ep.SecurityMode
+				return endpointMatches(&y, ep)
+			}
+			return endpointMatches(x, ep)
+		})
 	})
 	return listed != r.epExclude
 }

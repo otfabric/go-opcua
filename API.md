@@ -2002,7 +2002,7 @@ server publishes it with `SetServerState`. Without one every request is
 | `WithReverseConnect(clientURL string, opts ...ReverseConnectOption)` | Open reverse connections to the client listening at `clientURL`; see [Reverse connect (server)](#reverse-connect-server) |
 | `WebSocketEndPoint(host string, port int)` | Add an `opc.wss://host:port` endpoint (Part 6 §7.5, wss-uasc-uabinary); the server listens on the first one, port 0 picks a free port |
 | `ListenWebSocketOn(addr string)` | Bind address of the WebSocket listener |
-| `HTTPSEndPoint(host string, port int)` | Add an `opc.https://host:port` endpoint (Part 6 §7.4, https-uabinary): each enabled policy without SecureChannelEnhancements, in its strongest enabled mode |
+| `HTTPSEndPoint(host string, port int)` | Add an `opc.https://host:port` endpoint (Part 6 §7.4, https-uabinary): each enabled policy without SecureChannelEnhancements, with the mode Sign, None with None (§7.4.1) |
 | `ListenHTTPSOn(addr string)` | Bind address of the HTTPS listener |
 | `TLSConfig(cfg *tls.Config)` | TLS certificate (and client authentication) of the `opc.wss` / `opc.https` listeners; default: the RSA application instance certificate. TLS 1.2 minimum |
 | `EnableUAJSON()` | Serve the UA JSON mappings on the same listeners: https-uajson (Part 6 §7.4.5, `application/json` or `application/opcua+uajson`, optionally gzip) with the policies of https-uabinary, and wss-uajson (Part 6 §7.5.2, sub-protocol `opcua+uajson`) with None / None only; advertised as twins of the binary endpoints |

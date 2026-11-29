@@ -32,8 +32,9 @@ func certPool(certs ...*x509.Certificate) *x509.CertPool {
 }
 
 // TestTransportHTTPS_EndpointsAdvertised checks the opc.https endpoints:
-// the HTTPS transport profile, and each enabled policy once, with the
-// strongest mode enabled for it (Part 6 §7.4.1: only the policy matters).
+// the HTTPS transport profile, and each enabled policy once: "The SecurityMode
+// is set to Sign unless the SecurityPolicy is None; in this case the
+// SecurityMode shall be set to None" (Part 6 §7.4.1).
 func TestTransportHTTPS_EndpointsAdvertised(t *testing.T) {
 	_, _, urls := transportServer(t, secureServerOpts(t)...)
 	eps, err := opcua.GetEndpoints(context.Background(), urls[ua.TransportProfileHTTPS], tlsClient(t))
@@ -47,7 +48,7 @@ func TestTransportHTTPS_EndpointsAdvertised(t *testing.T) {
 		if ep.SecurityPolicyURI == ua.SecurityPolicyURINone {
 			require.Equal(t, ua.MessageSecurityModeNone, ep.SecurityMode)
 		} else {
-			require.Equal(t, ua.MessageSecurityModeSignAndEncrypt, ep.SecurityMode)
+			require.Equal(t, ua.MessageSecurityModeSign, ep.SecurityMode)
 			require.NotEmpty(t, ep.ServerCertificate)
 		}
 		require.False(t, seen[ep.SecurityPolicyURI], "policy %s offered twice", ep.SecurityPolicyURI)
@@ -67,7 +68,7 @@ func TestTransportHTTPS_PolicyMatrix(t *testing.T) {
 	exerciseSession(t, c, f, "https-None")
 	for _, pol := range securePolicies {
 		t.Run(shortPolicy(pol), func(t *testing.T) {
-			ep := endpointForTLS(t, addr, pol, ua.MessageSecurityModeSignAndEncrypt)
+			ep := endpointForTLS(t, addr, pol, ua.MessageSecurityModeSign)
 			c := newClient(t, addr, append(secureClientOpts(t, ep, ua.UserTokenTypeAnonymous), tlsClient(t))...)
 			require.Equal(t, pol, c.SecurityPolicy())
 			exerciseSession(t, c, f, "https-"+shortPolicy(pol))
@@ -111,7 +112,7 @@ func TestTransportHTTPS_Username(t *testing.T) {
 	_, err = dialClient(t, addr, tlsClient(t), opcua.SecurityFromEndpoint(none, ua.UserTokenTypeUserName), opcua.AuthUsername("alice", "wrong"))
 	require.ErrorIs(t, err, ua.StatusBadUserAccessDenied, "the password is decrypted, then checked")
 
-	ep := endpointForTLS(t, addr, ua.SecurityPolicyURIBasic256Sha256, ua.MessageSecurityModeSignAndEncrypt)
+	ep := endpointForTLS(t, addr, ua.SecurityPolicyURIBasic256Sha256, ua.MessageSecurityModeSign)
 	c = newClient(t, addr, append(secureClientOpts(t, ep, ua.UserTokenTypeUserName), tlsClient(t), opcua.AuthUsername("alice", "wonderland"))...)
 	_, err = c.ReadValue(ctx, f.Int32)
 	require.NoError(t, err)
@@ -144,7 +145,7 @@ func TestTransportHTTPS_IssuedToken(t *testing.T) {
 		want   string
 	}{
 		{ua.SecurityPolicyURINone, ua.MessageSecurityModeNone, ""},
-		{ua.SecurityPolicyURIBasic256Sha256, ua.MessageSecurityModeSignAndEncrypt, ua.SecurityPolicyURIBasic256Sha256},
+		{ua.SecurityPolicyURIBasic256Sha256, ua.MessageSecurityModeSign, ua.SecurityPolicyURIBasic256Sha256},
 	} {
 		ep := endpointForTLS(t, addr, tc.policy, tc.mode)
 		for _, p := range ep.UserIdentityTokens {
@@ -405,13 +406,49 @@ func TestTransportHTTPS_TrustedApplication(t *testing.T) {
 				}
 				return out
 			}
-			ep := endpointForTLS(t, addr, ua.SecurityPolicyURIBasic256Sha256, ua.MessageSecurityModeSignAndEncrypt)
+			ep := endpointForTLS(t, addr, ua.SecurityPolicyURIBasic256Sha256, ua.MessageSecurityModeSign)
 			want := []string{"Anonymous"}
 			require.Equal(t, want, roles(newClient(t, addr, tlsClient(t))))
 			if opts != nil {
 				want = append(want, "TrustedApplication")
 			}
 			require.Equal(t, want, roles(newClient(t, addr, append(secureClientOpts(t, ep, ua.UserTokenTypeAnonymous), tlsClient(t))...)))
+		})
+	}
+}
+
+// TestTransportHTTPS_SecurityMode: a policy has the mode Sign over HTTPS,
+// whichever modes are enabled for it (Part 6 §7.4.1). The AccessRestrictions
+// are judged by the mode: EncryptionRequired needs "a SecureChannel which
+// encrypts all messages" (Part 3 §8.56).
+func TestTransportHTTPS_SecurityMode(t *testing.T) {
+	const policy = ua.SecurityPolicyURIBasic256Sha256
+	for _, mode := range secureModes {
+		t.Run(mode.String(), func(t *testing.T) {
+			f, srv, urls := transportServer(t, server.EnableSecurity(policy, mode), server.Certificate(pki(t).ServerCert), server.PrivateKey(pki(t).ServerKey))
+			ctx := context.Background()
+			addr := urls[ua.TransportProfileHTTPS]
+			ep := endpointForTLS(t, addr, policy, ua.MessageSecurityModeSign)
+			c := newClient(t, addr, append(secureClientOpts(t, ep, ua.UserTokenTypeAnonymous), tlsClient(t))...)
+			require.Equal(t, ua.MessageSecurityModeSign, c.SecureChannel().SecurityMode())
+
+			restrict := func(r ua.AccessRestrictionType) ua.StatusCode {
+				require.NoError(t, srv.Node(f.Int32).SetAttribute(ua.AttributeIDAccessRestrictions, server.DataValueFromValue(uint16(r))))
+				dv, err := c.ReadValue(ctx, f.Int32)
+				require.NoError(t, err)
+				return dv.Status
+			}
+			require.Equal(t, ua.StatusOK, restrict(ua.AccessRestrictionTypeSigningRequired))
+			require.Equal(t, ua.StatusBadSecurityModeInsufficient, restrict(ua.AccessRestrictionTypeEncryptionRequired))
+
+			// The other transports have the modes that are enabled.
+			eps, err := opcua.GetEndpoints(ctx, urls[ua.TransportProfileUATCP])
+			require.NoError(t, err)
+			for _, ep := range eps {
+				if ep.SecurityPolicyURI == policy {
+					require.Equal(t, mode, ep.SecurityMode)
+				}
+			}
 		})
 	}
 }

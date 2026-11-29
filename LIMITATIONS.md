@@ -378,6 +378,10 @@ behaviour you may notice, and the deviations of peers are in
   certificate changed by ApplyChanges does not make open channels renegotiate
   (OPC 10000-12 §7.10.9); a validator of `WithClientCertificateValidator` is asked again at
   renewals and these checks only.
+- opc.https (`server`, OPC 10000-6 §7.4.1): the SecurityMode is Sign, so what
+  needs SignAndEncrypt (docs/security.md) is not available there, although TLS
+  encrypts. The specification does not say that TLS counts as a SecureChannel
+  that encrypts all messages (OPC 10000-3 §8.56).
 - Profiles of OPC 10000-7: the server claims the Micro Embedded Device 2025
   Server Profile, whose mandatory ConformanceUnits are all evidenced in
   [docs/profiles.md](docs/profiles.md), in its default ServerProfileArray. It

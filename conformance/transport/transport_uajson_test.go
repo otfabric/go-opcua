@@ -105,7 +105,7 @@ func TestTransportUAJSON_PolicyMatrix(t *testing.T) {
 	addr := urls[ua.TransportProfileHTTPS]
 	for _, pol := range securePolicies {
 		t.Run(shortPolicy(pol), func(t *testing.T) {
-			ep := jsonEndpointFor(t, addr, ua.TransportProfileHTTPSJSON, pol, ua.MessageSecurityModeSignAndEncrypt)
+			ep := jsonEndpointFor(t, addr, ua.TransportProfileHTTPSJSON, pol, ua.MessageSecurityModeSign)
 			c := newClient(t, addr, append(secureClientOpts(t, ep, ua.UserTokenTypeAnonymous), tlsClient(t))...)
 			require.True(t, c.SecureChannel().IsJSON())
 			require.Equal(t, pol, c.SecurityPolicy())

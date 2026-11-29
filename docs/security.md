@@ -277,7 +277,15 @@ Over opc.wss the secure conversation runs inside TLS as over opc.tcp, with
 every policy and mode. Over opc.https there is no secure conversation: TLS is
 the only protection of the messages, and the security policy of the endpoint
 (sent in the `OPCUA-SecurityPolicy` header) only selects how the client and
-server nonces are signed in CreateSession / ActivateSession. `ECC_nistP256_AesGcm`
+server nonces are signed in CreateSession / ActivateSession. "The SecurityMode is
+set to Sign unless the SecurityPolicy is None; in this case the SecurityMode shall
+be set to None" (Part 6 §7.4.1): so it is for the endpoints and the sessions of
+opc.https, whichever modes `EnableSecurity` enables for the policy, also
+SignAndEncrypt alone. What needs a channel with SignAndEncrypt is refused there with
+`Bad_SecurityModeInsufficient` although TLS encrypts: nodes with EncryptionRequired
+(Part 3 §8.56), push management, the Methods of the managed RoleSet, the KeyCredential
+Methods, GetSecurityKeys, SetSecurityKeys and GetSecurityGroup of a Security Key
+Server, and the certificate requests of a GDS. `ECC_nistP256_AesGcm`
 and `ECC_nistP256_ChaChaPoly` are not offered over HTTPS: their
 SecureChannelEnhancements bind the session signatures to a secure channel
 thumbprint that HTTPS does not have (`uasc.HTTPSPolicySupported`). A None endpoint over HTTPS
@@ -1079,6 +1087,9 @@ ApplicationsExclude and EndpointsExclude. What it means for security:
   `AccessController` of your own that keeps the Properties from other
   users; the `DefaultAccessController` lets every session on an encrypted
   channel read them.
+- An EndpointsExclude entry with SignAndEncrypt also excludes the opc.https
+  endpoint of its policy, whose mode is Sign (Part 6 §7.4.1) and was
+  SignAndEncrypt before v1.43.0.
 - Application rules and Applications use the ApplicationUri of the Client
   Certificate, and only of one the server validated
   (`WithClientTrustList`, `WithClientCertificateTrustList`,

@@ -490,8 +490,9 @@ srv, err := server.New(
   opc.tcp does. opc.https offers each enabled policy that needs no secure
   conversation (`uasc.HTTPSPolicySupported`: not `ECC_nistP256_AesGcm` and
   `ECC_nistP256_ChaChaPoly`, whose SecureChannelEnhancements bind the session
-  signatures to a channel thumbprint) once, in its strongest
-  enabled mode; a user name is accepted on the None endpoint because TLS
+  signatures to a channel thumbprint) once, with the mode Sign, and None with
+  the mode None (Part 6 §7.4.1), whichever modes are enabled for it: what needs
+  SignAndEncrypt (docs/security.md) is refused there; a user name is accepted on the None endpoint because TLS
   protects it. The UserName token policies of opc.https, and of the opc.wss
   None endpoint, name an RSA security policy that encrypts the password when
   one is enabled (docs/security.md, Part 6 §7.4.1).

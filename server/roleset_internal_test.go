@@ -482,6 +482,19 @@ func TestRoleSetGrants(t *testing.T) {
 	r.epExclude = false
 	require.True(t, r.grants(f), "included")
 	require.False(t, r.grants(&roleFacts{isUser: true, userName: "alice"}), "no Endpoint")
+
+	// The opc.https Endpoint has the mode Sign (Part 6 §7.4.1): an entry with
+	// SignAndEncrypt excludes it still, and does not include it.
+	ep.TransportProfileURI = ua.TransportProfileHTTPS
+	r.endpoints = []*ua.EndpointType{{EndpointURL: "opc.tcp://h:4840", SecurityMode: ua.MessageSecurityModeSignAndEncrypt}}
+	require.False(t, r.grants(f), "not included")
+	r.epExclude = true
+	require.False(t, r.grants(f), "excluded")
+	r.endpoints[0].SecurityPolicyURI = ua.SecurityPolicyURIBasic256
+	require.True(t, r.grants(f), "another policy")
+	r.endpoints[0].SecurityPolicyURI = ""
+	ep.TransportProfileURI = ua.TransportProfileUATCP
+	require.True(t, r.grants(f), "another mode of opc.tcp")
 }
 
 func TestRoleSetGrantAndReevaluate(t *testing.T) {

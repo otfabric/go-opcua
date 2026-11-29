@@ -30,7 +30,7 @@ import (
 const identityPolicy = ua.SecurityPolicyURIBasic256Sha256
 
 // httpsMode is the mode of the sessions of identityPolicy over opc.https.
-const httpsMode = ua.MessageSecurityModeSignAndEncrypt
+const httpsMode = ua.MessageSecurityModeSign
 
 // app is an application with its certificate and key.
 type app struct {

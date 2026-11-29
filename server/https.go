@@ -256,15 +256,19 @@ func newHTTPSServer(ctx context.Context, s *Server, addr string, tlsConfig *tls.
 }
 
 // httpsModes returns the security mode of the virtual channel of each
-// security policy offered over HTTPS: the strongest mode enabled for it.
+// security policy offered over HTTPS, the enabled ones that need no secure
+// conversation: "The SecurityMode is set to Sign unless the SecurityPolicy is
+// None; in this case the SecurityMode shall be set to None" (Part 6 §7.4.1),
+// whichever modes are enabled for the policy elsewhere.
 func (s *Server) httpsModes() map[string]ua.MessageSecurityMode {
 	modes := make(map[string]ua.MessageSecurityMode)
 	for _, sec := range s.cfg.enabledSec {
-		if !uasc.HTTPSPolicySupported(sec.secPolicy) {
-			continue
-		}
-		if sec.secMode > modes[sec.secPolicy] {
-			modes[sec.secPolicy] = sec.secMode
+		switch {
+		case !uasc.HTTPSPolicySupported(sec.secPolicy):
+		case sec.secPolicy != ua.SecurityPolicyURINone:
+			modes[sec.secPolicy] = ua.MessageSecurityModeSign
+		case sec.secMode == ua.MessageSecurityModeNone:
+			modes[sec.secPolicy] = ua.MessageSecurityModeNone
 		}
 	}
 	if len(s.cfg.enabledSec) == 0 {

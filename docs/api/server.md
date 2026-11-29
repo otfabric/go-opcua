@@ -3904,7 +3904,7 @@ host is a host name or an IP address. An IPv6 literal is bracketed in the endpoi
 func HTTPSEndPoint(host string, port int) Option
 ```
 
-HTTPSEndPoint adds an opc.https endpoint at host and port: UA Binary over HTTPS (Part 6 §7.4, transport profile https-uabinary). Every request is an HTTP POST; there is no secure conversation, TLS protects the messages and the security policy only decides how the session nonces are signed. It offers each enabled security policy that does not need a secure conversation (see uasc.HTTPSPolicySupported) with the modes enabled for it. The server listens on the first HTTPS endpoint unless ListenHTTPSOn says otherwise; port 0 picks a free port. The TLS certificate is set with TLSConfig.
+HTTPSEndPoint adds an opc.https endpoint at host and port: UA Binary over HTTPS (Part 6 §7.4, transport profile https-uabinary). Every request is an HTTP POST; there is no secure conversation, TLS protects the messages and the security policy only decides how the session nonces are signed. It offers each enabled security policy that does not need a secure conversation (see uasc.HTTPSPolicySupported) with the mode Sign, and None with the mode None (Part 6 §7.4.1), whichever modes are enabled for it. The server listens on the first HTTPS endpoint unless ListenHTTPSOn says otherwise; port 0 picks a free port. The TLS certificate is set with TLSConfig.
 
 #### func InsecureNoSecurity
 

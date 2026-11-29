@@ -187,3 +187,27 @@ func FuzzHTTPSBody(f *testing.F) {
 		require.Contains(t, []int{http.StatusOK, http.StatusRequestEntityTooLarge}, status)
 	})
 }
+
+// TestHTTPSModes: "The SecurityMode is set to Sign unless the SecurityPolicy is
+// None; in this case the SecurityMode shall be set to None" (Part 6 §7.4.1),
+// whichever modes the policy is enabled with.
+func TestHTTPSModes(t *testing.T) {
+	const a, b, e = ua.SecurityPolicyURIBasic256Sha256, ua.SecurityPolicyURIAes128Sha256RsaOaep, ua.SecurityPolicyURIECCNistP256AesGcm
+	none, sign, encrypt := ua.MessageSecurityModeNone, ua.MessageSecurityModeSign, ua.MessageSecurityModeSignAndEncrypt
+	for name, tc := range map[string]struct {
+		enabled []security
+		want    map[string]ua.MessageSecurityMode
+	}{
+		"not configured":   {nil, map[string]ua.MessageSecurityMode{ua.SecurityPolicyURINone: none}},
+		"None":             {[]security{{ua.SecurityPolicyURINone, none}}, map[string]ua.MessageSecurityMode{ua.SecurityPolicyURINone: none}},
+		"None, other mode": {[]security{{ua.SecurityPolicyURINone, sign}}, map[string]ua.MessageSecurityMode{}},
+		"Sign":             {[]security{{a, sign}}, map[string]ua.MessageSecurityMode{a: sign}},
+		"SignAndEncrypt":   {[]security{{a, encrypt}}, map[string]ua.MessageSecurityMode{a: sign}},
+		"all": {[]security{{a, encrypt}, {ua.SecurityPolicyURINone, none}, {a, sign}, {b, encrypt}, {e, encrypt}},
+			map[string]ua.MessageSecurityMode{ua.SecurityPolicyURINone: none, a: sign, b: sign}},
+	} {
+		s := newTestServer()
+		s.cfg.enabledSec = tc.enabled
+		require.Equal(t, tc.want, s.httpsModes(), name)
+	}
+}
