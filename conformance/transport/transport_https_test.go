@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -280,12 +281,32 @@ func TestTransportHTTPS_Reconnect(t *testing.T) {
 
 	writer := newClient(t, urls[ua.TransportProfileUATCP])
 
-	// Cut connections: HTTPS has no connection the session depends on. A
-	// request that was under way fails (and the client recovers), the next
-	// one opens a new connection; the subscription goes on either way.
-	proxy.DropAll()
+	// Cut connections: HTTPS has no connection the session depends on. The
+	// requests under way fail and the client recovers, with new connections.
+	// The responses are held up until a request is under way, the Read or a
+	// Publish, so that there is a recovery. It is over before the next cut: a
+	// client that cannot recover a subscription, because the connection is
+	// lost again, tells the consumer.
+	proxy.SetStall(testutil.ServerToClient, true)
+	sent := make(chan struct{})
+	var once sync.Once
+	proxy.SetMangle(testutil.ClientToServer, func(b []byte) []byte {
+		once.Do(func() { close(sent) })
+		return b
+	})
+	read := make(chan struct{})
+	go func() {
+		defer close(read)
+		_, _ = c.ReadValue(ctx, f.Int32) // fails if it is the one
+	}()
+	<-sent
 	writeInt32(t, writer, f.Int32, 98)
+	proxy.DropAll()
+	proxy.SetStall(testutil.ServerToClient, false)
+	awaitState(t, states, opcua.Reconnecting)
+	awaitState(t, states, opcua.Connected)
 	awaitValue(t, ch, 0, int32(98))
+	<-read
 
 	// The server cannot be reached: the requests fail, the client reports
 	// the connection lost and recovers once the server is back.

@@ -362,6 +362,7 @@ func testRenewalUnderLoad(t *testing.T) {
 	var (
 		reportsMu sync.Mutex
 		reports   []func()
+		closers   []func()
 	)
 	cleanup.Register(t, e.feed())
 	var opens openCounter
@@ -437,14 +438,32 @@ func testRenewalUnderLoad(t *testing.T) {
 			if err := st.sub.Cancel(ctx); err != nil {
 				sink.Addf("%s: cancel subscription: %v", pol.name, err)
 			}
-			chaoskit.CloseClient(c, rec)
-			st.close()
 			reportsMu.Lock()
+			closers = append(closers, func() { chaoskit.CloseClient(c, rec); st.close() })
 			reports = append(reports, func() { st.report(t); rec.Check(t, true) })
 			reportsMu.Unlock()
 		}(i, pol)
 	}
 	wd.Wait("clients", &wg)
+
+	// Every OpenSecureChannel request is answered. The clients are still
+	// connected and go on renewing: closing a channel does not wait for a
+	// renewal under way, whose response may then never come. A response that
+	// was lost leaves the counts apart for good.
+	answered := chaoskit.Eventually(chaoskit.SettleLimit, func() bool {
+		resp := opens.responses.Load()
+		return resp == opens.requests.Load()
+	})
+	requests, responses := opens.requests.Load(), opens.responses.Load()
+	for _, closeClient := range closers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			closeClient()
+		}()
+	}
+	wd.Wait("closing the clients", &wg)
+
 	if sink.Len() > 0 || opens.requests.Load() < want {
 		stalls.SkipIfStalled(t, renewalStallLimit, "a renewal has 1.5 s before the server gives up the channel")
 	}
@@ -459,8 +478,8 @@ func testRenewalUnderLoad(t *testing.T) {
 	if got := opens.requests.Load(); got < want {
 		t.Errorf("%d OpenSecureChannel requests for %d clients, want at least %d: the channels were not renewed", got, len(pols), want)
 	}
-	if req, resp := opens.requests.Load(), opens.responses.Load(); req != resp {
-		t.Errorf("%d OpenSecureChannel requests but %d responses", req, resp)
+	if !answered {
+		t.Errorf("%d OpenSecureChannel requests but %d responses", requests, responses)
 	}
 	e.requireServerDrained(chaoskit.SettleLimit)
 }
