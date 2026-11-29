@@ -1,0 +1,597 @@
+// SPDX-License-Identifier: MIT
+
+package security
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/otfabric/go-opcua/ua"
+)
+
+// DefaultPushTimeout bounds one connection to a push target and one
+// SetSecurityKeys call on it by default.
+const DefaultPushTimeout = 30 * time.Second
+
+// pushCloseTimeout bounds the end of a session with a push target.
+const pushCloseTimeout = 5 * time.Second
+
+// ErrPusherClosed is returned by the methods that change a closed
+// KeyPusher. It wraps Bad_InvalidState.
+var ErrPusherClosed = fmt.Errorf("pubsub/security: the KeyPusher is closed: %w", ua.StatusBadInvalidState)
+
+// PushSession is a session with a push target, opened for one round of
+// pushes.
+type PushSession interface {
+	// SetSecurityKeys calls SetSecurityKeys (Part 14 §9.1.3.3): keys.Keys[0]
+	// is the current key, the rest are future keys. It must not keep keys:
+	// they are cleared when it returns. Its error must not have keys.
+	SetSecurityKeys(ctx context.Context, securityGroupID string, keys *SecurityKeys) error
+	// Close ends the session.
+	Close(ctx context.Context) error
+}
+
+// KeyPusherConfig configures a KeyPusher.
+type KeyPusherConfig struct {
+	// Dial opens a session with a push target for one round of pushes: over
+	// a SecureChannel with the SecurityPolicyURI of the target and
+	// SignAndEncrypt, with a Server whose ApplicationUri is its
+	// ApplicationURI ("The push operation shall fail if the ApplicationUri
+	// of the connected target Server does not match", Part 14 §8.6.1). It
+	// must return when ctx ends. Required; (*sks.PushDialer).Dial of package
+	// pubsub/sks is the usual one.
+	Dial func(ctx context.Context, t PushTarget) (PushSession, error)
+	// UserTokenTypes are the types of user token Dial has an identity for,
+	// besides Anonymous. A target with another UserTokenType is refused.
+	UserTokenTypes []ua.UserTokenType
+	// Timeout bounds Dial and every SetSecurityKeys call; 0 is
+	// DefaultPushTimeout.
+	Timeout time.Duration
+	// OnError, if set, is called with the error of every failed push;
+	// securityGroupID is "" when the target could not be reached. It is
+	// called from the goroutine of the target, must not block, and must not
+	// call Close.
+	OnError func(applicationURI, securityGroupID string, err error)
+}
+
+// KeyPusher is the push model of a Security Key Service (Part 14 §5.4.5.3
+// Figure 12, §8.6, §8.7): it pushes the keys of the SecurityGroups of a
+// KeyService to push targets, Servers with the Method SetSecurityKeys. It
+// does not depend on a server: server.SKSKeyPusher publishes it in the
+// address space.
+//
+// A SecurityGroup that is connected to a target is pushed at once, then "in
+// a period of half the KeyLifetime" (§8.6.2): at every key change and half
+// a KeyLifetime after it. A failed push is tried again after the
+// RetryInterval of the target, or at the next of those times if that is
+// sooner. A push has the current key and RequestedKeyCount-1 future keys,
+// as far as the group has them (MaxFutureKeyCount). SetSecurityKeys has no
+// argument for the previous key §8.6.2 names: a target keeps the one it
+// was given before.
+//
+// Every target has a goroutine of its own, which opens one session per
+// round and pushes the groups that are due in turn, so that a target that
+// does not answer does not delay another. Close stops and joins them. A
+// KeyPusher is safe for concurrent use.
+type KeyPusher struct {
+	ks     *KeyService
+	cfg    KeyPusherConfig
+	after  func(time.Duration, func()) func() bool
+	ctx    context.Context
+	cancel context.CancelFunc
+	detach func()
+	wg     sync.WaitGroup
+
+	mu        sync.Mutex
+	closed    bool
+	targets   map[string]*pushTarget
+	folders   [][]string
+	listeners map[int]func(string)
+	nextL     int
+}
+
+type pushTarget struct {
+	cfg      PushTarget
+	cancel   context.CancelFunc
+	wake     chan struct{}
+	groups   map[string]*pushGroup
+	lastPush time.Time
+	lastErr  time.Time
+}
+
+// pushGroup is a SecurityGroup connected to a target. gen counts the pushes
+// asked for: the end of a push sets the time of the next one unless another
+// was asked for meanwhile.
+type pushGroup struct {
+	due time.Time
+	gen uint64
+}
+
+// NewKeyPusher returns a KeyPusher for the SecurityGroups of ks, without
+// push targets. A SecurityGroup that is removed from ks is disconnected
+// from its targets. Close ends it.
+func NewKeyPusher(ks *KeyService, cfg KeyPusherConfig) (*KeyPusher, error) {
+	if ks == nil {
+		return nil, errors.New("pubsub/security: KeyPusher needs a KeyService")
+	}
+	if cfg.Dial == nil {
+		return nil, errors.New("pubsub/security: KeyPusher needs a Dial")
+	}
+	if cfg.Timeout <= 0 {
+		cfg.Timeout = DefaultPushTimeout
+	}
+	cfg.UserTokenTypes = slices.Clone(cfg.UserTokenTypes)
+	p := &KeyPusher{
+		ks:        ks,
+		cfg:       cfg,
+		after:     func(d time.Duration, f func()) func() bool { return time.AfterFunc(d, f).Stop },
+		targets:   make(map[string]*pushTarget),
+		listeners: make(map[int]func(string)),
+	}
+	p.ctx, p.cancel = context.WithCancel(context.Background())
+	p.detach = ks.OnChange(func(ev GroupEvent) {
+		if !ev.Added {
+			p.groupRemoved(ev.Config.SecurityGroupID)
+		}
+	})
+	return p, nil
+}
+
+// KeyService returns the KeyService whose keys are pushed.
+func (p *KeyPusher) KeyService() *KeyService { return p.ks }
+
+// Close stops the pushes: the sessions in progress are cancelled and the
+// goroutines of the targets have ended when it returns. The targets can
+// still be read.
+func (p *KeyPusher) Close() error {
+	p.mu.Lock()
+	p.closed = true
+	p.mu.Unlock()
+	p.detach()
+	p.cancel()
+	p.wg.Wait()
+	return nil
+}
+
+// OnChange registers a function called after a push target or folder was
+// added or removed, a SecurityGroup connected or disconnected, or a push
+// ended; applicationURI is that of the target, "" for a folder. The
+// returned function unregisters it. The function must not block.
+func (p *KeyPusher) OnChange(fn func(applicationURI string)) (cancel func()) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	n := p.nextL
+	p.nextL++
+	p.listeners[n] = fn
+	return func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		delete(p.listeners, n)
+	}
+}
+
+func (p *KeyPusher) notify(applicationURI string) {
+	p.mu.Lock()
+	fns := make([]func(string), 0, len(p.listeners))
+	for _, fn := range p.listeners {
+		fns = append(fns, fn)
+	}
+	p.mu.Unlock()
+	for _, fn := range fns {
+		fn(applicationURI)
+	}
+}
+
+// AddPushTarget adds a push target, without SecurityGroups, and the folders
+// of its path that do not exist. Errors carry the status codes of the
+// Method (Part 14 §8.7.2): Bad_InvalidArgument (a *PushTargetError for an
+// argument of the Method), Bad_NodeIdExists for an ApplicationUri in use.
+func (p *KeyPusher) AddPushTarget(t PushTarget) error {
+	if err := t.check(p.cfg.UserTokenTypes); err != nil {
+		return err
+	}
+	t = t.clone()
+	if t.UserTokenType == nil {
+		t.UserTokenType = &ua.UserTokenPolicy{TokenType: ua.UserTokenTypeAnonymous}
+	}
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return ErrPusherClosed
+	}
+	if _, ok := p.targets[t.ApplicationURI]; ok {
+		p.mu.Unlock()
+		return fmt.Errorf("pubsub/security: push target %q exists: %w", t.ApplicationURI, ua.StatusBadNodeIDExists)
+	}
+	for i := range t.Folder {
+		p.addFolderLocked(t.Folder[:i+1])
+	}
+	ctx, cancel := context.WithCancel(p.ctx)
+	pt := &pushTarget{cfg: t, cancel: cancel, wake: make(chan struct{}, 1), groups: make(map[string]*pushGroup)}
+	p.targets[t.ApplicationURI] = pt
+	p.wg.Add(1)
+	go p.run(ctx, pt)
+	p.mu.Unlock()
+	p.notify(t.ApplicationURI)
+	return nil
+}
+
+// RemovePushTarget removes a push target (Bad_NotFound if there is none).
+// A push to it in progress is cancelled, and it does not wait for its end:
+// a SetSecurityKeys request that was already sent may still be executed.
+func (p *KeyPusher) RemovePushTarget(applicationURI string) error {
+	p.mu.Lock()
+	t, err := p.targetLocked(applicationURI)
+	if err == nil {
+		t.cancel()
+		delete(p.targets, applicationURI)
+	}
+	p.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	p.notify(applicationURI)
+	return nil
+}
+
+// targetLocked returns a target of a pusher that is not closed.
+func (p *KeyPusher) targetLocked(applicationURI string) (*pushTarget, error) {
+	if p.closed {
+		return nil, ErrPusherClosed
+	}
+	t, ok := p.targets[applicationURI]
+	if !ok {
+		return nil, fmt.Errorf("pubsub/security: push target %q: %w", applicationURI, ua.StatusBadNotFound)
+	}
+	return t, nil
+}
+
+// AddFolder adds a folder of push targets, and those of its path that do
+// not exist: Bad_InvalidArgument for an empty path or a name that is empty,
+// longer than 512 bytes or no UTF-8, Bad_BrowseNameDuplicated for a folder
+// that exists (Part 14 §8.7.4).
+func (p *KeyPusher) AddFolder(path ...string) error {
+	if len(path) == 0 {
+		return fmt.Errorf("pubsub/security: no push target folder: %w", ua.StatusBadInvalidArgument)
+	}
+	if err := checkFolder(path); err != nil {
+		return err
+	}
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return ErrPusherClosed
+	}
+	if p.hasFolderLocked(path) {
+		p.mu.Unlock()
+		return fmt.Errorf("pubsub/security: push target folder %q exists: %w", path, ua.StatusBadBrowseNameDuplicated)
+	}
+	for i := range path {
+		p.addFolderLocked(path[:i+1])
+	}
+	p.mu.Unlock()
+	p.notify("")
+	return nil
+}
+
+func (p *KeyPusher) hasFolderLocked(path []string) bool {
+	return slices.ContainsFunc(p.folders, func(f []string) bool { return slices.Equal(f, path) })
+}
+
+func (p *KeyPusher) addFolderLocked(path []string) {
+	if !p.hasFolderLocked(path) {
+		p.folders = append(p.folders, slices.Clone(path))
+	}
+}
+
+// RemoveFolder removes a folder of push targets and, "recursively", all
+// folders and push targets in it (Part 14 §8.7.5), as RemovePushTarget
+// does. Bad_NotFound if there is none.
+func (p *KeyPusher) RemoveFolder(path ...string) error {
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return ErrPusherClosed
+	}
+	if !p.hasFolderLocked(path) {
+		p.mu.Unlock()
+		return fmt.Errorf("pubsub/security: push target folder %q: %w", path, ua.StatusBadNotFound)
+	}
+	within := func(f []string) bool { return len(f) >= len(path) && slices.Equal(f[:len(path)], path) }
+	p.folders = slices.DeleteFunc(p.folders, within)
+	for uri, t := range p.targets {
+		if within(t.cfg.Folder) {
+			t.cancel()
+			delete(p.targets, uri)
+		}
+	}
+	p.mu.Unlock()
+	p.notify("")
+	return nil
+}
+
+// Folders returns the paths of the folders of push targets, a folder before
+// the folders in it.
+func (p *KeyPusher) Folders() [][]string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := make([][]string, len(p.folders))
+	for i, f := range p.folders {
+		out[i] = slices.Clone(f)
+	}
+	return out
+}
+
+// PushTargets returns the push targets, sorted by ApplicationURI.
+func (p *KeyPusher) PushTargets() []PushTargetState {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := make([]PushTargetState, 0, len(p.targets))
+	for _, t := range p.targets {
+		out = append(out, t.state())
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ApplicationURI < out[j].ApplicationURI })
+	return out
+}
+
+// PushTarget returns the push target with an ApplicationUri.
+func (p *KeyPusher) PushTarget(applicationURI string) (PushTargetState, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	t, ok := p.targets[applicationURI]
+	if !ok {
+		return PushTargetState{}, false
+	}
+	return t.state(), true
+}
+
+func (t *pushTarget) state() PushTargetState {
+	s := PushTargetState{PushTarget: t.cfg.clone(), LastPushExecutionTime: t.lastPush, LastPushErrorTime: t.lastErr}
+	for g := range t.groups {
+		s.SecurityGroups = append(s.SecurityGroups, g)
+	}
+	sort.Strings(s.SecurityGroups)
+	return s
+}
+
+// ConnectSecurityGroup connects a SecurityGroup to a push target: its keys
+// are pushed now and from then on (Part 14 §8.6.2, §8.6.3). replaced is
+// true if it was connected, which pushes the keys again
+// (Good_EntryReplaced). Bad_NotFound for an unknown target or SecurityGroup.
+func (p *KeyPusher) ConnectSecurityGroup(applicationURI, securityGroupID string) (replaced bool, err error) {
+	p.mu.Lock()
+	t, err := p.targetLocked(applicationURI)
+	if err == nil {
+		// Under p.mu: the removal of a group takes it after this, and
+		// disconnects the group.
+		if _, ok := p.ks.SecurityGroup(securityGroupID); !ok {
+			err = fmt.Errorf("pubsub/security: SecurityGroup %q: %w", securityGroupID, ua.StatusBadNotFound)
+		}
+	}
+	if err != nil {
+		p.mu.Unlock()
+		return false, err
+	}
+	g, replaced := t.groups[securityGroupID]
+	if !replaced {
+		g = &pushGroup{}
+		t.groups[securityGroupID] = g
+	}
+	p.askLocked(t, g)
+	p.mu.Unlock()
+	p.notify(applicationURI)
+	return replaced, nil
+}
+
+// askLocked asks for a push of g to t now.
+func (p *KeyPusher) askLocked(t *pushTarget, g *pushGroup) {
+	g.gen++
+	g.due = p.ks.now()
+	t.poke()
+}
+
+// poke makes the goroutine of t look at its schedule.
+func (t *pushTarget) poke() {
+	select {
+	case t.wake <- struct{}{}:
+	default:
+	}
+}
+
+// DisconnectSecurityGroup disconnects a SecurityGroup from a push target:
+// no push of its keys to the target is started any more (Part 14 §8.6.4).
+// A SecurityGroup that is not connected is no error; an unknown target is
+// Bad_NotFound.
+func (p *KeyPusher) DisconnectSecurityGroup(applicationURI, securityGroupID string) error {
+	p.mu.Lock()
+	t, err := p.targetLocked(applicationURI)
+	if err == nil {
+		delete(t.groups, securityGroupID)
+	}
+	p.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	p.notify(applicationURI)
+	return nil
+}
+
+// TriggerKeyUpdate pushes the keys of all SecurityGroups connected to a
+// target now, "even if not currently scheduled" (Part 14 §8.6.5). It does
+// not wait for the pushes.
+func (p *KeyPusher) TriggerKeyUpdate(applicationURI string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	t, err := p.targetLocked(applicationURI)
+	if err != nil {
+		return err
+	}
+	for _, g := range t.groups {
+		p.askLocked(t, g)
+	}
+	return nil
+}
+
+// groupRemoved disconnects a SecurityGroup that was removed from the
+// KeyService.
+func (p *KeyPusher) groupRemoved(securityGroupID string) {
+	var changed []string
+	p.mu.Lock()
+	for uri, t := range p.targets {
+		if _, ok := t.groups[securityGroupID]; ok {
+			delete(t.groups, securityGroupID)
+			changed = append(changed, uri)
+		}
+	}
+	p.mu.Unlock()
+	for _, uri := range changed {
+		p.notify(uri)
+	}
+}
+
+// run pushes to t until ctx ends.
+func (p *KeyPusher) run(ctx context.Context, t *pushTarget) {
+	defer p.wg.Done()
+	for ctx.Err() == nil {
+		due, wait := p.schedule(t)
+		if len(due) > 0 {
+			p.round(ctx, t, due)
+			continue
+		}
+		stop := func() bool { return false }
+		if wait > 0 {
+			stop = p.after(wait, t.poke)
+		}
+		select {
+		case <-ctx.Done():
+		case <-t.wake:
+		}
+		stop()
+	}
+}
+
+// schedule returns the SecurityGroups to push to t now, sorted, with the
+// generation of their push, and the time until the next one is due (0: none
+// is connected).
+func (p *KeyPusher) schedule(t *pushTarget) (due []duePush, wait time.Duration) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	now := p.ks.now()
+	for id, g := range t.groups {
+		d := g.due.Sub(now)
+		if d <= 0 {
+			due = append(due, duePush{id: id, gen: g.gen})
+		} else if wait == 0 || d < wait {
+			wait = d
+		}
+	}
+	sort.Slice(due, func(i, j int) bool { return due[i].id < due[j].id })
+	return due, wait
+}
+
+// duePush is a push of a SecurityGroup that is due.
+type duePush struct {
+	id  string
+	gen uint64
+}
+
+// round opens a session with t and pushes the groups that are due.
+func (p *KeyPusher) round(ctx context.Context, t *pushTarget, due []duePush) {
+	dctx, cancel := context.WithTimeout(ctx, p.cfg.Timeout)
+	defer cancel()
+	s, err := p.cfg.Dial(dctx, t.cfg.clone())
+	if err != nil {
+		p.pushed(ctx, t, "", err, due...)
+		return
+	}
+	for _, d := range due {
+		if !p.connected(ctx, t, d.id) {
+			continue
+		}
+		p.pushed(ctx, t, d.id, p.push(ctx, s, t, d.id), d)
+	}
+	cctx, cancelClose := context.WithTimeout(context.WithoutCancel(ctx), pushCloseTimeout)
+	defer cancelClose()
+	_ = s.Close(cctx)
+}
+
+// connected reports whether a SecurityGroup is still connected to t.
+func (p *KeyPusher) connected(ctx context.Context, t *pushTarget, securityGroupID string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	_, ok := t.groups[securityGroupID]
+	return ok && ctx.Err() == nil
+}
+
+// push makes one SetSecurityKeys call. The keys are read just before it, so
+// that their TimeToNextKey holds.
+func (p *KeyPusher) push(ctx context.Context, s PushSession, t *pushTarget, securityGroupID string) error {
+	keys, err := p.ks.GetSecurityKeys(securityGroupID, 0, uint32(t.cfg.RequestedKeyCount)-1)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		for _, k := range keys.Keys {
+			clear(k)
+		}
+	}()
+	ctx, cancel := context.WithTimeout(ctx, p.cfg.Timeout)
+	defer cancel()
+	return s.SetSecurityKeys(ctx, securityGroupID, keys)
+}
+
+// pushed notes the end of the pushes done to t, with err, and schedules the
+// next ones. The end of a push that was cancelled, because t was removed or
+// the pusher closed, is neither a success nor a failure.
+func (p *KeyPusher) pushed(ctx context.Context, t *pushTarget, securityGroupID string, err error, done ...duePush) {
+	if ctx.Err() != nil {
+		return
+	}
+	p.mu.Lock()
+	now := p.ks.now()
+	if err == nil {
+		t.lastPush = now
+	} else {
+		t.lastErr = now
+	}
+	for _, d := range done {
+		g, ok := t.groups[d.id]
+		if !ok || g.gen != d.gen {
+			continue
+		}
+		wait, ok := p.ks.untilPush(d.id, now)
+		if err != nil && (!ok || t.cfg.RetryInterval < wait) {
+			wait = t.cfg.RetryInterval
+		}
+		g.due = now.Add(max(wait, minPushInterval))
+	}
+	p.mu.Unlock()
+	if err != nil && p.cfg.OnError != nil {
+		p.cfg.OnError(t.cfg.ApplicationURI, securityGroupID, err)
+	}
+	p.notify(t.cfg.ApplicationURI)
+}
+
+// untilPush returns the time from now to the next scheduled push of a
+// SecurityGroup: the next key change, or the half of the KeyLifetime of the
+// current key if that is still ahead (Part 14 §8.6.2: a period of half the
+// KeyLifetime).
+func (ks *KeyService) untilPush(securityGroupID string, now time.Time) (time.Duration, bool) {
+	ks.mu.Lock()
+	defer ks.mu.Unlock()
+	g, ok := ks.groups[securityGroupID]
+	if !ok {
+		return 0, false
+	}
+	life := g.cfg.KeyLifetime
+	left := life - max(now.Sub(g.curStart), 0)%life
+	if half := left - life/2; half > 0 {
+		return half, true
+	}
+	return left, true
+}

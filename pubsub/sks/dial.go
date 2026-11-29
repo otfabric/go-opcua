@@ -76,7 +76,12 @@ func (d *EndpointDialer) dial(ctx context.Context, url string, want *ua.Endpoint
 	if uri := want.Server.ApplicationURI; uri != "" && (ep.Server == nil || ep.Server.ApplicationURI != uri) {
 		return nil, fmt.Errorf("pubsub/sks: %s is not the SKS %q: %w", url, uri, ua.StatusBadServerURIInvalid)
 	}
-	c, err := opcua.NewClient(ep.EndpointURL, append([]opcua.Option{opcua.SecurityFromEndpoint(ep, d.AuthType)}, d.Options...)...)
+	return openSession(ctx, ep.EndpointURL, append([]opcua.Option{opcua.SecurityFromEndpoint(ep, d.AuthType)}, d.Options...))
+}
+
+// openSession opens a session at url.
+func openSession(ctx context.Context, url string, opts []opcua.Option) (*opcua.Client, error) {
+	c, err := opcua.NewClient(url, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("pubsub/sks: client for %s: %w", url, err)
 	}

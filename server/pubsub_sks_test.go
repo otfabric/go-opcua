@@ -47,6 +47,12 @@ type sksServer struct {
 // target for the rings.
 func startSKS(t *testing.T, ks *pubsubsec.KeyService, pushOpts ...server.SKSOption) *sksServer {
 	t.Helper()
+	return startSKSWith(t, ks, nil, pushOpts...)
+}
+
+// startSKSWith is startSKS with options of EnableSecurityKeyService.
+func startSKSWith(t *testing.T, ks *pubsubsec.KeyService, sksOpts []server.SKSOption, pushOpts ...server.SKSOption) *sksServer {
+	t.Helper()
 	p, err := testpki.Get()
 	require.NoError(t, err)
 	srv, err := server.New(
@@ -73,7 +79,7 @@ func startSKS(t *testing.T, ks *pubsubsec.KeyService, pushOpts ...server.SKSOpti
 		}),
 	)
 	require.NoError(t, err)
-	h, err := srv.EnableSecurityKeyService(ks)
+	h, err := srv.EnableSecurityKeyService(ks, sksOpts...)
 	require.NoError(t, err)
 	rings := &pubsubsec.KeyRings{}
 	require.NoError(t, srv.EnableSecurityKeyPush(rings, pushOpts...))

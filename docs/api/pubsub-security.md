@@ -44,10 +44,22 @@ const DefaultMaxPastKeys = 2
 DefaultMaxPastKeys is the number of past keys a KeyRing keeps by default to decrypt messages that were in flight during a key change.
 
 ```go
+const DefaultPushTimeout = 30 * time.Second
+```
+
+DefaultPushTimeout bounds one connection to a push target and one SetSecurityKeys call on it by default.
+
+```go
 const MaxSecurityGroupIDLength = 512
 ```
 
 MaxSecurityGroupIDLength is the longest SecurityGroupId a KeyService accepts (open62541 ua\_pubsub\_securitygroup.c).
+
+```go
+const MinRequestedKeyCount = 3
+```
+
+MinRequestedKeyCount is the smallest RequestedKeyCount of a PushTarget: "The minimum setting for this is three" (Part 14 §8.6.1).
 
 ## Variables
 
@@ -80,6 +92,12 @@ var ErrPolicyMismatch = fmt.Errorf("pubsub/security: security policy mismatch: %
 
 ErrPolicyMismatch is returned when keys are offered for a SecurityGroup with another security policy (Bad\_SecurityPolicyRejected).
 
+```go
+var ErrPusherClosed = fmt.Errorf("pubsub/security: the KeyPusher is closed: %w", ua.StatusBadInvalidState)
+```
+
+ErrPusherClosed is returned by the methods that change a closed KeyPusher. It wraps Bad\_InvalidState.
+
 ## Functions
 
 ### func AllowAll
@@ -96,7 +114,7 @@ AllowAll is an Authorizer that allows every operation, including to anonymous ca
 func Authorize(ctx context.Context, a Authorizer, c *Caller, op Operation, securityGroupID string) error
 ```
 
-Authorize checks a call to a Security Key Service method: the secure channel must use SignAndEncrypt (Part 14 §8.3.2, §8.4: the keys must only travel encrypted; Bad\_SecurityModeInsufficient otherwise), then the Authorizer (DefaultAuthorizer if nil) decides (Bad\_UserAccessDenied).
+Authorize checks a call to a Security Key Service method: the secure channel must use SignAndEncrypt (Part 14 §8.3.2, §8.4: the keys must only travel encrypted; Bad\_SecurityModeInsufficient otherwise), then the Authorizer (DefaultAuthorizer if nil) decides (Bad\_UserAccessDenied). The operations on push targets carry no keys and need "at least a signed communication channel" (§8.6.3 to §8.6.5, §8.7.2, §8.7.3): Sign or SignAndEncrypt.
 
 ### func DefaultAuthorizer
 
@@ -138,7 +156,7 @@ StatusCode returns the OPC UA status code carried by err: the ua.StatusCode it w
 type Authorizer func(ctx context.Context, c *Caller, op Operation, securityGroupID string) error
 ```
 
-Authorizer decides whether a caller may perform an operation on a SecurityGroup (securityGroupID is "" for operations without one). It returns nil to allow it, else an error, typically ua.StatusBadUserAccessDenied. It is consulted after the secure channel was found to be encrypted.
+Authorizer decides whether a caller may perform an operation on a SecurityGroup (securityGroupID is "" for operations without one). It returns nil to allow it, else an error, typically ua.StatusBadUserAccessDenied. It is consulted after the secure channel was found to be secure enough for the operation, see Authorize.
 
 #### func RequireRoles
 
@@ -202,6 +220,160 @@ type GroupEvent struct {
 ```
 
 GroupEvent tells a KeyService listener that a SecurityGroup was added or removed.
+
+### type KeyPusher
+
+```go
+type KeyPusher struct {
+	// contains filtered or unexported fields
+}
+```
+
+KeyPusher is the push model of a Security Key Service (Part 14 §5.4.5.3 Figure 12, §8.6, §8.7): it pushes the keys of the SecurityGroups of a KeyService to push targets, Servers with the Method SetSecurityKeys. It does not depend on a server: server.SKSKeyPusher publishes it in the address space.
+
+A SecurityGroup that is connected to a target is pushed at once, then "in a period of half the KeyLifetime" (§8.6.2): at every key change and half a KeyLifetime after it. A failed push is tried again after the RetryInterval of the target, or at the next of those times if that is sooner. A push has the current key and RequestedKeyCount-1 future keys, as far as the group has them (MaxFutureKeyCount). SetSecurityKeys has no argument for the previous key §8.6.2 names: a target keeps the one it was given before.
+
+Every target has a goroutine of its own, which opens one session per round and pushes the groups that are due in turn, so that a target that does not answer does not delay another. Close stops and joins them. A KeyPusher is safe for concurrent use.
+
+#### func NewKeyPusher
+
+```go
+func NewKeyPusher(ks *KeyService, cfg KeyPusherConfig) (*KeyPusher, error)
+```
+
+NewKeyPusher returns a KeyPusher for the SecurityGroups of ks, without push targets. A SecurityGroup that is removed from ks is disconnected from its targets. Close ends it.
+
+#### func (KeyPusher) AddFolder
+
+```go
+func (p *KeyPusher) AddFolder(path ...string) error
+```
+
+AddFolder adds a folder of push targets, and those of its path that do not exist: Bad\_InvalidArgument for an empty path or a name that is empty, longer than 512 bytes or no UTF-8, Bad\_BrowseNameDuplicated for a folder that exists (Part 14 §8.7.4).
+
+#### func (KeyPusher) AddPushTarget
+
+```go
+func (p *KeyPusher) AddPushTarget(t PushTarget) error
+```
+
+AddPushTarget adds a push target, without SecurityGroups, and the folders of its path that do not exist. Errors carry the status codes of the Method (Part 14 §8.7.2): Bad\_InvalidArgument (a \*PushTargetError for an argument of the Method), Bad\_NodeIdExists for an ApplicationUri in use.
+
+#### func (KeyPusher) Close
+
+```go
+func (p *KeyPusher) Close() error
+```
+
+Close stops the pushes: the sessions in progress are cancelled and the goroutines of the targets have ended when it returns. The targets can still be read.
+
+#### func (KeyPusher) ConnectSecurityGroup
+
+```go
+func (p *KeyPusher) ConnectSecurityGroup(applicationURI, securityGroupID string) (replaced bool, err error)
+```
+
+ConnectSecurityGroup connects a SecurityGroup to a push target: its keys are pushed now and from then on (Part 14 §8.6.2, §8.6.3). replaced is true if it was connected, which pushes the keys again (Good\_EntryReplaced). Bad\_NotFound for an unknown target or SecurityGroup.
+
+#### func (KeyPusher) DisconnectSecurityGroup
+
+```go
+func (p *KeyPusher) DisconnectSecurityGroup(applicationURI, securityGroupID string) error
+```
+
+DisconnectSecurityGroup disconnects a SecurityGroup from a push target: no push of its keys to the target is started any more (Part 14 §8.6.4). A SecurityGroup that is not connected is no error; an unknown target is Bad\_NotFound.
+
+#### func (KeyPusher) Folders
+
+```go
+func (p *KeyPusher) Folders() [][]string
+```
+
+Folders returns the paths of the folders of push targets, a folder before the folders in it.
+
+#### func (KeyPusher) KeyService
+
+```go
+func (p *KeyPusher) KeyService() *KeyService
+```
+
+KeyService returns the KeyService whose keys are pushed.
+
+#### func (KeyPusher) OnChange
+
+```go
+func (p *KeyPusher) OnChange(fn func(applicationURI string)) (cancel func())
+```
+
+OnChange registers a function called after a push target or folder was added or removed, a SecurityGroup connected or disconnected, or a push ended; applicationURI is that of the target, "" for a folder. The returned function unregisters it. The function must not block.
+
+#### func (KeyPusher) PushTarget
+
+```go
+func (p *KeyPusher) PushTarget(applicationURI string) (PushTargetState, bool)
+```
+
+PushTarget returns the push target with an ApplicationUri.
+
+#### func (KeyPusher) PushTargets
+
+```go
+func (p *KeyPusher) PushTargets() []PushTargetState
+```
+
+PushTargets returns the push targets, sorted by ApplicationURI.
+
+#### func (KeyPusher) RemoveFolder
+
+```go
+func (p *KeyPusher) RemoveFolder(path ...string) error
+```
+
+RemoveFolder removes a folder of push targets and, "recursively", all folders and push targets in it (Part 14 §8.7.5), as RemovePushTarget does. Bad\_NotFound if there is none.
+
+#### func (KeyPusher) RemovePushTarget
+
+```go
+func (p *KeyPusher) RemovePushTarget(applicationURI string) error
+```
+
+RemovePushTarget removes a push target (Bad\_NotFound if there is none). A push to it in progress is cancelled, and it does not wait for its end: a SetSecurityKeys request that was already sent may still be executed.
+
+#### func (KeyPusher) TriggerKeyUpdate
+
+```go
+func (p *KeyPusher) TriggerKeyUpdate(applicationURI string) error
+```
+
+TriggerKeyUpdate pushes the keys of all SecurityGroups connected to a target now, "even if not currently scheduled" (Part 14 §8.6.5). It does not wait for the pushes.
+
+### type KeyPusherConfig
+
+```go
+type KeyPusherConfig struct {
+	// Dial opens a session with a push target for one round of pushes: over
+	// a SecureChannel with the SecurityPolicyURI of the target and
+	// SignAndEncrypt, with a Server whose ApplicationUri is its
+	// ApplicationURI ("The push operation shall fail if the ApplicationUri
+	// of the connected target Server does not match", Part 14 §8.6.1). It
+	// must return when ctx ends. Required; (*sks.PushDialer).Dial of package
+	// pubsub/sks is the usual one.
+	Dial func(ctx context.Context, t PushTarget) (PushSession, error)
+	// UserTokenTypes are the types of user token Dial has an identity for,
+	// besides Anonymous. A target with another UserTokenType is refused.
+	UserTokenTypes []ua.UserTokenType
+	// Timeout bounds Dial and every SetSecurityKeys call; 0 is
+	// DefaultPushTimeout.
+	Timeout time.Duration
+	// OnError, if set, is called with the error of every failed push;
+	// securityGroupID is "" when the target could not be reached. It is
+	// called from the goroutine of the target, must not block, and must not
+	// call Close.
+	OnError func(applicationURI, securityGroupID string, err error)
+}
+```
+
+KeyPusherConfig configures a KeyPusher.
 
 ### type KeyRing
 
@@ -503,6 +675,16 @@ const (
 	OpRemoveSecurityGroup
 	// OpGetSecurityGroup looks up the node of a SecurityGroup.
 	OpGetSecurityGroup
+	// OpConfigurePushTargets adds or removes a PubSubKeyPushTarget or a
+	// folder of them, or triggers a push (Part 14 §8.6.5, §8.7): the
+	// Methods that name no SecurityGroup.
+	OpConfigurePushTargets
+	// OpConnectSecurityGroup and OpDisconnectSecurityGroup connect a
+	// SecurityGroup to a PubSubKeyPushTarget and disconnect it (Part 14
+	// §8.6.3, §8.6.4). Connecting makes the SKS send the keys of the group
+	// to that Server.
+	OpConnectSecurityGroup
+	OpDisconnectSecurityGroup
 )
 ```
 
@@ -613,6 +795,100 @@ func PolicyByURI(uri string) (Policy, error)
 ```
 
 PolicyByURI returns the policy with the given SecurityPolicyUri.
+
+### type PushSession
+
+```go
+type PushSession interface {
+	// SetSecurityKeys calls SetSecurityKeys (Part 14 §9.1.3.3): keys.Keys[0]
+	// is the current key, the rest are future keys. It must not keep keys:
+	// they are cleared when it returns. Its error must not have keys.
+	SetSecurityKeys(ctx context.Context, securityGroupID string, keys *SecurityKeys) error
+	// Close ends the session.
+	Close(ctx context.Context) error
+}
+```
+
+PushSession is a session with a push target, opened for one round of pushes.
+
+### type PushTarget
+
+```go
+type PushTarget struct {
+	// ApplicationURI is the ApplicationUri of the target, and the name of
+	// the PubSubKeyPushTarget (§8.7.2). It identifies the target.
+	ApplicationURI string
+	// EndpointURL is the URL of the Endpoint of the target: an opc.tcp,
+	// opc.wss or opc.https URL.
+	EndpointURL string
+	// SecurityPolicyURI is the SecurityPolicy of the SecureChannel to the
+	// target. "The MessageSecurityMode shall always be SignAndEncrypt"
+	// (§8.6.1): the policy None is refused.
+	SecurityPolicyURI string
+	// UserTokenType has the type of the user token of the connection. Nil
+	// is Anonymous: "authorization is accomplished in this case with the
+	// application identity of the SKS" (§8.6.1).
+	UserTokenType *ua.UserTokenPolicy
+	// RequestedKeyCount is the number of keys of each push, at least
+	// MinRequestedKeyCount.
+	RequestedKeyCount uint16
+	// RetryInterval is the interval at which a failed push is tried again,
+	// at least 100 ms (a bound of this library).
+	RetryInterval time.Duration
+	// Folder is the path of the PubSubKeyPushTargetFolder names below
+	// PublishSubscribe.KeyPushTargets the target is in; empty for
+	// KeyPushTargets itself.
+	Folder []string
+}
+```
+
+PushTarget configures a PubSubKeyPushTarget of a KeyPusher: "all information required to establish a secure connection to the Server that is the target of a push operation" (PubSubKeyPushTargetType, Part 14 §8.6.1; the arguments of AddPushTarget, §8.7.2). It does not change: "the PubSubKeyPushTarget must be removed and a new PubSubKeyPushTarget with updated connection information must be added" (§8.6.1).
+
+### type PushTargetError
+
+```go
+type PushTargetError struct {
+	// Arguments are the names of the invalid arguments of AddPushTarget
+	// (Part 14 §8.7.2), in their order.
+	Arguments []string
+}
+```
+
+PushTargetError is the error of KeyPusher.AddPushTarget for a PushTarget with invalid members. It wraps Bad\_InvalidArgument.
+
+#### func (PushTargetError) Error
+
+```go
+func (e *PushTargetError) Error() string
+```
+
+Error implements error.
+
+#### func (PushTargetError) Unwrap
+
+```go
+func (e *PushTargetError) Unwrap() error
+```
+
+Unwrap returns Bad\_InvalidArgument.
+
+### type PushTargetState
+
+```go
+type PushTargetState struct {
+	PushTarget
+	// SecurityGroups are the SecurityGroupIds connected to the target,
+	// sorted.
+	SecurityGroups []string
+	// LastPushExecutionTime is "the time the last push operation was
+	// executed successfully", LastPushErrorTime "the last time a push
+	// operation failed" (§8.6.1). Zero: none has.
+	LastPushExecutionTime time.Time
+	LastPushErrorTime     time.Time
+}
+```
+
+PushTargetState is a PushTarget of a KeyPusher with its state.
 
 ### type SecurityGroupConfig
 

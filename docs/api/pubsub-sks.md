@@ -271,6 +271,35 @@ type PullerOptions struct {
 
 PullerOptions configure a Puller.
 
+### type PushDialer
+
+```go
+type PushDialer struct {
+	// Options are the options of every client: the certificate, key and
+	// trust of the SKS application. The security of the selected endpoint
+	// and the identity of Credentials are added.
+	Options []opcua.Option
+	// Certificate is the DER certificate given in Options, used to select
+	// an endpoint whose policy can use it.
+	Certificate []byte
+	// Credentials returns the options of the user identity for a target
+	// whose UserTokenType is not Anonymous, such as opcua.AuthUsername.
+	// Required for such targets; their types go into the UserTokenTypes of
+	// the security.KeyPusherConfig.
+	Credentials func(ctx context.Context, t security.PushTarget) ([]opcua.Option, error)
+}
+```
+
+PushDialer opens the sessions of a security.KeyPusher with its push targets (Part 14 §5.4.5.3 Figure 12, §8.6.1): GetEndpoints on the EndpointUrl of the target, the SignAndEncrypt endpoint with its SecurityPolicyUri and the transport of that URL, a check that the endpoint has its ApplicationUri (Bad\_ServerUriInvalid), and a session at the EndpointUrl. The client then compares the ApplicationUri with that of the server certificate and of the CreateSession response.
+
+#### func (PushDialer) Dial
+
+```go
+func (d *PushDialer) Dial(ctx context.Context, t security.PushTarget) (security.PushSession, error)
+```
+
+Dial connects to the push target t. It is a security.KeyPusherConfig.Dial.
+
 ### type Result
 
 ```go
