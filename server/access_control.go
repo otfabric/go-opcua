@@ -26,6 +26,11 @@ import (
 // server itself sees to it when the user, the roles or the channel of a
 // session change.
 //
+// CheckBrowse is asked for the Node of a Browse, BrowseNext, Query or
+// TranslateBrowsePathsToNodeIds and for the target of each Reference that
+// these return or follow: the References to a Node it denies are left out
+// (Part 3 §8.55, Browse).
+//
 // The [Session] parameter is the session of the request (nil without one):
 // its SessionId, user identity and roles, for role-based or user-based
 // access control.
@@ -195,7 +200,7 @@ func (ac *RBACAccessController) checkPermission(sess *Session, nodeID *ua.NodeID
 	roles := sessionRoles(s)
 	for _, rp := range perms {
 		for _, role := range roles {
-			if rp.RoleID != nil && rp.RoleID.String() == role.String() {
+			if rp.RoleID != nil && rp.RoleID.Equal(role) {
 				if rp.Permissions&required != 0 {
 					return ua.StatusOK
 				}
