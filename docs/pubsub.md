@@ -583,17 +583,21 @@ keys, need a signed channel, §8.4.2 to §8.5.3) and accepts pushed keys with
 `srv.EnableSecurityKeyPush` ([Pushed keys](#pushed-keys));
 [Push model](#push-model) is the SKS side of that.
 The past, current and future keys of a SecurityGroup fit the Keys array of
-one GetSecurityKeys result (65535): `AddSecurityGroup` refuses a
-`MaxPastKeyCount` + `MaxFutureKeyCount` above 65534 with `Bad_InvalidArgument`.
+one GetSecurityKeys result (65535): the Method AddSecurityGroup adjusts a
+`MaxPastKeyCount` + `MaxFutureKeyCount` above 65534 to the limit ("If the
+requested value exceeds the limits defined by the SKS, the value is
+adjusted", §8.5.2), and `KeyService.AddSecurityGroup` refuses it. A KeyLifetime
+of 0 is 1 hour and a null or empty SecurityPolicyUri that of
+PubSub-Aes256-CTR, the defaults of the SKS; another SecurityPolicyUri the SKS
+does not support is `Bad_InvalidArgument`.
 An `AddSecurityGroup` of a SecurityGroup the SKS has with the same
 parameters (SecurityPolicyUri, KeyLifetime, MaxFutureKeyCount,
 MaxPastKeyCount, folder) returns its SecurityGroupId and NodeId with
 `Good_DataIgnored`; with other parameters it is `Bad_NodeIdExists` (Part 14
-§8.5.2). Deviations: `GetSecurityGroup` of an unknown SecurityGroupId is
-`Bad_NotFound` (§8.3.3 says `Bad_NoMatch`), and `AddSecurityGroup` refuses
-a KeyLifetime of 0 and an empty SecurityPolicyUri instead of taking the
-defaults of the SKS, and an unknown SecurityPolicyUri with
-`Bad_SecurityPolicyRejected` instead of `Bad_InvalidArgument` (§8.5.2).
+§8.5.2). GetSecurityGroup of an unknown SecurityGroupId is `Bad_NoMatch`
+(§8.3.3). Deviations (§8.5.2): a MaxFutureKeyCount of 0 is 0 and not the
+default of the SKS, and a KeyLifetime outside the range of the SKS is refused
+and not adjusted.
 
 SecurityGroups are in SecurityGroupFolders (`SecurityGroupFolder` of the
 `SecurityGroupConfig`, or AddSecurityGroupFolder), which their parent folder

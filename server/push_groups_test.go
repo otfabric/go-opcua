@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/methodargs"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/internal/testutil/testpki"
 	"github.com/otfabric/go-opcua/ua"
@@ -180,7 +181,8 @@ func TestPushCreateSelfSignedCertificate(t *testing.T) {
 	require.WithinDuration(t, time.Now().Add(365*24*time.Hour), cert.NotAfter, time.Hour)
 	require.Equal(t, cur.PublicKey.(*rsa.PublicKey).N.BitLen(), cert.PublicKey.(*rsa.PublicKey).N.BitLen())
 
-	// Errors.
+	// Errors: "The keySizeInBits is not supported" is Bad_OutOfRange (Part 12
+	// §7.10.6).
 	for _, tc := range []struct {
 		group, typ *ua.NodeID
 		subject    string
@@ -193,10 +195,10 @@ func TestPushCreateSelfSignedCertificate(t *testing.T) {
 		{defaultGroup, rsaType, "X=1", nil, nil, 0, ua.StatusBadInvalidArgument},
 		{defaultGroup, rsaType, "", []string{"bad name"}, nil, 0, ua.StatusBadInvalidArgument},
 		{defaultGroup, rsaType, "", nil, []string{"300.1.1.1"}, 0, ua.StatusBadInvalidArgument},
-		{defaultGroup, rsaType, "", nil, nil, 1024, ua.StatusBadInvalidArgument},
-		{defaultGroup, ua.NewNumericNodeID(0, id.RsaMinApplicationCertificateType), "", nil, nil, 2047, ua.StatusBadInvalidArgument},
-		{defaultGroup, ua.NewNumericNodeID(0, id.EccNistP256ApplicationCertificateType), "", nil, nil, 384, ua.StatusBadInvalidArgument},
-		{httpsGroup, httpsType, "", nil, nil, 1000, ua.StatusBadInvalidArgument},
+		{defaultGroup, rsaType, "", nil, nil, 1024, ua.StatusBadOutOfRange},
+		{defaultGroup, ua.NewNumericNodeID(0, id.RsaMinApplicationCertificateType), "", nil, nil, 2047, ua.StatusBadOutOfRange},
+		{defaultGroup, ua.NewNumericNodeID(0, id.EccNistP256ApplicationCertificateType), "", nil, nil, 384, ua.StatusBadOutOfRange},
+		{httpsGroup, httpsType, "", nil, nil, 1000, ua.StatusBadOutOfRange},
 	} {
 		_, sc := selfSigned(t, s, ctx, tc.group, tc.typ, tc.subject, tc.dns, tc.ips, 1, tc.bits)
 		require.Equal(t, tc.want, sc, "%+v", tc)
@@ -312,8 +314,13 @@ func TestPushHTTPSGroup(t *testing.T) {
 	require.Nil(t, s.HTTPSCertificate())
 
 	// A CSR for a group without a certificate needs a subject and a new key.
-	_, sc = pushCall(t, s, ctx, scObj, mCSR, httpsGroup, nullNode, "", true, make([]byte, 32))
+	ar := &methodargs.Results{N: 5}
+	_, sc = pushCall(t, s, methodargs.With(ctx, ar), scObj, mCSR, httpsGroup, nullNode, "", true, make([]byte, 32))
 	require.Equal(t, ua.StatusBadInvalidArgument, sc)
+	require.Equal(t, []ua.StatusCode{0, 0, ua.StatusBadOutOfRange, 0, 0}, ar.Codes)
+	_, sc = pushCall(t, s, methodargs.With(ctx, ar), scObj, mCSR, httpsGroup, nullNode, "", false, nil)
+	require.Equal(t, ua.StatusBadInvalidArgument, sc)
+	require.Equal(t, []ua.StatusCode{0, 0, ua.StatusBadOutOfRange, ua.StatusBadOutOfRange, 0}, ar.Codes)
 	out, sc = pushCall(t, s, ctx, scObj, mCSR, httpsGroup, nullNode, "CN=fresh", true, make([]byte, 32))
 	require.Equal(t, ua.StatusOK, sc)
 	req, err = uapolicy.ParseCertificateRequest(out[0].Value().([]byte))
@@ -449,11 +456,12 @@ func TestPushPFX(t *testing.T) {
 	require.Equal(t, newCert, cert)
 	require.True(t, key.(*rsa.PrivateKey).Equal(newKey))
 
-	// A wrong password, a PFX of another key, no password.
+	// A wrong password ("The PrivateKey is invalid", Part 12 §7.10.5), a PFX of
+	// another key, no password.
 	wrong, err := uapolicy.EncodePFX(newKey, [][]byte{newCert}, "other")
 	require.NoError(t, err)
 	_, sc = pushCall(t, s, ctx, scObj, mUpdate, defaultGroup, rsaType, newCert, [][]byte{}, "pfx", wrong)
-	require.Equal(t, ua.StatusBadSecurityChecksFailed, sc)
+	require.Equal(t, ua.StatusBadNotSupported, sc)
 	other, err := uapolicy.EncodePFX(p.ClientKey, [][]byte{p.ClientCert}, "secret")
 	require.NoError(t, err)
 	_, sc = pushCall(t, s, ctx, scObj, mUpdate, defaultGroup, rsaType, newCert, [][]byte{}, "PFX", other)
@@ -469,7 +477,7 @@ func TestPushPFX(t *testing.T) {
 	_, sc = pushCall(t, s2, ctx2, scObj, mUpdate, defaultGroup, rsaType, newCert, [][]byte{}, "PFX", bare)
 	require.Equal(t, ua.StatusOK, sc)
 	_, sc = pushCall(t, s2, ctx2, scObj, mUpdate, defaultGroup, rsaType, newCert, [][]byte{}, "PFX", pfx)
-	require.Equal(t, ua.StatusBadSecurityChecksFailed, sc)
+	require.Equal(t, ua.StatusBadNotSupported, sc)
 }
 
 func TestPushResetToServerDefaults(t *testing.T) {

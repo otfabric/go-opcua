@@ -86,21 +86,7 @@ func (s ShelvingState) stateID() uint32 {
 // shelvingTransitionID is the Transition of the ShelvedStateMachineType from
 // one state to another (Part 9 §5.8.10.1), 0 if there is none.
 func shelvingTransitionID(from, to ShelvingState) uint32 {
-	switch {
-	case from == Unshelved && to == TimedShelved:
-		return id.ShelvedStateMachineTypeUnshelvedToTimedShelved
-	case from == Unshelved && to == OneShotShelved:
-		return id.ShelvedStateMachineTypeUnshelvedToOneShotShelved
-	case from == TimedShelved && to == Unshelved:
-		return id.ShelvedStateMachineTypeTimedShelvedToUnshelved
-	case from == TimedShelved && to == OneShotShelved:
-		return id.ShelvedStateMachineTypeTimedShelvedToOneShotShelved
-	case from == OneShotShelved && to == Unshelved:
-		return id.ShelvedStateMachineTypeOneShotShelvedToUnshelved
-	case from == OneShotShelved && to == TimedShelved:
-		return id.ShelvedStateMachineTypeOneShotShelvedToTimedShelved
-	}
-	return 0
+	return shelvedTransitions[[2]uint32{from.stateID(), to.stateID()}]
 }
 
 // LimitState is the active limit of an exclusive limit alarm, the current
@@ -150,17 +136,7 @@ func (l LimitState) stateID() uint32 {
 // ExclusiveLimitStateMachineType between two limit states (Part 9 §5.8.12.2),
 // 0 if the state machine has none (a change from or to inactive).
 func exclusiveLimitTransitionID(from, to LimitState) uint32 {
-	switch {
-	case from == LimitLowLow && to == LimitLow:
-		return id.ExclusiveLimitStateMachineTypeLowLowToLow
-	case from == LimitLow && to == LimitLowLow:
-		return id.ExclusiveLimitStateMachineTypeLowToLowLow
-	case from == LimitHighHigh && to == LimitHigh:
-		return id.ExclusiveLimitStateMachineTypeHighHighToHigh
-	case from == LimitHigh && to == LimitHighHigh:
-		return id.ExclusiveLimitStateMachineTypeHighToHighHigh
-	}
-	return 0
+	return exclusiveLimitTransitions[[2]uint32{from.stateID(), to.stateID()}]
 }
 
 // AlarmLimits are the limits of a limit alarm (LimitAlarmType, Part 9

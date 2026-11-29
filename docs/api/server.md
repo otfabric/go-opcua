@@ -5670,7 +5670,7 @@ EnableSecurityKeyService makes the server a Security Key Service (Part 14 §8) f
 
 Every SecurityGroup of ks gets a SecurityGroupType node below PublishSubscribe.SecurityGroups (or the SecurityGroupFolder of its SecurityGroupFolder path) with the properties SecurityGroupId, KeyLifetime, SecurityPolicyUri, MaxFutureKeyCount and MaxPastKeyCount; nodes follow groups added or removed later through ks. A folder stays when the last SecurityGroup in it is removed.
 
-AddSecurityGroup refuses a MaxPastKeyCount + MaxFutureKeyCount above 65534 with Bad\_InvalidArgument (see pubsubsec.SecurityGroupConfig).
+AddSecurityGroup adjusts a MaxPastKeyCount + MaxFutureKeyCount above 65534 (see pubsubsec.SecurityGroupConfig) to the limit, and takes a KeyLifetime of 0 as 1 hour and a null or empty SecurityPolicyUri as that of PubSub-Aes256-CTR.
 
 GetSecurityKeys and GetSecurityGroup only run over a SignAndEncrypt secure channel, the other methods, which carry no keys, over a Sign channel too ("at least a signed communication channel", §8.4.2, §8.4.3, §8.5.2, §8.5.3; Bad\_SecurityModeInsufficient); all of them only for callers the Authorizer of ks allows (Bad\_UserAccessDenied). Call it once, before Start.
 

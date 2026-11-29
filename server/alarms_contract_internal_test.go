@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/methodargs"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uamethod"
 )
@@ -66,10 +67,10 @@ func TestAlarmMethodContracts(t *testing.T) {
 		require.Equal(t, want, res.InputArgumentResults, m.String())
 		require.Equal(t, ua.StatusBadArgumentsMissing, call(wrong[1:]).StatusCode, m.String())
 
-		ar := &argumentResults{n: len(in)}
-		_, sc := h(context.WithValue(callerCtx(nil), argumentResultsKey{}, ar), obj, m.NodeID(0), wrong)
+		ar := &methodargs.Results{N: len(in)}
+		_, sc := h(methodargs.With(callerCtx(nil), ar), obj, m.NodeID(0), wrong)
 		require.Equal(t, ua.StatusBadInvalidArgument, sc, m.String())
-		require.Equal(t, want, ar.results, m.String())
+		require.Equal(t, want, ar.Codes, m.String())
 		_, sc = h(callerCtx(nil), obj, m.NodeID(0), wrong[1:])
 		require.Equal(t, ua.StatusBadArgumentsMissing, sc, m.String())
 	}
@@ -93,14 +94,14 @@ func TestAlarmMethodNulls(t *testing.T) {
 	require.True(t, isNullText(nil))
 	require.False(t, isNullText(ua.NewLocalizedTextWithLocale("", "en")))
 
-	ar := &argumentResults{n: 2}
-	ctx = context.WithValue(ctx, argumentResultsKey{}, ar)
+	ar := &methodargs.Results{N: 2}
+	ctx = methodargs.With(ctx, ar)
 	_, sc = respond2Args(ctx, []*ua.Variant{nil, nil})
 	require.Equal(t, ua.StatusBadInvalidArgument, sc)
-	require.Equal(t, []ua.StatusCode{ua.StatusBadTypeMismatch, ua.StatusOK}, ar.results)
+	require.Equal(t, []ua.StatusCode{ua.StatusBadTypeMismatch, ua.StatusOK}, ar.Codes)
 	_, sc = timedShelve2Args(ctx, []*ua.Variant{{}, {}})
 	require.Equal(t, ua.StatusBadInvalidArgument, sc)
-	require.Equal(t, []ua.StatusCode{ua.StatusBadTypeMismatch, ua.StatusOK}, ar.results)
+	require.Equal(t, []ua.StatusCode{ua.StatusBadTypeMismatch, ua.StatusOK}, ar.Codes)
 }
 
 // TestAlarmMethodAudit: with auditing on, every call of a Method reports the

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/otfabric/go-opcua/internal/methodargs"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx"
@@ -176,9 +177,9 @@ func (c *Connections) storedHandler(fe *ua.NodeID, name string) server.MethodHan
 		store := name == "SetStoredVariables"
 		var sc ua.StatusCode
 		if store {
-			sc = unpack(ctx, fxmethod.ConfigurationDataFolderTypeSetStoredVariables, args, &set)
+			sc = methodargs.Unpack(ctx, fxmethod.ConfigurationDataFolderTypeSetStoredVariables, args, &set)
 		} else {
-			sc = unpack(ctx, fxmethod.ConfigurationDataFolderTypeClearStoredVariables, args, &clear)
+			sc = methodargs.Unpack(ctx, fxmethod.ConfigurationDataFolderTypeClearStoredVariables, args, &clear)
 		}
 		if sc != ua.StatusOK {
 			return nil, sc

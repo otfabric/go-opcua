@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/otfabric/go-opcua/internal/methodargs"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uamethod"
 )
@@ -16,14 +17,14 @@ import (
 // service, the PubSub configuration Methods make those of their contracts
 // (OPC 10000-4 §5.12.2.2, §5.12.2.4).
 func TestPubSubUnpackArguments(t *testing.T) {
-	ar := &argumentResults{n: 4}
-	ctx := context.WithValue(context.Background(), argumentResultsKey{}, ar)
+	ar := &methodargs.Results{N: 4}
+	ctx := methodargs.With(context.Background(), ar)
 	variable := &ua.PublishedVariableDataType{AttributeID: ua.AttributeIDValue}
 	valid := &uamethod.DataSetFolderTypeAddPublishedDataItemsInput{
 		Name: "p", FieldNameAliases: []string{"a"}, FieldFlags: []uint16{1}, VariablesToAdd: []*ua.PublishedVariableDataType{variable},
 	}
 	unpack := func(args []*ua.Variant) (*uamethod.DataSetFolderTypeAddPublishedDataItemsInput, ua.StatusCode) {
-		ar.results = nil
+		ar.Codes = nil
 		return unpackArguments[uamethod.DataSetFolderTypeAddPublishedDataItemsInput](ctx, uamethod.DataSetFolderTypeAddPublishedDataItems, args)
 	}
 	in, st := unpack(valid.Pack())
@@ -37,7 +38,7 @@ func TestPubSubUnpackArguments(t *testing.T) {
 	}
 	_, st = unpack(append(valid.Pack(), ua.MustVariant("x")))
 	require.Equal(t, ua.StatusBadTooManyArguments, st)
-	require.Nil(t, ar.results, "empty unless the result is Bad_InvalidArgument")
+	require.Nil(t, ar.Codes, "empty unless the result is Bad_InvalidArgument")
 
 	// nil and null Variants are the null values; args is not changed.
 	args := []*ua.Variant{nil, nil, {}, {}}
@@ -51,10 +52,10 @@ func TestPubSubUnpackArguments(t *testing.T) {
 	_, st = unpack([]*ua.Variant{wrong, wrong, wrong, wrong})
 	require.Equal(t, ua.StatusBadInvalidArgument, st)
 	bad := ua.StatusBadTypeMismatch
-	require.Equal(t, []ua.StatusCode{bad, bad, bad, bad}, ar.results)
+	require.Equal(t, []ua.StatusCode{bad, bad, bad, bad}, ar.Codes)
 	_, st = unpack([]*ua.Variant{ua.MustVariant("p"), wrong, ua.MustVariant([]uint16{}), ua.MustVariant([]*ua.ExtensionObject{nil})})
 	require.Equal(t, ua.StatusBadInvalidArgument, st)
-	require.Equal(t, []ua.StatusCode{ua.StatusOK, bad, ua.StatusOK, bad}, ar.results)
+	require.Equal(t, []ua.StatusCode{ua.StatusOK, bad, ua.StatusOK, bad}, ar.Codes)
 }
 
 // TestUnpackNullArguments: a null Variant, or none, is refused where the
@@ -62,24 +63,24 @@ func TestPubSubUnpackArguments(t *testing.T) {
 // Structure, and is the null value elsewhere; every refused argument has its
 // result.
 func TestUnpackNullArguments(t *testing.T) {
-	ar := &argumentResults{}
-	ctx := context.WithValue(context.Background(), argumentResultsKey{}, ar)
+	ar := &methodargs.Results{}
+	ctx := methodargs.With(context.Background(), ar)
 	bad := ua.StatusBadTypeMismatch
 	for _, null := range []*ua.Variant{nil, {}} {
-		ar.n, ar.results = 1, nil
+		ar.N, ar.Codes = 1, nil
 		_, st := unpackArguments[uamethod.PublishSubscribeTypeAddConnectionInput](ctx, uamethod.PublishSubscribeTypeAddConnection, []*ua.Variant{null})
 		require.Equal(t, ua.StatusBadInvalidArgument, st)
-		require.Equal(t, []ua.StatusCode{bad}, ar.results, "a Structure")
+		require.Equal(t, []ua.StatusCode{bad}, ar.Codes, "a Structure")
 
-		ar.n, ar.results = 2, nil
+		ar.N, ar.Codes = 2, nil
 		_, st = unpackArguments[uamethod.ConditionTypeConditionRefresh2Input](ctx, uamethod.ConditionTypeConditionRefresh2, []*ua.Variant{null, null})
 		require.Equal(t, ua.StatusBadInvalidArgument, st)
-		require.Equal(t, []ua.StatusCode{bad, bad}, ar.results, "two numbers")
+		require.Equal(t, []ua.StatusCode{bad, bad}, ar.Codes, "two numbers")
 
-		ar.results = nil
+		ar.Codes = nil
 		_, st = unpackArguments[uamethod.DialogConditionTypeRespond2Input](ctx, uamethod.DialogConditionTypeRespond2, []*ua.Variant{null, null})
 		require.Equal(t, ua.StatusBadInvalidArgument, st)
-		require.Equal(t, []ua.StatusCode{bad, ua.StatusOK}, ar.results, "a number and a LocalizedText")
+		require.Equal(t, []ua.StatusCode{bad, ua.StatusOK}, ar.Codes, "a number and a LocalizedText")
 
 		in, st := unpackArguments[uamethod.PublishSubscribeTypeRemoveConnectionInput](ctx, uamethod.PublishSubscribeTypeRemoveConnection, []*ua.Variant{null})
 		require.Equal(t, ua.StatusOK, st)

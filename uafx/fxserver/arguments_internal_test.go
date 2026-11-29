@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/di/dimethod"
+	"github.com/otfabric/go-opcua/internal/methodargs"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx/fxcm"
 )
@@ -39,7 +40,7 @@ func TestLockMethods(t *testing.T) {
 	for _, c := range []struct {
 		m   lockMethod
 		in  []*ua.Variant
-		out input
+		out methodargs.Input
 	}{
 		{initLock, []*ua.Variant{arg}, new(dimethod.LockingServicesTypeInitLockOutput)},
 		{initLock, []*ua.Variant{{}}, new(dimethod.LockingServicesTypeInitLockOutput)},

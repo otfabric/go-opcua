@@ -192,7 +192,7 @@ func TestPushFileHandles(t *testing.T) {
 	_, sc := tlCall(t, s, ctx, mOpen, "x")
 	require.Equal(t, ua.StatusBadInvalidArgument, sc)
 	_, sc = tlCall(t, s, ctx, mOpen, byte(0x02))
-	require.Equal(t, ua.StatusBadInvalidArgument, sc)
+	require.Equal(t, ua.StatusBadNotSupported, sc, "Part 12 §7.8.2.2")
 	_, sc = tlCall(t, s, ctx, mOpenMasks, "x")
 	require.Equal(t, ua.StatusBadInvalidArgument, sc)
 
@@ -543,10 +543,12 @@ func TestPushUpdateCertificateErrors(t *testing.T) {
 	expired := reissue(t, p.ServerCert, p.ServerKey, time.Now().Add(-2*time.Hour), time.Now().Add(-time.Hour))
 	require.Equal(t, ua.StatusBadCertificateTimeInvalid, update(defaultGroup, rsaType, expired, [][]byte{}, "", []byte{}))
 	require.Equal(t, ua.StatusBadCertificateInvalid, update(defaultGroup, rsaType, good, [][]byte{{0x30, 0}}, "", []byte{}))
-	require.Equal(t, ua.StatusBadInvalidArgument, update(defaultGroup, rsaType, good, [][]byte{}, "", []byte{1}))
-	require.Equal(t, ua.StatusBadSecurityChecksFailed, update(defaultGroup, rsaType, good, [][]byte{}, "PFX", []byte{1}))
+	// "The PrivateKey is invalid or the format is not supported." (Part 12
+	// §7.10.5)
+	require.Equal(t, ua.StatusBadNotSupported, update(defaultGroup, rsaType, good, [][]byte{}, "", []byte{1}))
+	require.Equal(t, ua.StatusBadNotSupported, update(defaultGroup, rsaType, good, [][]byte{}, "PFX", []byte{1}))
 	require.Equal(t, ua.StatusBadNotSupported, update(defaultGroup, rsaType, good, [][]byte{}, "DER", []byte{1}))
-	require.Equal(t, ua.StatusBadSecurityChecksFailed, update(defaultGroup, rsaType, good, [][]byte{}, "PEM", []byte("junk")))
+	require.Equal(t, ua.StatusBadNotSupported, update(defaultGroup, rsaType, good, [][]byte{}, "PEM", []byte("junk")))
 	other := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(p.ClientKey)})
 	require.Equal(t, ua.StatusBadSecurityChecksFailed, update(defaultGroup, rsaType, good, [][]byte{}, "pem", other))
 

@@ -5,6 +5,7 @@ package gdsserver
 import (
 	"context"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -108,6 +109,17 @@ func TestCall_InvalidArguments(t *testing.T) {
 	}
 
 	null := ua.NewTwoByteNodeID(0)
+	long := strings.Repeat("x", 4097)
+	invalidRecord := func(id *ua.NodeID) *ua.ExtensionObject {
+		rec := record("not a URI")
+		if id != nil {
+			rec = record("urn:otfabric:test:invalid")
+			rec.ApplicationID, rec.ProductURI = id, ""
+		}
+		eo, err := gds.EncodeApplicationRecord(e.gds.Namespace(), rec)
+		require.NoError(t, err)
+		return eo
+	}
 	for _, tc := range []struct {
 		name   string
 		c      int // 0: DiscoveryAdmin, 1: CertificateAuthorityAdmin
@@ -149,6 +161,40 @@ func TestCall_InvalidArguments(t *testing.T) {
 			[]any{e.badRecord()}, []ua.StatusCode{ua.StatusBadDecodingError}},
 		{"UpdateApplication undecodable", 0, gdsid.DirectoryUpdateApplication,
 			[]any{e.badRecord()}, []ua.StatusCode{ua.StatusBadDecodingError}},
+		// The values the Methods do not accept (OPC 10000-12 §6.5, §7.9): an
+		// empty ApplicationUri, or a null one (OPC 10000-6 §5.1.9), is "not a
+		// valid URI", and so is a relative one.
+		{"FindApplications empty", 0, gdsid.DirectoryFindApplications, []any{""}, wantOutOfRange(1, 0)},
+		{"FindApplications null", 0, gdsid.DirectoryFindApplications, []any{nil}, wantOutOfRange(1, 0)},
+		{"FindApplications relative", 0, gdsid.DirectoryFindApplications, []any{"x"}, wantOutOfRange(1, 0)},
+		{"FindApplications long", 0, gdsid.DirectoryFindApplications, []any{"urn:" + strings.Repeat("x", 4096)}, wantOutOfRange(1, 0)},
+		{"RegisterApplication record", 0, gdsid.DirectoryRegisterApplication, []any{invalidRecord(nil)}, wantOutOfRange(1, 0)},
+		{"UpdateApplication record", 0, gdsid.DirectoryUpdateApplication, []any{invalidRecord(appID)}, wantOutOfRange(1, 0)},
+		{"QueryApplications type", 0, gdsid.DirectoryQueryApplications,
+			[]any{uint32(0), uint32(0), "", "", uint32(4), "", []string{}}, wantOutOfRange(7, 4)},
+		{"QueryApplications patterns", 0, gdsid.DirectoryQueryApplications,
+			[]any{uint32(0), uint32(0), "[a", long, uint32(0), "[b", []string{"NA", "DA"}}, wantOutOfRange(7, 2, 3, 5, 6)},
+		{"QueryServers patterns", 0, gdsid.DirectoryQueryServers,
+			[]any{uint32(0), uint32(0), "", "[a", "[b", []string{"NA", "DA"}}, wantOutOfRange(6, 3, 4, 5)},
+		{"StartSigningRequest group", 1, gdsid.DirectoryStartSigningRequest, []any{appID, appID, null, []byte{1}}, wantOutOfRange(4, 1)},
+		{"StartSigningRequest type", 1, gdsid.DirectoryStartSigningRequest, []any{appID, null, appID, []byte{1}}, wantOutOfRange(4, 2)},
+		{"StartSigningRequest request", 1, gdsid.DirectoryStartSigningRequest, []any{appID, null, null, nil}, wantOutOfRange(4, 3)},
+		{"StartNewKeyPairRequest group", 1, gdsid.DirectoryStartNewKeyPairRequest,
+			[]any{appID, appID, null, "", []string{}, "", ""}, wantOutOfRange(7, 1)},
+		{"StartNewKeyPairRequest format", 1, gdsid.DirectoryStartNewKeyPairRequest,
+			[]any{appID, null, null, "", []string{}, "DER", ""}, wantOutOfRange(7, 5)},
+		{"StartNewKeyPairRequest subject, domains and password", 1, gdsid.DirectoryStartNewKeyPairRequest,
+			[]any{appID, null, null, "X=1", slices.Repeat([]string{"a"}, 33), "", long}, wantOutOfRange(7, 3, 4, 6)},
+		{"StartNewKeyPairRequest long subject", 1, gdsid.DirectoryStartNewKeyPairRequest,
+			[]any{appID, null, null, "CN=" + long, nil, nil, nil}, wantOutOfRange(7, 3)},
+		{"StartNewKeyPairRequest domain", 1, gdsid.DirectoryStartNewKeyPairRequest,
+			[]any{appID, null, null, "", []string{"*.x"}, "", ""}, wantOutOfRange(7, 4)},
+		{"FinishRequest", 1, gdsid.DirectoryFinishRequest, []any{appID, nil}, wantOutOfRange(2, 1)},
+		{"RevokeCertificate", 1, gdsid.DirectoryRevokeCertificate, []any{appID, nil}, wantOutOfRange(2, 1)},
+		{"GetCertificates", 1, gdsid.DirectoryGetCertificates, []any{appID, appID}, wantOutOfRange(2, 1)},
+		{"GetTrustList", 1, gdsid.DirectoryGetTrustList, []any{appID, appID}, wantOutOfRange(2, 1)},
+		{"GetCertificateStatus group", 1, gdsid.DirectoryGetCertificateStatus, []any{appID, appID, null}, wantOutOfRange(3, 1)},
+		{"GetCertificateStatus type", 1, gdsid.DirectoryGetCertificateStatus, []any{appID, null, appID}, wantOutOfRange(3, 2)},
 	} {
 		c := []*ua.Variant{}
 		for _, a := range tc.args {
@@ -168,15 +214,6 @@ func TestCall_InvalidArguments(t *testing.T) {
 		require.Empty(t, res.OutputArguments, tc.name)
 	}
 
-	// A Method result of the GDS keeps empty inputArgumentResults: an empty
-	// ApplicationUri, or a null one (OPC 10000-6 §5.1.9), is
-	// Bad_InvalidArgument of FindApplications (OPC 10000-12 §6.5.4).
-	for _, v := range []*ua.Variant{ua.MustVariant(""), {}} {
-		res := e.rawResult(dir, gdsid.DirectoryFindApplications, v)
-		require.Equal(t, ua.StatusBadInvalidArgument, res.StatusCode)
-		require.Empty(t, res.InputArgumentResults)
-	}
-
 	mu.Lock()
 	require.Empty(t, writes, "no store write")
 	mu.Unlock()
@@ -194,6 +231,17 @@ func TestCall_InvalidArguments(t *testing.T) {
 	require.Contains(t, writes, "PutApplication")
 	require.Contains(t, writes, "PutRequest")
 	mu.Unlock()
+}
+
+// wantOutOfRange returns n inputArgumentResults, Bad_OutOfRange at the indexes,
+// "an input argument is outside the acceptable range" (OPC 10000-4 §5.12.2.4,
+// Table 62).
+func wantOutOfRange(n int, indexes ...int) []ua.StatusCode {
+	out := make([]ua.StatusCode, n)
+	for _, i := range indexes {
+		out[i] = ua.StatusBadOutOfRange
+	}
+	return out
 }
 
 // badRecord is an ExtensionObject of the encoding of the

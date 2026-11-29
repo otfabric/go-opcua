@@ -52,7 +52,7 @@ func (h *SecurityKeyService) addFolderMethods(n *Node) {
 // SigningRequired in the NodeSet.
 func (h *SecurityKeyService) addSecurityGroupFolder(ctx context.Context, folder, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	var in uamethod.SecurityGroupFolderTypeAddSecurityGroupFolderInput
-	c, st := signedCall(ctx, args, &in)
+	c, st := signedCall(ctx, uamethod.SecurityGroupFolderTypeAddSecurityGroupFolder, args, &in)
 	if st != ua.StatusOK {
 		return nil, st
 	}
@@ -82,7 +82,7 @@ func (h *SecurityKeyService) addSecurityGroupFolder(ctx context.Context, folder,
 // to remove each of those SecurityGroups.
 func (h *SecurityKeyService) removeSecurityGroupFolder(ctx context.Context, folder, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	var in uamethod.SecurityGroupFolderTypeRemoveSecurityGroupFolderInput
-	c, st := signedCall(ctx, args, &in)
+	c, st := signedCall(ctx, uamethod.SecurityGroupFolderTypeRemoveSecurityGroupFolder, args, &in)
 	if st != ua.StatusOK {
 		return nil, st
 	}
@@ -157,7 +157,7 @@ func (h *SecurityKeyService) forceKeyRotation(ctx context.Context, group, _ *ua.
 
 // rekey calls f for the SecurityGroup of an Object.
 func (h *SecurityKeyService) rekey(ctx context.Context, group *ua.NodeID, op pubsubsec.Operation, f func(securityGroupID string) error) ua.StatusCode {
-	c, st := signedCall(ctx, nil, nil)
+	c, st := signedCall(ctx, nil, nil, nil)
 	if st != ua.StatusOK {
 		return st
 	}

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/methodargs"
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
@@ -29,7 +30,7 @@ func (c *Connections) closeHandler(ac *automationComponent) server.MethodHandler
 // (Table 24).
 func (c *Connections) closeCall(ctx context.Context, ac *automationComponent, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	var in fxmethod.AutomationComponentTypeCloseConnectionsInput
-	if sc := unpack(ctx, fxmethod.AutomationComponentTypeCloseConnections, args, &in); sc != ua.StatusOK {
+	if sc := methodargs.Unpack(ctx, fxmethod.AutomationComponentTypeCloseConnections, args, &in); sc != ua.StatusOK {
 		return nil, sc
 	}
 	nodes, remove := in.ConnectionEndpoints, in.Remove

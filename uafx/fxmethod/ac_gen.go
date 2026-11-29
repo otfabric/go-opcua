@@ -7,6 +7,7 @@ package fxmethod
 import (
 	"context"
 
+	"github.com/otfabric/go-opcua/internal/methodargs"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uamethod"
 )
@@ -35,7 +36,7 @@ type AutomationComponentTypeCloseConnectionsInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *AutomationComponentTypeCloseConnectionsInput) Pack() []*ua.Variant {
-	return pack(AutomationComponentTypeCloseConnections, false, x.ConnectionEndpoints, x.Remove)
+	return methodargs.Pack(AutomationComponentTypeCloseConnections, false, x.ConnectionEndpoints, x.Remove)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -58,7 +59,7 @@ type AutomationComponentTypeCloseConnectionsOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *AutomationComponentTypeCloseConnectionsOutput) Pack() []*ua.Variant {
-	return pack(AutomationComponentTypeCloseConnections, true, x.Results)
+	return methodargs.Pack(AutomationComponentTypeCloseConnections, true, x.Results)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
@@ -148,7 +149,7 @@ type AutomationComponentTypeEstablishConnectionsInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *AutomationComponentTypeEstablishConnectionsInput) Pack() []*ua.Variant {
-	return pack(AutomationComponentTypeEstablishConnections, false, x.CommandMask, x.AssetVerifications, x.ConnectionEndpointConfigurations, x.ReserveCommunicationIDs, x.CommunicationConfigurations)
+	return methodargs.Pack(AutomationComponentTypeEstablishConnections, false, x.CommandMask, x.AssetVerifications, x.ConnectionEndpointConfigurations, x.ReserveCommunicationIDs, x.CommunicationConfigurations)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -194,7 +195,7 @@ type AutomationComponentTypeEstablishConnectionsOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *AutomationComponentTypeEstablishConnectionsOutput) Pack() []*ua.Variant {
-	return pack(AutomationComponentTypeEstablishConnections, true, x.AssetVerificationResults, x.ConnectionEndpointConfigurationResults, x.ReserveCommunicationIDsResults, x.CommunicationConfigurationResults)
+	return methodargs.Pack(AutomationComponentTypeEstablishConnections, true, x.AssetVerificationResults, x.ConnectionEndpointConfigurationResults, x.ReserveCommunicationIDsResults, x.CommunicationConfigurationResults)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
@@ -255,7 +256,7 @@ type FunctionalEntityTypeVerifyInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *FunctionalEntityTypeVerifyInput) Pack() []*ua.Variant {
-	return pack(FunctionalEntityTypeVerify, false, x.ExpectedVerificationVariables)
+	return methodargs.Pack(FunctionalEntityTypeVerify, false, x.ExpectedVerificationVariables)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -284,7 +285,7 @@ type FunctionalEntityTypeVerifyOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *FunctionalEntityTypeVerifyOutput) Pack() []*ua.Variant {
-	return pack(FunctionalEntityTypeVerify, true, x.VerificationResult, x.VerificationVariablesErrors)
+	return methodargs.Pack(FunctionalEntityTypeVerify, true, x.VerificationResult, x.VerificationVariablesErrors)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
@@ -356,7 +357,7 @@ type FxAssetTypeVerifyAssetInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *FxAssetTypeVerifyAssetInput) Pack() []*ua.Variant {
-	return pack(FxAssetTypeVerifyAsset, false, x.VerificationMode, x.ExpectedVerificationVariables, x.ExpectedAdditionalVerificationVariables)
+	return methodargs.Pack(FxAssetTypeVerifyAsset, false, x.VerificationMode, x.ExpectedVerificationVariables, x.ExpectedAdditionalVerificationVariables)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -388,7 +389,7 @@ type FxAssetTypeVerifyAssetOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *FxAssetTypeVerifyAssetOutput) Pack() []*ua.Variant {
-	return pack(FxAssetTypeVerifyAsset, true, x.VerificationResult, x.VerificationVariablesErrors, x.VerificationAdditionalVariablesErrors)
+	return methodargs.Pack(FxAssetTypeVerifyAsset, true, x.VerificationResult, x.VerificationVariablesErrors, x.VerificationAdditionalVariablesErrors)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
@@ -445,7 +446,7 @@ type ControlGroupTypeEstablishControlInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *ControlGroupTypeEstablishControlInput) Pack() []*ua.Variant {
-	return pack(ControlGroupTypeEstablishControl, false, x.LockContext)
+	return methodargs.Pack(ControlGroupTypeEstablishControl, false, x.LockContext)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -468,7 +469,7 @@ type ControlGroupTypeEstablishControlOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *ControlGroupTypeEstablishControlOutput) Pack() []*ua.Variant {
-	return pack(ControlGroupTypeEstablishControl, true, x.LockStatus)
+	return methodargs.Pack(ControlGroupTypeEstablishControl, true, x.LockStatus)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
@@ -525,7 +526,7 @@ type ControlGroupTypeReassignControlInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *ControlGroupTypeReassignControlInput) Pack() []*ua.Variant {
-	return pack(ControlGroupTypeReassignControl, false, x.LockContext)
+	return methodargs.Pack(ControlGroupTypeReassignControl, false, x.LockContext)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -548,7 +549,7 @@ type ControlGroupTypeReassignControlOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *ControlGroupTypeReassignControlOutput) Pack() []*ua.Variant {
-	return pack(ControlGroupTypeReassignControl, true, x.LockStatus)
+	return methodargs.Pack(ControlGroupTypeReassignControl, true, x.LockStatus)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
@@ -629,7 +630,7 @@ type ConfigurationDataFolderTypeClearStoredVariablesInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *ConfigurationDataFolderTypeClearStoredVariablesInput) Pack() []*ua.Variant {
-	return pack(ConfigurationDataFolderTypeClearStoredVariables, false, x.VariablesToClear)
+	return methodargs.Pack(ConfigurationDataFolderTypeClearStoredVariables, false, x.VariablesToClear)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -652,7 +653,7 @@ type ConfigurationDataFolderTypeClearStoredVariablesOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *ConfigurationDataFolderTypeClearStoredVariablesOutput) Pack() []*ua.Variant {
-	return pack(ConfigurationDataFolderTypeClearStoredVariables, true, x.Results)
+	return methodargs.Pack(ConfigurationDataFolderTypeClearStoredVariables, true, x.Results)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
@@ -709,7 +710,7 @@ type ConfigurationDataFolderTypeListStoredVariablesOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *ConfigurationDataFolderTypeListStoredVariablesOutput) Pack() []*ua.Variant {
-	return pack(ConfigurationDataFolderTypeListStoredVariables, true, x.StoredVariables)
+	return methodargs.Pack(ConfigurationDataFolderTypeListStoredVariables, true, x.StoredVariables)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a
@@ -763,7 +764,7 @@ type ConfigurationDataFolderTypeSetStoredVariablesInput struct {
 
 // Pack returns the InputArguments in the order of their declaration.
 func (x *ConfigurationDataFolderTypeSetStoredVariablesInput) Pack() []*ua.Variant {
-	return pack(ConfigurationDataFolderTypeSetStoredVariables, false, x.VariablesToStore)
+	return methodargs.Pack(ConfigurationDataFolderTypeSetStoredVariables, false, x.VariablesToStore)
 }
 
 // Unpack sets x from the InputArguments of a call. An error is a
@@ -786,7 +787,7 @@ type ConfigurationDataFolderTypeSetStoredVariablesOutput struct {
 
 // Pack returns the OutputArguments in the order of their declaration.
 func (x *ConfigurationDataFolderTypeSetStoredVariablesOutput) Pack() []*ua.Variant {
-	return pack(ConfigurationDataFolderTypeSetStoredVariables, true, x.Results)
+	return methodargs.Pack(ConfigurationDataFolderTypeSetStoredVariables, true, x.Results)
 }
 
 // Unpack sets x from the OutputArguments of a call. An error is a

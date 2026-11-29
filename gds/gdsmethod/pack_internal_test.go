@@ -7,14 +7,15 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/otfabric/go-opcua/internal/methodargs"
 	"github.com/otfabric/go-opcua/ua"
 )
 
 // TestPack: values that are not those of the contract panic.
 func TestPack(t *testing.T) {
-	require.Equal(t, []*ua.Variant{ua.MustVariant("urn:x")}, pack(DirectoryTypeFindApplications, false, "urn:x"))
-	require.Panics(t, func() { pack(DirectoryTypeFindApplications, false, int32(1)) })
-	require.Panics(t, func() { pack(DirectoryTypeFindApplications, false) })
+	require.Equal(t, []*ua.Variant{ua.MustVariant("urn:x")}, methodargs.Pack(DirectoryTypeFindApplications, false, "urn:x"))
+	require.Panics(t, func() { methodargs.Pack(DirectoryTypeFindApplications, false, int32(1)) })
+	require.Panics(t, func() { methodargs.Pack(DirectoryTypeFindApplications, false) })
 }
 
 // TestPack_NilElements: nil elements of the array fields of a caller pack

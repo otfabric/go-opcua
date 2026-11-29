@@ -688,7 +688,7 @@ func (rs *RoleSet) SetEndpointsExclude(role *ua.NodeID, exclude bool) error {
 // returns the NodeId of its Object (OPC 10000-18 §4.2.2). An empty
 // namespaceURI is [RolesNamespaceURI].
 func (rs *RoleSet) AddRole(name, namespaceURI string) (*ua.NodeID, error) {
-	if name == "" || len(name) > maxRoleText || !printable(name) {
+	if !validRoleName(name) {
 		return nil, ua.StatusBadInvalidArgument
 	}
 	rs.opMu.Lock()
@@ -702,6 +702,10 @@ func (rs *RoleSet) AddRole(name, namespaceURI string) (*ua.NodeID, error) {
 		rs.changed(restored)
 	}
 	return nid, err
+}
+
+func validRoleName(name string) bool {
+	return name != "" && len(name) <= maxRoleText && printable(name)
 }
 
 // addRoleLocked is AddRole under opMu.

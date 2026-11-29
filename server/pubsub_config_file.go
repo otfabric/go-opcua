@@ -5,7 +5,6 @@ package server
 import (
 	"context"
 	"hash/fnv"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -239,9 +238,9 @@ func allocID(used map[uint16]bool) (uint16, bool) {
 }
 
 func (f *configFile) reserveIDs(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	var in uamethod.PubSubConfigurationTypeReserveIDsInput
-	if err := in.Unpack(args); err != nil {
-		return nil, uamethod.StatusOf(err)
+	in, sc := unpackArguments[uamethod.PubSubConfigurationTypeReserveIDsInput](ctx, uamethod.PubSubConfigurationTypeReserveIDs, args)
+	if sc != ua.StatusOK {
+		return nil, sc
 	}
 	r, sc := f.reserve(ctx, in.NumReqWriterGroupIDs, in.NumReqDataSetWriterIDs)
 	if sc != ua.StatusOK {
@@ -330,17 +329,13 @@ func (f *configFile) closeAndUpdate(ctx context.Context, _ *ua.NodeID, args []*u
 
 	// The handle stays open when the arguments or what was written are
 	// refused: the client may close it, or write again.
-	var in uamethod.PubSubConfigurationTypeCloseAndUpdateInput
-	if err := in.Unpack(args); err != nil {
-		return nil, uamethod.StatusOf(err)
+	in, sc := unpackArguments[uamethod.PubSubConfigurationTypeCloseAndUpdateInput](ctx, uamethod.PubSubConfigurationTypeCloseAndUpdate, args)
+	if sc != ua.StatusOK {
+		return nil, sc
 	}
 	require, refs := in.RequireCompleteUpdate, in.ConfigurationReferences
-	// A null element is no PubSubConfigurationRefDataType.
-	if slices.Contains(refs, nil) {
-		return nil, ua.StatusBadTypeMismatch
-	}
 	var file *ua.PubSubConfiguration2DataType
-	_, sc := f.file.CloseAndTake(ctx, in.FileHandle, func(b []byte) ua.StatusCode {
+	_, sc = f.file.CloseAndTake(ctx, in.FileHandle, func(b []byte) ua.StatusCode {
 		var sc ua.StatusCode
 		if file, sc = decodeConfigFile(b); sc != ua.StatusOK {
 			return sc
@@ -351,7 +346,8 @@ func (f *configFile) closeAndUpdate(ctx context.Context, _ *ua.NodeID, args []*u
 		return ua.StatusOK
 	})
 	if sc != ua.StatusOK {
-		return nil, sc
+		// "The file handle is not valid."
+		return nil, fileHandleStatus(ctx, sc, uamethod.PubSubConfigurationTypeCloseAndUpdate)
 	}
 	u, sc := f.applyLocked(ctx, file, require, refs)
 	if sc != ua.StatusOK {

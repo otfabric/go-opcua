@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/methodargs"
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/pubsub/transport"
 	"github.com/otfabric/go-opcua/pubsub/transport/eth"
@@ -828,57 +829,17 @@ func statusOf(err error) ua.StatusCode {
 // contractInput is the Input type T of a generated Method contract.
 type contractInput[T any] interface {
 	*T
-	Pack() []*ua.Variant
-	Unpack([]*ua.Variant) error
+	methodargs.Input
 }
 
 // unpackArguments returns the input arguments of a call of m as the Input of
-// its generated contract. A null Variant is the null value of the DataType of
-// the argument, where the DataType has one (Method.NullArguments); for a
-// Boolean, number or StatusCode it is the wrong type (OPC 10000-6 §5.1.2,
-// Table 1), as it is in the Call service. An argument that is not of the
-// declared DataType is refused, and a Structure (or an array with one) that
-// is null or of a DataType package ua does not know: the result is
-// Bad_InvalidArgument, with Bad_TypeMismatch in the inputArgumentResults of
-// each of them (OPC 10000-4 §5.12.2.4, Tables 61 and 62). The Structures of
-// the Input are not nil.
-func unpackArguments[T any, P contractInput[T]](ctx context.Context, m *uamethod.Method, args []*ua.Variant) (P, ua.StatusCode) {
-	in, zero := P(new(T)), P(new(T)).Pack()
-	vs, results := m.NullArguments(false, args), make([]ua.StatusCode, len(args))
-	for i, v := range vs {
-		if hasNullStructure(v) {
-			results[i] = ua.StatusBadTypeMismatch
-		}
-	}
-	// Unpack stops at the first argument it refuses: with the zero value in
-	// its place it goes on to the next.
-	for err := in.Unpack(vs); err != nil; err = in.Unpack(vs) {
-		var ae *uamethod.ArgumentError
-		if !errors.As(err, &ae) || ae.Index < 0 {
-			return nil, uamethod.StatusOf(err)
-		}
-		results[ae.Index], vs[ae.Index] = ae.Status, zero[ae.Index]
-	}
-	if slices.ContainsFunc(results, isBad) {
-		return nil, InvalidArguments(ctx, results)
+// its generated contract, with the checks of methodargs.Unpack.
+func unpackArguments[T any, P contractInput[T]](ctx context.Context, m *uamethod.Method, args []*ua.Variant, defaults ...string) (P, ua.StatusCode) {
+	in := P(new(T))
+	if sc := methodargs.Unpack(ctx, m, args, in, defaults...); sc != ua.StatusOK {
+		return nil, sc
 	}
 	return in, ua.StatusOK
-}
-
-// hasNullStructure reports a null ExtensionObject, or an array with one; one
-// of a DataType package ua does not know has no value either.
-func hasNullStructure(v *ua.Variant) bool {
-	if v == nil {
-		return false
-	}
-	null := func(eo *ua.ExtensionObject) bool { return eo == nil || eo.Value == nil }
-	switch x := v.Value().(type) {
-	case *ua.ExtensionObject:
-		return null(x)
-	case []*ua.ExtensionObject:
-		return slices.ContainsFunc(x, null)
-	}
-	return false
 }
 
 // nodeOf returns the NodeId of the Object of a component, nil (the null

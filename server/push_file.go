@@ -77,20 +77,20 @@ func (m *pushManager) readContent(g *certGroup, masks ua.TrustListMasks) ([]byte
 	return b, ua.StatusOK
 }
 
-// fileOpen is Open (Part 12 §7.8.2.1). It holds m.mu, so that no handle is
+// fileOpen is Open (Part 12 §7.8.2.2). It holds m.mu, so that no handle is
 // opened while AddCertificate or RemoveCertificate checks that none is.
 func (m *pushManager) fileOpen(ctx context.Context, _ *MethodCaller, g *certGroup, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return g.file.Method("Open")(ctx, nil, nil, args)
+	return openTrustList(ctx, g.file, args)
 }
 
 // fileOpenWithMasks is OpenWithMasks (Part 12 §7.8.2.2): reads only the
 // lists of the masks.
 func (m *pushManager) fileOpenWithMasks(ctx context.Context, _ *MethodCaller, g *certGroup, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	var in uamethod.TrustListTypeOpenWithMasksInput
-	if err := in.Unpack(args); err != nil {
-		return nil, uamethod.StatusOf(err)
+	in, sc := unpackArguments[uamethod.TrustListTypeOpenWithMasksInput](ctx, uamethod.TrustListTypeOpenWithMasks, args)
+	if sc != ua.StatusOK {
+		return nil, sc
 	}
 	b, sc := m.readContent(g, ua.TrustListMasks(in.Masks))
 	if sc != ua.StatusOK {
@@ -117,9 +117,9 @@ func (m *pushManager) fileMethod(name string) func(context.Context, *MethodCalle
 // opened for writing and replaces the lists the written TrustListDataType
 // specifies. The output tells whether ApplyChanges is required.
 func (m *pushManager) fileCloseAndUpdate(ctx context.Context, c *MethodCaller, g *certGroup, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	var in uamethod.TrustListTypeCloseAndUpdateInput
-	if err := in.Unpack(args); err != nil {
-		return nil, uamethod.StatusOf(err)
+	in, sc := unpackArguments[uamethod.TrustListTypeCloseAndUpdateInput](ctx, uamethod.TrustListTypeCloseAndUpdate, args)
+	if sc != ua.StatusOK {
+		return nil, sc
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -127,7 +127,7 @@ func (m *pushManager) fileCloseAndUpdate(ctx context.Context, c *MethodCaller, g
 	// what it wrote.
 	b, sc := g.file.CloseAndTake(ctx, in.FileHandle, nil)
 	if sc != ua.StatusOK {
-		return nil, sc
+		return nil, fileHandleStatus(ctx, sc, uamethod.TrustListTypeCloseAndUpdate)
 	}
 	upd, sc := decodeTrustList(b)
 	if sc != ua.StatusOK {
@@ -154,9 +154,9 @@ func (m *pushManager) openLocked(g *certGroup) bool {
 // addCertificate is AddCertificate (Part 12 §7.8.2.4): adds one certificate
 // to the trusted or to the issuer certificates.
 func (m *pushManager) addCertificate(ctx context.Context, c *MethodCaller, g *certGroup, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	var in uamethod.TrustListTypeAddCertificateInput
-	if err := in.Unpack(args); err != nil {
-		return nil, uamethod.StatusOf(err)
+	in, sc := unpackArguments[uamethod.TrustListTypeAddCertificateInput](ctx, uamethod.TrustListTypeAddCertificate, args)
+	if sc != ua.StatusOK {
+		return nil, sc
 	}
 	der, trusted := in.Certificate, in.IsTrustedCertificate
 	cert, err := uapolicy.ParseCertificate(der)
@@ -188,9 +188,9 @@ func (m *pushManager) addCertificate(ctx context.Context, c *MethodCaller, g *ce
 // certificate with the thumbprint (hexadecimal SHA-1) from the trusted or
 // the issuer certificates, with the CRLs it issued.
 func (m *pushManager) removeCertificate(ctx context.Context, c *MethodCaller, g *certGroup, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	var in uamethod.TrustListTypeRemoveCertificateInput
-	if err := in.Unpack(args); err != nil {
-		return nil, uamethod.StatusOf(err)
+	in, sc := unpackArguments[uamethod.TrustListTypeRemoveCertificateInput](ctx, uamethod.TrustListTypeRemoveCertificate, args)
+	if sc != ua.StatusOK {
+		return nil, sc
 	}
 	thumb, trusted := in.Thumbprint, in.IsTrustedCertificate
 	m.mu.Lock()
@@ -208,7 +208,7 @@ func (m *pushManager) removeCertificate(ctx context.Context, c *MethodCaller, g 
 		return strings.EqualFold(hex.EncodeToString(uapolicy.Thumbprint(der)), strings.TrimSpace(thumb))
 	})
 	if i < 0 {
-		return nil, ua.StatusBadInvalidArgument
+		return nil, unknownThumbprint(ctx)
 	}
 	subject := parsed[i].RawSubject
 	*certs = slices.Delete(*certs, i, i+1)

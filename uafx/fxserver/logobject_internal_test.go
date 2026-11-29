@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/methodargs"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -121,8 +122,10 @@ func TestGetRecordsPaging(t *testing.T) {
 	// invalid (§5.3).
 	_, cp, _ = page(t, l, logArgs(logT0, end, 0, 1, 0, nil))
 	require.NotNil(t, cp)
-	_, _, sc := page(t, l, logArgs(logT0, end, 0, 2, 0, cp))
+	r := &methodargs.Results{N: 6}
+	_, sc := l.getRecords(methodargs.With(context.Background(), r), nil, nil, logArgs(logT0, end, 0, 2, 0, cp))
 	assert.Equal(t, ua.StatusBadInvalidArgument, sc)
+	assert.Equal(t, []ua.StatusCode{0, 0, 0, 0, 0, ua.StatusBadOutOfRange}, r.Codes)
 	other := newLog(LogOptions{})
 	_, _, sc = page(t, other, logArgs(logT0, end, 0, 1, 0, cp))
 	assert.Equal(t, ua.StatusBadContinuationPointInvalid, sc)

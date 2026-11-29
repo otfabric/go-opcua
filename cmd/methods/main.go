@@ -8,7 +8,8 @@
 // AlwaysGeneratesEvent references (Part 3 §7.16), an Input and an Output
 // structure with Pack and Unpack (the number, built-in type and ValueRank
 // of the arguments are checked as the Call service checks them) and a Call
-// function for a client.
+// function for a client. It also generates the Transitions of state machines
+// and the mandatory children of types (members.go).
 //
 // The NodeSets are read with internal/nodeset; they are the pinned inputs of
 // schema/manifest.json. It runs from the module root (internal/cmd/gen).
@@ -22,12 +23,12 @@ import (
 
 func main() {
 	log.SetFlags(0)
-	if err := run(families); err != nil {
+	if err := run(families, memberFiles); err != nil {
 		log.Fatal("methods: ", err)
 	}
 }
 
-func run(fs []family) error {
+func run(fs []family, ms []members) error {
 	for _, f := range fs {
 		types, err := load(f)
 		if err != nil {
@@ -36,6 +37,16 @@ func run(fs []family) error {
 		src, err := emit(f, types)
 		if err != nil {
 			return fmt.Errorf("%s: %w\n%s", f.Out, err, src)
+		}
+		if err := os.WriteFile(f.Out, src, 0o644); err != nil {
+			return err
+		}
+		fmt.Println("Wrote", f.Out)
+	}
+	for _, f := range ms {
+		src, err := emitMembers(f, parse)
+		if err != nil {
+			return fmt.Errorf("%s: %w", f.Out, err)
 		}
 		if err := os.WriteFile(f.Out, src, 0o644); err != nil {
 			return err

@@ -272,19 +272,6 @@ const (
 	maxSupertypeLookups = 4096
 )
 
-// The mandatory members of the UAFX ObjectTypes by browse name, as the
-// ModellingRule Mandatory of the NodeSets of Part 81 version 1.00.04 marks
-// them (TestMandatoryMatchesModel checks this against the embedded model).
-var (
-	mandatoryAC = []string{
-		"AggregatedHealth", "Assets", "CloseConnections", "ComponentCapabilities",
-		"Descriptors", "EstablishConnections", "FunctionalEntities",
-	}
-	mandatoryEndpoint       = []string{"CleanupTimeout", "IsPersistent", "RelatedEndpoint", "Status"}
-	mandatoryPubSubEndpoint = []string{"Mode"}
-	mandatoryCM             = []string{"ConnectionConfigurationSets"}
-)
-
 // ErrInspect wraps the errors of Inspect that end the inspection: a failed
 // service call, not a deviation of the model, which is a Finding.
 var ErrInspect = errors.New("uafx: inspect")

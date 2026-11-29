@@ -16,6 +16,7 @@ import (
 
 	"github.com/otfabric/go-opcua/di/diid"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/methodargs"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx"
@@ -905,7 +906,7 @@ func nodeIDString(s string) bool {
 // establishControl is EstablishControl (Part 81 §6.5.3).
 func (c *Connections) establishControl(ctx context.Context, g *controlGroup, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	var in fxmethod.ControlGroupTypeEstablishControlInput
-	if sc := unpack(ctx, fxmethod.ControlGroupTypeEstablishControl, args, &in); sc != ua.StatusOK {
+	if sc := methodargs.Unpack(ctx, fxmethod.ControlGroupTypeEstablishControl, args, &in); sc != ua.StatusOK {
 		return nil, sc
 	}
 	if sc := c.authorize(ctx, ControlRequest{Operation: ControlEstablish, Group: g.id, LockContext: in.LockContext}); sc != ua.StatusOK {
@@ -936,8 +937,8 @@ func (c *Connections) control(g *controlGroup, o *lockOwner) int32 {
 // releaseControl is ReleaseControl (Part 81 §6.5.4). A ControlGroup a
 // ConnectionEndpoint controls is released by CloseConnections (§6.5.2).
 func (c *Connections) releaseControl(ctx context.Context, g *controlGroup, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	if err := fxmethod.ControlGroupTypeReleaseControl.UnpackArguments(false, args); err != nil {
-		return nil, server.ArgumentStatus(ctx, err)
+	if sc := methodargs.Unpack(ctx, fxmethod.ControlGroupTypeReleaseControl, args, noInput{fxmethod.ControlGroupTypeReleaseControl}); sc != ua.StatusOK {
+		return nil, sc
 	}
 	if sc := c.authorize(ctx, ControlRequest{Operation: ControlRelease, Group: g.id}); sc != ua.StatusOK {
 		return nil, sc
@@ -986,7 +987,7 @@ func (c *Connections) release(g *controlGroup) {
 // inputArgumentResult Bad_OutOfRange (OPC 10000-4 §5.12.2.4, Table 62).
 func (c *Connections) reassignControl(ctx context.Context, g *controlGroup, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	var in fxmethod.ControlGroupTypeReassignControlInput
-	if sc := unpack(ctx, fxmethod.ControlGroupTypeReassignControl, args, &in); sc != ua.StatusOK {
+	if sc := methodargs.Unpack(ctx, fxmethod.ControlGroupTypeReassignControl, args, &in); sc != ua.StatusOK {
 		return nil, sc
 	}
 	lc := in.LockContext
