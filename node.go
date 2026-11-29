@@ -14,9 +14,14 @@ import (
 )
 
 // nodeIDKey returns a string key for deduplication. Returns "" if id is nil.
+// A node of another server or of a namespace the client does not know is not
+// the one of this server with the same NodeId.
 func nodeIDKey(id *ua.ExpandedNodeID) string {
 	if id == nil {
 		return ""
+	}
+	if id.ServerIndex != 0 || id.NamespaceURI != "" {
+		return fmt.Sprintf("svr=%d;nsu=%s;%s", id.ServerIndex, id.NamespaceURI, id)
 	}
 	return id.String()
 }
@@ -149,11 +154,13 @@ func (n *Node) browseWithDepthRec(ctx context.Context, depth, maxDepth int, refT
 }
 
 // remoteRef reports whether a reference targets a node of another server
-// (ExpandedNodeId ServerIndex != 0, Part 6 §5.2.2.10). Such a node cannot be
-// browsed on this session, so the recursive helpers yield it without
-// descending: browsing it here would fail with Bad_NodeIdUnknown.
+// (ExpandedNodeId ServerIndex != 0, Part 6 §5.2.2.10), or of a namespace the
+// client does not know: Browse resolves the NamespaceURI of the others. Such a
+// node cannot be browsed on this session, so the recursive helpers yield it
+// without descending: browsing it here would fail with Bad_NodeIdUnknown or
+// give another node.
 func remoteRef(ref *ua.ReferenceDescription) bool {
-	return ref.NodeID != nil && ref.NodeID.ServerIndex != 0
+	return ref.NodeID != nil && (ref.NodeID.ServerIndex != 0 || ref.NodeID.NamespaceURI != "")
 }
 
 func (n *Node) walkRecursive(ctx context.Context, depth int, maxDepth int, visited map[string]struct{}, yield func(WalkResult, error) bool) bool {
@@ -693,7 +700,9 @@ func (n *Node) TranslateBrowsePathsToNodeIDs(ctx context.Context, pathNames []*u
 			if len(resp.Results[0].Targets) == 0 {
 				return ua.StatusBadUnexpectedError
 			}
-			nodeID = resp.Results[0].Targets[0].TargetID.NodeID
+			target := resp.Results[0].Targets[0].TargetID
+			n.c.localize(&target)
+			nodeID = target.NodeID
 			return nil
 		}
 		return ua.StatusBadUnexpectedError

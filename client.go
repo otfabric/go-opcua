@@ -2075,7 +2075,14 @@ func (c *Client) Node(id *ua.NodeID) *Node {
 // NodeFromExpandedNodeID returns a node object which accesses its attributes
 // through this client connection. This is usually needed when working with node ids returned
 // from browse responses by the server.
+//
+// The namespace index of an id with a NamespaceURI is that of the URI in
+// [Client.Namespaces] (OPC 10000-6 §5.2.2.10). For a URI that is not there, and
+// for a node of another server (ServerIndex), the node has the NodeID as it is.
 func (c *Client) NodeFromExpandedNodeID(id *ua.ExpandedNodeID) *Node {
+	if n, ok := c.localNodeID(id); ok {
+		id = ua.NewExpandedNodeID(n, "", 0)
+	}
 	return &Node{ID: ua.NewNodeIDFromExpandedNodeID(id), c: c}
 }
 
@@ -2356,6 +2363,14 @@ func cloneBrowseRequest(req *ua.BrowseRequest) *ua.BrowseRequest {
 //
 // A request with more nodes than the MaxNodesPerBrowse of the server (OPC
 // 10000-5 §6.3.11) is sent as several Browse requests, see [Client.Write].
+//
+// A NodeID or TypeDefinition of a reference that has the NamespaceURI of a
+// namespace in [Client.Namespaces] is returned with the index of that namespace
+// and without the URI; [Client.BrowseNext] and
+// [Client.TranslateBrowsePathsToNodeIDs] do the same. "If it is specified, then
+// the NamespaceIndex inside the NodeId shall be ignored" (OPC 10000-6
+// §5.2.2.10). An id of another server (ServerIndex) or with another URI is
+// returned as the server sent it.
 func (c *Client) Browse(ctx context.Context, req *ua.BrowseRequest) (*ua.BrowseResponse, error) {
 	stats.Client().Add("Browse", 1)
 	stats.Client().Add("NodesToBrowse", int64(len(req.NodesToBrowse)))
@@ -2367,7 +2382,16 @@ func (c *Client) Browse(ctx context.Context, req *ua.BrowseRequest) (*ua.BrowseR
 	if b := chunks(len(req.NodesToBrowse), c.operationLimits(ctx, len(req.NodesToBrowse)).browse); len(b) > 1 {
 		return c.browseChunks(ctx, req, b)
 	}
-	return send[ua.BrowseResponse](ctx, c, req)
+	return c.sendBrowse(ctx, req)
+}
+
+// sendBrowse sends a Browse request and localizes the references.
+func (c *Client) sendBrowse(ctx context.Context, req *ua.BrowseRequest) (*ua.BrowseResponse, error) {
+	res, err := send[ua.BrowseResponse](ctx, c, req)
+	if err == nil {
+		c.localizeReferences(res.Results)
+	}
+	return res, err
 }
 
 // Call executes a synchronous call request for a single method.
@@ -2403,7 +2427,16 @@ func (c *Client) BrowseNext(ctx context.Context, req *ua.BrowseNextRequest) (*ua
 	if b := chunks(len(req.ContinuationPoints), c.operationLimits(ctx, len(req.ContinuationPoints)).browse); len(b) > 1 {
 		return c.browseNextChunks(ctx, req, b)
 	}
-	return send[ua.BrowseNextResponse](ctx, c, req)
+	return c.sendBrowseNext(ctx, req)
+}
+
+// sendBrowseNext sends a BrowseNext request and localizes the references.
+func (c *Client) sendBrowseNext(ctx context.Context, req *ua.BrowseNextRequest) (*ua.BrowseNextResponse, error) {
+	res, err := send[ua.BrowseNextResponse](ctx, c, req)
+	if err == nil {
+		c.localizeReferences(res.Results)
+	}
+	return res, err
 }
 
 // TranslateBrowsePathsToNodeIDs executes a synchronous
@@ -2420,7 +2453,17 @@ func (c *Client) TranslateBrowsePathsToNodeIDs(ctx context.Context, req *ua.Tran
 	if b := chunks(len(req.BrowsePaths), c.operationLimits(ctx, len(req.BrowsePaths)).translate); len(b) > 1 {
 		return c.translateChunks(ctx, req, b)
 	}
-	return send[ua.TranslateBrowsePathsToNodeIDsResponse](ctx, c, req)
+	return c.sendTranslate(ctx, req)
+}
+
+// sendTranslate sends a TranslateBrowsePathsToNodeIds request and localizes
+// the targets.
+func (c *Client) sendTranslate(ctx context.Context, req *ua.TranslateBrowsePathsToNodeIDsRequest) (*ua.TranslateBrowsePathsToNodeIDsResponse, error) {
+	res, err := send[ua.TranslateBrowsePathsToNodeIDsResponse](ctx, c, req)
+	if err == nil {
+		c.localizeTargets(res.Results)
+	}
+	return res, err
 }
 
 // RegisterNodes registers node ids for more efficient reads.
