@@ -313,7 +313,9 @@ func (s *Subscription) resendable(seq uint32) *ua.NotificationMessage {
 			ok = s.srv.srv.MonitoredItemService.itemAccess(x.item) == ua.StatusOK
 		}
 		if !ok {
-			s.dropSentMessage(seq)
+			if s.dropSentMessage(seq) {
+				s.countDiscarded()
+			}
 			return nil
 		}
 	}

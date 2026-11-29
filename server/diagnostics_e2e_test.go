@@ -14,6 +14,7 @@ import (
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uasc"
 	"github.com/stretchr/testify/require"
 )
 
@@ -280,4 +281,84 @@ func BenchmarkDiagnostics_Read(b *testing.B) {
 			}
 		})
 	}
+}
+
+// TestDiagnostics_SubscriptionStatesLive: the counters of the states of a
+// running subscription, whose client decides when a Publish request is there
+// (Part 5 §12.15, Part 4 §5.14.1.2).
+func TestDiagnostics_SubscriptionStatesLive(t *testing.T) {
+	t.Parallel()
+	srv, url := diagServer(t)
+	f := testutil.AddFixture(t, srv)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	// A client that was not connected with Connect sends no Publish requests
+	// of its own.
+	c, err := opcua.NewClient(url, opcua.InsecureNoSecurity(), opcua.AutoReconnect(false))
+	require.NoError(t, err)
+	require.NoError(t, c.Dial(ctx))
+	cleanup.Register(t, func() { _ = c.Close(context.Background()) })
+	sess, err := c.CreateSession(ctx, &uasc.SessionConfig{
+		SessionTimeout: time.Minute, ClientDescription: &ua.ApplicationDescription{ApplicationURI: "urn:test"},
+		UserIdentityToken: &ua.AnonymousIdentityToken{PolicyID: "Anonymous"},
+	})
+	require.NoError(t, err)
+	require.NoError(t, c.ActivateSession(ctx, sess))
+	var created *ua.CreateSubscriptionResponse
+	require.NoError(t, c.Send(ctx, &ua.CreateSubscriptionRequest{
+		RequestedPublishingInterval: 10, RequestedLifetimeCount: 100000, RequestedMaxKeepAliveCount: 2, PublishingEnabled: true,
+	}, func(r ua.Response) error { created = r.(*ua.CreateSubscriptionResponse); return nil }))
+	diag := func(cond func(*ua.SubscriptionDiagnosticsDataType) bool) {
+		t.Helper()
+		var d *ua.SubscriptionDiagnosticsDataType
+		require.Eventually(t, func() bool {
+			subs, err := c.SubscriptionDiagnostics(ctx)
+			require.NoError(t, err)
+			require.Len(t, subs, 1)
+			d = subs[0]
+			return cond(d)
+		}, 20*time.Second, 5*time.Millisecond, "%+v", &d)
+	}
+	publish := func() *ua.PublishResponse {
+		t.Helper()
+		var res *ua.PublishResponse
+		require.NoError(t, c.Send(ctx, &ua.PublishRequest{SubscriptionAcknowledgements: []*ua.SubscriptionAcknowledgement{}},
+			func(r ua.Response) error { res = r.(*ua.PublishResponse); return nil }))
+		return res
+	}
+
+	// KEEPALIVE, and LATE once the keep-alive is due.
+	diag(func(d *ua.SubscriptionDiagnosticsDataType) bool {
+		return d.CurrentKeepAliveCount == 1 && d.LatePublishRequestCount == 1 && d.CurrentLifetimeCount > 5 && d.NextSequenceNumber == 1
+	})
+	require.Empty(t, publish().NotificationMessage.NotificationData, "the keep-alive")
+	diag(func(d *ua.SubscriptionDiagnosticsDataType) bool {
+		return d.CurrentKeepAliveCount == 2 && d.LatePublishRequestCount == 2 && d.CurrentLifetimeCount > 0
+	})
+
+	// Notifications without a Publish request: LATE still. Two of them fit
+	// the queue.
+	ns, err := srv.Namespace(int(f.Int32.Namespace()))
+	require.NoError(t, err)
+	require.NoError(t, c.Send(ctx, &ua.CreateMonitoredItemsRequest{
+		SubscriptionID: created.SubscriptionID, TimestampsToReturn: ua.TimestampsToReturnBoth,
+		ItemsToCreate: []*ua.MonitoredItemCreateRequest{{
+			ItemToMonitor:       &ua.ReadValueID{NodeID: f.Int32, AttributeID: ua.AttributeIDValue, DataEncoding: &ua.QualifiedName{}},
+			MonitoringMode:      ua.MonitoringModeReporting,
+			RequestedParameters: &ua.MonitoringParameters{ClientHandle: 1, QueueSize: 2, DiscardOldest: true},
+		}},
+	}, func(ua.Response) error { return nil }))
+	for v := range int32(4) {
+		require.Equal(t, ua.StatusOK, ns.SetAttribute(f.Int32, ua.AttributeIDValue, server.DataValueFromValue(100+v)))
+		srv.ChangeNotification(f.Int32)
+	}
+	diag(func(d *ua.SubscriptionDiagnosticsDataType) bool {
+		return d.MonitoringQueueOverflowCount == 3 && d.LatePublishRequestCount == 2
+	})
+	require.NotEmpty(t, publish().NotificationMessage.NotificationData)
+	diag(func(d *ua.SubscriptionDiagnosticsDataType) bool {
+		return d.NextSequenceNumber == 2 && d.UnacknowledgedMessageCount == 1 && d.CurrentKeepAliveCount == 3 && d.LatePublishRequestCount == 3 &&
+			d.DiscardedMessageCount == 0 && d.EventQueueOverflowCount == 0
+	})
 }

@@ -686,6 +686,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 
 ### Fixed
 
+- server: the counters of SubscriptionDiagnosticsDataType that stayed 0 (OPC 10000-5 §12.15): DiscardedMessageCount (an overflow of the retransmission queue, and a message the session may not receive any more when it is to be sent again), LatePublishRequestCount and CurrentKeepAliveCount (the entries of the LATE and the KEEPALIVE state of OPC 10000-4 §5.14.1.2), CurrentLifetimeCount (the publishing cycles without a Publish request), MonitoringQueueOverflowCount and EventQueueOverflowCount. NextSequenceNumber follows the subscription itself: after a Publish response that could not be sent, or while diagnostics were disabled, it was that of an earlier message.
 - server: when the last Subscription of a Session is deleted, by DeleteSubscriptions or because its lifetime expired, the Publish requests queued for the Session are answered with `Bad_NoSubscription` (OPC 10000-4 §5.14.8.1), where only TransferSubscriptions did so; a Publish request that arrives as the last Subscription leaves is answered too. They waited for a new Subscription, or for their timeout. A Session that is closed still answers them with `Bad_SessionClosed`.
 - pubsub/uadp: a DataSetMessage whose value failed to encode (nested too deep) was sent cut off if it shared its NetworkMessage with others; it is an encode error.
 - pubsub/uadp: a NetworkMessage with PayloadHeader failed as a whole if one of its RawData DataSetMessages had no DataSetMetaData or did not fit it, also when no reader takes that DataSetMessage.
@@ -718,6 +719,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 
 ### Tests
 
+- server: `TestDiagnostics_DiscardedMessages`, `TestDiagnostics_SubscriptionStates`, `TestDiagnostics_SubscriptionStatesLive`, `TestDiagnostics_QueueOverflows`; `TestEventAccess_ReceiveEvents` with the discarded message.
 - client: `TestIssuedTokenRenewed`, `TestIssuedTokenRenewalRefused`, `TestIssuedTokenRenewalNotAnswered`, `TestIssuedTokenReconnect`, `TestIssuedTokenClose`, `TestIssuedTokenSourceFails`, `TestTokenRenewalClock` and `TestTokenRenewalStep` (on a fake clock), `TestTokenRenewalTimes`, `TestTokenSource`, `TestTokenSourceBlocks`, `TestAuthIssuedTokenSourceOption`; conformance/security: `TestIssuedToken_Renewed` (RSA and ECC).
 - server: `TestWrite_OtherTypeSemanticChange`, `TestWrite_DataType`, `TestWrite_StructureDataType`, `TestWrite_ByteStringForByteArray`, `TestWrite_ValueRank`, `TestWrite_DataTypeOfValueWriter`, `TestWrite_NoDataType`.
 - server: `TestFileAudit`, `TestFileAudit_refusedRead`, `TestAuditCallFault`; the file Methods in `TestAuditRefusedCalls_Push`, `TestAuditMethods`, `TestPushAudit_TrustList` and `TestServeTrustList_Audit`; uafx/fxserver: `TestConnectionManagerFileAudit`.

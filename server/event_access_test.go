@@ -91,7 +91,9 @@ func TestEventAccess_ReceiveEvents(t *testing.T) {
 	evs, sent, _ = f.sub.takeEvents(0, true)
 	require.Len(t, evs, 1)
 	require.Len(t, sent, 1)
+	f.srv.diag.subCounters(f.sub.ID)
 	require.Nil(t, f.sub.resendable(1))
+	require.Equal(t, uint32(1), f.srv.diag.subscriptionDiagnostics(f.sub).DiscardedMessageCount, "discarded before it was acknowledged")
 
 	// And of the roles of the session.
 	source.rolePermissions = perms(all | ua.PermissionTypeReceiveEvents)

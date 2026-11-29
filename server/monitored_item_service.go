@@ -175,6 +175,7 @@ func (item *MonitoredItem) enqueue(n *ua.MonitoredItemNotification) {
 		return
 	}
 	// Queue full — apply discard policy and set Overflow InfoBit.
+	item.Sub.countSub(func(c *subscriptionCounters) *atomic.Uint32 { return &c.queueOverflows })
 	if item.discardOldest {
 		dropped := item.queue[0]
 		item.queue = append(item.queue[1:], n)

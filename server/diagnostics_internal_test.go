@@ -104,14 +104,12 @@ func TestDiagnostics_SubCounters(t *testing.T) {
 	d.publishResponse(&ua.ReadResponse{})
 	d.publishResponse(&ua.PublishResponse{SubscriptionID: 7})
 	d.publishResponse(&ua.PublishResponse{SubscriptionID: 7, NotificationMessage: &ua.NotificationMessage{SequenceNumber: 4}})
-	require.Equal(t, uint32(4), c.nextSeq.Load())
 	d.publishResponse(&ua.PublishResponse{SubscriptionID: 7, NotificationMessage: &ua.NotificationMessage{SequenceNumber: 4, NotificationData: []*ua.ExtensionObject{
 		nil,
 		ua.NewExtensionObject(&ua.DataChangeNotification{MonitoredItems: make([]*ua.MonitoredItemNotification, 2)}),
 		ua.NewExtensionObject(&ua.EventNotificationList{Events: make([]*ua.EventFieldList, 3)}),
 	}}})
 	require.Equal(t, uint32(3), c.publishRequests.Load())
-	require.Equal(t, uint32(5), c.nextSeq.Load())
 	require.Equal(t, uint32(2), c.dataChanges.Load(), "one per element of monitoredItems (Part 5 §12.15)")
 	require.Equal(t, uint32(3), c.events.Load(), "one per event")
 	require.Equal(t, uint32(5), c.notifications.Load())

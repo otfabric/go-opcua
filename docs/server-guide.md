@@ -152,11 +152,8 @@ the client did not send, no internal error text, peer address or secret.
 ### What is not tracked
 
 `SessionAbortCount` stays 0: a session outlives the loss of its secure
-channel and ends by CloseSession or timeout. In `SubscriptionDiagnostics`,
-`CurrentKeepAliveCount`, `CurrentLifetimeCount`, `LatePublishRequestCount`,
-`DiscardedMessageCount`, `MonitoringQueueOverflowCount` and
-`EventQueueOverFlowCount` are 0. The arrays have no variable per element
-(Part 5 lets a server omit them). Publish responses sent after the request
+channel and ends by CloseSession or timeout. The arrays have no variable per
+element (Part 5 lets a server omit them). Publish responses sent after the request
 waited (the usual case) carry no DiagnosticInfos.
 
 ### Connection and session events
