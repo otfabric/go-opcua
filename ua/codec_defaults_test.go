@@ -207,3 +207,10 @@ func TestJSONNullExtensionObject(t *testing.T) {
 		})
 	}
 }
+
+// An element that cannot be encoded fails its array.
+func TestJSONArrayElementError(t *testing.T) {
+	type unencodable struct{ X chan int }
+	_, err := EncodeJSON([]*ExtensionObject{{EncodingMask: ExtensionObjectBinary, Value: &unencodable{X: make(chan int)}}})
+	require.Error(t, err)
+}

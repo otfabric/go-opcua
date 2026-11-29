@@ -927,7 +927,7 @@ func (s *Server) refsImportNodeSet(nodes *nodeset.Set) error {
 		}
 		nid, err := ua.ParseNodeID(ot.NodeID)
 		if err != nil {
-			return fmt.Errorf("nodeset import: %s refs: parse node id %q: %w", kind, ot.NodeID, err)
+			return fmt.Errorf("nodeset import: object refs: parse node id %q: %w", ot.NodeID, err)
 		}
 		node := s.Node(nid)
 		if node == nil {
@@ -959,7 +959,7 @@ func (s *Server) refsImportNodeSet(nodes *nodeset.Set) error {
 			}
 			reftypeid, err := ua.ParseNodeID(refTypeEntry.NodeID)
 			if err != nil {
-				return fmt.Errorf("nodeset import: %s %q: parse reference type id %q: %w", kind, ot.NodeID, refTypeEntry.NodeID, err)
+				return fmt.Errorf("nodeset import: object %q: parse reference type id %q: %w", ot.NodeID, refTypeEntry.NodeID, err)
 			}
 			importRef(node, n, reftypeid, fwd, refTypeEntry.Symmetric)
 

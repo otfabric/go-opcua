@@ -127,6 +127,7 @@ func TestEventAccess_Restrictions(t *testing.T) {
 	require.Equal(t, 0, emit())
 	rv := &ua.ReadValueID{NodeID: server.ID(), AttributeID: ua.AttributeIDEventNotifier}
 	require.Equal(t, ua.StatusBadSecurityModeInsufficient, f.srv.checkMonitorRead(context.Background(), scNone(), f.sub.Session, rv))
+	require.Equal(t, ua.StatusOK, f.srv.checkMonitorRead(context.Background(), scNone(), f.sub.Session, nil), "no node to restrict")
 	restrict(ua.AccessRestrictionTypeNone)
 	require.Equal(t, ua.StatusOK, f.srv.checkMonitorRead(context.Background(), scNone(), f.sub.Session, rv))
 	require.Equal(t, 1, emit())

@@ -68,6 +68,7 @@ func (f *triggerFixture) events() []string {
 func TestTriggering_EventItemInSampling(t *testing.T) {
 	f := newTriggerFixture(t)
 	f.mode(f.event, ua.MonitoringModeSampling)
+	f.svc.Subs[f.sub.ID] = append(f.svc.Subs[f.sub.ID], nil)
 	f.set(f.node, int32(1))
 	f.link(f.data, f.event)
 	require.False(t, f.event.evTriggered, "the first trigger occurs after the creation of the link")
@@ -93,6 +94,12 @@ func TestTriggering_EventItemInSampling(t *testing.T) {
 	emitN(f.srv, 1, 3)
 	require.False(t, f.sub.pendingEvents())
 	require.Empty(t, f.events())
+
+	// An event without an item is pending whatever the modes.
+	f.sub.queueLooseEvent(&ua.EventFieldList{})
+	require.True(t, f.sub.pendingEvents())
+	evs, _, _ = f.sub.takeEvents(0, true)
+	require.Len(t, evs, 1)
 
 	// A trigger without anything to report ends with the publishing cycle.
 	f.set(f.node, int32(3))
