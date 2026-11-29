@@ -162,8 +162,9 @@ type writerGroup struct {
 	configured  uint32
 	building    bool
 	// held: a change holds the group back (Change); versionChanged: it
-	// changed the version.
+	// changed the version, which was oldVersion.
 	held, versionChanged bool
+	oldVersion           uint32
 
 	gen    uint64
 	cancel context.CancelFunc

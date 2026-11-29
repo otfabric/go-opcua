@@ -272,9 +272,6 @@ func (p *PubSub) planLayout(g *writerGroup, writers []*dataSetWriter) (layoutCha
 		return layoutChange{g: g}, nil
 	}
 	l := g.layoutWith(writers)
-	if l == g.layout && g.uadpMsg.GroupVersion != 0 {
-		return layoutChange{g: g, l: l, v: g.uadpMsg.GroupVersion}, nil
-	}
 	v, err := g.versions.next(versionTime(time.Now()), l, g.configured)
 	if err != nil {
 		return layoutChange{}, versionErr(g, err)
@@ -299,8 +296,10 @@ func (p *PubSub) setLayout(c layoutChange) {
 	g.versionUsed = c.v == g.versions.last && c.l == g.versions.layout
 	switch {
 	case c.v == old:
-	case p.changes > 0:
-		g.versionChanged = true
+	case g.held:
+		if !g.versionChanged {
+			g.versionChanged, g.oldVersion = true, old
+		}
 	default:
 		p.emit(Event{Type: EventGroupVersionChanged, Component: g.info()})
 	}
@@ -412,8 +411,9 @@ func (c *Change) End(publish bool) {
 		if p.running {
 			g.use()
 		}
-		if g.versionChanged {
-			g.versionChanged = false
+		changed := g.versionChanged && g.version() != g.oldVersion
+		g.versionChanged = false
+		if changed {
 			p.emit(Event{Type: EventGroupVersionChanged, Component: g.info()})
 		}
 	}
