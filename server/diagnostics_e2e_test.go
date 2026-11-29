@@ -94,6 +94,35 @@ func TestDiagnostics_SessionObjectVariables(t *testing.T) {
 	require.ErrorIs(t, c.SetServerDiagnosticsEnabled(ctx, true), ua.StatusBadUserAccessDenied)
 }
 
+// TestDiagnostics_EnabledFlagAccess: a Write of EnabledFlag needs the
+// AccessRestrictions and the AccessLevel of the node too (Part 3 §5.2.11,
+// §5.6.2), whatever the Roles.
+func TestDiagnostics_EnabledFlagAccess(t *testing.T) {
+	t.Parallel()
+	srv, url := diagServer(t, server.WithRoleMapper(func(ua.IdentityToken) []*ua.NodeID { return []*ua.NodeID{ua.RoleSecurityAdmin.NodeID()} }))
+	c := testutil.NewTestClient(t, url)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	flag := srv.Node(ua.NewNumericNodeID(0, id.ServerServerDiagnosticsEnabledFlag))
+	enabled := func() bool {
+		v, ok := flag.Value().Value.Value().(bool)
+		require.True(t, ok)
+		return v
+	}
+	require.NoError(t, c.SetServerDiagnosticsEnabled(ctx, false))
+	require.False(t, enabled())
+
+	require.NoError(t, srv.SetNamespaceDefaults("http://opcfoundation.org/UA/", server.NamespaceDefaults{HasAccessRestrictions: true, AccessRestrictions: ua.AccessRestrictionTypeEncryptionRequired}))
+	require.ErrorIs(t, c.SetServerDiagnosticsEnabled(ctx, true), ua.StatusBadSecurityModeInsufficient)
+	require.NoError(t, srv.SetNamespaceDefaults("http://opcfoundation.org/UA/", server.NamespaceDefaults{}))
+	require.NoError(t, c.SetServerDiagnosticsEnabled(ctx, true))
+	require.True(t, enabled())
+
+	require.NoError(t, flag.SetAttribute(ua.AttributeIDAccessLevel, server.DataValueFromValue(byte(ua.AccessLevelTypeCurrentRead))))
+	require.ErrorIs(t, c.SetServerDiagnosticsEnabled(ctx, false), ua.StatusBadNotWritable)
+	require.True(t, enabled())
+}
+
 // TestDiagnostics_SubscriptionCounters drives the subscription services and
 // checks the counters of SubscriptionDiagnosticsDataType.
 func TestDiagnostics_SubscriptionCounters(t *testing.T) {
