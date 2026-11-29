@@ -226,7 +226,11 @@ func TestProcessingOffsetStop(t *testing.T) {
 	require.Len(t, w, 1)
 	require.Equal(t, int32(-1), w[0].Value.Value.Value())
 
+	// The connection unsubscribes and subscribes on its own goroutine: what is
+	// sent in between is lost.
+	require.Eventually(t, func() bool { return bus.subscribers(f.url) == 0 }, 5*time.Second, time.Millisecond)
 	require.NoError(t, f.p.Enable(f.rid))
+	require.Eventually(t, func() bool { return bus.subscribers(f.url) == 1 }, 5*time.Second, time.Millisecond)
 	f.now.Store(10 * int64(time.Millisecond))
 	f.sendSync(msg(message.DataSetMessageKeyFrame, 1, 1, 2, 3))
 	ref = f.timer()
