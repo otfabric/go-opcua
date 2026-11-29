@@ -272,7 +272,7 @@ func TestPushCreateSelfSignedCertificate(t *testing.T) {
 	require.Equal(t, ua.StatusOK, sc)
 
 	// The HTTPS group: a new TLS certificate of the kind of the current one.
-	der, sc = selfSigned(t, s, ctx, httpsGroup, nullNode, "CN=127.0.0.1", nil, []string{"127.0.0.1"}, 2, 0)
+	_, sc = selfSigned(t, s, ctx, httpsGroup, nullNode, "CN=127.0.0.1", nil, []string{"127.0.0.1"}, 2, 0)
 	require.Equal(t, ua.StatusOK, sc)
 	_, sc = pushCall(t, s, ctx, scObj, mDelete, httpsGroup, nullNode)
 	require.Equal(t, ua.StatusOK, sc)
