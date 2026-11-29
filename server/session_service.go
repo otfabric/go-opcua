@@ -353,6 +353,13 @@ func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureCha
 	}
 	reactivated := sess.activated.Swap(true)
 	s.srv.observeSessionActivated(sc, sess, reactivated)
+	if reactivated {
+		// "A Server shall re-evaluate the permissions of all MonitoredItems
+		// in Subscriptions assigned to the Session after a user identity
+		// change" (Part 4 §5.7.3.1); the roles and the channel of the
+		// session may have changed too.
+		s.srv.outsideAccess(ctx, func(context.Context) { s.srv.reevaluateItems(ofSession(sess)) })
+	}
 
 	response := &ua.ActivateSessionResponse{
 		ResponseHeader: hdr,

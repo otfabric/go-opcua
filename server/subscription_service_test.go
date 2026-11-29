@@ -57,7 +57,7 @@ func TestSubscriptionService_Republish(t *testing.T) {
 			SequenceNumber: 5,
 			PublishTime:    time.Now(),
 		}
-		sub.storeSentMessage(msg)
+		sub.storeSentMessage(msg, nil)
 
 		req := &ua.RepublishRequest{
 			RequestHeader:            hdr,
@@ -88,7 +88,7 @@ func TestSubscriptionService_Republish(t *testing.T) {
 
 	t.Run("republish after ACK returns not available", func(t *testing.T) {
 		msg := &ua.NotificationMessage{SequenceNumber: 8, PublishTime: time.Now()}
-		sub.storeSentMessage(msg)
+		sub.storeSentMessage(msg, nil)
 		results := svc.ackPublishAcknowledgements(sub.Session, []*ua.SubscriptionAcknowledgement{
 			{SubscriptionID: sub.ID, SequenceNumber: 8},
 		})
@@ -170,22 +170,22 @@ func TestSubscription_RetransmissionQueue(t *testing.T) {
 
 	t.Run("store and retrieve message", func(t *testing.T) {
 		msg := &ua.NotificationMessage{SequenceNumber: 1}
-		sub.storeSentMessage(msg)
+		sub.storeSentMessage(msg, nil)
 
-		got := sub.getSentMessage(1)
+		got := sub.resendable(1)
 		require.NotNil(t, got)
 		assert.Equal(t, uint32(1), got.SequenceNumber)
 	})
 
 	t.Run("retrieve nonexistent returns nil", func(t *testing.T) {
-		got := sub.getSentMessage(999)
+		got := sub.resendable(999)
 		assert.Nil(t, got)
 	})
 
 	t.Run("queue evicts oldest when full", func(t *testing.T) {
 		sub2 := NewSubscription()
 		for i := uint32(1); i <= maxRetransmissionQueueSize+5; i++ {
-			sub2.storeSentMessage(&ua.NotificationMessage{SequenceNumber: i})
+			sub2.storeSentMessage(&ua.NotificationMessage{SequenceNumber: i}, nil)
 		}
 
 		nums := sub2.availableSequenceNumbers()
@@ -193,10 +193,10 @@ func TestSubscription_RetransmissionQueue(t *testing.T) {
 
 		// Oldest messages should have been evicted.
 		for i := uint32(1); i <= 5; i++ {
-			assert.Nil(t, sub2.getSentMessage(i), "message %d should have been evicted", i)
+			assert.Nil(t, sub2.resendable(i), "message %d should have been evicted", i)
 		}
 		// Newest should still be available.
-		assert.NotNil(t, sub2.getSentMessage(maxRetransmissionQueueSize+5))
+		assert.NotNil(t, sub2.resendable(maxRetransmissionQueueSize+5))
 	})
 }
 
@@ -279,7 +279,7 @@ func TestAckPublishAcknowledgements(t *testing.T) {
 	svc, sub, _ := newTestSubscription(srv)
 
 	msg := &ua.NotificationMessage{SequenceNumber: 7}
-	sub.storeSentMessage(msg)
+	sub.storeSentMessage(msg, nil)
 	require.Contains(t, sub.availableSequenceNumbers(), uint32(7))
 
 	results := svc.ackPublishAcknowledgements(sub.Session, []*ua.SubscriptionAcknowledgement{

@@ -735,7 +735,7 @@ requests of other sessions go on while a request waits for the application:
 | A Method of `RegisterMethod` | concurrently |
 | A `ValueFunc` that is read or monitored | concurrently |
 | A `HistoryProvider` | concurrently |
-| The `AccessController` of Read, Call, HistoryRead, HistoryUpdate and CreateMonitoredItems | concurrently |
+| The `AccessController` of Read, Call, HistoryRead, HistoryUpdate, the MonitoredItem services and Publish | concurrently; that of MonitoredItems also without parallel sessions |
 | `WithUsernameValidator`, `WithIssuedTokenValidator`, `WithX509UserValidator`, `WithClientCertificateValidator` | concurrently |
 | A `ValueWriter` | concurrently; in order within a session |
 | A Method of `RegisterSerialMethod`, as all Methods of this module are | one at a time; other sessions wait |

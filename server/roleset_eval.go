@@ -491,4 +491,7 @@ func (rs *RoleSet) reevaluate() {
 		sd.roles = slices.Clone(roles)
 		sd.mu.Unlock()
 	}
+	// A role that is removed takes its RolePermissions with it, so the access
+	// rights of any item may be others.
+	rs.s.reevaluateItems(func(*MonitoredItem) bool { return true })
 }

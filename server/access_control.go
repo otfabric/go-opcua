@@ -15,6 +15,17 @@ import (
 // [ua.StatusOK] to allow the operation, or an appropriate status code
 // (e.g., [ua.StatusBadUserAccessDenied]) to deny it.
 //
+// CheckRead is also asked for every data MonitoredItem: when it is created,
+// when it is sampled and when its values are put into a Publish or Republish
+// response, outside of a request and concurrently, also without
+// [WithParallelSessions]. An item that it denies with
+// [ua.StatusBadUserAccessDenied] or [ua.StatusBadNotReadable] is created and
+// reports the status (Part 4 §5.13.2.1). The items report a change of what it
+// answers with their next sample or Publish response; call
+// [Server.ChangeNotification] for the node to have it reported at once. The
+// server itself sees to it when the user, the roles or the channel of a
+// session change.
+//
 // The [Session] parameter is the session of the request (nil without one):
 // its SessionId, user identity and roles, for role-based or user-based
 // access control.
@@ -194,12 +205,12 @@ func (ac *RBACAccessController) checkPermission(sess *Session, nodeID *ua.NodeID
 	return ua.StatusBadUserAccessDenied
 }
 
-// checkMonitorRead authorizes the creation of a monitored item: the
-// diagnostics rules for every item and, for a data item, what the Read
-// service checks (the AccessController and the AccessRestrictions of the
-// node), so that a subscription delivers only values Read would return. The
-// status is the result of the item, which is not created. Part 4 §5.13.2.1
-// has the item created and the status returned in the Publish response.
+// checkMonitorRead authorizes a monitored item: the diagnostics rules for
+// every item and, for a data item, what the Read service checks (the
+// AccessController and the AccessRestrictions of the node), so that a
+// subscription delivers only values Read would return. It is asked when the
+// item is created and, for a data item, whenever it is sampled or reported;
+// see monitored_item_access.go for what becomes of the status.
 func (s *Server) checkMonitorRead(ctx context.Context, sc *uasc.SecureChannel, sess *session, rv *ua.ReadValueID) ua.StatusCode {
 	if rv == nil || rv.AttributeID == ua.AttributeIDEventNotifier {
 		var nid *ua.NodeID

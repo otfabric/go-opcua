@@ -1,0 +1,296 @@
+// SPDX-License-Identifier: MIT
+
+package server
+
+import (
+	"context"
+	"time"
+
+	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uasc"
+)
+
+// Access rights of data MonitoredItems.
+//
+// "When a user adds a monitored item that the user is denied read access to,
+// the add operation for the item shall succeed and the bad status
+// Bad_NotReadable or Bad_UserAccessDenied shall be returned in the Publish
+// response. This is the same behaviour for the case where the access rights
+// are changed after the call to CreateMonitoredItems. If the access rights
+// change to read rights, the Server shall start sending data for the
+// MonitoredItem" (Part 4 §5.13.2.1). "A Server shall re-evaluate the
+// permissions of all MonitoredItems in Subscriptions assigned to the Session
+// after a user identity change" (§5.7.3.1).
+//
+// The rights are those of the session and the channel the Subscription has
+// at the time. They are checked
+//   - for every sample, before the value is read: without them the sample is
+//     the status (takeSample);
+//   - for every Notification taken for a Publish response, as they may have
+//     changed since the sample (withoutDenied);
+//   - for every value of a NotificationMessage that is sent again, with
+//     Republish or after its connection was gone (Subscription.resendable).
+//
+// The second and third check make the first one an optimization as far as
+// values are concerned: no value leaves the server that the user may not
+// read. A change of the rights the server knows about makes the items due
+// for a sample (reevaluate), which reports the status or the value; one it
+// does not know about, of an AccessController of the application, is
+// reported with the next sample or Publish response of the item.
+
+// deniedInPublish reports whether st, why a session may not monitor a node,
+// is reported in the Publish response; any other status is the result of
+// CreateMonitoredItems: "Servers should return all other errors defined in
+// 5.13.2.4 as CreateMonitoredItems results" (Part 4 §5.13.2.1).
+func deniedInPublish(rv *ua.ReadValueID, st ua.StatusCode) bool {
+	return rv.AttributeID != ua.AttributeIDEventNotifier &&
+		(st == ua.StatusBadUserAccessDenied || st == ua.StatusBadNotReadable)
+}
+
+// itemAccess returns the status of reading what the data item monitors for
+// the session and the channel of its Subscription. The AccessController is
+// asked; it must not be called with a lock held. One that panics denies.
+func (s *MonitoredItemService) itemAccess(item *MonitoredItem) (st ua.StatusCode) {
+	if s.SubService == nil || item.Sub == nil || item.Req == nil {
+		return ua.StatusOK // a Subscription has a service, its items have it and a request
+	}
+	srv := s.SubService.srv
+	defer func() {
+		if r := recover(); r != nil {
+			logPanic(srv.cfg.logger, "checking the access of a monitored item", r)
+			st = ua.StatusBadUserAccessDenied
+		}
+	}()
+	sess, sc := item.Sub.access()
+	rv := item.Req.ItemToMonitor
+	if st := srv.checkMonitorRead(context.Background(), sc, sess, rv); st != ua.StatusOK {
+		return st
+	}
+	if rv.AttributeID != ua.AttributeIDValue {
+		return ua.StatusOK
+	}
+	n := srv.Node(rv.NodeID)
+	if _, ok := n.nodeNamespace(); !ok {
+		return ua.StatusOK
+	}
+	return n.AccessStatus(ua.AccessLevelTypeCurrentRead)
+}
+
+// access returns the session of the Subscription and the channel that
+// session is on.
+func (s *Subscription) access() (*session, *uasc.SecureChannel) {
+	sess, sc := s.sessionChannel()
+	if sess != nil {
+		if ch := sess.channel.Load(); ch != nil {
+			sc = ch
+		}
+	}
+	return sess, sc
+}
+
+// deniedValue is the sample of an item that may not be read.
+func deniedValue(st ua.StatusCode) *ua.DataValue {
+	return &ua.DataValue{EncodingMask: ua.DataValueStatusCode, Status: st}
+}
+
+// setAccess records the access rights of item, as they were found at now.
+// When they are gone, nothing that was read before is reported; the
+// intervals of an AggregateFilter start again when they come back. Caller
+// must hold s.Mu.
+func (item *MonitoredItem) setAccess(st ua.StatusCode, now time.Time) {
+	if item.denied == st {
+		return
+	}
+	item.denied = st
+	if item.agg != nil {
+		item.agg.restart(now)
+	}
+	if st != ua.StatusOK {
+		item.queue = item.queue[:0]
+		item.lastSent = nil
+		item.hasLast = false
+	}
+}
+
+// withoutDenied returns the notifications out, taken from the queues of
+// items (out[i] from that of items[i]), with those of an item whose access
+// rights are gone replaced by one that has the status. Caller must not hold
+// s.Mu.
+func (s *MonitoredItemService) withoutDenied(out []*ua.MonitoredItemNotification, items []*MonitoredItem) ([]*ua.MonitoredItemNotification, []*MonitoredItem) {
+	access := make(map[*MonitoredItem]ua.StatusCode)
+	denied := false
+	for _, item := range items {
+		if _, ok := access[item]; !ok {
+			access[item] = s.itemAccess(item)
+			denied = denied || access[item] != ua.StatusOK
+		}
+	}
+	if !denied {
+		return out, items
+	}
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	now := time.Now()
+	replaced := make(map[*MonitoredItem]bool)
+	var kept []*ua.MonitoredItemNotification
+	var keptItems []*MonitoredItem
+	for i, n := range out {
+		item := items[i]
+		if st := access[item]; st != ua.StatusOK {
+			if replaced[item] {
+				continue
+			}
+			replaced[item] = true
+			n = item.deniedNotification(st, now)
+		}
+		kept, keptItems = append(kept, n), append(keptItems, item)
+	}
+	return kept, keptItems
+}
+
+// deniedNotification ends the reports of item, whose access rights st were
+// found at now, and returns the notification that tells so. Caller must hold
+// s.Mu.
+func (item *MonitoredItem) deniedNotification(st ua.StatusCode, now time.Time) *ua.MonitoredItemNotification {
+	item.setAccess(st, now)
+	// The rights may have been found before: what is queued was read after
+	// they came back for a while, or is the status already.
+	item.queue = item.queue[:0]
+	dv := deniedValue(st)
+	item.last, item.hasLast = stateOf(dv), true
+	dv.ServerTimestamp = now
+	dv.EncodingMask |= ua.DataValueServerTimestamp
+	_ = ua.ApplyTimestampsToReturn(dv, item.timestampsToReturn)
+	item.lastSent = &ua.MonitoredItemNotification{ClientHandle: item.Req.RequestedParameters.ClientHandle, Value: dv}
+	return item.lastSent
+}
+
+// reevaluate checks the access rights of the data items that match accepts,
+// after the rights may have changed. An item whose rights did change, or
+// whose value depends on the roles of the session, becomes due for a sample.
+// match is called with s.Mu held. The AccessController is called: the caller
+// holds no lock.
+func (s *MonitoredItemService) reevaluate(match func(*MonitoredItem) bool) {
+	s.Mu.Lock()
+	var items []*MonitoredItem
+	for _, item := range s.Items {
+		if !item.isEvent && item.Sub != nil && item.Mode != ua.MonitoringModeDisabled && match(item) {
+			items = append(items, item)
+		}
+	}
+	s.Mu.Unlock()
+
+	for _, item := range items {
+		rv := item.Req.ItemToMonitor
+		byRoles := s.SubService.srv.readsSessionRoles(rv.NodeID, rv.AttributeID)
+		st := s.itemAccess(item)
+		s.Mu.Lock()
+		if s.Items[item.ID] == item && item.Mode != ua.MonitoringModeDisabled {
+			s.accessChanged(item, st, byRoles)
+		}
+		s.Mu.Unlock()
+	}
+}
+
+// accessChanged makes item due for a sample if its access rights are st now
+// and were others, or if its value depends on the roles of the session
+// (byRoles), which may be others. Caller must hold s.Mu.
+func (s *MonitoredItemService) accessChanged(item *MonitoredItem, st ua.StatusCode, byRoles bool) {
+	if byRoles {
+		// What was read for the roles the session had is not reported, nor
+		// is a sample that was begun with them.
+		item.queue = item.queue[:0]
+		item.lastSent = nil
+		item.hasLast = false
+		item.sampleDone = item.sampleSeq
+	}
+	switch {
+	case item.reading > 0:
+		// The sample that is being read may have been checked before.
+		item.resample = true
+	case byRoles || st != item.denied:
+		s.deferSample(item, time.Now())
+	}
+}
+
+// ofSession matches the items of the Subscriptions of sess, for reevaluate.
+func ofSession(sess *session) func(*MonitoredItem) bool {
+	return func(item *MonitoredItem) bool {
+		own, _ := item.Sub.sessionChannel()
+		return own == sess
+	}
+}
+
+// reevaluateItems re-evaluates the data items that match accepts; see
+// [MonitoredItemService.reevaluate].
+func (s *Server) reevaluateItems(match func(*MonitoredItem) bool) {
+	if s.MonitoredItemService != nil {
+		s.MonitoredItemService.reevaluate(match)
+	}
+}
+
+// sentItem is what a NotificationMessage has of a MonitoredItem that needs
+// access rights: a value or, with event, an audit event.
+type sentItem struct {
+	item  *MonitoredItem
+	event *BaseEvent
+}
+
+// sentValues returns the items whose values the notifications out, taken
+// from the queues of items, have.
+func sentValues(out []*ua.MonitoredItemNotification, items []*MonitoredItem) []sentItem {
+	var sent []sentItem
+	for i, n := range out {
+		if n.Value != nil && n.Value.Value != nil {
+			sent = append(sent, sentItem{item: items[i]})
+		}
+	}
+	return sent
+}
+
+// mayReceiveNow is mayReceive for an event that was queued before. An
+// AccessController that panics denies.
+func (s *Server) mayReceiveNow(item *MonitoredItem, event *BaseEvent) (ok bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			logPanic(s.cfg.logger, "checking the access of an event item", r)
+			ok = false
+		}
+	}()
+	return s.mayReceive(item, event)
+}
+
+// resendable returns the message with the sequence number seq of the
+// retransmission queue, nil if it is not there. A message with something
+// that the session may not receive any more is removed and not sent again.
+// Caller must not hold s.Mu.
+func (s *Subscription) resendable(seq uint32) *ua.NotificationMessage {
+	s.Mu.Lock()
+	msg, sent := s.sentMessages[seq], s.sentItems[seq]
+	s.Mu.Unlock()
+	checked := make(map[*MonitoredItem]bool)
+	for _, x := range sent {
+		ok := true
+		switch {
+		case x.event != nil:
+			ok = s.srv.srv.mayReceiveNow(x.item, x.event)
+		case !checked[x.item]:
+			checked[x.item] = true
+			ok = s.srv.srv.MonitoredItemService.itemAccess(x.item) == ua.StatusOK
+		}
+		if !ok {
+			s.Mu.Lock()
+			s.dropSentLocked(seq)
+			s.Mu.Unlock()
+			return nil
+		}
+	}
+	return msg
+}
+
+// dropSentLocked removes a message from the retransmission queue. s.Mu must
+// be held.
+func (s *Subscription) dropSentLocked(seq uint32) {
+	delete(s.sentMessages, seq)
+	delete(s.sentItems, seq)
+}

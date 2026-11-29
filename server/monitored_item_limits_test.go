@@ -205,7 +205,7 @@ func eventMsg(ef *ua.EventFieldList) string {
 
 // nextQueuedEvent takes the oldest queued event of sub.
 func nextQueuedEvent(sub *Subscription) (*ua.EventFieldList, bool) {
-	evs, _ := sub.takeEvents(1, false)
+	evs, _, _ := sub.takeEvents(1, false)
 	if len(evs) == 0 {
 		return nil, false
 	}
@@ -222,7 +222,7 @@ func TestEventQueueBoundedDiscardOldest(t *testing.T) {
 	require.Len(t, item.events, 4, "QueueSize events and one overflow event")
 	sub.evMu.Unlock()
 
-	evs, more := sub.takeEvents(0, true)
+	evs, _, more := sub.takeEvents(0, true)
 	require.False(t, more)
 	require.Len(t, evs, 4)
 	require.Equal(t, uint32(id.EventQueueOverflowEventType), eventType(evs[0]))
@@ -237,7 +237,7 @@ func TestEventQueueBoundedKeepOldest(t *testing.T) {
 	newEventItem(t, srv, hdr, 1, 2, false)
 
 	emitN(srv, 5, 0)
-	evs, _ := sub.takeEvents(0, true)
+	evs, _, _ := sub.takeEvents(0, true)
 	require.Len(t, evs, 3)
 	require.Equal(t, []string{"a", "b"}, []string{eventMsg(evs[0]), eventMsg(evs[1])})
 	require.Equal(t, uint32(id.EventQueueOverflowEventType), eventType(evs[2]))
@@ -252,7 +252,7 @@ func TestEventQueueTakeHonoursLimitAndOrder(t *testing.T) {
 	sub.drainEvents()
 	emitN(srv, 3, 0)
 
-	evs, more := sub.takeEvents(4, false)
+	evs, _, more := sub.takeEvents(4, false)
 	require.True(t, more)
 	require.Len(t, evs, 4)
 	require.Equal(t, uint32(9), evs[0].ClientHandle, "events keep the order they were queued in")
@@ -260,7 +260,7 @@ func TestEventQueueTakeHonoursLimitAndOrder(t *testing.T) {
 	require.Equal(t, "a", eventMsg(evs[2]))
 	require.Equal(t, "b", eventMsg(evs[3]))
 	require.True(t, sub.pendingEvents())
-	evs, more = sub.takeEvents(10, false)
+	evs, _, more = sub.takeEvents(10, false)
 	require.False(t, more)
 	require.Len(t, evs, 3)
 
@@ -280,7 +280,7 @@ func TestConditionRefreshEventsExceedQueueSize(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		srv.deliverToItem(item, &BaseEvent{EventType: ua.NewNumericNodeID(0, id.BaseEventType), Message: ua.NewLocalizedText(string(rune('a' + i)))}, true, true)
 	}
-	evs, _ := sub.takeEvents(0, true)
+	evs, _, _ := sub.takeEvents(0, true)
 	require.Len(t, evs, 5, "the events of a ConditionRefresh are all kept")
 	require.Equal(t, "a", eventMsg(evs[0]))
 }

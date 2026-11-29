@@ -39,7 +39,7 @@ func (s *Server) EmitEvent(nodeID *ua.NodeID, fields *ua.EventFieldList) error {
 			ClientHandle: item.Req.RequestedParameters.ClientHandle,
 			EventFields:  fields.EventFields,
 		}
-		item.Sub.queueEvent(item, ef, false)
+		item.Sub.queueEvent(item, ef, false, nil)
 	}
 
 	return nil

@@ -238,7 +238,7 @@ func (s *MonitoredItemService) calculateAggregates(subID uint32, now time.Time) 
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 	for _, item := range s.Subs[subID] {
-		if item != nil && item.agg != nil && item.Mode != ua.MonitoringModeDisabled {
+		if item != nil && item.agg != nil && item.Mode != ua.MonitoringModeDisabled && item.denied == ua.StatusOK {
 			s.calculateAggregate(item, now)
 		}
 	}
@@ -323,12 +323,13 @@ func (s *MonitoredItemService) modifyAggregateConfigs(items []*ua.MonitoredItemM
 // none. An item that gets an AggregateFilter keeps the current value as its
 // first raw value; one that keeps one carries its raw values over to the
 // new intervals; one that loses it reports the current value, as a new data
-// item does (Part 4 §7.25.2). Caller must hold s.Mu.
-func (s *MonitoredItemService) setAggregate(mi *MonitoredItem, agg *aggregateItem, now time.Time) {
+// item does (Part 4 §7.25.2): it reports whether the caller has to sample the
+// item. Caller must hold s.Mu.
+func (s *MonitoredItemService) setAggregate(mi *MonitoredItem, agg *aggregateItem) (sample bool) {
 	old := mi.agg
 	switch {
 	case old == nil && agg == nil:
-		return
+		return false
 	case old == nil:
 		s.aggItems.Add(1)
 	case agg == nil:
@@ -338,7 +339,5 @@ func (s *MonitoredItemService) setAggregate(mi *MonitoredItem, agg *aggregateIte
 		agg.raw = old.raw
 	}
 	mi.agg = agg
-	if (old == nil || agg == nil) && mi.Mode != ua.MonitoringModeDisabled {
-		s.sampleItem(mi, now, true)
-	}
+	return (old == nil || agg == nil) && mi.Mode != ua.MonitoringModeDisabled
 }

@@ -457,12 +457,13 @@ func TestAggregateFilter_Services(t *testing.T) {
 	require.Equal(t, start, mi.agg.next)
 
 	// To a DataChangeFilter: it reports the current value, as a new item.
-	mr = f.modify(ua.TimestampsToReturnBoth, id0, &ua.MonitoringParameters{ClientHandle: 1, QueueSize: 5})
+	mr = f.modify(ua.TimestampsToReturnBoth, id0, &ua.MonitoringParameters{ClientHandle: 77, QueueSize: 5})
 	require.Equal(t, ua.StatusOK, mr.StatusCode)
 	require.Nil(t, mr.FilterResult.Value)
 	mi = f.item(id0)
 	require.Nil(t, mi.agg)
 	require.Len(t, mi.queue, 1)
+	require.Equal(t, uint32(77), mi.queue[0].ClientHandle)
 	require.Equal(t, int64(0), f.svc.aggItems.Load())
 
 	// From a DataChangeFilter to an AggregateFilter: the current value is

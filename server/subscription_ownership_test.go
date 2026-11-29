@@ -25,7 +25,7 @@ func TestRepublishAndAckOnlyOwnSubscriptions(t *testing.T) {
 	svc, sub, _ := newTestSubscription(srv)
 	other, otherHdr := activatedSession(t, srv)
 
-	sub.storeSentMessage(&ua.NotificationMessage{SequenceNumber: 3, PublishTime: time.Now()})
+	sub.storeSentMessage(&ua.NotificationMessage{SequenceNumber: 3, PublishTime: time.Now()}, nil)
 
 	resp, err := svc.Republish(context.Background(), nil, &ua.RepublishRequest{
 		RequestHeader: otherHdr, SubscriptionID: sub.ID, RetransmitSequenceNumber: 3}, 1)

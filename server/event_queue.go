@@ -17,6 +17,11 @@ type queuedEvent struct {
 	seq      uint64
 	ef       *ua.EventFieldList
 	overflow bool // an EventQueueOverflowEventType event
+	// audit is the event when it is an audit event, which the session may
+	// not be allowed to receive any more when it is taken for a Publish
+	// response (takeEvents); item is its item.
+	audit *BaseEvent
+	item  *MonitoredItem
 }
 
 // setEventQueue sets the revised QueueSize and DiscardOldest of an event item
@@ -42,12 +47,13 @@ func (item *MonitoredItem) setEventQueue(size uint32, discardOldest bool) {
 // heads the queue; otherwise the new event is discarded and the overflow
 // event ends the queue. A queue holds at most one overflow event, so it
 // never has more than QueueSize+1 entries. extra raises the bound to
-// maxEventQueueSize (the events of a ConditionRefresh).
-func (s *Subscription) queueEvent(item *MonitoredItem, ef *ua.EventFieldList, extra bool) {
+// maxEventQueueSize (the events of a ConditionRefresh). audit is the event
+// when it is an audit event.
+func (s *Subscription) queueEvent(item *MonitoredItem, ef *ua.EventFieldList, extra bool, audit *BaseEvent) {
 	s.evMu.Lock()
 	defer s.evMu.Unlock()
 	s.evSeq++
-	e := queuedEvent{seq: s.evSeq, ef: ef}
+	e := queuedEvent{seq: s.evSeq, ef: ef, audit: audit, item: item}
 
 	size := int(item.evQueueSize)
 	if size <= 0 {
@@ -153,8 +159,25 @@ func (s *Subscription) dropEventQueue(item *MonitoredItem) {
 
 // takeEvents removes and returns the queued events of the subscription in
 // the order they were queued, at most limit of them unless unlimited. more
-// reports whether events are left (Part 4 §5.14.1.3 MoreNotifications).
-func (s *Subscription) takeEvents(limit int, unlimited bool) (out []*ua.EventFieldList, more bool) {
+// reports whether events are left (Part 4 §5.14.1.3 MoreNotifications). An
+// audit event that the session may not receive any more is left out; sent
+// has those it may.
+func (s *Subscription) takeEvents(limit int, unlimited bool) (out []*ua.EventFieldList, sent []sentItem, more bool) {
+	taken, more := s.takeQueued(limit, unlimited)
+	for _, e := range taken {
+		if e.audit != nil {
+			if !s.srv.srv.mayReceiveNow(e.item, e.audit) {
+				continue
+			}
+			sent = append(sent, sentItem{item: e.item, event: e.audit})
+		}
+		out = append(out, e.ef)
+	}
+	return out, sent, more
+}
+
+// takeQueued takes the events of takeEvents from the queues.
+func (s *Subscription) takeQueued(limit int, unlimited bool) (out []queuedEvent, more bool) {
 	s.evMu.Lock()
 	defer s.evMu.Unlock()
 
@@ -192,10 +215,10 @@ func (s *Subscription) takeEvents(limit int, unlimited bool) (out []*ua.EventFie
 	// The events of one queue are in seq order, so the first n of all are
 	// a prefix of every queue.
 	taken := make(map[*[]queuedEvent]int)
-	out = make([]*ua.EventFieldList, 0, n)
+	out = make([]queuedEvent, 0, n)
 	for _, r := range all[:n] {
 		q := *r.queue
-		out = append(out, q[taken[r.queue]].ef)
+		out = append(out, q[taken[r.queue]])
 		taken[r.queue]++
 	}
 	for q, k := range taken {

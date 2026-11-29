@@ -910,6 +910,13 @@ s, err := server.New(
 
 The `DefaultAccessController` allows all operations. Override it to enforce your security model.
 
+Data monitored items have the rights of the session and channel their subscription has at the time, not those it had when they were created (Part 4 §5.13.2.1, §5.7.3.1):
+
+- An item that the user may not read (`Bad_UserAccessDenied`, `Bad_NotReadable`) is created all the same and reports that status; any other status is the result of CreateMonitoredItems (`Bad_NodeIdUnknown`, `Bad_SecurityModeInsufficient` of AccessRestrictions).
+- `CheckRead`, the AccessRestrictions and the AccessLevel are checked before a value is sampled, again when it goes into a Publish response, and when a message is sent again (Republish, which answers `Bad_MessageNotAvailable` when the session may not read a value of the message). A value queued or sent under another user, role or channel is not delivered to one that may not read it. Audit events are checked the same way (`EventAccessController`).
+- An ActivateSession of an active session (another user, other roles, another channel), TransferSubscriptions, a change of the managed RoleSet, `Server.SetNamespaceDefaults` and `Node.SetAttribute` of AccessLevel, UserAccessLevel or AccessRestrictions re-evaluate the items: one that lost its rights reports the status once, one that got them starts to report values. A change that only an own `AccessController` knows of is reported with the next sample or Publish response of the item, or at once after `Server.ChangeNotification` for the node.
+- `CheckRead` is therefore called often, concurrently and outside of requests: it has to return promptly, and must not wait for a lock held around a call of `ChangeNotification` or `SetAttribute`.
+
 Reading the UserRolePermissions Attribute of a node (with Read or a monitored item) returns the entries of its RolePermissions for the roles of the session only (Part 3 §5.2.10); a request without a session, or a session the `RoleMapper` gave no role, has the Anonymous role, as for the `RBACAccessController`. RolePermissions lists every role.
 
 ### Managed roles (OPC 10000-18)

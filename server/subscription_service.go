@@ -580,7 +580,10 @@ func (s *SubscriptionService) Republish(ctx context.Context, sc *uasc.SecureChan
 		}, nil
 	}
 
-	msg := sub.getSentMessage(req.RetransmitSequenceNumber)
+	// A message with something the session may not receive any more is not
+	// available to it.
+	var msg *ua.NotificationMessage
+	s.srv.outsideAccess(ctx, func(context.Context) { msg = sub.resendable(req.RetransmitSequenceNumber) })
 	if msg == nil {
 		return &ua.RepublishResponse{
 			ResponseHeader: responseHeader(req.RequestHeader.RequestHandle, ua.StatusBadMessageNotAvailable),
@@ -691,6 +694,10 @@ func (s *SubscriptionService) TransferSubscriptions(ctx context.Context, sc *uas
 		}
 		m.sub.sendStatusChange(m.from, m.channel)
 		s.endPublishRequests(m.from)
+	}
+	if len(left) > 0 {
+		// The session and its channel may have other access rights.
+		s.srv.outsideAccess(ctx, func(context.Context) { s.srv.reevaluateItems(ofSession(requester)) })
 	}
 
 	return &ua.TransferSubscriptionsResponse{
@@ -836,6 +843,9 @@ type Subscription struct {
 
 	// sentMessages stores the last N notification messages for retransmission via Republish.
 	sentMessages map[uint32]*ua.NotificationMessage
+	// sentItems has, by sequence number, what of these messages needs access
+	// rights when the message is sent again (monitored_item_access.go).
+	sentItems map[uint32][]sentItem
 
 	// the running flag and shutdown channel are used to signal the background task that it should stop.
 	// multiple places can kill the subscription so make sure you check the running flag using the mutex
@@ -905,6 +915,7 @@ func NewSubscription() *Subscription {
 		EventNotifyChannel: make(chan *ua.EventFieldList, 100),
 		ModifyChannel:      make(chan *ua.ModifySubscriptionRequest, 2),
 		sentMessages:       make(map[uint32]*ua.NotificationMessage),
+		sentItems:          make(map[uint32][]sentItem),
 		shutdown:           make(chan struct{}),
 	}
 }
@@ -961,7 +972,7 @@ func (s *SubscriptionService) ackPublishAcknowledgements(sess *session, acks []*
 		}
 		sub.Mu.Lock()
 		if _, exists := sub.sentMessages[ack.SequenceNumber]; exists {
-			delete(sub.sentMessages, ack.SequenceNumber)
+			sub.dropSentLocked(ack.SequenceNumber)
 			results[i] = ua.StatusOK
 		} else {
 			results[i] = ua.StatusBadSequenceNumberUnknown
@@ -976,10 +987,14 @@ const maxRetransmissionQueueSize = 10
 
 // storeSentMessage saves a notification message for potential retransmission.
 // It caps the queue at maxRetransmissionQueueSize by evicting the oldest entry.
-func (s *Subscription) storeSentMessage(msg *ua.NotificationMessage) {
+// sent is what of the message needs access rights when it is sent again.
+func (s *Subscription) storeSentMessage(msg *ua.NotificationMessage, sent []sentItem) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 	s.sentMessages[msg.SequenceNumber] = msg
+	if len(sent) > 0 {
+		s.sentItems[msg.SequenceNumber] = sent
+	}
 	if len(s.sentMessages) > maxRetransmissionQueueSize {
 		// evict oldest (lowest sequence number)
 		var oldest uint32
@@ -988,7 +1003,7 @@ func (s *Subscription) storeSentMessage(msg *ua.NotificationMessage) {
 				oldest = seq
 			}
 		}
-		delete(s.sentMessages, oldest)
+		s.dropSentLocked(oldest)
 	}
 }
 
@@ -1010,13 +1025,6 @@ func (s *Subscription) availableSequenceNumbers() []uint32 {
 		nums = append(nums, seq)
 	}
 	return nums
-}
-
-// getSentMessage returns a previously sent notification message by sequence number.
-func (s *Subscription) getSentMessage(seqNum uint32) *ua.NotificationMessage {
-	s.Mu.Lock()
-	defer s.Mu.Unlock()
-	return s.sentMessages[seqNum]
 }
 
 func (s *Subscription) Start() {
@@ -1293,23 +1301,32 @@ func (s *Subscription) run() {
 			finalItems           []*ua.MonitoredItemNotification
 			moreData, moreEvents bool
 		)
+		var again *ua.NotificationMessage
 		if unsent != nil {
-			msg, unsent = *unsent, nil
+			// The session may be another one than the message was made for,
+			// and may not receive what it has.
+			again, unsent = s.resendable(unsent.SequenceNumber), nil
+		}
+		if again != nil {
+			msg = *again
 			s.srv.srv.cfg.logger.Debug("resending publish response", "sub_id", s.ID, "sequence_id", msg.SequenceNumber)
 		} else {
 			s.Mu.Lock()
 			maxNotif := s.MaxNotificationsPerPublish
 			s.Mu.Unlock()
-			finalItems, moreData = s.srv.srv.MonitoredItemService.DrainQueuedNotifications(s.ID, maxNotif)
+			var from []*MonitoredItem
+			finalItems, from, moreData = s.srv.srv.MonitoredItemService.drainReadable(s.ID, maxNotif)
+			sent := sentValues(finalItems, from)
 
 			// MaxNotificationsPerPublish bounds data and event
 			// notifications together (Part 4 §5.14.2.2); the data
 			// notifications go first.
 			var events []*ua.EventFieldList
+			var audit []sentItem
 			if maxNotif == 0 {
-				events, moreEvents = s.takeEvents(0, true)
+				events, audit, moreEvents = s.takeEvents(0, true)
 			} else if left := intOfUint32(maxNotif) - len(finalItems); left > 0 {
-				events, moreEvents = s.takeEvents(left, false)
+				events, audit, moreEvents = s.takeEvents(left, false)
 			} else {
 				moreEvents = s.pendingEvents()
 			}
@@ -1351,7 +1368,7 @@ func (s *Subscription) run() {
 				PublishTime:      time.Now(),
 				NotificationData: eo,
 			}
-			s.storeSentMessage(&msg)
+			s.storeSentMessage(&msg, append(sent, audit...))
 		}
 
 		response := &ua.PublishResponse{
