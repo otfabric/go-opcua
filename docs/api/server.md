@@ -5323,6 +5323,8 @@ type Server struct {
 	// order orders the requests of each session, serviceMu is the lock
 	// requests are handled with (request_order.go).
 
+	// requests counts the requests read and not handled yet.
+
 	SubscriptionService  *SubscriptionService
 	MonitoredItemService *MonitoredItemService
 
