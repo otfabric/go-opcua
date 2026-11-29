@@ -217,3 +217,19 @@ func TestPublish_MoreNotificationsResent(t *testing.T) {
 		f.require(r, 3, 1, false, "the rest")
 	})
 }
+
+// TestTakePublishRequest_Abandoned: a Publish request whose client has gone is
+// not used.
+func TestTakePublishRequest_Abandoned(t *testing.T) {
+	runState(t, func(f *stateFixture) {
+		r, stop := f.record()
+		defer stop()
+		begin := time.Now()
+		r.leave(1)
+		f.publish(f.sub.Session, 1)
+		f.publish(f.sub.Session, 2)
+		f.at(begin, 101)
+		f.require(r, 1, -1, false, "nobody waits for it")
+		f.require(r, 2, 0, false, "the keep-alive")
+	})
+}

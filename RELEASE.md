@@ -780,6 +780,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server: ModifySubscription changes the publishing interval of a subscription that waits for a Publish request at once, not after the next one; and a subscription that is transferred while it waits takes no Publish request of its old session any more.
 - server, client: the response to an ActivateSession that is refused after it used the ephemeral key of the session brings the next key in its AdditionalHeader, as that of a successful one (the rules of OPC 10000-6 §6.8.2 do not depend on the result). The key was spent and no new one came, so that a password or token behind an ECC policy could not be replaced in the session until it was activated without a secret; the client takes the key, and a renewal of an issued token that was refused is tried again on the same connection. A key is good for one secret as before.
 - uafx (a specification fix, OPC 10000-6 §5.2.8): an ApplicationId (`ApplicationID`) whose field is a null or empty IdByteString stays that ("A Union with any field present is not a NULL value even if the value of the field itself is NULL"): `IDByteString` is an empty slice. It was decoded as the null union and encoded again without its SwitchField.
+- server: a keep-alive and a StatusChangeNotification could be sent to a Publish request whose HTTPS client had gone, and were lost; such a request is left out, as it is for a notification message.
 
 ### Tests
 
@@ -1037,6 +1038,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server: `TestHistorian_DeleteModified`; `TestHistorian_DeleteRawModified`, `TestHistorian_DeleteRaw_Modifications`, the audit test of HistoryUpdate and `TestHistory_Delete/DeleteModified` (`conformance/history`) follow.
 - cmd/uafx: `TestEmitEnum`, `TestEmitTypes`, `TestEmitGoType`, `TestEmitScalar`, `TestEmitPresent`, `TestEmitCodec` and `TestEmitSchema` hold the emitters, `TestLinkErrors`, `TestResolve` and `TestLoadErrors` what the generator refuses; `TestUnionNullByteString` (`uafx`).
 - server: `TestPublish_MoreNotificationsQueued`, `…NextRequest`, `…Disabled`, `…Transferred` and `…Resent`.
+- server: `TestTakePublishRequest_Abandoned`.
 
 ---
 
