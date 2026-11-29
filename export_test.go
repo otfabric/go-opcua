@@ -178,3 +178,12 @@ func (c *Client) TestingRecoverSubscription(id uint32) {
 	c.subMux.RUnlock()
 	c.recreateSubscriptionLater(sub)
 }
+
+// TestingSetID gives the subscription another id, as a recreation does.
+func (s *Subscription) TestingSetID(id uint32) { s.setID(id) }
+
+// TestingDistrust makes the client trust no certificate, without closing the
+// connection as SetTrustList does.
+func (c *Client) TestingDistrust() {
+	c.cfg.certValidator.trustedCerts, c.cfg.certValidator.trustedCertsList = nil, nil
+}

@@ -281,6 +281,7 @@ func TestJSONDecode(t *testing.T) {
 		{"NodeId guid lower case", `"ns=5;g=00000001-0002-0003-0405-060708090a0b"`, &NodeID{mask: NodeIDTypeGUID, ns: 5, gid: guid}, nil},
 		{"NodeId string with separators", `"s=a;b=c"`, NewStringNodeID(0, "a;b=c"), nil},
 		{"NodeId URI", `"nsu=urn:two;i=7"`, NewFourByteNodeID(2, 7), opts},
+		{"NodeId URI of the OPC UA namespace", `"nsu=http://opcfoundation.org/UA/;i=85"`, NewTwoByteNodeID(85), nil},
 		// Part 6 §5.4.2.10: what cannot be mapped becomes a String NodeId.
 		{"NodeId unknown URI", `"nsu=urn:nope;i=7"`, NewStringNodeID(0, "nsu=urn:nope;i=7"), opts},
 		{"NodeId not a NodeId", `"hello"`, NewStringNodeID(0, "hello"), nil},
