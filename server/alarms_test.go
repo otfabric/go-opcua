@@ -315,7 +315,7 @@ func TestConditionEventFields(t *testing.T) {
 		{BrowsePath: []*ua.QualifiedName{nil, {Name: "Id"}}, AttributeID: ua.AttributeIDValue},
 		{BrowsePath: []*ua.QualifiedName{{Name: "InputNode"}}, AttributeID: ua.AttributeIDValue},
 	}
-	got := selectEventFields(ev, clauses)
+	got := s.selectEventFields(ev, clauses)
 	require.Equal(t, true, got[0].Value())
 	require.Equal(t, c.NodeID(), got[1].Value())
 	require.Nil(t, got[2].Value())

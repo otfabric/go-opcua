@@ -1758,8 +1758,28 @@ Requests the server cannot honour are rejected per item:
 `ModifyMonitoredItems` validates a new filter the same way; an item whose new
 filter is rejected keeps its current parameters. A modify without a filter
 restores the default. An event item keeps its parameters as well when its new
-filter is not valid: `BadEventFilterInvalid` for none or one without select
-clauses, `BadFilterNotAllowed` for a `DataChangeFilter` or an `AggregateFilter`.
+filter is not valid: `BadEventFilterInvalid` for none or one without a valid select
+clause, `BadFilterNotAllowed` for a `DataChangeFilter` or an `AggregateFilter`.
+
+**Event filters** (Part 4 §7.22.3). The `EventFilterResult` has the StatusCode of
+each select clause and WhereClause element:
+
+| Select clause | StatusCode |
+|---------------|------------|
+| Without a typeDefinitionId, or with one that is no EventType | `BadTypeDefinitionInvalid` |
+| A path with a null name | `BadBrowseNameInvalid` |
+| Another Attribute than Value of a Variable or NodeId of an Object | `BadAttributeIdInvalid` |
+| Malformed `IndexRange` | `BadIndexRangeInvalid` |
+| `IndexRange` of a scalar that is no String or ByteString | `BadTypeMismatch` |
+
+The field of a clause with an error is null. A field that no EventType declares is
+accepted, as applications report events with fields of their own
+(`BaseEvent.Fields`). The typeDefinitionId restricts a clause to events of that type
+and its subtypes; with BaseEventType it selects the field of any event.
+
+The WhereClause has every operator but InView and RelatedTo, and no
+AttributeOperand. An element with an error is NULL, and a filter whose first element
+is NULL passes no event.
 
 To make a variable usable with a percent deadband, give it an `EURange`
 property holding a `ua.Range`:

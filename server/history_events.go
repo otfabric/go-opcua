@@ -478,7 +478,7 @@ func (s *AttributeService) readEventHistory(ctx context.Context, sc *uasc.Secure
 				fields[j] = ua.MustVariant(ua.StatusBadNoData)
 				continue
 			}
-			fields[j] = e.eventField(c)
+			fields[j] = s.srv.selectField(e, c)
 		}
 		out[i] = &ua.HistoryEventFieldList{EventFields: fields}
 	}

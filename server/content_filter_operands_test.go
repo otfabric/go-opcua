@@ -219,8 +219,8 @@ func TestFilter_NullPropagation(t *testing.T) {
 		{"in list miss", cfe(ua.FilterOperatorInList, i32(1), i32(2), i32(3)), false},
 		{"like with null value", cfe(ua.FilterOperatorLike, null, str("%")), nil},
 		{"like with null pattern", cfe(ua.FilterOperatorLike, str("a"), null), nil},
-		{"like on a number", cfe(ua.FilterOperatorLike, i32(1), str("%")), nil},
-		{"like with numeric pattern", cfe(ua.FilterOperatorLike, str("a"), i32(1)), nil},
+		{"like on a number", cfe(ua.FilterOperatorLike, i32(1), str("%")), false}, // "resolves to FALSE"
+		{"like with numeric pattern", cfe(ua.FilterOperatorLike, str("a"), i32(1)), false},
 		{"like with invalid character class", cfe(ua.FilterOperatorLike, str("a"), str("[z-a]")), nil},
 		{"cast of null", cfe(ua.FilterOperatorCast, null, nodeID), nil},
 		{"cast to null type", cfe(ua.FilterOperatorCast, i32(1), null), nil},
@@ -244,7 +244,8 @@ func TestFilter_NullPropagation(t *testing.T) {
 		{"unequal booleans", cfe(ua.FilterOperatorEquals, lit(ua.MustVariant(true)), lit(ua.MustVariant(false))), false},
 		{"equal node ids", cfe(ua.FilterOperatorEquals, nodeID, lit(ua.MustVariant(ua.NewNumericNodeID(0, id.Int32)))), true},
 		{"unequal node ids", cfe(ua.FilterOperatorEquals, nodeID, lit(ua.MustVariant(ua.NewNumericNodeID(0, id.Int64)))), false},
-		{"string never equals number", cfe(ua.FilterOperatorEquals, str("1"), i32(1)), false},
+		{"string that is a number", cfe(ua.FilterOperatorEquals, str("1"), i32(1)), true}, // Tables 121 and 122
+		{"string that is no number", cfe(ua.FilterOperatorEquals, str("x"), i32(1)), false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -271,10 +272,10 @@ func TestFilter_CastAndNodeIDHelpers(t *testing.T) {
 	require.Nil(t, nodeIDOperand(ua.MustVariant(int32(1))))
 	require.Nil(t, nodeIDOperand(nil))
 
-	_, ok := variantOrder(nil, ua.MustVariant(int32(1)))
-	require.False(t, ok)
-	_, ok = variantOrder(ua.MustVariant(int32(1)), ua.MustVariant("a"))
-	require.False(t, ok)
+	_, ordered := variantOrder(nil, ua.MustVariant(int32(1)))
+	require.Equal(t, tvlNull, ordered)
+	_, ordered = variantOrder(ua.MustVariant(int32(1)), ua.MustVariant("a"))
+	require.Equal(t, tvlFalse, ordered, "no conversion (Part 4 Table 118)")
 }
 
 func TestLikeToRegexp_EscapesAndClasses(t *testing.T) {
