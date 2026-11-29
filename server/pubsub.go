@@ -58,11 +58,15 @@ type pubsubState struct {
 	// change is the one in progress.
 	change *pubsub.Change
 	// unsettled: the store may hold a configuration that the runtime undid.
-	// broken: a change could not be undone. Under txn. settling repeats
-	// settlePubSubLocked until the server is closed.
+	// broken: a change could not be undone. Under txn, as owed and wait.
+	// settling settles later, wait after the last time, until the server is
+	// closed.
 	unsettled, broken bool
-	settling          atomic.Pointer[time.Timer]
-	closed            atomic.Bool
+	// owed tell whether the durable records of a hook are settled.
+	owed     []func() bool
+	wait     time.Duration
+	settling atomic.Pointer[time.Timer]
+	closed   atomic.Bool
 
 	evMu   sync.Mutex
 	evSubs map[*pubsubEventSub]struct{}

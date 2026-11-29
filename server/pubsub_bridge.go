@@ -264,6 +264,8 @@ type PubSubChange struct {
 	applied bool
 	// version is the ConfigurationVersion the change gives the configuration.
 	version uint32
+	// owe takes what Unsettled is called with.
+	owe func(settled func() bool)
 	// ids are the components before the change by path, for a
 	// PubSubConfigurationRestorer; nil for another hook.
 	ids map[string]componentAt
@@ -420,6 +422,7 @@ func (s *Server) acceptChangeLocked(h PubSubConfigurationHook, ch *PubSubChange)
 	if h == nil {
 		return s.storeChangeLocked(nil, ch)
 	}
+	ch.owe = s.owePubSub
 	err := h.PubSubConfigurationChanged(ch)
 	if err == nil {
 		return s.storeChangeLocked(h, ch)
@@ -462,14 +465,14 @@ func (s *Server) storeChangeLocked(h PubSubConfigurationHook, ch *PubSubChange) 
 		s.ps.top.Store(ch.topBefore)
 	}
 	if h != nil {
-		undo := &PubSubChange{Context: ch.Context, Before: ch.After, After: rt.Configuration(), Revert: true,
+		undo := &PubSubChange{Context: ch.Context, Before: ch.After, After: rt.Configuration(), Revert: true, owe: s.owePubSub,
 			Moved: movesBetween(ids, s.componentsByPath(), nil)}
 		if herr := h.PubSubConfigurationChanged(undo); herr != nil {
 			s.cfg.logger.Error("pubsub: the hook refused the undo of a change the store refused", "error", herr)
 		}
 	}
-	if errors.Is(err, ErrPubSubOutcomeUnknown) && s.ps.change.Holds() && !s.settlePubSubLocked(context.WithoutCancel(ch.Context)) {
-		s.settlePubSubLater(settleMin)
+	if errors.Is(err, ErrPubSubOutcomeUnknown) && s.ps.change.Holds() {
+		s.settlePubSubLocked(context.WithoutCancel(ch.Context))
 	}
 	return err
 }

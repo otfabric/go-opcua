@@ -366,7 +366,9 @@ func (s *staged) batch() (fxstore.Batch, error) {
 		default:
 			cr := s.comps[k]
 			cr.Namespaces = s.ns
-			v, err = encodeComponent(cr)
+			if err = s.recordVersion(cr); err == nil {
+				v, err = encodeComponent(cr)
+			}
 		}
 		if err != nil {
 			return fxstore.Batch{}, err
@@ -633,10 +635,12 @@ func configValue(cr *compRecord) any {
 	return cr.Config.Value
 }
 
-// sameConfig reports whether two component configurations are equal.
+// sameConfig reports whether two component configurations are equal, whatever
+// the GroupVersion of a WriterGroup, which follows its layout (Part 14
+// §6.3.1.1.2).
 func sameConfig(a, b *ua.ExtensionObject) bool {
-	ab, err1 := ua.Encode(a)
-	bb, err2 := ua.Encode(b)
+	ab, err1 := ua.Encode(versionless(a))
+	bb, err2 := ua.Encode(versionless(b))
 	return err1 == nil && err2 == nil && bytes.Equal(ab, bb)
 }
 

@@ -262,6 +262,7 @@ func validHash(h string) bool {
 // endpoints (design §4.1, §4.4, §4.6). A record that fails is quarantined.
 func (c *Connections) restoreAll() {
 	p := c.pers
+	p.restoreVersions()
 	p.mu.Lock()
 	// Removals first: a RemovePending record is never restored.
 	s := p.begin()
