@@ -515,6 +515,17 @@ SubscriberConfiguration ReceiveQos).
   v3.9.0) refuses to publish. The PR that finalizes the notes removes the line;
   the version is then to be tagged within a day of its merge.
 
+## Access control follow-up
+
+- Audit of the `DefaultAccessController`, which allows every operation, and of
+  the `RBACAccessController`, which allows a node without RolePermissions in a
+  namespace without default ones.
+- Enforcement of the RolePermissions and AccessRestrictions of the normative
+  NodeSets (Part 6 §F.2, §F.3): the RolePermissions are enforced under the
+  `RBACAccessController` only. The information model, the authorization policy,
+  the constraints of the runtime and the effective permissions of a session are
+  to be told apart.
+
 ## Later, on demand
 
 OpenAPI mapping (Part 6 Annex G), Parts 82 and 83, TSN, AMQP over

@@ -134,11 +134,14 @@ type Node struct {
 	Class NodeClass
 
 	// UANode (OPC 10000-6 §F.3).
-	NodeID             string
-	BrowseName         string // "Name" or "<index>:Name"
-	SymbolicName       string
-	WriteMask          uint32
+	NodeID       string
+	BrowseName   string // "Name" or "<index>:Name"
+	SymbolicName string
+	WriteMask    uint32
+	// UserWriteMask is "Not used. Kept in schema for backward compatibility"
+	// (§F.3); HasUserWriteMask tells that the document has it.
 	UserWriteMask      uint32
+	HasUserWriteMask   bool
 	AccessRestrictions uint16
 	// HasAccessRestrictions tells whether the node has the
 	// AccessRestrictions attribute; without it those of the model apply
@@ -174,15 +177,21 @@ type Node struct {
 
 	// Variable only. AccessLevel and UserAccessLevel default to 1
 	// (CurrentRead).
-	AccessLevel             uint32
-	UserAccessLevel         uint32
+	AccessLevel     uint32
+	UserAccessLevel uint32
+	// HasUserAccessLevel tells that the document has the UserAccessLevel,
+	// which is "Not used" (§F.8).
+	HasUserAccessLevel      bool
 	MinimumSamplingInterval float64
 	Historizing             bool
 	Translation             []Translation
 
 	// Method (§F.8). Executable and UserExecutable default to true.
-	Executable          bool
-	UserExecutable      bool
+	Executable     bool
+	UserExecutable bool
+	// HasUserExecutable tells that the document has the UserExecutable,
+	// which is "Not used" (§F.9).
+	HasUserExecutable   bool
 	MethodDeclarationID string
 	ArgumentDescription []ArgumentDescription
 
@@ -314,7 +323,7 @@ type xmlNode struct {
 	BrowseName         string     `xml:"BrowseName,attr"`
 	SymbolicName       string     `xml:"SymbolicName,attr"`
 	WriteMask          uint32     `xml:"WriteMask,attr"`
-	UserWriteMask      uint32     `xml:"UserWriteMask,attr"`
+	UserWriteMask      *uint32    `xml:"UserWriteMask,attr"`
 	AccessRestrictions *uint16    `xml:"AccessRestrictions,attr"`
 	HasNoPermissions   bool       `xml:"HasNoPermissions,attr"`
 	ReleaseStatus      string     `xml:"ReleaseStatus,attr"`
@@ -541,7 +550,6 @@ func (x *xmlNode) node(class NodeClass) *Node {
 		BrowseName:       x.BrowseName,
 		SymbolicName:     x.SymbolicName,
 		WriteMask:        x.WriteMask,
-		UserWriteMask:    x.UserWriteMask,
 		HasNoPermissions: x.HasNoPermissions,
 		ReleaseStatus:    x.ReleaseStatus,
 		DisplayName:      texts(x.DisplayName),
@@ -552,6 +560,9 @@ func (x *xmlNode) node(class NodeClass) *Node {
 	}
 	if x.AccessRestrictions != nil {
 		n.AccessRestrictions, n.HasAccessRestrictions = *x.AccessRestrictions, true
+	}
+	if x.UserWriteMask != nil {
+		n.UserWriteMask, n.HasUserWriteMask = *x.UserWriteMask, true
 	}
 	if n.ReleaseStatus == "" {
 		n.ReleaseStatus = "Released"
@@ -592,7 +603,7 @@ func (x *xmlNode) node(class NodeClass) *Node {
 			}
 			n.UserAccessLevel = defaultAccessLevel
 			if x.UserAccessLevel != nil {
-				n.UserAccessLevel = *x.UserAccessLevel
+				n.UserAccessLevel, n.HasUserAccessLevel = *x.UserAccessLevel, true
 			}
 			n.MinimumSamplingInterval = x.MinimumSamplingInterval
 			n.Historizing = x.Historizing
@@ -606,7 +617,7 @@ func (x *xmlNode) node(class NodeClass) *Node {
 		}
 	case Method:
 		n.Executable = orBool(x.Executable, true)
-		n.UserExecutable = orBool(x.UserExecutable, true)
+		n.UserExecutable, n.HasUserExecutable = orBool(x.UserExecutable, true), x.UserExecutable != nil
 		n.MethodDeclarationID = x.MethodDeclarationID
 		for _, a := range x.ArgumentDescription {
 			n.ArgumentDescription = append(n.ArgumentDescription, ArgumentDescription{Name: a.Name, Description: texts(a.Description)})

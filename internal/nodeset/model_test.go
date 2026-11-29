@@ -141,7 +141,7 @@ func TestParse(t *testing.T) {
 
 	typ := s.Node("ns=1;i=1")
 	want := &Node{
-		Class: ObjectType, NodeID: "ns=1;i=1", BrowseName: "1:T", SymbolicName: "T_", WriteMask: 3, UserWriteMask: 4,
+		Class: ObjectType, NodeID: "ns=1;i=1", BrowseName: "1:T", SymbolicName: "T_", WriteMask: 3, UserWriteMask: 4, HasUserWriteMask: true,
 		AccessRestrictions: 5, HasAccessRestrictions: true, HasNoPermissions: true, ReleaseStatus: "Draft",
 		DisplayName:   []LocalizedText{{"en", "T"}, {"de", "T-de"}},
 		Description:   []LocalizedText{{"", "a type"}},
@@ -160,7 +160,7 @@ func TestParse(t *testing.T) {
 	}
 
 	m := s.Node("ns=1;i=2")
-	if m.Class != Method || m.ParentNodeID != "ns=1;i=1" || m.MethodDeclarationID != "ns=1;i=2" || !m.Executable || m.UserExecutable ||
+	if m.Class != Method || m.ParentNodeID != "ns=1;i=1" || m.MethodDeclarationID != "ns=1;i=2" || !m.Executable || m.UserExecutable || !m.HasUserExecutable || m.HasUserWriteMask ||
 		!reflect.DeepEqual(m.ArgumentDescription, []ArgumentDescription{{Name: "A", Description: []LocalizedText{{"", "first"}}}}) ||
 		m.ReleaseStatus != "Released" {
 		t.Errorf("Method %+v", m)
@@ -168,12 +168,12 @@ func TestParse(t *testing.T) {
 
 	in := s.Node("ns=1;i=3")
 	if in.Class != Variable || in.DataType != "Argument" || in.ValueRank != 1 || in.ArrayDimensions != "2" || in.AccessLevel != 3 ||
-		in.UserAccessLevel != 1 || in.MinimumSamplingInterval != 100 || !in.Historizing || !in.DesignToolOnly || in.Value == nil ||
+		in.UserAccessLevel != 1 || !in.HasUserAccessLevel || in.MinimumSamplingInterval != 100 || !in.Historizing || !in.DesignToolOnly || in.Value == nil ||
 		!reflect.DeepEqual(in.Translation, []Translation{{Text: []LocalizedText{{"de", "x"}}}, {Fields: []FieldTranslation{{Name: "F", Text: []LocalizedText{{"", "y"}}}}}}) {
 		t.Errorf("Variable %+v", in)
 	}
 	v := s.Node("ns=1;i=5")
-	if v.DataType != "" || v.ValueRank != -1 || v.AccessLevel != 1 || v.UserAccessLevel != 1 || v.Value != nil {
+	if v.DataType != "" || v.ValueRank != -1 || v.AccessLevel != 1 || v.UserAccessLevel != 1 || v.HasUserAccessLevel || v.Value != nil {
 		t.Errorf("defaults of a Variable: %+v", v)
 	}
 	vt := s.Node("ns=1;i=6")

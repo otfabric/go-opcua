@@ -1066,12 +1066,34 @@ ApplicationsExclude and EndpointsExclude. What it means for security:
 
 The `AccessController` decides who may write a node; the node decides which of its attributes can be written at all:
 
-- **Value:** governed by AccessLevel and UserAccessLevel (Part 3 §5.6.2). NodeSet2 imports apply the schema default `CurrentRead` when a variable has no AccessLevel, and the namespace-0 Server variables the server builds itself (ServerStatus and its children, CurrentTime, NamespaceArray, OperationLimits) are `CurrentRead`: clients cannot write them under any AccessController.
+- **Value:** governed by AccessLevel and UserAccessLevel (Part 3 §5.6.2). NodeSet2 imports apply the schema default `CurrentRead` when a variable has no AccessLevel ([below](#access-of-imported-nodes)), and the namespace-0 Server variables the server builds itself (ServerStatus and its children, CurrentTime, NamespaceArray, OperationLimits) are `CurrentRead`: clients cannot write them under any AccessController.
 - **Every other attribute:** writable through the Write service only where the node's WriteMask has its bit (Part 3 §5.2.7, §8.60), else `Bad_NotWritable`. A UserWriteMask on the node narrows that per user (§5.2.8, `Bad_UserAccessDenied`), and a value of the wrong DataType is `Bad_TypeMismatch`.
-- **Defaults:** nodes built with the Go API have no WriteMask, so clients can write only their Value, as in UA-.NETStandard and open62541. Set `ua.AttributeIDWriteMask` (UInt32) on a node to open DisplayName, Description and the others. NodeSet2 imports keep their WriteMask, and AddNodes keeps the WriteMask the client sends.
+- **Defaults:** nodes built with the Go API have no WriteMask, so clients can write only their Value, as in UA-.NETStandard and open62541. Set `ua.AttributeIDWriteMask` (UInt32) on a node to open DisplayName, Description and the others. NodeSet2 imports keep their WriteMask ([below](#access-of-imported-nodes)), and AddNodes keeps the WriteMask the client sends.
 - **Never writable:** NodeId and NodeClass, whatever the WriteMask says, because the address space is keyed by them.
 
 Code in the server that calls `Node.SetAttribute` directly is not subject to the WriteMask or the AccessLevel.
+
+### Access of imported nodes
+
+`UserAccessLevel`, `UserWriteMask` and `UserExecutable` of a NodeSet are "Not used. Kept in schema for backward compatibility" (OPC 10000-6 Annex F, Tables F.2, F.8 and F.9). go-opcua deviates from it on purpose, in the restrictive direction only:
+
+| In the NodeSet | What clients may do at most |
+|---|---|
+| `UserAccessLevel`, `UserWriteMask` or `UserExecutable` is present | the bits it has in common with `AccessLevel`, `WriteMask` or `Executable`. It restricts and never grants; an explicit 0 closes the node |
+| `UserAccessLevel` above 255 | `CurrentRead` of the `AccessLevel`, with a warning in the log. A value that is no number fails the import |
+| absent, a node of the application | `AccessLevel`, `WriteMask` without the bits of the attributes that decide about the access (WriteMask, UserWriteMask, AccessLevel, UserAccessLevel, AccessLevelEx, Executable, UserExecutable, RolePermissions, AccessRestrictions), `Executable` |
+| absent, a protected node | `CurrentRead` of the `AccessLevel`, no WriteMask |
+
+Protected are the nodes for which the document does not tell who may write them, or whose writes have constraints that only their runtime knows:
+
+- the nodes of namespace 0, and nodes with a BrowseName of namespace 0 or of another model of the OPC Foundation (a namespace below `http://opcfoundation.org/UA/`): the declarations, status, capabilities and configuration of DI, UAFX and the others, and the Properties of Roles;
+- types and the nodes of type definitions. A Mandatory child that AddNodes makes of an InstanceDeclaration begins with its attributes and is closed too;
+- variables of SelectionListType, whose RestrictToList (OPC 10000-5 §7.18) the application enforces;
+- nodes with RolePermissions, of their own or the default ones of their Model, when the server has the `DefaultAccessController`, which does not enforce them.
+
+To open a protected node, set the attribute in the NodeSet (`UserAccessLevel="3"`) or with `Node.SetAttribute`, or take the writes with `Node.SetValueWriter`. The AccessController, AccessRestrictions and OperationGuards, such as the Locks of a ControlGroup, apply to every node.
+
+The `DefaultAccessController` lets every session write what the node allows. So does the `RBACAccessController` for a node without RolePermissions in a namespace without default ones. A server whose NodeSet has writable variables of the application needs an AccessController that restricts them, or `UserAccessLevel="1"`.
 
 ### Node Management
 
