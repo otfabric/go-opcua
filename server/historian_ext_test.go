@@ -131,8 +131,8 @@ func TestHistorian_DeleteRawModified(t *testing.T) {
 		})
 	}
 
-	if st := h.DeleteRawModified(nodeID, true, base, base.Add(10*time.Second)).StatusCode; st != ua.StatusBadHistoryOperationUnsupported {
-		t.Fatalf("modified-only delete: %v", st)
+	if st := h.DeleteRawModified(nodeID, true, base, base.Add(10*time.Second)).StatusCode; st != ua.StatusBadNoData {
+		t.Fatalf("modified delete without modifications: %v", st)
 	}
 	if st := h.DeleteRawModified(ua.NewStringNodeID(2, "missing"), false, base, base.Add(time.Second)).StatusCode; st != ua.StatusBadHistoryOperationUnsupported {
 		t.Fatalf("unknown node: %v", st)

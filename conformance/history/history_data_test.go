@@ -670,13 +670,26 @@ func TestHistory_Delete(t *testing.T) {
 		require.Equal(t, []float64{0, 2, 7, 9}, current())
 	})
 
-	t.Run("DeleteModifiedUnsupported", func(t *testing.T) {
-		resp, err := c.HistoryDeleteRawModified(ctx, &ua.DeleteRawModifiedDetails{
-			NodeID: f.HistoryVar, IsDeleteModified: true, StartTime: histAt(0), EndTime: histAt(100),
-		})
-		require.NoError(t, err)
-		require.Equal(t, ua.StatusBadHistoryOperationUnsupported, resp.Results[0].StatusCode)
-		require.Equal(t, []float64{0, 2, 7, 9}, current(), "nothing may be deleted")
+	t.Run("DeleteModified", func(t *testing.T) {
+		// "deletes all Modified entries from the history database for the
+		// specified time domain" (§6.9.5.3): what the raw deletes left.
+		modified := func() int {
+			t.Helper()
+			resp, err := c.HistoryReadRawModified(ctx, []*ua.HistoryReadValueID{{NodeID: f.HistoryVar, DataEncoding: &ua.QualifiedName{}}},
+				&ua.ReadRawModifiedDetails{IsReadModified: true, StartTime: histAt(-100), EndTime: histAt(100)})
+			require.NoError(t, err)
+			return len(resp.Results[0].HistoryData.Value.(*ua.HistoryModifiedData).DataValues)
+		}
+		require.Equal(t, 4, modified())
+		for _, want := range []ua.StatusCode{ua.StatusOK, ua.StatusBadNoData} {
+			resp, err := c.HistoryDeleteRawModified(ctx, &ua.DeleteRawModifiedDetails{
+				NodeID: f.HistoryVar, IsDeleteModified: true, StartTime: histAt(0), EndTime: histAt(5),
+			})
+			require.NoError(t, err)
+			require.Equal(t, want, resp.Results[0].StatusCode)
+		}
+		require.Equal(t, 2, modified(), "the end is excluded")
+		require.Equal(t, []float64{0, 2, 7, 9}, current(), "no raw value is deleted")
 	})
 
 	t.Run("NodeWithoutHistory", func(t *testing.T) {

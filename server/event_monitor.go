@@ -324,13 +324,19 @@ func (s *Server) eventTypeMatches(actual, expected *ua.NodeID) bool {
 // It applies each item's OfType check and full WhereClause before selecting fields.
 //
 // The event gets the fields of [BaseEvent] the application leaves unset. It
-// goes to the items of nodeID only: an application whose events are to be
-// "accessible subscribing to the Events of the Server Object" (Part 5
+// goes to the items of nodeID, and of the Views that have it and support Events
+// if it is an Object used as EventNotifier (Part 3 §5.4): an application whose
+// events are to be "accessible subscribing to the Events of the Server Object" (Part 5
 // §8.3.2) uses [Server.ReportEvent], or emits the event at the Server Object
 // too, then with an EventID of its own, the same at every node.
 func (s *Server) EmitBaseEvent(nodeID *ua.NodeID, event *BaseEvent) error {
-	if event != nil {
-		s.emitEvent(nodeID, event, false)
+	if event == nil {
+		return nil
+	}
+	event = s.completeEvent(nodeID, event)
+	s.emitEvent(nodeID, event, false)
+	for _, view := range s.viewsOfNotifiers([]*ua.NodeID{nodeID}) {
+		s.emitEvent(view, event, false)
 	}
 	return nil
 }
@@ -373,10 +379,7 @@ func (s *Server) ReportEvent(ev *BaseEvent, notifiers ...*ua.NodeID) {
 // HasNotifier, directly or through others (Part 3 §7.17, §7.18), each once.
 // "It is permitted that, following the References, there may be more than one
 // path leading to another Node"; a loop, which is not, ends at the node it
-// returns to. The Views that support Events and have one of these Objects that
-// is an EventNotifier follow: such a View "shall provide all Events that occur
-// in any Object used as EventNotifier that is part of the content of the View"
-// (§5.4).
+// returns to. The Views of these Objects (viewsOfNotifiers) follow.
 func (s *Server) notifierChain(notifiers []*ua.NodeID) []*ua.NodeID {
 	serverObj := ua.NewNumericNodeID(0, id.Server)
 	seen := map[string]bool{serverObj.String(): true}
@@ -397,11 +400,22 @@ func (s *Server) notifierChain(notifiers []*ua.NodeID) []*ua.NodeID {
 			}
 		}
 	}
-	objects := slices.DeleteFunc(slices.Clone(out[1:]), func(n *ua.NodeID) bool { return s.isView(n) || !s.reportsEvents(n) })
-	for _, view := range s.viewsWith(func(c *viewContent) bool { return slices.ContainsFunc(objects, c.hasNode) }) {
+	for _, view := range s.viewsOfNotifiers(out[1:]) {
 		add(view)
 	}
 	return out
+}
+
+// viewsOfNotifiers returns the Views that support Events and have one of nodes
+// that is an Object used as EventNotifier: such a View "shall provide all Events
+// that occur in any Object used as EventNotifier that is part of the content of
+// the View" (Part 3 §5.4).
+func (s *Server) viewsOfNotifiers(nodes []*ua.NodeID) []*ua.NodeID {
+	objects := slices.DeleteFunc(slices.Clone(nodes), func(n *ua.NodeID) bool { return s.isView(n) || !s.reportsEvents(n) })
+	if len(objects) == 0 {
+		return nil
+	}
+	return s.viewsWith(func(c *viewContent) bool { return slices.ContainsFunc(objects, c.hasNode) })
 }
 
 // notifiersOf returns the nodes that refer to n with HasEventSource or a

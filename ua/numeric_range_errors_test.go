@@ -11,14 +11,15 @@ import (
 )
 
 func TestParseNumericRanges_Malformed(t *testing.T) {
-	for _, s := range []string{"", "   ", "1:2:3", ":2", "1:", "a", "-1", "1:a", "a:1", "-1:2", "2:1", "0,,1", ",0"} {
+	for _, s := range []string{"", "   ", "1:2:3", ":2", "1:", "a", "-1", "1:a", "a:1", "-1:2", "2:1", "0,,1", ",0",
+		"5:5", " 1", "1 ", "1: 2", "1:2, 3", "+1", "0:+1", "99999999999999999999", "0:99999999999999999999"} {
 		t.Run(s, func(t *testing.T) {
 			_, err := ParseNumericRanges(s)
 			require.Equal(t, StatusBadIndexRangeInvalid, err)
 		})
 	}
 
-	got, err := ParseNumericRanges(" 1:2 , 3 ")
+	got, err := ParseNumericRanges("1:2,3")
 	require.NoError(t, err)
 	require.Equal(t, []NumericRange{{1, 2}, {3, 3}}, got)
 }
@@ -34,17 +35,19 @@ func TestSliceVariantRead_Errors(t *testing.T) {
 		rng  string
 		want StatusCode
 	}{
-		{"nil variant", nil, "0", StatusBadIndexRangeInvalid},
+		{"nil variant", nil, "0", StatusBadIndexRangeNoData},
+		{"null variant", MustVariant(nil), "0", StatusBadIndexRangeNoData},
+		{"null variant with a malformed range", nil, "a", StatusBadIndexRangeInvalid},
 		{"malformed range", arr, "1:2:3", StatusBadIndexRangeInvalid},
-		{"scalar is not indexable", MustVariant(int32(7)), "0", StatusBadIndexRangeInvalid},
-		{"bytestring with two dimensions", bs, "0,0", StatusBadIndexRangeInvalid},
+		{"scalar is not indexable", MustVariant(int32(7)), "0", StatusBadIndexRangeNoData},
+		{"bytestring with two dimensions", bs, "0,0", StatusBadIndexRangeNoData},
 		{"bytestring start past end", bs, "3", StatusBadIndexRangeNoData},
 		{"empty bytestring", MustVariant([]byte{}), "0", StatusBadIndexRangeNoData},
 		{"array start past end", arr, "3:4", StatusBadIndexRangeNoData},
 		{"empty array", MustVariant([]int32{}), "0", StatusBadIndexRangeNoData},
-		{"array with two dimensions", arr, "0,0", StatusBadIndexRangeInvalid},
+		{"array with two dimensions", arr, "0,0", StatusBadIndexRangeNoData},
 		{"matrix second dimension past end", mat, "0,3", StatusBadIndexRangeNoData},
-		{"matrix with three dimensions", mat, "0,0,0", StatusBadIndexRangeInvalid},
+		{"matrix with three dimensions", mat, "0,0,0", StatusBadIndexRangeNoData},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -90,16 +93,21 @@ func TestMergeVariantWrite_Errors(t *testing.T) {
 		newVal  *Variant
 		want    StatusCode
 	}{
-		{"nil current", nil, "0", one, StatusBadIndexRangeInvalid},
+		{"nil current", nil, "0", one, StatusBadIndexRangeNoData},
+		{"null current", MustVariant(nil), "0", one, StatusBadIndexRangeNoData},
 		{"nil new value", arr, "0", nil, StatusBadTypeMismatch},
 		{"null new value", arr, "0", MustVariant(nil), StatusBadTypeMismatch},
 		{"malformed range", arr, "x", one, StatusBadIndexRangeInvalid},
-		{"scalar current", one, "0", one, StatusBadIndexRangeInvalid},
-		{"bytestring with two dimensions", bs, "0,0", MustVariant([]byte("x")), StatusBadIndexRangeInvalid},
+		{"scalar current", one, "0", one, StatusBadIndexRangeNoData},
+		{"bytestring with two dimensions", bs, "0,0", MustVariant([]byte("x")), StatusBadIndexRangeNoData},
+		{"string range past end", MustVariant("abc"), "2:3", MustVariant("xy"), StatusBadIndexRangeNoData},
+		{"string patched with a bytestring", MustVariant("abc"), "0", MustVariant([]byte("x")), StatusBadTypeMismatch},
+		{"string patch length mismatch", MustVariant("abc"), "0:1", MustVariant("x"), StatusBadIndexRangeDataMismatch},
+		{"substring in an array", MustVariant([]string{"abc"}), "0,0", MustVariant([]string{"x"}), StatusBadWriteNotSupported},
 		{"bytestring range past end", bs, "2:3", MustVariant([]byte("xy")), StatusBadIndexRangeNoData},
 		{"bytestring patched with a string", bs, "0", MustVariant("x"), StatusBadTypeMismatch},
 		{"bytestring patch length mismatch", bs, "0:1", MustVariant([]byte("x")), StatusBadIndexRangeDataMismatch},
-		{"array with two dimensions", arr, "0,0", one, StatusBadIndexRangeInvalid},
+		{"array with two dimensions", arr, "0,0", one, StatusBadIndexRangeNoData},
 		{"array range past end", arr, "2:3", MustVariant([]int32{1, 2}), StatusBadIndexRangeNoData},
 		{"scalar patch for a two element range", arr, "0:1", one, StatusBadIndexRangeDataMismatch},
 		{"scalar patch of another type", arr, "0", MustVariant(int64(1)), StatusBadTypeMismatch},
@@ -108,7 +116,7 @@ func TestMergeVariantWrite_Errors(t *testing.T) {
 		{"matrix range past end", mat, "0:2,0", MustVariant([][]int32{{1}, {2}, {3}}), StatusBadIndexRangeNoData},
 		{"matrix patch of another type", mat, "0,0:1", MustVariant([][]float64{{1, 2}}), StatusBadTypeMismatch},
 		{"matrix patch too small", mat, "0,0:1", MustVariant([][]int32{{1}}), StatusBadIndexRangeDataMismatch},
-		{"matrix with one dimension", mat, "0", one, StatusBadIndexRangeInvalid},
+		{"matrix with one dimension", mat, "0", one, StatusBadIndexRangeNoData},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -130,6 +138,18 @@ func TestMergeVariantWrite_Success(t *testing.T) {
 	require.Equal(t, StatusOK, sc)
 	require.Equal(t, []byte("aXYdef"), out.Value())
 	require.Equal(t, []byte("abcdef"), cur.Value(), "current value must not be aliased")
+
+	out, sc = MergeVariantWrite(MustVariant("aéü"), "1", MustVariant("ö"))
+	require.Equal(t, StatusOK, sc)
+	require.Equal(t, "aöü", out.Value())
+
+	out, sc = MergeVariantWrite(MustVariant([][]byte{[]byte("ab"), []byte("c")}), "1", MustVariant([]byte("xyz")))
+	require.Equal(t, StatusOK, sc)
+	require.Equal(t, [][]byte{[]byte("ab"), []byte("xyz")}, out.Value())
+
+	out, sc = MergeVariantWrite(MustVariant([][][]byte{{[]byte("a"), []byte("b")}}), "0,1", MustVariant([][][]byte{{[]byte("xyz")}}))
+	require.Equal(t, StatusOK, sc)
+	require.Equal(t, [][][]byte{{[]byte("a"), []byte("xyz")}}, out.Value())
 
 	arr := MustVariant([]int32{10, 20, 30})
 	out, sc = MergeVariantWrite(arr, "2", MustVariant(int32(99)))
@@ -185,4 +205,54 @@ func TestApplyTimestampsToReturn_Edges(t *testing.T) {
 	assert.Equal(t, byte(DataValueValue), dv.EncodingMask)
 	assert.True(t, dv.ServerTimestamp.IsZero())
 	assert.True(t, dv.SourceTimestamp.IsZero())
+}
+
+// Strings and ByteStrings are indexed by the final range, an array of them as
+// an array with one dimension more; the arrays of Part 4 Table 166 among them.
+func TestSliceVariantRead_Substrings(t *testing.T) {
+	texts := []string{"TestString", "Test", "String"}
+	bytes := [][]byte{[]byte("abc"), nil, []byte("de")}
+	for _, tt := range []struct {
+		v     any
+		rng   string
+		want  any
+		wants StatusCode
+	}{
+		{"abcdef", "1:3", "bcd", StatusOK},
+		{"abcdef", "4", "e", StatusOK},
+		{"abcdef", "4:9", "ef", StatusOK},
+		{"aéüö", "1:2", "éü", StatusOK},
+		{"abcdef", "6:9", nil, StatusBadIndexRangeNoData},
+		{"", "0", nil, StatusBadIndexRangeNoData},
+		{"abcdef", "0,0", nil, StatusBadIndexRangeNoData},
+		{XMLElement("abc"), "0", nil, StatusBadIndexRangeNoData},
+		{[]byte("abc"), "1:9", []byte("bc"), StatusOK},
+
+		{texts, "0:1", []string{"TestString", "Test"}, StatusOK},
+		{texts, "0:1,7:9", []string{"ing", ""}, StatusOK},
+		{texts, "0:1,8:15", []string{"ng", ""}, StatusOK},
+		{texts, "0:1,10:15", nil, StatusBadIndexRangeNoData},
+		{texts, "3,0", nil, StatusBadIndexRangeNoData},
+		{texts, "0,0,0", nil, StatusBadIndexRangeNoData},
+		{[]string{}, "0,0", nil, StatusBadIndexRangeNoData},
+		{[][]string{{"ab", "cd"}, {"ef", "g"}}, "0:1,1,1", [][]string{{"d"}, {""}}, StatusOK},
+		{[][]string{{"ab", "cd"}, {"ef", "g"}}, "1,0:1", [][]string{{"ef", "g"}}, StatusOK},
+
+		{bytes, "0:1", [][]byte{[]byte("abc"), nil}, StatusOK},
+		{bytes, "0:2,1:2", [][]byte{[]byte("bc"), nil, []byte("e")}, StatusOK},
+		{bytes, "1,0", nil, StatusBadIndexRangeNoData},
+		{[][][]byte{{[]byte("ab"), []byte("cd")}}, "0,1", [][][]byte{{[]byte("cd")}}, StatusOK},
+		{[][][]byte{{[]byte("ab"), []byte("cd")}}, "0,1,0", [][][]byte{{[]byte("c")}}, StatusOK},
+		{ByteArray{1, 2, 3}, "1:2", ByteArray{2, 3}, StatusOK},
+		{ByteArray{1, 2, 3}, "1,2", nil, StatusBadIndexRangeNoData},
+		{[]int32{1}, "0,0", nil, StatusBadIndexRangeNoData},
+	} {
+		out, sc := SliceVariantRead(MustVariant(tt.v), tt.rng)
+		require.Equal(t, tt.wants, sc, "%v %s", tt.v, tt.rng)
+		if tt.want == nil {
+			require.Nil(t, out)
+			continue
+		}
+		require.Equal(t, MustVariant(tt.want), out, "%v %s", tt.v, tt.rng)
+	}
 }

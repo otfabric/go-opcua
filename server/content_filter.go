@@ -5,6 +5,7 @@ package server
 import (
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/otfabric/go-opcua/id"
@@ -142,6 +143,25 @@ func validateFilter(filter *ua.ContentFilter) (*ua.ContentFilterResult, bool) {
 		}, false
 	}
 
+	res, ok := checkFilter(filter)
+	dropGoodOperands(res)
+	return res, ok
+}
+
+// dropGoodOperands empties the operandStatusCodes of the elements that have no
+// operand error: "This list is empty if no operand errors occurred" (Part 4
+// Table 115).
+func dropGoodOperands(res *ua.ContentFilterResult) {
+	for _, er := range res.ElementResults {
+		if !slices.ContainsFunc(er.OperandStatusCodes, func(st ua.StatusCode) bool { return st != ua.StatusGood }) {
+			er.OperandStatusCodes = []ua.StatusCode{}
+		}
+	}
+}
+
+// checkFilter is validateFilter for a filter with elements, with a status for
+// each operand.
+func checkFilter(filter *ua.ContentFilter) (*ua.ContentFilterResult, bool) {
 	ok := true
 	res := &ua.ContentFilterResult{
 		ElementResults:         make([]*ua.ContentFilterElementResult, len(filter.Elements)),
@@ -585,34 +605,25 @@ func (ev *filterEvaluator) evalBitwise(el *ua.ContentFilterElement, and bool) (*
 	if a == nil || b == nil {
 		return nil, ua.StatusGood
 	}
-	// The operands are converted to the size of the larger one and so is the
-	// result (Part 4 §7.7.3, BitwiseAnd and BitwiseOr): a UInt64 operand
-	// makes the result a UInt64, which keeps values of 2^63 and above.
-	if isUInt64(a) || isUInt64(b) {
-		au, ok1 := uint64Bits(a)
-		bu, ok2 := uint64Bits(b)
-		if !ok1 || !ok2 {
-			return nil, ua.StatusGood
-		}
-		if and {
-			return ua.MustVariant(au & bu), ua.StatusGood
-		}
-		return ua.MustVariant(au | bu), ua.StatusGood
-	}
-	ai, ok1 := intOf(a)
-	bi, ok2 := intOf(b)
+	x, ok1 := uint64Bits(a)
+	y, ok2 := uint64Bits(b)
 	if !ok1 || !ok2 {
 		return nil, ua.StatusGood
 	}
 	if and {
-		return ua.MustVariant(ai & bi), ua.StatusGood
+		x &= y
+	} else {
+		x |= y
 	}
-	return ua.MustVariant(ai | bi), ua.StatusGood
-}
-
-func isUInt64(v *ua.Variant) bool {
-	_, ok := v.Value().(uint64)
-	return ok
+	// "The result is an integer which matches the size of the largest
+	// operand" (Part 4 Table 118); of two of one size an unsigned one, whose
+	// values of the highest bit are kept.
+	ta, tb := reflect.TypeOf(a.Value()), reflect.TypeOf(b.Value())
+	t := ta
+	if tb.Bits() > ta.Bits() || tb.Bits() == ta.Bits() && reflect.Zero(tb).CanUint() {
+		t = tb
+	}
+	return ua.MustVariant(reflect.ValueOf(x).Convert(t).Interface()), ua.StatusGood
 }
 
 // uint64Bits returns an integer operand as the 64 bits of its two's

@@ -371,7 +371,7 @@ func TestReadSample_Edges(t *testing.T) {
 	dv = f.svc.readSample(scalar)
 	f.svc.Mu.Unlock()
 	require.Nil(t, dv.Value)
-	require.Equal(t, ua.StatusBadIndexRangeInvalid, dv.Status)
+	require.Equal(t, ua.StatusBadIndexRangeNoData, dv.Status)
 }
 
 // TestParseDataChangeFilter_DataTypes covers how the Number check and the

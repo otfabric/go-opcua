@@ -15,9 +15,7 @@ import (
 // reference list through appends and removals.
 func TestNode_TypeDefinitionCacheFollowsReferences(t *testing.T) {
 	newNode := func(name string) *Node {
-		n := NewFolderNode(ua.NewStringNodeID(1, name), name)
-		delete(n.attr, ua.AttributeIDDataType)
-		return n
+		return NewNode(ua.NewStringNodeID(1, name), nil, nil, nil)
 	}
 	null := ua.NewTwoByteExpandedNodeID(0)
 

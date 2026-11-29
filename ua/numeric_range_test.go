@@ -37,7 +37,7 @@ func TestSliceVariantRead(t *testing.T) {
 
 	scalar := MustVariant(int32(42))
 	_, sc = SliceVariantRead(scalar, "0")
-	require.Equal(t, StatusBadIndexRangeInvalid, sc)
+	require.Equal(t, StatusBadIndexRangeNoData, sc)
 }
 
 func TestMergeVariantWrite(t *testing.T) {
@@ -87,7 +87,7 @@ func TestSliceVariantReadMatrix(t *testing.T) {
 	require.Equal(t, [][]float64{{1.1, 2.2}, {3.3, 4.4}}, out.Value())
 
 	_, sc = SliceVariantRead(mat, "0:1")
-	require.Equal(t, StatusBadIndexRangeInvalid, sc)
+	require.Equal(t, StatusBadIndexRangeNoData, sc)
 
 	_, sc = SliceVariantRead(mat, "10:11,0:1")
 	require.Equal(t, StatusBadIndexRangeNoData, sc)

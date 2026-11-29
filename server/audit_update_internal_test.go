@@ -312,7 +312,8 @@ func TestAuditHistoryUpdate(t *testing.T) {
 	require.Equal(t, false, fieldOf(e, "IsDeleteModified"))
 	auditHistoryUpdateCall(t, svc, &ua.DeleteRawModifiedDetails{NodeID: node, IsDeleteModified: true, StartTime: base, EndTime: base.Add(time.Hour)})
 	e = audits(id.AuditHistoryRawModifyDeleteEventType)[0]
-	require.Equal(t, false, fieldOf(e, "Status"))
+	require.Equal(t, true, fieldOf(e, "Status"))
+	require.Equal(t, true, fieldOf(e, "IsDeleteModified"))
 	require.Empty(t, fieldOf(e, "OldValues"))
 	// A range the server refuses: audited as failed.
 	auditHistoryUpdateCall(t, svc, &ua.DeleteRawModifiedDetails{NodeID: node, StartTime: base.Add(time.Hour), EndTime: base})

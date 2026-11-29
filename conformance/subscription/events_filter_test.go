@@ -197,7 +197,7 @@ func TestEvents_WhereClauseOperators(t *testing.T) {
 		{"StringEquals", []*ua.ContentFilterElement{
 			element(ua.FilterOperatorEquals, sev("SourceName"), lit("src-700"))}, []uint16{700}},
 		{"StringOrdering", []*ua.ContentFilterElement{
-			element(ua.FilterOperatorGreaterThan, sev("SourceName"), lit("src-500"))}, []uint16{700, 900}},
+			element(ua.FilterOperatorGreaterThan, sev("SourceName"), lit("src-500"))}, nil}, // not an ordered value
 		{"CustomFieldComparison", []*ua.ContentFilterElement{
 			// Half is severity/2 as a Double.
 			element(ua.FilterOperatorLessThanOrEqual, sev("Half"), lit(float64(150)))}, []uint16{100, 300}},
@@ -290,7 +290,7 @@ func TestEvents_OfType(t *testing.T) {
 			_, efr := rig.addItem(1, ua.NewExtensionObject(filter))
 			require.Len(t, efr.WhereClauseResult.ElementResults, 1)
 			require.Equal(t, ua.StatusOK, efr.WhereClauseResult.ElementResults[0].StatusCode)
-			require.Equal(t, []ua.StatusCode{ua.StatusOK}, efr.WhereClauseResult.ElementResults[0].OperandStatusCodes)
+			require.Empty(t, efr.WhereClauseResult.ElementResults[0].OperandStatusCodes)
 			rig.addItem(2, eventFilter([]string{"Severity"}))
 
 			for _, e := range emitted {

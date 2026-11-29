@@ -3,8 +3,6 @@
 package server
 
 import (
-	"reflect"
-
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -178,7 +176,8 @@ func eventOperator(op ua.FilterOperator) bool {
 // validateWhere validates the WhereClause of an EventFilter. It returns the type
 // of the last valid OfType element as well.
 func (s *Server) validateWhere(where *ua.ContentFilter) (*ua.ContentFilterResult, *ua.NodeID) {
-	result, _ := validateFilter(where)
+	result, _ := checkFilter(where)
+	defer dropGoodOperands(result)
 	var ofType *ua.NodeID
 	for i, el := range where.Elements {
 		er := result.ElementResults[i]
@@ -308,22 +307,8 @@ func (s *Server) operandField(event eventView, op *ua.SimpleAttributeOperand) (*
 // bytes of a ByteString that an IndexRange selects. It "is ignored if ... the
 // Value of a Variable is not an array" (Part 4 §7.7.4.5).
 func fieldRange(v *ua.Variant, indexRange string) (*ua.Variant, ua.StatusCode) {
-	if text, ok := v.Value().(string); ok {
-		r, err := ua.ParseNumericRange(indexRange)
-		runes := []rune(text)
-		if err != nil || r.Start >= len(runes) {
-			return nil, ua.StatusBadIndexRangeNoData
-		}
-		return ua.MustVariant(string(runes[r.Start : min(r.End, len(runes)-1)+1])), ua.StatusOK
-	}
-	if reflect.ValueOf(v.Value()).Kind() != reflect.Slice {
+	if t := v.Type(); !v.IsArray() && t != ua.TypeIDString && t != ua.TypeIDByteString {
 		return v, ua.StatusOK
 	}
-	out, st := ua.SliceVariantRead(v, indexRange)
-	if st != ua.StatusOK {
-		// "All other invalid requests with a valid syntax shall result in
-		// Bad_IndexRangeNoData" (Part 4 §7.27).
-		return nil, ua.StatusBadIndexRangeNoData
-	}
-	return out, ua.StatusOK
+	return ua.SliceVariantRead(v, indexRange)
 }

@@ -241,7 +241,7 @@ func TestVariantComparison(t *testing.T) {
 		"NaN":         {math.NaN(), float64(1), 0, tvlFalse},
 		"and NaN":     {float64(1), math.NaN(), 0, tvlFalse},
 		"DateTimes":   {when, when.Add(time.Second), -1, tvlTrue},
-		"texts":       {"a", "b", -1, tvlTrue},
+		"texts":       {"a", "b", 0, tvlNull},
 		"StatusCodes": {ua.StatusOK, ua.StatusBad, 0, tvlNull},
 		"NodeIds":     {node, node, 0, tvlNull},
 		"null":        {nil, int32(1), 0, tvlNull},

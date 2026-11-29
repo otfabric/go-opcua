@@ -34,7 +34,11 @@ func TestEventMonitorCov_ExtractNodeIDFromOperand(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			res, typ := newTestServer().validateWhere(&ua.ContentFilter{Elements: []*ua.ContentFilterElement{cfe(ua.FilterOperatorOfType, tc.eo)}})
 			require.Equal(t, tc.want, typ)
-			require.Equal(t, []ua.StatusCode{tc.st}, res.ElementResults[0].OperandStatusCodes)
+			want := []ua.StatusCode{tc.st}
+			if tc.st == ua.StatusOK {
+				want = []ua.StatusCode{} // "empty if no operand errors occurred"
+			}
+			require.Equal(t, want, res.ElementResults[0].OperandStatusCodes)
 			require.Equal(t, tc.st == ua.StatusOK, res.ElementResults[0].StatusCode == ua.StatusOK)
 		})
 	}

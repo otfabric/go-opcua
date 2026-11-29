@@ -36,7 +36,7 @@ func TestAddRefRecordsBothEnds(t *testing.T) {
 	parent.AddRef(child, id.Organizes, true)
 	require.Equal(t, 1, countRefs(parent, child.ID(), id.Organizes, true))
 	require.Equal(t, 1, countRefs(child, parent.ID(), id.Organizes, false))
-	inv := child.refsSnapshot()[0]
+	inv := child.refsSnapshot()[1]
 	require.Equal(t, "Parent", inv.BrowseName.Name)
 	require.Equal(t, ua.NodeClassObject, inv.NodeClass)
 	require.NotNil(t, inv.TypeDefinition)
@@ -72,9 +72,65 @@ func TestAddRefInverseTypeDefinition(t *testing.T) {
 	typ := NewFolderNode(ua.NewNumericNodeID(1, 9000), "T")
 	typ.SetNodeClass(ua.NodeClassObjectType)
 	inst := NewFolderNode(ua.NewStringNodeID(1, "I"), "I")
-	require.Nil(t, inst.typeDefinition())
+	require.Equal(t, ua.NewNumericNodeID(0, id.FolderType).String(), inst.typeDefinition().NodeID.String())
 	typ.AddRef(inst, id.HasTypeDefinition, false)
 	require.Equal(t, typ.ID().String(), inst.typeDefinition().NodeID.String())
+}
+
+// An Object "shall have exactly one type definition" (Part 3 §5.5.1): FolderType
+// is that of a folder until it gets another one, and a Node of another NodeClass
+// has none.
+func TestNewFolderNode_TypeDefinition(t *testing.T) {
+	s := newTestServer()
+	ns := NewNodeNameSpace(s, "urn:test:folder")
+	typeRefs := func(n *Node) (out []uint32) {
+		for _, r := range n.refsSnapshot() {
+			if isTypeDefinitionRef(r) {
+				out = append(out, r.NodeID.NodeID.IntID())
+			}
+		}
+		return out
+	}
+	n := ns.AddNode(NewFolderNode(ua.NewStringNodeID(ns.ID(), "F"), "F"))
+	require.Equal(t, []uint32{id.FolderType}, typeRefs(n))
+	res := ns.Browse(&ua.BrowseDescription{NodeID: n.ID(), BrowseDirection: ua.BrowseDirectionForward, ResultMask: uint32(ua.BrowseResultMaskAll)})
+	require.Len(t, res.References, 1)
+	require.Equal(t, "FolderType", res.References[0].BrowseName.Name)
+	require.Equal(t, ua.NodeClassObjectType, res.References[0].NodeClass)
+	_, err := ua.Encode(res)
+	require.NoError(t, err)
+
+	n.AddRef(s.Node(ua.NewNumericNodeID(0, id.BaseObjectType)), id.HasTypeDefinition, true)
+	require.Equal(t, []uint32{id.BaseObjectType}, typeRefs(n))
+	require.Equal(t, ua.NewNumericNodeID(0, id.BaseObjectType).String(), n.typeDefinition().NodeID.String())
+
+	// FolderType from either end is the one reference of the folder.
+	folderType := s.Node(ua.NewNumericNodeID(0, id.FolderType))
+	for i, forward := range []bool{true, false} {
+		n := ns.AddNode(NewFolderNode(ua.NewNumericNodeID(ns.ID(), uint32(1000+i)), "F"))
+		if forward {
+			n.AddRef(folderType, id.HasTypeDefinition, true)
+		} else {
+			folderType.AddRef(n, id.HasTypeDefinition, false)
+		}
+		require.Equal(t, []uint32{id.FolderType}, typeRefs(n))
+	}
+
+	m := NewFolderNode(ua.NewStringNodeID(ns.ID(), "M"), "M")
+	require.NotNil(t, m.typeDefinition())
+	m.SetNodeClass(ua.NodeClassObject)
+	require.NotNil(t, m.typeDefinition())
+	m.SetNodeClass(ua.NodeClassMethod)
+	require.Empty(t, typeRefs(m))
+	require.Nil(t, m.typeDefinition())
+
+	// The copies of AddObject and AddVariable.
+	o := n.AddObject(NewFolderNode(ua.NewStringNodeID(ns.ID(), "O"), "O"))
+	require.Equal(t, []uint32{id.FolderType}, typeRefs(o))
+	o.AddRef(s.Node(ua.NewNumericNodeID(0, id.BaseObjectType)), id.HasTypeDefinition, true)
+	require.Equal(t, []uint32{id.BaseObjectType}, typeRefs(o))
+	v := n.AddVariable(NewFolderNode(ua.NewStringNodeID(ns.ID(), "V"), "V"))
+	require.Empty(t, typeRefs(v))
 }
 
 // Deleting a node removes the inverse ends of its forward references from

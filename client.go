@@ -1937,10 +1937,18 @@ func (c *Client) doActivateSession(ctx context.Context, s *Session, act activati
 	}
 	if ecdhPolicy != "" {
 		// The key of this activation is spent. Ask for the next one: the
-		// session is activated again when the client reconnects.
+		// session is activated again when the client reconnects or a new
+		// password or token replaces a refused one.
 		req.RequestHeader = &ua.RequestHeader{AdditionalHeader: uasc.NewECDHPolicyHeader(ecdhPolicy)}
 	}
 	return sc.SendRequest(ctx, req, s.resp.AuthenticationToken, func(v ua.Response) error {
+		if fault, ok := v.(*ua.ServiceFault); ok && ecdhPolicy != "" {
+			// The response to a refused secret may bring the next key
+			// (Part 6 §6.8.2); its fault is the error of the request.
+			if key, err := serverEphemeralKey(sc, ecdhPolicy, fault.ResponseHeader, s.serverCertificate); err == nil && key != nil {
+				s.serverEphemeralKey = key
+			}
+		}
 		var res *ua.ActivateSessionResponse
 		if err := assign(v, &res); err != nil {
 			return err

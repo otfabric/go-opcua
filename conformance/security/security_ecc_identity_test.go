@@ -7,6 +7,7 @@ import (
 	"context"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/otfabric/go-opcua"
@@ -127,6 +128,36 @@ func TestECC_IssuedToken(t *testing.T) {
 			require.Equal(t, jwt, tok.TokenData)
 		})
 	}
+}
+
+// TestECC_IssuedTokenRefused: the response to a refused secret brings the
+// ephemeral key for the next one (OPC 10000-6 §6.8.2), so that the client
+// activates the session with a new token on the same connection.
+func TestECC_IssuedTokenRefused(t *testing.T) {
+	var refuse atomic.Bool
+	f, url := mixedServer(t,
+		server.EnableAuthMode(ua.UserTokenTypeIssuedToken),
+		server.WithIssuedTokenValidator(func(*ua.IssuedIdentityToken) error {
+			if refuse.Load() {
+				return ua.StatusBadIdentityTokenRejected
+			}
+			return nil
+		}),
+	)
+	ctx := context.Background()
+	ep := endpointFor(t, url, ua.SecurityPolicyURIECCNistP256, ua.MessageSecurityModeSignAndEncrypt)
+	c := newClient(t, url, append(eccClientOpts(t, ep, curveP256, ua.UserTokenTypeIssuedToken),
+		opcua.AuthIssuedToken([]byte("token")))...)
+	s := c.Session()
+	refuse.Store(true)
+	for range 2 {
+		require.ErrorIs(t, c.ActivateSession(ctx, s), ua.StatusBadIdentityTokenRejected)
+	}
+	refuse.Store(false)
+	require.NoError(t, c.ActivateSession(ctx, s))
+	dv, err := c.ReadValue(ctx, f.Int32)
+	require.NoError(t, err)
+	require.Equal(t, int32(42), dv.Value.Value())
 }
 
 // TestECC_X509UserToken covers X.509 user identity tokens with an ECC user

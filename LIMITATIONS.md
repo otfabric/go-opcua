@@ -218,9 +218,9 @@ behaviour you may notice, and the deviations of peers are in
   [docs/client-guide.md](docs/client-guide.md#session-keep-alive).
 - Issued tokens that expire (`AuthIssuedTokenSource`): the renewal, as the
   session keep-alive, runs only for a client that `Connect` connected. After a
-  server refused a token that an ECC policy protects, the session is renewed
-  only after a reconnect: the ephemeral key is spent and the refusal brings no
-  new one (OPC 10000-6 §6.8.2).
+  server refused a token that an ECC policy protects and returned no ephemeral
+  key with the refusal, the session is renewed only after a reconnect: its key
+  is spent (OPC 10000-6 §6.8.2; a go-opcua server returns one).
 - Model change events (`server`): only nodes with a NodeVersion Property are
   reported (Part 3 §9.32.2). `ImportNodeSetXML` reports
   nothing. A change of a Property with the SemanticChange bit by a
@@ -234,13 +234,11 @@ behaviour you may notice, and the deviations of peers are in
   it sees while it runs, not those of a `MapNamespace`, nor what changed since an
   earlier run. A Node that enters or leaves a View because of a Reference of another
   Node triggers no ModelChangeEvent (Part 3 §5.4 leaves it to the server).
-  `EmitBaseEvent` and `EmitEvent` report at one Node, not at the Views it is in.
 - Event filters (`server`): a select clause or operand with a path that no EventType
   declares is accepted and null, not Bad_NodeIdUnknown (Part 4 Table 145), because
   applications report events with fields of their own. An error in the WhereClause
-  does not refuse the item: the element is NULL. Strings are ordered by GreaterThan,
-  LessThan and Between, and a null typeDefinitionId in an operand is taken as
-  BaseEventType.
+  does not refuse the item: the element is NULL. A null typeDefinitionId in an
+  operand is taken as BaseEventType.
 - AddNodes (`server`): RolePermissions and AccessRestrictions are no
   NodeAttributes it takes: they are written with Write. Of the children of a type
   it adds those with the ModellingRule Mandatory only, at most 1000, and only in a

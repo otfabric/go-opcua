@@ -2170,7 +2170,8 @@ func NewVariableNode(nodeID *ua.NodeID, name string, value any) *Node
 ```
 
 `NewFolderNode` and `NewVariableNode` put the BrowseName in the namespace of
-`nodeID`. `NewVariableNode` sets the DataType attribute to the DataType of
+`nodeID`. The Object of `NewFolderNode` has a HasTypeDefinition to FolderType
+until it gets another type definition or NodeClass (Part 3 §5.5.1). `NewVariableNode` sets the DataType attribute to the DataType of
 the initial value (Part 3 §5.6.2): the built-in type of its Variant
 (`float64` → Double i=11, `int` → Int32, `[]string` → String, ...), the
 DataType of a namespace-0 structure, `Structure` for other structures and
@@ -2392,7 +2393,7 @@ type BaseEvent struct {
 `EmitBaseEvent` delivers a `BaseEventType`-shaped event, applying each item's full
 EventFilter — including `OfType`, `Equals`, `GreaterThan(OrEqual)`, `LessThan(OrEqual)`,
 `And`, `Or`, and `Not` WhereClause operators — before selecting and delivering fields.
-It reports at that node only. `ReportEvent` reports one event at the Server Object, through
+Both report at that node and at the Views it is part of (Part 3 §5.4). `ReportEvent` reports one event at the Server Object, through
 which "All Events of the Server shall be accessible" (Part 5 §8.3.2), at the notifiers given
 and at those that refer to them with HasNotifier (Part 3 §7.18), once at each.
 
@@ -2863,9 +2864,9 @@ opaque ByteStrings owned by the server (expire after 30s; max 100 active).
 
 Supported by default `*Historian`:
 - UpdateData Insert / Replace / Update semantics
-- DeleteRawModified with `isDeleteModified=false`; `true` → `BadHistoryOperationUnsupported`.
+- DeleteRawModified: the raw values, or with `isDeleteModified` the modifications.
   The end time is excluded, as by a raw read; startTime = endTime deletes the
-  value at startTime; a range without a sample is `BadNoData` (Part 11
+  value at startTime; a range without an entry is `BadNoData` (Part 11
   §6.9.5). A range without a start or end time (the zero `time.Time` or
   1601-01-01, the null DateTime) or with startTime > endTime deletes nothing
   and is `BadHistoryOperationInvalid`; HistoryUpdate refuses such a range the

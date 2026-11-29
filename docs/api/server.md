@@ -2063,9 +2063,9 @@ DeleteEvents implements EventHistoryDeleter: it deletes every event with one of 
 func (h *Historian) DeleteRawModified(nodeID *ua.NodeID, isDeleteModified bool, startTime, endTime time.Time) *ua.HistoryUpdateResult
 ```
 
-DeleteRawModified implements RawHistoryDeleter. Modified-only deletes are unsupported. The deleted samples are kept for ReadModified: a value "deleted ... after it was stored in the historian" is a ModifiedValue (Part 11 §3.1.7).
+DeleteRawModified implements RawHistoryDeleter. Deleted samples are kept for ReadModified: a value "deleted ... after it was stored in the historian" is a ModifiedValue (Part 11 §3.1.7). With isDeleteModified it "deletes all Modified entries from the history database for the specified time domain" (§6.9.5.3), by the SourceTimestamp of their values as ReadModified, and no sample.
 
-The range is that of DeleteRawModifiedDetails (Part 11 §6.9.5.1): "Both startTime and endTime shall be defined. The startTime shall be less than the endTime, and values up to but not including the endTime are deleted. It is permissible for startTime = endTime, in which case the value at the startTime is deleted." A range without a defined start or end time, or that ends before it starts, deletes nothing and is Bad\_HistoryOperationInvalid (see \[checkDeleteRawRange]). A range without a sample is Bad\_NoData (§6.9.5.2). The end time is excluded as by a raw read (ReadRaw), so a delete removes the samples a read of the same range returns.
+The range is that of DeleteRawModifiedDetails (Part 11 §6.9.5.1): "Both startTime and endTime shall be defined. The startTime shall be less than the endTime, and values up to but not including the endTime are deleted. It is permissible for startTime = endTime, in which case the value at the startTime is deleted." A range without a defined start or end time, or that ends before it starts, deletes nothing and is Bad\_HistoryOperationInvalid (see \[checkDeleteRawRange]). A range without an entry is Bad\_NoData (§6.9.5.2, §6.9.5.3). The end time is excluded as by a raw read (ReadRaw), so a delete removes the samples a read of the same range returns.
 
 #### func (Historian) EnableEvents
 
@@ -3126,6 +3126,9 @@ type Node struct {
 	// set. Appends to refs call noteRefAppended, every other change calls
 	// invalidateTypeDef. Guarded by mu.
 
+	// defaultType says that the type definition is the one NewFolderNode
+	// gave the node. Guarded by mu.
+
 	// nodeVersion caches the NodeVersion Property of the node (nil when
 	// it has none); valid only while nodeVersionKnown is set, kept like
 	// typeDef. Guarded by mu.
@@ -3178,7 +3181,7 @@ func NamespacesNode(s *Server) *Node
 func NewFolderNode(nodeID *ua.NodeID, name string) *Node
 ```
 
-NewFolderNode returns an Object node with the given name, without references. Its BrowseName is in the namespace of nodeID.
+NewFolderNode returns an Object node with the given name, whose one reference is the HasTypeDefinition to FolderType: "Each Object shall have exactly one type definition" (Part 3 §5.5.1). Another HasTypeDefinition that is added to it replaces this one, another NodeClass ([Node.SetNodeClass](#func-node-setnodeclass)) drops it. Its BrowseName is in the namespace of nodeID.
 
 #### func NewNode
 
@@ -5938,7 +5941,7 @@ func (s *Server) EmitBaseEvent(nodeID *ua.NodeID, event *BaseEvent) error
 
 EmitBaseEvent emits a BaseEventType event to all event-monitored items watching nodeID. It applies each item's OfType check and full WhereClause before selecting fields.
 
-The event gets the fields of [BaseEvent](#type-baseevent) the application leaves unset. It goes to the items of nodeID only: an application whose events are to be "accessible subscribing to the Events of the Server Object" (Part 5 §8.3.2) uses [Server.ReportEvent](#func-server-reportevent), or emits the event at the Server Object too, then with an EventID of its own, the same at every node.
+The event gets the fields of [BaseEvent](#type-baseevent) the application leaves unset. It goes to the items of nodeID, and of the Views that have it and support Events if it is an Object used as EventNotifier (Part 3 §5.4): an application whose events are to be "accessible subscribing to the Events of the Server Object" (Part 5 §8.3.2) uses [Server.ReportEvent](#func-server-reportevent), or emits the event at the Server Object too, then with an EventID of its own, the same at every node.
 
 #### func (Server) EmitEvent
 
@@ -5946,7 +5949,7 @@ The event gets the fields of [BaseEvent](#type-baseevent) the application leaves
 func (s *Server) EmitEvent(nodeID *ua.NodeID, fields *ua.EventFieldList) error
 ```
 
-EmitEvent sends an event notification to all event items watching the given node; the items of its other Attributes get data changes only (Part 4 §7.25). The fields should contain the event fields matching the select clauses requested by clients.
+EmitEvent sends an event notification to all event items watching the given node or, if it is an Object used as EventNotifier, a View that has it and supports Events (Part 3 §5.4); the items of its other Attributes get data changes only (Part 4 §7.25). The fields should contain the event fields matching the select clauses requested by clients.
 
 #### func (Server) EnableAnnotations
 
@@ -6734,10 +6737,12 @@ SessionService implements the Session Service Set.
 #### func (SessionService) ActivateSession
 
 ```go
-func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error)
+func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (resp ua.Response, err error)
 ```
 
 ActivateSession implements the OPC UA ActivateSession service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.7.3](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.7.3)
+
+With an error it may return a ServiceFault, which is the response then.
 
 #### func (SessionService) Cancel
 

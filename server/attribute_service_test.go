@@ -486,7 +486,7 @@ func TestAttributeService_Read_IndexRangeAndTimestamps(t *testing.T) {
 		}
 		resp, err := svc.Read(context.Background(), nil, req, 2)
 		require.NoError(t, err)
-		assert.Equal(t, ua.StatusBadIndexRangeInvalid, resp.(*ua.ReadResponse).Results[0].Status)
+		assert.Equal(t, ua.StatusBadIndexRangeNoData, resp.(*ua.ReadResponse).Results[0].Status)
 	})
 
 	t.Run("invalid timestamps to return", func(t *testing.T) {
@@ -520,7 +520,7 @@ func TestAttributeService_Write_IndexRangeAndEncodingMask(t *testing.T) {
 			NodesToWrite: []*ua.WriteValue{{
 				NodeID:      nid,
 				AttributeID: ua.AttributeIDValue,
-				IndexRange:  "1:1",
+				IndexRange:  "1",
 				Value: &ua.DataValue{
 					EncodingMask: ua.DataValueValue,
 					Value:        ua.MustVariant([]int32{99}),
@@ -599,14 +599,70 @@ func TestAttributeService_Write_IndexRangeAndEncodingMask(t *testing.T) {
 			NodesToWrite: []*ua.WriteValue{{
 				NodeID:      nid,
 				AttributeID: ua.AttributeIDValue,
-				IndexRange:  "0:0",
+				IndexRange:  "0",
 				Value:       nil,
 			}},
 		}
 		resp, err := svc.Write(context.Background(), nil, req, 4)
 		require.NoError(t, err)
-		assert.Equal(t, ua.StatusBadIndexRangeInvalid, resp.(*ua.WriteResponse).Results[0])
+		assert.Equal(t, ua.StatusBadTypeMismatch, resp.(*ua.WriteResponse).Results[0])
 	})
+}
+
+// "Bad_IndexRangeInvalid is only used for invalid syntax of the NumericRange"
+// (Part 4 §7.27): a value that cannot be read keeps its status, an Uncertain
+// one has its part, and a range that cannot be written is Bad_WriteNotSupported
+// (§5.11.4.2).
+func TestAttributeService_IndexRangeStatus(t *testing.T) {
+	srv := newTestServer()
+	ns, _ := addTestNamespace(srv)
+	svc := &AttributeService{srv: srv}
+	read := func(n *Node, attr ua.AttributeID, rng string) *ua.DataValue {
+		resp, err := svc.Read(context.Background(), nil, &ua.ReadRequest{RequestHeader: reqHeader(),
+			NodesToRead: []*ua.ReadValueID{{NodeID: n.ID(), AttributeID: attr, IndexRange: rng}}}, 1)
+		require.NoError(t, err)
+		return resp.(*ua.ReadResponse).Results[0]
+	}
+	write := func(n *Node, attr ua.AttributeID, rng string, v any) ua.StatusCode {
+		resp, err := svc.Write(context.Background(), nil, &ua.WriteRequest{RequestHeader: reqHeader(),
+			NodesToWrite: []*ua.WriteValue{{NodeID: n.ID(), AttributeID: attr, IndexRange: rng,
+				Value: &ua.DataValue{EncodingMask: ua.DataValueValue, Value: ua.MustVariant(v)}}}}, 1)
+		require.NoError(t, err)
+		return resp.(*ua.WriteResponse).Results[0]
+	}
+	valueWith := func(name string, st ua.StatusCode, v any) *Node {
+		dv := &ua.DataValue{EncodingMask: ua.DataValueStatusCode, Status: st}
+		if v != nil {
+			dv.EncodingMask |= ua.DataValueValue
+			dv.Value = ua.MustVariant(v)
+		}
+		return ns.AddNewVariableStringNode(name, func() *ua.DataValue { return dv })
+	}
+
+	text := ns.AddNewVariableStringNode("text", "abcdef")
+	require.Equal(t, "cd", read(text, ua.AttributeIDValue, "2:3").Value.Value())
+	require.Equal(t, ua.StatusBadIndexRangeNoData, read(text, ua.AttributeIDValue, "6").Status)
+	require.Equal(t, ua.StatusBadIndexRangeInvalid, read(text, ua.AttributeIDValue, "2: 3").Status)
+	require.Equal(t, ua.StatusOK, write(text, ua.AttributeIDValue, "2:3", "XY"))
+	require.Equal(t, "abXYef", read(text, ua.AttributeIDValue, "0:9").Value.Value())
+
+	bad := valueWith("bad", ua.StatusBadNotConnected, nil)
+	require.Equal(t, ua.StatusBadNotConnected, read(bad, ua.AttributeIDValue, "0").Status)
+	require.Equal(t, ua.StatusBadIndexRangeInvalid, read(bad, ua.AttributeIDValue, "x").Status)
+	bad = valueWith("bad value", ua.StatusBadNotConnected, []int32{1})
+	require.Equal(t, &ua.DataValue{EncodingMask: ua.DataValueStatusCode, Status: ua.StatusBadNotConnected}, read(bad, ua.AttributeIDValue, "0"))
+	uncertain := valueWith("uncertain", ua.StatusUncertainInitialValue, []int32{1, 2})
+	require.Equal(t, []int32{2}, read(uncertain, ua.AttributeIDValue, "1").Value.Value())
+	require.Equal(t, ua.StatusUncertainInitialValue, read(uncertain, ua.AttributeIDValue, "1").Status)
+	require.Equal(t, ua.StatusBadIndexRangeNoData, rangeOf(nil, "0").Status)
+
+	require.Equal(t, ua.StatusBadIndexRangeInvalid, write(text, ua.AttributeIDValue, "1:1", "x"))
+	require.Equal(t, ua.StatusBadTypeMismatch, write(text, ua.AttributeIDValue, "0", nil))
+	require.NoError(t, text.SetAttribute(ua.AttributeIDWriteMask, DataValueFromValue(uint32(ua.AttributeWriteMaskDisplayName))))
+	require.NoError(t, text.SetAttribute(ua.AttributeIDUserWriteMask, DataValueFromValue(uint32(ua.AttributeWriteMaskDisplayName))))
+	require.Equal(t, ua.StatusBadWriteNotSupported, write(text, ua.AttributeIDDisplayName, "0", &ua.LocalizedText{Text: "x"}))
+	null := ns.AddNewVariableStringNode("null", nil)
+	require.Equal(t, ua.StatusBadIndexRangeNoData, write(null, ua.AttributeIDValue, "0", int32(1)))
 }
 
 // TestAttributeService_Write_StampsTimestamps: a written value carries the

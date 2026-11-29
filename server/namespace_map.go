@@ -276,26 +276,22 @@ func (ns *MapNamespace) Attribute(n *ua.NodeID, a ua.AttributeID) *ua.DataValue 
 
 		// we are going to use the node id directly to look it up from our data map.
 	case ua.AttributeIDValue:
-		dv.Status = ua.StatusOK
-		dv.EncodingMask |= ua.DataValueValue
-		switch tv := data.(type) {
-		case string:
-			dv.Value = ua.MustVariant(tv)
-		case int:
+		if i, ok := data.(int); ok {
 			// we can't use an int because it is of unspecified length.  I'm going to use int64 so that we don't
 			// have to worry about cutting data off. probably.
-			dv.Value = ua.MustVariant(int64(tv))
-		case int32:
-			dv.Value = ua.MustVariant(tv)
-		case float32:
-			dv.Value = ua.MustVariant(tv)
-		case float64:
-			dv.Value = ua.MustVariant(tv)
-		case bool:
-			dv.Value = ua.MustVariant(tv)
-		default:
-			dv.Value = ua.MustVariant(tv)
+			data = int64(i)
 		}
+		v, err := ua.NewVariant(data)
+		if err != nil {
+			// A value no Variant holds is "a programming or configuration
+			// error" of the application (Bad_InternalError, Part 4 Table 179).
+			ns.srv.cfg.logger.Error("value of a MapNamespace has no OPC UA type", "key", key, "error", err)
+			dv.Status = ua.StatusBadInternalError
+			return dv
+		}
+		dv.Status = ua.StatusOK
+		dv.EncodingMask |= ua.DataValueValue
+		dv.Value = v
 		// nothing in this namespace has an ID Description
 	case ua.AttributeIDDescription:
 		dv.Status = ua.StatusOK

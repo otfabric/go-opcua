@@ -29,19 +29,13 @@ func ParseNumericRange(s string) (NumericRange, error) {
 }
 
 // ParseNumericRanges parses a NumericRange that may contain multiple
-// comma-separated dimensions ("i:j,k:l").
+// comma-separated dimensions ("i:j,k:l"). The first integer of a range "shall
+// always have a lower value than the second", and "no other characters,
+// including white-space characters, are permitted" (Part 4 §7.27).
 func ParseNumericRanges(s string) ([]NumericRange, error) {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return nil, StatusBadIndexRangeInvalid
-	}
 	parts := strings.Split(s, ",")
 	out := make([]NumericRange, 0, len(parts))
 	for _, p := range parts {
-		p = strings.TrimSpace(p)
-		if p == "" {
-			return nil, StatusBadIndexRangeInvalid
-		}
 		r, err := parseOneRange(p)
 		if err != nil {
 			return nil, err
@@ -52,29 +46,28 @@ func ParseNumericRanges(s string) ([]NumericRange, error) {
 }
 
 func parseOneRange(s string) (NumericRange, error) {
-	parts := strings.Split(s, ":")
-	switch len(parts) {
-	case 1:
-		i, err := strconv.Atoi(parts[0])
-		if err != nil || i < 0 {
-			return NumericRange{}, StatusBadIndexRangeInvalid
-		}
-		return NumericRange{Start: i, End: i}, nil
-	case 2:
-		// Allow "i:" as open-ended end → resolved against dimension length later
-		// by callers via End < 0 sentinel. For Phase 13 we require both ends.
-		if parts[0] == "" || parts[1] == "" {
-			return NumericRange{}, StatusBadIndexRangeInvalid
-		}
-		start, err1 := strconv.Atoi(parts[0])
-		end, err2 := strconv.Atoi(parts[1])
-		if err1 != nil || err2 != nil || start < 0 || end < 0 || start > end {
-			return NumericRange{}, StatusBadIndexRangeInvalid
-		}
-		return NumericRange{Start: start, End: end}, nil
-	default:
+	first, second, isRange := strings.Cut(s, ":")
+	start, ok := parseIndex(first)
+	if !ok {
 		return NumericRange{}, StatusBadIndexRangeInvalid
 	}
+	if !isRange {
+		return NumericRange{Start: start, End: start}, nil
+	}
+	end, ok := parseIndex(second)
+	if !ok || start >= end {
+		return NumericRange{}, StatusBadIndexRangeInvalid
+	}
+	return NumericRange{Start: start, End: end}, nil
+}
+
+// parseIndex parses an index, which is digits only.
+func parseIndex(s string) (int, bool) {
+	if strings.Trim(s, "0123456789") != "" {
+		return 0, false
+	}
+	i, err := strconv.Atoi(s)
+	return i, err == nil
 }
 
 // Len returns the number of elements in the range (inclusive).
@@ -82,63 +75,91 @@ func (r NumericRange) Len() int {
 	return r.End - r.Start + 1
 }
 
-// SliceVariantRead returns a new Variant containing the IndexRange subset of v.
-// Supports one-dimensional arrays, ByteString (byte substring), and rectangular
-// multi-dimensional arrays (nested Go slices or ArrayDimensions).
+// SliceVariantRead returns a new Variant containing the IndexRange subset of v:
+// the elements of an array or of a rectangular matrix (nested Go slices), the
+// bytes of a ByteString or the characters of a String. "Arrays of ByteString
+// and String values are treated as two dimensional arrays where the final
+// index specifies the substring range" (Part 4 §7.27); the whole values are
+// selected without it. "Bad_IndexRangeInvalid is only used for invalid syntax"
+// there, anything else that selects nothing is Bad_IndexRangeNoData.
 func SliceVariantRead(v *Variant, rangeStr string) (*Variant, StatusCode) {
-	if v == nil {
-		return nil, StatusBadIndexRangeInvalid
-	}
 	ranges, err := ParseNumericRanges(rangeStr)
 	if err != nil {
-		if sc, ok := err.(StatusCode); ok {
-			return nil, sc
-		}
 		return nil, StatusBadIndexRangeInvalid
 	}
-
-	// Scalar ByteString: treat as a byte array for IndexRange.
-	if !v.IsArray() {
-		if v.Type() == TypeIDByteString {
-			if len(ranges) != 1 {
-				return nil, StatusBadIndexRangeInvalid
-			}
-			bs, ok := v.Value().([]byte)
-			if !ok {
-				return nil, StatusBadIndexRangeInvalid
-			}
-			return sliceBytes(bs, ranges[0])
-		}
-		return nil, StatusBadIndexRangeInvalid
+	if v == nil || v.Value() == nil {
+		return nil, StatusBadIndexRangeNoData
 	}
 
 	dims := arrayDims(v)
+	ranges, substring := splitSubstring(v, dims, ranges)
 	if len(ranges) != len(dims) {
-		return nil, StatusBadIndexRangeInvalid
+		return nil, StatusBadIndexRangeNoData
 	}
-	if len(dims) == 1 {
-		return slice1D(v, ranges[0])
+	out, sc := v, StatusOK
+	switch len(dims) {
+	case 0:
+	case 1:
+		out, sc = slice1D(v, ranges[0])
+	default:
+		out, sc = sliceMatrix(v, dims, ranges)
 	}
-	return sliceMatrix(v, dims, ranges)
+	if sc != StatusOK || substring == nil {
+		return out, sc
+	}
+	text, found := substrings(reflect.ValueOf(out.Value()), *substring)
+	if !found {
+		return nil, StatusBadIndexRangeNoData
+	}
+	return MustVariant(text.Interface()), StatusOK
 }
 
-func sliceBytes(bs []byte, r NumericRange) (*Variant, StatusCode) {
-	n := len(bs)
-	if n == 0 || r.Start >= n {
-		return nil, StatusBadIndexRangeNoData
+// splitSubstring returns the ranges of the dimensions of v and the final one
+// of a String or a ByteString, nil if there is none (Part 4 §7.27).
+func splitSubstring(v *Variant, dims []int, ranges []NumericRange) ([]NumericRange, *NumericRange) {
+	if t := v.Type(); len(ranges) != len(dims)+1 || t != TypeIDString && t != TypeIDByteString {
+		return ranges, nil
 	}
-	end := r.End
-	if end >= n {
-		end = n - 1
+	return ranges[:len(dims)], &ranges[len(dims)]
+}
+
+// substrings returns the part r of the String or the ByteString v, or of each
+// one of the array v: "For any element in the array where the lower and upper
+// bound ... are out of bounds, the Server shall return a null or empty value",
+// and Bad_IndexRangeNoData if none has the lower bound (Part 4 §7.27, Table
+// 166), which the second result tells.
+func substrings(v reflect.Value, r NumericRange) (reflect.Value, bool) {
+	out := reflect.New(v.Type()).Elem()
+	switch {
+	case v.Kind() == reflect.String:
+		// A String is a "Unicode character string" (Part 3 §8.31).
+		text := []rune(v.String())
+		if r.Start >= len(text) {
+			return out, false
+		}
+		out.SetString(string(text[r.Start : min(r.End, len(text)-1)+1]))
+		return out, true
+	case isByteString(v):
+		if r.Start >= v.Len() {
+			return out, false
+		}
+		out.SetBytes(append([]byte(nil), v.Bytes()[r.Start:min(r.End, v.Len()-1)+1]...))
+		return out, true
 	}
-	if end < r.Start {
-		return nil, StatusBadIndexRangeNoData
+	out.Set(reflect.MakeSlice(v.Type(), v.Len(), v.Len()))
+	found := false
+	for i := range v.Len() {
+		part, ok := substrings(v.Index(i), r)
+		out.Index(i).Set(part)
+		found = found || ok
 	}
-	out, err := NewVariant(append([]byte(nil), bs[r.Start:end+1]...))
-	if err != nil {
-		return nil, StatusBadIndexRangeInvalid
-	}
-	return out, StatusOK
+	return out, found
+}
+
+// isByteString reports whether v is a ByteString and not an array: an array of
+// Byte is a ByteArray.
+func isByteString(v reflect.Value) bool {
+	return v.IsValid() && v.Type() == reflect.TypeFor[[]byte]()
 }
 
 func slice1D(v *Variant, r NumericRange) (*Variant, StatusCode) {
@@ -165,6 +186,7 @@ func slice1D(v *Variant, r NumericRange) (*Variant, StatusCode) {
 	return out, StatusOK
 }
 
+// arrayDims returns the length of each dimension of v, none of a scalar.
 func arrayDims(v *Variant) []int {
 	if d := v.ArrayDimensions(); len(d) > 0 {
 		out := make([]int, len(d))
@@ -173,26 +195,10 @@ func arrayDims(v *Variant) []int {
 		}
 		return out
 	}
-	rv := reflect.ValueOf(v.Value())
-	return nestedSliceDims(rv)
-}
-
-func nestedSliceDims(rv reflect.Value) []int {
-	if rv.Kind() != reflect.Slice {
+	if !v.IsArray() {
 		return nil
 	}
-	dims := []int{rv.Len()}
-	if rv.Len() == 0 {
-		return dims
-	}
-	inner := rv.Index(0)
-	if inner.Kind() == reflect.Interface {
-		inner = reflect.ValueOf(inner.Interface())
-	}
-	if inner.Kind() == reflect.Slice {
-		dims = append(dims, nestedSliceDims(inner)...)
-	}
-	return dims
+	return []int{reflect.ValueOf(v.Value()).Len()}
 }
 
 func flattenMatrix(v *Variant, dims []int) (reflect.Value, error) {
@@ -201,10 +207,7 @@ func flattenMatrix(v *Variant, dims []int) (reflect.Value, error) {
 	if rv.Kind() == reflect.Slice && (len(dims) == 1 || !isNestedSlice(rv)) {
 		return rv, nil
 	}
-	elemType, ok := leafElemType(rv)
-	if !ok {
-		return reflect.Value{}, StatusBadIndexRangeInvalid
-	}
+	elemType := leafElemType(rv)
 	total := 1
 	for _, d := range dims {
 		total *= d
@@ -215,7 +218,7 @@ func flattenMatrix(v *Variant, dims []int) (reflect.Value, error) {
 		if x.Kind() == reflect.Interface {
 			x = reflect.ValueOf(x.Interface())
 		}
-		if x.Kind() != reflect.Slice {
+		if x.Kind() != reflect.Slice || isByteString(x) {
 			flat = reflect.Append(flat, x)
 			return StatusOK
 		}
@@ -235,32 +238,19 @@ func flattenMatrix(v *Variant, dims []int) (reflect.Value, error) {
 	return flat, nil
 }
 
+// isNestedSlice reports whether the elements of the slice rv are slices, not
+// values.
 func isNestedSlice(rv reflect.Value) bool {
-	if rv.Kind() != reflect.Slice || rv.Len() == 0 {
-		return false
-	}
-	inner := rv.Index(0)
-	if inner.Kind() == reflect.Interface {
-		inner = reflect.ValueOf(inner.Interface())
-	}
-	return inner.Kind() == reflect.Slice
+	return rv.Kind() == reflect.Slice && rv.Len() > 0 && rv.Index(0).Kind() == reflect.Slice && !isByteString(rv.Index(0))
 }
 
-func leafElemType(rv reflect.Value) (reflect.Type, bool) {
-	for rv.Kind() == reflect.Slice {
-		if rv.Len() == 0 {
-			return rv.Type().Elem(), true
-		}
-		el := rv.Index(0)
-		if el.Kind() == reflect.Interface {
-			el = reflect.ValueOf(el.Interface())
-		}
-		if el.Kind() != reflect.Slice {
-			return el.Type(), true
-		}
-		rv = el
+// leafElemType returns the type of the values of rv, the slices of a matrix.
+func leafElemType(rv reflect.Value) reflect.Type {
+	t := rv.Type()
+	for t.Kind() == reflect.Slice && t != reflect.TypeFor[[]byte]() {
+		t = t.Elem()
 	}
-	return nil, false
+	return t
 }
 
 func sliceMatrix(v *Variant, dims []int, ranges []NumericRange) (*Variant, StatusCode) {
@@ -353,40 +343,54 @@ func nestFlat(flat reflect.Value, dims []int) interface{} {
 }
 
 // MergeVariantWrite merges newVal into current at the given IndexRange and
-// returns the updated full array as a Variant.
+// returns the updated full array, ByteString or String as a Variant. The parts
+// of the Strings and ByteStrings of an array are Bad_WriteNotSupported.
 func MergeVariantWrite(current *Variant, rangeStr string, newVal *Variant) (*Variant, StatusCode) {
-	if current == nil {
+	ranges, err := ParseNumericRanges(rangeStr)
+	if err != nil {
 		return nil, StatusBadIndexRangeInvalid
+	}
+	if current == nil || current.Value() == nil {
+		return nil, StatusBadIndexRangeNoData
 	}
 	if newVal == nil || newVal.Value() == nil {
 		return nil, StatusBadTypeMismatch
 	}
-	ranges, err := ParseNumericRanges(rangeStr)
-	if err != nil {
-		if sc, ok := err.(StatusCode); ok {
-			return nil, sc
-		}
-		return nil, StatusBadIndexRangeInvalid
-	}
-
-	if !current.IsArray() {
-		if current.Type() == TypeIDByteString {
-			if len(ranges) != 1 {
-				return nil, StatusBadIndexRangeInvalid
-			}
-			return mergeBytes(current, ranges[0], newVal)
-		}
-		return nil, StatusBadIndexRangeInvalid
-	}
 
 	dims := arrayDims(current)
-	if len(ranges) != len(dims) {
-		return nil, StatusBadIndexRangeInvalid
-	}
-	if len(dims) == 1 {
+	ranges, substring := splitSubstring(current, dims, ranges)
+	switch {
+	case len(ranges) != len(dims):
+		return nil, StatusBadIndexRangeNoData
+	case substring != nil && len(dims) > 0:
+		// "A Server shall return a Bad_WriteNotSupported error if ...
+		// writing of indexRange is not possible" (Part 4 §5.11.4.2).
+		return nil, StatusBadWriteNotSupported
+	case substring != nil && current.Type() == TypeIDString:
+		return mergeString(current, *substring, newVal)
+	case substring != nil:
+		return mergeBytes(current, *substring, newVal)
+	case len(dims) == 1:
 		return merge1D(current, ranges[0], newVal)
 	}
 	return mergeMatrix(current, dims, ranges, newVal)
+}
+
+func mergeString(current *Variant, r NumericRange, newVal *Variant) (*Variant, StatusCode) {
+	text, _ := current.Value().(string)
+	patch, ok := newVal.Value().(string)
+	if !ok {
+		return nil, StatusBadTypeMismatch
+	}
+	merged, part := []rune(text), []rune(patch)
+	if r.End >= len(merged) {
+		return nil, StatusBadIndexRangeNoData
+	}
+	if len(part) != r.Len() {
+		return nil, StatusBadIndexRangeDataMismatch
+	}
+	copy(merged[r.Start:], part)
+	return MustVariant(string(merged)), StatusOK
 }
 
 func mergeBytes(current *Variant, r NumericRange, newVal *Variant) (*Variant, StatusCode) {
@@ -536,7 +540,7 @@ func flattenPatch(newVal *Variant, selDims []int, elemType reflect.Type) (reflec
 		if x.Kind() == reflect.Interface {
 			x = reflect.ValueOf(x.Interface())
 		}
-		if x.Kind() != reflect.Slice {
+		if x.Kind() != reflect.Slice || isByteString(x) {
 			if !x.Type().AssignableTo(elemType) {
 				return StatusBadTypeMismatch
 			}
