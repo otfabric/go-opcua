@@ -1,0 +1,190 @@
+// SPDX-License-Identifier: MIT
+
+package pubsub
+
+import (
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/otfabric/go-opcua/pubsub/message"
+	"github.com/otfabric/go-opcua/pubsub/security"
+	"github.com/otfabric/go-opcua/pubsub/uadp"
+	"github.com/otfabric/go-opcua/ua"
+)
+
+// sequenceGroup is a writer group "wg" with one writer "w" whose messages carry
+// the sequence numbers of the DataSetMessages and of the NetworkMessages.
+func sequenceGroup() *ua.WriterGroupDataType {
+	wg := WriterGroup("wg", 7, 10*time.Millisecond, DataSetWriter("w", 3, "pds"))
+	wg.MessageSettings = ua.NewExtensionObject(&ua.UADPWriterGroupMessageDataType{
+		NetworkMessageContentMask: DefaultUADPNetworkMessageContentMask | ua.UADPNetworkMessageContentMaskGroupHeader |
+			ua.UADPNetworkMessageContentMaskWriterGroupID | ua.UADPNetworkMessageContentMaskSequenceNumber,
+	})
+	return wg
+}
+
+// TestSequenceContinues: a writer, its group, its connection or its data set
+// that is changed at run time (removed and added again) goes on with the
+// sequence numbers of its DataSetMessages and NetworkMessages ("monotonically
+// increasing sequence number", Part 14 §7.2.3) and, under the same token, with
+// those of its MessageNonces (§7.2.4.4.3.2 Table 156). A subscriber without
+// MessageReceiveTimeout would ignore the messages of one that starts over,
+// for good.
+func TestSequenceContinues(t *testing.T) {
+	t.Parallel()
+	changed := func(w *ua.DataSetWriterDataType) *ua.DataSetWriterDataType {
+		w.DataSetFieldContentMask = ua.DataSetFieldContentMaskStatusCode // another layout
+		return w
+	}
+	for what, change := range map[string]func(t *testing.T, p *PubSub, conn ComponentID){
+		"writer": func(t *testing.T, p *PubSub, conn ComponentID) {
+			g := mustID(t, p, KindWriterGroup, conn, "wg")
+			require.NoError(t, p.RemoveDataSetWriter(mustID(t, p, KindDataSetWriter, g, "w")))
+			_, err := p.AddDataSetWriter(g, changed(DataSetWriter("w", 3, "pds")))
+			require.NoError(t, err)
+		},
+		"group": func(t *testing.T, p *PubSub, conn ComponentID) {
+			g := mustID(t, p, KindWriterGroup, conn, "wg")
+			cfg, err := p.WriterGroupConfig(g)
+			require.NoError(t, err)
+			changed(cfg.DataSetWriters[0])
+			require.NoError(t, p.RemoveWriterGroup(g))
+			_, err = p.AddWriterGroup(conn, cfg)
+			require.NoError(t, err)
+		},
+		"connection": func(t *testing.T, p *PubSub, conn ComponentID) {
+			cfg, err := p.ConnectionConfig(conn)
+			require.NoError(t, err)
+			changed(cfg.WriterGroups[0].DataSetWriters[0])
+			require.NoError(t, p.RemoveConnection(conn))
+			cfg.Name = "another"
+			_, err = p.AddConnection(cfg)
+			require.NoError(t, err)
+		},
+		"data set": func(t *testing.T, p *PubSub, conn ComponentID) {
+			require.NoError(t, p.RemovePublishedDataSet(mustID(t, p, KindPublishedDataSet, Root, "pds")))
+			_, err := p.AddPublishedDataSet(PublishedDataItems("pds", Var("a", nodeA, ua.TypeIDInt32), Var("b", nodeB, ua.TypeIDString)))
+			require.NoError(t, err)
+			_, err = p.AddDataSetWriter(mustID(t, p, KindWriterGroup, conn, "wg"), changed(DataSetWriter("w", 3, "pds")))
+			require.NoError(t, err)
+		},
+	} {
+		for _, mode := range []ua.MessageSecurityMode{ua.MessageSecurityModeNone, ua.MessageSecurityModeSign} {
+			t.Run(fmt.Sprintf("%s, %v", what, mode), func(t *testing.T) {
+				t.Parallel()
+				url, ring := memURL(t), testRing(t)
+				ds, pds := e2eData(t)
+				wg := sequenceGroup()
+				if mode != ua.MessageSecurityModeNone {
+					Secure(wg, mode, "sg")
+				}
+				p := newRuntime(t, NewConfiguration([]*ua.PublishedDataSetDataType{pds},
+					AttachWriterGroups(memConnection("pub", url, uint16(5)), wg)), WithDataSource(ds), WithKeySource("sg", ring))
+				rec := &recorder{}
+				rg := ReaderGroup("rg", DataSetReader("r", uint16(5), 7, 3, nil))
+				if mode != ua.MessageSecurityModeNone {
+					Secure(rg, mode, "sg")
+				}
+				s := newRuntime(t, NewConfiguration(nil, AttachReaderGroups(memConnection("sub", url, nil), rg)),
+					WithDataSetHandler(rec.handler), WithKeySource("sg", ring), WithNonceSequencePerToken(true))
+				require.Eventually(t, func() bool { return len(rec.dataSets()) > 5 }, 5*time.Second, time.Millisecond)
+
+				before := sentSequences(t, url, ring)
+				change(t, p, mustID(t, p, KindConnection, Root, "pub"))
+				n := len(rec.dataSets())
+				require.Eventually(t, func() bool { return len(rec.dataSets()) > n+10 }, 5*time.Second, time.Millisecond)
+				last := before[len(before)-1]
+				for _, x := range sentSequences(t, url, ring)[len(before):] {
+					require.Greater(t, x.dataSet, last.dataSet)
+					require.Greater(t, x.network, last.network)
+					require.True(t, mode == ua.MessageSecurityModeNone || x.nonce > last.nonce, "%d > %d", x.nonce, last.nonce)
+				}
+				st, err := s.Status(Root)
+				require.NoError(t, err)
+				require.Zero(t, st.Counters.NonceSequenceDiscards)
+				require.Zero(t, st.Counters.SequenceDiscards)
+			})
+		}
+	}
+}
+
+// sequence are the sequence numbers of a message with one DataSetMessage.
+type sequence struct {
+	dataSet uint32
+	network uint16
+	nonce   uint32
+}
+
+// sentSequences decodes the data messages sent to a URL.
+func sentSequences(t *testing.T, url string, ring *security.KeyRing) []sequence {
+	t.Helper()
+	var out []sequence
+	for _, m := range bus.sentTo(url) {
+		nm, err := uadp.Decode(m.Payload, &uadp.DecodeOptions{Security: func(h *message.NetworkMessage) (ua.MessageSecurityMode, security.KeySource, error) {
+			return ua.MessageSecurityModeNone, ring, nil
+		}})
+		require.NoError(t, err)
+		if nm.Discovery != nil || len(nm.Messages) == 0 || nm.Messages[0].Type == message.DataSetMessageKeepAlive {
+			continue
+		}
+		x := sequence{dataSet: nm.Messages[0].SequenceNumber, network: nm.GroupHeader.SequenceNumber}
+		x.nonce, _ = nonceSequence(nm.Security, ring)
+		out = append(out, x)
+	}
+	return out
+}
+
+// TestSequenceRecords: the records are bounded, those removed first go first,
+// and a record is used once.
+func TestSequenceRecords(t *testing.T) {
+	t.Parallel()
+	var s sequenceRecords
+	key := func(i int) sequenceKey { return sequenceKey{url: "opc.mem://x", id: uint16(i), writer: true} }
+	require.Zero(t, s.take(key(1)).seq)
+	for i := range maxSequenceRecords {
+		s.keep(key(i), sequenceRecord{seq: uint32(i + 1)})
+	}
+	s.keep(key(0), sequenceRecord{seq: 100}) // again: no longer the oldest
+	s.keep(key(maxSequenceRecords), sequenceRecord{seq: 200})
+	require.Len(t, s.records, maxSequenceRecords)
+	require.Zero(t, s.take(key(1)).seq, "the oldest")
+	require.Equal(t, uint32(100), s.take(key(0)).seq)
+	require.Zero(t, s.take(key(0)).seq, "taken")
+	require.Equal(t, uint32(200), s.take(key(maxSequenceRecords)).seq)
+	require.Equal(t, uint32(3), s.take(key(2)).seq)
+}
+
+// TestSequenceOfOthers: a writer of another PublisherId, DataSetWriterId or
+// address and a group of another SecurityGroup start a sequence of their own.
+func TestSequenceOfOthers(t *testing.T) {
+	t.Parallel()
+	c := &connection{url: "opc.mem://a", pubID: message.PublisherID{Type: message.PublisherIDUInt16, Num: 1}}
+	g := &writerGroup{conn: c, cfg: &ua.WriterGroupDataType{WriterGroupID: 7, SecurityGroupID: "sg"}}
+	w := &dataSetWriter{group: g, cfg: &ua.DataSetWriterDataType{DataSetWriterID: 7}, seq: 9}
+	var s sequenceRecords
+	s.keepWriter(w)
+	g.seqs = s.takeGroup(g)
+	g.seqs.nm.Store(0xffff)
+	require.Equal(t, uint16(0), g.seqs.next(), "the number wraps")
+	s.keepGroup(g)
+	s.keepWriter(&dataSetWriter{group: g, cfg: &ua.DataSetWriterDataType{DataSetWriterID: 8}})
+	require.Len(t, s.records, 2, "a writer that sent nothing has no record")
+
+	other := *g
+	other.cfg = &ua.WriterGroupDataType{WriterGroupID: 7, SecurityGroupID: "other"}
+	require.NotSame(t, g.seqs, s.takeGroup(&other))
+	for _, conn := range []*connection{
+		{url: "opc.mem://b", pubID: c.pubID},
+		{url: c.url, pubID: message.PublisherID{Type: message.PublisherIDUInt32, Num: 1}},
+	} {
+		og := &writerGroup{conn: conn, cfg: g.cfg}
+		require.NotSame(t, g.seqs, s.takeGroup(og))
+		require.Zero(t, s.take((&dataSetWriter{group: og, cfg: w.cfg}).sequenceKey()).seq)
+	}
+	require.Same(t, g.seqs, s.takeGroup(g))
+	// The writer of another group of the connection goes on.
+	require.Equal(t, uint32(9), s.take((&dataSetWriter{group: &other, cfg: w.cfg}).sequenceKey()).seq)
+}

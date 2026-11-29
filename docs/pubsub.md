@@ -118,6 +118,15 @@ one. A publisher that restarted, counting from 1 again, is then taken again
 (`SequenceResyncs`); before, its messages are older and ignored. Without a
 MessageReceiveTimeout the sequence numbers are kept.
 
+A writer that is removed and added again while the runtime exists, which is what
+a change of a DataSetWriter, WriterGroup, PubSubConnection or PublishedDataSet
+through the PubSubConfiguration file or the Methods is, goes on with its sequence
+number; so do the NetworkMessages of its group and, under the same token, their
+MessageNonces. A writer is the same by the Address and PublisherId of its
+connection and its DataSetWriterId, a group by these, its WriterGroupId and
+SecurityGroupId. The numbers of the last 4096 removed components are kept, in
+memory.
+
 `Start` opens the transports in the background. `Ready` waits until every
 running connection has opened its transport and made its first
 subscriptions (readers, discovery listener, Action requests and responses):

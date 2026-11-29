@@ -51,7 +51,7 @@ func TestNonceCounterResetsOnTokenChange(t *testing.T) {
 	var clock atomic.Int64
 	clock.Store(time.Unix(1000, 0).UnixNano())
 	ring := rotatingRing(t, &clock, time.Minute)
-	g := &writerGroup{}
+	g := &writerGroup{seqs: &groupSequences{}}
 	opts := &uadp.EncodeOptions{SecurityMode: ua.MessageSecurityModeSign, Keys: ring, NextNonceSequenceForToken: g.nextNonce}
 	nm := msg(message.DataSetMessageKeyFrame, 1, 1)
 	nonceOf := func() (uint32, uint32) {

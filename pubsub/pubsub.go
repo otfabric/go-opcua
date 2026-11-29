@@ -48,6 +48,7 @@ type PubSub struct {
 	conns   []*connection
 	pdss    []*publishedDataSet
 	comps   map[ComponentID]component
+	seqs    sequenceRecords
 	// reqSeq numbers the RequestIds of CallAction (guarded by mu);
 	// actNonces the secured action requests, which actMu sends in the
 	// order of their nonces.
