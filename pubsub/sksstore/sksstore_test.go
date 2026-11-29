@@ -235,14 +235,117 @@ func TestOpenErrors(t *testing.T) {
 	require.ErrorIs(t, err, fxstore.ErrForeignOwner)
 }
 
+// nsA and nsB are NamespaceArrays with the same namespaces in another order.
+var (
+	nsA = []string{"http://opcfoundation.org/UA/", "urn:me", "urn:plant", "urn:line"}
+	nsB = []string{"http://opcfoundation.org/UA/", "urn:me", "urn:line", "urn:new", "urn:plant"}
+)
+
+// properties have indexes of urn:plant, plant, and urn:line.
+func properties(plant, line uint16) []*ua.KeyValuePair {
+	return []*ua.KeyValuePair{
+		{Key: &ua.QualifiedName{NamespaceIndex: plant, Name: "a"}, Value: ua.MustVariant(ua.NewStringNodeID(line, "x"))},
+		{Key: &ua.QualifiedName{Name: "b"}, Value: ua.MustVariant("text")},
+		{Key: &ua.QualifiedName{Name: "null"}, Value: ua.MustVariant(nil)},
+	}
+}
+
+func permissions(plant uint16) []*ua.RolePermissionType {
+	return []*ua.RolePermissionType{
+		{RoleID: ua.NewNumericNodeID(0, 15704), Permissions: ua.PermissionTypeCall},
+		{RoleID: ua.NewStringNodeID(plant, "operators"), Permissions: ua.PermissionTypeBrowse},
+	}
+}
+
+// namedGroups are groups with the RolePermissions and GroupProperties of nsA.
+func namedGroups(ids ...string) []security.StoredGroup {
+	gs := groups(ids...)
+	for i := range gs {
+		gs[i].Config.RolePermissions, gs[i].Config.GroupProperties = permissions(2), properties(2, 3)
+	}
+	return gs
+}
+
+func namedTarget() security.StoredTarget {
+	t := target("urn:t", "a")
+	t.Properties = properties(2, 3)
+	return t
+}
+
+// TestNamespaces: RolePermissions and properties have the namespace URIs they
+// were stored with. One in a namespace that is not there is not stored, and
+// fails a load: the RoleId of another role would open the keys to it.
+func TestNamespaces(t *testing.T) {
+	b := &fxstore.MemoryStore{}
+	ns := nsA
+	open := func() (*Store, error) {
+		return Open(ctx, b, Options{Owner: owner, Namespaces: func() []string { return ns }})
+	}
+	s, err := open()
+	require.NoError(t, err)
+	require.NoError(t, s.StoreSecurityGroups(ctx, namedGroups("a")))
+	require.NoError(t, s.StorePushTargets(ctx, []security.StoredTarget{namedTarget()}, nil))
+	want := content{groups: namedGroups("a"), targets: []security.StoredTarget{namedTarget()}}
+	require.Equal(t, want, load(t, s))
+	for name, change := range map[string]func(*security.SecurityGroupConfig){
+		"role":  func(c *security.SecurityGroupConfig) { c.RolePermissions = permissions(4) },
+		"key":   func(c *security.SecurityGroupConfig) { c.GroupProperties = properties(4, 3) },
+		"value": func(c *security.SecurityGroupConfig) { c.GroupProperties = properties(2, 4) },
+	} {
+		gs := groups("a")
+		change(&gs[0].Config)
+		err := s.StoreSecurityGroups(ctx, gs)
+		require.ErrorIs(t, err, ErrNamespace, name)
+		require.Equal(t, fxstore.NotCommitted, fxstore.OutcomeOf(err))
+	}
+	bad := namedTarget()
+	bad.Properties = properties(4, 3)
+	require.ErrorIs(t, s.StorePushTargets(ctx, []security.StoredTarget{bad}, nil), ErrNamespace)
+	require.Equal(t, want, load(t, s))
+	require.NoError(t, s.Close())
+
+	ns = nsB
+	s, err = open()
+	require.NoError(t, err)
+	got := load(t, s)
+	require.Equal(t, permissions(4), got.groups[0].Config.RolePermissions)
+	require.Equal(t, properties(4, 2), got.groups[0].Config.GroupProperties)
+	require.Equal(t, properties(4, 2), got.targets[0].Properties)
+	require.NoError(t, s.Close())
+
+	ns = nsB[:3] // without urn:plant
+	_, err = open()
+	require.ErrorIs(t, err, ErrNamespace)
+	_, err = Open(ctx, b, Options{Owner: owner})
+	require.ErrorIs(t, err, ErrNamespace)
+
+	// The push targets alone.
+	b = &fxstore.MemoryStore{}
+	ns = nsA
+	s, err = open()
+	require.NoError(t, err)
+	require.NoError(t, s.StorePushTargets(ctx, []security.StoredTarget{namedTarget()}, nil))
+	ns = nsB[:3]
+	_, err = open()
+	require.ErrorIs(t, err, ErrNamespace)
+
+	// Without Namespaces, those of namespace 0.
+	s = openMem(t, &fxstore.MemoryStore{})
+	gs := groups("a")
+	gs[0].Config.RolePermissions, gs[0].Config.GroupProperties = permissions(0)[:1], properties(0, 0)
+	require.NoError(t, s.StoreSecurityGroups(ctx, gs))
+	require.Equal(t, gs, load(t, s).groups)
+	require.ErrorIs(t, s.StoreSecurityGroups(ctx, namedGroups("a")), ErrNamespace)
+}
+
 // FuzzRecords decodes a record of each kind as Open does with the bytes of
 // a file: nothing panics, and what decodes encodes to records that decode
 // to the same.
 func FuzzRecords(f *testing.F) {
 	for _, seed := range []func() (map[string][]byte, error){
-		func() (map[string][]byte, error) { return groupRecords(groups("a")) },
+		func() (map[string][]byte, error) { return groupRecords(namedGroups("a"), nsA) },
 		func() (map[string][]byte, error) {
-			return targetRecords([]security.StoredTarget{target("urn:t", "a")}, folders)
+			return targetRecords([]security.StoredTarget{namedTarget()}, folders, nsA)
 		},
 	} {
 		recs, err := seed()
@@ -263,18 +366,18 @@ func FuzzRecords(f *testing.F) {
 			case k == targetPrefix && get(k, b, &tb) == nil:
 				k = key(k, tb.ApplicationURI)
 			}
-			s, err := decodeState(map[string][]byte{k: b})
+			s, err := decodeState(map[string][]byte{k: b}, nsA)
 			if err != nil {
 				continue
 			}
-			again, err := groupRecords(s.groups)
+			again, err := groupRecords(s.groups, nsA)
 			require.NoError(t, err)
-			more, err := targetRecords(s.targets, s.folders)
+			more, err := targetRecords(s.targets, s.folders, nsA)
 			require.NoError(t, err)
 			for k, v := range more {
 				again[k] = v
 			}
-			s2, err := decodeState(again)
+			s2, err := decodeState(again, nsA)
 			require.NoError(t, err)
 			require.Equal(t, len(s.groups), len(s2.groups))
 			require.Equal(t, len(s.targets), len(s2.targets))

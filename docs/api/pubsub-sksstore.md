@@ -21,7 +21,7 @@ The records, by key in the namespace:
 	            encoding (Part 6 §5.2), the fields of groupBody, targetBody
 	            and foldersBody.
 
-\<h> is the first 16 bytes of the SHA-256 of the SecurityGroupId or the ApplicationUri, in hexadecimal. The records hold no secrets: the UserTokenPolicy of a push target has no identity. Who may change them may add a push target, which gets the keys: a FileStore creates its directory 0700 and its files 0600, and refuses a directory the group or others may write. An application that needs encryption or integrity protection at rest wraps the fxstore.Store it passes to Open.
+\<h> is the first 16 bytes of the SHA-256 of the SecurityGroupId or the ApplicationUri, in hexadecimal. The records hold no keys, and the UserTokenPolicy of a push target has no identity; a property is as secret as the value it was given. Who may change them may add a push target, which gets the keys: a FileStore creates its directory 0700 and its files 0600, and refuses a directory the group or others may write. An application that needs encryption or integrity protection at rest wraps the fxstore.Store it passes to Open.
 
 ## Constants
 
@@ -45,6 +45,12 @@ var ErrClosed = errors.New("sksstore: closed")
 
 ErrClosed is returned by a closed Store.
 
+```go
+var ErrNamespace = nsindex.ErrNamespace
+```
+
+ErrNamespace reports a RoleId, the key of a property or a NodeId in one in a namespace that Options.Namespaces does not have.
+
 ## Types
 
 ### type Options
@@ -57,6 +63,12 @@ type Options struct {
 	// Limits bound the records (zero: the defaults of fxstore, 4 MiB per
 	// record).
 	Limits fxstore.Limits
+	// Namespaces returns the NamespaceArray of the SKS, whose indexes the
+	// RolePermissions, GroupProperties and PushTargetProperties have: it is
+	// called at every write and load, the first one in Open. They are mapped
+	// by URI at a load; one in a namespace that is not there fails it
+	// (ErrNamespace). Nil, only those of namespace 0 are stored.
+	Namespaces func() []string
 }
 ```
 

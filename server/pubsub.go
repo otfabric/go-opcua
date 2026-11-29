@@ -132,6 +132,9 @@ func (s *Server) PubSub() *pubsub.PubSub {
 			pubsub.WithActionMethodCaller(s.callActionMethod),
 			pubsub.WithNamespaceArray(s.namespaceURIs),
 		}
+		if k := s.cfg.keyCredentials; k != nil {
+			opts = append(opts, pubsub.WithKeyCredentials(s.KeyCredentials))
+		}
 		s.ps.rt, s.ps.err = pubsub.New(s.cfg.pubsub.cfg, append(opts, s.cfg.pubsub.opts...)...)
 	})
 	return s.ps.rt

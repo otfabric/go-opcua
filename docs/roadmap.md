@@ -431,9 +431,9 @@ of the SKS itself is done (OPC 10000-14 §8.6, §8.7): `security.KeyPusher`,
 and the check of the target that the caller is the SKS of its
 SecurityKeyServices (§9.1.3.3). CloseAndUpdate changes the SecurityGroups,
 PubSubKeyPushTargets, DefaultSecurityKeyServices and ConfigurationProperties
-(§6.2.12, §8.6.2, §9.1.3.7.6) and updates the ConfigurationVersion. Not done:
-the RolePermissions and properties of both in the file; the Force key
-reset bit of a Publisher (§7.2.4.4.2; a Subscriber fetches keys for it); no
+(§6.2.12, §8.6.2, §9.1.3.7.6) and updates the ConfigurationVersion, with the
+RolePermissions and properties of both (§6.2.12.2, §6.2.12.3, §8.3.2). Not
+done: the Force key reset bit of a Publisher (§7.2.4.4.2; a Subscriber fetches keys for it); no
 ledger row. SupportedSecurityPolicyUris
 (§8.5.1), the limits and defaults of AddSecurityGroup (§8.5.2), and
 SecurityGroups and push targets that survive a restart, without their keys
@@ -492,8 +492,12 @@ same way: MessageSettings, SubscribedDataSet, DataSetSource, the Addresses and
 the DiscoveryAddress
 ([pubsub.md](pubsub.md#other-extensionobjects)), and what fxcm compares for
 adoption. ResourceUri and AuthenticationProfileUri of a broker are checked
-([pubsub.md](pubsub.md#credentials-of-a-broker)). Not done: credentials of a
-single queue, and a lookup in the KeyCredentialConfigurations of a server.
+([pubsub.md](pubsub.md#credentials-of-a-broker)) and select a KeyCredential of
+the server (`server.WithKeyCredentials`, OPC 10000-14 §6.4.2.2, OPC 10000-12
+§8.6.5), also that of an SKS with a user name (§6.2.5.4,
+`sks.EndpointDialer.KeyCredentials`), and those of single queues (§6.4.2.3 to
+§6.4.2.6). Not done: the push model of KeyCredentials (OPC 10000-12 §8.6), and
+credentials of the queues of Actions.
 
 Follow-up: investigate starting a server with only the affected PubSub
 components in the Error state. Part 14 §5.4.6.4 prohibits the communication

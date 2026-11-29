@@ -528,6 +528,13 @@ cfg, err := r.ReadConfiguration(ctx)
 - `server.WithPubSubAuthorizer` gets the method names (Open, Read, Write,
   CloseAndUpdate, ReserveIds, ...).
 
+SecurityKeyServices of the file need an ApplicationUri, the ApplicationType
+SERVER or CLIENT and the SecurityMode SignAndEncrypt (§6.2.5.4 Table 40):
+else an added or modified group or DataSetReader is Bad_ConfigurationError,
+and so is CloseAndUpdate for the DefaultSecurityKeyServices. Those the
+configuration has already are not refused, and
+`Server.UpdatePubSubConfiguration` does not check them.
+
 The DefaultSecurityKeyServices of the file replace those of the server unless
 they are null or empty; the ConfigurationProperties are merged by key, a null
 value deletes one (§9.1.3.7.6). Both are in the file, the Properties of
@@ -535,7 +542,9 @@ PublishSubscribe and the store of `server.WithPubSubStore`. They are applied
 unless RequireCompleteUpdate is TRUE and a reference failed; a
 ConfigurationProperty with the name of a credential is not in the file and its
 value is null in the address space (a file that was read and is written back
-keeps it). The DefaultSecurityKeyServices are the SecurityKeyServices of the
+keeps it). `server.WithPubSubDefaultSecurityKeyServices` and
+`server.WithPubSubConfigurationProperties` set the initial ones, those of an
+empty store. The DefaultSecurityKeyServices are the SecurityKeyServices of the
 groups and DataSetReaders that have none (§6.2.12.4), for the caller check of
 SetSecurityKeys (§9.1.3.3) and, with
 `sks.PullerOptions.DefaultSecurityKeyServices`
@@ -569,8 +578,21 @@ res, err := r.UpdateConfiguration(ctx, &ua.PubSubConfiguration2DataType{
   Folders that do not exist are made, at most 32 deep, and stay. A push
   target that lists a SecurityGroup the SKS has not (after the operations on
   SecurityGroups, which come first) is Bad_ConfigurationError.
-  RolePermissions, GroupProperties and PushTargetProperties are
-  Bad_NotSupported.
+  RolePermissions without a RoleId and properties without a key are
+  Bad_InvalidArgument.
+- **RolePermissions** of a SecurityGroup control "the access to the security
+  keys for the SecurityGroup through the Method GetSecurityKeys" (§8.4.1): a
+  caller without a role that has the Call Permission in them gets
+  Bad_UserAccessDenied (§8.3.2), also one the Authorizer of the KeyService
+  allows. They allow nothing the Authorizer does not; a SecurityGroup without
+  any is the Authorizer's alone. They do not restrict the other Methods, the
+  push targets and the `KeySource` of the process, they are not the
+  RolePermissions Attribute of the SecurityGroup Object, and a caller that
+  lost the access keeps the keys it has fetched, until InvalidateKeys.
+- **GroupProperties and PushTargetProperties** are kept and have no meaning to
+  the SKS. One with the name of a credential is not in the file; it stays when
+  the element is modified without the key, and a null value deletes it (library
+  interpretation, after §9.1.3.7.6 on the ConfigurationProperties).
 - **ElementModify.** Another SecurityPolicyUri or KeyLifetime invalidates all
   keys of the SecurityGroup (§6.2.12.2), as InvalidateKeys does, and the new
   ones are pushed (§8.4.2); a modification of neither keeps them. A push
@@ -691,7 +713,15 @@ usual `Dial`: GetEndpoints on the DiscoveryUrls of the element (its
 EndpointUrl without them), the SignAndEncrypt endpoint of its
 SecurityPolicyUri (`opcua.SelectEndpoint`), its ApplicationUri checked
 against the endpoint's (`Bad_ServerUriInvalid`); an element that is not a
-pull SKS is `sks.ErrEndpoint`. `fxserver.ConnectionOptions.SecurityKeys`
+pull SKS is `sks.ErrEndpoint`. With `EndpointDialer.KeyCredentials`
+(`Server.KeyCredentials`) an element that has USERNAME in its
+UserIdentityTokens is called with the user name and password of the
+KeyCredential whose ResourceUri is the ApplicationUri of the SKS and whose
+ProfileUri is `pubsub.ProfileUserNamePassword` (Table 40). It is sent over
+SignAndEncrypt only and to an endpoint of its EndpointUrls only, whatever the
+Options of the dialer; without one Dial uses the identity of the Options if
+`AuthType` is one of the UserIdentityTokens and else fails with
+`sks.ErrKeyCredential`. `fxserver.ConnectionOptions.SecurityKeys`
 starts one for an AutomationComponent (docs/uafx.md).
 
 A go-opcua server becomes a Security Key Service with
@@ -952,6 +982,12 @@ pusher, err := security.NewKeyPusher(ks, security.KeyPusherConfig{Dial: dialer.D
   SecurityGroup is in, the times of the last push and error of a push target,
   and the UserTokenPolicy fields that are not used (the store has no
   identity; `PushDialer` has those).
+- The RolePermissions, GroupProperties and PushTargetProperties are stored with
+  the URIs of their namespaces, if `Options.Namespaces` returns the
+  NamespaceArray of the server: one in a namespace it does not have is not
+  stored, and fails the next start (`sksstore.ErrNamespace`), so that a RoleId
+  never names another role. Without the function only those of namespace 0 are
+  stored.
 - A SecurityGroup removed while the push targets could not be written is
   removed from them at the next start.
 
@@ -1028,19 +1064,60 @@ does not know is refused is library policy for all of them.
 ### Credentials of a broker
 
 The ResourceUri and AuthenticationProfileUri of broker TransportSettings name
-the credentials (Part 14 §6.4.2.2 to §6.4.2.6). The runtime has no
-KeyCredentialConfiguration to look them up in; the `WithTransportConfig` hook,
-which has the configuration of the connection, sets them in the
-`transport.Config`.
+the credentials (Part 14 §6.4.2.2 to §6.4.2.6): "to look up a configured key
+from the corresponding KeyCredentialConfigurationType instance". On a server
+those are the KeyCredentials of `server.WithKeyCredentials`:
 
+```go
+server.WithKeyCredentials(server.KeyCredential{Name: "plant broker", KeyCredential: pubsub.KeyCredential{
+	ResourceURI:  "mqtts://line1@broker.example.com:8883", // the ResourceUri of the connection
+	ProfileURI:   pubsub.ProfileMQTTUserName,               // or pubsub.ProfileAMQPSASLPlain
+	EndpointURLs: []string{"mqtts://broker.example.com:8883"},
+	CredentialID: "line1",
+	Secret:       password,
+}})
+```
+
+Without a server `pubsub.WithKeyCredentials` is the lookup. The
+`WithTransportConfig` hook, which has the configuration of the connection and
+comes first, sets any credentials in the `transport.Config`.
+
+- The KeyCredential of a connection has its ResourceUri, its
+  AuthenticationProfileUri as the ProfileUri (empty: "the transport will choose
+  one", §6.4.2.2.2), a ProfileUri of the transport, and an EndpointUrl with the
+  scheme, host and port of the broker. Who may configure a connection can thus
+  not send the secret to another broker, nor without TLS to one whose
+  EndpointUrls have TLS.
+- Each has an Object in the KeyCredentialConfiguration folder (Part 12 §8.6.4,
+  §8.6.5) with ResourceUri, ProfileUri and EndpointUrls, whose RolePermissions
+  are for SecurityAdmin and ConfigureAdmin (the `DefaultAccessController` does
+  not enforce them). The secret and the CredentialId are in no node, event, log
+  or error; `pubsub.KeyCredential` prints and marshals without the secret.
+- `Server.SetKeyCredential` replaces the CredentialId and the secret. A
+  connection that is open keeps the ones it has until it is opened again. The
+  push model (CreateCredential, GetEncryptingKey, UpdateCredential and
+  DeleteCredential, Part 12 §8.6) and the ServiceStatus are not implemented.
 - A PubSubConnection with one of the two is in the Error state, and nothing is
-  opened, while the hook gives no credentials: no Username, no `username`
+  opened, while neither the hook nor a KeyCredential gives credentials: no Username, no `username`
   connection property and no TLS client certificate (§6.4.2.2.2). It tries again
   as after any failure to open. An AuthenticationProfileUri without ResourceUri
   asks for credentials too (library interpretation).
-- A WriterGroup, DataSetWriter or DataSetReader with a value that is not empty
-  and not that of its connection is refused: it "overrides" the credentials for
-  one queue, and the runtime authenticates a connection once.
+- A value that is not empty of a WriterGroup or DataSetReader "overrides" that
+  of the connection for its queue (§6.4.2.3.2, §6.4.2.6.2), one of a
+  DataSetWriter that of the group for its QueueName and MetaDataQueueName
+  (§6.4.2.5.2). A broker authenticates a transport once: the queues of each pair
+  of ResourceUri and AuthenticationProfileUri have a transport of their own, with
+  the KeyCredential of that pair and never the credentials of the connection,
+  those of the hook included. A ClientID of the configuration gets a suffix per
+  pair, as one client identifier has one session. While it is not open the
+  WriterGroup, DataSetWriter or DataSetReader is in the Error state, and the
+  others run.
+- A PubSubConnection without the two whose queues all have some is not opened
+  itself (§6.4.2.2.1: anonymous authentication is assumed "unless authentication
+  settings are provided on a subordinated WriterGroup or a DataSetWriter").
+- Refused are such a value of a DataSetWriter without a QueueName or
+  MetaDataQueueName, and of a WriterGroup with Action writers: the requests and
+  responses of Actions use the transport of the connection.
 
 ## Datagram QoS
 
@@ -1129,8 +1206,9 @@ Versions before v1.43.0 ignored, and v1.43.0 refuses:
   DataSetReader of a type they do not know or without a decoded body, and
   MessageSettings of a ReaderGroup
   ([Other ExtensionObjects](#other-extensionobjects));
-- a ResourceUri or AuthenticationProfileUri of a broker WriterGroup,
-  DataSetWriter or DataSetReader that is not that of its connection;
+- a ResourceUri or AuthenticationProfileUri, other than that of the connection,
+  of the queues of Actions, and one of a DataSetWriter without a queue
+  ([credentials](#credentials-of-a-broker));
 - those of a PubSubConnection that are not for it;
 - a HeaderLayoutUri of Part 14 Annex A beside parameters that are not those of
   the layout;
@@ -1145,7 +1223,8 @@ Address on a connection to `opc.udp://localhost:port`: it is in the Error state
 ([UDP addresses](#udp-addresses)).
 
 They connected without credentials to a broker whose PubSubConnection has a
-ResourceUri or AuthenticationProfileUri; v1.43.0 does not
+ResourceUri or AuthenticationProfileUri, and ignored those of a WriterGroup,
+DataSetWriter or DataSetReader; v1.43.0 does not
 ([credentials](#credentials-of-a-broker)).
 
 They sent, and v1.43.0 sends as not valid, a RawData DataSet with a string

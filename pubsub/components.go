@@ -76,6 +76,10 @@ type connection struct {
 	// messages the connection received (see nonceTracker).
 	nonces  *nonceTracker
 	limiter *discoveryLimiter
+	// links are the transports of the queues with credentials of their own;
+	// idle is set when the transport of the connection has no use.
+	links map[brokerAuth]*queueLink
+	idle  bool
 	// receivers are the open addresses of the DataSetReaders.
 	receivers map[receiveAddress]*addressReceiver
 	// delayed are the announcements that wait for the limiter, answers is
@@ -129,6 +133,8 @@ type writerGroup struct {
 	// announce is the DiscoveryAnnounceRate of the group
 	// (DatagramWriterGroupTransport2DataType), 0 if it has none.
 	announce time.Duration
+	// auth is that of the queue of the group (queueAuth).
+	auth brokerAuth
 	// changed are the DataSetWriterIds of the writers added or removed
 	// since the last configuration announcement, cfgSentAt is when the
 	// last cyclic one was sent.
@@ -177,6 +183,8 @@ type dataSetWriter struct {
 	uadpMask ua.UADPDataSetMessageContentMask
 	jsonMask ua.JSONDataSetMessageContentMask
 	brokerTS *ua.BrokerDataSetWriterTransportDataType
+	// auth is that of the queues of the writer (queueAuth).
+	auth brokerAuth
 	// The ConfiguredSize, NetworkMessageNumber and DataSetOffset of a UADP
 	// writer (Part 14 §6.3.1.3.3 to §6.3.1.3.5).
 	size     uint16
@@ -237,11 +245,13 @@ type dataSetReader struct {
 	enc      encoding
 	md       *ua.DataSetMetaDataType
 	brokerTS *ua.BrokerDataSetReaderTransportDataType
-	targets  []*ua.FieldTargetDataType
-	mirror   *ua.SubscribedDataSetMirrorDataType
-	timeout  time.Duration
-	mode     ua.MessageSecurityMode
-	groupID  string
+	// auth is that of the queues of the reader (queueAuth).
+	auth    brokerAuth
+	targets []*ua.FieldTargetDataType
+	mirror  *ua.SubscribedDataSetMirrorDataType
+	timeout time.Duration
+	mode    ua.MessageSecurityMode
+	groupID string
 	// The GroupVersion, NetworkMessageNumber and DataSetOffset of a UADP
 	// reader (Part 14 §6.3.1.4.1 to §6.3.1.4.3), 0 if not set.
 	groupVersion uint32
@@ -717,7 +727,7 @@ func (p *PubSub) addWriterGroupLocked(c *connection, in *ua.WriterGroupDataType)
 	if err := checkGroupAddress(path, c.url, in); err != nil {
 		return 0, err
 	}
-	if err := checkGroupAuth(path, c.cfg.TransportSettings, in); err != nil {
+	if err := checkQueueAuth(path, c.cfg.TransportSettings, in, in.DataSetWriters, p.pdsNames()); err != nil {
 		return 0, err
 	}
 	for _, g := range c.wgs {
@@ -742,6 +752,7 @@ func (p *PubSub) addWriterGroupLocked(c *connection, in *ua.WriterGroupDataType)
 		interval:  duration(cfg.PublishingInterval),
 		keepAlive: duration(cfg.KeepAliveTime),
 		mode:      securityMode(cfg.SecurityMode),
+		auth:      queueAuth(c.cfg.TransportSettings, cfg.TransportSettings),
 	}
 	g.seqs = p.seqs.takeGroup(g)
 	switch ms := eoValue(cfg.MessageSettings).(type) {
@@ -854,7 +865,11 @@ func (p *PubSub) addWriterLocked(g *writerGroup, in *ua.DataSetWriterDataType) (
 	if err := validateWriter(path, g.enc, g.conn.broker, in, p.pdsNames()); err != nil {
 		return 0, err
 	}
-	if err := checkQueueAuth(path, g.conn.cfg.TransportSettings, in.TransportSettings); err != nil {
+	writers := []*ua.DataSetWriterDataType{in}
+	for _, w := range g.writers {
+		writers = append(writers, w.cfg)
+	}
+	if err := checkQueueAuth(fmt.Sprintf("connection %q: writer group %q", g.conn.name, g.name), g.conn.cfg.TransportSettings, g.cfg, writers, p.pdsNames()); err != nil {
 		return 0, err
 	}
 	if err := validateWriterLayout(path, g.enc, g.cfg.HeaderLayoutURI, in, p.pdsNames()); err != nil {
@@ -887,6 +902,7 @@ func (p *PubSub) addWriterLocked(g *writerGroup, in *ua.DataSetWriterDataType) (
 		base:  base{id: p.newID(), kind: KindDataSetWriter, name: cfg.Name, parent: g.id, enabled: cfg.Enabled, state: ua.PubSubStateDisabled},
 		group: g,
 		cfg:   cfg,
+		auth:  queueAuth(g.conn.cfg.TransportSettings, g.cfg.TransportSettings, cfg.TransportSettings),
 	}
 	w.seq = p.seqs.take(w.sequenceKey()).seq
 	if cfg.DataSetName != "" {
@@ -984,9 +1000,6 @@ func (p *PubSub) addReaderGroupLocked(c *connection, in *ua.ReaderGroupDataType)
 		return 0, err
 	}
 	if err := checkNotDiscovery(path, c.url); err != nil {
-		return 0, err
-	}
-	if err := checkReaderAuth(path, c.cfg.TransportSettings, in); err != nil {
 		return 0, err
 	}
 	for _, g := range c.rgs {
@@ -1099,9 +1112,6 @@ func (p *PubSub) addReaderLocked(g *readerGroup, in *ua.DataSetReaderDataType) (
 	if err := validateReader(path, g.conn.cfg.TransportProfileURI, g.conn.broker, in); err != nil {
 		return 0, err
 	}
-	if err := checkQueueAuth(path, g.conn.cfg.TransportSettings, in.TransportSettings); err != nil {
-		return 0, err
-	}
 	if err := checkReaderAddress(path, g.conn.url, g.conn.iface, in); err != nil {
 		return 0, err
 	}
@@ -1131,6 +1141,7 @@ func (p *PubSub) addReaderLocked(g *readerGroup, in *ua.DataSetReaderDataType) (
 		timeout: duration(cfg.MessageReceiveTimeout),
 		md:      cfg.DataSetMetaData,
 		at:      at,
+		auth:    queueAuth(g.conn.cfg.TransportSettings, cfg.TransportSettings),
 		streams: map[streamKey]*stream{},
 		meta:    probing{info: message.InformationDataSetMetaData},
 		conf:    probing{info: message.InformationDataSetWriterConfig},

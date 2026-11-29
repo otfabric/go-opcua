@@ -290,7 +290,7 @@ func TestPubSubConfigurationSKS_Errors(t *testing.T) {
 		change(x)
 		return &ua.PubSubConfiguration2DataType{PubSubKeyPushTargets: []*ua.PubSubKeyPushTargetDataType{x}}
 	}
-	kv := []*ua.KeyValuePair{{Key: &ua.QualifiedName{Name: "k"}, Value: ua.MustVariant(int32(1))}}
+	kv := []*ua.KeyValuePair{{Value: ua.MustVariant(int32(1))}} // no key
 	deep := slices.Repeat([]string{"f"}, 33)
 	for _, tc := range []struct {
 		name string
@@ -313,8 +313,8 @@ func TestPubSubConfigurationSKS_Errors(t *testing.T) {
 		{"folder", refAdd | refSG, groups(func(g *ua.SecurityGroupDataType) { g.SecurityGroupFolder = []string{"a", ""} }), ua.StatusBadInvalidArgument},
 		{"folder utf8", refAdd | refSG, groups(func(g *ua.SecurityGroupDataType) { g.SecurityGroupFolder = []string{"\xff"} }), ua.StatusBadInvalidArgument},
 		{"deep folder", refAdd | refSG, groups(func(g *ua.SecurityGroupDataType) { g.SecurityGroupFolder = deep }), ua.StatusBadResourceUnavailable},
-		{"permissions", refAdd | refSG, groups(func(g *ua.SecurityGroupDataType) { g.RolePermissions = []*ua.RolePermissionType{{RoleID: nid(1)}} }), ua.StatusBadNotSupported},
-		{"group properties", refAdd | refSG, groups(func(g *ua.SecurityGroupDataType) { g.GroupProperties = kv }), ua.StatusBadNotSupported},
+		{"permissions", refAdd | refSG, groups(func(g *ua.SecurityGroupDataType) { g.RolePermissions = []*ua.RolePermissionType{{RoleID: nid(0)}} }), ua.StatusBadInvalidArgument},
+		{"group properties", refAdd | refSG, groups(func(g *ua.SecurityGroupDataType) { g.GroupProperties = kv }), ua.StatusBadInvalidArgument},
 		{"invalid modification", refModify | refSG, groups(func(g *ua.SecurityGroupDataType) { g.Name, g.KeyLifetime = "sg1", math.NaN() }), ua.StatusBadInvalidArgument},
 		{"target index", refAdd | refTarget, sgFile(), ua.StatusBadInvalidArgument},
 		{"target exists", refAdd | refTarget, targets(func(x *ua.PubSubKeyPushTargetDataType) { x.ApplicationURI = "urn:have" }), ua.StatusBadBrowseNameDuplicated},
@@ -327,7 +327,7 @@ func TestPubSubConfigurationSKS_Errors(t *testing.T) {
 		{"user token", refAdd | refTarget, targets(func(x *ua.PubSubKeyPushTargetDataType) {
 			x.UserTokenType = &ua.UserTokenPolicy{TokenType: ua.UserTokenTypeCertificate}
 		}), ua.StatusBadInvalidArgument},
-		{"target properties", refAdd | refTarget, targets(func(x *ua.PubSubKeyPushTargetDataType) { x.PushTargetProperties = kv }), ua.StatusBadNotSupported},
+		{"target properties", refAdd | refTarget, targets(func(x *ua.PubSubKeyPushTargetDataType) { x.PushTargetProperties = kv }), ua.StatusBadInvalidArgument},
 		{"target folder", refAdd | refTarget, targets(func(x *ua.PubSubKeyPushTargetDataType) { x.PushTargetFolder = []string{""} }), ua.StatusBadInvalidArgument},
 		{"no such group", refAdd | refTarget, targets(func(x *ua.PubSubKeyPushTargetDataType) { x.SecurityGroups = []string{"none"} }), ua.StatusBadConfigurationError},
 		{"invalid target", refModify | refTarget, targets(func(x *ua.PubSubKeyPushTargetDataType) { x.ApplicationURI, x.EndpointURL = "urn:have", "x" }), ua.StatusBadInvalidArgument},
@@ -567,8 +567,9 @@ func (m *memGroups) StoreSecurityGroups(context.Context, []pubsubsec.StoredGroup
 
 func topFile(uri string, conns ...*ua.PubSubConnectionDataType) *ua.PubSubConfiguration2DataType {
 	return &ua.PubSubConfiguration2DataType{
-		Connections:                conns,
-		DefaultSecurityKeyServices: []*ua.EndpointDescription{{EndpointURL: "opc.tcp://sks:4840", Server: &ua.ApplicationDescription{ApplicationURI: uri}}},
+		Connections: conns,
+		DefaultSecurityKeyServices: []*ua.EndpointDescription{{EndpointURL: "opc.tcp://sks:4840", Server: &ua.ApplicationDescription{ApplicationURI: uri},
+			SecurityMode: ua.MessageSecurityModeSignAndEncrypt}},
 	}
 }
 

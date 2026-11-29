@@ -501,7 +501,8 @@ func (s *Server) ReservePubSubIDs(ctx context.Context, writerGroups, dataSetWrit
 // server for the session of the Method call in ctx, as the CloseAndUpdate
 // Method of PublishSubscribe.PubSubConfiguration (Part 14 §9.1.3.7.6) does
 // with a file holding cfg: requireCompleteUpdate and refs have the meaning
-// of its arguments of the same name.
+// of its arguments of the same name. The SecurityKeyServices of cfg are not
+// checked as those of a file are.
 //
 // It returns Bad_NotSupported when the server has no PubSub information
 // model ([WithPubSub]), Bad_NothingToDo without refs, and Bad_TypeMismatch
@@ -519,7 +520,7 @@ func (s *Server) UpdatePubSubConfiguration(ctx context.Context, cfg *ua.PubSubCo
 	}
 	f.m.s.ps.txn.Lock()
 	defer f.m.s.ps.txn.Unlock()
-	return f.applyLocked(ctx, cfg, requireCompleteUpdate, refs)
+	return f.applyLocked(ctx, cfg, requireCompleteUpdate, refs, false)
 }
 
 // pubsubBridge returns the PubSubConfiguration object after the checks a

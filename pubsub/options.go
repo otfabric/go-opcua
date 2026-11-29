@@ -121,6 +121,7 @@ type options struct {
 	keySources      map[string]security.KeySource
 	keyLookups      []KeySourceLookup
 	transportConfig []func(conn *ua.PubSubConnectionDataType, cfg *transport.Config)
+	keyCredentials  []func(resourceURI string) []KeyCredential
 	retryInterval   time.Duration
 	codecs          func(encoding) codec
 	diagLevel       ua.DiagnosticsLevel
@@ -244,6 +245,23 @@ func WithTransportConfig(f func(conn *ua.PubSubConnectionDataType, cfg *transpor
 	return func(o *options) {
 		if f != nil {
 			o.transportConfig = append(o.transportConfig, f)
+		}
+	}
+}
+
+// WithKeyCredentials adds a lookup of the KeyCredentials with a ResourceUri,
+// for a connection whose TransportSettings have one (Part 14 §6.4.2.2.1) and
+// which the WithTransportConfig hooks and its properties give no credentials.
+// The first credential that fits is used: its ResourceUri, its ProfileUri (the
+// AuthenticationProfileUri, or any if that is empty: "the transport will choose
+// one", §6.4.2.2.2), which must be one of the transport, [ProfileMQTTUserName]
+// or [ProfileAMQPSASLPlain], and its EndpointUrls. Lookups are asked in the
+// order they were added, each time the connection is opened. They must not
+// block.
+func WithKeyCredentials(lookup func(resourceURI string) []KeyCredential) Option {
+	return func(o *options) {
+		if lookup != nil {
+			o.keyCredentials = append(o.keyCredentials, lookup)
 		}
 	}
 }

@@ -261,10 +261,6 @@ func (x *sksUpdate) securityGroup(file *ua.PubSubConfiguration2DataType, r *ua.P
 func securityGroupConfig(in *ua.SecurityGroupDataType, name string, have pubsubsec.SecurityGroupConfig) (pubsubsec.SecurityGroupConfig, ua.StatusCode) {
 	var none pubsubsec.SecurityGroupConfig
 	switch {
-	case len(in.RolePermissions) > 0, len(in.GroupProperties) > 0:
-		// The permissions of GetSecurityKeys are those of the Authorizer;
-		// they are not ignored.
-		return none, ua.StatusBadNotSupported
 	case in.SecurityGroupID != "" && in.SecurityGroupID != name:
 		// "The SecurityGroupId shall match the Name field" (§6.2.12.2)
 		return none, ua.StatusBadInvalidArgument
@@ -277,6 +273,8 @@ func securityGroupConfig(in *ua.SecurityGroupDataType, name string, have pubsubs
 		KeyLifetime:         revisedKeyLifetime(in.KeyLifetime),
 		MaxFutureKeyCount:   revisedFutureKeys(in.MaxFutureKeyCount),
 		SecurityGroupFolder: slices.Clone(in.SecurityGroupFolder),
+		RolePermissions:     slices.Clone(in.RolePermissions),
+		GroupProperties:     keptProperties(in.GroupProperties, have.GroupProperties),
 	}
 	if have.SecurityGroupID != "" {
 		if in.KeyLifetime == durationMS(have.KeyLifetime) {
@@ -371,9 +369,6 @@ func (x *sksUpdate) pushTarget(file *ua.PubSubConfiguration2DataType, r *ua.PubS
 // AddPushTarget takes them (Part 14 §8.7.2); have is the one before.
 func (x *sksUpdate) storedTarget(in *ua.PubSubKeyPushTargetDataType, have pubsubsec.StoredTarget, exists bool) (pubsubsec.StoredTarget, ua.StatusCode) {
 	var none pubsubsec.StoredTarget
-	if len(in.PushTargetProperties) > 0 {
-		return none, ua.StatusBadNotSupported
-	}
 	retry, _ := msDuration(in.RetryInterval) // 0, which is refused, if invalid
 	if exists && in.RetryInterval == durationMS(have.RetryInterval) {
 		retry = have.RetryInterval
@@ -387,6 +382,7 @@ func (x *sksUpdate) storedTarget(in *ua.PubSubKeyPushTargetDataType, have pubsub
 			RequestedKeyCount: in.RequestedKeyCount,
 			RetryInterval:     retry,
 			Folder:            slices.Clone(in.PushTargetFolder),
+			Properties:        keptProperties(in.PushTargetProperties, have.Properties),
 		},
 		SecurityGroups: slices.Clone(in.SecurityGroups),
 	}
@@ -427,6 +423,8 @@ func (h *SecurityKeyService) securityGroups() []*ua.SecurityGroupDataType {
 			MaxFutureKeyCount:   g.MaxFutureKeyCount,
 			MaxPastKeyCount:     g.MaxPastKeyCount,
 			SecurityGroupID:     g.SecurityGroupID,
+			RolePermissions:     g.RolePermissions,
+			GroupProperties:     shownProperties(g.GroupProperties),
 		})
 	}
 	return out
@@ -448,9 +446,33 @@ func (h *SecurityKeyService) pushTargets() []*ua.PubSubKeyPushTargetDataType {
 			RequestedKeyCount: t.RequestedKeyCount,
 			RetryInterval:     durationMS(t.RetryInterval),
 			SecurityGroups:    t.SecurityGroups,
+
+			PushTargetProperties: shownProperties(t.Properties),
 		})
 	}
 	return out
+}
+
+// shownProperties returns props as the configuration file has them: without
+// those that are named as a credential (isSecretProperty).
+func shownProperties(props []*ua.KeyValuePair) []*ua.KeyValuePair {
+	return slices.DeleteFunc(slices.Clone(props), func(p *ua.KeyValuePair) bool { return isSecretProperty(p.Key.Name) })
+}
+
+// keptProperties returns the properties of an element that had those of have
+// and is modified with in: of have, those the file does not show (shownProperties)
+// stay unless in has the key, with a null value to delete one, as §9.1.3.7.6
+// says of the ConfigurationProperties (library interpretation).
+func keptProperties(in, have []*ua.KeyValuePair) []*ua.KeyValuePair {
+	out := slices.Clone(in)
+	for _, h := range have {
+		if isSecretProperty(h.Key.Name) && !slices.ContainsFunc(in, func(p *ua.KeyValuePair) bool { return p != nil && p.Key != nil && sameEncoding(p.Key, h.Key) }) {
+			out = append(out, h)
+		}
+	}
+	return slices.DeleteFunc(out, func(p *ua.KeyValuePair) bool {
+		return p != nil && p.Key != nil && isSecretProperty(p.Key.Name) && (p.Value == nil || p.Value.Value() == nil)
+	})
 }
 
 // touchConfigFile notes that the content of the PubSubConfiguration file

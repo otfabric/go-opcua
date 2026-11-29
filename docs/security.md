@@ -585,7 +585,8 @@ configuration of the server to disk (Part 14 §9.1.2):
   (Part 14 §6.2.2: properties "may contain information that should not be
   visible outside the configuration tools"), and so are the
   ConfigurationProperties. SecurityGroups, their keys and the
-  PubSubKeyPushTargets are not in the records.
+  PubSubKeyPushTargets are not in the records, nor are the KeyCredentials of
+  `server.WithKeyCredentials`, which keep a password out of the configuration.
 - **Files.** `pubsubstore.OpenDir` creates its directory 0700 and its files
   0600 (`fxstore.FileStore`), refuses a directory the group or others may
   write, and holds an exclusive lock on it. For encryption at rest, pass
@@ -612,7 +613,10 @@ and push targets of a Security Key Service to disk:
 - **Secrets.** The records have no keys and no identities: the configuration
   of the SecurityGroups, their last SecurityTokenId, and the ApplicationUri,
   EndpointUrl, SecurityPolicyUri, UserTokenType, periods and SecurityGroups
-  of the push targets. The keys are made again at every start.
+  of the push targets. The keys are made again at every start. The
+  GroupProperties and PushTargetProperties are stored as they were given.
+- **Roles.** The RolePermissions of a SecurityGroup are restored with the URIs
+  of their namespaces (`sksstore.Options.Namespaces`) or not at all.
 - **Files.** `sksstore.OpenDir` creates its directory 0700 and its files 0600
   (`fxstore.FileStore`), refuses a directory the group or others may write,
   and holds an exclusive lock on it. Who can write it decides which servers

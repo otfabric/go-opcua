@@ -304,8 +304,8 @@ func (p *PubSub) Start(ctx context.Context) error {
 	return nil
 }
 
-// Ready waits until every running connection has opened its transport and
-// made its first subscriptions: those of its readers, its discovery
+// Ready waits until every running connection has opened its transport, and those
+// of the queues with credentials of their own, and made its first subscriptions: those of its readers, its discovery
 // listener and its Action requests and responses. A datagram or broker
 // message sent to the runtime after Ready reaches it; one sent before may be
 // lost. A subscription that failed is retried in the background and shows in
@@ -325,13 +325,29 @@ func (p *PubSub) Ready(ctx context.Context) error {
 		return ErrNotRunning
 	}
 	run := p.ctx
-	var ready []chan struct{}
+	var conns, links []<-chan struct{}
 	for _, c := range p.conns {
 		if c.cancel != nil && c.ready != nil {
-			ready = append(ready, c.ready)
+			conns = append(conns, c.ready)
 		}
 	}
 	p.unlock()
+	if err := p.waitReady(ctx, run, conns); err != nil {
+		return err
+	}
+	// The transports of the queues open after that of the connection.
+	p.lock()
+	for _, c := range p.conns {
+		for _, l := range c.links {
+			links = append(links, l.ready)
+		}
+	}
+	p.unlock()
+	return p.waitReady(ctx, run, links)
+}
+
+// waitReady waits until ready are closed.
+func (p *PubSub) waitReady(ctx, run context.Context, ready []<-chan struct{}) error {
 	for _, ch := range ready {
 		select {
 		case <-ch:

@@ -5,7 +5,6 @@ package server
 import (
 	"context"
 	"hash/fnv"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -168,9 +167,7 @@ func (f *configFile) content() ([]byte, error) {
 	f.m.s.pubsubTop().fill(body)
 	// Left out, not redacted: a null value in a file that is written deletes
 	// the key, and a key it does not have stays.
-	body.ConfigurationProperties = slices.DeleteFunc(slices.Clone(body.ConfigurationProperties), func(p *ua.KeyValuePair) bool {
-		return isSecretProperty(p.Key.Name)
-	})
+	body.ConfigurationProperties = shownProperties(body.ConfigurationProperties)
 	if h := f.m.s.ps.sks.Load(); h != nil {
 		body.SecurityGroups, body.PubSubKeyPushTargets = h.securityGroups(), h.pushTargets()
 	}
@@ -381,7 +378,10 @@ func (f *configFile) closeAndUpdate(ctx context.Context, _ *ua.NodeID, args []*u
 		// "The file handle is not valid."
 		return nil, fileHandleStatus(ctx, sc, uamethod.PubSubConfigurationTypeCloseAndUpdate)
 	}
-	u, sc := f.applyLocked(ctx, file, require, refs)
+	if !validKeyServices(file.DefaultSecurityKeyServices, f.m.s.pubsubTop().services) {
+		return nil, ua.StatusBadConfigurationError
+	}
+	u, sc := f.applyLocked(ctx, file, require, refs, true)
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
@@ -399,9 +399,10 @@ func (f *configFile) closeAndUpdate(ctx context.Context, _ *ua.NodeID, args []*u
 	return out.Pack(), ua.StatusOK
 }
 
-// applyLocked applies file as CloseAndUpdate does (Part 14 §9.1.3.7.6).
+// applyLocked applies file as CloseAndUpdate does (Part 14 §9.1.3.7.6); fromFile
+// is set for a file a client wrote, whose SecurityKeyServices are checked.
 // The caller holds the PubSub transaction (pubsubState.txn).
-func (f *configFile) applyLocked(ctx context.Context, file *ua.PubSubConfiguration2DataType, require bool, refs []*ua.PubSubConfigurationRefDataType) (*PubSubConfigurationUpdate, ua.StatusCode) {
+func (f *configFile) applyLocked(ctx context.Context, file *ua.PubSubConfiguration2DataType, require bool, refs []*ua.PubSubConfigurationRefDataType, fromFile bool) (*PubSubConfigurationUpdate, ua.StatusCode) {
 	if st := f.m.checkConnectionTargets(ctx, file.Connections...); st != ua.StatusOK {
 		return nil, st
 	}
@@ -412,6 +413,7 @@ func (f *configFile) applyLocked(ctx context.Context, file *ua.PubSubConfigurati
 	f.mu.Unlock()
 	f.m.s.heldPubSubIDs(usedG, usedW)
 	u := newConfigUpdate(file, old, f.defaultPublisherID(old.Connections), usedG, usedW)
+	u.fromFile = fromFile
 	u.sks = f.newSKSUpdate(ctx)
 	results := u.run(refs)
 	oldTop := f.m.s.pubsubTop()

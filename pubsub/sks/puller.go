@@ -348,5 +348,8 @@ func pullRetryInterval(props []*ua.KeyValuePair) time.Duration {
 // sameEndpoint reports whether a and b name the same SKS endpoint.
 func sameEndpoint(a, b *ua.EndpointDescription) bool {
 	return a.Server.ApplicationURI == b.Server.ApplicationURI && a.SecurityPolicyURI == b.SecurityPolicyURI &&
-		a.EndpointURL == b.EndpointURL && slices.Equal(a.Server.DiscoveryURLs, b.Server.DiscoveryURLs)
+		a.EndpointURL == b.EndpointURL && slices.Equal(a.Server.DiscoveryURLs, b.Server.DiscoveryURLs) &&
+		slices.EqualFunc(a.UserIdentityTokens, b.UserIdentityTokens, func(x, y *ua.UserTokenPolicy) bool {
+			return x == y || x != nil && y != nil && x.TokenType == y.TokenType
+		})
 }

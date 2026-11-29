@@ -40,6 +40,12 @@ var ErrEndpoint = errors.New("pubsub/sks: no SKS to pull keys from")
 
 ErrEndpoint is in the chain of the error of EndpointDialer.Dial for an EndpointDescription that names no SKS to pull keys from: nil, without a Server, an ApplicationType other than SERVER (the push model), or without a URL (Part 14 §6.2.5.4 Table 40).
 
+```go
+var ErrKeyCredential = errors.New("pubsub/sks: no KeyCredential for the SKS")
+```
+
+ErrKeyCredential is in the chain of the error of EndpointDialer.Dial for an SKS whose UserIdentityTokens need a user name and password that there is no KeyCredential for.
+
 ## Functions
 
 ### func Push
@@ -117,6 +123,18 @@ type EndpointDialer struct {
 	// AuthType is the user token type of the identity in Options.
 	// Default Anonymous.
 	AuthType ua.UserTokenType
+	// KeyCredentials, if set, returns the KeyCredentials of a ResourceUri,
+	// (*server.Server).KeyCredentials for those of a server. With it, a
+	// SecurityKeyService that has the UserTokenType USERNAME in its
+	// UserIdentityTokens is called with the user name and password of the
+	// KeyCredential whose ResourceUri is the ApplicationUri of the SKS and
+	// whose ProfileUri is [pubsub.ProfileUserNamePassword] ("the user identity
+	// tokens that should be used to connect to the SKS", Part 14 §6.2.5.4
+	// Table 40). It is sent over a SignAndEncrypt channel only, and to an
+	// endpoint of its EndpointUrls only. Without one, the identity in Options
+	// is used if AuthType is in the UserIdentityTokens, else Dial fails with
+	// [ErrKeyCredential]. It is called for each Dial.
+	KeyCredentials func(resourceURI string) []pubsub.KeyCredential
 }
 ```
 

@@ -660,7 +660,7 @@ AddSecurityGroup creates a SecurityGroup with a current key (token id 1) and Max
 func (ks *KeyService) Authorize(ctx context.Context, c *Caller, op Operation, securityGroupID string) error
 ```
 
-Authorize checks a call of a remote caller with the KeyService's Authorizer, see the package function Authorize.
+Authorize checks a call of a remote caller with the KeyService's Authorizer, see the package function Authorize, and OpGetSecurityKeys with the RolePermissions of the SecurityGroup as well: "If the user used to call this Method does not have the Call Permission set for the RolePermissions parameter for the related SecurityGroupType Object, the Server shall return Bad\_UserAccessDenied" (Part 14 §8.3.2).
 
 #### func (KeyService) CurrentTokenID
 
@@ -975,6 +975,10 @@ type PushTarget struct {
 	// PublishSubscribe.KeyPushTargets the target is in; empty for
 	// KeyPushTargets itself.
 	Folder []string
+	// Properties are the PushTargetProperties, "additional properties for the
+	// push target" (§6.2.12.3), which have no meaning here. They are not
+	// changed.
+	Properties []*ua.KeyValuePair
 }
 ```
 
@@ -1067,6 +1071,14 @@ type SecurityGroupConfig struct {
 	// PublishSubscribe.SecurityGroups the group is listed in; empty for
 	// the SecurityGroups folder itself.
 	SecurityGroupFolder []string
+	// RolePermissions control "the access to the security keys for the
+	// SecurityGroup through the Method GetSecurityKeys" (§8.4.1): next to the
+	// Authorizer, the caller needs a role with the Call Permission. Without
+	// any the Authorizer alone decides. They are not changed.
+	RolePermissions []*ua.RolePermissionType
+	// GroupProperties are "additional properties for the security group"
+	// (§6.2.12.2), which have no meaning here. They are not changed.
+	GroupProperties []*ua.KeyValuePair
 }
 ```
 

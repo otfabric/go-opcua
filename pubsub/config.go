@@ -617,7 +617,7 @@ func validateConnection(path string, c *ua.PubSubConnectionDataType, pds dataSet
 		if err := checkGroupAddress(wpath, url, wg); err != nil {
 			return err
 		}
-		if err := checkGroupAuth(wpath, c.TransportSettings, wg); err != nil {
+		if err := checkQueueAuth(wpath, c.TransportSettings, wg, wg.DataSetWriters, pds); err != nil {
 			return err
 		}
 		if wgNames[wg.Name] {
@@ -645,9 +645,6 @@ func validateConnection(path string, c *ua.PubSubConnectionDataType, pds dataSet
 			if err := checkReaderAddress(fmt.Sprintf("%s: reader %q", rpath, r.Name), url, iface, r); err != nil {
 				return err
 			}
-		}
-		if err := checkReaderAuth(rpath, c.TransportSettings, rg); err != nil {
-			return err
 		}
 		if rgNames[rg.Name] {
 			return configErr(rpath, "duplicate name")

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/nsindex"
 	"github.com/otfabric/go-opcua/pubsub/security"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx/fxstore"
@@ -30,7 +31,8 @@ const (
 )
 
 // groupBody is the record of a SecurityGroup. KeyLifetime and Since (after
-// the Unix epoch) are nanoseconds.
+// the Unix epoch) are nanoseconds. The namespace indexes of the RolePermissions
+// and GroupProperties are those of Namespaces, which is empty without any.
 type groupBody struct {
 	SecurityGroupID     string
 	SecurityPolicyURI   string
@@ -40,9 +42,13 @@ type groupBody struct {
 	SecurityGroupFolder []string
 	LastTokenID         uint32
 	Since               int64
+	Namespaces          []string
+	RolePermissions     []*ua.RolePermissionType
+	GroupProperties     []*ua.KeyValuePair
 }
 
-// targetBody is the record of a push target. RetryInterval is nanoseconds.
+// targetBody is the record of a push target. RetryInterval is nanoseconds;
+// Namespaces as in groupBody.
 type targetBody struct {
 	ApplicationURI    string
 	EndpointURL       string
@@ -52,6 +58,8 @@ type targetBody struct {
 	RetryInterval     int64
 	Folder            []string
 	SecurityGroups    []string
+	Namespaces        []string
+	Properties        []*ua.KeyValuePair
 }
 
 // foldersBody is the record of the folders of push targets.
@@ -99,14 +107,65 @@ func get(k string, b []byte, body any) error {
 	return nil
 }
 
-func groupRecords(groups []security.StoredGroup) (map[string][]byte, error) {
+// mapped returns perms and props with the namespace indexes of m.
+func mapped(m *nsindex.Map, perms []*ua.RolePermissionType, props []*ua.KeyValuePair) ([]*ua.RolePermissionType, []*ua.KeyValuePair, error) {
+	outPerms, outProps := slices.Clone(perms), slices.Clone(props)
+	for i, p := range perms {
+		role := m.NodeID(p.RoleID)
+		if role == nil {
+			return nil, nil, fmt.Errorf("%w: RoleId %v", ErrNamespace, p.RoleID)
+		}
+		outPerms[i] = &ua.RolePermissionType{RoleID: role, Permissions: p.Permissions}
+	}
+	for i, p := range props {
+		key, err := m.Sent(&ua.DataValue{EncodingMask: ua.DataValueValue, Value: ua.MustVariant(p.Key)})
+		if err != nil {
+			return nil, nil, err
+		}
+		v, err := m.Sent(&ua.DataValue{EncodingMask: ua.DataValueValue, Value: p.Value})
+		if err != nil {
+			return nil, nil, fmt.Errorf("property %q: %w", p.Key.Name, err)
+		}
+		outProps[i] = &ua.KeyValuePair{Key: key.Value.Value().(*ua.QualifiedName), Value: v.Value}
+	}
+	return outPerms, outProps, nil
+}
+
+// named returns namespaces, nil when there is nothing with an index of them,
+// and the error of an index that is not in them.
+func named(namespaces []string, k string, perms []*ua.RolePermissionType, props []*ua.KeyValuePair) ([]string, error) {
+	if len(perms)+len(props) == 0 {
+		return nil, nil
+	}
+	if _, _, err := mapped(nsindex.New(namespaces, namespaces), perms, props); err != nil {
+		return nil, fmt.Errorf("sksstore: the record %q: %w", k, err)
+	}
+	return namespaces, nil
+}
+
+// restored is mapped for what a record k has.
+func restored(k string, from, to []string, perms []*ua.RolePermissionType, props []*ua.KeyValuePair) ([]*ua.RolePermissionType, []*ua.KeyValuePair, error) {
+	perms, props, err := mapped(nsindex.New(from, to), perms, props)
+	if err != nil {
+		return nil, nil, fmt.Errorf("sksstore: the record %q: %w", k, err)
+	}
+	return perms, props, nil
+}
+
+func groupRecords(groups []security.StoredGroup, namespaces []string) (map[string][]byte, error) {
 	m := map[string][]byte{}
 	for _, g := range groups {
 		c := g.Config
-		if err := put(m, key(groupPrefix, c.SecurityGroupID), &groupBody{
+		k := key(groupPrefix, c.SecurityGroupID)
+		ns, err := named(namespaces, k, c.RolePermissions, c.GroupProperties)
+		if err != nil {
+			return nil, err
+		}
+		if err := put(m, k, &groupBody{
 			SecurityGroupID: c.SecurityGroupID, SecurityPolicyURI: c.SecurityPolicyURI, KeyLifetime: int64(c.KeyLifetime),
 			MaxFutureKeyCount: c.MaxFutureKeyCount, MaxPastKeyCount: c.MaxPastKeyCount, SecurityGroupFolder: c.SecurityGroupFolder,
 			LastTokenID: g.LastTokenID, Since: g.Since.UnixNano(),
+			Namespaces: ns, RolePermissions: c.RolePermissions, GroupProperties: c.GroupProperties,
 		}); err != nil {
 			return nil, err
 		}
@@ -114,13 +173,18 @@ func groupRecords(groups []security.StoredGroup) (map[string][]byte, error) {
 	return m, nil
 }
 
-func targetRecords(targets []security.StoredTarget, folders [][]string) (map[string][]byte, error) {
+func targetRecords(targets []security.StoredTarget, folders [][]string, namespaces []string) (map[string][]byte, error) {
 	m := map[string][]byte{}
 	for _, t := range targets {
-		if err := put(m, key(targetPrefix, t.ApplicationURI), &targetBody{
+		k := key(targetPrefix, t.ApplicationURI)
+		ns, err := named(namespaces, k, nil, t.Properties)
+		if err != nil {
+			return nil, err
+		}
+		if err := put(m, k, &targetBody{
 			ApplicationURI: t.ApplicationURI, EndpointURL: t.EndpointURL, SecurityPolicyURI: t.SecurityPolicyURI,
 			UserTokenType: t.UserTokenType, RequestedKeyCount: t.RequestedKeyCount, RetryInterval: int64(t.RetryInterval),
-			Folder: t.Folder, SecurityGroups: t.SecurityGroups,
+			Folder: t.Folder, SecurityGroups: t.SecurityGroups, Namespaces: ns, Properties: t.Properties,
 		}); err != nil {
 			return nil, err
 		}
@@ -144,8 +208,9 @@ type state struct {
 
 // decodeState decodes the records of the domain, the groups by
 // SecurityGroupId and the targets by ApplicationUri. A record of an unknown
-// key or under a key that is not its own is corrupt.
-func decodeState(recs map[string][]byte) (state, error) {
+// key or under a key that is not its own is corrupt. The namespace indexes are those of
+// namespaces.
+func decodeState(recs map[string][]byte, namespaces []string) (state, error) {
 	var s state
 	for _, k := range slices.Sorted(maps.Keys(recs)) {
 		b := recs[k]
@@ -158,10 +223,15 @@ func decodeState(recs map[string][]byte) (state, error) {
 			if key(groupPrefix, x.SecurityGroupID) != k || x.LastTokenID == 0 {
 				return state{}, corrupt(k)
 			}
+			perms, props, err := restored(k, x.Namespaces, namespaces, x.RolePermissions, x.GroupProperties)
+			if err != nil {
+				return state{}, err
+			}
 			s.groups = append(s.groups, security.StoredGroup{
 				Config: security.SecurityGroupConfig{
 					SecurityGroupID: x.SecurityGroupID, SecurityPolicyURI: x.SecurityPolicyURI, KeyLifetime: time.Duration(x.KeyLifetime),
 					MaxFutureKeyCount: x.MaxFutureKeyCount, MaxPastKeyCount: x.MaxPastKeyCount, SecurityGroupFolder: x.SecurityGroupFolder,
+					RolePermissions: perms, GroupProperties: props,
 				},
 				LastTokenID: x.LastTokenID, Since: time.Unix(0, x.Since).UTC(),
 			})
@@ -173,11 +243,15 @@ func decodeState(recs map[string][]byte) (state, error) {
 			if key(targetPrefix, x.ApplicationURI) != k {
 				return state{}, corrupt(k)
 			}
+			_, props, err := restored(k, x.Namespaces, namespaces, nil, x.Properties)
+			if err != nil {
+				return state{}, err
+			}
 			s.targets = append(s.targets, security.StoredTarget{
 				PushTarget: security.PushTarget{
 					ApplicationURI: x.ApplicationURI, EndpointURL: x.EndpointURL, SecurityPolicyURI: x.SecurityPolicyURI,
 					UserTokenType: x.UserTokenType, RequestedKeyCount: x.RequestedKeyCount, RetryInterval: time.Duration(x.RetryInterval),
-					Folder: x.Folder,
+					Folder: x.Folder, Properties: props,
 				},
 				SecurityGroups: x.SecurityGroups,
 			})

@@ -33,10 +33,14 @@ func (p *PubSub) reconcileConnection(c *connection, parentOp bool) {
 		p.stopConnection(c)
 		p.setState(&c.base, ua.PubSubStatePaused, nil)
 	default:
+		if c.cancel != nil && c.idle != c.unused() {
+			p.stopConnection(c)
+		}
 		if c.cancel == nil {
 			p.startConnection(c)
 		}
 	}
+	p.updateLinks(c)
 	op := c.state == ua.PubSubStateOperational
 	for _, g := range c.wgs {
 		p.reconcileWriterGroup(g, op)
@@ -54,30 +58,33 @@ func (p *PubSub) updateTopics(c *connection) {
 	if c.cancel == nil {
 		return
 	}
-	want := p.wantTopics(c)
+	for _, l := range c.links {
+		l.setTopics(p.wantTopics(c, l.auth))
+	}
+	want := p.wantTopics(c, brokerAuth{})
 	if !maps.Equal(want, c.topics) {
 		c.topics = want
 		c.topicsSeq++
-		select {
-		case c.kick <- struct{}{}:
-		default:
-		}
+		signal(c.kick)
 	}
 }
 
-// wantTopics returns the subscriptions a connection needs: for a datagram
+// wantTopics returns the subscriptions a connection needs with the credentials
+// auth: for a datagram
 // transport the address (topic ""), for a broker the queues of the running
 // readers, with their QoS. A publisher on a shared datagram address listens
 // on it for discovery probes.
-func (p *PubSub) wantTopics(c *connection) map[string]byte {
+func (p *PubSub) wantTopics(c *connection, auth brokerAuth) map[string]byte {
 	want := map[string]byte{}
 	if p.listensForProbes(c) {
 		want[""] = 0
 	}
-	p.actionTopics(c, want)
+	if auth == (brokerAuth{}) {
+		p.actionTopics(c, want)
+	}
 	for _, g := range c.rgs {
 		for _, r := range g.readers {
-			if !r.running {
+			if !r.running || r.auth != auth {
 				continue
 			}
 			if !c.broker {
@@ -117,6 +124,7 @@ func (p *PubSub) startConnection(c *connection) {
 	c.subsCh = make(chan struct{})
 	c.subscribed = nil
 	c.ready = make(chan struct{})
+	c.idle = c.unused()
 	p.setState(&c.base, ua.PubSubStatePreOperational, nil)
 	gen, kick := c.gen, c.kick
 	p.wg.Add(1)
@@ -135,6 +143,7 @@ func (p *PubSub) stopConnection(c *connection) {
 	c.gen++
 	c.reasm.Reset()
 	c.stopReceivers()
+	c.stopLinks()
 	c.dropAnswers()
 	p.stopActions(c)
 	close(c.subsCh)
@@ -144,11 +153,40 @@ func (p *PubSub) stopConnection(c *connection) {
 // errTransportConfig is the error of a connection whose transport
 // configuration is not complete: opened without, it could lack the security
 // the hook sets up.
-var errTransportConfig = errors.New("pubsub: the WithTransportConfig hook panicked")
+var errTransportConfig = errors.New("pubsub: the WithTransportConfig or WithKeyCredentials hook panicked")
 
 // transportConfig builds the transport configuration of a connection, for its
 // address or that of one of its writer groups. p.mu is held.
 func (p *PubSub) transportConfig(c *connection, url, iface string) (transport.Config, error) {
+	cfg, err := p.connectionConfig(c, url, iface)
+	if err != nil {
+		return cfg, err
+	}
+	if auth := brokerAuthOf(c.cfg.TransportSettings); auth.resource != "" && !hasCredentials(&cfg) {
+		if _, err := p.lookupCredential(auth, &cfg); err != nil {
+			return cfg, err
+		}
+	}
+	return cfg, checkCredentials(c.cfg.TransportSettings, &cfg)
+}
+
+// lookupCredential sets the KeyCredential auth selects in cfg and reports
+// whether there is one. p.mu is held.
+func (p *PubSub) lookupCredential(auth brokerAuth, cfg *transport.Config) (bool, error) {
+	for _, f := range p.opts.keyCredentials {
+		var creds []KeyCredential
+		if p.protect("WithKeyCredentials", func() { creds = f(auth.resource) }) {
+			return false, errTransportConfig
+		}
+		if useCredential(auth, creds, cfg) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// connectionConfig is transportConfig without the KeyCredentials. p.mu is held.
+func (p *PubSub) connectionConfig(c *connection, url, iface string) (transport.Config, error) {
 	// No ClientID: the name of a connection is not unique on a broker
 	// (two applications with a connection "Connection1" would take over
 	// each other's MQTT session again and again). The transport uses the
@@ -167,7 +205,7 @@ func (p *PubSub) transportConfig(c *connection, url, iface string) (transport.Co
 			return cfg, errTransportConfig
 		}
 	}
-	return cfg, checkCredentials(c.cfg.TransportSettings, &cfg)
+	return cfg, nil
 }
 
 // runConnection opens the transport of a connection, retrying while it
@@ -181,11 +219,15 @@ func (p *PubSub) runConnection(ctx context.Context, c *connection, gen uint64, k
 		var err error
 		if !configured {
 			p.lock()
-			tcfg, err = p.transportConfig(c, c.url, c.iface)
+			if c.idle && c.gen == gen {
+				tc = idleConn{}
+			} else {
+				tcfg, err = p.transportConfig(c, c.url, c.iface)
+			}
 			p.unlock()
 			configured = err == nil
 		}
-		if configured {
+		if configured && tc == nil {
 			tc, err = p.open(ctx, tcfg)
 		}
 		if err == nil {
@@ -194,6 +236,8 @@ func (p *PubSub) runConnection(ctx context.Context, c *connection, gen uint64, k
 		if ctx.Err() != nil {
 			return
 		}
+		// The credentials may be others at the next attempt.
+		configured = configured && len(p.opts.keyCredentials) == 0
 		p.lock()
 		if c.gen == gen {
 			p.setState(&c.base, ua.PubSubStateError, err)
@@ -225,18 +269,8 @@ func (p *PubSub) runConnection(ctx context.Context, c *connection, gen uint64, k
 	p.reconcileLocked()
 	p.unlock()
 
-	subs := map[string]func() error{}
-	defer func() {
-		for _, cancel := range subs {
-			_ = cancel()
-		}
-	}()
-	var retry *time.Timer
-	defer func() {
-		if retry != nil {
-			retry.Stop()
-		}
-	}()
+	subs := p.newTopicSubs(c, tc, kick, func(m *transport.Message) { p.receive(c, gen, m) })
+	defer subs.close()
 	sync := func() {
 		p.lock()
 		if c.gen != gen {
@@ -246,50 +280,13 @@ func (p *PubSub) runConnection(ctx context.Context, c *connection, gen uint64, k
 		want := maps.Clone(c.topics)
 		seq := c.topicsSeq
 		p.unlock()
-		for topic, cancel := range subs {
-			if _, ok := want[topic]; !ok {
-				_ = cancel()
-				delete(subs, topic)
-			}
-		}
-		failed := false
-		for topic, qos := range want {
-			if _, ok := subs[topic]; ok {
-				continue
-			}
-			topic := topic
-			cancel, err := tc.Subscribe(ctx, topic, qos, func(m *transport.Message) {
-				p.receive(c, gen, m)
-			})
-			if err != nil {
-				if ctx.Err() != nil {
-					return
-				}
-				failed = true
-				p.log.Warn("pubsub: subscribe failed", "connection", c.name, "topic", topic, "error", err)
-				p.lock()
-				c.err = err
-				p.unlock()
-				continue
-			}
-			subs[topic] = cancel
-		}
-		if failed && retry == nil {
-			retry = time.AfterFunc(p.opts.retryInterval, func() {
-				select {
-				case kick <- struct{}{}:
-				default:
-				}
-			})
-		} else if failed {
-			retry.Reset(p.opts.retryInterval)
-		}
+		synced := subs.sync(ctx, want)
 		// Tell the waiters (CallAction) which subscriptions are in place.
 		p.lock()
-		if c.gen == gen {
+		if synced && c.gen == gen {
 			c.syncedSeq = seq
-			c.subscribed = make(map[string]bool, len(subs))
-			for topic := range subs {
+			c.subscribed = make(map[string]bool, len(subs.subs))
+			for topic := range subs.subs {
 				c.subscribed[topic] = true
 			}
 			close(c.subsCh)
@@ -327,6 +324,74 @@ func (p *PubSub) runConnection(ctx context.Context, c *connection, gen uint64, k
 	}
 }
 
+// signal wakes the goroutine that waits for kick, once for several signals.
+func signal(kick chan struct{}) {
+	select {
+	case kick <- struct{}{}:
+	default:
+	}
+}
+
+// topicSubs are the subscriptions of a transport of a connection. kick is
+// signalled when one that failed is to be tried again.
+type topicSubs struct {
+	p      *PubSub
+	c      *connection
+	tc     transport.Connection
+	kick   chan struct{}
+	handle transport.Handler
+	subs   map[string]func() error
+	retry  *time.Timer
+}
+
+func (p *PubSub) newTopicSubs(c *connection, tc transport.Connection, kick chan struct{}, handle transport.Handler) *topicSubs {
+	return &topicSubs{p: p, c: c, tc: tc, kick: kick, handle: handle, subs: map[string]func() error{}}
+}
+
+func (s *topicSubs) close() {
+	if s.retry != nil {
+		s.retry.Stop()
+	}
+	for _, cancel := range s.subs {
+		_ = cancel()
+	}
+}
+
+// sync brings the subscriptions to want. It returns false if ctx ended.
+func (s *topicSubs) sync(ctx context.Context, want map[string]byte) bool {
+	for topic, cancel := range s.subs {
+		if _, ok := want[topic]; !ok {
+			_ = cancel()
+			delete(s.subs, topic)
+		}
+	}
+	failed := false
+	for topic, qos := range want {
+		if _, ok := s.subs[topic]; ok {
+			continue
+		}
+		cancel, err := s.tc.Subscribe(ctx, topic, qos, s.handle)
+		if err != nil {
+			if ctx.Err() != nil {
+				return false
+			}
+			failed = true
+			s.p.log.Warn("pubsub: subscribe failed", "connection", s.c.name, "topic", topic, "error", err)
+			s.p.lock()
+			s.c.err = err
+			s.p.unlock()
+			continue
+		}
+		s.subs[topic] = cancel
+	}
+	if failed && s.retry == nil {
+		s.retry = time.AfterFunc(s.p.opts.retryInterval, func() { signal(s.kick) })
+	} else if failed {
+		s.retry.Reset(s.p.opts.retryInterval)
+	}
+	return true
+}
+
 // reassemblyTimeout is how long an incomplete chunked message waits for its
 // chunks.
 func (p *PubSub) reassemblyTimeout() time.Duration {
@@ -355,7 +420,12 @@ func (p *PubSub) reconcileWriterGroup(g *writerGroup, parentOp bool) {
 		if g.cancel == nil {
 			p.startWriterGroup(g)
 		}
+		open, err := g.conn.linkState(g.auth)
 		switch {
+		case err != nil:
+			p.setState(&g.base, ua.PubSubStateError, err)
+		case !open:
+			p.setState(&g.base, ua.PubSubStatePreOperational, nil)
 		case g.url != "" && g.tc == nil && g.openErr != nil:
 			p.setState(&g.base, ua.PubSubStateError, g.openErr)
 		case g.url != "" && g.tc == nil:
@@ -433,6 +503,9 @@ func (p *PubSub) stopWriterGroup(g *writerGroup) {
 // the group or that of its connection, nil while it is not open. p.mu is
 // held.
 func groupTC(g *writerGroup) transport.Connection {
+	if g.auth != (brokerAuth{}) {
+		return g.conn.linkTC(g.auth)
+	}
 	if g.url != "" && g.conn.tc != nil {
 		return g.tc
 	}
@@ -506,10 +579,19 @@ func (p *PubSub) reconcileWriter(w *dataSetWriter, parentOp bool) {
 		p.stopWriter(w)
 		p.setState(&w.base, ua.PubSubStateError, w.guaranteeError())
 	default:
-		if !w.running {
-			p.startWriter(w)
+		switch open, err := w.group.conn.linkState(w.auth); {
+		case err != nil:
+			p.stopWriter(w)
+			p.setState(&w.base, ua.PubSubStateError, err)
+		case !open:
+			p.stopWriter(w)
+			p.setState(&w.base, ua.PubSubStatePreOperational, nil)
+		default:
+			if !w.running {
+				p.startWriter(w)
+			}
+			p.setState(&w.base, ua.PubSubStateOperational, nil)
 		}
-		p.setState(&w.base, ua.PubSubStateOperational, nil)
 	}
 }
 

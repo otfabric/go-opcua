@@ -113,11 +113,13 @@ behaviour you may notice, and the deviations of peers are in
   implements UAFX, so it is tested against go-opcua only (see [docs/uafx.md](docs/uafx.md#limits)).
 - Time-scheduled Ethernet (TSN) and AMQP over WebSockets.
 - The PubSubConfiguration file (Part 14 §9.1.3.7): CloseAndUpdate refuses
-  SubscribedDataSets, the RolePermissions and GroupProperties of a
-  SecurityGroup and the PushTargetProperties of a PubSubKeyPushTarget
-  (Bad_NotSupported). The ConfigurationVersion (§9.1.3.2, §9.1.3.7.6) does
+  SubscribedDataSets (Bad_NotSupported). The ConfigurationVersion (§9.1.3.2, §9.1.3.7.6) does
   not follow changes made on the runtime directly (`Server.PubSub()`) and the
   Methods of the Security Key Service.
+- The KeyCredentials of brokers and of the SKS (`server.WithKeyCredentials`, Part 14
+  §6.4.2.2, §6.2.5.4, Part 12 §8.6.5, v1.43.0) are those of the application: the Methods of the push
+  model of Part 12 §8.6, the CredentialId and ServiceStatus Properties and the
+  audit events are not there. The queues of Actions use those of their connection.
 - The push model of the Security Key Service (Part 14 §8.6, §8.7,
   `security.KeyPusher`, `server.SKSKeyPusher`, v1.43.0): the previous key is not pushed: SetSecurityKeys (§9.1.3.3) has no argument for
   it. A target (`EnableSecurityKeyPush`) has one KeyRing per SecurityGroupId:
@@ -139,8 +141,7 @@ behaviour you may notice, and the deviations of peers are in
   ones discarded too. A Subscriber that receives that bit fetches keys if its
   KeySource can (`sks.KeySource`), for DataSetMessages and Action messages;
   announcements, which have no MessageNonce check, do not make it. A SecurityGroup of a
-  restored configuration is gated after it until the next key change. The
-  SKS has no RolePermissions of a SecurityGroup (its Authorizer decides).
+  restored configuration is gated after it until the next key change.
 - The PubSub configuration of a server (`server.WithPubSub`, the configuration
   Methods and the PubSubConfiguration file) lives in memory unless
   `server.WithPubSubStore` persists it (Part 14 §9.1.2, `server/pubsubstore`,
@@ -516,10 +517,7 @@ behaviour you may notice, and the deviations of peers are in
   translate a PriorityLabel (OPC 10000-14 §5.4.6.4).
 - PubSub TransportSettings: the standard types of docs/pubsub.md#transportsettings
   are supported, any other is refused, also a vendor type that decodes; an
-  application cannot add one. The ResourceUri and AuthenticationProfileUri (key
-  credentials) of the broker types are not looked up: the credentials are those
-  of `WithTransportConfig`, one set for a connection
-  (docs/pubsub.md#credentials-of-a-broker).
+  application cannot add one.
 - PubSub Actions over UDP: a host name in the ResponseAddress of a request
   (OPC 10000-14 §7.3.2.3) is refused, so that a request does not have the
   Responder look up names (docs/pubsub.md#actions).

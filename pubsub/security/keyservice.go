@@ -52,6 +52,14 @@ type SecurityGroupConfig struct {
 	// PublishSubscribe.SecurityGroups the group is listed in; empty for
 	// the SecurityGroups folder itself.
 	SecurityGroupFolder []string
+	// RolePermissions control "the access to the security keys for the
+	// SecurityGroup through the Method GetSecurityKeys" (§8.4.1): next to the
+	// Authorizer, the caller needs a role with the Call Permission. Without
+	// any the Authorizer alone decides. They are not changed.
+	RolePermissions []*ua.RolePermissionType
+	// GroupProperties are "additional properties for the security group"
+	// (§6.2.12.2), which have no meaning here. They are not changed.
+	GroupProperties []*ua.KeyValuePair
 }
 
 // SecurityKeys is the result of GetSecurityKeys and the input of
@@ -130,9 +138,19 @@ func NewKeyService(opts ...Option) *KeyService {
 }
 
 // Authorize checks a call of a remote caller with the KeyService's
-// Authorizer, see the package function Authorize.
+// Authorizer, see the package function Authorize, and OpGetSecurityKeys with
+// the RolePermissions of the SecurityGroup as well: "If the user used to call
+// this Method does not have the Call Permission set for the RolePermissions
+// parameter for the related SecurityGroupType Object, the Server shall return
+// Bad_UserAccessDenied" (Part 14 §8.3.2).
 func (ks *KeyService) Authorize(ctx context.Context, c *Caller, op Operation, securityGroupID string) error {
-	return Authorize(ctx, ks.authorizer, c, op, securityGroupID)
+	if err := Authorize(ctx, ks.authorizer, c, op, securityGroupID); err != nil || op != OpGetSecurityKeys {
+		return err
+	}
+	if g, _ := ks.SecurityGroup(securityGroupID); !mayCall(g.RolePermissions, c) {
+		return ua.StatusBadUserAccessDenied
+	}
+	return nil
 }
 
 // OnChange registers a function called after a SecurityGroup was added,
@@ -227,6 +245,12 @@ func (cfg *SecurityGroupConfig) check() (Policy, error) {
 	if slices.Contains(cfg.SecurityGroupFolder, "") {
 		return nil, fmt.Errorf("pubsub/security: empty SecurityGroupFolder name: %w", ua.StatusBadInvalidArgument)
 	}
+	if err := checkPermissions(cfg.RolePermissions); err != nil {
+		return nil, err
+	}
+	if err := checkProperties(cfg.GroupProperties); err != nil {
+		return nil, err
+	}
 	policy, err := PolicyByURI(cfg.SecurityPolicyURI)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", err, ua.StatusBadSecurityPolicyRejected)
@@ -294,6 +318,8 @@ func (ks *KeyService) SecurityGroups() []SecurityGroupConfig {
 
 func cloneConfig(c SecurityGroupConfig) SecurityGroupConfig {
 	c.SecurityGroupFolder = slices.Clone(c.SecurityGroupFolder)
+	c.RolePermissions = slices.Clone(c.RolePermissions)
+	c.GroupProperties = slices.Clone(c.GroupProperties)
 	return c
 }
 

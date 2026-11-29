@@ -292,10 +292,10 @@ func (p *PubSub) receiveOn(c *connection, gen uint64, m *transport.Message, std 
 	}
 	snap := slices.DeleteFunc(p.snapshotReaders(c), func(s readerSnap) bool {
 		if rc != nil {
-			return s.r.at != rc.at
+			return s.r.at != rc.at || s.r.auth != rc.auth
 		}
 		// The announcements are for all readers.
-		return s.r.at != (receiveAddress{}) && !announced
+		return s.r.at != (receiveAddress{}) && !announced || s.r.auth != (brokerAuth{})
 	})
 	if len(snap) == 0 && !probe {
 		// A publisher listening for probes on its address hears its

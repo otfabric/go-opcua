@@ -2358,6 +2358,18 @@ IssuedTokenValidator validates an IssuedIdentityToken (a JWT, a Kerberos ticket 
 
 Return nil to accept the token, or an error to reject it (ua.StatusBadIdentityTokenRejected or ua.StatusBadUserAccessDenied).
 
+### type KeyCredential
+
+```go
+type KeyCredential struct {
+	// Name is the BrowseName of the Object.
+	Name string
+	pubsub.KeyCredential
+}
+```
+
+KeyCredential is a KeyCredential of a server with the Name of its KeyCredentialConfigurationType Object (OPC 10000-12 §8.6.5).
+
 ### type LDSOption
 
 ```go
@@ -4145,6 +4157,16 @@ WithIssuedTokenValidator registers the validator called during ActivateSession w
 
 If no validator is registered the server rejects all issued tokens, as it does X.509 user tokens without an X509UserValidator.
 
+#### func WithKeyCredentials
+
+```go
+func WithKeyCredentials(creds ...KeyCredential) Option
+```
+
+WithKeyCredentials sets the KeyCredentials of the server for the brokers of its PubSubConnections: the ResourceUri and AuthenticationProfileUri of broker TransportSettings select one of them (OPC 10000-14 §6.4.2.2, [pubsub.WithKeyCredentials](https://pkg.go.dev/github.com/otfabric/go-opcua/pubsub#WithKeyCredentials)), and for the SKS it pulls keys from (§6.2.5.4 Table 40, [Server.KeyCredentials](#func-server-keycredentials)). Each has an Object of KeyCredentialConfigurationType in the KeyCredentialConfiguration folder of ServerConfiguration with its ResourceUri, ProfileUri and EndpointUrls (OPC 10000-12 §8.6.4, §8.6.5), for the roles SecurityAdmin and ConfigureAdmin. The CredentialId, an optional Property, and the secret are in no node; the server keeps both in memory, and [Server.SetKeyCredential](#func-server-setkeycredential) replaces them. The Methods of the push model (§8.6.3, §8.6.6 to §8.6.8) are not served.
+
+A KeyCredential needs a Name, a pair of ResourceUri and ProfileUri that no other one has, EndpointUrls, which limit the brokers it is sent to, and a CredentialId. It needs [WithPubSub](#func-withpubsub).
+
 #### func WithLocalDiscoveryServer
 
 ```go
@@ -4357,6 +4379,24 @@ func WithPubSubAuthorizer(a PubSubAuthorizer) Option
 WithPubSubAuthorizer restricts the PubSub configuration methods. Without it every session the AccessController allows to call them (CheckCall) may call them, as with open62541; the RBACAccessController allows them to ConfigureAdmin only (the RolePermissions of AddConnection in the standard NodeSet, given to every configuration method).
 
 Whatever the authorizer, a session that configures a reader must be allowed to write its TargetVariables (CheckWrite and AccessLevel for the Value, CheckWrite and WriteMask for other Attributes), and one that adds published variables must be allowed to read them (CheckRead): Bad\_UserAccessDenied, Bad\_NotWritable otherwise. The runtime writes a target Attribute other than the Value only where its WriteMask allows it.
+
+#### func WithPubSubConfigurationProperties
+
+```go
+func WithPubSubConfigurationProperties(props ...*ua.KeyValuePair) Option
+```
+
+WithPubSubConfigurationProperties sets the ConfigurationProperties of the PubSub configuration: "additional properties for the PubSub configuration", whose meaning is that of transport protocol mappings or vendor-specific (Part 14 §6.2.12.4). They are in the PubSubConfiguration file, whose CloseAndUpdate merges others into them by key (§9.1.3.7.6). Those of a configuration [WithPubSubStore](#func-withpubsubstore) restores, none included, replace them. It needs [WithPubSub](#func-withpubsub).
+
+#### func WithPubSubDefaultSecurityKeyServices
+
+```go
+func WithPubSubDefaultSecurityKeyServices(services ...*ua.EndpointDescription) Option
+```
+
+WithPubSubDefaultSecurityKeyServices sets the DefaultSecurityKeyServices of the PubSub configuration: "The value is as default if not overwritten in the groups or DataSetReaders" (Part 14 §6.2.12.4). They are in the PubSubConfiguration file, whose CloseAndUpdate replaces them, and the caller of SetSecurityKeys for a group without SecurityKeyServices must be one of them ([Server.EnableSecurityKeyPush](#func-server-enablesecuritykeypush)). An sks.Puller pulls from them with [Server.PubSubDefaultSecurityKeyServices](#func-server-pubsubdefaultsecuritykeyservices). Those of a configuration [WithPubSubStore](#func-withpubsubstore) restores, none included, replace them.
+
+Each needs an ApplicationUri, the ApplicationType Server (pull) or Client (push), and the SecurityMode SignAndEncrypt (§6.2.5.4 Table 40). It needs [WithPubSub](#func-withpubsub).
 
 #### func WithPubSubStore
 
@@ -6068,6 +6108,14 @@ A BrowseName without a namespace prefix is a name in the OPC UA namespace, 0, wh
 
 This is the primary public API for loading custom NodeSet data. Users do not need to import the schema package directly.
 
+#### func (Server) KeyCredentials
+
+```go
+func (s *Server) KeyCredentials(resourceURI string) []pubsub.KeyCredential
+```
+
+KeyCredentials returns the KeyCredentials of [WithKeyCredentials](#func-withkeycredentials) with a ResourceUri, with their secrets: the KeyCredentials of an sks.EndpointDialer.
+
 #### func (Server) Namespace
 
 ```go
@@ -6150,7 +6198,7 @@ PubSubComponentID returns the PubSub component of an object of the information m
 func (s *Server) PubSubDefaultSecurityKeyServices() []*ua.EndpointDescription
 ```
 
-PubSubDefaultSecurityKeyServices returns the DefaultSecurityKeyServices of the PubSub configuration: those of the groups and DataSetReaders that have no SecurityKeyServices (Part 14 §6.2.12.4). CloseAndUpdate sets them, and [WithPubSubStore](#func-withpubsubstore) keeps them. It is the DefaultSecurityKeyServices of an sks.Puller on the runtime of the server. The caller does not change the elements.
+PubSubDefaultSecurityKeyServices returns the DefaultSecurityKeyServices of the PubSub configuration: those of the groups and DataSetReaders that have no SecurityKeyServices (Part 14 §6.2.12.4). [WithPubSubDefaultSecurityKeyServices](#func-withpubsubdefaultsecuritykeyservices) and CloseAndUpdate set them, and [WithPubSubStore](#func-withpubsubstore) keeps them. It is the DefaultSecurityKeyServices of an sks.Puller on the runtime of the server. The caller does not change the elements.
 
 #### func (Server) PubSubNodeID
 
@@ -6380,6 +6428,14 @@ func (s *Server) SetHistorian(h HistoryProvider)
 
 SetHistorian attaches a HistoryProvider for HistoryRead support. Pass nil to disable historical access (HistoryRead returns BadHistoryOperationUnsupported). A provider that also implements [EventHistoryProvider](#type-eventhistoryprovider) keeps the event history of the HistoricalEventNodes ([Server.EnableEventHistory](#func-server-enableeventhistory)). The HistoryServerCapabilities report what the provider supports; their AggregateFunctions folder organizes the Aggregates of its processed reads (see [AggregateFunctionLister](#type-aggregatefunctionlister)).
 
+#### func (Server) SetKeyCredential
+
+```go
+func (s *Server) SetKeyCredential(name, credentialID, secret string) error
+```
+
+SetKeyCredential replaces the CredentialId and the secret of the KeyCredential of [WithKeyCredentials](#func-withkeycredentials) called name, as UpdateCredential does (OPC 10000-12 §8.6.7). A connection uses them when it is opened the next time. It returns Bad\_NotFound if there is no such KeyCredential and Bad\_InvalidArgument for an empty CredentialId.
+
 #### func (Server) SetNamespaceDefaults
 
 ```go
@@ -6466,7 +6522,7 @@ The opc.tcp endpoints come first, then the opc.wss and the opc.https ones.
 func (s *Server) UpdatePubSubConfiguration(ctx context.Context, cfg *ua.PubSubConfiguration2DataType, requireCompleteUpdate bool, refs []*ua.PubSubConfigurationRefDataType) (*PubSubConfigurationUpdate, ua.StatusCode)
 ```
 
-UpdatePubSubConfiguration applies cfg to the PubSub configuration of the server for the session of the Method call in ctx, as the CloseAndUpdate Method of PublishSubscribe.PubSubConfiguration (Part 14 §9.1.3.7.6) does with a file holding cfg: requireCompleteUpdate and refs have the meaning of its arguments of the same name.
+UpdatePubSubConfiguration applies cfg to the PubSub configuration of the server for the session of the Method call in ctx, as the CloseAndUpdate Method of PublishSubscribe.PubSubConfiguration (Part 14 §9.1.3.7.6) does with a file holding cfg: requireCompleteUpdate and refs have the meaning of its arguments of the same name. The SecurityKeyServices of cfg are not checked as those of a file are.
 
 It returns Bad\_NotSupported when the server has no PubSub information model ([WithPubSub](#func-withpubsub)), Bad\_NothingToDo without refs, and Bad\_TypeMismatch without cfg.
 
