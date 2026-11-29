@@ -36,3 +36,10 @@ func TestSKSOf(t *testing.T) {
 	s := &uafx.SecurityKeyServerAddressConf{UsePushModel: true}
 	assert.Same(t, s, sksOf(&conf{SecurityKeyServer: s}))
 }
+
+// TestSKSStructure: a structure that cannot be encoded has a null value.
+func TestSKSStructure(t *testing.T) {
+	p := &projector{c: &ConnectionManager{}}
+	assert.Nil(t, p.structure(&uafx.SecurityKeyServerAddress{}))
+	assert.IsType(t, &ua.ExtensionObject{}, testProjector().structure(&uafx.SecurityKeyServerAddress{}))
+}

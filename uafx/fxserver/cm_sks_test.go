@@ -210,3 +210,28 @@ func TestConnectionManagerServerAddress(t *testing.T) {
 	require.Equal(t, ua.StatusOK, f.write(t, f.c, f.node(n+".SecurityMode"), int32(ua.MessageSecurityModeSign)))
 	assert.Equal(t, &uafx.ServerAddress{Address: "opc.tcp://plc:4840", SecurityMode: ua.MessageSecurityModeSign, ServerURI: "urn:PLC1"}, f.structureOf(t, n))
 }
+
+// TestConnectionManagerSecurityKeyServer_Nodes: a set whose SKS Variables
+// cannot be added is not exposed, and leaves none of its nodes behind; the
+// Variables have defaults for a configuration without SKS.
+func TestConnectionManagerSecurityKeyServer_Nodes(t *testing.T) {
+	t.Parallel()
+	f := newCMFX(t, fxserver.ConnectionManagerOptions{Editable: true})
+	c := cmConf("Taken")
+	c.SecurityKeyServer = sksConf()
+	require.NoError(t, fxserver.BuildSet(f.cm, "Taken", c, cmConf("Taken")))
+
+	const set = "cm.set:Taken"
+	ns, err := f.srv.Namespace(int(f.ns.CM))
+	require.NoError(t, err)
+	for _, suffix := range []string{".SecurityKeyServer", ".SecurityKeyServer.Address", ".SecurityKeyServer.UsePushModel",
+		".SecurityGroups", ".PubSubKeyPushTargets"} {
+		n := server.NewVariableNode(ua.NewStringNodeID(f.ns.CM, set+suffix), "taken", int32(1))
+		ns.AddNode(n)
+		require.ErrorIs(t, fxserver.BuildSet(f.cm, "Taken", c, c), fxserver.ErrConnectionManager, suffix)
+		require.Nil(t, f.srv.Node(ua.NewStringNodeID(f.ns.CM, set)), suffix)
+		require.Nil(t, f.srv.Node(ua.NewStringNodeID(f.ns.CM, set+".Version")), suffix)
+		require.Equal(t, ua.StatusOK, ns.DeleteNode(n.ID()))
+	}
+	require.NoError(t, fxserver.BuildSet(f.cm, "Taken", c, c))
+}

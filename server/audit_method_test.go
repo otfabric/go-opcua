@@ -120,6 +120,10 @@ func TestAuditRefusedCalls(t *testing.T) {
 	serviceCall(t, s, obj.ID(), m.ID())
 
 	require.Equal(t, "i=4000000", s.methodName(n0(4000000)))
+	result := &ua.CallMethodResult{StatusCode: ua.StatusBadMethodInvalid}
+	for _, r := range []*ua.CallMethodRequest{{MethodID: m.ID()}, {ObjectID: obj.ID()}} {
+		require.Same(t, result, s.refuseCall(context.Background(), r, result))
+	}
 }
 
 // TestObserveRefusedCalls: a refused call is seen without auditing too, that of

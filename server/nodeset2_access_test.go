@@ -205,6 +205,9 @@ func protectedNodes() []string {
 		// The application's own.
 		accessVariable(1, "1:Own", al, ref("HasComponent", "ns=1;i=103"), `<Reference ReferenceType="HasTypeDefinition">ns=1;i=101</Reference>`),
 		accessVariable(2, "1:Own2", al+` ParentNodeId="ns=1;i=103"`),
+		// Two that organize each other.
+		accessVariable(3, "1:Cycle", al, ref("Organizes", "ns=1;i=4")),
+		accessVariable(4, "1:Cycle2", al, ref("Organizes", "ns=1;i=3")),
 		// Of a type definition.
 		accessVariable(10, "1:Child", al, ref("HasComponent", "ns=1;i=100"), `<Reference ReferenceType="HasModellingRule">i=78</Reference>`),
 		accessVariable(11, "1:Grandchild", al, ref("HasProperty", "ns=1;i=102")),
@@ -213,6 +216,7 @@ func protectedNodes() []string {
 		accessVariable(14, "1:Parent", al+` ParentNodeId="ns=1;i=100"`),
 		accessVariable(15, "1:BadParent", al+` ParentNodeId="x=1"`),
 		accessVariable(16, "1:NoParent", al+` ParentNodeId="ns=1;i=999"`),
+		accessVariable(17, "1:NoNode", al, ref("HasComponent", "ns=1;i=999")),
 		// Of a model of the OPC Foundation, a Role among them.
 		accessVariable(20, "2:Status", al, ref("HasComponent", "ns=1;i=103")),
 		accessVariable(21, "ApplicationsExclude", al, ref("HasProperty", "ns=1;i=103")),
@@ -236,7 +240,7 @@ func TestImportNodeSet_ProtectedNodes(t *testing.T) {
 		require.Equal(t, user, accessAttr(t, srv, i, ua.AttributeIDUserAccessLevel), i)
 		require.Equal(t, mask, accessAttr(t, srv, i, ua.AttributeIDUserWriteMask), i)
 	}
-	protected := []uint32{10, 11, 12, 13, 14, 15, 16, 20, 21, 22}
+	protected := []uint32{10, 11, 12, 13, 14, 15, 16, 17, 20, 21, 22}
 	for name, controller := range map[string]func(*Server) AccessController{
 		"default":  func(*Server) AccessController { return DefaultAccessController{} },
 		"pointer":  func(*Server) AccessController { return &DefaultAccessController{} },
@@ -249,6 +253,8 @@ func TestImportNodeSet_ProtectedNodes(t *testing.T) {
 			require.NoError(t, srv.ImportNodeSetXML(accessNodeSet("urn:test:access", "", protectedNodes()...)))
 			check(t, srv, 1, true)
 			check(t, srv, 2, true)
+			check(t, srv, 3, true)
+			check(t, srv, 4, true)
 			for _, i := range protected {
 				check(t, srv, i, false)
 			}

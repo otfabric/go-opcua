@@ -116,3 +116,43 @@ func TestOtherServers(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []*ua.NodeID{near}, act.controls)
 }
+
+// shortReads is a refSession whose Read returns res.
+type shortReads struct {
+	refSession
+	res []*ua.DataValue
+}
+
+func (s *shortReads) Read(context.Context, *ua.ReadRequest) (*ua.ReadResponse, error) {
+	return &ua.ReadResponse{Results: s.res}, nil
+}
+
+// TestReadPropsNotRead: a value that the server does not return is an error,
+// also that of an optional Property it has; one it does not have is not read.
+func TestReadPropsNotRead(t *testing.T) {
+	ctx := context.Background()
+	n := ua.NewStringNodeID(2, "group")
+	s := &shortReads{}
+	prop := func(name string) *ua.ReferenceDescription {
+		return &ua.ReferenceDescription{NodeID: ua.NewExpandedNodeID(ua.NewStringNodeID(2, name), "", 0), BrowseName: &ua.QualifiedName{Name: name}}
+	}
+	s.refs = map[string][]*ua.ReferenceDescription{n.String(): {prop("SecurityMode")}}
+	paths := []string{"SecurityMode", "SecurityKeyServices"}
+	mode := &ua.DataValue{EncodingMask: ua.DataValueValue, Value: ua.MustVariant(int32(1))}
+
+	s.res = []*ua.DataValue{mode}
+	got, err := readProps(ctx, testTarget(s), n, paths)
+	require.NoError(t, err)
+	require.Equal(t, map[string]*ua.Variant{"SecurityMode": mode.Value}, got)
+
+	s.res = []*ua.DataValue{mode, mode}
+	_, err = readProps(ctx, testTarget(s), n, paths)
+	require.ErrorContains(t, err, "2 results")
+
+	s.refs[n.String()] = append(s.refs[n.String()], prop("SecurityKeyServices"))
+	for _, dv := range []*ua.DataValue{nil, {EncodingMask: ua.DataValueStatusCode, Status: ua.StatusBadUserAccessDenied}} {
+		s.res = []*ua.DataValue{mode, dv}
+		_, err = readProps(ctx, testTarget(s), n, paths)
+		require.ErrorContains(t, err, "the SecurityKeyServices of ")
+	}
+}

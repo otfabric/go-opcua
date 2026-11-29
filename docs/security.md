@@ -1102,7 +1102,7 @@ Code in the server that calls `Node.SetAttribute` directly is not subject to the
 Protected are the nodes for which the document does not tell who may write them, or whose writes have constraints that only their runtime knows:
 
 - the nodes of namespace 0, and nodes with a BrowseName of namespace 0 or of another model of the OPC Foundation (a namespace below `http://opcfoundation.org/UA/`): the declarations, status, capabilities and configuration of DI, UAFX and the others, and the Properties of Roles;
-- types and the nodes of type definitions. A Mandatory child that AddNodes makes of an InstanceDeclaration begins with its attributes and is closed too;
+- types and the nodes of type definitions. A Mandatory child that AddNodes makes of an InstanceDeclaration begins with its attributes and is closed too. So is a node with a parent that the server does not have, as that may be a type;
 - variables of SelectionListType, whose RestrictToList (OPC 10000-5 §7.18) the application enforces;
 - nodes with RolePermissions, of their own or the default ones of their Model, when the server has the `DefaultAccessController`, which does not enforce them.
 

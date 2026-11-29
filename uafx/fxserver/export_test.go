@@ -8,6 +8,7 @@ import (
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uafx"
 	"github.com/otfabric/go-opcua/uafx/fxcm"
 )
 
@@ -256,4 +257,18 @@ func WithNamespaces(v []byte, name string, uris []string) ([]byte, error) {
 	}
 	d.DataSetMetaData.Namespaces = uris
 	return encodeComponent(cr)
+}
+
+// BuildSet builds the nodes of a set named name with the configuration c, as
+// for a set of the Manager, and drops them again after they showed v.
+func BuildSet(cm *ConnectionManager, name string, c, v *uafx.ConnectionConfigurationSetConf) error {
+	cm.mu.Lock()
+	defer cm.mu.Unlock()
+	s, err := cm.buildSetLocked(fxcm.SetKey{Name: name}, c, shapeOf(c))
+	if err != nil {
+		return err
+	}
+	cm.refreshSetLocked(s, &cmView{conf: v, set: s, c: cm})
+	cm.dropSetLocked(s)
+	return nil
 }

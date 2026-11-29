@@ -77,10 +77,7 @@ func (s *Server) importAccess(nodes *nodeset.Set) {
 		if !level && mask == 0 {
 			continue
 		}
-		nid, err := ua.ParseNodeID(x.NodeID)
-		if err != nil {
-			continue
-		}
+		nid, _ := ua.ParseNodeID(x.NodeID)
 		n := s.Node(nid)
 		if n == nil || s.protectedNode(n, x) {
 			continue
@@ -124,15 +121,18 @@ func (s *Server) protectedNode(n *Node, x *nodeset.Node) bool {
 	if s.isSubtypeOf(nodeTypeDefinition(n), ua.NewNumericNodeID(0, id.SelectionListType)) || s.ofTypeDefinition(n) {
 		return true
 	}
-	// A child may name its parent without a Reference to it (Part 6 §F.7). One
-	// that the server does not have may be a type.
+	// A parent that the server does not have may be a type of a document that
+	// is imported later.
+	for _, r := range x.References {
+		if target, _ := ua.ParseNodeID(r.Target); !r.IsForward && s.Node(target) == nil {
+			return true
+		}
+	}
+	// A child may name its parent without a Reference to it (Part 6 §F.7).
 	if x.ParentNodeID == "" {
 		return false
 	}
-	parent, err := ua.ParseNodeID(x.ParentNodeID)
-	if err != nil {
-		return true
-	}
+	parent, _ := ua.ParseNodeID(x.ParentNodeID)
 	p := s.Node(parent)
 	return p == nil || s.ofTypeDefinition(p)
 }
