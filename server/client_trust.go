@@ -172,13 +172,18 @@ func WithTrustListValidation(o ua.TrustListValidationOptions) Option {
 // closed once the requests they have sent are answered, and the Sessions of
 // opc.https and opcua+uajson, which have no SecureChannel of their own, too.
 //
+// With push management it replaces the list of the DefaultApplicationGroup,
+// see [Server.SetGroupTrustList].
+//
 // The current list stays when tl is nil or does not parse, or the server has
-// none to replace: the trust list of a server with push management is that
-// of its DefaultApplicationGroup.
+// none to replace.
 func (s *Server) SetClientTrustList(tl *ua.TrustListDataType) error {
+	if s.push != nil {
+		return s.SetGroupTrustList(context.Background(), s.push.groups[groupApplication].nodeID(), tl)
+	}
 	ct := s.cfg.clientTrust
 	if ct == nil {
-		return errors.New("server: SetClientTrustList: the server has no list of WithClientTrustList or WithClientCertificateTrustList")
+		return errors.New("server: SetClientTrustList: the server has no trust list")
 	}
 	if tl == nil {
 		return errors.New("server: SetClientTrustList: no trust list")

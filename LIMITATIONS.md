@@ -296,19 +296,23 @@ behaviour you may notice, and the deviations of peers are in
   the CRLs of the list, not online (OCSP) and not per CA; a partial or
   indirect CRL does not count as one. The host name is checked only for a
   certificate that is not trusted (`OnUntrustedCertificate`).
-- Client certificate validation of the server: `WithPushManagement` checks
-  revocation from the CRLs of its trust list, but a CA without a current CRL
-  is no error (§6.1.3 Table 100, "Find Revocation List"); Table 100 wants
-  Bad_SecurityChecksFailed reported to the client where the server reports the
-  StatusCode of the step. `WithClientCertificateTrustList` checks no
-  revocation.
+  `TrustedCertificates` alone checks no revocation, where the server has no
+  trust list without it.
+- Client and user certificate validation of the server (OPC 10000-4 §6.1.3):
+  revocation is checked from the CRLs of the trust list only, not online
+  (OCSP). Of the validation options of OPC 10000-12 §7.8.2.10 the two that
+  suppress an unknown revocation status are supported, as options of the
+  server; its TrustList objects do not have the optional
+  DefaultValidationOptions Property (§7.8.2.1), so a manager cannot read or
+  change them. A `WithX509UserValidator` without push management and a
+  `WithClientCertificateValidator` check what the application makes them
+  check.
 - Certificates of open connections (OPC 10000-4 §6.1.7) are validated again at
   each renewal of the SecurityToken and when a trust list is replaced. Not
   done: the check at the same rate of sessions without one (opc.https, and
   opcua+uajson over opc.wss), which §6.1.7 recommends ("should"); a server
-  certificate changed by ApplyChanges does not make open channels renegotiate,
-  nor a user trust list re-evaluate the users of open sessions (OPC 10000-12
-  §7.10.9); a validator of `WithClientCertificateValidator` is asked again at
+  certificate changed by ApplyChanges does not make open channels renegotiate
+  (OPC 10000-12 §7.10.9); a validator of `WithClientCertificateValidator` is asked again at
   renewals only.
 - Profiles of OPC 10000-7: the server claims the Micro Embedded Device 2025
   Server Profile, whose mandatory ConformanceUnits are all evidenced in

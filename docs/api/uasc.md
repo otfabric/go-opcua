@@ -357,7 +357,9 @@ type Config struct {
 	// invoked for every OpenSecureChannel, issue or renewal (OPC 10000-4
 	// §6.1.7), after the peer certificate is known. Return nil to accept;
 	// return a ua.StatusCode (typically StatusBadCertificateUntrusted) to
-	// reject the request, which closes the connection.
+	// reject the request, which closes the connection. The client is told
+	// Bad_SecurityChecksFailed where OPC 10000-4 §6.1.3 Table 100 demands it,
+	// for Bad_CertificateUntrusted among others.
 	// Nil means no application-certificate trust check at channel open.
 	ClientCertificateValidator func(certDER []byte) error
 
@@ -375,7 +377,8 @@ type Config struct {
 	// OpenSecureChannelHook, when set on a server SecureChannel, is called
 	// for every OpenSecureChannel request the channel handled, issue or
 	// renewal, with the status it was answered with: StatusOK once the
-	// response has been sent, the error otherwise. A request the channel
+	// response has been sent, the error otherwise, which for a client
+	// certificate is that of ClientCertificateValidator. A request the channel
 	// cannot decrypt or verify is not seen. The hook runs on the goroutine
 	// that reads the channel and must not block.
 	OpenSecureChannelHook func(req *ua.OpenSecureChannelRequest, status ua.StatusCode)

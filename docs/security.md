@@ -488,17 +488,27 @@ A server with `server.WithPushManagement` (Part 12 §7) is managed at run
 time: a client with the SecurityAdmin role (package `gds`) replaces the trust
 list and the application instance certificate. Its trust list then decides
 which client application certificates new channels and sessions accept —
-issuer certificates complete chains, CRLs revoke (`Bad_CertificateRevoked`,
-`Bad_CertificateIssuerRevoked`), rejected certificates are listed by
-GetRejectedList.
+issuer certificates complete chains, every CA needs a current CRL
+([below](#validating-client-certificates-server)), rejected certificates are
+listed by GetRejectedList.
 
 - **Who may manage it.** The methods are refused on channels that are not
   SignAndEncrypt (`Bad_SecurityModeInsufficient`) and to sessions without the
   SecurityAdmin role (`Bad_UserAccessDenied`, Part 12 §7.2); grant the role
   with `WithRoleMapper` to an authenticated user only. `PushManagement.Authorizer`
   replaces the role check, not the SignAndEncrypt one.
-- **The first trust list** must trust the manager's certificate (or its CA),
-  or nobody can connect securely to change it.
+- **The first trust list** must trust the manager's certificate (or its CA,
+  with its CRL), or nobody can connect securely to change it.
+- **Every trust list needs the CRLs of its CAs.** One that is pushed without
+  them is accepted ("All suppressible errors shall be ignored", Part 12
+  §7.8.2.5) and applied, and then refuses the clients of those CAs, the
+  manager among them: it gets the response of ApplyChanges, its channel is
+  closed and it cannot connect again. "Note that some Clients may not be able
+  to reconnect because they are no longer trusted" (§7.10.9). The same when the
+  CRLs expire before new ones are pushed. Keep a second manager with a
+  self-signed certificate in the list, or another way to the server's
+  configuration. A server that pulls its trust lists from a GDS passes them to
+  `Server.SetGroupTrustList`.
 - **Changes are transactional**: they take effect at ApplyChanges, so a
   half-written trust list never validates a channel. A new application trust
   list is applied to the open channels too: those whose client certificate it
@@ -973,7 +983,8 @@ ApplicationsExclude and EndpointsExclude. What it means for security:
   channel read them.
 - Application rules and Applications use the ApplicationUri of the Client
   Certificate, and only of one the server validated
-  (`WithClientCertificateTrustList`, `WithClientCertificateValidator` or
+  (`WithClientTrustList`, `WithClientCertificateTrustList`,
+  `WithClientCertificateValidator` or
   push management) on a signed channel: without a validator the server
   accepts any certificate, so none counts as trusted.
 - Role and GroupId rules read the `roles` and `groups` claims of a JWT
@@ -1060,7 +1071,7 @@ Table 100, and the error wraps their StatusCode:
 | Nothing in the chain is revoked; never suppressed | `Bad_CertificateRevoked`, `Bad_CertificateIssuerRevoked` |
 
 Key usage and the ApplicationUri are checked as above. A revocation list is
-current until its nextUpdate, and when it has no critical extension (a delta,
+current from its thisUpdate until its nextUpdate, and when it has no critical extension (a delta,
 partial or indirect list); a certificate on an outdated list stays revoked.
 The host name is not checked for a trusted certificate, and nothing is looked
 up online (OCSP).
@@ -1099,20 +1110,58 @@ host or application.
 
 ### Validating Client Certificates (server)
 
-Reject untrusted client application certificates at **OpenSecureChannel** (CreateSession is still checked as defense-in-depth). On a session with SecurityPolicy None the server ignores the certificate a client sends in CreateSession, as Part 4 §5.7.2.2 requires: the trust list does not refuse it, and `Session.ClientCertificate` is nil.
+`server.WithClientTrustList` is the server's `opcua.TrustList`, with the same
+validation: the table [above](#trust-list-with-revocation-client) applies,
+`Server.SetClientTrustList` replaces the list and `WithTrustListValidation`
+suppresses a missing revocation list. A client application certificate that is
+not accepted is rejected at **OpenSecureChannel** (CreateSession is still checked as defense-in-depth). On a session with SecurityPolicy None the server ignores the certificate a client sends in CreateSession, as Part 4 §5.7.2.2 requires: the trust list does not refuse it, and `Session.ClientCertificate` is nil.
 
 ```go
 caDER, _ := os.ReadFile("client-ca.der")
 s, _ := server.New(
-    server.WithClientCertificateTrustList(caDER),
+    server.WithClientTrustList(&ua.TrustListDataType{
+        TrustedCertificates: [][]byte{caDER},
+        TrustedCrls:         [][]byte{crlDER}, // of the CA, current
+    }),
     // ...
 )
 ```
 
-Untrusted clients receive `BadCertificateUntrusted`. The validator is called
-again at every renewal of the SecurityToken, see below. `WithPushManagement`
-validates against its trust list, revocation lists included; a CA without a
-revocation list is no error there.
+- **A certificate of a CA needs the current revocation list of each CA of its
+  chain** (OPC 10000-4 §6.1.3 Table 100, Find Revocation List), also when the
+  certificate itself is in the list. Without it, and once its nextUpdate has
+  passed, the client is refused at the next connection, renewal and session. A
+  self-signed certificate in the list needs none. **Read the lists again before
+  their nextUpdate**, see [below](#certificates-of-open-connections).
+- `WithClientCertificateTrustList(certs...)` has no revocation lists. It is
+  enough for self-signed certificates; for a CA give the lists with
+  `SetClientTrustList` or use `WithClientTrustList`.
+- **Suppression** is per server and for an unknown status only:
+  `WithTrustListValidation` (application certificates),
+  `PushManagement.HTTPSTrustListValidation`, `UserTokenTrustListValidation` and
+  `CertificateGroup.TrustListValidation` take
+  SuppressRevocationStatusUnknown, for the certificate, and
+  SuppressIssuerRevocationStatusUnknown, for its issuers (OPC 10000-12
+  §7.8.2.10). A certificate on a revocation list, an outdated one too, is
+  refused in any case. Each suppressed error is logged at Warn and reported as
+  AuditCertificateRevokedEventType with Status true.
+- **What the client is told.** `Bad_SecurityChecksFailed` for a certificate
+  that is not trusted, is revoked, has an unknown revocation status or an
+  incomplete chain ("If this check fails on the Server side, the error
+  Bad_SecurityChecksFailed shall be reported back to the Client", Table 100);
+  validity, usage and URI errors have their own StatusCode. The detail is in
+  the log, in `Rejection.Status` of the `SessionObserver` and in the audit
+  events: an AuditCertificateEventType subtype, named by the message of the
+  service event and the CertificateErrorEventId of
+  AuditOpenSecureChannelEventType.
+- **User certificates** (X.509 user identity tokens) have the trust list and
+  the options of the DefaultUserTokenGroup of push management. The client is
+  told `Bad_IdentityTokenRejected` (§5.7.3.3), the audit events have the
+  detail. Without push management `WithX509UserValidator` decides.
+
+A `WithClientCertificateValidator` decides for itself; the StatusCode it
+returns is mapped as above. `WithPushManagement` validates against its trust
+list.
 
 ### Certificates of Open Connections
 
@@ -1123,8 +1172,7 @@ certificate before it sends the renewal (at three quarters of the token
 lifetime, 45 minutes by default, `opcua.Lifetime`), the server the client
 certificate before it answers it. It is the validation of a new connection,
 with the current trust list, the current time and the options in force, so a
-certificate, an issuer or (client, `TrustList`) a revocation list that has
-expired, and a certificate that was revoked, end the connection at the next
+certificate, an issuer or a revocation list that has expired, and a certificate that was revoked, end the connection at the next
 renewal. There is no option to leave the check out other than those that
 validate less to begin with (`InsecureSkipVerify`, no server validator).
 
@@ -1135,7 +1183,7 @@ A certificate that is no longer accepted closes the channel: applications
 | Event | Client | Server |
 |-------|--------|--------|
 | Renewal of the SecurityToken | Validates the server certificate, with `OnUntrustedCertificate` where set; a refusal closes the connection and no renewal is sent | Validates the client certificate (trust list or `WithClientCertificateValidator`); a refusal sends the Error message, closes the connection and drops the requests that still wait |
-| Trust list replaced | `Client.SetTrustList` validates the current connection and closes it on a refusal | ApplyChanges and ResetToServerDefaults of push management validate every open channel; one that is refused gets the responses to the requests already received (at most 5 s) and is closed. Sessions and subscriptions live on until they time out (OPC 10000-12 §7.10.9: "Servers may close SecureChannels without discarding any Sessions or Subscriptions") |
+| Trust list replaced | `Client.SetTrustList` validates the current connection and closes it on a refusal | ApplyChanges and ResetToServerDefaults of push management, `SetClientTrustList` and `SetGroupTrustList` validate every open channel; one that is refused gets the responses to the requests already received (at most 5 s) and is closed. Sessions and subscriptions live on until they time out (OPC 10000-12 §7.10.9: "Servers may close SecureChannels without discarding any Sessions or Subscriptions"). A session of opc.https or opcua+uajson, which has no channel to close, is closed with its subscriptions; so is one whose X.509 user a changed user trust list refuses ("the Session and associated Subscriptions are closed", §7.10.9) |
 | Certificate trusted again, or replaced | With AutoReconnect, connects again, see below | Accepts the next OpenSecureChannel; the session can be activated on it |
 
 A validator of the application (`WithClientCertificateValidator`) that changes
@@ -1161,13 +1209,14 @@ lists in the background and does not excuse a missing or expired revocation
 list because the GDS cannot be reached: a connection whose revocation status
 becomes unknown ends at the next renewal
 (`Bad_CertificateRevocationUnknown`, `Bad_CertificateIssuerRevocationUnknown`),
-unless `TrustListValidation` suppresses that bit. The application therefore
+unless `TrustListValidation` or `WithTrustListValidation` suppresses that bit. The application therefore
 
 - reads the trust list from the GDS periodically, well before the first
   nextUpdate of its lists and at least every `UpdateFrequency` the GDS gives
   (`gds.PullClient.ReadTrustList`), and passes the whole list to
-  `Client.SetTrustList`, or to the server through push management;
-- replaces it in one call. `SetTrustList` and ApplyChanges swap the whole list
+  `Client.SetTrustList` and `Server.SetClientTrustList`
+  (`Server.SetGroupTrustList` for another group), or pushes it to the server;
+- replaces it in one call. These calls and ApplyChanges swap the whole list
   at once, so a validation uses either the old or the new one. Pull into a new
   `ua.TrustListDataType` and do not change one that was passed: a failed pull
   leaves the current list in use;
@@ -1189,7 +1238,8 @@ for _, der := range slices.Concat(tl.TrustedCrls, tl.IssuerCrls) {
 
 On opc.https, and on opc.wss with opcua+uajson, TLS protects the connection
 and there is no SecurityToken to renew: the application certificates of a
-session are validated when it is created and activated only.
+session are validated when it is created and activated, and when the trust
+list of the server is replaced.
 
 ### Skipping Validation (Development Only)
 
@@ -1285,7 +1335,7 @@ that address.
 - Configure targets by an address you control. The announcement contains
   nothing secret, but a peer at a wrong address learns that the server exists
   and can try to open a secure channel, where it is subject to the same
-  checks as any client: `WithClientCertificateTrustList`, user
+  checks as any client: the trust list (`WithClientTrustList`), user
   authentication, and the access controller.
 - The number of connections a target can keep in use is limited
   (`ReverseConnectMaxConnections`), and failed attempts back off, so a peer
@@ -1318,7 +1368,7 @@ therefore accepts `RegisterServer` and `RegisterServer2`
   and unregister itself, nobody else.
 
 Which certificates can open a secured channel at all is decided by
-`WithClientCertificateTrustList`. **Without a trust list every certificate is
+`WithClientTrustList`. **Without a trust list every certificate is
 accepted**, so the two rules above only prove that the registrant holds the
 private key of *some* certificate with that URI; configure the trust list on
 a discovery server that is reachable by more than the machines you control.
@@ -1464,7 +1514,8 @@ The Query service set is off by default (`Bad_ServiceUnsupported`): a QueryFirst
 - [ ] Set file permissions on private keys (`0600`)
 - [ ] Validate server certificates with `TrustedCertificates()` or use `InsecureSkipVerify()` explicitly
 - [ ] Select endpoints from the `GetEndpoints` answer by pointer, or give the list with `DiscoveredEndpoints`, so that the client compares it with the CreateSession response; keep `InsecureSkipDiscoveredEndpointsCheck()` for servers whose lists are known to differ
-- [ ] On servers, configure `WithClientCertificateTrustList` (or the trust list of `WithPushManagement`, which replaces it) when accepting encrypted client connections
+- [ ] On servers, configure `WithClientTrustList` (or the trust list of `WithPushManagement`, which replaces it) when accepting encrypted client connections, with the revocation list of every CA
+- [ ] Replace the trust lists of clients and servers before the nextUpdate of their revocation lists, and alert when that fails
 - [ ] For `opc.wss` / `opc.https`, give the listeners a TLS certificate the clients trust (`server.TLSConfig`) and require TLS client certificates where the network calls for it
 - [ ] Enable `server.EnableUAJSON` only where TLS alone is acceptable protection: wss-uajson always runs at security policy None
 - [ ] For reverse connect: use a secured endpoint, pin the server certificate, set `ReverseServerURI`, and bind and firewall the client's listener
@@ -1473,7 +1524,7 @@ The Query service set is off by default (`Bad_ServiceUnsupported`): a QueryFirst
 - [ ] Size `WithMaxSessions`, `WithMaxSubscriptions` and `WithMaxSubscriptionsPerSession` to the clients you expect
 - [ ] Keep `WithOperationLimits` and the monitored item limits as small as the clients allow; enable `WithQuery` only where clients need it
 - [ ] With `WithPushManagement`, grant SecurityAdmin to authenticated users only and persist changes with `pushstore.OpenDir` (or another `CertificateStore`) if they must survive a restart; keep its directory on local storage, owned by the server's user
-- [ ] On a Local Discovery Server, keep secured registration (no `LDSAllowInsecureRegistration`) and configure `WithClientCertificateTrustList`
+- [ ] On a Local Discovery Server, keep secured registration (no `LDSAllowInsecureRegistration`) and configure `WithClientTrustList`
 - [ ] Enable `WithMulticastDiscovery` only on interfaces where the server should be discoverable, and never trust a discovered URL without validating the server certificate
 - [ ] Monitor certificate expiration dates
 - [ ] Rotate certificates on a regular schedule

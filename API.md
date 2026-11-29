@@ -1949,8 +1949,10 @@ server publishes it with `SetServerState`. Without one every request is
 | `WithIssuedTokenOwner(f IssuedTokenOwner)` | How the server learns the owner (ClientUserId) of an accepted issued token that is no JWT announced as such; without one only the very same token moves a session to another SecureChannel or its subscriptions to another session (Part 4 §5.7.3.1, §5.14.7.1) |
 | `WithIssuedTokenPolicy(issuedTokenType, issuerEndpointURL string)` | IssuedTokenType (a URI such as `IssuedTokenTypeJWT`, Part 6 §6.5.2.2) and IssuerEndpointUrl advertised by the IssuedToken UserTokenPolicy (Part 4 §7.41); empty by default |
 | `WithIssuedTokenValidator(v IssuedTokenValidator)` | Callback `func(tok *ua.IssuedIdentityToken) error` called during `ActivateSession` for `IssuedIdentityToken` (token data decrypted where the policy encrypts it); must also call `EnableAuthMode(ua.UserTokenTypeIssuedToken)`; without one, issued tokens are rejected with `BadIdentityTokenRejected` |
-| `WithClientCertificateTrustList(caCertDER ...[]byte)` | Verify the client application certificate (DER) at `OpenSecureChannel` (and again at `CreateSession`) against the provided CA pool; rejects untrusted certs with `BadCertificateUntrusted` |
-| `WithClientCertificateValidator(v ClientCertificateValidator)` | The application's own validator of client application certificates, called at the same points (a trust list it changes while the server runs, a rejected list for an administrator); replaces the one of `WithClientCertificateTrustList`, refused with `WithPushManagement` |
+| `WithClientCertificateTrustList(caCertDER ...[]byte)` | Verify the client application certificate (DER) at `OpenSecureChannel` (and again at `CreateSession`) against the given trusted certificates; a certificate of a CA needs the CA's revocation list (`Server.SetClientTrustList`, `WithClientTrustList`); the client is told `BadSecurityChecksFailed` |
+| `WithClientTrustList(tl *ua.TrustListDataType)` | Verify it against a whole trust list, revocation lists included; `Server.SetClientTrustList` replaces it |
+| `WithTrustListValidation(o ua.TrustListValidationOptions)` | Suppress a missing revocation list |
+| `WithClientCertificateValidator(v ClientCertificateValidator)` | The application's own validator of client application certificates, called at the same points (a trust list it changes while the server runs, a rejected list for an administrator); replaces the one of `WithClientTrustList` and `WithClientCertificateTrustList`, refused with `WithPushManagement` |
 | `ServerName(name string)` | Application name |
 | `ManufacturerName(s string)` | Manufacturer name |
 | `ProductName(s string)` | Product name |
@@ -2293,7 +2295,9 @@ type X509UserValidator func(certDER []byte) error
 // during CreateSession) to verify the client's application certificate
 // against the server's trust store.
 // Return nil to accept, or ua.StatusBadCertificateUntrusted to reject.
-// Configured via WithClientCertificateTrustList or WithClientCertificateValidator.
+// The client is told Bad_SecurityChecksFailed (Part 4 §6.1.3 Table 100).
+// Configured via WithClientTrustList, WithClientCertificateTrustList or
+// WithClientCertificateValidator.
 type ClientCertificateValidator func(certDER []byte) error
 ```
 
@@ -3093,6 +3097,8 @@ type PushManagement struct {
     TrustList                *ua.TrustListDataType // initial trust list of the DefaultApplicationGroup (nil: empty)
     HTTPSTrustList           *ua.TrustListDataType // DefaultHttpsGroup (TLS client certificates)
     UserTokenTrustList       *ua.TrustListDataType // DefaultUserTokenGroup (X.509 user tokens)
+    HTTPSTrustListValidation     ua.TrustListValidationOptions // suppress a missing revocation list (WithTrustListValidation: the DefaultApplicationGroup)
+    UserTokenTrustListValidation ua.TrustListValidationOptions
     HTTPSClientCertificates  HTTPSClientAuth       // Ignore (default), VerifyIfGiven, Require
     MaxTrustListSize         uint32                // 0: 1 MiB
     MaxRejectedCertificates  int                   // 0: 64
@@ -3108,6 +3114,7 @@ type CertificateGroup struct {
     Name             string                // BrowseName; NodeId "CertificateGroups.<Name>" in CertificateAlarmsNamespaceURI
     CertificateTypes []*ua.NodeID          // application types, HttpsCertificateType, UserCertificateType, TlsServer/TlsClientCertificateType
     TrustList        *ua.TrustListDataType // nil: empty
+    TrustListValidation ua.TrustListValidationOptions
     Certificates     []GroupCertificate    // at most one per type
 }
 type GroupCertificate struct {
@@ -3165,6 +3172,8 @@ func (c CertificateGroupChange) Deleted() bool
 func WithPushManagement(pm PushManagement) Option
 func (s *Server) TrustList() *ua.TrustListDataType    // the trust list in effect (nil without push management)
 func (s *Server) GroupTrustList(certificateGroup *ua.NodeID) *ua.TrustListDataType
+func (s *Server) SetGroupTrustList(ctx context.Context, certificateGroup *ua.NodeID, tl *ua.TrustListDataType) error // replace it, e.g. with one pulled from a GDS
+func (s *Server) SetClientTrustList(tl *ua.TrustListDataType) error // that of WithClientTrustList or of the DefaultApplicationGroup
 func (s *Server) HTTPSCertificate() []byte            // the TLS certificate of opc.https / opc.wss
 func (s *Server) RejectedCertificates() [][]byte      // the most recently rejected client certificates
 func (s *Server) CertificateGroupID(name string) *ua.NodeID

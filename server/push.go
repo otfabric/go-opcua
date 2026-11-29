@@ -849,10 +849,7 @@ func (m *pushManager) applyLocked(ctx context.Context) ua.StatusCode {
 		m.endDiagnostics(sc)
 		return sc
 	}
-	for k, tl := range tx.trust {
-		m.groups[k].trust.Store(tl)
-		m.groups[k].lastUpdate.Store(now.UnixNano())
-	}
+	m.putTrustLocked(tx.trust, now)
 	appCerts := false
 	for _, p := range certs {
 		m.applyCert(p)
@@ -864,6 +861,40 @@ func (m *pushManager) applyLocked(ctx context.Context) ua.StatusCode {
 	}
 	m.recheckLocked(tx.trust)
 	m.endDiagnostics(ua.StatusOK)
+	m.evaluateAlarms()
+	go m.changed()
+	return ua.StatusOK
+}
+
+// putTrustLocked puts trust lists in place.
+func (m *pushManager) putTrustLocked(trust map[groupKind]*trustList, now time.Time) {
+	for k, tl := range trust {
+		m.groups[k].trust.Store(tl)
+		m.groups[k].lastUpdate.Store(now.UnixNano())
+	}
+}
+
+// setTrust replaces the trust list of a group for the application, as a
+// transaction of its own that is applied at once.
+func (m *pushManager) setTrust(ctx context.Context, g *certGroup, d *ua.TrustListDataType) ua.StatusCode {
+	tl, sc := newTrustList(d, m.cfg.MaxTrustListSize)
+	if sc != ua.StatusOK {
+		return sc
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.tx != nil {
+		return ua.StatusBadTransactionPending
+	}
+	if m.openLocked(g) {
+		return ua.StatusBadInvalidState
+	}
+	trust, now := map[groupKind]*trustList{g.kind: tl}, time.Now()
+	if sc := m.storeLocked(ctx, trust, nil, false, now); sc != ua.StatusOK {
+		return sc
+	}
+	m.putTrustLocked(trust, now)
+	m.recheckLocked(trust)
 	m.evaluateAlarms()
 	go m.changed()
 	return ua.StatusOK
@@ -1039,6 +1070,33 @@ func (s *Server) GroupTrustList(certificateGroup *ua.NodeID) *ua.TrustListDataTy
 		return nil
 	}
 	return cloneTrustListData(g.trust.Load().data)
+}
+
+// SetGroupTrustList replaces the trust list of a certificate group of push
+// management, for a server that pulls its trust lists from a GDS (OPC 10000-12
+// §7.6) and has to have new revocation lists before those it has expire. It
+// takes effect at once, as ApplyChanges does for the one of a Client: it is
+// written to the Store, and the open SecureChannels and the Sessions whose
+// certificate it does not accept are closed.
+//
+// The error is Bad_TransactionPending while a Client changes certificates or
+// trust lists (§7.10.2), and Bad_InvalidState while it has the TrustList
+// open; call again later. The current list stays when there is an error.
+func (s *Server) SetGroupTrustList(ctx context.Context, certificateGroup *ua.NodeID, tl *ua.TrustListDataType) error {
+	if s.push == nil {
+		return ua.StatusBadNotSupported
+	}
+	if tl == nil || isNullNodeID(certificateGroup) {
+		return ua.StatusBadInvalidArgument
+	}
+	g, ok := s.push.group(certificateGroup)
+	if !ok {
+		return ua.StatusBadInvalidArgument
+	}
+	if sc := s.push.setTrust(ctx, g, tl); sc != ua.StatusOK {
+		return sc
+	}
+	return nil
 }
 
 // HTTPSCertificate returns the certificate of the DefaultHttpsGroup, the

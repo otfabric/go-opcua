@@ -1955,19 +1955,20 @@ srv, _ := server.New(
         return server.DefaultRoleMapper(tok)
     }),
     server.WithPushManagement(server.PushManagement{
-        // the CA (or the certificate) of the clients, the manager's among them
-        TrustList: &ua.TrustListDataType{TrustedCertificates: [][]byte{caDER}},
+        // the CA (or the certificate) of the clients, the manager's among
+        // them, and the current revocation list of the CA
+        TrustList: &ua.TrustListDataType{TrustedCertificates: [][]byte{caDER}, TrustedCrls: [][]byte{crlDER}},
     }),
 )
 ```
 
 | Behaviour | Detail |
 |-----------|--------|
-| Validation | New channels and sessions, and every renewal of a SecurityToken (Part 4 §6.1.7), validate the client application certificate against the trust list (Part 4 §6.1.3): a chain to a trusted certificate, issuer certificates as intermediates, CRLs of the CAs (`Bad_CertificateRevoked`, `Bad_CertificateIssuerRevoked`). It replaces `WithClientCertificateTrustList` (`New` refuses both) |
-| Trust list input | CloseAndUpdate decodes the TrustListDataType exactly; every certificate and CRL must parse, a CRL must be signed by a CA of the lists; at most 1024 entries and `MaxTrustListSize` bytes (default 1 MiB; `Bad_EncodingLimitsExceeded` beyond) |
+| Validation | New channels and sessions, and every renewal of a SecurityToken (Part 4 §6.1.7), validate the client application certificate against the trust list (Part 4 §6.1.3): a complete chain with a trusted certificate, issuer certificates as intermediates, and the current CRL of every CA of the chain unless `WithTrustListValidation` suppresses an unknown status; a revoked certificate is never accepted. The client is told `Bad_SecurityChecksFailed`, the audit events have the detail ([security guide](security.md#validating-client-certificates-server)). The other groups validate the same way, with `HTTPSTrustListValidation`, `UserTokenTrustListValidation` and `CertificateGroup.TrustListValidation`. It replaces `WithClientTrustList` and `WithClientCertificateTrustList` (`New` refuses both) |
+| Trust list input | CloseAndUpdate decodes the TrustListDataType exactly; every certificate and CRL must parse, a CRL must be signed by a CA of the lists; at most 1024 entries and `MaxTrustListSize` bytes (default 1 MiB; `Bad_EncodingLimitsExceeded` beyond). A list without the CRLs of its CAs is accepted ("All suppressible errors shall be ignored", Part 12 §7.8.2.5) and refuses their clients once applied, the manager too. `Server.SetGroupTrustList` replaces a list from the application, for one pulled from a GDS |
 | Transactions | AddCertificate, RemoveCertificate, CloseAndUpdate and UpdateCertificate collect their changes in a transaction of the calling session (Part 12 §7.10.2); they take effect at ApplyChanges, CancelChanges drops them, another session gets `Bad_TransactionPending` for a change and `Bad_SessionIdInvalid` for ApplyChanges and CancelChanges (§7.10.9, §7.10.11). Without an active transaction ApplyChanges and CancelChanges are `Bad_NothingToDo`, and ApplyChanges is `Bad_InvalidState` while a TrustList is open for writing: nothing is applied, and it can be called again once the TrustList is closed (§7.10.9). The end of the session cancels its transaction at once and discards the pending changes (§7.10.2, §7.10.9), with the handles of its TrustList files and what they hold without CloseAndUpdate. An ApplyChanges that fails (a certificate to delete that is in use, a `Store` that cannot write) applies nothing and discards the transaction: "If any errors are found then all changes are discarded" (§7.10.2). `ApplyImmediately` applies every change when its method returns |
 | UpdateCertificate | Replaces the certificate of its group and type: an application instance certificate (RSA, ECDSA on NIST and Brainpool curves, Ed25519, Ed448) or the HTTPS certificate of the DefaultHttpsGroup. The key is the one of the last CreateSigningRequest or CreateSelfSignedCertificate, the current key, or a `PEM` or `PFX` (PKCS #12, password from `PFXPassword`; a wrong one is `Bad_SecurityChecksFailed`) private key. The certificate must carry the server's ApplicationUri and be issued by one of the issuer certificates when they are given |
-| After ApplyChanges | New channels and the endpoints use the new certificate, new TLS handshakes the new HTTPS certificate; channels and connections already open keep theirs and keep working. A channel whose client certificate the new application trust list does not accept is closed once its requests, ApplyChanges among them, are answered (Part 12 §7.10.9; ResetToServerDefaults does the same); its session can be activated again on a channel that is accepted |
+| After ApplyChanges | New channels and the endpoints use the new certificate, new TLS handshakes the new HTTPS certificate; channels and connections already open keep theirs and keep working. A channel whose client certificate the new application trust list does not accept is closed once its requests, ApplyChanges among them, are answered (Part 12 §7.10.9; ResetToServerDefaults does the same); its session can be activated again on a channel that is accepted. A session whose X.509 user certificate a changed user trust list does not accept is closed with its subscriptions, and so is one of opc.https or opcua+uajson whose application certificate is not accepted |
 | CreateSigningRequest | PKCS #10 for the current key or, with `regeneratePrivateKey`, a new key of the certificate type: RSA (2048, 3072 or 4096 bits), ECDSA P-256 / P-384, brainpoolP256r1 / brainpoolP384r1, Ed25519 or Ed448 (nonce of at least 32 bytes) |
 | CreateSelfSignedCertificate | A new key and a self-signed certificate for a group and type (subject, DNS names and IP addresses default to those of the current certificate, 365 days by default, the ApplicationUri as SAN); it takes effect at ApplyChanges |
 | DeleteCertificate | Removes the certificate of a group and type at ApplyChanges (Part 12 1.05 §7.10); `Bad_InvalidState` if there is none, counting the transaction. ApplyChanges refuses (`Bad_InvalidState`, in the TransactionDiagnostics, and discards the transaction) to delete the certificate the endpoints advertise, or the HTTPS certificate while there are opc.https / opc.wss endpoints. A deleted type stays in CertificateTypes: CreateSigningRequest with a new key, UpdateCertificate or CreateSelfSignedCertificate fill it again, also in the same transaction. A `CertificateDeleteStore` persists deletions |
@@ -2100,7 +2101,7 @@ defer gd.Close() // before srv.Close; makes later calls fail with Bad_Shutdown
 |-------|-----------|
 | Directory | FindApplications, RegisterApplication, UpdateApplication, UnregisterApplication (revokes the application's certificates), GetApplication, QueryApplications, QueryServers; records are validated (URIs, names, at most 32 discovery URLs and capabilities); a query pattern of more than 4096 bytes or not UTF-8 is `Bad_InvalidArgument` before it is compiled |
 | Certificate requests | StartSigningRequest (a CSR of any key type — RSA, NIST and Brainpool ECDSA, Ed25519, Ed448 — whose URI must be the application's), StartNewKeyPairRequest (the GDS generates the key; PEM, encrypted with a password, or PFX with the certificate and its issuer), FinishRequest; the host names of the certificate are fixed when the request is made (those StartNewKeyPairRequest names, or the hosts of the application's discovery URLs at that time; no wildcards) and shown in `GDS.Requests`; a request waits for `GDS.ApproveRequest` (`GDS.Requests` lists them) unless `Config.AutoApprove`; at most `MaxRequests` open requests per application |
-| CA | One issuer per key type (RSA, NistP256, NistP384, BrainpoolP256r1, BrainpoolP384r1, Curve25519, Curve448), generated or given in `Config.Issuers`; DNS names and IP addresses from the discovery URLs or DomainNames; the CRL is re-signed on every revocation and before its NextUpdate |
+| CA | One issuer per key type (RSA, NistP256, NistP384, BrainpoolP256r1, BrainpoolP384r1, Curve25519, Curve448), generated or given in `Config.Issuers` (a trust list with one that another CA issued needs that CA and its CRL, which a CertificateAuthorityAdmin adds); DNS names and IP addresses from the discovery URLs or DomainNames; the CRL is re-signed on every revocation and, when a trust list is read, with less than half of `CRLLifetime` left. Applications have to read it again before its NextUpdate |
 | Certificate groups | DefaultApplicationGroup (`Config.CertificateTypes`; trust list: every CA), DefaultHttpsGroup (HttpsCertificateType, RSA or ECDSA P-256 / P-384 TLS certificates, when the GDS has such a CA; a request may leave out the ApplicationUri; trust list: those CAs), DefaultUserTokenGroup (issues nothing; trust list: what a CertificateAuthorityAdmin adds). A client gets the application group, a server all three |
 | Trust list | GetCertificateGroups, GetCertificates, GetTrustList and the TrustList object of each group (the CA certificates and their CRLs, plus the certificates a CertificateAuthorityAdmin adds), GetCertificateStatus, RevokeCertificate, CheckRevocationStatus; `GDS.TrustList`, `GDS.GroupTrustList` |
 | Authorization | Directory queries are open; register / update / unregister need DiscoveryAdmin; certificate requests, revocation and the trust list need CertificateAuthorityAdmin over SignAndEncrypt, or the application itself (a certificate the GDS issued to it, or one `Config.SelfAdmin` accepts); the TrustList object needs SecurityAdmin to write |
@@ -2130,13 +2131,30 @@ and user of each session (`OnSessionActivated`) and is told
 
 ### Client application certificates
 
-`WithClientCertificateTrustList` trusts a fixed set of certificates or CAs.
+`WithClientTrustList` trusts the certificates and CAs of a whole trust list,
+with its revocation lists; `Server.SetClientTrustList` replaces it while the
+server runs. Every CA needs a current revocation list: without one, and once
+its nextUpdate has passed, the clients of the CA are refused. Give the server
+the next lists before that
+([security guide](security.md#validating-client-certificates-server)):
+
+```go
+// With a GDS: read the trust list at least every UpdateFrequency.
+tl, err := pc.ReadTrustList(ctx, applicationID, nil)
+err = srv.SetClientTrustList(tl)
+```
+
+`WithClientCertificateTrustList` trusts a fixed set of certificates without
+revocation lists, which is enough for self-signed ones.
+`WithTrustListValidation` accepts certificates whose revocation status is
+unknown.
+
 An application that keeps its own trust list, changes it while the server
 runs or records refused certificates for an administrator sets its own
 validator with `WithClientCertificateValidator(func(certDER []byte) error)`;
 return `ua.StatusBadCertificateUntrusted` to refuse a client. The server calls
 it at OpenSecureChannel and again at CreateSession. `WithPushManagement`
-validates against its own trust lists and cannot be combined with either.
+validates against its own trust lists and cannot be combined with any of them.
 
 ### Authorization
 
@@ -2247,7 +2265,7 @@ srv, _ := server.New(
     server.EnableSecurity(ua.SecurityPolicyURIBasic256Sha256, ua.MessageSecurityModeSignAndEncrypt),
     server.EnableAuthMode(ua.UserTokenTypeUserName),
     server.WithUsernameValidator(checkPassword),
-    server.WithClientCertificateTrustList(clientCA), // Applications need trusted certificates
+    server.WithClientTrustList(trustList), // Applications need trusted certificates
     server.WithAccessController(server.NewRBACAccessController(nil)),
     server.WithRoleManagement(server.RoleManagement{}),
 )

@@ -776,7 +776,10 @@ func (e *Enrollment) ClientOptions() ([]opcua.Option, error) {
 // application identity, and push management (server.WithPushManagement)
 // with the trust list, so that the server validates client certificates
 // against the trust list and its CRLs and can be managed by the push model
-// afterwards.
+// afterwards. A CA of the trust list without a current revocation list issues
+// no accepted certificate, unless server.WithTrustListValidation excuses it. A
+// server that runs longer than the revocation lists are valid reads the trust
+// list again and passes it to server.Server.SetClientTrustList.
 func (e *Enrollment) ServerOptions() []server.Option {
 	tl := e.TrustList
 	if tl == nil {

@@ -1838,6 +1838,7 @@ lists expire, so a client that keeps running pulls the list again:
 ```go
 tl, err := pc.ReadTrustList(ctx, e.ApplicationID, nil)
 err = client.SetTrustList(tl)    // a connection to a revoked server is closed
+err = srv.SetClientTrustList(tl) // the same for a server and its clients
 ```
 
 Do this periodically and before a nextUpdate passes: the certificate of the

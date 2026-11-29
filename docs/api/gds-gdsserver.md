@@ -150,7 +150,12 @@ type Config struct {
 
 	// CALifetime, CertificateLifetime and CRLLifetime are the validity of
 	// a generated CA, of an issued certificate (at most until the CA
-	// expires) and the time from one CRL to its NextUpdate.
+	// expires) and the time from one CRL to its NextUpdate. A CRL is
+	// renewed when a trust list is read or written with less than half of
+	// CRLLifetime left. The applications refuse each other once the CRLs
+	// they have are past their NextUpdate (OPC 10000-4 §6.1.3 Table 100), so
+	// they have to read their trust list again before
+	// (gds.PullClient.ReadTrustList), or be pushed it.
 	CALifetime          time.Duration
 	CertificateLifetime time.Duration
 	CRLLifetime         time.Duration

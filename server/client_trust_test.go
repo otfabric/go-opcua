@@ -189,3 +189,50 @@ func TestCertCheckStatus(t *testing.T) {
 	require.Equal(t, time.Duration(0), time.Duration((*pushManager)(nil).userChanges()))
 	reportCheck(context.Background(), certCheck{}) // a request without a report
 }
+
+// failingStore fails every write.
+type failingStore struct{ CertificateStore }
+
+func (failingStore) StoreTrustList(context.Context, *ua.TrustListDataType) error {
+	return errors.New("disk full")
+}
+
+// TestSetGroupTrustList: the application replaces the trust list of a group of
+// push management, between the transactions of the Clients.
+func TestSetGroupTrustList(t *testing.T) {
+	p := pushPKI(t)
+	ctx := context.Background()
+	app := ua.NewNumericNodeID(0, id.ServerConfigurationCertificateGroupsDefaultApplicationGroup)
+	s := newPushServer(t, PushManagement{TrustList: caList(p, false), MaxTrustListSize: 1 << 16})
+	require.Equal(t, ua.StatusBadCertificateRevocationUnknown, s.push.validateClient(p.IssuedCert))
+	require.NoError(t, s.SetClientTrustList(caList(p, true)))
+	require.NoError(t, s.push.validateClient(p.IssuedCert))
+	require.Equal(t, [][]byte{p.CACRL}, s.TrustList().TrustedCrls)
+	require.NoError(t, s.SetGroupTrustList(ctx, app, caList(p, false)))
+	require.Equal(t, ua.StatusBadCertificateRevocationUnknown, s.push.validateClient(p.IssuedCert))
+
+	require.Equal(t, ua.StatusBadInvalidArgument, s.SetClientTrustList(nil))
+	require.Equal(t, ua.StatusBadInvalidArgument, s.SetGroupTrustList(ctx, nil, caList(p, true)))
+	require.Equal(t, ua.StatusBadInvalidArgument, s.SetGroupTrustList(ctx, ua.NewStringNodeID(1, "x"), caList(p, true)))
+	require.Equal(t, ua.StatusBadCertificateInvalid, s.SetClientTrustList(&ua.TrustListDataType{TrustedCertificates: [][]byte{{1}}}))
+	require.Equal(t, ua.StatusBadNotSupported, newTestServer().SetGroupTrustList(ctx, app, caList(p, true)))
+
+	// A Client has the TrustList open, then a transaction.
+	admin, _ := adminCtx(s)
+	const tlNode = id.ServerConfigurationCertificateGroupsDefaultApplicationGroupTrustList
+	out, sc := pushCall(t, s, admin, tlNode, id.ServerConfigurationCertificateGroupsDefaultApplicationGroupTrustListOpen, byte(1))
+	require.Equal(t, ua.StatusOK, sc)
+	require.Equal(t, ua.StatusBadInvalidState, s.SetClientTrustList(caList(p, true)))
+	_, sc = pushCall(t, s, admin, tlNode, id.ServerConfigurationCertificateGroupsDefaultApplicationGroupTrustListClose, out[0].Value())
+	require.Equal(t, ua.StatusOK, sc)
+	_, sc = pushCall(t, s, admin, tlNode, id.ServerConfigurationCertificateGroupsDefaultApplicationGroupTrustListAddCertificate, p.ClientCert, true)
+	require.Equal(t, ua.StatusOK, sc)
+	require.Equal(t, ua.StatusBadTransactionPending, s.SetClientTrustList(caList(p, true)))
+	_, sc = pushCall(t, s, admin, scObj, mCancel)
+	require.Equal(t, ua.StatusOK, sc)
+	require.NoError(t, s.SetClientTrustList(caList(p, true)))
+
+	s = newPushServer(t, PushManagement{TrustList: caList(p, false), Store: failingStore{}})
+	require.Equal(t, ua.StatusBadInternalError, s.SetClientTrustList(caList(p, true)))
+	require.Equal(t, ua.StatusBadCertificateRevocationUnknown, s.push.validateClient(p.IssuedCert), "the list stays")
+}
