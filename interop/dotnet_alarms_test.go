@@ -80,16 +80,13 @@ func TestDotnetServer_Alarms105(t *testing.T) {
 // TestDotnetServer_AlarmAudit: the condition audit events of the
 // UA-.NETStandard server started with --auditing (serverFeatures "auditing",
 // adapter 0.15.0); the stack delivers audit events to SignAndEncrypt sessions
-// only. Its events carry the condition's own method as MethodId, and the
-// Acknowledge / Confirm events leave ConditionEventId and Comment out (2.0.2
-// sets them with SetChildValue on children its audit event states do not
-// create): the EventId and the Comment are in InputArguments only.
+// only. Its events carry the condition's own method as MethodId.
 func TestDotnetServer_AlarmAudit(t *testing.T) {
 	requireServerFeature(t, dotnetEnv, defaultDotnetImage, "alarms")
 	requireServerFeature(t, dotnetEnv, defaultDotnetImage, "auditing")
 	s := newPeerAuditAlarmSession(t, dotnetEnv, defaultDotnetImage, "dotnet-server", "--auditing")
 	t.Run("coverage/alarms.audit-events/"+dirGoClientToDotnetServer, func(t *testing.T) {
-		s.assertAudit(t, auditPeer{instanceMethodID: true, ackArgsOnly: true})
+		s.assertAudit(t, auditPeer{instanceMethodID: true})
 	})
 }
 

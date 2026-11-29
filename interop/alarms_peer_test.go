@@ -298,10 +298,6 @@ type auditPeer struct {
 	// (its Acknowledge, Confirm, AddComment component), not the method of
 	// the type the client called.
 	instanceMethodID bool
-	// ackArgsOnly: the Acknowledge and Confirm audit events have no
-	// ConditionEventId and Comment; the EventId and the Comment are only in
-	// InputArguments.
-	ackArgsOnly bool
 }
 
 // newPeerAuditAlarmSession starts the peer server (with serverArgs) with the
@@ -414,27 +410,11 @@ func (s *peerAlarmSession) assertAudit(t *testing.T, p auditPeer) {
 		if m.sourceName != "" && ev.SourceName != m.sourceName {
 			t.Errorf("%s: SourceName = %q, want %q", m.name, ev.SourceName, m.sourceName)
 		}
-		if p.ackArgsOnly && m.method != id.ConditionTypeAddComment {
-			// Only the InputArguments (EventId, Comment) of the call.
-			if len(ev.ConditionEventID) != 0 || ev.Comment != nil && ev.Comment.Text != "" {
-				t.Errorf("%s: ConditionEventId %x Comment %v, want none", m.name, ev.ConditionEventID, ev.Comment)
-			}
-			var gotID []byte
-			var gotComment *ua.LocalizedText
-			if len(ev.InputArguments) == 2 {
-				gotID, _ = ev.InputArguments[0].Value().([]byte)
-				gotComment, _ = ev.InputArguments[1].Value().(*ua.LocalizedText)
-			}
-			if !bytes.Equal(gotID, condEventID) || gotComment == nil || gotComment.Text != m.comment {
-				t.Errorf("%s: InputArguments %v, want [%x %s]", m.name, ev.InputArguments, condEventID, m.comment)
-			}
-		} else {
-			if !bytes.Equal(ev.ConditionEventID, condEventID) {
-				t.Errorf("%s: ConditionEventId = %x, want %x", m.name, ev.ConditionEventID, condEventID)
-			}
-			if ev.Comment == nil || ev.Comment.Text != m.comment {
-				t.Errorf("%s: Comment = %v, want %s", m.name, ev.Comment, m.comment)
-			}
+		if !bytes.Equal(ev.ConditionEventID, condEventID) {
+			t.Errorf("%s: ConditionEventId = %x, want %x", m.name, ev.ConditionEventID, condEventID)
+		}
+		if ev.Comment == nil || ev.Comment.Text != m.comment {
+			t.Errorf("%s: Comment = %v, want %s", m.name, ev.Comment, m.comment)
 		}
 		if m.statusBool && !ev.Status {
 			t.Errorf("%s: Status = false, want true", m.name)
