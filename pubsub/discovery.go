@@ -4,8 +4,10 @@ package pubsub
 
 import (
 	"context"
+	"log/slog"
 	"maps"
 	"math/rand/v2"
+	"net/netip"
 	"slices"
 	"sync"
 	"time"
@@ -22,7 +24,8 @@ import (
 //
 // A publisher listens for probes on its connection address when it is a
 // multicast group (a unicast address belongs to the subscriber) and on the
-// DiscoveryAddress of the connection, if configured. It answers the
+// DiscoveryAddress of the connection, that of the configuration or the
+// default one (§7.3.2.1). It answers the
 // DataSetMetaData and DataSetWriter configuration probes on the connection
 // address, where the subscribers of its messages listen, and the other
 // probes on the DiscoveryAddress (as the .NET stack does); the
@@ -33,10 +36,11 @@ import (
 //
 // The traffic reduction of §7.2.4.6.12.2 bounds what probes can make a
 // publisher send: the same announcement at most every MinInterval, all
-// announcements together at most Rate per second (bursts of Burst).
+// announcements together at most Rate per second (bursts of Burst). A probe
+// over that is answered later, see discovery_delay.go.
 //
 // A subscriber probes for the DataSetMetaData of a reader that has none, or
-// that received a DataSetMessage of another MajorVersion: after a random
+// that received a DataSetMessage of another MajorVersion, see probeChannel: after a random
 // delay of 100 to 500 ms, skipped while another subscriber's probe for it
 // is recent, and repeated at an interval that doubles from MinInterval up
 // to MaxProbeInterval until the announcement arrives.
@@ -81,12 +85,53 @@ func firstProbeDelay() time.Duration {
 	return probeDelayMin + rand.N(probeDelayMax-probeDelayMin)
 }
 
-// discoveryKey identifies an announcement for the limiter: what it carries
-// and in which layout. info 0 is the ApplicationInformation.
+// discoveryKey identifies an announcement for the limiter: what it carries,
+// in which layout and whether it goes to the default DiscoveryAddress. info 0
+// is the ApplicationInformation.
 type discoveryKey struct {
 	info   message.InformationType
 	id     uint16
 	layout message.DiscoveryLayout
+	std    bool
+}
+
+// defaultDiscoveryURL is the "default DiscoveryAddress" of UDP, the IANA
+// registered multicast group with the recommended port (Part 14 §7.3.2.1).
+const defaultDiscoveryURL = "opc.udp://224.0.2.14:4840"
+
+var defaultDiscoveryAddr = netip.AddrFrom4([4]byte{224, 0, 2, 14})
+
+// hasDefaultDiscovery tells whether a connection without a DiscoveryAddress has
+// the default one: one of UDP, but not of a loopback address, whose messages
+// stay on this host, and not one of that group itself.
+func hasDefaultDiscovery(c *connection) bool {
+	host, _, err := udp.ParseURL(c.url)
+	if err != nil || c.broker {
+		return false
+	}
+	a, err := netip.ParseAddr(host)
+	return err != nil || (!a.IsLoopback() && !discoveryGroup(c.url))
+}
+
+// discoveryGroup tells whether the address of url is the multicast group for
+// discovery.
+func discoveryGroup(url string) bool {
+	host, _, err := udp.ParseURL(url)
+	if err != nil {
+		return false
+	}
+	a, err := netip.ParseAddr(host)
+	return err == nil && a.Unmap() == defaultDiscoveryAddr
+}
+
+// checkNotDiscovery refuses the multicast group for discovery as the address of
+// a WriterGroup or ReaderGroup: "It shall only be used for OPC UA discovery
+// purposes" (Part 14 §7.3.2.1). A connection without them may have it.
+func checkNotDiscovery(path, url string) error {
+	if discoveryGroup(url) {
+		return configErr(path, "224.0.2.14 is only for discovery")
+	}
+	return nil
 }
 
 // discoveryLimiter bounds the announcements a connection sends in answer to
@@ -149,17 +194,29 @@ func (p *PubSub) listensForProbes(c *connection) bool {
 	return false
 }
 
-// discoveryChannel is where a connection sends probes and the announcements
-// that are not for the subscribers of its messages: the DiscoveryAddress or
-// a shared connection address. p.mu is held.
+// discoveryChannel is where a connection sends the announcements that are not
+// for the subscribers of its messages, and the probes for Actions: the
+// configured DiscoveryAddress, a shared connection address, or the default
+// DiscoveryAddress. p.mu is held.
 func (p *PubSub) discoveryChannel(c *connection) transport.Connection {
-	if c.dtc != nil {
+	switch {
+	case c.dtc != nil && !c.disc.std:
 		return c.dtc
-	}
-	if c.shared {
+	case c.shared:
 		return c.tc
 	}
-	return nil
+	return c.dtc
+}
+
+// probeChannel is where a reader sends its n-th probe: the DiscoveryAddress. A
+// publisher of a version before v1.43.0 without one listens on its shared
+// connection address only, which is asked in turn with the default
+// DiscoveryAddress. p.mu is held.
+func (p *PubSub) probeChannel(c *connection, n int) transport.Connection {
+	if c.dtc != nil && (n%2 == 0 || !c.disc.std || !c.shared) {
+		return c.dtc
+	}
+	return p.discoveryChannel(c)
 }
 
 // announces reports whether a writer group announces its DataSetMetaData and
@@ -203,7 +260,7 @@ func discoveryMaxSize(c *connection, tc transport.Connection) int {
 // function closes it.
 func (p *PubSub) openDiscovery(ctx context.Context, c *connection, gen uint64, tcfg transport.Config) (transport.Connection, func()) {
 	p.lock()
-	url, iface := c.disc.url, c.disc.iface
+	url, iface, std := c.disc.url, c.disc.iface, c.disc.std
 	listen := sharedAddress(url) || len(c.wgs) > 0
 	p.unlock()
 	if url == "" || c.broker || p.opts.discovery.Disabled {
@@ -216,7 +273,13 @@ func (p *PubSub) openDiscovery(ctx context.Context, c *connection, gen uint64, t
 	}
 	dtc, err := p.open(ctx, cfg)
 	if err != nil {
-		if ctx.Err() == nil {
+		switch {
+		case ctx.Err() != nil:
+		case std:
+			// Not configured: without it the connection works as
+			// configured.
+			p.log.Debug("pubsub: default discovery address failed", "connection", c.name, "address", url, "error", err)
+		default:
 			p.log.Warn("pubsub: discovery address failed", "connection", c.name, "address", url, "error", err)
 			p.lock()
 			if c.gen == gen {
@@ -228,9 +291,21 @@ func (p *PubSub) openDiscovery(ctx context.Context, c *connection, gen uint64, t
 	}
 	stop := func() { _ = dtc.Close() }
 	if listen {
-		unsub, err := dtc.Subscribe(ctx, "", 0, func(m *transport.Message) { p.receive(c, gen, m) })
+		unsub, err := dtc.Subscribe(ctx, "", 0, func(m *transport.Message) {
+			if !std {
+				p.receive(c, gen, m)
+			} else if t, _, err := uadp.PeekType(m.Payload); err == nil && t != message.NetworkMessageDataSet {
+				// "It shall only be used for OPC UA discovery
+				// purposes" (Part 14 §7.3.2.1).
+				p.receiveOn(c, gen, m, true)
+			}
+		})
 		if err != nil {
-			p.log.Warn("pubsub: discovery address subscribe failed", "connection", c.name, "address", url, "error", err)
+			level := slog.LevelWarn
+			if std {
+				level = slog.LevelDebug
+			}
+			p.log.Log(ctx, level, "pubsub: discovery address subscribe failed", "connection", c.name, "address", url, "error", err)
 		} else {
 			stop = func() {
 				_ = unsub()
@@ -250,7 +325,8 @@ type announcement struct {
 }
 
 // handleProbe answers a discovery probe received on a connection.
-func (p *PubSub) handleProbe(c *connection, gen uint64, payload []byte) {
+// std: on the default DiscoveryAddress.
+func (p *PubSub) handleProbe(c *connection, gen uint64, payload []byte, std bool) {
 	o := &p.opts.discovery
 	p.lock()
 	if c.gen != gen {
@@ -298,7 +374,7 @@ func (p *PubSub) handleProbe(c *connection, gen uint64, payload []byte) {
 		(req.Layout == message.DiscoveryLayoutDotNet || nm.UADPMask&ua.UADPNetworkMessageContentMaskPublisherID == 0 || samePublisher(nm.PublisherID, c.pubID, encUADP))
 	var answers []announcement
 	if forUs {
-		answers = p.answersLocked(c, req, now)
+		answers = p.answersLocked(c, req, now, std)
 	}
 	if len(answers) == 0 {
 		c.ctr.DiscoveryRequestsIgnored++
@@ -306,28 +382,16 @@ func (p *PubSub) handleProbe(c *connection, gen uint64, payload []byte) {
 	ctx := p.ctx
 	p.unlock()
 
-	var sent, chunks uint64
-	for _, a := range answers {
-		if n, ok := p.sendAnnouncement(ctx, a, discoveryMaxSize(c, a.tc)); ok {
-			sent++
-			chunks += n
-		}
-	}
-	p.lock()
-	if c.gen == gen {
-		c.ctr.DiscoveryResponsesSent += sent
-		c.ctr.ChunksSent += chunks
-	}
-	p.unlock()
+	p.sendAnnouncements(ctx, c, gen, answers)
 }
 
-// markProbeSeen notes a probe for the DataSetMetaData of the readers of a
-// connection: they wait for its announcement instead of probing themselves
+// markProbeSeen notes a probe for the DataSetMetaData or the DataSetWriter
+// configuration of the readers of a connection: they wait for its announcement instead of probing themselves
 // (§7.2.4.6.12.2). A reader's own probe, which comes back on a shared
 // address, does not count. p.mu is held.
 func (p *PubSub) markProbeSeen(c *connection, nm *message.NetworkMessage, now time.Time) {
 	req := nm.Request
-	if req.ProbeType != message.ProbePublisherInformation || req.InformationType != message.InformationDataSetMetaData {
+	if req.ProbeType != message.ProbePublisherInformation {
 		return
 	}
 	hasPub := req.Layout == message.DiscoveryLayoutSpec && nm.UADPMask&ua.UADPNetworkMessageContentMaskPublisherID != 0
@@ -339,39 +403,39 @@ func (p *PubSub) markProbeSeen(c *connection, nm *message.NetworkMessage, now ti
 			if len(req.DataSetWriterIDs) > 0 && !slices.Contains(req.DataSetWriterIDs, r.cfg.DataSetWriterID) {
 				continue
 			}
-			if now.Sub(r.probeSent) < p.opts.discovery.MinInterval {
-				continue
+			for _, s := range []*probing{&r.meta, &r.conf} {
+				if s.info == req.InformationType && now.Sub(s.sent) >= p.opts.discovery.MinInterval {
+					s.seen = now
+				}
 			}
-			r.probeSeen = now
 		}
 	}
 }
 
 // answersLocked builds the announcements that answer a probe, as far as the
-// limiter allows. p.mu is held.
-func (p *PubSub) answersLocked(c *connection, req *message.DiscoveryRequest, now time.Time) []announcement {
+// limiter allows; the others are delayed. p.mu is held.
+func (p *PubSub) answersLocked(c *connection, req *message.DiscoveryRequest, now time.Time, std bool) []announcement {
 	o := &p.opts.discovery
-	disc := p.discoveryChannel(c)
-	var out []announcement
-	add := func(k discoveryKey, d *message.Discovery, g *writerGroup, tc transport.Connection) {
-		if tc == nil || !c.limiter.allow(k, now, o) {
-			return
+	disc := func() transport.Connection {
+		if std {
+			return c.dtc
 		}
-		d.Layout = req.Layout
-		d.SequenceNumber = uint16(c.annSeq.Add(1))
-		nm := &message.NetworkMessage{
-			Type:        message.NetworkMessageDiscoveryResponse,
-			UADPMask:    ua.UADPNetworkMessageContentMaskPublisherID,
-			PublisherID: c.pubID,
-			Discovery:   d,
-		}
-		out = append(out, announcement{nm: nm, g: g, tc: tc})
+		return p.discoveryChannel(c)
 	}
-	key := func(info message.InformationType, id uint16) discoveryKey {
-		return discoveryKey{info: info, id: id, layout: req.Layout}
+	var out []announcement
+	add := func(info message.InformationType, id uint16, a probeAnswer) {
+		a.key = discoveryKey{info: info, id: id, layout: req.Layout}
+		if a.tc == nil {
+			a.tc, a.key.std = disc, std
+		}
+		if x, ok := p.answer(c, &a, now); ok {
+			out = append(out, x)
+		}
 	}
 	if req.ProbeType == message.ProbeFindApplications {
-		add(key(0, 0), &message.Discovery{Type: message.DiscoveryApplicationInformation, Application: p.applicationInformation(now)}, nil, disc)
+		add(0, 0, probeAnswer{build: func(*probeAnswer) *message.Discovery {
+			return &message.Discovery{Type: message.DiscoveryApplicationInformation, Application: p.applicationInformation(time.Now())}
+		}})
 		return out
 	}
 	if req.ProbeType != message.ProbePublisherInformation {
@@ -382,38 +446,32 @@ func (p *PubSub) answersLocked(c *connection, req *message.DiscoveryRequest, now
 	}
 	switch req.InformationType {
 	case message.InformationPublisherEndpoints:
-		d := &message.Discovery{Type: message.DiscoveryPublisherEndpoints, StatusCode: ua.StatusBadNotSupported}
-		if o.Endpoints != nil {
-			d.StatusCode = ua.StatusBadInternalError
-			p.protect("DiscoveryOptions.Endpoints", func() { d.Endpoints, d.StatusCode = o.Endpoints(), ua.StatusGood })
-		}
-		add(key(req.InformationType, 0), d, nil, disc)
+		add(req.InformationType, 0, probeAnswer{build: func(*probeAnswer) *message.Discovery {
+			d := &message.Discovery{Type: message.DiscoveryPublisherEndpoints, StatusCode: ua.StatusBadNotSupported}
+			if o.Endpoints != nil {
+				d.StatusCode = ua.StatusBadInternalError
+				p.protect("DiscoveryOptions.Endpoints", func() { d.Endpoints, d.StatusCode = o.Endpoints(), ua.StatusGood })
+			}
+			return d
+		}})
 	case message.InformationDataSetMetaData:
 		for _, g := range c.wgs {
-			if g.enc != encUADP || g.cancel == nil {
-				continue
-			}
 			for _, w := range g.writers {
-				if !w.running || w.pds == nil || w.pds.md == nil || !wanted(w.cfg.DataSetWriterID) {
+				if !wanted(w.cfg.DataSetWriterID) || metaDataAnnouncement(c, g, w) == nil {
 					continue
 				}
-				if w.isAction() {
-					// The ActionMetaData, for the Requestors on the
+				a := probeAnswer{g: g, build: func(*probeAnswer) *message.Discovery { return metaDataAnnouncement(c, g, w) }}
+				if !w.isAction() {
+					// The ActionMetaData is for the Requestors on the
 					// discovery channel.
-					add(key(req.InformationType, w.cfg.DataSetWriterID), actionMetaDataOf(w, c.pubID).discovery(), g, disc)
-					continue
+					a.tc = func() transport.Connection { return groupTC(g) }
 				}
-				add(key(req.InformationType, w.cfg.DataSetWriterID), &message.Discovery{
-					Type:            message.DiscoveryDataSetMetaData,
-					DataSetWriterID: w.cfg.DataSetWriterID,
-					MetaData:        w.pds.md,
-					StatusCode:      ua.StatusGood,
-				}, g, groupTC(g))
+				add(req.InformationType, w.cfg.DataSetWriterID, a)
 			}
 		}
 	case message.InformationDataSetWriterConfig:
 		for _, g := range c.wgs {
-			if g.enc != encUADP || g.cancel == nil {
+			if !answering(g) {
 				continue
 			}
 			var ids []uint16
@@ -423,41 +481,89 @@ func (p *PubSub) answersLocked(c *connection, req *message.DiscoveryRequest, now
 				}
 			}
 			if len(ids) > 0 {
-				add(key(req.InformationType, g.cfg.WriterGroupID), writerConfig(g, ids, true), g, groupTC(g))
+				add(req.InformationType, g.cfg.WriterGroupID, groupAnswer(g, ids, true))
 			}
 		}
 	case message.InformationWriterGroupConfig:
 		for _, g := range c.wgs {
-			if g.enc != encUADP || g.cancel == nil || g.cfg.WriterGroupID != req.WriterGroupID {
-				continue
+			if answering(g) && g.cfg.WriterGroupID == req.WriterGroupID {
+				add(req.InformationType, g.cfg.WriterGroupID, groupAnswer(g, nil, req.IncludeDataSetWriters))
 			}
-			var ids []uint16
-			for _, w := range g.writers {
-				ids = append(ids, w.cfg.DataSetWriterID)
-			}
-			add(key(req.InformationType, g.cfg.WriterGroupID), writerConfig(g, ids, req.IncludeDataSetWriters), g, groupTC(g))
 		}
 	case message.InformationPubSubConnections:
 		if len(req.TransportProfileURIs) > 0 && !slices.Contains(req.TransportProfileURIs, c.cfg.TransportProfileURI) {
 			return nil
 		}
-		add(key(req.InformationType, 0), &message.Discovery{
-			Type:        message.DiscoveryPubSubConnection,
-			Connections: []*ua.PubSubConnectionDataType{connectionConfig(c, req.IncludeWriterGroups, req.IncludeDataSetWriters)},
-		}, nil, disc)
-		if cfg := actionResponderConfig(c); cfg != nil && req.Layout == message.DiscoveryLayoutSpec {
-			if !req.IncludeWriterGroups {
-				cfg.WriterGroups = nil
-			} else if !req.IncludeDataSetWriters {
-				for _, g := range cfg.WriterGroups {
-					g.DataSetWriters = nil
-				}
+		add(req.InformationType, 0, probeAnswer{groups: req.IncludeWriterGroups, writers: req.IncludeDataSetWriters, build: func(a *probeAnswer) *message.Discovery {
+			return &message.Discovery{
+				Type:        message.DiscoveryPubSubConnection,
+				Connections: []*ua.PubSubConnectionDataType{connectionConfig(c, a.groups, a.writers)},
 			}
+		}})
+		if actionResponderConfig(c) != nil && req.Layout == message.DiscoveryLayoutSpec {
 			// info 6: the key of the ActionResponder announcement.
-			add(key(6, 0), &message.Discovery{Type: message.DiscoveryActionResponder, Connections: []*ua.PubSubConnectionDataType{cfg}}, nil, disc)
+			add(6, 0, probeAnswer{groups: req.IncludeWriterGroups, writers: req.IncludeDataSetWriters, build: func(a *probeAnswer) *message.Discovery {
+				return responderAnnouncement(c, a)
+			}})
 		}
 	}
 	return out
+}
+
+// answering tells whether the writer group announces its configuration.
+// p.mu is held.
+func answering(g *writerGroup) bool { return g.enc == encUADP && g.cancel != nil }
+
+// groupAnswer is the DataSetWriter configuration of the writers ids of a group,
+// nil for all it has when it is sent.
+func groupAnswer(g *writerGroup, ids []uint16, writers bool) probeAnswer {
+	return probeAnswer{g: g, ids: ids, writers: writers, tc: func() transport.Connection { return groupTC(g) }, build: func(a *probeAnswer) *message.Discovery {
+		if !answering(g) {
+			return nil
+		}
+		ids := slices.Clone(a.ids)
+		if ids == nil {
+			for _, w := range g.writers {
+				ids = append(ids, w.cfg.DataSetWriterID)
+			}
+		}
+		slices.Sort(ids)
+		return writerConfig(g, ids, a.writers)
+	}}
+}
+
+// metaDataAnnouncement is the DataSetMetaData or ActionMetaData announcement of
+// a writer, nil if it has none. p.mu is held.
+func metaDataAnnouncement(c *connection, g *writerGroup, w *dataSetWriter) *message.Discovery {
+	if !answering(g) || !w.running || w.pds == nil || w.pds.md == nil {
+		return nil
+	}
+	if w.isAction() {
+		return actionMetaDataOf(w, c.pubID).discovery()
+	}
+	return &message.Discovery{
+		Type:            message.DiscoveryDataSetMetaData,
+		DataSetWriterID: w.cfg.DataSetWriterID,
+		MetaData:        w.pds.md,
+		StatusCode:      ua.StatusGood,
+	}
+}
+
+// responderAnnouncement is the ActionResponder configuration announcement of a
+// connection, nil if it has no Actions any more. p.mu is held.
+func responderAnnouncement(c *connection, a *probeAnswer) *message.Discovery {
+	cfg := actionResponderConfig(c)
+	if cfg == nil {
+		return nil
+	}
+	if !a.groups {
+		cfg.WriterGroups = nil
+	} else if !a.writers {
+		for _, g := range cfg.WriterGroups {
+			g.DataSetWriters = nil
+		}
+	}
+	return &message.Discovery{Type: message.DiscoveryActionResponder, Connections: []*ua.PubSubConnectionDataType{cfg}}
 }
 
 // writerConfig is the DataSetWriter configuration announcement of the
@@ -603,11 +709,33 @@ func (p *PubSub) sendAnnouncement(ctx context.Context, a announcement, maxSize i
 	return 0, true
 }
 
-// wantsProbe tells whether a reader probes for its DataSetMetaData: a UADP
-// reader of a datagram connection with a discovery channel, for a writer
-// with PublisherId and DataSetWriterId that receives messages, without
-// DataSetMetaData or with a version mismatch. p.mu is held.
-func (p *PubSub) wantsProbe(r *dataSetReader) bool {
+// probing is what a reader asks the Publisher for (Part 14 §7.2.4.6.12): timer
+// is that of the next probe, wait the current interval between probes, sent
+// and seen when this reader and another subscriber last asked. It is guarded
+// by PubSub.mu.
+type probing struct {
+	info  message.InformationType
+	timer *timerRef
+	wait  time.Duration
+	sent  time.Time
+	seen  time.Time
+	// n counts the probes.
+	n int
+}
+
+func (s *probing) stop() {
+	if s.timer != nil {
+		s.timer.t.Stop()
+		s.timer = nil
+	}
+}
+
+// wantsProbe tells whether a reader probes for its DataSetMetaData or for its
+// DataSetWriter configuration: a UADP reader of a datagram connection with a
+// discovery channel, for a writer with PublisherId and DataSetWriterId that
+// receives messages, without DataSetMetaData, with a version mismatch or with
+// another GroupVersion. p.mu is held.
+func (p *PubSub) wantsProbe(r *dataSetReader, s *probing) bool {
 	c := r.group.conn
 	if p.opts.discovery.Disabled || !r.running || r.enc != encUADP || c.broker || !r.hasPub || r.cfg.DataSetWriterID == 0 {
 		return false
@@ -615,7 +743,10 @@ func (p *PubSub) wantsProbe(r *dataSetReader) bool {
 	if c.disc.url == "" && !c.shared {
 		return false
 	}
-	return r.heard && (r.md == nil || len(r.md.Fields) == 0) || r.needMeta
+	if s.info == message.InformationDataSetWriterConfig {
+		return r.layout.needed
+	}
+	return r.heard && r.denied == nil && (r.md == nil || len(r.md.Fields) == 0) || r.needMeta
 }
 
 // heard notes that readers received a NetworkMessage, decoded or not: one
@@ -634,55 +765,55 @@ func (p *PubSub) heard(c *connection, gen uint64, hdr []*readerSnap) {
 			continue
 		}
 		s.r.heard = true
-		if p.wantsProbe(s.r) {
-			p.scheduleProbe(s.r, firstProbeDelay())
+		if p.wantsProbe(s.r, &s.r.meta) {
+			p.scheduleProbe(s.r, &s.r.meta, firstProbeDelay())
 		}
 	}
 }
 
 // scheduleProbe arms the probe timer of a reader, unless it is armed.
 // p.mu is held.
-func (p *PubSub) scheduleProbe(r *dataSetReader, d time.Duration) {
-	if r.probe != nil {
+func (p *PubSub) scheduleProbe(r *dataSetReader, s *probing, d time.Duration) {
+	if s.timer != nil {
 		return
 	}
 	ref := &timerRef{}
-	ref.t = time.AfterFunc(d, func() { p.probeTimer(r, ref) })
-	r.probe = ref
+	ref.t = time.AfterFunc(d, func() { p.probeTimer(r, s, ref) })
+	s.timer = ref
 }
 
 // nextProbeWait doubles the interval between the probes of a reader, from
 // MinInterval up to MaxProbeInterval. p.mu is held.
-func (p *PubSub) nextProbeWait(r *dataSetReader) time.Duration {
+func (p *PubSub) nextProbeWait(s *probing) time.Duration {
 	o := &p.opts.discovery
-	if r.probeWait == 0 {
-		r.probeWait = o.MinInterval
+	if s.wait == 0 {
+		s.wait = o.MinInterval
 	} else {
-		r.probeWait = min(2*r.probeWait, o.MaxProbeInterval)
+		s.wait = min(2*s.wait, o.MaxProbeInterval)
 	}
-	return r.probeWait
+	return s.wait
 }
 
 // probeTimer sends the probe of a reader and arms the next one.
-func (p *PubSub) probeTimer(r *dataSetReader, ref *timerRef) {
+func (p *PubSub) probeTimer(r *dataSetReader, s *probing, ref *timerRef) {
 	p.lock()
-	if r.probe != ref {
+	if s.timer != ref {
 		p.unlock()
 		return
 	}
-	r.probe = nil
-	if p.closed || !p.wantsProbe(r) {
+	s.timer = nil
+	if p.closed || !p.wantsProbe(r, s) {
 		p.unlock()
 		return
 	}
 	c := r.group.conn
 	o := &p.opts.discovery
-	ch := p.discoveryChannel(c)
+	ch := p.probeChannel(c, s.n)
 	now := time.Now()
-	if ch == nil || (!r.probeSeen.IsZero() && now.Sub(r.probeSeen) < o.MinInterval) {
+	if ch == nil || (!s.seen.IsZero() && now.Sub(s.seen) < o.MinInterval) {
 		// Not open yet, or another subscriber asked: wait for the
 		// announcement.
-		p.scheduleProbe(r, p.nextProbeWait(r))
+		p.scheduleProbe(r, s, p.nextProbeWait(s))
 		p.unlock()
 		return
 	}
@@ -692,13 +823,14 @@ func (p *PubSub) probeTimer(r *dataSetReader, ref *timerRef) {
 		PublisherID: r.pub,
 		Request: &message.DiscoveryRequest{
 			ProbeType:        message.ProbePublisherInformation,
-			InformationType:  message.InformationDataSetMetaData,
+			InformationType:  s.info,
 			DataSetWriterIDs: []uint16{r.cfg.DataSetWriterID},
 			Layout:           o.Layout,
 		},
 	}
-	r.probeSent = now
-	p.scheduleProbe(r, p.nextProbeWait(r))
+	s.sent = now
+	s.n++
+	p.scheduleProbe(r, s, p.nextProbeWait(s))
 	c.ctr.DiscoveryRequestsSent++
 	p.wg.Add(1)
 	ctx := p.ctx
@@ -716,14 +848,23 @@ func (p *PubSub) probeTimer(r *dataSetReader, ref *timerRef) {
 // metaDataMismatch notes that a reader received a DataSetMessage of another
 // version than its DataSetMetaData and probes for the new one, at the
 // current probe interval if it probed before. p.mu is held.
-func (p *PubSub) metaDataMismatch(r *dataSetReader) {
-	r.needMeta = true
-	if !p.wantsProbe(r) || r.probe != nil {
+func (p *PubSub) metaDataMismatch(r *dataSetReader, v ua.ConfigurationVersionDataType) {
+	if r.denied != nil && *r.denied == v {
+		return
+	}
+	r.needMeta, r.denied, r.wanted = true, nil, v
+	p.wantProbe(r, &r.meta)
+}
+
+// wantProbe arms the probe timer of a reader that wants it, at the current
+// probe interval if it probed before. p.mu is held.
+func (p *PubSub) wantProbe(r *dataSetReader, s *probing) {
+	if !p.wantsProbe(r, s) || s.timer != nil {
 		return
 	}
 	d := firstProbeDelay()
-	if r.probeWait > 0 {
-		d = p.nextProbeWait(r)
+	if s.wait > 0 {
+		d = p.nextProbeWait(s)
 	}
-	p.scheduleProbe(r, d)
+	p.scheduleProbe(r, s, d)
 }

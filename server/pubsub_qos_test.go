@@ -310,7 +310,7 @@ func testPubSubQosRejected(t *testing.T, backend *fxstore.MemoryStore) {
 		require.Equal(t, c, now)
 	}
 	f.flows(t)
-	good.Name = "good reader"
+	good = psConn("good reader", 10)
 	res = updateResult(t, r, &ua.PubSubConfiguration2DataType{Connections: []*ua.PubSubConnectionDataType{good, modifyReader}}, false,
 		remote.Ref(refAdd, refConn, 0, 0, 0), remote.Ref(refModify, refReader, 1, 0, 0))
 	require.True(t, res.ChangesApplied)

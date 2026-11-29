@@ -3,6 +3,7 @@
 package fxcm
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -218,6 +219,61 @@ func TestSameComm(t *testing.T) {
 			assert.False(t, ok, tc.name)
 			assert.Equal(t, tc.want, why, tc.name)
 		}
+	})
+	t.Run("objects of unknown types are not absent", func(t *testing.T) {
+		vendor := ua.NewNumericExpandedNodeID(0, 64711)
+		for name, eo := range map[string]*ua.ExtensionObject{
+			"body":                {TypeID: vendor, EncodingMask: ua.ExtensionObjectBinary, RawBody: []byte{1}},
+			"no body":             {TypeID: vendor},
+			"known type, no body": {TypeID: ua.ExtensionObjectTypeID(&ua.TargetVariablesDataType{})},
+		} {
+			for want, change := range map[string]func(cfg *ua.PubSubConfiguration2DataType){
+				"its WriterGroup has no UADP MessageSettings": func(cfg *ua.PubSubConfiguration2DataType) {
+					cfg.Connections[0].WriterGroups[0].MessageSettings = eo
+				},
+				"its DataSetWriter has TransportSettings or MessageSettings": func(cfg *ua.PubSubConfiguration2DataType) {
+					cfg.Connections[0].WriterGroups[0].DataSetWriters[0].MessageSettings = eo
+				},
+				"its ReaderGroup has TransportSettings or MessageSettings": func(cfg *ua.PubSubConfiguration2DataType) {
+					cfg.Connections[1].ReaderGroups[0].MessageSettings = eo
+				},
+				"its DataSetReader has TransportSettings or MessageSettings": func(cfg *ua.PubSubConfiguration2DataType) {
+					cfg.Connections[1].ReaderGroups[0].DataSetReaders[0].MessageSettings = eo
+				},
+				"its DataSetReader has a SubscribedDataSet that is not TargetVariables": func(cfg *ua.PubSubConfiguration2DataType) {
+					cfg.Connections[1].ReaderGroups[0].DataSetReaders[0].SubscribedDataSet = eo
+				},
+				"its PubSubConnection has an Address that is not a NetworkAddressUrl": func(cfg *ua.PubSubConfiguration2DataType) {
+					cfg.Connections[1].Address = eo
+				},
+			} {
+				cfg, l, c := commFixture()
+				// Nothing to compare: a reader without targets.
+				if strings.Contains(want, "SubscribedDataSet") {
+					c.targets = nil
+				}
+				change(cfg)
+				ok, why := sameCommAt(cfg, l, c)
+				assert.False(t, ok, name)
+				assert.Equal(t, want, why, name)
+			}
+		}
+		cfg, l, c := commFixture()
+		cfg.Connections[0].WriterGroups[0].MessageSettings = nil
+		_, why := sameCommAt(cfg, l, c)
+		assert.Equal(t, "its WriterGroup has no UADP MessageSettings", why)
+		// Null ones are.
+		cfg, l, c = commFixture()
+		null := ua.NewExtensionObject(nil)
+		cfg.Connections[0].WriterGroups[0].DataSetWriters[0].MessageSettings = null
+		cfg.Connections[1].ReaderGroups[0].MessageSettings = null
+		cfg.Connections[1].ReaderGroups[0].DataSetReaders[0].MessageSettings = null
+		ok, why := sameCommAt(cfg, l, c)
+		assert.True(t, ok, why)
+		cfg.Connections[1].ReaderGroups[0].DataSetReaders[0].SubscribedDataSet = null
+		c.targets = nil
+		ok, why = sameCommAt(cfg, l, c)
+		assert.True(t, ok, why)
 	})
 	t.Run("absent properties", func(t *testing.T) {
 		// An optional Property the AC does not have is no value: an

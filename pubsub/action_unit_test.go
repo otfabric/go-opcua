@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/pubsub/message"
+	"github.com/otfabric/go-opcua/pubsub/transport"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -108,6 +109,15 @@ func TestActionHelpers(t *testing.T) {
 	require.Equal(t, v, completeActionMetaData(nil, "Z", v).ConfigurationVersion)
 
 	src := &net.UDPAddr{IP: net.ParseIP("10.0.0.1"), Port: 1}
+	require.Equal(t, "opc.udp://10.0.0.1:1", senderAddress(&connection{url: "opc.udp://localhost"}, src))
+	require.Equal(t, "opc.udp://[fe80::1%x]:2", senderAddress(&connection{url: "opc.udp://localhost"}, &net.UDPAddr{IP: net.ParseIP("fe80::1"), Port: 2, Zone: "x"}))
+	require.Empty(t, senderAddress(&connection{url: "opc.udp://localhost"}, nil))
+	require.Empty(t, senderAddress(&connection{url: "opc.udp://239.0.0.1", shared: true}, src))
+	require.Empty(t, senderAddress(&connection{url: "mem://x"}, src))
+	nm := &message.NetworkMessage{Action: &message.ActionHeader{ResponseAddress: "opc.udp://239.0.0.1"}}
+	to, ok := (&PubSub{}).replyAddress(&connection{url: "opc.udp://239.0.0.1"}, encUADP, nm, &transport.Message{Source: src})
+	require.True(t, ok)
+	require.Empty(t, to.dest, "the address of the connection")
 	require.True(t, replyAllowed("opc.udp://10.0.0.1:4840", src))
 	require.False(t, replyAllowed("opc.udp://10.0.0.2:4840", src))
 	require.True(t, replyAllowed("opc.udp://239.0.0.1:4840", src))

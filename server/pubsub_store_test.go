@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"slices"
 	"sync"
 	"testing"
@@ -108,7 +109,13 @@ func (p *psStoreServer) restart(t *testing.T, backend fxstore.Store, uris []stri
 }
 
 func psConn(name string, pub uint16) *ua.PubSubConnectionDataType {
-	return pubsub.UDPConnection(name, "opc.udp://239.0.0.1:4840", pub)
+	return pubsub.UDPConnection(name, psURL(name), pub)
+}
+
+// psURL is the Address of connection name: those of a server are unique
+// (Part 14 §7.3.2.1).
+func psURL(name string) string {
+	return fmt.Sprintf("opc.udp://239.0.0.1:%d", 5000+crc32.ChecksumIEEE([]byte(name))%10000)
 }
 
 // TestPubSubStoreRestart: every change through each entry point (the

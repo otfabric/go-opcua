@@ -84,7 +84,7 @@ func TestPubSubStoreReconcileFails(t *testing.T) {
 	st.fail = ua.StatusBadResourceUnavailable
 	reconcileTo = failing
 	err = s.ChangePubSubConfiguration(func(rt *pubsub.PubSub) error {
-		_, err := rt.AddConnection(pubsub.UDPConnection("D", "opc.udp://239.0.0.1:4840", 2))
+		_, err := rt.AddConnection(pubsub.UDPConnection("D", "opc.udp://239.0.0.1:4841", 2))
 		return err
 	})
 	if !errors.Is(err, ua.StatusBadInternalError) {

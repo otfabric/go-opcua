@@ -345,7 +345,7 @@ the list), see [server-guide.md](server-guide.md).
 PubSub inventory (v1.43.0): the Publisher and the Subscriber UDP UADP Periodic
 Fixed 2022 Profile of Part 14, which the pinned export contains, are targets
 of the inventory, with the roles publisher and subscriber. 13 of 14 mandatory
-units of the Publisher and 10 of 15 of the Subscriber are evidenced, the others
+units of the Publisher and 13 of 15 of the Subscriber are evidenced, the others
 are partial, so neither Profile is. A server does not list them: its
 ServerProfileArray and ConformanceUnits hold the units of the Server category.
 
@@ -367,13 +367,43 @@ Announcements (v1.43.0): those of changes and the cyclic DataSetWriter
 configuration, and the probe of a reader once it receives messages, see "UADP
 discovery" of [pubsub.md](pubsub.md).
 
-Next slices: the partial units of the two PubSub Profiles (ReceiveOffset and
-ProcessingOffset; a GroupVersion that follows the configuration, which touches
-the reconcile of a refused change and the persisted and adopted configuration:
-kept at run time only it would go back at a restart and differ from the one the
-address space and the stored configuration show;
-the use of DataSetWriter configuration announcements by a reader); ledger rows against independent peers for
+Next slices: a GroupVersion that follows the configuration (designed below, not
+implemented); ledger rows against independent peers for
 the units tested Go to Go only.
+
+GroupVersion that follows the configuration, design (Part 14 §6.3.1.1.2):
+
+- What changes it: the NetworkMessageContentMask of the WriterGroup; the
+  DataSetOffset, DataSetFieldContentMask, DataSetMessageContentMask and
+  DataSetWriterId of a DataSetWriter and the MinorVersion of its DataSet; so a
+  DataSetWriter added or removed at run time, and one whose DataSetMetaData
+  changes. Not what the list does not have: an enabled or disabled writer
+  (§6.3.1.3.1 keeps its place), the PublishingInterval, the security.
+- What it becomes: the VersionTime of the change, and at least the last one plus
+  one: two changes in a second, or a clock that was set back, give two versions.
+- Where it is kept: in the configuration of the group, one place. The runtime
+  changes it in the same call as the parameter and emits an event of the group;
+  the server shows it (the GroupVersion Property is a Variable with a value of its
+  own today), stores it with the change and puts it into CloseAndUpdate results
+  and the undo of a refused change. Kept at run time only it would go back at a
+  restart, and differ from what the address space and the store show.
+- The undo of a refused change (a reconcile back to the old configuration) is a
+  change: the layout is the old one, the GroupVersion a new one, for a subscriber
+  may have taken the one between. The comparisons of configurations
+  (RevertMoves, the reconcile) have to leave out a GroupVersion that was not
+  configured, or every undo is a difference again.
+- A configured GroupVersion belongs to who configured it. A change of the
+  configuration that sets another one is taken as it is; one that changes a
+  parameter of the list and keeps the GroupVersion gets a new one, which is then
+  in the result of the change. UAFX adoption compares the GroupVersion of a
+  reserved group (`uafx/fxcm`, adopt_comm.go): there a Connection that sets one
+  keeps the right to it, and the endpoint is refused rather than re-versioned.
+- Order on the wire: the DataSetWriter configuration announcement and the
+  DataSetMetaData of the new version before the first NetworkMessage of it
+  (§7.2.4.6.9), in the PublishingInterval after the change, as for the writers
+  that are added today. Several changes between two PublishingIntervals are one
+  version and one announcement.
+- The reader has its half: it takes the layout of the announced GroupVersion.
 
 ## Phase 6: UAFX Part 84
 
@@ -442,26 +472,13 @@ TransportSettings are checked in one place for the five levels, and what the
 runtime does not execute is refused
 ([pubsub.md](pubsub.md#transportsettings)).
 
-Follow-up, from the audit of the other ExtensionObjects of the PubSub
-configuration, where unknown and absent are still taken for the same:
-
-- MessageSettings of a WriterGroup, DataSetWriter or DataSetReader of an
-  unknown type, or without a body: the default content masks apply. Those of
-  a ReaderGroup are not looked at.
-- The SubscribedDataSet of a DataSetReader of an unknown type: the DataSets
-  are received and written to nothing.
-- The DiscoveryAddress of a PubSubConnection of an unknown type: ignored. The
-  Address of a `DatagramDataSetReaderTransportDataType` with an unknown TypeId
-  and no body: ignored, with a body it is refused.
-- The DataSetSource of a PublishedDataSet of an unknown type: refused when its
-  DataSetMetaData has fields, with an error that does not name the TypeId, and
-  taken for an empty DataSet otherwise.
-- The Address of a PubSubConnection of an unknown type is refused, with an
-  error that does not name its TypeId.
-- ResourceUri and AuthenticationProfileUri of a broker PubSubConnection,
-  WriterGroup, DataSetWriter and DataSetReader (Part 14 §6.4.2): ignored.
-- uafx/fxcm takes MessageSettings without a decoded body for none when it
-  compares a configuration for adoption.
+The other ExtensionObjects of the PubSub configuration are told apart in the
+same way: MessageSettings, SubscribedDataSet, DataSetSource, the Addresses and
+the DiscoveryAddress
+([pubsub.md](pubsub.md#other-extensionobjects)), and what fxcm compares for
+adoption. ResourceUri and AuthenticationProfileUri of a broker are checked
+([pubsub.md](pubsub.md#credentials-of-a-broker)). Not done: credentials of a
+single queue, and a lookup in the KeyCredentialConfigurations of a server.
 
 Follow-up: investigate starting a server with only the affected PubSub
 components in the Error state. Part 14 §5.4.6.4 prohibits the communication
