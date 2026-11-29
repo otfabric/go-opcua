@@ -3,10 +3,12 @@
 package opcua
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/otfabric/go-opcua/internal/testutil/testpki"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uasc"
 )
@@ -57,4 +59,49 @@ func TestVerifyServerEndpoints(t *testing.T) {
 		require.ErrorIs(t, verifyServerEndpoints(e, sc, servers), ua.StatusBadSecurityChecksFailed, name)
 	}
 	require.ErrorIs(t, verifyServerEndpoints(ep(), sc, nil), ua.StatusBadSecurityChecksFailed, "empty list")
+}
+
+// TestVerifyServerApplicationURI: "The Client shall check that the
+// ApplicationUri specified in the Server Certificate matches the
+// ApplicationUri provided in the EndpointDescription returned by the
+// CreateSession response" (Part 4 §5.7.2.1).
+func TestVerifyServerApplicationURI(t *testing.T) {
+	p, err := testpki.Get()
+	require.NoError(t, err)
+	sc := uasc.NewCryptoChannel(&uasc.Config{
+		SecurityPolicyURI: ua.SecurityPolicyURIBasic256Sha256,
+		SecurityMode:      ua.MessageSecurityModeSign,
+	})
+	ep := func(uri string, mode ua.MessageSecurityMode) *ua.EndpointDescription {
+		return &ua.EndpointDescription{Server: &ua.ApplicationDescription{ApplicationURI: uri},
+			SecurityPolicyURI: ua.SecurityPolicyURIBasic256Sha256, SecurityMode: mode}
+	}
+	const sign, encrypt = ua.MessageSecurityModeSign, ua.MessageSecurityModeSignAndEncrypt
+	none := uasc.NewCryptoChannel(&uasc.Config{SecurityPolicyURI: ua.SecurityPolicyURINone})
+	for _, tc := range []struct {
+		name string
+		sc   *uasc.SecureChannel
+		skip bool
+		cert []byte
+		eps  []*ua.EndpointDescription
+		bad  bool
+	}{
+		{"match", sc, false, p.ServerCert, []*ua.EndpointDescription{nil, {}, ep("urn:x", encrypt), ep(testpki.ServerAppURI, sign)}, false},
+		{"chain", sc, false, append(slices.Clip(p.IssuedCert), p.CACert...), []*ua.EndpointDescription{ep(testpki.ClientAppURI, sign)}, false},
+		{"mismatch", sc, false, p.ServerCert, []*ua.EndpointDescription{ep(testpki.ServerAppURI, encrypt), ep("urn:x", sign)}, true},
+		{"empty", sc, false, p.ServerCert, []*ua.EndpointDescription{ep("", sign)}, true},
+		{"no certificate", sc, false, nil, []*ua.EndpointDescription{ep(testpki.ServerAppURI, sign)}, true},
+		{"no such endpoint", sc, false, p.ServerCert, []*ua.EndpointDescription{ep("urn:x", encrypt)}, false},
+		{"InsecureSkipVerify", sc, true, p.ServerCert, []*ua.EndpointDescription{ep("urn:x", sign)}, false},
+		{"None", none, false, nil, nil, false},
+	} {
+		c := &Client{cfg: newConfig()}
+		c.cfg.certValidator.insecureSkipVerify = tc.skip
+		err := c.verifyServerApplicationURI(tc.sc, &ua.CreateSessionResponse{ServerCertificate: tc.cert, ServerEndpoints: tc.eps})
+		if tc.bad {
+			require.ErrorIs(t, err, ua.StatusBadCertificateURIInvalid, tc.name)
+		} else {
+			require.NoError(t, err, tc.name)
+		}
+	}
 }

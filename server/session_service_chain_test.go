@@ -92,6 +92,7 @@ func (f *chainSessionFixture) create() *ua.CreateSessionResponse {
 		RequestedSessionTimeout: 5000,
 		ClientNonce:             chainClientNonce,
 		ClientCertificate:       f.clientCert,
+		ClientDescription:       &ua.ApplicationDescription{ApplicationURI: testpki.ClientAppURI},
 	}, 1)
 	require.NoError(f.t, err)
 	return resp.(*ua.CreateSessionResponse)

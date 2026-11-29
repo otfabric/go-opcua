@@ -772,6 +772,8 @@ The endpoints of `GetEndpoints` come over a channel without security. The Create
   - when it is given with `opcua.DiscoveredEndpoints(endpoints)`;
   - by default, when the endpoint given to `SecurityFromEndpoint` is one of the endpoints `opcua.GetEndpoints` or `Client.GetEndpoints` returned (the same pointer, as `SelectEndpoint` returns it, not a copy): the client then compares the whole answer it came in. `DiscoveredEndpoints` takes precedence over that answer.
 
+Both applications also compare the ApplicationUri of the peer with its certificate there (Part 4 §5.7.2.1): the client closes the session of a server whose certificate is not for the ApplicationUri of its endpoint in the response, and the server refuses a `clientDescription` with an ApplicationUri that is not in the client certificate; both report `Bad_CertificateUriInvalid`. Nothing is compared with policy None and, by the client, with `InsecureSkipVerify`.
+
 The two lists differ when an endpoint of one has no endpoint in the other with
 
 | Field | Compared |

@@ -125,12 +125,14 @@ func TestSessionService_CreateSession_ClientCertRejected(t *testing.T) {
 	srv.cfg.clientCertificateValidator = func([]byte) error {
 		return errors.New("untrusted")
 	}
+	_, cert := testECCIdentity(t, elliptic.P256())
 	svc := &SessionService{srv: srv}
 	req := &ua.CreateSessionRequest{
 		RequestHeader:           reqHeader(),
 		EndpointURL:             "opc.tcp://localhost:4840",
 		RequestedSessionTimeout: 5000,
-		ClientCertificate:       []byte("cert"),
+		ClientCertificate:       cert,
+		ClientDescription:       &ua.ApplicationDescription{ApplicationURI: "urn:otfabric:server:test"},
 		ClientNonce:             []byte("n"),
 	}
 	sc := uasc.NewCryptoChannel(&uasc.Config{
@@ -139,6 +141,18 @@ func TestSessionService_CreateSession_ClientCertRejected(t *testing.T) {
 	})
 	_, err := svc.CreateSession(context.Background(), sc, req, 1)
 	require.EqualError(t, err, "untrusted")
+
+	// "The Server shall check that the ApplicationUri specified in the
+	// clientDescription matches the Client Certificate" (Part 4 §5.7.2.1).
+	for _, d := range []*ua.ApplicationDescription{nil, {}, {ApplicationURI: "urn:other"}} {
+		req.ClientDescription = d
+		_, err = svc.CreateSession(context.Background(), sc, req, 1)
+		require.ErrorIs(t, err, ua.StatusBadCertificateURIInvalid)
+	}
+	req.ClientDescription = &ua.ApplicationDescription{ApplicationURI: "urn:otfabric:server:test"}
+	req.ClientCertificate = nil
+	_, err = svc.CreateSession(context.Background(), sc, req, 1)
+	require.ErrorIs(t, err, ua.StatusBadCertificateURIInvalid)
 	// Regression: the session created for the refused request stayed in
 	// the broker until its timeout.
 	srv.sb.mu.Lock()

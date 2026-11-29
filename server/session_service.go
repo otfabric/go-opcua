@@ -51,6 +51,17 @@ func (s *SessionService) CreateSession(ctx context.Context, sc *uasc.SecureChann
 		return nil, st
 	}
 
+	// "The Server shall check that the ApplicationUri specified in the
+	// clientDescription matches the Client Certificate. If it does not
+	// match, CreateSession shall return Bad_CertificateUriInvalid" (Part 4
+	// §5.7.2.1). With policy None the certificate is ignored.
+	if sc != nil && sc.SecurityPolicyURI() != ua.SecurityPolicyURINone {
+		if uri := clientApplicationURI(req); !certificateHasURI(req.ClientCertificate, uri) {
+			s.srv.cfg.logger.Warn("CreateSession rejected: the client certificate is not for the ApplicationUri of the client", "application_uri", uri)
+			return nil, ua.StatusBadCertificateURIInvalid
+		}
+	}
+
 	// New session. The server keeps a bounded number of sessions; closed
 	// and timed-out ones have left the broker and do not count
 	// (Part 4 §5.6.2: Bad_TooManySessions). A full server closes the
@@ -147,6 +158,14 @@ func (s *SessionService) CreateSession(ctx context.Context, sc *uasc.SecureChann
 	}
 
 	return response, nil
+}
+
+// clientApplicationURI is the ApplicationUri of the clientDescription.
+func clientApplicationURI(req *ua.CreateSessionRequest) string {
+	if req.ClientDescription == nil {
+		return ""
+	}
+	return req.ClientDescription.ApplicationURI
 }
 
 // ActivateSession implements the OPC UA ActivateSession service.

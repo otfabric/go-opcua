@@ -455,13 +455,14 @@ func cloneRegisteredServer(rs *ua.RegisteredServer) *ua.RegisteredServer {
 	return &c
 }
 
-// certificateHasURI reports whether the DER encoded certificate names uri as
+// certificateHasURI reports whether the DER encoded certificate, or the first
+// of a chain, names uri as
 // (one of) its application URIs.
 func certificateHasURI(der []byte, uri string) bool {
 	if len(der) == 0 {
 		return false
 	}
-	cert, err := uapolicy.ParseCertificate(der)
+	cert, err := uapolicy.LeafCertificate(der)
 	if err != nil {
 		return false
 	}

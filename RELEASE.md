@@ -177,6 +177,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 
 ### Behaviour changes
 
+- client and server: CreateSession checks the ApplicationUri of the peer. "The Server shall check that the ApplicationUri specified in the clientDescription matches the Client Certificate. If it does not match, CreateSession shall return Bad_CertificateUriInvalid", and the client closes the session of a server whose certificate is not for the ApplicationUri of the endpoint of the response (OPC 10000-4 §5.7.2.1); until now it compared the URI of the endpoint of `SecurityFromEndpoint` only. With policy None and, for the client, with `InsecureSkipVerify` nothing is compared. A client whose `ApplicationURI` differs from its certificate, or whose certificate has no URI, is refused: leave the option out, the certificate sets it.
 - client: **the obsolete security policies Basic128Rsa15 and Basic256 are refused** with `errors.ErrObsoleteSecurityPolicy` unless `AllowObsoleteSecurityPolicies` names them. "Obsolete Security Policies shall not be enabled / usable without administrative intervention" (ConformanceUnit Security Policy Required).
   - It applies to the SecureChannel and to user identity tokens, however the policy was chosen, on every connect, reconnect and renewal, and to `uasc` client channels (`uasc.Config.ObsoleteSecurityPolicies`). Each policy is allowed on its own; the server certificate is validated as before; each use is logged at Warn.
   - Without the name of a policy, `opcua.SelectEndpoint`, `SelectEndpointForTransport` and `ua.SelectEndpoint` skip the obsolete ones, also with the option, and select no weaker mode in place of one the server ranks higher.
@@ -309,6 +310,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 
 ### Tests
 
+- `TestSecurity_ApplicationURI` (`conformance/security`) and `TestVerifyServerApplicationURI`: the ApplicationUri check of CreateSession in both directions.
 - `TestWithDefaultCertificate*`, `internal/appcert` and, over the wire, `TestSecurity_ClientDefaultCertificate` (`conformance/security`): the default certificate of a client that is created, kept, refused and trusted by a server.
 - Obsolete security policies: `TestAllowObsoleteSecurityPolicies`, `TestObsoleteUserTokenPolicy`, `TestSelectEndpointObsolete`, `TestObsoleteSecurityPolicyWarning`, `TestObsoleteSecurityPolicies` (`uasc`), `TestRegistration_ObsoletePolicies` (`server`) and, over the wire, `TestSecurity_ObsoletePolicies` (`conformance/security`).
 - `TestConnectionHealth` (`uafx/fxserver`) waits up to 20 s, as `waitStatus`, for the health to follow endpoints that become Operational: 5 s was not enough on a loaded race runner.
@@ -455,6 +457,7 @@ Two fixes of the UAFX ConnectionManager (`uafx/fxcm`): `Recovery.Unreachable` co
 
 ### Fixed
 
+- server: RegisterServer from a server whose certificate is sent as a chain was refused with Bad_ServerUriInvalid.
 - `fxcm`: a background verification pass that skipped a set because a run held it (the run verifies that set as its first step) recorded the skip as a successful attempt and cleared the error the run had just recorded, so `Status(k).Recovery.Unreachable` was empty while the records stayed Unverified and the server was down, until the next background retry (up to `VerifyOptions.RetryMax`, 1 min by default). A pass that contacts no server now keeps the last error; an attempt of a run on its own set is recorded, and the error is forgotten once no set has an Unverified record on the server. This was the intermittent failure of `TestCrash` "establish with an intent written".
 - `fxcm`: a Diagnostics CreationTime at or after 9999-12-31 23:59:59 UTC, which the binary encoding stores as the maximum Int64 (OPC 10000-6 §5.2.2.5), was compared as read against the clamped value its record loads after a restart, so the incarnation check left such an endpoint Unresolved instead of re-proving it. The CreationTime read from an endpoint and the one loaded from a record are now both held as they are after their encoding; the same mismatch made the record codec fail its round trip (found by `FuzzDecodeRecord` in CI).
 

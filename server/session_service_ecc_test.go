@@ -111,6 +111,7 @@ func (f *eccSessionFixture) create(ecdhPolicy string) (*ua.CreateSessionResponse
 		RequestedSessionTimeout: 5000,
 		ClientNonce:             []byte("0123456789abcdef0123456789abcdef"),
 		ClientCertificate:       f.clientCert,
+		ClientDescription:       &ua.ApplicationDescription{ApplicationURI: "urn:otfabric:server:test"},
 	}, 1)
 	if err != nil {
 		return nil, err

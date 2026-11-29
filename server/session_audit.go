@@ -182,7 +182,7 @@ func (s *Server) createSessionDone(sc *uasc.SecureChannel, req *ua.CreateSession
 		return
 	}
 	if bad {
-		s.auditCertificate(req.ClientCertificate, st, "")
+		s.auditCertificate(req.ClientCertificate, st, clientApplicationURI(req))
 	}
 	msg := "CreateSession " + req.SessionName
 	if bad {

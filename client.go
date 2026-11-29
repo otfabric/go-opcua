@@ -10,6 +10,7 @@ import (
 	"io"
 	"iter"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -1518,6 +1519,16 @@ func (c *Client) CreateSession(ctx context.Context, cfg *uasc.SessionConfig) (*S
 			return err
 		}
 
+		// "The Client shall check that the ApplicationUri specified in the
+		// Server Certificate matches the ApplicationUri provided in the
+		// EndpointDescription returned by the CreateSession response. If it
+		// does not match, the Client shall close the Session" (Part 4
+		// §5.7.2.1).
+		if err := c.verifyServerApplicationURI(sc, res); err != nil {
+			mismatch = res.AuthenticationToken
+			return err
+		}
+
 		// "The Client shall verify this list with the list from a
 		// DiscoveryEndpoint if it used a DiscoveryEndpoint to fetch the
 		// EndpointDescriptions" (Part 4 §5.7.2.2): the endpoint the client
@@ -1576,6 +1587,28 @@ func (c *Client) CreateSession(ctx context.Context, cfg *uasc.SessionConfig) (*S
 		_ = sc.SendRequest(ctx, &ua.CloseSessionRequest{DeleteSubscriptions: true}, mismatch, func(ua.Response) error { return nil })
 	}
 	return s, err
+}
+
+// verifyServerApplicationURI compares the ApplicationUri of the server
+// certificate with the one of the endpoints of the CreateSession response
+// that have the security policy and mode of the channel. A client that skips
+// the validation of the server certificate skips this as well.
+func (c *Client) verifyServerApplicationURI(sc *uasc.SecureChannel, res *ua.CreateSessionResponse) error {
+	if sc.SecurityPolicyURI() == ua.SecurityPolicyURINone || c.cfg.certValidator.insecureSkipVerify {
+		return nil
+	}
+	i := slices.IndexFunc(res.ServerEndpoints, func(ep *ua.EndpointDescription) bool {
+		return ep != nil && ep.Server != nil && ep.SecurityPolicyURI == sc.SecurityPolicyURI() && ep.SecurityMode == sc.SecurityMode()
+	})
+	if i < 0 {
+		return nil
+	}
+	uri := res.ServerEndpoints[i].Server.ApplicationURI
+	cert, err := uapolicy.LeafCertificate(res.ServerCertificate)
+	if err == nil && slices.ContainsFunc(cert.URIs, func(u *url.URL) bool { return u.String() == uri }) {
+		return nil
+	}
+	return fmt.Errorf("opcua: the server certificate is not for the ApplicationUri %q of the endpoint of CreateSession: %w", uri, ua.StatusBadCertificateURIInvalid)
 }
 
 // verifyServerEndpoints compares the endpoint ep the client was configured
