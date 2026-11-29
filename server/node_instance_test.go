@@ -237,6 +237,12 @@ func TestAddNodes_ChildrenNamespace(t *testing.T) {
 	f.srv.cfg.accessController = &nmController{allow: true}
 	keeping := &keepingNameSpace{NewNameSpace("urn:keeping")}
 	f.srv.AddNamespace(keeping)
+	// Namespace 0 needs the permissions too (Part 3 §8.55).
+	granted := func(p ua.PermissionType) []*ua.RolePermissionType {
+		return []*ua.RolePermissionType{{RoleID: ua.RoleAnonymous.NodeID(), Permissions: p}}
+	}
+	require.NoError(t, f.srv.SetNamespaceDefaults("http://opcfoundation.org/UA/", NamespaceDefaults{RolePermissions: granted(ua.PermissionTypeAddNode)}))
+	f.obj.rolePermissions = granted(ua.PermissionTypeAddReference)
 	for _, ns := range []uint16{0, keeping.ID()} {
 		in := func(typ *Node, name string) ua.StatusCode {
 			_, st := f.add(t, name, ua.NodeClassObject, nil, func(i *ua.AddNodesItem) {

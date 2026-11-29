@@ -192,11 +192,22 @@ func TestNodeManagement_AccessControllerHook(t *testing.T) {
 	}
 	require.Equal(t, []string{"AddNodes", "AddReferences", "DeleteReferences", "DeleteNodes"}, c.seen)
 
-	// The hook decides namespace 0 as well.
+	// Namespace 0 needs the permissions as well.
 	c.allow = true
-	srv.Node(ua.NewNumericNodeID(0, id.ObjectsFolder)).AddRef(srv.Node(victim), id.Organizes, true)
-	_, _, delRef, _ = nodeMgmtCalls(t, svc, reqHeader(), 0, ua.NewNumericNodeID(0, id.ObjectsFolder), victim)
+	objects, caps := srv.Node(ua.NewNumericNodeID(0, id.ObjectsFolder)), ua.NewNumericNodeID(0, id.ServerServerCapabilities)
+	objects.AddRef(srv.Node(victim), id.Organizes, true)
+	add, addRef, delRef, _ = nodeMgmtCalls(t, svc, reqHeader(), 0, objects.ID(), ua.NewStringNodeID(ns.ID(), "gone"))
+	_, _, _, del = nodeMgmtCalls(t, svc, reqHeader(), ns.ID(), obj.ID(), caps)
+	for _, st := range []ua.StatusCode{add, addRef, delRef, del} {
+		require.Equal(t, ua.StatusBadUserAccessDenied, st)
+	}
+	require.NotNil(t, srv.Node(caps))
+	grantOnly(t, objects, ua.RoleAnonymous, ua.PermissionTypeRemoveReference)
+	_, _, delRef, _ = nodeMgmtCalls(t, svc, reqHeader(), 0, objects.ID(), victim)
 	require.Equal(t, ua.StatusOK, delRef)
+	c.allow = false
+	_, _, delRef, _ = nodeMgmtCalls(t, svc, reqHeader(), 0, objects.ID(), ua.NewStringNodeID(ns.ID(), "gone"))
+	require.Equal(t, ua.StatusBadUserAccessDenied, delRef)
 }
 
 func TestNodeManagement_RBAC(t *testing.T) {

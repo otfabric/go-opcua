@@ -36,7 +36,9 @@ type NodeManagementService struct {
 //     decides every operation ([RBACAccessController] does, from the
 //     AddNode, DeleteNode, AddReference and RemoveReference permissions).
 //     The RequestedNewNodeID of an AddNodesItem it is asked about is the one
-//     that the server assigned, where the client requested none.
+//     that the server assigned, where the client requested none. Nodes of
+//     namespace 0 also need these permissions, granted explicitly, under a
+//     NodeManagementAccessController that is no RBACAccessController.
 //   - Any other AccessController, the [DefaultAccessController] included, is
 //     asked CheckWrite for the node the operation changes: the parent of
 //     AddNodes, the node of DeleteNodes and the source node of
@@ -164,17 +166,19 @@ func (s *NodeManagementService) mayChangeEnd(ctx context.Context, sess *session,
 
 // allowed asks the AccessController for a node management operation.
 func (s *NodeManagementService) allowed(ctx context.Context, sess *session, op nodeManagementOp) ua.StatusCode {
-	if nmac, ok := s.srv.cfg.accessController.(NodeManagementAccessController); ok {
-		return op.controller(nmac, sess.handle())
-	}
 	// Namespace 0 is the standard address space: its nodes are not added
-	// or deleted, and their references are not changed, unless a
-	// NodeManagementAccessController allows it. AddNodes below a node of
-	// namespace 0 (the Objects folder) is allowed.
-	if op.created != nil && op.created.Namespace() == 0 {
-		return ua.StatusBadUserAccessDenied
+	// or deleted, and their references are not changed, unless their
+	// RolePermissions grant it and a NodeManagementAccessController allows it.
+	// AddNodes below a node of namespace 0 (the Objects folder) is allowed.
+	standard := op.created != nil && op.created.Namespace() == 0 ||
+		op.created == nil && op.node != nil && op.node.Namespace() == 0
+	if nmac, ok := s.srv.cfg.accessController.(NodeManagementAccessController); ok {
+		if st := op.controller(nmac, sess.handle()); st != ua.StatusOK || !standard {
+			return st
+		}
+		return op.controller(NewRBACAccessController(s.srv), sess.handle())
 	}
-	if op.created == nil && op.node != nil && op.node.Namespace() == 0 {
+	if standard {
 		return ua.StatusBadUserAccessDenied
 	}
 	target := op.node
