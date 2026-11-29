@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/internal/testutil/testpki"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
@@ -124,6 +125,26 @@ func TestClientCovSecureChannelFailures(t *testing.T) {
 		require.ErrorContains(t, err, "server certificate validation failed")
 		require.Nil(t, c.SecureChannel())
 		require.Equal(t, opcua.Closed, c.State())
+	})
+
+	t.Run("server certificate not trusted over HTTPS", func(t *testing.T) {
+		// Without a handshake the certificate of the endpoint is checked
+		// when the channel is made, before anything is sent.
+		c := newCovClient(t, "opc.https://localhost:1",
+			opcua.SecurityFromEndpoint(ep, ua.UserTokenTypeAnonymous),
+			opcua.Certificate(p.ClientCert),
+			opcua.PrivateKey(p.ClientKey),
+		)
+		require.ErrorIs(t, c.Connect(ctx), errors.ErrInvalidCertificate)
+		require.Nil(t, c.SecureChannel())
+	})
+
+	t.Run("server certificate no longer trusted in CreateSession", func(t *testing.T) {
+		c := newCovClient(t, url, secureCovOpts(p, ep, ua.UserTokenTypeAnonymous)...)
+		require.NoError(t, c.Dial(ctx))
+		c.TestingDistrust()
+		_, err := c.CreateSession(ctx, c.TestingSessionConfig())
+		require.ErrorContains(t, err, "server certificate validation failed")
 	})
 
 	t.Run("server without the policy", func(t *testing.T) {
