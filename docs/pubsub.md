@@ -842,7 +842,14 @@ Versions before v1.43.0 ignored, and v1.43.0 refuses:
 - TransportSettings of a type they do not know, or without a decoded body, at
   every level;
 - any TransportSettings of a ReaderGroup;
-- those of a PubSubConnection that are not for it.
+- those of a PubSubConnection that are not for it;
+- a HeaderLayoutUri of Part 14 Annex A beside parameters that are not those of
+  the layout;
+- a SamplingOffset or PublishingOffset that is not finite.
+
+They sent, and v1.43.0 sends as not valid, a RawData DataSet with a string
+without MaxStringLength or an array without ArrayDimensions (see
+[RawData](#rawdata)).
 
 They stored TransportSettings they did not know without the body: such a
 configuration reads `a type without a body`, whatever it was made from.
@@ -915,6 +922,70 @@ CPU and the network are the limit.
 The shortest PublishingInterval a machine sustains depends on it and on the
 group: the interval is a Go timer, without real-time guarantees.
 
+## Timing in the PublishingInterval
+
+A UADP WriterGroup without SamplingOffset and PublishingOffset publishes at its
+start and then every PublishingInterval. With one of them it is scheduled
+(Part 14 §6.3.1.1.1, §6.3.1.1.5, §6.3.1.1.6):
+
+- A PublishingInterval begins at a multiple of its length since the epoch of the
+  system clock, so that groups and machines with synchronized clocks agree.
+- The group samples at its SamplingOffset. With a negative SamplingOffset it
+  samples before the first PublishingOffset, by twice the time the last cycle
+  needed to create its NetworkMessages (1 ms at least, half an interval at
+  most). 0 samples at the beginning of the interval.
+- A NetworkMessage, a chunk included, is sent at its PublishingOffset. After a
+  single one the next NetworkMessages follow immediately; with several the n-th
+  has the n-th, and those beyond the array an offset extrapolated from the last
+  two. An offset behind the interval is sent at its end. With a negative one the
+  PublishingOffset is not configured.
+- A cycle that is late is not made up for: the next one begins with the next
+  interval.
+
+The offsets have to be finite. The ReceiveOffset, ProcessingOffset and
+PublishingInterval of a DataSetReader are carried, not applied: a DataSet is
+delivered when it is received.
+
+## RawData
+
+A RawData field has no type and no length of its own (Part 14 §7.2.4.5.11), so
+the DataSetMetaData says all of it:
+
+- A String or ByteString is padded with zero bytes to its MaxStringLength, an
+  array or matrix to its ArrayDimensions. The optional fields a Structure does
+  not have are zero bytes of their size, a Union has the size of its longest
+  field, the ByteStrings of an OptionSet the length of its highest bit. A matrix
+  has its dimensions in front, as in Part 6 §5.2.5. The fields of a nested
+  Structure follow the same rules, as its StructureDefinition in the
+  DataSetMetaData says.
+- `pubsub.Field.MaxStringLength` and `MaxArrayLength` set the bounds of a field.
+  The server takes the ArrayDimensions of a Variable and its MaxStringLength
+  Property.
+- A DataSet that does not meet the restrictions (a string without
+  MaxStringLength, an array without ArrayDimensions, an abstract DataType, a
+  NodeId, QualifiedName, LocalizedText or the like) is sent with the valid bit false and counts as failed;
+  `uadp.CheckRawData` tells why. So is a value that does not fit.
+- RawData is for key frames: a writer with a KeyFrameCount sends a key frame
+  where a delta frame would be due. Events have the Variant encoding
+  (§7.2.4.5.7).
+- A field with a Bad status or without value is sent as its default value, and
+  the Status of the DataSetMessage is Uncertain_SubNormal, or Bad if no field has
+  a value; with an Uncertain field it is Uncertain (§6.2.4.2 Table 34). Without
+  Status in the DataSetMessageContentMask nothing would tell a default from a
+  value: the DataSetMessage is sent as not valid.
+- A reader gives its RawData fields the Uncertain Status of the header, and the
+  fields of a DataSetMessage with a Bad Status no value.
+- `uadp.Decode` takes fields without bounds too, which are not padded. A field is
+  bounded by 64 MiB and Structures by `ua.MaxBinaryNestingDepth`.
+
+With the Variant encoding an Uncertain field is a DataValue with its status,
+a Bad one its StatusCode (Table 34).
+
+A DataSetMessage that cannot be decoded, in a NetworkMessage with PayloadHeader
+or at its DataSetOffset, fails for the readers that take it; the others and those
+nobody reads do not matter. A NetworkMessage with a reserved bit in its flags is
+malformed, a DataSetMessage with one is not decoded.
+
 ## Distribution and fixed layout
 
 How the DataSetMessages of a UADP WriterGroup are distributed over
@@ -965,6 +1036,24 @@ A DataSetReader with UADPDataSetReaderMessageDataType settings (§6.3.1.4):
   take the first DataSetMessage. A DataSetMessage that cannot be decoded at its
   offset fails for its reader only. With PayloadHeader the DataSetWriterId says
   which DataSetMessage is the reader's, and the offset is not used.
+- DataSetClassId: the reader takes the NetworkMessages with this DataSetClassId
+  in their header, and none without. Null takes any.
+
+A WriterGroup or DataSetReader with a HeaderLayoutUri of Part 14 Annex A has to
+have the parameters of the layout ("If a layout is selected, all affected
+parameters shall be set to the values defined for the layout", §6.2.6.6,
+§6.2.9.8), or the configuration is refused: the DataType of the PublisherId, the
+ContentMasks, KeyFrameCount and DataSetOrdering. Those of a reader that are 0 are
+not configured and not checked. Another URI is a custom layout and not checked,
+and the layouts are not for Action writers (Annex A.1).
+
+The GroupVersion of a group is the configured one, or the time the group was
+added. It does not follow a DataSetWriter added or removed while the runtime
+runs: change the GroupVersion with the configuration (§6.3.1.1.2).
+
+PublisherIds are equal if their DataType and value are (Table 154): a reader for
+the UInt16 7 does not take the messages of the UInt32 7. JSON carries a
+PublisherId as a string, where the values decide.
 
 The ConfigurationVersion of a DataSetMessage is compared with the
 DataSetMetaData of the reader (§6.2.3.2.6, Table 162). Another MajorVersion is

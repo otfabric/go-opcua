@@ -24,7 +24,9 @@ func byteData(t *testing.T, ds *MemoryDataSource, name string, n int) *ua.Publis
 	t.Helper()
 	id := ua.NewStringNodeID(1, name)
 	require.NoError(t, ds.Set(id, make([]byte, n)))
-	return PublishedDataItems(name, Var("v", id, ua.TypeIDByteString))
+	v := Var("v", id, ua.TypeIDByteString)
+	v.MaxStringLength = uint32(n)
+	return PublishedDataItems(name, v)
 }
 
 // decoded returns the NetworkMessages sent to url.
@@ -246,7 +248,8 @@ func TestSeparateHeaders(t *testing.T) {
 }
 
 // A DataSetMessage that cannot be encoded does not take the others with it,
-// unless their positions follow from it.
+// unless their positions follow from it: one of RawData is sent as not valid
+// (Part 14 §7.2.4.5.11).
 func TestUnencodableDataSetMessage(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
@@ -255,7 +258,7 @@ func TestUnencodableDataSetMessage(t *testing.T) {
 		want          []int
 		failed        uint64
 	}{
-		"PayloadHeader":    {true, 0, []int{1, 3}, 1},
+		"PayloadHeader":    {true, 0, []int{1, 2, 3}, 1},
 		"positions":        {false, 0, nil, 3},
 		"sized, no header": {false, 60, []int{1, 2, 3}, 1},
 	} {
@@ -302,7 +305,10 @@ func TestUnencodableDataSetMessage(t *testing.T) {
 			if tc.payloadHeader {
 				nm, err := uadp.Decode(b, &uadp.DecodeOptions{MetaData: func(message.PublisherID, uint16, uint16) *ua.DataSetMetaDataType { return DataSetMetaDataOf(pds[0]) }})
 				require.NoError(t, err)
-				require.Equal(t, [][]uint16{{1, 3}}, writerIDs([]*message.NetworkMessage{nm}))
+				require.Equal(t, [][]uint16{{1, 2, 3}}, writerIDs([]*message.NetworkMessage{nm}))
+				require.True(t, nm.Messages[0].Valid)
+				require.False(t, nm.Messages[1].Valid)
+				require.True(t, nm.Messages[2].Valid)
 				return
 			}
 			md := DataSetMetaDataOf(pds[0])
@@ -588,6 +594,8 @@ func TestStaticLayoutErrors(t *testing.T) {
 				w.DataSetName = w.Name
 				place(w, tc.places[i].number, tc.places[i].offset, tc.places[i].size)
 			}
+			// A custom configuration of the layout.
+			wg.HeaderLayoutURI = ""
 			if tc.adjust != nil {
 				tc.adjust(wg)
 			}
@@ -633,6 +641,7 @@ func TestStaticEvents(t *testing.T) {
 	}
 	head := fixedHeader(uint16(0), ua.MessageSecurityModeNone)
 	wg := fixedGroup(20*time.Millisecond, 1, 2)
+	wg.HeaderLayoutURI = "" // which has key frames of RawData only
 	uadpGroup(wg).DataSetOrdering = ua.DataSetOrderingTypeAscendingWriterID
 	for _, w := range wg.DataSetWriters {
 		w.DataSetName = w.Name

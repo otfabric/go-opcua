@@ -57,6 +57,9 @@ type PubSub struct {
 	// actSeq numbers the chunked action messages (their
 	// MessageSequenceNumber).
 	actSeq atomic.Uint32
+	// panics is Counters.Panics of the runtime: protect counts without mu,
+	// which the caller may hold.
+	panics atomic.Uint64
 }
 
 // component is implemented by all components.
@@ -104,6 +107,8 @@ func New(cfg *ua.PubSubConfigurationDataType, opts ...Option) (*PubSub, error) {
 	if p.log == nil {
 		p.log = slog.New(slog.DiscardHandler)
 	}
+	// The runtime logs while it holds its locks.
+	p.log = slog.New(safeHandler{h: p.log.Handler(), panics: &p.panics})
 	p.codecs = p.opts.codecs
 	if p.codecs == nil {
 		p.codecs = defaultCodecs
@@ -151,19 +156,59 @@ func (p *PubSub) unlock() {
 
 // protect runs f, which may call application code, and turns a panic into a
 // logged and counted error instead of a crash of the program (a server with
-// WithPubSub in particular). It reports whether f panicked.
+// WithPubSub in particular). It reports whether f panicked. p.mu may be held,
+// unless f takes it.
 func (p *PubSub) protect(what string, f func()) (panicked bool) {
 	defer func() {
 		if r := recover(); r != nil {
 			panicked = true
+			p.panics.Add(1)
 			p.log.Error("pubsub: recovered from a panic", "in", what, "panic", r, "stack", string(debug.Stack()))
-			p.mu.Lock()
-			p.root.ctr.Panics++
-			p.mu.Unlock()
 		}
 	}()
 	f()
 	return false
+}
+
+// safeHandler is the log handler of the application. The runtime logs under
+// its locks: a panic of the handler, or of a value it formats, must neither
+// leave them locked nor end the program. It is counted only, there is nowhere
+// to report it.
+type safeHandler struct {
+	h      slog.Handler
+	panics *atomic.Uint64
+}
+
+func (s safeHandler) protect() {
+	if recover() != nil {
+		s.panics.Add(1)
+	}
+}
+
+// Enabled implements slog.Handler.
+func (s safeHandler) Enabled(ctx context.Context, l slog.Level) (on bool) {
+	defer s.protect()
+	return s.h.Enabled(ctx, l)
+}
+
+// Handle implements slog.Handler.
+func (s safeHandler) Handle(ctx context.Context, r slog.Record) (err error) {
+	defer s.protect()
+	return s.h.Handle(ctx, r)
+}
+
+// WithAttrs implements slog.Handler.
+func (s safeHandler) WithAttrs(attrs []slog.Attr) (h slog.Handler) {
+	h = s
+	defer s.protect()
+	return safeHandler{h: s.h.WithAttrs(attrs), panics: s.panics}
+}
+
+// WithGroup implements slog.Handler.
+func (s safeHandler) WithGroup(name string) (h slog.Handler) {
+	h = s
+	defer s.protect()
+	return safeHandler{h: s.h.WithGroup(name), panics: s.panics}
 }
 
 // later queues f to run after the lock is released.
@@ -472,6 +517,7 @@ func (p *PubSub) Status(id ComponentID) (Status, error) {
 	if id == Root {
 		st := Status{ComponentInfo: p.root.info(), LastError: p.root.err}
 		st.Counters = p.root.ctr
+		st.Counters.Panics = p.panics.Load()
 		for _, c := range p.conns {
 			ctr := p.aggregate(c)
 			st.Counters.add(&ctr)

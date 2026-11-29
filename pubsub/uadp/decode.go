@@ -105,6 +105,12 @@ func decodeHeaders(data []byte) (*message.NetworkMessage, int, error) {
 			ext2 = b.ReadUint8()
 		}
 	}
+	// "Reserved bits shall be set to false by the sender and the receiver
+	// shall skip messages where the reserved bits are not false" (Part 14
+	// §7.2.4.4.2 Table 154), as for the GroupFlags below.
+	if ext2&ext2Reserved != 0 {
+		return nil, 0, malformed("reserved bits in the ExtendedFlags2 0x%02x", ext2)
+	}
 	switch t := message.NetworkMessageType((ext2 & ext2TypeMask) >> ext2TypeShift); t {
 	case message.NetworkMessageDataSet, message.NetworkMessageDiscoveryResponse, message.NetworkMessageDiscoveryRequest:
 		nm.Type = t
@@ -159,6 +165,9 @@ func decodeHeaders(data []byte) (*message.NetworkMessage, int, error) {
 	if flags&flagsGroupHeader != 0 {
 		mask |= ua.UADPNetworkMessageContentMaskGroupHeader
 		gf := b.ReadUint8()
+		if gf&groupReserved != 0 {
+			return nil, 0, malformed("reserved bits in the GroupFlags 0x%02x", gf)
+		}
 		for _, f := range groupFields {
 			if gf&f.flag != 0 {
 				mask |= f.mask
@@ -202,7 +211,7 @@ func decodeHeaders(data []byte) (*message.NetworkMessage, int, error) {
 	}
 	if ext1&ext1PicoSeconds != 0 {
 		mask |= ua.UADPNetworkMessageContentMaskPicoSeconds
-		nm.PicoSeconds = b.ReadUint16()
+		nm.PicoSeconds = readPicoSeconds(b)
 	}
 	if ext2&ext2PromotedFields != 0 {
 		mask |= ua.UADPNetworkMessageContentMaskPromotedFields
@@ -259,11 +268,25 @@ func (d *decoder) decodePayload(nm *message.NetworkMessage, payload []byte) erro
 		}
 	}
 	for i, m := range nm.Messages {
-		if err := d.decodeDataSetMessage(nm, m, spans[i]); err != nil {
-			return wrapIndex(i, err)
+		err := d.decodeDataSetMessage(nm, m, spans[i])
+		if err == nil {
+			continue
 		}
+		err = wrapIndex(i, err)
+		if n == 1 || nm.Action != nil || d.opts.MessageError == nil {
+			return err
+		}
+		// The Sizes say where the next one is.
+		d.opts.MessageError(i, m.DataSetWriterID, err)
+		nm.Messages[i] = nil
 	}
 	return nil
+}
+
+// readPicoSeconds reads a PicoSeconds field: "The decoder shall treat values
+// greater than or equal to 10 000 as the value '9999'" (Part 14 §7.2.4.4.2 Table 154, §7.2.4.5.4 Table 162).
+func readPicoSeconds(b *ua.Buffer) uint16 {
+	return min(b.ReadUint16(), 9999)
 }
 
 func (d *decoder) metaData(nm *message.NetworkMessage, m *message.DataSetMessage) *ua.DataSetMetaDataType {
@@ -290,6 +313,11 @@ func (d *decoder) decodeDataSetMessage(nm *message.NetworkMessage, m *message.Da
 	var f2 byte
 	if f1&dsf1Flags2 != 0 {
 		f2 = b.ReadUint8()
+	}
+	if f2&dsf2Reserved != 0 {
+		// "Subscribers shall skip messages where the reserved bits
+		// are not false" (Part 14 §7.2.4.5.4 Table 162).
+		return malformed("reserved bits in the DataSetFlags2 0x%02x", f2)
 	}
 	m.Type = message.DataSetMessageType(f2 & dsf2TypeMask)
 	isAction := m.Type == message.DataSetMessageActionRequest || m.Type == message.DataSetMessageActionResponse
@@ -353,9 +381,10 @@ func decodeKeyFrame(b *ua.Buffer, m *message.DataSetMessage, md *ua.DataSetMetaD
 		if md == nil {
 			return ErrNoMetaData
 		}
+		rt := newRawTypes(md)
 		m.Fields = make([]*message.Field, len(md.Fields))
 		for i := range md.Fields {
-			v, err := readRawField(b, md, i)
+			v, err := rt.readRawField(b, i)
 			if err != nil {
 				return err
 			}
@@ -394,6 +423,7 @@ func decodeDeltaFrame(b *ua.Buffer, m *message.DataSetMessage, md *ua.DataSetMet
 	if m.FieldEncoding == message.FieldEncodingRawData && md == nil {
 		return ErrNoMetaData
 	}
+	rt := newRawTypes(md)
 	m.Fields = make([]*message.Field, n)
 	for i := range m.Fields {
 		idx := b.ReadUint16()
@@ -401,7 +431,7 @@ func decodeDeltaFrame(b *ua.Buffer, m *message.DataSetMessage, md *ua.DataSetMet
 		var err error
 		if m.FieldEncoding == message.FieldEncodingRawData {
 			var v *ua.Variant
-			if v, err = readRawField(b, md, int(idx)); err == nil {
+			if v, err = rt.readRawField(b, int(idx)); err == nil {
 				dv = &ua.DataValue{EncodingMask: ua.DataValueValue, Value: v}
 			}
 		} else {

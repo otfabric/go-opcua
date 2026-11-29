@@ -159,7 +159,9 @@ func (e *encoder) writeHeader(b *ua.Buffer, payloadHeader, secured bool) error {
 	if e.has(ua.UADPNetworkMessageContentMaskTimestamp) {
 		ext1 |= ext1Timestamp
 	}
-	if e.has(ua.UADPNetworkMessageContentMaskPicoSeconds) {
+	// "This bit shall be false if the Timestamp bit is false" (Part 14
+	// §7.2.4.4.2 Table 154).
+	if e.has(ua.UADPNetworkMessageContentMaskPicoSeconds) && ext1&ext1Timestamp != 0 {
 		ext1 |= ext1PicoSeconds
 	}
 	if ext2 != 0 {
@@ -309,6 +311,12 @@ func (e *encoder) encodeDataSetMessage(b *ua.Buffer, m *message.DataSetMessage) 
 		return malformed("DataSetMessage type %d", m.Type)
 	}
 
+	mask := m.UADPMask
+	if mask&ua.UADPDataSetMessageContentMaskTimestamp == 0 {
+		// PicoSeconds: "This bit shall be false if the Timestamp bit is
+		// false" (Part 14 §7.2.4.5.4 Table 162).
+		mask &^= ua.UADPDataSetMessageContentMaskPicoSeconds
+	}
 	f1 := byte(m.FieldEncoding) << dsf1EncodingShift
 	if m.Valid {
 		f1 |= dsf1Valid
@@ -316,7 +324,7 @@ func (e *encoder) encodeDataSetMessage(b *ua.Buffer, m *message.DataSetMessage) 
 	f2 := byte(m.Type)
 	for _, f := range dsmFields {
 		switch {
-		case m.UADPMask&f.mask == 0:
+		case mask&f.mask == 0:
 		case f.flags2:
 			f2 |= f.flag
 		default:
@@ -333,7 +341,7 @@ func (e *encoder) encodeDataSetMessage(b *ua.Buffer, m *message.DataSetMessage) 
 		b.WriteUint8(f2)
 	}
 	for _, f := range dsmFields {
-		if m.UADPMask&f.mask != 0 {
+		if mask&f.mask != 0 {
 			f.enc(b, m)
 		}
 	}
@@ -364,8 +372,9 @@ func (e *encoder) encodeKeyFrame(b *ua.Buffer, m *message.DataSetMessage) error 
 		if md != nil && len(md.Fields) != len(m.Fields) {
 			return malformed("RawData key frame with %d fields, the DataSetMetaData has %d", len(m.Fields), len(md.Fields))
 		}
+		rt := newRawTypes(md)
 		for i, f := range m.Fields {
-			if err := writeRawField(b, md, i, fieldVariant(f)); err != nil {
+			if err := rt.writeRawField(b, i, f); err != nil {
 				return err
 			}
 		}
@@ -389,6 +398,7 @@ func (e *encoder) encodeDeltaFrame(b *ua.Buffer, m *message.DataSetMessage) erro
 	if m.FieldEncoding == message.FieldEncodingRawData {
 		md = e.metaData(m)
 	}
+	rt := newRawTypes(md)
 	b.WriteUint16(uint16(len(m.Fields)))
 	for _, f := range m.Fields {
 		if f == nil {
@@ -396,7 +406,7 @@ func (e *encoder) encodeDeltaFrame(b *ua.Buffer, m *message.DataSetMessage) erro
 		}
 		b.WriteUint16(f.Index)
 		if m.FieldEncoding == message.FieldEncodingRawData {
-			if err := writeRawField(b, md, int(f.Index), fieldVariant(f)); err != nil {
+			if err := rt.writeRawField(b, int(f.Index), f); err != nil {
 				return err
 			}
 			continue

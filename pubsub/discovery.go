@@ -284,7 +284,7 @@ func (p *PubSub) handleProbe(c *connection, gen uint64, payload []byte) {
 	// A probe in the spec layout names the publisher it is for; the .NET
 	// stack puts the PublisherId of the subscriber there instead.
 	forUs := !o.Disabled && c.hasPub &&
-		(req.Layout == message.DiscoveryLayoutDotNet || nm.UADPMask&ua.UADPNetworkMessageContentMaskPublisherID == 0 || samePublisher(nm.PublisherID, c.pubID))
+		(req.Layout == message.DiscoveryLayoutDotNet || nm.UADPMask&ua.UADPNetworkMessageContentMaskPublisherID == 0 || samePublisher(nm.PublisherID, c.pubID, encUADP))
 	var answers []announcement
 	if forUs {
 		answers = p.answersLocked(c, req, now)
@@ -326,7 +326,7 @@ func (p *PubSub) markProbeSeen(c *connection, nm *message.NetworkMessage, now ti
 	hasPub := req.Layout == message.DiscoveryLayoutSpec && nm.UADPMask&ua.UADPNetworkMessageContentMaskPublisherID != 0
 	for _, g := range c.rgs {
 		for _, r := range g.readers {
-			if !r.running || !r.hasPub || (hasPub && !samePublisher(nm.PublisherID, r.pub)) {
+			if !r.running || !r.hasPub || (hasPub && !samePublisher(nm.PublisherID, r.pub, encUADP)) {
 				continue
 			}
 			if len(req.DataSetWriterIDs) > 0 && !slices.Contains(req.DataSetWriterIDs, r.cfg.DataSetWriterID) {
@@ -508,7 +508,9 @@ func connectionConfig(c *connection, groups, writers bool) *ua.PubSubConnectionD
 // runtime (§7.2.4.6.10). p.mu is held.
 func (p *PubSub) applicationInformation(now time.Time) *message.ApplicationInformation {
 	if f := p.opts.discovery.Application; f != nil {
-		if d := f(); d != nil {
+		var d *ua.ApplicationDescription
+		p.protect("DiscoveryOptions.Application", func() { d = f() })
+		if d != nil {
 			return &message.ApplicationInformation{Type: message.ApplicationInformationDescription, Description: d, Capabilities: p.opts.discovery.Capabilities}
 		}
 	}

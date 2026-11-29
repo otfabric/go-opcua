@@ -21,6 +21,10 @@ type publishedDataSet struct {
 	items  []*ua.PublishedVariableDataType
 	events *ua.PublishedEventsDataType
 	md     *ua.DataSetMetaDataType
+	// rawErr is the restriction of RawData the DataSet does not meet, once
+	// rawChecked.
+	rawErr     error
+	rawChecked bool
 	// action is the PublishedAction (Part 14 §6.2.3.10.3 in 1.05) of an
 	// Action data set: md is the response DataSetMetaData, action holds
 	// the request DataSetMetaData and the Action targets.
@@ -120,9 +124,11 @@ type writerGroup struct {
 	announce  time.Duration
 	interval  time.Duration
 	keepAlive time.Duration
-	offset    time.Duration
-	mode      ua.MessageSecurityMode
-	writers   []*dataSetWriter
+	// schedule is the timing inside the PublishingInterval, nil if it is
+	// not configured.
+	schedule *schedule
+	mode     ua.MessageSecurityMode
+	writers  []*dataSetWriter
 
 	gen    uint64
 	cancel context.CancelFunc
@@ -226,6 +232,8 @@ type dataSetReader struct {
 	groupVersion uint32
 	nmNumber     uint16
 	dsOffset     uint16
+	// classID is the DataSetClassId filter of a UADP reader, nil for none.
+	classID *ua.GUID
 
 	// Subscribing state, guarded by PubSub.mu.
 	running  bool
@@ -391,7 +399,7 @@ func (p *PubSub) completeMetaData(cfg *ua.PublishedDataSetDataType) *ua.DataSetM
 			for i, v := range src.PublishedData {
 				var f *ua.FieldMetaData
 				if res != nil {
-					f = res.FieldMetaData(v)
+					p.protect("FieldMetaDataResolver", func() { f = res.FieldMetaData(v) })
 				}
 				if f == nil {
 					f = &ua.FieldMetaData{BuiltInType: uint8(ua.TypeIDVariant), DataType: ua.NewNumericNodeID(0, 24), ValueRank: -1}
@@ -631,7 +639,7 @@ func (p *PubSub) addWriterGroupLocked(c *connection, in *ua.WriterGroupDataType)
 	if !c.hasPub {
 		return 0, configErr(path, "the connection has no PublisherId")
 	}
-	if err := validateWriterGroup(path, c.cfg.TransportProfileURI, c.broker, in, p.pdsNames()); err != nil {
+	if err := validateWriterGroup(path, c.cfg.TransportProfileURI, c.broker, c.cfg.PublisherID, in, p.pdsNames()); err != nil {
 		return 0, err
 	}
 	for _, g := range c.wgs {
@@ -673,12 +681,7 @@ func (p *PubSub) addWriterGroupLocked(c *connection, in *ua.WriterGroupDataType)
 		if g.uadpMsg.GroupVersion == 0 {
 			g.uadpMsg.GroupVersion = versionTime(time.Now())
 		}
-		if g.uadpMsg.SamplingOffset > 0 {
-			g.offset = duration(g.uadpMsg.SamplingOffset)
-		}
-		if len(g.uadpMsg.PublishingOffset) > 0 && g.uadpMsg.PublishingOffset[0] > 0 {
-			g.offset = duration(g.uadpMsg.PublishingOffset[0])
-		}
+		g.schedule = newSchedule(g.interval, g.uadpMsg)
 	} else if g.jsonMsg == nil {
 		g.jsonMsg = &ua.JSONWriterGroupMessageDataType{NetworkMessageContentMask: DefaultJSONNetworkMessageContentMask}
 		cfg.MessageSettings = ua.NewExtensionObject(g.jsonMsg)
@@ -770,6 +773,9 @@ func (p *PubSub) addWriterLocked(g *writerGroup, in *ua.DataSetWriterDataType) (
 		path = fmt.Sprintf("connection %q: writer group %q: writer %q", g.conn.name, g.name, in.Name)
 	}
 	if err := validateWriter(path, g.enc, g.conn.broker, in, p.pdsNames()); err != nil {
+		return 0, err
+	}
+	if err := validateWriterLayout(path, g.enc, g.cfg.HeaderLayoutURI, in, p.pdsNames()); err != nil {
 		return 0, err
 	}
 	for _, w := range g.writers {
@@ -1027,6 +1033,9 @@ func (p *PubSub) addReaderLocked(g *readerGroup, in *ua.DataSetReaderDataType) (
 	r.pub, r.hasPub, _ = publisherIDOf(cfg.PublisherID)
 	if ms, ok := eoValue(cfg.MessageSettings).(*ua.UADPDataSetReaderMessageDataType); ok {
 		r.groupVersion, r.nmNumber, r.dsOffset = ms.GroupVersion, ms.NetworkMessageNumber, ms.DataSetOffset
+		if hasFieldID(ms.DataSetClassID) {
+			r.classID = ms.DataSetClassID
+		}
 	}
 	if ts, ok := eoValue(cfg.TransportSettings).(*ua.BrokerDataSetReaderTransportDataType); ok {
 		r.brokerTS = ts

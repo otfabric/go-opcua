@@ -222,6 +222,9 @@ func checkActionMessages(nm *message.NetworkMessage) error {
 		}
 	}
 	for i, m := range nm.Messages {
+		if m == nil {
+			continue // MessageError
+		}
 		isAction := m.Type == message.DataSetMessageActionRequest || m.Type == message.DataSetMessageActionResponse
 		switch {
 		case nm.Action == nil && isAction:
@@ -259,8 +262,9 @@ func (e *encoder) encodeAction(b *ua.Buffer, m *message.DataSetMessage) error {
 	if md != nil && len(md.Fields) != len(m.Fields) && len(m.Fields) > 0 {
 		return malformed("RawData %v with %d fields, the DataSetMetaData has %d", m.Type, len(m.Fields), len(md.Fields))
 	}
+	rt := newRawTypes(md)
 	for i, f := range m.Fields {
-		if err := writeRawField(b, md, i, fieldVariant(f)); err != nil {
+		if err := rt.writeRawField(b, i, f); err != nil {
 			return err
 		}
 	}
@@ -299,11 +303,12 @@ func decodeAction(b *ua.Buffer, m *message.DataSetMessage, md *ua.DataSetMetaDat
 			return malformed("RawData %v with %d fields, the DataSetMetaData has %d", m.Type, n, len(md.Fields))
 		}
 	}
+	rt := newRawTypes(md)
 	m.Fields = make([]*message.Field, n)
 	for i := range m.Fields {
 		var dv *ua.DataValue
 		if m.FieldEncoding == message.FieldEncodingRawData {
-			v, err := readRawField(b, md, i)
+			v, err := rt.readRawField(b, i)
 			if err != nil {
 				return wrapField(i, err)
 			}

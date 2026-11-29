@@ -158,10 +158,13 @@ type DecodeOptions struct {
 	// called for a chunk or an action message. Without Layout, or if it
 	// returns nil, the first DataSetMessage is decoded.
 	Layout func(header *message.NetworkMessage) []MessagePosition
-	// PositionError, if set, is called with the error of the i-th position
-	// of Layout, whose element of Messages is nil then; the other
-	// positions are decoded. Without it Decode fails.
-	PositionError func(i int, err error)
+	// MessageError, if set, is called with the error of the i-th
+	// DataSetMessage of a NetworkMessage with several of them, or of the
+	// i-th position of Layout, and its DataSetWriterId. Its element of
+	// Messages is nil then; the others are decoded. Without it, and for
+	// the only DataSetMessage of a NetworkMessage and for action messages,
+	// Decode fails.
+	MessageError func(i int, dataSetWriterID uint16, err error)
 }
 
 // Encode encodes a NetworkMessage.

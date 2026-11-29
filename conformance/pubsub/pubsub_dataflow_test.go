@@ -119,27 +119,25 @@ type psValues struct {
 	Arr []int32
 }
 
-func (v psValues) list(withArray bool) []any {
-	out := []any{v.I32, v.F64, v.Str, v.B}
-	if withArray {
-		out = append(out, v.Arr)
-	}
-	return out
-}
+func (v psValues) list() []any { return []any{v.I32, v.F64, v.Str, v.B, v.Arr} }
 
 var psFieldNames = []string{"i32", "f64", "str", "b", "arr"}
 
 var psFieldTypes = []ua.TypeID{ua.TypeIDInt32, ua.TypeIDDouble, ua.TypeIDString, ua.TypeIDBoolean, ua.TypeIDInt32}
 
-// psFields returns the fields of the PubSub test data sets (without the
-// array for RawData, which needs fixed array dimensions).
-func psFields(withArray bool) []pubsub.Field {
+// psFields returns the fields of the PubSub test data sets, with the bounds
+// RawData needs (Part 14 §7.2.4.5.11).
+func psFields() []pubsub.Field {
 	var out []pubsub.Field
 	for i, name := range psFieldNames {
-		if name == "arr" && !withArray {
-			continue
+		f := pubsub.Field{Name: name, Type: psFieldTypes[i]}
+		switch name {
+		case "str":
+			f.MaxStringLength = 64
+		case "arr":
+			f.Array, f.MaxArrayLength = true, 8
 		}
-		out = append(out, pubsub.Field{Name: name, Type: psFieldTypes[i], Array: name == "arr"})
+		out = append(out, f)
 	}
 	return out
 }
@@ -179,23 +177,20 @@ func TestPubSub_ServerToServerTargetVariables(t *testing.T) {
 
 	initial := psValues{I32: 1, F64: 0.5, Str: "first", B: true, Arr: []int32{1, 2, 3}}
 	type route struct {
-		name     string
-		vars     map[string]*server.Node
-		targets  map[string]*server.Node
-		withArry bool
+		name    string
+		vars    map[string]*server.Node
+		targets map[string]*server.Node
 	}
 	var routes []*route
 	add := func(name string, mask ua.DataSetFieldContentMask, delta bool, conn, mqttMapping int) *route {
-		r := &route{name: name, vars: map[string]*server.Node{}, targets: map[string]*server.Node{}, withArry: mask&ua.DataSetFieldContentMaskRawData == 0}
+		r := &route{name: name, vars: map[string]*server.Node{}, targets: map[string]*server.Node{}}
 		var fields []pubsub.PublishedField
 		var targets []*ua.FieldTargetDataType
-		for i, v := range initial.list(r.withArry) {
+		for i, v := range initial.list() {
 			fname := psFieldNames[i]
 			n := pubNS.AddNewVariableStringNode(name+"."+fname, v)
 			r.vars[fname] = n
-			f := pubsub.Var(fname, n.ID(), psFieldTypes[i])
-			f.Array = fname == "arr"
-			fields = append(fields, f)
+			fields = append(fields, pubsub.PublishedField{Field: psFields()[i], NodeID: n.ID()})
 			zero := map[string]any{"i32": int32(0), "f64": float64(0), "str": "", "b": false, "arr": []int32{0, 0, 0}}[fname]
 			tn := subNS.AddNewVariableStringNode(name+"."+fname, zero)
 			r.targets[fname] = tn
@@ -259,7 +254,7 @@ func TestPubSub_ServerToServerTargetVariables(t *testing.T) {
 	ctx := context.Background()
 	expect := func(r *route, want psValues) {
 		t.Helper()
-		wantVals := want.list(r.withArry)
+		wantVals := want.list()
 		eventually(t, func() bool {
 			for i, w := range wantVals {
 				v, err := c.Node(r.targets[psFieldNames[i]].ID()).Value(ctx)
@@ -279,7 +274,7 @@ func TestPubSub_ServerToServerTargetVariables(t *testing.T) {
 	// Change every variable, then only one: delta frames carry just that.
 	changed := psValues{I32: -7, F64: 1e-3, Str: "zweite Ünicode ✓", B: false, Arr: []int32{9, 8, 7, 6}}
 	for _, r := range routes {
-		for i, v := range changed.list(r.withArry) {
+		for i, v := range changed.list() {
 			require.NoError(t, r.vars[psFieldNames[i]].SetAttribute(ua.AttributeIDValue, server.DataValueFromValue(v)))
 		}
 	}
@@ -350,7 +345,7 @@ func TestPubSub_StandaloneDataSets(t *testing.T) {
 			s := &psStandalone{ds: pubsub.NewMemoryDataSource(), nodes: map[string]*ua.NodeID{}, rec: newPSRecorder()}
 			for i, n := range psFieldNames {
 				s.nodes[n] = ua.NewStringNodeID(1, n)
-				require.NoError(t, s.ds.Set(s.nodes[n], psValues{I32: 5, F64: 2.25, Str: "s", B: true, Arr: []int32{4, 5}}.list(true)[i]))
+				require.NoError(t, s.ds.Set(s.nodes[n], psValues{I32: 5, F64: 2.25, Str: "s", B: true, Arr: []int32{4, 5}}.list()[i]))
 			}
 			var pdss []*ua.PublishedDataSetDataType
 			pubConn, subConn := x.conn("pub", "publisher-A"), x.conn("sub", nil)
@@ -360,10 +355,8 @@ func TestPubSub_StandaloneDataSets(t *testing.T) {
 				}
 				name := x.name + "-" + v.name
 				var fields []pubsub.PublishedField
-				for i, f := range psFields(!v.raw()) {
-					pf := pubsub.Var(f.Name, s.nodes[f.Name], psFieldTypes[i])
-					pf.Array = f.Array
-					fields = append(fields, pf)
+				for _, f := range psFields() {
+					fields = append(fields, pubsub.PublishedField{Field: f, NodeID: s.nodes[f.Name]})
 				}
 				pds := pubsub.PublishedDataItems(name, fields...)
 				pdss = append(pdss, pds)
@@ -396,8 +389,8 @@ func TestPubSub_StandaloneDataSets(t *testing.T) {
 			s.sub = psRuntime(t, pubsub.NewConfiguration(nil, subConn), pubsub.WithDataSetHandler(s.rec.handle))
 			s.pub = psRuntime(t, pubsub.NewConfiguration(pdss, pubConn), pubsub.WithDataSource(s.ds))
 
-			check := func(d *pubsub.ReceivedDataSet, want psValues, raw bool) bool {
-				vals := want.list(!raw)
+			check := func(d *pubsub.ReceivedDataSet, want psValues) bool {
+				vals := want.list()
 				if !d.Complete || len(d.Fields) != len(vals) {
 					return false
 				}
@@ -418,7 +411,7 @@ func TestPubSub_StandaloneDataSets(t *testing.T) {
 						v = pv
 					}
 				}
-				d := s.rec.waitFor(t, name, func(d *pubsub.ReceivedDataSet) bool { return check(d, first, v.raw()) })
+				d := s.rec.waitFor(t, name, func(d *pubsub.ReceivedDataSet) bool { return check(d, first) })
 				require.Equal(t, message.DataSetMessageKeyFrame, d.MessageType, name)
 				require.Equal(t, "publisher-A", d.PublisherID.String(), name)
 				require.Equal(t, uint16(10+indexOfVariant(v)), d.DataSetWriterID, name)
@@ -430,8 +423,9 @@ func TestPubSub_StandaloneDataSets(t *testing.T) {
 			}
 
 			// One field changes: delta writers send a delta frame with
-			// just that field, merged onto the last key frame. A key frame
-			// may carry the change first; then change it again.
+			// just that field, merged onto the last key frame, unless their
+			// encoding is RawData. A key frame may carry the change first;
+			// then change it again.
 			pending := map[string]bool{}
 			for _, name := range s.readers {
 				pending[name] = true
@@ -446,13 +440,15 @@ func TestPubSub_StandaloneDataSets(t *testing.T) {
 					for name := range pending {
 						v := variantOf(x.name, name)
 						for _, d := range s.rec.of(name) {
-							if !check(d, second, v.raw()) {
+							if !check(d, second) {
 								continue
 							}
-							if v.delta && (d.MessageType != message.DataSetMessageDeltaFrame || len(d.Changed) != 1 || d.Changed[0] != 1) {
+							if v.delta && !v.raw() && (d.MessageType != message.DataSetMessageDeltaFrame || len(d.Changed) != 1 || d.Changed[0] != 1) {
 								continue
 							}
-							if !v.delta {
+							if !v.delta || v.raw() {
+								// RawData is for key frames only
+								// (Part 14 §7.2.4.5.11).
 								require.Equal(t, message.DataSetMessageKeyFrame, d.MessageType, name)
 							}
 							delete(pending, name)

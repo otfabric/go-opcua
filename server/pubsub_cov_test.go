@@ -120,8 +120,25 @@ func TestPubSubCov_FieldMetaData(t *testing.T) {
 	require.NoError(t, matrix.SetAttribute(ua.AttributeIDValueRank, DataValueFromValue(int32(2))))
 	f = src.FieldMetaData(&ua.PublishedVariableDataType{PublishedVariable: matrix.ID()})
 	require.Equal(t, int32(2), f.ValueRank)
+	require.Empty(t, f.ArrayDimensions)
+	// The bounds RawData needs: ArrayDimensions, unless any length is
+	// allowed, and the MaxStringLength Property.
+	require.NoError(t, matrix.SetAttribute(ua.AttributeIDArrayDimensions, DataValueFromValue([]uint32{2, 0})))
+	require.Empty(t, src.FieldMetaData(&ua.PublishedVariableDataType{PublishedVariable: matrix.ID()}).ArrayDimensions)
+	require.NoError(t, matrix.SetAttribute(ua.AttributeIDArrayDimensions, DataValueFromValue([]uint32{2, 3})))
+	maxLen := ns.AddNewVariableNode("MaxStringLength", uint32(12))
+	require.NoError(t, maxLen.SetAttribute(ua.AttributeIDBrowseName, DataValueFromValue(attrs.BrowseName("MaxStringLength"))))
+	matrix.AddRef(maxLen, id.HasProperty, true)
+	f = src.FieldMetaData(&ua.PublishedVariableDataType{PublishedVariable: matrix.ID()})
+	require.Equal(t, []uint32{2, 3}, f.ArrayDimensions)
+	require.Zero(t, f.MaxStringLength, "of an Int32")
+	text := ns.AddNewVariableStringNode("text", "t")
+	require.Zero(t, src.FieldMetaData(&ua.PublishedVariableDataType{PublishedVariable: text.ID()}).MaxStringLength)
+	text.AddRef(maxLen, id.HasProperty, true)
+	require.Equal(t, uint32(12), src.FieldMetaData(&ua.PublishedVariableDataType{PublishedVariable: text.ID()}).MaxStringLength)
 	f = src.FieldMetaData(&ua.PublishedVariableDataType{PublishedVariable: matrix.ID(), IndexRange: "0:1"})
 	require.Equal(t, int32(1), f.ValueRank)
+	require.Empty(t, f.ArrayDimensions)
 }
 
 func TestPubSubCov_BuiltinType(t *testing.T) {

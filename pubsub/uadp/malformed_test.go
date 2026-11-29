@@ -102,11 +102,18 @@ func TestDecodeMalformed(t *testing.T) {
 		{"raw string too long", "01 03 05000000 6162636465", ErrMalformed},
 		{"raw string padding missing", "01 03 01000000 61 00", ErrMalformed},
 		{"raw string truncated", "01 03 09000000 61", ErrMalformed},
-		{"raw dimension above bound", "01 03 00000000 00000000 03000000 01000000", ErrMalformed},
-		{"raw truncated dimensions", "01 03 00000000 00000000 02000000", ErrMalformed},
-		{"raw array larger than message", "01 03 00000000 00000000 02000000 ffff0000", ErrMalformed},
-		{"raw zero dimension", "01 03 00000000 00000000 00000000 00000000", ErrMalformed},
+		{"raw dimension above bound", "01 03 00000000 00000000 02000000 03000000 01000000", ErrMalformed},
+		{"raw truncated dimensions", "01 03 00000000 00000000 02000000 02000000", ErrMalformed},
+		{"raw array larger than message", "01 03 00000000 00000000 02000000 02000000 ffff0000", ErrMalformed},
+		{"raw zero dimension", "01 03 00000000 00000000 02000000 00000000 00000000", ErrMalformed},
+		{"raw matrix of other dimensions", "01 03 00000000 00000000 01000000 02000000", ErrMalformed},
 		{"raw delta index", "01 83 01 0100 0500 00", ErrMalformed},
+		{"reserved bit 6 of ExtendedFlags2", "81 80 40 01 0000", ErrMalformed},
+		{"reserved bit 7 of ExtendedFlags2", "81 80 80 01 0000", ErrMalformed},
+		{"reserved bit 4 of the GroupFlags", "21 10 01 0000", ErrMalformed},
+		{"reserved bit 7 of the GroupFlags", "21 80 01 0000", ErrMalformed},
+		{"reserved bit 6 of DataSetFlags2", "01 81 40 0000", ErrMalformed},
+		{"reserved bit 7 of DataSetFlags2", "01 81 80 0000", ErrMalformed},
 	} {
 		_, err := Decode(h(t, tc.hex), opts)
 		require.ErrorIs(t, err, tc.err, tc.name)
@@ -150,10 +157,10 @@ func TestRawDataMetaDataErrors(t *testing.T) {
 func TestRawDataDimensions(t *testing.T) {
 	matrix := &ua.DataSetMetaDataType{Fields: []*ua.FieldMetaData{{BuiltInType: uint8(ua.TypeIDInt32), ValueRank: 2}}}
 	for name, tc := range map[string]struct{ hex, err string }{
-		"zero first":      {"01 03 00000000 00000080", "dimension 0 of 0 elements"},
-		"zero second":     {"01 03 01000000 00000000", "dimension 1 of 0 elements"},
-		"beyond int32":    {"01 03 00000080 01000000", "dimension 0 of 2147483648 elements"},
-		"zero then wraps": {"01 03 00000000 ffffffff", "dimension 0 of 0 elements"},
+		"zero first":      {"01 03 02000000 00000000 ffffff7f", "dimension 0 of 0 elements"},
+		"zero second":     {"01 03 02000000 01000000 00000000", "dimension 1 of 0 elements"},
+		"beyond int32":    {"01 03 02000000 00000080 01000000", "dimension 0 of -2147483648 elements"},
+		"zero then wraps": {"01 03 02000000 00000000 ffffffff", "dimension 0 of 0 elements"},
 	} {
 		_, err := Decode(h(t, tc.hex), &DecodeOptions{MetaData: metaLookup(matrix)})
 		require.ErrorIs(t, err, ErrMalformed, name)
