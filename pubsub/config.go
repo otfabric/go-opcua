@@ -268,12 +268,14 @@ func qosOf(q ua.BrokerTransportQoS, def byte) byte {
 	return def
 }
 
-// duration converts a Duration in milliseconds.
+// duration converts a Duration in milliseconds. One out of range is the
+// longest signedDuration has: the result of the conversion itself depends on
+// the processor then.
 func duration(ms float64) time.Duration {
 	if ms <= 0 || math.IsNaN(ms) || math.IsInf(ms, 0) {
 		return 0
 	}
-	return time.Duration(ms * float64(time.Millisecond))
+	return signedDuration(ms)
 }
 
 // securityMode normalises a MessageSecurityMode: Invalid means None.

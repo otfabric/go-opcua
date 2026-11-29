@@ -38,6 +38,20 @@ func TestNewProcessing(t *testing.T) {
 	require.GreaterOrEqual(t, s.due(now), now)
 }
 
+// The conversion of a float64 that an int64 does not hold is another value on
+// each processor.
+func TestDurationOutOfRange(t *testing.T) {
+	t.Parallel()
+	for _, ms := range []float64{math.MaxFloat64, math.MaxInt64, math.MaxInt64 / float64(time.Millisecond)} {
+		require.Equal(t, time.Duration(1<<61), duration(ms), ms)
+		require.Equal(t, time.Duration(1<<61), signedDuration(ms), ms)
+	}
+	for _, ms := range []float64{math.NaN(), math.Inf(1), math.Inf(-1), -1, 0} {
+		require.Zero(t, duration(ms), ms)
+	}
+	require.Equal(t, 1500*time.Microsecond, duration(1.5))
+}
+
 // §6.3.1.4.9: a DataSet is processed at the ProcessingOffset of the
 // PublishingInterval, of the next one if that is over.
 func TestProcessingDue(t *testing.T) {
