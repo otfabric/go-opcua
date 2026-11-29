@@ -1,5 +1,5 @@
-ns0 ns=0 http://opcfoundation.org/UA/ nodes=5477 refs=26302 sha256=46e93534648e8f18141d996fa891e49e9469ba95467c97f0555a4eb6e2b44fb9
-ns0+GDS+DI+FX ns=0 http://opcfoundation.org/UA/ nodes=5477 refs=29188 sha256=1279deadca5b35ad0e094d0cc6345b9177e2495e9879f7b40157cd84c799f470
+ns0 ns=0 http://opcfoundation.org/UA/ nodes=5477 refs=26302 sha256=be198c4ac1c6092cd95c0421eab82f0179b2f08769de087b9e53818876fd4695
+ns0+GDS+DI+FX ns=0 http://opcfoundation.org/UA/ nodes=5477 refs=29188 sha256=7db29359724bf4521c7f2d5361608f7fbb434d3401f957046dd274550e1b18b3
 ns0+GDS+DI+FX ns=1 http://opcfoundation.org/UA/GDS/ nodes=405 refs=1216 sha256=8298b9eefe6716b437faaed79805fa76e4c5252b1eb0e2895a4249b44bca064a
 ns0+GDS+DI+FX ns=2 http://opcfoundation.org/UA/DI/ nodes=448 refs=1651 sha256=3145c8f8c478d33f86dbf5f38c9724ee0a023a8fe01683abb63c907e5c6b745d
 ns0+GDS+DI+FX ns=3 http://opcfoundation.org/UA/FX/Data/ nodes=187 refs=596 sha256=eee10de719cb41f16207c316a9e39c37910acd9bca7dc6a296decf536bd09b45

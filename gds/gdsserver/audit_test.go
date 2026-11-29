@@ -226,6 +226,25 @@ func TestAudit_RBAC(t *testing.T) {
 	e.requireMethod(t, gdsid.DirectoryFinishRequest, next())
 	_, err = e.pull(dialOpts{user: userPlain}).RegisterApplication(ctx, record("urn:otfabric:test:rbac2"))
 	require.ErrorIs(t, err, ua.StatusBadUserAccessDenied)
+	// The Call service refused it (the RolePermissions of the Method), which
+	// has an event too (Part 4 §6.5.9).
+	ev := next()
+	e.requireMethod(t, gdsid.DirectoryRegisterApplication, ev)
+	require.Equal(t, false, ev["Status"])
+	require.Len(t, ev["InputArguments"], 1)
+	// Without the arguments of a method with a password, which may be any
+	// of those of a refused call.
+	res, err := e.dial(dialOpts{user: userPlain}).Call(ctx, &ua.CallMethodRequest{
+		ObjectID: e.gds.node(gdsid.Directory), MethodID: e.gds.node(gdsid.DirectoryStartNewKeyPairRequest),
+		InputArguments: []*ua.Variant{ua.MustVariant("PFX"), ua.MustVariant("a password")},
+	})
+	require.NoError(t, err)
+	require.Equal(t, ua.StatusBadUserAccessDenied, res.StatusCode)
+	ev = next()
+	e.requireMethod(t, gdsid.DirectoryStartNewKeyPairRequest, ev)
+	for _, v := range ev["InputArguments"].([]*ua.Variant) {
+		require.Nil(t, v.Value())
+	}
 
 	// The session without the SecurityAdmin role got none of them: the
 	// next event it sees is one the server emits to everybody, of a type

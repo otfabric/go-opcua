@@ -230,6 +230,12 @@ func EnableConnectionManager(srv *server.Server, ns Namespaces, opts ConnectionM
 	makeNotifier(srv.Node(c.id))
 	srv.RegisterSerialMethod(c.id, edit, c.editHandler)
 	srv.RegisterSerialMethod(c.id, process, c.processHandler)
+	for _, m := range []*ua.NodeID{edit, process} {
+		// §6.7.4, §6.7.5: an audit event for all calls.
+		srv.AuditRefusedCalls(c.id, m, func(ctx context.Context, _, method *ua.NodeID, args []*ua.Variant, sc ua.StatusCode) {
+			c.auditCall(ctx, method, args, nil, sc)
+		})
+	}
 	srv.AddGuard(cmGuard{c})
 	c.remove = c.m.AddObserver(fxcm.ObserverFunc(c.enqueue))
 	c.mu.Lock()

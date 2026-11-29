@@ -164,6 +164,9 @@ func (s *Server) AddAlarmMetrics(cfg AlarmMetricsConfig) (*AlarmMetrics, error) 
 		s.addMethodRef(root, reset.ID)
 	}
 	s.RegisterSerialMethod(mid, reset.NodeID(0), m.resetMethod)
+	s.AuditRefusedCalls(mid, reset.NodeID(0), func(ctx context.Context, _, methodID *ua.NodeID, args []*ua.Variant, sc ua.StatusCode) {
+		m.auditReset(ctx, methodID, args, sc)
+	})
 	return m, nil
 }
 
@@ -239,16 +242,21 @@ func (m *AlarmMetrics) resetMethod(ctx context.Context, _, methodID *ua.NodeID, 
 		m.Reset()
 	}
 	if m.srv.auditing.Load() {
-		name := ""
-		if n := m.srv.Node(m.id); n != nil {
-			name = n.BrowseName().Name
-		}
-		for _, e := range uamethod.AlarmMetricsTypeReset.Events {
-			ev := m.srv.methodAuditEvent(ctx, e.ID, methodID, m.id, name, args, nil, sc)
-			m.srv.emitEvent(ua.NewNumericNodeID(0, id.Server), ev, true)
-		}
+		m.auditReset(ctx, methodID, args, sc)
 	}
 	return nil, sc
+}
+
+// auditReset reports the audit event of a call of Reset.
+func (m *AlarmMetrics) auditReset(ctx context.Context, methodID *ua.NodeID, args []*ua.Variant, sc ua.StatusCode) {
+	name := ""
+	if n := m.srv.Node(m.id); n != nil {
+		name = n.BrowseName().Name
+	}
+	for _, e := range uamethod.AlarmMetricsTypeReset.Events {
+		ev := m.srv.methodAuditEvent(ctx, e.ID, methodID, m.id, name, args, nil, sc)
+		m.srv.emitEvent(ua.NewNumericNodeID(0, id.Server), ev, true)
+	}
 }
 
 func (m *AlarmMetrics) pruneLocked(now time.Time) {

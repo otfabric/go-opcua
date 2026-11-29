@@ -332,8 +332,8 @@ func (s *Server) bindRoleSet() {
 		rs.roles = append(rs.roles, r)
 		rs.bindRole(r, n)
 	}
-	s.RegisterSerialMethod(roleSetNodeID, roleSetAddRoleID, rs.handler("AddRole", rs.callAddRole))
-	s.RegisterSerialMethod(roleSetNodeID, roleSetRemoveRoleID, rs.handler("RemoveRole", rs.callRemoveRole))
+	rs.register(roleSetNodeID, roleSetAddRoleID, "AddRole", rs.handler("AddRole", rs.callAddRole))
+	rs.register(roleSetNodeID, roleSetRemoveRoleID, "RemoveRole", rs.handler("RemoveRole", rs.callRemoveRole))
 	s.roleSet = rs
 }
 
@@ -416,7 +416,7 @@ func (rs *RoleSet) bindRole(r *managedRole, n *Node) {
 			r.props = append(r.props, child)
 		default:
 			if h := rs.roleMethod(r, name); h != nil {
-				s.RegisterSerialMethod(r.id, child, h)
+				rs.register(r.id, child, name, h)
 			}
 		}
 	}
@@ -975,7 +975,7 @@ func (rs *RoleSet) addRoleNodes(r *managedRole) {
 				linkChild(mn, an, id.HasProperty)
 			}
 		}
-		s.RegisterSerialMethod(r.id, mid, rs.roleMethod(r, m.name))
+		rs.register(r.id, mid, m.name, rs.roleMethod(r, m.name))
 	}
 	r.nodes = nodes
 	if set := s.Node(roleSetNodeID); set != nil {

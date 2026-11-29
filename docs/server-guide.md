@@ -231,7 +231,10 @@ registration, for the end of one and for a request that failed, with the
 Server URI, the Server names, the Discovery URLs and isOnline.
 
 The server does not know what the methods of an application change (Part 4
-§6.5.9): their handlers report with `Server.ReportAuditEvent`.
+§6.5.9): register them with `Server.RegisterAuditedMethod`, which reports an
+AuditUpdateMethodEventType event for each call, or report an event of your own
+with `Server.ReportAuditEvent` in the handler and with
+`Server.AuditRefusedCalls` for the calls that do not reach it.
 
 ### Method audit events
 
@@ -241,7 +244,18 @@ AuditUpdateMethodEventType when auditing is on:
 | Methods | SourceName | SourceNode |
 |---------|------------|------------|
 | conditions (AuditCondition…EventType, Part 9 §5.10) | `Method/` and the name of the method (Part 9 §5.10.2) | the ConditionId |
-| RoleSet and roles (RoleMappingRuleChangedAuditEventType, AuditUpdateMethodEventType), Reset of alarm metrics, the GDS Directory | `Attribute/Call` (Part 5 §6.4.27) | the object of the method |
+| RoleSet and roles (RoleMappingRuleChangedAuditEventType, AuditUpdateMethodEventType), certificate management and TrustLists (Part 12 §7.8.2.12, §7.10.26), Reset of alarm metrics, the GDS Directory | `Attribute/Call` (Part 5 §6.4.27) | the object of the method |
+| RequestServerStateChange, the PubSub configuration Methods with ReserveIds and CloseAndUpdate of its file, the SecurityGroups and push targets of an SKS, SetSecurityKeys, the directories of a FileDirectory (AuditUpdateMethodEventType) | `Attribute/Call` | the object of the method |
+
+A call that the Call service refuses before the method runs (the
+`AccessController`, the AccessRestrictions, a `Guard`, the number or type of
+the arguments) is reported too: "for both successful and failed service
+invocations" (Part 4 §6.5.9). No event has a secret: the PrivateKey of
+UpdateCertificate, the password of StartNewKeyPairRequest, the keys of
+SetSecurityKeys and a PubSub argument with a property whose name contains
+"password" or "secret" are null, and so are all the arguments of a refused
+call in which one of the first three may be anywhere. CreateSigningRequest and
+the FileType Methods (Open, Read, Write, Close) report none.
 
 MethodId and the Message name the method. A change the application or the
 server makes without a call (`Condition.Enable`, an acknowledgement by
@@ -1405,7 +1419,7 @@ also sets Server/Auditing) every call of a condition method reports an
 AuditConditionEventType subtype (Enable, Comment, Acknowledge, Confirm,
 Respond, Shelving, Suppression, OutOfService, Silence, Reset; the target of
 the AlwaysGeneratesEvent reference of the Method), also for a call the Method
-refuses, with ActionTimeStamp, Status, ServerId, ClientAuditEntryId (the
+or the Call service refuses, with ActionTimeStamp, Status, ServerId, ClientAuditEntryId (the
 request header's AuditEntryId), ClientUserId, MethodId, StatusCodeId,
 InputArguments and OutputArguments. An access controller that implements
 `EventAccessController` decides who receives them: the

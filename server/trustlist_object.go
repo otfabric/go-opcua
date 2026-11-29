@@ -152,7 +152,7 @@ func (s *Server) ServeTrustList(obj *ua.NodeID, cfg TrustListConfig) (*TrustList
 			}
 			found[name] = true
 			write := writes[name]
-			s.RegisterSerialMethod(obj, target, t.audited(name, func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+			t.register(target, name, func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 				c, ok := MethodCallerFromContext(ctx)
 				if !ok || c.SessionID == nil {
 					return nil, ua.StatusBadUserAccessDenied
@@ -165,7 +165,7 @@ func (s *Server) ServeTrustList(obj *ua.NodeID, cfg TrustListConfig) (*TrustList
 					}
 				}
 				return f(ctx, c, args)
-			}))
+			})
 		case id.HasProperty:
 			t.setProperty(bn.Name, target)
 		}
@@ -179,6 +179,16 @@ func (s *Server) ServeTrustList(obj *ua.NodeID, cfg TrustListConfig) (*TrustList
 	return t, nil
 }
 
+// register serves the Method name of the TrustList with h.
+func (t *TrustListObject) register(method *ua.NodeID, name string, h MethodHandler) {
+	t.s.RegisterSerialMethod(t.obj, method, t.audited(name, h))
+	if changesTrustList(name) {
+		t.s.AuditRefusedCalls(t.obj, method, func(ctx context.Context, object, method *ua.NodeID, args []*ua.Variant, sc ua.StatusCode) {
+			t.s.emitMethodAudit(ctx, id.TrustListUpdateRequestedAuditEventType, name, object, method, "", args, nil, sc, nil, nil)
+		})
+	}
+}
+
 // audited adds the audit events of the Methods that change the TrustList
 // (Part 12 §7.8.2.12, §7.8.2.13) and of the certificates they validated.
 func (t *TrustListObject) audited(name string, h MethodHandler) MethodHandler {
@@ -190,9 +200,9 @@ func (t *TrustListObject) audited(name string, h MethodHandler) MethodHandler {
 		out, sc := h(context.WithValue(ctx, pushReportKey{}, report), object, method, args)
 		if t.s.auditing.Load() {
 			certEvent := t.s.auditCerts(report)
-			t.s.emitTrustAudit(ctx, id.TrustListUpdateRequestedAuditEventType, name, object, method, "", args, out, sc, certEvent, nil)
+			t.s.emitMethodAudit(ctx, id.TrustListUpdateRequestedAuditEventType, name, object, method, "", args, out, sc, certEvent, nil)
 			if sc == ua.StatusOK {
-				t.s.emitTrustAudit(ctx, id.TrustListUpdatedAuditEventType, name, object, method, "the TrustList", args, out, sc, nil,
+				t.s.emitMethodAudit(ctx, id.TrustListUpdatedAuditEventType, name, object, method, "the TrustList", args, out, sc, nil,
 					map[string]*ua.NodeID{"TrustListId": t.obj})
 			}
 		}

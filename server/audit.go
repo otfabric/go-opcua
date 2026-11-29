@@ -136,11 +136,17 @@ func (c *Condition) audited(m *uamethod.Method, h MethodHandler) MethodHandler {
 	return func(ctx context.Context, objectID, methodID *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 		out, sc := h(ctx, objectID, methodID, args)
 		if c.srv.auditing.Load() {
-			for _, e := range m.Events {
-				c.deliverAudit(c.auditEvent(ctx, m, e.ID, methodID, args, out, sc))
-			}
+			c.auditCall(ctx, m, methodID, args, out, sc)
 		}
 		return out, sc
+	}
+}
+
+// auditCall reports the audit events of a call of the method methodID with
+// the contract m.
+func (c *Condition) auditCall(ctx context.Context, m *uamethod.Method, methodID *ua.NodeID, args, out []*ua.Variant, sc ua.StatusCode) {
+	for _, e := range m.Events {
+		c.deliverAudit(c.auditEvent(ctx, m, e.ID, methodID, args, out, sc))
 	}
 }
 

@@ -92,6 +92,7 @@ func (s *Server) addMethodRef(obj *Node, method uint32) {
 func (s *Server) unregisterMethod(objectID, methodID *ua.NodeID) {
 	s.mu.Lock()
 	delete(s.methods, methodKey(objectID, methodID))
+	delete(s.refusedCalls, methodKey(objectID, methodID))
 	s.mu.Unlock()
 }
 
@@ -151,8 +152,8 @@ func (s *Server) buildPubSubModel() error {
 
 	m.buildConfigFile()
 	// The PublishSubscribe Object has Method nodes of its own.
-	s.RegisterSerialMethod(root.ID(), ua.NewNumericNodeID(0, id.PublishSubscribeAddConnection), m.change(uamethod.PublishSubscribeTypeAddConnection.Name, m.addConnection))
-	s.RegisterSerialMethod(root.ID(), ua.NewNumericNodeID(0, id.PublishSubscribeRemoveConnection), m.change(uamethod.PublishSubscribeTypeRemoveConnection.Name, m.removeConnection))
+	s.RegisterAuditedMethod(root.ID(), ua.NewNumericNodeID(0, id.PublishSubscribeAddConnection), m.change(uamethod.PublishSubscribeTypeAddConnection.Name, m.addConnection), withoutSecretProperties)
+	s.RegisterAuditedMethod(root.ID(), ua.NewNumericNodeID(0, id.PublishSubscribeRemoveConnection), m.change(uamethod.PublishSubscribeTypeRemoveConnection.Name, m.removeConnection), withoutSecretProperties)
 	m.serve(nil, pdsDir, uamethod.DataSetFolderTypeAddPublishedDataItems, m.addPublishedDataItems)
 	m.serve(nil, pdsDir, uamethod.DataSetFolderTypeAddPublishedDataItemsTemplate, m.addPublishedDataItemsTemplate)
 	m.serve(nil, pdsDir, uamethod.DataSetFolderTypeRemovePublishedDataSet, m.removePublishedDataSet)
@@ -403,13 +404,13 @@ func (m *pubsubModel) serve(c *psComp, obj *Node, x *uamethod.Method, h pubsubHa
 	m.serveHandler(c, obj, x, m.change(x.Name, h))
 }
 
-// serveHandler gives the Object obj the Method of the contract x with the
-// handler h. The registration ends with the component c; nil is the
+// serveHandler gives the Object obj the Method of the contract x, which
+// changes it, with the handler h. The registration ends with the component c; nil is the
 // PublishSubscribe Object, which stays.
 func (m *pubsubModel) serveHandler(c *psComp, obj *Node, x *uamethod.Method, h MethodHandler) {
 	mid := x.NodeID(0)
 	m.s.addMethodRef(obj, x.ID)
-	m.s.RegisterSerialMethod(obj.ID(), mid, h)
+	m.s.RegisterAuditedMethod(obj.ID(), mid, h, withoutSecretProperties)
 	if c != nil {
 		c.methods = append(c.methods, [2]*ua.NodeID{obj.ID(), mid})
 	}

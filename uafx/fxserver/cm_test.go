@@ -758,6 +758,18 @@ func TestConnectionManagerAudit(t *testing.T) {
 	require.Error(t, err)
 	call = nextEvent(t, events, ua.NewNumericNodeID(f.ns.Data, fxdataid.AuditUpdateMethodResultEventType))
 	assert.Equal(t, false, call[2].Value())
+
+	// One the Call service refuses too, and those of the Lock.
+	res, err := f.c.Call(context.Background(), &ua.CallMethodRequest{
+		ObjectID: ua.NewNumericNodeID(f.ns.CM, fxcmid.FxRootConnectionManager),
+		MethodID: ua.NewNumericNodeID(f.ns.CM, fxcmid.FxRootConnectionManagerEditConnectionConfigurationSets),
+	})
+	require.NoError(t, err)
+	require.Equal(t, ua.StatusBadArgumentsMissing, res.StatusCode)
+	call = nextEvent(t, events, ua.NewNumericNodeID(f.ns.Data, fxdataid.AuditUpdateMethodResultEventType))
+	assert.Equal(t, false, call[2].Value())
+	_, _ = f.lockCall(t, f.c, "RenewLock")
+	nextEvent(t, events, ua.NewNumericNodeID(0, id.AuditUpdateMethodEventType))
 }
 
 // TestEnableConnectionManagerErrors: the model and the Manager are needed.

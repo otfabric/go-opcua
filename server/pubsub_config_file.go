@@ -137,7 +137,13 @@ func (m *pubsubModel) buildConfigFile() {
 		{"CloseAndUpdate", id.PublishSubscribePubSubConfigurationCloseAndUpdate, f.closeAndUpdate},
 	} {
 		s.addMethodRef(obj, x.method)
-		s.RegisterSerialMethod(obj.ID(), ua.NewNumericNodeID(0, x.method), m.method(x.name, x.h))
+		mid := ua.NewNumericNodeID(0, x.method)
+		switch x.name {
+		case "ReserveIds", "CloseAndUpdate":
+			s.RegisterAuditedMethod(obj.ID(), mid, m.method(x.name, x.h), withoutSecretProperties)
+		default:
+			s.RegisterSerialMethod(obj.ID(), mid, m.method(x.name, x.h))
+		}
 	}
 }
 

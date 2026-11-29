@@ -94,7 +94,7 @@ func (c *ConnectionManager) buildLock(p *projector, obj *server.Node, sid string
 			return err
 		}
 		*m.at = n.ID()
-		c.srv.RegisterSerialMethod(lk.ID(), n.ID(), m.handler(c.setHandler(s.key, m.f)))
+		c.srv.RegisterAuditedMethod(lk.ID(), n.ID(), m.handler(c.setHandler(s.key, m.f)), nil)
 	}
 	return nil
 }

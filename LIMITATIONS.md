@@ -169,11 +169,14 @@ behaviour you may notice, and the deviations of peers are in
   EventIds of the inserted events in the Message. A Write or HistoryUpdate
   the service refuses as a whole reports one event, with the Server object as
   SourceNode.
-- Certificate management audit events (Part 4 §6.5.9, Part 12 §7.8.2.12,
-  §7.10.26): a call that the Call service refuses before the Method runs (a
-  wrong number of arguments, AccessRestrictions, the AccessController) reports
-  none. CreateSigningRequest reports none: its Nonce is entropy of a private
-  key. The FileType Methods of a TrustList (Open, Write, Close) report none.
+- Method audit events (Part 4 §6.5.9): CreateSigningRequest reports none: its
+  Nonce is entropy of a private key. The FileType Methods (Open, Write, Close)
+  of a TrustList, of the PubSubConfiguration and of the application's files
+  report none. A refused call of a Method with a secret argument
+  (UpdateCertificate with the wrong arguments, StartNewKeyPairRequest,
+  SetSecurityKeys) reports null for each argument. The LogRecords of a UAFX
+  AutomationComponent and ConnectionManager have no entry for a call that the
+  Call service refuses.
 - ResetToServerDefaults (Part 12 §7.10.13) publishes SHUTDOWN_4 but does not
   restart the server: the application does (`PushManagement.OnReset`).
 - Part 13 Aggregates: the AggregateFilter of a monitored item (Part 4
@@ -194,9 +197,7 @@ behaviour you may notice, and the deviations of peers are in
   Directory, `di/dimethod` for the Locks of OPC 10000-100 and
   `uafx/fxmethod` for UAFX) cover FileType, FileDirectoryType and the
   families of docs/roadmap.md phase 2.
-  Audit events of the alarm Methods are
-  generated for the calls that reach their handlers: a call the Call service
-  refuses (access, number or type of the arguments) has none. `filetransfer.Directory.Entries` recognizes the Objects
+  `filetransfer.Directory.Entries` recognizes the Objects
   whose TypeDefinition is FileType or FileDirectoryType, not those of a
   subtype. The FileType Methods are tested against go-opcua only, besides
   the TrustList reads and writes of the interop suite.

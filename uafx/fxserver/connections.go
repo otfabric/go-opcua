@@ -324,6 +324,11 @@ func EnableConnections(srv *server.Server, ns Namespaces, opts ConnectionOptions
 		}
 		srv.RegisterSerialMethod(n, est, c.establishHandler(ac))
 		srv.RegisterSerialMethod(n, closeID, c.closeHandler(ac))
+		for _, m := range []*ua.NodeID{est, closeID} {
+			srv.AuditRefusedCalls(n, m, func(ctx context.Context, _, method *ua.NodeID, args []*ua.Variant, sc ua.StatusCode) {
+				c.auditCall(ctx, ac, method, args, nil, sc)
+			})
+		}
 		c.acs = append(c.acs, ac)
 	}
 	if len(c.acs) == 0 {
