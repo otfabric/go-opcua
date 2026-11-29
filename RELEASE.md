@@ -738,6 +738,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server (a specification fix, OPC 10000-4 §5.14.1.2, §5.14.1.4): the notifications that did not fit into a NotificationMessage (`MoreNotifications`, with a MaxNotificationsPerPublish) go out at once with the Publish requests that are queued, or with the next one that arrives while publishing is enabled, where each waited for the next publishing interval. A message that is sent again after its connection was lost has the `MoreNotifications` of the time it is sent; it was FALSE.
 - server (a specification fix, OPC 10000-3 §5.6.2, §5.6.3): a node of `NewVariableNode` (`AddNewVariableNode`, `AddNewVariableStringNode`) has a HasTypeDefinition reference, to BaseDataVariableType ("Each Variable shall have exactly one type definition"), where it had none; that of a HasProperty reference has one to PropertyType ("all Properties shall point to the PropertyType"). Another HasTypeDefinition that is added replaces it. `SetNodeClass` gives a node of `NewFolderNode` or `NewVariableNode` that becomes a Variable or an Object BaseDataVariableType or BaseObjectType, so `AddVariable` of a `NewFolderNode` has a type definition, too. Query finds these Variables by BaseDataVariableType.
 - server: the audit event of a modified delete has the modified values it deletes as OldValues ("A Server should report all deleted values", OPC 10000-11 §5.8.6), read before it with the `ReadModified` of the history provider; they were null, and are for a provider without one.
+- server, PubSub (a specification fix, OPC 10000-4 §7.27): the IndexRange of a PublishedVariable and the WriteIndexRange of a target variable have the results of Read and Write. `Bad_IndexRangeInvalid` is only for "invalid syntax of the NumericRange"; it was also the result for a value that could not be read (the status of the value now, `Bad_NodeIdUnknown` for a target that does not exist), for a target value that has nothing to write into (`Bad_IndexRangeNoData`), a received field without a value (`Bad_TypeMismatch`) and a target Attribute other than the Value (`Bad_WriteNotSupported`, §5.11.4.2). A range of another published Attribute is read.
 
 ### Fixed
 
@@ -1045,6 +1046,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server: `TestNewVariableNode_TypeDefinition`; `TestNewFolderNode_TypeDefinition` asserted the Variable without a type definition, and `TestBrowse_TypeDefinition` adds its type definition as `AddRef` does.
 - server: the modified deletes in `TestAuditHistoryUpdate`, which asserted no OldValues, and in `TestAuditOldValuesUnavailable`.
 - server: `TestHistoryAggregateFunctionsMalformed`.
+- server: the ranges in `TestPubSubCov_ReadPublished` and `TestPubSubCov_WriteTarget`, which asserted `Bad_IndexRangeInvalid`.
 
 ---
 
