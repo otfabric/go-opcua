@@ -463,7 +463,10 @@ record of a Variable that is gone stays until `Connections.Discard`, and
 `ConnectionOptions.ApplyStoredValue` takes the stored value of a Variable
 with a ValueWriter.
 Datagram QoS: validation of the QoS configuration of both sides; QoS
-delivery is not implemented (best effort only).
+delivery is not implemented (best effort only). The Qos of a flow and the
+ReceiveQos of its SubscriberConfigurations are Variables of the
+ConnectionManager and reflected onto the PubSub configuration (Part 81
+§6.13.3.2, §6.13.3.3, E.6.2, E.6.5).
 The PubSub runtime checks the datagram QoS of WriterGroups, DataSetReaders
 and PubSubConnections (OPC 10000-14 §6.4.1.1.1, §6.4.1.2.5, §6.4.1.2.6,
 §6.4.1.3.5, §6.4.1.3.6, §6.4.1.6.2, §6.4.1.6.3) and refuses what it cannot

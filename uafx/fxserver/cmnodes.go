@@ -252,8 +252,9 @@ func shapeOf(conf *uafx.ConnectionConfigurationSetConf) string {
 		}
 		fmt.Fprintf(&b, "F%q/%t%t%t%t%t%t", p.BrowseName, p.Address != nil, p.TransportProfileURI != nil,
 			p.HeaderLayoutURI != nil, p.PublishingInterval != nil, p.SecurityMode != nil, p.SecurityGroupID != nil)
+		fmt.Fprintf(&b, "%t", p.Qos != nil)
 		for _, sc := range p.SubscriberConfigurations {
-			fmt.Fprintf(&b, "/%q%t", sc.BrowseName, sc.Address != nil)
+			fmt.Fprintf(&b, "/%q%t%t", sc.BrowseName, sc.Address != nil, sc.ReceiveQos != nil)
 		}
 		b.WriteString(";")
 	}
@@ -264,14 +265,11 @@ func shapeOf(conf *uafx.ConnectionConfigurationSetConf) string {
 				b.WriteString("/-")
 				continue
 			}
-			out, in := int32(-1), int32(-1)
+			out := int32(-1)
 			if e.OutboundFlowIndex != nil {
 				out = flow(*e.OutboundFlowIndex)
 			}
-			if len(e.InboundFlowIndex) > 0 {
-				in = flow(e.InboundFlowIndex[0])
-			}
-			fmt.Fprintf(&b, "/%d,%d,%d", e.AutomationComponentIndex, out, in)
+			fmt.Fprintf(&b, "/%d,%d,%d", e.AutomationComponentIndex, out, e.InboundFlowIndex)
 		}
 		b.WriteString(";")
 	}
@@ -493,10 +491,17 @@ func (p *projector) p(parent any, sid string, bn *ua.QualifiedName, dt *ua.NodeI
 
 // sel adds a SelectionListType Variable (OPC 10000-5 §7.18, Part 81
 // §6.8.1, F.1.2.3): its value, the Selections Property and RestrictToList,
-// TRUE unless the <Var>Modify field is TRUE. write is nil for a Variable
-// that is not writable.
+// TRUE unless the <Var>Modify field is TRUE. "The DataType of the Selections
+// Property array of the instance shall be the same as the DataType of the
+// instance" (§7.18). write is nil for a Variable that is not writable.
 func (p *projector) sel(parent *server.Node, sid, name string, dt *ua.NodeID, s selection) (*cmVar, error) {
-	x, err := p.v(parent, sid+"."+name, qn(p.c.ns.CM, name), dt, -1, dt0(id.SelectionListType), s.write != nil, func(v *cmView) any {
+	rank, selRank := int32(-1), int32(1)
+	if s.array {
+		// One dimension more; 0 (OneOrMoreDimensions) as no Selections are
+		// an empty array, which is no matrix.
+		rank, selRank = 1, 0
+	}
+	x, err := p.v(parent, sid+"."+name, qn(p.c.ns.CM, name), dt, rank, dt0(id.SelectionListType), s.write != nil, func(v *cmView) any {
 		val, _, _ := s.get(v.conf)
 		return val
 	})
@@ -507,7 +512,7 @@ func (p *projector) sel(parent *server.Node, sid, name string, dt *ua.NodeID, s 
 	if s.write != nil {
 		p.c.srv.Node(x.id).SetValueWriter(p.c.writer(x))
 	}
-	if _, err := p.p(x, sid+"."+name+".Selections", qn(0, "Selections"), dt0(id.BaseDataType), 1, func(v *cmView) any {
+	if _, err := p.p(x, sid+"."+name+".Selections", qn(0, "Selections"), dt, selRank, func(v *cmView) any {
 		_, sels, _ := s.get(v.conf)
 		return sels
 	}); err != nil {
@@ -620,13 +625,19 @@ func (p *projector) acs(obj *server.Node, sid string, conf *uafx.ConnectionConfi
 
 // --- CommunicationFlows -----------------------------------------------------
 
-func (p *projector) flows(obj *server.Node, sid string, conf *uafx.ConnectionConfigurationSetConf) ([]*server.Node, error) {
+// flowNodes are the nodes of a flow and of its SubscriberConfigurations.
+type flowNodes struct {
+	flow *server.Node
+	subs []*server.Node
+}
+
+func (p *projector) flows(obj *server.Node, sid string, conf *uafx.ConnectionConfigurationSetConf) ([]flowNodes, error) {
 	cmNS := p.c.ns.CM
-	var out []*server.Node
+	var out []flowNodes
 	for i, f := range conf.CommunicationFlows {
 		ps, ok := f.(*uafx.PubSubCommunicationFlowConfigurationConf)
 		if !ok {
-			out = append(out, nil)
+			out = append(out, flowNodes{})
 			continue
 		}
 		i := i
@@ -644,7 +655,7 @@ func (p *projector) flows(obj *server.Node, sid string, conf *uafx.ConnectionCon
 			return nil, err
 		}
 		p.c.ref(obj, n, fxcmid.HasCommunicationFlowConfiguration, cmNS)
-		out = append(out, n)
+		nodes := flowNodes{flow: n}
 		type member struct {
 			name    string
 			dt      *ua.NodeID
@@ -665,6 +676,7 @@ func (p *projector) flows(obj *server.Node, sid string, conf *uafx.ConnectionCon
 				f := at(c)
 				return &f.PublishingInterval, f.PublishingIntervalSelection, f.PublishingIntervalModify
 			})},
+			{"Qos", ua.NewNumericNodeID(cmNS, fxcmid.CommunicationFlowQosDataType), ps.Qos != nil, p.qosSel(at)},
 			{"SecurityMode", dt0(id.MessageSecurityMode), ps.SecurityMode != nil, optModeSel(func(c *uafx.ConnectionConfigurationSetConf) (**ua.MessageSecurityMode, []ua.MessageSecurityMode, *bool) {
 				f := at(c)
 				return &f.SecurityMode, f.SecurityModeSelection, f.SecurityModeModify
@@ -696,6 +708,7 @@ func (p *projector) flows(obj *server.Node, sid string, conf *uafx.ConnectionCon
 				return nil, err
 			}
 			n.AddRef(sn, server.RefTypeIDHasComponent, true)
+			nodes.subs = append(nodes.subs, sn)
 			if sc.Address != nil {
 				if _, err := p.sel(sn, ssid, "Address", dt0(id.NetworkAddressDataType),
 					addrSel(func(c *uafx.ConnectionConfigurationSetConf) *uafx.AddressSelection { return sat(c).Address })); err != nil {
@@ -708,14 +721,23 @@ func (p *projector) flows(obj *server.Node, sid string, conf *uafx.ConnectionCon
 			})); err != nil {
 				return nil, err
 			}
+			// ReceiveQos "shall only be present if Qos is present in the
+			// parent Object" (§6.13.3.3): the Manager has no other set.
+			if sc.ReceiveQos != nil {
+				if _, err := p.sel(sn, ssid, "ReceiveQos", dt0(id.ReceiveQosDataType),
+					receiveQosSel(func(c *uafx.ConnectionConfigurationSetConf) *uafx.ReceiveQosSelection { return sat(c).ReceiveQos })); err != nil {
+					return nil, err
+				}
+			}
 		}
+		out = append(out, nodes)
 	}
 	return out, nil
 }
 
 // --- Connections ------------------------------------------------------------
 
-func (p *projector) connections(obj *server.Node, sid string, conf *uafx.ConnectionConfigurationSetConf, acs, flows []*server.Node) error {
+func (p *projector) connections(obj *server.Node, sid string, conf *uafx.ConnectionConfigurationSetConf, acs []*server.Node, flows []flowNodes) error {
 	cmNS := p.c.ns.CM
 	for i, cn := range conf.Connections {
 		i := i
@@ -770,7 +792,7 @@ func (p *projector) connections(obj *server.Node, sid string, conf *uafx.Connect
 }
 
 func (p *projector) endpoint(conn *server.Node, csid string, num int, e *uafx.ConnectionEndpointConfigurationConf,
-	ep func(*uafx.ConnectionConfigurationSetConf) *uafx.ConnectionEndpointConfigurationConf, acs, flows []*server.Node) error {
+	ep func(*uafx.ConnectionConfigurationSetConf) *uafx.ConnectionEndpointConfigurationConf, acs []*server.Node, flows []flowNodes) error {
 	cmNS := p.c.ns.CM
 	name := fmt.Sprintf("Endpoint%d", num)
 	esid := csid + "." + name
@@ -782,11 +804,14 @@ func (p *projector) endpoint(conn *server.Node, csid string, num int, e *uafx.Co
 	if ai := int(e.AutomationComponentIndex); ai >= 0 && ai < len(acs) {
 		p.c.ref(acs[ai], n, fxcmid.ToConnectionEndpointConfiguration, cmNS)
 	}
-	if o := e.OutboundFlowIndex; o != nil && *o >= 0 && int(*o) < len(flows) && flows[*o] != nil {
-		p.c.ref(n, flows[*o], fxcmid.ToOutboundFlow, cmNS)
+	if o := e.OutboundFlowIndex; o != nil && *o >= 0 && int(*o) < len(flows) && flows[*o].flow != nil {
+		p.c.ref(n, flows[*o].flow, fxcmid.ToOutboundFlow, cmNS)
 	}
-	if in := e.InboundFlowIndex; len(in) > 0 && in[0] >= 0 && int(in[0]) < len(flows) && flows[in[0]] != nil {
-		p.c.ref(n, flows[in[0]], fxcmid.ToInboundFlow, cmNS)
+	// ToInboundFlow references the SubscriberConfiguration (§6.8.2, §6.13.3.2).
+	if in := e.InboundFlowIndex; len(in) == 2 && in[0] >= 0 && int(in[0]) < len(flows) {
+		if subs := flows[in[0]].subs; in[1] >= 0 && int(in[1]) < len(subs) {
+			p.c.ref(n, subs[in[1]], fxcmid.ToInboundFlow, cmNS)
+		}
 	}
 	if _, err := p.sel(n, esid, "FunctionalEntityNode", ua.NewNumericNodeID(cmNS, fxcmid.PortableNodeIdentifier),
 		p.identSel(func(c *uafx.ConnectionConfigurationSetConf) (**uafx.NodeIdentifier, []*uafx.NodeIdentifier, *bool, []string) {

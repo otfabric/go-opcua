@@ -1867,8 +1867,25 @@ ConnectionManager's NodeId and the LockingUser `CM`, and a write is
   MessageReceiveTimeout to the subscribers' DataSetReaders,
   TransportProfileUri and the Address (the SubscriberConfiguration's, else
   the flow's when it is multicast) to their PubSubConnections. Two flows
-  that reflect different values onto one field are a Finding. Qos and
-  ReceiveQos are not reflected.
+  that reflect different values onto one field are a Finding.
+- Qos and ReceiveQos (§6.13.3.2, §6.13.3.3), which a flow and a
+  SubscriberConfiguration have as Variables when the set has them, are
+  reflected the same way. The QosCategory and TransmitQos go to the
+  TransportSettings of the publisher's WriterGroup (E.6.2:
+  `DatagramWriterGroupTransport2DataType`, made when there are none or a
+  `DatagramWriterGroupTransportDataType`), the QosCategory and the
+  ReceiveQos of the SubscriberConfiguration, else that of Qos, to those of
+  the subscribers' DataSetReaders (E.6.5). Nothing is dropped: a QoS that
+  OPC 10000-14 §6.4.1.1.1 does not allow (a priority without a PriorityLabel
+  element, best effort with one, a ReceiveQos for a Publisher), and one for a
+  transport or TransportSettings that are not datagram, is a Finding. An
+  AutomationComponent that cannot provide the QoS refuses the Connection
+  (`Bad_ConfigurationError`, [QoS](#qos)); one of this library provides best
+  effort only. A value of another type, with an element that is not a
+  subtype of the DataType, is `Bad_TypeMismatch`. Library interpretation:
+  the Selections of ReceiveQos are the matrix of F.1.19, one row for each
+  value, filled with null ExtensionObjects; a row without elements is best
+  effort.
 - **Library interpretation**: a working copy that is not valid, or whose
   reflection conflicts, is not committed: the result is `Bad_InvalidState`
   (Table 82 has no code for it) and the set stays in edit.
@@ -2336,10 +2353,8 @@ The test address space is `internal/testutil/fxtest`.
   change Reconcile completed is removed only at the next
   RemoveConnections run of a set. It does not ask a GDS (no
   GlobalDiscoveryServers), resolve AliasNames (AliasNameProcessingError),
-  generate a PubSub configuration from the flows
-  ([Running a ConnectionManager](#running-a-connectionmanager)), or
-  reflect Qos and ReceiveQos of an edited flow
-  ([Editing](#editing)).
+  or generate a PubSub configuration from the flows
+  ([Running a ConnectionManager](#running-a-connectionmanager)).
 - The AutomationComponentLog and the ConnectionManagerLog ([Logs](#logs))
   keep their records in memory, with `LogOptions.Store` also durably. The
   Logging Facets of Part 84 (Tables 20 and 48) are not claimed: their

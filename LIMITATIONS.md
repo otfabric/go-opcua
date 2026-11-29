@@ -60,8 +60,7 @@ behaviour you may notice, and the deviations of peers are in
   endpoints in memory, and with a Store also durably; its ConnectionManagerLog and the
   AutomationComponentLogs keep their records in memory, and with `LogOptions.Store` also
   durably, written after the call that made them (docs/uafx.md#logs); it lists no
-  GlobalDiscoveryServers, reflects no Qos or ReceiveQos of an edited flow
-  onto the PubSub configuration; it configures the SecurityKeyServer of a
+  GlobalDiscoveryServers; it configures the SecurityKeyServer of a
   set with the pull model only (no PubSubKeyPushTargets, no RolePermissions,
   GroupProperties or SecurityGroupFolder of a SecurityGroup), does not keep
   secured endpoints in place after its restart (they are closed and
