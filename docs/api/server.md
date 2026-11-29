@@ -5504,6 +5504,9 @@ type Server struct {
 
 	SubscriptionService  *SubscriptionService
 	MonitoredItemService *MonitoredItemService
+	// unstarted is set until Start has made the services, which what runs
+	// beside it (a notification of the application, of a configuration
+	// that is restored) may look for; see monitoredItems.
 
 	// view and query hold the Browse and Query continuation points, which
 	// are released with their session (sessionRemoved).
