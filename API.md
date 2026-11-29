@@ -1570,6 +1570,10 @@ type ReferenceDescription struct {
 }
 ```
 
+`String` and `MarshalJSON` are for display; the NodeId and the TypeDefinition have
+the string form of Part 6 §5.1.12, with the ServerIndex and the NamespaceUri if they
+have one (`svr=1;nsu=urn:x;i=5`).
+
 ---
 
 ### Service message types (selection)

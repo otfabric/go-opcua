@@ -20,9 +20,6 @@ func nodeIDKey(id *ua.ExpandedNodeID) string {
 	if id == nil {
 		return ""
 	}
-	if id.ServerIndex != 0 || id.NamespaceURI != "" {
-		return fmt.Sprintf("svr=%d;nsu=%s;%s", id.ServerIndex, id.NamespaceURI, id)
-	}
 	return id.String()
 }
 

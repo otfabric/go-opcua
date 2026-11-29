@@ -104,7 +104,8 @@ func (l *LocalizedText) MarshalJSON() ([]byte, error) {
 	})
 }
 
-// MarshalJSON implements json.Marshaler for ReferenceDescription.
+// MarshalJSON implements json.Marshaler for ReferenceDescription. The NodeId and
+// the TypeDefinition have the form of [ExpandedNodeID.String].
 func (r *ReferenceDescription) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
 		ReferenceTypeID string    `json:"referenceTypeId"`
@@ -117,11 +118,11 @@ func (r *ReferenceDescription) MarshalJSON() ([]byte, error) {
 	}{
 		ReferenceTypeID: r.ReferenceTypeID.String(),
 		IsForward:       r.IsForward,
-		NodeID:          r.NodeID.NodeID.String(),
+		NodeID:          r.NodeID.String(),
 		BrowseName:      fmt.Sprintf("%d:%s", r.BrowseName.NamespaceIndex, r.BrowseName.Name),
 		DisplayName:     r.DisplayName.Text,
 		NodeClass:       r.NodeClass,
-		TypeDefinition:  r.TypeDefinition.NodeID.String(),
+		TypeDefinition:  r.TypeDefinition.String(),
 	})
 }
 
@@ -151,7 +152,7 @@ func (r *ReferenceDescription) String() string {
 	if !r.IsForward {
 		dir = "←"
 	}
-	return fmt.Sprintf("%s %s %s (%s)", dir, r.NodeID.NodeID, r.DisplayName.Text, nodeClassName(r.NodeClass))
+	return fmt.Sprintf("%s %s %s (%s)", dir, r.NodeID, r.DisplayName.Text, nodeClassName(r.NodeClass))
 }
 
 func nodeClassName(nc NodeClass) string {

@@ -205,6 +205,11 @@ func (o *codecOptions) namespacePrefix(ns uint16, uri string) string {
 		uri, _ = o.namespaceURI(ns)
 	}
 	switch {
+	case uri == namespaceUA:
+		// "NodeIds with a NamespaceIndex of 0 or a NamespaceUri of
+		// http://opcfoundation.org/UA/ shall only use the <identifier>
+		// form" (Part 6 §5.1.12).
+		return ""
 	case uri != "":
 		return "nsu=" + escapeURI(uri) + ";"
 	case ns != 0:
