@@ -129,13 +129,20 @@ func TestPublish_TimedOutRequestNotUsed(t *testing.T) {
 		sess.PublishRequests <- pr
 	}
 
-	require.Equal(t, ua.StatusOK, ns.SetAttribute(n.ID(), ua.AttributeIDValue, &ua.DataValue{
-		EncodingMask: ua.DataValueValue,
-		Value:        ua.MustVariant(int32(7)),
-	}))
-	srv.ChangeNotification(n.ID())
-	await(7)
-	faults.mu.Lock()
-	defer faults.mu.Unlock()
-	require.Equal(t, ua.StatusBadTimeout, faults.status[1<<30])
+	// The request the client sends for the notification above may have come
+	// in front of it meanwhile: then that one is used first.
+	timedOut := func() bool {
+		faults.mu.Lock()
+		defer faults.mu.Unlock()
+		return faults.status[1<<30] == ua.StatusBadTimeout
+	}
+	for v := int32(7); v < 17 && !timedOut(); v++ {
+		require.Equal(t, ua.StatusOK, ns.SetAttribute(n.ID(), ua.AttributeIDValue, &ua.DataValue{
+			EncodingMask: ua.DataValueValue,
+			Value:        ua.MustVariant(v),
+		}))
+		srv.ChangeNotification(n.ID())
+		await(v)
+	}
+	require.True(t, timedOut())
 }

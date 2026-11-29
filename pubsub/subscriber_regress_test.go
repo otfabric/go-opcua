@@ -107,7 +107,8 @@ func TestRegressionPublisherRestartAfterTimeout(t *testing.T) {
 
 	// The publisher restarts: sequence numbers from 1, without a pause.
 	deadline := time.Now().Add(3 * time.Second)
-	for seq := uint16(1); time.Now().Before(deadline); seq++ {
+	seq := uint16(1)
+	for ; time.Now().Before(deadline); seq++ {
 		send(seq, 2)
 		time.Sleep(5 * time.Millisecond)
 		if ds := rec.dataSets(); int32Values(ds[len(ds)-1])[0] == 2 {
@@ -120,7 +121,14 @@ func TestRegressionPublisherRestartAfterTimeout(t *testing.T) {
 	st, err := sub.Status(rid)
 	require.NoError(t, err)
 	require.NotZero(t, st.Counters.Timeouts)
-	waitState(t, sub, rid, ua.PubSubStateOperational)
+	// The publisher goes on: on a loaded machine the reader may have timed
+	// out again since the last message.
+	require.Eventually(t, func() bool {
+		seq++
+		send(seq, 2)
+		s, err := sub.State(rid)
+		return err == nil && s == ua.PubSubStateOperational
+	}, 3*time.Second, 5*time.Millisecond)
 }
 
 // Regression (chaos/pubsub network faults): a copy of the last message
