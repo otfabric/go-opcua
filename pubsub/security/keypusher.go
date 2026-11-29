@@ -67,7 +67,8 @@ type KeyPusherConfig struct {
 //
 // A SecurityGroup that is connected to a target is pushed at once, then "in
 // a period of half the KeyLifetime" (§8.6.2): at every key change and half
-// a KeyLifetime after it. A failed push is tried again after the
+// a KeyLifetime after it, and at once when KeyService.InvalidateKeys or
+// KeyService.ForceKeyRotation changed its keys (§8.4.2, §8.4.3). A failed push is tried again after the
 // RetryInterval of the target, or at the next of those times if that is
 // sooner. A push has the current key and RequestedKeyCount-1 future keys,
 // as far as the group has them (MaxFutureKeyCount). SetSecurityKeys has no
@@ -84,7 +85,7 @@ type KeyPusher struct {
 	after  func(time.Duration, func()) func() bool
 	ctx    context.Context
 	cancel context.CancelFunc
-	detach func()
+	detach []func() // from the KeyService
 	wg     sync.WaitGroup
 
 	mu        sync.Mutex
@@ -134,11 +135,14 @@ func NewKeyPusher(ks *KeyService, cfg KeyPusherConfig) (*KeyPusher, error) {
 		listeners: make(map[int]func(string)),
 	}
 	p.ctx, p.cancel = context.WithCancel(context.Background())
-	p.detach = ks.OnChange(func(ev GroupEvent) {
-		if !ev.Added {
-			p.groupRemoved(ev.Config.SecurityGroupID)
-		}
-	})
+	p.detach = []func(){
+		ks.OnChange(func(ev GroupEvent) {
+			if !ev.Added {
+				p.groupRemoved(ev.Config.SecurityGroupID)
+			}
+		}),
+		ks.onRekey(p.groupRekeyed),
+	}
 	return p, nil
 }
 
@@ -152,7 +156,9 @@ func (p *KeyPusher) Close() error {
 	p.mu.Lock()
 	p.closed = true
 	p.mu.Unlock()
-	p.detach()
+	for _, detach := range p.detach {
+		detach()
+	}
 	p.cancel()
 	p.wg.Wait()
 	return nil
@@ -451,6 +457,19 @@ func (p *KeyPusher) groupRemoved(securityGroupID string) {
 	p.mu.Unlock()
 	for _, uri := range changed {
 		p.notify(uri)
+	}
+}
+
+// groupRekeyed pushes a SecurityGroup whose keys were invalidated or whose
+// rotation was forced to all its targets now: "the SKS shall push the new
+// set of keys to all related PubSubKeyPushTargets" (Part 14 §8.4.2, §8.4.3).
+func (p *KeyPusher) groupRekeyed(securityGroupID string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, t := range p.targets {
+		if g, ok := t.groups[securityGroupID]; ok {
+			p.askLocked(t, g)
+		}
 	}
 }
 

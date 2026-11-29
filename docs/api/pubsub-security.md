@@ -114,7 +114,7 @@ AllowAll is an Authorizer that allows every operation, including to anonymous ca
 func Authorize(ctx context.Context, a Authorizer, c *Caller, op Operation, securityGroupID string) error
 ```
 
-Authorize checks a call to a Security Key Service method: the secure channel must use SignAndEncrypt (Part 14 §8.3.2, §8.4: the keys must only travel encrypted; Bad\_SecurityModeInsufficient otherwise), then the Authorizer (DefaultAuthorizer if nil) decides (Bad\_UserAccessDenied). The operations on push targets carry no keys and need "at least a signed communication channel" (§8.6.3 to §8.6.5, §8.7.2, §8.7.3): Sign or SignAndEncrypt.
+Authorize checks a call to a Security Key Service method: the secure channel must use SignAndEncrypt (Part 14 §8.3.2, §9.1.3.3: the keys must only travel encrypted; Bad\_SecurityModeInsufficient otherwise), then the Authorizer (DefaultAuthorizer if nil) decides (Bad\_UserAccessDenied). The operations on SecurityGroups, their folders and push targets carry no keys and need "at least a signed communication channel" (§8.4.2, §8.4.3, §8.5.2, §8.5.3, §8.6.3 to §8.6.5, §8.7.2, §8.7.3): Sign or SignAndEncrypt.
 
 ### func DefaultAuthorizer
 
@@ -225,13 +225,15 @@ GroupEvent tells a KeyService listener that a SecurityGroup was added or removed
 
 ```go
 type KeyPusher struct {
-	// contains filtered or unexported fields
+
+	// from the KeyService
+
 }
 ```
 
 KeyPusher is the push model of a Security Key Service (Part 14 §5.4.5.3 Figure 12, §8.6, §8.7): it pushes the keys of the SecurityGroups of a KeyService to push targets, Servers with the Method SetSecurityKeys. It does not depend on a server: server.SKSKeyPusher publishes it in the address space.
 
-A SecurityGroup that is connected to a target is pushed at once, then "in a period of half the KeyLifetime" (§8.6.2): at every key change and half a KeyLifetime after it. A failed push is tried again after the RetryInterval of the target, or at the next of those times if that is sooner. A push has the current key and RequestedKeyCount-1 future keys, as far as the group has them (MaxFutureKeyCount). SetSecurityKeys has no argument for the previous key §8.6.2 names: a target keeps the one it was given before.
+A SecurityGroup that is connected to a target is pushed at once, then "in a period of half the KeyLifetime" (§8.6.2): at every key change and half a KeyLifetime after it, and at once when KeyService.InvalidateKeys or KeyService.ForceKeyRotation changed its keys (§8.4.2, §8.4.3). A failed push is tried again after the RetryInterval of the target, or at the next of those times if that is sooner. A push has the current key and RequestedKeyCount-1 future keys, as far as the group has them (MaxFutureKeyCount). SetSecurityKeys has no argument for the previous key §8.6.2 names: a target keeps the one it was given before.
 
 Every target has a goroutine of its own, which opens one session per round and pushes the groups that are due in turn, so that a target that does not answer does not delay another. Close stops and joins them. A KeyPusher is safe for concurrent use.
 
@@ -462,7 +464,7 @@ SecurityGroupID is the id of the SecurityGroup of the ring.
 func (r *KeyRing) SetKeys(policyURI string, firstTokenID uint32, keys [][]byte, timeToNextKey, keyLifetime time.Duration) error
 ```
 
-SetKeys installs keys as returned by GetSecurityKeys or pushed with SetSecurityKeys: keys\[0] is the key of firstTokenID and becomes the current key, keys\[i] has token id firstTokenID+i (wrapping around to 1). The current key changes after timeToNextKey (keyLifetime if not positive) and then every keyLifetime; a keyLifetime of zero disables rotation. The previous current key and its predecessors are kept as past keys, up to the configured maximum.
+SetKeys installs keys as returned by GetSecurityKeys or pushed with SetSecurityKeys: keys\[0] is the key of firstTokenID and becomes the current key, keys\[i] has token id firstTokenID+i (wrapping around to 1). The current key changes after timeToNextKey (keyLifetime if not positive) and then every keyLifetime; a keyLifetime of zero disables rotation. A firstTokenID the ring holds continues its list: the keys before it are kept as past keys, up to the configured maximum. "If the FirstTokenId is unknown, the existing list shall be discarded and replaced" (Part 14 §8.3.2; §9.1.3.3 for the CurrentTokenId): the keys of an SKS that invalidated the earlier ones (§8.4.2) are such a list.
 
 #### func (KeyRing) Stale
 
@@ -572,6 +574,14 @@ func (ks *KeyService) CurrentTokenID(securityGroupID string) (uint32, error)
 
 CurrentTokenID returns the token id of the current key of a group.
 
+#### func (KeyService) ForceKeyRotation
+
+```go
+func (ks *KeyService) ForceKeyRotation(securityGroupID string) error
+```
+
+ForceKeyRotation makes the next key of a SecurityGroup its current key before the KeyLifetime of the current one ends (Part 14 §8.4.3): "The future keys of this SecurityGroup remain valid". The key that was current becomes a past key and a new future key is generated, as at a key change on time; the KeyLifetime of the new current key starts now. A KeyPusher pushes the keys to the push targets of the group. An unknown group is Bad\_NotFound.
+
 #### func (KeyService) GetSecurityKeys
 
 ```go
@@ -585,6 +595,14 @@ GetSecurityKeys returns keys of a SecurityGroup with the semantics of Part 14 §
   - FirstTokenID is the token id of the first key returned, TimeToNextKey the time until the current key changes, KeyLifetime the group's.
 
 It does not authorize the caller, see Authorize. An unknown group is Bad\_NotFound.
+
+#### func (KeyService) InvalidateKeys
+
+```go
+func (ks *KeyService) InvalidateKeys(securityGroupID string) error
+```
+
+InvalidateKeys replaces the keys of a SecurityGroup (Part 14 §8.4.2): the current key and all future keys are invalid, and the new current key has the SecurityTokenId after the one of the last of them. The past keys are dropped as well ("InvalidateKeys makes all keys invalid immediately", §8.4.3). The KeyLifetime of the new current key starts now. A KeyPusher pushes the new keys to the push targets of the group. An unknown group is Bad\_NotFound.
 
 #### func (KeyService) KeySource
 
@@ -685,10 +703,18 @@ const (
 	// to that Server.
 	OpConnectSecurityGroup
 	OpDisconnectSecurityGroup
+	// OpConfigureSecurityGroupFolders adds or removes a SecurityGroupFolder
+	// (Part 14 §8.5.4, §8.5.5); it names no SecurityGroup. Removing a folder
+	// needs OpRemoveSecurityGroup for every SecurityGroup in it as well.
+	OpConfigureSecurityGroupFolders
+	// OpInvalidateKeys and OpForceKeyRotation replace the keys of a
+	// SecurityGroup and rotate them early (Part 14 §8.4.2, §8.4.3).
+	OpInvalidateKeys
+	OpForceKeyRotation
 )
 ```
 
-Operations of the Security Key Service (Part 14 §8.3, §8.4).
+Operations of the Security Key Service (Part 14 §8.3 to §8.7).
 
 #### func (Operation) String
 

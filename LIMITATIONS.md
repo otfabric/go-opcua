@@ -108,15 +108,23 @@ behaviour you may notice, and the deviations of peers are in
   implements UAFX, so it is tested against go-opcua only (see [docs/uafx.md](docs/uafx.md#limits)).
 - Time-scheduled Ethernet (TSN) and AMQP over WebSockets.
 - The push model of the Security Key Service (Part 14 §8.6, §8.7,
-  `security.KeyPusher`, `server.SKSKeyPusher`, v1.43.0): no InvalidateKeys
-  and ForceKeyRotation of a SecurityGroup (§8.4.2, §8.4.3, Optional), no
+  `security.KeyPusher`, `server.SKSKeyPusher`, v1.43.0): no
   PubSubKeyPushTargets in the PubSubConfiguration file (§8.6.2), and the
-  push targets are in memory, like the SecurityGroups. The previous key is
-  not pushed: SetSecurityKeys (§9.1.3.3) has no argument for it. A target
-  (`EnableSecurityKeyPush`) does not compare the caller with the
-  SecurityKeyServices of its groups (§9.1.3.3); its Authorizer decides. The
+  push targets are in memory, like the SecurityGroups and their folders. The
+  previous key is not pushed: SetSecurityKeys (§9.1.3.3) has no argument for
+  it. A target (`EnableSecurityKeyPush`) has one KeyRing per SecurityGroupId:
+  objects that name different SKS for the same SecurityGroupId share it, and
+  each of those SKS may set its keys. The
   ConnectionManager does not configure push targets. Tested go-opcua to
   go-opcua only (see [docs/pubsub.md](docs/pubsub.md#push-model)).
+- Unplanned key rotation of PubSub (Part 14 §8.4.2, §8.4.3, v1.43.0): a
+  Publisher that gets keys of an unknown token, after an InvalidateKeys, uses
+  them at once. It does not send "Force key reset" for five KeepAliveTimes
+  before it (§7.2.4.4.2), and a Subscriber that receives that bit does not
+  fetch keys because of it, only for an unknown token. A SecurityGroup of a
+  restored configuration is gated after it until the next key change. The
+  SKS has no SupportedSecurityPolicyUris (§8.5.1) and no RolePermissions of
+  a SecurityGroup (its Authorizer decides).
 - The PubSub configuration of a server (`server.WithPubSub`, the configuration
   Methods and the PubSubConfiguration file) lives in memory unless
   `server.WithPubSubStore` persists it (Part 14 §9.1.2, `server/pubsubstore`,

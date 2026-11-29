@@ -139,8 +139,11 @@ func (r *KeyRing) Policy() Policy { return r.policy }
 // current key, keys[i] has token id firstTokenID+i (wrapping around to 1).
 // The current key changes after timeToNextKey (keyLifetime if not
 // positive) and then every keyLifetime; a keyLifetime of zero disables
-// rotation. The previous current key and its predecessors are kept as past
-// keys, up to the configured maximum.
+// rotation. A firstTokenID the ring holds continues its list: the keys
+// before it are kept as past keys, up to the configured maximum. "If the
+// FirstTokenId is unknown, the existing list shall be discarded and
+// replaced" (Part 14 §8.3.2; §9.1.3.3 for the CurrentTokenId): the keys of
+// an SKS that invalidated the earlier ones (§8.4.2) are such a list.
 func (r *KeyRing) SetKeys(policyURI string, firstTokenID uint32, keys [][]byte, timeToNextKey, keyLifetime time.Duration) error {
 	if policyURI != r.policy.URI() {
 		return fmt.Errorf("%w: got %q, want %q", ErrPolicyMismatch, policyURI, r.policy.URI())
@@ -167,14 +170,11 @@ func (r *KeyRing) SetKeys(policyURI string, firstTokenID uint32, keys [][]byte, 
 	defer r.mu.Unlock()
 	r.advanceLocked(now)
 
-	// Keep the keys before the new current key: the known ones if the
-	// SKS returned a key the ring has, else the previous current key and
-	// its past keys.
+	// Keep the keys before the new current key if the ring has it; else the
+	// list is replaced.
 	var past []ringEntry
 	if j := r.indexLocked(firstTokenID); j >= 0 {
 		past = r.entries[:j]
-	} else if len(r.entries) > 0 {
-		past = r.entries[:r.cur+1]
 	}
 	newIDs := make(map[uint32]bool, len(fresh))
 	for _, e := range fresh {

@@ -106,11 +106,11 @@ func TestKeyRingRotation(t *testing.T) {
 	require.True(t, r.Stale())
 	require.Zero(t, r.FutureKeyCount())
 
-	// New keys continue the sequence; the previous current key is kept.
-	require.NoError(t, r.SetKeys(p.URI(), 13, testKeys(p, 2), 0, time.Second))
+	// New keys from a known token continue the list.
+	require.NoError(t, r.SetKeys(p.URI(), 12, testKeys(p, 2), 0, time.Second))
 	require.False(t, r.Stale())
-	require.Equal(t, []uint32{12, 13, 14}, r.TokenIDs())
-	require.Equal(t, uint32(13), r.CurrentTokenID())
+	require.Equal(t, []uint32{11, 12, 13}, r.TokenIDs())
+	require.Equal(t, uint32(12), r.CurrentTokenID())
 	require.Equal(t, time.Second, r.TimeToNextKey(), "TimeToNextKey 0 means KeyLifetime")
 }
 
@@ -131,9 +131,13 @@ func TestKeyRingSetKeysKnownToken(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, byte(0xAA), k.SigningKey[1], "the SKS keys replace the held ones")
 
-	// An unrelated token sequence: the old current key 3 is kept as past.
+	// "If the FirstTokenId is unknown, the existing list shall be discarded
+	// and replaced" (OPC 10000-14 §8.3.2, §9.1.3.3), also when it is the one
+	// after the last (InvalidateKeys, §8.4.2).
+	require.NoError(t, r.SetKeys(p.URI(), 6, testKeys(p, 2), 0, 0))
+	require.Equal(t, []uint32{6, 7}, r.TokenIDs())
 	require.NoError(t, r.SetKeys(p.URI(), 100, testKeys(p, 1), 0, 0))
-	require.Equal(t, []uint32{2, 3, 100}, r.TokenIDs())
+	require.Equal(t, []uint32{100}, r.TokenIDs())
 	require.Zero(t, r.TimeToNextKey(), "no rotation with a zero lifetime")
 	clk.Advance(time.Hour)
 	require.Equal(t, uint32(100), r.CurrentTokenID())

@@ -442,6 +442,40 @@ func TestKeyPusher_Trigger(t *testing.T) {
 	require.ErrorIs(t, r.p.TriggerKeyUpdate("urn:none"), ua.StatusBadNotFound)
 }
 
+// TestKeyPusher_Rekey: after InvalidateKeys and ForceKeyRotation "the SKS
+// shall push" the keys to all push targets of the group (§8.4.2, §8.4.3), and
+// the schedule follows the new key.
+func TestKeyPusher_Rekey(t *testing.T) {
+	r := newPushRig(t, 2)
+	a, b := r.add("a"), r.add("b")
+	r.connect(a, "sg")
+	r.awaitPushes(1, 1)
+	r.connect(b, "other")
+	r.awaitPushes(2, 2)
+	r.clk.Advance(2 * time.Minute)
+	require.NoError(t, r.ks.ForceKeyRotation("sg"))
+	got := r.awaitPushes(3, 2)[2]
+	require.Equal(t, a, got.target)
+	require.Equal(t, uint32(2), got.keys.FirstTokenID)
+	require.Len(t, got.keys.Keys, 3)
+	require.Equal(t, 10*time.Minute, got.keys.TimeToNextKey)
+	r.clk.Advance(3 * time.Minute) // half the KeyLifetime of the first key of other
+	require.Equal(t, b, r.awaitPushes(4, 2)[3].target)
+	r.clk.Advance(2 * time.Minute) // and of the key sg rotated to
+	got = r.awaitPushes(5, 2)[4]
+	require.Equal(t, a, got.target)
+	require.Equal(t, uint32(2), got.keys.FirstTokenID)
+	require.NoError(t, r.ks.InvalidateKeys("sg"))
+	got = r.awaitPushes(6, 2)[5]
+	require.Equal(t, a, got.target)
+	require.Equal(t, uint32(5), got.keys.FirstTokenID)
+
+	require.NoError(t, r.p.Close())
+	require.NoError(t, r.ks.InvalidateKeys("sg"))
+	require.Len(t, r.net.pushes(), 6)
+	require.Empty(t, r.ks.rekeyed)
+}
+
 // TestKeyPusher_Remove: a removed target gets no push any more; a removed
 // SecurityGroup is disconnected.
 func TestKeyPusher_Remove(t *testing.T) {

@@ -1342,7 +1342,7 @@ result, err := c.Call(ctx, req)
 Package `uamethod` has generated contracts of Methods of namespace 0
 (FileType, FileDirectoryType, RoleSetType, RoleType, ServerType,
 TrustListType, ServerConfigurationType, PubSubConfigurationType,
-PubSubKeyServiceType, SecurityGroupFolderType, PubSubKeyPushTargetType,
+PubSubKeyServiceType, SecurityGroupType, SecurityGroupFolderType, PubSubKeyPushTargetType,
 PubSubKeyPushTargetFolderType, PublishSubscribeType, DataSetFolderType,
 PubSubConnectionType, WriterGroupType, ReaderGroupType, PubSubStatusType
 and PubSubDiagnosticsType; the `gds`, `pubsub/remote`, `pubsub/sks` and

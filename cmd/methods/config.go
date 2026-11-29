@@ -73,16 +73,16 @@ var families = []family{
 		Out:       "gds/gdsmethod/directory_gen.go",
 		Types:     []string{"DirectoryType", "CertificateDirectoryType"},
 	},
-	// The SecurityGroup folders (OPC 10000-14 §8.5), the key push targets
-	// of an SKS (§8.6, §8.7) and the Methods of the PublishSubscribe
+	// The SecurityGroups (OPC 10000-14 §8.4) and their folders (§8.5), the
+	// key push targets of an SKS (§8.6, §8.7) and the Methods of the PublishSubscribe
 	// Object (§9.1.3: SetSecurityKeys, AddConnection, RemoveConnection).
 	{
 		NodeSet: "internal/schema/Opc.Ua.NodeSet2.xml",
 		Package: "uamethod",
 		Out:     "uamethod/securitygroup_gen.go",
 		Types: []string{
-			"SecurityGroupFolderType", "PubSubKeyPushTargetType",
-			"PubSubKeyPushTargetFolderType", "PublishSubscribeType",
+			"SecurityGroupType", "SecurityGroupFolderType",
+			"PubSubKeyPushTargetType", "PubSubKeyPushTargetFolderType", "PublishSubscribeType",
 		},
 	},
 	// The PubSub configuration model (OPC 10000-14): the DataSet folders

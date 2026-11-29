@@ -368,7 +368,10 @@ func TestSKS_AddRemoveSecurityGroup(t *testing.T) {
 		require.False(t, r.ID.Equal(nid))
 	}
 	require.Equal(t, ua.StatusBadNodeIDUnknown, call(t, alice, groupsID, removeGroupID, nid).StatusCode)
-	require.Equal(t, ua.StatusBadNodeIDUnknown, call(t, alice, groupsID, removeGroupID, ua.NewNumericNodeID(0, 1)).StatusCode)
+	// Part 14 §8.5.3: Bad_NodeIdInvalid for a node of another type.
+	for _, n := range []*ua.NodeID{ua.NewNumericNodeID(0, 1), groupsID, folder} {
+		require.Equal(t, ua.StatusBadNodeIDInvalid, call(t, alice, groupsID, removeGroupID, n).StatusCode)
+	}
 	// SecurityGroupNodeId is a NodeId (OPC 10000-14 §8.5.3); a String broke
 	// a constraint (OPC 10000-4 §5.12.2.2).
 	require.Equal(t, ua.StatusBadInvalidArgument, call(t, alice, groupsID, removeGroupID, "sg2").StatusCode)
@@ -389,9 +392,15 @@ func TestSKS_AddRemoveSecurityGroup(t *testing.T) {
 
 	t.Run("rejected without encryption", func(t *testing.T) {
 		c := connect(t, s.url, basic256Sha256, ua.MessageSecurityModeSign, "alice")
+		require.Equal(t, ua.StatusBadSecurityModeInsufficient, call(t, c, pubSubID, getGroupID, "nested").StatusCode)
+	})
+	// AddSecurityGroup and RemoveSecurityGroup need a signed channel (§8.5.2,
+	// §8.5.3).
+	t.Run("rejected without signing", func(t *testing.T) {
+		c := connect(t, s.url, ua.SecurityPolicyURINone, ua.MessageSecurityModeNone, "alice")
 		require.Equal(t, ua.StatusBadSecurityModeInsufficient, call(t, c, groupsID, addGroupID, "x", 1000.0, pubsubsec.PolicyURIAes128CTR, uint32(0), uint32(0)).StatusCode)
 		require.Equal(t, ua.StatusBadSecurityModeInsufficient, call(t, c, groupsID, removeGroupID, nestedID).StatusCode)
-		require.Equal(t, ua.StatusBadSecurityModeInsufficient, call(t, c, pubSubID, getGroupID, "nested").StatusCode)
+		require.Equal(t, ua.StatusBadSecurityModeInsufficient, call(t, c, plant, folderRemoveID, nestedID).StatusCode)
 	})
 }
 
@@ -472,8 +481,23 @@ func TestSKS_EnableErrors(t *testing.T) {
 	require.NoError(t, srv.EnableSecurityKeyPush(&pubsubsec.KeyRings{}))
 	require.Len(t, srv.Namespaces(), n)
 
-	// The method nodes require encryption.
-	av, err := srv.Node(getKeysID).Attribute(ua.AttributeIDAccessRestrictions)
-	require.NoError(t, err)
-	require.Equal(t, uint16(ua.AccessRestrictionTypeEncryptionRequired), av.Value.Value.Value())
+	// The method nodes have the AccessRestrictions of the NodeSet, and the
+	// Methods of the types those of their instances.
+	for m, want := range map[*ua.NodeID]ua.AccessRestrictionType{
+		getKeysID:      ua.AccessRestrictionTypeSigningRequired | ua.AccessRestrictionTypeEncryptionRequired,
+		getGroupID:     ua.AccessRestrictionTypeSigningRequired | ua.AccessRestrictionTypeEncryptionRequired,
+		setKeysID:      ua.AccessRestrictionTypeSigningRequired | ua.AccessRestrictionTypeEncryptionRequired,
+		addGroupID:     ua.AccessRestrictionTypeSigningRequired,
+		removeGroupID:  ua.AccessRestrictionTypeSigningRequired,
+		folderAddID:    ua.AccessRestrictionTypeSigningRequired,
+		folderRemoveID: ua.AccessRestrictionTypeSigningRequired,
+		addFolderID:    ua.AccessRestrictionTypeSigningRequired,
+		removeFolderID: ua.AccessRestrictionTypeSigningRequired,
+		invalidateID:   ua.AccessRestrictionTypeSigningRequired,
+		rotateID:       ua.AccessRestrictionTypeSigningRequired,
+	} {
+		av, err := srv.Node(m).Attribute(ua.AttributeIDAccessRestrictions)
+		require.NoError(t, err)
+		require.Equal(t, uint16(want), av.Value.Value.Value(), m.String())
+	}
 }

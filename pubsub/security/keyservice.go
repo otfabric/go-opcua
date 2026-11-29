@@ -91,6 +91,7 @@ type KeyService struct {
 	mu        sync.Mutex
 	groups    map[string]*sksGroup
 	listeners map[int]func(GroupEvent)
+	rekeyed   map[int]func(securityGroupID string)
 	nextL     int
 }
 
@@ -117,6 +118,7 @@ func NewKeyService(opts ...Option) *KeyService {
 		authorizer: o.authorizer,
 		groups:     make(map[string]*sksGroup),
 		listeners:  make(map[int]func(GroupEvent)),
+		rekeyed:    make(map[int]func(string)),
 	}
 }
 
@@ -138,6 +140,22 @@ func (ks *KeyService) OnChange(fn func(GroupEvent)) (cancel func()) {
 		ks.mu.Lock()
 		defer ks.mu.Unlock()
 		delete(ks.listeners, n)
+	}
+}
+
+// onRekey registers a function called after InvalidateKeys or
+// ForceKeyRotation changed the keys of a SecurityGroup; the returned
+// function unregisters it.
+func (ks *KeyService) onRekey(fn func(securityGroupID string)) (cancel func()) {
+	ks.mu.Lock()
+	defer ks.mu.Unlock()
+	n := ks.nextL
+	ks.nextL++
+	ks.rekeyed[n] = fn
+	return func() {
+		ks.mu.Lock()
+		defer ks.mu.Unlock()
+		delete(ks.rekeyed, n)
 	}
 }
 
@@ -185,14 +203,8 @@ func (ks *KeyService) AddSecurityGroup(cfg SecurityGroupConfig) error {
 	}
 	cfg.SecurityGroupFolder = slices.Clone(cfg.SecurityGroupFolder)
 	g := &sksGroup{cfg: cfg, policy: policy, curStart: ks.now()}
-	id := uint32(1)
-	for range uint64(cfg.MaxFutureKeyCount) + 1 {
-		k, err := GenerateKey(policy, ks.rand)
-		if err != nil {
-			return fmt.Errorf("%w: %w", err, ua.StatusBadInternalError)
-		}
-		g.entries = append(g.entries, sksKey{id: id, key: k})
-		id = NextTokenID(id)
+	if g.entries, err = ks.generate(policy, 1, uint64(cfg.MaxFutureKeyCount)+1); err != nil {
+		return err
 	}
 
 	ks.mu.Lock()
@@ -304,6 +316,74 @@ func (ks *KeyService) GetSecurityKeys(securityGroupID string, startingTokenID, r
 	}, nil
 }
 
+// InvalidateKeys replaces the keys of a SecurityGroup (Part 14 §8.4.2): the
+// current key and all future keys are invalid, and the new current key has
+// the SecurityTokenId after the one of the last of them. The past keys are
+// dropped as well ("InvalidateKeys makes all keys invalid immediately",
+// §8.4.3). The KeyLifetime of the new current key starts now. A KeyPusher
+// pushes the new keys to the push targets of the group. An unknown group is
+// Bad_NotFound.
+func (ks *KeyService) InvalidateKeys(securityGroupID string) error {
+	return ks.rekey(securityGroupID, func(g *sksGroup) error {
+		last := g.entries[len(g.entries)-1].id
+		keys, err := ks.generate(g.policy, NextTokenID(last), uint64(g.cfg.MaxFutureKeyCount)+1)
+		if err != nil {
+			return err
+		}
+		g.entries, g.cur = keys, 0
+		return nil
+	})
+}
+
+// ForceKeyRotation makes the next key of a SecurityGroup its current key
+// before the KeyLifetime of the current one ends (Part 14 §8.4.3): "The
+// future keys of this SecurityGroup remain valid". The key that was current
+// becomes a past key and a new future key is generated, as at a key change
+// on time; the KeyLifetime of the new current key starts now. A KeyPusher
+// pushes the keys to the push targets of the group. An unknown group is
+// Bad_NotFound.
+func (ks *KeyService) ForceKeyRotation(securityGroupID string) error {
+	return ks.rekey(securityGroupID, func(g *sksGroup) error {
+		last := g.entries[len(g.entries)-1].id
+		keys, err := ks.generate(g.policy, NextTokenID(last), 1)
+		if err != nil {
+			return err
+		}
+		g.rotate(keys)
+		return nil
+	})
+}
+
+// rekey changes the keys of a group with change, starts the KeyLifetime of
+// its new current key, and tells the listeners of onRekey.
+func (ks *KeyService) rekey(securityGroupID string, change func(g *sksGroup) error) error {
+	ks.mu.Lock()
+	now := ks.now()
+	g, ok := ks.groups[securityGroupID]
+	err := fmt.Errorf("pubsub/security: SecurityGroup %q: %w", securityGroupID, ua.StatusBadNotFound)
+	if ok {
+		// The keys the group has by now: the last one is the last that was
+		// handed out.
+		if err = ks.advanceLocked(g, now); err == nil {
+			err = change(g)
+		}
+	}
+	if err != nil {
+		ks.mu.Unlock()
+		return err
+	}
+	g.curStart = now
+	fns := make([]func(string), 0, len(ks.rekeyed))
+	for _, fn := range ks.rekeyed {
+		fns = append(fns, fn)
+	}
+	ks.mu.Unlock()
+	for _, fn := range fns {
+		fn(securityGroupID)
+	}
+	return nil
+}
+
 // CurrentTokenID returns the token id of the current key of a group.
 func (ks *KeyService) CurrentTokenID(securityGroupID string) (uint32, error) {
 	r, err := ks.GetSecurityKeys(securityGroupID, 0, 0)
@@ -346,14 +426,9 @@ func (ks *KeyService) advanceLocked(g *sksGroup, now time.Time) error {
 	if n >= window {
 		fresh, next = uint64(g.cfg.MaxFutureKeyCount)+1, advanceTokenID(g.entries[g.cur].id, n)
 	}
-	keys := make([]sksKey, 0, fresh)
-	for range fresh {
-		k, err := GenerateKey(g.policy, ks.rand)
-		if err != nil {
-			return fmt.Errorf("%w: %w", err, ua.StatusBadInternalError)
-		}
-		keys = append(keys, sksKey{id: next, key: k})
-		next = NextTokenID(next)
+	keys, err := ks.generate(g.policy, next, fresh)
+	if err != nil {
+		return err
 	}
 	// time.Duration(n)*life cannot overflow: it is at most elapsed.
 	g.curStart = g.curStart.Add(time.Duration(n) * life)
@@ -361,13 +436,34 @@ func (ks *KeyService) advanceLocked(g *sksGroup, now time.Time) error {
 		g.entries, g.cur = keys, 0
 		return nil
 	}
+	g.rotate(keys)
+	return nil
+}
+
+// rotate makes the key len(keys) after the current one the current key,
+// with keys as the last future keys, and cuts the past keys to
+// MaxPastKeyCount.
+func (g *sksGroup) rotate(keys []sksKey) {
 	g.entries = append(g.entries, keys...)
-	g.cur += int(n)
+	g.cur += len(keys)
 	if drop := g.cur - int(min(uint64(g.cfg.MaxPastKeyCount), math.MaxInt32)); drop > 0 {
 		g.entries = append([]sksKey(nil), g.entries[drop:]...)
 		g.cur -= drop
 	}
-	return nil
+}
+
+// generate returns n new keys with the token ids from id on.
+func (ks *KeyService) generate(policy Policy, id uint32, n uint64) ([]sksKey, error) {
+	keys := make([]sksKey, 0, n)
+	for range n {
+		k, err := GenerateKey(policy, ks.rand)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", err, ua.StatusBadInternalError)
+		}
+		keys = append(keys, sksKey{id: id, key: k})
+		id = NextTokenID(id)
+	}
+	return keys, nil
 }
 
 // serviceSource is the KeySource of a group of a KeyService.
