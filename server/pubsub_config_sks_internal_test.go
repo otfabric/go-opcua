@@ -32,6 +32,11 @@ func TestPubSubConfigurationSKSInternal(t *testing.T) {
 	h.srv.ps.sks.Store(nil)
 	require.Equal(t, null, f.nodeOfPath(true, configPath{sks: pathSecurityGroup, names: []string{"none"}}))
 	h.modifyGroupNode("none")
+	require.NoError(t, h.ks.AddSecurityGroup(pubsubsec.SecurityGroupConfig{SecurityGroupID: "g", SecurityPolicyURI: pubsubsec.PolicyURIAes128CTR, KeyLifetime: time.Hour}))
+	n := h.srv.Node(ua.NewStringNodeID(h.ns.ID(), "SecurityGroup/g/KeyLifetime"))
+	require.NotNil(t, n)
+	require.NoError(t, h.ks.RemoveSecurityGroup("g"))
+	require.Equal(t, 3_600_000.0, n.Value().Value.Value())
 }
 
 // TestPubSubConfigurationFileTouched: a change of a SecurityGroup or push
