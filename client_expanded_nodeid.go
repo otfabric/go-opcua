@@ -30,9 +30,10 @@ func (c *Client) localNodeID(e *ua.ExpandedNodeID) (*ua.NodeID, bool) {
 	switch n.Type() {
 	case ua.NodeIDTypeTwoByte, ua.NodeIDTypeFourByte, ua.NodeIDTypeNumeric:
 		return ua.NewNumericNodeID(ns, n.IntID()), true
+	default:
+		_ = n.SetNamespace(ns) // the other types hold every index
+		return n, true
 	}
-	_ = n.SetNamespace(ns) // the other types hold every index
-	return n, true
 }
 
 // localize puts the local NodeId in place of one that has a NamespaceUri; what

@@ -41,8 +41,9 @@ func eventModeOf(mode ua.MonitoringMode) eventMode {
 		return eventsDiscarded
 	case ua.MonitoringModeSampling:
 		return eventsQueued
+	default:
+		return eventsReported
 	}
-	return eventsReported
 }
 
 // setEventMode sets what becomes of the events of item. "Setting the mode to
