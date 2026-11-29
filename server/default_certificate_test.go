@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/appcert"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uapolicy"
 	"github.com/stretchr/testify/require"
@@ -62,7 +63,7 @@ func TestDefaultCertificateCreated(t *testing.T) {
 	require.Equal(t, "Pump", cert.Subject.CommonName)
 	require.Equal(t, []string{"Acme"}, cert.Subject.Organization)
 	require.Len(t, cert.URIs, 1)
-	require.Equal(t, "urn:"+hostname+":Pump", cert.URIs[0].String())
+	require.Equal(t, appcert.URN(hostname, "Pump"), cert.URIs[0].String())
 	require.Equal(t, cert.URIs[0].String(), cfg.applicationURI)
 	require.Equal(t, []string{"pump.example", hostname}, cert.DNSNames)
 	require.Len(t, cert.IPAddresses, 2)
@@ -77,8 +78,8 @@ func TestDefaultCertificateCreated(t *testing.T) {
 	require.Equal(t, cert.SubjectKeyId, cert.AuthorityKeyId)
 	require.Equal(t, cert.Subject.String(), cert.Issuer.String())
 	require.NoError(t, cert.CheckSignature(cert.SignatureAlgorithm, cert.RawTBSCertificate, cert.Signature))
-	require.Equal(t, defaultCertKeyBits, cert.PublicKey.(*rsa.PublicKey).N.BitLen())
-	require.WithinDuration(t, time.Now().Add(defaultCertLifetime*24*time.Hour), cert.NotAfter, time.Minute)
+	require.Equal(t, appcert.KeyBits, cert.PublicKey.(*rsa.PublicKey).N.BitLen())
+	require.WithinDuration(t, time.Now().Add(appcert.Lifetime), cert.NotAfter, time.Minute)
 	require.True(t, time.Now().After(cert.NotBefore))
 	require.NoError(t, uapolicy.CheckCertificate(ua.SecurityPolicyURIBasic256Sha256, cert.Raw))
 
@@ -129,6 +130,14 @@ func TestDefaultCertificateConfigured(t *testing.T) {
 	require.NoError(t, cfg.applyDefaultCertificate())
 	require.NoFileExists(t, certFile)
 	require.NoFileExists(t, keyFile)
+
+	// Half an identity of its own is not completed or replaced either.
+	for _, o := range []Option{Certificate(der), PrivateKey(key)} {
+		half, certFile, _ := defaultCertConfig(t, t.TempDir(), o)
+		require.NoError(t, half.applyDefaultCertificate())
+		require.NoFileExists(t, certFile)
+		require.False(t, half.canSecure())
+	}
 
 	require.Error(t, WithDefaultCertificate("", keyFile)(cfg))
 	require.Error(t, WithDefaultCertificate(certFile, "")(cfg))

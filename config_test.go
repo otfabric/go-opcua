@@ -214,6 +214,7 @@ func TestOptions(t *testing.T) {
 					sc.ClientDescription.ApplicationURI = "a"
 					return sc
 				}(),
+				applicationURI: "a",
 			},
 		},
 		{

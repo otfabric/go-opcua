@@ -260,10 +260,13 @@ behaviour you may notice, and the deviations of peers are in
   management, GDS, PubSub, RoleSet, files, alarms, UAFX) are serial Methods:
   a slow store or the generation of a key in one of them holds up every
   session.
-- Default certificate (`server.WithDefaultCertificate`): RSA only, self-signed,
-  valid for 365 days and not renewed, with the ManufacturerName as Organization,
-  where OPC 10000-6 §6.2.2 recommends the operator's. A server whose default certificate
-  expired does not start until the files are replaced or removed.
+- Default certificate (`WithDefaultCertificate` of the client and the server):
+  RSA only, self-signed, valid for 365 days and not renewed. OPC 10000-6 §6.2.2
+  recommends the operator as Organization; a server's certificate has the
+  ManufacturerName and a client's none. `server.New` and `NewClient` fail on an
+  expired default certificate until the files are replaced or removed. Two
+  processes that create the same files at the same time: one of them fails and
+  reads them on its next start.
 - Server certificate validation of the client (OPC 10000-4 §6.1.3):
   revocation is checked only with `TrustList` (an `Enrollment` uses it), from
   the CRLs of the list, not online (OCSP) and not per CA; a partial or
@@ -279,9 +282,7 @@ behaviour you may notice, and the deviations of peers are in
   look at other options, such as small limits (`WithServerProfiles` sets the
   array). Nothing is certified by the OPC Foundation.
 
-  The Standard UA Client 2025 Profile lacks a default
-  ApplicationInstanceCertificate. The ServerCapabilities
-  ConformanceUnits Property (Optional) is not served. The Part 14 PubSub
+  The ServerCapabilities ConformanceUnits Property (Optional) is not served. The Part 14 PubSub
   Profiles are not in the inventory yet.
 
 ## Verification

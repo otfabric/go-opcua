@@ -131,6 +131,11 @@ type Config struct {
 	keepAlive    time.Duration
 	keepAliveOff bool
 
+	// applicationURI is the URI of the ApplicationURI option, and
+	// defaultCert the files of WithDefaultCertificate.
+	applicationURI string
+	defaultCert    *defaultCertificate
+
 	// maxPublishRequests is the MaxPublishRequests bound, 0 for
 	// DefaultMaxPublishRequests.
 	maxPublishRequests int
@@ -213,6 +218,7 @@ func ApplicationName(s string) Option {
 func ApplicationURI(s string) Option {
 	return func(cfg *Config) error {
 		cfg.session.ClientDescription.ApplicationURI = s
+		cfg.applicationURI = s
 		return nil
 	}
 }

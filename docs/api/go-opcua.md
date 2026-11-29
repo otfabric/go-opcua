@@ -1800,6 +1800,9 @@ type Config struct {
 	// keepAlive is the SessionKeepAlive interval (0: half the revised
 	// session timeout), and keepAliveOff is set by SessionKeepAlive(0).
 
+	// applicationURI is the URI of the ApplicationURI option, and
+	// defaultCert the files of WithDefaultCertificate.
+
 	// maxPublishRequests is the MaxPublishRequests bound, 0 for
 	// DefaultMaxPublishRequests.
 
@@ -2760,6 +2763,20 @@ func WithConnStateHandler(h func(ConnState)) Option
 ```
 
 WithConnStateHandler sets a callback for receiving client connection state changes.
+
+#### func WithDefaultCertificate
+
+```go
+func WithDefaultCertificate(certFile, keyFile string) Option
+```
+
+WithDefaultCertificate gives the client a default ApplicationInstanceCertificate (ConformanceUnit Security Default ApplicationInstance Certificate, OPC 10000-7): the certificate and RSA private key in the files certFile and keyFile, which [NewClient](#func-newclient) creates when neither exists. The files are the identity of the application: keep them, and give every client of the application the same ones.
+
+The certificate NewClient creates is a self-signed one as OPC 10000-6 §6.2.2 (Table 50) describes it: X.509 v3, the ApplicationName as CommonName (no Organization, which Table 50 recommends to be the one that operates the client), the ApplicationUri as its only URI subjectAltName and the host name of the machine as dNSName; keyUsage digitalSignature, nonRepudiation, keyEncipherment, dataEncipherment and, for a self-signed certificate, keyCertSign; extendedKeyUsage clientAuth; basicConstraints with cA FALSE; subject and authority key identifiers. The key has 2048 bits, which every RSA SecurityPolicy accepts, and the certificate is valid for 365 days. The ApplicationUri is that of the [ApplicationURI](#func-applicationuri) option, else "urn:\<host name>:\<ApplicationName>" as a URN of RFC 8141 (without [ApplicationName](#func-applicationname) "urn:\<host name>:otfabric:opcua:client"). Both files are PEM encoded; the key file (PKCS #8) is written with mode 0600, and missing directories with mode 0700.
+
+When the files exist, NewClient reads them: a PEM or DER certificate and a key that uapolicy.ParsePrivateKey reads. It fails when only one of them exists, when the key does not belong to the certificate, when the certificate is not valid now (its validity period, OPC 10000-4 §6.1.3 Table 100) or when its URI is not the ApplicationUri of the ApplicationURI option (OPC 10000-6 §6.2.2); it does not replace them. Delete both to have new ones created.
+
+A client configured with a certificate or key ([Certificate](#func-certificate), [CertificateFile](#func-certificatefile), [PrivateKey](#func-privatekey), [PrivateKeySigner](#func-privatekeysigner), [PrivateKeyFile](#func-privatekeyfile)) uses that one, whatever the order of the options: the default is neither read nor created. A server trusts a self-signed certificate only when it is added to the server's trust list (docs/security.md).
 
 #### func WithLogger
 

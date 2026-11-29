@@ -31,7 +31,7 @@ certified by the OPC Foundation.
 | Profile | Role | Mandatory evidenced / partial / missing | Optional evidenced / partial / missing | Claimed |
 |---|---|---|---|---|
 | Micro Embedded Device 2025 Server Profile | server | 30 / 0 / 0 | 13 / 4 / 15 | yes |
-| Standard UA Client 2025 Profile | client | 47 / 1 / 0 | 27 / 7 / 21 | no |
+| Standard UA Client 2025 Profile | client | 48 / 0 / 0 | 27 / 7 / 21 | yes |
 
 The default ServerProfileArray is `http://opcfoundation.org/UA-Profile/Server/MicroEmbeddedDevice2025`.
 
@@ -135,9 +135,7 @@ URI `http://opcfoundation.org/UA-Profile/Client/Standard2025`, role client. It i
 - Attribute Write Client Facet, `http://opcfoundation.org/UA-Profile/Client/AttributeWrite`
 - Attribute Read Client Facet, `http://opcfoundation.org/UA-Profile/Client/AttributeRead`
 
-Mandatory ConformanceUnits not evidenced:
-
-- Security Default ApplicationInstance Certificate (partial): The library creates no default ApplicationInstanceCertificate; docs/security.md tells how to make one, for testing.
+Every mandatory ConformanceUnit is evidenced.
 
 | Conformance Unit | Required | Status | Evidence | Note |
 |---|---|---|---|---|
@@ -169,7 +167,7 @@ Mandatory ConformanceUnits not evidenced:
 | Pull Model for Global Certificate and TrustList Management | mandatory | evidenced | `gds:TestPull_EnrollAndApply`<br>`conformance/certmgmt:TestGDSPull_Lifecycle`<br>`conformance/security:TestSecurity_ClientTrustList`<br>`conformance/security:TestSecurity_ClientSetTrustList`<br>`interop:TestDotnetGDSPull_GoClient_DotnetServer`<br>`docs/security.md#trust-list-with-revocation-client` | gds.PullClient covers the Part 12 pull Methods, and the client applies the whole pulled TrustList, revocation lists included; no coverage.json row, and the revocation is tested against go-opcua only. |
 | Security Administration | mandatory | evidenced | `.:TestNewClient_RefusesNoSecurity`<br>`.:TestNewClient_NoSecurityOptIn`<br>`conformance/security:TestSecurity_ServerCertificateTrust`<br>`conformance/security:TestSecurity_ClientUntrustedCertificate`<br>ledger `security.cert.trusted\|go-client-to-open62541-server`<br>ledger `security.cert.untrusted\|go-client-to-open62541-server`<br>`docs/security.md#secure-defaults`<br>`docs/security.md#unknown-server-certificates` | Token, policy, mode, None by opt-in and trusted CAs are options; an unknown certificate is refused unless OnUntrustedCertificate or InsecureAcceptAnyValidCertificate accepts it, with every other check; acceptance is tested against go-opcua only. |
 | Security Certificate Administration | mandatory | evidenced | `conformance/security:TestSecurity_ClientCertificateTrustList`<br>`gds:TestPull_EnrollAndApply`<br>ledger `security.cert.trusted\|go-client-to-open62541-server`<br>ledger `security.cert.trusted\|go-client-to-milo-server`<br>`docs/security.md#production-certificate-management` | A site certificate and key and a site CA are options, or come from a GDS by Enroll. |
-| Security Default ApplicationInstance Certificate | mandatory | partial | `docs/security.md#certificate-generation` | The library creates no default ApplicationInstanceCertificate; docs/security.md tells how to make one, for testing. |
+| Security Default ApplicationInstance Certificate | mandatory | evidenced | `.:TestWithDefaultCertificate`<br>`.:TestWithDefaultCertificateApplicationURI`<br>`.:TestWithDefaultCertificateConfigured`<br>`internal/appcert:TestLoadRefused`<br>`internal/appcert:TestURN`<br>`conformance/security:TestSecurity_ClientDefaultCertificate`<br>`docs/security.md#default-certificate` | WithDefaultCertificate creates a self-signed ApplicationInstanceCertificate of Part 6 §6.2.2 on the first start and reads it on the next ones; docs/security.md tells how to install it. The files are the application's choice, so a client without the option has none. |
 | Security None CreateSession ActivateSession | mandatory | evidenced | `uasc:TestSecureChannelCrypto_NoneMode`<br>`interop:TestOpen62541Server_Connect`<br>`interop:TestMiloServer_Connect`<br>ledger `session.connect\|go-client-to-open62541-server`<br>ledger `session.connect\|go-client-to-milo-server` | In mode None the signatures are null and no client certificate is needed. |
 | Security Policy Required | mandatory | evidenced | `conformance/security:TestSecurity_PolicyModeMatrix`<br>`conformance/security:TestSecurity_ObsoletePolicies`<br>`.:TestAllowObsoleteSecurityPolicies`<br>`.:TestSelectEndpointObsolete`<br>`uasc:TestObsoleteSecurityPolicies`<br>`interop:TestOpen62541Server_Aes128Sha256RsaOaep_SignAndEncrypt_ScalarRead`<br>`interop:TestOpen62541Server_Basic256Sha256_SignAndEncrypt_ScalarRead`<br>ledger `security.aes128.sign-encrypt\|go-client-to-open62541-server`<br>ledger `security.aes128.sign-encrypt\|go-client-to-milo-server`<br>ledger `security.basic256sha256.sign-encrypt\|go-client-to-open62541-server`<br>ledger `security.basic256sha256.sign-encrypt\|go-client-to-milo-server` | Aes128_Sha256_RsaOaep and Basic256Sha256 are supported. The obsolete Basic128Rsa15 and Basic256 are refused unless AllowObsoleteSecurityPolicies names them, for the SecureChannel and for user identity tokens. |
 | Security User Anonymous Client | mandatory | evidenced | `.:TestAuthOptionBranches`<br>`interop:TestOpen62541Server_Connect`<br>ledger `session.connect\|go-client-to-open62541-server`<br>ledger `session.connect\|go-client-to-milo-server` | The anonymous token is the default, with the PolicyId of the server's endpoint. |

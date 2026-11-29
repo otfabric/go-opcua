@@ -485,6 +485,7 @@ if _, err := c.Read(ctx, req); err != nil {
 | `SessionTimeout(d)` | Session timeout duration |
 | `SessionKeepAlive(d)` | Idle time after which the client sends a keep-alive Read (default: half the revised session timeout; `0` turns it off), see [Session keep-alive](#session-keep-alive) |
 | `ApplicationURI(uri)` | Application URI (auto-read from cert if provided) |
+| `WithDefaultCertificate(certFile, keyFile)` | Certificate and key from these files, created on the first start ([security.md](security.md#default-certificate)) |
 | `ApplicationName(name)` | Application name |
 | `WithConnStateHandler(fn)` | Connection state change callback |
 | `SecurityFromEndpoint(ep, auth)` | Auto-configure from discovered endpoint |

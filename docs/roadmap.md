@@ -291,8 +291,7 @@ session with Republish, splits the requests of every service by the
 OperationLimits of the server, and documents its capacities and time
 synchronization ([client-guide.md](client-guide.md#capacities)); tests show
 case-sensitive NodeIds and BrowseNames, a DerivedSignatureKeyLength of 0 for
-SecurityPolicy None and a client against a server without type nodes. Left
-of the mandatory client units: a default ApplicationInstanceCertificate.
+SecurityPolicy None and a client against a server without type nodes.
 
 Discovery and fallback slice (v1.43.0): `WatchServers` and `WatchEndpoints`
 (Discovery Client Find Servers Dynamic and Get Endpoints Dynamic) and
@@ -305,10 +304,13 @@ Certificate and TrustList Management), and `OnUntrustedCertificate` and
 
 Obsolete security policies (v1.43.0): Basic128Rsa15 and Basic256 are refused
 by a client unless `AllowObsoleteSecurityPolicies` names them (Security Policy
-Required). Standard UA Client 2025 has 47 of 48 evidenced, 1 partial and none
-missing.
+Required).
 
-Standard UA Client 2025 is not claimed; the gaps are listed in the report and in LIMITATIONS.md.
+Client default certificate (v1.43.0): `WithDefaultCertificate` (Security
+Default ApplicationInstance Certificate). All 48 mandatory units of Standard
+UA Client 2025 are evidenced, 27 of its optional ones. A client has no
+ServerProfileArray, so nothing is announced on the wire; nothing is certified
+by the OPC Foundation.
 
 Next slices: close the rest of the client Profile; make the claim depend on
 the limits the server is configured with as well, and then serve the
