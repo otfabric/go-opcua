@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/nodeids"
 	"github.com/otfabric/go-opcua/pubsub/security"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx"
@@ -276,8 +277,8 @@ func targetNode(ctx context.Context, s Session, applicationURI string) (*ua.Node
 		return nil, fmt.Errorf("fxcm: Browse of KeyPushTargets: %w", res.Results[0].StatusCode)
 	}
 	for _, ref := range res.Results[0].References {
-		if ref != nil && ref.BrowseName != nil && ref.BrowseName.Name == applicationURI && ref.NodeID != nil && ref.NodeID.NodeID != nil {
-			return ref.NodeID.NodeID, nil
+		if n := nodeids.Target(ref); n != nil && ref.BrowseName != nil && ref.BrowseName.Name == applicationURI {
+			return n, nil
 		}
 	}
 	if len(res.Results[0].ContinuationPoint) > 0 {

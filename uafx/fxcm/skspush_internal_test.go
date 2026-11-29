@@ -59,6 +59,9 @@ func TestRemoteSKSPushResults(t *testing.T) {
 	g, h := out(0, ua.NewNumericNodeID(1, 7)), out(0, ua.NewNumericNodeID(1, 8))
 	refs := func(name string) *ua.BrowseResult {
 		return &ua.BrowseResult{References: []*ua.ReferenceDescription{nil, {}, {
+			// One of another server.
+			BrowseName: &ua.QualifiedName{NamespaceIndex: 1, Name: name}, NodeID: ua.NewExpandedNodeID(ua.NewNumericNodeID(1, 10), "", 1),
+		}, {
 			BrowseName: &ua.QualifiedName{NamespaceIndex: 1, Name: name}, NodeID: ua.NewExpandedNodeID(target, "", 0),
 		}}}
 	}
