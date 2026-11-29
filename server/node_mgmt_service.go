@@ -118,6 +118,50 @@ func expandedLocal(e *ua.ExpandedNodeID) *ua.NodeID {
 	return e.NodeID
 }
 
+// resolve returns e with the index of its NamespaceUri in the NamespaceArray as
+// the NamespaceIndex: "If it is specified, then the NamespaceIndex inside the
+// NodeId shall be ignored" (Part 6 §5.2.2.10). It returns false for a
+// NamespaceUri the server does not have.
+func (s *Server) resolve(e *ua.ExpandedNodeID) (*ua.ExpandedNodeID, bool) {
+	if e == nil || e.NodeID == nil || e.NamespaceURI == "" {
+		return e, true
+	}
+	for i, ns := range s.Namespaces() {
+		if ns.Name() != e.NamespaceURI {
+			continue
+		}
+		n := ua.NewNodeIDFromExpandedNodeID(e)
+		switch n.Type() {
+		case ua.NodeIDTypeTwoByte, ua.NodeIDTypeFourByte, ua.NodeIDTypeNumeric:
+			n = ua.NewNumericNodeID(uint16(i), n.IntID())
+		default:
+			_ = n.SetNamespace(uint16(i))
+		}
+		return ua.NewExpandedNodeID(n, "", e.ServerIndex), true
+	}
+	return nil, false
+}
+
+// resolveItem returns item with the ExpandedNodeIds resolved.
+func (s *NodeManagementService) resolveItem(item *ua.AddNodesItem) (*ua.AddNodesItem, ua.StatusCode) {
+	it := *item
+	for _, x := range []struct {
+		id **ua.ExpandedNodeID
+		st ua.StatusCode
+	}{
+		{&it.ParentNodeID, ua.StatusBadParentNodeIDInvalid},
+		{&it.RequestedNewNodeID, ua.StatusBadNodeIDRejected},
+		{&it.TypeDefinition, ua.StatusBadTypeDefinitionInvalid},
+	} {
+		e, ok := s.srv.resolve(*x.id)
+		if !ok {
+			return nil, x.st
+		}
+		*x.id = e
+	}
+	return &it, ua.StatusOK
+}
+
 // AddNodes implements the OPC UA AddNodes service.
 // https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8.2
 func (s *NodeManagementService) AddNodes(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
@@ -142,7 +186,12 @@ func (s *NodeManagementService) AddNodes(ctx context.Context, sc *uasc.SecureCha
 			results[i] = &ua.AddNodesResult{StatusCode: ua.StatusBadNodeIDInvalid}
 			continue
 		}
-		st := s.checkNodeManagement(ctx, sess, nodeManagementOp{
+		item, st := s.resolveItem(item)
+		if st != ua.StatusOK {
+			results[i] = &ua.AddNodesResult{StatusCode: st}
+			continue
+		}
+		st = s.checkNodeManagement(ctx, sess, nodeManagementOp{
 			node:    expandedLocal(item.ParentNodeID),
 			created: expandedLocal(item.RequestedNewNodeID),
 			controller: func(c NodeManagementAccessController, h *Session) ua.StatusCode {
@@ -313,6 +362,14 @@ func (s *NodeManagementService) AddReferences(ctx context.Context, sc *uasc.Secu
 			results[i] = ua.StatusBadSourceNodeIDInvalid
 			continue
 		}
+		target, ok := s.srv.resolve(item.TargetNodeID)
+		if !ok {
+			results[i] = ua.StatusBadTargetNodeIDInvalid
+			continue
+		}
+		resolved := *item
+		resolved.TargetNodeID = target
+		item := &resolved
 		if st := s.checkNodeManagement(ctx, sess, nodeManagementOp{
 			node: item.SourceNodeID,
 			controller: func(c NodeManagementAccessController, h *Session) ua.StatusCode {
@@ -489,6 +546,14 @@ func (s *NodeManagementService) DeleteReferences(ctx context.Context, sc *uasc.S
 			results[i] = ua.StatusBadSourceNodeIDInvalid
 			continue
 		}
+		target, ok := s.srv.resolve(item.TargetNodeID)
+		if !ok {
+			results[i] = ua.StatusBadTargetNodeIDInvalid
+			continue
+		}
+		resolved := *item
+		resolved.TargetNodeID = target
+		item := &resolved
 		if st := s.checkNodeManagement(ctx, sess, nodeManagementOp{
 			node: item.SourceNodeID,
 			controller: func(c NodeManagementAccessController, h *Session) ua.StatusCode {

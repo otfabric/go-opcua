@@ -122,6 +122,13 @@ func (s *QueryService) QueryFirst(ctx context.Context, sc *uasc.SecureChannel, r
 			DataStatusCodes:     []ua.StatusCode{},
 			DataDiagnosticInfos: []*ua.DiagnosticInfo{},
 		}
+		if ntd != nil {
+			// Without a node for a NamespaceUri the server does not have.
+			resolved := *ntd
+			resolved.TypeDefinitionNode, _ = s.srv.resolve(ntd.TypeDefinitionNode)
+			ntd = &resolved
+			req.NodeTypes[k] = ntd
+		}
 		if ntd == nil || ntd.TypeDefinitionNode == nil || ntd.TypeDefinitionNode.NodeID == nil ||
 			ntd.TypeDefinitionNode.NodeID.Equal(ua.NewTwoByteNodeID(0)) || !s.isTypeNode(ntd.TypeDefinitionNode.NodeID) {
 			// Part 4 Annex B.2.3: the NodeId does not reference an
