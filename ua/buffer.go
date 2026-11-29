@@ -211,15 +211,14 @@ func (b *Buffer) ReadTime() time.Time {
 		return time.Time{}
 	}
 	ts := binary.LittleEndian.Uint64(d)
-	if ts == 0 {
+	// The value is a "64-bit signed integer", and 0 or an earlier time than
+	// the null DateTime is the earliest time (Part 6 §5.2.2.5).
+	if ts == 0 || ts > math.MaxInt64 {
 		return time.Time{}
 	}
 	// decode time in "100 nanosecond intervals since January 1, 1601" manner.
 	// Seconds and nanoseconds are split so that dates outside of the range
 	// of an int64 nanosecond count (years 1678..2262) do not overflow.
-	if ts > math.MaxInt64 {
-		ts = math.MaxInt64
-	}
 	ticks := int64(ts)
 	return time.Unix(ticks/10_000_000-11644473600, (ticks%10_000_000)*100).UTC()
 }

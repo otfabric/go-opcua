@@ -64,19 +64,40 @@ func (d *DataValue) decodeDepth(b []byte, depth int) (int, error) {
 		d.ServerPicoseconds = buf.ReadUint16()
 	}
 	// "The decoder shall treat values greater than or equal to 10 000 as the
-	// value '9999'", and "If the source timestamp is missing the Picoseconds
-	// are ignored" (Part 6 §5.2.2.17).
+	// value '9999'" (Part 6 §5.2.2.17).
 	d.SourcePicoseconds = min(d.SourcePicoseconds, maxPicoseconds)
 	d.ServerPicoseconds = min(d.ServerPicoseconds, maxPicoseconds)
-	if !d.Has(DataValueSourceTimestamp) {
+	d.dropPicoseconds()
+	return buf.Pos(), buf.Error()
+}
+
+// hasPicoseconds reports whether the timestamp t, which the mask has if set,
+// has Picoseconds: "The Picoseconds shall be set to 0 when the DateTime value is
+// DateTime.MinValue or DateTime.MaxValue" (Part 6 §5.1.4), and "If the source
+// timestamp is missing the Picoseconds are ignored" (§5.2.2.17).
+func hasPicoseconds(set bool, t time.Time) bool {
+	return set && !isNullDateTime(t) && t.Before(dateTimeLimit)
+}
+
+func (d *DataValue) hasSourcePicoseconds() bool {
+	return d.Has(DataValueSourcePicoseconds) && hasPicoseconds(d.Has(DataValueSourceTimestamp), d.SourceTimestamp)
+}
+
+func (d *DataValue) hasServerPicoseconds() bool {
+	return d.Has(DataValueServerPicoseconds) && hasPicoseconds(d.Has(DataValueServerTimestamp), d.ServerTimestamp)
+}
+
+// dropPicoseconds sets the Picoseconds of a decoded DataValue to 0 that do not
+// count (hasPicoseconds).
+func (d *DataValue) dropPicoseconds() {
+	if !d.hasSourcePicoseconds() {
 		d.SourcePicoseconds = 0
 		d.EncodingMask &^= DataValueSourcePicoseconds
 	}
-	if !d.Has(DataValueServerTimestamp) {
+	if !d.hasServerPicoseconds() {
 		d.ServerPicoseconds = 0
 		d.EncodingMask &^= DataValueServerPicoseconds
 	}
-	return buf.Pos(), buf.Error()
 }
 
 // maxPicoseconds is the largest number of 10 ps intervals of a timestamp, whose
@@ -85,8 +106,8 @@ const maxPicoseconds = 9999
 
 // binaryMask is the encoding mask of the binary encoding. A bit is "False if
 // the Value is Null", "if the StatusCode is Good" and "if the SourceTimestamp
-// is DateTime.MinValue" (Part 6 §5.2.2.17 Table 27), whatever the mask; the
-// Picoseconds go with their timestamp (§5.1.4).
+// is DateTime.MinValue" (Part 6 §5.2.2.17 Table 27), whatever the mask.
+// Picoseconds that are 0 by §5.1.4 are not present.
 func (d *DataValue) binaryMask() byte {
 	mask := d.EncodingMask
 	if isNullVariant(d.Value) {
@@ -101,10 +122,10 @@ func (d *DataValue) binaryMask() byte {
 	if isNullDateTime(d.ServerTimestamp) {
 		mask &^= DataValueServerTimestamp
 	}
-	if mask&DataValueSourceTimestamp == 0 {
+	if !d.hasSourcePicoseconds() {
 		mask &^= DataValueSourcePicoseconds
 	}
-	if mask&DataValueServerTimestamp == 0 {
+	if !d.hasServerPicoseconds() {
 		mask &^= DataValueServerPicoseconds
 	}
 	return mask
