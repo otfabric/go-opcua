@@ -410,7 +410,9 @@ records of the AutomationComponents follow those of the ConnectionManager;
 the client reads them with `uafx.ReadLog`. Not done: persistent storage of
 the records (so no Logging Facet of Part 84). MaxStorageDuration, the
 LogOverflowEventType event and the records of monitored state changes
-(Part 81 §6.8.2) are done.
+(Part 81 §6.8.2) are done, and so are the AuditClientUpdateMethodResultEventType
+events of the calls of the ConnectionManager (§6.7.3.2) and its
+CloseConnectionErrorEventType events (§8.11).
 ConfigurationData and VariableStorage are persisted (Part 81 §5.4, §6.4.6,
 §6.2.4.3.7): with a Store, the ConfigurationData folder of every
 FunctionalEntity has SetStoredVariables, ClearStoredVariables and

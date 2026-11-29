@@ -152,14 +152,17 @@ type ConnectionManager struct {
 	// The events of the Manager, handled in order by loop. amu is held
 	// while events are applied, so that a drain of a Method handler or of
 	// Flush and the one of loop apply them in the order they came.
-	amu    sync.Mutex
-	qmu    sync.Mutex
-	queue  []fxcm.Event
-	wake   chan struct{}
-	stop   chan struct{}
-	done   chan struct{}
-	remove func()
-	closed sync.Once
+	amu   sync.Mutex
+	qmu   sync.Mutex
+	queue []fxcm.Event
+	// reported are the endpoints whose close failed in a call of a run in
+	// progress (followEvent), guarded by amu.
+	reported map[closeKey]bool
+	wake     chan struct{}
+	stop     chan struct{}
+	done     chan struct{}
+	remove   func()
+	closed   sync.Once
 }
 
 // EnableConnectionManager exposes opts.Manager on srv, which must have the
@@ -190,7 +193,7 @@ func EnableConnectionManager(srv *server.Server, ns Namespaces, opts ConnectionM
 	c := &ConnectionManager{srv: srv, ns: ns, opts: opts, m: opts.Manager, log: opts.Logger,
 		id:     ua.NewNumericNodeID(ns.CM, fxcmid.FxRootConnectionManager),
 		folder: ua.NewNumericNodeID(ns.CM, fxcmid.FxRootConnectionManagerConnectionConfigurationSets),
-		sets:   map[string]*cmSet{}, byNode: map[string]*cmSet{}, folders: map[string]*ua.NodeID{},
+		sets:   map[string]*cmSet{}, byNode: map[string]*cmSet{}, folders: map[string]*ua.NodeID{}, reported: map[closeKey]bool{},
 		wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{})}
 	if c.log == nil {
 		c.log = slog.Default()
@@ -224,6 +227,16 @@ func EnableConnectionManager(srv *server.Server, ns Namespaces, opts ConnectionM
 			return nil, fmt.Errorf("%w: ConnectionManagerLog: %w", ErrConnectionManager, err)
 		}
 	}
+	// The ConnectionManager is a notifier: "Objects and Views can be used to
+	// subscribe to Events. The EventNotifier Attribute of those Nodes
+	// identifies if the Node allows subscribing to Events" (OPC 10000-3
+	// §4.7.1). The other bits are the application's.
+	bits := byte(ua.EventNotifierTypeSubscribeToEvents)
+	if av, err := srv.Node(c.id).Attribute(ua.AttributeIDEventNotifier); err == nil {
+		have, _ := av.Value.Value.Value().(byte)
+		bits |= have
+	}
+	_ = srv.Node(c.id).SetAttribute(ua.AttributeIDEventNotifier, server.DataValueFromValue(bits))
 	srv.RegisterSerialMethod(c.id, edit, c.editHandler)
 	srv.RegisterSerialMethod(c.id, process, c.processHandler)
 	srv.AddGuard(cmGuard{c})
@@ -578,7 +591,7 @@ func (c *ConnectionManager) auditCall(ctx context.Context, method *ua.NodeID, ar
 	c.srv.ReportAuditEvent(ctx, &server.BaseEvent{
 		EventType:  ua.NewNumericNodeID(c.ns.Data, fxdataid.AuditUpdateMethodResultEventType),
 		SourceNode: c.id,
-		SourceName: "Method/" + name,
+		SourceName: sourceCall,
 		Message:    ua.NewLocalizedText(name + ": " + sc.Error()),
 		Fields:     fields,
 	}, c.id)
@@ -649,7 +662,7 @@ func (c *ConnectionManager) drain() {
 func (c *ConnectionManager) Flush() { c.drain() }
 
 func (c *ConnectionManager) apply(e fxcm.Event) {
-	c.logEvent(e)
+	c.followEvent(e)
 	switch e.Kind {
 	case fxcm.EventTransition:
 		c.mu.Lock()
@@ -677,7 +690,9 @@ func (c *ConnectionManager) apply(e fxcm.Event) {
 
 // emitTransition reports the event of a transition (§6.9.2 Table 92,
 // §8.6 to §8.9): ProcessingStarted on 1 and 4, ProcessingSucceeded on 2,
-// ProcessingFailed on 3, SourceNode the ConnectionManager.
+// ProcessingFailed on 3, SourceNode the ConnectionManager. It is reported at
+// the ConnectionManager and at the Server Object, through which "All Events
+// of the Server shall be accessible" (OPC 10000-5 §8.3.2).
 func (c *ConnectionManager) emitTransition(s *cmSet, e fxcm.Event) {
 	t := e.Transition.Event()
 	if t == 0 {
@@ -694,7 +709,7 @@ func (c *ConnectionManager) emitTransition(s *cmSet, e fxcm.Event) {
 	if e.Transition == fxcm.ProcessingToError {
 		sev = 600
 	}
-	ev := newEvent(server.BaseEvent{
+	ev := &server.BaseEvent{
 		EventType:  ua.NewNumericNodeID(c.ns.CM, t),
 		SourceNode: c.id,
 		SourceName: "ConnectionManager",
@@ -705,13 +720,11 @@ func (c *ConnectionManager) emitTransition(s *cmSet, e fxcm.Event) {
 			"Name":                           ua.MustVariant(name),
 			"Action":                         ua.MustVariant(int32(action)),
 		},
-	})
+	}
 	if c.records != nil {
 		ev.Fields = logEntryClass(ev.Fields)
 	}
-	if err := c.srv.EmitBaseEvent(c.id, ev); err != nil {
-		c.log.Debug("uafx: event not emitted", "set", s.key.String(), "err", err)
-	}
+	c.srv.ReportEvent(ev, c.id)
 }
 
 // --- the members of the ConnectionManager -----------------------------------

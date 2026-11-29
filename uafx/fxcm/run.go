@@ -4,6 +4,7 @@ package fxcm
 
 import (
 	"context"
+	"time"
 
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx"
@@ -156,9 +157,32 @@ type Event struct {
 	// passed (OPC 10000-26 §5.6.4, Part 81 §6.7.2). ParentSpanId and
 	// ParentIdentifier are not set. Nil without Options.TraceCalls.
 	Trace *ua.TraceContextDataType
+	// Time is when an EventCall sent its request.
+	Time time.Time
+	// AuditEntryID is the AuditEntryId an EventCall passed, its own (Part
+	// 81 §6.7.3.2; OPC 10000-4 §6.5.2).
+	AuditEntryID string
+	// ServerURI is the ApplicationUri of the server of an EventCall, empty
+	// when it is not known (a Session that is no IdentifiedSession, without
+	// Options.Store and a ServerURI of the ServerAddress), and Namespaces
+	// its NamespaceArray.
+	ServerURI  string
+	Namespaces []string
+	// ObjectID and MethodID are the AutomationComponent and the Method of
+	// an EventCall, with their namespaceUri and serverIndex 0 (OPC 10000-5
+	// §6.4.37).
+	ObjectID, MethodID *ua.ExpandedNodeID
+	// InputArguments are what an EventCall passed and OutputArguments what
+	// it returned, nil without a response, in the namespaces of the server
+	// (Namespaces). An Observer must not change them.
+	InputArguments, OutputArguments []*ua.Variant
 	// Failures are the failures of the run, on the EventTransition at its
 	// end: one per endpoint that failed, with the first failure of the
-	// endpoint, and those without a Connection (Part 81 §8.10, §8.11).
+	// endpoint, and those without a Connection (Part 81 §8.10, §8.11). On
+	// an EventCall of CloseConnections they are the errors the call
+	// returned: one per endpoint, also of an endpoint that failed before
+	// and of a rollback. Bad_NodeIdUnknown, of an endpoint that does not
+	// exist and so is closed, is none.
 	Failures []RunFailure
 	// StateChanges are the Connections of the set whose ConnectionState
 	// (§10.20) changed, with Options.Monitor: on an Event with a Record

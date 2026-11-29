@@ -34,7 +34,7 @@ func (c *Connections) logCall(ctx context.Context, ac *automationComponent, name
 		Severity:       severityOf(sc),
 		EventType:      ua.NewNumericNodeID(c.ns.Data, fxdataid.AuditUpdateMethodResultEventType),
 		SourceNode:     ac.id,
-		SourceName:     "Method/" + name,
+		SourceName:     sourceCall,
 		Message:        ua.NewLocalizedText(name + " of " + ac.id.String() + ": " + sc.Error()),
 		TraceContext:   l.traceOf(mc),
 		AdditionalData: data,

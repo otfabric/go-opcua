@@ -844,3 +844,6 @@ func nextEvent(t *testing.T, ch <-chan []*ua.Variant, typ *ua.NodeID) []*ua.Vari
 		}
 	}
 }
+
+// key is the SetKey of the set of f.
+func (f *cmFX) key() fxcm.SetKey { return fxcm.SetKey{Folder: []string{"Plant"}, Name: "Line1"} }

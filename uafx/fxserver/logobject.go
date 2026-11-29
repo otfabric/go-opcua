@@ -508,33 +508,17 @@ func logNodes(srv *server.Server, parent *ua.NodeID, bn *ua.QualifiedName, prefi
 	// OPC 10000-3 §4.7). The Severity is that of a Warning (library
 	// interpretation).
 	l.overflow = func() {
-		ev := newEvent(server.BaseEvent{
+		srv.ReportEvent(&server.BaseEvent{
 			EventType:  ua.NewNumericNodeID(0, id.LogOverflowEventType),
 			SourceNode: l.node,
 			SourceName: "LogObject/Overflow",
 			Message: ua.NewLocalizedText(fmt.Sprintf("the log %v deletes records before its MaxStorageDuration (%v): MaxRecords is %d",
 				l.node, l.maxAge, l.max)),
 			Severity: SeverityWarning,
-		})
-		_ = srv.EmitBaseEvent(ua.NewNumericNodeID(0, id.Server), ev)
-		_ = srv.EmitBaseEvent(parent, ev)
+		}, parent)
 	}
 	srv.RegisterSerialMethod(obj.ID(), method.ID(), l.getRecords)
 	return added, nil
-}
-
-// newEvent returns ev with the EventId, Time and ReceiveTime every event has
-// (OPC 10000-5 §6.4.2).
-func newEvent(ev server.BaseEvent) *server.BaseEvent {
-	ev.EventID = make([]byte, 16)
-	_, _ = rand.Read(ev.EventID)
-	now := time.Now()
-	ev.Time = now
-	if ev.Fields == nil {
-		ev.Fields = map[string]*ua.Variant{}
-	}
-	ev.Fields["ReceiveTime"] = ua.MustVariant(now)
-	return &ev
 }
 
 // property returns a new Property nid of parent with a constant value.
