@@ -914,7 +914,8 @@ a contract by hand, `PackArguments` and `UnpackArguments` pack and unpack
 it, and `ArgumentsIn` gives its Argument structures with the namespace
 index of the server. `uafx/fxmethod` has those of the UAFX Methods (OPC
 10000-81), whose DataTypes are of a third namespace: `ArgumentsFor` takes
-the index of each. An argument of the wrong type makes the result of
+the index of each. `di/dimethod` has those of LockingServicesType, the Lock
+of an Object (OPC 10000-100 §7.5 to §7.8). An argument of the wrong type makes the result of
 a Directory Method `Bad_InvalidArgument`, with `Bad_TypeMismatch` in its
 inputArgumentResult and Good in the others (OPC 10000-4 §5.12.2.4, Tables
 61 and 62): the Call service checks the built-in type of every argument,

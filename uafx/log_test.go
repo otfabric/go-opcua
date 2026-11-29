@@ -132,14 +132,28 @@ func TestGetRecordsErrors(t *testing.T) {
 		"no structure":   {OutputArguments: []*ua.Variant{ua.MustVariant(int32(1)), ua.MustVariant([]byte{})}},
 		"other struct":   {OutputArguments: []*ua.Variant{ua.MustVariant(ua.NewExtensionObject(&ua.RolePermissionType{})), ua.MustVariant([]byte{})}},
 		"cp not a bytes": {OutputArguments: []*ua.Variant{recs, ua.MustVariant("x")}},
+		"null structure": {OutputArguments: []*ua.Variant{ua.MustVariant(ua.NewExtensionObject(nil)), ua.MustVariant([]byte{})}},
+		"null results":   {OutputArguments: []*ua.Variant{{}, ua.MustVariant([]byte{})}},
 	} {
 		_, err := getRecords(ctx, newFakeLog(res), fakeLogNode, GetRecordsRequest{})
 		assert.ErrorIs(t, err, ErrCall, name)
 	}
 
+	// A server may send no continuation point as the empty Variant (OPC
+	// 10000-6 §5.1.9).
+	out, err := getRecords(ctx, newFakeLog(&ua.CallMethodResult{OutputArguments: []*ua.Variant{recs, {}}}), fakeLogNode, GetRecordsRequest{})
+	require.NoError(t, err)
+	assert.Nil(t, out.ContinuationPoint)
+
+	// The client reports outputs it refuses with ErrCall, not with a status
+	// of the call.
+	_, err = getRecords(ctx, newFakeLog(&ua.CallMethodResult{}), fakeLogNode, GetRecordsRequest{})
+	require.ErrorIs(t, err, ErrCall)
+	require.NotErrorIs(t, err, ua.StatusBadArgumentsMissing)
+
 	f := newFakeLog()
 	f.callErr = errFake
-	_, err := getRecords(ctx, f, fakeLogNode, GetRecordsRequest{})
+	_, err = getRecords(ctx, f, fakeLogNode, GetRecordsRequest{})
 	assert.ErrorIs(t, err, errFake)
 
 	f = newFakeLog()

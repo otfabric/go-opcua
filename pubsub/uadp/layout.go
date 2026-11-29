@@ -158,10 +158,10 @@ func (d *decoder) decodePositions(nm *message.NetworkMessage, payload []byte, hd
 			continue
 		}
 		err = wrapIndex(i, err)
-		if d.opts.PositionError == nil {
+		if d.opts.MessageError == nil {
 			return err
 		}
-		d.opts.PositionError(i, err)
+		d.opts.MessageError(i, ps[i].DataSetWriterID, err)
 	}
 	return nil
 }

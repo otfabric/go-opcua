@@ -143,6 +143,12 @@ of the server (`server/alarms_methods.go`, `server/alarms_methods105.go`,
 has the EventTypes of the AlwaysGeneratesEvent references of its Method
 (OPC 10000-3 §7.16; `Method.Events`), and the server generates the audit
 event of each alarm Method from them.
+The logs and Locks of UAFX are done: LogObjectType (OPC 10000-26 §5.3,
+§5.4) in `uamethod`, for GetRecords of `uafx/fxserver` and
+`uafx.GetRecords` (ReleaseContinuationPoint is a contract only), and
+LockingServicesType (OPC 10000-100 §7.5 to §7.8) in `di/dimethod`, for the
+Locks of the ControlGroups and ConnectionConfigurationSets of
+`uafx/fxserver`.
 The Call service checks the built-in type and ValueRank of the arguments
 of every namespace against the InputArguments Property (a DataType of a
 companion specification by its supertypes), and a handler names the
@@ -155,11 +161,7 @@ the semantic constraints of a Method (value ranges, enumerations, required
 Strings), with their own status per argument, are checked by each handler
 (the GDS Directory with `gds/gdsmethod`); a server binding of the
 generated contracts would check them once for core, GDS, PubSub, UAFX and
-companion specifications. Also remaining:
-GetRecords of LogObjectType (OPC 10000-26 §5.3, `uafx/fxserver`) and the
-Methods of the DI LockingServicesType (OPC 10000-100 §7), which are written
-by hand; and
-the mandatory children and state machine transitions, which are not
+companion specifications. Also remaining: the mandatory children and state machine transitions, which are not
 generated.
 
 ## Phase 3: core symmetry
@@ -337,8 +339,8 @@ the list), see [server-guide.md](server-guide.md).
 
 PubSub inventory (v1.43.0): the Publisher and the Subscriber UDP UADP Periodic
 Fixed 2022 Profile of Part 14, which the pinned export contains, are targets
-of the inventory, with the roles publisher and subscriber. 8 of 14 mandatory
-units of the Publisher and 7 of 15 of the Subscriber are evidenced, the others
+of the inventory, with the roles publisher and subscriber. 9 of 14 mandatory
+units of the Publisher and 8 of 15 of the Subscriber are evidenced, the others
 are partial, so neither Profile is. A server does not list them: its
 ServerProfileArray and ConformanceUnits hold the units of the Server category.
 
@@ -347,10 +349,16 @@ PayloadHeader, and the ConfiguredSize, NetworkMessageNumber, DataSetOffset and
 GroupVersion of writers and readers, see "Distribution and fixed layout" of
 [pubsub.md](pubsub.md).
 
-Next slices: the partial units of the two PubSub Profiles (the padding of
-RawData fields to a fixed size; PublishingOffset, ReceiveOffset and
-ProcessingOffset; a GroupVersion that follows the configuration; the Address of
-a WriterGroup and the default port of UDP; unsolicited announcements of changes; discovery requests of a reader
+RawData and timing (v1.43.0): the padding, default values and restrictions of
+RawData, reserved bits, PublisherIds by DataType, SamplingOffset and
+PublishingOffset in aligned PublishingIntervals, the DataSetClassId of a reader
+and the HeaderLayoutUri, see "RawData" and "Timing in the PublishingInterval" of
+[pubsub.md](pubsub.md).
+
+Next slices: the partial units of the two PubSub Profiles (ReceiveOffset and
+ProcessingOffset; a GroupVersion that follows the configuration, which touches
+the reconcile of a refused change and the persisted and adopted configuration;
+the Address of a WriterGroup and the default port of UDP; unsolicited announcements of changes; discovery requests of a reader
 only once it receives messages); ledger rows against independent peers for
 the units tested Go to Go only.
 

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
+	"github.com/otfabric/go-opcua/pubsub/message"
 	"github.com/otfabric/go-opcua/pubsub/security"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/stretchr/testify/require"
@@ -24,8 +25,9 @@ func realPair(t *testing.T, adjust func(pub, sub *ua.PubSubConfigurationDataType
 	require.NoError(t, ds.Set(nodeA, int32(1)))
 	require.NoError(t, ds.Set(nodeB, "hello"))
 	require.NoError(t, ds.Set(nodeC, []float64{1.5, 2.5}))
-	pds := PublishedDataItems("pds", Var("a", nodeA, ua.TypeIDInt32), Var("b", nodeB, ua.TypeIDString),
-		PublishedField{Field: Field{Name: "c", Type: ua.TypeIDDouble, Array: true}, NodeID: nodeC})
+	pds := PublishedDataItems("pds", Var("a", nodeA, ua.TypeIDInt32),
+		PublishedField{Field: Field{Name: "b", Type: ua.TypeIDString, MaxStringLength: 8}, NodeID: nodeB},
+		PublishedField{Field: Field{Name: "c", Type: ua.TypeIDDouble, Array: true, MaxArrayLength: 3}, NodeID: nodeC})
 	w := DataSetWriter("w", 20, "pds")
 	w.KeyFrameCount = 3
 	pubCfg := NewConfiguration([]*ua.PublishedDataSetDataType{pds},
@@ -58,6 +60,7 @@ func realPair(t *testing.T, adjust func(pub, sub *ua.PubSubConfigurationDataType
 	return sub, rec
 }
 
+// checkReceived waits for a key frame and a delta frame.
 func checkReceived(t *testing.T, rec *recorder) {
 	t.Helper()
 	require.Eventually(t, func() bool {
@@ -101,7 +104,20 @@ func testRealMask(t *testing.T, mask ua.DataSetFieldContentMask) {
 		_, rec := realPair(t, func(pub, _ *ua.PubSubConfigurationDataType) {
 			pub.Connections[0].WriterGroups[0].DataSetWriters[0].DataSetFieldContentMask = mask
 		})
-		checkReceived(t, rec)
+		if mask != ua.DataSetFieldContentMaskRawData {
+			checkReceived(t, rec)
+			return
+		}
+		// RawData is for key frames only (Part 14 §7.2.4.5.11).
+		require.Eventually(t, func() bool { return len(rec.dataSets()) >= 5 }, 3*time.Second, time.Millisecond)
+		for i, d := range rec.dataSets() {
+			require.Equal(t, message.DataSetMessageKeyFrame, d.MessageType)
+			require.Equal(t, "hello", d.Field("b").Value.Value())
+			require.Equal(t, []float64{1.5, 2.5}, d.Field("c").Value.Value())
+			if i > 0 {
+				require.NotEqual(t, rec.dataSets()[i-1].SequenceNumber, d.SequenceNumber)
+			}
+		}
 	}
 }
 

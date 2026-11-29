@@ -327,15 +327,8 @@ func (c *Connections) serverMaxInactiveLockTime() time.Duration {
 }
 
 // The MaxInactiveLockTime Property of ServerCapabilities (OPC 10000-100
-// §7.4) and the Methods of LockingServicesType (§7.5 to §7.8) in the DI
-// namespace (package diid).
-const (
-	diMaxInactiveLockTime = diid.MaxInactiveLockTime
-	diInitLock            = diid.LockingServicesTypeInitLock
-	diRenewLock           = diid.LockingServicesTypeRenewLock
-	diExitLock            = diid.LockingServicesTypeExitLock
-	diBreakLock           = diid.LockingServicesTypeBreakLock
-)
+// §7.4) in the DI namespace (package diid).
+const diMaxInactiveLockTime = diid.MaxInactiveLockTime
 
 // durationOf returns the Duration (milliseconds, Part 3 §8.13) v holds.
 func durationOf(v *ua.Variant) time.Duration {
@@ -384,23 +377,17 @@ func (c *Connections) setupGroup(n *ua.NodeID) error {
 		c.ctl.locks[lock.String()] = l
 		c.showLock(l)
 		for _, m := range []struct {
-			name string
-			decl uint32
-			h    server.MethodHandler
-		}{
-			{"InitLock", diInitLock, c.lockHandler(l, c.initLock)},
-			{"RenewLock", diRenewLock, c.lockHandler(l, c.renewLock)},
-			{"ExitLock", diExitLock, c.lockHandler(l, c.exitLock)},
-			{"BreakLock", diBreakLock, c.lockHandler(l, c.breakLock)},
-		} {
-			mid := c.diChild(lock, m.name)
+			lockMethod
+			f func(ctx context.Context, l *itemLock) (int32, ua.StatusCode)
+		}{{initLock, c.initLock}, {renewLock, c.renewLock}, {exitLock, c.exitLock}, {breakLock, c.breakLock}} {
+			mid := c.diChild(lock, m.Name)
 			if mid == nil {
 				continue
 			}
-			if err := c.ensureArgumentsIn(mid, ua.NewNumericNodeID(c.ns.DI, m.decl)); err != nil {
+			if err := c.ensureArgumentsIn(mid, m.NodeID(c.ns.DI)); err != nil {
 				return err
 			}
-			c.srv.RegisterSerialMethod(lock, mid, m.h)
+			c.srv.RegisterSerialMethod(lock, mid, m.handler(c.lockHandler(l, m.f)))
 		}
 	}
 	c.write(g.isControlled, false)
@@ -786,18 +773,17 @@ func (c *Connections) tickLocks() {
 	c.showLock(changed...)
 }
 
-// lockHandler serves a Method of the Lock l with f, which returns the
-// LockStatus.
-func (c *Connections) lockHandler(l *itemLock, f func(ctx context.Context, l *itemLock) (int32, ua.StatusCode)) server.MethodHandler {
-	return func(ctx context.Context, _, _ *ua.NodeID, _ []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+// lockHandler calls f, which returns the status of a Method of the Lock l
+// (0 is OK), and shows the Lock.
+func (c *Connections) lockHandler(l *itemLock, f func(ctx context.Context, l *itemLock) (int32, ua.StatusCode)) func(ctx context.Context) (int32, ua.StatusCode) {
+	return func(ctx context.Context) (int32, ua.StatusCode) {
 		c.call.Lock()
 		defer c.call.Unlock()
 		st, sc := f(ctx, l)
-		if sc != ua.StatusOK {
-			return nil, sc
+		if sc == ua.StatusOK {
+			c.showLock(l)
 		}
-		c.showLock(l)
-		return []*ua.Variant{ua.MustVariant(st)}, ua.StatusOK
+		return st, sc
 	}
 }
 

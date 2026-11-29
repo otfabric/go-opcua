@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/di/dimethod"
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/fakeclock"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
@@ -467,6 +468,29 @@ func TestControlItemLimit(t *testing.T) {
 	c, err := fxserver.EnableConnections(srv, ns, fxserver.WithMaxControlled(opts, 6))
 	require.NoError(t, err)
 	require.NoError(t, c.Close())
+}
+
+// TestControlLockArguments: a Method of a Lock whose declaration has
+// Arguments without a value fails EnableConnections.
+func TestControlLockArguments(t *testing.T) {
+	t.Parallel()
+	srv := newServer(t, server.WithPubSub(nil))
+	ns, _, err := fxtest.PrepareControlGroups(srv)
+	require.NoError(t, err)
+	di, err := srv.Namespace(int(ns.DI))
+	require.NoError(t, err)
+	br := di.Browse(&ua.BrowseDescription{NodeID: dimethod.LockingServicesTypeInitLock.NodeID(ns.DI),
+		BrowseDirection: ua.BrowseDirectionForward, ReferenceTypeID: ua.NewNumericNodeID(0, id.HasProperty),
+		ResultMask: uint32(ua.BrowseResultMaskAll)})
+	require.Len(t, br.References, 2)
+	for _, r := range br.References {
+		n := srv.Node(r.NodeID.NodeID)
+		require.NoError(t, n.SetAttribute(ua.AttributeIDValue, &ua.DataValue{
+			EncodingMask: ua.DataValueStatusCode, Status: ua.StatusBadNoData}))
+	}
+	_, err = fxserver.EnableConnections(srv, ns, fxserver.ConnectionOptions{Logger: slog.New(slog.DiscardHandler)})
+	require.ErrorIs(t, err, fxserver.ErrConnections)
+	assert.ErrorContains(t, err, "the declaration of")
 }
 
 // configureAs runs SetConfigurationDataCmd for the existing

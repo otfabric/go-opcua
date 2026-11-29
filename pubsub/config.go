@@ -545,7 +545,7 @@ func validateConnection(path string, c *ua.PubSubConnectionDataType, pds dataSet
 		if wg != nil {
 			wpath = fmt.Sprintf("%s: writer group %q", path, wg.Name)
 		}
-		if err := validateWriterGroup(wpath, c.TransportProfileURI, broker, wg, pds); err != nil {
+		if err := validateWriterGroup(wpath, c.TransportProfileURI, broker, c.PublisherID, wg, pds); err != nil {
 			return err
 		}
 		if wgNames[wg.Name] {
@@ -592,7 +592,7 @@ func validateSecurity(path string, mode ua.MessageSecurityMode, groupID string, 
 	return configErr(path, "invalid SecurityMode %d", mode)
 }
 
-func validateWriterGroup(path, profile string, broker bool, wg *ua.WriterGroupDataType, pds dataSets) error {
+func validateWriterGroup(path, profile string, broker bool, pub *ua.Variant, wg *ua.WriterGroupDataType, pds dataSets) error {
 	if wg == nil {
 		return configErr(path, "nil writer group")
 	}
@@ -619,7 +619,13 @@ func validateWriterGroup(path, profile string, broker bool, wg *ua.WriterGroupDa
 	}
 	enc := groupEncoding(profile, wg.MessageSettings)
 	switch ms := eoValue(wg.MessageSettings).(type) {
-	case nil, *ua.UADPWriterGroupMessageDataType, *ua.JSONWriterGroupMessageDataType:
+	case nil, *ua.JSONWriterGroupMessageDataType:
+	case *ua.UADPWriterGroupMessageDataType:
+		for _, o := range append([]float64{ms.SamplingOffset}, ms.PublishingOffset...) {
+			if math.IsNaN(o) || math.IsInf(o, 0) {
+				return configErr(path, "SamplingOffset and PublishingOffset must be finite (milliseconds)")
+			}
+		}
 	default:
 		return configErr(path, "MessageSettings of type %T is not supported", ms)
 	}
@@ -657,7 +663,10 @@ func validateWriterGroup(path, profile string, broker bool, wg *ua.WriterGroupDa
 		names[w.Name] = true
 		ids[w.DataSetWriterID] = true
 	}
-	return nil
+	if actions {
+		return nil
+	}
+	return validateGroupLayout(path, enc, pub, wg, pds)
 }
 
 func validateWriter(path string, enc encoding, broker bool, w *ua.DataSetWriterDataType, pds dataSets) error {
@@ -745,6 +754,9 @@ func validateReader(path, profile string, broker bool, r *ua.DataSetReaderDataTy
 		return configErr(path, "MessageSettings of type %T is not supported", ms)
 	}
 	if err := checkTransportSettings(path, KindDataSetReader, broker, r.TransportSettings); err != nil {
+		return err
+	}
+	if err := validateReaderLayout(path, enc, r); err != nil {
 		return err
 	}
 	if err := validateFieldNames(path, r.DataSetMetaData); err != nil {

@@ -3400,6 +3400,8 @@ func CallDirectoryTypeRegisterApplication(ctx context.Context, c uamethod.Caller
 Package `uafx/fxmethod` has those of the UAFX AutomationComponent and
 ConnectionManager (OPC 10000-81), which `uafx`, `uafx/fxcm` and
 `uafx/fxserver` use ([docs/uafx.md](docs/uafx.md#method-contracts)).
+Package `di/dimethod` has those of LockingServicesType of the DI model (OPC
+10000-100 §7.5 to §7.8), with which `uafx/fxserver` serves its Locks.
 
 ---
 

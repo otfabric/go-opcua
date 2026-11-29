@@ -90,14 +90,27 @@ func TestPublishingInterval(t *testing.T) {
 
 func TestOffset(t *testing.T) {
 	t.Parallel()
-	begin := time.Now()
 	f := publisherOnly(t, func(url string) *ua.PubSubConnectionDataType {
-		wg := WriterGroup("wg", 1, time.Hour, DataSetWriter("w", 1, "pds"))
-		wg.MessageSettings.Value.(*ua.UADPWriterGroupMessageDataType).PublishingOffset = []float64{40}
+		wg := WriterGroup("wg", 1, 2*time.Second, DataSetWriter("w", 1, "pds"))
+		wg.MessageSettings.Value.(*ua.UADPWriterGroupMessageDataType).PublishingOffset = []float64{100}
 		return AttachWriterGroups(memConnection("c", url, uint16(1)), wg)
 	}, []*ua.PublishedDataSetDataType{testPDS("pds")})
-	f.waitSent(1)
-	require.GreaterOrEqual(t, bus.sentTo(f.url)[0].At.Sub(begin), 40*time.Millisecond)
+	require.Eventually(t, func() bool { return len(bus.sentTo(f.url)) >= 2 }, 20*time.Second, time.Millisecond)
+	requirePhase(t, bus.sentTo(f.url)[:2], 2*time.Second, 100*time.Millisecond)
+}
+
+// requirePhase checks that the first of the messages sent in a row was at, or
+// shortly behind, an offset in a PublishingInterval, which begins at a
+// multiple of the interval since the epoch.
+func requirePhase(t *testing.T, sent []memSent, interval time.Duration, offsets ...time.Duration) {
+	t.Helper()
+	for i, s := range sent {
+		off := offsets[i%len(offsets)]
+		phase := time.Duration(s.At.UnixNano() % int64(interval))
+		require.GreaterOrEqual(t, phase, off, "message %d", i)
+		// A loaded machine is late, but not for most of the interval.
+		require.Less(t, phase, off+interval*7/10, "message %d", i)
+	}
 }
 
 func TestKeyFrameCountAndKeepAlive(t *testing.T) {

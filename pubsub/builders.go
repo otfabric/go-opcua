@@ -235,12 +235,20 @@ type Field struct {
 	Type ua.TypeID
 	// Array makes the field a one-dimensional array.
 	Array bool
+	// MaxStringLength is the largest number of bytes of a String or
+	// ByteString and MaxArrayLength that of elements of an array. The
+	// RawData field encoding of UADP needs them (Part 14 §7.2.4.5.11).
+	MaxStringLength uint32
+	MaxArrayLength  uint32
 }
 
 func (f Field) metaData() *ua.FieldMetaData {
-	fm := &ua.FieldMetaData{Name: f.Name, ValueRank: -1, Description: &ua.LocalizedText{}}
+	fm := &ua.FieldMetaData{Name: f.Name, ValueRank: -1, Description: &ua.LocalizedText{}, MaxStringLength: f.MaxStringLength}
 	if f.Array {
 		fm.ValueRank = 1
+		if f.MaxArrayLength > 0 {
+			fm.ArrayDimensions = []uint32{f.MaxArrayLength}
+		}
 	}
 	if f.Type == 0 {
 		fm.BuiltInType = uint8(ua.TypeIDVariant)

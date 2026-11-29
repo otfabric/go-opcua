@@ -130,7 +130,7 @@ func goldenVectors() []golden {
 			"01 03 aa" +
 				"03000000 616263 0000000000" + // String padded to MaxStringLength 8
 				"02000000 01000000 02000000" + // UInt32[2]
-				"02000000 02000000 0100 0200 0300 0400" + // Int16[2][2]
+				"02000000 02000000 02000000 0100 0200 0300 0400" + // Int16[2][2], Part 6 Table 28
 				"000000000000f03f 0000000000000040", // Range body
 			rawMD},
 		{"raw data heartbeat", nm(0, keyFrame(message.FieldEncodingRawData)), "01 03", rawMD},

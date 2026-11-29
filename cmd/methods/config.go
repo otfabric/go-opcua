@@ -119,6 +119,22 @@ var families = []family{
 			"AlarmConditionType", "ShelvedStateMachineType", "AlarmMetricsType",
 		},
 	},
+	// The Methods of a LogObject (OPC 10000-26 §5.3, §5.4).
+	{
+		NodeSet: "internal/schema/Opc.Ua.NodeSet2.xml",
+		Package: "uamethod",
+		Out:     "uamethod/log_gen.go",
+		Types:   []string{"LogObjectType"},
+	},
+	// The Methods of the Lock of an Object (OPC 10000-100 §7.5 to §7.8), in
+	// the DI namespace.
+	{
+		NodeSet:   "uafx/internal/model/Opc.Ua.Di.NodeSet2.xml",
+		Namespace: "http://opcfoundation.org/UA/DI/",
+		Package:   "dimethod",
+		Out:       "di/dimethod/locking_gen.go",
+		Types:     []string{"LockingServicesType"},
+	},
 	// The Methods of the UAFX AutomationComponent (OPC 10000-81 §6.2), of
 	// its FunctionalEntities (§6.4) with their ControlGroups (§6.5) and
 	// ConfigurationData (§6.4.6), and of its Assets (§6.3); the DataTypes of

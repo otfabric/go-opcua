@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -212,8 +213,9 @@ func (s *Server) readPublished(v *ua.PublishedVariableDataType) *ua.DataValue {
 	return &cp
 }
 
-// FieldMetaData implements pubsub.FieldMetaDataResolver from the DataType
-// and ValueRank of the published variable.
+// FieldMetaData implements pubsub.FieldMetaDataResolver from the DataType,
+// ValueRank and ArrayDimensions of the published variable and its
+// MaxStringLength Property (Part 14 §6.2.3.2.4).
 func (d serverDataSource) FieldMetaData(v *ua.PublishedVariableDataType) *ua.FieldMetaData {
 	n := d.s.Node(v.PublishedVariable)
 	if n == nil || (v.AttributeID != 0 && v.AttributeID != ua.AttributeIDValue) {
@@ -247,7 +249,24 @@ func (d serverDataSource) FieldMetaData(v *ua.PublishedVariableDataType) *ua.Fie
 		// known here: leave the rank of the variable.
 		f.ValueRank = 1
 	}
+	if dv := ns.Attribute(v.PublishedVariable, ua.AttributeIDArrayDimensions); v.IndexRange == "" && dv != nil && dv.Value != nil {
+		// Dimensions of any length (0) say nothing.
+		if dims, ok := dv.Value.Value().([]uint32); ok && int(f.ValueRank) == len(dims) && !slices.Contains(dims, 0) {
+			f.ArrayDimensions = slices.Clone(dims)
+		}
+	}
 	f.BuiltInType = d.s.builtinType(f.DataType)
+	switch ua.TypeID(f.BuiltInType) {
+	case ua.TypeIDString, ua.TypeIDByteString, ua.TypeIDLocalizedText:
+		if p := n.property("MaxStringLength"); p != nil {
+			if dv := p.Value(); dv != nil && dv.Value != nil {
+				f.MaxStringLength, _ = dv.Value.Value().(uint32)
+			}
+		}
+	default:
+		// "If the dataType field is not a String, LocalizedText or
+		// ByteString the value shall be 0."
+	}
 	return f
 }
 

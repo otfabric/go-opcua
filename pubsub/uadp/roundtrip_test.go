@@ -72,6 +72,9 @@ func fullNetworkMessage(m ua.UADPNetworkMessageContentMask, pub message.Publishe
 	}
 	if !has(ua.UADPNetworkMessageContentMaskTimestamp) {
 		e.Timestamp = time.Time{}
+		// PicoSeconds go with the Timestamp (Part 14 Table 154).
+		e.UADPMask &^= ua.UADPNetworkMessageContentMaskPicoSeconds
+		e.PicoSeconds = 0
 	}
 	if !has(ua.UADPNetworkMessageContentMaskPicoSeconds) {
 		e.PicoSeconds = 0
@@ -174,6 +177,9 @@ func TestRoundTripDataSetMessages(t *testing.T) {
 				}
 				if mask&ua.UADPDataSetMessageContentMaskTimestamp == 0 {
 					want.Timestamp = time.Time{}
+					// PicoSeconds go with the Timestamp (Part 14 Table 162).
+					want.UADPMask &^= ua.UADPDataSetMessageContentMaskPicoSeconds
+					want.PicoSeconds = 0
 				}
 				if mask&ua.UADPDataSetMessageContentMaskPicoSeconds == 0 {
 					want.PicoSeconds = 0

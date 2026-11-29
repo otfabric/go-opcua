@@ -24,7 +24,7 @@ func TestPubSubUnpackArguments(t *testing.T) {
 	}
 	unpack := func(args []*ua.Variant) (*uamethod.DataSetFolderTypeAddPublishedDataItemsInput, ua.StatusCode) {
 		ar.results = nil
-		return unpackArguments[uamethod.DataSetFolderTypeAddPublishedDataItemsInput](ctx, args)
+		return unpackArguments[uamethod.DataSetFolderTypeAddPublishedDataItemsInput](ctx, uamethod.DataSetFolderTypeAddPublishedDataItems, args)
 	}
 	in, st := unpack(valid.Pack())
 	require.Equal(t, ua.StatusOK, st)
@@ -55,6 +55,36 @@ func TestPubSubUnpackArguments(t *testing.T) {
 	_, st = unpack([]*ua.Variant{ua.MustVariant("p"), wrong, ua.MustVariant([]uint16{}), ua.MustVariant([]*ua.ExtensionObject{nil})})
 	require.Equal(t, ua.StatusBadInvalidArgument, st)
 	require.Equal(t, []ua.StatusCode{ua.StatusOK, bad, ua.StatusOK, bad}, ar.results)
+}
+
+// TestUnpackNullArguments: a null Variant, or none, is refused where the
+// DataType has no null value (OPC 10000-6 §5.1.2, Table 1) and for a
+// Structure, and is the null value elsewhere; every refused argument has its
+// result.
+func TestUnpackNullArguments(t *testing.T) {
+	ar := &argumentResults{}
+	ctx := context.WithValue(context.Background(), argumentResultsKey{}, ar)
+	bad := ua.StatusBadTypeMismatch
+	for _, null := range []*ua.Variant{nil, {}} {
+		ar.n, ar.results = 1, nil
+		_, st := unpackArguments[uamethod.PublishSubscribeTypeAddConnectionInput](ctx, uamethod.PublishSubscribeTypeAddConnection, []*ua.Variant{null})
+		require.Equal(t, ua.StatusBadInvalidArgument, st)
+		require.Equal(t, []ua.StatusCode{bad}, ar.results, "a Structure")
+
+		ar.n, ar.results = 2, nil
+		_, st = unpackArguments[uamethod.ConditionTypeConditionRefresh2Input](ctx, uamethod.ConditionTypeConditionRefresh2, []*ua.Variant{null, null})
+		require.Equal(t, ua.StatusBadInvalidArgument, st)
+		require.Equal(t, []ua.StatusCode{bad, bad}, ar.results, "two numbers")
+
+		ar.results = nil
+		_, st = unpackArguments[uamethod.DialogConditionTypeRespond2Input](ctx, uamethod.DialogConditionTypeRespond2, []*ua.Variant{null, null})
+		require.Equal(t, ua.StatusBadInvalidArgument, st)
+		require.Equal(t, []ua.StatusCode{bad, ua.StatusOK}, ar.results, "a number and a LocalizedText")
+
+		in, st := unpackArguments[uamethod.PublishSubscribeTypeRemoveConnectionInput](ctx, uamethod.PublishSubscribeTypeRemoveConnection, []*ua.Variant{null})
+		require.Equal(t, ua.StatusOK, st)
+		require.True(t, ua.NewTwoByteNodeID(0).Equal(in.ConnectionID), "the null NodeId")
+	}
 }
 
 // TestPubSubHandlersUnpack: the Remove Methods, called without the Call

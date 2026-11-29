@@ -544,7 +544,7 @@ func (p *PubSub) receiveActionMetaData(c *connection, gen uint64, enc encoding, 
 			return false
 		}
 		// The JSON mapping has no message security.
-		p.deliverActionMetaData(c, gen, waiters, &ActionMetaData{Responder: jm.PublisherID, DataSetWriterID: jm.DataSetWriterID,
+		p.deliverActionMetaData(c, gen, enc, waiters, &ActionMetaData{Responder: jm.PublisherID, DataSetWriterID: jm.DataSetWriterID,
 			ActionTargets: jm.ActionTargets, Request: jm.Request, Response: jm.Response, ActionMethods: jm.ActionMethods}, ua.MessageSecurityModeNone, "")
 		return true
 	}
@@ -552,7 +552,7 @@ func (p *PubSub) receiveActionMetaData(c *connection, gen uint64, enc encoding, 
 	opts := &decodeOptions{}
 	opts.Accept = func(h *message.NetworkMessage) bool {
 		for _, w := range waiters {
-			if samePublisher(h.PublisherID, w.pub) {
+			if samePublisher(h.PublisherID, w.pub, enc) {
 				return true
 			}
 		}
@@ -564,7 +564,7 @@ func (p *PubSub) receiveActionMetaData(c *connection, gen uint64, enc encoding, 
 		mode := ua.MessageSecurityModeInvalid
 		var ks security.KeySource
 		for _, w := range waiters {
-			if !samePublisher(h.PublisherID, w.pub) {
+			if !samePublisher(h.PublisherID, w.pub, enc) {
 				continue
 			}
 			if mode == ua.MessageSecurityModeInvalid || w.mode < mode {
@@ -614,21 +614,21 @@ func (p *PubSub) receiveActionMetaData(c *connection, gen uint64, enc encoding, 
 	if d == nil || d.Type != message.DiscoveryActionMetaData {
 		return false
 	}
-	p.deliverActionMetaData(c, gen, waiters, &ActionMetaData{Responder: nm.PublisherID, DataSetWriterID: d.DataSetWriterID,
+	p.deliverActionMetaData(c, gen, enc, waiters, &ActionMetaData{Responder: nm.PublisherID, DataSetWriterID: d.DataSetWriterID,
 		ActionTargets: d.ActionTargets, Request: d.RequestMetaData, Response: d.MetaData, ActionMethods: d.ActionMethods}, securityOf(nm), keyGroup)
 	return !chunk
 }
 
 // deliverActionMetaData hands an ActionMetaData to the waiters of its
 // writer whose security it satisfies.
-func (p *PubSub) deliverActionMetaData(c *connection, gen uint64, waiters []*actionWaiter, m *ActionMetaData, got ua.MessageSecurityMode, keyGroup string) {
+func (p *PubSub) deliverActionMetaData(c *connection, gen uint64, enc encoding, waiters []*actionWaiter, m *ActionMetaData, got ua.MessageSecurityMode, keyGroup string) {
 	// The sends do not block. They are made under the lock so that a
 	// waiter that reads the counters once it has the ActionMetaData sees
 	// this one counted.
 	p.lock()
 	defer p.unlock()
 	for _, w := range waiters {
-		if w.dswid != m.DataSetWriterID || !samePublisher(m.Responder, w.pub) || !securedFor(w.mode, w.groupID, got, keyGroup) {
+		if w.dswid != m.DataSetWriterID || !samePublisher(m.Responder, w.pub, enc) || !securedFor(w.mode, w.groupID, got, keyGroup) {
 			continue
 		}
 		select {

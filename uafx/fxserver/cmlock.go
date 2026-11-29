@@ -9,6 +9,7 @@ import (
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uafx/fxcm"
 	"github.com/otfabric/go-opcua/uafx/fxcmid"
 )
 
@@ -77,39 +78,40 @@ func (c *ConnectionManager) buildLock(p *projector, obj *server.Node, sid string
 		}
 	}
 	for _, m := range []struct {
-		name string
-		at   **ua.NodeID
-		h    func(ctx context.Context, s *cmSet) (int32, ua.StatusCode)
+		lockMethod
+		at **ua.NodeID
+		f  func(ctx context.Context, s *cmSet) (int32, ua.StatusCode)
 	}{
-		{"InitLock", &s.lock.initLock, func(context.Context, *cmSet) (int32, ua.StatusCode) { return lockBusy, ua.StatusGood }},
-		{"RenewLock", &s.lock.renew, c.renewLock},
-		{"ExitLock", &s.lock.exitLock, c.exitLock},
-		{"BreakLock", &s.lock.breakIt, c.breakLock},
+		{initLock, &s.lock.initLock, func(context.Context, *cmSet) (int32, ua.StatusCode) { return lockBusy, ua.StatusGood }},
+		{renewLock, &s.lock.renew, c.renewLock},
+		{exitLock, &s.lock.exitLock, c.exitLock},
+		{breakLock, &s.lock.breakIt, c.breakLock},
 	} {
-		n, err := c.methodOf(p.b, lk, sid+".Lock."+m.name, qn(di, m.name), c.lockDeclaration(m.name))
+		n, err := c.methodOf(p.b, lk, sid+".Lock."+m.Name, qn(di, m.Name), m.NodeID(di))
 		if err != nil {
 			return err
 		}
 		*m.at = n.ID()
-		h, key := m.h, s.key
-		c.srv.RegisterSerialMethod(lk.ID(), n.ID(), func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-			if c.isClosed() {
-				return nil, ua.StatusBadShutdown
-			}
-			c.mu.Lock()
-			s := c.sets[key.String()]
-			c.mu.Unlock()
-			if s == nil {
-				return nil, ua.StatusBadNodeIDUnknown
-			}
-			st, sc := h(ctx, s)
-			if sc != ua.StatusGood {
-				return nil, sc
-			}
-			return []*ua.Variant{ua.MustVariant(st)}, ua.StatusGood
-		})
+		c.srv.RegisterSerialMethod(lk.ID(), n.ID(), m.handler(c.setHandler(s.key, m.f)))
 	}
 	return nil
+}
+
+// setHandler calls f, which returns the status of a Method of the Lock of
+// the set key, unless the set is gone.
+func (c *ConnectionManager) setHandler(key fxcm.SetKey, f func(ctx context.Context, s *cmSet) (int32, ua.StatusCode)) func(ctx context.Context) (int32, ua.StatusCode) {
+	return func(ctx context.Context) (int32, ua.StatusCode) {
+		if c.isClosed() {
+			return 0, ua.StatusBadShutdown
+		}
+		c.mu.Lock()
+		s := c.sets[key.String()]
+		c.mu.Unlock()
+		if s == nil {
+			return 0, ua.StatusBadNodeIDUnknown
+		}
+		return f(ctx, s)
+	}
 }
 
 var errNoDI = errorf("the server has no DI namespace for the Lock of the sets")
@@ -137,9 +139,6 @@ func (c *ConnectionManager) methodOf(b *nodeBuilder, parent *server.Node, sid st
 		return nil, err
 	}
 	parent.AddRef(n, server.RefTypeIDHasComponent, true)
-	if decl == nil {
-		return n, nil
-	}
 	for _, r := range c.browse(decl, dt0(id.HasProperty)) {
 		if r.BrowseName == nil || r.BrowseName.Name != "InputArguments" && r.BrowseName.Name != "OutputArguments" {
 			continue
@@ -157,16 +156,6 @@ func (c *ConnectionManager) methodOf(b *nodeBuilder, parent *server.Node, sid st
 		n.AddReference(pn, dt0(id.HasProperty), true)
 	}
 	return n, nil
-}
-
-// lockDeclaration is the Method name of LockingServicesType.
-func (c *ConnectionManager) lockDeclaration(name string) *ua.NodeID {
-	for _, r := range c.browse(ua.NewNumericNodeID(c.ns.DI, diLockingServicesType), dt0(id.HasComponent)) {
-		if r.BrowseName != nil && r.BrowseName.Name == name {
-			return r.NodeID.NodeID
-		}
-	}
-	return nil
 }
 
 func (c *ConnectionManager) browse(n, refType *ua.NodeID) []*ua.ReferenceDescription {
@@ -195,7 +184,7 @@ func callerOwnsSet(ctx context.Context, s *cmSet) bool {
 	return ok && s.edit != nil && ownerOf(mc.SessionID) == s.owner
 }
 
-// renewLock is RenewLock (OPC 10000-100 §7.6): the owner renews.
+// renewLock is RenewLock (OPC 10000-100 §7.7): the owner renews.
 func (c *ConnectionManager) renewLock(ctx context.Context, s *cmSet) (int32, ua.StatusCode) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -207,7 +196,7 @@ func (c *ConnectionManager) renewLock(ctx context.Context, s *cmSet) (int32, ua.
 	return lockOK, ua.StatusGood
 }
 
-// exitLock is ExitLock (OPC 10000-100 §7.7): the owner leaves the edit,
+// exitLock is ExitLock (OPC 10000-100 §7.6): the owner leaves the edit,
 // DiscardUpdates (§6.7.4).
 func (c *ConnectionManager) exitLock(ctx context.Context, s *cmSet) (int32, ua.StatusCode) {
 	c.mu.Lock()

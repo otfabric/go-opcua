@@ -4,112 +4,81 @@ package uadp
 
 import (
 	"fmt"
-	"math"
 	"reflect"
 	"sync"
 	"time"
 
+	"github.com/otfabric/go-opcua/pubsub/message"
 	"github.com/otfabric/go-opcua/ua"
 )
 
-// The RawData field encoding (Part 14 §7.2.4.5.4 in 1.05) writes the field
-// values without type information, typed by the FieldMetaData of the
-// DataSetMetaData. The rules are those of open62541
-// (ua_pubsub_networkmessage_binary.c, UA_DataSetMessage_keyFrame_raw_*,
-// decodeRawField):
+// The RawData field encoding (Part 14 §7.2.4.5.11) writes the fields of a
+// DataSet like the fields of a Structure (Part 6 §5.2.6), typed by the
+// DataSetMetaData (rawtypes.go), each padded with zero bytes to its largest
+// size:
 //
 //   - a scalar is its value in the binary encoding of its DataType;
-//   - an array is the length of every dimension (UInt32) followed by the
-//     elements, without the Int32 array length of a Variant;
-//   - a String or ByteString with a MaxStringLength is padded with zero
-//     bytes after its value up to MaxStringLength bytes;
-//   - a Structure (BuiltInType ExtensionObject) is the body of the
-//     structure, without the ExtensionObject header.
+//   - an array is the Int32 number of its elements and the elements; a matrix
+//     is the Int32 number of its dimensions, the dimensions and the elements
+//     (Part 6 §5.2.5). Behind them is the room of the elements up to the
+//     ArrayDimensions;
+//   - behind a String or ByteString is the room up to its MaxStringLength;
+//   - a Structure is its body, without the ExtensionObject around it. The
+//     fields that are not present of one with optional fields, and what the
+//     selected field of a Union is shorter than the longest one, are zero
+//     bytes;
+//   - the two ByteStrings of an OptionSet Structure have the length its
+//     highest bit needs.
+//
+// What has no bound in the DataSetMetaData has no padding; CheckRawData says
+// so.
 
 // maxRawDimensions bounds the dimensions of a RawData array, as the ua
 // decoder bounds those of a Variant.
 const maxRawDimensions = 32
 
-// rawField is the wire type of a RawData field.
-type rawField struct {
-	id      ua.TypeID
-	dims    int      // 0 for a scalar
-	maxDims []uint32 // upper bounds of the dimensions, 0 = unbounded; nil or len dims
-	maxLen  uint32   // MaxStringLength of String and ByteString
-	// structType is the Go type of a Structure field (an ExtensionObject
-	// body), nil if unknown.
-	structType reflect.Type
-}
+// maxRawSize bounds the padding of a message that is encoded, and the sizes
+// rawTypes computes.
+const maxRawSize = 64 << 20
 
-func rawFieldOf(md *ua.DataSetMetaDataType, i int) (*rawField, error) {
-	if md == nil {
-		return &rawField{}, nil // typed by the value (encode only)
-	}
-	if i < 0 || i >= len(md.Fields) || md.Fields[i] == nil {
-		return nil, malformed("RawData field %d is not in the DataSetMetaData", i)
-	}
-	f := md.Fields[i]
-	rf := &rawField{id: ua.TypeID(f.BuiltInType), maxLen: f.MaxStringLength}
-	if rf.id == ua.TypeIDNull && f.DataType != nil && f.DataType.Namespace() == 0 && f.DataType.IntID() <= uint32(ua.TypeIDDiagnosticInfo) {
-		rf.id = ua.TypeID(f.DataType.IntID())
-	}
-	if rf.id == ua.TypeIDNull || rf.id > ua.TypeIDDiagnosticInfo {
-		return nil, unsupported("RawData field %q of built-in type %d", f.Name, f.BuiltInType)
-	}
-	switch {
-	case len(f.ArrayDimensions) > 0:
-		if f.ValueRank > 0 && int(f.ValueRank) != len(f.ArrayDimensions) {
-			return nil, malformed("RawData field %q: ValueRank %d with %d ArrayDimensions", f.Name, f.ValueRank, len(f.ArrayDimensions))
-		}
-		rf.dims = len(f.ArrayDimensions)
-		rf.maxDims = f.ArrayDimensions
-	case f.ValueRank == -1:
-	case f.ValueRank > 0:
-		rf.dims = int(f.ValueRank)
-	default:
-		// Any, ScalarOrOneDimension, OneOrMoreDimensions: the reader
-		// cannot know the shape.
-		return nil, unsupported("RawData field %q with ValueRank %d", f.Name, f.ValueRank)
-	}
-	if rf.dims > maxRawDimensions {
-		return nil, malformed("RawData field %q with %d dimensions", f.Name, rf.dims)
-	}
-	if rf.id == ua.TypeIDExtensionObject {
-		rf.structType = structTypeOf(md, f.DataType)
-	}
-	return rf, nil
-}
-
-// writeRawField writes the RawData encoding of field i. md may be nil.
-func writeRawField(b *ua.Buffer, md *ua.DataSetMetaDataType, i int, v *ua.Variant) error {
-	rf, err := rawFieldOf(md, i)
+// writeRawField writes the RawData encoding of field i. rt.md may be nil.
+func (rt *rawTypes) writeRawField(b *ua.Buffer, i int, f *message.Field) error {
+	rf, err := rt.field(i)
 	if err != nil {
 		return err
 	}
-	if err := rf.write(b, v); err != nil {
+	if f != nil && f.Value != nil && isBad(f.Value.Status) {
+		// "Default value for the DataType" (§6.2.4.2 Table 34).
+		err = rf.writeDefault(b)
+	} else {
+		err = rf.write(b, fieldVariant(f))
+	}
+	if err != nil {
 		return wrapField(i, err)
 	}
 	return nil
 }
 
+func isBad(s ua.StatusCode) bool { return uint32(s)&0x80000000 != 0 }
+
 func (rf *rawField) write(b *ua.Buffer, v *ua.Variant) error {
 	if v == nil || v.Type() == ua.TypeIDNull {
 		return malformed("RawData cannot encode a null value")
 	}
-	if rf.id == ua.TypeIDNull {
+	if rf.typ == nil {
 		// No metadata: the value says what it is.
-		rf.id = v.Type()
+		rf = &rawField{typ: &rawType{id: v.Type(), size: -1}, size: -1}
 		if v.IsArray() {
 			rf.dims = max(len(v.ArrayDimensions()), 1)
 		}
 	}
-	if rf.id == ua.TypeIDVariant && rf.dims == 0 {
+	if rf.typ.id == ua.TypeIDVariant && rf.dims == 0 {
 		// A field of DataType BaseDataType is a Variant.
 		b.WriteStruct(v)
 		return nil
 	}
-	if v.Type() != rf.id {
-		return malformed("RawData field of type %d with a value of type %d", rf.id, v.Type())
+	if v.Type() != rf.typ.id {
+		return malformed("RawData field of type %d with a value of type %d", rf.typ.id, v.Type())
 	}
 	if rf.dims == 0 {
 		if v.IsArray() {
@@ -127,14 +96,17 @@ func (rf *rawField) write(b *ua.Buffer, v *ua.Variant) error {
 	if len(dims) != rf.dims {
 		return malformed("RawData field with %d dimensions, the value has %d", rf.dims, len(dims))
 	}
+	if rf.dims > 1 {
+		b.WriteInt32(int32(rf.dims))
+	}
 	for i, d := range dims {
 		if d < 0 {
 			return malformed("RawData cannot encode a null array")
 		}
-		if rf.maxDims != nil && rf.maxDims[i] != 0 && uint32(d) > rf.maxDims[i] {
-			return malformed("dimension %d of %d elements, at most %d", i, d, rf.maxDims[i])
+		if err := rf.checkDimension(i, uint32(d)); err != nil {
+			return err
 		}
-		b.WriteUint32(uint32(d))
+		b.WriteInt32(d)
 	}
 	leaves, err := flatten(reflect.ValueOf(v.Value()), len(dims), nil)
 	if err != nil {
@@ -147,6 +119,34 @@ func (rf *rawField) write(b *ua.Buffer, v *ua.Variant) error {
 		if err := rf.writeLeaf(b, x); err != nil {
 			return err
 		}
+	}
+	return writePadding(b, rf.room(int64(len(leaves))))
+}
+
+// checkDimension checks the length of dimension i against the ArrayDimensions.
+func (rf *rawField) checkDimension(i int, d uint32) error {
+	if rf.maxDims != nil && rf.maxDims[i] != 0 && d > rf.maxDims[i] {
+		return malformed("dimension %d of %d elements, at most %d", i, d, rf.maxDims[i])
+	}
+	return nil
+}
+
+// room returns the bytes of padding behind an array of n elements, 0 without
+// a bound.
+func (rf *rawField) room(n int64) int64 {
+	if rf.size < 0 {
+		return 0
+	}
+	return max(rf.size-rf.prefix()-n*rf.elemSize(), 0)
+}
+
+// writePadding writes n zero bytes.
+func writePadding(b *ua.Buffer, n int64) error {
+	if int64(b.Len())+n > maxRawSize {
+		return malformed("RawData padding of %d bytes", n)
+	}
+	if n > 0 {
+		b.Write(make([]byte, n))
 	}
 	return nil
 }
@@ -168,7 +168,8 @@ func flatten(v reflect.Value, depth int, out []any) ([]any, error) {
 	return out, nil
 }
 
-// writeLeaf writes one value; its type matches rf.id (checked on the Variant).
+// writeLeaf writes one value; its type matches rf.typ.id (checked on the
+// Variant).
 func (rf *rawField) writeLeaf(b *ua.Buffer, x any) error {
 	switch v := x.(type) {
 	case bool:
@@ -199,21 +200,14 @@ func (rf *rawField) writeLeaf(b *ua.Buffer, x any) error {
 		b.WriteTime(v)
 	case string:
 		b.WriteString(v)
-		return rf.pad(b, len(v))
+		return rf.padString(b, len(v))
 	case ua.XMLElement:
 		b.WriteString(string(v))
 	case []byte:
 		b.WriteByteString(v)
-		return rf.pad(b, len(v))
+		return rf.padString(b, len(v))
 	case *ua.ExtensionObject:
-		if v == nil || v.Value == nil {
-			return malformed("RawData structure without a value")
-		}
-		if body, ok := v.Value.([]byte); ok {
-			b.Write(body) // an opaque body of an unknown type
-		} else {
-			b.WriteStruct(v.Value)
-		}
+		return rf.writeStructure(b, v)
 	case *ua.GUID, *ua.NodeID, *ua.ExpandedNodeID, *ua.QualifiedName, *ua.LocalizedText,
 		*ua.DataValue, *ua.Variant, *ua.DiagnosticInfo:
 		b.WriteStruct(v)
@@ -223,22 +217,113 @@ func (rf *rawField) writeLeaf(b *ua.Buffer, x any) error {
 	return nil
 }
 
-// pad writes the zero padding of a String or ByteString up to
-// MaxStringLength.
-func (rf *rawField) pad(b *ua.Buffer, n int) error {
+// padString writes the zero padding of a String or ByteString of n bytes up
+// to MaxStringLength.
+func (rf *rawField) padString(b *ua.Buffer, n int) error {
 	if rf.maxLen == 0 {
 		return nil
 	}
 	if n > int(rf.maxLen) {
 		return malformed("RawData string of %d bytes, MaxStringLength is %d", n, rf.maxLen)
 	}
-	b.Write(make([]byte, int(rf.maxLen)-n))
+	return writePadding(b, int64(rf.maxLen)-int64(n))
+}
+
+// writeStructure writes the body of a Structure with its padding.
+func (rf *rawField) writeStructure(b *ua.Buffer, eo *ua.ExtensionObject) error {
+	body, ok := ua.UndecodedBody(eo)
+	if !ok {
+		if eo == nil || eo.Value == nil {
+			return malformed("RawData structure without a value")
+		}
+		if body, ok = eo.Value.([]byte); !ok {
+			eb := ua.NewBuffer(nil)
+			eb.WriteStruct(eo.Value)
+			if eb.Error() != nil {
+				return malformed("RawData structure: %v", eb.Error())
+			}
+			body = eb.Bytes()
+		}
+	}
+	if !rf.typ.described() {
+		if rf.typ.size >= 0 && int64(len(body)) != rf.typ.size {
+			return malformed("RawData structure of %d bytes, its DataType has %d", len(body), rf.typ.size)
+		}
+		b.Write(body)
+		return nil
+	}
+	in := ua.NewBuffer(body)
+	c := rawCopy{in: in, out: b, pad: true}
+	if err := c.element(rf); err != nil {
+		return err
+	}
+	if in.Len() != 0 {
+		return malformed("%d bytes behind the RawData structure", in.Len())
+	}
 	return nil
 }
 
+// writeDefault writes the default value of a field: zero, empty and, in all
+// elements of a matrix, which has no empty one (Part 6 §5.2.2.16).
+func (rf *rawField) writeDefault(b *ua.Buffer) error {
+	if rf.size < 0 {
+		return unsupported("RawData default value of a field without a fixed size")
+	}
+	if int64(b.Len())+rf.size > maxRawSize {
+		return malformed("RawData field of %d bytes", rf.size)
+	}
+	rf.appendDefault(b)
+	return nil
+}
+
+func (rf *rawField) appendDefault(b *ua.Buffer) {
+	if rf.dims == 1 {
+		b.Write(make([]byte, rf.size))
+		return
+	}
+	if rf.dims == 0 {
+		rf.appendDefaultElement(b)
+		return
+	}
+	b.WriteInt32(int32(rf.dims))
+	n := 1
+	for _, d := range rf.maxDims {
+		b.WriteInt32(int32(d))
+		n *= int(d)
+	}
+	elem := ua.NewBuffer(nil)
+	rf.appendDefaultElement(elem)
+	for range n {
+		b.Write(elem.Bytes())
+	}
+}
+
+func (rf *rawField) appendDefaultElement(b *ua.Buffer) {
+	t := rf.typ
+	if rf.exact {
+		b.WriteUint32(rf.maxLen)
+		b.Write(make([]byte, rf.maxLen))
+		return
+	}
+	if !t.described() || t.def == ua.StructureTypeUnion {
+		b.Write(make([]byte, rf.elemSize()))
+		return
+	}
+	if t.def == ua.StructureTypeStructureWithOptionalFields {
+		b.WriteUint32(0)
+	}
+	for _, f := range t.fields {
+		if f.optional {
+			b.Write(make([]byte, f.size))
+		} else {
+			f.appendDefault(b)
+		}
+	}
+}
+
 // readRawField reads field i of the DataSetMetaData.
-func readRawField(b *ua.Buffer, md *ua.DataSetMetaDataType, i int) (*ua.Variant, error) {
-	rf, err := rawFieldOf(md, i)
+func (rt *rawTypes) readRawField(b *ua.Buffer, i int) (*ua.Variant, error) {
+	rf, err := rt.field(i)
 	if err != nil {
 		return nil, err
 	}
@@ -253,7 +338,7 @@ func readRawField(b *ua.Buffer, md *ua.DataSetMetaDataType, i int) (*ua.Variant,
 // as a Variant and decodes that, so that RawData fields decode to exactly the
 // values the Variant encoding produces.
 func (rf *rawField) read(b *ua.Buffer) (*ua.Variant, error) {
-	if rf.id == ua.TypeIDVariant && rf.dims == 0 {
+	if rf.typ.id == ua.TypeIDVariant && rf.dims == 0 {
 		v := new(ua.Variant)
 		b.ReadStruct(v)
 		if b.Error() != nil {
@@ -263,51 +348,43 @@ func (rf *rawField) read(b *ua.Buffer) (*ua.Variant, error) {
 	}
 
 	vb := ua.NewBuffer(make([]byte, 0, 16))
-	count := 1
-	var dims []int32
+	c := rawCopy{in: b, out: vb}
 	if rf.dims == 0 {
-		vb.WriteUint8(uint8(rf.id))
-	} else {
-		dims = make([]int32, rf.dims)
-		total := uint64(1)
-		for i := range dims {
-			d := b.ReadUint32()
-			if b.Error() != nil {
-				return nil, malformed("truncated array dimensions")
-			}
-			if rf.maxDims != nil && rf.maxDims[i] != 0 && d > rf.maxDims[i] {
-				return nil, malformed("dimension %d of %d elements, at most %d", i, d, rf.maxDims[i])
-			}
-			// The ArrayDimensions of a Variant are Int32 and at least 1
-			// (ua.Variant.Decode rejects others); a zero dimension would
-			// also keep total at 0 and let any later dimension through.
-			// A one-dimensional array of 0 elements is the empty array.
-			if d > math.MaxInt32 || (d == 0 && rf.dims > 1) {
-				return nil, malformed("dimension %d of %d elements", i, d)
-			}
-			// Every element takes at least one byte.
-			if total *= uint64(d); total > uint64(min(b.Len(), ua.MaxVariantArrayLength)) {
-				return nil, malformed("array of more than %d elements", min(b.Len(), ua.MaxVariantArrayLength))
-			}
-			dims[i] = int32(d)
+		vb.WriteUint8(uint8(rf.typ.id))
+		if err := rf.readLeaf(&c); err != nil {
+			return nil, err
 		}
-		count = int(total)
-		mask := uint8(rf.id) | ua.VariantArrayValues
+	} else {
+		dims, count, err := c.dimensions(rf)
+		if err != nil {
+			return nil, err
+		}
+		mask := uint8(rf.typ.id) | ua.VariantArrayValues
 		if rf.dims > 1 {
 			mask |= ua.VariantArrayDimensions
+			for i, d := range dims {
+				// The ArrayDimensions of a Variant are at least 1
+				// (ua.Variant.Decode rejects others).
+				if d <= 0 {
+					return nil, malformed("dimension %d of %d elements", i, d)
+				}
+			}
 		}
 		vb.WriteUint8(mask)
 		vb.WriteInt32(int32(count))
-	}
-	for range count {
-		if err := rf.readLeaf(b, vb); err != nil {
+		for range count {
+			if err := rf.readLeaf(&c); err != nil {
+				return nil, err
+			}
+		}
+		if err := c.skip(rf.room(count)); err != nil {
 			return nil, err
 		}
-	}
-	if rf.dims > 1 {
-		vb.WriteInt32(int32(len(dims)))
-		for _, d := range dims {
-			vb.WriteInt32(d)
+		if rf.dims > 1 {
+			vb.WriteInt32(int32(len(dims)))
+			for _, d := range dims {
+				vb.WriteInt32(d)
+			}
 		}
 	}
 	if vb.Error() != nil {
@@ -320,74 +397,212 @@ func (rf *rawField) read(b *ua.Buffer) (*ua.Variant, error) {
 	return v, nil
 }
 
-// readLeaf reads one element and appends its Variant encoding to vb.
-func (rf *rawField) readLeaf(b *ua.Buffer, vb *ua.Buffer) error {
-	if rf.id == ua.TypeIDExtensionObject {
-		if rf.structType == nil {
-			return unsupported("RawData structure of unknown DataType")
+// readLeaf reads one element and appends its Variant encoding to c.out.
+func (rf *rawField) readLeaf(c *rawCopy) error {
+	if rf.typ.id != ua.TypeIDExtensionObject {
+		return c.element(rf)
+	}
+	body := ua.NewBuffer(nil)
+	if err := (&rawCopy{in: c.in, out: body}).element(rf); err != nil {
+		return err
+	}
+	enc := rf.typ.encodingID()
+	if enc == nil {
+		return unsupported("RawData structure without a DefaultEncodingId")
+	}
+	c.out.WriteStruct(&ua.ExtensionObject{EncodingMask: ua.ExtensionObjectBinary, TypeID: enc, Value: body.Bytes()})
+	return nil
+}
+
+// rawCopy copies values between the binary encoding of Part 6 and that of
+// RawData: pad adds the padding to out, else the padding of in is dropped.
+type rawCopy struct {
+	in, out *ua.Buffer
+	pad     bool
+}
+
+// skip adds or drops n bytes of padding.
+func (c *rawCopy) skip(n int64) error {
+	if c.pad {
+		return writePadding(c.out, n)
+	}
+	if n > int64(c.in.Len()) {
+		return malformed("RawData padding of %d bytes, %d left", n, c.in.Len())
+	}
+	c.in.ReadN(int(max(n, 0)))
+	return nil
+}
+
+// dimensions reads the dimensions of an array or a matrix and returns them
+// with the number of elements, which the bytes left bound: every element takes
+// at least one. A null array has none.
+func (c *rawCopy) dimensions(rf *rawField) ([]int32, int64, error) {
+	if rf.dims > 1 {
+		if n := c.in.ReadInt32(); c.in.Error() == nil && int(n) != rf.dims {
+			return nil, 0, malformed("RawData matrix of %d dimensions, %d in the DataSetMetaData", n, rf.dims)
 		}
-		v := reflect.New(rf.structType).Interface()
-		n, err := ua.Decode(b.Bytes(), v)
-		if err != nil || b.Error() != nil {
+	}
+	limit := int64(min(c.in.Len(), ua.MaxVariantArrayLength))
+	dims := make([]int32, rf.dims)
+	count := int64(1)
+	for i := range dims {
+		d := c.in.ReadInt32()
+		if c.in.Error() != nil {
+			return nil, 0, malformed("truncated array dimensions")
+		}
+		if d > 0 {
+			if err := rf.checkDimension(i, uint32(d)); err != nil {
+				return nil, 0, err
+			}
+		}
+		dims[i] = d
+		// "If any of the dimensions are <= 0 no values are encoded"
+		// (Part 6 §5.2.5 Table 28).
+		if count *= int64(max(d, 0)); count > limit {
+			return nil, 0, malformed("array of more than %d elements", limit)
+		}
+	}
+	return dims, count, nil
+}
+
+// value copies a field of a Structure, an array with its length.
+func (c *rawCopy) value(rf *rawField) error {
+	if rf.dims == 0 {
+		return c.element(rf)
+	}
+	dims, count, err := c.dimensions(rf)
+	if err != nil {
+		return err
+	}
+	if rf.dims > 1 {
+		c.out.WriteInt32(int32(rf.dims))
+	}
+	for _, d := range dims {
+		c.out.WriteInt32(d)
+	}
+	for range count {
+		if err := c.element(rf); err != nil {
+			return err
+		}
+	}
+	return c.skip(rf.room(count))
+}
+
+// element copies a scalar or an element of an array.
+func (c *rawCopy) element(rf *rawField) error {
+	switch t := rf.typ; {
+	case t.described():
+		return c.structure(t)
+	case t.id == ua.TypeIDExtensionObject && t.goType == nil:
+		return unsupported("RawData structure of unknown DataType")
+	case t.id == ua.TypeIDExtensionObject:
+		n, err := ua.Decode(c.in.Bytes(), reflect.New(t.goType).Interface())
+		if err != nil {
 			return malformed("RawData structure: %v", err)
 		}
-		b.ReadN(n)
-		vb.WriteStruct(ua.NewExtensionObject(v))
+		c.out.Write(c.in.ReadN(n))
 		return nil
 	}
-
-	rest := b.Bytes()
-	start := b.Pos()
-	var strLen int
-	switch rf.id {
-	case ua.TypeIDBoolean, ua.TypeIDSByte, ua.TypeIDByte:
-		b.ReadN(1)
-	case ua.TypeIDInt16, ua.TypeIDUint16:
-		b.ReadN(2)
-	case ua.TypeIDInt32, ua.TypeIDUint32, ua.TypeIDFloat, ua.TypeIDStatusCode:
-		b.ReadN(4)
-	case ua.TypeIDInt64, ua.TypeIDUint64, ua.TypeIDDouble, ua.TypeIDDateTime:
-		b.ReadN(8)
-	case ua.TypeIDGUID:
-		b.ReadN(16)
+	rest := c.in.Bytes()
+	start := c.in.Pos()
+	strLen := 0
+	switch rf.typ.id {
 	case ua.TypeIDString, ua.TypeIDByteString, ua.TypeIDXMLElement:
-		if n := b.ReadUint32(); n != 0xffffffff {
-			if n > uint32(b.Len()) {
-				return malformed("string of %d bytes, %d left", n, b.Len())
+		if n := c.in.ReadUint32(); n != 0xffffffff {
+			if n > uint32(c.in.Len()) {
+				return malformed("string of %d bytes, %d left", n, c.in.Len())
 			}
-			b.ReadN(int(n))
+			c.in.ReadN(int(n))
 			strLen = int(n)
 		}
 	case ua.TypeIDNodeID:
-		b.ReadStruct(new(ua.NodeID))
+		c.in.ReadStruct(new(ua.NodeID))
 	case ua.TypeIDExpandedNodeID:
-		b.ReadStruct(new(ua.ExpandedNodeID))
+		c.in.ReadStruct(new(ua.ExpandedNodeID))
 	case ua.TypeIDQualifiedName:
-		b.ReadStruct(new(ua.QualifiedName))
+		c.in.ReadStruct(new(ua.QualifiedName))
 	case ua.TypeIDLocalizedText:
-		b.ReadStruct(new(ua.LocalizedText))
+		c.in.ReadStruct(new(ua.LocalizedText))
 	case ua.TypeIDDataValue:
-		b.ReadStruct(new(ua.DataValue))
+		c.in.ReadStruct(new(ua.DataValue))
 	case ua.TypeIDVariant:
-		b.ReadStruct(new(ua.Variant))
+		c.in.ReadStruct(new(ua.Variant))
 	case ua.TypeIDDiagnosticInfo:
-		b.ReadStruct(new(ua.DiagnosticInfo))
+		c.in.ReadStruct(new(ua.DiagnosticInfo))
 	default:
-		return unsupported("RawData of built-in type %d", rf.id)
+		c.in.ReadN(int(rf.typ.size))
 	}
-	if b.Error() != nil {
-		return malformed("RawData value: %v", b.Error())
+	if c.in.Error() != nil {
+		return malformed("RawData value: %v", c.in.Error())
 	}
-	vb.Write(rest[:b.Pos()-start])
-	if rf.maxLen != 0 && (rf.id == ua.TypeIDString || rf.id == ua.TypeIDByteString) {
-		if strLen > int(rf.maxLen) {
-			return malformed("RawData string of %d bytes, MaxStringLength is %d", strLen, rf.maxLen)
+	b := rest[:c.in.Pos()-start]
+	if rf.maxLen == 0 {
+		c.out.Write(b)
+		return nil
+	}
+	if strLen > int(rf.maxLen) {
+		return malformed("RawData string of %d bytes, MaxStringLength is %d", strLen, rf.maxLen)
+	}
+	if rf.exact && c.pad {
+		// The ByteStrings of an OptionSet always have their length.
+		c.out.WriteUint32(rf.maxLen)
+		b = b[4:]
+	}
+	c.out.Write(b)
+	return c.skip(int64(rf.maxLen) - int64(strLen))
+}
+
+// structure copies a Structure by its StructureDefinition.
+func (c *rawCopy) structure(t *rawType) error {
+	switch t.def {
+	case ua.StructureTypeUnion:
+		n := c.in.ReadUint32()
+		if c.in.Error() != nil || uint64(n) > uint64(len(t.fields)) {
+			return malformed("SwitchField %d of a Union of %d fields", n, len(t.fields))
 		}
-		if b.ReadN(int(rf.maxLen) - strLen); b.Error() != nil {
-			return malformed("RawData string without its padding")
+		c.out.WriteUint32(n)
+		var used int64
+		if n > 0 {
+			f := t.fields[n-1]
+			if err := c.value(f); err != nil {
+				return err
+			}
+			used = f.size
 		}
+		if t.size < 0 {
+			return nil
+		}
+		return c.skip(t.size - 4 - used)
+	case ua.StructureTypeStructureWithOptionalFields:
+		mask := c.in.ReadUint32()
+		if c.in.Error() != nil || uint64(mask)>>t.optional != 0 {
+			return malformed("EncodingMask 0x%08x of a Structure with %d optional fields", mask, t.optional)
+		}
+		c.out.WriteUint32(mask)
+		for _, f := range t.fields {
+			var err error
+			switch {
+			case !f.optional || mask&1 != 0:
+				err = c.value(f)
+			default:
+				err = c.skip(max(f.size, 0))
+			}
+			if err != nil {
+				return err
+			}
+			if f.optional {
+				mask >>= 1
+			}
+		}
+		return nil
+	default:
+		for _, f := range t.fields {
+			if err := c.value(f); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
-	return nil
 }
 
 // structTypes caches the Go type of Structure DataTypes by NodeId. It holds
@@ -396,25 +611,13 @@ func (rf *rawField) readLeaf(b *ua.Buffer, vb *ua.Buffer) error {
 var structTypes sync.Map // string -> reflect.Type
 
 // structTypeOf returns the Go type of the structure DataType dt: the type
-// registered for the DataType NodeId, or for the DefaultEncodingId given in
-// the StructureDataTypes of the DataSetMetaData.
-func structTypeOf(md *ua.DataSetMetaDataType, dt *ua.NodeID) reflect.Type {
-	if dt == nil {
-		return nil
+// registered for the DataType NodeId, or for the DefaultEncodingId of its
+// StructureDefinition.
+func structTypeOf(dt *ua.NodeID, def *ua.StructureDefinition) reflect.Type {
+	if t := lookupStructType(dt); t != nil || def == nil || def.DefaultEncodingID == nil {
+		return t
 	}
-	ids := []*ua.NodeID{dt}
-	for _, sd := range md.StructureDataTypes {
-		if sd != nil && sd.DataTypeID != nil && sd.DataTypeID.String() == dt.String() &&
-			sd.StructureDefinition != nil && sd.StructureDefinition.DefaultEncodingID != nil {
-			ids = append(ids, sd.StructureDefinition.DefaultEncodingID)
-		}
-	}
-	for _, id := range ids {
-		if t := lookupStructType(id); t != nil {
-			return t
-		}
-	}
-	return nil
+	return lookupStructType(def.DefaultEncodingID)
 }
 
 // lookupStructType finds the Go type registered for a DataType or encoding
