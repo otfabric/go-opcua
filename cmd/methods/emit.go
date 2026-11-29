@@ -145,6 +145,19 @@ func (a *arg) packer() string {
 	return fmt.Sprintf(a.kind.pack, f)
 }
 
+// events emits the Events of a contract, nothing for a Method without; pkg
+// qualifies the EventType of package uamethod.
+func (e *emitter) events(m *method, pkg string) {
+	if len(m.events) == 0 {
+		return
+	}
+	e.p("Events: []%sEventType{", pkg)
+	for _, x := range m.events {
+		e.p("{Name: %q, Namespace: %q, ID: %d},", x.name, x.id.ns, x.id.id)
+	}
+	e.p("},")
+}
+
 func (e *emitter) method(f family, t *objectType, m *method) {
 	desc := m.goName
 	where := t.name
@@ -157,6 +170,7 @@ func (e *emitter) method(f family, t *objectType, m *method) {
 	e.p("Name: %q, ObjectType: %q, Namespace: %q,", m.name, t.name, f.Namespace)
 	e.p("ID: %d, ObjectTypeID: %d,", m.id, t.id)
 	e.p("Clause: %q, Mandatory: %v,", m.clause, m.mandatory)
+	e.events(m, "")
 	for _, x := range []struct {
 		name string
 		args []*arg
@@ -291,6 +305,7 @@ func (e *emitter) foreignMethod(f family, t *objectType, m *method) {
 	e.p("Name: %q, ObjectType: %q, Namespace: %q,", m.name, t.name, f.Namespace)
 	e.p("ID: %d, ObjectTypeID: %d,", m.id, t.id)
 	e.p("Clause: %q, Mandatory: %v,", m.clause, m.mandatory)
+	e.events(m, contractsPackage+".")
 	e.p("}, %s, %s)", foreignArgs(m.in), foreignArgs(m.out))
 
 	for _, x := range []struct {

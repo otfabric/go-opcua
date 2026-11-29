@@ -159,6 +159,23 @@ func filled() []args {
 		&uamethod.ReaderGroupTypeAddDataSetReaderInput{Configuration: &ua.DataSetReaderDataType{Name: "r"}},
 		&uamethod.ReaderGroupTypeAddDataSetReaderOutput{DataSetReaderNodeID: n},
 		&uamethod.ReaderGroupTypeRemoveDataSetReaderInput{DataSetReaderNodeID: n},
+		&uamethod.ConditionTypeAddCommentInput{EventID: []byte{1}, Comment: text},
+		&uamethod.ConditionTypeConditionRefreshInput{SubscriptionID: 3},
+		&uamethod.ConditionTypeConditionRefresh2Input{SubscriptionID: 3, MonitoredItemID: 4},
+		&uamethod.DialogConditionTypeRespondInput{SelectedResponse: 1},
+		&uamethod.DialogConditionTypeRespond2Input{SelectedResponse: 1, Comment: text},
+		&uamethod.AcknowledgeableConditionTypeAcknowledgeInput{EventID: []byte{1}, Comment: text},
+		&uamethod.AcknowledgeableConditionTypeConfirmInput{EventID: []byte{1}, Comment: text},
+		&uamethod.AlarmConditionTypeSuppress2Input{Comment: text},
+		&uamethod.AlarmConditionTypeUnsuppress2Input{Comment: text},
+		&uamethod.AlarmConditionTypeRemoveFromService2Input{Comment: text},
+		&uamethod.AlarmConditionTypePlaceInService2Input{Comment: text},
+		&uamethod.AlarmConditionTypeReset2Input{Comment: text},
+		&uamethod.AlarmConditionTypeGetGroupMembershipsOutput{Groups: []*ua.NodeID{n}},
+		&uamethod.ShelvedStateMachineTypeTimedShelveInput{ShelvingTime: 1000},
+		&uamethod.ShelvedStateMachineTypeTimedShelve2Input{ShelvingTime: 1000, Comment: text},
+		&uamethod.ShelvedStateMachineTypeUnshelve2Input{Comment: text},
+		&uamethod.ShelvedStateMachineTypeOneShotShelve2Input{Comment: text},
 	}
 }
 
@@ -168,6 +185,7 @@ var (
 	pubVar  = &ua.PublishedVariableDataType{PublishedVariable: ua.NewNumericNodeID(1, 43), AttributeID: ua.AttributeIDValue}
 	version = &ua.ConfigurationVersionDataType{MajorVersion: 1, MinorVersion: 2}
 	operand = &ua.SimpleAttributeOperand{BrowsePath: []*ua.QualifiedName{{Name: "Severity"}}, AttributeID: ua.AttributeIDValue}
+	text    = ua.NewLocalizedTextWithLocale("c", "en")
 	filter  = &ua.ContentFilter{Elements: []*ua.ContentFilterElement{{FilterOperator: ua.FilterOperatorIsNull}}}
 
 	ref = &ua.PubSubConfigurationRefDataType{ConfigurationMask: ua.PubSubConfigurationRefMaskElementAdd, ConnectionIndex: 1}

@@ -1188,13 +1188,13 @@ for msg := range ch {
 | Helper | Part 9 |
 |---|---|
 | `Acknowledge`, `Confirm` (conditionID, eventID, comment) | §5.7.3, §5.7.4 |
-| `AddComment` (conditionID, eventID, comment) | §5.5.6 |
+| `AddComment` (conditionID, eventID, comment; the server refuses an empty comment) | §5.5.6 |
 | `EnableCondition`, `DisableCondition` | §5.5.4, §5.5.5 |
-| `TimedShelve` (duration), `OneShotShelve`, `Unshelve`; `TimedShelve2`, `OneShotShelve2`, `Unshelve2` (with a comment) | §5.8.10 |
+| `TimedShelve` (duration), `OneShotShelve`, `Unshelve`; `TimedShelve2`, `OneShotShelve2`, `Unshelve2` (with a comment) | §5.8.17 |
 | `Suppress`, `Unsuppress`, `RemoveFromService`, `PlaceInService`, `Silence`, `Reset`; `Suppress2`, `Unsuppress2`, `RemoveFromService2`, `PlaceInService2`, `Reset2` (with a comment) | §5.8 |
 | `Respond` (selectedResponse), `Respond2` (selectedResponse, comment) of a dialog | §5.6.3, §5.6.4 |
-| `GetGroupMemberships` (the alarm groups of an alarm) | §5.8 |
-| `ReadAlarmMetrics`, `ResetAlarmMetrics` (an AlarmMetricsType object) | §8.5 |
+| `GetGroupMemberships` (the alarm groups of an alarm) | §5.8.16 |
+| `ReadAlarmMetrics`, `ResetAlarmMetrics` (an AlarmMetricsType object) | §9.4 |
 | `ConditionRefresh`, `ConditionRefresh2` (Client: server ids; Subscription: its own ids) | §5.5.7, §5.5.8 |
 
 A refused call returns its StatusCode as the error (`errors.Is(err,

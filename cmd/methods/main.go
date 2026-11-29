@@ -4,9 +4,10 @@
 // InputArguments and OutputArguments of their declarations in a NodeSet
 // (Part 3 §5.7.1, the Argument DataType of §8.6), for the ObjectTypes that
 // config.go selects: for each Method a uamethod.Method with the NodeIds of
-// the declaration and of its ObjectType, an Input and an Output structure
-// with Pack and Unpack (the number, built-in type and ValueRank of the
-// arguments are checked as the Call service checks them) and a Call
+// the declaration and of its ObjectType and the EventTypes of its
+// AlwaysGeneratesEvent references (Part 3 §7.16), an Input and an Output
+// structure with Pack and Unpack (the number, built-in type and ValueRank
+// of the arguments are checked as the Call service checks them) and a Call
 // function for a client.
 //
 // The NodeSets are read with internal/nodeset; they are the pinned inputs of

@@ -70,6 +70,15 @@ func TestParseAuditConditionEvent(t *testing.T) {
 	require.Equal(t, "m", ev.Message)
 	require.Equal(t, int32(1), *ev.SelectedResponse)
 	require.Equal(t, 1500*time.Millisecond, *ev.ShelvingTime)
+	// A UInt32, as Part 9 §5.10.5 Table 125 has it; nil when it is no index.
+	vals[15] = ua.MustVariant(uint32(2))
+	ev, err = opcua.ParseAuditConditionEvent(&ua.EventFieldList{EventFields: vals})
+	require.NoError(t, err)
+	require.Equal(t, int32(2), *ev.SelectedResponse)
+	vals[15] = ua.MustVariant(uint32(1 << 31))
+	ev, err = opcua.ParseAuditConditionEvent(&ua.EventFieldList{EventFields: vals})
+	require.NoError(t, err)
+	require.Nil(t, ev.SelectedResponse)
 }
 
 func TestClientConditionMethods105(t *testing.T) {
@@ -103,6 +112,8 @@ func TestClientConditionMethods105(t *testing.T) {
 	require.NoError(t, cond.SetActive(true))
 	require.ErrorIs(t, c.Reset(ctx, cid), ua.StatusBadInvalidState)
 	require.NoError(t, cond.SetActive(false))
+	require.ErrorIs(t, c.Reset(ctx, cid), ua.StatusBadInvalidState, "not acknowledged (Part 9 §5.8.5)")
+	require.NoError(t, c.Acknowledge(ctx, cid, cond.State().EventID, ""))
 	require.NoError(t, c.Reset2(ctx, cid, "done"))
 	require.NoError(t, c.TimedShelve2(ctx, cid, time.Hour, "h"))
 	require.NoError(t, c.OneShotShelve2(ctx, cid, ""))

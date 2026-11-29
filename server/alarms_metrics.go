@@ -13,6 +13,7 @@ import (
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/server/attrs"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uamethod"
 )
 
 // Alarm metrics (Part 9 1.05, AlarmMetricsType).
@@ -158,11 +159,11 @@ func (s *Server) AddAlarmMetrics(cfg AlarmMetricsConfig) (*AlarmMetrics, error) 
 	s.alarms.metrics.mu.Unlock()
 
 	m.build(name)
-	reset := ua.NewNumericNodeID(0, id.AlarmMetricsTypeReset)
+	reset := uamethod.AlarmMetricsTypeReset
 	if root := s.Node(mid); root != nil {
-		s.addMethodRef(root, id.AlarmMetricsTypeReset)
+		s.addMethodRef(root, reset.ID)
 	}
-	s.RegisterSerialMethod(mid, reset, m.resetMethod)
+	s.RegisterSerialMethod(mid, reset.NodeID(0), m.resetMethod)
 	return m, nil
 }
 
@@ -189,7 +190,7 @@ func (s *Server) RemoveAlarmMetrics(metricsID *ua.NodeID) error {
 		s.alarms.metrics.list = slices.Delete(s.alarms.metrics.list, i, i+1)
 	}
 	s.alarms.metrics.mu.Unlock()
-	s.unregisterMethod(m.id, ua.NewNumericNodeID(0, id.AlarmMetricsTypeReset))
+	s.unregisterMethod(m.id, uamethod.AlarmMetricsTypeReset.NodeID(0))
 	m.parent.RemoveRef(ua.NewExpandedNodeID(m.id, "", 0), ua.NewNumericNodeID(0, id.HasComponent), true)
 	for _, n := range slices.Backward(m.nodes) {
 		_ = m.ns.DeleteNode(n)
@@ -227,8 +228,9 @@ func (m *AlarmMetrics) Reset() {
 	m.notify()
 }
 
-// resetMethod implements the Reset method. With auditing on it reports an
-// AuditUpdateMethodEventType event through the Server object.
+// resetMethod implements the Reset method (Part 9 §9.4). With auditing on it
+// reports the event of its contract (AuditUpdateMethodEventType) through the
+// Server object.
 func (m *AlarmMetrics) resetMethod(ctx context.Context, _, methodID *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	sc := ua.StatusOK
 	if len(args) != 0 {
@@ -241,8 +243,10 @@ func (m *AlarmMetrics) resetMethod(ctx context.Context, _, methodID *ua.NodeID, 
 		if n := m.srv.Node(m.id); n != nil {
 			name = n.BrowseName().Name
 		}
-		ev := m.srv.methodAuditEvent(ctx, id.AuditUpdateMethodEventType, methodID, m.id, name, args, nil, sc)
-		m.srv.emitEvent(ua.NewNumericNodeID(0, id.Server), ev, true)
+		for _, e := range uamethod.AlarmMetricsTypeReset.Events {
+			ev := m.srv.methodAuditEvent(ctx, e.ID, methodID, m.id, name, args, nil, sc)
+			m.srv.emitEvent(ua.NewNumericNodeID(0, id.Server), ev, true)
+		}
 	}
 	return nil, sc
 }

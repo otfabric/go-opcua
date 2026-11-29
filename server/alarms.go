@@ -13,6 +13,7 @@ import (
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uamethod"
 )
 
 // Alarms & Conditions (Part 9).
@@ -629,12 +630,10 @@ func (m *alarmManager) close() {
 // The ObjectId of the calls is ConditionType (Part 9 §5.5.7); the Server
 // object is accepted too, as several clients use it.
 func (s *Server) registerAlarmMethods() {
-	refresh := ua.NewNumericNodeID(0, id.ConditionTypeConditionRefresh)
-	refresh2 := ua.NewNumericNodeID(0, id.ConditionTypeConditionRefresh2)
-	for _, obj := range []uint32{id.ConditionType, id.Server} {
-		o := ua.NewNumericNodeID(0, obj)
-		s.RegisterSerialMethod(o, refresh, s.conditionRefreshMethod)
-		s.RegisterSerialMethod(o, refresh2, s.conditionRefresh2Method)
+	refresh, refresh2 := uamethod.ConditionTypeConditionRefresh, uamethod.ConditionTypeConditionRefresh2
+	for _, o := range []*ua.NodeID{refresh.ObjectTypeNodeID(0), ua.NewNumericNodeID(0, id.Server)} {
+		s.RegisterSerialMethod(o, refresh.NodeID(0), s.conditionRefreshMethod)
+		s.RegisterSerialMethod(o, refresh2.NodeID(0), s.conditionRefresh2Method)
 	}
 }
 

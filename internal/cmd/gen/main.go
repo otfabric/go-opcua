@@ -99,6 +99,7 @@ var generatedFiles = []string{
 	"uafx/fxdataid/id_Object_gen.go",
 	"uafx/fxdataid/id_Variable_gen.go",
 	"uafx/fxdataid/id_names_gen.go",
+	"uamethod/alarms_gen.go",
 	"uamethod/methods_gen.go",
 	"uamethod/pubsub_gen.go",
 	"uamethod/pubsubmodel_gen.go",

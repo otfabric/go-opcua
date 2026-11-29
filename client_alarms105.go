@@ -5,84 +5,82 @@ package opcua
 import (
 	"context"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uamethod"
 )
 
 // The condition methods of Part 9 1.05: the optional AlarmConditionType
 // states, dialogs, the *2 variants with a Comment, GetGroupMemberships, and
 // the audit events of the condition methods.
 
-func (c *Client) conditionCall(ctx context.Context, conditionID *ua.NodeID, method uint32, args ...*ua.Variant) error {
-	return c.callStatus(ctx, conditionID, ua.NewNumericNodeID(0, method), args...)
-}
-
 // Suppress suppresses an alarm (Part 9 §5.8, SuppressedState). The alarm
 // must have the optional SuppressedState; a suppressed alarm stays
 // suppressed.
 func (c *Client) Suppress(ctx context.Context, conditionID *ua.NodeID) error {
-	return c.conditionCall(ctx, conditionID, id.AlarmConditionTypeSuppress)
+	return c.conditionCall(ctx, uamethod.AlarmConditionTypeSuppress, conditionID, nil)
 }
 
 // Suppress2 is Suppress with a Comment, which becomes the Comment of the
 // condition when not empty.
 func (c *Client) Suppress2(ctx context.Context, conditionID *ua.NodeID, comment string) error {
-	return c.conditionCall(ctx, conditionID, id.AlarmConditionTypeSuppress2, c.commentArg(comment))
+	return c.conditionCall(ctx, uamethod.AlarmConditionTypeSuppress2, conditionID, &uamethod.AlarmConditionTypeSuppress2Input{Comment: c.commentArg(comment)})
 }
 
 // Unsuppress ends the suppression of an alarm.
 func (c *Client) Unsuppress(ctx context.Context, conditionID *ua.NodeID) error {
-	return c.conditionCall(ctx, conditionID, id.AlarmConditionTypeUnsuppress)
+	return c.conditionCall(ctx, uamethod.AlarmConditionTypeUnsuppress, conditionID, nil)
 }
 
 // Unsuppress2 is Unsuppress with a Comment.
 func (c *Client) Unsuppress2(ctx context.Context, conditionID *ua.NodeID, comment string) error {
-	return c.conditionCall(ctx, conditionID, id.AlarmConditionTypeUnsuppress2, c.commentArg(comment))
+	return c.conditionCall(ctx, uamethod.AlarmConditionTypeUnsuppress2, conditionID, &uamethod.AlarmConditionTypeUnsuppress2Input{Comment: c.commentArg(comment)})
 }
 
 // RemoveFromService takes an alarm out of service (OutOfServiceState).
 func (c *Client) RemoveFromService(ctx context.Context, conditionID *ua.NodeID) error {
-	return c.conditionCall(ctx, conditionID, id.AlarmConditionTypeRemoveFromService)
+	return c.conditionCall(ctx, uamethod.AlarmConditionTypeRemoveFromService, conditionID, nil)
 }
 
 // RemoveFromService2 is RemoveFromService with a Comment.
 func (c *Client) RemoveFromService2(ctx context.Context, conditionID *ua.NodeID, comment string) error {
-	return c.conditionCall(ctx, conditionID, id.AlarmConditionTypeRemoveFromService2, c.commentArg(comment))
+	return c.conditionCall(ctx, uamethod.AlarmConditionTypeRemoveFromService2, conditionID, &uamethod.AlarmConditionTypeRemoveFromService2Input{Comment: c.commentArg(comment)})
 }
 
 // PlaceInService puts an alarm back in service.
 func (c *Client) PlaceInService(ctx context.Context, conditionID *ua.NodeID) error {
-	return c.conditionCall(ctx, conditionID, id.AlarmConditionTypePlaceInService)
+	return c.conditionCall(ctx, uamethod.AlarmConditionTypePlaceInService, conditionID, nil)
 }
 
 // PlaceInService2 is PlaceInService with a Comment.
 func (c *Client) PlaceInService2(ctx context.Context, conditionID *ua.NodeID, comment string) error {
-	return c.conditionCall(ctx, conditionID, id.AlarmConditionTypePlaceInService2, c.commentArg(comment))
+	return c.conditionCall(ctx, uamethod.AlarmConditionTypePlaceInService2, conditionID, &uamethod.AlarmConditionTypePlaceInService2Input{Comment: c.commentArg(comment)})
 }
 
 // Silence silences an alarm (SilenceState) until it becomes active again.
 func (c *Client) Silence(ctx context.Context, conditionID *ua.NodeID) error {
-	return c.conditionCall(ctx, conditionID, id.AlarmConditionTypeSilence)
+	return c.conditionCall(ctx, uamethod.AlarmConditionTypeSilence, conditionID, nil)
 }
 
-// Reset resets a latched alarm (LatchedState) that is no longer active; the
-// server refuses to reset an active alarm (ua.StatusBadInvalidState on a
-// go-opcua server).
+// Reset resets a latched alarm (LatchedState, Part 9 §5.8.5) that is no
+// longer active and needs no acknowledgement or confirmation; the server
+// refuses another (ua.StatusBadInvalidState).
 func (c *Client) Reset(ctx context.Context, conditionID *ua.NodeID) error {
-	return c.conditionCall(ctx, conditionID, id.AlarmConditionTypeReset)
+	return c.conditionCall(ctx, uamethod.AlarmConditionTypeReset, conditionID, nil)
 }
 
 // Reset2 is Reset with a Comment.
 func (c *Client) Reset2(ctx context.Context, conditionID *ua.NodeID, comment string) error {
-	return c.conditionCall(ctx, conditionID, id.AlarmConditionTypeReset2, c.commentArg(comment))
+	return c.conditionCall(ctx, uamethod.AlarmConditionTypeReset2, conditionID, &uamethod.AlarmConditionTypeReset2Input{Comment: c.commentArg(comment)})
 }
 
 // GetGroupMemberships returns the AlarmGroups an alarm is a member of
 // (Part 9 §5.8).
 func (c *Client) GetGroupMemberships(ctx context.Context, conditionID *ua.NodeID) ([]*ua.NodeID, error) {
-	res, err := c.Call(ctx, &ua.CallMethodRequest{ObjectID: conditionID, MethodID: ua.NewNumericNodeID(0, id.AlarmConditionTypeGetGroupMemberships)})
+	res, err := c.Call(ctx, &ua.CallMethodRequest{ObjectID: conditionID, MethodID: uamethod.AlarmConditionTypeGetGroupMemberships.NodeID(0)})
 	if err != nil {
 		return nil, err
 	}
@@ -107,12 +105,12 @@ func (c *Client) GetGroupMemberships(ctx context.Context, conditionID *ua.NodeID
 // ua.StatusBadDialogNotActive or ua.StatusBadDialogResponseInvalid when the
 // server refuses the response.
 func (c *Client) Respond(ctx context.Context, conditionID *ua.NodeID, selectedResponse int32) error {
-	return c.conditionCall(ctx, conditionID, id.DialogConditionTypeRespond, ua.MustVariant(selectedResponse))
+	return c.conditionCall(ctx, uamethod.DialogConditionTypeRespond, conditionID, &uamethod.DialogConditionTypeRespondInput{SelectedResponse: selectedResponse})
 }
 
 // Respond2 is Respond with a Comment (Part 9 §5.6.4).
 func (c *Client) Respond2(ctx context.Context, conditionID *ua.NodeID, selectedResponse int32, comment string) error {
-	return c.conditionCall(ctx, conditionID, id.DialogConditionTypeRespond2, ua.MustVariant(selectedResponse), c.commentArg(comment))
+	return c.conditionCall(ctx, uamethod.DialogConditionTypeRespond2, conditionID, &uamethod.DialogConditionTypeRespond2Input{SelectedResponse: selectedResponse, Comment: c.commentArg(comment)})
 }
 
 // TimedShelve2 is TimedShelve with a Comment.
@@ -121,8 +119,7 @@ func (c *Client) TimedShelve2(ctx context.Context, conditionID *ua.NodeID, d tim
 	if err != nil {
 		return err
 	}
-	return c.callStatus(ctx, ss, ua.NewNumericNodeID(0, id.ShelvedStateMachineTypeTimedShelve2),
-		ua.MustVariant(float64(d)/float64(time.Millisecond)), c.commentArg(comment))
+	return c.conditionCall(ctx, uamethod.ShelvedStateMachineTypeTimedShelve2, ss, &uamethod.ShelvedStateMachineTypeTimedShelve2Input{ShelvingTime: float64(d) / float64(time.Millisecond), Comment: c.commentArg(comment)})
 }
 
 // OneShotShelve2 is OneShotShelve with a Comment.
@@ -131,7 +128,7 @@ func (c *Client) OneShotShelve2(ctx context.Context, conditionID *ua.NodeID, com
 	if err != nil {
 		return err
 	}
-	return c.callStatus(ctx, ss, ua.NewNumericNodeID(0, id.ShelvedStateMachineTypeOneShotShelve2), c.commentArg(comment))
+	return c.conditionCall(ctx, uamethod.ShelvedStateMachineTypeOneShotShelve2, ss, &uamethod.ShelvedStateMachineTypeOneShotShelve2Input{Comment: c.commentArg(comment)})
 }
 
 // Unshelve2 is Unshelve with a Comment.
@@ -140,7 +137,7 @@ func (c *Client) Unshelve2(ctx context.Context, conditionID *ua.NodeID, comment 
 	if err != nil {
 		return err
 	}
-	return c.callStatus(ctx, ss, ua.NewNumericNodeID(0, id.ShelvedStateMachineTypeUnshelve2), c.commentArg(comment))
+	return c.conditionCall(ctx, uamethod.ShelvedStateMachineTypeUnshelve2, ss, &uamethod.ShelvedStateMachineTypeUnshelve2Input{Comment: c.commentArg(comment)})
 }
 
 // --- audit events --------------------------------------------------------------
@@ -230,7 +227,13 @@ func ParseAuditConditionEvent(ev *ua.EventFieldList) (*AuditConditionEvent, erro
 	e.InputArguments, _ = val(12).([]*ua.Variant)
 	e.ConditionEventID, _ = val(13).([]byte)
 	e.Comment, _ = val(14).(*ua.LocalizedText)
-	if r, ok := val(15).(int32); ok {
+	switch r := val(15).(type) {
+	case uint32: // Part 9 §5.10.5, Table 125
+		if r <= math.MaxInt32 {
+			x := int32(r)
+			e.SelectedResponse = &x
+		}
+	case int32: // the argument of Respond as it is
 		e.SelectedResponse = &r
 	}
 	if ms, ok := val(16).(float64); ok {

@@ -832,16 +832,16 @@ type contractInput[T any] interface {
 	Unpack([]*ua.Variant) error
 }
 
-// unpackArguments returns the input arguments of a configuration Method as
-// the Input of its contract. A null Variant is the null value of the DataType
-// of the argument: "applications shall not rely on this distinction" (OPC
-// 10000-6 §5.1.9); every argument of these Methods is an array or of a
-// nullable type, so the Call service passes it. An argument that is not of
-// the declared DataType is refused, and a Structure (or an array with one)
-// that is null or of a DataType package ua does not know: the result is
-// Bad_InvalidArgument, with Bad_TypeMismatch in the inputArgumentResults of
-// each of them (OPC 10000-4 §5.12.2.4, Tables 61 and 62). The Structures of
-// the Input are not nil.
+// unpackArguments returns the input arguments of a Method as the Input of
+// its generated contract. A null Variant is the null value of the DataType of
+// the argument: "applications shall not rely on this distinction" (OPC
+// 10000-6 §5.1.9), where the DataType has one; for a Boolean, number or
+// StatusCode it is the wrong type (Table 1), as it is in the Call service. An
+// argument that is not of the declared DataType is refused, and a Structure
+// (or an array with one) that is null or of a DataType package ua does not
+// know: the result is Bad_InvalidArgument, with Bad_TypeMismatch in the
+// inputArgumentResults of each of them (OPC 10000-4 §5.12.2.4, Tables 61 and
+// 62). The Structures of the Input are not nil.
 func unpackArguments[T any, P contractInput[T]](ctx context.Context, args []*ua.Variant) (P, ua.StatusCode) {
 	in, null := P(new(T)), P(new(T)).Pack()
 	vs, results := slices.Clone(args), make([]ua.StatusCode, len(args))
@@ -849,7 +849,7 @@ func unpackArguments[T any, P contractInput[T]](ctx context.Context, args []*ua.
 		switch {
 		case vs[i] == nil || vs[i].Type() == ua.TypeIDNull:
 			vs[i] = null[i]
-			if null[i].Type() == ua.TypeIDExtensionObject && !null[i].IsArray() {
+			if t := null[i].Type(); !null[i].IsArray() && (t == ua.TypeIDExtensionObject || !nullableBuiltin(t)) {
 				results[i] = ua.StatusBadTypeMismatch
 			}
 		case hasNullStructure(vs[i]):

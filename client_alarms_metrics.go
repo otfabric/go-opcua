@@ -9,6 +9,7 @@ import (
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uamethod"
 )
 
 // AlarmMetrics are the values of an AlarmMetricsType object (Part 9 1.05),
@@ -93,5 +94,5 @@ func (c *Client) ReadAlarmMetrics(ctx context.Context, metricsID *ua.NodeID) (*A
 // ResetAlarmMetrics calls the Reset method of an AlarmMetricsType object:
 // the counters start anew.
 func (c *Client) ResetAlarmMetrics(ctx context.Context, metricsID *ua.NodeID) error {
-	return c.callStatus(ctx, metricsID, ua.NewNumericNodeID(0, id.AlarmMetricsTypeReset))
+	return c.conditionCall(ctx, uamethod.AlarmMetricsTypeReset, metricsID, nil)
 }

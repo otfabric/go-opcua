@@ -28,6 +28,17 @@ type method struct {
 	clause    string
 	mandatory bool
 	in, out   []*arg
+	// events are the EventTypes the Method generates when it is called: the
+	// targets of its AlwaysGeneratesEvent references (Part 3 §7.16), in the
+	// order of their declaration.
+	events []*eventType
+}
+
+// eventType is an EventType of a NodeSet: its BrowseName without the
+// namespace, and its NodeId.
+type eventType struct {
+	name string
+	id   qid
 }
 
 // arg is a declared Argument with the Go form of its value.
@@ -283,7 +294,29 @@ func resolveMethod(mod model, f family, t *objectType, n *nodeset.Node) (*method
 			*x.dst = append(*x.dst, r)
 		}
 	}
+	if m.events, err = resolveEvents(mod, n); err != nil {
+		return nil, err
+	}
 	return m, nil
+}
+
+// resolveEvents returns the EventTypes of the AlwaysGeneratesEvent
+// references of the Method n: "The TargetNode of this ReferenceType shall
+// be an ObjectType representing EventTypes" (Part 3 §7.16).
+func resolveEvents(m model, n *nodeset.Node) ([]*eventType, error) {
+	var out []*eventType
+	for _, target := range m.set.Related(n, nodeset.AlwaysGeneratesEvent, true) {
+		q, ok := qualify(m.set, target)
+		if !ok {
+			return nil, fmt.Errorf("AlwaysGeneratesEvent %s: not a numeric NodeId", target)
+		}
+		e, _ := m.node(q)
+		if e == nil || e.Class != nodeset.ObjectType {
+			return nil, fmt.Errorf("AlwaysGeneratesEvent %s: no ObjectType", q)
+		}
+		out = append(out, &eventType{name: localName(e.BrowseName), id: q})
+	}
+	return out, nil
 }
 
 // fieldInitialisms are the initialisms of argument names that

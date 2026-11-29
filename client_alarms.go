@@ -9,6 +9,7 @@ import (
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uamethod"
 )
 
 // Alarms & Conditions (Part 9): the condition methods and ConditionRefresh
@@ -228,9 +229,18 @@ func boolField(v any) *bool {
 	return &b
 }
 
-// callStatus calls a method and returns its StatusCode as the error.
-func (c *Client) callStatus(ctx context.Context, objectID, methodID *ua.NodeID, args ...*ua.Variant) error {
-	res, err := c.Call(ctx, &ua.CallMethodRequest{ObjectID: objectID, MethodID: methodID, InputArguments: args})
+// methodInput is the Input of a generated Method contract.
+type methodInput interface{ Pack() []*ua.Variant }
+
+// conditionCall calls the Method of the contract m on the Object objectID,
+// with the input arguments in (nil for none). The error is the StatusCode of
+// a refused call, not the *uamethod.CallError of the generated calls.
+func (c *Client) conditionCall(ctx context.Context, m *uamethod.Method, objectID *ua.NodeID, in methodInput) error {
+	req := &ua.CallMethodRequest{ObjectID: objectID, MethodID: m.NodeID(0)}
+	if in != nil {
+		req.InputArguments = in.Pack()
+	}
+	res, err := c.Call(ctx, req)
 	if err != nil {
 		return err
 	}
@@ -240,20 +250,15 @@ func (c *Client) callStatus(ctx context.Context, objectID, methodID *ua.NodeID, 
 	return nil
 }
 
-// eventMethod calls a condition method that takes an EventId and a Comment.
-func (c *Client) eventMethod(ctx context.Context, method uint32, conditionID *ua.NodeID, eventID []byte, comment string) error {
-	return c.callStatus(ctx, conditionID, ua.NewNumericNodeID(0, method), ua.MustVariant(eventID), c.commentArg(comment))
-}
-
 // commentArg is a Comment argument. A non-empty comment carries the first
 // session locale (Locales; "en-us" by default): open62541 1.5.10 ignores a
 // Comment without a locale.
-func (c *Client) commentArg(comment string) *ua.Variant {
+func (c *Client) commentArg(comment string) *ua.LocalizedText {
 	locale := ""
 	if ids := c.cfg.session.LocaleIDs; comment != "" && len(ids) > 0 {
 		locale = ids[0]
 	}
-	return ua.MustVariant(ua.NewLocalizedTextWithLocale(comment, locale))
+	return ua.NewLocalizedTextWithLocale(comment, locale)
 }
 
 // Acknowledge acknowledges the condition state of the event eventID (Part 9
@@ -261,27 +266,29 @@ func (c *Client) commentArg(comment string) *ua.Variant {
 // error is the StatusCode of a refused call, e.g.
 // ua.StatusBadConditionBranchAlreadyAcked or ua.StatusBadEventIDUnknown.
 func (c *Client) Acknowledge(ctx context.Context, conditionID *ua.NodeID, eventID []byte, comment string) error {
-	return c.eventMethod(ctx, id.AcknowledgeableConditionTypeAcknowledge, conditionID, eventID, comment)
+	return c.conditionCall(ctx, uamethod.AcknowledgeableConditionTypeAcknowledge, conditionID, &uamethod.AcknowledgeableConditionTypeAcknowledgeInput{EventID: eventID, Comment: c.commentArg(comment)})
 }
 
 // Confirm confirms the condition state of the event eventID (Part 9 §5.7.4).
 func (c *Client) Confirm(ctx context.Context, conditionID *ua.NodeID, eventID []byte, comment string) error {
-	return c.eventMethod(ctx, id.AcknowledgeableConditionTypeConfirm, conditionID, eventID, comment)
+	return c.conditionCall(ctx, uamethod.AcknowledgeableConditionTypeConfirm, conditionID, &uamethod.AcknowledgeableConditionTypeConfirmInput{EventID: eventID, Comment: c.commentArg(comment)})
 }
 
-// AddComment sets the Comment of the condition (Part 9 §5.5.6).
+// AddComment sets the Comment of the condition (Part 9 §5.5.6). An empty
+// comment is refused (ua.StatusBadInvalidArgument): "To reset the Comment an
+// empty text with a locale shall be provided".
 func (c *Client) AddComment(ctx context.Context, conditionID *ua.NodeID, eventID []byte, comment string) error {
-	return c.eventMethod(ctx, id.ConditionTypeAddComment, conditionID, eventID, comment)
+	return c.conditionCall(ctx, uamethod.ConditionTypeAddComment, conditionID, &uamethod.ConditionTypeAddCommentInput{EventID: eventID, Comment: c.commentArg(comment)})
 }
 
-// EnableCondition enables a condition (Part 9 §5.5.4).
+// EnableCondition enables a condition (Part 9 §5.5.5).
 func (c *Client) EnableCondition(ctx context.Context, conditionID *ua.NodeID) error {
-	return c.callStatus(ctx, conditionID, ua.NewNumericNodeID(0, id.ConditionTypeEnable))
+	return c.conditionCall(ctx, uamethod.ConditionTypeEnable, conditionID, nil)
 }
 
-// DisableCondition disables a condition (Part 9 §5.5.5).
+// DisableCondition disables a condition (Part 9 §5.5.4).
 func (c *Client) DisableCondition(ctx context.Context, conditionID *ua.NodeID) error {
-	return c.callStatus(ctx, conditionID, ua.NewNumericNodeID(0, id.ConditionTypeDisable))
+	return c.conditionCall(ctx, uamethod.ConditionTypeDisable, conditionID, nil)
 }
 
 // ConditionRefresh asks the server to report the retained conditions to
@@ -289,15 +296,15 @@ func (c *Client) DisableCondition(ctx context.Context, conditionID *ua.NodeID) e
 // RefreshEndEvent (Part 9 §5.5.7). subscriptionID is the server's id of the
 // subscription; [Subscription.ConditionRefresh] uses the current one.
 func (c *Client) ConditionRefresh(ctx context.Context, subscriptionID uint32) error {
-	return c.callStatus(ctx, ua.NewNumericNodeID(0, id.ConditionType),
-		ua.NewNumericNodeID(0, id.ConditionTypeConditionRefresh), ua.MustVariant(subscriptionID))
+	m := uamethod.ConditionTypeConditionRefresh
+	return c.conditionCall(ctx, m, m.ObjectTypeNodeID(0), &uamethod.ConditionTypeConditionRefreshInput{SubscriptionID: subscriptionID})
 }
 
 // ConditionRefresh2 is ConditionRefresh for one event item (Part 9 §5.5.8);
 // monitoredItemID is the server's id of the item.
 func (c *Client) ConditionRefresh2(ctx context.Context, subscriptionID, monitoredItemID uint32) error {
-	return c.callStatus(ctx, ua.NewNumericNodeID(0, id.ConditionType),
-		ua.NewNumericNodeID(0, id.ConditionTypeConditionRefresh2), ua.MustVariant(subscriptionID), ua.MustVariant(monitoredItemID))
+	m := uamethod.ConditionTypeConditionRefresh2
+	return c.conditionCall(ctx, m, m.ObjectTypeNodeID(0), &uamethod.ConditionTypeConditionRefresh2Input{SubscriptionID: subscriptionID, MonitoredItemID: monitoredItemID})
 }
 
 // ConditionRefresh calls ConditionRefresh for the subscription.
@@ -319,31 +326,30 @@ func (c *Client) shelvingState(ctx context.Context, conditionID *ua.NodeID) (*ua
 	return c.Node(conditionID).TranslateBrowsePathsToNodeIDs(ctx, []*ua.QualifiedName{{NamespaceIndex: 0, Name: "ShelvingState"}})
 }
 
-// TimedShelve shelves an alarm for d (Part 9 §5.8.10.4).
+// TimedShelve shelves an alarm for d (Part 9 §5.8.17.4).
 func (c *Client) TimedShelve(ctx context.Context, conditionID *ua.NodeID, d time.Duration) error {
 	ss, err := c.shelvingState(ctx, conditionID)
 	if err != nil {
 		return err
 	}
-	return c.callStatus(ctx, ss, ua.NewNumericNodeID(0, id.ShelvedStateMachineTypeTimedShelve),
-		ua.MustVariant(float64(d)/float64(time.Millisecond)))
+	return c.conditionCall(ctx, uamethod.ShelvedStateMachineTypeTimedShelve, ss, &uamethod.ShelvedStateMachineTypeTimedShelveInput{ShelvingTime: float64(d) / float64(time.Millisecond)})
 }
 
 // OneShotShelve shelves an alarm until it becomes inactive (Part 9
-// §5.8.10.3).
+// §5.8.17.6).
 func (c *Client) OneShotShelve(ctx context.Context, conditionID *ua.NodeID) error {
 	ss, err := c.shelvingState(ctx, conditionID)
 	if err != nil {
 		return err
 	}
-	return c.callStatus(ctx, ss, ua.NewNumericNodeID(0, id.ShelvedStateMachineTypeOneShotShelve))
+	return c.conditionCall(ctx, uamethod.ShelvedStateMachineTypeOneShotShelve, ss, nil)
 }
 
-// Unshelve unshelves an alarm (Part 9 §5.8.10.2).
+// Unshelve unshelves an alarm (Part 9 §5.8.17.2).
 func (c *Client) Unshelve(ctx context.Context, conditionID *ua.NodeID) error {
 	ss, err := c.shelvingState(ctx, conditionID)
 	if err != nil {
 		return err
 	}
-	return c.callStatus(ctx, ss, ua.NewNumericNodeID(0, id.ShelvedStateMachineTypeUnshelve))
+	return c.conditionCall(ctx, uamethod.ShelvedStateMachineTypeUnshelve, ss, nil)
 }

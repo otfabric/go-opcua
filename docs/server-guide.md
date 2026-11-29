@@ -849,11 +849,18 @@ SecurityGroupFolderType, PubSubKeyPushTargetType,
 PubSubKeyPushTargetFolderType, PublishSubscribeType, DataSetFolderType,
 PubSubConnectionType, WriterGroupType, ReaderGroupType, PubSubStatusType
 and PubSubDiagnosticsType (OPC 10000-14 §9.1.3.7, §8.3, §8.5, §8.6, §8.7,
-§9.1.3, §9.1.4.5, §9.1.5, §9.1.6, §9.1.10, §9.1.11); the families are
-chosen in `cmd/methods/config.go`. The TrustList, push certificate
-management, PubSubConfiguration, PubSub configuration model and SKS Methods
-of the server (SetSecurityKeys of `EnableSecurityKeyPush` among them) use
-them.
+§9.1.3, §9.1.4.5, §9.1.5, §9.1.6, §9.1.10, §9.1.11), and of ConditionType,
+DialogConditionType, AcknowledgeableConditionType, AlarmConditionType,
+ShelvedStateMachineType and AlarmMetricsType (OPC 10000-9 §5.5, §5.6, §5.7,
+§5.8, §9.4); the families are chosen in `cmd/methods/config.go`. The
+TrustList, push certificate management, PubSubConfiguration, PubSub
+configuration model, SKS (SetSecurityKeys of `EnableSecurityKeyPush` among
+them) and alarm Methods of the server use them.
+
+`Method.Events` has the EventTypes of the AlwaysGeneratesEvent references of
+a Method, "the types of Events Methods have to generate on each Method call"
+(OPC 10000-3 §7.16); of the Methods above only those of OPC 10000-9 have
+such references.
 
 The contracts of Methods of another namespace are in a package of their
 own, generated from that namespace's NodeSet read with the one of
@@ -1200,24 +1207,25 @@ Clients call the standard methods through the Call service, so the
 | Method | Part 9 | Refusals |
 |---|---|---|
 | Enable / Disable | §5.5.4, §5.5.5 | Bad_ConditionAlreadyEnabled / Bad_ConditionAlreadyDisabled |
-| AddComment | §5.5.6 | Bad_EventIdUnknown, Bad_ConditionDisabled |
+| AddComment | §5.5.6 | Bad_EventIdUnknown, Bad_ConditionDisabled, Bad_InvalidArgument (a NULL Comment, with Bad_OutOfRange in its inputArgumentResult; an empty text with a locale resets the Comment) |
 | Acknowledge / Confirm | §5.7.3, §5.7.4 | Bad_EventIdUnknown (EventId not one of the condition's recent events), Bad_ConditionBranchAlreadyAcked / Bad_ConditionBranchAlreadyConfirmed, Bad_ConditionDisabled |
-| TimedShelve / OneShotShelve / Unshelve (and `*2`) | §5.8.10 | Bad_ConditionAlreadyShelved, Bad_ConditionNotShelved, Bad_ShelvingTimeOutOfRange |
-| Suppress / Unsuppress (and `*2`) | §5.8 | Bad_ConditionDisabled; only with `Suppressible` |
-| RemoveFromService / PlaceInService (and `*2`) | §5.8 | Bad_ConditionDisabled; only with `Serviceable` |
-| Silence | §5.8 | Bad_ConditionDisabled; only with `Silenceable` |
-| Reset / Reset2 | §5.8 | Bad_InvalidState (the alarm is still active), Bad_ConditionDisabled; only with `Latching` |
+| TimedShelve / OneShotShelve / Unshelve (and `*2`) | §5.8.17.2 to §5.8.17.7 | Bad_ConditionAlreadyShelved, Bad_ConditionNotShelved, Bad_ShelvingTimeOutOfRange; the ObjectId is the ShelvingState or the ConditionId |
+| Suppress / Unsuppress (and `*2`) | §5.8.8 to §5.8.11 | Bad_ConditionDisabled; only with `Suppressible` |
+| RemoveFromService / PlaceInService (and `*2`) | §5.8.12 to §5.8.15 | Bad_ConditionDisabled; only with `Serviceable` |
+| Silence | §5.8.7 | Bad_ConditionDisabled; only with `Silenceable` |
+| Reset / Reset2 | §5.8.5, §5.8.6 | Bad_InvalidState (the alarm is not latched, is active, or is to be acknowledged or confirmed), Bad_ConditionDisabled; only with `Latching` |
 | Respond / Respond2 | §5.6.3, §5.6.4 | Bad_DialogNotActive, Bad_DialogResponseInvalid, Bad_ConditionDisabled |
-| GetGroupMemberships | §5.8 | every alarm; returns the alarm groups that list it |
-| ConditionRefresh / ConditionRefresh2 | §5.5.7, §5.5.8 | Bad_SubscriptionIdInvalid (not a subscription of the caller's session), Bad_MonitoredItemIdInvalid, Bad_RefreshInProgress |
+| GetGroupMemberships | §5.8.16 | every alarm; returns the alarm groups that list it |
+| ConditionRefresh / ConditionRefresh2 | §5.5.7, §5.5.8 | Bad_SubscriptionIdInvalid (no such subscription), Bad_UserAccessDenied (a subscription of another session), Bad_NothingToDo (ConditionRefresh of a subscription without event items), Bad_MonitoredItemIdInvalid, Bad_RefreshInProgress |
 
 A method that is not configured for the condition answers Bad_MethodInvalid.
 A call for the state the alarm is already in (Suppress of a suppressed alarm)
 is Good and reports no event. The `*2` variants take a trailing Comment that
 sets the Comment of the condition.
 
-The method sets Comment (a null comment keeps it, except for AddComment) and
-ClientUserId (the user name, the certificate subject, `IssuedToken` or
+An argument of the wrong type is Bad_InvalidArgument with
+inputArgumentResults. The method sets Comment (a null comment keeps it; for
+AddComment it is an error) and ClientUserId (the user name, the certificate subject, `IssuedToken` or
 `Anonymous`). Retain follows the state: an acknowledgeable condition is
 retained while it is unacknowledged or (if confirmable) unconfirmed, an
 alarm also while it is active; a disabled condition is not retained, reports
@@ -1284,8 +1292,9 @@ GetGroupMemberships returns the groups of an alarm.
 **Audit events.** With `server.WithAuditing(true)` (or `SetAuditing`, which
 also sets Server/Auditing) every call of a condition method reports an
 AuditConditionEventType subtype (Enable, Comment, Acknowledge, Confirm,
-Respond, Shelving, Suppression, OutOfService, Silence, Reset), also for a
-refused call, with ActionTimeStamp, Status, ServerId, ClientAuditEntryId (the
+Respond, Shelving, Suppression, OutOfService, Silence, Reset; the target of
+the AlwaysGeneratesEvent reference of the Method), also for a call the Method
+refuses, with ActionTimeStamp, Status, ServerId, ClientAuditEntryId (the
 request header's AuditEntryId), ClientUserId, MethodId, StatusCodeId,
 InputArguments and OutputArguments. An access controller that implements
 `EventAccessController` decides who receives them: the

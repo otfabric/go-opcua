@@ -8,6 +8,7 @@ import (
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uamethod"
 )
 
 // Audit events (Part 5 §6.4.3, Part 9 §5.10).
@@ -89,13 +90,19 @@ func (s *Server) mayReceive(item *MonitoredItem, event *BaseEvent) bool {
 	return eac.CheckReceiveEvents(context.Background(), sess.handle(), event.EventType) == ua.StatusOK
 }
 
-// audited wraps the handler of a condition method so that the call reports
-// an audit event of type auditType.
-func (c *Condition) audited(auditType uint32, h MethodHandler) MethodHandler {
+// audited wraps the handler of a condition method with the contract m so
+// that the call reports the events the Method always generates
+// (uamethod.Method.Events), its audit event.
+func (c *Condition) audited(m *uamethod.Method, h MethodHandler) MethodHandler {
+	if len(m.Events) == 0 {
+		return h
+	}
 	return func(ctx context.Context, objectID, methodID *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 		out, sc := h(ctx, objectID, methodID, args)
 		if c.srv.auditing.Load() {
-			c.deliverAudit(c.auditEvent(ctx, auditType, methodID, args, out, sc))
+			for _, e := range m.Events {
+				c.deliverAudit(c.auditEvent(ctx, m, e.ID, methodID, args, out, sc))
+			}
 		}
 		return out, sc
 	}
@@ -108,8 +115,9 @@ func (c *Condition) deliverAudit(ev *BaseEvent) {
 	}
 }
 
-// auditEvent builds the audit event of a call of a condition method.
-func (c *Condition) auditEvent(ctx context.Context, auditType uint32, methodID *ua.NodeID, args, out []*ua.Variant, sc ua.StatusCode) *BaseEvent {
+// auditEvent builds the audit event of type auditType of a call of the
+// condition method methodID, which has the contract m.
+func (c *Condition) auditEvent(ctx context.Context, m *uamethod.Method, auditType uint32, methodID *ua.NodeID, args, out []*ua.Variant, sc ua.StatusCode) *BaseEvent {
 	ev := c.srv.methodAuditEvent(ctx, auditType, methodID, c.id, c.cfg.Name, args, out, sc)
 	f := ev.Fields
 	arg := func(i int) *ua.Variant {
@@ -124,14 +132,24 @@ func (c *Condition) auditEvent(ctx context.Context, auditType uint32, methodID *
 		f["ConditionEventId"] = arg(0)
 		f["Comment"] = arg(1)
 	case id.AuditConditionRespondEventType:
-		f["SelectedResponse"] = arg(0)
+		f["SelectedResponse"] = selectedResponse(arg(0))
 	case id.AuditConditionShelvingEventType:
-		if methodID.IntID() == id.ShelvedStateMachineTypeTimedShelve || methodID.IntID() == id.ShelvedStateMachineTypeTimedShelve2 ||
-			methodID.IntID() == id.AlarmConditionTypeShelvingStateTimedShelve || methodID.IntID() == id.AlarmConditionTypeShelvingStateTimedShelve2 {
+		if m == uamethod.ShelvedStateMachineTypeTimedShelve || m == uamethod.ShelvedStateMachineTypeTimedShelve2 {
 			f["ShelvingTime"] = arg(0)
 		}
 	}
 	return ev
+}
+
+// selectedResponse returns the SelectedResponse of an
+// AuditConditionRespondEventType, a UInt32 (Part 9 §5.10.5, Table 125), for
+// that of Respond, an Int32 (§5.6.3). A negative one, which no dialog has, is
+// null; the InputArguments have it.
+func selectedResponse(v *ua.Variant) *ua.Variant {
+	if x, ok := v.Value().(int32); ok && x >= 0 {
+		return ua.MustVariant(uint32(x))
+	}
+	return ua.MustVariant(nil)
 }
 
 // methodAuditEvent builds the AuditUpdateMethodEventType event (Part 5

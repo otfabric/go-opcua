@@ -15,6 +15,7 @@ import (
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uamethod"
 )
 
 // Part 9 §5.7.3 / §5.7.4: Acknowledge and Confirm of an active alarm, the
@@ -87,6 +88,100 @@ func TestAlarms_AddComment(t *testing.T) {
 	require.True(t, is(got.Acked, false), "a comment does not acknowledge")
 	require.Equal(t, "Anonymous", got.ClientUserID)
 	require.ErrorIs(t, e.c.AddComment(context.Background(), cond.NodeID(), []byte{1}, "x"), ua.StatusBadEventIDUnknown)
+
+	// "If the Comment field is NULL (both locale and text are empty) it shall
+	// be ignored ... and an error (Bad_InvalidArgument) shall be returned. To
+	// reset the Comment an empty text with a locale shall be provided."
+	ctx := context.Background()
+	require.ErrorIs(t, e.c.AddComment(ctx, cond.NodeID(), ev.EventID, ""), ua.StatusBadInvalidArgument)
+	var ce *uamethod.CallError
+	for name, comment := range map[string]*ua.Variant{"null text": ua.MustVariant(&ua.LocalizedText{}), "null Variant": {}} {
+		_, err := uamethod.ConditionTypeAddComment.Call(ctx, e.c, cond.NodeID(), nil, []*ua.Variant{ua.MustVariant(ev.EventID), comment})
+		require.ErrorAs(t, err, &ce, name)
+		require.Equal(t, ua.StatusBadInvalidArgument, ce.Status, name)
+		require.Equal(t, []ua.StatusCode{ua.StatusOK, ua.StatusBadOutOfRange}, ce.InputArgumentResults, name)
+	}
+	require.Equal(t, "checked", cond.State().Comment.Text)
+	require.NoError(t, uamethod.CallConditionTypeAddComment(ctx, e.c, cond.NodeID(), nil, &uamethod.ConditionTypeAddCommentInput{
+		EventID: ev.EventID, Comment: ua.NewLocalizedTextWithLocale("", "en")}))
+	require.Equal(t, "", cond.State().Comment.Text)
+	// The null EventId is none of the condition (OPC 10000-6 §5.1.9: the null
+	// Variant is the null ByteString).
+	for name, eventID := range map[string]*ua.Variant{"null ByteString": ua.MustVariant([]byte(nil)), "null Variant": {}} {
+		_, err := uamethod.ConditionTypeAddComment.Call(ctx, e.c, cond.NodeID(), nil, []*ua.Variant{eventID, ua.MustVariant(ua.NewLocalizedText("x"))})
+		require.ErrorIs(t, err, ua.StatusBadEventIDUnknown, name)
+	}
+}
+
+// Part 9 §5.8.17.2, §5.8.17.4, §5.8.17.6: "all Servers shall also allow
+// Clients to call the Unshelve Method by specifying ConditionId as the
+// ObjectId", with the Method of the ShelvedStateMachineType or of the
+// ShelvingState of the AlarmConditionType.
+func TestAlarms_ShelvingByConditionID(t *testing.T) {
+	e := newAlarmEnv(t)
+	ctx := context.Background()
+	cond := e.alarm(t, server.ConditionConfig{Shelving: true})
+	for name, m := range map[string]struct{ timed, oneShot, unshelve uint32 }{
+		"type":     {id.ShelvedStateMachineTypeTimedShelve, id.ShelvedStateMachineTypeOneShotShelve, id.ShelvedStateMachineTypeUnshelve},
+		"instance": {id.AlarmConditionTypeShelvingStateTimedShelve, id.AlarmConditionTypeShelvingStateOneShotShelve, id.AlarmConditionTypeShelvingStateUnshelve},
+	} {
+		nid := func(m uint32) *ua.NodeID { return ua.NewNumericNodeID(0, m) }
+		require.NoError(t, uamethod.CallShelvedStateMachineTypeTimedShelve(ctx, e.c, cond.NodeID(), nid(m.timed),
+			&uamethod.ShelvedStateMachineTypeTimedShelveInput{ShelvingTime: 60000}), name)
+		require.Equal(t, server.TimedShelved, cond.State().Shelving, name)
+		require.NoError(t, uamethod.CallShelvedStateMachineTypeOneShotShelve(ctx, e.c, cond.NodeID(), nid(m.oneShot)), name)
+		require.Equal(t, server.OneShotShelved, cond.State().Shelving, name)
+		require.NoError(t, uamethod.CallShelvedStateMachineTypeUnshelve(ctx, e.c, cond.NodeID(), nid(m.unshelve)), name)
+		require.Equal(t, server.Unshelved, cond.State().Shelving, name)
+	}
+	require.NoError(t, uamethod.CallShelvedStateMachineTypeTimedShelve2(ctx, e.c, cond.NodeID(), nil,
+		&uamethod.ShelvedStateMachineTypeTimedShelve2Input{ShelvingTime: 60000, Comment: ua.NewLocalizedText("maintenance")}))
+	require.Equal(t, "maintenance", cond.State().Comment.Text)
+	// An alarm without a ShelvingState has none.
+	plain := e.alarm(t, server.ConditionConfig{Name: "Plain"})
+	require.ErrorIs(t, uamethod.CallShelvedStateMachineTypeUnshelve(ctx, e.c, plain.NodeID(), nil), ua.StatusBadMethodInvalid)
+}
+
+// Part 9 §5.5.7: "A copy of the instance of RefreshStartEventType is queued
+// into the Event stream for every Notifier MonitoredItem in the Subscription.
+// Each of the Event copies shall contain the same EventId", and so for the
+// RefreshEndEventType.
+func TestAlarms_ConditionRefreshEventIDs(t *testing.T) {
+	e := newAlarmEnv(t)
+	ctx := context.Background()
+	cond := e.alarm(t, server.ConditionConfig{})
+	require.NoError(t, cond.SetActive(true))
+	srv := ua.NewNumericNodeID(0, id.Server)
+	sub, ch, err := e.c.NewSubscription().Interval(fastInterval).
+		MonitorEvents(opcua.NewConditionEventFilter(), srv).
+		MonitorEvents(opcua.NewConditionEventFilter(), srv).Start(ctx)
+	require.NoError(t, err)
+	cleanup.Register(t, func() { _ = sub.Cancel(ctx) })
+	s := &condStream{sub: sub, ch: ch}
+	require.NoError(t, sub.ConditionRefresh(ctx))
+	start1 := s.next(t, "first RefreshStart", (*opcua.ConditionEvent).IsRefreshStart)
+	got := []*opcua.ConditionEvent{}
+	collect := func(ev *opcua.ConditionEvent) bool {
+		got = append(got, ev)
+		return ev.IsRefreshEnd()
+	}
+	end1 := s.next(t, "first RefreshEnd", collect)
+	end2 := s.next(t, "second RefreshEnd", collect)
+	var start2 *opcua.ConditionEvent
+	conds := 0
+	for _, ev := range got {
+		switch {
+		case ev.IsRefreshStart():
+			start2 = ev
+		case cond.NodeID().Equal(ev.ConditionID):
+			conds++
+		}
+	}
+	require.NotNil(t, start2)
+	require.Equal(t, start1.EventID, start2.EventID)
+	require.Equal(t, end1.EventID, end2.EventID)
+	require.NotEqual(t, start1.EventID, end1.EventID)
+	require.Equal(t, 2, conds, "the retained condition, once per item")
 }
 
 // Part 9 §5.5.4 / §5.5.5: Disable reports Retain false and the state as
@@ -201,7 +296,14 @@ func TestAlarms_ConditionRefreshErrors(t *testing.T) {
 	require.ErrorIs(t, e.c.ConditionRefresh(ctx, 4242), ua.StatusBadSubscriptionIDInvalid)
 	// The subscription of another session is not the caller's.
 	other := newClient(t, e.url)
-	require.ErrorIs(t, other.ConditionRefresh(ctx, sub.SubscriptionID), ua.StatusBadSubscriptionIDInvalid)
+	require.ErrorIs(t, other.ConditionRefresh(ctx, sub.SubscriptionID), ua.StatusBadUserAccessDenied)
+	require.ErrorIs(t, other.ConditionRefresh2(ctx, sub.SubscriptionID, 1), ua.StatusBadUserAccessDenied)
+	// A subscription without event items (Table 19).
+	empty, _, err := e.c.NewSubscription().Interval(fastInterval).Start(ctx)
+	require.NoError(t, err)
+	cleanup.Register(t, func() { _ = empty.Cancel(ctx) })
+	require.ErrorIs(t, empty.ConditionRefresh(ctx), ua.StatusBadNothingToDo)
+	require.ErrorIs(t, empty.ConditionRefresh2(ctx, 1), ua.StatusBadMonitoredItemIDInvalid)
 	// ConditionRefresh on the Server object is accepted too.
 	r, err := e.c.Call(ctx, &ua.CallMethodRequest{ObjectID: ua.NewNumericNodeID(0, id.Server),
 		MethodID: ua.NewNumericNodeID(0, id.ConditionTypeConditionRefresh), InputArguments: []*ua.Variant{ua.MustVariant(sub.SubscriptionID)}})
