@@ -152,9 +152,17 @@ func (s *readerSnap) version(nm *message.NetworkMessage, enc encoding) bool {
 	if enc != encUADP || s.groupVersion == 0 || nm.Type != message.NetworkMessageDataSet {
 		return true
 	}
+	return groupVersionOf(nm) == s.groupVersion
+}
+
+// groupVersionOf returns the GroupVersion of a UADP NetworkMessage, 0 if it has
+// none.
+func groupVersionOf(nm *message.NetworkMessage) uint32 {
 	m := nm.UADPMask
-	return m&ua.UADPNetworkMessageContentMaskGroupHeader != 0 && m&ua.UADPNetworkMessageContentMaskGroupVersion != 0 &&
-		nm.GroupHeader.GroupVersion == s.groupVersion
+	if m&ua.UADPNetworkMessageContentMaskGroupHeader != 0 && m&ua.UADPNetworkMessageContentMaskGroupVersion != 0 {
+		return nm.GroupHeader.GroupVersion
+	}
+	return 0
 }
 
 // topicMatch matches an MQTT topic against a filter with + and #.
@@ -236,6 +244,12 @@ func (s *readerSnap) matches(nm *message.NetworkMessage, dsm *message.DataSetMes
 
 // receive handles a message received on a connection.
 func (p *PubSub) receive(c *connection, gen uint64, m *transport.Message) {
+	p.receiveOn(c, gen, m, false)
+}
+
+// receiveOn handles a message received on a connection, std: on the default
+// DiscoveryAddress.
+func (p *PubSub) receiveOn(c *connection, gen uint64, m *transport.Message, std bool) {
 	var enc encoding
 	var encErr error
 	if isGzipped(m) {
@@ -279,7 +293,7 @@ func (p *PubSub) receive(c *connection, gen uint64, m *transport.Message) {
 	c.ctr.BytesReceived += uint64(len(m.Payload))
 	p.unlock()
 	if probe {
-		p.handleProbe(c, gen, m.Payload)
+		p.handleProbe(c, gen, m.Payload, std)
 		return
 	}
 	recv := m.Received
@@ -513,6 +527,12 @@ func (p *PubSub) receive(c *connection, gen uint64, m *transport.Message) {
 			}
 			p.applyMetaData(c, gen, enc, nm.PublisherID, d.DataSetWriterID, d.MetaData, securityOf(nm), keyGroup)
 		}
+		if d := nm.Discovery; d != nil && d.Type == message.DiscoveryDataSetMetaData && !isGood(d.StatusCode) {
+			p.denyMetaData(c, gen, nm.PublisherID, d.DataSetWriterID, got, keyGroup)
+		}
+		if d := nm.Discovery; d != nil && d.Type == message.DiscoveryDataSetWriterConfig && d.WriterGroup != nil {
+			p.applyWriterConfig(c, gen, nm.PublisherID, d, got, keyGroup)
+		}
 		return
 	}
 	if nm.Type != message.NetworkMessageDataSet {
@@ -602,18 +622,23 @@ func (p *PubSub) groupVersionMismatch(c *connection, gen uint64, hdr []*readerSn
 // held.
 func (p *PubSub) refuseVersion(hdr []*readerSnap, nm *message.NetworkMessage, enc encoding, got ua.MessageSecurityMode, keyGroup string) {
 	for _, s := range hdr {
-		if !s.version(nm, enc) && s.secured(got, keyGroup) && s.r.active() {
-			p.versionMismatch(s.r)
+		switch {
+		case !s.secured(got, keyGroup) || !s.r.active():
+		case s.version(nm, enc):
+			s.r.layout.needed = false
+		default:
+			p.versionMismatch(s.r, ua.ConfigurationVersionDataType{})
+			p.layoutMismatch(s.r, groupVersionOf(nm))
 		}
 	}
 }
 
 // versionMismatch counts a message of another version than the reader knows
 // and asks for the DataSetMetaData of that version. p.mu is held.
-func (p *PubSub) versionMismatch(r *dataSetReader) {
+func (p *PubSub) versionMismatch(r *dataSetReader, v ua.ConfigurationVersionDataType) {
 	r.ctr.VersionMismatches++
 	p.count(&r.base, CounterFailedDataSetMessages, 1)
-	p.metaDataMismatch(r)
+	p.metaDataMismatch(r, v)
 }
 
 // reassemble adds a received chunk to the reassembly of its connection
@@ -823,7 +848,7 @@ func (p *PubSub) applyMetaData(c *connection, gen uint64, enc encoding, pub mess
 				continue
 			}
 			r.ctr.MetaDataReceived++
-			r.needMeta = false
+			r.needMeta, r.denied = false, nil
 			if r.md != nil && len(r.md.Fields) > 0 && sameVersion(r.md.ConfigurationVersion, md.ConfigurationVersion) {
 				continue
 			}
@@ -835,7 +860,7 @@ func (p *PubSub) applyMetaData(c *connection, gen uint64, enc encoding, pub mess
 				// one, which it does not announce.
 				continue
 			}
-			r.probeWait = 0
+			r.meta.wait = 0
 			cp, err := clone(md)
 			if err != nil {
 				continue
@@ -848,6 +873,31 @@ func (p *PubSub) applyMetaData(c *connection, gen uint64, enc encoding, pub mess
 				st.fields, st.key = nil, false
 			}
 			p.log.Info("pubsub: reader metadata updated", "reader", r.name, "fields", len(cp.Fields))
+		}
+	}
+}
+
+// denyMetaData ends the probes for a DataSetMetaData the Publisher does not
+// have: "until all needed announcements are received or denied" (Part 14
+// §7.2.4.6.12.2). The readers ask again when they receive messages of the next
+// version.
+func (p *PubSub) denyMetaData(c *connection, gen uint64, pub message.PublisherID, dswid uint16, mode ua.MessageSecurityMode, keyGroup string) {
+	p.lock()
+	defer p.unlock()
+	if c.gen != gen {
+		return
+	}
+	for _, g := range c.rgs {
+		for _, r := range g.readers {
+			if !r.running || !r.hasPub || !samePublisher(r.pub, pub, encUADP) || r.cfg.DataSetWriterID != dswid {
+				continue
+			}
+			if r.mode > ua.MessageSecurityModeNone && (mode < r.mode || r.groupID != keyGroup) {
+				continue
+			}
+			r.needMeta = false
+			v := r.wanted
+			r.denied = &v
 		}
 	}
 }
@@ -1011,7 +1061,7 @@ func (p *PubSub) processDSM(r *dataSetReader, nm *message.NetworkMessage, dsm *m
 	}
 	if !keepAlive && r.md != nil && r.md.ConfigurationVersion != nil && r.md.ConfigurationVersion.MajorVersion != 0 &&
 		hasMajorVersion(dsm, enc) && dsm.MetaDataVersion.MajorVersion != r.md.ConfigurationVersion.MajorVersion {
-		p.versionMismatch(r)
+		p.versionMismatch(r, dsm.MetaDataVersion)
 		return
 	}
 	if !keepAlive && enc == encUADP && minorMismatch(r.md, dsm) {
@@ -1019,11 +1069,11 @@ func (p *PubSub) processDSM(r *dataSetReader, nm *message.NetworkMessage, dsm *m
 			// The MinorVersion changes with the MajorVersion too (Part 14
 			// §6.2.3.2.6): alone it does not say that the DataSetMetaData
 			// of the reader still describes the fields.
-			p.versionMismatch(r)
+			p.versionMismatch(r, dsm.MetaDataVersion)
 			return
 		}
 		// Fields were appended: the others are those the reader knows.
-		p.metaDataMismatch(r)
+		p.metaDataMismatch(r, dsm.MetaDataVersion)
 	}
 
 	r.lastRecv = recv
@@ -1147,7 +1197,7 @@ func (p *PubSub) processDSM(r *dataSetReader, nm *message.NetworkMessage, dsm *m
 	}
 
 	if hs := p.opts.dataSetHandlers; len(hs) > 0 {
-		p.later(func() {
+		p.process(r, func() {
 			for _, h := range hs {
 				h(ds)
 			}
@@ -1158,7 +1208,7 @@ func (p *PubSub) processDSM(r *dataSetReader, nm *message.NetworkMessage, dsm *m
 		if mw, ok := p.opts.targetWriter.(MirrorWriter); ok {
 			m := &MirrorWrite{Reader: r.id, ReaderName: r.name, Mirror: r.mirror, MetaData: r.md, Fields: ds.Fields, Changed: ds.Changed}
 			ctx := p.ctx
-			p.later(func() {
+			p.process(r, func() {
 				if err := mw.WriteMirror(ctx, m); err != nil {
 					p.targetErrors(r, []error{err})
 				}
@@ -1260,7 +1310,8 @@ func (r *dataSetReader) targetIndex(j int) int {
 
 // writeTargets writes the fields of a received DataSet to the target
 // variables of a reader, applying the OverrideValueHandling to Bad values.
-// p.mu is held; the writes run after it is released.
+// p.mu is held; the writes run after it is released, at the ProcessingOffset
+// of the reader.
 func (p *PubSub) writeTargets(r *dataSetReader, ds *ReceivedDataSet) {
 	tw := p.opts.targetWriter
 	if tw == nil || len(r.targets) == 0 {
@@ -1302,7 +1353,9 @@ func (p *PubSub) writeTargets(r *dataSetReader, ds *ReceivedDataSet) {
 		}
 		writes = append(writes, TargetWrite{Reader: r.id, Target: t, Value: dv})
 	}
-	p.submitWrites(r, writes)
+	if f := p.writesOf(r, writes); f != nil {
+		p.process(r, f)
+	}
 }
 
 func lastUsable(dv *ua.DataValue) *ua.DataValue {
@@ -1338,21 +1391,24 @@ func (p *PubSub) applyOverrides(r *dataSetReader) {
 		case ua.OverrideValueHandlingDisabled:
 		}
 	}
-	p.submitWrites(r, writes)
+	if f := p.writesOf(r, writes); f != nil {
+		// What was received before is processed before.
+		p.processNow(r, f)
+	}
 }
 
-func (p *PubSub) submitWrites(r *dataSetReader, writes []TargetWrite) {
+// writesOf returns what submits the writes of a reader, nil for none. p.mu is
+// held.
+func (p *PubSub) writesOf(r *dataSetReader, writes []TargetWrite) func() {
 	if len(writes) == 0 {
-		return
+		return nil
 	}
 	tw := p.opts.targetWriter
 	ctx := p.ctx
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	p.later(func() {
-		p.targetErrors(r, tw.WriteTargets(ctx, writes))
-	})
+	return func() { p.targetErrors(r, tw.WriteTargets(ctx, writes)) }
 }
 
 func (p *PubSub) targetErrors(r *dataSetReader, errs []error) {

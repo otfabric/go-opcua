@@ -47,7 +47,7 @@ func (b *bridgeServer) call(t *testing.T, fn func(ctx context.Context) ua.Status
 }
 
 func bridgeConfig(name string) *ua.PubSubConfiguration2DataType {
-	conn := pubsub.UDPConnection(name, "opc.udp://239.0.0.1:4840", uint16(7))
+	conn := pubsub.UDPConnection(name, psURL(name), uint16(7))
 	conn.WriterGroups = []*ua.WriterGroupDataType{pubsub.WriterGroup("G", 0, time.Second)}
 	return &ua.PubSubConfiguration2DataType{Connections: []*ua.PubSubConnectionDataType{conn}}
 }
@@ -102,7 +102,7 @@ func TestPubSubBridge(t *testing.T) {
 		u, sc = b.srv.UpdatePubSubConfiguration(ctx, bridgeConfig("B"), false, []*ua.PubSubConfigurationRefDataType{{ConfigurationMask: refAdd | refConn}})
 		return sc
 	}))
-	_, err := rt.AddConnection(pubsub.UDPConnection("Other", "opc.udp://239.0.0.1:4840", uint16(8)))
+	_, err := rt.AddConnection(pubsub.UDPConnection("Other", psURL("Other"), uint16(8)))
 	require.NoError(t, err)
 	require.True(t, errors.Is(u.Revert(), server.ErrPubSubChanged))
 	_, ok = rt.Lookup(pubsub.KindConnection, pubsub.Root, "B")
@@ -235,12 +235,12 @@ func TestPubSubConfigurationTransaction(t *testing.T) {
 	server.SetPubSubBeforeReconcile(b.srv, func() {
 		go func() {
 			res := psCall(t, c, nid(id.PublishSubscribe), nid(id.PublishSubscribeAddConnection),
-				eoArg(pubsub.UDPConnection("ByMethod", "opc.udp://239.0.0.1:4840", uint16(21))))
+				eoArg(pubsub.UDPConnection("ByMethod", psURL("ByMethod"), uint16(21))))
 			others <- res.StatusCode
 		}()
 		go func() {
 			err := b.srv.ChangePubSubConfiguration(func(rt *pubsub.PubSub) error {
-				_, err := rt.AddConnection(pubsub.UDPConnection("ByAPI", "opc.udp://239.0.0.1:4840", uint16(22)))
+				_, err := rt.AddConnection(pubsub.UDPConnection("ByAPI", psURL("ByAPI"), uint16(22)))
 				return err
 			})
 			sc := ua.StatusOK

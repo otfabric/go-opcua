@@ -439,14 +439,14 @@ func TestPublisherIDTypeOfProbe(t *testing.T) {
 	require.NoError(t, err)
 	wide, err := message.PublisherIDFromVariant(ua.MustVariant(uint32(7)))
 	require.NoError(t, err)
-	r := &dataSetReader{running: true, hasPub: true, pub: num, cfg: &ua.DataSetReaderDataType{}}
+	r := &dataSetReader{running: true, hasPub: true, pub: num, cfg: &ua.DataSetReaderDataType{}, meta: probing{info: message.InformationDataSetMetaData}}
 	c := &connection{rgs: []*readerGroup{{readers: []*dataSetReader{r}}}}
 	nm := &message.NetworkMessage{PublisherID: wide, UADPMask: ua.UADPNetworkMessageContentMaskPublisherID, Request: &message.DiscoveryRequest{
 		Layout: message.DiscoveryLayoutSpec, ProbeType: message.ProbePublisherInformation, InformationType: message.InformationDataSetMetaData}}
 	now := time.Now()
 	p.markProbeSeen(c, nm, now)
-	require.Zero(t, r.probeSeen)
+	require.Zero(t, r.meta.seen)
 	nm.PublisherID = num
 	p.markProbeSeen(c, nm, now)
-	require.Equal(t, now, r.probeSeen)
+	require.Equal(t, now, r.meta.seen)
 }

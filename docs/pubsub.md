@@ -214,8 +214,14 @@ tries again at the `WithRetryInterval`.
 A connection with the unicast address of another host as the destination is an
 extension, which other stacks have as well: §7.3.2.3 has `localhost` there and
 the destination in the WriterGroup only. The Address and Topic of a DataSetReader
-are refused. Part 14 makes the Address unique among the UDP connections of an
-application (§7.3.2.1), which is not checked.
+are refused.
+
+The Address of a UDP connection, the URL and the NetworkInterface, is unique among
+the connections of a configuration (§7.3.2.1): a second connection to the same
+multicast group, broadcast address or `localhost` port is refused, also one that
+a Method, a configuration file or a UAFX Connection adds. What sends to and
+receives from a group is one connection (§7.3.2.2). Connections to a unicast
+host, the extension, are not compared: there the Address is a destination.
 
 ## Ethernet
 
@@ -808,7 +814,7 @@ The runtime executes these TransportSettings and refuses any other:
 
 | Component | Datagram transport | Broker transport |
 |---|---|---|
-| PubSubConnection | `DatagramConnectionTransportDataType`, `DatagramConnectionTransport2DataType` | `BrokerConnectionTransportDataType` (its ResourceUri and AuthenticationProfileUri are not used: the credentials are those of `WithTransportConfig`) |
+| PubSubConnection | `DatagramConnectionTransportDataType`, `DatagramConnectionTransport2DataType` | `BrokerConnectionTransportDataType` ([credentials](#credentials-of-a-broker)) |
 | WriterGroup | `DatagramWriterGroupTransportDataType`, `DatagramWriterGroupTransport2DataType` | `BrokerWriterGroupTransportDataType` |
 | DataSetWriter | none (Part 14 §6.4.1.5) | `BrokerDataSetWriterTransportDataType` |
 | ReaderGroup | none (§6.4.1.4) | none (§6.4.2.4) |
@@ -845,6 +851,46 @@ not do what it asks for. For UAFX the StatusCode is that of Part 81
 §6.2.4.3.9.2 for a "communication configuration [that] cannot be applied". The
 policy is of the PubSub runtime only: package `ua` decodes an ExtensionObject
 of an unknown type, as Part 6 §5.2.2.15 has it, and does not refuse it.
+
+### Other ExtensionObjects
+
+The same table of results applies to the other ExtensionObjects of the
+configuration. The Path ends with the field.
+
+| Field | Types | Absent or null |
+|---|---|---|
+| MessageSettings of a WriterGroup (§6.2.6.7.1) | `UadpWriterGroupMessageDataType`, `JsonWriterGroupMessageDataType` | the default masks of the library |
+| MessageSettings of a DataSetWriter (§6.2.4.5.1) | `UadpDataSetWriterMessageDataType`, `JsonDataSetWriterMessageDataType`, as the group | the default masks of the library |
+| MessageSettings of a ReaderGroup (§6.2.8.2.1) | none (§6.3.1.2, §6.3.2.2) | the only value |
+| MessageSettings of a DataSetReader (§6.2.9.13.1) | `UadpDataSetReaderMessageDataType`, `JsonDataSetReaderMessageDataType` | no filter beyond the ids |
+| SubscribedDataSet of a DataSetReader (§6.2.10) | `TargetVariablesDataType`, `SubscribedDataSetMirrorDataType` | the DataSets go to the DataSetHandlers only |
+| DataSetSource of a PublishedDataSet (§6.2.3.5) | `PublishedDataItemsDataType`, `PublishedEventsDataType`, `PublishedActionDataType`, `PublishedActionMethodDataType` | an empty DataSet; refused if its DataSetMetaData has fields, as the runtime has no custom source |
+| Address of a PubSubConnection (§6.2.7.3) | `NetworkAddressUrlDataType` with a Url | refused |
+| DiscoveryAddress (§6.4.1.2.1) | `NetworkAddressUrlDataType` | the default of the transport ([UADP discovery](#uadp-discovery)) |
+| Address of a datagram WriterGroup (§6.4.1.3.4) | `NetworkAddressUrlDataType` with a Url | the Address of the connection |
+| Address of a datagram DataSetReader (§6.4.1.6.1) | none | the only value |
+
+Part 14 says of MessageSettings what it says of TransportSettings ("If no
+concrete subtype is defined for the message mapping, the field shall be null"),
+and of the others which abstract type they have. That a subtype the runtime
+does not know is refused is library policy for all of them.
+
+### Credentials of a broker
+
+The ResourceUri and AuthenticationProfileUri of broker TransportSettings name
+the credentials (Part 14 §6.4.2.2 to §6.4.2.6). The runtime has no
+KeyCredentialConfiguration to look them up in; the `WithTransportConfig` hook,
+which has the configuration of the connection, sets them in the
+`transport.Config`.
+
+- A PubSubConnection with one of the two is in the Error state, and nothing is
+  opened, while the hook gives no credentials: no Username, no `username`
+  connection property and no TLS client certificate (§6.4.2.2.2). It tries again
+  as after any failure to open. An AuthenticationProfileUri without ResourceUri
+  asks for credentials too (library interpretation).
+- A WriterGroup, DataSetWriter or DataSetReader with a value that is not empty
+  and not that of its connection is refused: it "overrides" the credentials for
+  one queue, and the runtime authenticates a connection once.
 
 ## Datagram QoS
 
@@ -918,14 +964,28 @@ Versions before v1.43.0 ignored, and v1.43.0 refuses:
 - TransportSettings of a type they do not know, or without a decoded body, at
   every level;
 - any TransportSettings of a ReaderGroup;
+- MessageSettings, a SubscribedDataSet, a DiscoveryAddress and the Address of a
+  DataSetReader of a type they do not know or without a decoded body, and
+  MessageSettings of a ReaderGroup
+  ([Other ExtensionObjects](#other-extensionobjects));
+- a ResourceUri or AuthenticationProfileUri of a broker WriterGroup,
+  DataSetWriter or DataSetReader that is not that of its connection;
 - those of a PubSubConnection that are not for it;
 - a HeaderLayoutUri of Part 14 Annex A beside parameters that are not those of
   the layout;
-- a SamplingOffset or PublishingOffset that is not finite.
+- a SamplingOffset or PublishingOffset that is not finite, and the
+  PublishingInterval, ReceiveOffset and ProcessingOffset of a UADP DataSetReader;
+- a second UDP connection with the Address of another one, such as a publishing
+  and a receiving connection of one multicast group: put their WriterGroups and
+  ReaderGroups into one connection ([UDP addresses](#udp-addresses)).
 
 They sent, and v1.43.0 does not send, the messages of a WriterGroup without an
 Address on a connection to `opc.udp://localhost:port`: it is in the Error state
 ([UDP addresses](#udp-addresses)).
+
+They connected without credentials to a broker whose PubSubConnection has a
+ResourceUri or AuthenticationProfileUri; v1.43.0 does not
+([credentials](#credentials-of-a-broker)).
 
 They sent, and v1.43.0 sends as not valid, a RawData DataSet with a string
 without MaxStringLength or an array without ArrayDimensions (see
@@ -1022,9 +1082,27 @@ start and then every PublishingInterval. With one of them it is scheduled
 - A cycle that is late is not made up for: the next one begins with the next
   interval.
 
-The offsets have to be finite. The ReceiveOffset, ProcessingOffset and
-PublishingInterval of a DataSetReader are carried, not applied: a DataSet is
-delivered when it is received.
+The offsets have to be finite.
+
+A UADP DataSetReader with a PublishingInterval processes what it receives at its
+ProcessingOffset (§6.3.1.4.7 to §6.3.1.4.9):
+
+- The DataSetHandlers, the writes to the target variables and the mirror wait
+  for the first ProcessingOffset from the reception on, in PublishingIntervals
+  that begin as those of the publisher. What is received behind the offset is
+  processed in the next interval, an offset behind the interval is its end. The
+  handlers then run on a goroutine of the reader.
+- The sequence numbers, the state, the counters and the MessageReceiveTimeout do
+  not wait. The override values of a reader that times out are written at once,
+  after what it received in time; what waits is discarded with a reader that is
+  disabled or stopped.
+- At most 1024 DataSetMessages of a reader wait. With more they are processed at
+  once, on the goroutine that receives; none is lost.
+- With a negative ProcessingOffset, with a ProcessingOffset and a ReceiveOffset
+  of 0 (the settings of a reader that has none) and without PublishingInterval a
+  DataSet is processed when it is received.
+- The ReceiveOffset says when a message is expected. Part 14 has no action for
+  it: it is carried, and a message at another time is taken.
 
 ## RawData
 
@@ -1062,7 +1140,13 @@ With the Variant encoding an Uncertain field is a DataValue with its status,
 a Bad one its StatusCode (Table 34).
 
 In the JSON mapping RawData is not an encoding of its own: it leaves the UaType
-out, of a Variant as of a DataValue (§6.2.4.2 Tables 32 and 35). Events are
+out, of a Variant as of a DataValue (§6.2.4.2 Tables 32 and 35). It is an option
+of the VerboseEncoding (FieldEncoding2 of the JsonDataSetMessageContentMask) and
+ignored in the CompactEncoding (FieldEncoding1 and FieldEncoding2) and the
+deprecated ReversibleFieldEncoding (FieldEncoding1), §6.3.2.3.1 Table 112.
+Without these bits, where Table 112 has the deprecated NonReversibleEncoding
+without UaType, the CompactEncoding is sent, and the UaType left out with
+RawData. Events are
 encoded as Variant when DataValue bits are set (§7.2.5.4.1). With the Variant
 encoding a Bad field is its StatusCode there too, and the status of an Uncertain
 one is not sent: the Status of the DataSetMessage is Uncertain (Table 35), and a
@@ -1115,8 +1199,15 @@ A DataSetReader with UADPDataSetReaderMessageDataType settings (§6.3.1.4):
 
 - GroupVersion: a NetworkMessage of another GroupVersion, or without one, is
   refused. It counts as VersionMismatch and FailedDataSetMessages, not as
-  malformed, and the reader asks for the DataSetMetaData of its writer. The
-  reader takes the new layout with a new configuration. 0 takes any version.
+  malformed, and the reader asks for the DataSetMetaData and the DataSetWriter
+  configuration of its writer. It takes the GroupVersion of the messages, and the
+  NetworkMessageNumber and DataSetOffset it was configured with, from the
+  announcement with that GroupVersion, at once or with the next message of that
+  version (§7.2.4.6.9); the message that shows the new version is lost. What it
+  takes is of the running reader: the configuration, the address space and what
+  is stored keep the configured values, with which a restarted reader begins.
+  Without discovery the reader takes a new configuration. 0 takes any version and
+  learns none.
 - NetworkMessageNumber: the reader takes the NetworkMessages with this number;
   one without the field has number 1. 0 takes any.
 - DataSetOffset: without PayloadHeader the reader takes the DataSetMessage at
@@ -1200,10 +1291,18 @@ Datagram connections (UDP) exchange discovery probes and announcements
 (Part 14 §7.2.4.6), in the spec layout or the one of the OPC Foundation .NET
 stack (`message.DiscoveryLayoutDotNet`).
 
+- **DiscoveryAddress.** That of the connection's
+  `DatagramConnectionTransportDataType` or
+  `DatagramConnectionTransport2DataType`. Without one a UDP connection has the
+  default of Part 14 §7.3.2.1, `opc.udp://224.0.2.14:4840`: it joins that group
+  (with the NetworkInterface of its Address), and takes discovery messages from
+  it only. An error to open it is logged at debug level; the connection works
+  without. A connection with a loopback IP address, whose messages stay on the
+  host, has no default (library interpretation), nor has one of that group
+  itself. `DiscoveryOptions.Disabled` opens none.
 - **Publisher.** It listens for probes on its connection address when that is
   a multicast group or a broadcast address (a unicast address belongs to the subscriber), and on the
-  `DiscoveryAddress` of the connection's `DatagramConnectionTransportDataType`
-  or `DatagramConnectionTransport2DataType`. It answers PublisherEndpoints
+  DiscoveryAddress of the connection. It answers PublisherEndpoints
   (with `DiscoveryOptions.Endpoints`, Bad_NotSupported without),
   DataSetMetaData, DataSetWriter configuration, WriterGroup configuration,
   PubSubConnection and FindApplications probes (with
@@ -1211,7 +1310,9 @@ stack (`message.DiscoveryLayoutDotNet`).
   DataSetMetaData and writer configuration announcements go to the connection
   address or the Address of the writer group, where the subscribers listen,
   secured like the writer group they
-  describe; the others go to the DiscoveryAddress. Announcements larger than
+  describe; the others go to the DiscoveryAddress. One that is the default goes
+  where the probe came from: there or to the multicast or broadcast connection
+  address; what is announced without a probe goes to the latter if there is one. Announcements larger than
   the `DiscoveryMaxMessageSize` (4096 bytes for UDP if 0, §7.3.2.1) are chunked. With a `DiscoveryAnnounceRate`
   (`DatagramWriterGroupTransport2DataType`, or the connection's
   `DatagramConnectionTransport2DataType`) the DataSetMetaData of the writers and
@@ -1232,18 +1333,30 @@ stack (`message.DiscoveryLayoutDotNet`).
   announcement (kind and writer or group) is sent at most once every
   `MinInterval` (default 500 ms, §7.2.4.6.12.2), and all announcements in
   answer to probes together at most `Rate` per second in bursts of `Burst`
-  (default 20 and 20) per connection. Probes over the limit are counted as
-  `DiscoveryRequestsIgnored`.
+  (default 20 and 20) per connection. What is over the limit is announced later,
+  once; duplicate probes meanwhile are discarded, and probes for other
+  DataSetWriters of the group join the DataSetWriter configuration that waits
+  ("one aggregated discovery announcement"). Probes not answered at once are
+  counted as `DiscoveryRequestsIgnored`.
 - **Subscriber.** A UADP reader with a PublisherId and DataSetWriterId but no
   DataSetMetaData, or whose DataSetMetaData has another MajorVersion than the
   messages it receives, probes for it after a random delay of 100 to 500 ms,
-  on the DiscoveryAddress or a multicast connection address, once it receives
-  messages. A DataSetMetaData with fields and no ConfigurationVersion is for every
-  version: announced DataSetMetaData replace it if they have other fields. The
-  reader does not use the DataSetWriter configuration announcements. It does not probe
+  on the DiscoveryAddress, once it receives messages. The probes alternate
+  between the default DiscoveryAddress and a multicast or broadcast connection
+  address, where publishers of earlier versions of this library, and others
+  without a DiscoveryAddress, listen. A DataSetMetaData with fields and no ConfigurationVersion is for every
+  version: announced DataSetMetaData replace it if they have other fields. A
+  reader with a GroupVersion probes for the DataSetWriter configuration, too, when
+  its messages have another one, see "Distribution and fixed layout". It does not probe
   while another subscriber's probe for the same writer is recent, and repeats
   the probe at an interval doubling from 500 ms to `MaxProbeInterval`
-  (default 8 s) until the announcement arrives.
+  (default 8 s) until the announcement arrives. A DataSetMetaData announcement with
+  a Bad status denies it: the reader asks again when its messages have the next
+  version. A DataSetWriter configuration that
+  is denied, or without a usable layout, is not asked for again until the messages
+  have the next GroupVersion. Announcements are taken with the security the reader
+  requires of its messages; they have no replay protection, which Part 14
+  §7.2.4.4.3.2 has for DataSetMessages.
 
 Set the options with `pubsub.WithDiscovery(pubsub.DiscoveryOptions{...})`;
 `Disabled` turns discovery off. Limits: probes are sent and expected
@@ -1308,7 +1421,9 @@ res, err := requestor.CallAction(ctx, pubsub.ActionTarget{
   (`ActionTarget.RequestAddress`, default the Requestor's own address, e.g. a
   shared multicast group) and the responses to the ResponseAddress, which a
   Responder only accepts for the host the request came from or a multicast
-  group, else to its own connection address. The writer group of a
+  group. Without a ResponseAddress they go to the IP address and port the request
+  came from (UDP unicast, §7.3.2.3), on multicast and broadcast to its own
+  connection address. The writer group of a
   Responder (and its Action writers) is PreOperational until its connection
   is subscribed to where the requests arrive (the request queue on a broker,
   after the SUBACK or attach): once it is Operational, requests are heard.
@@ -1352,7 +1467,8 @@ res, err := requestor.CallAction(ctx, pubsub.ActionTarget{
   with the ActionResponder configuration of the connection (announcement 6,
   `ua-action-responder`) retained on `<prefix>/<encoding>/action-responder/<responder>`
   when the request queue has the default form; on a datagram transport on
-  the discovery channel (DiscoveryAddress or shared address), again every
+  the discovery channel (the configured DiscoveryAddress, a shared address, or
+  the default DiscoveryAddress), again every
   DiscoveryAnnounceRate. It answers a DataSetMetaData probe for an Action
   writer with the ActionMetaData and a PubSubConnections probe also with
   the ActionResponder. A Requestor gets it with

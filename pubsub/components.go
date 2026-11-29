@@ -75,6 +75,10 @@ type connection struct {
 	// messages the connection received (see nonceTracker).
 	nonces  *nonceTracker
 	limiter *discoveryLimiter
+	// delayed are the announcements that wait for the limiter, answers is
+	// the timer of the next one.
+	delayed map[discoveryKey]*probeAnswer
+	answers *timerRef
 	// gzip compresses the JSON messages the connection sends
 	// (JsonCompression); gzipWarned is set once it was logged that the
 	// transport cannot carry the compressed content type.
@@ -247,6 +251,9 @@ type dataSetReader struct {
 	dsOffset     uint16
 	// classID is the DataSetClassId filter of a UADP reader, nil for none.
 	classID *ua.GUID
+	// proc is the ProcessingOffset of a UADP reader, nil if a DataSet is
+	// processed when it is received.
+	proc *processing
 
 	// Subscribing state, guarded by PubSub.mu.
 	running  bool
@@ -257,16 +264,19 @@ type dataSetReader struct {
 	lastGood []*ua.DataValue
 	// Discovery (Part 14 §7.2.4.6.12): heard is set by a NetworkMessage
 	// the header of which matches, needMeta by a DataSetMessage of
-	// another MajorVersion; probe is the timer of the
-	// next probe, probeWait the current interval between probes,
-	// probeSent and probeSeen when this reader and another subscriber
-	// last asked for the DataSetMetaData.
-	heard     bool
-	needMeta  bool
-	probe     *timerRef
-	probeWait time.Duration
-	probeSent time.Time
-	probeSeen time.Time
+	// another MajorVersion; meta and conf are the probes for the
+	// DataSetMetaData and the DataSetWriter configuration.
+	heard    bool
+	needMeta bool
+	// wanted is the version of the last DataSetMessage that did not match
+	// the DataSetMetaData, denied that for which the Publisher has no
+	// DataSetMetaData, nil for none.
+	wanted ua.ConfigurationVersionDataType
+	denied *ua.ConfigurationVersionDataType
+	meta   probing
+	conf   probing
+	// layout is the configuration of the layout from the network.
+	layout readerLayout
 	// names is the index of the field names of md, built for namesOf
 	// (see fieldNames); guarded by PubSub.mu.
 	names   map[string]int
@@ -547,6 +557,9 @@ func (p *PubSub) addConnectionLocked(in *ua.PubSubConnectionDataType) (Component
 		if c.name == in.Name {
 			return 0, fmt.Errorf("pubsub: %s: duplicate name: %w", path, ua.StatusBadBrowseNameDuplicated)
 		}
+		if a := udpAddress(in); a != "" && a == udpAddress(c.cfg) {
+			return 0, duplicateAddress(path, c.name)
+		}
 	}
 	cfg, err := clone(in)
 	if err != nil {
@@ -563,6 +576,9 @@ func (p *PubSub) addConnectionLocked(in *ua.PubSubConnectionDataType) (Component
 	c.broker = isBroker(cfg.TransportProfileURI, c.url)
 	c.disc, _ = datagramDiscoveryOf("", eoValue(cfg.TransportSettings))
 	c.shared = !c.broker && sharedAddress(c.url)
+	if c.disc.url == "" && hasDefaultDiscovery(c) {
+		c.disc.url, c.disc.std = defaultDiscoveryURL, true
+	}
 	c.reasm = uadp.NewReassembler(p.opts.reassembly)
 	c.nonces = newNonceTracker()
 	c.limiter = newDiscoveryLimiter()
@@ -658,6 +674,9 @@ func (p *PubSub) addWriterGroupLocked(c *connection, in *ua.WriterGroupDataType)
 		return 0, err
 	}
 	if err := checkGroupAddress(path, c.url, in); err != nil {
+		return 0, err
+	}
+	if err := checkGroupAuth(path, c.cfg.TransportSettings, in); err != nil {
 		return 0, err
 	}
 	for _, g := range c.wgs {
@@ -794,6 +813,9 @@ func (p *PubSub) addWriterLocked(g *writerGroup, in *ua.DataSetWriterDataType) (
 	if err := validateWriter(path, g.enc, g.conn.broker, in, p.pdsNames()); err != nil {
 		return 0, err
 	}
+	if err := checkQueueAuth(path, g.conn.cfg.TransportSettings, in.TransportSettings); err != nil {
+		return 0, err
+	}
 	if err := validateWriterLayout(path, g.enc, g.cfg.HeaderLayoutURI, in, p.pdsNames()); err != nil {
 		return 0, err
 	}
@@ -919,6 +941,9 @@ func (p *PubSub) addReaderGroupLocked(c *connection, in *ua.ReaderGroupDataType)
 	if err := validateReaderGroup(path, c.cfg.TransportProfileURI, c.broker, in); err != nil {
 		return 0, err
 	}
+	if err := checkReaderAuth(path, c.cfg.TransportSettings, in); err != nil {
+		return 0, err
+	}
 	for _, g := range c.rgs {
 		if g.name == in.Name {
 			return 0, fmt.Errorf("pubsub: %s: duplicate name: %w", path, ua.StatusBadBrowseNameDuplicated)
@@ -1029,6 +1054,9 @@ func (p *PubSub) addReaderLocked(g *readerGroup, in *ua.DataSetReaderDataType) (
 	if err := validateReader(path, g.conn.cfg.TransportProfileURI, g.conn.broker, in); err != nil {
 		return 0, err
 	}
+	if err := checkQueueAuth(path, g.conn.cfg.TransportSettings, in.TransportSettings); err != nil {
+		return 0, err
+	}
 	for _, r := range g.readers {
 		if r.name == in.Name {
 			return 0, fmt.Errorf("pubsub: %s: duplicate name: %w", path, ua.StatusBadBrowseNameDuplicated)
@@ -1051,13 +1079,17 @@ func (p *PubSub) addReaderLocked(g *readerGroup, in *ua.DataSetReaderDataType) (
 		timeout: duration(cfg.MessageReceiveTimeout),
 		md:      cfg.DataSetMetaData,
 		streams: map[streamKey]*stream{},
+		meta:    probing{info: message.InformationDataSetMetaData},
+		conf:    probing{info: message.InformationDataSetWriterConfig},
 	}
 	r.pub, r.hasPub, _ = publisherIDOf(cfg.PublisherID)
 	if ms, ok := eoValue(cfg.MessageSettings).(*ua.UADPDataSetReaderMessageDataType); ok {
 		r.groupVersion, r.nmNumber, r.dsOffset = ms.GroupVersion, ms.NetworkMessageNumber, ms.DataSetOffset
+		r.layout.number, r.layout.offset = r.nmNumber != 0, r.dsOffset != 0
 		if hasFieldID(ms.DataSetClassID) {
 			r.classID = ms.DataSetClassID
 		}
+		r.proc = newProcessing(ms)
 	}
 	if ts, ok := eoValue(cfg.TransportSettings).(*ua.BrokerDataSetReaderTransportDataType); ok {
 		r.brokerTS = ts

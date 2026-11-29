@@ -464,7 +464,7 @@ func TestDiscoveryConfig(t *testing.T) {
 		}, ""},
 		"bad address type": {func(c *ua.PubSubConfigurationDataType) {
 			c.Connections[0].TransportSettings = ua.NewExtensionObject(&ua.DatagramConnectionTransportDataType{DiscoveryAddress: ua.NewExtensionObject(&ua.DatagramWriterGroupTransportDataType{})})
-		}, "DiscoveryAddress must be"},
+		}, "TransportSettings.DiscoveryAddress: encoding TypeId i=21155: must be a NetworkAddressUrlDataType"},
 		"bad scheme": {func(c *ua.PubSubConfigurationDataType) {
 			withDiscoveryAddress(c.Connections[0], "nope", 0, 0)
 		}, "DiscoveryAddress"},

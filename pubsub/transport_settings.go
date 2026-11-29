@@ -79,13 +79,10 @@ var supportedTransportSettings = map[ComponentKind]settingsTable{
 // §6.2.4.3.9.2). The runtime would not do what such TransportSettings ask
 // for, and would lose them.
 func checkTransportSettings(path string, kind ComponentKind, broker bool, eo *ua.ExtensionObject) error {
-	if extobj.Absent(eo) {
-		return nil
-	}
 	path += ": TransportSettings"
-	v, problem := extobj.Structure(eo)
-	if problem != "" {
-		return configErr(path, "%s: %s", extobj.TypeID(eo), problem)
+	v, err := structureOf(path, eo)
+	if v == nil || err != nil {
+		return err
 	}
 	s, ok := supportedTransportSettings[kind][reflect.TypeOf(v)]
 	switch {
@@ -96,7 +93,7 @@ func checkTransportSettings(path string, kind ComponentKind, broker bool, eo *ua
 		if broker {
 			on = "broker"
 		}
-		return configErr(path, "%s: a %s on a %s connection", extobj.TypeID(eo), strings.TrimPrefix(fmt.Sprintf("%T", v), "*ua."), on)
+		return notSupported(path, eo, fmt.Sprintf("on a %s connection", on))
 	case s.check != nil:
 		return s.check(path, v)
 	}
@@ -125,19 +122,15 @@ func checkDatagramWriterGroup2(path string, v *ua.DatagramWriterGroupTransport2D
 // groupAddressOf returns the URL of the Address of the datagram
 // TransportSettings of a WriterGroup (Part 14 §6.4.1.3.4), "" without.
 func groupAddressOf(path string, ts *ua.DatagramWriterGroupTransport2DataType) (string, error) {
-	if extobj.Absent(ts.Address) {
-		return "", nil
-	}
 	path += ".Address"
-	v, problem := extobj.Structure(ts.Address)
-	if problem != "" {
-		return "", configErr(path, "%s: %s", extobj.TypeID(ts.Address), problem)
+	url, _, ok, err := networkAddressOf(path, ts.Address)
+	if err != nil {
+		return "", err
 	}
-	a, ok := v.(*ua.NetworkAddressURLDataType)
-	if !ok || a.URL == "" {
+	if ok && url == "" {
 		return "", configErr(path, "must be a NetworkAddressUrlDataType with a Url")
 	}
-	return a.URL, nil
+	return url, nil
 }
 
 // checkGroupAddress checks that the Address of a WriterGroup is one of the
@@ -191,13 +184,8 @@ func groupAddressError(g *writerGroup) error {
 	if scheme, _ := transport.Scheme(c.url); scheme != udp.Scheme {
 		return nil
 	}
-	shared := c.shared
-	if u, ok := rawConn(c.tc).(interface{ Unicast() bool }); ok {
-		// The name of the address is resolved.
-		shared = !u.Unicast()
-	}
 	switch {
-	case shared && g.url != "":
+	case !unicast(c) && g.url != "":
 		return errGroupAddress
 	case g.url == "" && unicastLocalhost(c.url):
 		return errNoGroupAddress
@@ -212,8 +200,8 @@ func groupAddressError(g *writerGroup) error {
 // (§6.4.1.6.1), a QoS and a Topic (§6.4.1.6.4) are refused.
 func checkDatagramReader(path string, v *ua.DatagramDataSetReaderTransportDataType) error {
 	switch {
-	case v.Address != nil && (eoValue(v.Address) != nil || len(v.Address.RawBody) > 0):
-		return configErr(path, "DatagramDataSetReaderTransportDataType: an Address of the reader is not supported")
+	case !extobj.Absent(v.Address):
+		return configErr(path, "DatagramDataSetReaderTransportDataType: an Address of the reader is not supported (%s)", extobj.TypeID(v.Address))
 	case v.Topic != "":
 		return configErr(path, "DatagramDataSetReaderTransportDataType: a Topic is not supported")
 	}
@@ -241,8 +229,10 @@ func checkDatagramQos(path, category string, datagramQos []*ua.ExtensionObject, 
 // connection: DatagramConnectionTransportDataType (Part 14 §6.4.1.2.2) and
 // DatagramConnectionTransport2DataType (§6.4.1.2.3).
 type datagramDiscovery struct {
-	// url and iface are the DiscoveryAddress, empty without.
+	// url and iface are the DiscoveryAddress, empty without; std tells that
+	// it is the default one.
 	url, iface string
+	std        bool
 	// announce is the DiscoveryAnnounceRate: the interval of the cyclic
 	// announcements, 0 for announcements only in answer to probes.
 	announce time.Duration
@@ -265,17 +255,26 @@ func datagramDiscoveryOf(path string, v any) (datagramDiscovery, error) {
 		d.announce = time.Duration(ts.DiscoveryAnnounceRate) * time.Second
 		d.maxSize = int(ts.DiscoveryMaxMessageSize)
 	}
-	switch a := eoValue(addr).(type) {
-	case nil:
-	case *ua.NetworkAddressURLDataType:
-		if a.URL != "" {
-			if _, err := transport.Scheme(a.URL); err != nil {
-				return d, configErr(path+".DiscoveryAddress", "%v", err)
-			}
-		}
-		d.url, d.iface = a.URL, a.NetworkInterface
-	default:
-		return d, configErr(path+".DiscoveryAddress", "DiscoveryAddress must be a NetworkAddressUrlDataType")
+	path += ".DiscoveryAddress"
+	url, iface, _, err := networkAddressOf(path, addr)
+	if err != nil {
+		return d, err
 	}
+	if url != "" {
+		if _, err := transport.Scheme(url); err != nil {
+			return d, configErr(path, "%v", err)
+		}
+	}
+	d.url, d.iface = url, iface
 	return d, nil
+}
+
+// unicast tells whether a UDP connection has neither a multicast nor a
+// broadcast address. p.mu is held.
+func unicast(c *connection) bool {
+	if u, ok := rawConn(c.tc).(interface{ Unicast() bool }); ok {
+		// The name of the address is resolved.
+		return u.Unicast()
+	}
+	return !c.shared
 }

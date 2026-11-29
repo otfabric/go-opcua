@@ -348,6 +348,20 @@ func TestWalkPubSubNodeIDs(t *testing.T) {
 	keep := func(n *ua.NodeID) (*ua.NodeID, error) { return n, nil }
 	unsupported := Failure{uafx.FxErrorConnectionConfigurationSetInvalid, ua.StatusBadNotSupported}
 	other := ua.NewExtensionObject(&ua.NetworkAddressURLDataType{})
+	// A TypeId without a body is not null.
+	bare := &ua.ExtensionObject{TypeID: ua.NewNumericExpandedNodeID(0, 64711)}
+	for _, cfg := range []*ua.PubSubConfiguration2DataType{
+		{PublishedDataSets: []*ua.PublishedDataSetDataType{{Name: "P", DataSetSource: bare}}},
+		{SubscribedDataSets: []*ua.StandaloneSubscribedDataSetDataType{{Name: "S", SubscribedDataSet: bare}}},
+	} {
+		err := walkPubSubNodeIDs(cfg, keep)
+		assert.Equal(t, unsupported, fxOf(t, err))
+		assert.ErrorContains(t, err, "encoding TypeId i=64711")
+	}
+	assert.NoError(t, walkPubSubNodeIDs(&ua.PubSubConfiguration2DataType{
+		PublishedDataSets:  []*ua.PublishedDataSetDataType{{Name: "P"}, {Name: "Q", DataSetSource: ua.NewExtensionObject(nil)}},
+		SubscribedDataSets: []*ua.StandaloneSubscribedDataSetDataType{{Name: "S", SubscribedDataSet: ua.NewExtensionObject(nil)}},
+	}, keep))
 	err := walkPubSubNodeIDs(&ua.PubSubConfiguration2DataType{PublishedDataSets: []*ua.PublishedDataSetDataType{nil, {Name: "P", DataSetSource: other}}}, keep)
 	assert.Equal(t, unsupported, fxOf(t, err))
 	err = walkPubSubNodeIDs(&ua.PubSubConfiguration2DataType{SubscribedDataSets: []*ua.StandaloneSubscribedDataSetDataType{nil, {Name: "S", SubscribedDataSet: other}}}, keep)

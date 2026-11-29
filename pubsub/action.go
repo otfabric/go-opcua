@@ -32,9 +32,10 @@ import (
 // registered for them. The requests for the writers of a writer group arrive
 // on the address of the connection (datagram transports) or on the QueueName
 // of the group (broker transports, Table 85); the responses go to the
-// ResponseAddress of the request or, without one, to the connection address
-// or the action-response topic that corresponds to the action-request topic
-// the request came on (§7.3.4.7.10).
+// ResponseAddress of the request or, without one, to the sender (UDP unicast,
+// §7.3.2.3), the connection address (other datagram transports) or the
+// action-response topic that corresponds to the action-request topic the
+// request came on (§7.3.4.7.10).
 //
 // The Requestor calls an Action target with [PubSub.CallAction] on one of its
 // connections: it sends an ActionRequest with ActionState Executing, waits
@@ -983,7 +984,7 @@ func actionInputs(md *ua.DataSetMetaDataType, dsm *message.DataSetMessage) ([]*u
 
 // replyAddress returns where to answer a request: the ResponseAddress or
 // the default of the transport (§7.3.4.7.10: the action-response topic of
-// the action-request topic). A datagram ResponseAddress must be the host
+// the action-request topic; §7.3.2.3: the sender). A datagram ResponseAddress must be the host
 // the request came from or a multicast group, so that requests cannot direct
 // responses at third parties. p.mu is held.
 func (p *PubSub) replyAddress(c *connection, enc encoding, nm *message.NetworkMessage, m *transport.Message) (replyTo, bool) {
@@ -1000,7 +1001,11 @@ func (p *PubSub) replyAddress(c *connection, enc encoding, nm *message.NetworkMe
 		}
 		return r, true
 	}
-	if addr == "" || addr == c.url {
+	if addr == "" {
+		r.dest = senderAddress(c, m.Source)
+		return r, true
+	}
+	if addr == c.url {
 		return r, true
 	}
 	if !replyAllowed(addr, m.Source) {
@@ -1009,6 +1014,18 @@ func (p *PubSub) replyAddress(c *connection, enc encoding, nm *message.NetworkMe
 	}
 	r.dest = addr
 	return r, true
+}
+
+// senderAddress is where the responses to a request without ResponseAddress go
+// on UDP unicast: "If the ResponseAddress is not provided, the sender IP address
+// and port of the ActionRequest is used" (§7.3.2.3). It is empty, the address of
+// the connection, for the others. p.mu is held.
+func senderAddress(c *connection, src net.Addr) string {
+	ua, ok := src.(*net.UDPAddr)
+	if scheme, _ := transport.Scheme(c.url); scheme != udp.Scheme || !ok || !unicast(c) {
+		return ""
+	}
+	return udp.Scheme + "://" + ua.String()
 }
 
 // replyAllowed tells whether a datagram response may go to addr for a

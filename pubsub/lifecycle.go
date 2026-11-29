@@ -129,6 +129,7 @@ func (p *PubSub) stopConnection(c *connection) {
 	c.topics = nil
 	c.gen++
 	c.reasm.Reset()
+	c.dropAnswers()
 	p.stopActions(c)
 	close(c.subsCh)
 	c.subsCh, c.subscribed = nil, nil
@@ -160,7 +161,7 @@ func (p *PubSub) transportConfig(c *connection, url, iface string) (transport.Co
 			return cfg, errTransportConfig
 		}
 	}
-	return cfg, nil
+	return cfg, checkCredentials(c.cfg.TransportSettings, &cfg)
 }
 
 // runConnection opens the transport of a connection, retrying while it
@@ -609,8 +610,9 @@ func (p *PubSub) startReader(r *dataSetReader) {
 	r.running = true
 	r.streams = map[streamKey]*stream{}
 	r.lastRecv = time.Now()
-	r.needMeta = false
-	r.probeWait = 0
+	r.needMeta, r.denied, r.wanted = false, nil, ua.ConfigurationVersionDataType{}
+	r.layout.needed = false
+	r.meta.wait, r.conf.wait = 0, 0
 	r.heard = false
 	p.setState(&r.base, ua.PubSubStatePreOperational, nil)
 	p.armTimer(r)
@@ -623,14 +625,13 @@ func (p *PubSub) stopReader(r *dataSetReader, override bool) {
 		return
 	}
 	r.running = false
+	p.dropProcessing(r)
 	if r.timer != nil {
 		r.timer.t.Stop()
 		r.timer = nil
 	}
-	if r.probe != nil {
-		r.probe.t.Stop()
-		r.probe = nil
-	}
+	r.meta.stop()
+	r.conf.stop()
 	if override && r.state == ua.PubSubStateOperational {
 		p.applyOverrides(r)
 	}
