@@ -9,6 +9,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/otfabric/go-opcua/internal/extobj"
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -370,8 +371,16 @@ func (u *configUpdate) pdsElement(r *ua.PubSubConfigurationRefDataType) (*elemen
 // ConnectionProperties the file has.
 func connMatches(have, want *ua.PubSubConnectionDataType) bool {
 	return have.TransportProfileURI == want.TransportProfileURI &&
-		sameEncoding(have.Address, want.Address) && sameEncoding(have.TransportSettings, want.TransportSettings) &&
+		sameEncoding(have.Address, want.Address) && sameTransportSettings(have.TransportSettings, want.TransportSettings) &&
 		hasProperties(have.ConnectionProperties, want.ConnectionProperties)
+}
+
+// sameTransportSettings reports whether a and b have the same encoding and
+// are both absent or both not: the encoding leaves out the body of a type
+// that is not known, so that of an object with such a body and no TypeId is
+// the one of null.
+func sameTransportSettings(a, b *ua.ExtensionObject) bool {
+	return extobj.Absent(a) == extobj.Absent(b) && sameEncoding(a, b)
 }
 
 func hasProperties(have, want []*ua.KeyValuePair) bool {
@@ -498,20 +507,20 @@ func writerGroupMatches(have, want *ua.WriterGroupDataType) bool {
 			SecurityMode: g.SecurityMode, SecurityGroupID: g.SecurityGroupID, SecurityKeyServices: g.SecurityKeyServices,
 			MaxNetworkMessageSize: g.MaxNetworkMessageSize, PublishingInterval: g.PublishingInterval,
 			KeepAliveTime: g.KeepAliveTime, Priority: g.Priority, HeaderLayoutURI: g.HeaderLayoutURI,
-			TransportSettings: g.TransportSettings, MessageSettings: g.MessageSettings,
+			MessageSettings: g.MessageSettings,
 		}
 	}
-	return sameEncoding(key(have), key(want)) && hasProperties(have.GroupProperties, want.GroupProperties)
+	return sameEncoding(key(have), key(want)) && sameTransportSettings(have.TransportSettings, want.TransportSettings) && hasProperties(have.GroupProperties, want.GroupProperties)
 }
 
 func readerGroupMatches(have, want *ua.ReaderGroupDataType) bool {
 	key := func(g *ua.ReaderGroupDataType) *ua.ReaderGroupDataType {
 		return &ua.ReaderGroupDataType{
 			SecurityMode: g.SecurityMode, SecurityGroupID: g.SecurityGroupID, SecurityKeyServices: g.SecurityKeyServices,
-			MaxNetworkMessageSize: g.MaxNetworkMessageSize, TransportSettings: g.TransportSettings, MessageSettings: g.MessageSettings,
+			MaxNetworkMessageSize: g.MaxNetworkMessageSize, MessageSettings: g.MessageSettings,
 		}
 	}
-	return sameEncoding(key(have), key(want)) && hasProperties(have.GroupProperties, want.GroupProperties)
+	return sameEncoding(key(have), key(want)) && sameTransportSettings(have.TransportSettings, want.TransportSettings) && hasProperties(have.GroupProperties, want.GroupProperties)
 }
 
 func (u *configUpdate) writerGroupElement(r *ua.PubSubConfigurationRefDataType) (*element, ua.StatusCode) {

@@ -365,13 +365,19 @@ an element of a type the library does not know is in no entry; an entry may
 have further elements. The meaning of a null, empty or unreadable value is a
 library interpretation too.
 
+TransportSettings the runtime does not execute, at any level of the
+communication configuration, are `Bad_ConfigurationError` too
+([docs/pubsub.md](pubsub.md#transportsettings)): nothing is applied, and the
+established endpoints stay as they are.
+
 A persistent endpoint of a store of v1.42, which accepted a priority QoS and
-sent best effort, is not restored by v1.43.0: the server starts, the other
+sent best effort, or ignored TransportSettings of an unknown type, is not
+restored by v1.43.0: the server starts, the other
 endpoints are restored, and its record is quarantined
 ([Persistence](#persistence)) as retryable, with the connection, the group
 and the field in the Reason, and unchanged. `RetryRestore` fails with the
 same reason. To recover, before the upgrade close the Connection with Remove
-and establish it without the QoS, or after it `Discard` the quarantined
+and establish it without the QoS or the TransportSettings, or after it `Discard` the quarantined
 record (the only copy of it; back up the store first) and establish the
 Connection again. Until then the record reserves its name and PubSub ids. The
 check to run before an upgrade is in

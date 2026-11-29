@@ -172,6 +172,7 @@ func TestSameComm(t *testing.T) {
 	})
 	t.Run("settings adoption cannot compare", func(t *testing.T) {
 		eo := ua.NewExtensionObject(&ua.BrokerWriterGroupTransportDataType{QueueName: "q"})
+		unknown := &ua.ExtensionObject{TypeID: ua.NewNumericExpandedNodeID(0, 64711), EncodingMask: ua.ExtensionObjectBinary, RawBody: []byte{1}}
 		kv := []*ua.KeyValuePair{{Key: &ua.QualifiedName{Name: "k"}, Value: v(int32(1))}}
 		for _, tc := range []struct {
 			name   string
@@ -191,6 +192,13 @@ func TestSameComm(t *testing.T) {
 				cfg.Connections[0].WriterGroups[0].MessageSettings.Value.(*ua.UADPWriterGroupMessageDataType).PublishingOffset = []float64{1}
 			}, "its WriterGroup has a PublishingOffset"},
 			{"group transport", func(cfg *ua.PubSubConfiguration2DataType) { cfg.Connections[0].WriterGroups[0].TransportSettings = eo }, "its WriterGroup has TransportSettings"},
+			{"connection transport, unknown", func(cfg *ua.PubSubConfiguration2DataType) { cfg.Connections[1].TransportSettings = unknown }, "its PubSubConnection has TransportSettings"},
+			{"group transport, unknown", func(cfg *ua.PubSubConfiguration2DataType) {
+				cfg.Connections[0].WriterGroups[0].TransportSettings = unknown
+			}, "its WriterGroup has TransportSettings"},
+			{"reader group transport, unknown", func(cfg *ua.PubSubConfiguration2DataType) {
+				cfg.Connections[1].ReaderGroups[0].TransportSettings = unknown
+			}, "its ReaderGroup has TransportSettings or MessageSettings"},
 			{"group properties", func(cfg *ua.PubSubConfiguration2DataType) { cfg.Connections[0].WriterGroups[0].GroupProperties = kv }, "its WriterGroup has GroupProperties, LocaleIds or SecurityKeyServices"},
 			{"writer transport", func(cfg *ua.PubSubConfiguration2DataType) {
 				cfg.Connections[0].WriterGroups[0].DataSetWriters[0].TransportSettings = eo
