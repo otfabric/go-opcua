@@ -615,7 +615,10 @@ func TestSubscription_LifetimeExpiry(t *testing.T) {
 	require.Equal(t, uint32(100), kept.RevisedLifetimeCount)
 	created := time.Now()
 
+	// SetPublishingMode starts the lifetime again (Part 4 §5.14.1.1): the
+	// polls have to be further apart than the lifetime of 30 ms.
 	eventually(t, func() bool {
+		time.Sleep(250 * time.Millisecond)
 		res, err := c.SetPublishingMode(ctx, true, orphan.id)
 		return err == nil && res.Results[0] == ua.StatusBadSubscriptionIDInvalid
 	}, "orphaned subscription expires")
