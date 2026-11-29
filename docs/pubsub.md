@@ -599,6 +599,10 @@ of that SecurityGroup from a `security.KeySource`:
 | `sks.NewPuller(rt, sks.PullerOptions{...})` | pull the keys of every secured group whose SecurityKeyServices name an SKS |
 
 Pass it with `pubsub.WithKeySource(id, ks)` or `pubsub.WithKeySourceLookup`.
+`sks.KeySource` calls GetSecurityKeys with StartingTokenId 0 "at a period of half
+the KeyLifetime" (Part 14 §8.3.2), also for Subscribers, and right after a key
+change that leaves it at most one future key; a failed call is tried again with
+backoff (`MinRetry` to `MaxRetry`).
 A secured writer group sends nothing until it has keys; a reader requires at
 least the security mode of its group and rejects messages with unknown tokens,
 bad signatures or weaker security.
@@ -646,7 +650,10 @@ SKS with ApplicationType SERVER (the pull model, Part 14 §6.2.5.4 Table 40;
 a DataSetReader without them takes those of its group), and whose keys the
 runtime has from no other source, it starts a `KeySource` on the first SKS
 that answers and sets it with `SetKeySource`. A first fetch that fails on
-every SKS is tried again with backoff (`MinRetry` to `MaxRetry` of its `Source`);
+every SKS is tried again with backoff (`MinRetry` to `MaxRetry` of its `Source`),
+and it and every later one after the `0:SksPullRetryInterval` of the
+ConnectionProperties in place of the backoff (§6.2.7.4 Table 47; the shortest of
+the connections of the SecurityGroupId, as it was when the first fetch began);
 until then the group has no keys (§5.4.5.3: PreOperational). When the
 configuration no longer has the SecurityGroupId, the Puller removes and
 closes its KeySource; `Close` removes them all. `sks.EndpointDialer` is its
