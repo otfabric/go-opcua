@@ -204,7 +204,9 @@ func TestSecurity_ServerCertificateTrust(t *testing.T) {
 // the client application certificate.
 func TestSecurity_ClientCertificateTrustList(t *testing.T) {
 	p := pki(t)
-	f, url := secureServer(t, server.WithClientCertificateTrustList(p.CACert))
+	rec := &rejections{}
+	f, url := secureServer(t, server.WithSessionObserver(rec), server.WithClientTrustList(&ua.TrustListDataType{
+		TrustedCertificates: [][]byte{p.CACert}, TrustedCrls: [][]byte{p.CACRL}}))
 	ctx := context.Background()
 	ep := endpointFor(t, url, ua.SecurityPolicyURIBasic256Sha256, ua.MessageSecurityModeSignAndEncrypt)
 
@@ -222,8 +224,10 @@ func TestSecurity_ClientCertificateTrustList(t *testing.T) {
 
 	t.Run("SelfSignedRejected", func(t *testing.T) {
 		_, err := dialClient(t, url, secureClientOpts(t, ep, ua.UserTokenTypeAnonymous)...)
-		require.Error(t, err)
-		require.ErrorIs(t, err, ua.StatusBadCertificateUntrusted)
+		require.ErrorIs(t, err, ua.StatusBadSecurityChecksFailed, "Part 4 §6.1.3 Table 100")
+		rej, ok := rec.first(server.RejectedOpenSecureChannel)
+		require.True(t, ok)
+		require.Equal(t, ua.StatusBadCertificateUntrusted, rej.Status)
 	})
 
 	t.Run("UnsecuredChannelUnaffected", func(t *testing.T) {
@@ -258,7 +262,7 @@ func TestSecurity_ClientCertificateValidator(t *testing.T) {
 	ep := endpointFor(t, url, ua.SecurityPolicyURIBasic256Sha256, ua.MessageSecurityModeSignAndEncrypt)
 
 	_, err := dialClient(t, url, secureClientOpts(t, ep, ua.UserTokenTypeAnonymous)...)
-	require.ErrorIs(t, err, ua.StatusBadCertificateUntrusted)
+	require.ErrorIs(t, err, ua.StatusBadSecurityChecksFailed)
 	mu.Lock()
 	require.NotEmpty(t, seen)
 	require.Equal(t, p.ClientCert, seen[0])
@@ -292,7 +296,7 @@ func TestSecurity_EmptyTrustListRejectsAll(t *testing.T) {
 				opcua.PrivateKey(creds.key),
 				opcua.TrustedCertificates(p.ServerCertX509),
 			)
-			require.ErrorIs(t, err, ua.StatusBadCertificateUntrusted)
+			require.ErrorIs(t, err, ua.StatusBadSecurityChecksFailed)
 		})
 	}
 }
@@ -829,7 +833,8 @@ func (r *rejections) first(service string) (server.Rejection, bool) {
 func TestSecurity_UntrustedCertificateReported(t *testing.T) {
 	p := pki(t)
 	rec := &rejections{}
-	_, url := secureServer(t, server.WithClientCertificateTrustList(p.CACert), server.WithSessionObserver(rec), server.WithAuditing(true))
+	_, url := secureServer(t, server.WithClientTrustList(&ua.TrustListDataType{TrustedCertificates: [][]byte{p.CACert}, TrustedCrls: [][]byte{p.CACRL}}),
+		server.WithSessionObserver(rec), server.WithAuditing(true))
 	ctx := context.Background()
 
 	// An anonymous watcher over None receives the audit events.
@@ -841,7 +846,7 @@ func TestSecurity_UntrustedCertificateReported(t *testing.T) {
 
 	ep := endpointFor(t, url, ua.SecurityPolicyURIBasic256Sha256, ua.MessageSecurityModeSignAndEncrypt)
 	_, err = dialClient(t, url, secureClientOpts(t, ep, ua.UserTokenTypeAnonymous)...)
-	require.ErrorIs(t, err, ua.StatusBadCertificateUntrusted)
+	require.ErrorIs(t, err, ua.StatusBadSecurityChecksFailed, "only the audit has the detail (Part 4 §6.1.3 Table 100)")
 
 	rej, ok := rec.first(server.RejectedOpenSecureChannel)
 	require.True(t, ok)

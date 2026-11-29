@@ -98,7 +98,7 @@ func TestRenewal_RefusedTokenExpires(t *testing.T) {
 		select {
 		case err := <-p.clientErrs:
 			if strings.Contains(err.Error(), "renewal failed") {
-				require.ErrorIs(t, err, ua.StatusBadCertificateRevoked)
+				require.ErrorIs(t, err, ua.StatusBadSecurityChecksFailed)
 				renewalFailed = true
 			}
 		case <-timeout:

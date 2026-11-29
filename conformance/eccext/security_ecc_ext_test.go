@@ -315,11 +315,11 @@ func TestECCExt_CertificateTrust(t *testing.T) {
 	})
 
 	t.Run("ClientTrustList", func(t *testing.T) {
-		var anchors [][]byte
+		var anchors, crls [][]byte
 		for _, pol := range extPolicies {
-			anchors = append(anchors, ecc.cas[pol.curve].cert)
+			anchors, crls = append(anchors, ecc.cas[pol.curve].cert), append(crls, ecc.crls[pol.curve])
 		}
-		f, url := extServer(t, server.WithClientCertificateTrustList(anchors...))
+		f, url := extServer(t, server.WithClientTrustList(&ua.TrustListDataType{TrustedCertificates: anchors, TrustedCrls: crls}))
 		for _, pol := range extPolicies {
 			ep := endpointFor(t, url, pol.uri, ua.MessageSecurityModeSignAndEncrypt)
 			issued := ecc.issuedByCA[pol.curve]
@@ -335,7 +335,7 @@ func TestECCExt_CertificateTrust(t *testing.T) {
 
 			// A self-signed certificate is not issued by a trusted CA.
 			_, err = dialClient(t, url, extClientOpts(t, ep, pol.curve, ua.UserTokenTypeAnonymous)...)
-			require.ErrorIs(t, err, ua.StatusBadCertificateUntrusted, pol.uri)
+			require.ErrorIs(t, err, ua.StatusBadSecurityChecksFailed, pol.uri)
 		}
 	})
 

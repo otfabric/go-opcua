@@ -3,7 +3,8 @@
 // Package trustlist validates peer certificates against the trust list of
 // OPC 10000-12 §7.8.2.8 (TrustListDataType): the trusted certificates, the
 // issuer certificates that complete chains, and the revocation lists of
-// both. The server's push management and the client share it.
+// both. The server and the client share it: there is one policy for revocation
+// status (Options, ParseValidation), and it holds for both roles.
 package trustlist
 
 import (
@@ -110,35 +111,6 @@ func (l *List) isRevoked(c *x509.Certificate) bool {
 	return set != nil && c.SerialNumber != nil && set[c.SerialNumber.String()]
 }
 
-// Verify validates a client certificate (chain) as Part 4 §6.1.3 does with
-// the trust list: certs[0] must chain, through the certificates presented
-// after it and the issuer certificates, to a trusted certificate, or be
-// trusted itself; neither it nor an issuer on its chain may be revoked by a
-// CRL of the list. The issuers are those of the verified chains, each
-// linked to the certificate below it by its signature; a certificate that
-// merely carries the name of an issuer has no say. With several chains one
-// without a revoked issuer suffices.
-//
-// now is the time validity periods are checked against. It returns
-// Bad_CertificateUntrusted, Bad_CertificateRevoked or
-// Bad_CertificateIssuerRevoked.
-func (l *List) Verify(certs []*x509.Certificate, now time.Time) ua.StatusCode {
-	chain := slices.Concat(certs, l.issuers)
-	chains, err := uapolicy.VerifyCertificateChainsAt(chain, l.roots, l.trusted, now)
-	if err != nil || len(chains) == 0 {
-		return ua.StatusBadCertificateUntrusted
-	}
-	if l.isRevoked(certs[0]) {
-		return ua.StatusBadCertificateRevoked
-	}
-	for _, ch := range chains {
-		if !slices.ContainsFunc(ch[1:], l.isRevoked) {
-			return ua.StatusOK
-		}
-	}
-	return ua.StatusBadCertificateIssuerRevoked
-}
-
 // Options are the options of VerifyPeer.
 type Options struct {
 	// Trusted are certificates trusted besides those of the list.
@@ -154,6 +126,52 @@ type Options struct {
 	// Now is the time the validity periods and the revocation lists are
 	// checked against, the current one by default.
 	Now time.Time
+	// OnSuppressed, if set, is called with every error that the options
+	// suppressed for a certificate that passes: "Suppressed validation errors
+	// are always reported via auditing" (Part 4 §6.1.3). The error has the
+	// StatusCode of the step.
+	OnSuppressed func(error)
+}
+
+// SupportedValidation are the TrustListValidationOptions (Part 12 §7.8.2.10)
+// that ParseValidation accepts.
+const SupportedValidation = ua.TrustListValidationOptionsSuppressRevocationStatusUnknown |
+	ua.TrustListValidationOptionsSuppressIssuerRevocationStatusUnknown |
+	ua.TrustListValidationOptionsCheckRevocationStatusOffline
+
+// ParseValidation returns the options of VerifyPeer for v. The default of the
+// DataType "only has the CheckRevocationStatusOffline bit set" (Part 12
+// §7.8.2.10): the revocation lists are always checked, whether v has the bit
+// or not, and v can only suppress an unknown revocation status. A bit that is
+// not supported is an error.
+func ParseValidation(v ua.TrustListValidationOptions) (Options, error) {
+	if x := v &^ SupportedValidation; x != 0 {
+		return Options{}, fmt.Errorf("trust list validation option not supported: %s", x)
+	}
+	return Options{
+		SuppressRevocationUnknown:       v&ua.TrustListValidationOptionsSuppressRevocationStatusUnknown != 0,
+		SuppressIssuerRevocationUnknown: v&ua.TrustListValidationOptionsSuppressIssuerRevocationStatusUnknown != 0,
+	}, nil
+}
+
+// ServiceStatus is the StatusCode a server reports to a client whose
+// certificate it refuses with sc. For the steps Certificate Structure, Build
+// Certificate Chain, Signature, Security Policy Check, Trust List Check, Find
+// Revocation List and Revocation Check, "If this check fails on the Server
+// side, the error Bad_SecurityChecksFailed shall be reported back to the
+// Client" (Part 4 §6.1.3 Table 100); the audit event has the detail. The
+// StatusCodes of the other steps, and those that are about no certificate,
+// are reported as they are.
+func ServiceStatus(sc ua.StatusCode) ua.StatusCode {
+	switch sc {
+	case ua.StatusBadCertificateInvalid, ua.StatusBadCertificateChainIncomplete,
+		ua.StatusBadCertificatePolicyCheckFailed, ua.StatusBadCertificateUntrusted,
+		ua.StatusBadCertificateRevocationUnknown, ua.StatusBadCertificateIssuerRevocationUnknown,
+		ua.StatusBadCertificateRevoked, ua.StatusBadCertificateIssuerRevoked:
+		return ua.StatusBadSecurityChecksFailed
+	default:
+		return sc
+	}
 }
 
 // VerifyPeer validates a peer certificate (chain) with the steps of Part 4
@@ -213,17 +231,32 @@ func (l *List) VerifyPeer(certs []*x509.Certificate, o Options) (bool, error) {
 		return false, ua.StatusBadCertificateUntrusted
 	}
 
+	// A chain without an error is preferred to one with suppressed errors.
 	var first error
+	var excused []error
+	accepted := false
 	for _, ch := range chains {
-		err := l.checkRevocation(ch, o)
-		if err == nil {
+		suppressed, err := l.checkRevocation(ch, o)
+		switch {
+		case err != nil:
+			if first == nil {
+				first = err
+			}
+		case len(suppressed) == 0:
 			return verified, nil
-		}
-		if first == nil {
-			first = err
+		case !accepted:
+			accepted, excused = true, suppressed
 		}
 	}
-	return false, first
+	if !accepted {
+		return false, first
+	}
+	if o.OnSuppressed != nil {
+		for _, err := range excused {
+			o.OnSuppressed(err)
+		}
+	}
+	return verified, nil
 }
 
 // selfIssued reports whether c names itself as its issuer.
@@ -250,8 +283,9 @@ func chainStatus(leaf *x509.Certificate, err error, now time.Time) ua.StatusCode
 
 // checkRevocation checks the certificates of a verified chain, which ends at
 // a self-signed certificate, against the CRLs of their issuers. A
-// certificate known to be revoked counts before a missing CRL.
-func (l *List) checkRevocation(chain []*x509.Certificate, o Options) error {
+// certificate known to be revoked counts before a missing CRL. It returns the
+// errors that the options suppress.
+func (l *List) checkRevocation(chain []*x509.Certificate, o Options) (suppressed []error, _ error) {
 	var unknown error
 	for i := range len(chain) - 1 {
 		found, revoked := l.revocation(chain[i], chain[i+1], o.Now)
@@ -260,27 +294,34 @@ func (l *List) checkRevocation(chain []*x509.Certificate, o Options) error {
 			sc, missing, suppress = ua.StatusBadCertificateIssuerRevoked, ua.StatusBadCertificateIssuerRevocationUnknown, o.SuppressIssuerRevocationUnknown
 		}
 		if revoked {
-			return fmt.Errorf("%w: %q is on the revocation list of %q", sc, chain[i].Subject, chain[i+1].Subject)
+			return nil, fmt.Errorf("%w: %q is on the revocation list of %q", sc, chain[i].Subject, chain[i+1].Subject)
 		}
-		if !found && !suppress && unknown == nil {
-			unknown = fmt.Errorf("%w: no current revocation list of %q", missing, chain[i+1].Subject)
+		if found {
+			continue
+		}
+		err := fmt.Errorf("%w: no current revocation list of %q for %q", missing, chain[i+1].Subject, chain[i].Subject)
+		if suppress {
+			suppressed = append(suppressed, err)
+		} else if unknown == nil {
+			unknown = err
 		}
 	}
-	return unknown
+	return suppressed, unknown
 }
 
 // revocation looks for CRLs the issuer of c signed. found tells whether one
-// of them decides the revocation status (RFC 5280 §6.3): its nextUpdate has
-// not passed, and it has no critical extension, of the list or of an entry,
-// as all that RFC 5280 defines make the list a partial or an indirect one
-// (§5.2.4, §5.2.5, §5.3.3). A certificate on any of the lists is revoked.
+// of them decides the revocation status (RFC 5280 §6.3): its thisUpdate, "the
+// issue date" (§5.1.2.4), is not to come and its nextUpdate has not passed,
+// and it has no critical extension, of the list or of an entry, as all that
+// RFC 5280 defines make the list a partial or an indirect one (§5.2.4,
+// §5.2.5, §5.3.3). A certificate on any of the lists is revoked.
 func (l *List) revocation(c, issuer *x509.Certificate, now time.Time) (found, revoked bool) {
 	revoked = l.isRevoked(c)
 	for _, crl := range l.crls[string(issuer.RawSubject)] {
 		if uapolicy.CheckRevocationListSignature(crl, issuer) != nil {
 			continue
 		}
-		usable := crl.NextUpdate.IsZero() || !now.After(crl.NextUpdate)
+		usable := !now.Before(crl.ThisUpdate) && (crl.NextUpdate.IsZero() || !now.After(crl.NextUpdate))
 		for _, x := range crl.Extensions {
 			usable = usable && !x.Critical
 		}

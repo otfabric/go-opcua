@@ -53,5 +53,5 @@ func TestChannelWriter_Drain(t *testing.T) {
 func TestChannelBroker_RecheckClosed(t *testing.T) {
 	cb := newChannelBroker(silentLogger(), "opc.tcp://localhost:1", nil)
 	require.NoError(t, cb.Close(context.Background()))
-	cb.recheckChannels(func([]byte) error { return errors.New("not asked") })
+	cb.recheckChannels(func([]byte) certCheck { return certCheck{err: errors.New("not asked")} }, nil)
 }

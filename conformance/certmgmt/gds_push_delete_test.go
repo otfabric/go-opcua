@@ -141,10 +141,10 @@ func TestGDSPush_ApplicationGroups(t *testing.T) {
 
 	// The trust list.
 	tl := g.WithTrustList(out.TrustList)
-	required, err := tl.WriteTrustList(ctx, &ua.TrustListDataType{SpecifiedLists: uint32(ua.TrustListMasksAll), TrustedCertificates: [][]byte{src.CACert}})
+	required, err := tl.WriteTrustList(ctx, &ua.TrustListDataType{SpecifiedLists: uint32(ua.TrustListMasksAll), TrustedCertificates: [][]byte{src.CACert}, TrustedCrls: [][]byte{src.CACRL}})
 	require.NoError(t, err)
 	require.True(t, required)
-	require.ErrorIs(t, srv.VerifyGroupCertificate(out.Group, src.IssuedCert), ua.StatusBadCertificateUntrusted)
+	require.ErrorIs(t, srv.VerifyGroupCertificate(out.Group, src.IssuedCert), ua.StatusBadCertificateChainIncomplete)
 
 	// An RSA certificate the CA issues for a signing request, and a
 	// self-signed TLS client certificate, in the same transaction.

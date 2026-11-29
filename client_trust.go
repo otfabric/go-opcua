@@ -72,19 +72,18 @@ func parseTrustList(tl *ua.TrustListDataType) (*trustlist.List, error) {
 // accepts a certificate, and SuppressIssuerRevocationStatusUnknown an issuer
 // certificate, without a current revocation list of its issuer. A revoked
 // certificate is refused in any case: "If a revocation list is found, this
-// error may not be suppressed" (OPC 10000-4 §6.1.3).
+// error may not be suppressed" (OPC 10000-4 §6.1.3). The client logs what it
+// suppresses at Warn.
 //
 // CheckRevocationStatusOffline, the default of the DataType, is always on.
 // The other bits are not supported and refused.
 func TrustListValidation(o ua.TrustListValidationOptions) Option {
 	return func(cfg *Config) error {
-		const supported = ua.TrustListValidationOptionsSuppressRevocationStatusUnknown |
-			ua.TrustListValidationOptionsSuppressIssuerRevocationStatusUnknown |
-			ua.TrustListValidationOptionsCheckRevocationStatusOffline
-		if o&^supported != 0 {
-			return fmt.Errorf("%w: trust list validation option not supported: %s", errors.ErrInvalidSecurityConfig, o&^supported)
+		v, err := trustlist.ParseValidation(o)
+		if err != nil {
+			return fmt.Errorf("%w: %w", errors.ErrInvalidSecurityConfig, err)
 		}
-		cfg.certValidator.trustListOptions = o
+		cfg.certValidator.trustListOptions = v
 		return nil
 	}
 }
@@ -224,16 +223,13 @@ func (e *untrustedCertificateError) Unwrap() error { return ua.StatusBadCertific
 
 // verifyChain checks the chain and the trust of certs. It returns an
 // *untrustedCertificateError for a certificate that is valid but not
-// trusted, when there is a handler for it.
-func (v *serverCertValidator) verifyChain(certs []*x509.Certificate) error {
+// trusted, when there is a handler for it. suppressed is called with the
+// errors that TrustListValidation suppresses.
+func (v *serverCertValidator) verifyChain(certs []*x509.Certificate, suppressed func(error)) error {
 	list := v.trustList.Load()
-	o := trustlist.Options{
-		Now:                             v.time(),
-		Trusted:                         v.trustedCertsList,
-		AcceptUntrusted:                 v.onUntrusted != nil,
-		SuppressRevocationUnknown:       v.trustListOptions&ua.TrustListValidationOptionsSuppressRevocationStatusUnknown != 0,
-		SuppressIssuerRevocationUnknown: v.trustListOptions&ua.TrustListValidationOptionsSuppressIssuerRevocationStatusUnknown != 0,
-	}
+	o := v.trustListOptions
+	o.OnSuppressed = suppressed
+	o.Now, o.Trusted, o.AcceptUntrusted = v.time(), v.trustedCertsList, v.onUntrusted != nil
 	if list == nil {
 		err := v.verifyTrusted(certs)
 		if err == nil || v.onUntrusted == nil {
@@ -241,7 +237,7 @@ func (v *serverCertValidator) verifyChain(certs []*x509.Certificate) error {
 		}
 		// Without a trust list there are no revocation lists to check.
 		list, _ = trustlist.New(&ua.TrustListDataType{})
-		o.SuppressRevocationUnknown, o.SuppressIssuerRevocationUnknown = true, true
+		o.SuppressRevocationUnknown, o.SuppressIssuerRevocationUnknown, o.OnSuppressed = true, true, nil
 	}
 	trusted, err := list.VerifyPeer(certs, o)
 	if err != nil {

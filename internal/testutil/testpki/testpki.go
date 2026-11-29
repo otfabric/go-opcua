@@ -79,13 +79,17 @@ type ECC struct {
 	// Curves.
 	Users map[string]*Identity
 
-	// Per curve of Curves: a CA on that curve and a client certificate
-	// issued by it (on the same curve), for trust lists.
+	// Per curve of Curves: a CA on that curve, its revocation list, which
+	// revokes nothing, and a client certificate issued by it (on the same
+	// curve), for trust lists.
 	CAs        map[string]*Identity
+	CRLs       map[string][]byte
 	IssuedByCA map[string]*Identity
 
-	// A P-256 CA and a client certificate issued by it, for trust lists.
+	// A P-256 CA, its revocation list, which revokes nothing, and a client
+	// certificate issued by it, for trust lists.
 	CACert []byte
+	CACRL  []byte
 	Issued *Identity
 }
 
@@ -97,8 +101,10 @@ type PKI struct {
 	ClientCert []byte
 	ClientKey  *rsa.PrivateKey
 
-	// A CA plus a client certificate issued by it, for trust-list tests.
+	// A CA, its revocation list, which revokes nothing, plus a client
+	// certificate issued by it, for trust-list tests.
 	CACert         []byte
+	CACRL          []byte
 	CAKey          *rsa.PrivateKey
 	IssuedCert     []byte
 	IssuedKey      *rsa.PrivateKey
@@ -162,6 +168,9 @@ func build() (*PKI, error) {
 		return nil, err
 	}
 	p.CAKey = caKey
+	if p.CACRL, err = NewCRL(caX509, caKey, nil); err != nil {
+		return nil, err
+	}
 	if p.IssuedKey, err = rsa.GenerateKey(rand.Reader, 2048); err != nil {
 		return nil, err
 	}
@@ -262,6 +271,20 @@ func NewCA(curve, cn string) (*Identity, error) {
 	return issue(tmpl, key, nil, nil)
 }
 
+// NewCRL creates a revocation list of a CA that revokes the certificates,
+// current from an hour ago for a day unless change says otherwise.
+func NewCRL(ca *x509.Certificate, key crypto.Signer, change func(*x509.RevocationList), revoked ...*x509.Certificate) ([]byte, error) {
+	tmpl := &x509.RevocationList{Number: big.NewInt(1), ThisUpdate: time.Now().Add(-time.Hour), NextUpdate: time.Now().Add(24 * time.Hour)}
+	for _, c := range revoked {
+		tmpl.RevokedCertificateEntries = append(tmpl.RevokedCertificateEntries,
+			x509.RevocationListEntry{SerialNumber: c.SerialNumber, RevocationTime: time.Now().Add(-time.Minute)})
+	}
+	if change != nil {
+		change(tmpl)
+	}
+	return uapolicy.CreateRevocationList(rand.Reader, tmpl, ca, key)
+}
+
 func issue(tmpl *x509.Certificate, key crypto.Signer, issuer *x509.Certificate, issuerKey crypto.Signer) (*Identity, error) {
 	parent, signer := tmpl, key
 	if issuer != nil {
@@ -306,6 +329,7 @@ func buildECC() (*ECC, error) {
 		Client:     map[string]*Identity{},
 		Users:      map[string]*Identity{},
 		CAs:        map[string]*Identity{},
+		CRLs:       map[string][]byte{},
 		IssuedByCA: map[string]*Identity{},
 	}
 	var err error
@@ -324,6 +348,9 @@ func buildECC() (*ECC, error) {
 			return nil, err
 		}
 		p.CAs[curve] = ca
+		if p.CRLs[curve], err = NewCRL(ca.X509, ca.Key, nil); err != nil {
+			return nil, err
+		}
 		if p.IssuedByCA[curve], err = NewIdentity(curve, "conformance issued client "+curve, ClientAppURI, ca.X509, ca.Key); err != nil {
 			return nil, err
 		}
@@ -344,12 +371,15 @@ func buildECC() (*ECC, error) {
 	}
 	caTmpl := CertTemplate("conformance ECC CA", "")
 	caTmpl.IsCA = true
-	caTmpl.KeyUsage = x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign
+	caTmpl.KeyUsage = x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign | x509.KeyUsageCRLSign
 	if p.CACert, err = x509.CreateCertificate(rand.Reader, caTmpl, caTmpl, &caKey.PublicKey, caKey); err != nil {
 		return nil, err
 	}
 	caX509, err := x509.ParseCertificate(p.CACert)
 	if err != nil {
+		return nil, err
+	}
+	if p.CACRL, err = NewCRL(caX509, caKey, nil); err != nil {
 		return nil, err
 	}
 	if p.Issued, err = NewIdentity(CurveP256, "conformance issued ecc client", ClientAppURI, caX509, caKey); err != nil {

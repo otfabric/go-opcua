@@ -4,7 +4,6 @@ package server
 
 import (
 	"testing"
-	"time"
 
 	"github.com/otfabric/go-opcua/internal/testutil/testpki"
 	"github.com/otfabric/go-opcua/internal/trustlist"
@@ -63,7 +62,7 @@ func FuzzTrustListUpdate(f *testing.F) {
 		if sc != ua.StatusOK || len(again.TrustedCertificates) != len(tl.trusted) || len(again.IssuerCertificates) != len(tl.issuers) {
 			t.Fatalf("the accepted trust list does not decode to itself: %v", sc)
 		}
-		_ = tl.verify(probe, time.Now())
+		_, _ = tl.list.VerifyPeer(probe, trustlist.Options{})
 		_, _ = tl.list.VerifyPeer(probe, trustlist.Options{AcceptUntrusted: true})
 		_ = maskTrustList(tl.data, ua.TrustListMasks(len(file)))
 	})

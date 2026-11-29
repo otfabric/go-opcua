@@ -23,6 +23,7 @@ import (
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/nodeset"
 	"github.com/otfabric/go-opcua/internal/schema"
+	"github.com/otfabric/go-opcua/internal/trustlist"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uacp"
 	"github.com/otfabric/go-opcua/uapolicy"
@@ -217,6 +218,9 @@ type serverConfig struct {
 	issuedTokenType            string // WithIssuedTokenPolicy
 	issuerEndpointURL          string // WithIssuedTokenPolicy
 	clientCertificateValidator ClientCertificateValidator
+	clientCheck                func(der []byte) certCheck // of a trust list, nil with another validator
+	clientTrust                *clientTrust               // WithClientTrustList
+	trustListOptions           trustlist.Options          // WithTrustListValidation
 	allowUsernameOnNone        bool
 	eccSignLegacyKeyLength     bool
 	uajson                     bool
@@ -376,10 +380,10 @@ func New(opts ...Option) (*Server, error) {
 	var push *pushManager
 	if cfg.push != nil {
 		if cfg.clientCertificateValidator != nil {
-			return nil, fmt.Errorf("server: WithPushManagement validates client certificates against its trust list; pass the trusted certificates in PushManagement.TrustList instead of WithClientCertificateTrustList or WithClientCertificateValidator")
+			return nil, fmt.Errorf("server: WithPushManagement validates client certificates against its trust list; pass the trusted certificates in PushManagement.TrustList instead of WithClientTrustList, WithClientCertificateTrustList or WithClientCertificateValidator")
 		}
 		push = newPushManager(cfg.push, cfg)
-		cfg.clientCertificateValidator = push.validateClient
+		cfg.clientCheck, cfg.clientCertificateValidator = push.checkClient, push.validateClient
 		// X.509 user tokens are validated against the trust list of the
 		// DefaultUserTokenGroup, then by the validator of the application.
 		cfg.x509UserValidator = push.userValidator(cfg.x509UserValidator)

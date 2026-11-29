@@ -314,11 +314,16 @@ func (c *ca) issue(l *leaf) ([]byte, error) {
 	return uapolicy.CreateCertificate(rand.Reader, tmpl, c.cert, l.pub, c.key)
 }
 
+// crlBackdate is how long before it is signed a CRL is valid, so that a peer
+// whose clock is behind, which the certificates allow for too, can use it: one
+// whose thisUpdate is to come is not current (RFC 5280 §5.1.2.4).
+const crlBackdate = 5 * time.Minute
+
 // makeCRL signs a new CRL of the revoked certificates.
 func (c *ca) makeCRL(now time.Time, validity time.Duration) error {
 	tmpl := &x509.RevocationList{
 		Number:     new(big.Int).SetUint64(c.rec.CRLNumber + 1),
-		ThisUpdate: now,
+		ThisUpdate: now.Add(-crlBackdate),
 		NextUpdate: now.Add(validity),
 	}
 	for _, r := range c.rec.Revoked {

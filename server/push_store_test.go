@@ -231,7 +231,7 @@ func TestPushRestore(t *testing.T) {
 
 	c := CertificateChanges{
 		TrustLists: []CertificateGroupTrustList{
-			{Group: "DefaultApplicationGroup", TrustList: &ua.TrustListDataType{TrustedCertificates: [][]byte{p.CACert}}, LastUpdateTime: when},
+			{Group: "DefaultApplicationGroup", TrustList: &ua.TrustListDataType{TrustedCertificates: [][]byte{p.CACert}, TrustedCrls: [][]byte{p.CACRL}}, LastUpdateTime: when},
 			{Group: "DefaultUserTokenGroup", TrustList: &ua.TrustListDataType{TrustedCertificates: [][]byte{p.UserCert}}},
 			{Group: "Gone", TrustList: &ua.TrustListDataType{}},
 		},

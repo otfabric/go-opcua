@@ -458,7 +458,7 @@ func TestECC_CertificateTrust(t *testing.T) {
 	})
 
 	t.Run("ClientTrustList", func(t *testing.T) {
-		f, url := mixedServer(t, server.WithClientCertificateTrustList(ecc.caCert))
+		f, url := mixedServer(t, server.WithClientTrustList(&ua.TrustListDataType{TrustedCertificates: [][]byte{ecc.caCert}, TrustedCrls: [][]byte{ecc.caCRL}}))
 		ep := endpointFor(t, url, ua.SecurityPolicyURIECCNistP256, ua.MessageSecurityModeSignAndEncrypt)
 		trust := opcua.TrustedCertificates(ecc.server[curveP256].x509)
 
@@ -474,7 +474,7 @@ func TestECC_CertificateTrust(t *testing.T) {
 
 		// A self-signed ECC certificate is not issued by the trusted CA.
 		_, err = dialClient(t, url, eccClientOpts(t, ep, curveP256, ua.UserTokenTypeAnonymous)...)
-		require.ErrorIs(t, err, ua.StatusBadCertificateUntrusted)
+		require.ErrorIs(t, err, ua.StatusBadSecurityChecksFailed)
 	})
 }
 

@@ -38,7 +38,7 @@ func pushServerWith(t *testing.T, pm server.PushManagement, extra ...server.Opti
 	t.Helper()
 	p := pki(t)
 	if pm.TrustList == nil {
-		pm.TrustList = &ua.TrustListDataType{TrustedCertificates: [][]byte{p.clientCert}}
+		pm.TrustList = &ua.TrustListDataType{TrustedCertificates: [][]byte{p.clientCert}, TrustedCrls: [][]byte{p.caCRL}}
 	}
 	return newServer(t, append([]server.Option{
 		server.Certificate(p.serverCert),
@@ -180,7 +180,7 @@ func TestGDSPush_TrustList(t *testing.T) {
 	ctx := context.Background()
 
 	_, err := pushDial(t, url, ua.MessageSecurityModeSignAndEncrypt, p.issuedCert, p.issuedKey, false)
-	require.ErrorIs(t, err, ua.StatusBadCertificateUntrusted)
+	require.ErrorIs(t, err, ua.StatusBadSecurityChecksFailed)
 	rejected, err := g.GetRejectedList(ctx)
 	require.NoError(t, err)
 	require.Contains(t, rejected, p.issuedCert)
@@ -192,7 +192,7 @@ func TestGDSPush_TrustList(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, required)
 	_, err = pushDial(t, url, ua.MessageSecurityModeSignAndEncrypt, p.issuedCert, p.issuedKey, false)
-	require.ErrorIs(t, err, ua.StatusBadCertificateUntrusted, "applied before ApplyChanges")
+	require.ErrorIs(t, err, ua.StatusBadSecurityChecksFailed, "applied before ApplyChanges")
 	require.NoError(t, g.ApplyChanges(ctx))
 	c, err := pushDial(t, url, ua.MessageSecurityModeSignAndEncrypt, p.issuedCert, p.issuedKey, false)
 	require.NoError(t, err)
@@ -206,7 +206,7 @@ func TestGDSPush_TrustList(t *testing.T) {
 	require.NoError(t, g.RemoveCertificate(ctx, gds.Thumbprint(p.caCert), true))
 	require.NoError(t, g.ApplyChanges(ctx))
 	_, err = pushDial(t, url, ua.MessageSecurityModeSignAndEncrypt, p.issuedCert, p.issuedKey, false)
-	require.ErrorIs(t, err, ua.StatusBadCertificateUntrusted)
+	require.ErrorIs(t, err, ua.StatusBadSecurityChecksFailed)
 	eventually(t, func() bool { return c.State() == opcua.Closed }, "the channel of a client that is no longer trusted stays open")
 	_, err = c.ReadValue(ctx, ua.NewNumericNodeID(0, id.ServerServerStatusState))
 	require.Error(t, err)

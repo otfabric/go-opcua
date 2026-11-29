@@ -136,13 +136,14 @@ func (s *Server) serve(ctx context.Context, sc *uasc.SecureChannel, reqID uint32
 
 	var err error
 	var sess *session
+	ctx, certs := s.withCertReport(ctx, req)
 	audited := false
 
 	defer func() {
 		if r := recover(); r != nil {
 			logPanic(s.cfg.logger, "handling a request", r, "type", fmt.Sprintf("%T", req), "request_id", reqID)
 			if !audited {
-				s.auditPanicked(sc, sess, req)
+				s.auditPanicked(sc, sess, req, certs)
 			}
 			if m != nil {
 				m.OnError(svc, time.Since(start), ua.StatusBadInternalError)
@@ -181,7 +182,7 @@ func (s *Server) serve(ctx context.Context, sc *uasc.SecureChannel, reqID uint32
 
 	s.diag.afterRequest(sc, typeID, req, sess, resp, err, before)
 	audited = true
-	s.sessionServiceDone(sc, sess, req, resp, err)
+	s.sessionServiceDone(sc, sess, req, resp, err, certs)
 	s.changeServiceDone(sess, req, resp, err)
 
 	if err != nil {
@@ -204,13 +205,13 @@ func (s *Server) serve(ctx context.Context, sc *uasc.SecureChannel, reqID uint32
 
 // auditPanicked audits a request whose handler panicked, which the client is
 // told as Bad_InternalError.
-func (s *Server) auditPanicked(sc *uasc.SecureChannel, sess *session, req ua.Request) {
+func (s *Server) auditPanicked(sc *uasc.SecureChannel, sess *session, req ua.Request, certs *certReport) {
 	defer func() {
 		if r := recover(); r != nil {
 			logPanic(s.cfg.logger, "auditing a request", r, "type", fmt.Sprintf("%T", req))
 		}
 	}()
-	s.sessionServiceDone(sc, sess, req, nil, ua.StatusBadInternalError)
+	s.sessionServiceDone(sc, sess, req, nil, ua.StatusBadInternalError, certs)
 	s.changeServiceDone(sess, req, nil, ua.StatusBadInternalError)
 }
 

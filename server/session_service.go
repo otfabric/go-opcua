@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/trustlist"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uapolicy"
 	"github.com/otfabric/go-opcua/uasc"
@@ -109,14 +110,15 @@ func (s *SessionService) CreateSession(ctx context.Context, sc *uasc.SecureChann
 	// no validator is configured (the secure channel still enforces message
 	// integrity; this is an additional application-level trust check).
 	if s.srv.cfg.clientCertificateValidator != nil && len(clientCert) > 0 {
-		var err error
-		outside(ctx, func(context.Context) { err = s.srv.cfg.clientCertificateValidator(clientCert) })
-		if err != nil {
-			s.srv.cfg.logger.Warn("client certificate rejected", "error", err)
+		var check certCheck
+		outside(ctx, func(context.Context) { check = s.srv.cfg.checkClientCertificate(clientCert) })
+		reportCheck(ctx, check)
+		if check.err != nil {
+			s.srv.cfg.logger.Warn("client certificate rejected", "error", check.err)
 			// The client never learns of the session: do not keep it
 			// until its timeout.
 			_ = s.srv.sb.Close(sess.AuthTokenID)
-			return nil, err
+			return nil, trustlist.ServiceStatus(check.status())
 		}
 	}
 
@@ -462,6 +464,7 @@ func (s *SessionService) validateX509UserToken(
 	if v := s.srv.cfg.x509UserValidator; v != nil {
 		var err error
 		outside(ctx, func(context.Context) { err = v(tok.CertificateData) })
+		reportCheck(ctx, certCheck{err: err})
 		if err != nil {
 			s.srv.cfg.logger.Info("ActivateSession X.509 user token rejected by validator",
 				"subject", userCert.Subject.String(),

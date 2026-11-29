@@ -386,14 +386,11 @@ func toUpper(s string) string {
 
 func testCRL(t *testing.T, ca *x509.Certificate, key crypto.Signer, serials ...*big.Int) []byte {
 	t.Helper()
-	var entries []x509.RevocationListEntry
-	for _, s := range serials {
-		entries = append(entries, x509.RevocationListEntry{SerialNumber: s, RevocationTime: time.Now()})
-	}
-	der, err := x509.CreateRevocationList(rand.Reader, &x509.RevocationList{
-		Number: big.NewInt(1), ThisUpdate: time.Now().Add(-time.Hour), NextUpdate: time.Now().Add(time.Hour),
-		RevokedCertificateEntries: entries,
-	}, ca, key)
+	der, err := testpki.NewCRL(ca, key, func(l *x509.RevocationList) {
+		for _, s := range serials {
+			l.RevokedCertificateEntries = append(l.RevokedCertificateEntries, x509.RevocationListEntry{SerialNumber: s, RevocationTime: time.Now()})
+		}
+	})
 	require.NoError(t, err)
 	return der
 }
@@ -802,14 +799,16 @@ func TestPushValidateClient(t *testing.T) {
 	require.NoError(t, err)
 
 	m := newPushManager(&PushManagement{MaxTrustListSize: defaultMaxTrustListSize, MaxRejectedCertificates: 2,
-		TrustList: &ua.TrustListDataType{TrustedCertificates: [][]byte{p.CACert}}}, &serverConfig{})
+		TrustList: &ua.TrustListDataType{TrustedCertificates: [][]byte{p.CACert}, TrustedCrls: [][]byte{p.CACRL, testCRL(t, inter, interKey)}}}, &serverConfig{})
 	require.NoError(t, m.validateClient(nil))
 	require.Equal(t, ua.StatusBadCertificateInvalid, m.validateClient([]byte{1, 2}))
 	// The leaf needs its intermediate: presented in the chain, or in the
 	// issuer list.
-	require.Equal(t, ua.StatusBadCertificateUntrusted, m.validateClient(leafDER))
+	require.Equal(t, ua.StatusBadCertificateChainIncomplete, m.validateClient(leafDER))
 	require.NoError(t, m.validateClient(append(append([]byte{}, leafDER...), interDER...)))
-	tl, sc := newTrustList(&ua.TrustListDataType{TrustedCertificates: [][]byte{p.CACert}, IssuerCertificates: [][]byte{interDER}}, 0)
+	interCRL := testCRL(t, inter, interKey)
+	tl, sc := newTrustList(&ua.TrustListDataType{TrustedCertificates: [][]byte{p.CACert}, TrustedCrls: [][]byte{p.CACRL},
+		IssuerCertificates: [][]byte{interDER}, IssuerCrls: [][]byte{interCRL}}, 0)
 	require.Equal(t, ua.StatusOK, sc)
 	m.groups[groupApplication].trust.Store(tl)
 	require.NoError(t, m.validateClient(leafDER))
@@ -825,7 +824,7 @@ func TestPushValidateClient(t *testing.T) {
 	other, err := testpki.NewCA(testpki.CurveP256, "other")
 	require.NoError(t, err)
 	tl, sc = newTrustList(&ua.TrustListDataType{TrustedCertificates: [][]byte{p.CACert}, IssuerCertificates: [][]byte{interDER},
-		IssuerCrls: [][]byte{testCRL(t, other.X509, other.Key, inter.SerialNumber)}}, 0)
+		IssuerCrls: [][]byte{p.CACRL, interCRL, testCRL(t, other.X509, other.Key, inter.SerialNumber)}}, 0)
 	require.Equal(t, ua.StatusOK, sc)
 	m.groups[groupApplication].trust.Store(tl)
 	require.NoError(t, m.validateClient(leafDER))

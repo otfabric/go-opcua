@@ -65,7 +65,7 @@ func newCustomServer(t *testing.T, pm PushManagement, opts ...Option) (*Server, 
 	pm.CertificateGroups = append([]CertificateGroup{{
 		Name:             "Outgoing",
 		CertificateTypes: []*ua.NodeID{tlsClientType, p256Type},
-		TrustList:        &ua.TrustListDataType{TrustedCertificates: [][]byte{p.CACert}},
+		TrustList:        &ua.TrustListDataType{TrustedCertificates: [][]byte{p.CACert}, TrustedCrls: [][]byte{p.CACRL}},
 		Certificates:     []GroupCertificate{{CertificateType: tlsClientType, Certificate: tlsc.Cert, PrivateKey: tlsc.Key}},
 	}, {
 		Name: "Partners",
@@ -84,6 +84,7 @@ func TestPushCustomGroupOptions(t *testing.T) {
 		"default name":       {{Name: "DefaultHttpsGroup"}},
 		"repeated name":      {{Name: "a"}, {Name: "a"}},
 		"trust list":         {{Name: "a", TrustList: &ua.TrustListDataType{TrustedCertificates: [][]byte{{1}}}}},
+		"validation":         {{Name: "a", TrustListValidation: ua.TrustListValidationOptionsSuppressHostNameInvalid}},
 		"abstract type":      {{Name: "a", CertificateTypes: []*ua.NodeID{ua.NewNumericNodeID(0, id.ApplicationCertificateType)}}},
 		"nil type":           {{Name: "a", CertificateTypes: []*ua.NodeID{nil}}},
 		"repeated type":      {{Name: "a", CertificateTypes: []*ua.NodeID{tlsClientType, tlsClientType}}},
@@ -164,7 +165,8 @@ func TestPushCustomGroups(t *testing.T) {
 	// validation.
 	require.Equal(t, [][]byte{p.CACert}, s.GroupTrustList(gid).TrustedCertificates)
 	require.NoError(t, s.VerifyGroupCertificate(gid, p.IssuedCert))
-	require.ErrorIs(t, s.VerifyGroupCertificate(partners, p.IssuedCert), ua.StatusBadCertificateUntrusted)
+	require.ErrorIs(t, s.VerifyGroupCertificate(partners, p.IssuedCert), ua.StatusBadCertificateChainIncomplete)
+	require.ErrorIs(t, s.VerifyGroupCertificate(partners, tlsc.Cert), ua.StatusBadCertificateUntrusted)
 	require.Contains(t, s.RejectedCertificates(), p.IssuedCert)
 	require.ErrorIs(t, s.VerifyGroupCertificate(ua.NewStringNodeID(1, "x"), p.IssuedCert), ua.StatusBadInvalidArgument)
 	open := ua.NewNumericNodeID(0, id.CertificateGroupTypeTrustListOpen)

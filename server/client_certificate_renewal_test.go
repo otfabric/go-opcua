@@ -7,7 +7,6 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"fmt"
-	"math/big"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -60,12 +59,16 @@ func renewalClient(t *testing.T, valid time.Duration, ca *testpki.Identity) *tes
 
 func renewalCRL(t *testing.T, ca *testpki.Identity, revoked ...*testpki.Identity) []byte {
 	t.Helper()
-	tmpl := &x509.RevocationList{Number: big.NewInt(1), ThisUpdate: time.Now().Add(-time.Hour), NextUpdate: time.Now().Add(time.Hour)}
+	return renewalCRLUntil(t, ca, time.Now().Add(24*time.Hour), revoked...)
+}
+
+func renewalCRLUntil(t *testing.T, ca *testpki.Identity, nextUpdate time.Time, revoked ...*testpki.Identity) []byte {
+	t.Helper()
+	var certs []*x509.Certificate
 	for _, c := range revoked {
-		tmpl.RevokedCertificateEntries = append(tmpl.RevokedCertificateEntries,
-			x509.RevocationListEntry{SerialNumber: c.X509.SerialNumber, RevocationTime: time.Now().Add(-time.Minute)})
+		certs = append(certs, c.X509)
 	}
-	der, err := uapolicy.CreateRevocationList(rand.Reader, tmpl, ca.X509, ca.Key)
+	der, err := testpki.NewCRL(ca.X509, ca.Key, func(l *x509.RevocationList) { l.NextUpdate = nextUpdate }, certs...)
 	require.NoError(t, err)
 	return der
 }
@@ -146,9 +149,9 @@ func TestClientCertificateRenewal(t *testing.T) {
 	}{
 		{"Valid", long, long, ua.StatusOK},
 		{"SelfSigned", 0, long, ua.StatusOK},
-		{"LeafExpires", long, short, ua.StatusBadCertificateUntrusted},
-		{"IssuerExpires", short, long, ua.StatusBadCertificateUntrusted},
-		{"SelfSignedExpires", 0, short, ua.StatusBadCertificateUntrusted},
+		{"LeafExpires", long, short, ua.StatusBadCertificateTimeInvalid},
+		{"IssuerExpires", short, long, ua.StatusBadCertificateIssuerTimeInvalid},
+		{"SelfSignedExpires", 0, short, ua.StatusBadCertificateTimeInvalid},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -208,12 +211,12 @@ func TestClientCertificateRenewalValidator(t *testing.T) {
 	require.NoError(t, a.SecureChannel().Renew(ctx))
 
 	refuse.Store(true)
-	require.ErrorIs(t, a.SecureChannel().Renew(ctx), ua.StatusBadCertificateRevoked)
+	require.ErrorIs(t, a.SecureChannel().Renew(ctx), ua.StatusBadSecurityChecksFailed)
 	requireChannelEnds(t, a)
 	require.NoError(t, b.SecureChannel().Renew(ctx))
 	require.NoError(t, renewalRead(b))
 	_, err = renewalDial(t, url, first)
-	require.ErrorIs(t, err, ua.StatusBadCertificateRevoked)
+	require.ErrorIs(t, err, ua.StatusBadSecurityChecksFailed)
 }
 
 // TestClientCertificateRenewalTrustList: static trust lists are checked at a
@@ -222,12 +225,20 @@ func TestClientCertificateRenewalTrustList(t *testing.T) {
 	t.Parallel()
 	ca := renewalCA(t, time.Hour)
 	id := renewalClient(t, time.Hour, ca)
-	url := renewalServer(t, nil, server.WithClientCertificateTrustList(ca.Cert))
+	var srv *server.Server
+	url := renewalServer(t, func(s *server.Server) {
+		srv = s
+		require.NoError(t, s.SetClientTrustList(&ua.TrustListDataType{TrustedCertificates: [][]byte{ca.Cert}, TrustedCrls: [][]byte{renewalCRL(t, ca)}}))
+	}, server.WithClientCertificateTrustList(ca.Cert))
 	c := renewalConnect(t, url, id)
 	for range 3 {
 		require.NoError(t, c.SecureChannel().Renew(context.Background()))
 		require.NoError(t, renewalRead(c))
 	}
+	plain := renewalPlain(t, url)
+	require.NoError(t, srv.SetClientTrustList(&ua.TrustListDataType{TrustedCertificates: [][]byte{ca.Cert}, TrustedCrls: [][]byte{renewalCRL(t, ca, id)}}))
+	requireChannelEnds(t, c)
+	require.NoError(t, renewalRead(plain), "a channel without a certificate stays")
 }
 
 // TestApplyChangesRacesRenewal applies a trust list that revokes a client
@@ -283,7 +294,7 @@ func TestApplyChangesRacesRenewal(t *testing.T) {
 			requireChannelEnds(t, n)
 		}
 		_, err := renewalDial(t, url, victim)
-		require.ErrorIs(t, err, ua.StatusBadCertificateRevoked)
+		require.ErrorIs(t, err, ua.StatusBadSecurityChecksFailed)
 		apply(list())
 	}
 }

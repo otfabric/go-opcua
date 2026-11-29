@@ -695,20 +695,25 @@ func TestServerOPN_OpenRefused(t *testing.T) {
 	t.Run("untrusted certificate", func(t *testing.T) {
 		for _, tt := range []struct {
 			verdict error
-			want    ua.StatusCode
+			want    ua.StatusCode // the server's own
+			sent    ua.StatusCode // what it tells the client (Part 4 §6.1.3 Table 100)
 		}{
-			{ua.StatusBadCertificateRevoked, ua.StatusBadCertificateRevoked},
-			{fmt.Errorf("not in the trust list"), ua.StatusBadCertificateUntrusted},
+			{ua.StatusBadCertificateRevoked, ua.StatusBadCertificateRevoked, ua.StatusBadSecurityChecksFailed},
+			{ua.StatusBadCertificateTimeInvalid, ua.StatusBadCertificateTimeInvalid, ua.StatusBadCertificateTimeInvalid},
+			{fmt.Errorf("not in the trust list"), ua.StatusBadCertificateUntrusted, ua.StatusBadSecurityChecksFailed},
 		} {
 			seen := make(chan []byte, 1)
+			hooked := make(chan ua.StatusCode, 1)
 			p := newCovPair(t, covRSA, covOpts{noOpen: true, tweakServer: func(c *Config) {
+				c.OpenSecureChannelHook = func(_ *ua.OpenSecureChannelRequest, sc ua.StatusCode) { hooked <- sc }
 				c.ClientCertificateValidator = func(der []byte) error {
 					seen <- der
 					return tt.verdict
 				}
 			}})
-			require.ErrorIs(t, p.client.Open(context.Background()), tt.want)
+			require.ErrorIs(t, p.client.Open(context.Background()), tt.sent)
 			require.Equal(t, pki.ClientCert, <-seen)
+			require.Equal(t, tt.want, <-hooked)
 			c, _ := token(p.server)
 			require.Zero(t, c, "the server channel is not open")
 		}

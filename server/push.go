@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/trustlist"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uapolicy"
 )
@@ -33,6 +34,13 @@ import (
 //     HTTPSClientCertificates.
 //   - DefaultUserTokenGroup: the trust list X.509 user identity tokens are
 //     validated against, before a WithX509UserValidator is asked.
+//
+// The validation is that of [WithClientTrustList] for all of them: a
+// certificate issued by a CA needs the current revocation list of each CA of
+// its chain. A trust list that is pushed without one is accepted ("All
+// suppressible errors shall be ignored", Part 12 §7.8.2.5) and takes effect
+// with ApplyChanges, whoever it locks out: it has to come with the revocation
+// lists, and to be pushed again before they expire.
 type PushManagement struct {
 	// TrustList is the trust list of the DefaultApplicationGroup the server
 	// starts with (nil: an empty one, which rejects every client
@@ -46,6 +54,15 @@ type PushManagement struct {
 	// with (nil: empty ones).
 	HTTPSTrustList     *ua.TrustListDataType
 	UserTokenTrustList *ua.TrustListDataType
+
+	// HTTPSTrustListValidation and UserTokenTrustListValidation suppress
+	// errors of the validation against the trust lists of the
+	// DefaultHttpsGroup and the DefaultUserTokenGroup, as
+	// WithTrustListValidation does for the DefaultApplicationGroup (Part 12
+	// §7.8.2.10). Zero suppresses nothing: a certificate needs the current
+	// revocation list of each CA of its chain.
+	HTTPSTrustListValidation     ua.TrustListValidationOptions
+	UserTokenTrustListValidation ua.TrustListValidationOptions
 
 	// HTTPSClientCertificates selects what the opc.https and opc.wss
 	// endpoints do with TLS client certificates. The default leaves the
@@ -134,6 +151,10 @@ type CertificateGroup struct {
 	// TrustList is the trust list the group starts with (nil: an empty
 	// one). SpecifiedLists is ignored: all four lists are taken.
 	TrustList *ua.TrustListDataType
+
+	// TrustListValidation suppresses errors of the validation against the
+	// trust list, see PushManagement.UserTokenTrustListValidation.
+	TrustListValidation ua.TrustListValidationOptions
 
 	// Certificates are the certificates the group starts with, at most one
 	// per type.
@@ -268,6 +289,11 @@ func WithPushManagement(pm PushManagement) Option {
 		if pm.HTTPSClientCertificates < HTTPSClientCertificatesIgnore || pm.HTTPSClientCertificates > HTTPSClientCertificatesRequire {
 			return fmt.Errorf("server: WithPushManagement: invalid HTTPSClientCertificates %d", pm.HTTPSClientCertificates)
 		}
+		for _, o := range []ua.TrustListValidationOptions{pm.HTTPSTrustListValidation, pm.UserTokenTrustListValidation} {
+			if _, err := trustlist.ParseValidation(o); err != nil {
+				return fmt.Errorf("server: WithPushManagement: %w", err)
+			}
+		}
 		groups, err := checkCertificateGroups(pm.CertificateGroups, pm.MaxTrustListSize)
 		if err != nil {
 			return fmt.Errorf("server: WithPushManagement: %w", err)
@@ -319,6 +345,8 @@ type certGroup struct {
 	def *groupDef
 	// initialTrust is the trust list the group starts with.
 	initialTrust *ua.TrustListDataType
+	// validation are the options of the validation against the trust list.
+	validation trustlist.Options
 	// custom are the certificates of an application-defined group.
 	custom *customGroup
 
@@ -407,6 +435,9 @@ type pushManager struct {
 	now func() time.Time
 	// trustNow is the clock of the validation against the trust lists.
 	trustNow func() time.Time
+	// userTrust counts the changes of the trust list of the
+	// DefaultUserTokenGroup.
+	userTrust atomic.Uint64
 }
 
 // certKey names a certificate of a group.
@@ -446,10 +477,14 @@ func newPushManager(cfg *PushManagement, sc *serverConfig) *pushManager {
 	}
 	m.diag.result = ua.StatusOK
 	initial := [numDefaultGroups]*ua.TrustListDataType{cfg.TrustList, cfg.HTTPSTrustList, cfg.UserTokenTrustList}
+	// The options are checked by WithPushManagement.
+	https, _ := trustlist.ParseValidation(cfg.HTTPSTrustListValidation)
+	user, _ := trustlist.ParseValidation(cfg.UserTokenTrustListValidation)
+	validation := [numDefaultGroups]trustlist.Options{sc.trustListOptions, https, user}
 	for k := range numDefaultGroups {
 		d := &groupDefs[k]
 		m.addGroup(&certGroup{
-			name: d.name, def: d, initialTrust: initial[k],
+			name: d.name, def: d, initialTrust: initial[k], validation: validation[k],
 			node: ua.NewNumericNodeID(0, d.node), trustList: ua.NewNumericNodeID(0, d.trustList),
 		})
 	}
@@ -494,30 +529,50 @@ func (m *pushManager) group(n *ua.NodeID) (*certGroup, bool) {
 	return nil, false
 }
 
-// validateWith validates a certificate (chain) against the trust list of a
-// group; a rejected certificate goes to the rejected list.
-func (m *pushManager) validateWith(k groupKind, der []byte) ua.StatusCode {
-	certs, err := uapolicy.ParseCertificates(der)
-	if err != nil || len(certs) == 0 {
+// check validates a certificate (chain) against the trust list of a group
+// with the validation options of the group; a rejected certificate goes to
+// the rejected list.
+func (m *pushManager) check(k groupKind, der []byte) certCheck {
+	g := m.groups[k]
+	c := checkTrustList(g.trust.Load().list, g.validation, der, m.trustNow())
+	if c.err != nil {
+		if leaf, err := uapolicy.LeafCertificate(der); err == nil {
+			der = leaf.Raw
+		}
 		m.reject(der)
-		return ua.StatusBadCertificateInvalid
 	}
-	if sc := m.groups[k].trust.Load().verify(certs, m.trustNow()); sc != ua.StatusOK {
-		m.reject(certs[0].Raw)
-		return sc
-	}
-	return ua.StatusOK
+	return c
 }
+
+// validateWith is check with the audit events of the validation, for a
+// certificate that no Service passed.
+func (m *pushManager) validateWith(k groupKind, der []byte) ua.StatusCode {
+	c := m.check(k, der)
+	if m.s != nil {
+		m.s.auditCheck(der, c)
+	}
+	return c.status()
+}
+
+// checkClient validates the client certificate (chain) against the trust list
+// of the DefaultApplicationGroup.
+func (m *pushManager) checkClient(der []byte) certCheck {
+	if len(der) == 0 {
+		return certCheck{} // no certificate presented; non-certificate channel
+	}
+	return m.check(groupApplication, der)
+}
+
+// checkUser validates the certificate of an X.509 user identity token against
+// the trust list of the DefaultUserTokenGroup.
+func (m *pushManager) checkUser(der []byte) certCheck { return m.check(groupUserToken, der) }
 
 // validateClient is the ClientCertificateValidator of a server with push
 // management: the client certificate (chain) against the trust list of the
 // DefaultApplicationGroup.
 func (m *pushManager) validateClient(der []byte) error {
-	if len(der) == 0 {
-		return nil // no certificate presented; non-certificate channel
-	}
-	if sc := m.validateWith(groupApplication, der); sc != ua.StatusOK {
-		return sc
+	if c := m.checkClient(der); c.err != nil {
+		return c.status()
 	}
 	return nil
 }
@@ -527,8 +582,12 @@ func (m *pushManager) validateClient(der []byte) error {
 // trusted by the DefaultUserTokenGroup, and then by next if set.
 func (m *pushManager) userValidator(next X509UserValidator) X509UserValidator {
 	return func(der []byte) error {
-		if sc := m.validateWith(groupUserToken, der); sc != ua.StatusOK {
-			return fmt.Errorf("server: user certificate rejected by the DefaultUserTokenGroup: %w", sc)
+		c := m.checkUser(der)
+		if c.err != nil {
+			return fmt.Errorf("server: user certificate rejected by the DefaultUserTokenGroup: %w", c.err)
+		}
+		if m.s != nil {
+			m.s.auditCheck(der, c)
 		}
 		if next != nil {
 			return next(der)
@@ -803,13 +862,38 @@ func (m *pushManager) applyLocked(ctx context.Context) ua.StatusCode {
 	if appCerts {
 		m.s.initEndpoints()
 	}
-	if tx.trust[groupApplication] != nil {
-		m.s.cb.recheckChannels(m.validateClient)
-	}
+	m.recheckLocked(tx.trust)
 	m.endDiagnostics(ua.StatusOK)
 	m.evaluateAlarms()
 	go m.changed()
 	return ua.StatusOK
+}
+
+// recheckLocked re-evaluates the certificates of the open channels and
+// sessions against the trust lists that changed (recheckChannels,
+// recheckSessions). A caller whose own certificate is not accepted any longer
+// gets the response first: "Note that some Clients may not be able to
+// reconnect because they are no longer trusted" (Part 12 §7.10.9).
+func (m *pushManager) recheckLocked(trust map[groupKind]*trustList) {
+	app, user := trust[groupApplication] != nil, trust[groupUserToken] != nil
+	if user {
+		m.userTrust.Add(1)
+	}
+	if app {
+		m.s.recheckChannels()
+	}
+	if app || user {
+		m.s.cb.spawn(func() { m.s.recheckSessions(app, user) })
+	}
+}
+
+// userChanges is the number of changes of the trust list of the
+// DefaultUserTokenGroup.
+func (m *pushManager) userChanges() uint64 {
+	if m == nil {
+		return 0
+	}
+	return m.userTrust.Load()
 }
 
 // applyCert puts a new certificate of a group in place or removes a

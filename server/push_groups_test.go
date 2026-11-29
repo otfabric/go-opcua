@@ -221,7 +221,7 @@ func TestPushHTTPSGroup(t *testing.T) {
 	ca, err := testpki.NewCA(testpki.CurveP256, "tls ca")
 	require.NoError(t, err)
 	s := newPushServer(t, PushManagement{HTTPSClientCertificates: HTTPSClientCertificatesVerifyIfGiven,
-		HTTPSTrustList: &ua.TrustListDataType{TrustedCertificates: [][]byte{ca.Cert}}})
+		HTTPSTrustList: &ua.TrustListDataType{TrustedCertificates: [][]byte{ca.Cert}, TrustedCrls: [][]byte{testCRL(t, ca.X509, ca.Key)}}})
 	ctx, _ := adminCtx(s)
 	cfg := s.push.tlsConfig(&tls.Config{})
 	require.Equal(t, tls.RequestClientCert, cfg.ClientAuth)
@@ -390,7 +390,19 @@ func TestPushUserTokenGroup(t *testing.T) {
 	ctx, _ := adminCtx(s)
 	_, sc := pushCall(t, s, ctx, userTL, id.ServerConfigurationCertificateGroupsDefaultUserTokenGroupTrustListAddCertificate, p.CACert, true)
 	require.Equal(t, ua.StatusOK, sc)
-	require.ErrorIs(t, v(p.IssuedCert), ua.StatusBadCertificateUntrusted, "not before ApplyChanges")
+	require.ErrorIs(t, v(p.IssuedCert), ua.StatusBadCertificateChainIncomplete, "not before ApplyChanges")
+	_, sc = pushCall(t, s, ctx, scObj, mApply)
+	require.Equal(t, ua.StatusOK, sc)
+	require.ErrorIs(t, v(p.IssuedCert), ua.StatusBadCertificateRevocationUnknown, "the CA has no revocation list yet")
+	list := s.GroupTrustList(userGroup)
+	list.TrustedCrls = [][]byte{p.CACRL}
+	out, sc := pushCall(t, s, ctx, userTL, id.ServerConfigurationCertificateGroupsDefaultUserTokenGroupTrustListOpen, byte(0x06))
+	require.Equal(t, ua.StatusOK, sc)
+	h := out[0].Value().(uint32)
+	_, sc = pushCall(t, s, ctx, userTL, id.ServerConfigurationCertificateGroupsDefaultUserTokenGroupTrustListWrite, h, encodeTL(t, list))
+	require.Equal(t, ua.StatusOK, sc)
+	_, sc = pushCall(t, s, ctx, userTL, id.ServerConfigurationCertificateGroupsDefaultUserTokenGroupTrustListCloseAndUpdate, h)
+	require.Equal(t, ua.StatusOK, sc)
 	_, sc = pushCall(t, s, ctx, scObj, mApply)
 	require.Equal(t, ua.StatusOK, sc)
 	require.EqualError(t, v(p.IssuedCert), "refused by the application")
@@ -912,7 +924,7 @@ func TestPushBrainpoolEd448CRLs(t *testing.T) {
 			}, ca.X509, ca.Key)
 			require.NoError(t, err)
 			m := newPushManager(&PushManagement{MaxTrustListSize: defaultMaxTrustListSize, MaxRejectedCertificates: 4,
-				TrustList: &ua.TrustListDataType{TrustedCertificates: [][]byte{ca.Cert}}}, &serverConfig{})
+				TrustList: &ua.TrustListDataType{TrustedCertificates: [][]byte{ca.Cert}, TrustedCrls: [][]byte{testCRL(t, ca.X509, ca.Key)}}}, &serverConfig{})
 			require.NoError(t, m.validateClient(leaf.Cert))
 			tl, sc := newTrustList(&ua.TrustListDataType{TrustedCertificates: [][]byte{ca.Cert}, TrustedCrls: [][]byte{crl}}, 0)
 			require.Equal(t, ua.StatusOK, sc)
@@ -931,6 +943,8 @@ func TestPushBrainpoolEd448CRLs(t *testing.T) {
 			tl, sc = newTrustList(&ua.TrustListDataType{TrustedCertificates: [][]byte{ca.Cert}, IssuerCrls: [][]byte{fakeCRL}}, 0)
 			require.Equal(t, ua.StatusOK, sc)
 			m.groups[groupApplication].trust.Store(tl)
+			require.Equal(t, ua.StatusBadCertificateRevocationUnknown, m.validateClient(leaf.Cert), "nor does it say that the certificate is not revoked")
+			m.groups[groupApplication].validation.SuppressRevocationUnknown = true
 			require.NoError(t, m.validateClient(leaf.Cert))
 		})
 	}
@@ -981,9 +995,9 @@ func TestPushHTTPSTrustOnResumedConnection(t *testing.T) {
 			other, err := testpki.NewCA(testpki.CurveP256, "other ca")
 			require.NoError(t, err)
 			s := newPushServer(t, PushManagement{HTTPSClientCertificates: HTTPSClientCertificatesRequire,
-				HTTPSTrustList: &ua.TrustListDataType{TrustedCertificates: [][]byte{ca.Cert}}})
+				HTTPSTrustList: &ua.TrustListDataType{TrustedCertificates: [][]byte{ca.Cert}, TrustedCrls: [][]byte{testCRL(t, ca.X509, ca.Key)}}})
 			replacement := newPushServer(t, PushManagement{HTTPSClientCertificates: HTTPSClientCertificatesRequire,
-				HTTPSTrustList: &ua.TrustListDataType{TrustedCertificates: [][]byte{other.Cert}}})
+				HTTPSTrustList: &ua.TrustListDataType{TrustedCertificates: [][]byte{other.Cert}, TrustedCrls: [][]byte{testCRL(t, other.X509, other.Key)}}})
 
 			ln, err := tls.Listen("tcp", "127.0.0.1:0", s.push.tlsConfig(&tls.Config{MaxVersion: version}))
 			require.NoError(t, err)
@@ -1046,7 +1060,7 @@ func TestPushHTTPSKeepsVerifyConnection(t *testing.T) {
 	client, err := testpki.NewIdentity(testpki.CurveP256, "tls client", "", ca.X509, ca.Key)
 	require.NoError(t, err)
 	s := newPushServer(t, PushManagement{HTTPSClientCertificates: HTTPSClientCertificatesRequire,
-		HTTPSTrustList: &ua.TrustListDataType{TrustedCertificates: [][]byte{ca.Cert}}})
+		HTTPSTrustList: &ua.TrustListDataType{TrustedCertificates: [][]byte{ca.Cert}, TrustedCrls: [][]byte{testCRL(t, ca.X509, ca.Key)}}})
 	refused := errors.New("refused by the caller")
 	calls := 0
 	cfg := s.push.tlsConfig(&tls.Config{VerifyConnection: func(tls.ConnectionState) error {

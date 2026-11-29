@@ -39,9 +39,10 @@ type fixture struct {
 	p *testpki.PKI
 
 	// The trust lists: listA trusts the CA and revokes the issued client by
-	// a CRL, listB does not trust the CA, listC trusts the CA without the
-	// CRL. Both A and B reject the issued client; a list with the CA of A
-	// and the CRLs of B would accept it.
+	// a CRL, listB does not trust the CA and has a CRL of it that revokes
+	// nothing, listC trusts the CA with that CRL. Both A and B reject the
+	// issued client; a list with the CA of A and the CRLs of B would accept
+	// it.
 	listA, listB, listC *ua.TrustListDataType
 	crl                 []byte
 
@@ -81,8 +82,8 @@ func newFixture(t *testing.T) *fixture {
 		p:     p,
 		crl:   crl,
 		listA: &ua.TrustListDataType{SpecifiedLists: uint32(ua.TrustListMasksAll), TrustedCertificates: [][]byte{p.ClientCert, p.CACert}, TrustedCrls: [][]byte{crl}},
-		listB: &ua.TrustListDataType{SpecifiedLists: uint32(ua.TrustListMasksAll), TrustedCertificates: [][]byte{p.ClientCert}},
-		listC: &ua.TrustListDataType{SpecifiedLists: uint32(ua.TrustListMasksAll), TrustedCertificates: [][]byte{p.ClientCert, p.CACert}},
+		listB: &ua.TrustListDataType{SpecifiedLists: uint32(ua.TrustListMasksAll), TrustedCertificates: [][]byte{p.ClientCert}, TrustedCrls: [][]byte{p.CACRL}},
+		listC: &ua.TrustListDataType{SpecifiedLists: uint32(ua.TrustListMasksAll), TrustedCertificates: [][]byte{p.ClientCert, p.CACert}, TrustedCrls: [][]byte{p.CACRL}},
 	}
 
 	// The server certificate itself, one issued by the CA for its key, and
@@ -213,7 +214,7 @@ func dial(url string, cert []byte, key *rsa.PrivateKey, admin bool) (*opcua.Clie
 // §6.7), and the certificates here parse. That the server rejected no
 // certificate it trusts is checked with its rejected list as well.
 func certRejection(err error) bool {
-	for _, sc := range []ua.StatusCode{ua.StatusBadCertificateUntrusted, ua.StatusBadCertificateRevoked,
+	for _, sc := range []ua.StatusCode{ua.StatusBadSecurityChecksFailed, ua.StatusBadCertificateUntrusted, ua.StatusBadCertificateRevoked,
 		ua.StatusBadCertificateIssuerRevoked} {
 		if errors.Is(err, sc) {
 			return true

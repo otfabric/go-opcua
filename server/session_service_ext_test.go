@@ -140,7 +140,7 @@ func TestSessionService_CreateSession_ClientCertRejected(t *testing.T) {
 		SecurityPolicyURI: ua.SecurityPolicyURIBasic256Sha256,
 	})
 	_, err := svc.CreateSession(context.Background(), sc, req, 1)
-	require.EqualError(t, err, "untrusted")
+	require.Equal(t, ua.StatusBadSecurityChecksFailed, err, "Bad_CertificateUntrusted is for the audit (Part 4 §6.1.3 Table 100)")
 
 	// "The Server shall check that the ApplicationUri specified in the
 	// clientDescription matches the Client Certificate" (Part 4 §5.7.2.1).

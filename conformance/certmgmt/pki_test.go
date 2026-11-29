@@ -21,8 +21,10 @@ type testPKI struct {
 	clientCert []byte
 	clientKey  *rsa.PrivateKey
 
-	// A CA plus a client certificate issued by it.
+	// A CA, its revocation list, which revokes nothing, plus a client
+	// certificate issued by it.
 	caCert     []byte
+	caCRL      []byte
 	issuedCert []byte
 	issuedKey  *rsa.PrivateKey
 	userCert   []byte // self-signed X.509 user identity certificate
@@ -49,6 +51,7 @@ func pki(t *testing.T) *testPKI {
 			clientCert: src.ClientCert,
 			clientKey:  src.ClientKey,
 			caCert:     src.CACert,
+			caCRL:      src.CACRL,
 			issuedCert: src.IssuedCert,
 			issuedKey:  src.IssuedKey,
 			userCert:   src.UserCert,

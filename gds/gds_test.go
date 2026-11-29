@@ -163,18 +163,19 @@ func TestTrustListRoundTrip(t *testing.T) {
 	// The CA-issued client is not trusted yet.
 	issued := identity{p.IssuedCert, p.IssuedKey}
 	_, err = dial(t, url, ua.MessageSecurityModeSignAndEncrypt, issued, "", "")
-	require.ErrorIs(t, err, ua.StatusBadCertificateUntrusted)
+	require.ErrorIs(t, err, ua.StatusBadSecurityChecksFailed)
 
 	required, err := g.WriteTrustList(ctx, &ua.TrustListDataType{
-		SpecifiedLists:      uint32(ua.TrustListMasksTrustedCertificates),
+		SpecifiedLists:      uint32(ua.TrustListMasksTrustedCertificates | ua.TrustListMasksTrustedCrls),
 		TrustedCertificates: [][]byte{p.ClientCert, p.CACert},
+		TrustedCrls:         [][]byte{p.CACRL},
 	})
 	require.NoError(t, err)
 	require.True(t, required)
 	// Not applied yet.
 	require.Equal(t, [][]byte{p.ClientCert}, srv.TrustList().TrustedCertificates)
 	_, err = dial(t, url, ua.MessageSecurityModeSignAndEncrypt, issued, "", "")
-	require.ErrorIs(t, err, ua.StatusBadCertificateUntrusted)
+	require.ErrorIs(t, err, ua.StatusBadSecurityChecksFailed)
 
 	require.NoError(t, g.ApplyChanges(ctx))
 	require.Equal(t, [][]byte{p.ClientCert, p.CACert}, srv.TrustList().TrustedCertificates)
@@ -196,7 +197,7 @@ func TestAddRemoveCertificateAndRejectedList(t *testing.T) {
 	stranger := identity{p.StrangerCert, p.StrangerKey}
 
 	_, err := dial(t, url, ua.MessageSecurityModeSignAndEncrypt, stranger, "", "")
-	require.ErrorIs(t, err, ua.StatusBadCertificateUntrusted)
+	require.ErrorIs(t, err, ua.StatusBadSecurityChecksFailed)
 	rejected, err := g.GetRejectedList(ctx)
 	require.NoError(t, err)
 	require.Contains(t, rejected, p.StrangerCert)
@@ -211,7 +212,7 @@ func TestAddRemoveCertificateAndRejectedList(t *testing.T) {
 	require.NoError(t, g.RemoveCertificate(ctx, gds.Thumbprint(p.StrangerCert), true))
 	require.NoError(t, g.ApplyChanges(ctx))
 	_, err = dial(t, url, ua.MessageSecurityModeSignAndEncrypt, stranger, "", "")
-	require.ErrorIs(t, err, ua.StatusBadCertificateUntrusted)
+	require.ErrorIs(t, err, ua.StatusBadSecurityChecksFailed)
 
 	err = g.RemoveCertificate(ctx, gds.Thumbprint(p.StrangerCert), true)
 	require.ErrorIs(t, err, ua.StatusBadInvalidArgument)
@@ -387,10 +388,14 @@ func TestRevokedCertificate(t *testing.T) {
 	p := pki(t)
 	issued, err := x509.ParseCertificate(p.IssuedCert)
 	require.NoError(t, err)
-	_, url := newServer(t, server.PushManagement{TrustList: &ua.TrustListDataType{
-		TrustedCertificates: [][]byte{p.ClientCert, p.CACert},
-		TrustedCrls:         [][]byte{newCRL(t, issued.SerialNumber)},
-	}})
-	_, err = dial(t, url, ua.MessageSecurityModeSignAndEncrypt, identity{p.IssuedCert, p.IssuedKey}, "", "")
-	require.ErrorIs(t, err, ua.StatusBadCertificateRevoked)
+	with := func(crl []byte) error {
+		_, url := newServer(t, server.PushManagement{TrustList: &ua.TrustListDataType{
+			TrustedCertificates: [][]byte{p.ClientCert, p.CACert},
+			TrustedCrls:         [][]byte{crl},
+		}})
+		_, err := dial(t, url, ua.MessageSecurityModeSignAndEncrypt, identity{p.IssuedCert, p.IssuedKey}, "", "")
+		return err
+	}
+	require.NoError(t, with(newCRL(t, big.NewInt(0).Add(issued.SerialNumber, big.NewInt(1)))), "another certificate is revoked")
+	require.ErrorIs(t, with(newCRL(t, issued.SerialNumber)), ua.StatusBadSecurityChecksFailed)
 }
