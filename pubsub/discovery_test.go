@@ -476,7 +476,22 @@ func TestDiscoveryConfig(t *testing.T) {
 		}, ""},
 		"group address": {func(c *ua.PubSubConfigurationDataType) {
 			c.Connections[0].WriterGroups[0].TransportSettings = ua.NewExtensionObject(&ua.DatagramWriterGroupTransport2DataType{Address: ua.NewExtensionObject(&ua.NetworkAddressURLDataType{URL: "opc.udp://1.2.3.4:1"})})
-		}, "Address of the writer group"},
+		}, ""},
+		"group address without a URL": {func(c *ua.PubSubConfigurationDataType) {
+			c.Connections[0].WriterGroups[0].TransportSettings = ua.NewExtensionObject(&ua.DatagramWriterGroupTransport2DataType{Address: ua.NewExtensionObject(&ua.NetworkAddressURLDataType{})})
+		}, "must be a NetworkAddressUrlDataType"},
+		"group address of an unknown type": {func(c *ua.PubSubConfigurationDataType) {
+			c.Connections[0].WriterGroups[0].TransportSettings = ua.NewExtensionObject(&ua.DatagramWriterGroupTransport2DataType{Address: &ua.ExtensionObject{EncodingMask: ua.ExtensionObjectBinary, TypeID: ua.NewNumericExpandedNodeID(7, 1), RawBody: []byte{1}}})
+		}, "Address: "},
+		"group address of another type": {func(c *ua.PubSubConfigurationDataType) {
+			c.Connections[0].WriterGroups[0].TransportSettings = ua.NewExtensionObject(&ua.DatagramWriterGroupTransport2DataType{Address: ua.NewExtensionObject(&ua.DatagramWriterGroupTransportDataType{})})
+		}, "must be a NetworkAddressUrlDataType"},
+		"group address without a scheme": {func(c *ua.PubSubConfigurationDataType) {
+			c.Connections[0].WriterGroups[0].TransportSettings = groupAddress("nope")
+		}, "TransportSettings.Address"},
+		"group address of another transport": {func(c *ua.PubSubConfigurationDataType) {
+			c.Connections[0].WriterGroups[0].TransportSettings = groupAddress("opc.eth://01-00-5E-00-00-01")
+		}, "a opc.eth URL on a opc.udp connection"},
 		"group on broker": {func(c *ua.PubSubConfigurationDataType) {
 			c.Connections[0] = AttachWriterGroups(MQTTConnection("m", "mqtt://localhost:1883", uint16(1), MappingUADP), WriterGroup("wg", 1, time.Second))
 			c.Connections[0].WriterGroups[0].TransportSettings = ua.NewExtensionObject(&ua.DatagramWriterGroupTransport2DataType{})
@@ -503,7 +518,8 @@ func TestSharedAddress(t *testing.T) {
 		"opc.udp://127.0.0.1:4840":      false,
 		"opc.udp://localhost:4840":      false,
 		"opc.udp://239.0.0.1:4840/x":    true,
-		"opc.udp://239.0.0.1":           false,
+		"opc.udp://239.0.0.1":           true,
+		"opc.udp://255.255.255.255":     true,
 		"mem://x":                       true,
 		"bogus":                         false,
 	} {

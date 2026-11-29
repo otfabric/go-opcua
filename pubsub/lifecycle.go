@@ -139,17 +139,17 @@ func (p *PubSub) stopConnection(c *connection) {
 // the hook sets up.
 var errTransportConfig = errors.New("pubsub: the WithTransportConfig hook panicked")
 
-// transportConfig builds the transport configuration of a connection. p.mu is
-// held.
-func (p *PubSub) transportConfig(c *connection) (transport.Config, error) {
+// transportConfig builds the transport configuration of a connection, for its
+// address or that of one of its writer groups. p.mu is held.
+func (p *PubSub) transportConfig(c *connection, url, iface string) (transport.Config, error) {
 	// No ClientID: the name of a connection is not unique on a broker
 	// (two applications with a connection "Connection1" would take over
 	// each other's MQTT session again and again). The transport uses the
 	// "client-id" connection property or a random identifier.
 	cfg := transport.Config{
 		ProfileURI: c.cfg.TransportProfileURI,
-		URL:        c.url,
-		Interface:  c.iface,
+		URL:        url,
+		Interface:  iface,
 		Logger:     p.log,
 	}
 	if len(c.cfg.ConnectionProperties) > 0 {
@@ -174,16 +174,12 @@ func (p *PubSub) runConnection(ctx context.Context, c *connection, gen uint64, k
 		var err error
 		if !configured {
 			p.lock()
-			tcfg, err = p.transportConfig(c)
+			tcfg, err = p.transportConfig(c, c.url, c.iface)
 			p.unlock()
 			configured = err == nil
 		}
 		if configured {
-			// A broker transport keeps trying until its context ends: bound
-			// each attempt so that a failure shows as the Error state.
-			octx, cancel := context.WithTimeout(ctx, openTimeout)
-			tc, err = transport.Open(octx, tcfg)
-			cancel()
+			tc, err = p.open(ctx, tcfg)
 		}
 		if err == nil {
 			break
@@ -341,11 +337,18 @@ func (p *PubSub) reconcileWriterGroup(g *writerGroup, parentOp bool) {
 	case !parentOp:
 		p.stopWriterGroup(g)
 		p.setState(&g.base, ua.PubSubStatePaused, nil)
+	case groupAddressError(g) != nil:
+		p.stopWriterGroup(g)
+		p.setState(&g.base, ua.PubSubStateError, groupAddressError(g))
 	default:
 		if g.cancel == nil {
 			p.startWriterGroup(g)
 		}
 		switch {
+		case g.url != "" && g.tc == nil && g.openErr != nil:
+			p.setState(&g.base, ua.PubSubStateError, g.openErr)
+		case g.url != "" && g.tc == nil:
+			p.setState(&g.base, ua.PubSubStatePreOperational, nil)
 		case g.mode > ua.MessageSecurityModeNone && !g.keysOK:
 			p.setState(&g.base, ua.PubSubStatePreOperational, nil)
 		case !p.actionQueueReady(g):
@@ -387,6 +390,7 @@ func (p *PubSub) actionQueueReady(g *writerGroup) bool {
 func (p *PubSub) startWriterGroup(g *writerGroup) {
 	g.gen++
 	g.keysOK = false
+	g.openErr = nil
 	ctx, cancel := context.WithCancel(p.ctx)
 	g.cancel = cancel
 	gen := g.gen
@@ -402,6 +406,68 @@ func (p *PubSub) stopWriterGroup(g *writerGroup) {
 	g.cancel = nil
 	g.gen++
 	g.keysOK = false
+	g.tc = nil
+}
+
+// groupTC is where the messages of a writer group are sent: the Address of
+// the group or that of its connection, nil while it is not open. p.mu is
+// held.
+func groupTC(g *writerGroup) transport.Connection {
+	if g.url != "" && g.conn.tc != nil {
+		return g.tc
+	}
+	return g.conn.tc
+}
+
+// openGroup opens the Address of a writer group, retrying while it fails. It
+// returns nil if ctx ends.
+func (p *PubSub) openGroup(ctx context.Context, g *writerGroup, gen uint64) transport.Connection {
+	for {
+		p.lock()
+		// "The NetworkInterface field in the Address is not required and
+		// should be null or empty and shall be ignored" (Part 14
+		// §7.3.2.3).
+		cfg, err := p.transportConfig(g.conn, g.url, g.conn.iface)
+		cfg.URL = g.url
+		p.unlock()
+		var tc transport.Connection
+		if err == nil {
+			tc, err = p.open(ctx, cfg)
+		}
+		p.lock()
+		if g.gen != gen {
+			p.unlock()
+			if err == nil {
+				_ = tc.Close()
+			}
+			return nil
+		}
+		g.openErr = err
+		if err == nil {
+			g.tc = tc
+		}
+		p.reconcileLocked()
+		p.unlock()
+		if err == nil {
+			return tc
+		}
+		t := time.NewTimer(p.opts.retryInterval)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return nil
+		case <-t.C:
+		}
+	}
+}
+
+// open opens a transport.
+func (p *PubSub) open(ctx context.Context, cfg transport.Config) (transport.Connection, error) {
+	// A broker transport keeps trying until its context ends: bound each
+	// attempt so that a failure shows as the Error state.
+	octx, cancel := context.WithTimeout(ctx, openTimeout)
+	defer cancel()
+	return transport.Open(octx, cfg)
 }
 
 // reconcileWriter runs or stops a DataSetWriter.

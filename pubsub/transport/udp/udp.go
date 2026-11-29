@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: MIT
 
 // Package udp is the UDP transport of OPC UA PubSub (Part 14 §7.3.2): UADP
-// NetworkMessages in UDP datagrams, unicast or multicast, IPv4 or IPv6.
+// NetworkMessages in UDP datagrams, unicast, multicast or broadcast, IPv4 or
+// IPv6.
 //
 // Importing the package registers the "opc.udp" scheme with
 // [transport.Register].
 //
 // # Addresses
 //
-// The URL of a connection is opc.udp://host:port; the port is required.
+// The URL of a connection is opc.udp://host[:port]; the port is
+// [DefaultPort] if it has none (§7.3.2.2, §7.3.2.3).
 //
 //   - A multicast group (opc.udp://239.0.0.1:4840, opc.udp://[ff15::1]:4840)
 //     is the destination of Send. Subscribe binds the port on the wildcard
@@ -17,11 +19,15 @@
 //     group on Config.Interface (the system default if empty). Datagrams
 //     are sent with Config.MulticastTTL (default 1) out of Config.Interface,
 //     and loop back to this host unless Config.MulticastLoopback is false.
+//   - A broadcast address, 255.255.255.255 or that of a network of this host
+//     (opc.udp://192.168.1.255), is the destination of Send. Subscribe binds
+//     the port like that of a multicast group, without joining one. With
+//     Config.Interface datagrams are sent from its IPv4 address.
 //   - A unicast address is the destination of Send. Subscribe binds that
 //     address and port (or Config.ListenAddress), so it must be local.
 //   - "localhost" and an empty host (opc.udp://:4840) select the wildcard
-//     address for Subscribe ("receive all", as open62541 does); Send to
-//     "localhost" goes to 127.0.0.1, an empty host cannot be sent to.
+//     address for Subscribe, or the address of Config.Interface (§7.3.2.3);
+//     Send to "localhost" goes to 127.0.0.1, an empty host cannot be sent to.
 //
 // Config.Interface is an interface name ("eth0") or one of its addresses.
 // An IPv6 zone in the URL ([ff02::1%eth0]) selects the interface too.
@@ -38,6 +44,7 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -51,6 +58,10 @@ import (
 
 // Scheme is the URL scheme of the UDP transport.
 const Scheme = "opc.udp"
+
+// DefaultPort is "the IANA registered OPC UA port for UDP communication" (Part
+// 14 §7.3.2.2, §7.3.2.3).
+const DefaultPort = 4840
 
 // Largest UDP payloads: 65535 minus the IP and UDP headers.
 const (
@@ -77,6 +88,7 @@ type Conn struct {
 	log     *slog.Logger
 	dest    netip.AddrPort // invalid: cannot send
 	group   bool
+	bcast   bool
 	v6      bool
 	ifi     *net.Interface
 	bind    netip.AddrPort // receive address; unspecified: wildcard
@@ -152,6 +164,11 @@ func Open(ctx context.Context, cfg transport.Config) (*Conn, error) {
 		c.bind = netip.AddrPortFrom(addr.WithZone(zone), port)
 	}
 
+	c.bcast = c.dest.IsValid() && isBroadcast(c.dest.Addr())
+	if c.bcast && cfg.ListenAddress == "" {
+		c.bind = netip.AddrPortFrom(netip.IPv4Unspecified(), port)
+	}
+
 	ifName := cfg.Interface
 	if ifName == "" {
 		ifName = zone
@@ -159,6 +176,11 @@ func Open(ctx context.Context, cfg transport.Config) (*Conn, error) {
 	if ifName != "" {
 		if c.ifi, err = findInterface(ifName); err != nil {
 			return nil, err
+		}
+		if !c.bind.Addr().IsValid() && cfg.ListenAddress == "" {
+			// "only configured if the Subscriber should listen only on
+			// the configured interface" (§7.3.2.3).
+			c.bind = netip.AddrPortFrom(listenAddr(interfaceAddrs(c.ifi), ifName), port)
 		}
 	}
 
@@ -178,6 +200,73 @@ func Open(ctx context.Context, cfg transport.Config) (*Conn, error) {
 	return c, nil
 }
 
+// ParseURL returns the host of an opc.udp://host[:port] URL, without a zone, and
+// the port, [DefaultPort] if it has none.
+func ParseURL(url string) (host string, port uint16, err error) {
+	host, port, _, err = parseURL(url)
+	return host, port, err
+}
+
+// Multicast reports whether an opc.udp URL has a multicast IP address.
+func Multicast(url string) bool {
+	host, _, err := ParseURL(url)
+	if err != nil {
+		return false
+	}
+	a, err := netip.ParseAddr(host)
+	return err == nil && a.IsMulticast()
+}
+
+// Broadcast reports whether an opc.udp URL has a broadcast IP address: the
+// limited one or that of an IPv4 network of this host.
+func Broadcast(url string) bool {
+	host, _, err := ParseURL(url)
+	if err != nil {
+		return false
+	}
+	a, err := netip.ParseAddr(host)
+	return err == nil && isBroadcast(a)
+}
+
+// Unicast reports whether the connection has neither a multicast nor a
+// broadcast address.
+func (c *Conn) Unicast() bool { return !c.group && !c.bcast }
+
+// isBroadcast reports whether a is the limited broadcast address or that of
+// an IPv4 network of this host.
+func isBroadcast(a netip.Addr) bool {
+	a = a.Unmap()
+	if !a.Is4() || a.IsLoopback() {
+		return false
+	}
+	if a == limitedBroadcast {
+		return true
+	}
+	addrs, _ := net.InterfaceAddrs()
+	return slices.ContainsFunc(addrs, func(n net.Addr) bool { return networkBroadcast(n) == a })
+}
+
+var limitedBroadcast = netip.AddrFrom4([4]byte{255, 255, 255, 255})
+
+// networkBroadcast returns the broadcast address of an IPv4 network, the zero
+// Addr if it has none.
+func networkBroadcast(n net.Addr) netip.Addr {
+	ipn, ok := n.(*net.IPNet)
+	if !ok {
+		return netip.Addr{}
+	}
+	ones, bits := ipn.Mask.Size()
+	ip := ipn.IP.To4()
+	if ip == nil || bits != 32 || ones > 30 {
+		return netip.Addr{}
+	}
+	var b [4]byte
+	for i := range b {
+		b[i] = ip[i] | ^ipn.Mask[i]
+	}
+	return netip.AddrFrom4(b)
+}
+
 func parseURL(url string) (host string, port uint16, zone string, err error) {
 	rest, ok := strings.CutPrefix(url, Scheme+"://")
 	if !ok {
@@ -185,6 +274,12 @@ func parseURL(url string) (host string, port uint16, zone string, err error) {
 	}
 	if i := strings.IndexAny(rest, "/?#"); i >= 0 {
 		rest = rest[:i]
+	}
+	if rest == "" {
+		return "", 0, "", fmt.Errorf("pubsub/transport/udp: %q has no address", url)
+	}
+	if strings.HasSuffix(rest, "]") || !strings.Contains(rest, ":") {
+		rest += ":" + strconv.Itoa(DefaultPort)
 	}
 	h, p, err := net.SplitHostPort(rest)
 	if err != nil {
@@ -276,6 +371,26 @@ func interfaceAddrs(ifi *net.Interface) []netip.Addr {
 	return out
 }
 
+// listenAddr returns the address to receive on one interface only, which has
+// the addresses addrs: name if it is an address, else the first IPv4
+// address, else the first one that is not link-local.
+func listenAddr(addrs []netip.Addr, name string) netip.Addr {
+	if a, err := netip.ParseAddr(name); err == nil {
+		return a.Unmap()
+	}
+	for _, a := range addrs {
+		if a.Is4() {
+			return a
+		}
+	}
+	for _, a := range addrs {
+		if !a.IsLinkLocalUnicast() {
+			return a
+		}
+	}
+	return netip.Addr{}
+}
+
 // interfaceIPv4 returns the first IPv4 address of the interface, the
 // unspecified address for nil.
 func interfaceIPv4(ifi *net.Interface) [4]byte {
@@ -313,8 +428,11 @@ func (c *Conn) openSend() (*net.UDPConn, error) {
 		return serr
 	}}
 	laddr := "0.0.0.0:0"
-	if c.v6 {
+	switch {
+	case c.v6:
 		laddr = "[::]:0"
+	case c.bcast && c.ifi != nil:
+		laddr = net.JoinHostPort(netip.AddrFrom4(interfaceIPv4(c.ifi)).String(), "0")
 	}
 	pc, err := lc.ListenPacket(context.Background(), network(c.v6), laddr)
 	if err != nil {
@@ -343,7 +461,7 @@ func (c *Conn) openRecv() (*net.UDPConn, error) {
 	lc := net.ListenConfig{Control: func(_, _ string, rc syscall.RawConn) error {
 		var serr error
 		err := rc.Control(func(fd uintptr) {
-			serr = setReuse(fd, c.group)
+			serr = setReuse(fd, !c.Unicast())
 			_ = growBuffer(fd, soRcvBuf, recvBuffer) // best effort, the system may cap it
 		})
 		if err != nil {

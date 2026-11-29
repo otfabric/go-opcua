@@ -12,6 +12,7 @@ import (
 	"github.com/otfabric/go-opcua/pubsub/message"
 	"github.com/otfabric/go-opcua/pubsub/security"
 	"github.com/otfabric/go-opcua/pubsub/transport"
+	"github.com/otfabric/go-opcua/pubsub/transport/udp"
 	"github.com/otfabric/go-opcua/pubsub/uadp"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -173,12 +174,22 @@ func (p *PubSub) announceRate(g *writerGroup) time.Duration {
 	return g.conn.disc.announce
 }
 
-// discoveryMaxSize is the size above which announcements are chunked.
+// defaultDiscoveryMaxSizeUDP: "The default DiscoveryMaxMessageSize for UDP is
+// 4096 bytes" (Part 14 §7.3.2.1).
+const defaultDiscoveryMaxSizeUDP = 4096
+
+// discoveryMaxSize is the size above which announcements are chunked: the
+// DiscoveryMaxMessageSize, of which 0 is "the default size for the transport
+// protocol" (Part 14 §6.4.1.2.4).
 func discoveryMaxSize(c *connection, tc transport.Connection) int {
 	if c.disc.maxSize > 0 {
 		return c.disc.maxSize
 	}
-	return tc.MaxMessageSize()
+	n := tc.MaxMessageSize()
+	if scheme, _ := transport.Scheme(c.url); scheme == udp.Scheme {
+		n = min(n, defaultDiscoveryMaxSizeUDP)
+	}
+	return n
 }
 
 // openDiscovery opens the DiscoveryAddress of a connection, subscribing to
@@ -197,9 +208,7 @@ func (p *PubSub) openDiscovery(ctx context.Context, c *connection, gen uint64, t
 	if iface != "" {
 		cfg.Interface = iface
 	}
-	octx, cancel := context.WithTimeout(ctx, openTimeout)
-	dtc, err := transport.Open(octx, cfg)
-	cancel()
+	dtc, err := p.open(ctx, cfg)
 	if err != nil {
 		if ctx.Err() == nil {
 			p.log.Warn("pubsub: discovery address failed", "connection", c.name, "address", url, "error", err)
@@ -292,16 +301,12 @@ func (p *PubSub) handleProbe(c *connection, gen uint64, payload []byte) {
 	if len(answers) == 0 {
 		c.ctr.DiscoveryRequestsIgnored++
 	}
-	maxSize := 0
-	if c.tc != nil {
-		maxSize = discoveryMaxSize(c, c.tc)
-	}
 	ctx := p.ctx
 	p.unlock()
 
 	var sent, chunks uint64
 	for _, a := range answers {
-		if n, ok := p.sendAnnouncement(ctx, a, maxSize); ok {
+		if n, ok := p.sendAnnouncement(ctx, a, discoveryMaxSize(c, a.tc)); ok {
 			sent++
 			chunks += n
 		}
@@ -400,7 +405,7 @@ func (p *PubSub) answersLocked(c *connection, req *message.DiscoveryRequest, now
 					DataSetWriterID: w.cfg.DataSetWriterID,
 					MetaData:        w.pds.md,
 					StatusCode:      ua.StatusGood,
-				}, g, c.tc)
+				}, g, groupTC(g))
 			}
 		}
 	case message.InformationDataSetWriterConfig:
@@ -415,7 +420,7 @@ func (p *PubSub) answersLocked(c *connection, req *message.DiscoveryRequest, now
 				}
 			}
 			if len(ids) > 0 {
-				add(key(req.InformationType, g.cfg.WriterGroupID), writerConfig(g, ids, true), g, c.tc)
+				add(key(req.InformationType, g.cfg.WriterGroupID), writerConfig(g, ids, true), g, groupTC(g))
 			}
 		}
 	case message.InformationWriterGroupConfig:
@@ -427,7 +432,7 @@ func (p *PubSub) answersLocked(c *connection, req *message.DiscoveryRequest, now
 			for _, w := range g.writers {
 				ids = append(ids, w.cfg.DataSetWriterID)
 			}
-			add(key(req.InformationType, g.cfg.WriterGroupID), writerConfig(g, ids, req.IncludeDataSetWriters), g, c.tc)
+			add(key(req.InformationType, g.cfg.WriterGroupID), writerConfig(g, ids, req.IncludeDataSetWriters), g, groupTC(g))
 		}
 	case message.InformationPubSubConnections:
 		if len(req.TransportProfileURIs) > 0 && !slices.Contains(req.TransportProfileURIs, c.cfg.TransportProfileURI) {

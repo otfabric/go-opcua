@@ -5,8 +5,6 @@ package pubsub
 import (
 	"fmt"
 	"math"
-	"net"
-	"net/netip"
 	"reflect"
 	"slices"
 	"strconv"
@@ -17,6 +15,7 @@ import (
 	"github.com/otfabric/go-opcua/pubsub/transport"
 	"github.com/otfabric/go-opcua/pubsub/transport/eth"
 	mqtttransport "github.com/otfabric/go-opcua/pubsub/transport/mqtt"
+	"github.com/otfabric/go-opcua/pubsub/transport/udp"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -210,30 +209,18 @@ func connectionURL(c *ua.PubSubConnectionDataType) (url, iface string, ok bool) 
 
 // sharedAddress tells whether the address of a datagram connection reaches
 // the publishers and the subscribers alike, so that a publisher can listen
-// on it for discovery probes: a multicast group, or a transport other than
-// UDP. A unicast UDP address is the subscriber's: a publisher binding it
-// would take its datagrams.
+// on it for discovery probes: a multicast group, a broadcast address, or a
+// transport other than UDP. A unicast UDP address is the subscriber's: a
+// publisher binding it would take its datagrams.
 func sharedAddress(url string) bool {
 	scheme, err := transport.Scheme(url)
 	if err != nil {
 		return false
 	}
-	if scheme != "opc.udp" {
+	if scheme != udp.Scheme {
 		return true
 	}
-	rest := strings.TrimPrefix(url, "opc.udp://")
-	if i := strings.IndexAny(rest, "/?#"); i >= 0 {
-		rest = rest[:i]
-	}
-	host, _, err := net.SplitHostPort(rest)
-	if err != nil {
-		return false
-	}
-	if i := strings.IndexByte(host, '%'); i >= 0 {
-		host = host[:i]
-	}
-	a, err := netip.ParseAddr(host)
-	return err == nil && a.IsMulticast()
+	return udp.Multicast(url) || udp.Broadcast(url)
 }
 
 // groupEncoding returns the mapping of a WriterGroup: the type of its
@@ -546,6 +533,9 @@ func validateConnection(path string, c *ua.PubSubConnectionDataType, pds dataSet
 			wpath = fmt.Sprintf("%s: writer group %q", path, wg.Name)
 		}
 		if err := validateWriterGroup(wpath, c.TransportProfileURI, broker, c.PublisherID, wg, pds); err != nil {
+			return err
+		}
+		if err := checkGroupAddress(wpath, url, wg); err != nil {
 			return err
 		}
 		if wgNames[wg.Name] {

@@ -121,7 +121,12 @@ type writerGroup struct {
 	dgramTS  *ua.DatagramWriterGroupTransportDataType
 	// announce is the DiscoveryAnnounceRate of the group
 	// (DatagramWriterGroupTransport2DataType), 0 if it has none.
-	announce  time.Duration
+	announce time.Duration
+	// url is the Address of the group, "" without; tc is its open transport
+	// (groupTC) and openErr why it is not open yet.
+	url       string
+	tc        transport.Connection
+	openErr   error
 	interval  time.Duration
 	keepAlive time.Duration
 	// schedule is the timing inside the PublishingInterval, nil if it is
@@ -642,6 +647,9 @@ func (p *PubSub) addWriterGroupLocked(c *connection, in *ua.WriterGroupDataType)
 	if err := validateWriterGroup(path, c.cfg.TransportProfileURI, c.broker, c.cfg.PublisherID, in, p.pdsNames()); err != nil {
 		return 0, err
 	}
+	if err := checkGroupAddress(path, c.url, in); err != nil {
+		return 0, err
+	}
 	for _, g := range c.wgs {
 		if g.name == in.Name {
 			return 0, fmt.Errorf("pubsub: %s: duplicate name: %w", path, ua.StatusBadBrowseNameDuplicated)
@@ -694,6 +702,7 @@ func (p *PubSub) addWriterGroupLocked(c *connection, in *ua.WriterGroupDataType)
 	case *ua.DatagramWriterGroupTransport2DataType:
 		g.dgramTS = &ua.DatagramWriterGroupTransportDataType{MessageRepeatCount: ts.MessageRepeatCount, MessageRepeatDelay: ts.MessageRepeatDelay}
 		g.announce = time.Duration(ts.DiscoveryAnnounceRate) * time.Second
+		g.url, _ = groupAddressOf("", ts)
 	}
 	c.wgs = append(c.wgs, g)
 	p.comps[g.id] = g

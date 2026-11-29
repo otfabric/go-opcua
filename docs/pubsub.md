@@ -11,7 +11,7 @@ to variables.
 | Area | Supported |
 |------|-----------|
 | Message mappings | UADP (binary) and JSON (`ua-data`, `ua-metadata`, `ua-status`) |
-| Transports | UDP unicast and multicast (`opc.udp://`), Ethernet with UADP (`opc.eth://`, Linux, macOS, FreeBSD), MQTT 3.1.1 and 5.0 (`mqtt://`, `mqtts://`) with UADP or JSON, QoS 0, 1 and 2, AMQP 1.0 (`amqp://`, `amqps://`) with UADP or JSON |
+| Transports | UDP unicast, multicast and broadcast (`opc.udp://`), Ethernet with UADP (`opc.eth://`, Linux, macOS, FreeBSD), MQTT 3.1.1 and 5.0 (`mqtt://`, `mqtts://`) with UADP or JSON, QoS 0, 1 and 2, AMQP 1.0 (`amqp://`, `amqps://`) with UADP or JSON |
 | UADP field encodings | Variant, DataValue, RawData |
 | DataSetMessages | key frames, delta frames, keep-alive, events (PublishedEvents) |
 | Message security | Sign and SignAndEncrypt with PubSub-Aes128-CTR and PubSub-Aes256-CTR (UADP) |
@@ -188,6 +188,34 @@ message cannot start like one). A subscriber decompresses at most
 `DefaultJSONDecompressionLimit` (16 MiB) of a message, or what
 `WithJSONDecompressionLimit` sets; a larger, truncated or corrupt message
 is a decode error. No other OPC UA stack compresses PubSub messages yet.
+
+## UDP addresses
+
+The URL of a connection is `opc.udp://host[:port]`, with the port 4840 if it has
+none (Part 14 §7.3.2.2, §7.3.2.3).
+
+| Address of the connection | Publisher | Subscriber |
+|---|---|---|
+| Multicast (§7.3.2.2) | Sends to the group | Joins the group |
+| Broadcast: 255.255.255.255, or the broadcast address of an IPv4 network of this host (§7.3.2.2) | Sends to it, with a NetworkInterface from its IPv4 address | Receives the port on every address |
+| Unicast, `localhost` or no host (§7.3.2.3) | Sends to the Address of the WriterGroup | Receives on every address, with a NetworkInterface on its address only |
+| Unicast, another host | Sends to it, or to the Address of the WriterGroup | Receives on that address |
+
+The Address of a WriterGroup is that of its
+`DatagramWriterGroupTransport2DataType` (§6.4.1.3.4), a
+`NetworkAddressUrlDataType` with a URL of the transport of the connection; its
+NetworkInterface is ignored. The announcements of the DataSetMetaData and the
+configuration of the group go there too. A WriterGroup with an Address on a
+multicast or broadcast connection is in the Error state (§7.3.2.2), and so is
+one without an Address on a connection to `localhost` or without a host
+(§7.3.2.3). An Address that cannot be opened is the Error of the group, which
+tries again at the `WithRetryInterval`.
+
+A connection with the unicast address of another host as the destination is an
+extension, which other stacks have as well: §7.3.2.3 has `localhost` there and
+the destination in the WriterGroup only. The Address and Topic of a DataSetReader
+are refused. Part 14 makes the Address unique among the UDP connections of an
+application (§7.3.2.1), which is not checked.
 
 ## Ethernet
 
@@ -1120,7 +1148,7 @@ Datagram connections (UDP) exchange discovery probes and announcements
 stack (`message.DiscoveryLayoutDotNet`).
 
 - **Publisher.** It listens for probes on its connection address when that is
-  a multicast group (a unicast address belongs to the subscriber), and on the
+  a multicast group or a broadcast address (a unicast address belongs to the subscriber), and on the
   `DiscoveryAddress` of the connection's `DatagramConnectionTransportDataType`
   or `DatagramConnectionTransport2DataType`. It answers PublisherEndpoints
   (with `DiscoveryOptions.Endpoints`, Bad_NotSupported without),
@@ -1128,9 +1156,10 @@ stack (`message.DiscoveryLayoutDotNet`).
   PubSubConnection and FindApplications probes (with
   `DiscoveryOptions.Application`, the state of the runtime without). The
   DataSetMetaData and writer configuration announcements go to the connection
-  address, where the subscribers listen, secured like the writer group they
+  address or the Address of the writer group, where the subscribers listen,
+  secured like the writer group they
   describe; the others go to the DiscoveryAddress. Announcements larger than
-  the `DiscoveryMaxMessageSize` are chunked. With a `DiscoveryAnnounceRate`
+  the `DiscoveryMaxMessageSize` (4096 bytes for UDP if 0, §7.3.2.1) are chunked. With a `DiscoveryAnnounceRate`
   (`DatagramWriterGroupTransport2DataType`, or the connection's
   `DatagramConnectionTransport2DataType`) the DataSetMetaData of the writers is
   also announced at that interval (seconds), as before for MQTT on the

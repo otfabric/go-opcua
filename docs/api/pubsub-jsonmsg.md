@@ -24,7 +24,7 @@ whose Messages member is an array of DataSetMessages, or a single DataSetMessage
 
 with the members its [ua.JSONDataSetMessageContentMask](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#JSONDataSetMessageContentMask) selects; without the bit it is the Payload object alone.
 
-The fields of the Payload are written as the [ua.DataSetFieldContentMask](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#DataSetFieldContentMask) of the DataSetMessage asks: as a Variant ({"UaType":7,"Value":27}) when no bit is set, as a DataValue ({"UaType":7,"Value":27,"Status":.., "SourceTimestamp":..}) when one of the StatusCode, timestamp or picoseconds bits is set, and as the bare value (27) with the RawData bit. The values use the Compact JSON encoding of OPC UA 1.05.04 (see [ua.EncodeJSON](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#EncodeJSON)), or the Verbose encoding when the FieldEncoding2 bit of the DataSetMessage content mask is set.
+The fields of the Payload are written as the [ua.DataSetFieldContentMask](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#DataSetFieldContentMask) of the DataSetMessage asks: as a Variant ({"UaType":7,"Value":27}) when no bit is set, as a DataValue ({"UaType":7,"Value":27,"Status":.., "SourceTimestamp":..}) when one of the StatusCode, timestamp or picoseconds bits is set. With the RawData bit the UaType is left out (27, or {"Value":27,"Status":..}; OPC 10000-14 §6.2.4.2 Table 35). The values use the Compact JSON encoding of OPC UA 1.05.04 (see [ua.EncodeJSON](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#EncodeJSON)), or the Verbose encoding when the FieldEncoding2 bit of the DataSetMessage content mask is set.
 
 #### Actions {#hdr-Actions}
 

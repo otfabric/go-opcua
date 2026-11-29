@@ -19,6 +19,7 @@ import (
 	"github.com/otfabric/go-opcua/pubsub/message"
 	"github.com/otfabric/go-opcua/pubsub/security"
 	"github.com/otfabric/go-opcua/pubsub/transport"
+	"github.com/otfabric/go-opcua/pubsub/transport/udp"
 	"github.com/otfabric/go-opcua/pubsub/uadp"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -1026,13 +1027,10 @@ func replyAllowed(addr string, src net.Addr) bool {
 	if scheme != "opc.udp" {
 		return src == nil
 	}
-	if sharedAddress(addr) {
+	if src == nil || udp.Multicast(addr) {
 		return true
 	}
-	if src == nil {
-		return true
-	}
-	host, _, err := net.SplitHostPort(strings.TrimPrefix(addr, "opc.udp://"))
+	host, _, err := udp.ParseURL(addr)
 	if err != nil {
 		return false
 	}
@@ -1261,15 +1259,13 @@ func (p *PubSub) actionTransport(ctx context.Context, c *connection, gen uint64,
 		p.unlock()
 		return tc, nil
 	}
-	cfg, err := p.transportConfig(c)
+	cfg, err := p.transportConfig(c, dest, c.iface)
 	p.unlock()
 	if err != nil {
 		return nil, err
 	}
 	cfg.URL, cfg.ListenAddress = dest, ""
-	octx, cancel := context.WithTimeout(ctx, openTimeout)
-	tc, err := transport.Open(octx, cfg)
-	cancel()
+	tc, err := p.open(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}

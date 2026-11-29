@@ -35,6 +35,13 @@ func (p *PubSub) runWriterGroup(ctx context.Context, g *writerGroup, gen uint64,
 		return
 	case <-ready:
 	}
+	if g.url != "" {
+		tc := p.openGroup(ctx, g, gen)
+		if tc == nil {
+			return
+		}
+		defer func() { _ = tc.Close() }()
+	}
 	if g.interval <= 0 {
 		// A group of Action writers on a reliable transport only answers
 		// requests (Part 14 Table 85 in 1.05); a secured one checks its
@@ -144,7 +151,7 @@ func (p *PubSub) publishCycle(ctx context.Context, g *writerGroup, gen uint64, b
 		p.unlock()
 		return
 	}
-	tc := g.conn.tc
+	tc := groupTC(g)
 	pubID := g.conn.pubID
 	announce := p.announceRate(g)
 	var plan []planned

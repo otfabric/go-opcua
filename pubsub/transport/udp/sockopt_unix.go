@@ -18,9 +18,9 @@ func boolInt(b bool) int {
 }
 
 // setReuse lets several sockets bind the same address and port: needed for
-// several subscribers of one multicast group on a host. SO_REUSEPORT is only
-// set for multicast, where every socket gets every datagram; for unicast it
-// would spread the datagrams over the sockets on Linux.
+// several subscribers of one multicast group or broadcast address on a host.
+// SO_REUSEPORT is only set for these, where every socket gets every datagram;
+// for unicast it would spread the datagrams over the sockets on Linux.
 func setReuse(fd uintptr, port bool) error {
 	if err := syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_REUSEADDR, 1); err != nil {
 		return err

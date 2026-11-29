@@ -329,7 +329,8 @@ func TestContext(t *testing.T) {
 func TestOpenErrors(t *testing.T) {
 	for _, url := range []string{
 		"udp://127.0.0.1:4840",
-		"opc.udp://127.0.0.1",
+		"opc.udp://",
+		"opc.udp://a:b:4840",
 		"opc.udp://127.0.0.1:0",
 		"opc.udp://127.0.0.1:70000",
 		"opc.udp://127.0.0.1:x",

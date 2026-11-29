@@ -6,17 +6,18 @@
 import "github.com/otfabric/go-opcua/pubsub/transport/udp"
 ```
 
-Package udp is the UDP transport of OPC UA PubSub (Part 14 §7.3.2): UADP NetworkMessages in UDP datagrams, unicast or multicast, IPv4 or IPv6.
+Package udp is the UDP transport of OPC UA PubSub (Part 14 §7.3.2): UADP NetworkMessages in UDP datagrams, unicast, multicast or broadcast, IPv4 or IPv6.
 
 Importing the package registers the "opc.udp" scheme with [transport.Register](https://pkg.go.dev/github.com/otfabric/go-opcua/pubsub/transport#Register).
 
 #### Addresses {#hdr-Addresses}
 
-The URL of a connection is opc.udp://host:port; the port is required.
+The URL of a connection is opc.udp://host\[:port]; the port is DefaultPort if it has none (§7.3.2.2, §7.3.2.3).
 
   - A multicast group (opc.udp://239.0.0.1:4840, opc.udp://\[ff15::1]:4840) is the destination of Send. Subscribe binds the port on the wildcard address (or Config.ListenAddress) with SO\_REUSEADDR and SO\_REUSEPORT, so that several subscribers on one host can share it, and joins the group on Config.Interface (the system default if empty). Datagrams are sent with Config.MulticastTTL (default 1) out of Config.Interface, and loop back to this host unless Config.MulticastLoopback is false.
+  - A broadcast address, 255.255.255.255 or that of a network of this host (opc.udp://192.168.1.255), is the destination of Send. Subscribe binds the port like that of a multicast group, without joining one. With Config.Interface datagrams are sent from its IPv4 address.
   - A unicast address is the destination of Send. Subscribe binds that address and port (or Config.ListenAddress), so it must be local.
-  - "localhost" and an empty host (opc.udp://:4840) select the wildcard address for Subscribe ("receive all", as open62541 does); Send to "localhost" goes to 127.0.0.1, an empty host cannot be sent to.
+  - "localhost" and an empty host (opc.udp://:4840) select the wildcard address for Subscribe, or the address of Config.Interface (§7.3.2.3); Send to "localhost" goes to 127.0.0.1, an empty host cannot be sent to.
 
 Config.Interface is an interface name ("eth0") or one of its addresses. An IPv6 zone in the URL (\[ff02::1%eth0]) selects the interface too.
 
@@ -34,10 +35,42 @@ const (
 Largest UDP payloads: 65535 minus the IP and UDP headers.
 
 ```go
+const DefaultPort = 4840
+```
+
+DefaultPort is "the IANA registered OPC UA port for UDP communication" (Part 14 §7.3.2.2, §7.3.2.3).
+
+```go
 const Scheme = "opc.udp"
 ```
 
 Scheme is the URL scheme of the UDP transport.
+
+## Functions
+
+### func Broadcast
+
+```go
+func Broadcast(url string) bool
+```
+
+Broadcast reports whether an opc.udp URL has a broadcast IP address: the limited one or that of an IPv4 network of this host.
+
+### func Multicast
+
+```go
+func Multicast(url string) bool
+```
+
+Multicast reports whether an opc.udp URL has a multicast IP address.
+
+### func ParseURL
+
+```go
+func ParseURL(url string) (host string, port uint16, err error)
+```
+
+ParseURL returns the host of an opc.udp://host\[:port] URL, without a zone, and the port, DefaultPort if it has none.
 
 ## Types
 
@@ -105,3 +138,11 @@ func (c *Conn) Subscribe(ctx context.Context, _ string, _ byte, h transport.Hand
 ```
 
 Subscribe delivers every datagram received on the connection's address to h. topic and qos are ignored. The first Subscribe opens the receiving socket; a bind or join error is returned here.
+
+#### func (Conn) Unicast
+
+```go
+func (c *Conn) Unicast() bool
+```
+
+Unicast reports whether the connection has neither a multicast nor a broadcast address.

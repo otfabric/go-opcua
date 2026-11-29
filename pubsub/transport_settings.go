@@ -3,6 +3,7 @@
 package pubsub
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/otfabric/go-opcua/internal/extobj"
 	"github.com/otfabric/go-opcua/internal/qos"
 	"github.com/otfabric/go-opcua/pubsub/transport"
+	"github.com/otfabric/go-opcua/pubsub/transport/udp"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -114,10 +116,93 @@ func checkDatagramConnection2(path string, v *ua.DatagramConnectionTransport2Dat
 }
 
 func checkDatagramWriterGroup2(path string, v *ua.DatagramWriterGroupTransport2DataType) error {
-	if eoValue(v.Address) != nil {
-		return configErr(path, "DatagramWriterGroupTransport2DataType: an Address of the writer group is not supported")
+	if _, err := groupAddressOf(path, v); err != nil {
+		return err
 	}
 	return checkDatagramQos(path, v.QosCategory, v.DatagramQos, qos.Transmit)
+}
+
+// groupAddressOf returns the URL of the Address of the datagram
+// TransportSettings of a WriterGroup (Part 14 §6.4.1.3.4), "" without.
+func groupAddressOf(path string, ts *ua.DatagramWriterGroupTransport2DataType) (string, error) {
+	if extobj.Absent(ts.Address) {
+		return "", nil
+	}
+	path += ".Address"
+	v, problem := extobj.Structure(ts.Address)
+	if problem != "" {
+		return "", configErr(path, "%s: %s", extobj.TypeID(ts.Address), problem)
+	}
+	a, ok := v.(*ua.NetworkAddressURLDataType)
+	if !ok || a.URL == "" {
+		return "", configErr(path, "must be a NetworkAddressUrlDataType with a Url")
+	}
+	return a.URL, nil
+}
+
+// checkGroupAddress checks that the Address of a WriterGroup is one of the
+// transport of its connection: it "overwrites the Address on the
+// PubSubConnection" (Part 14 §6.4.1.3.4).
+func checkGroupAddress(path, connURL string, wg *ua.WriterGroupDataType) error {
+	ts, ok := eoValue(wg.TransportSettings).(*ua.DatagramWriterGroupTransport2DataType)
+	if !ok {
+		return nil
+	}
+	path += ": TransportSettings"
+	url, err := groupAddressOf(path, ts)
+	if err != nil || url == "" {
+		return err
+	}
+	have, _ := transport.Scheme(connURL)
+	want, err := transport.Scheme(url)
+	if err != nil {
+		return configErr(path+".Address", "%v", err)
+	}
+	if have != want {
+		return configErr(path+".Address", "a %s URL on a %s connection", want, have)
+	}
+	return nil
+}
+
+// unicastLocalhost reports whether the address of a connection is the one of
+// UDP unicast: "The hostname for the Url in the PubSubConnection Address
+// parameter is set to 'localhost'" (Part 14 §7.3.2.3). A connection without a
+// host has no destination either.
+func unicastLocalhost(url string) bool {
+	host, _, err := udp.ParseURL(url)
+	return err == nil && (host == "" || strings.EqualFold(host, "localhost"))
+}
+
+var (
+	errGroupAddress   = errors.New("pubsub: the WriterGroup of a multicast or broadcast connection has an Address (Part 14 §7.3.2.2)")
+	errNoGroupAddress = errors.New("pubsub: the WriterGroup of a unicast connection has no Address (Part 14 §7.3.2.3)")
+)
+
+// groupAddressError returns why a WriterGroup is in the Error state for its
+// Address. UDP multicast and broadcast: "If an Address is configured on a
+// WriterGroup, the WriterGroup PubSubState shall be Error" (Part 14 §7.3.2.2).
+// UDP unicast: "If no Address is configured on a WriterGroup, the WriterGroup
+// PubSubState shall be Error" (§7.3.2.3), for a connection with the address
+// 'localhost' it prescribes. One that names another unicast host sends there
+// without an Address of the group, which is an extension of the library. p.mu
+// is held.
+func groupAddressError(g *writerGroup) error {
+	c := g.conn
+	if scheme, _ := transport.Scheme(c.url); scheme != udp.Scheme {
+		return nil
+	}
+	shared := c.shared
+	if u, ok := c.tc.(interface{ Unicast() bool }); ok {
+		// The name of the address is resolved.
+		shared = !u.Unicast()
+	}
+	switch {
+	case shared && g.url != "":
+		return errGroupAddress
+	case g.url == "" && unicastLocalhost(c.url):
+		return errNoGroupAddress
+	}
+	return nil
 }
 
 // checkDatagramReader checks the datagram TransportSettings of a
