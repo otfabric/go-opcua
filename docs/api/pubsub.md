@@ -1299,7 +1299,7 @@ WithLogger sets the logger. The default discards log output.
 func WithNamespaceArray(f func() []string) Option
 ```
 
-WithNamespaceArray sets the NamespaceArray the NamespaceIndexes of the application are of: the NodeIds and QualifiedNames of other namespaces have their URIs in JSON messages (Part 6 §5.4.2.10, §5.4.2.14). f is called for every message, as the array of a server grows, and must not call the runtime, which does not change the result. Without it the indexes are those of the Namespaces of the DataSetMetaData, if it has any (Part 14 §6.2.3.2.2).
+WithNamespaceArray sets the NamespaceArray the NamespaceIndexes of the application are of: the NodeIds and QualifiedNames of other namespaces have their URIs in JSON messages (Part 6 §5.4.2.10, §5.4.2.14), and the indexes of the Namespaces of the DataSetMetaData, if it has any, in UADP messages (Part 14 §6.2.3.2.2). f is called for every message, as the array of a server grows, and must not call the runtime, which does not change the result. A DataSetMetaData of a PublishedDataSet without Namespaces gets those of the array, when the runtime starts or it is added to one that runs. Without it the indexes of the application are those of the Namespaces of the DataSetMetaData, if it has any.
 
 #### func WithNonceSequencePerToken
 

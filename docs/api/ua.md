@@ -481,6 +481,14 @@ func (b *Buffer) Bytes() []byte
 func (b *Buffer) Error() error
 ```
 
+#### func (Buffer) KeepForeignTypes
+
+```go
+func (b *Buffer) KeepForeignTypes()
+```
+
+KeepForeignTypes makes the values read from b with [Buffer.ReadStruct](#func-buffer-readstruct) keep the body of an ExtensionObject in RawBody when its TypeID is of another namespace than that of OPC UA, whether or not a type is registered for it. It is for values with the NamespaceIndexes of another application, such as those of a PubSub message (OPC 10000-14 §6.2.3.2.2): an index says which type it is only once it is mapped. [ExtensionObject.DecodeForeign](#func-extensionobject-decodeforeign) then decodes the body.
+
 #### func (Buffer) Len
 
 ```go
@@ -1352,6 +1360,8 @@ HasServerIndex checks if an ExpandedNodeID has ServerIndex Flag.
 func (e ExpandedNodeID) String() string
 ```
 
+String returns the string form of Part 6 §5.1.12, that of the NodeID with the ServerIndex, if it is not 0, in front ("svr=1;i=5") and the NamespaceURI, if it has one, in place of the NamespaceIndex ("nsu=urn:x;i=5").
+
 ### type ExtensionObject
 
 ```go
@@ -1400,6 +1410,14 @@ func NewExtensionObject(value interface{}) *ExtensionObject
 ```go
 func (e *ExtensionObject) Decode(b []byte) (int, error)
 ```
+
+#### func (ExtensionObject) DecodeForeign
+
+```go
+func (e *ExtensionObject) DecodeForeign() error
+```
+
+DecodeForeign decodes the RawBody of an ExtensionObject read from a Buffer with [Buffer.KeepForeignTypes](#func-buffer-keepforeigntypes), by the type registered for its TypeID, which the caller has mapped to the NamespaceIndexes of this application. Objects of other namespaces in the body keep theirs. It does nothing for an object that is decoded, or whose type is not registered.
 
 #### func (ExtensionObject) Encode
 
