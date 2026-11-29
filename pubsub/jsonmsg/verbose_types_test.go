@@ -79,7 +79,7 @@ func TestVerboseOwnNamespaces(t *testing.T) {
 	_, err = decode(other, `{"f":{"X":7}}`)
 	require.ErrorContains(t, err, "70101")
 
-	// Without a NamespaceArray both have the indexes written.
+	// Without a NamespaceArray both have the Namespaces of the DataSetMetaData.
 	b, err := Encode(verboseMessage(ua.MustVariant(x), ua.StatusGood, 0, false), &EncodeOptions{MetaData: lookupOf(structure(verboseInfoType, -1))})
 	require.NoError(t, err)
 	require.JSONEq(t, `{"f":{"X":7}}`, string(b))

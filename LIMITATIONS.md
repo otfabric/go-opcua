@@ -471,6 +471,11 @@ behaviour you may notice, and the deviations of peers are in
 - PubSub chunked NetworkMessages and UADP discovery use the layout of the OPC
   Foundation .NET stack 2.x where the specification is ambiguous; open62541
   1.5.10 sends and accepts neither.
+- PubSub NamespaceIndexes (Part 14 §6.2.3.2.2): those in JSON messages are mapped
+  by URI (`pubsub.WithNamespaceArray`). Those in UADP messages are not: they are
+  delivered, and written to TargetVariables, as the Publisher sent them, indexes of
+  the Namespaces of its DataSetMetaData. The runtime does not fill in the Namespaces
+  of a DataSetMetaData that has none.
 - PubSub over AMQP sends ExactlyOnce as AtLeastOnce.
 - PubSub datagram QoS (UDP, Ethernet) is not delivered: best effort only. A
   WriterGroup, DataSetReader or PubSubConnection with a QosCategory is
