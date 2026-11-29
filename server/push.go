@@ -765,7 +765,9 @@ func (m *pushManager) checkDeletesLocked(certs []*pendingCert) ua.StatusCode {
 // applyLocked applies the transaction (ApplyChanges, Part 12 §7.10.9): the
 // trust lists for the validation of new channels, sessions and TLS
 // connections, and the certificates for new channels and TLS connections.
-// Channels that are open keep their certificate until they are closed.
+// Channels that are open keep the server certificate until they are closed;
+// those whose client certificate the new trust list does not accept are
+// closed (recheckChannels).
 //
 // "When ApplyChanges is called the Server verifies that all the changes are
 // consistent and can be applied without errors. If any errors are found
@@ -800,6 +802,9 @@ func (m *pushManager) applyLocked(ctx context.Context) ua.StatusCode {
 	}
 	if appCerts {
 		m.s.initEndpoints()
+	}
+	if tx.trust[groupApplication] != nil {
+		m.s.cb.recheckChannels(m.validateClient)
 	}
 	m.endDiagnostics(ua.StatusOK)
 	m.evaluateAlarms()

@@ -302,7 +302,9 @@ Discovery and fallback slice (v1.43.0): `WatchServers` and `WatchEndpoints`
 Client security slice (v1.43.0): `TrustList` and `Client.SetTrustList`, the
 whole pulled trust list with its revocation lists (Pull Model for Global
 Certificate and TrustList Management), and `OnUntrustedCertificate` and
-`InsecureAcceptAnyValidCertificate` (Security Administration), opt in. Standard
+`InsecureAcceptAnyValidCertificate` (Security Administration), opt in. Client
+and server validate the certificate of the peer again at every renewal of the
+SecurityToken, with the trust list of that time (OPC 10000-4 §6.1.7). Standard
 UA Client 2025 has 46 of 48 evidenced, 2 partial and none missing.
 
 Standard UA Client 2025 is not claimed; the gaps are listed in the report and in LIMITATIONS.md.

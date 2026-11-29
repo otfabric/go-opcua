@@ -876,6 +876,7 @@ func (m *pushManager) resetToServerDefaults(ctx context.Context, c *MethodCaller
 		g.custom.restore()
 	}
 	m.s.initEndpoints()
+	m.s.cb.recheckChannels(m.validateClient)
 	m.evaluateAlarms()
 	go m.changed()
 	return nil, ua.StatusOK
