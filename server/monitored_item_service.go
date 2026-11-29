@@ -447,7 +447,7 @@ func (s *MonitoredItemService) CreateMonitoredItems(ctx context.Context, sc *uas
 	// is not called with Mu held; nor are the AccessController and the value
 	// functions of the items, nor any of them with the lock of the request.
 	var cfgs map[int]aggregate.Config
-	var checks []ua.StatusCode
+	var checks []itemCheck
 	outside(ctx, func(ctx context.Context) {
 		cfgs = s.createAggregateConfigs(req.ItemsToCreate)
 		checks = s.checkItemsToCreate(ctx, sc, req)
@@ -464,10 +464,18 @@ func (s *MonitoredItemService) CreateMonitoredItems(ctx context.Context, sc *uas
 	return resp, err
 }
 
+// itemCheck is what checkItemsToCreate finds about an item to create: the
+// status that refuses it, and whether the user may not read the node of one
+// that is created all the same.
+type itemCheck struct {
+	status ua.StatusCode
+	denied bool
+}
+
 // checkItemsToCreate tells for each item to create whether its node exists
 // and the session may monitor it.
-func (s *MonitoredItemService) checkItemsToCreate(ctx context.Context, sc *uasc.SecureChannel, req *ua.CreateMonitoredItemsRequest) []ua.StatusCode {
-	checks := make([]ua.StatusCode, len(req.ItemsToCreate))
+func (s *MonitoredItemService) checkItemsToCreate(ctx context.Context, sc *uasc.SecureChannel, req *ua.CreateMonitoredItemsRequest) []itemCheck {
+	checks := make([]itemCheck, len(req.ItemsToCreate))
 	sess := s.SubService.srv.session(req.RequestHeader)
 	if sess == nil {
 		return checks // createItems refuses the request
@@ -479,15 +487,17 @@ func (s *MonitoredItemService) checkItemsToCreate(ctx context.Context, sc *uasc.
 		// Validate the node exists. Reject unknown nodes individually so a
 		// single bad node id does not fail the whole batch (Part 4 §5.13.2).
 		if !s.nodeExists(it.ItemToMonitor.NodeID) {
-			checks[i] = ua.StatusBadNodeIDUnknown
+			checks[i].status = ua.StatusBadNodeIDUnknown
 			continue
 		}
 		// The diagnostics of other sessions cannot be monitored either; a data
 		// item needs what Read needs, but is created all the same when the
 		// user may not read the node (monitored_item_access.go).
-		st := s.SubService.srv.checkMonitorRead(ctx, sc, sess, it.ItemToMonitor)
-		if !deniedInPublish(it.ItemToMonitor, st) {
-			checks[i] = st
+		st := s.SubService.srv.monitorAccess(ctx, sc, sess, it.ItemToMonitor)
+		if deniedInPublish(it.ItemToMonitor, st) {
+			checks[i].denied = true
+		} else {
+			checks[i].status = st
 		}
 	}
 	return checks
@@ -495,7 +505,7 @@ func (s *MonitoredItemService) checkItemsToCreate(ctx context.Context, sc *uasc.
 
 // createItems creates the items of req, given their aggregate configurations
 // and checks, and begins the samples of their initial values.
-func (s *MonitoredItemService) createItems(req *ua.CreateMonitoredItemsRequest, cfgs map[int]aggregate.Config, checks []ua.StatusCode) (_ ua.Response, initial []itemSample, _ error) {
+func (s *MonitoredItemService) createItems(req *ua.CreateMonitoredItemsRequest, cfgs map[int]aggregate.Config, checks []itemCheck) (_ ua.Response, initial []itemSample, _ error) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 
@@ -572,7 +582,7 @@ func (s *MonitoredItemService) createItems(req *ua.CreateMonitoredItemsRequest, 
 		}
 		nodeid := itemreq.ItemToMonitor.NodeID
 
-		if st := checks[i]; st != ua.StatusOK {
+		if st := checks[i].status; st != ua.StatusOK {
 			s.SubService.srv.cfg.logger.Debug("rejecting monitored item", "node_id", nodeid, "sub_id", subID, "status", st)
 			res[i] = &ua.MonitoredItemCreateResult{StatusCode: st, FilterResult: ua.NewExtensionObject(nil)}
 			continue
@@ -607,7 +617,7 @@ func (s *MonitoredItemService) createItems(req *ua.CreateMonitoredItemsRequest, 
 			if af := aggregateFilterOf(itemreq.RequestedParameters.Filter); af != nil {
 				agg, st = newAggregateItem(itemreq.ItemToMonitor, af, cfgs[i], ts, samplingMS, pubMS, time.Now())
 			} else {
-				filter, st = s.parseDataChangeFilter(itemreq.ItemToMonitor, itemreq.RequestedParameters.Filter)
+				filter, st = s.parseDataChangeFilter(itemreq.ItemToMonitor, itemreq.RequestedParameters.Filter, checks[i].denied)
 			}
 			if st != ua.StatusOK {
 				res[i] = &ua.MonitoredItemCreateResult{
@@ -731,8 +741,12 @@ func (s *MonitoredItemService) ModifyMonitoredItems(ctx context.Context, sc *uas
 	}
 
 	var cfgs map[uint32]aggregate.Config
-	outside(ctx, func(context.Context) { cfgs = s.modifyAggregateConfigs(req.ItemsToModify) })
-	resp, samples := s.modifyItems(req, cfgs)
+	var denied map[uint32]bool
+	outside(ctx, func(context.Context) {
+		cfgs = s.modifyAggregateConfigs(req.ItemsToModify)
+		denied = s.deniedItems(s.SubService.srv.session(req.RequestHeader), req.ItemsToModify)
+	})
+	resp, samples := s.modifyItems(req, cfgs, denied)
 	outside(ctx, func(context.Context) { s.takeSamples(samples) })
 	return resp, nil
 }
@@ -745,9 +759,9 @@ func (s *MonitoredItemService) takeSamples(samples []itemSample) {
 }
 
 // modifyItems modifies the items of req, given their aggregate
-// configurations, and begins the samples of those that start to report
-// values or to calculate them.
-func (s *MonitoredItemService) modifyItems(req *ua.ModifyMonitoredItemsRequest, cfgs map[uint32]aggregate.Config) (_ ua.Response, samples []itemSample) {
+// configurations and those that the user may not read, and begins the
+// samples of those that start to report values or to calculate them.
+func (s *MonitoredItemService) modifyItems(req *ua.ModifyMonitoredItemsRequest, cfgs map[uint32]aggregate.Config, denied map[uint32]bool) (_ ua.Response, samples []itemSample) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 
@@ -797,7 +811,7 @@ func (s *MonitoredItemService) modifyItems(req *ua.ModifyMonitoredItemsRequest, 
 			if af := aggregateFilterOf(item.RequestedParameters.Filter); af != nil {
 				agg, st = newAggregateItem(mi.Req.ItemToMonitor, af, cfgs[mi.ID], ts, sampling, pubMS, time.Now())
 			} else {
-				filter, st = s.parseDataChangeFilter(mi.Req.ItemToMonitor, item.RequestedParameters.Filter)
+				filter, st = s.parseDataChangeFilter(mi.Req.ItemToMonitor, item.RequestedParameters.Filter, denied[mi.ID])
 			}
 			if st != ua.StatusOK {
 				results[i] = &ua.MonitoredItemModifyResult{

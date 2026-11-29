@@ -223,7 +223,8 @@ type CertificateStore interface {
 	StoreTrustList(ctx context.Context, tl *ua.TrustListDataType) error
 	// StoreCertificate persists a new application instance certificate of
 	// the certificate type (for example
-	// RsaSha256ApplicationCertificateType), its issuer chain and its key.
+	// RsaSha256ApplicationCertificateType) and its key. Its issuers are in
+	// the trust list (Part 12 §7.10.5): issuers is empty.
 	StoreCertificate(ctx context.Context, certificateType *ua.NodeID, cert []byte, issuers [][]byte, key crypto.Signer) error
 }
 
@@ -235,7 +236,9 @@ type CertificateGroupStore interface {
 	// StoreGroupTrustList persists the trust list of a certificate group.
 	StoreGroupTrustList(ctx context.Context, certificateGroup *ua.NodeID, tl *ua.TrustListDataType) error
 	// StoreGroupCertificate persists a certificate of a certificate group
-	// (for the DefaultHttpsGroup: HttpsCertificateType).
+	// (for the DefaultHttpsGroup: HttpsCertificateType). issuers are those
+	// UpdateCertificate got for a certificate that is no application
+	// instance certificate.
 	StoreGroupCertificate(ctx context.Context, certificateGroup, certificateType *ua.NodeID, cert []byte, issuers [][]byte, key crypto.Signer) error
 }
 

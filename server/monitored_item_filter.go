@@ -79,6 +79,9 @@ type dataChangeFilter struct {
 	// is resolved against the EURange when the filter is validated).
 	hasDeadband bool
 	deadband    float64
+	// unchecked is the DataChangeFilter whose deadband is not checked
+	// against the Variable yet; see resolveFilter.
+	unchecked *ua.DataChangeFilter
 }
 
 // defaultDataChangeFilter is what applies when the client sends no filter:
@@ -209,8 +212,20 @@ func numericChanged(a, b reflect.Value, deadband float64) bool {
 
 // parseDataChangeFilter validates the filter of a data monitored item and
 // returns the filter to apply. The status codes are those of Part 4
-// §5.13.2.4 and Part 8 §7.2.
-func (s *MonitoredItemService) parseDataChangeFilter(rv *ua.ReadValueID, eo *ua.ExtensionObject) (dataChangeFilter, ua.StatusCode) {
+// §5.13.2.4 and Part 8 §7.2. The deadband of an item the user may not read
+// (denied) is checked against the Variable when the user may.
+func (s *MonitoredItemService) parseDataChangeFilter(rv *ua.ReadValueID, eo *ua.ExtensionObject, denied bool) (dataChangeFilter, ua.StatusCode) {
+	f, st := uncheckedDataChangeFilter(rv, eo)
+	if st != ua.StatusOK || f.unchecked == nil || denied {
+		return f, st
+	}
+	return s.resolveDeadband(rv, f)
+}
+
+// uncheckedDataChangeFilter is parseDataChangeFilter without the checks that
+// depend on the Variable: those of a deadband, which are left to
+// resolveDeadband.
+func uncheckedDataChangeFilter(rv *ua.ReadValueID, eo *ua.ExtensionObject) (dataChangeFilter, ua.StatusCode) {
 	def := defaultDataChangeFilter()
 	if eo == nil || eo.Value == nil {
 		return def, ua.StatusOK
@@ -260,13 +275,22 @@ func (s *MonitoredItemService) parseDataChangeFilter(rv *ua.ReadValueID, eo *ua.
 	if math.IsNaN(f.DeadbandValue) || f.DeadbandValue < 0 || (percent && f.DeadbandValue > 100) {
 		return def, ua.StatusBadDeadbandFilterInvalid
 	}
+	out.unchecked = f
+	return out, ua.StatusOK
+}
+
+// resolveDeadband returns the filter out with the deadband of its unchecked
+// DataChangeFilter, checked against the Variable.
+func (s *MonitoredItemService) resolveDeadband(rv *ua.ReadValueID, out dataChangeFilter) (dataChangeFilter, ua.StatusCode) {
+	def, f := defaultDataChangeFilter(), out.unchecked
 	// "This parameter applies only to Variables with any Number data type."
 	if !s.hasNumericDataType(rv.NodeID) {
 		return def, ua.StatusBadFilterNotAllowed
 	}
+	out.unchecked = nil
 	out.hasDeadband = true
 	out.deadband = f.DeadbandValue
-	if percent {
+	if ua.DeadbandType(f.DeadbandType) == ua.DeadbandTypePercent {
 		// Part 8 §7.2: the deadband is a percentage of the EURange, so it is
 		// only available for items that have that property (AnalogItemType).
 		r := s.euRange(rv.NodeID)
@@ -436,10 +460,12 @@ func (s *MonitoredItemService) takeSample(p itemSample) {
 		defer s.Mu.Unlock()
 		s.endRead(p)
 	}()
-	if p.access = s.itemAccess(p.item); p.access == ua.StatusOK {
-		p.dv = s.readSample(p.item)
-	} else {
+	switch p.access = s.itemAccess(p.item); {
+	case p.access != ua.StatusOK:
 		p.dv = deniedValue(p.access)
+	case !s.resolveFilter(&p):
+	default:
+		p.dv = s.readSample(p.item)
 	}
 	p.readEnd = time.Now()
 }
@@ -496,6 +522,30 @@ func (s *MonitoredItemService) takeSampleSafe(p itemSample, what string) {
 		}
 	}()
 	s.takeSample(p)
+}
+
+// resolveFilter checks the deadband of p that was accepted unchecked because
+// the user could not read the item, now that the user can. A deadband the
+// Variable does not allow is the sample instead of a value: the status that
+// CreateMonitoredItems did not tell (monitored_item_access.go). Caller must
+// not hold s.Mu.
+func (s *MonitoredItemService) resolveFilter(p *itemSample) bool {
+	unchecked := p.filter.unchecked
+	if unchecked == nil {
+		return true
+	}
+	f, st := s.resolveDeadband(p.item.Req.ItemToMonitor, p.filter)
+	if st != ua.StatusOK {
+		p.dv = deniedValue(st)
+		return false
+	}
+	p.filter = f
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	if p.item.filter.unchecked == unchecked {
+		p.item.filter = f
+	}
+	return true
 }
 
 // beginSample begins a sample of a data item. Caller must hold s.Mu.

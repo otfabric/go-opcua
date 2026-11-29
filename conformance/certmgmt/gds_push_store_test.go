@@ -81,14 +81,16 @@ func TestGDSPush_FileStoreRestart(t *testing.T) {
 	require.NoError(t, err)
 	cert, err := testpki.IssueFromCSR(csr, ca, src.CAKey)
 	require.NoError(t, err)
+	require.NoError(t, g.AddCertificate(ctx, src.CACert, true))
 	_, err = g.UpdateCertificate(ctx, &gds.CertificateUpdate{
 		CertificateType: gds.RsaSha256ApplicationCertificateType, Certificate: cert, IssuerCertificates: [][]byte{src.CACert},
 	})
 	require.NoError(t, err)
 	require.NoError(t, g.ApplyChanges(ctx))
 	// CreateSelfSignedCertificate for the DefaultHttpsGroup.
+	require.NoError(t, g.DeleteCertificate(ctx, gds.DefaultHTTPSGroup, gds.HTTPSCertificateType))
 	tlsCert, err := g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{
-		CertificateGroup: gds.DefaultHTTPSGroup, SubjectName: "CN=tls", DNSNames: []string{"localhost"}, LifetimeInDays: 1,
+		CertificateGroup: gds.DefaultHTTPSGroup, SubjectName: "CN=localhost", DNSNames: []string{"localhost"}, LifetimeInDays: 2,
 	})
 	require.NoError(t, err)
 	require.NoError(t, g.ApplyChanges(ctx))

@@ -234,11 +234,19 @@ func TestCertMgmtPush_AsyncOpcuaClient_GoServer(t *testing.T) {
 
 	t.Run("coverage/certmgmt.push.create-self-signed/async-opcua-client-to-go-server", func(t *testing.T) {
 		requireAsyncOpcuaV015(t, "clientFeatures", "push-certificates")
+		requireAsyncOpcuaV015(t, "clientFeatures", "push-groups")
 		endpoint, srv := startPushGoServer(t)
-		before := groupCertificate(t, srv)
-		out := mustAsyncOpcuaPush(t, endpoint, nil, "--create-self-signed",
-			"--certificate-type-id", appType,
-			"--subject", "CN=async-opcua self-signed/O=otfabric",
+		// The slot has to be empty (Part 12 §7.10.6): the go server has no
+		// certificate of the DefaultHttpsGroup, and one of the
+		// DefaultApplicationGroup.
+		res, refused := runAsyncOpcuaPush(t, endpoint, false, nil, "--create-self-signed", "--certificate-type-id", appType,
+			"--subject", "CN=occupied", "--dns", "interop.example")
+		if res.Success || refused.CreateSelfSignedCertificateStatus == nil ||
+			refused.CreateSelfSignedCertificateStatus.Code != uint32(ua.StatusBadInvalidState) {
+			t.Fatalf("CreateSelfSignedCertificate for an occupied slot: success %v, %+v; want Bad_InvalidState", res.Success, refused.CreateSelfSignedCertificateStatus)
+		}
+		out := mustAsyncOpcuaPush(t, endpoint, nil, "--group", "Https", "--create-self-signed",
+			"--subject", "CN=interop.example/O=otfabric",
 			"--dns", "interop.example", "--ip", "192.0.2.9",
 			"--lifetime-days", "3", "--key-size", "2048")
 		if !good(out.CreateSelfSignedCertificateStatus) || !good(out.CancelChangesStatus) || out.ApplyChangesStatus != nil {
@@ -255,8 +263,8 @@ func TestCertMgmtPush_AsyncOpcuaClient_GoServer(t *testing.T) {
 		if err := x.CheckSignature(x.SignatureAlgorithm, x.RawTBSCertificate, x.Signature); err != nil {
 			t.Fatalf("not signed by its own key: %v", err)
 		}
-		if x.Subject.CommonName != "async-opcua self-signed" || !slices.Equal(x.Subject.Organization, []string{"otfabric"}) {
-			t.Errorf("subject %v, want CN=async-opcua self-signed, O=otfabric", x.Subject)
+		if x.Subject.CommonName != "interop.example" || !slices.Equal(x.Subject.Organization, []string{"otfabric"}) {
+			t.Errorf("subject %v, want CN=interop.example, O=otfabric", x.Subject)
 		}
 		if !slices.Equal(x.DNSNames, []string{"interop.example"}) || len(x.IPAddresses) != 1 || x.IPAddresses[0].String() != "192.0.2.9" {
 			t.Errorf("SANs DNS %v IP %v, want interop.example / 192.0.2.9", x.DNSNames, x.IPAddresses)
@@ -267,7 +275,7 @@ func TestCertMgmtPush_AsyncOpcuaClient_GoServer(t *testing.T) {
 		if lifetime := x.NotAfter.Sub(x.NotBefore); lifetime < 71*time.Hour || lifetime > 73*time.Hour {
 			t.Errorf("lifetime %v, want about 3 days", lifetime)
 		}
-		if !bytes.Equal(groupCertificate(t, srv), before) {
+		if got, _, _ := srv.GroupCertificate(gds.DefaultHTTPSGroup, gds.HTTPSCertificateType); len(got) > 0 {
 			t.Fatal("the go server installed the cancelled self-signed certificate")
 		}
 	})

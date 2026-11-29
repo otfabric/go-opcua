@@ -104,6 +104,12 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	f.certs = [][]byte{p.ServerCert, byCA, rekeyed}
+	// A certificate of the server has to be trusted (Part 12 §7.10.5): the
+	// self-signed ones are in every list, the CA of the other is in listA and
+	// listC.
+	for _, l := range []*ua.TrustListDataType{f.listA, f.listB, f.listC} {
+		l.TrustedCertificates = append(l.TrustedCertificates, p.ServerCert, rekeyed)
+	}
 	f.keys = [][]byte{pemKey(p.ServerKey), pemKey(p.ServerKey), pemKey(p.StrangerKey)}
 	return f
 }
@@ -370,12 +376,14 @@ func TestPushChurn(t *testing.T) {
 				case err == nil, chaoskit.IsConnectionError(err):
 				case errors.Is(err, ua.StatusBadTransactionPending), errors.Is(err, ua.StatusBadInvalidArgument),
 					errors.Is(err, ua.StatusBadInvalidState), errors.Is(err, ua.StatusBadNotWritable), errors.Is(err, ua.StatusBadNotReadable),
-					errors.Is(err, ua.StatusBadSessionIDInvalid), errors.Is(err, ua.StatusBadNothingToDo):
+					errors.Is(err, ua.StatusBadSessionIDInvalid), errors.Is(err, ua.StatusBadNothingToDo),
+					errors.Is(err, ua.StatusBadCertificateChainIncomplete):
 					// another admin's transaction or open file; ApplyChanges
 					// or CancelChanges of another admin's transaction
 					// (Bad_SessionIdInvalid) or without one, after a read or
 					// a failed ApplyChanges (Bad_NothingToDo, Part 12 §7.10.9,
-					// §7.10.11)
+					// §7.10.11); UpdateCertificate with a certificate of the CA
+					// while the trust list does not have it (§7.10.5)
 				default:
 					errs.Addf("admin: %v", err)
 				}
@@ -436,7 +444,10 @@ func TestPushChurn(t *testing.T) {
 	if _, err := g.WithTrustList(f.partnersTL).WriteTrustList(ctx, f.listC); err != nil {
 		t.Fatalf("WriteTrustList of the group: %v", err)
 	}
-	partnerCert, err := g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{CertificateGroup: f.partners, SubjectName: "CN=partners"})
+	if err := g.DeleteCertificate(ctx, f.partners, tlsClientType); err != nil && !errors.Is(err, ua.StatusBadInvalidState) {
+		t.Fatalf("DeleteCertificate of the group: %v", err)
+	}
+	partnerCert, err := g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{CertificateGroup: f.partners, SubjectName: "CN=partners", DNSNames: []string{"localhost"}})
 	if err != nil {
 		t.Fatalf("CreateSelfSignedCertificate of the group: %v", err)
 	}
@@ -464,6 +475,18 @@ func containsCert(list [][]byte, cert []byte) bool {
 	return false
 }
 
+// replaceSelfSigned creates a certificate for a slot, emptied first in the
+// same transaction: CreateSelfSignedCertificate is Bad_InvalidState for one
+// that has a certificate.
+func replaceSelfSigned(ctx context.Context, g *gds.Client, c *gds.SelfSignedCertificate) error {
+	if err := g.DeleteCertificate(ctx, c.CertificateGroup, nil); err != nil && !errors.Is(err, ua.StatusBadInvalidState) {
+		return err
+	}
+	c.DNSNames, c.LifetimeInDays = []string{"localhost"}, 2
+	_, err := g.CreateSelfSignedCertificate(ctx, c)
+	return err
+}
+
 // adminOp makes one change, then applies, cancels or keeps the transaction.
 func adminOp(rng *rand.Rand, g *gds.Client, f *fixture) error {
 	ctx, cancel := chaoskit.OpCtx()
@@ -480,7 +503,7 @@ func adminOp(rng *rand.Rand, g *gds.Client, f *fixture) error {
 		// CRL, or drop the CA.
 		_, err = g.WriteTrustList(ctx, &ua.TrustListDataType{SpecifiedLists: uint32(ua.TrustListMasksTrustedCrls), TrustedCrls: [][]byte{f.crl}})
 	case 3:
-		_, err = g.WriteTrustList(ctx, &ua.TrustListDataType{SpecifiedLists: uint32(ua.TrustListMasksTrustedCertificates), TrustedCertificates: [][]byte{p.ClientCert}})
+		_, err = g.WriteTrustList(ctx, &ua.TrustListDataType{SpecifiedLists: uint32(ua.TrustListMasksTrustedCertificates), TrustedCertificates: f.listB.TrustedCertificates})
 	case 4:
 		err = g.AddCertificate(ctx, p.UserCert, rng.Intn(2) == 0)
 	case 5:
@@ -521,7 +544,7 @@ func adminOp(rng *rand.Rand, g *gds.Client, f *fixture) error {
 	case 13:
 		// The HTTPS certificate (no HTTPS listener: it changes only the
 		// group's certificate).
-		_, err = g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{CertificateGroup: gds.DefaultHTTPSGroup, LifetimeInDays: 1})
+		err = replaceSelfSigned(ctx, g, &gds.SelfSignedCertificate{CertificateGroup: gds.DefaultHTTPSGroup, SubjectName: "CN=localhost"})
 	case 14:
 		err = g.WithTrustList(gds.UserTokenTrustList).AddCertificate(ctx, p.UserCert, true)
 	case 15:
@@ -532,7 +555,7 @@ func adminOp(rng *rand.Rand, g *gds.Client, f *fixture) error {
 	case 17:
 		// The group of the application: a new TLS client certificate, its
 		// deletion, its trust list.
-		_, err = g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{CertificateGroup: f.partners, SubjectName: "CN=partners", LifetimeInDays: 1})
+		err = replaceSelfSigned(ctx, g, &gds.SelfSignedCertificate{CertificateGroup: f.partners, SubjectName: "CN=partners"})
 	case 18:
 		err = g.DeleteCertificate(ctx, f.partners, tlsClientType)
 	case 19:

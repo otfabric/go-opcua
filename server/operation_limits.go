@@ -111,6 +111,59 @@ func (s *Server) checkOperationLimits(req ua.Request) ua.StatusCode {
 	return ua.StatusOK
 }
 
+// hasNothingToDo reports whether the request has an empty list of
+// operations, of a service whose result codes have Bad_NothingToDo (Part 4
+// §5.8 to §5.14); "No processing could be done because there was nothing to
+// do" (Table 178). SetTriggering, which has two lists, and QueryFirst check
+// it themselves.
+func hasNothingToDo(req ua.Request) bool {
+	switch r := req.(type) {
+	case *ua.AddNodesRequest: // Table 23
+		return len(r.NodesToAdd) == 0
+	case *ua.AddReferencesRequest: // Table 26
+		return len(r.ReferencesToAdd) == 0
+	case *ua.DeleteNodesRequest: // Table 29
+		return len(r.NodesToDelete) == 0
+	case *ua.DeleteReferencesRequest: // Table 32
+		return len(r.ReferencesToDelete) == 0
+	case *ua.BrowseRequest: // Table 35
+		return len(r.NodesToBrowse) == 0
+	case *ua.BrowseNextRequest: // Table 38
+		return len(r.ContinuationPoints) == 0
+	case *ua.TranslateBrowsePathsToNodeIDsRequest: // Table 41
+		return len(r.BrowsePaths) == 0
+	case *ua.RegisterNodesRequest: // Table 44
+		return len(r.NodesToRegister) == 0
+	case *ua.UnregisterNodesRequest: // Table 46
+		return len(r.NodesToUnregister) == 0
+	case *ua.ReadRequest: // Table 48
+		return len(r.NodesToRead) == 0
+	case *ua.HistoryReadRequest: // Table 51
+		return len(r.NodesToRead) == 0
+	case *ua.WriteRequest: // Table 54
+		return len(r.NodesToWrite) == 0
+	case *ua.HistoryUpdateRequest: // Table 57
+		return len(r.HistoryUpdateDetails) == 0
+	case *ua.CallRequest: // Table 60
+		return len(r.MethodsToCall) == 0
+	case *ua.CreateMonitoredItemsRequest: // Table 64
+		return len(r.ItemsToCreate) == 0
+	case *ua.ModifyMonitoredItemsRequest: // Table 67
+		return len(r.ItemsToModify) == 0
+	case *ua.SetMonitoringModeRequest: // Table 70
+		return len(r.MonitoredItemIDs) == 0
+	case *ua.DeleteMonitoredItemsRequest: // Table 76
+		return len(r.MonitoredItemIDs) == 0
+	case *ua.SetPublishingModeRequest: // Table 87
+		return len(r.SubscriptionIDs) == 0
+	case *ua.TransferSubscriptionsRequest: // Table 95
+		return len(r.SubscriptionIDs) == 0
+	case *ua.DeleteSubscriptionsRequest: // Table 98
+		return len(r.SubscriptionIDs) == 0
+	}
+	return false
+}
+
 // isEventReadDetails reports whether the HistoryReadDetails of a HistoryRead
 // read events.
 func isEventReadDetails(eo *ua.ExtensionObject) bool {

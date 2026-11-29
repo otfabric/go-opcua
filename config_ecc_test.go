@@ -3,6 +3,7 @@
 package opcua
 
 import (
+	"context"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -20,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	goerrors "github.com/otfabric/go-opcua/errors"
+	"github.com/otfabric/go-opcua/internal/testutil/testpki"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uasc"
 )
@@ -245,4 +247,22 @@ func TestServerEphemeralKey(t *testing.T) {
 	s := &Session{serverEphemeralKey: public}
 	require.Equal(t, public, s.takeServerEphemeralKey())
 	require.Nil(t, s.takeServerEphemeralKey())
+}
+
+// TestActivateSessionClearIssuedToken: an issued token whose policy is None is
+// not sent over a channel with mode Sign (Part 4 §7.40.4, Table 189).
+func TestActivateSessionClearIssuedToken(t *testing.T) {
+	c, err := NewClient("opc.tcp://localhost:4840", InsecureNoSecurity())
+	require.NoError(t, err)
+	p, err := testpki.Get()
+	require.NoError(t, err)
+	c.setSecureChannel(uasc.NewCryptoChannel(&uasc.Config{
+		SecurityPolicyURI: ua.SecurityPolicyURIBasic256Sha256, SecurityMode: ua.MessageSecurityModeSign,
+		Certificate: p.ClientCert, LocalKey: p.ClientKey, RemoteCertificate: p.ServerCert,
+	}))
+	s := &Session{serverCertificate: p.ServerCert, serverNonce: make([]byte, 32), cfg: &uasc.SessionConfig{
+		UserIdentityToken: &ua.IssuedIdentityToken{TokenData: []byte("token")},
+		AuthPolicyURI:     ua.SecurityPolicyURINone,
+	}}
+	require.ErrorIs(t, c.ActivateSession(context.Background(), s), goerrors.ErrInvalidSecurityConfig)
 }

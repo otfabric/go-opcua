@@ -5,6 +5,7 @@ package server
 import (
 	"context"
 	"strconv"
+	"time"
 
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -94,11 +95,14 @@ func (s *session) identity() (ua.IdentityToken, issuedUser) {
 	return s.identityToken, s.issued
 }
 
-// setIdentity sets what identity returns.
-func (s *session) setIdentity(tok ua.IdentityToken, issued issuedUser) {
+// setIdentity sets what identity returns, the identity tok that expires at
+// expires (never: the zero time), and grants the roles of it (grant, called
+// with rolesMu held).
+func (s *session) setIdentity(tok ua.IdentityToken, issued issuedUser, expires time.Time, grant func()) {
 	s.rolesMu.Lock()
 	defer s.rolesMu.Unlock()
-	s.identityToken, s.issued = tok, issued
+	s.identityToken, s.issued, s.identityExpires = tok, issued, expires
+	grant()
 }
 
 // clientUserID is the ClientUserId of the session for audit events (Part 5

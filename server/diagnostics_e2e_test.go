@@ -163,9 +163,9 @@ func TestDiagnostics_SubscriptionCounters(t *testing.T) {
 // of two clients and checks the transfer counters.
 func TestDiagnostics_Transfer(t *testing.T) {
 	t.Parallel()
-	_, url := diagServer(t)
-	a := testutil.NewTestClient(t, url)
-	b := testutil.NewTestClient(t, url)
+	_, url := diagServer(t, testutil.UserServer()...)
+	a := testutil.NewTestUserClient(t, url, "alice")
+	b := testutil.NewTestUserClient(t, url, "alice")
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 

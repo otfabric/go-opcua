@@ -3,7 +3,6 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"math"
@@ -611,16 +610,49 @@ func (s *SubscriptionService) TransferSubscriptions(ctx context.Context, sc *uas
 		return nil, ua.StatusBadSessionIDInvalid
 	}
 
-	// The subscriptions that leave another session, with the session and
-	// channel they leave.
-	type moved struct {
-		sub     *Subscription
-		from    *session
-		channel *uasc.SecureChannel
-	}
-	var left []moved
+	results, left := s.transfer(req, requester, sc)
 
+	// The session a subscription has left learns it from a
+	// StatusChangeNotification with Good_SubscriptionTransferred
+	// (Part 4 §5.14.7.1), sent with one of its queued Publish requests or kept
+	// for its next one. It carries the subscription's next sequence number
+	// without consuming it, so it cannot hide a notification of the
+	// subscription in its new session. Publish requests still queued in a
+	// session that has no subscription left would wait for nothing: they are
+	// answered with Bad_NoSubscription (Part 4 §5.14.5.3).
+	for _, t := range left {
+		t.sub.sendStatusChange(t.from, t.channel)
+		s.endPublishRequests(t.from)
+	}
+	if len(left) > 0 {
+		// The session and its channel may have other access rights.
+		s.srv.outsideAccess(ctx, func(context.Context) { s.srv.reevaluateItems(ofSession(requester)) })
+	}
+
+	return &ua.TransferSubscriptionsResponse{
+		ResponseHeader:  responseHeader(req.RequestHeader.RequestHandle, ua.StatusOK),
+		Results:         results,
+		DiagnosticInfos: []*ua.DiagnosticInfo{},
+	}, nil
+}
+
+// transferred is a subscription that left the session from and its channel.
+type transferred struct {
+	sub     *Subscription
+	from    *session
+	channel *uasc.SecureChannel
+}
+
+// transfer moves the subscriptions of req to the session requester on sc and
+// returns the results and the subscriptions that left another session.
+func (s *SubscriptionService) transfer(req *ua.TransferSubscriptionsRequest, requester *session, sc *uasc.SecureChannel) (_ []*ua.TransferResult, left []transferred) {
+	items := s.srv.MonitoredItemService
+	if items != nil {
+		items.Mu.Lock() // taken before s.Mu, as CreateMonitoredItems does
+		defer items.Mu.Unlock()
+	}
 	s.Mu.Lock()
+	defer s.Mu.Unlock()
 
 	// The subscriptions the requesting session owns, which it may not hold
 	// more of than WithMaxSubscriptionsPerSession allows.
@@ -640,32 +672,36 @@ func (s *SubscriptionService) TransferSubscriptions(ctx context.Context, sc *uas
 		// are easy to guess, so without this check any client could help
 		// itself to the data of another.
 		owner, ownerChannel := sub.sessionChannel()
+		if owner == requester {
+			// "the Subscription is already owned by the Session"
+			// (Table 96); its channel is the one of the session.
+			results[i] = &ua.TransferResult{
+				StatusCode: ua.StatusBadNothingToDo,
+			}
+			continue
+		}
 		if !sameUser(owner, requester) {
 			results[i] = &ua.TransferResult{
 				StatusCode: ua.StatusBadUserAccessDenied,
 			}
 			continue
 		}
-		if owner != requester {
-			// The per-session limit of CreateSubscription also bounds
-			// what a session takes over (Bad_TooManySubscriptions, Part 4
-			// §5.14.7.4).
-			if owned >= s.srv.cfg.subscriptionsPerSessionLimit() {
-				results[i] = &ua.TransferResult{
-					StatusCode: ua.StatusBadTooManySubscriptions,
-				}
-				continue
+		// The per-session limit of CreateSubscription also bounds
+		// what a session takes over (Bad_TooManySubscriptions, Part 4
+		// §5.14.7.4).
+		if owned >= s.srv.cfg.subscriptionsPerSessionLimit() {
+			results[i] = &ua.TransferResult{
+				StatusCode: ua.StatusBadTooManySubscriptions,
 			}
-			owned++
-			left = append(left, moved{sub: sub, from: owner, channel: ownerChannel})
-			requester.dropStatusChanges(sub.ID)
-			// Queued before the subscription leaves: a Publish request of
-			// the old session that finds it without the subscription
-			// finds the notification (see Publish).
-			if owner != nil {
-				owner.addStatusChange(pendingStatusChange{subID: sub.ID, seq: nextSequenceNumber(sub.seq.Load()), status: ua.StatusGoodSubscriptionTransferred})
-			}
+			continue
 		}
+		owned++
+		left = append(left, transferred{sub: sub, from: owner, channel: ownerChannel})
+		requester.dropStatusChanges(sub.ID)
+		// Queued before the subscription leaves: a Publish request of
+		// the old session that finds it without the subscription
+		// finds the notification (see Publish).
+		owner.addStatusChange(pendingStatusChange{subID: sub.ID, seq: nextSequenceNumber(sub.seq.Load()), status: ua.StatusGoodSubscriptionTransferred})
 
 		// Reassign the subscription to the requesting session and channel.
 		sub.Mu.Lock()
@@ -673,58 +709,51 @@ func (s *SubscriptionService) TransferSubscriptions(ctx context.Context, sc *uas
 		sub.Channel = sc
 		sub.Mu.Unlock()
 
+		// The current value of each data item in Reporting mode, or the next
+		// one queued, with the next publishing interval: before the
+		// subscription publishes in its new session.
+		if req.SendInitialValues && items != nil {
+			items.resendLocked(sub.ID)
+		}
+
 		results[i] = &ua.TransferResult{
 			StatusCode:               ua.StatusOK,
 			AvailableSequenceNumbers: sub.availableSequenceNumbers(),
 		}
 	}
-	s.Mu.Unlock()
-
-	// The session a subscription has left learns it from a
-	// StatusChangeNotification with Good_SubscriptionTransferred
-	// (Part 4 §5.14.7.1), sent with one of its queued Publish requests or kept
-	// for its next one. It carries the subscription's next sequence number
-	// without consuming it, so it cannot hide a notification of the
-	// subscription in its new session. Publish requests still queued in a
-	// session that has no subscription left would wait for nothing: they are
-	// answered with Bad_NoSubscription (Part 4 §5.14.5.3).
-	for _, m := range left {
-		if m.from == nil {
-			continue
-		}
-		m.sub.sendStatusChange(m.from, m.channel)
-		s.endPublishRequests(m.from)
-	}
-	if len(left) > 0 {
-		// The session and its channel may have other access rights.
-		s.srv.outsideAccess(ctx, func(context.Context) { s.srv.reevaluateItems(ofSession(requester)) })
-	}
-
-	return &ua.TransferSubscriptionsResponse{
-		ResponseHeader:  responseHeader(req.RequestHeader.RequestHandle, ua.StatusOK),
-		Results:         results,
-		DiagnosticInfos: []*ua.DiagnosticInfo{},
-	}, nil
+	return results, left
 }
 
 // sameUser reports whether the session to is used by the user who owns the
 // subscriptions of the session from, which is the condition for transferring
-// them (Part 4 §5.14.7.1): the same user name, the same user certificate, the
-// same owner of the issued token, or for anonymous users, who do not identify
-// anybody across sessions, the same client application certificate. Two
-// anonymous sessions without an application certificate (no security) cannot
-// be told apart and count as the same.
+// them: "The Server shall validate that the Client of that Session is
+// operating on behalf of the same non-ANONYMOUS ClientUserId. [...] If the
+// Client uses an ANONYMOUS UserTokenType, the Server shall validate if the
+// ApplicationUri is the same for the old and the new Session and the
+// MessageSecurityMode is SIGN or SIGNANDENCRYPT" (Part 4 §5.14.7.1). Without
+// security an ApplicationUri is what anybody says it is.
 func sameUser(from, to *session) bool {
 	if from == nil || to == nil {
 		return false
 	}
-	if from == to {
-		return true
-	}
 	a, ia := from.identity()
 	b, ib := to.identity()
-	return sameIdentity(a, b, ia, ib) &&
-		(tokenTypeOf(a) != ua.UserTokenTypeAnonymous || bytes.Equal(from.remoteCertificate, to.remoteCertificate))
+	if !sameIdentity(a, b, ia, ib) {
+		return false
+	}
+	return tokenTypeOf(a) != ua.UserTokenTypeAnonymous ||
+		from.provesApplication() && to.provesApplication() && from.applicationURI == to.applicationURI
+}
+
+// provesApplication reports whether the ApplicationUri of the session is
+// that of the certificate its channel is secured with.
+func (s *session) provesApplication() bool {
+	sc := s.channel.Load()
+	if sc == nil || s.applicationURI == "" {
+		return false
+	}
+	mode := sc.SecurityMode()
+	return mode == ua.MessageSecurityModeSign || mode == ua.MessageSecurityModeSignAndEncrypt
 }
 
 // DeleteSubscriptions implements the OPC UA DeleteSubscriptions service.

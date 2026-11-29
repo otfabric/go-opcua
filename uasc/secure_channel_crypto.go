@@ -54,7 +54,8 @@ func (s *SecureChannel) VerifySessionSignature(cert, nonce, signature []byte) er
 	return verifyLegacySignature(enc, s.cfg.Certificate, nonce, signature)
 }
 
-// EncryptUserPassword issues a new signature for the client to send in ActivateSessionRequest.
+// EncryptUserPassword encrypts the password of a user name token for the ActivateSessionRequest. It
+// refuses a token policy None on a channel with mode Sign.
 func (s *SecureChannel) EncryptUserPassword(policyURI, password string, cert, nonce []byte) ([]byte, string, error) {
 	// If the User ID Token's policy was null, then default to the secure channel's policy
 	if policyURI == "" {
@@ -62,6 +63,9 @@ func (s *SecureChannel) EncryptUserPassword(policyURI, password string, cert, no
 	}
 
 	if policyURI == ua.SecurityPolicyURINone {
+		if err := s.checkClearSecret(); err != nil {
+			return nil, "", err
+		}
 		return []byte(password), "", nil
 	}
 	if err := s.cfg.checkPolicy(policyURI); err != nil {
@@ -99,6 +103,38 @@ func (s *SecureChannel) EncryptUserPassword(policyURI, password string, cert, no
 	passAlg := enc.EncryptionURI()
 
 	return pass, passAlg, nil
+}
+
+// EncryptIssuedToken protects the data of an issued token for the
+// ActivateSessionRequest with the RSA security policy policyURI ("" selects
+// the policy of the channel): an RsaEncryptedSecret (Part 4 §7.40.6,
+// §7.40.2.4) for the server certificate cert, bound to nonce, the last
+// session nonce received from the server. With the policy None the data is
+// returned as it is. An ECC policy needs an ephemeral key of the server, see
+// EncryptUserSecret.
+func (s *SecureChannel) EncryptIssuedToken(policyURI string, tokenData, cert, nonce []byte) ([]byte, error) {
+	policyURI = s.userTokenPolicy(policyURI)
+	if policyURI == ua.SecurityPolicyURINone {
+		if err := s.checkClearSecret(); err != nil {
+			return nil, err
+		}
+		return tokenData, nil
+	}
+	if err := s.cfg.checkPolicy(policyURI); err != nil {
+		return nil, err
+	}
+	return uapolicy.EncryptRSASecret(policyURI, cert, nonce, tokenData, s.timeNow())
+}
+
+// checkClearSecret refuses a secret in clear text (token policy None) over a
+// channel that does not encrypt it: "Security Policy - Other, SIGN, Security
+// Policy - None: Invalid configuration shall be rejected" (Part 4 §7.40.4,
+// Table 189). Over a direct transport TLS encrypts it.
+func (s *SecureChannel) checkClearSecret() error {
+	if s.cfg.SecurityMode == ua.MessageSecurityModeSign && s.direct == nil {
+		return fmt.Errorf("%w: the user token policy is None on a channel with mode Sign, which does not encrypt the secret", errors.ErrInvalidSecurityConfig)
+	}
+	return nil
 }
 
 // NewUserTokenSignature issues a new signature for the client to send in ActivateSessionRequest

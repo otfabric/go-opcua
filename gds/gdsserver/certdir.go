@@ -560,7 +560,9 @@ func (g *GDS) validIssuedLocked(app *Application, gr *group) []*IssuedCertificat
 
 // getCertificates is GetCertificates (OPC 10000-12 §7.9.8): the
 // certificates of the group the GDS issued to the application and did not
-// revoke.
+// revoke. "If null, the CertificateManager shall return the Certificates for
+// all CertificateGroups assigned to the application", and "This list only
+// includes Certificates that are currently valid".
 func (g *GDS) getCertificates(ctx context.Context, c *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	var in gdsmethod.CertificateDirectoryTypeGetCertificatesInput
 	if sc := methodargs.Unpack(ctx, gdsmethod.CertificateDirectoryTypeGetCertificates, args, &in); sc != ua.StatusOK {
@@ -572,14 +574,26 @@ func (g *GDS) getCertificates(ctx context.Context, c *caller, args []*ua.Variant
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
-	gr := g.groupOf(in.CertificateGroupID)
-	if gr == nil {
-		return nil, outOfRange(ctx, gdsmethod.CertificateDirectoryTypeGetCertificates, "CertificateGroupId")
+	groups := g.groupsOf(app)
+	if !isNull(in.CertificateGroupID) {
+		// "The CertificateGroupId is not recognized or not valid for the
+		// application."
+		gr := g.groupOf(in.CertificateGroupID)
+		if !slices.Contains(groups, gr) {
+			return nil, outOfRange(ctx, gdsmethod.CertificateDirectoryTypeGetCertificates, "CertificateGroupId")
+		}
+		groups = []*group{gr}
 	}
 	out := gdsmethod.CertificateDirectoryTypeGetCertificatesOutput{CertificateTypeIDs: []*ua.NodeID{}, Certificates: [][]byte{}}
-	for _, ic := range g.validIssuedLocked(app, gr) {
-		out.CertificateTypeIDs = append(out.CertificateTypeIDs, ua.NewNumericNodeID(0, ic.CertificateType))
-		out.Certificates = append(out.Certificates, slices.Clone(ic.Certificate))
+	now := g.now()
+	for _, gr := range groups {
+		for _, ic := range g.validIssuedLocked(app, gr) {
+			if cert, err := uapolicy.ParseCertificate(ic.Certificate); err != nil || now.Before(cert.NotBefore) || now.After(cert.NotAfter) {
+				continue
+			}
+			out.CertificateTypeIDs = append(out.CertificateTypeIDs, ua.NewNumericNodeID(0, ic.CertificateType))
+			out.Certificates = append(out.Certificates, slices.Clone(ic.Certificate))
+		}
 	}
 	return out.Pack(), ua.StatusOK
 }

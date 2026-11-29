@@ -85,7 +85,7 @@ c, err := opcua.NewClient(ep.EndpointURL,
 | Nonces | random bytes | ephemeral ECDH public keys |
 | Symmetric keys | P_SHA256 over both nonces | HKDF over the ECDH shared secret |
 | Forward secrecy | no | yes: fresh ephemeral keys for every SecurityToken, including renewals |
-| Passwords and issued tokens | RSA encrypted | `EccEncryptedSecret`: ephemeral key agreement + ECDSA signature |
+| Passwords and issued tokens | passwords RSA encrypted (§7.40.2.2 of Part 4), issued tokens in an `RsaEncryptedSecret` (§7.40.2.4) | `EccEncryptedSecret`: ephemeral key agreement + ECDSA signature |
 | Sequence numbers | start below 1024 | start at 0 |
 
 Nothing about this shows in the API beyond the key type: pick the policy, supply an ECC certificate and key.
@@ -294,6 +294,8 @@ send a password unencrypted on an endpoint that is not SignAndEncrypt, TLS or
 not. Without an enabled RSA policy the password goes in clear text inside TLS.
 A secured opc.wss endpoint leaves the policy to the secure channel, and
 opc.tcp is unchanged: `AllowUsernameOnNone` sends the password in clear text.
+The IssuedToken policy of a secured opc.https endpoint names its policy too; on
+a None endpoint the token goes in clear text inside TLS.
 
 X.509 user token policies of None endpoints (opc.https, opc.wss, or opc.tcp
 with `AllowUsernameOnNone`) always name a security policy: the enabled RSA
@@ -710,6 +712,8 @@ s, err := server.New(
 
 Traditional credential-based authentication. **Always use with encryption** — passwords are transmitted after the secure channel is established.
 
+The password is encrypted with the security policy of the UserTokenPolicy, or of the SecureChannel if the token policy names none (Part 4 §7.40.4, Table 189), also when the channel encrypts. The server refuses one in clear text unless that policy is None; the client does not send one in clear text over a channel with mode Sign.
+
 ```go
 // Client
 c, _ := opcua.NewClient(endpoint,
@@ -757,6 +761,12 @@ s, err := server.New(
 The client presents a token from an Authorization Service (`opcua.AuthIssuedToken`); the server accepts it only through `server.WithIssuedTokenValidator`. The IssuedToken UserTokenPolicy tells clients which kind of token the server takes: its IssuedTokenType is a URI, `server.IssuedTokenTypeJWT` for JSON Web Tokens (Part 6 §6.5.2.2), and its IssuerEndpointUrl depends on the Authorization Service, for a JWT a JSON object with the fields of Part 6 §6.5.2.2 (Part 4 §7.41). Set both with `server.WithIssuedTokenPolicy`; without it both are empty.
 
 The ClientUserId of an issued token is "a string that represents the owner of the token" (Part 5 §6.4.3). For a JWT, announced with `IssuedTokenTypeJWT`, the server takes the `iss` claim concatenated with the `sub` claim, or `sub` without an `iss`; `server.WithIssuedTokenOwner` gives the owner of any other token, or another owner of a JWT. The audit events and the session diagnostics report it as the ClientUserId. A session moves to another SecureChannel (Part 4 §5.7.3.1), and its subscriptions to another session (§5.14.7.1), with another token of the same owner, such as a refreshed JWT. A token whose owner the server does not know is of the same user as the very same token only.
+
+The token is encrypted when the security policy that applies, that of the UserTokenPolicy or of the SecureChannel, is not None (Part 4 §7.40.6): as an `RsaEncryptedSecret` under an RSA policy (§7.40.2.4), also with mode SignAndEncrypt, and as an `EccEncryptedSecret` under an ECC policy. It is bound to the nonce of the session; the server refuses any other form. The validator gets the token of the issuer. Neither format of issued tokens has been tested against another stack.
+
+The validator checks the signature, the audience and the other claims. The server itself refuses a token that has expired, and a JWT whose `cnf` claim names another client certificate than that of the SecureChannel (Part 6 §6.5.2.3).
+
+**Expiration.** When the token of a session expires, the session goes on as an anonymous one, with the roles of an anonymous user and its MonitoredItems re-evaluated, or is closed if its endpoint does not offer the Anonymous token (Part 4 §7.40.6; §7.40.5 for the certificate of an X.509 user token). It happens within a second, or the time of `server.WithIdentityExpiryDelay` later. The expiration is the `exp` claim of a JWT announced with `IssuedTokenTypeJWT`, or what `server.WithIssuedTokenExpiry` returns; without either an issued token does not expire. "Clients should renew the token with ActivateSession before the expiration time": a client of this library has one token for its lifetime (`opcua.AuthIssuedToken`), so an application connects a new client with a new token.
 
 ```go
 s, err := server.New(
@@ -935,7 +945,7 @@ The `DefaultAccessController` allows all operations. Override it to enforce your
 
 Data monitored items have the rights of the session and channel their subscription has at the time, not those it had when they were created (Part 4 §5.13.2.1, §5.7.3.1):
 
-- An item that the user may not read (`Bad_UserAccessDenied`, `Bad_NotReadable`) is created all the same and reports that status; any other status is the result of CreateMonitoredItems (`Bad_NodeIdUnknown`, `Bad_SecurityModeInsufficient` of AccessRestrictions).
+- An item that the user may not read (`Bad_UserAccessDenied`, `Bad_NotReadable`) is created all the same and reports that status; any other status is the result of CreateMonitoredItems (`Bad_NodeIdUnknown`, `Bad_SecurityModeInsufficient` of AccessRestrictions). Whether the Variable allows the deadband of such an item (`Bad_FilterNotAllowed`, `Bad_MonitoredItemFilterUnsupported`) is found when the user may read it and reported in the Publish response: the results of CreateMonitoredItems and ModifyMonitoredItems do not tell its DataType.
 - `CheckRead`, the AccessRestrictions and the AccessLevel are checked before a value is sampled, again when it goes into a Publish response, and when a message is sent again (Republish, which answers `Bad_MessageNotAvailable` when the session may not read a value of the message). A value queued or sent under another user, role or channel is not delivered to one that may not read it. Audit events are checked the same way (`EventAccessController`).
 - An ActivateSession of an active session (another user, other roles, another channel), TransferSubscriptions, a change of the managed RoleSet, `Server.SetNamespaceDefaults` and `Node.SetAttribute` of AccessLevel, UserAccessLevel or AccessRestrictions re-evaluate the items: one that lost its rights reports the status once, one that got them starts to report values. A change that only an own `AccessController` knows of is reported with the next sample or Publish response of the item, or at once after `Server.ChangeNotification` for the node.
 - `CheckRead` is therefore called often, concurrently and outside of requests: it has to return promptly, and must not wait for a lock held around a call of `ChangeNotification` or `SetAttribute`.
@@ -1404,7 +1414,19 @@ user (`Bad_IdentityChangeNotSupported` otherwise; Part 4 §5.7.3.1). An
 anonymous session of a channel with mode Sign does not move: ActivateSession
 over a new one fails with `Bad_IdentityTokenRejected` (Part 4 §5.7.3.1). The
 client then creates a new session and takes its subscriptions over with
-TransferSubscriptions, as go-opcua's client does on its own. opc.https
+TransferSubscriptions, as go-opcua's client does on its own. "The same user"
+is the same ClientUserId (Part 5 §6.4.3): the user name, the subject name of the
+user certificate, which may be a renewed one, or the owner of the issued token.
+
+TransferSubscriptions moves a subscription to a session of the same user. An
+anonymous client gets one only when both sessions have the same ApplicationUri
+and mode Sign or SignAndEncrypt (Part 4 §5.14.7.1): without security anybody can
+claim an ApplicationUri and guess a SubscriptionId. Anything else is
+`Bad_UserAccessDenied`, and a subscription the session owns already
+`Bad_NothingToDo`. A client without security that lost its session recreates its
+subscriptions, as go-opcua's client does on its own.
+
+opc.https
 and opcua+uajson have one virtual channel per security policy, so there the
 session is tied to the policy, and TLS protects the AuthenticationToken.
 
@@ -1441,7 +1463,7 @@ Size the limits to the clients you expect: an engineering tool and a few HMIs ne
 
 The values in force are published in ServerCapabilities (`OperationLimits`, `MaxMonitoredItems`, `MaxMonitoredItemsPerSubscription`, `MaxBrowseContinuationPoints`, `MaxQueryContinuationPoints`, `MaxHistoryContinuationPoints`, the last three as UInt16 up to 65535).
 
-- Continuation points (Browse, QueryFirst, HistoryRead) belong to the session that created them: another session gets `Bad_ContinuationPointInvalid`. They stay until the client reads on or releases them or the session ends (Part 4 §7.9); there is no expiry. A session that holds the maximum (10 of Browse, 5 of QueryFirst, 100 of HistoryRead) and needs another loses its oldest of earlier requests. One request gets no more than the maximum: the remaining nodes of a Browse or HistoryRead are `Bad_NoContinuationPoints`, which an operation that is continued (BrowseNext, QueryNext) never is.
+- Continuation points (Browse, QueryFirst, HistoryRead) belong to the session that created them: another session gets `Bad_ContinuationPointInvalid`. The session may have another user, other roles or another channel by then: BrowseNext, QueryNext and HistoryRead check the access rights again, and QueryNext reads the values of its QueryDataSets. They stay until the client reads on or releases them or the session ends (Part 4 §7.9); there is no expiry. A session that holds the maximum (10 of Browse, 5 of QueryFirst, 100 of HistoryRead) and needs another loses its oldest of earlier requests. One request gets no more than the maximum: the remaining nodes of a Browse or HistoryRead are `Bad_NoContinuationPoints`, which an operation that is continued (BrowseNext, QueryNext) never is.
 - The event queue of an event monitored item holds its revised QueueSize (default 1000 for QueueSize 0, at most 10000). On overflow an `EventQueueOverflowEventType` event marks the loss (Part 4 §5.13.1.5): with DiscardOldest the oldest event is dropped and the overflow event heads the queue, otherwise the new event is dropped.
 - A Publish response carries at most MaxNotificationsPerPublish data and event notifications together, with `MoreNotifications` when more remain.
 - Republish and the SubscriptionAcknowledgements of Publish only reach the subscriptions of the calling session (`Bad_SubscriptionIdInvalid` otherwise).

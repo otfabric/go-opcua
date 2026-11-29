@@ -105,20 +105,6 @@ func EncryptSecret(uri string, signingKey crypto.PrivateKey, signingCertificate,
 	}
 	defer clear(key)
 
-	// The payload is padded to the cipher block size. If the secret together
-	// with the padding is shorter than a block another block is added, so the
-	// length of a short secret cannot be read off the message.
-	const block = AESBlockSize
-	payloadLength := 4 + len(nonce) + 4 + len(secret) + 2
-	padding := 0
-	if r := payloadLength % block; r != 0 {
-		padding = block - r
-	}
-	if padding+len(secret) < block {
-		padding += block
-	}
-	payloadLength += padding
-
 	keyDataLength := 4 + len(sender.public) + 4 + len(receiverPublicKey)
 
 	buf := ua.NewBuffer(nil)
@@ -134,18 +120,12 @@ func EncryptSecret(uri string, signingKey crypto.PrivateKey, signingCertificate,
 	buf.WriteByteString(receiverPublicKey)
 	headerLength := buf.Len()
 
-	buf.WriteByteString(nonce)
-	buf.WriteByteString(secret)
-	buf.Write(bytes.Repeat([]byte{byte(padding)}, padding))
-	buf.WriteUint16(uint16(padding))
+	writeSecretPayload(buf, nonce, secret)
 	if err := buf.Error(); err != nil {
 		return nil, err
 	}
 
 	out := buf.Bytes()
-	if len(out) != headerLength+payloadLength {
-		return nil, fmt.Errorf("%w: encrypted secret: inconsistent length", errors.ErrInvalidState)
-	}
 	// Length counts the bytes after the Length field, signature included
 	// (Part 4 §7.40.2.3); the secret is a ByteString, whose length is an
 	// Int32.
@@ -286,20 +266,9 @@ func (k *EphemeralKey) DecryptSecret(data []byte, signerKey func(certificate []b
 		return nil, err
 	}
 
-	body := ua.NewBuffer(plain)
-	nonce := buf2bytes(body)
-	secret := buf2bytes(body)
-	if body.Error() != nil || len(plain)-body.Pos() < 2 {
-		clear(plain)
-		return nil, invalid("malformed payload")
-	}
-	padding := plain[body.Pos() : len(plain)-2]
-	paddingSize := binary.LittleEndian.Uint16(plain[len(plain)-2:])
-	// Constant time: the padding is derived from secret data.
-	want := bytes.Repeat([]byte{byte(paddingSize)}, len(padding))
-	if int(paddingSize) != len(padding) || subtle.ConstantTimeCompare(padding, want) != 1 {
-		clear(plain)
-		return nil, invalid("invalid padding")
+	nonce, secret, err := parseSecretPayload(plain)
+	if err != nil {
+		return nil, err
 	}
 
 	return &Secret{
@@ -308,6 +277,50 @@ func (k *EphemeralKey) DecryptSecret(data []byte, signerKey func(certificate []b
 		Certificate: certificate,
 		SigningTime: signingTime,
 	}, nil
+}
+
+// writeSecretPayload writes the payload of an EncryptedSecret as it is before
+// it is encrypted: the nonce, the secret and the padding (Part 6 §6.8.3). It is
+// padded to the cipher block size. If the secret together with the padding is
+// shorter than a block another block is added, so the length of a short
+// secret cannot be read off the message.
+func writeSecretPayload(buf *ua.Buffer, nonce, secret []byte) {
+	const block = AESBlockSize
+	length := 4 + len(nonce) + 4 + len(secret) + 2
+	padding := 0
+	if r := length % block; r != 0 {
+		padding = block - r
+	}
+	if padding+len(secret) < block {
+		padding += block
+	}
+	buf.WriteByteString(nonce)
+	buf.WriteByteString(secret)
+	buf.Write(bytes.Repeat([]byte{byte(padding)}, padding))
+	buf.WriteUint16(uint16(padding))
+}
+
+// parseSecretPayload returns the nonce and the secret of the decrypted
+// payload of an EncryptedSecret, and clears plain if it is not one.
+func parseSecretPayload(plain []byte) (nonce, secret []byte, err error) {
+	invalid := func(what string) error {
+		clear(plain)
+		return fmt.Errorf("%w: encrypted secret: %s", errors.ErrInvalidCiphertext, what)
+	}
+	body := ua.NewBuffer(plain)
+	nonce = buf2bytes(body)
+	secret = buf2bytes(body)
+	if body.Error() != nil || len(plain)-body.Pos() < 2 {
+		return nil, nil, invalid("malformed payload")
+	}
+	padding := plain[body.Pos() : len(plain)-2]
+	paddingSize := binary.LittleEndian.Uint16(plain[len(plain)-2:])
+	// Constant time: the padding is derived from secret data.
+	want := bytes.Repeat([]byte{byte(paddingSize)}, len(padding))
+	if int(paddingSize) != len(padding) || subtle.ConstantTimeCompare(padding, want) != 1 {
+		return nil, nil, invalid("invalid padding")
+	}
+	return nonce, secret, nil
 }
 
 // buf2bytes reads a ByteString and returns a copy that does not alias the

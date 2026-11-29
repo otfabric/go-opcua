@@ -1729,7 +1729,9 @@ required, _ := g.WriteTrustList(ctx, tl)     // Open, Write, CloseAndUpdate
 _ = g.AddCertificate(ctx, peerCert, true)     // or one certificate at a time
 _ = g.RemoveCertificate(ctx, gds.Thumbprint(oldCert), true)
 
-// A new application instance certificate (Part 12 §7.10.4, §7.10.8).
+// A new application instance certificate (Part 12 §7.10.5, §7.10.10). The
+// server validates it with its trust list, which needs the CA first.
+_ = g.AddCertificate(ctx, myCA.Cert, true)
 csr, _ := g.CreateSigningRequest(ctx, &gds.SigningRequest{
     CertificateType: gds.RsaSha256ApplicationCertificateType,
 })
@@ -1737,7 +1739,7 @@ issued := myCA.Sign(csr)
 required, _ = g.UpdateCertificate(ctx, &gds.CertificateUpdate{
     CertificateType:    gds.RsaSha256ApplicationCertificateType,
     Certificate:        issued,
-    IssuerCertificates: [][]byte{myCA.Cert},
+    IssuerCertificates: [][]byte{myCA.Cert}, // for servers before 1.05
 })
 if required {
     _ = g.ApplyChanges(ctx) // or CancelChanges
@@ -1745,12 +1747,14 @@ if required {
 rejected, _ := g.GetRejectedList(ctx)
 props, _ := g.Properties(ctx) // SupportedPrivateKeyFormats, MaxTrustListSize, CertificateTypes, …
 
-// Part 12 1.05 (§7.10): what the server uses, a self-signed certificate,
-// the diagnostics of the last transaction, back to the defaults.
+// Part 12 1.05 (§7.10): what the server uses, a self-signed certificate (for
+// an empty slot), the diagnostics of the last transaction, back to the
+// defaults.
 types, certs, _ := g.GetCertificates(ctx, gds.DefaultHTTPSGroup)
+_ = g.DeleteCertificate(ctx, gds.DefaultHTTPSGroup, gds.HTTPSCertificateType)
 tlsCert, _ := g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{
     CertificateGroup: gds.DefaultHTTPSGroup,
-    SubjectName:      "CN=myserver/O=example",
+    SubjectName:      "CN=myserver.example.com/O=example",
     DNSNames:         []string{"myserver.example.com"},
 })
 _ = g.ApplyChanges(ctx)
@@ -1762,6 +1766,7 @@ _ = g.DeleteCertificate(ctx, gds.DefaultApplicationGroup, gds.EccNistP256Applica
 _, _ = g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{
     CertificateType: gds.EccNistP256ApplicationCertificateType,
     SubjectName:     "CN=myserver/O=example",
+    DNSNames:        []string{"myserver.example.com"},
 })
 _ = g.ApplyChanges(ctx)
 
@@ -1801,7 +1806,7 @@ node-opcua carry the issuer chain after the certificate. Of the Part 12 1.05
 additions, UA-.NETStandard serves GetCertificates, the TransactionDiagnostics,
 the HTTPS and UserToken trust lists, PFX keys and the alarms, and refuses
 CreateSelfSignedCertificate for an occupied slot (`Bad_InvalidState`: it wants
-DeleteCertificate first). It serves DeleteCertificate but refuses to delete
+DeleteCertificate first), as this library's server does since v1.43.0. It serves DeleteCertificate but refuses to delete
 its only application certificate, at once, with `Bad_InvalidState`; this
 library's server accepts the deletion and refuses it at ApplyChanges.
 open62541 1.5.10 and node-opcua serve the UserToken trust list only. See the interop ledgers.

@@ -22,16 +22,27 @@ import (
 type QueryService struct {
 	srv *Server
 
-	// cps holds the QueryDataSets that did not fit within a client's
+	// cps holds the queries whose QueryDataSets did not fit within a client's
 	// MaxDataSetsToReturn limit, to be retrieved via QueryNext.
 	cps *cpStore[queryContinuation]
 }
 
-// queryContinuation is a query that goes on: the QueryDataSets left and the
-// MaxDataSetsToReturn of the QueryFirst.
+// queryContinuation is a query that goes on: the filter and the
+// MaxDataSetsToReturn of the QueryFirst and the candidates left. Whether one
+// is part of the result, and which of its values, is found when its
+// QueryDataSet is built: the user, the roles or the channel of the session
+// may be others in a QueryNext.
 type queryContinuation struct {
-	sets []*ua.QueryDataSet
-	max  int
+	filter *ua.ContentFilter
+	max    int
+	left   []queryCandidate
+}
+
+// queryCandidate is a node of one of the types of a query.
+type queryCandidate struct {
+	node *Node
+	td   *ua.NodeID
+	ntd  *ua.NodeTypeDescription
 }
 
 // WithQuery enables the Query service set (QueryFirst, QueryNext, Part 4
@@ -126,8 +137,6 @@ func (s *QueryService) QueryFirst(ctx context.Context, sc *uasc.SecureChannel, r
 		parsing[k] = pr
 	}
 
-	sets := s.scan(scope, req, parsing)
-
 	resp := &ua.QueryFirstResponse{
 		ResponseHeader:  responseHeader(req.RequestHeader.RequestHandle, ua.StatusOK),
 		ParsingResults:  parsing,
@@ -138,8 +147,11 @@ func (s *QueryService) QueryFirst(ctx context.Context, sc *uasc.SecureChannel, r
 	// Apply MaxDataSetsToReturn and spill the overflow into a continuation.
 	// A limit above the largest int is no limit, where int has 32 bits
 	// too.
-	max := intOfUint32(req.MaxDataSetsToReturn)
-	resp.ContinuationPoint, resp.QueryDataSets = page(s.begin(sess), sets, max)
+	resp.ContinuationPoint, resp.QueryDataSets = s.page(scope, s.begin(sess), queryContinuation{
+		filter: req.Filter,
+		max:    intOfUint32(req.MaxDataSetsToReturn),
+		left:   s.scan(req, parsing),
+	})
 
 	return resp, nil
 }
@@ -155,10 +167,9 @@ func (s *QueryService) isTypeNode(id *ua.NodeID) bool {
 	return c == ua.NodeClassObjectType || c == ua.NodeClassVariableType
 }
 
-// scan enumerates candidate nodes, applies type matching and the filter, and
-// builds the resulting QueryDataSets.
-func (s *QueryService) scan(scope *queryScope, req *ua.QueryFirstRequest, parsing []*ua.ParsingResult) []*ua.QueryDataSet {
-	var sets []*ua.QueryDataSet
+// scan enumerates the nodes of the types of a query.
+func (s *QueryService) scan(req *ua.QueryFirstRequest, parsing []*ua.ParsingResult) []queryCandidate {
+	var found []queryCandidate
 
 	for _, ns := range s.srv.Namespaces() {
 		en, ok := ns.(nodeEnumerator)
@@ -176,22 +187,19 @@ func (s *QueryService) scan(scope *queryScope, req *ua.QueryFirstRequest, parsin
 				continue
 			}
 
-			// A node the session may not browse is not part of the
-			// result.
-			if s.srv.checkBrowse(scope.ctx, scope.sess, node.ID()) != ua.StatusOK ||
-				checkAccessRestrictionsForBrowse(scope.sc, node) != ua.StatusOK {
-				continue
-			}
-
-			if evalFilterFor(s.srv, node, req.Filter, scope.canRead(s.srv)) != tvlTrue {
-				continue
-			}
-
-			sets = append(sets, s.buildDataSet(scope, node, td, req.NodeTypes[k]))
+			found = append(found, queryCandidate{node: node, td: td, ntd: req.NodeTypes[k]})
 		}
 	}
 
-	return sets
+	return found
+}
+
+// matches reports whether a candidate is part of the result: a node the
+// session may browse that the filter accepts.
+func (s *QueryService) matches(scope *queryScope, c queryCandidate, filter *ua.ContentFilter) bool {
+	return s.srv.checkBrowse(scope.ctx, scope.sess, c.node.ID()) == ua.StatusOK &&
+		checkAccessRestrictionsForBrowse(scope.sc, c.node) == ua.StatusOK &&
+		evalFilterFor(s.srv, c.node, filter, scope.canRead(s.srv)) == tvlTrue
 }
 
 // matchNodeType returns the index of the first NodeTypeDescription whose type
@@ -283,13 +291,29 @@ func (s *QueryService) begin(sess *session) *cpRequest[queryContinuation] {
 	return s.store().begin(sessionKey(sess), s.srv.cfg.queryContinuationPointLimit())
 }
 
-// page returns the first max data sets of sets and the continuation point of
-// the others, nil when there are none.
-func page(cps *cpRequest[queryContinuation], sets []*ua.QueryDataSet, max int) ([]byte, []*ua.QueryDataSet) {
-	if max <= 0 || len(sets) <= max {
-		return nil, sets
+// page returns the first data sets of cont and the continuation point of the
+// others, nil when there are none.
+func (s *QueryService) page(scope *queryScope, cps *cpRequest[queryContinuation], cont queryContinuation) ([]byte, []*ua.QueryDataSet) {
+	sets := []*ua.QueryDataSet{}
+	for i, c := range cont.left {
+		if s.gone(c.node) || !s.matches(scope, c, cont.filter) {
+			continue
+		}
+		if cont.max > 0 && len(sets) == cont.max {
+			cont.left = slices.Clone(cont.left[i:])
+			return cps.store(cont), sets
+		}
+		sets = append(sets, s.buildDataSet(scope, c.node, c.td, c.ntd))
 	}
-	return cps.store(queryContinuation{sets: slices.Clone(sets[max:]), max: max}), sets[:max]
+	return nil, sets
+}
+
+// gone reports whether node was deleted since the QueryFirst. A namespace
+// other than a NodeNameSpace may make its Nodes for each call.
+func (s *QueryService) gone(node *Node) bool {
+	ns, err := s.srv.Namespace(int(node.ID().Namespace()))
+	nodes, ok := ns.(*NodeNameSpace)
+	return err != nil || ok && nodes.Node(node.ID()) != node
 }
 
 // QueryNext implements the OPC UA QueryNext service.
@@ -328,7 +352,7 @@ func (s *QueryService) QueryNext(ctx context.Context, sc *uasc.SecureChannel, r 
 		}, nil
 	}
 
-	cp, sets := page(cps, cont.sets, cont.max)
+	cp, sets := s.page(&queryScope{ctx: ctx, sess: sess, sc: sc}, cps, cont)
 	return &ua.QueryNextResponse{
 		ResponseHeader:           responseHeader(req.RequestHeader.RequestHandle, ua.StatusOK),
 		QueryDataSets:            sets,
