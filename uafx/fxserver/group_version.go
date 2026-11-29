@@ -77,8 +77,8 @@ func (s *staged) recordVersion(cr *compRecord) error {
 	}
 	rt := s.p.c.srv.PubSub()
 	id, _ := lookupComponent(rt, cr)
-	g, err := rt.WriterGroupConfig(id)
-	if err != nil || settingsOf(g) == nil || !slices.ContainsFunc(g.DataSetWriters, func(w *ua.DataSetWriterDataType) bool {
+	g, _ := rt.WriterGroupConfig(id)
+	if g == nil || settingsOf(g) == nil || !slices.ContainsFunc(g.DataSetWriters, func(w *ua.DataSetWriterDataType) bool {
 		x := names[w.Name]
 		return x == nil || !s.active(x)
 	}) {
