@@ -150,13 +150,30 @@ type DecodeOptions struct {
 	// fields and to name fields. Without a PayloadHeader the
 	// DataSetWriterId is unknown and passed as 0.
 	MetaData message.MetaDataLookup
+	// Layout, if set, is called for a NetworkMessage of DataSetMessages
+	// without PayloadHeader, once its security is checked, and returns
+	// where in it the DataSetMessages are that the receiver knows (Part 14
+	// §6.3.1.4, Annex A.2.1): Messages of the decoded NetworkMessage are
+	// those, in the same order, each with its DataSetOffset. It is not
+	// called for a chunk or an action message. Without Layout, or if it
+	// returns nil, the first DataSetMessage is decoded.
+	Layout func(header *message.NetworkMessage) []MessagePosition
+	// PositionError, if set, is called with the error of the i-th position
+	// of Layout, whose element of Messages is nil then; the other
+	// positions are decoded. Without it Decode fails.
+	PositionError func(i int, err error)
 }
 
 // Encode encodes a NetworkMessage.
 //
 // A NetworkMessage of type NetworkMessageDataSet needs at least one
-// DataSetMessage, and the PayloadHeader when it has more than one. A
-// NetworkMessage of type NetworkMessageDiscoveryResponse carries
+// DataSetMessage. Without PayloadHeader the DataSetMessages follow each other
+// and only their configuration tells a receiver where they are (Part 14
+// §6.3.1.3, Annex A.2.1): the ConfiguredSize and DataSetOffset of a
+// DataSetMessage are applied with and without PayloadHeader. A DataSetOffset
+// other than the position the DataSetMessage has is an error, except that the
+// DataSetMessage in front of it is padded up to it, or written as not valid if
+// it is larger. A NetworkMessage of type NetworkMessageDiscoveryResponse carries
 // nm.Discovery, one of type NetworkMessageDiscoveryRequest nm.Request; the
 // PayloadHeader bit of the mask is ignored for them. With nm.Chunk set Encode
 // writes that one chunk: the PayloadHeader is then the DataSetWriterId of the

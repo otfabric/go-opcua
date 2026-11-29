@@ -637,7 +637,7 @@ func (p *PubSub) probeTimer(r *dataSetReader, ref *timerRef) {
 }
 
 // metaDataMismatch notes that a reader received a DataSetMessage of another
-// MajorVersion than its DataSetMetaData and probes for the new one, at the
+// version than its DataSetMetaData and probes for the new one, at the
 // current probe interval if it probed before. p.mu is held.
 func (p *PubSub) metaDataMismatch(r *dataSetReader) {
 	r.needMeta = true

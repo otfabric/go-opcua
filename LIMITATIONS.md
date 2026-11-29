@@ -318,13 +318,15 @@ behaviour you may notice, and the deviations of peers are in
   lists). Nothing is certified by the OPC Foundation.
 
   The Part 14 Profiles UDP UADP Periodic Fixed 2022 are not fully evidenced:
-  6 of 14 mandatory ConformanceUnits of the Publisher and 6 of 15 of the
-  Subscriber are, the others are partial. The main gaps: no NetworkMessage
-  without PayloadHeader with several DataSetMessages; the GroupVersion,
-  NetworkMessageNumber and DataSetOffset of a reader are ignored, so that a
-  reader of the fixed layout takes the messages of every writer of its group;
-  AscendingWriterId halves a NetworkMessage that is too large instead of
-  filling it up; an Address of a WriterGroup or DataSetReader is refused;
+  8 of 14 mandatory ConformanceUnits of the Publisher and 7 of 15 of the
+  Subscriber are, the others are partial. The main gaps: RawData arrays,
+  unions and structures with optional fields are not padded to a fixed size;
+  of PublishingOffset only the first element is applied, ReceiveOffset,
+  ProcessingOffset and the DataSetClassId of a reader are not; the
+  GroupVersion does not follow a DataSetWriter added or removed at run time,
+  and a reader that meets another GroupVersion needs a new configuration; the
+  HeaderLayoutUri is not checked against the settings; an Address of a
+  WriterGroup or DataSetReader is refused;
   changed DataSetMetaData and configurations are not announced unsolicited;
   a reader without DataSetMetaData probes before it received a message.
 

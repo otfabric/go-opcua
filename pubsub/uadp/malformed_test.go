@@ -187,7 +187,7 @@ func TestEncodeErrors(t *testing.T) {
 	}{
 		{"nil", nil, nil},
 		{"no messages", &message.NetworkMessage{}, nil},
-		{"two messages without payload header", &message.NetworkMessage{Messages: []*message.DataSetMessage{kf(), kf()}}, nil},
+		{"bad message among others", &message.NetworkMessage{UADPMask: ph, Messages: []*message.DataSetMessage{kf(vf(0, "a")), {Type: 4}}}, nil},
 		{"256 messages", &message.NetworkMessage{UADPMask: ph, Messages: many}, nil},
 		{"bad type", &message.NetworkMessage{Type: 7}, nil},
 		{"bad publisher type", &message.NetworkMessage{UADPMask: ua.UADPNetworkMessageContentMaskPublisherID, PublisherID: message.PublisherID{Type: 9}, Messages: []*message.DataSetMessage{kf()}}, nil},

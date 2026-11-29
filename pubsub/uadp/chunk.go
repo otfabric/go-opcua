@@ -91,7 +91,7 @@ func EncodeChunks(nm *message.NetworkMessage, opts *EncodeOptions, maxSize int) 
 	if nm.Chunk != nil {
 		return nil, malformed("NetworkMessage is a chunk already")
 	}
-	body := ua.NewBuffer(nil)
+	var payload []byte
 	var seq uint16
 	base := *nm
 	switch nm.Type {
@@ -105,7 +105,8 @@ func EncodeChunks(nm *message.NetworkMessage, opts *EncodeOptions, maxSize int) 
 			}
 		}
 		e := &encoder{nm: nm, opts: opts}
-		if err := e.encodeDataSetMessage(body, nm.Messages[0]); err != nil {
+		var err error
+		if payload, err = e.sizedMessage(nm.Messages[0]); err != nil {
 			return nil, err
 		}
 		seq = uint16(nm.Messages[0].SequenceNumber)
@@ -114,18 +115,19 @@ func EncodeChunks(nm *message.NetworkMessage, opts *EncodeOptions, maxSize int) 
 		if nm.Discovery == nil {
 			return nil, malformed("discovery announcement without body")
 		}
+		body := ua.NewBuffer(nil)
 		if err := encodeDiscovery(body, nm.Discovery); err != nil {
 			return nil, err
 		}
+		if body.Error() != nil {
+			return nil, malformed("payload: %v", body.Error())
+		}
+		payload = body.Bytes()
 		seq = nm.Discovery.SequenceNumber
 		base.Messages = nil
 	default:
 		return nil, malformed("a NetworkMessage of type %d is not chunked", nm.Type)
 	}
-	if body.Error() != nil {
-		return nil, malformed("payload: %v", body.Error())
-	}
-	payload := body.Bytes()
 	if uint64(len(payload)) > uint64(^uint32(0)) {
 		return nil, malformed("message of %d bytes", len(payload))
 	}
