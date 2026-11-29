@@ -324,6 +324,32 @@ func TestUnencodableDataSetMessage(t *testing.T) {
 	}
 }
 
+// With a PayloadHeader a DataSetMessage of Variants that cannot be encoded is
+// left out, and the others are sent.
+func TestUnencodableVariant(t *testing.T) {
+	t.Parallel()
+	url := memURL(t)
+	ds := NewMemoryDataSource()
+	pds := []*ua.PublishedDataSetDataType{byteData(t, ds, "a", 4), byteData(t, ds, "b", 4), byteData(t, ds, "c", 4)}
+	deep := ua.MustVariant(int32(1))
+	for range 1000 {
+		deep = ua.MustVariant([]*ua.Variant{deep})
+	}
+	id := ua.NewStringNodeID(1, "b")
+	require.NoError(t, ds.Set(id, deep.Value()))
+	pds[1] = PublishedDataItems("b", Var("v", id, ua.TypeIDVariant))
+	var ws []*ua.DataSetWriterDataType
+	for i, n := range []string{"a", "b", "c"} {
+		ws = append(ws, DataSetWriter(n, uint16(i+1), n))
+	}
+	wg := WriterGroup("wg", 1, time.Hour, ws...)
+	uadpGroup(wg).DataSetOrdering = ua.DataSetOrderingTypeAscendingWriterID
+	p := newRuntime(t, NewConfiguration(pds, AttachWriterGroups(memConnection("pub", url, uint16(1)), wg)), WithDataSource(ds))
+	require.Contains(t, waitErrors(t, p), "nesting exceeds")
+	require.Eventually(t, func() bool { return len(bus.sentTo(url)) == 1 }, 5*time.Second, time.Millisecond)
+	require.Equal(t, [][]uint16{{1, 3}}, writerIDs(decoded(t, url)))
+}
+
 // Keys without a security policy have no size of a signature.
 func TestPackWithoutPolicy(t *testing.T) {
 	t.Parallel()
