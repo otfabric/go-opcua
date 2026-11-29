@@ -264,6 +264,45 @@ func TestLogOptionsErrors(t *testing.T) {
 	require.ErrorIs(t, err, fxserver.ErrLog)
 }
 
+// TestLogOverflowEvent: the MaxStorageDuration Property and the
+// LogOverflowEventType event at the Server Object and the AutomationComponent
+// (OPC 10000-26 §5.2, §6.4).
+func TestLogOverflowEvent(t *testing.T) {
+	t.Parallel()
+	f := newFX(t, fxserver.ConnectionOptions{Log: &fxserver.LogOptions{MaxRecords: 1, MaxStorageDuration: 90 * time.Minute}})
+	paths := []string{"EventType", "SourceNode", "SourceName", "Severity", "EventId", "Time", "ReceiveTime"}
+	atServer := watchEvents(t, f.c, ua.NewNumericNodeID(0, id.Server), paths...)
+	atAC := watchEvents(t, f.c, f.id(ctlID), paths...)
+	l := f.conns.Log(f.id(ctlID))
+	for _, r := range browse(t, f.c, l.Node(), id.HasProperty) {
+		if r.BrowseName.Name == "MaxStorageDuration" {
+			dv, err := f.c.ReadValue(context.Background(), r.NodeID.NodeID)
+			require.NoError(t, err)
+			require.Equal(t, 90*60*1000.0, dv.Value.Value())
+		}
+	}
+	require.Len(t, browse(t, f.c, l.Node(), id.HasProperty), 2)
+	l.Add(ua.LogRecord{Message: ua.NewLocalizedText("a")})
+	l.Add(ua.LogRecord{Message: ua.NewLocalizedText("b")})
+	ids := map[string]bool{}
+	for _, ch := range []<-chan []*ua.Variant{atServer, atAC} {
+		select {
+		case e := <-ch:
+			require.True(t, e[0].Value().(*ua.NodeID).Equal(ua.NewNumericNodeID(0, id.LogOverflowEventType)))
+			require.True(t, e[1].Value().(*ua.NodeID).Equal(l.Node()))
+			require.Equal(t, "LogObject/Overflow", e[2].Value())
+			require.Equal(t, fxserver.SeverityWarning, e[3].Value())
+			require.Len(t, e[4].Value(), 16)
+			ids[string(e[4].Value().([]byte))] = true
+			require.WithinDuration(t, time.Now(), e[5].Value().(time.Time), time.Minute)
+			require.Equal(t, e[5].Value(), e[6].Value())
+		case <-time.After(10 * time.Second):
+			require.FailNow(t, "no event")
+		}
+	}
+	require.Len(t, ids, 1, "one event")
+}
+
 // TestCleanupFailureLogged: a cleanup whose close fails is an Error record
 // with its ErrorCode; the cleanup that succeeds later a Warning (Part 81
 // §6.6.2).

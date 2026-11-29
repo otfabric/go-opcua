@@ -861,7 +861,8 @@ func (c *Connections) undoRestoreAll() {
 }
 
 // Discard deletes the quarantined record id and releases what it reserves,
-// in one committed Apply. It removes nothing at runtime: a quarantined
+// or the stored configuration Variable id of StoredNotApplied, in one
+// committed Apply. It removes nothing at runtime: a quarantined
 // record restored nothing (design §4.7). After Close it returns an error.
 func (c *Connections) Discard(ctx context.Context, id string) error {
 	p := c.pers
@@ -877,11 +878,11 @@ func (c *Connections) Discard(ctx context.Context, id string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	q := p.quar[id]
-	if q == nil {
+	if q == nil && p.notApplied[id].ID == "" {
 		return fmt.Errorf("%w: no quarantined record %q", ErrQuarantine, id)
 	}
 	s := p.begin()
-	if q.endpoint() {
+	if q != nil && q.endpoint() {
 		// The component records lose the references of the record.
 		ref := "ep/" + strings.TrimPrefix(strings.TrimPrefix(id, "q/"), "ep/")
 		for _, k := range sortedKeys(s.comps) {
@@ -901,6 +902,7 @@ func (c *Connections) Discard(ctx context.Context, id string) error {
 		return fmt.Errorf("%w: the deletion was not committed: %w", ErrQuarantine, err)
 	}
 	delete(p.quar, id)
+	delete(p.notApplied, id)
 	p.reload()
 	p.reserveLocked()
 	return nil

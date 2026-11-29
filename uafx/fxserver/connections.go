@@ -108,6 +108,14 @@ type ConnectionOptions struct {
 	// (no NotPersisted TRUE on the component or its parents) always runs.
 	// It applies with a Store only.
 	StrictNotPersisted bool
+	// ApplyStoredValue, when set, takes the stored value of a configuration
+	// Variable that has a ValueWriter, in place of the node, when
+	// EnableConnections applies the stored values (Part 81 §6.4.6.3). The
+	// ValueWriter itself is not called: it takes the Write of a session,
+	// and there is none. A status other than Good leaves the record not
+	// applied (Connections.StoredNotApplied). EnableConnections waits for
+	// it. nil: the value is written to the node.
+	ApplyStoredValue func(variable *ua.NodeID, value *ua.Variant) ua.StatusCode
 	// SecurityKeys makes the server pull the keys of its secured PubSub
 	// groups from the SKS their SecurityKeyServices name (Part 81 E.5, the
 	// pull model; OPC 10000-14 §5.4.5.3, §6.2.5.4), such as those a

@@ -442,6 +442,27 @@ func TestMonitorReestablish(t *testing.T) {
 		}
 	}
 	assert.True(t, gone)
+
+	// The changes of the ConnectionState (§6.8.2), each once: established,
+	// Operational, and gone, with the next one from where the last ended.
+	changes := func() map[uafx.ConnectionState]bool {
+		seen := map[uafx.ConnectionState]bool{}
+		last := map[string]uafx.ConnectionState{}
+		for _, e := range events.changes() {
+			for _, c := range e.StateChanges {
+				from, ok := last[c.Connection]
+				if !ok {
+					from = uafx.ConnectionNotEstablished
+				}
+				require.Equal(t, from, c.From)
+				require.NotEqual(t, c.From, c.To)
+				last[c.Connection] = c.To
+				seen[c.To] = true
+			}
+		}
+		return seen
+	}
+	require.Eventually(t, func() bool { return changes()[uafx.ConnectionNotEstablished] && changes()[uafx.ConnectionInitial] }, 10*time.Second, 10*time.Millisecond)
 }
 
 // TestRetry: a run that fails transiently is retried by the RetryPolicy

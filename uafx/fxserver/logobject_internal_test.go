@@ -86,6 +86,57 @@ func TestLogAdd(t *testing.T) {
 	require.ErrorIs(t, (&LogOptions{MinimumSeverity: 1001}).check(), ErrLog)
 }
 
+// TestLogMaxStorageDuration: records older than the MaxStorageDuration are
+// deleted; a log that deletes a younger one for a new record overflows, once
+// until a record fits again (OPC 10000-26 §5.2, §6.4).
+func TestLogMaxStorageDuration(t *testing.T) {
+	t.Parallel()
+	require.ErrorIs(t, (&LogOptions{MaxStorageDuration: -1}).check(), ErrLog)
+	l := newLog(LogOptions{MaxRecords: 2, MaxStorageDuration: time.Minute, MaxReturnRecords: 1})
+	l.overflow() // before the log is in an address space
+	n := 0
+	l.overflow = func() {
+		_ = l.Records() // not under the lock
+		n++
+	}
+	now := logT0
+	l.now = func() time.Time { return now }
+	texts := func() []string {
+		var out []string
+		for _, r := range l.Records() {
+			out = append(out, r.Message.Text)
+		}
+		return out
+	}
+	addAt(l, 0, 1, "a")
+	addAt(l, time.Second, 1, "b")
+	require.Zero(t, n)
+	addAt(l, 2*time.Second, 1, "c")
+	require.Equal(t, 1, n)
+	addAt(l, 3*time.Second, 1, "d")
+	require.Equal(t, 1, n, "it overflows still")
+	_, cp, _ := page(t, l, logArgs(logT0, now.Add(time.Hour), 0, 1, 0, nil))
+	require.NotNil(t, cp)
+	now = now.Add(time.Minute + 3*time.Second)
+	require.Equal(t, []string{"d"}, texts(), "not older than a minute")
+	addAt(l, time.Minute, 1, "e")
+	addAt(l, time.Minute+time.Second, 1, "f")
+	require.Equal(t, 2, n)
+	now = now.Add(time.Hour)
+	msgs, _, sc := page(t, l, logArgs(logT0, now.Add(time.Hour), 0, 1, 0, nil))
+	require.Equal(t, ua.StatusGood, sc)
+	require.Empty(t, msgs)
+	_, _, sc = page(t, l, logArgs(logT0, now, 0, 1, 0, cp))
+	require.NotEqual(t, ua.StatusGood, sc)
+
+	// Without a MaxStorageDuration nothing is too early.
+	l = newLog(LogOptions{MaxRecords: 1})
+	l.overflow = func() { n++ }
+	addAt(l, 0, 1, "a")
+	addAt(l, 0, 1, "b")
+	require.Equal(t, 2, n)
+}
+
 // TestGetRecordsPaging: the records between StartTime and EndTime with
 // MinimumSeverity, oldest first, in pages of MaxReturnRecords or the
 // limit of the log, with a continuation point for the rest (§5.3).

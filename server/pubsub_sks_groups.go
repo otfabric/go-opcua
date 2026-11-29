@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"unicode/utf8"
 
@@ -103,7 +104,10 @@ func (h *SecurityKeyService) removeSecurityGroupFolder(ctx context.Context, fold
 			}
 		}
 		for _, g := range groups {
-			_ = h.ks.RemoveSecurityGroup(g) // or it was removed meanwhile
+			// Bad_NotFound: it was removed meanwhile.
+			if err := h.ks.RemoveSecurityGroup(g); err != nil && !errors.Is(err, ua.StatusBadNotFound) {
+				return nil, pubsubsec.StatusCode(err)
+			}
 		}
 		if h.removeFolders(path) {
 			return nil, ua.StatusOK

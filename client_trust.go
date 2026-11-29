@@ -306,9 +306,10 @@ func isSecurityFailure(err error) bool {
 // refetchAfter reports whether the client fetches the certificate of the
 // server again after err. A client that does not validate certificates
 // (InsecureSkipVerify) authenticates its server by the one it was given, if
-// at all, and takes another only when the server says it has one.
+// at all, and takes another only when the server says it has one, or when the
+// one it took then does not work.
 func (c *Client) refetchAfter(err error) bool {
-	if c.cfg.certValidator.insecureSkipVerify {
+	if c.cfg.certValidator.insecureSkipVerify && !c.refetched {
 		return errors.Is(err, ua.StatusBadCertificateInvalid)
 	}
 	return isSecurityFailure(err)
@@ -327,9 +328,21 @@ func (c *Client) refetchServerCertificate(ctx context.Context) {
 		c.cfg.logger.Debug("fetching the endpoints after a security failure failed", "error", err)
 		return
 	}
+	c.refetched = true
 	c.useRefetchedEndpoints(eps)
+	c.useRefetchedCertificate(eps)
+}
+
+// useRefetchedCertificate makes the certificate of the endpoint of eps with
+// the security of this client the one the next connection uses.
+func (c *Client) useRefetchedCertificate(eps []*ua.EndpointDescription) {
 	for _, ep := range eps {
 		if ep.SecurityPolicyURI == c.cfg.sechan.SecurityPolicyURI && ep.SecurityMode == c.cfg.sechan.SecurityMode && len(ep.ServerCertificate) > 0 {
+			// A certificate changed on the way may be none at all.
+			if _, err := uapolicy.ParseCertificate(ep.ServerCertificate); err != nil {
+				c.cfg.logger.Debug("the server certificate fetched after a security failure is malformed", "error", err)
+				return
+			}
 			c.cfg.sechan.RemoteCertificate = ep.ServerCertificate
 			c.cfg.sechan.Thumbprint = uapolicy.Thumbprint(ep.ServerCertificate)
 			return

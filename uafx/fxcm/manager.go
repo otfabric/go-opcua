@@ -212,6 +212,9 @@ type set struct {
 	edit    EditSlot
 	diags   []*uafx.ConnectionDiagnostics
 	records map[string]*record
+	// states are the ConnectionStates the Events reported, by Connection
+	// (stateChanges).
+	states  map[string]uafx.ConnectionState
 	current *Run
 	last    *Run
 	// runs counts the runs started on the set: the monitor drops an
@@ -675,7 +678,7 @@ func (m *Manager) Replace(ctx context.Context, conf *uafx.ConnectionConfiguratio
 func (m *Manager) replaceSet(s *set, cfg *Config, gen uint64, fp []byte) {
 	s.mu.Lock()
 	s.cfg, s.state, s.diags, s.records, s.lastEstablish, s.retries = cfg, StateReady, newDiagnostics(cfg), map[string]*record{}, nil, 0
-	s.gen, s.fp = gen, fp
+	s.gen, s.fp, s.states = gen, fp, nil
 	s.current, s.held = nil, false
 	s.mu.Unlock()
 }

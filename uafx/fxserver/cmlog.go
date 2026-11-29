@@ -79,7 +79,8 @@ func (c *ConnectionManager) logMethod(ctx context.Context, tag, action string, s
 
 // logEvent records the Events of the Manager (§6.7.2): its
 // EstablishConnections and CloseConnections calls, the errors of its runs
-// (§8.10, §8.11) and the transitions of the set state machines (§6.9.2).
+// (§8.10, §8.11), the transitions of the set state machines (§6.9.2) and
+// the changes of state of the Connections it monitors (§6.8.2).
 func (c *ConnectionManager) logEvent(e fxcm.Event) {
 	l := c.records
 	if l == nil {
@@ -91,6 +92,9 @@ func (c *ConnectionManager) logEvent(e fxcm.Event) {
 	set := c.id
 	if s != nil {
 		set = s.id
+		for _, ch := range e.StateChanges {
+			l.Add(stateRecord(set, ch))
+		}
 	}
 	switch e.Kind {
 	case fxcm.EventCall:
@@ -101,6 +105,27 @@ func (c *ConnectionManager) logEvent(e fxcm.Event) {
 			c.logFailure(l, e, set, f)
 		}
 	default:
+	}
+}
+
+// stateRecord is the record of a change of state of a monitored Connection
+// (§6.8.2): "The SourceNode shall be the NodeId of the
+// ConnectionConfigurationSet that contains the Connection. The SourceName
+// shall be the BrowseName of the Connection with the status change. The
+// Message shall include the previous state and the new state of the
+// Connection." A change to Error has the Severity of an Error, the others
+// that of an Information (library interpretation). It has no EventType: no
+// EventType is defined for it.
+func stateRecord(set *ua.NodeID, ch fxcm.ConnectionStateChange) ua.LogRecord {
+	sev := SeverityInformation
+	if ch.To == uafx.ConnectionError {
+		sev = SeverityError
+	}
+	return ua.LogRecord{
+		Severity:   sev,
+		SourceNode: set,
+		SourceName: ch.Connection,
+		Message:    ua.NewLocalizedText(fmt.Sprintf("state of %s from %s to %s", ch.Connection, ch.From, ch.To)),
 	}
 }
 
@@ -182,9 +207,8 @@ func (c *ConnectionManager) logTransition(l *Log, e fxcm.Event, s *cmSet) {
 // set, SourceName the BrowseName of the Connection or "ConnectionManager",
 // a Message with the FxErrorEnum value, and the ErrorCode and ErrorCodeNode
 // as AdditionalData. The EventType is CloseConnectionErrorEventType for a
-// CloseConnectionError, EstablishConnectionErrorEventType otherwise; both
-// are abstract, so the records are made without an Event (§6.7.2). Library
-// interpretation: ErrorCodeNode is the Connection, which §8.11 requires for
+// CloseConnectionError, EstablishConnectionErrorEventType otherwise; the
+// records are made without an Event (§6.7.2). Library interpretation: ErrorCodeNode is the Connection, which §8.11 requires for
 // a close; the Manager does not report the node inside the Connection that
 // failed, so for an establish it is the Connection too (§8.10: "It may be
 // null if no specific Node is related").
