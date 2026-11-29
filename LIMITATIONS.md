@@ -218,9 +218,9 @@ behaviour you may notice, and the deviations of peers are in
   [docs/client-guide.md](docs/client-guide.md#session-keep-alive).
 - Issued tokens that expire (`AuthIssuedTokenSource`): the renewal, as the
   session keep-alive, runs only for a client that `Connect` connected. After a
-  server refused a token that an ECC policy protects, the session is renewed
-  only after a reconnect: the ephemeral key is spent and the refusal brings no
-  new one (OPC 10000-6 §6.8.2).
+  server refused a token that an ECC policy protects and returned no ephemeral
+  key with the refusal, the session is renewed only after a reconnect: its key
+  is spent (OPC 10000-6 §6.8.2; a go-opcua server returns one).
 - Model change events (`server`): only nodes with a NodeVersion Property are
   reported (Part 3 §9.32.2). `ImportNodeSetXML` reports
   nothing. A change of a Property with the SemanticChange bit by a

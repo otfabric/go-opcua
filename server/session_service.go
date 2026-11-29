@@ -173,7 +173,9 @@ func clientApplicationURI(req *ua.CreateSessionRequest) string {
 
 // ActivateSession implements the OPC UA ActivateSession service.
 // https://reference.opcfoundation.org/Core/Part4/v105/docs/5.7.3
-func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
+//
+// With an error it may return a ServiceFault, which is the response then.
+func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (resp ua.Response, err error) {
 	s.srv.cfg.logger.Debug("handling request", "type", fmt.Sprintf("%T", r))
 
 	req, err := safeReq[*ua.ActivateSessionRequest](r)
@@ -185,6 +187,16 @@ func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureCha
 	if sess == nil {
 		return nil, ua.StatusBadSessionIDInvalid
 	}
+
+	// Which ephemeral key the response brings does not depend on whether the
+	// session is activated (Part 6 §6.8.2): a client whose secret is refused
+	// gets the key for the next one.
+	keySpent := false
+	defer func() {
+		if err != nil && keySpent {
+			resp = s.refusedActivation(sc, sess, req, err)
+		}
+	}()
 
 	// The first ActivateSession has to use the channel of CreateSession; a
 	// later one on another channel moves the session to it if that channel
@@ -264,6 +276,7 @@ func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureCha
 		// On secured channels the password arrives encrypted with the server
 		// certificate (Part 4 §7.40.4). Decrypt it before validation.
 		password, st := s.decryptUserPassword(sc, sess, uname, prevNonce)
+		keySpent = sess.ecdhKeyUsed
 		if st != ua.StatusOK {
 			s.srv.cfg.logger.Warn("ActivateSession username token: cannot decrypt password",
 				"username", uname.UserName, "status", st)
@@ -293,6 +306,7 @@ func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureCha
 	// and the role mapper get the token the issuer created.
 	if issued, ok := identity.(*ua.IssuedIdentityToken); ok {
 		data, st := s.decryptIssuedToken(sc, sess, issued, prevNonce)
+		keySpent = sess.ecdhKeyUsed
 		if st != ua.StatusOK {
 			s.srv.cfg.logger.Warn("ActivateSession issued token: cannot decrypt token data", "status", st)
 			return nil, st
@@ -939,6 +953,15 @@ func (s *SessionService) issueEphemeralKey(sc *uasc.SecureChannel, sess *session
 	sess.ecdhKeyUsed = false
 	respHdr.AdditionalHeader = uasc.NewECDHKeyHeader(policyURI, &ua.EphemeralKeyType{PublicKey: public, Signature: signature})
 	return ua.StatusOK
+}
+
+// refusedActivation returns the ServiceFault of an ActivateSession that used
+// the ephemeral key of the session, with the next key.
+func (s *SessionService) refusedActivation(sc *uasc.SecureChannel, sess *session, req *ua.ActivateSessionRequest, err error) ua.Response {
+	hdr := responseHeader(req.RequestHeader.RequestHandle, faultStatus(err))
+	// Without a key the fault is that of the request.
+	_ = s.issueEphemeralKey(sc, sess, req.RequestHeader, hdr, false)
+	return &ua.ServiceFault{ResponseHeader: hdr}
 }
 
 // decryptEccSecret returns the secret of a user identity token that is

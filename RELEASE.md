@@ -762,6 +762,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server: a Reference without its ReferenceTypeId or its target among the references of a Node (`NewNode`) ended the Browse that asked for a ReferenceType with a panic; a Browse leaves it out. A Read of a key of a `MapNamespace` whose value is of a Go type that has no built-in type panicked; it is `Bad_InternalError` (OPC 10000-4 Table 179).
 - ua, server: an IndexRange selects the characters of a String, and the final index those of the Strings and ByteStrings of an array ("treated as two dimensional arrays where the final index specifies the substring range", OPC 10000-4 §7.27, Table 166), where both were `Bad_IndexRangeInvalid`; so was one of an array of ByteStrings. A Write replaces a part of a String; one of the parts of the elements of an array is `Bad_WriteNotSupported`.
 - server: ModifySubscription changes the publishing interval of a subscription that waits for a Publish request at once, not after the next one; and a subscription that is transferred while it waits takes no Publish request of its old session any more.
+- server, client: the response to an ActivateSession that is refused after it used the ephemeral key of the session brings the next key in its AdditionalHeader, as that of a successful one (the rules of OPC 10000-6 §6.8.2 do not depend on the result). The key was spent and no new one came, so that a password or token behind an ECC policy could not be replaced in the session until it was activated without a secret; the client takes the key, and a renewal of an issued token that was refused is tried again on the same connection. A key is good for one secret as before.
 
 ### Tests
 
@@ -1002,6 +1003,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server: `TestNewFolderNode_TypeDefinition`; `TestAddRefRecordsBothEnds`, `TestAddRefInverseTypeDefinition`, `TestModelChangeGoAPI` and `TestNode_TypeDefinitionCacheFollowsReferences` follow, in `conformance/addrspace` `TestView_BrowseDirection`, `TestView_BrowseReferenceTypeAndSubtypes`, `TestNode_ReferenceHelpers` and `TestNode_Summary`.
 - server: `EmitBaseEvent` and `EmitEvent` in `TestViewEvents_Notifier`.
 - server: `TestSubscriptionState_FirstMessage`, `…LateKeepAlive`, `…LateModify`, `…LateTransfer` and `…Lifetime` (the state table on a fake clock), `TestSubscriptionLifetime_Services`; `TestDiagnostics_SubscriptionStatesLive` follows the state table.
+- `TestSessionService_ECC_KeyOfRefusal` (`server`) and `TestECC_IssuedTokenRefused` (`conformance/security`): the ephemeral key of a refused ActivateSession, and the next secret with it.
 
 ---
 

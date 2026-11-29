@@ -192,11 +192,11 @@ func (s *Server) serve(ctx context.Context, sc *uasc.SecureChannel, reqID uint32
 		// The ResponseHeader carries "The requestHandle given by the Client
 		// to the request" (Part 4 §7.33), a ServiceFault too: the client
 		// matches the fault to its request by it.
-		status := ua.StatusBadUnexpectedError
-		if statusCode, ok := err.(ua.StatusCode); ok {
-			status = statusCode
+		fault, ok := resp.(*ua.ServiceFault)
+		if !ok {
+			fault = &ua.ServiceFault{ResponseHeader: responseHeader(requestHandle(req), faultStatus(err))}
 		}
-		resp = &ua.ServiceFault{ResponseHeader: responseHeader(requestHandle(req), status)}
+		resp = fault
 	}
 	if resp != nil {
 		addDiagnostics(req, resp)
@@ -204,6 +204,14 @@ func (s *Server) serve(ctx context.Context, sc *uasc.SecureChannel, reqID uint32
 	}
 
 	return resp
+}
+
+// faultStatus returns the ServiceResult for the error of a service.
+func faultStatus(err error) ua.StatusCode {
+	if status, ok := err.(ua.StatusCode); ok {
+		return status
+	}
+	return ua.StatusBadUnexpectedError
 }
 
 // auditPanicked audits a request whose handler panicked, which the client is

@@ -218,6 +218,58 @@ func TestSessionService_ECC_EphemeralKeyLifecycle(t *testing.T) {
 	require.ErrorIs(t, err, ua.StatusBadIdentityTokenInvalid, "no second secret for the same ephemeral key")
 }
 
+// TestSessionService_ECC_KeyOfRefusal: the response to a refused
+// ActivateSession brings the next ephemeral key when it used the previous one
+// (Part 6 §6.8.2).
+func TestSessionService_ECC_KeyOfRefusal(t *testing.T) {
+	f := newECCSessionFixture(t)
+	cs, err := f.create("")
+	require.NoError(t, err)
+	// refuse runs an ActivateSession that is refused and returns the key of
+	// the response, as the server sends it.
+	refuse := func(token any, ecdhPolicy string, status ua.StatusCode) []byte {
+		t.Helper()
+		sig, alg, err := f.client.NewSessionSignature(f.serverCert, cs.ServerNonce)
+		require.NoError(t, err)
+		hdr := &ua.RequestHeader{RequestHandle: 7, AuthenticationToken: cs.AuthenticationToken}
+		if ecdhPolicy != "" {
+			hdr.AdditionalHeader = uasc.NewECDHPolicyHeader(ecdhPolicy)
+		}
+		fault, ok := f.svc.srv.serve(context.Background(), f.sc, 2, &ua.ActivateSessionRequest{
+			RequestHeader:     hdr,
+			ClientSignature:   &ua.SignatureData{Signature: sig, Algorithm: alg},
+			UserIdentityToken: ua.NewExtensionObject(token),
+		}).(*ua.ServiceFault)
+		require.True(t, ok)
+		require.Equal(t, status, fault.ResponseHeader.ServiceResult)
+		require.Equal(t, uint32(7), fault.ResponseHeader.RequestHandle)
+		return f.ephemeralKey(fault.ResponseHeader)
+	}
+	f.svc.srv.initHandlers()
+	key1 := f.ephemeralKey(cs.ResponseHeader)
+	key2 := refuse(f.username("guess", key1, cs.ServerNonce), "", ua.StatusBadUserAccessDenied)
+	require.Len(t, key2, 64)
+	require.NotEqual(t, key1, key2)
+	key3 := refuse(f.username("wonderland", key1, cs.ServerNonce), f.policy, ua.StatusBadIdentityTokenInvalid)
+	require.Len(t, key3, 64, "no second secret for the same key, whose request brings another")
+
+	issued, err := f.client.EncryptUserSecret("", []byte("not the token"), key3, cs.ServerNonce)
+	require.NoError(t, err)
+	key4 := refuse(&ua.IssuedIdentityToken{TokenData: issued}, f.policy, ua.StatusBadIdentityTokenRejected)
+	require.Len(t, key4, 64)
+
+	// The key is not used: none is returned, and it stays.
+	require.Nil(t, refuse(&ua.X509IdentityToken{}, f.policy, ua.StatusBadIdentityTokenInvalid))
+	_, err = f.activate(cs.AuthenticationToken, cs.ServerNonce, f.username("wonderland", key4, cs.ServerNonce), ua.SecurityPolicyURIBasic256Sha256)
+	require.ErrorIs(t, err, ua.StatusBadSecurityPolicyRejected, "used, and the next one is for a policy that is not available")
+
+	// The next refusal brings one for the policy asked last.
+	key5 := refuse(f.username("wonderland", key4, cs.ServerNonce), "", ua.StatusBadIdentityTokenInvalid)
+	require.Len(t, key5, 64)
+	_, err = f.activate(cs.AuthenticationToken, cs.ServerNonce, f.username("wonderland", key5, cs.ServerNonce), "")
+	require.NoError(t, err)
+}
+
 func TestSessionService_ECC_SecretRejections(t *testing.T) {
 	t.Run("replay of an earlier activation", func(t *testing.T) {
 		f := newECCSessionFixture(t)

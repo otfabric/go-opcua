@@ -1758,6 +1758,16 @@ func serverEphemeralKey(sc *uasc.SecureChannel, policyURI string, hdr *ua.Respon
 	return key.PublicKey, nil
 }
 
+// keepEphemeralKey keeps the ephemeral key of an ActivateSession response, if
+// it has one, for the next activation.
+func (s *Session) keepEphemeralKey(sc *uasc.SecureChannel, policyURI string, hdr *ua.ResponseHeader) error {
+	key, err := serverEphemeralKey(sc, policyURI, hdr, s.serverCertificate)
+	if err == nil && key != nil {
+		s.serverEphemeralKey = key
+	}
+	return err
+}
+
 // takeServerEphemeralKey returns the server's ephemeral key and forgets it: a
 // key protects a single secret.
 func (s *Session) takeServerEphemeralKey() []byte {
@@ -1937,10 +1947,16 @@ func (c *Client) doActivateSession(ctx context.Context, s *Session, act activati
 	}
 	if ecdhPolicy != "" {
 		// The key of this activation is spent. Ask for the next one: the
-		// session is activated again when the client reconnects.
+		// session is activated again when the client reconnects or a new
+		// password or token replaces a refused one.
 		req.RequestHeader = &ua.RequestHeader{AdditionalHeader: uasc.NewECDHPolicyHeader(ecdhPolicy)}
 	}
 	return sc.SendRequest(ctx, req, s.resp.AuthenticationToken, func(v ua.Response) error {
+		if fault, ok := v.(*ua.ServiceFault); ok && ecdhPolicy != "" {
+			// The response to a refused secret may bring the next key
+			// (Part 6 §6.8.2); its fault is the error of the request.
+			_ = s.keepEphemeralKey(sc, ecdhPolicy, fault.ResponseHeader)
+		}
 		var res *ua.ActivateSessionResponse
 		if err := assign(v, &res); err != nil {
 			return err
@@ -1953,12 +1969,8 @@ func (c *Client) doActivateSession(ctx context.Context, s *Session, act activati
 		}
 
 		if ecdhPolicy != "" {
-			key, err := serverEphemeralKey(sc, ecdhPolicy, res.ResponseHeader, s.serverCertificate)
-			if err != nil {
+			if err := s.keepEphemeralKey(sc, ecdhPolicy, res.ResponseHeader); err != nil {
 				return fmt.Errorf("opcua: server ephemeral key: %w", err)
-			}
-			if key != nil {
-				s.serverEphemeralKey = key
 			}
 		}
 
