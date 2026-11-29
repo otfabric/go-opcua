@@ -164,7 +164,13 @@ func load(f family) ([]*objectType, error) {
 	return resolve(m, f)
 }
 
+// sets are the NodeSets parsed before, by path: the families share them.
+var sets = map[string]*nodeset.Set{}
+
 func parse(path string) (*nodeset.Set, error) {
+	if set := sets[path]; set != nil {
+		return set, nil
+	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -173,6 +179,7 @@ func parse(path string) (*nodeset.Set, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+	sets[path] = set
 	return set, nil
 }
 

@@ -30,11 +30,11 @@ jobs:
       timeout-minutes: 30
       # The default exclusions, without cmd/ (its generators have tests:
       # CI-005), plus chaos/..., which runs in the chaos job, and the
-      # root, server, uafx/fxcm and uafx/fxserver packages, which run in the
-      # server job.
+      # root, server, uafx/fxcm, uafx/fxserver and conformance/security
+      # packages, which run in the server job.
       # The shared workflow has one exclusion list for its test, race and
       # coverage jobs, so the server job runs all three for them.
-      test-exclude-regex: "(/go-opcua$|/example(s)?($|/)|/chaos($|/)|/server$|/uafx/fxcm$|/uafx/fxserver$)"
+      test-exclude-regex: "(/go-opcua$|/example(s)?($|/)|/chaos($|/)|/server$|/uafx/fxcm$|/uafx/fxserver$|/conformance/security$)"
       # COVER_PKGS of the Makefile, so that Codecov uses the same merged metric
       # as `make coverage` (conformance hits count toward core packages). A
       # package missing here is in no Codecov report, and codecov/patch passes
@@ -87,6 +87,9 @@ jobs:
   # The root package (the client) joined them with #106: in the shared Race
   # job it took 73 s of the 120 s before and went over with the client tests
   # of that change (42 s alone with GOMAXPROCS=4 on a laptop).
+  # conformance/security joined them with #112: most of its tests start a
+  # server, which imports the NodeSet of namespace 0, and it took 85 s (Go
+  # 1.27) and more than 120 s (Go 1.26) in the shared Race job, 59 s before.
   # Both runs take the packages one at a time, one step each. The
   # plain run took three of them side by side until 2026-11-28, and on seven runs of
   # #58, #61, #63, #65, #67 and #70 the hosted VM was shut down about 60 s into
@@ -151,12 +154,16 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: ${{ matrix.race && 12 || 6 }}
         run: /usr/bin/time go test -count=1 $GO_TEST_FLAGS ./uafx/fxserver
+      - name: Test conformance/security
+        if: ${{ !cancelled() }}
+        timeout-minutes: ${{ matrix.race && 12 || 6 }}
+        run: /usr/bin/time go test -count=1 $GO_TEST_FLAGS ./conformance/security
       - name: Kernel out-of-memory messages
         if: ${{ failure() }}
         run: sudo dmesg | grep -iE 'out of memory|oom-kill|killed process' || echo "none"
 
   # The shared coverage job no longer runs the tests of the root, server,
-  # uafx/fxcm and uafx/fxserver packages, so this job runs them with the same -coverpkg, merges the profile into the
+  # uafx/fxcm, uafx/fxserver and conformance/security packages, so this job runs them with the same -coverpkg, merges the profile into the
   # shared job's (go tool cover adds up blocks seen in both), gates the total
   # at the repository minimum and uploads the server profile to Codecov, which
   # merges uploads of one commit.
@@ -173,7 +180,7 @@ jobs:
         env:
           TOKEN: ${{ secrets.OTFABRIC_READ_TOKEN }}
         run: git config --global url."https://x-access-token:${TOKEN}@github.com/".insteadOf "https://github.com/"
-      - name: Root, server, uafx/fxcm and uafx/fxserver tests with coverage
+      - name: Root, server, uafx/fxcm, uafx/fxserver and conformance/security tests with coverage
         env:
           # COVER_PKGS of the Makefile, like coverpkg of the ci job
           # (TestCoverPkgsOfCI).
@@ -183,7 +190,7 @@ jobs:
         # after C3.3 (74 s on 10 cores); its tests' own deadlines are
         # unchanged. It usually takes 3 to 6 minutes.
         timeout-minutes: 20
-        run: go test -count=1 -p 1 -timeout=10m -covermode=atomic -coverpkg="$COVERPKG" -coverprofile=server.out . ./server ./uafx/fxcm ./uafx/fxserver
+        run: go test -count=1 -p 1 -timeout=10m -covermode=atomic -coverpkg="$COVERPKG" -coverprofile=server.out . ./server ./uafx/fxcm ./uafx/fxserver ./conformance/security
       - name: Download the shared coverage profile
         uses: actions/download-artifact@v7
         with:
