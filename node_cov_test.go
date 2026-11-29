@@ -565,7 +565,7 @@ func TestNodeCovTranslateBrowsePathsMalformed(t *testing.T) {
 }
 
 // A Bad StatusCode of a BrowseResult is the error of every browse helper
-// (Part 4 §5.8.2.2), not an empty reference list.
+// (Part 4 §5.9.2.4), not an empty reference list.
 func TestNodeCovBrowseBadResultStatus(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -612,7 +612,7 @@ func TestNodeCovBrowseBadResultStatus(t *testing.T) {
 }
 
 // A Bad StatusCode of a BrowseNext result (here Bad_ContinuationPointInvalid
-// with a Good service result, Part 4 §5.8.3.2) is the error too.
+// with a Good service result, Part 4 §5.9.3.4) is the error too.
 func TestNodeCovBrowseNextBadResultStatus(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

@@ -20,6 +20,7 @@ import (
 
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/internal/receipt"
+	"github.com/otfabric/go-opcua/internal/unreachable"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uapolicy"
 )
@@ -421,7 +422,7 @@ func (s *SecureChannel) exchange(ctx context.Context, reqID uint32, body []byte,
 		// the way it recovers a closed TCP connection. The cause is kept
 		// as text only: an error that is a connection refusal would make
 		// the monitor give up instead of retrying.
-		err = fmt.Errorf("%w: %s: %v", io.EOF, s.directName(), lost.err)
+		err = unreachable.Mark(fmt.Errorf("%w: %s: %v", io.EOF, s.directName(), lost.err), lost.err)
 		s.report(err)
 		return nil, err
 	}

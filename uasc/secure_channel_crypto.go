@@ -83,7 +83,7 @@ func (s *SecureChannel) EncryptUserPassword(policyURI, password string, cert, no
 	}
 
 	// The legacy secret format starts with the length of the password and
-	// nonce as a UInt32 (Part 4 §7.41.2.2); the decoders take it as an Int32.
+	// nonce as a UInt32 (Part 4 §7.40.2.2); the decoders take it as an Int32.
 	l := len(password) + len(nonce)
 	if l > math.MaxInt32 {
 		return nil, "", fmt.Errorf("%w: password and nonce of %d bytes", errors.ErrArrayTooLarge, l)
@@ -103,7 +103,7 @@ func (s *SecureChannel) EncryptUserPassword(policyURI, password string, cert, no
 
 // NewUserTokenSignature issues a new signature for the client to send in ActivateSessionRequest
 // The security policy for the SecureChannel is used if policyURI value is null or empty
-// https://reference.opcfoundation.org/Core/Part4/v104/docs/7.37
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/7.41
 func (s *SecureChannel) NewUserTokenSignature(policyURI string, cert, nonce []byte) ([]byte, string, error) {
 	if policyURI == "" {
 		policyURI = s.cfg.SecurityPolicyURI
@@ -214,7 +214,7 @@ func (s *SecureChannel) UserTokenPolicyIsECC(policyURI string) bool {
 
 // EncryptUserSecret protects the secret of a user identity token (a password
 // or the data of an issued token) for an ECC security policy. The result is
-// an EccEncryptedSecret (Part 4 §7.41.2.3): encrypted with a key agreed with
+// an EccEncryptedSecret (Part 4 §7.40.2.5): encrypted with a key agreed with
 // the ephemeral public key the server handed out and signed with the client's
 // application instance key.
 //

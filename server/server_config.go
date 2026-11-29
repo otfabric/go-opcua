@@ -515,9 +515,10 @@ func ECCSignLegacyKeyLength() Option {
 }
 
 // AllowUsernameOnNone permits the server to advertise UserName token policies
-// on None/None (unencrypted) endpoints.  The OPC UA specification permits this
-// for test deployments (Part 4 §5.6.3.2).  By default, non-anonymous tokens
-// are only advertised on encrypted endpoints.
+// on None/None (unencrypted) endpoints, where the password is sent in clear
+// text: "This configuration should not be used unless the network traffic is
+// encrypted in some other manner such as a VPN" (Part 4 §7.40.4).  By default,
+// non-anonymous tokens are only advertised on encrypted endpoints.
 func AllowUsernameOnNone() Option {
 	return func(s *serverConfig) error {
 		s.allowUsernameOnNone = true

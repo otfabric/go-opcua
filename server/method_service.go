@@ -25,13 +25,13 @@ type MethodHandler func(ctx context.Context, objectID, methodID *ua.NodeID, args
 
 // MethodService implements the Method Service Set.
 //
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.11
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.12
 type MethodService struct {
 	srv *Server
 }
 
 // Call implements the OPC UA Call service.
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.11.2
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.12.2
 func (s *MethodService) Call(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
 	s.srv.cfg.logger.Debug("handling request", "type", fmt.Sprintf("%T", r))
 
@@ -200,7 +200,7 @@ func ArgumentStatus(ctx context.Context, err error) ua.StatusCode {
 // MethodId of m is the InstanceDeclaration of that Method: a Method of the
 // ObjectType of the Object, or of one of its supertypes, with the
 // BrowseName of a Method of the Object that has a handler (Part 4
-// §5.11.2.2; UA-.NETStandard calls the FileType methods of a TrustList that
+// §5.12.2.2; UA-.NETStandard calls the FileType methods of a TrustList that
 // way). Otherwise, or when the pair has a handler itself, it returns m.
 func (s *Server) instanceMethod(m *ua.CallMethodRequest) *ua.CallMethodRequest {
 	if m == nil || m.ObjectID == nil || m.MethodID == nil {

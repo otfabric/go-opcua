@@ -1184,7 +1184,7 @@ func (s *SecureChannel) handleOpenSecureChannelRequest(reqID uint32, svc ua.Requ
 		return ua.StatusBadProtocolVersionUnsupported
 	}
 
-	// Part 4 §5.5.2 says the AuthenticationToken of an OpenSecureChannel
+	// Part 4 §5.6.2 says the AuthenticationToken of an OpenSecureChannel
 	// request is null, but it carries no meaning for this service and
 	// widely deployed stacks (open62541) send the session token along when
 	// renewing. It is ignored rather than rejected: rejecting it tears down
@@ -1355,7 +1355,7 @@ func (s *SecureChannel) handleOpenSecureChannelRequest(reqID uint32, svc ua.Requ
 // renewalDelay returns how long from now a client waits before it renews
 // the token of instance.
 //
-// https://reference.opcfoundation.org/v104/Core/docs/Part4/5.5.2/#5.5.2.1
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.6.2#5.6.2.1
 // Clients should request a new SecurityToken after 75 % of its lifetime has
 // elapsed. This should ensure that clients will receive the new SecurityToken
 // before the old one actually expire.

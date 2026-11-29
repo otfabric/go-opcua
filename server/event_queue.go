@@ -36,7 +36,7 @@ func (item *MonitoredItem) setEventQueue(size uint32, discardOldest bool) {
 }
 
 // queueEvent queues the event ef for item, applying the QueueSize and
-// DiscardOldest of the item (Part 4 §5.12.1.5). When the queue is full an
+// DiscardOldest of the item (Part 4 §5.13.1.5). When the queue is full an
 // EventQueueOverflowEventType event marks the place where events were lost:
 // with DiscardOldest the oldest event is discarded and the overflow event
 // heads the queue; otherwise the new event is discarded and the overflow
@@ -153,7 +153,7 @@ func (s *Subscription) dropEventQueue(item *MonitoredItem) {
 
 // takeEvents removes and returns the queued events of the subscription in
 // the order they were queued, at most limit of them unless unlimited. more
-// reports whether events are left (Part 4 §5.13.1.1 MoreNotifications).
+// reports whether events are left (Part 4 §5.14.1.3 MoreNotifications).
 func (s *Subscription) takeEvents(limit int, unlimited bool) (out []*ua.EventFieldList, more bool) {
 	s.evMu.Lock()
 	defer s.evMu.Unlock()

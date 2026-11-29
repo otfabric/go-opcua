@@ -12,8 +12,8 @@ import (
 // endpointsForURL returns the endpoints whose URL is requestURL, compared as
 // endpointURLKey writes them, or all endpoints when none is (an empty URL
 // included). GetEndpoints filters its answer by the endpointUrl of the
-// request with it (Part 4 §5.4.4), and CreateSession its serverEndpoints by
-// the endpointUrl the client used (§5.6.2). The client verifies the second
+// request with it (Part 4 §5.5.4), and CreateSession its serverEndpoints by
+// the endpointUrl the client used (§5.7.2). The client verifies the second
 // list with the first, so both services answer the same URL with the same
 // endpoints. The fallback serves a client that reached the server under a
 // name the server does not advertise (a container gateway such as

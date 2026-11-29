@@ -25,7 +25,7 @@ Small fixes that customers run into today.
 | Item | Evidence | Reference |
 |---|---|---|
 | UserRolePermissions returns the full RolePermissions, not those of the session's roles | `server/node.go:227` | Part 3, UserRolePermissions Attribute |
-| Cancel drops the cancelled Publish requests without a response; requests put back are lost when the queue is full | `server/session_service.go:600-622` | Part 4 §5.6.5 |
+| Cancel drops the cancelled Publish requests without a response; requests put back are lost when the queue is full | `server/session_service.go:600-622` | Part 4 §5.7.5 |
 | A re-created subscription comes back with PublishingEnabled true and without its triggering links | `subscription.go:655`, LIMITATIONS.md | Part 4, CreateSubscription, SetTriggering |
 | `ImportNodeSetXML` does not remap the namespace indexes of the document and does not reuse a namespace URI the server has | `server/nodeset2_import.go:81-94`; the remapper `internal/nodeset/remap.go` is used by UAFX only | Part 6 Annex F |
 | DeleteRawModified deletes the sample at EndTime, which ReadRaw never returns | `server/historian_ext.go:117-154`, `server/historian.go:175` | Part 11, ReadRawModifiedDetails and DeleteRawModifiedDetails |

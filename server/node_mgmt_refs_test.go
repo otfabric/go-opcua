@@ -12,7 +12,7 @@ import (
 )
 
 // DeleteReferences removes the source end, and the target end only with
-// deleteBidirectional (Part 4 §5.7.5).
+// deleteBidirectional (Part 4 §5.8.5).
 func TestNodeManagementService_DeleteReferencesEnds(t *testing.T) {
 	srv := newTestServer()
 	ns, obj := addTestNamespace(srv)
@@ -45,7 +45,7 @@ func TestNodeManagementService_DeleteReferencesEnds(t *testing.T) {
 
 // DeleteNodes removes the references of which the node is the target from
 // their sources with deleteTargetReferences, and leaves them otherwise
-// (Part 4 §5.7.4). Those of which it is the source go either way.
+// (Part 4 §5.8.4). Those of which it is the source go either way.
 func TestNodeManagementService_DeleteNodesTargetReferences(t *testing.T) {
 	for _, deleteTarget := range []bool{false, true} {
 		srv := newTestServer()

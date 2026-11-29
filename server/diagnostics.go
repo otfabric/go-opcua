@@ -736,7 +736,7 @@ func (d *serverDiagnostics) publishResponse(resp ua.Response) {
 		return
 	}
 	if len(msg.NotificationData) == 0 {
-		// a keep-alive carries the next sequence number (Part 4 §5.13.1.1)
+		// a keep-alive carries the next sequence number (Part 4 §5.14.1.1)
 		c.nextSeq.Store(msg.SequenceNumber)
 		return
 	}

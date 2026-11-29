@@ -198,7 +198,7 @@ func TestMessageSize(t *testing.T) {
 }
 
 // TestTimeoutHint: the TimeoutHint is a UInt32 of milliseconds (Part 4
-// §7.33); timeouts outside it are clamped, not wrapped.
+// §7.32); timeouts outside it are clamped, not wrapped.
 func TestTimeoutHint(t *testing.T) {
 	t.Parallel()
 	require.EqualValues(t, 1500, timeoutHint(1500*time.Millisecond))

@@ -10,7 +10,7 @@ import (
 	"github.com/otfabric/go-opcua/ua"
 )
 
-// Regression tests for the session state machine (Part 4 §5.6).
+// Regression tests for the session state machine (Part 4 §5.7).
 
 // Before the fix every service was served regardless of the session: without
 // a session, with a session that was created but never activated, and with
@@ -156,7 +156,7 @@ func TestNextSubscriptionIDSkipsIDsInUse(t *testing.T) {
 }
 
 // A subscription whose lifetime expires must tell the client with a
-// StatusChangeNotification (Part 4 §5.13.1.1). There is normally no Publish
+// StatusChangeNotification (Part 4 §5.14.1.1). There is normally no Publish
 // request to answer at that moment, so the notification waits on the session
 // and is the first thing the next Publish request gets.
 func TestExpiredSubscriptionIsAnnouncedOnNextPublish(t *testing.T) {

@@ -559,7 +559,7 @@ func testCertMgmtPushExt(t *testing.T, pc pushExtClient) {
 }
 
 // ---------------------------------------------------------------------------
-// Query (Part 4 §5.9): node-opcua `client query` → go server
+// Query (Part 4 §5.10): node-opcua `client query` → go server
 // ---------------------------------------------------------------------------
 
 const queryObjects = 5

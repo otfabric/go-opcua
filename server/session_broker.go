@@ -195,7 +195,7 @@ func (s *session) idle(now time.Time) time.Duration {
 	return now.Sub(monoEpoch) - time.Duration(s.lastActivity.Load())
 }
 
-// setTimeout sets the revised session timeout (Part 4 §5.6.2).
+// setTimeout sets the revised session timeout (Part 4 §5.7.2).
 func (s *session) setTimeout(d time.Duration) {
 	s.cfg.sessionTimeout = d
 	s.timeout.Store(int64(d))
@@ -260,10 +260,10 @@ func newSessionBroker(l *slog.Logger) *sessionBroker {
 }
 
 // newAuthenticationToken returns the secret a client presents with every
-// request of a session (Part 4 §7.36: "the Server shall generate a token that
-// is difficult to guess"). It is an opaque NodeId with 256 random bits from
-// the system's cryptographic generator; knowing tokens of other sessions
-// gives no information about it.
+// request of a session (Part 4 §7.35: "a random ByteString value that is at
+// least 32 bytes long", "kept secret"). It is an opaque NodeId with 256 random
+// bits from the system's cryptographic generator; knowing tokens of other
+// sessions gives no information about it.
 func newAuthenticationToken() *ua.NodeID {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
@@ -472,7 +472,7 @@ func (sb *sessionBroker) Session(authToken *ua.NodeID) *session {
 	}
 	// Every service request looks its session up, so this is where the
 	// session timeout is restarted. A session that has timed out stays
-	// closed although the reaper has not removed it yet (Part 4 §5.6.2).
+	// closed although the reaper has not removed it yet (Part 4 §5.7.2).
 	if !s.touchIfAlive(time.Now()) {
 		return nil
 	}
@@ -482,7 +482,7 @@ func (sb *sessionBroker) Session(authToken *ua.NodeID) *session {
 
 // touchToken restarts the timeout of the session with the given
 // authentication token, if there is one. The channels call it when a request
-// arrives: Part 4 §5.6.2 counts the time since the server received a request,
+// arrives: Part 4 §5.7.2 counts the time since the server received a request,
 // and a request may wait behind slow ones (those of its session, or of every
 // session with WithParallelSessions(false)), so it must already keep its
 // session alive.
@@ -506,7 +506,7 @@ func (sb *sessionBroker) touchTokenOn(authToken *ua.NodeID, channelID uint32) {
 
 // reapExpired removes and returns the sessions whose timeout has elapsed.
 //
-// Part 4 §5.6.2: a session that receives no request within its revised
+// Part 4 §5.7.2: a session that receives no request within its revised
 // timeout is closed by the server. Without this a client that disappears
 // without CloseSession (crash, network loss) leaks its session forever.
 func (sb *sessionBroker) reapExpired(now time.Time) []*session {

@@ -12,13 +12,13 @@ import (
 
 // DiscoveryService implements the Discovery Service Set
 //
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.4
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.5
 type DiscoveryService struct {
 	srv *Server
 }
 
 // FindServers implements the OPC UA FindServers service.
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.4.2
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.5.2
 func (s *DiscoveryService) FindServers(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
 	s.srv.cfg.logger.Debug("handling request", "type", fmt.Sprintf("%T", r))
 
@@ -38,7 +38,7 @@ func (s *DiscoveryService) FindServers(ctx context.Context, sc *uasc.SecureChann
 }
 
 // FindServersOnNetwork implements the OPC UA FindServersOnNetwork service.
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.4.3
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.5.3
 func (s *DiscoveryService) FindServersOnNetwork(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
 	s.srv.cfg.logger.Debug("handling request", "type", fmt.Sprintf("%T", r))
 
@@ -59,7 +59,7 @@ func (s *DiscoveryService) FindServersOnNetwork(ctx context.Context, sc *uasc.Se
 }
 
 // GetEndpoints implements the OPC UA GetEndpoints service.
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.4.4
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.5.4
 func (s *DiscoveryService) GetEndpoints(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
 	s.srv.cfg.logger.Info("handling GetEndpoints request")
 
@@ -80,7 +80,7 @@ func (s *DiscoveryService) GetEndpoints(ctx context.Context, sc *uasc.SecureChan
 }
 
 // RegisterServer implements the OPC UA RegisterServer service.
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.4.5
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.5.5
 func (s *DiscoveryService) RegisterServer(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
 	s.srv.cfg.logger.Debug("handling request", "type", fmt.Sprintf("%T", r))
 
@@ -100,7 +100,7 @@ func (s *DiscoveryService) RegisterServer(ctx context.Context, sc *uasc.SecureCh
 }
 
 // RegisterServer2 implements the OPC UA RegisterServer2 service.
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.4.6
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.5.6
 func (s *DiscoveryService) RegisterServer2(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
 	s.srv.cfg.logger.Debug("handling request", "type", fmt.Sprintf("%T", r))
 

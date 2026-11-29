@@ -11,7 +11,7 @@ import (
 )
 
 // TestMonitoredItem_Triggering verifies the triggering links of Part 4
-// §5.12.1.6: an item in Sampling mode that another item triggers is reported
+// §5.13.1.6: an item in Sampling mode that another item triggers is reported
 // when, and only when, its triggering item reports; a Reporting item reports by
 // itself; deleting the triggering item or the link ends it.
 func TestMonitoredItem_Triggering(t *testing.T) {

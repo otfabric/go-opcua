@@ -15,7 +15,7 @@ import (
 
 // HistoryReleaseContinuationPoints releases the continuation points of
 // HistoryRead calls the client does not continue: it sends a HistoryRead
-// with releaseContinuationPoints set (Part 4 §5.10.3), which frees the
+// with releaseContinuationPoints set (Part 4 §5.11.3), which frees the
 // points on the server and returns no history.
 //
 // details are the HistoryReadDetails of the reads the points came from, a

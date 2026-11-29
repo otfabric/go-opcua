@@ -898,7 +898,7 @@ type DiagnosticInfo struct {
 
 DiagnosticInfo represents the DiagnosticInfo.
 
-Specification: Part 4, 7.8.
+Specification: Part 4, 7.12.
 
 #### func (DiagnosticInfo) Decode
 

@@ -654,7 +654,7 @@
     },
     {
       "id": "history.read.events.continuation",
-      "title": "HistoryRead events: continuation points of ReadEventDetails, their release and reuse (Part 4 §5.10.3, Part 11 §6.5.2)",
+      "title": "HistoryRead events: continuation points of ReadEventDetails, their release and reuse (Part 4 §5.11.3, Part 11 §6.5.2)",
       "profile": "history",
       "applicableDirections": [
         "go-client-to-open62541-server",

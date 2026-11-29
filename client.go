@@ -757,7 +757,7 @@ func (c *Client) monitor(ctx context.Context) {
 							// the subscriptions or not.
 							c.cfg.logger.Debug("monitor: transfer subscriptions interrupted, starting over", "error", err)
 							rec.transfer = true
-							c.transferInterrupted(&rec, subIDs)
+							c.transferInterrupted(&rec, subIDs, err)
 							action = c.retryReconnect(ctx)
 							continue
 						}

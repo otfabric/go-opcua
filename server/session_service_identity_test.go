@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A rejected ActivateSession leaves the session as it was (Part 4 §5.6.3):
+// A rejected ActivateSession leaves the session as it was (Part 4 §5.7.3):
 // a session of alice that tries bob's name with a wrong password is still
 // alice's, and is not taken for one of bob's, e.g. by TransferSubscriptions.
 func TestSessionService_ActivateSession_RejectedKeepsIdentity(t *testing.T) {
@@ -67,7 +67,7 @@ func TestSessionService_ActivateSession_RejectedKeepsIdentity(t *testing.T) {
 }
 
 // ActivateSession accepts only the user token types an endpoint of the
-// channel offers (Part 4 §5.6.3): a server that offers user names does not
+// channel offers (Part 4 §5.7.3): a server that offers user names does not
 // let in an anonymous client, nor one that sends no token, which counts as
 // anonymous.
 func TestSessionService_ActivateSession_TokenTypeOffered(t *testing.T) {

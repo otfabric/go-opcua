@@ -73,8 +73,8 @@ func (s *Server) validateEventFilter(ef *ua.EventFilter) (*EventMonitoredItem, *
 		selectResults[i] = ua.StatusOK
 	}
 
-	// Validate WhereClause. Part 4 §7.7.1: a filter the server cannot
-	// process is rejected.
+	// Validate WhereClause: one with more elements than this server processes
+	// is rejected (see maxFilterElements).
 	if ef.WhereClause != nil && len(ef.WhereClause.Elements) > maxFilterElements {
 		return nil, nil, ua.StatusBadEventFilterInvalid
 	}
@@ -550,7 +550,7 @@ func (s *Server) emitEvent(nodeID *ua.NodeID, event *BaseEvent, wait bool) {
 // selected fields in the event queue of the item. bypassWhere skips the
 // OfType and WhereClause checks (RefreshStart/RefreshEnd events, Part 9
 // §5.5.7). The queue is bounded by the QueueSize of the item (Part 4
-// §5.12.1.5), so queueing never blocks. refresh marks the events of a
+// §5.13.1.5), so queueing never blocks. refresh marks the events of a
 // ConditionRefresh: the client asked for all of them at once, so they may
 // exceed QueueSize up to maxEventQueueSize.
 func (s *Server) deliverToItem(item *MonitoredItem, event *BaseEvent, bypassWhere, refresh bool) {

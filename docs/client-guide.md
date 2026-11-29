@@ -1658,7 +1658,7 @@ for {
 }
 ```
 
-A loop that stops before the last page frees the point on the server (Part 4 §5.10.3):
+A loop that stops before the last page frees the point on the server (Part 4 §5.11.3):
 
 ```go
 st, err := c.HistoryReleaseContinuationPoints(ctx, d, &ua.HistoryReadValueID{NodeID: notifier, ContinuationPoint: cp})

@@ -9,7 +9,7 @@ import (
 	"github.com/otfabric/go-opcua/ua"
 )
 
-// Server-side SecurityToken renewal (Part 4 §5.5.2, Part 6 §6.7.4).
+// Server-side SecurityToken renewal (Part 4 §5.6.2, Part 6 §6.7.4).
 //
 // A renewal issues a new SecurityToken with its own TokenId and its own
 // symmetric keys while the SecureChannelId stays the same. The outgoing token
@@ -90,7 +90,7 @@ func (s *SecureChannel) reviseLifetime(requested uint32) uint32 {
 }
 
 // tokenGrace returns how long after it was issued a SecurityToken is still
-// accepted: its lifetime plus the 25% Part 4 §5.5.2.1 allows for messages
+// accepted: its lifetime plus the 25% Part 4 §5.6.2.1 allows for messages
 // that were secured with it shortly before it was replaced.
 func tokenGrace(lifetime time.Duration) time.Duration {
 	return lifetime + lifetime/4

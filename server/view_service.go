@@ -19,7 +19,7 @@ var (
 
 // ViewService implements the View Service Set.
 //
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.9
 type ViewService struct {
 	srv *Server
 	// cps holds the Browse continuation points: the references of a node
@@ -28,7 +28,7 @@ type ViewService struct {
 }
 
 // Browse implements the OPC UA Browse service.
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8.2
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.9.2
 func (s *ViewService) Browse(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
 
 	req, err := safeReq[*ua.BrowseRequest](r)
@@ -66,7 +66,7 @@ func (s *ViewService) Browse(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 		ns, err := s.srv.Namespace(int(br.NodeID.Namespace()))
 		if err != nil {
 			// A node of a namespace the server does not have is unknown
-			// (Part 4 §5.8.2.2: Bad_NodeIdUnknown).
+			// (Part 4 §5.9.2.4: Bad_NodeIdUnknown).
 			resp.Results[i] = &ua.BrowseResult{StatusCode: ua.StatusBadNodeIDUnknown}
 			continue
 		}
@@ -85,7 +85,7 @@ func (s *ViewService) Browse(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 		if maxRefs > 0 && uint32(len(result.References)) > maxRefs {
 			cp, ok := s.storeContinuation(sess, result.References[maxRefs:])
 			if !ok {
-				// Part 4 §5.8.2: all continuation points of the session
+				// Part 4 §5.9.2: all continuation points of the session
 				// are in use.
 				resp.Results[i] = &ua.BrowseResult{StatusCode: ua.StatusBadNoContinuationPoints}
 				continue
@@ -279,7 +279,7 @@ func getSubRefsVisited(srv *Server, nid *ua.NodeID, visited map[string]bool) []*
 }
 
 // TranslateBrowsePathsToNodeIDs implements the OPC UA TranslateBrowsePathsToNodeIDs service.
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8.4
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.9.4
 func (s *ViewService) TranslateBrowsePathsToNodeIDs(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
 	s.srv.cfg.logger.Debug("handling request", "type", fmt.Sprintf("%T", r))
 
@@ -329,7 +329,7 @@ func (s *ViewService) translatePath(bp *ua.BrowsePath) *ua.BrowsePathResult {
 }
 
 // RegisterNodes implements the OPC UA RegisterNodes service.
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8.5
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.9.5
 func (s *ViewService) RegisterNodes(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
 	s.srv.cfg.logger.Debug("handling request", "type", fmt.Sprintf("%T", r))
 
@@ -364,7 +364,7 @@ func (s *ViewService) RegisterNodes(ctx context.Context, sc *uasc.SecureChannel,
 }
 
 // UnregisterNodes implements the OPC UA UnregisterNodes service.
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8.6
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.9.6
 func (s *ViewService) UnregisterNodes(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
 	s.srv.cfg.logger.Debug("handling request", "type", fmt.Sprintf("%T", r))
 

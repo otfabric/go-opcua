@@ -332,7 +332,7 @@ func assertPeerReadsGoEvents(t *testing.T, p peerEventClient) {
 // assertPeerContinuesGoEvents: --scenario continue pages 2, 2, 1 on one
 // session; the last continuation point was consumed by the third request,
 // so releasing and reusing it are Bad_ContinuationPointInvalid
-// (Part 4 §5.10.3).
+// (Part 4 §5.11.3).
 func assertPeerContinuesGoEvents(t *testing.T, p peerEventClient) {
 	t.Helper()
 	requireAdapterOp(t, p.env, p.image, "history-read-events")
@@ -562,7 +562,7 @@ func assertGoReadsPeerEvents(t *testing.T, endpoint string, emptyStatus ua.Statu
 // assertGoContinuesPeerEvents: ReadEventHistoryAll pages of 2; a
 // continuation point released with HistoryReleaseContinuationPoints, then
 // reused. statefulCPs: the server forgets a released point (Part 4
-// §5.10.3); asyncua 2.1.0's points are stateless (§17.4), release and reuse
+// §5.11.3); asyncua 2.1.0's points are stateless (§17.4), release and reuse
 // are Good.
 func assertGoContinuesPeerEvents(t *testing.T, endpoint string, statefulCPs bool) {
 	t.Helper()

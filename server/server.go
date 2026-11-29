@@ -965,7 +965,7 @@ const sessionReapInterval = 250 * time.Millisecond
 // reapSessions closes sessions whose timeout has elapsed until ctx is done.
 //
 // The subscriptions of a timed-out session are not deleted with it: Part 4
-// §5.13.1.1 keeps them alive until their own lifetime expires so that the
+// §5.14.1.1 keeps them alive until their own lifetime expires so that the
 // client can still transfer them to a new session.
 func (s *Server) reapSessions(ctx context.Context) {
 	t := time.NewTicker(sessionReapInterval)

@@ -11,7 +11,7 @@ import (
 
 // WriteValue writes value to the Value of the Variable nodeID for the
 // session of the Method call in ctx, with the checks the Write service
-// makes for that session (Part 4 §5.10.4): the AccessController
+// makes for that session (Part 4 §5.11.4): the AccessController
 // (CheckWrite), the AccessRestrictions of the node, and the CurrentWrite
 // bit of AccessLevel and UserAccessLevel (Part 3 §5.6.2). A ValueWriter of
 // the node takes the value as with Write. It lets a Method of a companion
@@ -46,7 +46,7 @@ func (s *Server) WriteValue(ctx context.Context, nodeID *ua.NodeID, value *ua.Va
 
 // ReadValue reads the Value of the Variable nodeID for the session of the
 // Method call in ctx, with the checks the Read service makes for that
-// session (Part 4 §5.10.2): the AccessController (CheckRead) and the access
+// session (Part 4 §5.11.2): the AccessController (CheckRead) and the access
 // rules of the diagnostics and certificate nodes, the AccessRestrictions of
 // the node, and the CurrentRead bit of AccessLevel and UserAccessLevel (Part
 // 3 §5.6.2). It lets a Method of a companion specification compare what its

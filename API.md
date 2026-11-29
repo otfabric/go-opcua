@@ -329,7 +329,7 @@ iteration then ends with `ctx.Err()`). For all four, `Good_NoData` is an empty
 result and a Bad status of the node is the error (a `ua.StatusCode`).
 
 `HistoryReleaseContinuationPoints` sends a HistoryRead with
-`releaseContinuationPoints` set (Part 4 §5.10.3) for continuation points from
+`releaseContinuationPoints` set (Part 4 §5.11.3) for continuation points from
 the low-level `HistoryRead*` calls; `details` is a pointer to the
 HistoryReadDetails the points came from (`*ua.ReadRawModifiedDetails`,
 `*ua.ReadEventDetails`, ...). It returns the status of each node:
@@ -530,7 +530,7 @@ func (n *Node) References(ctx context.Context, refs uint32, dir ua.BrowseDirecti
 func (n *Node) BrowseAll(ctx context.Context, refs uint32, dir ua.BrowseDirection, mask ua.NodeClass, includeSubtypes bool) iter.Seq2[*ua.ReferenceDescription, error]
 ```
 
-These helpers (and `Client.BrowseAll`, `Node.TypeDefinition`, `Node.Walk*`, `Node.BrowseWithDepth`, `Client.MethodArguments`) return a Bad StatusCode of a Browse or BrowseNext result as the error, a `ua.StatusCode` (Part 4 §5.8.2.2): an unknown node is `Bad_NodeIdUnknown`, not an empty list. Good and Uncertain results return their references. The recursive helpers do not descend into targets on other servers (ServerIndex != 0).
+These helpers (and `Client.BrowseAll`, `Node.TypeDefinition`, `Node.Walk*`, `Node.BrowseWithDepth`, `Client.MethodArguments`) return a Bad StatusCode of a Browse or BrowseNext result as the error, a `ua.StatusCode` (Part 4 §5.9.2.4): an unknown node is `Bad_NodeIdUnknown`, not an empty list. Good and Uncertain results return their references. The recursive helpers do not descend into targets on other servers (ServerIndex != 0).
 
 #### Browse path translation
 
@@ -2191,7 +2191,7 @@ func (n *Node) Access(flag ua.AccessLevelType) bool
 `AddRef(o, rt, forward)` records the reference on both nodes: `n` gets the
 reference to `o` and `o` the opposite direction to `n`, so Browse with
 BrowseDirection Inverse or Both finds it from either end (Part 3 §7.1, Part 4
-§5.8.2). Adding a reference again, also from the other end, does not
+§5.9.2). Adding a reference again, also from the other end, does not
 duplicate it. `RemoveRef` removes one end only; `NodeNameSpace.DeleteNode`
 also removes the inverse ends of the deleted node's forward references.
 
@@ -3058,7 +3058,7 @@ type SessionInfo struct {
 type SessionCloseReason int // String()
 const (
     SessionClosedByClient SessionCloseReason // CloseSession
-    SessionTimedOut                          // session timeout (Part 4 §5.6.2)
+    SessionTimedOut                          // session timeout (Part 4 §5.7.2)
     SessionClosedByServer                    // server shutdown
 )
 

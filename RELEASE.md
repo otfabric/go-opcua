@@ -199,6 +199,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - client: the errors for the key usage and the URI of a server certificate wrap `Bad_CertificateUseNotAllowed` and `Bad_CertificateUriInvalid` (OPC 10000-4 §6.1.3).
 - server: the trust list of push management is validated by `internal/trustlist`, which the client shares; its results are the same.
 - server: the alarm Methods unpack and pack their arguments with the contracts of `uamethod`, and their audit events are those of the AlwaysGeneratesEvent references of the Methods, in place of argument positions and a table written by hand. The client alarm calls pack their arguments with the contracts; what they send and the errors they return are unchanged.
+- docs and comments: the clauses of OPC 10000-4 are cited by their 1.05 numbers (Discovery 5.5 to Subscription 5.14, common types 7.1 to 7.44, Query in Annex B.2), where part of them had the numbers of 1.04.
 
 ### Behaviour changes
 
@@ -387,6 +388,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 
 ### Tests
 
+- client: `TestRecovery_HTTPSUnreachableKeepsSession`: on opc.https an unreachable server does not cost the session its attempts to be activated again (OPC 10000-4 §6.7); `internal/unreachable`.
 - server: `TestDeleteSubscriptions_EndsPublishRequests`, `TestDeleteSubscription_EndsPublishRequests`, `TestDeleteSessionSubscriptions_LeavesPublishRequests`, `TestPublish_LastSubscriptionLeaves`.
 - The distribution and the fixed layout of UADP NetworkMessages: `TestAscendingFillsUp`, `TestSeparateNetworkMessages`, `TestSeparateHeaders`, `TestUnencodableDataSetMessage`, `TestFixedLayoutWriters` (the fixed layout with UInt16 and UInt64 PublisherIds, unsecured, signed and encrypted, publisher to subscriber, with writers disabled), `TestStaticAndDynamic`, `TestStaticLayoutErrors`, `TestStaticEvents`, `TestStaticQueues`, `TestReaderNetworkMessageNumber`, `TestReaderDataSetOffset`, `TestReaderGroupVersion` and `TestReaderMinorVersion` (`pubsub`); `TestLayoutWithoutPayloadHeader`, `TestLayoutSecured`, `TestConfiguredSize`, `TestLayoutErrors` and `TestMessageSizeAndOverhead` (`pubsub/uadp`); `FuzzDecode` decodes with positions too. The case "two messages without payload header" of `TestEncodeErrors` was an error the specification does not have; it is encoded in `TestLayoutWithoutPayloadHeader`.
 - server: `TestSample_KeepsParametersOfItsBegin`: ModifyMonitoredItems while a sample is being read gives the new client handle, filter and timestamps to the samples begun after it only.

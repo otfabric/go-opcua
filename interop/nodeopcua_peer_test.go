@@ -166,7 +166,7 @@ func TestNodeOpcuaServer_DiscoveryServerUnsupported(t *testing.T) {
 // node-opcua's RegisterServerManager registers only over an LDS endpoint that
 // has a server certificate (it picks the most secure endpoint and drops one
 // without a certificate) — RegisterServer(2) is meant for authenticated
-// channels (Part 4 §5.4.5). The shared assertPeerServerRegistersWithGoLDS
+// channels (Part 4 §5.5.5). The shared assertPeerServerRegistersWithGoLDS
 // uses a None-only LDS (LDSAllowInsecureRegistration), against which
 // node-opcua never registers; this variant runs the LDS with the go-server
 // certificate and Basic256Sha256/SignAndEncrypt, trusting the test CA, and the

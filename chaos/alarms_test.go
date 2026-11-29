@@ -300,7 +300,7 @@ func TestChaosAlarms(t *testing.T) {
 	}
 	_ = sub.Cancel(ctx)
 	// The sessions of the dropped connections stay until their timeout
-	// (Part 4 §5.6.2), so the server is not drained here.
+	// (Part 4 §5.7.2), so the server is not drained here.
 }
 
 // alarmRound is one session of a worker: subscribe to the condition events,
