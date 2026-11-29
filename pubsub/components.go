@@ -189,7 +189,7 @@ type dataSetWriter struct {
 
 	// Publishing state, guarded by PubSub.mu.
 	running     bool
-	seq         uint32
+	seq         uint32 // SequenceNumber of the next DataSetMessage
 	sinceKey    uint32
 	needKey     bool
 	last        []*ua.DataValue

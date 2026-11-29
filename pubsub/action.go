@@ -1041,6 +1041,13 @@ func senderAddress(c *connection, src net.Addr) string {
 // request from src: an opc.udp address of the source host or a multicast
 // group. Without a known source (transports that do not report it) any
 // address of the scheme of the request is allowed.
+//
+// "The hostname of the ResponseAddress can be an IP address or a registered
+// name" (§7.3.2.3). Names are refused, which is stricter: to compare one with the
+// source it would have to be resolved, so that anyone who can send a request,
+// before any handler has accepted it, has this host look up names of its choice,
+// and what the name resolves to when the response is sent can be another host
+// than the one compared.
 func replyAllowed(addr string, src net.Addr) bool {
 	scheme, err := transport.Scheme(addr)
 	if err != nil {
@@ -1347,10 +1354,11 @@ func (p *PubSub) encodeAction(s *actionSend, maxSize int) ([][]byte, error) {
 		return nil, fmt.Errorf("%w: %v of %d > %d bytes", errTooLarge, s.nm.Action.Type, len(b), maxSize)
 	}
 	// The MessageSequenceNumber of the chunks (§7.2.4.4.4): action
-	// messages carry no DataSetMessage SequenceNumber of their own.
+	// messages carry no DataSetMessage SequenceNumber of their own. It starts
+	// at 0 (§7.2.3).
 	nm := *s.nm
 	dsm := *nm.Messages[0]
-	dsm.SequenceNumber = uint32(uint16(p.actSeq.Add(1)))
+	dsm.SequenceNumber = uint32(uint16(p.actSeq.Add(1) - 1))
 	nm.Messages = []*message.DataSetMessage{&dsm}
 	return cd.EncodeChunks(&nm, opts, maxSize)
 }

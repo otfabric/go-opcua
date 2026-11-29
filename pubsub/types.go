@@ -276,7 +276,8 @@ type ReceivedDataSet struct {
 	PublisherID     message.PublisherID
 	WriterGroupID   uint16
 	DataSetWriterID uint16
-	// SequenceNumber of the DataSetMessage (0 if the message had none).
+	// SequenceNumber of the DataSetMessage, which starts at 0 (0 also if the
+	// message had none).
 	SequenceNumber uint32
 	// Timestamp of the DataSetMessage, or of the NetworkMessage if the
 	// DataSetMessage had none, or the reception time.

@@ -175,7 +175,7 @@ func TestPubSubDiagnosticsComponents(t *testing.T) {
 	require.NoError(t, rt.SetDiagnosticsLevel(wid, ua.DiagnosticsLevelInfo))
 	require.NoError(t, rt.SetDiagnosticsLevel(wgid, ua.DiagnosticsLevelInfo))
 	require.Equal(t, int32(ua.DiagnosticsLevelInfo), readValue(t, c, child(t, c, w, "Diagnostics", "DiagnosticsLevel")))
-	require.Equal(t, uint16(1), readValue(t, c, seq))
+	require.Equal(t, uint16(0), readValue(t, c, seq), "the SequenceNumber starts at 0 (Part 14 §7.2.3)")
 	require.Equal(t, ua.StatusGood, readValue(t, c, child(t, c, w, "Diagnostics", "LiveValues", "StatusCode")))
 	require.Equal(t, uint32(0), readValue(t, c, enc))
 	require.Equal(t, uint32(0), readValue(t, c, child(t, c, wg, "Diagnostics", "LiveValues", "SecurityTokenID")))

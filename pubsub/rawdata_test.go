@@ -271,7 +271,7 @@ func TestJSONEvents(t *testing.T) {
 		want string
 	}{
 		"Variant":               {0, `"Severity":{"UaType":5,"Value":5}`},
-		"RawData":               {ua.DataSetFieldContentMaskRawData, `"Severity":5`},
+		"RawData":               {ua.DataSetFieldContentMaskRawData, `"Severity":{"Value":5}`},
 		"DataValue":             {ua.DataSetFieldContentMaskStatusCode | ua.DataSetFieldContentMaskSourceTimestamp, `"Severity":{"UaType":5,"Value":5}`},
 		"DataValue and RawData": {ua.DataSetFieldContentMaskStatusCode | ua.DataSetFieldContentMaskRawData, `"Severity":{"UaType":5,"Value":5}`},
 	} {
@@ -281,7 +281,11 @@ func TestJSONEvents(t *testing.T) {
 			es := &fakeEvents{}
 			w := DataSetWriter("w", 1, "events")
 			w.DataSetFieldContentMask = tc.mask
-			newRuntime(t, NewConfiguration([]*ua.PublishedDataSetDataType{severityEvents("events")},
+			// In the VerboseEncoding a Variant of any ValueRank has its UaType
+			// (§7.2.5.4.3), which RawData has not (Table 186).
+			events := severityEvents("events")
+			events.DataSetMetaData.Fields[0].ValueRank = -2
+			newRuntime(t, NewConfiguration([]*ua.PublishedDataSetDataType{events},
 				AttachWriterGroups(brokerConnection("pub", url, "p", MappingJSON), JSONWriterGroup("wg", 1, 10*time.Millisecond, "q", w))), WithEventSource(es))
 			require.Eventually(t, es.subscribed, 5*time.Second, time.Millisecond)
 			es.emit(ua.MustVariant(uint16(5)))

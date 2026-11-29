@@ -182,7 +182,7 @@ func (p *PubSub) actionAnnouncementsLocked(g *writerGroup, ws []*dataSetWriter, 
 	}
 	var out []actionAnnouncement
 	uadpNM := func(d *message.Discovery) *message.NetworkMessage {
-		d.SequenceNumber = uint16(c.annSeq.Add(1))
+		d.SequenceNumber = c.nextAnnouncement()
 		return &message.NetworkMessage{
 			Type:        message.NetworkMessageDiscoveryResponse,
 			UADPMask:    ua.UADPNetworkMessageContentMaskPublisherID,
