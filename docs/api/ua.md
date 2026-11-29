@@ -313,6 +313,14 @@ func IsJSONTransportProfile(profile string) bool
 
 IsJSONTransportProfile reports whether a transport profile carries the service messages in the JSON encoding: wss-uajson or https-uajson.
 
+### func IsObsoleteSecurityPolicy
+
+```go
+func IsObsoleteSecurityPolicy(policyURI string) bool
+```
+
+IsObsoleteSecurityPolicy reports whether the security policy with the given URI is obsolete: Basic128Rsa15 and Basic256, which rely on SHA-1. "Obsolete Security Policies shall not be enabled / usable without administrative intervention" (ConformanceUnit Security Policy Required of the UACore 1.05 Profiles): a client uses them only when it is allowed to.
+
 ### func MergeVariantWrite
 
 ```go

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uacp"
 	"github.com/otfabric/go-opcua/uapolicy"
@@ -37,6 +38,7 @@ type registrationConfig struct {
 	backoffMax     time.Duration
 	insecure       bool
 	policy         string
+	obsolete       []string
 	mode           ua.MessageSecurityMode
 	semaphoreFile  string
 	discoveryURLs  []string
@@ -98,7 +100,15 @@ func WithDiscoveryRegistration(discoveryServerURL string, opts ...RegistrationOp
 		for _, opt := range opts {
 			opt(rc)
 		}
+		for _, p := range rc.obsolete {
+			if !ua.IsObsoleteSecurityPolicy(p) {
+				return fmt.Errorf("server: RegisterObsoleteSecurityPolicies: %q is not an obsolete security policy", p)
+			}
+		}
 		if rc.policy != "" {
+			if ua.IsObsoleteSecurityPolicy(rc.policy) && !slices.Contains(rc.obsolete, rc.policy) {
+				return fmt.Errorf("server: discovery registration: %w: %s", errors.ErrObsoleteSecurityPolicy, rc.policy)
+			}
 			if !slices.Contains(uapolicy.SupportedPolicies(), rc.policy) {
 				return fmt.Errorf("server: unsupported security policy %q for the discovery registration", rc.policy)
 			}
@@ -145,6 +155,19 @@ func RegisterInsecure() RegistrationOption {
 func RegisterSecurity(policy string, mode ua.MessageSecurityMode) RegistrationOption {
 	return func(c *registrationConfig) {
 		c.policy, c.mode = ua.FormatSecurityPolicyURI(policy), mode
+	}
+}
+
+// RegisterObsoleteSecurityPolicies lets the registration use the given
+// obsolete security policies (Basic128Rsa15, Basic256; URIs or short names),
+// pinned with [RegisterSecurity] or picked because the discovery server
+// offers nothing else. Without it they are refused, as a client refuses
+// them without opcua.AllowObsoleteSecurityPolicies.
+func RegisterObsoleteSecurityPolicies(policies ...string) RegistrationOption {
+	return func(c *registrationConfig) {
+		for _, p := range policies {
+			c.obsolete = append(c.obsolete, ua.FormatSecurityPolicyURI(p))
+		}
 	}
 }
 
@@ -473,6 +496,8 @@ func (s *Server) registrationChannelConfig(ctx context.Context, rc *registration
 		Logger:            s.cfg.logger,
 
 		ECCSignLegacyKeyLength: s.cfg.eccSignLegacyKeyLength,
+
+		ObsoleteSecurityPolicies: rc.obsolete,
 	}
 	canSecure := s.cfg.canSecure()
 	if rc.policy == ua.SecurityPolicyURINone || (!canSecure && rc.insecure) {
@@ -486,6 +511,7 @@ func (s *Server) registrationChannelConfig(ctx context.Context, rc *registration
 		return nil, fmt.Errorf("get endpoints of the discovery server: %w", err)
 	}
 	var best *ua.EndpointDescription
+	refused := "" // an obsolete policy of an endpoint that could be used
 	for _, ep := range endpoints {
 		if ep == nil || ep.SecurityMode == ua.MessageSecurityModeNone || ep.SecurityPolicyURI == ua.SecurityPolicyURINone ||
 			len(ep.ServerCertificate) == 0 || !slices.Contains(uapolicy.SupportedPolicies(), ep.SecurityPolicyURI) {
@@ -500,8 +526,20 @@ func (s *Server) registrationChannelConfig(ctx context.Context, rc *registration
 		if _, key, ok := s.cfg.identityFor(ep.SecurityPolicyURI); !ok || key == nil {
 			continue
 		}
-		// The most secure endpoint: the highest security level and, among
-		// equals, encryption over signing only.
+		if ua.IsObsoleteSecurityPolicy(ep.SecurityPolicyURI) {
+			if !slices.Contains(rc.obsolete, ep.SecurityPolicyURI) {
+				refused = ep.SecurityPolicyURI
+				continue
+			}
+			if best != nil && !ua.IsObsoleteSecurityPolicy(best.SecurityPolicyURI) {
+				continue
+			}
+		} else if best != nil && ua.IsObsoleteSecurityPolicy(best.SecurityPolicyURI) {
+			best = ep
+			continue
+		}
+		// The most secure endpoint, an obsolete policy only without another:
+		// the highest security level and, among equals, encryption over signing only.
 		if best == nil || ep.SecurityLevel > best.SecurityLevel ||
 			(ep.SecurityLevel == best.SecurityLevel &&
 				ep.SecurityMode == ua.MessageSecurityModeSignAndEncrypt &&
@@ -510,6 +548,10 @@ func (s *Server) registrationChannelConfig(ctx context.Context, rc *registration
 		}
 	}
 	if best == nil {
+		if refused != "" {
+			// Not without security in its place (RegisterInsecure).
+			return nil, fmt.Errorf("the discovery server offers no other secured endpoint: %w: %s", errors.ErrObsoleteSecurityPolicy, refused)
+		}
 		if rc.insecure && rc.policy == "" {
 			return cfg, nil
 		}
@@ -519,6 +561,9 @@ func (s *Server) registrationChannelConfig(ctx context.Context, rc *registration
 		if err := rc.validator(best.ServerCertificate); err != nil {
 			return nil, fmt.Errorf("certificate of the discovery server rejected: %w", err)
 		}
+	}
+	if ua.IsObsoleteSecurityPolicy(best.SecurityPolicyURI) {
+		s.cfg.logger.Warn("discovery registration: using an obsolete security policy", "policy", best.SecurityPolicyURI, "endpoint", rc.url)
 	}
 	secured := *cfg
 	secured.SecurityPolicyURI = best.SecurityPolicyURI

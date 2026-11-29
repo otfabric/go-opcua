@@ -280,8 +280,7 @@ behaviour you may notice, and the deviations of peers are in
   array). Nothing is certified by the OPC Foundation.
 
   The Standard UA Client 2025 Profile lacks a default
-  ApplicationInstanceCertificate and obsolete security policies behind
-  administrative intervention. The ServerCapabilities
+  ApplicationInstanceCertificate. The ServerCapabilities
   ConformanceUnits Property (Optional) is not served. The Part 14 PubSub
   Profiles are not in the inventory yet.
 

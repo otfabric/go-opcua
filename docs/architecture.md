@@ -319,7 +319,7 @@ All subsequent messages use symmetric encryption, which is much faster than asym
 | Policy | Symmetric | Asymmetric | Status |
 |--------|-----------|------------|--------|
 | None | — | — | Active |
-| Basic128Rsa15 | AES-128 / HMAC-SHA1 | RSA-15 | Deprecated |
+| Basic128Rsa15 | AES-128 / HMAC-SHA1 | RSA-15 | Deprecated, client opt-in |
 | Basic256 | AES-256 / HMAC-SHA1 | RSA-OAEP | Deprecated |
 | Basic256Sha256 | AES-256 / HMAC-SHA256 | RSA-OAEP | Active |
 | Aes128_Sha256_RsaOaep | AES-128 / HMAC-SHA256 | RSA-OAEP | Modern |

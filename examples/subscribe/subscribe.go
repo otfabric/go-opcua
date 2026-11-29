@@ -35,7 +35,7 @@ var eventFieldNames = []string{"EventId", "EventType", "Severity", "Time", "Mess
 func main() {
 	var (
 		endpoint = flag.String("endpoint", "opc.tcp://localhost:4840", "OPC UA Endpoint URL")
-		policy   = flag.String("policy", "", "Security policy: None, Basic128Rsa15, Basic256, Basic256Sha256. Default: auto")
+		policy   = flag.String("policy", "", "Security policy: None, Basic256Sha256, Aes128_Sha256_RsaOaep, Aes256_Sha256_RsaPss. Default: auto")
 		mode     = flag.String("mode", "", "Security mode: None, Sign, SignAndEncrypt. Default: auto")
 		certFile = flag.String("cert", "", "Path to cert.pem. Required for security mode/policy != None")
 		keyFile  = flag.String("key", "", "Path to private key.pem. Required for security mode/policy != None")

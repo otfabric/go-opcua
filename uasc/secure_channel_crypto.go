@@ -64,6 +64,9 @@ func (s *SecureChannel) EncryptUserPassword(policyURI, password string, cert, no
 	if policyURI == ua.SecurityPolicyURINone {
 		return []byte(password), "", nil
 	}
+	if err := s.cfg.checkPolicy(policyURI); err != nil {
+		return nil, "", err
+	}
 
 	if uapolicy.IsECC(policyURI) {
 		return nil, "", fmt.Errorf("%w: %s protects secrets with an EccEncryptedSecret, use EncryptUserSecret", errors.ErrInvalidSecurityConfig, policyURI)
@@ -108,6 +111,9 @@ func (s *SecureChannel) NewUserTokenSignature(policyURI string, cert, nonce []by
 
 	if policyURI == ua.SecurityPolicyURINone {
 		return nil, "", nil
+	}
+	if err := s.cfg.checkPolicy(policyURI); err != nil {
+		return nil, "", err
 	}
 
 	if _, err := uapolicy.CertificatePublicKey(cert); err != nil {

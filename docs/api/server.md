@@ -4830,6 +4830,14 @@ func RegisterMdnsServerName(name string) RegistrationOption
 
 RegisterMdnsServerName sets the mDNS server name sent with RegisterServer2 (MdnsDiscoveryConfiguration). The default is the name set with [MulticastServerName](#func-multicastservername), or the application name.
 
+#### func RegisterObsoleteSecurityPolicies
+
+```go
+func RegisterObsoleteSecurityPolicies(policies ...string) RegistrationOption
+```
+
+RegisterObsoleteSecurityPolicies lets the registration use the given obsolete security policies (Basic128Rsa15, Basic256; URIs or short names), pinned with [RegisterSecurity](#func-registersecurity) or picked because the discovery server offers nothing else. Without it they are refused, as a client refuses them without opcua.AllowObsoleteSecurityPolicies.
+
 #### func RegisterRequestTimeout
 
 ```go

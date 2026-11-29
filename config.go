@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -340,6 +341,59 @@ func SecurityPolicy(s string) Option {
 	}
 }
 
+// AllowObsoleteSecurityPolicies lets the client use the given obsolete
+// security policies: ua.SecurityPolicyURIBasic128Rsa15,
+// ua.SecurityPolicyURIBasic256, or their short names. "Obsolete Security
+// Policies shall not be enabled / usable without administrative
+// intervention" (ConformanceUnit Security Policy Required): without this
+// option a client refuses them with errors.ErrObsoleteSecurityPolicy, for
+// the SecureChannel and for the user identity token, however they were
+// chosen ([SecurityPolicy], [SecurityFromEndpoint], [AuthPolicyID]).
+//
+// Each policy is allowed on its own. The option only allows: it does not
+// change which endpoint [SelectEndpoint] chooses without the name of a
+// policy, and the server certificate is validated as with any other policy.
+// The client logs at Warn when it uses one. Give it only for servers, such
+// as controllers without newer firmware, that offer nothing better.
+func AllowObsoleteSecurityPolicies(policies ...string) Option {
+	return func(cfg *Config) error {
+		for _, p := range policies {
+			uri := ua.FormatSecurityPolicyURI(p)
+			if !ua.IsObsoleteSecurityPolicy(uri) {
+				return fmt.Errorf("%w: AllowObsoleteSecurityPolicies: %q is not an obsolete security policy", errors.ErrInvalidSecurityConfig, p)
+			}
+			cfg.sechan.ObsoleteSecurityPolicies = append(cfg.sechan.ObsoleteSecurityPolicies, uri)
+		}
+		return nil
+	}
+}
+
+// obsoletePolicies returns the obsolete security policies the client is
+// configured to use: that of the SecureChannel and that of a user identity
+// token with a secret or a signature.
+func (cfg *Config) obsoletePolicies() []string {
+	policies := []string{cfg.sechan.SecurityPolicyURI}
+	switch cfg.session.UserIdentityToken.(type) {
+	case nil, *ua.AnonymousIdentityToken:
+	default:
+		policies = append(policies, cfg.session.AuthPolicyURI)
+	}
+	policies = slices.DeleteFunc(policies, func(p string) bool { return !ua.IsObsoleteSecurityPolicy(p) })
+	return slices.Compact(policies)
+}
+
+// checkObsoletePolicies refuses the obsolete security policies that are not
+// allowed. The SecureChannel refuses them too; here the error comes before
+// there is a connection.
+func (cfg *Config) checkObsoletePolicies() error {
+	for _, p := range cfg.obsoletePolicies() {
+		if !slices.Contains(cfg.sechan.ObsoleteSecurityPolicies, p) {
+			return fmt.Errorf("%w: %s", errors.ErrObsoleteSecurityPolicy, p)
+		}
+	}
+	return nil
+}
+
 // SkipNamespaceUpdate disables automatic namespace table update on connect
 // and reconnect. Use this when the server does not support namespace queries.
 // See https://github.com/otfabric/go-opcua/pull/512 for discussion.
@@ -579,6 +633,30 @@ func setCertificate(cert []byte, cfg *Config) error {
 	return nil
 }
 
+// selectUserTokenPolicy returns the first UserTokenPolicy of ep with the type
+// authType. One with an obsolete security policy gives way to the first one
+// with another, but not to one without security, which would send the secret
+// in the clear. It returns nil when there is none.
+func selectUserTokenPolicy(ep *ua.EndpointDescription, authType ua.UserTokenType) *ua.UserTokenPolicy {
+	var first *ua.UserTokenPolicy
+	for _, t := range ep.UserIdentityTokens {
+		if t.TokenType != authType {
+			continue
+		}
+		policy := t.SecurityPolicyURI
+		if policy == "" {
+			policy = ep.SecurityPolicyURI
+		}
+		switch {
+		case !ua.IsObsoleteSecurityPolicy(policy) && (first == nil || policy != ua.SecurityPolicyURINone):
+			return t
+		case first == nil:
+			first = t
+		}
+	}
+	return first
+}
+
 // SecurityFromEndpoint sets the server-related security parameters from
 // a chosen endpoint (received from GetEndpoints()).
 //
@@ -607,11 +685,7 @@ func SecurityFromEndpoint(ep *ua.EndpointDescription, authType ua.UserTokenType)
 			cfg.certValidator.serverApplicationURI = ep.Server.ApplicationURI
 		}
 
-		for _, t := range ep.UserIdentityTokens {
-			if t.TokenType != authType {
-				continue
-			}
-
+		if t := selectUserTokenPolicy(ep, authType); t != nil {
 			if cfg.session.UserIdentityToken == nil {
 				switch authType {
 				case ua.UserTokenTypeAnonymous:

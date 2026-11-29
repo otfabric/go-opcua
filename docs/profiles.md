@@ -31,7 +31,7 @@ certified by the OPC Foundation.
 | Profile | Role | Mandatory evidenced / partial / missing | Optional evidenced / partial / missing | Claimed |
 |---|---|---|---|---|
 | Micro Embedded Device 2025 Server Profile | server | 30 / 0 / 0 | 13 / 4 / 15 | yes |
-| Standard UA Client 2025 Profile | client | 46 / 2 / 0 | 27 / 7 / 21 | no |
+| Standard UA Client 2025 Profile | client | 47 / 1 / 0 | 27 / 7 / 21 | no |
 
 The default ServerProfileArray is `http://opcfoundation.org/UA-Profile/Server/MicroEmbeddedDevice2025`.
 
@@ -138,7 +138,6 @@ URI `http://opcfoundation.org/UA-Profile/Client/Standard2025`, role client. It i
 Mandatory ConformanceUnits not evidenced:
 
 - Security Default ApplicationInstance Certificate (partial): The library creates no default ApplicationInstanceCertificate; docs/security.md tells how to make one, for testing.
-- Security Policy Required (partial): Aes128_Sha256_RsaOaep and Basic256Sha256 are supported, but the obsolete Basic128Rsa15 and Basic256 are usable without administrative intervention, which the unit forbids.
 
 | Conformance Unit | Required | Status | Evidence | Note |
 |---|---|---|---|---|
@@ -172,7 +171,7 @@ Mandatory ConformanceUnits not evidenced:
 | Security Certificate Administration | mandatory | evidenced | `conformance/security:TestSecurity_ClientCertificateTrustList`<br>`gds:TestPull_EnrollAndApply`<br>ledger `security.cert.trusted\|go-client-to-open62541-server`<br>ledger `security.cert.trusted\|go-client-to-milo-server`<br>`docs/security.md#production-certificate-management` | A site certificate and key and a site CA are options, or come from a GDS by Enroll. |
 | Security Default ApplicationInstance Certificate | mandatory | partial | `docs/security.md#certificate-generation` | The library creates no default ApplicationInstanceCertificate; docs/security.md tells how to make one, for testing. |
 | Security None CreateSession ActivateSession | mandatory | evidenced | `uasc:TestSecureChannelCrypto_NoneMode`<br>`interop:TestOpen62541Server_Connect`<br>`interop:TestMiloServer_Connect`<br>ledger `session.connect\|go-client-to-open62541-server`<br>ledger `session.connect\|go-client-to-milo-server` | In mode None the signatures are null and no client certificate is needed. |
-| Security Policy Required | mandatory | partial | `conformance/security:TestSecurity_PolicyModeMatrix`<br>`interop:TestOpen62541Server_Aes128Sha256RsaOaep_SignAndEncrypt_ScalarRead`<br>`interop:TestOpen62541Server_Basic256Sha256_SignAndEncrypt_ScalarRead`<br>ledger `security.aes128.sign-encrypt\|go-client-to-open62541-server`<br>ledger `security.aes128.sign-encrypt\|go-client-to-milo-server`<br>ledger `security.basic256sha256.sign-encrypt\|go-client-to-open62541-server`<br>ledger `security.basic256sha256.sign-encrypt\|go-client-to-milo-server` | Aes128_Sha256_RsaOaep and Basic256Sha256 are supported, but the obsolete Basic128Rsa15 and Basic256 are usable without administrative intervention, which the unit forbids. |
+| Security Policy Required | mandatory | evidenced | `conformance/security:TestSecurity_PolicyModeMatrix`<br>`conformance/security:TestSecurity_ObsoletePolicies`<br>`.:TestAllowObsoleteSecurityPolicies`<br>`.:TestSelectEndpointObsolete`<br>`uasc:TestObsoleteSecurityPolicies`<br>`interop:TestOpen62541Server_Aes128Sha256RsaOaep_SignAndEncrypt_ScalarRead`<br>`interop:TestOpen62541Server_Basic256Sha256_SignAndEncrypt_ScalarRead`<br>ledger `security.aes128.sign-encrypt\|go-client-to-open62541-server`<br>ledger `security.aes128.sign-encrypt\|go-client-to-milo-server`<br>ledger `security.basic256sha256.sign-encrypt\|go-client-to-open62541-server`<br>ledger `security.basic256sha256.sign-encrypt\|go-client-to-milo-server` | Aes128_Sha256_RsaOaep and Basic256Sha256 are supported. The obsolete Basic128Rsa15 and Basic256 are refused unless AllowObsoleteSecurityPolicies names them, for the SecureChannel and for user identity tokens. |
 | Security User Anonymous Client | mandatory | evidenced | `.:TestAuthOptionBranches`<br>`interop:TestOpen62541Server_Connect`<br>ledger `session.connect\|go-client-to-open62541-server`<br>ledger `session.connect\|go-client-to-milo-server` | The anonymous token is the default, with the PolicyId of the server's endpoint. |
 | Security User Name Password 2 Client | mandatory | evidenced | `conformance/security:TestSecurity_UsernameEncrypted`<br>`conformance/transport:TestTransportWSS_UsernameOnNone`<br>`.:TestClientCovSecureUserTokens`<br>ledger `security.username.valid\|go-client-to-open62541-server`<br>ledger `security.username.valid\|go-client-to-milo-server`<br>ledger `security.username.invalid\|go-client-to-open62541-server`<br>ledger `security.username.invalid\|go-client-to-milo-server` | The password is encrypted with the SecurityPolicy of the user token policy, or of the channel. |
 | SecurtyPolicy_None_Limits | mandatory | evidenced | `uapolicy:TestSymmetric_NonePolicy_NilNonces`<br>`uapolicy:TestNonePolicy_DerivedSignatureKeyLengthZero` | SecurityPolicy None derives no keys (uapolicy/policyNone.go): with any nonces its symmetric algorithm has no signing key and a signature length of 0, the DerivedSignatureKeyLength 0 of the unit. |

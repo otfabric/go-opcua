@@ -92,6 +92,15 @@ var SecurityPolicyURIs = map[string]string{
 	"ECCCurve448":        SecurityPolicyURIECCCurve448,
 }
 
+// IsObsoleteSecurityPolicy reports whether the security policy with the given
+// URI is obsolete: Basic128Rsa15 and Basic256, which rely on SHA-1. "Obsolete
+// Security Policies shall not be enabled / usable without administrative
+// intervention" (ConformanceUnit Security Policy Required of the UACore 1.05
+// Profiles): a client uses them only when it is allowed to.
+func IsObsoleteSecurityPolicy(policyURI string) bool {
+	return policyURI == SecurityPolicyURIBasic128Rsa15 || policyURI == SecurityPolicyURIBasic256
+}
+
 // FormatSecurityPolicyURI converts a short name for a security policy into a
 // canonical policy URI.
 func FormatSecurityPolicyURI(policy string) string {

@@ -1811,7 +1811,8 @@ nor, beyond `RegisterRequestTimeout` (10 seconds), `Close`.
 
 The channel to the discovery server is secured with the server's own
 certificate, using the endpoint with the highest security level the discovery
-server offers. `RegisterSecurity` pins policy and mode, `RegisterInsecure`
+server offers. An obsolete policy (Basic128Rsa15, Basic256) needs
+`RegisterObsoleteSecurityPolicies`. `RegisterSecurity` pins policy and mode, `RegisterInsecure`
 allows a channel without security (needed for a server without a
 certificate), and `RegisterCertificateValidator` decides whether the discovery
 server's certificate is trusted. `RegisterEventHandler` reports every attempt.

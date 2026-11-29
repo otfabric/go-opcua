@@ -20,6 +20,7 @@ The library handles this automatically. You configure certificates, policies, an
 A client refuses to run without message security unless asked to, and trusts only what it is told to trust:
 
 - **No security is a deliberate opt-in.** `NewClient` returns `errors.ErrInsecureNotAllowed` when the resulting configuration is policy None and mode None, however it was reached (no options, `SecurityPolicy("None")`, or a None endpoint given to `SecurityFromEndpoint`). `opcua.InsecureNoSecurity()` opts in. Policy None stays fully supported, as the specification defines it.
+- **Obsolete security policies are a deliberate opt-in.** A client refuses Basic128Rsa15 and Basic256 with `errors.ErrObsoleteSecurityPolicy`; `opcua.AllowObsoleteSecurityPolicies` allows each by name ([Obsolete Security Policies](#obsolete-security-policies)).
 - **A server offers no security only when asked to.** `Server.Start` returns `errors.ErrInsecureNotAllowed` for a server with no security configured, or with `EnableSecurity("None", …)`; `server.InsecureNoSecurity()` opts in. A secure-only server still answers the discovery services.
 - **Exceptions defined by the specification:** the discovery helpers `GetEndpoints`, `FindServers`, `FindServersOnNetwork` and `DiscoverServers` need no opt-in, and neither do `opc.https` and `opc.wss`, which TLS secures.
 - **A missing server certificate is an error.** With Sign or SignAndEncrypt, a server that presents no certificate is refused (`errors.ErrNoCertificate`).
@@ -51,7 +52,27 @@ The `uapolicy` package implements fourteen security policies:
 
 Everything is implemented with the Go standard library, except ChaCha20-Poly1305, which comes from `golang.org/x/crypto`, Ed448 and X448, which come from `github.com/cloudflare/circl`, and the Brainpool curves, which come from `github.com/ProtonMail/go-crypto` (see [Brainpool and Curve448](#brainpool-and-curve448) for why, and for what that costs).
 
-**Recommendation:** Use `Basic256Sha256` for broad compatibility or `Aes256_Sha256_RsaPss` for maximum security with RSA certificates. Avoid `Basic128Rsa15` and `Basic256` — they are deprecated by the OPC Foundation. Use the ECC policies where the peer supports them and you want forward secrecy and small keys; among them prefer the four with authenticated encryption (AEAD); the first three are the ones current stacks enable by default.
+**Recommendation:** Use `Basic256Sha256` for broad compatibility or `Aes256_Sha256_RsaPss` for maximum security with RSA certificates. `Basic128Rsa15` and `Basic256` are deprecated by the OPC Foundation and need an opt-in ([Obsolete Security Policies](#obsolete-security-policies)). Use the ECC policies where the peer supports them and you want forward secrecy and small keys; among them prefer the four with authenticated encryption (AEAD); the first three are the ones current stacks enable by default.
+
+### Obsolete Security Policies
+
+"Obsolete Security Policies shall not be enabled / usable without administrative intervention" (ConformanceUnit Security Policy Required of the UACore 1.05 Profiles). `Basic128Rsa15` and `Basic256` (`ua.IsObsoleteSecurityPolicy`) stay implemented for servers that offer nothing better, such as controllers without newer firmware, and a client refuses them unless it is told which one to use:
+
+```go
+c, err := opcua.NewClient(ep.EndpointURL,
+    opcua.SecurityFromEndpoint(ep, ua.UserTokenTypeAnonymous),
+    opcua.AllowObsoleteSecurityPolicies(ua.SecurityPolicyURIBasic256), // or "Basic256"
+    // certificate, key and trust as with any other policy
+)
+```
+
+- **Where it applies.** `NewClient` returns `errors.ErrObsoleteSecurityPolicy` when the policy of the SecureChannel or of the user identity token (its UserTokenPolicy, also over a channel with another policy or TLS) is obsolete and not allowed, however it was chosen. The SecureChannel (`uasc.NewSecureChannel`, `NewHTTPSChannel`, `NewHTTPSJSONChannel`, each `Open` and renewal, `EncryptUserPassword`, the user token signatures) checks `uasc.Config.ObsoleteSecurityPolicies` as well, so a reconnect or an application on `uasc` does not go around it. GDS, SKS and UAFX clients take the option with their other client options (`sks.EndpointDialer.Options`, `fxcm.ClientDialer.Options`).
+- **Each policy on its own.** Allowing `Basic256` does not allow `Basic128Rsa15`. The server certificate is validated as with any other policy. The client logs each obsolete policy it uses at Warn when it connects or reconnects.
+- **Endpoint selection.** Without the name of a policy, `opcua.SelectEndpoint`, `SelectEndpointForTransport` and `ua.SelectEndpoint` skip obsolete policies, also with the option, and select no weaker mode (Sign or None) in place of one that the server ranks higher: the error wraps `errors.ErrNoMatchingEndpoint` and `errors.ErrObsoleteSecurityPolicy`. Name the policy to select its endpoint.
+- **User token policies.** `SecurityFromEndpoint` takes the first UserTokenPolicy of the type; one with an obsolete policy gives way to a later one with another policy, but not to None.
+- **Servers.** A server offers the policies of `EnableSecurity`, which is the administrative step. Its registration with a discovery server is a client: `server.RegisterObsoleteSecurityPolicies` allows the policies there.
+
+**Migration from v1.42.** A client of a server with only `Basic128Rsa15` or `Basic256` endpoints fails with `ErrObsoleteSecurityPolicy`: give `AllowObsoleteSecurityPolicies` with the policy of that server, and name the policy where the endpoint is selected.
 
 ### ECC Security Policies
 
@@ -1255,7 +1276,7 @@ The Query service set is off by default (`Bad_ServiceUnsupported`): a QueryFirst
 ## Security Checklist
 
 - [ ] Use `MessageSecurityModeSignAndEncrypt` in production
-- [ ] Use `Basic256Sha256` or newer policies (avoid `Basic128Rsa15`, `Basic256`)
+- [ ] Use `Basic256Sha256` or newer policies (no `AllowObsoleteSecurityPolicies` where the server offers better)
 - [ ] Use 2048-bit+ RSA keys
 - [ ] Include proper SANs in certificates (hostnames, IPs, ApplicationURI)
 - [ ] Never use `SecurityPolicy#None` outside development

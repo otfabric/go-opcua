@@ -12,6 +12,12 @@ import (
 // SelectEndpoint returns the endpoint with the highest security level which matches
 // security policy and security mode. policy and mode can be omitted so that
 // only one of them has to match.
+//
+// Without a policy, an endpoint with an obsolete policy
+// ([IsObsoleteSecurityPolicy]) is not selected, nor is one with a weaker mode
+// in its place: the error then wraps errors.ErrNoMatchingEndpoint and
+// errors.ErrObsoleteSecurityPolicy. With the name of the policy, the endpoint
+// is returned; a client still needs to be allowed to use it.
 func SelectEndpoint(endpoints []*EndpointDescription, policy string, mode MessageSecurityMode) (*EndpointDescription, error) {
 	if len(endpoints) == 0 {
 		return nil, errors.ErrNoEndpoints
@@ -20,15 +26,21 @@ func SelectEndpoint(endpoints []*EndpointDescription, policy string, mode Messag
 	sort.Sort(sort.Reverse(bySecurityLevel(endpoints)))
 	policy = FormatSecurityPolicyURI(policy)
 
-	// don't care -> return highest security level
-	if policy == "" && mode == MessageSecurityModeInvalid {
-		return endpoints[0], nil
-	}
-
+	var obsolete *EndpointDescription // skipped, with the strongest mode
 	for _, p := range endpoints {
-		// match only security mode
-		if policy == "" && p.SecurityMode == mode {
-			return p, nil
+		if policy == "" {
+			// highest security level, of the mode if there is one
+			switch {
+			case mode != MessageSecurityModeInvalid && p.SecurityMode != mode:
+			case IsObsoleteSecurityPolicy(p.SecurityPolicyURI):
+				if obsolete == nil || p.SecurityMode > obsolete.SecurityMode {
+					obsolete = p
+				}
+			case obsolete != nil && p.SecurityMode < obsolete.SecurityMode:
+			default:
+				return p, nil
+			}
+			continue
 		}
 
 		// match only security policy
@@ -40,6 +52,9 @@ func SelectEndpoint(endpoints []*EndpointDescription, policy string, mode Messag
 		if p.SecurityPolicyURI == policy && p.SecurityMode == mode {
 			return p, nil
 		}
+	}
+	if obsolete != nil {
+		return nil, fmt.Errorf("%w: %w: %s", errors.ErrNoMatchingEndpoint, errors.ErrObsoleteSecurityPolicy, obsolete.SecurityPolicyURI)
 	}
 	return nil, fmt.Errorf("%w: policy=%s mode=%s", errors.ErrNoMatchingEndpoint, policy, mode)
 }

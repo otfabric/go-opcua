@@ -213,6 +213,8 @@ It differs from ua.SelectEndpoint, which looks at the security level alone, in w
   - secured endpoints whose policy does not fit the key of the certificate: a server that offers RSA and ECC endpoints ranks the ECC ones highest, but a client with an RSA certificate cannot use them (and a client with an ECC certificate cannot use the RSA ones),
   - all secured endpoints if certificate is empty.
 
+Without a policy, an endpoint with an obsolete policy (Basic128Rsa15, Basic256: ua.IsObsoleteSecurityPolicy) is not selected, nor is one with a weaker mode in its place: when the server ranks such an endpoint before every endpoint with as strong a mode, the error wraps errors.ErrNoMatchingEndpoint and errors.ErrObsoleteSecurityPolicy. With the name of an obsolete policy its endpoint is returned; the client then needs [AllowObsoleteSecurityPolicies](#func-allowobsoletesecuritypolicies).
+
 certificate is the DER encoded application instance certificate of the client, as given to the Certificate option.
 
 A server with opc.wss or opc.https endpoints next to opc.tcp ones returns all of them when the URL of the GetEndpoints request matches none exactly. SelectEndpoint then keeps to the opc.tcp endpoints, the transport of a client that has not asked for another one; with no opc.tcp endpoint in the list, every transport is considered, the UA Binary mappings before the UA JSON ones (wss-uajson, https-uajson), which a client uses only when asked to. SelectEndpointForTransport selects among the endpoints of one transport.
@@ -2197,6 +2199,16 @@ type Option func(*Config) error
 ```
 
 Option is an option function type to modify the configuration.
+
+#### func AllowObsoleteSecurityPolicies
+
+```go
+func AllowObsoleteSecurityPolicies(policies ...string) Option
+```
+
+AllowObsoleteSecurityPolicies lets the client use the given obsolete security policies: ua.SecurityPolicyURIBasic128Rsa15, ua.SecurityPolicyURIBasic256, or their short names. "Obsolete Security Policies shall not be enabled / usable without administrative intervention" (ConformanceUnit Security Policy Required): without this option a client refuses them with errors.ErrObsoleteSecurityPolicy, for the SecureChannel and for the user identity token, however they were chosen ([SecurityPolicy](#func-securitypolicy), [SecurityFromEndpoint](#func-securityfromendpoint), [AuthPolicyID](#func-authpolicyid)).
+
+Each policy is allowed on its own. The option only allows: it does not change which endpoint [SelectEndpoint](#func-selectendpoint) chooses without the name of a policy, and the server certificate is validated as with any other policy. The client logs at Warn when it uses one. Give it only for servers, such as controllers without newer firmware, that offer nothing better.
 
 #### func ApplicationName
 

@@ -490,6 +490,7 @@ if _, err := c.Read(ctx, req); err != nil {
 | `SecurityFromEndpoint(ep, auth)` | Auto-configure from discovered endpoint |
 | `DiscoveredEndpoints(eps)` | The endpoint list the endpoint was selected from, compared with the CreateSession response ([security guide](security.md#auto-detection)) |
 | `InsecureSkipDiscoveredEndpointsCheck()` | Do not compare the discovered endpoint list with the CreateSession response |
+| `AllowObsoleteSecurityPolicies(policies...)` | Allow Basic128Rsa15 or Basic256, each by name; refused without it |
 | `InsecureNoSecurity()` | Connect without message security; required for policy None over opc.tcp (INSECURE) |
 | `InsecureSkipVerify()` | Skip server certificate validation (INSECURE, dev only) |
 | `TrustedCertificates(certs...)` | Add CA/self-signed certs to trust pool |

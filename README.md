@@ -241,7 +241,7 @@ what the interop suite has actually exercised.
 | HTTPS / WebSockets transport (`opc.https`, `opc.wss`) | ✅ client and server | — (libwebsockets provider on master only) | incubating client transports, unpublished | — | ✅ | — | — |
 | UA JSON over HTTPS / WebSockets (`https-uajson`, `wss-uajson`) | ✅ client and server | — | — (binary codecs only) | — | ✅ (security mode None) | — | — |
 | Reverse connect (ReverseHello) ¹ | ✅ | ✅ | — | ✅ | ✅ | ✅ | — |
-| RSA security policies (Basic256Sha256, Aes128_Sha256_RsaOaep, Aes256_Sha256_RsaPss; Basic128Rsa15 and Basic256 for legacy peers) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| RSA security policies (Basic256Sha256, Aes128_Sha256_RsaOaep, Aes256_Sha256_RsaPss; Basic128Rsa15 and Basic256 for legacy peers, opt in) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | ECC security policies ² | ✅ nistP256/384, brainpoolP256r1/P384r1, nistP256_AesGcm, nistP256_ChaChaPoly, curve25519, curve448 | ✅ (OpenSSL) | — | — | ✅ | — | — |
 | User identity: anonymous, username, X.509 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | User identity: issued token | ✅ carried to the application | ✅ | server side | · | ✅ | · | · |
@@ -584,7 +584,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for development and PR workflow.
 | | WebSockets with UA JSON (`opc.wss://`, Part 6 §7.5.2, wss-uajson, sub-protocol `opcua+uajson`, security policy None) | Yes (client and server) |
 | Message security | None / Sign / SignAndEncrypt | Yes |
 | Security policy | None | Yes |
-| | Basic128Rsa15 | Yes |
+| | Basic128Rsa15 (a client needs `AllowObsoleteSecurityPolicies`) | Yes |
 | | Basic256 | Yes |
 | | Basic256Sha256 | Yes |
 | | Aes128Sha256RsaOaep | Yes |

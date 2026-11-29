@@ -32,6 +32,14 @@ import (
 //     an ECC certificate cannot use the RSA ones),
 //   - all secured endpoints if certificate is empty.
 //
+// Without a policy, an endpoint with an obsolete policy (Basic128Rsa15,
+// Basic256: ua.IsObsoleteSecurityPolicy) is not selected, nor is one with a
+// weaker mode in its place: when the server ranks such an endpoint before
+// every endpoint with as strong a mode, the error wraps
+// errors.ErrNoMatchingEndpoint and errors.ErrObsoleteSecurityPolicy. With the
+// name of an obsolete policy its endpoint is returned; the client then needs
+// [AllowObsoleteSecurityPolicies].
+//
 // certificate is the DER encoded application instance certificate of the
 // client, as given to the Certificate option.
 //
@@ -132,10 +140,21 @@ func selectEndpoint(endpoints []*ua.EndpointDescription, policy string, mode ua.
 		return uapolicy.SecurityLevel(a.SecurityPolicyURI, a.SecurityMode) > uapolicy.SecurityLevel(b.SecurityPolicyURI, b.SecurityMode)
 	})
 	policy = ua.FormatSecurityPolicyURI(policy)
+	var obsolete *ua.EndpointDescription // skipped, with the strongest mode
 	for _, ep := range usable {
-		if (policy == "" || ep.SecurityPolicyURI == policy) && (mode == ua.MessageSecurityModeInvalid || ep.SecurityMode == mode) {
+		switch {
+		case policy != "" && ep.SecurityPolicyURI != policy, mode != ua.MessageSecurityModeInvalid && ep.SecurityMode != mode:
+		case policy == "" && ua.IsObsoleteSecurityPolicy(ep.SecurityPolicyURI):
+			if obsolete == nil || ep.SecurityMode > obsolete.SecurityMode {
+				obsolete = ep
+			}
+		case obsolete != nil && ep.SecurityMode < obsolete.SecurityMode:
+		default:
 			return ep, nil
 		}
+	}
+	if obsolete != nil {
+		return nil, fmt.Errorf("%w: %w: %s", errors.ErrNoMatchingEndpoint, errors.ErrObsoleteSecurityPolicy, obsolete.SecurityPolicyURI)
 	}
 	return nil, fmt.Errorf("%w: policy=%s mode=%s", errors.ErrNoMatchingEndpoint, policy, mode)
 }

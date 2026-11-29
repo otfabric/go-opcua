@@ -30,6 +30,7 @@ var (
 	keyfile  = flag.String("key", "key.pem", "Path to PEM Private Key file")
 	gencert  = flag.Bool("gen-cert", false, "Generate a new certificate")
 	policy   = flag.String("sec-policy", "auto", "Security Policy URL or one of None, Basic128Rsa15, Basic256, Basic256Sha256")
+	obsolete = flag.String("allow-obsolete", "", "Comma-separated obsolete security policies to allow: Basic128Rsa15, Basic256")
 	mode     = flag.String("sec-mode", "auto", "Security Mode: one of None, Sign, SignAndEncrypt")
 	auth     = flag.String("auth-mode", "Anonymous", "Authentication Mode: one of Anonymous, UserName, Certificate")
 	appuri   = flag.String("app-uri", "urn:otfabric:opcua:client", "Application URI")
@@ -248,6 +249,9 @@ func clientOptsFromFlags(endpoints []*ua.EndpointDescription) []opcua.Option {
 	}
 
 	opts = append(opts, opcua.SecurityFromEndpoint(serverEndpoint, authMode))
+	if *obsolete != "" {
+		opts = append(opts, opcua.AllowObsoleteSecurityPolicies(strings.Split(*obsolete, ",")...))
+	}
 
 	log.Printf("Using config:\nEndpoint: %s\nSecurity mode: %s, %s\nAuth mode : %s\n", serverEndpoint.EndpointURL, serverEndpoint.SecurityPolicyURI, serverEndpoint.SecurityMode, authMode)
 	return opts

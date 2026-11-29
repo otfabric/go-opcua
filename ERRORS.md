@@ -75,6 +75,7 @@ Definitions live in [`errors/sentinel.go`](errors/sentinel.go). Match with `erro
 | `ErrInvalidCertificate` | Certificate cannot be parsed, is not a CERTIFICATE PEM block, or fails validation |
 | `ErrNoMatchingEndpoint` | No endpoint has the requested policy, mode or transport profile |
 | `ErrNoEndpoints` | The endpoint list is empty |
+| `ErrObsoleteSecurityPolicy` | A client, a user identity token or the registration with a discovery server would use Basic128Rsa15 or Basic256 without the opt-in (`AllowObsoleteSecurityPolicies`, `uasc.Config.ObsoleteSecurityPolicies`, `server.RegisterObsoleteSecurityPolicies`) |
 | `ErrInsecureNotAllowed` | No message security without the `InsecureNoSecurity` option |
 
 ### Subscriptions

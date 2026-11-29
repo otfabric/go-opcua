@@ -292,8 +292,7 @@ OperationLimits of the server, and documents its capacities and time
 synchronization ([client-guide.md](client-guide.md#capacities)); tests show
 case-sensitive NodeIds and BrowseNames, a DerivedSignatureKeyLength of 0 for
 SecurityPolicy None and a client against a server without type nodes. Left
-of the mandatory client units: Security Policy Required and a default
-ApplicationInstanceCertificate.
+of the mandatory client units: a default ApplicationInstanceCertificate.
 
 Discovery and fallback slice (v1.43.0): `WatchServers` and `WatchEndpoints`
 (Discovery Client Find Servers Dynamic and Get Endpoints Dynamic) and
@@ -302,8 +301,12 @@ Discovery and fallback slice (v1.43.0): `WatchServers` and `WatchEndpoints`
 Client security slice (v1.43.0): `TrustList` and `Client.SetTrustList`, the
 whole pulled trust list with its revocation lists (Pull Model for Global
 Certificate and TrustList Management), and `OnUntrustedCertificate` and
-`InsecureAcceptAnyValidCertificate` (Security Administration), opt in. Standard
-UA Client 2025 has 46 of 48 evidenced, 2 partial and none missing.
+`InsecureAcceptAnyValidCertificate` (Security Administration), opt in.
+
+Obsolete security policies (v1.43.0): Basic128Rsa15 and Basic256 are refused
+by a client unless `AllowObsoleteSecurityPolicies` names them (Security Policy
+Required). Standard UA Client 2025 has 47 of 48 evidenced, 1 partial and none
+missing.
 
 Standard UA Client 2025 is not claimed; the gaps are listed in the report and in LIMITATIONS.md.
 

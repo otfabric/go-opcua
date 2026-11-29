@@ -5,9 +5,12 @@ package uasc
 import (
 	"crypto"
 	"crypto/rsa"
+	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
+	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -17,6 +20,13 @@ type Config struct {
 	// SecurityPolicyURI is the URI of the Security Policy used to secure the Message.
 	// This field is encoded as a UTF-8 string without a null terminator.
 	SecurityPolicyURI string
+
+	// ObsoleteSecurityPolicies is the URIs of the obsolete security policies
+	// (ua.IsObsoleteSecurityPolicy) a client channel may use, for its
+	// messages and for user identity tokens. A policy that is not in it is
+	// refused with errors.ErrObsoleteSecurityPolicy. A server channel does
+	// not look at it: the policies of a server are those of its endpoints.
+	ObsoleteSecurityPolicies []string
 
 	// Certificate is the X.509 v3 Certificate assigned to the sending application Instance.
 	// This is a DER encoded blob.
@@ -140,6 +150,14 @@ type Config struct {
 	// using the other one cannot open the channel; SignAndEncrypt and the
 	// other policies are not affected.
 	ECCSignLegacyKeyLength bool
+}
+
+// checkPolicy refuses an obsolete security policy that is not allowed.
+func (c *Config) checkPolicy(policyURI string) error {
+	if ua.IsObsoleteSecurityPolicy(policyURI) && !slices.Contains(c.ObsoleteSecurityPolicies, policyURI) {
+		return fmt.Errorf("%w: %s", errors.ErrObsoleteSecurityPolicy, policyURI)
+	}
+	return nil
 }
 
 // localKey returns the private key of the application instance certificate,

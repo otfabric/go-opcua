@@ -269,6 +269,11 @@ func newSecureChannel(endpoint string, c *uacp.Conn, cfg *Config, kind channelKi
 	if kind == client && !uapolicy.IsSupported(cfg.SecurityPolicyURI) {
 		return nil, fmt.Errorf("%w: %s", errors.ErrUnsupportedSecurityPolicy, cfg.SecurityPolicyURI)
 	}
+	if kind == client {
+		if err := cfg.checkPolicy(cfg.SecurityPolicyURI); err != nil {
+			return nil, err
+		}
+	}
 
 	s := &SecureChannel{
 		endpointURL:  endpoint,
@@ -963,6 +968,11 @@ func (s *SecureChannel) Open(ctx context.Context) error {
 
 func (s *SecureChannel) open(ctx context.Context, instance *channelInstance, requestType ua.SecurityTokenRequestType) error {
 	s.cfg.Logger.Debug("opening secure channel")
+
+	// The Config is the caller's and may have changed since NewSecureChannel.
+	if err := s.cfg.checkPolicy(s.cfg.SecurityPolicyURI); err != nil {
+		return err
+	}
 
 	// Tell the dispatcher that open() has finished processing the
 	// OpenSecureChannelResponse, allowing it to resume reading messages.

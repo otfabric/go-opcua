@@ -283,6 +283,9 @@ func NewClient(endpoint string, opts ...Option) (*Client, error) {
 	if err := cfg.checkMessageSecurity(endpoint); err != nil {
 		return nil, err
 	}
+	if err := cfg.checkObsoletePolicies(); err != nil {
+		return nil, err
+	}
 	// Propagate logger to sub-components.
 	cfg.dialer.Logger = cfg.logger
 	cfg.sechan.Logger = cfg.logger
@@ -877,6 +880,9 @@ func (c *Client) Dial(ctx context.Context) error {
 
 	if c.SecureChannel() != nil {
 		return errors.ErrAlreadyConnected
+	}
+	for _, p := range c.cfg.obsoletePolicies() {
+		c.cfg.logger.Warn("using an obsolete security policy", "policy", p, "endpoint", c.endpointURL)
 	}
 
 	// connMu must not be held while dialing: the dial can take as long as

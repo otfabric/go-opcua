@@ -254,6 +254,13 @@ type Config struct {
 	// This field is encoded as a UTF-8 string without a null terminator.
 	SecurityPolicyURI string
 
+	// ObsoleteSecurityPolicies is the URIs of the obsolete security policies
+	// (ua.IsObsoleteSecurityPolicy) a client channel may use, for its
+	// messages and for user identity tokens. A policy that is not in it is
+	// refused with errors.ErrObsoleteSecurityPolicy. A server channel does
+	// not look at it: the policies of a server are those of its endpoints.
+	ObsoleteSecurityPolicies []string
+
 	// Certificate is the X.509 v3 Certificate assigned to the sending application Instance.
 	// This is a DER encoded blob.
 	// The structure of an X.509 v3 Certificate is defined in X.509 v3.

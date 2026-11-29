@@ -229,7 +229,7 @@ func checkDirectConfig(cfg *Config, errCh chan<- error) error {
 	case !HTTPSPolicySupported(cfg.SecurityPolicyURI):
 		return fmt.Errorf("%w: %s over HTTPS", errors.ErrUnsupportedSecurityPolicy, cfg.SecurityPolicyURI)
 	}
-	return nil
+	return cfg.checkPolicy(cfg.SecurityPolicyURI)
 }
 
 // newDirectChannel returns a client channel with transport t.

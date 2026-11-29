@@ -73,16 +73,21 @@ func SecureServer(t *testing.T, extra ...server.Option) (*testutil.Fixture, stri
 }
 
 // SecureClientOpts returns the client options for a fully validated secure
-// connection to ep using the shared client application certificate.
+// connection to ep using the shared client application certificate. An obsolete
+// security policy of ep is allowed.
 func SecureClientOpts(t *testing.T, ep *ua.EndpointDescription, auth ua.UserTokenType) []opcua.Option {
 	t.Helper()
 	p := PKI(t)
-	return []opcua.Option{
+	opts := []opcua.Option{
 		opcua.SecurityFromEndpoint(ep, auth),
 		opcua.Certificate(p.ClientCert),
 		opcua.PrivateKey(p.ClientKey),
 		opcua.TrustedCertificates(p.ServerCertX509),
 	}
+	if ua.IsObsoleteSecurityPolicy(ep.SecurityPolicyURI) {
+		opts = append(opts, opcua.AllowObsoleteSecurityPolicies(ep.SecurityPolicyURI))
+	}
+	return opts
 }
 
 // ShortPolicy returns the name of a security policy URI without its prefix.

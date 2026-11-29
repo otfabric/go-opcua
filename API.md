@@ -985,6 +985,7 @@ All option functions return `Option` and are passed to `NewClient`:
 | `WithMetrics(m ClientMetrics)` | Metrics handler |
 | `WithRetryPolicy(p RetryPolicy)` | Retry policy |
 | `WithLogger(l *slog.Logger)` | Logger (`*slog.Logger`; silent by default; `nil` restores silent) |
+| `AllowObsoleteSecurityPolicies(policies...)` | Allow Basic128Rsa15 or Basic256, each by name; refused without it |
 | `InsecureNoSecurity()` | Connect without message security; required for policy None over opc.tcp (INSECURE) |
 | `InsecureSkipVerify()` | Skip server certificate validation (INSECURE) |
 | `TrustedCertificates(certs ...*x509.Certificate)` | Add CA/self-signed certs to the trust pool |
@@ -1612,7 +1613,7 @@ func SelectEndpoint(endpoints []*ua.EndpointDescription, policy string, mode ua.
 func SelectEndpointForTransport(endpoints []*ua.EndpointDescription, transportProfileURI, policy string, mode ua.MessageSecurityMode, certificate []byte) (*ua.EndpointDescription, error)
 ```
 
-`opcua.SelectEndpoint` returns the endpoint with the highest security level that the client can use with its application instance certificate (DER) and that matches `policy` and `mode` (`""` / `ua.MessageSecurityModeInvalid` match anything). Unlike `ua.SelectEndpoint` it leaves out endpoints with a security policy the library does not implement and secured endpoints whose policy does not fit the key type of the certificate (RSA vs. ECC, and the curve); with an empty certificate only unsecured endpoints remain. Endpoints the server gives the same security level are ranked by `uapolicy.SecurityLevel`, which puts the AEAD policies first. When the list has `opc.tcp` endpoints, `SelectEndpoint` only considers those; `SelectEndpointForTransport` selects among the endpoints of one transport profile (`ua.TransportProfileUATCP`, `ua.TransportProfileWSS`, `ua.TransportProfileHTTPS`, `ua.TransportProfileWSSJSON`, `ua.TransportProfileHTTPSJSON`; an endpoint without a profile counts as `opc.tcp`). Without `opc.tcp` endpoints, `SelectEndpoint` prefers the UA Binary ones over UA JSON.
+`opcua.SelectEndpoint` returns the endpoint with the highest security level that the client can use with its application instance certificate (DER) and that matches `policy` and `mode` (`""` / `ua.MessageSecurityModeInvalid` match anything). Unlike `ua.SelectEndpoint` it leaves out endpoints with a security policy the library does not implement and secured endpoints whose policy does not fit the key type of the certificate (RSA vs. ECC, and the curve); with an empty certificate only unsecured endpoints remain. Endpoints the server gives the same security level are ranked by `uapolicy.SecurityLevel`, which puts the AEAD policies first. When the list has `opc.tcp` endpoints, `SelectEndpoint` only considers those; `SelectEndpointForTransport` selects among the endpoints of one transport profile (`ua.TransportProfileUATCP`, `ua.TransportProfileWSS`, `ua.TransportProfileHTTPS`, `ua.TransportProfileWSSJSON`, `ua.TransportProfileHTTPSJSON`; an endpoint without a profile counts as `opc.tcp`). Without `opc.tcp` endpoints, `SelectEndpoint` prefers the UA Binary ones over UA JSON. Without a `policy` an obsolete one (`ua.IsObsoleteSecurityPolicy`) is not selected, nor a weaker mode in its place (`errors.ErrObsoleteSecurityPolicy`).
 
 ### Display name and endpoint helpers
 
@@ -1624,7 +1625,7 @@ func DataTypeDisplayName(dataTypeID *NodeID) string
 func StandardNodeID(name string) (*NodeID, bool)
 ```
 
-`SelectEndpoint` filters endpoints by security policy and mode, returning the best match or an error if none match.
+`SelectEndpoint` filters endpoints by security policy and mode, returning the best match or an error if none match. Without a policy it skips obsolete ones, as `opcua.SelectEndpoint` does.
 
 `ReferenceTypeDisplayName` returns the standard name for a reference type NodeID in namespace 0 (e.g. "HasComponent", "Organizes"), or the NodeID string for unknown types.
 
@@ -2045,6 +2046,7 @@ func (s ReverseConnectState) String() string
 | `RegisterBackoff(minDelay, maxDelay time.Duration)` | Retry delay after a failure (default 1 s doubling to 1 min) |
 | `RegisterInsecure()` | Allow a channel without security (a secured endpoint is still preferred) |
 | `RegisterSecurity(policy string, mode ua.MessageSecurityMode)` | Pin policy and mode instead of the most secure endpoint |
+| `RegisterObsoleteSecurityPolicies(policies ...string)` | Allow Basic128Rsa15 or Basic256 for the registration |
 | `RegisterCertificateValidator(fn func(certDER []byte) error)` | Trust decision for the discovery server's certificate (default: accept) |
 | `RegisterDiscoveryURLs(urls ...string)` | Discovery URLs to register instead of the endpoint URLs |
 | `RegisterMdnsServerName(name string)` | mDNS server name sent with RegisterServer2 |
@@ -3864,6 +3866,7 @@ var (
 var (
     ErrInvalidEndpoint    = errors.New("opcua: invalid endpoint")
     ErrNoCertificate      = errors.New("opcua: no certificate")
+    ErrObsoleteSecurityPolicy = errors.New("opcua: obsolete security policy not allowed (AllowObsoleteSecurityPolicies)")
     ErrInsecureNotAllowed = errors.New("opcua: connection without message security needs the InsecureNoSecurity option")
     ErrInvalidPrivateKey  = errors.New("opcua: invalid private key")
     ErrInvalidCertificate = errors.New("opcua: invalid certificate")
