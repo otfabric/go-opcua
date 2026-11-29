@@ -328,9 +328,11 @@ the operation failed, ServerId, ClientAuditEntryId, ClientUserId) and its own
   NewValue.
 - HistoryUpdate: ParameterDataTypeId (the DataType of the details), UpdatedNode,
   PerformInsertReplace, NewValues and OldValues: the values the provider held
-  before a Replace, Update or delete, read with its `ReadRaw`. A modified
-  delete has no OldValues; event updates and deletes have null OldValues (the
-  provider keeps no event before an update). An event insert lists the
+  before a Replace, Update or delete, read with its `ReadRaw`,
+  before a modified delete with its `ReadModified` (null without one), before a
+  delete at times with both and `ReadAnnotations`, and before an event Replace
+  or Update with its `ReadEvents` (the fields of the SelectClauses). An event
+  delete has null OldValues: it has no filter. An event insert lists the
   EventIds of the inserted events in its Message (Part 11 §5.8.1).
 - NodeManagement: NodesToAdd, NodesToDelete, ReferencesToAdd or
   ReferencesToDelete, the whole parameter of the call; Status is false when
@@ -1947,7 +1949,7 @@ the range the item reports `BadIndexRangeNoData` until it does.
 The server manages subscriptions with these services:
 - **CreateSubscription** / **ModifySubscription** — revise publishing interval; enforce `LifetimeCount >= 3 × MaxKeepAliveCount`
 - **CreateMonitoredItems** — client adds nodes (or event notifiers) to watch
-- **Publish** — notifications, keepalives, `MoreNotifications`, ACK / AvailableSequenceNumbers; the first message, a keep-alive if there is nothing to report, at the end of the first publishing interval; a keep-alive that is due without a Publish request answers the next one at once
+- **Publish** — notifications, keepalives, `MoreNotifications` (the rest goes out at once with the next Publish request, Part 4 §5.14.1.2), ACK / AvailableSequenceNumbers; the first message, a keep-alive if there is nothing to report, at the end of the first publishing interval; a keep-alive that is due without a Publish request answers the next one at once
 - **SetPublishingMode** — pause holds queues; resume delivers queued windows
 - **SetMonitoringMode** — Disabled / Sampling / Reporting per item
 - **Republish** / **TransferSubscriptions** — retransmission and ownership transfer, to a session of the same user ([Sessions and SecureChannels](security.md#sessions-and-securechannels-server)); `sendInitialValues` repeats the last value of every reporting data item without a queued one

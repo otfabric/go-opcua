@@ -130,7 +130,62 @@ func TestNewFolderNode_TypeDefinition(t *testing.T) {
 	o.AddRef(s.Node(ua.NewNumericNodeID(0, id.BaseObjectType)), id.HasTypeDefinition, true)
 	require.Equal(t, []uint32{id.BaseObjectType}, typeRefs(o))
 	v := n.AddVariable(NewFolderNode(ua.NewStringNodeID(ns.ID(), "V"), "V"))
-	require.Empty(t, typeRefs(v))
+	require.Equal(t, []uint32{id.BaseDataVariableType}, typeRefs(v))
+}
+
+// A Variable "shall have exactly one type definition" (Part 3 §5.6.2):
+// BaseDataVariableType, or PropertyType for the target of a HasProperty
+// Reference (§5.6.3), until it gets another one.
+func TestNewVariableNode_TypeDefinition(t *testing.T) {
+	s := newTestServer()
+	ns := NewNodeNameSpace(s, "urn:test:variable")
+	typeRefs := func(n *Node) (out []uint32) {
+		for _, r := range n.refsSnapshot() {
+			if isTypeDefinitionRef(r) {
+				out = append(out, r.NodeID.NodeID.IntID())
+			}
+		}
+		return out
+	}
+	folder := ns.AddNode(NewFolderNode(ua.NewStringNodeID(ns.ID(), "F"), "F"))
+	typ := func(i uint32) *Node { return s.Node(ua.NewNumericNodeID(0, i)) }
+
+	n := ns.AddNewVariableStringNode("V", 1.5)
+	folder.AddRef(n, id.HasComponent, true)
+	require.Equal(t, []uint32{id.BaseDataVariableType}, typeRefs(n))
+	res := ns.Browse(&ua.BrowseDescription{NodeID: n.ID(), BrowseDirection: ua.BrowseDirectionForward, ResultMask: uint32(ua.BrowseResultMaskAll)})
+	require.Len(t, res.References, 1)
+	require.Equal(t, "BaseDataVariableType", res.References[0].BrowseName.Name)
+	require.Equal(t, ua.NodeClassVariableType, res.References[0].NodeClass)
+	_, err := ua.Encode(res)
+	require.NoError(t, err)
+	n.AddRef(typ(id.AnalogItemType), id.HasTypeDefinition, true)
+	require.Equal(t, []uint32{id.AnalogItemType}, typeRefs(n))
+
+	// A Property, from either end, with its type definition added or not.
+	for i, forward := range []bool{true, false} {
+		p := ns.AddNode(NewVariableNode(ua.NewNumericNodeID(ns.ID(), uint32(1000+i)), "P", "x"))
+		if forward {
+			folder.AddRef(p, id.HasProperty, true)
+		} else {
+			p.AddRef(folder, id.HasProperty, false)
+		}
+		require.Equal(t, []uint32{id.PropertyType}, typeRefs(p))
+		require.Equal(t, uint32(id.PropertyType), p.typeDefinition().NodeID.IntID())
+		p.AddRef(typ(id.PropertyType), id.HasTypeDefinition, true)
+		require.Equal(t, []uint32{id.PropertyType}, typeRefs(p))
+	}
+	// One that has a type definition of its own keeps it.
+	n = ns.AddNewVariableStringNode("W", 1.5)
+	n.AddRef(typ(id.PropertyType), id.HasTypeDefinition, true)
+	folder.AddRef(n, id.HasProperty, true)
+	require.Equal(t, []uint32{id.PropertyType}, typeRefs(n))
+
+	// The copies of AddVariable and AddObject.
+	v := folder.AddVariable(NewVariableNode(ua.NewStringNodeID(ns.ID(), "C"), "C", 1.5))
+	require.Equal(t, []uint32{id.BaseDataVariableType}, typeRefs(v))
+	o := folder.AddObject(NewVariableNode(ua.NewStringNodeID(ns.ID(), "O"), "O", 1.5))
+	require.Equal(t, []uint32{id.BaseObjectType}, typeRefs(o))
 }
 
 // Deleting a node removes the inverse ends of its forward references from

@@ -389,7 +389,7 @@ func TestBrowse_TypeDefinition(t *testing.T) {
 	root := NewFolderNode(ua.NewStringNodeID(ns.ID(), "root"), "root")
 	ns.AddNode(root)
 	v := NewVariableNode(ua.NewStringNodeID(ns.ID(), "v"), "v", int32(1))
-	v.refs = append(v.refs, &ua.ReferenceDescription{
+	v.appendRef(&ua.ReferenceDescription{
 		ReferenceTypeID: ua.NewNumericNodeID(0, id.HasTypeDefinition),
 		IsForward:       true,
 		NodeID:          ua.NewNumericExpandedNodeID(0, id.AnalogItemType),
@@ -397,7 +397,6 @@ func TestBrowse_TypeDefinition(t *testing.T) {
 		DisplayName:     &ua.LocalizedText{Text: "AnalogItemType"},
 		TypeDefinition:  ua.NewTwoByteExpandedNodeID(0),
 	})
-	v.invalidateTypeDef()
 	ns.AddNode(v)
 	m := NewFolderNode(ua.NewStringNodeID(ns.ID(), "m"), "m")
 	m.SetNodeClass(ua.NodeClassMethod)

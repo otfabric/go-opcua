@@ -214,14 +214,7 @@ func (s *Server) readPublished(v *ua.PublishedVariableDataType) *ua.DataValue {
 		cp.EncodingMask |= ua.DataValueServerTimestamp
 	}
 	if v.IndexRange != "" {
-		if attr != ua.AttributeIDValue || cp.Value == nil || cp.Status&0x80000000 != 0 {
-			return badValue(ua.StatusBadIndexRangeInvalid)
-		}
-		sliced, sc := ua.SliceVariantRead(cp.Value, v.IndexRange)
-		if sc != ua.StatusOK {
-			return badValue(sc)
-		}
-		cp.Value = sliced
+		return rangeOf(&cp, v.IndexRange)
 	}
 	return &cp
 }
@@ -346,12 +339,21 @@ func (s *Server) writeTarget(t *ua.FieldTargetDataType, dv *ua.DataValue) ua.Sta
 	}
 	cp := *dv
 	if t.WriteIndexRange != "" {
-		if attr != ua.AttributeIDValue || cp.Value == nil {
+		// As by the Write service: "Bad_IndexRangeInvalid is only used for
+		// invalid syntax of the NumericRange. All other invalid requests with
+		// a valid syntax shall result in Bad_IndexRangeNoData" (Part 4 §7.27).
+		if _, err := ua.ParseNumericRanges(t.WriteIndexRange); err != nil {
 			return ua.StatusBadIndexRangeInvalid
 		}
+		if attr != ua.AttributeIDValue {
+			return ua.StatusBadWriteNotSupported // Part 4 §5.11.4.2
+		}
 		cur := ns.Attribute(t.TargetNodeID, ua.AttributeIDValue)
-		if cur == nil || cur.Value == nil || cur.Status&0x80000000 != 0 {
-			return ua.StatusBadIndexRangeInvalid
+		switch {
+		case cur != nil && cur.Status == ua.StatusBadNodeIDUnknown:
+			return cur.Status
+		case cur == nil || cur.Value == nil || isBad(cur.Status):
+			return ua.StatusBadIndexRangeNoData
 		}
 		merged, sc := ua.MergeVariantWrite(cur.Value, t.WriteIndexRange, cp.Value)
 		if sc != ua.StatusOK {

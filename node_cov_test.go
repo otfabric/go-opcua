@@ -177,8 +177,12 @@ func TestNodeCovChildrenAndReferencedNodes(t *testing.T) {
 	require.Contains(t, names, "Speed")
 	require.Contains(t, names, "SerialNumber")
 
-	// a node without HasTypeDefinition reference has no type definition
+	// a Variable of NewVariableNode is a BaseDataVariableType
 	td, err := c.Node(f.MotorSpeed).TypeDefinition(ctx)
+	require.NoError(t, err)
+	require.Equal(t, uint32(id.BaseDataVariableType), td.IntID())
+	// a Method has no type definition
+	td, err = c.Node(f.SquareMethod).TypeDefinition(ctx)
 	require.NoError(t, err)
 	require.Nil(t, td)
 

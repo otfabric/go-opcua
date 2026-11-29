@@ -851,13 +851,14 @@ func (s *Server) publishTimedOut(pr PubReq) bool {
 }
 
 // takePublishRequest takes the oldest queued Publish request of sess whose
-// TimeoutHint has not elapsed, answering those before it that timed out
-// (publishTimedOut). It reports false when there is none.
+// client is still there (publishAbandoned) and whose TimeoutHint has not
+// elapsed, answering those before it that timed out (publishTimedOut). It
+// reports false when there is none.
 func (s *Server) takePublishRequest(sess *session) (PubReq, bool) {
 	for {
 		select {
 		case pr := <-sess.PublishRequests:
-			if s.publishTimedOut(pr) {
+			if s.publishAbandoned(pr) || s.publishTimedOut(pr) {
 				continue
 			}
 			return pr, true
