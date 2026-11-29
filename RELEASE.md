@@ -39,6 +39,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 
 ### Added
 
+- server: `Server.ObserveRefusedCalls`, the calls of a Method that the Call service refuses before its handler runs, for a log that is kept with auditing off too. It gets the calls of Sessions only.
 - server: `UserHistoryProvider`, an optional interface of a `HistoryProvider` that is told the user of a HistoryUpdate, and `Historian.ForUser`.
 - client: `AuthIssuedTokenSource(IssuedTokenSource)`, a source of issued tokens (JWTs) that expire, in place of the one token of `AuthIssuedToken`: the client asks it for the token of each ActivateSession (connect, reconnect, `Client.ActivateSession`) and, when connected, activates its session with a new token before the old one expires ("Clients should renew the token with ActivateSession before the expiration time", OPC 10000-4 §7.40.6; OPC 10000-6 §6.5.2.3). A source that fails or does not return costs no session: a renewal is tried again, a reconnect waits for the next attempt, and `Close` waits for neither. Neither a token nor the text of the error of the source is logged.
 - server: `WithClientTrustList(*ua.TrustListDataType)`, the server's equivalent of the client's `TrustList`, and `Server.SetClientTrustList`, which replaces the list while the server runs (with push management that of the DefaultApplicationGroup) and closes the channels and sessions it does not accept. `Server.SetGroupTrustList` replaces the list of any group of push management, for a server that pulls its trust lists.
@@ -689,6 +690,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 
 ### Fixed
 
+- uafx/fxserver (a specification fix, OPC 10000-81 §6.2.2, §6.7.2, §8.4): the AutomationComponentLog and the ConnectionManagerLog have LogRecords for the calls of EstablishConnections, CloseConnections, EditConnectionConfigurationSets and ProcessConnectionConfigurationSets that the Call service refuses before the Method runs, with the TraceContext of the client (OPC 10000-26 §5.6.3, §5.6.4) and without arguments. A refused call of the ConnectionManager has one record for each ConnectionConfigurationSet of the server it names, one when it names none. A request without a Session has none.
 - server: the UserName of a ModificationInfo of a modified read is the user of the session that made the HistoryUpdate ("The name of the user that made the modification", OPC 10000-11 §6.6.3, §6.5.3.3); it was never set. The `Historian` keeps it, a `HistoryProvider` of the application may (`UserHistoryProvider`). It is null for an anonymous session.
 - server: the counters of SubscriptionDiagnosticsDataType that stayed 0 (OPC 10000-5 §12.15): DiscardedMessageCount (an overflow of the retransmission queue, and a message the session may not receive any more when it is to be sent again), LatePublishRequestCount and CurrentKeepAliveCount (the entries of the LATE and the KEEPALIVE state of OPC 10000-4 §5.14.1.2), CurrentLifetimeCount (the publishing cycles without a Publish request), MonitoringQueueOverflowCount and EventQueueOverflowCount. NextSequenceNumber follows the subscription itself: after a Publish response that could not be sent, or while diagnostics were disabled, it was that of an earlier message.
 - server: when the last Subscription of a Session is deleted, by DeleteSubscriptions or because its lifetime expired, the Publish requests queued for the Session are answered with `Bad_NoSubscription` (OPC 10000-4 §5.14.8.1), where only TransferSubscriptions did so; a Publish request that arrives as the last Subscription leaves is answered too. They waited for a new Subscription, or for their timeout. A Session that is closed still answers them with `Bad_SessionClosed`.
@@ -723,6 +725,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 
 ### Tests
 
+- uafx/fxserver: `TestAutomationComponentLog_Refused`, `TestConnectionManagerLogRefused` and `TestConnectionManagerLogRefused_NoSession`; `TestConnectionManagerLog` expects a record of a call with an argument of the wrong type. server: `TestObserveRefusedCalls`.
 - server: `TestMapNamespace_WriteType`, and the matrices in `TestWrite_DataType` (a matrix of Variants of the subtypes is taken), `TestWrite_StructureDataType` and `TestWrite_NoSubDataTypes`. `TestMapNamespace_ValueAndDataTypeByGoType` expects the DataType UInt16 for a uint16.
 - server: `TestHistoryUpdate_UserName`, `TestHistoryUpdate_UserHistoryProvider`.
 - server: `TestDiagnostics_DiscardedMessages`, `TestDiagnostics_SubscriptionStates`, `TestDiagnostics_SubscriptionStatesLive`, `TestDiagnostics_QueueOverflows`; `TestEventAccess_ReceiveEvents` with the discarded message.

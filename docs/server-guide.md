@@ -245,6 +245,15 @@ The server does not know what the methods of an application change (Part 4
 AuditUpdateMethodEventType event for each call, or report an event of your own
 with `Server.ReportAuditEvent` in the handler and with
 `Server.AuditRefusedCalls` for the calls that do not reach it.
+`Server.ObserveRefusedCalls` tells a log of your own of those calls, also with
+auditing off; it gets the calls of Sessions only.
+
+The server reports AuditUpdateMethodEventType itself where no Part has a subtype
+for the Method: "These method calls shall generate an audit Event of type
+AuditUpdateMethodEventType or subtypes of it" (Part 4 §6.5.9). It is abstract
+(Part 5 §6.4.27, Table 51), as the EventTypes of Part 3 are: they are never
+instantiated in the AddressSpace, and their "Event occurrences" are "only exposed
+via a Subscription" (Part 3 §4.7.2).
 
 ### Method audit events
 

@@ -39,6 +39,24 @@ func (s *Server) AuditRefusedCalls(objectID, methodID *ua.NodeID, report Refused
 	s.refusedCalls[methodKey(objectID, methodID)] = report
 }
 
+// ObserveRefusedCalls makes report learn of the calls [Server.AuditRefusedCalls]
+// is for, whether auditing is on or not, for an application that keeps a log of
+// its own of the calls of a Method (the LogRecords of OPC 10000-26). It gets
+// those of a Session only: a request without one, or that the server refuses as
+// a whole, is not seen. report must bound what it keeps, as any Session may
+// cause it, also one that may not call the Method. It holds until another
+// handler of the Method is registered or report is nil; call it after
+// registering the handler.
+func (s *Server) ObserveRefusedCalls(objectID, methodID *ua.NodeID, report RefusedCallReport) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if report == nil {
+		delete(s.refusedObservers, methodKey(objectID, methodID))
+		return
+	}
+	s.refusedObservers[methodKey(objectID, methodID)] = report
+}
+
 // RegisterAuditedMethod is RegisterSerialMethod for a Method that modifies
 // the AddressSpace, writes a value or modifies the state of the system: with
 // auditing on ([WithAuditing]) each call reports an
@@ -78,14 +96,18 @@ func (s *Server) methodName(nid *ua.NodeID) string {
 // refuseCall is the result of the call m that is refused with res before its
 // handler runs.
 func (s *Server) refuseCall(ctx context.Context, m *ua.CallMethodRequest, res *ua.CallMethodResult) *ua.CallMethodResult {
-	if m.ObjectID == nil || m.MethodID == nil || !s.auditing.Load() {
+	if m.ObjectID == nil || m.MethodID == nil {
 		return res
 	}
+	key := methodKey(m.ObjectID, m.MethodID)
 	s.mu.Lock()
-	report := s.refusedCalls[methodKey(m.ObjectID, m.MethodID)]
+	audit, observe := s.refusedCalls[key], s.refusedObservers[key]
 	s.mu.Unlock()
-	if report != nil {
-		report(ctx, m.ObjectID, m.MethodID, m.InputArguments, res.StatusCode)
+	if audit != nil && s.auditing.Load() {
+		audit(ctx, m.ObjectID, m.MethodID, m.InputArguments, res.StatusCode)
+	}
+	if mc, ok := MethodCallerFromContext(ctx); observe != nil && ok && mc.SessionID != nil {
+		observe(ctx, m.ObjectID, m.MethodID, m.InputArguments, res.StatusCode)
 	}
 	return res
 }

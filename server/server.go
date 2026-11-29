@@ -95,9 +95,11 @@ type Server struct {
 
 	// methods stores registered server-side method handlers keyed by "objectID\x00methodID".
 	methods map[string]MethodHandler
-	// refusedCalls are the reports of the audit events of refused calls,
+	// refusedCalls are the reports of the audit events of refused calls and
+	// refusedObservers those of ObserveRefusedCalls,
 	// by the key of methods (AuditRefusedCalls).
-	refusedCalls map[string]RefusedCallReport
+	refusedCalls     map[string]RefusedCallReport
+	refusedObservers map[string]RefusedCallReport
 	// files are the FileObjects, whose handles end with their session.
 	files fileRegistry
 	// guards are the Guards of AddGuard: a slice AddGuard replaces, never
@@ -415,16 +417,17 @@ func New(opts ...Option) (*Server, error) {
 	}
 
 	s := &Server{
-		url:          listenURL,
-		cfg:          cfg,
-		cb:           newServerChannelBroker(cfg, listenURL),
-		sb:           newSessionBroker(cfg.logger),
-		handlers:     make(map[uint16]Handler),
-		methods:      make(map[string]MethodHandler),
-		refusedCalls: make(map[string]RefusedCallReport),
-		eventItems:   newEventItemRegistry(),
-		alarms:       newAlarmManager(),
-		historyCPs:   newHistoryCPRegistry(nil),
+		url:              listenURL,
+		cfg:              cfg,
+		cb:               newServerChannelBroker(cfg, listenURL),
+		sb:               newSessionBroker(cfg.logger),
+		handlers:         make(map[uint16]Handler),
+		methods:          make(map[string]MethodHandler),
+		refusedCalls:     make(map[string]RefusedCallReport),
+		refusedObservers: make(map[string]RefusedCallReport),
+		eventItems:       newEventItemRegistry(),
+		alarms:           newAlarmManager(),
+		historyCPs:       newHistoryCPRegistry(nil),
 		namespaces: []NameSpace{
 			NewNameSpace("http://opcfoundation.org/UA/"), // ns:0
 		},
@@ -560,17 +563,18 @@ func newServerNoNS(opts ...Option) (*Server, error) {
 	}
 
 	s := &Server{
-		url:          listenURL,
-		cfg:          cfg,
-		cb:           newServerChannelBroker(cfg, listenURL),
-		sb:           newSessionBroker(cfg.logger),
-		handlers:     make(map[uint16]Handler),
-		methods:      make(map[string]MethodHandler),
-		refusedCalls: make(map[string]RefusedCallReport),
-		eventItems:   newEventItemRegistry(),
-		alarms:       newAlarmManager(),
-		historyCPs:   newHistoryCPRegistry(nil),
-		namespaces:   nil, // caller fills this in
+		url:              listenURL,
+		cfg:              cfg,
+		cb:               newServerChannelBroker(cfg, listenURL),
+		sb:               newSessionBroker(cfg.logger),
+		handlers:         make(map[uint16]Handler),
+		methods:          make(map[string]MethodHandler),
+		refusedCalls:     make(map[string]RefusedCallReport),
+		refusedObservers: make(map[string]RefusedCallReport),
+		eventItems:       newEventItemRegistry(),
+		alarms:           newAlarmManager(),
+		historyCPs:       newHistoryCPRegistry(nil),
+		namespaces:       nil, // caller fills this in
 		status: &ua.ServerStatusDataType{
 			StartTime:      time.Now(),
 			CurrentTime:    time.Now(),
@@ -686,6 +690,7 @@ func (s *Server) RegisterSerialMethod(objectID, methodID *ua.NodeID, handler Met
 	defer s.mu.Unlock()
 	s.methods[methodKey(objectID, methodID)] = handler
 	delete(s.refusedCalls, methodKey(objectID, methodID))
+	delete(s.refusedObservers, methodKey(objectID, methodID))
 }
 
 func methodKey(objectID, methodID *ua.NodeID) string {

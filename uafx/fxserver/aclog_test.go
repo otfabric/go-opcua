@@ -345,3 +345,41 @@ func TestCleanupFailureLogged(t *testing.T) {
 	require.Eventually(t, func() bool { _, ok := f.conns.Status(ep); return !ok }, 10*time.Second, 5*time.Millisecond)
 	require.Len(t, cleanups(fxserver.SeverityWarning), 1)
 }
+
+// TestAutomationComponentLog_Refused: a call of EstablishConnections or
+// CloseConnections that the Call service refuses before the Method runs has a
+// record ("LogRecords for all calls", Part 81 §6.2.2), without auditing too and
+// without its arguments.
+func TestAutomationComponentLog_Refused(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	ac := &denyCalls{}
+	f := newFX(t, fxserver.ConnectionOptions{Log: &fxserver.LogOptions{}}, server.WithAccessController(ac))
+	l := f.conns.Log(f.id(ctlID))
+	ac.refused.Store(true)
+	_, _, err := uafx.CloseConnections(ctx, f.c, f.id(ctlID), []*ua.NodeID{f.id(9999)}, false)
+	require.ErrorIs(t, err, ua.StatusBadUserAccessDenied)
+	ac.refused.Store(false)
+	tctx := opcua.WithSpanContext(ctx, &ua.SpanContextDataType{TraceID: ua.NewGUID("72962B91-FA75-4AE6-8D28-B404DC7DAF64"), SpanID: 8})
+	for _, r := range browse(t, f.c, f.id(ctlID), id.HasComponent) {
+		if r.BrowseName.Name != "EstablishConnections" {
+			continue
+		}
+		res, err := f.c.Call(tctx, &ua.CallMethodRequest{ObjectID: f.id(ctlID), MethodID: r.NodeID.NodeID, InputArguments: []*ua.Variant{ua.MustVariant("a secret")}})
+		require.NoError(t, err)
+		require.Equal(t, ua.StatusBadArgumentsMissing, res.StatusCode)
+	}
+	recs := l.Records()
+	require.Len(t, recs, 2)
+	for i, x := range []struct {
+		method string
+		sc     ua.StatusCode
+	}{{"CloseConnections", ua.StatusBadUserAccessDenied}, {"EstablishConnections", ua.StatusBadArgumentsMissing}} {
+		assert.Equal(t, x.method+" of "+f.id(ctlID).String()+": "+x.sc.Error(), recs[i].Message.Text)
+		assert.True(t, sameNode(f.id(ctlID), recs[i].SourceNode))
+		assert.Equal(t, "Attribute/Call", recs[i].SourceName)
+		assert.Equal(t, fxserver.SeverityError, recs[i].Severity)
+		assert.Equal(t, map[string]any{"StatusCodeId": x.sc, "ErrorCode": x.sc}, data(recs[i]))
+	}
+	assert.Equal(t, uint64(8), recs[1].TraceContext.ParentSpanID)
+}

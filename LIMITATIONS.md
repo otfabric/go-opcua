@@ -178,7 +178,8 @@ behaviour you may notice, and the deviations of peers are in
   refused call of a Method with a secret argument (UpdateCertificate with the
   wrong arguments, StartNewKeyPairRequest, SetSecurityKeys) reports null for
   each argument. The LogRecords of a UAFX AutomationComponent and
-  ConnectionManager have no entry for a call that the Call service refuses.
+  ConnectionManager have no entry for a Call request that the server refuses as a
+  whole.
 - ResetToServerDefaults (Part 12 §7.10.13) publishes SHUTDOWN_4 but does not
   restart the server: the application does (`PushManagement.OnReset`).
 - Part 13 Aggregates: the AggregateFilter of a monitored item (Part 4
