@@ -5,6 +5,7 @@ package server
 import (
 	"crypto/x509"
 	"slices"
+	"time"
 
 	"github.com/otfabric/go-opcua/internal/trustlist"
 	"github.com/otfabric/go-opcua/ua"
@@ -141,7 +142,9 @@ func newTrustList(d *ua.TrustListDataType, maxSize uint32) (*trustList, ua.Statu
 
 // verify validates a client certificate (chain) against the trust list, see
 // trustlist.List.Verify.
-func (tl *trustList) verify(certs []*x509.Certificate) ua.StatusCode { return tl.list.Verify(certs) }
+func (tl *trustList) verify(certs []*x509.Certificate, now time.Time) ua.StatusCode {
+	return tl.list.Verify(certs, now)
+}
 
 // crlIssuer returns the RawIssuer of a DER CRL, nil if it does not parse.
 func crlIssuer(der []byte) []byte {

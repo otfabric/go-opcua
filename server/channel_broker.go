@@ -162,7 +162,20 @@ func (c *channelBroker) RegisterConn(ctx context.Context, conn *uacp.Conn, local
 	cfg.LocalKey = localKey
 	cfg.LocalIdentity = c.localIdentity
 	cfg.Logger = c.logger
-	cfg.ClientCertificateValidator = c.clientCertificateValidator
+	// The validator runs on the goroutine that reads the channel, for every
+	// OpenSecureChannel request. A renewal it refuses ends the channel
+	// (Part 4 §6.1.7): the requests that still wait for the handler are
+	// dropped with the writer.
+	var w *channelWriter
+	if validate := c.clientCertificateValidator; validate != nil {
+		cfg.ClientCertificateValidator = func(der []byte) error {
+			err := validate(der)
+			if err != nil {
+				w.refused.Store(true)
+			}
+			return err
+		}
+	}
 	cfg.ECCSignLegacyKeyLength = c.eccSignLegacyKeyLength
 
 	c.mu.Lock()
@@ -200,7 +213,7 @@ func (c *channelBroker) RegisterConn(ctx context.Context, conn *uacp.Conn, local
 		return err
 	}
 
-	w := newChannelWriter(sc, conn, c.logger, c.writeTimeout, c.maxPending)
+	w = newChannelWriter(sc, conn, c.logger, c.writeTimeout, c.maxPending)
 
 	c.mu.Lock()
 	if c.closed {
@@ -322,6 +335,9 @@ func (c *channelBroker) receive(ctx context.Context, sc *uasc.SecureChannel, w *
 				continue
 			}
 			c.logger.Error("secure channel error", "secure_channel_id", secureChannelID, "error", msg.Err)
+			if w.refused.Load() {
+				w.close()
+			}
 			return
 		}
 		if msg.Request() == nil {
@@ -330,6 +346,11 @@ func (c *channelBroker) receive(ctx context.Context, sc *uasc.SecureChannel, w *
 			if resp := msg.Response(); resp != nil {
 				c.logger.Error("server received a response", "secure_channel_id", secureChannelID, "type", fmt.Sprintf("%T", resp))
 			}
+			continue
+		}
+
+		if w.refused.Load() {
+			c.logger.Debug("dropping a request of a client whose certificate is not accepted", "secure_channel_id", secureChannelID, "request_id", msg.RequestID)
 			continue
 		}
 
@@ -347,6 +368,49 @@ func (c *channelBroker) receive(ctx context.Context, sc *uasc.SecureChannel, w *
 			return
 		}
 		queue <- inbound{reqID: msg.RequestID, req: msg.Request(), sc: sc, secureChannelID: secureChannelID, w: w}
+	}
+}
+
+// refusedDrainTimeout bounds how long a channel whose client certificate a
+// new trust list does not accept is kept for the responses in flight.
+const refusedDrainTimeout = 5 * time.Second
+
+// recheckChannels closes the open channels whose client certificate validate
+// does not accept, after a change of the trust list: "Once the Method
+// response is returned the Server shall force existing SecureChannels
+// affected by the changes to renegotiate and use the new Server Certificate
+// and/or TrustLists. Servers may close SecureChannels without discarding any
+// Sessions or Subscriptions" (OPC 10000-12 §7.10.9). The requests the server
+// has received, ApplyChanges among them, are answered first, and no new ones
+// are taken.
+//
+// A channel that is being opened with the list before is not missed: it is
+// registered, with its certificate, before the validator is asked.
+func (c *channelBroker) recheckChannels(validate func([]byte) error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return
+	}
+	for id, sc := range c.s {
+		cert := sc.RemoteCertificate()
+		if len(cert) == 0 {
+			continue
+		}
+		err := validate(cert)
+		if err == nil {
+			continue
+		}
+		c.logger.Warn("the trust list no longer accepts the client certificate, closing the secure channel", "secure_channel_id", id, "error", err)
+		w := c.writers[sc]
+		w.refused.Store(true)
+		c.wg.Add(1)
+		go func() {
+			defer c.wg.Done()
+			w.drain(refusedDrainTimeout)
+			_ = sc.Close()
+			w.close()
+		}()
 	}
 }
 

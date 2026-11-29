@@ -500,8 +500,10 @@ GetRejectedList.
 - **The first trust list** must trust the manager's certificate (or its CA),
   or nobody can connect securely to change it.
 - **Changes are transactional**: they take effect at ApplyChanges, so a
-  half-written trust list never validates a channel; channels already open
-  keep their certificate and stay up.
+  half-written trust list never validates a channel. A new application trust
+  list is applied to the open channels too: those whose client certificate it
+  does not accept are closed ([below](#certificates-of-open-connections)).
+  The others stay up, and keep the server certificate they were opened with.
 - **Limits.** CloseAndUpdate checks every certificate and CRL, accepts only
   CRLs signed by a CA of the lists, at most 1024 entries and
   `MaxTrustListSize` bytes.
@@ -1026,7 +1028,8 @@ above. The other bits are refused.
 
 `Client.SetTrustList` replaces the list of a running client. If it no longer
 accepts the certificate of the current connection, the client closes the
-connection, and with AutoReconnect connects again once the certificate passes.
+connection, and with AutoReconnect connects again once the certificate passes
+([Certificates of open connections](#certificates-of-open-connections)).
 
 ### Unknown Server Certificates
 
@@ -1062,7 +1065,87 @@ s, _ := server.New(
 )
 ```
 
-Untrusted clients receive `BadCertificateUntrusted`.
+Untrusted clients receive `BadCertificateUntrusted`. The validator is called
+again at every renewal of the SecurityToken, see below. `WithPushManagement`
+validates against its trust list, revocation lists included; a CA without a
+revocation list is no error there.
+
+### Certificates of Open Connections
+
+"ApplicationInstanceCertificates verification shall be executed every time the
+SecurityToken is renewed for a SecureChannel" (OPC 10000-4 §6.1.7). Client and
+server do it on opc.tcp and opc.wss: the client validates the server
+certificate before it sends the renewal (at three quarters of the token
+lifetime, 45 minutes by default, `opcua.Lifetime`), the server the client
+certificate before it answers it. It is the validation of a new connection,
+with the current trust list, the current time and the options in force, so a
+certificate, an issuer or (client, `TrustList`) a revocation list that has
+expired, and a certificate that was revoked, end the connection at the next
+renewal. There is no option to leave the check out other than those that
+validate less to begin with (`InsecureSkipVerify`, no server validator).
+
+A certificate that is no longer accepted closes the channel: applications
+"shall never communicate with another application that they do not trust"
+(§6.1.3).
+
+| Event | Client | Server |
+|-------|--------|--------|
+| Renewal of the SecurityToken | Validates the server certificate, with `OnUntrustedCertificate` where set; a refusal closes the connection and no renewal is sent | Validates the client certificate (trust list or `WithClientCertificateValidator`); a refusal sends the Error message, closes the connection and drops the requests that still wait |
+| Trust list replaced | `Client.SetTrustList` validates the current connection and closes it on a refusal | ApplyChanges and ResetToServerDefaults of push management validate every open channel; one that is refused gets the responses to the requests already received (at most 5 s) and is closed. Sessions and subscriptions live on until they time out (OPC 10000-12 §7.10.9: "Servers may close SecureChannels without discarding any Sessions or Subscriptions") |
+| Certificate trusted again, or replaced | With AutoReconnect, connects again, see below | Accepts the next OpenSecureChannel; the session can be activated on it |
+
+A validator of the application (`WithClientCertificateValidator`) that changes
+its mind takes effect for open channels at their next renewal.
+
+**Reconnecting after a security failure.** With AutoReconnect a client that
+closed the connection, or whose connection the server closed for its
+certificate, reconnects every `ReconnectInterval`. "In case of security
+failures, the Client shall use the GetEndpoints Service to fetch the most up
+to date security information from the Server" (§6.7): before each attempt it
+reads the endpoints and takes the certificate of the one with its
+SecurityPolicy and SecurityMode, which a new connection validates in full, as
+the first one. So the client recovers when the server installs a certificate
+it accepts, or when `SetTrustList` gives it a list that accepts the present
+one; until then every attempt fails. With `InsecureSkipVerify` a client takes
+another certificate only when the server answers `Bad_CertificateInvalid`,
+which it does for an OpenSecureChannel made for a certificate it no longer
+has. A client whose own certificate was replaced or revoked needs a new
+`Client` with the new one.
+
+**Operating a trust list with revocation.** The library does not fetch trust
+lists in the background and does not excuse a missing or expired revocation
+list because the GDS cannot be reached: a connection whose revocation status
+becomes unknown ends at the next renewal
+(`Bad_CertificateRevocationUnknown`, `Bad_CertificateIssuerRevocationUnknown`),
+unless `TrustListValidation` suppresses that bit. The application therefore
+
+- reads the trust list from the GDS periodically, well before the first
+  nextUpdate of its lists and at least every `UpdateFrequency` the GDS gives
+  (`gds.PullClient.ReadTrustList`), and passes the whole list to
+  `Client.SetTrustList`, or to the server through push management;
+- replaces it in one call. `SetTrustList` and ApplyChanges swap the whole list
+  at once, so a validation uses either the old or the new one. Pull into a new
+  `ua.TrustListDataType` and do not change one that was passed: a failed pull
+  leaves the current list in use;
+- monitors the nextUpdate of every revocation list, and the validity of the
+  certificates and CAs, and alerts while there is time to reach the GDS:
+
+```go
+for _, der := range slices.Concat(tl.TrustedCrls, tl.IssuerCrls) {
+    crl, err := x509.ParseRevocationList(der)
+    if err != nil || time.Until(crl.NextUpdate) < 24*time.Hour {
+        alert("revocation list expires soon or does not parse", err)
+    }
+}
+```
+
+- after a revocation replaces the certificate (`gds.PullClient.Enroll`, or
+  UpdateCertificate for a server); the peers that see the new one connect
+  again as above.
+
+On opc.https, and on opc.wss with opcua+uajson, TLS protects the connection
+and there is no SecurityToken to renew: the application certificates of a
+session are validated when it is created and activated only.
 
 ### Skipping Validation (Development Only)
 
@@ -1081,7 +1164,8 @@ c, _ := opcua.NewClient(endpoint,
 > **Warning:** `InsecureSkipVerify` disables all certificate validation. The certificate is still parsed for its public key, but trust chain, expiration, and usage are not checked. Never use this in production.
 
 `Client.PeerCertificate` returns the server certificate of the active
-secure channel as the client checked it when it opened that channel: the
+secure channel as the client last checked it (when it opened the channel,
+renewed its SecurityToken or got a new trust list): the
 certificate, the security mode and policy, whether it was validated
 (`Verified`, false with `InsecureSkipVerify`, for an accepted certificate
 that is not trusted, or without message security)

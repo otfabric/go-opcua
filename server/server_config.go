@@ -420,6 +420,12 @@ func WithIssuedTokenPolicy(issuedTokenType, issuerEndpointURL string) Option {
 // by a connecting client during OpenSecureChannel (and again at CreateSession
 // as defense-in-depth). The certificate is provided as DER-encoded bytes.
 //
+// It is called for the renewals of the SecurityToken as well
+// ("ApplicationInstanceCertificates verification shall be executed every time
+// the SecurityToken is renewed for a SecureChannel", OPC 10000-4 §6.1.7): a
+// certificate it accepted before but no longer accepts ends the connection.
+// It may be called concurrently for different channels.
+//
 // Return nil to accept the client, or a ua.StatusCode error to reject it.
 // ua.StatusBadCertificateUntrusted is the appropriate code when the certificate
 // is not in the server's configured trust store.
@@ -433,7 +439,8 @@ type ClientCertificateValidator func(certDER []byte) error
 // clients' application certificates against the provided CA certificate pool.
 // Clients that present a certificate not signed by one of the provided CA
 // certificates are rejected with BadCertificateUntrusted at OpenSecureChannel
-// (CreateSession retains the same check as defense-in-depth).
+// (CreateSession retains the same check as defense-in-depth), also when the
+// SecurityToken is renewed and the certificate, or a CA, has expired since.
 //
 // Each caCertDER is a DER-encoded X.509 CA certificate (or a trusted
 // self-signed application instance certificate). Brainpool and Ed448 keys
@@ -477,7 +484,8 @@ func WithClientCertificateTrustList(caCertDER ...[]byte) Option {
 // application decides which clients it trusts, e.g. from a trust list it
 // keeps and changes while the server runs, and records the certificates it
 // refuses for an administrator to review (Part 12 §7.8.2.2 calls them the
-// rejected list). The certificate the validator gets is the one the client
+// rejected list). A trust list that changes applies to open channels when
+// their SecurityToken is renewed. The certificate the validator gets is the one the client
 // sent, which may be followed by its issuers (Part 6 §6.7.2).
 //
 // It replaces the validator of [WithClientCertificateTrustList] (the option

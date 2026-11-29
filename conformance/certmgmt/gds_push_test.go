@@ -176,7 +176,7 @@ func TestGDSPush_Authorization(t *testing.T) {
 func TestGDSPush_TrustList(t *testing.T) {
 	p := pki(t)
 	url := pushServer(t, server.PushManagement{})
-	_, g := pushAdminClient(t, url)
+	admin, g := pushAdminClient(t, url)
 	ctx := context.Background()
 
 	_, err := pushDial(t, url, ua.MessageSecurityModeSignAndEncrypt, p.issuedCert, p.issuedKey, false)
@@ -199,13 +199,25 @@ func TestGDSPush_TrustList(t *testing.T) {
 	_, err = c.ReadValue(ctx, ua.NewNumericNodeID(0, id.ServerServerStatusState))
 	require.NoError(t, err)
 
-	// Remove the CA again; the channel that is open stays.
+	// Remove the CA again. The channel that is open ends ("the Server shall
+	// force existing SecureChannels affected by the changes to renegotiate
+	// and use the new Server Certificate and/or TrustLists", Part 12
+	// §7.10.9), the one of the manager stays.
 	require.NoError(t, g.RemoveCertificate(ctx, gds.Thumbprint(p.caCert), true))
 	require.NoError(t, g.ApplyChanges(ctx))
 	_, err = pushDial(t, url, ua.MessageSecurityModeSignAndEncrypt, p.issuedCert, p.issuedKey, false)
 	require.ErrorIs(t, err, ua.StatusBadCertificateUntrusted)
+	eventually(t, func() bool { return c.State() == opcua.Closed }, "the channel of a client that is no longer trusted stays open")
 	_, err = c.ReadValue(ctx, ua.NewNumericNodeID(0, id.ServerServerStatusState))
+	require.Error(t, err)
+	_, err = g.GetRejectedList(ctx)
 	require.NoError(t, err)
+
+	// The manager removes itself: it gets the response, then its channel
+	// ends too.
+	require.NoError(t, g.RemoveCertificate(ctx, gds.Thumbprint(p.clientCert), true))
+	require.NoError(t, g.ApplyChanges(ctx))
+	eventually(t, func() bool { return admin.State() == opcua.Closed }, "the manager stays connected")
 }
 
 // TestGDSPush_SigningRequest: CreateSigningRequest for the existing key, a

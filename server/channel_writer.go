@@ -86,6 +86,10 @@ type channelWriter struct {
 	exited  chan struct{} // closed when run has returned
 	stopped sync.Once
 
+	// refused is set when the client certificate of the channel is no longer
+	// accepted: requests that arrive from then on are dropped.
+	refused atomic.Bool
+
 	// deliver, if set, takes the responses instead of the secure channel:
 	// the HTTPS transport hands each one to the HTTP request it answers.
 	// It must not block. conn is nil then.
@@ -138,6 +142,24 @@ func (w *channelWriter) release() {
 	select {
 	case <-w.slots:
 	default:
+	}
+}
+
+// drain waits until no request is in flight, the writer ends or timeout has
+// passed.
+func (w *channelWriter) drain(timeout time.Duration) {
+	deadline := time.NewTimer(timeout)
+	defer deadline.Stop()
+	poll := time.NewTicker(5 * time.Millisecond)
+	defer poll.Stop()
+	for len(w.slots) > 0 {
+		select {
+		case <-w.done:
+			return
+		case <-deadline.C:
+			return
+		case <-poll.C:
+		}
 	}
 }
 

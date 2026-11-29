@@ -2,7 +2,11 @@
 
 package server
 
-import "github.com/otfabric/go-opcua/ua"
+import (
+	"time"
+
+	"github.com/otfabric/go-opcua/ua"
+)
 
 // SetPubSubBeforeReconcile makes fn run in every CloseAndUpdate and
 // UpdatePubSubConfiguration of s between reading the PubSub configuration
@@ -19,3 +23,7 @@ func SetPubSubBeforeReconcile(s *Server, fn func()) {
 func SetPubSubUpdateBefore(u *PubSubConfigurationUpdate, before *ua.PubSubConfigurationDataType) {
 	u.before = before
 }
+
+// SetTrustClock makes now the clock of the validation of certificates against
+// the trust lists of push management of s, which has not been started.
+func SetTrustClock(s *Server, now func() time.Time) { s.push.trustNow = now }

@@ -405,6 +405,8 @@ type pushManager struct {
 	alarms *certAlarms
 	// now is the clock of the alarms and the transaction diagnostics.
 	now func() time.Time
+	// trustNow is the clock of the validation against the trust lists.
+	trustNow func() time.Time
 }
 
 // certKey names a certificate of a group.
@@ -437,9 +439,10 @@ func (p *pendingCert) deletes() bool { return p.cert == nil }
 
 func newPushManager(cfg *PushManagement, sc *serverConfig) *pushManager {
 	m := &pushManager{
-		cfg:     *cfg,
-		csrKeys: map[certKey]crypto.Signer{},
-		now:     time.Now,
+		cfg:      *cfg,
+		csrKeys:  map[certKey]crypto.Signer{},
+		now:      time.Now,
+		trustNow: time.Now,
 	}
 	m.diag.result = ua.StatusOK
 	initial := [numDefaultGroups]*ua.TrustListDataType{cfg.TrustList, cfg.HTTPSTrustList, cfg.UserTokenTrustList}
@@ -499,7 +502,7 @@ func (m *pushManager) validateWith(k groupKind, der []byte) ua.StatusCode {
 		m.reject(der)
 		return ua.StatusBadCertificateInvalid
 	}
-	if sc := m.groups[k].trust.Load().verify(certs); sc != ua.StatusOK {
+	if sc := m.groups[k].trust.Load().verify(certs, m.trustNow()); sc != ua.StatusOK {
 		m.reject(certs[0].Raw)
 		return sc
 	}
@@ -762,7 +765,9 @@ func (m *pushManager) checkDeletesLocked(certs []*pendingCert) ua.StatusCode {
 // applyLocked applies the transaction (ApplyChanges, Part 12 §7.10.9): the
 // trust lists for the validation of new channels, sessions and TLS
 // connections, and the certificates for new channels and TLS connections.
-// Channels that are open keep their certificate until they are closed.
+// Channels that are open keep the server certificate until they are closed;
+// those whose client certificate the new trust list does not accept are
+// closed (recheckChannels).
 //
 // "When ApplyChanges is called the Server verifies that all the changes are
 // consistent and can be applied without errors. If any errors are found
@@ -797,6 +802,9 @@ func (m *pushManager) applyLocked(ctx context.Context) ua.StatusCode {
 	}
 	if appCerts {
 		m.s.initEndpoints()
+	}
+	if tx.trust[groupApplication] != nil {
+		m.s.cb.recheckChannels(m.validateClient)
 	}
 	m.endDiagnostics(ua.StatusOK)
 	m.evaluateAlarms()

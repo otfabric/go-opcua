@@ -208,10 +208,13 @@ func dial(url string, cert []byte, key *rsa.PrivateKey, admin bool) (*opcua.Clie
 }
 
 // certRejection reports whether err is the rejection of the client
-// certificate.
+// certificate. Bad_CertificateInvalid is not: it answers an OpenSecureChannel
+// made for a server certificate that was replaced after GetEndpoints (Part 4
+// §6.7), and the certificates here parse. That the server rejected no
+// certificate it trusts is checked with its rejected list as well.
 func certRejection(err error) bool {
 	for _, sc := range []ua.StatusCode{ua.StatusBadCertificateUntrusted, ua.StatusBadCertificateRevoked,
-		ua.StatusBadCertificateIssuerRevoked, ua.StatusBadCertificateInvalid} {
+		ua.StatusBadCertificateIssuerRevoked} {
 		if errors.Is(err, sc) {
 			return true
 		}
@@ -421,6 +424,9 @@ func TestPushChurn(t *testing.T) {
 	}
 	if strangerTried.Load() && !containsCert(rejected, p.StrangerCert) {
 		t.Error("the rejected list does not report the stranger")
+	}
+	if containsCert(rejected, p.ClientCert) {
+		t.Error("the rejected list reports a certificate every trust list trusts")
 	}
 	if !containsCert(srv.TrustList().TrustedCertificates, p.CACert) {
 		t.Error("the trust list applied last is not the server's")

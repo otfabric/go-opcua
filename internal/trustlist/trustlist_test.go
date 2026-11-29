@@ -319,17 +319,37 @@ func TestVerify(t *testing.T) {
 	inter := newCA(t, p256, "intermediate", root, nil)
 	leaf := newLeaf(t, p256, "leaf", inter, nil)
 	d := &ua.TrustListDataType{TrustedCertificates: ders(root), IssuerCertificates: ders(inter)}
-	require.Equal(t, ua.StatusOK, newList(t, d).Verify(chain(leaf)))
-	require.Equal(t, ua.StatusBadCertificateUntrusted, newList(t, &ua.TrustListDataType{IssuerCertificates: ders(root, inter)}).Verify(chain(leaf)))
+	require.Equal(t, ua.StatusOK, newList(t, d).Verify(chain(leaf), time.Now()))
+	require.Equal(t, ua.StatusBadCertificateUntrusted, newList(t, &ua.TrustListDataType{IssuerCertificates: ders(root, inter)}).Verify(chain(leaf), time.Now()))
 	d.IssuerCrls = [][]byte{newCRL(t, inter, nil, leaf)}
-	require.Equal(t, ua.StatusBadCertificateRevoked, newList(t, d).Verify(chain(leaf)))
+	require.Equal(t, ua.StatusBadCertificateRevoked, newList(t, d).Verify(chain(leaf), time.Now()))
 	d.IssuerCrls, d.TrustedCrls = nil, [][]byte{newCRL(t, root, nil, inter)}
-	require.Equal(t, ua.StatusBadCertificateIssuerRevoked, newList(t, d).Verify(chain(leaf)))
+	require.Equal(t, ua.StatusBadCertificateIssuerRevoked, newList(t, d).Verify(chain(leaf), time.Now()))
 }
 
 func TestChainStatus(t *testing.T) {
 	leaf := newLeaf(t, testpki.CurveP256, "leaf", nil, nil).X509
-	require.Equal(t, ua.StatusBadCertificateIssuerTimeInvalid, chainStatus(leaf, x509.CertificateInvalidError{Reason: x509.Expired}))
-	require.Equal(t, ua.StatusBadCertificateChainIncomplete, chainStatus(leaf, x509.UnknownAuthorityError{}))
-	require.Equal(t, ua.StatusBadCertificateInvalid, chainStatus(leaf, errors.New("other")))
+	require.Equal(t, ua.StatusBadCertificateIssuerTimeInvalid, chainStatus(leaf, x509.CertificateInvalidError{Reason: x509.Expired}, time.Now()))
+	require.Equal(t, ua.StatusBadCertificateChainIncomplete, chainStatus(leaf, x509.UnknownAuthorityError{}, time.Now()))
+	require.Equal(t, ua.StatusBadCertificateInvalid, chainStatus(leaf, errors.New("other"), time.Now()))
+}
+
+// TestVerifyPeer_Now: the validity periods and the revocation lists are those
+// at the given time.
+func TestVerifyPeer_Now(t *testing.T) {
+	const p256 = testpki.CurveP256
+	ca := newCA(t, p256, "ca", nil, func(c *x509.Certificate) { c.NotAfter = time.Now().Add(6 * time.Hour) })
+	leaf := newLeaf(t, p256, "leaf", ca, func(c *x509.Certificate) { c.NotAfter = time.Now().Add(4 * time.Hour) })
+	late := newLeaf(t, p256, "late", ca, nil)
+	l := newList(t, &ua.TrustListDataType{TrustedCertificates: ders(ca), TrustedCrls: [][]byte{newCRL(t, ca, nil)}}) // for an hour
+	at := func(c *testpki.Identity, d time.Duration) error {
+		_, err := l.VerifyPeer(chain(c), Options{Now: time.Now().Add(d)})
+		return err
+	}
+	require.NoError(t, at(leaf, 0))
+	require.ErrorIs(t, at(leaf, 2*time.Hour), ua.StatusBadCertificateRevocationUnknown)
+	require.ErrorIs(t, at(leaf, 5*time.Hour), ua.StatusBadCertificateTimeInvalid)
+	require.ErrorIs(t, at(late, 7*time.Hour), ua.StatusBadCertificateIssuerTimeInvalid)
+	require.Equal(t, ua.StatusOK, l.Verify(chain(leaf), time.Now()))
+	require.Equal(t, ua.StatusBadCertificateUntrusted, l.Verify(chain(leaf), time.Now().Add(5*time.Hour)))
 }

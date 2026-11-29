@@ -21,12 +21,18 @@ const maxChains = 16
 // so a check that has to follow the certification path, such as the
 // revocation of the issuers (Part 4 §6.1.3), can use them.
 func VerifyCertificateChains(certs []*x509.Certificate, roots *x509.CertPool, anchors []*x509.Certificate) ([][]*x509.Certificate, error) {
+	return VerifyCertificateChainsAt(certs, roots, anchors, time.Now())
+}
+
+// VerifyCertificateChainsAt is VerifyCertificateChains with now as the time
+// the validity periods are checked against.
+func VerifyCertificateChainsAt(certs []*x509.Certificate, roots *x509.CertPool, anchors []*x509.Certificate, now time.Time) ([][]*x509.Certificate, error) {
 	if len(certs) == 0 || certs[0] == nil {
 		return nil, fmt.Errorf("%w: no certificate", errors.ErrInvalidCertificate)
 	}
 	for _, c := range certs {
 		if hasEd448Signature(c) {
-			return ed448Chains(certs[0], certs[1:], anchors, time.Now())
+			return ed448Chains(certs[0], certs[1:], anchors, now)
 		}
 	}
 	intermediates := x509.NewCertPool()
@@ -40,6 +46,7 @@ func VerifyCertificateChains(certs []*x509.Certificate, roots *x509.CertPool, an
 		Roots:         roots,
 		Intermediates: intermediates,
 		KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageAny},
+		CurrentTime:   now,
 	})
 }
 

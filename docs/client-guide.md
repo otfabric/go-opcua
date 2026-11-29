@@ -495,7 +495,7 @@ if _, err := c.Read(ctx, req); err != nil {
 | `InsecureNoSecurity()` | Connect without message security; required for policy None over opc.tcp (INSECURE) |
 | `InsecureSkipVerify()` | Skip server certificate validation (INSECURE, dev only) |
 | `TrustedCertificates(certs...)` | Add CA/self-signed certs to trust pool |
-| `TrustList(tl)` | Validate server certificates against a whole trust list with its revocation lists ([security guide](security.md#trust-list-with-revocation-client)); `Client.SetTrustList` replaces it |
+| `TrustList(tl)` | Validate server certificates against a whole trust list with its revocation lists ([security guide](security.md#trust-list-with-revocation-client)), for new connections and at every renewal of the SecurityToken; `Client.SetTrustList` replaces it |
 | `TrustListValidation(o)` | Suppress a missing revocation list of the `TrustList` |
 | `OnUntrustedCertificate(h)` | Decide about a valid server certificate that is not trusted ([security guide](security.md#unknown-server-certificates)) |
 | `InsecureAcceptAnyValidCertificate()` | Accept every valid server certificate, trusted or not (INSECURE) |
@@ -1465,6 +1465,12 @@ c, _ := opcua.NewClient("opc.tcp://server:4840",
 | `Disconnected` | Lost connection, also a [session keep-alive](#session-keep-alive) without response (auto-reconnect will trigger) |
 | `Reconnecting` | Recovery in progress |
 
+The client closes a connection whose server certificate it no longer accepts,
+at a renewal of the SecurityToken or by `SetTrustList`. After that, as after
+any security failure, it reads the endpoints of the server before it dials
+again and validates the certificate it finds there (OPC 10000-4 §6.7); see the
+[security guide](security.md#certificates-of-open-connections).
+
 With `AutoReconnect(true)` (default), reconnect runs Transfer → Republish → Recreate
 per subscription. A recreated subscription keeps the publishing mode last set
 with `SetPublishingMode` and the triggering links of `SetTriggering`; links the
@@ -1818,6 +1824,11 @@ lists expire, so a client that keeps running pulls the list again:
 tl, err := pc.ReadTrustList(ctx, e.ApplicationID, nil)
 err = client.SetTrustList(tl)    // a connection to a revoked server is closed
 ```
+
+Do this periodically and before a nextUpdate passes: the certificate of the
+server is validated again at every renewal of the SecurityToken, and a list
+that has expired by then ends the connection, also when the GDS cannot be
+reached ([security guide](security.md#certificates-of-open-connections)).
 
 Registering needs the DiscoveryAdmin role and a certificate request the
 CertificateAuthorityAdmin role, or a session of the application itself.

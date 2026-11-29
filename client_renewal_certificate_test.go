@@ -1,0 +1,555 @@
+// SPDX-License-Identifier: MIT
+
+package opcua_test
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/x509"
+	"errors"
+	"fmt"
+	"io"
+	"math/big"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/otfabric/go-opcua"
+	opcuaerrors "github.com/otfabric/go-opcua/errors"
+	"github.com/otfabric/go-opcua/internal/testutil/testpki"
+	"github.com/otfabric/go-opcua/internal/testutil/testport"
+	"github.com/otfabric/go-opcua/server"
+	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uapolicy"
+	"github.com/otfabric/go-opcua/uasc"
+)
+
+// OPC 10000-4 §6.1.7: "ApplicationInstanceCertificates verification shall be
+// executed every time the SecurityToken is renewed for a SecureChannel."
+
+const renewalServerURI = "urn:otfabric:opcua:test:renewal"
+
+// renewalPKI is a root CA, a CA below it and a server certificate of that
+// CA, valid for the given times from now on.
+type renewalPKI struct {
+	root, inter, server *testpki.Identity
+	crlValidity         time.Duration
+}
+
+func newRenewalPKI(t *testing.T, root, inter, leaf, crl time.Duration) *renewalPKI {
+	t.Helper()
+	ca := func(name string, valid time.Duration, issuer *testpki.Identity) *testpki.Identity {
+		tmpl := testpki.CertTemplate(name, "")
+		tmpl.NotAfter = time.Now().Add(valid)
+		tmpl.IsCA = true
+		tmpl.KeyUsage = x509.KeyUsageCertSign | x509.KeyUsageCRLSign
+		return issueRenewal(t, tmpl, issuer)
+	}
+	p := &renewalPKI{crlValidity: crl}
+	p.root = ca("renewal root", root, nil)
+	p.inter = ca("renewal intermediate", inter, p.root)
+	p.server = p.leaf(t, leaf)
+	return p
+}
+
+// leaf issues a server certificate.
+func (p *renewalPKI) leaf(t *testing.T, valid time.Duration) *testpki.Identity {
+	t.Helper()
+	tmpl := testpki.CertTemplate("renewal server", renewalServerURI)
+	tmpl.NotAfter = time.Now().Add(valid)
+	return issueRenewal(t, tmpl, p.inter)
+}
+
+// issueRenewal issues a P-256 certificate, self-signed without an issuer.
+func issueRenewal(t *testing.T, tmpl *x509.Certificate, issuer *testpki.Identity) *testpki.Identity {
+	t.Helper()
+	key, err := testpki.NewKey(testpki.CurveP256)
+	require.NoError(t, err)
+	parent, signer := tmpl, key
+	if issuer != nil {
+		parent, signer = issuer.X509, issuer.Key
+	}
+	der, err := uapolicy.CreateCertificate(rand.Reader, tmpl, parent, key.Public(), signer)
+	require.NoError(t, err)
+	c, err := uapolicy.ParseCertificate(der)
+	require.NoError(t, err)
+	return &testpki.Identity{Cert: der, Key: key, X509: c}
+}
+
+func (p *renewalPKI) crl(t *testing.T, ca *testpki.Identity, revoked ...*testpki.Identity) []byte {
+	t.Helper()
+	tmpl := &x509.RevocationList{Number: big.NewInt(1), ThisUpdate: time.Now().Add(-time.Hour), NextUpdate: time.Now().Add(p.crlValidity)}
+	for _, c := range revoked {
+		tmpl.RevokedCertificateEntries = append(tmpl.RevokedCertificateEntries,
+			x509.RevocationListEntry{SerialNumber: c.X509.SerialNumber, RevocationTime: time.Now().Add(-time.Minute)})
+	}
+	der, err := uapolicy.CreateRevocationList(rand.Reader, tmpl, ca.X509, ca.Key)
+	require.NoError(t, err)
+	return der
+}
+
+// list is a complete trust list: the root is trusted, the intermediate an
+// issuer, with a revocation list of both; the one of the intermediate
+// revokes revoked.
+func (p *renewalPKI) list(t *testing.T, revoked ...*testpki.Identity) *ua.TrustListDataType {
+	t.Helper()
+	return &ua.TrustListDataType{
+		TrustedCertificates: [][]byte{p.root.Cert},
+		TrustedCrls:         [][]byte{p.crl(t, p.root)},
+		IssuerCertificates:  [][]byte{p.inter.Cert},
+		IssuerCrls:          [][]byte{p.crl(t, p.inter, revoked...)},
+	}
+}
+
+// testClock is a clock a test moves.
+type testClock struct{ ahead atomic.Int64 }
+
+func (c *testClock) now() time.Time          { return time.Now().Add(time.Duration(c.ahead.Load())) }
+func (c *testClock) advance(d time.Duration) { c.ahead.Store(int64(d)) }
+
+func renewalServer(t *testing.T, id *testpki.Identity, opts ...server.Option) (*server.Server, *ua.EndpointDescription, string) {
+	t.Helper()
+	srv, url := newScriptedServer(t, nil, append([]server.Option{
+		server.ApplicationIdentity(id.Cert, id.Key),
+		server.EnableSecurity(ua.SecurityPolicyURIECCNistP256, ua.MessageSecurityModeSignAndEncrypt),
+	}, opts...)...)
+	eps, err := opcua.GetEndpoints(context.Background(), url)
+	require.NoError(t, err)
+	for _, ep := range eps {
+		if ep.SecurityPolicyURI == ua.SecurityPolicyURIECCNistP256 {
+			return srv, ep, url
+		}
+	}
+	t.Fatal("no ECC_nistP256 endpoint")
+	return nil, nil, ""
+}
+
+func renewalClientOpts(t *testing.T, ep *ua.EndpointDescription, opts ...opcua.Option) []opcua.Option {
+	t.Helper()
+	p, err := testpki.Get()
+	require.NoError(t, err)
+	id := p.ECC.Client[testpki.CurveP256]
+	return append([]opcua.Option{
+		opcua.SecurityFromEndpoint(ep, ua.UserTokenTypeAnonymous),
+		opcua.Certificate(id.Cert),
+		opcua.PrivateKeySigner(id.Key),
+		opcua.ReconnectInterval(20 * time.Millisecond),
+	}, opts...)
+}
+
+func readCurrentTime(c *opcua.Client) error {
+	_, err := c.ReadValue(context.Background(), ua.NewNumericNodeID(0, 2258))
+	return err
+}
+
+func waitState(t *testing.T, c *opcua.Client, want opcua.ConnState) {
+	t.Helper()
+	require.Eventually(t, func() bool { return c.State() == want }, recoveryTimeout, 5*time.Millisecond, "state %v", want)
+}
+
+// requireTerminated checks that nothing is sent on the channel sc any more.
+func requireTerminated(t *testing.T, c *opcua.Client, sc *uasc.SecureChannel) {
+	t.Helper()
+	waitState(t, c, opcua.Closed) // without AutoReconnect
+	select {
+	case <-sc.Disconnected():
+	case <-time.After(recoveryTimeout):
+		t.Fatal("the channel stays open")
+	}
+	require.Error(t, readCurrentTime(c))
+}
+
+// TestClientRenewalCertificate: the renewal of the SecurityToken runs the
+// validation of OPC 10000-4 §6.1.3 Table 100 that the opening ran, at the
+// current time, with the configured options. One that fails closes the
+// channel and is not sent.
+func TestClientRenewalCertificate(t *testing.T) {
+	t.Parallel()
+	const (
+		short = time.Hour
+		long  = 12 * time.Hour
+		later = 2 * time.Hour
+	)
+	for _, tt := range []struct {
+		name                   string
+		root, inter, leaf, crl time.Duration
+		list                   func(t *testing.T, p *renewalPKI) *ua.TrustListDataType
+		opts                   func(t *testing.T, p *renewalPKI) []opcua.Option
+		want                   ua.StatusCode
+	}{
+		{name: "Valid", root: long, inter: long, leaf: long, crl: long},
+		{name: "LeafExpires", root: long, inter: long, leaf: short, crl: long, want: ua.StatusBadCertificateTimeInvalid},
+		{name: "IssuerExpires", root: long, inter: short, leaf: long, crl: long, want: ua.StatusBadCertificateIssuerTimeInvalid},
+		{name: "RootExpires", root: short, inter: long, leaf: long, crl: long, want: ua.StatusBadCertificateIssuerTimeInvalid},
+		{name: "ExpiredNotAcceptedByAdministration", root: long, inter: long, leaf: short, crl: long,
+			opts: func(*testing.T, *renewalPKI) []opcua.Option {
+				return []opcua.Option{opcua.InsecureAcceptAnyValidCertificate()}
+			}, want: ua.StatusBadCertificateTimeInvalid},
+		{name: "RevocationListsExpire", root: long, inter: long, leaf: long, crl: short, want: ua.StatusBadCertificateRevocationUnknown},
+		{name: "RevocationListsExpireLeafSuppressed", root: long, inter: long, leaf: long, crl: short,
+			opts: func(*testing.T, *renewalPKI) []opcua.Option {
+				return []opcua.Option{opcua.TrustListValidation(ua.TrustListValidationOptionsSuppressRevocationStatusUnknown)}
+			}, want: ua.StatusBadCertificateIssuerRevocationUnknown},
+		{name: "RevocationListsExpireIssuerSuppressed", root: long, inter: long, leaf: long, crl: short,
+			opts: func(*testing.T, *renewalPKI) []opcua.Option {
+				return []opcua.Option{opcua.TrustListValidation(ua.TrustListValidationOptionsSuppressIssuerRevocationStatusUnknown)}
+			}, want: ua.StatusBadCertificateRevocationUnknown},
+		{name: "RevocationListsExpireSuppressed", root: long, inter: long, leaf: long, crl: short,
+			opts: func(*testing.T, *renewalPKI) []opcua.Option {
+				return []opcua.Option{opcua.TrustListValidation(ua.TrustListValidationOptionsSuppressRevocationStatusUnknown |
+					ua.TrustListValidationOptionsSuppressIssuerRevocationStatusUnknown)}
+			}},
+		{name: "ServerCertificateTrusted", root: long, inter: long, leaf: long, crl: long,
+			list: func(t *testing.T, p *renewalPKI) *ua.TrustListDataType {
+				d := p.list(t)
+				d.TrustedCertificates, d.IssuerCertificates = [][]byte{p.server.Cert}, [][]byte{p.root.Cert, p.inter.Cert}
+				return d
+			}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			p := newRenewalPKI(t, tt.root, tt.inter, tt.leaf, tt.crl)
+			_, ep, url := renewalServer(t, p.server)
+			list, opts := p.list(t), []opcua.Option(nil)
+			if tt.list != nil {
+				list = tt.list(t, p)
+			}
+			if tt.opts != nil {
+				opts = tt.opts(t, p)
+			}
+			var clock testClock
+			c := connectCovClient(t, url, renewalClientOpts(t, ep, append(opts, opcua.TrustList(list), opcua.TestingTrustListClock(clock.now))...)...)
+			ctx := context.Background()
+			sc := c.SecureChannel()
+			for range 3 {
+				require.NoError(t, sc.Renew(ctx))
+				require.NoError(t, readCurrentTime(c))
+			}
+
+			clock.advance(later)
+			if tt.want == ua.StatusOK {
+				for range 3 {
+					require.NoError(t, sc.Renew(ctx))
+					require.NoError(t, readCurrentTime(c))
+				}
+				require.Equal(t, opcua.Connected, c.State())
+				pc, ok := c.PeerCertificate()
+				require.True(t, ok)
+				require.True(t, pc.Verified)
+				return
+			}
+			require.ErrorIs(t, sc.Renew(ctx), tt.want)
+			requireTerminated(t, c, sc)
+		})
+	}
+}
+
+// TestClientRenewalSelfSigned: a self-signed server certificate that is
+// trusted itself needs no revocation list, at its renewals either.
+func TestClientRenewalSelfSigned(t *testing.T) {
+	t.Parallel()
+	self := issueRenewal(t, testpki.CertTemplate("renewal self-signed", renewalServerURI), nil)
+	_, ep, url := renewalServer(t, self)
+	c := connectCovClient(t, url, renewalClientOpts(t, ep, opcua.TrustList(&ua.TrustListDataType{TrustedCertificates: [][]byte{self.Cert}}))...)
+	for range 3 {
+		require.NoError(t, c.SecureChannel().Renew(context.Background()))
+		require.NoError(t, readCurrentTime(c))
+	}
+}
+
+// TestClientRenewalWithoutValidation: InsecureSkipVerify skips the renewals
+// too, and a channel without security has no certificate to check.
+func TestClientRenewalWithoutValidation(t *testing.T) {
+	t.Parallel()
+	p := newRenewalPKI(t, time.Hour, time.Hour, time.Hour, time.Hour)
+	_, ep, url := renewalServer(t, p.server)
+	for _, c := range []*opcua.Client{
+		connectCovClient(t, url, renewalClientOpts(t, ep, opcua.InsecureSkipVerify())...),
+		connectCovClient(t, url),
+	} {
+		require.NoError(t, c.SecureChannel().Renew(context.Background()))
+		require.NoError(t, readCurrentTime(c))
+	}
+}
+
+// TestClientRenewalScheduled: the renewals the client schedules itself check
+// the certificate; a running connection ends at the first that fails, and
+// with AutoReconnect the client runs the full validation at every attempt to
+// return.
+func TestClientRenewalScheduled(t *testing.T) {
+	t.Parallel()
+	p := newRenewalPKI(t, 12*time.Hour, 12*time.Hour, time.Hour, 12*time.Hour)
+	_, ep, url := renewalServer(t, p.server)
+	var clock testClock
+	var checks atomic.Int32
+	now := func() time.Time { checks.Add(1); return clock.now() }
+	c := connectCovClient(t, url, renewalClientOpts(t, ep, opcua.TrustList(p.list(t)), opcua.TestingTrustListClock(now),
+		opcua.AutoReconnect(true), opcua.Lifetime(2*time.Second))...)
+	before := checks.Load()
+	require.Eventually(t, func() bool { return checks.Load() >= before+3 }, recoveryTimeout, 5*time.Millisecond, "three renewals")
+	require.NoError(t, readCurrentTime(c))
+
+	clock.advance(2 * time.Hour)
+	waitState(t, c, opcua.Reconnecting)
+	before = checks.Load()
+	require.Eventually(t, func() bool { return checks.Load() >= before+3 }, recoveryTimeout, 5*time.Millisecond, "three attempts")
+	require.NotEqual(t, opcua.Connected, c.State())
+	require.Error(t, readCurrentTime(c))
+
+	clock.advance(0)
+	waitState(t, c, opcua.Connected)
+	require.NoError(t, readCurrentTime(c))
+}
+
+// TestClientSetTrustListAnchors: a trust list without any trust anchor ends
+// the connection, unless the client accepts certificates that are not
+// trusted; a renewal decides the same way.
+func TestClientSetTrustListAnchors(t *testing.T) {
+	t.Parallel()
+	p := newRenewalPKI(t, 12*time.Hour, 12*time.Hour, 12*time.Hour, 12*time.Hour)
+	_, ep, url := renewalServer(t, p.server)
+	none := p.list(t)
+	none.TrustedCertificates, none.IssuerCertificates = nil, [][]byte{p.root.Cert, p.inter.Cert}
+	ctx := context.Background()
+
+	t.Run("Refused", func(t *testing.T) {
+		t.Parallel()
+		c := connectCovClient(t, url, renewalClientOpts(t, ep, opcua.TrustList(p.list(t)))...)
+		sc := c.SecureChannel()
+		require.NoError(t, c.SetTrustList(none))
+		requireTerminated(t, c, sc)
+		require.Error(t, sc.Renew(ctx))
+	})
+	t.Run("Empty", func(t *testing.T) {
+		t.Parallel()
+		c := connectCovClient(t, url, renewalClientOpts(t, ep, opcua.TrustList(p.list(t)))...)
+		sc := c.SecureChannel()
+		require.NoError(t, c.SetTrustList(&ua.TrustListDataType{}))
+		requireTerminated(t, c, sc)
+	})
+	t.Run("AnyValid", func(t *testing.T) {
+		t.Parallel()
+		c := connectCovClient(t, url, renewalClientOpts(t, ep, opcua.TrustList(p.list(t)), opcua.InsecureAcceptAnyValidCertificate())...)
+		verified := func() bool {
+			pc, ok := c.PeerCertificate()
+			require.True(t, ok)
+			require.Equal(t, p.server.Cert, pc.Certificate)
+			require.Equal(t, pc.Verified, pc.ApplicationURI != "")
+			return pc.Verified
+		}
+		require.True(t, verified())
+		require.NoError(t, c.SetTrustList(none))
+		require.False(t, verified())
+		require.NoError(t, c.SecureChannel().Renew(ctx))
+		require.NoError(t, readCurrentTime(c))
+		require.NoError(t, c.SetTrustList(p.list(t)))
+		require.True(t, verified())
+	})
+	t.Run("Handler", func(t *testing.T) {
+		t.Parallel()
+		refused := errors.New("refused by the administrator")
+		var refuse atomic.Bool
+		c := connectCovClient(t, url, renewalClientOpts(t, ep, opcua.TrustList(none), opcua.OnUntrustedCertificate(func([]*x509.Certificate) error {
+			if refuse.Load() {
+				return refused
+			}
+			return nil
+		}))...)
+		require.NoError(t, c.SecureChannel().Renew(ctx))
+		refuse.Store(true)
+		sc := c.SecureChannel()
+		err := sc.Renew(ctx)
+		require.ErrorIs(t, err, refused)
+		require.ErrorIs(t, err, ua.StatusBadCertificateUntrusted)
+		requireTerminated(t, c, sc)
+	})
+	t.Run("RevokedNotAccepted", func(t *testing.T) {
+		t.Parallel()
+		c := connectCovClient(t, url, renewalClientOpts(t, ep, opcua.TrustList(p.list(t)), opcua.InsecureAcceptAnyValidCertificate(),
+			opcua.TrustListValidation(ua.TrustListValidationOptionsSuppressRevocationStatusUnknown|ua.TrustListValidationOptionsSuppressIssuerRevocationStatusUnknown))...)
+		sc := c.SecureChannel()
+		require.NoError(t, c.SetTrustList(p.list(t, p.server)))
+		requireTerminated(t, c, sc)
+	})
+}
+
+// TestClientRenewalRacesSetTrustList replaces the trust list and renews the
+// token at the same time: whatever the interleaving, no channel outlives the
+// list that revokes its server, and Close can come at any point.
+func TestClientRenewalRacesSetTrustList(t *testing.T) {
+	t.Parallel()
+	p := newRenewalPKI(t, 12*time.Hour, 12*time.Hour, 12*time.Hour, 12*time.Hour)
+	_, ep, url := renewalServer(t, p.server)
+	good, other, revoked := p.list(t), p.list(t), p.list(t, p.server)
+	ctx := context.Background()
+	for i := range 8 {
+		c := connectCovClient(t, url, renewalClientOpts(t, ep, opcua.TrustList(good))...)
+		sc := c.SecureChannel()
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		run := func(f func()) {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				f()
+			}()
+		}
+		for range 2 {
+			run(func() {
+				for sc.Renew(ctx) == nil {
+				}
+			})
+		}
+		run(func() {
+			for readCurrentTime(c) == nil {
+			}
+		})
+		run(func() {
+			for j := range 4 {
+				if err := c.SetTrustList([]*ua.TrustListDataType{good, other}[j%2]); err != nil {
+					t.Error(err)
+				}
+			}
+			if i%4 == 3 {
+				_ = c.Close(ctx)
+				return
+			}
+			if err := c.SetTrustList(revoked); err != nil {
+				t.Error(err)
+			}
+			if sc.Renew(ctx) == nil {
+				t.Error("renewed after the trust list revoked the server")
+			}
+		})
+		close(start)
+		wg.Wait()
+		requireTerminated(t, c, sc)
+	}
+}
+
+// TestClientRecoversWithNewServerCertificate: a server whose certificate is
+// refused gets another one. The client finds it with GetEndpoints (OPC
+// 10000-4 §6.7: "In case of security failures, the Client shall use the
+// GetEndpoints Service to fetch the most up to date security information
+// from the Server"), validates it and goes on.
+func TestClientRecoversWithNewServerCertificate(t *testing.T) {
+	t.Parallel()
+	p := newRenewalPKI(t, 12*time.Hour, 12*time.Hour, 12*time.Hour, 12*time.Hour)
+	rsaTmpl := func(name string) (*testpki.Identity, error) { // a certificate of the CA with an RSA key
+		der, key, err := testpki.SelfSigned(name, renewalServerURI)
+		if err != nil {
+			return nil, err
+		}
+		self, err := uapolicy.ParseCertificate(der)
+		if err != nil {
+			return nil, err
+		}
+		tmpl := testpki.CertTemplate(name, renewalServerURI)
+		der, err = uapolicy.CreateCertificate(rand.Reader, tmpl, p.inter.X509, self.PublicKey, p.inter.Key)
+		if err != nil {
+			return nil, err
+		}
+		c, err := uapolicy.ParseCertificate(der)
+		return &testpki.Identity{Cert: der, Key: key, X509: c}, err
+	}
+	pki, err := testpki.Get()
+	require.NoError(t, err)
+	for _, tt := range []struct {
+		policy string
+		issue  func() *testpki.Identity
+		client []opcua.Option
+	}{
+		{ua.SecurityPolicyURIECCNistP256, func() *testpki.Identity { return p.leaf(t, 12*time.Hour) }, []opcua.Option{
+			opcua.Certificate(pki.ECC.Client[testpki.CurveP256].Cert), opcua.PrivateKeySigner(pki.ECC.Client[testpki.CurveP256].Key)}},
+		{ua.SecurityPolicyURIBasic256Sha256, func() *testpki.Identity {
+			id, err := rsaTmpl("renewal rsa server")
+			require.NoError(t, err)
+			return id
+		}, []opcua.Option{opcua.Certificate(pki.ClientCert), opcua.PrivateKey(pki.ClientKey)}},
+	} {
+		t.Run(ua.FormatSecurityPolicyURI(tt.policy), func(t *testing.T) {
+			t.Parallel()
+			first, second := tt.issue(), tt.issue()
+			port := testport.TCP(t)
+			start := func(id *testpki.Identity) *server.Server {
+				return startScriptedServer(t, nil, server.EndPoint("localhost", port),
+					server.ApplicationIdentity(id.Cert, id.Key), server.EnableSecurity(tt.policy, ua.MessageSecurityModeSignAndEncrypt))
+			}
+			srv := start(first)
+			url := fmt.Sprintf("opc.tcp://localhost:%d", port)
+			eps, err := opcua.GetEndpoints(context.Background(), url)
+			require.NoError(t, err)
+			var ep *ua.EndpointDescription
+			for _, e := range eps {
+				if e.SecurityPolicyURI == tt.policy {
+					ep = e
+				}
+			}
+			c := connectCovClient(t, url, append([]opcua.Option{
+				opcua.SecurityFromEndpoint(ep, ua.UserTokenTypeAnonymous),
+				opcua.TrustList(p.list(t)), opcua.AutoReconnect(true), opcua.ReconnectInterval(20 * time.Millisecond),
+				opcua.DialTimeout(10 * time.Second),
+			}, tt.client...)...)
+			require.NoError(t, c.SetTrustList(p.list(t, first)))
+			waitState(t, c, opcua.Reconnecting)
+
+			require.NoError(t, srv.Close())
+			start(second)
+			waitState(t, c, opcua.Connected)
+			require.NoError(t, readCurrentTime(c))
+			pc, ok := c.PeerCertificate()
+			require.True(t, ok)
+			require.Equal(t, second.Cert, pc.Certificate)
+			require.True(t, pc.Verified)
+		})
+	}
+}
+
+// TestIsSecurityFailure: the errors after which the client fetches the
+// certificate of the server again.
+func TestIsSecurityFailure(t *testing.T) {
+	t.Parallel()
+	for _, err := range []error{
+		opcuaerrors.ErrInvalidCertificate, opcuaerrors.ErrNoCertificate,
+		x509.CertificateInvalidError{Reason: x509.Expired}, x509.UnknownAuthorityError{},
+		ua.StatusBadSecurityChecksFailed, ua.StatusBadCertificateInvalid, ua.StatusBadCertificateIssuerRevoked,
+	} {
+		require.True(t, opcua.TestingIsSecurityFailure(fmt.Errorf("wrapped: %w", err)), err)
+	}
+	for _, err := range []error{nil, io.EOF, ua.StatusBadTimeout, ua.StatusBadSecureChannelIDInvalid, errors.New("other")} {
+		require.False(t, opcua.TestingIsSecurityFailure(err), err)
+	}
+}
+
+// TestClientRefetchServerCertificate: the certificate of the endpoint with
+// the security of the client is taken over, if there is one, and only after
+// a security failure; a client that validates no certificate keeps the one it
+// was given until the server says it has another.
+func TestClientRefetchServerCertificate(t *testing.T) {
+	t.Parallel()
+	p := newRenewalPKI(t, 12*time.Hour, 12*time.Hour, 12*time.Hour, 12*time.Hour)
+	srv, ep, url := renewalServer(t, p.server)
+	ctx := context.Background()
+	stale := *ep
+	stale.ServerCertificate = p.root.Cert
+
+	c := newCovClient(t, url, renewalClientOpts(t, &stale, opcua.TrustList(p.list(t)))...)
+	require.True(t, c.TestingRefetchAfter(ua.StatusBadCertificateRevoked))
+	require.False(t, c.TestingRefetchAfter(io.EOF))
+	require.Equal(t, p.server.Cert, c.TestingRefetchServerCertificate(ctx))
+
+	skip := newCovClient(t, url, renewalClientOpts(t, &stale, opcua.InsecureSkipVerify())...)
+	require.True(t, skip.TestingRefetchAfter(ua.StatusBadCertificateInvalid))
+	require.False(t, skip.TestingRefetchAfter(ua.StatusBadSecurityChecksFailed))
+
+	other := newCovClient(t, url, renewalClientOpts(t, &stale, opcua.SecurityMode(ua.MessageSecurityModeSign))...)
+	require.Equal(t, p.root.Cert, other.TestingRefetchServerCertificate(ctx), "no endpoint with this security")
+
+	require.NoError(t, srv.Close())
+	c = newCovClient(t, url, renewalClientOpts(t, &stale)...)
+	require.Equal(t, p.root.Cert, c.TestingRefetchServerCertificate(ctx), "the server cannot be reached")
+}

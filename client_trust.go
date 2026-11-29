@@ -3,16 +3,20 @@
 package opcua
 
 import (
+	"bytes"
+	"context"
 	"crypto/x509"
 	"fmt"
 	"net"
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/internal/trustlist"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uapolicy"
 	"github.com/otfabric/go-opcua/uasc"
 )
 
@@ -93,9 +97,11 @@ type UntrustedCertificateHandler func(chain []*x509.Certificate) error
 // OnUntrustedCertificate makes h decide about the server certificates the
 // trust list does not contain, which the client otherwise refuses: an
 // application can ask its user, or compare with a pinned certificate. h is
-// called when a SecureChannel is opened, on a reconnect too, and for the
-// certificate of the CreateSession response, only with a certificate that is
-// otherwise valid (OPC 10000-4 §6.1.3 Table 100):
+// called when a SecureChannel is opened, on a reconnect too, when its
+// SecurityToken is renewed (by default every 45 minutes, see [Lifetime]), by
+// [Client.SetTrustList], and for the certificate of the CreateSession
+// response, only with a certificate that is otherwise valid (OPC 10000-4
+// §6.1.3 Table 100):
 //
 //   - its chain is complete, up to a self-signed certificate, with valid
 //     signatures, and nothing in it has expired;
@@ -109,7 +115,8 @@ type UntrustedCertificateHandler func(chain []*x509.Certificate) error
 // The client logs an accepted certificate at Warn, and its
 // [PeerCertificate] is not Verified. A refusal wraps the error of h and
 // Bad_CertificateUntrusted. h must be safe for concurrent use and must not
-// call the Client.
+// call the Client. While it decides about a renewal the connection goes on
+// with the SecurityToken in use, which has a quarter of its lifetime left.
 func OnUntrustedCertificate(h UntrustedCertificateHandler) Option {
 	return func(cfg *Config) error {
 		cfg.certValidator.onUntrusted = h
@@ -130,12 +137,19 @@ func InsecureAcceptAnyValidCertificate() Option {
 }
 
 // SetTrustList replaces the list of [TrustList], or sets one, for example
-// after reading it from the GDS again. Every validation from now on uses it.
+// after reading it from the GDS again. The whole list is replaced at once:
+// every validation uses either the old or the new one, and those from now on
+// the new one, of a new connection and of the renewal of a SecurityToken
+// ("ApplicationInstanceCertificates verification shall be executed every
+// time the SecurityToken is renewed for a SecureChannel", OPC 10000-4
+// §6.1.7).
+//
 // When it no longer accepts the server certificate of the current
-// connection, the client closes that connection (OPC 10000-4 §6.1.7: "OPC UA
+// connection, the client closes that connection (§6.1.7: "OPC UA
 // Applications may do additional verifications between SecurityToken renews
 // e.g. if the TrustList is updated from a GDS"); with AutoReconnect it then
-// tries to reconnect, which the server certificate has to pass.
+// tries to reconnect, which the server certificate has to pass. A renewal
+// that finds the certificate no longer valid does the same.
 //
 // The current list stays when tl is nil or does not parse; the error wraps
 // errors.ErrInvalidSecurityConfig.
@@ -151,7 +165,7 @@ func (c *Client) SetTrustList(tl *ua.TrustListDataType) error {
 	if p == nil || p.sc != c.SecureChannel() {
 		return nil // not connected
 	}
-	if _, err := c.checkServerCertificate(p.pc.Certificate); err != nil {
+	if err := c.recheckPeer(p.pc.Certificate); err != nil {
 		c.cfg.logger.Warn("the trust list no longer accepts the server certificate, closing the connection", "error", err)
 		_ = p.sc.Close()
 		// Closing a channel reports no error; this one makes the monitor
@@ -178,6 +192,24 @@ func (c *Client) checkPeer(sc *uasc.SecureChannel) error {
 	return nil
 }
 
+// recheckPeer validates der, the server certificate of a connection, again:
+// with a new trust list, or because its SecurityToken is renewed (OPC 10000-4
+// §6.1.7). It is the validation of a new connection.
+func (c *Client) recheckPeer(der []byte) error {
+	c.trustMu.RLock()
+	defer c.trustMu.RUnlock()
+	verified, err := c.checkServerCertificate(der)
+	if err != nil {
+		return err
+	}
+	// The trust list may have lost, or gained, a certificate an
+	// UntrustedCertificateHandler accepts.
+	if p := c.peer.Load(); p != nil && bytes.Equal(p.pc.Certificate, der) && p.pc.Verified != verified {
+		c.peer.CompareAndSwap(p, &channelPeer{sc: p.sc, pc: c.peerCertificate(der, verified)})
+	}
+	return nil
+}
+
 // untrustedCertificateError is the error of validateServerCertificate for a
 // certificate that is valid but not trusted, when a handler decides about it.
 type untrustedCertificateError struct {
@@ -196,6 +228,7 @@ func (e *untrustedCertificateError) Unwrap() error { return ua.StatusBadCertific
 func (v *serverCertValidator) verifyChain(certs []*x509.Certificate) error {
 	list := v.trustList.Load()
 	o := trustlist.Options{
+		Now:                             v.time(),
 		Trusted:                         v.trustedCertsList,
 		AcceptUntrusted:                 v.onUntrusted != nil,
 		SuppressRevocationUnknown:       v.trustListOptions&ua.TrustListValidationOptionsSuppressRevocationStatusUnknown != 0,
@@ -218,6 +251,90 @@ func (v *serverCertValidator) verifyChain(certs []*x509.Certificate) error {
 		return &untrustedCertificateError{chain: certs}
 	}
 	return nil
+}
+
+// time returns the time of a validation.
+func (v *serverCertValidator) time() time.Time {
+	if v.now != nil {
+		return v.now()
+	}
+	return time.Now()
+}
+
+// securityFailures are the StatusCodes of a server certificate that is not
+// accepted (OPC 10000-4 §6.1.3 Table 100), and of a message that cannot be
+// verified.
+var securityFailures = []ua.StatusCode{
+	ua.StatusBadSecurityChecksFailed,
+	ua.StatusBadCertificateInvalid,
+	ua.StatusBadCertificateChainIncomplete,
+	ua.StatusBadCertificatePolicyCheckFailed,
+	ua.StatusBadCertificateUntrusted,
+	ua.StatusBadCertificateTimeInvalid,
+	ua.StatusBadCertificateIssuerTimeInvalid,
+	ua.StatusBadCertificateHostNameInvalid,
+	ua.StatusBadCertificateURIInvalid,
+	ua.StatusBadCertificateUseNotAllowed,
+	ua.StatusBadCertificateIssuerUseNotAllowed,
+	ua.StatusBadCertificateRevocationUnknown,
+	ua.StatusBadCertificateIssuerRevocationUnknown,
+	ua.StatusBadCertificateRevoked,
+	ua.StatusBadCertificateIssuerRevoked,
+}
+
+// isSecurityFailure reports whether err, of a connection or of an attempt to
+// open one, is about the security of the server: its certificate, or the
+// cryptography of the messages.
+func isSecurityFailure(err error) bool {
+	if errors.Is(err, errors.ErrInvalidCertificate) || errors.Is(err, errors.ErrNoCertificate) {
+		return true
+	}
+	var (
+		invalid x509.CertificateInvalidError
+		unknown x509.UnknownAuthorityError
+		status  ua.StatusCode
+	)
+	if errors.As(err, &invalid) || errors.As(err, &unknown) {
+		return true
+	}
+	if !errors.As(err, &status) {
+		return false
+	}
+	return slices.Contains(securityFailures, status)
+}
+
+// refetchAfter reports whether the client fetches the certificate of the
+// server again after err. A client that does not validate certificates
+// (InsecureSkipVerify) authenticates its server by the one it was given, if
+// at all, and takes another only when the server says it has one.
+func (c *Client) refetchAfter(err error) bool {
+	if c.cfg.certValidator.insecureSkipVerify {
+		return errors.Is(err, ua.StatusBadCertificateInvalid)
+	}
+	return isSecurityFailure(err)
+}
+
+// refetchServerCertificate does what OPC 10000-4 §6.7 asks of a client that
+// cannot re-establish a connection: "In case of security failures, the Client
+// shall use the GetEndpoints Service to fetch the most up to date security
+// information from the Server". The next connection uses the certificate of
+// the endpoint with the security of this client, if there is one, and
+// validates it as any other. The caller has closed the SecureChannel that
+// used the last one.
+func (c *Client) refetchServerCertificate(ctx context.Context) {
+	eps, err := c.refetchEndpoints(ctx)
+	if err != nil {
+		c.cfg.logger.Debug("fetching the endpoints after a security failure failed", "error", err)
+		return
+	}
+	c.useRefetchedEndpoints(eps)
+	for _, ep := range eps {
+		if ep.SecurityPolicyURI == c.cfg.sechan.SecurityPolicyURI && ep.SecurityMode == c.cfg.sechan.SecurityMode && len(ep.ServerCertificate) > 0 {
+			c.cfg.sechan.RemoteCertificate = ep.ServerCertificate
+			c.cfg.sechan.Thumbprint = uapolicy.Thumbprint(ep.ServerCertificate)
+			return
+		}
+	}
 }
 
 // checkServerCertificate validates a server certificate, and asks the

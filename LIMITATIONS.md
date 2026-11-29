@@ -283,9 +283,21 @@ behaviour you may notice, and the deviations of peers are in
   revocation is checked only with `TrustList` (an `Enrollment` uses it), from
   the CRLs of the list, not online (OCSP) and not per CA; a partial or
   indirect CRL does not count as one. The host name is checked only for a
-  certificate that is not trusted (`OnUntrustedCertificate`), and the
-  certificate is not checked again when the SecurityToken is renewed
-  (§6.1.7), only by `Client.SetTrustList` and a new channel.
+  certificate that is not trusted (`OnUntrustedCertificate`).
+- Client certificate validation of the server: `WithPushManagement` checks
+  revocation from the CRLs of its trust list, but a CA without a current CRL
+  is no error (§6.1.3 Table 100, "Find Revocation List"); Table 100 wants
+  Bad_SecurityChecksFailed reported to the client where the server reports the
+  StatusCode of the step. `WithClientCertificateTrustList` checks no
+  revocation.
+- Certificates of open connections (OPC 10000-4 §6.1.7) are validated again at
+  each renewal of the SecurityToken and when a trust list is replaced. Not
+  done: the check at the same rate of sessions without one (opc.https, and
+  opcua+uajson over opc.wss), which §6.1.7 recommends ("should"); a server
+  certificate changed by ApplyChanges does not make open channels renegotiate,
+  nor a user trust list re-evaluate the users of open sessions (OPC 10000-12
+  §7.10.9); a validator of `WithClientCertificateValidator` is asked again at
+  renewals only.
 - Profiles of OPC 10000-7: the server claims the Micro Embedded Device 2025
   Server Profile, whose mandatory ConformanceUnits are all evidenced in
   [docs/profiles.md](docs/profiles.md), in its default ServerProfileArray. It

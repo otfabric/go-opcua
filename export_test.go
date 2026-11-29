@@ -6,6 +6,7 @@ import (
 	"context"
 	"slices"
 	"sync/atomic"
+	"time"
 
 	"github.com/otfabric/go-opcua/internal/receipt"
 	"github.com/otfabric/go-opcua/ua"
@@ -188,6 +189,28 @@ func (c *Client) TestingRecoverSubscription(id uint32) {
 	if sub != nil {
 		c.recreateSubscriptionLater(sub)
 	}
+}
+
+// TestingTrustListClock makes now the clock of the validation against the
+// trust list.
+func TestingTrustListClock(now func() time.Time) Option {
+	return func(cfg *Config) error {
+		cfg.certValidator.now = now
+		return nil
+	}
+}
+
+// TestingIsSecurityFailure is isSecurityFailure.
+func TestingIsSecurityFailure(err error) bool { return isSecurityFailure(err) }
+
+// TestingRefetchAfter is refetchAfter.
+func (c *Client) TestingRefetchAfter(err error) bool { return c.refetchAfter(err) }
+
+// TestingRefetchServerCertificate is refetchServerCertificate; it returns the
+// certificate the next connection uses.
+func (c *Client) TestingRefetchServerCertificate(ctx context.Context) []byte {
+	c.refetchServerCertificate(ctx)
+	return c.cfg.sechan.RemoteCertificate
 }
 
 // TestingSetID gives the subscription another id, as a recreation does.

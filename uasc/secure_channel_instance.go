@@ -157,6 +157,9 @@ func (c *channelInstance) newMessage(srv interface{}, typeID uint16, requestID u
 		//
 		// See https://github.com/otfabric/go-opcua/issues/259
 		thumbprint := c.sc.cfg.Thumbprint
+		if c.sc.kind == client {
+			thumbprint = c.sc.serverThumbprint
+		}
 		if c.sc.cfg.SecurityMode == ua.MessageSecurityModeNone {
 			thumbprint = nil
 		}
