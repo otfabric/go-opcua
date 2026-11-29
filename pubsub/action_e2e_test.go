@@ -88,6 +88,43 @@ func TestE2EActionUDP(t *testing.T) {
 	}
 }
 
+// A Requestor with the address of UDP unicast, 'localhost' (§7.3.2.3), without a
+// ResponseAddress: it gives the IP address it sends from and the port it
+// receives on.
+func TestE2EActionUDPLocalhost(t *testing.T) {
+	t.Parallel()
+	respURL := fmt.Sprintf("opc.udp://127.0.0.1:%d", freeUDPPort(t))
+	port := freeUDPPort(t)
+	rcfg := responderConfig(respURL, 50*time.Millisecond, ua.MessageSecurityModeNone)
+	rcfg.Connections[0] = AttachWriterGroups(UDPConnection("Responder", respURL, uint16(1)), rcfg.Connections[0].WriterGroups...)
+	resp := startReal(t, rcfg, WithActionHandler("Calc", 1, addHandler))
+	req := startReal(t, NewConfiguration(nil, UDPConnection("Requestor", fmt.Sprintf("opc.udp://localhost:%d", port), uint16(2))))
+	tg := calcTarget()
+	tg.RequestAddress = respURL
+	e2eCall(t, resp, req, tg)
+	// Also with 'localhost' in the ResponseAddress, from this host.
+	tg.ResponseAddress = fmt.Sprintf("opc.udp://localhost:%d", port)
+	e2eCall(t, resp, req, tg)
+
+	tg.ResponseAddress, tg.RequestAddress = "", "opc.mem://x"
+	_, err := req.CallAction(context.Background(), tg, nil)
+	require.ErrorContains(t, err, "is not an opc.udp:// URL")
+}
+
+func TestUnicastAddress(t *testing.T) {
+	t.Parallel()
+	a, err := unicastAddress(context.Background(), "opc.udp://localhost:4841", "opc.udp://localhost")
+	require.NoError(t, err)
+	require.Contains(t, []string{"opc.udp://127.0.0.1:4841", "opc.udp://[::1]:4841"}, a)
+	a, err = unicastAddress(context.Background(), "opc.udp://localhost", "opc.udp://127.0.0.1:1")
+	require.NoError(t, err)
+	require.Equal(t, "opc.udp://127.0.0.1:4840", a)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err = unicastAddress(ctx, "opc.udp://localhost", "opc.udp://127.0.0.1:1")
+	require.ErrorIs(t, err, context.Canceled)
+}
+
 // §7.3.2.3: "If the ResponseAddress is not provided, the sender IP address and
 // port of the ActionRequest is used".
 func TestActionUDPSenderAddress(t *testing.T) {

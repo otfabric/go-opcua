@@ -111,8 +111,9 @@ behaviour you may notice, and the deviations of peers are in
 - The PubSubConfiguration file (Part 14 §9.1.3.7): CloseAndUpdate refuses
   SubscribedDataSets, the RolePermissions and GroupProperties of a
   SecurityGroup and the PushTargetProperties of a PubSubKeyPushTarget
-  (Bad_NotSupported), ignores the ConfigurationVersion and does not update
-  it (§9.1.3.7.6).
+  (Bad_NotSupported). The ConfigurationVersion (§9.1.3.2, §9.1.3.7.6) does
+  not follow changes made on the runtime directly (`Server.PubSub()`) and the
+  Methods of the Security Key Service.
 - The push model of the Security Key Service (Part 14 §8.6, §8.7,
   `security.KeyPusher`, `server.SKSKeyPusher`, v1.43.0): the previous key is not pushed: SetSecurityKeys (§9.1.3.3) has no argument for
   it. A target (`EnableSecurityKeyPush`) has one KeyRing per SecurityGroupId:

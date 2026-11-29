@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 
@@ -45,7 +46,8 @@ type PubSubConfigurationStore interface {
 	// apply. cfg leaves out the components with 0:NotPersisted TRUE and
 	// those a [PubSubComponentOwner] keeps; the store does not keep it. It has
 	// the PublishedDataSets, the Connections, Enabled, the
-	// DefaultSecurityKeyServices and the ConfigurationProperties.
+	// DefaultSecurityKeyServices, the ConfigurationProperties and the
+	// ConfigurationVersion.
 	StorePubSubConfiguration(ctx context.Context, cfg *ua.PubSubConfiguration2DataType, namespaces []string) error
 }
 
@@ -147,7 +149,7 @@ func (s *Server) PersistPubSubConfiguration(ctx context.Context) error {
 		return err
 	}
 	cfg := rt.Configuration()
-	return s.storePubSubLocked(&PubSubChange{Context: ctx, Before: cfg, After: cfg})
+	return s.storePubSubLocked(&PubSubChange{Context: ctx, Before: cfg, After: cfg, version: s.ps.version.Load()})
 }
 
 // restorePubSub is restorePubSubLocked in the PubSub transaction.
@@ -168,6 +170,7 @@ func (s *Server) restorePubSubLocked() error {
 		return nil
 	}
 	rt := s.PubSub()
+	s.pubsubNamespace() // the configuration may have names in it
 	stored, err := st.LoadPubSubConfiguration(context.Background(), s.namespaceURIs())
 	if err != nil {
 		return fmt.Errorf("server: pubsub: load the configuration store: %w", err)
@@ -186,6 +189,11 @@ func (s *Server) restorePubSubLocked() error {
 		}
 		gateRestored(rt, cfg)
 		s.ps.top.Store((&pubsubTop{}).merge(stored))
+		s.ps.version.Store(stored.ConfigurationVersion)
+		cfg = rt.Configuration()
+		out := &ua.PubSubConfiguration2DataType{PublishedDataSets: cfg.PublishedDataSets, Connections: cfg.Connections, Enabled: cfg.Enabled}
+		s.pubsubTop().fill(out)
+		s.ps.stored = storedPubSub{digest: digestOf(out), version: stored.ConfigurationVersion}
 	}
 	s.ps.restored = true
 	return nil
@@ -230,11 +238,31 @@ func (s *Server) storePubSubLocked(ch *PubSubChange) error {
 	}
 	out := &ua.PubSubConfiguration2DataType{PublishedDataSets: cfg.PublishedDataSets, Connections: cfg.Connections, Enabled: cfg.Enabled}
 	s.pubsubTop().fill(out)
+	now := storedPubSub{digest: digestOf(out), version: ch.version}
+	if now.digest == s.ps.stored.digest && !ch.top {
+		// Components that are not persisted changed: the configuration of
+		// a restart is the one that was stored, and of that version.
+		now.version = s.ps.stored.version
+	}
+	out.ConfigurationVersion = now.version
 	if err := s.cfg.pubsubStore.StorePubSubConfiguration(ch.Context, out, s.namespaceURIs()); err != nil {
 		s.cfg.logger.Warn("pubsub: storing the configuration failed", "error", err)
 		return fmt.Errorf("%w: server: pubsub: store the configuration: %w", ua.StatusBadInternalError, err)
 	}
+	s.ps.stored = now
 	return nil
+}
+
+// storedPubSub is what the store of WithPubSubStore holds: the digest of the
+// configuration without its ConfigurationVersion, and that.
+type storedPubSub struct {
+	digest  [sha256.Size]byte
+	version uint32
+}
+
+func digestOf(cfg *ua.PubSubConfiguration2DataType) [sha256.Size]byte {
+	b, _ := ua.Encode(cfg) // the store tells what does not encode
+	return sha256.Sum256(b)
 }
 
 // persistedConfig returns the part of ch.After that is persisted: without

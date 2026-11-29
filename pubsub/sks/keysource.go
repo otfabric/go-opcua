@@ -53,14 +53,21 @@ type Config struct {
 	OnError func(error)
 	// OnUpdate, if set, is called after every successful fetch.
 	OnUpdate func(*Result)
+
+	// retry, if positive, is the time between a failed fetch and the next
+	// one in place of the backoff (the SksPullRetryInterval of the Puller).
+	retry time.Duration
 }
 
 // KeySource is a security.KeySource for one SecurityGroup that pulls the
 // keys from an SKS with GetSecurityKeys. It fetches the keys once in
-// NewKeySource and then in the background: right after the key change that
-// leaves the source with at most one future key, so that whenever the SKS
-// hands out future keys a fetch has two key lifetimes to complete before
-// the source runs out of keys. A received message with a token just after
+// NewKeySource and then in the background, always with StartingTokenId 0 and
+// half a KeyLifetime after the fetch before: "Publishers using a central SKS
+// shall call GetSecurityKeys always with StartingTokenId set to 0 and shall call
+// the Method at a period of half the KeyLifetime" (Part 14 §8.3.2). A
+// Subscriber may do the same, and a KeySource does not know which of the two it
+// serves. Where the SKS hands out fewer than two future keys it also fetches
+// right after a key change. A received message with a token just after
 // the last one the source holds (the peer fetched
 // first), or one with the "Force key reset" flag (Part 14 §7.2.4.4.2
 // Table 154), triggers a fetch too, at most once per MinRetry. Failed fetches
@@ -86,6 +93,8 @@ type KeySource struct {
 	mu          sync.Mutex
 	lastErr     error
 	lastRequest time.Time // last Refresh of RequestKeys
+
+	fetched time.Time // the last successful fetch; of the background loop
 }
 
 // missWindow is how far after the last token held an unknown token may be
@@ -254,17 +263,17 @@ func (s *KeySource) install(r *Result, received time.Time) error {
 	if err := s.ring.SetKeys(r.SecurityPolicyURI, r.FirstTokenID, r.Keys, ttnk, r.KeyLifetime); err != nil {
 		return fmt.Errorf("pubsub/sks: %w", err)
 	}
+	s.fetched = received
 	if s.cfg.OnUpdate != nil {
 		s.cfg.OnUpdate(r)
 	}
 	return nil
 }
 
-// nextFetch is the delay until the next fetch: just after the first key
-// change that leaves the ring with at most one future key (with F future
-// keys now that is change max(F-1, 1)), so that the fetch has a key
-// lifetime to spare before the ring has none left. Zero means no rotation:
-// no scheduled fetch.
+// nextFetch is the delay until the next fetch: half the KeyLifetime after the
+// last one (Part 14 §8.3.2), or just after the next key change if that is
+// earlier and leaves the ring with at most one future key, when the SKS has the
+// next one. Zero means no rotation: no scheduled fetch.
 func (s *KeySource) nextFetch() time.Duration {
 	life := s.ring.KeyLifetime()
 	if life <= 0 {
@@ -273,10 +282,21 @@ func (s *KeySource) nextFetch() time.Duration {
 	// TimeToNextKey before FutureKeyCount: a key change between the two
 	// reads makes the fetch early, never late.
 	ttnk := s.ring.TimeToNextKey()
-	future := s.ring.FutureKeyCount()
-	k := max(future-2, 0) // key changes after the next one
-	guard := min(max(life/20, time.Millisecond), 2*time.Second)
-	return ttnk + time.Duration(k)*life + guard
+	d := time.Until(s.fetched.Add(max(life/2, time.Millisecond)))
+	if s.ring.FutureKeyCount() <= 2 {
+		guard := min(max(life/20, time.Millisecond), 2*time.Second)
+		d = min(d-guard, ttnk) + guard
+	}
+	return max(d, 1)
+}
+
+// nextRetry is the delay after a failed fetch that followed one tried after
+// retry, 0 for the first failure.
+func (s *KeySource) nextRetry(retry time.Duration) time.Duration {
+	if s.cfg.retry > 0 {
+		return s.cfg.retry
+	}
+	return min(max(retry*2, s.cfg.MinRetry), s.cfg.MaxRetry)
 }
 
 func (s *KeySource) run() {
@@ -328,7 +348,7 @@ func (s *KeySource) run() {
 			if s.cfg.OnError != nil {
 				s.cfg.OnError(err)
 			}
-			retry = min(max(retry*2, s.cfg.MinRetry), s.cfg.MaxRetry)
+			retry = s.nextRetry(retry)
 			continue
 		}
 		retry = 0

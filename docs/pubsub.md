@@ -118,6 +118,15 @@ one. A publisher that restarted, counting from 1 again, is then taken again
 (`SequenceResyncs`); before, its messages are older and ignored. Without a
 MessageReceiveTimeout the sequence numbers are kept.
 
+A writer that is removed and added again while the runtime exists, which is what
+a change of a DataSetWriter, WriterGroup, PubSubConnection or PublishedDataSet
+through the PubSubConfiguration file or the Methods is, goes on with its sequence
+number; so do the NetworkMessages of its group and, under the same token, their
+MessageNonces. A writer is the same by the Address and PublisherId of its
+connection and its DataSetWriterId, a group by these, its WriterGroupId and
+SecurityGroupId. The numbers of the last 4096 removed components are kept, in
+memory.
+
 `Start` opens the transports in the background. `Ready` waits until every
 running connection has opened its transport and made its first
 subscriptions (readers, discovery listener, Action requests and responses):
@@ -140,6 +149,8 @@ group := pubsub.JSONWriterGroup("Group", 1, time.Second, "plant/line1",
 ```
 
 `MQTTConnection(..., pubsub.MappingUADP)` sends UADP over the broker instead.
+The profile of the connection sets the message mapping (Part 14 §6.2.7.2):
+MessageSettings of the other mapping are refused, also on datagram profiles.
 Topics are the `QueueName` of the writer (or group) and of the reader;
 `SetWriterQueue` / `SetReaderQueue` also set the metadata queue, on which the
 publisher sends retained `ua-metadata` messages. `WithTransportConfig` sets
@@ -581,9 +592,19 @@ res, err := r.UpdateConfiguration(ctx, &ua.PubSubConfiguration2DataType{
   PubSub transaction then: they do not change the PubSub configuration of the
   server.
 
-Not supported: SubscribedDataSets references (Bad_NotSupported). The
-ConfigurationVersion of the file is ignored and that of the server is not
-updated.
+The ConfigurationVersion, a VersionTime (OPC 10000-4 §7.43), is the time of the
+last change, in the file and as the Property of PublishSubscribe (§9.1.3.2,
+§9.1.3.7.1, §9.1.3.7.6). Each change in the PubSub transaction gives it a new,
+greater value: the Methods of §9.1.3, a CloseAndUpdate that applied changes,
+`UpdatePubSubConfiguration`, `Revert` and `ChangePubSubConfiguration`. A change made
+on the runtime directly (`Server.PubSub()`) and the Methods of the Security Key
+Service do not update it. The one of a file that is written is ignored
+(§9.1.3.7.6). `server.WithPubSubStore` keeps it with the configuration: a change
+of components that are not persisted only does not touch the stored one, so that
+the configuration of a restart has its own version. Without a stored one the server
+starts with the current time.
+
+Not supported: SubscribedDataSets references (Bad_NotSupported).
 
 ## Security
 
@@ -599,6 +620,10 @@ of that SecurityGroup from a `security.KeySource`:
 | `sks.NewPuller(rt, sks.PullerOptions{...})` | pull the keys of every secured group whose SecurityKeyServices name an SKS |
 
 Pass it with `pubsub.WithKeySource(id, ks)` or `pubsub.WithKeySourceLookup`.
+`sks.KeySource` calls GetSecurityKeys with StartingTokenId 0 "at a period of half
+the KeyLifetime" (Part 14 §8.3.2), also for Subscribers, and right after a key
+change that leaves it at most one future key; a failed call is tried again with
+backoff (`MinRetry` to `MaxRetry`).
 A secured writer group sends nothing until it has keys; a reader requires at
 least the security mode of its group and rejects messages with unknown tokens,
 bad signatures or weaker security.
@@ -646,7 +671,10 @@ SKS with ApplicationType SERVER (the pull model, Part 14 §6.2.5.4 Table 40;
 a DataSetReader without them takes those of its group), and whose keys the
 runtime has from no other source, it starts a `KeySource` on the first SKS
 that answers and sets it with `SetKeySource`. A first fetch that fails on
-every SKS is tried again with backoff (`MinRetry` to `MaxRetry` of its `Source`);
+every SKS is tried again with backoff (`MinRetry` to `MaxRetry` of its `Source`),
+and it and every later one after the `0:SksPullRetryInterval` of the
+ConnectionProperties in place of the backoff (§6.2.7.4 Table 47; the shortest of
+the connections of the SecurityGroupId, as it was when the first fetch began);
 until then the group has no keys (§5.4.5.3: PreOperational). When the
 configuration no longer has the SecurityGroupId, the Puller removes and
 closes its KeySource; `Close` removes them all. `sks.EndpointDialer` is its
@@ -1539,7 +1567,11 @@ res, err := requestor.CallAction(ctx, pubsub.ActionTarget{
   Responder only accepts for the host the request came from or a multicast
   group. Without a ResponseAddress they go to the IP address and port the request
   came from (UDP unicast, §7.3.2.3), on multicast and broadcast to its own
-  connection address. The writer group of a
+  connection address. A Requestor whose connection has the Address of UDP unicast,
+  `opc.udp://localhost[:port]` (or no host), and no `ActionTarget.ResponseAddress`
+  sends the IP address the request leaves from with the port of its connection,
+  as it does not receive on the port it sends from. A Responder takes `localhost`
+  in a ResponseAddress only from a Requestor on its own host. The writer group of a
   Responder (and its Action writers) is PreOperational until its connection
   is subscribed to where the requests arrive (the request queue on a broker,
   after the SUBACK or attach): once it is Operational, requests are heard.

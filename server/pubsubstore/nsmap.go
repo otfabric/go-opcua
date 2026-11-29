@@ -12,8 +12,8 @@ import (
 	"github.com/otfabric/go-opcua/ua"
 )
 
-// ErrNamespace reports a stored NodeId in a namespace the server does not
-// have: the configuration cannot be restored as it was written.
+// ErrNamespace reports a stored NodeId or QualifiedName in a namespace the server
+// does not have: the configuration cannot be restored as it was written.
 var ErrNamespace = errors.New("pubsubstore: a namespace of the stored configuration is not in the server")
 
 // nsMap maps the namespace indexes of a record written with one
@@ -40,21 +40,40 @@ func newNSMap(from, to []string) *nsMap {
 }
 
 var (
-	nodeIDType   = reflect.TypeFor[ua.NodeID]()
-	expandedType = reflect.TypeFor[ua.ExpandedNodeID]()
-	variantType  = reflect.TypeFor[ua.Variant]()
-	timeType     = reflect.TypeFor[time.Time]()
+	nodeIDType        = reflect.TypeFor[ua.NodeID]()
+	expandedType      = reflect.TypeFor[ua.ExpandedNodeID]()
+	qualifiedNameType = reflect.TypeFor[ua.QualifiedName]()
+	variantType       = reflect.TypeFor[ua.Variant]()
+	timeType          = reflect.TypeFor[time.Time]()
 )
 
 // maxDepth bounds the nesting the walk follows.
 const maxDepth = 64
 
-// remap rewrites, in place, the namespace index of every NodeId reachable
-// from v: in structures, slices, ExtensionObjects and Variants, but not in
-// the body of an ExtensionObject that has no Go type. An
-// ExpandedNodeId with a NamespaceUri or a ServerIndex is left alone. It
-// fails with
-// ErrNamespace for an index whose URI the target does not have.
+// ownNamespaces reports whether rv is a structure with namespaces of its own:
+// "The array contains the namespaces used in the data that follows the
+// DataTypeSchemaHeader. The index used in NodeId and QualifiedNames identify an
+// element in this list" (Part 5 §12.31). "A Publisher should keep the namespaces
+// array in the DataSetMetaData unchanged even if the order of namespaces is
+// changed in the OPC UA Server" (Part 14 §6.2.3.2.2).
+func ownNamespaces(v any) bool {
+	switch x := v.(type) {
+	case ua.DataSetMetaDataType:
+		return len(x.Namespaces) > 0
+	case ua.DataTypeSchemaHeader:
+		return len(x.Namespaces) > 0
+	case ua.UABinaryFileDataType:
+		return len(x.Namespaces) > 0
+	}
+	return false
+}
+
+// remap rewrites, in place, the namespace index of every NodeId and
+// QualifiedName reachable from v: in structures, slices, ExtensionObjects and
+// Variants, but not in the body of an ExtensionObject that has no Go type, nor
+// in a structure with namespaces of its own. An ExpandedNodeId with a
+// NamespaceUri or a ServerIndex is left alone. It fails with ErrNamespace for
+// an index whose URI the target does not have.
 func (r *nsMap) remap(v any) error {
 	var walk func(rv reflect.Value, depth int) error
 	walk = func(rv reflect.Value, depth int) error {
@@ -69,6 +88,8 @@ func (r *nsMap) remap(v any) error {
 			switch rv.Type().Elem() {
 			case nodeIDType:
 				return r.node(rv)
+			case qualifiedNameType:
+				return r.name(rv.Interface().(*ua.QualifiedName))
 			case expandedType:
 				e := rv.Interface().(*ua.ExpandedNodeID)
 				if e.NamespaceURI != "" || e.ServerIndex != 0 {
@@ -88,7 +109,7 @@ func (r *nsMap) remap(v any) error {
 			}
 			return walk(rv.Elem(), depth+1)
 		case reflect.Struct:
-			if rv.Type() == timeType {
+			if rv.Type() == timeType || rv.CanInterface() && ownNamespaces(rv.Interface()) {
 				return nil
 			}
 			t := rv.Type()
@@ -138,5 +159,19 @@ func (r *nsMap) node(rv reflect.Value) error {
 		return fmt.Errorf("pubsubstore: the NodeId %v cannot take the namespace index %d", n, to)
 	}
 	rv.Set(reflect.ValueOf(ua.NewNumericNodeID(to, n.IntID())))
+	return nil
+}
+
+// name remaps a QualifiedName. Clients name properties as they like: an index
+// the server has no namespace for is left as it is.
+func (r *nsMap) name(n *ua.QualifiedName) error {
+	ns := n.NamespaceIndex
+	to, ok := r.m[ns]
+	switch {
+	case ok:
+		n.NamespaceIndex = to
+	case int(ns) < len(r.from):
+		return fmt.Errorf("%w: %q", ErrNamespace, r.from[ns])
+	}
 	return nil
 }

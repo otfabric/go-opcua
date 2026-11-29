@@ -63,7 +63,7 @@ var configObjects = map[string]configObject{
 		set: inConnection(func(c *ua.PubSubConnectionDataType, eo *ua.ExtensionObject) {
 			c.ReaderGroups[0].DataSetReaders[0].MessageSettings = eo
 		}),
-		ok: []any{&ua.UADPDataSetReaderMessageDataType{}, &ua.JSONDataSetReaderMessageDataType{}},
+		ok: []any{&ua.UADPDataSetReaderMessageDataType{}},
 	},
 	"SubscribedDataSet": {
 		path: `connection "c": reader group "rg": reader "r": SubscribedDataSet`,

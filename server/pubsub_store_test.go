@@ -441,7 +441,7 @@ func TestPubSubStoreFailedCommit(t *testing.T) {
 	_, err := r.UpdateConfiguration(ctx, file, refs, true)
 	require.NoError(t, err)
 	keys := k.set("", 0)
-	require.Len(t, keys, 6, "the meta record, root, the PublishedDataSet, B, C and A deleted: %v", keys)
+	require.Len(t, keys, 7, "the meta record, root, the ConfigurationVersion, the PublishedDataSet, B, C and A deleted: %v", keys)
 	require.NoError(t, p.srv.Close())
 
 	for _, fault := range []storetest.Fault{storetest.FailNotCommitted, storetest.FailLost, storetest.FailApplied} {
@@ -728,10 +728,22 @@ func TestPubSubStoreRestoreErrors(t *testing.T) {
 	// A namespace the server does not have.
 	backend := &fxstore.MemoryStore{}
 	p := startPSStore(t, backend, []string{"urn:app"})
-	require.NoError(t, p.srv.ChangePubSubConfiguration(func(rt *pubsub.PubSub) error {
-		_, err := rt.AddPublishedDataSet(pubsub.PublishedDataItems("D", pubsub.Var("x", ua.NewStringNodeID(2, "x"), ua.TypeIDDouble)))
-		return err
-	}))
+	change := func(uri string) {
+		t.Helper()
+		ns := slices.Index(p.uris(), uri)
+		require.Positive(t, ns)
+		require.NoError(t, p.srv.ChangePubSubConfiguration(func(rt *pubsub.PubSub) error {
+			_, err := rt.AddPublishedDataSet(pubsub.PublishedDataItems(uri, pubsub.Var("x", ua.NewStringNodeID(uint16(ns), "x"), ua.TypeIDDouble)))
+			return err
+		}))
+	}
+	// The namespace of the information model is there when the server
+	// restores, whatever the others.
+	change(server.PubSubNamespaceURI)
+	p = p.restart(t, backend, nil)
+	require.Len(t, p.rt.Configuration().PublishedDataSets, 1)
+	p = p.restart(t, backend, []string{"urn:app"})
+	change("urn:app")
 	require.NoError(t, p.srv.Close())
 	require.NoError(t, p.st.Close())
 	st, err := pubsubstore.Open(context.Background(), backend, pubsubstore.Options{Owner: psOwner})

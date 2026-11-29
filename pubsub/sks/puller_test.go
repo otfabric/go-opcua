@@ -5,7 +5,9 @@ package sks
 import (
 	"context"
 	"errors"
+	"math"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -128,10 +130,11 @@ func securedConfig(eps ...*ua.EndpointDescription) *ua.PubSubConfigurationDataTy
 }
 
 func TestPullGroups(t *testing.T) {
+	eps := func(e ...*ua.EndpointDescription) []*ua.EndpointDescription { return e }
 	ep := pullEndpoint("opc.tcp://a")
 	push := &ua.EndpointDescription{Server: &ua.ApplicationDescription{ApplicationType: ua.ApplicationTypeClient}}
 	got := pullGroups(securedConfig(ep, push, nil, &ua.EndpointDescription{}, pullEndpoint("opc.tcp://a")), nil)
-	assert.Equal(t, map[string][]*ua.EndpointDescription{"sg": {ep}, "rd": {ep}}, got, "pull endpoints only, once, of secured components")
+	assert.Equal(t, map[string]*pullGroup{"sg": {endpoints: eps(ep)}, "rd": {endpoints: eps(ep)}}, got, "pull endpoints only, once, of secured components")
 	assert.Empty(t, pullGroups(nil, nil))
 	cfg := securedConfig(ep)
 	cfg.Connections = append(cfg.Connections, nil, &ua.PubSubConnectionDataType{
@@ -141,9 +144,65 @@ func TestPullGroups(t *testing.T) {
 
 	// The DefaultSecurityKeyServices are those of what has none (§6.2.12.4).
 	def := pullEndpoint("opc.tcp://default")
-	assert.Equal(t, map[string][]*ua.EndpointDescription{"sg": {ep}, "rd": {ep}}, pullGroups(securedConfig(ep), []*ua.EndpointDescription{def}))
-	assert.Equal(t, map[string][]*ua.EndpointDescription{"sg": {def}, "rd": {def}}, pullGroups(securedConfig(), []*ua.EndpointDescription{push, def}))
+	assert.Equal(t, map[string]*pullGroup{"sg": {endpoints: eps(ep)}, "rd": {endpoints: eps(ep)}}, pullGroups(securedConfig(ep), []*ua.EndpointDescription{def}))
+	assert.Equal(t, map[string]*pullGroup{"sg": {endpoints: eps(def)}, "rd": {endpoints: eps(def)}}, pullGroups(securedConfig(), []*ua.EndpointDescription{push, def}))
 	assert.Empty(t, pullGroups(securedConfig(), nil))
+
+	// The SksPullRetryInterval of the connection (§6.2.7.4 Table 47), the
+	// shortest of those of the SecurityGroup.
+	cfg = securedConfig(ep)
+	cfg.Connections = append(cfg.Connections, securedConfig(ep).Connections...)
+	cfg.Connections = append(cfg.Connections, securedConfig(ep).Connections...)
+	cfg.Connections[1].ConnectionProperties = []*ua.KeyValuePair{retryInterval(1500.0)}
+	cfg.Connections[2].ConnectionProperties = []*ua.KeyValuePair{retryInterval(2500.0)}
+	assert.Equal(t, 1500*time.Millisecond, pullGroups(cfg, nil)["sg"].retry)
+	cfg.Connections[0].ConnectionProperties = []*ua.KeyValuePair{retryInterval(500.0)}
+	assert.Equal(t, 500*time.Millisecond, pullGroups(cfg, nil)["rd"].retry)
+}
+
+// retryInterval is the connection property 0:SksPullRetryInterval.
+func retryInterval(v any) *ua.KeyValuePair {
+	return &ua.KeyValuePair{Key: &ua.QualifiedName{Name: "SksPullRetryInterval"}, Value: ua.MustVariant(v)}
+}
+
+func TestPullRetryInterval(t *testing.T) {
+	assert.Equal(t, 2500*time.Millisecond, pullRetryInterval([]*ua.KeyValuePair{
+		nil, {}, {Key: &ua.QualifiedName{Name: "SksPullRetryInterval"}}, {Key: &ua.QualifiedName{NamespaceIndex: 1, Name: "SksPullRetryInterval"}, Value: ua.MustVariant(1.0)},
+		{Key: &ua.QualifiedName{Name: "Other"}, Value: ua.MustVariant(1.0)},
+		retryInterval("1"), retryInterval(0.0), retryInterval(-1.0), retryInterval(math.NaN()), retryInterval(2500.0), retryInterval(1.0),
+	}))
+	assert.Equal(t, time.Millisecond, pullRetryInterval([]*ua.KeyValuePair{retryInterval(0.001)}))
+	assert.Zero(t, pullRetryInterval(nil))
+}
+
+// TestPullerRetryInterval: a failed first fetch is tried again after the
+// SksPullRetryInterval of the connection, not with the backoff.
+func TestPullerRetryInterval(t *testing.T) {
+	ks := newKeyService(t, time.Hour, 1)
+	s := startSKS(t, ks)
+	cfg := securedConfig(pullEndpoint(s.url))
+	cfg.Connections[0].ReaderGroups = nil
+	cfg.Connections[0].ConnectionProperties = []*ua.KeyValuePair{retryInterval(5.0)}
+	rt, err := pubsub.New(cfg)
+	require.NoError(t, err)
+	cleanup.Register(t, func() { _ = rt.Close() })
+	d := testDialer(t)
+	var dials atomic.Int32
+	p, err := NewPuller(rt, PullerOptions{
+		Dial: func(ctx context.Context, ep *ua.EndpointDescription) (*opcua.Client, error) {
+			if dials.Add(1) < 3 {
+				return nil, errors.New("down")
+			}
+			return d.Dial(ctx, ep)
+		},
+		Source: Config{MinRetry: time.Hour},
+	})
+	require.NoError(t, err)
+	cleanup.Register(t, func() { _ = p.Close() })
+	require.Eventually(t, func() bool { return len(p.SecurityGroups()) == 1 }, 20*time.Second, 10*time.Millisecond)
+	p.mu.Lock()
+	assert.Equal(t, 5*time.Millisecond, p.sources["sg"].cfg.retry, "and of the fetches after it")
+	p.mu.Unlock()
 }
 
 // TestPullerDefaultServices: a Puller takes the keys of a group that names no

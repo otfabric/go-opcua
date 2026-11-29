@@ -209,6 +209,10 @@ func TestHeaderLayoutReaders(t *testing.T) {
 				tc.set(r)
 			}
 			c := memConnection("c", memURL(t), nil)
+			if _, ok := eoValue(r.MessageSettings).(*ua.JSONDataSetReaderMessageDataType); ok {
+				c = brokerConnection("c", memURL(t), nil, MappingJSON)
+				SetReaderQueue(r, "q", "")
+			}
 			err := Validate(NewConfiguration(nil, AttachReaderGroups(c, ReaderGroup("rg", r))))
 			if tc.err == "" {
 				require.NoError(t, err)

@@ -1067,7 +1067,7 @@ func (e *encoder) transmit(ctx context.Context, outs []*outDSM, b []byte, conten
 		e.lose(outs)
 		return
 	}
-	g.nmSeq++
+	g.seqs.nm.Add(1)
 	for _, o := range outs {
 		e.sent(o)
 	}
@@ -1101,7 +1101,7 @@ func (e *encoder) sendChunks(ctx context.Context, o *outDSM, maxSize int) {
 	// The sequence numbers of the chunks are used even if a chunk is
 	// not sent: a subscriber must not mistake a later chunk for one of
 	// them.
-	g.nmSeq += n
+	g.seqs.nm.Add(uint32(n))
 	var own *dataSetWriter
 	if o.own {
 		own = o.w
@@ -1184,7 +1184,7 @@ func (e *encoder) dataMessage(chunk []*outDSM, number uint16) *message.NetworkMe
 			WriterGroupID:        g.cfg.WriterGroupID,
 			GroupVersion:         g.uadpMsg.GroupVersion,
 			NetworkMessageNumber: number,
-			SequenceNumber:       g.nmSeq + 1,
+			SequenceNumber:       g.seqs.next(),
 		}
 	} else {
 		nm.JSONMask = g.jsonMsg.NetworkMessageContentMask
@@ -1327,7 +1327,7 @@ func (e *encoder) sendMetaData(ctx context.Context, w *dataSetWriter) {
 			PublisherID: e.pubID,
 			Discovery: &message.Discovery{
 				Type:            message.DiscoveryDataSetMetaData,
-				SequenceNumber:  g.nmSeq,
+				SequenceNumber:  uint16(g.seqs.nm.Load()),
 				DataSetWriterID: w.cfg.DataSetWriterID,
 				MetaData:        md,
 				StatusCode:      ua.StatusGood,

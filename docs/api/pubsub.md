@@ -517,7 +517,9 @@ type ActionTarget struct {
 	// ResponseAddress is where the Responder sends its responses. Empty
 	// selects on a broker the action-response topic corresponding to the
 	// RequestAddress, on a datagram transport the address of the
-	// connection (sent along when RequestAddress is another one). The
+	// connection (sent along when RequestAddress is another one), and for
+	// the 'localhost' of UDP unicast (Part 14 §7.3.2.3) the IP address the
+	// request is sent from with the port of the connection. The
 	// connection subscribes to it for the call.
 	ResponseAddress string
 	// SecurityMode and SecurityGroupID secure the UADP messages of the

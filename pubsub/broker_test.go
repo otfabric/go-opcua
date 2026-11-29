@@ -91,12 +91,65 @@ func TestBrokerJSONWithMetaData(t *testing.T) {
 	}
 }
 
+// TestMessageMapping: "The TransportProfileUri parameter … indicates the
+// transport protocol mapping and the message mapping used" (Part 14 §6.2.7.2):
+// MessageSettings of the other mapping are refused.
+func TestMessageMapping(t *testing.T) {
+	t.Parallel()
+	pds := []*ua.PublishedDataSetDataType{testPDS("pds")}
+	validate := func(c *ua.PubSubConnectionDataType, wg *ua.WriterGroupDataType, r *ua.DataSetReaderDataType) error {
+		if wg != nil {
+			c = AttachWriterGroups(c, wg)
+		}
+		if r != nil {
+			c = AttachReaderGroups(c, ReaderGroup("rg", r))
+		}
+		return Validate(NewConfiguration(pds, c))
+	}
+	jsonGroup := func() *ua.WriterGroupDataType { return JSONWriterGroup("wg", 1, time.Second, "q") }
+	uadpGroup := func() *ua.WriterGroupDataType {
+		wg := jsonGroup()
+		wg.MessageSettings = WriterGroup("", 1, time.Second).MessageSettings
+		return wg
+	}
+	reader := func(ms any) *ua.DataSetReaderDataType {
+		r := DataSetReader("r", nil, 0, 0, nil)
+		r.MessageSettings = ua.NewExtensionObject(ms)
+		return r
+	}
+	url := memURL(t)
+	broker := func(m MessageMapping) *ua.PubSubConnectionDataType { return brokerConnection("c", url, uint16(1), m) }
+	for name, tc := range map[string]struct {
+		err  error
+		want string
+	}{
+		"JSON group":             {validate(broker(MappingJSON), jsonGroup(), nil), ""},
+		"UADP group":             {validate(broker(MappingUADP), uadpGroup(), nil), ""},
+		"JSON group of UADP":     {validate(broker(MappingUADP), jsonGroup(), nil), "JSON MessageSettings do not fit the TransportProfileUri"},
+		"UADP group of JSON":     {validate(broker(MappingJSON), uadpGroup(), nil), "UADP MessageSettings do not fit the TransportProfileUri"},
+		"JSON group on datagram": {validate(memConnection("c", url, uint16(1)), jsonGroup(), nil), "the JSON message mapping needs a broker transport"},
+		"JSON reader":            {validate(broker(MappingJSON), nil, SetReaderQueue(reader(&ua.JSONDataSetReaderMessageDataType{}), "q", "")), ""},
+		"UADP reader":            {validate(broker(MappingUADP), nil, SetReaderQueue(reader(&ua.UADPDataSetReaderMessageDataType{}), "q", "")), ""},
+		"JSON reader of UADP":    {validate(broker(MappingUADP), nil, SetReaderQueue(reader(&ua.JSONDataSetReaderMessageDataType{}), "q", "")), "JSON MessageSettings do not fit the TransportProfileUri"},
+		"UADP reader of JSON":    {validate(broker(MappingJSON), nil, SetReaderQueue(reader(&ua.UADPDataSetReaderMessageDataType{}), "q", "")), "UADP MessageSettings do not fit the TransportProfileUri"},
+		"JSON reader, datagram":  {validate(memConnection("c", url, uint16(1)), nil, reader(&ua.JSONDataSetReaderMessageDataType{})), "JSON MessageSettings do not fit the TransportProfileUri"},
+	} {
+		if tc.want == "" {
+			require.NoError(t, tc.err, name)
+		} else {
+			require.ErrorContains(t, tc.err, tc.want, name)
+		}
+	}
+}
+
 func TestBrokerValidation(t *testing.T) {
 	t.Parallel()
 	url := memURL(t)
 	p := start(t, NewConfiguration([]*ua.PublishedDataSetDataType{testPDS("pds")}, brokerConnection("c", url, uint16(1), MappingJSON)))
 	conn := mustID(t, p, KindConnection, Root, "c")
-	wg, err := p.AddWriterGroup(conn, WriterGroup("nq", 1, time.Second))
+	nq := WriterGroup("nq", 1, time.Second)
+	nq.MessageSettings = nil // those of the mapping
+	wg, err := p.AddWriterGroup(conn, nq)
 	require.NoError(t, err)
 	_, err = p.AddDataSetWriter(wg, DataSetWriter("w", 1, "pds"))
 	require.ErrorContains(t, err, "QueueName")

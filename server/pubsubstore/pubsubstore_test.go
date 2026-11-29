@@ -170,6 +170,12 @@ func TestTopLevel(t *testing.T) {
 	requireSame(t, config(), load(t, s))
 	require.Len(t, s.d.State(), 2)
 
+	// The ConfigurationVersion.
+	top = &ua.PubSubConfiguration2DataType{ConfigurationVersion: 7}
+	require.NoError(t, s.StorePubSubConfiguration(ctx, top, nsA))
+	requireSame(t, top, load(t, s))
+	require.Len(t, s.d.State(), 2)
+
 	defer func(e func(any) ([]byte, error)) { encode = e }(encode)
 	encode = func(v any) ([]byte, error) {
 		if _, ok := v.(*ua.PubSubConfiguration2DataType); ok {
@@ -205,6 +211,8 @@ func TestNamespaces(t *testing.T) {
 	require.Equal(t, ua.NewStringNodeID(300, "t").String(), tv.TargetVariables[0].TargetNodeID.String())
 	props := got.Connections[0].ConnectionProperties
 	require.Equal(t, ua.NewNumericNodeID(1, 7).String(), props[0].Value.Value().(*ua.NodeID).String())
+	require.Equal(t, "1:Node", props[0].Key.String())
+	require.Equal(t, "Where", props[1].Key.String())
 	require.Equal(t, uint16(300), props[1].Value.Value().(*ua.ExpandedNodeID).NodeID.Namespace())
 
 	// A missing namespace fails.
@@ -255,6 +263,34 @@ func TestRemap(t *testing.T) {
 		F time.Time
 		g *ua.NodeID
 	}{A: nilIface, B: &ua.Variant{}, D: ua.NewNumericNodeID(0, 1), E: []byte{1}, g: ua.NewNumericNodeID(1, 1)}))
+	// QualifiedNames, also in Variants and in the BrowsePath of a select
+	// clause of an event.
+	q := func(ns uint16) *ua.QualifiedName { return &ua.QualifiedName{NamespaceIndex: ns, Name: "n"} }
+	names := []*ua.QualifiedName{q(1), q(0), q(2), q(5)}
+	require.NoError(t, m.remap(&ua.PublishedEventsDataType{SelectedFields: []*ua.SimpleAttributeOperand{{BrowsePath: names}}}))
+	require.Equal(t, []*ua.QualifiedName{q(2), q(0), q(2), q(5)}, names, "an index beyond the NamespaceArray stays")
+	kv := &ua.KeyValuePair{Key: q(1), Value: ua.MustVariant([]*ua.QualifiedName{q(1), q(0)})}
+	require.NoError(t, m.remap(kv))
+	require.Equal(t, q(2), kv.Key)
+	require.Equal(t, []*ua.QualifiedName{q(2), q(0)}, kv.Value.Value())
+	require.ErrorIs(t, newNSMap([]string{"u0", "u1"}, []string{"u0"}).remap(q(1)), ErrNamespace)
+	// A structure with namespaces of its own is left.
+	md := func(ns ...string) *ua.DataSetMetaDataType {
+		return &ua.DataSetMetaDataType{Namespaces: ns, Fields: []*ua.FieldMetaData{{DataType: ua.NewNumericNodeID(1, 3)}}}
+	}
+	own, none := md("urn:own"), md()
+	require.NoError(t, m.remap(&ua.DataSetReaderDataType{DataSetMetaData: own}))
+	require.NoError(t, m.remap(&ua.DataSetReaderDataType{DataSetMetaData: none}))
+	require.Equal(t, uint16(1), own.Fields[0].DataType.Namespace())
+	require.Equal(t, uint16(2), none.Fields[0].DataType.Namespace())
+	for _, v := range []any{
+		&ua.DataTypeSchemaHeader{Namespaces: []string{"urn:own"}, SimpleDataTypes: []*ua.SimpleTypeDescription{{Name: q(1)}}},
+		&ua.UABinaryFileDataType{Namespaces: []string{"urn:own"}, Body: ua.MustVariant(q(1))},
+	} {
+		before := encoded(t, v)
+		require.NoError(t, m.remap(v))
+		require.Equal(t, before, encoded(t, v))
+	}
 	// The same index stays.
 	n := ua.NewNumericNodeID(0, 5)
 	require.NoError(t, m.remap(n))

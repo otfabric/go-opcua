@@ -35,7 +35,10 @@ type PullerOptions struct {
 	DefaultSecurityKeyServices func() []*ua.EndpointDescription
 	// Source is the Config of the KeySources the Puller starts; its
 	// SecurityGroupID, Client and Dial are set by the Puller. Its
-	// MinRetry and MaxRetry also bound the retries of the first fetch.
+	// MinRetry and MaxRetry also bound the retries of the first fetch. A
+	// PubSubConnection with the property 0:SksPullRetryInterval (Part 14
+	// §6.2.7.4 Table 47) has that interval between the retries instead, its
+	// value when the first fetch began.
 	Source Config
 	// OnError, if set, is called with the error of a first fetch that
 	// failed on every SKS of a SecurityGroup (before the retry) and,
@@ -145,26 +148,28 @@ func (p *Puller) Sync() {
 			cancel()
 		}
 	}
-	for g, eps := range want {
+	for g, pg := range want {
 		if p.sources[g] != nil || p.pending[g] != nil || p.rt.KeySource(g) != nil {
 			continue
 		}
 		ctx, cancel := context.WithCancel(context.Background())
 		p.pending[g] = cancel
 		p.wg.Add(1)
-		go p.fetch(ctx, g, eps)
+		go p.fetch(ctx, g, pg)
 	}
 }
 
-// fetch starts the KeySource of the SecurityGroup g on the first of eps
-// that answers, and tries again with backoff until one does or ctx ends.
-func (p *Puller) fetch(ctx context.Context, g string, eps []*ua.EndpointDescription) {
+// fetch starts the KeySource of the SecurityGroup g on the first endpoint of
+// pg that answers, and tries again, at the SksPullRetryInterval or with
+// backoff, until one does or ctx ends.
+func (p *Puller) fetch(ctx context.Context, g string, pg *pullGroup) {
 	defer p.wg.Done()
 	wait := p.opts.Source.MinRetry
 	for {
 		var errs []error
-		for _, ep := range eps {
+		for _, ep := range pg.endpoints {
 			cfg := p.opts.Source
+			cfg.retry = pg.retry
 			cfg.SecurityGroupID, cfg.Client = g, nil
 			cfg.Dial = func(ctx context.Context) (*opcua.Client, error) { return p.opts.Dial(ctx, ep) }
 			if cfg.OnError == nil && p.opts.OnError != nil {
@@ -182,6 +187,9 @@ func (p *Puller) fetch(ctx context.Context, g string, eps []*ua.EndpointDescript
 		}
 		if p.opts.OnError != nil {
 			p.opts.OnError(g, errors.Join(errs...))
+		}
+		if pg.retry > 0 {
+			wait = pg.retry
 		}
 		t := time.NewTimer(wait)
 		select {
@@ -248,35 +256,53 @@ func (p *Puller) Close() error {
 	return nil
 }
 
+// pullGroup is what the Puller pulls the keys of a SecurityGroup with: the
+// SKS endpoints, and the SksPullRetryInterval of their PubSubConnections, 0
+// without.
+type pullGroup struct {
+	endpoints []*ua.EndpointDescription
+	retry     time.Duration
+}
+
 // pullGroups returns, by SecurityGroupId, the SKS endpoints of the pull
 // model (ApplicationType SERVER, Part 14 §6.2.5.4 Table 40) of the secured
 // groups and DataSetReaders of cfg, in the order of the configuration. A
 // DataSetReader without SecurityKeyServices of its own takes those of its
-// ReaderGroup, and a group without takes defaults.
-func pullGroups(cfg *ua.PubSubConfigurationDataType, defaults []*ua.EndpointDescription) map[string][]*ua.EndpointDescription {
-	out := map[string][]*ua.EndpointDescription{}
-	add := func(mode ua.MessageSecurityMode, g string, eps []*ua.EndpointDescription) {
-		if g == "" || mode != ua.MessageSecurityModeSign && mode != ua.MessageSecurityModeSignAndEncrypt {
-			return
-		}
-		if len(eps) == 0 {
-			eps = defaults
-		}
-		for _, ep := range eps {
-			if ep == nil || ep.Server == nil || ep.Server.ApplicationType != ua.ApplicationTypeServer {
-				continue
-			}
-			if !slices.ContainsFunc(out[g], func(e *ua.EndpointDescription) bool { return sameEndpoint(e, ep) }) {
-				out[g] = append(out[g], ep)
-			}
-		}
-	}
+// ReaderGroup, and a group without takes defaults. A SecurityGroup of several
+// connections has the shortest of their retry intervals.
+func pullGroups(cfg *ua.PubSubConfigurationDataType, defaults []*ua.EndpointDescription) map[string]*pullGroup {
+	out := map[string]*pullGroup{}
 	if cfg == nil {
 		return out
 	}
 	for _, c := range cfg.Connections {
 		if c == nil {
 			continue
+		}
+		retry := pullRetryInterval(c.ConnectionProperties)
+		add := func(mode ua.MessageSecurityMode, g string, eps []*ua.EndpointDescription) {
+			if g == "" || mode != ua.MessageSecurityModeSign && mode != ua.MessageSecurityModeSignAndEncrypt {
+				return
+			}
+			if len(eps) == 0 {
+				eps = defaults
+			}
+			for _, ep := range eps {
+				if ep == nil || ep.Server == nil || ep.Server.ApplicationType != ua.ApplicationTypeServer {
+					continue
+				}
+				pg := out[g]
+				if pg == nil {
+					pg = &pullGroup{}
+					out[g] = pg
+				}
+				if retry > 0 && (pg.retry == 0 || retry < pg.retry) {
+					pg.retry = retry
+				}
+				if !slices.ContainsFunc(pg.endpoints, func(e *ua.EndpointDescription) bool { return sameEndpoint(e, ep) }) {
+					pg.endpoints = append(pg.endpoints, ep)
+				}
+			}
 		}
 		for _, wg := range c.WriterGroups {
 			if wg != nil {
@@ -301,6 +327,22 @@ func pullGroups(cfg *ua.PubSubConfigurationDataType, defaults []*ua.EndpointDesc
 		}
 	}
 	return out
+}
+
+// pullRetryInterval returns the 0:SksPullRetryInterval of the
+// ConnectionProperties, a Duration: "The interval the PubSub application shall
+// use to retry pulling keys after an error appeared" (Part 14 §6.2.7.4
+// Table 47); 0 without one, or for a value that is none.
+func pullRetryInterval(props []*ua.KeyValuePair) time.Duration {
+	for _, kv := range props {
+		if kv == nil || kv.Key == nil || kv.Key.NamespaceIndex != 0 || kv.Key.Name != "SksPullRetryInterval" || kv.Value == nil {
+			continue
+		}
+		if ms, ok := kv.Value.Value().(float64); ok && ms > 0 {
+			return max(msDuration(ms), time.Millisecond)
+		}
+	}
+	return 0
 }
 
 // sameEndpoint reports whether a and b name the same SKS endpoint.

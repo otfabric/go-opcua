@@ -23,9 +23,9 @@ const recordFormat = 1
 // Record keys.
 const (
 	rootKey = "root"
-	// topKey is the record of the DefaultSecurityKeyServices and
-	// ConfigurationProperties: a configuration with nothing else. There is
-	// none without them.
+	// topKey is the record of the DefaultSecurityKeyServices,
+	// ConfigurationProperties and ConfigurationVersion: a configuration
+	// with nothing else. There is none without them.
 	topKey     = "top"
 	pdsPrefix  = "pds/"
 	connPrefix = "conn/"
@@ -253,6 +253,7 @@ func (st *stored) config() *ua.PubSubConfiguration2DataType {
 	cfg := &ua.PubSubConfiguration2DataType{Enabled: st.root.enabled, PublishedDataSets: st.pds, Connections: st.conns}
 	if st.top != nil {
 		cfg.DefaultSecurityKeyServices, cfg.ConfigurationProperties = st.top.DefaultSecurityKeyServices, st.top.ConfigurationProperties
+		cfg.ConfigurationVersion = st.top.ConfigurationVersion
 	}
 	return cfg
 }
@@ -277,9 +278,10 @@ func records(cfg *ua.PubSubConfiguration2DataType, namespaces []string) (map[str
 		out[nameKey(connPrefix, c.Name)] = v
 		rt.conns = append(rt.conns, c.Name)
 	}
-	if len(cfg.DefaultSecurityKeyServices)+len(cfg.ConfigurationProperties) > 0 {
+	if len(cfg.DefaultSecurityKeyServices)+len(cfg.ConfigurationProperties) > 0 || cfg.ConfigurationVersion != 0 {
 		v, err := encodeComponent(&ua.PubSubConfiguration2DataType{
 			DefaultSecurityKeyServices: cfg.DefaultSecurityKeyServices, ConfigurationProperties: cfg.ConfigurationProperties,
+			ConfigurationVersion: cfg.ConfigurationVersion,
 		}, namespaces)
 		if err != nil {
 			return nil, fmt.Errorf("pubsubstore: encode the top-level fields: %w", err)

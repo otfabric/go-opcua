@@ -232,7 +232,9 @@ func (h *SecurityKeyService) addPushTargetLocked(st *pubsubsec.PushTargetState) 
 		changed = true
 	}
 	for g, n := range t.groups {
-		if !slices.Contains(st.SecurityGroups, g) {
+		// Also the reference to the node of a SecurityGroup that was removed,
+		// and may have been added again with the same NodeId.
+		if !slices.Contains(st.SecurityGroups, g) || h.groups[g] != n {
 			changed = true
 			delete(t.groups, g)
 			t.node.RemoveRef(ua.NewExpandedNodeID(n.ID(), "", 0), ua.NewNumericNodeID(0, id.HasPushedSecurityGroup), true)

@@ -150,20 +150,19 @@ type writerGroup struct {
 	// keysErr is ErrKeyExpired if the keys of the group expired.
 	keysErr error
 
-	// pubMu serialises the publish cycles; nmSeq belongs to the cycle.
-	// nonces is shared with the discovery announcements, which are sent
-	// from the receive loop, and the action responses; actMu serialises
-	// the encoding and sending of the action responses, so that they go
-	// out in the order of their nonces.
-	pubMu  chanMutex
-	actMu  chanMutex
-	nmSeq  uint16
-	nonces nonceCounter
+	// pubMu serialises the publish cycles. The nonces of seqs are shared
+	// with the discovery announcements, which are sent from the receive
+	// loop, and the action responses; actMu serialises the encoding and
+	// sending of the action responses, so that they go out in the order
+	// of their nonces.
+	pubMu chanMutex
+	actMu chanMutex
+	seqs  *groupSequences
 }
 
 // nextNonce is the sequence number of the next secured message of the
 // group under the token of its keys (Part 14 §7.2.4.4.3.2).
-func (g *writerGroup) nextNonce(tokenID uint32) uint32 { return g.nonces.next(tokenID) }
+func (g *writerGroup) nextNonce(tokenID uint32) uint32 { return g.seqs.nonces.next(tokenID) }
 
 func (g *writerGroup) config() *ua.WriterGroupDataType {
 	out, _ := clone(g.cfg)
@@ -706,6 +705,7 @@ func (p *PubSub) addWriterGroupLocked(c *connection, in *ua.WriterGroupDataType)
 		keepAlive: duration(cfg.KeepAliveTime),
 		mode:      securityMode(cfg.SecurityMode),
 	}
+	g.seqs = p.seqs.takeGroup(g)
 	g.pubMu.init()
 	g.actMu.init()
 	switch ms := eoValue(cfg.MessageSettings).(type) {
@@ -767,6 +767,7 @@ func (p *PubSub) removeWriterGroupLocked(g *writerGroup) {
 		p.removeWriterLocked(w)
 	}
 	p.stopWriterGroup(g)
+	p.seqs.keepGroup(g)
 	c := g.conn
 	for i, x := range c.wgs {
 		if x == g {
@@ -850,8 +851,8 @@ func (p *PubSub) addWriterLocked(g *writerGroup, in *ua.DataSetWriterDataType) (
 		base:  base{id: p.newID(), kind: KindDataSetWriter, name: cfg.Name, parent: g.id, enabled: cfg.Enabled, state: ua.PubSubStateDisabled},
 		group: g,
 		cfg:   cfg,
-		seq:   0,
 	}
+	w.seq = p.seqs.take(w.sequenceKey()).seq
 	if cfg.DataSetName != "" {
 		w.pds = p.pdsByName(cfg.DataSetName)
 	}
@@ -896,6 +897,7 @@ func (p *PubSub) RemoveDataSetWriter(id ComponentID) error {
 
 func (p *PubSub) removeWriterLocked(w *dataSetWriter) {
 	p.stopWriter(w)
+	p.seqs.keepWriter(w)
 	g := w.group
 	p.writerChanged(g, w.cfg.DataSetWriterID)
 	for i, x := range g.writers {

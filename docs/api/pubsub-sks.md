@@ -94,6 +94,10 @@ type Config struct {
 	OnError func(error)
 	// OnUpdate, if set, is called after every successful fetch.
 	OnUpdate func(*Result)
+
+	// retry, if positive, is the time between a failed fetch and the next
+	// one in place of the backoff (the SksPullRetryInterval of the Puller).
+
 }
 ```
 
@@ -133,10 +137,12 @@ type KeySource struct {
 
 	// last Refresh of RequestKeys
 
+	// the last successful fetch; of the background loop
+
 }
 ```
 
-KeySource is a security.KeySource for one SecurityGroup that pulls the keys from an SKS with GetSecurityKeys. It fetches the keys once in NewKeySource and then in the background: right after the key change that leaves the source with at most one future key, so that whenever the SKS hands out future keys a fetch has two key lifetimes to complete before the source runs out of keys. A received message with a token just after the last one the source holds (the peer fetched first), or one with the "Force key reset" flag (Part 14 §7.2.4.4.2 Table 154), triggers a fetch too, at most once per MinRetry. Failed fetches are retried with exponential backoff; a source without new keys gives its last one for two KeyLifetimes after that expired (security.KeyRing). Close stops it.
+KeySource is a security.KeySource for one SecurityGroup that pulls the keys from an SKS with GetSecurityKeys. It fetches the keys once in NewKeySource and then in the background, always with StartingTokenId 0 and half a KeyLifetime after the fetch before: "Publishers using a central SKS shall call GetSecurityKeys always with StartingTokenId set to 0 and shall call the Method at a period of half the KeyLifetime" (Part 14 §8.3.2). A Subscriber may do the same, and a KeySource does not know which of the two it serves. Where the SKS hands out fewer than two future keys it also fetches right after a key change. A received message with a token just after the last one the source holds (the peer fetched first), or one with the "Force key reset" flag (Part 14 §7.2.4.4.2 Table 154), triggers a fetch too, at most once per MinRetry. Failed fetches are retried with exponential backoff; a source without new keys gives its last one for two KeyLifetimes after that expired (security.KeyRing). Close stops it.
 
 A fetch returns the current key and the future keys, not the past ones: a subscriber whose first fetch comes just after a key change does not hold the previous key, and rejects the messages that a publisher which has not changed keys yet still secures with it (at most the publisher's response delay). Where a publisher and a subscriber start together, create the subscriber's KeySource first.
 
@@ -272,7 +278,10 @@ type PullerOptions struct {
 	DefaultSecurityKeyServices func() []*ua.EndpointDescription
 	// Source is the Config of the KeySources the Puller starts; its
 	// SecurityGroupID, Client and Dial are set by the Puller. Its
-	// MinRetry and MaxRetry also bound the retries of the first fetch.
+	// MinRetry and MaxRetry also bound the retries of the first fetch. A
+	// PubSubConnection with the property 0:SksPullRetryInterval (Part 14
+	// §6.2.7.4 Table 47) has that interval between the retries instead, its
+	// value when the first fetch began.
 	Source Config
 	// OnError, if set, is called with the error of a first fetch that
 	// failed on every SKS of a SecurityGroup (before the retry) and,

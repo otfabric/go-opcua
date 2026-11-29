@@ -321,57 +321,82 @@ func TestParseResult(t *testing.T) {
 	require.Equal(t, 1.5, durationMS(1500*time.Microsecond))
 }
 
+// TestNextFetch: a fetch half a KeyLifetime after the last one (Part 14 §8.3.2),
+// or just after a key change that leaves at most one future key.
 func TestNextFetch(t *testing.T) {
-	ring := security.NewKeyRing("sg", security.Aes128CTR())
-	s := &KeySource{ring: ring}
-	require.Zero(t, s.nextFetch(), "no keys, no rotation")
-	keys := make([][]byte, 4)
-	for i := range keys {
-		keys[i] = make([]byte, 52)
-	}
-	require.NoError(t, ring.SetKeys(security.PolicyURIAes128CTR, 1, keys, time.Second, 10*time.Second))
-	d := s.nextFetch()
-	// 3 future keys: fetch after the second key change from now, which
-	// leaves one future key.
-	require.InDelta(t, float64(time.Second+10*time.Second+500*time.Millisecond), float64(d), float64(50*time.Millisecond))
-	require.NoError(t, ring.SetKeys(security.PolicyURIAes128CTR, 1, keys[:1], time.Second, 10*time.Second))
-	require.InDelta(t, float64(time.Second+500*time.Millisecond), float64(s.nextFetch()), float64(50*time.Millisecond))
-}
-
-// TestNextFetchLeavesAFutureKey checks the refresh schedule on a fake clock:
-// when the SKS hands out two or more future keys, the scheduled fetch
-// happens while the ring still holds one, so that a fetch may take up to a
-// key lifetime without the ring ever running out of keys. With fewer future
-// keys the fetch is right after the next key change, when the SKS has the
-// next key.
-func TestNextFetchLeavesAFutureKey(t *testing.T) {
-	const life = 10 * time.Second
-	for future := 0; future <= 5; future++ {
-		for _, ttnk := range []time.Duration{time.Millisecond, 3 * time.Second, life} {
+	const life = 100 * time.Second
+	const guard = 2 * time.Second
+	for name, tc := range map[string]struct {
+		future     int
+		ttnk, life time.Duration
+		ago, want  time.Duration
+	}{
+		"half the KeyLifetime":               {3, life, life, 0, life / 2},
+		"a fetch a while ago":                {3, life, life, 20 * time.Second, 30 * time.Second},
+		"overdue":                            {3, life, life, life, 1},
+		"a key change with keys left":        {3, 10 * time.Second, life, 0, life / 2},
+		"a key change that leaves one":       {2, 10 * time.Second, life, 0, 10*time.Second + guard},
+		"a key change that leaves none":      {1, 10 * time.Second, life, 0, 10*time.Second + guard},
+		"the end of the only key":            {0, 10 * time.Second, life, 0, 10*time.Second + guard},
+		"a key change after half of it":      {0, life, life, 0, life / 2},
+		"a KeyLifetime below the resolution": {3, 1, 1, time.Second, 1},
+		"the longest KeyLifetime":            {0, math.MaxInt64, math.MaxInt64, 0, math.MaxInt64 / 2},
+	} {
+		t.Run(name, func(t *testing.T) {
 			now := time.Unix(1_000_000, 0)
 			ring := security.NewKeyRing("sg", security.Aes128CTR(), security.WithClock(func() time.Time { return now }))
 			s := &KeySource{ring: ring}
-			keys := make([][]byte, future+1)
+			require.Zero(t, s.nextFetch(), "no keys, no rotation")
+			keys := make([][]byte, tc.future+1)
 			for i := range keys {
 				keys[i] = make([]byte, 52)
 			}
-			require.NoError(t, ring.SetKeys(security.PolicyURIAes128CTR, 7, keys, ttnk, life))
-			d := s.nextFetch()
-			require.Greater(t, d, ttnk, "future=%d ttnk=%v: fetch after the next key change", future, ttnk)
-			now = now.Add(d)
-			want := min(future-1, 1)
-			if future == 0 {
-				want = 0 // the ring keeps using its only key until the fetch
-			}
-			require.Equal(t, max(want, 0), ring.FutureKeyCount(), "future=%d ttnk=%v: future keys left at the fetch", future, ttnk)
-			require.False(t, ring.Stale() && future > 0, "future=%d ttnk=%v: ring stale at the fetch", future, ttnk)
-			// The fetch has (almost) a whole key lifetime before the ring
-			// would need a key it does not hold.
-			if future >= 2 {
-				require.Greater(t, ring.TimeToNextKey()+life, life+life/2, "future=%d ttnk=%v", future, ttnk)
-			}
+			require.NoError(t, ring.SetKeys(security.PolicyURIAes128CTR, 7, keys, tc.ttnk, tc.life))
+			s.fetched = time.Now().Add(-tc.ago)
+			require.InDelta(t, float64(tc.want), float64(s.nextFetch()), float64(5*time.Second))
+			require.Positive(t, s.nextFetch())
+		})
+	}
+}
+
+// TestKeySourcePeriod: the keys are fetched at a period of half the
+// KeyLifetime (Part 14 §8.3.2), also while there are more than enough.
+func TestKeySourcePeriod(t *testing.T) {
+	t.Parallel()
+	const life = 2 * time.Second
+	ks := newKeyService(t, life, 10)
+	s := startSKS(t, ks)
+	fetched := make(chan time.Time, 16)
+	src, err := NewKeySource(context.Background(), Config{
+		SecurityGroupID: "sg",
+		Dial:            func(ctx context.Context) (*opcua.Client, error) { return dial(ctx, s.url, false) },
+		OnUpdate:        func(*Result) { fetched <- time.Now() },
+	})
+	require.NoError(t, err)
+	cleanup.Register(t, func() { _ = src.Close() })
+	last := <-fetched
+	for range 2 {
+		select {
+		case at := <-fetched:
+			require.GreaterOrEqual(t, at.Sub(last), life/4)
+			last = at
+		case <-time.After(10 * time.Second):
+			t.Fatal("no fetch")
 		}
 	}
+	require.Positive(t, src.Ring().FutureKeyCount())
+}
+
+// TestNextRetry: the backoff after failed fetches, and a fixed interval in its
+// place.
+func TestNextRetry(t *testing.T) {
+	s := &KeySource{cfg: Config{MinRetry: time.Second, MaxRetry: 3 * time.Second}}
+	require.Equal(t, time.Second, s.nextRetry(0))
+	require.Equal(t, 2*time.Second, s.nextRetry(time.Second))
+	require.Equal(t, 3*time.Second, s.nextRetry(2*time.Second))
+	s.cfg.retry = 5 * time.Second
+	require.Equal(t, 5*time.Second, s.nextRetry(0))
+	require.Equal(t, 5*time.Second, s.nextRetry(5*time.Second))
 }
 
 // TestKeySourceSlowSKS pulls the keys of a group with a short key lifetime
@@ -379,9 +404,9 @@ func TestNextFetchLeavesAFutureKey(t *testing.T) {
 // hold the key of every token the SKS uses and never run out of keys.
 func TestKeySourceSlowSKS(t *testing.T) {
 	t.Parallel()
-	// A fetch starts just after a key change and has about two lifetimes
-	// before the ring runs out of keys: one goes to the slow SKS, the rest
-	// to dialling a SignAndEncrypt session, which the race detector on a
+	// A fetch starts at the latest just after a key change and has about two
+	// lifetimes before the ring runs out of keys: one goes to the slow SKS, the
+	// rest to dialling a SignAndEncrypt session, which the race detector on a
 	// loaded machine can stretch to well over half a second.
 	const life = 1200 * time.Millisecond
 	ks := newKeyService(t, life, 2)
