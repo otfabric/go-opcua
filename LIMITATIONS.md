@@ -368,7 +368,8 @@ behaviour you may notice, and the deviations of peers are in
 - UAFX stored ConfigurationData (OPC 10000-81 §5.4, §6.4.6): the stored
   values are applied at `EnableConnections` as the server writes
   (Node.SetAttribute), not through a ValueWriter of the application, so a
-  Variable whose value the application serves sees them only on its node.
+  Variable whose value the application serves sees them only on its node
+  unless `ConnectionOptions.ApplyStoredValue` takes them.
   A configuration Variable the server has no node of (one of a
   MapNamespace or another NameSpace that serves its own values) is not
   stored (`Bad_NotSupported`).
@@ -376,8 +377,8 @@ behaviour you may notice, and the deviations of peers are in
   became NonVolatile or changed type is not applied and stays in the store
   (`PersistenceStatus.StoredNotApplied`); ClearStoredVariables cannot name
   it (a NonVolatile Variable is `Bad_NotSupported`, one that is not a
-  configuration Variable `Bad_InvalidArgument`), and the library has no
-  other way to remove it. The server does not keep a Variable
+  configuration Variable `Bad_InvalidArgument`); `Connections.StoredNotApplied`
+  lists it and `Connections.Discard` removes it. The server does not keep a Variable
   NonVolatile itself: the bit is the application's (OPC 10000-3 §8.58).
   ListStoredVariables leaves out the Variables the caller may not read, a
   library interpretation (§6.4.6.5 does not say). A failed store of

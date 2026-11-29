@@ -419,9 +419,10 @@ stores the Variables it writes; the values are `sv/` records of the Store,
 one Apply per change, applied again by `EnableConnections`; the client
 calls them with `uafx.SetStoredVariables`, `uafx.ClearStoredVariables` and
 `uafx.ListStoredVariables`. Not done: the ConformanceUnit "UAFX
-ConfigurationDataFolder VariableStorage" (Part 84 Table 6) is not claimed,
-the stored values bypass a ValueWriter of the application, a record of a
-Variable that is gone stays.
+ConfigurationDataFolder VariableStorage" (Part 84 Table 6) is not claimed. A
+record of a Variable that is gone stays until `Connections.Discard`, and
+`ConnectionOptions.ApplyStoredValue` takes the stored value of a Variable
+with a ValueWriter.
 Datagram QoS: validation of the QoS configuration of both sides; QoS
 delivery is not implemented (best effort only).
 The PubSub runtime checks the datagram QoS of WriterGroups, DataSetReaders

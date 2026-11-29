@@ -839,14 +839,23 @@ shall apply the stored values to the configuration variables after a power
 cycle", §6.4.6.3). A record is not applied, and stays, when a namespace of
 it is not in the server, its Variable is not a configuration Variable of a
 FunctionalEntity or is NonVolatile, or its value is not of the type of the
-Variable's; the log says why, and `PersistenceStatus.StoredNotApplied`
-counts them (`StoredVariables` counts the records). A record that does not
+Variable's; the log says why, `PersistenceStatus.StoredNotApplied`
+counts them (`StoredVariables` counts the records), and
+`Connections.StoredNotApplied` lists them with the reason until they are
+stored again or cleared. `Connections.Discard` removes one by its ID, which
+ClearStoredVariables cannot do for a Variable that is gone (Table 56:
+`Bad_InvalidArgument`). They are never removed by themselves: the namespace
+or the Variable may be there at the next start. A record that does not
 decode is quarantined (`QuarantinedEndpoint.StoredVariable`): it fences
 nothing and can only be discarded. The records are `sv/<hash>` keys of the
 "ac" namespace of the store, with the NamespaceArray they were written
 with; their NodeIds, the Variable's and those in the value, are mapped by
-namespace URI at load. A value served by a ValueReader or taken by a
-ValueWriter of the application is applied to the node, not through them.
+namespace URI at load. The value of a Variable with a ValueWriter goes to
+`ConnectionOptions.ApplyStoredValue` when it is set, which applies it to the
+device as the ValueWriter does (the ValueWriter takes the Write of a session,
+and at the start there is none); a status other than Good leaves the record
+not applied. Without it the value is written to the node. A value served by a
+ValueReader is applied to the node, too.
 
 #### The PubSub configuration store of the server
 
@@ -2191,8 +2200,9 @@ The test address space is `internal/testutil/fxtest`.
   control, their PubSub components and the stored ConfigurationData
   (§6.4.6, and SetConfigurationDataCmd of a persistent endpoint,
   §6.2.4.3.7). The stored values are applied as the server writes, not
-  through a ValueWriter of the application; a record whose Variable is
-  gone stays in the store (no Method can name it). Without `server.WithPubSubStore`
+  through a ValueWriter of the application (`ApplyStoredValue` takes them);
+  a record whose Variable is gone stays in the store until
+  `Connections.Discard` (no Method can name it). Without `server.WithPubSubStore`
   the PubSub configuration of the server is not persisted as a whole
   (Part 14 §9.1.2 is not met): only the components persistent endpoints
   reference. With it, a component another mechanism adds below a component
