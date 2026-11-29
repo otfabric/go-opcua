@@ -15,6 +15,7 @@ import (
 	"github.com/otfabric/go-opcua/pubsub/transport/eth"
 	"github.com/otfabric/go-opcua/server/attrs"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uamethod"
 )
 
 // PubSubNamespaceURI is the namespace of the nodes of the PubSub components
@@ -142,20 +143,16 @@ func (s *Server) buildPubSubModel() error {
 	state.mu.Lock()
 	state.val = m.stateValue(pubsub.Root)
 	state.mu.Unlock()
-	s.addMethodRef(status, id.PubSubStatusTypeEnable)
-	s.addMethodRef(status, id.PubSubStatusTypeDisable)
-	s.RegisterSerialMethod(status.ID(), ua.NewNumericNodeID(0, id.PubSubStatusTypeEnable), m.enableMethod(pubsub.Root, true))
-	s.RegisterSerialMethod(status.ID(), ua.NewNumericNodeID(0, id.PubSubStatusTypeDisable), m.enableMethod(pubsub.Root, false))
+	m.serve(nil, status, uamethod.PubSubStatusTypeEnable, m.setEnabled(pubsub.Root, true))
+	m.serve(nil, status, uamethod.PubSubStatusTypeDisable, m.setEnabled(pubsub.Root, false))
 
 	m.buildConfigFile()
-	s.RegisterSerialMethod(root.ID(), ua.NewNumericNodeID(0, id.PublishSubscribeAddConnection), m.change("AddConnection", m.addConnection))
-	s.RegisterSerialMethod(root.ID(), ua.NewNumericNodeID(0, id.PublishSubscribeRemoveConnection), m.change("RemoveConnection", m.removeConnection))
-	for _, mid := range []uint32{id.DataSetFolderTypeAddPublishedDataItems, id.DataSetFolderTypeAddPublishedDataItemsTemplate, id.DataSetFolderTypeRemovePublishedDataSet} {
-		s.addMethodRef(pdsDir, mid)
-	}
-	s.RegisterSerialMethod(pdsDir.ID(), ua.NewNumericNodeID(0, id.DataSetFolderTypeAddPublishedDataItems), m.change("AddPublishedDataItems", m.addPublishedDataItems))
-	s.RegisterSerialMethod(pdsDir.ID(), ua.NewNumericNodeID(0, id.DataSetFolderTypeAddPublishedDataItemsTemplate), m.change("AddPublishedDataItemsTemplate", m.addPublishedDataItemsTemplate))
-	s.RegisterSerialMethod(pdsDir.ID(), ua.NewNumericNodeID(0, id.DataSetFolderTypeRemovePublishedDataSet), m.change("RemovePublishedDataSet", m.removePublishedDataSet))
+	// The PublishSubscribe Object has Method nodes of its own.
+	s.RegisterSerialMethod(root.ID(), ua.NewNumericNodeID(0, id.PublishSubscribeAddConnection), m.change(uamethod.PublishSubscribeTypeAddConnection.Name, m.addConnection))
+	s.RegisterSerialMethod(root.ID(), ua.NewNumericNodeID(0, id.PublishSubscribeRemoveConnection), m.change(uamethod.PublishSubscribeTypeRemoveConnection.Name, m.removeConnection))
+	m.serve(nil, pdsDir, uamethod.DataSetFolderTypeAddPublishedDataItems, m.addPublishedDataItems)
+	m.serve(nil, pdsDir, uamethod.DataSetFolderTypeAddPublishedDataItemsTemplate, m.addPublishedDataItemsTemplate)
+	m.serve(nil, pdsDir, uamethod.DataSetFolderTypeRemovePublishedDataSet, m.removePublishedDataSet)
 
 	if n := s.ownNode(id.PublishSubscribeSupportedTransportProfiles); n != nil {
 		dv := DataValueFromValue(supportedTransportProfiles())
@@ -393,16 +390,26 @@ func (m *pubsubModel) prop(c *psComp, parent *Node, name string, dataType uint32
 func (m *pubsubModel) status(c *psComp) {
 	st := m.object(c, c.obj, id.HasComponent, "Status", 0, id.PubSubStatusType)
 	m.variable(c, st, id.HasComponent, "State", id.PubSubState, -1, m.stateValue(c.id))
-	m.s.addMethodRef(st, id.PubSubStatusTypeEnable)
-	m.s.addMethodRef(st, id.PubSubStatusTypeDisable)
-	m.register(c, st.ID(), id.PubSubStatusTypeEnable, m.enableMethod(c.id, true))
-	m.register(c, st.ID(), id.PubSubStatusTypeDisable, m.enableMethod(c.id, false))
+	m.serve(c, st, uamethod.PubSubStatusTypeEnable, m.setEnabled(c.id, true))
+	m.serve(c, st, uamethod.PubSubStatusTypeDisable, m.setEnabled(c.id, false))
 }
 
-func (m *pubsubModel) register(c *psComp, obj *ua.NodeID, method uint32, h MethodHandler) {
-	mid := ua.NewNumericNodeID(0, method)
-	m.s.RegisterSerialMethod(obj, mid, h)
-	c.methods = append(c.methods, [2]*ua.NodeID{obj, mid})
+// serve gives the Object obj the Method of the contract x, a declaration of
+// namespace 0, which changes the configuration (change) with h.
+func (m *pubsubModel) serve(c *psComp, obj *Node, x *uamethod.Method, h pubsubHandler) {
+	m.serveHandler(c, obj, x, m.change(x.Name, h))
+}
+
+// serveHandler gives the Object obj the Method of the contract x with the
+// handler h. The registration ends with the component c; nil is the
+// PublishSubscribe Object, which stays.
+func (m *pubsubModel) serveHandler(c *psComp, obj *Node, x *uamethod.Method, h MethodHandler) {
+	mid := x.NodeID(0)
+	m.s.addMethodRef(obj, x.ID)
+	m.s.RegisterSerialMethod(obj.ID(), mid, h)
+	if c != nil {
+		c.methods = append(c.methods, [2]*ua.NodeID{obj.ID(), mid})
+	}
 }
 
 // add creates the representation of a component.
@@ -499,13 +506,10 @@ func (m *pubsubModel) addConnectionNodes(c *psComp, info pubsub.ComponentInfo) e
 	m.variable(c, addr, id.HasComponent, "Url", id.String, -1, static(url))
 	m.status(c)
 	m.diagnostics(c)
-	for _, mid := range []uint32{id.PubSubConnectionTypeAddWriterGroup, id.PubSubConnectionTypeAddReaderGroup, id.PubSubConnectionTypeRemoveGroup} {
-		m.s.addMethodRef(c.obj, mid)
-	}
 	cid := info.ID
-	m.register(c, c.obj.ID(), id.PubSubConnectionTypeAddWriterGroup, m.change("AddWriterGroup", m.addGroup(cid, true)))
-	m.register(c, c.obj.ID(), id.PubSubConnectionTypeAddReaderGroup, m.change("AddReaderGroup", m.addGroup(cid, false)))
-	m.register(c, c.obj.ID(), id.PubSubConnectionTypeRemoveGroup, m.change("RemoveGroup", m.removeChild(cid, pubsub.KindWriterGroup, pubsub.KindReaderGroup)))
+	m.serve(c, c.obj, uamethod.PubSubConnectionTypeAddWriterGroup, m.addWriterGroup(cid))
+	m.serve(c, c.obj, uamethod.PubSubConnectionTypeAddReaderGroup, m.addReaderGroup(cid))
+	m.serve(c, c.obj, uamethod.PubSubConnectionTypeRemoveGroup, m.removeGroup(cid))
 	return nil
 }
 
@@ -549,11 +553,9 @@ func (m *pubsubModel) addWriterGroupNodes(c *psComp, info pubsub.ComponentInfo) 
 	}
 	m.status(c)
 	m.diagnostics(c)
-	m.s.addMethodRef(c.obj, id.WriterGroupTypeAddDataSetWriter)
-	m.s.addMethodRef(c.obj, id.WriterGroupTypeRemoveDataSetWriter)
 	gid := info.ID
-	m.register(c, c.obj.ID(), id.WriterGroupTypeAddDataSetWriter, m.change("AddDataSetWriter", m.addWriter(gid)))
-	m.register(c, c.obj.ID(), id.WriterGroupTypeRemoveDataSetWriter, m.change("RemoveDataSetWriter", m.removeChild(gid, pubsub.KindDataSetWriter)))
+	m.serve(c, c.obj, uamethod.WriterGroupTypeAddDataSetWriter, m.addWriter(gid))
+	m.serve(c, c.obj, uamethod.WriterGroupTypeRemoveDataSetWriter, m.removeWriter(gid))
 	return nil
 }
 
@@ -571,11 +573,9 @@ func (m *pubsubModel) addReaderGroupNodes(c *psComp, info pubsub.ComponentInfo) 
 	m.groupProps(c, cfg.SecurityMode, cfg.SecurityGroupID, cfg.SecurityKeyServices, cfg.MaxNetworkMessageSize, cfg.GroupProperties)
 	m.status(c)
 	m.diagnostics(c)
-	m.s.addMethodRef(c.obj, id.ReaderGroupTypeAddDataSetReader)
-	m.s.addMethodRef(c.obj, id.ReaderGroupTypeRemoveDataSetReader)
 	gid := info.ID
-	m.register(c, c.obj.ID(), id.ReaderGroupTypeAddDataSetReader, m.change("AddDataSetReader", m.addReader(gid)))
-	m.register(c, c.obj.ID(), id.ReaderGroupTypeRemoveDataSetReader, m.change("RemoveDataSetReader", m.removeChild(gid, pubsub.KindDataSetReader)))
+	m.serve(c, c.obj, uamethod.ReaderGroupTypeAddDataSetReader, m.addReader(gid))
+	m.serve(c, c.obj, uamethod.ReaderGroupTypeRemoveDataSetReader, m.removeReader(gid))
 	return nil
 }
 
@@ -768,8 +768,11 @@ func (s *Server) writeMirror(mw *pubsub.MirrorWrite) error {
 	return nil
 }
 
+// pubsubHandler is the body of a configuration Method of the Object obj.
+type pubsubHandler = func(ctx context.Context, obj *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode)
+
 // method wraps a configuration method: authorisation, then the call.
-func (m *pubsubModel) method(name string, f func(ctx context.Context, obj *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode)) MethodHandler {
+func (m *pubsubModel) method(name string, f pubsubHandler) MethodHandler {
 	return func(ctx context.Context, obj, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 		if a := m.s.cfg.pubsubAuth; a != nil {
 			caller, _ := MethodCallerFromContext(ctx)
@@ -785,7 +788,7 @@ func (m *pubsubModel) method(name string, f func(ctx context.Context, obj *ua.No
 // method, and the call holds the PubSub transaction, so that it does not
 // fall between what a CloseAndUpdate (Part 14 §9.1.3.7.6) reads and
 // what it applies (§9.1.2: the mechanisms coordinate access).
-func (m *pubsubModel) change(name string, f func(ctx context.Context, obj *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode)) MethodHandler {
+func (m *pubsubModel) change(name string, f pubsubHandler) MethodHandler {
 	return m.method(name, func(ctx context.Context, obj *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 		m.s.ps.txn.Lock()
 		defer m.s.ps.txn.Unlock()
@@ -802,20 +805,15 @@ func (m *pubsubModel) change(name string, f func(ctx context.Context, obj *ua.No
 	})
 }
 
-func (m *pubsubModel) enableMethod(cid pubsub.ComponentID, on bool) MethodHandler {
-	name := "Disable"
-	if on {
-		name = "Enable"
-	}
-	return m.change(name, func(context.Context, *ua.NodeID, []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-		var err error
+// setEnabled is Enable (on) or Disable of the component cid (OPC 10000-14
+// §9.1.10.2, §9.1.10.3).
+func (m *pubsubModel) setEnabled(cid pubsub.ComponentID, on bool) pubsubHandler {
+	return func(context.Context, *ua.NodeID, []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 		if on {
-			err = m.rt.Enable(cid)
-		} else {
-			err = m.rt.Disable(cid)
+			return nil, statusOf(m.rt.Enable(cid))
 		}
-		return nil, statusOf(err)
-	})
+		return nil, statusOf(m.rt.Disable(cid))
+	}
 }
 
 // statusOf maps a runtime error to the status of a method call.
@@ -827,59 +825,74 @@ func statusOf(err error) ua.StatusCode {
 	return sc
 }
 
-func argValue[T any](args []*ua.Variant, i int) (T, bool) {
-	var zero T
-	if i >= len(args) || args[i] == nil {
-		return zero, false
-	}
-	v, ok := args[i].Value().(T)
-	return v, ok
+// contractInput is the Input type T of a generated Method contract.
+type contractInput[T any] interface {
+	*T
+	Pack() []*ua.Variant
+	Unpack([]*ua.Variant) error
 }
 
-// argStruct returns the decoded structure of an ExtensionObject argument.
-func argStruct[T any](args []*ua.Variant, i int) (*T, bool) {
-	e, ok := argValue[*ua.ExtensionObject](args, i)
-	if !ok || e == nil {
-		return nil, false
-	}
-	v, ok := e.Value.(*T)
-	return v, ok && v != nil
-}
-
-// argStructs returns the decoded structures of an array of ExtensionObjects
-// (an empty or null array gives none).
-func argStructs[T any](args []*ua.Variant, i int) ([]*T, bool) {
-	if i >= len(args) || args[i] == nil {
-		return nil, false
-	}
-	if args[i].Value() == nil {
-		return nil, true
-	}
-	es, ok := args[i].Value().([]*ua.ExtensionObject)
-	if !ok {
-		return nil, false
-	}
-	out := make([]*T, len(es))
-	for j, e := range es {
-		if e == nil {
-			return nil, false
+// unpackArguments returns the input arguments of a configuration Method as
+// the Input of its contract. A null Variant is the null value of the DataType
+// of the argument: "applications shall not rely on this distinction" (OPC
+// 10000-6 §5.1.9); every argument of these Methods is an array or of a
+// nullable type, so the Call service passes it. An argument that is not of
+// the declared DataType is refused, and a Structure (or an array with one)
+// that is null or of a DataType package ua does not know: the result is
+// Bad_InvalidArgument, with Bad_TypeMismatch in the inputArgumentResults of
+// each of them (OPC 10000-4 §5.12.2.4, Tables 61 and 62). The Structures of
+// the Input are not nil.
+func unpackArguments[T any, P contractInput[T]](ctx context.Context, args []*ua.Variant) (P, ua.StatusCode) {
+	in, null := P(new(T)), P(new(T)).Pack()
+	vs, results := slices.Clone(args), make([]ua.StatusCode, len(args))
+	for i := range min(len(vs), len(null)) {
+		switch {
+		case vs[i] == nil || vs[i].Type() == ua.TypeIDNull:
+			vs[i] = null[i]
+			if null[i].Type() == ua.TypeIDExtensionObject && !null[i].IsArray() {
+				results[i] = ua.StatusBadTypeMismatch
+			}
+		case hasNullStructure(vs[i]):
+			results[i] = ua.StatusBadTypeMismatch
 		}
-		v, ok := e.Value.(*T)
-		if !ok || v == nil {
-			return nil, false
-		}
-		out[j] = v
 	}
-	return out, true
+	// Unpack stops at the first argument it refuses: with the null value in
+	// its place it goes on to the next.
+	for err := in.Unpack(vs); err != nil; err = in.Unpack(vs) {
+		var ae *uamethod.ArgumentError
+		if !errors.As(err, &ae) || ae.Index < 0 {
+			return nil, uamethod.StatusOf(err)
+		}
+		results[ae.Index], vs[ae.Index] = ae.Status, null[ae.Index]
+	}
+	if slices.ContainsFunc(results, isBad) {
+		return nil, InvalidArguments(ctx, results)
+	}
+	return in, ua.StatusOK
 }
 
-func (m *pubsubModel) nodeOf(cid pubsub.ComponentID) []*ua.Variant {
+// hasNullStructure reports a null ExtensionObject, or an array with one; one
+// of a DataType package ua does not know has no value either.
+func hasNullStructure(v *ua.Variant) bool {
+	null := func(eo *ua.ExtensionObject) bool { return eo == nil || eo.Value == nil }
+	switch x := v.Value().(type) {
+	case *ua.ExtensionObject:
+		return null(x)
+	case []*ua.ExtensionObject:
+		return slices.ContainsFunc(x, null)
+	}
+	return false
+}
+
+// nodeOf returns the NodeId of the Object of a component, nil (the null
+// NodeId of an output) if it has none any more.
+func (m *pubsubModel) nodeOf(cid pubsub.ComponentID) *ua.NodeID {
 	m.s.ps.mu.Lock()
 	defer m.s.ps.mu.Unlock()
 	if c := m.comps[cid]; c != nil {
-		return []*ua.Variant{ua.MustVariant(c.obj.ID())}
+		return c.obj.ID()
 	}
-	return []*ua.Variant{ua.MustVariant(ua.NewTwoByteNodeID(0))}
+	return nil
 }
 
 func (m *pubsubModel) componentOf(n *ua.NodeID) (pubsub.ComponentInfo, bool) {
@@ -893,114 +906,165 @@ func (m *pubsubModel) componentOf(n *ua.NodeID) (pubsub.ComponentInfo, bool) {
 	return info, err == nil
 }
 
-func (m *pubsubModel) addConnection(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	cfg, ok := argStruct[ua.PubSubConnectionDataType](args, 0)
-	if !ok {
-		return nil, ua.StatusBadTypeMismatch
+// refusedNode is the result of a Method that removes a component of the
+// given kind, for the NodeId of no such component of its Object:
+// Bad_NodeIdInvalid for one that "is not a NodeId of" a component of the
+// kind, Bad_NodeIdUnknown for one that "is unknown" (OPC 10000-14
+// §9.1.4.5.6, §9.1.6.5, §9.1.6.11), or of a component of another Object.
+func (m *pubsubModel) refusedNode(n *ua.NodeID, kind pubsub.ComponentKind) ua.StatusCode {
+	m.s.ps.mu.Lock()
+	defer m.s.ps.mu.Unlock()
+	if c := m.comps[m.byNode[n.String()]]; c != nil && c.kind == kind {
+		return ua.StatusBadNodeIDUnknown
 	}
-	if st := m.checkConnectionTargets(ctx, cfg); st != ua.StatusOK {
+	if m.s.Node(n) != nil {
+		return ua.StatusBadNodeIDInvalid
+	}
+	return ua.StatusBadNodeIDUnknown
+}
+
+// addConnection is AddConnection (OPC 10000-14 §9.1.3.4).
+func (m *pubsubModel) addConnection(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+	in, st := unpackArguments[uamethod.PublishSubscribeTypeAddConnectionInput](ctx, args)
+	if st != ua.StatusOK {
 		return nil, st
 	}
-	cid, err := m.rt.AddConnection(cfg)
+	if st := m.checkConnectionTargets(ctx, in.Configuration); st != ua.StatusOK {
+		return nil, st
+	}
+	cid, err := m.rt.AddConnection(in.Configuration)
 	if err != nil {
 		return nil, statusOf(err)
 	}
-	return m.nodeOf(cid), ua.StatusOK
+	out := uamethod.PublishSubscribeTypeAddConnectionOutput{ConnectionID: m.nodeOf(cid)}
+	return out.Pack(), ua.StatusOK
 }
 
-func (m *pubsubModel) removeConnection(_ context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	n, ok := argValue[*ua.NodeID](args, 0)
-	if !ok {
-		return nil, ua.StatusBadTypeMismatch
+// removeConnection is RemoveConnection (OPC 10000-14 §9.1.3.5).
+func (m *pubsubModel) removeConnection(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+	in, st := unpackArguments[uamethod.PublishSubscribeTypeRemoveConnectionInput](ctx, args)
+	if st != ua.StatusOK {
+		return nil, st
 	}
-	info, ok := m.componentOf(n)
+	info, ok := m.componentOf(in.ConnectionID)
 	if !ok || info.Kind != pubsub.KindConnection {
 		return nil, ua.StatusBadNodeIDUnknown
 	}
 	return nil, statusOf(m.rt.RemoveConnection(info.ID))
 }
 
-func (m *pubsubModel) addGroup(conn pubsub.ComponentID, writer bool) func(context.Context, *ua.NodeID, []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+// addWriterGroup is AddWriterGroup (OPC 10000-14 §9.1.5.3).
+func (m *pubsubModel) addWriterGroup(conn pubsub.ComponentID) pubsubHandler {
 	return func(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-		var cid pubsub.ComponentID
-		var err error
-		if writer {
-			cfg, ok := argStruct[ua.WriterGroupDataType](args, 0)
-			if !ok {
-				return nil, ua.StatusBadTypeMismatch
-			}
-			cid, err = m.rt.AddWriterGroup(conn, cfg)
-		} else {
-			cfg, ok := argStruct[ua.ReaderGroupDataType](args, 0)
-			if !ok {
-				return nil, ua.StatusBadTypeMismatch
-			}
-			if st := m.checkGroupTargets(ctx, cfg); st != ua.StatusOK {
-				return nil, st
-			}
-			cid, err = m.rt.AddReaderGroup(conn, cfg)
-		}
-		if err != nil {
-			return nil, statusOf(err)
-		}
-		return m.nodeOf(cid), ua.StatusOK
-	}
-}
-
-func (m *pubsubModel) addWriter(group pubsub.ComponentID) func(context.Context, *ua.NodeID, []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	return func(_ context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-		cfg, ok := argStruct[ua.DataSetWriterDataType](args, 0)
-		if !ok {
-			return nil, ua.StatusBadTypeMismatch
-		}
-		cid, err := m.rt.AddDataSetWriter(group, cfg)
-		if err != nil {
-			return nil, statusOf(err)
-		}
-		return m.nodeOf(cid), ua.StatusOK
-	}
-}
-
-func (m *pubsubModel) addReader(group pubsub.ComponentID) func(context.Context, *ua.NodeID, []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	return func(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-		cfg, ok := argStruct[ua.DataSetReaderDataType](args, 0)
-		if !ok {
-			return nil, ua.StatusBadTypeMismatch
-		}
-		if st := m.checkReaderTargets(ctx, cfg); st != ua.StatusOK {
+		in, st := unpackArguments[uamethod.PubSubConnectionTypeAddWriterGroupInput](ctx, args)
+		if st != ua.StatusOK {
 			return nil, st
 		}
-		cid, err := m.rt.AddDataSetReader(group, cfg)
+		cid, err := m.rt.AddWriterGroup(conn, in.Configuration)
 		if err != nil {
 			return nil, statusOf(err)
 		}
-		return m.nodeOf(cid), ua.StatusOK
+		out := uamethod.PubSubConnectionTypeAddWriterGroupOutput{GroupID: m.nodeOf(cid)}
+		return out.Pack(), ua.StatusOK
 	}
 }
 
-// removeChild removes a child of the given kinds of the component the
-// method was called on (RemoveGroup, RemoveDataSetWriter,
-// RemoveDataSetReader).
-func (m *pubsubModel) removeChild(parent pubsub.ComponentID, kinds ...pubsub.ComponentKind) func(context.Context, *ua.NodeID, []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	return func(_ context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-		n, ok := argValue[*ua.NodeID](args, 0)
-		if !ok {
-			return nil, ua.StatusBadTypeMismatch
+// addReaderGroup is AddReaderGroup (OPC 10000-14 §9.1.5.4).
+func (m *pubsubModel) addReaderGroup(conn pubsub.ComponentID) pubsubHandler {
+	return func(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		in, st := unpackArguments[uamethod.PubSubConnectionTypeAddReaderGroupInput](ctx, args)
+		if st != ua.StatusOK {
+			return nil, st
 		}
-		info, ok := m.componentOf(n)
-		if !ok || info.Parent != parent || !slices.Contains(kinds, info.Kind) {
+		if st := m.checkGroupTargets(ctx, in.Configuration); st != ua.StatusOK {
+			return nil, st
+		}
+		cid, err := m.rt.AddReaderGroup(conn, in.Configuration)
+		if err != nil {
+			return nil, statusOf(err)
+		}
+		out := uamethod.PubSubConnectionTypeAddReaderGroupOutput{GroupID: m.nodeOf(cid)}
+		return out.Pack(), ua.StatusOK
+	}
+}
+
+// removeGroup is RemoveGroup (OPC 10000-14 §9.1.5.5).
+func (m *pubsubModel) removeGroup(conn pubsub.ComponentID) pubsubHandler {
+	return func(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		in, st := unpackArguments[uamethod.PubSubConnectionTypeRemoveGroupInput](ctx, args)
+		if st != ua.StatusOK {
+			return nil, st
+		}
+		info, ok := m.componentOf(in.GroupID)
+		if !ok || info.Parent != conn || (info.Kind != pubsub.KindWriterGroup && info.Kind != pubsub.KindReaderGroup) {
 			return nil, ua.StatusBadNodeIDUnknown
 		}
-		var err error
-		switch info.Kind {
-		case pubsub.KindDataSetWriter:
-			err = m.rt.RemoveDataSetWriter(info.ID)
-		case pubsub.KindDataSetReader:
-			err = m.rt.RemoveDataSetReader(info.ID)
-		default:
-			err = m.rt.RemoveGroup(info.ID)
+		return nil, statusOf(m.rt.RemoveGroup(info.ID))
+	}
+}
+
+// addWriter is AddDataSetWriter (OPC 10000-14 §9.1.6.4).
+func (m *pubsubModel) addWriter(group pubsub.ComponentID) pubsubHandler {
+	return func(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		in, st := unpackArguments[uamethod.WriterGroupTypeAddDataSetWriterInput](ctx, args)
+		if st != ua.StatusOK {
+			return nil, st
 		}
-		return nil, statusOf(err)
+		cid, err := m.rt.AddDataSetWriter(group, in.Configuration)
+		if err != nil {
+			return nil, statusOf(err)
+		}
+		out := uamethod.WriterGroupTypeAddDataSetWriterOutput{DataSetWriterNodeID: m.nodeOf(cid)}
+		return out.Pack(), ua.StatusOK
+	}
+}
+
+// removeWriter is RemoveDataSetWriter (OPC 10000-14 §9.1.6.5).
+func (m *pubsubModel) removeWriter(group pubsub.ComponentID) pubsubHandler {
+	return func(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		in, st := unpackArguments[uamethod.WriterGroupTypeRemoveDataSetWriterInput](ctx, args)
+		if st != ua.StatusOK {
+			return nil, st
+		}
+		info, ok := m.componentOf(in.DataSetWriterNodeID)
+		if !ok || info.Parent != group || info.Kind != pubsub.KindDataSetWriter {
+			return nil, m.refusedNode(in.DataSetWriterNodeID, pubsub.KindDataSetWriter)
+		}
+		return nil, statusOf(m.rt.RemoveDataSetWriter(info.ID))
+	}
+}
+
+// addReader is AddDataSetReader (OPC 10000-14 §9.1.6.10).
+func (m *pubsubModel) addReader(group pubsub.ComponentID) pubsubHandler {
+	return func(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		in, st := unpackArguments[uamethod.ReaderGroupTypeAddDataSetReaderInput](ctx, args)
+		if st != ua.StatusOK {
+			return nil, st
+		}
+		if st := m.checkReaderTargets(ctx, in.Configuration); st != ua.StatusOK {
+			return nil, st
+		}
+		cid, err := m.rt.AddDataSetReader(group, in.Configuration)
+		if err != nil {
+			return nil, statusOf(err)
+		}
+		out := uamethod.ReaderGroupTypeAddDataSetReaderOutput{DataSetReaderNodeID: m.nodeOf(cid)}
+		return out.Pack(), ua.StatusOK
+	}
+}
+
+// removeReader is RemoveDataSetReader (OPC 10000-14 §9.1.6.11).
+func (m *pubsubModel) removeReader(group pubsub.ComponentID) pubsubHandler {
+	return func(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		in, st := unpackArguments[uamethod.ReaderGroupTypeRemoveDataSetReaderInput](ctx, args)
+		if st != ua.StatusOK {
+			return nil, st
+		}
+		info, ok := m.componentOf(in.DataSetReaderNodeID)
+		if !ok || info.Parent != group || info.Kind != pubsub.KindDataSetReader {
+			return nil, m.refusedNode(in.DataSetReaderNodeID, pubsub.KindDataSetReader)
+		}
+		return nil, statusOf(m.rt.RemoveDataSetReader(info.ID))
 	}
 }
 
@@ -1022,29 +1086,24 @@ func (m *pubsubModel) publishedVariables(ctx context.Context, vars []*ua.Publish
 	return results
 }
 
+// addPublishedDataItems is AddPublishedDataItems (OPC 10000-14 §9.1.4.5.2):
+// the size of FieldNameAliases and of FieldFlags "shall match the
+// VariablesToAdd"; empty FieldFlags are none.
 func (m *pubsubModel) addPublishedDataItems(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	name, ok := argValue[string](args, 0)
-	if !ok {
-		return nil, ua.StatusBadTypeMismatch
+	in, st := unpackArguments[uamethod.DataSetFolderTypeAddPublishedDataItemsInput](ctx, args)
+	if st != ua.StatusOK {
+		return nil, st
 	}
-	var aliases []string
-	if len(args) > 1 && args[1] != nil && args[1].Value() != nil {
-		if aliases, ok = argValue[[]string](args, 1); !ok {
-			return nil, ua.StatusBadTypeMismatch
-		}
+	name, aliases, flags, vars := in.Name, in.FieldNameAliases, in.FieldFlags, in.VariablesToAdd
+	sizes := make([]ua.StatusCode, len(args))
+	if len(aliases) != len(vars) {
+		sizes[1] = ua.StatusBadOutOfRange
 	}
-	var flags []uint16
-	if len(args) > 2 && args[2] != nil && args[2].Value() != nil {
-		if flags, ok = argValue[[]uint16](args, 2); !ok {
-			return nil, ua.StatusBadTypeMismatch
-		}
+	if len(flags) != 0 && len(flags) != len(vars) {
+		sizes[2] = ua.StatusBadOutOfRange
 	}
-	vars, ok := argStructs[ua.PublishedVariableDataType](args, 3)
-	if !ok {
-		return nil, ua.StatusBadTypeMismatch
-	}
-	if len(aliases) != len(vars) || (len(flags) != 0 && len(flags) != len(vars)) {
-		return nil, ua.StatusBadInvalidArgument
+	if slices.ContainsFunc(sizes, isBad) {
+		return nil, InvalidArguments(ctx, sizes)
 	}
 	results := m.publishedVariables(ctx, vars)
 	ds := serverDataSource{m.s}
@@ -1075,24 +1134,25 @@ func (m *pubsubModel) addPublishedDataItems(ctx context.Context, _ *ua.NodeID, a
 	if err != nil {
 		return nil, statusOf(err)
 	}
-	return append(m.nodeOf(cid), ua.MustVariant(eo(cfg.DataSetMetaData.ConfigurationVersion)), ua.MustVariant(results)), ua.StatusOK
+	out := uamethod.DataSetFolderTypeAddPublishedDataItemsOutput{
+		DataSetNodeID:        m.nodeOf(cid),
+		ConfigurationVersion: cfg.DataSetMetaData.ConfigurationVersion,
+		AddResults:           results,
+	}
+	return out.Pack(), ua.StatusOK
 }
 
+// addPublishedDataItemsTemplate is AddPublishedDataItemsTemplate (OPC
+// 10000-14 §9.1.4.5.4): VariablesToAdd "shall match the size of the fields
+// array in the DataSetMetaData".
 func (m *pubsubModel) addPublishedDataItemsTemplate(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	name, ok := argValue[string](args, 0)
-	if !ok {
-		return nil, ua.StatusBadTypeMismatch
+	in, st := unpackArguments[uamethod.DataSetFolderTypeAddPublishedDataItemsTemplateInput](ctx, args)
+	if st != ua.StatusOK {
+		return nil, st
 	}
-	md, ok := argStruct[ua.DataSetMetaDataType](args, 1)
-	if !ok {
-		return nil, ua.StatusBadTypeMismatch
-	}
-	vars, ok := argStructs[ua.PublishedVariableDataType](args, 2)
-	if !ok {
-		return nil, ua.StatusBadTypeMismatch
-	}
+	name, md, vars := in.Name, in.DataSetMetaData, in.VariablesToAdd
 	if len(md.Fields) != len(vars) {
-		return nil, ua.StatusBadInvalidArgument
+		return nil, InvalidArguments(ctx, []ua.StatusCode{ua.StatusOK, ua.StatusOK, ua.StatusBadOutOfRange})
 	}
 	results := m.publishedVariables(ctx, vars)
 	// The template publishes every variable, so one the session may not
@@ -1109,17 +1169,19 @@ func (m *pubsubModel) addPublishedDataItemsTemplate(ctx context.Context, _ *ua.N
 	if err != nil {
 		return nil, statusOf(err)
 	}
-	return append(m.nodeOf(cid), ua.MustVariant(results)), ua.StatusOK
+	out := uamethod.DataSetFolderTypeAddPublishedDataItemsTemplateOutput{DataSetNodeID: m.nodeOf(cid), AddResults: results}
+	return out.Pack(), ua.StatusOK
 }
 
-func (m *pubsubModel) removePublishedDataSet(_ context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	n, ok := argValue[*ua.NodeID](args, 0)
-	if !ok {
-		return nil, ua.StatusBadTypeMismatch
+// removePublishedDataSet is RemovePublishedDataSet (OPC 10000-14 §9.1.4.5.6).
+func (m *pubsubModel) removePublishedDataSet(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+	in, st := unpackArguments[uamethod.DataSetFolderTypeRemovePublishedDataSetInput](ctx, args)
+	if st != ua.StatusOK {
+		return nil, st
 	}
-	info, ok := m.componentOf(n)
+	info, ok := m.componentOf(in.DataSetNodeID)
 	if !ok || info.Kind != pubsub.KindPublishedDataSet {
-		return nil, ua.StatusBadNodeIDUnknown
+		return nil, m.refusedNode(in.DataSetNodeID, pubsub.KindPublishedDataSet)
 	}
 	return nil, statusOf(m.rt.RemovePublishedDataSet(info.ID))
 }

@@ -124,13 +124,53 @@ func filled() []args {
 		&uamethod.PublishSubscribeTypeAddConnectionInput{Configuration: &ua.PubSubConnectionDataType{Name: "c", Enabled: true}},
 		&uamethod.PublishSubscribeTypeAddConnectionOutput{ConnectionID: n},
 		&uamethod.PublishSubscribeTypeRemoveConnectionInput{ConnectionID: n},
+		&uamethod.DataSetFolderTypeAddPublishedDataItemsInput{
+			Name: "p", FieldNameAliases: []string{"a"}, FieldFlags: []uint16{1}, VariablesToAdd: []*ua.PublishedVariableDataType{pubVar},
+		},
+		&uamethod.DataSetFolderTypeAddPublishedDataItemsOutput{
+			DataSetNodeID: n, ConfigurationVersion: version, AddResults: []ua.StatusCode{ua.StatusBadNodeIDUnknown},
+		},
+		&uamethod.DataSetFolderTypeAddPublishedEventsInput{
+			Name: "e", EventNotifier: n, FieldNameAliases: []string{"a"}, FieldFlags: []uint16{1},
+			SelectedFields: []*ua.SimpleAttributeOperand{operand}, Filter: filter,
+		},
+		&uamethod.DataSetFolderTypeAddPublishedEventsOutput{ConfigurationVersion: version, DataSetNodeID: n},
+		&uamethod.DataSetFolderTypeAddPublishedDataItemsTemplateInput{
+			Name: "t", DataSetMetaData: &ua.DataSetMetaDataType{Name: "t"}, VariablesToAdd: []*ua.PublishedVariableDataType{pubVar},
+		},
+		&uamethod.DataSetFolderTypeAddPublishedDataItemsTemplateOutput{DataSetNodeID: n, AddResults: []ua.StatusCode{ua.StatusBadNodeIDUnknown}},
+		&uamethod.DataSetFolderTypeAddPublishedEventsTemplateInput{
+			Name: "t", DataSetMetaData: &ua.DataSetMetaDataType{Name: "t"}, EventNotifier: n,
+			SelectedFields: []*ua.SimpleAttributeOperand{operand}, Filter: filter,
+		},
+		&uamethod.DataSetFolderTypeAddPublishedEventsTemplateOutput{DataSetNodeID: n},
+		&uamethod.DataSetFolderTypeRemovePublishedDataSetInput{DataSetNodeID: n},
+		&uamethod.DataSetFolderTypeAddDataSetFolderInput{Name: "f"},
+		&uamethod.DataSetFolderTypeAddDataSetFolderOutput{DataSetFolderNodeID: n},
+		&uamethod.DataSetFolderTypeRemoveDataSetFolderInput{DataSetFolderNodeID: n},
+		&uamethod.PubSubConnectionTypeAddWriterGroupInput{Configuration: &ua.WriterGroupDataType{Name: "wg", WriterGroupID: 1}},
+		&uamethod.PubSubConnectionTypeAddWriterGroupOutput{GroupID: n},
+		&uamethod.PubSubConnectionTypeAddReaderGroupInput{Configuration: &ua.ReaderGroupDataType{Name: "rg"}},
+		&uamethod.PubSubConnectionTypeAddReaderGroupOutput{GroupID: n},
+		&uamethod.PubSubConnectionTypeRemoveGroupInput{GroupID: n},
+		&uamethod.WriterGroupTypeAddDataSetWriterInput{Configuration: &ua.DataSetWriterDataType{Name: "w", DataSetWriterID: 1}},
+		&uamethod.WriterGroupTypeAddDataSetWriterOutput{DataSetWriterNodeID: n},
+		&uamethod.WriterGroupTypeRemoveDataSetWriterInput{DataSetWriterNodeID: n},
+		&uamethod.ReaderGroupTypeAddDataSetReaderInput{Configuration: &ua.DataSetReaderDataType{Name: "r"}},
+		&uamethod.ReaderGroupTypeAddDataSetReaderOutput{DataSetReaderNodeID: n},
+		&uamethod.ReaderGroupTypeRemoveDataSetReaderInput{DataSetReaderNodeID: n},
 	}
 }
 
 var (
-	rule = &ua.IdentityMappingRuleType{CriteriaType: ua.IdentityCriteriaTypeUserName, Criteria: "u"}
-	ep   = &ua.EndpointType{EndpointURL: "opc.tcp://h:4840", SecurityMode: ua.MessageSecurityModeSign}
-	ref  = &ua.PubSubConfigurationRefDataType{ConfigurationMask: ua.PubSubConfigurationRefMaskElementAdd, ConnectionIndex: 1}
+	rule    = &ua.IdentityMappingRuleType{CriteriaType: ua.IdentityCriteriaTypeUserName, Criteria: "u"}
+	ep      = &ua.EndpointType{EndpointURL: "opc.tcp://h:4840", SecurityMode: ua.MessageSecurityModeSign}
+	pubVar  = &ua.PublishedVariableDataType{PublishedVariable: ua.NewNumericNodeID(1, 43), AttributeID: ua.AttributeIDValue}
+	version = &ua.ConfigurationVersionDataType{MajorVersion: 1, MinorVersion: 2}
+	operand = &ua.SimpleAttributeOperand{BrowsePath: []*ua.QualifiedName{{Name: "Severity"}}, AttributeID: ua.AttributeIDValue}
+	filter  = &ua.ContentFilter{Elements: []*ua.ContentFilterElement{{FilterOperator: ua.FilterOperatorIsNull}}}
+
+	ref = &ua.PubSubConfigurationRefDataType{ConfigurationMask: ua.PubSubConfigurationRefMaskElementAdd, ConnectionIndex: 1}
 )
 
 // baseDataType reports the arguments of BaseDataType, which take a Variant

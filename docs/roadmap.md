@@ -110,7 +110,17 @@ for the SKS and the `uafx/fxcm` RemoteSKS; PublishSubscribeType (§9.1.3:
 SetSecurityKeys, AddConnection, RemoveConnection), whose SetSecurityKeys
 `EnableSecurityKeyPush` and `pubsub/sks` use; and PubSubKeyPushTargetType
 and PubSubKeyPushTargetFolderType (§8.6, §8.7), contracts only, as the
-server has no push targets. The GDS families are done: the generator
+server has no push targets. The PubSub configuration model is done:
+DataSetFolderType (§9.1.4.5), PubSubConnectionType (§9.1.5), WriterGroupType
+and ReaderGroupType (§9.1.6), PubSubStatusType (§9.1.10) and
+PubSubDiagnosticsType (§9.1.11), with AddConnection and RemoveConnection of
+PublishSubscribeType, for the Methods of `server/pubsub_model.go` and the
+`pubsub/remote` client; AddPublishedEvents, AddPublishedEventsTemplate,
+AddDataSetFolder and RemoveDataSetFolder are contracts only, and the
+Methods the server does not serve of ExtensionFieldsType,
+PublishedDataItemsType, PublishedEventsType, DataSetReaderType,
+TargetVariablesType and SubscribedDataSetFolderType are not generated. The
+GDS families are done: the generator
 reads a NodeSet with the one of namespace 0, resolves DataTypes across
 both (the built-in type of a subtype by its supertypes, a Structure of
 another namespace as an ExtensionObject, NodeIds by namespace URI) and
@@ -132,10 +142,8 @@ generated contracts would check them once for core, GDS, PubSub, UAFX and
 companion specifications. Also remaining:
 the UAFX AutomationComponentType and FunctionalEntityType Methods, whose
 arguments are DataTypes of a third NodeSet (UAFX Data, see
-`TestNextFamilies`); the PubSub configuration Methods of the
-server (AddConnection, RemoveConnection and the Methods of the
-PubSubConnection, group and DataSet types in `server/pubsub_model.go`),
-of alarms and of UAFX, still written by hand; and the events a Method
+`TestNextFamilies`); the Methods of alarms and of UAFX, still written by
+hand; and the events a Method
 generates (AlwaysGeneratesEvent), mandatory children and state machine
 transitions, which are not generated.
 

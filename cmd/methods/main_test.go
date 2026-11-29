@@ -212,13 +212,16 @@ func TestDataTypesAcrossNodeSets(t *testing.T) {
 }
 
 // TestFamiliesOfPhase2: the push certificate management, SecurityGroup
-// folder, key push target and PublishSubscribe Methods are families, and an
+// folder, key push target, PublishSubscribe and PubSub configuration model
+// Methods are families, and an
 // argument name with an initialism goname leaves alone gets a Go field with
 // it (IpAddresses of OPC 10000-12 §7.10.6).
 func TestFamiliesOfPhase2(t *testing.T) {
 	want := map[string]bool{
 		"ServerConfigurationType": true, "SecurityGroupFolderType": true,
 		"PubSubKeyPushTargetType": true, "PubSubKeyPushTargetFolderType": true, "PublishSubscribeType": true,
+		"DataSetFolderType": true, "PubSubConnectionType": true, "WriterGroupType": true, "ReaderGroupType": true,
+		"PubSubStatusType": true, "PubSubDiagnosticsType": true,
 	}
 	for _, f := range families {
 		for _, typ := range f.Types {
