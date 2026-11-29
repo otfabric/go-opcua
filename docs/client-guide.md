@@ -1728,12 +1728,22 @@ g := gds.New(c)
 tl, _ := g.ReadTrustList(ctx, ua.TrustListMasksAll)
 tl.TrustedCertificates = append(tl.TrustedCertificates, newClientCA)
 required, _ := g.WriteTrustList(ctx, tl)     // Open, Write, CloseAndUpdate
-_ = g.AddCertificate(ctx, peerCert, true)     // or one certificate at a time
+if required {
+    _ = g.ApplyChanges(ctx) // or CancelChanges
+}
+
+// Or one trusted certificate at a time, without a transaction in progress
+// (Part 12 §7.8.2.6, §7.8.2.7). Issuer certificates go with WriteTrustList.
+_ = g.AddCertificate(ctx, peerCert, true)
+_ = g.ApplyChanges(ctx)
 _ = g.RemoveCertificate(ctx, gds.Thumbprint(oldCert), true)
+_ = g.ApplyChanges(ctx)
 
 // A new application instance certificate (Part 12 §7.10.5, §7.10.10). The
 // server validates it with its trust list, which needs the CA first.
-_ = g.AddCertificate(ctx, myCA.Cert, true)
+tl.TrustedCertificates = append(tl.TrustedCertificates, myCA.Cert)
+tl.TrustedCrls = append(tl.TrustedCrls, myCA.CRL)
+_, _ = g.WriteTrustList(ctx, tl)
 csr, _ := g.CreateSigningRequest(ctx, &gds.SigningRequest{
     CertificateType: gds.RsaSha256ApplicationCertificateType,
 })

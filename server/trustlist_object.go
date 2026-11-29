@@ -5,6 +5,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
 	"encoding/hex"
 	"fmt"
 	"slices"
@@ -44,6 +45,14 @@ type TrustListConfig struct {
 	// nil makes the object read-only: the writing methods return
 	// Bad_NotWritable.
 	Update func(ctx context.Context, caller *MethodCaller, tl *ua.TrustListDataType) ua.StatusCode
+
+	// Purpose is the Purpose of the certificate group of the TrustList (Part
+	// 12 §7.8.3.1), for which CloseAndUpdate and AddCertificate validate the
+	// certificates: with ApplicationCertificateType they have to pass the
+	// validation of Part 4 §6.1.3 with the certificates and CRLs of the list,
+	// "all suppressible errors shall be ignored" (§7.8.2.5, §7.8.2.6). The
+	// rules of other Purposes, and of none (nil), are not defined.
+	Purpose *ua.NodeID
 
 	// MaxSize is the most bytes the encoded trust list may have. Zero
 	// selects 1 MiB.
@@ -171,15 +180,17 @@ func (s *Server) ServeTrustList(obj *ua.NodeID, cfg TrustListConfig) (*TrustList
 }
 
 // audited adds the audit events of the Methods that change the TrustList
-// (Part 12 §7.8.2.12, §7.8.2.13).
+// (Part 12 §7.8.2.12, §7.8.2.13) and of the certificates they validated.
 func (t *TrustListObject) audited(name string, h MethodHandler) MethodHandler {
 	if !changesTrustList(name) {
 		return h
 	}
 	return func(ctx context.Context, object, method *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-		out, sc := h(ctx, object, method, args)
+		report := &pushReport{}
+		out, sc := h(context.WithValue(ctx, pushReportKey{}, report), object, method, args)
 		if t.s.auditing.Load() {
-			t.s.emitTrustAudit(ctx, id.TrustListUpdateRequestedAuditEventType, name, object, method, "", args, out, sc, nil, nil)
+			certEvent := t.s.auditCerts(report)
+			t.s.emitTrustAudit(ctx, id.TrustListUpdateRequestedAuditEventType, name, object, method, "", args, out, sc, certEvent, nil)
 			if sc == ua.StatusOK {
 				t.s.emitTrustAudit(ctx, id.TrustListUpdatedAuditEventType, name, object, method, "the TrustList", args, out, sc, nil,
 					map[string]*ua.NodeID{"TrustListId": t.obj})
@@ -304,13 +315,24 @@ func (t *TrustListObject) fileMethod(name string) func(context.Context, *MethodC
 	}
 }
 
-// updateLocked validates and hands a new trust list to Update.
-func (t *TrustListObject) updateLocked(ctx context.Context, c *MethodCaller, d *ua.TrustListDataType) ua.StatusCode {
+// verify validates certificates of tl, whose Purpose decides the rules.
+func (t *TrustListObject) verify(ctx context.Context, tl *trustList, trusted, issuers []*x509.Certificate) ua.StatusCode {
+	if !ua.NewNumericNodeID(0, id.ApplicationCertificateType).Equal(t.cfg.Purpose) {
+		return ua.StatusOK
+	}
+	return tl.verifyEntries(pushReportOf(ctx), trusted, issuers)
+}
+
+// updateLocked validates a new trust list, with check, and hands it to Update.
+func (t *TrustListObject) updateLocked(ctx context.Context, c *MethodCaller, d *ua.TrustListDataType, check func(*trustList) ua.StatusCode) ua.StatusCode {
 	if t.cfg.Update == nil {
 		return ua.StatusBadNotWritable
 	}
 	tl, sc := newTrustList(d, t.cfg.MaxSize)
 	if sc != ua.StatusOK {
+		return sc
+	}
+	if sc := check(tl); sc != ua.StatusOK {
 		return sc
 	}
 	if sc := t.cfg.Update(ctx, c, cloneTrustListData(tl.data)); sc != ua.StatusOK {
@@ -335,7 +357,10 @@ func (t *TrustListObject) closeAndUpdate(ctx context.Context, c *MethodCaller, a
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
-	if sc := t.updateLocked(ctx, c, mergeTrustList(t.load(), upd)); sc != ua.StatusOK {
+	sc = t.updateLocked(ctx, c, mergeTrustList(t.load(), upd), func(tl *trustList) ua.StatusCode {
+		return t.verify(ctx, tl, tl.trusted, tl.issuers)
+	})
+	if sc != ua.StatusOK {
 		return nil, sc
 	}
 	out := uamethod.TrustListTypeCloseAndUpdateOutput{ApplyChangesRequired: false}
@@ -347,13 +372,12 @@ func (t *TrustListObject) addCertificate(ctx context.Context, c *MethodCaller, a
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
-	der, trusted := in.Certificate, in.IsTrustedCertificate
 	if t.cfg.Update == nil {
 		return nil, ua.StatusBadNotWritable
 	}
-	cert, err := uapolicy.ParseCertificate(der)
-	if err != nil || !bytes.Equal(cert.Raw, der) {
-		return nil, ua.StatusBadCertificateInvalid
+	cert, sc := trustedCertificate(in)
+	if sc != ua.StatusOK {
+		return nil, sc
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -361,12 +385,10 @@ func (t *TrustListObject) addCertificate(ctx context.Context, c *MethodCaller, a
 		return nil, ua.StatusBadInvalidState
 	}
 	d := cloneTrustListData(t.load())
-	if trusted {
-		d.TrustedCertificates = append(d.TrustedCertificates, slices.Clone(der))
-	} else {
-		d.IssuerCertificates = append(d.IssuerCertificates, slices.Clone(der))
-	}
-	return nil, t.updateLocked(ctx, c, d)
+	d.TrustedCertificates = append(d.TrustedCertificates, cert.Raw)
+	return nil, t.updateLocked(ctx, c, d, func(tl *trustList) ua.StatusCode {
+		return t.verify(ctx, tl, []*x509.Certificate{cert}, nil)
+	})
 }
 
 func (t *TrustListObject) removeCertificate(ctx context.Context, c *MethodCaller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
@@ -401,7 +423,12 @@ func (t *TrustListObject) removeCertificate(ctx context.Context, c *MethodCaller
 			return bytes.Equal(crlIssuer(der), cert.RawSubject)
 		})
 	}
-	return nil, t.updateLocked(ctx, c, d)
+	return nil, t.updateLocked(ctx, c, d, func(tl *trustList) ua.StatusCode {
+		if err == nil && tl.needs(cert) {
+			return ua.StatusBadCertificateChainIncomplete
+		}
+		return ua.StatusOK
+	})
 }
 
 // unknownThumbprint is the result of RemoveCertificate of a TrustList for a

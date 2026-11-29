@@ -194,10 +194,12 @@ func TestCertMgmtPush_AsyncOpcuaClient_GoServer(t *testing.T) {
 			t.Fatal("the certificate is still trusted after RemoveCertificate")
 		}
 
-		// An issuer certificate goes to the issuer list.
-		out = mustAsyncOpcuaPush(t, endpoint, map[string][]byte{"add.der": extra}, "--add-certificate", "/work/add.der", "--issuer", "--apply")
-		if !good(out.AddCertificateStatus) || !containsCert(srv.TrustList().IssuerCertificates, extra) || containsCert(srv.TrustList().TrustedCertificates, extra) {
-			t.Fatalf("AddCertificate --issuer %+v: not (only) in the issuer list", out.AddCertificateStatus)
+		// "If FALSE Bad_CertificateInvalid is returned" (OPC 10000-12
+		// §7.8.2.6, IsTrustedCertificate).
+		_, out = runAsyncOpcuaPush(t, endpoint, false, map[string][]byte{"add.der": extra}, "--add-certificate", "/work/add.der", "--issuer")
+		if out.AddCertificateStatus == nil || ua.StatusCode(out.AddCertificateStatus.Code) != ua.StatusBadCertificateInvalid ||
+			containsCert(srv.TrustList().IssuerCertificates, extra) || containsCert(srv.TrustList().TrustedCertificates, extra) {
+			t.Fatalf("AddCertificate --issuer %+v: want Bad_CertificateInvalid and no change", out.AddCertificateStatus)
 		}
 	})
 

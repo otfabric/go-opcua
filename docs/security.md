@@ -517,7 +517,9 @@ listed by GetRejectedList.
   does not accept are closed ([below](#certificates-of-open-connections)).
   The others stay up, and keep the server certificate they were opened with.
 - **Limits.** CloseAndUpdate checks every certificate and CRL, accepts only
-  CRLs signed by a CA of the lists, at most 1024 entries and
+  CRLs signed by a CA of the lists, in a group of application instance
+  certificates only certificates that are valid with the new list but for the
+  suppressible errors (Part 12 §7.8.2.5, so does AddCertificate), at most 1024 entries and
   `MaxTrustListSize` bytes.
 - **Persistence** is opt in (`PushManagement.Store`): without a store the
   server writes no files, and keys pushed with UpdateCertificate stay in

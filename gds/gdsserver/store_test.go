@@ -232,7 +232,11 @@ func testRestart(t *testing.T, store Store) {
 	require.NoError(t, e.caAdmin().RevokeCertificate(ctx, appID, res2.Certificate))
 	push := gds.New(e.dial(dialOpts{user: userCAAdmin}))
 	push.TrustList = e.gds.node(gdsid.DirectoryCertificateGroupsDefaultApplicationGroupTrustList)
-	require.NoError(t, push.AddCertificate(ctx, pkiOf(t).CACert, false))
+	stored, err := push.ReadTrustList(ctx, ua.TrustListMasksAll)
+	require.NoError(t, err)
+	stored.IssuerCertificates = append(stored.IssuerCertificates, pkiOf(t).CACert)
+	_, err = push.WriteTrustList(ctx, stored)
+	require.NoError(t, err)
 	caBefore := e.gds.IssuerCertificates()
 
 	e.restart()

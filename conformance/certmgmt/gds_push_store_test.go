@@ -69,10 +69,14 @@ func TestGDSPush_FileStoreRestart(t *testing.T) {
 	_, err = g.WriteTrustList(ctx, tl)
 	require.NoError(t, err)
 	require.NoError(t, g.ApplyChanges(ctx))
-	// AddCertificate and RemoveCertificate on the DefaultUserTokenGroup.
+	// CloseAndUpdate and RemoveCertificate on the DefaultUserTokenGroup.
 	users := g.WithTrustList(gds.UserTokenTrustList)
-	require.NoError(t, users.AddCertificate(ctx, p.userCert, true))
-	require.NoError(t, users.AddCertificate(ctx, p.issuedCert, true))
+	userList := &ua.TrustListDataType{
+		SpecifiedLists:      uint32(ua.TrustListMasksTrustedCertificates),
+		TrustedCertificates: [][]byte{p.userCert, p.issuedCert},
+	}
+	_, err = users.WriteTrustList(ctx, userList)
+	require.NoError(t, err)
 	require.NoError(t, g.ApplyChanges(ctx))
 	require.NoError(t, users.RemoveCertificate(ctx, gds.Thumbprint(p.issuedCert), true))
 	require.NoError(t, g.ApplyChanges(ctx))
@@ -81,7 +85,9 @@ func TestGDSPush_FileStoreRestart(t *testing.T) {
 	require.NoError(t, err)
 	cert, err := testpki.IssueFromCSR(csr, ca, src.CAKey)
 	require.NoError(t, err)
-	require.NoError(t, g.AddCertificate(ctx, src.CACert, true))
+	tl.TrustedCertificates = append(tl.TrustedCertificates, src.CACert)
+	_, err = g.WriteTrustList(ctx, tl)
+	require.NoError(t, err)
 	_, err = g.UpdateCertificate(ctx, &gds.CertificateUpdate{
 		CertificateType: gds.RsaSha256ApplicationCertificateType, Certificate: cert, IssuerCertificates: [][]byte{src.CACert},
 	})

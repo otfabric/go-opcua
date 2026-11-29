@@ -88,8 +88,7 @@ func TestPushBatchStore(t *testing.T) {
 
 	_, sc := tlCall(t, s, ctx, mAdd, p.CACert, true)
 	require.Equal(t, ua.StatusOK, sc)
-	_, sc = pushCall(t, s, ctx, userTL, id.ServerConfigurationCertificateGroupsDefaultUserTokenGroupTrustListAddCertificate, p.UserCert, true)
-	require.Equal(t, ua.StatusOK, sc)
+	trustIn(t, s, ctx, groupUserToken, p.UserCert)
 	tls, sc := replaceSelfSigned(t, s, ctx, httpsGroup, nullNode, "CN=localhost", nil, nil, 2, 0)
 	require.Equal(t, ua.StatusOK, sc)
 	_, sc = pushCall(t, s, ctx, scObj, mDelete, defaultGroup, p256Type)

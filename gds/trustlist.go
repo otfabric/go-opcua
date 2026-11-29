@@ -114,9 +114,12 @@ func (g *Client) WriteTrustList(ctx context.Context, tl *ua.TrustListDataType) (
 	return o.ApplyChangesRequired, nil
 }
 
-// AddCertificate adds a certificate (DER) to the trusted certificates, or
-// with trusted false to the issuer certificates, of the trust list (Part 12
-// §7.8.2.4).
+// AddCertificate adds a certificate (DER) to the trusted certificates of the
+// trust list (Part 12 §7.8.2.6). "Issuer Certificates cannot be added with this
+// Method": a server refuses trusted false with Bad_CertificateInvalid, and they
+// are written with their CRLs by WriteTrustList. It refuses the call during a
+// transaction, also one of the session, with Bad_TransactionPending:
+// WriteTrustList is the one to combine changes with.
 func (g *Client) AddCertificate(ctx context.Context, cert []byte, trusted bool) error {
 	in := uamethod.TrustListTypeAddCertificateInput{Certificate: cert, IsTrustedCertificate: trusted}
 	_, err := g.fileCall(ctx, "AddCertificate", id.ServerConfigurationCertificateGroupsDefaultApplicationGroupTrustListAddCertificate, 0, in.Pack()...)
@@ -125,8 +128,10 @@ func (g *Client) AddCertificate(ctx context.Context, cert []byte, trusted bool) 
 
 // RemoveCertificate removes the certificate with the thumbprint (see
 // Thumbprint) from the trusted certificates, or with trusted false from the
-// issuer certificates (Part 12 §7.8.2.5). The server also removes the CRLs
-// of a CA certificate.
+// issuer certificates (Part 12 §7.8.2.7). The server also removes the CRLs
+// of a CA certificate, and refuses to remove one that another certificate of
+// the trust list needs (Bad_CertificateChainIncomplete). It refuses the call
+// during a transaction, as AddCertificate.
 func (g *Client) RemoveCertificate(ctx context.Context, thumbprint string, trusted bool) error {
 	in := uamethod.TrustListTypeRemoveCertificateInput{Thumbprint: thumbprint, IsTrustedCertificate: trusted}
 	_, err := g.fileCall(ctx, "RemoveCertificate", id.ServerConfigurationCertificateGroupsDefaultApplicationGroupTrustListRemoveCertificate, 0, in.Pack()...)

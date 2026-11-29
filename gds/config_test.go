@@ -59,9 +59,17 @@ func TestConfigurationMethods(t *testing.T) {
 	// The HTTPS trust list over its own TrustList object.
 	h := g.WithTrustList(gds.HTTPSTrustList)
 	require.NoError(t, h.AddCertificate(ctx, p.CACert, true))
+	require.ErrorIs(t, h.RemoveCertificate(ctx, gds.Thumbprint(p.CACert), true), ua.StatusBadTransactionPending, "Part 12 §7.8.2.7")
+	require.NoError(t, g.ApplyChanges(ctx))
 	require.NoError(t, h.RemoveCertificate(ctx, gds.Thumbprint(p.CACert), true))
-	require.NoError(t, h.AddCertificate(ctx, p.CACert, false))
-	required, err := h.WriteTrustList(ctx, &ua.TrustListDataType{SpecifiedLists: uint32(ua.TrustListMasksTrustedCertificates), TrustedCertificates: [][]byte{p.UserCert}})
+	require.ErrorIs(t, h.AddCertificate(ctx, p.CACert, true), ua.StatusBadTransactionPending, "Part 12 §7.8.2.6")
+	require.NoError(t, g.ApplyChanges(ctx))
+	require.ErrorIs(t, h.AddCertificate(ctx, p.CACert, false), ua.StatusBadCertificateInvalid, "Part 12 §7.8.2.6: no issuer certificates")
+	required, err := h.WriteTrustList(ctx, &ua.TrustListDataType{
+		SpecifiedLists:      uint32(ua.TrustListMasksTrustedCertificates | ua.TrustListMasksIssuerCertificates),
+		TrustedCertificates: [][]byte{p.UserCert},
+		IssuerCertificates:  [][]byte{p.CACert},
+	})
 	require.NoError(t, err)
 	require.True(t, required)
 	d, err = g.TransactionDiagnostics(ctx)

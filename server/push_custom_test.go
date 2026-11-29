@@ -202,8 +202,7 @@ func TestPushCustomGroups(t *testing.T) {
 	require.NoError(t, err)
 	// The trust list of the group, not that of another one, has to have the
 	// issuer of an application instance certificate (Part 12 §7.10.5).
-	_, sc = tlCall(t, s, ctx, mAdd, ca.Cert, true)
-	require.Equal(t, ua.StatusOK, sc)
+	trustCerts(t, s, ctx, ca.Cert)
 	_, sc = pushCall(t, s, ctx, scObj, mUpdate, gid, p256Type, issued, [][]byte{ca.Cert}, "", []byte{})
 	require.Equal(t, ua.StatusBadCertificateChainIncomplete, sc)
 	s.push.mu.Lock()

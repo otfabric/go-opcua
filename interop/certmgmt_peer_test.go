@@ -517,15 +517,12 @@ func TestCertMgmtPush_NodeOpcuaClient_GoServer(t *testing.T) {
 			t.Fatal("the go server does not trust the certificate node-opcua added")
 		}
 
-		// RemoveCertificate by thumbprint, applied.
-		res, out = runNodeOpcuaPush(t, endpoint, extra, "--remove-certificate", gds.Thumbprint(extra), "--apply")
-		if res.Success {
-			// AddCertificate of a trusted certificate replaces it; then it is removed.
-			if containsCert(srv.TrustList().TrustedCertificates, extra) {
-				t.Fatalf("the certificate is still trusted after RemoveCertificate: %+v", out.TrustListAfter)
-			}
-		} else {
-			t.Fatalf("client push --remove-certificate failed: %s %s", res.ServiceResult.Name, res.Error)
+		// RemoveCertificate by thumbprint, applied: it is refused in the
+		// transaction of an AddCertificate (OPC 10000-12 §7.8.2.7).
+		node := pushExtClient{name: "node-opcua", env: nodeOpcuaEnv, defaultImage: defaultNodeOpcuaImage, pki: "node-opcua-client"}
+		removed := mustPush(t, node, endpoint, nil, "--remove-certificate", gds.Thumbprint(extra), "--apply")
+		if containsCert(srv.TrustList().TrustedCertificates, extra) {
+			t.Fatalf("the certificate is still trusted after RemoveCertificate: %+v", removed.TrustListAfter)
 		}
 	})
 
