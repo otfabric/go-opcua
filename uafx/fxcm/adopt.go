@@ -89,6 +89,9 @@ func (x *run) adoptable(ctx context.Context, a *acRun, ep *epRun, rec *record, o
 		}
 		if ok, what := sameComm(a.adoptCfg, ep, c); !ok {
 			why = what + " is not the configured one"
+		} else if c.securedWith(x.newGroups) {
+			// Its keys are of an earlier SecurityGroup of that id.
+			why = "its SecurityGroup was not on the SKS before this run"
 		}
 		ep.comm = c
 	}

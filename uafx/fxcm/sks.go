@@ -389,10 +389,12 @@ func (x *run) configureSKS(ctx context.Context) bool {
 	}
 	x.m.sksStep.Lock()
 	defer x.m.sksStep.Unlock()
-	if err := x.addGroups(ctx, conf); err != nil {
+	created, err := x.addGroups(ctx, conf)
+	if err != nil {
 		x.failAll(err)
 		return false
 	}
+	x.newGroups = created
 	return true
 }
 
@@ -422,10 +424,11 @@ func (m *Manager) checkSKS(conf *uafx.SecurityKeyServerAddressConf) error {
 	return nil
 }
 
-// addGroups adds the SecurityGroups of the set to its SKS. The caller holds
-// sksStep.
-func (x *run) addGroups(ctx context.Context, conf *uafx.SecurityKeyServerAddressConf) error {
+// addGroups adds the SecurityGroups of the set to its SKS and returns those
+// the SKS did not have. The caller holds sksStep.
+func (x *run) addGroups(ctx context.Context, conf *uafx.SecurityKeyServerAddressConf) (map[string]bool, error) {
 	at := sksAddress(conf)
+	added := map[string]bool{}
 	for _, g := range conf.SecurityGroups {
 		cctx, cancel := context.WithTimeout(ctx, x.m.opts.CallTimeout)
 		created, err := x.m.opts.SecurityKeyServer.AddSecurityGroup(cctx, at, g)
@@ -434,11 +437,14 @@ func (x *run) addGroups(ctx context.Context, conf *uafx.SecurityKeyServerAddress
 			err = x.m.own(SecurityGroupRecord{Address: at.Address, SecurityPolicyURI: at.SecurityPolicyURI, ServerURI: at.ServerURI, SecurityGroupID: groupID(g)}, true)
 		}
 		if err != nil {
-			return err
+			return nil, err
+		}
+		if created {
+			added[groupID(g)] = true
 		}
 		x.m.log.Debug("fxcm: SecurityGroup on the SKS", "set", x.r.key.String(), "run", x.r.id, "sks", at.Address, "group", groupID(g), "created", created)
 	}
-	return nil
+	return added, nil
 }
 
 // removeSKS removes from their SKS the push targets and the SecurityGroups

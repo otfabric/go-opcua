@@ -271,6 +271,19 @@ func setProperty(t *testing.T, a *ac, n *ua.NodeID, name string, v any) {
 	t.Fatalf("%v has no %s", n, name)
 }
 
+// groupOf returns the WriterGroup of a DataSetWriter or the ReaderGroup of a
+// DataSetReader.
+func groupOf(t *testing.T, a *ac, n *ua.NodeID) *ua.NodeID {
+	t.Helper()
+	cid, ok := a.srv.PubSubComponentID(n)
+	require.True(t, ok)
+	info, err := a.srv.PubSub().Component(cid)
+	require.NoError(t, err)
+	g, ok := a.srv.PubSubNodeID(info.Parent)
+	require.True(t, ok)
+	return g
+}
+
 // referenced returns the target and type of the forward Reference of n whose type
 // has the BrowseName ToDataSetReader or ToDataSetWriter (kind is
 // "DataSetReader" or "DataSetWriter").
@@ -332,6 +345,25 @@ func TestAdoptionE2E(t *testing.T) {
 		assert.Empty(t, res.Created)
 		assert.Equal(t, nodeSet(nodes), nodeSet(endpointsOf(a, b)))
 	})
+	t.Run("AutomationComponent without SecurityKeyServices", func(t *testing.T) {
+		t.Parallel()
+		// The Property is Optional (Part 14 §9.1.6.2 Table 275, §9.1.8.2
+		// Table 291): an AutomationComponent without it has none.
+		a, b := newAC(t, "a", fxserver.ConnectionOptions{}), newAC(t, "b", fxserver.ConnectionOptions{})
+		mem, k, nodes := established(t, a, b, fxcm.Options{})
+		ep := ownEndpoint(t, b)
+		r, _ := referenced(t, b, ep, "DataSetReader")
+		w, _ := referenced(t, b, ep, "DataSetWriter")
+		for _, n := range []*ua.NodeID{r, groupOf(t, b, r), groupOf(t, b, w)} {
+			p := childNamed(t, b, n, "SecurityKeyServices")
+			require.True(t, b.srv.Node(n).RemoveRef(ua.NewExpandedNodeID(p, "", 0), ua.NewNumericNodeID(0, id.HasProperty), true))
+		}
+		m := newManager(t, fxcm.Options{Store: mem, Verify: fxcm.VerifyOptions{Manual: true}})
+		res := process(t, m, uafx.ActionEstablishConnections, k)
+		require.Equal(t, fxcm.StateReady, res.State, "%+v", res.Failures)
+		assert.Len(t, res.Adopted, 2)
+		assert.Equal(t, nodeSet(nodes), nodeSet(endpointsOf(a, b)))
+	})
 	t.Run("changed is unresolved", func(t *testing.T) {
 		t.Parallel()
 		a, b := newAC(t, "a", fxserver.ConnectionOptions{}), newAC(t, "b", fxserver.ConnectionOptions{})
@@ -389,6 +421,10 @@ func TestAdoptionE2E(t *testing.T) {
 			g, ok := b.srv.PubSubNodeID(info.Parent)
 			require.True(t, ok)
 			setProperty(t, b, g, "MaxNetworkMessageSize", uint32(512))
+		}},
+		{"SecurityKeyServices changed is not adopted", func(t *testing.T, b *ac, ep *ua.NodeID) {
+			w, _ := referenced(t, b, ep, "DataSetWriter")
+			setProperty(t, b, groupOf(t, b, w), "SecurityKeyServices", []*ua.ExtensionObject{ua.NewExtensionObject(&ua.EndpointDescription{EndpointURL: "opc.tcp://other:4840"})})
 		}},
 		{"writer group message settings changed is not adopted", func(t *testing.T, b *ac, ep *ua.NodeID) {
 			w, _ := referenced(t, b, ep, "DataSetWriter")

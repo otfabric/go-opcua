@@ -47,6 +47,9 @@ type run struct {
 	// blocked are the server addresses on which an intent of the set is
 	// unresolved (recover): no call of the run is sent there.
 	blocked map[string]bool
+	// newGroups are the SecurityGroups the run added to the SKS of the set
+	// before the scan (configureSKS).
+	newGroups map[string]bool
 
 	mu      sync.Mutex
 	stopped bool

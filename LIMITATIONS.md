@@ -63,9 +63,7 @@ behaviour you may notice, and the deviations of peers are in
   GlobalDiscoveryServers; it configures the SecurityKeyServer of a
   set without RolePermissions, GroupProperties or a SecurityGroupFolder of a
   SecurityGroup and without a PushTargetFolder or PushTargetProperties of a
-  PubSubKeyPushTarget (docs/uafx.md#the-push-model-of-a-set), does not keep
-  endpoints with SecurityKeyServices in place after its restart (they are closed and
-  established again), asks no GDS, resolves no AliasNames, generates no PubSub configuration
+  PubSubKeyPushTarget (docs/uafx.md#the-push-model-of-a-set), asks no GDS, resolves no AliasNames, generates no PubSub configuration
   from the flows, and cannot adapt subscribers to the PublisherId of a
   matched PubSubConnection on AutomationComponents with
   CommandBundleRequired that subscribe to each other in a cycle (the
@@ -89,8 +87,8 @@ behaviour you may notice, and the deviations of peers are in
   same ApplicationUri; adoption compares the PubSub properties of the
   endpoint's own reader, writer, groups and connections, not the rest of
   the server's PubSub configuration, and never adopts a configuration
-  with transport or broker settings, group or connection properties,
-  key services or a PublishingOffset, which it cannot compare
+  with transport or broker settings, group or connection properties
+  or a PublishingOffset, which it cannot compare
   ([docs/uafx.md](docs/uafx.md#persistence-of-the-connectionmanager)).
   Enable and Disable of a persisted
   component with the Methods of its Status Object are not persisted: after

@@ -1764,15 +1764,15 @@ the PubSub configuration of the run (OPC 10000-14 §9.1.4–§9.1.8) as the
 address space shows it: of the DataSetWriter (DataSetWriterId,
 DataSetFieldContentMask, KeyFrameCount), its WriterGroup (WriterGroupId,
 PublishingInterval, KeepAliveTime, Priority, HeaderLayoutUri,
-SecurityMode, SecurityGroupId) and PubSubConnection (PublisherId,
+SecurityMode, SecurityGroupId, SecurityKeyServices) and PubSubConnection (PublisherId,
 TransportProfileUri, Address), the Variables of its PublishedDataSet, and
 of the DataSetReader (PublisherId, WriterGroupId, DataSetWriterId,
 DataSetFieldContentMask, MessageReceiveTimeout, KeyFrameCount,
-HeaderLayoutUri, SecurityMode, SecurityGroupId), the PubSubConnection of
+HeaderLayoutUri, SecurityMode, SecurityGroupId, SecurityKeyServices), the PubSubConnection of
 its ReaderGroup, and its TargetVariables. Also compared: the
 MaxNetworkMessageSize and the UADP MessageSettings (GroupVersion when the
 configuration sets it, DataSetOrdering, NetworkMessageContentMask,
-SamplingOffset) of the WriterGroup, the SecurityMode, SecurityGroupId and
+SamplingOffset) of the WriterGroup, the SecurityMode, SecurityGroupId, SecurityKeyServices and
 MaxNetworkMessageSize of the ReaderGroup, the fields of the reader's
 DataSetMetaData (Name, BuiltInType, DataType, ValueRank), and the
 NetworkInterface of each PubSubConnection. A configuration with a setting
@@ -1780,9 +1780,15 @@ adoption cannot prove equal is never adopted, and its endpoints are
 closed and created again: TransportSettings or ConnectionProperties of a
 PubSubConnection, an Address that is not a NetworkAddressUrl, WriterGroup
 MessageSettings that are not UADP or have a PublishingOffset,
-TransportSettings, GroupProperties, LocaleIds or SecurityKeyServices of a
-group, and TransportSettings, MessageSettings or SecurityKeyServices of a
-reader or writer. An id the Manager allocates is
+TransportSettings, GroupProperties or LocaleIds of a group, and
+TransportSettings or MessageSettings of a reader or writer. TransportSettings
+are not comparable: the TransportSettings Object of a component shows
+Optional members, not the structure it is configured with (OPC 10000-14
+§9.3.1). SecurityKeyServices are compared as EndpointDescriptions, every
+field, in their order; an AutomationComponent that has others, or some where
+the configuration has none, is refused, and so is an endpoint of a
+SecurityGroup the run had to add to the SKS, as its keys are of an earlier
+one. An id the Manager allocates is
 compared with the one the AC has where the configuration leaves it to
 the AC, and a reader is adopted only with the ids of the writer it
 subscribes to as adopted. A writer or reader changed, or replaced, under
@@ -2421,11 +2427,8 @@ The test address space is `internal/testutil/fxtest`.
   PushTargetFolder or PushTargetProperties of a PubSubKeyPushTarget
   ([The SecurityKeyServer of a set](#the-securitykeyserver-of-a-set)); a
   KeyService that is not persisted loses the groups at a restart of its
-  process, which the Manager adds again only at the next establish. A
-  secured endpoint whose SecurityKeyServices the Manager filled is not
-  kept in place after a restart of the Manager (the adoption does not
-  prove SecurityKeyServices): the next establish closes and creates it
-  again. A group of a set whose
+  process, which the Manager adds again only at the next establish, which then
+  closes and creates the secured endpoints again. A group of a set whose
   change Reconcile completed is removed only at the next
   RemoveConnections run of a set. It does not ask a GDS (no
   GlobalDiscoveryServers), resolve AliasNames (AliasNameProcessingError),
