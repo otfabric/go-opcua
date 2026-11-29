@@ -3,6 +3,7 @@
 package fxserver_test
 
 import (
+	"log/slog"
 	"testing"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx"
@@ -61,6 +63,26 @@ func TestProcessingEventsAtServer(t *testing.T) {
 		assert.True(t, cm.Equal(a[4].Value().(*ua.NodeID)))
 	}
 	none(t, atServer, ua.NewNumericNodeID(f.ns.CM, fxcmid.ConnectionConfigurationSetProcessingFailedEventType))
+}
+
+// TestNotifierBits: the EventNotifier bits an application set on the
+// ConnectionManager stay beside SubscribeToEvents (OPC 10000-3 §8.59).
+func TestNotifierBits(t *testing.T) {
+	t.Parallel()
+	srv := newServer(t)
+	ns, err := fxserver.AddModel(srv, fxserver.ModelCM)
+	require.NoError(t, err)
+	node := srv.Node(ua.NewNumericNodeID(ns.CM, fxcmid.FxRootConnectionManager))
+	require.NoError(t, node.SetAttribute(ua.AttributeIDEventNotifier, server.DataValueFromValue(byte(ua.EventNotifierTypeHistoryRead))))
+	m, err := fxcm.New(fxcm.Options{Dialer: offlineDialer{}, ApplicationURI: "urn:test:cm", Logger: slog.New(slog.DiscardHandler)})
+	require.NoError(t, err)
+	cleanup.Register(t, func() { _ = m.Close() })
+	cm, err := fxserver.EnableConnectionManager(srv, ns, fxserver.ConnectionManagerOptions{Manager: m, Logger: slog.New(slog.DiscardHandler)})
+	require.NoError(t, err)
+	cleanup.Register(t, func() { _ = cm.Close() })
+	av, err := node.Attribute(ua.AttributeIDEventNotifier)
+	require.NoError(t, err)
+	assert.Equal(t, byte(ua.EventNotifierTypeHistoryRead|ua.EventNotifierTypeSubscribeToEvents), av.Value.Value.Value())
 }
 
 // TestCallEvents: the audit event of a call whose arguments or set are not

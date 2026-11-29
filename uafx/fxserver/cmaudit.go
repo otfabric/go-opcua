@@ -106,10 +106,7 @@ func recode[T any](vs []*ua.Variant, from int, to uint16, decode func([]*ua.Vari
 	if err != nil {
 		return nil
 	}
-	out, err := encode(v, to)
-	if err != nil {
-		return nil
-	}
+	out, _ := encode(v, to)
 	return out
 }
 
