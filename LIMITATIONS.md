@@ -219,12 +219,33 @@ behaviour you may notice, and the deviations of peers are in
 - A Publish request whose timeoutHint elapsed in the queue (`server`) is
   answered with Bad_Timeout without processing its Acknowledgements.
   A later Publish request acknowledges them again.
+<<<<<<< HEAD
 - OperationLimits of the server (OPC 10000-5 §6.3.11) in the client:
   `Client.Send` sends the request as the application built it. A request the
   client splits is not atomic: when a later request fails, the earlier ones
   of a `Write`, a HistoryUpdate, a NodeManagement or a MonitoredItem service
   have been carried out, and the call returns the error without their results
   (docs/client-guide.md#operation-limits).
+=======
+- OperationLimits of the server (OPC 10000-5 §6.3.11) in the client: `Read`,
+  `Write`, `Browse` and `BrowseNext` read MaxNodesPerRead, MaxNodesPerWrite
+  and MaxNodesPerBrowse once per session and split a larger request, and
+  `Call` sends one Method per request. TranslateBrowsePathsToNodeIds,
+  RegisterNodes, UnregisterNodes, HistoryRead, HistoryUpdate, the
+  MonitoredItem services (MaxMonitoredItemsPerCall) and `Client.Send` send
+  the request as the application built it. A split `Write` is not atomic: when
+  a later request fails, the values of the earlier ones are written, and the
+  call returns the error.
+- Servers without Subscriptions: `Client.WatchValues` falls back to Read when
+  it starts, for the Value attribute. `Subscribe`, `SubscriptionBuilder` and
+  the `monitor` package return the error of the server. `WatchValues` does
+  not change the service later, when a reconnect reaches a server that no
+  longer supports Subscriptions, and a Read does not see a change that is
+  undone before the next one.
+- `WatchServers` and `WatchEndpoints` see what the DiscoveryEndpoint answers
+  at their interval, without security. They change no connected client. They
+  are tested against go-opcua only.
+>>>>>>> origin/feat/client-discovery-fallback
 - Profiles of OPC 10000-7: the server claims none. Its default
   ServerProfileArray is the list of Profiles whose mandatory ConformanceUnits
   are all evidenced in [docs/profiles.md](docs/profiles.md), and neither
@@ -235,8 +256,13 @@ behaviour you may notice, and the deviations of peers are in
   - The SemanticsChanged bit for a change made by a SetValueFunc or another
     data source.
 
+<<<<<<< HEAD
   The Standard UA Client 2025 Profile lacks re-discovery, a fallback to Read without
   Subscriptions, a default ApplicationInstanceCertificate, a pulled
+=======
+  The Standard UA Client 2025 Profile lacks the OperationLimits honoured by
+  every service (above), a default ApplicationInstanceCertificate, a pulled
+>>>>>>> origin/feat/client-discovery-fallback
   revocation list applied, acceptance of an unknown certificate by
   administration, and obsolete security policies behind administrative
   intervention. The ServerCapabilities
