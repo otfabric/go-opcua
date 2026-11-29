@@ -91,6 +91,9 @@ type Node struct {
 	// invalidateTypeDef. Guarded by mu.
 	typeDef      *ua.ExpandedNodeID
 	typeDefKnown bool
+	// defaultType says that the type definition is the one NewFolderNode
+	// gave the node. Guarded by mu.
+	defaultType bool
 
 	// nodeVersion caches the NodeVersion Property of the node (nil when
 	// it has none); valid only while nodeVersionKnown is set, kept like
@@ -163,11 +166,13 @@ func NewNode(id *ua.NodeID, attr Attributes, refs References, val ValueFunc) *No
 	return n
 }
 
-// NewFolderNode returns an Object node with the given name, without
-// references. Its BrowseName is in the namespace of nodeID.
+// NewFolderNode returns an Object node with the given name, whose one
+// reference is the HasTypeDefinition to FolderType: "Each Object shall have
+// exactly one type definition" (Part 3 §5.5.1). Another HasTypeDefinition that
+// is added to it replaces this one, another NodeClass ([Node.SetNodeClass])
+// drops it. Its BrowseName is in the namespace of nodeID.
 func NewFolderNode(nodeID *ua.NodeID, name string) *Node {
-	// A new folder starts without references; the caller links it into the
-	// address space with AddRef. It used to be created with a forward
+	// The caller links a new folder into the address space with AddRef. It used to be created with a forward
 	// HasComponent reference to the namespace's Objects folder (labelled with
 	// the folder's own name). Every folder below Objects therefore pointed
 	// back up at Objects, turning the hierarchy into a cycle that sent
@@ -181,10 +186,24 @@ func NewFolderNode(nodeID *ua.NodeID, name string) *Node {
 			ua.AttributeIDDescription:   DataValueFromValue(&ua.LocalizedText{}),
 			ua.AttributeIDEventNotifier: DataValueFromValue(byte(0)), // EventNotifier is a Byte (Part 3 §5.5.1)
 		},
-		[]*ua.ReferenceDescription{},
+		References{folderTypeRef()},
 		nil,
 	)
+	n.defaultType = true
 	return n
+}
+
+// folderTypeRef is the HasTypeDefinition reference to FolderType.
+func folderTypeRef() *ua.ReferenceDescription {
+	return &ua.ReferenceDescription{
+		ReferenceTypeID: ua.NewNumericNodeID(0, id.HasTypeDefinition),
+		IsForward:       true,
+		NodeID:          ua.NewNumericExpandedNodeID(0, id.FolderType),
+		BrowseName:      &ua.QualifiedName{Name: "FolderType"},
+		DisplayName:     ua.NewLocalizedText("FolderType"),
+		NodeClass:       ua.NodeClassObjectType,
+		TypeDefinition:  ua.NewTwoByteExpandedNodeID(0),
+	}
 }
 
 // NewVariableNode returns a Variable node with the given name and value,
@@ -588,13 +607,35 @@ func (n *Node) noteRefAppended(ref *ua.ReferenceDescription) {
 	if !n.typeDefKnown || n.typeDef != nil {
 		return
 	}
-	if ref.ReferenceTypeID != nil && standardID(ref.ReferenceTypeID) == id.HasTypeDefinition && ref.IsForward {
+	if isTypeDefinitionRef(ref) {
 		n.typeDef = ref.NodeID
 	}
 }
 
+// dropDefaultType removes the type definition of NewFolderNode. mu must be held.
+func (n *Node) dropDefaultType() {
+	if !n.defaultType {
+		return
+	}
+	n.defaultType = false
+	n.refs = slices.DeleteFunc(n.refs, func(r *ua.ReferenceDescription) bool {
+		return r != nil && isTypeDefinitionRef(r)
+	})
+	n.invalidateTypeDef()
+}
+
+// isTypeDefinitionRef reports whether ref leads to the type definition.
+func isTypeDefinitionRef(ref *ua.ReferenceDescription) bool {
+	return ref.IsForward && standardID(ref.ReferenceTypeID) == id.HasTypeDefinition
+}
+
 func (n *Node) SetNodeClass(nc ua.NodeClass) {
 	n.setAttr(ua.AttributeIDNodeClass, DataValueFromValue(uint32(nc)))
+	if nc != ua.NodeClassObject {
+		n.mu.Lock()
+		n.dropDefaultType()
+		n.mu.Unlock()
+	}
 	n.server().noteView(n)
 }
 
@@ -620,6 +661,8 @@ func (n *Node) AddObject(o *Node) *Node {
 		id:   o.id,
 		attr: o.cloneAttr(),
 		refs: o.refsSnapshot(),
+		// The type definition is the one of o.
+		defaultType: o.hasDefaultType(),
 	}
 	if n.attr == nil {
 		n.attr = Attributes{}
@@ -640,7 +683,9 @@ func (n *Node) AddVariable(o *Node) *Node {
 		id:   o.id,
 		attr: o.cloneAttr(),
 		refs: o.refsSnapshot(),
-		val:  o.val,
+		// The type definition of a folder is none of a Variable.
+		defaultType: o.hasDefaultType(),
+		val:         o.val,
 		// The value function is the one of o.
 		appVal: o.appVal,
 	}
@@ -656,6 +701,14 @@ func (n *Node) AddVariable(o *Node) *Node {
 	n.mu.Unlock()
 	n.reportModelChange(ua.ModelChangeStructureVerbMaskReferenceAdded, n)
 	return n.ns.AddNode(nn)
+}
+
+// hasDefaultType reports whether the type definition of n is that of
+// NewFolderNode.
+func (n *Node) hasDefaultType() bool {
+	n.mu.RLock()
+	defer n.mu.RUnlock()
+	return n.defaultType
 }
 
 type RefType int
@@ -722,6 +775,9 @@ func refTo(o *Node, typ *ua.NodeID, forward bool) *ua.ReferenceDescription {
 // appendRef appends ref to the references of n.
 func (n *Node) appendRef(ref *ua.ReferenceDescription) {
 	n.mu.Lock()
+	if isTypeDefinitionRef(ref) {
+		n.dropDefaultType()
+	}
 	n.refs = append(n.refs, ref)
 	n.noteRefAppended(ref)
 	n.mu.Unlock()

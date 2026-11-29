@@ -718,6 +718,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server, ContentFilters (specification fixes, OPC 10000-4 §7.7.3): GreaterThan, LessThan and Between of two Strings are NULL, which selects nothing, where they were ordered: "Operands that resolve to an ordered value are restricted to" the numbers and DateTime. A String that converts to a number is compared as one, as before. The result of BitwiseAnd and BitwiseOr "matches the size of the largest operand", where it was an Int64 or UInt64; of two operands of one size and different signs it is unsigned.
 - server: the operandStatusCodes of a ContentFilterElementResult are "empty if no operand errors occurred" (OPC 10000-4 §7.7.2 Table 115), where they listed Good for each operand.
 - ua: `EventFilterBuilder.Where` called more than once combines the conditions with And, where all but the first had no effect ("If an element cannot be traced back to the starting element it is ignored", OPC 10000-4 §7.7.1). With a condition that has an ElementOperand the elements stay as the caller gives them.
+- server: a node of `NewFolderNode` has a HasTypeDefinition reference to FolderType ("Each Object shall have exactly one type definition", OPC 10000-3 §5.5.1), where it had none. Another HasTypeDefinition added to it replaces this one, and `SetNodeClass` with another NodeClass drops it.
 
 ### Fixed
 
@@ -995,6 +996,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server: `TestBrowseMalformedReferences`, `TestMapNamespace_UnsupportedType`.
 - ua: `TestSliceVariantRead_Substrings`; server: `TestAttributeService_IndexRangeStatus`; more ranges in `TestAttribute_IndexRangeRead` (`conformance/addrspace`). Changed because they asserted the deviations: the statuses in `TestParseNumericRanges_Malformed`, `TestSliceVariantRead*`, `TestMergeVariantWrite_Errors`, `TestAttribute_IndexRangeRead`, `TestAttribute_IndexRangeWrite`, `TestReadSample_Edges`, `TestWrite_IndexRangeIntoUncertainValue`, `TestAttributeService_*` and the `TestGoServer_*_IndexRange` interop tests, and the ranges with equal bounds in `TestAttributeService_Write_IndexRangeAndEncodingMask` and `TestWrite_StructureDataType`.
 - ua: the conditions of `TestEventFilterBuilder`. server: the operands of different size and the Strings in `TestFilter_NullPropagation`. Changed because they asserted the deviations: these two, `TestVariantComparison`, `TestFilter_ValidateOperands`, `TestEventMonitorCov_ExtractNodeIDFromOperand`, and in `conformance/subscription` `TestEvents_WhereClauseOperators` and `TestEvents_OfType`.
+- server: `TestNewFolderNode_TypeDefinition`; `TestAddRefRecordsBothEnds`, `TestAddRefInverseTypeDefinition`, `TestModelChangeGoAPI` and `TestNode_TypeDefinitionCacheFollowsReferences` follow.
 
 ---
 

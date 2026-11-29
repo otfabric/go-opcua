@@ -3,7 +3,6 @@
 package server
 
 import (
-
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
 )

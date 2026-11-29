@@ -5,6 +5,7 @@ package server
 import (
 	"context"
 	"math"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -210,6 +211,9 @@ func TestValidateWhere(t *testing.T) {
 			res, _ := e.s.validateWhere(&ua.ContentFilter{Elements: []*ua.ContentFilterElement{tc.el}})
 			require.Equal(t, tc.status, res.ElementResults[0].StatusCode)
 			if tc.operandStatus != nil {
+				if !slices.ContainsFunc(tc.operandStatus, func(st ua.StatusCode) bool { return st != ua.StatusOK }) {
+					tc.operandStatus = []ua.StatusCode{} // "empty if no operand errors occurred"
+				}
 				require.Equal(t, tc.operandStatus, res.ElementResults[0].OperandStatusCodes)
 			}
 		})

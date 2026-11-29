@@ -184,7 +184,7 @@ func TestModelChangeGoAPI(t *testing.T) {
 	evs = rec.take(t)
 	require.Len(t, evs, 1)
 	require.Equal(t, map[string]ua.ModelChangeStructureVerbMask{c.ID().String(): ua.ModelChangeStructureVerbMaskNodeAdded}, verbsOf(evs[0].changes))
-	require.Nil(t, evs[0].changes[0].AffectedType, "a folder without type definition")
+	require.Equal(t, ua.NewNumericNodeID(0, id.FolderType), evs[0].changes[0].AffectedType)
 	require.Equal(t, "0", nodeVersion(t, s, c))
 }
 
