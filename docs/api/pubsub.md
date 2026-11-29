@@ -711,8 +711,9 @@ type Counters struct {
 	NonceSequenceDiscards uint64
 	// DiscoveryRequestsSent and DiscoveryRequestsReceived count UADP
 	// discovery probes (Part 14 §7.2.4.6.12); DiscoveryRequestsIgnored
-	// counts received probes that were not answered: not for this
-	// publisher, duplicates, or beyond the rate limit.
+	// counts received probes that were not answered at once: not for this
+	// publisher, duplicates, or beyond the rate limit, which delays the
+	// announcement.
 	// DiscoveryResponsesSent counts the announcements sent in answer to
 	// probes, cyclically or of a change, DiscoveryResponsesReceived the announcements
 	// received.

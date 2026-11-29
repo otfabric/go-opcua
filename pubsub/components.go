@@ -75,6 +75,10 @@ type connection struct {
 	// messages the connection received (see nonceTracker).
 	nonces  *nonceTracker
 	limiter *discoveryLimiter
+	// delayed are the announcements that wait for the limiter, answers is
+	// the timer of the next one.
+	delayed map[discoveryKey]*probeAnswer
+	answers *timerRef
 	// gzip compresses the JSON messages the connection sends
 	// (JsonCompression); gzipWarned is set once it was logged that the
 	// transport cannot carry the compressed content type.
@@ -264,8 +268,13 @@ type dataSetReader struct {
 	// DataSetMetaData and the DataSetWriter configuration.
 	heard    bool
 	needMeta bool
-	meta     probing
-	conf     probing
+	// wanted is the version of the last DataSetMessage that did not match
+	// the DataSetMetaData, denied that for which the Publisher has no
+	// DataSetMetaData, nil for none.
+	wanted ua.ConfigurationVersionDataType
+	denied *ua.ConfigurationVersionDataType
+	meta   probing
+	conf   probing
 	// layout is the configuration of the layout from the network.
 	layout readerLayout
 	// names is the index of the field names of md, built for namesOf

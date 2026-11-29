@@ -129,6 +129,7 @@ func (p *PubSub) stopConnection(c *connection) {
 	c.topics = nil
 	c.gen++
 	c.reasm.Reset()
+	c.dropAnswers()
 	p.stopActions(c)
 	close(c.subsCh)
 	c.subsCh, c.subscribed = nil, nil
@@ -609,7 +610,7 @@ func (p *PubSub) startReader(r *dataSetReader) {
 	r.running = true
 	r.streams = map[streamKey]*stream{}
 	r.lastRecv = time.Now()
-	r.needMeta = false
+	r.needMeta, r.denied, r.wanted = false, nil, ua.ConfigurationVersionDataType{}
 	r.layout.needed = false
 	r.meta.wait, r.conf.wait = 0, 0
 	r.heard = false

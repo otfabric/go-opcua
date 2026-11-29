@@ -1279,8 +1279,11 @@ stack (`message.DiscoveryLayoutDotNet`).
   announcement (kind and writer or group) is sent at most once every
   `MinInterval` (default 500 ms, §7.2.4.6.12.2), and all announcements in
   answer to probes together at most `Rate` per second in bursts of `Burst`
-  (default 20 and 20) per connection. Probes over the limit are counted as
-  `DiscoveryRequestsIgnored`.
+  (default 20 and 20) per connection. What is over the limit is announced later,
+  once; duplicate probes meanwhile are discarded, and probes for other
+  DataSetWriters of the group join the DataSetWriter configuration that waits
+  ("one aggregated discovery announcement"). Probes not answered at once are
+  counted as `DiscoveryRequestsIgnored`.
 - **Subscriber.** A UADP reader with a PublisherId and DataSetWriterId but no
   DataSetMetaData, or whose DataSetMetaData has another MajorVersion than the
   messages it receives, probes for it after a random delay of 100 to 500 ms,
@@ -1291,7 +1294,9 @@ stack (`message.DiscoveryLayoutDotNet`).
   its messages have another one, see "Distribution and fixed layout". It does not probe
   while another subscriber's probe for the same writer is recent, and repeats
   the probe at an interval doubling from 500 ms to `MaxProbeInterval`
-  (default 8 s) until the announcement arrives. A DataSetWriter configuration that
+  (default 8 s) until the announcement arrives. A DataSetMetaData announcement with
+  a Bad status denies it: the reader asks again when its messages have the next
+  version. A DataSetWriter configuration that
   is denied, or without a usable layout, is not asked for again until the messages
   have the next GroupVersion. Announcements are taken with the security the reader
   requires of its messages; they have no replay protection, which Part 14

@@ -521,6 +521,9 @@ func (p *PubSub) receive(c *connection, gen uint64, m *transport.Message) {
 			}
 			p.applyMetaData(c, gen, enc, nm.PublisherID, d.DataSetWriterID, d.MetaData, securityOf(nm), keyGroup)
 		}
+		if d := nm.Discovery; d != nil && d.Type == message.DiscoveryDataSetMetaData && !isGood(d.StatusCode) {
+			p.denyMetaData(c, gen, nm.PublisherID, d.DataSetWriterID, got, keyGroup)
+		}
 		if d := nm.Discovery; d != nil && d.Type == message.DiscoveryDataSetWriterConfig && d.WriterGroup != nil {
 			p.applyWriterConfig(c, gen, nm.PublisherID, d, got, keyGroup)
 		}
@@ -618,7 +621,7 @@ func (p *PubSub) refuseVersion(hdr []*readerSnap, nm *message.NetworkMessage, en
 		case s.version(nm, enc):
 			s.r.layout.needed = false
 		default:
-			p.versionMismatch(s.r)
+			p.versionMismatch(s.r, ua.ConfigurationVersionDataType{})
 			p.layoutMismatch(s.r, groupVersionOf(nm))
 		}
 	}
@@ -626,10 +629,10 @@ func (p *PubSub) refuseVersion(hdr []*readerSnap, nm *message.NetworkMessage, en
 
 // versionMismatch counts a message of another version than the reader knows
 // and asks for the DataSetMetaData of that version. p.mu is held.
-func (p *PubSub) versionMismatch(r *dataSetReader) {
+func (p *PubSub) versionMismatch(r *dataSetReader, v ua.ConfigurationVersionDataType) {
 	r.ctr.VersionMismatches++
 	p.count(&r.base, CounterFailedDataSetMessages, 1)
-	p.metaDataMismatch(r)
+	p.metaDataMismatch(r, v)
 }
 
 // reassemble adds a received chunk to the reassembly of its connection
@@ -839,7 +842,7 @@ func (p *PubSub) applyMetaData(c *connection, gen uint64, enc encoding, pub mess
 				continue
 			}
 			r.ctr.MetaDataReceived++
-			r.needMeta = false
+			r.needMeta, r.denied = false, nil
 			if r.md != nil && len(r.md.Fields) > 0 && sameVersion(r.md.ConfigurationVersion, md.ConfigurationVersion) {
 				continue
 			}
@@ -864,6 +867,31 @@ func (p *PubSub) applyMetaData(c *connection, gen uint64, enc encoding, pub mess
 				st.fields, st.key = nil, false
 			}
 			p.log.Info("pubsub: reader metadata updated", "reader", r.name, "fields", len(cp.Fields))
+		}
+	}
+}
+
+// denyMetaData ends the probes for a DataSetMetaData the Publisher does not
+// have: "until all needed announcements are received or denied" (Part 14
+// §7.2.4.6.12.2). The readers ask again when they receive messages of the next
+// version.
+func (p *PubSub) denyMetaData(c *connection, gen uint64, pub message.PublisherID, dswid uint16, mode ua.MessageSecurityMode, keyGroup string) {
+	p.lock()
+	defer p.unlock()
+	if c.gen != gen {
+		return
+	}
+	for _, g := range c.rgs {
+		for _, r := range g.readers {
+			if !r.running || !r.hasPub || !samePublisher(r.pub, pub, encUADP) || r.cfg.DataSetWriterID != dswid {
+				continue
+			}
+			if r.mode > ua.MessageSecurityModeNone && (mode < r.mode || r.groupID != keyGroup) {
+				continue
+			}
+			r.needMeta = false
+			v := r.wanted
+			r.denied = &v
 		}
 	}
 }
@@ -1027,7 +1055,7 @@ func (p *PubSub) processDSM(r *dataSetReader, nm *message.NetworkMessage, dsm *m
 	}
 	if !keepAlive && r.md != nil && r.md.ConfigurationVersion != nil && r.md.ConfigurationVersion.MajorVersion != 0 &&
 		hasMajorVersion(dsm, enc) && dsm.MetaDataVersion.MajorVersion != r.md.ConfigurationVersion.MajorVersion {
-		p.versionMismatch(r)
+		p.versionMismatch(r, dsm.MetaDataVersion)
 		return
 	}
 	if !keepAlive && enc == encUADP && minorMismatch(r.md, dsm) {
@@ -1035,11 +1063,11 @@ func (p *PubSub) processDSM(r *dataSetReader, nm *message.NetworkMessage, dsm *m
 			// The MinorVersion changes with the MajorVersion too (Part 14
 			// §6.2.3.2.6): alone it does not say that the DataSetMetaData
 			// of the reader still describes the fields.
-			p.versionMismatch(r)
+			p.versionMismatch(r, dsm.MetaDataVersion)
 			return
 		}
 		// Fields were appended: the others are those the reader knows.
-		p.metaDataMismatch(r)
+		p.metaDataMismatch(r, dsm.MetaDataVersion)
 	}
 
 	r.lastRecv = recv
