@@ -236,9 +236,17 @@ func TestRoleSet_Authorization(t *testing.T) {
 	require.ErrorIs(t, err, ua.StatusBadUserAccessDenied)
 	observer := rolemgmt.New(bob).Role(ua.RoleObserver.NodeID())
 	require.ErrorIs(t, observer.AddApplication(ctx, "urn:x"), ua.StatusBadUserAccessDenied)
-	require.ErrorIs(t, observer.SetApplicationsExclude(ctx, false), ua.StatusBadUserAccessDenied)
+	// The Properties "shall only be browseable, readable, writeable and
+	// callable by authorized administrators" (§4.4.1): Browse leaves them out
+	// (OPC 10000-3 §8.55), and a Write is denied.
+	require.ErrorIs(t, observer.SetApplicationsExclude(ctx, false), ua.StatusBadNotFound)
+	exclude := ua.NewNumericNodeID(0, id.WellKnownRoleObserverApplicationsExclude)
+	st, err := bob.WriteNodeValue(ctx, exclude, false)
+	require.NoError(t, err)
+	require.Equal(t, ua.StatusBadUserAccessDenied, st)
+	require.Equal(t, ua.StatusBadUserAccessDenied, readStatus(ctx, t, bob, exclude))
 	_, err = observer.Config(ctx)
-	require.ErrorIs(t, err, ua.StatusBadUserAccessDenied, "the Properties are for administrators")
+	require.ErrorIs(t, err, ua.StatusBadNotFound, "the Properties are for administrators")
 
 	signed := r.client(t, ua.MessageSecurityModeSign, "alice")
 	_, err = rolemgmt.New(signed).AddRole(ctx, "Unencrypted", "")

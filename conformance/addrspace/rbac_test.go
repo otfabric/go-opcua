@@ -130,6 +130,9 @@ func TestAccessControl_RolePermissionsPerUser(t *testing.T) {
 
 	type expect struct {
 		readRecipe, writeRecipe, readSecret, browseVault, call ua.StatusCode
+		// seen are the References of Vault to the nodes the user may browse
+		// (Part 3 §8.55).
+		seen []*ua.NodeID
 	}
 	for _, tc := range []struct {
 		user string
@@ -137,8 +140,8 @@ func TestAccessControl_RolePermissionsPerUser(t *testing.T) {
 	}{
 		{"", expect{readRecipe: ua.StatusOK, writeRecipe: denied, readSecret: denied, browseVault: denied, call: denied}},
 		{"guest", expect{readRecipe: denied, writeRecipe: denied, readSecret: denied, browseVault: denied, call: denied}},
-		{"olivia", expect{readRecipe: ua.StatusOK, writeRecipe: ua.StatusOK, readSecret: denied, browseVault: ua.StatusOK, call: ua.StatusOK}},
-		{"sam", expect{readRecipe: ua.StatusOK, writeRecipe: ua.StatusOK, readSecret: ua.StatusOK, browseVault: ua.StatusOK, call: denied}},
+		{"olivia", expect{readRecipe: ua.StatusOK, writeRecipe: ua.StatusOK, readSecret: denied, browseVault: ua.StatusOK, call: ua.StatusOK, seen: []*ua.NodeID{recipe, dispense}}},
+		{"sam", expect{readRecipe: ua.StatusOK, writeRecipe: ua.StatusOK, readSecret: ua.StatusOK, browseVault: ua.StatusOK, call: denied, seen: []*ua.NodeID{recipe, secret}}},
 	} {
 		name := tc.user
 		if name == "" {
@@ -172,7 +175,7 @@ func TestAccessControl_RolePermissionsPerUser(t *testing.T) {
 			}, 0)
 			require.Equal(t, tc.want.browseVault, res.StatusCode, "browse Vault")
 			if tc.want.browseVault == ua.StatusOK {
-				require.Equal(t, ids(recipe, secret, dispense), targets(res.References))
+				require.Equal(t, ids(tc.want.seen...), targets(res.References))
 			} else {
 				require.Empty(t, res.References)
 			}
