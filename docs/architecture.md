@@ -320,7 +320,7 @@ All subsequent messages use symmetric encryption, which is much faster than asym
 |--------|-----------|------------|--------|
 | None | — | — | Active |
 | Basic128Rsa15 | AES-128 / HMAC-SHA1 | RSA-15 | Deprecated, client opt-in |
-| Basic256 | AES-256 / HMAC-SHA1 | RSA-OAEP | Deprecated |
+| Basic256 | AES-256 / HMAC-SHA1 | RSA-OAEP | Deprecated, client opt-in |
 | Basic256Sha256 | AES-256 / HMAC-SHA256 | RSA-OAEP | Active |
 | Aes128_Sha256_RsaOaep | AES-128 / HMAC-SHA256 | RSA-OAEP | Modern |
 | Aes256_Sha256_RsaPss | AES-256 / HMAC-SHA256 | RSA-OAEP-SHA256, RSA-PSS-SHA256 | Modern |

@@ -585,7 +585,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for development and PR workflow.
 | Message security | None / Sign / SignAndEncrypt | Yes |
 | Security policy | None | Yes |
 | | Basic128Rsa15 (a client needs `AllowObsoleteSecurityPolicies`) | Yes |
-| | Basic256 | Yes |
+| | Basic256 (a client needs `AllowObsoleteSecurityPolicies`) | Yes |
 | | Basic256Sha256 | Yes |
 | | Aes128Sha256RsaOaep | Yes |
 | | Aes256Sha256RsaPss | Yes |
