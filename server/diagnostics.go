@@ -260,7 +260,7 @@ type sessionDiag struct {
 	locales     []string
 	maxResponse uint32
 	userID      string
-	userHistory []string
+	userHistory []string // at most maxUserHistory
 	authMech    string
 	secMode     ua.MessageSecurityMode
 	secPolicy   string
@@ -796,9 +796,7 @@ func (d *serverDiagnostics) activated(sc *uasc.SecureChannel, sess *session, req
 	defer sd.mu.Unlock()
 	if user != sd.userID || len(sd.userHistory) == 0 {
 		sd.userHistory = append(sd.userHistory, user)
-		if len(sd.userHistory) > 16 {
-			sd.userHistory = sd.userHistory[len(sd.userHistory)-16:]
-		}
+		sd.userHistory = sd.userHistory[max(0, len(sd.userHistory)-maxUserHistory):]
 	}
 	sd.userID = user
 	sd.authMech = mech

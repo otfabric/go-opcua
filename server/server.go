@@ -214,8 +214,10 @@ type serverConfig struct {
 	x509UserValidator          X509UserValidator
 	issuedTokenValidator       IssuedTokenValidator
 	issuedTokenOwner           IssuedTokenOwner
-	issuedTokenType            string // WithIssuedTokenPolicy
-	issuerEndpointURL          string // WithIssuedTokenPolicy
+	issuedTokenExpiry          IssuedTokenExpiry
+	identityExpiryDelay        time.Duration // WithIdentityExpiryDelay
+	issuedTokenType            string        // WithIssuedTokenPolicy
+	issuerEndpointURL          string        // WithIssuedTokenPolicy
 	clientCertificateValidator ClientCertificateValidator
 	allowUsernameOnNone        bool
 	eccSignLegacyKeyLength     bool
@@ -978,7 +980,9 @@ func (s *Server) releaseOfEnded(sess *session) {
 // sessionReapInterval is how often the server looks for timed-out sessions.
 const sessionReapInterval = 250 * time.Millisecond
 
-// reapSessions closes sessions whose timeout has elapsed until ctx is done.
+// reapSessions closes sessions whose timeout has elapsed, and takes the
+// identity from those whose user identity token expired
+// (identity_expiry.go), until ctx is done.
 //
 // The subscriptions of a timed-out session are not deleted with it: Part 4
 // §5.14.1.1 keeps them alive until their own lifetime expires so that the
@@ -994,6 +998,7 @@ func (s *Server) reapSessions(ctx context.Context) {
 			for _, sess := range s.sb.reapExpired(now) {
 				s.cfg.logger.Info("session timed out", "session_id", sess.ID)
 			}
+			s.expireIdentities(time.Now())
 		}
 	}
 }
@@ -1159,7 +1164,8 @@ func (s *Server) endpointDescription(url, profile string, sec security) *ua.Endp
 		// The token policy names its SecurityPolicy only where the
 		// channel does not decide it (see tokenPolicyOverTLS).
 		tokenPolicyURI := ""
-		if auth.tokenType == ua.UserTokenTypeUserName {
+		if auth.tokenType == ua.UserTokenTypeUserName ||
+			(auth.tokenType == ua.UserTokenTypeIssuedToken && sec.secPolicy != ua.SecurityPolicyURINone) {
 			if p := s.tokenPolicyOverTLS(profile, sec.secPolicy, ep.ServerCertificate); p != "" {
 				authSecPolicy, tokenPolicyURI = p, p
 			}
@@ -1221,7 +1227,9 @@ func (s *Server) endpointDescription(url, profile string, sec security) *ua.Endp
 
 // tokenPolicyOverTLS returns the SecurityPolicy a UserName token policy of
 // an endpoint with transport profile profile and security policy policy
-// names, "" to leave it to the SecureChannel.
+// names, "" to leave it to the SecureChannel. An IssuedToken policy of a
+// secured endpoint names the same; on a None endpoint the token stays in
+// clear text inside TLS.
 //
 //   - opc.https: "If a UserIdentityToken is to be encrypted, it shall be
 //     explicitly specified in the UserTokenPolicy" (Part 6 §7.4.1). A

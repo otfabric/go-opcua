@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -27,7 +28,7 @@ func auditServices(t *testing.T) (srv *Server, sess *session, serve func(req ua.
 	sess = srv.sb.NewSession()
 	sess.channel.Store(sc)
 	sess.activated.Store(true)
-	sess.setIdentity(&ua.UserNameIdentityToken{UserName: "alice"}, issuedUser{})
+	sess.setIdentity(&ua.UserNameIdentityToken{UserName: "alice"}, issuedUser{}, time.Time{}, func() {})
 	return srv, sess, func(req ua.Request, typ uint32, source string) []*HistoricalEvent {
 		t.Helper()
 		srv.serve(context.Background(), sc, 1, req)
@@ -83,7 +84,7 @@ func TestAudit_TransferSubscriptions(t *testing.T) {
 	}
 
 	from := srv.sb.NewSession()
-	from.setIdentity(&ua.UserNameIdentityToken{UserName: "alice"}, issuedUser{})
+	from.setIdentity(&ua.UserNameIdentityToken{UserName: "alice"}, issuedUser{}, time.Time{}, func() {})
 	sub := NewSubscription()
 	sub.ID, sub.srv = 7, srv.SubscriptionService
 	sub.Session, sub.Channel = from, scNone()

@@ -789,13 +789,21 @@ Disconnected returns a channel that is closed when the secure channel has stoppe
 
 For a channel that was never opened the returned channel is never closed.
 
+#### func (SecureChannel) EncryptIssuedToken
+
+```go
+func (s *SecureChannel) EncryptIssuedToken(policyURI string, tokenData, cert, nonce []byte) ([]byte, error)
+```
+
+EncryptIssuedToken protects the data of an issued token for the ActivateSessionRequest with the RSA security policy policyURI ("" selects the policy of the channel): an RsaEncryptedSecret (Part 4 §7.40.6, §7.40.2.4) for the server certificate cert, bound to nonce, the last session nonce received from the server. With the policy None the data is returned as it is. An ECC policy needs an ephemeral key of the server, see EncryptUserSecret.
+
 #### func (SecureChannel) EncryptUserPassword
 
 ```go
 func (s *SecureChannel) EncryptUserPassword(policyURI, password string, cert, nonce []byte) ([]byte, string, error)
 ```
 
-EncryptUserPassword issues a new signature for the client to send in ActivateSessionRequest.
+EncryptUserPassword encrypts the password of a user name token for the ActivateSessionRequest. It refuses a token policy None on a channel with mode Sign.
 
 #### func (SecureChannel) EncryptUserSecret
 

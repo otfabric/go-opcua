@@ -389,24 +389,12 @@ type jwtClaims struct {
 	Roles, Groups []string
 }
 
-// parseJWTClaims returns the claims of a JWT in its compact serialization
-// (RFC 7519 §3, RFC 7515 §7.1): the payload is the second of the three
-// base64url parts. The token's signature was checked by the
+// parseJWTClaims returns the claims of a JWT (jwtPayload). The token's signature was checked by the
 // IssuedTokenValidator; false for data that is no JWT or whose claims do
 // not have the types of Table 56.
 func parseJWTClaims(data []byte) (*jwtClaims, bool) {
-	parts := bytes.Split(data, []byte("."))
-	if len(parts) != 3 {
-		return nil, false
-	}
-	payload, err := base64.RawURLEncoding.DecodeString(string(bytes.TrimRight(parts[1], "=")))
-	if err != nil {
-		return nil, false
-	}
-	// Claim names are case-sensitive (RFC 7519 §10.1.1): "SUB" is not the
-	// subject, which decoding into a struct would take it for.
-	var claims map[string]json.RawMessage
-	if err := json.Unmarshal(payload, &claims); err != nil {
+	claims, ok := jwtPayload(data)
+	if !ok {
 		return nil, false
 	}
 	var c jwtClaims
@@ -416,6 +404,29 @@ func parseJWTClaims(data []byte) (*jwtClaims, bool) {
 		}
 	}
 	return &c, true
+}
+
+// jwtPayloadClaims are the claims of a JWT by their names.
+type jwtPayloadClaims map[string]json.RawMessage
+
+// jwtPayload returns the claims of a JWT in its compact serialization (RFC
+// 7519 §3, RFC 7515 §7.1): the payload is the second of the three base64url
+// parts. Claim names are case-sensitive (RFC 7519 §10.1.1): "SUB" is not the
+// subject, which decoding into a struct would take it for.
+func jwtPayload(data []byte) (jwtPayloadClaims, bool) {
+	parts := bytes.Split(data, []byte("."))
+	if len(parts) != 3 {
+		return nil, false
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(string(bytes.TrimRight(parts[1], "=")))
+	if err != nil {
+		return nil, false
+	}
+	var claims jwtPayloadClaims
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		return nil, false
+	}
+	return claims, true
 }
 
 // qualified returns the roles and groups as the criteria name them: "If
@@ -437,7 +448,8 @@ func (c *jwtClaims) qualified() (roles, groups []string) {
 
 // rolesFor returns the function that grants the session sess its roles when
 // it is activated with identity over sc: those of the RoleMapper and, with
-// the managed RoleSet, those whose rules the session complies with.
+// the managed RoleSet, those whose rules the session complies with. The
+// function is called with sess.rolesMu held.
 func (s *Server) rolesFor(sc *uasc.SecureChannel, sess *session, identity ua.IdentityToken) func() {
 	rm := s.cfg.roleMapper
 	if rm == nil {
@@ -446,12 +458,10 @@ func (s *Server) rolesFor(sc *uasc.SecureChannel, sess *session, identity ua.Ide
 	mapped := rm(identity)
 	rs := s.roleSet
 	if rs == nil {
-		return func() { sess.setRoles(mapped) }
+		return func() { sess.roles = mapped }
 	}
 	facts := s.newRoleFacts(sc, sess, identity)
 	return func() {
-		sess.rolesMu.Lock()
-		defer sess.rolesMu.Unlock()
 		sess.mappedRoles, sess.roleFacts = mapped, facts
 		sess.roles = rs.rolesOf(mapped, facts)
 	}

@@ -1947,6 +1947,8 @@ server publishes it with `SetServerState`. Without one every request is
 | `WithUsernameValidator(v UsernameValidator)` | Callback `func(username, password string) error` called during `ActivateSession` for `UserNameIdentityToken`; without one, username tokens are rejected with `BadUserAccessDenied` |
 | `WithX509UserValidator(v X509UserValidator)` | Callback `func(certDER []byte) error` called during `ActivateSession` for `X509IdentityToken`; must also call `EnableAuthMode(ua.UserTokenTypeCertificate)`; without one, X.509 user tokens are rejected |
 | `WithIssuedTokenOwner(f IssuedTokenOwner)` | How the server learns the owner (ClientUserId) of an accepted issued token that is no JWT announced as such; without one only the very same token moves a session to another SecureChannel or its subscriptions to another session (Part 4 §5.7.3.1, §5.14.7.1) |
+| `WithIssuedTokenExpiry(f IssuedTokenExpiry)` | When an accepted issued token expires; not needed for a JWT announced as such (its `exp` claim), without it any other issued token does not expire. A session whose token expires is anonymous from then on, or closed (Part 4 §7.40.6) |
+| `WithIdentityExpiryDelay(d time.Duration)` | How long after the expiration of its issued token or X.509 user certificate a session keeps the identity (Part 4 §7.40.5, §7.40.6); default 0 |
 | `WithIssuedTokenPolicy(issuedTokenType, issuerEndpointURL string)` | IssuedTokenType (a URI such as `IssuedTokenTypeJWT`, Part 6 §6.5.2.2) and IssuerEndpointUrl advertised by the IssuedToken UserTokenPolicy (Part 4 §7.41); empty by default |
 | `WithIssuedTokenValidator(v IssuedTokenValidator)` | Callback `func(tok *ua.IssuedIdentityToken) error` called during `ActivateSession` for `IssuedIdentityToken` (token data decrypted where the policy encrypts it); must also call `EnableAuthMode(ua.UserTokenTypeIssuedToken)`; without one, issued tokens are rejected with `BadIdentityTokenRejected` |
 | `WithClientCertificateTrustList(caCertDER ...[]byte)` | Verify the client application certificate (DER) at `OpenSecureChannel` (and again at `CreateSession`) against the provided CA pool; rejects untrusted certs with `BadCertificateUntrusted` |
@@ -2280,6 +2282,10 @@ type IssuedTokenValidator func(tok *ua.IssuedIdentityToken) error
 // ClientUserId of its session (Part 5 §6.4.3); "" when it does not know it.
 // A JWT announced as IssuedTokenTypeJWT needs none: its owner is iss + sub.
 type IssuedTokenOwner func(tok *ua.IssuedIdentityToken) string
+
+// IssuedTokenExpiry returns when an accepted issued token expires; the zero
+// time for one that does not. A JWT announced as IssuedTokenTypeJWT needs none.
+type IssuedTokenExpiry func(tok *ua.IssuedIdentityToken) time.Time
 
 // Without a configured validator the server rejects every UserName, X.509 and
 // issued identity token: credentials nobody checks are never accepted.
@@ -4278,6 +4284,11 @@ func (k *EphemeralKey) PolicyURI() string
 func (k *EphemeralKey) PublicKey() []byte
 func (k *EphemeralKey) DecryptSecret(data []byte, signerKey func(certificate []byte) (crypto.PublicKey, error)) (*Secret, error)
 func EncryptSecret(uri string, signingKey crypto.PrivateKey, signingCertificate, receiverPublicKey, nonce, secret []byte, signingTime time.Time) ([]byte, error)
+
+// RSA: the RsaEncryptedSecret of user identity tokens (Part 4 §7.40.2.4)
+func EncryptRSASecret(uri string, receiverCertificate, nonce, secret []byte, signingTime time.Time) ([]byte, error)
+func DecryptRSASecret(uri string, key crypto.PrivateKey, receiverCertificate, data []byte) (*Secret, error)
+func IsRSASecret(data []byte) bool
 ```
 
 `AsymmetricKeys` is the key-type independent form of `Asymmetric`: RSA policies take `*rsa.PrivateKey` / `*rsa.PublicKey`, the ECC policies a `crypto.Signer` with an ECDSA public key and an `*ecdsa.PublicKey`, `ECC_curve25519` a `crypto.Signer` with an `ed25519.PublicKey` and an `ed25519.PublicKey`, and `ECC_curve448` the same with `ed448.PublicKey` (`github.com/cloudflare/circl/sign/ed448`). The asymmetric algorithm of an ECC policy is `SignOnly`: OpenSecureChannel messages are signed, not encrypted. `ECDSA`, `EdDSA` and `Ed448` are the signature algorithms themselves.
@@ -4365,6 +4376,7 @@ func (s *SecureChannel) VerifySessionSignature(serverCert []byte, nonce []byte, 
 func (s *SecureChannel) NewSessionSignature(serverCert []byte, nonce []byte) (sig []byte, alg string, err error)
 func (s *SecureChannel) NewUserTokenSignature(authPolicyURI string, serverCert []byte, serverNonce []byte) ([]byte, string, error)
 func (s *SecureChannel) EncryptUserPassword(authPolicyURI string, password string, serverCert []byte, serverNonce []byte) ([]byte, string, error)
+func (s *SecureChannel) EncryptIssuedToken(policyURI string, tokenData, cert, nonce []byte) ([]byte, error)
 
 // ECC policies
 func (s *SecureChannel) UserTokenPolicyIsECC(policyURI string) bool

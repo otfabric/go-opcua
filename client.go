@@ -1833,7 +1833,14 @@ func (c *Client) doActivateSession(ctx context.Context, s *Session, replaced *bo
 				return err
 			}
 			protected.TokenData = data
+			break
 		}
+		data, err := sc.EncryptIssuedToken(s.cfg.AuthPolicyURI, tok.TokenData, s.serverCertificate, s.serverNonce)
+		if err != nil {
+			c.cfg.logger.Warn("error encrypting issued token", "error", err)
+			return err
+		}
+		protected.TokenData = data
 	}
 
 	req := &ua.ActivateSessionRequest{

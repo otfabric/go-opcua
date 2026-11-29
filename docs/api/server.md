@@ -2236,6 +2236,14 @@ type HistoryProvider interface {
 
 HistoryProvider is the baseline server-facing HistoryRead surface (raw). Optional capabilities are discovered via type assertion on the same value.
 
+### type IssuedTokenExpiry
+
+```go
+type IssuedTokenExpiry func(tok *ua.IssuedIdentityToken) time.Time
+```
+
+IssuedTokenExpiry returns when an issued token that the [IssuedTokenValidator](#type-issuedtokenvalidator) accepted expires; the zero time for one that does not.
+
 ### type IssuedTokenOwner
 
 ```go
@@ -3939,6 +3947,24 @@ func WithDurableSubscriptions(d DurableSubscriptions) Option
 ```
 
 WithDurableSubscriptions sets the limits of durable subscriptions, or with Disabled turns SetSubscriptionDurable off. Without it, the server has durable subscriptions with the default limits.
+
+#### func WithIdentityExpiryDelay
+
+```go
+func WithIdentityExpiryDelay(d time.Duration) Option
+```
+
+WithIdentityExpiryDelay sets how long after the expiration of its user identity token, an issued token or an X.509 certificate, a session keeps the identity: the "configurable time" of Part 4 §7.40.5 and §7.40.6. The default is 0: the server takes the identity within a second.
+
+#### func WithIssuedTokenExpiry
+
+```go
+func WithIssuedTokenExpiry(f IssuedTokenExpiry) Option
+```
+
+WithIssuedTokenExpiry sets how the server learns when an issued token expires. It is not needed for JWTs announced as such (WithIssuedTokenPolicy(IssuedTokenTypeJWT, ...)), which have an exp claim. Without it any other issued token does not expire.
+
+The server refuses a token that has expired, and takes the identity from a session whose token expires (Part 4 §7.40.6): the session goes on as an anonymous one, or is closed if its endpoint does not offer the Anonymous user token.
 
 #### func WithIssuedTokenOwner
 
@@ -6260,7 +6286,9 @@ const (
 	SessionTimedOut
 	// SessionClosedByServer: the server shut down, or it was full and closed
 	// the session to make room for a new one: the session's secure channel
-	// had closed and its client had not come back (WithMaxSessions).
+	// had closed and its client had not come back (WithMaxSessions), or the
+	// user identity token of the session expired and its endpoint does not
+	// offer the Anonymous one (Part 4 §7.40.6).
 	SessionClosedByServer
 )
 ```
