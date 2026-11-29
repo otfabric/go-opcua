@@ -186,8 +186,9 @@ behaviour you may notice, and the deviations of peers are in
   server does not wait for late samples before it calculates an interval
   (Part 13 §4.3.2 allows that). An item keeps at most 65536 raw values
   between two calculations. Beyond that the oldest are dropped.
-  A processed read returns all its intervals at once (at most
-  `aggregate.MaxIntervals`), without continuation points, and the server
+  A processed read covers at most `aggregate.MaxIntervals` intervals, in
+  responses of at most 10000 per node. The server calculates them again for
+  each response from a provider without `ProcessedIntervalReader`, and
   searches bounding values one ProcessingInterval beyond the request of a
   raw-only provider.
 - Part 20 files: the server adds no FileSystem Object of its own (the
@@ -205,7 +206,8 @@ behaviour you may notice, and the deviations of peers are in
   that `Connect` connected, not for a session set up with `Dial`,
   `CreateSession` and `ActivateSession`, and it does not act on the value of
   the ServerStatus State it reads (a server in Shutdown or Failed is not
-  treated differently); see
+  treated differently; OPC 10000-4 §6.7 has the State read to monitor the
+  connection and names no reaction to its value); see
   [docs/client-guide.md](docs/client-guide.md#session-keep-alive).
 - Model change events (`server`): only nodes with a NodeVersion Property are
   reported (Part 3 §9.32.2), and the events go to the Server Object only, not
@@ -282,7 +284,6 @@ behaviour you may notice, and the deviations of peers are in
   10000-4 §6.6.2).
 - The profileUris of GetEndpoints (`server`) filter only by the
   TransportProfileUri of an Endpoint.
-  A later Publish request acknowledges them again.
 - Servers without Subscriptions: `Client.WatchValues` falls back to Read when
   it starts, for the Value attribute. `Subscribe`, `SubscriptionBuilder` and
   the `monitor` package return the error of the server. `WatchValues` does
@@ -456,7 +457,9 @@ behaviour you may notice, and the deviations of peers are in
 - PubSub chunked NetworkMessages and UADP discovery use the layout of the OPC
   Foundation .NET stack 2.x where the specification is ambiguous; open62541
   1.5.10 sends and accepts neither.
-- PubSub over AMQP sends ExactlyOnce as AtLeastOnce.
+- PubSub over AMQP has no ExactlyOnce: a WriterGroup, DataSetWriter or
+  DataSetReader that asks for it is refused (docs/pubsub.md, OPC 10000-14
+  Annex B.3.5).
 - PubSub datagram QoS (UDP, Ethernet) is not delivered: best effort only. A
   WriterGroup, DataSetReader or PubSubConnection with a QosCategory is
   refused, as the runtime has no PriorityMappingTable (OPC 10000-22) to
