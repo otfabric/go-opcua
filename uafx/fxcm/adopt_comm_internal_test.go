@@ -200,18 +200,15 @@ func TestSameComm(t *testing.T) {
 			{"reader group transport, unknown", func(cfg *ua.PubSubConfiguration2DataType) {
 				cfg.Connections[1].ReaderGroups[0].TransportSettings = unknown
 			}, "its ReaderGroup has TransportSettings or MessageSettings"},
-			{"group properties", func(cfg *ua.PubSubConfiguration2DataType) { cfg.Connections[0].WriterGroups[0].GroupProperties = kv }, "its WriterGroup has GroupProperties, LocaleIds or SecurityKeyServices"},
+			{"group properties", func(cfg *ua.PubSubConfiguration2DataType) { cfg.Connections[0].WriterGroups[0].GroupProperties = kv }, "its WriterGroup has GroupProperties or LocaleIds"},
 			{"writer transport", func(cfg *ua.PubSubConfiguration2DataType) {
 				cfg.Connections[0].WriterGroups[0].DataSetWriters[0].TransportSettings = eo
 			}, "its DataSetWriter has TransportSettings or MessageSettings"},
 			{"reader group transport", func(cfg *ua.PubSubConfiguration2DataType) { cfg.Connections[1].ReaderGroups[0].MessageSettings = eo }, "its ReaderGroup has TransportSettings or MessageSettings"},
-			{"reader group properties", func(cfg *ua.PubSubConfiguration2DataType) { cfg.Connections[1].ReaderGroups[0].GroupProperties = kv }, "its ReaderGroup has GroupProperties or SecurityKeyServices"},
+			{"reader group properties", func(cfg *ua.PubSubConfiguration2DataType) { cfg.Connections[1].ReaderGroups[0].GroupProperties = kv }, "its ReaderGroup has GroupProperties"},
 			{"reader transport", func(cfg *ua.PubSubConfiguration2DataType) {
 				cfg.Connections[1].ReaderGroups[0].DataSetReaders[0].TransportSettings = eo
 			}, "its DataSetReader has TransportSettings or MessageSettings"},
-			{"reader key services", func(cfg *ua.PubSubConfiguration2DataType) {
-				cfg.Connections[1].ReaderGroups[0].DataSetReaders[0].SecurityKeyServices = []*ua.EndpointDescription{{}}
-			}, "its DataSetReader has SecurityKeyServices"},
 		} {
 			cfg, l, c := commFixture()
 			tc.change(cfg)
@@ -219,6 +216,68 @@ func TestSameComm(t *testing.T) {
 			assert.False(t, ok, tc.name)
 			assert.Equal(t, tc.want, why, tc.name)
 		}
+	})
+	t.Run("SecurityKeyServices", func(t *testing.T) {
+		svc := func(uri string) *ua.EndpointDescription {
+			return &ua.EndpointDescription{Server: &ua.ApplicationDescription{ApplicationURI: uri, DiscoveryURLs: []string{"opc.tcp://sks:4840"}},
+				SecurityMode: ua.MessageSecurityModeSignAndEncrypt}
+		}
+		eos := func(uris ...string) *ua.Variant {
+			out := []*ua.ExtensionObject{}
+			for _, u := range uris {
+				out = append(out, ua.NewExtensionObject(svc(u)))
+			}
+			return v(out)
+		}
+		for what, el := range map[string]func(cfg *ua.PubSubConfiguration2DataType, c *commActual) (*[]*ua.EndpointDescription, map[string]*ua.Variant){
+			"WriterGroup": func(cfg *ua.PubSubConfiguration2DataType, c *commActual) (*[]*ua.EndpointDescription, map[string]*ua.Variant) {
+				return &cfg.Connections[0].WriterGroups[0].SecurityKeyServices, c.group
+			},
+			"ReaderGroup": func(cfg *ua.PubSubConfiguration2DataType, c *commActual) (*[]*ua.EndpointDescription, map[string]*ua.Variant) {
+				return &cfg.Connections[1].ReaderGroups[0].SecurityKeyServices, c.rgroup
+			},
+			"DataSetReader": func(cfg *ua.PubSubConfiguration2DataType, c *commActual) (*[]*ua.EndpointDescription, map[string]*ua.Variant) {
+				return &cfg.Connections[1].ReaderGroups[0].DataSetReaders[0].SecurityKeyServices, c.reader
+			},
+		} {
+			for _, tc := range []struct {
+				name string
+				want []*ua.EndpointDescription
+				have *ua.Variant
+				ok   bool
+			}{
+				{"the same", []*ua.EndpointDescription{svc("a"), svc("b")}, eos("a", "b"), true},
+				{"none and an empty array", nil, eos(), true},
+				{"none and a null array", nil, v(nil), true},
+				{"none and no Property", nil, nil, true},
+				{"another one", []*ua.EndpointDescription{svc("a")}, eos("b"), false},
+				{"another order", []*ua.EndpointDescription{svc("a"), svc("b")}, eos("b", "a"), false},
+				{"one more", []*ua.EndpointDescription{svc("a")}, eos("a", "b"), false},
+				{"one the configuration lacks", nil, eos("a"), false},
+				{"no Property", []*ua.EndpointDescription{svc("a")}, nil, false},
+				{"a null element", []*ua.EndpointDescription{nil}, v([]*ua.ExtensionObject{ua.NewExtensionObject(nil)}), false},
+				{"another type", []*ua.EndpointDescription{svc("a")}, v([]*ua.ExtensionObject{ua.NewExtensionObject(&ua.Argument{})}), false},
+				{"not an array of structures", nil, v("a"), false},
+			} {
+				cfg, l, c := commFixture()
+				services, props := el(cfg, c)
+				*services = tc.want
+				delete(props, "SecurityKeyServices")
+				if tc.have != nil {
+					props["SecurityKeyServices"] = tc.have
+				}
+				ok, why := sameCommAt(cfg, l, c)
+				assert.Equal(t, tc.ok, ok, "%s: %s", what, tc.name)
+				if !tc.ok {
+					assert.Equal(t, "the SecurityKeyServices of its "+what, why, tc.name)
+				}
+			}
+		}
+		_, _, c := commFixture()
+		c.group["SecurityGroupId"] = v("G")
+		assert.True(t, c.securedWith(map[string]bool{"G": true}))
+		assert.False(t, c.securedWith(map[string]bool{"H": true}))
+		assert.False(t, c.securedWith(nil))
 	})
 	t.Run("objects of unknown types are not absent", func(t *testing.T) {
 		vendor := ua.NewNumericExpandedNodeID(0, 64711)

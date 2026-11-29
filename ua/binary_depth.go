@@ -26,9 +26,10 @@ type depthEncoder interface {
 }
 
 // nestedBuffer opens one nesting level below depth and returns the buffer
-// that carries it, or an error once MaxBinaryNestingDepth is reached.
+// that carries it, or an error once MaxBinaryNestingDepth is reached. The
+// keepForeign bit of depth stays set.
 func nestedBuffer(b []byte, depth int) (*Buffer, error) {
-	if depth >= MaxBinaryNestingDepth {
+	if depth&^keepForeign >= MaxBinaryNestingDepth {
 		return nil, fmt.Errorf("ua: binary: nesting exceeds %d levels: %w", MaxBinaryNestingDepth, StatusBadEncodingLimitsExceeded)
 	}
 	buf := NewBuffer(b)

@@ -129,7 +129,14 @@ type EncodeOptions struct {
 	// the MaxStringLength padding of String and ByteString fields, the
 	// number of array dimensions and their upper bounds. Without it,
 	// RawData fields are written as their values are typed and sized.
+	// With a NamespaceArray it supplies the Namespaces too.
 	MetaData message.MetaDataLookup
+	// NamespaceArray has the namespaces of the NamespaceIndexes of the
+	// fields, the OPC UA namespace first. If it is set, the indexes are
+	// mapped to the Namespaces of the DataSetMetaData of the DataSetMessage,
+	// if it has any (Part 14 §6.2.3.2.2), and a field with a namespace they
+	// lack is sent as Bad_EncodingError. The fields are not modified.
+	NamespaceArray []string
 }
 
 // DecodeOptions control Decode.
@@ -150,6 +157,19 @@ type DecodeOptions struct {
 	// fields and to name fields. Without a PayloadHeader the
 	// DataSetWriterId is unknown and passed as 0.
 	MetaData message.MetaDataLookup
+	// NamespaceArray has the namespaces of the receiver, the OPC UA
+	// namespace first. If it is set, the NamespaceIndexes of the fields are
+	// mapped from the Namespaces of the DataSetMetaData of the
+	// DataSetMessage, if it has any, to it (Part 14 §6.2.3.2.2), and the
+	// bodies of ExtensionObjects are decoded by the types registered for
+	// the mapped TypeId; one without a registered type keeps its body and
+	// the indexes in it. A NodeId of a namespace the array does not have is
+	// a String NodeId with the text "nsu=<uri>;<identifier>", a
+	// QualifiedName has that text, as in the JSON mapping (Part 6 §5.4.2.10,
+	// §5.4.2.14), and an ExpandedNodeId its NamespaceUri. Library
+	// interpretation: an index the Namespaces do not have is a text too,
+	// "ns=<index>;<identifier>" or "<index>:<name>".
+	NamespaceArray []string
 	// Layout, if set, is called for a NetworkMessage of DataSetMessages
 	// without PayloadHeader, once its security is checked, and returns
 	// where in it the DataSetMessages are that the receiver knows (Part 14

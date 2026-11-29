@@ -503,10 +503,7 @@ of the server to be unavailable, as it is when the configuration of
 
 Not done after that: priority on the wire (a
 PriorityMappingTable of OPC 10000-22 mapping PriorityLabels to DSCP or
-PCP), the Qos and ReceiveQos Variables of a flow in the address space of the ConnectionManager and their reflection
-onto the PubSub configuration (Part 84 ConformanceUnits UAFX
-ConnectionManager PubSubCommunicationFlowConfiguration Qos and
-SubscriberConfiguration ReceiveQos).
+PCP).
 
 ## Release housekeeping
 

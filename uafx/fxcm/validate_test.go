@@ -103,6 +103,13 @@ func TestValidate(t *testing.T) {
 			pubsubFlow(c, 0).Qos = &uafx.CommunicationFlowQos{QosCategory: "a"}
 			pubsubFlow(c, 0).QosSelection = []*uafx.CommunicationFlowQos{{QosCategory: "b"}}
 		}, "CommunicationFlows[0].Qos", "F.1.2.3"},
+		{"ReceiveQos not selectable", func(c *conf) {
+			pubsubFlow(c, 0).Qos = &uafx.CommunicationFlowQos{QosCategory: "a"}
+			pubsubFlow(c, 0).SubscriberConfigurations[0].ReceiveQos = &uafx.ReceiveQosSelection{
+				ReceiveQos:          []*ua.ExtensionObject{qosEO("a")},
+				ReceiveQosSelection: ua.MustVariant([][]*ua.ExtensionObject{{qosEO("b"), nullEO()}, {qosEO("a"), qosEO("b")}}),
+			}
+		}, "CommunicationFlows[0].SubscriberConfigurations[0].ReceiveQos", "F.1.19"},
 		{"flow Address not selectable", func(c *conf) {
 			pubsubFlow(c, 0).Address.AddressSelection = []*ua.ExtensionObject{urlAddress("opc.udp://239.0.0.2:4840")}
 		}, "CommunicationFlows[0].Address", "F.1.2.3"},
@@ -252,6 +259,28 @@ func TestValidateAccepts(t *testing.T) {
 			pubsubFlow(c, 0).QosSelection = []*uafx.CommunicationFlowQos{{QosCategory: "a"}}
 			pubsubFlow(c, 0).SubscriberConfigurations[0].ReceiveQos = &uafx.ReceiveQosSelection{}
 		}},
+		{"ReceiveQos is a row of its Selection", func(c *conf) {
+			pubsubFlow(c, 0).Qos = &uafx.CommunicationFlowQos{QosCategory: "a"}
+			pubsubFlow(c, 0).SubscriberConfigurations[0].ReceiveQos = &uafx.ReceiveQosSelection{
+				ReceiveQos:          []*ua.ExtensionObject{qosEO("a")},
+				ReceiveQosSelection: ua.MustVariant([][]*ua.ExtensionObject{{qosEO("b"), qosEO("a")}, {qosEO("a"), nullEO()}}),
+			}
+		}},
+		{"ReceiveQosModify TRUE allows any ReceiveQos", func(c *conf) {
+			pubsubFlow(c, 0).Qos = &uafx.CommunicationFlowQos{QosCategory: "a"}
+			pubsubFlow(c, 0).SubscriberConfigurations[0].ReceiveQos = &uafx.ReceiveQosSelection{
+				ReceiveQos:          []*ua.ExtensionObject{qosEO("a")},
+				ReceiveQosSelection: ua.MustVariant([][]*ua.ExtensionObject{{qosEO("b")}}),
+				ReceiveQosModify:    true,
+			}
+		}},
+		{"a ReceiveQosSelection that is not a matrix", func(c *conf) {
+			pubsubFlow(c, 0).Qos = &uafx.CommunicationFlowQos{QosCategory: "a"}
+			pubsubFlow(c, 0).SubscriberConfigurations[0].ReceiveQos = &uafx.ReceiveQosSelection{
+				ReceiveQos:          []*ua.ExtensionObject{qosEO("a")},
+				ReceiveQosSelection: ua.MustVariant([]*ua.ExtensionObject{qosEO("b")}),
+			}
+		}},
 		{"subscriber Address without flow Address", func(c *conf) {
 			pubsubFlow(c, 0).Address = nil
 			pubsubFlow(c, 0).SubscriberConfigurations[0].Address = &uafx.AddressSelection{Address: urlAddress("opc.udp://239.0.0.1:4840")}
@@ -319,3 +348,10 @@ func TestSameStructureNil(t *testing.T) {
 		t.Error("a nil structure is the same as another")
 	}
 }
+
+func qosEO(label string) *ua.ExtensionObject {
+	return ua.NewExtensionObject(&ua.ReceiveQosPriorityDataType{PriorityLabel: label})
+}
+
+// nullEO fills the shorter rows of a matrix.
+func nullEO() *ua.ExtensionObject { return &ua.ExtensionObject{TypeID: ua.NewTwoByteExpandedNodeID(0)} }

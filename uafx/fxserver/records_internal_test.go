@@ -139,7 +139,8 @@ func TestRemap(t *testing.T) {
 	require.False(t, newRemapper(from, from[:2]).identity())
 
 	pds := &ua.PublishedDataSetDataType{
-		Name: "P",
+		Name:            "P",
+		DataSetMetaData: &ua.DataSetMetaDataType{Namespaces: []string{"urn:a"}, Fields: []*ua.FieldMetaData{{DataType: ua.NewNumericNodeID(1, 8)}}},
 		DataSetSource: ua.NewExtensionObject(&ua.PublishedDataItemsDataType{
 			PublishedData: []*ua.PublishedVariableDataType{{PublishedVariable: ua.NewNumericNodeID(1, 7), AttributeID: 13,
 				SubstituteValue: ua.MustVariant(ua.NewStringNodeID(2, "sub"))}},
@@ -162,6 +163,7 @@ func TestRemap(t *testing.T) {
 		}},
 	}
 	require.NoError(t, r.remap(cfg))
+	require.Equal(t, uint16(1), pds.DataSetMetaData.Fields[0].DataType.Namespace(), "an index of its own Namespaces")
 	pv := pds.DataSetSource.Value.(*ua.PublishedDataItemsDataType).PublishedData[0]
 	require.Equal(t, uint16(3), pv.PublishedVariable.Namespace())
 	require.Equal(t, uint16(2), pv.SubstituteValue.Value().(*ua.NodeID).Namespace())

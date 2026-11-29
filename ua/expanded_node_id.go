@@ -23,8 +23,14 @@ type ExpandedNodeID struct {
 	ServerIndex  uint32
 }
 
+// String returns the string form of Part 6 §5.1.12, that of the NodeID with the
+// ServerIndex, if it is not 0, in front ("svr=1;i=5") and the NamespaceURI, if it
+// has one, in place of the NamespaceIndex ("nsu=urn:x;i=5").
 func (e ExpandedNodeID) String() string {
-	return e.NodeID.String()
+	if e.ServerIndex == 0 && e.NamespaceURI == "" {
+		return e.NodeID.String()
+	}
+	return (&codecOptions{}).formatExpandedNodeID(&e)
 }
 
 // NewExpandedNodeID creates a new ExpandedNodeID. It does not change nodeID:

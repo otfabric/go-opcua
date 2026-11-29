@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/nsindex"
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx"
@@ -345,7 +346,9 @@ var (
 // remap rewrites, in place, the namespace index of every NodeId reachable
 // from v: in structures, slices, ExtensionObjects and Variants, the
 // NodeIds nested in PubSub configurations included. An ExpandedNodeId with
-// a NamespaceUri or a ServerIndex is left alone. It fails with errNamespace
+// a NamespaceUri or a ServerIndex is left alone, as is a DataSetMetaData with
+// Namespaces, whose NodeIds have the indexes of these (OPC 10000-14
+// §6.2.3.2.2). It fails with errNamespace
 // when a NodeId uses an index whose URI the server does not have.
 func (r *remapper) remap(v any) error {
 	seen := map[uintptr]bool{}
@@ -385,7 +388,7 @@ func (r *remapper) remap(v any) error {
 			}
 			return walk(rv.Elem(), depth+1)
 		case reflect.Struct:
-			if rv.Type() == timeType || rv.Type() == nodeIDType {
+			if rv.Type() == timeType || rv.Type() == nodeIDType || nsindex.OwnNamespaces(rv.Interface()) {
 				return nil
 			}
 			t := rv.Type()

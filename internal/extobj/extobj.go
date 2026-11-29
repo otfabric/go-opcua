@@ -82,3 +82,21 @@ func Structure(eo *ua.ExtensionObject) (v any, problem string) {
 		return x, ""
 	}
 }
+
+// Rows returns the rows of a matrix of ExtensionObjects without the null
+// ExtensionObjects that fill the shorter ones; none when v is no matrix.
+func Rows(v *ua.Variant) [][]*ua.ExtensionObject {
+	if v == nil {
+		return nil
+	}
+	m, _ := v.Value().([][]*ua.ExtensionObject)
+	out := make([][]*ua.ExtensionObject, len(m))
+	for i, row := range m {
+		for _, eo := range row {
+			if !Absent(eo) {
+				out[i] = append(out[i], eo)
+			}
+		}
+	}
+	return out
+}

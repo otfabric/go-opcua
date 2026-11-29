@@ -5,6 +5,7 @@ package uadp
 import (
 	"math"
 
+	"github.com/otfabric/go-opcua/internal/nsindex"
 	"github.com/otfabric/go-opcua/pubsub/jsonmsg"
 	"github.com/otfabric/go-opcua/pubsub/message"
 	"github.com/otfabric/go-opcua/ua"
@@ -238,7 +239,7 @@ func checkActionMessages(nm *message.NetworkMessage) error {
 
 // encodeAction writes the body of an ActionRequest or ActionResponse
 // DataSetMessage (Part 14 Tables 166 and 167 in 1.05).
-func (e *encoder) encodeAction(b *ua.Buffer, m *message.DataSetMessage) error {
+func (e *encoder) encodeAction(b *ua.Buffer, m *message.DataSetMessage, ns *nsindex.Map) error {
 	if m.FieldEncoding == message.FieldEncodingDataValue {
 		return malformed("the fields of an %v are Variant or RawData, not DataValue", m.Type)
 	}
@@ -262,7 +263,7 @@ func (e *encoder) encodeAction(b *ua.Buffer, m *message.DataSetMessage) error {
 	if md != nil && len(md.Fields) != len(m.Fields) && len(m.Fields) > 0 {
 		return malformed("RawData %v with %d fields, the DataSetMetaData has %d", m.Type, len(m.Fields), len(md.Fields))
 	}
-	rt := newRawTypes(md)
+	rt := newRawTypes(md, ns)
 	for i, f := range m.Fields {
 		if err := rt.writeRawField(b, i, f); err != nil {
 			return err
@@ -274,7 +275,7 @@ func (e *encoder) encodeAction(b *ua.Buffer, m *message.DataSetMessage) error {
 // decodeAction decodes the body of an ActionRequest or ActionResponse
 // DataSetMessage. A RawData message carries either no field or all fields
 // of its DataSetMetaData.
-func decodeAction(b *ua.Buffer, m *message.DataSetMessage, md *ua.DataSetMetaDataType) error {
+func decodeAction(b *ua.Buffer, m *message.DataSetMessage, md *ua.DataSetMetaDataType, ns *nsindex.Map) error {
 	if m.FieldEncoding == message.FieldEncodingDataValue {
 		return malformed("the fields of an %v are Variant or RawData, not DataValue", m.Type)
 	}
@@ -303,7 +304,7 @@ func decodeAction(b *ua.Buffer, m *message.DataSetMessage, md *ua.DataSetMetaDat
 			return malformed("RawData %v with %d fields, the DataSetMetaData has %d", m.Type, n, len(md.Fields))
 		}
 	}
-	rt := newRawTypes(md)
+	rt := newRawTypes(md, ns)
 	m.Fields = make([]*message.Field, n)
 	for i := range m.Fields {
 		var dv *ua.DataValue

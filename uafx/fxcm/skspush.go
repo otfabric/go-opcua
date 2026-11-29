@@ -423,7 +423,7 @@ func (x *run) pushKeys(ctx context.Context) {
 func (x *run) addPush(ctx context.Context, conf *uafx.SecurityKeyServerAddressConf) error {
 	x.m.sksStep.Lock()
 	defer x.m.sksStep.Unlock()
-	if err := x.addGroups(ctx, conf); err != nil {
+	if _, err := x.addGroups(ctx, conf); err != nil {
 		return err
 	}
 	at, p := sksAddress(conf), x.m.keyPushServer()

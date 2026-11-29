@@ -69,9 +69,7 @@ behaviour you may notice, and the deviations of peers are in
   GlobalDiscoveryServers; it configures the SecurityKeyServer of a
   set without RolePermissions, GroupProperties or a SecurityGroupFolder of a
   SecurityGroup and without a PushTargetFolder or PushTargetProperties of a
-  PubSubKeyPushTarget (docs/uafx.md#the-push-model-of-a-set), does not keep
-  endpoints with SecurityKeyServices in place after its restart (they are closed and
-  established again), asks no GDS, resolves no AliasNames, generates no PubSub configuration
+  PubSubKeyPushTarget (docs/uafx.md#the-push-model-of-a-set), asks no GDS, resolves no AliasNames, generates no PubSub configuration
   from the flows, and cannot adapt subscribers to the PublisherId of a
   matched PubSubConnection on AutomationComponents with
   CommandBundleRequired that subscribe to each other in a cycle (the
@@ -95,8 +93,8 @@ behaviour you may notice, and the deviations of peers are in
   same ApplicationUri; adoption compares the PubSub properties of the
   endpoint's own reader, writer, groups and connections, not the rest of
   the server's PubSub configuration, and never adopts a configuration
-  with transport or broker settings, group or connection properties,
-  key services or a PublishingOffset, which it cannot compare
+  with transport or broker settings, group or connection properties
+  or a PublishingOffset, which it cannot compare
   ([docs/uafx.md](docs/uafx.md#persistence-of-the-connectionmanager)).
   Enable and Disable of a persisted
   component with the Methods of its Status Object are not persisted: after
@@ -489,11 +487,22 @@ behaviour you may notice, and the deviations of peers are in
 - PubSub over AMQP has no ExactlyOnce: a WriterGroup, DataSetWriter or
   DataSetReader that asks for it is refused (docs/pubsub.md, OPC 10000-14
   Annex B.3.5).
-- PubSub NamespaceIndexes (Part 14 §6.2.3.2.2): those in JSON messages are mapped
-  by URI (`pubsub.WithNamespaceArray`). Those in UADP messages are not: they are
-  delivered, and written to TargetVariables, as the Publisher sent them, indexes of
-  the Namespaces of its DataSetMetaData. The runtime does not fill in the Namespaces
-  of a DataSetMetaData that has none.
+- UAFX structures in JSON and XML (`ua.EncodeJSON`, `ua.EncodeXML`): only those
+  without optional fields, unions and fields of an abstract DataType. The EncodingMask
+  and SwitchField (OPC 10000-6 §5.3.6, §5.3.7, §5.4.7, §5.4.8) are not written, and a pointer to a
+  built-in value is not decoded. A UAFX structure has no TypeId of its own there, as
+  that depends on the namespaces of the server.
+- PubSub NamespaceIndexes (Part 14 §6.2.3.2.2) are mapped by URI with
+  `pubsub.WithNamespaceArray`, in UADP messages where the DataSetMetaData has
+  Namespaces. Those in the body of a Structure without a registered Go type are
+  not, as it is not decoded; those below a Go type with a Decode method of its own
+  are mapped, and the ExtensionObjects there are decoded by the index they came
+  with. PromotedFields, which are not delivered, are sent as they are. The Namespaces
+  the runtime fills in do not follow the NamespaceArray: a value with a namespace
+  the server registered after its start, also that of the diagnostics of sessions,
+  is sent as Bad_EncodingError. They are stored with the next write of the
+  configuration; until then a start fills them in from the array of that start,
+  with the ConfigurationVersion the DataSetMetaData has.
 - PubSub datagram QoS (UDP, Ethernet) is not delivered: best effort only. A
   WriterGroup, DataSetReader or PubSubConnection with a QosCategory is
   refused, as the runtime has no PriorityMappingTable (OPC 10000-22) to

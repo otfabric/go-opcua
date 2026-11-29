@@ -1322,6 +1322,23 @@ namespace 0 with the JSON text as its String identifier (§5.4.2.10). The NodeId
 in a DataSetMetaData with `Namespaces` are always of these, also in the metadata
 messages.
 
+The NamespaceIndexes in a UADP message are those of the `Namespaces` of its
+DataSetMetaData, and the runtime maps them from and to the array of
+`pubsub.WithNamespaceArray`: NodeIds, ExpandedNodeIds, QualifiedNames and the
+TypeIds of ExtensionObjects, whose body is decoded by the type registered here for
+the mapped TypeId, also with RawData. A namespace the Subscriber does not know is
+text, as in the JSON mapping. A Publisher sends a field with a namespace that the
+`Namespaces` lack as `Bad_EncodingError`: there is no index for it. Without the
+option, or without `Namespaces`, the indexes stay as they are.
+
+The DataSetMetaData of a PublishedDataSet "shall be populated with the necessary
+information", "all namespaces" included (§6.2.3.2.2). One without `Namespaces`
+gets those of the array when the runtime starts, or when it is added to a runtime
+that runs, before it is published. The array is part of the configuration from
+then on and does not change: a Publisher "should keep the namespaces array in the
+DataSetMetaData unchanged". Register the namespaces of a server before Start, or
+set `Namespaces`; a change of the array needs a new MajorVersion.
+
 The VerboseEncoding "is the recommended default encoding for DataSetMessages"
 (§7.2.5.4.2). It needs FieldEncoding2 in the JsonDataSetMessageContentMask,
 which `DefaultJSONDataSetMessageContentMask` does not have, so that subscribers

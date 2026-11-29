@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -79,6 +80,10 @@ type model struct {
 	byName map[string]*dataType // ns:BrowseName
 	order  []*dataType
 }
+
+// reserved are the names that code generators "should ensure [...] are not
+// permitted in Structures" (Part 6 §5.4.6).
+var reserved = []string{"UaType", "UaTypeId", "EncodingMask"}
 
 var clauseRE = regexp.MustCompile(`OPC-10000-81/([0-9.]+)$`)
 
@@ -255,6 +260,9 @@ func (m *model) link() error {
 		seen[t.goName] = t.ns + ":" + t.name
 		if t.kind == kStruct || t.kind == kUnion {
 			for _, f := range t.fields() {
+				if slices.Contains(reserved, f.name) {
+					return fmt.Errorf("%s:%s.%s: a name that is not permitted in Structures", t.ns, t.name, f.name)
+				}
 				if f.dt.uri == uaURI {
 					if _, ok := builtins[f.dt.id]; !ok {
 						return fmt.Errorf("%s:%s.%s: the namespace 0 DataType i=%d is not in the table of the generator", t.ns, t.name, f.name, f.dt.id)

@@ -73,36 +73,52 @@ func (o *decodeOptions) json(namespaces []string) *jsonmsg.DecodeOptions {
 
 var errNoJSONMetaData = errors.New("pubsub: the UADP mapping announces DataSetMetaData with discovery messages")
 
-type uadpCodec struct{}
-
-func (uadpCodec) Encode(nm *message.NetworkMessage, opts *uadp.EncodeOptions) ([]byte, error) {
-	return uadp.Encode(nm, opts)
+// uadpCodec has the NamespaceArray of the runtime, which the NamespaceIndexes
+// of the DataSetMessages are mapped from and to (Part 14 §6.2.3.2.2).
+type uadpCodec struct {
+	namespaces []string
 }
 
-func (uadpCodec) Decode(b []byte, opts *decodeOptions) (*message.NetworkMessage, error) {
-	if opts == nil {
-		return uadp.Decode(b, nil)
+func (c uadpCodec) encodeOptions(opts *uadp.EncodeOptions) *uadp.EncodeOptions {
+	o := uadp.EncodeOptions{}
+	if opts != nil {
+		o = *opts
 	}
-	return uadp.Decode(b, &opts.DecodeOptions)
+	o.NamespaceArray = c.namespaces
+	return &o
 }
 
-func (uadpCodec) EncodeChunks(nm *message.NetworkMessage, opts *uadp.EncodeOptions, maxSize int) ([][]byte, error) {
-	return uadp.EncodeChunks(nm, opts, maxSize)
-}
-
-func (uadpCodec) DecodeReassembled(header *message.NetworkMessage, payload []byte, opts *decodeOptions) (*message.NetworkMessage, error) {
-	if opts == nil {
-		return uadp.DecodeReassembled(header, payload, nil)
+func (c uadpCodec) decodeOptions(opts *decodeOptions) *uadp.DecodeOptions {
+	o := uadp.DecodeOptions{}
+	if opts != nil {
+		o = opts.DecodeOptions
 	}
-	return uadp.DecodeReassembled(header, payload, &opts.DecodeOptions)
+	o.NamespaceArray = c.namespaces
+	return &o
 }
 
-func (uadpCodec) MessageSize(nm *message.NetworkMessage, m *message.DataSetMessage, opts *uadp.EncodeOptions) (int, error) {
-	return uadp.MessageSize(nm, m, opts)
+func (c uadpCodec) Encode(nm *message.NetworkMessage, opts *uadp.EncodeOptions) ([]byte, error) {
+	return uadp.Encode(nm, c.encodeOptions(opts))
 }
 
-func (uadpCodec) Overhead(nm *message.NetworkMessage, opts *uadp.EncodeOptions) (header, trailer int, err error) {
-	return uadp.Overhead(nm, opts)
+func (c uadpCodec) Decode(b []byte, opts *decodeOptions) (*message.NetworkMessage, error) {
+	return uadp.Decode(b, c.decodeOptions(opts))
+}
+
+func (c uadpCodec) EncodeChunks(nm *message.NetworkMessage, opts *uadp.EncodeOptions, maxSize int) ([][]byte, error) {
+	return uadp.EncodeChunks(nm, c.encodeOptions(opts), maxSize)
+}
+
+func (c uadpCodec) DecodeReassembled(header *message.NetworkMessage, payload []byte, opts *decodeOptions) (*message.NetworkMessage, error) {
+	return uadp.DecodeReassembled(header, payload, c.decodeOptions(opts))
+}
+
+func (c uadpCodec) MessageSize(nm *message.NetworkMessage, m *message.DataSetMessage, opts *uadp.EncodeOptions) (int, error) {
+	return uadp.MessageSize(nm, m, c.encodeOptions(opts))
+}
+
+func (c uadpCodec) Overhead(nm *message.NetworkMessage, opts *uadp.EncodeOptions) (header, trailer int, err error) {
+	return uadp.Overhead(nm, c.encodeOptions(opts))
 }
 
 func (uadpCodec) EncodeMetaData(*jsonmsg.MetaDataMessage) ([]byte, error) {
@@ -169,7 +185,7 @@ func (p *PubSub) defaultCodecs(e encoding) codec {
 	if e == encJSON {
 		return jsonCodec{namespaces: p.namespaceArray()}
 	}
-	return uadpCodec{}
+	return uadpCodec{namespaces: p.namespaceArray()}
 }
 
 // messageEncoding returns the encoding of a received message: the one its

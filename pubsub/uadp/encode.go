@@ -5,6 +5,7 @@ package uadp
 import (
 	"math"
 
+	"github.com/otfabric/go-opcua/internal/nsindex"
 	"github.com/otfabric/go-opcua/pubsub/message"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -311,6 +312,7 @@ func (e *encoder) encodeDataSetMessage(b *ua.Buffer, m *message.DataSetMessage) 
 		return malformed("DataSetMessage type %d", m.Type)
 	}
 
+	m, ns := e.sent(m)
 	mask := m.UADPMask
 	if mask&ua.UADPDataSetMessageContentMaskTimestamp == 0 {
 		// PicoSeconds: "This bit shall be false if the Timestamp bit is
@@ -348,11 +350,11 @@ func (e *encoder) encodeDataSetMessage(b *ua.Buffer, m *message.DataSetMessage) 
 
 	switch m.Type {
 	case message.DataSetMessageKeyFrame, message.DataSetMessageEvent:
-		return e.encodeKeyFrame(b, m)
+		return e.encodeKeyFrame(b, m, ns)
 	case message.DataSetMessageDeltaFrame:
-		return e.encodeDeltaFrame(b, m)
+		return e.encodeDeltaFrame(b, m, ns)
 	case message.DataSetMessageActionRequest, message.DataSetMessageActionResponse:
-		return e.encodeAction(b, m)
+		return e.encodeAction(b, m, ns)
 	default: // keep-alive: no payload
 		return nil
 	}
@@ -361,7 +363,7 @@ func (e *encoder) encodeDataSetMessage(b *ua.Buffer, m *message.DataSetMessage) 
 // encodeKeyFrame writes the fields of a key frame or an event: the field
 // count (not for RawData, Part 14: "The FieldCount shall be omitted if
 // RawData field encoding is set") and the field values.
-func (e *encoder) encodeKeyFrame(b *ua.Buffer, m *message.DataSetMessage) error {
+func (e *encoder) encodeKeyFrame(b *ua.Buffer, m *message.DataSetMessage, ns *nsindex.Map) error {
 	if m.FieldEncoding == message.FieldEncodingRawData {
 		// A RawData key frame without fields is a heartbeat: open62541
 		// writes only the header.
@@ -372,7 +374,7 @@ func (e *encoder) encodeKeyFrame(b *ua.Buffer, m *message.DataSetMessage) error 
 		if md != nil && len(md.Fields) != len(m.Fields) {
 			return malformed("RawData key frame with %d fields, the DataSetMetaData has %d", len(m.Fields), len(md.Fields))
 		}
-		rt := newRawTypes(md)
+		rt := newRawTypes(md, ns)
 		for i, f := range m.Fields {
 			if err := rt.writeRawField(b, i, f); err != nil {
 				return err
@@ -390,7 +392,7 @@ func (e *encoder) encodeKeyFrame(b *ua.Buffer, m *message.DataSetMessage) error 
 	return nil
 }
 
-func (e *encoder) encodeDeltaFrame(b *ua.Buffer, m *message.DataSetMessage) error {
+func (e *encoder) encodeDeltaFrame(b *ua.Buffer, m *message.DataSetMessage, ns *nsindex.Map) error {
 	if len(m.Fields) > math.MaxUint16 {
 		return malformed("%d fields", len(m.Fields))
 	}
@@ -398,7 +400,7 @@ func (e *encoder) encodeDeltaFrame(b *ua.Buffer, m *message.DataSetMessage) erro
 	if m.FieldEncoding == message.FieldEncodingRawData {
 		md = e.metaData(m)
 	}
-	rt := newRawTypes(md)
+	rt := newRawTypes(md, ns)
 	b.WriteUint16(uint16(len(m.Fields)))
 	for _, f := range m.Fields {
 		if f == nil {

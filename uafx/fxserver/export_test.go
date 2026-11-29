@@ -242,3 +242,18 @@ func Cleanup(c *Connections, ep *ua.NodeID) time.Duration {
 	}
 	return 0
 }
+
+// WithNamespaces returns the component record v of the PublishedDataSet name
+// with uris as the Namespaces of its DataSetMetaData, another as it is.
+func WithNamespaces(v []byte, name string, uris []string) ([]byte, error) {
+	cr, err := decodeComponent(v)
+	if err != nil {
+		return nil, err
+	}
+	d, ok := cr.Config.Value.(*ua.PublishedDataSetDataType)
+	if !ok || d.Name != name {
+		return v, nil
+	}
+	d.DataSetMetaData.Namespaces = uris
+	return encodeComponent(cr)
+}

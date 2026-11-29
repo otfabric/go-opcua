@@ -84,3 +84,13 @@ func TestTypeID(t *testing.T) {
 	require.Equal(t, "encoding TypeId svr=2;nsu=urn:v;i=1",
 		TypeID(&ua.ExtensionObject{TypeID: &ua.ExpandedNodeID{NodeID: ua.NewNumericNodeID(0, 1), NamespaceURI: "urn:v", ServerIndex: 2}}))
 }
+
+// TestRows: the rows of a matrix, without the null ExtensionObjects at the
+// end of the shorter ones.
+func TestRows(t *testing.T) {
+	a, b := ua.NewExtensionObject(&ua.Argument{Name: "a"}), ua.NewExtensionObject(&ua.Argument{Name: "b"})
+	null := &ua.ExtensionObject{TypeID: ua.NewTwoByteExpandedNodeID(0)}
+	require.Nil(t, Rows(nil))
+	require.Empty(t, Rows(ua.MustVariant([]*ua.ExtensionObject{a})), "an array is no matrix")
+	require.Equal(t, [][]*ua.ExtensionObject{{a, b}, {b}, nil}, Rows(ua.MustVariant([][]*ua.ExtensionObject{{a, b}, {b, null}, {nil, null}})))
+}

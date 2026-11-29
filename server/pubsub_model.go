@@ -683,8 +683,20 @@ func (m *pubsubModel) addPDSNodes(c *psComp, info pubsub.ComponentInfo) error {
 		m.prop(c, c.obj, "PublishedData", id.PublishedVariableDataType, 1, eos(items))
 	}
 	m.prop(c, c.obj, "ConfigurationVersion", id.ConfigurationVersionDataType, -1, eo(md.ConfigurationVersion))
-	m.prop(c, c.obj, "DataSetMetaData", id.DataSetMetaDataType, -1, eo(md))
+	m.variable(c, c.obj, id.HasProperty, "DataSetMetaData", id.DataSetMetaDataType, -1, m.publishedMetaData(info.ID))
 	return nil
+}
+
+// publishedMetaData is the value of the DataSetMetaData of a PublishedDataSet:
+// the runtime fills its Namespaces when it starts.
+func (m *pubsubModel) publishedMetaData(pds pubsub.ComponentID) ValueFunc {
+	return func() *ua.DataValue {
+		cfg, err := m.rt.PublishedDataSetConfig(pds)
+		if err != nil {
+			return badValue(ua.StatusBadNodeIDUnknown)
+		}
+		return DataValueFromValue(eo(cfg.DataSetMetaData))
+	}
 }
 
 // remove deletes the representation of a component.

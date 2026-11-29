@@ -294,19 +294,31 @@ func TestSKSRestartE2E(t *testing.T) {
 		st, _ := m2.Status(k)
 		return slices.Equal([]fxcm.Ownership{fxcm.KnownOwned, fxcm.KnownOwned}, classes(st))
 	}, 20*time.Second, 10*time.Millisecond)
-	// The secured endpoints are not kept in place (design §6.6): the
-	// adoption does not prove SecurityKeyServices, and a WriterGroup with
-	// them is not adoptable. The run closes and creates them again, and
-	// the data flows.
+	// The secured endpoints are kept in place (design §6.6): their
+	// SecurityKeyServices are those the run would configure, and the SKS had
+	// the SecurityGroup.
 	res = process(t, m2, uafx.ActionEstablishConnectionsEnabled, k)
+	require.Equal(t, fxcm.StateReady, res.State, "%+v", res.Failures)
+	assert.Len(t, res.Adopted, 2)
+	assert.Empty(t, res.Created)
+	require.NoError(t, fxtest.SetValue(a.srv, a.id(fxtest.ConnSetpoint), 0.0))
+	require.Eventually(t, func() bool { return a.value(t, fxtest.ConnSetpoint) == 17.0 }, 30*time.Second, 10*time.Millisecond)
+	_, ok := s.ks.SecurityGroup(sksGroup)
+	assert.True(t, ok)
+
+	// The SKS has lost the SecurityGroup and the run adds it again: the
+	// endpoints have the keys of the earlier one and are not kept.
+	require.NoError(t, m2.Close())
+	require.NoError(t, s.ks.RemoveSecurityGroup(sksGroup))
+	m3 := newManager(t, fxcm.Options{Store: mem, SecurityKeyServer: remoteSKS(t), Verify: fxcm.VerifyOptions{Manual: true}})
+	res = process(t, m3, uafx.ActionEstablishConnectionsEnabled, k)
 	require.Equal(t, fxcm.StateReady, res.State, "%+v", res.Failures)
 	assert.Empty(t, res.Adopted)
 	assert.Len(t, res.Created, 2)
 	require.NoError(t, fxtest.SetValue(a.srv, a.id(fxtest.ConnSetpoint), 0.0))
 	require.Eventually(t, func() bool { return a.value(t, fxtest.ConnSetpoint) == 17.0 }, 30*time.Second, 10*time.Millisecond)
-	_, ok := s.ks.SecurityGroup(sksGroup)
-	assert.True(t, ok)
-	require.NoError(t, m2.Remove(context.Background(), k))
+
+	require.NoError(t, m3.Remove(context.Background(), k))
 	_, ok = s.ks.SecurityGroup(sksGroup)
 	assert.False(t, ok, "removed by the restarted Manager")
 	assert.Empty(t, storedKeys(t, mem, "sks/"))

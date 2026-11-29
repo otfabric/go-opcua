@@ -946,6 +946,12 @@ in `uafx/internal/model`, with their binary encoding (Part 6 §5.2.6 to
 - The names and docs of the types of v1.37.0 are kept
   (`cmd/uafx/config.go`).
 
+The JSON and XML encodings of package `ua` have the names of the NodeSets
+(Part 6 §5.3.5, §5.4.6): those of the fields from the `opcua` tags of the Go
+structs, those of the structures, the elements of an XML array, from
+`structs_gen.go`. Optional fields and unions are not encoded as Part 6 §5.3.6,
+§5.3.7, §5.4.7 and §5.4.8 say (LIMITATIONS.md).
+
 Package `ua` cannot register these structures: their encoding NodeIds
 depend on the namespace indexes of each server. `EncodeStructure` and
 `DecodeStructure` take them as `NamespaceIndexes`:
@@ -1061,7 +1067,9 @@ What `NewConfig` checks:
 Library interpretations, each named in its Finding: the set, its Folders
 and its elements need a non-empty BrowseName, unique among the elements of
 one kind; a SelectionList whose Modify field is absent or FALSE
-(RestrictToList TRUE) has its current value among its Selection (F.1.2.3);
+(RestrictToList TRUE) has its current value among its Selection (F.1.2.3),
+a ReceiveQos among the rows of its ReceiveQosSelection (F.1.19; one that is
+not a matrix has none);
 a flow has one publisher; a flow is unicast or multicast by the kind of its
 IP address, and one with a host name is not checked; index 0 of the
 Namespaces of a ServerAddress is the OPC UA namespace, as in a
@@ -1762,15 +1770,15 @@ the PubSub configuration of the run (OPC 10000-14 §9.1.4–§9.1.8) as the
 address space shows it: of the DataSetWriter (DataSetWriterId,
 DataSetFieldContentMask, KeyFrameCount), its WriterGroup (WriterGroupId,
 PublishingInterval, KeepAliveTime, Priority, HeaderLayoutUri,
-SecurityMode, SecurityGroupId) and PubSubConnection (PublisherId,
+SecurityMode, SecurityGroupId, SecurityKeyServices) and PubSubConnection (PublisherId,
 TransportProfileUri, Address), the Variables of its PublishedDataSet, and
 of the DataSetReader (PublisherId, WriterGroupId, DataSetWriterId,
 DataSetFieldContentMask, MessageReceiveTimeout, KeyFrameCount,
-HeaderLayoutUri, SecurityMode, SecurityGroupId), the PubSubConnection of
+HeaderLayoutUri, SecurityMode, SecurityGroupId, SecurityKeyServices), the PubSubConnection of
 its ReaderGroup, and its TargetVariables. Also compared: the
 MaxNetworkMessageSize and the UADP MessageSettings (GroupVersion when the
 configuration sets it, DataSetOrdering, NetworkMessageContentMask,
-SamplingOffset) of the WriterGroup, the SecurityMode, SecurityGroupId and
+SamplingOffset) of the WriterGroup, the SecurityMode, SecurityGroupId, SecurityKeyServices and
 MaxNetworkMessageSize of the ReaderGroup, the fields of the reader's
 DataSetMetaData (Name, BuiltInType, DataType, ValueRank), and the
 NetworkInterface of each PubSubConnection. A configuration with a setting
@@ -1778,9 +1786,15 @@ adoption cannot prove equal is never adopted, and its endpoints are
 closed and created again: TransportSettings or ConnectionProperties of a
 PubSubConnection, an Address that is not a NetworkAddressUrl, WriterGroup
 MessageSettings that are not UADP or have a PublishingOffset,
-TransportSettings, GroupProperties, LocaleIds or SecurityKeyServices of a
-group, and TransportSettings, MessageSettings or SecurityKeyServices of a
-reader or writer. An id the Manager allocates is
+TransportSettings, GroupProperties or LocaleIds of a group, and
+TransportSettings or MessageSettings of a reader or writer. TransportSettings
+are not comparable: the TransportSettings Object of a component shows
+Optional members, not the structure it is configured with (OPC 10000-14
+§9.3.1). SecurityKeyServices are compared as EndpointDescriptions, every
+field, in their order; an AutomationComponent that has others, or some where
+the configuration has none, is refused, and so is an endpoint of a
+SecurityGroup the run had to add to the SKS, as its keys are of an earlier
+one. An id the Manager allocates is
 compared with the one the AC has where the configuration leaves it to
 the AC, and a reader is adopted only with the ids of the writer it
 subscribes to as adopted. A writer or reader changed, or replaced, under
@@ -1881,7 +1895,20 @@ NodeIds of its own.
   10000-5 §7.18, §6.8.1): the value, its Selections and RestrictToList,
   TRUE unless the set's `<Var>Modify` is TRUE (F.1.2.3). A field without
   a Selection has its value as its only Selection. CleanupTimeout and
-  IsPersistent are shown, not writable.
+  IsPersistent are shown, not writable. The SecurityMode and
+  SecurityPolicyUri of a ServerAddress and the SecurityPolicyUri of the
+  SecurityKeyServer have RestrictToList TRUE whatever the `<Var>Modify` of
+  the set says (§9.2.2, §9.3.2).
+- The value of a ServerAddress and of the SecurityKeyServer is the structure
+  with the values selected in its components (§9.2.2, §9.3.2).
+- SecurityKeyServer, SecurityGroups and PubSubKeyPushTargets are Optional
+  (Table 89): a set with a null SecurityKeyServer has none of them, and the
+  arrays are there when the set has them. The components of SecurityKeyServer
+  except UsePushModel are SelectionLists; UsePushModel and the arrays are
+  read-only, changed with the configuration of the set. No clause restricts
+  who reads them, so (library interpretation) the properties of a
+  SecurityGroup and of a push target are shown with their keys and null
+  values: what they hold is vendor-specific and may be a secret.
 - A MessageSecurityMode is shown as an Int32 (Part 6 §5.2.4).
 - A NodeIdentifier is shown as the PortableNodeIdentifier the NodeSet
   gives the Variable (CM DataType 3012): its namespace indexes are mapped
@@ -2408,11 +2435,8 @@ The test address space is `internal/testutil/fxtest`.
   PushTargetFolder or PushTargetProperties of a PubSubKeyPushTarget
   ([The SecurityKeyServer of a set](#the-securitykeyserver-of-a-set)); a
   KeyService that is not persisted loses the groups at a restart of its
-  process, which the Manager adds again only at the next establish. A
-  secured endpoint whose SecurityKeyServices the Manager filled is not
-  kept in place after a restart of the Manager (the adoption does not
-  prove SecurityKeyServices): the next establish closes and creates it
-  again. A group of a set whose
+  process, which the Manager adds again only at the next establish, which then
+  closes and creates the secured endpoints again. A group of a set whose
   change Reconcile completed is removed only at the next
   RemoveConnections run of a set. It does not ask a GDS (no
   GlobalDiscoveryServers), resolve AliasNames (AliasNameProcessingError),

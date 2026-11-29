@@ -229,7 +229,7 @@ func (e *emitter) structType(t *dataType) {
 		} else if f.optional {
 			e.p("\t// %s is optional.", fieldName(f))
 		}
-		e.p("%s %s", fieldName(f), e.goType(f, f.optional || t.kind == kUnion))
+		e.p("%s %s%s", fieldName(f), e.goType(f, f.optional || t.kind == kUnion), tag(f))
 	}
 	e.p("}\n")
 	for s := t.super; s != nil; s = s.super {
@@ -238,6 +238,29 @@ func (e *emitter) structType(t *dataType) {
 		}
 	}
 	e.p("")
+}
+
+// tag is the struct tag of a field whose name in the NodeSet, which the JSON and
+// XML encodings have (Part 6 §5.3.5, §5.4.6), is not that of the Go field.
+func tag(f *field) string {
+	if f.name == fieldName(f) {
+		return ""
+	}
+	return fmt.Sprintf(" `opcua:%q`", f.name)
+}
+
+// structInfo registers the names of the structures with package ua, which has
+// their fields from the Go types. Their NodeIds depend on the server.
+func (e *emitter) structInfo() {
+	e.p("%spackage uafx\n", header)
+	e.p("import \"github.com/otfabric/go-opcua/ua\"\n")
+	e.p("func init() {")
+	for _, t := range e.m.order {
+		if (t.kind == kStruct || t.kind == kUnion) && !t.abstract {
+			e.p("ua.RegisterDataTypeInfo(new(%s), ua.DataTypeInfo{Name: %q})", t.goName, t.name)
+		}
+	}
+	e.p("}")
 }
 
 // enumInfo registers the enumerations and OptionSets with package ua.

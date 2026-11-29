@@ -27,13 +27,13 @@ import (
 //   - the DataSetWriter (DataSetWriterId, DataSetFieldContentMask,
 //     KeyFrameCount), its WriterGroup (WriterGroupId, PublishingInterval,
 //     KeepAliveTime, Priority, HeaderLayoutUri, SecurityMode,
-//     SecurityGroupId), its PubSubConnection (PublisherId,
+//     SecurityGroupId, SecurityKeyServices), its PubSubConnection (PublisherId,
 //     TransportProfileUri, Address Url) and the PublishedData of the
 //     PublishedDataSet that feeds it (DataSetToWriter);
 //   - the DataSetReader (PublisherId, WriterGroupId, DataSetWriterId,
 //     DataSetFieldContentMask, MessageReceiveTimeout, KeyFrameCount,
-//     HeaderLayoutUri, SecurityMode, SecurityGroupId), the TargetVariables
-//     of its SubscribedDataSet and its PubSubConnection
+//     HeaderLayoutUri, SecurityMode, SecurityGroupId, SecurityKeyServices),
+//     the TargetVariables of its SubscribedDataSet and its PubSubConnection
 //     (TransportProfileUri, Address Url).
 //
 // Identifiers the configuration leaves to be allocated (a WriterGroupId or
@@ -68,13 +68,18 @@ var (
 		"WriterGroupId", "PublishingInterval", "KeepAliveTime", "Priority", "HeaderLayoutUri", "SecurityMode", "SecurityGroupId",
 		"MaxNetworkMessageSize", "MessageSettings/GroupVersion", "MessageSettings/DataSetOrdering",
 		"MessageSettings/NetworkMessageContentMask", "MessageSettings/SamplingOffset",
+		"SecurityKeyServices",
 	}
-	rgroupProps = []string{"SecurityMode", "SecurityGroupId", "MaxNetworkMessageSize"}
+	rgroupProps = []string{"SecurityMode", "SecurityGroupId", "MaxNetworkMessageSize", "SecurityKeyServices"}
 	writerProps = []string{"DataSetWriterId", "DataSetFieldContentMask", "KeyFrameCount"}
 	readerProps = []string{
 		"PublisherId", "WriterGroupId", "DataSetWriterId", "DataSetFieldContentMask", "MessageReceiveTimeout",
 		"KeyFrameCount", "HeaderLayoutUri", "SecurityMode", "SecurityGroupId", "DataSetMetaData",
+		"SecurityKeyServices",
 	}
+	// optionalProps are left out of what is read when the AC does not have
+	// them (Part 14 §9.1.6.2 Table 275, §9.1.8.2 Table 291).
+	optionalProps = map[string]bool{"SecurityKeyServices": true}
 )
 
 // readComm reads the communication configuration of the endpoint whose
@@ -149,8 +154,9 @@ func readComm(ctx context.Context, t *target, act *actual) (*commActual, error) 
 
 // readProps reads the values of the children of n named by paths (a
 // BrowseName in namespace 0, or two joined by "/") in one Read. A child
-// that is missing or a value that cannot be read is an error: a
-// configuration that cannot be read is not one that matches.
+// that is missing, other than one of optionalProps, or a value that cannot be
+// read is an error: a configuration that cannot be read is not one that
+// matches.
 func readProps(ctx context.Context, t *target, n *ua.NodeID, paths []string) (map[string]*ua.Variant, error) {
 	refs, err := t.children(ctx, n)
 	if err != nil {
@@ -158,6 +164,7 @@ func readProps(ctx context.Context, t *target, n *ua.NodeID, paths []string) (ma
 	}
 	read := &ua.ReadRequest{TimestampsToReturn: ua.TimestampsToReturnNeither}
 	sub := map[string][]*ua.ReferenceDescription{}
+	var names []string
 	for _, p := range paths {
 		parent, name, nested := cutPath(p)
 		var node *ua.NodeID
@@ -176,27 +183,31 @@ func readProps(ctx context.Context, t *target, n *ua.NodeID, paths []string) (ma
 			node = child(sub[parent], 0, name)
 		}
 		if node == nil {
+			if optionalProps[p] {
+				continue
+			}
 			return nil, fmt.Errorf("fxcm: %v has no %s", n, p)
 		}
+		names = append(names, p)
 		read.NodesToRead = append(read.NodesToRead, &ua.ReadValueID{NodeID: node, AttributeID: ua.AttributeIDValue})
 	}
 	res, err := t.sess.Read(ctx, read)
 	if err != nil {
 		return nil, err
 	}
-	if len(res.Results) != len(paths) {
+	if len(res.Results) != len(names) {
 		return nil, fmt.Errorf("fxcm: Read: %d results", len(res.Results))
 	}
 	out := map[string]*ua.Variant{}
 	for i, dv := range res.Results {
 		if dv == nil || bad(dv.Status) {
-			return nil, fmt.Errorf("fxcm: the %s of %v was not read", paths[i], n)
+			return nil, fmt.Errorf("fxcm: the %s of %v was not read", names[i], n)
 		}
 		v := dv.Value
 		if v == nil {
 			v = &ua.Variant{}
 		}
-		out[paths[i]] = v
+		out[names[i]] = v
 	}
 	return out, nil
 }
@@ -288,6 +299,8 @@ func sameCommAt(cfg *ua.PubSubConfiguration2DataType, l *uafx.PubSubCommunicatio
 			return false, "the SecurityMode of its WriterGroup"
 		case !sameStr(c.group["SecurityGroupId"], g.SecurityGroupID):
 			return false, "the SecurityGroupId of its WriterGroup"
+		case !sameServices(c.group["SecurityKeyServices"], g.SecurityKeyServices):
+			return false, "the SecurityKeyServices of its WriterGroup"
 		case !sameU32(c.group["MaxNetworkMessageSize"], g.MaxNetworkMessageSize):
 			return false, "the MaxNetworkMessageSize of its WriterGroup"
 		case uadp.GroupVersion != 0 && !sameU32(c.group["MessageSettings/GroupVersion"], uadp.GroupVersion):
@@ -335,12 +348,16 @@ func sameCommAt(cfg *ua.PubSubConfiguration2DataType, l *uafx.PubSubCommunicatio
 			return false, "the SecurityMode of its DataSetReader"
 		case !sameStr(c.reader["SecurityGroupId"], r.SecurityGroupID):
 			return false, "the SecurityGroupId of its DataSetReader"
+		case !sameServices(c.reader["SecurityKeyServices"], r.SecurityKeyServices):
+			return false, "the SecurityKeyServices of its DataSetReader"
 		case !sameMetaData(c.reader["DataSetMetaData"], r.DataSetMetaData):
 			return false, "the DataSetMetaData of its DataSetReader"
 		case !sameI32(c.rgroup["SecurityMode"], int32(rg.SecurityMode)):
 			return false, "the SecurityMode of its ReaderGroup"
 		case !sameStr(c.rgroup["SecurityGroupId"], rg.SecurityGroupID):
 			return false, "the SecurityGroupId of its ReaderGroup"
+		case !sameServices(c.rgroup["SecurityKeyServices"], rg.SecurityKeyServices):
+			return false, "the SecurityKeyServices of its ReaderGroup"
 		case !sameU32(c.rgroup["MaxNetworkMessageSize"], rg.MaxNetworkMessageSize):
 			return false, "the MaxNetworkMessageSize of its ReaderGroup"
 		case !sameConn(c.rconn, conn):
@@ -427,11 +444,42 @@ func sameConn(have map[string]*ua.Variant, want *ua.PubSubConnectionDataType) bo
 		sameStr(have["Address/NetworkInterface"], iface)
 }
 
+// sameServices reports whether have, the SecurityKeyServices of a group or
+// reader, are want: the same EndpointDescriptions, every field of them, in
+// the same order (Part 14 §6.2.5.4). An absent Property and a null one are
+// the empty array.
+func sameServices(have *ua.Variant, want []*ua.EndpointDescription) bool {
+	var eps []*ua.ExtensionObject
+	switch v := valueOf(have).(type) {
+	case nil:
+	case []*ua.ExtensionObject:
+		eps = v
+	default:
+		return false
+	}
+	return slices.EqualFunc(eps, want, func(h *ua.ExtensionObject, w *ua.EndpointDescription) bool {
+		return w != nil && sameEO(h, ua.NewExtensionObject(w))
+	})
+}
+
+// securedWith reports whether a group or the reader of the endpoint has one
+// of the SecurityGroups groups.
+func (c *commActual) securedWith(groups map[string]bool) bool {
+	for _, props := range []map[string]*ua.Variant{c.group, c.rgroup, c.reader} {
+		if gid, ok := valueOf(props["SecurityGroupId"]).(string); ok && groups[gid] {
+			return true
+		}
+	}
+	return false
+}
+
 // Settings adoption cannot prove equal (library interpretation of design
 // §6.6): the address space of Part 14 §9.1 shows them as Objects or
 // structures whose content is transport or encoding specific, or the AC
 // may not expose them. A configuration with one is never adopted: its
-// endpoints are closed and created again.
+// endpoints are closed and created again. TransportSettings are among them:
+// the members of the TransportSettings Objects are Optional (Part 14 §9.3.1)
+// and do not tell which structure is configured.
 
 // structure returns the structure of eo, nil if it has none that is known.
 func structure(eo *ua.ExtensionObject) any {
@@ -473,8 +521,8 @@ func unprovableWriter(conn *ua.PubSubConnectionDataType, g *ua.WriterGroupDataTy
 		return "its WriterGroup has a PublishingOffset"
 	case !extobj.Absent(g.TransportSettings):
 		return "its WriterGroup has TransportSettings"
-	case len(g.GroupProperties) > 0, len(g.LocaleIDs) > 0, len(g.SecurityKeyServices) > 0:
-		return "its WriterGroup has GroupProperties, LocaleIds or SecurityKeyServices"
+	case len(g.GroupProperties) > 0, len(g.LocaleIDs) > 0:
+		return "its WriterGroup has GroupProperties or LocaleIds"
 	case !extobj.Absent(w.TransportSettings), !extobj.Absent(w.MessageSettings):
 		return "its DataSetWriter has TransportSettings or MessageSettings"
 	}
@@ -490,12 +538,10 @@ func unprovableReader(conn *ua.PubSubConnectionDataType, rg *ua.ReaderGroupDataT
 	switch {
 	case !extobj.Absent(rg.TransportSettings), !extobj.Absent(rg.MessageSettings):
 		return "its ReaderGroup has TransportSettings or MessageSettings"
-	case len(rg.GroupProperties) > 0, len(rg.SecurityKeyServices) > 0:
-		return "its ReaderGroup has GroupProperties or SecurityKeyServices"
+	case len(rg.GroupProperties) > 0:
+		return "its ReaderGroup has GroupProperties"
 	case !extobj.Absent(r.TransportSettings), !extobj.Absent(r.MessageSettings):
 		return "its DataSetReader has TransportSettings or MessageSettings"
-	case len(r.SecurityKeyServices) > 0:
-		return "its DataSetReader has SecurityKeyServices"
 	}
 	if !extobj.Absent(r.SubscribedDataSet) {
 		if _, ok := structure(r.SubscribedDataSet).(*ua.TargetVariablesDataType); !ok {

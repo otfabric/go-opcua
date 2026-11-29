@@ -127,6 +127,17 @@ func TestPubSubInformationModel(t *testing.T) {
 	v, err = c.Node(pn["PublishedData"].NodeID.NodeID).Value(ctx)
 	require.NoError(t, err)
 	require.Len(t, v.Value(), 1)
+	// Its Namespaces are those of the server when it started (Part 14
+	// §6.2.3.2.2), index 1 first (Part 5 §12.31).
+	v, err = c.Node(pn["DataSetMetaData"].NodeID.NodeID).Value(ctx)
+	require.NoError(t, err)
+	uris := v.Value().(*ua.ExtensionObject).Value.(*ua.DataSetMetaDataType).Namespaces
+	require.NotEmpty(t, uris)
+	for i, u := range uris {
+		ns, err := srv.Namespace(i + 1)
+		require.NoError(t, err)
+		require.Equal(t, ns.Name(), u)
+	}
 
 	v, err = c.Node(nid(id.PublishSubscribeStatusState)).Value(ctx)
 	require.NoError(t, err)
