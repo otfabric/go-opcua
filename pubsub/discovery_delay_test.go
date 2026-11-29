@@ -126,9 +126,10 @@ func TestDiscoveryDelayGone(t *testing.T) {
 	require.Equal(t, message.DiscoveryApplicationInformation, got[0].Type)
 
 	// Nor is the configuration of a group that does not run announced.
-	bus.inject(url, "", probeBytes(t, probeOf(message.InformationDataSetWriterConfig, 2), 5))
-	require.Eventually(t, func() bool { return bus.settled(url) }, 5*time.Second, time.Millisecond)
-	require.Len(t, announcements(t, url), before+1)
+	pub.lock()
+	require.Empty(t, pub.answersLocked(c, probeOf(message.InformationDataSetWriterConfig, 2), time.Now(), false))
+	require.Empty(t, c.delayed)
+	pub.unlock()
 
 	bus.inject(url, "", probeBytes(t, &message.DiscoveryRequest{ProbeType: message.ProbeFindApplications}, 5))
 	require.NoError(t, pub.Disable(cid))
