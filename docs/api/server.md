@@ -603,10 +603,15 @@ type BaseEvent struct {
 	// audit marks an audit event: only the sessions an
 	// EventAccessController allows receive it.
 
+	// receiveTime is the ReceiveTime of an event whose Fields have none;
+	// completeEvent sets it.
+
 }
 ```
 
 BaseEvent contains fields for a BaseEventType event. Set Fields to include user-defined properties that clients can select via custom BrowsePath names in their EventFilter SelectClauses.
+
+The server provides what an event always has (Part 5 §6.4.2) and the application leaves unset, without changing the BaseEvent: the EventId, the EventType (BaseEventType), the Time and the ReceiveTime (the time of the report), and the Message (the BrowseName of the SourceNode, or of the node the event is reported on). An application that receives an event from another server sets its EventID and Time, and ReceiveTime, when it is not the time of the report, in Fields.
 
 ### type BaseSessionObserver
 
@@ -5639,6 +5644,8 @@ func (s *Server) EmitBaseEvent(nodeID *ua.NodeID, event *BaseEvent) error
 
 EmitBaseEvent emits a BaseEventType event to all event-monitored items watching nodeID. It applies each item's OfType check and full WhereClause before selecting fields.
 
+The event gets the fields of [BaseEvent](#type-baseevent) the application leaves unset. It goes to the items of nodeID only: an application whose events are to be "accessible subscribing to the Events of the Server Object" (Part 5 §8.3.2) uses [Server.ReportEvent](#func-server-reportevent), or emits the event at the Server Object too, then with an EventID of its own, the same at every node.
+
 #### func (Server) EmitEvent
 
 ```go
@@ -5920,7 +5927,15 @@ func (s *Server) ReportAuditEvent(ctx context.Context, ev *BaseEvent, notifiers 
 
 ReportAuditEvent reports an audit event (Part 5 §6.4.3) of an application method, for example one of the AuditUpdateMethodEventType subtypes a companion specification defines, when auditing is on ([WithAuditing](#func-withauditing)); it returns whether the event was reported.
 
-The event goes to the event items of the Server object and of the notifiers given. Like the audit events of the server itself, only the sessions an [EventAccessController](#type-eventaccesscontroller) allows receive it. ReportAuditEvent sets what ev leaves unset: the EventId, the Time, the Severity (100) and the AuditEventType fields ActionTimeStamp, ServerId, ClientAuditEntryId and ClientUserId, the last two from the [MethodCaller](#type-methodcaller) of ctx. ev.Fields should carry Status and the fields of the event type. A subscription whose event queue is full is waited for a while (as for the events of conditions), so do not call it with a lock held that other calls need.
+The event goes to the event items of the Server object, of the notifiers given and of those above them ([Server.ReportEvent](#func-server-reportevent)). Like the audit events of the server itself, only the sessions an [EventAccessController](#type-eventaccesscontroller) allows receive it. ReportAuditEvent sets what ev leaves unset: the fields of [BaseEvent](#type-baseevent) the server provides, the Severity (100), the SourceNode (the Server Object) and the AuditEventType fields ActionTimeStamp, ServerId, ClientAuditEntryId and ClientUserId, the last two from the [MethodCaller](#type-methodcaller) of ctx. ev.Fields should carry Status and the fields of the event type. A subscription whose event queue is full is waited for a while (as for the events of conditions), so do not call it with a lock held that other calls need.
+
+#### func (Server) ReportEvent
+
+```go
+func (s *Server) ReportEvent(ev *BaseEvent, notifiers ...*ua.NodeID)
+```
+
+ReportEvent reports an event at the Server Object, "the root notifier of a Server", through which "All Events of the Server shall be accessible" (Part 5 §8.3.2, Part 3 §7.17), at the notifiers given, and at the notifiers that refer to one of them with HasNotifier, directly or through others ("If the TargetNode of a Reference of this type generates an Event, then this Event shall also be provided in the SourceNode of the Reference", Part 3 §7.18). It is one event, with the same EventId, Time and ReceiveTime at every notifier, and it is reported once at each. The event gets the fields of [BaseEvent](#type-baseevent) the application leaves unset. [Server.ReportAuditEvent](#func-server-reportauditevent) reports audit events.
 
 #### func (Server) ReservePubSubIDs
 

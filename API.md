@@ -2333,6 +2333,7 @@ type EventEmitter interface {
 
 func (s *Server) EmitEvent(nodeID *ua.NodeID, fields *ua.EventFieldList) error
 func (s *Server) EmitBaseEvent(nodeID *ua.NodeID, event *BaseEvent) error
+func (s *Server) ReportEvent(ev *BaseEvent, notifiers ...*ua.NodeID)
 ```
 
 ```go
@@ -2354,6 +2355,14 @@ type BaseEvent struct {
 `EmitBaseEvent` delivers a `BaseEventType`-shaped event, applying each item's full
 EventFilter — including `OfType`, `Equals`, `GreaterThan(OrEqual)`, `LessThan(OrEqual)`,
 `And`, `Or`, and `Not` WhereClause operators — before selecting and delivering fields.
+It reports at that node only. `ReportEvent` reports one event at the Server Object, through
+which "All Events of the Server shall be accessible" (Part 5 §8.3.2), at the notifiers given
+and at those that refer to them with HasNotifier (Part 3 §7.18), once at each.
+
+What an event always has (Part 5 §6.4.2) and the application leaves unset is the server's:
+the EventId, the EventType (BaseEventType), the Time and the ReceiveTime (the time of the
+report), and the Message (the BrowseName of the SourceNode, or of the notifier). The
+`BaseEvent` of the application is not changed, and neither is a field it set.
 
 **Custom event subtypes:** Register any `NodeClassObjectType` node in the server
 address space (any namespace) and pass its NodeID as the `OfType` operand. The server
@@ -2531,8 +2540,8 @@ func WithAuditing(enabled bool) Option
 func WithChangeAuditing(enabled bool) Option
 func (s *Server) SetAuditing(enabled bool)
 func (s *Server) Auditing() bool
-// an audit event of the application (Part 5 §6.4.3), to the sessions an
-// EventAccessController allows
+// an audit event of the application (Part 5 §6.4.3), reported as ReportEvent
+// does, to the sessions an EventAccessController allows
 func (s *Server) ReportAuditEvent(ctx context.Context, ev *BaseEvent, notifiers ...*ua.NodeID) bool
 type EventAccessController interface { // RBACAccessController: ReceiveEvents
     CheckReceiveEvents(ctx context.Context, session *Session, eventType *ua.NodeID) ua.StatusCode
