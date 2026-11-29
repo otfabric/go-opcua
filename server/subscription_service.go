@@ -61,7 +61,9 @@ func (s *SubscriptionService) deleteAll() {
 	}
 	s.Mu.Unlock()
 	for _, id := range ids {
-		s.DeleteSubscription(id)
+		// Not DeleteSubscription: the client learns that the server stops
+		// from its connection, not that it has no subscriptions.
+		s.deleteSubscription(id)
 	}
 }
 
@@ -75,11 +77,22 @@ func (s *SubscriptionService) reopen() {
 
 // DeleteSubscription removes all references to a subscription and all monitored items pointed at it.
 func (s *SubscriptionService) DeleteSubscription(id uint32) {
+	if sub := s.deleteSubscription(id); sub != nil {
+		sess, _ := sub.sessionChannel()
+		s.endPublishRequests(sess)
+	}
+}
+
+// deleteSubscription is DeleteSubscription that leaves the queued Publish
+// requests of the session alone. It returns nil when there was no such
+// subscription.
+func (s *SubscriptionService) deleteSubscription(id uint32) *Subscription {
 	s.Mu.Lock()
 	sub := s.removeNeedsLock(id)
 	s.Mu.Unlock()
 
 	s.finishDelete(id, sub)
+	return sub
 }
 
 // removeNeedsLock takes the subscription out of the table so that no further
@@ -368,6 +381,10 @@ func (s *SubscriptionService) Publish(ctx context.Context, sc *uasc.SecureChanne
 
 	s.srv.queuePublishRequest(session, PubReq{Req: req, ID: reqID, Channel: sc, received: time.Now()})
 
+	// The last subscription may have left the session, and the requests queued
+	// before this one may have been answered, since it was looked at above.
+	s.endPublishRequests(session)
+
 	// per opcua spec, we don't respond now.  When data is available on the subscription,
 	// the Subscription will respond in the background.
 	return nil, nil
@@ -479,6 +496,33 @@ func (s *SubscriptionService) releasePublishRequests(sess *session, status ua.St
 	}
 }
 
+// endPublishRequests answers the Publish requests queued for a session without
+// subscriptions: with the StatusChangeNotifications kept for the session, then
+// with Bad_NoSubscription ("If this is the last Subscription for the Session,
+// then all Publish requests still queued for that Session are de-queued and
+// shall be returned with Bad_NoSubscription", Part 4 §5.14.8.1). No
+// subscription would ever answer them.
+func (s *SubscriptionService) endPublishRequests(sess *session) {
+	if sess == nil || s.sessionHasSubscriptions(sess) {
+		return
+	}
+	for {
+		pr, ok := s.srv.takePublishRequest(sess)
+		if !ok {
+			return
+		}
+		change, ok := sess.takeStatusChange()
+		if !ok {
+			s.srv.faultPublishRequest(pr, nil, ua.StatusBadNoSubscription)
+			continue
+		}
+		resp := statusChangeResponse(pr.Req, change, s.ackPublishAcknowledgements(sess, pr.Req.SubscriptionAcknowledgements))
+		if err := s.srv.sendPublishResponse(pr.replyChannel(nil), pr.ID, resp); err != nil {
+			sess.addStatusChange(change)
+		}
+	}
+}
+
 // deleteSessionSubscriptions deletes the subscriptions of the session with
 // the given authentication token.
 func (s *SubscriptionService) deleteSessionSubscriptions(authToken *ua.NodeID) {
@@ -491,7 +535,9 @@ func (s *SubscriptionService) deleteSessionSubscriptions(authToken *ua.NodeID) {
 	}
 	s.Mu.Unlock()
 	for _, id := range toDelete {
-		s.DeleteSubscription(id)
+		// Not DeleteSubscription: the Publish requests of a session that is
+		// closed are answered with Bad_SessionClosed.
+		s.deleteSubscription(id)
 	}
 }
 
@@ -644,9 +690,7 @@ func (s *SubscriptionService) TransferSubscriptions(ctx context.Context, sc *uas
 			continue
 		}
 		m.sub.sendStatusChange(m.from, m.channel)
-		if !s.sessionHasSubscriptions(m.from) {
-			s.releasePublishRequests(m.from, ua.StatusBadNoSubscription)
-		}
+		s.endPublishRequests(m.from)
 	}
 
 	return &ua.TransferSubscriptionsResponse{
@@ -731,6 +775,9 @@ func (s *SubscriptionService) DeleteSubscriptions(ctx context.Context, sc *uasc.
 
 	for subid, sub := range removed {
 		s.finishDelete(subid, sub)
+	}
+	if len(removed) > 0 {
+		s.endPublishRequests(session)
 	}
 	return &ua.DeleteSubscriptionsResponse{
 		ResponseHeader: &ua.ResponseHeader{

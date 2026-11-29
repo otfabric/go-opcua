@@ -2,6 +2,7 @@
 
 ## v1.43.0
 
+**Status:** draft
 **Date:** 2026-11-29
 **Previous release:** v1.42.1
 
@@ -370,6 +371,8 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - client (a specification fix, OPC 10000-4 §6.7: "the Client shall only create a new Session if ActivateSession fails"): a connection lost while AutoReconnect activates the session on a new secure channel, or an ActivateSession that is not answered in time, does not cost the session any more. The client opens another channel and activates the session again; its subscriptions stay in it and are not transferred. A fault of the server leads to a new session at once, as before, and so do 10 attempts in a row without an answer: a server that closes the connection or is silent instead of answering keeps the client waiting for up to 10 times the `ReconnectInterval` or the `RequestTimeout` before the client creates a new session. When the server has processed the request and the response was lost, it refuses the repeated one on a channel with signatures, because it uses a serverNonce once (§5.7.3.1); the session is then replaced and its subscriptions transferred. The same for a password or token in an EccEncryptedSecret, whose ephemeral key is spent with the first request.
 
 ### Fixed
+
+- server: when the last Subscription of a Session is deleted, by DeleteSubscriptions or because its lifetime expired, the Publish requests queued for the Session are answered with `Bad_NoSubscription` (OPC 10000-4 §5.14.8.1), where only TransferSubscriptions did so; a Publish request that arrives as the last Subscription leaves is answered too. They waited for a new Subscription, or for their timeout. A Session that is closed still answers them with `Bad_SessionClosed`.
 - pubsub/uadp: a DataSetMessage whose value failed to encode (nested too deep) was sent cut off if it shared its NetworkMessage with others; it is an encode error.
 - server: the attributes of a Node were read without a lock by `BrowseName`, `DisplayName`, `NodeClass` and other methods while a Write or `SetAttribute` stored one, a concurrent access of a map; the NodeClass of a Node was converted in the stored DataValue on each read; the value function of a Node was called with the Node locked (`Node.Attribute`, the InputArguments of a Call).
 - server: the ModellingRules Folder of the ServerCapabilities (`i=2999`) was empty. It now organizes the five ModellingRules of namespace 0. OPC 10000-5 §6.3.2 describes the Folder as "an entry point to browse to all ModellingRules supported by the Server". `server/testdata/nodeset_golden.txt` gets these 10 references.
@@ -384,6 +387,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 
 ### Tests
 
+- server: `TestDeleteSubscriptions_EndsPublishRequests`, `TestDeleteSubscription_EndsPublishRequests`, `TestDeleteSessionSubscriptions_LeavesPublishRequests`, `TestPublish_LastSubscriptionLeaves`.
 - The distribution and the fixed layout of UADP NetworkMessages: `TestAscendingFillsUp`, `TestSeparateNetworkMessages`, `TestSeparateHeaders`, `TestUnencodableDataSetMessage`, `TestFixedLayoutWriters` (the fixed layout with UInt16 and UInt64 PublisherIds, unsecured, signed and encrypted, publisher to subscriber, with writers disabled), `TestStaticAndDynamic`, `TestStaticLayoutErrors`, `TestStaticEvents`, `TestStaticQueues`, `TestReaderNetworkMessageNumber`, `TestReaderDataSetOffset`, `TestReaderGroupVersion` and `TestReaderMinorVersion` (`pubsub`); `TestLayoutWithoutPayloadHeader`, `TestLayoutSecured`, `TestConfiguredSize`, `TestLayoutErrors` and `TestMessageSizeAndOverhead` (`pubsub/uadp`); `FuzzDecode` decodes with positions too. The case "two messages without payload header" of `TestEncodeErrors` was an error the specification does not have; it is encoded in `TestLayoutWithoutPayloadHeader`.
 - server: `TestSample_KeepsParametersOfItsBegin`: ModifyMonitoredItems while a sample is being read gives the new client handle, filter and timestamps to the samples begun after it only.
 - conformance/session: `TestClient_ServerPublishedOnAnotherPort` takes its fixed port with `testport.BindTCP`.
