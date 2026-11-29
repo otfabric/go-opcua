@@ -1049,13 +1049,41 @@ does not know is refused is library policy for all of them.
 ### Credentials of a broker
 
 The ResourceUri and AuthenticationProfileUri of broker TransportSettings name
-the credentials (Part 14 §6.4.2.2 to §6.4.2.6). The runtime has no
-KeyCredentialConfiguration to look them up in; the `WithTransportConfig` hook,
-which has the configuration of the connection, sets them in the
-`transport.Config`.
+the credentials (Part 14 §6.4.2.2 to §6.4.2.6): "to look up a configured key
+from the corresponding KeyCredentialConfigurationType instance". On a server
+those are the KeyCredentials of `server.WithKeyCredentials`:
 
+```go
+server.WithKeyCredentials(server.KeyCredential{Name: "plant broker", KeyCredential: pubsub.KeyCredential{
+	ResourceURI:  "mqtts://line1@broker.example.com:8883", // the ResourceUri of the connection
+	ProfileURI:   pubsub.ProfileMQTTUserName,               // or pubsub.ProfileAMQPSASLPlain
+	EndpointURLs: []string{"mqtts://broker.example.com:8883"},
+	CredentialID: "line1",
+	Secret:       password,
+}})
+```
+
+Without a server `pubsub.WithKeyCredentials` is the lookup. The
+`WithTransportConfig` hook, which has the configuration of the connection and
+comes first, sets any credentials in the `transport.Config`.
+
+- The KeyCredential of a connection has its ResourceUri, its
+  AuthenticationProfileUri as the ProfileUri (empty: "the transport will choose
+  one", §6.4.2.2.2), a ProfileUri of the transport, and an EndpointUrl with the
+  scheme, host and port of the broker. Who may configure a connection can thus
+  not send the secret to another broker, nor without TLS to one whose
+  EndpointUrls have TLS.
+- Each has an Object in the KeyCredentialConfiguration folder (Part 12 §8.6.4,
+  §8.6.5) with ResourceUri, ProfileUri and EndpointUrls, whose RolePermissions
+  are for SecurityAdmin and ConfigureAdmin (the `DefaultAccessController` does
+  not enforce them). The secret and the CredentialId are in no node, event, log
+  or error; `pubsub.KeyCredential` prints and marshals without the secret.
+- `Server.SetKeyCredential` replaces the CredentialId and the secret. A
+  connection that is open keeps the ones it has until it is opened again. The
+  push model (CreateCredential, GetEncryptingKey, UpdateCredential and
+  DeleteCredential, Part 12 §8.6) and the ServiceStatus are not implemented.
 - A PubSubConnection with one of the two is in the Error state, and nothing is
-  opened, while the hook gives no credentials: no Username, no `username`
+  opened, while neither the hook nor a KeyCredential gives credentials: no Username, no `username`
   connection property and no TLS client certificate (§6.4.2.2.2). It tries again
   as after any failure to open. An AuthenticationProfileUri without ResourceUri
   asks for credentials too (library interpretation).

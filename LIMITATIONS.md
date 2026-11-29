@@ -116,6 +116,11 @@ behaviour you may notice, and the deviations of peers are in
   SubscribedDataSets (Bad_NotSupported). The ConfigurationVersion (§9.1.3.2, §9.1.3.7.6) does
   not follow changes made on the runtime directly (`Server.PubSub()`) and the
   Methods of the Security Key Service.
+- The KeyCredentials of brokers (`server.WithKeyCredentials`, Part 14 §6.4.2.2,
+  Part 12 §8.6.5, v1.43.0) are those of the application: the Methods of the push
+  model of Part 12 §8.6, the CredentialId and ServiceStatus Properties and the
+  audit events are not there, and neither are credentials of a single queue and
+  the KeyCredential of an SKS with a user name (Part 14 §6.2.5.4).
 - The push model of the Security Key Service (Part 14 §8.6, §8.7,
   `security.KeyPusher`, `server.SKSKeyPusher`, v1.43.0): the previous key is not pushed: SetSecurityKeys (§9.1.3.3) has no argument for
   it. A target (`EnableSecurityKeyPush`) has one KeyRing per SecurityGroupId:

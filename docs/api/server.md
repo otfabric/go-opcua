@@ -2358,6 +2358,18 @@ IssuedTokenValidator validates an IssuedIdentityToken (a JWT, a Kerberos ticket 
 
 Return nil to accept the token, or an error to reject it (ua.StatusBadIdentityTokenRejected or ua.StatusBadUserAccessDenied).
 
+### type KeyCredential
+
+```go
+type KeyCredential struct {
+	// Name is the BrowseName of the Object.
+	Name string
+	pubsub.KeyCredential
+}
+```
+
+KeyCredential is a KeyCredential of a server with the Name of its KeyCredentialConfigurationType Object (OPC 10000-12 §8.6.5).
+
 ### type LDSOption
 
 ```go
@@ -4141,6 +4153,16 @@ func WithIssuedTokenValidator(v IssuedTokenValidator) Option
 WithIssuedTokenValidator registers the validator called during ActivateSession when the client presents an IssuedIdentityToken. EnableAuthMode(ua.UserTokenTypeIssuedToken) must also be called.
 
 If no validator is registered the server rejects all issued tokens, as it does X.509 user tokens without an X509UserValidator.
+
+#### func WithKeyCredentials
+
+```go
+func WithKeyCredentials(creds ...KeyCredential) Option
+```
+
+WithKeyCredentials sets the KeyCredentials of the server for the brokers of its PubSubConnections: the ResourceUri and AuthenticationProfileUri of broker TransportSettings select one of them (OPC 10000-14 §6.4.2.2, [pubsub.WithKeyCredentials](https://pkg.go.dev/github.com/otfabric/go-opcua/pubsub#WithKeyCredentials)). Each has an Object of KeyCredentialConfigurationType in the KeyCredentialConfiguration folder of ServerConfiguration with its ResourceUri, ProfileUri and EndpointUrls (OPC 10000-12 §8.6.4, §8.6.5), for the roles SecurityAdmin and ConfigureAdmin. The CredentialId, an optional Property, and the secret are in no node; the server keeps both in memory, and [Server.SetKeyCredential](#func-server-setkeycredential) replaces them. The Methods of the push model (§8.6.3, §8.6.6 to §8.6.8) are not served.
+
+A KeyCredential needs a Name, a pair of ResourceUri and ProfileUri that no other one has, EndpointUrls, which limit the brokers it is sent to, and a CredentialId. It needs [WithPubSub](#func-withpubsub).
 
 #### func WithLocalDiscoveryServer
 
@@ -6394,6 +6416,14 @@ func (s *Server) SetHistorian(h HistoryProvider)
 ```
 
 SetHistorian attaches a HistoryProvider for HistoryRead support. Pass nil to disable historical access (HistoryRead returns BadHistoryOperationUnsupported). A provider that also implements [EventHistoryProvider](#type-eventhistoryprovider) keeps the event history of the HistoricalEventNodes ([Server.EnableEventHistory](#func-server-enableeventhistory)). The HistoryServerCapabilities report what the provider supports; their AggregateFunctions folder organizes the Aggregates of its processed reads (see [AggregateFunctionLister](#type-aggregatefunctionlister)).
+
+#### func (Server) SetKeyCredential
+
+```go
+func (s *Server) SetKeyCredential(name, credentialID, secret string) error
+```
+
+SetKeyCredential replaces the CredentialId and the secret of the KeyCredential of [WithKeyCredentials](#func-withkeycredentials) called name, as UpdateCredential does (OPC 10000-12 §8.6.7). A connection uses them when it is opened the next time. It returns Bad\_NotFound if there is no such KeyCredential and Bad\_InvalidArgument for an empty CredentialId.
 
 #### func (Server) SetNamespaceDefaults
 

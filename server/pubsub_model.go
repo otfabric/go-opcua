@@ -139,8 +139,9 @@ func (s *Server) buildPubSubModel() error {
 	pdsDir := s.ownNode(id.PublishSubscribePublishedDataSets)
 	status := s.ownNode(id.PublishSubscribeStatus)
 	state := s.ownNode(id.PublishSubscribeStatusState)
-	if root == nil || pdsDir == nil || status == nil || state == nil {
-		return errors.New("server: pubsub: the PublishSubscribe object is missing from namespace 0")
+	if root == nil || pdsDir == nil || status == nil || state == nil ||
+		s.cfg.keyCredentials != nil && s.Node(ua.NewNumericNodeID(0, id.KeyCredentialConfiguration)) == nil {
+		return errors.New("server: pubsub: the PublishSubscribe object is missing from namespace 0, or the KeyCredentialConfiguration of WithKeyCredentials")
 	}
 	m := &pubsubModel{s: s, rt: rt, ns: s.pubsubNamespace(), root: root, pdsDir: pdsDir,
 		comps: map[pubsub.ComponentID]*psComp{}, byNode: map[string]pubsub.ComponentID{}}
@@ -166,6 +167,7 @@ func (s *Server) buildPubSubModel() error {
 		n.mu.Unlock()
 	}
 	m.setCapabilities()
+	m.buildKeyCredentials()
 	m.bindRootDiagnostics()
 	s.restrictPubSubMethods()
 

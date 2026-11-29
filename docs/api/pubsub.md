@@ -32,6 +32,17 @@ PubSub Actions (Part 14 §6.2.11.2 in 1.05) call Action targets over PubSub. A R
 
 ```go
 const (
+	// ProfileMQTTUserName is user name and password of an MQTT broker.
+	ProfileMQTTUserName = "http://opcfoundation.org/UA-Profile/Authentication/mqtt-username"
+	// ProfileAMQPSASLPlain is user name and password of an AMQP broker.
+	ProfileAMQPSASLPlain = "http://opcfoundation.org/UA-Profile/Authentication/amqp-sasl-plain"
+)
+```
+
+The ProfileUris of a [KeyCredential](#type-keycredential) the runtime uses (Part 12 §8.6.5).
+
+```go
+const (
 	MQTTVersion311           = mqtttransport.Version311
 	MQTTVersion5             = mqtttransport.Version5
 	MQTTVersionBestAvailable = mqtttransport.VersionBestAvailable
@@ -1081,6 +1092,52 @@ type FieldMetaDataResolver interface {
 
 FieldMetaDataResolver is implemented by a [DataSource](#type-datasource) that can describe a published variable. The runtime uses it to complete the DataSetMetaData of PublishedDataItems that were configured without one. The returned FieldMetaData needs no name; nil means unknown.
 
+### type KeyCredential
+
+```go
+type KeyCredential struct {
+	// ResourceURI "uniquely identifies the resource that accepts the
+	// KeyCredentials".
+	ResourceURI string
+	// ProfileURI is the authentication mechanism.
+	ProfileURI string
+	// EndpointURLs are "the URLs that the Server uses to access the resource":
+	// the credential is sent to a broker of these schemes, hosts and ports
+	// only, whatever the Address of a connection with the ResourceUri.
+	EndpointURLs []string
+	// CredentialID is the identifier, the user name.
+	CredentialID string
+	// Secret is the secret, the password.
+	Secret string `json:"-"`
+}
+```
+
+KeyCredential is a KeyCredential of a broker as a KeyCredentialConfigurationType instance has it (Part 12 §8.6.5), with its secret (§8.6.7). It prints, and marshals to JSON, without the secret.
+
+#### func (KeyCredential) GoString
+
+```go
+func (c KeyCredential) GoString() string
+```
+
+GoString implements fmt.GoStringer.
+
+#### func (KeyCredential) LogValue
+
+```go
+func (c KeyCredential) LogValue() slog.Value
+```
+
+LogValue implements slog.LogValuer.
+
+#### func (KeyCredential) String
+
+```go
+func (c KeyCredential) String() string
+```
+
+String implements fmt.Stringer.
+
 ### type KeySourceLookup
 
 ```go
@@ -1268,6 +1325,14 @@ func WithJSONDecompressionLimit(n int) Option
 ```
 
 WithJSONDecompressionLimit sets the largest JSON NetworkMessage a subscriber decompresses from a gzip compressed message (Part 14 §7.3.4.9.1); larger ones are decode errors. The default is DefaultJSONDecompressionLimit.
+
+#### func WithKeyCredentials
+
+```go
+func WithKeyCredentials(lookup func(resourceURI string) []KeyCredential) Option
+```
+
+WithKeyCredentials adds a lookup of the KeyCredentials with a ResourceUri, for a connection whose TransportSettings have one (Part 14 §6.4.2.2.1) and which the WithTransportConfig hooks and its properties give no credentials. The first credential that fits is used: its ResourceUri, its ProfileUri (the AuthenticationProfileUri, or any if that is empty: "the transport will choose one", §6.4.2.2.2), which must be one of the transport, ProfileMQTTUserName or ProfileAMQPSASLPlain, and its EndpointUrls. Lookups are asked in the order they were added, each time the connection is opened. They must not block.
 
 #### func WithKeySource
 

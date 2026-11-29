@@ -293,6 +293,8 @@ type serverConfig struct {
 	// pubsubTop are the top-level fields of the PubSub configuration
 	// (WithPubSubDefaultSecurityKeyServices, WithPubSubConfigurationProperties).
 	pubsubTop pubsubTop
+	// keyCredentials are those of WithKeyCredentials.
+	keyCredentials *keyCredentials
 
 	// diagnosticsOff starts the server with EnabledFlag false
 	// (WithServerDiagnostics).
@@ -398,6 +400,9 @@ func New(opts ...Option) (*Server, error) {
 	}
 	if len(cfg.pubsubTop.services)+len(cfg.pubsubTop.props) > 0 && cfg.pubsub == nil {
 		return nil, stderrors.New("server: WithPubSubDefaultSecurityKeyServices and WithPubSubConfigurationProperties need WithPubSub")
+	}
+	if cfg.keyCredentials != nil && cfg.pubsub == nil {
+		return nil, stderrors.New("server: WithKeyCredentials needs WithPubSub")
 	}
 	if cfg.roleSetStore != nil && cfg.roleMgmt == nil {
 		return nil, stderrors.New("server: WithRoleSetStore needs WithRoleManagement")

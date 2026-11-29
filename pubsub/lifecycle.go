@@ -144,7 +144,7 @@ func (p *PubSub) stopConnection(c *connection) {
 // errTransportConfig is the error of a connection whose transport
 // configuration is not complete: opened without, it could lack the security
 // the hook sets up.
-var errTransportConfig = errors.New("pubsub: the WithTransportConfig hook panicked")
+var errTransportConfig = errors.New("pubsub: the WithTransportConfig or WithKeyCredentials hook panicked")
 
 // transportConfig builds the transport configuration of a connection, for its
 // address or that of one of its writer groups. p.mu is held.
@@ -165,6 +165,17 @@ func (p *PubSub) transportConfig(c *connection, url, iface string) (transport.Co
 	for _, f := range p.opts.transportConfig {
 		if p.protect("WithTransportConfig", func() { f(c.cfg, &cfg) }) {
 			return cfg, errTransportConfig
+		}
+	}
+	if auth := brokerAuthOf(c.cfg.TransportSettings); auth.resource != "" && !hasCredentials(&cfg) {
+		for _, f := range p.opts.keyCredentials {
+			var creds []KeyCredential
+			if p.protect("WithKeyCredentials", func() { creds = f(auth.resource) }) {
+				return cfg, errTransportConfig
+			}
+			if useCredential(auth, creds, &cfg) {
+				break
+			}
 		}
 	}
 	return cfg, checkCredentials(c.cfg.TransportSettings, &cfg)
@@ -194,6 +205,8 @@ func (p *PubSub) runConnection(ctx context.Context, c *connection, gen uint64, k
 		if ctx.Err() != nil {
 			return
 		}
+		// The credentials may be others at the next attempt.
+		configured = configured && len(p.opts.keyCredentials) == 0
 		p.lock()
 		if c.gen == gen {
 			p.setState(&c.base, ua.PubSubStateError, err)

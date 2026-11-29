@@ -5,6 +5,11 @@ package pubsub
 import (
 	"errors"
 	"fmt"
+	"log/slog"
+	"net"
+	"net/url"
+	"slices"
+	"strings"
 
 	"github.com/otfabric/go-opcua/pubsub/transport"
 	"github.com/otfabric/go-opcua/ua"
@@ -80,14 +85,100 @@ var errNoCredentials = errors.New("pubsub: the TransportSettings have a Resource
 // authentication or anonymous authentication shall be assumed" (Part 14
 // §6.4.2.2.1), so not otherwise, and without a suitable authentication
 // mechanism "the State of the PubSubConnection is set to Error" (§6.4.2.2.2).
-// Which credentials these URIs name is for the application, whose
-// [WithTransportConfig] hook has the configuration of the connection.
+// [WithTransportConfig] and [WithKeyCredentials] give them.
 func checkCredentials(conn *ua.ExtensionObject, cfg *transport.Config) error {
-	if brokerAuthOf(conn) == (brokerAuth{}) || cfg.Username != "" || cfg.Properties["username"] != "" {
-		return nil
-	}
-	if t := cfg.TLSConfig; t != nil && (len(t.Certificates) > 0 || t.GetClientCertificate != nil) {
+	if brokerAuthOf(conn) == (brokerAuth{}) || hasCredentials(cfg) {
 		return nil
 	}
 	return errNoCredentials
+}
+
+// hasCredentials reports whether a transport has credentials.
+func hasCredentials(cfg *transport.Config) bool {
+	t := cfg.TLSConfig
+	return cfg.Username != "" || cfg.Properties["username"] != "" ||
+		t != nil && (len(t.Certificates) > 0 || t.GetClientCertificate != nil)
+}
+
+// The ProfileUris of a [KeyCredential] the runtime uses (Part 12 §8.6.5).
+const (
+	// ProfileMQTTUserName is user name and password of an MQTT broker.
+	ProfileMQTTUserName = "http://opcfoundation.org/UA-Profile/Authentication/mqtt-username"
+	// ProfileAMQPSASLPlain is user name and password of an AMQP broker.
+	ProfileAMQPSASLPlain = "http://opcfoundation.org/UA-Profile/Authentication/amqp-sasl-plain"
+)
+
+// KeyCredential is a KeyCredential of a broker as a
+// KeyCredentialConfigurationType instance has it (Part 12 §8.6.5), with its
+// secret (§8.6.7). It prints, and marshals to JSON, without the secret.
+type KeyCredential struct {
+	// ResourceURI "uniquely identifies the resource that accepts the
+	// KeyCredentials".
+	ResourceURI string
+	// ProfileURI is the authentication mechanism.
+	ProfileURI string
+	// EndpointURLs are "the URLs that the Server uses to access the resource":
+	// the credential is sent to a broker of these schemes, hosts and ports
+	// only, whatever the Address of a connection with the ResourceUri.
+	EndpointURLs []string
+	// CredentialID is the identifier, the user name.
+	CredentialID string
+	// Secret is the secret, the password.
+	Secret string `json:"-"`
+}
+
+// String implements fmt.Stringer.
+func (c KeyCredential) String() string {
+	return fmt.Sprintf("KeyCredential{ResourceURI: %q, ProfileURI: %q}", c.ResourceURI, c.ProfileURI)
+}
+
+// GoString implements fmt.GoStringer.
+func (c KeyCredential) GoString() string { return c.String() }
+
+// LogValue implements slog.LogValuer.
+func (c KeyCredential) LogValue() slog.Value { return slog.StringValue(c.String()) }
+
+// brokerPorts are the default ports of the broker transports.
+var brokerPorts = map[string]string{"mqtt": "1883", "mqtts": "8883", "amqp": "5672", "amqps": "5671"}
+
+// credentialProfiles are the ProfileUris of the broker transports.
+var credentialProfiles = map[string]string{
+	"mqtt": ProfileMQTTUserName, "mqtts": ProfileMQTTUserName,
+	"amqp": ProfileAMQPSASLPlain, "amqps": ProfileAMQPSASLPlain,
+}
+
+// brokerOf returns the scheme and the host and port of a broker, "" for a URL
+// that is none, or has a user.
+func brokerOf(raw string) (scheme, host string) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || u.User != nil || brokerPorts[u.Scheme] == "" {
+		return "", ""
+	}
+	port := u.Port()
+	if port == "" {
+		port = brokerPorts[u.Scheme]
+	}
+	return u.Scheme, net.JoinHostPort(strings.ToLower(u.Hostname()), port)
+}
+
+// useCredential sets the first of creds that fits in cfg.
+func useCredential(auth brokerAuth, creds []KeyCredential, cfg *transport.Config) bool {
+	scheme, host := brokerOf(cfg.URL)
+	if scheme == "" {
+		return false
+	}
+	for _, c := range creds {
+		if c.CredentialID == "" || c.ResourceURI != auth.resource || auth.profile != "" && c.ProfileURI != auth.profile ||
+			c.ProfileURI != credentialProfiles[scheme] {
+			continue
+		}
+		if slices.ContainsFunc(c.EndpointURLs, func(ep string) bool {
+			s, h := brokerOf(ep)
+			return s == scheme && h == host
+		}) {
+			cfg.Username, cfg.Password = c.CredentialID, c.Secret
+			return true
+		}
+	}
+	return false
 }

@@ -3,8 +3,12 @@
 package pubsub
 
 import (
+	"bytes"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net"
 	"strings"
 	"testing"
@@ -369,6 +373,97 @@ func TestConnectionCredentials(t *testing.T) {
 				require.NoError(t, err)
 			}
 		})
+	}
+}
+
+// TestKeyCredentials: a connection with a ResourceUri gets the KeyCredential
+// with it (OPC 10000-14 §6.4.2.2.1), a ProfileUri of the AuthenticationProfileUri
+// (§6.4.2.2.2) and the transport, for a broker of its EndpointUrls only; without
+// one it has no credentials.
+func TestKeyCredentials(t *testing.T) {
+	t.Parallel()
+	const res, other = "mqtts://user@broker", "urn:other"
+	cred := func(change func(c *KeyCredential)) KeyCredential {
+		c := KeyCredential{ResourceURI: res, ProfileURI: ProfileMQTTUserName, EndpointURLs: []string{"mqtts://Broker:8883", "mqtt://b2:99"}, CredentialID: "user", Secret: "s3cret"}
+		change(&c)
+		return c
+	}
+	plain := cred(func(*KeyCredential) {})
+	amqp := cred(func(c *KeyCredential) {
+		c.ProfileURI, c.EndpointURLs = ProfileAMQPSASLPlain, []string{"amqps://broker/path"}
+	})
+	for name, tc := range map[string]struct {
+		res, prof, url string
+		creds          []KeyCredential
+		user           string
+	}{
+		"default port":       {res, "", "mqtts://broker", []KeyCredential{plain}, "user"},
+		"second endpoint":    {res, ProfileMQTTUserName, "mqtt://b2:99", []KeyCredential{plain}, "user"},
+		"amqp":               {res, "", "amqps://BROKER:5671", []KeyCredential{plain, amqp}, "user"},
+		"first that fits":    {res, "", "mqtts://broker", []KeyCredential{amqp, plain}, "user"},
+		"other resource":     {other, "", "mqtts://broker", []KeyCredential{plain}, ""},
+		"other profile":      {res, ProfileAMQPSASLPlain, "mqtts://broker", []KeyCredential{plain}, ""},
+		"profile not of it":  {res, ProfileAMQPSASLPlain, "mqtts://broker", []KeyCredential{amqp}, ""},
+		"other host":         {res, "", "mqtts://evil", []KeyCredential{plain}, ""},
+		"other port":         {res, "", "mqtts://broker:1", []KeyCredential{plain}, ""},
+		"without TLS":        {res, "", "mqtt://broker:8883", []KeyCredential{plain}, ""},
+		"user in the URL":    {res, "", "mqtts://x@broker", []KeyCredential{plain}, ""},
+		"no broker":          {res, "", "opc.udp://broker:4840", []KeyCredential{plain}, ""},
+		"no URL":             {res, "", "mqtts://%zz", []KeyCredential{plain}, ""},
+		"no host":            {res, "", "mqtts://:8883", []KeyCredential{plain}, ""},
+		"no EndpointUrls":    {res, "", "mqtts://broker", []KeyCredential{cred(func(c *KeyCredential) { c.EndpointURLs = nil })}, ""},
+		"no CredentialId":    {res, "", "mqtts://broker", []KeyCredential{cred(func(c *KeyCredential) { c.CredentialID = "" })}, ""},
+		"profile, not asked": {"", ProfileMQTTUserName, "mqtts://broker", []KeyCredential{plain}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p, err := New(NewConfiguration(nil, authConnection(tc.res, tc.prof)), WithKeyCredentials(nil),
+				WithKeyCredentials(func(string) []KeyCredential { return nil }),
+				WithKeyCredentials(func(r string) []KeyCredential {
+					require.Equal(t, tc.res, r)
+					return tc.creds
+				}))
+			require.NoError(t, err)
+			p.lock()
+			cfg, err := p.transportConfig(p.conns[0], tc.url, "")
+			p.unlock()
+			require.Equal(t, tc.user, cfg.Username)
+			if tc.user == "" {
+				require.ErrorIs(t, err, errNoCredentials)
+				require.Empty(t, cfg.Password)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, "s3cret", cfg.Password)
+		})
+	}
+
+	// The credentials of the hook come first, and a lookup that panics leaves
+	// the connection without.
+	p, err := New(NewConfiguration(nil, authConnection(res, "")),
+		WithTransportConfig(func(_ *ua.PubSubConnectionDataType, cfg *transport.Config) { cfg.Username = "hook" }),
+		WithKeyCredentials(func(string) []KeyCredential { panic("lookup bug") }))
+	require.NoError(t, err)
+	p.lock()
+	cfg, err := p.transportConfig(p.conns[0], "mqtts://broker", "")
+	p.unlock()
+	require.NoError(t, err)
+	require.Equal(t, "hook", cfg.Username)
+	p, err = New(NewConfiguration(nil, authConnection(res, "")), WithKeyCredentials(func(string) []KeyCredential { panic("lookup bug") }))
+	require.NoError(t, err)
+	p.lock()
+	_, err = p.transportConfig(p.conns[0], "mqtts://broker", "")
+	p.unlock()
+	require.ErrorIs(t, err, errTransportConfig)
+
+	// The secret is not printed.
+	var log bytes.Buffer
+	slog.New(slog.NewJSONHandler(&log, nil)).Info("x", "c", plain)
+	b, err := json.Marshal(plain)
+	require.NoError(t, err)
+	for _, s := range []string{fmt.Sprint(plain), fmt.Sprintf("%+v %#v %v", plain, plain, []KeyCredential{plain}), log.String(), string(b)} {
+		require.Contains(t, s, res)
+		require.NotContains(t, s, "s3cret")
 	}
 }
 

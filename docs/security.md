@@ -585,7 +585,8 @@ configuration of the server to disk (Part 14 §9.1.2):
   (Part 14 §6.2.2: properties "may contain information that should not be
   visible outside the configuration tools"), and so are the
   ConfigurationProperties. SecurityGroups, their keys and the
-  PubSubKeyPushTargets are not in the records.
+  PubSubKeyPushTargets are not in the records, nor are the KeyCredentials of
+  `server.WithKeyCredentials`, which keep a password out of the configuration.
 - **Files.** `pubsubstore.OpenDir` creates its directory 0700 and its files
   0600 (`fxstore.FileStore`), refuses a directory the group or others may
   write, and holds an exclusive lock on it. For encryption at rest, pass
