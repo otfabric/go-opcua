@@ -117,7 +117,7 @@ func TestAudit_NodeManagement(t *testing.T) {
 		RequestedNewNodeID: ua.NewExpandedNodeID(newID, "", 0),
 		BrowseName:         &ua.QualifiedName{NamespaceIndex: f.NSIndex, Name: "AuditedVar"},
 		NodeClass:          ua.NodeClassVariable,
-		TypeDefinition:     ua.NewNumericExpandedNodeID(0, 0),
+		TypeDefinition:     ua.NewNumericExpandedNodeID(0, id.BaseDataVariableType),
 	}
 	resp, err := c.AddNodes(ctx, &ua.AddNodesRequest{NodesToAdd: []*ua.AddNodesItem{item}})
 	require.NoError(t, err)

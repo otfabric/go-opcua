@@ -36,6 +36,12 @@ func TestNodeMgmt_AddedNodesAreFullyUsable(t *testing.T) {
 			NodeClass:          class,
 			TypeDefinition:     ua.NewTwoByteExpandedNodeID(0),
 		}
+		switch class {
+		case ua.NodeClassObject:
+			item.TypeDefinition = ua.NewNumericExpandedNodeID(0, id.BaseObjectType)
+		case ua.NodeClassVariable:
+			item.TypeDefinition = ua.NewNumericExpandedNodeID(0, id.BaseDataVariableType)
+		}
 		if attrs != nil {
 			item.NodeAttributes = ua.NewExtensionObject(attrs)
 		} else {
@@ -212,7 +218,7 @@ func TestNodeMgmt_ReferencesAndDeletion(t *testing.T) {
 				SpecifiedAttributes: uint32(ua.NodeAttributesMaskValue),
 				Value:               ua.MustVariant("SN-0002"),
 			}),
-			TypeDefinition: ua.NewTwoByteExpandedNodeID(0),
+			TypeDefinition: ua.NewNumericExpandedNodeID(0, id.PropertyType),
 		}}})
 		require.NoError(t, err)
 		require.Equal(t, ua.StatusOK, add.Results[0].StatusCode)

@@ -24,7 +24,7 @@ func TestNodeMgmt_AddWriteReadDelete(t *testing.T) {
 			RequestedNewNodeID: ua.NewExpandedNodeID(newID, "", 0),
 			BrowseName:         &ua.QualifiedName{NamespaceIndex: f.NSIndex, Name: "AddedVar"},
 			NodeClass:          ua.NodeClassVariable,
-			TypeDefinition:     ua.NewNumericExpandedNodeID(0, 0),
+			TypeDefinition:     ua.NewNumericExpandedNodeID(0, id.BaseDataVariableType),
 		}},
 	})
 	require.NoError(t, err)
@@ -52,7 +52,7 @@ func TestNodeMgmt_AddWriteReadDelete(t *testing.T) {
 			RequestedNewNodeID: ua.NewExpandedNodeID(newID, "", 0),
 			BrowseName:         &ua.QualifiedName{NamespaceIndex: f.NSIndex, Name: "AddedVar"},
 			NodeClass:          ua.NodeClassVariable,
-			TypeDefinition:     ua.NewNumericExpandedNodeID(0, 0),
+			TypeDefinition:     ua.NewNumericExpandedNodeID(0, id.BaseDataVariableType),
 		}},
 	})
 	require.NoError(t, err)
@@ -112,11 +112,11 @@ func TestNodeMgmt_Errors(t *testing.T) {
 			RequestedNewNodeID: ua.NewExpandedNodeID(ua.NewStringNodeID(250, "ghost"), "", 0),
 			BrowseName:         &ua.QualifiedName{NamespaceIndex: 250, Name: "ghost"},
 			NodeClass:          ua.NodeClassVariable,
-			TypeDefinition:     ua.NewNumericExpandedNodeID(0, 0),
+			TypeDefinition:     ua.NewNumericExpandedNodeID(0, id.BaseDataVariableType),
 		}},
 	})
 	require.NoError(t, err)
-	require.Equal(t, ua.StatusBadNodeIDUnknown, resp.Results[0].StatusCode)
+	require.Equal(t, ua.StatusBadNodeIDRejected, resp.Results[0].StatusCode)
 }
 
 // TestNodeMgmt_NodeVersion: a node AddNodes adds has a NodeVersion
