@@ -255,6 +255,8 @@ func (e *emitter) enumInfo() {
 			e.p("}})")
 		case kOptionSet:
 			e.p("ua.RegisterEnumInfo(%s(0), ua.EnumInfo{Name: %q, OptionSet: true})", t.goName, t.name)
+		case kStruct, kUnion:
+			// Their codec is generated.
 		}
 	}
 	e.p("}")
