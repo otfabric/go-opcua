@@ -20,6 +20,7 @@ import (
 	"github.com/otfabric/go-opcua/internal/testutil/testpki"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uacp"
 	"github.com/otfabric/go-opcua/uapolicy"
 )
 
@@ -97,6 +98,11 @@ func renewalServer(t *testing.T, prepare func(*server.Server), opts ...server.Op
 
 func renewalDial(t *testing.T, url string, id *testpki.Identity, opts ...opcua.Option) (*opcua.Client, error) {
 	t.Helper()
+	return renewalDialAs(t, url, id, ua.UserTokenTypeAnonymous, opts...)
+}
+
+func renewalDialAs(t *testing.T, url string, id *testpki.Identity, user ua.UserTokenType, opts ...opcua.Option) (*opcua.Client, error) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	eps, err := opcua.GetEndpoints(ctx, url)
@@ -106,7 +112,7 @@ func renewalDial(t *testing.T, url string, id *testpki.Identity, opts ...opcua.O
 	server, err := uapolicy.ParseCertificate(ep.ServerCertificate)
 	require.NoError(t, err)
 	c, err := opcua.NewClient(url, append([]opcua.Option{
-		opcua.SecurityFromEndpoint(ep, ua.UserTokenTypeAnonymous),
+		opcua.SecurityFromEndpoint(ep, user),
 		opcua.Certificate(id.Cert), opcua.PrivateKeySigner(id.Key),
 		opcua.TrustedCertificates(server),
 		opcua.AutoReconnect(false), opcua.DialTimeout(30 * time.Second), opcua.RequestTimeout(30 * time.Second),
@@ -145,13 +151,18 @@ func TestClientCertificateRenewal(t *testing.T) {
 	for _, tt := range []struct {
 		name     string
 		ca, leaf time.Duration // ca 0: self-signed
+		crl      time.Duration
+		opts     ua.TrustListValidationOptions
 		want     ua.StatusCode
 	}{
-		{"Valid", long, long, ua.StatusOK},
-		{"SelfSigned", 0, long, ua.StatusOK},
-		{"LeafExpires", long, short, ua.StatusBadCertificateTimeInvalid},
-		{"IssuerExpires", short, long, ua.StatusBadCertificateIssuerTimeInvalid},
-		{"SelfSignedExpires", 0, short, ua.StatusBadCertificateTimeInvalid},
+		{"Valid", long, long, long, 0, ua.StatusOK},
+		{"SelfSigned", 0, long, 0, 0, ua.StatusOK},
+		{"LeafExpires", long, short, long, 0, ua.StatusBadCertificateTimeInvalid},
+		{"IssuerExpires", short, long, long, 0, ua.StatusBadCertificateIssuerTimeInvalid},
+		{"SelfSignedExpires", 0, short, 0, 0, ua.StatusBadCertificateTimeInvalid},
+		{"RevocationListExpires", long, long, short, 0, ua.StatusBadSecurityChecksFailed},
+		{"RevocationListExpiresOtherSuppressed", long, long, short, ua.TrustListValidationOptionsSuppressIssuerRevocationStatusUnknown, ua.StatusBadSecurityChecksFailed},
+		{"RevocationListExpiresSuppressed", long, long, short, ua.TrustListValidationOptionsSuppressRevocationStatusUnknown, ua.StatusOK},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -162,12 +173,12 @@ func TestClientCertificateRenewal(t *testing.T) {
 			id := renewalClient(t, tt.leaf, ca)
 			list := &ua.TrustListDataType{TrustedCertificates: [][]byte{id.Cert}}
 			if ca != nil {
-				list = &ua.TrustListDataType{TrustedCertificates: [][]byte{ca.Cert}, TrustedCrls: [][]byte{renewalCRL(t, ca)}}
+				list = &ua.TrustListDataType{TrustedCertificates: [][]byte{ca.Cert}, TrustedCrls: [][]byte{renewalCRLUntil(t, ca, time.Now().Add(tt.crl))}}
 			}
 			var ahead atomic.Int64
 			url := renewalServer(t, func(s *server.Server) {
 				server.SetTrustClock(s, func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) })
-			}, server.WithPushManagement(server.PushManagement{TrustList: list}))
+			}, server.WithPushManagement(server.PushManagement{TrustList: list}), server.WithTrustListValidation(tt.opts))
 			c := renewalConnect(t, url, id)
 			ctx := context.Background()
 			for range 3 {
@@ -239,6 +250,145 @@ func TestClientCertificateRenewalTrustList(t *testing.T) {
 	require.NoError(t, srv.SetClientTrustList(&ua.TrustListDataType{TrustedCertificates: [][]byte{ca.Cert}, TrustedCrls: [][]byte{renewalCRL(t, ca, id)}}))
 	requireChannelEnds(t, c)
 	require.NoError(t, renewalRead(plain), "a channel without a certificate stays")
+}
+
+// TestSetClientTrustListSuppressed: a list without the revocation list of a CA
+// closes the channels of its clients, unless the validation option excuses it;
+// a revocation never is.
+func TestSetClientTrustListSuppressed(t *testing.T) {
+	t.Parallel()
+	ca := renewalCA(t, time.Hour)
+	id, revoked := renewalClient(t, time.Hour, ca), renewalClient(t, time.Hour, ca)
+	list := func(crls ...[]byte) *ua.TrustListDataType {
+		return &ua.TrustListDataType{TrustedCertificates: [][]byte{ca.Cert}, TrustedCrls: crls}
+	}
+	for _, o := range []ua.TrustListValidationOptions{0, ua.TrustListValidationOptionsSuppressRevocationStatusUnknown} {
+		var srv *server.Server
+		url := renewalServer(t, func(s *server.Server) { srv = s }, server.WithClientTrustList(list(renewalCRL(t, ca))), server.WithTrustListValidation(o))
+		a, b := renewalConnect(t, url, id), renewalConnect(t, url, revoked)
+		require.NoError(t, srv.SetClientTrustList(list(renewalCRL(t, ca))), "the next revocation list")
+		require.NoError(t, renewalRead(a))
+		require.NoError(t, renewalRead(b))
+		require.NoError(t, srv.SetClientTrustList(list(renewalCRLUntil(t, ca, time.Now().Add(-time.Minute), revoked))), "an expired one")
+		requireChannelEnds(t, b)
+		if o == 0 {
+			requireChannelEnds(t, a)
+			_, err := renewalDial(t, url, id)
+			require.ErrorIs(t, err, ua.StatusBadSecurityChecksFailed)
+			require.NoError(t, srv.SetClientTrustList(list(renewalCRL(t, ca))))
+			renewalConnect(t, url, id)
+			continue
+		}
+		require.NoError(t, a.SecureChannel().Renew(context.Background()))
+		require.NoError(t, renewalRead(a))
+		_, err := renewalDial(t, url, revoked)
+		require.ErrorIs(t, err, ua.StatusBadSecurityChecksFailed, "a revocation is never suppressed")
+	}
+}
+
+// TestPushWithoutRevocationList: a trust list without a revocation list is
+// accepted ("All suppressible errors shall be ignored", OPC 10000-12
+// §7.8.2.5) and applied, also when it locks out the administrator: the
+// response of ApplyChanges is sent first, "Note that some Clients may not be
+// able to reconnect because they are no longer trusted" (§7.10.9).
+func TestPushWithoutRevocationList(t *testing.T) {
+	t.Parallel()
+	ca := renewalCA(t, time.Hour)
+	admin, id, self := renewalClient(t, time.Hour, ca), renewalClient(t, time.Hour, ca), renewalClient(t, time.Hour, nil)
+	list := func(crls ...[]byte) *ua.TrustListDataType {
+		return &ua.TrustListDataType{SpecifiedLists: uint32(ua.TrustListMasksAll), TrustedCertificates: [][]byte{ca.Cert, self.Cert}, TrustedCrls: crls}
+	}
+	url := renewalServer(t, nil, server.WithPushManagement(server.PushManagement{TrustList: list(renewalCRL(t, ca)), Authorizer: allowPush}))
+	ctx := context.Background()
+	a, b, c := renewalConnect(t, url, admin), renewalConnect(t, url, id), renewalConnect(t, url, self)
+	g := gds.New(a)
+	_, err := g.WriteTrustList(ctx, list())
+	require.NoError(t, err)
+	require.NoError(t, a.SecureChannel().Renew(ctx), "not applied yet")
+	require.NoError(t, renewalRead(b))
+	require.NoError(t, g.ApplyChanges(ctx))
+	requireChannelEnds(t, a)
+	requireChannelEnds(t, b)
+	for _, x := range []*testpki.Identity{admin, id} {
+		_, err = renewalDial(t, url, x)
+		require.ErrorIs(t, err, ua.StatusBadSecurityChecksFailed)
+	}
+
+	// One with a self-signed certificate needs no revocation list, and
+	// brings the one of the CA.
+	require.NoError(t, renewalRead(c))
+	g = gds.New(c)
+	_, err = g.WriteTrustList(ctx, list(renewalCRL(t, ca)))
+	require.NoError(t, err)
+	require.NoError(t, g.ApplyChanges(ctx))
+	renewalConnect(t, url, admin)
+}
+
+// TestPushUserTrustListSessions: "If a TrustList change only affects
+// UserIdentity associated with a Session then Servers shall re-evaluate the
+// UserIdentity and if it is no longer valid the Session and associated
+// Subscriptions are closed" (OPC 10000-12 §7.10.9).
+func TestPushUserTrustListSessions(t *testing.T) {
+	t.Parallel()
+	ca := renewalCA(t, time.Hour)
+	app, user, self := renewalClient(t, time.Hour, nil), renewalClient(t, time.Hour, ca), renewalClient(t, time.Hour, nil)
+	list := func(crls ...[]byte) *ua.TrustListDataType {
+		return &ua.TrustListDataType{SpecifiedLists: uint32(ua.TrustListMasksAll), TrustedCertificates: [][]byte{ca.Cert, self.Cert}, TrustedCrls: crls}
+	}
+	url := renewalServer(t, nil, server.EnableAuthMode(ua.UserTokenTypeCertificate), server.WithPushManagement(server.PushManagement{
+		TrustList:          &ua.TrustListDataType{TrustedCertificates: [][]byte{app.Cert}},
+		UserTokenTrustList: list(renewalCRL(t, ca)),
+		Authorizer:         allowPush,
+	}))
+	asUser := func(id *testpki.Identity) (*opcua.Client, error) {
+		return renewalDialAs(t, url, app, ua.UserTokenTypeCertificate, opcua.AuthCertificate(id.Cert), opcua.AuthPrivateKeySigner(id.Key))
+	}
+	a, err := asUser(user)
+	require.NoError(t, err)
+	b, err := asUser(self)
+	require.NoError(t, err)
+	anonymous := renewalConnect(t, url, app)
+	ctx := context.Background()
+	g := gds.New(anonymous)
+	apply := func(d *ua.TrustListDataType) {
+		t.Helper()
+		_, err := g.WithTrustList(gds.UserTokenTrustList).WriteTrustList(ctx, d)
+		require.NoError(t, err)
+		require.NoError(t, renewalRead(a), "not applied yet")
+		require.NoError(t, g.ApplyChanges(ctx))
+	}
+	apply(list(renewalCRL(t, ca)))
+	require.NoError(t, renewalRead(a))
+	apply(list())
+	require.Eventually(t, func() bool { return renewalRead(a) != nil }, 30*time.Second, 5*time.Millisecond, "the session of the user stays")
+	_, err = asUser(user)
+	require.ErrorIs(t, err, ua.StatusBadIdentityTokenRejected)
+	require.NoError(t, renewalRead(b), "a trusted self-signed certificate needs no revocation list")
+	require.NoError(t, renewalRead(anonymous))
+}
+
+// TestReverseConnectRevocation: a client the server connects to is validated
+// as any other.
+func TestReverseConnectRevocation(t *testing.T) {
+	t.Parallel()
+	ca := renewalCA(t, time.Hour)
+	id := renewalClient(t, time.Hour, ca)
+	for _, crls := range [][][]byte{nil, {renewalCRL(t, ca)}} {
+		var srv *server.Server
+		url := renewalServer(t, func(s *server.Server) { srv = s },
+			server.WithClientTrustList(&ua.TrustListDataType{TrustedCertificates: [][]byte{ca.Cert}, TrustedCrls: crls}))
+		l, err := uacp.ListenReverse(context.Background(), "127.0.0.1:0", nil)
+		require.NoError(t, err)
+		cleanup.Register(t, func() { _ = l.Close() })
+		_, err = srv.AddReverseConnect("opc.tcp://"+l.Addr().String(), server.ReverseConnectRetryInterval(10*time.Millisecond, 50*time.Millisecond))
+		require.NoError(t, err)
+		_, err = renewalDial(t, url, id, opcua.ReverseConnectListener(l))
+		if crls == nil {
+			require.ErrorIs(t, err, ua.StatusBadSecurityChecksFailed)
+		} else {
+			require.NoError(t, err)
+		}
+	}
 }
 
 // TestApplyChangesRacesRenewal applies a trust list that revokes a client
