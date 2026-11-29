@@ -438,6 +438,9 @@ func (p *PubSub) receive(c *connection, gen uint64, m *transport.Message) {
 	if p.protect("decode", func() { nm, err = cd.Decode(m.Payload, opts) }) {
 		err = errDecodePanic
 	}
+	if head != nil && head.Type == message.NetworkMessageDataSet && !isSecurityError(err) {
+		p.heard(c, gen, hdr)
+	}
 	if err != nil {
 		if errors.Is(err, uadp.ErrFiltered) {
 			return

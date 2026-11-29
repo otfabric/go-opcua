@@ -122,6 +122,11 @@ type writerGroup struct {
 	// announce is the DiscoveryAnnounceRate of the group
 	// (DatagramWriterGroupTransport2DataType), 0 if it has none.
 	announce time.Duration
+	// changed are the DataSetWriterIds of the writers added or removed
+	// since the last configuration announcement, cfgSentAt is when the
+	// last cyclic one was sent.
+	changed   map[uint16]bool
+	cfgSentAt time.Time
 	// url is the Address of the group, "" without; tc is its open transport
 	// (groupTC) and openErr why it is not open yet.
 	url       string
@@ -186,9 +191,12 @@ type dataSetWriter struct {
 	lastSent    time.Time
 	metaPending bool
 	metaSentAt  time.Time
-	evGen       uint64
-	evCancel    func()
-	events      [][]*ua.Variant
+	// changed is set until the writer runs, if it was added while the
+	// runtime runs.
+	changed  bool
+	evGen    uint64
+	evCancel func()
+	events   [][]*ua.Variant
 }
 
 // placed reports whether the DataSetMessages of the writer have a static
@@ -247,11 +255,13 @@ type dataSetReader struct {
 	streams  map[streamKey]*stream
 	// lastGood is the last usable value per target variable.
 	lastGood []*ua.DataValue
-	// Discovery (Part 14 §7.2.4.6.12): needMeta is set by a
-	// DataSetMessage of another MajorVersion; probe is the timer of the
+	// Discovery (Part 14 §7.2.4.6.12): heard is set by a NetworkMessage
+	// the header of which matches, needMeta by a DataSetMessage of
+	// another MajorVersion; probe is the timer of the
 	// next probe, probeWait the current interval between probes,
 	// probeSent and probeSeen when this reader and another subscriber
 	// last asked for the DataSetMetaData.
+	heard     bool
 	needMeta  bool
 	probe     *timerRef
 	probeWait time.Duration
@@ -837,6 +847,8 @@ func (p *PubSub) addWriterLocked(g *writerGroup, in *ua.DataSetWriterDataType) (
 	if ts, ok := eoValue(cfg.TransportSettings).(*ua.BrokerDataSetWriterTransportDataType); ok {
 		w.brokerTS = ts
 	}
+	w.changed = p.running
+	p.writerChanged(g, cfg.DataSetWriterID)
 	g.writers = append(g.writers, w)
 	p.comps[w.id] = w
 	p.emit(Event{Type: EventAdded, Component: w.info()})
@@ -859,6 +871,7 @@ func (p *PubSub) RemoveDataSetWriter(id ComponentID) error {
 func (p *PubSub) removeWriterLocked(w *dataSetWriter) {
 	p.stopWriter(w)
 	g := w.group
+	p.writerChanged(g, w.cfg.DataSetWriterID)
 	for i, x := range g.writers {
 		if x == w {
 			g.writers = append(g.writers[:i], g.writers[i+1:]...)

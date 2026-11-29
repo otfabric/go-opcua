@@ -714,7 +714,7 @@ type Counters struct {
 	// counts received probes that were not answered: not for this
 	// publisher, duplicates, or beyond the rate limit.
 	// DiscoveryResponsesSent counts the announcements sent in answer to
-	// probes or cyclically, DiscoveryResponsesReceived the announcements
+	// probes, cyclically or of a change, DiscoveryResponsesReceived the announcements
 	// received.
 	DiscoveryRequestsSent      uint64
 	DiscoveryRequestsReceived  uint64
@@ -962,7 +962,7 @@ DiagnosticsLiveValues are the LiveValues of a diagnostics object. Which of them 
 ```go
 type DiscoveryOptions struct {
 	// Disabled turns discovery off: no probes are sent or answered and no
-	// cyclic announcements are sent.
+	// announcements are sent, cyclically or of a change.
 	Disabled bool
 	// MinInterval is the least time between two announcements of the same
 	// kind and writer (default 500 ms, the minimum of Part 14

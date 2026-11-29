@@ -1161,9 +1161,20 @@ stack (`message.DiscoveryLayoutDotNet`).
   describe; the others go to the DiscoveryAddress. Announcements larger than
   the `DiscoveryMaxMessageSize` (4096 bytes for UDP if 0, §7.3.2.1) are chunked. With a `DiscoveryAnnounceRate`
   (`DatagramWriterGroupTransport2DataType`, or the connection's
-  `DatagramConnectionTransport2DataType`) the DataSetMetaData of the writers is
-  also announced at that interval (seconds), as before for MQTT on the
+  `DatagramConnectionTransport2DataType`) the DataSetMetaData of the writers and
+  the DataSetWriter configuration of the group are also announced at that
+  interval (seconds), the DataSetMetaData as before for MQTT on the
   MetaDataQueueName.
+- **Changes.** What is added to or removed from a running runtime is announced
+  without a probe, in the next PublishingInterval and before its data: the
+  DataSetMetaData of an added DataSetWriter (§7.2.4.6.4), the DataSetWriter
+  configuration of those added and removed, the latter with the status
+  Bad_NotFound (§7.2.4.6.9), and the ActionMetaData of an added Action writer
+  (§7.2.4.6.11). "shall" there has precedence over the DiscoveryAnnounceRate of
+  0, by which announcements "are only sent as response to discovery probe
+  messages" (§6.4.1.3.7): the rate is for the cyclic ones. A group with the
+  PublishingInterval 0 (Actions only) announces no configuration.
+  `DiscoveryOptions.Disabled` turns all of it off.
 - **Rate limits.** A probe cannot make a publisher flood the network: the same
   announcement (kind and writer or group) is sent at most once every
   `MinInterval` (default 500 ms, §7.2.4.6.12.2), and all announcements in
@@ -1173,7 +1184,8 @@ stack (`message.DiscoveryLayoutDotNet`).
 - **Subscriber.** A UADP reader with a PublisherId and DataSetWriterId but no
   DataSetMetaData, or whose DataSetMetaData has another MajorVersion than the
   messages it receives, probes for it after a random delay of 100 to 500 ms,
-  on the DiscoveryAddress or a multicast connection address. It does not probe
+  on the DiscoveryAddress or a multicast connection address, once it receives
+  messages. It does not use the DataSetWriter configuration announcements. It does not probe
   while another subscriber's probe for the same writer is recent, and repeats
   the probe at an interval doubling from 500 ms to `MaxProbeInterval`
   (default 8 s) until the announcement arrives.

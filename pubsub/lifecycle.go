@@ -329,7 +329,6 @@ func (p *PubSub) reassemblyTimeout() time.Duration {
 
 // reconcileWriterGroup runs or stops a writer group and its writers.
 func (p *PubSub) reconcileWriterGroup(g *writerGroup, parentOp bool) {
-	wasOp := g.state == ua.PubSubStateOperational
 	switch {
 	case !g.enabled:
 		p.stopWriterGroup(g)
@@ -359,13 +358,16 @@ func (p *PubSub) reconcileWriterGroup(g *writerGroup, parentOp bool) {
 		}
 	}
 	op := g.state == ua.PubSubStateOperational
+	var actions []*dataSetWriter
 	for _, w := range g.writers {
+		ran := w.running
 		p.reconcileWriter(w, op)
+		if w.running && !ran && w.isAction() {
+			actions = append(actions, w)
+		}
 	}
-	if op && !wasOp {
-		// The Actions of the group are (newly) available.
-		p.announceActions(g)
-	}
+	// The Actions of the group that are newly available.
+	p.announceActions(g, actions)
 }
 
 // actionQueueReady tells whether the connection of a writer group with
@@ -496,7 +498,12 @@ func (p *PubSub) startWriter(w *dataSetWriter) {
 	w.sinceKey = 0
 	w.last = nil
 	w.lastSent = time.Time{}
-	w.metaPending = (w.brokerTS != nil && w.brokerTS.MetaDataQueueName != "") || p.announceRate(w.group) > 0
+	// "The Publisher shall send this message without a corresponding
+	// discovery probe if the DataSetMetaData changed for the DataSet" (Part
+	// 14 §7.2.4.6.4): that of a writer added at run time is announced,
+	// whatever the DiscoveryAnnounceRate, which is for the cyclic ones.
+	w.metaPending = (w.brokerTS != nil && w.brokerTS.MetaDataQueueName != "") || p.announceRate(w.group) > 0 || (w.changed && p.announces(w.group))
+	w.changed = false
 	w.events = nil
 	if w.pds == nil || w.pds.events == nil {
 		return
@@ -604,11 +611,9 @@ func (p *PubSub) startReader(r *dataSetReader) {
 	r.lastRecv = time.Now()
 	r.needMeta = false
 	r.probeWait = 0
+	r.heard = false
 	p.setState(&r.base, ua.PubSubStatePreOperational, nil)
 	p.armTimer(r)
-	if p.wantsProbe(r) {
-		p.scheduleProbe(r, firstProbeDelay())
-	}
 }
 
 // stopReader stops a reader. override applies the OverrideValueHandling of

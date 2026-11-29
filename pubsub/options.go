@@ -253,7 +253,7 @@ func WithChunkReassembly(o uadp.ReassemblerOptions) Option {
 // probes. Zero fields select the defaults.
 type DiscoveryOptions struct {
 	// Disabled turns discovery off: no probes are sent or answered and no
-	// cyclic announcements are sent.
+	// announcements are sent, cyclically or of a change.
 	Disabled bool
 	// MinInterval is the least time between two announcements of the same
 	// kind and writer (default 500 ms, the minimum of Part 14

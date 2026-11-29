@@ -178,7 +178,7 @@ type Counters struct {
 	// counts received probes that were not answered: not for this
 	// publisher, duplicates, or beyond the rate limit.
 	// DiscoveryResponsesSent counts the announcements sent in answer to
-	// probes or cyclically, DiscoveryResponsesReceived the announcements
+	// probes, cyclically or of a change, DiscoveryResponsesReceived the announcements
 	// received.
 	DiscoveryRequestsSent      uint64
 	DiscoveryRequestsReceived  uint64

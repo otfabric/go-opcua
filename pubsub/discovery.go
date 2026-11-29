@@ -4,6 +4,7 @@ package pubsub
 
 import (
 	"context"
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"sync"
@@ -161,11 +162,16 @@ func (p *PubSub) discoveryChannel(c *connection) transport.Connection {
 	return nil
 }
 
-// announceRate is the interval of the cyclic DataSetMetaData announcements
-// of a writer group: its DiscoveryAnnounceRate or the one of its
-// connection. p.mu is held.
+// announces reports whether a writer group announces its DataSetMetaData and
+// configuration on its datagram connection.
+func (p *PubSub) announces(g *writerGroup) bool {
+	return !p.opts.discovery.Disabled && !g.conn.broker && g.enc == encUADP
+}
+
+// announceRate is the interval of the cyclic announcements of a writer group:
+// its DiscoveryAnnounceRate or the one of its connection. p.mu is held.
 func (p *PubSub) announceRate(g *writerGroup) time.Duration {
-	if p.opts.discovery.Disabled || g.conn.broker || g.enc != encUADP {
+	if !p.announces(g) {
 		return 0
 	}
 	if g.announce > 0 {
@@ -458,14 +464,59 @@ func (p *PubSub) answersLocked(c *connection, req *message.DiscoveryRequest, now
 }
 
 // writerConfig is the DataSetWriter configuration announcement of the
-// writers ids of a group (§7.2.4.6.8).
+// writers ids of a group (§7.2.4.6.9). A writer that was removed has the
+// status Bad_NotFound and no configuration.
 func writerConfig(g *writerGroup, ids []uint16, writers bool) *message.Discovery {
 	cfg := publicGroup(g, ids, writers)
 	d := &message.Discovery{Type: message.DiscoveryDataSetWriterConfig, DataSetWriterIDs: ids, WriterGroup: cfg}
-	for range ids {
-		d.StatusCodes = append(d.StatusCodes, ua.StatusGood)
+	for _, id := range ids {
+		st := ua.StatusBadNotFound
+		if slices.ContainsFunc(g.writers, func(w *dataSetWriter) bool { return w.cfg.DataSetWriterID == id }) {
+			st = ua.StatusGood
+		}
+		d.StatusCodes = append(d.StatusCodes, st)
 	}
 	return d
+}
+
+// configAnnouncement is the DataSetWriter configuration announcement that is
+// due without a probe: of the writers added or removed since the last one
+// ("The Publisher shall send this message without a corresponding discovery
+// probe if the configuration of the WriterGroup changed", Part 14
+// §7.2.4.6.9), and of all writers at the DiscoveryAnnounceRate; nil if none
+// is. p.mu is held.
+func (p *PubSub) configAnnouncement(g *writerGroup, now time.Time) *message.Discovery {
+	changed := g.changed
+	g.changed = nil
+	if !p.announces(g) {
+		return nil
+	}
+	ids := slices.Collect(maps.Keys(changed))
+	if rate := p.announceRate(g); rate > 0 && now.Sub(g.cfgSentAt) >= rate {
+		g.cfgSentAt = now
+		for _, w := range g.writers {
+			if !changed[w.cfg.DataSetWriterID] {
+				ids = append(ids, w.cfg.DataSetWriterID)
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	slices.Sort(ids)
+	return writerConfig(g, ids, true)
+}
+
+// writerChanged notes that a writer of a group was added or removed while the
+// runtime runs. p.mu is held.
+func (p *PubSub) writerChanged(g *writerGroup, id uint16) {
+	if !p.running {
+		return
+	}
+	if g.changed == nil {
+		g.changed = map[uint16]bool{}
+	}
+	g.changed[id] = true
 }
 
 // publicGroup is the configuration of a writer group as announced: with the
@@ -557,8 +608,8 @@ func (p *PubSub) sendAnnouncement(ctx context.Context, a announcement, maxSize i
 
 // wantsProbe tells whether a reader probes for its DataSetMetaData: a UADP
 // reader of a datagram connection with a discovery channel, for a writer
-// with PublisherId and DataSetWriterId, without DataSetMetaData or with a
-// version mismatch. p.mu is held.
+// with PublisherId and DataSetWriterId that receives messages, without
+// DataSetMetaData or with a version mismatch. p.mu is held.
 func (p *PubSub) wantsProbe(r *dataSetReader) bool {
 	c := r.group.conn
 	if p.opts.discovery.Disabled || !r.running || r.enc != encUADP || c.broker || !r.hasPub || r.cfg.DataSetWriterID == 0 {
@@ -567,7 +618,29 @@ func (p *PubSub) wantsProbe(r *dataSetReader) bool {
 	if c.disc.url == "" && !c.shared {
 		return false
 	}
-	return r.md == nil || len(r.md.Fields) == 0 || r.needMeta
+	return r.heard && (r.md == nil || len(r.md.Fields) == 0) || r.needMeta
+}
+
+// heard notes that readers received a NetworkMessage, decoded or not: one
+// without DataSetMetaData asks for it now. "Such a request shall be sent only
+// if the Subscriber receives messages and has no meta data with matching
+// version information" (ConformanceUnit PubSub Subscriber MetaData Discovery
+// Option Request).
+func (p *PubSub) heard(c *connection, gen uint64, hdr []*readerSnap) {
+	p.lock()
+	defer p.unlock()
+	if c.gen != gen {
+		return
+	}
+	for _, s := range hdr {
+		if s.r.heard || !s.r.active() {
+			continue
+		}
+		s.r.heard = true
+		if p.wantsProbe(s.r) {
+			p.scheduleProbe(s.r, firstProbeDelay())
+		}
+	}
 }
 
 // scheduleProbe arms the probe timer of a reader, unless it is armed.

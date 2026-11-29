@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: MIT
+
+package pubsub
+
+import (
+	"fmt"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/otfabric/go-opcua/pubsub/message"
+	"github.com/otfabric/go-opcua/pubsub/uadp"
+	"github.com/otfabric/go-opcua/ua"
+)
+
+// sentDiscovery decodes what was sent to a URL: the announcements, and a data
+// message as nil.
+func sentDiscovery(t *testing.T, url string) []*message.Discovery {
+	t.Helper()
+	var out []*message.Discovery
+	for _, s := range bus.sentTo(url) {
+		nm, err := uadp.Decode(s.Payload, nil)
+		require.NoError(t, err)
+		out = append(out, nm.Discovery)
+	}
+	return out
+}
+
+func announced(t *testing.T, url string, typ message.DiscoveryType) []*message.Discovery {
+	t.Helper()
+	return slices.DeleteFunc(sentDiscovery(t, url), func(d *message.Discovery) bool { return d == nil || d.Type != typ })
+}
+
+// The DataSetMetaData and the DataSetWriter configuration of a writer that is
+// added or removed at run time are announced without a probe and without a
+// DiscoveryAnnounceRate, before the first message of the writer (Part 14
+// §7.2.4.6.1, §7.2.4.6.4, §7.2.4.6.9).
+func TestAnnounceChanges(t *testing.T) {
+	t.Parallel()
+	url := memURL(t)
+	ds, pds := e2eData(t)
+	p := newRuntime(t, NewConfiguration([]*ua.PublishedDataSetDataType{pds},
+		AttachWriterGroups(memConnection("pub", url, uint16(5)), WriterGroup("wg", 7, 10*time.Millisecond, DataSetWriter("w", 1, "pds")))),
+		WithDataSource(ds))
+	require.Eventually(t, func() bool { return len(bus.sentTo(url)) > 3 }, 5*time.Second, time.Millisecond)
+	for _, d := range sentDiscovery(t, url) {
+		require.Nil(t, d, "an announcement of the configuration it starts with")
+	}
+
+	bus.mu.Lock()
+	bus.failSend[url] = true
+	bus.mu.Unlock()
+	_, err := p.AddPublishedDataSet(PublishedDataItems("other", Var("c", nodeA, ua.TypeIDInt32)))
+	require.NoError(t, err)
+	wid, err := p.AddDataSetWriter(wgID(t, p), DataSetWriter("w2", 2, "other"))
+	require.NoError(t, err)
+	waitState(t, p, wid, ua.PubSubStateOperational)
+	// Those that cannot be sent are sent later.
+	require.Eventually(t, func() bool {
+		st, err := p.Status(wgID(t, p))
+		return err == nil && st.Counters.SendErrors > 4
+	}, 5*time.Second, time.Millisecond)
+	n := len(bus.sentTo(url))
+	bus.mu.Lock()
+	bus.failSend[url] = false
+	bus.mu.Unlock()
+	require.Eventually(t, func() bool {
+		return len(announced(t, url, message.DiscoveryDataSetWriterConfig)) > 0 && len(announced(t, url, message.DiscoveryDataSetMetaData)) > 0
+	}, 5*time.Second, time.Millisecond)
+	require.Eventually(t, func() bool { return len(bus.sentTo(url)) > n+3 }, 5*time.Second, time.Millisecond)
+
+	cfg := announced(t, url, message.DiscoveryDataSetWriterConfig)
+	require.Len(t, cfg, 1)
+	require.Equal(t, []uint16{2}, cfg[0].DataSetWriterIDs)
+	require.Equal(t, []ua.StatusCode{ua.StatusGood}, cfg[0].StatusCodes)
+	require.Equal(t, uint16(7), cfg[0].WriterGroup.WriterGroupID)
+	require.Len(t, cfg[0].WriterGroup.DataSetWriters, 1)
+	require.Equal(t, "w2", cfg[0].WriterGroup.DataSetWriters[0].Name)
+	md := announced(t, url, message.DiscoveryDataSetMetaData)
+	require.Len(t, md, 1)
+	require.Equal(t, uint16(2), md[0].DataSetWriterID)
+	require.Equal(t, "c", md[0].MetaData.Fields[0].Name)
+	require.Equal(t, md[0].SequenceNumber, cfg[0].SequenceNumber+1)
+	// The announcements come first.
+	first := sentDiscovery(t, url)[n:]
+	require.NotNil(t, first[0])
+	require.NotNil(t, first[1])
+
+	require.NoError(t, p.RemoveDataSetWriter(wid))
+	require.Eventually(t, func() bool { return len(announced(t, url, message.DiscoveryDataSetWriterConfig)) == 2 }, 5*time.Second, time.Millisecond)
+	cfg = announced(t, url, message.DiscoveryDataSetWriterConfig)
+	require.Equal(t, []uint16{2}, cfg[1].DataSetWriterIDs)
+	require.Equal(t, []ua.StatusCode{ua.StatusBadNotFound}, cfg[1].StatusCodes)
+	require.Empty(t, cfg[1].WriterGroup.DataSetWriters)
+	require.Len(t, announced(t, url, message.DiscoveryDataSetMetaData), 1)
+}
+
+// A group without a writer that publishes announces its configuration all the
+// same, and a runtime without discovery announces nothing.
+func TestAnnounceLastWriterRemoved(t *testing.T) {
+	t.Parallel()
+	for name, off := range map[string]bool{"on": false, "off": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			url := memURL(t)
+			ds, pds := e2eData(t)
+			p := newRuntime(t, NewConfiguration([]*ua.PublishedDataSetDataType{pds},
+				AttachWriterGroups(memConnection("pub", url, uint16(5)), WriterGroup("wg", 7, 10*time.Millisecond, DataSetWriter("w", 1, "pds")))),
+				WithDataSource(ds), WithDiscovery(DiscoveryOptions{Disabled: off}))
+			require.Eventually(t, func() bool { return len(bus.sentTo(url)) > 1 }, 5*time.Second, time.Millisecond)
+			require.NoError(t, p.RemoveDataSetWriter(mustID(t, p, KindDataSetWriter, wgID(t, p), "w")))
+			if !off {
+				require.Eventually(t, func() bool { return len(announced(t, url, message.DiscoveryDataSetWriterConfig)) == 1 }, 5*time.Second, time.Millisecond)
+				require.Eventually(t, func() bool { return counters(t, p).DiscoveryResponsesSent == 1 }, 5*time.Second, time.Millisecond)
+				return
+			}
+			_, err := p.AddDataSetWriter(wgID(t, p), DataSetWriter("w2", 2, "pds"))
+			require.NoError(t, err)
+			n := len(bus.sentTo(url))
+			require.Eventually(t, func() bool { return len(bus.sentTo(url)) > n+3 }, 5*time.Second, time.Millisecond)
+			for _, d := range sentDiscovery(t, url) {
+				require.Nil(t, d)
+			}
+		})
+	}
+}
+
+// An announcement that cannot be encoded, here in chunks of the
+// DiscoveryMaxMessageSize, is an encode error.
+func TestAnnounceEncodeError(t *testing.T) {
+	t.Parallel()
+	url := memURL(t)
+	ds, pds := e2eData(t)
+	p := newRuntime(t, NewConfiguration([]*ua.PublishedDataSetDataType{pds},
+		AttachWriterGroups(withDiscoveryAddress(memConnection("pub", url, uint16(5)), "", 1, 10), WriterGroup("wg", 7, 10*time.Millisecond, DataSetWriter("w", 1, "pds")))),
+		WithDataSource(ds))
+	require.Eventually(t, func() bool { return counters(t, p).EncodeErrors > 1 && len(bus.sentTo(url)) > 1 }, 5*time.Second, time.Millisecond)
+	require.Zero(t, counters(t, p).DiscoveryResponsesSent)
+}
+
+// With a DiscoveryAnnounceRate the configuration is announced cyclically, all
+// writers together ("by periodically sending unsolicited discovery response
+// messages", ConformanceUnit PubSub Publisher MetaData Discovery Option
+// Periodic).
+func TestAnnounceConfigurationPeriodically(t *testing.T) {
+	t.Parallel()
+	url := memURL(t)
+	ds, pds := e2eData(t)
+	g := WriterGroup("wg", 7, 10*time.Millisecond, DataSetWriter("w", 1, "pds"), DataSetWriter("w2", 2, "pds"))
+	g.TransportSettings = ua.NewExtensionObject(&ua.DatagramWriterGroupTransport2DataType{DiscoveryAnnounceRate: 1})
+	p := newRuntime(t, NewConfiguration([]*ua.PublishedDataSetDataType{pds}, AttachWriterGroups(memConnection("pub", url, uint16(5)), g)), WithDataSource(ds))
+	require.Eventually(t, func() bool { return len(announced(t, url, message.DiscoveryDataSetWriterConfig)) == 1 }, 5*time.Second, time.Millisecond)
+	// A change is announced at once, not with the next cyclic one.
+	_, err := p.AddDataSetWriter(wgID(t, p), DataSetWriter("w3", 3, "pds"))
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return len(announced(t, url, message.DiscoveryDataSetWriterConfig)) == 3 }, 5*time.Second, time.Millisecond)
+	cfg := announced(t, url, message.DiscoveryDataSetWriterConfig)
+	require.Equal(t, []uint16{1, 2}, cfg[0].DataSetWriterIDs)
+	require.Equal(t, []uint16{3}, cfg[1].DataSetWriterIDs)
+	require.Equal(t, []uint16{1, 2, 3}, cfg[2].DataSetWriterIDs)
+	require.Len(t, cfg[2].WriterGroup.DataSetWriters, 3)
+	// The DataSetMetaData come before the data.
+	require.NotNil(t, sentDiscovery(t, url)[0])
+	require.NotNil(t, sentDiscovery(t, url)[1])
+}
+
+// The ActionMetaData of an Action writer added to a group that runs is
+// announced: "The Responder shall send this message without a corresponding
+// discovery probe if the configuration of the Action changed" (Part 14
+// §7.2.4.6.11).
+func TestAnnounceAddedAction(t *testing.T) {
+	t.Parallel()
+	url := memURL(t)
+	p := startReal(t, responderConfig(url, 10*time.Millisecond, ua.MessageSecurityModeNone),
+		WithActionHandler("Calc", 1, addHandler), WithActionHandler("Calc2", 1, addHandler))
+	ids := func() (ids []uint16) {
+		for _, d := range announced(t, url, message.DiscoveryActionMetaData) {
+			ids = append(ids, d.DataSetWriterID)
+		}
+		return ids
+	}
+	require.Eventually(t, func() bool { return slices.Equal(ids(), []uint16{100}) }, 5*time.Second, time.Millisecond)
+	other := actionPDS()
+	other.Name = "Calc2"
+	_, err := p.AddPublishedDataSet(other)
+	require.NoError(t, err)
+	g := mustID(t, p, KindWriterGroup, mustID(t, p, KindConnection, Root, "Responder"), "Actions")
+	_, err = p.AddDataSetWriter(g, DataSetWriter("w2", 101, "Calc2"))
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return slices.Equal(ids(), []uint16{100, 101}) }, 5*time.Second, time.Millisecond, "%v", fmt.Sprint(ids()))
+}
+
+// A reader without DataSetMetaData asks for it once it receives messages, not
+// before: "Such a request shall be sent only if the Subscriber receives
+// messages and has no meta data with matching version information"
+// (ConformanceUnit PubSub Subscriber MetaData Discovery Option Request).
+func TestReaderProbesOnceHeard(t *testing.T) {
+	t.Parallel()
+	url := memURL(t)
+	sub := newRuntime(t, NewConfiguration(nil, AttachReaderGroups(memConnection("sub", url, nil), ReaderGroup("rg", DataSetReader("r", uint16(5), 7, 1, nil)))))
+	require.Eventually(t, func() bool { return bus.subscribers(url) > 0 }, 5*time.Second, time.Millisecond)
+	send := func(pub uint16, g uint16) {
+		b, err := uadp.Encode(&message.NetworkMessage{
+			UADPMask:    DefaultUADPNetworkMessageContentMask,
+			PublisherID: message.NewPublisherID(message.PublisherIDUInt16, uint64(pub)),
+			GroupHeader: message.GroupHeader{WriterGroupID: g},
+			Messages: []*message.DataSetMessage{{
+				Type: message.DataSetMessageKeyFrame, Valid: true, DataSetWriterID: 1,
+				Fields: []*message.Field{{Value: &ua.DataValue{EncodingMask: ua.DataValueValue, Value: ua.MustVariant(int32(1))}}},
+			}},
+		}, nil)
+		require.NoError(t, err)
+		bus.inject(url, "", b)
+	}
+	// Longer than the delay of the first probe.
+	send(6, 7)
+	send(5, 8)
+	time.Sleep(700 * time.Millisecond)
+	require.Zero(t, counters(t, sub).DiscoveryRequestsSent)
+	send(5, 7)
+	send(5, 7)
+	require.Eventually(t, func() bool { return counters(t, sub).DiscoveryRequestsSent > 0 }, 5*time.Second, time.Millisecond)
+
+	// A message for a connection that stopped meanwhile.
+	c := sub.conns[0]
+	sub.heard(c, c.gen+1, nil)
+}

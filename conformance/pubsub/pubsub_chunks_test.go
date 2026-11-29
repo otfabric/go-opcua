@@ -162,6 +162,14 @@ func TestPubSub_DiscoveryServerPublisher(t *testing.T) {
 		_, err = pub.AddWriterGroup(cid, pubsub.WriterGroup("wg", 4, psInterval, pubsub.DataSetWriter("w", 5, "disc")))
 		require.NoError(t, err)
 	}
+	// The added groups announce their configuration and DataSetMetaData
+	// unprompted (§7.2.4.6.4, §7.2.4.6.9): the subscribers come too late for
+	// that and have to probe.
+	const unprompted = 4
+	eventually(t, func() bool {
+		st, err := pub.Status(pubsub.Root)
+		return err == nil && st.Counters.DiscoveryResponsesSent == unprompted
+	}, "the publisher announces what was added")
 
 	rec := newPSRecorder()
 	sa := psRuntime(t, pubsub.NewConfiguration(nil, pubsub.AttachReaderGroups(pubsub.UDPConnection("udp", toSA, nil),
@@ -207,6 +215,6 @@ func TestPubSub_DiscoveryServerPublisher(t *testing.T) {
 	// be after the subscriber took it.
 	eventually(t, func() bool {
 		pst, err := pub.Status(pubsub.Root)
-		return err == nil && pst.Counters.DiscoveryRequestsReceived > 0 && pst.Counters.DiscoveryResponsesSent > 0
+		return err == nil && pst.Counters.DiscoveryRequestsReceived > 0 && pst.Counters.DiscoveryResponsesSent > unprompted
 	}, "the publisher counts the probe and its answer")
 }

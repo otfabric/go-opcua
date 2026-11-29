@@ -176,12 +176,25 @@ func (p *PubSub) publishCycle(ctx context.Context, g *writerGroup, gen uint64, b
 		plan = append(plan, e)
 	}
 	anns := p.actionAnnouncementsLocked(g, actions, false, at)
+	changed := g.changed
+	config := p.configAnnouncement(g, at)
 	c, cgen := g.conn, g.conn.gen
 	p.unlock()
 	if len(anns) > 0 {
 		p.sendActionAnnouncements(ctx, c, cgen, anns)
 	}
+	st := &sendStats{dsm: map[*dataSetWriter]uint64{}, ka: map[*dataSetWriter]uint64{}, meta: map[*dataSetWriter]bool{}, lost: map[*dataSetWriter]bool{}, failed: map[*dataSetWriter]uint64{}}
+	enc := &encoder{p: p, g: g, tc: tc, pubID: pubID, ks: ks, mode: mode, st: st, start: start, begin: begin}
+	if config != nil && !enc.announce(ctx, config) {
+		// Announced in a later interval.
+		p.lock()
+		for id := range changed {
+			p.writerChanged(g, id)
+		}
+		p.unlock()
+	}
 	if len(plan) == 0 {
+		p.countSent(g, st, at)
 		return
 	}
 
@@ -195,7 +208,7 @@ func (p *PubSub) publishCycle(ctx context.Context, g *writerGroup, gen uint64, b
 	now := time.Now()
 	var outs []*outDSM
 	withMessage := map[*dataSetWriter]bool{}
-	var metas []*dataSetWriter
+	var metas, first []*dataSetWriter
 	p.lock()
 	if g.gen != gen {
 		p.unlock()
@@ -217,9 +230,12 @@ func (p *PubSub) publishCycle(ctx context.Context, g *writerGroup, gen uint64, b
 			if w.metaPending || (upd > 0 && now.Sub(w.metaSentAt) >= upd) {
 				metas = append(metas, w)
 			}
-		} else if announce > 0 && w.pds != nil && w.pds.md != nil && (w.metaPending || now.Sub(w.metaSentAt) >= announce) {
+		} else if w.pds != nil && w.pds.md != nil && w.metaPending {
+			// Before the first messages that have it.
+			first = append(first, w)
+		} else if announce > 0 && w.pds != nil && w.pds.md != nil && now.Sub(w.metaSentAt) >= announce {
 			// The cyclic DataSetMetaData announcement of the
-			// DiscoveryAnnounceRate (Part 14 §6.4.1.2.3, §6.4.1.3.4).
+			// DiscoveryAnnounceRate (Part 14 §6.4.1.2.3, §6.4.1.3.7).
 			metas = append(metas, w)
 		}
 	}
@@ -239,8 +255,7 @@ func (p *PubSub) publishCycle(ctx context.Context, g *writerGroup, gen uint64, b
 	}
 	p.unlock()
 
-	st := &sendStats{dsm: map[*dataSetWriter]uint64{}, ka: map[*dataSetWriter]uint64{}, meta: map[*dataSetWriter]bool{}, lost: map[*dataSetWriter]bool{}, failed: map[*dataSetWriter]uint64{}}
-	lookup := func(_ message.PublisherID, _ uint16, dswID uint16) *ua.DataSetMetaDataType {
+	enc.lookup = func(_ message.PublisherID, _ uint16, dswID uint16) *ua.DataSetMetaDataType {
 		if md := mds[dswID]; md != nil {
 			return md
 		}
@@ -251,15 +266,24 @@ func (p *PubSub) publishCycle(ctx context.Context, g *writerGroup, gen uint64, b
 		}
 		return nil
 	}
-	enc := &encoder{p: p, g: g, tc: tc, pubID: pubID, ks: ks, mode: mode, lookup: lookup, now: now, st: st, start: start, begin: begin}
+	enc.now = now
+	for _, w := range first {
+		enc.sendMetaData(ctx, w)
+	}
 	if len(outs) > 0 {
 		enc.sendData(ctx, outs)
 	}
 	for _, w := range metas {
 		enc.sendMetaData(ctx, w)
 	}
+	p.countSent(g, st, now)
+}
 
+// countSent counts what a publish cycle of a writer group sent and failed to
+// send.
+func (p *PubSub) countSent(g *writerGroup, st *sendStats, now time.Time) {
 	p.lock()
+	defer p.unlock()
 	g.ctr.NetworkMessagesSent += st.nm
 	g.ctr.BytesSent += st.bytes
 	g.ctr.EncodeErrors += st.encErr
@@ -292,7 +316,6 @@ func (p *PubSub) publishCycle(ctx context.Context, g *writerGroup, gen uint64, b
 	for w := range st.lost {
 		w.needKey = true
 	}
-	p.unlock()
 }
 
 // groupKeys returns the security mode of a writer group and, for a secured
@@ -1085,22 +1108,30 @@ func (e *encoder) sendChunks(ctx context.Context, o *outDSM, maxSize int) {
 	e.sent(o)
 }
 
-// announceMetaData sends the cyclic DataSetMetaData announcement of a
-// writer of a datagram group, chunked above the DiscoveryMaxMessageSize.
+// announceMetaData sends the DataSetMetaData announcement of a writer of a
+// datagram group.
 func (e *encoder) announceMetaData(ctx context.Context, w *dataSetWriter) {
+	if e.announce(ctx, &message.Discovery{
+		Type:            message.DiscoveryDataSetMetaData,
+		DataSetWriterID: w.cfg.DataSetWriterID,
+		MetaData:        w.pds.md,
+		StatusCode:      ua.StatusGood,
+	}) {
+		e.st.meta[w] = true
+	}
+}
+
+// announce sends an announcement of a datagram group without a probe, chunked
+// above the DiscoveryMaxMessageSize. It reports whether it was sent.
+func (e *encoder) announce(ctx context.Context, d *message.Discovery) bool {
 	g := e.g
+	d.SequenceNumber = uint16(g.conn.annSeq.Add(1))
+	d.Layout = e.p.opts.discovery.Layout
 	nm := &message.NetworkMessage{
 		Type:        message.NetworkMessageDiscoveryResponse,
 		UADPMask:    ua.UADPNetworkMessageContentMaskPublisherID,
 		PublisherID: e.pubID,
-		Discovery: &message.Discovery{
-			Type:            message.DiscoveryDataSetMetaData,
-			SequenceNumber:  uint16(g.conn.annSeq.Add(1)),
-			DataSetWriterID: w.cfg.DataSetWriterID,
-			MetaData:        w.pds.md,
-			StatusCode:      ua.StatusGood,
-			Layout:          e.p.opts.discovery.Layout,
-		},
+		Discovery:   d,
 	}
 	cd := e.p.codecs(g.enc)
 	opts := e.options()
@@ -1111,18 +1142,18 @@ func (e *encoder) announceMetaData(ctx context.Context, w *dataSetWriter) {
 	}
 	if err != nil {
 		e.fail(err, true)
-		return
+		return false
 	}
 	for _, b := range parts {
 		if !e.send(ctx, b, transport.PublishOptions{}) {
-			return
+			return false
 		}
 		if len(parts) > 1 {
 			e.st.chunks++
 		}
 	}
-	e.st.meta[w] = true
 	e.st.announced++
+	return true
 }
 
 // dataMessage builds the NetworkMessage of DataSetMessages, which has the

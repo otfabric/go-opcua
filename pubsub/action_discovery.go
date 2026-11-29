@@ -241,20 +241,18 @@ func (p *PubSub) actionAnnouncementsLocked(g *writerGroup, ws []*dataSetWriter, 
 	return append(out, a)
 }
 
-// announceActions sends the unprompted Action discovery messages of a writer
-// group that became Operational. p.mu is held; the messages go out in
-// the background.
-func (p *PubSub) announceActions(g *writerGroup) {
-	var ws []*dataSetWriter
-	now := time.Now()
-	for _, w := range g.writers {
-		if w.running && w.isAction() {
-			ws = append(ws, w)
-			w.metaSentAt = now
-		}
-	}
+// announceActions sends the unprompted Action discovery messages of Action
+// writers of a group that became available: with the group, or added to it
+// ("The Responder shall send this message without a corresponding discovery
+// probe if the configuration of the Action changed", §7.2.4.6.11). p.mu is
+// held; the messages go out in the background.
+func (p *PubSub) announceActions(g *writerGroup, ws []*dataSetWriter) {
 	if len(ws) == 0 {
 		return
+	}
+	now := time.Now()
+	for _, w := range ws {
+		w.metaSentAt = now
 	}
 	anns := p.actionAnnouncementsLocked(g, ws, true, now)
 	if len(anns) == 0 {
