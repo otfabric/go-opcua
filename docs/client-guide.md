@@ -1475,7 +1475,12 @@ again and validates the certificate it finds there (OPC 10000-4 §6.7); see the
 [security guide](security.md#certificates-of-open-connections).
 
 With `AutoReconnect(true)` (default), reconnect runs Transfer → Republish → Recreate
-per subscription. A recreated subscription keeps the publishing mode last set
+per subscription, after the session was activated on the new channel or, if
+ActivateSession fails, replaced. A connection or session lost again meanwhile
+starts it over; the session stays until the server refuses ActivateSession or
+has not answered it 10 times in a row, the Republish continues with the message expected next, and a subscription is
+recreated only when the server refuses it, or after 10 losses in a row during the
+same request. A recreated subscription keeps the publishing mode last set
 with `SetPublishingMode` and the triggering links of `SetTriggering`; links the
 server refuses make the outcome `SubscriptionRecoveryPartial`. Observe outcomes
 with `WithSubscriptionRecoveryHandler`:

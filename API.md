@@ -729,7 +729,8 @@ recovery that attempts, per subscription:
 
 1. **TransferSubscriptions** onto the new session
 2. **Republish** of available sequence numbers
-3. **Recreate** the subscription if transfer fails, with its parameters, the
+3. **Recreate** the subscription if the server refuses the transfer or the
+   republish, with its parameters, the
    publishing mode last set with `SetPublishingMode`, its monitored items (in
    their monitoring mode) and the triggering links of `SetTriggering`, which
    are created again with the new server ids of the items
@@ -744,6 +745,18 @@ The handler is called synchronously from the reconnect goroutine and must not
 block — a slow handler stalls recovery for every remaining subscription. Prefer
 enqueueing work (channel / goroutine) and returning immediately. The handler is
 invoked once per subscription after each recovery attempt.
+
+The session is activated on the new secure channel. It is replaced only when
+the server refuses ActivateSession, or has not answered it 10 times in a row
+(OPC 10000-4 §6.7).
+
+When the connection or the session is lost again while TransferSubscriptions
+or Republish is under way, the recovery starts over (OPC 10000-4 §6.7): it
+re-establishes the connection, sends TransferSubscriptions again if the server
+has not answered it, and continues with the Republish of the message expected
+next. The event then covers the whole recovery. A request during which this
+happens 10 times in a row is given up, and the subscriptions concerned are
+recreated.
 
 ```go
 type SubscriptionRecoveryOutcome string
@@ -952,7 +965,7 @@ All option functions return `Option` and are passed to `NewClient`:
 | `SecurityModeString(s string)` | Security mode by name |
 | `SecurityPolicy(s string)` | Security policy URI |
 | `SecurityFromEndpoint(ep *ua.EndpointDescription, authType ua.UserTokenType)` | Derive security mode, policy, and auth token type from a discovered endpoint. CreateSession compares the endpoint with the server's endpoints, and, when `ep` is one of the endpoints `GetEndpoints` returned, the whole answer it came in (see `DiscoveredEndpoints`) |
-| `DiscoveredEndpoints(endpoints []*ua.EndpointDescription)` | The endpoint list the endpoint was selected from; CreateSession compares it with the ServerEndpoints of its response (Part 4 §5.6.2) and Connect fails with `ua.StatusBadSecurityChecksFailed` when they differ. See [docs/security.md](docs/security.md#auto-detection) |
+| `DiscoveredEndpoints(endpoints []*ua.EndpointDescription)` | The endpoint list the endpoint was selected from; CreateSession compares it with the ServerEndpoints of its response (Part 4 §5.7.2.2) and Connect fails with `ua.StatusBadSecurityChecksFailed` when they differ. See [docs/security.md](docs/security.md#auto-detection) |
 | `InsecureSkipDiscoveredEndpointsCheck()` | Turn the comparison of the discovered endpoint list off (the behaviour of v1.32.1) |
 | `SessionName(s string)` | Session name |
 | `SessionTimeout(d time.Duration)` | Session timeout |

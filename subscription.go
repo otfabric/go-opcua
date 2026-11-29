@@ -614,7 +614,7 @@ func (s *Subscription) rememberTriggering(trigger uint32, add, remove []uint32, 
 
 // SetPublishingMode enables or disables publishing of notification messages for this subscription.
 //
-// Part 4, Section 5.13.4.
+// Part 4, Section 5.14.4.
 func (s *Subscription) SetPublishingMode(ctx context.Context, publishingEnabled bool) (*ua.SetPublishingModeResponse, error) {
 	stats.Subscription().Add("SetPublishingMode", 1)
 

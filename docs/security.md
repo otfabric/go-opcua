@@ -813,7 +813,7 @@ opts := []opcua.Option{
 }
 ```
 
-The endpoints of `GetEndpoints` come over a channel without security. The CreateSession response returns the server's endpoints again, over the secure channel, and Part 4 §5.6.2 (serverEndpoints) has the client verify that list with the list it got from discovery. The client makes two comparisons, and when either finds a difference it closes the session before ActivateSession and Connect fails with an error matching `ua.StatusBadSecurityChecksFailed`:
+The endpoints of `GetEndpoints` come over a channel without security. The CreateSession response returns the server's endpoints again, over the secure channel, and Part 4 §5.7.2.2 (serverEndpoints) has the client verify that list with the list it got from discovery. The client makes two comparisons, and when either finds a difference it closes the session before ActivateSession and Connect fails with an error matching `ua.StatusBadSecurityChecksFailed`:
 
 - **The selected endpoint.** CreateSession compares the endpoint given to `SecurityFromEndpoint` with the endpoints of the response: when no endpoint there has the same application URI, security policy, mode and level, transport profile and user token policies (the URL is not compared), the connection is refused. This comparison is skipped when other options changed the security policy or mode after `SecurityFromEndpoint`.
 - **The list the endpoint was selected from.** The client compares that list with the endpoints of the response whenever it knows the list:

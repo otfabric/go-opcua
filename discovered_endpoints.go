@@ -17,7 +17,7 @@ import (
 // without security. CreateSession returns the server's endpoints again, over
 // the SecureChannel, and "the Client shall verify this list with the list
 // from a DiscoveryEndpoint if it used a DiscoveryEndpoint to fetch the
-// EndpointDescriptions" (Part 4 §5.6.2, serverEndpoints): when the lists
+// EndpointDescriptions" (Part 4 §5.7.2.2, serverEndpoints): when the lists
 // differ, the client closes the session and reports an error.
 
 // discoveredEndpoint is the part of an EndpointDescription the comparison of

@@ -10,7 +10,7 @@ import (
 )
 
 // TestSameUser covers who may take over the subscriptions of a session with
-// TransferSubscriptions (Part 4 §5.13.7).
+// TransferSubscriptions (Part 4 §5.14.7.1).
 //
 // Regression: the service handed any subscription to any session that asked
 // for it by id.

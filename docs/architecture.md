@@ -406,11 +406,15 @@ The client maintains a connection state machine for automatic recovery:
 The reconnect loop tries progressively more expensive recovery actions:
 
 1. **createSecureChannel** — Channel lost (EOF, invalid channel ID). Cheapest fix.
-2. **restoreSession** — Channel rejected current session. Reactivates existing session.
-3. **recreateSession** — Session invalid on server. Creates new session.
+2. **restoreSession** — Activates the existing session on the new channel.
+3. **recreateSession** — Session invalid on server, or ActivateSession failed. Creates new session.
 4. **transferSubscriptions** — Moves subscriptions to the new session.
 5. **restoreSubscriptions** — Republishes missed notifications using sequence numbers.
 6. **abortReconnect** — Critical failure (e.g., connection refused). No recovery possible.
+
+A connection that is lost again before the server has answered ActivateSession in 2 does not cost the session: the loop starts over at 1 ("the Client shall only create a new Session if ActivateSession fails", OPC 10000-4 §6.7). It goes on to 3 when the server answers with a fault, or after 10 such losses in a row.
+
+A connection or session that is lost again during 4 or 5 is not an answer of the server: the loop starts over at 1 and continues with TransferSubscriptions, if the server has not answered it, or with the Republish of the message expected next (OPC 10000-4 §6.7). Only an answer of the server, or 10 such losses in a row during the same request, makes it recreate a subscription.
 
 The reconnect interval is configurable via `ReconnectInterval(duration)`.
 

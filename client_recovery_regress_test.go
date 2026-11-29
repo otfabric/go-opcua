@@ -4,10 +4,13 @@ package opcua
 
 import (
 	"context"
+	"io"
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uacp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -421,4 +424,52 @@ func TestPublish_NoSubscriptionOfLeftSession(t *testing.T) {
 	})
 	require.ErrorIs(t, c.publish(context.Background()), ua.StatusBadNoSubscription)
 	assert.True(t, broken())
+}
+
+// A subscription that is cancelled while its recovery gives it up stays
+// cancelled.
+func TestMarkSubscriptionBroken(t *testing.T) {
+	t.Parallel()
+	c := newNotifyTestClient(t)
+	sub, _ := newNotifyTestSub(1)
+	c.subMux.Lock()
+	c.subs[1] = sub
+	c.subMux.Unlock()
+	c.markSubscriptionBroken(2)
+	_, broken := c.partitionSubscriptions()
+	assert.Empty(t, broken)
+	c.markSubscriptionBroken(1)
+	_, broken = c.partitionSubscriptions()
+	assert.Equal(t, []uint32{1}, broken)
+}
+
+// Which errors of ActivateSession are an answer, how often it is sent again
+// otherwise, and that a client that is closing does not give its session up.
+func TestActivationInterrupted(t *testing.T) {
+	ctx := context.Background()
+	for _, err := range []error{
+		ua.StatusBadSessionIDInvalid,
+		ua.StatusBadSessionClosed,
+		ua.StatusBadSessionNotActivated,
+		ua.StatusBadSecureChannelIDInvalid,
+		ua.StatusBadIdentityTokenRejected,
+		ua.StatusBadApplicationSignatureInvalid,
+		&uacp.Error{ErrorCode: uint32(ua.StatusBadSessionIDInvalid)},
+		errors.ErrInvalidSecurityConfig,
+	} {
+		var r recovery
+		assert.False(t, r.activationInterrupted(ctx, err), "%v", err)
+		assert.Zero(t, r.activateAttempts, "%v", err)
+	}
+	for _, err := range []error{io.EOF, ua.StatusBadTimeout, &uacp.Error{ErrorCode: uint32(ua.StatusBadTCPInternalError)}} {
+		var r recovery
+		for range maxRecoveryAttempts - 1 {
+			require.True(t, r.activationInterrupted(ctx, err), "%v", err)
+		}
+		assert.False(t, r.activationInterrupted(ctx, err), "%v", err)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	r := recovery{activateAttempts: maxRecoveryAttempts}
+	assert.True(t, r.activationInterrupted(cancelled, ua.StatusBadSessionIDInvalid))
 }

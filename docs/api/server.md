@@ -4034,7 +4034,7 @@ The default is 5. Zero or a negative value selects the default.
 func WithMaxSessions(n int) Option
 ```
 
-WithMaxSessions sets how many sessions the server keeps at a time, activated or not. CreateSession fails with Bad\_TooManySessions when the server has that many (Part 4 §5.6.2); a session that is closed or times out frees its place. The limit is published as ServerCapabilities.MaxSessions (Part 5 §6.3.2).
+WithMaxSessions sets how many sessions the server keeps at a time, activated or not. CreateSession fails with Bad\_TooManySessions when the server has that many (Part 4 §5.7.2.3); a session that is closed or times out frees its place. The limit is published as ServerCapabilities.MaxSessions (Part 5 §6.3.2).
 
 The default is 100. Zero or a negative value selects the default.
 
@@ -4044,7 +4044,7 @@ The default is 100. Zero or a negative value selects the default.
 func WithMaxSubscriptions(n int) Option
 ```
 
-WithMaxSubscriptions sets how many subscriptions the server keeps at a time over all sessions, including those whose session was closed without deleting them and that wait for their lifetime to expire. CreateSubscription fails with Bad\_TooManySubscriptions when the server has that many (Part 4 §5.13.2). The limit is published as ServerCapabilities.MaxSubscriptions (Part 5 §6.3.2).
+WithMaxSubscriptions sets how many subscriptions the server keeps at a time over all sessions, including those whose session was closed without deleting them and that wait for their lifetime to expire. CreateSubscription fails with Bad\_TooManySubscriptions when the server has that many (Part 4 §5.14.2.3). The limit is published as ServerCapabilities.MaxSubscriptions (Part 5 §6.3.2).
 
 The default is 1024. Zero or a negative value selects the default.
 
@@ -4054,7 +4054,7 @@ The default is 1024. Zero or a negative value selects the default.
 func WithMaxSubscriptionsPerSession(n int) Option
 ```
 
-WithMaxSubscriptionsPerSession sets how many subscriptions one session may own. CreateSubscription fails with Bad\_TooManySubscriptions when the session has that many (Part 4 §5.13.2), and TransferSubscriptions does not move more subscriptions into a session than that: the excess ones get Bad\_TooManySubscriptions in their TransferResult and stay where they are. The limit is published as ServerCapabilities.MaxSubscriptionsPerSession (Part 5 §6.3.2).
+WithMaxSubscriptionsPerSession sets how many subscriptions one session may own. CreateSubscription fails with Bad\_TooManySubscriptions when the session has that many (Part 4 §5.14.2.3), and TransferSubscriptions does not move more subscriptions into a session than that: the excess ones get Bad\_TooManySubscriptions in their TransferResult and stay where they are. The limit is published as ServerCapabilities.MaxSubscriptionsPerSession (Part 5 §6.3.2).
 
 The default is 64. Zero or a negative value selects the default.
 
@@ -6521,7 +6521,7 @@ SubscriptionService implements the Subscription Service Set.
 func (s *SubscriptionService) CreateSubscription(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error)
 ```
 
-CreateSubscription implements the OPC UA CreateSubscription service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.2](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.2)
+CreateSubscription implements the OPC UA CreateSubscription service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.14.2](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.14.2)
 
 #### func (SubscriptionService) DeleteSubscription
 
@@ -6537,7 +6537,7 @@ DeleteSubscription removes all references to a subscription and all monitored it
 func (s *SubscriptionService) DeleteSubscriptions(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error)
 ```
 
-DeleteSubscriptions implements the OPC UA DeleteSubscriptions service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.8](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.8)
+DeleteSubscriptions implements the OPC UA DeleteSubscriptions service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.14.8](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.14.8)
 
 #### func (SubscriptionService) ModifySubscription
 
@@ -6545,7 +6545,7 @@ DeleteSubscriptions implements the OPC UA DeleteSubscriptions service. [https://
 func (s *SubscriptionService) ModifySubscription(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error)
 ```
 
-ModifySubscription implements the OPC UA ModifySubscription service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.3](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.3)
+ModifySubscription implements the OPC UA ModifySubscription service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.14.3](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.14.3)
 
 #### func (SubscriptionService) Publish
 
@@ -6553,7 +6553,7 @@ ModifySubscription implements the OPC UA ModifySubscription service. [https://re
 func (s *SubscriptionService) Publish(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error)
 ```
 
-Publish implements the OPC UA Publish service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.5](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.5)
+Publish implements the OPC UA Publish service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.14.5](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.14.5)
 
 #### func (SubscriptionService) Republish
 
@@ -6561,7 +6561,7 @@ Publish implements the OPC UA Publish service. [https://reference.opcfoundation.
 func (s *SubscriptionService) Republish(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error)
 ```
 
-Republish implements the OPC UA Republish service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.6](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.6)
+Republish implements the OPC UA Republish service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.14.6](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.14.6)
 
 #### func (SubscriptionService) SetPublishingMode
 
@@ -6569,7 +6569,7 @@ Republish implements the OPC UA Republish service. [https://reference.opcfoundat
 func (s *SubscriptionService) SetPublishingMode(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error)
 ```
 
-SetPublishingMode implements the OPC UA SetPublishingMode service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.4](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.4)
+SetPublishingMode implements the OPC UA SetPublishingMode service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.14.4](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.14.4)
 
 #### func (SubscriptionService) TransferSubscriptions
 
@@ -6577,7 +6577,7 @@ SetPublishingMode implements the OPC UA SetPublishingMode service. [https://refe
 func (s *SubscriptionService) TransferSubscriptions(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error)
 ```
 
-TransferSubscriptions implements the OPC UA TransferSubscriptions service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.7](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.7)
+TransferSubscriptions implements the OPC UA TransferSubscriptions service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.14.7](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.14.7)
 
 ### type TrustListConfig
 

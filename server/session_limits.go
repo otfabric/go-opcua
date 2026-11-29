@@ -21,7 +21,7 @@ const (
 
 // WithMaxSessions sets how many sessions the server keeps at a time,
 // activated or not. CreateSession fails with Bad_TooManySessions when the
-// server has that many (Part 4 §5.6.2); a session that is closed or times
+// server has that many (Part 4 §5.7.2.3); a session that is closed or times
 // out frees its place. The limit is published as
 // ServerCapabilities.MaxSessions (Part 5 §6.3.2).
 //
@@ -37,7 +37,7 @@ func WithMaxSessions(n int) Option {
 // time over all sessions, including those whose session was closed without
 // deleting them and that wait for their lifetime to expire.
 // CreateSubscription fails with Bad_TooManySubscriptions when the server has
-// that many (Part 4 §5.13.2). The limit is published as
+// that many (Part 4 §5.14.2.3). The limit is published as
 // ServerCapabilities.MaxSubscriptions (Part 5 §6.3.2).
 //
 // The default is 1024. Zero or a negative value selects the default.
@@ -50,7 +50,7 @@ func WithMaxSubscriptions(n int) Option {
 
 // WithMaxSubscriptionsPerSession sets how many subscriptions one session
 // may own. CreateSubscription fails with Bad_TooManySubscriptions when the
-// session has that many (Part 4 §5.13.2), and TransferSubscriptions does not
+// session has that many (Part 4 §5.14.2.3), and TransferSubscriptions does not
 // move more subscriptions into a session than that: the excess ones get
 // Bad_TooManySubscriptions in their TransferResult and stay where they are.
 // The limit is published as ServerCapabilities.MaxSubscriptionsPerSession

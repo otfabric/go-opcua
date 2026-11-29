@@ -19,7 +19,7 @@ import (
 // that asked for it. Subscription ids are consecutive numbers, so a client
 // could take over the subscriptions, and with them the data, of every other
 // client; the owner was left with a subscription that never delivered again.
-// The server now requires the user of the owning session (Part 4 §5.13.7).
+// The server now requires the user of the owning session (Part 4 §5.14.7.1).
 func TestRegressionTransferSubscriptionsNeedsTheOwner(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, chaoskit.Seed(t))

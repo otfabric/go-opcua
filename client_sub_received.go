@@ -198,7 +198,7 @@ func (c *Client) deliverInOrder(ctx context.Context, sub *Subscription, p *recei
 	res := p.res
 	c.subMux.Lock()
 
-	// Good_SubscriptionTransferred (Part 4 §5.13.7): the subscription has
+	// Good_SubscriptionTransferred (Part 4 §5.14.7.1): the subscription has
 	// left the session the request was sent in. When the client had put it
 	// there, another session (of this application or another) took it: it
 	// is no longer this client's, and recreating it would duplicate it.

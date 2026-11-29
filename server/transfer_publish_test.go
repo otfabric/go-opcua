@@ -94,7 +94,7 @@ func TestTransferSubscriptions_AnswersThePublishRequestOfTheOldSession(t *testin
 
 // TestTransferSubscriptions_AnnouncesTheTransferToTheOldSession: the session
 // a subscription leaves gets a StatusChangeNotification with
-// Good_SubscriptionTransferred (Part 4 §5.13.7) with its next Publish request
+// Good_SubscriptionTransferred (Part 4 §5.14.7.1) with its next Publish request
 // when none is queued, carrying the subscription's next sequence number; its
 // Publish requests after that, with no subscription left, get
 // Bad_NoSubscription.

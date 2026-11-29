@@ -730,7 +730,7 @@ func SecurityFromEndpoint(ep *ua.EndpointDescription, authType ua.UserTokenType)
 // endpoint from, the answer of GetEndpoints. That answer comes over a
 // channel without security; CreateSession returns the server's endpoints
 // again, over the SecureChannel, and the client verifies the one list with
-// the other (Part 4 §5.6.2, serverEndpoints). When they differ, the client
+// the other (Part 4 §5.7.2.2, serverEndpoints). When they differ, the client
 // closes the session before ActivateSession and Connect fails with an error
 // matching ua.StatusBadSecurityChecksFailed.
 //

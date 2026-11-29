@@ -32,7 +32,7 @@ import (
 // The caller must call [Subscription.Cancel] when done to clean up resources.
 // For a fluent builder API, see [Client.NewSubscription].
 //
-// See OPC-UA Part 4, Section 5.13.1 for the specification.
+// See OPC-UA Part 4, Section 5.14.2 for the specification.
 func (c *Client) Subscribe(ctx context.Context, params *SubscriptionParameters, notifyCh chan<- *PublishNotificationData) (*Subscription, error) {
 	stats.Client().Add("Subscribe", 1)
 
@@ -88,7 +88,7 @@ func (c *Client) Subscribe(ctx context.Context, params *SubscriptionParameters, 
 
 	if sub.id() == 0 || c.subs[sub.id()] != nil {
 		// this should not happen and is usually indicative of a server bug
-		// see: Part 4 Section 5.13.2.2, Table 88 – CreateSubscription Service Parameters
+		// see: Part 4 Section 5.14.2.2, Table 82 – CreateSubscription Service Parameters
 		return nil, ua.StatusBadSubscriptionIDInvalid
 	}
 
@@ -259,7 +259,7 @@ func recreatedEvent(id uint32, detail string, missing error) SubscriptionRecover
 // state or inserting into notification channels. Automatic reconnect recovery
 // uses a separate internal path that may dispatch recovered notifications.
 //
-// Part 4, Section 5.13.6.
+// Part 4, Section 5.14.6.
 func (c *Client) Republish(ctx context.Context, subscriptionID, sequenceNumber uint32) (*ua.RepublishResponse, error) {
 	stats.Client().Add("Republish", 1)
 
@@ -274,7 +274,7 @@ func (c *Client) Republish(ctx context.Context, subscriptionID, sequenceNumber u
 // to the current session. Returns the full TransferSubscriptionsResponse,
 // including per-subscription TransferResults.
 //
-// Part 4, Section 5.13.7.
+// Part 4, Section 5.14.7.
 func (c *Client) TransferSubscriptions(ctx context.Context, subscriptionIDs []uint32, sendInitialValues bool) (*ua.TransferSubscriptionsResponse, error) {
 	stats.Client().Add("TransferSubscriptions", 1)
 
@@ -285,10 +285,13 @@ func (c *Client) TransferSubscriptions(ctx context.Context, subscriptionIDs []ui
 	ctx, in := c.withSentIn(ctx)
 	res, err := send[ua.TransferSubscriptionsResponse](ctx, c, req)
 	if err == nil && res != nil {
-		// The subscriptions of this client that moved now live in the session the request was sent in.
+		// The subscriptions of this client that moved now live in the session
+		// the request was sent in, and so do those that were there already
+		// (Bad_NothingToDo, Part 4 §5.14.7.4): an earlier request moved them,
+		// and its response was lost.
 		c.subMux.RLock()
 		for i, r := range res.Results {
-			if i < len(subscriptionIDs) && r != nil && r.StatusCode == ua.StatusOK {
+			if i < len(subscriptionIDs) && r != nil && (r.StatusCode == ua.StatusOK || r.StatusCode == ua.StatusBadNothingToDo) {
 				if sub := c.subs[subscriptionIDs[i]]; sub != nil {
 					sub.session.Store(in.Load())
 				}
@@ -320,8 +323,6 @@ func (c *Client) republishSubscription(ctx context.Context, id uint32, available
 	rr, err := c.sendRepublishRequests(ctx, sub, availableSeq)
 	if err != nil {
 		switch {
-		case errors.Is(err, ua.StatusBadSessionIDInvalid):
-			return rr, nil
 		case errors.Is(err, ua.StatusBadSubscriptionIDInvalid):
 			c.cfg.logger.Debug("republish failed, subscription invalid", "sub_id", sub.id())
 			return rr, fmt.Errorf("%w: subscription %d is invalid", errors.ErrInvalidSubscriptionID, sub.id())
@@ -357,7 +358,7 @@ func (c *Client) sendRepublishRequests(ctx context.Context, sub *Subscription, a
 
 	// If our expected next sequence number isn't in the server's retransmission queue
 	// some notifications may have been lost. We log a warning and continue rather than
-	// failing because data loss during reconnection is expected per Part 4 §6.5.
+	// failing because data loss during reconnection is expected per Part 4 §6.7.
 	if retransmissionGap(availableSeq, sub.nextSeq) {
 		c.cfg.logger.Warn("next sequence number not in retransmission buffer", "sub_id", sub.id(), "next_seq", sub.nextSeq, "available_seq", availableSeq)
 		result.gapDetected = true
@@ -385,7 +386,7 @@ func (c *Client) sendRepublishRequests(ctx context.Context, sub *Subscription, a
 
 		c.cfg.logger.Debug("republish request", "request", req)
 		var res *ua.RepublishResponse
-		err := sc.SendRequest(ctx, req, c.Session().resp.AuthenticationToken, func(v ua.Response) error {
+		err := sc.SendRequest(ctx, req, s.resp.AuthenticationToken, func(v ua.Response) error {
 			return assign(v, &res)
 		})
 		c.cfg.logger.Debug("republish response", "response", res, "error", err)
@@ -449,7 +450,7 @@ func (c *Client) sendRepublishRequests(ctx context.Context, sub *Subscription, a
 
 // retransmissionGap reports whether notification messages from nextSeq on
 // were lost: the server's retransmission queue (the available sequence
-// numbers of a TransferResult, Part 4 §5.13.7) holds messages sent after
+// numbers of a TransferResult, Part 4 §5.14.7.2) holds messages sent after
 // nextSeq but not nextSeq itself. Numbers below nextSeq are messages the
 // client received but has not acknowledged yet; when the queue holds only
 // those, the server has sent nothing since and nothing is missing. Sequence
@@ -506,7 +507,7 @@ func (c *Client) touchSubscriptions() {
 // server has stopped serving, and returns how many it marked.
 //
 // A server sends a message for every subscription at least once per
-// keep-alive interval (Part 4 §5.13.1.1). A subscription for which nothing
+// keep-alive interval (Part 4 §5.14.1.1). A subscription for which nothing
 // has arrived for three such intervals (and at least
 // silentSubscriptionFloor), while Publish responses for other subscriptions
 // of the session did keep arriving all that time, does not exist on the
@@ -618,9 +619,9 @@ func (c *Client) notifySubscription(ctx context.Context, sub *Subscription, noti
 		return
 	}
 
-	// Part 4, 7.21 NotificationMessage
+	// Part 4, 7.26 NotificationMessage
 	for _, data := range notif.NotificationData {
-		// Part 4, 7.20 NotificationData parameters
+		// Part 4, 7.25 NotificationData parameters
 		if data == nil || data.Value == nil {
 			sub.notify(ctx, &PublishNotificationData{
 				SubscriptionID: sub.id(),
@@ -630,9 +631,9 @@ func (c *Client) notifySubscription(ctx context.Context, sub *Subscription, noti
 		}
 
 		switch v := data.Value.(type) {
-		// Part 4, 7.20.2 DataChangeNotification parameter
-		// Part 4, 7.20.3 EventNotificationList parameter
-		// Part 4, 7.20.4 StatusChangeNotification parameter
+		// Part 4, 7.25.2 DataChangeNotification parameter
+		// Part 4, 7.25.3 EventNotificationList parameter
+		// Part 4, 7.25.4 StatusChangeNotification parameter
 		case ua.Notification:
 			// The types of new structures are resolved in a session
 			// that is up; during a recovery the resolved ones are used.
@@ -896,7 +897,7 @@ func (c *Client) publish(ctx context.Context) error {
 		// gone, or that it has no subscriptions left: the reconnect logic
 		// has just transferred them to the new session, and the server
 		// answers the Publish requests of the old one with
-		// Bad_NoSubscription (Part 4 §5.13.5). That is no news and says
+		// Bad_NoSubscription (Part 4 §5.14.5.3). That is no news and says
 		// nothing about the session the client has now: carry on publishing
 		// there. Returning the error would pause the publish loop, and
 		// nothing would resume it; marking the subscriptions broken would
@@ -1007,7 +1008,7 @@ func (c *Client) restorePendingAcks(acks []*ua.SubscriptionAcknowledgement) {
 
 // subscriptionEnded reports whether a notification message carries a
 // StatusChangeNotification with a bad status, which means that the server
-// has closed the subscription (Part 4 §5.13.1.1 and §7.20.4). A good status
+// has closed the subscription (Part 4 §5.14.1.1 and §7.25.4). A good status
 // such as GoodSubscriptionTransferred does not count: the subscription lives
 // on, in another session.
 func subscriptionEnded(msg *ua.NotificationMessage) bool {
@@ -1058,6 +1059,15 @@ func (c *Client) recreateSubscriptionLater(sub *Subscription) {
 	sub.needsRecreate = true
 	c.subMux.Unlock()
 	c.requestSubscriptionRecovery()
+}
+
+// markSubscriptionBroken marks the subscription id as one to recreate.
+func (c *Client) markSubscriptionBroken(id uint32) {
+	c.subMux.Lock()
+	defer c.subMux.Unlock()
+	if sub := c.subs[id]; sub != nil {
+		sub.needsRecreate = true
+	}
 }
 
 // markSubscriptionsBroken marks every registered subscription as gone on the
@@ -1150,8 +1160,8 @@ func (c *Client) handleAcksNeedsSubMuxLock(sent []*ua.SubscriptionAcknowledgemen
 
 func (c *Client) handleNotificationNeedsSubMuxLock(sub *Subscription, res *ua.PublishResponse) {
 	// keep-alive message
-	// Per OPC-UA Part 4 §7.21, keep-alive messages reuse the last sequence number.
-	// Updating nextSeq to the server's value is correct.
+	// It carries the sequence number of the next NotificationMessage (Part 4
+	// §5.14.1.1): nextSeq is set to the server's value.
 	//
 	// An older number is not taken: a keep-alive sent before the last
 	// message and delivered after it (several Publish requests are

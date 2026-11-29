@@ -195,8 +195,7 @@ func (s *Subscription) pump(ctx context.Context, notifyCh chan<- *DataChangeMess
 			return
 		case msg := <-s.internalNotifyCh:
 			if msg.Error != nil {
-				// Per OPC-UA Part 4 §5.13.5, a PublishResponse can have both a service-level
-				// error and notification data. In practice this is rare; we handle the error first.
+				// A notification with an error has no value.
 				s.sendError(msg.Error)
 				continue
 			}

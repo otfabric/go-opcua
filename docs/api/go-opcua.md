@@ -519,7 +519,7 @@ func (c *Client) ActivateSession(ctx context.Context, s *Session) error
 
 ActivateSession activates the session and associates it with the client. If the client already has a session it will be closed. To retain the current session call DetachSession.
 
-See Part 4, 5.6.3.
+See Part 4, 5.7.3.
 
 #### func (Client) AddComment
 
@@ -537,7 +537,7 @@ func (c *Client) AddNodes(ctx context.Context, req *ua.AddNodesRequest) (*ua.Add
 
 AddNodes adds one or more nodes to the server address space.
 
-Part 4, Section 5.7.2.
+Part 4, Section 5.8.2.
 
 #### func (Client) AddReferences
 
@@ -547,7 +547,7 @@ func (c *Client) AddReferences(ctx context.Context, req *ua.AddReferencesRequest
 
 AddReferences adds one or more references to one or more nodes.
 
-Part 4, Section 5.7.4.
+Part 4, Section 5.8.3.
 
 #### func (Client) Browse
 
@@ -623,7 +623,7 @@ func (c *Client) CloseSession(ctx context.Context) error
 
 CloseSession closes the current session.
 
-See Part 4, 5.6.4.
+See Part 4, 5.7.4.
 
 #### func (Client) ConditionRefresh
 
@@ -678,7 +678,7 @@ CreateSession creates a new session which is not yet activated and not associate
 
 If no UserIdentityToken is given explicitly before calling CreateSesion, it automatically sets anonymous identity token with the same PolicyID that the server sent in Create Session Response. The default PolicyID "Anonymous" wii be set if it's missing in response.
 
-See Part 4, 5.6.2.
+See Part 4, 5.7.2.
 
 #### func (Client) DecodeExtensionObjects
 
@@ -696,7 +696,7 @@ func (c *Client) DeleteNodes(ctx context.Context, req *ua.DeleteNodesRequest) (*
 
 DeleteNodes deletes one or more nodes from the server address space.
 
-Part 4, Section 5.7.3.
+Part 4, Section 5.8.4.
 
 #### func (Client) DeleteReferences
 
@@ -706,7 +706,7 @@ func (c *Client) DeleteReferences(ctx context.Context, req *ua.DeleteReferencesR
 
 DeleteReferences deletes one or more references from one or more nodes.
 
-Part 4, Section 5.7.5.
+Part 4, Section 5.8.5.
 
 #### func (Client) DetachSession
 
@@ -828,7 +828,7 @@ func (c *Client) HistoryDeleteAtTime(ctx context.Context, details ...*ua.DeleteA
 
 HistoryDeleteAtTime deletes historical data values at specific timestamps.
 
-Part 4, Section 5.10.5 / Part 11, Section 6.8.6.
+Part 4, Section 5.11.5 / Part 11, Section 6.9.6.
 
 #### func (Client) HistoryDeleteEvents
 
@@ -838,7 +838,7 @@ func (c *Client) HistoryDeleteEvents(ctx context.Context, details ...*ua.DeleteE
 
 HistoryDeleteEvents deletes historical events matching specific event IDs.
 
-Part 4, Section 5.10.5 / Part 11, Section 6.8.7.
+Part 4, Section 5.11.5 / Part 11, Section 6.9.7.
 
 #### func (Client) HistoryDeleteRawModified
 
@@ -848,7 +848,7 @@ func (c *Client) HistoryDeleteRawModified(ctx context.Context, details ...*ua.De
 
 HistoryDeleteRawModified deletes raw or modified historical data within a time range.
 
-Part 4, Section 5.10.5 / Part 11, Section 6.8.5.
+Part 4, Section 5.11.5 / Part 11, Section 6.9.5.
 
 #### func (Client) HistoryReadAnnotations
 
@@ -902,7 +902,7 @@ func (c *Client) HistoryUpdateData(ctx context.Context, details ...*ua.UpdateDat
 
 HistoryUpdateData updates historical data values for one or more nodes.
 
-Part 4, Section 5.10.5 / Part 11, Section 6.8.2.
+Part 4, Section 5.11.5 / Part 11, Section 6.9.2.
 
 #### func (Client) HistoryUpdateEvents
 
@@ -912,7 +912,7 @@ func (c *Client) HistoryUpdateEvents(ctx context.Context, details ...*ua.UpdateE
 
 HistoryUpdateEvents updates historical events for one or more nodes.
 
-Part 4, Section 5.10.5 / Part 11, Section 6.8.4.
+Part 4, Section 5.11.5 / Part 11, Section 6.9.4.
 
 #### func (Client) HistoryUpdateStructureData
 
@@ -1186,7 +1186,7 @@ func (c *Client) RegisterNodes(ctx context.Context, req *ua.RegisterNodesRequest
 
 RegisterNodes registers node ids for more efficient reads.
 
-Part 4, Section 5.8.5.
+Part 4, Section 5.9.5.
 
 #### func (Client) RegisterServer
 
@@ -1236,7 +1236,7 @@ Republish requests retransmission of a notification message for a subscription.
 
 The response is returned to the caller without mutating subscription delivery state or inserting into notification channels. Automatic reconnect recovery uses a separate internal path that may dispatch recovered notifications.
 
-Part 4, Section 5.13.6.
+Part 4, Section 5.14.6.
 
 #### func (Client) RequestServerStateChange
 
@@ -1408,7 +1408,7 @@ func (c *Client) SetPublishingMode(ctx context.Context, publishingEnabled bool, 
 
 SetPublishingMode enables or disables publishing of notification messages for one or more subscriptions.
 
-Part 4, Section 5.13.4.
+Part 4, Section 5.14.4.
 
 #### func (Client) SetServerDiagnosticsEnabled
 
@@ -1473,7 +1473,7 @@ Parameters that have not been set use their defaults:
 
 The caller must call [Subscription.Cancel](#func-subscription-cancel) when done to clean up resources. For a fluent builder API, see [Client.NewSubscription](#func-client-newsubscription).
 
-See OPC-UA Part 4, Section 5.13.1 for the specification.
+See OPC-UA Part 4, Section 5.14.2 for the specification.
 
 #### func (Client) SubscriptionDiagnostics
 
@@ -1531,7 +1531,7 @@ func (c *Client) TransferSubscriptions(ctx context.Context, subscriptionIDs []ui
 
 TransferSubscriptions asks the server to transfer the given subscriptions to the current session. Returns the full TransferSubscriptionsResponse, including per-subscription TransferResults.
 
-Part 4, Section 5.13.7.
+Part 4, Section 5.14.7.
 
 #### func (Client) TranslateBrowsePathsToNodeIDs
 
@@ -1551,7 +1551,7 @@ func (c *Client) UnregisterNodes(ctx context.Context, req *ua.UnregisterNodesReq
 
 UnregisterNodes unregisters node ids previously registered with RegisterNodes.
 
-Part 4, Section 5.8.6.
+Part 4, Section 5.9.6.
 
 #### func (Client) Unshelve
 
@@ -2349,7 +2349,7 @@ Dialer sets the uacp.Dialer to establish the connection to the server.
 func DiscoveredEndpoints(endpoints []*ua.EndpointDescription) Option
 ```
 
-DiscoveredEndpoints gives the client the endpoint list it selected its endpoint from, the answer of GetEndpoints. That answer comes over a channel without security; CreateSession returns the server's endpoints again, over the SecureChannel, and the client verifies the one list with the other (Part 4 §5.6.2, serverEndpoints). When they differ, the client closes the session before ActivateSession and Connect fails with an error matching ua.StatusBadSecurityChecksFailed.
+DiscoveredEndpoints gives the client the endpoint list it selected its endpoint from, the answer of GetEndpoints. That answer comes over a channel without security; CreateSession returns the server's endpoints again, over the SecureChannel, and the client verifies the one list with the other (Part 4 §5.7.2.2, serverEndpoints). When they differ, the client closes the session before ActivateSession and Connect fails with an error matching ua.StatusBadSecurityChecksFailed.
 
 The lists differ when an endpoint of one has no endpoint in the other with the same security policy, security mode, security level, transport profile and user token policies (in any order), the same application URI when both name their application, and the same server certificate, compared as bytes, when both carry one. The order of the lists does not matter, nor does the endpoint URL: the client may reach the server under another name than the one the server uses.
 
@@ -3033,7 +3033,7 @@ type Session struct {
 }
 ```
 
-Session is a OPC/UA session as described in Part 4, 5.6.
+Session is a OPC/UA session as described in Part 4, 5.7.
 
 #### func (Session) MaxRequestMessageSize
 
@@ -3206,7 +3206,7 @@ func (s *Subscription) SetPublishingMode(ctx context.Context, publishingEnabled 
 
 SetPublishingMode enables or disables publishing of notification messages for this subscription.
 
-Part 4, Section 5.13.4.
+Part 4, Section 5.14.4.
 
 #### func (Subscription) SetTriggering
 

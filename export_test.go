@@ -237,3 +237,15 @@ func (c *Client) TestingOccupyID(id uint32) (free func()) {
 		}
 	}
 }
+
+// TestingInSession reports whether the client has the subscription as one of
+// the session in.
+func (s *Subscription) TestingInSession(in *Session) bool { return s.session.Load() == in }
+
+// TestingMaxRecoveryAttempts is maxRecoveryAttempts.
+const TestingMaxRecoveryAttempts = maxRecoveryAttempts
+
+// TestingRecoveryInterrupted is recoveryInterrupted.
+func (c *Client) TestingRecoveryInterrupted(ctx context.Context, err error) bool {
+	return c.recoveryInterrupted(ctx, err)
+}

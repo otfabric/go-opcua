@@ -114,7 +114,7 @@ func (s *SubscriptionService) finishDelete(id uint32, sub *Subscription) {
 }
 
 // CreateSubscription implements the OPC UA CreateSubscription service.
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.2
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.14.2
 func (s *SubscriptionService) CreateSubscription(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
 	s.srv.cfg.logger.Debug("handling request", "type", fmt.Sprintf("%T", r))
 
@@ -123,7 +123,7 @@ func (s *SubscriptionService) CreateSubscription(ctx context.Context, sc *uasc.S
 		return nil, err
 	}
 
-	// A subscription belongs to a session (Part 4 §5.13.2). Without one there
+	// A subscription belongs to a session (Part 4 §5.14.2). Without one there
 	// is nobody to deliver notifications to.
 	sess := s.srv.session(r.Header())
 	if sess == nil {
@@ -136,7 +136,7 @@ func (s *SubscriptionService) CreateSubscription(ctx context.Context, sc *uasc.S
 		return nil, ua.StatusBadShutdown
 	}
 	// Bad_TooManySubscriptions: the server or the session has reached its
-	// maximum number of subscriptions (Part 4 §5.13.2).
+	// maximum number of subscriptions (Part 4 §5.14.2.3).
 	if len(s.Subs) >= s.srv.cfg.subscriptionLimit() || s.subscriptionsOfLocked(sess) >= s.srv.cfg.subscriptionsPerSessionLimit() {
 		return nil, ua.StatusBadTooManySubscriptions
 	}
@@ -185,7 +185,7 @@ func (s *SubscriptionService) CreateSubscription(ctx context.Context, sc *uasc.S
 }
 
 // ModifySubscription implements the OPC UA ModifySubscription service.
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.3
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.14.3
 func (s *SubscriptionService) ModifySubscription(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
 	s.srv.cfg.logger.Debug("handling request", "type", fmt.Sprintf("%T", r))
 
@@ -267,7 +267,7 @@ func (s *SubscriptionService) ModifySubscription(ctx context.Context, sc *uasc.S
 }
 
 // SetPublishingMode implements the OPC UA SetPublishingMode service.
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.4
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.14.4
 func (s *SubscriptionService) SetPublishingMode(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
 	s.srv.cfg.logger.Debug("handling request", "type", fmt.Sprintf("%T", r))
 
@@ -313,7 +313,7 @@ func (s *SubscriptionService) SetPublishingMode(ctx context.Context, sc *uasc.Se
 }
 
 // Publish implements the OPC UA Publish service.
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.5
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.14.5
 func (s *SubscriptionService) Publish(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
 	s.srv.cfg.logger.Debug("raw publish request")
 
@@ -353,7 +353,7 @@ func (s *SubscriptionService) Publish(ctx context.Context, sc *uasc.SecureChanne
 		return statusChangeResponse(req, change, s.ackPublishAcknowledgements(session, req.SubscriptionAcknowledgements)), nil
 	}
 
-	// Part 4 §5.13.5: a Publish request for a session without subscriptions
+	// Part 4 §5.14.5.3: a Publish request for a session without subscriptions
 	// is answered right away. Queuing it instead would leave the client
 	// waiting for a response that no subscription will ever produce.
 	if !s.sessionHasSubscriptions(session) {
@@ -374,7 +374,7 @@ func (s *SubscriptionService) Publish(ctx context.Context, sc *uasc.SecureChanne
 }
 
 // statusChangeResponse builds the Publish response that carries a
-// StatusChangeNotification (Part 4 §7.20.4).
+// StatusChangeNotification (Part 4 §7.25.4).
 func statusChangeResponse(req *ua.PublishRequest, change pendingStatusChange, ackResults []ua.StatusCode) *ua.PublishResponse {
 	eo := ua.NewExtensionObject(&ua.StatusChangeNotification{
 		Status:         change.status,
@@ -448,7 +448,7 @@ func (s *Subscription) sendStatusChange(sess *session, ch *uasc.SecureChannel) {
 
 // announceExpiry tells the client that the subscription's lifetime has
 // expired, with a StatusChangeNotification carrying BadTimeout
-// (Part 4 §5.13.1.1). The lifetime expires precisely because the client sent
+// (Part 4 §5.14.1.1). The lifetime expires precisely because the client sent
 // no Publish request, so there is usually none to answer: the notification
 // then waits on the session for the next one. Without it a client that is
 // still there never learns that its subscription is gone.
@@ -513,7 +513,7 @@ func (s *SubscriptionService) sessionHasSubscriptions(sess *session) bool {
 }
 
 // Republish implements the OPC UA Republish service.
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.6
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.14.6
 func (s *SubscriptionService) Republish(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
 	s.srv.cfg.logger.Debug("handling request", "type", fmt.Sprintf("%T", r))
 
@@ -526,7 +526,7 @@ func (s *SubscriptionService) Republish(ctx context.Context, sc *uasc.SecureChan
 	sub, ok := s.Subs[req.SubscriptionID]
 	s.Mu.Unlock()
 
-	// Part 4 §5.13.6: a subscription of another session is
+	// Part 4 §5.14.6: a subscription of another session is
 	// Bad_SubscriptionIdInvalid.
 	if !ok || !sub.ownedBy(s.srv.session(req.RequestHeader)) {
 		return &ua.RepublishResponse{
@@ -548,7 +548,7 @@ func (s *SubscriptionService) Republish(ctx context.Context, sc *uasc.SecureChan
 }
 
 // TransferSubscriptions implements the OPC UA TransferSubscriptions service.
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.7
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.14.7
 func (s *SubscriptionService) TransferSubscriptions(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
 	s.srv.cfg.logger.Debug("handling request", "type", fmt.Sprintf("%T", r))
 
@@ -587,7 +587,7 @@ func (s *SubscriptionService) TransferSubscriptions(ctx context.Context, sc *uas
 		}
 
 		// A subscription can only be taken over by its owner: the user
-		// of the session it belongs to (Part 4 §5.13.7). Subscription ids
+		// of the session it belongs to (Part 4 §5.14.7.1). Subscription ids
 		// are easy to guess, so without this check any client could help
 		// itself to the data of another.
 		owner, ownerChannel := sub.sessionChannel()
@@ -599,8 +599,8 @@ func (s *SubscriptionService) TransferSubscriptions(ctx context.Context, sc *uas
 		}
 		if owner != requester {
 			// The per-session limit of CreateSubscription also bounds
-			// what a session takes over; Part 4 §5.13.7 lists no result
-			// for it, so the one CreateSubscription returns is used.
+			// what a session takes over (Bad_TooManySubscriptions, Part 4
+			// §5.14.7.4).
 			if owned >= s.srv.cfg.subscriptionsPerSessionLimit() {
 				results[i] = &ua.TransferResult{
 					StatusCode: ua.StatusBadTooManySubscriptions,
@@ -633,12 +633,12 @@ func (s *SubscriptionService) TransferSubscriptions(ctx context.Context, sc *uas
 
 	// The session a subscription has left learns it from a
 	// StatusChangeNotification with Good_SubscriptionTransferred
-	// (Part 4 §5.13.7), sent with one of its queued Publish requests or kept
+	// (Part 4 §5.14.7.1), sent with one of its queued Publish requests or kept
 	// for its next one. It carries the subscription's next sequence number
 	// without consuming it, so it cannot hide a notification of the
 	// subscription in its new session. Publish requests still queued in a
 	// session that has no subscription left would wait for nothing: they are
-	// answered with Bad_NoSubscription (Part 4 §5.13.5).
+	// answered with Bad_NoSubscription (Part 4 §5.14.5.3).
 	for _, m := range left {
 		if m.from == nil {
 			continue
@@ -658,7 +658,7 @@ func (s *SubscriptionService) TransferSubscriptions(ctx context.Context, sc *uas
 
 // sameUser reports whether the session to is used by the user who owns the
 // subscriptions of the session from, which is the condition for transferring
-// them (Part 4 §5.13.7): the same user name, the same user certificate, or
+// them (Part 4 §5.14.7.1): the same user name, the same user certificate, or
 // for anonymous users and issued tokens, which do not identify anybody across
 // sessions, the same client application certificate. Two anonymous sessions
 // without an application certificate (no security) cannot be told apart and
@@ -691,7 +691,7 @@ func sameUser(from, to *session) bool {
 }
 
 // DeleteSubscriptions implements the OPC UA DeleteSubscriptions service.
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.8
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.14.8
 func (s *SubscriptionService) DeleteSubscriptions(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
 	s.srv.cfg.logger.Debug("handling request", "type", fmt.Sprintf("%T", r))
 
@@ -825,7 +825,7 @@ type Subscription struct {
 	durable atomic.Bool
 }
 
-// Subscription parameter revision policy (Part 4 §5.13.2). Peers may choose
+// Subscription parameter revision policy (Part 4 §5.14.2.2). Peers may choose
 // different numbers; this stack enforces a stable, documented clamp and the
 // LifetimeCount ≥ 3 × MaxKeepAliveCount constraint.
 const (
@@ -908,7 +908,7 @@ func (s *Subscription) timing() (interval time.Duration, keepAlive, lifetime int
 // ackPublishAcknowledgements applies the SubscriptionAcknowledgements of a
 // Publish request of sess and returns per-ack StatusCodes. Only the
 // subscriptions of sess can be acknowledged: the subscription of another
-// session is Bad_SubscriptionIdInvalid (Part 4 §5.13.5).
+// session is Bad_SubscriptionIdInvalid (Part 4 §5.14.5.4).
 func (s *SubscriptionService) ackPublishAcknowledgements(sess *session, acks []*ua.SubscriptionAcknowledgement) []ua.StatusCode {
 	if len(acks) == 0 {
 		return []ua.StatusCode{}
@@ -1049,7 +1049,7 @@ func (s *Subscription) returnKeepAlive(pubreq PubReq, ackResults []ua.StatusCode
 // logKeepAlive logs the error of a keep-alive that could not be sent. The
 // connection of its request is gone. That does not end the subscription: the
 // client may come back and send new Publish requests until the lifetime
-// expires (Part 4 §5.13.1.1).
+// expires (Part 4 §5.14.1.1).
 func (s *Subscription) logKeepAlive(err error) {
 	if err != nil {
 		s.srv.srv.cfg.logger.Warn("problem sending keepalive", "sub_id", s.ID, "error", err)
@@ -1168,7 +1168,7 @@ func (s *Subscription) run() {
 				_, maxKeepAlive, maxLifetime := s.timing()
 
 				// The lifetime counter counts consecutive publishing cycles
-				// without a Publish request to answer (Part 4 §5.13.1.1). It
+				// without a Publish request to answer (Part 4 §5.14.1.1). It
 				// has to run in every cycle, not only when a keep-alive is
 				// due: otherwise an idle subscription whose client vanished
 				// lives for keep-alive × lifetime cycles, i.e. practically
@@ -1270,7 +1270,7 @@ func (s *Subscription) run() {
 			finalItems, moreData = s.srv.srv.MonitoredItemService.DrainQueuedNotifications(s.ID, maxNotif)
 
 			// MaxNotificationsPerPublish bounds data and event
-			// notifications together (Part 4 §5.13.2); the data
+			// notifications together (Part 4 §5.14.2.2); the data
 			// notifications go first.
 			var events []*ua.EventFieldList
 			if maxNotif == 0 {
@@ -1348,7 +1348,7 @@ func (s *Subscription) run() {
 			// The connection of this Publish request is gone. The message
 			// stays in the retransmission queue, so a client that reconnects
 			// can fetch it with Republish; the subscription itself lives on
-			// until its lifetime expires (Part 4 §5.13.1.1).
+			// until its lifetime expires (Part 4 §5.14.1.1).
 			s.srv.srv.cfg.logger.Warn("problem sending publish response", "sub_id", s.ID, "error", err)
 			unsent = &msg
 			continue

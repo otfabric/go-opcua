@@ -19,7 +19,7 @@ import (
 
 // TestCreateSessionComparesDiscoveredEndpoints checks that the client
 // compares the endpoint list it selected from with the ServerEndpoints of
-// CreateSession (Part 4 §5.6.2): the list given with DiscoveredEndpoints,
+// CreateSession (Part 4 §5.7.2): the list given with DiscoveredEndpoints,
 // and by default the GetEndpoints answer an endpoint given to
 // SecurityFromEndpoint came in. When they differ, Connect closes the
 // session before ActivateSession and fails with Bad_SecurityChecksFailed;

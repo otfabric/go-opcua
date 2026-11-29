@@ -593,7 +593,7 @@ func TestAsyncuaServer_NodeManagementUnsupported(t *testing.T) {
 }
 
 // TestAsyncuaServer_ClientRepublish: Republish of a sequence number the
-// server does not hold must fail with BadMessageNotAvailable (Part 4 §5.13.6).
+// server does not hold must fail with BadMessageNotAvailable (Part 4 §5.14.6.3).
 func TestAsyncuaServer_ClientRepublish(t *testing.T) {
 	requireAsyncuaImage(t)
 	t.Run("coverage/subscription.client.republish/go-client-to-asyncua-server", func(t *testing.T) {

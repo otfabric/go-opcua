@@ -266,7 +266,7 @@ func logPanic(l *slog.Logger, what string, r any, args ...any) {
 	l.Error("recovered from panic while "+what, args...)
 }
 
-// checkSession enforces the session state machine of Part 4 §5.6: apart from
+// checkSession enforces the session state machine of Part 4 §5.7: apart from
 // the Discovery services and the services that establish a session, every
 // service is only available within a session that has been activated.
 //

@@ -561,7 +561,7 @@ func (c *Client) monitor(ctx context.Context) {
 			var (
 				subsToRepublish []uint32                         // subscription ids for which to send republish requests
 				subsToRecreate  []uint32                         // subscription ids which need to be recreated as new subscriptions
-				availableSeqs   map[uint32][]uint32              // available sequence numbers per subscription
+				rec             recovery                         // what outlasts another loss of the connection
 				activeSubs      int                              // number of active subscriptions to resume/recreate
 				fullDelay       = c.cfg.sechan.ReconnectInterval // wait after Bad_TooManySessions
 			)
@@ -636,10 +636,16 @@ func (c *Client) monitor(ctx context.Context) {
 
 						c.cfg.logger.Debug("monitor: trying to restore session")
 						if _, err := c.activateSession(ctx, s); err != nil {
+							if rec.activationInterrupted(ctx, err) {
+								c.cfg.logger.Debug("monitor: restore session interrupted, starting over", "error", err)
+								action = c.retryReconnect(ctx)
+								continue
+							}
 							c.cfg.logger.Debug("monitor: restore session failed", "error", err)
 							action = recreateSession
 							continue
 						}
+						rec.activateAttempts = 0
 						c.cfg.logger.Debug("monitor: session restored")
 
 						c.cfg.logger.Debug("monitor: trying to update namespaces")
@@ -652,11 +658,19 @@ func (c *Client) monitor(ctx context.Context) {
 						}
 						c.cfg.logger.Debug("monitor: namespaces updated")
 
+						// The connection was lost again after the session was
+						// replaced and before the server answered
+						// TransferSubscriptions: the subscriptions may still
+						// belong to the previous session.
+						if rec.transfer {
+							action = transferSubscriptions
+							continue
+						}
+
 						// The session survived, and with it its subscriptions.
 						// Fetch the notifications that were sent while the
 						// connection was down and resume publishing.
 						subsToRepublish, subsToRecreate = c.partitionSubscriptions()
-						availableSeqs = map[uint32][]uint32{}
 
 						action = restoreSubscriptions
 
@@ -671,11 +685,12 @@ func (c *Client) monitor(ctx context.Context) {
 						// session on a transport without connections (opc.https,
 						// opc.wss with UA JSON) was abandoned. Its
 						// subscriptions stay for the transfer below
-						// (Part 4 §5.6.4).
+						// (Part 4 §5.7.4).
 						if old := c.Session(); old != nil {
 							c.abandonSession(old)
 						}
 						c.setSession(nil)
+						rec.transfer = true
 
 						c.cfg.logger.Debug("monitor: trying to recreate session")
 						s, err := c.CreateSession(ctx, c.cfg.session)
@@ -727,7 +742,6 @@ func (c *Client) monitor(ctx context.Context) {
 						// pointless, they have to be recreated.
 						subIDs, broken := c.partitionSubscriptions()
 
-						availableSeqs = map[uint32][]uint32{}
 						subsToRecreate = nil
 						subsToRepublish = nil
 
@@ -738,6 +752,17 @@ func (c *Client) monitor(ctx context.Context) {
 						if len(subIDs) > 0 {
 							res, err = c.transferSubscriptions(ctx, subIDs)
 						}
+						if err != nil && c.recoveryInterrupted(ctx, err) {
+							// Not an answer: the server may have transferred
+							// the subscriptions or not.
+							c.cfg.logger.Debug("monitor: transfer subscriptions interrupted, starting over", "error", err)
+							rec.transfer = true
+							c.transferInterrupted(&rec, subIDs)
+							action = c.retryReconnect(ctx)
+							continue
+						}
+						rec.transfer = false
+						rec.available = map[uint32][]uint32{}
 						switch {
 
 						case len(subIDs) == 0:
@@ -768,7 +793,7 @@ func (c *Client) monitor(ctx context.Context) {
 
 								default:
 									subsToRepublish = append(subsToRepublish, subID)
-									availableSeqs[subID] = transferResult.AvailableSequenceNumbers
+									rec.available[subID] = transferResult.AvailableSequenceNumbers
 								}
 							}
 						}
@@ -779,41 +804,14 @@ func (c *Client) monitor(ctx context.Context) {
 					case restoreSubscriptions:
 						c.cfg.logger.Debug("monitor: action: restoreSubscriptions")
 
-						activeSubs = 0
-						for _, subID := range subsToRepublish {
-							avail := availableSeqs[subID]
-							rr, err := c.republishSubscription(ctx, subID, avail)
-							if err != nil {
-								c.cfg.logger.Debug("monitor: republish of subscription failed", "sub_id", subID)
-								subsToRecreate = append(subsToRecreate, subID)
-								// Recovery event emitted below when recreating.
-							} else {
-								// Determine outcome for this transferred subscription.
-								var outcome SubscriptionRecoveryOutcome
-								var detail string
-								switch {
-								case rr.gapDetected && rr.republishedCount > 0:
-									outcome = SubscriptionRecoveryPartial
-									detail = fmt.Sprintf("transferred with gap: %d notifications recovered, next sequence number was missing from retransmission buffer", rr.republishedCount)
-								case rr.gapDetected:
-									outcome = SubscriptionRecoveryUnrecoverableGap
-									detail = "transferred but next sequence number not in server retransmission buffer; notifications permanently lost"
-								case rr.republishedCount > 0:
-									outcome = SubscriptionRecoveryRepublished
-									detail = fmt.Sprintf("transferred and %d notifications recovered via Republish", rr.republishedCount)
-								default:
-									outcome = SubscriptionRecoveryTransferred
-									detail = "transferred successfully; no buffered notifications to recover"
-								}
-								c.notifyRecoveryFromMonitor(SubscriptionRecoveryEvent{
-									SubscriptionID:           subID,
-									Outcome:                  outcome,
-									AvailableSequenceNumbers: avail,
-									Detail:                   detail,
-								})
-							}
-							activeSubs++
+						activeSubs = len(subsToRepublish)
+						refused, ok := c.republishSubscriptions(ctx, &rec, subsToRepublish)
+						if !ok {
+							c.cfg.logger.Debug("monitor: connection or session lost while republishing, starting over")
+							action = c.retryReconnect(ctx)
+							continue
 						}
+						subsToRecreate = append(subsToRecreate, refused...)
 
 						for _, subID := range subsToRecreate {
 							missing, err := c.recreateSubscription(ctx, subID)
@@ -1193,7 +1191,7 @@ func (c *Client) discardSession(s *Session) {
 }
 
 // abandonSession closes the session s that the client gives up on, keeping
-// its subscriptions for a transfer to the next session (Part 4 §5.6.4). This
+// its subscriptions for a transfer to the next session (Part 4 §5.7.4). This
 // is best effort: the server may have lost the session already.
 func (c *Client) abandonSession(s *Session) {
 	sc := c.SecureChannel()
@@ -1387,7 +1385,7 @@ func (c *Client) setSession(s *Session) {
 	stats.Client().Add("Session", 1)
 }
 
-// Session is a OPC/UA session as described in Part 4, 5.6.
+// Session is a OPC/UA session as described in Part 4, 5.7.
 type Session struct {
 	cfg *uasc.SessionConfig
 
@@ -1465,7 +1463,7 @@ func (s *Session) MaxRequestMessageSize() uint32 {
 // that the server sent in Create Session Response. The default PolicyID
 // "Anonymous" wii be set if it's missing in response.
 //
-// See Part 4, 5.6.2.
+// See Part 4, 5.7.2.
 func (c *Client) CreateSession(ctx context.Context, cfg *uasc.SessionConfig) (*Session, error) {
 	sc := c.SecureChannel()
 	if sc == nil {
@@ -1735,7 +1733,7 @@ func anonymousPolicyID(endpoints []*ua.EndpointDescription) string {
 // the client already has a session it will be closed. To retain the current
 // session call DetachSession.
 //
-// See Part 4, 5.6.3.
+// See Part 4, 5.7.3.
 func (c *Client) ActivateSession(ctx context.Context, s *Session) error {
 	replaced, err := c.activateSession(ctx, s)
 	if err != nil {
@@ -1904,7 +1902,7 @@ func (c *Client) doActivateSession(ctx context.Context, s *Session, replaced *bo
 
 // CloseSession closes the current session.
 //
-// See Part 4, 5.6.4.
+// See Part 4, 5.7.4.
 func (c *Client) CloseSession(ctx context.Context) error {
 	stats.Client().Add("CloseSession", 1)
 	if err := c.closeSession(ctx, c.Session()); err != nil {
@@ -2405,7 +2403,7 @@ func (c *Client) TranslateBrowsePathsToNodeIDs(ctx context.Context, req *ua.Tran
 
 // RegisterNodes registers node ids for more efficient reads.
 //
-// Part 4, Section 5.8.5.
+// Part 4, Section 5.9.5.
 func (c *Client) RegisterNodes(ctx context.Context, req *ua.RegisterNodesRequest) (*ua.RegisterNodesResponse, error) {
 	stats.Client().Add("RegisterNodes", 1)
 	stats.Client().Add("NodesToRegister", int64(len(req.NodesToRegister)))
@@ -2418,7 +2416,7 @@ func (c *Client) RegisterNodes(ctx context.Context, req *ua.RegisterNodesRequest
 
 // UnregisterNodes unregisters node ids previously registered with RegisterNodes.
 //
-// Part 4, Section 5.8.6.
+// Part 4, Section 5.9.6.
 func (c *Client) UnregisterNodes(ctx context.Context, req *ua.UnregisterNodesRequest) (*ua.UnregisterNodesResponse, error) {
 	stats.Client().Add("UnregisterNodes", 1)
 	stats.Client().Add("NodesToUnregister", int64(len(req.NodesToUnregister)))
@@ -2432,7 +2430,7 @@ func (c *Client) UnregisterNodes(ctx context.Context, req *ua.UnregisterNodesReq
 // SetPublishingMode enables or disables publishing of notification messages
 // for one or more subscriptions.
 //
-// Part 4, Section 5.13.4.
+// Part 4, Section 5.14.4.
 func (c *Client) SetPublishingMode(ctx context.Context, publishingEnabled bool, subscriptionIDs ...uint32) (*ua.SetPublishingModeResponse, error) {
 	stats.Client().Add("SetPublishingMode", 1)
 
@@ -2461,7 +2459,7 @@ func (c *Client) SetPublishingMode(ctx context.Context, publishingEnabled bool, 
 
 // AddNodes adds one or more nodes to the server address space.
 //
-// Part 4, Section 5.7.2.
+// Part 4, Section 5.8.2.
 func (c *Client) AddNodes(ctx context.Context, req *ua.AddNodesRequest) (*ua.AddNodesResponse, error) {
 	stats.Client().Add("AddNodes", 1)
 	stats.Client().Add("NodesToAdd", int64(len(req.NodesToAdd)))
@@ -2474,7 +2472,7 @@ func (c *Client) AddNodes(ctx context.Context, req *ua.AddNodesRequest) (*ua.Add
 
 // DeleteNodes deletes one or more nodes from the server address space.
 //
-// Part 4, Section 5.7.3.
+// Part 4, Section 5.8.4.
 func (c *Client) DeleteNodes(ctx context.Context, req *ua.DeleteNodesRequest) (*ua.DeleteNodesResponse, error) {
 	stats.Client().Add("DeleteNodes", 1)
 	stats.Client().Add("NodesToDelete", int64(len(req.NodesToDelete)))
@@ -2487,7 +2485,7 @@ func (c *Client) DeleteNodes(ctx context.Context, req *ua.DeleteNodesRequest) (*
 
 // AddReferences adds one or more references to one or more nodes.
 //
-// Part 4, Section 5.7.4.
+// Part 4, Section 5.8.3.
 func (c *Client) AddReferences(ctx context.Context, req *ua.AddReferencesRequest) (*ua.AddReferencesResponse, error) {
 	stats.Client().Add("AddReferences", 1)
 	stats.Client().Add("ReferencesToAdd", int64(len(req.ReferencesToAdd)))
@@ -2500,7 +2498,7 @@ func (c *Client) AddReferences(ctx context.Context, req *ua.AddReferencesRequest
 
 // DeleteReferences deletes one or more references from one or more nodes.
 //
-// Part 4, Section 5.7.5.
+// Part 4, Section 5.8.5.
 func (c *Client) DeleteReferences(ctx context.Context, req *ua.DeleteReferencesRequest) (*ua.DeleteReferencesResponse, error) {
 	stats.Client().Add("DeleteReferences", 1)
 	stats.Client().Add("ReferencesToDelete", int64(len(req.ReferencesToDelete)))
@@ -2515,11 +2513,11 @@ func (c *Client) HistoryReadEvent(ctx context.Context, nodes []*ua.HistoryReadVa
 	stats.Client().Add("HistoryReadEvent", 1)
 	stats.Client().Add("HistoryReadValueID", int64(len(nodes)))
 
-	// Part 4, 5.10.3 HistoryRead
+	// Part 4, 5.11.3 HistoryRead
 	req := &ua.HistoryReadRequest{
 		TimestampsToReturn: ua.TimestampsToReturnBoth,
 		NodesToRead:        nodes,
-		// Part 11, 6.4 HistoryReadDetails parameters
+		// Part 11, 6.5 HistoryReadDetails parameters
 		HistoryReadDetails: &ua.ExtensionObject{
 			TypeID:       ua.NewFourByteExpandedNodeID(0, id.ReadEventDetailsEncodingDefaultBinary),
 			EncodingMask: ua.ExtensionObjectBinary,
@@ -2534,11 +2532,11 @@ func (c *Client) HistoryReadRawModified(ctx context.Context, nodes []*ua.History
 	stats.Client().Add("HistoryReadRawModified", 1)
 	stats.Client().Add("HistoryReadValueID", int64(len(nodes)))
 
-	// Part 4, 5.10.3 HistoryRead
+	// Part 4, 5.11.3 HistoryRead
 	req := &ua.HistoryReadRequest{
 		TimestampsToReturn: ua.TimestampsToReturnBoth,
 		NodesToRead:        nodes,
-		// Part 11, 6.4 HistoryReadDetails parameters
+		// Part 11, 6.5 HistoryReadDetails parameters
 		HistoryReadDetails: &ua.ExtensionObject{
 			TypeID:       ua.NewFourByteExpandedNodeID(0, id.ReadRawModifiedDetailsEncodingDefaultBinary),
 			EncodingMask: ua.ExtensionObjectBinary,
@@ -2556,14 +2554,14 @@ func (c *Client) HistoryReadProcessed(ctx context.Context, nodes []*ua.HistoryRe
 	stats.Client().Add("HistoryReadProcessed", 1)
 	stats.Client().Add("HistoryReadValueID", int64(len(nodes)))
 
-	// Part 4, 5.10.3 HistoryRead. Processed values have source timestamps
+	// Part 4, 5.11.3 HistoryRead. Processed values have source timestamps
 	// only: "If a requested timestamp is set to anything but the source
 	// timestamp the operation shall return the Bad_TimestampToReturnInvalid
 	// StatusCode" (Part 13 §5.4.3.1).
 	req := &ua.HistoryReadRequest{
 		TimestampsToReturn: ua.TimestampsToReturnSource,
 		NodesToRead:        nodes,
-		// Part 11, 6.4 HistoryReadDetails parameters
+		// Part 11, 6.5 HistoryReadDetails parameters
 		HistoryReadDetails: &ua.ExtensionObject{
 			TypeID:       ua.NewFourByteExpandedNodeID(0, id.ReadProcessedDetailsEncodingDefaultBinary),
 			EncodingMask: ua.ExtensionObjectBinary,
@@ -2578,11 +2576,11 @@ func (c *Client) HistoryReadAtTime(ctx context.Context, nodes []*ua.HistoryReadV
 	stats.Client().Add("HistoryReadAtTime", 1)
 	stats.Client().Add("HistoryReadValueID", int64(len(nodes)))
 
-	// Part 4, 5.10.3 HistoryRead
+	// Part 4, 5.11.3 HistoryRead
 	req := &ua.HistoryReadRequest{
 		TimestampsToReturn: ua.TimestampsToReturnBoth,
 		NodesToRead:        nodes,
-		//Part 11, 6.4.5 ReadAtTimeDetails parameters
+		// Part 11, 6.5.5 ReadAtTimeDetails parameters
 		HistoryReadDetails: &ua.ExtensionObject{
 			TypeID:       ua.NewFourByteExpandedNodeID(0, id.ReadAtTimeDetailsEncodingDefaultBinary),
 			EncodingMask: ua.ExtensionObjectBinary,
@@ -2610,7 +2608,7 @@ func (c *Client) historyRead(ctx context.Context, req *ua.HistoryReadRequest) (*
 
 // HistoryUpdateData updates historical data values for one or more nodes.
 //
-// Part 4, Section 5.10.5 / Part 11, Section 6.8.2.
+// Part 4, Section 5.11.5 / Part 11, Section 6.9.2.
 func (c *Client) HistoryUpdateData(ctx context.Context, details ...*ua.UpdateDataDetails) (*ua.HistoryUpdateResponse, error) {
 	stats.Client().Add("HistoryUpdateData", 1)
 
@@ -2628,7 +2626,7 @@ func (c *Client) HistoryUpdateData(ctx context.Context, details ...*ua.UpdateDat
 
 // HistoryUpdateEvents updates historical events for one or more nodes.
 //
-// Part 4, Section 5.10.5 / Part 11, Section 6.8.4.
+// Part 4, Section 5.11.5 / Part 11, Section 6.9.4.
 func (c *Client) HistoryUpdateEvents(ctx context.Context, details ...*ua.UpdateEventDetails) (*ua.HistoryUpdateResponse, error) {
 	stats.Client().Add("HistoryUpdateEvents", 1)
 
@@ -2646,7 +2644,7 @@ func (c *Client) HistoryUpdateEvents(ctx context.Context, details ...*ua.UpdateE
 
 // HistoryDeleteRawModified deletes raw or modified historical data within a time range.
 //
-// Part 4, Section 5.10.5 / Part 11, Section 6.8.5.
+// Part 4, Section 5.11.5 / Part 11, Section 6.9.5.
 func (c *Client) HistoryDeleteRawModified(ctx context.Context, details ...*ua.DeleteRawModifiedDetails) (*ua.HistoryUpdateResponse, error) {
 	stats.Client().Add("HistoryDeleteRawModified", 1)
 
@@ -2664,7 +2662,7 @@ func (c *Client) HistoryDeleteRawModified(ctx context.Context, details ...*ua.De
 
 // HistoryDeleteAtTime deletes historical data values at specific timestamps.
 //
-// Part 4, Section 5.10.5 / Part 11, Section 6.8.6.
+// Part 4, Section 5.11.5 / Part 11, Section 6.9.6.
 func (c *Client) HistoryDeleteAtTime(ctx context.Context, details ...*ua.DeleteAtTimeDetails) (*ua.HistoryUpdateResponse, error) {
 	stats.Client().Add("HistoryDeleteAtTime", 1)
 
@@ -2682,7 +2680,7 @@ func (c *Client) HistoryDeleteAtTime(ctx context.Context, details ...*ua.DeleteA
 
 // HistoryDeleteEvents deletes historical events matching specific event IDs.
 //
-// Part 4, Section 5.10.5 / Part 11, Section 6.8.7.
+// Part 4, Section 5.11.5 / Part 11, Section 6.9.7.
 func (c *Client) HistoryDeleteEvents(ctx context.Context, details ...*ua.DeleteEventDetails) (*ua.HistoryUpdateResponse, error) {
 	stats.Client().Add("HistoryDeleteEvents", 1)
 
@@ -2829,7 +2827,7 @@ func (c *Client) ReadValues(ctx context.Context, nodeIDs ...*ua.NodeID) ([]*ua.D
 
 // resultCount checks that a response holds one result per operation of its
 // request: the size and order of the results of Read and Write match those
-// of the operations of the request (Part 4 §5.10.2, §5.10.4). It returns an
+// of the operations of the request (Part 4 §5.11.2, §5.11.4). It returns an
 // error matching [ua.StatusBadUnknownResponse] otherwise.
 func resultCount(got, want int, what string) error {
 	if got != want {
