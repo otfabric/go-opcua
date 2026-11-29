@@ -106,17 +106,16 @@ func (s *Server) importAccess(nodes *nodeset.Set) {
 //   - a SelectionListType Variable, whose RestrictToList (Part 5 §7.18) is
 //     the application's to enforce;
 //   - a Node with RolePermissions, its own or the default ones, that the
-//     DefaultAccessController does not enforce.
+//     DefaultAccessController, also one that another type embeds, does not
+//     enforce.
 func (s *Server) protectedNode(n *Node, x *nodeset.Node) bool {
 	if n.ID().Namespace() == 0 || s.namespaceOfFoundation(n.BrowseName().NamespaceIndex) {
 		return true
 	}
-	switch s.cfg.accessController.(type) {
-	case DefaultAccessController, *DefaultAccessController:
+	if ac, ok := s.cfg.accessController.(interface{ isPermissive() bool }); ok && ac.isPermissive() {
 		if _, restricted := s.effectiveRolePermissions(n); restricted {
 			return true
 		}
-	default:
 	}
 	if s.isSubtypeOf(nodeTypeDefinition(n), ua.NewNumericNodeID(0, id.SelectionListType)) || s.ofTypeDefinition(n) {
 		return true

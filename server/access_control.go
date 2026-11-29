@@ -91,6 +91,9 @@ type MethodAccessController interface {
 // operations. It is used when no custom [AccessController] is configured.
 type DefaultAccessController struct{}
 
+// isPermissive marks the controller, also a type that embeds it.
+func (DefaultAccessController) isPermissive() bool { return true }
+
 func (DefaultAccessController) CheckRead(_ context.Context, _ *Session, _ *ua.NodeID) ua.StatusCode {
 	return ua.StatusOK
 }
