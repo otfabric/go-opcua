@@ -588,6 +588,27 @@ configuration of the server to disk (Part 14 §9.1.2):
 
 ---
 
+### SKS store
+
+`pubsub/sksstore` (docs/pubsub.md, SKS persistence) writes the SecurityGroups
+and push targets of a Security Key Service to disk:
+
+- **Secrets.** The records have no keys and no identities: the configuration
+  of the SecurityGroups, their last SecurityTokenId, and the ApplicationUri,
+  EndpointUrl, SecurityPolicyUri, UserTokenType, periods and SecurityGroups
+  of the push targets. The keys are made again at every start.
+- **Files.** `sksstore.OpenDir` creates its directory 0700 and its files 0600
+  (`fxstore.FileStore`), refuses a directory the group or others may write,
+  and holds an exclusive lock on it. Who can write it decides which servers
+  get the keys.
+- **Integrity.** A record that does not decode, a SecurityGroup or push target
+  that is not valid, or a store of another `Owner` fails the start.
+- **Rollback.** A directory restored from a backup brings back removed
+  SecurityGroups and push targets, and SecurityTokenIds that were used
+  before, with other keys.
+
+---
+
 ### PubSub keys of a ConnectionManager
 
 With `fxcm.Options.SecurityKeyServer` a ConnectionManager adds the

@@ -109,14 +109,19 @@ behaviour you may notice, and the deviations of peers are in
 - Time-scheduled Ethernet (TSN) and AMQP over WebSockets.
 - The push model of the Security Key Service (Part 14 §8.6, §8.7,
   `security.KeyPusher`, `server.SKSKeyPusher`, v1.43.0): no
-  PubSubKeyPushTargets in the PubSubConfiguration file (§8.6.2), and the
-  push targets are in memory, like the SecurityGroups and their folders. The
+  PubSubKeyPushTargets in the PubSubConfiguration file (§8.6.2). The
   previous key is not pushed: SetSecurityKeys (§9.1.3.3) has no argument for
   it. A target (`EnableSecurityKeyPush`) has one KeyRing per SecurityGroupId:
   objects that name different SKS for the same SecurityGroupId share it, and
   each of those SKS may set its keys. The
   ConnectionManager does not configure push targets. Tested go-opcua to
   go-opcua only (see [docs/pubsub.md](docs/pubsub.md#push-model)).
+- The SecurityGroups and push targets of a Security Key Service live in memory
+  unless `security.OpenKeyService` and `KeyPusherConfig.Store` persist them
+  (`pubsub/sksstore`, v1.43.0). The store has no keys: the groups have new
+  keys after a restart of the SKS, as after InvalidateKeys, and empty
+  SecurityGroupFolders are not stored (see
+  [docs/pubsub.md](docs/pubsub.md#sks-persistence)).
 - Unplanned key rotation of PubSub (Part 14 §8.4.2, §8.4.3, v1.43.0): a
   Publisher that gets keys of an unknown token, after an InvalidateKeys, uses
   them at once. It does not send "Force key reset" for five KeepAliveTimes

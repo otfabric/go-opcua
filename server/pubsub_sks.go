@@ -563,10 +563,7 @@ func (h *SecurityKeyService) removeSecurityGroup(ctx context.Context, _, _ *ua.N
 	if !ok {
 		return nil, h.notOfType(in.SecurityGroupNodeID)
 	}
-	if err := h.ks.RemoveSecurityGroup(gid); err != nil {
-		return nil, ua.StatusBadNodeIDUnknown
-	}
-	return nil, ua.StatusOK
+	return nil, pushStatus(h.ks.RemoveSecurityGroup(gid)) // Bad_NodeIdUnknown: it was removed meanwhile
 }
 
 func setSecurityKeys(ctx context.Context, rings *pubsubsec.KeyRings, o *sksOptions, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {

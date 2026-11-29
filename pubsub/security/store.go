@@ -1,0 +1,233 @@
+// SPDX-License-Identifier: MIT
+
+package security
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/otfabric/go-opcua/ua"
+)
+
+// StoredGroup is what a SecurityGroupStore keeps of a SecurityGroup: its
+// configuration and where its SecurityTokenIds are. It has no keys: a
+// KeyService that restores the group makes new ones, with SecurityTokenIds
+// after those the group had.
+type StoredGroup struct {
+	Config SecurityGroupConfig
+	// LastTokenID is the SecurityTokenId of the last key the group had at
+	// Since. It "is incremented by 1 each time the KeyLifetime elapses even
+	// if no keys are requested" (Part 14 §8.3.2).
+	LastTokenID uint32
+	Since       time.Time
+}
+
+// SecurityGroupStore keeps the SecurityGroups of a KeyService over a restart
+// (OpenKeyService). Package pubsub/sksstore has one on a directory.
+type SecurityGroupStore interface {
+	// LoadSecurityGroups returns the stored SecurityGroups.
+	LoadSecurityGroups(ctx context.Context) ([]StoredGroup, error)
+	// StoreSecurityGroups makes groups the stored SecurityGroups, all or
+	// nothing, and returns nil when they are durable. After an error the
+	// store must hold the SecurityGroups it held before, or refuse later
+	// writes until it does. It does not keep groups.
+	StoreSecurityGroups(ctx context.Context, groups []StoredGroup) error
+}
+
+// StoredTarget is what a PushTargetStore keeps of a push target: its
+// configuration and the SecurityGroupIds connected to it.
+type StoredTarget struct {
+	PushTarget
+	SecurityGroups []string
+}
+
+func (t *StoredTarget) disconnect(securityGroupID string) {
+	t.SecurityGroups = slices.DeleteFunc(t.SecurityGroups, func(g string) bool { return g == securityGroupID })
+}
+
+// PushTargetStore keeps the push targets of a KeyPusher and their folders
+// over a restart (KeyPusherConfig.Store). Package pubsub/sksstore has one on
+// a directory.
+type PushTargetStore interface {
+	// LoadPushTargets returns the stored push targets, and the paths of the
+	// folders, a folder before the folders in it.
+	LoadPushTargets(ctx context.Context) (targets []StoredTarget, folders [][]string, err error)
+	// StorePushTargets makes targets and folders the stored ones, with the
+	// conditions of SecurityGroupStore.StoreSecurityGroups.
+	StorePushTargets(ctx context.Context, targets []StoredTarget, folders [][]string) error
+}
+
+// storeFailure is the error of a change that a store refused: the change is
+// not made.
+func storeFailure(err error) error {
+	return fmt.Errorf("pubsub/security: store: %w: %w", ua.StatusBadInternalError, err)
+}
+
+// OpenKeyService returns a KeyService with the SecurityGroups of st, which
+// keeps them from then on: AddSecurityGroup, RemoveSecurityGroup,
+// InvalidateKeys and ForceKeyRotation return when the change is durable, and
+// change nothing when st refuses it (Bad_InternalError). Options are those
+// of NewKeyService.
+//
+// The store has no keys. A restored SecurityGroup gets new keys, with
+// SecurityTokenIds after those it had, as after InvalidateKeys (Part 14
+// §8.4.2: "The new current SecurityTokenId shall be incremented beyond the
+// SecurityTokenId of the last invalidated future key"): Publishers and
+// Subscribers change to them at their next fetch, and get them at once from
+// a KeyPusher. The SecurityTokenIds of the time the KeyService was not
+// running are found with the clock; one that was set back over the restart
+// may repeat some.
+//
+// It fails when st cannot be loaded or written, or holds a SecurityGroup
+// AddSecurityGroup refuses.
+func OpenKeyService(ctx context.Context, st SecurityGroupStore, opts ...Option) (*KeyService, error) {
+	if st == nil {
+		return nil, errors.New("pubsub/security: OpenKeyService needs a store")
+	}
+	groups, err := st.LoadSecurityGroups(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("pubsub/security: load the SecurityGroups: %w", err)
+	}
+	ks := NewKeyService(opts...)
+	now := ks.now()
+	for _, s := range groups {
+		first := s.LastTokenID
+		if life := s.Config.KeyLifetime; life > 0 && now.After(s.Since) {
+			first = advanceTokenID(first, uint64(now.Sub(s.Since)/life))
+		}
+		g, err := ks.newGroup(s.Config, NextTokenID(first), now)
+		if err == nil && ks.groups[g.cfg.SecurityGroupID] != nil {
+			err = fmt.Errorf("stored twice: %w", ua.StatusBadNodeIDExists)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("pubsub/security: the stored SecurityGroup %q: %w", s.Config.SecurityGroupID, err)
+		}
+		ks.groups[g.cfg.SecurityGroupID] = g
+	}
+	ks.store = st
+	if len(groups) > 0 { // the SecurityTokenIds of the new keys
+		if err := st.StoreSecurityGroups(ctx, ks.storedLocked()); err != nil {
+			return nil, storeFailure(err)
+		}
+	}
+	return ks, nil
+}
+
+// storedLocked returns the groups as the store keeps them, sorted by id.
+func (ks *KeyService) storedLocked() []StoredGroup {
+	out := make([]StoredGroup, 0, len(ks.groups))
+	for _, g := range ks.groups {
+		out = append(out, StoredGroup{
+			Config:      cloneConfig(g.cfg),
+			LastTokenID: g.entries[len(g.entries)-1].id,
+			Since:       g.curStart,
+		})
+	}
+	slices.SortFunc(out, func(a, b StoredGroup) int {
+		return cmp.Compare(a.Config.SecurityGroupID, b.Config.SecurityGroupID)
+	})
+	return out
+}
+
+// putLocked makes g the group with the id (nil: none), in the store first.
+func (ks *KeyService) putLocked(id string, g *sksGroup) error {
+	before, had := ks.groups[id]
+	if g != nil {
+		ks.groups[id] = g
+	} else {
+		delete(ks.groups, id)
+	}
+	if ks.store == nil {
+		return nil
+	}
+	err := ks.store.StoreSecurityGroups(context.Background(), ks.storedLocked())
+	if err == nil {
+		return nil
+	}
+	delete(ks.groups, id)
+	if had {
+		ks.groups[id] = before
+	}
+	return storeFailure(err)
+}
+
+// restore adds the push targets of the store.
+func (p *KeyPusher) restore() error {
+	if p.cfg.Store == nil {
+		return nil
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	targets, folders, err := p.cfg.Store.LoadPushTargets(p.ctx)
+	if err != nil {
+		return fmt.Errorf("pubsub/security: load the push targets: %w", err)
+	}
+	for _, f := range folders {
+		if err := checkFolder(f); err != nil || len(f) == 0 {
+			return fmt.Errorf("pubsub/security: the stored folder %q: %w", f, ua.StatusBadInvalidArgument)
+		}
+		p.folders = withFolders(p.folders, f)
+	}
+	for _, s := range targets {
+		if err := s.check(p.cfg.UserTokenTypes); err != nil {
+			return fmt.Errorf("pubsub/security: the stored push target %q: %w", s.ApplicationURI, err)
+		}
+		if p.targets[s.ApplicationURI] != nil {
+			return fmt.Errorf("pubsub/security: the push target %q is stored twice: %w", s.ApplicationURI, ua.StatusBadNodeIDExists)
+		}
+		t := newPushTarget(&s.PushTarget)
+		for _, g := range s.SecurityGroups {
+			// One that the KeyService does not have was removed.
+			if _, ok := p.ks.SecurityGroup(g); ok {
+				t.groups[g] = &pushGroup{due: p.ks.now()}
+			}
+		}
+		p.folders = withFolders(p.folders, t.cfg.Folder)
+		p.targets[s.ApplicationURI] = t
+	}
+	for _, t := range p.targets {
+		p.startLocked(t)
+	}
+	return nil
+}
+
+// storeLocked writes the folders, and the targets after change, to the
+// store. change gets them by ApplicationUri.
+func (p *KeyPusher) storeLocked(folders [][]string, change func(targets map[string]*StoredTarget)) error {
+	if p.cfg.Store == nil {
+		return nil
+	}
+	m := make(map[string]*StoredTarget, len(p.targets))
+	for uri, t := range p.targets {
+		s := t.state()
+		m[uri] = &StoredTarget{PushTarget: s.PushTarget, SecurityGroups: s.SecurityGroups}
+	}
+	if change != nil {
+		change(m)
+	}
+	targets := make([]StoredTarget, 0, len(m))
+	for _, t := range m {
+		targets = append(targets, *t)
+	}
+	slices.SortFunc(targets, func(a, b StoredTarget) int { return cmp.Compare(a.ApplicationURI, b.ApplicationURI) })
+	if err := p.cfg.Store.StorePushTargets(context.Background(), targets, folders); err != nil {
+		return storeFailure(err)
+	}
+	return nil
+}
+
+// withFolders returns folders with path and the folders above it.
+func withFolders(folders [][]string, path []string) [][]string {
+	folders = slices.Clip(folders)
+	for i := range path {
+		f := path[:i+1]
+		if !slices.ContainsFunc(folders, func(h []string) bool { return slices.Equal(h, f) }) {
+			folders = append(folders, slices.Clone(f))
+		}
+	}
+	return folders
+}

@@ -89,6 +89,7 @@ type KeyService struct {
 	authorizer Authorizer
 
 	mu        sync.Mutex
+	store     SecurityGroupStore // nil: the groups are in memory
 	groups    map[string]*sksGroup
 	listeners map[int]func(GroupEvent)
 	rekeyed   map[int]func(securityGroupID string)
@@ -181,45 +182,59 @@ func (ks *KeyService) notify(ev GroupEvent) {
 // status codes of AddSecurityGroup: Bad_InvalidArgument for an empty or
 // too long id, a non-positive KeyLifetime or a MaxPastKeyCount +
 // MaxFutureKeyCount above 65534, Bad_NodeIdExists for an id in use,
-// Bad_SecurityPolicyRejected for an unknown policy.
+// Bad_SecurityPolicyRejected for an unknown policy, Bad_InternalError when
+// the store of OpenKeyService refuses it.
 func (ks *KeyService) AddSecurityGroup(cfg SecurityGroupConfig) error {
-	if cfg.SecurityGroupID == "" || len(cfg.SecurityGroupID) > MaxSecurityGroupIDLength {
-		return fmt.Errorf("pubsub/security: invalid SecurityGroupId: %w", ua.StatusBadInvalidArgument)
-	}
-	if cfg.KeyLifetime <= 0 {
-		return fmt.Errorf("pubsub/security: KeyLifetime must be positive: %w", ua.StatusBadInvalidArgument)
-	}
-	// The counts are checked before a key is generated.
-	if uint64(cfg.MaxPastKeyCount)+1+uint64(cfg.MaxFutureKeyCount) > maxGroupKeys {
-		return fmt.Errorf("pubsub/security: MaxPastKeyCount %d and MaxFutureKeyCount %d: a SecurityGroup keeps at most %d keys: %w",
-			cfg.MaxPastKeyCount, cfg.MaxFutureKeyCount, maxGroupKeys, ua.StatusBadInvalidArgument)
-	}
-	if slices.Contains(cfg.SecurityGroupFolder, "") {
-		return fmt.Errorf("pubsub/security: empty SecurityGroupFolder name: %w", ua.StatusBadInvalidArgument)
-	}
-	policy, err := PolicyByURI(cfg.SecurityPolicyURI)
+	g, err := ks.newGroup(cfg, 1, ks.now())
 	if err != nil {
-		return fmt.Errorf("%w: %w", err, ua.StatusBadSecurityPolicyRejected)
-	}
-	cfg.SecurityGroupFolder = slices.Clone(cfg.SecurityGroupFolder)
-	g := &sksGroup{cfg: cfg, policy: policy, curStart: ks.now()}
-	if g.entries, err = ks.generate(policy, 1, uint64(cfg.MaxFutureKeyCount)+1); err != nil {
 		return err
 	}
-
 	ks.mu.Lock()
 	if _, ok := ks.groups[cfg.SecurityGroupID]; ok {
 		ks.mu.Unlock()
 		return fmt.Errorf("pubsub/security: SecurityGroup %q exists: %w", cfg.SecurityGroupID, ua.StatusBadNodeIDExists)
 	}
-	ks.groups[cfg.SecurityGroupID] = g
+	err = ks.putLocked(cfg.SecurityGroupID, g)
 	ks.mu.Unlock()
+	if err != nil {
+		return err
+	}
 	ks.notify(GroupEvent{Added: true, Config: cloneConfig(cfg)})
 	return nil
 }
 
+// newGroup checks cfg and makes the keys of a group, the current one with
+// the token id first.
+func (ks *KeyService) newGroup(cfg SecurityGroupConfig, first uint32, now time.Time) (*sksGroup, error) {
+	if cfg.SecurityGroupID == "" || len(cfg.SecurityGroupID) > MaxSecurityGroupIDLength {
+		return nil, fmt.Errorf("pubsub/security: invalid SecurityGroupId: %w", ua.StatusBadInvalidArgument)
+	}
+	if cfg.KeyLifetime <= 0 {
+		return nil, fmt.Errorf("pubsub/security: KeyLifetime must be positive: %w", ua.StatusBadInvalidArgument)
+	}
+	// The counts are checked before a key is generated.
+	if uint64(cfg.MaxPastKeyCount)+1+uint64(cfg.MaxFutureKeyCount) > maxGroupKeys {
+		return nil, fmt.Errorf("pubsub/security: MaxPastKeyCount %d and MaxFutureKeyCount %d: a SecurityGroup keeps at most %d keys: %w",
+			cfg.MaxPastKeyCount, cfg.MaxFutureKeyCount, maxGroupKeys, ua.StatusBadInvalidArgument)
+	}
+	if slices.Contains(cfg.SecurityGroupFolder, "") {
+		return nil, fmt.Errorf("pubsub/security: empty SecurityGroupFolder name: %w", ua.StatusBadInvalidArgument)
+	}
+	policy, err := PolicyByURI(cfg.SecurityPolicyURI)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", err, ua.StatusBadSecurityPolicyRejected)
+	}
+	cfg.SecurityGroupFolder = slices.Clone(cfg.SecurityGroupFolder)
+	g := &sksGroup{cfg: cfg, policy: policy, curStart: now}
+	if g.entries, err = ks.generate(policy, first, uint64(cfg.MaxFutureKeyCount)+1); err != nil {
+		return nil, err
+	}
+	return g, nil
+}
+
 // RemoveSecurityGroup deletes a SecurityGroup and its keys
-// (Bad_NotFound if there is none).
+// (Bad_NotFound if there is none, Bad_InternalError when the store of
+// OpenKeyService refuses it).
 func (ks *KeyService) RemoveSecurityGroup(securityGroupID string) error {
 	ks.mu.Lock()
 	g, ok := ks.groups[securityGroupID]
@@ -227,8 +242,11 @@ func (ks *KeyService) RemoveSecurityGroup(securityGroupID string) error {
 		ks.mu.Unlock()
 		return fmt.Errorf("pubsub/security: SecurityGroup %q: %w", securityGroupID, ua.StatusBadNotFound)
 	}
-	delete(ks.groups, securityGroupID)
+	err := ks.putLocked(securityGroupID, nil)
 	ks.mu.Unlock()
+	if err != nil {
+		return err
+	}
 	ks.notify(GroupEvent{Added: false, Config: cloneConfig(g.cfg)})
 	return nil
 }
@@ -365,14 +383,17 @@ func (ks *KeyService) rekey(securityGroupID string, change func(g *sksGroup) err
 		// The keys the group has by now: the last one is the last that was
 		// handed out.
 		if err = ks.advanceLocked(g, now); err == nil {
-			err = change(g)
+			n := *g
+			if err = change(&n); err == nil {
+				n.curStart = now
+				err = ks.putLocked(securityGroupID, &n)
+			}
 		}
 	}
 	if err != nil {
 		ks.mu.Unlock()
 		return err
 	}
-	g.curStart = now
 	fns := make([]func(string), 0, len(ks.rekeyed))
 	for _, fn := range ks.rekeyed {
 		fns = append(fns, fn)

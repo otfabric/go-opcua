@@ -759,8 +759,48 @@ have no keys.
 - Removing a push target cancels a push in progress and does not wait for
   it: a SetSecurityKeys request already sent may still be executed.
 
-Not supported: the PubSubKeyPushTargets of a PubSubConfiguration file, and
-push targets that survive a restart (they are in memory, like the SecurityGroups).
+Not supported: the PubSubKeyPushTargets of a PubSubConfiguration file.
+
+### SKS persistence
+
+The SecurityGroups of a KeyService and the push targets of a KeyPusher live in
+memory. `pubsub/sksstore` keeps them in a directory, opt in:
+
+```go
+st, err := sksstore.OpenDir(ctx, "/var/lib/sks", sksstore.Options{Owner: "urn:plant:sks"})
+defer st.Close()
+ks, err := security.OpenKeyService(ctx, st)                                    // instead of NewKeyService
+pusher, err := security.NewKeyPusher(ks, security.KeyPusherConfig{Dial: dialer.Dial, Store: st})
+```
+
+- A change of the Go API or of a Method is written in one atomic write before
+  it is made. One the store refuses is `Bad_InternalError` and changes
+  nothing. After a write with an unknown outcome the store refuses writes
+  until it holds the state before that change again: at its next write, or
+  with `Settle`.
+- **The store has no keys.** A restored SecurityGroup has new keys, with
+  SecurityTokenIds beyond those it had, as after InvalidateKeys ("The new
+  current SecurityTokenId shall be incremented beyond the SecurityTokenId of
+  the last invalidated future key", Part 14 §8.4.2). A restart of the SKS is
+  therefore an unplanned key rotation: Publishers and Subscribers that pull
+  change keys at their next fetch, and those with future keys of the old
+  list may use different keys until then. Push targets get the new keys at
+  once ("The first push is started at the time a SecurityGroup is assigned",
+  §8.6.2).
+- "The SecurityTokenId is incremented by 1 each time the KeyLifetime elapses
+  even if no keys are requested" (§8.3.2): the time the SKS was not running
+  counts, by the clock. A clock set back over the restart does not repeat a
+  SecurityTokenId that was the last one at the last write of the group, but
+  may repeat those of rotations since then.
+- Not stored: SecurityGroupFolders of AddSecurityGroupFolder that no
+  SecurityGroup is in, the times of the last push and error of a push target,
+  and the UserTokenPolicy fields that are not used (the store has no
+  identity; `PushDialer` has those).
+- A SecurityGroup removed while the push targets could not be written is
+  removed from them at the next start.
+
+Other backends implement `security.SecurityGroupStore` and
+`security.PushTargetStore`.
 
 ## TransportSettings
 
