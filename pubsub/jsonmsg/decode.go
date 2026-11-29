@@ -33,7 +33,7 @@ import (
 // metadata, and a field the metadata does not know is an error. Without
 // metadata Field.Index is the position in the Payload and RawData fields are
 // typed after their JSON form (Boolean, Int64, Double, String or arrays of
-// these; other values are kept as their JSON text in a String).
+// these; other values are kept as their JSON text in a String) and are Untyped.
 //
 // A well-formed message of another type returns an
 // [*UnsupportedMessageTypeError]; malformed input returns an error wrapping
@@ -102,6 +102,9 @@ type decoder struct {
 	// of fields they cover.
 	names   map[*ua.DataSetMetaDataType]map[string]int
 	indexed int
+	// untyped is set when a field is typed by its JSON form for want of
+	// DataSetMetaData.
+	untyped bool
 }
 
 // maxIndexedFields bounds the fields the indexes of one message cover
@@ -386,11 +389,12 @@ func (d *decoder) payload(nm *message.NetworkMessage, dsm *message.DataSetMessag
 			f.Index = uint16(idx)
 			fmd = md.Fields[idx]
 		}
+		d.untyped = false
 		dv, fm, err := d.field(m.val, fmd)
 		if err != nil {
 			return errorf("field %q: %v", m.key, err)
 		}
-		f.Value = dv
+		f.Value, f.Untyped = dv, d.untyped
 		dsm.FieldContentMask |= fm
 		dsm.Fields = append(dsm.Fields, f)
 	}
@@ -555,6 +559,7 @@ func (d *decoder) rawValue(raw, dims json.RawMessage, fmd *ua.FieldMetaData) (*u
 		}
 		return &v, nil
 	}
+	d.untyped = fmd == nil
 	return inferValue(raw)
 }
 

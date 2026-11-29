@@ -3,9 +3,12 @@
 package pubsub
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/pubsub/jsonmsg"
+	"github.com/otfabric/go-opcua/pubsub/message"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/stretchr/testify/require"
 )
@@ -157,4 +160,45 @@ func TestBrokerValidation(t *testing.T) {
 	require.NoError(t, err)
 	_, err = p.AddDataSetReader(rg, DataSetReader("r", nil, 0, 0, nil))
 	require.ErrorContains(t, err, "QueueName")
+}
+
+// TestJSONWithoutMetaData: the DataSetMetaData is "the information necessary to
+// decode DataSetMessages" (Part 14 §6.2.9.4). A reader that gets it from a
+// metadata queue does not take fields without UaType before; with a UaType they
+// need none, and a reader without queue has the types of the JSON values.
+func TestJSONWithoutMetaData(t *testing.T) {
+	t.Parallel()
+	url := memURL(t)
+	rec := &recorder{}
+	p := newRuntime(t, NewConfiguration(nil, AttachReaderGroups(brokerConnection("sub", url, nil, MappingJSON), ReaderGroup("rg",
+		SetReaderQueue(DataSetReader("queue", "p", 0, 1, nil), "data", "meta"),
+		SetReaderQueue(DataSetReader("none", "p", 0, 1, nil), "data", ""))),
+	), WithDataSetHandler(rec.handler))
+	require.Eventually(t, func() bool { return bus.subscribed(url, "data") && bus.subscribed(url, "meta") }, 5*time.Second, time.Millisecond)
+	seq := 0
+	values := func(value string) map[string]any {
+		t.Helper()
+		n := len(rec.dataSets())
+		bus.inject(url, "data", fmt.Appendf(nil, `{"MessageType":"ua-data","PublisherId":"p","Messages":[{"DataSetWriterId":1,"SequenceNumber":%d,"MessageType":"ua-keyframe","Payload":{"f":%s}}]}`, seq, value))
+		seq++
+		require.Eventually(t, func() bool { return bus.settled(url) }, 5*time.Second, time.Millisecond)
+		out := map[string]any{}
+		for _, d := range rec.dataSets()[n:] {
+			out[d.ReaderName] = d.Fields[0].Value.Value.Value()
+		}
+		return out
+	}
+	require.Equal(t, map[string]any{"none": "12"}, values(`"12"`))
+	r := mustID(t, p, KindDataSetReader, mustID(t, p, KindReaderGroup, mustID(t, p, KindConnection, Root, "sub"), "rg"), "queue")
+	st, err := p.Status(r)
+	require.NoError(t, err)
+	require.Equal(t, uint64(1), st.Counters.VersionMismatches)
+	require.Equal(t, map[string]any{"queue": int64(12), "none": int64(12)}, values(`{"UaType":8,"Value":"12"}`))
+
+	md := PublishedDataItems("pds", Var("f", nodeA, ua.TypeIDInt64)).DataSetMetaData
+	b, err := jsonmsg.EncodeMetaData(&jsonmsg.MetaDataMessage{PublisherID: message.PublisherID{Type: message.PublisherIDString, Str: "p"}, DataSetWriterID: 1, MetaData: md}, nil)
+	require.NoError(t, err)
+	bus.inject(url, "meta", b)
+	require.Eventually(t, func() bool { return bus.settled(url) }, 5*time.Second, time.Millisecond)
+	require.Equal(t, map[string]any{"queue": int64(12), "none": int64(12)}, values(`"12"`))
 }

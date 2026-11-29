@@ -122,7 +122,7 @@ Decode decodes a "ua-data" JSON NetworkMessage, or the content of its Messages m
 
 The masks of the result report what was found: nm.JSONMask has the NetworkMessageHeader bit if the header was present, the DataSetMessageHeader bit if the DataSetMessages had a header, the SingleDataSetMessage bit if Messages was an object; each DataSetMessage's JSONMask has the bits of its header members and FieldContentMask the encoding of its fields (no bit for Variant fields, the DataValue bits found, RawData for bare values).
 
-With opts.MetaData the fields of a DataSetMessage are matched to the DataSetMetaData of its writer by name: Field.Index is the position in the metadata, the fields are sorted by it, RawData fields get the type of the metadata, and a field the metadata does not know is an error. Without metadata Field.Index is the position in the Payload and RawData fields are typed after their JSON form (Boolean, Int64, Double, String or arrays of these; other values are kept as their JSON text in a String).
+With opts.MetaData the fields of a DataSetMessage are matched to the DataSetMetaData of its writer by name: Field.Index is the position in the metadata, the fields are sorted by it, RawData fields get the type of the metadata, and a field the metadata does not know is an error. Without metadata Field.Index is the position in the Payload and RawData fields are typed after their JSON form (Boolean, Int64, Double, String or arrays of these; other values are kept as their JSON text in a String) and are Untyped.
 
 A well-formed message of another type returns an [\*UnsupportedMessageTypeError](#type-unsupportedmessagetypeerror); malformed input returns an error wrapping ErrDecode. Decode never panics.
 

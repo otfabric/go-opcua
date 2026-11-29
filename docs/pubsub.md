@@ -1301,8 +1301,10 @@ The default JsonDataSetMessageContentMask has the VerboseEncoding, "the
 recommended default encoding" (§7.2.5.4.2). Its fields have no UaType and
 UaTypeId where the DataSetMetaData has a concrete DataType, with and without
 RawData (§7.2.5.4.2): a subscriber needs the DataSetMetaData, configured or from
-the metadata queue. Until it has it, a DataSetReader infers the types from the
-JSON values. Set FieldEncoding1 beside FieldEncoding2 (CompactEncoding) for
+the metadata queue. Until that comes, a DataSetReader with a MetaDataQueueName
+does not deliver DataSetMessages with such fields (`VersionMismatches`;
+§6.2.9.4); one without queue and DataSetMetaData takes the types from the JSON
+values. Set FieldEncoding1 beside FieldEncoding2 (CompactEncoding) for
 subscribers without DataSetMetaData, and for those that take a Variant by its
 UaType only. Without RawData a field of an abstract DataType and of the
 ValueRanks Any and OneOrMoreDimensions is a whole Variant (§7.2.5.4.3; Table 186
