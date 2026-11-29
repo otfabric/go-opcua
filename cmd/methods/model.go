@@ -234,31 +234,34 @@ func (m model) node(q qid) (*nodeset.Node, *nodeset.Set) {
 	return nil, nil
 }
 
+// objectTypeOf returns the ObjectType with the BrowseName name in namespace
+// of set, the NodeSet of the file path.
+func objectTypeOf(set *nodeset.Set, path, namespace, name string) (*nodeset.Node, error) {
+	if namespace != "" {
+		i := indexOf(set.NamespaceURIs, namespace)
+		if i < 0 {
+			return nil, fmt.Errorf("%s: no namespace %s", path, namespace)
+		}
+		name = strconv.Itoa(i+1) + ":" + name
+	}
+	for _, n := range set.OfClass(nodeset.ObjectType) {
+		if n.BrowseName == name {
+			return n, nil
+		}
+	}
+	return nil, fmt.Errorf("%s: no ObjectType %s", path, name)
+}
+
 // resolve finds the ObjectTypes of a family in its NodeSet.
 func resolve(m model, f family) ([]*objectType, error) {
 	set := m.set
-	byName := map[string]*nodeset.Node{}
-	for _, n := range set.OfClass(nodeset.ObjectType) {
-		if _, dup := byName[n.BrowseName]; !dup {
-			byName[n.BrowseName] = n
-		}
-	}
-	prefix := ""
-	if f.Namespace != "" {
-		i := indexOf(set.NamespaceURIs, f.Namespace)
-		if i < 0 {
-			return nil, fmt.Errorf("%s: no namespace %s", f.NodeSet, f.Namespace)
-		}
-		prefix = strconv.Itoa(i+1) + ":"
-	}
 	var out []*objectType
 	for _, name := range f.Types {
-		n := byName[prefix+name]
-		if n == nil {
-			return nil, fmt.Errorf("%s: no ObjectType %s", f.NodeSet, name)
+		n, err := objectTypeOf(set, f.NodeSet, f.Namespace, name)
+		if err != nil {
+			return nil, err
 		}
 		t := &objectType{name: name, goName: goname.Format(name)}
-		var err error
 		if t.id, err = numericID(set, n.NodeID, f.Namespace); err != nil {
 			return nil, err
 		}

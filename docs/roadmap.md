@@ -160,8 +160,14 @@ Structure of another namespace (an ApplicationRecordDataType, the UAFX
 DataTypes) and the semantic constraints of a Method (value ranges,
 enumerations, required Strings), which no NodeSet has, are checked by the
 handlers, which name the argument; a handler of an application (a companion
-specification) checks its own with `server.InvalidArguments`. Also remaining: the mandatory children and state machine transitions, which are not
-generated.
+specification) checks its own with `server.InvalidArguments`. The
+Transitions of ShelvedStateMachineType and ExclusiveLimitStateMachineType
+(FromState, ToState) and the mandatory children `uafx.Inspect` looks for are
+generated (`cmd/methods`, `server/statemachines_gen.go`,
+`uafx/mandatory_gen.go`). Also remaining: the state machine of
+`uafx/fxcm/statemachine.go`, whose conditions and events are written by hand
+with its Transitions, and the members `uafx/fxcm/verify.go` reads, a selection
+of optional and mandatory ones that no ModellingRule makes.
 
 ## Phase 3: core symmetry
 

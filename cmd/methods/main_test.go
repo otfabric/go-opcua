@@ -411,8 +411,61 @@ func TestLoadErrors(t *testing.T) {
 	if _, err := load(family{NodeSet: ns0NodeSet, Requires: []string{"internal/schema/none.xml"}, Types: []string{"FileType"}}); err == nil {
 		t.Error("load with a missing required NodeSet: no error")
 	}
-	if err := run([]family{{NodeSet: "internal/schema/none.xml"}}); err == nil {
+	if err := run([]family{{NodeSet: "internal/schema/none.xml"}}, nil); err == nil {
 		t.Error("run: no error")
+	}
+	if err := run(nil, []members{{Vars: []membersVar{{NodeSet: "internal/schema/none.xml"}}}}); err == nil {
+		t.Error("run of members: no error")
+	}
+}
+
+// TestMembers: the members files are the committed ones, and a type without
+// Transitions or mandatory children, or with a Transition that has not one
+// FromState and one ToState, is an error.
+func TestMembers(t *testing.T) {
+	chdirRoot(t)
+	for _, f := range memberFiles {
+		got, err := emitMembers(f, parse)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := os.ReadFile(f.Out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != string(want) {
+			t.Errorf("%s is not what the generator writes; run make gen", f.Out)
+		}
+	}
+	doc := func(refs string) *nodeset.Set {
+		set, err := nodeset.Parse([]byte(`<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+<UAObjectType NodeId="i=1" BrowseName="T"><References><Reference ReferenceType="i=47">i=2</Reference><Reference ReferenceType="i=47">i=9</Reference></References></UAObjectType>
+<UAObject NodeId="i=2" BrowseName="AToB"><References>` + refs + `</References></UAObject>
+</UANodeSet>`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return set
+	}
+	const from, to = `<Reference ReferenceType="i=51">i=3</Reference>`, `<Reference ReferenceType="i=52">i=4</Reference>`
+	for _, tc := range []struct {
+		name, refs, typ string
+		transitions     bool
+		want            string
+	}{
+		{"a Transition", from + to, "T", true, "{3, 4}: 2, // AToB"},
+		{"no ToState", from, "T", true, ""},
+		{"no Transition", "", "T", true, ""},
+		{"a Transition of another namespace", `<Reference ReferenceType="i=51">ns=1;i=3</Reference>` + to, "T", true, ""},
+		{"a mandatory child", `<Reference ReferenceType="i=37">i=78</Reference>`, "T", false, `"AToB",`},
+		{"no mandatory child", `<Reference ReferenceType="i=37">i=80</Reference>`, "T", false, ""},
+		{"no type", "", "X", false, ""},
+	} {
+		got, err := emitMembers(members{Package: "p", Vars: []membersVar{{Type: tc.typ, Name: "v", Transitions: tc.transitions}}},
+			func(string) (*nodeset.Set, error) { return doc(tc.refs), nil })
+		if (err == nil) != (tc.want != "") || !strings.Contains(string(got), tc.want) {
+			t.Errorf("%s: %s, %v", tc.name, got, err)
+		}
 	}
 }
 

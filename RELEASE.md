@@ -204,6 +204,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server: the alarm Methods unpack and pack their arguments with the contracts of `uamethod`, and their audit events are those of the AlwaysGeneratesEvent references of the Methods, in place of argument positions and a table written by hand. The client alarm calls pack their arguments with the contracts; what they send and the errors they return are unchanged.
 - docs and comments: the clauses of OPC 10000-4 are cited by their 1.05 numbers (Discovery 5.5 to Subscription 5.14, common types 7.1 to 7.44, Query in Annex B.2), where part of them had the numbers of 1.04.
 - The arguments of the Methods of the server, the GDS Directory and UAFX are checked in one place, `internal/methodargs`, against their generated contracts; `gds/gdsmethod`, `uafx/fxmethod` and `di/dimethod` pack theirs there as well. No exported API changes.
+- The Transitions of the shelving and exclusive limit state machines (`server`) and the mandatory children that `uafx.Inspect` looks for are generated from the NodeSets by `cmd/methods`, in place of lists written by hand; they are the same ones.
 
 ### Behaviour changes
 
@@ -586,6 +587,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - `TestPushChurn` (`chaos/certmgmt`) does not take `Bad_CertificateInvalid`, the answer to an OpenSecureChannel made for a replaced server certificate, for the rejection of a client certificate, and checks the rejected list instead.
 - `TestSecureRenewal` (`chaos/secure`) compares the OpenSecureChannel requests and responses while the clients are connected: a client that closes its channel does not wait for a renewal under way, whose response was then missing. `TestTransportHTTPS_Reconnect` (`conformance/transport`) waits for the recovery from its first cut, which the second one could hit, and no longer takes the connection states of the first for those of the second.
 - `TestServedMethodArguments` (`server`): every Method of the file, TrustList, RoleSet, ServerType, SKS, push and PubSub configuration families with wrong types and with null Variants for all arguments, and `TestRefusedArguments`: the inputArgumentResults of their refused values; the same for the Directory Methods in `TestHandlerArguments` and `TestCall_InvalidArguments` (`gds/gdsserver`, over the wire); `internal/methodargs` (which has the cases of the `TestNullArgs` of `gds/gdsserver`). Changed for the corrected results: `TestConfigFileInternals`, `TestPushCreateSelfSignedCertificate`, `TestPushPFX`, `TestPushFileHandles`, `TestPushUpdateCertificateErrors`, `TestServeTrustList_ReadOnly`, `TestSKS_AddRemoveSecurityGroup` (`server`), `TestCertificates_SigningRequestErrors` (`gds/gdsserver`), `TestGDSPush_PFXAndAlarms` (`conformance/certmgmt`).
+- cmd/methods: `TestMembers` emits the mandatory children and Transitions of NodeSets and refuses types that have none; `TestShelvingAndLimitNames` (server) has the generated Transitions next to those of the `id` package.
 
 ---
 
