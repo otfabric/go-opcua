@@ -326,3 +326,28 @@ func TestForceKeyResetAction(t *testing.T) {
 	}
 	t.Fatal("no ActionRequest sent")
 }
+
+// TestReaderKeysExpiredOnly: expired keys concern the secured readers of
+// their SecurityGroup, not an unsecured reader that names it.
+func TestReaderKeysExpiredOnly(t *testing.T) {
+	t.Parallel()
+	var clock atomic.Int64
+	ring, end := expiringRing(t, &clock)
+	md := MetaData("pds", Field{Name: "a", Type: ua.TypeIDInt32})
+	group := func(name string, mode ua.MessageSecurityMode) *ua.ReaderGroupDataType {
+		return Secure(ReaderGroup(name, DataSetReader("r", uint16(8), 1, 1, md)), mode, "sg")
+	}
+	sub := start(t, NewConfiguration(nil, AttachReaderGroups(memConnection("sub", memURL(t), nil),
+		group("plain", ua.MessageSecurityModeNone), group("signed", ua.MessageSecurityModeSign))),
+		WithKeySource("sg", ring))
+	cid := mustID(t, sub, KindConnection, Root, "sub")
+	plain := mustID(t, sub, KindDataSetReader, mustID(t, sub, KindReaderGroup, cid, "plain"), "r")
+	signed := mustID(t, sub, KindDataSetReader, mustID(t, sub, KindReaderGroup, cid, "signed"), "r")
+	waitState(t, sub, plain, ua.PubSubStatePreOperational)
+	waitState(t, sub, signed, ua.PubSubStatePreOperational)
+	clock.Store(end)
+	waitState(t, sub, signed, ua.PubSubStateError)
+	s, err := sub.State(plain)
+	require.NoError(t, err)
+	require.Equal(t, ua.PubSubStatePreOperational, s)
+}
