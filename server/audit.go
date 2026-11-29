@@ -108,16 +108,26 @@ func (s *Server) mayReceive(item *MonitoredItem, event *BaseEvent) bool {
 	if item.Req != nil && item.Req.ItemToMonitor != nil && s.checkNodeRestrictions(sc, item.Req.ItemToMonitor.NodeID) != ua.StatusOK {
 		return false
 	}
-	ctx := context.Background()
-	if eac, ok := s.cfg.accessController.(EventAccessController); ok && event.audit {
-		if sess == nil || eac.CheckReceiveEvents(ctx, sess.handle(), event.EventType) != ua.StatusOK {
+	return s.mayReceiveEvent(context.Background(), sess, event.EventType, event.SourceNode, event.audit)
+}
+
+// mayReceiveEvent asks the AccessController whether sess may receive an event
+// of eventType and sourceNode; audit tells that it is an audit event.
+func (s *Server) mayReceiveEvent(ctx context.Context, sess *session, eventType, sourceNode *ua.NodeID, audit bool) bool {
+	if eac, ok := s.cfg.accessController.(EventAccessController); ok && audit {
+		if sess == nil || eac.CheckReceiveEvents(ctx, sess.handle(), eventType) != ua.StatusOK {
 			return false
 		}
 	}
 	if esac, ok := s.cfg.accessController.(EventSourceAccessController); ok {
-		return sess != nil && esac.CheckReceiveEventsFrom(ctx, sess.handle(), event.EventType, event.SourceNode) == ua.StatusOK
+		return sess != nil && esac.CheckReceiveEventsFrom(ctx, sess.handle(), eventType, sourceNode) == ua.StatusOK
 	}
 	return true
+}
+
+// isAuditEventType reports whether t is the AuditEventType or a subtype.
+func (s *Server) isAuditEventType(t *ua.NodeID) bool {
+	return s.isSubtypeOf(t, ua.NewNumericNodeID(0, id.AuditEventType))
 }
 
 // accessFields returns what mayReceive reads of event, which the application

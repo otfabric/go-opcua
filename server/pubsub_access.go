@@ -6,6 +6,8 @@ import (
 	"context"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/channelsec"
+	"github.com/otfabric/go-opcua/internal/extobj"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -191,4 +193,110 @@ func (m *pubsubModel) checkPublishedRead(ctx context.Context, v *ua.PublishedVar
 		return ua.StatusOK
 	}
 	return m.s.checkReadAttribute(ctx, sess, v.PublishedVariable, attributeOrValue(v.AttributeID))
+}
+
+// checkPublishedDataSet authorizes a PublishedDataSet that a client configures:
+// "The user has not the rights to access the element" (Part 14 §9.1.3.7.6). The
+// session must be allowed to read each published variable, to receive the events
+// of PublishedEvents and to call the Methods of a PublishedActionMethod, which
+// the runtime does with the authority of the server.
+func (m *pubsubModel) checkPublishedDataSet(ctx context.Context, d *ua.PublishedDataSetDataType) ua.StatusCode {
+	sess, client := m.callerSession(ctx)
+	if !client || extobj.Absent(d.DataSetSource) {
+		return ua.StatusOK
+	}
+	caller, _ := MethodCallerFromContext(ctx)
+	ch := channelsec.FromContext(ctx, caller.SecurityMode)
+	// A source of another type is refused by the runtime.
+	switch src := d.DataSetSource.Value.(type) {
+	case *ua.PublishedDataItemsDataType:
+		for _, v := range src.PublishedData {
+			if st := m.checkPublishedRead(ctx, v); st != ua.StatusOK {
+				return st
+			}
+		}
+	case *ua.PublishedEventsDataType:
+		return m.s.checkPublishedEvents(ctx, sess, ch, src)
+	case *ua.PublishedActionMethodDataType:
+		for _, a := range src.ActionMethods {
+			if a == nil || a.MethodID == nil {
+				continue
+			}
+			if st := m.s.checkCall(ctx, sess, a.ObjectID, a.MethodID); st != ua.StatusOK {
+				return st
+			}
+			if st := m.s.callable(ch, a.ObjectID, a.MethodID); st != ua.StatusOK {
+				return st
+			}
+		}
+	}
+	return ua.StatusOK
+}
+
+// checkPublishedEvents authorizes the PublishedEvents that sess configures over a
+// channel with the security ch: the events of the notifier, as those of a
+// Subscription, and of every EventType that the filter lets through (Part 3
+// §8.55, ReceiveEvents). The server does not know the SourceNodes of the events
+// to come; the notifier stands for them. The EventTypes of audit events are for
+// those whom the RolePermissions of the types grant ReceiveEvents, whichever the
+// AccessController: "the ability to subscribe for Audit Events is restricted to
+// appropriate users and/or applications" (Part 2 §4.14.1).
+func (s *Server) checkPublishedEvents(ctx context.Context, sess *session, ch channelsec.Security, ev *ua.PublishedEventsDataType) ua.StatusCode {
+	if st := s.diag.checkRead(sess, ev.EventNotifier); st != ua.StatusOK {
+		return st
+	}
+	if n := s.Node(ev.EventNotifier); n != nil {
+		if st := accessRestrictionsFor(ch, n); st != ua.StatusOK {
+			return st
+		}
+	}
+	base := eventTypeOf(ev.Filter, 0)
+	if base == nil {
+		base = ua.NewNumericNodeID(0, id.BaseEventType)
+	}
+	audits := map[string]bool{}
+	for _, t := range getSubRefs(s, ua.NewNumericNodeID(0, id.AuditEventType)) {
+		audits[t.String()] = true
+	}
+	audits[ua.NewNumericNodeID(0, id.AuditEventType).String()] = true
+	for _, t := range append(getSubRefs(s, base), base) {
+		audit := audits[t.String()]
+		if audit && s.checkRolePermission(sess, t, ua.PermissionTypeReceiveEvents) != ua.StatusOK {
+			return ua.StatusBadUserAccessDenied
+		}
+		if !s.mayReceiveEvent(ctx, sess, t, ev.EventNotifier, audit) {
+			return ua.StatusBadUserAccessDenied
+		}
+	}
+	return ua.StatusOK
+}
+
+// eventTypeOf returns an EventType that every event that passes the element i of
+// where is of: that of an OfType, also one that an And has. It is nil if there
+// is none.
+func eventTypeOf(where *ua.ContentFilter, i uint32) *ua.NodeID {
+	if where == nil || int(i) >= len(where.Elements) || where.Elements[i] == nil {
+		return nil
+	}
+	el := where.Elements[i]
+	ops := el.FilterOperands
+	switch {
+	case el.FilterOperator == ua.FilterOperatorOfType && len(ops) == 1 && ops[0] != nil:
+		if lit, ok := operandConcrete(ops[0]).(*ua.LiteralOperand); ok {
+			return nodeIDOperand(lit.Value)
+		}
+	case el.FilterOperator == ua.FilterOperatorAnd && len(ops) == 2:
+		for _, op := range ops {
+			if op == nil {
+				continue
+			}
+			// "The index ... shall be greater than the element index": no loops.
+			if e, ok := operandConcrete(op).(*ua.ElementOperand); ok && e != nil && e.Index > i {
+				if t := eventTypeOf(where, e.Index); t != nil {
+					return t
+				}
+			}
+		}
+	}
+	return nil
 }

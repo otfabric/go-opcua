@@ -397,8 +397,17 @@ ActiveMQ Artemis.
   UserWriteMask bit for any other Attribute (`Bad_UserAccessDenied`,
   `Bad_NotWritable`). A session that adds published variables must be allowed
   to read the Attribute of each (`CheckRead`, or the permission of it; the
-  AddResults of AddPublishedDataItems, the call result of the template). A
-  configuration made with the Go API is the operator's and is not checked.
+  AddResults of AddPublishedDataItems, the call result of the template). An
+  ElementAdd or ElementModify of a PublishedDataSet in the configuration file
+  needs the rights to what it publishes, else the result of the element is
+  `Bad_UserAccessDenied` ("The user has not the rights to access the element",
+  Part 14 §9.1.3.7.6): to read each published variable, to receive the events
+  of the EventNotifier and of every EventType the filter lets through (an
+  OfType, also within an And, narrows them), the RolePermissions of the audit
+  EventTypes whichever the AccessController, and to call the Methods of a
+  `PublishedActionMethod`. The SourceNodes of later events are not known then
+  and are not checked. A configuration made with the Go API is the operator's
+  and is not checked.
 - the runtime writes a target Attribute other than the Value only where the
   node's WriteMask allows it and with a value of its DataType, as the Write
   service does.

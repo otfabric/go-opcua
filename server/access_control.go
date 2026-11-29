@@ -320,30 +320,29 @@ func (ac *RBACAccessController) CheckCallMethod(_ context.Context, sess *Session
 }
 
 func (ac *RBACAccessController) checkPermission(sess *Session, nodeID *ua.NodeID, required ua.PermissionType) ua.StatusCode {
-	if nodeID == nil {
-		return ua.StatusOK
-	}
-	n := ac.srv.Node(nodeID)
+	return ac.srv.checkRolePermission(sess.internal(), nodeID, required)
+}
+
+// checkRolePermission checks the RolePermissions of the node nodeID, its own or
+// the defaults of its namespace, for the permission required: "If the bits
+// corresponding to current operation are set, then the operation can proceed. If
+// they are not set the Server returns Bad_UserAccessDenied" (Part 3 §4.9.3). A
+// node without any, or that does not exist, allows the operation.
+func (s *Server) checkRolePermission(sess *session, nodeID *ua.NodeID, required ua.PermissionType) ua.StatusCode {
+	n := s.Node(nodeID)
 	if n == nil {
 		return ua.StatusOK
 	}
-	perms, ok := ac.srv.effectiveRolePermissions(n)
-	if !ok {
+	perms, ok := s.effectiveRolePermissions(n)
+	if !ok || grants(sess, perms, required) {
 		return ua.StatusOK
 	}
-	if !grants(sess, perms, required) {
-		return ua.StatusBadUserAccessDenied
-	}
-	return ua.StatusOK
+	return ua.StatusBadUserAccessDenied
 }
 
 // grants reports whether perms grant a role of sess the permission required.
-func grants(sess *Session, perms []*ua.RolePermissionType, required ua.PermissionType) bool {
-	var s *session
-	if sess != nil {
-		s = sess.s
-	}
-	roles := sessionRoles(s)
+func grants(sess *session, perms []*ua.RolePermissionType, required ua.PermissionType) bool {
+	roles := sessionRoles(sess)
 	for _, rp := range perms {
 		for _, role := range roles {
 			if rp.RoleID != nil && rp.RoleID.Equal(role) && rp.Permissions&required != 0 {
@@ -402,7 +401,7 @@ func (ac *RBACAccessController) CheckAddNodes(_ context.Context, sess *Session, 
 		return ua.StatusBadUserAccessDenied
 	}
 	d := ac.srv.namespaceDefaults(e.NodeID.Namespace())
-	if d == nil || !grants(sess, d.RolePermissions, ua.PermissionTypeAddNode) {
+	if d == nil || !grants(sess.internal(), d.RolePermissions, ua.PermissionTypeAddNode) {
 		return ua.StatusBadUserAccessDenied
 	}
 	return ac.checkExplicitPermission(sess, item.ParentNodeID.NodeID, ua.PermissionTypeAddReference)
