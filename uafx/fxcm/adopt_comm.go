@@ -27,14 +27,16 @@ import (
 //   - the DataSetWriter (DataSetWriterId, DataSetFieldContentMask,
 //     KeyFrameCount, DataSetWriterProperties), its WriterGroup (WriterGroupId, PublishingInterval,
 //     KeepAliveTime, Priority, HeaderLayoutUri, SecurityMode,
-//     SecurityGroupId, SecurityKeyServices), its PubSubConnection (PublisherId,
-//     TransportProfileUri, Address Url) and the PublishedData of the
+//     SecurityGroupId, SecurityKeyServices, GroupProperties, LocaleIds), its
+//     PubSubConnection (PublisherId, TransportProfileUri, Address Url,
+//     ConnectionProperties) and the PublishedData of the
 //     PublishedDataSet that feeds it (DataSetToWriter);
 //   - the DataSetReader (PublisherId, WriterGroupId, DataSetWriterId,
 //     DataSetFieldContentMask, MessageReceiveTimeout, KeyFrameCount,
 //     HeaderLayoutUri, SecurityMode, SecurityGroupId, SecurityKeyServices,
-//     DataSetReaderProperties), the TargetVariables of its SubscribedDataSet and its PubSubConnection
-//     (TransportProfileUri, Address Url).
+//     DataSetReaderProperties), the TargetVariables of its SubscribedDataSet, the GroupProperties
+//     of its ReaderGroup and its PubSubConnection (TransportProfileUri, Address Url,
+//     ConnectionProperties).
 //
 // Identifiers the configuration leaves to be allocated (a WriterGroupId or
 // DataSetWriterId of 0, a null PublisherId; §6.2.4.3.4 ReserveCommunicationIds,
@@ -63,14 +65,14 @@ type commActual struct {
 
 // Properties read from each element (Part 14 §9.1.4 to §9.1.8).
 var (
-	connProps  = []string{"PublisherId", "TransportProfileUri", "Address/Url", "Address/NetworkInterface"}
+	connProps  = []string{"PublisherId", "TransportProfileUri", "Address/Url", "Address/NetworkInterface", "ConnectionProperties"}
 	groupProps = []string{
 		"WriterGroupId", "PublishingInterval", "KeepAliveTime", "Priority", "HeaderLayoutUri", "SecurityMode", "SecurityGroupId",
 		"MaxNetworkMessageSize", "MessageSettings/GroupVersion", "MessageSettings/DataSetOrdering",
 		"MessageSettings/NetworkMessageContentMask", "MessageSettings/SamplingOffset",
-		"SecurityKeyServices",
+		"SecurityKeyServices", "GroupProperties", "LocaleIds",
 	}
-	rgroupProps = []string{"SecurityMode", "SecurityGroupId", "MaxNetworkMessageSize", "SecurityKeyServices"}
+	rgroupProps = []string{"SecurityMode", "SecurityGroupId", "MaxNetworkMessageSize", "SecurityKeyServices", "GroupProperties"}
 	writerProps = []string{"DataSetWriterId", "DataSetFieldContentMask", "KeyFrameCount", "DataSetWriterProperties"}
 	readerProps = []string{
 		"PublisherId", "WriterGroupId", "DataSetWriterId", "DataSetFieldContentMask", "MessageReceiveTimeout",
@@ -306,6 +308,10 @@ func sameCommAt(cfg *ua.PubSubConfiguration2DataType, l *uafx.PubSubCommunicatio
 			return false, "the SecurityKeyServices of its WriterGroup"
 		case !sameU32(c.group["MaxNetworkMessageSize"], g.MaxNetworkMessageSize):
 			return false, "the MaxNetworkMessageSize of its WriterGroup"
+		case !noProperties(c.group["GroupProperties"]):
+			return false, "the GroupProperties of its WriterGroup"
+		case !noLocaleIDs(c.group["LocaleIds"]):
+			return false, "the LocaleIds of its WriterGroup"
 		case uadp.GroupVersion != 0 && !sameU32(c.group["MessageSettings/GroupVersion"], uadp.GroupVersion):
 			return false, "the GroupVersion of its WriterGroup"
 		case !sameI32(c.group["MessageSettings/DataSetOrdering"], int32(uadp.DataSetOrdering)):
@@ -316,6 +322,8 @@ func sameCommAt(cfg *ua.PubSubConfiguration2DataType, l *uafx.PubSubCommunicatio
 			return false, "the SamplingOffset of its WriterGroup"
 		case !isNullID(conn.PublisherID) && !sameVariant(c.wconn["PublisherId"], conn.PublisherID):
 			return false, "the PublisherId of its PubSubConnection"
+		case !noProperties(c.wconn["ConnectionProperties"]):
+			return false, "the ConnectionProperties of its PubSubConnection"
 		case !sameConn(c.wconn, conn):
 			return false, "the transport of its PubSubConnection"
 		case !samePublished(cfg, w.DataSetName, c.published):
@@ -365,6 +373,10 @@ func sameCommAt(cfg *ua.PubSubConfiguration2DataType, l *uafx.PubSubCommunicatio
 			return false, "the SecurityKeyServices of its ReaderGroup"
 		case !sameU32(c.rgroup["MaxNetworkMessageSize"], rg.MaxNetworkMessageSize):
 			return false, "the MaxNetworkMessageSize of its ReaderGroup"
+		case !noProperties(c.rgroup["GroupProperties"]):
+			return false, "the GroupProperties of its ReaderGroup"
+		case !noProperties(c.rconn["ConnectionProperties"]):
+			return false, "the ConnectionProperties of the PubSubConnection of its DataSetReader"
 		case !sameConn(c.rconn, conn):
 			return false, "the transport of the PubSubConnection of its DataSetReader"
 		case !sameTargets(r, c.targets):
@@ -481,6 +493,33 @@ func sameShownProperties(have *ua.Variant, want []*ua.KeyValuePair) bool {
 	return ok && slices.EqualFunc(kvs, want, func(h *ua.ExtensionObject, w *ua.KeyValuePair) bool {
 		return w != nil && valueOf(w.Value) != nil && sameEO(h, ua.NewExtensionObject(w))
 	})
+}
+
+// noProperties reports whether v, the GroupProperties or ConnectionProperties of
+// a component, has none: a configuration with some is not comparable
+// (unprovableConn, unprovableWriter, unprovableReader). 0:NotPersisted FALSE,
+// which the run sets above a persistent endpoint (fillNotPersisted), is the same
+// as none (Part 14 §6.2.2 Table 4).
+func noProperties(v *ua.Variant) bool {
+	kvs, ok := structuresOf(v)
+	return ok && !slices.ContainsFunc(kvs, func(eo *ua.ExtensionObject) bool {
+		kv, _ := structure(eo).(*ua.KeyValuePair)
+		if kv == nil || kv.Key == nil || kv.Key.NamespaceIndex != 0 || kv.Key.Name != notPersistedKey.Name {
+			return true
+		}
+		np, isBool := valueOf(kv.Value).(bool)
+		return !isBool || np
+	})
+}
+
+// noLocaleIDs reports whether v, the LocaleIds of a WriterGroup, is empty or
+// null (Part 14 §6.2.6.5); a configuration with some is not comparable.
+func noLocaleIDs(v *ua.Variant) bool {
+	if valueOf(v) == nil {
+		return true
+	}
+	ids, ok := valueOf(v).([]string)
+	return ok && len(ids) == 0
 }
 
 // securedWith reports whether a group or the reader of the endpoint has one

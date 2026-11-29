@@ -1804,10 +1804,14 @@ Optional members, not the structure it is configured with (OPC 10000-14
 field, in their order; an AutomationComponent that has others, or some where
 the configuration has none, is refused, and so is an endpoint of a
 SecurityGroup the run had to add to the SKS, as its keys are of an earlier
-one.DataSetWriterProperties and DataSetReaderProperties (OPC 10000-14
+one. DataSetWriterProperties and DataSetReaderProperties (OPC 10000-14
 §6.2.4.4, §6.2.9.12) are compared in their order with those the run sends,
 with the 0:NotPersisted it sets from IsPersistent; one the AutomationComponent
-does not show the value of (a password) is not proven equal. An id the Manager allocates is
+does not show the value of (a password) is not proven equal.
+ConnectionProperties, GroupProperties and LocaleIds (OPC 10000-14 §6.2.7.4,
+§6.2.5.6, §6.2.6.5) the AutomationComponent has where the configuration has
+none refuse the endpoint, other than 0:NotPersisted FALSE, the default
+(§6.2.2 Table 4), which the run sets above a persistent endpoint. An id the Manager allocates is
 compared with the one the AC has where the configuration leaves it to
 the AC, and a reader is adopted only with the ids of the writer it
 subscribes to as adopted. A writer or reader changed, or replaced, under

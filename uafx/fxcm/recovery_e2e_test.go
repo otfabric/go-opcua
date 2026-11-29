@@ -430,6 +430,24 @@ func TestAdoptionE2E(t *testing.T) {
 			require.True(t, ok)
 			setProperty(t, b, g, "MaxNetworkMessageSize", uint32(512))
 		}},
+		{"writer group properties are not adopted", func(t *testing.T, b *ac, ep *ua.NodeID) {
+			w, _ := referenced(t, b, ep, "DataSetWriter")
+			setProperty(t, b, groupOf(t, b, w), "GroupProperties", []*ua.ExtensionObject{ua.NewExtensionObject(&ua.KeyValuePair{Key: &ua.QualifiedName{Name: "a"}, Value: ua.MustVariant("b")})})
+		}},
+		{"LocaleIds are not adopted", func(t *testing.T, b *ac, ep *ua.NodeID) {
+			w, _ := referenced(t, b, ep, "DataSetWriter")
+			setProperty(t, b, groupOf(t, b, w), "LocaleIds", []string{"en"})
+		}},
+		{"connection properties are not adopted", func(t *testing.T, b *ac, ep *ua.NodeID) {
+			r, _ := referenced(t, b, ep, "DataSetReader")
+			cid, ok := b.srv.PubSubComponentID(groupOf(t, b, r))
+			require.True(t, ok)
+			info, err := b.srv.PubSub().Component(cid)
+			require.NoError(t, err)
+			conn, ok := b.srv.PubSubNodeID(info.Parent)
+			require.True(t, ok)
+			setProperty(t, b, conn, "ConnectionProperties", []*ua.ExtensionObject{ua.NewExtensionObject(&ua.KeyValuePair{Key: &ua.QualifiedName{Name: "a"}, Value: ua.MustVariant("b")})})
+		}},
 		{"SecurityKeyServices changed is not adopted", func(t *testing.T, b *ac, ep *ua.NodeID) {
 			w, _ := referenced(t, b, ep, "DataSetWriter")
 			setProperty(t, b, groupOf(t, b, w), "SecurityKeyServices", []*ua.ExtensionObject{ua.NewExtensionObject(&ua.EndpointDescription{EndpointURL: "opc.tcp://other:4840"})})
