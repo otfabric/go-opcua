@@ -85,7 +85,7 @@ c, err := opcua.NewClient(ep.EndpointURL,
 | Nonces | random bytes | ephemeral ECDH public keys |
 | Symmetric keys | P_SHA256 over both nonces | HKDF over the ECDH shared secret |
 | Forward secrecy | no | yes: fresh ephemeral keys for every SecurityToken, including renewals |
-| Passwords and issued tokens | RSA encrypted | `EccEncryptedSecret`: ephemeral key agreement + ECDSA signature |
+| Passwords and issued tokens | passwords RSA encrypted (§7.40.2.2 of Part 4), issued tokens in an `RsaEncryptedSecret` (§7.40.2.4) | `EccEncryptedSecret`: ephemeral key agreement + ECDSA signature |
 | Sequence numbers | start below 1024 | start at 0 |
 
 Nothing about this shows in the API beyond the key type: pick the policy, supply an ECC certificate and key.
@@ -294,6 +294,8 @@ send a password unencrypted on an endpoint that is not SignAndEncrypt, TLS or
 not. Without an enabled RSA policy the password goes in clear text inside TLS.
 A secured opc.wss endpoint leaves the policy to the secure channel, and
 opc.tcp is unchanged: `AllowUsernameOnNone` sends the password in clear text.
+The IssuedToken policy of a secured opc.https endpoint names its policy too; on
+a None endpoint the token goes in clear text inside TLS.
 
 X.509 user token policies of None endpoints (opc.https, opc.wss, or opc.tcp
 with `AllowUsernameOnNone`) always name a security policy: the enabled RSA
@@ -488,17 +490,27 @@ A server with `server.WithPushManagement` (Part 12 §7) is managed at run
 time: a client with the SecurityAdmin role (package `gds`) replaces the trust
 list and the application instance certificate. Its trust list then decides
 which client application certificates new channels and sessions accept —
-issuer certificates complete chains, CRLs revoke (`Bad_CertificateRevoked`,
-`Bad_CertificateIssuerRevoked`), rejected certificates are listed by
-GetRejectedList.
+issuer certificates complete chains, every CA needs a current CRL
+([below](#validating-client-certificates-server)), rejected certificates are
+listed by GetRejectedList.
 
 - **Who may manage it.** The methods are refused on channels that are not
   SignAndEncrypt (`Bad_SecurityModeInsufficient`) and to sessions without the
   SecurityAdmin role (`Bad_UserAccessDenied`, Part 12 §7.2); grant the role
   with `WithRoleMapper` to an authenticated user only. `PushManagement.Authorizer`
   replaces the role check, not the SignAndEncrypt one.
-- **The first trust list** must trust the manager's certificate (or its CA),
-  or nobody can connect securely to change it.
+- **The first trust list** must trust the manager's certificate (or its CA,
+  with its CRL), or nobody can connect securely to change it.
+- **Every trust list needs the CRLs of its CAs.** One that is pushed without
+  them is accepted ("All suppressible errors shall be ignored", Part 12
+  §7.8.2.5) and applied, and then refuses the clients of those CAs, the
+  manager among them: it gets the response of ApplyChanges, its channel is
+  closed and it cannot connect again. "Note that some Clients may not be able
+  to reconnect because they are no longer trusted" (§7.10.9). The same when the
+  CRLs expire before new ones are pushed. Keep a second manager with a
+  self-signed certificate in the list, or another way to the server's
+  configuration. A server that pulls its trust lists from a GDS passes them to
+  `Server.SetGroupTrustList`.
 - **Changes are transactional**: they take effect at ApplyChanges, so a
   half-written trust list never validates a channel. A new application trust
   list is applied to the open channels too: those whose client certificate it
@@ -714,6 +726,8 @@ s, err := server.New(
 
 Traditional credential-based authentication. **Always use with encryption** — passwords are transmitted after the secure channel is established.
 
+The password is encrypted with the security policy of the UserTokenPolicy, or of the SecureChannel if the token policy names none (Part 4 §7.40.4, Table 189), also when the channel encrypts. The server refuses one in clear text unless that policy is None; the client does not send one in clear text over a channel with mode Sign.
+
 ```go
 // Client
 c, _ := opcua.NewClient(endpoint,
@@ -761,6 +775,12 @@ s, err := server.New(
 The client presents a token from an Authorization Service (`opcua.AuthIssuedToken`); the server accepts it only through `server.WithIssuedTokenValidator`. The IssuedToken UserTokenPolicy tells clients which kind of token the server takes: its IssuedTokenType is a URI, `server.IssuedTokenTypeJWT` for JSON Web Tokens (Part 6 §6.5.2.2), and its IssuerEndpointUrl depends on the Authorization Service, for a JWT a JSON object with the fields of Part 6 §6.5.2.2 (Part 4 §7.41). Set both with `server.WithIssuedTokenPolicy`; without it both are empty.
 
 The ClientUserId of an issued token is "a string that represents the owner of the token" (Part 5 §6.4.3). For a JWT, announced with `IssuedTokenTypeJWT`, the server takes the `iss` claim concatenated with the `sub` claim, or `sub` without an `iss`; `server.WithIssuedTokenOwner` gives the owner of any other token, or another owner of a JWT. The audit events and the session diagnostics report it as the ClientUserId. A session moves to another SecureChannel (Part 4 §5.7.3.1), and its subscriptions to another session (§5.14.7.1), with another token of the same owner, such as a refreshed JWT. A token whose owner the server does not know is of the same user as the very same token only.
+
+The token is encrypted when the security policy that applies, that of the UserTokenPolicy or of the SecureChannel, is not None (Part 4 §7.40.6): as an `RsaEncryptedSecret` under an RSA policy (§7.40.2.4), also with mode SignAndEncrypt, and as an `EccEncryptedSecret` under an ECC policy. It is bound to the nonce of the session; the server refuses any other form. The validator gets the token of the issuer. Neither format of issued tokens has been tested against another stack.
+
+The validator checks the signature, the audience and the other claims. The server itself refuses a token that has expired, and a JWT whose `cnf` claim names another client certificate than that of the SecureChannel (Part 6 §6.5.2.3).
+
+**Expiration.** When the token of a session expires, the session goes on as an anonymous one, with the roles of an anonymous user and its MonitoredItems re-evaluated, or is closed if its endpoint does not offer the Anonymous token (Part 4 §7.40.6; §7.40.5 for the certificate of an X.509 user token). It happens within a second, or the time of `server.WithIdentityExpiryDelay` later. The expiration is the `exp` claim of a JWT announced with `IssuedTokenTypeJWT`, or what `server.WithIssuedTokenExpiry` returns; without either an issued token does not expire. "Clients should renew the token with ActivateSession before the expiration time": a client of this library has one token for its lifetime (`opcua.AuthIssuedToken`), so an application connects a new client with a new token.
 
 ```go
 s, err := server.New(
@@ -939,7 +959,7 @@ The `DefaultAccessController` allows all operations. Override it to enforce your
 
 Data monitored items have the rights of the session and channel their subscription has at the time, not those it had when they were created (Part 4 §5.13.2.1, §5.7.3.1):
 
-- An item that the user may not read (`Bad_UserAccessDenied`, `Bad_NotReadable`) is created all the same and reports that status; any other status is the result of CreateMonitoredItems (`Bad_NodeIdUnknown`, `Bad_SecurityModeInsufficient` of AccessRestrictions).
+- An item that the user may not read (`Bad_UserAccessDenied`, `Bad_NotReadable`) is created all the same and reports that status; any other status is the result of CreateMonitoredItems (`Bad_NodeIdUnknown`, `Bad_SecurityModeInsufficient` of AccessRestrictions). Whether the Variable allows the deadband of such an item (`Bad_FilterNotAllowed`, `Bad_MonitoredItemFilterUnsupported`) is found when the user may read it and reported in the Publish response: the results of CreateMonitoredItems and ModifyMonitoredItems do not tell its DataType.
 - `CheckRead`, the AccessRestrictions and the AccessLevel are checked before a value is sampled, again when it goes into a Publish response, and when a message is sent again (Republish, which answers `Bad_MessageNotAvailable` when the session may not read a value of the message). A value queued or sent under another user, role or channel is not delivered to one that may not read it. Audit events are checked the same way (`EventAccessController`).
 - An ActivateSession of an active session (another user, other roles, another channel), TransferSubscriptions, a change of the managed RoleSet, `Server.SetNamespaceDefaults` and `Node.SetAttribute` of AccessLevel, UserAccessLevel or AccessRestrictions re-evaluate the items: one that lost its rights reports the status once, one that got them starts to report values. A change that only an own `AccessController` knows of is reported with the next sample or Publish response of the item, or at once after `Server.ChangeNotification` for the node.
 - `CheckRead` is therefore called often, concurrently and outside of requests: it has to return promptly, and must not wait for a lock held around a call of `ChangeNotification` or `SetAttribute`.
@@ -977,7 +997,8 @@ ApplicationsExclude and EndpointsExclude. What it means for security:
   channel read them.
 - Application rules and Applications use the ApplicationUri of the Client
   Certificate, and only of one the server validated
-  (`WithClientCertificateTrustList`, `WithClientCertificateValidator` or
+  (`WithClientTrustList`, `WithClientCertificateTrustList`,
+  `WithClientCertificateValidator` or
   push management) on a signed channel: without a validator the server
   accepts any certificate, so none counts as trusted.
 - Role and GroupId rules read the `roles` and `groups` claims of a JWT
@@ -1064,7 +1085,7 @@ Table 100, and the error wraps their StatusCode:
 | Nothing in the chain is revoked; never suppressed | `Bad_CertificateRevoked`, `Bad_CertificateIssuerRevoked` |
 
 Key usage and the ApplicationUri are checked as above. A revocation list is
-current until its nextUpdate, and when it has no critical extension (a delta,
+current from its thisUpdate until its nextUpdate, and when it has no critical extension (a delta,
 partial or indirect list); a certificate on an outdated list stays revoked.
 The host name is not checked for a trusted certificate, and nothing is looked
 up online (OCSP).
@@ -1103,20 +1124,58 @@ host or application.
 
 ### Validating Client Certificates (server)
 
-Reject untrusted client application certificates at **OpenSecureChannel** (CreateSession is still checked as defense-in-depth). On a session with SecurityPolicy None the server ignores the certificate a client sends in CreateSession, as Part 4 §5.7.2.2 requires: the trust list does not refuse it, and `Session.ClientCertificate` is nil.
+`server.WithClientTrustList` is the server's `opcua.TrustList`, with the same
+validation: the table [above](#trust-list-with-revocation-client) applies,
+`Server.SetClientTrustList` replaces the list and `WithTrustListValidation`
+suppresses a missing revocation list. A client application certificate that is
+not accepted is rejected at **OpenSecureChannel** (CreateSession is still checked as defense-in-depth). On a session with SecurityPolicy None the server ignores the certificate a client sends in CreateSession, as Part 4 §5.7.2.2 requires: the trust list does not refuse it, and `Session.ClientCertificate` is nil.
 
 ```go
 caDER, _ := os.ReadFile("client-ca.der")
 s, _ := server.New(
-    server.WithClientCertificateTrustList(caDER),
+    server.WithClientTrustList(&ua.TrustListDataType{
+        TrustedCertificates: [][]byte{caDER},
+        TrustedCrls:         [][]byte{crlDER}, // of the CA, current
+    }),
     // ...
 )
 ```
 
-Untrusted clients receive `BadCertificateUntrusted`. The validator is called
-again at every renewal of the SecurityToken, see below. `WithPushManagement`
-validates against its trust list, revocation lists included; a CA without a
-revocation list is no error there.
+- **A certificate of a CA needs the current revocation list of each CA of its
+  chain** (OPC 10000-4 §6.1.3 Table 100, Find Revocation List), also when the
+  certificate itself is in the list. Without it, and once its nextUpdate has
+  passed, the client is refused at the next connection, renewal and session. A
+  self-signed certificate in the list needs none. **Read the lists again before
+  their nextUpdate**, see [below](#certificates-of-open-connections).
+- `WithClientCertificateTrustList(certs...)` has no revocation lists. It is
+  enough for self-signed certificates; for a CA give the lists with
+  `SetClientTrustList` or use `WithClientTrustList`.
+- **Suppression** is per server and for an unknown status only:
+  `WithTrustListValidation` (application certificates),
+  `PushManagement.HTTPSTrustListValidation`, `UserTokenTrustListValidation` and
+  `CertificateGroup.TrustListValidation` take
+  SuppressRevocationStatusUnknown, for the certificate, and
+  SuppressIssuerRevocationStatusUnknown, for its issuers (OPC 10000-12
+  §7.8.2.10). A certificate on a revocation list, an outdated one too, is
+  refused in any case. Each suppressed error is logged at Warn and reported as
+  AuditCertificateRevokedEventType with Status true.
+- **What the client is told.** `Bad_SecurityChecksFailed` for a certificate
+  that is not trusted, is revoked, has an unknown revocation status or an
+  incomplete chain ("If this check fails on the Server side, the error
+  Bad_SecurityChecksFailed shall be reported back to the Client", Table 100);
+  validity, usage and URI errors have their own StatusCode. The detail is in
+  the log, in `Rejection.Status` of the `SessionObserver` and in the audit
+  events: an AuditCertificateEventType subtype, named by the message of the
+  service event and the CertificateErrorEventId of
+  AuditOpenSecureChannelEventType.
+- **User certificates** (X.509 user identity tokens) have the trust list and
+  the options of the DefaultUserTokenGroup of push management. The client is
+  told `Bad_IdentityTokenRejected` (§5.7.3.3), the audit events have the
+  detail. Without push management `WithX509UserValidator` decides.
+
+A `WithClientCertificateValidator` decides for itself; the StatusCode it
+returns is mapped as above. `WithPushManagement` validates against its trust
+list.
 
 ### Certificates of Open Connections
 
@@ -1127,8 +1186,7 @@ certificate before it sends the renewal (at three quarters of the token
 lifetime, 45 minutes by default, `opcua.Lifetime`), the server the client
 certificate before it answers it. It is the validation of a new connection,
 with the current trust list, the current time and the options in force, so a
-certificate, an issuer or (client, `TrustList`) a revocation list that has
-expired, and a certificate that was revoked, end the connection at the next
+certificate, an issuer or a revocation list that has expired, and a certificate that was revoked, end the connection at the next
 renewal. There is no option to leave the check out other than those that
 validate less to begin with (`InsecureSkipVerify`, no server validator).
 
@@ -1139,7 +1197,7 @@ A certificate that is no longer accepted closes the channel: applications
 | Event | Client | Server |
 |-------|--------|--------|
 | Renewal of the SecurityToken | Validates the server certificate, with `OnUntrustedCertificate` where set; a refusal closes the connection and no renewal is sent | Validates the client certificate (trust list or `WithClientCertificateValidator`); a refusal sends the Error message, closes the connection and drops the requests that still wait |
-| Trust list replaced | `Client.SetTrustList` validates the current connection and closes it on a refusal | ApplyChanges and ResetToServerDefaults of push management validate every open channel; one that is refused gets the responses to the requests already received (at most 5 s) and is closed. Sessions and subscriptions live on until they time out (OPC 10000-12 §7.10.9: "Servers may close SecureChannels without discarding any Sessions or Subscriptions") |
+| Trust list replaced | `Client.SetTrustList` validates the current connection and closes it on a refusal | ApplyChanges and ResetToServerDefaults of push management, `SetClientTrustList` and `SetGroupTrustList` validate every open channel; one that is refused gets the responses to the requests already received (at most 5 s) and is closed. Sessions and subscriptions live on until they time out (OPC 10000-12 §7.10.9: "Servers may close SecureChannels without discarding any Sessions or Subscriptions"). A session of opc.https or opcua+uajson, which has no channel to close, is closed with its subscriptions; so is one whose X.509 user a changed user trust list refuses ("the Session and associated Subscriptions are closed", §7.10.9), unless the certificate of the user only expired, which ends the identity and not the session (`WithIdentityExpiryDelay`) |
 | Certificate trusted again, or replaced | With AutoReconnect, connects again, see below | Accepts the next OpenSecureChannel; the session can be activated on it |
 
 A validator of the application (`WithClientCertificateValidator`) that changes
@@ -1165,13 +1223,14 @@ lists in the background and does not excuse a missing or expired revocation
 list because the GDS cannot be reached: a connection whose revocation status
 becomes unknown ends at the next renewal
 (`Bad_CertificateRevocationUnknown`, `Bad_CertificateIssuerRevocationUnknown`),
-unless `TrustListValidation` suppresses that bit. The application therefore
+unless `TrustListValidation` or `WithTrustListValidation` suppresses that bit. The application therefore
 
 - reads the trust list from the GDS periodically, well before the first
   nextUpdate of its lists and at least every `UpdateFrequency` the GDS gives
   (`gds.PullClient.ReadTrustList`), and passes the whole list to
-  `Client.SetTrustList`, or to the server through push management;
-- replaces it in one call. `SetTrustList` and ApplyChanges swap the whole list
+  `Client.SetTrustList` and `Server.SetClientTrustList`
+  (`Server.SetGroupTrustList` for another group), or pushes it to the server;
+- replaces it in one call. These calls and ApplyChanges swap the whole list
   at once, so a validation uses either the old or the new one. Pull into a new
   `ua.TrustListDataType` and do not change one that was passed: a failed pull
   leaves the current list in use;
@@ -1193,7 +1252,8 @@ for _, der := range slices.Concat(tl.TrustedCrls, tl.IssuerCrls) {
 
 On opc.https, and on opc.wss with opcua+uajson, TLS protects the connection
 and there is no SecurityToken to renew: the application certificates of a
-session are validated when it is created and activated only.
+session are validated when it is created and activated, and when the trust
+list of the server is replaced.
 
 ### Skipping Validation (Development Only)
 
@@ -1289,7 +1349,7 @@ that address.
 - Configure targets by an address you control. The announcement contains
   nothing secret, but a peer at a wrong address learns that the server exists
   and can try to open a secure channel, where it is subject to the same
-  checks as any client: `WithClientCertificateTrustList`, user
+  checks as any client: the trust list (`WithClientTrustList`), user
   authentication, and the access controller.
 - The number of connections a target can keep in use is limited
   (`ReverseConnectMaxConnections`), and failed attempts back off, so a peer
@@ -1322,7 +1382,7 @@ therefore accepts `RegisterServer` and `RegisterServer2`
   and unregister itself, nobody else.
 
 Which certificates can open a secured channel at all is decided by
-`WithClientCertificateTrustList`. **Without a trust list every certificate is
+`WithClientTrustList`. **Without a trust list every certificate is
 accepted**, so the two rules above only prove that the registrant holds the
 private key of *some* certificate with that URI; configure the trust list on
 a discovery server that is reachable by more than the machines you control.
@@ -1408,7 +1468,19 @@ user (`Bad_IdentityChangeNotSupported` otherwise; Part 4 §5.7.3.1). An
 anonymous session of a channel with mode Sign does not move: ActivateSession
 over a new one fails with `Bad_IdentityTokenRejected` (Part 4 §5.7.3.1). The
 client then creates a new session and takes its subscriptions over with
-TransferSubscriptions, as go-opcua's client does on its own. opc.https
+TransferSubscriptions, as go-opcua's client does on its own. "The same user"
+is the same ClientUserId (Part 5 §6.4.3): the user name, the subject name of the
+user certificate, which may be a renewed one, or the owner of the issued token.
+
+TransferSubscriptions moves a subscription to a session of the same user. An
+anonymous client gets one only when both sessions have the same ApplicationUri
+and mode Sign or SignAndEncrypt (Part 4 §5.14.7.1): without security anybody can
+claim an ApplicationUri and guess a SubscriptionId. Anything else is
+`Bad_UserAccessDenied`, and a subscription the session owns already
+`Bad_NothingToDo`. A client without security that lost its session recreates its
+subscriptions, as go-opcua's client does on its own.
+
+opc.https
 and opcua+uajson have one virtual channel per security policy, so there the
 session is tied to the policy, and TLS protects the AuthenticationToken.
 
@@ -1445,7 +1517,7 @@ Size the limits to the clients you expect: an engineering tool and a few HMIs ne
 
 The values in force are published in ServerCapabilities (`OperationLimits`, `MaxMonitoredItems`, `MaxMonitoredItemsPerSubscription`, `MaxBrowseContinuationPoints`, `MaxQueryContinuationPoints`, `MaxHistoryContinuationPoints`, the last three as UInt16 up to 65535).
 
-- Continuation points (Browse, QueryFirst, HistoryRead) belong to the session that created them: another session gets `Bad_ContinuationPointInvalid`. They stay until the client reads on or releases them or the session ends (Part 4 §7.9); there is no expiry. A session that holds the maximum (10 of Browse, 5 of QueryFirst, 100 of HistoryRead) and needs another loses its oldest of earlier requests. One request gets no more than the maximum: the remaining nodes of a Browse or HistoryRead are `Bad_NoContinuationPoints`, which an operation that is continued (BrowseNext, QueryNext) never is.
+- Continuation points (Browse, QueryFirst, HistoryRead) belong to the session that created them: another session gets `Bad_ContinuationPointInvalid`. The session may have another user, other roles or another channel by then: BrowseNext, QueryNext and HistoryRead check the access rights again, and QueryNext reads the values of its QueryDataSets. They stay until the client reads on or releases them or the session ends (Part 4 §7.9); there is no expiry. A session that holds the maximum (10 of Browse, 5 of QueryFirst, 100 of HistoryRead) and needs another loses its oldest of earlier requests. One request gets no more than the maximum: the remaining nodes of a Browse or HistoryRead are `Bad_NoContinuationPoints`, which an operation that is continued (BrowseNext, QueryNext) never is.
 - The event queue of an event monitored item holds its revised QueueSize (default 1000 for QueueSize 0, at most 10000). On overflow an `EventQueueOverflowEventType` event marks the loss (Part 4 §5.13.1.5): with DiscardOldest the oldest event is dropped and the overflow event heads the queue, otherwise the new event is dropped.
 - A Publish response carries at most MaxNotificationsPerPublish data and event notifications together, with `MoreNotifications` when more remain.
 - Republish and the SubscriptionAcknowledgements of Publish only reach the subscriptions of the calling session (`Bad_SubscriptionIdInvalid` otherwise).
@@ -1468,7 +1540,8 @@ The Query service set is off by default (`Bad_ServiceUnsupported`): a QueryFirst
 - [ ] Set file permissions on private keys (`0600`)
 - [ ] Validate server certificates with `TrustedCertificates()` or use `InsecureSkipVerify()` explicitly
 - [ ] Select endpoints from the `GetEndpoints` answer by pointer, or give the list with `DiscoveredEndpoints`, so that the client compares it with the CreateSession response; keep `InsecureSkipDiscoveredEndpointsCheck()` for servers whose lists are known to differ
-- [ ] On servers, configure `WithClientCertificateTrustList` (or the trust list of `WithPushManagement`, which replaces it) when accepting encrypted client connections
+- [ ] On servers, configure `WithClientTrustList` (or the trust list of `WithPushManagement`, which replaces it) when accepting encrypted client connections, with the revocation list of every CA
+- [ ] Replace the trust lists of clients and servers before the nextUpdate of their revocation lists, and alert when that fails
 - [ ] For `opc.wss` / `opc.https`, give the listeners a TLS certificate the clients trust (`server.TLSConfig`) and require TLS client certificates where the network calls for it
 - [ ] Enable `server.EnableUAJSON` only where TLS alone is acceptable protection: wss-uajson always runs at security policy None
 - [ ] For reverse connect: use a secured endpoint, pin the server certificate, set `ReverseServerURI`, and bind and firewall the client's listener
@@ -1477,7 +1550,7 @@ The Query service set is off by default (`Bad_ServiceUnsupported`): a QueryFirst
 - [ ] Size `WithMaxSessions`, `WithMaxSubscriptions` and `WithMaxSubscriptionsPerSession` to the clients you expect
 - [ ] Keep `WithOperationLimits` and the monitored item limits as small as the clients allow; enable `WithQuery` only where clients need it
 - [ ] With `WithPushManagement`, grant SecurityAdmin to authenticated users only and persist changes with `pushstore.OpenDir` (or another `CertificateStore`) if they must survive a restart; keep its directory on local storage, owned by the server's user
-- [ ] On a Local Discovery Server, keep secured registration (no `LDSAllowInsecureRegistration`) and configure `WithClientCertificateTrustList`
+- [ ] On a Local Discovery Server, keep secured registration (no `LDSAllowInsecureRegistration`) and configure `WithClientTrustList`
 - [ ] Enable `WithMulticastDiscovery` only on interfaces where the server should be discoverable, and never trust a discovered URL without validating the server certificate
 - [ ] Monitor certificate expiration dates
 - [ ] Rotate certificates on a regular schedule

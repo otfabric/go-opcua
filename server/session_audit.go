@@ -35,7 +35,14 @@ import (
 //   - AuditSessionEventType ("Session/TransferSubscriptions") for every
 //     TransferSubscriptions (Part 4 §6.5.10, Part 5 §6.4.7);
 //   - an AuditCertificateEventType subtype for an application or user
-//     certificate a request was refused for.
+//     certificate a request was refused for, and for a validation error
+//     that WithTrustListValidation suppressed ("Suppressed validation errors
+//     are always reported via auditing", Part 4 §6.1.3).
+//
+// They, and a Rejection, have the detailed certificate error, where the
+// client is told Bad_SecurityChecksFailed: "From a security point of view a
+// Client only needs to know that it failed, but from an Auditing point of
+// view the exact details of the failure need to be known" (Part 4 §6.5.5).
 //
 // The user identity token of an AuditActivateSessionEventType carries no
 // password and no issued token data (Part 5 §6.4.10).
@@ -54,7 +61,9 @@ type Rejection struct {
 	// (e.g. an untrusted application certificate), RejectedCreateSession
 	// or RejectedActivateSession (e.g. a wrong password).
 	Service string
-	// Status is the status the request was refused with.
+	// Status is why the request was refused. The client is told the same,
+	// but Bad_SecurityChecksFailed for a certificate that is not trusted, is
+	// revoked or misses a revocation list (Part 4 §6.1.3 Table 100).
 	Status ua.StatusCode
 	// RemoteAddr is the address of the client; nil over opc.https.
 	RemoteAddr net.Addr
@@ -88,8 +97,9 @@ const (
 )
 
 // channelOpened is told about every OpenSecureChannel request of the
-// channel sc with the id id, and the status it was answered with.
-func (s *Server) channelOpened(sc *uasc.SecureChannel, chID uint32, req *ua.OpenSecureChannelRequest, st ua.StatusCode) {
+// channel sc with the id id, its result and that of the validation of the
+// client certificate.
+func (s *Server) channelOpened(sc *uasc.SecureChannel, chID uint32, req *ua.OpenSecureChannelRequest, st ua.StatusCode, check certCheck) {
 	bad := isBad(st)
 	if bad {
 		s.observeRejected(Rejection{
@@ -101,19 +111,16 @@ func (s *Server) channelOpened(sc *uasc.SecureChannel, chID uint32, req *ua.Open
 			ClientCertificate: sc.RemoteCertificate(),
 		})
 	}
+	cert := sc.RemoteCertificate()
+	certEvent := s.auditCheck(cert, check)
 	// A renewal is audited only when it fails (Part 4 §6.5.5).
 	if !s.auditing.Load() || (!bad && req.RequestType == ua.SecurityTokenRequestTypeRenew) {
 		return
 	}
-	cert := sc.RemoteCertificate()
-	var certEvent []byte
-	if bad {
-		certEvent = s.auditCertificate(cert, st, "")
+	if bad && check.err == nil {
+		certEvent = s.auditCertificate(cert, st, st, "")
 	}
-	msg := "OpenSecureChannel"
-	if bad {
-		msg += ": " + st.Error()
-	}
+	msg := "OpenSecureChannel" + failureDetail(st, check.err, certEvent)
 	ev := s.securityAuditEvent(id.AuditOpenSecureChannelEventType, auditSourceOpenChannel, msg, st,
 		"System/OpenSecureChannel", auditEntryOf(req.RequestHeader))
 	f := ev.Fields
@@ -146,13 +153,16 @@ func (s *Server) channelClosed(chID uint32) {
 // It runs on the dispatcher after the handler. sess is the activated session
 // of the request, nil for the services that need none and for a request
 // that was refused for want of one.
-func (s *Server) sessionServiceDone(sc *uasc.SecureChannel, sess *session, req ua.Request, resp ua.Response, err error) {
+//
+// certs is what the handlers of CreateSession and ActivateSession recorded
+// about the certificates they validated.
+func (s *Server) sessionServiceDone(sc *uasc.SecureChannel, sess *session, req ua.Request, resp ua.Response, err error, certs *certReport) {
 	st := statusOfResult(resp, err)
 	switch r := req.(type) {
 	case *ua.CreateSessionRequest:
-		s.createSessionDone(sc, r, resp, st)
+		s.createSessionDone(sc, r, resp, st, certs.check)
 	case *ua.ActivateSessionRequest:
-		s.activateSessionDone(sc, r, st)
+		s.activateSessionDone(sc, r, st, certs)
 	case *ua.CloseSessionRequest:
 		// A session that ends is audited when the broker forgets it
 		// (sessionRemoved); here only a CloseSession that failed.
@@ -223,7 +233,10 @@ func (s *Server) transferAuditEvent(sess *session, req *ua.TransferSubscriptions
 	return ev
 }
 
-func (s *Server) createSessionDone(sc *uasc.SecureChannel, req *ua.CreateSessionRequest, resp ua.Response, st ua.StatusCode) {
+func (s *Server) createSessionDone(sc *uasc.SecureChannel, req *ua.CreateSessionRequest, resp ua.Response, st ua.StatusCode, check certCheck) {
+	if check.err != nil {
+		st = check.status() // the client is told less
+	}
 	bad := isBad(st)
 	cr, _ := resp.(*ua.CreateSessionResponse)
 	if bad {
@@ -247,13 +260,11 @@ func (s *Server) createSessionDone(sc *uasc.SecureChannel, req *ua.CreateSession
 	if !s.auditing.Load() {
 		return
 	}
-	if bad {
-		s.auditCertificate(req.ClientCertificate, st, clientApplicationURI(req))
+	certEvent := s.auditCheck(req.ClientCertificate, check)
+	if bad && check.err == nil {
+		certEvent = s.auditCertificate(req.ClientCertificate, st, st, clientApplicationURI(req))
 	}
-	msg := "CreateSession " + req.SessionName
-	if bad {
-		msg += ": " + st.Error()
-	}
+	msg := "CreateSession " + req.SessionName + failureDetail(st, check.err, certEvent)
 	ev := s.securityAuditEvent(id.AuditCreateSessionEventType, auditSourceCreateSession, msg, st,
 		"System/CreateSession", auditEntryOf(req.RequestHeader))
 	f := ev.Fields
@@ -270,9 +281,13 @@ func (s *Server) createSessionDone(sc *uasc.SecureChannel, req *ua.CreateSession
 	s.emitAudit(ev)
 }
 
-func (s *Server) activateSessionDone(sc *uasc.SecureChannel, req *ua.ActivateSessionRequest, st ua.StatusCode) {
+func (s *Server) activateSessionDone(sc *uasc.SecureChannel, req *ua.ActivateSessionRequest, st ua.StatusCode, report *certReport) {
 	bad := isBad(st)
 	tok := requestedIdentity(req)
+	if !bad && tokenTypeOf(tok) == ua.UserTokenTypeCertificate && s.push.userChanges() != report.users {
+		// The trust list changed after the certificate was validated.
+		s.cb.spawn(func() { s.recheckSessions(false, true) })
+	}
 	var sess *session
 	if hdr := req.RequestHeader; hdr != nil && hdr.AuthenticationToken != nil {
 		sess = s.sb.peek(hdr.AuthenticationToken)
@@ -299,17 +314,24 @@ func (s *Server) activateSessionDone(sc *uasc.SecureChannel, req *ua.ActivateSes
 	if !s.auditing.Load() {
 		return
 	}
+	// The error of a user certificate is Bad_IdentityTokenRejected for the
+	// client (Part 4 §5.7.3.3); the audit event has the one of the
+	// certificate, if its validator gives one.
+	var certEvent []byte
+	var certErr error
 	if x, ok := tok.(*ua.X509IdentityToken); ok && bad {
-		s.auditCertificate(x.CertificateData, st, "")
+		certErr = report.check.err
+		if err := certErr; err != nil {
+			certEvent = s.auditCertificate(x.CertificateData, err, statusCodeOf(err), "")
+		} else {
+			certEvent = s.auditCertificate(x.CertificateData, st, st, "")
+		}
 	}
 	var sessionID *ua.NodeID
 	if sess != nil {
 		sessionID = sess.ID
 	}
-	msg := "ActivateSession"
-	if bad {
-		msg += ": " + st.Error()
-	}
+	msg := "ActivateSession" + failureDetail(st, certErr, certEvent)
 	user := auditUserID(tok)
 	if !bad && sess != nil {
 		user = sess.clientUserID()
@@ -351,42 +373,90 @@ func (s *Server) auditSessionEnd(sess *session, reason SessionCloseReason) {
 	s.emitAudit(ev)
 }
 
+// failureDetail describes why a service failed, for the message of its audit
+// event: "The Service audit event in its message text shall include the audit
+// EventId of the AuditCertificateEventType" (Part 4 §6.1.3).
+func failureDetail(st ua.StatusCode, err error, certEvent []byte) string {
+	if !isBad(st) {
+		return ""
+	}
+	msg := ": " + st.Error()
+	if err != nil && err.Error() != st.Error() {
+		msg += ": " + err.Error()
+	}
+	if certEvent != nil {
+		msg += " (certificate event " + hex.EncodeToString(certEvent) + ")"
+	}
+	return msg
+}
+
+// auditCheck reports the AuditCertificateEventType subtypes of the result of
+// the validation of a certificate: of the error it is refused for, or of those
+// that were suppressed. It returns the EventId of the last, nil without one.
+func (s *Server) auditCheck(cert []byte, check certCheck) (eventID []byte) {
+	for _, err := range check.suppressed {
+		s.cfg.logger.Warn("suppressed an error of a peer certificate, see WithTrustListValidation", "error", err)
+		if ev := s.certificateEvent(cert, "certificate accepted, the error is suppressed: "+err.Error(), statusCodeOf(err), ""); ev != nil {
+			// The certificate is accepted: the action "could be performed"
+			// (Part 5 §6.4.3).
+			ev.Fields["Status"] = ua.MustVariant(true)
+			s.emitAudit(ev)
+			eventID = ev.EventID
+		}
+	}
+	if check.err != nil {
+		eventID = s.auditCertificate(cert, check.err, check.status(), "")
+	}
+	return eventID
+}
+
 // auditCertificate reports the AuditCertificateEventType subtype of a
 // certificate a request was refused for with st (Part 5 §6.4.12 to
-// §6.4.18) and returns its EventId; nil if st is no certificate error or
-// there is no certificate.
-func (s *Server) auditCertificate(cert []byte, st ua.StatusCode, invalidURI string) []byte {
-	typ, ok := certificateAuditType(st)
-	if !ok || len(cert) == 0 {
+// §6.4.18), described by err, and returns its EventId; nil if st is no
+// certificate error or there is no certificate.
+func (s *Server) auditCertificate(cert []byte, err error, st ua.StatusCode, invalidURI string) []byte {
+	ev := s.certificateEvent(cert, "certificate rejected: "+err.Error(), st, invalidURI)
+	if ev == nil {
 		return nil
-	}
-	ev := s.securityAuditEvent(typ, auditSourceCertificate, "certificate rejected: "+st.Error(), st, "", "")
-	ev.Fields["Certificate"] = ua.MustVariant(cert)
-	if typ == id.AuditCertificateDataMismatchEventType {
-		ev.Fields["InvalidUri"] = ua.MustVariant(invalidURI)
-		ev.Fields["InvalidHostname"] = ua.MustVariant("")
 	}
 	s.emitAudit(ev)
 	return ev.EventID
 }
 
+// certificateEvent builds the AuditCertificateEventType subtype of a
+// certificate error, nil if auditing is off, st is no certificate error or
+// there is no certificate.
+func (s *Server) certificateEvent(cert []byte, msg string, st ua.StatusCode, invalidURI string) *BaseEvent {
+	typ, ok := certificateAuditType(st)
+	if !ok || len(cert) == 0 || !s.auditing.Load() {
+		return nil
+	}
+	ev := s.securityAuditEvent(typ, auditSourceCertificate, msg, st, "", "")
+	ev.Fields["Certificate"] = ua.MustVariant(cert)
+	if typ == id.AuditCertificateDataMismatchEventType {
+		ev.Fields["InvalidUri"] = ua.MustVariant(invalidURI)
+		ev.Fields["InvalidHostname"] = ua.MustVariant("")
+	}
+	return ev
+}
+
 // certificateAuditType returns the AuditCertificateEventType subtype of a
-// certificate status.
+// certificate status, that of its step in Part 4 §6.1.3 Table 100.
 func certificateAuditType(st ua.StatusCode) (uint32, bool) {
 	switch st {
 	case ua.StatusBadCertificateTimeInvalid, ua.StatusBadCertificateIssuerTimeInvalid:
 		return id.AuditCertificateExpiredEventType, true
-	case ua.StatusBadCertificateUntrusted, ua.StatusBadCertificateChainIncomplete:
+	case ua.StatusBadCertificateUntrusted:
 		return id.AuditCertificateUntrustedEventType, true
 	case ua.StatusBadCertificateRevoked, ua.StatusBadCertificateIssuerRevoked,
 		ua.StatusBadCertificateRevocationUnknown, ua.StatusBadCertificateIssuerRevocationUnknown:
 		return id.AuditCertificateRevokedEventType, true
-	case ua.StatusBadCertificateUseNotAllowed, ua.StatusBadCertificateIssuerUseNotAllowed,
-		ua.StatusBadCertificatePolicyCheckFailed:
+	case ua.StatusBadCertificateUseNotAllowed, ua.StatusBadCertificateIssuerUseNotAllowed:
 		return id.AuditCertificateMismatchEventType, true
 	case ua.StatusBadCertificateURIInvalid, ua.StatusBadCertificateHostNameInvalid:
 		return id.AuditCertificateDataMismatchEventType, true
-	case ua.StatusBadCertificateInvalid:
+	case ua.StatusBadCertificateInvalid, ua.StatusBadCertificateChainIncomplete,
+		ua.StatusBadCertificatePolicyCheckFailed:
 		return id.AuditCertificateInvalidEventType, true
 	default:
 		return 0, false

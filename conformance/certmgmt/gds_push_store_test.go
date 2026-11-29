@@ -81,14 +81,16 @@ func TestGDSPush_FileStoreRestart(t *testing.T) {
 	require.NoError(t, err)
 	cert, err := testpki.IssueFromCSR(csr, ca, src.CAKey)
 	require.NoError(t, err)
+	require.NoError(t, g.AddCertificate(ctx, src.CACert, true))
 	_, err = g.UpdateCertificate(ctx, &gds.CertificateUpdate{
 		CertificateType: gds.RsaSha256ApplicationCertificateType, Certificate: cert, IssuerCertificates: [][]byte{src.CACert},
 	})
 	require.NoError(t, err)
 	require.NoError(t, g.ApplyChanges(ctx))
 	// CreateSelfSignedCertificate for the DefaultHttpsGroup.
+	require.NoError(t, g.DeleteCertificate(ctx, gds.DefaultHTTPSGroup, gds.HTTPSCertificateType))
 	tlsCert, err := g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{
-		CertificateGroup: gds.DefaultHTTPSGroup, SubjectName: "CN=tls", DNSNames: []string{"localhost"}, LifetimeInDays: 1,
+		CertificateGroup: gds.DefaultHTTPSGroup, SubjectName: "CN=localhost", DNSNames: []string{"localhost"}, LifetimeInDays: 2,
 	})
 	require.NoError(t, err)
 	require.NoError(t, g.ApplyChanges(ctx))
@@ -122,7 +124,7 @@ func TestGDSPush_FileStoreRestart(t *testing.T) {
 	srv3, url3 := pushServerWith(t, server.PushManagement{Store: st3})
 	require.Equal(t, [][]byte{p.clientCert}, srv3.TrustList().TrustedCertificates)
 	_, err = pushDial(t, url3, ua.MessageSecurityModeSignAndEncrypt, p.issuedCert, p.issuedKey, false)
-	require.ErrorIs(t, err, ua.StatusBadCertificateUntrusted)
+	require.ErrorIs(t, err, ua.StatusBadSecurityChecksFailed)
 	ep = endpointFor(t, url3, ua.SecurityPolicyURIBasic256Sha256, ua.MessageSecurityModeSignAndEncrypt)
 	require.Equal(t, p.serverCert, ep.ServerCertificate)
 	got, err := st3.LoadCertificates(ctx)
@@ -154,7 +156,7 @@ func TestGDSPush_FileStoreFailedCommit(t *testing.T) {
 		require.ErrorIs(t, g.ApplyChanges(ctx), ua.StatusBadInternalError, "fault %d", fault)
 		require.Equal(t, [][]byte{p.clientCert}, srv.TrustList().TrustedCertificates)
 		_, err = pushDial(t, url, ua.MessageSecurityModeSignAndEncrypt, p.issuedCert, p.issuedKey, false)
-		require.ErrorIs(t, err, ua.StatusBadCertificateUntrusted)
+		require.ErrorIs(t, err, ua.StatusBadSecurityChecksFailed)
 		d, err := g.TransactionDiagnostics(ctx)
 		require.NoError(t, err)
 		require.Equal(t, ua.StatusBadInternalError, d.Result)

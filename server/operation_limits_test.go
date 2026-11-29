@@ -123,3 +123,54 @@ func TestWithOperationLimitsConfigurableAndAdvertised(t *testing.T) {
 	require.Equal(t, uint32(100), adv[id.ServerServerCapabilitiesOperationLimitsMaxNodesPerRead])
 	require.Equal(t, uint32(0), adv[id.ServerServerCapabilitiesOperationLimitsMaxNodesPerWrite])
 }
+
+// TestNothingToDo: a request without operations is answered with
+// Bad_NothingToDo by every service whose service result codes have it (Part 4
+// §5.8 to §5.14).
+func TestNothingToDo(t *testing.T) {
+	srv := newTestServer()
+	srv.cfg.nodeManagement = true
+	srv.initHandlers()
+	sess, hdr := activatedSession(t, srv)
+	sub := NewSubscription()
+	sub.ID, sub.srv, sub.Session = 7, srv.SubscriptionService, sess
+	srv.SubscriptionService.Subs[7] = sub
+	cp := []byte("cp")
+	for _, tc := range []struct {
+		empty, one ua.Request
+	}{
+		{&ua.AddNodesRequest{}, &ua.AddNodesRequest{NodesToAdd: []*ua.AddNodesItem{{}}}},
+		{&ua.AddReferencesRequest{}, &ua.AddReferencesRequest{ReferencesToAdd: []*ua.AddReferencesItem{{}}}},
+		{&ua.DeleteNodesRequest{}, &ua.DeleteNodesRequest{NodesToDelete: []*ua.DeleteNodesItem{{}}}},
+		{&ua.DeleteReferencesRequest{}, &ua.DeleteReferencesRequest{ReferencesToDelete: []*ua.DeleteReferencesItem{{}}}},
+		{&ua.BrowseRequest{}, &ua.BrowseRequest{NodesToBrowse: []*ua.BrowseDescription{{}}}},
+		{&ua.BrowseNextRequest{}, &ua.BrowseNextRequest{ContinuationPoints: [][]byte{cp}}},
+		{&ua.TranslateBrowsePathsToNodeIDsRequest{}, &ua.TranslateBrowsePathsToNodeIDsRequest{BrowsePaths: []*ua.BrowsePath{{}}}},
+		{&ua.RegisterNodesRequest{}, &ua.RegisterNodesRequest{NodesToRegister: []*ua.NodeID{ua.NewTwoByteNodeID(85)}}},
+		{&ua.UnregisterNodesRequest{}, &ua.UnregisterNodesRequest{NodesToUnregister: []*ua.NodeID{ua.NewTwoByteNodeID(85)}}},
+		{&ua.ReadRequest{}, &ua.ReadRequest{NodesToRead: readIDs(1)}},
+		{&ua.HistoryReadRequest{HistoryReadDetails: ua.NewExtensionObject(&ua.ReadRawModifiedDetails{})},
+			&ua.HistoryReadRequest{HistoryReadDetails: ua.NewExtensionObject(&ua.ReadRawModifiedDetails{}), NodesToRead: []*ua.HistoryReadValueID{{}}}},
+		{&ua.WriteRequest{}, &ua.WriteRequest{NodesToWrite: []*ua.WriteValue{{NodeID: ua.NewTwoByteNodeID(85), Value: &ua.DataValue{}}}}},
+		{&ua.HistoryUpdateRequest{}, &ua.HistoryUpdateRequest{HistoryUpdateDetails: []*ua.ExtensionObject{ua.NewExtensionObject(&ua.UpdateDataDetails{NodeID: ua.NewTwoByteNodeID(85)})}}},
+		{&ua.CallRequest{}, &ua.CallRequest{MethodsToCall: []*ua.CallMethodRequest{{ObjectID: ua.NewTwoByteNodeID(85), MethodID: ua.NewTwoByteNodeID(85)}}}},
+		{&ua.CreateMonitoredItemsRequest{SubscriptionID: 7}, &ua.CreateMonitoredItemsRequest{SubscriptionID: 7, ItemsToCreate: []*ua.MonitoredItemCreateRequest{{ItemToMonitor: &ua.ReadValueID{NodeID: ua.NewTwoByteNodeID(85)}, RequestedParameters: &ua.MonitoringParameters{}}}}},
+		{&ua.ModifyMonitoredItemsRequest{SubscriptionID: 7}, &ua.ModifyMonitoredItemsRequest{SubscriptionID: 7, ItemsToModify: []*ua.MonitoredItemModifyRequest{{RequestedParameters: &ua.MonitoringParameters{}}}}},
+		{&ua.SetMonitoringModeRequest{SubscriptionID: 7}, &ua.SetMonitoringModeRequest{SubscriptionID: 7, MonitoredItemIDs: []uint32{1}}},
+		{&ua.DeleteMonitoredItemsRequest{SubscriptionID: 7}, &ua.DeleteMonitoredItemsRequest{SubscriptionID: 7, MonitoredItemIDs: []uint32{1}}},
+		{&ua.SetPublishingModeRequest{}, &ua.SetPublishingModeRequest{SubscriptionIDs: []uint32{1}}},
+		{&ua.TransferSubscriptionsRequest{}, &ua.TransferSubscriptionsRequest{SubscriptionIDs: []uint32{1}}},
+		{&ua.DeleteSubscriptionsRequest{}, &ua.DeleteSubscriptionsRequest{SubscriptionIDs: []uint32{1}}},
+	} {
+		t.Run(serviceName(tc.empty), func(t *testing.T) {
+			serve := func(req ua.Request) ua.StatusCode {
+				req.SetHeader(hdr)
+				return srv.serve(context.Background(), scNone(), 1, req).Header().ServiceResult
+			}
+			require.Equal(t, ua.StatusBadNothingToDo, serve(tc.empty))
+			require.NotEqual(t, ua.StatusBadNothingToDo, serve(tc.one))
+		})
+	}
+	// Other requests have no list, or one that may be empty.
+	require.False(t, hasNothingToDo(&ua.PublishRequest{}))
+}

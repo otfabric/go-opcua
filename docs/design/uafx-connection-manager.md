@@ -242,7 +242,7 @@ what part is planned.
 | EC-9, EC-16 | §6.7.3, §13.4, E.5 | partial | C2.2: a set whose flows need no security, or whose SKS keys are already in place (SecurityMode None, or keys provisioned outside the CM). Configuring an SKS (AddSecurityGroup, AddPushTarget, ConnectSecurityGroups, removal) is later, D3. A set that needs SKS configuration the CM cannot do is `ConnectionConfigurationSetInvalid`, not silently established |
 | EC-10, EC-15 | §6.7.3 | C2.2 | See §5 |
 | EC-11 | §6.7.3.2 | C2.2 | As CS-10 |
-| EC-12 | §6.7.3.2 | C2.2 (AuditEntryId, `opcua.WithAuditEntryID`), C2.3 (client audit event on the CM's server) | |
+| EC-12 | §6.7.3.2 | C2.2 (AuditEntryId, `opcua.WithAuditEntryID`), v1.43.0 (client audit event on the CM's server) | An AuditEntryId and an AuditClientUpdateMethodResultEventType event per call |
 | EC-13 | §6.7.3.2 | v1.43.0 | A record per Connection of each call (`Event.Connections`), as CM-8 |
 | EC-14 | §6.7.3.2 | C2.2 | The Dialer's identity is the application's; the docs say to grant ConnectionAdmin |
 | EC-17, EC-18, EC-19 | Annex E, F.1.5 | C2.2 | E.2.2 is informative: the order is a library choice within EC-2 |

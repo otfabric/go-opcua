@@ -17,6 +17,9 @@ import (
 // report it on (Part 81 §8.10: SourceName "ConnectionManager").
 type RunFailure struct {
 	Endpoint EndpointRef
+	// Node is the ConnectionEndpoint on its server, of a failure of an
+	// EventCall of CloseConnections.
+	Node *ua.NodeID
 	Failure
 }
 

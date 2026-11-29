@@ -603,10 +603,15 @@ type BaseEvent struct {
 	// audit marks an audit event: only the sessions an
 	// EventAccessController allows receive it.
 
+	// receiveTime is the ReceiveTime of an event whose Fields have none;
+	// completeEvent sets it.
+
 }
 ```
 
 BaseEvent contains fields for a BaseEventType event. Set Fields to include user-defined properties that clients can select via custom BrowsePath names in their EventFilter SelectClauses.
+
+The server provides what an event always has (Part 5 §6.4.2) and the application leaves unset, without changing the BaseEvent: the EventId, the EventType (BaseEventType), the Time and the ReceiveTime (the time of the report), and the Message (the BrowseName of the SourceNode, or of the node the event is reported on). An application that receives an event from another server sets its EventID and Time, and ReceiveTime, when it is not the time of the report, in Fields.
 
 ### type BaseSessionObserver
 
@@ -735,6 +740,10 @@ type CertificateGroup struct {
 	// one). SpecifiedLists is ignored: all four lists are taken.
 	TrustList *ua.TrustListDataType
 
+	// TrustListValidation suppresses errors of the validation against the
+	// trust list, see PushManagement.UserTokenTrustListValidation.
+	TrustListValidation ua.TrustListValidationOptions
+
 	// Certificates are the certificates the group starts with, at most one
 	// per type.
 	Certificates []GroupCertificate
@@ -781,7 +790,9 @@ type CertificateGroupStore interface {
 	// StoreGroupTrustList persists the trust list of a certificate group.
 	StoreGroupTrustList(ctx context.Context, certificateGroup *ua.NodeID, tl *ua.TrustListDataType) error
 	// StoreGroupCertificate persists a certificate of a certificate group
-	// (for the DefaultHttpsGroup: HttpsCertificateType).
+	// (for the DefaultHttpsGroup: HttpsCertificateType). issuers are those
+	// UpdateCertificate got for a certificate that is no application
+	// instance certificate.
 	StoreGroupCertificate(ctx context.Context, certificateGroup, certificateType *ua.NodeID, cert []byte, issuers [][]byte, key crypto.Signer) error
 }
 ```
@@ -827,7 +838,8 @@ type CertificateStore interface {
 	StoreTrustList(ctx context.Context, tl *ua.TrustListDataType) error
 	// StoreCertificate persists a new application instance certificate of
 	// the certificate type (for example
-	// RsaSha256ApplicationCertificateType), its issuer chain and its key.
+	// RsaSha256ApplicationCertificateType) and its key. Its issuers are in
+	// the trust list (Part 12 §7.10.5): issuers is empty.
 	StoreCertificate(ctx context.Context, certificateType *ua.NodeID, cert []byte, issuers [][]byte, key crypto.Signer) error
 }
 ```
@@ -846,7 +858,7 @@ ClientCertificateValidator validates the application certificate presented by a 
 
 It is called for the renewals of the SecurityToken as well ("ApplicationInstanceCertificates verification shall be executed every time the SecurityToken is renewed for a SecureChannel", OPC 10000-4 §6.1.7): a certificate it accepted before but no longer accepts ends the connection. It may be called concurrently for different channels.
 
-Return nil to accept the client, or a ua.StatusCode error to reject it. ua.StatusBadCertificateUntrusted is the appropriate code when the certificate is not in the server's configured trust store.
+Return nil to accept the client, or a ua.StatusCode error to reject it. ua.StatusBadCertificateUntrusted is the appropriate code when the certificate is not in the server's configured trust store. The audit events, the [SessionObserver](#type-sessionobserver) and the log have the code; the client is told Bad\_SecurityChecksFailed instead of those for which OPC 10000-4 §6.1.3 Table 100 demands it, Bad\_CertificateUntrusted among them.
 
 When no validator is registered, the server accepts any application certificate (the secure channel still enforces message security; this validator controls trust-store based application-level access control).
 
@@ -2235,6 +2247,14 @@ type HistoryProvider interface {
 ```
 
 HistoryProvider is the baseline server-facing HistoryRead surface (raw). Optional capabilities are discovered via type assertion on the same value.
+
+### type IssuedTokenExpiry
+
+```go
+type IssuedTokenExpiry func(tok *ua.IssuedIdentityToken) time.Time
+```
+
+IssuedTokenExpiry returns when an issued token that the [IssuedTokenValidator](#type-issuedtokenvalidator) accepted expires; the zero time for one that does not.
 
 ### type IssuedTokenOwner
 
@@ -3882,9 +3902,11 @@ WithChangeAuditing sets whether a server with auditing on ([WithAuditing](#func-
 func WithClientCertificateTrustList(caCertDER ...[]byte) Option
 ```
 
-WithClientCertificateTrustList configures the server to verify connecting clients' application certificates against the provided CA certificate pool. Clients that present a certificate not signed by one of the provided CA certificates are rejected with BadCertificateUntrusted at OpenSecureChannel (CreateSession retains the same check as defense-in-depth), also when the SecurityToken is renewed and the certificate, or a CA, has expired since.
+WithClientCertificateTrustList is [WithClientTrustList](#func-withclienttrustlist) with trusted certificates only: a client whose application certificate is neither one of them nor issued by one is rejected at OpenSecureChannel, also when the SecurityToken is renewed and the certificate, a CA or a revocation list has expired since (CreateSession retains the same check as defense-in-depth).
 
-Each caCertDER is a DER-encoded X.509 CA certificate (or a trusted self-signed application instance certificate). Brainpool and Ed448 keys are supported; see uapolicy.VerifyCertificate. Passing an empty list configures a server that rejects all client certificates.
+Each caCertDER is a DER-encoded X.509 CA certificate or a trusted application instance certificate. A self-signed one needs nothing else. The clients of a CA, and a CA-issued certificate that is listed itself, need the current revocation list of the CA, which this option has no place for (OPC 10000-4 §6.1.3 Table 100, Find Revocation List): use [WithClientTrustList](#func-withclienttrustlist), give the server the lists with [Server.SetClientTrustList](#func-server-setclienttrustlist) before it starts, or accept their absence with [WithTrustListValidation](#func-withtrustlistvalidation).
+
+Brainpool and Ed448 keys are supported; see uapolicy.VerifyCertificate. Passing an empty list configures a server that rejects all client certificates.
 
 #### func WithClientCertificateValidator
 
@@ -3894,7 +3916,23 @@ func WithClientCertificateValidator(v ClientCertificateValidator) Option
 
 WithClientCertificateValidator sets the validator of the application certificates of connecting clients (see [ClientCertificateValidator](#type-clientcertificatevalidator)): the application decides which clients it trusts, e.g. from a trust list it keeps and changes while the server runs, and records the certificates it refuses for an administrator to review (Part 12 §7.8.2.2 calls them the rejected list). A trust list that changes applies to open channels when their SecurityToken is renewed. The certificate the validator gets is the one the client sent, which may be followed by its issuers (Part 6 §6.7.2).
 
-It replaces the validator of [WithClientCertificateTrustList](#func-withclientcertificatetrustlist) (the option given last applies) and cannot be combined with [WithPushManagement](#func-withpushmanagement), which validates against its own trust list.
+It replaces the trust list of [WithClientTrustList](#func-withclienttrustlist) and [WithClientCertificateTrustList](#func-withclientcertificatetrustlist) (the option given last applies) and cannot be combined with [WithPushManagement](#func-withpushmanagement), which validates against its own trust list.
+
+#### func WithClientTrustList
+
+```go
+func WithClientTrustList(tl *ua.TrustListDataType) Option
+```
+
+WithClientTrustList makes the server validate the application certificates of connecting clients against tl (OPC 10000-12 §7.8.2.8): the trusted certificates, the issuer certificates that complete chains, and the revocation lists of both. All four lists apply, whatever tl.SpecifiedLists says. It is the server's equivalent of opcua.TrustList, with the same validation (OPC 10000-4 §6.1.3 Table 100):
+
+  - The chain of a certificate ends at a self-signed certificate, which the client presents or a list holds; one certificate of the chain is trusted.
+  - Neither the certificate nor an issuer is revoked.
+  - Each CA of the chain has a current revocation list, unless [WithTrustListValidation](#func-withtrustlistvalidation) excuses it. A list whose nextUpdate has passed, whose thisUpdate is to come, or with a critical extension, is not current; the certificates on it stay revoked.
+
+A trusted self-signed certificate needs no revocation list. The client is told Bad\_SecurityChecksFailed for most errors, as the table demands; the audit events ([WithAuditing](#func-withauditing)), the [SessionObserver](#type-sessionobserver) and the log have the detail. Nothing is looked up online (OCSP).
+
+[Server.SetClientTrustList](#func-server-setclienttrustlist) replaces the list while the server runs: one whose revocation lists expire refuses the clients of their CAs, so the server has to be given new ones before. The option replaces [WithClientCertificateTrustList](#func-withclientcertificatetrustlist) and [WithClientCertificateValidator](#func-withclientcertificatevalidator) (the one given last applies) and cannot be combined with [WithPushManagement](#func-withpushmanagement), which has its own trust list.
 
 #### func WithConformanceUnits
 
@@ -3939,6 +3977,24 @@ func WithDurableSubscriptions(d DurableSubscriptions) Option
 ```
 
 WithDurableSubscriptions sets the limits of durable subscriptions, or with Disabled turns SetSubscriptionDurable off. Without it, the server has durable subscriptions with the default limits.
+
+#### func WithIdentityExpiryDelay
+
+```go
+func WithIdentityExpiryDelay(d time.Duration) Option
+```
+
+WithIdentityExpiryDelay sets how long after the expiration of its user identity token, an issued token or an X.509 certificate, a session keeps the identity: the "configurable time" of Part 4 §7.40.5 and §7.40.6. The default is 0: the server takes the identity within a second.
+
+#### func WithIssuedTokenExpiry
+
+```go
+func WithIssuedTokenExpiry(f IssuedTokenExpiry) Option
+```
+
+WithIssuedTokenExpiry sets how the server learns when an issued token expires. It is not needed for JWTs announced as such (WithIssuedTokenPolicy(IssuedTokenTypeJWT, ...)), which have an exp claim. Without it any other issued token does not expire.
+
+The server refuses a token that has expired, and takes the identity from a session whose token expires (Part 4 §7.40.6): the session goes on as an anonymous one, or is closed if its endpoint does not offer the Anonymous user token.
 
 #### func WithIssuedTokenOwner
 
@@ -4301,6 +4357,16 @@ func WithSlogLogger(l *slog.Logger) Option
 
 WithSlogLogger sets the logger from an slog.Logger. Pass nil to restore the silent default.
 
+#### func WithTrustListValidation
+
+```go
+func WithTrustListValidation(o ua.TrustListValidationOptions) Option
+```
+
+WithTrustListValidation suppresses errors of the validation of the application certificates of clients against the trust list of the server: that of [WithClientTrustList](#func-withclienttrustlist), of [WithClientCertificateTrustList](#func-withclientcertificatetrustlist), or of the DefaultApplicationGroup of [WithPushManagement](#func-withpushmanagement) (OPC 10000-12 §7.8.2.10). SuppressRevocationStatusUnknown accepts a certificate, and SuppressIssuerRevocationStatusUnknown an issuer certificate, without a current revocation list of its issuer. A revoked certificate is refused in any case: "If a revocation list is found, this error may not be suppressed" (OPC 10000-4 §6.1.3). Each error that is suppressed is reported as an AuditCertificateRevokedEventType ([WithAuditing](#func-withauditing)) and logged at Warn.
+
+CheckRevocationStatusOffline, the default of the DataType, is always on. The other bits are not supported and refused. Without this option nothing is suppressed.
+
 #### func WithUsernameValidator
 
 ```go
@@ -4571,6 +4637,15 @@ type PushManagement struct {
 	HTTPSTrustList     *ua.TrustListDataType
 	UserTokenTrustList *ua.TrustListDataType
 
+	// HTTPSTrustListValidation and UserTokenTrustListValidation suppress
+	// errors of the validation against the trust lists of the
+	// DefaultHttpsGroup and the DefaultUserTokenGroup, as
+	// WithTrustListValidation does for the DefaultApplicationGroup (Part 12
+	// §7.8.2.10). Zero suppresses nothing: a certificate needs the current
+	// revocation list of each CA of its chain.
+	HTTPSTrustListValidation     ua.TrustListValidationOptions
+	UserTokenTrustListValidation ua.TrustListValidationOptions
+
 	// HTTPSClientCertificates selects what the opc.https and opc.wss
 	// endpoints do with TLS client certificates. The default leaves the
 	// TLS configuration alone.
@@ -4647,12 +4722,14 @@ The server has the three certificate groups of Part 12 §7.8.3:
   - DefaultHttpsGroup: the TLS certificate of the opc.https and opc.wss endpoints and the trust list for the TLS client certificates of HTTPSClientCertificates.
   - DefaultUserTokenGroup: the trust list X.509 user identity tokens are validated against, before a WithX509UserValidator is asked.
 
+The validation is that of [WithClientTrustList](#func-withclienttrustlist) for all of them: a certificate issued by a CA needs the current revocation list of each CA of its chain. A trust list that is pushed without one is accepted ("All suppressible errors shall be ignored", Part 12 §7.8.2.5) and takes effect with ApplyChanges, whoever it locks out: it has to come with the revocation lists, and to be pushed again before they expire.
+
 ### type QueryService
 
 ```go
 type QueryService struct {
 
-	// cps holds the QueryDataSets that did not fit within a client's
+	// cps holds the queries whose QueryDataSets did not fit within a client's
 	// MaxDataSetsToReturn limit, to be retrieved via QueryNext.
 
 }
@@ -4924,7 +5001,9 @@ type Rejection struct {
 	// (e.g. an untrusted application certificate), RejectedCreateSession
 	// or RejectedActivateSession (e.g. a wrong password).
 	Service string
-	// Status is the status the request was refused with.
+	// Status is why the request was refused. The client is told the same,
+	// but Bad_SecurityChecksFailed for a certificate that is not trusted, is
+	// revoked or misses a revocation list (Part 4 §6.1.3 Table 100).
 	Status ua.StatusCode
 	// RemoteAddr is the address of the client; nil over opc.https.
 	RemoteAddr net.Addr
@@ -5649,6 +5728,8 @@ func (s *Server) EmitBaseEvent(nodeID *ua.NodeID, event *BaseEvent) error
 
 EmitBaseEvent emits a BaseEventType event to all event-monitored items watching nodeID. It applies each item's OfType check and full WhereClause before selecting fields.
 
+The event gets the fields of [BaseEvent](#type-baseevent) the application leaves unset. It goes to the items of nodeID only: an application whose events are to be "accessible subscribing to the Events of the Server Object" (Part 5 §8.3.2) uses [Server.ReportEvent](#func-server-reportevent), or emits the event at the Server Object too, then with an EventID of its own, the same at every node.
+
 #### func (Server) EmitEvent
 
 ```go
@@ -5940,7 +6021,15 @@ func (s *Server) ReportAuditEvent(ctx context.Context, ev *BaseEvent, notifiers 
 
 ReportAuditEvent reports an audit event (Part 5 §6.4.3) of an application method, for example one of the AuditUpdateMethodEventType subtypes a companion specification defines, when auditing is on ([WithAuditing](#func-withauditing)); it returns whether the event was reported.
 
-The event goes to the event items of the Server object and of the notifiers given. Like the audit events of the server itself, only the sessions an [EventAccessController](#type-eventaccesscontroller) allows receive it. ReportAuditEvent sets what ev leaves unset: the EventId, the Time, the Severity (100) and the AuditEventType fields ActionTimeStamp, ServerId, ClientAuditEntryId and ClientUserId, the last two from the [MethodCaller](#type-methodcaller) of ctx. ev.Fields should carry Status and the fields of the event type. A subscription whose event queue is full is waited for a while (as for the events of conditions), so do not call it with a lock held that other calls need.
+The event goes to the event items of the Server object, of the notifiers given and of those above them ([Server.ReportEvent](#func-server-reportevent)). Like the audit events of the server itself, only the sessions an [EventAccessController](#type-eventaccesscontroller) allows receive it. ReportAuditEvent sets what ev leaves unset: the fields of [BaseEvent](#type-baseevent) the server provides, the Severity (100), the SourceNode (the Server Object) and the AuditEventType fields ActionTimeStamp, ServerId, ClientAuditEntryId and ClientUserId, the last two from the [MethodCaller](#type-methodcaller) of ctx. ev.Fields should carry Status and the fields of the event type. A subscription whose event queue is full is waited for a while (as for the events of conditions), so do not call it with a lock held that other calls need.
+
+#### func (Server) ReportEvent
+
+```go
+func (s *Server) ReportEvent(ev *BaseEvent, notifiers ...*ua.NodeID)
+```
+
+ReportEvent reports an event at the Server Object, "the root notifier of a Server", through which "All Events of the Server shall be accessible" (Part 5 §8.3.2, Part 3 §7.17), at the notifiers given, and at the notifiers that refer to one of them with HasNotifier, directly or through others ("If the TargetNode of a Reference of this type generates an Event, then this Event shall also be provided in the SourceNode of the Reference", Part 3 §7.18). It is one event, with the same EventId, Time and ReceiveTime at every notifier, and it is reported once at each. The event gets the fields of [BaseEvent](#type-baseevent) the application leaves unset. [Server.ReportAuditEvent](#func-server-reportauditevent) reports audit events.
 
 #### func (Server) ReservePubSubIDs
 
@@ -6025,6 +6114,30 @@ func (s *Server) SetAuditing(enabled bool)
 ```
 
 SetAuditing turns the audit events on or off.
+
+#### func (Server) SetClientTrustList
+
+```go
+func (s *Server) SetClientTrustList(tl *ua.TrustListDataType) error
+```
+
+SetClientTrustList replaces the trust list of [WithClientTrustList](#func-withclienttrustlist) or [WithClientCertificateTrustList](#func-withclientcertificatetrustlist), for example with the one read from the GDS again, before its revocation lists expire. The whole list is replaced at once: every validation uses either the old or the new one, and those from now on the new one, of a new SecureChannel, of the renewal of a SecurityToken (OPC 10000-4 §6.1.7) and of a new Session.
+
+The open SecureChannels whose client certificate it does not accept are closed once the requests they have sent are answered, and the Sessions of opc.https and opcua+uajson, which have no SecureChannel of their own, too.
+
+With push management it replaces the list of the DefaultApplicationGroup, see [Server.SetGroupTrustList](#func-server-setgrouptrustlist).
+
+The current list stays when tl is nil or does not parse, or the server has none to replace.
+
+#### func (Server) SetGroupTrustList
+
+```go
+func (s *Server) SetGroupTrustList(ctx context.Context, certificateGroup *ua.NodeID, tl *ua.TrustListDataType) error
+```
+
+SetGroupTrustList replaces the trust list of a certificate group of push management, for a server that pulls its trust lists from a GDS (OPC 10000-12 §7.6) and has to have new revocation lists before those it has expire. It takes effect at once, as ApplyChanges does for the one of a Client: it is written to the Store, and the open SecureChannels and the Sessions whose certificate it does not accept are closed.
+
+The error is Bad\_TransactionPending while a Client changes certificates or trust lists (§7.10.2), and Bad\_InvalidState while it has the TrustList open; call again later. The current list stays when there is an error.
 
 #### func (Server) SetHistorian
 
@@ -6280,7 +6393,9 @@ const (
 	SessionTimedOut
 	// SessionClosedByServer: the server shut down, or it was full and closed
 	// the session to make room for a new one: the session's secure channel
-	// had closed and its client had not come back (WithMaxSessions).
+	// had closed and its client had not come back (WithMaxSessions), or the
+	// user identity token of the session expired and its endpoint does not
+	// offer the Anonymous one (Part 4 §7.40.6).
 	SessionClosedByServer
 )
 ```

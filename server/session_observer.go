@@ -108,7 +108,9 @@ const (
 	SessionTimedOut
 	// SessionClosedByServer: the server shut down, or it was full and closed
 	// the session to make room for a new one: the session's secure channel
-	// had closed and its client had not come back (WithMaxSessions).
+	// had closed and its client had not come back (WithMaxSessions), or the
+	// user identity token of the session expired and its endpoint does not
+	// offer the Anonymous one (Part 4 §7.40.6).
 	SessionClosedByServer
 )
 

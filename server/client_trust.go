@@ -1,0 +1,280 @@
+// SPDX-License-Identifier: MIT
+
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync/atomic"
+	"time"
+
+	"github.com/otfabric/go-opcua/internal/trustlist"
+	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uapolicy"
+)
+
+// The validation of the certificates of peers against trust lists (Part 4
+// §6.1.3). It is that of the client, package internal/trustlist: there is no
+// second policy here, only what the server does with the result.
+
+// certCheck is the result of the validation of a peer certificate.
+type certCheck struct {
+	// err is why the certificate is refused, nil for one that is accepted.
+	err error
+	// suppressed are the errors that the validation options suppressed for
+	// a certificate that is accepted.
+	suppressed []error
+}
+
+// status is the detailed StatusCode of the check, what the audit event has.
+// A validator of the application that gives no StatusCode does not trust the
+// certificate.
+func (c certCheck) status() ua.StatusCode {
+	if c.err == nil {
+		return ua.StatusOK
+	}
+	return statusCodeOf(c.err)
+}
+
+func statusCodeOf(err error) ua.StatusCode {
+	sc := ua.StatusBadCertificateUntrusted
+	_ = errors.As(err, &sc)
+	return sc
+}
+
+// checkTrustList validates der, a certificate that may be followed by its
+// issuers (Part 6 §6.7.2), against a trust list.
+func checkTrustList(list *trustlist.List, o trustlist.Options, der []byte, now time.Time) certCheck {
+	certs, err := uapolicy.ParseCertificates(der)
+	if err != nil || len(certs) == 0 {
+		return certCheck{err: ua.StatusBadCertificateInvalid}
+	}
+	var c certCheck
+	o.Now = now
+	o.OnSuppressed = func(err error) { c.suppressed = append(c.suppressed, err) }
+	if _, err := list.VerifyPeer(certs, o); err != nil {
+		return certCheck{err: err}
+	}
+	return c
+}
+
+// clientTrust is the trust list of a server without push management.
+type clientTrust struct {
+	list atomic.Pointer[trustlist.List]
+}
+
+// setClientTrust makes tl the trust list client certificates are validated
+// against.
+func (s *serverConfig) setClientTrust(tl *ua.TrustListDataType) ua.StatusCode {
+	l, sc := trustlist.New(tl)
+	if sc != ua.StatusOK {
+		return sc
+	}
+	ct := &clientTrust{}
+	ct.list.Store(l)
+	s.clientTrust = ct
+	s.clientCheck = func(der []byte) certCheck {
+		if len(der) == 0 {
+			return certCheck{} // no certificate presented; non-certificate channel
+		}
+		return checkTrustList(ct.list.Load(), s.trustListOptions, der, time.Now())
+	}
+	s.clientCertificateValidator = func(der []byte) error {
+		if c := s.clientCheck(der); c.err != nil {
+			return c.status()
+		}
+		return nil
+	}
+	return ua.StatusOK
+}
+
+// checkClientCertificate validates the application certificate of a client.
+func (s *serverConfig) checkClientCertificate(der []byte) certCheck {
+	if s.clientCheck != nil {
+		return s.clientCheck(der)
+	}
+	return certCheck{err: s.clientCertificateValidator(der)}
+}
+
+// WithClientTrustList makes the server validate the application certificates
+// of connecting clients against tl (OPC 10000-12 §7.8.2.8): the trusted
+// certificates, the issuer certificates that complete chains, and the
+// revocation lists of both. All four lists apply, whatever tl.SpecifiedLists
+// says. It is the server's equivalent of opcua.TrustList, with the same
+// validation (OPC 10000-4 §6.1.3 Table 100):
+//
+//   - The chain of a certificate ends at a self-signed certificate, which the
+//     client presents or a list holds; one certificate of the chain is
+//     trusted.
+//   - Neither the certificate nor an issuer is revoked.
+//   - Each CA of the chain has a current revocation list, unless
+//     [WithTrustListValidation] excuses it. A list whose nextUpdate has
+//     passed, whose thisUpdate is to come, or with a critical extension, is
+//     not current; the certificates on it stay revoked.
+//
+// A trusted self-signed certificate needs no revocation list. The client is
+// told Bad_SecurityChecksFailed for most errors, as the table demands; the
+// audit events ([WithAuditing]), the [SessionObserver] and the log have the
+// detail. Nothing is looked up online (OCSP).
+//
+// [Server.SetClientTrustList] replaces the list while the server runs: one
+// whose revocation lists expire refuses the clients of their CAs, so the
+// server has to be given new ones before. The option replaces
+// [WithClientCertificateTrustList] and [WithClientCertificateValidator] (the
+// one given last applies) and cannot be combined with [WithPushManagement],
+// which has its own trust list.
+func WithClientTrustList(tl *ua.TrustListDataType) Option {
+	return func(s *serverConfig) error {
+		if tl == nil {
+			return errors.New("server: WithClientTrustList: no trust list")
+		}
+		if sc := s.setClientTrust(tl); sc != ua.StatusOK {
+			return fmt.Errorf("server: WithClientTrustList: %w", sc)
+		}
+		return nil
+	}
+}
+
+// WithTrustListValidation suppresses errors of the validation of the
+// application certificates of clients against the trust list of the server:
+// that of [WithClientTrustList], of [WithClientCertificateTrustList], or of
+// the DefaultApplicationGroup of [WithPushManagement] (OPC 10000-12
+// §7.8.2.10). SuppressRevocationStatusUnknown accepts a certificate, and
+// SuppressIssuerRevocationStatusUnknown an issuer certificate, without a
+// current revocation list of its issuer. A revoked certificate is refused in
+// any case: "If a revocation list is found, this error may not be suppressed"
+// (OPC 10000-4 §6.1.3). Each error that is suppressed is reported as an
+// AuditCertificateRevokedEventType ([WithAuditing]) and logged at Warn.
+//
+// CheckRevocationStatusOffline, the default of the DataType, is always on.
+// The other bits are not supported and refused. Without this option nothing
+// is suppressed.
+func WithTrustListValidation(o ua.TrustListValidationOptions) Option {
+	return func(s *serverConfig) error {
+		v, err := trustlist.ParseValidation(o)
+		if err != nil {
+			return fmt.Errorf("server: WithTrustListValidation: %w", err)
+		}
+		s.trustListOptions = v
+		return nil
+	}
+}
+
+// SetClientTrustList replaces the trust list of [WithClientTrustList] or
+// [WithClientCertificateTrustList], for example with the one read from the
+// GDS again, before its revocation lists expire. The whole list is replaced
+// at once: every validation uses either the old or the new one, and those
+// from now on the new one, of a new SecureChannel, of the renewal of a
+// SecurityToken (OPC 10000-4 §6.1.7) and of a new Session.
+//
+// The open SecureChannels whose client certificate it does not accept are
+// closed once the requests they have sent are answered, and the Sessions of
+// opc.https and opcua+uajson, which have no SecureChannel of their own, too.
+//
+// With push management it replaces the list of the DefaultApplicationGroup,
+// see [Server.SetGroupTrustList].
+//
+// The current list stays when tl is nil or does not parse, or the server has
+// none to replace.
+func (s *Server) SetClientTrustList(tl *ua.TrustListDataType) error {
+	if s.push != nil {
+		return s.SetGroupTrustList(context.Background(), s.push.groups[groupApplication].nodeID(), tl)
+	}
+	ct := s.cfg.clientTrust
+	if ct == nil {
+		return errors.New("server: SetClientTrustList: the server has no trust list")
+	}
+	if tl == nil {
+		return errors.New("server: SetClientTrustList: no trust list")
+	}
+	l, sc := trustlist.New(tl)
+	if sc != ua.StatusOK {
+		return fmt.Errorf("server: SetClientTrustList: %w", sc)
+	}
+	ct.list.Store(l)
+	s.recheckChannels()
+	s.cb.spawn(func() { s.recheckSessions(true, false) })
+	return nil
+}
+
+// recheckChannels closes the open channels whose client certificate the trust
+// list no longer accepts.
+func (s *Server) recheckChannels() {
+	s.cb.recheckChannels(s.cfg.checkClientCertificate, s.auditCheck)
+}
+
+// recheckSessions closes the sessions whose certificates a changed trust list
+// no longer accepts: "When the TrustList changes the Server shall re-evaluate
+// the Certificate associated with any open Sessions and SecureChannels" (Part
+// 12 §7.8.2.5). app are the application certificates of the sessions without
+// a SecureChannel of their own (opc.https, opcua+uajson); those of the others
+// are re-evaluated with their channel. user are the certificates of X.509
+// user identity tokens: "If a TrustList change only affects UserIdentity
+// associated with a Session then Servers shall re-evaluate the UserIdentity
+// and if it is no longer valid the Session and associated Subscriptions are
+// closed" (§7.10.9).
+//
+// It waits for the request that is being handled, the ApplyChanges that
+// changed the list.
+func (s *Server) recheckSessions(app, user bool) {
+	type item struct {
+		sess  *session
+		user  ua.IdentityToken // nil for an application certificate
+		cert  []byte
+		check func([]byte) certCheck
+	}
+	var items []item
+	s.serviceMu.Lock()
+	for _, sess := range s.sb.all() {
+		if app && len(sess.remoteCertificate) > 0 && s.isVirtualChannel(sess.channel.Load()) {
+			items = append(items, item{sess, nil, sess.remoteCertificate, s.cfg.checkClientCertificate})
+		}
+		if tok, _ := sess.identity(); user && tokenTypeOf(tok) == ua.UserTokenTypeCertificate {
+			if x, ok := tok.(*ua.X509IdentityToken); ok {
+				items = append(items, item{sess, x, x.CertificateData, s.push.recheckUser})
+			}
+		}
+	}
+	s.serviceMu.Unlock()
+	for _, x := range items {
+		c := x.check(x.cert)
+		s.auditCheck(x.cert, c)
+		if c.err == nil || !x.sess.hasIdentity(x.user) {
+			continue
+		}
+		s.cfg.logger.Warn("the trust list no longer accepts a certificate of the session, closing it", "session_id", x.sess.ID, "error", c.err)
+		_ = s.CloseSession(x.sess.ID) // it may have ended
+	}
+}
+
+// certReport is what the audit of a request of the Session service set needs
+// to know about the validation of a certificate.
+type certReport struct {
+	check certCheck
+	// users is the number of changes of the trust list of user certificates
+	// before the request.
+	users uint64
+}
+
+type certReportKey struct{}
+
+// withCertReport returns the context of the handler of a request of the
+// Session service set with a report of its own.
+func (s *Server) withCertReport(ctx context.Context, req ua.Request) (context.Context, *certReport) {
+	switch req.(type) {
+	case *ua.CreateSessionRequest, *ua.ActivateSessionRequest:
+		rep := &certReport{users: s.push.userChanges()}
+		return context.WithValue(ctx, certReportKey{}, rep), rep
+	default:
+		return ctx, nil
+	}
+}
+
+// reportCheck records the validation of a certificate for the audit of the
+// request ctx belongs to.
+func reportCheck(ctx context.Context, c certCheck) {
+	if rep, ok := ctx.Value(certReportKey{}).(*certReport); ok {
+		rep.check = c
+	}
+}

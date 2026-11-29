@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/trustlist"
 	"github.com/otfabric/go-opcua/server/attrs"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uapolicy"
@@ -111,7 +112,8 @@ func newCustomGroup(cg CertificateGroup) *certGroup {
 	}
 	certs := maps.Clone(c.initial)
 	c.certs.Store(&certs)
-	return &certGroup{name: cg.Name, initialTrust: cg.TrustList, custom: c}
+	o, _ := trustlist.ParseValidation(cg.TrustListValidation) // checked by checkCertificateGroups
+	return &certGroup{name: cg.Name, initialTrust: cg.TrustList, validation: o, custom: c}
 }
 
 // get returns the certificate of a type.
@@ -153,7 +155,10 @@ func checkCertificateGroups(groups []CertificateGroup, maxTrustListSize uint32) 
 		if _, sc := newTrustList(g.TrustList, maxTrustListSize); sc != ua.StatusOK {
 			return nil, fmt.Errorf("certificate group %q: invalid trust list: %w", g.Name, sc)
 		}
-		cp := CertificateGroup{Name: g.Name}
+		if _, err := trustlist.ParseValidation(g.TrustListValidation); err != nil {
+			return nil, fmt.Errorf("certificate group %q: %w", g.Name, err)
+		}
+		cp := CertificateGroup{Name: g.Name, TrustListValidation: g.TrustListValidation}
 		if g.TrustList != nil {
 			cp.TrustList = cloneTrustListData(g.TrustList)
 		}

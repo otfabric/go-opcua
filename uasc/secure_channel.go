@@ -19,6 +19,7 @@ import (
 
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/internal/receipt"
+	"github.com/otfabric/go-opcua/internal/trustlist"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uacp"
 	"github.com/otfabric/go-opcua/uapolicy"
@@ -1231,7 +1232,10 @@ func (s *SecureChannel) handleOpenSecureChannelRequest(reqID uint32, svc ua.Requ
 				hook(req, sc)
 				hooked = true
 			}
-			s.c.SendError(sc)
+			// "If this check fails on the Server side, the error
+			// Bad_SecurityChecksFailed shall be reported back to the Client"
+			// (Part 4 §6.1.3 Table 100); the hook and the log have the detail.
+			s.c.SendError(trustlist.ServiceStatus(sc))
 			_ = s.c.Close()
 			return sc
 		}

@@ -60,6 +60,9 @@ func NewHistoricalEvent(ev *BaseEvent) *HistoricalEvent {
 	for _, name := range baseEventFields {
 		f[name] = resolveBaseEventField(ev, name)
 	}
+	if isNullField(f[fieldReceiveTime]) && !ev.receiveTime.IsZero() {
+		f[fieldReceiveTime] = ua.MustVariant(ev.receiveTime)
+	}
 	if ev.conditionID != nil {
 		f[historicalConditionIDKey] = ua.MustVariant(ev.conditionID)
 	}
@@ -311,8 +314,8 @@ func eventNotifierOf(n *Node) byte {
 // recordEventHistory hands an event reported on notifier to the event
 // history provider when notifier is a HistoricalEventNode. The
 // HistoricalEventFilter decides whether, and with which fields, the event is
-// stored. The history needs an EventId and a Time: an event without one
-// gets them, and ReceiveTime is the time the event reached the history.
+// stored. The event has its EventId, Time and ReceiveTime (completeEvent): the
+// stored event is the one the event items receive.
 func (s *Server) recordEventHistory(notifier *ua.NodeID, event *BaseEvent) {
 	h, _ := s.history()
 	p, ok := h.(EventHistoryProvider)
@@ -334,16 +337,6 @@ func (s *Server) recordEventHistory(notifier *ua.NodeID, event *BaseEvent) {
 				delete(he.Fields, k)
 			}
 		}
-	}
-	now := time.Now()
-	if len(he.EventID()) == 0 {
-		he.Fields["EventId"] = ua.MustVariant(newEventID())
-	}
-	if he.Time().IsZero() {
-		he.Fields["Time"] = ua.MustVariant(now)
-	}
-	if _, ok := he.field("ReceiveTime").(time.Time); !ok {
-		he.Fields["ReceiveTime"] = ua.MustVariant(now)
 	}
 	p.RecordEvent(notifier, he)
 }

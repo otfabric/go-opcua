@@ -386,14 +386,11 @@ func toUpper(s string) string {
 
 func testCRL(t *testing.T, ca *x509.Certificate, key crypto.Signer, serials ...*big.Int) []byte {
 	t.Helper()
-	var entries []x509.RevocationListEntry
-	for _, s := range serials {
-		entries = append(entries, x509.RevocationListEntry{SerialNumber: s, RevocationTime: time.Now()})
-	}
-	der, err := x509.CreateRevocationList(rand.Reader, &x509.RevocationList{
-		Number: big.NewInt(1), ThisUpdate: time.Now().Add(-time.Hour), NextUpdate: time.Now().Add(time.Hour),
-		RevokedCertificateEntries: entries,
-	}, ca, key)
+	der, err := testpki.NewCRL(ca, key, func(l *x509.RevocationList) {
+		for _, s := range serials {
+			l.RevokedCertificateEntries = append(l.RevokedCertificateEntries, x509.RevocationListEntry{SerialNumber: s, RevocationTime: time.Now()})
+		}
+	})
 	require.NoError(t, err)
 	return der
 }
@@ -480,6 +477,9 @@ func TestPushStore(t *testing.T) {
 	// A certificate that fails to be stored is discarded with its
 	// transaction; it is applied when it is updated again.
 	cert := reissue(t, p.ServerCert, p.ServerKey, time.Now().Add(-time.Hour), time.Now().Add(time.Hour))
+	trustCerts(t, s, ctx, cert)
+	_, sc = pushCall(t, s, ctx, scObj, mApply)
+	require.Equal(t, ua.StatusOK, sc)
 	_, sc = pushCall(t, s, ctx, scObj, mUpdate, defaultGroup, rsaType, cert, [][]byte{}, "", []byte{})
 	require.Equal(t, ua.StatusOK, sc)
 	st.mu.Lock()
@@ -526,6 +526,8 @@ func TestPushUpdateCertificateErrors(t *testing.T) {
 		return sc
 	}
 	good := reissue(t, p.ServerCert, p.ServerKey, time.Now().Add(-time.Hour), time.Now().Add(time.Hour))
+	require.Equal(t, ua.StatusBadCertificateUntrusted, update(defaultGroup, rsaType, good, [][]byte{}, "", []byte{}))
+	trustCerts(t, s, ctx, good)
 	p256 := ua.NewNumericNodeID(0, id.EccNistP256ApplicationCertificateType)
 
 	// An argument of another built-in type is Bad_InvalidArgument (OPC
@@ -541,8 +543,17 @@ func TestPushUpdateCertificateErrors(t *testing.T) {
 	ecc := p.ECC.Server[testpki.CurveP256]
 	require.Equal(t, ua.StatusBadCertificateInvalid, update(defaultGroup, rsaType, ecc.Cert, [][]byte{}, "", []byte{}))
 	expired := reissue(t, p.ServerCert, p.ServerKey, time.Now().Add(-2*time.Hour), time.Now().Add(-time.Hour))
-	require.Equal(t, ua.StatusBadCertificateTimeInvalid, update(defaultGroup, rsaType, expired, [][]byte{}, "", []byte{}))
-	require.Equal(t, ua.StatusBadCertificateInvalid, update(defaultGroup, rsaType, good, [][]byte{{0x30, 0}}, "", []byte{}))
+	// "All suppressible errors shall be ignored" (Part 12 §7.10.5): the
+	// validity period is one (Part 4 §6.1.3), the trust list check is not. The
+	// rules of other Purposes are not defined: the HTTPS certificate has to be
+	// valid.
+	require.Equal(t, ua.StatusBadCertificateUntrusted, update(defaultGroup, rsaType, expired, [][]byte{}, "", []byte{}))
+	trustCerts(t, s, ctx, expired)
+	require.Equal(t, ua.StatusOK, update(defaultGroup, rsaType, expired, [][]byte{}, "", []byte{}))
+	require.Equal(t, ua.StatusBadCertificateTimeInvalid, update(httpsGroup, httpsType, expired, [][]byte{}, "", []byte{}))
+	// "the Server shall ignore this list", but that of another Purpose.
+	require.Equal(t, ua.StatusOK, update(defaultGroup, rsaType, good, [][]byte{{0x30, 0}}, "", []byte{}))
+	require.Equal(t, ua.StatusBadCertificateInvalid, update(httpsGroup, httpsType, good, [][]byte{{0x30, 0}}, "", []byte{}))
 	// "The PrivateKey is invalid or the format is not supported." (Part 12
 	// §7.10.5)
 	require.Equal(t, ua.StatusBadNotSupported, update(defaultGroup, rsaType, good, [][]byte{}, "", []byte{1}))
@@ -564,8 +575,25 @@ func TestPushUpdateCertificateErrors(t *testing.T) {
 	sc := reqURI(t, p)
 	issued, err = testpki.IssueFromCSR(sc, ca, p.CAKey)
 	require.NoError(t, err)
-	require.Equal(t, ua.StatusBadSecurityChecksFailed, update(defaultGroup, rsaType, issued, [][]byte{p.StrangerCert}, "", []byte{}))
-	require.Equal(t, ua.StatusOK, update(defaultGroup, rsaType, issued, [][]byte{p.CACert}, "", []byte{}))
+	require.Equal(t, ua.StatusBadSecurityChecksFailed, update(httpsGroup, httpsType, issued, [][]byte{p.StrangerCert}, "", []byte{}))
+	require.Equal(t, ua.StatusOK, update(httpsGroup, httpsType, issued, [][]byte{p.CACert}, "", []byte{}))
+	// "The validation process requires that the TrustList associated with the
+	// CertificateGroup already contains the IssuerCertificates."
+	require.Equal(t, ua.StatusBadCertificateChainIncomplete, update(defaultGroup, rsaType, issued, [][]byte{p.CACert}, "", []byte{}))
+	_, st := tlCall(t, s, ctx, mAdd, p.CACert, false)
+	require.Equal(t, ua.StatusOK, st)
+	require.Equal(t, ua.StatusBadCertificateUntrusted, update(defaultGroup, rsaType, issued, [][]byte{p.CACert}, "", []byte{}))
+	trustCerts(t, s, ctx, p.CACert)
+	require.Equal(t, ua.StatusOK, update(defaultGroup, rsaType, issued, [][]byte{}, "", []byte{}))
+	require.Empty(t, s.push.tx.certs[certKey{groupApplication, id.RsaSha256ApplicationCertificateType}].issuers)
+	// The list of the transaction counts; that a revocation list is found is
+	// suppressible, that it has the certificate is not.
+	ic, err := x509.ParseCertificate(issued)
+	require.NoError(t, err)
+	crl := testCRL(t, ca, p.CAKey, ic.SerialNumber)
+	_, st = writeTrustList(t, s, ctx, encodeTL(t, &ua.TrustListDataType{SpecifiedLists: uint32(ua.TrustListMasksTrustedCrls), TrustedCrls: [][]byte{crl}}))
+	require.Equal(t, ua.StatusOK, st)
+	require.Equal(t, ua.StatusBadCertificateRevoked, update(defaultGroup, rsaType, issued, [][]byte{}, "", []byte{}))
 	// A null group and type pick the default group and the first certificate.
 	require.Equal(t, ua.StatusOK, update(ua.NewTwoByteNodeID(0), ua.NewTwoByteNodeID(0), good, [][]byte{}, "", []byte{}))
 	require.Equal(t, ua.StatusOK, update(defaultGroup, ua.NewNumericNodeID(0, id.RsaMinApplicationCertificateType), good, ua.MustVariant([][]byte(nil)), "", ua.MustVariant([]byte(nil))))
@@ -592,6 +620,7 @@ func TestPushNullArguments(t *testing.T) {
 	ctx, _ := adminCtx(s)
 	null := &ua.Variant{}
 	good := reissue(t, p.ServerCert, p.ServerKey, time.Now().Add(-time.Hour), time.Now().Add(time.Hour))
+	trustCerts(t, s, ctx, good)
 
 	s.mu.Lock()
 	h := s.methods[methodKey(ua.NewNumericNodeID(0, scObj), ua.NewNumericNodeID(0, mUpdate))]
@@ -692,6 +721,7 @@ func TestPushECCIdentities(t *testing.T) {
 	require.NoError(t, err)
 	cert, err := testpki.IssueFromCSR(out[0].Value().([]byte), ca.X509, ca.Key)
 	require.NoError(t, err)
+	trustCerts(t, s, ctx, ca.Cert)
 	_, sc = pushCall(t, s, ctx, scObj, mUpdate, defaultGroup, ua.NewNumericNodeID(0, id.EccNistP256ApplicationCertificateType), cert, [][]byte{ca.Cert}, "", []byte{})
 	require.Equal(t, ua.StatusOK, sc)
 	_, sc = pushCall(t, s, ctx, scObj, mApply)
@@ -802,14 +832,16 @@ func TestPushValidateClient(t *testing.T) {
 	require.NoError(t, err)
 
 	m := newPushManager(&PushManagement{MaxTrustListSize: defaultMaxTrustListSize, MaxRejectedCertificates: 2,
-		TrustList: &ua.TrustListDataType{TrustedCertificates: [][]byte{p.CACert}}}, &serverConfig{})
+		TrustList: &ua.TrustListDataType{TrustedCertificates: [][]byte{p.CACert}, TrustedCrls: [][]byte{p.CACRL, testCRL(t, inter, interKey)}}}, &serverConfig{})
 	require.NoError(t, m.validateClient(nil))
 	require.Equal(t, ua.StatusBadCertificateInvalid, m.validateClient([]byte{1, 2}))
 	// The leaf needs its intermediate: presented in the chain, or in the
 	// issuer list.
-	require.Equal(t, ua.StatusBadCertificateUntrusted, m.validateClient(leafDER))
+	require.Equal(t, ua.StatusBadCertificateChainIncomplete, m.validateClient(leafDER))
 	require.NoError(t, m.validateClient(append(append([]byte{}, leafDER...), interDER...)))
-	tl, sc := newTrustList(&ua.TrustListDataType{TrustedCertificates: [][]byte{p.CACert}, IssuerCertificates: [][]byte{interDER}}, 0)
+	interCRL := testCRL(t, inter, interKey)
+	tl, sc := newTrustList(&ua.TrustListDataType{TrustedCertificates: [][]byte{p.CACert}, TrustedCrls: [][]byte{p.CACRL},
+		IssuerCertificates: [][]byte{interDER}, IssuerCrls: [][]byte{interCRL}}, 0)
 	require.Equal(t, ua.StatusOK, sc)
 	m.groups[groupApplication].trust.Store(tl)
 	require.NoError(t, m.validateClient(leafDER))
@@ -825,7 +857,7 @@ func TestPushValidateClient(t *testing.T) {
 	other, err := testpki.NewCA(testpki.CurveP256, "other")
 	require.NoError(t, err)
 	tl, sc = newTrustList(&ua.TrustListDataType{TrustedCertificates: [][]byte{p.CACert}, IssuerCertificates: [][]byte{interDER},
-		IssuerCrls: [][]byte{testCRL(t, other.X509, other.Key, inter.SerialNumber)}}, 0)
+		IssuerCrls: [][]byte{p.CACRL, interCRL, testCRL(t, other.X509, other.Key, inter.SerialNumber)}}, 0)
 	require.Equal(t, ua.StatusOK, sc)
 	m.groups[groupApplication].trust.Store(tl)
 	require.NoError(t, m.validateClient(leafDER))

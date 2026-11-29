@@ -9,5 +9,15 @@ import (
 
 // grantRoles grants the session sess the roles ActivateSession gives it.
 func (s *Server) grantRoles(sc *uasc.SecureChannel, sess *session, identity ua.IdentityToken) {
-	s.rolesFor(sc, sess, identity)()
+	grant := s.rolesFor(sc, sess, identity)
+	sess.rolesMu.Lock()
+	defer sess.rolesMu.Unlock()
+	grant()
+}
+
+// setRoles replaces the roles granted to s.
+func (s *session) setRoles(roles []*ua.NodeID) {
+	s.rolesMu.Lock()
+	s.roles = roles
+	s.rolesMu.Unlock()
 }

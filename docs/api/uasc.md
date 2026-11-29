@@ -357,7 +357,9 @@ type Config struct {
 	// invoked for every OpenSecureChannel, issue or renewal (OPC 10000-4
 	// §6.1.7), after the peer certificate is known. Return nil to accept;
 	// return a ua.StatusCode (typically StatusBadCertificateUntrusted) to
-	// reject the request, which closes the connection.
+	// reject the request, which closes the connection. The client is told
+	// Bad_SecurityChecksFailed where OPC 10000-4 §6.1.3 Table 100 demands it,
+	// for Bad_CertificateUntrusted among others.
 	// Nil means no application-certificate trust check at channel open.
 	ClientCertificateValidator func(certDER []byte) error
 
@@ -375,7 +377,8 @@ type Config struct {
 	// OpenSecureChannelHook, when set on a server SecureChannel, is called
 	// for every OpenSecureChannel request the channel handled, issue or
 	// renewal, with the status it was answered with: StatusOK once the
-	// response has been sent, the error otherwise. A request the channel
+	// response has been sent, the error otherwise, which for a client
+	// certificate is that of ClientCertificateValidator. A request the channel
 	// cannot decrypt or verify is not seen. The hook runs on the goroutine
 	// that reads the channel and must not block.
 	OpenSecureChannelHook func(req *ua.OpenSecureChannelRequest, status ua.StatusCode)
@@ -789,13 +792,21 @@ Disconnected returns a channel that is closed when the secure channel has stoppe
 
 For a channel that was never opened the returned channel is never closed.
 
+#### func (SecureChannel) EncryptIssuedToken
+
+```go
+func (s *SecureChannel) EncryptIssuedToken(policyURI string, tokenData, cert, nonce []byte) ([]byte, error)
+```
+
+EncryptIssuedToken protects the data of an issued token for the ActivateSessionRequest with the RSA security policy policyURI ("" selects the policy of the channel): an RsaEncryptedSecret (Part 4 §7.40.6, §7.40.2.4) for the server certificate cert, bound to nonce, the last session nonce received from the server. With the policy None the data is returned as it is. An ECC policy needs an ephemeral key of the server, see EncryptUserSecret.
+
 #### func (SecureChannel) EncryptUserPassword
 
 ```go
 func (s *SecureChannel) EncryptUserPassword(policyURI, password string, cert, nonce []byte) ([]byte, string, error)
 ```
 
-EncryptUserPassword issues a new signature for the client to send in ActivateSessionRequest.
+EncryptUserPassword encrypts the password of a user name token for the ActivateSessionRequest. It refuses a token policy None on a channel with mode Sign.
 
 #### func (SecureChannel) EncryptUserSecret
 

@@ -5,6 +5,7 @@ package fxserver
 import (
 	"context"
 	"fmt"
+	"maps"
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/server"
@@ -77,15 +78,13 @@ func (c *ConnectionManager) logMethod(ctx context.Context, tag, action string, s
 	}
 }
 
-// logEvent records the Events of the Manager (§6.7.2): its
-// EstablishConnections and CloseConnections calls, the errors of its runs
-// (§8.10, §8.11), the transitions of the set state machines (§6.9.2) and
-// the changes of state of the Connections it monitors (§6.8.2).
-func (c *ConnectionManager) logEvent(e fxcm.Event) {
+// followEvent reports and records the Events of the Manager (§6.7.2): its
+// EstablishConnections and CloseConnections calls, the errors they returned
+// and the other errors of its runs (§8.10, §8.11), the transitions of the set
+// state machines (§6.9.2) and the changes of state of the Connections it
+// monitors (§6.8.2).
+func (c *ConnectionManager) followEvent(e fxcm.Event) {
 	l := c.records
-	if l == nil {
-		return
-	}
 	c.mu.Lock()
 	s := c.sets[e.Set.String()]
 	c.mu.Unlock()
@@ -93,19 +92,44 @@ func (c *ConnectionManager) logEvent(e fxcm.Event) {
 	if s != nil {
 		set = s.id
 		for _, ch := range e.StateChanges {
-			l.Add(stateRecord(set, ch))
+			if l != nil {
+				l.Add(stateRecord(set, ch))
+			}
 		}
 	}
 	switch e.Kind {
 	case fxcm.EventCall:
-		c.logCall(l, e, set)
-	case fxcm.EventTransition:
-		c.logTransition(l, e, s)
-		for _, f := range e.Failures {
-			c.logFailure(l, e, set, f)
+		c.auditClientCall(e, set)
+		if l != nil {
+			c.logCall(l, e, set)
 		}
+		for _, f := range e.Failures {
+			c.closeError(e, set, f)
+			c.reported[closeKey{e.Set.String(), e.Run, f.Endpoint}] = true
+		}
+	case fxcm.EventTransition:
+		if l != nil {
+			c.logTransition(l, e, s)
+		}
+		for _, f := range e.Failures {
+			// The errors of its CloseConnections calls were reported.
+			if k := (closeKey{e.Set.String(), e.Run, f.Endpoint}); f.FxError == uafx.FxErrorCloseConnectionError && c.reported[k] {
+				continue
+			}
+			if l != nil {
+				l.Add(c.describe(e, set, f).record)
+			}
+		}
+		maps.DeleteFunc(c.reported, func(k closeKey, _ bool) bool { return k.set == e.Set.String() && k.run == e.Run })
 	default:
 	}
+}
+
+// closeKey is an endpoint whose close failed in a run.
+type closeKey struct {
+	set string
+	run fxcm.RunID
+	ep  fxcm.EndpointRef
 }
 
 // stateRecord is the record of a change of state of a monitored Connection
@@ -138,12 +162,7 @@ func stateRecord(set *ua.NodeID, ch fxcm.ConnectionStateChange) ua.LogRecord {
 // The TraceContext is the span the call passed to the AutomationComponent
 // (§6.7.2, OPC 10000-26 §5.6.4).
 func (c *ConnectionManager) logCall(l *Log, e fxcm.Event, set *ua.NodeID) {
-	sc := e.Status
-	outcome := sc.Error()
-	if e.Err != nil {
-		sc = fxcm.StatusOf(e.Err)
-		outcome = e.Err.Error()
-	}
+	sc, outcome := callOutcome(e)
 	data := []*ua.NameValuePair{nv("ServerAddress", e.Address)}
 	if e.Method == "EstablishConnections" {
 		data = append(data, nv("CommandMask", uint32(e.CommandMask)))
@@ -199,49 +218,6 @@ func (c *ConnectionManager) logTransition(l *Log, e fxcm.Event, s *cmSet) {
 			nv("ConnectionConfigurationSetNode", s.id),
 			nv("Name", s.key.Name),
 			nv("Action", int32(action)),
-		},
-	})
-}
-
-// logFailure records a failure of a run (§8.10, §8.11): SourceNode the
-// set, SourceName the BrowseName of the Connection or "ConnectionManager",
-// a Message with the FxErrorEnum value, and the ErrorCode and ErrorCodeNode
-// as AdditionalData. The EventType is CloseConnectionErrorEventType for a
-// CloseConnectionError, EstablishConnectionErrorEventType otherwise; the
-// records are made without an Event (§6.7.2). Library interpretation: ErrorCodeNode is the Connection, which §8.11 requires for
-// a close; the Manager does not report the node inside the Connection that
-// failed, so for an establish it is the Connection too (§8.10: "It may be
-// null if no specific Node is related").
-func (c *ConnectionManager) logFailure(l *Log, e fxcm.Event, set *ua.NodeID, f fxcm.RunFailure) {
-	typ, what := uint32(fxcmid.EstablishConnectionErrorEventType), "processing"
-	if f.FxError == uafx.FxErrorCloseConnectionError {
-		typ, what = fxcmid.CloseConnectionErrorEventType, "closing"
-	}
-	name := "ConnectionManager"
-	node := ua.NewTwoByteNodeID(0)
-	if f.Endpoint.Connection != "" {
-		name = f.Endpoint.Connection
-		if set.Type() == ua.NodeIDTypeString {
-			cn := ua.NewStringNodeID(c.ns.CM, fmt.Sprintf("%s.Conn[%s]", set.StringID(), idPart(name)))
-			if c.srv.Node(cn) != nil {
-				node = cn
-			}
-		}
-	}
-	msg := fmt.Sprintf("%s %s of %s failed: %s (%s)", what, transitionAction(e.Action), name, f.FxError, f.Status.Error())
-	if f.Endpoint.Endpoint > 0 {
-		msg = fmt.Sprintf("%s %s of %s, Endpoint%d, failed: %s (%s)", what, transitionAction(e.Action), name, f.Endpoint.Endpoint, f.FxError, f.Status.Error())
-	}
-	l.Add(ua.LogRecord{
-		Severity:   SeverityError,
-		EventType:  ua.NewNumericNodeID(c.ns.CM, typ),
-		SourceNode: set,
-		SourceName: name,
-		Message:    ua.NewLocalizedText(msg),
-		AdditionalData: []*ua.NameValuePair{
-			nv("ErrorCode", f.Status),
-			nv("ErrorCodeNode", node),
-			nv("FxError", int32(f.FxError)),
 		},
 	})
 }

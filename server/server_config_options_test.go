@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
+	"github.com/otfabric/go-opcua/internal/testutil/testpki"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/stretchr/testify/require"
 )
@@ -168,11 +169,20 @@ func TestServerOption_WithClientCertificateTrustList_Chain(t *testing.T) {
 	}
 
 	caKey, ca := newCA("trusted-ca")
+	crl, err := testpki.NewCRL(ca, caKey, nil)
+	require.NoError(t, err)
+	leaf := leafOf(caKey, ca)
 	srv, err := New(InsecureNoSecurity(), WithClientCertificateTrustList(ca.Raw))
+	require.NoError(t, err)
+	require.ErrorIs(t, srv.cfg.clientCertificateValidator(leaf), ua.StatusBadCertificateRevocationUnknown, "no revocation list")
+	// The list the server starts with, and one it gets afterwards.
+	list := &ua.TrustListDataType{TrustedCertificates: [][]byte{ca.Raw}, TrustedCrls: [][]byte{crl}}
+	require.NoError(t, srv.SetClientTrustList(list))
+	require.NoError(t, srv.cfg.clientCertificateValidator(leaf))
+	srv, err = New(InsecureNoSecurity(), WithClientTrustList(list))
 	require.NoError(t, err)
 	validate := srv.cfg.clientCertificateValidator
 
-	leaf := leafOf(caKey, ca)
 	require.NoError(t, validate(leaf), "single certificate")
 	require.NoError(t, validate(append(append([]byte{}, leaf...), ca.Raw...)), "leaf followed by its CA")
 

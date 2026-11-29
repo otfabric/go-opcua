@@ -31,9 +31,9 @@ import (
 // request, the one it had put the subscription in, so it took the
 // subscription for taken by somebody else, forgot it, and never recreated it.
 func TestPublish_SessionActivatedWhileSending(t *testing.T) {
-	srv, url := testutil.NewTestServer(t)
+	srv, url := testutil.NewTestServer(t, testutil.UserServer()...)
 	ns := testutil.AddTestNodes(t, srv)
-	c := testutil.NewTestClient(t, url)
+	c := testutil.NewTestUserClient(t, url, "alice")
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 

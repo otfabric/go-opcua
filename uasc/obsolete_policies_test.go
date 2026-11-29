@@ -48,6 +48,10 @@ func TestObsoleteSecurityPolicies(t *testing.T) {
 				_, _, err := NewCryptoChannel(cfg).EncryptUserPassword("", "secret", p.ServerCert, nonce)
 				return err
 			},
+			"issued token of the channel policy": func(cfg *Config) error {
+				_, err := NewCryptoChannel(cfg).EncryptIssuedToken("", []byte("token"), p.ServerCert, nonce)
+				return err
+			},
 			"user signature of the channel policy": func(cfg *Config) error {
 				_, _, err := NewCryptoChannel(cfg).NewSessionUserTokenSignature("", p.ServerCert, nonce, nonce)
 				return err

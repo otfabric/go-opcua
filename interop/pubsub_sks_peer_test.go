@@ -248,7 +248,7 @@ func startGoSKS(t *testing.T, ks *security.KeyService, rings *security.KeyRings)
 			}
 			return ua.StatusBadUserAccessDenied
 		}),
-		server.WithClientCertificateTrustList(loadCACertDER(t)),
+		server.WithClientTrustList(testCATrustList(t)),
 	)
 	if err != nil {
 		t.Fatalf("server.New: %v", err)

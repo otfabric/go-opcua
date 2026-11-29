@@ -47,14 +47,14 @@ func TestCertificateAuditType(t *testing.T) {
 		ua.StatusBadCertificateTimeInvalid:             id.AuditCertificateExpiredEventType,
 		ua.StatusBadCertificateIssuerTimeInvalid:       id.AuditCertificateExpiredEventType,
 		ua.StatusBadCertificateUntrusted:               id.AuditCertificateUntrustedEventType,
-		ua.StatusBadCertificateChainIncomplete:         id.AuditCertificateUntrustedEventType,
+		ua.StatusBadCertificateChainIncomplete:         id.AuditCertificateInvalidEventType,
 		ua.StatusBadCertificateRevoked:                 id.AuditCertificateRevokedEventType,
 		ua.StatusBadCertificateIssuerRevoked:           id.AuditCertificateRevokedEventType,
 		ua.StatusBadCertificateRevocationUnknown:       id.AuditCertificateRevokedEventType,
 		ua.StatusBadCertificateIssuerRevocationUnknown: id.AuditCertificateRevokedEventType,
 		ua.StatusBadCertificateUseNotAllowed:           id.AuditCertificateMismatchEventType,
 		ua.StatusBadCertificateIssuerUseNotAllowed:     id.AuditCertificateMismatchEventType,
-		ua.StatusBadCertificatePolicyCheckFailed:       id.AuditCertificateMismatchEventType,
+		ua.StatusBadCertificatePolicyCheckFailed:       id.AuditCertificateInvalidEventType,
 		ua.StatusBadCertificateURIInvalid:              id.AuditCertificateDataMismatchEventType,
 		ua.StatusBadCertificateHostNameInvalid:         id.AuditCertificateDataMismatchEventType,
 		ua.StatusBadCertificateInvalid:                 id.AuditCertificateInvalidEventType,
@@ -154,21 +154,21 @@ func TestSessionAudit_Paths(t *testing.T) {
 	s.SetAuditing(true)
 	sc := scNone()
 
-	s.channelOpened(sc, 3, &ua.OpenSecureChannelRequest{RequestType: ua.SecurityTokenRequestTypeRenew}, ua.StatusOK)
+	s.channelOpened(sc, 3, &ua.OpenSecureChannelRequest{RequestType: ua.SecurityTokenRequestTypeRenew}, ua.StatusOK, certCheck{})
 	s.channelOpened(sc, 3, &ua.OpenSecureChannelRequest{RequestType: ua.SecurityTokenRequestTypeRenew,
-		SecurityMode: ua.MessageSecurityModeSign}, ua.StatusBadSecurityModeRejected)
+		SecurityMode: ua.MessageSecurityModeSign}, ua.StatusBadSecurityModeRejected, certCheck{})
 	s.channelClosed(3)
-	require.NotNil(t, s.auditCertificate(selfSignedCert(t), ua.StatusBadCertificateURIInvalid, "urn:x"))
-	require.Nil(t, s.auditCertificate(nil, ua.StatusBadCertificateUntrusted, ""))
-	require.Nil(t, s.auditCertificate([]byte{1}, ua.StatusBadUserAccessDenied, ""))
+	require.NotNil(t, s.auditCertificate(selfSignedCert(t), ua.StatusBadCertificateURIInvalid, ua.StatusBadCertificateURIInvalid, "urn:x"))
+	require.Nil(t, s.auditCertificate(nil, ua.StatusBadCertificateUntrusted, ua.StatusBadCertificateUntrusted, ""))
+	require.Nil(t, s.auditCertificate([]byte{1}, ua.StatusBadUserAccessDenied, ua.StatusBadUserAccessDenied, ""))
 
 	s.sessionServiceDone(sc, nil, &ua.CreateSessionRequest{RequestHeader: reqHeader(), SessionName: "refused",
-		ClientCertificate: selfSignedCert(t)}, nil, ua.StatusBadCertificateUntrusted)
-	s.sessionServiceDone(sc, nil, &ua.CloseSessionRequest{RequestHeader: reqHeader()}, nil, ua.StatusBadSessionIDInvalid)
-	s.sessionServiceDone(sc, nil, &ua.CloseSessionRequest{RequestHeader: reqHeader()}, &ua.CloseSessionResponse{ResponseHeader: &ua.ResponseHeader{}}, nil)
+		ClientCertificate: selfSignedCert(t)}, nil, ua.StatusBadCertificateUntrusted, &certReport{})
+	s.sessionServiceDone(sc, nil, &ua.CloseSessionRequest{RequestHeader: reqHeader()}, nil, ua.StatusBadSessionIDInvalid, nil)
+	s.sessionServiceDone(sc, nil, &ua.CloseSessionRequest{RequestHeader: reqHeader()}, &ua.CloseSessionResponse{ResponseHeader: &ua.ResponseHeader{}}, nil, nil)
 	s.sessionServiceDone(sc, nil, &ua.ActivateSessionRequest{RequestHeader: reqHeader(),
-		UserIdentityToken: ua.NewExtensionObject(&ua.X509IdentityToken{CertificateData: selfSignedCert(t)})}, nil, ua.StatusBadCertificateRevoked)
-	s.sessionServiceDone(sc, nil, &ua.ReadRequest{}, nil, nil)
+		UserIdentityToken: ua.NewExtensionObject(&ua.X509IdentityToken{CertificateData: selfSignedCert(t)})}, nil, ua.StatusBadCertificateRevoked, &certReport{})
+	s.sessionServiceDone(sc, nil, &ua.ReadRequest{}, nil, nil, nil)
 
 	got := rec.all()
 	require.Len(t, got, 3)

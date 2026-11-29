@@ -312,19 +312,119 @@ func TestVerifyPeer_Curves(t *testing.T) {
 	}
 }
 
-// TestVerify: the check of the server, which needs no revocation list.
-func TestVerify(t *testing.T) {
+// TestVerifyPeer_WithoutRevocationLists: an administrator can do without
+// revocation lists, not without what they say.
+func TestVerifyPeer_WithoutRevocationLists(t *testing.T) {
 	const p256 = testpki.CurveP256
 	root := newCA(t, p256, "root", nil, nil)
 	inter := newCA(t, p256, "intermediate", root, nil)
 	leaf := newLeaf(t, p256, "leaf", inter, nil)
+	verify := func(d *ua.TrustListDataType) error {
+		_, err := newList(t, d).VerifyPeer(chain(leaf), Options{SuppressRevocationUnknown: true, SuppressIssuerRevocationUnknown: true})
+		return err
+	}
 	d := &ua.TrustListDataType{TrustedCertificates: ders(root), IssuerCertificates: ders(inter)}
-	require.Equal(t, ua.StatusOK, newList(t, d).Verify(chain(leaf), time.Now()))
-	require.Equal(t, ua.StatusBadCertificateUntrusted, newList(t, &ua.TrustListDataType{IssuerCertificates: ders(root, inter)}).Verify(chain(leaf), time.Now()))
+	require.NoError(t, verify(d))
+	require.ErrorIs(t, verify(&ua.TrustListDataType{IssuerCertificates: ders(root, inter)}), ua.StatusBadCertificateUntrusted)
 	d.IssuerCrls = [][]byte{newCRL(t, inter, nil, leaf)}
-	require.Equal(t, ua.StatusBadCertificateRevoked, newList(t, d).Verify(chain(leaf), time.Now()))
+	require.ErrorIs(t, verify(d), ua.StatusBadCertificateRevoked)
 	d.IssuerCrls, d.TrustedCrls = nil, [][]byte{newCRL(t, root, nil, inter)}
-	require.Equal(t, ua.StatusBadCertificateIssuerRevoked, newList(t, d).Verify(chain(leaf), time.Now()))
+	require.ErrorIs(t, verify(d), ua.StatusBadCertificateIssuerRevoked)
+}
+
+// TestVerifyPeer_Suppressed: the options report what they suppress, with the
+// StatusCode of the step, for the chain that is accepted.
+func TestVerifyPeer_Suppressed(t *testing.T) {
+	const p256 = testpki.CurveP256
+	root := newCA(t, p256, "root", nil, nil)
+	inter := newCA(t, p256, "intermediate", root, nil)
+	leaf := newLeaf(t, p256, "leaf", inter, nil)
+	rootCRL, interCRL := newCRL(t, root, nil), newCRL(t, inter, nil)
+	both := Options{SuppressRevocationUnknown: true, SuppressIssuerRevocationUnknown: true}
+	verify := func(d *ua.TrustListDataType, o Options) (codes []ua.StatusCode, _ error) {
+		o.OnSuppressed = func(err error) {
+			var sc ua.StatusCode
+			require.ErrorAs(t, err, &sc)
+			codes = append(codes, sc)
+		}
+		_, err := newList(t, d).VerifyPeer(chain(leaf), o)
+		return codes, err
+	}
+	list := func(crls ...[]byte) *ua.TrustListDataType {
+		return &ua.TrustListDataType{TrustedCertificates: ders(root), IssuerCertificates: ders(inter), IssuerCrls: crls}
+	}
+	for name, tt := range map[string]struct {
+		crls [][]byte
+		want []ua.StatusCode
+	}{
+		"nothing to suppress": {crls: [][]byte{rootCRL, interCRL}},
+		"of the certificate":  {crls: [][]byte{rootCRL}, want: []ua.StatusCode{ua.StatusBadCertificateRevocationUnknown}},
+		"of the issuer":       {crls: [][]byte{interCRL}, want: []ua.StatusCode{ua.StatusBadCertificateIssuerRevocationUnknown}},
+		"of both":             {want: []ua.StatusCode{ua.StatusBadCertificateRevocationUnknown, ua.StatusBadCertificateIssuerRevocationUnknown}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			codes, err := verify(list(tt.crls...), both)
+			require.NoError(t, err)
+			require.Equal(t, tt.want, codes)
+		})
+	}
+	// A refused certificate reports its error only.
+	codes, err := verify(list(), Options{SuppressRevocationUnknown: true})
+	require.ErrorIs(t, err, ua.StatusBadCertificateIssuerRevocationUnknown)
+	require.Empty(t, codes)
+	// A chain that needs no suppression is preferred: the intermediate also
+	// has a certificate of another root, which has a revocation list.
+	other := newCA(t, p256, "other root", nil, nil)
+	tmpl := testpki.CertTemplate("intermediate", "")
+	tmpl.IsCA, tmpl.KeyUsage, tmpl.SubjectKeyId = true, x509.KeyUsageCertSign|x509.KeyUsageCRLSign, inter.X509.SubjectKeyId
+	der, err := uapolicy.CreateCertificate(rand.Reader, tmpl, other.X509, inter.Key.Public(), other.Key)
+	require.NoError(t, err)
+	d := list(interCRL, newCRL(t, other, nil))
+	d.TrustedCertificates = append(d.TrustedCertificates, other.Cert)
+	d.IssuerCertificates = append(d.IssuerCertificates, der)
+	codes, err = verify(d, both)
+	require.NoError(t, err)
+	require.Empty(t, codes)
+	// The first of several chains with suppressed errors counts.
+	d.IssuerCrls = [][]byte{interCRL}
+	codes, err = verify(d, both)
+	require.NoError(t, err)
+	require.Len(t, codes, 1)
+}
+
+func TestParseValidation(t *testing.T) {
+	for v, want := range map[ua.TrustListValidationOptions]Options{
+		ua.TrustListValidationOptionsNone:                                  {},
+		ua.TrustListValidationOptionsCheckRevocationStatusOffline:          {},
+		ua.TrustListValidationOptionsSuppressRevocationStatusUnknown:       {SuppressRevocationUnknown: true},
+		ua.TrustListValidationOptionsSuppressIssuerRevocationStatusUnknown: {SuppressIssuerRevocationUnknown: true},
+		SupportedValidation: {SuppressRevocationUnknown: true, SuppressIssuerRevocationUnknown: true},
+	} {
+		got, err := ParseValidation(v)
+		require.NoError(t, err)
+		require.Equal(t, want, got)
+	}
+	_, err := ParseValidation(ua.TrustListValidationOptionsSuppressCertificateExpired | SupportedValidation)
+	require.ErrorContains(t, err, "SuppressCertificateExpired")
+}
+
+// TestServiceStatus: Table 100 says for which steps the client is told
+// Bad_SecurityChecksFailed.
+func TestServiceStatus(t *testing.T) {
+	for _, sc := range []ua.StatusCode{
+		ua.StatusBadCertificateInvalid, ua.StatusBadCertificateChainIncomplete, ua.StatusBadCertificatePolicyCheckFailed,
+		ua.StatusBadCertificateUntrusted, ua.StatusBadCertificateRevocationUnknown, ua.StatusBadCertificateIssuerRevocationUnknown,
+		ua.StatusBadCertificateRevoked, ua.StatusBadCertificateIssuerRevoked,
+	} {
+		require.Equal(t, ua.StatusBadSecurityChecksFailed, ServiceStatus(sc), sc.Error())
+	}
+	for _, sc := range []ua.StatusCode{
+		ua.StatusOK, ua.StatusBadCertificateTimeInvalid, ua.StatusBadCertificateIssuerTimeInvalid, ua.StatusBadCertificateHostNameInvalid,
+		ua.StatusBadCertificateURIInvalid, ua.StatusBadCertificateUseNotAllowed, ua.StatusBadCertificateIssuerUseNotAllowed,
+		ua.StatusBadUserAccessDenied,
+	} {
+		require.Equal(t, sc, ServiceStatus(sc), sc.Error())
+	}
 }
 
 func TestChainStatus(t *testing.T) {
@@ -332,6 +432,38 @@ func TestChainStatus(t *testing.T) {
 	require.Equal(t, ua.StatusBadCertificateIssuerTimeInvalid, chainStatus(leaf, x509.CertificateInvalidError{Reason: x509.Expired}, time.Now()))
 	require.Equal(t, ua.StatusBadCertificateChainIncomplete, chainStatus(leaf, x509.UnknownAuthorityError{}, time.Now()))
 	require.Equal(t, ua.StatusBadCertificateInvalid, chainStatus(leaf, errors.New("other"), time.Now()))
+}
+
+// TestVerifyPeer_SuppressValidityPeriod: the validity periods of the
+// certificate and its issuers are ignored, nothing else.
+func TestVerifyPeer_SuppressValidityPeriod(t *testing.T) {
+	expired := func(c *x509.Certificate) { c.NotAfter = time.Now().Add(-time.Minute) }
+	o := Options{SuppressValidityPeriod: true, SuppressRevocationUnknown: true, SuppressIssuerRevocationUnknown: true}
+	for _, curve := range []string{testpki.CurveP256, testpki.CurveEd448, testpki.CurveBrainpoolP256r1} {
+		root := newCA(t, curve, "root", nil, expired)
+		inter := newCA(t, curve, "intermediate", root, expired)
+		leaf := newLeaf(t, curve, "leaf", inter, expired)
+		self := newLeaf(t, curve, "self-signed", nil, expired)
+		d := &ua.TrustListDataType{TrustedCertificates: ders(root, self), IssuerCertificates: ders(inter)}
+		for _, c := range []*testpki.Identity{leaf, self} {
+			_, err := newList(t, d).VerifyPeer(chain(c), Options{})
+			require.ErrorIs(t, err, ua.StatusBadCertificateTimeInvalid)
+			trusted, err := newList(t, d).VerifyPeer(chain(c), o)
+			require.NoError(t, err)
+			require.True(t, trusted)
+			require.True(t, c.X509.NotAfter.Before(time.Now()), "the certificate is not changed")
+		}
+		_, err := newList(t, &ua.TrustListDataType{IssuerCertificates: ders(root, inter, self)}).VerifyPeer(chain(self), o)
+		require.ErrorIs(t, err, ua.StatusBadCertificateUntrusted)
+		_, err = newList(t, &ua.TrustListDataType{TrustedCertificates: ders(root)}).VerifyPeer(chain(leaf), o)
+		require.ErrorIs(t, err, ua.StatusBadCertificateChainIncomplete)
+		valid := newLeaf(t, curve, "valid", inter, nil)
+		_, err = newList(t, d).VerifyPeer(chain(valid), Options{})
+		require.ErrorIs(t, err, ua.StatusBadCertificateIssuerTimeInvalid)
+		d.IssuerCrls = [][]byte{newCRL(t, inter, nil, leaf)}
+		_, err = newList(t, d).VerifyPeer(chain(leaf), o)
+		require.ErrorIs(t, err, ua.StatusBadCertificateRevoked)
+	}
 }
 
 // TestVerifyPeer_Now: the validity periods and the revocation lists are those
@@ -350,6 +482,9 @@ func TestVerifyPeer_Now(t *testing.T) {
 	require.ErrorIs(t, at(leaf, 2*time.Hour), ua.StatusBadCertificateRevocationUnknown)
 	require.ErrorIs(t, at(leaf, 5*time.Hour), ua.StatusBadCertificateTimeInvalid)
 	require.ErrorIs(t, at(late, 7*time.Hour), ua.StatusBadCertificateIssuerTimeInvalid)
-	require.Equal(t, ua.StatusOK, l.Verify(chain(leaf), time.Now()))
-	require.Equal(t, ua.StatusBadCertificateUntrusted, l.Verify(chain(leaf), time.Now().Add(5*time.Hour)))
+
+	soon := newCRL(t, ca, func(l *x509.RevocationList) { l.ThisUpdate = time.Now().Add(30 * time.Minute) })
+	l = newList(t, &ua.TrustListDataType{TrustedCertificates: ders(ca), TrustedCrls: [][]byte{soon}})
+	require.ErrorIs(t, at(leaf, 0), ua.StatusBadCertificateRevocationUnknown, "the list is not yet valid")
+	require.NoError(t, at(leaf, 40*time.Minute))
 }

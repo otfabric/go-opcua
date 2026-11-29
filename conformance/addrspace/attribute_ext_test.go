@@ -130,10 +130,17 @@ func TestAttribute_ClassSpecificAttributes(t *testing.T) {
 		dvs = readAttrs(t, c, f.ReadOnly, ua.AttributeIDAccessLevel, ua.AttributeIDUserAccessLevel)
 		require.Equal(t, byte(ua.AccessLevelTypeCurrentRead), dvs[0].Value.Value())
 		require.Equal(t, byte(ua.AccessLevelTypeCurrentRead), dvs[1].Value.Value())
-		// Without read access no attribute is disclosed at all.
-		for _, dv := range readAttrs(t, c, f.NoAccess, ua.AttributeIDValue, ua.AttributeIDBrowseName, ua.AttributeIDAccessLevel) {
-			require.Equal(t, ua.StatusBadNotReadable, dv.Status)
-			require.Nil(t, dv.Value.Value())
+		// AccessLevel governs the Value Attribute alone (Part 3 §5.6.2):
+		// without read access the others are still read.
+		dvs = readAttrs(t, c, f.NoAccess, ua.AttributeIDValue, ua.AttributeIDBrowseName, ua.AttributeIDAccessLevel,
+			ua.AttributeIDUserAccessLevel)
+		require.Equal(t, ua.StatusBadNotReadable, dvs[0].Status)
+		require.Nil(t, dvs[0].Value.Value())
+		require.Equal(t, ua.StatusOK, dvs[1].Status)
+		require.NotNil(t, dvs[1].Value.Value())
+		for _, dv := range dvs[2:] {
+			require.Equal(t, ua.StatusOK, dv.Status)
+			require.Equal(t, byte(ua.AccessLevelTypeNone), dv.Value.Value())
 		}
 	})
 

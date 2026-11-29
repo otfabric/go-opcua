@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uapolicy"
 	"github.com/stretchr/testify/require"
@@ -78,6 +79,68 @@ func TestSecureChannelCrypto_InvalidCertErrors(t *testing.T) {
 	_, _, err = sc.EncryptUserPassword(ua.SecurityPolicyURIBasic256Sha256, "pw", bad, []byte("n"))
 	require.Error(t, err)
 	_, _, err = sc.NewUserTokenSignature(ua.SecurityPolicyURIBasic256Sha256, bad, []byte("n"))
+	require.Error(t, err)
+}
+
+// TestSecureChannelCrypto_SecretsOfTokens: an issued token is an
+// RsaEncryptedSecret under an RSA policy (Part 4 §7.40.6), and a secret whose
+// token policy is None is not sent over a channel that only signs (§7.40.4,
+// Table 189: "Invalid configuration shall be rejected").
+//
+// Regression: both were sent in clear text.
+func TestSecureChannelCrypto_SecretsOfTokens(t *testing.T) {
+	key, cert := testRSACert(t)
+	none, b256 := ua.SecurityPolicyURINone, ua.SecurityPolicyURIBasic256Sha256
+	nonce := []byte("0123456789abcdef0123456789abcdef")
+	for _, tc := range []struct {
+		name    string
+		channel string
+		mode    ua.MessageSecurityMode
+		direct  bool
+		token   string // SecurityPolicy of the UserTokenPolicy
+		clear   bool
+		err     error
+	}{
+		{"None", none, ua.MessageSecurityModeNone, false, "", true, nil},
+		{"None, None", none, ua.MessageSecurityModeNone, false, none, true, nil},
+		{"None, RSA", none, ua.MessageSecurityModeNone, false, b256, false, nil},
+		{"Sign", b256, ua.MessageSecurityModeSign, false, "", false, nil},
+		{"Sign, RSA", b256, ua.MessageSecurityModeSign, false, ua.SecurityPolicyURIAes256Sha256RsaPss, false, nil},
+		{"Sign, None", b256, ua.MessageSecurityModeSign, false, none, false, errors.ErrInvalidSecurityConfig},
+		{"Sign over TLS, None", b256, ua.MessageSecurityModeSign, true, none, true, nil},
+		{"SignAndEncrypt", b256, ua.MessageSecurityModeSignAndEncrypt, false, "", false, nil},
+		{"SignAndEncrypt, None", b256, ua.MessageSecurityModeSignAndEncrypt, false, none, true, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sc := &SecureChannel{cfg: &Config{SecurityPolicyURI: tc.channel, SecurityMode: tc.mode}}
+			if tc.direct {
+				sc.direct = &directTransport{}
+			}
+			data, err := sc.EncryptIssuedToken(tc.token, []byte("token"), cert, nonce)
+			password, _, perr := sc.EncryptUserPassword(tc.token, "token", cert, nonce)
+			if tc.err != nil {
+				require.ErrorIs(t, err, tc.err)
+				require.ErrorIs(t, perr, tc.err)
+				return
+			}
+			require.NoError(t, err)
+			require.NoError(t, perr)
+			require.Equal(t, tc.clear, string(data) == "token")
+			require.Equal(t, tc.clear, string(password) == "token")
+			if tc.clear {
+				return
+			}
+			policy := tc.token
+			if policy == "" {
+				policy = tc.channel
+			}
+			secret, err := uapolicy.DecryptRSASecret(policy, key, cert, data)
+			require.NoError(t, err)
+			require.Equal(t, "token", string(secret.Secret))
+			require.Equal(t, nonce, secret.Nonce)
+		})
+	}
+	_, err := (&SecureChannel{cfg: &Config{SecurityPolicyURI: b256}}).EncryptIssuedToken("", []byte("token"), []byte("no certificate"), nonce)
 	require.Error(t, err)
 }
 

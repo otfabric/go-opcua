@@ -60,7 +60,9 @@ func TestPushRevocationFollowsVerifiedChain(t *testing.T) {
 	}
 
 	// Not revoked: the chain is accepted, also with the extra certificate.
-	load(&ua.TrustListDataType{TrustedCertificates: [][]byte{p.CACert}, IssuerCertificates: [][]byte{interDER}})
+	interCRL := testCRL(t, inter, interKey)
+	load(&ua.TrustListDataType{TrustedCertificates: [][]byte{p.CACert}, TrustedCrls: [][]byte{p.CACRL},
+		IssuerCertificates: [][]byte{interDER}, IssuerCrls: [][]byte{interCRL}})
 	require.NoError(t, m.validateClient(cat(leafDER, interDER)))
 	require.NoError(t, m.validateClient(cat(leafDER, otherDER, interDER)))
 

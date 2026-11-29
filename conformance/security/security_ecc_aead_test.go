@@ -658,11 +658,11 @@ func TestAEAD_CertificatesAndPolicies(t *testing.T) {
 
 		// A server with a trust list turns self-signed clients away at
 		// OpenSecureChannel, whatever the policy.
-		_, strict := aeadServer(t, server.WithClientCertificateTrustList(ecc.caCert))
+		_, strict := aeadServer(t, server.WithClientTrustList(&ua.TrustListDataType{TrustedCertificates: [][]byte{ecc.caCert}, TrustedCrls: [][]byte{ecc.caCRL}}))
 		for _, pol := range aeadPolicies {
 			ep := endpointFor(t, strict, pol.uri, ua.MessageSecurityModeSignAndEncrypt)
 			_, err := dialClient(t, strict, eccClientOpts(t, ep, pol.curve, ua.UserTokenTypeAnonymous)...)
-			require.ErrorIs(t, err, ua.StatusBadCertificateUntrusted, pol.uri)
+			require.ErrorIs(t, err, ua.StatusBadSecurityChecksFailed, pol.uri)
 		}
 		// One that the CA issued is welcome.
 		ep := endpointFor(t, strict, ua.SecurityPolicyURIECCNistP256ChaChaPoly, ua.MessageSecurityModeSignAndEncrypt)

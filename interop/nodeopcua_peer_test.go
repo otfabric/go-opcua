@@ -184,7 +184,7 @@ func TestGoLDS_NodeOpcuaServerRegisters(t *testing.T) {
 			server.Certificate(loadGoServerCert(t)),
 			server.PrivateKey(loadGoServerKey(t)),
 			server.EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSignAndEncrypt),
-			server.WithClientCertificateTrustList(loadCACertDER(t)),
+			server.WithClientTrustList(testCATrustList(t)),
 			server.WithLocalDiscoveryServer(server.LDSRegistrationCallback(func(rs *ua.RegisteredServer) {
 				mu.Lock()
 				online[rs.ServerURI] = rs.IsOnline

@@ -5,7 +5,6 @@ package server
 import (
 	"crypto"
 	"crypto/rsa"
-	"crypto/x509"
 	"fmt"
 	"log/slog"
 	"net"
@@ -428,52 +427,36 @@ func WithIssuedTokenPolicy(issuedTokenType, issuerEndpointURL string) Option {
 //
 // Return nil to accept the client, or a ua.StatusCode error to reject it.
 // ua.StatusBadCertificateUntrusted is the appropriate code when the certificate
-// is not in the server's configured trust store.
+// is not in the server's configured trust store. The audit events, the
+// [SessionObserver] and the log have the code; the client is told
+// Bad_SecurityChecksFailed instead of those for which OPC 10000-4 §6.1.3 Table
+// 100 demands it, Bad_CertificateUntrusted among them.
 //
 // When no validator is registered, the server accepts any application certificate
 // (the secure channel still enforces message security; this validator controls
 // trust-store based application-level access control).
 type ClientCertificateValidator func(certDER []byte) error
 
-// WithClientCertificateTrustList configures the server to verify connecting
-// clients' application certificates against the provided CA certificate pool.
-// Clients that present a certificate not signed by one of the provided CA
-// certificates are rejected with BadCertificateUntrusted at OpenSecureChannel
-// (CreateSession retains the same check as defense-in-depth), also when the
-// SecurityToken is renewed and the certificate, or a CA, has expired since.
+// WithClientCertificateTrustList is [WithClientTrustList] with trusted
+// certificates only: a client whose application certificate is neither one of
+// them nor issued by one is rejected at OpenSecureChannel, also when the
+// SecurityToken is renewed and the certificate, a CA or a revocation list has
+// expired since (CreateSession retains the same check as defense-in-depth).
 //
-// Each caCertDER is a DER-encoded X.509 CA certificate (or a trusted
-// self-signed application instance certificate). Brainpool and Ed448 keys
-// are supported; see uapolicy.VerifyCertificate.
+// Each caCertDER is a DER-encoded X.509 CA certificate or a trusted
+// application instance certificate. A self-signed one needs nothing else. The
+// clients of a CA, and a CA-issued certificate that is listed itself, need the
+// current revocation list of the CA, which this option has no place for (OPC
+// 10000-4 §6.1.3 Table 100, Find Revocation List): use [WithClientTrustList],
+// give the server the lists with [Server.SetClientTrustList] before it starts,
+// or accept their absence with [WithTrustListValidation].
+//
+// Brainpool and Ed448 keys are supported; see uapolicy.VerifyCertificate.
 // Passing an empty list configures a server that rejects all client certificates.
 func WithClientCertificateTrustList(caCertDER ...[]byte) Option {
 	return func(s *serverConfig) error {
-		pool := x509.NewCertPool()
-		anchors := make([]*x509.Certificate, 0, len(caCertDER))
-		for _, der := range caCertDER {
-			cert, err := uapolicy.ParseCertificate(der)
-			if err != nil {
-				return fmt.Errorf("WithClientCertificateTrustList: %w", err)
-			}
-			pool.AddCert(cert)
-			anchors = append(anchors, cert)
-		}
-		s.clientCertificateValidator = func(certDER []byte) error {
-			if len(certDER) == 0 {
-				return nil // no certificate presented; non-certificate channel
-			}
-			// A client may send its certificate chain (Part 6 §6.7.2: the
-			// application instance certificate followed by its issuers;
-			// UA-.NETStandard does): the leaf is verified, the rest are
-			// candidate intermediates, never trust anchors.
-			certs, err := uapolicy.ParseCertificates(certDER)
-			if err != nil || len(certs) == 0 {
-				return ua.StatusBadCertificateInvalid
-			}
-			if err := uapolicy.VerifyCertificate(certs, pool, anchors); err != nil {
-				return ua.StatusBadCertificateUntrusted
-			}
-			return nil
+		if sc := s.setClientTrust(&ua.TrustListDataType{TrustedCertificates: caCertDER}); sc != ua.StatusOK {
+			return fmt.Errorf("WithClientCertificateTrustList: %w", sc)
 		}
 		return nil
 	}
@@ -488,12 +471,12 @@ func WithClientCertificateTrustList(caCertDER ...[]byte) Option {
 // their SecurityToken is renewed. The certificate the validator gets is the one the client
 // sent, which may be followed by its issuers (Part 6 §6.7.2).
 //
-// It replaces the validator of [WithClientCertificateTrustList] (the option
-// given last applies) and cannot be combined with [WithPushManagement], which
+// It replaces the trust list of [WithClientTrustList] and
+// [WithClientCertificateTrustList] (the option given last applies) and cannot be combined with [WithPushManagement], which
 // validates against its own trust list.
 func WithClientCertificateValidator(v ClientCertificateValidator) Option {
 	return func(s *serverConfig) error {
-		s.clientCertificateValidator = v
+		s.clientCertificateValidator, s.clientCheck, s.clientTrust = v, nil, nil
 		return nil
 	}
 }

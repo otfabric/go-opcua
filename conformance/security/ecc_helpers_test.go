@@ -41,6 +41,8 @@ type eccPKI struct {
 
 	// A P-256 CA and a client certificate issued by it, for trust lists.
 	caCert []byte
+	caCRL  []byte // revokes nothing, as those of crls, per curve
+	crls   map[string][]byte
 	issued *eccIdentity
 
 	// By curve: user identity certificates, CAs and client certificates
@@ -94,6 +96,8 @@ func adaptECC(src *testpki.ECC) *eccPKI {
 		stranger: conv(src.Stranger),
 		edUser:   conv(src.EdUser),
 		caCert:   src.CACert,
+		caCRL:    src.CACRL,
+		crls:     src.CRLs,
 		issued:   conv(src.Issued),
 
 		users:      map[string]*eccIdentity{},

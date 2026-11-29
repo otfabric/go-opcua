@@ -5,6 +5,7 @@ package server_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -556,7 +557,13 @@ func TestPubSubMethodContracts(t *testing.T) {
 	res = psCall(t, c, conn, nid(id.PubSubConnectionTypeAddReaderGroup), eoArg(pubsub.ReaderGroup("rg")))
 	require.Equal(t, ua.StatusOK, res.StatusCode)
 	rg := res.OutputArguments[0].Value().(*ua.NodeID)
-	before := srv.PubSub().Components()
+	// The runtime starts the components on its own: the calls are compared
+	// with the state they end in.
+	var before []pubsub.ComponentInfo
+	require.Eventually(t, func() bool {
+		before = srv.PubSub().Components()
+		return len(before) == 3 && !slices.ContainsFunc(before, func(c pubsub.ComponentInfo) bool { return c.State != ua.PubSubStateOperational })
+	}, 10*time.Second, 5*time.Millisecond)
 
 	for _, tc := range []struct{ obj, method *ua.NodeID }{
 		{ps, nid(id.PublishSubscribeAddConnection)},

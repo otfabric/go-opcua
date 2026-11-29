@@ -7,10 +7,13 @@ import (
 	"context"
 	"crypto"
 	"crypto/rand"
+	"crypto/subtle"
+	"crypto/x509/pkix"
 	"encoding/binary"
 	"fmt"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/trustlist"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uapolicy"
 	"github.com/otfabric/go-opcua/uasc"
@@ -103,20 +106,22 @@ func (s *SessionService) CreateSession(ctx context.Context, sc *uasc.SecureChann
 		clientCert = nil
 	}
 	sess.remoteCertificate = clientCert
+	sess.applicationURI = clientApplicationURI(req)
 
 	// Validate the client's application certificate against the server's
 	// configured trust store (Part 4 §5.7.2.2, §6.1.3). Skip validation when
 	// no validator is configured (the secure channel still enforces message
 	// integrity; this is an additional application-level trust check).
 	if s.srv.cfg.clientCertificateValidator != nil && len(clientCert) > 0 {
-		var err error
-		outside(ctx, func(context.Context) { err = s.srv.cfg.clientCertificateValidator(clientCert) })
-		if err != nil {
-			s.srv.cfg.logger.Warn("client certificate rejected", "error", err)
+		var check certCheck
+		outside(ctx, func(context.Context) { check = s.srv.cfg.checkClientCertificate(clientCert) })
+		reportCheck(ctx, check)
+		if check.err != nil {
+			s.srv.cfg.logger.Warn("client certificate rejected", "error", check.err)
 			// The client never learns of the session: do not keep it
 			// until its timeout.
 			_ = s.srv.sb.Close(sess.AuthTokenID)
-			return nil, err
+			return nil, trustlist.ServiceStatus(check.status())
 		}
 	}
 
@@ -283,11 +288,10 @@ func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureCha
 		}
 	}
 
-	// The data of an issued token is a secret like a password. With an ECC
-	// security policy it arrives as an EccEncryptedSecret; the role mapper
-	// gets the token the issuer created.
-	if issued, ok := identity.(*ua.IssuedIdentityToken); ok && uapolicy.IsECC(s.userTokenPolicy(sc)) {
-		data, st := s.decryptEccSecret(sc, sess, issued.TokenData, prevNonce)
+	// The data of an issued token is a secret like a password. The validator
+	// and the role mapper get the token the issuer created.
+	if issued, ok := identity.(*ua.IssuedIdentityToken); ok {
+		data, st := s.decryptIssuedToken(sc, sess, issued, prevNonce)
 		if st != ua.StatusOK {
 			s.srv.cfg.logger.Warn("ActivateSession issued token: cannot decrypt token data", "status", st)
 			return nil, st
@@ -310,6 +314,10 @@ func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureCha
 			s.srv.cfg.logger.Info("ActivateSession issued token rejected by validator", "error", err)
 			return nil, ua.StatusBadIdentityTokenRejected
 		}
+		if !s.srv.checkJWT(sc, issued) {
+			s.srv.cfg.logger.Info("ActivateSession issued token rejected: the exp or cnf claim")
+			return nil, ua.StatusBadIdentityTokenRejected
+		}
 	}
 
 	// Validate X.509 identity token (OPC UA Part 4 §5.7.3.1, §7.40.5).
@@ -323,7 +331,12 @@ func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureCha
 	// that contains the same ClientUserId as the token currently associated
 	// with the Session" (Part 4 §5.7.3.1) when the session moves to another
 	// channel.
-	issued := s.srv.issuedUserOf(ctx, identity)
+	now := time.Now()
+	issued, expires := s.srv.issuedUserOf(ctx, identity), s.srv.identityExpiry(ctx, identity, now)
+	if !expires.IsZero() && !now.Before(expires) {
+		s.srv.cfg.logger.Info("ActivateSession rejected: the issued token expired", "expired", expires)
+		return nil, ua.StatusBadIdentityTokenRejected
+	}
 	current, currentIssued := sess.identity()
 	if rebind && !sameIdentity(current, identity, currentIssued, issued) {
 		s.srv.cfg.logger.Warn("ActivateSession rejected: new channel with another user identity")
@@ -345,8 +358,7 @@ func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureCha
 	if uname, ok := identity.(*ua.UserNameIdentityToken); ok {
 		identity = withoutSecrets(uname)
 	}
-	sess.setIdentity(identity, issued)
-	grant()
+	sess.setIdentity(identity, issued, expires, grant)
 
 	if sc != nil {
 		sess.channel.Store(sc)
@@ -462,6 +474,7 @@ func (s *SessionService) validateX509UserToken(
 	if v := s.srv.cfg.x509UserValidator; v != nil {
 		var err error
 		outside(ctx, func(context.Context) { err = v(tok.CertificateData) })
+		reportCheck(ctx, certCheck{err: err})
 		if err != nil {
 			s.srv.cfg.logger.Info("ActivateSession X.509 user token rejected by validator",
 				"subject", userCert.Subject.String(),
@@ -510,47 +523,40 @@ func (s *SessionService) checkChannelSecurity(sc *uasc.SecureChannel) ua.StatusC
 
 // decryptUserPassword returns the clear-text password of a UserNameIdentityToken.
 //
-// When the token carries no EncryptionAlgorithm the password is already clear
-// text (unsecured token policy). Otherwise the secret was encrypted with the
-// server certificate's public key using the asymmetric algorithm of the
-// security policy of the token policy, which is that of the SecureChannel
-// unless the token policy names one (see tokenSecurityPolicy), and has the
-// layout (Part 4 §7.40.2.2):
+// The security policy of the token is that of its UserTokenPolicy, or that of
+// the SecureChannel if the token policy names none (tokenSecurityPolicy; Part
+// 4 §7.40.4, Table 189):
+//
+//   - None: the password is clear text;
+//   - an ECC policy: the password is an EccEncryptedSecret, whatever the token
+//     says about its EncryptionAlgorithm (decryptEccSecret);
+//   - an RSA policy: the password is an RsaEncryptedSecret (§7.40.2.4, for
+//     passwords of more than 64 bytes) or in the legacy format of §7.40.2.2.
+//     "This token shall be encrypted by the Client if required by the
+//     SecurityPolicy of the UserTokenPolicy": a password in clear text is
+//     refused.
+//
+// The legacy format is encrypted with the server certificate's public key and
+// the asymmetric algorithm of the policy:
 //
 //	UInt32 length | password bytes | serverNonce
 //
 // The trailing nonce must match the nonce this server last issued for the
 // session, which binds the secret to this activation and prevents replay.
-//
-// With an ECC security policy there is no asymmetric encryption. The password
-// is an EccEncryptedSecret instead, whatever the token says about its
-// EncryptionAlgorithm (see decryptEccSecret).
 func (s *SessionService) decryptUserPassword(sc *uasc.SecureChannel, sess *session, tok *ua.UserNameIdentityToken, serverNonce []byte) ([]byte, ua.StatusCode) {
 	if uapolicy.IsECC(s.userTokenPolicy(sc)) {
 		return s.decryptEccSecret(sc, sess, tok.Password, serverNonce)
 	}
-	if tok.EncryptionAlgorithm == "" {
+	policyURI := s.tokenSecurityPolicy(sc, tok.PolicyID)
+	if policyURI == ua.SecurityPolicyURINone && tok.EncryptionAlgorithm == "" {
 		return tok.Password, ua.StatusOK
 	}
-	if sc == nil {
+	if uapolicy.IsRSASecret(tok.Password) {
+		return s.decryptRSASecret(sc, policyURI, tok.Password, serverNonce)
+	}
+	_, key, ok := s.secretIdentity(sc, policyURI)
+	if !ok {
 		return nil, ua.StatusBadIdentityTokenInvalid
-	}
-	policyURI := s.tokenSecurityPolicy(sc, tok.PolicyID)
-	if policyURI == ua.SecurityPolicyURINone || uapolicy.IsECC(policyURI) {
-		return nil, ua.StatusBadIdentityTokenInvalid
-	}
-	// The key of the channel: after push certificate management replaced
-	// the certificate, a channel opened before keeps the key it has.
-	var key crypto.PrivateKey
-	if policyURI == sc.SecurityPolicyURI() {
-		key = sc.LocalPrivateKey()
-	}
-	if key == nil {
-		_, k, ok := s.srv.cfg.identityFor(policyURI)
-		if !ok || k == nil {
-			return nil, ua.StatusBadIdentityTokenInvalid
-		}
-		key = k
 	}
 	enc, err := uapolicy.AsymmetricKeys(policyURI, key, nil)
 	if err != nil {
@@ -577,6 +583,58 @@ func (s *SessionService) decryptUserPassword(sc *uasc.SecureChannel, sess *sessi
 		return nil, ua.StatusBadIdentityTokenInvalid
 	}
 	return secret[:pwLen], ua.StatusOK
+}
+
+// decryptIssuedToken returns the token data of an IssuedIdentityToken as the
+// issuer created it. "This token shall be encrypted by the Client if required
+// by the SecurityPolicy of the UserTokenPolicy", and "If the token is
+// encrypted, it shall use the EncryptedSecret format" (Part 4 §7.40.6): under
+// an ECC policy it is an EccEncryptedSecret, under an RSA policy an
+// RsaEncryptedSecret, and anything else is refused. With the policy None "the
+// tokenData only contains the UTF-8 encoded tokenData".
+func (s *SessionService) decryptIssuedToken(sc *uasc.SecureChannel, sess *session, tok *ua.IssuedIdentityToken, serverNonce []byte) ([]byte, ua.StatusCode) {
+	if uapolicy.IsECC(s.userTokenPolicy(sc)) {
+		return s.decryptEccSecret(sc, sess, tok.TokenData, serverNonce)
+	}
+	policyURI := s.tokenSecurityPolicy(sc, tok.PolicyID)
+	if policyURI == ua.SecurityPolicyURINone {
+		return tok.TokenData, ua.StatusOK
+	}
+	return s.decryptRSASecret(sc, policyURI, tok.TokenData, serverNonce)
+}
+
+// decryptRSASecret returns the secret of a user identity token that is
+// protected with the RSA policy policyURI: an RsaEncryptedSecret (Part 4
+// §7.40.2.4) that is bound to the session nonce the server issued last.
+func (s *SessionService) decryptRSASecret(sc *uasc.SecureChannel, policyURI string, data, serverNonce []byte) ([]byte, ua.StatusCode) {
+	cert, key, ok := s.secretIdentity(sc, policyURI)
+	if !ok {
+		return nil, ua.StatusBadIdentityTokenInvalid
+	}
+	secret, err := uapolicy.DecryptRSASecret(policyURI, key, cert, data)
+	if err != nil || subtle.ConstantTimeCompare(secret.Nonce, serverNonce) != 1 {
+		s.srv.cfg.logger.Warn("cannot decrypt the RsaEncryptedSecret of a user identity token", "error", err)
+		return nil, ua.StatusBadIdentityTokenInvalid
+	}
+	return secret.Secret, ua.StatusOK
+}
+
+// secretIdentity returns the certificate and the key that decrypt the secret
+// of a user identity token protected with the RSA policy policyURI; false if
+// there are none.
+func (s *SessionService) secretIdentity(sc *uasc.SecureChannel, policyURI string) (cert []byte, key crypto.PrivateKey, ok bool) {
+	if sc == nil || policyURI == ua.SecurityPolicyURINone || uapolicy.IsECC(policyURI) {
+		return nil, nil, false
+	}
+	// The key of the channel: after push certificate management replaced
+	// the certificate, a channel opened before keeps the key it has.
+	if policyURI == sc.SecurityPolicyURI() {
+		if key = sc.LocalPrivateKey(); key != nil {
+			return sc.LocalCertificate(), key, true
+		}
+	}
+	cert, key, ok = s.srv.cfg.identityFor(policyURI)
+	return cert, key, ok && key != nil
 }
 
 // CloseSession implements the OPC UA CloseSession service.
@@ -780,8 +838,8 @@ func (s *SessionService) serverCertificate(sc *uasc.SecureChannel) []byte {
 // tokenSecurityPolicy returns the security policy that protects a user
 // identity token with the PolicyId policyID: the SecurityPolicyUri of the
 // UserTokenPolicy if it names one, the policy of the SecureChannel if it
-// does not (Part 4 §7.41). Only the UserName policies of opc.https and
-// opc.wss endpoints name one (see Server.tokenPolicyOverTLS).
+// does not (Part 4 §7.41). Only the UserName and IssuedToken policies of opc.https
+// and opc.wss endpoints name one (see Server.tokenPolicyOverTLS).
 func (s *SessionService) tokenSecurityPolicy(sc *uasc.SecureChannel, policyID string) string {
 	if policyID != "" {
 		for _, ep := range s.srv.Endpoints() {
@@ -945,7 +1003,8 @@ func sameChannelSecurity(a, b *uasc.SecureChannel) bool {
 
 // sameIdentity reports whether the user identity tokens a and b, of the
 // issued users ia and ib, name the same user: same token type and the same
-// user name, certificate or owner of the issued token.
+// ClientUserId (Part 5 §6.4.3), which is the user name, the subject name of
+// the certificate or the owner of the issued token.
 func sameIdentity(a, b ua.IdentityToken, ia, ib issuedUser) bool {
 	if tokenTypeOf(a) != tokenTypeOf(b) {
 		return false
@@ -956,9 +1015,35 @@ func sameIdentity(a, b ua.IdentityToken, ia, ib issuedUser) bool {
 		return bt != nil && at.UserName == bt.UserName
 	case *ua.X509IdentityToken:
 		bt, _ := b.(*ua.X509IdentityToken)
-		return bt != nil && bytes.Equal(at.CertificateData, bt.CertificateData)
+		return bt != nil && sameSubject(at.CertificateData, bt.CertificateData)
 	case *ua.IssuedIdentityToken:
 		return ia.same(ib)
 	}
 	return true
+}
+
+// sameSubject reports whether the user certificates a and b are the same or
+// have the same subject name: "If the UserIdentityToken is an
+// X509IdentityToken then the ClientUserId shall be the X509 Subject Name of
+// the Certificate" (Part 5 §6.4.3). An empty one names nobody.
+func sameSubject(a, b []byte) bool {
+	if bytes.Equal(a, b) {
+		return true
+	}
+	x, y := subjectName(a), subjectName(b)
+	return x != "" && x == y
+}
+
+// subjectName returns the subject name of a certificate with all of its
+// attributes ([pkix.Name] has the last common name only); "" without one.
+func subjectName(cert []byte) string {
+	leaf, err := uapolicy.LeafCertificate(cert)
+	if err != nil {
+		return ""
+	}
+	var name pkix.RDNSequence
+	for _, attr := range leaf.Subject.Names {
+		name = append(name, pkix.RelativeDistinguishedNameSET{attr})
+	}
+	return name.String()
 }

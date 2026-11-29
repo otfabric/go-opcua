@@ -395,10 +395,10 @@ func startPushGoServer(t *testing.T) (string, *server.Server) {
 }
 
 // startPushGoServerWith is startPushGoServer with more push management
-// settings (pm.TrustList is set to the test CA) and server options.
+// settings (pm.TrustList is set to the test CA and its revocation list) and server options.
 func startPushGoServerWith(t *testing.T, pm server.PushManagement, extra ...server.Option) (string, *server.Server) {
 	t.Helper()
-	pm.TrustList = &ua.TrustListDataType{TrustedCertificates: [][]byte{loadCACertDER(t)}}
+	pm.TrustList = testCATrustList(t)
 	return startGoServerWithOptions(t, append([]server.Option{
 		server.Certificate(loadGoServerCert(t)),
 		server.PrivateKey(loadGoServerKey(t)),

@@ -359,8 +359,8 @@ func (p callPeer) assertResetToDefaults(t *testing.T) {
 	}
 	tl := srv.TrustList()
 	if len(tl.TrustedCertificates) != 1 || !bytes.Equal(tl.TrustedCertificates[0], ca) ||
-		len(tl.TrustedCrls) != 0 || len(tl.IssuerCertificates) != 0 || len(tl.IssuerCrls) != 0 {
-		t.Fatalf("trust list after ResetToServerDefaults: %d trusted (CA %v, added %v), %d CRLs, %d issuers, %d issuer CRLs; want the test CA only",
+		!slices.EqualFunc(tl.TrustedCrls, testCATrustList(t).TrustedCrls, bytes.Equal) || len(tl.IssuerCertificates) != 0 || len(tl.IssuerCrls) != 0 {
+		t.Fatalf("trust list after ResetToServerDefaults: %d trusted (CA %v, added %v), %d CRLs, %d issuers, %d issuer CRLs; want the test CA and its CRL only",
 			len(tl.TrustedCertificates), containsCert(tl.TrustedCertificates, ca), containsCert(tl.TrustedCertificates, extra),
 			len(tl.TrustedCrls), len(tl.IssuerCertificates), len(tl.IssuerCrls))
 	}

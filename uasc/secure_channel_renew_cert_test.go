@@ -237,7 +237,9 @@ func TestRenewal_ClientCertificateRefused(t *testing.T) {
 		{fmt.Errorf("removed from the trust list"), ua.StatusBadCertificateUntrusted},
 	} {
 		var refuse atomic.Bool
+		hooked := make(chan ua.StatusCode, 8)
 		p := newCovPair(t, covECC, covOpts{tweakServer: func(c *Config) {
+			c.OpenSecureChannelHook = func(_ *ua.OpenSecureChannelRequest, sc ua.StatusCode) { hooked <- sc }
 			c.ClientCertificateValidator = func([]byte) error {
 				if refuse.Load() {
 					return tt.verdict
@@ -251,8 +253,12 @@ func TestRenewal_ClientCertificateRefused(t *testing.T) {
 		}
 		_, tok := token(p.server)
 		refuse.Store(true)
-		require.ErrorIs(t, p.client.Renew(context.Background()), tt.want)
+		require.ErrorIs(t, p.client.Renew(context.Background()), ua.StatusBadSecurityChecksFailed, "Part 4 §6.1.3 Table 100")
 		<-p.srvDone
+		for range 4 { // the issue and the renewals
+			require.Equal(t, ua.StatusOK, <-hooked)
+		}
+		require.Equal(t, tt.want, <-hooked)
 		requireDisconnected(t, p.client)
 		_, after := token(p.server)
 		require.Equal(t, tok, after, "no token was issued")

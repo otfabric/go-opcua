@@ -73,9 +73,22 @@ func TestGroups_HTTPS(t *testing.T) {
 	require.Len(t, certs, 1)
 	require.True(t, types[0].Equal(httpsType))
 	require.Equal(t, res.Certificate, certs[0])
-	_, certs, err = ca.GetCertificates(ctx, appID, nil)
+	_, certs, err = ca.GetCertificates(ctx, appID, e.gds.DefaultApplicationGroup())
 	require.NoError(t, err)
 	require.Empty(t, certs)
+	// "If null, the CertificateManager shall return the Certificates for all
+	// CertificateGroups assigned to the application" (§7.9.8).
+	types, certs, err = ca.GetCertificates(ctx, appID, nil)
+	require.NoError(t, err)
+	require.Equal(t, [][]byte{res.Certificate}, certs)
+	require.True(t, types[0].Equal(httpsType))
+	// The group is not one of a client's: "not valid for the application".
+	client := record("urn:otfabric:test:https-client", "")
+	client.ApplicationType, client.DiscoveryURLs, client.ServerCapabilities = ua.ApplicationTypeClient, nil, nil
+	clientID, err := e.admin().RegisterApplication(ctx, client)
+	require.NoError(t, err)
+	_, _, err = ca.GetCertificates(ctx, clientID, httpsGroup)
+	require.ErrorIs(t, err, ua.StatusBadInvalidArgument)
 
 	// A key the GDS generates, ECDSA as the GDS has no RSA CA.
 	reqID, err = ca.StartNewKeyPairRequest(ctx, appID, &gds.NewKeyPairRequest{CertificateGroup: httpsGroup})

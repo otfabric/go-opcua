@@ -102,7 +102,7 @@ func indexOf(samples []dataChange, handle uint32) int {
 // subscriptions and a ModifySubscription with a longer lifetime, and keeps
 // its queue for the session that takes it over.
 func TestServerMethods_SetSubscriptionDurable(t *testing.T) {
-	c, f, url := rawSetup(t)
+	c, c2, f, _ := transferSetup(t)
 	ctx := context.Background()
 	sub := newRawSub(t, c, rawSubParams{})
 
@@ -137,7 +137,6 @@ func TestServerMethods_SetSubscriptionDurable(t *testing.T) {
 		writeInt32(t, c, f.Int32, int32(1000+i))
 	}
 	// Another session takes the subscription over with its queue.
-	c2 := newClient(t, url)
 	tr, err := c2.TransferSubscriptions(ctx, []uint32{sub.id}, false)
 	require.NoError(t, err)
 	require.Equal(t, ua.StatusOK, tr.Results[0].StatusCode)

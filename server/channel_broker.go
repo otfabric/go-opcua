@@ -76,9 +76,9 @@ type channelBroker struct {
 	msgChan chan inbound
 	logger  *slog.Logger
 
-	// clientCertificateValidator is copied onto each new SecureChannel Config
-	// so untrusted client certs can be rejected at OpenSecureChannel.
-	clientCertificateValidator ClientCertificateValidator
+	// checkClient validates the client certificates of OpenSecureChannel;
+	// nil accepts them.
+	checkClient func(der []byte) certCheck
 
 	// eccSignLegacyKeyLength is copied onto each new SecureChannel Config
 	// (ECCSignLegacyKeyLength).
@@ -94,9 +94,10 @@ type channelBroker struct {
 	onRequest func(secureChannelID uint32, hdr *ua.RequestHeader)
 
 	// channelOpened is told about every OpenSecureChannel request of a
-	// channel and the status it was answered with, channelClosed about the
-	// end of a channel that was opened (session_audit.go).
-	channelOpened func(sc *uasc.SecureChannel, id uint32, req *ua.OpenSecureChannelRequest, status ua.StatusCode)
+	// channel, its result and that of the validation of the client
+	// certificate, channelClosed about the end of a channel that was opened
+	// (session_audit.go).
+	channelOpened func(sc *uasc.SecureChannel, id uint32, req *ua.OpenSecureChannelRequest, status ua.StatusCode, check certCheck)
 	channelClosed func(id uint32)
 }
 
@@ -120,25 +121,29 @@ func (c *channelBroker) channelID(sc *uasc.SecureChannel) uint32 {
 	return 0
 }
 
-func newChannelBroker(l *slog.Logger, endpointURL string, clientCertValidator ClientCertificateValidator) *channelBroker {
+func newChannelBroker(l *slog.Logger, endpointURL string, checkClient func(der []byte) certCheck) *channelBroker {
 	rng := mrand.New(mrand.NewSource(time.Now().UnixNano()))
 	return &channelBroker{
-		endpoints:                  make(map[string]*ua.EndpointDescription),
-		endpointURL:                endpointURL,
-		s:                          make(map[uint32]*uasc.SecureChannel),
-		writers:                    make(map[*uasc.SecureChannel]*channelWriter),
-		msgChan:                    make(chan inbound),
-		secureChannelID:            uint32(rng.Int31()),
-		secureTokenID:              uint32(rng.Int31()),
-		logger:                     l,
-		clientCertificateValidator: clientCertValidator,
+		endpoints:       make(map[string]*ua.EndpointDescription),
+		endpointURL:     endpointURL,
+		s:               make(map[uint32]*uasc.SecureChannel),
+		writers:         make(map[*uasc.SecureChannel]*channelWriter),
+		msgChan:         make(chan inbound),
+		secureChannelID: uint32(rng.Int31()),
+		secureTokenID:   uint32(rng.Int31()),
+		logger:          l,
+		checkClient:     checkClient,
 	}
 }
 
 // newServerChannelBroker returns the channel broker of a server with its
 // SecureChannel settings.
 func newServerChannelBroker(cfg *serverConfig, endpointURL string) *channelBroker {
-	cb := newChannelBroker(cfg.logger, endpointURL, cfg.clientCertificateValidator)
+	var check func([]byte) certCheck
+	if cfg.clientCertificateValidator != nil {
+		check = cfg.checkClientCertificate
+	}
+	cb := newChannelBroker(cfg.logger, endpointURL, check)
 	cb.eccSignLegacyKeyLength = cfg.eccSignLegacyKeyLength
 	return cb
 }
@@ -167,13 +172,16 @@ func (c *channelBroker) RegisterConn(ctx context.Context, conn *uacp.Conn, local
 	// (Part 4 §6.1.7): the requests that still wait for the handler are
 	// dropped with the writer.
 	var w *channelWriter
-	if validate := c.clientCertificateValidator; validate != nil {
+	var check certCheck
+	if validate := c.checkClient; validate != nil {
 		cfg.ClientCertificateValidator = func(der []byte) error {
-			err := validate(der)
-			if err != nil {
-				w.refused.Store(true)
+			check = validate(der)
+			if check.err == nil {
+				return nil
 			}
-			return err
+			c.logger.Warn("client certificate rejected", "channel_id", conn.ID(), "error", check.err)
+			w.refused.Store(true)
+			return check.status()
 		}
 	}
 	cfg.ECCSignLegacyKeyLength = c.eccSignLegacyKeyLength
@@ -194,7 +202,8 @@ func (c *channelBroker) RegisterConn(ctx context.Context, conn *uacp.Conn, local
 			if status == ua.StatusOK {
 				opened = true
 			}
-			hook(sc, secureChannelID, req, status)
+			hook(sc, secureChannelID, req, status, check)
+			check = certCheck{}
 		}
 	}
 
@@ -386,7 +395,19 @@ const refusedDrainTimeout = 5 * time.Second
 //
 // A channel that is being opened with the list before is not missed: it is
 // registered, with its certificate, before the validator is asked.
-func (c *channelBroker) recheckChannels(validate func([]byte) error) {
+//
+// audit is told the result of each validation.
+func (c *channelBroker) recheckChannels(validate func([]byte) certCheck, audit func(cert []byte, check certCheck) []byte) {
+	type result struct {
+		cert  []byte
+		check certCheck
+	}
+	var results []result
+	defer func() {
+		for _, r := range results {
+			audit(r.cert, r.check)
+		}
+	}()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
@@ -397,11 +418,12 @@ func (c *channelBroker) recheckChannels(validate func([]byte) error) {
 		if len(cert) == 0 {
 			continue
 		}
-		err := validate(cert)
-		if err == nil {
+		check := validate(cert)
+		results = append(results, result{cert, check})
+		if check.err == nil {
 			continue
 		}
-		c.logger.Warn("the trust list no longer accepts the client certificate, closing the secure channel", "secure_channel_id", id, "error", err)
+		c.logger.Warn("the trust list no longer accepts the client certificate, closing the secure channel", "secure_channel_id", id, "error", check.err)
 		w := c.writers[sc]
 		w.refused.Store(true)
 		c.wg.Add(1)
@@ -412,6 +434,20 @@ func (c *channelBroker) recheckChannels(validate func([]byte) error) {
 			w.close()
 		}()
 	}
+}
+
+// spawn runs f on a goroutine that Close waits for.
+func (c *channelBroker) spawn(f func()) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return
+	}
+	c.wg.Add(1)
+	go func() {
+		defer c.wg.Done()
+		f()
+	}()
 }
 
 // forward hands the requests receive queued for a channel to the request

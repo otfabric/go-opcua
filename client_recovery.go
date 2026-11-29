@@ -50,11 +50,31 @@ type recovery struct {
 	// available are the sequence numbers the server holds for
 	// retransmission, per subscription transferred (Part 4 §5.14.7.2).
 	available map[uint32][]uint32
+	// refused is why the server did not transfer a subscription.
+	refused map[uint32]ua.StatusCode
 	// republished is what was republished so far, per subscription.
 	republished map[uint32]republishResult
 	// attempts counts the Republish requests for the next message of a
 	// subscription that were not answered.
 	attempts map[uint32]int
+}
+
+// refuse notes that the server did not transfer the subscription id.
+func (r *recovery) refuse(id uint32, st ua.StatusCode) {
+	if r.refused == nil {
+		r.refused = map[uint32]ua.StatusCode{}
+	}
+	r.refused[id] = st
+}
+
+// recreatedDetail is the Detail of the SubscriptionRecoveryEvent of the
+// subscription id that was recreated.
+func (r *recovery) recreatedDetail(id uint32) string {
+	const detail = "subscription recreated as new; previous notification history lost"
+	if st, ok := r.refused[id]; ok {
+		return fmt.Sprintf("%s: the server did not transfer it, %v", detail, st)
+	}
+	return detail
 }
 
 // add adds rr to what was republished of the subscription id.

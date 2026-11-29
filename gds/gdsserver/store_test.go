@@ -320,6 +320,8 @@ func TestCRLRefresh(t *testing.T) {
 		return c
 	}
 	first := crl()
+	require.WithinDuration(t, clk.now().Add(-5*time.Minute), first.ThisUpdate, time.Minute, "a peer whose clock is behind")
+	require.WithinDuration(t, clk.now().Add(10*time.Hour), first.NextUpdate, time.Minute)
 	clk.advance(4 * time.Hour)
 	require.Zero(t, crl().Number.Cmp(first.Number))
 	clk.advance(2 * time.Hour)

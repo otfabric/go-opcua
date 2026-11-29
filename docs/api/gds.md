@@ -241,7 +241,9 @@ type CertificateUpdate struct {
 	CertificateType *ua.NodeID
 	// Certificate is the new application instance certificate (DER).
 	Certificate []byte
-	// IssuerCertificates are the CA certificates that issued it (DER).
+	// IssuerCertificates are the CA certificates that issued it (DER). A
+	// server ignores those of an application instance certificate: they
+	// have to be in the trust list of the group.
 	IssuerCertificates [][]byte
 	// PrivateKeyFormat ("PEM" or "PFX") and PrivateKey carry the private
 	// key of a certificate the server did not request; both are empty when
@@ -313,7 +315,7 @@ CertificateGroups browses the certificate groups of the server: the default ones
 func (g *Client) CreateSelfSignedCertificate(ctx context.Context, req *SelfSignedCertificate) ([]byte, error)
 ```
 
-CreateSelfSignedCertificate has the server create a new key and a self-signed certificate for it, which replaces the current certificate of the type when the changes are applied. It returns the certificate.
+CreateSelfSignedCertificate has the server create a new key and a self-signed certificate for it when the changes are applied. It returns the certificate. A type that has a certificate is Bad\_InvalidState: call DeleteCertificate first, in the same transaction to replace it.
 
 #### func (Client) CreateSigningRequest
 
@@ -472,7 +474,7 @@ ClientOptions configures an opcua.Client with the enrollment: the certificate an
 func (e *Enrollment) ServerOptions() []server.Option
 ```
 
-ServerOptions configures a server.Server with the enrollment: the application identity, and push management (server.WithPushManagement) with the trust list, so that the server validates client certificates against the trust list and its CRLs and can be managed by the push model afterwards.
+ServerOptions configures a server.Server with the enrollment: the application identity, and push management (server.WithPushManagement) with the trust list, so that the server validates client certificates against the trust list and its CRLs and can be managed by the push model afterwards. A CA of the trust list without a current revocation list issues no accepted certificate, unless server.WithTrustListValidation excuses it. A server that runs longer than the revocation lists are valid reads the trust list again and passes it to server.Server.SetClientTrustList.
 
 ### type Error
 
@@ -751,17 +753,21 @@ type SelfSignedCertificate struct {
 	// CertificateGroup is the certificate group (nil: the
 	// DefaultApplicationGroup).
 	CertificateGroup *ua.NodeID
-	// CertificateType is the type of the certificate to replace (nil: a
-	// null NodeId).
+	// CertificateType is the type of the certificate to create (nil: a
+	// null NodeId). The group has no certificate of the type.
 	CertificateType *ua.NodeID
 	// SubjectName is the subject as X.500 name value pairs separated by
-	// '/'; empty keeps the subject of the current certificate.
+	// '/'. It may be empty for an application instance certificate; that of
+	// an HttpsCertificateType has a DNS name or IP address as common name.
 	SubjectName string
-	// DNSNames and IPAddresses are the names of the certificate; with both
-	// empty the server keeps those of the current certificate.
+	// DNSNames and IPAddresses are the names of the certificate, at least
+	// one.
 	DNSNames    []string
 	IPAddresses []string
-	// LifetimeInDays is the validity (0: the server's default).
+	// LifetimeInDays is the length of the validity period, which begins
+	// one day before the call. The server of this module refuses less than 2,
+	// 0 among them, with Bad_NotSupported; what another server does with 0 is
+	// not defined (OPC 10000-12 §7.10.6).
 	LifetimeInDays uint16
 	// KeySizeInBits is the size of the new key (0: the server's default).
 	KeySizeInBits uint16

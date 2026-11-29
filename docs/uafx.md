@@ -413,7 +413,8 @@ earliest.
 
 A server that audits reports an AuditUpdateMethodResultEventType event for
 each call of EstablishConnections and CloseConnections (§6.2.4.2, §6.2.5.1, §8.4), with the
-AutomationComponent as its SourceNode.
+AutomationComponent as its SourceNode and the SourceName `Attribute/Call`
+(OPC 10000-5 §6.4.27).
 
 ### Verification
 
@@ -1176,8 +1177,10 @@ commit that changes the Name of an established endpoint is refused
 returns its `RunResult`: the state it ended in, the ConnectionsDiagnostics
 (§10.19), a `Failure` per failed endpoint, and the endpoints it created,
 closed or could not decide. `Status` is the live state of a set, `Counters`
-the call counters of §6.7.2. Every call of a run carries the AuditEntryId
-`fxcm:<set>:run:<n>` (§6.7.3.2).
+the call counters of §6.7.2. Every request of a run carries the AuditEntryId
+`fxcm:<set>:run:<n>`, every EstablishConnections and CloseConnections call
+its own, `fxcm:<set>:run:<n>:call:<n>` (§6.7.3.2; [Audit events of the
+calls](#audit-events-of-the-calls)).
 
 | Action | What the run does |
 |---|---|
@@ -1897,6 +1900,10 @@ LastTransition.Id. The outcome is in the events and the state of the set:
   ProcessingSucceededEventType and ProcessingFailedEventType (§8.6 to
   §8.9) on transitions 1 and 4, 2 and 3 of §6.9.2, SourceNode the
   ConnectionManager, with ConnectionConfigurationSetNode, Name and Action.
+  They are at the ConnectionManager, whose EventNotifier has the
+  SubscribeToEvents bit (OPC 10000-3 §4.7.1), and at the Server Object ("All
+  Events of the Server shall be accessible subscribing to the Events of the
+  Server Object", OPC 10000-5 §8.3.2): the same event, once at each.
 - AggregatedCurrentState is TRUE while one or more sets are in Error
   (§6.7.2).
 - The Diagnostics FunctionalGroup holds EstablishCallCount,
@@ -1914,6 +1921,51 @@ every call reports an AuditUpdateMethodResultEventType event, also one
 refused before it reaches a set (bad arguments, an unknown Action, a
 ConnectionManager that is closing), and every write of a set an AuditUpdateConnectionConfigurationSetEventType event
 (§8.5).
+
+### Audit events of the calls
+
+With auditing on, the server reports an AuditClientUpdateMethodResultEventType
+event for every EstablishConnections call of the Manager (§6.7.3.2), and for
+every CloseConnections call, which changes the state of the system too (OPC
+10000-4 §6.5.9), at the Server Object and the ConnectionManager:
+
+| Field | Value |
+|---|---|
+| SourceNode, SourceName | the ConnectionConfigurationSet (the ConnectionManager when the set is gone); `Client/Call` (OPC 10000-5 §6.4.36, §6.4.37) |
+| ActionTimeStamp, Status, StatusCodeId | when the call was sent; FALSE for a Bad status; the status of the call, of its error when no response came |
+| ClientAuditEntryId | the AuditEntryId of the call. The audit event of the AutomationComponent has the same one |
+| ClientUserId | null: the Manager does not know the identity its Dialer uses |
+| ServerUri | the ApplicationUri of the server, from the session of a `ClientDialer` or another `IdentifiedSession`, from Server.ServerArray with a Store, else the ServerUri of the ServerAddress |
+| ObjectId, MethodId | with a namespaceUri and serverIndex 0 |
+| InputArguments, OutputArguments | all of them. The structures of EstablishConnections have the TypeIds of this server, so that its clients decode them; the NodeIds in the arguments are those of the server of the call |
+
+No argument of these Methods is for a secret: EstablishConnections passes the
+CommandMask, the AssetVerifications, the ConnectionEndpointConfigurations,
+the ReserveCommunicationIds and the CommunicationConfigurations (§6.2.4.2),
+CloseConnections the NodeIds of the endpoints and Remove (§6.2.5.1). The keys
+of a SecurityGroup are in no call of the Manager: the AutomationComponents
+pull them from the SKS. What the application puts in the values of the
+ConfigurationData or in the properties of the PubSub configuration is in the
+events, as it is in those of the AutomationComponent (§6.2.4.2): OPC 10000-5
+§6.4.27 and §6.4.37 have no exception for an argument. An
+`EventAccessController` decides which sessions receive audit events. The
+AddSecurityGroup and RemoveSecurityGroup calls to the SKS (no keys in their
+arguments) carry the AuditEntryId of the run and have no event here.
+
+An error a CloseConnections call returned is a CloseConnectionErrorEventType
+event (§8.11) at the Server Object and the ConnectionManager, with and without
+auditing and a log, one per endpoint: the ErrorCode the call returned for it
+(of the call when it failed as a whole), ErrorCodeNode the Connection,
+SourceNode the set, SourceName the Connection, a Message with the FxErrorEnum
+value, ConditionClassId LogEntryConditionClassType, and GroupingId. It is
+reported for every such error, also in the rollback of a run whose endpoint
+had failed before, and not for Bad_NodeIdUnknown, with which an endpoint that
+does not exist counts as closed. Library interpretation: "GroupingId shall
+contain the string representation of the NodeId associated with the close
+activity" is the ConnectionEndpoint on its server; neither
+CloseConnectionErrorEventType nor BaseLogEventType declares the field. An
+EstablishConnectionErrorEventType event is not generated (§8.10: "The
+generation of this Event is not required").
 
 ### The configuration file
 
@@ -2073,7 +2125,7 @@ recs, err := uafx.ReadLog(ctx, c, logNode, uafx.GetRecordsRequest{
 
 | What | Severity | EventType | SourceNode | SourceName | AdditionalData |
 |---|---|---|---|---|---|
-| A call of EstablishConnections or CloseConnections (§6.2.2: "shall produce LogRecords for all calls") | 100 Good, 200 Uncertain, 250 Bad | AuditUpdateMethodResultEventType | the AutomationComponent | `Method/<name>` | StatusCodeId (§8.4); ErrorCode when not Good |
+| A call of EstablishConnections or CloseConnections (§6.2.2: "shall produce LogRecords for all calls") | 100 Good, 200 Uncertain, 250 Bad | AuditUpdateMethodResultEventType | the AutomationComponent | `Attribute/Call` | StatusCodeId (§8.4); ErrorCode when not Good |
 | The cleanup of an endpoint whose CleanupTimeout expired (§6.6.2) | 200; 250 when the close failed | AuditConnectionCleanupEventType | the FunctionalEntity | the BrowseName of the endpoint | RemovedEndpoint, RelatedEndpoint (§8.3); ErrorCode when the close failed |
 
 A call that carries a SpanContext (`opcua.WithSpanContext`) gets a
@@ -2091,7 +2143,8 @@ events have the ConditionClassId LogEntryConditionClassType (§8.2 to §8.4).
 | A call of ProcessConnectionConfigurationSets, one record per set (§6.7.5) | the set | the ApplicationUri of the client | `ConnectionManager/ProcessConnection <FxProcess> of <set>: <result>` | StatusCodeId; ErrorCode |
 | A call of either without sets or with wrong arguments (§6.7.2: "all calls") | the ConnectionManager | the ApplicationUri of the client | the tag, the action and the result | StatusCodeId; ErrorCode |
 | An EstablishConnections or CloseConnections call of the Manager, one record per Connection it carried (§6.7.3.2) | the set | the BrowseName of the Connection, `ConnectionManager` for a call without endpoints | the Method, the CommandMask, the ServerAddress and the outcome | ServerAddress, CommandMask (establish), StatusCodeId; ErrorCode |
-| A failure of a run, one record per endpoint that failed (§8.10, §8.11) | the set | the BrowseName of the Connection, `ConnectionManager` for a failure without one | the action, the endpoint, the FxErrorEnum value and the StatusCode | ErrorCode, ErrorCodeNode, FxError |
+| An error a CloseConnections call returned, one record per endpoint (§8.11) | the set | the BrowseName of the Connection | the call, the endpoint, the FxErrorEnum value and the StatusCode | ErrorCode, ErrorCodeNode, FxError, GroupingId |
+| Another failure of a run, one record per endpoint that failed (§8.10, §8.11) | the set | the BrowseName of the Connection, `ConnectionManager` for a failure without one | the action, the endpoint, the FxErrorEnum value and the StatusCode | ErrorCode, ErrorCodeNode, FxError |
 | A transition with a HasEffect (§6.9.2) | the set | the BrowseName of the Transition | the transition with its FromState and ToState and the Action | ConnectionConfigurationSetNode, Name, Action (§8.6) |
 | A change of the ConnectionState of a Connection, with `fxcm.Options.Monitor` (§6.8.2: "the change of state of all Connections should be logged") | the set | the BrowseName of the Connection | `state of <Connection> from <ConnectionState> to <ConnectionState>` | |
 | A write of a SelectionList Variable (§6.8.2) | the Variable | its BrowseName | the BrowseName of the set and the old and new values | OldValue, NewValue, StatusCodeId; ErrorCode |
@@ -2110,11 +2163,14 @@ SpanContext, as before.
 The records come from the Events of the Manager. `Event.Connections`,
 `Event.CommandMask` and `Event.Trace` are set on an `EventCall`,
 `Event.StateChanges` (`ConnectionStateChange`) on the Events with a Record
-and the EventTransitions of a Manager that monitors, and `Event.Failures` (`RunFailure`) on the EventTransition at the end of a run.
+and the EventTransitions of a Manager that monitors, and `Event.Failures`
+(`RunFailure`) on the EventTransition at the end of a run and on an
+`EventCall` of CloseConnections (the errors it returned).
 The failure records have the EventType EstablishConnectionErrorEventType,
-or CloseConnectionErrorEventType for a CloseConnectionError. These records
-are made without an Event (§6.7.2; §8.10: "The generation of this Event is not
-required"). With
+or CloseConnectionErrorEventType for a CloseConnectionError. Those of an
+error CloseConnections returned are the records of their event ([Audit events
+of the calls](#audit-events-of-the-calls)); the others are made without an
+Event (§6.7.2). With
 the log, the events of §8.4 (AuditUpdateMethodResultEventType) and §8.6
 (the processing events) have the ConditionClassId
 LogEntryConditionClassType. Library interpretation: the
@@ -2250,9 +2306,9 @@ The test address space is `internal/testutil/fxtest`.
   implemented, so neither Facet is claimed. They have no
   ReleaseContinuationPoint (Optional, §5.4). The AdditionalData of the record
   of a call are its ServerAddress and CommandMask, not its structures. The
-  ConnectionManager generates no CloseConnectionErrorEventType event (§8.11)
-  and no AuditClientUpdateMethodResultEventType event for its calls, and
-  passes no AuditEntryId with them (§6.7.3.2).
+  audit events of the calls of the ConnectionManager have no ClientUserId, and
+  the calls to its SKS have no event ([Audit events of the
+  calls](#audit-events-of-the-calls)).
 - QoS ([QoS](#qos)): delivery is best effort only. The QoS configuration of
   both sides is validated: a WriterGroup QoS outside the SupportedQos of the
   PublisherCapabilities and a DataSetReader QoS outside that of the

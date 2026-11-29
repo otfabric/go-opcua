@@ -38,7 +38,7 @@ type serverCertValidator struct {
 	// trustList is the list of TrustList and Client.SetTrustList, nil
 	// without one; trustListOptions are those of TrustListValidation.
 	trustList        atomic.Pointer[trustlist.List]
-	trustListOptions ua.TrustListValidationOptions
+	trustListOptions trustlist.Options
 	onUntrusted      UntrustedCertificateHandler
 
 	// now is the clock of the validation against a trust list, nil for
@@ -1229,7 +1229,9 @@ func (cfg *Config) validateServerCertificate(der []byte, securityMode ua.Message
 
 	// A certificate that is valid but not trusted, which the handler of
 	// OnUntrustedCertificate decides about, has to pass the checks below too.
-	chainErr := cfg.certValidator.verifyChain(certs)
+	chainErr := cfg.certValidator.verifyChain(certs, func(err error) {
+		cfg.logger.Warn("suppressed an error of the server certificate, see TrustListValidation", "subject", cert.Subject.String(), "error", err)
+	})
 	var untrusted *untrustedCertificateError
 	if chainErr != nil && !errors.As(chainErr, &untrusted) {
 		return chainErr

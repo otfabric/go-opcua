@@ -108,7 +108,8 @@ func TestLogsE2E(t *testing.T) {
 			assert.Equal(t, p.TraceContext.TraceID.String(), tc.TraceID.String())
 			assert.Equal(t, cmURI, tc.ParentIdentifier)
 			assert.True(t, p.EventType.Equal(ua.NewNumericNodeID(0, id.AuditClientUpdateMethodResultEventType)))
-			assert.Equal(t, strings.TrimPrefix(r.SourceName, "Method/"), strings.Fields(p.Message.Text)[0])
+			assert.Equal(t, "Attribute/Call", r.SourceName)
+			assert.Equal(t, strings.Fields(r.Message.Text)[0], strings.Fields(p.Message.Text)[0])
 		}
 	}
 

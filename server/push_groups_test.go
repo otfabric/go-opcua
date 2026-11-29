@@ -14,7 +14,10 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
+	"maps"
+	"math"
 	"math/big"
 	"slices"
 	"sync"
@@ -50,6 +53,9 @@ var (
 
 func selfSigned(t *testing.T, s *Server, ctx context.Context, group, typ *ua.NodeID, subject string, dns, ips []string, days, bits uint16) ([]byte, ua.StatusCode) {
 	t.Helper()
+	if dns == nil && ips == nil {
+		dns = []string{"localhost"}
+	}
 	if dns == nil {
 		dns = []string{}
 	}
@@ -61,6 +67,27 @@ func selfSigned(t *testing.T, s *Server, ctx context.Context, group, typ *ua.Nod
 		return nil, sc
 	}
 	return out[0].Value().([]byte), sc
+}
+
+// replaceSelfSigned is selfSigned for a slot that has a certificate, which
+// DeleteCertificate removes in the same transaction.
+func replaceSelfSigned(t *testing.T, s *Server, ctx context.Context, group, typ *ua.NodeID, subject string, dns, ips []string, days, bits uint16) ([]byte, ua.StatusCode) {
+	t.Helper()
+	_, sc := selfSigned(t, s, ctx, group, typ, subject, dns, ips, days, bits)
+	require.Equal(t, ua.StatusBadInvalidState, sc)
+	_, sc = pushCall(t, s, ctx, scObj, mDelete, group, typ)
+	require.Equal(t, ua.StatusOK, sc)
+	return selfSigned(t, s, ctx, group, typ, subject, dns, ips, days, bits)
+}
+
+// trustCerts adds certificates to the trust list of the
+// DefaultApplicationGroup in the transaction of the session.
+func trustCerts(t *testing.T, s *Server, ctx context.Context, certs ...[]byte) {
+	t.Helper()
+	for _, c := range certs {
+		_, sc := tlCall(t, s, ctx, mAdd, c, true)
+		require.Equal(t, ua.StatusOK, sc)
+	}
 }
 
 func TestPushGetCertificates(t *testing.T) {
@@ -141,7 +168,7 @@ func TestPushCreateSelfSignedCertificate(t *testing.T) {
 		{id.EccCurve448ApplicationCertificateType, 448, func(k crypto.PublicKey) bool { _, ok := k.(ed448.PublicKey); return ok }},
 	} {
 		typ := ua.NewNumericNodeID(0, tc.typ)
-		der, sc := selfSigned(t, s, ctx, defaultGroup, typ, "CN=self,O=otfabric", []string{"host.example"}, []string{"127.0.0.1"}, 30, tc.bits)
+		der, sc := replaceSelfSigned(t, s, ctx, defaultGroup, typ, "CN=self,O=otfabric", []string{"host.example"}, []string{"127.0.0.1"}, 30, tc.bits)
 		require.Equal(t, ua.StatusOK, sc, "type %d", tc.typ)
 		cert, err := uapolicy.ParseCertificate(der)
 		require.NoError(t, err)
@@ -150,7 +177,9 @@ func TestPushCreateSelfSignedCertificate(t *testing.T) {
 		require.Equal(t, []string{"host.example"}, cert.DNSNames)
 		require.Equal(t, "127.0.0.1", cert.IPAddresses[0].String())
 		require.Equal(t, testpki.ServerAppURI, cert.URIs[0].String())
-		require.WithinDuration(t, time.Now().Add(30*24*time.Hour), cert.NotAfter, time.Hour)
+		// "The validity period shall begin 1 day prior to calling this Method."
+		require.WithinDuration(t, time.Now().Add(-24*time.Hour), cert.NotBefore, time.Hour)
+		require.WithinDuration(t, time.Now().Add(29*24*time.Hour), cert.NotAfter, time.Hour)
 		pool := x509.NewCertPool()
 		pool.AddCert(cert)
 		require.NoError(t, uapolicy.VerifyCertificate([]*x509.Certificate{cert}, pool, []*x509.Certificate{cert}))
@@ -167,22 +196,30 @@ func TestPushCreateSelfSignedCertificate(t *testing.T) {
 	_, certs := s.push.groupCerts(s.push.groups[groupApplication])
 	require.Len(t, certs, 1+len(testpki.Curves))
 
-	// Defaults: the current subject and names, a year, the key size of the
+	// Defaults: a subject of the ApplicationIdentity, the key size of the
 	// current key.
 	curDER, _, _ := s.cfg.identityFor(ua.SecurityPolicyURIBasic256Sha256)
-	der, sc := selfSigned(t, s, ctx, nullNode, nullNode, "", nil, nil, 0, 0)
+	s.cfg.manufacturerName = "Acme"
+	der, sc := replaceSelfSigned(t, s, ctx, nullNode, nullNode, "", nil, nil, 365, 0)
 	require.Equal(t, ua.StatusOK, sc)
 	cert, err := uapolicy.ParseCertificate(der)
 	require.NoError(t, err)
 	cur, err := x509.ParseCertificate(curDER)
 	require.NoError(t, err)
-	require.Equal(t, cur.Subject.CommonName, cert.Subject.CommonName)
-	require.Equal(t, cur.DNSNames, cert.DNSNames)
-	require.WithinDuration(t, time.Now().Add(365*24*time.Hour), cert.NotAfter, time.Hour)
+	require.Equal(t, s.cfg.applicationName, cert.Subject.CommonName)
+	require.Equal(t, []string{"Acme"}, cert.Subject.Organization)
+	require.Equal(t, []string{"localhost"}, cert.DNSNames)
 	require.Equal(t, cur.PublicKey.(*rsa.PublicKey).N.BitLen(), cert.PublicKey.(*rsa.PublicKey).N.BitLen())
 
 	// Errors: "The keySizeInBits is not supported" is Bad_OutOfRange (Part 12
-	// §7.10.6).
+	// §7.10.6). The slots are emptied first.
+	for _, slot := range []struct{ group, typ *ua.NodeID }{
+		{defaultGroup, rsaType}, {httpsGroup, httpsType},
+		{defaultGroup, ua.NewNumericNodeID(0, id.EccNistP256ApplicationCertificateType)},
+	} {
+		_, sc := pushCall(t, s, ctx, scObj, mDelete, slot.group, slot.typ)
+		require.Equal(t, ua.StatusOK, sc)
+	}
 	for _, tc := range []struct {
 		group, typ *ua.NodeID
 		subject    string
@@ -198,22 +235,174 @@ func TestPushCreateSelfSignedCertificate(t *testing.T) {
 		{defaultGroup, rsaType, "", nil, nil, 1024, ua.StatusBadOutOfRange},
 		{defaultGroup, ua.NewNumericNodeID(0, id.RsaMinApplicationCertificateType), "", nil, nil, 2047, ua.StatusBadOutOfRange},
 		{defaultGroup, ua.NewNumericNodeID(0, id.EccNistP256ApplicationCertificateType), "", nil, nil, 384, ua.StatusBadOutOfRange},
-		{httpsGroup, httpsType, "", nil, nil, 1000, ua.StatusBadOutOfRange},
+		{httpsGroup, httpsType, "CN=localhost", nil, nil, 1000, ua.StatusBadOutOfRange},
+		// "There shall be at least one entry in dnsName or IP address lists."
+		{defaultGroup, rsaType, "", []string{}, []string{}, 0, ua.StatusBadInvalidArgument},
+		// "For HttpsCertificateTypes the SubjectName shall be specified and
+		// have the dnsName or IP Address as the common name."
+		{httpsGroup, httpsType, "", nil, nil, 0, ua.StatusBadInvalidArgument},
+		{httpsGroup, httpsType, "CN=other", nil, nil, 0, ua.StatusBadInvalidArgument},
+		{httpsGroup, httpsType, "CN=127.0.0.1", nil, []string{"127.0.0.2"}, 0, ua.StatusBadInvalidArgument},
+		// "A Certificate cannot be created that matches the parameters
+		// provided."
+		{defaultGroup, rsaType, "", []string{"h\u00f6st"}, nil, 0, ua.StatusBadNotSupported},
 	} {
-		_, sc := selfSigned(t, s, ctx, tc.group, tc.typ, tc.subject, tc.dns, tc.ips, 1, tc.bits)
+		_, sc := selfSigned(t, s, ctx, tc.group, tc.typ, tc.subject, tc.dns, tc.ips, 2, tc.bits)
 		require.Equal(t, tc.want, sc, "%+v", tc)
 	}
-	_, sc = pushCall(t, s, ctx, scObj, mSelfSigned, defaultGroup, rsaType, "", "x", []string{}, uint16(1), uint16(0))
+	_, sc = pushCall(t, s, ctx, scObj, mSelfSigned, defaultGroup, rsaType, "", "x", []string{}, uint16(2), uint16(0))
 	require.Equal(t, ua.StatusBadInvalidArgument, sc)
-	_, sc = pushCall(t, s, ctx, scObj, mSelfSigned, defaultGroup, rsaType, "", ua.MustVariant(nil), ua.MustVariant(nil), uint16(1), uint16(0))
+	_, sc = pushCall(t, s, ctx, scObj, mSelfSigned, defaultGroup, rsaType, "", ua.MustVariant(nil), []string{"127.0.0.1"}, uint16(2), uint16(0))
+	require.Equal(t, ua.StatusOK, sc)
+	_, sc = selfSigned(t, s, ctx, defaultGroup, rsaType, "", nil, nil, 2, 0)
+	require.Equal(t, ua.StatusBadInvalidState, sc, "created in the transaction")
+	other, otherSess := adminCtx(s)
+	_, sc = selfSigned(t, s, other, defaultGroup, rsaType, "", nil, nil, 2, 0)
+	require.Equal(t, ua.StatusBadTransactionPending, sc)
+	require.NoError(t, s.sb.Close(otherSess.AuthTokenID))
+	s.cfg.applicationURI = "http://localhost/not normal"
+	_, sc = pushCall(t, s, ctx, scObj, mDelete, defaultGroup, rsaType)
+	require.Equal(t, ua.StatusOK, sc)
+	_, sc = selfSigned(t, s, ctx, defaultGroup, rsaType, "", nil, nil, 2, 0)
+	require.Equal(t, ua.StatusBadNotSupported, sc, "the certificate has another ApplicationUri")
+	s.cfg.applicationURI = testpki.ServerAppURI
+	_, sc = selfSigned(t, s, ctx, defaultGroup, rsaType, "", nil, nil, 2, 0)
+	require.Equal(t, ua.StatusOK, sc)
+	_, sc = selfSigned(t, s, ctx, defaultGroup, ua.NewNumericNodeID(0, id.EccNistP256ApplicationCertificateType), "", nil, nil, 2, 0)
 	require.Equal(t, ua.StatusOK, sc)
 
 	// The HTTPS group: a new TLS certificate of the kind of the current one.
-	der, sc = selfSigned(t, s, ctx, httpsGroup, nullNode, "CN=tls", []string{"localhost"}, nil, 1, 0)
+	_, sc = selfSigned(t, s, ctx, httpsGroup, nullNode, "CN=127.0.0.1", nil, []string{"127.0.0.1"}, 2, 0)
+	require.Equal(t, ua.StatusOK, sc)
+	_, sc = pushCall(t, s, ctx, scObj, mDelete, httpsGroup, nullNode)
+	require.Equal(t, ua.StatusOK, sc)
+	der, sc = selfSigned(t, s, ctx, httpsGroup, nullNode, "CN=LOCALHOST", []string{"localhost"}, nil, 2, 0)
 	require.Equal(t, ua.StatusOK, sc)
 	_, sc = pushCall(t, s, ctx, scObj, mApply)
 	require.Equal(t, ua.StatusOK, sc)
 	require.Equal(t, der, s.HTTPSCertificate())
+}
+
+// pushState is what a refused CreateSelfSignedCertificate leaves alone.
+type pushState struct {
+	tx          *pushTx
+	pending     map[certKey]*pendingCert
+	csrKeys     map[certKey]crypto.Signer
+	rsa, p256   []byte
+	rsaKey, ecc crypto.PrivateKey
+	https       []byte
+	stored      int
+}
+
+func pushStateOf(s *Server, st *groupStore) pushState {
+	s.push.mu.Lock()
+	x := pushState{tx: s.push.tx, csrKeys: maps.Clone(s.push.csrKeys)}
+	if x.tx != nil {
+		x.pending = maps.Clone(x.tx.certs)
+	}
+	s.push.mu.Unlock()
+	x.rsa, x.rsaKey, _ = s.cfg.identityFor(ua.SecurityPolicyURIBasic256Sha256)
+	x.p256, x.ecc, _ = s.cfg.identityFor(ua.SecurityPolicyURIECCNistP256)
+	x.https = s.HTTPSCertificate()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	x.stored = len(st.certs)
+	return x
+}
+
+// The lifetime of CreateSelfSignedCertificate counts from a day before the
+// call (Part 12 §7.10.6). One of less than two days, which the clause does not
+// name, is refused (minCertLifetime), and nothing changes.
+func TestPushSelfSignedLifetime(t *testing.T) {
+	const day = 24 * time.Hour
+	p := pushPKI(t)
+	p256 := p.ECC.Server[testpki.CurveP256]
+	p256Type := ua.NewNumericNodeID(0, id.EccNistP256ApplicationCertificateType)
+	slots := []struct {
+		name       string
+		group, typ *ua.NodeID
+	}{{"rsa", defaultGroup, rsaType}, {"p256", defaultGroup, p256Type}, {"https", httpsGroup, httpsType}}
+
+	for _, days := range []uint16{0, 1} {
+		t.Run(fmt.Sprintf("%d refused", days), func(t *testing.T) {
+			st := &groupStore{}
+			s := newPushServer(t, PushManagement{Store: st}, ApplicationIdentity(p256.Cert, p256.Key))
+			ctx, _ := adminCtx(s)
+			refused := func(want ua.StatusCode, group, typ *ua.NodeID, bits uint16) {
+				t.Helper()
+				before := pushStateOf(s, st)
+				_, sc := selfSigned(t, s, ctx, group, typ, "CN=localhost", nil, nil, days, bits)
+				require.Equal(t, want, sc)
+				require.Equal(t, before, pushStateOf(s, st))
+			}
+			// The state of the slot and of the transactions counts first.
+			for _, slot := range slots {
+				refused(ua.StatusBadInvalidState, slot.group, slot.typ, 0)
+			}
+			require.Nil(t, pushStateOf(s, st).tx)
+
+			// An empty slot, without a transaction: none begins. The key size
+			// is not looked at: no key is made.
+			_, sc := pushCall(t, s, ctx, scObj, mDelete, defaultGroup, p256Type)
+			require.Equal(t, ua.StatusOK, sc)
+			_, sc = pushCall(t, s, ctx, scObj, mApply)
+			require.Equal(t, ua.StatusOK, sc)
+			refused(ua.StatusBadNotSupported, defaultGroup, p256Type, 0)
+			refused(ua.StatusBadNotSupported, defaultGroup, p256Type, 1)
+			require.Nil(t, pushStateOf(s, st).tx)
+
+			// In a transaction, which stays as it is.
+			_, sc = pushCall(t, s, ctx, scObj, mDelete, httpsGroup, httpsType)
+			require.Equal(t, ua.StatusOK, sc)
+			require.Len(t, pushStateOf(s, st).pending, 1)
+			refused(ua.StatusBadNotSupported, defaultGroup, p256Type, 0)
+			refused(ua.StatusBadNotSupported, httpsGroup, httpsType, 0)
+			other, otherSess := adminCtx(s)
+			_, sc = selfSigned(t, s, other, defaultGroup, p256Type, "CN=localhost", nil, nil, days, 0)
+			require.Equal(t, ua.StatusBadTransactionPending, sc)
+			require.NoError(t, s.sb.Close(otherSess.AuthTokenID))
+
+			// The transaction goes on.
+			der, sc := selfSigned(t, s, ctx, httpsGroup, httpsType, "CN=localhost", nil, nil, 2, 0)
+			require.Equal(t, ua.StatusOK, sc)
+			_, sc = pushCall(t, s, ctx, scObj, mApply)
+			require.Equal(t, ua.StatusOK, sc)
+			require.Equal(t, der, s.HTTPSCertificate())
+		})
+	}
+
+	for _, days := range []uint16{2, 365, math.MaxUint16} {
+		for _, slot := range slots {
+			t.Run(fmt.Sprintf("%d %s", days, slot.name), func(t *testing.T) {
+				s := newPushServer(t, PushManagement{}, ApplicationIdentity(p256.Cert, p256.Key))
+				ctx, _ := adminCtx(s)
+				// The times of a certificate have no fractions of a second.
+				before := time.Now().Truncate(time.Second)
+				der, sc := replaceSelfSigned(t, s, ctx, slot.group, slot.typ, "CN=localhost", nil, nil, days, 0)
+				after := time.Now()
+				require.Equal(t, ua.StatusOK, sc)
+				cert, err := uapolicy.ParseCertificate(der)
+				require.NoError(t, err)
+				require.Equal(t, time.UTC, cert.NotBefore.Location())
+				require.Equal(t, time.UTC, cert.NotAfter.Location())
+				require.False(t, cert.NotBefore.Before(before.Add(-day)), "%v", cert.NotBefore)
+				require.False(t, cert.NotBefore.After(after.Add(-day)), "%v", cert.NotBefore)
+				require.Equal(t, time.Duration(days)*day, cert.NotAfter.Sub(cert.NotBefore))
+				require.True(t, cert.NotAfter.After(after), "%v", cert.NotAfter)
+			})
+		}
+	}
+}
+
+func TestSelfSignedValidity(t *testing.T) {
+	// A zone with another date than UTC.
+	now := time.Date(2026, 3, 29, 0, 30, 0, 0, time.FixedZone("CET", 3600))
+	for days := range 1 << 16 {
+		from, to := selfSignedValidity(now, uint16(days))
+		require.Equal(t, time.Date(2026, 3, 27, 23, 30, 0, 0, time.UTC), from)
+		require.Equal(t, time.UTC, to.Location())
+		require.Equal(t, int64(days)*24*3600, to.Unix()-from.Unix())
+	}
 }
 
 func TestPushHTTPSGroup(t *testing.T) {
@@ -221,7 +410,7 @@ func TestPushHTTPSGroup(t *testing.T) {
 	ca, err := testpki.NewCA(testpki.CurveP256, "tls ca")
 	require.NoError(t, err)
 	s := newPushServer(t, PushManagement{HTTPSClientCertificates: HTTPSClientCertificatesVerifyIfGiven,
-		HTTPSTrustList: &ua.TrustListDataType{TrustedCertificates: [][]byte{ca.Cert}}})
+		HTTPSTrustList: &ua.TrustListDataType{TrustedCertificates: [][]byte{ca.Cert}, TrustedCrls: [][]byte{testCRL(t, ca.X509, ca.Key)}}})
 	ctx, _ := adminCtx(s)
 	cfg := s.push.tlsConfig(&tls.Config{})
 	require.Equal(t, tls.RequestClientCert, cfg.ClientAuth)
@@ -326,7 +515,7 @@ func TestPushHTTPSGroup(t *testing.T) {
 	req, err = uapolicy.ParseCertificateRequest(out[0].Value().([]byte))
 	require.NoError(t, err)
 	require.IsType(t, &rsa.PublicKey{}, req.PublicKey)
-	_, sc = selfSigned(t, s, ctx, httpsGroup, nullNode, "", nil, nil, 1, 0)
+	_, sc = selfSigned(t, s, ctx, httpsGroup, nullNode, "", nil, nil, 2, 0)
 	require.Equal(t, ua.StatusBadInvalidArgument, sc)
 }
 
@@ -390,7 +579,19 @@ func TestPushUserTokenGroup(t *testing.T) {
 	ctx, _ := adminCtx(s)
 	_, sc := pushCall(t, s, ctx, userTL, id.ServerConfigurationCertificateGroupsDefaultUserTokenGroupTrustListAddCertificate, p.CACert, true)
 	require.Equal(t, ua.StatusOK, sc)
-	require.ErrorIs(t, v(p.IssuedCert), ua.StatusBadCertificateUntrusted, "not before ApplyChanges")
+	require.ErrorIs(t, v(p.IssuedCert), ua.StatusBadCertificateChainIncomplete, "not before ApplyChanges")
+	_, sc = pushCall(t, s, ctx, scObj, mApply)
+	require.Equal(t, ua.StatusOK, sc)
+	require.ErrorIs(t, v(p.IssuedCert), ua.StatusBadCertificateRevocationUnknown, "the CA has no revocation list yet")
+	list := s.GroupTrustList(userGroup)
+	list.TrustedCrls = [][]byte{p.CACRL}
+	out, sc := pushCall(t, s, ctx, userTL, id.ServerConfigurationCertificateGroupsDefaultUserTokenGroupTrustListOpen, byte(0x06))
+	require.Equal(t, ua.StatusOK, sc)
+	h := out[0].Value().(uint32)
+	_, sc = pushCall(t, s, ctx, userTL, id.ServerConfigurationCertificateGroupsDefaultUserTokenGroupTrustListWrite, h, encodeTL(t, list))
+	require.Equal(t, ua.StatusOK, sc)
+	_, sc = pushCall(t, s, ctx, userTL, id.ServerConfigurationCertificateGroupsDefaultUserTokenGroupTrustListCloseAndUpdate, h)
+	require.Equal(t, ua.StatusOK, sc)
 	_, sc = pushCall(t, s, ctx, scObj, mApply)
 	require.Equal(t, ua.StatusOK, sc)
 	require.EqualError(t, v(p.IssuedCert), "refused by the application")
@@ -447,6 +648,7 @@ func TestPushPFX(t *testing.T) {
 
 	pfx, err := uapolicy.EncodePFX(newKey, [][]byte{newCert}, "secret")
 	require.NoError(t, err)
+	trustCerts(t, s, ctx, newCert)
 	_, sc := pushCall(t, s, ctx, scObj, mUpdate, defaultGroup, rsaType, newCert, [][]byte{}, "PFX", pfx)
 	require.Equal(t, ua.StatusOK, sc)
 	require.Equal(t, []*ua.NodeID{defaultGroup, rsaType}, asked)
@@ -474,6 +676,7 @@ func TestPushPFX(t *testing.T) {
 	ctx2, _ := adminCtx(s2)
 	bare, err := uapolicy.EncodePFX(newKey, nil, "")
 	require.NoError(t, err)
+	trustCerts(t, s2, ctx2, newCert)
 	_, sc = pushCall(t, s2, ctx2, scObj, mUpdate, defaultGroup, rsaType, newCert, [][]byte{}, "PFX", bare)
 	require.Equal(t, ua.StatusOK, sc)
 	_, sc = pushCall(t, s2, ctx2, scObj, mUpdate, defaultGroup, rsaType, newCert, [][]byte{}, "PFX", pfx)
@@ -493,11 +696,11 @@ func TestPushResetToServerDefaults(t *testing.T) {
 	require.Equal(t, ua.StatusOK, sc)
 	_, sc = pushCall(t, s, ctx, userTL, id.ServerConfigurationCertificateGroupsDefaultUserTokenGroupTrustListAddCertificate, p.UserCert, true)
 	require.Equal(t, ua.StatusOK, sc)
-	_, sc = selfSigned(t, s, ctx, defaultGroup, rsaType, "", nil, nil, 1, 0)
+	_, sc = replaceSelfSigned(t, s, ctx, defaultGroup, rsaType, "", nil, nil, 2, 0)
 	require.Equal(t, ua.StatusOK, sc)
-	_, sc = selfSigned(t, s, ctx, defaultGroup, ua.NewNumericNodeID(0, id.EccNistP256ApplicationCertificateType), "", nil, nil, 1, 0)
+	_, sc = replaceSelfSigned(t, s, ctx, defaultGroup, ua.NewNumericNodeID(0, id.EccNistP256ApplicationCertificateType), "", nil, nil, 2, 0)
 	require.Equal(t, ua.StatusOK, sc)
-	_, sc = selfSigned(t, s, ctx, httpsGroup, nullNode, "", nil, nil, 1, 0)
+	_, sc = replaceSelfSigned(t, s, ctx, httpsGroup, nullNode, "CN=localhost", nil, nil, 2, 0)
 	require.Equal(t, ua.StatusOK, sc)
 	_, sc = pushCall(t, s, ctx, scObj, mApply)
 	require.Equal(t, ua.StatusOK, sc)
@@ -608,7 +811,7 @@ func TestPushGroupStore(t *testing.T) {
 	ctx, _ := adminCtx(s)
 	_, sc := pushCall(t, s, ctx, httpsTL, id.ServerConfigurationCertificateGroupsDefaultHTTPSGroupTrustListAddCertificate, p.CACert, true)
 	require.Equal(t, ua.StatusOK, sc)
-	der, sc := selfSigned(t, s, ctx, httpsGroup, nullNode, "", nil, nil, 1, 0)
+	der, sc := replaceSelfSigned(t, s, ctx, httpsGroup, nullNode, "CN=localhost", nil, nil, 2, 0)
 	require.Equal(t, ua.StatusOK, sc)
 	_, sc = pushCall(t, s, ctx, scObj, mApply)
 	require.Equal(t, ua.StatusOK, sc)
@@ -629,7 +832,7 @@ func TestPushGroupStore(t *testing.T) {
 	require.Len(t, d.errs, 1)
 	require.True(t, d.errs[0].TargetID.Equal(ua.NewNumericNodeID(0, httpsTL)))
 	st.setErr(nil)
-	_, sc = selfSigned(t, s, ctx, httpsGroup, nullNode, "", nil, nil, 1, 0)
+	_, sc = replaceSelfSigned(t, s, ctx, httpsGroup, nullNode, "CN=localhost", nil, nil, 2, 0)
 	require.Equal(t, ua.StatusOK, sc)
 	st.setErr(errors.New("disk full"))
 	s.push.mu.Lock()
@@ -644,7 +847,7 @@ func TestPushGroupStore(t *testing.T) {
 	ctx2, _ := adminCtx(s2)
 	_, sc = pushCall(t, s2, ctx2, httpsTL, id.ServerConfigurationCertificateGroupsDefaultHTTPSGroupTrustListAddCertificate, p.CACert, true)
 	require.Equal(t, ua.StatusOK, sc)
-	_, sc = selfSigned(t, s2, ctx2, httpsGroup, nullNode, "", nil, nil, 1, 0)
+	_, sc = replaceSelfSigned(t, s2, ctx2, httpsGroup, nullNode, "CN=localhost", nil, nil, 2, 0)
 	require.Equal(t, ua.StatusOK, sc)
 	rs.mu.Lock()
 	require.Empty(t, rs.tls)
@@ -670,7 +873,7 @@ func TestPushTransactionDiagnostics(t *testing.T) {
 	require.Equal(t, ua.StatusOK, sc)
 	_, sc = pushCall(t, s, ctx, httpsTL, id.ServerConfigurationCertificateGroupsDefaultHTTPSGroupTrustListAddCertificate, p.CACert, true)
 	require.Equal(t, ua.StatusOK, sc)
-	_, sc = selfSigned(t, s, ctx, defaultGroup, rsaType, "", nil, nil, 1, 0)
+	_, sc = replaceSelfSigned(t, s, ctx, defaultGroup, rsaType, "", nil, nil, 2, 0)
 	require.Equal(t, ua.StatusOK, sc)
 	require.Equal(t, clock, value(id.ServerConfigurationTransactionDiagnosticsStartTime))
 	require.Equal(t, []*ua.NodeID{ua.NewNumericNodeID(0, tlObj), ua.NewNumericNodeID(0, httpsTL)}, value(id.ServerConfigurationTransactionDiagnosticsAffectedTrustLists))
@@ -730,12 +933,20 @@ func TestPushTransactionDiagnostics(t *testing.T) {
 
 func TestPushCertificateAlarms(t *testing.T) {
 	p := pushPKI(t)
-	soon, err := testpki.NewIdentity(testpki.CurveP256, "soon", testpki.ServerAppURI, nil, nil)
+	srvX, err := x509.ParseCertificate(p.ServerCert)
+	require.NoError(t, err)
+	// The certificate that expires first is not the first one of the server,
+	// and an hour before it: their times have seconds only.
+	soonKey, err := testpki.NewKey(testpki.CurveP256)
+	require.NoError(t, err)
+	tmpl := testpki.CertTemplate("soon", testpki.ServerAppURI)
+	tmpl.NotAfter = srvX.NotAfter.Add(-time.Hour)
+	soonCert, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, soonKey.Public(), soonKey)
 	require.NoError(t, err)
 	s := newPushServer(t, PushManagement{
 		TrustListUpdateFrequency: time.Hour,
 		Alarms:                   &CertificateAlarms{ExpirationLimit: 2 * time.Hour},
-	}, ApplicationIdentity(soon.Cert, soon.Key))
+	}, ApplicationIdentity(soonCert, soonKey))
 	a := s.push.alarms
 	require.NotNil(t, a)
 	require.Len(t, a.expiry, 2)
@@ -757,14 +968,7 @@ func TestPushCertificateAlarms(t *testing.T) {
 	e := ev(app.cond)
 	require.False(t, app.cond.State().Active)
 	require.Equal(t, float64(2*time.Hour/time.Millisecond), e.Fields["ExpirationLimit"].Value())
-	soonX, err := x509.ParseCertificate(soon.Cert)
-	require.NoError(t, err)
-	srvX, err := x509.ParseCertificate(p.ServerCert)
-	require.NoError(t, err)
-	first, firstType, firstCert := soonX.NotAfter, uint32(id.EccNistP256ApplicationCertificateType), soon.Cert
-	if srvX.NotAfter.Before(first) {
-		first, firstType, firstCert = srvX.NotAfter, id.RsaSha256ApplicationCertificateType, p.ServerCert
-	}
+	first, firstType, firstCert := tmpl.NotAfter, uint32(id.EccNistP256ApplicationCertificateType), soonCert
 	require.Equal(t, first.UTC(), e.Fields["ExpirationDate"].Value())
 	require.Equal(t, ua.NewNumericNodeID(0, firstType), e.Fields["CertificateType"].Value())
 	require.Equal(t, firstCert, e.Fields["Certificate"].Value())
@@ -795,7 +999,7 @@ func TestPushCertificateAlarms(t *testing.T) {
 	ctx, _ := adminCtx(s)
 	_, sc := tlCall(t, s, ctx, mAdd, p.CACert, true)
 	require.Equal(t, ua.StatusOK, sc)
-	_, sc = selfSigned(t, s, ctx, defaultGroup, ua.NewNumericNodeID(0, firstType), "", nil, nil, 400, 0)
+	_, sc = replaceSelfSigned(t, s, ctx, defaultGroup, ua.NewNumericNodeID(0, firstType), "", nil, nil, 400, 0)
 	require.Equal(t, ua.StatusOK, sc)
 	_, sc = pushCall(t, s, ctx, scObj, mApply)
 	require.Equal(t, ua.StatusOK, sc)
@@ -912,7 +1116,7 @@ func TestPushBrainpoolEd448CRLs(t *testing.T) {
 			}, ca.X509, ca.Key)
 			require.NoError(t, err)
 			m := newPushManager(&PushManagement{MaxTrustListSize: defaultMaxTrustListSize, MaxRejectedCertificates: 4,
-				TrustList: &ua.TrustListDataType{TrustedCertificates: [][]byte{ca.Cert}}}, &serverConfig{})
+				TrustList: &ua.TrustListDataType{TrustedCertificates: [][]byte{ca.Cert}, TrustedCrls: [][]byte{testCRL(t, ca.X509, ca.Key)}}}, &serverConfig{})
 			require.NoError(t, m.validateClient(leaf.Cert))
 			tl, sc := newTrustList(&ua.TrustListDataType{TrustedCertificates: [][]byte{ca.Cert}, TrustedCrls: [][]byte{crl}}, 0)
 			require.Equal(t, ua.StatusOK, sc)
@@ -931,6 +1135,8 @@ func TestPushBrainpoolEd448CRLs(t *testing.T) {
 			tl, sc = newTrustList(&ua.TrustListDataType{TrustedCertificates: [][]byte{ca.Cert}, IssuerCrls: [][]byte{fakeCRL}}, 0)
 			require.Equal(t, ua.StatusOK, sc)
 			m.groups[groupApplication].trust.Store(tl)
+			require.Equal(t, ua.StatusBadCertificateRevocationUnknown, m.validateClient(leaf.Cert), "nor does it say that the certificate is not revoked")
+			m.groups[groupApplication].validation.SuppressRevocationUnknown = true
 			require.NoError(t, m.validateClient(leaf.Cert))
 		})
 	}
@@ -960,6 +1166,7 @@ func TestPushEd448SigningRequest(t *testing.T) {
 		require.NoError(t, err)
 		cert, err := testpki.IssueFromCSR(out[0].Value().([]byte), ca.X509, ca.Key)
 		require.NoError(t, err)
+		trustCerts(t, s, ctx, ca.Cert)
 		_, sc = pushCall(t, s, ctx, scObj, mUpdate, defaultGroup, typ, cert, [][]byte{ca.Cert}, "", []byte{})
 		require.Equal(t, ua.StatusOK, sc)
 		_, sc = pushCall(t, s, ctx, scObj, mApply)
@@ -981,9 +1188,9 @@ func TestPushHTTPSTrustOnResumedConnection(t *testing.T) {
 			other, err := testpki.NewCA(testpki.CurveP256, "other ca")
 			require.NoError(t, err)
 			s := newPushServer(t, PushManagement{HTTPSClientCertificates: HTTPSClientCertificatesRequire,
-				HTTPSTrustList: &ua.TrustListDataType{TrustedCertificates: [][]byte{ca.Cert}}})
+				HTTPSTrustList: &ua.TrustListDataType{TrustedCertificates: [][]byte{ca.Cert}, TrustedCrls: [][]byte{testCRL(t, ca.X509, ca.Key)}}})
 			replacement := newPushServer(t, PushManagement{HTTPSClientCertificates: HTTPSClientCertificatesRequire,
-				HTTPSTrustList: &ua.TrustListDataType{TrustedCertificates: [][]byte{other.Cert}}})
+				HTTPSTrustList: &ua.TrustListDataType{TrustedCertificates: [][]byte{other.Cert}, TrustedCrls: [][]byte{testCRL(t, other.X509, other.Key)}}})
 
 			ln, err := tls.Listen("tcp", "127.0.0.1:0", s.push.tlsConfig(&tls.Config{MaxVersion: version}))
 			require.NoError(t, err)
@@ -1046,7 +1253,7 @@ func TestPushHTTPSKeepsVerifyConnection(t *testing.T) {
 	client, err := testpki.NewIdentity(testpki.CurveP256, "tls client", "", ca.X509, ca.Key)
 	require.NoError(t, err)
 	s := newPushServer(t, PushManagement{HTTPSClientCertificates: HTTPSClientCertificatesRequire,
-		HTTPSTrustList: &ua.TrustListDataType{TrustedCertificates: [][]byte{ca.Cert}}})
+		HTTPSTrustList: &ua.TrustListDataType{TrustedCertificates: [][]byte{ca.Cert}, TrustedCrls: [][]byte{testCRL(t, ca.X509, ca.Key)}}})
 	refused := errors.New("refused by the caller")
 	calls := 0
 	cfg := s.push.tlsConfig(&tls.Config{VerifyConnection: func(tls.ConnectionState) error {

@@ -119,6 +119,47 @@ func TestTransportHTTPS_Username(t *testing.T) {
 	require.ErrorIs(t, err, ua.StatusBadUserAccessDenied)
 }
 
+// TestTransportHTTPS_IssuedToken checks issued tokens over HTTPS: a secured
+// endpoint names its SecurityPolicy in the token policy ("If a
+// UserIdentityToken is to be encrypted, it shall be explicitly specified in the
+// UserTokenPolicy", Part 6 §7.4.1) and the token is encrypted with it; on the
+// None endpoint it is in clear text inside TLS.
+func TestTransportHTTPS_IssuedToken(t *testing.T) {
+	var mu sync.Mutex
+	var got []string
+	f, _, urls := transportServer(t, secureServerOpts(t,
+		server.EnableAuthMode(ua.UserTokenTypeIssuedToken),
+		server.WithIssuedTokenValidator(func(tok *ua.IssuedIdentityToken) error {
+			mu.Lock()
+			defer mu.Unlock()
+			got = append(got, string(tok.TokenData))
+			return nil
+		}))...)
+	addr := urls[ua.TransportProfileHTTPS]
+	ctx := context.Background()
+	for _, tc := range []struct {
+		policy string
+		mode   ua.MessageSecurityMode
+		want   string
+	}{
+		{ua.SecurityPolicyURINone, ua.MessageSecurityModeNone, ""},
+		{ua.SecurityPolicyURIBasic256Sha256, ua.MessageSecurityModeSignAndEncrypt, ua.SecurityPolicyURIBasic256Sha256},
+	} {
+		ep := endpointForTLS(t, addr, tc.policy, tc.mode)
+		for _, p := range ep.UserIdentityTokens {
+			if p.TokenType == ua.UserTokenTypeIssuedToken {
+				require.Equal(t, tc.want, p.SecurityPolicyURI)
+			}
+		}
+		opts := append(secureClientOpts(t, ep, ua.UserTokenTypeIssuedToken), tlsClient(t), opcua.AuthIssuedToken([]byte("token")))
+		_, err := newClient(t, addr, opts...).ReadValue(ctx, f.Int32)
+		require.NoError(t, err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	require.Equal(t, []string{"token", "token"}, got)
+}
+
 // TestTransportHTTPS_Subscription checks Publish over HTTPS: the server
 // holds the POST of a Publish request until a notification is due.
 func TestTransportHTTPS_Subscription(t *testing.T) {

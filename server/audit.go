@@ -110,6 +110,7 @@ func (c *Condition) audited(m *uamethod.Method, h MethodHandler) MethodHandler {
 
 // deliverAudit reports an audit event to the notifiers of the condition.
 func (c *Condition) deliverAudit(ev *BaseEvent) {
+	ev = c.srv.completeEvent(c.id, ev)
 	for _, t := range c.targets {
 		c.srv.emitEvent(t, ev, true)
 	}

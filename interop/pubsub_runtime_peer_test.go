@@ -86,7 +86,7 @@ func startGoPubSubServer(t *testing.T, o goPubSubOpts, configure func(p *pubsub.
 				}
 				return ua.StatusBadUserAccessDenied
 			}),
-			server.WithClientCertificateTrustList(loadCACertDER(t)))
+			server.WithClientTrustList(testCATrustList(t)))
 	}
 	s, err := server.New(append([]server.Option{server.InsecureNoSecurity()}, opts...)...)
 	if err != nil {

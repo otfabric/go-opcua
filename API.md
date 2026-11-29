@@ -727,7 +727,11 @@ For per-subscription reconnect recovery outcomes, see [Subscription recovery](#s
 When `AutoReconnect` is enabled (default), a lost connection triggers background
 recovery that attempts, per subscription:
 
-1. **TransferSubscriptions** onto the new session
+1. **TransferSubscriptions** onto the new session. A server refuses it to an
+   anonymous client without message security
+   ([Sessions and SecureChannels](docs/security.md#sessions-and-securechannels-server)): the subscription is
+   then recreated, and the notifications sent meanwhile are lost. The `Detail`
+   of the event has the status code
 2. **Republish** of available sequence numbers
 3. **Recreate** the subscription if the server refuses the transfer or the
    republish, with its parameters, the
@@ -781,7 +785,7 @@ type SubscriptionRecoveryEvent struct {
 |---------|---------|
 | `SubscriptionRecoveryTransferred` | Transfer succeeded; nothing needed to republish |
 | `SubscriptionRecoveryRepublished` | Transfer succeeded and buffered notifications were republished |
-| `SubscriptionRecoveryRecreated` | Transfer failed; a new subscription was created |
+| `SubscriptionRecoveryRecreated` | Transfer failed or was refused (`Detail` has the status code); a new subscription was created |
 | `SubscriptionRecoveryPartial` | Some sequence numbers republished; a gap remains. Or: a new subscription was created, but the server did not create all of its triggering links again (`Detail` names them; they are tried again with the next recreation) |
 | `SubscriptionRecoveryUnrecoverableGap` | Expected next sequence is absent from the server retransmission buffer; notifications are permanently lost |
 
@@ -1947,10 +1951,14 @@ server publishes it with `SetServerState`. Without one every request is
 | `WithUsernameValidator(v UsernameValidator)` | Callback `func(username, password string) error` called during `ActivateSession` for `UserNameIdentityToken`; without one, username tokens are rejected with `BadUserAccessDenied` |
 | `WithX509UserValidator(v X509UserValidator)` | Callback `func(certDER []byte) error` called during `ActivateSession` for `X509IdentityToken`; must also call `EnableAuthMode(ua.UserTokenTypeCertificate)`; without one, X.509 user tokens are rejected |
 | `WithIssuedTokenOwner(f IssuedTokenOwner)` | How the server learns the owner (ClientUserId) of an accepted issued token that is no JWT announced as such; without one only the very same token moves a session to another SecureChannel or its subscriptions to another session (Part 4 §5.7.3.1, §5.14.7.1) |
+| `WithIssuedTokenExpiry(f IssuedTokenExpiry)` | When an accepted issued token expires; not needed for a JWT announced as such (its `exp` claim), without it any other issued token does not expire. A session whose token expires is anonymous from then on, or closed (Part 4 §7.40.6) |
+| `WithIdentityExpiryDelay(d time.Duration)` | How long after the expiration of its issued token or X.509 user certificate a session keeps the identity (Part 4 §7.40.5, §7.40.6); default 0 |
 | `WithIssuedTokenPolicy(issuedTokenType, issuerEndpointURL string)` | IssuedTokenType (a URI such as `IssuedTokenTypeJWT`, Part 6 §6.5.2.2) and IssuerEndpointUrl advertised by the IssuedToken UserTokenPolicy (Part 4 §7.41); empty by default |
 | `WithIssuedTokenValidator(v IssuedTokenValidator)` | Callback `func(tok *ua.IssuedIdentityToken) error` called during `ActivateSession` for `IssuedIdentityToken` (token data decrypted where the policy encrypts it); must also call `EnableAuthMode(ua.UserTokenTypeIssuedToken)`; without one, issued tokens are rejected with `BadIdentityTokenRejected` |
-| `WithClientCertificateTrustList(caCertDER ...[]byte)` | Verify the client application certificate (DER) at `OpenSecureChannel` (and again at `CreateSession`) against the provided CA pool; rejects untrusted certs with `BadCertificateUntrusted` |
-| `WithClientCertificateValidator(v ClientCertificateValidator)` | The application's own validator of client application certificates, called at the same points (a trust list it changes while the server runs, a rejected list for an administrator); replaces the one of `WithClientCertificateTrustList`, refused with `WithPushManagement` |
+| `WithClientCertificateTrustList(caCertDER ...[]byte)` | Verify the client application certificate (DER) at `OpenSecureChannel` (and again at `CreateSession`) against the given trusted certificates; a certificate of a CA needs the CA's revocation list (`Server.SetClientTrustList`, `WithClientTrustList`); the client is told `BadSecurityChecksFailed` |
+| `WithClientTrustList(tl *ua.TrustListDataType)` | Verify it against a whole trust list, revocation lists included; `Server.SetClientTrustList` replaces it |
+| `WithTrustListValidation(o ua.TrustListValidationOptions)` | Suppress a missing revocation list |
+| `WithClientCertificateValidator(v ClientCertificateValidator)` | The application's own validator of client application certificates, called at the same points (a trust list it changes while the server runs, a rejected list for an administrator); replaces the one of `WithClientTrustList` and `WithClientCertificateTrustList`, refused with `WithPushManagement` |
 | `ServerName(name string)` | Application name |
 | `ManufacturerName(s string)` | Manufacturer name |
 | `ProductName(s string)` | Product name |
@@ -2281,6 +2289,10 @@ type IssuedTokenValidator func(tok *ua.IssuedIdentityToken) error
 // A JWT announced as IssuedTokenTypeJWT needs none: its owner is iss + sub.
 type IssuedTokenOwner func(tok *ua.IssuedIdentityToken) string
 
+// IssuedTokenExpiry returns when an accepted issued token expires; the zero
+// time for one that does not. A JWT announced as IssuedTokenTypeJWT needs none.
+type IssuedTokenExpiry func(tok *ua.IssuedIdentityToken) time.Time
+
 // Without a configured validator the server rejects every UserName, X.509 and
 // issued identity token: credentials nobody checks are never accepted.
 
@@ -2293,7 +2305,9 @@ type X509UserValidator func(certDER []byte) error
 // during CreateSession) to verify the client's application certificate
 // against the server's trust store.
 // Return nil to accept, or ua.StatusBadCertificateUntrusted to reject.
-// Configured via WithClientCertificateTrustList or WithClientCertificateValidator.
+// The client is told Bad_SecurityChecksFailed (Part 4 §6.1.3 Table 100).
+// Configured via WithClientTrustList, WithClientCertificateTrustList or
+// WithClientCertificateValidator.
 type ClientCertificateValidator func(certDER []byte) error
 ```
 
@@ -2333,6 +2347,7 @@ type EventEmitter interface {
 
 func (s *Server) EmitEvent(nodeID *ua.NodeID, fields *ua.EventFieldList) error
 func (s *Server) EmitBaseEvent(nodeID *ua.NodeID, event *BaseEvent) error
+func (s *Server) ReportEvent(ev *BaseEvent, notifiers ...*ua.NodeID)
 ```
 
 ```go
@@ -2354,6 +2369,14 @@ type BaseEvent struct {
 `EmitBaseEvent` delivers a `BaseEventType`-shaped event, applying each item's full
 EventFilter — including `OfType`, `Equals`, `GreaterThan(OrEqual)`, `LessThan(OrEqual)`,
 `And`, `Or`, and `Not` WhereClause operators — before selecting and delivering fields.
+It reports at that node only. `ReportEvent` reports one event at the Server Object, through
+which "All Events of the Server shall be accessible" (Part 5 §8.3.2), at the notifiers given
+and at those that refer to them with HasNotifier (Part 3 §7.18), once at each.
+
+What an event always has (Part 5 §6.4.2) and the application leaves unset is the server's:
+the EventId, the EventType (BaseEventType), the Time and the ReceiveTime (the time of the
+report), and the Message (the BrowseName of the SourceNode, or of the notifier). The
+`BaseEvent` of the application is not changed, and neither is a field it set.
 
 **Custom event subtypes:** Register any `NodeClassObjectType` node in the server
 address space (any namespace) and pass its NodeID as the `OfType` operand. The server
@@ -2531,8 +2554,8 @@ func WithAuditing(enabled bool) Option
 func WithChangeAuditing(enabled bool) Option
 func (s *Server) SetAuditing(enabled bool)
 func (s *Server) Auditing() bool
-// an audit event of the application (Part 5 §6.4.3), to the sessions an
-// EventAccessController allows
+// an audit event of the application (Part 5 §6.4.3), reported as ReportEvent
+// does, to the sessions an EventAccessController allows
 func (s *Server) ReportAuditEvent(ctx context.Context, ev *BaseEvent, notifiers ...*ua.NodeID) bool
 type EventAccessController interface { // RBACAccessController: ReceiveEvents
     CheckReceiveEvents(ctx context.Context, session *Session, eventType *ua.NodeID) ua.StatusCode
@@ -3093,6 +3116,8 @@ type PushManagement struct {
     TrustList                *ua.TrustListDataType // initial trust list of the DefaultApplicationGroup (nil: empty)
     HTTPSTrustList           *ua.TrustListDataType // DefaultHttpsGroup (TLS client certificates)
     UserTokenTrustList       *ua.TrustListDataType // DefaultUserTokenGroup (X.509 user tokens)
+    HTTPSTrustListValidation     ua.TrustListValidationOptions // suppress a missing revocation list (WithTrustListValidation: the DefaultApplicationGroup)
+    UserTokenTrustListValidation ua.TrustListValidationOptions
     HTTPSClientCertificates  HTTPSClientAuth       // Ignore (default), VerifyIfGiven, Require
     MaxTrustListSize         uint32                // 0: 1 MiB
     MaxRejectedCertificates  int                   // 0: 64
@@ -3108,6 +3133,7 @@ type CertificateGroup struct {
     Name             string                // BrowseName; NodeId "CertificateGroups.<Name>" in CertificateAlarmsNamespaceURI
     CertificateTypes []*ua.NodeID          // application types, HttpsCertificateType, UserCertificateType, TlsServer/TlsClientCertificateType
     TrustList        *ua.TrustListDataType // nil: empty
+    TrustListValidation ua.TrustListValidationOptions
     Certificates     []GroupCertificate    // at most one per type
 }
 type GroupCertificate struct {
@@ -3165,6 +3191,8 @@ func (c CertificateGroupChange) Deleted() bool
 func WithPushManagement(pm PushManagement) Option
 func (s *Server) TrustList() *ua.TrustListDataType    // the trust list in effect (nil without push management)
 func (s *Server) GroupTrustList(certificateGroup *ua.NodeID) *ua.TrustListDataType
+func (s *Server) SetGroupTrustList(ctx context.Context, certificateGroup *ua.NodeID, tl *ua.TrustListDataType) error // replace it, e.g. with one pulled from a GDS
+func (s *Server) SetClientTrustList(tl *ua.TrustListDataType) error // that of WithClientTrustList or of the DefaultApplicationGroup
 func (s *Server) HTTPSCertificate() []byte            // the TLS certificate of opc.https / opc.wss
 func (s *Server) RejectedCertificates() [][]byte      // the most recently rejected client certificates
 func (s *Server) CertificateGroupID(name string) *ua.NodeID
@@ -4278,6 +4306,11 @@ func (k *EphemeralKey) PolicyURI() string
 func (k *EphemeralKey) PublicKey() []byte
 func (k *EphemeralKey) DecryptSecret(data []byte, signerKey func(certificate []byte) (crypto.PublicKey, error)) (*Secret, error)
 func EncryptSecret(uri string, signingKey crypto.PrivateKey, signingCertificate, receiverPublicKey, nonce, secret []byte, signingTime time.Time) ([]byte, error)
+
+// RSA: the RsaEncryptedSecret of user identity tokens (Part 4 §7.40.2.4)
+func EncryptRSASecret(uri string, receiverCertificate, nonce, secret []byte, signingTime time.Time) ([]byte, error)
+func DecryptRSASecret(uri string, key crypto.PrivateKey, receiverCertificate, data []byte) (*Secret, error)
+func IsRSASecret(data []byte) bool
 ```
 
 `AsymmetricKeys` is the key-type independent form of `Asymmetric`: RSA policies take `*rsa.PrivateKey` / `*rsa.PublicKey`, the ECC policies a `crypto.Signer` with an ECDSA public key and an `*ecdsa.PublicKey`, `ECC_curve25519` a `crypto.Signer` with an `ed25519.PublicKey` and an `ed25519.PublicKey`, and `ECC_curve448` the same with `ed448.PublicKey` (`github.com/cloudflare/circl/sign/ed448`). The asymmetric algorithm of an ECC policy is `SignOnly`: OpenSecureChannel messages are signed, not encrypted. `ECDSA`, `EdDSA` and `Ed448` are the signature algorithms themselves.
@@ -4365,6 +4398,7 @@ func (s *SecureChannel) VerifySessionSignature(serverCert []byte, nonce []byte, 
 func (s *SecureChannel) NewSessionSignature(serverCert []byte, nonce []byte) (sig []byte, alg string, err error)
 func (s *SecureChannel) NewUserTokenSignature(authPolicyURI string, serverCert []byte, serverNonce []byte) ([]byte, string, error)
 func (s *SecureChannel) EncryptUserPassword(authPolicyURI string, password string, serverCert []byte, serverNonce []byte) ([]byte, string, error)
+func (s *SecureChannel) EncryptIssuedToken(policyURI string, tokenData, cert, nonce []byte) ([]byte, error)
 
 // ECC policies
 func (s *SecureChannel) UserTokenPolicyIsECC(policyURI string) bool

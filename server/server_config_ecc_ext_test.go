@@ -69,6 +69,10 @@ func TestServerOption_WithClientCertificateTrustList_Extended(t *testing.T) {
 
 			cfg := &serverConfig{}
 			require.NoError(t, WithClientCertificateTrustList(ca.Cert, self.Cert)(cfg))
+			require.ErrorIs(t, cfg.clientCertificateValidator(issued.Cert), ua.StatusBadCertificateRevocationUnknown)
+			require.NoError(t, cfg.clientCertificateValidator(self.Cert), "a trusted self-signed certificate")
+			require.NoError(t, WithClientTrustList(&ua.TrustListDataType{
+				TrustedCertificates: [][]byte{ca.Cert, self.Cert}, TrustedCrls: [][]byte{pki.ECC.CRLs[curve]}})(cfg))
 			validate := cfg.clientCertificateValidator
 			require.NoError(t, validate(issued.Cert))
 			require.NoError(t, validate(self.Cert), "a trusted self-signed certificate")

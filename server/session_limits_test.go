@@ -132,6 +132,8 @@ func TestTransferSubscriptions_PerSessionLimit(t *testing.T) {
 	require.NoError(t, err)
 	to, err := newSession()
 	require.NoError(t, err)
+	asAlice(srv.sb.peek(from.AuthenticationToken))
+	asAlice(srv.sb.peek(to.AuthenticationToken))
 
 	s1, err := createSubscription(srv, from)
 	require.NoError(t, err)
@@ -147,7 +149,7 @@ func TestTransferSubscriptions_PerSessionLimit(t *testing.T) {
 	require.NoError(t, err)
 	results := resp.(*ua.TransferSubscriptionsResponse).Results
 	require.Len(t, results, 3)
-	require.Equal(t, ua.StatusOK, results[0].StatusCode, "a subscription the session owns already")
+	require.Equal(t, ua.StatusBadNothingToDo, results[0].StatusCode, "a subscription the session owns already")
 	require.Equal(t, ua.StatusOK, results[1].StatusCode)
 	require.Equal(t, ua.StatusBadTooManySubscriptions, results[2].StatusCode)
 

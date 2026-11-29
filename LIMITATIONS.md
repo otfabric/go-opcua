@@ -102,8 +102,10 @@ behaviour you may notice, and the deviations of peers are in
   secured SecurityGroup is not protection against a key source rolled back
   to keys used before the restart that the process never saw current. `fxstore.FileStore` survives a power
   loss on Unix systems, only a crash of the process on Windows (no
-  directory fsync), and does not support network file systems. The other
-  Methods of Part 81 are not implemented, and Parts 82 to 84 are not implemented. None of the pinned references of opcua-interop
+  directory fsync), and does not support network file systems. The
+  Methods Verify of a FunctionalEntity (§6.4.3) and VerifyAsset of an Asset
+  (§6.3.3), called on their own, are not served (their checks are commands of
+  EstablishConnections), and Parts 82 to 84 are not implemented. None of the pinned references of opcua-interop
   implements UAFX, so it is tested against go-opcua only (see [docs/uafx.md](docs/uafx.md#limits)).
 - Time-scheduled Ethernet (TSN) and AMQP over WebSockets.
 - The PubSubConfiguration file (Part 14 §9.1.3.7): CloseAndUpdate refuses
@@ -288,6 +290,15 @@ behaviour you may notice, and the deviations of peers are in
   management, GDS, PubSub, RoleSet, files, alarms, UAFX) are serial Methods:
   a slow store or the generation of a key in one of them holds up every
   session.
+- CreateSelfSignedCertificate of push management (OPC 10000-12 §7.10.6): a
+  `lifetimeInDays` below 2 is Bad_NotSupported ("A Certificate cannot be
+  created that matches the parameters provided"). This is a deliberate library
+  interpretation; the clause names no minimum. It defines `lifetimeInDays` as
+  the lifetime of the certificate and has the validity period begin one day
+  before the call, so a certificate of one day, or of none, would be over when
+  it is created. It defines a default for a `keySizeInBits` of 0 but none for
+  a `lifetimeInDays` of 0. The lifetime is not extended, and there is no
+  option for another reading.
 - Default certificate (`WithDefaultCertificate` of the client and the server):
   RSA only, self-signed, valid for 365 days and not renewed. OPC 10000-6 §6.2.2
   recommends the operator as Organization; a server's certificate has the
@@ -300,19 +311,23 @@ behaviour you may notice, and the deviations of peers are in
   the CRLs of the list, not online (OCSP) and not per CA; a partial or
   indirect CRL does not count as one. The host name is checked only for a
   certificate that is not trusted (`OnUntrustedCertificate`).
-- Client certificate validation of the server: `WithPushManagement` checks
-  revocation from the CRLs of its trust list, but a CA without a current CRL
-  is no error (§6.1.3 Table 100, "Find Revocation List"); Table 100 wants
-  Bad_SecurityChecksFailed reported to the client where the server reports the
-  StatusCode of the step. `WithClientCertificateTrustList` checks no
-  revocation.
+  `TrustedCertificates` alone checks no revocation, where the server has no
+  trust list without it.
+- Client and user certificate validation of the server (OPC 10000-4 §6.1.3):
+  revocation is checked from the CRLs of the trust list only, not online
+  (OCSP). Of the validation options of OPC 10000-12 §7.8.2.10 the two that
+  suppress an unknown revocation status are supported, as options of the
+  server; its TrustList objects do not have the optional
+  DefaultValidationOptions Property (§7.8.2.1), so a manager cannot read or
+  change them. A `WithX509UserValidator` without push management and a
+  `WithClientCertificateValidator` check what the application makes them
+  check.
 - Certificates of open connections (OPC 10000-4 §6.1.7) are validated again at
   each renewal of the SecurityToken and when a trust list is replaced. Not
   done: the check at the same rate of sessions without one (opc.https, and
   opcua+uajson over opc.wss), which §6.1.7 recommends ("should"); a server
-  certificate changed by ApplyChanges does not make open channels renegotiate,
-  nor a user trust list re-evaluate the users of open sessions (OPC 10000-12
-  §7.10.9); a validator of `WithClientCertificateValidator` is asked again at
+  certificate changed by ApplyChanges does not make open channels renegotiate
+  (OPC 10000-12 §7.10.9); a validator of `WithClientCertificateValidator` is asked again at
   renewals only.
 - Profiles of OPC 10000-7: the server claims the Micro Embedded Device 2025
   Server Profile, whose mandatory ConformanceUnits are all evidenced in

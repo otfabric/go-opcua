@@ -49,6 +49,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
+	"github.com/otfabric/go-opcua/internal/testutil/testpki"
 	"github.com/otfabric/go-opcua/internal/testutil/testport"
 
 	opcua "github.com/otfabric/go-opcua"
@@ -1884,16 +1885,37 @@ func loadCACertDER(t *testing.T) []byte {
 	return block.Bytes
 }
 
-// startTrustGoServer starts a secure go-opcua server configured with
-// WithClientCertificateTrustList using the test PKI CA certificate, so only
-// adapter clients whose certificates are signed by that CA are accepted.
+// testCACRL is the revocation list of the test CA, created once.
+var testCACRL struct {
+	once sync.Once
+	der  []byte
+	err  error
+}
+
+// testCATrustList is a trust list with the test CA and its revocation list,
+// which revokes nothing: a server needs it to accept the clients the CA issued
+// certificates for (Part 4 §6.1.3 Table 100, Find Revocation List).
+func testCATrustList(t *testing.T) *ua.TrustListDataType {
+	t.Helper()
+	ca, key := loadTestCA(t)
+	testCACRL.once.Do(func() { testCACRL.der, testCACRL.err = testpki.NewCRL(ca, key, nil) })
+	if testCACRL.err != nil {
+		t.Fatalf("revocation list of the test CA: %v", testCACRL.err)
+	}
+	return &ua.TrustListDataType{TrustedCertificates: [][]byte{ca.Raw}, TrustedCrls: [][]byte{testCACRL.der}}
+}
+
+// startTrustGoServer starts a secure go-opcua server whose trust list
+// (WithClientTrustList) is the test PKI CA certificate with its revocation
+// list, so only adapter clients whose certificates are signed by that CA are
+// accepted.
 // Returns the endpoint URL.
 func startTrustGoServer(t *testing.T) string {
 	t.Helper()
 
 	certDER := loadGoServerCert(t)
 	privateKey := loadGoServerKey(t)
-	caDER := loadCACertDER(t)
+	list := testCATrustList(t)
 
 	s, err := server.New(
 		server.ListenOn("0.0.0.0:0"),
@@ -1904,7 +1926,7 @@ func startTrustGoServer(t *testing.T) string {
 		server.EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSign),
 		server.EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSignAndEncrypt),
 		server.EnableAuthMode(ua.UserTokenTypeAnonymous),
-		server.WithClientCertificateTrustList(caDER),
+		server.WithClientTrustList(list),
 	)
 	if err != nil {
 		t.Fatalf("startTrustGoServer: server.New: %v", err)

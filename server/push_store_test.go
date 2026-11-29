@@ -90,7 +90,7 @@ func TestPushBatchStore(t *testing.T) {
 	require.Equal(t, ua.StatusOK, sc)
 	_, sc = pushCall(t, s, ctx, userTL, id.ServerConfigurationCertificateGroupsDefaultUserTokenGroupTrustListAddCertificate, p.UserCert, true)
 	require.Equal(t, ua.StatusOK, sc)
-	tls, sc := selfSigned(t, s, ctx, httpsGroup, nullNode, "CN=tls", nil, nil, 1, 0)
+	tls, sc := replaceSelfSigned(t, s, ctx, httpsGroup, nullNode, "CN=localhost", nil, nil, 2, 0)
 	require.Equal(t, ua.StatusOK, sc)
 	_, sc = pushCall(t, s, ctx, scObj, mDelete, defaultGroup, p256Type)
 	require.Equal(t, ua.StatusOK, sc)
@@ -118,7 +118,7 @@ func TestPushBatchStore(t *testing.T) {
 
 	// A group of the application by its name.
 	gid := s.CertificateGroupID("Outgoing")
-	der, sc := selfSigned(t, s, ctx, gid, p256Type, "CN=out", nil, nil, 1, 0)
+	der, sc := selfSigned(t, s, ctx, gid, p256Type, "CN=out", nil, nil, 2, 0)
 	require.Equal(t, ua.StatusOK, sc)
 	_, sc = pushCall(t, s, ctx, scObj, mApply)
 	require.Equal(t, ua.StatusOK, sc)
@@ -153,7 +153,7 @@ func TestPushBatchStoreFailure(t *testing.T) {
 	st.setFail(errors.New("disk full"))
 	_, sc := tlCall(t, s, ctx, mAdd, p.CACert, true)
 	require.Equal(t, ua.StatusOK, sc)
-	_, sc = selfSigned(t, s, ctx, httpsGroup, nullNode, "CN=tls", nil, nil, 1, 0)
+	_, sc = replaceSelfSigned(t, s, ctx, httpsGroup, nullNode, "CN=localhost", nil, nil, 2, 0)
 	require.Equal(t, ua.StatusOK, sc)
 	before := s.push.groups[groupApplication].lastUpdate.Load()
 	_, sc = pushCall(t, s, ctx, scObj, mApply)
@@ -181,6 +181,10 @@ func TestPushBatchStoreFailure(t *testing.T) {
 	require.Equal(t, ua.StatusBadInternalError, sc)
 	require.Nil(t, s2.push.tx)
 	require.Equal(t, [][]byte{p.ClientCert}, s2.TrustList().TrustedCertificates)
+	s2.push.https.Store(nil)
+	_, sc = selfSigned(t, s2, ctx2, httpsGroup, nullNode, "CN=localhost", nil, nil, 2, 0)
+	require.Equal(t, ua.StatusBadInternalError, sc)
+	require.Nil(t, s2.push.https.Load())
 
 	// ResetToServerDefaults keeps the pending transaction and changes
 	// nothing when the store fails.
@@ -231,7 +235,7 @@ func TestPushRestore(t *testing.T) {
 
 	c := CertificateChanges{
 		TrustLists: []CertificateGroupTrustList{
-			{Group: "DefaultApplicationGroup", TrustList: &ua.TrustListDataType{TrustedCertificates: [][]byte{p.CACert}}, LastUpdateTime: when},
+			{Group: "DefaultApplicationGroup", TrustList: &ua.TrustListDataType{TrustedCertificates: [][]byte{p.CACert}, TrustedCrls: [][]byte{p.CACRL}}, LastUpdateTime: when},
 			{Group: "DefaultUserTokenGroup", TrustList: &ua.TrustListDataType{TrustedCertificates: [][]byte{p.UserCert}}},
 			{Group: "Gone", TrustList: &ua.TrustListDataType{}},
 		},

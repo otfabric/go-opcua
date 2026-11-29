@@ -2741,7 +2741,7 @@ The errors of NewClient for a nil list or one that does not parse wrap errors.Er
 func TrustListValidation(o ua.TrustListValidationOptions) Option
 ```
 
-TrustListValidation suppresses errors of the validation against the list of [TrustList](#func-trustlist) (OPC 10000-12 §7.8.2.10): SuppressRevocationStatusUnknown accepts a certificate, and SuppressIssuerRevocationStatusUnknown an issuer certificate, without a current revocation list of its issuer. A revoked certificate is refused in any case: "If a revocation list is found, this error may not be suppressed" (OPC 10000-4 §6.1.3).
+TrustListValidation suppresses errors of the validation against the list of [TrustList](#func-trustlist) (OPC 10000-12 §7.8.2.10): SuppressRevocationStatusUnknown accepts a certificate, and SuppressIssuerRevocationStatusUnknown an issuer certificate, without a current revocation list of its issuer. A revoked certificate is refused in any case: "If a revocation list is found, this error may not be suppressed" (OPC 10000-4 §6.1.3). The client logs what it suppresses at Warn.
 
 CheckRevocationStatusOffline, the default of the DataType, is always on. The other bits are not supported and refused.
 
