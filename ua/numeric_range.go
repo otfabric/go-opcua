@@ -207,10 +207,7 @@ func flattenMatrix(v *Variant, dims []int) (reflect.Value, error) {
 	if rv.Kind() == reflect.Slice && (len(dims) == 1 || !isNestedSlice(rv)) {
 		return rv, nil
 	}
-	elemType, ok := leafElemType(rv)
-	if !ok {
-		return reflect.Value{}, StatusBadIndexRangeInvalid
-	}
+	elemType := leafElemType(rv)
 	total := 1
 	for _, d := range dims {
 		total *= d
@@ -247,16 +244,13 @@ func isNestedSlice(rv reflect.Value) bool {
 	return rv.Kind() == reflect.Slice && rv.Len() > 0 && rv.Index(0).Kind() == reflect.Slice && !isByteString(rv.Index(0))
 }
 
-// leafElemType returns the type of the values of the slice rv.
-func leafElemType(rv reflect.Value) (reflect.Type, bool) {
-	if rv.Kind() != reflect.Slice {
-		return nil, false
-	}
-	t := rv.Type().Elem()
+// leafElemType returns the type of the values of rv, the slices of a matrix.
+func leafElemType(rv reflect.Value) reflect.Type {
+	t := rv.Type()
 	for t.Kind() == reflect.Slice && t != reflect.TypeFor[[]byte]() {
 		t = t.Elem()
 	}
-	return t, true
+	return t
 }
 
 func sliceMatrix(v *Variant, dims []int, ranges []NumericRange) (*Variant, StatusCode) {
