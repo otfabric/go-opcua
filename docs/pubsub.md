@@ -121,8 +121,9 @@ MessageReceiveTimeout the sequence numbers are kept.
 The sequence numbers a publisher sends start at 0 and are incremented by one for
 each message: those of the NetworkMessages of a WriterGroup, of the
 DataSetMessages of a DataSetWriter in both mappings (§7.2.3) and of the discovery
-announcements of a connection (§7.2.4.6.3). A keep-alive carries the number of the
-next DataSetMessage (§7.2.4.5.8).
+announcements of a PublisherId (§7.2.4.6.3), which its connections share and which
+goes on when its last connection is removed and one is added. A keep-alive
+carries the number of the next DataSetMessage (§7.2.4.5.8).
 
 A writer that is removed and added again while the runtime exists, which is what
 a change of a DataSetWriter, WriterGroup, PubSubConnection or PublishedDataSet

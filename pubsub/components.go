@@ -67,10 +67,10 @@ type connection struct {
 	shared bool
 	dtc    transport.Connection
 	// reasm reassembles the chunked NetworkMessages the connection
-	// receives; annSeq numbers its discovery announcements and limiter
+	// receives; annSeq numbers the announcements of its PublisherId and limiter
 	// bounds those sent in answer to probes.
 	reasm  *uadp.Reassembler
-	annSeq atomic.Uint32
+	annSeq *atomic.Uint32
 	// nonces are the MessageNonce sequence numbers of the secured
 	// messages the connection received (see nonceTracker).
 	nonces  *nonceTracker
@@ -586,6 +586,7 @@ func (p *PubSub) addConnectionLocked(in *ua.PubSubConnectionDataType) (Component
 	c.nonces = newNonceTracker()
 	c.limiter = newDiscoveryLimiter()
 	c.gzip = jsonCompressed(cfg)
+	c.annSeq = p.seqs.takeAnnouncements(c, p.conns)
 	p.conns = append(p.conns, c)
 	p.comps[c.id] = c
 	p.emit(Event{Type: EventAdded, Component: c.info()})
@@ -631,6 +632,7 @@ func (p *PubSub) removeConnectionLocked(c *connection) {
 			break
 		}
 	}
+	p.seqs.keepAnnouncements(c, p.conns)
 	delete(p.comps, c.id)
 	c.state = ua.PubSubStateDisabled
 	p.emit(Event{Type: EventRemoved, Component: c.info()})
