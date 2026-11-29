@@ -4,11 +4,15 @@ package opcua
 
 import (
 	"context"
+	"fmt"
 	"io"
+	"net"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/otfabric/go-opcua/errors"
+	"github.com/otfabric/go-opcua/internal/unreachable"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uacp"
 	"github.com/stretchr/testify/assert"
@@ -468,6 +472,14 @@ func TestActivationInterrupted(t *testing.T) {
 		}
 		assert.False(t, r.activationInterrupted(ctx, err), "%v", err)
 	}
+	// A request that could not be sent is no attempt.
+	notReached := unreachable.Mark(fmt.Errorf("%w: https", io.EOF), &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED})
+	last := recovery{activateAttempts: maxRecoveryAttempts - 1, transferAttempts: maxRecoveryAttempts - 1}
+	assert.True(t, last.activationInterrupted(ctx, notReached))
+	newNotifyTestClient(t).transferInterrupted(&last, []uint32{1}, notReached)
+	assert.Equal(t, maxRecoveryAttempts-1, last.transferAttempts)
+	assert.False(t, last.activationInterrupted(ctx, &net.OpError{Op: "read", Net: "tcp", Err: syscall.ECONNRESET}))
+
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
 	r := recovery{activateAttempts: maxRecoveryAttempts}

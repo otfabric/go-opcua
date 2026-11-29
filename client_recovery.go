@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	"github.com/otfabric/go-opcua/errors"
+	"github.com/otfabric/go-opcua/internal/unreachable"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uacp"
 )
@@ -102,7 +103,11 @@ func (r *recovery) event(id uint32) SubscriptionRecoveryEvent {
 
 // transferInterrupted notes that TransferSubscriptions for ids was not
 // answered. The last attempt gives the subscriptions up: they are recreated.
-func (c *Client) transferInterrupted(r *recovery, ids []uint32) {
+// err is why.
+func (c *Client) transferInterrupted(r *recovery, ids []uint32, err error) {
+	if notSent(err) {
+		return
+	}
 	r.transferAttempts++
 	if r.transferAttempts < maxRecoveryAttempts {
 		return
@@ -133,7 +138,9 @@ func (c *Client) republishSubscriptions(ctx context.Context, r *recovery, ids []
 
 		case c.recoveryInterrupted(ctx, err):
 			c.cfg.logger.Debug("monitor: republish of subscription interrupted", "sub_id", id, "error", err)
-			r.attempts[id]++
+			if !notSent(err) {
+				r.attempts[id]++
+			}
 			if r.attempts[id] >= maxRecoveryAttempts {
 				c.markSubscriptionBroken(id)
 				r.forget(id)
@@ -169,6 +176,9 @@ func (r *recovery) activationInterrupted(ctx context.Context, err error) bool {
 	if staleSessionError(err) || errors.Is(err, ua.StatusBadSecureChannelIDInvalid) || !notAnswered(err) {
 		return false
 	}
+	if notSent(err) {
+		return true
+	}
 	r.activateAttempts++
 	return r.activateAttempts < maxRecoveryAttempts
 }
@@ -182,6 +192,14 @@ func (c *Client) recoveryInterrupted(ctx context.Context, err error) bool {
 	// connection is gone. A channel without a connection (opc.https, UA JSON)
 	// is never lost, only its requests are.
 	return ctx.Err() != nil || c.secureChannelLost() || staleSessionError(err) || notAnswered(err)
+}
+
+// notSent reports whether err, of a request, means that the server could not be
+// reached, so that it has not seen the request. Where every request dials
+// (opc.https, UA JSON) that is how an unreachable server shows; with a
+// connection of the channel (opc.tcp) it fails Dial, before any request.
+func notSent(err error) bool {
+	return errors.Is(err, unreachable.Err)
 }
 
 // notAnswered reports whether err, of a request, means that the client has no
