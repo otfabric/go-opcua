@@ -210,30 +210,30 @@ type rbacAttributes struct{ ac *RBACAccessController }
 // Client is able to Read to Attributes other than the Value or the
 // RolePermissions Attribute" (Part 3 §8.55).
 func (a rbacAttributes) CheckReadAttribute(_ context.Context, sess *Session, nodeID *ua.NodeID, attr ua.AttributeID) ua.StatusCode {
-	required := ua.PermissionTypeBrowse
 	switch attr {
 	case ua.AttributeIDValue:
-		required = ua.PermissionTypeRead
+		return a.ac.checkPermission(sess, nodeID, ua.PermissionTypeRead)
 	case ua.AttributeIDRolePermissions:
-		required = ua.PermissionTypeReadRolePermissions
+		return a.ac.checkPermission(sess, nodeID, ua.PermissionTypeReadRolePermissions)
+	default:
+		return a.ac.checkPermission(sess, nodeID, ua.PermissionTypeBrowse)
 	}
-	return a.ac.checkPermission(sess, nodeID, required)
 }
 
 // CheckWriteAttribute implements AttributeAccessController. "WriteAttribute:
 // The Client is allowed to write to Attributes other than the Value,
 // Historizing or RolePermissions Attribute" (Part 3 §8.55).
 func (a rbacAttributes) CheckWriteAttribute(_ context.Context, sess *Session, nodeID *ua.NodeID, attr ua.AttributeID) ua.StatusCode {
-	required := ua.PermissionTypeWriteAttribute
 	switch attr {
 	case ua.AttributeIDValue:
-		required = ua.PermissionTypeWrite
+		return a.ac.checkPermission(sess, nodeID, ua.PermissionTypeWrite)
 	case ua.AttributeIDHistorizing:
-		required = ua.PermissionTypeWriteHistorizing
+		return a.ac.checkPermission(sess, nodeID, ua.PermissionTypeWriteHistorizing)
 	case ua.AttributeIDRolePermissions:
-		required = ua.PermissionTypeWriteRolePermissions
+		return a.ac.checkPermission(sess, nodeID, ua.PermissionTypeWriteRolePermissions)
+	default:
+		return a.ac.checkPermission(sess, nodeID, ua.PermissionTypeWriteAttribute)
 	}
-	return a.ac.checkPermission(sess, nodeID, required)
 }
 
 func (ac *RBACAccessController) CheckBrowse(ctx context.Context, sess *Session, nodeID *ua.NodeID) ua.StatusCode {
