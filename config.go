@@ -246,7 +246,9 @@ func ReconnectInterval(d time.Duration) Option {
 	}
 }
 
-// Lifetime sets the lifetime of the secure channel in milliseconds.
+// Lifetime sets the lifetime of the secure channel in milliseconds. After 75 %
+// of it the client renews the SecurityToken, or on opc.https, which has none,
+// validates the server certificate again (Part 4 §6.1.7).
 // The RequestedLifetime is a UInt32 (Part 4 §5.6.2.2): a negative duration
 // is sent as 0 and one longer than about 49.7 days as the largest value.
 func Lifetime(d time.Duration) Option {

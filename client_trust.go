@@ -97,8 +97,8 @@ type UntrustedCertificateHandler func(chain []*x509.Certificate) error
 // trust list does not contain, which the client otherwise refuses: an
 // application can ask its user, or compare with a pinned certificate. h is
 // called when a SecureChannel is opened, on a reconnect too, when its
-// SecurityToken is renewed (by default every 45 minutes, see [Lifetime]), by
-// [Client.SetTrustList], and for the certificate of the CreateSession
+// SecurityToken is renewed (by default every 45 minutes, see [Lifetime]) and as
+// often on opc.https, which has none, by [Client.SetTrustList], and for the certificate of the CreateSession
 // response, only with a certificate that is otherwise valid (OPC 10000-4
 // §6.1.3 Table 100):
 //
@@ -148,7 +148,8 @@ func InsecureAcceptAnyValidCertificate() Option {
 // Applications may do additional verifications between SecurityToken renews
 // e.g. if the TrustList is updated from a GDS"); with AutoReconnect it then
 // tries to reconnect, which the server certificate has to pass. A renewal
-// that finds the certificate no longer valid does the same.
+// that finds the certificate no longer valid does the same, and on opc.https,
+// which has none, the check at that rate.
 //
 // The current list stays when tl is nil or does not parse; the error wraps
 // errors.ErrInvalidSecurityConfig.
@@ -165,14 +166,73 @@ func (c *Client) SetTrustList(tl *ua.TrustListDataType) error {
 		return nil // not connected
 	}
 	if err := c.recheckPeer(p.pc.Certificate); err != nil {
-		c.cfg.logger.Warn("the trust list no longer accepts the server certificate, closing the connection", "error", err)
-		_ = p.sc.Close()
-		// Closing a channel reports no error; this one makes the monitor
-		// reconnect. One that is pending already does too.
-		select {
-		case c.secureChannelErrors() <- err:
-		default:
+		c.closeRefused(p.sc, err)
+	}
+	return nil
+}
+
+// closeRefused closes sc, the channel of the client, whose server certificate
+// is no longer accepted.
+func (c *Client) closeRefused(sc *uasc.SecureChannel, err error) {
+	c.cfg.logger.Warn("the server certificate is no longer accepted, closing the connection", "error", err)
+	errs := c.secureChannelErrors()
+	_ = sc.Close()
+	// Closing a channel reports no error; this one makes the monitor
+	// reconnect. One that is pending already does too.
+	select {
+	case errs <- err:
+	default:
+	}
+}
+
+// watchPeer validates the server certificate of the sessions of sc, a channel
+// of opc.https with a security policy, as often as the SecurityToken of
+// another one is renewed: "If the SecureChannel does not use
+// ApplicationInstanceCertificates, the OPC UA Application should execute
+// ApplicationInstanceCertificate checks for the Session at a rate used for
+// SecureChannel renewals" (OPC 10000-4 §6.1.7), after 75 % of the lifetime. It
+// does not matter for how long TLS connections are kept.
+func (c *Client) watchPeer(sc *uasc.SecureChannel) {
+	if !sc.IsHTTPS() || sc.SecurityMode() == ua.MessageSecurityModeNone {
+		return
+	}
+	lifetime := time.Duration(c.cfg.sechan.Lifetime) * time.Millisecond
+	if lifetime == 0 {
+		lifetime = time.Hour // the default
+	}
+	go func() {
+		t := time.NewTicker(lifetime * 3 / 4)
+		defer t.Stop()
+		for {
+			select {
+			case <-sc.Disconnected():
+				return
+			case <-t.C:
+			}
+			if p := c.peer.Load(); p != nil && p.sc == sc && c.SecureChannel() == sc {
+				if err := c.recheckPeer(p.pc.Certificate); err != nil {
+					c.closeRefused(sc, err)
+					return
+				}
+			}
 		}
+	}()
+}
+
+// checkSessionPeer validates der, the server certificate of a CreateSession
+// response on sc. On opc.https it is the one the server proved the key of, and
+// not necessarily that of the endpoint ("The Client and Server SecureChannel
+// Certificates may be different", OPC 10000-4 §6.1.8): it is recorded as that
+// of the peer, which is validated again.
+func (c *Client) checkSessionPeer(sc *uasc.SecureChannel, der []byte) error {
+	c.trustMu.RLock()
+	defer c.trustMu.RUnlock()
+	verified, err := c.checkServerCertificate(der)
+	if err != nil {
+		return err
+	}
+	if sc.IsHTTPS() {
+		c.peer.Store(&channelPeer{sc: sc, pc: c.peerCertificate(der, verified)})
 	}
 	return nil
 }
@@ -207,6 +267,21 @@ func (c *Client) recheckPeer(der []byte) error {
 		c.peer.CompareAndSwap(p, &channelPeer{sc: p.sc, pc: c.peerCertificate(der, verified)})
 	}
 	return nil
+}
+
+// checkSession validates the server certificate of the session of the client
+// for sc, a new channel of opc.https that takes it over, unless it is the one
+// validated for the channel. The session does not go on when it is refused:
+// the client creates a new one.
+func (c *Client) checkSession(sc *uasc.SecureChannel) {
+	s := c.Session()
+	if s == nil || bytes.Equal(c.cfg.sechan.RemoteCertificate, s.serverCertificate) {
+		return
+	}
+	if err := c.checkSessionPeer(sc, s.serverCertificate); err != nil {
+		c.cfg.logger.Warn("the server certificate of the session is no longer accepted", "error", err)
+		c.setSession(nil)
+	}
 }
 
 // untrustedCertificateError is the error of validateServerCertificate for a

@@ -105,3 +105,20 @@ func TestVerifyServerApplicationURI(t *testing.T) {
 		}
 	}
 }
+
+// TestCloseRefused: the monitor learns why the channel was closed, unless an
+// error is pending that makes it reconnect anyway.
+func TestCloseRefused(t *testing.T) {
+	c, err := NewClient("opc.https://localhost:4843")
+	require.NoError(t, err)
+	errs := make(chan error, 1)
+	c.sechanErr = errs
+	for _, refused := range []error{ua.StatusBadCertificateUntrusted, ua.StatusBadCertificateRevoked} {
+		sc, err := uasc.NewHTTPSChannel("opc.https://localhost:4843", nil, c.cfg.sechan, errs)
+		require.NoError(t, err)
+		c.closeRefused(sc, refused)
+		<-sc.Disconnected()
+	}
+	require.Len(t, errs, 1)
+	require.ErrorIs(t, <-errs, ua.StatusBadCertificateUntrusted)
+}

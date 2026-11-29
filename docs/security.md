@@ -1367,6 +1367,11 @@ is the longest SecurityToken the server gives), and when the trust list is repla
 A refused one closes the session and its subscriptions. TLS connections that are kept,
 TLS sessions that are resumed and the age of the session make no difference.
 
+The client validates the server certificate of an opc.https session, the one of the
+CreateSession response, at the rate of renewals too (75 % of `Lifetime`, by default
+every 45 minutes), at `SetTrustList`, and when it activates the session again. A
+refusal closes the connection, as that of a renewal does.
+
 ### Skipping Validation (Development Only)
 
 For development and testing with self-signed certificates where you don't have the CA:

@@ -3,6 +3,7 @@
 package opcua_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/x509"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/otfabric/go-opcua"
 	opcuaerrors "github.com/otfabric/go-opcua/errors"
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/testpki"
 	"github.com/otfabric/go-opcua/internal/testutil/testport"
 	"github.com/otfabric/go-opcua/server"
@@ -596,4 +598,109 @@ func TestRecoveryRefetchesEndpoints(t *testing.T) {
 	start()
 	waitState(t, c, opcua.Connected)
 	require.NoError(t, readCurrentTime(c))
+}
+
+// renewalHTTPS starts a server with an opc.https endpoint and returns its URL
+// and the endpoint of ECC_nistP256.
+func renewalHTTPS(t *testing.T, id *testpki.Identity, opts ...server.Option) (*ua.EndpointDescription, string) {
+	t.Helper()
+	srv, _ := newScriptedServer(t, nil, append([]server.Option{
+		server.HTTPSEndPoint("localhost", 0), server.TLSConfig(testutil.TLS(t).ServerConfig()),
+		server.ApplicationIdentity(id.Cert, id.Key),
+		server.EnableSecurity(ua.SecurityPolicyURIECCNistP256, ua.MessageSecurityModeSignAndEncrypt),
+	}, opts...)...)
+	for _, u := range srv.URLs() {
+		if ua.TransportProfileForURL(u) != ua.TransportProfileHTTPS {
+			continue
+		}
+		eps, err := opcua.GetEndpoints(context.Background(), u, opcua.TLSConfig(testutil.TLS(t).ClientConfig()))
+		require.NoError(t, err)
+		ep, err := opcua.SelectEndpointForTransport(eps, ua.TransportProfileHTTPS, ua.SecurityPolicyURIECCNistP256, ua.MessageSecurityModeInvalid, id.Cert)
+		require.NoError(t, err)
+		return ep, u
+	}
+	t.Fatal("no opc.https URL")
+	return nil, ""
+}
+
+// TestClientHTTPSCertificate: "If the SecureChannel does not use
+// ApplicationInstanceCertificates, the OPC UA Application should execute
+// ApplicationInstanceCertificate checks for the Session at a rate used for
+// SecureChannel renewals" (OPC 10000-4 §6.1.7). The client of opc.https ends a
+// connection whose server certificate it no longer accepts, however long TLS
+// connections are kept, and returns only with one it accepts.
+func TestClientHTTPSCertificate(t *testing.T) {
+	t.Parallel()
+	p := newRenewalPKI(t, 12*time.Hour, 12*time.Hour, time.Hour, 12*time.Hour)
+	ep, url := renewalHTTPS(t, p.server)
+	var clock testClock
+	var checks atomic.Int32
+	now := func() time.Time { checks.Add(1); return clock.now() }
+	c := connectCovClient(t, url, renewalClientOpts(t, ep, opcua.TLSConfig(testutil.TLS(t).ClientConfig()),
+		opcua.TrustList(p.list(t)), opcua.TestingTrustListClock(now),
+		opcua.AutoReconnect(true), opcua.Lifetime(400*time.Millisecond))...)
+	before := checks.Load()
+	require.Eventually(t, func() bool { return checks.Load() >= before+3 }, recoveryTimeout, 5*time.Millisecond, "three checks")
+	require.NoError(t, readCurrentTime(c))
+
+	clock.advance(2 * time.Hour)
+	waitState(t, c, opcua.Reconnecting)
+	before = checks.Load()
+	require.Eventually(t, func() bool { return checks.Load() >= before+3 }, recoveryTimeout, 5*time.Millisecond, "three attempts")
+	require.NotEqual(t, opcua.Connected, c.State())
+	require.Error(t, readCurrentTime(c))
+
+	clock.advance(0)
+	waitState(t, c, opcua.Connected)
+	require.NoError(t, readCurrentTime(c))
+
+	// A trust list that no longer contains it.
+	require.NoError(t, c.SetTrustList(p.list(t, p.server)))
+	waitState(t, c, opcua.Reconnecting)
+	require.NoError(t, c.SetTrustList(p.list(t)))
+	waitState(t, c, opcua.Connected)
+	require.NoError(t, readCurrentTime(c))
+}
+
+// TestClientHTTPSSessionCertificate: the certificate that counts on opc.https
+// is the one of the CreateSession response, whose key the server proved, and
+// not the one of the endpoint (OPC 10000-4 §6.1.8).
+func TestClientHTTPSSessionCertificate(t *testing.T) {
+	t.Parallel()
+	p := newRenewalPKI(t, 12*time.Hour, 12*time.Hour, time.Hour, 12*time.Hour)
+	other := p.leaf(t, 12*time.Hour)
+	ep, url := renewalHTTPS(t, p.server)
+	named := *ep
+	named.ServerCertificate = other.Cert
+	for name, lifetime := range map[string]time.Duration{"Lifetime": 400 * time.Millisecond, "DefaultLifetime": 0} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c := connectCovClient(t, url, renewalClientOpts(t, &named, opcua.TLSConfig(testutil.TLS(t).ClientConfig()),
+				opcua.TrustList(p.list(t)), opcua.Lifetime(lifetime), opcua.AutoReconnect(true))...)
+			pc, ok := c.PeerCertificate()
+			require.True(t, ok)
+			require.Equal(t, p.server.Cert, pc.Certificate)
+			require.True(t, pc.Verified)
+
+			// Another channel for the same session: its certificate is that
+			// of the session still.
+			id := c.Session().SessionID().String()
+			c.TestingInjectChannelError(io.EOF)
+			require.Eventually(t, func() bool {
+				pc, ok := c.PeerCertificate()
+				return ok && bytes.Equal(pc.Certificate, p.server.Cert) && c.State() == opcua.Connected
+			}, recoveryTimeout, 5*time.Millisecond)
+			require.Equal(t, id, c.Session().SessionID().String())
+
+			// The session does not go on when it is refused, though the
+			// certificate of the endpoint is accepted.
+			require.NoError(t, c.SetTrustList(p.list(t, p.server)))
+			require.Eventually(t, func() bool { return c.Session() == nil }, recoveryTimeout, 5*time.Millisecond)
+			require.Error(t, readCurrentTime(c))
+			require.NoError(t, c.SetTrustList(p.list(t)))
+			waitState(t, c, opcua.Connected)
+			require.NoError(t, readCurrentTime(c))
+			require.NotEqual(t, id, c.Session().SessionID().String())
+		})
+	}
 }

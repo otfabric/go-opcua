@@ -1053,12 +1053,14 @@ func (c *Client) useDirectChannel(sc *uasc.SecureChannel, errCh chan error) erro
 		_ = sc.Close()
 		return err
 	}
+	c.checkSession(sc)
 	c.connMu.Lock()
 	c.conn = nil
 	c.activeEndpoint = c.endpointURL
 	c.sechanErr = errCh
 	c.connMu.Unlock()
 	c.setSecureChannel(sc)
+	c.watchPeer(sc)
 	return nil
 }
 
@@ -1570,7 +1572,7 @@ func (c *Client) CreateSession(ctx context.Context, cfg *uasc.SessionConfig) (*S
 		}
 
 		// Validate the server certificate from the CreateSession response.
-		if _, err := c.checkServerCertificate(res.ServerCertificate); err != nil {
+		if err := c.checkSessionPeer(sc, res.ServerCertificate); err != nil {
 			return err
 		}
 
