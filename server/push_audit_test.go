@@ -260,6 +260,53 @@ func TestPushAudit_ApplyImmediately(t *testing.T) {
 	require.Empty(t, audits(id.TrustListUpdatedAuditEventType))
 }
 
+// TestPushAudit_Methods: the calls of the Methods that modify the state of the
+// server "shall generate an audit Event of type AuditUpdateMethodEventType or
+// subtypes of it", "for both successful and failed service invocations" (Part 4
+// §6.5.9).
+func TestPushAudit_Methods(t *testing.T) {
+	s := newPushServer(t, PushManagement{})
+	_, audits := auditHistory(t, s)
+	ctx, _ := adminCtx(s)
+	call := func(ctx context.Context, method uint32, want ua.StatusCode, args ...any) {
+		t.Helper()
+		_, sc := pushCall(t, s, ctx, scObj, method, args...)
+		require.Equal(t, want, sc)
+		evs := audits(id.AuditUpdateMethodEventType)
+		require.Len(t, evs, 1)
+		require.Equal(t, method, fieldOf(evs[0], "MethodId").(*ua.NodeID).IntID())
+		require.True(t, fieldOf(evs[0], "SourceNode").(*ua.NodeID).Equal(ua.NewNumericNodeID(0, scObj)))
+		require.Equal(t, want, fieldOf(evs[0], "StatusCodeId"))
+		require.Equal(t, want == ua.StatusOK, fieldOf(evs[0], "Status"))
+		require.Len(t, fieldOf(evs[0], "InputArguments"), len(args))
+	}
+	selfSigned := []any{defaultGroup, rsaType, "", []string{"localhost"}, []string{}, uint16(2), uint16(0)}
+	call(ctx, id.ServerConfigurationCreateSelfSignedCertificate, ua.StatusBadInvalidState, selfSigned...)
+	call(ctx, id.ServerConfigurationDeleteCertificate, ua.StatusOK, defaultGroup, rsaType)
+	call(ctx, id.ServerConfigurationDeleteCertificate, ua.StatusBadInvalidState, defaultGroup, rsaType)
+	call(ctx, id.ServerConfigurationCreateSelfSignedCertificate, ua.StatusOK, selfSigned...)
+	call(ctx, mCancel, ua.StatusOK)
+	call(ctx, mCancel, ua.StatusBadNothingToDo)
+	call(ctx, mApply, ua.StatusBadNothingToDo)
+	call(ctx, mReset, ua.StatusOK)
+	call(context.Background(), mReset, ua.StatusBadUserAccessDenied)
+
+	// With the event of what changed there is one, a subtype.
+	call(ctx, id.ServerConfigurationDeleteCertificate, ua.StatusOK, defaultGroup, rsaType)
+	call(ctx, id.ServerConfigurationCreateSelfSignedCertificate, ua.StatusOK, selfSigned...)
+	_, sc := pushCall(t, s, ctx, scObj, mApply)
+	require.Equal(t, ua.StatusOK, sc)
+	require.Len(t, audits(id.CertificateUpdatedAuditEventType), 1)
+	require.Empty(t, audits(id.AuditUpdateMethodEventType))
+
+	// The Methods that read do not generate any.
+	_, sc = pushCall(t, s, ctx, scObj, id.ServerConfigurationGetRejectedList)
+	require.Equal(t, ua.StatusOK, sc)
+	_, sc = pushCall(t, s, ctx, scObj, mCSR, defaultGroup, rsaType, "", true, make([]byte, 32))
+	require.Equal(t, ua.StatusOK, sc)
+	require.Empty(t, audits(id.AuditUpdateMethodEventType))
+}
+
 // TestPushAudit_TrustList: TrustListUpdateRequestedAuditEventType is "raised
 // when CloseAndUpdate, AddCertificate or RemoveCertificate Method on a
 // TrustListType Object is called" (Part 12 §7.8.2.12),

@@ -11,7 +11,7 @@ import (
 )
 
 // txDiagnostics is the TransactionDiagnostics object of ServerConfiguration
-// (TransactionDiagnosticsType, Part 12 §7.10.11): the last transaction, or
+// (TransactionDiagnosticsType, Part 12 §7.10.17): the last transaction, or
 // the one in progress.
 type txDiagnostics struct {
 	start, end time.Time
@@ -24,7 +24,8 @@ type txDiagnostics struct {
 // maxTransactionErrors bounds the Errors of TransactionDiagnostics.
 const maxTransactionErrors = 32
 
-// startDiagnostics starts the diagnostics of a new transaction.
+// startDiagnostics starts the diagnostics of a new transaction: "All existing
+// results are discarded when a new transaction starts" (Part 12 §7.10.17).
 func (m *pushManager) startDiagnostics() {
 	m.diagMu.Lock()
 	defer m.diagMu.Unlock()
@@ -78,7 +79,7 @@ func (m *pushManager) diagnostics() txDiagnostics {
 
 // isTransactionDiagnostics reports whether nid is TransactionDiagnostics or
 // one of its properties, which only SecurityAdmin may read (Part 12
-// §7.10.11).
+// §7.10.3).
 func isTransactionDiagnostics(nid *ua.NodeID) bool {
 	if nid == nil || nid.Namespace() != 0 || !isNumericNodeID(nid) {
 		return false
@@ -97,15 +98,31 @@ func (m *pushManager) checkRead(sess *session, nid *ua.NodeID) ua.StatusCode {
 }
 
 // diagnosticsValues are the value functions of the TransactionDiagnostics
-// properties.
+// properties: "If no transaction has started the values of all Variables have a
+// status of Bad_OutOfService", and the Result "has a status of Bad_InvalidState
+// if a transaction has started but not completed" (Part 12 §7.10.17).
 func (m *pushManager) diagnosticsValues() map[uint32]ValueFunc {
+	bad := func(sc ua.StatusCode) *ua.DataValue {
+		return &ua.DataValue{EncodingMask: ua.DataValueStatusCode, Status: sc}
+	}
 	get := func(f func(d txDiagnostics) any) ValueFunc {
-		return func() *ua.DataValue { return DataValueFromValue(f(m.diagnostics())) }
+		return func() *ua.DataValue {
+			d := m.diagnostics()
+			if d.start.IsZero() {
+				return bad(ua.StatusBadOutOfService)
+			}
+			return DataValueFromValue(f(d))
+		}
 	}
 	return map[uint32]ValueFunc{
 		id.ServerConfigurationTransactionDiagnosticsStartTime: get(func(d txDiagnostics) any { return d.start.UTC() }),
 		id.ServerConfigurationTransactionDiagnosticsEndTime:   get(func(d txDiagnostics) any { return d.end.UTC() }),
-		id.ServerConfigurationTransactionDiagnosticsResult:    get(func(d txDiagnostics) any { return d.result }),
+		id.ServerConfigurationTransactionDiagnosticsResult: get(func(d txDiagnostics) any {
+			if d.end.IsZero() {
+				return bad(ua.StatusBadInvalidState)
+			}
+			return d.result
+		}),
 		id.ServerConfigurationTransactionDiagnosticsAffectedTrustLists: get(func(d txDiagnostics) any {
 			return nonNilNodeIDs(d.trustLists)
 		}),

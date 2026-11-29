@@ -186,6 +186,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server: `AllowInvalidUserTokenPadding` accepts a password in the legacy format whose padding is not zero ("Administrators shall be able to configure Servers to accept UserIdentityTokens with invalid padding", OPC 10000-4 §7.40.2.2).
 - server: `AttributeAccessController`, an optional interface of an `AccessController` that is asked for the Attributes other than the Value with their AttributeId, and `RBACAccessController.Attributes`, the checks of the RolePermissions as one (OPC 10000-3 §8.55).
 - server: `TrustListConfig.Purpose`, the Purpose of the certificate group of a TrustList of `ServeTrustList` (OPC 10000-12 §7.8.3.1). With ApplicationCertificateType CloseAndUpdate and AddCertificate validate its certificates; `gds/gdsserver` sets it for its DefaultApplicationGroup.
+- server: `PushManagement.OnReset`, called after a ResetToServerDefaults, for the application to restart the server.
 
 ### Changed
 
@@ -557,6 +558,10 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
   - AddCertificate and RemoveCertificate are `Bad_TransactionPending` while any transaction is in progress, also one of the session itself, which they continued. Call ApplyChanges in between, or make the changes with one CloseAndUpdate.
   - RemoveCertificate is `Bad_CertificateChainIncomplete` for a CA certificate that another certificate of the list needs: remove that one first, or write the list.
   - A list that gets too large is `Bad_RequestTooLarge`, where it was `Bad_EncodingLimitsExceeded`; a Write beyond MaxTrustListSize keeps the latter.
+- server, push certificate management (a specification fix, OPC 10000-12 §7.10.17): the TransactionDiagnostics have the status `Bad_OutOfService` before the first transaction ("If no transaction has started the values of all Variables have a status of Bad_OutOfService"), where they had empty values and a Result of Good, and the Result has the status `Bad_InvalidState` while a transaction is in progress, where it was Good. `gds.Client.TransactionDiagnostics` returns the two as its Result.
+- server, push certificate management (a specification fix, OPC 10000-12 §7.10.13): after ResetToServerDefaults "the Server shall set the ServerState to SHUTDOWN and the shutdownReason to a localized message". The State of the ServerStatus is SHUTDOWN_4 and the ServiceLevel Maintenance (0), SecondsTillShutdown counts down from 10. The server goes on serving: restart it, or call `SetServerState` with RUNNING_0.
+- server, with `WithAuditing` (a specification fix, OPC 10000-4 §6.5.9): CreateSelfSignedCertificate, DeleteCertificate, ApplyChanges, CancelChanges and ResetToServerDefaults report an AuditUpdateMethodEventType event, also when they are refused; only calls that changed a certificate or a trust list had events.
+- server: DeleteNodes with deleteTargetReferences is `Uncertain_ReferenceNotDeleted` for a node that is referenced from another server (OPC 10000-4 §5.8.4.4), where it was Good. The reference of a local node with the same NodeId is no longer taken for it.
 
 ### Fixed
 
@@ -781,6 +786,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server: `TestTranslate_*` (the targets of a browse path, their order, names, Nodes of other servers and bounds), `TestView_TranslateSeveralTargets` (`conformance/addrspace`) and `TestPathTarget` (client). `TestView_TranslateBrowsePath`, `TestView_TranslateBrowsePaths`, `TestNodeMgmt_AddedNodesAreFullyUsable`, `TestNodeMgmt_ReferencesAndDeletion`, `TestBrowsePermission_Query`, the TranslateBrowsePaths tests of `server` and the path tests of the client named nodes of the namespace of the application in namespace 0; they name them in theirs, and look for `Bad_NoMatch` in namespace 0.
 - server: `TestAttributeAccess_*`: the permission of each Attribute in Read, Write, Query and a monitored item, an `AttributeAccessController` and a type that embeds an `RBACAccessController`.
 - `TestTrustListMethods_CloseAndUpdate`, `_AddCertificate`, `_RemoveCertificate`, `_Transaction` and `_RequestTooLarge` (`server`): push management and `ServeTrustList`, with the audit events. Adapted to the Methods: the push tests of `server`, `gds`, `gds/gdsserver` and `conformance/certmgmt` that added issuer certificates with AddCertificate (written through the file now) or called AddCertificate and RemoveCertificate inside a transaction (applied first), the interop runs of the node-opcua and asyncua push clients likewise.
+- `TestPushAudit_Methods`, `TestNodeManagementService_DeleteNodesRemoteSource` (`server`). Adapted: `TestPushTransactionDiagnostics` and `TestPushResetToServerDefaults` (`server`), `TestConfigurationMethods` (`gds`) for the statuses and the SHUTDOWN state, the churn of `chaos/certmgmt` for AddCertificate of issuer certificates.
 
 ---
 

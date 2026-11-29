@@ -3146,6 +3146,7 @@ type PushManagement struct {
     TrustListUpdateFrequency time.Duration         // UpdateFrequency; drives TrustListOutOfDate
     Alarms                   *CertificateAlarms    // CertificateExpired and TrustListOutOfDate alarms
     CertificateGroups        []CertificateGroup    // certificate groups of the application
+    OnReset                  func()                // after ResetToServerDefaults: the application restarts the server
 }
 type CertificateGroup struct {
     Name             string                // BrowseName; NodeId "CertificateGroups.<Name>" in CertificateAlarmsNamespaceURI

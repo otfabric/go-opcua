@@ -929,12 +929,42 @@ func (m *pushManager) writingLocked() bool {
 // resetToServerDefaults is ResetToServerDefaults (Part 12 §7.10.13): the
 // trust lists and certificates the server was configured with take effect
 // again, for new channels and connections. Pending changes, keys of
-// signing requests and open TrustList handles are dropped.
+// signing requests and open TrustList handles are dropped. The server then
+// announces the shutdown that the application does.
 func (m *pushManager) resetToServerDefaults(ctx context.Context, c *MethodCaller, _ []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+	sc := m.resetDefaults(ctx, c)
+	if sc == ua.StatusOK {
+		m.announceReset()
+	}
+	return nil, sc
+}
+
+// resetShutdownDelay is the SecondsTillShutdown after ResetToServerDefaults, "a
+// time that gives the Client a chance to receive the response to this Method".
+const resetShutdownDelay = 10 * time.Second
+
+// announceReset publishes the shutdown after ResetToServerDefaults: "the Server
+// shall set the ServerState to SHUTDOWN and the shutdownReason to a localized
+// message that warns Clients that their credentials may not work when the Server
+// restarts" (Part 12 §7.10.13).
+func (m *pushManager) announceReset() {
+	m.s.SetServerState(ServerStateChange{
+		State:               ua.ServerStateShutdown,
+		SecondsTillShutdown: uint32(resetShutdownDelay / time.Second),
+		Reason: ua.NewLocalizedTextWithLocale("The configuration was reset to the defaults of the server: "+
+			"credentials may not work when the server restarts.", "en"),
+	})
+	if f := m.cfg.OnReset; f != nil {
+		go f()
+	}
+}
+
+// resetDefaults applies the configuration of the server.
+func (m *pushManager) resetDefaults(ctx context.Context, c *MethodCaller) ua.StatusCode {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.otherTxLocked(c.SessionID) {
-		return nil, ua.StatusBadTransactionPending
+		return ua.StatusBadTransactionPending
 	}
 	trust := map[groupKind]*trustList{}
 	for _, g := range m.groups {
@@ -967,7 +997,7 @@ func (m *pushManager) resetToServerDefaults(ctx context.Context, c *MethodCaller
 	}
 	now := time.Now()
 	if sc := m.storeLocked(ctx, trust, certs, true, now); sc != ua.StatusOK {
-		return nil, sc
+		return sc
 	}
 	if m.tx != nil {
 		m.tx = nil
@@ -995,5 +1025,5 @@ func (m *pushManager) resetToServerDefaults(ctx context.Context, c *MethodCaller
 	m.recheckLocked(trust)
 	m.evaluateAlarms()
 	go m.changed()
-	return nil, ua.StatusOK
+	return ua.StatusOK
 }

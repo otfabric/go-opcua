@@ -707,7 +707,8 @@ func TestPushResetToServerDefaults(t *testing.T) {
 	p := pushPKI(t)
 	p256 := p.ECC.Server[testpki.CurveP256]
 	st := &groupStore{}
-	s := newPushServer(t, PushManagement{Store: st}, ApplicationIdentity(p256.Cert, p256.Key))
+	resets := make(chan struct{}, 2)
+	s := newPushServer(t, PushManagement{Store: st, OnReset: func() { resets <- struct{}{} }}, ApplicationIdentity(p256.Cert, p256.Key))
 	ctx, sess := adminCtx(s)
 	initial := s.TrustList()
 
@@ -741,6 +742,7 @@ func TestPushResetToServerDefaults(t *testing.T) {
 	_ = sess
 	_, sc = pushCall(t, s, other, scObj, mReset)
 	require.Equal(t, ua.StatusBadTransactionPending, sc)
+	require.NotEqual(t, ua.ServerStateShutdown, s.Status().State)
 	require.NoError(t, s.sb.Close(otherSess.AuthTokenID))
 
 	_, sc = pushCall(t, s, ctx, scObj, mReset)
@@ -758,6 +760,15 @@ func TestPushResetToServerDefaults(t *testing.T) {
 	d := s.push.diagnostics()
 	require.Equal(t, ua.StatusBadRequestCancelledByClient, d.result)
 
+	// "The Server shall set the ServerState to SHUTDOWN" (Part 12 §7.10.13).
+	status := s.Status()
+	require.Equal(t, ua.ServerStateShutdown, status.State)
+	require.Equal(t, uint32(10), status.SecondsTillShutdown)
+	require.Contains(t, status.ShutdownReason.Text, "credentials may not work")
+	require.Equal(t, "en", status.ShutdownReason.Locale)
+	<-resets
+	s.SetServerState(ServerStateChange{State: ua.ServerStateRunning})
+
 	// What the reset applied was stored.
 	st.mu.Lock()
 	require.Len(t, st.trust, 3)
@@ -772,6 +783,7 @@ func TestPushResetToServerDefaults(t *testing.T) {
 	st.setErr(errors.New("disk full"))
 	_, sc = pushCall(t, s, ctx, scObj, mReset)
 	require.Equal(t, ua.StatusBadInternalError, sc)
+	require.NotEqual(t, ua.ServerStateShutdown, s.Status().State)
 	require.Len(t, s.TrustList().TrustedCertificates, 2)
 }
 
@@ -885,8 +897,13 @@ func TestPushTransactionDiagnostics(t *testing.T) {
 		require.NotNil(t, dv)
 		return dv.Value.Value()
 	}
-	require.Equal(t, ua.StatusOK, value(id.ServerConfigurationTransactionDiagnosticsResult))
-	require.Equal(t, []*ua.NodeID{}, value(id.ServerConfigurationTransactionDiagnosticsAffectedTrustLists))
+	// "If no transaction has started the values of all Variables have a status
+	// of Bad_OutOfService" (Part 12 §7.10.17).
+	for nid := uint32(id.ServerConfigurationTransactionDiagnosticsStartTime); nid <= id.ServerConfigurationTransactionDiagnosticsErrors; nid++ {
+		dv := s.Node(ua.NewNumericNodeID(0, nid)).Value()
+		require.Equal(t, ua.StatusBadOutOfService, dv.Status, nid)
+		require.Nil(t, dv.Value, nid)
+	}
 
 	_, sc := tlCall(t, s, ctx, mAdd, p.CACert, true)
 	require.Equal(t, ua.StatusOK, sc)
@@ -896,6 +913,15 @@ func TestPushTransactionDiagnostics(t *testing.T) {
 	require.Equal(t, clock, value(id.ServerConfigurationTransactionDiagnosticsStartTime))
 	require.Equal(t, []*ua.NodeID{ua.NewNumericNodeID(0, tlObj), ua.NewNumericNodeID(0, httpsTL)}, value(id.ServerConfigurationTransactionDiagnosticsAffectedTrustLists))
 	require.Equal(t, []*ua.NodeID{defaultGroup}, value(id.ServerConfigurationTransactionDiagnosticsAffectedCertificateGroups))
+	inProgress := func() {
+		t.Helper()
+		dv := s.Node(ua.NewNumericNodeID(0, id.ServerConfigurationTransactionDiagnosticsResult)).Value()
+		require.Equal(t, ua.StatusBadInvalidState, dv.Status, "a transaction has started but not completed")
+		require.Nil(t, dv.Value)
+		require.Equal(t, time.Time{}, value(id.ServerConfigurationTransactionDiagnosticsEndTime))
+		require.Equal(t, []*ua.ExtensionObject{}, value(id.ServerConfigurationTransactionDiagnosticsErrors))
+	}
+	inProgress()
 	clock = clock.Add(time.Minute)
 	_, sc = pushCall(t, s, ctx, scObj, mApply)
 	require.Equal(t, ua.StatusOK, sc)
@@ -925,7 +951,7 @@ func TestPushTransactionDiagnostics(t *testing.T) {
 	s.push.mu.Unlock()
 	_, sc = tlCall(t, s, other, mAdd, p.IssuedCert, true)
 	require.Equal(t, ua.StatusOK, sc)
-	require.Equal(t, ua.StatusOK, value(id.ServerConfigurationTransactionDiagnosticsResult))
+	inProgress()
 
 	// Errors are bounded.
 	for i := range maxTransactionErrors + 3 {

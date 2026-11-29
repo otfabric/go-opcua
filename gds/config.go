@@ -154,9 +154,14 @@ func (g *Client) ResetToServerDefaults(ctx context.Context) error {
 
 // TransactionDiagnostics are the diagnostics of the last transaction of
 // the server, or of the one in progress (TransactionDiagnosticsType, Part
-// 12 §7.10.11).
+// 12 §7.10.17).
 type TransactionDiagnostics struct {
-	StartTime, EndTime        time.Time
+	// StartTime is zero if no transaction has started, EndTime if none has
+	// completed.
+	StartTime, EndTime time.Time
+	// Result is the result of the transaction, Bad_OutOfService if no
+	// transaction has started and Bad_InvalidState while one is in progress:
+	// the status of the Variable, which then has no value.
 	Result                    ua.StatusCode
 	AffectedTrustLists        []*ua.NodeID
 	AffectedCertificateGroups []*ua.NodeID
@@ -190,6 +195,10 @@ func (g *Client) TransactionDiagnostics(ctx context.Context) (*TransactionDiagno
 		switch {
 		case dv == nil:
 			return nil, &Error{Method: "TransactionDiagnostics", Status: ua.StatusBad}
+		case dv.Status == ua.StatusBadOutOfService:
+			vals[i] = dv.Status
+		case dv.Status == ua.StatusBadInvalidState && ids[i] == id.ServerConfigurationTransactionDiagnosticsResult:
+			vals[i] = dv.Status
 		case dv.Status != ua.StatusOK:
 			return nil, &Error{Method: "TransactionDiagnostics", Status: dv.Status}
 		case dv.Value != nil:

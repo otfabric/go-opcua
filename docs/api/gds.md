@@ -283,7 +283,7 @@ New returns a Client that uses the session of c.
 func (g *Client) AddCertificate(ctx context.Context, cert []byte, trusted bool) error
 ```
 
-AddCertificate adds a certificate (DER) to the trusted certificates, or with trusted false to the issuer certificates, of the trust list (Part 12 §7.8.2.4).
+AddCertificate adds a certificate (DER) to the trusted certificates of the trust list (Part 12 §7.8.2.6). "Issuer Certificates cannot be added with this Method": a server refuses trusted false with Bad\_CertificateInvalid, and they are written with their CRLs by WriteTrustList. It refuses the call during a transaction, also one of the session, with Bad\_TransactionPending: WriteTrustList is the one to combine changes with.
 
 #### func (Client) ApplyChanges
 
@@ -371,7 +371,7 @@ ReadTrustList reads the lists of the trust list masks selects (ua.TrustListMasks
 func (g *Client) RemoveCertificate(ctx context.Context, thumbprint string, trusted bool) error
 ```
 
-RemoveCertificate removes the certificate with the thumbprint (see Thumbprint) from the trusted certificates, or with trusted false from the issuer certificates (Part 12 §7.8.2.5). The server also removes the CRLs of a CA certificate.
+RemoveCertificate removes the certificate with the thumbprint (see Thumbprint) from the trusted certificates, or with trusted false from the issuer certificates (Part 12 §7.8.2.7). The server also removes the CRLs of a CA certificate, and refuses to remove one that another certificate of the trust list needs (Bad\_CertificateChainIncomplete). It refuses the call during a transaction, as AddCertificate.
 
 #### func (Client) ResetToServerDefaults
 
@@ -831,7 +831,12 @@ SigningRequest is the input of CreateSigningRequest (Part 12 §7.10.10).
 
 ```go
 type TransactionDiagnostics struct {
-	StartTime, EndTime        time.Time
+	// StartTime is zero if no transaction has started, EndTime if none has
+	// completed.
+	StartTime, EndTime time.Time
+	// Result is the result of the transaction, Bad_OutOfService if no
+	// transaction has started and Bad_InvalidState while one is in progress:
+	// the status of the Variable, which then has no value.
 	Result                    ua.StatusCode
 	AffectedTrustLists        []*ua.NodeID
 	AffectedCertificateGroups []*ua.NodeID
@@ -839,4 +844,4 @@ type TransactionDiagnostics struct {
 }
 ```
 
-TransactionDiagnostics are the diagnostics of the last transaction of the server, or of the one in progress (TransactionDiagnosticsType, Part 12 §7.10.11).
+TransactionDiagnostics are the diagnostics of the last transaction of the server, or of the one in progress (TransactionDiagnosticsType, Part 12 §7.10.17).

@@ -567,7 +567,8 @@ listed by GetRejectedList.
 - **TransactionDiagnostics** are readable by SecurityAdmin sessions only.
   ResetToServerDefaults restores the trust lists and certificates the server
   started with and is refused (`Bad_TransactionPending`) while another
-  session has a transaction.
+  session has a transaction. It announces SHUTDOWN_4 (Part 12 §7.10.13); the
+  application restarts the server (`PushManagement.OnReset`).
 - **Alarms.** `PushManagement.Alarms` raises CertificateExpired before a group
   certificate expires and TrustListOutOfDate when a trust list has not been
   updated for `TrustListUpdateFrequency`.

@@ -2129,7 +2129,7 @@ func (n *Node) TranslateBrowsePathsToNodeIDs(ctx context.Context, pathNames []*u
 
 TranslateBrowsePathsToNodeIDs resolves a path of browse name segments to a single NodeID using the TranslateBrowsePathsToNodeIDs service.
 
-Start node: the receiver node n (StartingNode in the request). Namespace: each segment can specify its own namespace via pathNames\[i].NamespaceIndex. Path format: slice of QualifiedName; traversal uses HierarchicalReferences. Error behavior: returns (nil, err) if the path does not resolve (no targets or non-OK status), the service fails, or the client is not connected. err may be a ua.StatusCode (e.g. StatusBadNotFound). For a dot-separated path string with one namespace for all segments, use TranslateBrowsePathInNamespaceToNodeID.
+Start node: the receiver node n (StartingNode in the request). Namespace: each segment can specify its own namespace via pathNames\[i].NamespaceIndex. Path format: slice of QualifiedName; traversal uses HierarchicalReferences. Several targets: the first one is returned, which the type definition of n declares if one does (OPC 10000-4 §5.9.4). Error behavior: returns (nil, err) if the path does not resolve (no targets in the server or a Bad status), the service fails, or the client is not connected. err may be a ua.StatusCode (e.g. StatusBadNoMatch). For a dot-separated path string with one namespace for all segments, use TranslateBrowsePathInNamespaceToNodeID.
 
 #### func (Node) TypeDefinition
 

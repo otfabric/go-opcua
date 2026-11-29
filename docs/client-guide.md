@@ -1771,7 +1771,7 @@ tlsCert, _ := g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{
     LifetimeInDays:   365, // from a day ago; less than 2 is Bad_NotSupported
 })
 _ = g.ApplyChanges(ctx)
-diag, _ := g.TransactionDiagnostics(ctx) // Result, AffectedTrustLists, Errors, …
+diag, _ := g.TransactionDiagnostics(ctx) // Result (Bad_OutOfService: no transaction yet, Bad_InvalidState: in progress), …
 
 // Delete a certificate (it goes at ApplyChanges; a server refuses to delete
 // the one its endpoints use) and fill the slot again in the same transaction.
