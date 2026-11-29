@@ -189,6 +189,38 @@ func TestDiscoveryOpenStopped(t *testing.T) {
 	require.NoError(t, p.conns[0].err)
 }
 
+// A configured DiscoveryAddress that cannot be opened is an error of the
+// connection, not of one that was started again meanwhile.
+func TestDiscoveryOpenFails(t *testing.T) {
+	t.Parallel()
+	for name, stale := range map[string]bool{"current": false, "stale": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			url := memURL(t) + "/disc"
+			log := &recordHandler{}
+			p, err := New(NewConfiguration(nil, withDiscoveryAddress(memConnection("c", memURL(t), uint16(1)), url, 0, 0)), WithLogger(slog.New(log)))
+			require.NoError(t, err)
+			bus.mu.Lock()
+			bus.failOpen[url] = 1
+			bus.mu.Unlock()
+			c := p.conns[0]
+			gen := c.gen
+			if stale {
+				c.gen++
+			}
+			tc, stop := p.openDiscovery(context.Background(), c, gen, transport.Config{})
+			require.Nil(t, tc)
+			stop()
+			require.Contains(t, log.records, "WARN pubsub: discovery address failed")
+			if stale {
+				require.NoError(t, c.err)
+			} else {
+				require.Error(t, c.err)
+			}
+		})
+	}
+}
+
 // Without a shared address the default DiscoveryAddress is the only channel.
 func TestDefaultDiscoveryUnicast(t *testing.T) {
 	t.Parallel()
