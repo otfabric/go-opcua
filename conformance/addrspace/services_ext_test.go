@@ -36,10 +36,10 @@ func TestNodeMgmt_AddedNodesAreFullyUsable(t *testing.T) {
 			NodeClass:          class,
 			TypeDefinition:     ua.NewTwoByteExpandedNodeID(0),
 		}
-		switch class {
-		case ua.NodeClassObject:
+		if class == ua.NodeClassObject {
 			item.TypeDefinition = ua.NewNumericExpandedNodeID(0, id.BaseObjectType)
-		case ua.NodeClassVariable:
+		}
+		if class == ua.NodeClassVariable {
 			item.TypeDefinition = ua.NewNumericExpandedNodeID(0, id.BaseDataVariableType)
 		}
 		if attrs != nil {

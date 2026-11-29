@@ -6,6 +6,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -401,4 +402,28 @@ func TestSetTriggering_NothingToDo(t *testing.T) {
 		RequestHeader: hdr, SubscriptionID: sub.ID, TriggeringItemID: itemID}, 1)
 	require.NoError(t, err)
 	require.Equal(t, ua.StatusBadNothingToDo, resp.Header().ServiceResult)
+}
+
+// TestParseEventFilter: the filter as a value, as CreateMonitoredItems takes the
+// others, and the StatusCodes of Part 4 Table 178.
+func TestParseEventFilter(t *testing.T) {
+	svc, _, _, _ := setupMonitoredItemTest(t)
+	sel := []*ua.SimpleAttributeOperand{{
+		TypeDefinitionID: ua.NewNumericNodeID(0, id.BaseEventType), BrowsePath: []*ua.QualifiedName{{Name: "Message"}}, AttributeID: ua.AttributeIDValue,
+	}}
+	for _, v := range []any{ua.EventFilter{SelectClauses: sel}, &ua.EventFilter{SelectClauses: sel}} {
+		emi, _, st := svc.parseEventFilter(&ua.ExtensionObject{Value: v})
+		require.Equal(t, ua.StatusOK, st, "%T", v)
+		require.NotNil(t, emi)
+	}
+	for _, v := range []any{ua.DataChangeFilter{}, &ua.DataChangeFilter{}, ua.AggregateFilter{}, &ua.AggregateFilter{}} {
+		_, _, st := svc.parseEventFilter(&ua.ExtensionObject{Value: v})
+		require.Equal(t, ua.StatusBadFilterNotAllowed, st, "%T", v)
+	}
+	_, _, st := svc.parseEventFilter(&ua.ExtensionObject{Value: &ua.Argument{}})
+	require.Equal(t, ua.StatusBadMonitoredItemFilterInvalid, st)
+	for _, eo := range []*ua.ExtensionObject{nil, {}, {Value: &ua.EventFilter{}}} {
+		_, _, st := svc.parseEventFilter(eo)
+		require.Equal(t, ua.StatusBadEventFilterInvalid, st)
+	}
 }

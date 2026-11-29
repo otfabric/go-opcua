@@ -113,7 +113,7 @@ func TestRelatedTo_Operands(t *testing.T) {
 		NodeID: ua.NewExpandedNodeID(i.ID(), "urn:other", 1)})
 	gone := f.object("gone", f.innermost)
 	o.AddRef(gone, id.HasProperty, true)
-	f.ns.DeleteNode(gone.ID())
+	require.Equal(t, ua.StatusGood, f.ns.DeleteNode(gone.ID()))
 	require.Equal(t, tvlFalse, f.eval(o, relatedTo(f.outer, f.innermost, int(id.HasProperty), one, false, false)))
 }
 

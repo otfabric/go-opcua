@@ -204,6 +204,15 @@ func TestAddNodes_ChildrenLimit(t *testing.T) {
 	require.Equal(t, ua.StatusBadResourceUnavailable, st)
 	require.Nil(t, n)
 
+	// A Reference of the type to a Node that is gone declares nothing.
+	dangling := f.objectType("DanglingT", f.srv.Node(ua.NewNumericNodeID(0, id.BaseObjectType)))
+	gone := f.declare(dangling, nil, "DanglingT.gone", "gone", ua.NodeClassVariable, id.HasProperty, id.ModellingRuleMandatory)
+	require.Equal(t, ua.StatusGood, f.ns.DeleteNode(gone.ID()))
+	n, st = f.addOf(t, "dangling", dangling)
+	require.Equal(t, ua.StatusOK, st)
+	nodes, _ := f.children(n)
+	require.Empty(t, nodes)
+
 	wide := f.objectType("WideT", f.srv.Node(ua.NewNumericNodeID(0, id.BaseObjectType)))
 	for i := range maxInstanceNodes {
 		name := fmt.Sprintf("n%d", i)
@@ -211,7 +220,7 @@ func TestAddNodes_ChildrenLimit(t *testing.T) {
 	}
 	n, st = f.addOf(t, "wide", wide)
 	require.Equal(t, ua.StatusOK, st)
-	nodes, _ := f.children(n)
+	nodes, _ = f.children(n)
 	require.Len(t, nodes, maxInstanceNodes)
 	f.declare(wide, nil, "WideT.more", "more", ua.NodeClassVariable, id.HasProperty, id.ModellingRuleMandatory)
 	_, st = f.addOf(t, "wider", wide)

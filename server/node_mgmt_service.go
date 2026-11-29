@@ -649,7 +649,7 @@ func (s *NodeManagementService) deleteInstances(ctx context.Context, sess *sessi
 		}
 		item := &ua.DeleteNodesItem{NodeID: child.ID(), DeleteTargetReferences: targetReferences}
 		if s.checkDeleteNodes(ctx, sess, item) == ua.StatusOK {
-			s.deleteItem(ctx, sess, item, mc)
+			_ = s.deleteItem(ctx, sess, item, mc)
 		}
 	}
 }
