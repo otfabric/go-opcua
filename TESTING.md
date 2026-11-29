@@ -6,7 +6,7 @@ How to run each tier. How to work with the suites: [CONTRIBUTING.md](CONTRIBUTIN
 
 | Tier | Command | Prerequisites | In CI |
 |---|---|---|---|
-| Unit, API | `make test` | none | yes, Go 1.26 and 1.27, with `-race`; `server`, `uafx/fxcm` and `uafx/fxserver` in the `server` job |
+| Unit, API | `make test` | none | yes, Go 1.26 and 1.27, with `-race`; the root package, `server`, `uafx/fxcm` and `uafx/fxserver` in the `server` job |
 | Crash | the `TestCrash` tests of `uafx/fxserver` and `uafx/fxcm`, part of `make test`: a subprocess on a FileStore killed at each failure window, then restarted | none | yes |
 | End-to-end | `make e2e` (alias of `make selfintegration`): Go client against the in-process Go server | none | no |
 | Integration | `make integration`: Go client against the FreeOpcUa Python server | Python 3.11 or later, `make install-py-opcua` | no |
