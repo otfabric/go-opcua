@@ -125,6 +125,10 @@ func (e *ExtensionObject) decodeDepth(b []byte, depth int) (int, error) {
 		return buf.Pos(), nil
 	}
 
+	if buf.depth&keepForeign != 0 && e.TypeID.foreign() {
+		e.RawBody = append([]byte{}, raw...)
+		return buf.Pos(), nil
+	}
 	v := eotypes.New(e.TypeID.localID())
 	if v == nil {
 		slog.Default().Debug("unknown extension object", "type_id", e.TypeID.NodeID)

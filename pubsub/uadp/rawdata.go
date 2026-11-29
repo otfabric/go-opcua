@@ -327,7 +327,7 @@ func (rt *rawTypes) readRawField(b *ua.Buffer, i int) (*ua.Variant, error) {
 	if err != nil {
 		return nil, err
 	}
-	v, err := rf.read(b)
+	v, err := rf.read(b, rt.ns != nil)
 	if err != nil {
 		return nil, wrapField(i, err)
 	}
@@ -336,8 +336,9 @@ func (rt *rawTypes) readRawField(b *ua.Buffer, i int) (*ua.Variant, error) {
 
 // read reads a RawData value. It rebuilds the binary encoding of the value
 // as a Variant and decodes that, so that RawData fields decode to exactly the
-// values the Variant encoding produces.
-func (rf *rawField) read(b *ua.Buffer) (*ua.Variant, error) {
+// values the Variant encoding produces. With foreign the indexes in it are yet
+// to be mapped.
+func (rf *rawField) read(b *ua.Buffer, foreign bool) (*ua.Variant, error) {
 	if rf.typ.id == ua.TypeIDVariant && rf.dims == 0 {
 		v := new(ua.Variant)
 		b.ReadStruct(v)
@@ -391,8 +392,12 @@ func (rf *rawField) read(b *ua.Buffer) (*ua.Variant, error) {
 		return nil, malformed("%v", vb.Error())
 	}
 	v := new(ua.Variant)
-	if _, err := v.Decode(vb.Bytes()); err != nil {
-		return nil, malformed("%v", err)
+	rb := ua.NewBuffer(vb.Bytes())
+	if foreign {
+		rb.KeepForeignTypes()
+	}
+	if rb.ReadStruct(v); rb.Error() != nil {
+		return nil, malformed("%v", rb.Error())
 	}
 	return v, nil
 }
@@ -496,11 +501,13 @@ func (c *rawCopy) element(rf *rawField) error {
 	case t.id == ua.TypeIDExtensionObject && t.goType == nil:
 		return unsupported("RawData structure of unknown DataType")
 	case t.id == ua.TypeIDExtensionObject:
-		n, err := ua.Decode(c.in.Bytes(), reflect.New(t.goType).Interface())
-		if err != nil {
-			return malformed("RawData structure: %v", err)
+		// Its length: what its ExtensionObjects hold is decoded later.
+		body := ua.NewBuffer(c.in.Bytes())
+		body.KeepForeignTypes()
+		if body.ReadStruct(reflect.New(t.goType).Interface()); body.Error() != nil {
+			return malformed("RawData structure: %v", body.Error())
 		}
-		c.out.Write(c.in.ReadN(n))
+		c.out.Write(c.in.ReadN(body.Pos()))
 		return nil
 	}
 	rest := c.in.Bytes()

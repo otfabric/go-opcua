@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/nsindex"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -28,7 +29,7 @@ func CheckRawData(md *ua.DataSetMetaDataType) error {
 	if md == nil {
 		return fmt.Errorf("%w: no DataSetMetaData", ErrRawData)
 	}
-	rt := newRawTypes(md)
+	rt := newRawTypes(md, nil)
 	for i := range md.Fields {
 		rf, err := rt.field(i)
 		if err != nil {
@@ -47,11 +48,16 @@ type rawTypes struct {
 	md    *ua.DataSetMetaDataType
 	types map[string]*rawType // by DataType NodeId; nil while it is resolved
 	defs  map[string]*ua.StructureDefinition
+	// ns maps the NamespaceIndexes of md to those here, by which the types
+	// are registered; nil if they are the same.
+	ns *nsindex.Map
 	// nested is the number of Structures being resolved.
 	nested int
 }
 
-func newRawTypes(md *ua.DataSetMetaDataType) *rawTypes { return &rawTypes{md: md} }
+func newRawTypes(md *ua.DataSetMetaDataType, ns *nsindex.Map) *rawTypes {
+	return &rawTypes{md: md, ns: ns}
+}
 
 // rawType is the DataType of a field or of the elements of an array.
 type rawType struct {
@@ -63,6 +69,9 @@ type rawType struct {
 	optional int // the number of optional fields
 	goType   reflect.Type
 	encoding *ua.NodeID
+	// typeID is the TypeId of goType, with the URI of its namespace, if
+	// encoding and those of the fields are mapped.
+	typeID *ua.ExpandedNodeID
 	// size is the size of a value with its padding, at most maxRawSize+1;
 	// -1 if it is not fixed.
 	size int64
@@ -87,6 +96,9 @@ func (t *rawType) described() bool { return t.fields != nil }
 
 // encodingID returns the TypeId of the ExtensionObject of a Structure.
 func (t *rawType) encodingID() *ua.ExpandedNodeID {
+	if t.typeID != nil {
+		return t.typeID
+	}
 	if t.goType != nil {
 		return ua.ExtensionObjectTypeID(reflect.New(t.goType).Interface())
 	}
@@ -314,7 +326,8 @@ func (rt *rawTypes) newStructure(dt *ua.NodeID, key string) (*rawType, error) {
 		return t, nil
 	}
 	def := rt.definition(key)
-	t.goType = structTypeOf(dt, def)
+	t.goType = rt.goType(dt, def)
+	t.typeID = rt.typeID(t.goType)
 	if def == nil || len(def.Fields) == 0 {
 		if t.goType != nil {
 			t.size = goSize(t.goType, 0)
@@ -346,6 +359,35 @@ func (rt *rawTypes) newStructure(dt *ua.NodeID, key string) (*rawType, error) {
 	}
 	t.size = t.describedSize()
 	return t, nil
+}
+
+// goType returns the Go type of the structure DataType dt.
+func (rt *rawTypes) goType(dt *ua.NodeID, def *ua.StructureDefinition) reflect.Type {
+	if rt.ns == nil {
+		return structTypeOf(dt, def)
+	}
+	var enc *ua.NodeID
+	if def != nil {
+		enc = def.DefaultEncodingID
+	}
+	for _, n := range []*ua.NodeID{rt.ns.NodeID(dt), rt.ns.NodeID(enc)} {
+		if n == nil {
+			continue
+		}
+		if t := lookupStructType(n); t != nil {
+			return t
+		}
+	}
+	return nil
+}
+
+// typeID returns the TypeId of the values of a Go type in a message whose
+// indexes are mapped, nil for the type of its DataSetMetaData.
+func (rt *rawTypes) typeID(t reflect.Type) *ua.ExpandedNodeID {
+	if rt.ns == nil || t == nil {
+		return nil
+	}
+	return rt.ns.TypeID(ua.ExtensionObjectTypeID(reflect.New(t).Interface()))
 }
 
 // describedSize returns the size of a Structure by its fields, -1 if it is not

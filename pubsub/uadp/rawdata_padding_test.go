@@ -318,7 +318,7 @@ func TestCheckRawData(t *testing.T) {
 		require.ErrorContains(t, err, tc.err, tc.name)
 	}
 	// The second look at a type says the same.
-	rt := newRawTypes(recursive)
+	rt := newRawTypes(recursive, nil)
 	_, first := rt.field(0)
 	_, second := rt.field(0)
 	require.EqualError(t, second, first.Error())
