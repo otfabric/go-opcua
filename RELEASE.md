@@ -755,6 +755,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - uafx/fxserver: the NodeIds in a stored DataSetMetaData with Namespaces are not mapped to the NamespaceArray of the server when an endpoint is restored; they are indexes of these Namespaces, which stay as they are (OPC 10000-14 §6.2.3.2.2).
 - uafx/fxserver: the QualifiedNames of the records of the store are mapped to the NamespaceArray of the server, as the NodeIds are: the keys of the properties of PubSub components, and those in the values of stored Variables and LogRecords ("This index is the index of that namespace in the local Server's NamespaceArray", OPC 10000-3 §8.3). They kept their index, which is another namespace after a restart with another NamespaceArray. A record with a QualifiedName in a namespace the server does not have is treated as one with such a NodeId; an index the NamespaceArray of the record does not have stays.
 - uafx: the JSON and XML encodings of the structures have the names of the NodeSets, `SecurityPolicyUri` and not `SecurityPolicyURI`, and the name of the DataType for the elements of an XML array (OPC 10000-6 §5.3.5, §5.4.6): `cmd/uafx` generates struct tags and `uafx/structs_gen.go`, and refuses a Structure with a field UaType, UaTypeId or EncodingMask ("not permitted in Structures").
+- uafx (a specification fix, OPC 10000-6 §5.2.8): an ApplicationId (`ApplicationID`) whose field is a null or empty IdByteString stays that ("A Union with any field present is not a NULL value even if the value of the field itself is NULL"): `IDByteString` is an empty slice. It was decoded as the null union and encoded again without its SwitchField.
 
 ### Tests
 
@@ -992,6 +993,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - `TestRemap` (`uafx/fxserver`) has QualifiedNames: keys, arrays in Variants, an index beyond the NamespaceArray, a missing namespace, those of a DataSetMetaData with Namespaces.
 - internal/nsindex, pubsub/uadp: fuzz targets `FuzzReceived` and `FuzzNamespaces` for the NamespaceIndexes of received messages.
 - cmd/uafx: `TestGenerated`, `TestStructInfo` and `TestReservedNames` hold the generator of the UAFX DataTypes.
+- cmd/uafx: `TestEmitEnum`, `TestEmitTypes`, `TestEmitGoType`, `TestEmitScalar`, `TestEmitPresent`, `TestEmitCodec` and `TestEmitSchema` hold the emitters, `TestLinkErrors`, `TestResolve` and `TestLoadErrors` what the generator refuses; `TestUnionNullByteString` (`uafx`).
 
 ---
 

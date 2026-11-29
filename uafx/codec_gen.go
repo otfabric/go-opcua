@@ -658,6 +658,9 @@ func (v *ApplicationID) decode(r *rbuf) {
 		r.ReadStruct(v.IDGUID)
 	case 4:
 		r.ReadStruct(&v.IDByteString)
+		if v.IDByteString == nil {
+			v.IDByteString = []byte{}
+		}
 	default:
 		if r.Error() == nil {
 			r.fail("ApplicationId: SwitchField %d", sw)

@@ -463,8 +463,9 @@ func (e *emitter) encodeArray(f *field, x string) {
 // decodeValue reads the value of f into x; alloc when x is a pointer to the
 // value; present when f is an optional field whose EncodingMask bit is set
 // or the selected field of a union. A present field stays non-nil, so that
-// encoding it again sets the bit or the SwitchField again: a null array is
-// an empty slice (Part 6 §5.1.11 makes null and empty arrays semantically the same),
+// encoding it again sets the bit or the SwitchField again ("A Union with any
+// field present is not a NULL value even if the value of the field itself is
+// NULL", Part 6 §5.2.8): a null array or ByteString is an empty slice (Part 6 §5.1.11 makes null and empty arrays semantically the same),
 // a null union a value without a field set; a null ExtensionObject cannot be
 // told from an absent field and is an error.
 func (e *emitter) decodeValue(owner *dataType, f *field, x string, alloc, present bool) {
@@ -480,6 +481,9 @@ func (e *emitter) decodeValue(owner *dataType, f *field, x string, alloc, presen
 		x = "*" + x
 	}
 	e.decodeScalar(owner, f, x, present)
+	if present && e.elemType(f) == "[]byte" {
+		e.p("if %s == nil { %s = []byte{} }", x, x)
+	}
 }
 
 func (e *emitter) decodeScalar(owner *dataType, f *field, x string, present bool) {
