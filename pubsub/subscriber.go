@@ -307,8 +307,10 @@ func (p *PubSub) receive(c *connection, gen uint64, m *transport.Message) {
 		snap = snap[:n]
 	}
 	cd := p.codecs(enc)
-	// keyGroup is the SecurityGroup whose keys verified the message.
+	// keyGroup is the SecurityGroup whose keys verified the message, tried are
+	// those whose keys did not.
 	var keyGroup string
+	var tried []string
 	// hdr are the readers whose filter the header of the message matched,
 	// for the diagnostics.
 	var hdr []*readerSnap
@@ -350,7 +352,7 @@ func (p *PubSub) receive(c *connection, gen uint64, m *transport.Message) {
 				if rm := max(s.mode, ua.MessageSecurityModeNone); mode == ua.MessageSecurityModeInvalid || rm < mode {
 					mode = rm
 				}
-				if s.mode > ua.MessageSecurityModeNone && ks == nil {
+				if s.mode > ua.MessageSecurityModeNone && ks == nil && !slices.Contains(tried, s.groupID) {
 					ks = p.source(s.groupID)
 					keyGroup = s.groupID
 				}
@@ -426,6 +428,19 @@ func (p *PubSub) receive(c *connection, gen uint64, m *transport.Message) {
 		}
 	}
 	nm, err := cd.Decode(m.Payload, opts)
+	// A secured announcement does not name the group it is for before it is
+	// decrypted: it matches the readers of its publisher whatever their group
+	// (readerSnap.matches). The keys of each are tried, and one for a group
+	// without reader here is not a failure.
+	announcement := head != nil && head.Type == message.NetworkMessageDiscoveryResponse
+	for announcement && isSecurityError(err) && keyGroup != "" {
+		tried, keyGroup = append(tried, keyGroup), ""
+		nm, err = cd.Decode(m.Payload, opts)
+	}
+	if announcement && isSecurityError(err) && securityOf(head) != ua.MessageSecurityModeNone {
+		p.log.Debug("pubsub: announcement secured with other keys ignored", "connection", c.name, "error", err)
+		return
+	}
 	if head != nil && head.Type == message.NetworkMessageDataSet && !isSecurityError(err) {
 		p.heard(c, gen, hdr)
 	}

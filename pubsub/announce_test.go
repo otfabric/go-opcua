@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/pubsub/message"
+	"github.com/otfabric/go-opcua/pubsub/security"
 	"github.com/otfabric/go-opcua/pubsub/uadp"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -263,4 +264,66 @@ func TestReaderProbesOnceHeard(t *testing.T) {
 	// A message for a connection that stopped meanwhile.
 	c := sub.conns[0]
 	sub.heard(c, c.gen+1, nil)
+}
+
+// A secured announcement does not name the group it describes before it is
+// decrypted: the readers of every SecurityGroup of the connection get theirs,
+// and one for a group without reader is not a failure of the connection. An
+// unsecured one is, where the readers require security.
+//
+// Regression: the keys of the first secured reader were tried only, and the
+// others counted as decode errors.
+func TestAnnouncementOfOtherSecurityGroup(t *testing.T) {
+	t.Parallel()
+	_, pds := e2eData(t)
+	md := DataSetMetaDataOf(pds)
+	ringA, ringB, ringC := testRing(t), testRing(t), testRing(t)
+	secured := func(name string, gid uint16, group string) *ua.ReaderGroupDataType {
+		rg := ReaderGroup(name, DataSetReader(name, uint16(5), gid, gid, nil))
+		if group != "" {
+			Secure(rg, ua.MessageSecurityModeSignAndEncrypt, group)
+		}
+		return rg
+	}
+	announce := func(t *testing.T, url string, dswid uint16, ring *security.KeyRing) {
+		t.Helper()
+		opts := &uadp.EncodeOptions{}
+		if ring != nil {
+			opts = &uadp.EncodeOptions{SecurityMode: ua.MessageSecurityModeSignAndEncrypt, Keys: ring, NonceSequence: 1}
+		}
+		b, err := uadp.Encode(&message.NetworkMessage{
+			Type:        message.NetworkMessageDiscoveryResponse,
+			UADPMask:    ua.UADPNetworkMessageContentMaskPublisherID,
+			PublisherID: message.NewPublisherID(message.PublisherIDUInt16, 5),
+			Discovery:   &message.Discovery{Type: message.DiscoveryDataSetMetaData, DataSetWriterID: dswid, MetaData: md, StatusCode: ua.StatusGood},
+		}, opts)
+		require.NoError(t, err)
+		bus.inject(url, "", b)
+	}
+	for name, tc := range map[string]struct {
+		groups             []*ua.ReaderGroupDataType
+		rings              []*security.KeyRing // of the announcements of the writers 1, 2, ...
+		received, failures uint64
+	}{
+		"each its own": {[]*ua.ReaderGroupDataType{secured("a", 1, "a"), secured("b", 2, "b")}, []*security.KeyRing{ringA, ringB}, 2, 0},
+		"other group":  {[]*ua.ReaderGroupDataType{secured("a", 1, "a")}, []*security.KeyRing{ringA, ringC}, 1, 0},
+		"no keys":      {[]*ua.ReaderGroupDataType{secured("n", 1, "")}, []*security.KeyRing{nil, ringC}, 1, 0},
+		"unsecured":    {[]*ua.ReaderGroupDataType{secured("a", 1, "a")}, []*security.KeyRing{nil, ringA}, 1, 1},
+		"same for two": {[]*ua.ReaderGroupDataType{secured("a", 1, "b"), secured("b", 2, "b")}, []*security.KeyRing{ringC, ringB}, 1, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			url := memURL(t)
+			sub := newRuntime(t, NewConfiguration(nil, AttachReaderGroups(memConnection("sub", url, nil), tc.groups...)),
+				WithKeySource("a", ringA), WithKeySource("b", ringB))
+			require.Eventually(t, func() bool { return bus.subscribers(url) > 0 }, 5*time.Second, time.Millisecond)
+			for i, ring := range tc.rings {
+				announce(t, url, uint16(i+1), ring)
+			}
+			require.Eventually(t, func() bool {
+				return counters(t, sub).NetworkMessagesReceived == uint64(len(tc.rings)) && counters(t, sub).DiscoveryResponsesReceived == tc.received
+			}, 5*time.Second, time.Millisecond)
+			require.Equal(t, tc.failures, counters(t, sub).DecodeErrors)
+		})
+	}
 }
