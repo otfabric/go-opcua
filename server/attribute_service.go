@@ -93,30 +93,7 @@ func (s *AttributeService) Read(ctx context.Context, sc *uasc.SecureChannel, r u
 		}
 
 		if n.IndexRange != "" {
-			if n.AttributeID != ua.AttributeIDValue || dv == nil || dv.Status != ua.StatusOK || dv.Value == nil {
-				results[i] = &ua.DataValue{
-					EncodingMask: ua.DataValueStatusCode,
-					Status:       ua.StatusBadIndexRangeInvalid,
-				}
-				continue
-			}
-			sliced, st := ua.SliceVariantRead(dv.Value, n.IndexRange)
-			if st != ua.StatusOK {
-				results[i] = &ua.DataValue{
-					EncodingMask: ua.DataValueStatusCode,
-					Status:       st,
-				}
-				continue
-			}
-			dv = &ua.DataValue{
-				EncodingMask:      dv.EncodingMask | ua.DataValueValue,
-				Value:             sliced,
-				Status:            dv.Status,
-				SourceTimestamp:   dv.SourceTimestamp,
-				SourcePicoseconds: dv.SourcePicoseconds,
-				ServerTimestamp:   dv.ServerTimestamp,
-				ServerPicoseconds: dv.ServerPicoseconds,
-			}
+			dv = rangeOf(dv, n.IndexRange)
 		}
 
 		// ns.Attribute may return the DataValue stored in the node. Work on a
@@ -136,6 +113,32 @@ func (s *AttributeService) Read(ctx context.Context, sc *uasc.SecureChannel, r u
 	}
 
 	return response, nil
+}
+
+// rangeOf returns the part of dv that an IndexRange selects.
+// "Bad_IndexRangeInvalid is only used for invalid syntax of the NumericRange"
+// (Part 4 §7.27): a value that could not be read keeps its status.
+func rangeOf(dv *ua.DataValue, indexRange string) *ua.DataValue {
+	var v *ua.Variant
+	if dv != nil {
+		v = dv.Value
+	}
+	sliced, st := ua.SliceVariantRead(v, indexRange)
+	if dv != nil && isBad(dv.Status) && st != ua.StatusBadIndexRangeInvalid {
+		st = dv.Status
+	}
+	if st != ua.StatusOK {
+		return &ua.DataValue{EncodingMask: ua.DataValueStatusCode, Status: st}
+	}
+	return &ua.DataValue{
+		EncodingMask:      dv.EncodingMask | ua.DataValueValue,
+		Value:             sliced,
+		Status:            dv.Status,
+		SourceTimestamp:   dv.SourceTimestamp,
+		SourcePicoseconds: dv.SourcePicoseconds,
+		ServerTimestamp:   dv.ServerTimestamp,
+		ServerPicoseconds: dv.ServerPicoseconds,
+	}
 }
 
 // readAttribute reads an attribute for a Read request. The Value, and the
@@ -571,7 +574,7 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 		}
 
 		if n.IndexRange != "" {
-			if n.AttributeID != ua.AttributeIDValue || n.Value == nil || n.Value.Value == nil {
+			if _, err := ua.ParseNumericRanges(n.IndexRange); err != nil {
 				status[i] = ua.StatusBadIndexRangeInvalid
 				continue
 			}
@@ -579,8 +582,12 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 			// Bad_WriteNotSupported error if an indexRange is provided and
 			// writing of indexRange is not possible for the Node" (Part 4
 			// §5.11.4.2).
-			if node != nil && node.writeFullArrayOnly() {
+			if n.AttributeID != ua.AttributeIDValue || node != nil && node.writeFullArrayOnly() {
 				status[i] = ua.StatusBadWriteNotSupported
+				continue
+			}
+			if n.Value == nil || n.Value.Value == nil {
+				status[i] = ua.StatusBadTypeMismatch
 				continue
 			}
 			cur := ns.Attribute(n.NodeID, ua.AttributeIDValue)
@@ -588,7 +595,7 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 			// one. A value of Uncertain quality is a value: only a Bad status
 			// means there is nothing to merge into.
 			if cur == nil || cur.Value == nil || cur.Status&0x80000000 != 0 {
-				status[i] = ua.StatusBadIndexRangeInvalid
+				status[i] = ua.StatusBadIndexRangeNoData
 				continue
 			}
 			merged, st := ua.MergeVariantWrite(cur.Value, n.IndexRange, n.Value.Value)

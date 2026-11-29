@@ -1357,7 +1357,7 @@ func TestGoServer_AsyncOpcuaClient_MethodValidation(t *testing.T) {
 }
 
 // TestGoServer_AsyncOpcuaClient_IndexRange verifies IndexRange on a scalar is
-// rejected with BadIndexRangeInvalid (IEC 62541-4).
+// rejected with BadIndexRangeNoData (Part 4 §7.27).
 func TestGoServer_AsyncOpcuaClient_IndexRange(t *testing.T) {
 	requireAsyncOpcuaImage(t)
 	endpoint := startGoServer(t)
@@ -1378,8 +1378,8 @@ func TestGoServer_AsyncOpcuaClient_IndexRange(t *testing.T) {
 	if len(resp.Results) == 0 {
 		t.Fatal("no read results")
 	}
-	if resp.Results[0].Status != ua.StatusBadIndexRangeInvalid {
-		t.Errorf("IndexRange on scalar: got %v, want BadIndexRangeInvalid", resp.Results[0].Status)
+	if resp.Results[0].Status != ua.StatusBadIndexRangeNoData {
+		t.Errorf("IndexRange on scalar: got %v, want BadIndexRangeNoData", resp.Results[0].Status)
 	}
 
 	wresp, err := c.Write(ctx, &ua.WriteRequest{
@@ -1396,8 +1396,8 @@ func TestGoServer_AsyncOpcuaClient_IndexRange(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Write with IndexRange: %v", err)
 	}
-	if len(wresp.Results) == 0 || wresp.Results[0] != ua.StatusBadIndexRangeInvalid {
-		t.Errorf("Write IndexRange: got %v, want BadIndexRangeInvalid", wresp.Results)
+	if len(wresp.Results) == 0 || wresp.Results[0] != ua.StatusBadIndexRangeNoData {
+		t.Errorf("Write IndexRange: got %v, want BadIndexRangeNoData", wresp.Results)
 	}
 }
 

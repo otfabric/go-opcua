@@ -63,7 +63,7 @@ func TestWrite_IndexRangeIntoUncertainValue(t *testing.T) {
 		resp, err := svc.Write(context.Background(), nil, &ua.WriteRequest{
 			RequestHeader: reqHeader(),
 			NodesToWrite: []*ua.WriteValue{{
-				NodeID: nid, AttributeID: ua.AttributeIDValue, IndexRange: "1:1",
+				NodeID: nid, AttributeID: ua.AttributeIDValue, IndexRange: "1",
 				Value: &ua.DataValue{EncodingMask: ua.DataValueValue, Value: ua.MustVariant([]int32{99})},
 			}},
 		}, 1)
@@ -83,5 +83,5 @@ func TestWrite_IndexRangeIntoUncertainValue(t *testing.T) {
 	require.Equal(t, []int32{1, 99, 3}, ns.Attribute(nid, ua.AttributeIDValue).Value.Value())
 
 	set(ua.StatusBadSensorFailure)
-	require.Equal(t, ua.StatusBadIndexRangeInvalid, write(), "a Bad value cannot be merged into")
+	require.Equal(t, ua.StatusBadIndexRangeNoData, write(), "a Bad value cannot be merged into")
 }

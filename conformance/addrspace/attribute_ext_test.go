@@ -204,7 +204,7 @@ func TestAttribute_IndexRangeRead(t *testing.T) {
 		{"ArrayDescendingBounds", f.Int32Array, "3:1", nil, ua.StatusBadIndexRangeInvalid},
 		{"ArraySyntaxError", f.Int32Array, "abc", nil, ua.StatusBadIndexRangeInvalid},
 		{"ArrayNegative", f.Int32Array, "-1", nil, ua.StatusBadIndexRangeInvalid},
-		{"ArrayTooManyDimensions", f.Int32Array, "0:1,0", nil, ua.StatusBadIndexRangeInvalid},
+		{"ArrayTooManyDimensions", f.Int32Array, "0:1,0", nil, ua.StatusBadIndexRangeNoData},
 		{"StringArray", f.StringArray, "0:1", []string{"a", "b"}, ua.StatusOK},
 		{"DoubleArray", f.DoubleArray, "2:3", []float64{2.5, 3.5}, ua.StatusOK},
 		{"ByteStringRange", f.ByteArray, "2:4", []byte{2, 3, 4}, ua.StatusOK},
@@ -214,9 +214,13 @@ func TestAttribute_IndexRangeRead(t *testing.T) {
 		{"MatrixSubBlock", f.Matrix, "0:1,1:2", [][]int32{{2, 3}, {5, 6}}, ua.StatusOK},
 		{"MatrixRow", f.Matrix, "1,0:2", [][]int32{{4, 5, 6}}, ua.StatusOK},
 		{"MatrixCell", f.Matrix, "0,0", [][]int32{{1}}, ua.StatusOK},
-		{"MatrixTooFewDimensions", f.Matrix, "1", nil, ua.StatusBadIndexRangeInvalid},
+		{"MatrixTooFewDimensions", f.Matrix, "1", nil, ua.StatusBadIndexRangeNoData},
 		{"MatrixBeyondEnd", f.Matrix, "5,0", nil, ua.StatusBadIndexRangeNoData},
-		{"Scalar", f.Int32, "0", nil, ua.StatusBadIndexRangeInvalid},
+		{"Scalar", f.Int32, "0", nil, ua.StatusBadIndexRangeNoData},
+		{"ArrayEqualBounds", f.Int32Array, "1:1", nil, ua.StatusBadIndexRangeInvalid},
+		{"ArrayWhiteSpace", f.Int32Array, "1: 2", nil, ua.StatusBadIndexRangeInvalid},
+		{"StringArraySubstring", f.StringArray, "0:1,0", []string{"a", "b"}, ua.StatusOK},
+		{"StringArraySubstringBeyondEnd", f.StringArray, "0:1,1:2", nil, ua.StatusBadIndexRangeNoData},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -232,7 +236,7 @@ func TestAttribute_IndexRangeRead(t *testing.T) {
 	t.Run("NonValueAttribute", func(t *testing.T) {
 		res, err := c.ReadMulti(ctx, []opcua.ReadItem{{NodeID: f.Int32Array, AttributeID: ua.AttributeIDBrowseName, IndexRange: "0"}})
 		require.NoError(t, err)
-		require.Equal(t, ua.StatusBadIndexRangeInvalid, res[0].StatusCode)
+		require.Equal(t, ua.StatusBadIndexRangeNoData, res[0].StatusCode)
 	})
 
 	t.Run("MixedBatchKeepsOrder", func(t *testing.T) {
@@ -284,7 +288,7 @@ func TestAttribute_IndexRangeWrite(t *testing.T) {
 	require.Equal(t, ua.StatusBadIndexRangeNoData, write(f.Int32Array, "4:6", []int32{1, 2, 3}))
 	require.Equal(t, ua.StatusBadTypeMismatch, write(f.Int32Array, "0:1", []string{"a", "b"}))
 	require.Equal(t, ua.StatusBadIndexRangeInvalid, write(f.Int32Array, "2:1", []int32{1, 2}))
-	require.Equal(t, ua.StatusBadIndexRangeInvalid, write(f.Int32, "0", int32(5)), "scalars have no index range")
+	require.Equal(t, ua.StatusBadIndexRangeNoData, write(f.Int32, "0", int32(5)), "scalars have no index range")
 	require.Equal(t, []int32{10, 20, 30, 4, 50}, current(f.Int32Array))
 	require.Equal(t, int32(42), current(f.Int32))
 

@@ -714,6 +714,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - ua: `ExpandedNodeID.String`, and with it the NodeId and TypeDefinition in `ReferenceDescription.String` and `ReferenceDescription.MarshalJSON`, have the ServerIndex and the NamespaceUri of one that has them: `svr=1;nsu=urn:x;i=5` (OPC 10000-6 §5.1.12). They were dropped, so that nodes of different servers and namespaces had the same text. The text of one without them is as it was. `ParseNodeID` refuses the new text.
 - ua, JSON and XML: an ExpandedNodeId with the NamespaceUri `http://opcfoundation.org/UA/` is written without it: those "shall only use the <identifier> form" (OPC 10000-6 §5.1.12).
 - uafx: `ua.EncodeJSON` and `ua.EncodeXML` of a UAFX structure write the field names of the NodeSets (OPC 10000-6 §5.3.5, §5.4.6), and `ua.DecodeJSON` and `ua.DecodeXML` expect them: a document of an earlier version has the Go names, such as `SecurityPolicyURI`, and has to be renamed. The binary encoding does not change.
+- ua, server, the NumericRange (specification fixes, OPC 10000-4 §7.27): `ParseNumericRange` and `ParseNumericRanges` refuse white space, a sign and a range with equal bounds (`"5:5"`), "the first integer shall always have a lower value than the second"; `"5"` selects one element. Only the syntax is `Bad_IndexRangeInvalid`; a range that does not fit the value (too few or too many dimensions, a scalar, no value) is `Bad_IndexRangeNoData`, for `SliceVariantRead`, `MergeVariantWrite`, Read, Write and monitored items. A Read with an IndexRange of a value with a Bad status has that status and no value, one of an Uncertain value its part, and one of another Attribute its part if it is an array or a String; each was `Bad_IndexRangeInvalid`. A Write with an IndexRange of another Attribute is `Bad_WriteNotSupported` (§5.11.4.2), one without a value `Bad_TypeMismatch`.
 
 ### Fixed
 
@@ -753,6 +754,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - uafx/fxserver: the NodeIds in a stored DataSetMetaData with Namespaces are not mapped to the NamespaceArray of the server when an endpoint is restored; they are indexes of these Namespaces, which stay as they are (OPC 10000-14 §6.2.3.2.2).
 - uafx: the JSON and XML encodings of the structures have the names of the NodeSets, `SecurityPolicyUri` and not `SecurityPolicyURI`, and the name of the DataType for the elements of an XML array (OPC 10000-6 §5.3.5, §5.4.6): `cmd/uafx` generates struct tags and `uafx/structs_gen.go`, and refuses a Structure with a field UaType, UaTypeId or EncodingMask ("not permitted in Structures").
 - server: a Reference without its ReferenceTypeId or its target among the references of a Node (`NewNode`) ended the Browse that asked for a ReferenceType with a panic; a Browse leaves it out. A Read of a key of a `MapNamespace` whose value is of a Go type that has no built-in type panicked; it is `Bad_InternalError` (OPC 10000-4 Table 179).
+- ua, server: an IndexRange selects the characters of a String, and the final index those of the Strings and ByteStrings of an array ("treated as two dimensional arrays where the final index specifies the substring range", OPC 10000-4 §7.27, Table 166), where both were `Bad_IndexRangeInvalid`; so was one of an array of ByteStrings. A Write replaces a part of a String; one of the parts of the elements of an array is `Bad_WriteNotSupported`.
 
 ### Tests
 
@@ -988,6 +990,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - internal/nsindex, pubsub/uadp: fuzz targets `FuzzReceived` and `FuzzNamespaces` for the NamespaceIndexes of received messages.
 - cmd/uafx: `TestGenerated`, `TestStructInfo` and `TestReservedNames` hold the generator of the UAFX DataTypes.
 - server: `TestBrowseMalformedReferences`, `TestMapNamespace_UnsupportedType`.
+- ua: `TestSliceVariantRead_Substrings`; server: `TestAttributeService_IndexRangeStatus`; more ranges in `TestAttribute_IndexRangeRead` (`conformance/addrspace`). Changed because they asserted the deviations: the statuses in `TestParseNumericRanges_Malformed`, `TestSliceVariantRead*`, `TestMergeVariantWrite_Errors`, `TestAttribute_IndexRangeRead`, `TestAttribute_IndexRangeWrite`, `TestReadSample_Edges`, `TestWrite_IndexRangeIntoUncertainValue`, `TestAttributeService_*` and the `TestGoServer_*_IndexRange` interop tests, and the ranges with equal bounds in `TestAttributeService_Write_IndexRangeAndEncodingMask` and `TestWrite_StructureDataType`.
 
 ---
 
