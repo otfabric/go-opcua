@@ -202,15 +202,7 @@ func (s *clientSession) Browse(ctx context.Context, req *ua.BrowseRequest) (*ua.
 }
 
 func (s *clientSession) TranslateBrowsePaths(ctx context.Context, req *ua.TranslateBrowsePathsToNodeIDsRequest) (*ua.TranslateBrowsePathsToNodeIDsResponse, error) {
-	var out *ua.TranslateBrowsePathsToNodeIDsResponse
-	err := s.c.Send(ctx, req, func(r ua.Response) error {
-		var ok bool
-		if out, ok = r.(*ua.TranslateBrowsePathsToNodeIDsResponse); !ok {
-			return fmt.Errorf("fxcm: TranslateBrowsePathsToNodeIds: a %T", r)
-		}
-		return nil
-	})
-	return out, err
+	return s.c.TranslateBrowsePathsToNodeIDs(ctx, req)
 }
 
 func (s *clientSession) Call(ctx context.Context, req *ua.CallMethodRequest) (*ua.CallMethodResult, error) {

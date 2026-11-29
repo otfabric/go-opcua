@@ -59,6 +59,9 @@ func TestOperationLimitsEnforced(t *testing.T) {
 		}},
 		{"SetTriggeringAdd", func(n int) ua.Request { return &ua.SetTriggeringRequest{LinksToAdd: make([]uint32, n)} }},
 		{"SetTriggeringRemove", func(n int) ua.Request { return &ua.SetTriggeringRequest{LinksToRemove: make([]uint32, n)} }},
+		{"SetTriggeringSum", func(n int) ua.Request {
+			return &ua.SetTriggeringRequest{LinksToAdd: make([]uint32, 20), LinksToRemove: make([]uint32, n-20)}
+		}},
 		{"HistoryReadData", func(n int) ua.Request {
 			return &ua.HistoryReadRequest{HistoryReadDetails: ext(&ua.ReadRawModifiedDetails{}), NodesToRead: make([]*ua.HistoryReadValueID, n)}
 		}},

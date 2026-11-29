@@ -262,20 +262,19 @@ with tests:
   Time Sync - Support).
 
 The server Profile now has 27 of 30 evidenced, 3 partial and none missing.
-Standard UA Client 2025 has 40 of 48 evidenced, 7 partial and 1 missing.
+Standard UA Client 2025 has 41 of 48 evidenced, 6 partial and 1 missing.
 Neither is claimed, so the computed ServerProfileArray is empty; the gaps are
 listed in the report and in LIMITATIONS.md.
 
 Client slice (v1.43.0): the client keeps one Publish request per
 Subscription and one more outstanding (at most `MaxPublishRequests`, fewer
 after Bad_TooManyPublishRequests), fills a sequence number gap in a live
-session with Republish, splits Read, Write, Browse and BrowseNext by the
+session with Republish, splits the requests of every service by the
 OperationLimits of the server, and documents its capacities and time
 synchronization ([client-guide.md](client-guide.md#capacities)); tests show
 case-sensitive NodeIds and BrowseNames, a DerivedSignatureKeyLength of 0 for
 SecurityPolicy None and a client against a server without type nodes. Left
-of the mandatory client units: the OperationLimits of the services that are
-not split, the two Discovery dynamic units, Subscription Client Fallback,
+of the mandatory client units: the two Discovery dynamic units, Subscription Client Fallback,
 the pulled revocation list of the GDS pull model, Security Administration,
 Security Policy Required and a default ApplicationInstanceCertificate.
 

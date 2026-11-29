@@ -398,13 +398,23 @@ func TestHistoryEvents_ServerCapabilities(t *testing.T) {
 }
 
 // The HistoryRead of events is refused when it has more nodes than
-// MaxNodesPerHistoryReadEvents.
+// MaxNodesPerHistoryReadEvents. Such a request goes out with Client.Send:
+// Client.HistoryReadEvent splits it.
 func TestHistoryEvents_TooManyNodes(t *testing.T) {
 	c, f, _, _ := eventHistorySetup(t, 1)
 	nodes := make([]*ua.HistoryReadValueID, 33)
 	for i := range nodes {
 		nodes[i] = &ua.HistoryReadValueID{NodeID: f.EventObject}
 	}
-	_, err := c.HistoryReadEvent(context.Background(), nodes, &ua.ReadEventDetails{StartTime: histAt(0), EndTime: histAt(1), Filter: evtSelect})
+	details := &ua.ReadEventDetails{StartTime: histAt(0), EndTime: histAt(1), Filter: evtSelect}
+	for _, n := range nodes {
+		n.DataEncoding = &ua.QualifiedName{}
+	}
+	err := c.Send(context.Background(), &ua.HistoryReadRequest{
+		HistoryReadDetails: ua.NewExtensionObject(details), TimestampsToReturn: ua.TimestampsToReturnBoth, NodesToRead: nodes,
+	}, func(ua.Response) error { return nil })
 	require.True(t, errors.Is(err, ua.StatusBadTooManyOperations), "%v", err)
+	res, err := c.HistoryReadEvent(context.Background(), nodes, details)
+	require.NoError(t, err, "the client sends 32 and 1")
+	require.Len(t, res.Results, 33)
 }

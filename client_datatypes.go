@@ -454,7 +454,7 @@ func (c *Client) resolveEncodingsLocked(ctx context.Context, d *dynamicTypes, ns
 				ResultMask:      uint32(ua.BrowseResultMaskAll),
 			}
 		}
-		res, err := send[ua.BrowseResponse](ctx, c, req)
+		res, err := c.Browse(ctx, req)
 		if err != nil {
 			return err // nothing is recorded as unknown: try again later
 		}
@@ -613,7 +613,10 @@ func (c *Client) readDataTypes(ctx context.Context, batch []*ua.NodeID, got map[
 			req.NodesToRead = append(req.NodesToRead, &ua.ReadValueID{NodeID: n, AttributeID: a})
 		}
 	}
-	res, err := send[ua.ReadResponse](ctx, c, req)
+	// Not with Client.Read, which would decode the values: this is part of
+	// that decoding.
+	read := func(part *ua.ReadRequest) (*ua.ReadResponse, error) { return send[ua.ReadResponse](ctx, c, part) }
+	res, err := c.readChunks(req, chunks(len(req.NodesToRead), c.operationLimits(ctx, len(req.NodesToRead)).read), read)
 	if err != nil {
 		return err
 	}
@@ -659,7 +662,7 @@ func (c *Client) browseSupertypes(ctx context.Context, batch []*ua.NodeID, got m
 			ResultMask:      uint32(ua.BrowseResultMaskAll),
 		}
 	}
-	res, err := send[ua.BrowseResponse](ctx, c, req)
+	res, err := c.Browse(ctx, req)
 	if err != nil {
 		return err
 	}

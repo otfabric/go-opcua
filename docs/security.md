@@ -1143,7 +1143,7 @@ Size the limits to the clients you expect: an engineering tool and a few HMIs ne
 
 | Option | Default | Refusal |
 |---|---|---|
-| `WithOperationLimits(l)` | 32 per service (a zero field: no limit) | The whole request: `Bad_TooManyOperations` (Part 4 §7.38). Covers Read, Write, Call, Browse / BrowseNext, RegisterNodes / UnregisterNodes, TranslateBrowsePathsToNodeIds, NodeManagement, the MonitoredItem services and HistoryRead / HistoryUpdate |
+| `WithOperationLimits(l)` | 32 per service (a zero field: no limit) | The whole request: `Bad_TooManyOperations` (Part 4 §7.38). Covers Read, Write, Call, Browse / BrowseNext, RegisterNodes / UnregisterNodes, TranslateBrowsePathsToNodeIds, NodeManagement, the MonitoredItem services (SetTriggering: the sum of its links to add and to remove, Part 5 §6.3.11) and HistoryRead / HistoryUpdate |
 | `WithMaxMonitoredItems(n)` | 100000 (server) | CreateMonitoredItems: `Bad_TooManyMonitoredItems` per item beyond the limit |
 | `WithMaxMonitoredItemsPerSubscription(n)` | 10000 | as above |
 | `WithMaxMonitoredItemsPerSession(n)` | 20000 | as above |

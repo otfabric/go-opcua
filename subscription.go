@@ -327,14 +327,11 @@ func (s *Subscription) Monitor(ctx context.Context, ts ua.TimestampsToReturn, it
 	stats.Subscription().Add("Monitor", 1)
 	stats.Subscription().Add("MonitoredItems", int64(len(items)))
 
-	// Part 4, 5.12.2.2 CreateMonitoredItems Service Parameters
-	req := &ua.CreateMonitoredItemsRequest{
-		SubscriptionID:     s.id(),
-		TimestampsToReturn: ts,
-		ItemsToCreate:      items,
-	}
-
-	res, err := send[ua.CreateMonitoredItemsResponse](ctx, s.c, req)
+	// Part 4, 5.13.2.2 CreateMonitoredItems Service Parameters
+	subID := s.id()
+	res, err := s.createItems(ctx, subID, ts, items, func(done *ua.CreateMonitoredItemsResponse) {
+		s.deleteCreatedItems(ctx, subID, done)
+	})
 	if err != nil {
 		if errors.Is(err, io.EOF) {
 			return nil, fmt.Errorf("connection closed while creating monitored items (server may not support event or alarm subscriptions): %w", err)
@@ -377,7 +374,7 @@ func (s *Subscription) Monitor(ctx context.Context, ts ua.TimestampsToReturn, it
 	// were created in the subscription that no longer exists, and the
 	// recreation may have run before they were stored above. Have it done
 	// again with them, or they would never report.
-	if s.id() != req.SubscriptionID {
+	if s.id() != subID {
 		s.c.recreateSubscriptionLater(s)
 	}
 
@@ -388,22 +385,31 @@ func (s *Subscription) Unmonitor(ctx context.Context, monitoredItemIDs ...uint32
 	stats.Subscription().Add("Unmonitor", 1)
 	stats.Subscription().Add("UnmonitoredItems", int64(len(monitoredItemIDs)))
 
-	req := &ua.DeleteMonitoredItemsRequest{
-		MonitoredItemIDs: s.serverItemIDs(monitoredItemIDs),
-		SubscriptionID:   s.id(),
-	}
+	return sendSplit(s.itemChunks(ctx, len(monitoredItemIDs)), "monitored items to delete",
+		func(r *ua.DeleteMonitoredItemsResponse) responseFields[ua.StatusCode] {
+			return responseFields[ua.StatusCode]{&r.ResponseHeader, &r.Results, &r.DiagnosticInfos}
+		},
+		func(lo, hi int) (*ua.DeleteMonitoredItemsResponse, error) {
+			ids := monitoredItemIDs[lo:hi]
+			res, err := send[ua.DeleteMonitoredItemsResponse](ctx, s.c, &ua.DeleteMonitoredItemsRequest{
+				MonitoredItemIDs: s.serverItemIDs(ids),
+				SubscriptionID:   s.id(),
+			})
+			if err == nil {
+				s.forgetItems(ids)
+			}
+			return res, err
+		}, nil)
+}
 
-	res, err := send[ua.DeleteMonitoredItemsResponse](ctx, s.c, req)
-	if err != nil {
-		return nil, err
-	}
-
-	// remove monitored items, and their triggering links: "When a
-	// MonitoredItem is deleted, its triggered item links are also deleted"
-	// (Part 4 §5.13.6.1), and so is the link to a deleted item to report
-	// (§5.13.1.6).
+// forgetItems removes monitored items, and their triggering links: "When a
+// MonitoredItem is deleted, its triggered item links are also deleted"
+// (Part 4 §5.13.6.1), and so is the link to a deleted item to report
+// (§5.13.1.6).
+func (s *Subscription) forgetItems(ids []uint32) {
 	s.itemsMu.Lock()
-	for _, id := range monitoredItemIDs {
+	defer s.itemsMu.Unlock()
+	for _, id := range ids {
 		delete(s.items, id)
 		delete(s.triggers, id)
 		for trigger, links := range s.triggers {
@@ -413,9 +419,6 @@ func (s *Subscription) Unmonitor(ctx context.Context, monitoredItemIDs ...uint32
 			}
 		}
 	}
-	s.itemsMu.Unlock()
-
-	return res, nil
 }
 
 func (s *Subscription) ModifyMonitoredItems(ctx context.Context, ts ua.TimestampsToReturn, items ...*ua.MonitoredItemModifyRequest) (*ua.ModifyMonitoredItemsResponse, error) {
@@ -437,6 +440,17 @@ func (s *Subscription) ModifyMonitoredItems(ctx context.Context, ts ua.Timestamp
 		return nil, err
 	}
 
+	return sendSplit(s.itemChunks(ctx, len(items)), "monitored items to modify",
+		func(r *ua.ModifyMonitoredItemsResponse) responseFields[*ua.MonitoredItemModifyResult] {
+			return responseFields[*ua.MonitoredItemModifyResult]{&r.ResponseHeader, &r.Results, &r.DiagnosticInfos}
+		},
+		func(lo, hi int) (*ua.ModifyMonitoredItemsResponse, error) {
+			return s.modifyItems(ctx, ts, items[lo:hi])
+		}, nil)
+}
+
+// modifyItems is ModifyMonitoredItems for items within the OperationLimits.
+func (s *Subscription) modifyItems(ctx context.Context, ts ua.TimestampsToReturn, items []*ua.MonitoredItemModifyRequest) (*ua.ModifyMonitoredItemsResponse, error) {
 	// The request goes out with the ids the server knows; the caller's
 	// requests are not changed.
 	onWire := make([]*ua.MonitoredItemModifyRequest, len(items))
@@ -453,9 +467,7 @@ func (s *Subscription) ModifyMonitoredItems(ctx context.Context, ts ua.Timestamp
 		TimestampsToReturn: ts,
 		ItemsToModify:      onWire,
 	}
-	var res *ua.ModifyMonitoredItemsResponse
-
-	res, err = send[ua.ModifyMonitoredItemsResponse](ctx, s.c, req)
+	res, err := send[ua.ModifyMonitoredItemsResponse](ctx, s.c, req)
 	if err != nil {
 		return nil, err
 	}
@@ -506,13 +518,24 @@ func (s *Subscription) SetMonitoringMode(ctx context.Context, monitoringMode ua.
 		return nil, err
 	}
 
+	return sendSplit(s.itemChunks(ctx, len(monitoredItemIDs)), "monitored items",
+		func(r *ua.SetMonitoringModeResponse) responseFields[ua.StatusCode] {
+			return responseFields[ua.StatusCode]{&r.ResponseHeader, &r.Results, &r.DiagnosticInfos}
+		},
+		func(lo, hi int) (*ua.SetMonitoringModeResponse, error) {
+			return s.setMonitoringMode(ctx, monitoringMode, monitoredItemIDs[lo:hi])
+		}, nil)
+}
+
+// setMonitoringMode is SetMonitoringMode for items within the
+// OperationLimits.
+func (s *Subscription) setMonitoringMode(ctx context.Context, monitoringMode ua.MonitoringMode, monitoredItemIDs []uint32) (*ua.SetMonitoringModeResponse, error) {
 	req := &ua.SetMonitoringModeRequest{
 		SubscriptionID:   s.id(),
 		MonitoringMode:   monitoringMode,
 		MonitoredItemIDs: s.serverItemIDs(monitoredItemIDs),
 	}
-	var res *ua.SetMonitoringModeResponse
-	res, err = send[ua.SetMonitoringModeResponse](ctx, s.c, req)
+	res, err := send[ua.SetMonitoringModeResponse](ctx, s.c, req)
 	if err != nil {
 		return nil, err
 	}
@@ -544,20 +567,9 @@ func (s *Subscription) SetMonitoringMode(ctx context.Context, monitoringMode ua.
 func (s *Subscription) SetTriggering(ctx context.Context, triggeringItemID uint32, add, remove []uint32) (*ua.SetTriggeringResponse, error) {
 	stats.Subscription().Add("SetTriggering", 1)
 
-	// Part 4, 5.12.5.2 SetTriggering Service Parameters
-	req := &ua.SetTriggeringRequest{
-		SubscriptionID:   s.id(),
-		TriggeringItemID: s.serverItemIDs([]uint32{triggeringItemID})[0],
-		LinksToAdd:       s.serverItemIDs(add),
-		LinksToRemove:    s.serverItemIDs(remove),
-	}
-
-	res, err := send[ua.SetTriggeringResponse](ctx, s.c, req)
-	if err != nil {
-		return nil, err
-	}
-	s.rememberTriggering(triggeringItemID, add, remove, res)
-	return res, nil
+	return s.setTriggering(ctx, triggeringItemID, add, remove, func(add, remove []uint32, res *ua.SetTriggeringResponse) {
+		s.rememberTriggering(triggeringItemID, add, remove, res)
+	})
 }
 
 // rememberTriggering records the links a SetTriggering response confirms,
@@ -798,13 +810,7 @@ func (s *Subscription) recreateCreate(ctx context.Context) error {
 	}()
 
 	for ts, items := range itemsByTimestamps {
-		req := &ua.CreateMonitoredItemsRequest{
-			SubscriptionID:     s.id(),
-			TimestampsToReturn: ts,
-			ItemsToCreate:      items,
-		}
-
-		res, err := send[ua.CreateMonitoredItemsResponse](ctx, s.c, req)
+		res, err := s.createItems(ctx, s.id(), ts, items, nil)
 		if err != nil {
 			s.c.cfg.logger.Debug("recreateCreate: failed to create monitored items", "sub_id", s.id(), "error", err)
 			return err
@@ -852,21 +858,19 @@ func (s *Subscription) recreateCreate(ctx context.Context) error {
 // create, nil when all were.
 func (s *Subscription) restoreTriggering(ctx context.Context) error {
 	type link struct {
-		trigger, triggerServer uint32
-		reports, servers       []uint32
+		trigger uint32
+		reports []uint32
 	}
 	var todo []link
 	s.itemsMu.Lock()
 	for _, trigger := range slices.Sorted(maps.Keys(s.triggers)) {
-		item, ok := s.items[trigger]
-		if !ok {
+		if _, ok := s.items[trigger]; !ok {
 			continue
 		}
-		l := link{trigger: trigger, triggerServer: item.serverID}
+		l := link{trigger: trigger}
 		for _, id := range slices.Sorted(maps.Keys(s.triggers[trigger])) {
-			if report, ok := s.items[id]; ok {
+			if _, ok := s.items[id]; ok {
 				l.reports = append(l.reports, id)
-				l.servers = append(l.servers, report.serverID)
 			}
 		}
 		if len(l.reports) > 0 {
@@ -877,11 +881,7 @@ func (s *Subscription) restoreTriggering(ctx context.Context) error {
 
 	var errs []error
 	for _, l := range todo {
-		res, err := send[ua.SetTriggeringResponse](ctx, s.c, &ua.SetTriggeringRequest{
-			SubscriptionID:   s.id(),
-			TriggeringItemID: l.triggerServer,
-			LinksToAdd:       l.servers,
-		})
+		res, err := s.setTriggering(ctx, l.trigger, l.reports, nil, nil)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("triggering item %d: %w", l.trigger, err))
 			continue

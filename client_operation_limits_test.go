@@ -54,8 +54,9 @@ func (r *requestCounter) take(service string) int {
 // client reads the limits and sends such a request as several, and returns
 // the results in the order of the operations.
 //
-// MaxNodesPerRead is 2, smaller than the three limits the client reads, so
-// the client reads them one by one after the server refused them together.
+// MaxNodesPerRead is 2, smaller than the eleven limits the client reads, so
+// the client reads MaxNodesPerRead and then the others two at a time, after
+// the server refused them together.
 func TestHonourOperationLimits(t *testing.T) {
 	t.Parallel()
 	srv, url := testutil.NewTestServer(t, server.WithOperationLimits(server.OperationalLimits{
@@ -90,7 +91,7 @@ func TestHonourOperationLimits(t *testing.T) {
 	for i, dv := range values {
 		require.Equal(t, int32(i), dv.Value.Value(), i)
 	}
-	require.Equal(t, 1+3+3, counter.take("Read"), "the limits refused together, read one by one, then three Reads of at most 2")
+	require.Equal(t, 1+1+5+3, counter.take("Read"), "the limits refused together, MaxNodesPerRead, the ten others two at a time, then three Reads of at most 2")
 
 	values, err = c.ReadValues(ctx, ids...)
 	require.NoError(t, err)

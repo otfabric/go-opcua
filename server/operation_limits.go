@@ -27,8 +27,8 @@ import (
 //   - MaxNodesPerNodeManagement: AddNodes, AddReferences, DeleteNodes,
 //     DeleteReferences
 //   - MaxMonitoredItemsPerCall: CreateMonitoredItems, ModifyMonitoredItems,
-//     SetMonitoringMode, DeleteMonitoredItems, SetTriggering (each of its
-//     link lists)
+//     SetMonitoringMode, DeleteMonitoredItems, SetTriggering (the sum
+//     of its link lists)
 //   - MaxNodesPerHistoryReadData / MaxNodesPerHistoryReadEvents: HistoryRead
 //     of data / of events
 //   - MaxNodesPerHistoryUpdateData / MaxNodesPerHistoryUpdateEvents: the data
@@ -86,8 +86,9 @@ func (s *Server) checkOperationLimits(req ua.Request) ua.StatusCode {
 	case *ua.DeleteMonitoredItemsRequest:
 		over = exceeds(len(r.MonitoredItemIDs), l.MaxMonitoredItemsPerCall)
 	case *ua.SetTriggeringRequest:
-		over = exceeds(len(r.LinksToAdd), l.MaxMonitoredItemsPerCall) ||
-			exceeds(len(r.LinksToRemove), l.MaxMonitoredItemsPerCall)
+		// "the maximum size of the sum of the linksToAdd and linksToRemove
+		// arrays" (Part 5 §6.3.11).
+		over = exceeds(len(r.LinksToAdd)+len(r.LinksToRemove), l.MaxMonitoredItemsPerCall)
 	case *ua.HistoryReadRequest:
 		// The event limit is checked by the HistoryRead handler together
 		// with the ReadEventDetails.

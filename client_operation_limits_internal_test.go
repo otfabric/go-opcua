@@ -25,36 +25,40 @@ func TestChunkHeader(t *testing.T) {
 	require.NotSame(t, h, cp)
 }
 
-// TestMergedResponse: the DiagnosticInfos of the responses a request was
+// TestJoinedResponse: the DiagnosticInfos of the responses a request was
 // split into refer to the joined string table, and a response without
 // DiagnosticInfos gets empty ones, before and after a response that has
 // some.
-func TestMergedResponse(t *testing.T) {
+func TestJoinedResponse(t *testing.T) {
 	diag := func(sym int32) *ua.DiagnosticInfo {
 		return &ua.DiagnosticInfo{EncodingMask: ua.DiagnosticInfoSymbolicID | ua.DiagnosticInfoLocalizedText, SymbolicID: sym, LocalizedText: sym + 1}
 	}
-	var m mergedResponse
-	m.add(&ua.ResponseHeader{RequestHandle: 1, StringTable: []string{"a0", "a1"}}, nil, 2)
-	m.add(&ua.ResponseHeader{RequestHandle: 2, StringTable: []string{"BadNodeIdUnknown", "unknown"}}, []*ua.DiagnosticInfo{diag(0), nil}, 2)
-	m.add(nil, nil, 1)
-	m.add(&ua.ResponseHeader{StringTable: []string{"BadTypeMismatch", "mismatch"}}, []*ua.DiagnosticInfo{diag(0)}, 1)
+	var h joinedHeader
+	var m joinedDiags
+	add := func(r *ua.ResponseHeader, d []*ua.DiagnosticInfo, ops int) { m.add(d, ops, h.add(r)) }
+	add(&ua.ResponseHeader{RequestHandle: 1, StringTable: []string{"a0", "a1"}}, nil, 2)
+	add(&ua.ResponseHeader{RequestHandle: 2, StringTable: []string{"BadNodeIdUnknown", "unknown"}}, []*ua.DiagnosticInfo{diag(0), nil}, 2)
+	add(nil, nil, 1)
+	add(&ua.ResponseHeader{StringTable: []string{"BadTypeMismatch", "mismatch"}}, []*ua.DiagnosticInfo{diag(0)}, 1)
 
-	require.Equal(t, uint32(1), m.header.RequestHandle, "the header of the first response")
-	require.Equal(t, []string{"a0", "a1", "BadNodeIdUnknown", "unknown", "BadTypeMismatch", "mismatch"}, m.header.StringTable)
+	require.Equal(t, uint32(1), h.header.RequestHandle, "the header of the first response")
+	require.Equal(t, []string{"a0", "a1", "BadNodeIdUnknown", "unknown", "BadTypeMismatch", "mismatch"}, h.header.StringTable)
 	require.Len(t, m.diags, 6, "one per operation")
 	for _, i := range []int{0, 1, 4} {
-		require.Nil(t, m.header.Diagnostic(m.diags[i]), i)
+		require.Nil(t, h.header.Diagnostic(m.diags[i]), i)
 	}
 	require.Nil(t, m.diags[3], "a nil DiagnosticInfo stays nil")
-	require.Equal(t, "BadNodeIdUnknown", m.header.Diagnostic(m.diags[2]).SymbolicID)
-	require.Equal(t, "unknown", m.header.Diagnostic(m.diags[2]).LocalizedText)
-	require.Equal(t, "BadTypeMismatch", m.header.Diagnostic(m.diags[5]).SymbolicID)
-	require.Equal(t, "mismatch", m.header.Diagnostic(m.diags[5]).LocalizedText)
+	require.Equal(t, "BadNodeIdUnknown", h.header.Diagnostic(m.diags[2]).SymbolicID)
+	require.Equal(t, "unknown", h.header.Diagnostic(m.diags[2]).LocalizedText)
+	require.Equal(t, "BadTypeMismatch", h.header.Diagnostic(m.diags[5]).SymbolicID)
+	require.Equal(t, "mismatch", h.header.Diagnostic(m.diags[5]).LocalizedText)
 
-	var first mergedResponse
-	first.add(nil, nil, 1)
+	var first joinedHeader
+	require.Zero(t, first.add(nil))
 	require.NotNil(t, first.header)
-	require.Empty(t, first.diags)
+	var none joinedDiags
+	none.add(nil, 1, 0)
+	require.Empty(t, none.diags)
 }
 
 func TestShiftDiagnosticInfo(t *testing.T) {
