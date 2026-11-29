@@ -36,6 +36,12 @@ func (e *env) requireMethod(t *testing.T, method uint32, ev auditEvent) {
 // client.
 func auditEvents(t *testing.T, c *opcua.Client) func() auditEvent {
 	t.Helper()
+	return auditEventsAt(t, c, ua.NewNumericNodeID(0, id.Server))
+}
+
+// auditEventsAt subscribes to the audit events of notifier.
+func auditEventsAt(t *testing.T, c *opcua.Client, notifier *ua.NodeID) func() auditEvent {
+	t.Helper()
 	ctx := context.Background()
 	f := ua.NewEventFilter().TypeDefinition(ua.NewNumericNodeID(0, id.BaseEventType))
 	for _, name := range auditFields {
@@ -46,7 +52,7 @@ func auditEvents(t *testing.T, c *opcua.Client) func() auditEvent {
 		FilterOperands: []*ua.ExtensionObject{ua.NewExtensionObject(&ua.LiteralOperand{Value: ua.MustVariant(ua.NewNumericNodeID(0, id.AuditUpdateMethodEventType))})},
 	})
 	sub, ch, err := c.NewSubscription().Interval(20*time.Millisecond).
-		MonitorEvents(f.Build(), ua.NewNumericNodeID(0, id.Server)).Start(ctx)
+		MonitorEvents(f.Build(), notifier).Start(ctx)
 	require.NoError(t, err)
 	cleanup.Register(t, func() { _ = sub.Cancel(context.Background()) })
 	var buf []auditEvent
@@ -157,9 +163,11 @@ func TestAudit_Waiting(t *testing.T) {
 	e := newEnv(t, Config{}, server.WithAuditing(true))
 	ctx := ctxT(t)
 	next := auditEvents(t, e.dial(dialOpts{user: userSecurityAdmin}))
+	atDirectory := auditEventsAt(t, e.dial(dialOpts{user: userSecurityAdmin}), e.gds.node(gdsid.Directory))
 	appID, err := e.admin().RegisterApplication(ctx, record("urn:otfabric:test:audit"))
 	require.NoError(t, err)
 	e.requireMethod(t, gdsid.DirectoryRegisterApplication, next())
+	e.requireMethod(t, gdsid.DirectoryRegisterApplication, atDirectory())
 	ca := e.caAdmin()
 	reqID, err := ca.StartNewKeyPairRequest(ctx, appID, nil)
 	require.NoError(t, err)

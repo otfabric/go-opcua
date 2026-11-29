@@ -194,7 +194,7 @@ Definitions live in [`errors/sentinel.go`](errors/sentinel.go). Match with `erro
 
 Further API errors: package
 `server` the condition errors (`ErrConditionRemoved`, `ErrConditionNotAlarm`,
-`ErrConditionUnsupport`, `ErrBranchUnknown`, `ErrTooManyBranches`), package
+`ErrConditionUnsupport`, `ErrConditionSeverity`, `ErrBranchUnknown`, `ErrTooManyBranches`), package
 `gds/gdsserver` `ErrClosed` and `ErrUnknownRequest`.
 
 Errors that carry a wire status unwrap to it, so `errors.Is(err, ua.StatusBad…)`
