@@ -2232,6 +2232,19 @@ to deny. `CheckBrowse` is also asked for the target of each Reference that
 Browse, BrowseNext, Query and TranslateBrowsePathsToNodeIds return or follow:
 the References to a node it denies are left out (OPC 10000-3 §8.55).
 
+A controller that also implements `AttributeAccessController` is asked for the
+Attributes other than the Value with their AttributeId. The
+`RBACAccessController` checks the permission of each Attribute (OPC 10000-3
+§8.55); `RBACAccessController.Attributes()` has these checks for a controller
+of the application.
+
+```go
+type AttributeAccessController interface {
+    CheckReadAttribute(ctx context.Context, session *Session, nodeID *ua.NodeID, attributeID ua.AttributeID) ua.StatusCode
+    CheckWriteAttribute(ctx context.Context, session *Session, nodeID *ua.NodeID, attributeID ua.AttributeID) ua.StatusCode
+}
+```
+
 ```go
 type DefaultAccessController struct{}  // allows all operations
 ```

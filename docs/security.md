@@ -959,6 +959,17 @@ s, err := server.New(
 
 The `DefaultAccessController` allows all operations. Override it to enforce your security model.
 
+Each Attribute has a permission (Part 3 §8.55), which the `RBACAccessController` checks in Read, Write, Query and the monitored items:
+
+| Attribute | Read | Write |
+|---|---|---|
+| Value | Read | Write |
+| RolePermissions | ReadRolePermissions | WriteRolePermissions |
+| Historizing | Browse | WriteHistorizing |
+| others | Browse | WriteAttribute |
+
+An own `AccessController` is asked `CheckRead` and `CheckWrite` for every Attribute, unless it implements `AttributeAccessController` (`CheckReadAttribute`, `CheckWriteAttribute`), which is asked for the Attributes other than the Value; it can delegate to `RBACAccessController.Attributes()`. A type that embeds an `RBACAccessController` is an own one.
+
 The Browse permission is that "to see the references to and from the Node" (Part 3 §8.55): Browse, BrowseNext, TranslateBrowsePathsToNodeIds and Query neither return nor follow a Reference to a node that `CheckBrowse` denies, or whose AccessRestrictions with ApplyRestrictionsToBrowse (§8.56) the channel does not fulfil. `CheckBrowse` is called for each of these nodes. A path that leads through such a node is `Bad_NoMatch`; one that starts at it has the status of browsing it.
 
 Data monitored items have the rights of the session and channel their subscription has at the time, not those it had when they were created (Part 4 §5.13.2.1, §5.7.3.1):

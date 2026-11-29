@@ -243,8 +243,8 @@ func (s *QueryService) buildDataSet(scope *queryScope, node *Node, td *ua.NodeID
 }
 
 // canRead returns the read check of the scope for the filter evaluator.
-func (q *queryScope) canRead(srv *Server) func(*ua.NodeID) bool {
-	return func(id *ua.NodeID) bool { return q.readStatus(srv, id) == ua.StatusOK }
+func (q *queryScope) canRead(srv *Server) func(*ua.NodeID, ua.AttributeID) bool {
+	return func(id *ua.NodeID, attr ua.AttributeID) bool { return q.readStatus(srv, id, attr) == ua.StatusOK }
 }
 
 // canBrowse returns the browse check of the scope.
@@ -252,10 +252,10 @@ func (q *queryScope) canBrowse(srv *Server) func(*ua.NodeID) bool {
 	return func(id *ua.NodeID) bool { return srv.browseAccess(q.ctx, q.sc, q.sess, id) == ua.StatusOK }
 }
 
-// readStatus is the status of reading node id in the scope: the read check
-// of the server and the AccessRestrictions of the node.
-func (q *queryScope) readStatus(srv *Server, id *ua.NodeID) ua.StatusCode {
-	if st := srv.checkRead(q.ctx, q.sess, id); st != ua.StatusOK {
+// readStatus is the status of reading an attribute of node id in the scope:
+// the read check of the server and the AccessRestrictions of the node.
+func (q *queryScope) readStatus(srv *Server, id *ua.NodeID, attr ua.AttributeID) ua.StatusCode {
+	if st := srv.checkReadAttribute(q.ctx, q.sess, id, attr); st != ua.StatusOK {
 		return st
 	}
 	if n := srv.Node(id); n != nil {
@@ -284,7 +284,7 @@ func (s *QueryService) readDataDescription(scope *queryScope, node *Node, dd *ua
 		attr = ua.AttributeIDValue
 	}
 
-	if st := scope.readStatus(s.srv, target); st != ua.StatusOK {
+	if st := scope.readStatus(s.srv, target, attr); st != ua.StatusOK {
 		return ua.MustVariant(st)
 	}
 

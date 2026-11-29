@@ -47,7 +47,7 @@ type filterEvaluator struct {
 	memoSt []ua.StatusCode
 	// canRead, if set, decides whether an attribute of a node may be read
 	// for the filter; an attribute that may not is NULL.
-	canRead func(*ua.NodeID) bool
+	canRead func(*ua.NodeID, ua.AttributeID) bool
 	// canBrowse, if set, decides whether the filter may follow the
 	// References to and from a node.
 	canBrowse func(*ua.NodeID) bool
@@ -84,7 +84,7 @@ func evalFilter(srv *Server, node *Node, filter *ua.ContentFilter) tvl {
 
 // evalFilterFor is evalFilter with a read check for the attributes the
 // filter reads and a browse check for the References it follows (nil: all).
-func evalFilterFor(srv *Server, node *Node, filter *ua.ContentFilter, canRead, canBrowse func(*ua.NodeID) bool) tvl {
+func evalFilterFor(srv *Server, node *Node, filter *ua.ContentFilter, canRead func(*ua.NodeID, ua.AttributeID) bool, canBrowse func(*ua.NodeID) bool) tvl {
 	if filter == nil || len(filter.Elements) == 0 {
 		return tvlTrue
 	}
@@ -399,7 +399,7 @@ func (ev *filterEvaluator) readAttribute(nodeID *ua.NodeID, attr ua.AttributeID)
 	if nodeID == nil {
 		return nil
 	}
-	if ev.canRead != nil && !ev.canRead(nodeID) {
+	if ev.canRead != nil && !ev.canRead(nodeID, attr) {
 		return nil
 	}
 	ns, err := ev.srv.Namespace(int(nodeID.Namespace()))

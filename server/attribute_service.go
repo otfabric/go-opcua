@@ -50,7 +50,7 @@ func (s *AttributeService) Read(ctx context.Context, sc *uasc.SecureChannel, r u
 		s.srv.cfg.logger.Debug("read", "node_id", n.NodeID, "attribute", n.AttributeID)
 
 		var allowed ua.StatusCode
-		s.srv.outsideAccess(ctx, func(ctx context.Context) { allowed = s.srv.checkRead(ctx, sess, n.NodeID) })
+		s.srv.outsideAccess(ctx, func(ctx context.Context) { allowed = s.srv.checkReadAttribute(ctx, sess, n.NodeID, n.AttributeID) })
 		if allowed != ua.StatusOK {
 			// Error DataValues must not receive fabricated timestamps.
 			results[i] = &ua.DataValue{
@@ -446,7 +446,7 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 		n := req.NodesToWrite[i]
 		s.srv.cfg.logger.Debug("write", "node_id", n.NodeID, "attribute", n.AttributeID)
 
-		st, done := s.srv.checkWrite(ctx, sess, n.NodeID)
+		st, done := s.srv.checkWriteAttribute(ctx, sess, n.NodeID, n.AttributeID)
 		dones = append(dones, done)
 		if st != ua.StatusOK {
 			status[i] = st
