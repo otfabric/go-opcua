@@ -5,7 +5,6 @@ package server
 import (
 	"context"
 	"crypto/rsa"
-	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -101,16 +100,6 @@ func TestSameChannelSecurityAndIdentity(t *testing.T) {
 	require.False(t, sameChannelSecurity(a, mk(ua.SecurityPolicyURIBasic256Sha256, ua.MessageSecurityModeSign, []byte("other"))))
 	require.False(t, sameChannelSecurity(a, nil))
 	require.True(t, sameChannelSecurity(nil, nil))
-
-	// The issuers that may follow the certificate are not part of it.
-	p := pushPKI(t)
-	chain := slices.Concat(p.IssuedCert, p.CACert)
-	require.True(t, sameCertificate(chain, p.IssuedCert))
-	require.True(t, sameCertificate(p.IssuedCert, chain))
-	require.True(t, sameCertificate(nil, nil))
-	require.False(t, sameCertificate(p.IssuedCert, p.ClientCert))
-	require.False(t, sameCertificate(p.IssuedCert, nil))
-	require.False(t, sameCertificate(nil, p.IssuedCert))
 
 	none := issuedUser{}
 	cert := &ua.X509IdentityToken{CertificateData: []byte("c")}

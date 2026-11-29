@@ -11,6 +11,7 @@ import (
 	"encoding/asn1"
 	"errors"
 	"math/big"
+	"slices"
 	"testing"
 	"time"
 
@@ -487,4 +488,20 @@ func TestVerifyPeer_Now(t *testing.T) {
 	l = newList(t, &ua.TrustListDataType{TrustedCertificates: ders(ca), TrustedCrls: [][]byte{soon}})
 	require.ErrorIs(t, at(leaf, 0), ua.StatusBadCertificateRevocationUnknown, "the list is not yet valid")
 	require.NoError(t, at(leaf, 40*time.Minute))
+}
+
+// TestSameCertificate: the issuers that may follow a certificate are not part
+// of it.
+func TestSameCertificate(t *testing.T) {
+	t.Parallel()
+	p, err := testpki.Get()
+	require.NoError(t, err)
+	chain := slices.Concat(p.IssuedCert, p.CACert)
+	require.True(t, SameCertificate(chain, p.IssuedCert))
+	require.True(t, SameCertificate(p.IssuedCert, chain))
+	require.True(t, SameCertificate(nil, nil))
+	require.False(t, SameCertificate(p.IssuedCert, p.ClientCert))
+	require.False(t, SameCertificate(chain, p.CACert))
+	require.False(t, SameCertificate(p.IssuedCert, nil))
+	require.False(t, SameCertificate(nil, p.IssuedCert))
 }

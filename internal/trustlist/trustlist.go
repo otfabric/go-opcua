@@ -356,3 +356,17 @@ func (l *List) revocation(c, issuer *x509.Certificate, now time.Time) (found, re
 	}
 	return found, revoked
 }
+
+// SameCertificate reports whether a and b are the same certificate. Either may
+// be followed by its issuers (OPC 10000-6 §6.7.2), and need not be in the other.
+func SameCertificate(a, b []byte) bool {
+	if bytes.Equal(a, b) {
+		return true
+	}
+	x, err := uapolicy.LeafCertificate(a)
+	if err != nil {
+		return false
+	}
+	y, err := uapolicy.LeafCertificate(b)
+	return err == nil && x.Equal(y)
+}

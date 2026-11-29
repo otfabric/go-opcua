@@ -1067,21 +1067,7 @@ func sameChannelSecurity(a, b *uasc.SecureChannel) bool {
 	}
 	return a.SecurityPolicyURI() == b.SecurityPolicyURI() &&
 		a.SecurityMode() == b.SecurityMode() &&
-		sameCertificate(a.RemoteCertificate(), b.RemoteCertificate())
-}
-
-// sameCertificate reports whether a and b are the same certificate. Either may
-// be followed by its issuers (Part 6 §6.7.2), and need not be in the other.
-func sameCertificate(a, b []byte) bool {
-	if bytes.Equal(a, b) {
-		return true
-	}
-	x, err := uapolicy.LeafCertificate(a)
-	if err != nil {
-		return false
-	}
-	y, err := uapolicy.LeafCertificate(b)
-	return err == nil && x.Equal(y)
+		trustlist.SameCertificate(a.RemoteCertificate(), b.RemoteCertificate())
 }
 
 // sentChannelCertificate reports whether cert, the clientCertificate of a
@@ -1089,7 +1075,7 @@ func sameCertificate(a, b []byte) bool {
 // need not be.
 func (s *SessionService) sentChannelCertificate(sc *uasc.SecureChannel, cert []byte) bool {
 	return sc == nil || sc.SecurityMode() == ua.MessageSecurityModeNone || s.srv.isVirtualChannel(sc) ||
-		sameCertificate(cert, sc.RemoteCertificate())
+		trustlist.SameCertificate(cert, sc.RemoteCertificate())
 }
 
 // sameIdentity reports whether the user identity tokens a and b, of the

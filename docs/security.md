@@ -906,6 +906,8 @@ The endpoints of `GetEndpoints` come over a channel without security. The Create
 
 Both applications also compare the ApplicationUri of the peer with its certificate there (Part 4 §5.7.2.1): the client closes the session of a server whose certificate is not for the ApplicationUri of its endpoint in the response, and the server refuses a `clientDescription` with an ApplicationUri that is not in the client certificate; both report `Bad_CertificateUriInvalid`. Nothing is compared with policy None and, by the client, with `InsecureSkipVerify`.
 
+The client also compares the server certificate of the CreateSession response with the one it opened the SecureChannel with, issuers aside, on opc.tcp and opc.wss with a mode other than None ("For SecureChannels that use the ApplicationInstanceCertificate the Client shall verify that this Certificate is the same as the one it used to create the SecureChannel", Part 4 §5.7.2.2), also with `InsecureSkipVerify`. Another one closes the session; CreateSession and Connect return `Bad_SecurityChecksFailed`. On opc.https nothing is compared, neither with the TLS certificate nor with that of the endpoint (§6.1.8): the certificate is validated, and the ServerSignature proves its key.
+
 The two lists differ when an endpoint of one has no endpoint in the other with
 
 | Field | Compared |

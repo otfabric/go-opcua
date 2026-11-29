@@ -219,6 +219,15 @@ func (c *Client) watchPeer(sc *uasc.SecureChannel) {
 	}()
 }
 
+// sentChannelCertificate reports whether der, the server certificate of a
+// CreateSession response on sc, is the one the client opened sc with, or need
+// not be: a channel without security uses none, and on opc.https it "may be
+// different" (OPC 10000-4 §6.1.8).
+func sentChannelCertificate(sc *uasc.SecureChannel, der []byte) bool {
+	return sc.SecurityMode() == ua.MessageSecurityModeNone || sc.IsHTTPS() ||
+		trustlist.SameCertificate(der, sc.RemoteCertificate())
+}
+
 // checkSessionPeer validates der, the server certificate of a CreateSession
 // response on sc. On opc.https it is the one the server proved the key of, and
 // not necessarily that of the endpoint ("The Client and Server SecureChannel
