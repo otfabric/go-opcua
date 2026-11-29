@@ -1989,8 +1989,8 @@ nothing changes.
 
 The LogObject (§5.2 Table 1) is a component of the AutomationComponent or
 of FxRoot.ConnectionManager, of LogObjectType. It has the GetRecords
-Method and the MaxRecords Property, and the MinimumSeverity Property when
-one is set. The Logs folder of the Server Object organizes it (§7.3). An
+Method and the MaxRecords Property, and the MaxStorageDuration and
+MinimumSeverity Properties when they are set. The Logs folder of the Server Object organizes it (§7.3). An
 instance a NodeSet gave the AutomationComponent is kept, and the members
 it lacks are added. The nodes added get string NodeIds:
 `uafx-log:<AutomationComponent NodeId>` in the namespace of the
@@ -1999,8 +1999,17 @@ AutomationComponent, and `cm.ConnectionManagerLog` in the CM namespace.
 | `LogOptions` | Default | |
 |---|---|---|
 | `MaxRecords` | 1000 (`DefaultLogMaxRecords`) | The capacity. A full log deletes its oldest record for a new one (§5.2: "a hard limit"). |
+| `MaxStorageDuration` | none | A record whose Time is longer ago is deleted (§5.2: "may be deleted"). Negative is `ErrLog`. |
 | `MinimumSeverity` | none | A record with a lower Severity is not kept (§5.2). 1 to 1000; a higher value is `ErrLog`. |
 | `MaxReturnRecords` | 100 (`DefaultLogMaxReturnRecords`) | The most records one GetRecords call returns (§5.3: "The Server can also impose a limit"). |
+
+A log with a MaxStorageDuration that deletes a record for a new one before
+that time generates a LogOverflowEventType event (§5.2, §6.4): SourceNode the
+LogObject, SourceName `LogObject/Overflow`, at the Server Object and at the
+AutomationComponent or ConnectionManager. Library interpretations: a log
+without a MaxStorageDuration generates none, as it has no duration its
+storage is exceeded before; one event is generated until a record fits again;
+its Severity is 200 (Warning, §5.5 Table 9).
 
 The records are kept in memory only: a restart of the process loses them
 (§5.1 leaves storage to the server; the ConformanceUnit LogObject
@@ -2075,6 +2084,7 @@ events have the ConditionClassId LogEntryConditionClassType (§8.2 to §8.4).
 | An EstablishConnections or CloseConnections call of the Manager, one record per Connection it carried (§6.7.3.2) | the set | the BrowseName of the Connection, `ConnectionManager` for a call without endpoints | the Method, the CommandMask, the ServerAddress and the outcome | ServerAddress, CommandMask (establish), StatusCodeId; ErrorCode |
 | A failure of a run, one record per endpoint that failed (§8.10, §8.11) | the set | the BrowseName of the Connection, `ConnectionManager` for a failure without one | the action, the endpoint, the FxErrorEnum value and the StatusCode | ErrorCode, ErrorCodeNode, FxError |
 | A transition with a HasEffect (§6.9.2) | the set | the BrowseName of the Transition | the transition with its FromState and ToState and the Action | ConnectionConfigurationSetNode, Name, Action (§8.6) |
+| A change of the ConnectionState of a Connection, with `fxcm.Options.Monitor` (§6.8.2: "the change of state of all Connections should be logged") | the set | the BrowseName of the Connection | `state of <Connection> from <ConnectionState> to <ConnectionState>` | |
 | A write of a SelectionList Variable (§6.8.2) | the Variable | its BrowseName | the BrowseName of the set and the old and new values | OldValue, NewValue, StatusCodeId; ErrorCode |
 
 The ConnectionManagerLog needs `fxcm.Options.TraceCalls` on the Manager,
@@ -2089,11 +2099,13 @@ logs can be joined by SpanId. Without TraceCalls the requests carry no
 SpanContext, as before.
 
 The records come from the Events of the Manager. `Event.Connections`,
-`Event.CommandMask` and `Event.Trace` are set on an `EventCall`, and
-`Event.Failures` (`RunFailure`) on the EventTransition at the end of a run.
+`Event.CommandMask` and `Event.Trace` are set on an `EventCall`,
+`Event.StateChanges` (`ConnectionStateChange`) on the Events with a Record
+and the EventTransitions of a Manager that monitors, and `Event.Failures` (`RunFailure`) on the EventTransition at the end of a run.
 The failure records have the EventType EstablishConnectionErrorEventType,
-or CloseConnectionErrorEventType for a CloseConnectionError. Both types
-are abstract, so these records are made without an Event (§6.7.2). With
+or CloseConnectionErrorEventType for a CloseConnectionError. These records
+are made without an Event (§6.7.2; §8.10: "The generation of this Event is not
+required"). With
 the log, the events of §8.4 (AuditUpdateMethodResultEventType) and §8.6
 (the processing events) have the ConditionClassId
 LogEntryConditionClassType. Library interpretation: the
@@ -2109,6 +2121,9 @@ Library interpretations:
   Manager does not report the node inside the Connection that failed, so
   for an establish it is the Connection too (§8.10: "It may be null if no
   specific Node is related"). It is null without a Connection.
+- The record of a change of state to Error has the Severity 250 (Error), the
+  others 100 (Information), and none has an EventType. A Connection that was
+  not reported before was NotEstablished, as in a Manager that restarted.
 - The EventType of the records of a call of the Manager is
   AuditClientUpdateMethodResultEventType, the audit event of such a call
   (§6.7.3.2).
@@ -2223,12 +2238,11 @@ The test address space is `internal/testutil/fxtest`.
   keep their records in memory: the ConformanceUnit LogObject Persistent
   Storage of the Logging Facets of Part 84 (Tables 20 and 48) is not
   implemented, so neither Facet is claimed. They have no
-  MaxStorageDuration and no ReleaseContinuationPoint (both Optional, §5.2,
-  §5.4), and they generate no LogOverflowEventType when they delete a
-  record (§5.2 "should"; the type is abstract, §6.4). The
-  ConnectionManager does not log the changes of state of the Connections
-  it monitors (§6.8.2 "should"), and the AdditionalData of the record of a
-  call are its ServerAddress and CommandMask, not its structures.
+  ReleaseContinuationPoint (Optional, §5.4). The AdditionalData of the record
+  of a call are its ServerAddress and CommandMask, not its structures. The
+  ConnectionManager generates no CloseConnectionErrorEventType event (§8.11)
+  and no AuditClientUpdateMethodResultEventType event for its calls, and
+  passes no AuditEntryId with them (§6.7.3.2).
 - QoS ([QoS](#qos)): delivery is best effort only. The QoS configuration of
   both sides is validated: a WriterGroup QoS outside the SupportedQos of the
   PublisherCapabilities and a DataSetReader QoS outside that of the

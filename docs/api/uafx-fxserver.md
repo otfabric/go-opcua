@@ -616,11 +616,17 @@ ControlRequest is an operation a ControlAuthorizer decides.
 ```go
 type Log struct {
 
+	// 0: none
+
 	// identifies the continuation points of the log
 
 	// by (time, seq)
 
 	// gone is the greatest key a deleted record had; valid with lost.
+
+	// full: the last record deleted one that was not maxAge old.
+
+	// overflow reports a LogOverflowEventType event, set by logNodes.
 
 	// time.Now; tests replace it
 
@@ -635,7 +641,7 @@ Log is a LogObject (OPC 10000-26 §5): the records of a log, oldest first, and i
 func (l *Log) Add(r ua.LogRecord)
 ```
 
-Add adds r to the log, unless its Severity is below the MinimumSeverity (§5.2). A zero Time is the time of the call; the time is kept in UTC with the 100 ns resolution of a DateTime (OPC 10000-6 §5.2.2.5), and a Severity outside 1 to 1000 is moved into that range (§5.5 Table 8). When the log is full, the oldest record is deleted (MaxRecords, §5.2). The log keeps r: the caller must not change it, or what it points to, afterwards.
+Add adds r to the log, unless its Severity is below the MinimumSeverity (§5.2). A zero Time is the time of the call; the time is kept in UTC with the 100 ns resolution of a DateTime (OPC 10000-6 §5.2.2.5), and a Severity outside 1 to 1000 is moved into that range (§5.5 Table 8). When the log is full, the oldest record is deleted (MaxRecords, §5.2), which may report an event (MaxStorageDuration): do not call it with a lock held that other calls need. The log keeps r: the caller must not change it, or what it points to, afterwards.
 
 #### func (Log) Node
 
@@ -661,6 +667,13 @@ type LogOptions struct {
 	// (§5.2): when the log holds MaxRecords records, a new record deletes
 	// the oldest one. 0: DefaultLogMaxRecords.
 	MaxRecords uint32
+	// MaxStorageDuration is the MaxStorageDuration Property (§5.2): a
+	// record whose Time is longer ago is deleted. A log that deletes a
+	// record for a new one (MaxRecords) before it is that old generates a
+	// LogOverflowEventType event (§6.4), once until a record fits again: to
+	// the Server Object and the parent of the LogObject. 0: no limit, no
+	// Property and no such event.
+	MaxStorageDuration time.Duration
 	// MinimumSeverity is the MinimumSeverity Property (§5.2): a record with
 	// a lower Severity is not kept. 0: no restriction and no Property;
 	// otherwise 1 to 1000.

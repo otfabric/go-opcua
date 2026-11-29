@@ -280,6 +280,17 @@ func (e *ConfigError) Unwrap() []error
 
 Unwrap returns ErrConfig and ua.StatusBadConfigurationError.
 
+### type ConnectionStateChange
+
+```go
+type ConnectionStateChange struct {
+	Connection string
+	From, To   uafx.ConnectionState
+}
+```
+
+ConnectionStateChange is a change of the ConnectionState of a Connection. A Connection that was not reported before was NotEstablished.
+
 ### type Counters
 
 ```go
@@ -476,6 +487,11 @@ type Event struct {
 	// end: one per endpoint that failed, with the first failure of the
 	// endpoint, and those without a Connection (Part 81 §8.10, §8.11).
 	Failures []RunFailure
+	// StateChanges are the Connections of the set whose ConnectionState
+	// (§10.20) changed, with Options.Monitor: on an Event with a Record
+	// (the Connection of the Record) and on an EventTransition (every
+	// Connection). Each change is in one Event (Part 81 §6.8.2).
+	StateChanges []ConnectionStateChange
 }
 ```
 

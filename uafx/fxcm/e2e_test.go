@@ -273,6 +273,19 @@ func (l *eventLog) of(k fxcm.EventKind) []fxcm.Event {
 	return out
 }
 
+// changes are the events with StateChanges.
+func (l *eventLog) changes() []fxcm.Event {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var out []fxcm.Event
+	for _, e := range l.events {
+		if len(e.StateChanges) > 0 {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
 // transitions are the transitions that ended runs (2 and 3, §6.9.2).
 func (l *eventLog) transitions() []fxcm.Transition {
 	var out []fxcm.Transition

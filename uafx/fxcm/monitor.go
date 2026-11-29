@@ -160,3 +160,37 @@ func (m *Manager) readStatus(ctx context.Context, r *record) (st uafx.Connection
 	}
 	return 0, false, ua.StatusBadTypeMismatch
 }
+
+// stateChanges returns the changes of the ConnectionState since the last
+// Event that e can be about, and takes them as reported.
+func (m *Manager) stateChanges(e Event) []ConnectionStateChange {
+	if m.opts.Monitor == nil || e.Record == nil && e.Kind != EventTransition {
+		return nil
+	}
+	s := m.lookup(e.Set)
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []ConnectionStateChange
+	for _, cn := range s.cfg.conns {
+		if e.Record != nil && e.Record.Endpoint.Connection != cn.name {
+			continue
+		}
+		from, ok := s.states[cn.name]
+		if !ok {
+			from = uafx.ConnectionNotEstablished
+		}
+		to := s.connectionState(cn, true)
+		if to == from {
+			continue
+		}
+		if s.states == nil {
+			s.states = map[string]uafx.ConnectionState{}
+		}
+		s.states[cn.name] = to
+		out = append(out, ConnectionStateChange{Connection: cn.name, From: from, To: to})
+	}
+	return out
+}
