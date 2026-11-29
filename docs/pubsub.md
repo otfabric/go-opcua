@@ -214,8 +214,14 @@ tries again at the `WithRetryInterval`.
 A connection with the unicast address of another host as the destination is an
 extension, which other stacks have as well: §7.3.2.3 has `localhost` there and
 the destination in the WriterGroup only. The Address and Topic of a DataSetReader
-are refused. Part 14 makes the Address unique among the UDP connections of an
-application (§7.3.2.1), which is not checked.
+are refused.
+
+The Address of a UDP connection, the URL and the NetworkInterface, is unique among
+the connections of a configuration (§7.3.2.1): a second connection to the same
+multicast group, broadcast address or `localhost` port is refused, also one that
+a Method, a configuration file or a UAFX Connection adds. What sends to and
+receives from a group is one connection (§7.3.2.2). Connections to a unicast
+host, the extension, are not compared: there the Address is a destination.
 
 ## Ethernet
 
@@ -923,7 +929,11 @@ Versions before v1.43.0 ignored, and v1.43.0 refuses:
 - those of a PubSubConnection that are not for it;
 - a HeaderLayoutUri of Part 14 Annex A beside parameters that are not those of
   the layout;
-- a SamplingOffset or PublishingOffset that is not finite.
+- a SamplingOffset or PublishingOffset that is not finite, and the
+  PublishingInterval, ReceiveOffset and ProcessingOffset of a UADP DataSetReader;
+- a second UDP connection with the Address of another one, such as a publishing
+  and a receiving connection of one multicast group: put their WriterGroups and
+  ReaderGroups into one connection ([UDP addresses](#udp-addresses)).
 
 They sent, and v1.43.0 does not send, the messages of a WriterGroup without an
 Address on a connection to `opc.udp://localhost:port`: it is in the Error state

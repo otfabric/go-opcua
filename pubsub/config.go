@@ -5,6 +5,7 @@ package pubsub
 import (
 	"fmt"
 	"math"
+	"net/netip"
 	"reflect"
 	"slices"
 	"strconv"
@@ -305,6 +306,7 @@ func Validate(cfg *ua.PubSubConfigurationDataType) error {
 		pdsNames[pds.Name] = sourceKind(pds.DataSetSource)
 	}
 	connNames := map[string]bool{}
+	udpAddrs := map[string]string{}
 	for i, c := range cfg.Connections {
 		path := fmt.Sprintf("connection %d", i)
 		if c != nil {
@@ -317,8 +319,38 @@ func Validate(cfg *ua.PubSubConfigurationDataType) error {
 			return configErr(path, "duplicate name")
 		}
 		connNames[c.Name] = true
+		if a := udpAddress(c); a != "" {
+			if other, dup := udpAddrs[a]; dup {
+				return duplicateAddress(path, other)
+			}
+			udpAddrs[a] = c.Name
+		}
 	}
 	return nil
+}
+
+// udpAddress identifies the Address of a UDP connection, whatever the notation
+// of its URL: a multicast group, a broadcast address or the receive port of
+// unicast. It is "" for another transport, and for the unicast host that the
+// WriterGroups without an Address of their own send to: that Address, an
+// extension of the library, is a destination, where Part 14 has localhost.
+func udpAddress(c *ua.PubSubConnectionDataType) string {
+	url, iface, _ := connectionURL(c)
+	host, port, err := udp.ParseURL(url)
+	if err != nil || (!sharedAddress(url) && !unicastLocalhost(url)) {
+		return ""
+	}
+	if a, err := netip.ParseAddr(host); err == nil {
+		host = a.Unmap().String()
+	}
+	return fmt.Sprintf("%s|%d|%s", strings.ToLower(host), port, iface)
+}
+
+// duplicateAddress refuses a second UDP connection with an Address: "A
+// PubSubConnection for UDP shall have a unique Address across all
+// PubSubConnections of an OPC UA Application" (Part 14 §7.3.2.1).
+func duplicateAddress(path, other string) error {
+	return configErr(path+": Address", "is that of connection %q: the Address of a UDP connection is unique", other)
 }
 
 func validatePublishedDataSet(path string, pds *ua.PublishedDataSetDataType) error {

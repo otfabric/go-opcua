@@ -416,3 +416,47 @@ func TestConnectionCredentialsState(t *testing.T) {
 		t.Fatal("not opened")
 	}
 }
+
+// §7.3.2.1: "A PubSubConnection for UDP shall have a unique Address across all
+// PubSubConnections of an OPC UA Application".
+func TestUniqueUDPAddress(t *testing.T) {
+	t.Parallel()
+	conn := func(name, url, iface string) *ua.PubSubConnectionDataType {
+		c := UDPConnection(name, url, uint16(1))
+		c.Address = ua.NewExtensionObject(&ua.NetworkAddressURLDataType{URL: url, NetworkInterface: iface})
+		return c
+	}
+	for name, tc := range map[string]struct {
+		a, b  [2]string
+		taken bool
+	}{
+		"multicast":               {[2]string{"opc.udp://239.0.0.1:4840"}, [2]string{"opc.udp://239.0.0.1:4840"}, true},
+		"default port":            {[2]string{"opc.udp://239.0.0.1:4840"}, [2]string{"opc.udp://239.0.0.1"}, true},
+		"notation":                {[2]string{"opc.udp://[ff02::1]"}, [2]string{"opc.udp://[FF02:0:0::1]:4840/"}, true},
+		"broadcast":               {[2]string{"opc.udp://255.255.255.255"}, [2]string{"opc.udp://255.255.255.255"}, true},
+		"localhost":               {[2]string{"opc.udp://localhost"}, [2]string{"opc.udp://LOCALHOST:4840"}, true},
+		"same NetworkInterface":   {[2]string{"opc.udp://239.0.0.1", "eth0"}, [2]string{"opc.udp://239.0.0.1", "eth0"}, true},
+		"other NetworkInterface":  {[2]string{"opc.udp://239.0.0.1", "eth0"}, [2]string{"opc.udp://239.0.0.1", "eth1"}, false},
+		"other port":              {[2]string{"opc.udp://localhost:4840"}, [2]string{"opc.udp://localhost:4841"}, false},
+		"other group":             {[2]string{"opc.udp://239.0.0.1"}, [2]string{"opc.udp://239.0.0.2"}, false},
+		"the destination of both": {[2]string{"opc.udp://127.0.0.1:4840"}, [2]string{"opc.udp://127.0.0.1:4840"}, false},
+	} {
+		a, b := conn("a", tc.a[0], tc.a[1]), conn("b", tc.b[0], tc.b[1])
+		p, err := New(NewConfiguration(nil, a))
+		require.NoError(t, err, name)
+		_, added := p.AddConnection(b)
+		for _, err := range []error{Validate(NewConfiguration(nil, a, b)), added} {
+			if !tc.taken {
+				require.NoError(t, err, name)
+				continue
+			}
+			var ce *ConfigError
+			require.ErrorAs(t, err, &ce, name)
+			require.ErrorIs(t, err, ua.StatusBadConfigurationError, name)
+			require.ErrorContains(t, err, `connection "b": Address: is that of connection "a"`, name)
+		}
+	}
+	// Another transport has no such rule.
+	url := memURL(t)
+	require.NoError(t, Validate(NewConfiguration(nil, memConnection("a", url, nil), memConnection("b", url, nil))))
+}

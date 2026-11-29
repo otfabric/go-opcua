@@ -548,6 +548,9 @@ func (p *PubSub) addConnectionLocked(in *ua.PubSubConnectionDataType) (Component
 		if c.name == in.Name {
 			return 0, fmt.Errorf("pubsub: %s: duplicate name: %w", path, ua.StatusBadBrowseNameDuplicated)
 		}
+		if a := udpAddress(in); a != "" && a == udpAddress(c.cfg) {
+			return 0, duplicateAddress(path, c.name)
+		}
 	}
 	cfg, err := clone(in)
 	if err != nil {
