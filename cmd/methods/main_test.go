@@ -417,6 +417,15 @@ func TestLoadErrors(t *testing.T) {
 	if err := run(nil, []members{{Vars: []membersVar{{NodeSet: "internal/schema/none.xml"}}}}); err == nil {
 		t.Error("run of members: no error")
 	}
+	ms := memberFiles[0]
+	ms.Out = filepath.Join(t.TempDir(), "x.go")
+	if err := run(nil, []members{ms}); err != nil {
+		t.Error(err)
+	}
+	ms.Out = t.TempDir()
+	if err := run(nil, []members{ms}); err == nil {
+		t.Error("run of members to a directory: no error")
+	}
 }
 
 // TestMembers: the members files are the committed ones, and a type without

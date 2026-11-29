@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -458,6 +459,34 @@ func TestUnregisterWhileIssuing(t *testing.T) {
 	require.NoError(t, e.admin().UnregisterApplication(ctx, appID))
 	_, err = e.caAdmin().FinishRequest(ctx, appID, reqID)
 	require.ErrorIs(t, err, ua.StatusBadNotFound)
+}
+
+// TestRequestGoneWhileIssuing: the RequestId of a request that is gone when
+// its certificate was issued is an invalid argument (OPC 10000-12 §7.9.5).
+func TestRequestGoneWhileIssuing(t *testing.T) {
+	t.Parallel()
+	var e *env
+	var rid string
+	var armed atomic.Bool
+	e = newEnv(t, Config{SelfAdmin: selfAdminAll, AutoApprove: true, Now: func() time.Time {
+		// issue reads the time without the lock.
+		if armed.Load() && e.gds.mu.TryLock() {
+			if e.gds.issuing[rid] {
+				delete(e.gds.reqs, rid)
+			}
+			e.gds.mu.Unlock()
+		}
+		return time.Now()
+	}})
+	ctx := ctxT(t)
+	appID := e.registerClient()
+	reqID, err := e.anonymous().StartNewKeyPairRequest(ctx, appID, nil)
+	require.NoError(t, err)
+	rid = e.gds.RequestID(reqID)
+	armed.Store(true)
+	_, err = e.anonymous().FinishRequest(ctx, appID, reqID)
+	armed.Store(false)
+	require.ErrorIs(t, err, ua.StatusBadInvalidArgument)
 }
 
 // TestClose: a closed GDS answers Bad_ShutDown and writes nothing.
