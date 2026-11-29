@@ -50,7 +50,7 @@ func FuzzDecode(f *testing.F) {
 	failed := map[int]bool{}
 	layout := *opts
 	layout.Layout = func(*message.NetworkMessage) []MessagePosition { return positions }
-	layout.PositionError = func(i int, err error) { failed[i] = err != nil }
+	layout.MessageError = func(i int, _ uint16, err error) { failed[i] = err != nil }
 	f.Fuzz(func(t *testing.T, b []byte) {
 		clear(failed)
 		if nm, err := Decode(b, &layout); err == nil && nm.Type == message.NetworkMessageDataSet && nm.Action == nil && nm.Chunk == nil &&
@@ -76,6 +76,54 @@ func FuzzDecode(f *testing.F) {
 			if m.FieldEncoding == message.FieldEncodingRawData && len(m.Fields) > len(md.Fields) {
 				t.Fatalf("%d RawData fields for %d in the metadata", len(m.Fields), len(md.Fields))
 			}
+		}
+	})
+}
+
+// FuzzRawData decodes arbitrary RawData fields with arbitrary DataSetMetaData,
+// which a reader takes from the network, and encodes the result again: what
+// Encode writes decodes to the same.
+func FuzzRawData(f *testing.F) {
+	for _, typ := range []*ua.NodeID{rawInner, rawOpts, rawUnion, rawFlags} {
+		md, err := ua.Encode(withField(rawStruct(typ)))
+		if err != nil {
+			f.Fatal(err)
+		}
+		for _, s := range []string{rawInnerRaw, "02000000 00000000 000000 05 0600", "02000000" + rawInnerRaw, "02000000 0102 02000000 0304"} {
+			f.Add(md, h(f, s))
+		}
+	}
+	for _, g := range goldenVectors() {
+		if g.md != nil {
+			md, err := ua.Encode(g.md)
+			if err != nil {
+				f.Fatal(err)
+			}
+			f.Add(md, h(f, g.hex)[2:])
+		}
+	}
+	f.Fuzz(func(t *testing.T, mdBytes, fields []byte) {
+		md := new(ua.DataSetMetaDataType)
+		if _, err := ua.Decode(mdBytes, md); err != nil {
+			return
+		}
+		_ = CheckRawData(md)
+		opts := &DecodeOptions{MetaData: metaLookup(md)}
+		nm, err := Decode(append([]byte{0x01, 0x03}, fields...), opts)
+		if err != nil {
+			return
+		}
+		b, err := Encode(nm, &EncodeOptions{MetaData: metaLookup(md)})
+		if err != nil {
+			return
+		}
+		again, err := Decode(b, opts)
+		if err != nil {
+			t.Fatalf("decode of % x: %v", b, err)
+		}
+		c, err := Encode(again, &EncodeOptions{MetaData: metaLookup(md)})
+		if err != nil || string(b) != string(c) {
+			t.Fatalf("% x encodes again to % x, %v", b, c, err)
 		}
 	})
 }

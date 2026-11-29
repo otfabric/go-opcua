@@ -609,7 +609,7 @@ func (p *PubSub) receiveAction(c *connection, gen uint64, enc encoding, m *trans
 			}
 			return false
 		}
-		if kind != message.ActionResponse && hasPub && samePublisher(h.PublisherID, ownPub) {
+		if kind != message.ActionResponse && hasPub && samePublisher(h.PublisherID, ownPub, enc) {
 			for _, w := range snap.writers {
 				if match(w.dswid) {
 					consider(w.mode, w.groupID)
@@ -618,7 +618,7 @@ func (p *PubSub) receiveAction(c *connection, gen uint64, enc encoding, m *trans
 		}
 		if kind != message.ActionRequest {
 			for _, call := range snap.calls {
-				if samePublisher(h.PublisherID, call.pub) && match(call.dswid) {
+				if samePublisher(h.PublisherID, call.pub, enc) && match(call.dswid) {
 					consider(call.mode, call.groupID)
 				}
 			}
@@ -633,7 +633,7 @@ func (p *PubSub) receiveAction(c *connection, gen uint64, enc encoding, m *trans
 		Accept: func(h *message.NetworkMessage) bool {
 			found := false
 			forUs(h, func(ua.MessageSecurityMode, string) { found = true })
-			unknown = !found && kind != message.ActionResponse && hasPub && samePublisher(h.PublisherID, ownPub)
+			unknown = !found && kind != message.ActionResponse && hasPub && samePublisher(h.PublisherID, ownPub, enc)
 			return found
 		},
 		// The least security a writer or call the message may be for
@@ -654,7 +654,7 @@ func (p *PubSub) receiveAction(c *connection, gen uint64, enc encoding, m *trans
 			return max(mode, ua.MessageSecurityModeNone), ks, nil
 		},
 		MetaData: func(pub message.PublisherID, _ uint16, dswid uint16) *ua.DataSetMetaDataType {
-			if kind != message.ActionResponse && hasPub && samePublisher(pub, ownPub) {
+			if kind != message.ActionResponse && hasPub && samePublisher(pub, ownPub, enc) {
 				for _, w := range snap.writers {
 					if w.dswid == dswid {
 						return w.md
@@ -663,7 +663,7 @@ func (p *PubSub) receiveAction(c *connection, gen uint64, enc encoding, m *trans
 			}
 			if kind != message.ActionRequest {
 				for _, call := range snap.calls {
-					if call.dswid == dswid && samePublisher(pub, call.pub) {
+					if call.dswid == dswid && samePublisher(pub, call.pub, enc) {
 						return call.md
 					}
 				}
@@ -714,7 +714,7 @@ func (p *PubSub) receiveAction(c *connection, gen uint64, enc encoding, m *trans
 	if nm.Action.Type == message.ActionRequest {
 		p.actionRequests(c, gen, enc, nm, m, got, keyGroup)
 	} else {
-		p.actionResponses(c, gen, nm, got, keyGroup)
+		p.actionResponses(c, gen, enc, nm, got, keyGroup)
 	}
 }
 
@@ -801,7 +801,7 @@ func (p *PubSub) actionRequests(c *connection, gen uint64, enc encoding, nm *mes
 	now := time.Now()
 	var sends []*actionSend
 	p.lock()
-	if c.gen != gen || !c.hasPub || !samePublisher(nm.PublisherID, c.pubID) {
+	if c.gen != gen || !c.hasPub || !samePublisher(nm.PublisherID, c.pubID, enc) {
 		p.unlock()
 		return
 	}
@@ -1261,8 +1261,11 @@ func (p *PubSub) actionTransport(ctx context.Context, c *connection, gen uint64,
 		p.unlock()
 		return tc, nil
 	}
-	cfg := p.transportConfig(c)
+	cfg, err := p.transportConfig(c)
 	p.unlock()
+	if err != nil {
+		return nil, err
+	}
 	cfg.URL, cfg.ListenAddress = dest, ""
 	octx, cancel := context.WithTimeout(ctx, openTimeout)
 	tc, err := transport.Open(octx, cfg)
@@ -1452,19 +1455,19 @@ type actionReply struct {
 }
 
 // actionResponses hands the received ActionResponses to their calls.
-func (p *PubSub) actionResponses(c *connection, gen uint64, nm *message.NetworkMessage, got ua.MessageSecurityMode, keyGroup string) {
+func (p *PubSub) actionResponses(c *connection, gen uint64, enc encoding, nm *message.NetworkMessage, got ua.MessageSecurityMode, keyGroup string) {
 	p.lock()
 	defer p.unlock()
 	if c.gen != gen {
 		return
 	}
-	if r := nm.Action.RequestorID; r != nil && c.hasPub && !samePublisher(*r, c.pubID) {
+	if r := nm.Action.RequestorID; r != nil && c.hasPub && !samePublisher(*r, c.pubID, enc) {
 		return
 	}
 	corr := string(nm.Action.CorrelationData)
 	for _, dsm := range nm.Messages {
 		call := c.act.calls[callKey{corr: corr, reqID: dsm.RequestID}]
-		if call == nil || !dsm.Valid || !samePublisher(nm.PublisherID, call.pub) || dsm.ActionTargetID != call.target ||
+		if call == nil || !dsm.Valid || !samePublisher(nm.PublisherID, call.pub, enc) || dsm.ActionTargetID != call.target ||
 			(dsm.DataSetWriterID != 0 && dsm.DataSetWriterID != call.dswid) || !securedFor(call.mode, call.groupID, got, keyGroup) {
 			continue
 		}

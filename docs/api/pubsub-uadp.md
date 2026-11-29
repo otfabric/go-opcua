@@ -119,7 +119,21 @@ var ErrChunkRejected = errors.New("pubsub/uadp: chunk rejected")
 
 ErrChunkRejected is returned by [Reassembler.Add](#func-reassembler-add) for a chunk it discards: one outside its message, of a size the layout of the message does not allow, a duplicate, one of a message beyond the limits, or one there is no room for. It is wrapped with the reason.
 
+```go
+var ErrRawData = errors.New("pubsub/uadp: RawData restriction")
+```
+
+ErrRawData is returned by CheckRawData for DataSetMetaData whose fields the RawData field encoding is not defined for.
+
 ## Functions
+
+### func CheckRawData
+
+```go
+func CheckRawData(md *ua.DataSetMetaDataType) error
+```
+
+CheckRawData checks the DataSetMetaData of a DataSet against the restrictions of the RawData field encoding (Part 14 §7.2.4.5.11): String and ByteString fields have a MaxStringLength, arrays ArrayDimensions; DataTypes are concrete, the ValueRank is -1 or above 0, and NodeId, ExpandedNodeId, QualifiedName, LocalizedText, XmlElement, DiagnosticInfo and DataValue are not used, nor are recursive Structures. The fields of Structures have to meet them as well. Encode and Decode do not apply them: without a bound there is no padding.
 
 ### func Decode
 
@@ -221,10 +235,13 @@ type DecodeOptions struct {
 	// called for a chunk or an action message. Without Layout, or if it
 	// returns nil, the first DataSetMessage is decoded.
 	Layout func(header *message.NetworkMessage) []MessagePosition
-	// PositionError, if set, is called with the error of the i-th position
-	// of Layout, whose element of Messages is nil then; the other
-	// positions are decoded. Without it Decode fails.
-	PositionError func(i int, err error)
+	// MessageError, if set, is called with the error of the i-th
+	// DataSetMessage of a NetworkMessage with several of them, or of the
+	// i-th position of Layout, and its DataSetWriterId. Its element of
+	// Messages is nil then; the others are decoded. Without it, and for
+	// the only DataSetMessage of a NetworkMessage and for action messages,
+	// Decode fails.
+	MessageError func(i int, dataSetWriterID uint16, err error)
 }
 ```
 

@@ -186,11 +186,11 @@ func TestLayoutErrors(t *testing.T) {
 	require.ErrorContains(t, err, "without ActionHeader")
 	require.ErrorIs(t, err, ErrMalformed, "action")
 
-	// With PositionError the others are decoded.
+	// With MessageError the others are decoded.
 	failed := map[int]error{}
 	nm, err := Decode(b, &DecodeOptions{
-		Layout:        at(MessagePosition{DataSetOffset: 40}, MessagePosition{DataSetOffset: 9}),
-		PositionError: func(i int, err error) { failed[i] = err },
+		Layout:       at(MessagePosition{DataSetOffset: 40}, MessagePosition{DataSetOffset: 9}),
+		MessageError: func(i int, _ uint16, err error) { failed[i] = err },
 	})
 	require.NoError(t, err)
 	require.Nil(t, nm.Messages[0])

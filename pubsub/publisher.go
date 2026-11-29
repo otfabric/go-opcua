@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"time"
 
@@ -24,22 +25,15 @@ import (
 // checks the availability of its keys.
 const keyCheckInterval = time.Second
 
-// runWriterGroup publishes a writer group every PublishingInterval, starting
-// after its offset once the subscriptions of its connection are in place
-// (ready), until ctx ends.
+// runWriterGroup publishes a writer group every PublishingInterval, at its
+// offsets if it has a schedule, starting once the subscriptions of its
+// connection are in place (ready), until ctx ends.
 func (p *PubSub) runWriterGroup(ctx context.Context, g *writerGroup, gen uint64, ready <-chan struct{}) {
 	defer p.wg.Done()
 	select {
 	case <-ctx.Done():
 		return
 	case <-ready:
-	}
-	first := time.NewTimer(g.offset)
-	select {
-	case <-ctx.Done():
-		first.Stop()
-		return
-	case <-first.C:
 	}
 	if g.interval <= 0 {
 		// A group of Action writers on a reliable transport only answers
@@ -56,7 +50,11 @@ func (p *PubSub) runWriterGroup(ctx context.Context, g *writerGroup, gen uint64,
 			}
 		}
 	}
-	p.publishCycle(ctx, g, gen)
+	if g.schedule != nil {
+		p.runSchedule(ctx, g, gen)
+		return
+	}
+	p.publishCycle(ctx, g, gen, 0)
 	t := time.NewTicker(g.interval)
 	defer t.Stop()
 	for {
@@ -64,7 +62,7 @@ func (p *PubSub) runWriterGroup(ctx context.Context, g *writerGroup, gen uint64,
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			p.publishCycle(ctx, g, gen)
+			p.publishCycle(ctx, g, gen, 0)
 		}
 	}
 }
@@ -88,6 +86,8 @@ type outDSM struct {
 	filler bool
 	// lost: counted as not sent.
 	lost bool
+	// err is why it is sent as not valid.
+	err error
 	// size is the encoded size, set by measure.
 	size int
 }
@@ -126,13 +126,14 @@ type sendStats struct {
 }
 
 // publishCycle samples the writers of a group, builds their DataSetMessages
-// and sends them.
-func (p *PubSub) publishCycle(ctx context.Context, g *writerGroup, gen uint64) {
+// and sends them, at their offsets from begin if the group has a schedule.
+func (p *PubSub) publishCycle(ctx context.Context, g *writerGroup, gen uint64, begin int64) {
 	if !g.pubMu.lock(ctx) {
 		return
 	}
 	defer g.pubMu.unlock()
 
+	start := time.Now()
 	ks, mode, ok := p.groupKeys(g, gen)
 	if !ok {
 		return
@@ -199,7 +200,9 @@ func (p *PubSub) publishCycle(ctx context.Context, g *writerGroup, gen uint64) {
 			continue
 		}
 		for _, dsm := range p.buildMessages(w, values[i], now) {
-			outs = append(outs, newOut(w, dsm))
+			o := newOut(w, dsm)
+			o.err = w.checkRawData(dsm)
+			outs = append(outs, o)
 			withMessage[w] = true
 		}
 		if w.brokerTS != nil && w.brokerTS.MetaDataQueueName != "" && w.pds != nil {
@@ -241,7 +244,7 @@ func (p *PubSub) publishCycle(ctx context.Context, g *writerGroup, gen uint64) {
 		}
 		return nil
 	}
-	enc := &encoder{p: p, g: g, tc: tc, pubID: pubID, ks: ks, mode: mode, lookup: lookup, now: now, st: st}
+	enc := &encoder{p: p, g: g, tc: tc, pubID: pubID, ks: ks, mode: mode, lookup: lookup, now: now, st: st, start: start, begin: begin}
 	if len(outs) > 0 {
 		enc.sendData(ctx, outs)
 	}
@@ -391,8 +394,13 @@ func (p *PubSub) buildMessages(w *dataSetWriter, vals []*ua.DataValue, now time.
 		}
 		for _, ev := range w.events[:n] {
 			dsm := p.newDSM(w, message.DataSetMessageEvent, now)
+			if g.enc == encUADP {
+				// "The fields of Event DataSetMessages shall be encoded
+				// as Variant" (Part 14 §7.2.4.5.7).
+				dsm.FieldEncoding = message.FieldEncodingVariant
+			}
 			for i, v := range ev {
-				dsm.Fields = append(dsm.Fields, p.field(w, i, &ua.DataValue{EncodingMask: ua.DataValueValue, Value: v}))
+				dsm.Fields = append(dsm.Fields, p.field(w, dsm.FieldEncoding, i, &ua.DataValue{EncodingMask: ua.DataValueValue, Value: v}))
 			}
 			out = append(out, dsm)
 		}
@@ -403,14 +411,15 @@ func (p *PubSub) buildMessages(w *dataSetWriter, vals []*ua.DataValue, now time.
 			kfc = 1
 		}
 		if w.needKey || kfc == 1 || w.sinceKey >= kfc-1 || len(w.last) != len(vals) {
-			dsm := p.newDSM(w, message.DataSetMessageKeyFrame, now)
-			for i, v := range vals {
-				dsm.Fields = append(dsm.Fields, p.field(w, i, v))
+			out = append(out, p.keyFrame(w, vals, now))
+		} else if w.rawData() {
+			// "RawField encoding shall only be applied to Data Key Frame
+			// DataSetMessages" (Part 14 §7.2.4.5.11); the KeyFrameCount
+			// is the maximum between two of them (§6.2.4.3).
+			w.sinceKey++
+			if !slices.EqualFunc(w.last, vals, sameValue) {
+				out = append(out, p.keyFrame(w, vals, now))
 			}
-			w.last = vals
-			w.sinceKey = 0
-			w.needKey = false
-			out = append(out, dsm)
 		} else {
 			w.sinceKey++
 			var dsm *message.DataSetMessage
@@ -421,7 +430,7 @@ func (p *PubSub) buildMessages(w *dataSetWriter, vals []*ua.DataValue, now time.
 				if dsm == nil {
 					dsm = p.newDSM(w, message.DataSetMessageDeltaFrame, now)
 				}
-				dsm.Fields = append(dsm.Fields, p.field(w, i, v))
+				dsm.Fields = append(dsm.Fields, p.field(w, dsm.FieldEncoding, i, v))
 				w.last[i] = v
 			}
 			if dsm != nil {
@@ -451,6 +460,80 @@ func (p *PubSub) buildMessages(w *dataSetWriter, vals []*ua.DataValue, now time.
 		w.lastSent = now
 	}
 	return out
+}
+
+// keyFrame builds the key frame of a writer.
+func (p *PubSub) keyFrame(w *dataSetWriter, vals []*ua.DataValue, now time.Time) *message.DataSetMessage {
+	dsm := p.newDSM(w, message.DataSetMessageKeyFrame, now)
+	for i, v := range vals {
+		dsm.Fields = append(dsm.Fields, p.field(w, dsm.FieldEncoding, i, v))
+	}
+	if w.rawData() {
+		dsm.Status = rawDataStatus(vals)
+	}
+	w.last = vals
+	w.sinceKey = 0
+	w.needKey = false
+	return dsm
+}
+
+// rawData reports whether the fields of the writer have the RawData field
+// encoding of UADP; for JSON the bit of the DataSetFieldContentMask is
+// another option (Part 14 §6.2.4.2 Table 32).
+func (w *dataSetWriter) rawData() bool {
+	return w.group.enc == encUADP && fieldEncoding(w.cfg.DataSetFieldContentMask) == message.FieldEncodingRawData
+}
+
+// noRawValue reports whether a field has no value RawData can carry.
+func noRawValue(dv *ua.DataValue) bool { return isBad(dv.Status) || variantValue(dv.Value) == nil }
+
+// rawDataStatus returns the header Status of a RawData key frame, whose fields
+// have none of their own (Part 14 §6.2.4.2 Table 34): Uncertain if one is,
+// Uncertain_SubNormal if some have no value, Bad if none has one.
+func rawDataStatus(vals []*ua.DataValue) ua.StatusCode {
+	st, bad := ua.StatusGood, 0
+	for _, v := range vals {
+		switch {
+		case noRawValue(v):
+			bad++
+		case !isGood(v.Status):
+			st = ua.StatusUncertain
+		}
+	}
+	switch {
+	case bad == 0:
+		return st
+	case bad == len(vals):
+		return ua.StatusBad
+	default:
+		return ua.StatusUncertainSubNormal
+	}
+}
+
+var errRawDataStatus = errors.New("pubsub: a RawData field has no value and the DataSetMessageContentMask no Status to say so")
+
+// checkRawData checks a RawData DataSetMessage: "The DataSetMessage valid bit
+// 0 in DataSetFlags1 shall be set to false if the fields do not fulfil these
+// requirements at the time the DataSetMessage is created" (Part 14
+// §7.2.4.5.11). Nor is one valid whose default values nothing tells from
+// values.
+func (w *dataSetWriter) checkRawData(dsm *message.DataSetMessage) error {
+	if !w.rawData() || len(dsm.Fields) == 0 || dsm.FieldEncoding != message.FieldEncodingRawData {
+		return nil
+	}
+	d := w.pds
+	if !d.rawChecked {
+		d.rawChecked, d.rawErr = true, uadp.CheckRawData(d.md)
+	}
+	err := d.rawErr
+	if err == nil && w.uadpMask&ua.UADPDataSetMessageContentMaskStatus == 0 && (dsm.Status == ua.StatusBad || dsm.Status == ua.StatusUncertainSubNormal) {
+		err = errRawDataStatus
+	}
+	if err != nil {
+		dsm.Valid, dsm.Fields = false, nil
+		err = fmt.Errorf("%w (writer %q)", err, w.name)
+	}
+	return err
 }
 
 func (p *PubSub) newDSM(w *dataSetWriter, t message.DataSetMessageType, now time.Time) *message.DataSetMessage {
@@ -498,20 +581,31 @@ func fieldEncoding(mask ua.DataSetFieldContentMask) message.FieldEncoding {
 }
 
 // field builds a message field from a sample, keeping only what the
-// DataSetFieldContentMask selects.
-func (p *PubSub) field(w *dataSetWriter, i int, dv *ua.DataValue) *message.Field {
+// DataSetFieldContentMask selects, in the field encoding enc.
+func (p *PubSub) field(w *dataSetWriter, enc message.FieldEncoding, i int, dv *ua.DataValue) *message.Field {
 	f := &message.Field{Index: uint16(i)}
 	if md := w.pds.md; md != nil && i < len(md.Fields) {
 		f.Name = md.Fields[i].Name
 	}
 	mask := w.cfg.DataSetFieldContentMask
-	switch fieldEncoding(mask) {
+	if w.rawData() && enc == message.FieldEncodingRawData && noRawValue(dv) {
+		// The default value is sent (Part 14 §6.2.4.2 Table 34).
+		f.Value = &ua.DataValue{EncodingMask: ua.DataValueStatusCode, Status: ua.StatusBad}
+		return f
+	}
+	switch enc {
 	case message.FieldEncodingVariant, message.FieldEncodingRawData:
 		v := dv.Value
-		if isBad(dv.Status) && fieldEncoding(mask) == message.FieldEncodingVariant {
+		switch {
+		case enc != message.FieldEncodingVariant:
+		case isBad(dv.Status):
 			// With the Variant encoding a Bad status is sent in place of
-			// the value (Part 14 §7.2.2.3.5).
+			// the value (Part 14 §6.2.4.2 Table 34).
 			v = ua.MustVariant(dv.Status)
+		case w.group.enc == encUADP && !isGood(dv.Status) && v != nil:
+			// "If the status is uncertain in variant encoding, the
+			// value and the status are encoded as DataValue" (Table 34).
+			v = ua.MustVariant(&ua.DataValue{EncodingMask: ua.DataValueValue | ua.DataValueStatusCode, Value: v, Status: dv.Status})
 		}
 		if v == nil {
 			v = ua.MustVariant(nil)
@@ -559,6 +653,12 @@ type encoder struct {
 	now    time.Time
 	st     *sendStats
 	number uint16
+	// start is when the cycle started, begin the beginning of the
+	// PublishingInterval of a schedule and paced the number of
+	// NetworkMessages that waited for their offset.
+	start time.Time
+	begin int64
+	paced int
 }
 
 var errTooLarge = errors.New("pubsub: DataSetMessage exceeds MaxNetworkMessageSize")
@@ -568,6 +668,12 @@ var errTooLarge = errors.New("pubsub: DataSetMessage exceeds MaxNetworkMessageSi
 // DataSetOrdering of the group, as many as fit into MaxNetworkMessageSize.
 func (e *encoder) sendData(ctx context.Context, outs []*outDSM) {
 	g := e.g
+	for _, o := range outs {
+		if o.err != nil {
+			e.fail(o.err, true)
+			e.lose([]*outDSM{o})
+		}
+	}
 	ordering := ua.DataSetOrderingTypeUndefined
 	single := false
 	if g.enc == encUADP {
@@ -642,7 +748,7 @@ func (e *encoder) hasMask(m ua.UADPNetworkMessageContentMask) bool {
 // PromotedFields (Table 154). One DataSetMessage may exceed maxSize: it is
 // sent in chunks.
 func (e *encoder) pack(outs []*outDSM, maxSize int) [][]*outDSM {
-	if len(outs) == 1 && outs[0].dsm.ConfiguredSize == 0 {
+	if len(outs) == 1 && outs[0].dsm.ConfiguredSize == 0 && outs[0].dsm.FieldEncoding != message.FieldEncodingRawData {
 		return [][]*outDSM{outs}
 	}
 	header, trailer, err := e.p.codecs(encUADP).Overhead(e.dataMessage(outs[:1], 1), e.options())
@@ -725,13 +831,18 @@ func (e *encoder) measure(o *outDSM, room int) error {
 	if err == nil {
 		err = fmt.Errorf("%w: %d > %d bytes (writer %q)", errNoRoom, n, room, o.w.name)
 	}
-	if room == 0 && !o.w.placed() {
+	raw := o.dsm.FieldEncoding == message.FieldEncodingRawData && e.payloadHeader()
+	if room == 0 && !o.w.placed() && !raw {
 		return err
 	}
 	e.fail(err, true)
 	e.lose([]*outDSM{o})
 	o.dsm.Valid, o.dsm.Fields = false, nil
 	o.size = room
+	if room == 0 {
+		// Its header only, which was encoded before.
+		o.size, _ = e.p.codecs(encUADP).MessageSize(e.dataMessage([]*outDSM{o}, 1), o.dsm, e.options())
+	}
 	return nil
 }
 
@@ -889,7 +1000,7 @@ func (e *encoder) transmit(ctx context.Context, outs []*outDSM, b []byte, conten
 	}
 	opts := transport.PublishOptions{Topic: outs[0].topic, QoS: outs[0].qos,
 		ContentType: contentType, MessageType: transport.MessageTypeData, Properties: messageProperties(g, own)}
-	if !e.send(ctx, b, opts) {
+	if !e.pace(ctx) || !e.send(ctx, b, opts) {
 		e.lose(outs)
 		return
 	}
@@ -935,7 +1046,7 @@ func (e *encoder) sendChunks(ctx context.Context, o *outDSM, maxSize int) {
 	opts := transport.PublishOptions{Topic: o.topic, QoS: o.qos,
 		ContentType: g.enc.contentType(), MessageType: transport.MessageTypeData, Properties: messageProperties(g, own)}
 	for _, b := range parts {
-		if !e.send(ctx, b, opts) {
+		if !e.pace(ctx) || !e.send(ctx, b, opts) {
 			e.lose([]*outDSM{o})
 			return
 		}

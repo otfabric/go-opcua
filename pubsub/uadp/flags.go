@@ -37,8 +37,12 @@ const (
 	ext2TypeShift      = 2
 	// ext2Action announces the ActionHeader of an ActionRequest or
 	// ActionResponse NetworkMessage (Part 14 Table 154 in 1.05).
-	ext2Action = 0x20
+	ext2Action   = 0x20
+	ext2Reserved = 0xc0
 )
+
+// groupReserved are the reserved bits of the GroupFlags.
+const groupReserved = 0xf0
 
 // ActionFlags of the ActionHeader (Part 14 Table 154 in 1.05).
 const (
@@ -67,6 +71,7 @@ const (
 	dsf1Flags2        = 0x80
 
 	dsf2TypeMask = 0x0f
+	dsf2Reserved = 0xc0
 )
 
 // The optional fields of the group header and of the DataSetMessage header
@@ -112,7 +117,7 @@ var dsmFields = []dsmField{
 		func(b *ua.Buffer, m *message.DataSetMessage) { m.Timestamp = b.ReadTime() }},
 	{ua.UADPDataSetMessageContentMaskPicoSeconds, true, 0x20,
 		func(b *ua.Buffer, m *message.DataSetMessage) { b.WriteUint16(m.PicoSeconds) },
-		func(b *ua.Buffer, m *message.DataSetMessage) { m.PicoSeconds = b.ReadUint16() }},
+		func(b *ua.Buffer, m *message.DataSetMessage) { m.PicoSeconds = readPicoSeconds(b) }},
 	// The Status is the high 16 bits of the StatusCode (severity and
 	// sub-code).
 	{ua.UADPDataSetMessageContentMaskStatus, false, 0x10,

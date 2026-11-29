@@ -4,6 +4,7 @@ package pubsub
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"slices"
 	"time"
@@ -133,8 +134,14 @@ func (p *PubSub) stopConnection(c *connection) {
 	c.subsCh, c.subscribed = nil, nil
 }
 
-// transportConfig builds the transport configuration of a connection.
-func (p *PubSub) transportConfig(c *connection) transport.Config {
+// errTransportConfig is the error of a connection whose transport
+// configuration is not complete: opened without, it could lack the security
+// the hook sets up.
+var errTransportConfig = errors.New("pubsub: the WithTransportConfig hook panicked")
+
+// transportConfig builds the transport configuration of a connection. p.mu is
+// held.
+func (p *PubSub) transportConfig(c *connection) (transport.Config, error) {
 	// No ClientID: the name of a connection is not unique on a broker
 	// (two applications with a connection "Connection1" would take over
 	// each other's MQTT session again and again). The transport uses the
@@ -149,9 +156,11 @@ func (p *PubSub) transportConfig(c *connection) transport.Config {
 		cfg.Properties = connectionProperties(c.cfg.ConnectionProperties)
 	}
 	for _, f := range p.opts.transportConfig {
-		f(c.cfg, &cfg)
+		if p.protect("WithTransportConfig", func() { f(c.cfg, &cfg) }) {
+			return cfg, errTransportConfig
+		}
 	}
-	return cfg
+	return cfg, nil
 }
 
 // runConnection opens the transport of a connection, retrying while it
@@ -159,18 +168,23 @@ func (p *PubSub) transportConfig(c *connection) transport.Config {
 // until ctx ends.
 func (p *PubSub) runConnection(ctx context.Context, c *connection, gen uint64, kick chan struct{}) {
 	defer p.wg.Done()
-	p.lock()
-	tcfg := p.transportConfig(c)
-	p.unlock()
-
 	var tc transport.Connection
-	for {
+	var tcfg transport.Config
+	for configured := false; ; {
 		var err error
-		// A broker transport keeps trying until its context ends: bound
-		// each attempt so that a failure shows as the Error state.
-		octx, cancel := context.WithTimeout(ctx, openTimeout)
-		tc, err = transport.Open(octx, tcfg)
-		cancel()
+		if !configured {
+			p.lock()
+			tcfg, err = p.transportConfig(c)
+			p.unlock()
+			configured = err == nil
+		}
+		if configured {
+			// A broker transport keeps trying until its context ends: bound
+			// each attempt so that a failure shows as the Error state.
+			octx, cancel := context.WithTimeout(ctx, openTimeout)
+			tc, err = transport.Open(octx, tcfg)
+			cancel()
+		}
 		if err == nil {
 			break
 		}

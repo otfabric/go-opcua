@@ -155,6 +155,7 @@ Definitions live in [`errors/sentinel.go`](errors/sentinel.go). Match with `erro
 | `pubsub/uadp.ErrUnsupported` | Valid UADP feature this package does not implement: discovery messages of PubSub Actions, reserved DataSetMessage types |
 | `pubsub/uadp.ErrSecurityMode` | Message security weaker than required, or a secured message with no keys to verify it |
 | `pubsub/uadp.ErrSecurityChecksFailed` | Invalid security header, bad signature or failed decryption; or `Encode` could not sign or encrypt |
+| `pubsub/uadp.ErrRawData` | `CheckRawData` of DataSetMetaData the RawData field encoding is not defined for: a string without MaxStringLength, an array without ArrayDimensions, an abstract or not allowed DataType. The DataSetMessages of such a writer are not valid |
 | `pubsub/uadp.ErrNoMetaData` | RawData DataSetMessage whose DataSetMetaData the MetaData callback does not supply |
 | `uafx.ErrInspect` | `Inspect` ended because a service call failed, or a node it must browse has a bad status; wraps the error or the status. Deviations of the model are `Report.Findings`, not errors |
 | `uafx.ErrCall` | `EstablishConnections` or `CloseConnections` failed: no UAFX Data and AC namespaces, no such Method on the AutomationComponent, a failed service call, a Bad status of the call (wrapped: `errors.As` with a `ua.StatusCode` finds it), or output arguments that do not decode |
