@@ -202,6 +202,11 @@ func TestWatchValuesSubscription(t *testing.T) {
 	a, b := addWatchNodes(t, srv)
 	counter := &requestCounter{}
 	c := connectCovClient(t, url, opcua.WithMetrics(counter))
+	// The first request with more than one operation reads the
+	// OperationLimits, once.
+	_, err := c.Read(context.Background(), &ua.ReadRequest{NodesToRead: []*ua.ReadValueID{
+		{NodeID: a, AttributeID: ua.AttributeIDValue}, {NodeID: b, AttributeID: ua.AttributeIDValue}}})
+	require.NoError(t, err)
 	counter.take("Read")
 	watchWrites(t, c, a, b, false)
 	require.Zero(t, counter.take("Read"))
