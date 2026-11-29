@@ -347,6 +347,8 @@ RegisterDataTypeInfo attaches JSON/XML metadata to a structure type that is (or 
 
 Without it a custom structure still round-trips through [EncodeJSON](#func-encodejson) and [EncodeXML](#func-encodexml): fields are named after the Go fields (or their \`opcua:"Name"\` struct tag) and the body is identified by the NodeId passed to RegisterExtensionObject. Registering the DataType NodeId is what makes the documents portable to other stacks.
 
+A field with the tag \`opcua:"Name,optional"\` or \`opcua:",optional"\` is an optional field (OPC 10000-6 §5.3.6, §5.4.7). It is absent when it is nil, or zero if its type has no nil; use a pointer, such as \*int32, to tell a present zero from an absent field. The tag and Union say nothing about the binary encoding, which the type has to implement itself ([BinaryEncoder](#type-binaryencoder)).
+
 The two registrations may come in either order and at any time, also while other goroutines encode and decode. A document can name the type by the NodeIds given here once the type is registered as an extension object as well; until then the decoders treat it as unknown.
 
 ### func RegisterEnumInfo
@@ -813,6 +815,11 @@ type DataTypeInfo struct {
 	// JSONEncodingID is the NodeId of the "Default JSON" encoding node. It
 	// is only accepted when decoding.
 	JSONEncodingID *NodeID
+
+	// Union is true for a union, of which at most one field is present
+	// (OPC 10000-6 §5.3.7, §5.4.8): the one that is not nil, or not zero if
+	// its type has no nil. A union without one is NULL.
+	Union bool
 }
 ```
 
