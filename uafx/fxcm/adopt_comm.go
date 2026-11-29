@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/extobj"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx"
 )
@@ -438,7 +439,7 @@ func unprovableConn(conn *ua.PubSubConnectionDataType) string {
 	switch {
 	case len(conn.ConnectionProperties) > 0:
 		return "its PubSubConnection has ConnectionProperties"
-	case hasBody(conn.TransportSettings):
+	case !extobj.Absent(conn.TransportSettings):
 		return "its PubSubConnection has TransportSettings"
 	case conn.Address == nil:
 		return "its PubSubConnection has no Address"
@@ -462,11 +463,11 @@ func unprovableWriter(conn *ua.PubSubConnectionDataType, g *ua.WriterGroupDataTy
 		return "its WriterGroup has no UADP MessageSettings"
 	case len(uadp.PublishingOffset) > 0:
 		return "its WriterGroup has a PublishingOffset"
-	case hasBody(g.TransportSettings):
+	case !extobj.Absent(g.TransportSettings):
 		return "its WriterGroup has TransportSettings"
 	case len(g.GroupProperties) > 0, len(g.LocaleIDs) > 0, len(g.SecurityKeyServices) > 0:
 		return "its WriterGroup has GroupProperties, LocaleIds or SecurityKeyServices"
-	case hasBody(w.TransportSettings), hasBody(w.MessageSettings):
+	case !extobj.Absent(w.TransportSettings), hasBody(w.MessageSettings):
 		return "its DataSetWriter has TransportSettings or MessageSettings"
 	}
 	return ""
@@ -479,11 +480,11 @@ func unprovableReader(conn *ua.PubSubConnectionDataType, rg *ua.ReaderGroupDataT
 		return why
 	}
 	switch {
-	case hasBody(rg.TransportSettings), hasBody(rg.MessageSettings):
+	case !extobj.Absent(rg.TransportSettings), hasBody(rg.MessageSettings):
 		return "its ReaderGroup has TransportSettings or MessageSettings"
 	case len(rg.GroupProperties) > 0, len(rg.SecurityKeyServices) > 0:
 		return "its ReaderGroup has GroupProperties or SecurityKeyServices"
-	case hasBody(r.TransportSettings), hasBody(r.MessageSettings):
+	case !extobj.Absent(r.TransportSettings), hasBody(r.MessageSettings):
 		return "its DataSetReader has TransportSettings or MessageSettings"
 	case len(r.SecurityKeyServices) > 0:
 		return "its DataSetReader has SecurityKeyServices"

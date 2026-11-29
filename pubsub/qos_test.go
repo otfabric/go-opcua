@@ -101,26 +101,26 @@ func TestDatagramQos(t *testing.T) {
 		"reader null element":             {reader("x", nil), rpath + ": TransportSettings.DatagramQos[0]", "an element without a type"},
 		"reader unknown category":         {reader("opc.qos.cat://deadline"), rpath + ": TransportSettings.QosCategory", `"opc.qos.cat://deadline" is not supported`},
 		"reader null address":             {adjust: readerTS(ua.DatagramDataSetReaderTransportDataType{Address: &ua.ExtensionObject{TypeID: ua.NewTwoByteExpandedNodeID(0)}})},
-		"reader address":                  {readerTS(ua.DatagramDataSetReaderTransportDataType{Address: ua.NewExtensionObject(&ua.NetworkAddressURLDataType{})}), rpath, "an Address of the reader is not supported"},
-		"reader unknown address":          {readerTS(ua.DatagramDataSetReaderTransportDataType{Address: further}), rpath, "an Address of the reader is not supported"},
-		"reader topic":                    {readerTS(ua.DatagramDataSetReaderTransportDataType{Topic: "t"}), rpath, "a Topic is not supported"},
+		"reader address":                  {readerTS(ua.DatagramDataSetReaderTransportDataType{Address: ua.NewExtensionObject(&ua.NetworkAddressURLDataType{})}), rpath + ": TransportSettings", "an Address of the reader is not supported"},
+		"reader unknown address":          {readerTS(ua.DatagramDataSetReaderTransportDataType{Address: further}), rpath + ": TransportSettings", "an Address of the reader is not supported"},
+		"reader topic":                    {readerTS(ua.DatagramDataSetReaderTransportDataType{Topic: "t"}), rpath + ": TransportSettings", "a Topic is not supported"},
 		"reader on a broker connection": {func(c *ua.PubSubConfigurationDataType) {
 			r := withReaderQos(c.Connections[0].ReaderGroups[0].DataSetReaders[0], "")
 			c.Connections[0] = AttachReaderGroups(MQTTConnection("c", "mqtt://localhost:1883", uint16(1), MappingUADP), ReaderGroup("rg", r))
-		}, rpath, "DatagramDataSetReaderTransportDataType on a broker connection"},
-		"reader group":                          {adjust: readerGroup(&ua.ReaderGroupTransportDataType{})},
-		"reader group, best effort of a reader": {adjust: readerGroup(&ua.DatagramDataSetReaderTransportDataType{})},
-		"reader group, QoS of a reader":         {readerGroup(&ua.DatagramDataSetReaderTransportDataType{QosCategory: "x"}), rgpath, "a QoS in a *ua.DatagramDataSetReaderTransportDataType, which is not for a ReaderGroup"},
-		"reader group, QoS of a writer group":   {readerGroup(&ua.DatagramWriterGroupTransport2DataType{DatagramQos: []*ua.ExtensionObject{further}}), rgpath, "which is not for a ReaderGroup"},
-		"reader group, QoS of a connection":     {readerGroup(&ua.DatagramConnectionTransport2DataType{QosCategory: "x"}), rgpath, "which is not for a ReaderGroup"},
-		"connection, QoS of a reader":           {connTS(&ua.DatagramDataSetReaderTransportDataType{QosCategory: "x"}), cts, "which is not for a PubSubConnection"},
-		"connection, QoS of a writer group":     {connTS(&ua.DatagramWriterGroupTransport2DataType{QosCategory: "x"}), cts, "which is not for a PubSubConnection"},
+		}, rpath + ": TransportSettings", "a DatagramDataSetReaderTransportDataType on a broker connection"},
+		"reader group":                          {readerGroup(&ua.ReaderGroupTransportDataType{}), rgpath, "a *ua.ReaderGroupTransportDataType is not supported for a ReaderGroup"},
+		"reader group, best effort of a reader": {readerGroup(&ua.DatagramDataSetReaderTransportDataType{}), rgpath, "a *ua.DatagramDataSetReaderTransportDataType is not supported for a ReaderGroup"},
+		"reader group, QoS of a reader":         {readerGroup(&ua.DatagramDataSetReaderTransportDataType{QosCategory: "x"}), rgpath, "a *ua.DatagramDataSetReaderTransportDataType is not supported for a ReaderGroup"},
+		"reader group, QoS of a writer group":   {readerGroup(&ua.DatagramWriterGroupTransport2DataType{DatagramQos: []*ua.ExtensionObject{further}}), rgpath, "is not supported for a ReaderGroup"},
+		"reader group, QoS of a connection":     {readerGroup(&ua.DatagramConnectionTransport2DataType{QosCategory: "x"}), rgpath, "is not supported for a ReaderGroup"},
+		"connection, QoS of a reader":           {connTS(&ua.DatagramDataSetReaderTransportDataType{QosCategory: "x"}), cts, "is not supported for a Connection"},
+		"connection, QoS of a writer group":     {connTS(&ua.DatagramWriterGroupTransport2DataType{QosCategory: "x"}), cts, "is not supported for a Connection"},
 		"writer group, QoS of a reader": {func(c *ua.PubSubConfigurationDataType) {
 			c.Connections[0].WriterGroups[0].TransportSettings = ua.NewExtensionObject(&ua.DatagramDataSetReaderTransportDataType{QosCategory: "x"})
-		}, `connection "c": writer group "wg"`, "is not supported"},
+		}, gpath[:len(gpath)-1], "is not supported for a WriterGroup"},
 		"reader, QoS of a writer group": {func(c *ua.PubSubConfigurationDataType) {
 			c.Connections[0].ReaderGroups[0].DataSetReaders[0].TransportSettings = ua.NewExtensionObject(&ua.DatagramWriterGroupTransport2DataType{QosCategory: "x"})
-		}, rpath, "is not supported"},
+		}, rpath + ": TransportSettings", "is not supported for a DataSetReader"},
 		"connection best effort":      {adjust: conn("")},
 		"connection priority":         {conn(qos.CategoryPriority, txPriority("a"), rxPriority("a")), cpath + "QosCategory", "cannot be provided"},
 		"connection duplicate":        {conn(qos.CategoryPriority, rxPriority("a"), rxPriority("b")), cpath + "DatagramQos[1]", "a second ReceiveQosPriorityDataType"},

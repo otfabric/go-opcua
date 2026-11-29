@@ -726,6 +726,50 @@ have no keys.
 Not supported: the PubSubKeyPushTargets of a PubSubConfiguration file, and
 push targets that survive a restart (they are in memory, like the SecurityGroups).
 
+## TransportSettings
+
+The runtime executes these TransportSettings and refuses any other:
+
+| Component | Datagram transport | Broker transport |
+|---|---|---|
+| PubSubConnection | `DatagramConnectionTransportDataType`, `DatagramConnectionTransport2DataType` | `BrokerConnectionTransportDataType` (its ResourceUri and AuthenticationProfileUri are not used: the credentials are those of `WithTransportConfig`) |
+| WriterGroup | `DatagramWriterGroupTransportDataType`, `DatagramWriterGroupTransport2DataType` | `BrokerWriterGroupTransportDataType` |
+| DataSetWriter | none (Part 14 §6.4.1.5) | `BrokerDataSetWriterTransportDataType` |
+| ReaderGroup | none (§6.4.1.4) | none (§6.4.2.4) |
+| DataSetReader | `DatagramDataSetReaderTransportDataType` | `BrokerDataSetReaderTransportDataType` |
+
+| TransportSettings | Result |
+|---|---|
+| Absent (nil), or the null ExtensionObject: TypeId `i=0`, Encoding 0, no body (Part 6 §5.2.2.15) | Nothing is configured |
+| A type of the table in its place | Checked and applied |
+| A type of the table in another place or on the other transport | Refused |
+| A type the library does not know, with a body, with a body without bytes or without one | Refused |
+| A known type without a body, with a body without bytes, or with an XML body | Refused |
+| A body without a type, or an Encoding without a type or body | Refused |
+| A type that decodes and is not in the table: registered with `ua.RegisterExtensionObject`, or known by its DataTypeDefinition | Refused |
+| A body of a known type that does not decode | The decoder refuses the message or the file |
+
+Refused is a `*ConfigError` (`Bad_ConfigurationError`). Its Path is the path
+of the component and `TransportSettings`, its Msg has the encoding TypeId and
+the reason: `pubsub: connection "c": writer group "wg": TransportSettings:
+encoding TypeId ns=2;i=4711: a type that is not known, with a body that was
+not decoded`. A value of a supported type that is refused names its field or
+the structure. This applies to `Validate` and `New`, to every method of the
+runtime that adds a component, to the configuration Methods, CloseAndUpdate
+and UpdatePubSubConfiguration of a server, to a configuration restored from a
+store and to the EstablishConnections of UAFX. A refused change leaves the
+running components, the reserved ids and the store as they are. There is no
+option to ignore TransportSettings.
+
+"If no concrete subtype is defined for the transport mapping, the field shall
+be null" (Part 14 §6.2.7.5.1, §6.2.6.7.1, §6.2.4.5.1, §6.2.8.2.1,
+§6.2.9.13.1). Refusing every type that is not supported is library policy:
+Part 14 does not say what becomes of one, and a runtime that skipped it would
+not do what it asks for. For UAFX the StatusCode is that of Part 81
+§6.2.4.3.9.2 for a "communication configuration [that] cannot be applied". The
+policy is of the PubSub runtime only: package `ua` decodes an ExtensionObject
+of an unknown type, as Part 6 §5.2.2.15 has it, and does not refuse it.
+
 ## Datagram QoS
 
 Two things are kept apart here:
@@ -769,18 +813,15 @@ The rules:
   interpretation.
 - Any other `QosCategory` is refused (library interpretation: other
   specifications may define categories, the runtime provides none).
-- One of these structures with a QoS in the TransportSettings of a
-  PubSubConnection or ReaderGroup it is not for is refused, as it would not be
-  read there. A ReaderGroup and a DataSetWriter have no datagram
-  TransportSettings (§6.4.1.4, §6.4.1.5), and MessageSettings and
+- One of these structures where it does not belong is refused, with or
+  without a QoS ([TransportSettings](#transportsettings)). MessageSettings and
   SubscribedDataSets (TargetVariables, SubscribedDataSetMirror,
   StandaloneSubscribedDataSets) carry no QoS.
 
 A DataSetReader with a `DatagramDataSetReaderTransportDataType` without a QoS
 is best effort and receives from the address of its PubSubConnection; an
 Address (§6.4.1.6.1) or a Topic (§6.4.1.6.4) in it is not supported and is
-refused. TransportSettings whose type the library does not know, and so
-cannot decode, are ignored at each level, whatever they ask for.
+refused.
 
 Two `QosCategory` values are the same when they are equal after the ASCII
 letters of the scheme and the host of the URI are lower-cased (RFC 3986 §3.1,
@@ -795,12 +836,18 @@ The RequestedDeliveryGuarantee of broker WriterGroups and DataSetWriters
 
 ### Before an upgrade
 
-Versions before v1.43.0 ignored the QoS of a WriterGroup or PubSubConnection,
-and of a structure in the TransportSettings of a ReaderGroup or
-PubSubConnection it is not for, and sent best effort. A configuration that has one is refused now. A
-DataSetReader needs no check: those versions refused a
-`DatagramDataSetReaderTransportDataType` altogether, so no configuration of
-theirs has one in a DataSetReader.
+Versions before v1.43.0 ignored, and v1.43.0 refuses:
+
+- the QoS of a WriterGroup or PubSubConnection, which they sent best effort;
+- TransportSettings of a type they do not know, or without a decoded body, at
+  every level;
+- any TransportSettings of a ReaderGroup;
+- those of a PubSubConnection that are not for it.
+
+They stored TransportSettings they did not know without the body: such a
+configuration reads `a type without a body`, whatever it was made from.
+A DataSetReader on a datagram connection needs no check for the QoS: those
+versions refused a `DatagramDataSetReaderTransportDataType` altogether.
 
 | Configuration | What happens | The configuration |
 |---|---|---|
@@ -825,7 +872,8 @@ if err := pubsub.Validate(cfg); err != nil {
 
 `Validate` reports the first violation: correct it and run it again. To
 correct a QoS, set the `QosCategory` to "" and the `DatagramQos` to null, which
-is how the messages were sent, or remove the component, in the running server
+is how the messages were sent; to correct TransportSettings that were ignored,
+set them to null; or remove the component, in the running server
 of the old version (CloseAndUpdate with ElementModify, or RemoveGroup) or in
 the code.
 

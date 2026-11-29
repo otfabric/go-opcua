@@ -426,10 +426,19 @@ behaviour you may notice, and the deviations of peers are in
 - PubSub datagram QoS (UDP, Ethernet) is not delivered: best effort only. A
   WriterGroup, DataSetReader or PubSubConnection with a QosCategory is
   refused, as the runtime has no PriorityMappingTable (OPC 10000-22) to
-  translate a PriorityLabel (OPC 10000-14 §5.4.6.4). TransportSettings of a
-  type the library does not know are ignored (docs/pubsub.md#datagram-qos).
+  translate a PriorityLabel (OPC 10000-14 §5.4.6.4).
+- PubSub TransportSettings: the standard types of docs/pubsub.md#transportsettings
+  are supported, any other is refused, also a vendor type that decodes; an
+  application cannot add one. The ResourceUri and AuthenticationProfileUri (key
+  credentials) of the broker types are ignored: the credentials are those of
+  `WithTransportConfig`.
+- PubSub: MessageSettings, SubscribedDataSets and the addresses inside
+  TransportSettings (DiscoveryAddress, the Address of a WriterGroup or
+  DataSetReader) of a type the library does not know, or without a body, are
+  taken for absent in some places (docs/roadmap.md, phase 6).
 - PubSub DataSetReaders: an Address or a Topic in a
   DatagramDataSetReaderTransportDataType (OPC 10000-14 §6.4.1.6) is refused.
-- A server whose PubSub configuration has a datagram QoS does not start
+- A server whose PubSub configuration has a datagram QoS, or TransportSettings
+  the runtime does not execute, does not start
   (`server.WithPubSub`, `server.WithPubSubStore`), although Part 14 prohibits
   only the communication (docs/pubsub.md#before-an-upgrade).
