@@ -1204,7 +1204,12 @@ are resolved on each server (NodeIds by the Namespaces of their
 ServerAddress, RelativePaths with TranslateBrowsePathsToNodeIds, the
 placeholders of the Translation namespace through the TranslationTable,
 §6.16.3, §13.3), cached per server with its NamespaceArray and
-NamespacePublicationDates; ReserveCommunicationIdsCmd gives the ids, the
+NamespacePublicationDates. All NamespaceIndexes of the PubSub configuration are
+those of the Namespaces (§6.16.3.2): the QualifiedNames, such as the keys of the
+configuration properties, and the NodeIds in their values are mapped to the server
+too, and one whose namespace the server does not have fails with
+ResolvingNamespacesError; a DataSetMetaData with Namespaces has NodeIds of its own table
+(OPC 10000-14 §6.2.3.2.2) and is left as it is. ReserveCommunicationIdsCmd gives the ids, the
 DataSetReaders of the subscribers of each flow get the PublisherId,
 WriterGroupId and DataSetWriterId of its publisher, and one call per
 AutomationComponent verifies, creates the endpoints and configures them

@@ -493,6 +493,9 @@ behaviour you may notice, and the deviations of peers are in
 - PubSub over AMQP has no ExactlyOnce: a WriterGroup, DataSetWriter or
   DataSetReader that asks for it is refused (docs/pubsub.md, OPC 10000-14
   Annex B.3.5).
+- The ConnectionManager does not map the NodeIds and QualifiedNames in the body of a
+  Structure without a registered Go type in the PubSub configuration of a set
+  (OPC 10000-81 §6.16.3.2), as it is not decoded.
 - UAFX structures in JSON and XML (`ua.EncodeJSON`, `ua.EncodeXML`): a field whose
   DataType is abstract or that allows subtypes is written as the structure, without
   the TypeId of an ExtensionObject (OPC 10000-6 §5.1.7), which depends on the

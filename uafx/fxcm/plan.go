@@ -4,6 +4,7 @@ package fxcm
 
 import (
 	"context"
+	"reflect"
 
 	"github.com/otfabric/go-opcua/internal/extobj"
 	"github.com/otfabric/go-opcua/ua"
@@ -133,9 +134,11 @@ func copyPubSub(cfg *ua.PubSubConfiguration2DataType) (*ua.PubSubConfiguration2D
 
 // prepareComm returns the PubSub configuration of the AutomationComponent
 // of a, nil when it has none (§6.16.3): the NamespaceIndexes are mapped
-// from the Namespaces of its ServerAddress (F.1.2.2) to the server, and the
-// NodeIds of the Translation namespace are resolved through the
-// TranslationTable, a path from the AutomationComponent. SecurityGroups and
+// from the Namespaces of its ServerAddress (F.1.2.2) to the server, those of
+// QualifiedNames as well, and the NodeIds of the Translation namespace are
+// resolved through the TranslationTable, a path from the AutomationComponent;
+// library interpretation: also for a NodeId that is not a published or
+// subscribed Variable, for which §6.16.3.2 has no start. SecurityGroups and
 // PubSubKeyPushTargets go to an SKS (E.2.1): a configuration with them is
 // not supported (decision D3); those of the SecurityKeyServer of the set
 // are (sks.go), whose SKS fills the SecurityKeyServices of the secured
@@ -173,7 +176,19 @@ func (x *run) prepareComm(ctx context.Context, a *acRun) (*commModel, error) {
 		}
 		return a.t.mapNodeID(n, scope)
 	}
-	if err := walkPubSubNodeIDs(cfg, mapID); err != nil {
+	im := &indexMapper{
+		node: mapID,
+		name: func(q *ua.QualifiedName) (*ua.QualifiedName, error) { return a.t.mapName(q, scope) },
+		done: map[*ua.NodeID]bool{},
+	}
+	if err := walkPubSubNodeIDs(cfg, func(n *ua.NodeID) (*ua.NodeID, error) {
+		n, err := mapID(n)
+		im.done[n] = true
+		return n, err
+	}); err != nil {
+		return nil, err
+	}
+	if err := im.walk(reflect.ValueOf(cfg)); err != nil {
 		return nil, err
 	}
 	x.m.fillSecurityKeyServices(x.cfg, cfg)
