@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/channelsec"
 	pubsubsec "github.com/otfabric/go-opcua/pubsub/security"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -75,7 +76,7 @@ func (f *configFile) authorizeSKS(ctx context.Context, h *SecurityKeyService, op
 	if sc := f.m.s.cfg.accessController.CheckCall(ctx, sess.handle(), mid); sc != ua.StatusOK {
 		return sc
 	}
-	return accessRestrictionsFor(c.SecurityMode, f.m.s.Node(mid))
+	return accessRestrictionsFor(channelsec.FromContext(ctx, c.SecurityMode), f.m.s.Node(mid))
 }
 
 func (h *SecurityKeyService) newUpdate(authorize func(pubsubsec.Operation, string, uint32) ua.StatusCode) *sksUpdate {

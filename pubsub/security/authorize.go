@@ -6,6 +6,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/otfabric/go-opcua/internal/channelsec"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -163,7 +164,7 @@ func RequireRoles(roles ...*ua.NodeID) Authorizer {
 }
 
 // Authorize checks a call to a Security Key Service method: the secure
-// channel must use SignAndEncrypt (Part 14 §8.3.2, §9.1.3.3: the keys must
+// channel must be encrypted (Part 14 §8.3.2, §9.1.3.3: the keys must
 // only travel encrypted; Bad_SecurityModeInsufficient otherwise), then the
 // Authorizer (DefaultAuthorizer if nil) decides (Bad_UserAccessDenied). The
 // operations on SecurityGroups, their folders and push targets carry no keys
@@ -171,7 +172,7 @@ func RequireRoles(roles ...*ua.NodeID) Authorizer {
 // §8.5.2, §8.5.3, §8.6.3 to §8.6.5, §8.7.2, §8.7.3): Sign or
 // SignAndEncrypt.
 func Authorize(ctx context.Context, a Authorizer, c *Caller, op Operation, securityGroupID string) error {
-	if c == nil || c.SecurityMode != ua.MessageSecurityModeSignAndEncrypt &&
+	if c == nil || !channelsec.Encrypted(ctx, c.SecurityMode) &&
 		(c.SecurityMode != ua.MessageSecurityModeSign || !op.signed()) {
 		return ua.StatusBadSecurityModeInsufficient
 	}

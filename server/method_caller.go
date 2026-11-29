@@ -6,6 +6,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/otfabric/go-opcua/internal/channelsec"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uasc"
 )
@@ -16,7 +17,8 @@ import (
 type MethodCaller struct {
 	// SessionID is the NodeId of the session; nil without a session.
 	SessionID *ua.NodeID
-	// SecurityPolicyURI and SecurityMode are those of the secure channel.
+	// SecurityPolicyURI and SecurityMode are those of the secure channel. The
+	// mode of opc.https is Sign (Part 6 §7.4.1), though TLS encrypts.
 	SecurityPolicyURI string
 	SecurityMode      ua.MessageSecurityMode
 	// Identity is the user identity token of the session, without the
@@ -76,7 +78,7 @@ func withMethodCaller(ctx context.Context, sess *session, sc *uasc.SecureChannel
 		}
 		sess.diag.mu.Unlock()
 	}
-	return context.WithValue(ctx, methodCallerKey{}, c)
+	return context.WithValue(channelsec.NewContext(ctx, securityOf(sc)), methodCallerKey{}, c)
 }
 
 // spanContextName is the name of the AdditionalHeader parameter that

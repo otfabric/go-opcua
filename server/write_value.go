@@ -6,6 +6,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/channelsec"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -32,7 +33,7 @@ func (s *Server) WriteValue(ctx context.Context, nodeID *ua.NodeID, value *ua.Va
 	if st != ua.StatusOK {
 		return st
 	}
-	if st := accessRestrictionsFor(caller.SecurityMode, node); st != ua.StatusOK {
+	if st := accessRestrictionsFor(channelsec.FromContext(ctx, caller.SecurityMode), node); st != ua.StatusOK {
 		return st
 	}
 	if st := node.AccessStatus(ua.AccessLevelTypeCurrentWrite); st != ua.StatusOK {
@@ -70,7 +71,7 @@ func (s *Server) ReadValue(ctx context.Context, nodeID *ua.NodeID) (*ua.DataValu
 	if st := s.checkRead(ctx, sess, nodeID); st != ua.StatusOK {
 		return nil, st
 	}
-	if st := accessRestrictionsFor(caller.SecurityMode, node); st != ua.StatusOK {
+	if st := accessRestrictionsFor(channelsec.FromContext(ctx, caller.SecurityMode), node); st != ua.StatusOK {
 		return nil, st
 	}
 	dv := ns.Attribute(nodeID, ua.AttributeIDValue)

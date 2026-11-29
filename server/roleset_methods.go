@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/channelsec"
 	"github.com/otfabric/go-opcua/internal/methodargs"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uamethod"
@@ -18,19 +19,20 @@ import (
 // credentials with administrator rights like SecurityAdmin Role when
 // invoking this Method": a call without a session, or without the
 // SecurityAdmin role (or what RoleManagement.Authorizer allows), is refused
-// with Bad_UserAccessDenied, one on a channel that is not SignAndEncrypt
+// with Bad_UserAccessDenied, one on a channel that is not encrypted
 // with Bad_SecurityModeInsufficient. The Methods of namespace 0 also have
 // the AccessRestrictions SigningRequired and EncryptionRequired, which the
 // Call service checks first.
 
 // authorizeSession checks a session that changes the roles through method:
-// a session on a SignAndEncrypt channel with the SecurityAdmin role, or
+// a session on an encrypted channel (Part 18 §4.4.1) with the SecurityAdmin role, or
 // what the Authorizer allows.
 func (rs *RoleSet) authorizeSession(ctx context.Context, sess *session, method string) ua.StatusCode {
 	if sess == nil {
 		return ua.StatusBadUserAccessDenied
 	}
-	c, _ := MethodCallerFromContext(withMethodCaller(ctx, sess, sess.channel.Load()))
+	ctx = withMethodCaller(ctx, sess, sess.channel.Load())
+	c, _ := MethodCallerFromContext(ctx)
 	return rs.authorize(ctx, c, method)
 }
 
@@ -39,7 +41,7 @@ func (rs *RoleSet) authorize(ctx context.Context, c *MethodCaller, method string
 	if c == nil || c.SessionID == nil {
 		return ua.StatusBadUserAccessDenied
 	}
-	if c.SecurityMode != ua.MessageSecurityModeSignAndEncrypt {
+	if !channelsec.Encrypted(ctx, c.SecurityMode) {
 		return ua.StatusBadSecurityModeInsufficient
 	}
 	if a := rs.authorizer; a != nil {

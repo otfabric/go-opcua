@@ -607,7 +607,7 @@ func renewalHTTPS(t *testing.T, id *testpki.Identity, opts ...server.Option) (*u
 	srv, _ := newScriptedServer(t, nil, append([]server.Option{
 		server.HTTPSEndPoint("localhost", 0), server.TLSConfig(testutil.TLS(t).ServerConfig()),
 		server.ApplicationIdentity(id.Cert, id.Key),
-		server.EnableSecurity(ua.SecurityPolicyURIECCNistP256, ua.MessageSecurityModeSignAndEncrypt),
+		server.EnableSecurity(ua.SecurityPolicyURIECCNistP256, ua.MessageSecurityModeSign),
 	}, opts...)...)
 	for _, u := range srv.URLs() {
 		if ua.TransportProfileForURL(u) != ua.TransportProfileHTTPS {

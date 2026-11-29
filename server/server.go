@@ -1174,17 +1174,14 @@ func (s *Server) initEndpoints() {
 	httpsModes := s.httpsModes()
 	for _, t := range s.transportEndpoints() {
 		isHTTPS := t.profile == ua.TransportProfileHTTPS || t.profile == ua.TransportProfileHTTPSJSON
-		offered := make(map[string]bool) // over HTTPS
 		for _, sec := range s.cfg.enabledSec {
 			// HTTPS offers a security policy once, with the mode it has
 			// there, and only a policy that needs no secure conversation
 			// (Part 6 §7.4.1).
 			if isHTTPS {
-				mode, ok := httpsModes[sec.secPolicy]
-				if !ok || offered[sec.secPolicy] {
+				if mode, ok := httpsModes[sec.secPolicy]; !ok || mode != sec.secMode {
 					continue
 				}
-				offered[sec.secPolicy], sec.secMode = true, mode
 			}
 			// opcua+uajson has no way to name a policy: None only.
 			if t.profile == ua.TransportProfileWSSJSON && (sec.secPolicy != ua.SecurityPolicyURINone || sec.secMode != ua.MessageSecurityModeNone) {

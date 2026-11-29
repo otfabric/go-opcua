@@ -10,6 +10,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -315,4 +316,83 @@ func TestApplicationIdentity_AuthorizationChanges(t *testing.T) {
 		return errors.Is(err, ua.StatusBadSessionIDInvalid)
 	}, "the session is closed")
 	require.ErrorIs(t, s.activate(sc, anonymous()), ua.StatusBadSessionIDInvalid)
+}
+
+// TestApplicationIdentity_RoleEndpoints: the Endpoints of a role, with
+// EndpointsExclude FALSE and TRUE (Part 18 §4.4.1), are compared with the
+// Endpoint of a session on opc.https, whose mode is Sign (Part 6 §7.4.1), when it
+// is activated and when it is activated again for another user, and on opc.tcp
+// with the Endpoint of its channel.
+func TestApplicationIdentity_RoleEndpoints(t *testing.T) {
+	sign, encrypt, invalid := ua.MessageSecurityModeSign, ua.MessageSecurityModeSignAndEncrypt, ua.MessageSecurityModeInvalid
+	f, srv, urls := transportServer(t, secureServerOpts(t,
+		server.EnableAuthMode(ua.UserTokenTypeUserName), server.WithUsernameValidator(userValidator),
+		server.WithRoleManagement(server.RoleManagement{}),
+		server.WithRoleMapper(func(ua.IdentityToken) []*ua.NodeID { return nil }),
+		server.WithAccessController(server.NewRBACAccessController(nil)))...)
+	role := ua.RoleOperator.NodeID()
+	onlyFor(t, srv, f.Int32, ua.RoleOperator)
+	require.NoError(t, srv.RoleSet().AddIdentity(role, &ua.IdentityMappingRuleType{CriteriaType: ua.IdentityCriteriaTypeUserName, Criteria: "alice"}))
+
+	a := clientApp(t)
+	https, tcp := urls[ua.TransportProfileHTTPS], urls[ua.TransportProfileUATCP]
+	for _, tc := range []struct {
+		name    string
+		entry   *ua.EndpointType
+		include [3]bool // opc.https, opc.tcp Sign, opc.tcp SignAndEncrypt are granted
+		exclude [3]bool
+	}{
+		{"opc.https Sign", &ua.EndpointType{EndpointURL: https, SecurityMode: sign, SecurityPolicyURI: identityPolicy},
+			[3]bool{true, false, false}, [3]bool{false, true, true}},
+		{"opc.https SignAndEncrypt", &ua.EndpointType{EndpointURL: https, SecurityMode: encrypt, SecurityPolicyURI: identityPolicy},
+			[3]bool{false, false, false}, [3]bool{false, true, true}},
+		{"opc.https", &ua.EndpointType{EndpointURL: https, SecurityMode: invalid},
+			[3]bool{true, false, false}, [3]bool{false, true, true}},
+		{"opc.tcp Sign", &ua.EndpointType{EndpointURL: tcp, SecurityMode: sign},
+			[3]bool{false, true, false}, [3]bool{true, false, true}},
+		{"opc.tcp SignAndEncrypt", &ua.EndpointType{EndpointURL: tcp, SecurityMode: encrypt},
+			[3]bool{false, false, true}, [3]bool{true, true, false}},
+	} {
+		for _, exclude := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/exclude=%v", tc.name, exclude), func(t *testing.T) {
+				require.NoError(t, srv.RoleSet().SetEndpointsExclude(role, exclude))
+				require.NoError(t, srv.RoleSet().AddEndpoint(role, tc.entry))
+				defer func() { require.NoError(t, srv.RoleSet().RemoveEndpoint(role, tc.entry)) }()
+				want := tc.include
+				if exclude {
+					want = tc.exclude
+				}
+				for i, x := range []struct {
+					url  string
+					mode ua.MessageSecurityMode
+				}{{https, httpsMode}, {tcp, sign}, {tcp, encrypt}} {
+					sc := identityClient(t, x.url, x.mode, a).SecureChannel()
+					s := &rawSession{t: t, a: a}
+					require.NoError(t, s.create(sc, x.url, a.cert))
+					read := func(want bool, msg string) {
+						t.Helper()
+						status, err := s.read(sc, f.Int32)
+						require.NoError(t, err)
+						st := ua.StatusBadUserAccessDenied
+						if want {
+							st = ua.StatusOK
+						}
+						require.Equal(t, st, status, "%s %s: %s", x.url, x.mode, msg)
+					}
+					alice := func() {
+						t.Helper()
+						password, alg, err := sc.EncryptUserPassword(identityPolicy, "wonderland", s.server, s.nonce)
+						require.NoError(t, err)
+						require.NoError(t, s.activate(sc, &ua.UserNameIdentityToken{PolicyID: "username_basic256sha256", UserName: "alice", Password: password, EncryptionAlgorithm: alg}))
+					}
+					alice()
+					read(want[i], "activated for alice")
+					require.NoError(t, s.activate(sc, anonymous()))
+					read(false, "another user")
+					alice()
+					read(want[i], "alice again")
+				}
+			})
+		}
+	}
 }

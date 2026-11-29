@@ -5,6 +5,7 @@ package server
 import (
 	"context"
 
+	"github.com/otfabric/go-opcua/internal/channelsec"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uasc"
 )
@@ -110,35 +111,33 @@ func WithAccessController(ac AccessController) Option {
 //
 // The OPC UA spec (Part 3 §5.2.11) defines AccessRestrictions as a bitmask:
 //   - SigningRequired (1): the channel must use at least MessageSecurityModeSign.
-//   - EncryptionRequired (2): the channel must use MessageSecurityModeSignAndEncrypt.
+//   - EncryptionRequired (2): the channel must encrypt all messages (Part 3 §8.56).
 //   - SessionRequired (4): a session must be active (currently always true for us).
 func checkAccessRestrictions(sc *uasc.SecureChannel, n *Node) ua.StatusCode {
-	mode := ua.MessageSecurityModeNone
-	if sc != nil {
-		mode = sc.SecurityMode()
-	}
-	return accessRestrictionsFor(mode, n)
+	return accessRestrictionsFor(securityOf(sc), n)
 }
 
 // accessRestrictionsFor is checkAccessRestrictions for a channel with the
-// security mode mode. A node without AccessRestrictions of its own has the
+// security ch. A node without AccessRestrictions of its own has the
 // DefaultAccessRestrictions of its namespace (Part 3 §5.2.11; see
 // [Server.SetNamespaceDefaults]).
-func accessRestrictionsFor(mode ua.MessageSecurityMode, n *Node) ua.StatusCode {
+func accessRestrictionsFor(ch channelsec.Security, n *Node) ua.StatusCode {
 	ar := effectiveAccessRestrictions(n)
 	if ar == ua.AccessRestrictionTypeNone {
 		return ua.StatusOK
 	}
-	return restrictionsMet(ar, mode)
+	return restrictionsMet(ar, ch)
 }
 
-// restrictionsMet checks the AccessRestrictions ar against a channel with
-// the security mode mode.
-func restrictionsMet(ar ua.AccessRestrictionType, mode ua.MessageSecurityMode) ua.StatusCode {
-	if ar&ua.AccessRestrictionTypeEncryptionRequired != 0 && mode != ua.MessageSecurityModeSignAndEncrypt {
+// restrictionsMet checks the AccessRestrictions ar against a channel with the
+// security ch: EncryptionRequired needs "a SecureChannel which encrypts all
+// messages", SigningRequired one "which digitally signs all messages" (Part 3
+// §8.56), which the mode tells.
+func restrictionsMet(ar ua.AccessRestrictionType, ch channelsec.Security) ua.StatusCode {
+	if ar&ua.AccessRestrictionTypeEncryptionRequired != 0 && !ch.Encrypted() {
 		return ua.StatusBadSecurityModeInsufficient
 	}
-	if ar&ua.AccessRestrictionTypeSigningRequired != 0 && mode < ua.MessageSecurityModeSign {
+	if ar&ua.AccessRestrictionTypeSigningRequired != 0 && ch.Mode < ua.MessageSecurityModeSign {
 		return ua.StatusBadSecurityModeInsufficient
 	}
 	return ua.StatusOK

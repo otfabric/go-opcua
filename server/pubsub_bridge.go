@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/channelsec"
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -546,7 +547,7 @@ func (s *Server) pubsubBridge(ctx context.Context, method uint32, name string) (
 		return nil, sc
 	}
 	if n := s.Node(mid); n != nil {
-		if sc := accessRestrictionsFor(caller.SecurityMode, n); sc != ua.StatusOK {
+		if sc := accessRestrictionsFor(channelsec.FromContext(ctx, caller.SecurityMode), n); sc != ua.StatusOK {
 			return nil, sc
 		}
 	}

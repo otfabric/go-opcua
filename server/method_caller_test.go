@@ -96,6 +96,6 @@ func TestSKSHelpers(t *testing.T) {
 	var in uamethod.PubSubKeyServiceTypeGetSecurityGroupInput
 	require.Equal(t, ua.StatusBadInvalidArgument, uamethod.StatusOf(in.Unpack([]*ua.Variant{nil})))
 	require.Equal(t, ua.StatusBadTooManyArguments, uamethod.StatusOf(in.Unpack([]*ua.Variant{ua.MustVariant("a"), ua.MustVariant("b")})))
-	require.Equal(t, ua.StatusBadSecurityModeInsufficient, requireEncryption(nil))
+	require.Equal(t, ua.StatusBadSecurityModeInsufficient, requireEncryption(context.Background(), nil))
 	require.Nil(t, sksCaller(context.Background()))
 }

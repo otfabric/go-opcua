@@ -20,6 +20,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/otfabric/go-opcua/errors"
+	"github.com/otfabric/go-opcua/internal/channelsec"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uacp"
 	"github.com/otfabric/go-opcua/uasc"
@@ -109,7 +111,8 @@ type virtualChannels struct {
 }
 
 // newVirtualChannels creates the virtual channels of the security policies
-// in modes, each with the mode given for it, and starts their writers.
+// in modes, each with the mode given for it, and starts their writers. They
+// carry what comes over TLS that this server terminates.
 func newVirtualChannels(s *Server, modes map[string]ua.MessageSecurityMode) *virtualChannels {
 	v := &virtualChannels{srv: s, channels: make(map[string]*virtualChannel)}
 	v.ctx, v.cancel = context.WithCancel(context.Background())
@@ -126,6 +129,11 @@ func newVirtualChannels(s *Server, modes map[string]ua.MessageSecurityMode) *vir
 		w.deliver = c.deliver
 		w.waiting = c.isWaiting
 		v.channels[policy] = c
+		overTLS.Store(sc, channelsec.Security{
+			Mode: mode, TransportConfidentiality: true, TransportIntegrity: true,
+			ApplicationAuthenticated: policy != ua.SecurityPolicyURINone,
+			EncryptionEnabled:        s.cfg.securityEnabled(policy, ua.MessageSecurityModeSignAndEncrypt),
+		})
 		s.cb.addWriter(sc, w)
 		go w.run()
 	}
@@ -159,6 +167,7 @@ func (v *virtualChannels) close() {
 	v.cancel()
 	for _, c := range v.channels {
 		v.srv.cb.removeWriter(c.sc)
+		overTLS.Delete(c.sc)
 		c.w.close()
 		<-c.w.exited
 	}
@@ -256,25 +265,53 @@ func newHTTPSServer(ctx context.Context, s *Server, addr string, tlsConfig *tls.
 }
 
 // httpsModes returns the security mode of the virtual channel of each
-// security policy offered over HTTPS, the enabled ones that need no secure
-// conversation: "The SecurityMode is set to Sign unless the SecurityPolicy is
-// None; in this case the SecurityMode shall be set to None" (Part 6 §7.4.1),
-// whichever modes are enabled for the policy elsewhere.
+// security policy offered over HTTPS: "The SecurityMode is set to Sign unless
+// the SecurityPolicy is None; in this case the SecurityMode shall be set to
+// None" (Part 6 §7.4.1). It offers a policy that needs no secure conversation
+// and is enabled with that mode: one enabled with SignAndEncrypt alone does not
+// become one with Sign. That is the policy of this library, not a requirement
+// of OPC UA.
 func (s *Server) httpsModes() map[string]ua.MessageSecurityMode {
 	modes := make(map[string]ua.MessageSecurityMode)
 	for _, sec := range s.cfg.enabledSec {
-		switch {
-		case !uasc.HTTPSPolicySupported(sec.secPolicy):
-		case sec.secPolicy != ua.SecurityPolicyURINone:
-			modes[sec.secPolicy] = ua.MessageSecurityModeSign
-		case sec.secMode == ua.MessageSecurityModeNone:
-			modes[sec.secPolicy] = ua.MessageSecurityModeNone
+		want := ua.MessageSecurityModeSign
+		if sec.secPolicy == ua.SecurityPolicyURINone {
+			want = ua.MessageSecurityModeNone
+		}
+		if sec.secMode == want && uasc.HTTPSPolicySupported(sec.secPolicy) {
+			modes[sec.secPolicy] = want
 		}
 	}
 	if len(s.cfg.enabledSec) == 0 {
 		modes[ua.SecurityPolicyURINone] = ua.MessageSecurityModeNone
 	}
 	return modes
+}
+
+// checkHTTPSModes refuses to serve opc.https without a security policy to
+// offer, and logs the policies that it leaves out because they are enabled with
+// SignAndEncrypt alone (httpsModes). The listener is the one on addr.
+func (s *Server) checkHTTPSModes(addr string) error {
+	modes := s.httpsModes()
+	var omitted []string
+	for _, sec := range s.cfg.enabledSec {
+		if _, ok := modes[sec.secPolicy]; !ok && sec.secMode == ua.MessageSecurityModeSignAndEncrypt && uasc.HTTPSPolicySupported(sec.secPolicy) {
+			omitted = append(omitted, sec.secPolicy)
+		}
+	}
+	urls := strings.Join(s.cfg.https.endpoints, ", ")
+	if urls == "" {
+		urls = addr // ListenHTTPSOn without HTTPSEndPoint
+	}
+	if len(modes) == 0 {
+		return fmt.Errorf("%w: no SecurityPolicy to offer on the opc.https endpoint (HTTPSEndPoint, ListenHTTPSOn) %s: its SecurityMode is Sign (OPC 10000-6 §7.4.1), and none of the enabled policies has Sign and can be used without a secure conversation. Add EnableSecurity(policy, ua.MessageSecurityModeSign), or use opc.tcp or opc.wss (WebSocketEndPoint) in its place",
+			errors.ErrInvalidSecurityConfig, urls)
+	}
+	for _, policy := range omitted {
+		s.cfg.logger.Warn("opc.https does not offer a security policy that is enabled with SignAndEncrypt alone: its SecurityMode there is Sign. Add EnableSecurity with Sign to offer it",
+			"policy", policy, "urls", urls)
+	}
+	return nil
 }
 
 // start creates the virtual channels and starts serving.

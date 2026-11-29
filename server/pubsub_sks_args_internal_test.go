@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/otfabric/go-opcua/internal/channelsec"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -51,6 +52,22 @@ func TestSKSHandlersUnpack(t *testing.T) {
 			for len(args) < argCount(name) {
 				args = append(args, ua.MustVariant(int32(0)))
 			}
+			require.Equal(t, ua.StatusBadInvalidArgument, call(args))
+			if name == "AddSecurityGroup" || name == "RemoveSecurityGroup" {
+				return // "at least a signed communication channel" (§8.5.2, §8.5.3)
+			}
+			// "Encryption is required" (§8.3.2), whatever the
+			// AccessRestrictions of the Method are.
+			encrypted := ctx
+			defer func() { ctx = encrypted }()
+			signed := &MethodCaller{SessionID: ua.NewNumericNodeID(1, 1), SecurityMode: ua.MessageSecurityModeSign}
+			ctx = context.WithValue(context.Background(), methodCallerKey{}, signed)
+			require.Equal(t, ua.StatusBadSecurityModeInsufficient, call(args))
+			https := channelsec.Security{Mode: signed.SecurityMode, TransportConfidentiality: true, ApplicationAuthenticated: true}
+			ctx = channelsec.NewContext(ctx, https)
+			require.Equal(t, ua.StatusBadSecurityModeInsufficient, call(args))
+			https.EncryptionEnabled = true
+			ctx = channelsec.NewContext(ctx, https)
 			require.Equal(t, ua.StatusBadInvalidArgument, call(args))
 		})
 	}

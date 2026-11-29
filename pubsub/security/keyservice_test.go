@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/channelsec"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/stretchr/testify/require"
 )
@@ -316,6 +317,12 @@ func TestAuthorize(t *testing.T) {
 	}
 	require.Equal(t, []string{"GetSecurityKeys:g", "SetSecurityKeys:g", "AddSecurityGroup:g", "RemoveSecurityGroup:g", "GetSecurityGroup:g"}, seen)
 	require.Equal(t, "Operation(?)", Operation(0).String())
+
+	// TLS of opc.https encrypts; its mode is Sign (Part 6 §7.4.1).
+	https := channelsec.Security{Mode: ua.MessageSecurityModeSign, TransportConfidentiality: true, ApplicationAuthenticated: true, EncryptionEnabled: true}
+	require.NoError(t, Authorize(channelsec.NewContext(ctx, https), AllowAll, signOnly, OpGetSecurityKeys, "sg"))
+	https.EncryptionEnabled = false
+	require.ErrorIs(t, Authorize(channelsec.NewContext(ctx, https), AllowAll, signOnly, OpGetSecurityKeys, "sg"), ua.StatusBadSecurityModeInsufficient)
 }
 
 // keysOf returns the keys of all tokens a group holds, from the oldest.

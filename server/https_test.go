@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/tls"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/errors"
+	"github.com/otfabric/go-opcua/internal/channelsec"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/internal/testutil/testpki"
 	"github.com/otfabric/go-opcua/ua"
@@ -65,6 +67,12 @@ func TestTransportTLS(t *testing.T) {
 	require.NoError(t, err)
 	require.ErrorIs(t, s.Start(context.Background()), errors.ErrInvalidSecurityConfig, "no certificate for TLS")
 	require.NoError(t, s.Close())
+	for _, opt := range []Option{HTTPSEndPoint("%zz", 0), WebSocketEndPoint("%zz", 0)} {
+		s, err = New(InsecureNoSecurity(), EndPoint("localhost", 0), ListenOn("127.0.0.1:0"), opt, TLSConfig(&tls.Config{}))
+		require.NoError(t, err)
+		require.ErrorIs(t, s.Start(context.Background()), errors.ErrInvalidEndpoint)
+		require.NoError(t, s.Close())
+	}
 }
 
 func TestRequestHandleOf(t *testing.T) {
@@ -189,8 +197,9 @@ func FuzzHTTPSBody(f *testing.F) {
 }
 
 // TestHTTPSModes: "The SecurityMode is set to Sign unless the SecurityPolicy is
-// None; in this case the SecurityMode shall be set to None" (Part 6 §7.4.1),
-// whichever modes the policy is enabled with.
+// None; in this case the SecurityMode shall be set to None" (Part 6 §7.4.1). A
+// policy is offered if it is enabled with that mode: one with SignAndEncrypt
+// alone does not become one with Sign.
 func TestHTTPSModes(t *testing.T) {
 	const a, b, e = ua.SecurityPolicyURIBasic256Sha256, ua.SecurityPolicyURIAes128Sha256RsaOaep, ua.SecurityPolicyURIECCNistP256AesGcm
 	none, sign, encrypt := ua.MessageSecurityModeNone, ua.MessageSecurityModeSign, ua.MessageSecurityModeSignAndEncrypt
@@ -202,12 +211,121 @@ func TestHTTPSModes(t *testing.T) {
 		"None":             {[]security{{ua.SecurityPolicyURINone, none}}, map[string]ua.MessageSecurityMode{ua.SecurityPolicyURINone: none}},
 		"None, other mode": {[]security{{ua.SecurityPolicyURINone, sign}}, map[string]ua.MessageSecurityMode{}},
 		"Sign":             {[]security{{a, sign}}, map[string]ua.MessageSecurityMode{a: sign}},
-		"SignAndEncrypt":   {[]security{{a, encrypt}}, map[string]ua.MessageSecurityMode{a: sign}},
+		"SignAndEncrypt":   {[]security{{a, encrypt}}, map[string]ua.MessageSecurityMode{}},
 		"all": {[]security{{a, encrypt}, {ua.SecurityPolicyURINone, none}, {a, sign}, {b, encrypt}, {e, encrypt}},
-			map[string]ua.MessageSecurityMode{ua.SecurityPolicyURINone: none, a: sign, b: sign}},
+			map[string]ua.MessageSecurityMode{ua.SecurityPolicyURINone: none, a: sign}},
+		"Sign and SignAndEncrypt": {[]security{{a, encrypt}, {a, sign}}, map[string]ua.MessageSecurityMode{a: sign}},
+		"None and SignAndEncrypt": {[]security{{ua.SecurityPolicyURINone, none}, {a, encrypt}}, map[string]ua.MessageSecurityMode{ua.SecurityPolicyURINone: none}},
 	} {
 		s := newTestServer()
 		s.cfg.enabledSec = tc.enabled
 		require.Equal(t, tc.want, s.httpsModes(), name)
 	}
+}
+
+// TestHTTPSModesConfig: a server whose policies cannot be offered over opc.https
+// does not start, and says what to configure. One policy that cannot be is left
+// out with a warning, wherever the listener comes from.
+func TestHTTPSModesConfig(t *testing.T) {
+	const b256, p256, gcm = ua.SecurityPolicyURIBasic256Sha256, ua.SecurityPolicyURIECCNistP256, ua.SecurityPolicyURIECCNistP256AesGcm
+	none, sign, encrypt := ua.MessageSecurityModeNone, ua.MessageSecurityModeSign, ua.MessageSecurityModeSignAndEncrypt
+	pki, err := testpki.TLS()
+	require.NoError(t, err)
+	app, err := testpki.Get()
+	require.NoError(t, err)
+	https := []Option{HTTPSEndPoint("localhost", 0), ListenHTTPSOn("127.0.0.1:0")}
+	// A server with opc.wss alone and an address to listen on for opc.https.
+	listenOnly := []Option{WebSocketEndPoint("localhost", 0), ListenWebSocketOn("127.0.0.1:0"), ListenHTTPSOn("127.0.0.1:0")}
+	for _, tc := range []struct {
+		name   string
+		listen []Option
+		sec    []security
+		where  string   // in the error, "" for none
+		warn   []string // the policies left out
+		offers map[string]ua.MessageSecurityMode
+	}{
+		{"SignAndEncrypt alone", https, []security{{b256, encrypt}}, "opc.https://localhost:0", nil, nil},
+		{"two SignAndEncrypt alone", https, []security{{b256, encrypt}, {p256, encrypt}}, "opc.https://localhost:0", nil, nil},
+		{"secure conversation alone", https, []security{{gcm, sign}, {gcm, encrypt}}, "opc.https://localhost:0", nil, nil},
+		{"SignAndEncrypt alone, listener alone", listenOnly, []security{{b256, encrypt}}, "127.0.0.1:0", nil, nil},
+		{"UA JSON", append([]Option{EnableUAJSON()}, https...), []security{{b256, encrypt}}, "opc.https://localhost:0", nil, nil},
+		{"mixed", https, []security{{b256, encrypt}, {p256, sign}}, "", []string{b256}, map[string]ua.MessageSecurityMode{p256: sign}},
+		{"None and SignAndEncrypt", https, []security{{ua.SecurityPolicyURINone, none}, {b256, encrypt}}, "", []string{b256}, map[string]ua.MessageSecurityMode{ua.SecurityPolicyURINone: none}},
+		{"Sign and SignAndEncrypt", https, []security{{b256, encrypt}, {b256, sign}}, "", nil, map[string]ua.MessageSecurityMode{b256: sign}},
+		{"Sign", https, []security{{b256, sign}}, "", nil, map[string]ua.MessageSecurityMode{b256: sign}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			opts := append([]Option{
+				EndPoint("localhost", 0), ListenOn("127.0.0.1:0"),
+				TLSConfig(pki.ServerConfig()), ApplicationIdentity(app.ServerCert, app.ServerKey),
+				ApplicationIdentity(app.ECC.Server[testpki.CurveP256].Cert, app.ECC.Server[testpki.CurveP256].Key),
+				EnableAuthMode(ua.UserTokenTypeAnonymous),
+				SetLogger(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))),
+			}, tc.listen...)
+			for _, sec := range tc.sec {
+				if sec.secPolicy == ua.SecurityPolicyURINone {
+					opts = append(opts, InsecureNoSecurity())
+					continue
+				}
+				opts = append(opts, EnableSecurity(sec.secPolicy, sec.secMode))
+			}
+			s, err := New(opts...)
+			require.NoError(t, err)
+			err = s.Start(context.Background())
+			require.NoError(t, s.Close())
+			if tc.where != "" {
+				require.ErrorIs(t, err, errors.ErrInvalidSecurityConfig)
+				for _, want := range []string{tc.where, "EnableSecurity(policy, ua.MessageSecurityModeSign)", "opc.tcp", "opc.wss"} {
+					require.ErrorContains(t, err, want)
+				}
+				return
+			}
+			require.NoError(t, err)
+			var warned []string
+			for line := range strings.Lines(logs.String()) {
+				if strings.Contains(line, "SignAndEncrypt alone") {
+					require.Contains(t, line, "opc.https://localhost:")
+					for _, p := range []string{b256, p256, gcm} {
+						if strings.Contains(line, "policy="+p+" ") {
+							warned = append(warned, p)
+						}
+					}
+				}
+			}
+			require.Equal(t, tc.warn, warned, logs.String())
+			offers := map[string]ua.MessageSecurityMode{}
+			for _, ep := range s.Endpoints() {
+				if ep.TransportProfileURI == ua.TransportProfileHTTPS {
+					offers[ep.SecurityPolicyURI] = ep.SecurityMode
+				}
+			}
+			require.Equal(t, tc.offers, offers)
+		})
+	}
+}
+
+// TestSecurityOf: TLS is a property of the virtual channels of the server alone,
+// as long as they are open, and it is not one of the mode.
+func TestSecurityOf(t *testing.T) {
+	const a, b = ua.SecurityPolicyURIBasic256Sha256, ua.SecurityPolicyURIAes128Sha256RsaOaep
+	none, sign, encrypt := ua.MessageSecurityModeNone, ua.MessageSecurityModeSign, ua.MessageSecurityModeSignAndEncrypt
+	s := newTestServer()
+	s.cfg.enabledSec = []security{{ua.SecurityPolicyURINone, none}, {a, sign}, {a, encrypt}, {b, sign}}
+	v := newVirtualChannels(s, s.httpsModes())
+	want := map[string]channelsec.Security{
+		ua.SecurityPolicyURINone: {Mode: none, TransportConfidentiality: true, TransportIntegrity: true},
+		a:                        {Mode: sign, TransportConfidentiality: true, TransportIntegrity: true, ApplicationAuthenticated: true, EncryptionEnabled: true},
+		b:                        {Mode: sign, TransportConfidentiality: true, TransportIntegrity: true, ApplicationAuthenticated: true},
+	}
+	require.Len(t, v.channels, len(want))
+	for policy, sec := range want {
+		require.Equal(t, sec, securityOf(v.channels[policy].sc), policy)
+		require.Equal(t, policy == a, sec.Encrypted(), policy)
+	}
+	v.close()
+	for policy, sec := range want {
+		require.Equal(t, channelsec.Message(sec.Mode), securityOf(v.channels[policy].sc), policy)
+	}
+	require.Equal(t, channelsec.Message(none), securityOf(nil))
 }
