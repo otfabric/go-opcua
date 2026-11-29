@@ -125,6 +125,15 @@ type DataSetMessage struct {
 	// fields; FieldEncoding is the UADP field encoding.
 	UADPMask      ua.UADPDataSetMessageContentMask
 	FieldEncoding FieldEncoding
+	// ConfiguredSize, if not 0, is the size of the UADP DataSetMessage in
+	// bytes: an encoder pads it with zero bytes, and writes one that is
+	// larger as not valid (Part 14 §6.3.1.3.3). It is not on the wire.
+	ConfiguredSize uint16
+	// DataSetOffset, if not 0, is the position of the UADP DataSetMessage
+	// in bytes from the beginning of its NetworkMessage (Part 14
+	// §6.3.1.3.5). A decoder reports it for a DataSetMessage whose
+	// position the receiver gave. It is not on the wire.
+	DataSetOffset uint16
 	// JSONMask selects or reports the optional JSON DataSetMessage fields;
 	// FieldContentMask selects the JSON field encoding (Variant, DataValue
 	// or RawData) and the DataValue fields that are sent.

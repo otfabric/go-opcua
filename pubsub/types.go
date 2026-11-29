@@ -141,7 +141,8 @@ type Counters struct {
 	SequenceDiscards uint64
 	SequenceResyncs  uint64
 	// VersionMismatches counts DataSetMessages discarded because their
-	// MetaData version does not match the reader's.
+	// MetaData version or the GroupVersion of their NetworkMessage does not
+	// match the reader's.
 	VersionMismatches uint64
 	// Timeouts counts MessageReceiveTimeouts of readers.
 	Timeouts uint64

@@ -451,6 +451,26 @@ func (f fakeCodec) EncodeChunks(*message.NetworkMessage, *uadp.EncodeOptions, in
 	return nil, errors.New("fake: no chunks")
 }
 
+// MessageSize and Overhead split the size of the JSON encoding; the comma
+// between two messages counts to the messages.
+func (f fakeCodec) MessageSize(nm *message.NetworkMessage, m *message.DataSetMessage, opts *uadp.EncodeOptions) (int, error) {
+	one, none := *nm, *nm
+	one.Messages, none.Messages = []*message.DataSetMessage{m}, nil
+	a, err := f.Encode(&one, nil)
+	if err != nil {
+		return 0, err
+	}
+	b, err := f.Encode(&none, nil)
+	return len(a) - len(b), err
+}
+
+func (f fakeCodec) Overhead(nm *message.NetworkMessage, opts *uadp.EncodeOptions) (header, trailer int, err error) {
+	none := *nm
+	none.Messages = nil
+	b, err := f.Encode(&none, nil)
+	return len(b), 0, err
+}
+
 func (f fakeCodec) DecodeReassembled(*message.NetworkMessage, []byte, *decodeOptions) (*message.NetworkMessage, error) {
 	return nil, errors.New("fake: no chunks")
 }

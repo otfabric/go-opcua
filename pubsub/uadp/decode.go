@@ -14,6 +14,9 @@ type decoder struct {
 	// decoded values (ByteStrings, Guids) may alias it.
 	b    []byte
 	opts *DecodeOptions
+	// pos is the position of the DataSetMessage that is decoded, nil
+	// unless the receiver gave the positions (DecodeOptions.Layout).
+	pos *MessagePosition
 }
 
 func (d *decoder) decode() (*message.NetworkMessage, error) {
@@ -50,6 +53,12 @@ func (d *decoder) decode() (*message.NetworkMessage, error) {
 		nm.Discovery, err = decodeDiscovery(body)
 	case nm.Type == message.NetworkMessageDiscoveryRequest:
 		nm.Request, err = decodeDiscoveryRequest(body)
+	case nm.Action == nil && d.opts.Layout != nil && nm.UADPMask&ua.UADPNetworkMessageContentMaskPayloadHeader == 0:
+		if ps := d.opts.Layout(nm); ps != nil {
+			err = d.decodePositions(nm, body, hdrEnd, ps)
+			break
+		}
+		fallthrough
 	default:
 		if err = d.decodePayload(nm, body); err == nil {
 			err = checkActionMessages(nm)
@@ -182,7 +191,8 @@ func decodeHeaders(data []byte) (*message.NetworkMessage, int, error) {
 		}
 	} else if nm.Type == message.NetworkMessageDataSet {
 		// Without PayloadHeader there is one DataSetMessage of an
-		// unknown writer (open62541 assumes one unless configured).
+		// unknown writer (open62541 assumes one unless configured), or
+		// those DecodeOptions.Layout knows.
 		nm.Messages = []*message.DataSetMessage{{}}
 	}
 
@@ -257,6 +267,9 @@ func (d *decoder) decodePayload(nm *message.NetworkMessage, payload []byte) erro
 }
 
 func (d *decoder) metaData(nm *message.NetworkMessage, m *message.DataSetMessage) *ua.DataSetMetaDataType {
+	if d.pos != nil && d.pos.MetaData != nil {
+		return d.pos.MetaData
+	}
 	if d.opts.MetaData == nil {
 		return nil
 	}
@@ -266,6 +279,9 @@ func (d *decoder) metaData(nm *message.NetworkMessage, m *message.DataSetMessage
 func (d *decoder) decodeDataSetMessage(nm *message.NetworkMessage, m *message.DataSetMessage, data []byte) error {
 	b := ua.NewBuffer(data)
 	f1 := b.ReadUint8()
+	if b.Error() != nil {
+		return malformed("empty DataSetMessage")
+	}
 	m.Valid = f1&dsf1Valid != 0
 	m.FieldEncoding = message.FieldEncoding((f1 & dsf1EncodingMask) >> dsf1EncodingShift)
 	if m.FieldEncoding > message.FieldEncodingDataValue {
@@ -290,17 +306,18 @@ func (d *decoder) decodeDataSetMessage(nm *message.NetworkMessage, m *message.Da
 			f.dec(b, m)
 		}
 	}
-	if b.Error() != nil {
-		return malformed("truncated DataSetMessage header")
-	}
 	// The content of an invalid DataSetMessage is to be ignored; its
-	// size (or the end of the payload) says where the next one starts.
+	// size (or the end of the payload) says where the next one starts. A
+	// publisher may cut it to its ConfiguredSize, within its header.
 	if !m.Valid {
 		return nil
 	}
+	if b.Error() != nil {
+		return malformed("truncated DataSetMessage header")
+	}
 
 	var md *ua.DataSetMetaDataType
-	if m.FieldEncoding == message.FieldEncodingRawData || d.opts.MetaData != nil {
+	if m.FieldEncoding == message.FieldEncodingRawData || d.opts.MetaData != nil || d.pos != nil {
 		md = d.metaData(nm, m)
 	}
 	var err error

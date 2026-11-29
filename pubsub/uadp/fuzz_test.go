@@ -22,6 +22,8 @@ func FuzzDecode(f *testing.F) {
 	}
 	f.Add(unhex(f, o6Header+o6PayloadEnc+o6Sig))
 	f.Add(unhex(f, o6HeaderNoSec+o6PayloadDec))
+	// DataSetMessages without PayloadHeader, at the positions below.
+	f.Add(h(f, "01 01 0100 06 01000000 01 0100 06 02000000 01 0100 06 03000000"))
 	f.Add([]byte{0x41, 0x02, 0x01, 0x00, 0x02, 0x00, 0x05, 0x00, 0x03, 0x00, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00})
 	f.Add([]byte{0x91, 0x80, 0x08, 0x01, 0x02, 0x05, 0x00, 0x0a, 0x00})
 	// ActionMetaData and ActionResponder announcements.
@@ -43,7 +45,28 @@ func FuzzDecode(f *testing.F) {
 		MetaData: metaLookup(md),
 		Security: requireSecurity(ua.MessageSecurityModeNone, ks),
 	}
+	// Where Decode finds the DataSetMessages does not depend on the bytes.
+	positions := []MessagePosition{{DataSetOffset: 9, DataSetWriterID: 2}, {}, {DataSetOffset: 17, DataSetWriterID: 3, MetaData: md}, {DataSetOffset: 0xffff}}
+	failed := map[int]bool{}
+	layout := *opts
+	layout.Layout = func(*message.NetworkMessage) []MessagePosition { return positions }
+	layout.PositionError = func(i int, err error) { failed[i] = err != nil }
 	f.Fuzz(func(t *testing.T, b []byte) {
+		clear(failed)
+		if nm, err := Decode(b, &layout); err == nil && nm.Type == message.NetworkMessageDataSet && nm.Action == nil && nm.Chunk == nil &&
+			nm.UADPMask&ua.UADPNetworkMessageContentMaskPayloadHeader == 0 {
+			if len(nm.Messages) != len(positions) {
+				t.Fatalf("%d DataSetMessages for %d positions", len(nm.Messages), len(positions))
+			}
+			for i, m := range nm.Messages {
+				if (m == nil) != failed[i] {
+					t.Fatalf("position %d: message %v, failed %v", i, m, failed[i])
+				}
+			}
+			if len(failed) == 0 {
+				_, _ = Encode(nm, &EncodeOptions{MetaData: metaLookup(md)})
+			}
+		}
 		nm, err := Decode(b, opts)
 		if err != nil {
 			return

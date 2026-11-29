@@ -858,17 +858,72 @@ CPU and the network are the limit.
 | DataSetWriters of a WriterGroup | the DataSetWriterIds, unique in the group (UInt16) |
 | NetworkMessages per PublishingInterval | no limit; NetworkMessageNumber counts to 65535 |
 | NetworkMessage size, UDP | `MaxNetworkMessageSize` of the group, at most 65507 bytes over IPv4 and 65527 bytes over IPv6 (also the size if 0) |
-| DataSetMessages of a UADP NetworkMessage | 255; 1 without PayloadHeader or with `AscendingWriterIdSingle` |
-| Payload of a DataSetMessage that shares its NetworkMessage | 65535 bytes, header included (the UInt16 Sizes of Part 14 §7.2.4.5.3) |
+| DataSetMessages of a UADP NetworkMessage | 255 with PayloadHeader, those above go to further NetworkMessages; 1 with `AscendingWriterIdSingle`, with PromotedFields, and without PayloadHeader if the ordering is `Undefined` and the writers have no static position |
+| Payload of a UADP NetworkMessage with several DataSetMessages | 65535 bytes, Sizes included (Part 14 §7.2.4.5.3); the DataSetMessages above it go to further NetworkMessages |
 | Payload of a DataSetMessage alone in its NetworkMessage | `MaxNetworkMessageSize`; above it chunks (below), which the subscriber takes up to 2 MiB by default |
 | Fields of a DataSetMessage | 65535 |
 | PublishingInterval | any finite number of milliseconds above 0, fractions included; a group that cannot keep up skips intervals |
 
-A group whose writers exceed 255 DataSetMessages, or one of whose
-DataSetMessages exceeds 65535 bytes, in one NetworkMessage counts an encode
-error: use `AscendingWriterIdSingle`, or several groups. The shortest
-PublishingInterval a machine sustains depends on it and on the group: the
-interval is a Go timer, without real-time guarantees.
+The shortest PublishingInterval a machine sustains depends on it and on the
+group: the interval is a Go timer, without real-time guarantees.
+
+## Distribution and fixed layout
+
+How the DataSetMessages of a UADP WriterGroup are distributed over
+NetworkMessages (Part 14 §6.3.1.1.3):
+
+- `Undefined` and `AscendingWriterId` fill up each NetworkMessage, in the order
+  of the configuration or of the DataSetWriterIds, up to MaxNetworkMessageSize,
+  the signature included (§6.2.5.5). A new one begins at 65535 bytes of payload
+  (§7.2.4.5.3), with PayloadHeader at 255 DataSetMessages, at another
+  DataSetClassId if the header carries it, and with PromotedFields for each
+  DataSetMessage (Tables 97 and 154).
+- `AscendingWriterIdSingle` sends one DataSetMessage per NetworkMessage.
+
+A DataSetWriter with a NetworkMessageNumber and a DataSetOffset in its
+UADPDataSetWriterMessageDataType has a static position (§6.3.1.3), with and
+without PayloadHeader:
+
+- Its DataSetMessage is at byte DataSetOffset of the NetworkMessage with that
+  number. The offset counts from the beginning of the NetworkMessage, headers
+  and security header included; that of the first DataSetMessage is the size of
+  these headers (`uadp.Overhead`). The room up to the next DataSetOffset is
+  filled with zero bytes.
+- A DataSetMessage is padded to its ConfiguredSize with zero bytes; one that is
+  larger is sent with the valid bit false and counts as failed (§6.3.1.3.3).
+  The ConfiguredSize is applied without a static position too.
+- The place of a writer that is disabled, or has no message in an interval, is
+  sent with the valid bit false (§6.3.1.3.5). A NetworkMessage in which no
+  writer has a message is not sent. The place of an event writer takes one
+  event in an interval, the others follow in the next ones.
+- The writers without a static position follow in NetworkMessages with higher
+  numbers.
+- A layout that cannot be sent as configured is an encode error and its
+  messages are lost: nothing is sent in another place. That is a first
+  DataSetOffset that is not the end of the headers, two writers at one offset,
+  an order that contradicts the DataSetOrdering, or a NetworkMessage above
+  MaxNetworkMessageSize.
+
+A DataSetReader with UADPDataSetReaderMessageDataType settings (§6.3.1.4):
+
+- GroupVersion: a NetworkMessage of another GroupVersion, or without one, is
+  refused. It counts as VersionMismatch and FailedDataSetMessages, not as
+  malformed, and the reader asks for the DataSetMetaData of its writer. The
+  reader takes the new layout with a new configuration. 0 takes any version.
+- NetworkMessageNumber: the reader takes the NetworkMessages with this number;
+  one without the field has number 1. 0 takes any.
+- DataSetOffset: without PayloadHeader the reader takes the DataSetMessage at
+  this byte of the NetworkMessage, and only that. Readers without DataSetOffset
+  take the first DataSetMessage. A DataSetMessage that cannot be decoded at its
+  offset fails for its reader only. With PayloadHeader the DataSetWriterId says
+  which DataSetMessage is the reader's, and the offset is not used.
+
+The ConfigurationVersion of a DataSetMessage is compared with the
+DataSetMetaData of the reader (§6.2.3.2.6, Table 162). Another MajorVersion is
+refused. Another MinorVersion beside the same MajorVersion is taken, fields
+were appended, and the reader asks for the new DataSetMetaData; without
+MajorVersion in the message it is refused, as a new MajorVersion changes the
+MinorVersion too.
 
 ## Chunked NetworkMessages
 

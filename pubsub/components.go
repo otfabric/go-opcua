@@ -160,6 +160,11 @@ type dataSetWriter struct {
 	uadpMask ua.UADPDataSetMessageContentMask
 	jsonMask ua.JSONDataSetMessageContentMask
 	brokerTS *ua.BrokerDataSetWriterTransportDataType
+	// The ConfiguredSize, NetworkMessageNumber and DataSetOffset of a UADP
+	// writer (Part 14 §6.3.1.3.3 to §6.3.1.3.5).
+	size     uint16
+	nmNumber uint16
+	dsOffset uint16
 
 	// Publishing state, guarded by PubSub.mu.
 	running     bool
@@ -174,6 +179,11 @@ type dataSetWriter struct {
 	evCancel    func()
 	events      [][]*ua.Variant
 }
+
+// placed reports whether the DataSetMessages of the writer have a static
+// position: "If the value of one of the two parameters is 0, the position is
+// not guaranteed to be static" (Part 14 §6.3.1.3.1).
+func (w *dataSetWriter) placed() bool { return w.nmNumber != 0 && w.dsOffset != 0 }
 
 func (w *dataSetWriter) config() *ua.DataSetWriterDataType {
 	out, _ := clone(w.cfg)
@@ -211,6 +221,11 @@ type dataSetReader struct {
 	timeout  time.Duration
 	mode     ua.MessageSecurityMode
 	groupID  string
+	// The GroupVersion, NetworkMessageNumber and DataSetOffset of a UADP
+	// reader (Part 14 §6.3.1.4.1 to §6.3.1.4.3), 0 if not set.
+	groupVersion uint32
+	nmNumber     uint16
+	dsOffset     uint16
 
 	// Subscribing state, guarded by PubSub.mu.
 	running  bool
@@ -792,6 +807,7 @@ func (p *PubSub) addWriterLocked(g *writerGroup, in *ua.DataSetWriterDataType) (
 	switch ms := eoValue(cfg.MessageSettings).(type) {
 	case *ua.UADPDataSetWriterMessageDataType:
 		w.uadpMask = ms.DataSetMessageContentMask
+		w.size, w.nmNumber, w.dsOffset = ms.ConfiguredSize, ms.NetworkMessageNumber, ms.DataSetOffset
 	case *ua.JSONDataSetWriterMessageDataType:
 		w.jsonMask = ms.DataSetMessageContentMask
 	default:
@@ -1009,6 +1025,9 @@ func (p *PubSub) addReaderLocked(g *readerGroup, in *ua.DataSetReaderDataType) (
 		streams: map[streamKey]*stream{},
 	}
 	r.pub, r.hasPub, _ = publisherIDOf(cfg.PublisherID)
+	if ms, ok := eoValue(cfg.MessageSettings).(*ua.UADPDataSetReaderMessageDataType); ok {
+		r.groupVersion, r.nmNumber, r.dsOffset = ms.GroupVersion, ms.NetworkMessageNumber, ms.DataSetOffset
+	}
 	if ts, ok := eoValue(cfg.TransportSettings).(*ua.BrokerDataSetReaderTransportDataType); ok {
 		r.brokerTS = ts
 	}

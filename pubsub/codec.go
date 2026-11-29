@@ -45,6 +45,11 @@ type codec interface {
 	// of header. The JSON mapping has no chunks.
 	EncodeChunks(nm *message.NetworkMessage, opts *uadp.EncodeOptions, maxSize int) ([][]byte, error)
 	DecodeReassembled(header *message.NetworkMessage, payload []byte, opts *decodeOptions) (*message.NetworkMessage, error)
+	// MessageSize and Overhead return the sizes of a UADP DataSetMessage
+	// and of the headers and the signature of its NetworkMessage, for the
+	// distribution over NetworkMessages. The JSON mapping has none.
+	MessageSize(nm *message.NetworkMessage, m *message.DataSetMessage, opts *uadp.EncodeOptions) (int, error)
+	Overhead(nm *message.NetworkMessage, opts *uadp.EncodeOptions) (header, trailer int, err error)
 	// EncodeMetaData and DecodeMetaData handle the "ua-metadata" messages
 	// of the JSON mapping.
 	EncodeMetaData(m *jsonmsg.MetaDataMessage) ([]byte, error)
@@ -92,6 +97,14 @@ func (uadpCodec) DecodeReassembled(header *message.NetworkMessage, payload []byt
 	return uadp.DecodeReassembled(header, payload, &opts.DecodeOptions)
 }
 
+func (uadpCodec) MessageSize(nm *message.NetworkMessage, m *message.DataSetMessage, opts *uadp.EncodeOptions) (int, error) {
+	return uadp.MessageSize(nm, m, opts)
+}
+
+func (uadpCodec) Overhead(nm *message.NetworkMessage, opts *uadp.EncodeOptions) (header, trailer int, err error) {
+	return uadp.Overhead(nm, opts)
+}
+
 func (uadpCodec) EncodeMetaData(*jsonmsg.MetaDataMessage) ([]byte, error) {
 	return nil, errNoJSONMetaData
 }
@@ -125,6 +138,14 @@ func (jsonCodec) EncodeChunks(*message.NetworkMessage, *uadp.EncodeOptions, int)
 
 func (jsonCodec) DecodeReassembled(*message.NetworkMessage, []byte, *decodeOptions) (*message.NetworkMessage, error) {
 	return nil, errNoJSONChunks
+}
+
+func (jsonCodec) MessageSize(*message.NetworkMessage, *message.DataSetMessage, *uadp.EncodeOptions) (int, error) {
+	return 0, errNoJSONChunks
+}
+
+func (jsonCodec) Overhead(*message.NetworkMessage, *uadp.EncodeOptions) (header, trailer int, err error) {
+	return 0, 0, errNoJSONChunks
 }
 
 func (jsonCodec) EncodeMetaData(m *jsonmsg.MetaDataMessage) ([]byte, error) {

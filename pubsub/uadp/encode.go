@@ -58,10 +58,8 @@ func (e *encoder) check() error {
 		switch n := len(nm.Messages); {
 		case n == 0:
 			return malformed("a DataSet NetworkMessage needs a DataSetMessage")
-		case n > maxMessages:
-			return malformed("%d DataSetMessages, at most %d fit into a NetworkMessage", n, maxMessages)
-		case n > 1 && !e.has(ua.UADPNetworkMessageContentMaskPayloadHeader):
-			return malformed("%d DataSetMessages need the PayloadHeader", n)
+		case n > maxMessages && e.has(ua.UADPNetworkMessageContentMaskPayloadHeader):
+			return malformed("%d DataSetMessages, at most %d fit into a NetworkMessage with PayloadHeader", n, maxMessages)
 		}
 	case message.NetworkMessageDiscoveryResponse:
 		if nm.Discovery == nil {
@@ -85,7 +83,7 @@ func (e *encoder) encode() ([]byte, error) {
 	payloadHeader := nm.Type == message.NetworkMessageDataSet && e.has(ua.UADPNetworkMessageContentMaskPayloadHeader)
 
 	b := ua.NewBuffer(make([]byte, 0, 256))
-	if err := e.writeHeader(b, payloadHeader); err != nil {
+	if err := e.writeHeader(b, payloadHeader, e.sec != nil); err != nil {
 		return nil, err
 	}
 	if e.sec != nil {
@@ -130,7 +128,7 @@ func (e *encoder) encode() ([]byte, error) {
 
 // writeHeader writes the NetworkMessage header up to the PromotedFields, the
 // security header excluded.
-func (e *encoder) writeHeader(b *ua.Buffer, payloadHeader bool) error {
+func (e *encoder) writeHeader(b *ua.Buffer, payloadHeader, secured bool) error {
 	nm := e.nm
 	// Flags. ExtendedFlags1 and 2 are written only if a bit of them is set
 	// (open62541: UA_NetworkMessage_ExtendedFlags1Enabled).
@@ -155,7 +153,7 @@ func (e *encoder) writeHeader(b *ua.Buffer, payloadHeader bool) error {
 	if e.has(ua.UADPNetworkMessageContentMaskDataSetClassID) {
 		ext1 |= ext1DataSetClassID
 	}
-	if e.sec != nil {
+	if secured {
 		ext1 |= ext1Security
 	}
 	if e.has(ua.UADPNetworkMessageContentMaskTimestamp) {
@@ -264,28 +262,26 @@ func writePublisherID(b *ua.Buffer, p message.PublisherID) {
 	}
 }
 
-// encodePayload writes the Sizes (if there is more than one DataSetMessage)
-// and the DataSetMessages.
+// encodePayload writes the Sizes (with a PayloadHeader, if there is more than
+// one DataSetMessage) and the DataSetMessages. Without PayloadHeader the
+// receiver knows their positions from its configuration.
 func (e *encoder) encodePayload(b *ua.Buffer, payloadHeader bool) error {
-	msgs := e.nm.Messages
-	if len(msgs) == 1 {
-		return e.encodeDataSetMessage(b, msgs[0])
+	sizes := payloadHeader && len(e.nm.Messages) > 1
+	pos := b.Len()
+	if sizes {
+		pos += 2 * len(e.nm.Messages)
 	}
-	bodies := make([][]byte, len(msgs))
-	for i, m := range msgs {
-		mb := ua.NewBuffer(nil)
-		if err := e.encodeDataSetMessage(mb, m); err != nil {
-			return err
-		}
-		// Part 14: a DataSetMessage that does not fit into the UInt16
-		// size belongs into a NetworkMessage of its own.
-		if mb.Len() > math.MaxUint16 {
-			return malformed("DataSetMessage %d has %d bytes, more than its UInt16 size", i, mb.Len())
-		}
-		bodies[i] = mb.Bytes()
+	bodies, err := e.layOut(pos)
+	if err != nil {
+		return err
 	}
-	if payloadHeader {
-		for _, body := range bodies {
+	if sizes {
+		for i, body := range bodies {
+			// Part 14: a DataSetMessage that does not fit into the
+			// UInt16 size belongs into a NetworkMessage of its own.
+			if len(body) > math.MaxUint16 {
+				return malformed("DataSetMessage %d has %d bytes, more than its UInt16 size", i, len(body))
+			}
 			b.WriteUint16(uint16(len(body)))
 		}
 	}

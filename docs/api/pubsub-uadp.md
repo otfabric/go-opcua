@@ -51,6 +51,12 @@ const (
 Defaults of [ReassemblerOptions](#type-reassembleroptions).
 
 ```go
+const MaxMessages = maxMessages
+```
+
+MaxMessages is the largest number of DataSetMessages of a NetworkMessage with PayloadHeader, whose Count is a Byte (Part 14 §7.2.4.5.2 Table 160).
+
+```go
 const (
 	// MaxNonceLength is the largest MessageNonce accepted (open62541:
 	// UA_NETWORKMESSAGE_MAX_NONCE_LENGTH).
@@ -62,6 +68,12 @@ const (
 ```
 
 Limits of the decoder. Every count and length read from the wire is bounded by them and by the bytes that are actually left.
+
+```go
+const MaxPayloadSize = math.MaxUint16
+```
+
+MaxPayloadSize is the largest payload of a NetworkMessage with several DataSetMessages, the Sizes included: "If the payload size exceeds 65535, the DataSetMessages shall be allocated to separate NetworkMessages" (Part 14 §7.2.4.5.3 Table 161).
 
 ```go
 const UADPVersion = 1
@@ -133,7 +145,7 @@ func Encode(nm *message.NetworkMessage, opts *EncodeOptions) ([]byte, error)
 
 Encode encodes a NetworkMessage.
 
-A NetworkMessage of type NetworkMessageDataSet needs at least one DataSetMessage, and the PayloadHeader when it has more than one. A NetworkMessage of type NetworkMessageDiscoveryResponse carries nm.Discovery, one of type NetworkMessageDiscoveryRequest nm.Request; the PayloadHeader bit of the mask is ignored for them. With nm.Chunk set Encode writes that one chunk: the PayloadHeader is then the DataSetWriterId of the single DataSetMessage of nm. The WriterGroupId, GroupVersion, NetworkMessageNumber and SequenceNumber bits only take effect together with the GroupHeader bit. nm.Security is ignored: the security header follows from opts. Encode does not modify nm.
+A NetworkMessage of type NetworkMessageDataSet needs at least one DataSetMessage. Without PayloadHeader the DataSetMessages follow each other and only their configuration tells a receiver where they are (Part 14 §6.3.1.3, Annex A.2.1): the ConfiguredSize and DataSetOffset of a DataSetMessage are applied with and without PayloadHeader. A DataSetOffset other than the position the DataSetMessage has is an error, except that the DataSetMessage in front of it is padded up to it, or written as not valid if it is larger. A NetworkMessage of type NetworkMessageDiscoveryResponse carries nm.Discovery, one of type NetworkMessageDiscoveryRequest nm.Request; the PayloadHeader bit of the mask is ignored for them. With nm.Chunk set Encode writes that one chunk: the PayloadHeader is then the DataSetWriterId of the single DataSetMessage of nm. The WriterGroupId, GroupVersion, NetworkMessageNumber and SequenceNumber bits only take effect together with the GroupHeader bit. nm.Security is ignored: the security header follows from opts. Encode does not modify nm.
 
 For a secured message the caller increments opts.NonceSequence for every message; MessageNonces must never repeat for the same keys, since AES-CTR with a repeated counter block reveals the plaintext.
 
@@ -146,6 +158,22 @@ func EncodeChunks(nm *message.NetworkMessage, opts *EncodeOptions, maxSize int) 
 EncodeChunks encodes nm as chunk NetworkMessages of at most maxSize bytes each, security included. nm is a NetworkMessage of type NetworkMessageDataSet with exactly one DataSetMessage (an action message too), or a discovery announcement; discovery probes are not chunked. Use it for a NetworkMessage that Encode makes larger than maxSize.
 
 The MessageSequenceNumber of the chunks is the low 16 bits of the SequenceNumber of the DataSetMessage, or the SequenceNumber of the announcement. Chunk i carries the GroupHeader SequenceNumber and NetworkMessageNumber of nm plus i: the caller advances its counters by the number of chunks. A secured chunk takes its MessageNonce from opts.NextNonceSequenceForToken or opts.NextNonceSequence, or from opts.NonceSequence plus i.
+
+### func MessageSize
+
+```go
+func MessageSize(nm *message.NetworkMessage, m *message.DataSetMessage, opts *EncodeOptions) (int, error)
+```
+
+MessageSize returns the bytes m takes in nm, without the padding to its ConfiguredSize.
+
+### func Overhead
+
+```go
+func Overhead(nm *message.NetworkMessage, opts *EncodeOptions) (header, trailer int, err error)
+```
+
+Overhead returns the bytes of nm in front of its payload, the PayloadHeader of its Messages and the security header included, and those behind it (the signature). It takes no nonce sequence number. Every further DataSetMessage adds 2 bytes of PayloadHeader, and 2 bytes of Sizes to the payload of a NetworkMessage with PayloadHeader and more than one.
 
 ### func PeekAction
 
@@ -185,6 +213,18 @@ type DecodeOptions struct {
 	// fields and to name fields. Without a PayloadHeader the
 	// DataSetWriterId is unknown and passed as 0.
 	MetaData message.MetaDataLookup
+	// Layout, if set, is called for a NetworkMessage of DataSetMessages
+	// without PayloadHeader, once its security is checked, and returns
+	// where in it the DataSetMessages are that the receiver knows (Part 14
+	// §6.3.1.4, Annex A.2.1): Messages of the decoded NetworkMessage are
+	// those, in the same order, each with its DataSetOffset. It is not
+	// called for a chunk or an action message. Without Layout, or if it
+	// returns nil, the first DataSetMessage is decoded.
+	Layout func(header *message.NetworkMessage) []MessagePosition
+	// PositionError, if set, is called with the error of the i-th position
+	// of Layout, whose element of Messages is nil then; the other
+	// positions are decoded. Without it Decode fails.
+	PositionError func(i int, err error)
 }
 ```
 
@@ -219,6 +259,24 @@ type EncodeOptions struct {
 ```
 
 EncodeOptions control Encode.
+
+### type MessagePosition
+
+```go
+type MessagePosition struct {
+	// DataSetOffset is the position of the DataSetMessage in bytes from
+	// the beginning of the NetworkMessage (§6.3.1.4.3); 0 is the beginning
+	// of the payload, where the first DataSetMessage is.
+	DataSetOffset uint16
+	// DataSetWriterID is reported in the decoded DataSetMessage and asked
+	// for with [DecodeOptions.MetaData].
+	DataSetWriterID uint16
+	// MetaData, if set, is the DataSetMetaData of the DataSetMessage.
+	MetaData *ua.DataSetMetaDataType
+}
+```
+
+MessagePosition is the place of a DataSetMessage in a NetworkMessage without PayloadHeader, where "the Subscriber must know the number and size of DataSetMessages from the DataSetReader configuration" (Part 14 §7.2.4.4.2 Table 154).
 
 ### type Reassembler
 
