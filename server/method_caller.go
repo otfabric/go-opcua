@@ -22,6 +22,8 @@ type MethodCaller struct {
 	// Identity is the user identity token of the session, without the
 	// password of a UserNameIdentityToken.
 	Identity ua.IdentityToken
+	// userID is the ClientUserId of the session for audit events.
+	userID string
 	// Roles are the role NodeIds granted to the session.
 	Roles []*ua.NodeID
 	// AuditEntryID is the AuditEntryId of the request header (Part 4
@@ -64,7 +66,8 @@ func withMethodCaller(ctx context.Context, sess *session, sc *uasc.SecureChannel
 	}
 	if sess != nil {
 		c.SessionID = sess.ID
-		c.Identity = sess.identityToken
+		c.Identity = sess.handle().Identity()
+		c.userID = sess.clientUserID()
 		c.Roles = slices.Clone(sess.currentRoles())
 		sess.diag.mu.Lock()
 		if d := sess.diag.client; d != nil {

@@ -244,8 +244,12 @@ func (s *Server) activateSessionDone(sc *uasc.SecureChannel, req *ua.ActivateSes
 	if bad {
 		msg += ": " + st.Error()
 	}
+	user := auditUserID(tok)
+	if !bad && sess != nil {
+		user = sess.clientUserID()
+	}
 	ev := s.securityAuditEvent(id.AuditActivateSessionEventType, auditSourceActivate, msg, st,
-		auditUserID(tok), auditEntryOf(req.RequestHeader))
+		user, auditEntryOf(req.RequestHeader))
 	f := ev.Fields
 	f["SessionId"] = ua.MustVariant(sessionID)
 	certs := make([]*ua.ExtensionObject, 0, len(req.ClientSoftwareCertificates))
@@ -276,7 +280,7 @@ func (s *Server) auditSessionEnd(sess *session, reason SessionCloseReason) {
 		source = auditSourceTerminated
 	}
 	ev := s.securityAuditEvent(id.AuditSessionEventType, source, "session "+reason.String(), ua.StatusOK,
-		auditUserID(sess.identityToken), "")
+		sess.clientUserID(), "")
 	ev.Fields["SessionId"] = ua.MustVariant(sess.ID)
 	s.emitAudit(ev)
 }
@@ -390,7 +394,8 @@ func withoutSecrets(tok ua.IdentityToken) ua.IdentityToken {
 }
 
 // auditUserID is the ClientUserId of an audit event of a user (Part 5
-// §6.4.3).
+// §6.4.3). The owner of an issued token is known of an accepted one only
+// (session.clientUserID).
 func auditUserID(tok ua.IdentityToken) string {
 	switch t := tok.(type) {
 	case *ua.UserNameIdentityToken:

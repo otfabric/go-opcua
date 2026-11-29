@@ -213,6 +213,7 @@ type serverConfig struct {
 	usernameValidator          UsernameValidator
 	x509UserValidator          X509UserValidator
 	issuedTokenValidator       IssuedTokenValidator
+	issuedTokenOwner           IssuedTokenOwner
 	issuedTokenType            string // WithIssuedTokenPolicy
 	issuerEndpointURL          string // WithIssuedTokenPolicy
 	clientCertificateValidator ClientCertificateValidator

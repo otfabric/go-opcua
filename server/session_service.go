@@ -317,9 +317,16 @@ func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureCha
 	// that contains the same ClientUserId as the token currently associated
 	// with the Session" (Part 4 §5.7.3.1) when the session moves to another
 	// channel.
-	if rebind && !sameIdentity(sess.identityToken, identity) {
+	issued := s.srv.issuedUserOf(ctx, identity)
+	current, currentIssued := sess.identity()
+	if rebind && !sameIdentity(current, identity, currentIssued, issued) {
 		s.srv.cfg.logger.Warn("ActivateSession rejected: new channel with another user identity")
 		return nil, ua.StatusBadIdentityChangeNotSupported
+	}
+
+	hdr := responseHeader(req.RequestHeader.RequestHandle, ua.StatusOK)
+	if st := s.issueEphemeralKey(sc, sess, req.RequestHeader, hdr, false); st != ua.StatusOK {
+		return nil, st
 	}
 
 	sess.serverNonce = nonce
@@ -328,16 +335,12 @@ func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureCha
 	// clear text; the session keeps it without (Session.Identity). The
 	// managed RoleSet adds the roles whose rules the session complies with
 	// (roleset.go).
-	s.srv.grantRoles(sc, sess, identity)
+	grant := s.srv.rolesFor(sc, sess, identity)
 	if uname, ok := identity.(*ua.UserNameIdentityToken); ok {
 		identity = withoutSecrets(uname)
 	}
-	sess.identityToken = identity
-
-	hdr := responseHeader(req.RequestHeader.RequestHandle, ua.StatusOK)
-	if st := s.issueEphemeralKey(sc, sess, req.RequestHeader, hdr, false); st != ua.StatusOK {
-		return nil, st
-	}
+	sess.setIdentity(identity, issued)
+	grant()
 
 	if sc != nil {
 		sess.channel.Store(sc)
@@ -931,9 +934,10 @@ func sameChannelSecurity(a, b *uasc.SecureChannel) bool {
 		bytes.Equal(a.RemoteCertificate(), b.RemoteCertificate())
 }
 
-// sameIdentity reports whether the user identity tokens a and b name the same
-// user: same token type and the same user name, certificate or issued token.
-func sameIdentity(a, b ua.IdentityToken) bool {
+// sameIdentity reports whether the user identity tokens a and b, of the
+// issued users ia and ib, name the same user: same token type and the same
+// user name, certificate or owner of the issued token.
+func sameIdentity(a, b ua.IdentityToken, ia, ib issuedUser) bool {
 	if tokenTypeOf(a) != tokenTypeOf(b) {
 		return false
 	}
@@ -944,6 +948,8 @@ func sameIdentity(a, b ua.IdentityToken) bool {
 	case *ua.X509IdentityToken:
 		bt, _ := b.(*ua.X509IdentityToken)
 		return bt != nil && bytes.Equal(at.CertificateData, bt.CertificateData)
+	case *ua.IssuedIdentityToken:
+		return ia.same(ib)
 	}
 	return true
 }

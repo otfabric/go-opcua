@@ -246,9 +246,9 @@ func annotationUser(sess *session) string {
 	if sess == nil {
 		return ""
 	}
-	switch sess.identityToken.(type) {
+	switch sess.handle().Identity().(type) {
 	case *ua.UserNameIdentityToken, *ua.X509IdentityToken, *ua.IssuedIdentityToken:
-		return auditUserID(sess.identityToken)
+		return sess.clientUserID()
 	}
 	return ""
 }

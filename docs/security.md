@@ -733,6 +733,8 @@ s, err := server.New(
 
 The client presents a token from an Authorization Service (`opcua.AuthIssuedToken`); the server accepts it only through `server.WithIssuedTokenValidator`. The IssuedToken UserTokenPolicy tells clients which kind of token the server takes: its IssuedTokenType is a URI, `server.IssuedTokenTypeJWT` for JSON Web Tokens (Part 6 §6.5.2.2), and its IssuerEndpointUrl depends on the Authorization Service, for a JWT a JSON object with the fields of Part 6 §6.5.2.2 (Part 4 §7.41). Set both with `server.WithIssuedTokenPolicy`; without it both are empty.
 
+The ClientUserId of an issued token is "a string that represents the owner of the token" (Part 5 §6.4.3). For a JWT, announced with `IssuedTokenTypeJWT`, the server takes the `iss` claim concatenated with the `sub` claim, or `sub` without an `iss`; `server.WithIssuedTokenOwner` gives the owner of any other token, or another owner of a JWT. The audit events and the session diagnostics report it as the ClientUserId. A session moves to another SecureChannel (Part 4 §5.7.3.1), and its subscriptions to another session (§5.14.7.1), with another token of the same owner, such as a refreshed JWT. A token whose owner the server does not know is of the same user as the very same token only.
+
 ```go
 s, err := server.New(
     server.EnableAuthMode(ua.UserTokenTypeIssuedToken),

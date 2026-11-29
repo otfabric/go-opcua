@@ -1332,11 +1332,15 @@ func (c *Condition) shelveExpired(gen uint64) {
 // --- caller identity --------------------------------------------------------
 
 // clientUserID is the ClientUserId of a method call (Part 9 §5.5.2): the
-// user name, the subject of an X.509 identity, or "Anonymous".
+// user name, the subject of an X.509 identity, the owner of an issued token
+// the server knows (issued_token_user.go), or "Anonymous".
 func clientUserID(ctx context.Context) string {
 	caller, ok := MethodCallerFromContext(ctx)
 	if !ok || caller == nil {
 		return ""
+	}
+	if caller.userID != "" {
+		return caller.userID
 	}
 	return auditUserID(caller.Identity)
 }

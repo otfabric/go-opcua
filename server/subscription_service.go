@@ -702,11 +702,11 @@ func (s *SubscriptionService) TransferSubscriptions(ctx context.Context, sc *uas
 
 // sameUser reports whether the session to is used by the user who owns the
 // subscriptions of the session from, which is the condition for transferring
-// them (Part 4 §5.14.7.1): the same user name, the same user certificate, or
-// for anonymous users and issued tokens, which do not identify anybody across
-// sessions, the same client application certificate. Two anonymous sessions
-// without an application certificate (no security) cannot be told apart and
-// count as the same.
+// them (Part 4 §5.14.7.1): the same user name, the same user certificate, the
+// same owner of the issued token, or for anonymous users, who do not identify
+// anybody across sessions, the same client application certificate. Two
+// anonymous sessions without an application certificate (no security) cannot
+// be told apart and count as the same.
 func sameUser(from, to *session) bool {
 	if from == nil || to == nil {
 		return false
@@ -714,24 +714,10 @@ func sameUser(from, to *session) bool {
 	if from == to {
 		return true
 	}
-	sameApplication := bytes.Equal(from.remoteCertificate, to.remoteCertificate)
-	switch a := from.identityToken.(type) {
-	case *ua.UserNameIdentityToken:
-		b, ok := to.identityToken.(*ua.UserNameIdentityToken)
-		return ok && a != nil && b != nil && a.UserName == b.UserName
-	case *ua.X509IdentityToken:
-		b, ok := to.identityToken.(*ua.X509IdentityToken)
-		return ok && a != nil && b != nil && bytes.Equal(a.CertificateData, b.CertificateData)
-	case *ua.IssuedIdentityToken:
-		_, ok := to.identityToken.(*ua.IssuedIdentityToken)
-		return ok && sameApplication
-	default: // anonymous
-		switch to.identityToken.(type) {
-		case nil, *ua.AnonymousIdentityToken:
-			return sameApplication
-		}
-		return false
-	}
+	a, ia := from.identity()
+	b, ib := to.identity()
+	return sameIdentity(a, b, ia, ib) &&
+		(tokenTypeOf(a) != ua.UserTokenTypeAnonymous || bytes.Equal(from.remoteCertificate, to.remoteCertificate))
 }
 
 // DeleteSubscriptions implements the OPC UA DeleteSubscriptions service.

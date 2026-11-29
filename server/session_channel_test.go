@@ -99,12 +99,16 @@ func TestSameChannelSecurityAndIdentity(t *testing.T) {
 	require.False(t, sameChannelSecurity(a, nil))
 	require.True(t, sameChannelSecurity(nil, nil))
 
+	none := issuedUser{}
 	cert := &ua.X509IdentityToken{CertificateData: []byte("c")}
-	require.True(t, sameIdentity(cert, &ua.X509IdentityToken{CertificateData: []byte("c")}))
-	require.False(t, sameIdentity(cert, &ua.X509IdentityToken{CertificateData: []byte("d")}))
-	require.False(t, sameIdentity(cert, &ua.AnonymousIdentityToken{}))
-	require.True(t, sameIdentity(&ua.AnonymousIdentityToken{}, &ua.AnonymousIdentityToken{}))
-	require.True(t, sameIdentity(&ua.IssuedIdentityToken{}, &ua.IssuedIdentityToken{}))
+	require.True(t, sameIdentity(cert, &ua.X509IdentityToken{CertificateData: []byte("c")}, none, none))
+	require.False(t, sameIdentity(cert, &ua.X509IdentityToken{CertificateData: []byte("d")}, none, none))
+	require.False(t, sameIdentity(cert, &ua.AnonymousIdentityToken{}, none, none))
+	require.True(t, sameIdentity(&ua.AnonymousIdentityToken{}, &ua.AnonymousIdentityToken{}, none, none))
+	issued := &ua.IssuedIdentityToken{}
+	require.False(t, sameIdentity(issued, issued, none, none), "nobody knows whose tokens they are")
+	require.True(t, sameIdentity(issued, issued, issuedUser{key: "a"}, issuedUser{key: "a"}))
+	require.False(t, sameIdentity(issued, issued, issuedUser{key: "a"}, issuedUser{key: "b"}))
 }
 
 func TestCertificateTokenPolicy(t *testing.T) {

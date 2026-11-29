@@ -205,7 +205,7 @@ func (s *Server) observeConnectionClosed(remote net.Addr, opened time.Time) {
 }
 
 func (s *Server) observeSessionActivated(sc *uasc.SecureChannel, sess *session, reactivated bool) {
-	info := sess.obs.activate(sc, sess.identityToken, reactivated, time.Now())
+	info := sess.obs.activate(sc, sess.handle().Identity(), reactivated, time.Now())
 	if o := s.cfg.sessionObserver; o != nil {
 		defer s.recoverObserver("OnSessionActivated")
 		o.OnSessionActivated(info)

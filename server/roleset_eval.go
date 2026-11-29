@@ -382,12 +382,11 @@ func validSubjectCriteria(s string) bool {
 	}
 }
 
-// jwtClaims are the claims of a JSON Web Token the RoleSet uses (Part 6
-// §6.5.2.3, Table 56).
+// jwtClaims are the claims of a JSON Web Token the RoleSet and the
+// ClientUserId use (Part 6 §6.5.2.3, Table 56).
 type jwtClaims struct {
-	Iss    string   `json:"iss"`
-	Roles  []string `json:"roles"`
-	Groups []string `json:"groups"`
+	Sub, Iss      string
+	Roles, Groups []string
 }
 
 // parseJWTClaims returns the claims of a JWT in its compact serialization
@@ -404,9 +403,17 @@ func parseJWTClaims(data []byte) (*jwtClaims, bool) {
 	if err != nil {
 		return nil, false
 	}
-	var c jwtClaims
-	if err := json.Unmarshal(payload, &c); err != nil {
+	// Claim names are case-sensitive (RFC 7519 §10.1.1): "SUB" is not the
+	// subject, which decoding into a struct would take it for.
+	var claims map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &claims); err != nil {
 		return nil, false
+	}
+	var c jwtClaims
+	for name, into := range map[string]any{"sub": &c.Sub, "iss": &c.Iss, "roles": &c.Roles, "groups": &c.Groups} {
+		if raw, ok := claims[name]; ok && json.Unmarshal(raw, into) != nil {
+			return nil, false
+		}
 	}
 	return &c, true
 }
@@ -428,10 +435,10 @@ func (c *jwtClaims) qualified() (roles, groups []string) {
 	return q(c.Roles), q(c.Groups)
 }
 
-// grantRoles sets the roles of the session sess activated with identity
-// over sc: those of the RoleMapper and, with the managed RoleSet, those
-// whose rules the session complies with.
-func (s *Server) grantRoles(sc *uasc.SecureChannel, sess *session, identity ua.IdentityToken) {
+// rolesFor returns the function that grants the session sess its roles when
+// it is activated with identity over sc: those of the RoleMapper and, with
+// the managed RoleSet, those whose rules the session complies with.
+func (s *Server) rolesFor(sc *uasc.SecureChannel, sess *session, identity ua.IdentityToken) func() {
 	rm := s.cfg.roleMapper
 	if rm == nil {
 		rm = DefaultRoleMapper
@@ -439,14 +446,15 @@ func (s *Server) grantRoles(sc *uasc.SecureChannel, sess *session, identity ua.I
 	mapped := rm(identity)
 	rs := s.roleSet
 	if rs == nil {
-		sess.setRoles(mapped)
-		return
+		return func() { sess.setRoles(mapped) }
 	}
 	facts := s.newRoleFacts(sc, sess, identity)
-	sess.rolesMu.Lock()
-	defer sess.rolesMu.Unlock()
-	sess.mappedRoles, sess.roleFacts = mapped, facts
-	sess.roles = rs.rolesOf(mapped, facts)
+	return func() {
+		sess.rolesMu.Lock()
+		defer sess.rolesMu.Unlock()
+		sess.mappedRoles, sess.roleFacts = mapped, facts
+		sess.roles = rs.rolesOf(mapped, facts)
+	}
 }
 
 // rolesOf returns the roles of the RoleMapper, then those the RoleSet

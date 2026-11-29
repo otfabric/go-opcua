@@ -1255,8 +1255,8 @@ sets the Comment of the condition.
 
 An argument of the wrong type is Bad_InvalidArgument with
 inputArgumentResults. The method sets Comment (a null comment keeps it; for
-AddComment it is an error) and ClientUserId (the user name, the certificate subject, `IssuedToken` or
-`Anonymous`). Retain follows the state: an acknowledgeable condition is
+AddComment it is an error) and ClientUserId (the user name, the certificate subject, the owner of an issued
+token or `IssuedToken` when the server does not know it, or `Anonymous`). Retain follows the state: an acknowledgeable condition is
 retained while it is unacknowledged or (if confirmable) unconfirmed, an
 alarm also while it is active; a disabled condition is not retained, reports
 no events and reads `Bad_ConditionDisabled` for its non-identifying
