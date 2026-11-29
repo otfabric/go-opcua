@@ -20,6 +20,7 @@ import (
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/nodeids"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uamethod"
 )
@@ -68,8 +69,8 @@ func (r *Client) method(ctx context.Context, obj *ua.NodeID, name string, fallba
 	}
 	m = ua.NewNumericNodeID(0, fallback)
 	for _, ref := range refs {
-		if ref.BrowseName != nil && ref.BrowseName.Name == name && ref.NodeID != nil {
-			m = ref.NodeID.NodeID
+		if n := nodeids.Target(ref); n != nil && ref.BrowseName != nil && ref.BrowseName.Name == name {
+			m = n
 			break
 		}
 	}
@@ -293,8 +294,8 @@ func (r *Client) child(ctx context.Context, obj *ua.NodeID, name string) (*ua.No
 		return nil, err
 	}
 	for _, ref := range refs {
-		if ref.BrowseName != nil && ref.BrowseName.Name == name && ref.NodeID != nil {
-			return ref.NodeID.NodeID, nil
+		if n := nodeids.Target(ref); n != nil && ref.BrowseName != nil && ref.BrowseName.Name == name {
+			return n, nil
 		}
 	}
 	return nil, fmt.Errorf("remote: %v has no child %q: %w", obj, name, ua.StatusBadNotFound)
@@ -368,13 +369,16 @@ func (r *Client) children(ctx context.Context, parent *ua.NodeID, refType uint32
 	}
 	var out []Component
 	for _, ref := range refs {
-		if ref.NodeID == nil || ref.BrowseName == nil {
+		n := nodeids.Target(ref)
+		if n == nil || ref.BrowseName == nil {
 			continue
 		}
-		if typeDef != 0 && ref.TypeDefinition != nil && ref.TypeDefinition.NodeID != nil && ref.TypeDefinition.NodeID.IntID() != typeDef {
-			continue
+		if typeDef != 0 && ref.TypeDefinition != nil && ref.TypeDefinition.NodeID != nil {
+			if td := nodeids.Local(ref.TypeDefinition); td == nil || td.Namespace() != 0 || td.IntID() != typeDef {
+				continue
+			}
 		}
-		out = append(out, Component{NodeID: ref.NodeID.NodeID, Name: ref.BrowseName.Name})
+		out = append(out, Component{NodeID: n, Name: ref.BrowseName.Name})
 	}
 	return out, nil
 }

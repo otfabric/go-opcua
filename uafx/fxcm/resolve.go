@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/nodeids"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx"
 	"github.com/otfabric/go-opcua/uafx/fxacid"
@@ -228,11 +229,12 @@ func (t *target) publicationDates(ctx context.Context) string {
 	}
 	req := &ua.TranslateBrowsePathsToNodeIDsRequest{}
 	for _, r := range res.Results[0].References {
-		if r == nil || r.NodeID == nil || r.NodeID.NodeID == nil {
+		n := nodeids.Target(r)
+		if n == nil {
 			continue
 		}
 		for _, name := range []string{"NamespaceUri", "NamespacePublicationDate"} {
-			req.BrowsePaths = append(req.BrowsePaths, &ua.BrowsePath{StartingNode: r.NodeID.NodeID, RelativePath: &ua.RelativePath{Elements: []*ua.RelativePathElement{{
+			req.BrowsePaths = append(req.BrowsePaths, &ua.BrowsePath{StartingNode: n, RelativePath: &ua.RelativePath{Elements: []*ua.RelativePathElement{{
 				ReferenceTypeID: ua.NewNumericNodeID(0, id.HasProperty), TargetName: &ua.QualifiedName{Name: name},
 			}}}})
 		}
@@ -247,8 +249,8 @@ func (t *target) publicationDates(ctx context.Context) string {
 	read := &ua.ReadRequest{TimestampsToReturn: ua.TimestampsToReturnNeither}
 	for _, r := range tr.Results {
 		var n *ua.NodeID
-		if r != nil && r.StatusCode == ua.StatusOK && len(r.Targets) == 1 && r.Targets[0].TargetID != nil {
-			n = r.Targets[0].TargetID.NodeID
+		if r != nil && r.StatusCode == ua.StatusOK && len(r.Targets) == 1 && r.Targets[0] != nil {
+			n = nodeids.Local(r.Targets[0].TargetID)
 		}
 		if n == nil {
 			n = ua.NewNumericNodeID(0, 0)
@@ -467,13 +469,12 @@ func (t *target) translate(ctx context.Context, start *ua.NodeID, rp *ua.Relativ
 	}
 	var found []*ua.NodeID
 	for _, tg := range r.Targets {
-		if tg == nil || tg.TargetID == nil || tg.TargetID.NodeID == nil || tg.RemainingPathIndex != 0xffffffff {
+		if tg == nil || tg.RemainingPathIndex != 0xffffffff {
 			continue
 		}
-		if tg.TargetID.ServerIndex != 0 || tg.TargetID.NamespaceURI != "" {
-			continue
+		if n := nodeids.Local(tg.TargetID); n != nil {
+			found = append(found, n)
 		}
-		found = append(found, tg.TargetID.NodeID)
 	}
 	switch len(found) {
 	case 0:
@@ -519,9 +520,8 @@ func (t *target) children(ctx context.Context, parent *ua.NodeID) ([]*ua.Referen
 // child returns the child of parent with the BrowseName (ns, name).
 func child(refs []*ua.ReferenceDescription, ns uint16, name string) *ua.NodeID {
 	for _, r := range refs {
-		if r != nil && r.BrowseName != nil && r.BrowseName.NamespaceIndex == ns && r.BrowseName.Name == name &&
-			r.NodeID != nil && r.NodeID.NodeID != nil && r.NodeID.ServerIndex == 0 && r.NodeID.NamespaceURI == "" {
-			return r.NodeID.NodeID
+		if n := nodeids.Target(r); n != nil && r.BrowseName != nil && r.BrowseName.NamespaceIndex == ns && r.BrowseName.Name == name {
+			return n
 		}
 	}
 	return nil

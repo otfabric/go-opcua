@@ -17,6 +17,7 @@ import (
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/di/diid"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/nodeids"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx"
 	"github.com/otfabric/go-opcua/uafx/fxacid"
@@ -674,10 +675,11 @@ func observeName(ctx context.Context, t *target, fe *ua.NodeID, name string, our
 	}
 	var out []Observed
 	for _, r := range eps {
-		if r == nil || r.BrowseName == nil || r.BrowseName.Name != name || r.NodeID == nil || r.NodeID.NodeID == nil || r.NodeClass != ua.NodeClassObject {
+		n := nodeids.Target(r)
+		if n == nil || r.BrowseName == nil || r.BrowseName.Name != name || r.NodeClass != ua.NodeClassObject {
 			continue
 		}
-		o, err := observeEndpoint(ctx, t, r.NodeID.NodeID, acNS, ours)
+		o, err := observeEndpoint(ctx, t, n, acNS, ours)
 		if err != nil {
 			return nil, err
 		}
@@ -1027,14 +1029,15 @@ func (x *run) reuseDataSets(ctx context.Context, a *acRun) error {
 	refs, _ := a.t.children(ctx, ua.NewNumericNodeID(0, id.PublishSubscribePublishedDataSets))
 	reuse := map[string]bool{}
 	for _, r := range refs {
-		if r == nil || r.BrowseName == nil || r.NodeID == nil || r.NodeID.NodeID == nil {
+		n := nodeids.Target(r)
+		if n == nil || r.BrowseName == nil {
 			continue
 		}
 		want := adds[r.BrowseName.Name]
 		if want == nil {
 			continue
 		}
-		same, err := x.sameDataSet(ctx, a, r.NodeID.NodeID, want)
+		same, err := x.sameDataSet(ctx, a, n, want)
 		if err != nil {
 			return err
 		}

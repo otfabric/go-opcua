@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/nodeids"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uamethod"
 )
@@ -257,17 +258,18 @@ func (g *Client) CertificateGroups(ctx context.Context) ([]CertificateGroup, err
 	}
 	var out []CertificateGroup
 	for _, ref := range refs {
-		if ref.NodeID == nil || ref.BrowseName == nil {
+		group := nodeids.Target(ref)
+		if group == nil || ref.BrowseName == nil {
 			continue
 		}
-		cg := CertificateGroup{Name: ref.BrowseName.Name, Group: ref.NodeID.NodeID}
+		cg := CertificateGroup{Name: ref.BrowseName.Name, Group: group}
 		children, err := g.c.Node(cg.Group).References(ctx, id.HasComponent, ua.BrowseDirectionForward, ua.NodeClassObject, true)
 		if err != nil {
 			return nil, err
 		}
 		for _, c := range children {
-			if c.NodeID != nil && c.BrowseName != nil && c.BrowseName.Name == "TrustList" {
-				cg.TrustList = c.NodeID.NodeID
+			if n := nodeids.Target(c); n != nil && c.BrowseName != nil && c.BrowseName.Name == "TrustList" {
+				cg.TrustList = n
 			}
 		}
 		if cg.TrustList != nil {

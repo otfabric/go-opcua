@@ -211,14 +211,10 @@ func (c *Client) sessionDiagnosticsNode(ctx context.Context, sessionID *ua.NodeI
 	if len(resp.Results) != 1 || resp.Results[0] == nil {
 		return nil, ua.StatusBadUnknownResponse
 	}
-	r := resp.Results[0]
-	if r.StatusCode != ua.StatusOK {
-		return nil, r.StatusCode
-	}
-	if len(r.Targets) == 0 || r.Targets[0] == nil || r.Targets[0].TargetID == nil {
+	if r := resp.Results[0]; r.StatusCode == ua.StatusOK && len(r.Targets) == 0 {
 		return nil, ua.StatusBadNoMatch
 	}
-	return r.Targets[0].TargetID.NodeID, nil
+	return pathTarget(resp.Results[0])
 }
 
 // readValueOK reads the value of a node and fails with its status if it is

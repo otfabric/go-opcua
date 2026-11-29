@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/nodeids"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx"
 	"github.com/otfabric/go-opcua/uafx/fxacid"
@@ -130,7 +131,8 @@ func readActual(ctx context.Context, t *target, n *ua.NodeID) (*actual, error) {
 		return r.ReferenceTypeID != nil && r.ReferenceTypeID.Namespace() == ns && r.ReferenceTypeID.IntID() == i && r.ReferenceTypeID.Type() != ua.NodeIDTypeString
 	}
 	for _, r := range refs {
-		if r == nil || r.NodeID == nil || r.NodeID.NodeID == nil || !r.IsForward {
+		target := nodeids.Target(r)
+		if target == nil || !r.IsForward {
 			continue
 		}
 		name := ""
@@ -139,11 +141,11 @@ func readActual(ctx context.Context, t *target, n *ua.NodeID) (*actual, error) {
 		}
 		switch {
 		case isRef(r, acNS, fxacid.ToDataSetReader):
-			a.reader, a.readerName = r.NodeID.NodeID, name
+			a.reader, a.readerName = target, name
 		case isRef(r, acNS, fxacid.ToDataSetWriter):
-			a.writer, a.writerName = r.NodeID.NodeID, name
+			a.writer, a.writerName = target, name
 		case isRef(r, 0, id.Controls):
-			a.controls = append(a.controls, r.NodeID.NodeID)
+			a.controls = append(a.controls, target)
 		}
 	}
 	names := []string{"Mode", "InputVariables", "OutputVariables", "IsPersistent", "CleanupTimeout", "RelatedEndpoint"}

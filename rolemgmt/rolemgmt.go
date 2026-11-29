@@ -29,6 +29,7 @@ import (
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/nodeids"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uamethod"
 )
@@ -77,11 +78,11 @@ func (s *RoleSet) Roles(ctx context.Context) ([]*Role, error) {
 
 // isRole reports a reference to an Object whose TypeDefinition is RoleType.
 func isRole(r *ua.ReferenceDescription) bool {
-	if r == nil || r.NodeID == nil || r.NodeID.NodeID == nil || r.TypeDefinition == nil || r.TypeDefinition.NodeID == nil {
+	if nodeids.Target(r) == nil {
 		return false
 	}
-	td := r.TypeDefinition.NodeID
-	return td.Namespace() == 0 && td.IntID() == id.RoleType
+	td := nodeids.Local(r.TypeDefinition)
+	return td != nil && td.Namespace() == 0 && td.IntID() == id.RoleType
 }
 
 // Role returns the role Object nodeID of the server.
@@ -337,9 +338,9 @@ func (r *resolver) browse(ctx context.Context, refType uint32, class ua.NodeClas
 	}
 	out := map[string]*ua.NodeID{}
 	for _, ref := range refs {
-		if ref.BrowseName != nil && ref.BrowseName.NamespaceIndex == 0 && ref.NodeID != nil {
+		if n := nodeids.Target(ref); n != nil && ref.BrowseName != nil && ref.BrowseName.NamespaceIndex == 0 {
 			if _, dup := out[ref.BrowseName.Name]; !dup {
-				out[ref.BrowseName.Name] = ref.NodeID.NodeID
+				out[ref.BrowseName.Name] = n
 			}
 		}
 	}

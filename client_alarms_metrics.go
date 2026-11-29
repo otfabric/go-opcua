@@ -57,10 +57,11 @@ func (c *Client) ReadAlarmMetrics(ctx context.Context, metricsID *ua.NodeID) (*A
 	read := &ua.ReadRequest{TimestampsToReturn: ua.TimestampsToReturnNeither}
 	idx := make([]int, 0, len(tr.Results))
 	for i, r := range tr.Results {
-		if r == nil || r.StatusCode != ua.StatusOK || len(r.Targets) == 0 || r.Targets[0].TargetID == nil {
+		n, err := pathTarget(r)
+		if err != nil {
 			continue
 		}
-		read.NodesToRead = append(read.NodesToRead, &ua.ReadValueID{NodeID: r.Targets[0].TargetID.NodeID, AttributeID: ua.AttributeIDValue})
+		read.NodesToRead = append(read.NodesToRead, &ua.ReadValueID{NodeID: n, AttributeID: ua.AttributeIDValue})
 		idx = append(idx, i)
 	}
 	if len(idx) == 0 {
