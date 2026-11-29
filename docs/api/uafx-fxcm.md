@@ -638,7 +638,7 @@ type LocalSKS struct {
 }
 ```
 
-LocalSKS is a SecurityKeyServer of a KeyService in the process of the ConnectionManager, such as the one a server serves with server.EnableSecurityKeyService. The address of the set is not used.
+LocalSKS is a SecurityKeyServer of a KeyService in the process of the ConnectionManager, such as the one a server serves with server.EnableSecurityKeyService. The address of the set is not used; it may be empty (§9.3.2).
 
 #### func (LocalSKS) AddPushTarget
 
@@ -1589,7 +1589,7 @@ type SecurityKeyServer interface {
 }
 ```
 
-SecurityKeyServer configures SecurityGroups on the SKS of a set: the SecurityKeyServerAddress (§10.45) has the current values of the SecurityKeyServer of the set (§9.3). LocalSKS is a KeyService in the process of the ConnectionManager (§9.3: "If the SKS is co-located with the ConnectionManager, the ConnectionManager may use internal vendor-specific communication with the SKS"), RemoteSKS a server with the SKS Methods of OPC 10000-14 §8.
+SecurityKeyServer configures SecurityGroups on the SKS of a set: the SecurityKeyServerAddress (§10.45) has the current values of the SecurityKeyServer of the set (§9.3). LocalSKS is a KeyService in the process of the ConnectionManager (§9.3.2: "If the SKS is co-located with the ConnectionManager, the ConnectionManager may use internal vendor-specific communication with the SKS"), RemoteSKS a server with the SKS Methods of OPC 10000-14 §8.
 
 ### type ServerAddress
 
