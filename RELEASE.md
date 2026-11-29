@@ -173,6 +173,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - pubsub/security: `KeyService.UpdateConfiguration` with `ConfigurationUpdate` changes SecurityGroups and push targets as one and returns its undo; `ErrConfigurationChanged`, `CheckSecurityGroup`, `KeyPusher.CheckPushTarget` and `GroupEvent.Modified`.
 - pubsub/security and server: the RolePermissions and GroupProperties of a SecurityGroup and the PushTargetProperties of a push target (OPC 10000-14 §6.2.12.2, §6.2.12.3), in the PubSubConfiguration file, `SecurityGroupConfig.RolePermissions`, `SecurityGroupConfig.GroupProperties` and `PushTarget.Properties`. "If the user used to call this Method does not have the Call Permission set for the RolePermissions parameter" GetSecurityKeys is `Bad_UserAccessDenied` (§8.3.2), next to the Authorizer, which they do not replace: `KeyService.Authorize` checks both. A property with the name of a credential is not in the file. `pubsub/sksstore` keeps them with the URIs of their namespaces (`Options.Namespaces`, `ErrNamespace`).
 - pubsub and server: the KeyCredentials of brokers (OPC 10000-14 §6.4.2.2, OPC 10000-12 §8.6.5), selected by the ResourceUri and AuthenticationProfileUri of a connection: `server.WithKeyCredentials`, with a KeyCredentialConfigurationType Object for each (no secret, no CredentialId), `Server.SetKeyCredential`, and `pubsub.WithKeyCredentials` for a runtime without a server. A credential is sent to the brokers of its EndpointUrls only. mqtt-username and amqp-sasl-plain; a connection without one that fits stays in the Error state. The Methods of §8.6 are not served.
+- pubsub/sks: `EndpointDialer.KeyCredentials`, the user name and password of an SKS whose UserIdentityTokens have USERNAME, from the KeyCredential whose ResourceUri is its ApplicationUri (OPC 10000-14 §6.2.5.4 Table 40), over SignAndEncrypt and to its EndpointUrls only; `ErrKeyCredential`. `Server.KeyCredentials` is the lookup of a server. `pubsub.ProfileUserNamePassword`, `pubsub.KeyCredential.IsFor`.
 - server/pubsubstore: the record `top`, the DefaultSecurityKeyServices, ConfigurationProperties and ConfigurationVersion, where there are any.
 - uamethod: the contracts of SecurityGroupType, `SecurityGroupTypeInvalidateKeys`, `SecurityGroupTypeForceKeyRotation`, `CallSecurityGroupTypeInvalidateKeys` and `CallSecurityGroupTypeForceKeyRotation`.
 
@@ -759,7 +760,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 
 ### Tests
 
-- server: `TestPubSubConfigurationKeyServices`.
+- server: `TestPubSubConfigurationKeyServices`. pubsub/sks: `TestEndpointDialer_KeyCredential`.
 - pubsub: `TestKeyCredentials`. server: `TestKeyCredentials`, `TestKeyCredentials_RBAC`, `TestKeyCredentialErrors`.
 - pubsub/security: `TestRolePermissions`, `TestCheckPermissionsAndProperties`, `TestUpdateConfiguration_Properties`. pubsub/sksstore: `TestNamespaces`; `FuzzRecords` has seeds with RolePermissions and properties. server: `TestPubSubConfigurationSKS_Permissions`.
 - server: `TestPubSubTopOptions`, `TestPubSubTopOptionErrors`.

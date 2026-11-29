@@ -106,9 +106,12 @@ const (
 	ProfileMQTTUserName = "http://opcfoundation.org/UA-Profile/Authentication/mqtt-username"
 	// ProfileAMQPSASLPlain is user name and password of an AMQP broker.
 	ProfileAMQPSASLPlain = "http://opcfoundation.org/UA-Profile/Authentication/amqp-sasl-plain"
+	// ProfileUserNamePassword is user name and password of an SKS (§6.2.5.4
+	// Table 40, sks.EndpointDialer).
+	ProfileUserNamePassword = "http://opcfoundation.org/UA-Profile/Security/UserToken/Server/UserNamePassword"
 )
 
-// KeyCredential is a KeyCredential of a broker as a
+// KeyCredential is a KeyCredential of a broker or an SKS as a
 // KeyCredentialConfigurationType instance has it (Part 12 §8.6.5), with its
 // secret (§8.6.7). It prints, and marshals to JSON, without the secret.
 type KeyCredential struct {
@@ -118,8 +121,9 @@ type KeyCredential struct {
 	// ProfileURI is the authentication mechanism.
 	ProfileURI string
 	// EndpointURLs are "the URLs that the Server uses to access the resource":
-	// the credential is sent to a broker of these schemes, hosts and ports
-	// only, whatever the Address of a connection with the ResourceUri.
+	// the credential is sent to one of these schemes, hosts and ports only
+	// ([KeyCredential.IsFor]), whatever the Address of a connection with the
+	// ResourceUri.
 	EndpointURLs []string
 	// CredentialID is the identifier, the user name.
 	CredentialID string
@@ -138,8 +142,8 @@ func (c KeyCredential) GoString() string { return c.String() }
 // LogValue implements slog.LogValuer.
 func (c KeyCredential) LogValue() slog.Value { return slog.StringValue(c.String()) }
 
-// brokerPorts are the default ports of the broker transports.
-var brokerPorts = map[string]string{"mqtt": "1883", "mqtts": "8883", "amqp": "5672", "amqps": "5671"}
+// defaultPorts are the default ports of the brokers and the SKS.
+var defaultPorts = map[string]string{"mqtt": "1883", "mqtts": "8883", "amqp": "5672", "amqps": "5671", "opc.tcp": "4840"}
 
 // credentialProfiles are the ProfileUris of the broker transports.
 var credentialProfiles = map[string]string{
@@ -147,38 +151,47 @@ var credentialProfiles = map[string]string{
 	"amqp": ProfileAMQPSASLPlain, "amqps": ProfileAMQPSASLPlain,
 }
 
-// brokerOf returns the scheme and the host and port of a broker, "" for a URL
-// that is none, or has a user.
-func brokerOf(raw string) (scheme, host string) {
+// endpointOf returns the scheme and the host and port of a URL, "" for one that
+// is none, has a user, or has no port and a scheme without a default one.
+func endpointOf(raw string) (scheme, host string) {
 	u, err := url.Parse(raw)
-	if err != nil || u.Hostname() == "" || u.User != nil || brokerPorts[u.Scheme] == "" {
+	if err != nil || u.Hostname() == "" || u.User != nil {
 		return "", ""
 	}
 	port := u.Port()
 	if port == "" {
-		port = brokerPorts[u.Scheme]
+		port = defaultPorts[u.Scheme]
+	}
+	if port == "" {
+		return "", ""
 	}
 	return u.Scheme, net.JoinHostPort(strings.ToLower(u.Hostname()), port)
 }
 
+// IsFor reports whether the credential may be sent to the resource at url: one
+// of its EndpointURLs has the scheme, host and port.
+func (c KeyCredential) IsFor(url string) bool {
+	scheme, host := endpointOf(url)
+	return scheme != "" && slices.ContainsFunc(c.EndpointURLs, func(ep string) bool {
+		s, h := endpointOf(ep)
+		return s == scheme && h == host
+	})
+}
+
 // useCredential sets the first of creds that fits in cfg.
 func useCredential(auth brokerAuth, creds []KeyCredential, cfg *transport.Config) bool {
-	scheme, host := brokerOf(cfg.URL)
-	if scheme == "" {
+	scheme, _ := endpointOf(cfg.URL)
+	profile := credentialProfiles[scheme]
+	if profile == "" {
 		return false
 	}
 	for _, c := range creds {
 		if c.CredentialID == "" || c.ResourceURI != auth.resource || auth.profile != "" && c.ProfileURI != auth.profile ||
-			c.ProfileURI != credentialProfiles[scheme] {
+			c.ProfileURI != profile || !c.IsFor(cfg.URL) {
 			continue
 		}
-		if slices.ContainsFunc(c.EndpointURLs, func(ep string) bool {
-			s, h := brokerOf(ep)
-			return s == scheme && h == host
-		}) {
-			cfg.Username, cfg.Password = c.CredentialID, c.Secret
-			return true
-		}
+		cfg.Username, cfg.Password = c.CredentialID, c.Secret
+		return true
 	}
 	return false
 }

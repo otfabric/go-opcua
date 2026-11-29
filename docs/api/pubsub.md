@@ -36,6 +36,9 @@ const (
 	ProfileMQTTUserName = "http://opcfoundation.org/UA-Profile/Authentication/mqtt-username"
 	// ProfileAMQPSASLPlain is user name and password of an AMQP broker.
 	ProfileAMQPSASLPlain = "http://opcfoundation.org/UA-Profile/Authentication/amqp-sasl-plain"
+	// ProfileUserNamePassword is user name and password of an SKS (§6.2.5.4
+	// Table 40, sks.EndpointDialer).
+	ProfileUserNamePassword = "http://opcfoundation.org/UA-Profile/Security/UserToken/Server/UserNamePassword"
 )
 ```
 
@@ -1102,8 +1105,9 @@ type KeyCredential struct {
 	// ProfileURI is the authentication mechanism.
 	ProfileURI string
 	// EndpointURLs are "the URLs that the Server uses to access the resource":
-	// the credential is sent to a broker of these schemes, hosts and ports
-	// only, whatever the Address of a connection with the ResourceUri.
+	// the credential is sent to one of these schemes, hosts and ports only
+	// ([KeyCredential.IsFor]), whatever the Address of a connection with the
+	// ResourceUri.
 	EndpointURLs []string
 	// CredentialID is the identifier, the user name.
 	CredentialID string
@@ -1112,7 +1116,7 @@ type KeyCredential struct {
 }
 ```
 
-KeyCredential is a KeyCredential of a broker as a KeyCredentialConfigurationType instance has it (Part 12 §8.6.5), with its secret (§8.6.7). It prints, and marshals to JSON, without the secret.
+KeyCredential is a KeyCredential of a broker or an SKS as a KeyCredentialConfigurationType instance has it (Part 12 §8.6.5), with its secret (§8.6.7). It prints, and marshals to JSON, without the secret.
 
 #### func (KeyCredential) GoString
 
@@ -1121,6 +1125,14 @@ func (c KeyCredential) GoString() string
 ```
 
 GoString implements fmt.GoStringer.
+
+#### func (KeyCredential) IsFor
+
+```go
+func (c KeyCredential) IsFor(url string) bool
+```
+
+IsFor reports whether the credential may be sent to the resource at url: one of its EndpointURLs has the scheme, host and port.
 
 #### func (KeyCredential) LogValue
 

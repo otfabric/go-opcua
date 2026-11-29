@@ -4160,7 +4160,7 @@ If no validator is registered the server rejects all issued tokens, as it does X
 func WithKeyCredentials(creds ...KeyCredential) Option
 ```
 
-WithKeyCredentials sets the KeyCredentials of the server for the brokers of its PubSubConnections: the ResourceUri and AuthenticationProfileUri of broker TransportSettings select one of them (OPC 10000-14 §6.4.2.2, [pubsub.WithKeyCredentials](https://pkg.go.dev/github.com/otfabric/go-opcua/pubsub#WithKeyCredentials)). Each has an Object of KeyCredentialConfigurationType in the KeyCredentialConfiguration folder of ServerConfiguration with its ResourceUri, ProfileUri and EndpointUrls (OPC 10000-12 §8.6.4, §8.6.5), for the roles SecurityAdmin and ConfigureAdmin. The CredentialId, an optional Property, and the secret are in no node; the server keeps both in memory, and [Server.SetKeyCredential](#func-server-setkeycredential) replaces them. The Methods of the push model (§8.6.3, §8.6.6 to §8.6.8) are not served.
+WithKeyCredentials sets the KeyCredentials of the server for the brokers of its PubSubConnections: the ResourceUri and AuthenticationProfileUri of broker TransportSettings select one of them (OPC 10000-14 §6.4.2.2, [pubsub.WithKeyCredentials](https://pkg.go.dev/github.com/otfabric/go-opcua/pubsub#WithKeyCredentials)), and for the SKS it pulls keys from (§6.2.5.4 Table 40, [Server.KeyCredentials](#func-server-keycredentials)). Each has an Object of KeyCredentialConfigurationType in the KeyCredentialConfiguration folder of ServerConfiguration with its ResourceUri, ProfileUri and EndpointUrls (OPC 10000-12 §8.6.4, §8.6.5), for the roles SecurityAdmin and ConfigureAdmin. The CredentialId, an optional Property, and the secret are in no node; the server keeps both in memory, and [Server.SetKeyCredential](#func-server-setkeycredential) replaces them. The Methods of the push model (§8.6.3, §8.6.6 to §8.6.8) are not served.
 
 A KeyCredential needs a Name, a pair of ResourceUri and ProfileUri that no other one has, EndpointUrls, which limit the brokers it is sent to, and a CredentialId. It needs [WithPubSub](#func-withpubsub).
 
@@ -6104,6 +6104,14 @@ The NamespaceIndexes of the NodeIds, ExpandedNodeIds and QualifiedNames of a Nod
 A BrowseName without a namespace prefix is a name in the OPC UA namespace, 0, whatever the namespace of its node: "The form without a prefix ... shall only be used for QualifiedNames in the OPC UA Namespace" (Part 6 §5.1.12). A companion model writes InputArguments, for one, for the 0:InputArguments Property of its Methods. A prefix that names no namespace of the document (or, for a document without NamespaceUris, of the server) fails the import.
 
 This is the primary public API for loading custom NodeSet data. Users do not need to import the schema package directly.
+
+#### func (Server) KeyCredentials
+
+```go
+func (s *Server) KeyCredentials(resourceURI string) []pubsub.KeyCredential
+```
+
+KeyCredentials returns the KeyCredentials of [WithKeyCredentials](#func-withkeycredentials) with a ResourceUri, with their secrets: the KeyCredentials of an sks.EndpointDialer.
 
 #### func (Server) Namespace
 

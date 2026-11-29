@@ -146,4 +146,5 @@ func TestKeyCredentialErrors(t *testing.T) {
 	srv, err := server.New(server.EndPoint("localhost", 0))
 	require.NoError(t, err)
 	require.ErrorIs(t, srv.SetKeyCredential("c", "u", "s"), ua.StatusBadNotFound)
+	require.Empty(t, srv.KeyCredentials(brokerResource))
 }

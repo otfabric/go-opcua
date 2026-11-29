@@ -494,9 +494,9 @@ the DiscoveryAddress
 adoption. ResourceUri and AuthenticationProfileUri of a broker are checked
 ([pubsub.md](pubsub.md#credentials-of-a-broker)) and select a KeyCredential of
 the server (`server.WithKeyCredentials`, OPC 10000-14 §6.4.2.2, OPC 10000-12
-§8.6.5). Not done: credentials of a single queue, the push model of
-KeyCredentials (OPC 10000-12 §8.6), and the KeyCredential of an SKS with a user
-name (§6.2.5.4).
+§8.6.5), also that of an SKS with a user name (§6.2.5.4,
+`sks.EndpointDialer.KeyCredentials`). Not done: credentials of a single queue and
+the push model of KeyCredentials (OPC 10000-12 §8.6).
 
 Follow-up: investigate starting a server with only the affected PubSub
 components in the Error state. Part 14 §5.4.6.4 prohibits the communication

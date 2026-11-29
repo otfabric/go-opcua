@@ -713,7 +713,15 @@ usual `Dial`: GetEndpoints on the DiscoveryUrls of the element (its
 EndpointUrl without them), the SignAndEncrypt endpoint of its
 SecurityPolicyUri (`opcua.SelectEndpoint`), its ApplicationUri checked
 against the endpoint's (`Bad_ServerUriInvalid`); an element that is not a
-pull SKS is `sks.ErrEndpoint`. `fxserver.ConnectionOptions.SecurityKeys`
+pull SKS is `sks.ErrEndpoint`. With `EndpointDialer.KeyCredentials`
+(`Server.KeyCredentials`) an element that has USERNAME in its
+UserIdentityTokens is called with the user name and password of the
+KeyCredential whose ResourceUri is the ApplicationUri of the SKS and whose
+ProfileUri is `pubsub.ProfileUserNamePassword` (Table 40). It is sent over
+SignAndEncrypt only and to an endpoint of its EndpointUrls only, whatever the
+Options of the dialer; without one Dial uses the identity of the Options if
+`AuthType` is one of the UserIdentityTokens and else fails with
+`sks.ErrKeyCredential`. `fxserver.ConnectionOptions.SecurityKeys`
 starts one for an AutomationComponent (docs/uafx.md).
 
 A go-opcua server becomes a Security Key Service with

@@ -32,7 +32,8 @@ type keyCredentials struct {
 // WithKeyCredentials sets the KeyCredentials of the server for the brokers of
 // its PubSubConnections: the ResourceUri and AuthenticationProfileUri of broker
 // TransportSettings select one of them (OPC 10000-14 §6.4.2.2,
-// [pubsub.WithKeyCredentials]). Each has an Object of
+// [pubsub.WithKeyCredentials]), and for the SKS it pulls keys from (§6.2.5.4
+// Table 40, [Server.KeyCredentials]). Each has an Object of
 // KeyCredentialConfigurationType in the KeyCredentialConfiguration folder of
 // ServerConfiguration with its ResourceUri, ProfileUri and EndpointUrls (OPC
 // 10000-12 §8.6.4, §8.6.5), for the roles SecurityAdmin and ConfigureAdmin. The
@@ -92,8 +93,13 @@ func (c *KeyCredential) check() error {
 	return nil
 }
 
-// lookup is the lookup of pubsub.WithKeyCredentials.
-func (k *keyCredentials) lookup(resourceURI string) []pubsub.KeyCredential {
+// KeyCredentials returns the KeyCredentials of [WithKeyCredentials] with a
+// ResourceUri, with their secrets: the KeyCredentials of an sks.EndpointDialer.
+func (s *Server) KeyCredentials(resourceURI string) []pubsub.KeyCredential {
+	k := s.cfg.keyCredentials
+	if k == nil {
+		return nil
+	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	var out []pubsub.KeyCredential
