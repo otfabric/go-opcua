@@ -224,6 +224,8 @@ Each method is called before the corresponding service executes. Return [ua.Stat
 
 CheckRead is also asked for every data MonitoredItem: when it is created, when it is sampled and when its values are put into a Publish or Republish response, outside of a request and concurrently, also without [WithParallelSessions](#func-withparallelsessions). An item that it denies with [ua.StatusBadUserAccessDenied](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#StatusBadUserAccessDenied) or [ua.StatusBadNotReadable](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#StatusBadNotReadable) is created and reports the status (Part 4 §5.13.2.1). The items report a change of what it answers with their next sample or Publish response; call [Server.ChangeNotification](#func-server-changenotification) for the node to have it reported at once. The server itself sees to it when the user, the roles or the channel of a session change.
 
+CheckBrowse is asked for the Node of a Browse, BrowseNext, Query or TranslateBrowsePathsToNodeIds and for the target of each Reference that these return or follow: the References to a Node it denies are left out (Part 3 §8.55, Browse).
+
 The [Session](#type-session) parameter is the session of the request (nil without one): its SessionId, user identity and roles, for role-based or user-based access control.
 
 Provide a custom implementation via [WithAccessController](#func-withaccesscontroller). The default is [DefaultAccessController](#type-defaultaccesscontroller) which allows all operations.
@@ -3665,6 +3667,14 @@ type Option func(*serverConfig) error
 ```
 
 Option is an option function type to modify the configuration.
+
+#### func AllowInvalidUserTokenPadding
+
+```go
+func AllowInvalidUserTokenPadding() Option
+```
+
+AllowInvalidUserTokenPadding accepts a password in the legacy format (Part 4 §7.40.2.2) that is followed by padding which is not all zeros: "Servers shall reject UserIdentityTokens with invalid padding. Administrators shall be able to configure Servers to accept UserIdentityTokens with invalid padding." Use it only for a client that cannot do better.
 
 #### func AllowUsernameOnNone
 

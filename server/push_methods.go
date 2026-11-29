@@ -18,6 +18,7 @@ import (
 	"math/big"
 	"net"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -303,8 +304,10 @@ func (m *pushManager) updateCertificate(ctx context.Context, c *MethodCaller, ar
 		return nil, sc
 	}
 	der, issuers, format, keyData := in.Certificate, in.IssuerCertificates, in.PrivateKeyFormat, in.PrivateKey
+	report := pushReportOf(ctx)
 	cert, sc := m.checkNewCert(certType, der)
 	if sc != ua.StatusOK {
+		report.checked(der, certCheck{err: sc})
 		return nil, sc
 	}
 	if isAppType(certType) {
@@ -364,13 +367,17 @@ func (m *pushManager) updateCertificate(ctx context.Context, c *MethodCaller, ar
 	if _, isRSA := priv.(*rsa.PrivateKey); isRSAType(certType) && !isRSA {
 		return nil, ua.StatusBadSecurityChecksFailed
 	}
+	p := &pendingCert{key: key, old: cur.cert, cert: slices.Clone(der), issuers: issuers, priv: priv}
 	if isAppType(certType) {
-		if sc, err := m.baseTrustLocked(g, c.SessionID).verifyOwn(cert); sc != ua.StatusOK {
-			m.logger().Info("push management: certificate rejected", "error", err)
-			return nil, sc
+		p.leaf, p.trust = cert, m.baseTrustLocked(g, c.SessionID)
+		check := p.trust.verifyOwn(cert)
+		report.checked(der, check)
+		if check.err != nil {
+			m.logger().Info("push management: certificate rejected", "error", check.err)
+			return nil, check.status()
 		}
 	}
-	required, sc := m.addCertLocked(ctx, c.SessionID, g, &pendingCert{key: key, old: cur.cert, cert: slices.Clone(der), issuers: issuers, priv: priv})
+	required, sc := m.addCertLocked(ctx, c.SessionID, g, p)
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
@@ -966,18 +973,24 @@ func (m *pushManager) resetToServerDefaults(ctx context.Context, c *MethodCaller
 		m.tx = nil
 		m.endDiagnostics(ua.StatusBadRequestCancelledByClient)
 	}
-	for k, tl := range trust {
-		g := m.groups[k]
+	report := pushReportOf(ctx)
+	for _, g := range m.groups {
+		tl := trust[g.kind]
+		if !reflect.DeepEqual(tl.data, g.trust.Load().data) {
+			report.trustListChanged(g)
+		}
 		g.trust.Store(tl)
 		g.lastUpdate.Store(now.UnixNano())
 		g.file.CloseAll()
 	}
 	clear(m.csrKeys)
+	before := m.currentCerts()
 	m.s.cfg.restoreIdentities(m.initial)
 	m.https.Store(m.initial.https)
 	for _, g := range m.groups[numDefaultGroups:] {
 		g.custom.restore()
 	}
+	m.reportCerts(report, before)
 	m.s.initEndpoints()
 	m.recheckLocked(trust)
 	m.evaluateAlarms()

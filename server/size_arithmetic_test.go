@@ -75,21 +75,26 @@ func TestDecryptUserPasswordLengthBoundaries(t *testing.T) {
 
 	nonce := []byte("0123456789abcdef0123456789abcdef")
 	body := append([]byte("pw"), nonce...) // the password and the nonce
-	token := func(length uint32) *ua.UserNameIdentityToken {
+	secret := func(length uint32, body []byte) *ua.UserNameIdentityToken {
 		plain := binary.LittleEndian.AppendUint32(nil, length)
 		ct, err := enc.Encrypt(append(plain, body...))
 		require.NoError(t, err)
 		return &ua.UserNameIdentityToken{Password: ct, EncryptionAlgorithm: enc.EncryptionURI()}
 	}
+	token := func(length uint32) *ua.UserNameIdentityToken { return secret(length, body) }
 
 	got, st := svc.decryptUserPassword(sc, &session{}, token(uint32(len(body))), nonce)
 	require.Equal(t, ua.StatusOK, st)
 	require.Equal(t, "pw", string(got))
 
 	// The length of the nonce alone: an empty password.
-	got, st = svc.decryptUserPassword(sc, &session{}, token(uint32(len(nonce))), body[:len(nonce)])
+	got, st = svc.decryptUserPassword(sc, &session{}, secret(uint32(len(nonce)), nonce), nonce)
 	require.Equal(t, ua.StatusOK, st)
 	require.Empty(t, got)
+
+	// What follows the secret is padding, which is zero (Part 4 §7.40.2.2).
+	_, st = svc.decryptUserPassword(sc, &session{}, token(uint32(len(nonce))), body[:len(nonce)])
+	require.Equal(t, ua.StatusBadIdentityTokenInvalid, st)
 
 	for _, length := range append([]uint32{uint32(len(body)) + 1, uint32(len(nonce)) - 1, 0}, widthBoundaries...) {
 		_, st := svc.decryptUserPassword(sc, &session{}, token(length), nonce)

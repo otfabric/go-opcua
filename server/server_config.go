@@ -509,6 +509,18 @@ func AllowUsernameOnNone() Option {
 	}
 }
 
+// AllowInvalidUserTokenPadding accepts a password in the legacy format (Part 4
+// §7.40.2.2) that is followed by padding which is not all zeros: "Servers shall
+// reject UserIdentityTokens with invalid padding. Administrators shall be able
+// to configure Servers to accept UserIdentityTokens with invalid padding." Use
+// it only for a client that cannot do better.
+func AllowInvalidUserTokenPadding() Option {
+	return func(s *serverConfig) error {
+		s.invalidTokenPadding = true
+		return nil
+	}
+}
+
 // EnableAuthMode registers a new user authentication mode to the server.
 // All AuthModes except Anonymous require encryption by default, so EnableSecurity()
 // must also be called with at least one non-"None" SecurityPolicy.

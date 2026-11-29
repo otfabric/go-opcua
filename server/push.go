@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto"
 	"crypto/rsa"
+	"crypto/x509"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -465,6 +466,11 @@ type pendingCert struct {
 	cert    []byte
 	issuers [][]byte
 	priv    crypto.Signer
+	// leaf is the parsed certificate and trust the trust list it was
+	// validated with, of an application instance certificate that
+	// UpdateCertificate brought.
+	leaf  *x509.Certificate
+	trust *trustList
 }
 
 // deletes reports whether the change deletes the certificate
@@ -654,14 +660,18 @@ func (m *pushManager) authorize(ctx context.Context, method string) (*MethodCall
 	return c, ua.StatusOK
 }
 
-// method wraps a certificate management method with authorize.
+// method wraps a certificate management method with authorize and the audit
+// events of the call.
 func (m *pushManager) method(name string, f func(ctx context.Context, caller *MethodCaller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode)) MethodHandler {
-	return func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+	return func(ctx context.Context, object, method *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		report := &pushReport{invalidURI: m.s.cfg.applicationURI}
 		c, sc := m.authorize(ctx, name)
-		if sc != ua.StatusOK {
-			return nil, sc
+		var out []*ua.Variant
+		if sc == ua.StatusOK {
+			out, sc = f(context.WithValue(ctx, pushReportKey{}, report), c, args)
 		}
-		return f(ctx, c, args)
+		m.s.auditPush(ctx, report, name, object, method, args, out, sc)
+		return out, sc
 	}
 }
 
@@ -837,6 +847,29 @@ func (m *pushManager) checkDeletesLocked(certs []*pendingCert) ua.StatusCode {
 	return ua.StatusOK
 }
 
+// checkCertsLocked validates the new application instance certificates with
+// the trust lists that are applied with them: "the Server verifies that all the
+// changes are consistent" (Part 12 §7.10.2), and the issuers of a certificate
+// are those of the TrustList (§7.10.5). UpdateCertificate did it with the trust
+// list of the transaction at that time.
+func (m *pushManager) checkCertsLocked(report *pushReport, certs []*pendingCert, trust map[groupKind]*trustList) ua.StatusCode {
+	for _, p := range certs {
+		tl := trust[p.key.group]
+		if p.leaf == nil || tl == nil || tl == p.trust {
+			continue
+		}
+		check := tl.verifyOwn(p.leaf)
+		report.checked(p.cert, check)
+		if check.err != nil {
+			m.logger().Info("push management: certificate rejected", "error", check.err)
+			m.recordError(m.groups[p.key.group].nodeID(), check.status(),
+				fmt.Sprintf("the trust list does not validate the new certificate %q: %v", p.leaf.Subject, check.err))
+			return check.status()
+		}
+	}
+	return ua.StatusOK
+}
+
 // applyLocked applies the transaction (ApplyChanges, Part 12 §7.10.9): the
 // trust lists for the validation of new channels, sessions and TLS
 // connections, and the certificates for new channels and TLS connections.
@@ -846,9 +879,9 @@ func (m *pushManager) checkDeletesLocked(certs []*pendingCert) ua.StatusCode {
 //
 // "When ApplyChanges is called the Server verifies that all the changes are
 // consistent and can be applied without errors. If any errors are found
-// then all changes are discarded" (Part 12 §7.10.2): a certificate to delete
-// that is in use, and a failure of the Store, end the transaction with
-// nothing applied.
+// then all changes are discarded" (Part 12 §7.10.2): a certificate that the
+// new trust list does not validate, a certificate to delete that is in use,
+// and a failure of the Store, end the transaction with nothing applied.
 func (m *pushManager) applyLocked(ctx context.Context) ua.StatusCode {
 	tx := m.tx
 	if tx == nil {
@@ -856,7 +889,11 @@ func (m *pushManager) applyLocked(ctx context.Context) ua.StatusCode {
 	}
 	certs := sortedCerts(tx.certs)
 	now := time.Now()
+	report := pushReportOf(ctx)
 	sc := m.checkDeletesLocked(certs)
+	if sc == ua.StatusOK {
+		sc = m.checkCertsLocked(report, certs, tx.trust)
+	}
 	if sc == ua.StatusOK {
 		sc = m.storeLocked(ctx, tx.trust, certs, false, now)
 	}
@@ -866,12 +903,19 @@ func (m *pushManager) applyLocked(ctx context.Context) ua.StatusCode {
 		return sc
 	}
 	m.putTrustLocked(tx.trust, now)
+	for _, g := range m.groups {
+		if tx.trust[g.kind] != nil {
+			report.trustListChanged(g)
+		}
+	}
+	before := m.currentCerts()
 	appCerts := false
 	for _, p := range certs {
 		m.applyCert(p)
 		appCerts = appCerts || p.key.group == groupApplication
 		delete(m.csrKeys, p.key)
 	}
+	m.reportCerts(report, before)
 	if appCerts {
 		m.s.initEndpoints()
 	}

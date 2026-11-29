@@ -47,6 +47,9 @@ type filterEvaluator struct {
 	// canRead, if set, decides whether an attribute of a node may be read
 	// for the filter; an attribute that may not is NULL.
 	canRead func(*ua.NodeID) bool
+	// canBrowse, if set, decides whether the filter may follow the
+	// References to and from a node.
+	canBrowse func(*ua.NodeID) bool
 }
 
 // operandArity maps each operator to its required operand count. A negative
@@ -75,12 +78,12 @@ var operandArity = map[ua.FilterOperator]int{
 // evalFilter evaluates the WhereClause of a Query for one node. A nil or empty
 // filter matches every node (TRUE).
 func evalFilter(srv *Server, node *Node, filter *ua.ContentFilter) tvl {
-	return evalFilterFor(srv, node, filter, nil)
+	return evalFilterFor(srv, node, filter, nil, nil)
 }
 
 // evalFilterFor is evalFilter with a read check for the attributes the
-// filter reads (nil: all may be read).
-func evalFilterFor(srv *Server, node *Node, filter *ua.ContentFilter, canRead func(*ua.NodeID) bool) tvl {
+// filter reads and a browse check for the References it follows (nil: all).
+func evalFilterFor(srv *Server, node *Node, filter *ua.ContentFilter, canRead, canBrowse func(*ua.NodeID) bool) tvl {
 	if filter == nil || len(filter.Elements) == 0 {
 		return tvlTrue
 	}
@@ -96,6 +99,8 @@ func evalFilterFor(srv *Server, node *Node, filter *ua.ContentFilter, canRead fu
 		memo:     make([]*ua.Variant, n),
 		memoSt:   make([]ua.StatusCode, n),
 		canRead:  canRead,
+
+		canBrowse: canBrowse,
 	}
 	v, _ := ev.evalElement(0)
 	return variantTVL(v)
@@ -339,7 +344,10 @@ func (ev *filterEvaluator) resolveAttributeOperand(op *ua.AttributeOperand) *ua.
 	}
 	target := start
 	if op.BrowsePath != nil && len(op.BrowsePath.Elements) > 0 {
-		resolved, st := ev.srv.resolveRelativePath(start, op.BrowsePath)
+		if !ev.sees(start) {
+			return nil
+		}
+		resolved, st := ev.srv.resolveRelativePath(start, op.BrowsePath, ev.canBrowse)
 		if st != ua.StatusGood {
 			return nil
 		}
@@ -358,7 +366,7 @@ func (ev *filterEvaluator) resolveSimpleAttributeOperand(op *ua.SimpleAttributeO
 				TargetName:      qn,
 			}
 		}
-		resolved, st := ev.srv.resolveRelativePath(target, rp)
+		resolved, st := ev.srv.resolveRelativePath(target, rp, ev.canBrowse)
 		if st != ua.StatusGood {
 			return nil
 		}
@@ -370,6 +378,10 @@ func (ev *filterEvaluator) resolveSimpleAttributeOperand(op *ua.SimpleAttributeO
 	}
 	return ev.readAttribute(target, attr)
 }
+
+// sees reports whether the filter may follow the References to and from a
+// node.
+func (ev *filterEvaluator) sees(n *ua.NodeID) bool { return ev.canBrowse == nil || ev.canBrowse(n) }
 
 func (ev *filterEvaluator) readAttribute(nodeID *ua.NodeID, attr ua.AttributeID) *ua.Variant {
 	if nodeID == nil {
@@ -559,7 +571,7 @@ func (ev *filterEvaluator) relatedReach(from *ua.NodeID, refType, tgtType *ua.No
 		if r == nil || r.NodeID == nil || !r.IsForward {
 			continue
 		}
-		if !suitableRefType(ev.srv, refType, r.ReferenceTypeID, true) {
+		if !suitableRefType(ev.srv, refType, r.ReferenceTypeID, true) || !ev.sees(r.NodeID.NodeID) {
 			continue
 		}
 		target := ev.srv.Node(r.NodeID.NodeID)

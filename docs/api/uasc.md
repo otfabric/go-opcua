@@ -806,7 +806,7 @@ EncryptIssuedToken protects the data of an issued token for the ActivateSessionR
 func (s *SecureChannel) EncryptUserPassword(policyURI, password string, cert, nonce []byte) ([]byte, string, error)
 ```
 
-EncryptUserPassword encrypts the password of a user name token for the ActivateSessionRequest. It refuses a token policy None on a channel with mode Sign.
+EncryptUserPassword encrypts the password of a user name token for the ActivateSessionRequest: in the legacy format of Part 4 §7.40.2.2, or as an RsaEncryptedSecret (§7.40.2.4) if it has more than 64 bytes (§7.40.4). It refuses a token policy None on a channel with mode Sign.
 
 #### func (SecureChannel) EncryptUserSecret
 

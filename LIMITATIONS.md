@@ -169,6 +169,9 @@ behaviour you may notice, and the deviations of peers are in
   EventIds of the inserted events in the Message. A Write or HistoryUpdate
   the service refuses as a whole reports one event, with the Server object as
   SourceNode.
+- Certificate management audit events (Part 12 §7.8.2.12, §7.10.26): a call
+  that the Call service refuses before the Method runs (a wrong number of
+  arguments, AccessRestrictions, the AccessController) reports none.
 - Part 13 Aggregates: the AggregateFilter of a monitored item (Part 4
   §7.22.4) reads no history, and refuses AnnotationCount, which "applies to
   Historical Aggregates only" (Part 13 Table 5). A startTime in the past

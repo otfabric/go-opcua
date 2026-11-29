@@ -143,7 +143,7 @@ func (s *Server) ServeTrustList(obj *ua.NodeID, cfg TrustListConfig) (*TrustList
 			}
 			found[name] = true
 			write := writes[name]
-			s.RegisterSerialMethod(obj, target, func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+			s.RegisterSerialMethod(obj, target, t.audited(name, func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 				c, ok := MethodCallerFromContext(ctx)
 				if !ok || c.SessionID == nil {
 					return nil, ua.StatusBadUserAccessDenied
@@ -156,7 +156,7 @@ func (s *Server) ServeTrustList(obj *ua.NodeID, cfg TrustListConfig) (*TrustList
 					}
 				}
 				return f(ctx, c, args)
-			})
+			}))
 		case id.HasProperty:
 			t.setProperty(bn.Name, target)
 		}
@@ -168,6 +168,25 @@ func (s *Server) ServeTrustList(obj *ua.NodeID, cfg TrustListConfig) (*TrustList
 		}
 	}
 	return t, nil
+}
+
+// audited adds the audit events of the Methods that change the TrustList
+// (Part 12 §7.8.2.12, §7.8.2.13).
+func (t *TrustListObject) audited(name string, h MethodHandler) MethodHandler {
+	if !changesTrustList(name) {
+		return h
+	}
+	return func(ctx context.Context, object, method *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		out, sc := h(ctx, object, method, args)
+		if t.s.auditing.Load() {
+			t.s.emitTrustAudit(ctx, id.TrustListUpdateRequestedAuditEventType, name, object, method, "", args, out, sc, nil, nil)
+			if sc == ua.StatusOK {
+				t.s.emitTrustAudit(ctx, id.TrustListUpdatedAuditEventType, name, object, method, "the TrustList", args, out, sc, nil,
+					map[string]*ua.NodeID{"TrustListId": t.obj})
+			}
+		}
+		return out, sc
+	}
 }
 
 // setProperty serves one property of the TrustList object.

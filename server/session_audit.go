@@ -37,7 +37,8 @@ import (
 //   - an AuditCertificateEventType subtype for an application or user
 //     certificate a request was refused for, and for a validation error
 //     that WithTrustListValidation suppressed ("Suppressed validation errors
-//     are always reported via auditing", Part 4 §6.1.3).
+//     are always reported via auditing", Part 4 §6.1.3). Those of the new
+//     certificates of push management are in push_audit.go.
 //
 // They, and a Rejection, have the detailed certificate error, where the
 // client is told Bad_SecurityChecksFailed: "From a security point of view a

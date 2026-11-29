@@ -1948,6 +1948,7 @@ server publishes it with `SetServerState`. Without one every request is
 | `InsecureNoSecurity()` | Offer security policy None; `Start` refuses None without it (INSECURE) |
 | `ECCSignLegacyKeyLength()` | In `Sign` mode with `ECC_nistP256`, `ECC_nistP384`, `ECC_brainpoolP256r1` and `ECC_brainpoolP384r1`, derive the keys of accepted channels and of the registration channel as open62541 v1.5.9 and earlier (`L` covers all three keys) instead of Part 6 §6.8.1 Step 1 (the signing key alone) |
 | `AllowUsernameOnNone()` | Advertise `UserName` token on unencrypted (`None/None`) endpoints — for test deployments only; X.509 token policies there name a real security policy |
+| `AllowInvalidUserTokenPadding()` | Accept a password in the legacy format whose padding is not all zeros (OPC 10000-4 §7.40.2.2); refused by default |
 | `WithUsernameValidator(v UsernameValidator)` | Callback `func(username, password string) error` called during `ActivateSession` for `UserNameIdentityToken`; without one, username tokens are rejected with `BadUserAccessDenied` |
 | `WithX509UserValidator(v X509UserValidator)` | Callback `func(certDER []byte) error` called during `ActivateSession` for `X509IdentityToken`; must also call `EnableAuthMode(ua.UserTokenTypeCertificate)`; without one, X.509 user tokens are rejected |
 | `WithIssuedTokenOwner(f IssuedTokenOwner)` | How the server learns the owner (ClientUserId) of an accepted issued token that is no JWT announced as such; without one only the very same token moves a session to another SecureChannel or its subscriptions to another session (Part 4 §5.7.3.1, §5.14.7.1) |
@@ -2225,7 +2226,9 @@ type AccessController interface {
 ```
 
 Return `ua.StatusOK` to allow, or a status like `ua.StatusBadUserAccessDenied`
-to deny.
+to deny. `CheckBrowse` is also asked for the target of each Reference that
+Browse, BrowseNext, Query and TranslateBrowsePathsToNodeIds return or follow:
+the References to a node it denies are left out (OPC 10000-3 §8.55).
 
 ```go
 type DefaultAccessController struct{}  // allows all operations

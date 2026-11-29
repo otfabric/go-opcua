@@ -5,6 +5,7 @@ package opcua_test
 import (
 	"bytes"
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -16,8 +17,12 @@ import (
 	"github.com/otfabric/go-opcua/ua"
 )
 
+// longPassword is one that the legacy format does not hold.
+var longPassword = strings.Repeat("0123456789", 30)
+
 // secureCovServer starts a server with a Basic256Sha256 SignAndEncrypt
-// endpoint that accepts user "user"/"secret" and the PKI's user certificate.
+// endpoint that accepts user "user"/"secret", "long" with longPassword and the
+// PKI's user certificate.
 func secureCovServer(t *testing.T) (*testpki.PKI, *ua.EndpointDescription, string) {
 	t.Helper()
 	p, err := testpki.Get()
@@ -30,7 +35,7 @@ func secureCovServer(t *testing.T) (*testpki.PKI, *ua.EndpointDescription, strin
 		server.EnableAuthMode(ua.UserTokenTypeCertificate),
 		server.EnableAuthMode(ua.UserTokenTypeIssuedToken),
 		server.WithUsernameValidator(func(user, pass string) error {
-			if user == "user" && pass == "secret" {
+			if user == "user" && pass == "secret" || user == "long" && pass == longPassword {
 				return nil
 			}
 			return ua.StatusBadUserAccessDenied
@@ -78,6 +83,15 @@ func TestClientCovSecureUserTokens(t *testing.T) {
 		tok, ok := c.TestingConfiguredUserToken().(*ua.UserNameIdentityToken)
 		require.True(t, ok)
 		require.Empty(t, tok.EncryptionAlgorithm)
+	})
+
+	// more than 64 bytes: an RsaEncryptedSecret (Part 4 §7.40.4)
+	t.Run("long password", func(t *testing.T) {
+		c := connectCovClient(t, url, secureCovOpts(p, ep, ua.UserTokenTypeUserName, opcua.AuthUsername("long", longPassword))...)
+		_, err := c.ServerStatus(ctx)
+		require.NoError(t, err)
+		c = newCovClient(t, url, secureCovOpts(p, ep, ua.UserTokenTypeUserName, opcua.AuthUsername("long", longPassword+"x"))...)
+		require.ErrorIs(t, c.Connect(ctx), ua.StatusBadUserAccessDenied)
 	})
 
 	t.Run("wrong password", func(t *testing.T) {

@@ -204,9 +204,9 @@ func (s *QueryService) scan(req *ua.QueryFirstRequest, parsing []*ua.ParsingResu
 // matches reports whether a candidate is part of the result: a node the
 // session may browse that the filter accepts.
 func (s *QueryService) matches(scope *queryScope, c queryCandidate, filter *ua.ContentFilter) bool {
-	return s.srv.checkBrowse(scope.ctx, scope.sess, c.node.ID()) == ua.StatusOK &&
-		checkAccessRestrictionsForBrowse(scope.sc, c.node) == ua.StatusOK &&
-		evalFilterFor(s.srv, c.node, filter, scope.canRead(s.srv)) == tvlTrue
+	canBrowse := scope.canBrowse(s.srv)
+	return canBrowse(c.node.ID()) &&
+		evalFilterFor(s.srv, c.node, filter, scope.canRead(s.srv), canBrowse) == tvlTrue
 }
 
 // matchNodeType returns the index of the first NodeTypeDescription whose type
@@ -247,6 +247,11 @@ func (q *queryScope) canRead(srv *Server) func(*ua.NodeID) bool {
 	return func(id *ua.NodeID) bool { return q.readStatus(srv, id) == ua.StatusOK }
 }
 
+// canBrowse returns the browse check of the scope.
+func (q *queryScope) canBrowse(srv *Server) func(*ua.NodeID) bool {
+	return func(id *ua.NodeID) bool { return srv.browseAccess(q.ctx, q.sc, q.sess, id) == ua.StatusOK }
+}
+
 // readStatus is the status of reading node id in the scope: the read check
 // of the server and the AccessRestrictions of the node.
 func (q *queryScope) readStatus(srv *Server, id *ua.NodeID) ua.StatusCode {
@@ -266,7 +271,7 @@ func (q *queryScope) readStatus(srv *Server, id *ua.NodeID) ua.StatusCode {
 func (s *QueryService) readDataDescription(scope *queryScope, node *Node, dd *ua.QueryDataDescription) *ua.Variant {
 	target := node.ID()
 	if dd.RelativePath != nil && len(dd.RelativePath.Elements) > 0 {
-		resolved, st := s.srv.resolveRelativePath(node.ID(), dd.RelativePath)
+		resolved, st := s.srv.resolveRelativePath(node.ID(), dd.RelativePath, scope.canBrowse(s.srv))
 		if st != ua.StatusGood {
 			return &ua.Variant{}
 		}

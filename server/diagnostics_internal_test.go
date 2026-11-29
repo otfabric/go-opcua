@@ -196,25 +196,18 @@ func TestDiagnostics_Access(t *testing.T) {
 	require.True(t, d.enabled.Load())
 
 	// Browsing SessionsDiagnosticsSummary hides the objects of other sessions.
-	summary := ua.NewNumericNodeID(0, id.ServerServerDiagnosticsSessionsDiagnosticsSummary)
-	refs := func() *ua.BrowseResult {
-		return &ua.BrowseResult{References: []*ua.ReferenceDescription{
+	visible := func(sess *session) []*ua.ReferenceDescription {
+		svc := &ViewService{srv: s}
+		_, refs := svc.page(nil, nil, sess, browseContinuation{refs: []*ua.ReferenceDescription{
 			{NodeID: ua.NewExpandedNodeID(obj, "", 0)},
 			{NodeID: ua.NewExpandedNodeID(other.ID, "", 0)},
 			{NodeID: ua.NewExpandedNodeID(ua.NewNumericNodeID(0, 1), "", 0)},
 			nil,
-		}}
+		}})
+		return refs
 	}
-	res := refs()
-	d.filterBrowse(me, summary, res)
-	require.Len(t, res.References, 3)
-	res = refs()
-	d.filterBrowse(secAdmin, summary, res)
-	require.Len(t, res.References, 4)
-	res = refs()
-	d.filterBrowse(me, ua.NewNumericNodeID(0, 85), res)
-	require.Len(t, res.References, 4)
-	d.filterBrowse(me, summary, nil)
+	require.Len(t, visible(me), 3)
+	require.Len(t, visible(secAdmin), 4)
 
 	require.Empty(t, diagnosticsOwner(ua.NewNumericNodeID(1, 1)))
 	require.Equal(t, "abc", diagnosticsOwner(ua.NewStringNodeID(1, "ABC")))

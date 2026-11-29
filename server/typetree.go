@@ -95,7 +95,8 @@ func (s *Server) isSubtypeOf(sub, super *ua.NodeID) bool {
 // resolveRelativePath walks a RelativePath from the start node and returns the
 // NodeID of the final target. It mirrors the matching logic used by
 // TranslateBrowsePathsToNodeIDs so View and Query share resolution semantics.
-func (s *Server) resolveRelativePath(start *ua.NodeID, rp *ua.RelativePath) (*ua.NodeID, ua.StatusCode) {
+// It follows the References to the Nodes that visible, if set, accepts.
+func (s *Server) resolveRelativePath(start *ua.NodeID, rp *ua.RelativePath, visible func(*ua.NodeID) bool) (*ua.NodeID, ua.StatusCode) {
 	if start == nil || rp == nil || len(rp.Elements) == 0 {
 		return nil, ua.StatusBadBrowseNameInvalid
 	}
@@ -110,7 +111,7 @@ func (s *Server) resolveRelativePath(start *ua.NodeID, rp *ua.RelativePath) (*ua
 			return nil, ua.StatusBadBrowseNameInvalid
 		}
 
-		next := s.followPathElement(current, elem)
+		next := s.followPathElement(current, elem, visible)
 		if next == nil {
 			return nil, ua.StatusBadNoMatch
 		}
@@ -122,7 +123,7 @@ func (s *Server) resolveRelativePath(start *ua.NodeID, rp *ua.RelativePath) (*ua
 
 // followPathElement returns the node reached by following one RelativePath
 // element from current, or nil if no reference matches.
-func (s *Server) followPathElement(current *Node, elem *ua.RelativePathElement) *Node {
+func (s *Server) followPathElement(current *Node, elem *ua.RelativePathElement, visible func(*ua.NodeID) bool) *Node {
 	current.mu.RLock()
 	refs := make([]*ua.ReferenceDescription, len(current.refs))
 	copy(refs, current.refs)
@@ -154,7 +155,7 @@ func (s *Server) followPathElement(current *Node, elem *ua.RelativePathElement) 
 		if elem.TargetName.NamespaceIndex != 0 && ref.BrowseName.NamespaceIndex != elem.TargetName.NamespaceIndex {
 			continue
 		}
-		if next := s.Node(ref.NodeID.NodeID); next != nil {
+		if next := s.Node(ref.NodeID.NodeID); next != nil && (visible == nil || visible(next.ID())) {
 			return next
 		}
 	}

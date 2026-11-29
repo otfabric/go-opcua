@@ -131,28 +131,6 @@ func (d *serverDiagnostics) writeEnabledFlag(wv *ua.WriteValue) ua.StatusCode {
 	return ua.StatusOK
 }
 
-// filterBrowse removes the diagnostics objects of other sessions from the
-// result of browsing SessionsDiagnosticsSummary, unless sess may see them.
-func (d *serverDiagnostics) filterBrowse(sess *session, nodeID *ua.NodeID, res *ua.BrowseResult) {
-	if res == nil || nodeID == nil || nodeID.Namespace() != 0 ||
-		nodeID.IntID() != id.ServerServerDiagnosticsSessionsDiagnosticsSummary || isDiagnosticsAdmin(sess) {
-		return
-	}
-	ns := d.diagnosticsNamespace()
-	if ns < 0 {
-		return
-	}
-	kept := make([]*ua.ReferenceDescription, 0, len(res.References))
-	for _, r := range res.References {
-		if r != nil && r.NodeID != nil && r.NodeID.NodeID != nil && int(r.NodeID.NodeID.Namespace()) == ns &&
-			d.checkSessionNode(sess, r.NodeID.NodeID) != ua.StatusOK {
-			continue
-		}
-		kept = append(kept, r)
-	}
-	res.References = kept
-}
-
 // checkRead runs the diagnostics access rules and the AccessController of
 // the server for reading a node.
 func (s *Server) checkRead(ctx context.Context, sess *session, nid *ua.NodeID) ua.StatusCode {
@@ -185,12 +163,17 @@ func (s *Server) checkWriteNow(ctx context.Context, sess *session, nid *ua.NodeI
 	return st
 }
 
-// checkBrowse is checkRead for browsing a node.
+// checkBrowse is checkRead for browsing a node, and for the References to it.
 func (s *Server) checkBrowse(ctx context.Context, sess *session, nid *ua.NodeID) ua.StatusCode {
 	if nid != nil && int(nid.Namespace()) == s.diag.diagnosticsNamespace() {
 		if st := s.diag.checkSessionNode(sess, nid); st != ua.StatusOK {
 			return st
 		}
+	}
+	// "The TransactionDiagnostics Object is only visible to Clients with
+	// access to the SecurityAdmin Role" (Part 12 §7.10.3).
+	if st := s.push.checkRead(sess, nid); st != ua.StatusOK {
+		return st
 	}
 	return s.cfg.accessController.CheckBrowse(ctx, sess.handle(), nid)
 }
