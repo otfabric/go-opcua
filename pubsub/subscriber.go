@@ -244,12 +244,12 @@ func (s *readerSnap) matches(nm *message.NetworkMessage, dsm *message.DataSetMes
 
 // receive handles a message received on a connection.
 func (p *PubSub) receive(c *connection, gen uint64, m *transport.Message) {
-	p.receiveOn(c, gen, m, false)
+	p.receiveOn(c, gen, m, false, nil)
 }
 
 // receiveOn handles a message received on a connection, std: on the default
-// DiscoveryAddress.
-func (p *PubSub) receiveOn(c *connection, gen uint64, m *transport.Message, std bool) {
+// DiscoveryAddress, or at rc, the Address of its readers, nil for the others.
+func (p *PubSub) receiveOn(c *connection, gen uint64, m *transport.Message, std bool, rc *addressReceiver) {
 	var enc encoding
 	var encErr error
 	if isGzipped(m) {
@@ -265,16 +265,24 @@ func (p *PubSub) receiveOn(c *connection, gen uint64, m *transport.Message, std 
 	if encErr == nil {
 		enc, encErr = messageEncoding(m)
 	}
-	probe := false
+	probe, announced := false, false
 	if encErr == nil && enc == encUADP {
 		t, chunk, err := uadp.PeekType(m.Payload)
 		probe = err == nil && !chunk && t == message.NetworkMessageDiscoveryRequest
+		announced = err == nil && t == message.NetworkMessageDiscoveryResponse
+	}
+	reasm := c.reasm
+	if rc != nil {
+		if encErr == nil && (probe || isActionMessage(enc, m)) {
+			return // for the Address of a connection
+		}
+		reasm = rc.reasm
 	}
 	if encErr == nil && !probe && isActionMessage(enc, m) {
 		p.receiveAction(c, gen, enc, m, false)
 		return
 	}
-	if encErr == nil && !probe && isActionMetaData(enc, m) && p.receiveActionMetaData(c, gen, enc, m) {
+	if rc == nil && encErr == nil && !probe && isActionMetaData(enc, m) && p.receiveActionMetaData(c, gen, enc, m) {
 		return
 	}
 	p.lock()
@@ -282,7 +290,13 @@ func (p *PubSub) receiveOn(c *connection, gen uint64, m *transport.Message, std 
 		p.unlock()
 		return
 	}
-	snap := p.snapshotReaders(c)
+	snap := slices.DeleteFunc(p.snapshotReaders(c), func(s readerSnap) bool {
+		if rc != nil {
+			return s.r.at != rc.at
+		}
+		// The announcements are for all readers.
+		return s.r.at != (receiveAddress{}) && !announced
+	})
 	if len(snap) == 0 && !probe {
 		// A publisher listening for probes on its address hears its
 		// own messages as well.
@@ -477,7 +491,9 @@ func (p *PubSub) receiveOn(c *connection, gen uint64, m *transport.Message, std 
 		// An action message isActionMessage did not recognise: a JSON
 		// MessageType beyond the bytes it looks at or escaped, or an
 		// MQTT 5.0 message type that says otherwise.
-		p.receiveAction(c, gen, enc, m, true)
+		if rc == nil {
+			p.receiveAction(c, gen, enc, m, true)
+		}
 		return
 	}
 	if nm.Type == message.NetworkMessageDataSet && nm.Action == nil {
@@ -497,7 +513,7 @@ func (p *PubSub) receiveOn(c *connection, gen uint64, m *transport.Message, std 
 		p.requestKeys(nm, keyGroup)
 	}
 	if nm.Chunk != nil {
-		if nm, err = p.reassemble(c, gen, cd, nm, opts, recv); nm == nil {
+		if nm, err = p.reassemble(c, gen, reasm, cd, nm, opts, recv); nm == nil {
 			if err != nil {
 				p.decodeFailed(c, gen, snap, hdr, err)
 			}
@@ -646,8 +662,8 @@ func (p *PubSub) versionMismatch(r *dataSetReader, v ua.ConfigurationVersionData
 // (Part 14 §7.2.4.4.4) and, with the last chunk of a message, decodes the
 // message. It returns nil while the message is incomplete or if the chunk
 // was discarded; err is the decoding error of a complete message.
-func (p *PubSub) reassemble(c *connection, gen uint64, cd codec, chunk *message.NetworkMessage, opts *decodeOptions, recv time.Time) (*message.NetworkMessage, error) {
-	payload := p.addChunk(c, gen, chunk, recv)
+func (p *PubSub) reassemble(c *connection, gen uint64, reasm *uadp.Reassembler, cd codec, chunk *message.NetworkMessage, opts *decodeOptions, recv time.Time) (*message.NetworkMessage, error) {
+	payload := p.addChunk(c, gen, reasm, chunk, recv)
 	if payload == nil {
 		return nil, nil
 	}
@@ -665,8 +681,8 @@ func (p *PubSub) reassemble(c *connection, gen uint64, cd codec, chunk *message.
 
 // addChunk adds a chunk to the reassembly and counts it. It returns the
 // payload of the message the chunk completes.
-func (p *PubSub) addChunk(c *connection, gen uint64, chunk *message.NetworkMessage, recv time.Time) []byte {
-	payload, dropped, err := c.reasm.Add(chunk, recv)
+func (p *PubSub) addChunk(c *connection, gen uint64, reasm *uadp.Reassembler, chunk *message.NetworkMessage, recv time.Time) []byte {
+	payload, dropped, err := reasm.Add(chunk, recv)
 	discarded := uint64(dropped)
 	if err != nil {
 		discarded++

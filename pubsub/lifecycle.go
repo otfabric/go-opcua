@@ -45,6 +45,7 @@ func (p *PubSub) reconcileConnection(c *connection, parentOp bool) {
 		p.reconcileReaderGroup(g, op)
 	}
 	p.updateTopics(c)
+	p.updateReceivers(c)
 }
 
 // updateTopics brings the subscriptions a running connection should have up
@@ -80,7 +81,10 @@ func (p *PubSub) wantTopics(c *connection) map[string]byte {
 				continue
 			}
 			if !c.broker {
-				want[""] = 0
+				// A shared address is that of the discovery too.
+				if r.at == (receiveAddress{}) || c.shared {
+					want[""] = 0
+				}
 				continue
 			}
 			if r.brokerTS == nil {
@@ -130,6 +134,7 @@ func (p *PubSub) stopConnection(c *connection) {
 	c.topics = nil
 	c.gen++
 	c.reasm.Reset()
+	c.stopReceivers()
 	c.dropAnswers()
 	p.stopActions(c)
 	close(c.subsCh)
@@ -617,6 +622,9 @@ func (p *PubSub) reconcileReader(r *dataSetReader, parentOp bool) {
 	case r.guaranteeError() != nil:
 		p.stopReader(r, true)
 		p.setState(&r.base, ua.PubSubStateError, r.guaranteeError())
+	case r.receiveError() != nil:
+		p.stopReader(r, true)
+		p.setState(&r.base, ua.PubSubStateError, r.receiveError())
 	default:
 		if !r.running {
 			p.startReader(r)

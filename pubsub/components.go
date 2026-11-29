@@ -75,6 +75,8 @@ type connection struct {
 	// messages the connection received (see nonceTracker).
 	nonces  *nonceTracker
 	limiter *discoveryLimiter
+	// receivers are the open addresses of the DataSetReaders.
+	receivers map[receiveAddress]*addressReceiver
 	// delayed are the announcements that wait for the limiter, answers is
 	// the timer of the next one.
 	delayed map[discoveryKey]*probeAnswer
@@ -237,6 +239,7 @@ type dataSetReader struct {
 	cfg      *ua.DataSetReaderDataType
 	pub      message.PublisherID
 	hasPub   bool
+	at       receiveAddress
 	enc      encoding
 	md       *ua.DataSetMetaDataType
 	brokerTS *ua.BrokerDataSetReaderTransportDataType
@@ -560,8 +563,10 @@ func (p *PubSub) addConnectionLocked(in *ua.PubSubConnectionDataType) (Component
 		if c.name == in.Name {
 			return 0, fmt.Errorf("pubsub: %s: duplicate name: %w", path, ua.StatusBadBrowseNameDuplicated)
 		}
-		if a := udpAddress(in); a != "" && a == udpAddress(c.cfg) {
-			return 0, duplicateAddress(path, c.name)
+	}
+	for _, a := range udpAddresses(in) {
+		if other := p.receives(a, nil); other != "" {
+			return 0, duplicateAddress(path+": Address", other)
 		}
 	}
 	cfg, err := clone(in)
@@ -1068,6 +1073,13 @@ func (p *PubSub) addReaderLocked(g *readerGroup, in *ua.DataSetReaderDataType) (
 	if err := checkQueueAuth(path, g.conn.cfg.TransportSettings, in.TransportSettings); err != nil {
 		return 0, err
 	}
+	if err := checkReaderAddress(path, g.conn.url, g.conn.iface, in); err != nil {
+		return 0, err
+	}
+	at := readerAddress(g.conn.url, g.conn.iface, in)
+	if other := p.receives(udpAddressOf(at.url, at.iface), g.conn); other != "" {
+		return 0, duplicateAddress(path+": TransportSettings.Address", other)
+	}
 	for _, r := range g.readers {
 		if r.name == in.Name {
 			return 0, fmt.Errorf("pubsub: %s: duplicate name: %w", path, ua.StatusBadBrowseNameDuplicated)
@@ -1089,6 +1101,7 @@ func (p *PubSub) addReaderLocked(g *readerGroup, in *ua.DataSetReaderDataType) (
 		enc:     readerEncoding(g.conn.cfg.TransportProfileURI, cfg.MessageSettings),
 		timeout: duration(cfg.MessageReceiveTimeout),
 		md:      cfg.DataSetMetaData,
+		at:      at,
 		streams: map[streamKey]*stream{},
 		meta:    probing{info: message.InformationDataSetMetaData},
 		conf:    probing{info: message.InformationDataSetWriterConfig},

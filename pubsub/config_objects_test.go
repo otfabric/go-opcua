@@ -103,10 +103,11 @@ var configObjects = map[string]configObject{
 		ok: []any{&ua.NetworkAddressURLDataType{URL: "opc.udp://127.0.0.1:4840"}},
 	},
 	"Address of a reader": {
-		path: `connection "c": reader group "rg": reader "r": TransportSettings`,
+		path: `connection "c": reader group "rg": reader "r": TransportSettings.Address`,
 		set: inConnection(func(c *ua.PubSubConnectionDataType, eo *ua.ExtensionObject) {
 			c.ReaderGroups[0].DataSetReaders[0].TransportSettings = ua.NewExtensionObject(&ua.DatagramDataSetReaderTransportDataType{Address: eo})
 		}),
+		ok: []any{&ua.NetworkAddressURLDataType{URL: "opc.udp://239.0.0.1:4841"}},
 	},
 }
 

@@ -1091,9 +1091,20 @@ The rules:
   StandaloneSubscribedDataSets) carry no QoS.
 
 A DataSetReader with a `DatagramDataSetReaderTransportDataType` without a QoS
-is best effort and receives from the address of its PubSubConnection; an
-Address (§6.4.1.6.1) or a Topic (§6.4.1.6.4) in it is not supported and is
-refused.
+is best effort. Its Address "overwrites the Address on the PubSubConnection"
+(§6.4.1.6.1): the reader takes DataSetMessages from that address only, with the
+NetworkInterface in it. The URL is one of the transport of the connection. The
+runtime opens each Address once for the enabled readers of a connection that have
+it; while it cannot be opened they are in the Error state, and the runtime tries
+again after the retry interval (`WithRetryInterval`). Probes and Actions on it are
+ignored; announcements are taken from it, from the DiscoveryAddress and from the
+shared address of the connection. A UDP address belongs to one PubSubConnection
+(§7.3.2.1 to §7.3.2.3): an Address that another connection, or a reader of it,
+receives from is a `*ConfigError`. On Linux a socket also receives what is sent to
+the other multicast groups of its port that the host has joined: give the groups
+different ports, or the readers filters that tell the publishers apart. A Topic
+(§6.4.1.6.4) is refused: it is "the unique name of the data stream from the
+Publisher", and no field of a NetworkMessage in a datagram has it.
 
 Two `QosCategory` values are the same when they are equal after the ASCII
 letters of the scheme and the host of the URI are lower-cased (RFC 3986 §3.1,

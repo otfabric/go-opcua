@@ -197,15 +197,14 @@ func groupAddressError(g *writerGroup) error {
 }
 
 // checkDatagramReader checks the datagram TransportSettings of a
-// DataSetReader (Part 14 §6.4.1.6). The runtime receives from the address of
-// the connection, best effort, and selects by the ids of the reader: an
-// Address, which "overwrites the Address on the PubSubConnection"
-// (§6.4.1.6.1), a QoS and a Topic (§6.4.1.6.4) are refused.
+// DataSetReader (Part 14 §6.4.1.6). The runtime selects by the ids of the
+// reader: a Topic, "the unique name of the data stream from the Publisher"
+// (§6.4.1.6.4), is refused, as no field of a datagram has it, and so is a QoS.
 func checkDatagramReader(path string, v *ua.DatagramDataSetReaderTransportDataType) error {
-	switch {
-	case !extobj.Absent(v.Address):
-		return configErr(path, "DatagramDataSetReaderTransportDataType: an Address of the reader is not supported (%s)", extobj.TypeID(v.Address))
-	case v.Topic != "":
+	if _, err := readerAddressOf(path, v); err != nil {
+		return err
+	}
+	if v.Topic != "" {
 		return configErr(path, "DatagramDataSetReaderTransportDataType: a Topic is not supported")
 	}
 	return checkDatagramQos(path, v.QosCategory, v.DatagramQos, qos.Receive)
