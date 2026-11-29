@@ -6611,7 +6611,7 @@ Browse implements the OPC UA Browse service. [https://reference.opcfoundation.or
 func (s *ViewService) BrowseNext(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error)
 ```
 
-BrowseNext implements the OPC UA BrowseNext service. [https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8.3](https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8.3)
+BrowseNext implements the OPC UA BrowseNext service. [https://reference.opcfoundation.org/specs/OPC-10000-4/5.9.3](https://reference.opcfoundation.org/specs/OPC-10000-4/5.9.3)
 
 #### func (ViewService) RegisterNodes
 

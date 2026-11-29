@@ -118,7 +118,7 @@ func (s *ViewService) store() *cpStore[[]*ua.ReferenceDescription] {
 }
 
 // BrowseNext implements the OPC UA BrowseNext service.
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8.3
+// https://reference.opcfoundation.org/specs/OPC-10000-4/5.9.3
 func (s *ViewService) BrowseNext(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
 	s.srv.cfg.logger.Debug("handling request", "type", fmt.Sprintf("%T", r))
 
@@ -127,28 +127,23 @@ func (s *ViewService) BrowseNext(ctx context.Context, sc *uasc.SecureChannel, r 
 		return nil, err
 	}
 
-	results := make([]*ua.BrowseResult, len(req.ContinuationPoints))
+	// One result per point, or none when the points are released: "the
+	// results and diagnosticInfos arrays are empty" (Part 4 §5.9.3.2).
+	results := []*ua.BrowseResult{}
 
 	// A continuation point belongs to the session that created it (Part 4
 	// §7.9): for any other session it is Bad_ContinuationPointInvalid.
 	owner := sessionKey(s.srv.sb.Session(req.RequestHeader.AuthenticationToken))
 	cps := s.store()
-	for i, cpBytes := range req.ContinuationPoints {
+	for _, cpBytes := range req.ContinuationPoints {
 		refs, ok := cps.take(owner, cpBytes)
-		if !ok {
-			results[i] = &ua.BrowseResult{StatusCode: ua.StatusBadContinuationPointInvalid}
-			continue
-		}
-
-		if req.ReleaseContinuationPoints {
-			results[i] = &ua.BrowseResult{StatusCode: ua.StatusGood}
-			continue
-		}
-
-		// Return all remaining references (no further pagination for simplicity).
-		results[i] = &ua.BrowseResult{
-			StatusCode: ua.StatusGood,
-			References: refs,
+		switch {
+		case req.ReleaseContinuationPoints:
+		case !ok:
+			results = append(results, &ua.BrowseResult{StatusCode: ua.StatusBadContinuationPointInvalid})
+		default:
+			// Return all remaining references (no further pagination for simplicity).
+			results = append(results, &ua.BrowseResult{StatusCode: ua.StatusGood, References: refs})
 		}
 	}
 

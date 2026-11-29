@@ -192,6 +192,13 @@ func TestView_BrowseContinuation(t *testing.T) {
 		t.Helper()
 		resp, err := c.BrowseNext(ctx, &ua.BrowseNextRequest{ContinuationPoints: cps, ReleaseContinuationPoints: release})
 		require.NoError(t, err)
+		if release {
+			// "the results and diagnosticInfos arrays are empty" (Part 4
+			// §5.9.3.2).
+			require.Empty(t, resp.Results)
+			require.Empty(t, resp.DiagnosticInfos)
+			return nil
+		}
 		require.Len(t, resp.Results, len(cps))
 		return resp.Results
 	}
@@ -232,11 +239,9 @@ func TestView_BrowseContinuation(t *testing.T) {
 
 	t.Run("ReleaseThenReuse", func(t *testing.T) {
 		first := browseOne(t, c, desc(f.MethodObject), 5)
-		rel := next(true, first.ContinuationPoint)[0]
-		require.Equal(t, ua.StatusOK, rel.StatusCode)
-		require.Empty(t, rel.References, "a release returns no references")
+		next(true, first.ContinuationPoint)
 		require.Equal(t, ua.StatusBadContinuationPointInvalid, next(false, first.ContinuationPoint)[0].StatusCode)
-		require.Equal(t, ua.StatusBadContinuationPointInvalid, next(true, first.ContinuationPoint)[0].StatusCode)
+		next(true, first.ContinuationPoint) // a point that is gone is no error
 	})
 
 	t.Run("PerNodePointsAndGarbage", func(t *testing.T) {

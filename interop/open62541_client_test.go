@@ -1621,8 +1621,9 @@ func TestGoServer_Open62541Client_BrowseNextRelease(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BrowseNext release: %v", err)
 	}
-	if rel.Results[0].StatusCode != ua.StatusOK {
-		t.Errorf("release: got %v, want Good", rel.Results[0].StatusCode)
+	// "the results and diagnosticInfos arrays are empty" (Part 4 §5.9.3.2).
+	if len(rel.Results) != 0 {
+		t.Errorf("release: got %d results, want none", len(rel.Results))
 	}
 	again, err := c.BrowseNext(ctx, &ua.BrowseNextRequest{
 		ContinuationPoints: [][]byte{cp}, ReleaseContinuationPoints: false,

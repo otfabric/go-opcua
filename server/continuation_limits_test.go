@@ -37,12 +37,22 @@ func browseCP(t *testing.T, svc *ViewService, hdr *ua.RequestHeader) (ua.StatusC
 	return r.StatusCode, r.ContinuationPoint
 }
 
-func browseNext(t *testing.T, svc *ViewService, hdr *ua.RequestHeader, cp []byte, release bool) ua.StatusCode {
+func browseNext(t *testing.T, svc *ViewService, hdr *ua.RequestHeader, cp []byte) ua.StatusCode {
 	t.Helper()
 	resp, err := svc.BrowseNext(context.Background(), nil, &ua.BrowseNextRequest{
-		RequestHeader: hdr, ContinuationPoints: [][]byte{cp}, ReleaseContinuationPoints: release}, 1)
+		RequestHeader: hdr, ContinuationPoints: [][]byte{cp}}, 1)
 	require.NoError(t, err)
 	return resp.(*ua.BrowseNextResponse).Results[0].StatusCode
+}
+
+// browseRelease releases cp: the response has no results (Part 4 §5.9.3.2).
+func browseRelease(t *testing.T, svc *ViewService, hdr *ua.RequestHeader, cp []byte) {
+	t.Helper()
+	resp, err := svc.BrowseNext(context.Background(), nil, &ua.BrowseNextRequest{
+		RequestHeader: hdr, ContinuationPoints: [][]byte{cp}, ReleaseContinuationPoints: true}, 1)
+	require.NoError(t, err)
+	require.Empty(t, resp.(*ua.BrowseNextResponse).Results)
+	require.Empty(t, resp.(*ua.BrowseNextResponse).DiagnosticInfos)
 }
 
 func TestBrowseContinuationPointsSessionOwned(t *testing.T) {
@@ -68,9 +78,10 @@ func TestBrowseContinuationPointsSessionOwned(t *testing.T) {
 	require.Equal(t, ua.StatusOK, st)
 
 	// Another session cannot use or release them.
-	require.Equal(t, ua.StatusBadContinuationPointInvalid, browseNext(t, svc, other, cp1, true))
-	require.Equal(t, ua.StatusGood, browseNext(t, svc, hdr, cp1, false))
-	require.Equal(t, ua.StatusBadContinuationPointInvalid, browseNext(t, svc, hdr, cp1, false), "a used point is gone")
+	browseRelease(t, svc, other, cp1)
+	require.Equal(t, ua.StatusBadContinuationPointInvalid, browseNext(t, svc, other, cp1))
+	require.Equal(t, ua.StatusGood, browseNext(t, svc, hdr, cp1))
+	require.Equal(t, ua.StatusBadContinuationPointInvalid, browseNext(t, svc, hdr, cp1), "a used point is gone")
 	st, _ = browseCP(t, svc, hdr)
 	require.Equal(t, ua.StatusOK, st, "a used point frees its place")
 
@@ -78,7 +89,7 @@ func TestBrowseContinuationPointsSessionOwned(t *testing.T) {
 	require.Equal(t, 3, svc.cps.len())
 	srv.sessionRemoved(sess, SessionClosedByClient)
 	require.Equal(t, 1, svc.cps.len())
-	require.Equal(t, ua.StatusGood, browseNext(t, svc, other, cpOther, true))
+	browseRelease(t, svc, other, cpOther)
 	require.Equal(t, 0, svc.cps.len())
 }
 

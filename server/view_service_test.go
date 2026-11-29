@@ -270,9 +270,9 @@ func TestViewService_BrowseNext(t *testing.T) {
 		}
 		releaseResp, err := svc.BrowseNext(context.Background(), nil, releaseReq, 3)
 		require.NoError(t, err)
-		browseRelease := releaseResp.(*ua.BrowseNextResponse)
-		require.Len(t, browseRelease.Results, 1)
-		assert.Equal(t, ua.StatusGood, browseRelease.Results[0].StatusCode)
+		released := releaseResp.(*ua.BrowseNextResponse)
+		require.Empty(t, released.Results, "the results array is empty (Part 4 §5.9.3.2)")
+		require.Empty(t, released.DiagnosticInfos)
 
 		// Using the same continuation point again should fail.
 		nextReq := &ua.BrowseNextRequest{
