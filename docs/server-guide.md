@@ -25,6 +25,19 @@
 | **Server Object Methods** (Part 5 §9) | GetMonitoredItems, ResendData, SetSubscriptionDurable, RequestServerStateChange | Implemented; durable subscriptions in memory only, the state change through `WithServerStateChange`; see [Methods of the Server Object](#methods-of-the-server-object) |
 | **Query** | QueryFirst, QueryNext | Opt-in with `WithQuery(true)` (`BadServiceUnsupported` otherwise); results honour the access controller and AccessRestrictions |
 
+A Write of a Value whose type is not the DataType of the Variable or a subtype
+is `Bad_TypeMismatch` (Part 4 §5.11.4.2): the built-in type of a simple DataType,
+Int32 for an Enumeration, the built-in types below an abstract DataType, and the
+structures (by the encodings in the address space) of a structured one; every
+type for BaseDataType. A ByteString is taken for an array of Byte. The ValueRank
+decides whether a value may have another shape than the current one. A value of
+the type of the current one is taken for a Variable whose DataType the address
+space does not have, or that has none of its own: a `NewVariableNode` with a value
+function has the DataType of its value, and so has a key of a `MapNamespace`, which
+takes any type. The check comes before a `ValueWriter`, and applies to
+`Server.WriteValue`; `Node.SetAttribute` is the server's own and takes values of
+the type of the current one.
+
 Every service checks the number of operations of a request against the
 OperationLimits of the server (`WithOperationLimits`, default 32 each, a zero
 field is no limit) and fails a larger request with `BadTooManyOperations`. A request without operations is `BadNothingToDo`.
