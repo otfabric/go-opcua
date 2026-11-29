@@ -102,7 +102,9 @@ Things worth knowing:
   `[]byte` / `*ua.XMLElement` and written back unchanged; a client with
   `opcua.DynamicTypeDecoding` decodes such a binary body with the
   DataTypeDefinition of the server, and a `*ua.DynamicStructure` is written
-  as a binary body.
+  as a binary body. The `RawBody` the binary decoder keeps is written like a
+  `[]byte` Value. An object with a TypeId and no body is `null`: `UaTypeId`
+  alone is a structure with default values.
 - **Masks.** `DataValue` and `DiagnosticInfo` members are written according
   to their `EncodingMask`, and the mask is rebuilt from the members present
   when decoding. Call `UpdateMask()` on values you build by hand.
@@ -147,7 +149,8 @@ err := ua.DecodeXML([]byte(`<Value><uax:ListOfInt32><uax:Int32>1</uax:Int32></ua
 ```
 
 An ExtensionObject of an unregistered type is kept with its body as a
-`*ua.XMLElement`. `WithXMLRootName`, `WithoutXMLNamespace` and `WithIndent`
+`*ua.XMLElement`; one without a Body keeps its TypeId. In UA Binary an XML
+body is the text of the `*ua.XMLElement`, after one length. `WithXMLRootName`, `WithoutXMLNamespace` and `WithIndent`
 control the shape of the output.
 
 ## Namespace and server tables

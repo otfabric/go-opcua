@@ -250,7 +250,7 @@ func TestXMLDecode(t *testing.T) {
 			&ExtensionObject{EncodingMask: ExtensionObjectBinary, TypeID: NewTwoByteExpandedNodeID(42), Value: []byte{1, 2, 3}}},
 		{"ExtensionObject of unknown type", `<ExtensionObject><TypeId><Identifier>ns=2;i=4711</Identifier></TypeId><Body><x:Unknown xmlns:x="urn:x"><x:A>1</x:A></x:Unknown></Body></ExtensionObject>`,
 			&ExtensionObject{EncodingMask: ExtensionObjectXML, TypeID: NewFourByteExpandedNodeID(2, 4711), Value: &body}},
-		{"ExtensionObject without body", `<ExtensionObject><TypeId><Identifier>i=885</Identifier></TypeId></ExtensionObject>`, NewExtensionObject(nil)},
+		{"ExtensionObject without body", `<ExtensionObject><TypeId><Identifier>i=885</Identifier></TypeId></ExtensionObject>`, &ExtensionObject{TypeID: NewFourByteExpandedNodeID(0, 885)}},
 		{"DataValue", `<DataValue><Value><Value><Int32>5</Int32></Value></Value><StatusCode><Code>2150891520</Code></StatusCode><SourceTimestamp>2024-02-29T12:34:56Z</SourceTimestamp><SourcePicoseconds>3</SourcePicoseconds><ServerTimestamp>2024-02-29T12:34:57Z</ServerTimestamp><ServerPicoseconds>4</ServerPicoseconds></DataValue>`,
 			&DataValue{EncodingMask: 0x3f, Value: MustVariant(int32(5)), Status: StatusBadNodeIDUnknown, SourceTimestamp: mustTime("2024-02-29T12:34:56Z"), SourcePicoseconds: 3, ServerTimestamp: mustTime("2024-02-29T12:34:57Z"), ServerPicoseconds: 4}},
 		{"DataValue empty", `<DataValue/>`, &DataValue{}},

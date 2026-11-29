@@ -25,7 +25,7 @@ The records, by key in the namespace:
 	              root) and the structure in the OPC UA Binary encoding
 	              (Part 6 §5.2).
 
-\<h> is the first 16 bytes of the SHA-256 of the Name, in hexadecimal. The NodeIds of a record are mapped to the NamespaceArray of the server when it is loaded; a NodeId in a namespace the server does not have fails the load (ErrNamespace). What the server leaves out is not stored: the components with 0:NotPersisted TRUE (Part 14 §6.2.2 Table 4) and those a server.PubSubComponentOwner keeps, with what is below them.
+\<h> is the first 16 bytes of the SHA-256 of the Name, in hexadecimal. The NodeIds of a record are mapped to the NamespaceArray of the server when it is loaded; a NodeId in a namespace the server does not have fails the load (ErrNamespace). An ExtensionObject the library has no Go type for is stored with its body as it is; its TypeId is mapped, the NodeIds in its body cannot be. What the server leaves out is not stored: the components with 0:NotPersisted TRUE (Part 14 §6.2.2 Table 4) and those a server.PubSubComponentOwner keeps, with what is below them.
 
 The records hold the configuration as the server has it, its ConnectionProperties, GroupProperties and the other configuration properties included, which may hold secrets (Part 14 §6.2.2). A FileStore creates its directory 0700 and its files 0600, and refuses a directory the group or others may write. An application that needs encryption at rest wraps the fxstore.Store it passes to Open.
 

@@ -741,6 +741,10 @@ func binaryExtensionObject(typeID *NodeID, raw []byte) (*ExtensionObject, error)
 		return &ExtensionObject{EncodingMask: ExtensionObjectBinary, TypeID: &ExpandedNodeID{NodeID: typeID}, Value: raw}, nil
 	}
 	if _, err := Decode(raw, v); err != nil {
+		if len(raw) == 0 {
+			// As ExtensionObject.Decode takes it.
+			return &ExtensionObject{EncodingMask: ExtensionObjectBinary, TypeID: &ExpandedNodeID{NodeID: typeID}, RawBody: raw}, nil
+		}
 		// Like every error of the JSON and XML decoders this one wraps
 		// a StatusCode; the error of the binary decoder stays visible.
 		return nil, fmt.Errorf("ua: binary body of ExtensionObject %s: %w: %w", typeID, err, StatusBadDecodingError)

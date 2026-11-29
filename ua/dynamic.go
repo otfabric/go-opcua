@@ -188,7 +188,10 @@ func (s *DynamicTypes) DecodeExtensionObject(eo *ExtensionObject) error {
 	if !ok {
 		return nil
 	}
-	t := s.TypeByEncoding(eo.TypeID.NodeID)
+	var t *DynamicType
+	if eo.TypeID.local() {
+		t = s.TypeByEncoding(eo.TypeID.NodeID)
+	}
 	if t == nil {
 		return fmt.Errorf("ua: no DataType for encoding %s: %w", eo.TypeID.NodeID, StatusBadDataTypeIDUnknown)
 	}
@@ -213,7 +216,8 @@ func (s *DynamicTypes) DecodeExtensionObject(eo *ExtensionObject) error {
 // UndecodedBody returns the binary body of an ExtensionObject that no Go
 // type decoded: the RawBody the binary decoder keeps, or the []byte Value
 // the JSON and XML decoders keep. It returns false for an ExtensionObject
-// that has a decoded Value, no TypeId or no binary body.
+// that has a decoded Value, no TypeId or no binary body. The body is not
+// copied.
 func UndecodedBody(eo *ExtensionObject) ([]byte, bool) {
 	if eo == nil || eo.EncodingMask != ExtensionObjectBinary || eo.TypeID == nil || eo.TypeID.NodeID == nil {
 		return nil, false
@@ -735,9 +739,8 @@ func (s *DynamicTypes) decodeValue(c fieldCodec, b []byte, depth int) (any, int,
 		if eo, ok := v.Interface().(*ExtensionObject); ok {
 			// A nested ExtensionObject of a type of the set. One that
 			// stays undecoded keeps its body as a []byte Value, as the
-			// JSON and XML decoders keep it, so that the Structure
-			// encodes back unchanged (ExtensionObject.Encode does not
-			// write a RawBody).
+			// JSON and XML decoders keep it: the documented value of
+			// such a field.
 			if s.DecodeExtensionObject(eo) != nil && eo.Value == nil && eo.RawBody != nil {
 				eo.Value, eo.RawBody = eo.RawBody, nil
 			}

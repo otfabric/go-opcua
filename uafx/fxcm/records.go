@@ -413,7 +413,7 @@ func decodeExact(b []byte, v any) (err error) {
 
 // encodeConf encodes conf for its record and returns its fingerprint.
 func encodeConf(conf *uafx.ConnectionConfigurationSetConf) (b, fingerprint []byte, err error) {
-	eo, err := uafx.EncodeStructure(withRawLinks(conf), storeNS)
+	eo, err := uafx.EncodeStructure(conf, storeNS)
 	if err != nil {
 		return nil, nil, err
 	}

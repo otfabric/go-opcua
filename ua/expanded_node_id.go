@@ -131,6 +131,17 @@ func (e *ExpandedNodeID) HasServerIndex() bool {
 	return e.NodeID.EncodingMask()>>6&0x1 == 1
 }
 
+// namespaceUA is the URI of namespace 0.
+const namespaceUA = "http://opcfoundation.org/UA/"
+
+// local reports whether e names a node of the server that sent it by the
+// NamespaceIndex of its NodeID. The NodeID of any other is no key for the
+// types registered by NodeId: "If it is specified, then the NamespaceIndex
+// inside the NodeId shall be ignored" (Part 6 §5.2.2.10).
+func (e *ExpandedNodeID) local() bool {
+	return e.ServerIndex == 0 && (e.NamespaceURI == "" || e.NamespaceURI == namespaceUA && e.NodeID.ns == 0)
+}
+
 // ParseExpandedNodeID returns a node id from a string definition of the format
 // '{ns,nsu}=<namespace>;{s,i,b,g}=<identifier>'.
 //
