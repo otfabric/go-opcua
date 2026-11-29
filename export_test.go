@@ -201,3 +201,12 @@ func (c *Client) TestingRefetchServerCertificate(ctx context.Context) []byte {
 	c.refetchServerCertificate(ctx)
 	return c.cfg.sechan.RemoteCertificate
 }
+
+// TestingSetID gives the subscription another id, as a recreation does.
+func (s *Subscription) TestingSetID(id uint32) { s.setID(id) }
+
+// TestingDistrust makes the client trust no certificate, without closing the
+// connection as SetTrustList does.
+func (c *Client) TestingDistrust() {
+	c.cfg.certValidator.trustedCerts, c.cfg.certValidator.trustedCertsList = nil, nil
+}

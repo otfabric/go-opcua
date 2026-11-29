@@ -4,6 +4,7 @@ package opcua_test
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -124,4 +125,43 @@ func TestClient_recreateSubscription_MonitoredItemFails(t *testing.T) {
 
 	err = c.TestingRecreateSubscription(ctx, sub.SubscriptionID)
 	require.Error(t, err)
+}
+
+// idChanger gives the subscription another id while its CreateMonitoredItems
+// is on the way.
+type idChanger struct {
+	requestCounter
+	sub  *opcua.Subscription
+	once sync.Once
+}
+
+func (m *idChanger) OnRequest(service string) {
+	if service == "CreateMonitoredItems" {
+		m.once.Do(func() { m.sub.TestingSetID(m.sub.SubscriptionID + 1000) })
+	}
+	m.requestCounter.OnRequest(service)
+}
+
+// TestMonitor_RecreatedMeanwhile: the items of a subscription that was
+// recreated while CreateMonitoredItems was on its way are created again.
+func TestMonitor_RecreatedMeanwhile(t *testing.T) {
+	t.Parallel()
+	srv, url := testutil.NewTestServer(t)
+	ns := testutil.AddTestNodes(t, srv)
+	m := &idChanger{}
+	c := connectCovClient(t, url, opcua.WithMetrics(m))
+	ctx := context.Background()
+
+	notify := make(chan *opcua.PublishNotificationData, 16)
+	sub, err := c.Subscribe(ctx, &opcua.SubscriptionParameters{Interval: 50 * time.Millisecond}, notify)
+	require.NoError(t, err)
+	m.sub = sub
+	_, err = sub.Monitor(ctx, ua.TimestampsToReturnBoth,
+		opcua.NewMonitoredItemCreateRequestWithDefaults(ua.NewStringNodeID(ns.ID(), "IntVar"), ua.AttributeIDValue, 1))
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.n["CreateMonitoredItems"] >= 2
+	}, 10*time.Second, 10*time.Millisecond)
 }
