@@ -391,7 +391,7 @@ func TestPubSubQosStartup(t *testing.T) {
 				return st
 			}
 			st := open()
-			require.NoError(t, st.StorePubSubConfiguration(ctx, tc.cfg, uris))
+			require.NoError(t, st.StorePubSubConfiguration(ctx, configuration2(tc.cfg), uris))
 			require.NoError(t, st.Close())
 			stored, err := backend.Load(ctx)
 			require.NoError(t, err)
@@ -420,13 +420,14 @@ func TestPubSubQosStartup(t *testing.T) {
 			// The recovery of docs/pubsub.md: load, validate, correct,
 			// store.
 			st = open()
-			cfg, err := st.LoadPubSubConfiguration(ctx, uris)
+			loaded, err := st.LoadPubSubConfiguration(ctx, uris)
 			require.NoError(t, err)
+			cfg := configuration1(loaded)
 			requireConfig(t, tc.cfg, cfg)
 			require.ErrorIs(t, pubsub.Validate(cfg), ua.StatusBadConfigurationError)
 			tc.fix(cfg)
 			require.NoError(t, pubsub.Validate(cfg))
-			require.NoError(t, st.StorePubSubConfiguration(ctx, cfg, uris))
+			require.NoError(t, st.StorePubSubConfiguration(ctx, configuration2(cfg), uris))
 			require.NoError(t, st.Close())
 			p := startPSStore(t, backend, nil)
 			got := p.rt.Configuration()

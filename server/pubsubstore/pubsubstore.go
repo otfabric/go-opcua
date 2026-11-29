@@ -216,7 +216,7 @@ func diff(cur, want map[string][]byte) fxstore.Batch {
 // that change. It settles the store first. An error wraps
 // fxstore.ErrNotCommitted when nothing of cfg is durable; any other error
 // is an unknown outcome, which fences the store until Settle.
-func (s *Store) StorePubSubConfiguration(ctx context.Context, cfg *ua.PubSubConfigurationDataType, namespaces []string) error {
+func (s *Store) StorePubSubConfiguration(ctx context.Context, cfg *ua.PubSubConfiguration2DataType, namespaces []string) error {
 	want, err := records(cfg, namespaces)
 	if err != nil {
 		return fxstore.AsNotCommitted(err)
@@ -250,7 +250,7 @@ func (s *Store) StorePubSubConfiguration(ctx context.Context, cfg *ua.PubSubConf
 // in the namespaces of namespaces, nil when the store holds none. A NodeId
 // in a namespace that namespaces does not have fails with ErrNamespace.
 // The configuration belongs to the caller.
-func (s *Store) LoadPubSubConfiguration(_ context.Context, namespaces []string) (*ua.PubSubConfigurationDataType, error) {
+func (s *Store) LoadPubSubConfiguration(_ context.Context, namespaces []string) (*ua.PubSubConfiguration2DataType, error) {
 	st, err := decodeState(s.d.State())
 	if err != nil || st == nil {
 		return nil, err
@@ -263,6 +263,11 @@ func (s *Store) LoadPubSubConfiguration(_ context.Context, namespaces []string) 
 	for i, c := range st.conns {
 		if err := newNSMap(st.cnNS[i], namespaces).remap(c); err != nil {
 			return nil, fmt.Errorf("pubsubstore: the PubSubConnection %q: %w", c.Name, err)
+		}
+	}
+	if st.top != nil {
+		if err := newNSMap(st.topNS, namespaces).remap(st.top); err != nil {
+			return nil, fmt.Errorf("pubsubstore: the top-level fields: %w", err)
 		}
 	}
 	return st.config(), nil

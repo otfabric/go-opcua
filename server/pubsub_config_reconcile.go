@@ -250,6 +250,14 @@ func (f *configFile) nodeOfPath(applied bool, p configPath) *ua.NodeID {
 		return null
 	}
 	rt := f.m.rt
+	if p.sks != 0 {
+		if h := f.m.s.ps.sks.Load(); h != nil {
+			if n, ok := h.nodeOf(p.sks, p.names[0]); ok {
+				return n
+			}
+		}
+		return null
+	}
 	kinds := []pubsub.ComponentKind{pubsub.KindConnection}
 	switch p.kind {
 	case pubsub.KindPublishedDataSet:

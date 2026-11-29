@@ -22,7 +22,11 @@ const recordFormat = 1
 
 // Record keys.
 const (
-	rootKey    = "root"
+	rootKey = "root"
+	// topKey is the record of the DefaultSecurityKeyServices and
+	// ConfigurationProperties: a configuration with nothing else. There is
+	// none without them.
+	topKey     = "top"
 	pdsPrefix  = "pds/"
 	connPrefix = "conn/"
 )
@@ -165,6 +169,8 @@ type stored struct {
 	pdsNS [][]string
 	conns []*ua.PubSubConnectionDataType
 	cnNS  [][]string
+	top   *ua.PubSubConfiguration2DataType // nil: no record
+	topNS []string
 }
 
 // decodeState decodes the records of the domain. A store without records
@@ -211,6 +217,13 @@ func decodeState(state map[string][]byte) (*stored, error) {
 		}
 		st.conns, st.cnNS = append(st.conns, c), append(st.cnNS, ns)
 	}
+	if b, ok := state[topKey]; ok {
+		seen[topKey] = true
+		st.top = new(ua.PubSubConfiguration2DataType)
+		if st.topNS, err = decodeComponent(b, st.top); err != nil {
+			return nil, fmt.Errorf("%w: record %q", err, topKey)
+		}
+	}
 	if len(seen) != len(state) {
 		for _, k := range slices.Sorted(maps.Keys(state)) {
 			if !seen[k] {
@@ -236,12 +249,16 @@ func decodeNamed(state map[string][]byte, seen map[string]bool, k string, v any)
 }
 
 // config returns the configuration of st, its NodeIds as stored.
-func (st *stored) config() *ua.PubSubConfigurationDataType {
-	return &ua.PubSubConfigurationDataType{Enabled: st.root.enabled, PublishedDataSets: st.pds, Connections: st.conns}
+func (st *stored) config() *ua.PubSubConfiguration2DataType {
+	cfg := &ua.PubSubConfiguration2DataType{Enabled: st.root.enabled, PublishedDataSets: st.pds, Connections: st.conns}
+	if st.top != nil {
+		cfg.DefaultSecurityKeyServices, cfg.ConfigurationProperties = st.top.DefaultSecurityKeyServices, st.top.ConfigurationProperties
+	}
+	return cfg
 }
 
 // records returns the records of cfg, its NodeIds in namespaces.
-func records(cfg *ua.PubSubConfigurationDataType, namespaces []string) (map[string][]byte, error) {
+func records(cfg *ua.PubSubConfiguration2DataType, namespaces []string) (map[string][]byte, error) {
 	out := map[string][]byte{}
 	rt := root{enabled: cfg.Enabled}
 	for _, d := range cfg.PublishedDataSets {
@@ -259,6 +276,15 @@ func records(cfg *ua.PubSubConfigurationDataType, namespaces []string) (map[stri
 		}
 		out[nameKey(connPrefix, c.Name)] = v
 		rt.conns = append(rt.conns, c.Name)
+	}
+	if len(cfg.DefaultSecurityKeyServices)+len(cfg.ConfigurationProperties) > 0 {
+		v, err := encodeComponent(&ua.PubSubConfiguration2DataType{
+			DefaultSecurityKeyServices: cfg.DefaultSecurityKeyServices, ConfigurationProperties: cfg.ConfigurationProperties,
+		}, namespaces)
+		if err != nil {
+			return nil, fmt.Errorf("pubsubstore: encode the top-level fields: %w", err)
+		}
+		out[topKey] = v
 	}
 	out[rootKey] = rt.encode()
 	return out, nil

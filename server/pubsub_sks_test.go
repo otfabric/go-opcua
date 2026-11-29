@@ -55,9 +55,15 @@ func startSKS(t *testing.T, ks *pubsubsec.KeyService, pushOpts ...server.SKSOpti
 // startSKSWith is startSKS with options of EnableSecurityKeyService.
 func startSKSWith(t *testing.T, ks *pubsubsec.KeyService, sksOpts []server.SKSOption, pushOpts ...server.SKSOption) *sksServer {
 	t.Helper()
+	return startSKSServer(t, ks, nil, sksOpts, pushOpts...)
+}
+
+// startSKSServer is startSKSWith with options of the server.
+func startSKSServer(t *testing.T, ks *pubsubsec.KeyService, srvOpts []server.Option, sksOpts []server.SKSOption, pushOpts ...server.SKSOption) *sksServer {
+	t.Helper()
 	p, err := testpki.Get()
 	require.NoError(t, err)
-	srv, err := server.New(
+	srv, err := server.New(append([]server.Option{
 		server.EndPoint("localhost", 0),
 		server.Certificate(p.ServerCert),
 		server.PrivateKey(p.ServerKey),
@@ -79,7 +85,7 @@ func startSKSWith(t *testing.T, ks *pubsubsec.KeyService, sksOpts []server.SKSOp
 			}
 			return server.DefaultRoleMapper(tok)
 		}),
-	)
+	}, srvOpts...)...)
 	require.NoError(t, err)
 	h, err := srv.EnableSecurityKeyService(ks, sksOpts...)
 	require.NoError(t, err)

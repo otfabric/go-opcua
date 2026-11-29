@@ -30,11 +30,11 @@ var nsA = []string{"http://opcfoundation.org/UA/", "urn:server", "urn:a", "urn:b
 // config returns a configuration with NodeIds in the namespaces 2 and 3 of
 // nsA: published variables, targets of a reader, a NodeId in a Variant of
 // the ConnectionProperties and an ExpandedNodeId.
-func config(conns ...string) *ua.PubSubConfigurationDataType {
+func config(conns ...string) *ua.PubSubConfiguration2DataType {
 	pds := pubsub.PublishedDataItems("Data",
 		pubsub.Var("x", ua.NewStringNodeID(2, "x"), ua.TypeIDDouble),
 		pubsub.Var("y", ua.NewFourByteNodeID(3, 10), ua.TypeIDInt32))
-	cfg := &ua.PubSubConfigurationDataType{Enabled: true, PublishedDataSets: []*ua.PublishedDataSetDataType{pds}}
+	cfg := &ua.PubSubConfiguration2DataType{Enabled: true, PublishedDataSets: []*ua.PublishedDataSetDataType{pds}}
 	for i, name := range conns {
 		c := pubsub.UDPConnection(name, "opc.udp://239.0.0.1:4840", uint16(i+1))
 		c.ConnectionProperties = []*ua.KeyValuePair{
@@ -57,13 +57,13 @@ func encoded(t *testing.T, v any) []byte {
 	return b
 }
 
-func requireSame(t *testing.T, want, got *ua.PubSubConfigurationDataType) {
+func requireSame(t *testing.T, want, got *ua.PubSubConfiguration2DataType) {
 	t.Helper()
 	require.NotNil(t, got)
 	require.Equal(t, encoded(t, want), encoded(t, got))
 }
 
-func load(t *testing.T, s *Store) *ua.PubSubConfigurationDataType {
+func load(t *testing.T, s *Store) *ua.PubSubConfiguration2DataType {
 	t.Helper()
 	cfg, err := s.LoadPubSubConfiguration(context.Background(), nsA)
 	require.NoError(t, err)
@@ -123,7 +123,7 @@ func TestRoundTrip(t *testing.T) {
 	require.NoError(t, s.StorePubSubConfiguration(ctx, one, nsA))
 	requireSame(t, one, load(t, s))
 	require.Len(t, s.d.State(), 3)
-	empty := &ua.PubSubConfigurationDataType{}
+	empty := &ua.PubSubConfiguration2DataType{}
 	require.NoError(t, s.StorePubSubConfiguration(ctx, empty, nsA))
 	got = load(t, s)
 	require.NotNil(t, got)
@@ -415,7 +415,7 @@ func TestOpenErrors(t *testing.T) {
 	require.NoError(t, err)
 	cfg, err := s.LoadPubSubConfiguration(ctx, nsA)
 	require.NoError(t, err)
-	require.ErrorIs(t, pubsub.Validate(cfg), ua.StatusBadConfigurationError)
+	require.ErrorIs(t, pubsub.Validate(&ua.PubSubConfigurationDataType{PublishedDataSets: cfg.PublishedDataSets, Connections: cfg.Connections}), ua.StatusBadConfigurationError)
 
 	// OpenDir: a directory that cannot be one, and a store of another
 	// owner (the FileStore is closed again: a second open works).
@@ -511,7 +511,7 @@ func TestConcurrent(t *testing.T) {
 	require.NoError(t, <-done)
 	requireSame(t, config("A"), load(t, s))
 
-	cfgs := []*ua.PubSubConfigurationDataType{config("A"), config("B", "C"), config("C"), config()}
+	cfgs := []*ua.PubSubConfiguration2DataType{config("A"), config("B", "C"), config("C"), config()}
 	var wg sync.WaitGroup
 	for i := range 8 {
 		wg.Go(func() {
@@ -527,7 +527,7 @@ func TestConcurrent(t *testing.T) {
 	}
 	wg.Wait()
 	final := encoded(t, load(t, s))
-	require.True(t, slices.ContainsFunc(cfgs, func(c *ua.PubSubConfigurationDataType) bool { return bytes.Equal(encoded(t, c), final) }))
+	require.True(t, slices.ContainsFunc(cfgs, func(c *ua.PubSubConfiguration2DataType) bool { return bytes.Equal(encoded(t, c), final) }))
 }
 
 // TestOpaqueExtensionObject: an ExtensionObject the library has no Go type

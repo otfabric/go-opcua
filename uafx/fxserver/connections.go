@@ -370,6 +370,9 @@ func EnableConnections(srv *server.Server, ns Namespaces, opts ConnectionOptions
 		if po.Interval <= 0 {
 			po.Interval = opts.Interval
 		}
+		if po.DefaultSecurityKeyServices == nil {
+			po.DefaultSecurityKeyServices = srv.PubSubDefaultSecurityKeyServices
+		}
 		// NewPuller fails only without a runtime or a Dial, both
 		// checked above.
 		c.keys, _ = sks.NewPuller(rt, po)

@@ -43,6 +43,10 @@ type pubsubState struct {
 	hook atomic.Pointer[pubsubHookBox]
 	// owner keeps components out of the store (SetPubSubComponentOwner).
 	owner atomic.Pointer[pubsubOwnerBox]
+	// top are the top-level fields of the configuration, replaced in txn.
+	top atomic.Pointer[pubsubTop]
+	// sks is the service of EnableSecurityKeyService, until it is closed.
+	sks atomic.Pointer[SecurityKeyService]
 	// restored: the configuration of WithPubSubStore was restored; under
 	// txn.
 	restored bool

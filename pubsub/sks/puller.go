@@ -28,6 +28,11 @@ type PullerOptions struct {
 	// Interval is how often the configuration is read; 0 is
 	// DefaultPullInterval.
 	Interval time.Duration
+	// DefaultSecurityKeyServices, if set, is called at every Sync: the
+	// SecurityKeyServices of the groups that have none (Part 14 §6.2.12.4),
+	// (*server.Server).PubSubDefaultSecurityKeyServices for the runtime of a
+	// server.
+	DefaultSecurityKeyServices func() []*ua.EndpointDescription
 	// Source is the Config of the KeySources the Puller starts; its
 	// SecurityGroupID, Client and Dial are set by the Puller. Its
 	// MinRetry and MaxRetry also bound the retries of the first fetch.
@@ -111,7 +116,11 @@ func (p *Puller) run() {
 // of the SecurityGroups that need keys and drops the KeySources of those
 // that are gone.
 func (p *Puller) Sync() {
-	want := pullGroups(p.rt.Configuration())
+	var defaults []*ua.EndpointDescription
+	if f := p.opts.DefaultSecurityKeyServices; f != nil {
+		defaults = f()
+	}
+	want := pullGroups(p.rt.Configuration(), defaults)
 	var drop []*KeySource
 	p.mu.Lock()
 	defer func() {
@@ -243,12 +252,15 @@ func (p *Puller) Close() error {
 // model (ApplicationType SERVER, Part 14 §6.2.5.4 Table 40) of the secured
 // groups and DataSetReaders of cfg, in the order of the configuration. A
 // DataSetReader without SecurityKeyServices of its own takes those of its
-// ReaderGroup.
-func pullGroups(cfg *ua.PubSubConfigurationDataType) map[string][]*ua.EndpointDescription {
+// ReaderGroup, and a group without takes defaults.
+func pullGroups(cfg *ua.PubSubConfigurationDataType, defaults []*ua.EndpointDescription) map[string][]*ua.EndpointDescription {
 	out := map[string][]*ua.EndpointDescription{}
 	add := func(mode ua.MessageSecurityMode, g string, eps []*ua.EndpointDescription) {
 		if g == "" || mode != ua.MessageSecurityModeSign && mode != ua.MessageSecurityModeSignAndEncrypt {
 			return
+		}
+		if len(eps) == 0 {
+			eps = defaults
 		}
 		for _, ep := range eps {
 			if ep == nil || ep.Server == nil || ep.Server.ApplicationType != ua.ApplicationTypeServer {

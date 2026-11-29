@@ -38,15 +38,15 @@ func TestNotPersisted(t *testing.T) {
 // fakeStore holds a configuration in memory and fails its writes on
 // demand.
 type fakeStore struct {
-	cfg  *ua.PubSubConfigurationDataType
+	cfg  *ua.PubSubConfiguration2DataType
 	fail error
 }
 
-func (f *fakeStore) LoadPubSubConfiguration(context.Context, []string) (*ua.PubSubConfigurationDataType, error) {
+func (f *fakeStore) LoadPubSubConfiguration(context.Context, []string) (*ua.PubSubConfiguration2DataType, error) {
 	return f.cfg, nil
 }
 
-func (f *fakeStore) StorePubSubConfiguration(_ context.Context, cfg *ua.PubSubConfigurationDataType, _ []string) error {
+func (f *fakeStore) StorePubSubConfiguration(_ context.Context, cfg *ua.PubSubConfiguration2DataType, _ []string) error {
 	if f.fail != nil {
 		return f.fail
 	}
@@ -63,7 +63,7 @@ func TestPubSubStoreReconcileFails(t *testing.T) {
 	failing := func(*pubsub.PubSub, *ua.PubSubConfigurationDataType) error { return boom }
 	defer func() { reconcileTo = reconcilePubSub }()
 
-	st := &fakeStore{cfg: pubsub.NewConfiguration(nil, pubsub.UDPConnection("C", "opc.udp://239.0.0.1:4840", 1))}
+	st := &fakeStore{cfg: &ua.PubSubConfiguration2DataType{Enabled: true, Connections: []*ua.PubSubConnectionDataType{pubsub.UDPConnection("C", "opc.udp://239.0.0.1:4840", 1)}}}
 	s, err := New(EndPoint("localhost", 0), InsecureNoSecurity(), WithPubSub(nil), WithPubSubStore(st))
 	if err != nil {
 		t.Fatal(err)

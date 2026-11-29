@@ -55,7 +55,11 @@ type PubSubConfigurationUpdate struct {
 
 	f             *configFile
 	before, after *ua.PubSubConfigurationDataType
-	created       map[pubsub.ComponentID]bool
+	// The top-level fields before and after, and the undo of the changes of
+	// SecurityGroups and push targets (nil: none).
+	topBefore, topAfter *pubsubTop
+	undoSKS             func() error
+	created             map[pubsub.ComponentID]bool
 }
 
 // Created reports whether the update added the component id to the PubSub
@@ -77,7 +81,9 @@ var ErrPubSubChanged = errors.New("server: the PubSub configuration changed afte
 // Revert restores the configuration the update replaced, provided the
 // configuration is still the one the update applied: else it changes
 // nothing and returns ErrPubSubChanged. It does nothing for an update that
-// applied no changes. The ids the update used stay released.
+// applied no changes. The ids the update used stay released. A SecurityGroup
+// the update removed comes back with new keys
+// (pubsub/security.KeyService.UpdateConfiguration).
 //
 // Revert is safe for concurrent use: calls run one after the other in the
 // PubSub transaction, and those after the first that restored the
@@ -102,24 +108,54 @@ func (u *PubSubConfigurationUpdate) RevertMoves() ([]PubSubComponentMove, error)
 	if u.before == nil {
 		return nil, nil // reverted already
 	}
-	if !reflect.DeepEqual(f.m.rt.Configuration(), u.after) {
+	if !reflect.DeepEqual(f.m.rt.Configuration(), u.after) || f.m.s.pubsubTop() != u.topAfter {
 		return nil, ErrPubSubChanged
 	}
-	h := f.m.s.pubsubHook()
-	ids := f.m.s.componentsByPath()
-	if err := reconcilePubSub(f.m.rt, u.before); err != nil {
-		return nil, fmt.Errorf("server: revert the PubSub configuration: %w", err)
-	}
-	moved := movesBetween(ids, f.m.s.componentsByPath(), nil)
-	if h != nil || f.m.s.cfg.pubsubStore != nil {
-		if err := f.m.s.pubsubChanged(h, &PubSubChange{Context: context.Background(), Before: u.after, Revert: true, ids: f.m.s.restorerOnly(h, ids)}); err != nil {
-			return nil, fmt.Errorf("server: revert the PubSub configuration: %w", err)
+	if u.undoSKS != nil {
+		if err := u.undoSKS(); err != nil {
+			return nil, fmt.Errorf("server: revert the SecurityGroups and push targets: %w", revertError(err))
 		}
+		u.undoSKS = nil
+	}
+	moved, err := f.restoreLocked(context.Background(), u.before, u.topBefore)
+	if err != nil {
+		return nil, fmt.Errorf("server: revert the PubSub configuration: %w", err)
 	}
 	u.before = nil
 	f.modified.Store(time.Now().UnixNano())
 	go f.changed()
 	return moved, nil
+}
+
+// restoreLocked brings the configuration back to what it was before an
+// update, as a change that is a Revert.
+func (f *configFile) restoreLocked(ctx context.Context, before *ua.PubSubConfigurationDataType, top *pubsubTop) ([]PubSubComponentMove, error) {
+	s := f.m.s
+	after, ids := f.m.rt.Configuration(), s.componentsByPath()
+	if err := reconcileTo(f.m.rt, before); err != nil {
+		return nil, err
+	}
+	moved := movesBetween(ids, s.componentsByPath(), nil)
+	return moved, s.topChanged(top, &PubSubChange{Context: ctx, Before: after, Revert: true}, ids)
+}
+
+// topChanged makes top the top-level fields and runs the hook and the store
+// after the change ch (pubsubChanged) from the components ids. When either
+// fails, the top-level fields are those before too.
+func (s *Server) topChanged(top *pubsubTop, ch *PubSubChange, ids map[string]componentAt) error {
+	before := s.pubsubTop()
+	ch.top = top != before
+	s.ps.top.Store(top)
+	h := s.pubsubHook()
+	if h == nil && s.cfg.pubsubStore == nil {
+		return nil
+	}
+	ch.ids = s.restorerOnly(h, ids)
+	err := s.pubsubChanged(h, ch)
+	if err != nil {
+		s.ps.top.Store(before)
+	}
+	return err
 }
 
 // ChangePubSubConfiguration calls fn with the PubSub runtime of the server
@@ -219,6 +255,8 @@ type PubSubChange struct {
 	// [PubSubConfigurationUpdate.Moved]; nil for the other changes.
 	Moved []PubSubComponentMove
 
+	// top: the top-level fields changed too, which the hook does not see.
+	top bool
 	// ids are the components before the change by path, for a
 	// PubSubConfigurationRestorer; nil for another hook.
 	ids map[string]componentAt
@@ -357,7 +395,10 @@ func (s *Server) pubsubChanged(h PubSubConfigurationHook, ch *PubSubChange) erro
 	rt := s.PubSub()
 	ch.After = rt.Configuration()
 	if reflect.DeepEqual(ch.Before, ch.After) {
-		return nil
+		if !ch.top {
+			return nil
+		}
+		h = nil
 	}
 	if h == nil {
 		return s.storeChangeLocked(nil, ch)

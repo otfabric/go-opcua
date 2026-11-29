@@ -176,11 +176,11 @@ var errLoad = errors.New("the store does not load")
 // failingStore is a server.PubSubConfigurationStore that does not load.
 type failingStore struct{}
 
-func (failingStore) LoadPubSubConfiguration(context.Context, []string) (*ua.PubSubConfigurationDataType, error) {
+func (failingStore) LoadPubSubConfiguration(context.Context, []string) (*ua.PubSubConfiguration2DataType, error) {
 	return nil, errLoad
 }
 
-func (failingStore) StorePubSubConfiguration(context.Context, *ua.PubSubConfigurationDataType, []string) error {
+func (failingStore) StorePubSubConfiguration(context.Context, *ua.PubSubConfiguration2DataType, []string) error {
 	return nil
 }
 

@@ -84,7 +84,20 @@ func (p *psStoreServer) stored(t *testing.T) *ua.PubSubConfigurationDataType {
 	t.Helper()
 	cfg, err := p.st.LoadPubSubConfiguration(context.Background(), p.uris())
 	require.NoError(t, err)
-	return cfg
+	return configuration1(cfg)
+}
+
+// configuration1 is the part of cfg the runtime has, with the same elements.
+func configuration1(cfg *ua.PubSubConfiguration2DataType) *ua.PubSubConfigurationDataType {
+	if cfg == nil {
+		return nil
+	}
+	return &ua.PubSubConfigurationDataType{PublishedDataSets: cfg.PublishedDataSets, Connections: cfg.Connections, Enabled: cfg.Enabled}
+}
+
+// configuration2 is cfg as the file and the store have it.
+func configuration2(cfg *ua.PubSubConfigurationDataType) *ua.PubSubConfiguration2DataType {
+	return &ua.PubSubConfiguration2DataType{PublishedDataSets: cfg.PublishedDataSets, Connections: cfg.Connections, Enabled: cfg.Enabled}
 }
 
 func encodedConfig(t *testing.T, cfg *ua.PubSubConfigurationDataType) []byte {
@@ -665,16 +678,16 @@ func TestPubSubStoreSecured(t *testing.T) {
 // cfg.
 type failingLoad struct {
 	err   error
-	cfg   *ua.PubSubConfigurationDataType
+	cfg   *ua.PubSubConfiguration2DataType
 	loads int
 }
 
-func (f *failingLoad) LoadPubSubConfiguration(context.Context, []string) (*ua.PubSubConfigurationDataType, error) {
+func (f *failingLoad) LoadPubSubConfiguration(context.Context, []string) (*ua.PubSubConfiguration2DataType, error) {
 	f.loads++
 	return f.cfg, f.err
 }
 
-func (f *failingLoad) StorePubSubConfiguration(context.Context, *ua.PubSubConfigurationDataType, []string) error {
+func (f *failingLoad) StorePubSubConfiguration(context.Context, *ua.PubSubConfiguration2DataType, []string) error {
 	return nil
 }
 
@@ -700,10 +713,10 @@ func TestPubSubStoreRestoreErrors(t *testing.T) {
 	require.ErrorIs(t, srv.PersistPubSubConfiguration(context.Background()), fl.err)
 
 	// Not valid.
-	fl.err, fl.cfg = nil, &ua.PubSubConfigurationDataType{Connections: []*ua.PubSubConnectionDataType{{Name: "x"}}}
+	fl.err, fl.cfg = nil, &ua.PubSubConfiguration2DataType{Connections: []*ua.PubSubConnectionDataType{{Name: "x"}}}
 	require.Error(t, srv.BuildPubSubModel())
 	// Valid: the restore succeeds once, then is not repeated.
-	fl.cfg = pubsub.NewConfiguration(nil, psConn("R", 1))
+	fl.cfg = configuration2(pubsub.NewConfiguration(nil, psConn("R", 1)))
 	require.NoError(t, srv.BuildPubSubModel())
 	n := fl.loads
 	require.NoError(t, srv.BuildPubSubModel())

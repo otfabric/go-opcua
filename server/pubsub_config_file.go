@@ -5,12 +5,14 @@ package server
 import (
 	"context"
 	"hash/fnv"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/pubsub"
+	pubsubsec "github.com/otfabric/go-opcua/pubsub/security"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uamethod"
 )
@@ -106,6 +108,12 @@ func (m *pubsubModel) buildConfigFile() {
 	set(id.PublishSubscribePubSubConfigurationLastModifiedTime, func() *ua.DataValue {
 		return DataValueFromValue(time.Unix(0, f.modified.Load()).UTC())
 	}, true)
+	set(id.PublishSubscribeDefaultSecurityKeyServices, func() *ua.DataValue {
+		return DataValueFromValue(eos(f.m.s.pubsubTop().services))
+	}, true)
+	set(id.PublishSubscribeConfigurationProperties, func() *ua.DataValue {
+		return DataValueFromValue(eos(redactProperties(f.m.s.pubsubTop().props)))
+	}, true)
 	set(id.PublishSubscribePubSubConfigurationWritable, static(true), false)
 	set(id.PublishSubscribePubSubConfigurationUserWritable, static(true), false)
 	set(id.PublishSubscribePubSubConfigurationMaxByteStringLength, static(uint32(maxConfigRead)), false)
@@ -130,7 +138,8 @@ func (m *pubsubModel) buildConfigFile() {
 }
 
 // content returns the file as a client reads it: the configuration of the
-// runtime in a UABinaryFileDataType.
+// runtime, the top-level fields, and the SecurityGroups and push targets of
+// the SKS, in a UABinaryFileDataType.
 func (f *configFile) content() ([]byte, error) {
 	cfg := f.m.rt.Configuration()
 	var uris []string
@@ -141,6 +150,15 @@ func (f *configFile) content() ([]byte, error) {
 		PublishedDataSets: cfg.PublishedDataSets,
 		Connections:       cfg.Connections,
 		Enabled:           cfg.Enabled,
+	}
+	f.m.s.pubsubTop().fill(body)
+	// Left out, not redacted: a null value in a file that is written deletes
+	// the key, and a key it does not have stays.
+	body.ConfigurationProperties = slices.DeleteFunc(slices.Clone(body.ConfigurationProperties), func(p *ua.KeyValuePair) bool {
+		return isSecretProperty(p.Key.Name)
+	})
+	if h := f.m.s.ps.sks.Load(); h != nil {
+		body.SecurityGroups, body.PubSubKeyPushTargets = h.securityGroups(), h.pushTargets()
 	}
 	return ua.Encode(&ua.UABinaryFileDataType{
 		Namespaces: uris,
@@ -380,13 +398,17 @@ func (f *configFile) applyLocked(ctx context.Context, file *ua.PubSubConfigurati
 	f.mu.Unlock()
 	f.m.s.heldPubSubIDs(usedG, usedW)
 	u := newConfigUpdate(file, old, f.defaultPublisherID(old.Connections), usedG, usedW)
+	u.sks = f.newSKSUpdate(ctx)
 	results := u.run(refs)
-	applied := u.changed && (!require || !u.failed)
+	oldTop := f.m.s.pubsubTop()
+	top := oldTop.merge(file)
+	applied := (u.changed || top != oldTop) && (!require || !u.failed)
 	created := map[pubsub.ComponentID]bool{}
 	if f.beforeReconcile != nil {
 		f.beforeReconcile()
 	}
 	var moved []PubSubComponentMove
+	var undoSKS func() error
 	if applied {
 		ids := f.m.s.componentsByPath()
 		if err := reconcilePubSubRecord(f.m.rt, u.cfg, func(id pubsub.ComponentID) { created[id] = true }); err != nil {
@@ -397,9 +419,19 @@ func (f *configFile) applyLocked(ctx context.Context, file *ua.PubSubConfigurati
 			return nil, statusOf(err)
 		}
 		moved = movesBetween(ids, f.m.s.componentsByPath(), u.removed)
-		if h := f.m.s.pubsubHook(); h != nil || f.m.s.cfg.pubsubStore != nil {
-			if err := f.m.s.pubsubChanged(h, &PubSubChange{Context: ctx, Before: old, Moved: moved, ids: f.m.s.restorerOnly(h, ids)}); err != nil {
-				return nil, statusOf(err)
+		if err := f.m.s.topChanged(top, &PubSubChange{Context: ctx, Before: old, Moved: moved}, ids); err != nil {
+			return nil, statusOf(err)
+		}
+		// Last, as only its undo is not the same as if it had not been: the
+		// keys of a SecurityGroup that was removed are gone.
+		if u.sks != nil && u.sks.changed {
+			var err error
+			if undoSKS, err = u.sks.commit(); err != nil {
+				f.m.s.cfg.logger.Warn("pubsub: CloseAndUpdate of SecurityGroups and push targets failed, restoring the configuration", "error", err)
+				if _, rerr := f.restoreLocked(ctx, old, oldTop); rerr != nil {
+					f.m.s.cfg.logger.Error("pubsub: restoring the configuration failed", "error", rerr)
+				}
+				return nil, pubsubsec.StatusCode(err)
 			}
 		}
 		f.mu.Lock()
@@ -416,6 +448,7 @@ func (f *configFile) applyLocked(ctx context.Context, file *ua.PubSubConfigurati
 	if applied {
 		r.ConfigurationValues, r.created, r.Moved = u.values, created, moved
 		r.before, r.after = old, f.m.rt.Configuration()
+		r.topBefore, r.topAfter, r.undoSKS = oldTop, top, undoSKS
 	}
 	return r, ua.StatusOK
 }

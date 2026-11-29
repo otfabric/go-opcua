@@ -24,6 +24,9 @@ const refOps = ua.PubSubConfigurationRefMaskElementAdd | ua.PubSubConfigurationR
 type configPath struct {
 	kind  pubsub.ComponentKind
 	names []string
+	// sks is pathSecurityGroup or pathPushTarget for an element the runtime
+	// does not have, kind is then not used.
+	sks int
 }
 
 // configUpdate applies the element operations of CloseAndUpdate to a copy of
@@ -32,6 +35,10 @@ type configPath struct {
 type configUpdate struct {
 	file *ua.PubSubConfiguration2DataType
 	cfg  *ua.PubSubConfigurationDataType
+
+	// sks stages the operations on SecurityGroups and push targets; nil
+	// when the server is no SKS.
+	sks *sksUpdate
 
 	defaultPublisherID *ua.Variant
 	usedGroups         map[uint16]bool
@@ -44,9 +51,11 @@ type configUpdate struct {
 	rgs   map[[2]uint16]*ua.ReaderGroupDataType
 
 	changed, failed bool
-	matched         bool // set by apply when it matched an element
-	values          []*ua.PubSubConfigurationValueDataType
-	paths           []configPath
+	// matched is set by apply for an operation that changes nothing in cfg:
+	// a match, or one that sks has.
+	matched bool
+	values  []*ua.PubSubConfigurationValueDataType
+	paths   []configPath
 	// removed are the paths of the elements ElementRemove removed: a
 	// component the update adds again under one of them is a new one, not
 	// the same element replaced.
@@ -86,7 +95,7 @@ func sameEncoding(a, b any) bool {
 // refLevel orders the operations so that parents come before children.
 func refLevel(m ua.PubSubConfigurationRefMask) int {
 	switch {
-	case m&ua.PubSubConfigurationRefMaskReferencePubDataset != 0:
+	case m&(ua.PubSubConfigurationRefMaskReferencePubDataset|ua.PubSubConfigurationRefMaskReferenceSecurityGroup) != 0:
 		return 0
 	case m&ua.PubSubConfigurationRefMaskReferenceConnection != 0:
 		return 1
@@ -153,7 +162,7 @@ func (u *configUpdate) run(refs []*ua.PubSubConfigurationRefDataType) []ua.Statu
 		u.values = slices.DeleteFunc(u.values, func(v *ua.PubSubConfigurationValueDataType) bool { return v.ConfigurationElement == refs[d.i] })
 		u.failed = true
 	}
-	u.changed = len(stack) > 0
+	u.changed = len(stack) > 0 || u.sks != nil && u.sks.changed
 	return results
 }
 
@@ -180,6 +189,18 @@ func (u *configUpdate) apply(r *ua.PubSubConfigurationRefDataType) (ua.StatusCod
 	if match && m&(ua.PubSubConfigurationRefMaskReferenceConnection|ua.PubSubConfigurationRefMaskReferenceWriterGroup|ua.PubSubConfigurationRefMaskReferenceReaderGroup) == 0 {
 		return ua.StatusBadInvalidArgument, configPath{}, nil, nil
 	}
+	if m&(ua.PubSubConfigurationRefMaskReferenceSecurityGroup|ua.PubSubConfigurationRefMaskReferencePushTarget) != 0 {
+		if u.sks == nil {
+			return ua.StatusBadNotSupported, configPath{}, nil, nil
+		}
+		u.matched = true
+		stage := u.sks.securityGroup
+		if m&ua.PubSubConfigurationRefMaskReferencePushTarget != 0 {
+			stage = u.sks.pushTarget
+		}
+		sc, path, v := stage(u.file, r, op)
+		return sc, path, v, nil
+	}
 	var e *element
 	var sc ua.StatusCode
 	switch {
@@ -196,8 +217,8 @@ func (u *configUpdate) apply(r *ua.PubSubConfigurationRefDataType) (ua.StatusCod
 	case m&ua.PubSubConfigurationRefMaskReferenceReader != 0:
 		e, sc = u.readerElement(r)
 	default:
-		// SubscribedDataSets, SecurityGroups and PubSubKeyPushTargets are
-		// not part of the configuration of the runtime.
+		// Standalone SubscribedDataSets are not part of the configuration of
+		// the runtime.
 		return ua.StatusBadNotSupported, configPath{}, nil, nil
 	}
 	if sc != ua.StatusOK {

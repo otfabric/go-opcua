@@ -1,0 +1,474 @@
+// SPDX-License-Identifier: MIT
+
+package server
+
+import (
+	"context"
+	"errors"
+	"math"
+	"slices"
+	"time"
+	"unicode/utf8"
+
+	"github.com/otfabric/go-opcua/id"
+	pubsubsec "github.com/otfabric/go-opcua/pubsub/security"
+	"github.com/otfabric/go-opcua/ua"
+)
+
+// maxFolderDepth is the longest path of SecurityGroupFolders or push target
+// folders CloseAndUpdate makes.
+const maxFolderDepth = 32
+
+// The kinds of a configPath that is no component of the runtime.
+const (
+	pathSecurityGroup = iota + 1
+	pathPushTarget
+)
+
+// sksUpdate stages the operations of CloseAndUpdate on SecurityGroups and
+// PubSubKeyPushTargets (Part 14 §6.2.12.2, §6.2.12.3, §9.1.3.7.2), which
+// KeyService.UpdateConfiguration makes as one after the PubSub configuration
+// was changed.
+type sksUpdate struct {
+	h *SecurityKeyService
+	// authorize checks an operation on a SecurityGroup as a call of the
+	// Method (its NodeId) that makes it would.
+	authorize func(op pubsubsec.Operation, securityGroupID string, method uint32) ua.StatusCode
+
+	// The SecurityGroups and push targets after the operations staged, and
+	// the folders of both before.
+	groups      map[string]pubsubsec.SecurityGroupConfig
+	targets     map[string]pubsubsec.StoredTarget
+	folders     map[string]bool
+	pushFolders map[string]bool
+
+	changed bool
+	u       pubsubsec.ConfigurationUpdate
+}
+
+// newSKSUpdate returns the staging of an update by the caller of ctx, nil
+// when the server is no Security Key Service.
+func (f *configFile) newSKSUpdate(ctx context.Context) *sksUpdate {
+	h := f.m.s.ps.sks.Load()
+	if h == nil {
+		return nil
+	}
+	return h.newUpdate(func(op pubsubsec.Operation, gid string, method uint32) ua.StatusCode {
+		return f.authorizeSKS(ctx, h, op, gid, method)
+	})
+}
+
+// authorizeSKS checks what a call of a Method of the SKS by the caller of ctx
+// would: the channel and the Authorizer of the KeyService ("may require
+// different user credentials", Part 14 §9.1.3.7.2), and the AccessController
+// and AccessRestrictions of the Method node.
+func (f *configFile) authorizeSKS(ctx context.Context, h *SecurityKeyService, op pubsubsec.Operation, gid string, method uint32) ua.StatusCode {
+	c := sksCaller(ctx)
+	if err := h.ks.Authorize(ctx, c, op, gid); err != nil {
+		return pubsubsec.StatusCode(err)
+	}
+	sess, _ := f.m.callerSession(ctx)
+	if sess == nil {
+		return ua.StatusBadSessionIDInvalid
+	}
+	mid := ua.NewNumericNodeID(0, method)
+	if sc := f.m.s.cfg.accessController.CheckCall(ctx, sess.handle(), mid); sc != ua.StatusOK {
+		return sc
+	}
+	return accessRestrictionsFor(c.SecurityMode, f.m.s.Node(mid))
+}
+
+func (h *SecurityKeyService) newUpdate(authorize func(pubsubsec.Operation, string, uint32) ua.StatusCode) *sksUpdate {
+	x := &sksUpdate{
+		h: h, authorize: authorize,
+		groups: map[string]pubsubsec.SecurityGroupConfig{}, targets: map[string]pubsubsec.StoredTarget{},
+		folders: map[string]bool{"": true}, pushFolders: map[string]bool{"": true},
+	}
+	for _, g := range h.ks.SecurityGroups() {
+		x.groups[g.SecurityGroupID] = g
+	}
+	h.mu.Lock()
+	for key := range h.folders {
+		x.folders[key] = true
+	}
+	h.mu.Unlock()
+	if h.push != nil {
+		for _, t := range h.push.p.PushTargets() {
+			x.targets[t.ApplicationURI] = pubsubsec.StoredTarget{PushTarget: t.PushTarget, SecurityGroups: t.SecurityGroups}
+		}
+		for _, p := range h.push.p.Folders() {
+			x.pushFolders[folderKey(p)] = true
+		}
+	}
+	return x
+}
+
+// commit makes the operations staged; undo makes them undone.
+func (x *sksUpdate) commit() (undo func() error, err error) {
+	var p *pubsubsec.KeyPusher
+	if x.h.push != nil {
+		p = x.h.push.p
+	}
+	return x.h.ks.UpdateConfiguration(p, x.u)
+}
+
+// all is the first of the StatusCodes that is not Good.
+func all(checks ...func() ua.StatusCode) ua.StatusCode {
+	for _, check := range checks {
+		if sc := check(); sc != ua.StatusOK {
+			return sc
+		}
+	}
+	return ua.StatusOK
+}
+
+// may is authorize as a check of all.
+func (x *sksUpdate) may(op pubsubsec.Operation, gid string, method uint32) func() ua.StatusCode {
+	return func() ua.StatusCode { return x.authorize(op, gid, method) }
+}
+
+// inRoot returns the Method of the root folder, or the one of the type for a
+// folder below it.
+func inRoot(folder []string, root, other uint32) uint32 {
+	if len(folder) == 0 {
+		return root
+	}
+	return other
+}
+
+// checkFolderPath checks the path of a folder that may be new.
+func checkFolderPath(path []string) ua.StatusCode {
+	if len(path) > maxFolderDepth {
+		return ua.StatusBadResourceUnavailable
+	}
+	for _, name := range path {
+		if name == "" || len(name) > maxFolderName || !utf8.ValidString(name) {
+			return ua.StatusBadInvalidArgument
+		}
+	}
+	return ua.StatusOK
+}
+
+// mayMakeFolders checks the authorization for the folders of a path that do
+// not exist.
+func (x *sksUpdate) mayMakeFolders(have map[string]bool, path []string, op pubsubsec.Operation, method uint32) func() ua.StatusCode {
+	return func() ua.StatusCode {
+		if have[folderKey(path)] {
+			return ua.StatusOK
+		}
+		return x.authorize(op, "", method)
+	}
+}
+
+func madeFolders(have map[string]bool, path []string) {
+	for i := range path {
+		have[folderKey(path[:i+1])] = true
+	}
+}
+
+// sksResult is the result of an operation on a SecurityGroup or push target:
+// the name is the one it has.
+func sksResult(kind int, name string, op ua.PubSubConfigurationRefMask) (ua.StatusCode, configPath, *ua.PubSubConfigurationValueDataType) {
+	switch op {
+	case ua.PubSubConfigurationRefMaskElementAdd:
+		// "A null Identifier" (Part 14 §9.1.3.7.4).
+		return ua.StatusOK, configPath{sks: kind, names: []string{name}}, configValue(name)
+	case ua.PubSubConfigurationRefMaskElementModify:
+		return ua.StatusOK, configPath{sks: kind, names: []string{name}}, nil
+	}
+	return ua.StatusOK, configPath{}, nil
+}
+
+// securityGroup stages an operation on a SecurityGroup. The Name is the key.
+func (x *sksUpdate) securityGroup(file *ua.PubSubConfiguration2DataType, r *ua.PubSubConfigurationRefDataType, op ua.PubSubConfigurationRefMask) (ua.StatusCode, configPath, *ua.PubSubConfigurationValueDataType) {
+	fail := func(sc ua.StatusCode) (ua.StatusCode, configPath, *ua.PubSubConfigurationValueDataType) {
+		return sc, configPath{}, nil
+	}
+	in, ok := fileElem(file.SecurityGroups, r.ElementIndex)
+	if !ok {
+		return fail(ua.StatusBadInvalidArgument)
+	}
+	name := in.Name
+	if name == "" {
+		name = in.SecurityGroupID
+	}
+	have, exists := x.groups[name]
+	mayRemove := x.may(pubsubsec.OpRemoveSecurityGroup, name, inRoot(have.SecurityGroupFolder,
+		id.PublishSubscribeSecurityGroupsRemoveSecurityGroup, id.SecurityGroupFolderTypeRemoveSecurityGroup))
+	if op == ua.PubSubConfigurationRefMaskElementRemove {
+		if sc := mayRemove(); sc != ua.StatusOK {
+			return fail(sc)
+		}
+		if !exists {
+			return fail(ua.StatusBadNoMatch)
+		}
+		delete(x.groups, name)
+		for uri, t := range x.targets { // §8.5.3: it is disconnected
+			t.SecurityGroups = slices.DeleteFunc(slices.Clone(t.SecurityGroups), func(g string) bool { return g == name })
+			x.targets[uri] = t
+		}
+		x.u.RemoveGroups = append(x.u.RemoveGroups, name)
+		x.changed = true
+		return sksResult(pathSecurityGroup, name, op)
+	}
+	add := op == ua.PubSubConfigurationRefMaskElementAdd
+	if add && name == "" {
+		name = uniqueName("SecurityGroup", func(n string) bool { _, taken := x.groups[n]; return taken })
+	}
+	mayAdd := []func() ua.StatusCode{
+		x.may(pubsubsec.OpAddSecurityGroup, name, inRoot(in.SecurityGroupFolder,
+			id.PublishSubscribeSecurityGroupsAddSecurityGroup, id.SecurityGroupFolderTypeAddSecurityGroup)),
+		x.mayMakeFolders(x.folders, in.SecurityGroupFolder, pubsubsec.OpConfigureSecurityGroupFolders, id.SecurityGroupFolderTypeAddSecurityGroupFolder),
+	}
+	if !add {
+		mayAdd = append([]func() ua.StatusCode{mayRemove}, mayAdd...)
+	}
+	if sc := all(append([]func() ua.StatusCode{func() ua.StatusCode { return checkFolderPath(in.SecurityGroupFolder) }}, mayAdd...)...); sc != ua.StatusOK {
+		return fail(sc)
+	}
+	if exists && add {
+		return fail(ua.StatusBadBrowseNameDuplicated)
+	}
+	if !exists && !add {
+		return fail(ua.StatusBadNoMatch)
+	}
+	cfg, sc := securityGroupConfig(in, name, have)
+	if sc != ua.StatusOK {
+		return fail(sc)
+	}
+	if add {
+		x.u.AddGroups = append(x.u.AddGroups, cfg)
+	} else {
+		if cfg.SecurityPolicyURI != have.SecurityPolicyURI || cfg.KeyLifetime != have.KeyLifetime {
+			// "all existing keys of the SecurityGroup are invalidated"
+			// (§6.2.12.2)
+			if sc := x.authorize(pubsubsec.OpInvalidateKeys, name, id.SecurityGroupTypeInvalidateKeys); sc != ua.StatusOK {
+				return fail(sc)
+			}
+		}
+		x.u.ModifyGroups = append(x.u.ModifyGroups, cfg)
+	}
+	x.groups[name] = cfg
+	madeFolders(x.folders, cfg.SecurityGroupFolder)
+	x.changed = true
+	return sksResult(pathSecurityGroup, name, op)
+}
+
+// securityGroupConfig returns the configuration of the SecurityGroup with a
+// name and the parameters in, adjusted as those of AddSecurityGroup (Part 14
+// §8.5.2) unless they are those of have, the group before.
+func securityGroupConfig(in *ua.SecurityGroupDataType, name string, have pubsubsec.SecurityGroupConfig) (pubsubsec.SecurityGroupConfig, ua.StatusCode) {
+	var none pubsubsec.SecurityGroupConfig
+	switch {
+	case len(in.RolePermissions) > 0, len(in.GroupProperties) > 0:
+		// The permissions of GetSecurityKeys are those of the Authorizer;
+		// they are not ignored.
+		return none, ua.StatusBadNotSupported
+	case in.SecurityGroupID != "" && in.SecurityGroupID != name:
+		// "The SecurityGroupId shall match the Name field" (§6.2.12.2)
+		return none, ua.StatusBadInvalidArgument
+	case math.IsNaN(in.KeyLifetime):
+		return none, ua.StatusBadInvalidArgument
+	}
+	cfg := pubsubsec.SecurityGroupConfig{
+		SecurityGroupID:     name,
+		SecurityPolicyURI:   in.SecurityPolicyURI,
+		KeyLifetime:         revisedKeyLifetime(in.KeyLifetime),
+		MaxFutureKeyCount:   revisedFutureKeys(in.MaxFutureKeyCount),
+		SecurityGroupFolder: slices.Clone(in.SecurityGroupFolder),
+	}
+	if have.SecurityGroupID != "" {
+		if in.KeyLifetime == durationMS(have.KeyLifetime) {
+			cfg.KeyLifetime = have.KeyLifetime
+		}
+		if in.MaxFutureKeyCount == have.MaxFutureKeyCount {
+			cfg.MaxFutureKeyCount = have.MaxFutureKeyCount
+		}
+	}
+	if cfg.SecurityPolicyURI == "" {
+		cfg.SecurityPolicyURI = pubsubsec.PolicyURIAes256CTR
+	}
+	cfg.MaxPastKeyCount = min(in.MaxPastKeyCount, maxSecurityGroupKeys-cfg.MaxFutureKeyCount)
+	if err := pubsubsec.CheckSecurityGroup(cfg); err != nil {
+		return none, ua.StatusBadInvalidArgument
+	}
+	return cfg, ua.StatusOK
+}
+
+// pushTarget stages an operation on a push target. The ApplicationUri, the
+// only name it has, is the key.
+func (x *sksUpdate) pushTarget(file *ua.PubSubConfiguration2DataType, r *ua.PubSubConfigurationRefDataType, op ua.PubSubConfigurationRefMask) (ua.StatusCode, configPath, *ua.PubSubConfigurationValueDataType) {
+	fail := func(sc ua.StatusCode) (ua.StatusCode, configPath, *ua.PubSubConfigurationValueDataType) {
+		return sc, configPath{}, nil
+	}
+	if x.h.push == nil {
+		return fail(ua.StatusBadNotSupported)
+	}
+	in, ok := fileElem(file.PubSubKeyPushTargets, r.ElementIndex)
+	if !ok {
+		return fail(ua.StatusBadInvalidArgument)
+	}
+	uri := in.ApplicationURI
+	have, exists := x.targets[uri]
+	mayRemove := x.may(pubsubsec.OpConfigurePushTargets, "", inRoot(have.Folder,
+		id.PublishSubscribeKeyPushTargetsRemovePushTarget, id.PubSubKeyPushTargetFolderTypeRemovePushTarget))
+	if op == ua.PubSubConfigurationRefMaskElementRemove {
+		if sc := mayRemove(); sc != ua.StatusOK {
+			return fail(sc)
+		}
+		if !exists {
+			return fail(ua.StatusBadNoMatch)
+		}
+		delete(x.targets, uri)
+		x.u.RemoveTargets = append(x.u.RemoveTargets, uri)
+		x.changed = true
+		return sksResult(pathPushTarget, uri, op)
+	}
+	add := op == ua.PubSubConfigurationRefMaskElementAdd
+	checks := []func() ua.StatusCode{
+		func() ua.StatusCode { return checkFolderPath(in.PushTargetFolder) },
+		x.may(pubsubsec.OpConfigurePushTargets, "", inRoot(in.PushTargetFolder,
+			id.PublishSubscribeKeyPushTargetsAddPushTarget, id.PubSubKeyPushTargetFolderTypeAddPushTarget)),
+		x.mayMakeFolders(x.pushFolders, in.PushTargetFolder, pubsubsec.OpConfigurePushTargets, id.PubSubKeyPushTargetFolderTypeAddPushTargetFolder),
+	}
+	if !add {
+		checks = append(checks, mayRemove)
+	}
+	for _, g := range in.SecurityGroups {
+		checks = append(checks, x.may(pubsubsec.OpConnectSecurityGroup, g, id.PubSubKeyPushTargetTypeConnectSecurityGroups))
+	}
+	for _, g := range have.SecurityGroups {
+		if !add && !slices.Contains(in.SecurityGroups, g) {
+			checks = append(checks, x.may(pubsubsec.OpDisconnectSecurityGroup, g, id.PubSubKeyPushTargetTypeDisconnectSecurityGroups))
+		}
+	}
+	if sc := all(checks...); sc != ua.StatusOK {
+		return fail(sc)
+	}
+	if exists && add {
+		return fail(ua.StatusBadBrowseNameDuplicated)
+	}
+	if !exists && !add {
+		return fail(ua.StatusBadNoMatch)
+	}
+	t, sc := x.storedTarget(in, have, exists)
+	if sc != ua.StatusOK {
+		return fail(sc)
+	}
+	if add {
+		x.u.AddTargets = append(x.u.AddTargets, t)
+	} else {
+		x.u.ModifyTargets = append(x.u.ModifyTargets, t)
+	}
+	x.targets[uri] = t
+	madeFolders(x.pushFolders, t.Folder)
+	x.changed = true
+	return sksResult(pathPushTarget, uri, op)
+}
+
+// storedTarget returns the push target with the parameters in, as
+// AddPushTarget takes them (Part 14 §8.7.2); have is the one before.
+func (x *sksUpdate) storedTarget(in *ua.PubSubKeyPushTargetDataType, have pubsubsec.StoredTarget, exists bool) (pubsubsec.StoredTarget, ua.StatusCode) {
+	var none pubsubsec.StoredTarget
+	if len(in.PushTargetProperties) > 0 {
+		return none, ua.StatusBadNotSupported
+	}
+	retry, _ := msDuration(in.RetryInterval) // 0, which is refused, if invalid
+	if exists && in.RetryInterval == durationMS(have.RetryInterval) {
+		retry = have.RetryInterval
+	}
+	t := pubsubsec.StoredTarget{
+		PushTarget: pubsubsec.PushTarget{
+			ApplicationURI:    in.ApplicationURI,
+			EndpointURL:       in.EndpointURL,
+			SecurityPolicyURI: in.SecurityPolicyURI,
+			UserTokenType:     in.UserTokenType, // nil: "The default is Anonymous"
+			RequestedKeyCount: in.RequestedKeyCount,
+			RetryInterval:     retry,
+			Folder:            slices.Clone(in.PushTargetFolder),
+		},
+		SecurityGroups: slices.Clone(in.SecurityGroups),
+	}
+	if err := x.h.push.p.CheckPushTarget(t.PushTarget); err != nil {
+		return none, ua.StatusBadInvalidArgument
+	}
+	for _, g := range t.SecurityGroups {
+		if _, ok := x.groups[g]; !ok {
+			return none, ua.StatusBadConfigurationError
+		}
+	}
+	return t, ua.StatusOK
+}
+
+// nodeOf returns the Object of a SecurityGroup or push target.
+func (h *SecurityKeyService) nodeOf(kind int, name string) (*ua.NodeID, bool) {
+	if kind == pathSecurityGroup {
+		return h.SecurityGroupNodeID(name)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if t := h.push.targets[name]; t != nil {
+		return t.node.ID(), true
+	}
+	return nil, false
+}
+
+// securityGroups returns the SecurityGroups as the configuration file has
+// them: without keys.
+func (h *SecurityKeyService) securityGroups() []*ua.SecurityGroupDataType {
+	var out []*ua.SecurityGroupDataType
+	for _, g := range h.ks.SecurityGroups() {
+		out = append(out, &ua.SecurityGroupDataType{
+			Name:                g.SecurityGroupID,
+			SecurityGroupFolder: g.SecurityGroupFolder,
+			KeyLifetime:         durationMS(g.KeyLifetime),
+			SecurityPolicyURI:   g.SecurityPolicyURI,
+			MaxFutureKeyCount:   g.MaxFutureKeyCount,
+			MaxPastKeyCount:     g.MaxPastKeyCount,
+			SecurityGroupID:     g.SecurityGroupID,
+		})
+	}
+	return out
+}
+
+// pushTargets returns the push targets as the configuration file has them.
+func (h *SecurityKeyService) pushTargets() []*ua.PubSubKeyPushTargetDataType {
+	if h.push == nil {
+		return nil
+	}
+	var out []*ua.PubSubKeyPushTargetDataType
+	for _, t := range h.push.p.PushTargets() {
+		out = append(out, &ua.PubSubKeyPushTargetDataType{
+			ApplicationURI:    t.ApplicationURI,
+			PushTargetFolder:  t.Folder,
+			EndpointURL:       t.EndpointURL,
+			SecurityPolicyURI: t.SecurityPolicyURI,
+			UserTokenType:     t.UserTokenType,
+			RequestedKeyCount: t.RequestedKeyCount,
+			RetryInterval:     durationMS(t.RetryInterval),
+			SecurityGroups:    t.SecurityGroups,
+		})
+	}
+	return out
+}
+
+// touchConfigFile notes that the content of the PubSubConfiguration file
+// changed, other than by CloseAndUpdate.
+func (s *Server) touchConfigFile() {
+	s.ps.mu.Lock()
+	m := s.ps.model
+	s.ps.mu.Unlock()
+	if m == nil || m.file == nil {
+		return
+	}
+	m.file.modified.Store(time.Now().UnixNano())
+	go m.file.changed()
+}
+
+// revertError is the error of the undo of an update of the SKS.
+func revertError(err error) error {
+	if errors.Is(err, pubsubsec.ErrConfigurationChanged) {
+		return ErrPubSubChanged
+	}
+	return err
+}

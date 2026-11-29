@@ -116,7 +116,7 @@ func (h *SecurityKeyService) addPushFolderMethods(n *Node) {
 // target with the given ApplicationUri.
 func (h *SecurityKeyService) pushChanged(applicationURI string) {
 	h.mu.Lock()
-	h.syncPushLocked()
+	changed := h.syncPushLocked()
 	var times []*Node
 	if t := h.push.targets[applicationURI]; t != nil {
 		times = t.times
@@ -125,9 +125,14 @@ func (h *SecurityKeyService) pushChanged(applicationURI string) {
 	for _, n := range times {
 		h.srv.ChangeNotification(n.ID())
 	}
+	if changed {
+		h.srv.touchConfigFile()
+	}
 }
 
-func (h *SecurityKeyService) syncPushLocked() {
+// syncPushLocked reports whether it changed the push targets or the
+// SecurityGroups connected to them.
+func (h *SecurityKeyService) syncPushLocked() (changed bool) {
 	// The state is read under h.mu: of two changes at the same time, the
 	// later reader sees both.
 	folders, targets := h.push.p.Folders(), h.push.p.PushTargets()
@@ -139,6 +144,7 @@ func (h *SecurityKeyService) syncPushLocked() {
 		if w := want[uri]; w == nil || !samePushTarget(w.PushTarget, t.cfg) {
 			delete(h.push.targets, uri)
 			h.removeWithMethods(t.node, pushMethods)
+			changed = true
 		}
 	}
 	h.push.folders = slices.DeleteFunc(h.push.folders, func(f *pushFolder) bool {
@@ -152,8 +158,9 @@ func (h *SecurityKeyService) syncPushLocked() {
 		h.addPushFolderLocked(path)
 	}
 	for i := range targets {
-		h.addPushTargetLocked(&targets[i])
+		changed = h.addPushTargetLocked(&targets[i]) || changed
 	}
+	return changed
 }
 
 // pushFolderLocked returns the node of a folder of push targets.
@@ -179,8 +186,9 @@ func (h *SecurityKeyService) addPushFolderLocked(path []string) {
 }
 
 // addPushTargetLocked adds the node of a push target if it has none, and
-// makes its HasPushedSecurityGroup references those of its state.
-func (h *SecurityKeyService) addPushTargetLocked(st *pubsubsec.PushTargetState) {
+// makes its HasPushedSecurityGroup references those of its state. It reports
+// whether it changed anything.
+func (h *SecurityKeyService) addPushTargetLocked(st *pubsubsec.PushTargetState) (changed bool) {
 	uri := st.ApplicationURI
 	t := h.push.targets[uri]
 	if t == nil {
@@ -221,9 +229,11 @@ func (h *SecurityKeyService) addPushTargetLocked(st *pubsubsec.PushTargetState) 
 		}
 		linkChild(h.pushFolderLocked(st.Folder), t.node, id.HasComponent)
 		h.push.targets[uri] = t
+		changed = true
 	}
 	for g, n := range t.groups {
 		if !slices.Contains(st.SecurityGroups, g) {
+			changed = true
 			delete(t.groups, g)
 			t.node.RemoveRef(ua.NewExpandedNodeID(n.ID(), "", 0), ua.NewNumericNodeID(0, id.HasPushedSecurityGroup), true)
 		}
@@ -232,8 +242,10 @@ func (h *SecurityKeyService) addPushTargetLocked(st *pubsubsec.PushTargetState) 
 		if n := h.groups[g]; n != nil && t.groups[g] != n {
 			t.groups[g] = n
 			t.node.AddRef(n, RefType(id.HasPushedSecurityGroup), true)
+			changed = true
 		}
 	}
+	return changed
 }
 
 // removeWithMethods removes the node of an Object of the service and its

@@ -31,7 +31,10 @@ type PubSubConfigurationStore interface {
 	// NodeId in a namespace the server does not have included, fails the
 	// restore: the server does not start with a configuration other than
 	// the latest one.
-	LoadPubSubConfiguration(ctx context.Context, namespaces []string) (*ua.PubSubConfigurationDataType, error)
+	//
+	// The SecurityGroups and PubSubKeyPushTargets of a configuration are kept
+	// by the stores of the Security Key Service (package pubsub/sksstore).
+	LoadPubSubConfiguration(ctx context.Context, namespaces []string) (*ua.PubSubConfiguration2DataType, error)
 	// StorePubSubConfiguration makes cfg, whose NodeIds are in the
 	// namespaces of namespaces, the stored configuration, all or nothing.
 	// It returns nil when cfg is durable. On an error the server does not
@@ -40,8 +43,10 @@ type PubSubConfigurationStore interface {
 	// configuration it held before, or refuse later writes until it does,
 	// so that a restarted server never starts with a change it did not
 	// apply. cfg leaves out the components with 0:NotPersisted TRUE and
-	// those a [PubSubComponentOwner] keeps; the store does not keep it.
-	StorePubSubConfiguration(ctx context.Context, cfg *ua.PubSubConfigurationDataType, namespaces []string) error
+	// those a [PubSubComponentOwner] keeps; the store does not keep it. It has
+	// the PublishedDataSets, the Connections, Enabled, the
+	// DefaultSecurityKeyServices and the ConfigurationProperties.
+	StorePubSubConfiguration(ctx context.Context, cfg *ua.PubSubConfiguration2DataType, namespaces []string) error
 }
 
 // WithPubSubStore persists the PubSub configuration of [WithPubSub] in st
@@ -163,11 +168,12 @@ func (s *Server) restorePubSubLocked() error {
 		return nil
 	}
 	rt := s.PubSub()
-	cfg, err := st.LoadPubSubConfiguration(context.Background(), s.namespaceURIs())
+	stored, err := st.LoadPubSubConfiguration(context.Background(), s.namespaceURIs())
 	if err != nil {
 		return fmt.Errorf("server: pubsub: load the configuration store: %w", err)
 	}
-	if cfg != nil {
+	if stored != nil {
+		cfg := &ua.PubSubConfigurationDataType{PublishedDataSets: stored.PublishedDataSets, Connections: stored.Connections, Enabled: stored.Enabled}
 		if err := pubsub.Validate(cfg); err != nil {
 			return fmt.Errorf("server: pubsub: the stored configuration: %w", err)
 		}
@@ -179,6 +185,7 @@ func (s *Server) restorePubSubLocked() error {
 			return fmt.Errorf("server: pubsub: restore the stored configuration: %w", err)
 		}
 		gateRestored(rt, cfg)
+		s.ps.top.Store((&pubsubTop{}).merge(stored))
 	}
 	s.ps.restored = true
 	return nil
@@ -221,7 +228,9 @@ func (s *Server) storePubSubLocked(ch *PubSubChange) error {
 		s.cfg.logger.Warn("pubsub: the configuration to persist is not valid without the components that are not persisted", "error", err)
 		return fmt.Errorf("%w: server: pubsub: the configuration to persist: %w", ua.StatusBadConfigurationError, err)
 	}
-	if err := s.cfg.pubsubStore.StorePubSubConfiguration(ch.Context, cfg, s.namespaceURIs()); err != nil {
+	out := &ua.PubSubConfiguration2DataType{PublishedDataSets: cfg.PublishedDataSets, Connections: cfg.Connections, Enabled: cfg.Enabled}
+	s.pubsubTop().fill(out)
+	if err := s.cfg.pubsubStore.StorePubSubConfiguration(ch.Context, out, s.namespaceURIs()); err != nil {
 		s.cfg.logger.Warn("pubsub: storing the configuration failed", "error", err)
 		return fmt.Errorf("%w: server: pubsub: store the configuration: %w", ua.StatusBadInternalError, err)
 	}

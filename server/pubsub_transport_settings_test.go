@@ -321,7 +321,7 @@ func TestPubSubTransportSettingsStartup(t *testing.T) {
 				return st
 			}
 			st := open()
-			require.NoError(t, st.StorePubSubConfiguration(ctx, cfg, uris))
+			require.NoError(t, st.StorePubSubConfiguration(ctx, configuration2(cfg), uris))
 			require.NoError(t, st.Close())
 			stored, err := backend.Load(ctx)
 			require.NoError(t, err)
@@ -345,12 +345,13 @@ func TestPubSubTransportSettingsStartup(t *testing.T) {
 			// The recovery of docs/pubsub.md: load, validate, correct,
 			// store.
 			st = open()
-			got, err := st.LoadPubSubConfiguration(ctx, uris)
+			loaded, err := st.LoadPubSubConfiguration(ctx, uris)
 			require.NoError(t, err)
+			got := configuration1(loaded)
 			check(pubsub.Validate(got), "a type without a body")
 			tc.set(got, nil)
 			require.NoError(t, pubsub.Validate(got))
-			require.NoError(t, st.StorePubSubConfiguration(ctx, got, uris))
+			require.NoError(t, st.StorePubSubConfiguration(ctx, configuration2(got), uris))
 			require.NoError(t, st.Close())
 			p := startPSStore(t, backend, nil)
 			require.Len(t, p.rt.Configuration().Connections, 2)
@@ -359,10 +360,10 @@ func TestPubSubTransportSettingsStartup(t *testing.T) {
 			tc.set(cfg, unknown())
 			backend = &fxstore.MemoryStore{}
 			st = open()
-			require.NoError(t, st.StorePubSubConfiguration(ctx, cfg, uris))
-			got, err = st.LoadPubSubConfiguration(ctx, uris)
+			require.NoError(t, st.StorePubSubConfiguration(ctx, configuration2(cfg), uris))
+			loaded, err = st.LoadPubSubConfiguration(ctx, uris)
 			require.NoError(t, err)
-			check(pubsub.Validate(got), "a type that is not known, with a body that was not decoded")
+			check(pubsub.Validate(configuration1(loaded)), "a type that is not known, with a body that was not decoded")
 			require.NoError(t, st.Close())
 		})
 	}

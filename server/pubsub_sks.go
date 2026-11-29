@@ -32,6 +32,7 @@ type sksOptions struct {
 	authorizer pubsubsec.Authorizer
 	pusher     *pubsubsec.KeyPusher
 	config     func() *ua.PubSubConfigurationDataType
+	defaults   func() []*ua.EndpointDescription // of config; nil: none
 }
 
 // SKSNamespace selects the namespace the SecurityGroup and
@@ -170,11 +171,15 @@ func (s *Server) EnableSecurityKeyService(ks *pubsubsec.KeyService, opts ...SKSO
 		"SupportedSecurityPolicyUris", id.String, 1, func() *ua.DataValue { return policies })
 
 	h.cancel = ks.OnChange(func(ev pubsubsec.GroupEvent) {
-		if ev.Added {
+		switch {
+		case ev.Modified:
+			h.modifyGroupNode(ev.Config.SecurityGroupID)
+		case ev.Added:
 			h.addGroupNode(ev.Config)
-		} else {
+		default:
 			h.removeGroupNode(ev.Config.SecurityGroupID)
 		}
+		s.touchConfigFile()
 	})
 	for _, cfg := range ks.SecurityGroups() {
 		h.addGroupNode(cfg)
@@ -182,6 +187,7 @@ func (s *Server) EnableSecurityKeyService(ks *pubsubsec.KeyService, opts ...SKSO
 	if o.pusher != nil {
 		h.enablePush(o.pusher)
 	}
+	s.ps.sks.Store(h)
 	return h, nil
 }
 
@@ -207,7 +213,8 @@ func (s *Server) EnableSecurityKeyService(ks *pubsubsec.KeyService, opts ...SKSO
 // for the ApplicationUri of an element of the SecurityKeyServices of a
 // WriterGroup, ReaderGroup or DataSetReader of the configuration that
 // secures messages with the SecurityGroupId (a DataSetReader without
-// SecurityKeyServices has those of its ReaderGroup, §6.2.9.11), else the
+// SecurityKeyServices has those of its ReaderGroup, §6.2.9.11, and a group
+// without has the DefaultSecurityKeyServices of the server, §6.2.12.4), else the
 // call is Bad_UserAccessDenied: also when the configuration has no such
 // object, or none of them names an SKS. Without either there is no
 // configuration to compare with, and the Authorizer alone decides.
@@ -217,7 +224,7 @@ func (s *Server) EnableSecurityKeyPush(rings *pubsubsec.KeyRings, opts ...SKSOpt
 	}
 	o := s.sksOptions(opts)
 	if o.config == nil && s.cfg.pubsub != nil {
-		o.config = s.pubsubConfiguration
+		o.config, o.defaults = s.pubsubConfiguration, s.PubSubDefaultSecurityKeyServices
 	}
 	s.RegisterSerialMethod(ua.NewNumericNodeID(0, id.PublishSubscribe), ua.NewNumericNodeID(0, id.PublishSubscribeSetSecurityKeys),
 		func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
@@ -238,12 +245,16 @@ func (s *Server) pubsubConfiguration() *ua.PubSubConfigurationDataType {
 
 // securityKeyServers returns the ApplicationUris of the SecurityKeyServices
 // of the WriterGroups, ReaderGroups and DataSetReaders of cfg that secure
-// messages with the SecurityGroup gid. "The main key for the identification
+// messages with the SecurityGroup gid, those of defaults where there are none
+// (§6.2.12.4). "The main key for the identification
 // of the SKS is the ApplicationUri" (Part 14 §6.2.5.4): the rest of an
 // element, such as its ApplicationType, is not looked at.
-func securityKeyServers(cfg *ua.PubSubConfigurationDataType, gid string) []string {
+func securityKeyServers(cfg *ua.PubSubConfigurationDataType, defaults []*ua.EndpointDescription, gid string) []string {
 	var uris []string
 	add := func(mode ua.MessageSecurityMode, group string, services []*ua.EndpointDescription) {
+		if len(services) == 0 {
+			services = defaults
+		}
 		if group != gid || mode != ua.MessageSecurityModeSign && mode != ua.MessageSecurityModeSignAndEncrypt {
 			return
 		}
@@ -286,12 +297,12 @@ func securityKeyServers(cfg *ua.PubSubConfigurationDataType, gid string) []strin
 // SecurityGroup of cfg (Part 14 §9.1.3.3). Its ApplicationUri is the one of
 // its certificate, whose key the secure channel proved, and which
 // CreateSession compared with its ApplicationDescription.
-func isSecurityKeyServer(ctx context.Context, cfg *ua.PubSubConfigurationDataType, gid string) bool {
+func isSecurityKeyServer(ctx context.Context, cfg *ua.PubSubConfigurationDataType, defaults []*ua.EndpointDescription, gid string) bool {
 	mc, ok := MethodCallerFromContext(ctx)
 	if !ok || cfg == nil {
 		return false
 	}
-	return slices.ContainsFunc(securityKeyServers(cfg, gid), func(uri string) bool {
+	return slices.ContainsFunc(securityKeyServers(cfg, defaults, gid), func(uri string) bool {
 		return certificateHasURI(mc.ClientCertificate, uri)
 	})
 }
@@ -318,8 +329,10 @@ func (s *Server) sksOptions(opts []SKSOption) sksOptions {
 
 // Close detaches the server from the KeyService and the KeyPusher: groups
 // and push targets added or removed later no longer change the address
-// space. The methods stay registered, and the KeyPusher stays open.
+// space, and CloseAndUpdate does not change them. The methods stay
+// registered, and the KeyPusher stays open.
 func (h *SecurityKeyService) Close() {
+	h.srv.ps.sks.CompareAndSwap(h, nil)
 	if h.cancel != nil {
 		h.cancel()
 	}
@@ -494,10 +507,7 @@ func (h *SecurityKeyService) addSecurityGroup(ctx context.Context, folder, _ *ua
 	if bad != nil {
 		return nil, methodargs.OutOfRange(ctx, ua.StatusBadInvalidArgument, uamethod.SecurityGroupFolderTypeAddSecurityGroup, bad...)
 	}
-	maxFuture := min(in.MaxFutureKeyCount, maxSecurityGroupKeys)
-	if maxFuture == 0 {
-		maxFuture = defaultFutureKeys
-	}
+	maxFuture := revisedFutureKeys(in.MaxFutureKeyCount)
 	cfg := pubsubsec.SecurityGroupConfig{
 		SecurityGroupID:     name,
 		SecurityPolicyURI:   uri,
@@ -538,6 +548,15 @@ func revisedKeyLifetime(ms float64) time.Duration {
 		return maxKeyLifetime
 	}
 	return time.Duration(ms * float64(time.Millisecond))
+}
+
+// revisedFutureKeys is the MaxFutureKeyCount of a SecurityGroup for which
+// AddSecurityGroup asked for one of n.
+func revisedFutureKeys(n uint32) uint32 {
+	if n == 0 {
+		return defaultFutureKeys
+	}
+	return min(n, maxSecurityGroupKeys)
 }
 
 // sameSecurityGroup reports whether a and b have the parameters of
@@ -584,8 +603,14 @@ func setSecurityKeys(ctx context.Context, rings *pubsubsec.KeyRings, o *sksOptio
 	if err := pubsubsec.Authorize(ctx, o.authorizer, c, pubsubsec.OpSetSecurityKeys, gid); err != nil {
 		return nil, pubsubsec.StatusCode(err)
 	}
-	if o.config != nil && !isSecurityKeyServer(ctx, o.config(), gid) {
-		return nil, ua.StatusBadUserAccessDenied
+	if o.config != nil {
+		var defaults []*ua.EndpointDescription
+		if o.defaults != nil {
+			defaults = o.defaults()
+		}
+		if !isSecurityKeyServer(ctx, o.config(), defaults, gid) {
+			return nil, ua.StatusBadUserAccessDenied
+		}
 	}
 	ttnkD, ok1 := msDuration(ttnk)
 	lifeD, ok2 := msDuration(lifetime)
@@ -675,20 +700,23 @@ func (h *SecurityKeyService) addGroupNode(cfg pubsubsec.SecurityGroupConfig) {
 	base := "SecurityGroup/" + url.PathEscape(cfg.SecurityGroupID)
 	g := h.addObject(base, cfg.SecurityGroupID, id.SecurityGroupType)
 
-	props := []struct {
+	for _, p := range []struct {
 		name     string
 		dataType uint32
-		value    any
+		value    func(pubsubsec.SecurityGroupConfig) any
 	}{
-		{"SecurityGroupId", id.String, cfg.SecurityGroupID},
-		{"KeyLifetime", id.Duration, durationMS(cfg.KeyLifetime)},
-		{"SecurityPolicyUri", id.String, cfg.SecurityPolicyURI},
-		{"MaxFutureKeyCount", id.UInt32, cfg.MaxFutureKeyCount},
-		{"MaxPastKeyCount", id.UInt32, cfg.MaxPastKeyCount},
-	}
-	for _, p := range props {
-		dv := DataValueFromValue(p.value)
-		h.addProperty(g, base, p.name, p.dataType, func() *ua.DataValue { return dv })
+		{"SecurityGroupId", id.String, func(c pubsubsec.SecurityGroupConfig) any { return c.SecurityGroupID }},
+		{"KeyLifetime", id.Duration, func(c pubsubsec.SecurityGroupConfig) any { return durationMS(c.KeyLifetime) }},
+		{"SecurityPolicyUri", id.String, func(c pubsubsec.SecurityGroupConfig) any { return c.SecurityPolicyURI }},
+		{"MaxFutureKeyCount", id.UInt32, func(c pubsubsec.SecurityGroupConfig) any { return c.MaxFutureKeyCount }},
+		{"MaxPastKeyCount", id.UInt32, func(c pubsubsec.SecurityGroupConfig) any { return c.MaxPastKeyCount }},
+	} {
+		h.addProperty(g, base, p.name, p.dataType, func() *ua.DataValue {
+			if now, ok := h.ks.SecurityGroup(cfg.SecurityGroupID); ok {
+				return DataValueFromValue(p.value(now))
+			}
+			return DataValueFromValue(p.value(cfg)) // it is being removed
+		})
 	}
 	for m, f := range map[uint32]MethodHandler{
 		id.SecurityGroupTypeInvalidateKeys:   h.invalidateKeys,
@@ -762,6 +790,37 @@ func (h *SecurityKeyService) removeObject(n *Node) {
 	}
 	_ = h.ns.DeleteNode(n.ID())
 	h.srv.ChangeNotification(n.ID())
+}
+
+// modifyGroupNode brings the node of a SecurityGroup to its folder after a
+// modification and notifies its Properties, whose values are those of the
+// KeyService.
+func (h *SecurityKeyService) modifyGroupNode(securityGroupID string) {
+	h.mu.Lock()
+	g, ok := h.groups[securityGroupID]
+	cfg, exists := h.ks.SecurityGroup(securityGroupID)
+	if !ok || !exists { // removed meanwhile
+		h.mu.Unlock()
+		return
+	}
+	parent := h.folderLocked(cfg.SecurityGroupFolder)
+	var props []*ua.NodeID
+	for _, ref := range g.refsSnapshot() {
+		switch t := ref.ReferenceTypeID.IntID(); {
+		case ref.IsForward && t == id.HasProperty:
+			props = append(props, ref.NodeID.NodeID)
+		case !ref.IsForward && t == id.HasComponent && !ref.NodeID.NodeID.Equal(parent.ID()):
+			if old := h.srv.Node(ref.NodeID.NodeID); old != nil {
+				old.RemoveRef(ua.NewExpandedNodeID(g.ID(), "", 0), ua.NewNumericNodeID(0, t), true)
+			}
+			g.RemoveRef(ref.NodeID, ua.NewNumericNodeID(0, t), false)
+			linkChild(parent, g, id.HasComponent)
+		}
+	}
+	h.mu.Unlock()
+	for _, p := range props {
+		h.srv.ChangeNotification(p)
+	}
 }
 
 func (h *SecurityKeyService) removeGroupNode(securityGroupID string) {

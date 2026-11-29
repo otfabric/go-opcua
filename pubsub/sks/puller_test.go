@@ -130,14 +130,14 @@ func securedConfig(eps ...*ua.EndpointDescription) *ua.PubSubConfigurationDataTy
 func TestPullGroups(t *testing.T) {
 	ep := pullEndpoint("opc.tcp://a")
 	push := &ua.EndpointDescription{Server: &ua.ApplicationDescription{ApplicationType: ua.ApplicationTypeClient}}
-	got := pullGroups(securedConfig(ep, push, nil, &ua.EndpointDescription{}, pullEndpoint("opc.tcp://a")))
+	got := pullGroups(securedConfig(ep, push, nil, &ua.EndpointDescription{}, pullEndpoint("opc.tcp://a")), nil)
 	assert.Equal(t, map[string][]*ua.EndpointDescription{"sg": {ep}, "rd": {ep}}, got, "pull endpoints only, once, of secured components")
-	assert.Empty(t, pullGroups(nil))
+	assert.Empty(t, pullGroups(nil, nil))
 	cfg := securedConfig(ep)
 	cfg.Connections = append(cfg.Connections, nil, &ua.PubSubConnectionDataType{
 		WriterGroups: []*ua.WriterGroupDataType{nil}, ReaderGroups: []*ua.ReaderGroupDataType{nil, {DataSetReaders: []*ua.DataSetReaderDataType{nil}}},
 	})
-	assert.Len(t, pullGroups(cfg), 2)
+	assert.Len(t, pullGroups(cfg, nil), 2)
 }
 
 // TestPuller: a Puller supplies the keys of the secured groups from the SKS
