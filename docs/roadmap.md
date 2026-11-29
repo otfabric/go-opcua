@@ -438,26 +438,13 @@ TransportSettings are checked in one place for the five levels, and what the
 runtime does not execute is refused
 ([pubsub.md](pubsub.md#transportsettings)).
 
-Follow-up, from the audit of the other ExtensionObjects of the PubSub
-configuration, where unknown and absent are still taken for the same:
-
-- MessageSettings of a WriterGroup, DataSetWriter or DataSetReader of an
-  unknown type, or without a body: the default content masks apply. Those of
-  a ReaderGroup are not looked at.
-- The SubscribedDataSet of a DataSetReader of an unknown type: the DataSets
-  are received and written to nothing.
-- The DiscoveryAddress of a PubSubConnection of an unknown type: ignored. The
-  Address of a `DatagramDataSetReaderTransportDataType` with an unknown TypeId
-  and no body: ignored, with a body it is refused.
-- The DataSetSource of a PublishedDataSet of an unknown type: refused when its
-  DataSetMetaData has fields, with an error that does not name the TypeId, and
-  taken for an empty DataSet otherwise.
-- The Address of a PubSubConnection of an unknown type is refused, with an
-  error that does not name its TypeId.
-- ResourceUri and AuthenticationProfileUri of a broker PubSubConnection,
-  WriterGroup, DataSetWriter and DataSetReader (Part 14 §6.4.2): ignored.
-- uafx/fxcm takes MessageSettings without a decoded body for none when it
-  compares a configuration for adoption.
+The other ExtensionObjects of the PubSub configuration are told apart in the
+same way: MessageSettings, SubscribedDataSet, DataSetSource, the Addresses and
+the DiscoveryAddress
+([pubsub.md](pubsub.md#other-extensionobjects)), and what fxcm compares for
+adoption. ResourceUri and AuthenticationProfileUri of a broker are checked
+([pubsub.md](pubsub.md#credentials-of-a-broker)). Not done: credentials of a
+single queue, and a lookup in the KeyCredentialConfigurations of a server.
 
 Follow-up: investigate starting a server with only the affected PubSub
 components in the Error state. Part 14 §5.4.6.4 prohibits the communication

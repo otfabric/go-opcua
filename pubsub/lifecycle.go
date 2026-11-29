@@ -160,7 +160,7 @@ func (p *PubSub) transportConfig(c *connection, url, iface string) (transport.Co
 			return cfg, errTransportConfig
 		}
 	}
-	return cfg, nil
+	return cfg, checkCredentials(c.cfg.TransportSettings, &cfg)
 }
 
 // runConnection opens the transport of a connection, retrying while it

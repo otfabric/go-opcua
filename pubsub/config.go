@@ -328,7 +328,11 @@ func validatePublishedDataSet(path string, pds *ua.PublishedDataSetDataType) err
 	if pds.Name == "" {
 		return configErr(path, "Name is empty")
 	}
-	switch src := eoValue(pds.DataSetSource).(type) {
+	source, err := structureOf(path+": DataSetSource", pds.DataSetSource)
+	if err != nil {
+		return err
+	}
+	switch src := source.(type) {
 	case nil:
 		// An empty data set: its writers send only keep-alive messages.
 		if md := pds.DataSetMetaData; md != nil && len(md.Fields) > 0 {
@@ -386,7 +390,7 @@ func validatePublishedDataSet(path string, pds *ua.PublishedDataSetDataType) err
 			return err
 		}
 	default:
-		return configErr(path, "DataSetSource of type %T is not supported", src)
+		return notSupported(path+": DataSetSource", pds.DataSetSource, "is not supported")
 	}
 	return nil
 }
@@ -507,8 +511,11 @@ func validateConnection(path string, c *ua.PubSubConnectionDataType, pds dataSet
 	default:
 		return configErr(path, "unknown TransportProfileUri %q", c.TransportProfileURI)
 	}
-	url, iface, ok := connectionURL(c)
-	if !ok {
+	url, iface, _, err := networkAddressOf(path+": Address", c.Address)
+	if err != nil {
+		return err
+	}
+	if url == "" {
 		return configErr(path, "Address must be a NetworkAddressUrlDataType with a Url")
 	}
 	scheme, err := transport.Scheme(url)
@@ -556,6 +563,9 @@ func validateConnection(path string, c *ua.PubSubConnectionDataType, pds dataSet
 		if err := checkGroupAddress(wpath, url, wg); err != nil {
 			return err
 		}
+		if err := checkGroupAuth(wpath, c.TransportSettings, wg); err != nil {
+			return err
+		}
 		if wgNames[wg.Name] {
 			return configErr(wpath, "duplicate name")
 		}
@@ -572,6 +582,9 @@ func validateConnection(path string, c *ua.PubSubConnectionDataType, pds dataSet
 			rpath = fmt.Sprintf("%s: reader group %q", path, rg.Name)
 		}
 		if err := validateReaderGroup(rpath, c.TransportProfileURI, broker, rg); err != nil {
+			return err
+		}
+		if err := checkReaderAuth(rpath, c.TransportSettings, rg); err != nil {
 			return err
 		}
 		if rgNames[rg.Name] {
@@ -625,17 +638,17 @@ func validateWriterGroup(path, profile string, broker bool, pub *ua.Variant, wg 
 	if wg.KeepAliveTime < 0 || math.IsNaN(wg.KeepAliveTime) || math.IsInf(wg.KeepAliveTime, 0) {
 		return configErr(path, "KeepAliveTime must be >= 0 (milliseconds)")
 	}
+	settings, err := messageSettingsOf(path, KindWriterGroup, wg.MessageSettings)
+	if err != nil {
+		return err
+	}
 	enc := groupEncoding(profile, wg.MessageSettings)
-	switch ms := eoValue(wg.MessageSettings).(type) {
-	case nil, *ua.JSONWriterGroupMessageDataType:
-	case *ua.UADPWriterGroupMessageDataType:
+	if ms, ok := settings.(*ua.UADPWriterGroupMessageDataType); ok {
 		for _, o := range append([]float64{ms.SamplingOffset}, ms.PublishingOffset...) {
 			if math.IsNaN(o) || math.IsInf(o, 0) {
 				return configErr(path, "SamplingOffset and PublishingOffset must be finite (milliseconds)")
 			}
 		}
-	default:
-		return configErr(path, "MessageSettings of type %T is not supported", ms)
 	}
 	if enc == encJSON && !broker {
 		return configErr(path, "the JSON message mapping needs a broker transport")
@@ -690,8 +703,11 @@ func validateWriter(path string, enc encoding, broker bool, w *ua.DataSetWriterD
 	if _, ok := pds[w.DataSetName]; w.DataSetName != "" && pds != nil && !ok {
 		return configErr(path, "no published data set %q", w.DataSetName)
 	}
-	switch ms := eoValue(w.MessageSettings).(type) {
-	case nil:
+	settings, err := messageSettingsOf(path, KindDataSetWriter, w.MessageSettings)
+	if err != nil {
+		return err
+	}
+	switch settings.(type) {
 	case *ua.UADPDataSetWriterMessageDataType:
 		if enc != encUADP {
 			return configErr(path, "UADP MessageSettings in a JSON writer group")
@@ -700,8 +716,6 @@ func validateWriter(path string, enc encoding, broker bool, w *ua.DataSetWriterD
 		if enc != encJSON {
 			return configErr(path, "JSON MessageSettings in a UADP writer group")
 		}
-	default:
-		return configErr(path, "MessageSettings of type %T is not supported", ms)
 	}
 	if err := checkTransportSettings(path, KindDataSetWriter, broker, w.TransportSettings); err != nil {
 		return err
@@ -717,6 +731,9 @@ func validateReaderGroup(path, profile string, broker bool, rg *ua.ReaderGroupDa
 		return configErr(path, "Name is empty")
 	}
 	if err := checkTransportSettings(path, KindReaderGroup, broker, rg.TransportSettings); err != nil {
+		return err
+	}
+	if _, err := messageSettingsOf(path, KindReaderGroup, rg.MessageSettings); err != nil {
 		return err
 	}
 	if err := validateSecurity(path, rg.SecurityMode, rg.SecurityGroupID, encUADP); err != nil {
@@ -752,14 +769,12 @@ func validateReader(path, profile string, broker bool, r *ua.DataSetReaderDataTy
 	if r.MessageReceiveTimeout < 0 || math.IsNaN(r.MessageReceiveTimeout) || math.IsInf(r.MessageReceiveTimeout, 0) {
 		return configErr(path, "MessageReceiveTimeout must be >= 0 (milliseconds)")
 	}
+	if _, err := messageSettingsOf(path, KindDataSetReader, r.MessageSettings); err != nil {
+		return err
+	}
 	enc := readerEncoding(profile, r.MessageSettings)
 	if err := validateSecurity(path, r.SecurityMode, r.SecurityGroupID, enc); err != nil {
 		return err
-	}
-	switch ms := eoValue(r.MessageSettings).(type) {
-	case nil, *ua.UADPDataSetReaderMessageDataType, *ua.JSONDataSetReaderMessageDataType:
-	default:
-		return configErr(path, "MessageSettings of type %T is not supported", ms)
 	}
 	if err := checkTransportSettings(path, KindDataSetReader, broker, r.TransportSettings); err != nil {
 		return err
@@ -774,7 +789,12 @@ func validateReader(path, profile string, broker bool, r *ua.DataSetReaderDataTy
 	if r.DataSetMetaData != nil && len(r.DataSetMetaData.Fields) > 0 {
 		nfields = len(r.DataSetMetaData.Fields)
 	}
-	switch sds := eoValue(r.SubscribedDataSet).(type) {
+	// Without a SubscribedDataSet the DataSets are for the DataSetHandlers.
+	subscribed, err := structureOf(path+": SubscribedDataSet", r.SubscribedDataSet)
+	if err != nil {
+		return err
+	}
+	switch sds := subscribed.(type) {
 	case nil:
 	case *ua.TargetVariablesDataType:
 		for i, t := range sds.TargetVariables {
@@ -801,7 +821,10 @@ func validateReader(path, profile string, broker bool, r *ua.DataSetReaderDataTy
 			return configErr(path, "SubscribedDataSetMirror without ParentNodeName")
 		}
 	default:
-		return configErr(path, "SubscribedDataSet of type %T is not supported", sds)
+		// "The StandaloneSubscribedDataSetDataType subtype shall not be used
+		// in this structure field" (Part 14 §6.2.9.13.1 Table 59), and the
+		// runtime has no StandaloneSubscribedDataSets to refer to.
+		return notSupported(path+": SubscribedDataSet", r.SubscribedDataSet, "is not supported")
 	}
 	return nil
 }

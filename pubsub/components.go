@@ -660,6 +660,9 @@ func (p *PubSub) addWriterGroupLocked(c *connection, in *ua.WriterGroupDataType)
 	if err := checkGroupAddress(path, c.url, in); err != nil {
 		return 0, err
 	}
+	if err := checkGroupAuth(path, c.cfg.TransportSettings, in); err != nil {
+		return 0, err
+	}
 	for _, g := range c.wgs {
 		if g.name == in.Name {
 			return 0, fmt.Errorf("pubsub: %s: duplicate name: %w", path, ua.StatusBadBrowseNameDuplicated)
@@ -794,6 +797,9 @@ func (p *PubSub) addWriterLocked(g *writerGroup, in *ua.DataSetWriterDataType) (
 	if err := validateWriter(path, g.enc, g.conn.broker, in, p.pdsNames()); err != nil {
 		return 0, err
 	}
+	if err := checkQueueAuth(path, g.conn.cfg.TransportSettings, in.TransportSettings); err != nil {
+		return 0, err
+	}
 	if err := validateWriterLayout(path, g.enc, g.cfg.HeaderLayoutURI, in, p.pdsNames()); err != nil {
 		return 0, err
 	}
@@ -919,6 +925,9 @@ func (p *PubSub) addReaderGroupLocked(c *connection, in *ua.ReaderGroupDataType)
 	if err := validateReaderGroup(path, c.cfg.TransportProfileURI, c.broker, in); err != nil {
 		return 0, err
 	}
+	if err := checkReaderAuth(path, c.cfg.TransportSettings, in); err != nil {
+		return 0, err
+	}
 	for _, g := range c.rgs {
 		if g.name == in.Name {
 			return 0, fmt.Errorf("pubsub: %s: duplicate name: %w", path, ua.StatusBadBrowseNameDuplicated)
@@ -1027,6 +1036,9 @@ func (p *PubSub) addReaderLocked(g *readerGroup, in *ua.DataSetReaderDataType) (
 		path = fmt.Sprintf("connection %q: reader group %q: reader %q", g.conn.name, g.name, in.Name)
 	}
 	if err := validateReader(path, g.conn.cfg.TransportProfileURI, g.conn.broker, in); err != nil {
+		return 0, err
+	}
+	if err := checkQueueAuth(path, g.conn.cfg.TransportSettings, in.TransportSettings); err != nil {
 		return 0, err
 	}
 	for _, r := range g.readers {

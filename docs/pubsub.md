@@ -764,7 +764,7 @@ The runtime executes these TransportSettings and refuses any other:
 
 | Component | Datagram transport | Broker transport |
 |---|---|---|
-| PubSubConnection | `DatagramConnectionTransportDataType`, `DatagramConnectionTransport2DataType` | `BrokerConnectionTransportDataType` (its ResourceUri and AuthenticationProfileUri are not used: the credentials are those of `WithTransportConfig`) |
+| PubSubConnection | `DatagramConnectionTransportDataType`, `DatagramConnectionTransport2DataType` | `BrokerConnectionTransportDataType` ([credentials](#credentials-of-a-broker)) |
 | WriterGroup | `DatagramWriterGroupTransportDataType`, `DatagramWriterGroupTransport2DataType` | `BrokerWriterGroupTransportDataType` |
 | DataSetWriter | none (Part 14 §6.4.1.5) | `BrokerDataSetWriterTransportDataType` |
 | ReaderGroup | none (§6.4.1.4) | none (§6.4.2.4) |
@@ -801,6 +801,46 @@ not do what it asks for. For UAFX the StatusCode is that of Part 81
 §6.2.4.3.9.2 for a "communication configuration [that] cannot be applied". The
 policy is of the PubSub runtime only: package `ua` decodes an ExtensionObject
 of an unknown type, as Part 6 §5.2.2.15 has it, and does not refuse it.
+
+### Other ExtensionObjects
+
+The same table of results applies to the other ExtensionObjects of the
+configuration. The Path ends with the field.
+
+| Field | Types | Absent or null |
+|---|---|---|
+| MessageSettings of a WriterGroup (§6.2.6.7.1) | `UadpWriterGroupMessageDataType`, `JsonWriterGroupMessageDataType` | the default masks of the library |
+| MessageSettings of a DataSetWriter (§6.2.4.5.1) | `UadpDataSetWriterMessageDataType`, `JsonDataSetWriterMessageDataType`, as the group | the default masks of the library |
+| MessageSettings of a ReaderGroup (§6.2.8.2.1) | none (§6.3.1.2, §6.3.2.2) | the only value |
+| MessageSettings of a DataSetReader (§6.2.9.13.1) | `UadpDataSetReaderMessageDataType`, `JsonDataSetReaderMessageDataType` | no filter beyond the ids |
+| SubscribedDataSet of a DataSetReader (§6.2.10) | `TargetVariablesDataType`, `SubscribedDataSetMirrorDataType` | the DataSets go to the DataSetHandlers only |
+| DataSetSource of a PublishedDataSet (§6.2.3.5) | `PublishedDataItemsDataType`, `PublishedEventsDataType`, `PublishedActionDataType`, `PublishedActionMethodDataType` | an empty DataSet; refused if its DataSetMetaData has fields, as the runtime has no custom source |
+| Address of a PubSubConnection (§6.2.7.3) | `NetworkAddressUrlDataType` with a Url | refused |
+| DiscoveryAddress (§6.4.1.2.1) | `NetworkAddressUrlDataType` | the default of the transport |
+| Address of a datagram WriterGroup (§6.4.1.3.4) | `NetworkAddressUrlDataType` with a Url | the Address of the connection |
+| Address of a datagram DataSetReader (§6.4.1.6.1) | none | the only value |
+
+Part 14 says of MessageSettings what it says of TransportSettings ("If no
+concrete subtype is defined for the message mapping, the field shall be null"),
+and of the others which abstract type they have. That a subtype the runtime
+does not know is refused is library policy for all of them.
+
+### Credentials of a broker
+
+The ResourceUri and AuthenticationProfileUri of broker TransportSettings name
+the credentials (Part 14 §6.4.2.2 to §6.4.2.6). The runtime has no
+KeyCredentialConfiguration to look them up in; the `WithTransportConfig` hook,
+which has the configuration of the connection, sets them in the
+`transport.Config`.
+
+- A PubSubConnection with one of the two is in the Error state, and nothing is
+  opened, while the hook gives no credentials: no Username, no `username`
+  connection property and no TLS client certificate (§6.4.2.2.2). It tries again
+  as after any failure to open. An AuthenticationProfileUri without ResourceUri
+  asks for credentials too (library interpretation).
+- A WriterGroup, DataSetWriter or DataSetReader with a value that is not empty
+  and not that of its connection is refused: it "overrides" the credentials for
+  one queue, and the runtime authenticates a connection once.
 
 ## Datagram QoS
 
@@ -874,6 +914,12 @@ Versions before v1.43.0 ignored, and v1.43.0 refuses:
 - TransportSettings of a type they do not know, or without a decoded body, at
   every level;
 - any TransportSettings of a ReaderGroup;
+- MessageSettings, a SubscribedDataSet, a DiscoveryAddress and the Address of a
+  DataSetReader of a type they do not know or without a decoded body, and
+  MessageSettings of a ReaderGroup
+  ([Other ExtensionObjects](#other-extensionobjects));
+- a ResourceUri or AuthenticationProfileUri of a broker WriterGroup,
+  DataSetWriter or DataSetReader that is not that of its connection;
 - those of a PubSubConnection that are not for it;
 - a HeaderLayoutUri of Part 14 Annex A beside parameters that are not those of
   the layout;
@@ -882,6 +928,10 @@ Versions before v1.43.0 ignored, and v1.43.0 refuses:
 They sent, and v1.43.0 does not send, the messages of a WriterGroup without an
 Address on a connection to `opc.udp://localhost:port`: it is in the Error state
 ([UDP addresses](#udp-addresses)).
+
+They connected without credentials to a broker whose PubSubConnection has a
+ResourceUri or AuthenticationProfileUri; v1.43.0 does not
+([credentials](#credentials-of-a-broker)).
 
 They sent, and v1.43.0 sends as not valid, a RawData DataSet with a string
 without MaxStringLength or an array without ArrayDimensions (see

@@ -431,8 +431,14 @@ func sameConn(have map[string]*ua.Variant, want *ua.PubSubConnectionDataType) bo
 // may not expose them. A configuration with one is never adopted: its
 // endpoints are closed and created again.
 
-// hasBody reports whether the extension object eo has a body.
-func hasBody(eo *ua.ExtensionObject) bool { return eo != nil && eo.Value != nil }
+// structure returns the structure of eo, nil if it has none that is known.
+func structure(eo *ua.ExtensionObject) any {
+	if extobj.Absent(eo) {
+		return nil
+	}
+	v, _ := extobj.Structure(eo)
+	return v
+}
 
 // unprovableConn says what of conn adoption cannot compare, "" for none.
 func unprovableConn(conn *ua.PubSubConnectionDataType) string {
@@ -441,10 +447,10 @@ func unprovableConn(conn *ua.PubSubConnectionDataType) string {
 		return "its PubSubConnection has ConnectionProperties"
 	case !extobj.Absent(conn.TransportSettings):
 		return "its PubSubConnection has TransportSettings"
-	case conn.Address == nil:
+	case extobj.Absent(conn.Address):
 		return "its PubSubConnection has no Address"
 	}
-	if _, ok := conn.Address.Value.(*ua.NetworkAddressURLDataType); !ok {
+	if _, ok := structure(conn.Address).(*ua.NetworkAddressURLDataType); !ok {
 		return "its PubSubConnection has an Address that is not a NetworkAddressUrl"
 	}
 	return ""
@@ -457,9 +463,9 @@ func unprovableWriter(conn *ua.PubSubConnectionDataType, g *ua.WriterGroupDataTy
 	if why := unprovableConn(conn); why != "" {
 		return why
 	}
-	uadp, ok := g.MessageSettings.Value.(*ua.UADPWriterGroupMessageDataType)
+	uadp, ok := structure(g.MessageSettings).(*ua.UADPWriterGroupMessageDataType)
 	switch {
-	case g.MessageSettings == nil || !ok || uadp == nil:
+	case !ok:
 		return "its WriterGroup has no UADP MessageSettings"
 	case len(uadp.PublishingOffset) > 0:
 		return "its WriterGroup has a PublishingOffset"
@@ -467,7 +473,7 @@ func unprovableWriter(conn *ua.PubSubConnectionDataType, g *ua.WriterGroupDataTy
 		return "its WriterGroup has TransportSettings"
 	case len(g.GroupProperties) > 0, len(g.LocaleIDs) > 0, len(g.SecurityKeyServices) > 0:
 		return "its WriterGroup has GroupProperties, LocaleIds or SecurityKeyServices"
-	case !extobj.Absent(w.TransportSettings), hasBody(w.MessageSettings):
+	case !extobj.Absent(w.TransportSettings), !extobj.Absent(w.MessageSettings):
 		return "its DataSetWriter has TransportSettings or MessageSettings"
 	}
 	return ""
@@ -480,14 +486,19 @@ func unprovableReader(conn *ua.PubSubConnectionDataType, rg *ua.ReaderGroupDataT
 		return why
 	}
 	switch {
-	case !extobj.Absent(rg.TransportSettings), hasBody(rg.MessageSettings):
+	case !extobj.Absent(rg.TransportSettings), !extobj.Absent(rg.MessageSettings):
 		return "its ReaderGroup has TransportSettings or MessageSettings"
 	case len(rg.GroupProperties) > 0, len(rg.SecurityKeyServices) > 0:
 		return "its ReaderGroup has GroupProperties or SecurityKeyServices"
-	case !extobj.Absent(r.TransportSettings), hasBody(r.MessageSettings):
+	case !extobj.Absent(r.TransportSettings), !extobj.Absent(r.MessageSettings):
 		return "its DataSetReader has TransportSettings or MessageSettings"
 	case len(r.SecurityKeyServices) > 0:
 		return "its DataSetReader has SecurityKeyServices"
+	}
+	if !extobj.Absent(r.SubscribedDataSet) {
+		if _, ok := structure(r.SubscribedDataSet).(*ua.TargetVariablesDataType); !ok {
+			return "its DataSetReader has a SubscribedDataSet that is not TargetVariables"
+		}
 	}
 	return ""
 }
