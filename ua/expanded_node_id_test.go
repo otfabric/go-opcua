@@ -107,3 +107,20 @@ func TestParseExpandedNodeID(t *testing.T) {
 		})
 	}
 }
+
+// The flags of the namespace URI and the server index are those of the
+// ExpandedNodeID, not of the NodeID it is made from, which may be in use.
+func TestNewExpandedNodeID_NodeIDUnchanged(t *testing.T) {
+	n := NewStringNodeID(2, "node")
+	before, err := n.Encode()
+	require.NoError(t, err)
+	e := NewExpandedNodeID(n, "urn:x", 3)
+	require.True(t, e.HasNamespaceURI())
+	require.True(t, e.HasServerIndex())
+	require.False(t, n.URIFlag())
+	require.False(t, n.IndexFlag())
+	after, err := n.Encode()
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+	require.Same(t, n, NewExpandedNodeID(n, "", 0).NodeID)
+}

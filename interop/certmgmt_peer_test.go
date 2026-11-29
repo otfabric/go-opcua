@@ -22,6 +22,7 @@ import (
 	"context"
 	"crypto"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
@@ -419,6 +420,13 @@ func startPushGoServerWith(t *testing.T, pm server.PushManagement, extra ...serv
 		server.WithPushManagement(pm),
 	}, extra...)...)
 }
+
+// noHTTPSCertificate leaves the DefaultHttpsGroup of a server with push
+// management without a certificate; without it the group has the RSA
+// application instance certificate.
+var noHTTPSCertificate = server.TLSConfig(&tls.Config{
+	GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return nil, errors.New("no TLS endpoint") },
+})
 
 // pushClientResult is the result of the adapter's `client push`.
 type pushClientResult struct {

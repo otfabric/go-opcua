@@ -61,6 +61,7 @@ import (
 	"github.com/otfabric/go-opcua/gds"
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/testutil/testpki"
+	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uapolicy"
 )
@@ -235,7 +236,7 @@ func TestCertMgmtPush_AsyncOpcuaClient_GoServer(t *testing.T) {
 	t.Run("coverage/certmgmt.push.create-self-signed/async-opcua-client-to-go-server", func(t *testing.T) {
 		requireAsyncOpcuaV015(t, "clientFeatures", "push-certificates")
 		requireAsyncOpcuaV015(t, "clientFeatures", "push-groups")
-		endpoint, srv := startPushGoServer(t)
+		endpoint, srv := startPushGoServerWith(t, server.PushManagement{}, noHTTPSCertificate)
 		// The slot has to be empty (Part 12 §7.10.6): the go server has no
 		// certificate of the DefaultHttpsGroup, and one of the
 		// DefaultApplicationGroup.

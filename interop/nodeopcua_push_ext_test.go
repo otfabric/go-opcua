@@ -341,7 +341,7 @@ func testCertMgmtPushExt(t *testing.T, pc pushExtClient) {
 	t.Run("coverage/certmgmt.push.create-self-signed/"+dir, func(t *testing.T) {
 		requireV015(t, pc, "clientFeatures", "push-certificates")
 		requireV015(t, pc, "clientFeatures", "push-groups")
-		endpoint, srv := startPushGoServer(t)
+		endpoint, srv := startPushGoServerWith(t, server.PushManagement{}, noHTTPSCertificate)
 		// The slot has to be empty (Part 12 §7.10.6): the go server has no
 		// certificate of the DefaultHttpsGroup, and one of the
 		// DefaultApplicationGroup.

@@ -1218,7 +1218,7 @@ NewByteStringExpandedNodeID creates a byte string expanded node id.
 func NewExpandedNodeID(nodeID *NodeID, uri string, idx uint32) *ExpandedNodeID
 ```
 
-NewExpandedNodeID creates a new ExpandedNodeID.
+NewExpandedNodeID creates a new ExpandedNodeID. It does not change nodeID: with a namespace URI or a server index, whose flags are part of the encoding of the NodeId (OPC 10000-6 §5.2.2.10), the ExpandedNodeID has a copy.
 
 #### func NewFourByteExpandedNodeID
 

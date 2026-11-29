@@ -27,9 +27,10 @@ jobs:
       update-major-tag: false
       # chaos/... runs in the chaos job of CI (see ci.yml): next to the
       # other packages under the race detector it starves them of CPU.
-      # server, uafx/fxcm and uafx/fxserver run in the server job of CI
-      # (5 min race): beside the others each goes over the 120 s timeout
-      # this workflow gives a package (the v1.39.1 release run failed so).
+      # The root package, server, uafx/fxcm, uafx/fxserver and
+      # conformance/security run in the server job of CI (10 min race):
+      # beside the others each goes over the 120 s timeout this workflow
+      # gives a package (the v1.39.1 release run failed so).
       # cmd/ is tested, as in ci.yml (CI-005).
-      test-exclude-regex: "(/examples($|/)|/chaos($|/)|/server$|/uafx/fxcm$|/uafx/fxserver$)"
+      test-exclude-regex: "(/go-opcua$|/examples($|/)|/chaos($|/)|/server$|/uafx/fxcm$|/uafx/fxserver$|/conformance/security$)"
     secrets: inherit
