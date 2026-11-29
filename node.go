@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"iter"
 	"math"
-	"slices"
 	"strings"
 
 	"github.com/otfabric/go-opcua/id"
@@ -701,22 +700,22 @@ func (n *Node) TranslateBrowsePathsToNodeIDs(ctx context.Context, pathNames []*u
 // those in other Servers (Uncertain_ReferenceOutOfServer) it is the first one in
 // this Server that the whole path leads to (OPC 10000-4 §5.9.4).
 func pathTarget(res *ua.BrowsePathResult) (*ua.NodeID, error) {
-	i := -1
 	switch res.StatusCode {
 	case ua.StatusOK:
 		if len(res.Targets) == 0 {
 			return nil, ua.StatusBadUnexpectedError
 		}
-		i = 0
+		return res.Targets[0].TargetID.NodeID, nil
 	case ua.StatusUncertainReferenceOutOfServer:
-		i = slices.IndexFunc(res.Targets, func(t *ua.BrowsePathTarget) bool {
-			return t.TargetID.ServerIndex == 0 && t.RemainingPathIndex == math.MaxUint32
-		})
-	}
-	if i < 0 {
+		for _, t := range res.Targets {
+			if t.TargetID.ServerIndex == 0 && t.RemainingPathIndex == math.MaxUint32 {
+				return t.TargetID.NodeID, nil
+			}
+		}
+		return nil, res.StatusCode
+	default:
 		return nil, res.StatusCode
 	}
-	return res.Targets[i].TargetID.NodeID, nil
 }
 
 // TranslateBrowsePathInNamespaceToNodeID resolves a dot-separated browse path to a NodeID, with all segments in one namespace.
