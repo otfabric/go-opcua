@@ -1708,7 +1708,11 @@ type FileConfig struct {
 
 	// Authorize, if set, decides whether the caller may open the file with
 	// the mode, after the checks of the mode: ua.StatusOK allows it,
-	// another status is the result of Open.
+	// another status is the result of Open. It is asked again, with the
+	// caller and the mode of the handle, before each use of a handle of
+	// Open: the user identity of the session may have changed (Part 4
+	// §5.7.3.1). One it refuses then is the result of the call, and ends
+	// the handle; what was written with it and not kept yet is dropped.
 	Authorize func(ctx context.Context, caller *MethodCaller, mode ua.OpenFileMode) ua.StatusCode
 
 	// OnChange, if set, is called in a goroutine of its own after Open or

@@ -1119,7 +1119,10 @@ length (zero or less is `Bad_InvalidArgument`) and returns at most
 SetPosition past the end is the end; Read on a handle not opened for
 reading, and Write on one not opened for writing, are `Bad_InvalidState`.
 `FileConfig.Modes` narrows the modes, `MaxHandles` bounds the handles
-(`Bad_TooManyOperations`) and `Authorize` decides per caller and mode.
+(`Bad_TooManyOperations`) and `Authorize` decides per caller and mode. It
+decides at Open and again at each use of the handle, with the user identity
+and the Roles the session has then (Part 4 §5.7.3.1): a handle it refuses
+ends, and what was written with it and not kept yet is dropped.
 
 The backends: `MemoryFile` (a writer works on a copy that becomes the
 content when its handle closes, by Close or at the end of its session),

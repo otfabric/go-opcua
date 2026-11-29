@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/methodargs"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/ua"
@@ -119,6 +120,126 @@ func TestFileOpenModes(t *testing.T) {
 	require.Equal(t, ua.StatusBadSessionIDInvalid, sc)
 	_, sc = f.OpenBytes(context.Background(), nil)
 	require.Equal(t, ua.StatusBadSessionIDInvalid, sc)
+}
+
+// TestFileHandle_Reauthorized: a handle is used with the rights of the
+// identity the session has at the time (Part 4 §5.7.3.1, §5.7.3.2), and ends
+// when Authorize refuses them.
+func TestFileHandle_Reauthorized(t *testing.T) {
+	s := newFileServer(t)
+	ctx, _ := fileSession(s)
+	other, _ := fileSession(s)
+	c, _ := MethodCallerFromContext(ctx)
+	operator := []*ua.NodeID{ua.NewNumericNodeID(0, id.WellKnownRoleOperator)}
+	backend := NewMemoryFile([]byte("abc"))
+	f := newTestFile(t, s, FileConfig{
+		Backend: backend, Writable: true,
+		Authorize: func(_ context.Context, c *MethodCaller, m ua.OpenFileMode) ua.StatusCode {
+			if m&fileModeWrite != 0 && len(c.Roles) == 0 {
+				return ua.StatusBadUserAccessDenied
+			}
+			return ua.StatusOK
+		},
+	})
+	ops := map[string]func(ctx context.Context, h uint32) ua.StatusCode{
+		"Write":       func(ctx context.Context, h uint32) ua.StatusCode { return f.Write(ctx, h, []byte("x")) },
+		"GetPosition": func(ctx context.Context, h uint32) ua.StatusCode { _, sc := f.GetPosition(ctx, h); return sc },
+		"SetPosition": func(ctx context.Context, h uint32) ua.StatusCode { return f.SetPosition(ctx, h, 0) },
+		"Close":       f.Close,
+		"CloseAndTake": func(ctx context.Context, h uint32) ua.StatusCode {
+			_, sc := f.CloseAndTake(ctx, h, nil)
+			return sc
+		},
+		"Read": func(ctx context.Context, h uint32) ua.StatusCode { _, sc := f.Read(ctx, h, 1); return sc },
+		"the Read Method": func(ctx context.Context, h uint32) ua.StatusCode {
+			_, sc := f.handleRead(ctx, nil, nil, []*ua.Variant{ua.MustVariant(h), ua.MustVariant(int32(1))})
+			return sc
+		},
+	}
+	for name, op := range ops {
+		t.Run(name, func(t *testing.T) {
+			c.Roles = operator
+			h, sc := f.Open(ctx, fileModeRead|fileModeWrite)
+			require.Equal(t, ua.StatusOK, sc)
+			require.Equal(t, ua.StatusOK, f.Write(ctx, h, []byte("new")))
+			c.Roles = nil
+			// The handle is not one of another session.
+			require.Equal(t, ua.StatusBadInvalidArgument, f.Write(other, h, []byte("x")))
+			require.Equal(t, ua.StatusBadUserAccessDenied, op(ctx, h))
+			// It ended, and nothing of it was kept.
+			require.Zero(t, f.OpenCount())
+			require.Equal(t, ua.StatusBadInvalidArgument, f.Write(ctx, h, []byte("x")))
+			require.Equal(t, []byte("abc"), backend.Bytes())
+		})
+	}
+
+	// A handle of OpenBytes is what the Method that opened it decided.
+	h, sc := f.OpenBytes(ctx, []byte("bytes"))
+	require.Equal(t, ua.StatusOK, sc)
+	b, sc := f.Read(ctx, h, 10)
+	require.Equal(t, ua.StatusOK, sc)
+	require.Equal(t, "bytes", string(b))
+	require.Equal(t, ua.StatusOK, f.Close(ctx, h))
+
+	// One that ends while Authorize decides is not ended twice, and the
+	// call is refused; so is one the caller is still allowed.
+	for _, sc := range []ua.StatusCode{ua.StatusBadUserAccessDenied, ua.StatusOK} {
+		var g *FileObject
+		opened := false
+		g = newTestFile(t, s, FileConfig{Backend: NewMemoryFile([]byte("abc")), Authorize: func(context.Context, *MethodCaller, ua.OpenFileMode) ua.StatusCode {
+			if opened {
+				g.CloseAll()
+				return sc
+			}
+			return ua.StatusOK
+		}})
+		h, osc := g.Open(ctx, fileModeRead)
+		require.Equal(t, ua.StatusOK, osc)
+		opened = true
+		want := sc
+		if sc == ua.StatusOK {
+			want = ua.StatusBadInvalidArgument
+		}
+		_, got := g.Read(ctx, h, 1)
+		require.Equal(t, want, got)
+		require.Zero(t, g.OpenCount())
+	}
+}
+
+// TestFileHandle_ActivateSession: the handles of a session after
+// ActivateSession with another user identity (Part 4 §5.7.3.1).
+func TestFileHandle_ActivateSession(t *testing.T) {
+	operator := ua.NewNumericNodeID(0, id.WellKnownRoleOperator)
+	srv, sess, _, activate := expiryServer(t, []ua.UserTokenType{ua.UserTokenTypeIssuedToken}, WithRoleMapper(func(tok ua.IdentityToken) []*ua.NodeID {
+		if it, ok := tok.(*ua.IssuedIdentityToken); ok && string(it.TokenData) == "operator" {
+			return []*ua.NodeID{operator}
+		}
+		return nil
+	}))
+	backend := NewMemoryFile([]byte("abc"))
+	f := newTestFile(t, srv, FileConfig{
+		Backend: backend, Writable: true,
+		Authorize: func(_ context.Context, c *MethodCaller, _ ua.OpenFileMode) ua.StatusCode {
+			for _, r := range c.Roles {
+				if r.Equal(operator) {
+					return ua.StatusOK
+				}
+			}
+			return ua.StatusBadUserAccessDenied
+		},
+	})
+	call := func() context.Context { return new(Server).withMethodCaller(context.Background(), sess, scNone()) }
+	require.NoError(t, activate("operator"))
+	h, sc := f.Open(call(), fileModeWrite)
+	require.Equal(t, ua.StatusOK, sc)
+	require.Equal(t, ua.StatusOK, f.Write(call(), h, []byte("x")))
+	// The same user again.
+	require.NoError(t, activate("operator"))
+	require.Equal(t, ua.StatusOK, f.Write(call(), h, []byte("y")))
+	require.NoError(t, activate("other"))
+	require.Equal(t, ua.StatusBadUserAccessDenied, f.Write(call(), h, []byte("z")))
+	require.Equal(t, ua.StatusBadInvalidArgument, f.Close(call(), h))
+	require.Equal(t, []byte("abc"), backend.Bytes())
 }
 
 // TestFileHandles: concurrent opens and the handles of a session (OPC
