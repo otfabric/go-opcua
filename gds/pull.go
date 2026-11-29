@@ -20,6 +20,7 @@ import (
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/gds/gdsid"
 	"github.com/otfabric/go-opcua/gds/gdsmethod"
+	"github.com/otfabric/go-opcua/internal/trustlist"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uapolicy"
@@ -753,36 +754,22 @@ func (p *PullClient) Enroll(ctx context.Context, r *EnrollRequest) (*Enrollment,
 	return e, nil
 }
 
-// trustedCertificates returns the CA and trusted certificates of the trust
-// list, parsed.
-func (e *Enrollment) trustedCertificates() ([]*x509.Certificate, error) {
-	var out []*x509.Certificate
-	if e.TrustList == nil {
-		return nil, nil
-	}
-	for _, der := range e.TrustList.TrustedCertificates {
-		c, err := uapolicy.ParseCertificate(der)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, c)
-	}
-	return out, nil
-}
-
 // ClientOptions configures an opcua.Client with the enrollment: the
-// certificate and key, and the trusted certificates of the trust list for
-// the validation of server certificates.
+// certificate and key, and the whole trust list for the validation of server
+// certificates, with its issuer certificates and revocation lists
+// (opcua.TrustList). A CA of the trust list without a current revocation
+// list issues no accepted certificate, unless opcua.TrustListValidation
+// excuses it. A client that runs longer than the revocation lists are valid
+// reads the trust list again and passes it to opcua.Client.SetTrustList.
 func (e *Enrollment) ClientOptions() ([]opcua.Option, error) {
-	trusted, err := e.trustedCertificates()
-	if err != nil {
-		return nil, err
+	trust := opcua.TrustedCertificates()
+	if e.TrustList != nil {
+		if _, sc := trustlist.New(e.TrustList); sc != ua.StatusOK {
+			return nil, fmt.Errorf("gds: trust list: %w", sc)
+		}
+		trust = opcua.TrustList(e.TrustList)
 	}
-	return []opcua.Option{
-		opcua.Certificate(e.Certificate),
-		opcua.PrivateKeySigner(e.PrivateKey),
-		opcua.TrustedCertificates(trusted...),
-	}, nil
+	return []opcua.Option{opcua.Certificate(e.Certificate), opcua.PrivateKeySigner(e.PrivateKey), trust}, nil
 }
 
 // ServerOptions configures a server.Server with the enrollment: the

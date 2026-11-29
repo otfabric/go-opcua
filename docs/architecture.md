@@ -77,6 +77,7 @@ Packages are tiered by intended audience and stability commitment:
 | `internal/testutil/` | Test server/client helpers for integration tests |
 | `internal/goname/` | Shared identifier normalization for code generators |
 | `internal/qos/` | QosCategory and DatagramQos of PubSub datagrams: normalization, validation by direction and comparison, for `pubsub/` and the capabilities of `uafx/fxserver/` |
+| `internal/trustlist/` | Validation of a certificate against a TrustListDataType, revocation lists included, for the client and the push management of `server/` |
 | `internal/websocket/` | RFC 6455 framing, messages and handshake of the `opc.wss` transport |
 | `internal/mqtt/`, `internal/amqp/`, `internal/mdns/` | MQTT 3.1.1 / 5.0 and AMQP 1.0 clients of the PubSub transports; the mDNS responder of multicast discovery |
 | `internal/cmd/schemamanifest/` | Pins, downloads and verifies the schema inputs (`schema/manifest.json`) |

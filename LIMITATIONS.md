@@ -244,6 +244,13 @@ behaviour you may notice, and the deviations of peers are in
   valid for 365 days and not renewed, with the ManufacturerName as Organization,
   where OPC 10000-6 §6.2.2 recommends the operator's. A server whose default certificate
   expired does not start until the files are replaced or removed.
+- Server certificate validation of the client (OPC 10000-4 §6.1.3):
+  revocation is checked only with `TrustList` (an `Enrollment` uses it), from
+  the CRLs of the list, not online (OCSP) and not per CA; a partial or
+  indirect CRL does not count as one. The host name is checked only for a
+  certificate that is not trusted (`OnUntrustedCertificate`), and the
+  certificate is not checked again when the SecurityToken is renewed
+  (§6.1.7), only by `Client.SetTrustList` and a new channel.
 - Profiles of OPC 10000-7: the server claims the Micro Embedded Device 2025
   Server Profile, whose mandatory ConformanceUnits are all evidenced in
   [docs/profiles.md](docs/profiles.md), in its default ServerProfileArray. It
@@ -252,10 +259,9 @@ behaviour you may notice, and the deviations of peers are in
   look at other options, such as small limits (`WithServerProfiles` sets the
   array). Nothing is certified by the OPC Foundation.
 
-  The Standard UA Client 2025 Profile lacks a default ApplicationInstanceCertificate, a pulled
-  revocation list applied, acceptance of an unknown certificate by
-  administration, and obsolete security policies behind administrative
-  intervention. The ServerCapabilities
+  The Standard UA Client 2025 Profile lacks a default
+  ApplicationInstanceCertificate and obsolete security policies behind
+  administrative intervention. The ServerCapabilities
   ConformanceUnits Property (Optional) is not served. The Part 14 PubSub
   Profiles are not in the inventory yet.
 

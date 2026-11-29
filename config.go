@@ -16,9 +16,11 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/otfabric/go-opcua/errors"
+	"github.com/otfabric/go-opcua/internal/trustlist"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uacp"
 	"github.com/otfabric/go-opcua/uapolicy"
@@ -31,6 +33,12 @@ type serverCertValidator struct {
 	trustedCerts         *x509.CertPool
 	trustedCertsList     []*x509.Certificate
 	serverApplicationURI string // expected URI SAN from the server's ApplicationDescription
+
+	// trustList is the list of TrustList and Client.SetTrustList, nil
+	// without one; trustListOptions are those of TrustListValidation.
+	trustList        atomic.Pointer[trustlist.List]
+	trustListOptions ua.TrustListValidationOptions
+	onUntrusted      UntrustedCertificateHandler
 }
 
 const (
@@ -1075,7 +1083,8 @@ func (cfg *Config) checkMessageSecurity(endpoint string) error {
 // TrustedCertificates adds the CA or self-signed certificates a server
 // certificate is validated against: the application trust list (Part 4
 // §6.1.3). Nothing else is trusted, the system CA pool included, so a client
-// using message security needs this option or [InsecureSkipVerify].
+// using message security needs this option, [TrustList] or
+// [InsecureSkipVerify]. No revocation list is checked, see [TrustList].
 //
 // Use this to trust self-signed server certificates or private CAs without
 // disabling all validation via InsecureSkipVerify. Parse certificates with
@@ -1096,11 +1105,15 @@ func TrustedCertificates(certs ...*x509.Certificate) Option {
 
 // validateServerCertificate validates a DER-encoded server certificate
 // against the configured trust settings. It checks:
-//   - Trust chain (the certificates given to TrustedCertificates)
+//   - Trust chain (the certificates given to TrustedCertificates and the
+//     trust list, with its revocation lists)
 //   - Expiration / not-yet-valid
 //   - Key usage (DigitalSignature; KeyEncipherment also for SignAndEncrypt)
 //   - ApplicationURI binding: the certificate's URI SAN must match the
 //     ApplicationURI advertised by the server (when known via SecurityFromEndpoint)
+//
+// For a certificate that fails only the trust check it returns an
+// *untrustedCertificateError when there is a handler for it.
 //
 // If insecureSkipVerify is set the function returns nil immediately.
 // If securityMode is None, no validation is performed.
@@ -1130,22 +1143,12 @@ func (cfg *Config) validateServerCertificate(der []byte, securityMode ua.Message
 	}
 	cert := certs[0]
 
-	// The roots are the trust list only: the system CA pool serves web PKI
-	// names, not OPC UA application instance certificates.
-	if len(cfg.certValidator.trustedCertsList) == 0 {
-		return fmt.Errorf("opcua: server certificate validation failed: %w: no trusted certificates configured, see TrustedCertificates", errors.ErrInvalidCertificate)
-	}
-	roots := x509.NewCertPool()
-	for _, c := range cfg.certValidator.trustedCertsList {
-		roots.AddCert(c)
-	}
-
-	// Any additional certificates in the blob are intermediates used to build
-	// the trust chain up to a trusted root. A chain with Ed448 signatures,
-	// which crypto/x509 cannot verify, is verified against the trusted
-	// certificates.
-	if err := uapolicy.VerifyCertificate(certs, roots, cfg.certValidator.trustedCertsList); err != nil {
-		return fmt.Errorf("opcua: server certificate validation failed: %w", err)
+	// A certificate that is valid but not trusted, which the handler of
+	// OnUntrustedCertificate decides about, has to pass the checks below too.
+	chainErr := cfg.certValidator.verifyChain(certs)
+	var untrusted *untrustedCertificateError
+	if chainErr != nil && !errors.As(chainErr, &untrusted) {
+		return chainErr
 	}
 
 	// Verify key usage bits (OPC UA Part 6 §6.2.4). Only checked when the
@@ -1162,8 +1165,8 @@ func (cfg *Config) validateServerCertificate(der []byte, securityMode ua.Message
 			required |= x509.KeyUsageKeyEncipherment
 		}
 		if cert.KeyUsage&required != required {
-			return fmt.Errorf("opcua: server certificate key usage 0x%x does not include required bits 0x%x",
-				uint(cert.KeyUsage), uint(required))
+			return fmt.Errorf("opcua: server certificate key usage 0x%x does not include required bits 0x%x: %w",
+				uint(cert.KeyUsage), uint(required), ua.StatusBadCertificateUseNotAllowed)
 		}
 	}
 
@@ -1181,10 +1184,33 @@ func (cfg *Config) validateServerCertificate(der []byte, securityMode ua.Message
 			}
 		}
 		if !found {
-			return fmt.Errorf("opcua: server certificate URI SAN %v does not contain the server ApplicationURI %q",
-				cert.URIs, want)
+			return fmt.Errorf("opcua: server certificate URI SAN %v does not contain the server ApplicationURI %q: %w",
+				cert.URIs, want, ua.StatusBadCertificateURIInvalid)
 		}
 	}
 
+	return chainErr
+}
+
+// verifyTrusted verifies certs against the certificates of
+// TrustedCertificates.
+func (v *serverCertValidator) verifyTrusted(certs []*x509.Certificate) error {
+	// The roots are the trust list only: the system CA pool serves web PKI
+	// names, not OPC UA application instance certificates.
+	if len(v.trustedCertsList) == 0 {
+		return fmt.Errorf("opcua: server certificate validation failed: %w: no trusted certificates configured, see TrustedCertificates and TrustList", errors.ErrInvalidCertificate)
+	}
+	roots := x509.NewCertPool()
+	for _, c := range v.trustedCertsList {
+		roots.AddCert(c)
+	}
+
+	// Any additional certificates in the blob are intermediates used to build
+	// the trust chain up to a trusted root. A chain with Ed448 signatures,
+	// which crypto/x509 cannot verify, is verified against the trusted
+	// certificates.
+	if err := uapolicy.VerifyCertificate(certs, roots, v.trustedCertsList); err != nil {
+		return fmt.Errorf("opcua: server certificate validation failed: %w", err)
+	}
 	return nil
 }

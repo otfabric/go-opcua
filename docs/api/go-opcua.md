@@ -372,6 +372,9 @@ type Client struct {
 	// peer is the PeerCertificate of the channel it names, recorded when
 	// the client validated it (PeerCertificate).
 
+	// trustMu keeps SetTrustList out between the check of a server
+	// certificate and the recording of its peer.
+
 	// sechanErr receives the errors of the current secure channel. Every
 	// secure channel gets its own channel (see Dial) so that an error of a
 	// channel that has already been replaced cannot be mistaken for an error
@@ -1421,6 +1424,16 @@ func (c *Client) SetSubscriptionDurable(ctx context.Context, subscriptionID, lif
 
 SetSubscriptionDurable calls SetSubscriptionDurable (OPC 10000-5 §9.3, OPC 10000-4 §6.8) and returns the revisedLifetimeInHours. It is called before the subscription has MonitoredItems (else ua.StatusBadInvalidState); lifetimeInHours 0 asks for the longest lifetime of the server.
 
+#### func (Client) SetTrustList
+
+```go
+func (c *Client) SetTrustList(tl *ua.TrustListDataType) error
+```
+
+SetTrustList replaces the list of [TrustList](#func-trustlist), or sets one, for example after reading it from the GDS again. Every validation from now on uses it. When it no longer accepts the server certificate of the current connection, the client closes that connection (OPC 10000-4 §6.1.7: "OPC UA Applications may do additional verifications between SecurityToken renews e.g. if the TrustList is updated from a GDS"); with AutoReconnect it then tries to reconnect, which the server certificate has to pass.
+
+The current list stays when tl is nil or does not parse; the error wraps errors.ErrInvalidSecurityConfig.
+
 #### func (Client) Silence
 
 ```go
@@ -2361,6 +2374,16 @@ func HTTPSJSONContentType(contentType string) Option
 
 HTTPSJSONContentType sets the Content-Type of the requests over https-uajson (TransportProfile ua.TransportProfileHTTPSJSON). The default is uasc.HTTPSJSONContentType, application/json (Part 6 §7.4.2); uasc.HTTPSJSONContentTypeLegacy, application/opcua+uajson, reaches servers that take only that one, such as UA-.NETStandard 2.0.2.
 
+#### func InsecureAcceptAnyValidCertificate
+
+```go
+func InsecureAcceptAnyValidCertificate() Option
+```
+
+InsecureAcceptAnyValidCertificate accepts every server certificate that is valid, trusted or not: [OnUntrustedCertificate](#func-onuntrustedcertificate) with a handler that refuses none, with the checks listed there. Unlike with [InsecureSkipVerify](#func-insecureskipverify) a certificate that has expired, is for another host or application, or is revoked is refused.
+
+This is INSECURE: anyone can make a valid certificate, so the server is not authenticated, and an attacker on the network path can take its place.
+
 #### func InsecureNoSecurity
 
 ```go
@@ -2432,6 +2455,22 @@ func MaxPublishRequests(n int) Option
 MaxPublishRequests sets the largest number of Publish requests the client keeps outstanding in its session. The default is DefaultMaxPublishRequests; n \< 1 is an error.
 
 The client supplies "a sufficient number of Publish requests to the Server so that Notifications can be sent whenever a publish timer expires" (the ConformanceUnit Subscription Client Basic of OPC 10000-7; Subscription Client Publish Multiple: "Send multiple Publish Service requests to assure that the Server is always able to send Notifications"). It keeps one Publish request per Subscription outstanding, and one more for the response on its way back ("the Client may wish to pipeline Publish requests", OPC 10000-4 §5.14.5.1), but no more than n. A server that answers Bad\_TooManyPublishRequests gets fewer for the rest of the session: "it shall not issue another Publish request before one of its outstanding Publish requests is returned from the Server" (§5.14.5.1). MaxPublishRequests(1) keeps one Publish request outstanding, whatever the number of Subscriptions.
+
+#### func OnUntrustedCertificate
+
+```go
+func OnUntrustedCertificate(h UntrustedCertificateHandler) Option
+```
+
+OnUntrustedCertificate makes h decide about the server certificates the trust list does not contain, which the client otherwise refuses: an application can ask its user, or compare with a pinned certificate. h is called when a SecureChannel is opened, on a reconnect too, and for the certificate of the CreateSession response, only with a certificate that is otherwise valid (OPC 10000-4 §6.1.3 Table 100):
+
+  - its chain is complete, up to a self-signed certificate, with valid signatures, and nothing in it has expired;
+  - nothing in it is revoked by the list of [TrustList](#func-trustlist), if there is one, or misses a revocation list that [TrustListValidation](#func-trustlistvalidation) does not excuse;
+  - its key usage allows the security mode;
+  - one of its host names is the host of the endpoint URL;
+  - its URI is the ApplicationUri of the server, which must be known from [SecurityFromEndpoint](#func-securityfromendpoint).
+
+The client logs an accepted certificate at Warn, and its [PeerCertificate](#type-peercertificate) is not Verified. A refusal wraps the error of h and Bad\_CertificateUntrusted. h must be safe for concurrent use and must not call the Client.
 
 #### func PrivateKey
 
@@ -2658,13 +2697,39 @@ func TransportProfile(uri string) Option
 
 TransportProfile selects the transport mapping of the endpoint by its TransportProfileUri (Part 7). The URL scheme selects the transport, and by default its UA Binary mapping; ua.TransportProfileHTTPSJSON (an opc.https endpoint, Part 6 §7.4.5) and ua.TransportProfileWSSJSON (an opc.wss endpoint, Part 6 §7.5.2) select its UA JSON mapping instead, where every service message is a JSON message without secure conversation. A JSON profile whose scheme is not that of the endpoint URL fails Dial with errors.ErrInvalidEndpoint. SecurityFromEndpoint sets the profile of the endpoint it is given, so that selecting a wss-uajson or https-uajson endpoint with SelectEndpointForTransport is enough.
 
+#### func TrustList
+
+```go
+func TrustList(tl *ua.TrustListDataType) Option
+```
+
+TrustList makes the client validate server certificates against the whole of tl (OPC 10000-12 §7.8.2.8), for example one read from a GDS (gds.PullClient.ReadTrustList): the trusted certificates, the issuer certificates that complete chains, and the revocation lists of both. All four lists apply, whatever tl.SpecifiedLists says. Certificates given to [TrustedCertificates](#func-trustedcertificates) are trusted as well. [Client.SetTrustList](#func-client-settrustlist) replaces the list later.
+
+With it the client follows OPC 10000-4 §6.1.3 where [TrustedCertificates](#func-trustedcertificates) alone does not:
+
+  - The chain of a certificate ends at a self-signed certificate, which the server presents or a list holds; one certificate of the chain is trusted. Otherwise Bad\_CertificateChainIncomplete or Bad\_CertificateUntrusted.
+  - Neither the certificate nor an issuer is revoked: Bad\_CertificateRevoked, Bad\_CertificateIssuerRevoked.
+  - Each CA of the chain has a current revocation list: Bad\_CertificateRevocationUnknown, Bad\_CertificateIssuerRevocationUnknown, which [TrustListValidation](#func-trustlistvalidation) suppresses. A list whose nextUpdate has passed, or with a critical extension, is not current; the certificates on it stay revoked.
+
+The errors of NewClient for a nil list or one that does not parse wrap errors.ErrInvalidSecurityConfig. Nothing is looked up online (OCSP).
+
+#### func TrustListValidation
+
+```go
+func TrustListValidation(o ua.TrustListValidationOptions) Option
+```
+
+TrustListValidation suppresses errors of the validation against the list of [TrustList](#func-trustlist) (OPC 10000-12 §7.8.2.10): SuppressRevocationStatusUnknown accepts a certificate, and SuppressIssuerRevocationStatusUnknown an issuer certificate, without a current revocation list of its issuer. A revoked certificate is refused in any case: "If a revocation list is found, this error may not be suppressed" (OPC 10000-4 §6.1.3).
+
+CheckRevocationStatusOffline, the default of the DataType, is always on. The other bits are not supported and refused.
+
 #### func TrustedCertificates
 
 ```go
 func TrustedCertificates(certs ...*x509.Certificate) Option
 ```
 
-TrustedCertificates adds the CA or self-signed certificates a server certificate is validated against: the application trust list (Part 4 §6.1.3). Nothing else is trusted, the system CA pool included, so a client using message security needs this option or [InsecureSkipVerify](#func-insecureskipverify).
+TrustedCertificates adds the CA or self-signed certificates a server certificate is validated against: the application trust list (Part 4 §6.1.3). Nothing else is trusted, the system CA pool included, so a client using message security needs this option, [TrustList](#func-trustlist) or [InsecureSkipVerify](#func-insecureskipverify). No revocation list is checked, see [TrustList](#func-trustlist).
 
 Use this to trust self-signed server certificates or private CAs without disabling all validation via InsecureSkipVerify. Parse certificates with Brainpool or Ed448 keys, which crypto/x509 rejects, with uapolicy.ParseCertificate.
 
@@ -2739,7 +2804,8 @@ type PeerCertificate struct {
 	SecurityPolicyURI string
 	// Verified: the client validated Certificate when it opened the
 	// channel (trust list, validity, key usage, OPC 10000-4 §6.1.3);
-	// false with InsecureSkipVerify or without message security.
+	// false with InsecureSkipVerify, for a certificate that is not trusted
+	// but accepted (OnUntrustedCertificate), or without message security.
 	Verified bool
 	// ApplicationURI is the ApplicationUri the client verified the URI
 	// SAN of Certificate against (OPC 10000-6 §6.2.2), from the endpoint
@@ -3345,6 +3411,14 @@ const (
 	SubscriptionRecoveryUnrecoverableGap SubscriptionRecoveryOutcome = "unrecoverable_gap"
 )
 ```
+
+### type UntrustedCertificateHandler
+
+```go
+type UntrustedCertificateHandler func(chain []*x509.Certificate) error
+```
+
+UntrustedCertificateHandler decides about a server certificate that is valid but not trusted: nil accepts it. chain is the certificate, followed by the issuers the server presented. See [OnUntrustedCertificate](#func-onuntrustedcertificate).
 
 ### type ValueChange
 

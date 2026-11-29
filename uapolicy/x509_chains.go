@@ -3,6 +3,7 @@
 package uapolicy
 
 import (
+	"bytes"
 	"crypto/x509"
 	"fmt"
 	"time"
@@ -109,4 +110,11 @@ func (b *ed448Builder) collect(chain []*x509.Certificate, out *[][]*x509.Certifi
 		return nil
 	}
 	return err
+}
+
+// IsSelfSigned reports whether c names itself as its issuer and carries a
+// valid signature made with its own key: "a self-signed Certificate is its
+// own issuer" (Part 4 §6.1.3). It need not be a CA.
+func IsSelfSigned(c *x509.Certificate) bool {
+	return bytes.Equal(c.RawSubject, c.RawIssuer) && checkCertificateSignature(c, c) == nil
 }

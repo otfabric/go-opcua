@@ -167,6 +167,14 @@ func IsECC(uri string) bool
 
 IsECC reports whether uri names a supported ECC security policy.
 
+### func IsSelfSigned
+
+```go
+func IsSelfSigned(c *x509.Certificate) bool
+```
+
+IsSelfSigned reports whether c names itself as its issuer and carries a valid signature made with its own key: "a self-signed Certificate is its own issuer" (Part 4 §6.1.3). It need not be a CA.
+
 ### func IsSupported
 
 ```go

@@ -493,6 +493,10 @@ if _, err := c.Read(ctx, req); err != nil {
 | `InsecureNoSecurity()` | Connect without message security; required for policy None over opc.tcp (INSECURE) |
 | `InsecureSkipVerify()` | Skip server certificate validation (INSECURE, dev only) |
 | `TrustedCertificates(certs...)` | Add CA/self-signed certs to trust pool |
+| `TrustList(tl)` | Validate server certificates against a whole trust list with its revocation lists ([security guide](security.md#trust-list-with-revocation-client)); `Client.SetTrustList` replaces it |
+| `TrustListValidation(o)` | Suppress a missing revocation list of the `TrustList` |
+| `OnUntrustedCertificate(h)` | Decide about a valid server certificate that is not trusted ([security guide](security.md#unknown-server-certificates)) |
+| `InsecureAcceptAnyValidCertificate()` | Accept every valid server certificate, trusted or not (INSECURE) |
 | `ReverseConnect(listenAddr, opts...)` | Wait for the server to connect instead of dialling it ([reverse connect](#reverse-connect)) |
 | `ReverseConnectListener(l, opts...)` | Reverse connect through a shared `*uacp.ReverseListener` |
 | `DialTimeout(d)` | Time allowed to establish the connection, or to wait for a reverse connection |
@@ -1799,8 +1803,18 @@ e, err := pc.Enroll(ctx, &gds.EnrollRequest{
     CertificateType: gds.EccNistP256ApplicationCertificateType,
     Key:             key, // nil: the GDS generates the key
 })
-opts, err := e.ClientOptions()   // certificate, key and trusted CAs for opcua.NewClient
+opts, err := e.ClientOptions()   // certificate, key and trust list with its CRLs for opcua.NewClient
 sopts := e.ServerOptions()       // ApplicationIdentity and push management with the trust list
+```
+
+The client refuses a server certificate the trust list revokes, or whose CA
+has no current revocation list in it
+([security guide](security.md#trust-list-with-revocation-client)). Revocation
+lists expire, so a client that keeps running pulls the list again:
+
+```go
+tl, err := pc.ReadTrustList(ctx, e.ApplicationID, nil)
+err = client.SetTrustList(tl)    // a connection to a revoked server is closed
 ```
 
 Registering needs the DiscoveryAdmin role and a certificate request the

@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto"
 	"crypto/rsa"
-	stderrors "errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -492,17 +491,6 @@ func (m *pushManager) group(n *ua.NodeID) (*certGroup, bool) {
 	return nil, false
 }
 
-// verifyStatus is the status of a certificate the trust list rejects.
-func verifyStatus(err error) ua.StatusCode {
-	switch {
-	case stderrors.Is(err, errRevoked):
-		return ua.StatusBadCertificateRevoked
-	case stderrors.Is(err, errIssuerRevoked):
-		return ua.StatusBadCertificateIssuerRevoked
-	}
-	return ua.StatusBadCertificateUntrusted
-}
-
 // validateWith validates a certificate (chain) against the trust list of a
 // group; a rejected certificate goes to the rejected list.
 func (m *pushManager) validateWith(k groupKind, der []byte) ua.StatusCode {
@@ -511,9 +499,9 @@ func (m *pushManager) validateWith(k groupKind, der []byte) ua.StatusCode {
 		m.reject(der)
 		return ua.StatusBadCertificateInvalid
 	}
-	if err := m.groups[k].trust.Load().verify(certs); err != nil {
+	if sc := m.groups[k].trust.Load().verify(certs); sc != ua.StatusOK {
 		m.reject(certs[0].Raw)
-		return verifyStatus(err)
+		return sc
 	}
 	return ua.StatusOK
 }

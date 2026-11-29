@@ -988,6 +988,10 @@ All option functions return `Option` and are passed to `NewClient`:
 | `InsecureNoSecurity()` | Connect without message security; required for policy None over opc.tcp (INSECURE) |
 | `InsecureSkipVerify()` | Skip server certificate validation (INSECURE) |
 | `TrustedCertificates(certs ...*x509.Certificate)` | Add CA/self-signed certs to the trust pool |
+| `TrustList(tl *ua.TrustListDataType)` | Validate against a whole trust list, revocation lists included; `Client.SetTrustList` replaces it |
+| `TrustListValidation(o ua.TrustListValidationOptions)` | Suppress a missing revocation list |
+| `OnUntrustedCertificate(h UntrustedCertificateHandler)` | Decide about a valid certificate that is not trusted |
+| `InsecureAcceptAnyValidCertificate()` | Accept every valid certificate (INSECURE) |
 | `TLSConfig(c *tls.Config)` | TLS of `opc.wss` and `opc.https` endpoints: `RootCAs` for the server's TLS certificate (system roots when nil), `Certificates` for mutual TLS. TLS 1.2 is the minimum. Separate from the application instance certificate |
 | `HTTPClient(c *http.Client)` | The `*http.Client` of `opc.https` endpoints (proxies, transports); `TLSConfig` is then not used for them |
 | `TransportProfile(uri string)` | The transport mapping of the endpoint by its TransportProfileUri: `ua.TransportProfileHTTPSJSON` (an `opc.https` endpoint) or `ua.TransportProfileWSSJSON` (an `opc.wss` endpoint) select UA JSON instead of UA Binary; a scheme mismatch fails `Connect` with `errors.ErrInvalidEndpoint`. `SecurityFromEndpoint` sets it from the endpoint |

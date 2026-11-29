@@ -166,6 +166,20 @@ func TestPull_EnrollAndApply(t *testing.T) {
 	err = connect(&gds.Enrollment{Certificate: stranger.Cert, PrivateKey: stranger.Key, TrustList: cliEnroll.TrustList})
 	require.Error(t, err)
 
+	// The client applies the revocation lists it pulls: without one the
+	// status of the server certificate is unknown, and once the GDS revoked
+	// it the server is refused (Part 4 §6.1.3).
+	noCRL := *cliEnroll
+	tl := *cliEnroll.TrustList
+	tl.TrustedCrls, tl.IssuerCrls = nil, nil
+	noCRL.TrustList = &tl
+	require.ErrorIs(t, connect(&noCRL), ua.StatusBadCertificateRevocationUnknown)
+	require.NoError(t, admin.RevokeCertificate(ctx, srvEnroll.ApplicationID, srvEnroll.Certificate))
+	revoked := *cliEnroll
+	revoked.TrustList, err = admin.ReadTrustList(ctx, cliEnroll.ApplicationID, nil)
+	require.NoError(t, err)
+	require.ErrorIs(t, connect(&revoked), ua.StatusBadCertificateRevoked)
+
 	// ServerOptions without a trust list and ClientOptions with a bad one.
 	require.Len(t, (&gds.Enrollment{Certificate: stranger.Cert, PrivateKey: stranger.Key}).ServerOptions(), 2)
 	_, err = (&gds.Enrollment{TrustList: &ua.TrustListDataType{TrustedCertificates: [][]byte{[]byte("junk")}}}).ClientOptions()

@@ -3,11 +3,10 @@
 package server
 
 import (
-	"bytes"
 	"crypto/x509"
-	stderrors "errors"
 	"slices"
 
+	"github.com/otfabric/go-opcua/internal/trustlist"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uapolicy"
 )
@@ -17,7 +16,7 @@ const (
 	// not set one: the most bytes the encoded TrustListDataType may have.
 	defaultMaxTrustListSize = 1 << 20
 	// maxTrustListEntries bounds each of the four lists of a trust list.
-	maxTrustListEntries = 1024
+	maxTrustListEntries = trustlist.MaxEntries
 )
 
 // trustList is an immutable snapshot of the trust list of a certificate
@@ -29,13 +28,9 @@ type trustList struct {
 	data *ua.TrustListDataType // SpecifiedLists is TrustListMasksAll
 	size int                   // encoded size of data
 
+	list    *trustlist.List
 	trusted []*x509.Certificate
 	issuers []*x509.Certificate
-	roots   *x509.CertPool // the trusted certificates
-
-	// revoked holds the serial numbers revoked by a CRL whose issuer is a
-	// certificate of the lists, by the RawSubject of that issuer.
-	revoked map[string]map[string]bool
 }
 
 // emptyTrustListData returns a trust list without certificates and CRLs.
@@ -137,94 +132,16 @@ func newTrustList(d *ua.TrustListDataType, maxSize uint32) (*trustList, ua.Statu
 	if maxSize > 0 && len(b) > int(maxSize) {
 		return nil, ua.StatusBadEncodingLimitsExceeded
 	}
-	tl := &trustList{data: d, size: len(b), roots: x509.NewCertPool(), revoked: map[string]map[string]bool{}}
-	parse := func(ders [][]byte) ([]*x509.Certificate, bool) {
-		out := make([]*x509.Certificate, 0, len(ders))
-		for _, der := range ders {
-			c, err := uapolicy.ParseCertificate(der)
-			if err != nil || !bytes.Equal(c.Raw, der) {
-				return nil, false // not one DER certificate
-			}
-			out = append(out, c)
-		}
-		return out, true
+	l, sc := trustlist.New(d)
+	if sc != ua.StatusOK {
+		return nil, sc
 	}
-	var ok bool
-	if tl.trusted, ok = parse(d.TrustedCertificates); !ok {
-		return nil, ua.StatusBadCertificateInvalid
-	}
-	if tl.issuers, ok = parse(d.IssuerCertificates); !ok {
-		return nil, ua.StatusBadCertificateInvalid
-	}
-	for _, c := range tl.trusted {
-		tl.roots.AddCert(c)
-	}
-	cas := append(slices.Clone(tl.trusted), tl.issuers...)
-	for _, der := range append(slices.Clone(d.TrustedCrls), d.IssuerCrls...) {
-		crl, err := uapolicy.ParseRevocationList(der)
-		if err != nil {
-			return nil, ua.StatusBadCertificateInvalid
-		}
-		// A CRL counts only with the signature of a CA of the lists (RSA,
-		// ECDSA on the NIST and Brainpool curves, Ed25519 or Ed448). One
-		// whose issuer is missing is kept in the list but not used.
-		for _, ca := range cas {
-			if !bytes.Equal(ca.RawSubject, crl.RawIssuer) || uapolicy.CheckRevocationListSignature(crl, ca) != nil {
-				continue
-			}
-			set := tl.revoked[string(crl.RawIssuer)]
-			if set == nil {
-				set = map[string]bool{}
-				tl.revoked[string(crl.RawIssuer)] = set
-			}
-			for _, e := range crl.RevokedCertificateEntries {
-				if e.SerialNumber != nil {
-					set[e.SerialNumber.String()] = true
-				}
-			}
-			break
-		}
-	}
-	return tl, ua.StatusOK
+	return &trustList{data: d, size: len(b), list: l, trusted: l.Trusted(), issuers: l.Issuers()}, ua.StatusOK
 }
 
-// isRevoked reports whether a CRL of the list revokes c.
-func (tl *trustList) isRevoked(c *x509.Certificate) bool {
-	set := tl.revoked[string(c.RawIssuer)]
-	return set != nil && c.SerialNumber != nil && set[c.SerialNumber.String()]
-}
-
-// errUntrusted and errRevoked tell how a validation failed.
-var (
-	errUntrusted     = stderrors.New("certificate untrusted")
-	errRevoked       = stderrors.New("certificate revoked")
-	errIssuerRevoked = stderrors.New("issuer certificate revoked")
-)
-
-// verify validates a client certificate (chain) as Part 4 §6.1.3 does with
-// the trust list: certs[0] must chain, through the certificates presented
-// after it and the issuer certificates, to a trusted certificate, or be
-// trusted itself; neither it nor an issuer on its chain may be revoked by a
-// CRL of the list. The issuers are those of the verified chains, each
-// linked to the certificate below it by its signature; a certificate that
-// merely carries the name of an issuer has no say. With several chains one
-// without a revoked issuer suffices.
-func (tl *trustList) verify(certs []*x509.Certificate) error {
-	chain := append(slices.Clone(certs), tl.issuers...)
-	chains, err := uapolicy.VerifyCertificateChains(chain, tl.roots, tl.trusted)
-	if err != nil || len(chains) == 0 {
-		return errUntrusted
-	}
-	if tl.isRevoked(certs[0]) {
-		return errRevoked
-	}
-	for _, ch := range chains {
-		if !slices.ContainsFunc(ch[1:], tl.isRevoked) {
-			return nil
-		}
-	}
-	return errIssuerRevoked
-}
+// verify validates a client certificate (chain) against the trust list, see
+// trustlist.List.Verify.
+func (tl *trustList) verify(certs []*x509.Certificate) ua.StatusCode { return tl.list.Verify(certs) }
 
 // crlIssuer returns the RawIssuer of a DER CRL, nil if it does not parse.
 func crlIssuer(der []byte) []byte {
