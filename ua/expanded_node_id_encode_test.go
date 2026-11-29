@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/otfabric/go-opcua/id"
 )
 
 // "If the NamespaceUri is present, then the encoder shall encode the
@@ -83,4 +85,62 @@ func TestExpandedNodeIDEncodeNamespaceURI(t *testing.T) {
 	}
 	_, err := (&ExpandedNodeID{NodeID: &NodeID{mask: 0x0f}}).Encode()
 	require.Error(t, err)
+}
+
+// TestExtensionObjectTypeNamespaceURI: the type of an ExtensionObject whose
+// TypeId has a NamespaceUri is that of the URI, whatever its NamespaceIndex.
+func TestExtensionObjectTypeNamespaceURI(t *testing.T) {
+	t.Parallel()
+	body := []byte{1, 0, 0, 0}
+	for _, tc := range []struct {
+		name  string
+		uri   string
+		index uint16
+		srv   uint32
+		known bool
+	}{
+		{"namespace 0", "", 0, 0, true},
+		{"namespace 5", "", 5, 0, false},
+		{"URI of namespace 0", namespaceUA, 0, 0, true},
+		{"URI of namespace 0 with another index", namespaceUA, 5, 0, true},
+		{"another URI", "urn:other", 0, 0, false},
+		{"another server", namespaceUA, 0, 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			typ := NewNumericNodeID(tc.index, id.AnonymousIdentityTokenEncodingDefaultBinary)
+			e := NewExpandedNodeID(typ, tc.uri, tc.srv)
+			// The encoder writes the index 0: the wire has the one given.
+			buf := NewBuffer(nil)
+			buf.WriteStruct(e.NodeID)
+			if tc.uri != "" {
+				buf.WriteString(tc.uri)
+			}
+			if tc.srv != 0 {
+				buf.WriteUint32(tc.srv)
+			}
+			_ = buf.WriteByte(ExtensionObjectBinary)
+			buf.WriteByteString(append([]byte{byte(len(body)), 0, 0, 0}, body...))
+			require.NoError(t, buf.Error())
+			var eo ExtensionObject
+			_, err := eo.Decode(buf.Bytes())
+			require.NoError(t, err)
+			if tc.known {
+				require.Equal(t, &AnonymousIdentityToken{PolicyID: string(body)}, eo.Value)
+			} else {
+				require.Nil(t, eo.Value)
+				require.NotNil(t, eo.RawBody)
+			}
+			b, err := eo.Encode()
+			require.NoError(t, err)
+			var again ExtensionObject
+			_, err = again.Decode(b)
+			require.NoError(t, err)
+			if tc.known {
+				require.Equal(t, eo.Value, again.Value)
+			} else {
+				require.Equal(t, eo.RawBody, again.RawBody)
+			}
+		})
+	}
 }

@@ -151,12 +151,23 @@ func (e *ExpandedNodeID) HasServerIndex() bool {
 // namespaceUA is the URI of namespace 0.
 const namespaceUA = "http://opcfoundation.org/UA/"
 
-// local reports whether e names a node of the server that sent it by the
-// NamespaceIndex of its NodeID. The NodeID of any other is no key for the
-// types registered by NodeId: "If it is specified, then the NamespaceIndex
-// inside the NodeId shall be ignored" (Part 6 §5.2.2.10).
-func (e *ExpandedNodeID) local() bool {
-	return e.ServerIndex == 0 && (e.NamespaceURI == "" || e.NamespaceURI == namespaceUA && e.NodeID.ns == 0)
+// localID returns the NodeId by which e names a node of the server that sent
+// it, the key for the types registered by NodeId: its NodeID or, with the
+// NamespaceURI of namespace 0, that of namespace 0, because "the NamespaceIndex
+// inside the NodeId shall be ignored" then (Part 6 §5.2.2.10). It returns nil
+// for a node of another server or of another NamespaceURI.
+func (e *ExpandedNodeID) localID() *NodeID {
+	switch {
+	case e.ServerIndex != 0:
+		return nil
+	case e.NamespaceURI == "":
+		return e.NodeID
+	case e.NamespaceURI != namespaceUA:
+		return nil
+	}
+	n := *e.NodeID
+	n.ns = 0
+	return &n
 }
 
 // ParseExpandedNodeID returns a node id from a string definition of the format

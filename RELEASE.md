@@ -565,6 +565,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server: a SecurityGroup that was removed and added again, with the same SecurityGroupId, while a push target had it connected left the HasPushedSecurityGroup reference of the push target twice (`TestSKSPushSync`).
 - server: the time of RefreshStartEvent and RefreshEndEvent is that of the clock of the server (`WithAlarmClock`), as that of the other events. `Condition.DeleteBranch` notifies the variables of the Condition.
 - server: `ChangeNotification` and the event functions may be called while `Start` runs (a PubSub configuration that is restored does); they raced with it.
+- ua: the type of an ExtensionObject whose TypeId has the NamespaceUri of namespace 0 is that of namespace 0, whatever its NamespaceIndex ("the NamespaceIndex inside the NodeId shall be ignored", OPC 10000-6 §5.2.2.10); one with another index was opaque (`TestExtensionObjectTypeNamespaceURI`, a seed of `FuzzExtensionObjectDecode`).
 - client, uafx: a Duration of a server out of the range of a `time.Duration` (`AlarmMetrics`, `ConditionEvent.ShelvingTime`, the CleanupTimeout of a UAFX ConnectionEndpoint) is the nearest one on every processor; on amd64 a long one became negative.
 
 ### Tests

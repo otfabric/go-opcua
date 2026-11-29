@@ -52,6 +52,8 @@ func FuzzExtensionObjectDecode(f *testing.F) {
 	for _, c := range rtCases() {
 		f.Add(c.wire)
 	}
+	// The NamespaceUri of namespace 0 with another NamespaceIndex.
+	f.Add([]byte("\x81\x05\x32\x01\x1c\x00\x00\x00http://opcfoundation.org/UA/\x01\x01\x00\x00\x000"))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		e := new(ExtensionObject)
 		consumed, err := e.Decode(data)

@@ -189,8 +189,8 @@ func (s *DynamicTypes) DecodeExtensionObject(eo *ExtensionObject) error {
 		return nil
 	}
 	var t *DynamicType
-	if eo.TypeID.local() {
-		t = s.TypeByEncoding(eo.TypeID.NodeID)
+	if n := eo.TypeID.localID(); n != nil {
+		t = s.TypeByEncoding(n)
 	}
 	if t == nil {
 		return fmt.Errorf("ua: no DataType for encoding %s: %w", eo.TypeID.NodeID, StatusBadDataTypeIDUnknown)

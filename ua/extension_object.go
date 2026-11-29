@@ -125,10 +125,7 @@ func (e *ExtensionObject) decodeDepth(b []byte, depth int) (int, error) {
 		return buf.Pos(), nil
 	}
 
-	var v interface{}
-	if e.TypeID.local() {
-		v = eotypes.New(e.TypeID.NodeID)
-	}
+	v := eotypes.New(e.TypeID.localID())
 	if v == nil {
 		slog.Default().Debug("unknown extension object", "type_id", e.TypeID.NodeID)
 		e.RawBody = append([]byte{}, raw...)
