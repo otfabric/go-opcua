@@ -305,6 +305,7 @@ This creates a server with:
 | `WithAuditing(enabled)`, `WithAlarmClock(clock)` | Audit events of the condition methods and of the GDS; the clock of the alarm timers ([Alarms and Conditions](#alarms-and-conditions)) |
 | `WithPushManagement(pm)` | ServerConfiguration push model ([Certificate Management](#certificate-management-push-model)) |
 | `WithPubSub(cfg, opts...)` | PubSub runtime with the PublishSubscribe information model ([PubSub](pubsub.md)) |
+| `Server.EnableSecurityKeyService(ks, opts...)`, `Server.EnableSecurityKeyPush(rings, opts...)` | Security Key Service of SecurityGroups, with `SKSKeyPusher(p)` its push targets too; target of pushed keys ([PubSub security](pubsub.md#security)) |
 | `WithPubSubStore(st)` | Persist the PubSub configuration ([PubSub configuration persistence](#pubsub-configuration-persistence)) |
 
 The full list is in [API.md](../API.md#server-configuration-options).
@@ -852,8 +853,8 @@ and PubSubDiagnosticsType (OPC 10000-14 §9.1.3.7, §8.3, §8.5, §8.6, §8.7,
 §9.1.3, §9.1.4.5, §9.1.5, §9.1.6, §9.1.10, §9.1.11); the families are
 chosen in `cmd/methods/config.go`. The TrustList, push certificate
 management, PubSubConfiguration, PubSub configuration model and SKS Methods
-of the server (SetSecurityKeys of `EnableSecurityKeyPush` among them) use
-them.
+of the server (SetSecurityKeys of `EnableSecurityKeyPush` and the push
+targets of `SKSKeyPusher` among them) use them.
 
 The contracts of Methods of another namespace are in a package of their
 own, generated from that namespace's NodeSet read with the one of

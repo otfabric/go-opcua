@@ -24,6 +24,16 @@ const (
 	OpRemoveSecurityGroup
 	// OpGetSecurityGroup looks up the node of a SecurityGroup.
 	OpGetSecurityGroup
+	// OpConfigurePushTargets adds or removes a PubSubKeyPushTarget or a
+	// folder of them, or triggers a push (Part 14 §8.6.5, §8.7): the
+	// Methods that name no SecurityGroup.
+	OpConfigurePushTargets
+	// OpConnectSecurityGroup and OpDisconnectSecurityGroup connect a
+	// SecurityGroup to a PubSubKeyPushTarget and disconnect it (Part 14
+	// §8.6.3, §8.6.4). Connecting makes the SKS send the keys of the group
+	// to that Server.
+	OpConnectSecurityGroup
+	OpDisconnectSecurityGroup
 )
 
 func (o Operation) String() string {
@@ -38,8 +48,19 @@ func (o Operation) String() string {
 		return "RemoveSecurityGroup"
 	case OpGetSecurityGroup:
 		return "GetSecurityGroup"
+	case OpConfigurePushTargets:
+		return "ConfigurePushTargets"
+	case OpConnectSecurityGroup:
+		return "ConnectSecurityGroup"
+	case OpDisconnectSecurityGroup:
+		return "DisconnectSecurityGroup"
 	}
 	return "Operation(?)"
+}
+
+// signed reports whether a signed channel is enough for the operation.
+func (o Operation) signed() bool {
+	return o == OpConfigurePushTargets || o == OpConnectSecurityGroup || o == OpDisconnectSecurityGroup
 }
 
 // Caller describes the session that calls a Security Key Service method.
@@ -89,7 +110,7 @@ func (c *Caller) HasRole(role *ua.NodeID) bool {
 // SecurityGroup (securityGroupID is "" for operations without one). It
 // returns nil to allow it, else an error, typically
 // ua.StatusBadUserAccessDenied. It is consulted after the secure channel
-// was found to be encrypted.
+// was found to be secure enough for the operation, see Authorize.
 type Authorizer func(ctx context.Context, c *Caller, op Operation, securityGroupID string) error
 
 // DefaultAuthorizer allows every operation to a caller with a user identity
@@ -123,9 +144,13 @@ func RequireRoles(roles ...*ua.NodeID) Authorizer {
 // Authorize checks a call to a Security Key Service method: the secure
 // channel must use SignAndEncrypt (Part 14 §8.3.2, §8.4: the keys must only
 // travel encrypted; Bad_SecurityModeInsufficient otherwise), then the
-// Authorizer (DefaultAuthorizer if nil) decides (Bad_UserAccessDenied).
+// Authorizer (DefaultAuthorizer if nil) decides (Bad_UserAccessDenied). The
+// operations on push targets carry no keys and need "at least a signed
+// communication channel" (§8.6.3 to §8.6.5, §8.7.2, §8.7.3): Sign or
+// SignAndEncrypt.
 func Authorize(ctx context.Context, a Authorizer, c *Caller, op Operation, securityGroupID string) error {
-	if c == nil || c.SecurityMode != ua.MessageSecurityModeSignAndEncrypt {
+	if c == nil || c.SecurityMode != ua.MessageSecurityModeSignAndEncrypt &&
+		(c.SecurityMode != ua.MessageSecurityModeSign || !op.signed()) {
 		return ua.StatusBadSecurityModeInsufficient
 	}
 	if a == nil {

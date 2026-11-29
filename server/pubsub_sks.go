@@ -34,6 +34,7 @@ type SKSOption func(*sksOptions)
 type sksOptions struct {
 	ns         *NodeNameSpace
 	authorizer pubsubsec.Authorizer
+	pusher     *pubsubsec.KeyPusher
 }
 
 // SKSNamespace selects the namespace the SecurityGroup and
@@ -50,6 +51,13 @@ func SKSAuthorizer(a pubsubsec.Authorizer) SKSOption {
 	return func(o *sksOptions) { o.authorizer = a }
 }
 
+// SKSKeyPusher publishes the push targets of a KeyPusher in the address
+// space of EnableSecurityKeyService: the push model of Part 14 §8.6 and
+// §8.7. p is a KeyPusher of the same KeyService. The application closes it.
+func SKSKeyPusher(p *pubsubsec.KeyPusher) SKSOption {
+	return func(o *sksOptions) { o.pusher = p }
+}
+
 // SecurityKeyService is a KeyService published in the address space of a
 // server by [Server.EnableSecurityKeyService].
 type SecurityKeyService struct {
@@ -57,6 +65,7 @@ type SecurityKeyService struct {
 	ks     *pubsubsec.KeyService
 	ns     *NodeNameSpace
 	cancel func()
+	push   *pushTargets // nil without SKSKeyPusher
 
 	mu      sync.Mutex
 	groups  map[string]*Node // SecurityGroupId -> SecurityGroup node
@@ -94,11 +103,24 @@ type SecurityKeyService struct {
 // The methods only run over a SignAndEncrypt secure channel
 // (Bad_SecurityModeInsufficient) and for callers the Authorizer of ks
 // allows (Bad_UserAccessDenied). Call it once, before Start.
+//
+// With the option [SKSKeyPusher] it implements the push model too: the
+// Methods AddPushTarget, RemovePushTarget, AddPushTargetFolder and
+// RemovePushTargetFolder of PublishSubscribe.KeyPushTargets (i=25440) and of
+// every folder below it, and a PubSubKeyPushTargetType node per push target
+// with its Properties, ConnectSecurityGroups, DisconnectSecurityGroups and
+// TriggerKeyUpdate, and a HasPushedSecurityGroup reference to every
+// SecurityGroup connected to it. These Methods carry no keys and also run
+// over a Sign channel ("at least a signed communication channel", §8.6.3 to
+// §8.7.3).
 func (s *Server) EnableSecurityKeyService(ks *pubsubsec.KeyService, opts ...SKSOption) (*SecurityKeyService, error) {
 	if ks == nil {
 		return nil, errors.New("server: EnableSecurityKeyService: nil KeyService")
 	}
 	o := s.sksOptions(opts)
+	if o.pusher != nil && o.pusher.KeyService() != ks {
+		return nil, errors.New("server: EnableSecurityKeyService: the KeyPusher is of another KeyService")
+	}
 	h := &SecurityKeyService{
 		srv:     s,
 		ks:      ks,
@@ -134,6 +156,9 @@ func (s *Server) EnableSecurityKeyService(ks *pubsubsec.KeyService, opts ...SKSO
 	})
 	for _, cfg := range ks.SecurityGroups() {
 		h.addGroupNode(cfg)
+	}
+	if o.pusher != nil {
+		h.enablePush(o.pusher)
 	}
 	return h, nil
 }
@@ -194,11 +219,15 @@ func (s *Server) restrictToEncryption(method uint32) {
 	}
 }
 
-// Close detaches the server from the KeyService: groups added or removed
-// later no longer change the address space. The methods stay registered.
+// Close detaches the server from the KeyService and the KeyPusher: groups
+// and push targets added or removed later no longer change the address
+// space. The methods stay registered, and the KeyPusher stays open.
 func (h *SecurityKeyService) Close() {
 	if h.cancel != nil {
 		h.cancel()
+	}
+	if h.push != nil {
+		h.push.cancel()
 	}
 }
 
@@ -483,15 +512,7 @@ func (h *SecurityKeyService) folderLocked(path []string) *Node {
 		key := folderKey(path[:i+1])
 		f, ok := h.folders[key]
 		if !ok {
-			f = NewNode(ua.NewStringNodeID(h.ns.ID(), "SecurityGroupFolder/"+key), Attributes{
-				ua.AttributeIDNodeClass:     DataValueFromValue(uint32(ua.NodeClassObject)),
-				ua.AttributeIDBrowseName:    DataValueFromValue(&ua.QualifiedName{NamespaceIndex: h.ns.ID(), Name: path[i]}),
-				ua.AttributeIDDisplayName:   DataValueFromValue(attrs.DisplayName(path[i], "")),
-				ua.AttributeIDDescription:   DataValueFromValue(&ua.LocalizedText{}),
-				ua.AttributeIDEventNotifier: DataValueFromValue(byte(0)),
-			}, nil, nil)
-			h.ns.AddNode(f)
-			h.addTypeDefinition(f, id.SecurityGroupFolderType)
+			f = h.addObject("SecurityGroupFolder/"+key, path[i], id.SecurityGroupFolderType)
 			linkChild(parent, f, id.HasComponent)
 			for _, m := range []uint32{id.SecurityGroupFolderTypeAddSecurityGroup, id.SecurityGroupFolderTypeRemoveSecurityGroup} {
 				if mn := h.srv.Node(ua.NewNumericNodeID(0, m)); mn != nil {
@@ -514,15 +535,7 @@ func (h *SecurityKeyService) addGroupNode(cfg pubsubsec.SecurityGroupConfig) {
 	}
 	parent := h.folderLocked(cfg.SecurityGroupFolder)
 	base := "SecurityGroup/" + url.PathEscape(cfg.SecurityGroupID)
-	g := NewNode(ua.NewStringNodeID(h.ns.ID(), base), Attributes{
-		ua.AttributeIDNodeClass:     DataValueFromValue(uint32(ua.NodeClassObject)),
-		ua.AttributeIDBrowseName:    DataValueFromValue(&ua.QualifiedName{NamespaceIndex: h.ns.ID(), Name: cfg.SecurityGroupID}),
-		ua.AttributeIDDisplayName:   DataValueFromValue(attrs.DisplayName(cfg.SecurityGroupID, "")),
-		ua.AttributeIDDescription:   DataValueFromValue(&ua.LocalizedText{}),
-		ua.AttributeIDEventNotifier: DataValueFromValue(byte(0)),
-	}, nil, nil)
-	h.ns.AddNode(g)
-	h.addTypeDefinition(g, id.SecurityGroupType)
+	g := h.addObject(base, cfg.SecurityGroupID, id.SecurityGroupType)
 
 	props := []struct {
 		name     string
@@ -537,23 +550,68 @@ func (h *SecurityKeyService) addGroupNode(cfg pubsubsec.SecurityGroupConfig) {
 	}
 	for _, p := range props {
 		dv := DataValueFromValue(p.value)
-		pn := NewNode(ua.NewStringNodeID(h.ns.ID(), base+"/"+p.name), Attributes{
-			ua.AttributeIDNodeClass:       DataValueFromValue(uint32(ua.NodeClassVariable)),
-			ua.AttributeIDBrowseName:      DataValueFromValue(&ua.QualifiedName{NamespaceIndex: 0, Name: p.name}),
-			ua.AttributeIDDisplayName:     DataValueFromValue(attrs.DisplayName(p.name, "")),
-			ua.AttributeIDDescription:     DataValueFromValue(&ua.LocalizedText{}),
-			ua.AttributeIDDataType:        DataValueFromValue(ua.NewNumericExpandedNodeID(0, p.dataType)),
-			ua.AttributeIDValueRank:       DataValueFromValue(int32(-1)),
-			ua.AttributeIDAccessLevel:     DataValueFromValue(byte(ua.AccessLevelTypeCurrentRead)),
-			ua.AttributeIDUserAccessLevel: DataValueFromValue(byte(ua.AccessLevelTypeCurrentRead)),
-		}, nil, func() *ua.DataValue { return dv })
-		h.ns.AddNode(pn)
-		h.addTypeDefinition(pn, id.PropertyType)
-		linkChild(g, pn, id.HasProperty)
+		h.addProperty(g, base, p.name, p.dataType, func() *ua.DataValue { return dv })
 	}
 	linkChild(parent, g, id.HasComponent)
 	h.groups[cfg.SecurityGroupID] = g
 	h.byNode[g.ID().String()] = cfg.SecurityGroupID
+	if h.push != nil { // a push target may have the group already
+		h.syncPushLocked()
+	}
+}
+
+// addProperty adds a read-only scalar Property to the Object n, whose
+// NodeId has the identifier base.
+func (h *SecurityKeyService) addProperty(n *Node, base, name string, dataType uint32, value func() *ua.DataValue) *Node {
+	pn := NewNode(ua.NewStringNodeID(h.ns.ID(), base+"/"+name), Attributes{
+		ua.AttributeIDNodeClass:       DataValueFromValue(uint32(ua.NodeClassVariable)),
+		ua.AttributeIDBrowseName:      DataValueFromValue(&ua.QualifiedName{NamespaceIndex: 0, Name: name}),
+		ua.AttributeIDDisplayName:     DataValueFromValue(attrs.DisplayName(name, "")),
+		ua.AttributeIDDescription:     DataValueFromValue(&ua.LocalizedText{}),
+		ua.AttributeIDDataType:        DataValueFromValue(ua.NewNumericExpandedNodeID(0, dataType)),
+		ua.AttributeIDValueRank:       DataValueFromValue(int32(-1)),
+		ua.AttributeIDAccessLevel:     DataValueFromValue(byte(ua.AccessLevelTypeCurrentRead)),
+		ua.AttributeIDUserAccessLevel: DataValueFromValue(byte(ua.AccessLevelTypeCurrentRead)),
+	}, nil, value)
+	h.ns.AddNode(pn)
+	h.addTypeDefinition(pn, id.PropertyType)
+	linkChild(n, pn, id.HasProperty)
+	return pn
+}
+
+// addObject adds the Object of a SecurityGroup, a push target or a folder,
+// without a parent. Its BrowseName is in the namespace of the service.
+func (h *SecurityKeyService) addObject(identifier, name string, typeDef uint32) *Node {
+	n := NewNode(ua.NewStringNodeID(h.ns.ID(), identifier), Attributes{
+		ua.AttributeIDNodeClass:     DataValueFromValue(uint32(ua.NodeClassObject)),
+		ua.AttributeIDBrowseName:    DataValueFromValue(&ua.QualifiedName{NamespaceIndex: h.ns.ID(), Name: name}),
+		ua.AttributeIDDisplayName:   DataValueFromValue(attrs.DisplayName(name, "")),
+		ua.AttributeIDDescription:   DataValueFromValue(&ua.LocalizedText{}),
+		ua.AttributeIDEventNotifier: DataValueFromValue(byte(0)),
+	}, nil, nil)
+	h.ns.AddNode(n)
+	h.addTypeDefinition(n, typeDef)
+	return n
+}
+
+// removeObject removes an Object of addObject with its Properties and the
+// reference of its parent.
+func (h *SecurityKeyService) removeObject(n *Node) {
+	for _, ref := range n.refsSnapshot() {
+		if ref == nil || ref.NodeID == nil || ref.ReferenceTypeID == nil {
+			continue
+		}
+		switch t := ref.ReferenceTypeID.IntID(); {
+		case ref.IsForward && t == id.HasProperty:
+			_ = h.ns.DeleteNode(ref.NodeID.NodeID)
+		case !ref.IsForward && (t == id.HasComponent || t == id.Organizes):
+			if parent := h.srv.Node(ref.NodeID.NodeID); parent != nil {
+				parent.RemoveRef(ua.NewExpandedNodeID(n.ID(), "", 0), ua.NewNumericNodeID(0, t), true)
+			}
+		}
+	}
+	_ = h.ns.DeleteNode(n.ID())
+	h.srv.ChangeNotification(n.ID())
 }
 
 func (h *SecurityKeyService) removeGroupNode(securityGroupID string) {
@@ -565,21 +623,7 @@ func (h *SecurityKeyService) removeGroupNode(securityGroupID string) {
 	}
 	delete(h.groups, securityGroupID)
 	delete(h.byNode, g.ID().String())
-	for _, ref := range g.refsSnapshot() {
-		if ref == nil || ref.NodeID == nil || ref.ReferenceTypeID == nil {
-			continue
-		}
-		switch {
-		case ref.IsForward && ref.ReferenceTypeID.IntID() == id.HasProperty:
-			_ = h.ns.DeleteNode(ref.NodeID.NodeID)
-		case !ref.IsForward && ref.ReferenceTypeID.IntID() == id.HasComponent:
-			if parent := h.srv.Node(ref.NodeID.NodeID); parent != nil {
-				parent.RemoveRef(ua.NewExpandedNodeID(g.ID(), "", 0), ua.NewNumericNodeID(0, id.HasComponent), true)
-			}
-		}
-	}
-	_ = h.ns.DeleteNode(g.ID())
-	h.srv.ChangeNotification(g.ID())
+	h.removeObject(g)
 }
 
 // addTypeDefinition adds the HasTypeDefinition reference of a node.

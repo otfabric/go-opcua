@@ -143,6 +143,8 @@ Definitions live in [`errors/sentinel.go`](errors/sentinel.go). Match with `erro
 | `pubsub/security.ErrInvalidNonce` | MessageNonce of the wrong length |
 | `pubsub/security.ErrSignature` | `Verify`: the signature does not match |
 | `pubsub/security.ErrNoKeys` | No key for this security token |
+| `pubsub/security.ErrPusherClosed` | A change of a closed `KeyPusher`; wraps `ua.StatusBadInvalidState` |
+| `*pubsub/security.PushTargetError` | `KeyPusher.AddPushTarget`: the invalid arguments of AddPushTarget (`Arguments`); wraps `ua.StatusBadInvalidArgument` |
 | `pubsub/sks.ErrBadResponse` | GetSecurityKeys response without the method's output arguments |
 | `pubsub/sks.ErrEndpoint` | `EndpointDialer.Dial` of an element of SecurityKeyServices that is not a pull SKS: nil, no Server, an ApplicationType other than SERVER, or no DiscoveryUrl or EndpointUrl. The errors of its URLs are joined: GetEndpoints, no SignAndEncrypt endpoint of the SecurityPolicyUri, an ApplicationUri other than the ServerUri (`ua.StatusBadServerURIInvalid`), the client or the connect. `NewPuller` fails without a runtime or a Dial |
 | `pubsub/transport/eth.ErrNotSupported` | `Open` on an OS other than Linux, macOS or FreeBSD; wraps `errors.ErrUnsupported` |

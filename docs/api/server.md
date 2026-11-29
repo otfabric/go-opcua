@@ -5233,6 +5233,14 @@ func SKSAuthorizer(a pubsubsec.Authorizer) SKSOption
 
 SKSAuthorizer sets the Authorizer of SetSecurityKeys for EnableSecurityKeyPush (default pubsubsec.DefaultAuthorizer). The methods of EnableSecurityKeyService use the Authorizer of the KeyService.
 
+#### func SKSKeyPusher
+
+```go
+func SKSKeyPusher(p *pubsubsec.KeyPusher) SKSOption
+```
+
+SKSKeyPusher publishes the push targets of a KeyPusher in the address space of EnableSecurityKeyService: the push model of Part 14 §8.6 and §8.7. p is a KeyPusher of the same KeyService. The application closes it.
+
 #### func SKSNamespace
 
 ```go
@@ -5245,6 +5253,8 @@ SKSNamespace selects the namespace the SecurityGroup and SecurityGroupFolder nod
 
 ```go
 type SecurityKeyService struct {
+
+	// nil without SKSKeyPusher
 
 	// SecurityGroupId -> SecurityGroup node
 	// escaped folder path -> SecurityGroupFolder node
@@ -5260,7 +5270,7 @@ SecurityKeyService is a KeyService published in the address space of a server by
 func (h *SecurityKeyService) Close()
 ```
 
-Close detaches the server from the KeyService: groups added or removed later no longer change the address space. The methods stay registered.
+Close detaches the server from the KeyService and the KeyPusher: groups and push targets added or removed later no longer change the address space. The methods stay registered, and the KeyPusher stays open.
 
 #### func (SecurityKeyService) KeyService
 
@@ -5631,6 +5641,8 @@ Every SecurityGroup of ks gets a SecurityGroupType node below PublishSubscribe.S
 AddSecurityGroup refuses a MaxPastKeyCount + MaxFutureKeyCount above 65534 with Bad\_InvalidArgument (see pubsubsec.SecurityGroupConfig).
 
 The methods only run over a SignAndEncrypt secure channel (Bad\_SecurityModeInsufficient) and for callers the Authorizer of ks allows (Bad\_UserAccessDenied). Call it once, before Start.
+
+With the option [SKSKeyPusher](#func-skskeypusher) it implements the push model too: the Methods AddPushTarget, RemovePushTarget, AddPushTargetFolder and RemovePushTargetFolder of PublishSubscribe.KeyPushTargets (i=25440) and of every folder below it, and a PubSubKeyPushTargetType node per push target with its Properties, ConnectSecurityGroups, DisconnectSecurityGroups and TriggerKeyUpdate, and a HasPushedSecurityGroup reference to every SecurityGroup connected to it. These Methods carry no keys and also run over a Sign channel ("at least a signed communication channel", §8.6.3 to §8.7.3).
 
 #### func (Server) Endpoints
 

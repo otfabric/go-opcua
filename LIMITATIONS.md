@@ -107,6 +107,16 @@ behaviour you may notice, and the deviations of peers are in
   Methods of Part 81 are not implemented, and Parts 82 to 84 are not implemented. None of the pinned references of opcua-interop
   implements UAFX, so it is tested against go-opcua only (see [docs/uafx.md](docs/uafx.md#limits)).
 - Time-scheduled Ethernet (TSN) and AMQP over WebSockets.
+- The push model of the Security Key Service (Part 14 §8.6, §8.7,
+  `security.KeyPusher`, `server.SKSKeyPusher`, v1.43.0): no InvalidateKeys
+  and ForceKeyRotation of a SecurityGroup (§8.4.2, §8.4.3, Optional), no
+  PubSubKeyPushTargets in the PubSubConfiguration file (§8.6.2), and the
+  push targets are in memory, like the SecurityGroups. The previous key is
+  not pushed: SetSecurityKeys (§9.1.3.3) has no argument for it. A target
+  (`EnableSecurityKeyPush`) does not compare the caller with the
+  SecurityKeyServices of its groups (§9.1.3.3); its Authorizer decides. The
+  ConnectionManager does not configure push targets. Tested go-opcua to
+  go-opcua only (see [docs/pubsub.md](docs/pubsub.md#push-model)).
 - The PubSub configuration of a server (`server.WithPubSub`, the configuration
   Methods and the PubSubConfiguration file) lives in memory unless
   `server.WithPubSubStore` persists it (Part 14 §9.1.2, `server/pubsubstore`,

@@ -575,6 +575,40 @@ SecurityGroups of its sets to an SKS, and AutomationComponents with
   added; one the SKS had before stays. Its record of them is in its Store
   (`sks/` records): protect the Store like its other records.
 
+### PubSub keys pushed by an SKS
+
+`security.KeyPusher` sends the keys of SecurityGroups to the push targets
+they are connected to ([pubsub.md](pubsub.md#push-model); Part 14 §8.6).
+
+- **Who may configure it.** Connecting a SecurityGroup to a push target
+  sends its keys to that Server, so it is as sensitive as GetSecurityKeys.
+  The Methods need at least a signed channel (`Bad_SecurityModeInsufficient`;
+  §8.6.3 to §8.7.3) and the Authorizer of the KeyService: operations
+  `OpConfigurePushTargets`, and `OpConnectSecurityGroup` and
+  `OpDisconnectSecurityGroup` for each SecurityGroup. The default Authorizer
+  allows every user that is not anonymous; use
+  `security.RequireRoles(ua.RoleSecurityKeyServerAdmin.NodeID())`, the Role
+  of §8.8, or an Authorizer of your own. With an `RBACAccessController` the
+  Methods also have the RolePermissions of AddPushTarget
+  (SecurityKeyServerAdmin) on every Object.
+- **The target.** `sks.PushDialer` connects over SignAndEncrypt with the
+  SecurityPolicyUri of the target only, and fails with
+  `Bad_ServerUriInvalid` when the endpoint has another ApplicationUri; the
+  client then checks the certificate of the target, its trust and its
+  ApplicationUri, so `Options` must trust the targets and no other Server.
+  AddPushTarget makes the SKS connect to the EndpointUrl it is given.
+- **The identity of the SKS.** With the UserTokenType Anonymous, the default,
+  "authorization is accomplished in this case with the application identity
+  of the SKS" (§8.6.1). A go-opcua target authorizes that with the Role
+  SecurityKeyServerPush (§8.8): `server.WithRoleManagement`, the Role with
+  the Application of the SKS and the Identity Anonymous, and
+  `server.SKSAuthorizer(security.RequireRoles(ua.RoleSecurityKeyServerPush.NodeID()))`;
+  the default Authorizer denies anonymous callers. For another type,
+  `PushDialer.Credentials` gives the identity. The target does not compare
+  the caller with the SecurityKeyServices of its groups (§9.1.3.3).
+- **The keys** are in no log, event, error or Variable. The copies made for
+  a push are cleared after it.
+
 ## Authentication Modes
 
 Three authentication modes determine how clients identify themselves to the server:

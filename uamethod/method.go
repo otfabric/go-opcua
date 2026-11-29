@@ -24,10 +24,10 @@
 // and uafx/fxcm use them too, as do those of the PubSub configuration
 // model: DataSetFolderType, PubSubConnectionType, WriterGroupType,
 // ReaderGroupType, PubSubStatusType and PubSubDiagnosticsType (§9.1.4.5,
-// §9.1.5, §9.1.6, §9.1.10, §9.1.11). Those of PubSubKeyPushTargetType and
-// PubSubKeyPushTargetFolderType (§8.6, §8.7), and AddPublishedEvents,
-// AddPublishedEventsTemplate, AddDataSetFolder and RemoveDataSetFolder of
-// DataSetFolderType, are contracts only.
+// §9.1.5, §9.1.6, §9.1.10, §9.1.11), and PubSubKeyPushTargetType and
+// PubSubKeyPushTargetFolderType (§8.6, §8.7) for the push model of the SKS.
+// AddPublishedEvents, AddPublishedEventsTemplate, AddDataSetFolder and
+// RemoveDataSetFolder of DataSetFolderType are contracts only.
 //
 // The contracts of Methods of another namespace are generated into a
 // package of that namespace (gds/gdsmethod for the GDS DirectoryType and

@@ -15,7 +15,7 @@ to variables.
 | UADP field encodings | Variant, DataValue, RawData |
 | DataSetMessages | key frames, delta frames, keep-alive, events (PublishedEvents) |
 | Message security | Sign and SignAndEncrypt with PubSub-Aes128-CTR and PubSub-Aes256-CTR (UADP) |
-| Keys | static keys, Security Key Service (SKS) server, SKS pull client, SetSecurityKeys push |
+| Keys | static keys, Security Key Service (SKS) server with the pull and the push model (PubSubKeyPushTargets), SKS pull client, SetSecurityKeys target |
 | Configuration | the standard `ua.PubSubConfigurationDataType`, builders for common setups, runtime add / remove / enable / disable |
 | Information model | `Server/PublishSubscribe` with connections, groups, writers, readers, published data sets, status and the configuration methods |
 | Diagnostics | Part 14 §9.1.11 diagnostics objects on PublishSubscribe and every connection, group, writer and reader (`pubsub.Diagnostics`, Reset, DiagnosticsLevel) |
@@ -548,7 +548,8 @@ starts one for an AutomationComponent (docs/uafx.md).
 A go-opcua server becomes a Security Key Service with
 `srv.EnableSecurityKeyService(ks)` (GetSecurityKeys, Add/Remove/GetSecurityGroup;
 keys are only handed out over SignAndEncrypt channels and, by default, not to
-anonymous users) and accepts pushed keys with `srv.EnableSecurityKeyPush`.
+anonymous users) and accepts pushed keys with `srv.EnableSecurityKeyPush`;
+[Push model](#push-model) is the SKS side of that.
 The past, current and future keys of a SecurityGroup fit the Keys array of
 one GetSecurityKeys result (65535): `AddSecurityGroup` refuses a
 `MaxPastKeyCount` + `MaxFutureKeyCount` above 65534 with `Bad_InvalidArgument`.
@@ -560,6 +561,100 @@ MaxPastKeyCount, folder) returns its SecurityGroupId and NodeId with
 `Bad_NotFound` (§8.3.3 says `Bad_NoMatch`), and `AddSecurityGroup` refuses
 a KeyLifetime of 0 and an empty SecurityPolicyUri instead of taking the
 defaults of the SKS (§8.5.2).
+
+### Push model
+
+An SKS pushes keys to the Publishers and Subscribers that do not pull them
+(Part 14 §5.4.5.3 Figure 12, §8.6, §8.7): it opens a SignAndEncrypt session
+to each push target and calls SetSecurityKeys. `security.KeyPusher` does
+this for the SecurityGroups of a `security.KeyService`, with or without a
+server; `sks.PushDialer` opens its sessions:
+
+```go
+dialer := &sks.PushDialer{
+    Options:     []opcua.Option{opcua.Certificate(cert), opcua.PrivateKey(key), opcua.TrustedCertificates(trusted...)},
+    Certificate: cert,
+}
+pusher, err := security.NewKeyPusher(ks, security.KeyPusherConfig{
+    Dial:    dialer.Dial,
+    OnError: func(applicationURI, securityGroupID string, err error) { /* log */ },
+})
+defer pusher.Close() // cancels and joins the pushes
+
+err = pusher.AddPushTarget(security.PushTarget{
+    ApplicationURI:    "urn:plant:sensor1",
+    EndpointURL:       "opc.tcp://sensor1:4840",
+    SecurityPolicyURI: ua.SecurityPolicyURIBasic256Sha256,
+    RequestedKeyCount: 3,
+    RetryInterval:     30 * time.Second,
+})
+_, err = pusher.ConnectSecurityGroup("urn:plant:sensor1", "line1")
+
+// Opt in: the push targets in the address space, and the Methods.
+sksrv, err := srv.EnableSecurityKeyService(ks, server.SKSKeyPusher(pusher))
+```
+
+With `server.SKSKeyPusher` PublishSubscribe.KeyPushTargets and every folder
+below it have AddPushTarget, RemovePushTarget, AddPushTargetFolder and
+RemovePushTargetFolder, and every push target is a PubSubKeyPushTargetType
+Object with its Properties, ConnectSecurityGroups, DisconnectSecurityGroups,
+TriggerKeyUpdate and a HasPushedSecurityGroup Reference to each SecurityGroup
+connected to it. The Go API and the Methods change the same state.
+
+When keys are pushed:
+
+- at once when a SecurityGroup is connected to a target, connected again
+  (`Good_EntryReplaced`), or by TriggerKeyUpdate;
+- then "in a period of half the KeyLifetime" (§8.6.2): at every key change
+  and half a KeyLifetime after it;
+- after a failure, again after RetryInterval, or at the next of those times
+  if that is sooner (§5.4.5.3: retry "at a faster rate than the key
+  lifetime").
+
+Each target has its own goroutine and opens one session per round, so that a
+target that does not answer does not delay another. `KeyPusherConfig.Timeout`
+(30 s) bounds the connection and each SetSecurityKeys call. A push has the
+current key and RequestedKeyCount - 1 future keys. The copies of the keys a
+push takes from the KeyService are cleared after the call, and the errors
+have no keys.
+
+**Library interpretations** (the specification leaves these open):
+
+- §8.6.2 has the SKS push "the previous security key, the current key, and
+  at least one future key". SetSecurityKeys (§9.1.3.3) has no argument for a
+  previous key, so it is not pushed; a target keeps the one it was given
+  before. RequestedKeyCount, "the number of keys that are to be pushed",
+  counts the current key and the future keys.
+- A SecurityGroup with fewer future keys than that (MaxFutureKeyCount) is
+  pushed with those it has. One with a MaxFutureKeyCount of 0 is pushed the
+  current key only, at every key change.
+- ConnectSecurityGroups, AddPushTarget and TriggerKeyUpdate do not wait for
+  a push; its result is in LastPushExecutionTime, LastPushErrorTime and
+  OnError. Those times are the ends of the pushes of any SecurityGroup of
+  the target.
+- An ApplicationUri is one push target of the SKS: AddPushTarget of one in
+  another folder is `Bad_NodeIdExists`, as AddSecurityGroup is.
+- The least RetryInterval is 100 ms, and the same time is left between two
+  scheduled pushes of a SecurityGroup. EndpointUrl is an opc.tcp, opc.wss or
+  opc.https URL without user information; names have at most 512 bytes.
+  SecurityPolicyUri is a policy of the client other than None. A
+  UserTokenType other than Anonymous is refused unless
+  `KeyPusherConfig.UserTokenTypes` has it; only its TokenType is used. Each
+  of these is `Bad_InvalidArgument` with `Bad_OutOfRange` for the argument.
+- DisconnectSecurityGroups of a SecurityGroup that is not connected is Good.
+  RemovePushTarget and RemovePushTargetFolder of one that is not in that
+  folder are `Bad_NodeIdUnknown`.
+- AddPushTargetFolder and RemovePushTargetFolder, for which §8.7.4 and
+  §8.7.5 name no channel, need a signed one as the others do.
+- One caller that is not allowed to connect one of the SecurityGroups of
+  ConnectSecurityGroups fails the call (`Bad_UserAccessDenied`); none is
+  connected.
+- Removing a push target cancels a push in progress and does not wait for
+  it: a SetSecurityKeys request already sent may still be executed.
+
+Not supported: InvalidateKeys and ForceKeyRotation (§8.4.2, §8.4.3), the
+PubSubKeyPushTargets of a PubSubConfiguration file, and push targets that
+survive a restart (they are in memory, like the SecurityGroups).
 
 ## Datagram QoS
 

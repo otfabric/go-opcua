@@ -109,8 +109,8 @@ RemoveSecurityGroup, AddSecurityGroupFolder, RemoveSecurityGroupFolder)
 for the SKS and the `uafx/fxcm` RemoteSKS; PublishSubscribeType (§9.1.3:
 SetSecurityKeys, AddConnection, RemoveConnection), whose SetSecurityKeys
 `EnableSecurityKeyPush` and `pubsub/sks` use; and PubSubKeyPushTargetType
-and PubSubKeyPushTargetFolderType (§8.6, §8.7), contracts only, as the
-server has no push targets. The PubSub configuration model is done:
+and PubSubKeyPushTargetFolderType (§8.6, §8.7), for the push targets of the
+SKS (`server.SKSKeyPusher`, phase 6). The PubSub configuration model is done:
 DataSetFolderType (§9.1.4.5), PubSubConnectionType (§9.1.5), WriterGroupType
 and ReaderGroupType (§9.1.6), PubSubStatusType (§9.1.10) and
 PubSubDiagnosticsType (§9.1.11), with AddConnection and RemoveConnection of
@@ -326,8 +326,15 @@ to `pubsub/sks` with the pull model (Part 81 §6.7.3.2, §6.7.3.3, E.5):
 the SecurityGroups of a set, kept as `sks/` records of the Store, and names
 the SKS in the SecurityKeyServices; `fxserver.ConnectionOptions.SecurityKeys`
 (`sks.Puller`, `sks.EndpointDialer`) pulls the keys on the
-AutomationComponents. Not done: the push model and PubSubKeyPushTargets;
-no ledger row (no peer of opcua-interop implements UAFX). The
+AutomationComponents. Not done: the push model and PubSubKeyPushTargets of a
+set; no ledger row (no peer of opcua-interop implements UAFX). The push model
+of the SKS itself is done (OPC 10000-14 §8.6, §8.7): `security.KeyPusher`,
+`sks.PushDialer` and the KeyPushTargets of the address space
+(`server.SKSKeyPusher`). Not done: InvalidateKeys and ForceKeyRotation
+(§8.4.2, §8.4.3, Optional), which push too; PubSubKeyPushTargets of a
+PubSubConfiguration file (§8.6.2, CloseAndUpdate); push targets that survive
+a restart; the check of the target that the caller is the SKS of its
+SecurityKeyServices (§9.1.3.3); no ledger row. The
 AutomationComponentLog and the ConnectionManagerLog (Part 81 §6.2.2, §6.7.2;
 OPC 10000-26 §5): `fxserver.ConnectionOptions.Log` and
 `fxserver.ConnectionManagerOptions.Log` add the LogObjects with GetRecords,
