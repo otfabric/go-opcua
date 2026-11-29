@@ -29,7 +29,7 @@ The records, by key in the namespace:
 	              there are any: a PubSubConfiguration2DataType without
 	              other fields, written as conn/<h> is.
 
-\<h> is the first 16 bytes of the SHA-256 of the Name, in hexadecimal. The NodeIds and QualifiedNames of a record are mapped to the NamespaceArray of the server when it is loaded; one in a namespace the server does not have fails the load (ErrNamespace). A QualifiedName with an index beyond the NamespaceArray of the record names no namespace and is left. A DataSetMetaDataType with namespaces of its own is left too: they are what its NodeIds and QualifiedNames are in (Part 5 §12.31, Part 14 §6.2.3.2.2). An ExtensionObject the library has no Go type for is stored with its body as it is; its TypeId is mapped, the NodeIds in its body cannot be. What the server leaves out is not stored: the components with 0:NotPersisted TRUE (Part 14 §6.2.2 Table 4) and those a server.PubSubComponentOwner keeps, with what is below them.
+\<h> is the first 16 bytes of the SHA-256 of the Name, in hexadecimal. The NodeIds and QualifiedNames of a record are mapped to the NamespaceArray of the server when it is loaded; one in a namespace the server does not have fails the load (ErrNamespace), which names every PublishedDataSet and PubSubConnection with one and returns the others. A NodeId with an index beyond the NamespaceArray is not stored. A QualifiedName with an index beyond the NamespaceArray of the record names no namespace and is left. A DataSetMetaDataType with namespaces of its own is left too: they are what its NodeIds and QualifiedNames are in (Part 5 §12.31, Part 14 §6.2.3.2.2). An ExtensionObject the library has no Go type for is stored with its body as it is; its TypeId is mapped, the NodeIds in its body cannot be. What the server leaves out is not stored: the components with 0:NotPersisted TRUE (Part 14 §6.2.2 Table 4) and those a server.PubSubComponentOwner keeps, with what is below them.
 
 The records hold the configuration as the server has it, its ConnectionProperties, GroupProperties and the other configuration properties included, which may hold secrets (Part 14 §6.2.2). A FileStore creates its directory 0700 and its files 0600, and refuses a directory the group or others may write. An application that needs encryption at rest wraps the fxstore.Store it passes to Open.
 
@@ -125,7 +125,7 @@ Close closes the store, and the backend of OpenDir. Writes after Close fail with
 func (s *Store) LoadPubSubConfiguration(_ context.Context, namespaces []string) (*ua.PubSubConfiguration2DataType, error)
 ```
 
-LoadPubSubConfiguration returns the stored configuration with its NodeIds and QualifiedNames in the namespaces of namespaces, nil when the store holds none. One in a namespace that namespaces does not have fails with ErrNamespace. The configuration belongs to the caller.
+LoadPubSubConfiguration returns the stored configuration with its NodeIds and QualifiedNames in the namespaces of namespaces, nil when the store holds none. With one in a namespace that namespaces does not have the error names each component that has one (ua.StatusBadConfigurationError, ErrNamespace) and the configuration returned beside it is without them, for the application that corrects it; a server does not start with it. The configuration belongs to the caller.
 
 #### func (Store) Settle
 
@@ -149,4 +149,4 @@ Status returns the state of the domain of the store: its revision and whether it
 func (s *Store) StorePubSubConfiguration(ctx context.Context, cfg *ua.PubSubConfiguration2DataType, namespaces []string) error
 ```
 
-StorePubSubConfiguration makes cfg, its NodeIds in the namespaces of namespaces, the stored configuration in one atomic write of the records that change. It settles the store first. An error wraps fxstore.ErrNotCommitted when nothing of cfg is durable; any other error is an unknown outcome, which fences the store until Settle.
+StorePubSubConfiguration makes cfg, its NodeIds in the namespaces of namespaces, the stored configuration in one atomic write of the records that change. It settles the store first. A NodeId with an index namespaces does not have, which could not be loaded again, fails with ua.StatusBadConfigurationError. An error wraps fxstore.ErrNotCommitted when nothing of cfg is durable; any other error is an unknown outcome, which fences the store until Settle.

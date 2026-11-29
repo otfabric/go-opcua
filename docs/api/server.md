@@ -4264,7 +4264,7 @@ func WithPubSubStore(st PubSubConfigurationStore) Option
 
 WithPubSubStore persists the PubSub configuration of [WithPubSub](#func-withpubsub) in st (OPC 10000-14 §9.1.2). Once st holds a configuration it is the configuration of the server: the server restores it before it builds the PubSub information model ([Server.BuildPubSubModel](#func-server-buildpubsubmodel) or Start, or the first [Server.ChangePubSubConfiguration](#func-server-changepubsubconfiguration) before them), in place of the configuration given to WithPubSub, which is the configuration of an empty store only. A store that cannot be loaded, or a configuration that is not valid, fails the restore: BuildPubSubModel and Start return the error and the server does not start (fail closed). Register the namespaces the configuration uses before.
 
-Every change of the configuration made in the PubSub transaction is written in one call of st before the Method or function that made it returns; a write that fails undoes the change and fails it with Bad\_InternalError. A change made on the runtime directly ([Server.PubSub](#func-server-pubsub)) is outside the transaction: it is written with the next change made in it, or by [Server.PersistPubSubConfiguration](#func-server-persistpubsubconfiguration).
+Every change of the configuration made in the PubSub transaction is written in one call of st before the Method or function that made it returns; a write that fails undoes the change and fails it with Bad\_InternalError, Bad\_ConfigurationError for a NodeId the server has no namespace of. A change made on the runtime directly ([Server.PubSub](#func-server-pubsub)) is outside the transaction: it is written with the next change made in it, or by [Server.PersistPubSubConfiguration](#func-server-persistpubsubconfiguration).
 
 A restored WriterGroup, ReaderGroup or DataSetReader with a SecurityMode above None gates its SecurityGroup in the runtime ([pubsub.PubSub.GateSecurityGroup](https://pkg.go.dev/github.com/otfabric/go-opcua/pubsub#PubSub.GateSecurityGroup)): it neither secures nor accepts messages under a key that may have been in use before the restart (Part 14 §7.2.3, §7.2.4.4.3).
 
@@ -4550,7 +4550,8 @@ type PubSubConfigurationStore interface {
 	// server, or nil when the store holds no configuration. An error, a
 	// NodeId in a namespace the server does not have included, fails the
 	// restore: the server does not start with a configuration other than
-	// the latest one.
+	// the latest one. A store may return what it can load beside the error,
+	// for the application; the server does not use it.
 	//
 	// The SecurityGroups and PubSubKeyPushTargets of a configuration are kept
 	// by the stores of the Security Key Service (package pubsub/sksstore).
@@ -4559,7 +4560,8 @@ type PubSubConfigurationStore interface {
 	// namespaces of namespaces, the stored configuration, all or nothing.
 	// It returns nil when cfg is durable. On an error the server does not
 	// apply the change: it undoes it and fails it with
-	// Bad_InternalError. After an error the store must hold the
+	// Bad_InternalError, or with Bad_ConfigurationError if the error wraps
+	// that: the configuration could not be restored. After an error the store must hold the
 	// configuration it held before, or refuse later writes until it does,
 	// so that a restarted server never starts with a change it did not
 	// apply. cfg leaves out the components with 0:NotPersisted TRUE and

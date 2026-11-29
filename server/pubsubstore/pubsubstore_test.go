@@ -641,3 +641,69 @@ func TestOpaqueExtensionObject(t *testing.T) {
 	require.NoError(t, s.StorePubSubConfiguration(ctx, got, swapped))
 	requireSame(t, cfg, load(t, s))
 }
+
+// TestNamespacesMissing: the load names every component with a NodeId or
+// QualifiedName in a namespace the server does not have, with where it is, and
+// returns the others.
+func TestNamespacesMissing(t *testing.T) {
+	ctx := context.Background()
+	s := openMem(t, &fxstore.MemoryStore{})
+	cfg := withTop(config("A", "B"))
+	own := pubsub.PublishedDataItems("Own", pubsub.Var("x", ua.NewStringNodeID(1, "x"), ua.TypeIDDouble))
+	cfg.PublishedDataSets = append(cfg.PublishedDataSets, own)
+	cfg.Connections = append(cfg.Connections, pubsub.UDPConnection("C", "opc.udp://239.0.0.1:4840", uint16(9)))
+	cfg.ConfigurationVersion = 5
+	require.NoError(t, s.StorePubSubConfiguration(ctx, cfg, nsA))
+
+	got, err := s.LoadPubSubConfiguration(ctx, nsA[:2])
+	require.ErrorIs(t, err, ErrNamespace)
+	require.ErrorIs(t, err, ua.StatusBadConfigurationError)
+	for _, want := range []string{
+		`the PublishedDataSet "Data"`, `DataSetSource: Value: PublishedData: 0: PublishedVariable: `, `ns=2;s=x in "urn:a"`,
+		`the PubSubConnection "A"`, `the PubSubConnection "B"`, `the record "top"`,
+	} {
+		require.ErrorContains(t, err, want)
+	}
+	require.Len(t, got.PublishedDataSets, 1)
+	require.Equal(t, encoded(t, own), encoded(t, got.PublishedDataSets[0]))
+	require.Len(t, got.Connections, 1)
+	require.Equal(t, "C", got.Connections[0].Name)
+	require.Empty(t, got.ConfigurationProperties)
+
+	// Nothing of it is lost.
+	requireSame(t, cfg, load(t, s))
+}
+
+// TestNamespaceIndexUnknown: a NodeId with an index past the NamespaceArray is
+// not stored, and one an earlier version stored does not hide the others.
+func TestNamespaceIndexUnknown(t *testing.T) {
+	ctx := context.Background()
+	backend := &fxstore.MemoryStore{}
+	s := openMem(t, backend)
+	require.NoError(t, s.StorePubSubConfiguration(ctx, config("A"), nsA))
+	before := s.Status().Revision
+	far := func(cfg *ua.PubSubConfiguration2DataType) *ua.PubSubConfiguration2DataType {
+		cfg.PublishedDataSets = append(cfg.PublishedDataSets, pubsub.PublishedDataItems("Far", pubsub.Var("x", ua.NewStringNodeID(4, "x"), ua.TypeIDDouble)))
+		return cfg
+	}
+	conn := config("A")
+	conn.Connections[0].ConnectionProperties[0].Value = ua.MustVariant(ua.NewNumericNodeID(99, 1))
+	top := withTop(config("A"))
+	top.ConfigurationProperties[0].Value = ua.MustVariant(ua.NewNumericNodeID(99, 1))
+	for _, cfg := range []*ua.PubSubConfiguration2DataType{far(config("A")), conn, top} {
+		err := s.StorePubSubConfiguration(ctx, cfg, nsA)
+		require.ErrorIs(t, err, ua.StatusBadConfigurationError)
+		require.Equal(t, fxstore.NotCommitted, fxstore.OutcomeOf(err))
+		require.Equal(t, before, s.Status().Revision)
+	}
+
+	want, err := records(far(config("A")), nsA)
+	require.NoError(t, err)
+	_, err = s.d.Apply(ctx, diff(s.d.State(), want))
+	require.NoError(t, err)
+	got, err := s.LoadPubSubConfiguration(ctx, nsA)
+	require.ErrorIs(t, err, ua.StatusBadConfigurationError)
+	require.ErrorContains(t, err, `the PublishedDataSet "Far"`)
+	require.Len(t, got.PublishedDataSets, 1)
+	require.Len(t, got.Connections, 1)
+}

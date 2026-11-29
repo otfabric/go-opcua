@@ -258,6 +258,14 @@ func (st *stored) config() *ua.PubSubConfiguration2DataType {
 	return cfg
 }
 
+// topOf returns the top-level fields of cfg.
+func topOf(cfg *ua.PubSubConfiguration2DataType) *ua.PubSubConfiguration2DataType {
+	return &ua.PubSubConfiguration2DataType{
+		DefaultSecurityKeyServices: cfg.DefaultSecurityKeyServices, ConfigurationProperties: cfg.ConfigurationProperties,
+		ConfigurationVersion: cfg.ConfigurationVersion,
+	}
+}
+
 // records returns the records of cfg, its NodeIds in namespaces.
 func records(cfg *ua.PubSubConfiguration2DataType, namespaces []string) (map[string][]byte, error) {
 	out := map[string][]byte{}
@@ -279,10 +287,7 @@ func records(cfg *ua.PubSubConfiguration2DataType, namespaces []string) (map[str
 		rt.conns = append(rt.conns, c.Name)
 	}
 	if len(cfg.DefaultSecurityKeyServices)+len(cfg.ConfigurationProperties) > 0 || cfg.ConfigurationVersion != 0 {
-		v, err := encodeComponent(&ua.PubSubConfiguration2DataType{
-			DefaultSecurityKeyServices: cfg.DefaultSecurityKeyServices, ConfigurationProperties: cfg.ConfigurationProperties,
-			ConfigurationVersion: cfg.ConfigurationVersion,
-		}, namespaces)
+		v, err := encodeComponent(topOf(cfg), namespaces)
 		if err != nil {
 			return nil, fmt.Errorf("pubsubstore: encode the top-level fields: %w", err)
 		}
