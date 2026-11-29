@@ -304,13 +304,35 @@ func TestViewEvents_Notifier(t *testing.T) {
 					require.Equal(t, n.ID().String(), got[0].source)
 				}
 			}
+			emit := func(n *Node, want int) {
+				t.Helper()
+				e.atView.take()
+				at := recordEvents(e.s, 903, n.ID())
+				require.NoError(t, e.s.EmitBaseEvent(n.ID(), &BaseEvent{SourceNode: n.ID(), SourceName: "x"}))
+				got, here := e.atView.take(), at.take()
+				require.Len(t, here, 1)
+				require.Len(t, got, want)
+				if want > 0 {
+					require.Equal(t, here, got, "one event")
+				}
+				fields := []*ua.Variant{ua.MustVariant([]byte("raw")), ua.MustVariant(ua.NewNumericNodeID(0, id.BaseEventType)),
+					ua.MustVariant(n.ID()), ua.MustVariant("raw"), ua.MustVariant(nil)}
+				require.NoError(t, e.s.EmitEvent(n.ID(), &ua.EventFieldList{EventFields: fields}))
+				require.Len(t, at.take(), 1)
+				require.Len(t, e.atView.take(), want)
+			}
 			report(e.a, 1)
 			report(e.b, 1) // a is above it
+			emit(e.a, 1)
+			emit(e.b, 0) // no notifier, and emitted at b only
+			emit(e.view, 1)
 			out := permObject(e.ns, "out", "out", false)
 			require.NoError(t, out.SetAttribute(ua.AttributeIDEventNotifier, DataValueFromValue(byte(1))))
 			report(out, 0)
+			emit(out, 0)
 			require.NoError(t, e.a.SetAttribute(ua.AttributeIDEventNotifier, DataValueFromValue(byte(0))))
 			report(e.a, 0)
+			emit(e.a, 0)
 			require.NoError(t, e.a.SetAttribute(ua.AttributeIDEventNotifier, DataValueFromValue(byte(1))))
 			require.NoError(t, e.view.SetAttribute(ua.AttributeIDEventNotifier, DataValueFromValue(byte(0))))
 			report(e.a, 0)

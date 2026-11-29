@@ -234,7 +234,6 @@ behaviour you may notice, and the deviations of peers are in
   it sees while it runs, not those of a `MapNamespace`, nor what changed since an
   earlier run. A Node that enters or leaves a View because of a Reference of another
   Node triggers no ModelChangeEvent (Part 3 §5.4 leaves it to the server).
-  `EmitBaseEvent` and `EmitEvent` report at one Node, not at the Views it is in.
 - Event filters (`server`): a select clause or operand with a path that no EventType
   declares is accepted and null, not Bad_NodeIdUnknown (Part 4 Table 145), because
   applications report events with fields of their own. An error in the WhereClause

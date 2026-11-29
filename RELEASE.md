@@ -719,6 +719,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server: the operandStatusCodes of a ContentFilterElementResult are "empty if no operand errors occurred" (OPC 10000-4 §7.7.2 Table 115), where they listed Good for each operand.
 - ua: `EventFilterBuilder.Where` called more than once combines the conditions with And, where all but the first had no effect ("If an element cannot be traced back to the starting element it is ignored", OPC 10000-4 §7.7.1). With a condition that has an ElementOperand the elements stay as the caller gives them.
 - server: a node of `NewFolderNode` has a HasTypeDefinition reference to FolderType ("Each Object shall have exactly one type definition", OPC 10000-3 §5.5.1), where it had none. Another HasTypeDefinition added to it replaces this one, and `SetNodeClass` with another NodeClass drops it.
+- server: `EmitBaseEvent` and `EmitEvent` at an Object with the SubscribeToEvents bit report at the Views that support Events and have it too, as `ReportEvent` does: such a View "shall provide all Events that occur in any Object used as EventNotifier that is part of the content of the View" (OPC 10000-3 §5.4). An application that emits its events at such a View itself reports them twice there.
 
 ### Fixed
 
@@ -997,6 +998,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - ua: `TestSliceVariantRead_Substrings`; server: `TestAttributeService_IndexRangeStatus`; more ranges in `TestAttribute_IndexRangeRead` (`conformance/addrspace`). Changed because they asserted the deviations: the statuses in `TestParseNumericRanges_Malformed`, `TestSliceVariantRead*`, `TestMergeVariantWrite_Errors`, `TestAttribute_IndexRangeRead`, `TestAttribute_IndexRangeWrite`, `TestReadSample_Edges`, `TestWrite_IndexRangeIntoUncertainValue`, `TestAttributeService_*` and the `TestGoServer_*_IndexRange` interop tests, and the ranges with equal bounds in `TestAttributeService_Write_IndexRangeAndEncodingMask` and `TestWrite_StructureDataType`.
 - ua: the conditions of `TestEventFilterBuilder`. server: the operands of different size and the Strings in `TestFilter_NullPropagation`. Changed because they asserted the deviations: these two, `TestVariantComparison`, `TestFilter_ValidateOperands`, `TestEventMonitorCov_ExtractNodeIDFromOperand`, and in `conformance/subscription` `TestEvents_WhereClauseOperators` and `TestEvents_OfType`.
 - server: `TestNewFolderNode_TypeDefinition`; `TestAddRefRecordsBothEnds`, `TestAddRefInverseTypeDefinition`, `TestModelChangeGoAPI` and `TestNode_TypeDefinitionCacheFollowsReferences` follow.
+- server: `EmitBaseEvent` and `EmitEvent` in `TestViewEvents_Notifier`.
 
 ---
 

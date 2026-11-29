@@ -923,8 +923,8 @@ changes of `NodeNameSpace` and `Node`, the node management services and a NodeSe
 import, not those of a `MapNamespace` or another `NameSpace`, nor the changes since an
 earlier run.
 
-A View whose EventNotifier has the SubscribeToEvents bit provides the events of
-`ReportEvent` and of conditions that occur in an Object of its content that is an
+A View whose EventNotifier has the SubscribeToEvents bit provides the events
+(`ReportEvent`, `EmitBaseEvent`, `EmitEvent`, conditions) that occur in an Object of its content that is an
 EventNotifier itself (§5.4), and the
 [model change and semantic change events](#model-change-and-semantic-change-events) in
 its context.
@@ -1286,7 +1286,7 @@ fields := &ua.EventFieldList{
         ua.MustVariant("Temperature exceeded 100°C"),
     },
 }
-s.EmitEvent(nodeID, fields) // to the event items of nodeID
+s.EmitEvent(nodeID, fields) // to the event items of nodeID and of its Views
 
 // BaseEventType-shaped event — applies each item's EventFilter SelectClauses / OfType
 err := s.EmitBaseEvent(nodeID, &server.BaseEvent{
@@ -1314,7 +1314,8 @@ SourceName are the application's. A `BaseEvent` without an EventID gets another 
 call of `EmitBaseEvent`: for one event at several nodes use `ReportEvent`, or set
 the EventID. "All Events of the Server shall be accessible subscribing to the
 Events of the Server Object" (Part 5 §8.3.2), which `EmitBaseEvent` on another
-node does not do.
+node does not do. Every one of them reports at the [Views](#views) of the node too;
+emitted at two nodes of a View, an event is reported there twice.
 
 **Notifiers.** A client subscribes to the events of an Object or View whose
 EventNotifier attribute has the SubscribeToEvents bit (Part 3 §5.5.1, §8.59).

@@ -2392,7 +2392,7 @@ type BaseEvent struct {
 `EmitBaseEvent` delivers a `BaseEventType`-shaped event, applying each item's full
 EventFilter — including `OfType`, `Equals`, `GreaterThan(OrEqual)`, `LessThan(OrEqual)`,
 `And`, `Or`, and `Not` WhereClause operators — before selecting and delivering fields.
-It reports at that node only. `ReportEvent` reports one event at the Server Object, through
+Both report at that node and at the Views it is part of (Part 3 §5.4). `ReportEvent` reports one event at the Server Object, through
 which "All Events of the Server shall be accessible" (Part 5 §8.3.2), at the notifiers given
 and at those that refer to them with HasNotifier (Part 3 §7.18), once at each.
 
