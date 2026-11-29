@@ -231,7 +231,8 @@ func TestManagedCredentials_Audit(t *testing.T) {
 	require.Equal(t, "CreateCredential of KeyCredentialConfiguration", auditMessage(evs[0]))
 	require.Equal(t, urls, fieldOf(evs[0], "InputArguments").([]*ua.Variant)[3].Value())
 	require.Equal(t, obj, fieldOf(evs[0], "OutputArguments").([]*ua.Variant)[0].Value())
-	credentialCall(t, ctx, s, credentialFolder, createCredential, "d", "mqtts://u:s3cret@b", "://s3cret", []string{"mqtts://u:s3cret@b"})
+	_, sc, _ = credentialCall(t, ctx, s, credentialFolder, createCredential, "d", "mqtts://u:s3cret@b", "://s3cret", []string{"mqtts://u:s3cret@b"})
+	require.Equal(t, ua.StatusBadInvalidArgument, sc)
 	in := fieldOf(audits(id.AuditUpdateMethodEventType)[0], "InputArguments").([]*ua.Variant)
 	require.Equal(t, "d", in[0].Value())
 	for _, v := range in[1:] {
@@ -249,7 +250,8 @@ func TestManagedCredentials_Audit(t *testing.T) {
 	require.Equal(t, "plant", in[0].Value())
 	require.Nil(t, in[1].Value())
 	// Refused by the handler, and before it: the secret is anywhere.
-	credentialCall(t, context.Background(), s, obj, updateCredential, args...)
+	_, sc, _ = credentialCall(t, context.Background(), s, obj, updateCredential, args...)
+	require.Equal(t, ua.StatusBadSecurityModeInsufficient, sc)
 	require.Nil(t, requireRefusedCredential(t, audits(id.KeyCredentialUpdatedAuditEventType))[1].Value())
 	require.Equal(t, ua.StatusBadUserAccessDenied, serviceCall(t, s, obj, updateCredential, args...).StatusCode)
 	require.Nil(t, requireRefusedCredential(t, audits(id.KeyCredentialUpdatedAuditEventType))[1].Value())
@@ -268,7 +270,8 @@ func TestManagedCredentials_Audit(t *testing.T) {
 	require.Equal(t, "DeleteCredential of c", auditMessage(evs[0]))
 
 	s.SetAuditing(false)
-	credentialCall(t, ctx, s, credentialFolder, createCredential, "e", "urn:e", "urn:p", urls)
+	_, sc, _ = credentialCall(t, ctx, s, credentialFolder, createCredential, "e", "urn:e", "urn:p", urls)
+	require.Equal(t, ua.StatusOK, sc)
 	require.Empty(t, audits(id.AuditUpdateMethodEventType))
 }
 

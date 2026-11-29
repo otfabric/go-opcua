@@ -333,6 +333,7 @@ func TestKeyCredentials(t *testing.T) {
 		"without TLS":        {res, "", "mqtt://broker:8883", []KeyCredential{plain}, ""},
 		"user in the URL":    {res, "", "mqtts://x@broker", []KeyCredential{plain}, ""},
 		"no broker":          {res, "", "opc.udp://broker:4840", []KeyCredential{plain}, ""},
+		"no default port":    {res, "", "wss://broker", []KeyCredential{plain}, ""},
 		"no URL":             {res, "", "mqtts://%zz", []KeyCredential{plain}, ""},
 		"no host":            {res, "", "mqtts://:8883", []KeyCredential{plain}, ""},
 		"no EndpointUrls":    {res, "", "mqtts://broker", []KeyCredential{cred(func(c *KeyCredential) { c.EndpointURLs = nil })}, ""},
