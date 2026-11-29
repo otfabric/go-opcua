@@ -2,8 +2,9 @@
 
 // Package qos reads the QosCategory and DatagramQos of PubSub datagram
 // communication (OPC 10000-14 §6.4.1.1) for the PubSub runtime and for the
-// PublisherCapabilities of UAFX (OPC 10000-81 §6.2.7, §10.40), so that both
-// take the same settings for equal. It validates configurations and delivers
+// PublisherCapabilities and SubscriberCapabilities of UAFX (OPC 10000-81
+// §6.2.7, §6.2.8, §10.40, §10.48), so that all take the same settings for
+// equal. It validates configurations and delivers
 // nothing: the library sends datagrams best effort only.
 package qos
 
@@ -19,6 +20,21 @@ import (
 // delivery (Part 14 §6.4.1.1.1, Table 118). A null or empty QosCategory is
 // best effort.
 const CategoryPriority = "opc.qos.cat://priority"
+
+// Direction is the abstract type that the elements of a DatagramQos have.
+type Direction int
+
+const (
+	// Both is QosDataType: the DatagramQos of a PubSubConnection (Part 14
+	// §6.4.1.2.6).
+	Both Direction = iota
+	// Transmit is TransmitQosDataType: that of a WriterGroup (Part 14
+	// §6.4.1.3.6) and of a PublisherQosDataType (Part 81 §10.40).
+	Transmit
+	// Receive is ReceiveQosDataType: that of a DataSetReader (Part 14
+	// §6.4.1.6.3) and of a SubscriberQosDataType (Part 81 §10.48).
+	Receive
+)
 
 // Kind is the concrete type of an element of a DatagramQos.
 type Kind int
@@ -84,19 +100,17 @@ func NormalizeCategory(s string) string {
 }
 
 // Parse reads a QosCategory and its DatagramQos and refuses what Part 14
-// does not allow: an element that is no QosDataType (the DatagramQos of a
-// PubSubConnection, §6.4.1.2.6) or, with transmit, no TransmitQosDataType
-// (that of a WriterGroup, §6.4.1.3.6, and of a PublisherQosDataType, Part 81
-// §10.40); an abstract type; a concrete type twice (§6.4.1.2.6, §6.4.1.3.6,
-// Part 81 §10.40); an element with best effort, and priority without a
-// priority element (Table 118). Parse allows what the library cannot
+// does not allow: an element that is not of the type of the direction d; an
+// abstract type; a concrete type twice (§6.4.1.2.6, §6.4.1.3.6, §6.4.1.6.3,
+// Part 81 §10.40, §10.48); an element with best effort, and priority without
+// a priority element (Table 118). Parse allows what the library cannot
 // provide; see Settings.Unsupported.
-func Parse(category string, datagramQos []*ua.ExtensionObject, transmit bool) (Settings, *Error) {
+func Parse(category string, datagramQos []*ua.ExtensionObject, d Direction) (Settings, *Error) {
 	s := Settings{Category: NormalizeCategory(category)}
 	seen := map[string]bool{}
 	priority := false
 	for i, eo := range datagramQos {
-		e, key, problem := element(eo, transmit)
+		e, key, problem := element(eo, d)
 		if problem == "" && seen[key] {
 			problem = "a second " + key
 		}
@@ -118,16 +132,19 @@ func Parse(category string, datagramQos []*ua.ExtensionObject, transmit bool) (S
 
 // element reads an element of a DatagramQos. key names its concrete type;
 // problem is why it is not allowed.
-func element(eo *ua.ExtensionObject, transmit bool) (e Element, key, problem string) {
+func element(eo *ua.ExtensionObject, d Direction) (e Element, key, problem string) {
 	if eo == nil || eo.TypeID == nil || eo.TypeID.NodeID == nil {
 		return e, "", "an element without a type"
 	}
 	v := body(eo)
 	switch q := v.(type) {
 	case *ua.TransmitQosPriorityDataType:
+		if d == Receive {
+			return e, "", "a TransmitQosPriorityDataType is not a ReceiveQosDataType"
+		}
 		return Element{TransmitPriority, q.PriorityLabel}, "TransmitQosPriorityDataType", ""
 	case *ua.ReceiveQosPriorityDataType:
-		if transmit {
+		if d == Transmit {
 			return e, "", "a ReceiveQosPriorityDataType is not a TransmitQosDataType"
 		}
 		return Element{ReceivePriority, q.PriorityLabel}, "ReceiveQosPriorityDataType", ""
@@ -176,8 +193,8 @@ func (s Settings) Unsupported() *Error {
 // Within reports whether capability has what s asks for: the same
 // QosCategory, and each element of s.
 //
-// Library interpretation, as Part 81 §6.2.7 and §10.40 define no comparison:
-// two elements are equal when they have the same concrete type and the same
+// Library interpretation, as Part 81 §6.2.7, §6.2.8, §10.40 and §10.48 define
+// no comparison: two elements are equal when they have the same concrete type and the same
 // PriorityLabel, compared as it is; an element of a type the library does
 // not know equals nothing, as its fields are not known; capability may have
 // further elements, which a configuration may omit (Part 14 Table 118).

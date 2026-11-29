@@ -18,6 +18,7 @@ import (
 
 	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
+	"github.com/otfabric/go-opcua/internal/testutil/fxtest"
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/pubsub/remote"
 	"github.com/otfabric/go-opcua/server"
@@ -38,6 +39,15 @@ var (
 	qosHigh = ua.NewExtensionObject(&ua.TransmitQosPriorityDataType{PriorityLabel: "opc.qos.lbl://high"})
 	qosLow  = ua.NewExtensionObject(&ua.TransmitQosPriorityDataType{PriorityLabel: "opc.qos.lbl://low"})
 )
+
+var (
+	qosReceiveHigh = ua.NewExtensionObject(&ua.ReceiveQosPriorityDataType{PriorityLabel: "opc.qos.lbl://high"})
+	qosReceiveLow  = ua.NewExtensionObject(&ua.ReceiveQosPriorityDataType{PriorityLabel: "opc.qos.lbl://low"})
+)
+
+func subQos(cat string, qos ...*ua.ExtensionObject) *uafx.SubscriberQos {
+	return &uafx.SubscriberQos{QosCategory: cat, DatagramQos: qos}
+}
 
 func pubQos(cat string, qos ...*ua.ExtensionObject) *uafx.PublisherQos {
 	return &uafx.PublisherQos{QosCategory: cat, DatagramQos: qos}
@@ -64,6 +74,12 @@ func (f *fx) addReference(t *testing.T, parent *ua.NodeID, n *server.Node, name 
 // publisherQos encodes SupportedQos entries.
 func (f *fx) publisherQos(t *testing.T, qos ...*uafx.PublisherQos) []*ua.ExtensionObject {
 	t.Helper()
+	return encodeQos(t, f, qos...)
+}
+
+// encodeQos encodes SupportedQos entries of either side.
+func encodeQos[T uafx.Structure](t *testing.T, f *fx, qos ...T) []*ua.ExtensionObject {
+	t.Helper()
 	eos := []*ua.ExtensionObject{}
 	for _, q := range qos {
 		eo, err := uafx.EncodeStructure(q, uafx.NamespaceIndexes{Data: f.ns.Data, AC: f.ns.AC, CM: f.ns.CM})
@@ -84,7 +100,20 @@ func (f *fx) addPublisherCapabilities(t *testing.T, parent *ua.NodeID, key strin
 // function of the value, of SupportedQos.
 func (f *fx) addSupportedQos(t *testing.T, parent *ua.NodeID, key string, value any) {
 	t.Helper()
-	caps := f.addNode(t, parent, server.NewFolderNode(ua.NewStringNodeID(f.test, key), "PublisherCapabilities"), "PublisherCapabilities")
+	f.addCapabilities(t, "PublisherCapabilities", parent, key, value)
+}
+
+// addSubscriberCapabilities adds a SubscriberCapabilities Object below parent
+// (Part 81 §6.2.8) with a SupportedQos of the entries qos.
+func (f *fx) addSubscriberCapabilities(t *testing.T, parent *ua.NodeID, key string, qos ...*uafx.SubscriberQos) {
+	t.Helper()
+	f.addCapabilities(t, "SubscriberCapabilities", parent, key, encodeQos(t, f, qos...))
+}
+
+// addCapabilities adds the capabilities Object name with a SupportedQos.
+func (f *fx) addCapabilities(t *testing.T, name string, parent *ua.NodeID, key string, value any) {
+	t.Helper()
+	caps := f.addNode(t, parent, server.NewFolderNode(ua.NewStringNodeID(f.test, key), name), name)
 	f.addNode(t, caps.ID(), server.NewVariableNode(ua.NewStringNodeID(f.test, key+".SupportedQos"), "SupportedQos", value), "SupportedQos")
 }
 
@@ -92,6 +121,15 @@ func (f *fx) addSupportedQos(t *testing.T, parent *ua.NodeID, key string, value 
 func withQos(r *uafx.EstablishConnectionsRequest, category string, qos ...*ua.ExtensionObject) *uafx.EstablishConnectionsRequest {
 	g := r.CommunicationConfigurations[0].PubSubConfiguration.Connections[0].WriterGroups[0]
 	g.TransportSettings = ua.NewExtensionObject(&ua.DatagramWriterGroupTransport2DataType{QosCategory: category, DatagramQos: qos})
+	return r
+}
+
+// withReaderQos sets the QosCategory and DatagramQos of the DataSetReader of
+// the endpoint of r.
+func withReaderQos(r *uafx.EstablishConnectionsRequest, category string, qos ...*ua.ExtensionObject) *uafx.EstablishConnectionsRequest {
+	l := r.ConnectionEndpointConfigurations[0].CommunicationLinks.DataSetReaderRef
+	rd := r.CommunicationConfigurations[0].PubSubConfiguration.Connections[l.ConnectionIndex].ReaderGroups[l.GroupIndex].DataSetReaders[l.ElementIndex]
+	rd.TransportSettings = ua.NewExtensionObject(&ua.DatagramDataSetReaderTransportDataType{QosCategory: category, DatagramQos: qos})
 	return r
 }
 
@@ -199,6 +237,144 @@ func TestPublisherQos(t *testing.T) {
 	})
 }
 
+// TestSubscriberQos is TestPublisherQos for the QoS of the DataSetReader of a
+// subscribing endpoint against the SubscriberCapabilities of the
+// AutomationComponent, the FunctionalEntity or its InputData (Part 81
+// §6.2.4.3.9.2, §6.2.8, §6.4.2, §6.4.4).
+func TestSubscriberQos(t *testing.T) {
+	t.Parallel()
+	ctl, motion := func(f *fx) *ua.NodeID { return f.id(ctlID) }, func(f *fx) *ua.NodeID { return f.id(motionID) }
+	const inputDataID = 1220
+
+	t.Run("no capabilities", func(t *testing.T) {
+		t.Parallel()
+		f := newFX(t, fxserver.ConnectionOptions{})
+		refuseQos(t, f, withReaderQos(f.fullRequest("Q"), qosPriority, qosReceiveHigh), 1)
+		f.addNode(t, ctl(f), server.NewFolderNode(ua.NewStringNodeID(f.test, "ac.sc"), "SubscriberCapabilities"), "SubscriberCapabilities")
+		// The PublisherCapabilities are not for it.
+		f.addPublisherCapabilities(t, ctl(f), "ac.pc")
+		refuseQos(t, f, withReaderQos(f.fullRequest("Q"), qosPriority, qosReceiveHigh), 1)
+		// What is malformed is for the validation of the runtime.
+		refuseQos(t, f, withReaderQos(f.fullRequest("Q"), qosPriority), 1)
+		refuseQos(t, f, withReaderQos(f.fullRequest("Q"), qosPriority, qosHigh), 1)
+		refuseQos(t, f, withReaderQos(f.fullRequest("Q"), "", qosReceiveHigh), 1)
+		res := f.establish(t, withReaderQos(f.fullRequest("Q"), ""))
+		require.Equal(t, ua.StatusOK, res.Status)
+		require.Eventually(t, func() bool { return f.value(t, setpointID) == 42.5 }, 5*time.Second, 5*time.Millisecond)
+	})
+	t.Run("AutomationComponent", func(t *testing.T) {
+		t.Parallel()
+		f := newFX(t, fxserver.ConnectionOptions{})
+		f.addSubscriberCapabilities(t, ctl(f), "ac.sc", subQos("opc.qos.cat://other", qosReceiveHigh), subQos(qosPriority, qosReceiveLow))
+		refuseQos(t, f, withReaderQos(f.fullRequest("Q"), qosPriority, qosReceiveHigh), 0)
+		// Malformed: refused as such, not as beyond the capabilities.
+		refuseQos(t, f, withReaderQos(f.fullRequest("Q"), qosPriority, qosHigh), 1)
+		// The WriterGroup of the endpoint is not restricted by them.
+		refuseQos(t, f, withQos(f.fullRequest("Q"), qosPriority, qosHigh), 1)
+		// Best effort needs no capability.
+		res := f.establish(t, withReaderQos(f.fullRequest("Q"), ""))
+		require.Equal(t, ua.StatusOK, res.Status)
+	})
+	t.Run("FunctionalEntity", func(t *testing.T) {
+		t.Parallel()
+		f := newFX(t, fxserver.ConnectionOptions{})
+		f.addSubscriberCapabilities(t, ctl(f), "ac.sc", subQos(qosPriority, qosReceiveHigh), subQos(qosPriority, qosReceiveLow))
+		f.addSubscriberCapabilities(t, motion(f), "fe.sc")
+		refuseQos(t, f, withReaderQos(f.fullRequest("Q"), qosPriority, qosReceiveHigh), 0)
+	})
+	t.Run("InputData", func(t *testing.T) {
+		t.Parallel()
+		f := newFX(t, fxserver.ConnectionOptions{})
+		f.addSubscriberCapabilities(t, motion(f), "fe.sc", subQos(qosPriority, qosReceiveHigh))
+		f.addSubscriberCapabilities(t, f.id(inputDataID), "in.sc", subQos(qosPriority, qosReceiveLow))
+		refuseQos(t, f, withReaderQos(f.fullRequest("Q"), qosPriority, qosReceiveHigh), 0)
+	})
+	t.Run("allowed", func(t *testing.T) {
+		t.Parallel()
+		f := newFX(t, fxserver.ConnectionOptions{})
+		f.addSubscriberCapabilities(t, ctl(f), "ac.sc", subQos(qosPriority, qosReceiveLow), subQos(qosPriority118, qosReceiveHigh))
+		f.addSubscriberCapabilities(t, motion(f), "fe.sc", subQos(qosPriority, qosReceiveHigh))
+		f.addSubscriberCapabilities(t, f.id(inputDataID), "in.sc", subQos(qosPriority, qosReceiveHigh))
+		// Those of a SubFunctionalEntity whose InputData the Connection
+		// does not receive do not apply (§6.4.2).
+		f.addSubscriberCapabilities(t, f.id(axisID), "axis.sc")
+		refuseQos(t, f, withReaderQos(f.fullRequest("Q"), qosPriority, qosReceiveHigh), 1)
+		refuseQos(t, f, withReaderQos(f.fullRequest("Q"), qosPriority118, qosReceiveHigh), 1)
+	})
+	t.Run("SubFunctionalEntity", func(t *testing.T) {
+		t.Parallel()
+		// An endpoint of Motion receives the InputData of Axis: both the
+		// capabilities of Axis and of its InputData apply.
+		f := newFX(t, fxserver.ConnectionOptions{})
+		f.addSubscriberCapabilities(t, f.id(axisID), "axis.sc", subQos(qosPriority, qosReceiveHigh))
+		request := func() *uafx.EstablishConnectionsRequest {
+			r := withReaderQos(f.subscriberRequest("Q", 10, 11), qosPriority, qosReceiveHigh)
+			r.ConnectionEndpointConfigurations[0].ConnectionEndpoint.Parameter.IsPersistent = false
+			return r
+		}
+		refuseQos(t, f, request(), 1)
+		f.addSubscriberCapabilities(t, f.id(1261), "axis.in.sc")
+		refuseQos(t, f, request(), 0)
+		// Not with a Connection that does not receive them.
+		refuseQos(t, f, withReaderQos(f.fullRequest("Q"), qosPriority, qosReceiveHigh), 1)
+	})
+	t.Run("another endpoint direction", func(t *testing.T) {
+		t.Parallel()
+		// A publisher has no DataSetReader of its own: that of the same
+		// configuration is for the runtime.
+		f := newFX(t, fxserver.ConnectionOptions{})
+		f.addSubscriberCapabilities(t, ctl(f), "ac.sc")
+		r := withReaderQos(f.fullRequest("Q"), qosPriority, qosReceiveHigh)
+		el := r.ConnectionEndpointConfigurations[0]
+		el.ConnectionEndpoint.Parameter.Mode, el.ConnectionEndpoint.Parameter.InputVariableIDs = uafx.PubSubPublisher, nil
+		el.CommunicationLinks.DataSetReaderRef = nil
+		refuseQos(t, f, r, 1)
+	})
+}
+
+// TestSubscriberSupportedQosValues is TestSupportedQosValues for what is
+// particular to SubscriberQosDataType: the elements are ReceiveQosDataTypes
+// (Part 81 §10.48), and an entry of the other side is another structure.
+func TestSubscriberSupportedQosValues(t *testing.T) {
+	t.Parallel()
+	f := newFX(t, fxserver.ConnectionOptions{})
+	var v atomic.Pointer[ua.DataValue]
+	f.addCapabilities(t, "SubscriberCapabilities", f.id(ctlID), "ac.sc", v.Load)
+	var p atomic.Pointer[ua.DataValue]
+	f.addCapabilities(t, "PublisherCapabilities", f.id(ctlID), "ac.pc", p.Load)
+	good := encodeQos(t, f, subQos(qosPriority, qosReceiveHigh))
+	transmit := f.publisherQos(t, pubQos(qosPriority, qosHigh))
+	value := func(v any) *ua.DataValue { return server.DataValueFromValue(v) }
+	entries := func(q ...*uafx.SubscriberQos) any { return append(encodeQos(t, f, q...), good...) }
+	for _, s := range []struct {
+		name    string
+		value   *ua.DataValue
+		allowed bool
+	}{
+		{"match", value(good), true},
+		{"one of several", value(entries(subQos(""), subQos("opc.qos.cat://other"), subQos(qosPriority, qosReceiveLow))), true},
+		{"another PriorityLabel", value(encodeQos(t, f, subQos(qosPriority, qosReceiveLow))), false},
+		{"null", value(ua.MustVariant(nil)), false},
+		{"empty array", value([]*ua.ExtensionObject{}), false},
+		{"another type", value("opc.qos.cat://priority"), false},
+		{"valid and the structure of the publisher", value([]*ua.ExtensionObject{good[0], transmit[0]}), false},
+		{"valid and a transmit element", value(entries(subQos(qosPriority, qosHigh))), false},
+		{"valid and a type twice", value(entries(subQos(qosPriority, qosReceiveHigh, qosReceiveLow))), false},
+		{"valid and best effort with an element", value(entries(subQos("", qosReceiveHigh))), false},
+		{"valid and priority without an element", value(entries(subQos(qosPriority))), false},
+	} {
+		v.Store(s.value)
+		var applied int32
+		if s.allowed {
+			applied = 1
+		}
+		refuseQos(t, f, withReaderQos(f.fullRequest("Q"), qosPriority118, qosReceiveHigh), applied, s.name)
+	}
+	// A SubscriberQosDataType is no entry of the publisher.
+	p.Store(value(append(transmit, good...)))
+	refuseQos(t, f, withQos(f.fullRequest("Q"), qosPriority, qosHigh), 0)
+}
+
 // TestSupportedQosValues: a SupportedQos Variable that is there allows what
 // its entries have: a null value as an empty array (Part 6 §5.1.11) has
 // none, and one that cannot be read as an array of well-formed
@@ -287,6 +463,25 @@ func (f *fx) publisherRequest(name string, gid, wid uint16) *uafx.EstablishConne
 	return r
 }
 
+// subscriberRequest is a request for a persistent endpoint name that receives
+// into AxisIn with its own PubSub components.
+func (f *fx) subscriberRequest(name string, gid, wid uint16) *uafx.EstablishConnectionsRequest {
+	r := f.publisherRequest(name, gid, wid)
+	el := r.ConnectionEndpointConfigurations[0]
+	p := el.ConnectionEndpoint.Parameter
+	p.Mode, p.InputVariableIDs, p.OutputVariableIDs = uafx.PubSubSubscriber, []*ua.NodeID{f.id(fxtest.ConnAxisIn)}, nil
+	el.CommunicationLinks.DataSetReaderRef, el.CommunicationLinks.DataSetWriterRef = ref(refReader, 0, 0, 0), nil
+	rd := f.pubsubConfig(0).Connections[1].ReaderGroups[0].DataSetReaders[0]
+	rd = pubsub.SetTargetVariables(rd, pubsub.Target(f.id(fxtest.ConnAxisIn)))
+	rd.Name, rd.PublisherID, rd.WriterGroupID, rd.DataSetWriterID = name+"R", ua.MustVariant(uint16(79)), gid, wid
+	r.CommunicationConfigurations[0] = &uafx.PubSubCommunicationConfiguration{
+		PubSubConfiguration: &ua.PubSubConfiguration2DataType{Enabled: true,
+			Connections: []*ua.PubSubConnectionDataType{pubsub.AttachReaderGroups(pubsub.UDPConnection(name+"Sub", f.udp, nil), pubsub.ReaderGroup(name+"RG", rd))}},
+		ConfigurationReferences: []*ua.PubSubConfigurationRefDataType{ref(refAdd|refConn, 0, 0, 0), ref(refAdd|refRG, 0, 0, 0), ref(refAdd|refReader, 0, 0, 0)},
+	}
+	return r
+}
+
 // TestPublisherQosRejected: EstablishConnections that asks for a QoS that
 // the capabilities or the runtime refuse leaves the established endpoints,
 // the PubSub configuration with the ids and states of its components, the
@@ -296,6 +491,17 @@ func (f *fx) publisherRequest(name string, gid, wid uint16) *uafx.EstablishConne
 // has no rollback).
 func TestPublisherQosRejected(t *testing.T) {
 	t.Parallel()
+	testQosRejected(t, false)
+}
+
+// TestSubscriberQosRejected is TestPublisherQosRejected for the QoS of the
+// DataSetReader of a subscribing endpoint.
+func TestSubscriberQosRejected(t *testing.T) {
+	t.Parallel()
+	testQosRejected(t, true)
+}
+
+func testQosRejected(t *testing.T, subscriber bool) {
 	for name, mem := range map[string]*fxstore.MemoryStore{"no store": nil, "store": {}} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -340,14 +546,33 @@ func TestPublisherQosRejected(t *testing.T) {
 				setValue(t, f.srv, f.id(actualID), sent)
 				require.Eventually(t, func() bool { return f.value(t, setpointID) == sent }, 5*time.Second, 5*time.Millisecond, what)
 			}
+			bestEffort := func(r *uafx.EstablishConnectionsRequest) *uafx.EstablishConnectionsRequest {
+				if subscriber {
+					return withReaderQos(r, "")
+				}
+				return withQos(r, "")
+			}
 			request := func(name string) *uafx.EstablishConnectionsRequest {
-				r := withQos(f.publisherRequest(name, ids.WriterGroupIDs[0], ids.DataSetWriterIDs[0]), qosPriority118, qosHigh)
+				var r *uafx.EstablishConnectionsRequest
+				if subscriber {
+					r = withReaderQos(f.subscriberRequest(name, ids.WriterGroupIDs[0], ids.DataSetWriterIDs[0]), qosPriority118, qosReceiveHigh)
+				} else {
+					r = withQos(f.publisherRequest(name, ids.WriterGroupIDs[0], ids.DataSetWriterIDs[0]), qosPriority118, qosHigh)
+				}
 				r.ConnectionEndpointConfigurations[0].ConnectionEndpoint.Parameter.IsPersistent = mem != nil
 				return r
 			}
-			// modify asks for QoS of the WriterGroup that publishes.
+			// modify asks for QoS of the WriterGroup that publishes, or of the
+			// DataSetReader that receives.
 			modify := func() *uafx.EstablishConnectionsRequest {
 				r := request("Q")
+				if subscriber {
+					c := r.CommunicationConfigurations[0].PubSubConfiguration.Connections[0]
+					c.Name, c.ReaderGroups[0].Name, c.ReaderGroups[0].DataSetReaders[0].Name = subConn, rgName, readerName
+					r.CommunicationConfigurations[0].ConfigurationReferences = []*ua.PubSubConfigurationRefDataType{
+						ref(ua.PubSubConfigurationRefMaskElementModify|refReader, 0, 0, 0)}
+					return r
+				}
 				r.CommunicationConfigurations[0].PubSubConfiguration.Connections[0].Name = pubConn
 				r.CommunicationConfigurations[0].PubSubConfiguration.Connections[0].WriterGroups[0].Name = wgName
 				r.CommunicationConfigurations[0].ConfigurationReferences = []*ua.PubSubConfigurationRefDataType{
@@ -360,7 +585,11 @@ func TestPublisherQosRejected(t *testing.T) {
 			refuseQos(t, f, modify(), 1)
 			unchanged("runtime, modify")
 			// The capabilities refuse it, before the runtime.
-			f.addPublisherCapabilities(t, f.id(ctlID), "ac.pc", pubQos(qosPriority, qosLow))
+			if subscriber {
+				f.addSubscriberCapabilities(t, f.id(ctlID), "ac.sc", subQos(qosPriority, qosReceiveLow))
+			} else {
+				f.addPublisherCapabilities(t, f.id(ctlID), "ac.pc", pubQos(qosPriority, qosLow))
+			}
 			refuseQos(t, f, request("Q"), 0)
 			unchanged("capabilities, add")
 			refuseQos(t, f, modify(), 0)
@@ -385,8 +614,8 @@ func TestPublisherQosRejected(t *testing.T) {
 			}
 
 			// In best effort the reserved ids can be used.
-			res = f.establish(t, withQos(request("Q"), ""))
-			require.Equal(t, ua.StatusOK, res.Status, "%+v", res.CommunicationConfigurationResults[0])
+			res = f.establish(t, bestEffort(request("Q")))
+			require.Equal(t, ua.StatusOK, res.Status, "%+v", res.ConnectionEndpointConfigurationResults[0])
 			require.Eventually(t, func() bool { return f.value(t, setpointID) == sent }, 5*time.Second, 5*time.Millisecond)
 		})
 	}
