@@ -479,9 +479,12 @@ behaviour you may notice, and the deviations of peers are in
   Namespaces. Those in the body of a Structure without a registered Go type are
   not, as it is not decoded; those below a Go type with a Decode method of its own
   are mapped, and the ExtensionObjects there are decoded by the index they came
-  with. PromotedFields, which are not delivered, are sent as they are. The runtime
-  does not fill in the Namespaces
-  of a DataSetMetaData that has none.
+  with. PromotedFields, which are not delivered, are sent as they are. The Namespaces
+  the runtime fills in do not follow the NamespaceArray: a value with a namespace
+  the server registered after its start, also that of the diagnostics of sessions,
+  is sent as Bad_EncodingError. They are stored with the next write of the
+  configuration; until then a start fills them in from the array of that start,
+  with the ConfigurationVersion the DataSetMetaData has.
 - PubSub datagram QoS (UDP, Ethernet) is not delivered: best effort only. A
   WriterGroup, DataSetReader or PubSubConnection with a QosCategory is
   refused, as the runtime has no PriorityMappingTable (OPC 10000-22) to

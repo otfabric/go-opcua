@@ -206,7 +206,7 @@ func (w *walk) value(rv reflect.Value, bodies int) error {
 		}
 		return w.value(rv.Elem(), bodies)
 	case reflect.Struct:
-		if rv.Type() == timeType || ownNamespaces(rv) {
+		if rv.Type() == timeType || OwnNamespaces(rv.Interface()) {
 			return nil
 		}
 		for i := range rv.NumField() {
@@ -236,11 +236,11 @@ func walked(k reflect.Kind) bool {
 	return k == reflect.Pointer || k == reflect.Struct || k == reflect.Slice
 }
 
-// ownNamespaces reports whether rv is a structure with a namespace table of
-// its own: "The index used in NodeId and QualifiedNames identify an element in
-// this list" (OPC 10000-5 §12.31).
-func ownNamespaces(rv reflect.Value) bool {
-	switch x := rv.Interface().(type) {
+// OwnNamespaces reports whether v is a structure with a namespace table of its
+// own: "The index used in NodeId and QualifiedNames identify an element in this
+// list" (OPC 10000-5 §12.31).
+func OwnNamespaces(v any) bool {
+	switch x := v.(type) {
 	case ua.DataSetMetaDataType:
 		return len(x.Namespaces) > 0
 	case ua.DataTypeSchemaHeader:

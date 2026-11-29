@@ -139,6 +139,7 @@ func TestTransportSettingsRestoreV142(t *testing.T) {
 
 	opts := fxserver.ConnectionOptions{Store: store}
 	f := newFX(t, opts)
+	written := false // the records, after the start
 	check := func() {
 		t.Helper()
 		plain := f.endpointNamed("Plain")
@@ -157,7 +158,11 @@ func TestTransportSettingsRestoreV142(t *testing.T) {
 		moved := 0
 		for k, v := range before {
 			if got, ok := now[k]; ok {
-				if k != "ac/meta" {
+				switch {
+				case k == "ac/meta":
+				case written:
+					require.Equal(t, f.filled(t, k, v), got, k)
+				default:
 					require.Equal(t, v, got, k)
 				}
 				continue
@@ -170,6 +175,7 @@ func TestTransportSettingsRestoreV142(t *testing.T) {
 	check()
 	err = f.conns.RetryRestore(ctx, f.conns.Quarantined()[0].ID)
 	require.ErrorIs(t, err, fxserver.ErrQuarantine)
+	written = true
 	check()
 	f = f.restart(t, opts)
 	check()

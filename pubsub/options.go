@@ -158,6 +158,8 @@ func WithLogger(l *slog.Logger) Option {
 // the Namespaces of the DataSetMetaData, if it has any, in UADP messages (Part
 // 14 §6.2.3.2.2). f is called for every message, as the array of a server
 // grows, and must not call the runtime, which does not change the result.
+// A DataSetMetaData of a PublishedDataSet without Namespaces gets those of the
+// array, when the runtime starts or it is added to one that runs.
 // Without it the indexes of the application are those of the Namespaces of the
 // DataSetMetaData, if it has any.
 func WithNamespaceArray(f func() []string) Option {

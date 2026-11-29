@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -644,6 +645,7 @@ func TestQosRestoreV142(t *testing.T) {
 
 	opts := fxserver.ConnectionOptions{Store: store}
 	f := newFX(t, opts)
+	written := false // the records, after the start
 	check := func() {
 		t.Helper()
 		plain := f.endpointNamed("Plain")
@@ -667,7 +669,11 @@ func TestQosRestoreV142(t *testing.T) {
 		moved := 0
 		for k, v := range before {
 			if got, ok := now[k]; ok {
-				if k != "ac/meta" {
+				switch {
+				case k == "ac/meta":
+				case written:
+					require.Equal(t, f.filled(t, k, v), got, k)
+				default:
 					require.Equal(t, v, got, k)
 				}
 				continue
@@ -681,6 +687,7 @@ func TestQosRestoreV142(t *testing.T) {
 	err = f.conns.RetryRestore(ctx, f.conns.Quarantined()[0].ID)
 	require.ErrorIs(t, err, fxserver.ErrQuarantine)
 	require.ErrorContains(t, err, "TransportSettings.QosCategory")
+	written = true
 	check()
 	f = f.restart(t, opts)
 	check()
@@ -696,6 +703,31 @@ func TestQosRestoreV142(t *testing.T) {
 	require.Empty(t, f.conns.Quarantined())
 	require.NotNil(t, f.endpointNamed("Priority"))
 	require.NotNil(t, f.endpointNamed("Plain"))
+}
+
+// filled is the record v with the Namespaces that the runtime gave the
+// DataSetMetaData of the PublishedDataSet of the restored endpoint (Part 14
+// §6.2.3.2.2), the NamespaceArray of the server when it started.
+func (f *fx) filled(t *testing.T, key string, v []byte) []byte {
+	t.Helper()
+	if !strings.HasPrefix(key, "ac/pc/") {
+		return v
+	}
+	rt := f.srv.PubSub()
+	cid, ok := rt.Lookup(pubsub.KindPublishedDataSet, pubsub.Root, "PlainPDS")
+	require.True(t, ok)
+	cfg, err := rt.PublishedDataSetConfig(cid)
+	require.NoError(t, err)
+	uris := cfg.DataSetMetaData.Namespaces
+	require.NotEmpty(t, uris)
+	for i, u := range uris {
+		ns, err := f.srv.Namespace(i + 1)
+		require.NoError(t, err)
+		require.Equal(t, ns.Name(), u)
+	}
+	v, err = fxserver.WithNamespaces(v, "PlainPDS", uris)
+	require.NoError(t, err)
+	return v
 }
 
 // countValues counts the values of state that contain v.

@@ -35,6 +35,7 @@ func TestPubSubCov_DiagValue(t *testing.T) {
 	val, ok = m.diagValue(9999, "DiagnosticsLevel")
 	require.True(t, ok)
 	require.Equal(t, ua.StatusBadNodeIDUnknown, val().Status)
+	require.Equal(t, ua.StatusBadNodeIDUnknown, m.publishedMetaData(9999)().Status)
 	val, ok = m.diagValue(pubsub.Root, "TotalInformation/Classification")
 	require.True(t, ok)
 	require.Equal(t, int32(ua.PubSubDiagnosticsCounterClassificationInformation), val().Value.Value())

@@ -1331,6 +1331,14 @@ text, as in the JSON mapping. A Publisher sends a field with a namespace that th
 `Namespaces` lack as `Bad_EncodingError`: there is no index for it. Without the
 option, or without `Namespaces`, the indexes stay as they are.
 
+The DataSetMetaData of a PublishedDataSet "shall be populated with the necessary
+information", "all namespaces" included (§6.2.3.2.2). One without `Namespaces`
+gets those of the array when the runtime starts, or when it is added to a runtime
+that runs, before it is published. The array is part of the configuration from
+then on and does not change: a Publisher "should keep the namespaces array in the
+DataSetMetaData unchanged". Register the namespaces of a server before Start, or
+set `Namespaces`; a change of the array needs a new MajorVersion.
+
 The VerboseEncoding "is the recommended default encoding for DataSetMessages"
 (§7.2.5.4.2). It needs FieldEncoding2 in the JsonDataSetMessageContentMask,
 which `DefaultJSONDataSetMessageContentMask` does not have, so that subscribers

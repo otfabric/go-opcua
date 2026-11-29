@@ -5,6 +5,7 @@ package pubsub
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -388,10 +389,47 @@ func (p *PubSub) addPublishedDataSetLocked(in *ua.PublishedDataSetDataType) (Com
 		}
 	}
 	cfg.DataSetMetaData = d.md
+	if p.running {
+		p.fillNamespaces(d, p.namespaceArray())
+	}
 	p.pdss = append(p.pdss, d)
 	p.comps[d.id] = d
 	p.emit(Event{Type: EventAdded, Component: d.info()})
 	return d.id, nil
+}
+
+// fillNamespaces gives the DataSetMetaData of a PublishedDataSet that has no
+// Namespaces those of the NamespaceArray uris, all of them, so that the
+// NodeIds in it keep their indexes: they "shall be populated with the necessary
+// information. This includes all namespaces and DataTypes that are potentially
+// contained in the associated DataSetMessages" (Part 14 §6.2.3.2.2).
+// "NamespaceIndex 0 is reserved for the OPC UA namespace and it is not included
+// in this array" (Part 5 §12.31). "A Publisher should keep the namespaces array
+// in the DataSetMetaData unchanged even if the order of namespaces is changed":
+// it is done once, when the runtime starts or the PublishedDataSet is added to
+// one that runs, before it is published, and the array is configuration from
+// then on. The DataSetMetaData is replaced, as others may read it.
+func (p *PubSub) fillNamespaces(d *publishedDataSet, uris []string) {
+	if len(uris) < 2 {
+		return
+	}
+	filled := func(md *ua.DataSetMetaDataType) *ua.DataSetMetaDataType {
+		if len(md.Namespaces) > 0 {
+			return md
+		}
+		cp := *md
+		cp.Namespaces = slices.Clone(uris[1:])
+		return &cp
+	}
+	d.md = filled(d.md)
+	d.cfg.DataSetMetaData = d.md
+	if d.action == nil {
+		return
+	}
+	d.action.RequestDataSetMetaData = filled(d.action.RequestDataSetMetaData)
+	if src, ok := eoValue(d.cfg.DataSetSource).(*ua.PublishedActionMethodDataType); ok {
+		src.RequestDataSetMetaData = d.action.RequestDataSetMetaData
+	}
 }
 
 // completeMetaData returns the DataSetMetaData of a PublishedDataSet with the
