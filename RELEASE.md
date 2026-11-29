@@ -356,6 +356,8 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 
 ### Tests
 
+- server: `TestSample_KeepsParametersOfItsBegin`: ModifyMonitoredItems while a sample is being read gives the new client handle, filter and timestamps to the samples begun after it only.
+- conformance/session: `TestClient_ServerPublishedOnAnotherPort` takes its fixed port with `testport.BindTCP`.
 - `TestSecurity_ApplicationURI` (`conformance/security`) and `TestVerifyServerApplicationURI`: the ApplicationUri check of CreateSession in both directions.
 - `TestWithDefaultCertificate*`, `internal/appcert` and, over the wire, `TestSecurity_ClientDefaultCertificate` (`conformance/security`): the default certificate of a client that is created, kept, refused and trusted by a server.
 - Obsolete security policies: `TestAllowObsoleteSecurityPolicies`, `TestObsoleteUserTokenPolicy`, `TestSelectEndpointObsolete`, `TestObsoleteSecurityPolicyWarning`, `TestObsoleteSecurityPolicies` (`uasc`), `TestRegistration_ObsoletePolicies` (`server`) and, over the wire, `TestSecurity_ObsoletePolicies` (`conformance/security`).

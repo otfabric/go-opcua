@@ -194,3 +194,52 @@ func TestSample_StampedWhenRead(t *testing.T) {
 	require.NotZero(t, dv.EncodingMask&ua.DataValueServerTimestamp)
 	require.True(t, dv.ServerTimestamp.Before(late), "stamped %v after the read", dv.ServerTimestamp.Sub(late))
 }
+
+// TestSample_KeepsParametersOfItsBegin: ModifyMonitoredItems while the value of
+// a sample is being read does not give that sample the new parameters. With
+// them a sample taken without a sampling interval was reported as one of the
+// new interval, a moment after the sample before it.
+func TestSample_KeepsParametersOfItsBegin(t *testing.T) {
+	f := newSamplerFixture(t)
+	sess := f.srv.sb.NewSession()
+	f.sub.Session = sess
+	nodeID := f.node("modified")
+	entered, release := make(chan struct{}, 1), make(chan struct{})
+	f.ns.AddNode(NewVariableNode(nodeID, "modified", ValueFunc(func() *ua.DataValue {
+		entered <- struct{}{}
+		<-release
+		return &ua.DataValue{EncodingMask: ua.DataValueValue, Value: ua.MustVariant(int32(1))}
+	})))
+	item := f.add(1, nodeID, func(mi *MonitoredItem) { mi.timestampsToReturn = ua.TimestampsToReturnServer })
+	f.svc.Mu.Lock()
+	item.filter = defaultDataChangeFilter()
+	p := f.svc.beginRead(item, time.Now(), false)
+	f.svc.Mu.Unlock()
+	done := make(chan struct{})
+	go func() { defer close(done); f.svc.takeSample(p) }()
+	<-entered
+
+	resp, err := f.svc.ModifyMonitoredItems(context.Background(), nil, &ua.ModifyMonitoredItemsRequest{
+		RequestHeader:      &ua.RequestHeader{RequestHandle: 1, AuthenticationToken: sess.AuthTokenID},
+		SubscriptionID:     f.sub.ID,
+		TimestampsToReturn: ua.TimestampsToReturnNeither,
+		ItemsToModify: []*ua.MonitoredItemModifyRequest{{
+			MonitoredItemID:     item.ID,
+			RequestedParameters: &ua.MonitoringParameters{ClientHandle: 2, SamplingInterval: 3_600_000, QueueSize: 10},
+		}},
+	}, 1)
+	require.NoError(t, err)
+	require.Equal(t, ua.StatusOK, resp.(*ua.ModifyMonitoredItemsResponse).Results[0].StatusCode)
+	close(release)
+	<-done
+
+	// A change now waits for the new interval, which counts from that sample.
+	f.srv.ChangeNotification(nodeID)
+	f.svc.Mu.Lock()
+	defer f.svc.Mu.Unlock()
+	require.Len(t, item.queue, 1)
+	require.Equal(t, uint32(1), item.queue[0].ClientHandle)
+	require.NotZero(t, item.queue[0].Value.EncodingMask&ua.DataValueServerTimestamp)
+	require.Equal(t, item.lastSampled.Add(time.Hour), item.sampleDue)
+	require.Equal(t, uint32(2), f.svc.beginRead(item, time.Now(), false).clientHandle)
+}
