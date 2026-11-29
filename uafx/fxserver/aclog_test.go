@@ -165,7 +165,7 @@ func TestAutomationComponentLog(t *testing.T) {
 	assert.Equal(t, fxserver.SeverityInformation, est.Severity)
 	assert.True(t, sameNode(methodResult, est.EventType))
 	assert.True(t, sameNode(f.id(ctlID), est.SourceNode))
-	assert.Equal(t, "Method/EstablishConnections", est.SourceName)
+	assert.Equal(t, "Attribute/Call", est.SourceName)
 	assert.Equal(t, map[string]any{"StatusCodeId": ua.StatusOK}, data(est))
 	require.NotNil(t, est.TraceContext)
 	assert.Equal(t, trace.String(), est.TraceContext.TraceID.String())
@@ -177,7 +177,7 @@ func TestAutomationComponentLog(t *testing.T) {
 	assert.Equal(t, map[string]any{"StatusCodeId": ua.StatusBadInvalidArgument, "ErrorCode": ua.StatusBadInvalidArgument}, data(bad))
 	assert.True(t, bad.TraceContext == nil || bad.TraceContext.SpanID == 0, "no SpanContext, no TraceContext")
 
-	assert.Equal(t, "Method/CloseConnections", closed.SourceName)
+	assert.Equal(t, "Attribute/Call", closed.SourceName)
 	assert.Equal(t, map[string]any{"StatusCodeId": closeSC, "ErrorCode": closeSC}, data(closed))
 
 	assert.Equal(t, fxserver.SeverityWarning, clean.Severity)

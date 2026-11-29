@@ -79,10 +79,11 @@ func newCMServer(t *testing.T, m *fxcm.Manager) *cmServer {
 	return newCMServerWith(t, fxserver.ConnectionManagerOptions{Manager: m, Editable: true, File: true})
 }
 
-// newCMServerWith is newCMServer with opts.
-func newCMServerWith(t *testing.T, opts fxserver.ConnectionManagerOptions) *cmServer {
+// newCMServerWith is newCMServer with opts; srvOpts are added to the options
+// of the server.
+func newCMServerWith(t *testing.T, opts fxserver.ConnectionManagerOptions, srvOpts ...server.Option) *cmServer {
 	t.Helper()
-	srv, err := server.New(
+	srv, err := server.New(append([]server.Option{
 		server.EndPoint("localhost", 0),
 		server.InsecureNoSecurity(),
 		server.EnableAuthMode(ua.UserTokenTypeAnonymous),
@@ -90,7 +91,7 @@ func newCMServerWith(t *testing.T, opts fxserver.ConnectionManagerOptions) *cmSe
 		server.WithRoleMapper(func(tok ua.IdentityToken) []*ua.NodeID {
 			return append(server.DefaultRoleMapper(tok), fxserver.ConfigureAdmin())
 		}),
-	)
+	}, srvOpts...)...)
 	require.NoError(t, err)
 	ns, err := fxserver.AddModel(srv, fxserver.ModelCM)
 	require.NoError(t, err)

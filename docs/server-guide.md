@@ -1140,7 +1140,21 @@ err := s.EmitBaseEvent(nodeID, &server.BaseEvent{
     Message:    &ua.LocalizedText{Text: "Temperature exceeded 100°C"},
     Severity:   500,
 })
+
+// The same event at the Server Object, the notifiers given and those above
+// them (HasNotifier): one event with one EventId
+s.ReportEvent(&server.BaseEvent{ /* ... */ }, nodeID)
 ```
+
+The server provides what an event always has and the application leaves unset
+(Part 5 §6.4.2): the EventId, the EventType (BaseEventType), the Time and the
+ReceiveTime (the time of the report), and the Message (the BrowseName of the
+SourceNode, or of the notifier). The SourceNode, SourceName and Severity are the
+application's. A `BaseEvent` without an EventID gets another EventId in every
+call of `EmitBaseEvent`: for one event at several nodes use `ReportEvent`, or set
+the EventID. "All Events of the Server shall be accessible subscribing to the
+Events of the Server Object" (Part 5 §8.3.2), which `EmitBaseEvent` on another
+node does not do.
 
 ### Model change and semantic change events
 

@@ -1776,7 +1776,7 @@ func (c *Connections) auditCall(ctx context.Context, ac *automationComponent, me
 	c.srv.ReportAuditEvent(ctx, &server.BaseEvent{
 		EventType:  ua.NewNumericNodeID(c.ns.Data, fxdataid.AuditUpdateMethodResultEventType),
 		SourceNode: ac.id,
-		SourceName: "Method/" + name,
+		SourceName: sourceCall,
 		Message:    ua.NewLocalizedText(msg),
 		Fields:     fields,
 	}, ac.id)

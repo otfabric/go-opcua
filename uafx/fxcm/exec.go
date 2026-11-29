@@ -11,6 +11,7 @@ import (
 	"math/rand/v2"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/otfabric/go-opcua"
@@ -35,8 +36,10 @@ type run struct {
 	// meanwhile.
 	gen uint64
 	fp  []byte
-	// trace is the TraceId of the calls of the run (traced).
+	// trace is the TraceId of the calls of the run (traced), calls counts
+	// them for their AuditEntryIds (audited).
 	trace *ua.GUID
+	calls atomic.Uint32
 
 	acs []*acRun
 	eps []*epRun
@@ -207,8 +210,9 @@ func (m *Manager) execute(ctx context.Context, s *set, r *Run, prev State) *RunR
 			x.eps = append(x.eps, &epRun{x: x, e: e})
 		}
 	}
-	// EC-12: the AuditEntryId of the calls of the run.
-	ctx = opcua.WithAuditEntryID(ctx, fmt.Sprintf("fxcm:%s:run:%d", r.key, r.id))
+	// EC-12: the AuditEntryId of the requests of the run; each
+	// EstablishConnections and CloseConnections call has its own (audited).
+	ctx = opcua.WithAuditEntryID(ctx, x.auditEntry())
 	x.j.tx = r.tx
 	if err := x.startJournal(); err != nil {
 		// No run record, no call (design §6.3).
@@ -1441,11 +1445,11 @@ func (x *run) call(ctx context.Context, a *acRun, req *uafx.EstablishConnections
 	cctx, cancel := context.WithTimeout(ctx, x.m.opts.CallTimeout)
 	defer cancel()
 	cctx, trace := x.traced(cctx)
+	cctx, ev := x.audited(cctx, a.t, "EstablishConnections", a.node, a.establish, args)
+	ev.Connections, ev.CommandMask, ev.Trace = callConnections(a, req), req.CommandMask, trace
 	x.m.counters.establish.Add(1)
 	out, err := a.t.sess.Call(cctx, &ua.CallMethodRequest{ObjectID: a.node, MethodID: a.establish, InputArguments: args})
 	x.crashPoint("call.after-send")
-	ev := Event{Kind: EventCall, Set: x.r.key, Run: x.r.id, Method: "EstablishConnections", Address: a.addr.Address,
-		Connections: callConnections(a, req), CommandMask: req.CommandMask, Trace: trace}
 	defer func() { x.m.observe(ev) }()
 	if err != nil {
 		x.m.counters.establishFailed.Add(1)
@@ -1455,7 +1459,7 @@ func (x *run) call(ctx context.Context, a *acRun, req *uafx.EstablishConnections
 		ev.Err = err
 		return nil, err, true
 	}
-	ev.Status = out.StatusCode
+	ev.Status, ev.OutputArguments = out.StatusCode, out.OutputArguments
 	if out.StatusCode != ua.StatusGood {
 		x.m.counters.establishFailed.Add(1)
 	}
@@ -2552,7 +2556,7 @@ func (x *run) closeOn(ctx context.Context, addr ServerAddress, ac *ua.NodeID, re
 // closeSent calls CloseConnections for the records send of recs; the
 // results are by index of recs.
 func (x *run) closeSent(ctx context.Context, t *target, ac *ua.NodeID, recs []*record, send []int, remove bool) ([]ua.StatusCode, string, error) {
-	addr, sess := t.addr, t.sess
+	sess := t.sess
 	_, closeM, _, err := methodsOf(ctx, t, ac)
 	if err != nil {
 		f := failureOf(err, uafx.FxErrorCloseConnectionError)
@@ -2581,12 +2585,18 @@ func (x *run) closeSent(ctx context.Context, t *target, ac *ua.NodeID, recs []*r
 	cctx, cancel := context.WithTimeout(ctx, x.m.opts.CallTimeout)
 	defer cancel()
 	cctx, trace := x.traced(cctx)
-	x.m.counters.close.Add(1)
-	ev := Event{Kind: EventCall, Set: x.r.key, Run: x.r.id, Method: "CloseConnections", Address: addr.Address,
-		Connections: recordConnections(recs, send), Trace: trace}
-	defer func() { x.m.observe(ev) }()
 	in := fxmethod.AutomationComponentTypeCloseConnectionsInput{ConnectionEndpoints: nodes, Remove: remove}
-	out, err := sess.Call(cctx, &ua.CallMethodRequest{ObjectID: ac, MethodID: closeM, InputArguments: in.Pack()})
+	args := in.Pack()
+	cctx, ev := x.audited(cctx, t, "CloseConnections", ac, closeM, args)
+	ev.Connections, ev.Trace = recordConnections(recs, send), trace
+	x.m.counters.close.Add(1)
+	defer func() { x.m.observe(ev) }()
+	// failed reports an error of the whole call: of each of its endpoints.
+	failed := func(st ua.StatusCode, format string, a ...any) error {
+		ev.Failures = closeFailures(recs, send, nil, Failure{FxError: uafx.FxErrorCloseConnectionError, Status: st})
+		return failure(uafx.FxErrorCloseConnectionError, st, format, a...)
+	}
+	out, err := sess.Call(cctx, &ua.CallMethodRequest{ObjectID: ac, MethodID: closeM, InputArguments: args})
 	if err != nil {
 		x.m.counters.closeFailed.Add(1)
 		ev.Err = err
@@ -2594,24 +2604,25 @@ func (x *run) closeSent(ctx context.Context, t *target, ac *ua.NodeID, recs []*r
 		if errors.Is(err, context.DeadlineExceeded) {
 			f.Status = ua.StatusBadTimeout
 		}
-		return nil, k, failure(uafx.FxErrorCloseConnectionError, f.Status, "CloseConnections: %v", err)
+		return nil, k, failed(f.Status, "CloseConnections: %v", err)
 	}
-	ev.Status = out.StatusCode
+	ev.Status, ev.OutputArguments = out.StatusCode, out.OutputArguments
 	if out.StatusCode != ua.StatusGood {
 		x.m.counters.closeFailed.Add(1)
 	}
 	if bad(out.StatusCode) {
 		proven = !ambiguousStatus(out.StatusCode)
-		return nil, k, failure(uafx.FxErrorCloseConnectionError, out.StatusCode, "CloseConnections")
+		return nil, k, failed(out.StatusCode, "CloseConnections")
 	}
 	var res fxmethod.AutomationComponentTypeCloseConnectionsOutput
 	if err := res.Unpack(out.OutputArguments); err != nil {
-		return nil, k, failure(uafx.FxErrorCloseConnectionError, ua.StatusBadUnexpectedError, "CloseConnections: %v", err)
+		return nil, k, failed(ua.StatusBadUnexpectedError, "CloseConnections: %v", err)
 	}
 	results := res.Results
 	if len(results) != len(send) {
-		return nil, k, failure(uafx.FxErrorCloseConnectionError, ua.StatusBadUnexpectedError, "CloseConnections: %d results for %d endpoints", len(results), len(send))
+		return nil, k, failed(ua.StatusBadUnexpectedError, "CloseConnections: %d results for %d endpoints", len(results), len(send))
 	}
+	ev.Failures = closeFailures(recs, send, results, Failure{})
 	proven = !slices.ContainsFunc(results, ambiguousStatus)
 	byRec := make([]ua.StatusCode, len(recs))
 	for j, i := range send {

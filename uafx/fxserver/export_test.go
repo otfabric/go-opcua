@@ -12,7 +12,7 @@ import (
 )
 
 // LogEvent records e in the ConnectionManagerLog of c as apply does.
-func LogEvent(c *ConnectionManager, e fxcm.Event) { c.logEvent(e) }
+func LogEvent(c *ConnectionManager, e fxcm.Event) { c.followEvent(e) }
 
 // SetPubSubOps replaces the runtime operations that close ConnectionEndpoints;
 // a nil function keeps the current one.

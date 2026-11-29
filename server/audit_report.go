@@ -4,7 +4,6 @@ package server
 
 import (
 	"context"
-	"time"
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
@@ -15,11 +14,12 @@ import (
 // companion specification defines, when auditing is on ([WithAuditing]); it
 // returns whether the event was reported.
 //
-// The event goes to the event items of the Server object and of the
-// notifiers given. Like the audit events of the server itself, only the
-// sessions an [EventAccessController] allows receive it. ReportAuditEvent
-// sets what ev leaves unset: the EventId, the Time, the Severity (100) and
-// the AuditEventType fields ActionTimeStamp, ServerId, ClientAuditEntryId
+// The event goes to the event items of the Server object, of the notifiers
+// given and of those above them ([Server.ReportEvent]). Like the audit events
+// of the server itself, only the sessions an [EventAccessController] allows
+// receive it. ReportAuditEvent sets what ev leaves unset: the fields of
+// [BaseEvent] the server provides, the Severity (100), the SourceNode (the
+// Server Object) and the AuditEventType fields ActionTimeStamp, ServerId, ClientAuditEntryId
 // and ClientUserId, the last two from the [MethodCaller] of ctx. ev.Fields
 // should carry Status and the fields of the event type. A subscription
 // whose event queue is full is waited for a while (as for the events of
@@ -28,17 +28,17 @@ func (s *Server) ReportAuditEvent(ctx context.Context, ev *BaseEvent, notifiers 
 	if ev == nil || !s.auditing.Load() {
 		return false
 	}
-	now := time.Now()
+	now := s.now()
 	e := *ev
 	e.audit = true
-	if e.EventID == nil {
-		e.EventID = newEventID()
-	}
-	if e.Time == nil {
-		e.Time = now
-	}
 	if e.Severity == 0 {
 		e.Severity = 100
+	}
+	if e.SourceNode == nil {
+		// "SubTypes of AuditEventType may define the Node to assign to the
+		// SourceNode Property, if not defined the SourceNode Property shall
+		// be set to the Server Node" (Part 5 §6.4.3).
+		e.SourceNode = ua.NewNumericNodeID(0, id.Server)
 	}
 	f := make(map[string]*ua.Variant, len(ev.Fields)+5)
 	for k, v := range ev.Fields {
@@ -61,21 +61,6 @@ func (s *Server) ReportAuditEvent(ctx context.Context, ev *BaseEvent, notifiers 
 	}
 	e.Fields = f
 
-	serverObj := ua.NewNumericNodeID(0, id.Server)
-	s.emitEvent(serverObj, &e, true)
-	for i, n := range notifiers {
-		if n == nil || n.Equal(serverObj) {
-			continue
-		}
-		dup := false
-		for _, m := range notifiers[:i] {
-			if m != nil && m.Equal(n) {
-				dup = true
-			}
-		}
-		if !dup {
-			s.emitEvent(n, &e, true)
-		}
-	}
+	s.ReportEvent(&e, notifiers...)
 	return true
 }
