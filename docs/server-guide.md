@@ -792,9 +792,12 @@ answers them with `Bad_ServiceUnsupported`. Turn them on with
 - an `AccessController` that implements `NodeManagementAccessController`
   (`CheckAddNodes`, `CheckDeleteNodes`, `CheckAddReferences`,
   `CheckDeleteReferences`) decides each operation; `RBACAccessController`
-  does, from the AddNode, DeleteNode, AddReference and RemoveReference
-  permissions, which a node or the DefaultRolePermissions of its namespace
-  must grant explicitly (a node without either refuses node management);
+  does, from the DeleteNode, AddReference and RemoveReference permissions,
+  which a node or the DefaultRolePermissions of its namespace must grant
+  explicitly (a node without either refuses node management). AddNodes needs
+  AddNode in the DefaultRolePermissions of the namespace of the new node
+  (`Server.SetNamespaceDefaults`), the only place Part 3 §8.55 has it in, and
+  AddReference of the parent;
 - any other controller, `DefaultAccessController` included, is asked
   `CheckWrite` for the node the operation changes (the parent of AddNodes,
   the node of DeleteNodes, the source node of the reference services), and
@@ -803,11 +806,27 @@ answers them with `Bad_ServiceUnsupported`. Turn them on with
   allowed).
 
 A Node of any NodeClass is added with the NodeAttributes it specifies (Part 4
-§7.24) and the defaults for the others, below its parent by a ReferenceType of any
-namespace and with its TypeDefinition. Attributes that do not belong to the
-NodeClass are `Bad_NodeAttributesInvalid`, a ReferenceType that is abstract or not
-hierarchical `Bad_ReferenceNotAllowed`, and a TypeDefinition of another NodeClass
+§7.24) and the defaults for the others, for a Variable those of its VariableType,
+below its parent by a ReferenceType of any namespace and with its TypeDefinition.
+Attributes that do not belong to the NodeClass are `Bad_NodeAttributesInvalid`, a
+ReferenceType that is abstract or not hierarchical `Bad_ReferenceNotAllowed`, no
+parent `Bad_ParentNodeIdInvalid`, a BrowseName that the parent has already by this
+ReferenceType `Bad_BrowseNameDuplicated`, and a TypeDefinition that is missing for
+an Object or a Variable, abstract or of another NodeClass
 `Bad_TypeDefinitionInvalid` (§5.8.2.4).
+
+The server assigns the NodeId when the request has a null one: in the namespace of
+the parent, or of the BrowseName, or else in the first `NodeNameSpace` after
+namespace 0. A NodeId it cannot use is `Bad_NodeIdRejected`: one of an unknown
+namespace, or of one that keeps no Nodes (a `MapNamespace`).
+
+Beneath an Object or a Variable the server adds the Nodes with the ModellingRule
+Mandatory that the type and its supertypes declare, and those beneath them (§5.8.2.1,
+Part 3 §6.4.2): copies of the InstanceDeclarations with their Attributes, Values and
+RolePermissions, in the namespace of the Node; a Method is the InstanceDeclaration
+itself. A type that needs more than 1000 is `Bad_ResourceUnavailable`. DeleteNodes of
+the Node deletes them as well (§5.8.4.1), except those that another Node has or that
+the user may not delete.
 
 AddReferences takes a target on another server, by the TargetServerUri or a
 ServerIndex (§5.8.3). The server adds the URI to its ServerArray, at most 1000 of
@@ -1157,6 +1176,13 @@ When you change a node value, notify the server so it can push updates to subscr
 ```go
 // Using MapNamespace — automatic with SetValue()
 data.SetValue("temperature", 25.0)  // Subscribers notified automatically
+
+// or with Mu locked, when several values change at once: the subscribers are
+// notified when it is unlocked.
+data.Mu.Lock()
+data.Data["temperature"] = 25.5
+data.ChangeNotification("temperature")
+data.Mu.Unlock()
 
 // Using NodeNameSpace — call ChangeNotification after updating.
 // NodeNameSpace.SetAttribute applies the AccessLevel of the node, as for a
@@ -1701,7 +1727,9 @@ Requests the server cannot honour are rejected per item:
 
 `ModifyMonitoredItems` validates a new filter the same way; an item whose new
 filter is rejected keeps its current parameters. A modify without a filter
-restores the default.
+restores the default. An event item keeps its parameters as well when its new
+filter is not valid: `BadEventFilterInvalid` for none or one without select
+clauses, `BadFilterNotAllowed` for a `DataChangeFilter` or an `AggregateFilter`.
 
 To make a variable usable with a percent deadband, give it an `EURange`
 property holding a `ua.Range`:

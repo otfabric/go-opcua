@@ -1068,7 +1068,7 @@ Code in the server that calls `Node.SetAttribute` directly is not subject to the
 
 ### Node Management
 
-AddNodes, AddReferences, DeleteNodes and DeleteReferences are off unless the server is created with `server.EnableNodeManagement()` (`Bad_ServiceUnsupported` otherwise). When enabled, an AccessController that implements `NodeManagementAccessController` decides each operation (`RBACAccessController`: the AddNode, DeleteNode, AddReference and RemoveReference permissions, granted explicitly); any other controller is asked `CheckWrite` for the changed node, and namespace 0 cannot be changed. See the [server guide](server-guide.md#dynamic-node-management).
+AddNodes, AddReferences, DeleteNodes and DeleteReferences are off unless the server is created with `server.EnableNodeManagement()` (`Bad_ServiceUnsupported` otherwise). When enabled, an AccessController that implements `NodeManagementAccessController` decides each operation (`RBACAccessController`: the DeleteNode, AddReference and RemoveReference permissions, granted explicitly; AddNodes needs AddNode in the DefaultRolePermissions of the namespace of the new node, and AddReference of the parent); any other controller is asked `CheckWrite` for the changed node, and namespace 0 cannot be changed. See the [server guide](server-guide.md#dynamic-node-management).
 
 ---
 

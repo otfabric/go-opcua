@@ -49,7 +49,8 @@ func (r *eventItemRegistry) get(itemID uint32) *EventMonitoredItem {
 	return r.items[itemID]
 }
 
-// validateEventFilter validates an EventFilter for CreateMonitoredItems.
+// validateEventFilter validates an EventFilter for CreateMonitoredItems and
+// ModifyMonitoredItems.
 // Returns (EventMonitoredItem, EventFilterResult, StatusCode).
 // If StatusCode is not OK, the filter is rejected.
 //

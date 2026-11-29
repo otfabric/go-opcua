@@ -34,6 +34,8 @@ type NodeManagementService struct {
 //   - An [AccessController] that implements [NodeManagementAccessController]
 //     decides every operation ([RBACAccessController] does, from the
 //     AddNode, DeleteNode, AddReference and RemoveReference permissions).
+//     The RequestedNewNodeID of an AddNodesItem it is asked about is the one
+//     that the server assigned, where the client requested none.
 //   - Any other AccessController, the [DefaultAccessController] included, is
 //     asked CheckWrite for the node the operation changes: the parent of
 //     AddNodes, the node of DeleteNodes and the source node of
