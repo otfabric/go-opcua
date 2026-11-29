@@ -1010,6 +1010,11 @@ func (s *SessionService) decryptEccSecret(sc *uasc.SecureChannel, sess *session,
 		return nil, ua.StatusBadIdentityTokenInvalid
 	}
 	clientCert := sc.RemoteCertificate()
+	if s.srv.isVirtualChannel(sc) {
+		// The channel has none: the one of CreateSession, whose key the
+		// ClientSignature of this ActivateSession proved (Part 6 §7.4.1).
+		clientCert = sess.remoteCertificate
+	}
 	if len(clientCert) == 0 {
 		return nil, ua.StatusBadIdentityTokenInvalid
 	}
