@@ -379,6 +379,16 @@ onto the PubSub configuration (Part 84 ConformanceUnits UAFX
 ConnectionManager PubSubCommunicationFlowConfiguration Qos and
 SubscriberConfiguration ReceiveQos).
 
+## Release housekeeping
+
+- v1.43.0: `.otfabric/docsync.json` accepts the DS-REL finding of v1.43.0,
+  whose notes are older than a day while it is developed. Remove the entry in
+  a PR of its own right after v1.43.0 is tagged: before the tag, the removal
+  fails the check it restores.
+- docsync: DS-REL does not tell notes of a release under development from
+  those of a forgotten one. Follow-up there: an explicit draft state of a
+  release section, with the rule enforced for finalized notes.
+
 ## Later, on demand
 
 OpenAPI mapping (Part 6 Annex G), Parts 82 and 83, TSN, AMQP over
