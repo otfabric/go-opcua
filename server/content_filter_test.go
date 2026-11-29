@@ -328,8 +328,9 @@ func TestFilter_RelatedTo(t *testing.T) {
 	f := &ua.ContentFilter{Elements: []*ua.ContentFilterElement{
 		cfe(ua.FilterOperatorRelatedTo,
 			lit(ua.MustVariant(ua.NewNumericNodeID(0, id.BaseObjectType))),
-			lit(ua.MustVariant(ua.NewNumericNodeID(0, id.HasComponent))),
 			lit(ua.MustVariant(ua.NewNumericNodeID(0, id.BaseDataVariableType))),
+			lit(ua.MustVariant(ua.NewNumericNodeID(0, id.HasComponent))),
+			lit(ua.MustVariant(uint32(1))), lit(ua.MustVariant(true)), lit(ua.MustVariant(true)),
 		),
 	}}
 	require.Equal(t, tvlTrue, evalFilter(srv, parent, f))

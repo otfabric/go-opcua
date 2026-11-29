@@ -37,6 +37,8 @@ func evalWithStatus(srv *Server, node *Node, elements ...*ua.ContentFilterElemen
 		typeDef:  nodeTypeDefinition(node),
 		elements: elements,
 		visiting: make([]bool, len(elements)),
+
+		relatedLeft: maxPathReferences,
 	}
 	return ev.evalElement(0)
 }
@@ -229,8 +231,10 @@ func TestFilter_NullPropagation(t *testing.T) {
 		{"oftype on untyped node", cfe(ua.FilterOperatorOfType, nodeID), false},
 		{"inview null node id", cfe(ua.FilterOperatorInView, lit(ua.MustVariant(ua.NewTwoByteNodeID(0)))), false},
 		{"inview non node id", cfe(ua.FilterOperatorInView, i32(1)), false},
-		{"relatedto with null operand", cfe(ua.FilterOperatorRelatedTo, nodeID, null, nodeID), nil},
-		{"relatedto on untyped node", cfe(ua.FilterOperatorRelatedTo, nodeID, nodeID, nodeID), false},
+		{"relatedto with null operand", cfe(ua.FilterOperatorRelatedTo, nodeID, null, nodeID, i32(1), null, null), false},
+		{"relatedto on untyped node", cfe(ua.FilterOperatorRelatedTo, lit(ua.MustVariant(ua.NewNumericNodeID(0, id.BaseObjectType))),
+			lit(ua.MustVariant(ua.NewNumericNodeID(0, id.BaseObjectType))), lit(ua.MustVariant(ua.NewNumericNodeID(0, id.HasComponent))),
+			lit(ua.MustVariant(uint32(1))), null, null), false},
 		{"bitwise and with null", cfe(ua.FilterOperatorBitwiseAnd, null, i32(1)), nil},
 		{"bitwise or with string", cfe(ua.FilterOperatorBitwiseOr, str("a"), i32(1)), nil},
 		{"bitwise and", cfe(ua.FilterOperatorBitwiseAnd, i32(12), i32(10)), int64(8)},
@@ -341,23 +345,35 @@ func TestFilter_RelatedToHops(t *testing.T) {
 	mid.AddRef(leaf, id.Organizes, true) // wrong reference type for the query below
 	mid.AddRef(leaf, id.HasComponent, true)
 
-	related := func(node *Node, hops ...*ua.ExtensionObject) tvl {
-		ops := append([]*ua.ExtensionObject{
+	related := func(node *Node, hops *ua.ExtensionObject) tvl {
+		ops := []*ua.ExtensionObject{
 			lit(ua.MustVariant(ua.NewNumericNodeID(0, id.BaseObjectType))),
-			lit(ua.MustVariant(ua.NewNumericNodeID(0, id.HasComponent))),
 			lit(ua.MustVariant(ua.NewNumericNodeID(0, id.BaseDataVariableType))),
-		}, hops...)
+			lit(ua.MustVariant(ua.NewNumericNodeID(0, id.HasComponent))),
+			hops, lit(ua.MustVariant(false)), lit(nil),
+		}
 		return evalFilter(srv, node, &ua.ContentFilter{Elements: []*ua.ContentFilterElement{cfe(ua.FilterOperatorRelatedTo, ops...)}})
 	}
 
-	require.Equal(t, tvlFalse, related(top), "leaf is two hops away, default is one")
-	require.Equal(t, tvlFalse, related(top, lit(ua.MustVariant(uint32(1)))))
-	require.Equal(t, tvlTrue, related(top, lit(ua.MustVariant(uint32(2)))))
-	require.Equal(t, tvlTrue, related(top, lit(ua.MustVariant(int32(5)))))
-	require.Equal(t, tvlFalse, related(top, lit(ua.MustVariant(int32(0)))), "non-positive hop count falls back to one")
-	require.Equal(t, tvlFalse, related(top, lit(nil)), "null hop count falls back to one")
-	require.Equal(t, tvlTrue, related(mid))
-	require.Equal(t, tvlFalse, related(leaf), "source type does not match")
+	u32 := func(n uint32) *ua.ExtensionObject { return lit(ua.MustVariant(n)) }
+	require.Equal(t, tvlFalse, related(top, u32(1)), "leaf is two hops away")
+	require.Equal(t, tvlTrue, related(top, u32(2)))
+	require.Equal(t, tvlFalse, related(top, u32(3)), "checked at the depth specified by the hop")
+	require.Equal(t, tvlTrue, related(top, u32(4)), "by the loop")
+	require.Equal(t, tvlTrue, related(top, u32(0)), "any depth")
+	require.Equal(t, tvlFalse, related(top, lit(nil)), "a hop count that does not resolve")
+	require.Equal(t, tvlTrue, related(mid, u32(1)))
+	require.Equal(t, tvlFalse, related(leaf, u32(1)), "source type does not match")
+	for want, hops := range map[tvl][]any{
+		// "implicitly convertible to UInt32" (Table 121).
+		tvlTrue:  {byte(2), uint16(2), int8(2), int16(2), "2"},
+		tvlFalse: {true, "x", int32(2), int64(2), uint64(2), float64(2), int8(-2), int16(-2)},
+	} {
+		for _, h := range hops {
+			require.Equal(t, want, related(top, lit(ua.MustVariant(h))), "%T %v", h, h)
+		}
+	}
+	require.Equal(t, tvlTrue, related(top, lit(ua.MustVariant(false))), "0: any depth")
 
 	// Without the leaf the top<->mid cycle must terminate.
 	require.True(t, mid.RemoveRef(ua.NewExpandedNodeID(leaf.ID(), "", 0), ua.NewNumericNodeID(0, id.HasComponent), true))

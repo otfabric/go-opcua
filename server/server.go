@@ -1350,6 +1350,9 @@ func (s *Server) ns0() NameSpace {
 }
 
 func (s *Server) Node(nid *ua.NodeID) *Node {
+	if nid == nil {
+		return nil
+	}
 	v := s.nsView.Load()
 	if v == nil {
 		return nil

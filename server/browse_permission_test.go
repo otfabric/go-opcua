@@ -266,8 +266,8 @@ func TestBrowsePermission_Query(t *testing.T) {
 			BrowsePath:  []*ua.QualifiedName{mid.BrowseName(), leaf.BrowseName()},
 			AttributeID: ua.AttributeIDValue,
 		}), lit(ua.MustVariant(int32(7))))
-	related := filter(ua.FilterOperatorRelatedTo, lit(ua.MustVariant(typ)),
-		lit(ua.MustVariant(ua.NewNumericNodeID(0, id.HasComponent))), lit(ua.MustVariant(varType)), lit(ua.MustVariant(uint32(2))))
+	related := filter(ua.FilterOperatorRelatedTo, lit(ua.MustVariant(typ)), lit(ua.MustVariant(varType)),
+		lit(ua.MustVariant(ua.NewNumericNodeID(0, id.HasComponent))), lit(ua.MustVariant(uint32(2))), lit(ua.MustVariant(true)), lit(ua.MustVariant(true)))
 	// Another starting Node than the candidate.
 	other := permObject(ns, "other", "other", false)
 	other.AddRef(mid, id.HasComponent, true)

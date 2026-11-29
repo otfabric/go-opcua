@@ -171,7 +171,44 @@ func (s *NodeManagementService) resolveItem(item *ua.AddNodesItem) (*ua.AddNodes
 		}
 		*x.id = e
 	}
+	if isNullNodeID(expandedLocal(it.RequestedNewNodeID)) {
+		ns := s.newNodeNamespace(&it)
+		if ns == nil {
+			return nil, ua.StatusBadNodeIDRejected
+		}
+		it.RequestedNewNodeID = ua.NewExpandedNodeID(ns.freeNodeID(), "", 0)
+	}
 	return &it, ua.StatusOK
+}
+
+// newNodeNamespace returns the namespace for a Node whose NodeId the server
+// assigns: "If the Client does not want to request a NodeId, then it sets the
+// value of this parameter to the null expanded NodeId" (Part 4 §5.8.2.2). It is
+// the namespace of the parent, that of the BrowseName or the first of the
+// application; those of namespace 0 are not the server's to assign. It is nil if
+// there is none.
+func (s *NodeManagementService) newNodeNamespace(item *ua.AddNodesItem) *NodeNameSpace {
+	var candidates []int
+	if p := expandedLocal(item.ParentNodeID); p != nil {
+		candidates = append(candidates, int(p.Namespace()))
+	}
+	if item.BrowseName != nil {
+		candidates = append(candidates, int(item.BrowseName.NamespaceIndex))
+	}
+	for i := range s.srv.Namespaces() {
+		candidates = append(candidates, i)
+	}
+	for _, i := range candidates {
+		if i == 0 {
+			continue
+		}
+		if ns, err := s.srv.Namespace(i); err == nil {
+			if nns, ok := ns.(*NodeNameSpace); ok {
+				return nns
+			}
+		}
+	}
+	return nil
 }
 
 // AddNodes implements the OPC UA AddNodes service.
@@ -245,72 +282,100 @@ func (s *NodeManagementService) checkNode(item *ua.AddNodesItem) (parent, typ *N
 	if !ok {
 		return nil, nil, nil, ua.StatusBadNodeAttributesInvalid
 	}
-	if p := expandedLocal(item.ParentNodeID); !isNullNodeID(p) {
-		if parent = s.srv.Node(p); parent == nil {
-			return nil, nil, nil, ua.StatusBadParentNodeIDInvalid
-		}
-		if !s.srv.isReferenceType(item.ReferenceTypeID) {
-			return nil, nil, nil, ua.StatusBadReferenceTypeIDInvalid
-		}
-		// "All Nodes are added as a Reference to an existing Node using a
-		// hierarchical ReferenceType" (Part 4 §5.8.2.2).
-		if !s.srv.isSubtypeOf(item.ReferenceTypeID, ua.NewNumericNodeID(0, id.HierarchicalReferences)) || s.srv.isAbstract(item.ReferenceTypeID) {
-			return nil, nil, nil, ua.StatusBadReferenceNotAllowed
-		}
+	// "All Nodes are added as a Reference to an existing Node using a
+	// hierarchical ReferenceType" (Part 4 §5.8.2.2).
+	if parent = s.srv.Node(expandedLocal(item.ParentNodeID)); parent == nil {
+		return nil, nil, nil, ua.StatusBadParentNodeIDInvalid
 	}
-	if t := expandedLocal(item.TypeDefinition); !isNullNodeID(t) {
-		// "This parameter shall be null for all NodeClasses other than Object
-		// and Variable" (Part 4 §5.8.2.2).
-		class := map[ua.NodeClass]ua.NodeClass{
-			ua.NodeClassObject: ua.NodeClassObjectType, ua.NodeClassVariable: ua.NodeClassVariableType,
-		}[item.NodeClass]
-		if typ = s.srv.Node(t); typ == nil || typ.NodeClass() != class {
+	if !s.srv.isReferenceType(item.ReferenceTypeID) {
+		return nil, nil, nil, ua.StatusBadReferenceTypeIDInvalid
+	}
+	if !s.srv.isSubtypeOf(item.ReferenceTypeID, ua.NewNumericNodeID(0, id.HierarchicalReferences)) || s.srv.isAbstract(item.ReferenceTypeID) {
+		return nil, nil, nil, ua.StatusBadReferenceNotAllowed
+	}
+	if s.hasChild(parent, item.ReferenceTypeID, item.BrowseName) {
+		return nil, nil, nil, ua.StatusBadBrowseNameDuplicated
+	}
+	// "This parameter shall be null for all NodeClasses other than Object and
+	// Variable in which case it shall be provided" (Part 4 §5.8.2.2).
+	typeClass, typed := map[ua.NodeClass]ua.NodeClass{
+		ua.NodeClassObject: ua.NodeClassObjectType, ua.NodeClassVariable: ua.NodeClassVariableType,
+	}[item.NodeClass]
+	if t := expandedLocal(item.TypeDefinition); typed || !isNullNodeID(t) {
+		// Of an abstract type "no Objects", "no Variable of this type shall
+		// exist" (Part 3 §5.5.2, §5.6.5).
+		if typ = s.srv.Node(t); typ == nil || typ.NodeClass() != typeClass || typ.boolAttr(ua.AttributeIDIsAbstract) {
 			return nil, nil, nil, ua.StatusBadTypeDefinitionInvalid
 		}
 	}
 	return parent, typ, attributes, ua.StatusOK
 }
 
-func (s *NodeManagementService) addNode(item *ua.AddNodesItem, mc *modelChanges) *ua.AddNodesResult {
-	if item.RequestedNewNodeID == nil || item.RequestedNewNodeID.NodeID == nil {
-		return &ua.AddNodesResult{StatusCode: ua.StatusBadNodeIDInvalid}
+// hasChild reports whether parent has a Node by the ReferenceType typ with the
+// BrowseName name, which "is not unique among nodes that share the same
+// relationship with the parent" then (Part 4 §5.8.2.4).
+func (s *NodeManagementService) hasChild(parent *Node, typ *ua.NodeID, name *ua.QualifiedName) bool {
+	for _, r := range parent.refsSnapshot() {
+		if r == nil || !r.IsForward || r.NodeID == nil || r.BrowseName == nil || *r.BrowseName != *name || !sameNodeID(r.ReferenceTypeID, typ) {
+			continue
+		}
+		// Not a Reference to a Node that is deleted.
+		if s.srv.Node(r.NodeID.NodeID) != nil {
+			return true
+		}
 	}
+	return false
+}
+
+func (s *NodeManagementService) addNode(item *ua.AddNodesItem, mc *modelChanges) *ua.AddNodesResult {
+	refused := func(st ua.StatusCode) *ua.AddNodesResult { return &ua.AddNodesResult{StatusCode: st} }
 	nid := item.RequestedNewNodeID.NodeID
 	ns, err := s.srv.Namespace(int(nid.Namespace()))
 	if err != nil {
-		return &ua.AddNodesResult{StatusCode: ua.StatusBadNodeIDUnknown}
+		// "The requested node id was rejected [...] because it was invalid"
+		// (Part 4 §5.8.2.4).
+		return refused(ua.StatusBadNodeIDRejected)
 	}
 
 	// Check if node already exists.
 	if ns.Node(nid) != nil {
-		return &ua.AddNodesResult{StatusCode: ua.StatusBadNodeIDExists}
+		return refused(ua.StatusBadNodeIDExists)
 	}
 	parent, typ, attributes, st := s.checkNode(item)
 	if st != ua.StatusOK {
-		return &ua.AddNodesResult{StatusCode: st}
+		return refused(st)
+	}
+	nns, isNodeNS := ns.(*NodeNameSpace)
+	var children []*instance
+	if typ != nil {
+		var ok bool
+		if children, ok = s.srv.planInstance(typ); !ok {
+			return refused(ua.StatusBadResourceUnavailable)
+		}
+		// The server assigns the NodeIds of the children in the namespace of
+		// the Node, where it can.
+		if len(children) > 0 && (!isNodeNS || nid.Namespace() == 0) {
+			return refused(ua.StatusBadNodeIDRejected)
+		}
 	}
 
-	n := newNode(nid, item, attributes)
-	nns, isNodeNS := ns.(*NodeNameSpace)
+	n := newNode(nid, item, typ, attributes)
 	if isNodeNS {
 		if s.srv.cfg.addrSpace.nodeVersionOnAdd && mc != nil {
 			nns.AddNodeVersion(n)
 		}
 		nns.addNode(n)
-	} else {
-		ns.AddNode(n)
+	} else if ns.AddNode(n); ns.Node(nid) == nil {
+		// A namespace that keeps no Nodes, such as a MapNamespace.
+		return refused(ua.StatusBadNodeIDRejected)
 	}
 	mc.noteAdded(n)
 
-	if typ != nil && n.addRef(typ, ua.NewNumericNodeID(0, id.HasTypeDefinition), true) {
-		mc.note(n, ua.ModelChangeStructureVerbMaskReferenceAdded)
-		mc.note(typ, ua.ModelChangeStructureVerbMaskReferenceAdded)
+	if typ != nil {
+		mc.addRef(n, typ, ua.NewNumericNodeID(0, id.HasTypeDefinition))
+		s.srv.addInstances(n, nns, children, mc)
 	}
-	// Add reference from parent if specified.
-	if parent != nil && parent.addRef(n, item.ReferenceTypeID, true) {
-		mc.note(parent, ua.ModelChangeStructureVerbMaskReferenceAdded)
-		mc.note(n, ua.ModelChangeStructureVerbMaskReferenceAdded)
-	}
+	mc.addRef(parent, n, item.ReferenceTypeID)
 
 	return &ua.AddNodesResult{
 		StatusCode:  ua.StatusGood,
@@ -512,46 +577,11 @@ func (s *NodeManagementService) DeleteNodes(ctx context.Context, sc *uasc.Secure
 			results[i] = ua.StatusBadNodeIDInvalid
 			continue
 		}
-		if st := s.checkNodeManagement(ctx, sess, nodeManagementOp{
-			node:    item.NodeID,
-			created: item.NodeID,
-			controller: func(c NodeManagementAccessController, h *Session) ua.StatusCode {
-				return c.CheckDeleteNodes(ctx, h, item)
-			},
-		}); st != ua.StatusOK {
+		if st := s.checkDeleteNodes(ctx, sess, item); st != ua.StatusOK {
 			results[i] = st
 			continue
 		}
-		ns, err := s.srv.Namespace(int(item.NodeID.Namespace()))
-		if err != nil {
-			results[i] = ua.StatusBadNodeIDUnknown
-			continue
-		}
-		// deleteTargetReferences: the references of which the node is the
-		// target go from their source nodes too (Part 4 §5.8.4). Those of
-		// which it is the source always go, with DeleteNode.
-		n := s.srv.Node(item.NodeID)
-		var sources []*ua.ReferenceDescription
-		if n != nil && item.DeleteTargetReferences {
-			sources = n.allRefs()
-		}
-		results[i] = s.deleteNode(ns, n, item.NodeID, mc)
-		if results[i] == ua.StatusGood {
-			self := ua.NewExpandedNodeID(item.NodeID, "", 0)
-			for _, r := range sources {
-				if r == nil || r.IsForward || r.NodeID == nil || r.NodeID.NodeID == nil {
-					continue
-				}
-				if r.NodeID.ServerIndex != 0 {
-					// The source node is on another server.
-					results[i] = ua.StatusUncertainReferenceNotDeleted
-					continue
-				}
-				if src := s.srv.Node(r.NodeID.NodeID); src != nil && src.removeRefEnd(self, r.ReferenceTypeID, true) {
-					mc.note(src, ua.ModelChangeStructureVerbMaskReferenceDeleted)
-				}
-			}
-		}
+		results[i] = s.deleteItem(ctx, sess, item, mc)
 	}
 
 	return &ua.DeleteNodesResponse{
@@ -566,6 +596,71 @@ func (s *NodeManagementService) DeleteNodes(ctx context.Context, sc *uasc.Secure
 		Results:         results,
 		DiagnosticInfos: []*ua.DiagnosticInfo{},
 	}, nil
+}
+
+// deleteItem deletes the node of a DeleteNodesItem.
+func (s *NodeManagementService) deleteItem(ctx context.Context, sess *session, item *ua.DeleteNodesItem, mc *modelChanges) ua.StatusCode {
+	ns, err := s.srv.Namespace(int(item.NodeID.Namespace()))
+	if err != nil {
+		return ua.StatusBadNodeIDUnknown
+	}
+	// deleteTargetReferences: the references of which the node is the
+	// target go from their source nodes too (Part 4 §5.8.4). Those of
+	// which it is the source always go, with DeleteNode.
+	n := s.srv.Node(item.NodeID)
+	var sources []*ua.ReferenceDescription
+	if n != nil && item.DeleteTargetReferences {
+		sources = n.allRefs()
+	}
+	st := s.deleteNode(ns, n, item.NodeID, mc)
+	if st != ua.StatusGood {
+		return st
+	}
+	self := ua.NewExpandedNodeID(item.NodeID, "", 0)
+	for _, r := range sources {
+		if r == nil || r.IsForward || r.NodeID == nil || r.NodeID.NodeID == nil {
+			continue
+		}
+		if r.NodeID.ServerIndex != 0 {
+			// The source node is on another server.
+			st = ua.StatusUncertainReferenceNotDeleted
+			continue
+		}
+		if src := s.srv.Node(r.NodeID.NodeID); src != nil && src.removeRefEnd(self, r.ReferenceTypeID, true) {
+			mc.note(src, ua.ModelChangeStructureVerbMaskReferenceDeleted)
+		}
+	}
+	if n != nil {
+		s.deleteInstances(ctx, sess, n, item.DeleteTargetReferences, mc)
+	}
+	return st
+}
+
+// deleteInstances deletes the Nodes that AddNodes added beneath the deleted node
+// n from its TypeDefinition: "Servers may delete additional Nodes [...] like
+// child Nodes that exist based on a TypeDefinition" (Part 4 §5.8.4.1). One that
+// another Node has too, or that the user may not delete, stays.
+func (s *NodeManagementService) deleteInstances(ctx context.Context, sess *session, n *Node, targetReferences bool, mc *modelChanges) {
+	for _, child := range n.takeInstances() {
+		if s.srv.Node(child.ID()) != child || s.srv.hasParent(child) {
+			continue
+		}
+		item := &ua.DeleteNodesItem{NodeID: child.ID(), DeleteTargetReferences: targetReferences}
+		if s.checkDeleteNodes(ctx, sess, item) == ua.StatusOK {
+			s.deleteItem(ctx, sess, item, mc)
+		}
+	}
+}
+
+// checkDeleteNodes authorizes an item of DeleteNodes.
+func (s *NodeManagementService) checkDeleteNodes(ctx context.Context, sess *session, item *ua.DeleteNodesItem) ua.StatusCode {
+	return s.checkNodeManagement(ctx, sess, nodeManagementOp{
+		node:    item.NodeID,
+		created: item.NodeID,
+		controller: func(c NodeManagementAccessController, h *Session) ua.StatusCode {
+			return c.CheckDeleteNodes(ctx, h, item)
+		},
+	})
 }
 
 // deleteNode deletes the node nid, n (nil if unknown), of the namespace ns

@@ -36,6 +36,13 @@ func (f *addNodesFixture) add(t *testing.T, name string, class ua.NodeClass, att
 		ParentNodeID: ua.NewExpandedNodeID(f.obj.ID(), "", 0), ReferenceTypeID: ua.NewNumericNodeID(0, id.Organizes),
 		RequestedNewNodeID: ua.NewExpandedNodeID(nid, "", 0), BrowseName: &ua.QualifiedName{NamespaceIndex: f.ns.ID(), Name: name}, NodeClass: class,
 	}
+	// "in which case it shall be provided" (Part 4 §5.8.2.2).
+	switch class {
+	case ua.NodeClassObject:
+		item.TypeDefinition = ua.NewNumericExpandedNodeID(0, id.BaseObjectType)
+	case ua.NodeClassVariable:
+		item.TypeDefinition = ua.NewNumericExpandedNodeID(0, id.BaseDataVariableType)
+	}
 	if attributes != nil {
 		item.NodeAttributes = ua.NewExtensionObject(attributes)
 	}

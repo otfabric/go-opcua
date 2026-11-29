@@ -115,6 +115,7 @@ func TestNodeManagementInverseReferences(t *testing.T) {
 			RequestedNewNodeID: ua.NewExpandedNodeID(nid, "", 0),
 			BrowseName:         &ua.QualifiedName{NamespaceIndex: ns.ID(), Name: "added"},
 			NodeClass:          ua.NodeClassObject,
+			TypeDefinition:     ua.NewExpandedNodeID(ua.NewNumericNodeID(0, id.BaseObjectType), "", 0),
 		}},
 	}, 1)
 	require.NoError(t, err)

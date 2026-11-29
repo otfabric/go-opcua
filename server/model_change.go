@@ -333,14 +333,7 @@ func (as *NodeNameSpace) AddNodeVersion(n *Node) *Node {
 			return p
 		}
 	}
-	var nid *ua.NodeID
-	for {
-		nid = ua.NewNumericNodeID(as.ID(), as.GetNextNodeID())
-		if as.Node(nid) == nil {
-			break
-		}
-	}
-	p := NewNode(nid, Attributes{
+	p := NewNode(as.freeNodeID(), Attributes{
 		ua.AttributeIDNodeClass:       DataValueFromValue(uint32(ua.NodeClassVariable)),
 		ua.AttributeIDBrowseName:      DataValueFromValue(&ua.QualifiedName{Name: nodeVersionName}),
 		ua.AttributeIDDisplayName:     DataValueFromValue(attrs.DisplayName(nodeVersionName, nodeVersionName)),

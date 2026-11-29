@@ -294,6 +294,14 @@ func (ac *RBACAccessController) checkPermission(sess *Session, nodeID *ua.NodeID
 	if !ok {
 		return ua.StatusOK
 	}
+	if !grants(sess, perms, required) {
+		return ua.StatusBadUserAccessDenied
+	}
+	return ua.StatusOK
+}
+
+// grants reports whether perms grant a role of sess the permission required.
+func grants(sess *Session, perms []*ua.RolePermissionType, required ua.PermissionType) bool {
 	var s *session
 	if sess != nil {
 		s = sess.s
@@ -301,14 +309,12 @@ func (ac *RBACAccessController) checkPermission(sess *Session, nodeID *ua.NodeID
 	roles := sessionRoles(s)
 	for _, rp := range perms {
 		for _, role := range roles {
-			if rp.RoleID != nil && rp.RoleID.Equal(role) {
-				if rp.Permissions&required != 0 {
-					return ua.StatusOK
-				}
+			if rp.RoleID != nil && rp.RoleID.Equal(role) && rp.Permissions&required != 0 {
+				return true
 			}
 		}
 	}
-	return ua.StatusBadUserAccessDenied
+	return false
 }
 
 // checkMonitorRead authorizes a monitored item: the diagnostics rules and the
@@ -343,16 +349,26 @@ func (s *Server) checkNodeRestrictions(sc *uasc.SecureChannel, nid *ua.NodeID) u
 	return ua.StatusOK
 }
 
-// CheckAddNodes allows AddNodes below a parent node whose RolePermissions
-// grant one of the session's roles the AddNode permission (Part 3 §8.55).
-// Unlike the other checks of the RBACAccessController, node management
-// needs an explicit permission: a parent without RolePermissions, or no
-// parent, refuses it.
+// CheckAddNodes allows AddNodes where the DefaultRolePermissions of the
+// namespace of the new Node grant one of the session's roles the AddNode
+// permission, the only RolePermissions that it is used in, and the parent
+// grants the AddReference permission for the Reference to the new Node (Part 3
+// §8.55). Unlike the other checks of the RBACAccessController, node management
+// needs an explicit permission: a namespace without DefaultRolePermissions, a
+// parent without RolePermissions, or no parent, refuses it.
 func (ac *RBACAccessController) CheckAddNodes(_ context.Context, sess *Session, item *ua.AddNodesItem) ua.StatusCode {
 	if item == nil || item.ParentNodeID == nil || ac.srv.Node(item.ParentNodeID.NodeID) == nil {
 		return ua.StatusBadUserAccessDenied
 	}
-	return ac.checkExplicitPermission(sess, item.ParentNodeID.NodeID, ua.PermissionTypeAddNode)
+	e, ok := ac.srv.resolve(item.RequestedNewNodeID)
+	if !ok || isNullNodeID(expandedLocal(e)) {
+		return ua.StatusBadUserAccessDenied
+	}
+	d := ac.srv.namespaceDefaults(e.NodeID.Namespace())
+	if d == nil || !grants(sess, d.RolePermissions, ua.PermissionTypeAddNode) {
+		return ua.StatusBadUserAccessDenied
+	}
+	return ac.checkExplicitPermission(sess, item.ParentNodeID.NodeID, ua.PermissionTypeAddReference)
 }
 
 // CheckDeleteNodes allows DeleteNodes of a node whose RolePermissions grant

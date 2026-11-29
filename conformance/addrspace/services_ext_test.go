@@ -324,7 +324,7 @@ func TestQuery_FilterOperators(t *testing.T) {
 
 		related := func(src, ref, tgt *ua.NodeID) []int32 {
 			resp, err := queryByType(ctx, c, f.CustomVarType, true, &ua.ContentFilter{Elements: []*ua.ContentFilterElement{
-				element(ua.FilterOperatorRelatedTo, lit(src), lit(ref), lit(tgt), lit(uint32(1))),
+				element(ua.FilterOperatorRelatedTo, lit(src), lit(tgt), lit(ref), lit(uint32(1)), lit(true), lit(true)),
 			}}, 0)
 			require.NoError(t, err)
 			var got []int32

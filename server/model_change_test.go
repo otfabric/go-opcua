@@ -387,6 +387,7 @@ func TestModelChangeNodeManagementBatch(t *testing.T) {
 			RequestedNewNodeID: ua.NewExpandedNodeID(ua.NewStringNodeID(ns.ID(), name), "", 0),
 			BrowseName:         &ua.QualifiedName{NamespaceIndex: ns.ID(), Name: name},
 			NodeClass:          ua.NodeClassObject,
+			TypeDefinition:     ua.NewExpandedNodeID(ua.NewNumericNodeID(0, id.BaseObjectType), "", 0),
 		}
 	}
 	r, err := svc.AddNodes(ctx, nil, &ua.AddNodesRequest{RequestHeader: reqHeader(), NodesToAdd: []*ua.AddNodesItem{add("x"), add("y"), nil}}, 1)
@@ -447,6 +448,7 @@ func TestModelChangeAddNodesWithoutNodeVersion(t *testing.T) {
 		RequestedNewNodeID: ua.NewExpandedNodeID(ua.NewStringNodeID(ns.ID(), "x"), "", 0),
 		BrowseName:         &ua.QualifiedName{NamespaceIndex: ns.ID(), Name: "x"},
 		NodeClass:          ua.NodeClassObject,
+		TypeDefinition:     ua.NewExpandedNodeID(ua.NewNumericNodeID(0, id.BaseObjectType), "", 0),
 	}}}, 1)
 	require.NoError(t, err)
 	x := s.Node(r.(*ua.AddNodesResponse).Results[0].AddedNodeID)
@@ -545,17 +547,20 @@ func TestModelChangeGuards(t *testing.T) {
 	svc := &NodeManagementService{srv: s}
 	ctx := context.Background()
 
-	// AddNodes and DeleteNodes in a MapNamespace: its nodes have no
-	// NodeVersion, nothing is reported.
+	// AddNodes and DeleteNodes in a MapNamespace, which keeps no nodes: nothing
+	// is reported.
 	mns := NewMapNamespace(s, "urn:test:map")
 	mid := ua.NewStringNodeID(mns.ID(), "m")
 	r, err := svc.AddNodes(ctx, nil, &ua.AddNodesRequest{RequestHeader: reqHeader(), NodesToAdd: []*ua.AddNodesItem{{
+		ParentNodeID:       ua.NewExpandedNodeID(ns.Objects().ID(), "", 0),
+		ReferenceTypeID:    ua.NewNumericNodeID(0, id.Organizes),
 		RequestedNewNodeID: ua.NewExpandedNodeID(mid, "", 0),
 		BrowseName:         &ua.QualifiedName{NamespaceIndex: mns.ID(), Name: "m"},
 		NodeClass:          ua.NodeClassObject,
+		TypeDefinition:     ua.NewNumericExpandedNodeID(0, id.BaseObjectType),
 	}}}, 1)
 	require.NoError(t, err)
-	require.Equal(t, ua.StatusGood, r.(*ua.AddNodesResponse).Results[0].StatusCode)
+	require.Equal(t, ua.StatusBadNodeIDRejected, r.(*ua.AddNodesResponse).Results[0].StatusCode)
 	d, err := svc.DeleteNodes(ctx, nil, &ua.DeleteNodesRequest{RequestHeader: reqHeader(), NodesToDelete: []*ua.DeleteNodesItem{{NodeID: mid}}}, 1)
 	require.NoError(t, err)
 	require.Equal(t, ua.StatusBadNodeIDUnknown, d.(*ua.DeleteNodesResponse).Results[0])
