@@ -720,6 +720,7 @@ func (n *Node) AddObject(o *Node) *Node {
 		// The type definition is the one of o.
 		defaultType: o.hasDefaultType(),
 	}
+	nn.copyAccess(o)
 	if n.attr == nil {
 		n.attr = Attributes{}
 	}
@@ -746,6 +747,7 @@ func (n *Node) AddVariable(o *Node) *Node {
 		// The value function is the one of o.
 		appVal: o.appVal,
 	}
+	nn.copyAccess(o)
 	if n.attr == nil {
 		n.attr = Attributes{}
 	}
@@ -758,6 +760,15 @@ func (n *Node) AddVariable(o *Node) *Node {
 	n.mu.Unlock()
 	n.reportModelChange(ua.ModelChangeStructureVerbMaskReferenceAdded, n)
 	return n.ns.AddNode(nn)
+}
+
+// copyAccess gives n, a copy of o that is not shared yet, the RolePermissions
+// and the ValueWriter of o, and the DefaultAccessRestrictions of the
+// namespace if o has those (Part 3 §5.2.9, §5.2.11).
+func (n *Node) copyAccess(o *Node) {
+	o.mu.RLock()
+	defer o.mu.RUnlock()
+	n.rolePermissions, n.writer, n.inheritRestrictions = o.rolePermissions, o.writer, o.inheritRestrictions
 }
 
 // hasDefaultType reports whether the type definition of n is that of

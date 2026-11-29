@@ -270,6 +270,45 @@ func TestNamespaceDefaultAccessRestrictions(t *testing.T) {
 	require.Equal(t, ua.StatusOK, accessRestrictionsFor(channelsec.Message(none), NewVariableNode(ua.NewStringNodeID(ns.ID(), "free"), "free", 1)))
 }
 
+// TestNodeCopies_Access: the copies of nodes the server and AddObject and
+// AddVariable make have the access of the node (Part 3 §5.2.9, §5.2.11).
+func TestNodeCopies_Access(t *testing.T) {
+	s := newTestServer()
+	const ns0 = "http://opcfoundation.org/UA/"
+	require.NoError(t, s.SetNamespaceDefaults(ns0, NamespaceDefaults{
+		HasAccessRestrictions: true, AccessRestrictions: ua.AccessRestrictionTypeEncryptionRequired}))
+	none := ua.MessageSecurityModeNone
+	before := s.Node(ua.NewNumericNodeID(0, id.PublishSubscribeAddConnection))
+	require.Equal(t, ua.StatusBadSecurityModeInsufficient, accessRestrictionsFor(channelsec.Message(none), before))
+	require.Equal(t, ua.StatusBadSecurityModeInsufficient, accessRestrictionsFor(channelsec.Message(none), s.ownNode(id.PublishSubscribeAddConnection)))
+
+	w := func(context.Context, *ValueWrite) ua.StatusCode { return ua.StatusBadUserAccessDenied }
+	perms := []*ua.RolePermissionType{{RoleID: ua.RoleOperator.NodeID(), Permissions: ua.PermissionTypeBrowse}}
+	for _, n := range []*Node{
+		{noDefaultPermissions: true}, {inheritRestrictions: true}, {sessionRoles: true}, {writer: w}, {rolePermissions: perms},
+	} {
+		n.id, n.attr = ua.NewNumericNodeID(0, 999999), before.cloneAttr()
+		s.ns0().AddNode(n)
+		cp := s.ownNode(999999)
+		require.NotSame(t, n, cp)
+		require.Equal(t, n.noDefaultPermissions, cp.noDefaultPermissions)
+		require.Equal(t, n.inheritRestrictions, cp.inheritRestrictions)
+		require.Equal(t, n.sessionRoles, cp.sessionRoles)
+		require.Equal(t, n.writer == nil, cp.writer == nil)
+		require.Equal(t, n.rolePermissions, cp.rolePermissions)
+	}
+
+	ns := NewNodeNameSpace(s, "urn:test:copies")
+	o := NewVariableNode(ua.NewStringNodeID(ns.ID(), "o"), "o", int32(1))
+	o.rolePermissions, o.writer, o.inheritRestrictions = perms, w, true
+	for _, cp := range []*Node{ns.Objects().AddVariable(o), ns.Objects().AddObject(o)} {
+		require.NotSame(t, o, cp)
+		require.Equal(t, perms, cp.rolePermissions)
+		require.NotNil(t, cp.writer)
+		require.True(t, cp.inheritRestrictions)
+	}
+}
+
 // modelNodeSet is a NodeSet with a Model that has default RolePermissions
 // and AccessRestrictions, without a NamespaceMetadata Object.
 const modelNodeSet = `<?xml version="1.0" encoding="utf-8"?>

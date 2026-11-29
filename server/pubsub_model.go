@@ -69,6 +69,11 @@ func (s *Server) ownNode(nid uint32) *Node {
 		val:             n.val,
 		appVal:          n.appVal,
 		rolePermissions: n.rolePermissions,
+		// The copy has the access of the node (Part 3 §5.2.9, §5.2.11).
+		noDefaultPermissions: n.noDefaultPermissions,
+		inheritRestrictions:  n.inheritRestrictions,
+		sessionRoles:         n.sessionRoles,
+		writer:               n.writer,
 	}
 	n.mu.RUnlock()
 	return s.ns0().AddNode(cp)
