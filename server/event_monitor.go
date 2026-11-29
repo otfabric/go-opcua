@@ -749,7 +749,7 @@ func (s *Server) emitEvent(nodeID *ua.NodeID, event *BaseEvent, wait bool) {
 	// So does the event history of a HistoricalEventNode (Part 11 §5.4).
 	s.recordEventHistory(nodeID, event)
 
-	if s.MonitoredItemService == nil || s.eventItems == nil {
+	if s.monitoredItems() == nil || s.eventItems == nil {
 		return
 	}
 

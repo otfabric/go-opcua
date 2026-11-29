@@ -104,6 +104,7 @@ func (s *Server) initHandlers() {
 	s.RegisterHandler(id.SetMonitoringModeRequestEncodingDefaultBinary, item.SetMonitoringMode)
 	s.RegisterHandler(id.SetTriggeringRequestEncodingDefaultBinary, item.SetTriggering)
 	s.RegisterHandler(id.DeleteMonitoredItemsRequestEncodingDefaultBinary, item.DeleteMonitoredItems)
+	s.unstarted.Store(false)
 }
 
 // RegisterHandler allows you to overwrite a handler before you call start.

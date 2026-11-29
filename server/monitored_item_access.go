@@ -261,8 +261,8 @@ func ofSession(sess *session) func(*MonitoredItem) bool {
 // reevaluateItems re-evaluates the data items that match accepts; see
 // [MonitoredItemService.reevaluate].
 func (s *Server) reevaluateItems(match func(*MonitoredItem) bool) {
-	if s.MonitoredItemService != nil {
-		s.MonitoredItemService.reevaluate(match)
+	if m := s.monitoredItems(); m != nil {
+		m.reevaluate(match)
 	}
 }
 

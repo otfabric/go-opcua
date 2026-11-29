@@ -564,6 +564,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - client: a subscription could be forgotten without being recreated when the application activated another session (`ActivateSession`) while a Publish request was about to be sent. The Good_SubscriptionTransferred of the activated session was attributed to the session the client had before, so the subscription counted as taken by another client (OPC 10000-4 §5.14.7.1). The client now records the session each Publish, CreateSubscription and TransferSubscriptions request is sent in.
 - server: a SecurityGroup that was removed and added again, with the same SecurityGroupId, while a push target had it connected left the HasPushedSecurityGroup reference of the push target twice (`TestSKSPushSync`).
 - server: the time of RefreshStartEvent and RefreshEndEvent is that of the clock of the server (`WithAlarmClock`), as that of the other events. `Condition.DeleteBranch` notifies the variables of the Condition.
+- server: `ChangeNotification` and the event functions may be called while `Start` runs (a PubSub configuration that is restored does); they raced with it.
 - client, uafx: a Duration of a server out of the range of a `time.Duration` (`AlarmMetrics`, `ConditionEvent.ShelvingTime`, the CleanupTimeout of a UAFX ConnectionEndpoint) is the nearest one on every processor; on amd64 a long one became negative.
 
 ### Tests

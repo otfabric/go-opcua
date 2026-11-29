@@ -475,8 +475,8 @@ func (s *Server) semanticChange(p *Node) {
 	ev.Fields = map[string]*ua.Variant{"Changes": ua.MustVariant([]*ua.ExtensionObject{
 		ua.NewExtensionObject(&ua.SemanticChangeStructureDataType{Affected: owner.ID(), AffectedType: affectedType(owner)}),
 	})}
-	if s.MonitoredItemService != nil {
-		s.MonitoredItemService.semanticsChanged(owner.ID())
+	if m := s.monitoredItems(); m != nil {
+		m.semanticsChanged(owner.ID())
 	}
 	s.emitEvent(ua.NewNumericNodeID(0, id.Server), ev, false)
 }

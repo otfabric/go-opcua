@@ -446,7 +446,7 @@ type refreshCondition struct {
 // Tables 19 and 22), a subscription without event items Bad_NothingToDo
 // (Table 19).
 func (s *Server) conditionRefresh(ctx context.Context, subID, itemID uint32, one bool) ua.StatusCode {
-	if s.SubscriptionService == nil || s.MonitoredItemService == nil {
+	if s.monitoredItems() == nil || s.SubscriptionService == nil {
 		return ua.StatusBadSubscriptionIDInvalid
 	}
 	s.SubscriptionService.Mu.Lock()

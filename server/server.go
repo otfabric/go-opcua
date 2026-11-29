@@ -114,6 +114,10 @@ type Server struct {
 
 	SubscriptionService  *SubscriptionService
 	MonitoredItemService *MonitoredItemService
+	// unstarted is set until Start has made the services, which what runs
+	// beside it (a notification of the application, of a configuration
+	// that is restored) may look for; see monitoredItems.
+	unstarted atomic.Bool
 
 	// view and query hold the Browse and Query continuation points, which
 	// are released with their session (sessionRemoved).
@@ -431,6 +435,7 @@ func New(opts ...Option) (*Server, error) {
 			ShutdownReason:      &ua.LocalizedText{},
 		},
 	}
+	s.unstarted.Store(true)
 
 	s.publishNamespaces()
 	s.disc = newDiscoveryManager(s)
@@ -613,12 +618,22 @@ func (s *Server) Namespaces() []NameSpace {
 // Notification of each MonitoredItem of the Value of the parent node (Part 3
 // §5.6.2, §9.33; Part 4 §7.38.1). See [WithModelChangeEvents].
 func (s *Server) ChangeNotification(n *ua.NodeID) {
-	if s.MonitoredItemService == nil {
+	m := s.monitoredItems()
+	if m == nil {
 		// Service not yet initialized (called before Start()).
 		return
 	}
 	s.sourceSemanticChange(n)
-	s.MonitoredItemService.ChangeNotification(n)
+	m.ChangeNotification(n)
+}
+
+// monitoredItems returns the MonitoredItemService, nil before Start has made
+// it. It may be called beside Start.
+func (s *Server) monitoredItems() *MonitoredItemService {
+	if s.unstarted.Load() {
+		return nil
+	}
+	return s.MonitoredItemService
 }
 
 // RegisterMethod registers a handler for a server-side method call.

@@ -15,7 +15,7 @@ type EventEmitter interface {
 // EmitEvent sends an event notification to all monitored items watching the given node.
 // The fields should contain the event fields matching the select clauses requested by clients.
 func (s *Server) EmitEvent(nodeID *ua.NodeID, fields *ua.EventFieldList) error {
-	if s.MonitoredItemService == nil {
+	if s.monitoredItems() == nil {
 		return nil
 	}
 
