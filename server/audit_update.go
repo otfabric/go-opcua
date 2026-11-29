@@ -50,9 +50,9 @@ import (
 // event of its type, SourceNode the Server object.
 //
 // OldValues: the values a HistoryUpdate replaces or deletes are read from
-// the provider before the update (ReadRaw of their times, ReadAnnotations);
-// Part 11 §5.8 accepts null where they are not available, and they are
-// null for an insert, for a modified delete and for events (the
+// the provider before the update (ReadRaw of their times, ReadModified for a
+// modified delete, ReadAnnotations); Part 11 §5.8 accepts null where they are
+// not available, and they are null for an insert and for events (the
 // OldValues of AuditHistoryEventUpdateEventType and
 // AuditHistoryEventDeleteEventType: the HistoryEventFieldList needs a
 // filter the delete does not have). "When HistoryUpdate inserts historical
@@ -417,20 +417,34 @@ func oldRawValues(h HistoryProvider, nodeID *ua.NodeID, times []time.Time) []*ua
 	return out
 }
 
-// oldRawRange returns the raw values a raw delete from start to end removes
-// (inRawDeleteRange), read from h before the delete.
-func oldRawRange(h HistoryProvider, nodeID *ua.NodeID, start, end time.Time) []*ua.DataValue {
-	to := end
-	if start.Equal(end) {
-		to = end.Add(time.Nanosecond)
+// oldRange returns the values a raw or modified delete removes
+// (inRawDeleteRange), read from h before the delete: "A Server should report
+// all deleted values. It is acceptable for a Server that does not have this
+// information to report a null value" (Part 11 §5.8.6).
+func oldRange(h HistoryProvider, d *ua.DeleteRawModifiedDetails) []*ua.DataValue {
+	to := d.EndTime
+	if d.StartTime.Equal(to) {
+		to = to.Add(time.Nanosecond)
 	}
-	raw, st, err := readRawRange(h, nodeID, start, to)
+	read := func() ([]*ua.DataValue, ua.StatusCode, error) { return readRawRange(h, d.NodeID, d.StartTime, to) }
+	if d.IsDeleteModified {
+		reader, ok := h.(ModifiedHistoryReader)
+		if !ok {
+			return nil
+		}
+		read = func() ([]*ua.DataValue, ua.StatusCode, error) {
+			return readPages(h, func(cp []byte) (*ua.HistoryReadResult, error) {
+				return reader.ReadModified(d.NodeID, d.StartTime, to, 0, cp)
+			})
+		}
+	}
+	values, st, err := read()
 	if err != nil || isBad(st) {
 		return nil
 	}
 	var out []*ua.DataValue
-	for _, dv := range raw {
-		if dv != nil && inRawDeleteRange(start, end, dv.SourceTimestamp) {
+	for _, dv := range values {
+		if dv != nil && inRawDeleteRange(d.StartTime, d.EndTime, dv.SourceTimestamp) {
 			out = append(out, dv)
 		}
 	}

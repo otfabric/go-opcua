@@ -328,9 +328,10 @@ the operation failed, ServerId, ClientAuditEntryId, ClientUserId) and its own
   NewValue.
 - HistoryUpdate: ParameterDataTypeId (the DataType of the details), UpdatedNode,
   PerformInsertReplace, NewValues and OldValues: the values the provider held
-  before a Replace, Update or delete, read with its `ReadRaw`. A modified
-  delete has no OldValues; event updates and deletes have null OldValues (the
-  provider keeps no event before an update). An event insert lists the
+  before a Replace, Update or delete, read with its `ReadRaw`, or
+  before a modified delete with its `ReadModified` (null without one); event
+  updates and deletes have null OldValues (the provider keeps no event before
+  an update). An event insert lists the
   EventIds of the inserted events in its Message (Part 11 §5.8.1).
 - NodeManagement: NodesToAdd, NodesToDelete, ReferencesToAdd or
   ReferencesToDelete, the whole parameter of the call; Status is false when

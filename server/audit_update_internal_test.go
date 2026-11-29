@@ -314,7 +314,21 @@ func TestAuditHistoryUpdate(t *testing.T) {
 	e = audits(id.AuditHistoryRawModifyDeleteEventType)[0]
 	require.Equal(t, true, fieldOf(e, "Status"))
 	require.Equal(t, true, fieldOf(e, "IsDeleteModified"))
-	require.Empty(t, fieldOf(e, "OldValues"))
+	// The value replaced and the one deleted; DeleteAtTime left nothing of its.
+	old = fieldOf(e, "OldValues").([]*ua.DataValue)
+	require.Len(t, old, 2)
+	require.Equal(t, 1.0, old[0].Value.Value())
+	require.Equal(t, 3.0, old[1].Value.Value())
+	// One timestamp of two: the modified value at the startTime alone.
+	for i := range 2 {
+		ts := base.Add(time.Duration(i) * time.Second)
+		auditHistoryUpdateCall(t, svc, &ua.DeleteRawModifiedDetails{NodeID: node, StartTime: ts, EndTime: ts})
+	}
+	auditHistoryUpdateCall(t, svc, &ua.DeleteRawModifiedDetails{NodeID: node, IsDeleteModified: true, StartTime: base, EndTime: base})
+	evs = audits(id.AuditHistoryRawModifyDeleteEventType)
+	old = fieldOf(evs[len(evs)-1], "OldValues").([]*ua.DataValue)
+	require.Len(t, old, 1)
+	require.Equal(t, 0.0, old[0].Value.Value())
 	// A range the server refuses: audited as failed.
 	auditHistoryUpdateCall(t, svc, &ua.DeleteRawModifiedDetails{NodeID: node, StartTime: base.Add(time.Hour), EndTime: base})
 	require.Len(t, audits(id.AuditHistoryRawModifyDeleteEventType), 1)
@@ -401,7 +415,10 @@ func (failingProvider) ReadRaw(*ua.NodeID, time.Time, time.Time, uint32, bool, [
 func TestAuditOldValuesUnavailable(t *testing.T) {
 	ts := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	require.Nil(t, oldRawValues(failingProvider{}, ua.NewStringNodeID(1, "x"), []time.Time{ts}))
-	require.Nil(t, oldRawRange(failingProvider{}, ua.NewStringNodeID(1, "x"), ts, ts.Add(time.Second)))
+	for _, modified := range []bool{false, true} {
+		// failingProvider has no ReadModified.
+		require.Nil(t, oldRange(failingProvider{}, &ua.DeleteRawModifiedDetails{NodeID: ua.NewStringNodeID(1, "x"), IsDeleteModified: modified, StartTime: ts, EndTime: ts.Add(time.Second)}))
+	}
 	require.Equal(t, ts, minTime(ts.Add(time.Second), ts))
 	require.Equal(t, ts.Add(time.Second), maxTime(ts, ts.Add(time.Second)))
 }

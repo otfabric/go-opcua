@@ -972,8 +972,8 @@ func (s *AttributeService) dispatchHistoryUpdate(ctx context.Context, sc *uasc.S
 		if st := checkDeleteRawRange(v.StartTime, v.EndTime); st != ua.StatusOK {
 			return &ua.HistoryUpdateResult{StatusCode: st}
 		}
-		if audit && !v.IsDeleteModified {
-			a.oldValues = oldRawRange(h, v.NodeID, v.StartTime, v.EndTime)
+		if audit {
+			a.oldValues = oldRange(h, v)
 		}
 		return deleter.DeleteRawModified(v.NodeID, v.IsDeleteModified, v.StartTime, v.EndTime)
 	case *ua.DeleteAtTimeDetails:

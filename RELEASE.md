@@ -737,6 +737,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - uafx (a specification fix, OPC 10000-6 §5.3.6, §5.3.7, §5.4.7, §5.4.8): `ua.EncodeJSON` and `ua.EncodeXML` of a structure with optional fields write the EncodingMask (JSON: not in the Verbose forms) and only the fields that are present; those of a union, such as `ApplicationID`, the SwitchField and its field, a NULL union in JSON `{}`. Both were written as a structure in which every nil field was null or left out. A document with a field its EncodingMask or SwitchField excludes, with two fields of a union, or in JSON with a bit of no field, is refused. The encodings of structures without optional fields and unions do not change.
 - server (a specification fix, OPC 10000-4 §5.14.1.2, §5.14.1.4): the notifications that did not fit into a NotificationMessage (`MoreNotifications`, with a MaxNotificationsPerPublish) go out at once with the Publish requests that are queued, or with the next one that arrives while publishing is enabled, where each waited for the next publishing interval. A message that is sent again after its connection was lost has the `MoreNotifications` of the time it is sent; it was FALSE.
 - server (a specification fix, OPC 10000-3 §5.6.2, §5.6.3): a node of `NewVariableNode` (`AddNewVariableNode`, `AddNewVariableStringNode`) has a HasTypeDefinition reference, to BaseDataVariableType ("Each Variable shall have exactly one type definition"), where it had none; that of a HasProperty reference has one to PropertyType ("all Properties shall point to the PropertyType"). Another HasTypeDefinition that is added replaces it. `SetNodeClass` gives a node of `NewFolderNode` or `NewVariableNode` that becomes a Variable or an Object BaseDataVariableType or BaseObjectType, so `AddVariable` of a `NewFolderNode` has a type definition, too. Query finds these Variables by BaseDataVariableType.
+- server: the audit event of a modified delete has the modified values it deletes as OldValues ("A Server should report all deleted values", OPC 10000-11 §5.8.6), read before it with the `ReadModified` of the history provider; they were null, and are for a provider without one.
 
 ### Fixed
 
@@ -1041,6 +1042,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server: `TestPublish_MoreNotificationsQueued`, `…NextRequest`, `…Disabled`, `…Transferred` and `…Resent`.
 - server: `TestTakePublishRequest_Abandoned`.
 - server: `TestNewVariableNode_TypeDefinition`; `TestNewFolderNode_TypeDefinition` asserted the Variable without a type definition, and `TestBrowse_TypeDefinition` adds its type definition as `AddRef` does.
+- server: the modified deletes in `TestAuditHistoryUpdate`, which asserted no OldValues, and in `TestAuditOldValuesUnavailable`.
 
 ---
 
