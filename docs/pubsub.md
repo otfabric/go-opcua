@@ -145,7 +145,10 @@ Topics are the `QueueName` of the writer (or group) and of the reader;
 publisher sends retained `ua-metadata` messages. `WithTransportConfig` sets
 broker credentials and TLS (`mqtts://`). The `RequestedDeliveryGuarantee` of
 the writer or reader picks the QoS (Part 14 §7.3.4.5): BestEffort and
-AtMostOnce are QoS 0, AtLeastOnce QoS 1 and ExactlyOnce QoS 2.
+AtMostOnce are QoS 0, AtLeastOnce QoS 1 and ExactlyOnce QoS 2. NotSpecified is
+refused for a writer group and a reader (§6.4.2.3.4, §6.4.2.6.4); for a writer
+it is the guarantee of its group, which only a writer with a `QueueName` can
+override (§6.4.2.5.4).
 
 The connection speaks MQTT 3.1.1 unless asked otherwise (Part 14 §7.3.4.4,
 `0:MqttVersion` of Table 201):
@@ -324,7 +327,9 @@ Delivery guarantees (B.3.5): BestEffort and AtMostOnce send pre-settled
 messages (fire and forget; Send fails while the connection is down);
 AtLeastOnce sends unsettled messages, and the publisher waits for the broker
 to accept each one (after a reconnect a message can arrive twice);
-ExactlyOnce is downgraded to AtLeastOnce. Metadata is sent at least once.
+ExactlyOnce is not supported: a WriterGroup, DataSetWriter or DataSetReader with
+it is in the Error state (§6.4.2.3.4, §6.4.2.5.4, §6.4.2.6.4). Metadata is sent
+at least once.
 AMQP has no retained messages: send the metadata to a queue (as above) so
 that a subscriber that starts later finds it, or set `MetaDataUpdateTime`.
 

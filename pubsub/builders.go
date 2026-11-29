@@ -218,12 +218,19 @@ func DataSetWriter(name string, dataSetWriterID uint16, dataSetName string) *ua.
 
 // SetWriterQueue gives a writer on a broker connection its own queue and,
 // if metaDataQueue is not empty, a queue on which its DataSetMetaData is
-// announced (retained).
+// announced (retained). With an empty queue the writer keeps the queue and
+// the delivery guarantee of its group.
 func SetWriterQueue(w *ua.DataSetWriterDataType, queue, metaDataQueue string) *ua.DataSetWriterDataType {
+	guarantee := ua.BrokerTransportQoSAtLeastOnce
+	if queue == "" {
+		// "Overriding the WriterGroup setting is only valid if the
+		// DataSetWriter also overrides the QueueName" (Part 14 §6.4.2.5.4).
+		guarantee = ua.BrokerTransportQoSNotSpecified
+	}
 	w.TransportSettings = ua.NewExtensionObject(&ua.BrokerDataSetWriterTransportDataType{
 		QueueName:                  queue,
 		MetaDataQueueName:          metaDataQueue,
-		RequestedDeliveryGuarantee: ua.BrokerTransportQoSAtLeastOnce,
+		RequestedDeliveryGuarantee: guarantee,
 	})
 	return w
 }

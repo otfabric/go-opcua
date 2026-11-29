@@ -247,7 +247,7 @@ func brokerActionConfigs(url string, m MessageMapping) (resp, req *ua.PubSubConf
 		g = JSONWriterGroup("Actions", 10, 0, queue, DataSetWriter("CalcWriter", 100, "Calc"))
 	} else {
 		g = WriterGroup("Actions", 10, 0, DataSetWriter("CalcWriter", 100, "Calc"))
-		g.TransportSettings = ua.NewExtensionObject(&ua.BrokerWriterGroupTransportDataType{QueueName: queue})
+		g.TransportSettings = ua.NewExtensionObject(&ua.BrokerWriterGroupTransportDataType{QueueName: queue, RequestedDeliveryGuarantee: ua.BrokerTransportQoSAtLeastOnce})
 	}
 	resp = NewConfiguration([]*ua.PublishedDataSetDataType{actionPDS()}, AttachWriterGroups(brokerConnection("Responder", url, uint16(1), m), g))
 	req = NewConfiguration(nil, brokerConnection("Requestor", url, uint16(2), m))

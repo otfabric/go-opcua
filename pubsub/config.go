@@ -616,6 +616,9 @@ func validateConnection(path string, c *ua.PubSubConnectionDataType, pds dataSet
 		if err := validateReaderGroup(rpath, c.TransportProfileURI, broker, rg); err != nil {
 			return err
 		}
+		if err := checkNotDiscovery(rpath, url); err != nil {
+			return err
+		}
 		if err := checkReaderAuth(rpath, c.TransportSettings, rg); err != nil {
 			return err
 		}

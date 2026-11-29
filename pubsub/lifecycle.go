@@ -340,6 +340,9 @@ func (p *PubSub) reconcileWriterGroup(g *writerGroup, parentOp bool) {
 	case groupAddressError(g) != nil:
 		p.stopWriterGroup(g)
 		p.setState(&g.base, ua.PubSubStateError, groupAddressError(g))
+	case g.guaranteeError() != nil:
+		p.stopWriterGroup(g)
+		p.setState(&g.base, ua.PubSubStateError, g.guaranteeError())
 	default:
 		if g.cancel == nil {
 			p.startWriterGroup(g)
@@ -485,6 +488,9 @@ func (p *PubSub) reconcileWriter(w *dataSetWriter, parentOp bool) {
 	case w.cfg.DataSetName != "" && (w.pds == nil || p.comps[w.pds.id] == nil):
 		p.stopWriter(w)
 		p.setState(&w.base, ua.PubSubStateError, notFound(KindPublishedDataSet, 0))
+	case w.guaranteeError() != nil:
+		p.stopWriter(w)
+		p.setState(&w.base, ua.PubSubStateError, w.guaranteeError())
 	default:
 		if !w.running {
 			p.startWriter(w)
@@ -599,6 +605,9 @@ func (p *PubSub) reconcileReader(r *dataSetReader, parentOp bool) {
 	case !parentOp:
 		p.stopReader(r, true)
 		p.setState(&r.base, ua.PubSubStatePaused, nil)
+	case r.guaranteeError() != nil:
+		p.stopReader(r, true)
+		p.setState(&r.base, ua.PubSubStateError, r.guaranteeError())
 	default:
 		if !r.running {
 			p.startReader(r)

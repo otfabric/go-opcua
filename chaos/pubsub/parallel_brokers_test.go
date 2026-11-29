@@ -43,6 +43,11 @@ func TestParallelBrokers(t *testing.T) {
 				}
 				return pubsub.SetMQTTVersion(pubsub.MQTTConnection(name, url, pub, pubsub.MappingUADP), pubsub.MQTTVersion5)
 			}
+			guarantee := ua.BrokerTransportQoSExactlyOnce
+			if kind == "AMQP" {
+				// It has no ExactlyOnce (Part 14 Annex B.3.5).
+				guarantee = ua.BrokerTransportQoSAtLeastOnce
+			}
 			queue := func(p, w int) string {
 				if kind == "AMQP" {
 					return fmt.Sprintf("/exchanges/amq.topic/par.p%d.w%d", p, w)
@@ -59,7 +64,7 @@ func TestParallelBrokers(t *testing.T) {
 						ds := fmt.Sprintf("p%dw%d", p, w)
 						name := fmt.Sprintf("%s|s%d", ds, s)
 						rs = append(rs, brokerReader(pubsub.DataSetReader(name, uint16(100+p), 0, uint16(w+1), pubsub.DataSetMetaDataOf(counterPDS(ds))),
-							queue(p, w), "", ua.BrokerTransportQoSExactlyOnce))
+							queue(p, w), "", guarantee))
 						names = append(names, name)
 					}
 				}

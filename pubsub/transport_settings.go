@@ -55,13 +55,13 @@ var supportedTransportSettings = map[ComponentKind]settingsTable{
 	KindWriterGroup: settingsTable{}.
 		add(settingsOf[ua.DatagramWriterGroupTransportDataType](false, nil)).
 		add(settingsOf(false, checkDatagramWriterGroup2)).
-		add(settingsOf[ua.BrokerWriterGroupTransportDataType](true, nil)),
+		add(settingsOf(true, checkBrokerWriterGroup)),
 	KindDataSetWriter: settingsTable{}.
-		add(settingsOf[ua.BrokerDataSetWriterTransportDataType](true, nil)),
+		add(settingsOf(true, checkBrokerWriter)),
 	KindReaderGroup: {},
 	KindDataSetReader: settingsTable{}.
 		add(settingsOf(false, checkDatagramReader)).
-		add(settingsOf[ua.BrokerDataSetReaderTransportDataType](true, nil)),
+		add(settingsOf(true, checkBrokerReader)),
 }
 
 // checkTransportSettings checks the TransportSettings eo of a component of a
@@ -137,6 +137,9 @@ func groupAddressOf(path string, ts *ua.DatagramWriterGroupTransport2DataType) (
 // transport of its connection: it "overwrites the Address on the
 // PubSubConnection" (Part 14 §6.4.1.3.4).
 func checkGroupAddress(path, connURL string, wg *ua.WriterGroupDataType) error {
+	if err := checkNotDiscovery(path, connURL); err != nil {
+		return err
+	}
 	ts, ok := eoValue(wg.TransportSettings).(*ua.DatagramWriterGroupTransport2DataType)
 	if !ok {
 		return nil
@@ -154,7 +157,7 @@ func checkGroupAddress(path, connURL string, wg *ua.WriterGroupDataType) error {
 	if have != want {
 		return configErr(path+".Address", "a %s URL on a %s connection", want, have)
 	}
-	return nil
+	return checkNotDiscovery(path+".Address", url)
 }
 
 // unicastLocalhost reports whether the address of a connection is the one of

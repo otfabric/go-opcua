@@ -110,7 +110,28 @@ func hasDefaultDiscovery(c *connection) bool {
 		return false
 	}
 	a, err := netip.ParseAddr(host)
-	return err != nil || (!a.IsLoopback() && a != defaultDiscoveryAddr)
+	return err != nil || (!a.IsLoopback() && !discoveryGroup(c.url))
+}
+
+// discoveryGroup tells whether the address of url is the multicast group for
+// discovery.
+func discoveryGroup(url string) bool {
+	host, _, err := udp.ParseURL(url)
+	if err != nil {
+		return false
+	}
+	a, err := netip.ParseAddr(host)
+	return err == nil && a.Unmap() == defaultDiscoveryAddr
+}
+
+// checkNotDiscovery refuses the multicast group for discovery as the address of
+// a WriterGroup or ReaderGroup: "It shall only be used for OPC UA discovery
+// purposes" (Part 14 §7.3.2.1). A connection without them may have it.
+func checkNotDiscovery(path, url string) error {
+	if discoveryGroup(url) {
+		return configErr(path, "224.0.2.14 is only for discovery")
+	}
+	return nil
 }
 
 // discoveryLimiter bounds the announcements a connection sends in answer to

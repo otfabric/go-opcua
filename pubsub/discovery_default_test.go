@@ -5,6 +5,7 @@ package pubsub
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -257,3 +258,53 @@ func (h *recordHandler) Handle(_ context.Context, r slog.Record) error {
 
 func (h *recordHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
 func (h *recordHandler) WithGroup(string) slog.Handler      { return h }
+
+// TestDiscoveryGroupOnly: 224.0.2.14 "shall only be used for OPC UA discovery
+// purposes" (Part 14 §7.3.2.1), so not by the groups of a connection.
+func TestDiscoveryGroupOnly(t *testing.T) {
+	t.Parallel()
+	groupAt := func(url string) *ua.WriterGroupDataType {
+		g := WriterGroup("wg", 7, time.Second)
+		if url != "" {
+			g.TransportSettings = groupAddress(url)
+		}
+		return g
+	}
+	for name, tc := range map[string]struct {
+		conn, group, path string
+		reader            bool
+	}{
+		"nothing":              {"opc.udp://224.0.2.14", "", "", false},
+		"writer group":         {"opc.udp://224.0.2.14:4841", "", `writer group "wg"`, false},
+		"mapped address":       {"opc.udp://[::ffff:224.0.2.14]", "", `writer group "wg"`, false},
+		"writer group address": {"opc.udp://localhost", "opc.udp://224.0.2.14", `writer group "wg": TransportSettings.Address`, false},
+		"reader group":         {"opc.udp://224.0.2.14", "", `reader group "rg"`, true},
+		"another group":        {"opc.udp://239.0.0.1", "", "", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c := UDPConnection("c", tc.conn, uint16(1))
+			p, err := New(NewConfiguration(nil, c))
+			require.NoError(t, err)
+			id := mustID(t, p, KindConnection, Root, "c")
+			var added error
+			switch {
+			case tc.reader:
+				_, added = p.AddReaderGroup(id, ReaderGroup("rg"))
+				AttachReaderGroups(c, ReaderGroup("rg"))
+			case tc.path != "":
+				_, added = p.AddWriterGroup(id, groupAt(tc.group))
+				AttachWriterGroups(c, groupAt(tc.group))
+			}
+			for what, err := range map[string]error{"Validate": Validate(NewConfiguration(nil, c)), "add": added} {
+				if tc.path == "" {
+					require.NoError(t, err, what)
+					continue
+				}
+				var ce *ConfigError
+				require.ErrorAs(t, err, &ce, what)
+				require.True(t, strings.HasSuffix(ce.Path, tc.path), "%s: %s", what, ce.Path)
+			}
+		})
+	}
+}

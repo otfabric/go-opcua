@@ -124,7 +124,7 @@ func TestHeaderLayoutWriters(t *testing.T) {
 			if tc.set != nil {
 				tc.set(wg)
 			}
-			c := memConnection("c", "opc.udp://224.0.2.14:4840", tc.pub)
+			c := memConnection("c", "opc.udp://239.255.41.3:4840", tc.pub)
 			if groupEncoding("", wg.MessageSettings) == encJSON || tc.pub == "p" {
 				c = MQTTConnection("c", "mqtt://localhost:1883", tc.pub, MappingJSON)
 			}

@@ -941,6 +941,9 @@ func (p *PubSub) addReaderGroupLocked(c *connection, in *ua.ReaderGroupDataType)
 	if err := validateReaderGroup(path, c.cfg.TransportProfileURI, c.broker, in); err != nil {
 		return 0, err
 	}
+	if err := checkNotDiscovery(path, c.url); err != nil {
+		return 0, err
+	}
 	if err := checkReaderAuth(path, c.cfg.TransportSettings, in); err != nil {
 		return 0, err
 	}

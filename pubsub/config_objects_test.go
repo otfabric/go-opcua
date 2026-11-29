@@ -262,13 +262,13 @@ func TestQueueCredentials(t *testing.T) {
 	t.Parallel()
 	const res, prof = "mqtts://user@broker", "http://opcfoundation.org/UA-Profile/Authentication/mqtt-username"
 	group := func(r, p string) *ua.ExtensionObject {
-		return ua.NewExtensionObject(&ua.BrokerWriterGroupTransportDataType{QueueName: "q", ResourceURI: r, AuthenticationProfileURI: p})
+		return ua.NewExtensionObject(&ua.BrokerWriterGroupTransportDataType{QueueName: "q", RequestedDeliveryGuarantee: ua.BrokerTransportQoSAtLeastOnce, ResourceURI: r, AuthenticationProfileURI: p})
 	}
 	writer := func(r, p string) *ua.ExtensionObject {
 		return ua.NewExtensionObject(&ua.BrokerDataSetWriterTransportDataType{QueueName: "q", ResourceURI: r, AuthenticationProfileURI: p})
 	}
 	reader := func(r, p string) *ua.ExtensionObject {
-		return ua.NewExtensionObject(&ua.BrokerDataSetReaderTransportDataType{QueueName: "q", ResourceURI: r, AuthenticationProfileURI: p})
+		return ua.NewExtensionObject(&ua.BrokerDataSetReaderTransportDataType{QueueName: "q", RequestedDeliveryGuarantee: ua.BrokerTransportQoSAtLeastOnce, ResourceURI: r, AuthenticationProfileURI: p})
 	}
 	places := []struct {
 		path  string
