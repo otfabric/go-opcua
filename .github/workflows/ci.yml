@@ -25,7 +25,7 @@ jobs:
       # same merged metric (95.5 % on #43; 95.4 % before the split). The
       # per-package gate of the coverage-gate job stays.
       fuzz-time: 10s
-      # The fuzz job runs all 94 targets in turn: at least 16 minutes, over
+      # The fuzz job runs all 99 targets in turn: at least 16 minutes, over
       # the default of 15.
       timeout-minutes: 30
       # The default exclusions, without cmd/ (its generators have tests:
