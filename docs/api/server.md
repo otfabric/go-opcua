@@ -4160,7 +4160,7 @@ If no validator is registered the server rejects all issued tokens, as it does X
 func WithKeyCredentials(creds ...KeyCredential) Option
 ```
 
-WithKeyCredentials sets the KeyCredentials of the server for the brokers of its PubSubConnections: the ResourceUri and AuthenticationProfileUri of broker TransportSettings select one of them (OPC 10000-14 §6.4.2.2, [pubsub.WithKeyCredentials](https://pkg.go.dev/github.com/otfabric/go-opcua/pubsub#WithKeyCredentials)), and for the SKS it pulls keys from (§6.2.5.4 Table 40, [Server.KeyCredentials](#func-server-keycredentials)). Each has an Object of KeyCredentialConfigurationType in the KeyCredentialConfiguration folder of ServerConfiguration with its ResourceUri, ProfileUri and EndpointUrls (OPC 10000-12 §8.6.4, §8.6.5), for the roles SecurityAdmin and ConfigureAdmin. The CredentialId, an optional Property, and the secret are in no node; the server keeps both in memory, and [Server.SetKeyCredential](#func-server-setkeycredential) replaces them. The Methods of the push model (§8.6.3, §8.6.6 to §8.6.8) are not served.
+WithKeyCredentials sets the KeyCredentials of the server for the brokers of its PubSubConnections: the ResourceUri and AuthenticationProfileUri of broker TransportSettings select one of them (OPC 10000-14 §6.4.2.2, [pubsub.WithKeyCredentials](https://pkg.go.dev/github.com/otfabric/go-opcua/pubsub#WithKeyCredentials)), and for the SKS it pulls keys from (§6.2.5.4 Table 40, [Server.KeyCredentials](#func-server-keycredentials)). Each has an Object of KeyCredentialConfigurationType in the KeyCredentialConfiguration folder of ServerConfiguration with its ResourceUri, ProfileUri, EndpointUrls and ServiceStatus (OPC 10000-12 §8.6.4, §8.6.5), for the roles SecurityAdmin and ConfigureAdmin. The ServiceStatus is that of the last time the server opened a connection with the credential: Bad\_IdentityTokenRejected, Bad\_NoCommunication, or a more specific StatusCode of an SKS. The CredentialId, an optional Property, and the secret are in no node; the server keeps both in memory, and [Server.SetKeyCredential](#func-server-setkeycredential) replaces them. The Methods of the push model (§8.6.3, §8.6.6 to §8.6.8) are those of [WithManagedKeyCredentials](#func-withmanagedkeycredentials).
 
 A KeyCredential needs a Name, a pair of ResourceUri and ProfileUri that no other one has, EndpointUrls, which limit the brokers it is sent to, and a CredentialId. It needs [WithPubSub](#func-withpubsub).
 
@@ -4185,6 +4185,22 @@ func WithLocaleIDs(locales ...string) Option
 ```
 
 WithLocaleIDs sets the LocaleIdArray of the ServerCapabilities (OPC 10000-5 §6.3.2), the LocaleIds "that are known to be supported by the Server", for an application that serves texts in more locales. Without the option, or with no LocaleIds, the array is \["en"], the locale of the texts the server writes.
+
+#### func WithManagedKeyCredentials
+
+```go
+func WithManagedKeyCredentials(save func(ctx context.Context, creds []KeyCredential) error, creds ...KeyCredential) Option
+```
+
+WithManagedKeyCredentials is [WithKeyCredentials](#func-withkeycredentials) with the Methods of the push model (OPC 10000-12 §8.6): CreateCredential of the KeyCredentialConfiguration folder (§8.6.3), and UpdateCredential (§8.6.7) and DeleteCredential (§8.6.8) of each KeyCredential.
+
+They are for the SecurityAdmin role over a SignAndEncrypt channel, else Bad\_UserAccessDenied and Bad\_SecurityModeInsufficient, whatever the AccessController. save is called with all KeyCredentials, their secrets included, before a change takes effect, one call at a time; it keeps them, as the server has them in memory only, and the application gives them to the option again when it restarts. For an error of save there is no change and the result is its StatusCode, Bad\_InternalError without one; the server does not log it. save does not call [Server.SetKeyCredential](#func-server-setkeycredential).
+
+A KeyCredential that CreateCredential added has no CredentialId and is not used before UpdateCredential; one given to the option may have none either. The secret is plain inside the encrypted channel: GetEncryptingKey (§8.6.6), which is optional, is not served, and UpdateCredential with a SecurityPolicyUri is Bad\_SecurityPolicyRejected. The CredentialId and the secret are UTF-8 without NUL, as the protocols need them.
+
+A connection that is open stays so after UpdateCredential and DeleteCredential, also when its transport reconnects; it needs the new KeyCredential when the PubSubConnection is opened the next time.
+
+With auditing on ([WithAuditing](#func-withauditing)) the calls, those that are refused included, report an AuditUpdateMethodEventType, KeyCredentialUpdatedAuditEventType (§8.6.9) or KeyCredentialDeletedAuditEventType (§8.6.10) event without the secret. They are for "Clients which are authorized to view such information": the option needs an AccessController that is an [EventAccessController](#type-eventaccesscontroller), which the [RBACAccessController](#type-rbacaccesscontroller) is.
 
 #### func WithMaxBrowseContinuationPoints
 
@@ -6111,7 +6127,7 @@ This is the primary public API for loading custom NodeSet data. Users do not nee
 func (s *Server) KeyCredentials(resourceURI string) []pubsub.KeyCredential
 ```
 
-KeyCredentials returns the KeyCredentials of [WithKeyCredentials](#func-withkeycredentials) with a ResourceUri, with their secrets: the KeyCredentials of an sks.EndpointDialer.
+KeyCredentials returns the KeyCredentials of [WithKeyCredentials](#func-withkeycredentials) or [WithManagedKeyCredentials](#func-withmanagedkeycredentials) with a ResourceUri, with their secrets: the KeyCredentials of an sks.EndpointDialer.
 
 #### func (Server) Namespace
 
@@ -6431,7 +6447,7 @@ SetHistorian attaches a HistoryProvider for HistoryRead support. Pass nil to dis
 func (s *Server) SetKeyCredential(name, credentialID, secret string) error
 ```
 
-SetKeyCredential replaces the CredentialId and the secret of the KeyCredential of [WithKeyCredentials](#func-withkeycredentials) called name, as UpdateCredential does (OPC 10000-12 §8.6.7). A connection uses them when it is opened the next time. It returns Bad\_NotFound if there is no such KeyCredential and Bad\_InvalidArgument for an empty CredentialId.
+SetKeyCredential replaces the CredentialId and the secret of the KeyCredential of [WithKeyCredentials](#func-withkeycredentials) or [WithManagedKeyCredentials](#func-withmanagedkeycredentials) called name, as UpdateCredential does (OPC 10000-12 §8.6.7), but without the save function. A connection uses them when it is opened the next time. It returns Bad\_NotFound if there is no such KeyCredential and Bad\_InvalidArgument for an empty CredentialId.
 
 #### func (Server) SetNamespaceDefaults
 

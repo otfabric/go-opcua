@@ -162,6 +162,32 @@ func TestEndpointDialer_KeyCredential(t *testing.T) {
 	_, err = GetSecurityKeys(ctx, c, "sg", 0, 0)
 	require.NoError(t, err, "SignAndEncrypt")
 	require.NoError(t, c.Close(ctx))
+	// OnAttempt has the result of each attempt, unless the caller ended it.
+	var attempts []error
+	asking := with(func(c *pubsub.KeyCredential) {
+		c.EndpointURLs = append(c.EndpointURLs, "opc.tcp://127.0.0.1:1")
+		c.OnAttempt = func(err error) { attempts = append(attempts, err) }
+	})
+	c, err = dialer(asking).Dial(ctx, user(ua.UserTokenTypeUserName))
+	require.NoError(t, err)
+	require.NoError(t, c.Close(ctx))
+	require.Equal(t, []error{nil}, attempts)
+	asking.Secret = "wrong"
+	_, err = dialer(asking).Dial(ctx, user(ua.UserTokenTypeUserName))
+	require.Error(t, err)
+	require.Len(t, attempts, 2)
+	require.Error(t, attempts[1])
+	unreachable := user(ua.UserTokenTypeUserName)
+	unreachable.Server.DiscoveryURLs = []string{"opc.tcp://127.0.0.1:1"}
+	_, err = dialer(asking).Dial(ctx, unreachable)
+	require.Error(t, err)
+	require.Len(t, attempts, 3)
+	require.Error(t, attempts[2])
+	ended, end := context.WithCancel(ctx)
+	end()
+	_, err = dialer(asking).Dial(ended, unreachable)
+	require.Error(t, err)
+	require.Len(t, attempts, 3)
 
 	d := dialer(wrong...)
 	d.AuthType = ua.UserTokenTypeAnonymous

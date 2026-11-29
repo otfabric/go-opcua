@@ -271,7 +271,7 @@ func (p *PubSub) openDiscovery(ctx context.Context, c *connection, gen uint64, t
 	if iface != "" {
 		cfg.Interface = iface
 	}
-	dtc, err := p.open(ctx, cfg)
+	dtc, err := p.open(ctx, openConfig{Config: cfg})
 	if err != nil {
 		switch {
 		case ctx.Err() != nil:

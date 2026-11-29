@@ -86,6 +86,9 @@ func (d *EndpointDialer) Dial(ctx context.Context, ep *ua.EndpointDescription) (
 func (d *EndpointDialer) dial(ctx context.Context, url string, want *ua.EndpointDescription) (*opcua.Client, error) {
 	eps, err := opcua.GetEndpoints(ctx, url, d.Options...)
 	if err != nil {
+		if cred, _ := d.credential(want, url); cred != nil {
+			attempted(ctx, cred, err)
+		}
 		return nil, fmt.Errorf("pubsub/sks: GetEndpoints %s: %w", url, err)
 	}
 	ep, err := opcua.SelectEndpoint(eps, want.SecurityPolicyURI, ua.MessageSecurityModeSignAndEncrypt, d.Certificate)
@@ -103,13 +106,24 @@ func (d *EndpointDialer) dial(ctx context.Context, url string, want *ua.Endpoint
 		return openSession(ctx, ep.EndpointURL, append([]opcua.Option{opcua.SecurityFromEndpoint(ep, d.AuthType)}, d.Options...))
 	}
 	if err := takesUserName(ep); err != nil {
+		attempted(ctx, cred, err)
 		return nil, fmt.Errorf("pubsub/sks: %s: %w", url, err)
 	}
 	// The endpoint is SignAndEncrypt. It is set last again: no option of the
 	// application makes it less.
 	sec := opcua.SecurityFromEndpoint(ep, ua.UserTokenTypeUserName)
-	return openSession(ctx, ep.EndpointURL, slices.Concat([]opcua.Option{sec}, d.Options,
+	c, err := openSession(ctx, ep.EndpointURL, slices.Concat([]opcua.Option{sec}, d.Options,
 		[]opcua.Option{sec, opcua.AuthUsername(cred.CredentialID, cred.Secret)}))
+	attempted(ctx, cred, err)
+	return c, err
+}
+
+// attempted reports the result of an attempt to open a session with cred, unless
+// it failed because ctx was canceled.
+func attempted(ctx context.Context, cred *pubsub.KeyCredential, err error) {
+	if cred.OnAttempt != nil && (err == nil || !errors.Is(ctx.Err(), context.Canceled)) {
+		cred.OnAttempt(err)
+	}
 }
 
 // takesUserName checks that a user name and password may be sent to the endpoint

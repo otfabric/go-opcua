@@ -157,22 +157,22 @@ var errTransportConfig = errors.New("pubsub: the WithTransportConfig or WithKeyC
 
 // transportConfig builds the transport configuration of a connection, for its
 // address or that of one of its writer groups. p.mu is held.
-func (p *PubSub) transportConfig(c *connection, url, iface string) (transport.Config, error) {
+func (p *PubSub) transportConfig(c *connection, url, iface string) (openConfig, error) {
 	cfg, err := p.connectionConfig(c, url, iface)
 	if err != nil {
 		return cfg, err
 	}
-	if auth := brokerAuthOf(c.cfg.TransportSettings); auth.resource != "" && !hasCredentials(&cfg) {
+	if auth := brokerAuthOf(c.cfg.TransportSettings); auth.resource != "" && !hasCredentials(&cfg.Config) {
 		if _, err := p.lookupCredential(auth, &cfg); err != nil {
 			return cfg, err
 		}
 	}
-	return cfg, checkCredentials(c.cfg.TransportSettings, &cfg)
+	return cfg, checkCredentials(c.cfg.TransportSettings, &cfg.Config)
 }
 
 // lookupCredential sets the KeyCredential auth selects in cfg and reports
 // whether there is one. p.mu is held.
-func (p *PubSub) lookupCredential(auth brokerAuth, cfg *transport.Config) (bool, error) {
+func (p *PubSub) lookupCredential(auth brokerAuth, cfg *openConfig) (bool, error) {
 	for _, f := range p.opts.keyCredentials {
 		var creds []KeyCredential
 		if p.protect("WithKeyCredentials", func() { creds = f(auth.resource) }) {
@@ -186,22 +186,22 @@ func (p *PubSub) lookupCredential(auth brokerAuth, cfg *transport.Config) (bool,
 }
 
 // connectionConfig is transportConfig without the KeyCredentials. p.mu is held.
-func (p *PubSub) connectionConfig(c *connection, url, iface string) (transport.Config, error) {
+func (p *PubSub) connectionConfig(c *connection, url, iface string) (openConfig, error) {
 	// No ClientID: the name of a connection is not unique on a broker
 	// (two applications with a connection "Connection1" would take over
 	// each other's MQTT session again and again). The transport uses the
 	// "client-id" connection property or a random identifier.
-	cfg := transport.Config{
+	cfg := openConfig{Config: transport.Config{
 		ProfileURI: c.cfg.TransportProfileURI,
 		URL:        url,
 		Interface:  iface,
 		Logger:     p.log,
-	}
+	}}
 	if len(c.cfg.ConnectionProperties) > 0 {
 		cfg.Properties = connectionProperties(c.cfg.ConnectionProperties)
 	}
 	for _, f := range p.opts.transportConfig {
-		if p.protect("WithTransportConfig", func() { f(c.cfg, &cfg) }) {
+		if p.protect("WithTransportConfig", func() { f(c.cfg, &cfg.Config) }) {
 			return cfg, errTransportConfig
 		}
 	}
@@ -214,7 +214,7 @@ func (p *PubSub) connectionConfig(c *connection, url, iface string) (transport.C
 func (p *PubSub) runConnection(ctx context.Context, c *connection, gen uint64, kick chan struct{}) {
 	defer p.wg.Done()
 	var tc transport.Connection
-	var tcfg transport.Config
+	var tcfg openConfig
 	for configured := false; ; {
 		var err error
 		if !configured {
@@ -253,7 +253,7 @@ func (p *PubSub) runConnection(ctx context.Context, c *connection, gen uint64, k
 		}
 	}
 	defer func() { _ = tc.Close() }()
-	dtc, stopDiscovery := p.openDiscovery(ctx, c, gen, tcfg)
+	dtc, stopDiscovery := p.openDiscovery(ctx, c, gen, tcfg.Config)
 	defer stopDiscovery()
 
 	p.lock()
@@ -555,12 +555,16 @@ func (p *PubSub) openGroup(ctx context.Context, g *writerGroup, gen uint64) tran
 }
 
 // open opens a transport.
-func (p *PubSub) open(ctx context.Context, cfg transport.Config) (transport.Connection, error) {
+func (p *PubSub) open(ctx context.Context, cfg openConfig) (transport.Connection, error) {
 	// A broker transport keeps trying until its context ends: bound each
 	// attempt so that a failure shows as the Error state.
 	octx, cancel := context.WithTimeout(ctx, openTimeout)
 	defer cancel()
-	return p.openTransport(octx, cfg)
+	tc, err := p.openTransport(octx, cfg.Config)
+	if cfg.attempt != nil && (err == nil || ctx.Err() == nil) {
+		p.protect("KeyCredential.OnAttempt", func() { cfg.attempt(err) })
+	}
+	return tc, err
 }
 
 // reconcileWriter runs or stops a DataSetWriter.

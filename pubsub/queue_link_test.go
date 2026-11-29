@@ -106,7 +106,7 @@ func TestLinkConfig(t *testing.T) {
 	hook := WithTransportConfig(func(_ *ua.PubSubConnectionDataType, cfg *transport.Config) {
 		cfg.URL, cfg.Username, cfg.Password, cfg.ClientID, cfg.Properties = "mqtts://broker", "conn", "conn", "cid", shared
 	})
-	config := func(auth brokerAuth, opts ...Option) (transport.Config, error) {
+	config := func(auth brokerAuth, opts ...Option) (openConfig, error) {
 		p, err := New(NewConfiguration(nil, authConnection("conn", "")), opts...)
 		require.NoError(t, err)
 		p.lock()
@@ -443,4 +443,35 @@ func TestFailingConn(t *testing.T) {
 	cancel()
 	require.False(t, s.sync(ctx, want))
 	s.close()
+}
+
+// TestKeyCredentialAttempt: the result of each attempt to open a transport with a
+// KeyCredential, unless the runtime ended it, is that of its OnAttempt.
+func TestKeyCredentialAttempt(t *testing.T) {
+	t.Parallel()
+	var got []error
+	cred := KeyCredential{ResourceURI: "res", ProfileURI: ProfileMQTTUserName, EndpointURLs: []string{"mqtt://127.0.0.1:1"}, CredentialID: "user", Secret: "s3cret",
+		OnAttempt: func(err error) { got = append(got, err); panic("recovered") }}
+	p, err := New(NewConfiguration(nil, authConnection("res", "")), WithKeyCredentials(func(string) []KeyCredential { return []KeyCredential{cred} }),
+		WithTransportConfig(func(_ *ua.PubSubConnectionDataType, cfg *transport.Config) { cfg.URL = "mqtt://127.0.0.1:1" }))
+	require.NoError(t, err)
+	p.lock()
+	cfg, err := p.transportConfig(p.conns[0], "", "")
+	p.unlock()
+	require.NoError(t, err)
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	canceled, stop := context.WithCancel(context.Background())
+	stop()
+	_, err = p.open(canceled, cfg)
+	require.Error(t, err)
+	require.Empty(t, got)
+	cfg.URL = "nosuch://broker"
+	_, err = p.open(ctx, cfg)
+	require.Error(t, err)
+	require.Equal(t, []error{err}, got)
+	cfg.attempt = nil
+	_, err = p.open(ctx, cfg)
+	require.Error(t, err)
+	require.Len(t, got, 1)
 }

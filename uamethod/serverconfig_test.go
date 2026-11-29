@@ -34,6 +34,10 @@ func TestServerConfigurationAndSecurityGroupContracts(t *testing.T) {
 		{uamethod.ServerConfigurationTypeCancelChanges, id.ServerConfigurationTypeCancelChanges, id.ServerConfigurationType, "OPC 10000-12 §7.10.11", false, 0, 0},
 		{uamethod.ServerConfigurationTypeGetRejectedList, id.ServerConfigurationTypeGetRejectedList, id.ServerConfigurationType, "OPC 10000-12 §7.10.12", true, 0, 1},
 		{uamethod.ServerConfigurationTypeResetToServerDefaults, id.ServerConfigurationTypeResetToServerDefaults, id.ServerConfigurationType, "OPC 10000-12 §7.10.13", false, 0, 0},
+		{uamethod.KeyCredentialConfigurationFolderTypeCreateCredential, id.KeyCredentialConfigurationFolderTypeCreateCredential, id.KeyCredentialConfigurationFolderType, "OPC 10000-12 §8.6.3", false, 4, 1},
+		{uamethod.KeyCredentialConfigurationTypeGetEncryptingKey, id.KeyCredentialConfigurationTypeGetEncryptingKey, id.KeyCredentialConfigurationType, "OPC 10000-12 §8.6.6", false, 2, 2},
+		{uamethod.KeyCredentialConfigurationTypeUpdateCredential, id.KeyCredentialConfigurationTypeUpdateCredential, id.KeyCredentialConfigurationType, "OPC 10000-12 §8.6.7", false, 4, 0},
+		{uamethod.KeyCredentialConfigurationTypeDeleteCredential, id.KeyCredentialConfigurationTypeDeleteCredential, id.KeyCredentialConfigurationType, "OPC 10000-12 §8.6.8", false, 0, 0},
 		{uamethod.SecurityGroupTypeInvalidateKeys, id.SecurityGroupTypeInvalidateKeys, id.SecurityGroupType, "OPC 10000-14 §8.4.2", false, 0, 0},
 		{uamethod.SecurityGroupTypeForceKeyRotation, id.SecurityGroupTypeForceKeyRotation, id.SecurityGroupType, "OPC 10000-14 §8.4.3", false, 0, 0},
 		{uamethod.SecurityGroupFolderTypeAddSecurityGroup, id.SecurityGroupFolderTypeAddSecurityGroup, id.SecurityGroupFolderType, "OPC 10000-14 §8.5.2", true, 5, 2},
@@ -116,6 +120,9 @@ func TestCallServerConfigurationAndSecurityGroup(t *testing.T) {
 	f, err := uamethod.CallSecurityGroupFolderTypeAddSecurityGroupFolder(ctx, c, obj, nil, nil)
 	require.NoError(t, err)
 	require.Equal(t, n, f.SecurityGroupFolderNodeID)
+	kc, err := uamethod.CallKeyCredentialConfigurationFolderTypeCreateCredential(ctx, c, obj, nil, nil)
+	require.NoError(t, err)
+	require.Equal(t, n, kc.CredentialNodeID)
 	pt, err := uamethod.CallPubSubKeyPushTargetFolderTypeAddPushTarget(ctx, c, obj, nil, nil)
 	require.NoError(t, err)
 	require.Equal(t, n, pt.PushTargetID)
@@ -125,6 +132,10 @@ func TestCallServerConfigurationAndSecurityGroup(t *testing.T) {
 	ac, err := uamethod.CallPublishSubscribeTypeAddConnection(ctx, c, obj, nil, nil)
 	require.NoError(t, err)
 	require.Equal(t, n, ac.ConnectionID)
+	ok([]byte{1}, "urn:policy")
+	ek, err := uamethod.CallKeyCredentialConfigurationTypeGetEncryptingKey(ctx, c, obj, nil, nil)
+	require.NoError(t, err)
+	require.Equal(t, &uamethod.KeyCredentialConfigurationTypeGetEncryptingKeyOutput{PublicKey: []byte{1}, RevisedSecurityPolicyURI: "urn:policy"}, ek)
 	ok([]ua.StatusCode{ua.StatusOK})
 	cs, err := uamethod.CallPubSubKeyPushTargetTypeConnectSecurityGroups(ctx, c, obj, nil, nil)
 	require.NoError(t, err)
@@ -182,6 +193,18 @@ func TestCallServerConfigurationAndSecurityGroup(t *testing.T) {
 			_, err := uamethod.CallPubSubKeyPushTargetTypeDisconnectSecurityGroups(ctx, c, obj, nil, nil)
 			return err
 		},
+		func() error {
+			_, err := uamethod.CallKeyCredentialConfigurationFolderTypeCreateCredential(ctx, c, obj, nil, nil)
+			return err
+		},
+		func() error {
+			_, err := uamethod.CallKeyCredentialConfigurationTypeGetEncryptingKey(ctx, c, obj, nil, nil)
+			return err
+		},
+		func() error {
+			return uamethod.CallKeyCredentialConfigurationTypeUpdateCredential(ctx, c, obj, nil, nil)
+		},
+		func() error { return uamethod.CallKeyCredentialConfigurationTypeDeleteCredential(ctx, c, obj, nil) },
 		func() error { return uamethod.CallSecurityGroupTypeInvalidateKeys(ctx, c, obj, nil) },
 		func() error { return uamethod.CallSecurityGroupTypeForceKeyRotation(ctx, c, obj, nil) },
 		func() error { return uamethod.CallPubSubKeyPushTargetTypeTriggerKeyUpdate(ctx, c, obj, nil) },
