@@ -690,6 +690,9 @@ func (m *Variant) formatScalar(v interface{}) string {
 		if x.Value != nil {
 			return fmt.Sprintf("%v", x.Value)
 		}
+		if x.TypeID == nil {
+			return "null"
+		}
 		return fmt.Sprintf("ExtensionObject(TypeID=%s)", x.TypeID.NodeID)
 	case *DataValue:
 		if x == nil {

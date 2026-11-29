@@ -903,11 +903,14 @@ func TestClientOpen_Responses(t *testing.T) {
 	}
 }
 
+// noTypeID cannot be encoded: it has a body and no TypeID.
+var noTypeID = &ua.ExtensionObject{EncodingMask: ua.ExtensionObjectBinary, Value: &ua.Range{}}
+
 // TestRequest_SendFailures covers requests that cannot be sent. None of them
 // may leave a handler behind or use up a sequence number: on a secured
 // channel the server refuses every chunk after a gap.
 func TestRequest_SendFailures(t *testing.T) {
-	unencodable := &ua.AddNodesRequest{NodesToAdd: []*ua.AddNodesItem{{}}} // nil ExpandedNodeIDs
+	unencodable := &ua.AddNodesRequest{NodesToAdd: []*ua.AddNodesItem{{NodeAttributes: noTypeID}}}
 	for _, pol := range []covPolicy{covRSA, covAEAD} {
 		t.Run(pol.name, func(t *testing.T) {
 			// gate, when set, holds the server's answers: the duplicate
@@ -1022,9 +1025,7 @@ func (c *cancelAfter) Err() error {
 func TestResponse_SendFailures(t *testing.T) {
 	ids := make(chan uint32, 8)
 	p := newCovPair(t, covRSA, covOpts{handle: holdRequests(ids)})
-	bad := &ua.BrowseResponse{ResponseHeader: covRespHeader(ua.StatusOK), Results: []*ua.BrowseResult{{
-		References: []*ua.ReferenceDescription{{ReferenceTypeID: ua.NewNumericNodeID(0, 1), BrowseName: &ua.QualifiedName{}, DisplayName: &ua.LocalizedText{}}},
-	}}}
+	bad := &ua.HistoryReadResponse{ResponseHeader: covRespHeader(ua.StatusOK), Results: []*ua.HistoryReadResult{{HistoryData: noTypeID}}}
 	answer := func(send func(reqID uint32) error) {
 		t.Helper()
 		pending := p.asyncRead(context.Background(), 1)

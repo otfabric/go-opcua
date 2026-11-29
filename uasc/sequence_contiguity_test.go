@@ -69,13 +69,9 @@ func TestSendResponse_EncodingFailureKeepsSequenceNumbersContiguous(t *testing.T
 	good := func() ua.Response {
 		return &ua.ReadResponse{ResponseHeader: header(), Results: []*ua.DataValue{}}
 	}
-	// a nil ExpandedNodeID cannot be encoded
-	bad := &ua.BrowseResponse{ResponseHeader: header(), Results: []*ua.BrowseResult{{
-		References: []*ua.ReferenceDescription{{
-			ReferenceTypeID: ua.NewNumericNodeID(0, 1),
-			BrowseName:      &ua.QualifiedName{},
-			DisplayName:     &ua.LocalizedText{},
-		}},
+	// an ExtensionObject with a body and no TypeID cannot be encoded
+	bad := &ua.HistoryReadResponse{ResponseHeader: header(), Results: []*ua.HistoryReadResult{{
+		HistoryData: &ua.ExtensionObject{EncodingMask: ua.ExtensionObjectBinary, Value: &ua.Range{}},
 	}}}
 
 	// readSeq reads one chunk from the peer side and returns its sequence

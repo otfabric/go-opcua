@@ -103,10 +103,8 @@ func (e *ExpandedNodeID) Decode(b []byte) (int, error) {
 
 func (e *ExpandedNodeID) Encode() ([]byte, error) {
 	buf := NewBuffer(nil)
-	if e == nil {
-		return []byte{}, fmt.Errorf("%w: ExpandedNodeID is nil", errors.ErrInvalidNodeID)
-	}
-	if e.NodeID == nil {
+	if e == nil || e.NodeID == nil {
+		// The null ExpandedNodeId is i=0 (Part 6 §5.1.2 Table 1).
 		buf.WriteInt16(0)
 	} else {
 		buf.WriteStruct(e.NodeID)
