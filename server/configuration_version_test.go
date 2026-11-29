@@ -81,7 +81,7 @@ func TestConfigurationVersion(t *testing.T) {
 	require.Equal(t, ua.StatusOK, ns.SetAttribute(con.ID(), ua.AttributeIDValue, DataValueFromValue(int32(4))))
 	changed(true, "a Write")
 	v := last
-	ns.SetAttribute(con.ID(), ua.AttributeIDValue, DataValueFromValue(int32(5)))
+	require.Equal(t, ua.StatusOK, ns.SetAttribute(con.ID(), ua.AttributeIDValue, DataValueFromValue(int32(5))))
 	changed(true, "one Write")
 	require.LessOrEqual(t, last, max(v+1, versionTime(time.Now())), "is one change")
 
