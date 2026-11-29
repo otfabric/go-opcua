@@ -172,17 +172,15 @@ func TestConnectionManagerSecurityKeyServer(t *testing.T) {
 	c.SecurityKeyServer.SecurityGroups, c.SecurityKeyServer.PubSubKeyPushTargets = nil, nil
 	_, err := f.m.Replace(t.Context(), c)
 	require.NoError(t, err)
-	require.Eventually(t, func() bool {
-		return f.read(t, f.c, f.node(".SecurityGroups")).Status == ua.StatusBadNodeIDUnknown
-	}, 10*time.Second, 5*time.Millisecond)
+	f.cm.Flush()
+	assert.Equal(t, ua.StatusBadNodeIDUnknown, f.read(t, f.c, f.node(".SecurityGroups")).Status)
 	assert.Equal(t, ua.StatusBadNodeIDUnknown, f.read(t, f.c, f.node(".PubSubKeyPushTargets")).Status)
 	assert.Equal(t, "opc.tcp://sks2:4840", f.value(t, sks+".Address"))
 	c.SecurityKeyServer = &uafx.SecurityKeyServerAddressConf{}
 	_, err = f.m.Replace(t.Context(), c)
 	require.NoError(t, err)
-	require.Eventually(t, func() bool {
-		return f.read(t, f.c, f.node(sks)).Status == ua.StatusBadNodeIDUnknown
-	}, 10*time.Second, 5*time.Millisecond, "a null SecurityKeyServer")
+	f.cm.Flush()
+	assert.Equal(t, ua.StatusBadNodeIDUnknown, f.read(t, f.c, f.node(sks)).Status, "a null SecurityKeyServer")
 }
 
 // TestConnectionManagerServerAddress: the value of a ServerAddress has the
