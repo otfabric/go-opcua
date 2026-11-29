@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -140,6 +141,14 @@ func (b *memBus) deliver(url, topic string, payload []byte) {
 			s.queued.Add(-1)
 		}
 	}
+}
+
+// subscribed reports whether url has a subscription to topic. Messages sent
+// before are lost, as on a broker.
+func (b *memBus) subscribed(url, topic string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.ContainsFunc(b.subs[url], func(s *memSub) bool { return s.topic == topic })
 }
 
 // settled reports whether the subscribers of url have handled every message
