@@ -2091,6 +2091,14 @@ func (h *Historian) EventsEnabled(notifier *ua.NodeID) bool
 
 EventsEnabled reports whether the event history of notifier is kept.
 
+#### func (Historian) ForUser
+
+```go
+func (h *Historian) ForUser(userName string) HistoryProvider
+```
+
+ForUser returns the Historian for the updates of the user userName: they go to the same histories, and ReadModified has userName as the UserName of their ModificationInfos (Part 11 §6.6.3). The server makes the HistoryUpdates of the clients with it; those made with the Historian itself have no UserName. What it returns has the methods of the Historian.
+
 #### func (Historian) IsEnabled
 
 ```go
@@ -2440,6 +2448,9 @@ type MapNamespace struct {
 	// This can be used to be alerted when a value is changed from the opc server
 	ExternalNotification chan string
 
+	// nullTypes are the types of the keys a client wrote a null value to,
+	// which has none. Guarded by Mu.
+
 	// later are the Nodes whose change is announced once Mu is free, by
 	// the one goroutine that announces says is running. Guarded by laterMu.
 
@@ -2448,7 +2459,9 @@ type MapNamespace struct {
 
 MapNamespace provides a convenient way to have data mapped to the OPC server without having to map your application data to the OPC-UA data abstraction.
 
-It (currently) supports ints, floats, strings, and timestamps. No maps inside of maps and no arrays.
+It (currently) supports ints, floats, strings, and timestamps. No maps inside of maps.
+
+The DataType and the ValueRank of a key are those of its value. A client writes values of that type and rank (Part 4 §5.11.4.2).
 
 To notify subscribers of changes, be sure to call ChangeNotification(key) after changing the value. To be notified of changes from the opc-ua server to the map, receive on ExternalNotification channel.
 
@@ -5641,7 +5654,8 @@ type Server struct {
 
 	// methods stores registered server-side method handlers keyed by "objectID\x00methodID".
 
-	// refusedCalls are the reports of the audit events of refused calls,
+	// refusedCalls are the reports of the audit events of refused calls and
+	// refusedObservers those of ObserveRefusedCalls,
 	// by the key of methods (AuditRefusedCalls).
 
 	// files are the FileObjects, whose handles end with their session.
@@ -6080,6 +6094,14 @@ NewFile returns a FileObject of the server that is not in the address space: see
 ```go
 func (s *Server) Node(nid *ua.NodeID) *Node
 ```
+
+#### func (Server) ObserveRefusedCalls
+
+```go
+func (s *Server) ObserveRefusedCalls(objectID, methodID *ua.NodeID, report RefusedCallReport)
+```
+
+ObserveRefusedCalls makes report learn of the calls [Server.AuditRefusedCalls](#func-server-auditrefusedcalls) is for, whether auditing is on or not, for an application that keeps a log of its own of the calls of a Method (the LogRecords of OPC 10000-26). It gets those of a Session only: a request without one, or that the server refuses as a whole, is not seen. report must bound what it keeps, as any Session may cause it, also one that may not call the Method. It holds until another handler of the Method is registered or report is nil; call it after registering the handler.
 
 #### func (Server) PersistPubSubConfiguration
 
@@ -6810,6 +6832,9 @@ type Subscription struct {
 	// seq is SequenceID for the goroutines other than run, which alone
 	// changes SequenceID (TransferSubscriptions reads it).
 
+	// lifetimeCount is the lifetime counter of run, state its state
+	// (diagnostics.go).
+
 	//SeqNums                   map[uint32]struct{}
 	T *time.Ticker
 
@@ -7014,6 +7039,22 @@ func (t *TrustListObject) Changed()
 ```
 
 Changed tells the object that the trust list Load returns changed: the LastUpdateTime and Size properties are updated.
+
+### type UserHistoryProvider
+
+```go
+type UserHistoryProvider interface {
+	// HistoryForUser returns the provider the server makes a HistoryUpdate
+	// with, in place of the one SetHistorian was given; nil for that one
+	// itself. It is called for each HistoryUpdateDetails. userName is the
+	// ClientUserId of the session (Part 5 §6.4.3), empty for an anonymous
+	// one. The server uses [Historian.ForUser] for a [*Historian]; a provider
+	// that embeds one implements HistoryForUser itself.
+	HistoryForUser(userName string) HistoryProvider
+}
+```
+
+UserHistoryProvider is optionally implemented by a provider that keeps who made a modification, the userName of the ModificationInfo ("The name of the user that made the modification. Support for this field is optional", Part 11 §6.6.3).
 
 ### type UsernameValidator
 
