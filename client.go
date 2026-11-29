@@ -383,6 +383,16 @@ func (c *Client) Connect(ctx context.Context) error {
 		return err
 	}
 
+	// Before CreateSession: a source that takes its time must not cost the
+	// session, which the server closes when it is not activated.
+	token, err := c.sessionToken(ctx, c.cfg.tokenSource)
+	if err != nil {
+		_ = c.Close(ctx)
+		stats.RecordError(err)
+
+		return err
+	}
+
 	s, err := c.CreateSession(ctx, c.cfg.session)
 	if err != nil {
 		_ = c.Close(ctx)
@@ -391,7 +401,7 @@ func (c *Client) Connect(ctx context.Context) error {
 		return err
 	}
 
-	if _, err := c.activateSession(ctx, s); err != nil {
+	if _, err := c.activateSessionWith(ctx, s, token); err != nil {
 		c.discardSession(s)
 		_ = c.Close(ctx)
 		stats.RecordError(err)
@@ -451,8 +461,10 @@ func (c *Client) monitor(ctx context.Context) {
 			c.setSecureChannel(nil)
 		}
 	}()
-	// The session keep-alive stops first, before the monitor is done.
+	// The session keep-alive and the renewal of the issued token stop
+	// first, before the monitor is done.
 	defer c.startKeepAlive(ctx)()
+	defer c.startTokenRenewal(ctx)()
 
 	// retryBroken fires when subscriptions that could not be recreated are
 	// to be tried again. A recreation can fail although the connection is
@@ -640,8 +652,17 @@ func (c *Client) monitor(ctx context.Context) {
 							continue
 						}
 
+						// A token source that fails says nothing about the
+						// session.
+						token, err := c.backgroundToken(ctx, s.tokenSource)
+						if err != nil {
+							c.cfg.logger.Debug("monitor: no issued token to restore the session with", "error", err)
+							c.waitReconnectInterval(ctx)
+							continue
+						}
+
 						c.cfg.logger.Debug("monitor: trying to restore session")
-						if _, err := c.activateSession(ctx, s); err != nil {
+						if _, err := c.activateSessionWith(ctx, s, token); err != nil {
 							if rec.activationInterrupted(ctx, err) {
 								c.cfg.logger.Debug("monitor: restore session interrupted, starting over", "error", err)
 								action = c.retryReconnect(ctx)
@@ -698,6 +719,13 @@ func (c *Client) monitor(ctx context.Context) {
 						c.setSession(nil)
 						rec.transfer = true
 
+						token, err := c.backgroundToken(ctx, c.cfg.tokenSource)
+						if err != nil {
+							c.cfg.logger.Debug("monitor: no issued token for a new session", "error", err)
+							c.waitReconnectInterval(ctx)
+							continue
+						}
+
 						c.cfg.logger.Debug("monitor: trying to recreate session")
 						s, err := c.CreateSession(ctx, c.cfg.session)
 						if errors.Is(err, ua.StatusBadTooManySessions) {
@@ -723,7 +751,7 @@ func (c *Client) monitor(ctx context.Context) {
 						fullDelay = c.cfg.sechan.ReconnectInterval
 						// CreateSession verified what the client fetched again.
 						c.refetched = false
-						if _, err := c.activateSession(ctx, s); err != nil {
+						if _, err := c.activateSessionWith(ctx, s, token); err != nil {
 							c.cfg.logger.Debug("monitor: reactivate session failed", "error", err)
 							c.discardSession(s)
 							action = c.retryReconnect(ctx)
@@ -1099,11 +1127,16 @@ func (c *Client) secureChannelLost() bool {
 // that starts the recovery over with a new secure channel. The wait keeps a
 // recovery that fails immediately from spinning.
 func (c *Client) retryReconnect(ctx context.Context) reconnectAction {
+	c.waitReconnectInterval(ctx)
+	return createSecureChannel
+}
+
+// waitReconnectInterval waits for the reconnect interval or the end of ctx.
+func (c *Client) waitReconnectInterval(ctx context.Context) {
 	select {
 	case <-ctx.Done():
 	case <-time.After(c.cfg.sechan.ReconnectInterval):
 	}
-	return createSecureChannel
 }
 
 // Close closes the session, secure channel, and underlying TCP connection.
@@ -1435,6 +1468,12 @@ type Session struct {
 
 	// revisedTimeout is the actual maximum time that a Session shall remain open without activity.
 	revisedTimeout time.Duration
+
+	// tokenSource is where the tokens of the session come from, nil without
+	// an IssuedTokenSource. renewal is the token the session was activated
+	// with and when to ask for the next one.
+	tokenSource *tokenSource
+	renewal     atomic.Pointer[tokenRenewal]
 }
 
 // RevisedTimeout return actual maximum time that a Session shall remain open without activity.
@@ -1580,6 +1619,7 @@ func (c *Client) CreateSession(ctx context.Context, cfg *uasc.SessionConfig) (*S
 
 		s = &Session{
 			cfg:               cfg,
+			tokenSource:       c.tokenSourceOf(cfg),
 			resp:              res,
 			serverNonce:       res.ServerNonce,
 			clientNonce:       nonce,
@@ -1770,11 +1810,34 @@ func (c *Client) ActivateSession(ctx context.Context, s *Session) error {
 // reports whether s replaced another session, or none, of the client. The
 // reconnect logic uses it: it moves the subscriptions itself.
 func (c *Client) activateSession(ctx context.Context, s *Session) (replaced bool, err error) {
-	err = c.doActivateSession(ctx, s, &replaced)
+	token, err := c.sessionToken(ctx, s.tokenSource)
+	if err != nil {
+		return false, err
+	}
+	return c.activateSessionWith(ctx, s, token)
+}
+
+// activateSessionWith is activateSession with the token of the
+// IssuedTokenSource, nil without one.
+func (c *Client) activateSessionWith(ctx context.Context, s *Session, token *issuedToken) (replaced bool, err error) {
+	err = c.doActivateSession(ctx, s, activation{token: token, replaced: &replaced})
 	return replaced, err
 }
 
-func (c *Client) doActivateSession(ctx context.Context, s *Session, replaced *bool) error {
+// activation is what an ActivateSession is for.
+type activation struct {
+	// token is the token of the IssuedTokenSource, nil without one.
+	token *issuedToken
+	// renewal: the session gets a new token and nothing else changes. It
+	// does not become the session of the client again if the client has
+	// another one, or none, by the time of the response.
+	renewal bool
+	// replaced is set when the session replaces another one, or none, of
+	// the client. Not used for a renewal.
+	replaced *bool
+}
+
+func (c *Client) doActivateSession(ctx context.Context, s *Session, act activation) error {
 	s.activateMu.Lock()
 	defer s.activateMu.Unlock()
 	sc := c.SecureChannel()
@@ -1841,8 +1904,12 @@ func (c *Client) doActivateSession(ctx context.Context, s *Session, replaced *bo
 		protected := *tok
 		protected.EncryptionAlgorithm = ""
 		identity = &protected
+		tokenData := tok.TokenData
+		if act.token != nil {
+			tokenData = act.token.data
+		}
 		if ecdhPolicy != "" {
-			data, err := sc.EncryptUserSecret(ecdhPolicy, tok.TokenData, s.takeServerEphemeralKey(), s.serverNonce)
+			data, err := sc.EncryptUserSecret(ecdhPolicy, tokenData, s.takeServerEphemeralKey(), s.serverNonce)
 			if err != nil {
 				c.cfg.logger.Warn("error encrypting issued token", "error", err)
 				return err
@@ -1850,7 +1917,7 @@ func (c *Client) doActivateSession(ctx context.Context, s *Session, replaced *bo
 			protected.TokenData = data
 			break
 		}
-		data, err := sc.EncryptIssuedToken(s.cfg.AuthPolicyURI, tok.TokenData, s.serverCertificate, s.serverNonce)
+		data, err := sc.EncryptIssuedToken(s.cfg.AuthPolicyURI, tokenData, s.serverCertificate, s.serverNonce)
 		if err != nil {
 			c.cfg.logger.Warn("error encrypting issued token", "error", err)
 			return err
@@ -1881,6 +1948,9 @@ func (c *Client) doActivateSession(ctx context.Context, s *Session, replaced *bo
 
 		// save the nonce for the next request
 		s.serverNonce = res.ServerNonce
+		if act.token != nil {
+			s.renewal.Store(newTokenRenewal(act.token, time.Now()))
+		}
 
 		if ecdhPolicy != "" {
 			key, err := serverEphemeralKey(sc, ecdhPolicy, res.ResponseHeader, s.serverCertificate)
@@ -1890,6 +1960,10 @@ func (c *Client) doActivateSession(ctx context.Context, s *Session, replaced *bo
 			if key != nil {
 				s.serverEphemeralKey = key
 			}
+		}
+
+		if act.renewal {
+			return nil
 		}
 
 		// close the previous session
@@ -1911,7 +1985,7 @@ func (c *Client) doActivateSession(ctx context.Context, s *Session, replaced *bo
 		// request of another goroutine, the publish loop included, fails
 		// with BadSessionIdInvalid and sets off the reconnect logic.
 		if prev := c.Session(); prev != s {
-			*replaced = true
+			*act.replaced = true
 			c.leaving.Store(prev)
 			stats.Client().Add("CloseSession", 1)
 			_ = c.closeSession(ctx, prev)

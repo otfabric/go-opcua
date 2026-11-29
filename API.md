@@ -989,6 +989,7 @@ All option functions return `Option` and are passed to `NewClient`:
 | `AuthPrivateKey(key *rsa.PrivateKey)` | Private key for the X.509 user certificate |
 | `AuthPrivateKeySigner(key crypto.Signer)` | Private key for the X.509 user certificate of any supported type (RSA, ECDSA, Ed25519 or Ed448) |
 | `AuthIssuedToken(tokenData []byte)` | Issued (e.g. JWT/SAML) identity token |
+| `AuthIssuedTokenSource(source IssuedTokenSource)` | Issued identity tokens that expire, renewed by the client |
 | `AuthPolicyID(policy string)` | Override the UserTokenPolicy ID used during ActivateSession |
 | `DialTimeout(d time.Duration)` | TCP + HEL/ACK handshake timeout (default `DefaultDialTimeout`); with reverse connect, how long to wait for the server |
 | `Dialer(d *uacp.Dialer)` | Custom UACP dialer (e.g. to set `ClientACK` parameters) |

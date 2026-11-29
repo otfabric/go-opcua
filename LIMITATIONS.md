@@ -211,6 +211,11 @@ behaviour you may notice, and the deviations of peers are in
   treated differently; OPC 10000-4 §6.7 has the State read to monitor the
   connection and names no reaction to its value); see
   [docs/client-guide.md](docs/client-guide.md#session-keep-alive).
+- Issued tokens that expire (`AuthIssuedTokenSource`): the renewal, as the
+  session keep-alive, runs only for a client that `Connect` connected. After a
+  server refused a token that an ECC policy protects, the session is renewed
+  only after a reconnect: the ephemeral key is spent and the refusal brings no
+  new one (OPC 10000-6 §6.8.2).
 - Model change events (`server`): only nodes with a NodeVersion Property are
   reported (Part 3 §9.32.2), and the events go to the Server Object only, not
   to the Views of an imported NodeSet. `ImportNodeSetXML` reports

@@ -147,3 +147,67 @@ func (readsOfUsers) CheckRead(_ context.Context, sess *server.Session, _ *ua.Nod
 	}
 	return ua.StatusOK
 }
+
+// TestIssuedToken_Renewed: a client with a source of tokens activates its
+// session with a new one before the old one expires (OPC 10000-4 §7.40.6, OPC
+// 10000-6 §6.5.2.3), protected under an RSA and under an ECC policy: the
+// session keeps its identity beyond the expiration of the first token.
+func TestIssuedToken_Renewed(t *testing.T) {
+	parallel(t)
+	const life = 8 * time.Second // of the first token
+	var mu sync.Mutex
+	first := map[string]time.Time{} // when the first token of a user expires
+	f, url := mixedServer(t,
+		server.EnableAuthMode(ua.UserTokenTypeIssuedToken),
+		server.WithIssuedTokenValidator(func(*ua.IssuedIdentityToken) error { return nil }),
+		server.WithAccessController(readsOfUsers{}),
+		server.WithIssuedTokenExpiry(func(tok *ua.IssuedIdentityToken) time.Time {
+			mu.Lock()
+			defer mu.Unlock()
+			if at, ok := first[string(tok.TokenData)]; ok {
+				return at
+			}
+			return time.Now().Add(time.Hour)
+		}),
+	)
+	for _, uri := range []string{ua.SecurityPolicyURIBasic256Sha256, ua.SecurityPolicyURIECCNistP256} {
+		t.Run(shortPolicy(uri), func(t *testing.T) {
+			parallel(t)
+			ep := endpointFor(t, url, uri, ua.MessageSecurityModeSignAndEncrypt)
+			opts := eccClientOpts(t, ep, curveP256, ua.UserTokenTypeIssuedToken)
+			if uri == ua.SecurityPolicyURIBasic256Sha256 {
+				opts = secureClientOpts(t, ep, ua.UserTokenTypeIssuedToken)
+			}
+			var n int
+			var expires time.Time
+			c := newClient(t, url, append(opts, opcua.AuthIssuedTokenSource(func(context.Context) ([]byte, time.Time, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				n++
+				token := fmt.Sprintf("%s %d", shortPolicy(uri), n)
+				if n > 1 {
+					return []byte(token), time.Now().Add(time.Hour), nil
+				}
+				expires = time.Now().Add(life)
+				first[token] = expires
+				return []byte(token), expires, nil
+			}))...)
+			session := c.Session().SessionID().String()
+			_, err := c.ReadValue(context.Background(), f.Int32)
+			require.NoError(t, err)
+			// The server takes the identity of an expired token within a
+			// second.
+			mu.Lock()
+			wait := time.Until(expires) + 2*time.Second
+			mu.Unlock()
+			time.Sleep(wait)
+			dv, err := c.ReadValue(context.Background(), f.Int32)
+			require.NoError(t, err)
+			require.Equal(t, ua.StatusOK, dv.Status, "the session has its user")
+			require.Equal(t, session, c.Session().SessionID().String())
+			mu.Lock()
+			defer mu.Unlock()
+			require.Equal(t, 2, n)
+		})
+	}
+}

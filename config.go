@@ -140,6 +140,9 @@ type Config struct {
 	applicationURI string
 	defaultCert    *defaultCertificate
 
+	// tokenSource is the source of AuthIssuedTokenSource, nil without one.
+	tokenSource *tokenSource
+
 	// maxPublishRequests is the MaxPublishRequests bound, 0 for
 	// DefaultMaxPublishRequests.
 	maxPublishRequests int
@@ -901,23 +904,19 @@ func AuthPrivateKeySigner(key crypto.Signer) Option {
 // tokenData is the opaque token value whose format depends on the token type
 // advertised by the server's UserTokenPolicy (e.g. SAML, JWT, WS-Security).
 // See OPC-UA Part 4, §7.40.6 for details on IssuedIdentityToken encoding.
+// The client has this one token; for tokens that expire see
+// [AuthIssuedTokenSource].
 //
 // The policy ID is typically set via SecurityFromEndpoint.
 // It can also be set explicitly with AuthPolicyID (in any order).
 func AuthIssuedToken(tokenData []byte) Option {
 	return func(cfg *Config) error {
-		if cfg.session.UserIdentityToken == nil {
-			cfg.session.UserIdentityToken = &ua.IssuedIdentityToken{}
-		}
-
-		t, ok := cfg.session.UserIdentityToken.(*ua.IssuedIdentityToken)
-		if !ok {
-			cfg.logger.Warn("non-issued token authentication already configured, ignoring")
+		t := cfg.issuedIdentityToken()
+		if t == nil {
 			return nil
 		}
-
 		t.TokenData = tokenData
-		applyPendingPolicyID(cfg)
+		cfg.tokenSource = nil
 		return nil
 	}
 }

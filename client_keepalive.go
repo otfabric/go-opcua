@@ -130,32 +130,45 @@ func (c *Client) sendKeepAlive(ctx context.Context, s *Session) {
 // keepAliveFailed hands err, the result of a keep-alive sent in session s
 // while errs was the error channel of the secure channel, to the connection
 // monitor if it shows the connection or the session lost, and reports
-// whether it did.
-//
-// Bad_Timeout is a keep-alive without a response within the RequestTimeout:
-// a connection that is gone without being closed (a peer that vanished, a
-// network that drops everything) is noticed only that way.
-// Bad_SessionClosed is what the server returns to outstanding requests when
-// it terminates the session (Part 4 §5.7.2.1). Every other failure needs
-// nothing from the keep-alive: the secure channel reports a broken
-// connection and Bad_SessionIdInvalid to the monitor itself, and any other
-// answer shows that the server received the request.
+// whether it did. Every other failure needs nothing from the keep-alive.
 func (c *Client) keepAliveFailed(s *Session, errs chan error, err error) bool {
 	if err == nil {
 		return false
 	}
-	if !errors.Is(err, ua.StatusBadTimeout) && !errors.Is(err, ua.StatusBadSessionClosed) {
+	if !requestLost(err) {
 		c.cfg.logger.Debug("session keep-alive failed", "error", err)
 		return false
 	}
+	return c.connectionLost("session keep-alive", s, errs, err)
+}
+
+// requestLost reports whether err, of a request of the client's own, shows
+// the connection or the session lost.
+//
+// Bad_Timeout is a request without a response within the RequestTimeout: a
+// connection that is gone without being closed (a peer that vanished, a
+// network that drops everything) is noticed only that way.
+// Bad_SessionClosed is what the server returns to outstanding requests when
+// it terminates the session (Part 4 §5.7.2.1). For every other failure the
+// secure channel reports a broken connection and Bad_SessionIdInvalid to the
+// monitor itself, and any other answer shows that the server received the
+// request.
+func requestLost(err error) bool {
+	return errors.Is(err, ua.StatusBadTimeout) || errors.Is(err, ua.StatusBadSessionClosed)
+}
+
+// connectionLost hands err, the requestLost error of the request what sent in
+// session s while errs was the error channel of the secure channel, to the
+// connection monitor and reports whether it did.
+func (c *Client) connectionLost(what string, s *Session, errs chan error, err error) bool {
 	// A failure of a session or a secure channel the client has replaced
 	// since, or one during a recovery, says nothing about the present ones.
 	if c.Session() != s || c.secureChannelErrors() != errs || c.State() != Connected {
 		return false
 	}
-	c.cfg.logger.Warn("session keep-alive failed, handling the connection as lost", "error", err)
+	c.cfg.logger.Warn(what+" failed, handling the connection as lost", "error", err)
 	select {
-	case errs <- fmt.Errorf("opcua: session keep-alive: %w", err):
+	case errs <- fmt.Errorf("opcua: %s: %w", what, err):
 	default:
 		// An error is pending already; the monitor acts on that one.
 	}

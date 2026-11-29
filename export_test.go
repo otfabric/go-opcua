@@ -262,3 +262,20 @@ const TestingMaxRecoveryAttempts = maxRecoveryAttempts
 func (c *Client) TestingRecoveryInterrupted(ctx context.Context, err error) bool {
 	return c.recoveryInterrupted(ctx, err)
 }
+
+// TestingTokenDue makes it time to renew the issued token of the session.
+func (c *Client) TestingTokenDue() {
+	s := c.Session()
+	s.renewal.Store(&tokenRenewal{token: s.renewal.Load().token, at: time.Now().Round(0)})
+}
+
+// TestingSessionToken returns the token of the IssuedTokenSource the session
+// was activated with.
+func (c *Client) TestingSessionToken() string {
+	return string(c.Session().renewal.Load().token.data)
+}
+
+// TestingPolicyID returns the policy of the issued token of the configuration.
+func (c *Client) TestingPolicyID() string {
+	return c.cfg.session.UserIdentityToken.(*ua.IssuedIdentityToken).PolicyID
+}
