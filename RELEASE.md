@@ -445,6 +445,8 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - client: a subscription the server refuses to transfer in a reconnect, `Bad_UserAccessDenied` for instance, is recreated at once and reported as `SubscriptionRecoveryRecreated` with the status code in the `Detail`. The client took it for its own and asked to Republish it, which lost the subscription if the server did not answer that with `Bad_SubscriptionIdInvalid`.
 - server (a specification fix, OPC 10000-4 §5.8 to §5.14, the service result codes): a request without operations is answered with `Bad_NothingToDo`: AddNodes, AddReferences, DeleteNodes, DeleteReferences, Browse, BrowseNext, TranslateBrowsePathsToNodeIds, RegisterNodes, UnregisterNodes, Read, HistoryRead, Write, HistoryUpdate, Call, CreateMonitoredItems, ModifyMonitoredItems, SetMonitoringMode, DeleteMonitoredItems, SetPublishingMode, TransferSubscriptions and DeleteSubscriptions. The response was Good with no results. Handlers registered with `RegisterHandler` get no such request.
 - server (a specification fix, OPC 10000-3 §5.6.2 and §8.57): `NodeNameSpace.Attribute`, and with it Read and MonitoredItems, applies AccessLevel and UserAccessLevel to the Value Attribute only. Every Attribute of a Variable without CurrentRead was `Bad_NotReadable` or `Bad_UserAccessDenied`, AccessLevel itself included.
+- server (security): BrowseNext and QueryNext apply the access rights their session has at the time, after a change of its user, roles or channel (OPC 10000-4 §5.7.3.1): they returned the references, and the values, that the Browse or QueryFirst had found with the rights of then. A node that may no longer be browsed is the status of the BrowseNext result and no part of a QueryNext. QueryNext reads the values it returns; deleted nodes are left out.
+- server (security): CreateMonitoredItems and ModifyMonitoredItems with a deadband do not tell whether a Variable the user may not read is a Number or has an EURange. The item is created (OPC 10000-4 §5.13.2.1) and a deadband the Variable does not allow is reported as `Bad_FilterNotAllowed` or `Bad_MonitoredItemFilterUnsupported` in the Publish response when the user may read it.
 
 ### Fixed
 
@@ -642,10 +644,8 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - Issued tokens: the tests of `uapolicy/rsa_secret_test.go` with the fuzz target `FuzzDecryptRSASecret`, `TestEncryptedSecret_MalformedPayload`, `TestSecureChannelCrypto_SecretsOfTokens` (uasc), `TestRSASecretsOfIdentityTokens` and those of `server/identity_expiry_test.go`, `TestIssuedToken_RSAPolicies`, `TestIssuedToken_Expires` (conformance/security), `TestTransportHTTPS_IssuedToken` and `TestActivateSessionClearIssuedToken`. `TestIssuedTokenMovesSession` used JWTs that had expired, and now ones that have not.
 - TransferSubscriptions: `TestSubscription_TransferAnonymous`, `TestSubscription_TransferInitialValues`, `TestRecovery_TransferRefused`. Changed because they asserted the deviations: `TestSameUser` (anonymous sessions without security), `TestSubscriptionService_TransferSubscriptions`, `TestTransferSubscriptions_PerSessionLimit` and `TestAudit_TransferSubscriptions` (own subscription), `TestRecovery_InterruptedAgain` (the second transfer is answered with `Bad_NothingToDo`). The other tests that transfer subscriptions without security do it as a user.
 - server: `TestNothingToDo`; `TestAdversarial_ReadEmptyBatch` (conformance) asserted a Good response to a Read of nothing.
-- `server`: the Attributes of Variables without read access
-  (`TestNodeNameSpace_Attribute`); `conformance/addrspace`:
-  `TestAttribute_ClassSpecificAttributes` and `TestNode_AttributeHelpers`
-  read the AccessLevel of a Variable that may not be read.
+- server: `TestNodeNameSpace_Attribute` (Attributes of Variables without read access). `TestAttribute_ClassSpecificAttributes` and `TestNode_AttributeHelpers` (conformance) asserted that no Attribute of such a Variable can be read.
+- server: `TestBrowseNext_Access`, `TestBrowseNext_SessionDiagnostics`, `TestQueryNext_Access`, `TestMonitoredItemAccess_Deadband`.
 
 ---
 

@@ -403,18 +403,18 @@ func TestParseDataChangeFilter_DataTypes(t *testing.T) {
 
 	// No filter, in its different spellings.
 	for _, eo := range []*ua.ExtensionObject{nil, {}, ua.NewExtensionObject(nil), {Value: (*ua.DataChangeFilter)(nil)}} {
-		got, st := svc.parseDataChangeFilter(value(f.node("rw_int32")), eo)
+		got, st := svc.parseDataChangeFilter(value(f.node("rw_int32")), eo, false)
 		require.Equal(t, ua.StatusOK, st)
 		require.Equal(t, defaultDataChangeFilter(), got)
 	}
 	// A filter passed by value.
 	got, st := svc.parseDataChangeFilter(value(f.node("rw_int32")),
-		&ua.ExtensionObject{Value: ua.DataChangeFilter{Trigger: ua.DataChangeTriggerStatus}})
+		&ua.ExtensionObject{Value: ua.DataChangeFilter{Trigger: ua.DataChangeTriggerStatus}}, false)
 	require.Equal(t, ua.StatusOK, st)
 	require.True(t, got.statusOnly)
-	_, st = svc.parseDataChangeFilter(value(f.node("rw_int32")), &ua.ExtensionObject{Value: ua.EventFilter{}})
+	_, st = svc.parseDataChangeFilter(value(f.node("rw_int32")), &ua.ExtensionObject{Value: ua.EventFilter{}}, false)
 	require.Equal(t, ua.StatusBadFilterNotAllowed, st)
-	_, st = svc.parseDataChangeFilter(value(f.node("rw_int32")), &ua.ExtensionObject{Value: ua.AggregateFilter{}})
+	_, st = svc.parseDataChangeFilter(value(f.node("rw_int32")), &ua.ExtensionObject{Value: ua.AggregateFilter{}}, false)
 	require.Equal(t, ua.StatusBadMonitoredItemFilterUnsupported, st)
 
 	cases := []struct {
@@ -437,10 +437,10 @@ func TestParseDataChangeFilter_DataTypes(t *testing.T) {
 		{"ByteString ContinuationPoint", typed("dt_cp", ua.NewNumericNodeID(0, id.ContinuationPoint), []byte{1}), ua.StatusBadFilterNotAllowed},
 	}
 	for _, tc := range cases {
-		_, st := svc.parseDataChangeFilter(value(tc.node.ID()), abs)
+		_, st := svc.parseDataChangeFilter(value(tc.node.ID()), abs, false)
 		require.Equal(t, tc.want, st, tc.name)
 	}
-	_, st = svc.parseDataChangeFilter(value(ua.NewStringNodeID(77, "nowhere")), abs)
+	_, st = svc.parseDataChangeFilter(value(ua.NewStringNodeID(77, "nowhere")), abs, false)
 	require.Equal(t, ua.StatusBadFilterNotAllowed, st, "unknown namespace")
 
 	// EURange in its different shapes.
@@ -480,7 +480,7 @@ func TestParseDataChangeFilter_DataTypes(t *testing.T) {
 		{"no property", analog("eu_none", nil), ua.StatusBadMonitoredItemFilterUnsupported, 0},
 	}
 	for _, tc := range euCases {
-		got, st := svc.parseDataChangeFilter(value(tc.node.ID()), pct)
+		got, st := svc.parseDataChangeFilter(value(tc.node.ID()), pct, false)
 		require.Equal(t, tc.want, st, tc.name)
 		if st == ua.StatusOK {
 			require.True(t, got.hasDeadband, tc.name)
@@ -490,7 +490,7 @@ func TestParseDataChangeFilter_DataTypes(t *testing.T) {
 	// A property whose value cannot be read.
 	empty := analog("eu_empty", nil)
 	prop(empty, "EURange", nil)
-	_, st = svc.parseDataChangeFilter(value(empty.ID()), pct)
+	_, st = svc.parseDataChangeFilter(value(empty.ID()), pct, false)
 	require.Equal(t, ua.StatusBadMonitoredItemFilterUnsupported, st)
 	require.Nil(t, svc.euRange(ua.NewStringNodeID(77, "nowhere")))
 }

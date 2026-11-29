@@ -81,6 +81,147 @@ func TestCreateMonitoredItems_DeniedByAccessController(t *testing.T) {
 	}
 }
 
+// TestMonitoredItemAccess_Deadband: the result of CreateMonitoredItems or
+// ModifyMonitoredItems with a deadband does not tell whether a Variable the
+// user may not read is a Number or has an EURange. The Publish response does
+// when the user may read it (Part 4 §5.13.2.1: "all possible errors are
+// allowed to be returned in the Publish response").
+func TestMonitoredItemAccess_Deadband(t *testing.T) {
+	svc, sub, hdr, itemID := setupMonitoredItemTest(t)
+	srv := svc.SubService.srv
+	ac := &accessSwitch{}
+	srv.cfg.accessController = ac
+	nsID := svc.Items[itemID].Req.ItemToMonitor.NodeID.Namespace()
+	num, str := ua.NewStringNodeID(nsID, "deadband_int"), ua.NewStringNodeID(nsID, "deadband_text")
+	nsp, err := srv.Namespace(int(nsID))
+	require.NoError(t, err)
+	ns := nsp.(*NodeNameSpace)
+	ns.AddNode(NewVariableNode(num, "deadband_int", int32(0)))
+	ns.AddNode(NewVariableNode(str, "deadband_text", "text"))
+	deadband := func(typ ua.DeadbandType, v float64) *ua.ExtensionObject {
+		return ua.NewExtensionObject(&ua.DataChangeFilter{
+			Trigger: ua.DataChangeTriggerStatusValue, DeadbandType: uint32(typ), DeadbandValue: v,
+		})
+	}
+	// atOnce lets every change of the item be sampled when it happens.
+	atOnce := func(item uint32) {
+		svc.Mu.Lock()
+		defer svc.Mu.Unlock()
+		if mi := svc.Items[item]; mi != nil {
+			mi.samplingInterval = 0
+		}
+	}
+	create := func(filter *ua.ExtensionObject, n *ua.NodeID, attr ua.AttributeID) (ua.StatusCode, uint32) {
+		t.Helper()
+		resp, err := svc.CreateMonitoredItems(context.Background(), nil, &ua.CreateMonitoredItemsRequest{
+			RequestHeader: hdr, SubscriptionID: sub.ID, TimestampsToReturn: ua.TimestampsToReturnBoth,
+			ItemsToCreate: []*ua.MonitoredItemCreateRequest{{
+				ItemToMonitor:       &ua.ReadValueID{NodeID: n, AttributeID: attr},
+				MonitoringMode:      ua.MonitoringModeReporting,
+				RequestedParameters: &ua.MonitoringParameters{SamplingInterval: -1, QueueSize: 10, Filter: filter},
+			}},
+		}, 1)
+		require.NoError(t, err)
+		res := resp.(*ua.CreateMonitoredItemsResponse).Results[0]
+		atOnce(res.MonitoredItemID)
+		return res.StatusCode, res.MonitoredItemID
+	}
+	modify := func(item uint32, filter *ua.ExtensionObject) ua.StatusCode {
+		t.Helper()
+		resp, err := svc.ModifyMonitoredItems(context.Background(), nil, &ua.ModifyMonitoredItemsRequest{
+			RequestHeader: hdr, SubscriptionID: sub.ID, TimestampsToReturn: ua.TimestampsToReturnBoth,
+			ItemsToModify: []*ua.MonitoredItemModifyRequest{{
+				MonitoredItemID:     item,
+				RequestedParameters: &ua.MonitoringParameters{SamplingInterval: -1, QueueSize: 10, Filter: filter},
+			}, {MonitoredItemID: 4711, RequestedParameters: &ua.MonitoringParameters{Filter: filter}}},
+		}, 1)
+		require.NoError(t, err)
+		atOnce(item)
+		return resp.(*ua.ModifyMonitoredItemsResponse).Results[0].StatusCode
+	}
+	drain := func() []any {
+		out, _ := svc.DrainQueuedNotifications(sub.ID, 0)
+		var got []any
+		for _, n := range out {
+			if n.Value.Value != nil {
+				got = append(got, n.Value.Value.Value())
+			} else {
+				got = append(got, n.Value.Status)
+			}
+		}
+		return got
+	}
+	remove := func(item uint32) {
+		t.Helper()
+		_, err := svc.DeleteMonitoredItems(context.Background(), nil, &ua.DeleteMonitoredItemsRequest{
+			RequestHeader: hdr, SubscriptionID: sub.ID, MonitoredItemIDs: []uint32{item}}, 1)
+		require.NoError(t, err)
+	}
+	remove(itemID)
+	allow := func(st ua.StatusCode, n *ua.NodeID) {
+		ac.set(st)
+		svc.ChangeNotification(n)
+	}
+	abs, pct := deadband(ua.DeadbandTypeAbsolute, 5), deadband(ua.DeadbandTypePercent, 5)
+
+	// With the rights to read the results tell.
+	st, _ := create(abs, str, ua.AttributeIDValue)
+	require.Equal(t, ua.StatusBadFilterNotAllowed, st)
+	st, _ = create(pct, num, ua.AttributeIDValue)
+	require.Equal(t, ua.StatusBadMonitoredItemFilterUnsupported, st)
+
+	// Without them they are all the same, but for what does not depend on
+	// the Variable.
+	ac.set(ua.StatusBadUserAccessDenied)
+	st, _ = create(deadband(ua.DeadbandTypeAbsolute, -1), num, ua.AttributeIDValue)
+	require.Equal(t, ua.StatusBadDeadbandFilterInvalid, st)
+	st, _ = create(abs, num, ua.AttributeIDDisplayName)
+	require.Equal(t, ua.StatusBadFilterNotAllowed, st)
+	for _, tc := range []struct {
+		filter *ua.ExtensionObject
+		node   *ua.NodeID
+		want   []any
+	}{
+		{abs, num, []any{int32(0)}},
+		{abs, str, []any{ua.StatusBadFilterNotAllowed}},
+		{pct, num, []any{ua.StatusBadMonitoredItemFilterUnsupported}},
+	} {
+		st, item := create(tc.filter, tc.node, ua.AttributeIDValue)
+		require.Equal(t, ua.StatusOK, st)
+		require.Equal(t, []any{ua.StatusBadUserAccessDenied}, drain())
+		allow(ua.StatusOK, tc.node)
+		require.Equal(t, tc.want, drain())
+		if tc.filter == abs && tc.node == num {
+			// The deadband counts from here on.
+			for _, v := range []int32{3, 5, 6} {
+				require.Equal(t, ua.StatusOK, ns.SetAttribute(num, ua.AttributeIDValue, DataValueFromValue(v)))
+			}
+			require.Equal(t, []any{int32(6)}, drain())
+			require.Equal(t, ua.StatusOK, ns.SetAttribute(num, ua.AttributeIDValue, DataValueFromValue(int32(0))))
+			require.Equal(t, []any{int32(0)}, drain())
+		}
+		remove(item)
+		ac.set(ua.StatusBadUserAccessDenied)
+	}
+
+	// The same for ModifyMonitoredItems.
+	ac.set(ua.StatusOK)
+	st, item := create(nil, str, ua.AttributeIDValue)
+	require.Equal(t, ua.StatusOK, st)
+	require.Equal(t, []any{"text"}, drain())
+	require.Equal(t, ua.StatusBadFilterNotAllowed, modify(item, abs))
+	allow(ua.StatusBadUserAccessDenied, str)
+	require.Equal(t, []any{ua.StatusBadUserAccessDenied}, drain())
+	require.Equal(t, ua.StatusOK, modify(item, abs))
+	require.Equal(t, ua.StatusOK, modify(item, nil), "a filter without a deadband")
+	require.Equal(t, ua.StatusOK, modify(item, abs))
+	allow(ua.StatusOK, str)
+	require.Equal(t, []any{ua.StatusBadFilterNotAllowed}, drain())
+	require.Equal(t, ua.StatusOK, modify(item, nil))
+	svc.ChangeNotification(str)
+	require.Equal(t, []any{"text"}, drain())
+}
+
 func TestDeniedInPublish(t *testing.T) {
 	value := &ua.ReadValueID{AttributeID: ua.AttributeIDValue}
 	event := &ua.ReadValueID{AttributeID: ua.AttributeIDEventNotifier}
