@@ -88,7 +88,7 @@ func TestParallelBrokers(t *testing.T) {
 				for w := range writers {
 					ds := fmt.Sprintf("p%dw%d", p, w)
 					pdss = append(pdss, counterPDS(ds))
-					ws = append(ws, brokerWriter(pubsub.DataSetWriter("w"+ds, uint16(w+1), ds), queue(p, w), "", ua.BrokerTransportQoSExactlyOnce))
+					ws = append(ws, brokerWriter(pubsub.DataSetWriter("w"+ds, uint16(w+1), ds), queue(p, w), "", guarantee))
 				}
 				startRuntime(t, pubsub.NewConfiguration(pdss, pubsub.AttachWriterGroups(conn(fmt.Sprintf("pub%d", p), uint16(100+p)),
 					pubsub.WriterGroup("wg", 1, 20*time.Millisecond, ws...))), pubsub.WithDataSource(newCounterSource()))

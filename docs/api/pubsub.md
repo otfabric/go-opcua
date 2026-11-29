@@ -335,7 +335,7 @@ SetTargetVariables makes a reader write the fields of the DataSet to target vari
 func SetWriterQueue(w *ua.DataSetWriterDataType, queue, metaDataQueue string) *ua.DataSetWriterDataType
 ```
 
-SetWriterQueue gives a writer on a broker connection its own queue and, if metaDataQueue is not empty, a queue on which its DataSetMetaData is announced (retained).
+SetWriterQueue gives a writer on a broker connection its own queue and, if metaDataQueue is not empty, a queue on which its DataSetMetaData is announced (retained). With an empty queue the writer keeps the queue and the delivery guarantee of its group.
 
 ### func StatusCodeOf
 
