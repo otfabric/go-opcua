@@ -1297,17 +1297,19 @@ of the VerboseEncoding (FieldEncoding2 of the JsonDataSetMessageContentMask) and
 ignored in the CompactEncoding (FieldEncoding1 and FieldEncoding2) and the
 deprecated ReversibleFieldEncoding (FieldEncoding1), §6.3.2.3.1 Table 112.
 
-The VerboseEncoding is "the recommended default encoding" (§7.2.5.4.1): set
-FieldEncoding2 in the JsonDataSetMessageContentMask, as
-`DefaultJSONDataSetMessageContentMask`, for subscribers without DataSetMetaData,
-does not. Its fields have no UaType and UaTypeId where the DataSetMetaData has a
-concrete DataType, with and without RawData (§7.2.5.4.2): a subscriber needs the DataSetMetaData, configured or from
-the metadata queue. Until that comes, a DataSetReader with a MetaDataQueueName
-does not deliver DataSetMessages with such fields (`VersionMismatches`;
-§6.2.9.4); one without queue and DataSetMetaData takes the types from the JSON
-values. Without RawData a field of an abstract DataType and of the
-ValueRanks Any and OneOrMoreDimensions is a whole Variant (§7.2.5.4.3; Table 186
-leaves the UaType out for these ValueRanks).
+The VerboseEncoding "is the recommended default encoding for DataSetMessages"
+(§7.2.5.4.2). It needs FieldEncoding2 in the JsonDataSetMessageContentMask,
+which `DefaultJSONDataSetMessageContentMask` does not have, so that subscribers
+without DataSetMetaData find the UaType of each field. The fields of the
+VerboseEncoding have no UaType and UaTypeId where the DataSetMetaData has a
+concrete DataType, with and without RawData (§7.2.5.4.2): a subscriber needs the
+DataSetMetaData, configured or from the metadata queue. Until that comes, a
+DataSetReader with a MetaDataQueueName does not deliver DataSetMessages with
+such fields (`VersionMismatches`; §6.2.9.4); one without queue and
+DataSetMetaData takes the types from the JSON values. Without RawData a field of
+an abstract DataType and of the ValueRanks Any and OneOrMoreDimensions is a
+whole Variant (§7.2.5.4.3; Table 186 leaves the UaType out for these
+ValueRanks).
 
 Without these bits, where Table 112 has the deprecated NonReversibleEncoding
 without UaType, the CompactEncoding is sent, and the UaType left out with
