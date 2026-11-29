@@ -10,6 +10,7 @@ import (
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uamethod"
 )
 
 func TestAddConditionConfigChecks(t *testing.T) {
@@ -96,7 +97,11 @@ func TestAlarmMethodsDirect(t *testing.T) {
 	require.NoError(t, err)
 	ctx := callerCtx(nil)
 	call := func(op alarmOp, args ...*ua.Variant) ua.StatusCode {
-		_, sc := c.alarmMethod(op, len(args) > 0)(ctx, nil, nil, args)
+		var decode commentDecoder
+		if len(args) > 0 {
+			decode = commentArgs[uamethod.AlarmConditionTypePlaceInService2Input]
+		}
+		_, sc := c.alarmMethod(op, decode)(ctx, nil, nil, args)
 		return sc
 	}
 	require.Equal(t, ua.StatusOK, call(opSuppress))
@@ -105,14 +110,20 @@ func TestAlarmMethodsDirect(t *testing.T) {
 	require.Equal(t, ua.StatusOK, call(opRemoveFromService, ua.MustVariant(nil)))
 	require.Equal(t, ua.StatusOK, call(opPlaceInService, ua.MustVariant(ua.NewLocalizedText("x"))))
 	require.Equal(t, "x", c.State().Comment.Text)
-	require.Equal(t, ua.StatusBadTypeMismatch, call(opPlaceInService, ua.MustVariant(int32(1))))
-	_, sc := c.alarmMethod(opSuppress, true)(ctx, nil, nil, nil)
+	require.Equal(t, ua.StatusBadInvalidArgument, call(opPlaceInService, ua.MustVariant(int32(1))))
+	_, sc := c.alarmMethod(opSuppress, commentArgs[uamethod.AlarmConditionTypeSuppress2Input])(ctx, nil, nil, nil)
 	require.Equal(t, ua.StatusBadArgumentsMissing, sc)
 	require.Equal(t, ua.StatusOK, call(opSilence))
 	require.NoError(t, c.SetActive(true))
 	require.Equal(t, ua.StatusBadInvalidState, call(opReset))
 	require.NoError(t, c.SetActive(false))
+	// Part 9 §5.8.5, Table 44: an alarm that requires acknowledgement, and
+	// one that is not latched.
+	require.Equal(t, ua.StatusBadInvalidState, call(opReset))
+	_, sc = c.actionMethod(actionAcknowledge)(ctx, nil, nil, []*ua.Variant{ua.MustVariant(c.State().EventID), ua.MustVariant(nil)})
+	require.Equal(t, ua.StatusOK, sc)
 	require.Equal(t, ua.StatusOK, call(opReset))
+	require.Equal(t, ua.StatusBadInvalidState, call(opReset))
 	require.Equal(t, []string{"suppress", "suppress", "service", "service", "silence", "reset"}, hooks)
 	require.Equal(t, ua.StatusBadMethodInvalid, func() ua.StatusCode { _, sc := c.checkAlarmOpLocked(alarmOp(99)); return sc }())
 
@@ -138,7 +149,7 @@ func TestRespondDirect(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, c.State().Retain)
 	ctx := callerCtx(nil)
-	respond, respond2 := c.respondMethod(false), c.respondMethod(true)
+	respond, respond2 := c.respondMethod(respondArgs), c.respondMethod(respond2Args)
 	for name, args := range map[string][]*ua.Variant{
 		"none":     nil,
 		"nil":      {nil},
@@ -149,7 +160,7 @@ func TestRespondDirect(t *testing.T) {
 		require.NotEqual(t, ua.StatusOK, sc, name)
 	}
 	_, sc := respond2(ctx, nil, nil, []*ua.Variant{ua.MustVariant(int32(0)), ua.MustVariant(int32(0))})
-	require.Equal(t, ua.StatusBadTypeMismatch, sc)
+	require.Equal(t, ua.StatusBadInvalidArgument, sc)
 	_, sc = respond(ctx, nil, nil, []*ua.Variant{ua.MustVariant(int32(0))})
 	require.Equal(t, ua.StatusBadUserAccessDenied, sc)
 	refuse = false
@@ -276,14 +287,17 @@ func TestAuditEventsDirect(t *testing.T) {
 	require.True(t, s.Auditing())
 	c, err := s.AddCondition(ConditionConfig{Name: "A", Source: src.ID(), Shelving: true})
 	require.NoError(t, err)
-	ev := c.auditEvent(callerCtx(nil), id.AuditConditionShelvingEventType, ua.NewNumericNodeID(0, id.ShelvedStateMachineTypeTimedShelve2),
+	ev := c.auditEvent(callerCtx(nil), uamethod.ShelvedStateMachineTypeTimedShelve2, id.AuditConditionShelvingEventType, ua.NewNumericNodeID(0, id.ShelvedStateMachineTypeTimedShelve2),
 		[]*ua.Variant{ua.MustVariant(1000.0), ua.MustVariant(nil)}, nil, ua.StatusBadConditionDisabled)
 	require.True(t, ev.audit)
 	require.Equal(t, false, ev.Fields["Status"].Value())
 	require.Equal(t, 1000.0, ev.Fields["ShelvingTime"].Value())
 	require.Equal(t, "Method/TimedShelve2", ev.SourceName)
-	ev = c.auditEvent(context.Background(), id.AuditConditionRespondEventType, ua.NewNumericNodeID(0, id.DialogConditionTypeRespond), nil, nil, ua.StatusOK)
+	ev = c.auditEvent(context.Background(), uamethod.DialogConditionTypeRespond, id.AuditConditionRespondEventType, ua.NewNumericNodeID(0, id.DialogConditionTypeRespond), nil, nil, ua.StatusOK)
 	require.Nil(t, ev.Fields["SelectedResponse"].Value())
+	// A UInt32 (Part 9 §5.10.5, Table 125); a negative response is none.
+	require.Equal(t, uint32(2), selectedResponse(ua.MustVariant(int32(2))).Value())
+	require.Nil(t, selectedResponse(ua.MustVariant(int32(-1))).Value())
 	require.Equal(t, "", ev.Fields["ClientAuditEntryId"].Value())
 
 	// mayReceive: the RBACAccessController decides by ReceiveEvents.

@@ -107,7 +107,7 @@ func TestAlarms_SilenceLatchReset(t *testing.T) {
 	rst := s.next(t, "reset", of(cond, func(ev *opcua.ConditionEvent) bool { return is(ev.Latched, false) }))
 	require.False(t, rst.Retain)
 	require.Equal(t, "cleared", rst.Comment.Text)
-	require.NoError(t, e.c.Reset(ctx, cond.NodeID()), "resetting an unlatched alarm is ignored")
+	require.ErrorIs(t, e.c.Reset(ctx, cond.NodeID()), ua.StatusBadInvalidState, "an alarm that is not latched (Part 9 §5.8.5, Table 44)")
 
 	// A new activation latches again and ends the silence.
 	require.NoError(t, cond.SetActive(true))
@@ -115,6 +115,9 @@ func TestAlarms_SilenceLatchReset(t *testing.T) {
 	require.True(t, is(again.Latched, true))
 	require.True(t, is(again.Silenced, false))
 	require.NoError(t, cond.SetActive(false))
+	require.ErrorIs(t, e.c.Reset(ctx, cond.NodeID()), ua.StatusBadInvalidState, "an unacknowledged alarm (Table 44)")
+	require.True(t, cond.State().Latched)
+	require.NoError(t, e.c.Acknowledge(ctx, cond.NodeID(), cond.State().EventID, ""))
 	require.NoError(t, e.c.Reset(ctx, cond.NodeID()))
 	require.False(t, cond.State().Latched)
 }

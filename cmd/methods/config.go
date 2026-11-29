@@ -98,4 +98,16 @@ var families = []family{
 			"ReaderGroupType", "PubSubStatusType", "PubSubDiagnosticsType",
 		},
 	},
+	// The Methods of Alarms and Conditions (OPC 10000-9): conditions
+	// (§5.5), dialogs (§5.6), acknowledgeable conditions (§5.7), alarms
+	// (§5.8) with their shelving (§5.8.17), and the alarm metrics (§9.2).
+	{
+		NodeSet: "internal/schema/Opc.Ua.NodeSet2.xml",
+		Package: "uamethod",
+		Out:     "uamethod/alarms_gen.go",
+		Types: []string{
+			"ConditionType", "DialogConditionType", "AcknowledgeableConditionType",
+			"AlarmConditionType", "ShelvedStateMachineType", "AlarmMetricsType",
+		},
+	},
 }

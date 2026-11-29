@@ -69,14 +69,14 @@ the mandatory children of a type (ModellingRule Mandatory) and state machine
 transitions (HasTransition, FromState, ToState). Handwritten code keeps the
 behaviour: transactions, access checks, persistence.
 
-Today the argument positions are written by hand in every Method handler
-(`server/pubsub_sks.go`, `server/alarms_methods.go`, `server/push_methods.go`,
-`server/trustlist_object.go`, `server/pubsub_config_file.go`,
-`uafx/fxserver/cmfile.go`) and in the GDS client (`gds/pull.go`, `gds/gds.go`,
-`gds/trustlist.go`); the audit event of each alarm Method is a table
-(`server/alarms_methods.go:45-73`), the shelving transitions a switch
-(`server/alarms.go:56-90`), the mandatory children of UAFX lists
-(`uafx/inspect.go`, `uafx/fxcm/verify.go`).
+Before this phase the argument positions were written by hand in every Method
+handler (`server/pubsub_sks.go`, `server/alarms_methods.go`,
+`server/push_methods.go`, `server/trustlist_object.go`,
+`server/pubsub_config_file.go`, `uafx/fxserver/cmfile.go`) and in the GDS
+client (`gds/pull.go`, `gds/gds.go`, `gds/trustlist.go`), and the audit event
+of each alarm Method was a table (`server/alarms_methods.go`). The shelving
+transitions are a switch (`server/alarms.go`), the mandatory children of UAFX
+lists (`uafx/inspect.go`, `uafx/fxcm/verify.go`).
 
 The pilot is a public Part 20 FileType and FileDirectoryType, server and
 client, which replaces the four FileType implementations (TrustList, push,
@@ -127,6 +127,14 @@ another namespace as an ExtensionObject, NodeIds by namespace URI) and
 emits a contracts package per namespace; `gds/gdsmethod` has the
 DirectoryType and CertificateDirectoryType Methods (OPC 10000-12 §6.5,
 §7.9), which the Directory of `gds/gdsserver` and `gds.PullClient` use.
+The alarm families are done: ConditionType, DialogConditionType,
+AcknowledgeableConditionType, AlarmConditionType, ShelvedStateMachineType
+and AlarmMetricsType (OPC 10000-9 §5.5 to §5.8, §9.4), for the alarm Methods
+of the server (`server/alarms_methods.go`, `server/alarms_methods105.go`,
+`server/alarms_metrics.go`) and the arguments of the client. A contract also
+has the EventTypes of the AlwaysGeneratesEvent references of its Method
+(OPC 10000-3 §7.16; `Method.Events`), and the server generates the audit
+event of each alarm Method from them.
 The Call service checks the built-in type and ValueRank of the arguments
 of every namespace against the InputArguments Property (a DataType of a
 companion specification by its supertypes), and a handler names the
@@ -142,10 +150,9 @@ generated contracts would check them once for core, GDS, PubSub, UAFX and
 companion specifications. Also remaining:
 the UAFX AutomationComponentType and FunctionalEntityType Methods, whose
 arguments are DataTypes of a third NodeSet (UAFX Data, see
-`TestNextFamilies`); the Methods of alarms and of UAFX, still written by
-hand; and the events a Method
-generates (AlwaysGeneratesEvent), mandatory children and state machine
-transitions, which are not generated.
+`TestNextFamilies`), the Methods of UAFX still being written by hand; and
+the mandatory children and state machine transitions, which are not
+generated.
 
 ## Phase 3: core symmetry
 

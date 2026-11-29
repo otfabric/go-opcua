@@ -10,6 +10,7 @@ import (
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uamethod"
 )
 
 // conditionAction is a method that refers to an event of the condition.
@@ -23,112 +24,196 @@ const (
 
 // registerMethods references the methods of the condition's type from the
 // instance (as for the PubSub objects, the instances share the method nodes
-// of namespace 0) and registers their handlers.
+// of namespace 0) and registers their handlers. The methods are those of the
+// generated contracts (package uamethod), whose Events are the audit events
+// of the calls.
 func (c *Condition) registerMethods() {
-	s := c.srv
-	// reg registers the handler of a method, which reports an audit event
-	// of type audit (none when 0).
-	reg := func(obj *ua.NodeID, method uint32, h MethodHandler, ref bool, audit uint32) {
-		if ref {
-			if on := s.Node(obj); on != nil {
-				s.addMethodRef(on, method)
-			}
-		}
-		mid := ua.NewNumericNodeID(0, method)
-		if audit != 0 {
-			h = c.audited(audit, h)
-		}
-		s.RegisterSerialMethod(obj, mid, h)
-		c.methods = append(c.methods, [2]*ua.NodeID{obj, mid})
-	}
 	// ConditionType (Part 9 §5.5.4 - §5.5.6)
-	reg(c.id, id.ConditionTypeEnable, c.enableMethod(true), true, id.AuditConditionEnableEventType)
-	reg(c.id, id.ConditionTypeDisable, c.enableMethod(false), true, id.AuditConditionEnableEventType)
-	reg(c.id, id.ConditionTypeAddComment, c.actionMethod(actionAddComment), true, id.AuditConditionCommentEventType)
+	c.serve(uamethod.ConditionTypeEnable, c.enableMethod(true))
+	c.serve(uamethod.ConditionTypeDisable, c.enableMethod(false))
+	c.serve(uamethod.ConditionTypeAddComment, c.actionMethod(actionAddComment))
 	if c.isAck {
 		// AcknowledgeableConditionType (Part 9 §5.7.3, §5.7.4)
-		reg(c.id, id.AcknowledgeableConditionTypeAcknowledge, c.actionMethod(actionAcknowledge), true, id.AuditConditionAcknowledgeEventType)
+		c.serve(uamethod.AcknowledgeableConditionTypeAcknowledge, c.actionMethod(actionAcknowledge))
 		if c.cfg.Confirmable {
-			reg(c.id, id.AcknowledgeableConditionTypeConfirm, c.actionMethod(actionConfirm), true, id.AuditConditionConfirmEventType)
+			c.serve(uamethod.AcknowledgeableConditionTypeConfirm, c.actionMethod(actionConfirm))
 		}
 	}
 	if c.isDialog {
 		// DialogConditionType (Part 9 §5.6.3, §5.6.4)
-		reg(c.id, id.DialogConditionTypeRespond, c.respondMethod(false), true, id.AuditConditionRespondEventType)
-		reg(c.id, id.DialogConditionTypeRespond2, c.respondMethod(true), true, id.AuditConditionRespondEventType)
+		c.serve(uamethod.DialogConditionTypeRespond, c.respondMethod(respondArgs))
+		c.serve(uamethod.DialogConditionTypeRespond2, c.respondMethod(respond2Args))
 	}
 	if c.isAlarm {
-		// AlarmConditionType (Part 9 1.05 §5.8.4 - §5.8.9)
+		// AlarmConditionType (Part 9 §5.8.5 - §5.8.16)
 		for _, m := range []struct {
-			method uint32
-			op     alarmOp
-			on     bool
-			audit  uint32
-			comm   bool
+			method  *uamethod.Method
+			op      alarmOp
+			on      bool
+			comment commentDecoder
 		}{
-			{id.AlarmConditionTypeSuppress, opSuppress, c.cfg.Suppressible, id.AuditConditionSuppressionEventType, false},
-			{id.AlarmConditionTypeSuppress2, opSuppress, c.cfg.Suppressible, id.AuditConditionSuppressionEventType, true},
-			{id.AlarmConditionTypeUnsuppress, opUnsuppress, c.cfg.Suppressible, id.AuditConditionSuppressionEventType, false},
-			{id.AlarmConditionTypeUnsuppress2, opUnsuppress, c.cfg.Suppressible, id.AuditConditionSuppressionEventType, true},
-			{id.AlarmConditionTypeRemoveFromService, opRemoveFromService, c.cfg.Serviceable, id.AuditConditionOutOfServiceEventType, false},
-			{id.AlarmConditionTypeRemoveFromService2, opRemoveFromService, c.cfg.Serviceable, id.AuditConditionOutOfServiceEventType, true},
-			{id.AlarmConditionTypePlaceInService, opPlaceInService, c.cfg.Serviceable, id.AuditConditionOutOfServiceEventType, false},
-			{id.AlarmConditionTypePlaceInService2, opPlaceInService, c.cfg.Serviceable, id.AuditConditionOutOfServiceEventType, true},
-			{id.AlarmConditionTypeSilence, opSilence, c.cfg.Silenceable, id.AuditConditionSilenceEventType, false},
-			{id.AlarmConditionTypeReset, opReset, c.cfg.Latching, id.AuditConditionResetEventType, false},
-			{id.AlarmConditionTypeReset2, opReset, c.cfg.Latching, id.AuditConditionResetEventType, true},
+			{uamethod.AlarmConditionTypeSuppress, opSuppress, c.cfg.Suppressible, nil},
+			{uamethod.AlarmConditionTypeSuppress2, opSuppress, c.cfg.Suppressible, commentArgs[uamethod.AlarmConditionTypeSuppress2Input]},
+			{uamethod.AlarmConditionTypeUnsuppress, opUnsuppress, c.cfg.Suppressible, nil},
+			{uamethod.AlarmConditionTypeUnsuppress2, opUnsuppress, c.cfg.Suppressible, commentArgs[uamethod.AlarmConditionTypeUnsuppress2Input]},
+			{uamethod.AlarmConditionTypeRemoveFromService, opRemoveFromService, c.cfg.Serviceable, nil},
+			{uamethod.AlarmConditionTypeRemoveFromService2, opRemoveFromService, c.cfg.Serviceable, commentArgs[uamethod.AlarmConditionTypeRemoveFromService2Input]},
+			{uamethod.AlarmConditionTypePlaceInService, opPlaceInService, c.cfg.Serviceable, nil},
+			{uamethod.AlarmConditionTypePlaceInService2, opPlaceInService, c.cfg.Serviceable, commentArgs[uamethod.AlarmConditionTypePlaceInService2Input]},
+			{uamethod.AlarmConditionTypeSilence, opSilence, c.cfg.Silenceable, nil},
+			{uamethod.AlarmConditionTypeReset, opReset, c.cfg.Latching, nil},
+			{uamethod.AlarmConditionTypeReset2, opReset, c.cfg.Latching, commentArgs[uamethod.AlarmConditionTypeReset2Input]},
 		} {
 			if m.on {
-				reg(c.id, m.method, c.alarmMethod(m.op, m.comm), true, m.audit)
+				c.serve(m.method, c.alarmMethod(m.op, m.comment))
 			}
 		}
-		reg(c.id, id.AlarmConditionTypeGetGroupMemberships, c.groupMembershipsMethod, true, 0)
+		c.serve(uamethod.AlarmConditionTypeGetGroupMemberships, c.groupMembershipsMethod)
 	}
 	if c.shelvingID != nil {
-		// ShelvedStateMachineType (Part 9 §5.8.10.2 - §5.8.10.7); the
+		// ShelvedStateMachineType (Part 9 §5.8.17.2 - §5.8.17.7). The
 		// methods of the AlarmConditionType's ShelvingState are accepted
-		// too.
+		// too, and the ConditionId as the ObjectId of the calls: "all
+		// Servers shall also allow Clients to call the Unshelve Method by
+		// specifying ConditionId as the ObjectId" (§5.8.17.2; so §5.8.17.4
+		// and §5.8.17.6 for TimedShelve and OneShotShelve).
 		for _, m := range []struct {
-			typ, inst uint32
-			state     ShelvingState
-			comment   bool
+			method *uamethod.Method
+			inst   uint32
+			state  ShelvingState
+			args   shelveDecoder
 		}{
-			{id.ShelvedStateMachineTypeUnshelve, id.AlarmConditionTypeShelvingStateUnshelve, Unshelved, false},
-			{id.ShelvedStateMachineTypeOneShotShelve, id.AlarmConditionTypeShelvingStateOneShotShelve, OneShotShelved, false},
-			{id.ShelvedStateMachineTypeTimedShelve, id.AlarmConditionTypeShelvingStateTimedShelve, TimedShelved, false},
-			{id.ShelvedStateMachineTypeUnshelve2, id.AlarmConditionTypeShelvingStateUnshelve2, Unshelved, true},
-			{id.ShelvedStateMachineTypeOneShotShelve2, id.AlarmConditionTypeShelvingStateOneShotShelve2, OneShotShelved, true},
-			{id.ShelvedStateMachineTypeTimedShelve2, id.AlarmConditionTypeShelvingStateTimedShelve2, TimedShelved, true},
+			{uamethod.ShelvedStateMachineTypeUnshelve, id.AlarmConditionTypeShelvingStateUnshelve, Unshelved, noShelveArgs},
+			{uamethod.ShelvedStateMachineTypeOneShotShelve, id.AlarmConditionTypeShelvingStateOneShotShelve, OneShotShelved, noShelveArgs},
+			{uamethod.ShelvedStateMachineTypeTimedShelve, id.AlarmConditionTypeShelvingStateTimedShelve, TimedShelved, timedShelveArgs},
+			{uamethod.ShelvedStateMachineTypeUnshelve2, id.AlarmConditionTypeShelvingStateUnshelve2, Unshelved, shelve2Args[uamethod.ShelvedStateMachineTypeUnshelve2Input]},
+			{uamethod.ShelvedStateMachineTypeOneShotShelve2, id.AlarmConditionTypeShelvingStateOneShotShelve2, OneShotShelved, shelve2Args[uamethod.ShelvedStateMachineTypeOneShotShelve2Input]},
+			{uamethod.ShelvedStateMachineTypeTimedShelve2, id.AlarmConditionTypeShelvingStateTimedShelve2, TimedShelved, timedShelve2Args},
 		} {
-			h := c.shelveMethod(m.state, m.comment)
-			reg(c.shelvingID, m.typ, h, true, id.AuditConditionShelvingEventType)
-			reg(c.shelvingID, m.inst, h, false, id.AuditConditionShelvingEventType)
+			if on := c.srv.Node(c.shelvingID); on != nil {
+				c.srv.addMethodRef(on, m.method.ID)
+			}
+			h := c.shelveMethod(m.state, m.args)
+			for _, obj := range []*ua.NodeID{c.shelvingID, c.id} {
+				c.handle(obj, m.method, m.method.NodeID(0), h)
+				c.handle(obj, m.method, ua.NewNumericNodeID(0, m.inst), h)
+			}
 		}
 	}
 }
 
-// eventArgs decodes the EventId and Comment arguments of Acknowledge,
-// Confirm and AddComment.
-func eventArgs(args []*ua.Variant) ([]byte, *ua.LocalizedText, ua.StatusCode) {
-	if len(args) != 2 || args[0] == nil || args[1] == nil {
-		return nil, nil, ua.StatusBadArgumentsMissing
+// serve gives the condition the Method of the contract m, a declaration of
+// namespace 0, with the handler h.
+func (c *Condition) serve(m *uamethod.Method, h MethodHandler) {
+	if on := c.srv.Node(c.id); on != nil {
+		c.srv.addMethodRef(on, m.ID)
 	}
-	eventID, ok := args[0].Value().([]byte)
-	if !ok {
-		return nil, nil, ua.StatusBadTypeMismatch
+	c.handle(c.id, m, m.NodeID(0), h)
+}
+
+// handle registers the handler h of the Method method, with the contract m,
+// of the Object obj, until the condition is removed.
+func (c *Condition) handle(obj *ua.NodeID, m *uamethod.Method, method *ua.NodeID, h MethodHandler) {
+	c.srv.RegisterSerialMethod(obj, method, c.audited(m, h))
+	c.methods = append(c.methods, [2]*ua.NodeID{obj, method})
+}
+
+// eventArguments are the arguments of Acknowledge, Confirm and AddComment.
+type eventArguments struct {
+	EventID []byte
+	Comment *ua.LocalizedText
+}
+
+// eventArgs returns the arguments of Acknowledge, Confirm or AddComment.
+func eventArgs[T uamethod.AcknowledgeableConditionTypeAcknowledgeInput |
+	uamethod.AcknowledgeableConditionTypeConfirmInput |
+	uamethod.ConditionTypeAddCommentInput, P contractInput[T]](ctx context.Context, args []*ua.Variant) (eventArguments, ua.StatusCode) {
+	in, sc := unpackArguments[T, P](ctx, args)
+	if sc != ua.StatusOK {
+		return eventArguments{}, sc
 	}
-	var comment *ua.LocalizedText
-	switch v := args[1].Value().(type) {
-	case *ua.LocalizedText:
-		comment = v
-	case nil:
-	default:
-		return nil, nil, ua.StatusBadTypeMismatch
+	return eventArguments(*in), ua.StatusOK
+}
+
+// args returns the arguments of the method a.
+func (a conditionAction) args(ctx context.Context, args []*ua.Variant) (eventArguments, ua.StatusCode) {
+	switch a {
+	case actionAcknowledge:
+		return eventArgs[uamethod.AcknowledgeableConditionTypeAcknowledgeInput](ctx, args)
+	case actionConfirm:
+		return eventArgs[uamethod.AcknowledgeableConditionTypeConfirmInput](ctx, args)
+	case actionAddComment:
 	}
-	if comment == nil {
-		comment = &ua.LocalizedText{}
+	return eventArgs[uamethod.ConditionTypeAddCommentInput](ctx, args)
+}
+
+// isNullText reports a NULL Comment: "both locale and text are empty" (Part
+// 9 §5.5.6).
+func isNullText(t *ua.LocalizedText) bool {
+	return t == nil || t.Text == "" && t.Locale == ""
+}
+
+// commentDecoder returns the Comment, the only argument of a method.
+type commentDecoder func(ctx context.Context, args []*ua.Variant) (*ua.LocalizedText, ua.StatusCode)
+
+// commentArguments are the arguments of a method whose only argument is a
+// Comment.
+type commentArguments struct{ Comment *ua.LocalizedText }
+
+// commentArgs returns the Comment of the Input T of a method.
+func commentArgs[T uamethod.AlarmConditionTypeSuppress2Input |
+	uamethod.AlarmConditionTypeUnsuppress2Input |
+	uamethod.AlarmConditionTypeRemoveFromService2Input |
+	uamethod.AlarmConditionTypePlaceInService2Input |
+	uamethod.AlarmConditionTypeReset2Input |
+	uamethod.ShelvedStateMachineTypeUnshelve2Input |
+	uamethod.ShelvedStateMachineTypeOneShotShelve2Input, P contractInput[T]](ctx context.Context, args []*ua.Variant) (*ua.LocalizedText, ua.StatusCode) {
+	in, sc := unpackArguments[T, P](ctx, args)
+	if sc != ua.StatusOK {
+		return nil, sc
 	}
-	return eventID, comment, ua.StatusOK
+	return commentArguments(*in).Comment, ua.StatusOK
+}
+
+// shelveArguments are the arguments of the ShelvedStateMachine methods: the
+// ShelvingTime (in ms) of TimedShelve, the Comment of the *2 variants, nil
+// for the others.
+type shelveArguments struct {
+	ShelvingTime float64
+	Comment      *ua.LocalizedText
+}
+
+// shelveDecoder returns the arguments of a ShelvedStateMachine method.
+type shelveDecoder func(ctx context.Context, args []*ua.Variant) (shelveArguments, ua.StatusCode)
+
+// noShelveArgs is the shelveDecoder of Unshelve and OneShotShelve.
+func noShelveArgs(context.Context, []*ua.Variant) (shelveArguments, ua.StatusCode) {
+	return shelveArguments{}, ua.StatusOK
+}
+
+// shelve2Args is the shelveDecoder of Unshelve2 and OneShotShelve2.
+func shelve2Args[T uamethod.ShelvedStateMachineTypeUnshelve2Input |
+	uamethod.ShelvedStateMachineTypeOneShotShelve2Input, P contractInput[T]](ctx context.Context, args []*ua.Variant) (shelveArguments, ua.StatusCode) {
+	comment, sc := commentArgs[T, P](ctx, args)
+	return shelveArguments{Comment: comment}, sc
+}
+
+// timedShelveArgs is the shelveDecoder of TimedShelve.
+func timedShelveArgs(ctx context.Context, args []*ua.Variant) (shelveArguments, ua.StatusCode) {
+	in, sc := unpackArguments[uamethod.ShelvedStateMachineTypeTimedShelveInput](ctx, args)
+	if sc != ua.StatusOK {
+		return shelveArguments{}, sc
+	}
+	return shelveArguments{ShelvingTime: in.ShelvingTime}, ua.StatusOK
+}
+
+// timedShelve2Args is the shelveDecoder of TimedShelve2.
+func timedShelve2Args(ctx context.Context, args []*ua.Variant) (shelveArguments, ua.StatusCode) {
+	in, sc := unpackArguments[uamethod.ShelvedStateMachineTypeTimedShelve2Input](ctx, args)
+	if sc != ua.StatusOK {
+		return shelveArguments{}, sc
+	}
+	return shelveArguments(*in), ua.StatusOK
 }
 
 // checkActionLocked checks a method that refers to an event of the
@@ -154,15 +239,17 @@ func (c *Condition) checkActionLocked(a conditionAction, eventID []byte) (*condi
 }
 
 // actionMethod implements Acknowledge, Confirm and AddComment. The EventId
-// must be one of the recent events of the condition (Bad_EventIdUnknown); a
-// null Comment leaves the Comment unchanged, except for AddComment (Part 9
-// §5.5.6, §5.7.3, §5.7.4).
+// must be one of the recent events of the condition (Bad_EventIdUnknown). A
+// NULL Comment, "both locale and text are empty", leaves the Comment
+// unchanged (Part 9 §5.7.3, §5.7.4); for AddComment "an error
+// (Bad_InvalidArgument) shall be returned" (§5.5.6).
 func (c *Condition) actionMethod(a conditionAction) MethodHandler {
 	return func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-		eventID, comment, sc := eventArgs(args)
+		in, sc := a.args(ctx, args)
 		if sc != ua.StatusOK {
 			return nil, sc
 		}
+		eventID, comment := in.EventID, in.Comment
 		c.mu.RLock()
 		st, sc := c.checkActionLocked(a, eventID)
 		var branch *ua.NodeID
@@ -172,6 +259,9 @@ func (c *Condition) actionMethod(a conditionAction) MethodHandler {
 		c.mu.RUnlock()
 		if sc != ua.StatusOK {
 			return nil, sc
+		}
+		if a == actionAddComment && isNullText(comment) {
+			return nil, InvalidArguments(ctx, []ua.StatusCode{ua.StatusOK, ua.StatusBadOutOfRange})
 		}
 		hook := c.cfg.OnAddComment
 		switch a {
@@ -201,7 +291,7 @@ func (c *Condition) actionMethod(a conditionAction) MethodHandler {
 			return nil, sc
 		}
 		now := c.srv.now()
-		if a == actionAddComment || comment.Text != "" || comment.Locale != "" {
+		if !isNullText(comment) {
 			st.comment, st.commentTime = comment, now
 		}
 		st.clientUserID = user
@@ -263,38 +353,23 @@ func (c *Condition) checkShelveLocked(to ShelvingState, d time.Duration) ua.Stat
 	return ua.StatusOK
 }
 
-// shelveMethod implements Unshelve, OneShotShelve and TimedShelve
-// (Part 9 §5.8.10.2 - §5.8.10.4).
-func (c *Condition) shelveMethod(to ShelvingState, withComment bool) MethodHandler {
+// shelveMethod implements Unshelve, OneShotShelve and TimedShelve and their
+// *2 variants (Part 9 §5.8.17.2 - §5.8.17.7), whose arguments decode returns.
+func (c *Condition) shelveMethod(to ShelvingState, decode shelveDecoder) MethodHandler {
 	return func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-		var d time.Duration
-		var comment *ua.LocalizedText
-		if withComment {
-			// The Comment is the last argument of the *2 variants.
-			if len(args) == 0 {
-				return nil, ua.StatusBadArgumentsMissing
-			}
-			var sc ua.StatusCode
-			if comment, sc = commentArg(args[len(args)-1]); sc != ua.StatusOK {
-				return nil, sc
-			}
-			args = args[:len(args)-1]
+		in, sc := decode(ctx, args)
+		if sc != ua.StatusOK {
+			return nil, sc
 		}
-		if to == TimedShelved {
-			if len(args) != 1 || args[0] == nil {
-				return nil, ua.StatusBadArgumentsMissing
-			}
-			ms, ok := args[0].Value().(float64)
-			if !ok {
-				return nil, ua.StatusBadTypeMismatch
-			}
+		var d time.Duration
+		if ms := in.ShelvingTime; to == TimedShelved {
 			if math.IsNaN(ms) || ms <= 0 || ms > float64(math.MaxInt64/int64(time.Millisecond)) {
 				return nil, ua.StatusBadShelvingTimeOutOfRange
 			}
 			d = time.Duration(ms * float64(time.Millisecond))
 		}
 		c.mu.RLock()
-		sc := c.checkShelveLocked(to, d)
+		sc = c.checkShelveLocked(to, d)
 		c.mu.RUnlock()
 		if sc != ua.StatusOK {
 			return nil, sc
@@ -313,7 +388,7 @@ func (c *Condition) shelveMethod(to ShelvingState, withComment bool) MethodHandl
 		}
 		now := c.srv.now()
 		c.st.clientUserID = clientUserID(ctx)
-		c.applyCommentLocked(comment, now)
+		c.applyCommentLocked(in.Comment, now)
 		c.setShelvingLocked(to, d, now)
 		ev := c.newEventLocked()
 		c.mu.Unlock()
@@ -326,26 +401,19 @@ func (c *Condition) shelveMethod(to ShelvingState, withComment bool) MethodHandl
 // --- ConditionRefresh ---------------------------------------------------------
 
 func (s *Server) conditionRefreshMethod(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	if len(args) != 1 {
-		return nil, ua.StatusBadArgumentsMissing
+	in, sc := unpackArguments[uamethod.ConditionTypeConditionRefreshInput](ctx, args)
+	if sc != ua.StatusOK {
+		return nil, sc
 	}
-	subID, ok := args[0].Value().(uint32)
-	if !ok {
-		return nil, ua.StatusBadTypeMismatch
-	}
-	return nil, s.conditionRefresh(ctx, subID, 0, false)
+	return nil, s.conditionRefresh(ctx, in.SubscriptionID, 0, false)
 }
 
 func (s *Server) conditionRefresh2Method(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	if len(args) != 2 {
-		return nil, ua.StatusBadArgumentsMissing
+	in, sc := unpackArguments[uamethod.ConditionTypeConditionRefresh2Input](ctx, args)
+	if sc != ua.StatusOK {
+		return nil, sc
 	}
-	subID, ok1 := args[0].Value().(uint32)
-	itemID, ok2 := args[1].Value().(uint32)
-	if !ok1 || !ok2 {
-		return nil, ua.StatusBadTypeMismatch
-	}
-	return nil, s.conditionRefresh(ctx, subID, itemID, true)
+	return nil, s.conditionRefresh(ctx, in.SubscriptionID, in.MonitoredItemID, true)
 }
 
 // refreshTarget is an event item a ConditionRefresh reports to.
@@ -358,12 +426,17 @@ type refreshTarget struct {
 // one, ConditionRefresh2 (§5.5.8) for the event item itemID: every event
 // item of the subscription (in Reporting mode) gets a RefreshStartEvent, the
 // current event of every retained condition its notifier reports, and a
-// RefreshEndEvent. The refresh events pass the WhereClause unfiltered; the
+// RefreshEndEvent. The refresh events pass the WhereClause unfiltered, and
+// "Each of the Event copies shall contain the same EventId" (§5.5.7); the
 // condition events are filtered as usual. The events keep the EventId of the
 // condition's latest event, so a client can acknowledge with it.
+//
+// The subscription of another session is Bad_UserAccessDenied ("The Method
+// was not called in the context of the Session that owns the Subscription",
+// Tables 19 and 22), a subscription without event items Bad_NothingToDo
+// (Table 19).
 func (s *Server) conditionRefresh(ctx context.Context, subID, itemID uint32, one bool) ua.StatusCode {
-	caller, _ := MethodCallerFromContext(ctx)
-	if s.SubscriptionService == nil || s.MonitoredItemService == nil || caller == nil || caller.SessionID == nil {
+	if s.SubscriptionService == nil || s.MonitoredItemService == nil {
 		return ua.StatusBadSubscriptionIDInvalid
 	}
 	s.SubscriptionService.Mu.Lock()
@@ -372,8 +445,9 @@ func (s *Server) conditionRefresh(ctx context.Context, subID, itemID uint32, one
 	if sub == nil {
 		return ua.StatusBadSubscriptionIDInvalid
 	}
-	if sess, _ := sub.sessionChannel(); sess == nil || !sess.ID.Equal(caller.SessionID) {
-		return ua.StatusBadSubscriptionIDInvalid
+	caller, _ := MethodCallerFromContext(ctx)
+	if sess, _ := sub.sessionChannel(); sess == nil || caller == nil || !sess.ID.Equal(caller.SessionID) {
+		return ua.StatusBadUserAccessDenied
 	}
 
 	var targets []refreshTarget
@@ -387,16 +461,19 @@ func (s *Server) conditionRefresh(ctx context.Context, subID, itemID uint32, one
 			if it.ID != itemID {
 				continue
 			}
-			found = true
 		}
+		found = true
 		if it.Mode != ua.MonitoringModeReporting || it.Req == nil || it.Req.ItemToMonitor == nil {
 			continue
 		}
 		targets = append(targets, refreshTarget{item: it, node: it.Req.ItemToMonitor.NodeID})
 	}
 	s.MonitoredItemService.Mu.Unlock()
-	if one && !found {
+	switch {
+	case !found && one:
 		return ua.StatusBadMonitoredItemIDInvalid
+	case !found:
+		return ua.StatusBadNothingToDo
 	}
 
 	s.alarms.mu.Lock()
@@ -413,8 +490,11 @@ func (s *Server) conditionRefresh(ctx context.Context, subID, itemID uint32, one
 	}()
 
 	conds := s.alarms.list()
+	start := refreshEvent(id.RefreshStartEventType, "ConditionRefresh start")
 	for _, t := range targets {
-		s.deliverToItem(t.item, refreshEvent(id.RefreshStartEventType, "ConditionRefresh start"), true, true)
+		s.deliverToItem(t.item, start, true, true)
+	}
+	for _, t := range targets {
 		for _, c := range conds {
 			if !slices.ContainsFunc(c.targets, t.node.Equal) {
 				continue
@@ -440,7 +520,10 @@ func (s *Server) conditionRefresh(ctx context.Context, subID, itemID uint32, one
 			}
 			c.emitMu.Unlock()
 		}
-		s.deliverToItem(t.item, refreshEvent(id.RefreshEndEventType, "ConditionRefresh end"), true, true)
+	}
+	end := refreshEvent(id.RefreshEndEventType, "ConditionRefresh end")
+	for _, t := range targets {
+		s.deliverToItem(t.item, end, true, true)
 	}
 	return ua.StatusOK
 }

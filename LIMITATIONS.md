@@ -154,8 +154,10 @@ behaviour you may notice, and the deviations of peers are in
   backend when it is added and follows only the changes of its Methods; the
   generated Method contracts (`uamethod`, and `gds/gdsmethod` for the GDS
   Directory) cover FileType, FileDirectoryType and the families of
-  docs/roadmap.md phase 2; the Method handlers and clients outside them
-  (alarms, UAFX) keep their argument code. `filetransfer.Directory.Entries` recognizes the Objects
+  docs/roadmap.md phase 2; the UAFX Method handlers and clients, outside
+  them, keep their argument code. Audit events of the alarm Methods are
+  generated for the calls that reach their handlers: a call the Call service
+  refuses (access, number or type of the arguments) has none. `filetransfer.Directory.Entries` recognizes the Objects
   whose TypeDefinition is FileType or FileDirectoryType, not those of a
   subtype. The FileType Methods are tested against go-opcua only, besides
   the TrustList reads and writes of the interop suite.

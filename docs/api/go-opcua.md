@@ -527,7 +527,7 @@ See Part 4, 5.6.3.
 func (c *Client) AddComment(ctx context.Context, conditionID *ua.NodeID, eventID []byte, comment string) error
 ```
 
-AddComment sets the Comment of the condition (Part 9 §5.5.6).
+AddComment sets the Comment of the condition (Part 9 §5.5.6). An empty comment is refused (ua.StatusBadInvalidArgument): "To reset the Comment an empty text with a locale shall be provided".
 
 #### func (Client) AddNodes
 
@@ -730,7 +730,7 @@ Dial establishes a secure channel.
 func (c *Client) DisableCondition(ctx context.Context, conditionID *ua.NodeID) error
 ```
 
-DisableCondition disables a condition (Part 9 §5.5.5).
+DisableCondition disables a condition (Part 9 §5.5.4).
 
 #### func (Client) DynamicTypes
 
@@ -752,7 +752,7 @@ after [Client.LoadDataTypes](#func-client-loaddatatypes) resolved dataTypeID. Th
 func (c *Client) EnableCondition(ctx context.Context, conditionID *ua.NodeID) error
 ```
 
-EnableCondition enables a condition (Part 9 §5.5.4).
+EnableCondition enables a condition (Part 9 §5.5.5).
 
 #### func (Client) FindNamespace
 
@@ -1028,7 +1028,7 @@ Start node: server's Objects folder (i=85). Namespace: each segment specifies it
 func (c *Client) OneShotShelve(ctx context.Context, conditionID *ua.NodeID) error
 ```
 
-OneShotShelve shelves an alarm until it becomes inactive (Part 9 §5.8.10.3).
+OneShotShelve shelves an alarm until it becomes inactive (Part 9 §5.8.17.6).
 
 #### func (Client) OneShotShelve2
 
@@ -1260,7 +1260,7 @@ ResendData calls ResendData (OPC 10000-5 §9.2): the next Publish responses of t
 func (c *Client) Reset(ctx context.Context, conditionID *ua.NodeID) error
 ```
 
-Reset resets a latched alarm (LatchedState) that is no longer active; the server refuses to reset an active alarm (ua.StatusBadInvalidState on a go-opcua server).
+Reset resets a latched alarm (LatchedState, Part 9 §5.8.5) that is no longer active and needs no acknowledgement or confirmation; the server refuses another (ua.StatusBadInvalidState).
 
 #### func (Client) Reset2
 
@@ -1511,7 +1511,7 @@ Suppress2 is Suppress with a Comment, which becomes the Comment of the condition
 func (c *Client) TimedShelve(ctx context.Context, conditionID *ua.NodeID, d time.Duration) error
 ```
 
-TimedShelve shelves an alarm for d (Part 9 §5.8.10.4).
+TimedShelve shelves an alarm for d (Part 9 §5.8.17.4).
 
 #### func (Client) TimedShelve2
 
@@ -1557,7 +1557,7 @@ Part 4, Section 5.8.6.
 func (c *Client) Unshelve(ctx context.Context, conditionID *ua.NodeID) error
 ```
 
-Unshelve unshelves an alarm (Part 9 §5.8.10.2).
+Unshelve unshelves an alarm (Part 9 §5.8.17.2).
 
 #### func (Client) Unshelve2
 

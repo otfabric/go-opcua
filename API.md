@@ -3311,7 +3311,10 @@ AddIdentity is its Go type, `*ua.IdentityMappingRuleType`), ServerType
 §7.8.2, §7.10), PubSubConfigurationType, PubSubKeyServiceType,
 SecurityGroupFolderType, PubSubKeyPushTargetType,
 PubSubKeyPushTargetFolderType and PublishSubscribeType (OPC 10000-14
-§9.1.3.7, §8.3, §8.5–§8.7, §9.1.3).
+§9.1.3.7, §8.3, §8.5–§8.7, §9.1.3), the PubSub configuration model (§9.1.4.5
+to §9.1.6, §9.1.10, §9.1.11), and ConditionType, DialogConditionType,
+AcknowledgeableConditionType, AlarmConditionType, ShelvedStateMachineType and
+AlarmMetricsType (OPC 10000-9 §5.5–§5.8, §9.4).
 
 ```go
 type Method struct {
@@ -3319,7 +3322,10 @@ type Method struct {
     ID, ObjectTypeID            uint32
     Clause                      string // "OPC 10000-20 §4.2.2"
     Mandatory                   bool
+    Events                      []EventType // AlwaysGeneratesEvent, OPC 10000-3 §7.16
 }
+type EventType struct { Name, Namespace string; ID uint32 }
+func (t EventType) NodeID(ns uint16) *ua.NodeID
 func (m *Method) NodeID(ns uint16) *ua.NodeID
 func (m *Method) ObjectTypeNodeID(ns uint16) *ua.NodeID
 func (m *Method) InputArguments() []*ua.Argument

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uamethod"
 )
 
 // The methods of Part 9 1.05: Suppress, Unsuppress, RemoveFromService,
@@ -26,28 +27,11 @@ const (
 	opReset
 )
 
-// commentArg decodes a Comment argument; null is an empty comment.
-func commentArg(v *ua.Variant) (*ua.LocalizedText, ua.StatusCode) {
-	if v == nil {
-		return &ua.LocalizedText{}, ua.StatusOK
-	}
-	switch x := v.Value().(type) {
-	case *ua.LocalizedText:
-		if x == nil {
-			return &ua.LocalizedText{}, ua.StatusOK
-		}
-		return x, ua.StatusOK
-	case nil:
-		return &ua.LocalizedText{}, ua.StatusOK
-	}
-	return nil, ua.StatusBadTypeMismatch
-}
-
 // applyCommentLocked sets the Comment of the condition to a non-empty
-// comment of a method (Part 9: an empty Comment leaves it unchanged). mu
-// must be held.
+// comment of a method (Part 9: a NULL Comment leaves it unchanged). mu must
+// be held.
 func (c *Condition) applyCommentLocked(comment *ua.LocalizedText, now time.Time) {
-	if comment != nil && (comment.Text != "" || comment.Locale != "") {
+	if !isNullText(comment) {
 		c.st.comment, c.st.commentTime = comment, now
 	}
 }
@@ -76,11 +60,13 @@ func (c *Condition) checkAlarmOpLocked(op alarmOp) (bool, ua.StatusCode) {
 	case opSilence:
 		return !st.silenced, ua.StatusOK
 	case opReset:
-		// Only an inactive alarm can be reset (Part 9 §5.8, Reset).
-		if st.active {
+		// Bad_InvalidState: "The Alarm instance was not latched or is still
+		// active or still requires acknowledgement / confirmation" (Part 9
+		// §5.8.5, Table 44).
+		if !st.latched || st.active || !st.acked || !st.confirmed {
 			return false, ua.StatusBadInvalidState
 		}
-		return st.latched, ua.StatusOK
+		return true, ua.StatusOK
 	}
 	return false, ua.StatusBadMethodInvalid
 }
@@ -110,19 +96,16 @@ func (c *Condition) alarmHook(ctx context.Context, op alarmOp, comment *ua.Local
 }
 
 // alarmMethod implements Suppress, Unsuppress, RemoveFromService,
-// PlaceInService, Silence and Reset, and with withComment their *2
-// variants. A call for the state the alarm is in is accepted and changes
-// nothing (Part 9: "the command is ignored"); Reset of an active alarm is
-// Bad_InvalidState.
-func (c *Condition) alarmMethod(op alarmOp, withComment bool) MethodHandler {
+// PlaceInService, Silence and Reset, and with a decode for the Comment their
+// *2 variants. A call for the state the alarm is in is accepted and changes
+// nothing (Part 9: "the command is ignored"); Reset of an alarm that cannot
+// be reset is Bad_InvalidState.
+func (c *Condition) alarmMethod(op alarmOp, decode commentDecoder) MethodHandler {
 	return func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 		var comment *ua.LocalizedText
-		if withComment {
-			if len(args) != 1 {
-				return nil, ua.StatusBadArgumentsMissing
-			}
+		if decode != nil {
 			var sc ua.StatusCode
-			if comment, sc = commentArg(args[0]); sc != ua.StatusOK {
+			if comment, sc = decode(ctx, args); sc != ua.StatusOK {
 				return nil, sc
 			}
 		}
@@ -183,30 +166,46 @@ func (c *Condition) checkRespondLocked(selected int32) ua.StatusCode {
 	return ua.StatusOK
 }
 
-// respondMethod implements Respond and, withComment, Respond2 (Part 9
-// §5.6.3, §5.6.4): the response sets LastResponse and ends the dialog.
-func (c *Condition) respondMethod(withComment bool) MethodHandler {
+// respondArguments are the arguments of Respond and Respond2, whose Comment
+// is nil for Respond.
+type respondArguments struct {
+	SelectedResponse int32
+	Comment          *ua.LocalizedText
+}
+
+// respondDecoder returns the arguments of Respond or Respond2.
+type respondDecoder func(ctx context.Context, args []*ua.Variant) (respondArguments, ua.StatusCode)
+
+// respondArgs is the respondDecoder of Respond.
+func respondArgs(ctx context.Context, args []*ua.Variant) (respondArguments, ua.StatusCode) {
+	in, sc := unpackArguments[uamethod.DialogConditionTypeRespondInput](ctx, args)
+	if sc != ua.StatusOK {
+		return respondArguments{}, sc
+	}
+	return respondArguments{SelectedResponse: in.SelectedResponse}, ua.StatusOK
+}
+
+// respond2Args is the respondDecoder of Respond2.
+func respond2Args(ctx context.Context, args []*ua.Variant) (respondArguments, ua.StatusCode) {
+	in, sc := unpackArguments[uamethod.DialogConditionTypeRespond2Input](ctx, args)
+	if sc != ua.StatusOK {
+		return respondArguments{}, sc
+	}
+	return respondArguments(*in), ua.StatusOK
+}
+
+// respondMethod implements Respond and Respond2 (Part 9 §5.6.3, §5.6.4),
+// whose arguments decode returns: the response sets LastResponse and ends
+// the dialog.
+func (c *Condition) respondMethod(decode respondDecoder) MethodHandler {
 	return func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-		want := 1
-		if withComment {
-			want = 2
+		in, sc := decode(ctx, args)
+		if sc != ua.StatusOK {
+			return nil, sc
 		}
-		if len(args) != want || args[0] == nil {
-			return nil, ua.StatusBadArgumentsMissing
-		}
-		selected, ok := args[0].Value().(int32)
-		if !ok {
-			return nil, ua.StatusBadTypeMismatch
-		}
-		var comment *ua.LocalizedText
-		if withComment {
-			var sc ua.StatusCode
-			if comment, sc = commentArg(args[1]); sc != ua.StatusOK {
-				return nil, sc
-			}
-		}
+		selected, comment := in.SelectedResponse, in.Comment
 		c.mu.RLock()
-		sc := c.checkRespondLocked(selected)
+		sc = c.checkRespondLocked(selected)
 		c.mu.RUnlock()
 		if sc != ua.StatusOK {
 			return nil, sc
@@ -239,7 +238,7 @@ func (c *Condition) respondMethod(withComment bool) MethodHandler {
 	}
 }
 
-// groupMembershipsMethod implements GetGroupMemberships (Part 9 §5.8):
+// groupMembershipsMethod implements GetGroupMemberships (Part 9 §5.8.16):
 // the AlarmGroups the alarm is a member of.
 func (c *Condition) groupMembershipsMethod(context.Context, *ua.NodeID, *ua.NodeID, []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	c.mu.RLock()
@@ -252,7 +251,7 @@ func (c *Condition) groupMembershipsMethod(context.Context, *ua.NodeID, *ua.Node
 	if groups == nil {
 		groups = []*ua.NodeID{}
 	}
-	return []*ua.Variant{ua.MustVariant(groups)}, ua.StatusOK
+	return (&uamethod.AlarmConditionTypeGetGroupMembershipsOutput{Groups: groups}).Pack(), ua.StatusOK
 }
 
 // ShowDialog activates a dialog with the given prompt (Part 9 §5.6): the

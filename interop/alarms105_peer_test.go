@@ -207,6 +207,12 @@ func (p *alarms105Peer) assertStateMethods(t *testing.T) {
 	if !p.alarm.State().Latched {
 		t.Fatal("the inactive alarm is not latched")
 	}
+	// Nor is an unacknowledged or unconfirmed one reset (§5.8.5, Table 44).
+	p.mustCall(t, ua.StatusBadInvalidState, cid, id.AlarmConditionTypeReset)
+	done := true
+	if err := p.alarm.Update(server.ConditionUpdate{Acked: &done, Confirmed: &done}); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
 	p.mustCall(t, ua.StatusOK, cid, id.AlarmConditionTypeReset)
 	if p.alarm.State().Latched {
 		t.Fatal("Reset: still latched")

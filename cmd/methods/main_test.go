@@ -212,8 +212,8 @@ func TestDataTypesAcrossNodeSets(t *testing.T) {
 }
 
 // TestFamiliesOfPhase2: the push certificate management, SecurityGroup
-// folder, key push target, PublishSubscribe and PubSub configuration model
-// Methods are families, and an
+// folder, key push target, PublishSubscribe, PubSub configuration model and
+// alarm Methods are families, and an
 // argument name with an initialism goname leaves alone gets a Go field with
 // it (IpAddresses of OPC 10000-12 §7.10.6).
 func TestFamiliesOfPhase2(t *testing.T) {
@@ -222,6 +222,8 @@ func TestFamiliesOfPhase2(t *testing.T) {
 		"PubSubKeyPushTargetType": true, "PubSubKeyPushTargetFolderType": true, "PublishSubscribeType": true,
 		"DataSetFolderType": true, "PubSubConnectionType": true, "WriterGroupType": true, "ReaderGroupType": true,
 		"PubSubStatusType": true, "PubSubDiagnosticsType": true,
+		"ConditionType": true, "DialogConditionType": true, "AcknowledgeableConditionType": true,
+		"AlarmConditionType": true, "ShelvedStateMachineType": true, "AlarmMetricsType": true,
 	}
 	for _, f := range families {
 		for _, typ := range f.Types {
@@ -245,6 +247,66 @@ func TestFamiliesOfPhase2(t *testing.T) {
 		return
 	}
 	t.Error("no CreateSelfSignedCertificate")
+}
+
+// eventsNodeSet is a NodeSet of urn:e whose MyType has a Method My with an
+// AlwaysGeneratesEvent reference to target.
+func eventsNodeSet(t *testing.T, target string) *nodeset.Set {
+	t.Helper()
+	set, err := nodeset.Parse([]byte(`<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris><Uri>urn:e</Uri></NamespaceUris>
+  <UAObjectType NodeId="ns=1;i=1" BrowseName="1:MyType"><References>
+    <Reference ReferenceType="i=45" IsForward="false">i=58</Reference>
+    <Reference ReferenceType="i=47">ns=1;i=2</Reference>
+  </References></UAObjectType>
+  <UAMethod NodeId="ns=1;i=2" BrowseName="1:My"><References>
+    <Reference ReferenceType="i=47" IsForward="false">ns=1;i=1</Reference>
+    <Reference ReferenceType="i=3065">i=2829</Reference>
+    <Reference ReferenceType="i=3065">` + target + `</Reference>
+  </References></UAMethod>
+  <UAObjectType NodeId="ns=1;i=3" BrowseName="1:MyEventType"><References>
+    <Reference ReferenceType="i=45" IsForward="false">i=2041</Reference>
+  </References></UAObjectType>
+</UANodeSet>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return set
+}
+
+// TestEvents: a contract has the EventTypes of the AlwaysGeneratesEvent
+// references of its Method (OPC 10000-3 §7.16), also those of its own
+// namespace and in a package other than uamethod.
+func TestEvents(t *testing.T) {
+	f := family{NodeSet: "e.xml", Namespace: "urn:e", Package: "emethod", Out: "unused", Types: []string{"MyType"}}
+	types, err := resolve(model{set: eventsNodeSet(t, "ns=1;i=3"), ns0: ns0Set(t)}, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := emit(f, types)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"Events: []uamethod.EventType{",
+		`{Name: "AuditConditionCommentEventType", Namespace: "", ID: 2829}`,
+		`{Name: "MyEventType", Namespace: "urn:e", ID: 3}`,
+	} {
+		if !strings.Contains(string(got), want) {
+			t.Errorf("no %s in\n%s", want, got)
+		}
+	}
+	for target, want := range map[string]string{
+		"ns=1;s=a": "AlwaysGeneratesEvent ns=1;s=a: not a numeric NodeId",
+		"ns=1;i=9": "AlwaysGeneratesEvent nsu=urn:e;i=9: no ObjectType",
+		"i=2253":   "AlwaysGeneratesEvent i=2253: no ObjectType",
+		"ns=1;i=2": "AlwaysGeneratesEvent nsu=urn:e;i=2: no ObjectType",
+	} {
+		_, err := resolve(model{set: eventsNodeSet(t, target), ns0: ns0Set(t)}, f)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", target, err, want)
+		}
+	}
 }
 
 func TestLoadErrors(t *testing.T) {
