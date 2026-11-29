@@ -55,7 +55,7 @@ type SecurityGroupConfig struct {
 }
 
 // SecurityKeys is the result of GetSecurityKeys and the input of
-// SetSecurityKeys (Part 14 §8.3.2, §8.3.4).
+// SetSecurityKeys (Part 14 §8.3.2, §9.1.3.3).
 type SecurityKeys struct {
 	SecurityPolicyURI string
 	// FirstTokenID is the token id of Keys[0]; Keys[i] has token id
