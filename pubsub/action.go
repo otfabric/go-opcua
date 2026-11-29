@@ -1387,7 +1387,7 @@ func (p *PubSub) sendAction(s *actionSend) error {
 		// share a counter go out in the order of their numbers.
 		mu := &p.actMu
 		if s.g != nil {
-			mu = &s.g.actMu
+			mu = &s.g.seqs.actMu
 		}
 		if !mu.lock(ctx) {
 			err = ctx.Err()

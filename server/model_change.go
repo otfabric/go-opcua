@@ -358,6 +358,9 @@ type attributeChange struct {
 	// semantic: the Value of a Property with the SemanticChange bit
 	// changed; owner is the node of the Property.
 	semantic bool
+	// constant: the Value of a Variable with the Constant bit changed
+	// (configuration_version.go).
+	constant bool
 	// dataType: the DataType changed (GeneralModelChangeEvent);
 	// structure: the ValueRank or ArrayDimensions changed.
 	dataType, structure bool
@@ -368,7 +371,9 @@ type attributeChange struct {
 func (n *Node) attributeChange(id ua.AttributeID, val *ua.DataValue) *attributeChange {
 	switch id {
 	case ua.AttributeIDValue:
-		if !hasAccessBit(n.getAttr(ua.AttributeIDAccessLevel), ua.AccessLevelTypeSemanticChange) {
+		semantic := hasAccessBit(n.getAttr(ua.AttributeIDAccessLevel), ua.AccessLevelTypeSemanticChange)
+		constant := n.constant()
+		if !semantic && !constant {
 			return nil
 		}
 		var cur *ua.DataValue
@@ -378,7 +383,7 @@ func (n *Node) attributeChange(id ua.AttributeID, val *ua.DataValue) *attributeC
 		if sameValue(cur, val) {
 			return nil
 		}
-		return &attributeChange{n: n, semantic: true}
+		return &attributeChange{n: n, semantic: semantic, constant: constant}
 	case ua.AttributeIDDataType, ua.AttributeIDValueRank, ua.AttributeIDArrayDimensions:
 		switch n.NodeClass() {
 		case ua.NodeClassVariable, ua.NodeClassVariableType:
@@ -400,8 +405,13 @@ func (n *Node) attributeChange(id ua.AttributeID, val *ua.DataValue) *attributeC
 // report reports the change.
 func (c *attributeChange) report() {
 	s := c.n.server()
-	if c.semantic {
-		s.semanticChange(c.n)
+	if c.semantic || c.constant {
+		if c.semantic {
+			s.semanticChange(c.n)
+		}
+		if c.constant {
+			s.constantChanged(c.n)
+		}
 		return
 	}
 	mc := s.modelChanges()
@@ -474,31 +484,40 @@ func (s *Server) semanticChange(p *Node) {
 	s.emitEvent(ua.NewNumericNodeID(0, id.Server), ev, false)
 }
 
-// sourceSemanticChange reports a semantic change of the Property nid when
-// its Value, which a data source may have changed, differs from the one the
-// server last saw (ChangeNotification). "Servers that support Event
+// sourceChange reports a semantic change of the Property nid, and a change
+// of the Variable nid with the Constant bit, when its Value, which a data
+// source may have changed, differs from the one the server last saw
+// (ChangeNotification). "Servers that support Event
 // Subscriptions shall generate a SemanticChangeEvent whenever a Property
 // with SemanticChange flag set changes" (Part 3 §5.6.2), whatever changed
 // it. Without an earlier Value to compare with, the change the data source
 // announces is taken as one: a needless SemanticsChanged bit makes a client
 // re-read the metadata, a missing one lets it compute with the old
 // (Part 4 §7.38.1).
-func (s *Server) sourceSemanticChange(nid *ua.NodeID) {
-	if s.cfg.addrSpace.modelChangeOff || nid == nil {
+func (s *Server) sourceChange(nid *ua.NodeID) {
+	if nid == nil {
 		return
 	}
-	if p := s.Node(nid); p != nil && p.semanticValueChanged() {
-		s.semanticChange(p)
+	n := s.Node(nid)
+	if n == nil {
+		return
+	}
+	semantic := !s.cfg.addrSpace.modelChangeOff && hasAccessBit(n.getAttr(ua.AttributeIDAccessLevel), ua.AccessLevelTypeSemanticChange)
+	constant := n.constant()
+	if !semantic && !constant || !n.seenValueChanged() {
+		return
+	}
+	if semantic {
+		s.semanticChange(n)
+	}
+	if constant {
+		s.constantChanged(n)
 	}
 }
 
-// semanticValueChanged reports whether the node is a Property with the
-// SemanticChange bit whose Value differs from the one last seen, and makes
-// the current Value the one last seen.
-func (n *Node) semanticValueChanged() bool {
-	if !hasAccessBit(n.getAttr(ua.AttributeIDAccessLevel), ua.AccessLevelTypeSemanticChange) {
-		return false
-	}
+// seenValueChanged reports whether the Value of the node differs from the
+// one last seen, and makes the current Value the one last seen.
+func (n *Node) seenValueChanged() bool {
 	// The value function is not called with mu held.
 	cur := n.Value()
 	if cur == nil {

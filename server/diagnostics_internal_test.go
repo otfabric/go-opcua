@@ -112,8 +112,8 @@ func TestDiagnostics_SubCounters(t *testing.T) {
 	}}})
 	require.Equal(t, uint32(3), c.publishRequests.Load())
 	require.Equal(t, uint32(5), c.nextSeq.Load())
-	require.Equal(t, uint32(1), c.dataChanges.Load())
-	require.Equal(t, uint32(1), c.events.Load())
+	require.Equal(t, uint32(2), c.dataChanges.Load(), "one per element of monitoredItems (Part 5 §12.15)")
+	require.Equal(t, uint32(3), c.events.Load(), "one per event")
 	require.Equal(t, uint32(5), c.notifications.Load())
 
 	var nilDiag *serverDiagnostics

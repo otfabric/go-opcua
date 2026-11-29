@@ -135,7 +135,11 @@ func (c *Connections) setupStorage() error {
 				if err != nil {
 					return err
 				}
-				c.srv.RegisterSerialMethod(folder, mid, c.storedHandler(fe, m.name))
+				if h := c.storedHandler(fe, m.name); m.name == "ListStoredVariables" {
+					c.srv.RegisterSerialMethod(folder, mid, h)
+				} else {
+					c.srv.RegisterAuditedMethod(folder, mid, h, nil)
+				}
 			}
 		}
 	}

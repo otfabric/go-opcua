@@ -59,7 +59,7 @@ three forms, even mixed in one document.
 |------|:------:|:------:|------------|
 | `ua.JSONCompact` (default) | ✅ | ✅ | 1.05.04 Compact. Structure fields with a default value are omitted, enumerations are numbers, a StatusCode is `{"Code":n}`. **This is what open62541 1.5 reads and writes.** |
 | `ua.JSONVerbose` | ✅ | ✅ | 1.05.04 Verbose. All fields are written, enumerations are `"Name_Value"` strings, a StatusCode carries its `Symbol`. |
-| `ua.JSONLegacyReversible` | ✅ | ✅ | 1.04 reversible (Annex H of 1.05; `UA_ENABLE_JSON_ENCODING_LEGACY` in open62541). NodeIds, QualifiedNames, Variants and ExtensionObjects are objects (`{"IdType":1,"Id":"x","Namespace":2}`, `{"Type":6,"Body":5}`), a StatusCode is a number, Good only in an array (§H.4). |
+| `ua.JSONLegacyReversible` | ✅ | ✅ | 1.04 reversible (Annex H of 1.05; `UA_ENABLE_JSON_ENCODING_LEGACY` in open62541). NodeIds, QualifiedNames, Variants and ExtensionObjects are objects (`{"IdType":1,"Id":"x","Namespace":2}`, `{"Type":6,"Body":5}`), a StatusCode is a number, Good only in an array (§H.4). Structure fields with a default value are omitted, as in the Compact form (§H.1). |
 | `ua.JSONLegacyNonReversible` | ✅ | — | 1.04 non-reversible. Drops type information (a Variant is just its value, a matrix is nested arrays, a LocalizedText just its text) and so cannot be decoded. |
 
 How the built-in types look in the two 1.05 forms:
@@ -131,7 +131,9 @@ Things worth knowing:
   schema only allows it (§5.3.1.18), XML follows the mask. Call `UpdateMask()`
   on values you build by hand. In a `DiagnosticInfo` the index -1 is no string
   (§5.2.2.12) and 0, the first string and the zero value in Go, is one if its
-  bit is set: `UpdateMask()` keeps that bit.
+  bit is set: `UpdateMask()` keeps that bit. Picoseconds of the last DateTime
+  (9999-12-31T23:59:59Z and later) and of a null one are 0 (§5.1.4): they are neither written
+  nor read.
 
 ## XML
 
@@ -226,6 +228,18 @@ func init() {
         DataTypeID:    ua.NewNumericNodeID(2, 3001),  // JSON UaTypeId
         XMLEncodingID: ua.NewNumericNodeID(2, 5002),  // XML TypeId
     })
+}
+```
+
+The names of an Enumeration, which the JSON Verbose form and XML
+write for its values (§5.3.3, §5.4.4.2), come from `ua.RegisterEnumInfo`; those
+of `ua` and `uafx` are registered:
+
+```go
+type Mode int32
+
+func init() {
+    ua.RegisterEnumInfo(Mode(0), ua.EnumInfo{Name: "ModeType", Values: []ua.EnumValue{{Name: "Off", Value: 0}, {Name: "On", Value: 1}}})
 }
 ```
 

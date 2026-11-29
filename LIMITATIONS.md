@@ -169,11 +169,14 @@ behaviour you may notice, and the deviations of peers are in
   EventIds of the inserted events in the Message. A Write or HistoryUpdate
   the service refuses as a whole reports one event, with the Server object as
   SourceNode.
-- Certificate management audit events (Part 4 §6.5.9, Part 12 §7.8.2.12,
-  §7.10.26): a call that the Call service refuses before the Method runs (a
-  wrong number of arguments, AccessRestrictions, the AccessController) reports
-  none. CreateSigningRequest reports none: its Nonce is entropy of a private
-  key. The FileType Methods of a TrustList (Open, Write, Close) report none.
+- Method audit events (Part 4 §6.5.9): CreateSigningRequest reports none: its
+  Nonce is entropy of a private key. The FileType Methods (Open, Write, Close)
+  of a TrustList, of the PubSubConfiguration and of the application's files
+  report none. A refused call of a Method with a secret argument
+  (UpdateCertificate with the wrong arguments, StartNewKeyPairRequest,
+  SetSecurityKeys) reports null for each argument. The LogRecords of a UAFX
+  AutomationComponent and ConnectionManager have no entry for a call that the
+  Call service refuses.
 - ResetToServerDefaults (Part 12 §7.10.13) publishes SHUTDOWN_4 but does not
   restart the server: the application does (`PushManagement.OnReset`).
 - Part 13 Aggregates: the AggregateFilter of a monitored item (Part 4
@@ -183,8 +186,9 @@ behaviour you may notice, and the deviations of peers are in
   server does not wait for late samples before it calculates an interval
   (Part 13 §4.3.2 allows that). An item keeps at most 65536 raw values
   between two calculations. Beyond that the oldest are dropped.
-  A processed read returns all its intervals at once (at most
-  `aggregate.MaxIntervals`), without continuation points, and the server
+  A processed read covers at most `aggregate.MaxIntervals` intervals, in
+  responses of at most 10000 per node. The server calculates them again for
+  each response from a provider without `ProcessedIntervalReader`, and
   searches bounding values one ProcessingInterval beyond the request of a
   raw-only provider.
 - Part 20 files: the server adds no FileSystem Object of its own (the
@@ -194,9 +198,7 @@ behaviour you may notice, and the deviations of peers are in
   Directory, `di/dimethod` for the Locks of OPC 10000-100 and
   `uafx/fxmethod` for UAFX) cover FileType, FileDirectoryType and the
   families of docs/roadmap.md phase 2.
-  Audit events of the alarm Methods are
-  generated for the calls that reach their handlers: a call the Call service
-  refuses (access, number or type of the arguments) has none. `filetransfer.Directory.Entries` recognizes the Objects
+  `filetransfer.Directory.Entries` recognizes the Objects
   whose TypeDefinition is FileType or FileDirectoryType, not those of a
   subtype. The FileType Methods are tested against go-opcua only, besides
   the TrustList reads and writes of the interop suite.
@@ -204,7 +206,8 @@ behaviour you may notice, and the deviations of peers are in
   that `Connect` connected, not for a session set up with `Dial`,
   `CreateSession` and `ActivateSession`, and it does not act on the value of
   the ServerStatus State it reads (a server in Shutdown or Failed is not
-  treated differently); see
+  treated differently; OPC 10000-4 §6.7 has the State read to monitor the
+  connection and names no reaction to its value); see
   [docs/client-guide.md](docs/client-guide.md#session-keep-alive).
 - Model change events (`server`): only nodes with a NodeVersion Property are
   reported (Part 3 §9.32.2), and the events go to the Server Object only, not
@@ -232,13 +235,12 @@ behaviour you may notice, and the deviations of peers are in
   end there, and the BrowseName and the TypeDefinition of the Reference are empty.
   The ServerArray keeps at most 1000 servers and forgets them, and the References,
   with the process.
-- NamespaceMetadata (`server`): a `MapNamespace` has none; NamespaceFile and
-  ConfigurationVersion are not provided; StaticNodeIdTypes,
-  StaticNumericNodeIdRange and StaticStringNodeIdPattern promise no static
-  node. Reading the RolePermissions, UserRolePermissions or
-  AccessRestrictions Attribute of a node without its own does not answer
-  with the defaults of its namespace, which are read from the
-  NamespaceMetadata Object.
+- NamespaceMetadata (`server`): a `MapNamespace` has none (OPC 10000-5
+  §6.3.14 does not ask for it); NamespaceFile is not provided;
+  StaticNodeIdTypes, StaticNumericNodeIdRange and StaticStringNodeIdPattern
+  promise no static node. The ConfigurationVersion (OPC 10000-3 §8.58) follows
+  a change by a `SetValueFunc` or another data source when the application
+  announces it with `Server.ChangeNotification`.
 - Managed RoleSet (`server.WithRoleManagement`, OPC 10000-18): the
   configuration of the roles lives in memory unless `server.WithRoleSetStore`
   persists it (`server/rolestore`, v1.43.0). The store keeps the roles
@@ -287,9 +289,10 @@ behaviour you may notice, and the deviations of peers are in
 - The Methods of the Server Object (GetMonitoredItems, ResendData,
   SetSubscriptionDurable, RequestServerStateChange) are tested against
   go-opcua only.
-- AccessLevelEx (`server`, OPC 10000-3 §8.58) never sets NoSubDataTypes,
-  NonVolatile or Constant (bits 11 to 13). It serves only the NonatomicRead,
-  NonatomicWrite and WriteFullArrayOnly bits that an application sets.
+- AccessLevelEx (`server`, OPC 10000-3 §8.58) has the bits 8 to 13 that an
+  application or a NodeSet states. The server does not persist the Value of a
+  Variable: that a NonVolatile one is persisted over a restart is the
+  application's.
 - ServiceLevel (`server`, OPC 10000-4 §6.6.2.4.2) follows the ServerState
   only. A Running server is always Healthy (255), because the server does not
   measure a degraded state of its own.
@@ -297,9 +300,6 @@ behaviour you may notice, and the deviations of peers are in
   10000-4 §6.6.2).
 - The profileUris of GetEndpoints (`server`) filter only by the
   TransportProfileUri of an Endpoint.
-- A Publish request whose timeoutHint elapsed in the queue (`server`) is
-  answered with Bad_Timeout without processing its Acknowledgements.
-  A later Publish request acknowledges them again.
 - Servers without Subscriptions: `Client.WatchValues` falls back to Read when
   it starts, for the Value attribute. `Subscribe`, `SubscriptionBuilder` and
   the `monitor` package return the error of the server. `WatchValues` does
@@ -473,7 +473,14 @@ behaviour you may notice, and the deviations of peers are in
 - PubSub chunked NetworkMessages and UADP discovery use the layout of the OPC
   Foundation .NET stack 2.x where the specification is ambiguous; open62541
   1.5.10 sends and accepts neither.
-- PubSub over AMQP sends ExactlyOnce as AtLeastOnce.
+- PubSub over AMQP has no ExactlyOnce: a WriterGroup, DataSetWriter or
+  DataSetReader that asks for it is refused (docs/pubsub.md, OPC 10000-14
+  Annex B.3.5).
+- PubSub NamespaceIndexes (Part 14 §6.2.3.2.2): those in JSON messages are mapped
+  by URI (`pubsub.WithNamespaceArray`). Those in UADP messages are not: they are
+  delivered, and written to TargetVariables, as the Publisher sent them, indexes of
+  the Namespaces of its DataSetMetaData. The runtime does not fill in the Namespaces
+  of a DataSetMetaData that has none.
 - PubSub datagram QoS (UDP, Ethernet) is not delivered: best effort only. A
   WriterGroup, DataSetReader or PubSubConnection with a QosCategory is
   refused, as the runtime has no PriorityMappingTable (OPC 10000-22) to

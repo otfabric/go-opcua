@@ -46,34 +46,37 @@ func (s *MethodService) Call(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 	for i, m := range req.MethodsToCall {
 		m = s.srv.instanceMethod(m)
 		done := noDone
+		mctx := withMethodCaller(ctx, sess, sc)
+		if caller, ok := MethodCallerFromContext(mctx); ok && req.RequestHeader != nil {
+			caller.AuditEntryID = req.RequestHeader.AuditEntryID
+			caller.SpanContext = spanContextOf(req.RequestHeader)
+		}
+		refuse := func(st ua.StatusCode) *ua.CallMethodResult {
+			return s.srv.refuseCall(mctx, m, &ua.CallMethodResult{StatusCode: st})
+		}
 		if m.MethodID != nil {
 			var allowed ua.StatusCode
 			outside(ctx, func(ctx context.Context) { allowed = ac.CheckCall(ctx, sess.handle(), m.MethodID) })
 			if allowed != ua.StatusOK {
-				results[i] = &ua.CallMethodResult{StatusCode: allowed}
+				results[i] = refuse(allowed)
 				continue
 			}
 			if node := s.srv.Node(m.MethodID); node != nil {
 				if st := checkAccessRestrictions(sc, node); st != ua.StatusOK {
-					results[i] = &ua.CallMethodResult{StatusCode: st}
+					results[i] = refuse(st)
 					continue
 				}
 				if !node.mayExecute(ua.AttributeIDExecutable) {
 					// Part 4 §5.12.2.4, Table 61.
-					results[i] = &ua.CallMethodResult{StatusCode: ua.StatusBadNotExecutable}
+					results[i] = refuse(ua.StatusBadNotExecutable)
 					continue
 				}
 			}
 			var st ua.StatusCode
 			if st, done = s.srv.guardCall(ctx, sess, m.ObjectID, m.MethodID); st != ua.StatusOK {
-				results[i] = &ua.CallMethodResult{StatusCode: st}
+				results[i] = refuse(st)
 				continue
 			}
-		}
-		mctx := withMethodCaller(ctx, sess, sc)
-		if caller, ok := MethodCallerFromContext(mctx); ok && req.RequestHeader != nil {
-			caller.AuditEntryID = req.RequestHeader.AuditEntryID
-			caller.SpanContext = spanContextOf(req.RequestHeader)
 		}
 		results[i] = s.callMethodDone(mctx, m, done)
 	}
@@ -121,7 +124,7 @@ func (s *MethodService) callMethod(ctx context.Context, m *ua.CallMethodRequest)
 	// Validate input arguments against the method's InputArguments property
 	// when declared (IEC 62541-4 Call Service).
 	if result := validateMethodInputs(s.srv, m.MethodID, m.InputArguments); result != nil {
-		return result
+		return s.srv.refuseCall(ctx, m, result)
 	}
 
 	ar := &methodargs.Results{N: len(m.InputArguments)}

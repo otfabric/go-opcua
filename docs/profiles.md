@@ -33,7 +33,7 @@ certified by the OPC Foundation.
 
 | Profile | Role | Mandatory evidenced / partial / missing | Optional evidenced / partial / missing | Claimed |
 |---|---|---|---|---|
-| Micro Embedded Device 2025 Server Profile | server | 30 / 0 / 0 | 13 / 4 / 15 | yes |
+| Micro Embedded Device 2025 Server Profile | server | 30 / 0 / 0 | 14 / 4 / 14 | yes |
 | Standard UA Client 2025 Profile | client | 48 / 0 / 0 | 27 / 7 / 21 | yes |
 | Publisher UDP UADP Periodic Fixed 2022 Profile | publisher | 13 / 1 / 0 | 7 / 0 / 0 | no |
 | Subscriber UDP UADP Periodic Fixed 2022 Profile | subscriber | 13 / 2 / 0 | 3 / 0 / 0 | no |
@@ -87,7 +87,7 @@ Every mandatory ConformanceUnit is evidenced.
 | Address Space AddIn DefaultInstanceBrowsename | optional | missing |  | The DefaultInstanceBrowseName Property exists only as a node of the standard NodeSet; nothing serves it on an ObjectType and no test reads one. |
 | Address Space AddIn Reference | optional | missing |  | The HasAddIn ReferenceType is imported with the standard NodeSet; no server code or test uses it. |
 | Address Space Interfaces | optional | partial | `uafx/fxserver:TestAddModelDI` | InterfaceTypes, BaseInterfaceType and HasInterface come from the standard NodeSet and imported HasInterface References are browsable; the rules of Interfaces on instances are neither applied nor tested. |
-| Address Space NonVolatile and Constant | optional | missing |  | The NonVolatile and Constant bits of AccessLevelEx are never set; no test. |
+| Address Space NonVolatile and Constant | optional | evidenced | `server:TestVariableMandatoryAttributes`<br>`server:TestImportNodeSetXML_OutOfRange`<br>`server:TestConfigurationVersion` | AccessLevelEx has the NonVolatile and Constant bits the application sets or a NodeSet states (Part 3 §8.58, Part 6 §F.8); a change of the Value of a Constant Variable changes the ConfigurationVersion of its namespace. Persisting a NonVolatile Value is the application's. |
 | Attribute Write Index | optional | evidenced | `conformance/addrspace:TestAttribute_IndexRangeWrite`<br>`server:TestAttributeService_Write_IndexRangeAndEncodingMask`<br>`interop:TestGoServer_MatrixIndexRangeWrite` | An IndexRange Write merges into arrays, ByteStrings and matrices, with the refusals asserted; no ledger row writes with an IndexRange. |
 | Attribute Write StatusCode & Timestamp | optional | partial | `server:TestValueWriter_TakesTheWrite`<br>`server:TestAttributeService_Write_IndexRangeAndEncodingMask`<br>ledger `write.encoding-mask\|open62541-client-to-go-server`<br>ledger `write.encoding-mask\|milo-client-to-go-server` | Only a Variable with an application ValueWriter receives a written StatusCode or timestamp; for a value the server stores it answers Bad_WriteNotSupported, which the ledger rows verify. |
 | Attribute Write Values | optional | evidenced | `conformance/addrspace:TestAttribute_WriteValues`<br>`conformance/addrspace:TestAttribute_WriteStatuses`<br>`server:TestWrite_NonValueAttributeWithWriteMaskBit`<br>ledger `write.value\|open62541-client-to-go-server`<br>ledger `write.value\|milo-client-to-go-server`<br>ledger `write.batch\|open62541-client-to-go-server`<br>ledger `write.batch\|milo-client-to-go-server` | Batch Writes of Values and of the Attributes the WriteMask allows, with a status per operation. |
@@ -100,7 +100,7 @@ Every mandatory ConformanceUnit is evidenced.
 | Base Info Fixed SamplingInterval | optional | evidenced | `conformance:TestDiagnostics_Subscriptions` | SamplingIntervalDiagnosticsArray has an entry per sampling interval in use while diagnostics are enabled. |
 | Base Info LocalTime | optional | missing |  | Server.LocalTime exists only as a node of the standard NodeSet, without a value; no test. |
 | Base Info Locations Object | optional | missing |  | The Locations Object is imported with the standard NodeSet; no test. |
-| Base Info Namespace Metadata | optional | partial | `server:TestNamespaceMetadataCreated`<br>`server:TestNamespaceMetadataBrowsable` | A NamespaceMetadata Object for each NodeNameSpace; the gaps are in LIMITATIONS.md (none for a MapNamespace, no NamespaceFile, no static NodeId Properties). |
+| Base Info Namespace Metadata | optional | partial | `server:TestNamespaceMetadataCreated`<br>`server:TestNamespaceMetadataBrowsable`<br>`server:TestConfigurationVersion` | A NamespaceMetadata Object for each NodeNameSpace; the gaps are in LIMITATIONS.md (none for a MapNamespace, no NamespaceFile, no static NodeId Properties). |
 | Base Info OptionSet | optional | missing |  | No Variable of OptionSetType is served or tested; only OptionSet DataTypes are. |
 | Base Info Selection List | optional | missing |  | No SelectionListType support; no test. |
 | Base Info ValueAsText | optional | missing |  | No ValueAsText Property is maintained for enumerated Variables; no test. |

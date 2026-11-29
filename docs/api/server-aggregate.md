@@ -80,6 +80,14 @@ func Supported(aggregateType *ua.NodeID) bool
 
 Supported reports whether the package calculates the Aggregate of the AggregateFunction Object aggregateType.
 
+### func ValuesAt
+
+```go
+func ValuesAt(raw []*ua.DataValue, times []time.Time, cfg Config, useSimpleBounds bool) []*ua.DataValue
+```
+
+ValuesAt returns the value of a Variable at each of times, in their order (the ReadAtTimeDetails of Part 11 §6.5.5), from raw, its raw values (any order): the raw value at the time, the last one of raw when there are several, or else the value Interpolated from the surrounding ones, the Interpolated Bounding Value (Part 13 §3.1.8) or with useSimpleBounds the Simple Bounding Value (§3.1.9) at the time. "If a value is found for the specified timestamp, then the Server will set the StatusCode InfoBits to be Raw. If the value is Interpolated from the surrounding values, then the Server will set the StatusCode InfoBits to be Interpolated" (Part 11 §6.5.5.2). A value that is not a number holds until the next one. A time without a bounding value is Bad\_NoData.
+
 ## Types
 
 ### type Config

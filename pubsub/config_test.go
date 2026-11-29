@@ -373,8 +373,9 @@ func TestFuncAdaptersAndTransportConfig(t *testing.T) {
 
 func TestRealCodecsRegistered(t *testing.T) {
 	t.Parallel()
-	require.IsType(t, uadpCodec{}, defaultCodecs(encUADP))
-	require.IsType(t, jsonCodec{}, defaultCodecs(encJSON))
+	p := &PubSub{}
+	require.IsType(t, uadpCodec{}, p.defaultCodecs(encUADP))
+	require.IsType(t, jsonCodec{}, p.defaultCodecs(encJSON))
 	_, err := uadpCodec{}.EncodeMetaData(nil)
 	require.ErrorIs(t, err, errNoJSONMetaData)
 	_, err = uadpCodec{}.DecodeMetaData(nil, nil)

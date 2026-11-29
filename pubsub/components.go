@@ -152,14 +152,7 @@ type writerGroup struct {
 	// keysErr is ErrKeyExpired if the keys of the group expired.
 	keysErr error
 
-	// pubMu serialises the publish cycles. The nonces of seqs are shared
-	// with the discovery announcements, which are sent from the receive
-	// loop, and the action responses; actMu serialises the encoding and
-	// sending of the action responses, so that they go out in the order
-	// of their nonces.
-	pubMu chanMutex
-	actMu chanMutex
-	seqs  *groupSequences
+	seqs *groupSequences
 }
 
 // nextNonce is the sequence number of the next secured message of the
@@ -713,8 +706,6 @@ func (p *PubSub) addWriterGroupLocked(c *connection, in *ua.WriterGroupDataType)
 		mode:      securityMode(cfg.SecurityMode),
 	}
 	g.seqs = p.seqs.takeGroup(g)
-	g.pubMu.init()
-	g.actMu.init()
 	switch ms := eoValue(cfg.MessageSettings).(type) {
 	case *ua.UADPWriterGroupMessageDataType:
 		g.uadpMsg = ms

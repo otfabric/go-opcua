@@ -1100,9 +1100,9 @@ again after the retry interval (`WithRetryInterval`). Probes and Actions on it a
 ignored; announcements are taken from it, from the DiscoveryAddress and from the
 shared address of the connection. A UDP address belongs to one PubSubConnection
 (§7.3.2.1 to §7.3.2.3): an Address that another connection, or a reader of it,
-receives from is a `*ConfigError`. On Linux a socket also receives what is sent to
-the other multicast groups of its port that the host has joined: give the groups
-different ports, or the readers filters that tell the publishers apart. A Topic
+receives from is a `*ConfigError`. A socket receives what is sent to the multicast
+group it joined, not to other groups of its port that the host has joined
+(`IP_MULTICAST_ALL` and `IPV6_MULTICAST_ALL` are 0 on Linux). A Topic
 (§6.4.1.6.4) is refused: it is "the unique name of the data stream from the
 Publisher", and no field of a NetworkMessage in a datagram has it.
 
@@ -1311,6 +1311,17 @@ of the VerboseEncoding (FieldEncoding2 of the JsonDataSetMessageContentMask) and
 ignored in the CompactEncoding (FieldEncoding1 and FieldEncoding2) and the
 deprecated ReversibleFieldEncoding (FieldEncoding1), §6.3.2.3.1 Table 112.
 
+The NodeIds and QualifiedNames in a JSON message have namespace URIs (Part 6
+§5.4.2.10, §5.4.2.14). `pubsub.WithNamespaceArray` gives the runtime the array its
+NamespaceIndexes are of, for a server its NamespaceArray (the runtime of
+`server.WithPubSub` has it): a Publisher writes its URIs, and a Subscriber "must
+map namespace indices in received messages" to its own (§6.2.3.2.2). Without it
+the indexes are those of the `Namespaces` of the DataSetMetaData, and without these
+they are written as they are. A URI the Subscriber does not know makes a NodeId of
+namespace 0 with the JSON text as its String identifier (§5.4.2.10). The NodeIds
+in a DataSetMetaData with `Namespaces` are always of these, also in the metadata
+messages.
+
 The VerboseEncoding "is the recommended default encoding for DataSetMessages"
 (§7.2.5.4.2). It needs FieldEncoding2 in the JsonDataSetMessageContentMask,
 which `DefaultJSONDataSetMessageContentMask` does not have, so that subscribers
@@ -1318,8 +1329,8 @@ without DataSetMetaData find the UaType of each field. The fields of the
 VerboseEncoding have no UaType and UaTypeId where the DataSetMetaData has a
 concrete DataType, with and without RawData (§7.2.5.4.2). The NodeIds of a
 DataSetMetaData with `Namespaces` are of these namespaces (§6.2.3.2.2), and are
-compared by URI with the NamespaceArray of `EncodeOptions` and `DecodeOptions`;
-without one they are taken as written. A Go type without
+compared by URI with the NamespaceArray of `EncodeOptions` and `DecodeOptions`.
+A Go type without
 `ua.RegisterDataTypeInfo` is the DataType whose StructureDescription has its
 encoding as DefaultEncodingId. A subscriber needs the
 DataSetMetaData, configured or from the metadata queue. Until that comes, a

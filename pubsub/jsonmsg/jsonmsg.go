@@ -155,7 +155,11 @@ func (e *UnsupportedMessageTypeError) Error() string {
 
 // EncodeOptions control the encoders.
 type EncodeOptions struct {
-	// NamespaceArray, if set, makes NodeIds in values use namespace URIs.
+	// NamespaceArray is the array the NamespaceIndexes of the values are
+	// of: their NodeIds and QualifiedNames have the namespace URIs (OPC
+	// 10000-6 §5.4.2.10). If it is empty, the indexes are those of the
+	// Namespaces of the DataSetMetaData, if it has any. The indexes in a
+	// DataSetMetaData with Namespaces are always of these.
 	NamespaceArray []string
 	// MetaData, if set, supplies the field names of fields whose Name is
 	// empty (by their Index) and the types of the Verbose encoding.
@@ -170,7 +174,9 @@ type EncodeOptions struct {
 type DecodeOptions struct {
 	// MetaData supplies the DataSetMetaData of a writer, needed to order
 	// fields and to type RawData fields.
-	MetaData       message.MetaDataLookup
+	MetaData message.MetaDataLookup
+	// NamespaceArray is the array the NamespaceIndexes of the decoded
+	// values are of, as in [EncodeOptions].
 	NamespaceArray []string
 
 	// DataSetWriterID is used for DataSetMessages that carry no
@@ -211,17 +217,32 @@ func (o *DecodeOptions) maxFields() int {
 }
 
 func (o *DecodeOptions) codecOptions() []ua.CodecOption {
-	if o.namespaces() == nil {
-		return nil
-	}
-	return []ua.CodecOption{ua.WithNamespaceArray(o.NamespaceArray)}
-}
-
-func (o *DecodeOptions) namespaces() []string {
 	if o == nil {
 		return nil
 	}
-	return o.NamespaceArray
+	return valueNamespaces(o.NamespaceArray, nil)
+}
+
+// valueNamespaces are the namespaces of the values of a DataSetMessage: those
+// of the array of the application, or of its DataSetMetaData without one. "The
+// Subscriber must map namespace indices in received messages if the data is
+// processed in the context of an OPC UA Server information model" (Part 14
+// §6.2.3.2.2).
+func valueNamespaces(array []string, md *ua.DataSetMetaDataType) []ua.CodecOption {
+	if len(array) == 0 {
+		return ownNamespaces(md)
+	}
+	return []ua.CodecOption{ua.WithNamespaceArray(array)}
+}
+
+// ownNamespaces are the namespaces of a DataSetMetaData: "The first entry in
+// this array maps to NamespaceIndex 1" (OPC 10000-5 §12.31). Without any, its
+// indexes are those of the application.
+func ownNamespaces(md *ua.DataSetMetaDataType) []ua.CodecOption {
+	if md == nil || len(md.Namespaces) == 0 {
+		return nil
+	}
+	return []ua.CodecOption{ua.WithNamespaceArray(append([]string{opcuaNamespace}, md.Namespaces...))}
 }
 
 // MetaDataMessage is a "ua-metadata" message (Part 14 §7.2.5.5.2).

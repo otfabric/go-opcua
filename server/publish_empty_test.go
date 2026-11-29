@@ -110,14 +110,14 @@ func TestPublish_NothingToSend(t *testing.T) {
 	require.Contains(t, []uint32{2, 3}, ssub.seq.Load(), "the sequence number 2 is used by the next message")
 }
 
-// TestReturnKeepAlive_NoChannel: a subscription without a channel cannot
+// TestKeepAlive_NoChannel: a subscription without a channel cannot
 // answer.
-func TestReturnKeepAlive_NoChannel(t *testing.T) {
+func TestKeepAlive_NoChannel(t *testing.T) {
 	srv := newTestServer()
 	sub := NewSubscription()
 	sub.srv = srv.SubscriptionService
 	sub.Session = srv.sb.NewSession()
-	err := sub.returnKeepAlive(PubReq{Req: &ua.PublishRequest{RequestHeader: &ua.RequestHeader{}}}, nil)
+	err := sub.keepalive(PubReq{Req: &ua.PublishRequest{RequestHeader: &ua.RequestHeader{}}})
 	require.Error(t, err)
 	sub.logKeepAlive(err) // and goes on
 }

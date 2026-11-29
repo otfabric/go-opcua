@@ -6,50 +6,63 @@ import (
 	"github.com/otfabric/go-opcua/ua"
 )
 
+// historyCP is the rest of one operation of a HistoryRead: the point of the
+// provider, or for a processed read the server pages itself the first
+// interval that is left.
+type historyCP struct {
+	provider []byte
+	interval int
+}
+
 // historyCPRegistry binds opaque OPC UA continuation points to sessions.
 // Provider tokens remain internal; clients only ever see registry-owned bytes.
 // A session holds at most maxHistoryContinuationPoints; see [cpStore]. The
 // provider is told about the points that are freed (onRelease).
 type historyCPRegistry struct {
-	cps *cpStore[[]byte]
+	cps *cpStore[historyCP]
 }
 
 func newHistoryCPRegistry(onRelease func([]byte)) *historyCPRegistry {
-	r := &historyCPRegistry{cps: newCPStore[[]byte]()}
-	r.cps.onFree = onRelease
+	r := &historyCPRegistry{cps: newCPStore[historyCP]()}
+	r.cps.onFree = func(cp historyCP) {
+		if len(cp.provider) > 0 && onRelease != nil {
+			onRelease(cp.provider)
+		}
+	}
 	return r
 }
 
 // historyCPRequest is the use one HistoryRead makes of the continuation
 // points of its session.
 type historyCPRequest struct {
-	*cpRequest[[]byte]
+	*cpRequest[historyCP]
 }
 
 func (r *historyCPRegistry) begin(sessionAuth string) historyCPRequest {
 	return historyCPRequest{r.cps.begin(sessionAuth, maxHistoryContinuationPoints)}
 }
 
-// resume returns the provider's point of the point outer of the session; nil
-// for none. The point is used up: the provider issues a new one if needed.
-// Anything but a point of the session is BadContinuationPointInvalid.
-func (q historyCPRequest) resume(outer []byte) ([]byte, ua.StatusCode) {
+// resume returns the point outer of the session; the zero value for none.
+// The point is used up: a new one is issued if needed. Anything but a point
+// of the session is BadContinuationPointInvalid.
+func (q historyCPRequest) resume(outer []byte) (historyCP, ua.StatusCode) {
 	if len(outer) == 0 {
-		return nil, ua.StatusOK
+		return historyCP{}, ua.StatusOK
 	}
 	cp, ok := q.take(outer)
 	if !ok {
-		return nil, ua.StatusBadContinuationPointInvalid
+		return historyCP{}, ua.StatusBadContinuationPointInvalid
 	}
 	return cp, ua.StatusOK
 }
 
-// bind stores the point of the provider and returns the one for the client.
-func (q historyCPRequest) bind(providerCP []byte) []byte {
-	if len(providerCP) == 0 {
+// bind stores the point of the provider, or the interval a processed read
+// goes on with, and returns the one for the client; nil without either.
+func (q historyCPRequest) bind(providerCP []byte, interval int) []byte {
+	if len(providerCP) == 0 && interval == 0 {
 		return nil
 	}
-	return q.store(append([]byte(nil), providerCP...))
+	return q.store(historyCP{provider: append([]byte(nil), providerCP...), interval: interval})
 }
 
 // release frees the point outer of the session. Anything but a point of the
@@ -58,9 +71,7 @@ func (q historyCPRequest) bind(providerCP []byte) []byte {
 func (r *historyCPRegistry) release(sessionAuth string, outer []byte) ua.StatusCode {
 	q := r.begin(sessionAuth)
 	cp, st := q.resume(outer)
-	if len(cp) > 0 {
-		r.cps.free([][]byte{cp})
-	}
+	r.cps.free([]historyCP{cp})
 	return st
 }
 

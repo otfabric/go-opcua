@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/nodeids"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx/fxcm"
@@ -94,7 +95,7 @@ func (c *ConnectionManager) buildLock(p *projector, obj *server.Node, sid string
 			return err
 		}
 		*m.at = n.ID()
-		c.srv.RegisterSerialMethod(lk.ID(), n.ID(), m.handler(c.setHandler(s.key, m.f)))
+		c.srv.RegisterAuditedMethod(lk.ID(), n.ID(), m.handler(c.setHandler(s.key, m.f)), nil)
 	}
 	return nil
 }
@@ -172,7 +173,7 @@ func (c *ConnectionManager) browse(n, refType *ua.NodeID) []*ua.ReferenceDescrip
 	}
 	var out []*ua.ReferenceDescription
 	for _, r := range res.References {
-		if r.NodeID != nil && r.NodeID.NodeID != nil {
+		if nodeids.Target(r) != nil {
 			out = append(out, r)
 		}
 	}

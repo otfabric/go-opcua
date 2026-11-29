@@ -109,7 +109,11 @@ func TestJSONDefaultMembers(t *testing.T) {
 	}{
 		{"DataValue", &DataValue{EncodingMask: all}, `{}`},
 		{"DataValue of null", &DataValue{EncodingMask: all, Value: &Variant{}, SourceTimestamp: time.Unix(-1<<40, 0)}, `{}`},
-		{"DataValue picoseconds", &DataValue{EncodingMask: all, ServerPicoseconds: 1}, `{"ServerPicoseconds":1}`},
+		{"DataValue picoseconds", &DataValue{EncodingMask: all, ServerPicoseconds: 1}, `{}`},
+		{"DataValue picoseconds and timestamp", &DataValue{EncodingMask: all, ServerTimestamp: time.Unix(0, 0), ServerPicoseconds: 1},
+			`{"ServerTimestamp":"1970-01-01T00:00:00Z","ServerPicoseconds":1}`},
+		{"DataValue picoseconds of DateTime.MaxValue", &DataValue{EncodingMask: all, SourceTimestamp: dateTimeLimit, SourcePicoseconds: 1},
+			`{"SourceTimestamp":"9999-12-31T23:59:59Z"}`},
 		{"DiagnosticInfo", noInfo(), `{}`},
 		{"DiagnosticInfo without a field", &DiagnosticInfo{}, `{}`},
 		{"DiagnosticInfo nested", nested, `{}`},
@@ -217,7 +221,7 @@ func TestJSONNullExtensionObject(t *testing.T) {
 			}{
 				{JSONCompact, `null`, `{"MonitoredItemId":1}`, `[null]`},
 				{JSONVerbose, `{}`, `{"StatusCode":{},"MonitoredItemId":1,"RevisedSamplingInterval":0,"RevisedQueueSize":0,"FilterResult":{}}`, `[null]`},
-				{JSONLegacyReversible, `null`, `{"MonitoredItemId":1,"RevisedSamplingInterval":0,"RevisedQueueSize":0,"FilterResult":null}`, `[null]`},
+				{JSONLegacyReversible, `null`, `{"MonitoredItemId":1}`, `[null]`},
 			} {
 				b, err := EncodeJSON(null, WithJSONForm(c.form))
 				require.NoError(t, err)

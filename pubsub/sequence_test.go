@@ -138,6 +138,43 @@ func sentSequences(t *testing.T, url string, ring *security.KeyRing) []sequence 
 	return out
 }
 
+// publishCycles is the lock of the publish cycles of the group "wg".
+func publishCycles(t *testing.T, p *PubSub) *chanMutex {
+	t.Helper()
+	id := wgID(t, p)
+	p.lock()
+	defer p.unlock()
+	return &p.comps[id].(*writerGroup).seqs.pubMu
+}
+
+// The last publish cycle of a group that is removed and added again is over
+// before the first one that goes on with its numbers.
+func TestSequenceLastCycle(t *testing.T) {
+	t.Parallel()
+	url := memURL(t)
+	ds, pds := e2eData(t)
+	p := newRuntime(t, NewConfiguration([]*ua.PublishedDataSetDataType{pds},
+		AttachWriterGroups(memConnection("pub", url, uint16(5)), sequenceGroup())), WithDataSource(ds))
+	require.Eventually(t, func() bool { return len(bus.sentTo(url)) > 1 }, 5*time.Second, time.Millisecond)
+
+	last := publishCycles(t, p)
+	require.True(t, last.lock(t.Context()))
+	cfg, err := p.WriterGroupConfig(wgID(t, p))
+	require.NoError(t, err)
+	require.NoError(t, p.RemoveWriterGroup(wgID(t, p)))
+	_, err = p.AddWriterGroup(mustID(t, p, KindConnection, Root, "pub"), cfg)
+	require.NoError(t, err)
+	require.Same(t, last, publishCycles(t, p))
+	waitState(t, p, wgID(t, p), ua.PubSubStateOperational)
+	n := len(bus.sentTo(url))
+	require.Never(t, func() bool { return len(bus.sentTo(url)) > n }, 100*time.Millisecond, time.Millisecond)
+	last.unlock()
+	require.Eventually(t, func() bool { return len(bus.sentTo(url)) > n+3 }, 5*time.Second, time.Millisecond)
+	for i, x := range sentSequences(t, url, nil) {
+		require.Equal(t, uint16(i), x.network)
+	}
+}
+
 // TestSequenceRecords: the records are bounded, those removed first go first,
 // and a record is used once.
 func TestSequenceRecords(t *testing.T) {

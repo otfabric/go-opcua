@@ -38,7 +38,8 @@ const (
 	// JSONLegacyReversible is the reversible encoding of OPC UA 1.04
 	// (Part 6 Annex H in 1.05): NodeIds, QualifiedNames, Variants and
 	// ExtensionObjects are JSON objects ({"IdType":..}, {"Type":..,"Body":..})
-	// and a StatusCode is a number.
+	// and a StatusCode is a number. As in the Compact encoding, structure
+	// fields holding their default value are omitted.
 	JSONLegacyReversible
 
 	// JSONLegacyNonReversible is the non-reversible encoding of OPC UA 1.04.

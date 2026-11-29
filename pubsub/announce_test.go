@@ -63,10 +63,14 @@ func TestAnnounceChanges(t *testing.T) {
 		st, err := p.Status(wgID(t, p))
 		return err == nil && st.Counters.SendErrors > 4
 	}, 5*time.Second, time.Millisecond)
+	// Between two publish cycles, so that one cycle sends both.
+	cycles := publishCycles(t, p)
+	require.True(t, cycles.lock(t.Context()))
 	n := len(bus.sentTo(url))
 	bus.mu.Lock()
 	bus.failSend[url] = false
 	bus.mu.Unlock()
+	cycles.unlock()
 	require.Eventually(t, func() bool {
 		return len(announced(t, url, message.DiscoveryDataSetWriterConfig)) > 0 && len(announced(t, url, message.DiscoveryDataSetMetaData)) > 0
 	}, 5*time.Second, time.Millisecond)

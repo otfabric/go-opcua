@@ -135,10 +135,10 @@ type sendStats struct {
 // publishCycle samples the writers of a group, builds their DataSetMessages
 // and sends them, at their offsets from begin if the group has a schedule.
 func (p *PubSub) publishCycle(ctx context.Context, g *writerGroup, gen uint64, begin int64) {
-	if !g.pubMu.lock(ctx) {
+	if !g.seqs.pubMu.lock(ctx) {
 		return
 	}
-	defer g.pubMu.unlock()
+	defer g.seqs.pubMu.unlock()
 
 	start := time.Now()
 	ks, mode, ok := p.groupKeys(g, gen)

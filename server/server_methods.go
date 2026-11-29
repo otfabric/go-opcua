@@ -27,7 +27,7 @@ func (s *Server) registerServerMethods() {
 	if !s.cfg.durable.Disabled {
 		s.RegisterSerialMethod(obj, m(id.ServerSetSubscriptionDurable), s.setSubscriptionDurableMethod)
 	}
-	s.RegisterSerialMethod(obj, m(id.ServerRequestServerStateChange), s.requestServerStateChangeMethod)
+	s.RegisterAuditedMethod(obj, m(id.ServerRequestServerStateChange), s.requestServerStateChangeMethod, nil)
 }
 
 // ownedSubscription returns the subscription subID when the session of the

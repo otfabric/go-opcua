@@ -918,6 +918,7 @@ func (d *jsonDecoder) dataValue(n *jsonNode) (*DataValue, error) {
 			dv.ServerTimestamp = t
 		}
 	}
+	dv.dropPicoseconds()
 	return dv, nil
 }
 

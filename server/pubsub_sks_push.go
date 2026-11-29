@@ -65,8 +65,8 @@ func (h *SecurityKeyService) enablePush(p *pubsubsec.KeyPusher) {
 	h.mu.Lock()
 	h.push = &pushTargets{p: p, root: root, folders: []*pushFolder{{node: root}}, targets: make(map[string]*pushTargetNode)}
 	h.mu.Unlock()
-	s.RegisterSerialMethod(root.ID(), ua.NewNumericNodeID(0, id.PublishSubscribeKeyPushTargetsAddPushTarget), h.addPushTarget)
-	s.RegisterSerialMethod(root.ID(), ua.NewNumericNodeID(0, id.PublishSubscribeKeyPushTargetsRemovePushTarget), h.removePushTarget)
+	h.method(root, id.PublishSubscribeKeyPushTargetsAddPushTarget, h.addPushTarget)
+	h.method(root, id.PublishSubscribeKeyPushTargetsRemovePushTarget, h.removePushTarget)
 	h.addPushFolderMethods(root)
 	h.push.cancel = p.OnChange(h.pushChanged)
 	h.pushChanged("")
@@ -93,9 +93,10 @@ func (s *Server) restrictSKSMethods(methods []uint32) {
 	}
 }
 
-// method registers a Method handler of an Object of the service.
+// method registers the handler of a Method that changes an Object of the
+// service. None of these Methods has a key among its arguments.
 func (h *SecurityKeyService) method(n *Node, method uint32, f MethodHandler) {
-	h.srv.RegisterSerialMethod(n.ID(), ua.NewNumericNodeID(0, method), f)
+	h.srv.RegisterAuditedMethod(n.ID(), ua.NewNumericNodeID(0, method), f, nil)
 }
 
 func (h *SecurityKeyService) addPushFolderMethods(n *Node) {

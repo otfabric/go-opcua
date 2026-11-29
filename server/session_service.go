@@ -797,8 +797,8 @@ func (s *Server) cancelPublishRequests(sess *session, handle uint32, fallback *u
 // request is used." A TimeoutHint of 0 "indicates no timeout" (Part 4
 // §7.32). As for the other Publish requests answered with a ServiceFault
 // (Bad_TooManyPublishRequests, Bad_RequestCancelledByClient), its
-// SubscriptionAcknowledgements are not processed: the fault has no Results
-// for them, and the NotificationMessages stay available for Republish.
+// SubscriptionAcknowledgements were processed when it was received
+// (§5.14.1.2); the fault has no Results for them.
 func (s *Server) publishTimedOut(pr PubReq) bool {
 	if pr.received.IsZero() || pr.Req == nil || pr.Req.RequestHeader == nil || pr.Req.RequestHeader.TimeoutHint == 0 {
 		return false

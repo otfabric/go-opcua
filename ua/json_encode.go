@@ -50,6 +50,15 @@ func (e *jsonEncoder) legacy() bool {
 	return e.o.form == JSONLegacyReversible || e.o.form == JSONLegacyNonReversible
 }
 
+// omitsDefaults reports whether NULL and default values of the fields of a
+// JSON object are omitted: "The CompactEncoding omits all fields in Structure
+// values with a value equal to the default value for the type" (Part 6 §5.4.1,
+// §5.4.6 Table 45). "The ReversibleEncoding is largely the same as the
+// CompactEncoding" (§H.1), and no difference of Annex H is about these fields.
+func (e *jsonEncoder) omitsDefaults() bool {
+	return e.o.form == JSONCompact || e.o.form == JSONLegacyReversible
+}
+
 // symbolic reports whether enumerations are written as "Name_Value" and
 // status codes carry their symbol.
 func (e *jsonEncoder) symbolic() bool {
@@ -603,10 +612,10 @@ func (e *jsonEncoder) variantMembers(o *jsonObj, m *Variant) error {
 	o.key(keyType)
 	e.uint(uint64(m.Type()))
 	if rv := reflect.ValueOf(m.value); !m.Has(VariantArrayValues) &&
-		(e.o.form == JSONCompact && isNullScalar(rv) || e.isLegacyGood(rv)) {
+		(e.omitsDefaults() && isNullScalar(rv) || e.isLegacyGood(rv)) {
 		// "The field is not encoded if the value is a NULL for nullable
-		// built-in types" (Part 6 §5.4.2.17). The other forms write the
-		// JSON literal null (§5.4.2.1), and no Good (§H.4).
+		// built-in types" (Part 6 §5.4.2.17, §H.1). The Verbose form writes
+		// the JSON literal null (§5.4.2.1), the 1.04 forms no Good (§H.4).
 		return nil
 	}
 	o.key(keyValue)
@@ -736,7 +745,7 @@ func (e *jsonEncoder) dataValue(d *DataValue) error {
 		o.key("SourceTimestamp")
 		e.str(formatDateTime(d.SourceTimestamp))
 	}
-	if d.Has(DataValueSourcePicoseconds) && d.SourcePicoseconds != 0 {
+	if d.hasSourcePicoseconds() && d.SourcePicoseconds != 0 {
 		o.key("SourcePicoseconds")
 		e.uint(uint64(d.SourcePicoseconds))
 	}
@@ -744,7 +753,7 @@ func (e *jsonEncoder) dataValue(d *DataValue) error {
 		o.key("ServerTimestamp")
 		e.str(formatDateTime(d.ServerTimestamp))
 	}
-	if d.Has(DataValueServerPicoseconds) && d.ServerPicoseconds != 0 {
+	if d.hasServerPicoseconds() && d.ServerPicoseconds != 0 {
 		o.key("ServerPicoseconds")
 		e.uint(uint64(d.ServerPicoseconds))
 	}
@@ -764,9 +773,7 @@ func isDefaultDataValue(d *DataValue) bool {
 	return (!d.Has(DataValueValue) || isNullVariant(d.Value)) &&
 		(!d.Has(DataValueStatusCode) || d.Status == StatusOK) &&
 		(!d.Has(DataValueSourceTimestamp) || isNullDateTime(d.SourceTimestamp)) &&
-		(!d.Has(DataValueSourcePicoseconds) || d.SourcePicoseconds == 0) &&
-		(!d.Has(DataValueServerTimestamp) || isNullDateTime(d.ServerTimestamp)) &&
-		(!d.Has(DataValueServerPicoseconds) || d.ServerPicoseconds == 0)
+		(!d.Has(DataValueServerTimestamp) || isNullDateTime(d.ServerTimestamp))
 }
 
 // isDefaultDiagnosticInfo reports whether no member of d holds a value other
@@ -850,7 +857,7 @@ func (e *jsonEncoder) structure(v reflect.Value, head func(*jsonObj)) error {
 	}
 	for i, name := range info.fields {
 		f := v.Field(i)
-		if e.o.form == JSONCompact && isDefaultValue(f) || e.isLegacyGood(f) {
+		if e.omitsDefaults() && isDefaultValue(f) || e.isLegacyGood(f) {
 			continue
 		}
 		o.key(name)
@@ -863,7 +870,7 @@ func (e *jsonEncoder) structure(v reflect.Value, head func(*jsonObj)) error {
 }
 
 // isDefaultValue reports whether v holds the default value of its type, which
-// the compact JSON encoding and the XML encoding leave out of structures.
+// the compact and 1.04 reversible JSON and the XML encoding leave out of structures.
 // An empty but non-nil array or ByteString is not the default (null) value.
 func isDefaultValue(v reflect.Value) bool {
 	k := kindOf(v.Type())

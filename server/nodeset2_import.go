@@ -549,15 +549,23 @@ func (s *Server) importVariableAttributes(attrs Attributes, v *nodeset.Node, ali
 			attrs[ua.AttributeIDArrayDimensions] = DataValueFromValue(dims)
 		}
 	}
-	// AccessLevel and UserAccessLevel are a Byte (Part 3 §5.6.2): a
-	// larger value is ignored rather than cut to its low byte, which could
-	// grant access the file does not describe.
+	// The AccessLevel of a UAVariable "is a UInt32 that includes all of the
+	// bits exposed by the AccessLevelEx" (Part 6 §F.8): those above the
+	// AccessLevel, a Byte, go into the AccessLevelEx. A UserAccessLevel is
+	// a Byte (Part 3 §5.6.2), and the bits above bit 13 are reserved
+	// (§8.58): a larger value is ignored rather than cut, which could grant
+	// access the file does not describe.
+	accessLevel := v.AccessLevel
+	if accessLevel > math.MaxUint8 && accessLevel&^(servedAccessLevelExBits|math.MaxUint8) == 0 {
+		attrs[ua.AttributeIDAccessLevelEx] = DataValueFromValue(accessLevel)
+		accessLevel &= math.MaxUint8
+	}
 	for _, a := range []struct {
 		id    ua.AttributeID
 		value uint32
 		name  string
 	}{
-		{ua.AttributeIDAccessLevel, v.AccessLevel, "access_level"},
+		{ua.AttributeIDAccessLevel, accessLevel, "access_level"},
 		{ua.AttributeIDUserAccessLevel, v.UserAccessLevel, "user_access_level"},
 	} {
 		level := byte(ua.AccessLevelTypeCurrentRead)

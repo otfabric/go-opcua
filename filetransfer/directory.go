@@ -8,6 +8,7 @@ import (
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/nodeids"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uamethod"
 )
@@ -60,18 +61,19 @@ func (d *Directory) Entries(ctx context.Context) ([]Entry, error) {
 // entryOf returns the Entry of a reference of Entries, false for one that
 // is no FileDirectoryType or FileType Object or lacks a field.
 func entryOf(r *ua.ReferenceDescription) (Entry, bool) {
-	if r == nil || r.NodeID == nil || r.BrowseName == nil || r.TypeDefinition == nil || r.TypeDefinition.NodeID == nil {
+	n := nodeids.Target(r)
+	if n == nil || r.BrowseName == nil {
 		return Entry{}, false
 	}
-	td := r.TypeDefinition.NodeID
-	if td.Namespace() != 0 {
+	td := nodeids.Local(r.TypeDefinition)
+	if td == nil || td.Namespace() != 0 {
 		return Entry{}, false
 	}
 	switch td.IntID() {
 	case id.FileDirectoryType:
-		return Entry{NodeID: r.NodeID.NodeID, Name: r.BrowseName.Name, Dir: true}, true
+		return Entry{NodeID: n, Name: r.BrowseName.Name, Dir: true}, true
 	case id.FileType:
-		return Entry{NodeID: r.NodeID.NodeID, Name: r.BrowseName.Name}, true
+		return Entry{NodeID: n, Name: r.BrowseName.Name}, true
 	}
 	return Entry{}, false
 }

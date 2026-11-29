@@ -197,7 +197,8 @@ func (h *Historian) ReadEvents(notifier *ua.NodeID, startTime, endTime time.Time
 	return out, cp, ua.StatusOK
 }
 
-// eventRange is the time range of an event read and its direction.
+// eventRange is the time range of an event, raw or modified read and its
+// direction.
 type eventRange struct {
 	reverse bool
 	// from is the inclusive bound the read starts at, to the bound it ends
@@ -216,6 +217,14 @@ func newEventRange(startTime, endTime time.Time) eventRange {
 	default:
 		return eventRange{from: startTime, to: endTime, exact: startTime.Equal(endTime)}
 	}
+}
+
+// before reports whether a comes before b in the direction of the range.
+func (r eventRange) before(a, b time.Time) bool {
+	if r.reverse {
+		return a.After(b)
+	}
+	return a.Before(b)
 }
 
 // in reports whether t lies in the range.

@@ -120,8 +120,8 @@ func TestRepublishOnLiveSequenceGap(t *testing.T) {
 	require.Equal(t, 1, counter.take("Republish"), "one Republish, for sequence number %d", seq)
 
 	// The republished message is acknowledged: the server lets go of it.
-	// The go-opcua server takes the acknowledgements of a Publish request
-	// when it answers the request, so new values keep the requests going.
+	// The acknowledgement goes with the next Publish request, so new values
+	// keep the requests going.
 	v := int32(3)
 	require.Eventually(t, func() bool {
 		write(v)

@@ -208,7 +208,7 @@ func (p *PubSub) actionAnnouncementsLocked(g *writerGroup, ws []*dataSetWriter, 
 		m := actionMetaDataOf(w, c.pubID)
 		if g.enc == encJSON {
 			b, err := jsonmsg.EncodeActionMetaData(&jsonmsg.ActionMetaDataMessage{PublisherID: c.pubID, DataSetWriterID: m.DataSetWriterID,
-				DataSetWriterName: w.name, Timestamp: now, ActionTargets: m.ActionTargets, Request: m.Request, Response: m.Response, ActionMethods: m.ActionMethods}, nil)
+				DataSetWriterName: w.name, Timestamp: now, ActionTargets: m.ActionTargets, Request: m.Request, Response: m.Response, ActionMethods: m.ActionMethods}, &jsonmsg.EncodeOptions{NamespaceArray: p.namespaceArray()})
 			if err != nil {
 				p.log.Warn("pubsub: ActionMetaData message failed", "writer", w.name, "error", err)
 				continue
@@ -229,7 +229,7 @@ func (p *PubSub) actionAnnouncementsLocked(g *writerGroup, ws []*dataSetWriter, 
 	}
 	a := actionAnnouncement{tc: c.tc, topic: topic}
 	if g.enc == encJSON {
-		b, err := jsonmsg.EncodeActionResponder(&jsonmsg.ActionResponderMessage{PublisherID: c.pubID, Timestamp: now, Connection: cfg}, nil)
+		b, err := jsonmsg.EncodeActionResponder(&jsonmsg.ActionResponderMessage{PublisherID: c.pubID, Timestamp: now, Connection: cfg}, &jsonmsg.EncodeOptions{NamespaceArray: p.namespaceArray()})
 		if err != nil {
 			p.log.Warn("pubsub: ActionResponder message failed", "connection", c.name, "error", err)
 			return out
@@ -539,7 +539,7 @@ func (p *PubSub) receiveActionMetaData(c *connection, gen uint64, enc encoding, 
 	}
 	p.unlock()
 	if enc == encJSON {
-		jm, err := jsonmsg.DecodeActionMetaData(m.Payload, nil)
+		jm, err := jsonmsg.DecodeActionMetaData(m.Payload, &jsonmsg.DecodeOptions{NamespaceArray: p.namespaceArray()})
 		if err != nil {
 			return false
 		}

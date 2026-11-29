@@ -43,6 +43,7 @@ import (
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/nodeids"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uamethod"
 )
@@ -151,8 +152,8 @@ func (g *Client) method(ctx context.Context, obj *ua.NodeID, name string, fallba
 	}
 	m = ua.NewNumericNodeID(0, fallback)
 	for _, ref := range refs {
-		if ref.BrowseName != nil && ref.BrowseName.Name == name && ref.NodeID != nil {
-			m = ref.NodeID.NodeID
+		if n := nodeids.Target(ref); n != nil && ref.BrowseName != nil && ref.BrowseName.Name == name {
+			m = n
 			break
 		}
 	}

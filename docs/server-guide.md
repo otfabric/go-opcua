@@ -231,7 +231,10 @@ registration, for the end of one and for a request that failed, with the
 Server URI, the Server names, the Discovery URLs and isOnline.
 
 The server does not know what the methods of an application change (Part 4
-§6.5.9): their handlers report with `Server.ReportAuditEvent`.
+§6.5.9): register them with `Server.RegisterAuditedMethod`, which reports an
+AuditUpdateMethodEventType event for each call, or report an event of your own
+with `Server.ReportAuditEvent` in the handler and with
+`Server.AuditRefusedCalls` for the calls that do not reach it.
 
 ### Method audit events
 
@@ -241,7 +244,18 @@ AuditUpdateMethodEventType when auditing is on:
 | Methods | SourceName | SourceNode |
 |---------|------------|------------|
 | conditions (AuditCondition…EventType, Part 9 §5.10) | `Method/` and the name of the method (Part 9 §5.10.2) | the ConditionId |
-| RoleSet and roles (RoleMappingRuleChangedAuditEventType, AuditUpdateMethodEventType), Reset of alarm metrics, the GDS Directory | `Attribute/Call` (Part 5 §6.4.27) | the object of the method |
+| RoleSet and roles (RoleMappingRuleChangedAuditEventType, AuditUpdateMethodEventType), certificate management and TrustLists (Part 12 §7.8.2.12, §7.10.26), Reset of alarm metrics, the GDS Directory | `Attribute/Call` (Part 5 §6.4.27) | the object of the method |
+| RequestServerStateChange, the PubSub configuration Methods with ReserveIds and CloseAndUpdate of its file, the SecurityGroups and push targets of an SKS, SetSecurityKeys, the directories of a FileDirectory (AuditUpdateMethodEventType) | `Attribute/Call` | the object of the method |
+
+A call that the Call service refuses before the method runs (the
+`AccessController`, the AccessRestrictions, a `Guard`, the number or type of
+the arguments) is reported too: "for both successful and failed service
+invocations" (Part 4 §6.5.9). No event has a secret: the PrivateKey of
+UpdateCertificate, the password of StartNewKeyPairRequest, the keys of
+SetSecurityKeys and a PubSub argument with a property whose name contains
+"password" or "secret" are null, and so are all the arguments of a refused
+call in which one of the first three may be anywhere. CreateSigningRequest and
+the FileType Methods (Open, Read, Write, Close) report none.
 
 MethodId and the Message name the method. A change the application or the
 server makes without a call (`Condition.Enable`, an acknowledgement by
@@ -1471,7 +1485,7 @@ also sets Server/Auditing) every call of a condition method reports an
 AuditConditionEventType subtype (Enable, Comment, Acknowledge, Confirm,
 Respond, Shelving, Suppression, OutOfService, Silence, Reset; the target of
 the AlwaysGeneratesEvent reference of the Method), also for a call the Method
-refuses, with ActionTimeStamp, Status, ServerId, ClientAuditEntryId (the
+or the Call service refuses, with ActionTimeStamp, Status, ServerId, ClientAuditEntryId (the
 request header's AuditEntryId), ClientUserId, MethodId, StatusCodeId,
 InputArguments and OutputArguments. An access controller that implements
 `EventAccessController` decides who receives them: the
@@ -1542,9 +1556,18 @@ h.RecordValue(nodeID, dv)
 
 Clients then call HistoryRead / HistoryUpdate against the provider. Default `*Historian`
 supports raw, modified, at-time, and processed reads with the Part 13 Aggregates (see
-below), plus UpdateData and raw/at-time deletes. Continuations are session-bound (30s TTL, max 100).
-`returnBounds` is accepted but bounding/interpolation is not implemented. Without
-`SetHistorian`, HistoryRead reports unsupported / non-historized.
+below), plus UpdateData and raw/at-time deletes. Continuation points belong to a session
+(at most 100). Without `SetHistorian`, HistoryRead reports unsupported / non-historized.
+
+| Read | `*Historian` (Part 11) |
+|---|---|
+| Raw (§6.5.3.2) | The time domain needs two of startTime, endTime and numValuesPerNode (`Bad_HistoryOperationInvalid` otherwise). endTime before startTime, or endTime and a count alone, read backwards; equal times read the value of that time. At most numValuesPerNode values, with a continuation point when there are more; `returnBounds` returns the Bounding Values of §4.6 (Table 1), `Bad_BoundNotFound` for one that is not found. The most recent value of a timestamp, with the ExtraData bit when it hides others. `Good_NoData` without values |
+| Modified (§6.5.3.3) | The same time domain and continuation points, ordered by SourceTimestamp; the value of an INSERT is the new one, of the others the one that was changed. `returnBounds` is `Bad_InvalidArgument` |
+| At time (§6.5.5) | The raw value at the time, or the value Interpolated with the AggregateConfiguration of the node (Simple Bounding Values with useSimpleBounds), see `aggregate.ValuesAt` |
+| Processed (§6.5.4) | See below |
+
+TimestampsToReturn Neither is `Bad_TimestampsToReturnInvalid` (§4.5), and an indexRange
+`Bad_NotSupported` (§6.4), for every `HistoryProvider`.
 
 ### Processed reads (Part 13 Aggregates)
 
@@ -1574,13 +1597,17 @@ result is `Bad_AggregateListMismatch` otherwise) and source timestamps:
 TimestampsToReturn Server or Neither is `Bad_TimestampsToReturnInvalid`
 (Part 13 §5.4.3.1); Both is accepted.
 
+A response has at most 10000 intervals of a node; a longer read (up to
+`aggregate.MaxIntervals`) goes on with a continuation point (Part 11 §6.5.4.2, §6.3).
+
 A custom `HistoryProvider` gets the Aggregates for free: when it does not implement
 `ProcessedHistoryReader`, the server reads its raw values with `ReadRaw` from one
 ProcessingInterval before the first interval to one after the last (Part 13 §3.1.8:
 the search for bounding values covers at least a ProcessingInterval), follows its
 continuation points, and calculates. Implement `AggregateConfigProvider` to give the
 configuration of each Variable. A provider that implements `ProcessedHistoryReader`
-calculates the Aggregates itself; with `AggregateFunctionLister` it lists them in
+calculates the Aggregates itself, and what it returns goes into one response unless it
+is a `ProcessedIntervalReader`; with `AggregateFunctionLister` it lists them in
 the AggregateFunctions folder of the HistoryServerCapabilities, which otherwise
 lists `aggregate.Functions()` for a provider without `ProcessedHistoryReader` and
 nothing for one with it. The package can also be used directly:
@@ -2354,7 +2381,18 @@ StaticStringNodeIdPattern (empty: the server promises no static node),
 and ModelVersion, DefaultRolePermissions, DefaultUserRolePermissions and
 DefaultAccessRestrictions where they have a value. A `MapNamespace` has no
 NamespaceMetadata Object ("Clients should not assume that all namespaces
-provided by a Server are present in this list", Part 5 §6.3.14).
+provided by a Server are present in this list", Part 5 §6.3.14), and
+`SetNamespaceDefaults` refuses defaults for it.
+
+A namespace with a Variable whose AccessLevelEx has the Constant bit (Part 3
+§8.58, set by the application with `SetAttribute` of AccessLevelEx or by the
+AccessLevel of a NodeSet, Part 6 §F.8) has a ConfigurationVersion: the
+VersionTime of `Start`, changed by each change of the Value of such a
+Variable (a Write, `Node.SetAttribute`, or a data source that announces it
+with `Server.ChangeNotification`). The server also serves the NonVolatile bit
+as the application or the NodeSet states it, without persisting the Value
+itself, and refuses a Write of a subtype of the DataType of a Variable with
+the NoSubDataTypes bit (`Bad_TypeMismatch`).
 
 The defaults apply to the nodes of the namespace that have no
 RolePermissions or AccessRestrictions of their own (Part 3 §4.9.3,
@@ -2386,10 +2424,15 @@ shall only be readable by administrators" (Part 3 §5.2.9): under the
 `RBACAccessController` only ConfigureAdmin and SecurityAdmin read it;
 DefaultUserRolePermissions is reduced to the roles of the session. The
 NamespaceMetadata Objects the server creates are not subject to the
-defaults of their namespace. Reading the RolePermissions,
-UserRolePermissions or AccessRestrictions Attribute of a node without its
-own answers as before; the defaults are read from the NamespaceMetadata
-Object.
+defaults of their namespace. A node without its own RolePermissions or
+AccessRestrictions does not have these optional Attributes, nor
+UserRolePermissions (`Bad_AttributeIdInvalid`); the defaults are read from
+the NamespaceMetadata Object. A node whose WriteMask has the RolePermissions
+bit has them all the same: RolePermissions is an empty array then, and
+UserRolePermissions the DefaultUserRolePermissions of the namespace (Part 3
+§5.2.9). `Node.SetAttribute` of RolePermissions, and a client's Write of it,
+set the RolePermissions of the node that the `RBACAccessController` applies;
+an empty array removes them.
 
 ### Role management (RoleSet, OPC 10000-18)
 

@@ -19,6 +19,21 @@ const maxSequenceRecords = 4096
 type groupSequences struct {
 	nm     atomic.Uint32
 	nonces nonceCounter
+
+	// pubMu serialises the publish cycles, the last one of a group that was
+	// removed with those of the group that goes on with its numbers. The
+	// nonces are shared with the discovery announcements, which are sent
+	// from the receive loop, and the action responses; actMu serialises the
+	// encoding and sending of the action responses. The messages go out in
+	// the order of their numbers.
+	pubMu, actMu chanMutex
+}
+
+func newGroupSequences() *groupSequences {
+	s := &groupSequences{}
+	s.pubMu.init()
+	s.actMu.init()
+	return s
 }
 
 // next is the SequenceNumber of the next NetworkMessage.
@@ -147,5 +162,5 @@ func (s *sequenceRecords) takeGroup(g *writerGroup) *groupSequences {
 	if r := s.take(g.sequenceKey()); r.group != nil {
 		return r.group
 	}
-	return &groupSequences{}
+	return newGroupSequences()
 }

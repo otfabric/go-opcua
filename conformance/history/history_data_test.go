@@ -295,7 +295,7 @@ func TestHistory_ReadAtTime(t *testing.T) {
 
 	times := []time.Time{
 		histAt(3),                             // exact
-		histAt(5).Add(400 * time.Millisecond), // between samples: nearest previous
+		histAt(5).Add(400 * time.Millisecond), // between samples: interpolated (Part 11 §6.5.5.2)
 		histAt(-10),                           // before the first sample
 		histAt(1000),                          // after the last sample
 	}
@@ -313,13 +313,15 @@ func TestHistory_ReadAtTime(t *testing.T) {
 	require.Equal(t, float64(3), dvs[0].Value.Value())
 	require.True(t, histAt(3).Equal(dvs[0].SourceTimestamp))
 
-	require.Equal(t, float64(5), dvs[1].Value.Value())
-	require.True(t, histAt(5).Equal(dvs[1].SourceTimestamp))
+	require.Equal(t, 5.4, dvs[1].Value.Value())
+	require.Equal(t, ua.StatusCodeHistorianInterpolated, dvs[1].Status&ua.StatusCodeHistorianInterpolated)
+	require.True(t, times[1].Equal(dvs[1].SourceTimestamp))
 
 	require.Equal(t, ua.StatusBadNoData, dvs[2].Status)
 	require.True(t, times[2].Equal(dvs[2].SourceTimestamp), "a missing value echoes the requested time")
 
 	require.Equal(t, float64(9), dvs[3].Value.Value())
+	require.Equal(t, ua.StatusUncertainDataSubNormal|ua.StatusCodeHistorianInterpolated, dvs[3].Status, "extrapolated")
 }
 
 func TestHistory_ReadProcessed(t *testing.T) {
@@ -530,7 +532,9 @@ func TestHistory_UpdateData(t *testing.T) {
 	})
 
 	t.Run("ReadModified", func(t *testing.T) {
-		// The modification log lists every successful change above, in order.
+		// The modification log lists every successful change above, in the
+		// order of the source timestamps, a replaced value as it was before
+		// (Part 11 §6.5.3.3).
 		resp, err := c.HistoryReadRawModified(ctx,
 			[]*ua.HistoryReadValueID{{NodeID: f.HistoryVar}},
 			&ua.ReadRawModifiedDetails{IsReadModified: true, StartTime: histAt(-100), EndTime: histAt(100)})
@@ -539,11 +543,11 @@ func TestHistory_UpdateData(t *testing.T) {
 		md, ok := resp.Results[0].HistoryData.Value.(*ua.HistoryModifiedData)
 		require.True(t, ok, "expected *ua.HistoryModifiedData, got %T", resp.Results[0].HistoryData.Value)
 
-		require.Equal(t, []float64{1.5, 7, 20, 30, 50, 6}, floats(md.DataValues))
+		require.Equal(t, []float64{1.5, 2, 3, 50, 6, 7}, floats(md.DataValues))
 		wantTypes := []ua.HistoryUpdateType{
+			ua.HistoryUpdateTypeInsert,
+			ua.HistoryUpdateTypeReplace, ua.HistoryUpdateTypeReplace,
 			ua.HistoryUpdateTypeInsert, ua.HistoryUpdateTypeInsert,
-			ua.HistoryUpdateTypeReplace,
-			ua.HistoryUpdateTypeReplace, ua.HistoryUpdateTypeInsert,
 			ua.HistoryUpdateTypeInsert,
 		}
 		require.Len(t, md.ModificationInfos, len(wantTypes))
@@ -558,12 +562,19 @@ func TestHistory_UpdateData(t *testing.T) {
 			&ua.ReadRawModifiedDetails{IsReadModified: true, StartTime: histAt(2), EndTime: histAt(100), NumValuesPerNode: 2})
 		require.NoError(t, err)
 		md = resp.Results[0].HistoryData.Value.(*ua.HistoryModifiedData)
-		require.Equal(t, []float64{7, 20}, floats(md.DataValues))
+		require.Equal(t, []float64{2, 3}, floats(md.DataValues))
+		require.NotEmpty(t, resp.Results[0].ContinuationPoint)
+		resp, err = c.HistoryReadRawModified(ctx,
+			[]*ua.HistoryReadValueID{{NodeID: f.HistoryVar, ContinuationPoint: resp.Results[0].ContinuationPoint}},
+			&ua.ReadRawModifiedDetails{IsReadModified: true, StartTime: histAt(2), EndTime: histAt(100), NumValuesPerNode: 2})
+		require.NoError(t, err)
+		md = resp.Results[0].HistoryData.Value.(*ua.HistoryModifiedData)
+		require.Equal(t, []float64{50, 6}, floats(md.DataValues))
 
 		// Modified reads on a node without history are refused.
 		resp, err = c.HistoryReadRawModified(ctx,
 			[]*ua.HistoryReadValueID{{NodeID: f.NoHistoryVar}},
-			&ua.ReadRawModifiedDetails{IsReadModified: true})
+			&ua.ReadRawModifiedDetails{IsReadModified: true, StartTime: histAt(2), EndTime: histAt(100)})
 		require.NoError(t, err)
 		require.Equal(t, ua.StatusBadHistoryOperationUnsupported, resp.Results[0].StatusCode)
 	})
@@ -832,7 +843,7 @@ func TestHistory_CustomProvider(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, unsupported, at.Results[0].StatusCode)
 
-		mod, err := c.HistoryReadRawModified(ctx, nodes, &ua.ReadRawModifiedDetails{IsReadModified: true})
+		mod, err := c.HistoryReadRawModified(ctx, nodes, &ua.ReadRawModifiedDetails{IsReadModified: true, StartTime: histAt(0), EndTime: histAt(100)})
 		require.NoError(t, err)
 		require.Equal(t, unsupported, mod.Results[0].StatusCode)
 

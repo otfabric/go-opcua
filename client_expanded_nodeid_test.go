@@ -23,6 +23,8 @@ type uriServer struct {
 	root []*ua.ReferenceDescription // of the ObjectsFolder
 	next []*ua.ReferenceDescription // by BrowseNext
 	sets []*ua.QueryDataSet
+	// paths are the targets of every browse path, if set.
+	paths [][]*ua.BrowsePathTarget
 }
 
 func uriRef(name string, e *ua.ExpandedNodeID) *ua.ReferenceDescription {
@@ -56,6 +58,13 @@ func (s *uriServer) browseNext(_ context.Context, _ *uasc.SecureChannel, r ua.Re
 }
 
 func (s *uriServer) translate(_ context.Context, _ *uasc.SecureChannel, r ua.Request, _ uint32) (ua.Response, error) {
+	if s.paths != nil {
+		res := &ua.TranslateBrowsePathsToNodeIDsResponse{ResponseHeader: s.header(r)}
+		for _, targets := range s.paths {
+			res.Results = append(res.Results, &ua.BrowsePathResult{Targets: targets})
+		}
+		return res, nil
+	}
 	return &ua.TranslateBrowsePathsToNodeIDsResponse{ResponseHeader: s.header(r), Results: []*ua.BrowsePathResult{{
 		Targets: []*ua.BrowsePathTarget{
 			{TargetID: ua.NewExpandedNodeID(ua.NewNumericNodeID(0, 7), "urn:test:other", 0), RemainingPathIndex: 0xFFFFFFFF},
@@ -259,4 +268,32 @@ func TestExpandedNodeID_Query(t *testing.T) {
 	require.NoError(t, err)
 	check(next.QueryDataSets)
 	c.localizeDataSets([]*ua.QueryDataSet{nil, {}})
+}
+
+// The targets of the browse paths of session diagnostics and alarm metrics in
+// another server are not the Nodes of this one with the same NodeId (OPC 10000-4
+// §7.16).
+func TestExpandedNodeID_PathsRemote(t *testing.T) {
+	far := []*ua.BrowsePathTarget{{TargetID: ua.NewExpandedNodeID(ua.NewNumericNodeID(0, id.ServerNamespaceArray), "", 1), RemainingPathIndex: 0xFFFFFFFF}}
+	near := append(far[:1:1], &ua.BrowsePathTarget{TargetID: ua.NewExpandedNodeID(ua.NewNumericNodeID(0, 7), "urn:test:other", 0), RemainingPathIndex: 0xFFFFFFFF})
+	s := &uriServer{fakeTypes: *newFakeTypes(), paths: [][]*ua.BrowsePathTarget{far}}
+	c := s.client(t)
+	ctx := context.Background()
+	session := ua.NewNumericNodeID(1, 1)
+	_, err := c.sessionDiagnosticsNode(ctx, session, "SessionDiagnostics")
+	require.ErrorIs(t, err, ua.StatusBadNoMatch)
+	s.paths[0] = []*ua.BrowsePathTarget{}
+	_, err = c.sessionDiagnosticsNode(ctx, session, "SessionDiagnostics")
+	require.ErrorIs(t, err, ua.StatusBadNoMatch)
+	s.paths[0] = near
+	n, err := c.sessionDiagnosticsNode(ctx, session, "SessionDiagnostics")
+	require.NoError(t, err)
+	require.True(t, ua.NewNumericNodeID(3, 7).Equal(n), "%v", n)
+
+	s.paths = nil
+	for range alarmMetricsPaths {
+		s.paths = append(s.paths, far)
+	}
+	_, err = c.ReadAlarmMetrics(ctx, session)
+	require.ErrorIs(t, err, ua.StatusBadNodeIDUnknown)
 }

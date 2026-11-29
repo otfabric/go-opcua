@@ -32,6 +32,12 @@ type AggregateFunctionLister interface {
 	AggregateFunctions() []*ua.NodeID
 }
 
+// maxProcessedIntervals is how many intervals of a processed read one
+// response has for a node; the others follow with a continuation point. 10000
+// values are about 220 KiB, so that a response of several nodes stays below
+// the usual MaxResponseMessageSize.
+const maxProcessedIntervals = 10000
+
 // maxRawPages bounds the continuation points the server follows when it
 // reads the raw values of a processed read from a provider.
 const maxRawPages = 1 << 16
@@ -67,52 +73,77 @@ func processedRequest(start, end time.Time, processingInterval float64, aggregat
 	return r, r.Check()
 }
 
-// processedResult calculates r over raw, and the Annotations of the node,
-// as the HistoryReadResult of a processed read, a HistoryData with one
-// value per interval.
-func processedResult(r aggregate.Request, raw, annotations []*ua.DataValue) *ua.HistoryReadResult {
-	values, st := r.CalculateWithAnnotations(raw, annotations)
+// processedResult calculates count intervals of r from first on over raw,
+// and the Annotations of the node, as the HistoryReadResult of a processed
+// read, a HistoryData with one value per interval. It reports whether
+// intervals are left after them.
+func processedResult(r aggregate.Request, raw, annotations []*ua.DataValue, first, count int) (*ua.HistoryReadResult, bool) {
+	n := r.Intervals()
+	last := n
+	if count < n-first {
+		last = first + count
+	}
+	values, st := r.CalculateIntervalsWithAnnotations(raw, annotations, first, last)
 	if st != ua.StatusOK {
-		return &ua.HistoryReadResult{StatusCode: st}
+		return &ua.HistoryReadResult{StatusCode: st}, false
 	}
 	return &ua.HistoryReadResult{
 		StatusCode:  ua.StatusOK,
 		HistoryData: ua.NewExtensionObject(&ua.HistoryData{DataValues: values}),
-	}
+	}, last < n
 }
 
 // readProcessed reads the Aggregate aggregateType of nodeID (Part 11
-// §6.5.4). Processed values carry source timestamps only: "If a requested
-// timestamp is set to anything but the source timestamp the operation shall
-// return the Bad_TimestampToReturnInvalid StatusCode" (Part 13 §5.4.3.1);
-// Both is accepted, as it holds the source timestamp. A
-// [ProcessedHistoryReader] calculates the Aggregate itself; for any other
-// provider the server calculates it from the raw values ReadRaw returns.
-func readProcessed(h HistoryProvider, details *ua.ReadProcessedDetails, nodeID, aggregateType *ua.NodeID, ttr ua.TimestampsToReturn) (*ua.HistoryReadResult, error) {
+// §6.5.4), at most limit intervals from first on; next is the interval a
+// longer read goes on with, 0 for none. Processed values carry source
+// timestamps only: "If a requested timestamp is set to anything but the
+// source timestamp the operation shall return the
+// Bad_TimestampToReturnInvalid StatusCode" (Part 13 §5.4.3.1); Both is
+// accepted, as it holds the source timestamp. A [ProcessedHistoryReader]
+// calculates the Aggregate itself; for any other provider the server
+// calculates it from the raw values ReadRaw returns.
+func readProcessed(h HistoryProvider, details *ua.ReadProcessedDetails, nodeID, aggregateType *ua.NodeID, ttr ua.TimestampsToReturn, first, limit int) (res *ua.HistoryReadResult, next int, err error) {
 	if ttr != ua.TimestampsToReturnSource && ttr != ua.TimestampsToReturnBoth {
-		return &ua.HistoryReadResult{StatusCode: ua.StatusBadTimestampsToReturnInvalid}, nil
+		return &ua.HistoryReadResult{StatusCode: ua.StatusBadTimestampsToReturnInvalid}, 0, nil
+	}
+	if reader, ok := h.(ProcessedIntervalReader); ok {
+		res, more, err := reader.ReadProcessedIntervals(nodeID, details.StartTime, details.EndTime, details.ProcessingInterval, aggregateType, details.AggregateConfiguration, first, limit)
+		return res, nextInterval(first, limit, more), err
 	}
 	if reader, ok := h.(ProcessedHistoryReader); ok {
-		return reader.ReadProcessed(nodeID, details.StartTime, details.EndTime, details.ProcessingInterval, aggregateType, details.AggregateConfiguration)
+		res, err := reader.ReadProcessed(nodeID, details.StartTime, details.EndTime, details.ProcessingInterval, aggregateType, details.AggregateConfiguration)
+		return res, 0, err
 	}
 	cfg := aggregateConfigOf(h, nodeID)
 	r, st := processedRequest(details.StartTime, details.EndTime, details.ProcessingInterval, aggregateType, cfg.Override(details.AggregateConfiguration))
 	if st != ua.StatusOK {
-		return &ua.HistoryReadResult{StatusCode: st}, nil
+		return &ua.HistoryReadResult{StatusCode: st}, 0, nil
 	}
+	// The raw values of the whole request for every page: the first and the
+	// last one tell where the data starts and ends.
 	from, to := r.Window(0, r.Intervals())
 	raw, st, err := readRawRange(h, nodeID, from, to)
 	if err != nil || isBad(st) {
-		return &ua.HistoryReadResult{StatusCode: st}, err
+		return &ua.HistoryReadResult{StatusCode: st}, 0, err
 	}
 	var annotations []*ua.DataValue
 	if p, ok := h.(AnnotationHistoryProvider); ok && isAnnotationCount(aggregateType) {
 		annotations, st, err = readAnnotationRange(p, h, nodeID, from, to)
 		if err != nil || isBad(st) {
-			return &ua.HistoryReadResult{StatusCode: st}, err
+			return &ua.HistoryReadResult{StatusCode: st}, 0, err
 		}
 	}
-	return processedResult(r, raw, annotations), nil
+	res, more := processedResult(r, raw, annotations, first, limit)
+	return res, nextInterval(first, limit, more), nil
+}
+
+// nextInterval returns the interval after the limit intervals from first on
+// when more are left, 0 otherwise.
+func nextInterval(first, limit int, more bool) int {
+	if !more {
+		return 0
+	}
+	return first + limit
 }
 
 // isAnnotationCount reports whether aggregateType is AnnotationCount (Part

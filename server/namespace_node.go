@@ -22,6 +22,10 @@ type NodeNameSpace struct {
 	id             uint16
 	nodeidSequence uint32
 
+	// constant is set once a Variable of the namespace had the Constant
+	// bit (configuration_version.go).
+	constant atomic.Bool
+
 	ExternalNotification chan *ua.NodeID
 }
 
@@ -106,6 +110,7 @@ func NewNameSpace(name string) *NodeNameSpace {
 // (Part 3 §9.32; see [WithModelChangeEvents]).
 func (as *NodeNameSpace) AddNode(n *Node) *Node {
 	as.addNode(n)
+	as.srv.constantAdded(n)
 	if mc := as.srv.modelChanges(); mc != nil {
 		mc.noteAdded(n)
 		mc.flush()

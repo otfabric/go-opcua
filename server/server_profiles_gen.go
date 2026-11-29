@@ -52,6 +52,7 @@ var evidencedServerUnits = []string{
 	"Address Space Atomicity",
 	"Address Space Base",
 	"Address Space Full Array Only",
+	"Address Space NonVolatile and Constant",
 	"Attribute Read",
 	"Attribute Write Index",
 	"Attribute Write Values",

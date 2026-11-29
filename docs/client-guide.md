@@ -803,6 +803,9 @@ no request: after a change of the server's NamespaceArray call
 (ServerIndex) is returned as the server sent it, and `Walk` and
 `BrowseWithDepth` do not descend into it. `Node.ReferencedNodes` leaves it out, for
 a `Node` is one of the connected server, and `Node.TypeDefinition` is nil for it.
+The path helpers, the diagnostics and alarm metrics helpers and the packages `gds`,
+`rolemgmt`, `filetransfer`, `pubsub/remote`, `uafx` and `uafx/fxcm` pass it over: a
+browse path with such targets only is `Bad_NoMatch`.
 
 ### Low-Level Browse
 

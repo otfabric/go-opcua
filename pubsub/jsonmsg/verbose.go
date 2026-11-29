@@ -93,7 +93,7 @@ func (e *encoder) verboseMember(val json.RawMessage, md *ua.DataSetMetaDataType,
 	if f.BuiltInType == byte(ua.TypeIDExtensionObject) {
 		// "Structure using subtype of the DataType in the FieldMetaData" has
 		// its UaTypeId (Table 186).
-		ids := typeIDs(md, f, e.opts.NamespaceArray, co)
+		ids := typeIDs(md, f, co)
 		return each(val, func(x json.RawMessage) json.RawMessage { return withoutTypeID(x, ids) })
 	}
 	if f.BuiltInType == byte(ua.TypeIDInt32) {
@@ -128,16 +128,12 @@ func each(val json.RawMessage, f func(json.RawMessage) json.RawMessage) json.Raw
 // typeIDs returns the UaTypeIds of the Structure DataType of a field: its NodeId,
 // and the one of its encoding in the StructureDescription of md, which names the
 // body of a Go type without [ua.RegisterDataTypeInfo]. The NamespaceIndexes of md
-// are those of its own namespaces, "The first entry in this array maps to
-// NamespaceIndex 1" (OPC 10000-5 §12.31, Part 14 §6.2.3.2.2), if it has any, and
-// become URIs with the array namespaces of the values.
-func typeIDs(md *ua.DataSetMetaDataType, f *ua.FieldMetaData, namespaces []string, co []ua.CodecOption) [][]byte {
+// are those of its own namespaces, if it has any.
+func typeIDs(md *ua.DataSetMetaDataType, f *ua.FieldMetaData, co []ua.CodecOption) [][]byte {
 	if f.DataType == nil {
 		return nil
 	}
-	if len(md.Namespaces) > 0 && namespaces != nil {
-		co = append(slices.Clone(co), ua.WithNamespaceArray(append([]string{opcuaNamespace}, md.Namespaces...)))
-	}
+	co = append(slices.Clone(co), ownNamespaces(md)...)
 	ids := make([][]byte, 0, 2)
 	add := func(n *ua.NodeID) {
 		if id, err := ua.EncodeJSON(n, co...); err == nil {

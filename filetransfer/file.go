@@ -24,6 +24,7 @@ import (
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/nodeids"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uamethod"
 )
@@ -154,12 +155,13 @@ func infoReads(refs []*ua.ReferenceDescription) ([]*ua.ReadValueID, []string) {
 	var nodes []*ua.ReadValueID
 	var names []string
 	for _, r := range refs {
-		if r == nil || r.BrowseName == nil || r.BrowseName.NamespaceIndex != 0 || r.NodeID == nil {
+		n := nodeids.Target(r)
+		if n == nil || r.BrowseName == nil || r.BrowseName.NamespaceIndex != 0 {
 			continue
 		}
 		switch r.BrowseName.Name {
 		case "Size", "Writable", "UserWritable", "OpenCount", "MimeType", "MaxByteStringLength", "LastModifiedTime":
-			nodes = append(nodes, &ua.ReadValueID{NodeID: r.NodeID.NodeID, AttributeID: ua.AttributeIDValue})
+			nodes = append(nodes, &ua.ReadValueID{NodeID: n, AttributeID: ua.AttributeIDValue})
 			names = append(names, r.BrowseName.Name)
 		}
 	}
@@ -365,9 +367,9 @@ func (r *resolver) method(ctx context.Context, name string) *ua.NodeID {
 		}
 		r.methods = map[string]*ua.NodeID{}
 		for _, ref := range refs {
-			if ref.BrowseName != nil && ref.BrowseName.NamespaceIndex == 0 && ref.NodeID != nil {
+			if n := nodeids.Target(ref); n != nil && ref.BrowseName != nil && ref.BrowseName.NamespaceIndex == 0 {
 				if _, dup := r.methods[ref.BrowseName.Name]; !dup {
-					r.methods[ref.BrowseName.Name] = ref.NodeID.NodeID
+					r.methods[ref.BrowseName.Name] = n
 				}
 			}
 		}

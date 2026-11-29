@@ -3,6 +3,9 @@
 package server
 
 import (
+	"slices"
+
+	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -34,13 +37,18 @@ const defaultVariableAccessLevel = byte(ua.AccessLevelTypeCurrentRead | ua.Acces
 //     application's, which sets the bits when it cannot ensure that;
 //   - WriteFullArrayOnly (bit 10), "0 means Write of IndexRange is
 //     supported": the Write service refuses an IndexRange on a Variable that
-//     sets it (writeFullArrayOnly).
+//     sets it (writeFullArrayOnly);
+//   - NoSubDataTypes (bit 11): the Write service refuses a value of a subtype
+//     of the DataType (refusesSubtype);
+//   - NonVolatile (bit 12): the application or the NodeSet states that "the
+//     Value of the Variable is persisted over a restart". The server does
+//     not persist the Value of a Variable itself;
+//   - Constant (bit 13): each change of the Value changes the
+//     ConfigurationVersion of the namespace (configuration_version.go).
 //
-// NoSubDataTypes, NonVolatile and Constant (bits 11 to 13) state what the
-// server does not do: refuse subtypes, persist the Value, change the
-// ConfigurationVersion of the namespace with it. They read as 0 whatever
-// is stored; the reserved bits 14 to 31 "Shall always be zero".
-const servedAccessLevelExBits = uint32(ua.AccessLevelExTypeNonatomicRead | ua.AccessLevelExTypeNonatomicWrite | ua.AccessLevelExTypeWriteFullArrayOnly)
+// The reserved bits 14 to 31 "Shall always be zero".
+const servedAccessLevelExBits = uint32(ua.AccessLevelExTypeNonatomicRead | ua.AccessLevelExTypeNonatomicWrite | ua.AccessLevelExTypeWriteFullArrayOnly |
+	ua.AccessLevelExTypeNoSubDataTypes | ua.AccessLevelExTypeNonVolatile | ua.AccessLevelExTypeConstant)
 
 // variableAttribute returns the value a Read reports for an AccessLevel,
 // UserAccessLevel, Historizing or AccessLevelEx Attribute of the Variable n,
@@ -76,7 +84,7 @@ func variableAttribute(n *Node, attr ua.AttributeID) (*ua.DataValue, bool) {
 		}
 		return DataValueFromValue(false), true
 	case ua.AttributeIDAccessLevelEx:
-		return DataValueFromValue(uint32(n.accessLevelLocked()) | n.accessLevelExLocked()&servedAccessLevelExBits), true
+		return DataValueFromValue(uint32(n.accessLevelLocked()) | n.accessLevelEx()&servedAccessLevelExBits), true
 	default:
 		return nil, false
 	}
@@ -97,9 +105,9 @@ func (n *Node) accessLevelLocked() byte {
 	return b
 }
 
-// accessLevelExLocked returns the stored AccessLevelEx Attribute, 0 when
-// there is none or it is not a UInt32. Caller holds n.mu.
-func (n *Node) accessLevelExLocked() uint32 {
+// accessLevelEx returns the stored AccessLevelEx Attribute, 0 when there is
+// none or it is not a UInt32.
+func (n *Node) accessLevelEx() uint32 {
 	dv := n.getAttr(ua.AttributeIDAccessLevelEx)
 	if dv == nil || dv.Value == nil {
 		return 0
@@ -114,7 +122,59 @@ func (n *Node) accessLevelExLocked() uint32 {
 // a Bad_WriteNotSupported error if an indexRange is provided and writing of
 // indexRange is not possible for the Node" (OPC 10000-4 §5.11.4.2).
 func (n *Node) writeFullArrayOnly() bool {
-	n.mu.RLock()
-	defer n.mu.RUnlock()
-	return n.accessLevelExLocked()&uint32(ua.AccessLevelExTypeWriteFullArrayOnly) != 0
+	return n.accessLevelEx()&uint32(ua.AccessLevelExTypeWriteFullArrayOnly) != 0
+}
+
+// refusesSubtype reports whether the Variable n sets the NoSubDataTypes bit
+// of its AccessLevelEx, "a Variable restricts the DataType to only what is
+// defined, that is no subtypes are allowed" (OPC 10000-3 §8.58), and v is of
+// a subtype of its DataType. A simple type, which is a supertype on the wire,
+// is taken as the DataType: "The Server shall assume that by receiving the
+// correct wire representation for a simple DataType the correct type was
+// chosen" (OPC 10000-4 §5.11.4.2).
+func (s *Server) refusesSubtype(n *Node, v *ua.Variant) bool {
+	if n.accessLevelEx()&uint32(ua.AccessLevelExTypeNoSubDataTypes) == 0 || v == nil || v.Value() == nil {
+		return false
+	}
+	var def *ua.NodeID
+	if dv := n.getAttr(ua.AttributeIDDataType); dv != nil && dv.Value != nil {
+		switch t := dv.Value.Value().(type) {
+		case *ua.NodeID:
+			def = t
+		case *ua.ExpandedNodeID:
+			def = variableDataType(n, dv)
+		}
+	}
+	if def == nil {
+		return false
+	}
+	types := []*ua.NodeID{}
+	switch x := v.Value().(type) {
+	case *ua.ExtensionObject:
+		types = append(types, s.structureDataType(x))
+	case []*ua.ExtensionObject:
+		for _, eo := range x {
+			types = append(types, s.structureDataType(eo))
+		}
+	default:
+		types = append(types, variantDataType(v))
+	}
+	return slices.ContainsFunc(types, func(t *ua.NodeID) bool { return !t.Equal(def) && s.isSubtypeOf(t, def) })
+}
+
+// structureDataType returns the DataType of the structure in eo: the node
+// whose encoding the TypeId is (the inverse HasEncoding reference) or, when
+// it is not in the address space, as extensionObjectDataType.
+func (s *Server) structureDataType(eo *ua.ExtensionObject) *ua.NodeID {
+	if eo != nil && eo.TypeID != nil {
+		if enc := s.Node(eo.TypeID.NodeID); enc != nil {
+			for _, r := range enc.refsSnapshot() {
+				if r != nil && !r.IsForward && r.ReferenceTypeID != nil && r.ReferenceTypeID.Namespace() == 0 &&
+					r.ReferenceTypeID.IntID() == id.HasEncoding && r.NodeID != nil {
+					return r.NodeID.NodeID
+				}
+			}
+		}
+	}
+	return extensionObjectDataType(eo)
 }

@@ -394,3 +394,35 @@ func TestBoundsReverse(t *testing.T) {
 	require.Equal(t, 6.0, start[0].Value.Value())
 	require.Equal(t, 2.0, end[0].Value.Value())
 }
+
+// TestValuesAt: the value at a time is the raw value, or a bounding value
+// (Part 11 §6.5.5.2).
+func TestValuesAt(t *testing.T) {
+	raw := func(sec float64, v any, st ua.StatusCode) *ua.DataValue {
+		return &ua.DataValue{EncodingMask: ua.DataValueValue | ua.DataValueSourceTimestamp | ua.DataValueStatusCode, Value: ua.MustVariant(v), Status: st, SourceTimestamp: at(sec)}
+	}
+	values := []*ua.DataValue{
+		raw(0, 0.0, ua.StatusOK), raw(10, 10.0, ua.StatusBadSensorFailure), raw(20, 20.0, ua.StatusOK),
+		raw(30, 29.0, ua.StatusOK), raw(30, 30.0, ua.StatusOK),
+	}
+	cfg := DefaultConfig()
+	got := ValuesAt(values, []time.Time{at(5), at(10), at(30), at(-1)}, cfg, false)
+	require.Equal(t, 5.0, got[0].Value.Value(), "over the Bad value")
+	require.Equal(t, ua.StatusUncertainDataSubNormal|ua.StatusCodeHistorianInterpolated, got[0].Status)
+	require.Same(t, values[1], got[1], "a Bad raw value is the value at its time")
+	require.Same(t, values[4], got[2], "the most recent one of the time")
+	require.Equal(t, ua.StatusBadNoData, got[3].Status)
+	require.Nil(t, got[3].Value)
+
+	got = ValuesAt(values, []time.Time{at(5), at(15), at(25)}, cfg, true)
+	require.Equal(t, 0.0, got[0].Value.Value(), "the value before: the one after is Bad")
+	require.Equal(t, ua.StatusBadNoData, got[1].Status, "the value before is Bad")
+	require.Equal(t, 24.5, got[2].Value.Value())
+
+	text := []*ua.DataValue{raw(0, "a", ua.StatusOK), raw(10, "b", ua.StatusOK)}
+	got = ValuesAt(text, []time.Time{at(5)}, cfg, false)
+	require.Equal(t, "a", got[0].Value.Value(), "holds until the next one")
+	require.Equal(t, ua.StatusOK|ua.StatusCodeHistorianInterpolated, got[0].Status)
+
+	require.Equal(t, ua.StatusBadNoData, ValuesAt(nil, []time.Time{at(0)}, cfg, false)[0].Status)
+}

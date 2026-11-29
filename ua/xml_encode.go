@@ -364,13 +364,13 @@ func (e *xmlEncoder) dataValue(x *xmlElem, d *DataValue) error {
 	if d.Has(DataValueSourceTimestamp) {
 		x.addText("SourceTimestamp", formatDateTime(d.SourceTimestamp))
 	}
-	if d.Has(DataValueSourcePicoseconds) {
+	if d.hasSourcePicoseconds() {
 		x.addText("SourcePicoseconds", strconv.FormatUint(uint64(d.SourcePicoseconds), 10))
 	}
 	if d.Has(DataValueServerTimestamp) {
 		x.addText("ServerTimestamp", formatDateTime(d.ServerTimestamp))
 	}
-	if d.Has(DataValueServerPicoseconds) {
+	if d.hasServerPicoseconds() {
 		x.addText("ServerPicoseconds", strconv.FormatUint(uint64(d.ServerPicoseconds), 10))
 	}
 	return nil

@@ -86,8 +86,8 @@ func TestHistorian_ReadAtTimeAndProcessed(t *testing.T) {
 		t.Fatal(err)
 	}
 	hd := at.HistoryData.Value.(*ua.HistoryData)
-	if v := hd.DataValues[0].Value.Value().(float64); v != 1 {
-		t.Fatalf("nearest previous=%v, want 1", v)
+	if v := hd.DataValues[0].Value.Value().(float64); v != 1.5 {
+		t.Fatalf("interpolated=%v, want 1.5", v)
 	}
 
 	agg := ua.NewNumericNodeID(0, id.AggregateFunctionAverage)
