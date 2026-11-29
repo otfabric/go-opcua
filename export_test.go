@@ -221,3 +221,19 @@ func (s *Subscription) TestingSetID(id uint32) { s.setID(id) }
 func (c *Client) TestingDistrust() {
 	c.cfg.certValidator.trustedCerts, c.cfg.certValidator.trustedCertsList = nil, nil
 }
+
+// TestingOccupyID makes the client know a subscription by id, until free is
+// called.
+func (c *Client) TestingOccupyID(id uint32) (free func()) {
+	c.subMux.Lock()
+	defer c.subMux.Unlock()
+	other := &Subscription{c: c}
+	c.subs[id] = other
+	return func() {
+		c.subMux.Lock()
+		defer c.subMux.Unlock()
+		if c.subs[id] == other {
+			delete(c.subs, id)
+		}
+	}
+}
