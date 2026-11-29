@@ -932,6 +932,8 @@ Resolve resolves the DiagnosticInfo against the string table of its response. It
 func (d *DiagnosticInfo) UpdateMask()
 ```
 
+UpdateMask sets the EncodingMask from the members. "An index of -1 indicates that there is no value for the string" (Part 6 §5.2.2.12) clears the bit of an index, any other sets it. The index 0 is the first string of the string table and also the zero value of a member nobody has set: its bit stays as it is, so set it in the EncodingMask for a value built by hand.
+
 ### type DynamicMatrix
 
 ```go
