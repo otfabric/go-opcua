@@ -1742,7 +1742,7 @@ if required {
 }
 
 // Or one trusted certificate at a time, without a transaction in progress
-// (Part 12 §7.8.2.6, §7.8.2.7). Issuer certificates go with WriteTrustList.
+// (Part 12 §7.8.2.6, §7.8.2.7). CA certificates go with WriteTrustList.
 _ = g.AddCertificate(ctx, peerCert, true)
 _ = g.ApplyChanges(ctx)
 _ = g.RemoveCertificate(ctx, gds.Thumbprint(oldCert), true)
@@ -1803,7 +1803,7 @@ for _, cg := range groups {
 _ = g.ResetToServerDefaults(ctx)
 
 // The trust lists of the DefaultUserTokenGroup and the DefaultHttpsGroup.
-_ = g.WithTrustList(gds.UserTokenTrustList).AddCertificate(ctx, userCA, true)
+_ = g.WithTrustList(gds.UserTokenTrustList).AddCertificate(ctx, userCert, true)
 _ = g.ApplyChanges(ctx)
 
 // A new key with its certificate as PKCS #12; the server knows the password.

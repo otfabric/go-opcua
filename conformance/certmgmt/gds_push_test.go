@@ -131,7 +131,7 @@ func TestGDSPush_AddressSpace(t *testing.T) {
 	// The TrustList properties follow the file.
 	before, err := c.ReadValue(ctx, ua.NewNumericNodeID(0, id.ServerConfigurationCertificateGroupsDefaultApplicationGroupTrustListSize))
 	require.NoError(t, err)
-	require.NoError(t, g.AddCertificate(ctx, pki(t).caCert, true))
+	trustCA(t, g, pki(t).caCert)
 	require.NoError(t, g.ApplyChanges(ctx))
 	after, err := c.ReadValue(ctx, ua.NewNumericNodeID(0, id.ServerConfigurationCertificateGroupsDefaultApplicationGroupTrustListSize))
 	require.NoError(t, err)
@@ -237,7 +237,7 @@ func TestGDSPush_SigningRequest(t *testing.T) {
 	require.NoError(t, err)
 	cert, err := testpki.IssueFromCSR(csr, ca, src.CAKey)
 	require.NoError(t, err)
-	require.NoError(t, g.AddCertificate(ctx, src.CACert, true))
+	trustCA(t, g, src.CACert)
 	required, err := g.UpdateCertificate(ctx, &gds.CertificateUpdate{
 		CertificateType:    gds.RsaSha256ApplicationCertificateType,
 		Certificate:        cert,
@@ -259,5 +259,16 @@ func TestGDSPush_SigningRequest(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, cert, c.SecureChannel().RemoteCertificate())
 	_, err = g.GetRejectedList(ctx) // the admin channel still uses the old certificate
+	require.NoError(t, err)
+}
+
+// trustCA adds CA certificates to the trust list: "CA Certificates and their
+// CRLs shall be managed with the Write Method" (OPC 10000-12 §7.8.2.6).
+func trustCA(t *testing.T, g *gds.Client, certs ...[]byte) {
+	t.Helper()
+	tl, err := g.ReadTrustList(context.Background(), ua.TrustListMasksTrustedCertificates)
+	require.NoError(t, err)
+	tl.TrustedCertificates = append(tl.TrustedCertificates, certs...)
+	_, err = g.WriteTrustList(context.Background(), tl)
 	require.NoError(t, err)
 }

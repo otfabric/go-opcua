@@ -80,10 +80,27 @@ func (m *pushManager) readContent(g *certGroup, masks ua.TrustListMasks) ([]byte
 
 // fileOpen is Open (Part 12 §7.8.2.2). It holds m.mu, so that no handle is
 // opened while AddCertificate or RemoveCertificate checks that none is.
-func (m *pushManager) fileOpen(ctx context.Context, _ *MethodCaller, g *certGroup, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+//
+// "If a transaction is in progress on another Session then the Server shall
+// return Bad_TransactionPending if Open is called with the Write Mode bit set",
+// and one that opens it "creates a new transaction or continues an existing
+// transaction". With ApplyImmediately there are none.
+func (m *pushManager) fileOpen(ctx context.Context, c *MethodCaller, g *certGroup, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+	mode, sc := trustListMode(ctx, args)
+	if sc != ua.StatusOK {
+		return nil, sc
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return openTrustList(ctx, g.file, args)
+	writes := mode&fileModeWrite != 0
+	if writes && m.otherTxLocked(c.SessionID) {
+		return nil, ua.StatusBadTransactionPending
+	}
+	out, sc := g.file.handleOpen(ctx, nil, nil, args)
+	if sc == ua.StatusOK && writes && !m.cfg.ApplyImmediately {
+		_, sc = m.txLocked(c.SessionID) // checked above
+	}
+	return out, sc
 }
 
 // fileOpenWithMasks is OpenWithMasks (Part 12 §7.8.2.2): reads only the
@@ -173,13 +190,24 @@ func (m *pushManager) changeLocked(g *certGroup, session *ua.NodeID) ua.StatusCo
 
 // trustedCertificate returns the certificate that AddCertificate adds to the
 // trusted certificates: "if FALSE", for an issuer certificate,
-// "Bad_CertificateInvalid is returned" (Part 12 §7.8.2.6).
+// "Bad_CertificateInvalid is returned", and "CA Certificates and their CRLs
+// shall be managed with the Write Method" (Part 12 §7.8.2.6).
 func trustedCertificate(in *uamethod.TrustListTypeAddCertificateInput) (*x509.Certificate, ua.StatusCode) {
 	cert, err := uapolicy.ParseCertificate(in.Certificate)
-	if err != nil || !bytes.Equal(cert.Raw, in.Certificate) || !in.IsTrustedCertificate {
+	if err != nil || !bytes.Equal(cert.Raw, in.Certificate) || !in.IsTrustedCertificate || isCACertificate(cert) {
 		return nil, ua.StatusBadCertificateInvalid
 	}
 	return cert, ua.StatusOK
+}
+
+// isCACertificate reports whether a certificate is one of a CA, whose "cA flag
+// shall be TRUE" (Part 6 §6.2.4 Table 52). It also is in self-signed
+// application instance certificates, for which "TRUE shall be accepted to
+// ensure backward interoperability": they have their ApplicationUri in the
+// subjectAltName (§6.2.2 Table 50).
+func isCACertificate(cert *x509.Certificate) bool {
+	selfSigned := bytes.Equal(cert.RawIssuer, cert.RawSubject)
+	return cert.BasicConstraintsValid && cert.IsCA && (!selfSigned || len(cert.URIs) == 0)
 }
 
 // addCertificate is AddCertificate (Part 12 §7.8.2.6): adds one certificate

@@ -189,6 +189,10 @@ func TestPushSessionEndCancelsTransaction(t *testing.T) {
 			require.Equal(t, ua.StatusOK, sc, "the TrustList is not locked by the ended session")
 			_, sc = tlCall(t, s, ctx2, mClose, out[0].Value().(uint32))
 			require.Equal(t, ua.StatusOK, sc)
+			// "If there is an active transaction, however, no changes are pending
+			// the result is Good and the transaction is closed" (Part 12 §7.10.9).
+			_, sc = pushCall(t, s, ctx2, scObj, mApply)
+			require.Equal(t, ua.StatusOK, sc, "Open for writing started one (Part 12 §7.8.2.2)")
 			_, sc = pushCall(t, s, ctx2, scObj, mApply)
 			require.Equal(t, ua.StatusBadNothingToDo, sc, "the ended session's transaction is gone (Part 12 §7.10.9)")
 			require.Equal(t, [][]byte{p.ClientCert}, s.TrustList().TrustedCertificates)

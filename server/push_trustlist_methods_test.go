@@ -123,7 +123,7 @@ func TestTrustListMethods_CloseAndUpdate(t *testing.T) {
 			_, sc := writeTrustList(t, s, ctx, encodeTL(t, tc.tl))
 			check(t, s, audits, sc)
 			if tc.want != ua.StatusOK {
-				require.Nil(t, s.push.tx, "no transaction has been created")
+				require.Empty(t, s.push.tx.trust, "the transaction of Open has no change")
 				require.Equal(t, before, s.TrustList())
 				return
 			}
@@ -185,7 +185,13 @@ func TestTrustListMethods_AddCertificate(t *testing.T) {
 		add(ua.StatusBadCertificateRevoked, c.rootLeaf, true)
 		add(ua.StatusBadCertificateInvalid, c.self, false)
 		add(ua.StatusBadCertificateInvalid, c.sub, false)
-		add(ua.StatusOK, c.sub, true)
+		// "CA Certificates and their CRLs shall be managed with the Write
+		// Method on the containing TrustList Object."
+		add(ua.StatusBadCertificateInvalid, c.sub, true)
+		add(ua.StatusBadCertificateInvalid, c.root, true)
+		_, sc := writeTrustList(t, s, ctx, encodeTL(t, &ua.TrustListDataType{
+			SpecifiedLists: uint32(ua.TrustListMasksIssuerCertificates), IssuerCertificates: [][]byte{c.root, c.sub}}))
+		require.Equal(t, ua.StatusOK, sc)
 		add(ua.StatusOK, c.leaf, true)
 	}
 	// The rules of other Purposes are not defined.

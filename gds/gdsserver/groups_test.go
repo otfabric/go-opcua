@@ -3,6 +3,7 @@
 package gdsserver
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -157,7 +158,7 @@ func TestGroups_ClientAndUserToken(t *testing.T) {
 	push := gds.New(e.dial(dialOpts{user: userCAAdmin}))
 	push.TrustList = e.gds.node(gdsid.DirectoryCertificateGroupsDefaultUserTokenGroupTrustList)
 	userCA := pkiOf(t).ECC.CAs[testpki.CurveP384].Cert
-	require.NoError(t, push.AddCertificate(ctx, userCA, true))
+	trustCA(t, push, userCA)
 	tl, err = self.ReadTrustList(ctx, appID, userGroup)
 	require.NoError(t, err)
 	require.Equal(t, [][]byte{userCA}, tl.TrustedCertificates)
@@ -238,4 +239,15 @@ func TestRolePermissions(t *testing.T) {
 	// Over the wire: the CertificateAuthorityAdmin may not register.
 	_, err := e.caAdmin().RegisterApplication(ctxT(t), record("urn:otfabric:test:rp"))
 	require.ErrorIs(t, err, ua.StatusBadUserAccessDenied)
+}
+
+// trustCA adds CA certificates to the trust list: "CA Certificates and their
+// CRLs shall be managed with the Write Method" (OPC 10000-12 §7.8.2.6).
+func trustCA(t *testing.T, g *gds.Client, certs ...[]byte) {
+	t.Helper()
+	tl, err := g.ReadTrustList(context.Background(), ua.TrustListMasksTrustedCertificates)
+	require.NoError(t, err)
+	tl.TrustedCertificates = append(tl.TrustedCertificates, certs...)
+	_, err = g.WriteTrustList(context.Background(), tl)
+	require.NoError(t, err)
 }

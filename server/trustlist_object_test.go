@@ -162,7 +162,7 @@ func TestServeTrustList_Write(t *testing.T) {
 	other, _ := adminCtx(s)
 	_, sc = tlCall(t, s, other, mOpen, byte(fileModeRead))
 	require.Equal(t, ua.StatusBadNotReadable, sc)
-	_, sc = tlCall(t, s, other, mAdd, p.CACert, true)
+	_, sc = tlCall(t, s, other, mAdd, p.StrangerCert, true)
 	require.Equal(t, ua.StatusBadInvalidState, sc)
 	_, sc = tlCall(t, s, other, mRemove, "00", true)
 	require.Equal(t, ua.StatusBadInvalidState, sc)
@@ -221,7 +221,7 @@ func TestServeTrustList_Write(t *testing.T) {
 
 	// Authorize decides.
 	denied = true
-	_, sc = tlCall(t, s, ctx, mAdd, p.CACert, true)
+	_, sc = tlCall(t, s, ctx, mAdd, p.StrangerCert, true)
 	require.Equal(t, ua.StatusBadUserAccessDenied, sc)
 	_, sc = tlCall(t, s, ctx, mOpen, byte(fileModeWrite|fileModeEraseExisting))
 	require.Equal(t, ua.StatusBadUserAccessDenied, sc)

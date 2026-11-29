@@ -62,11 +62,12 @@ func TestConfigurationMethods(t *testing.T) {
 
 	// The HTTPS trust list over its own TrustList object.
 	h := g.WithTrustList(gds.HTTPSTrustList)
-	require.NoError(t, h.AddCertificate(ctx, p.CACert, true))
+	require.ErrorIs(t, h.AddCertificate(ctx, p.CACert, true), ua.StatusBadCertificateInvalid, "Part 12 §7.8.2.6: no CA certificates")
+	trustCA(t, h, p.CACert)
 	require.ErrorIs(t, h.RemoveCertificate(ctx, gds.Thumbprint(p.CACert), true), ua.StatusBadTransactionPending, "Part 12 §7.8.2.7")
 	require.NoError(t, g.ApplyChanges(ctx))
 	require.NoError(t, h.RemoveCertificate(ctx, gds.Thumbprint(p.CACert), true))
-	require.ErrorIs(t, h.AddCertificate(ctx, p.CACert, true), ua.StatusBadTransactionPending, "Part 12 §7.8.2.6")
+	require.ErrorIs(t, h.AddCertificate(ctx, p.UserCert, true), ua.StatusBadTransactionPending, "Part 12 §7.8.2.6")
 	require.NoError(t, g.ApplyChanges(ctx))
 	require.ErrorIs(t, h.AddCertificate(ctx, p.CACert, false), ua.StatusBadCertificateInvalid, "Part 12 §7.8.2.6: no issuer certificates")
 	required, err := h.WriteTrustList(ctx, &ua.TrustListDataType{
@@ -191,7 +192,7 @@ func TestDeleteCertificateAndGroups(t *testing.T) {
 	require.True(t, out.Group.Equal(srv.CertificateGroupID("Outgoing")))
 
 	// Its trust list and certificate.
-	require.NoError(t, g.WithTrustList(out.TrustList).AddCertificate(ctx, p.CACert, true))
+	trustCA(t, g.WithTrustList(out.TrustList), p.CACert)
 	cert, err := g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{CertificateGroup: out.Group, SubjectName: "CN=outgoing", IPAddresses: []string{"127.0.0.1"}, LifetimeInDays: 2})
 	require.NoError(t, err)
 	require.NoError(t, g.ApplyChanges(ctx))

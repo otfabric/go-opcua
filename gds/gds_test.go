@@ -248,7 +248,7 @@ func TestSigningRequestAndUpdateCertificate(t *testing.T) {
 	cert, err := testpki.IssueFromCSR(csr, ca, p.CAKey)
 	require.NoError(t, err)
 
-	require.NoError(t, g.AddCertificate(ctx, p.CACert, true))
+	trustCA(t, g, p.CACert)
 	required, err := g.UpdateCertificate(ctx, &gds.CertificateUpdate{
 		CertificateType:    gds.RsaSha256ApplicationCertificateType,
 		Certificate:        cert,
@@ -343,12 +343,14 @@ func TestTransactionOfOneSession(t *testing.T) {
 	a, b := admin(t, url), admin(t, url)
 
 	require.NoError(t, a.AddCertificate(ctx, p.StrangerCert, true))
-	require.ErrorIs(t, b.AddCertificate(ctx, p.CACert, true), ua.StatusBadTransactionPending)
+	require.ErrorIs(t, b.AddCertificate(ctx, p.UserCert, true), ua.StatusBadTransactionPending)
+	_, err := b.WriteTrustList(ctx, &ua.TrustListDataType{})
+	require.ErrorIs(t, err, ua.StatusBadTransactionPending, "Part 12 §7.8.2.2")
 	require.ErrorIs(t, b.ApplyChanges(ctx), ua.StatusBadSessionIDInvalid, "the session is not valid for the active transaction (Part 12 §7.10.9)")
 	require.NoError(t, a.CancelChanges(ctx))
 	require.Equal(t, [][]byte{p.ClientCert}, srv.TrustList().TrustedCertificates)
 
-	require.NoError(t, b.AddCertificate(ctx, p.CACert, true))
+	trustCA(t, b, p.CACert)
 	require.NoError(t, b.ApplyChanges(ctx))
 	require.Equal(t, [][]byte{p.ClientCert, p.CACert}, srv.TrustList().TrustedCertificates)
 }
@@ -400,4 +402,15 @@ func TestRevokedCertificate(t *testing.T) {
 	}
 	require.NoError(t, with(newCRL(t, big.NewInt(0).Add(issued.SerialNumber, big.NewInt(1)))), "another certificate is revoked")
 	require.ErrorIs(t, with(newCRL(t, issued.SerialNumber)), ua.StatusBadSecurityChecksFailed)
+}
+
+// trustCA adds CA certificates to the trust list: "CA Certificates and their
+// CRLs shall be managed with the Write Method" (OPC 10000-12 §7.8.2.6).
+func trustCA(t *testing.T, g *gds.Client, certs ...[]byte) {
+	t.Helper()
+	tl, err := g.ReadTrustList(context.Background(), ua.TrustListMasksTrustedCertificates)
+	require.NoError(t, err)
+	tl.TrustedCertificates = append(tl.TrustedCertificates, certs...)
+	_, err = g.WriteTrustList(context.Background(), tl)
+	require.NoError(t, err)
 }
