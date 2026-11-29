@@ -175,16 +175,31 @@ func TestPubSubConfigurationVersionStore(t *testing.T) {
 	require.NoError(t, p.srv.PersistPubSubConfiguration(ctx))
 	require.Equal(t, version, stored())
 
-	// A change of a component that is not persisted: the configuration of a
-	// restart keeps its version.
+	// A component that is not persisted: the configuration of a restart, which
+	// has it no more, is another one, with a greater version (Part 4 §7.43).
 	gone := psConn("Gone", 3)
 	gone.ConnectionProperties = []*ua.KeyValuePair{{Key: &ua.QualifiedName{Name: "NotPersisted"}, Value: ua.MustVariant(true)}}
 	_, err = remote.New(c).AddConnection(ctx, gone)
 	require.NoError(t, err)
 	require.Greater(t, configVersion(t, c), version)
+	version = configVersion(t, c) + 1
+	require.Equal(t, version, stored())
+	require.NoError(t, p.srv.PersistPubSubConfiguration(ctx))
 	require.Equal(t, version, stored())
 	p = p.restart(t, backend, nil)
-	require.Equal(t, version, configVersion(t, testutil.NewTestClient(t, p.url)))
+	c = testutil.NewTestClient(t, p.url)
+	require.Equal(t, version, configVersion(t, c))
+	// Without it a restart changes nothing.
+	p = p.restart(t, backend, nil)
+	c = testutil.NewTestClient(t, p.url)
+	require.Equal(t, version, configVersion(t, c))
+	// Gone again: the stored version is that of the whole configuration.
+	id, err := remote.New(c).AddConnection(ctx, gone)
+	require.NoError(t, err)
+	require.NoError(t, remote.New(c).RemoveConnection(ctx, id))
+	require.Greater(t, configVersion(t, c), version)
+	version = configVersion(t, c)
+	require.Equal(t, version, stored())
 
 	// The clock was set back since the last change.
 	future := version + 1_000_000
@@ -198,6 +213,55 @@ func TestPubSubConfigurationVersionStore(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, future+1, configVersion(t, c))
 	require.Equal(t, future+1, stored())
+}
+
+// TestPubSubConfigurationVersionOwner: the components of an owner are not written,
+// so that the version of a server with an owner starts with the current time,
+// after the stored one, also when that is in the future.
+func TestPubSubConfigurationVersionOwner(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	backend := &fxstore.MemoryStore{}
+	p := startPSStore(t, backend, nil)
+	p.srv.SetPubSubComponentOwner(&owner{names: []string{"Owned"}})
+	c := testutil.NewTestClient(t, p.url)
+	_, err := remote.New(c).AddConnection(ctx, psConn("M", 1))
+	require.NoError(t, err)
+	stored := func() uint32 {
+		cfg, err := p.st.LoadPubSubConfiguration(ctx, p.uris())
+		require.NoError(t, err)
+		return cfg.ConfigurationVersion
+	}
+	version := configVersion(t, c)
+	require.Equal(t, version, stored())
+	_, err = remote.New(c).AddConnection(ctx, psConn("Owned", 2))
+	require.NoError(t, err)
+	require.Greater(t, configVersion(t, c), version)
+	require.Equal(t, version, stored(), "not written")
+
+	// Set before the restore, and after it.
+	before := configVersion(t, c)
+	require.NoError(t, p.srv.Close())
+	require.NoError(t, p.st.Close())
+	p = newPSStore(t, backend, nil)
+	p.srv.SetPubSubComponentOwner(&owner{names: []string{"Owned"}})
+	p.start(t)
+	c = testutil.NewTestClient(t, p.url)
+	require.Greater(t, configVersion(t, c), version)
+	require.GreaterOrEqual(t, configVersion(t, c), before)
+	require.Equal(t, version, stored(), "not written")
+	before = configVersion(t, c)
+	p.srv.SetPubSubComponentOwner(&owner{})
+	require.Greater(t, configVersion(t, c), before)
+
+	// The last one stays.
+	cfg := configuration2(p.rt.Configuration())
+	cfg.ConfigurationVersion = math.MaxUint32
+	require.NoError(t, p.st.StorePubSubConfiguration(ctx, cfg, p.uris()))
+	p = p.restart(t, backend, nil)
+	p.srv.SetPubSubComponentOwner(&owner{})
+	c = testutil.NewTestClient(t, p.url)
+	require.Equal(t, uint32(math.MaxUint32), configVersion(t, c))
 }
 
 // TestPubSubConfigurationVersionExhausted: without a greater ConfigurationVersion
@@ -218,6 +282,13 @@ func TestPubSubConfigurationVersionExhausted(t *testing.T) {
 	p = p.restart(t, backend, nil)
 	c := testutil.NewTestClient(t, p.url)
 	r := remote.New(c)
+
+	// A component that is not persisted needs one more, for the restart.
+	gone := psConn("Gone", 3)
+	gone.ConnectionProperties = []*ua.KeyValuePair{{Key: &ua.QualifiedName{Name: "NotPersisted"}, Value: ua.MustVariant(true)}}
+	_, err = r.AddConnection(ctx, gone)
+	require.ErrorIs(t, err, ua.StatusBadConfigurationError)
+	require.Equal(t, uint32(math.MaxUint32-1), configVersion(t, c))
 
 	// The last one.
 	var u *server.PubSubConfigurationUpdate

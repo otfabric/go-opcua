@@ -115,7 +115,8 @@ var reconcileTo = reconcilePubSub
 
 // SetPubSubComponentOwner sets the owner of components the store of
 // [WithPubSubStore] leaves out; nil removes it. One owner at a time: a
-// second call replaces the first.
+// second call replaces the first. With an owner the ConfigurationVersion starts
+// with the current time, not with the stored one.
 func (s *Server) SetPubSubComponentOwner(o PubSubComponentOwner) {
 	s.ps.txn.Lock()
 	defer s.ps.txn.Unlock()
@@ -124,6 +125,9 @@ func (s *Server) SetPubSubComponentOwner(o PubSubComponentOwner) {
 		return
 	}
 	s.ps.owner.Store(&pubsubOwnerBox{o: o})
+	if s.cfg.pubsubStore != nil && s.ps.restored {
+		s.passOwnedVersion()
+	}
 }
 
 func (s *Server) pubsubOwner() PubSubComponentOwner {
@@ -221,6 +225,9 @@ func (s *Server) restorePubSubLocked() error {
 		gateRestored(rt, cfg)
 		s.ps.top.Store((&pubsubTop{}).merge(stored))
 		s.ps.version.Store(stored.ConfigurationVersion)
+		if s.pubsubOwner() != nil {
+			s.passOwnedVersion()
+		}
 		s.ps.reserved = versions
 		cfg = mapWriterGroups(rt.Configuration(), func(conn string, g *ua.WriterGroupDataType) *ua.WriterGroupDataType {
 			gg, _ := s.persistedGroup(conn, g, g.DataSetWriters) // with all of them it does not fail
@@ -263,7 +270,11 @@ func gateRestored(rt *pubsub.PubSub, cfg *ua.PubSubConfigurationDataType) {
 // namespace of, Bad_InternalError when the store
 // failed. The caller holds the PubSub transaction.
 func (s *Server) storePubSubLocked(ch *PubSubChange) error {
-	cfg, err := s.persistedConfig(ch)
+	all, err := s.persistedConfig(ch, true)
+	var cfg *ua.PubSubConfigurationDataType
+	if err == nil {
+		cfg, err = s.persistedConfig(ch, false)
+	}
 	if err != nil {
 		return fmt.Errorf("%w: server: pubsub: the configuration to persist: %w", ua.StatusBadConfigurationError, err)
 	}
@@ -277,11 +288,14 @@ func (s *Server) storePubSubLocked(ch *PubSubChange) error {
 	}
 	out := &ua.PubSubConfiguration2DataType{PublishedDataSets: cfg.PublishedDataSets, Connections: cfg.Connections, Enabled: cfg.Enabled}
 	s.pubsubTop().fill(out)
-	now := storedPubSub{digest: digestOf(out), version: ch.version}
+	with := &ua.PubSubConfiguration2DataType{PublishedDataSets: all.PublishedDataSets, Connections: all.Connections, Enabled: all.Enabled}
+	s.pubsubTop().fill(with)
+	now := storedPubSub{digest: digestOf(with)}
 	if now.digest == s.ps.stored.digest && !ch.top {
-		// Components that are not persisted changed: the configuration of
-		// a restart is the one that was stored, and of that version.
+		// Components of the owner changed, or none: the store is not written.
 		now.version = s.ps.stored.version
+	} else if now.version, err = restartVersion(ch.version, now.digest == digestOf(out)); err != nil {
+		return err
 	}
 	out.ConfigurationVersion = now.version
 	if err := s.cfg.pubsubStore.StorePubSubConfiguration(ch.Context, out, s.namespaceURIs()); err != nil {
@@ -296,7 +310,8 @@ func (s *Server) storePubSubLocked(ch *PubSubChange) error {
 }
 
 // storedPubSub is what the store of WithPubSubStore holds: the digest of the
-// configuration without its ConfigurationVersion, and that.
+// configuration without its ConfigurationVersion and with the components that
+// have 0:NotPersisted TRUE, and the ConfigurationVersion.
 type storedPubSub struct {
 	digest  [sha256.Size]byte
 	version uint32
@@ -312,11 +327,12 @@ func digestOf(cfg *ua.PubSubConfiguration2DataType) [sha256.Size]byte {
 // and those the PubSubComponentOwner keeps, and without what is below
 // them, which cannot be restored without them; a DataSetWriter of a
 // PublishedDataSet that is not persisted is left out too. The components are
-// shallow copies: the caller does not change them.
-func (s *Server) persistedConfig(ch *PubSubChange) (*ua.PubSubConfigurationDataType, error) {
+// shallow copies: the caller does not change them. With all those with
+// 0:NotPersisted TRUE are in it.
+func (s *Server) persistedConfig(ch *PubSubChange, all bool) (*ua.PubSubConfigurationDataType, error) {
 	o := s.pubsubOwner()
 	skip := func(props []*ua.KeyValuePair, kind pubsub.ComponentKind, path ...string) bool {
-		return notPersisted(props) || o != nil && o.OwnsPubSubComponent(ch, kind, path)
+		return !all && notPersisted(props) || o != nil && o.OwnsPubSubComponent(ch, kind, path)
 	}
 	in := ch.After
 	out := &ua.PubSubConfigurationDataType{Enabled: in.Enabled}

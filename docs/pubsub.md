@@ -640,9 +640,14 @@ greater value: the Methods of §9.1.3, a CloseAndUpdate that applied changes,
 `UpdatePubSubConfiguration`, `Revert` and `ChangePubSubConfiguration`. A change made
 on the runtime directly (`Server.PubSub()`) and the Methods of the Security Key
 Service do not update it. The one of a file that is written is ignored
-(§9.1.3.7.6). `server.WithPubSubStore` keeps it with the configuration: a change
-of components that are not persisted only does not touch the stored one, so that
-the configuration of a restart has its own version. Without a stored one the server
+(§9.1.3.7.6). `server.WithPubSubStore` keeps it with the configuration: a restart
+that brings the whole configuration back has its version. With components that have
+NotPersisted TRUE the configuration of a restart is another one and the store has the
+next version, so that a restart never shows a lower one than before ("the new value
+shall be greater than the previous value", OPC 10000-4 §7.43). The components of a
+`PubSubComponentOwner` (UAFX) are not written by this store, and with an owner the
+version starts with the current time, after the stored one; there the clock has to be
+right (time synchronization, §7.43). Without a stored one the server
 starts with the current time. After the last value of the UInt32 there is no greater
 one: a change fails with `Bad_ConfigurationError` (`server.ErrPubSubVersionExhausted`)
 and is not made, in the runtime, for the hook or in the store.

@@ -43,6 +43,14 @@ var psStoreBridge = ua.NewStringNodeID(0, "pubsub-store-bridge")
 
 func startPSStore(t *testing.T, backend fxstore.Store, uris []string, opts ...server.Option) *psStoreServer {
 	t.Helper()
+	p := newPSStore(t, backend, uris, opts...)
+	p.start(t)
+	return p
+}
+
+// newPSStore is startPSStore without the start.
+func newPSStore(t *testing.T, backend fxstore.Store, uris []string, opts ...server.Option) *psStoreServer {
+	t.Helper()
 	st, err := pubsubstore.Open(context.Background(), backend, pubsubstore.Options{Owner: psOwner})
 	require.NoError(t, err)
 	cleanup.Register(t, func() { _ = st.Close() })
@@ -57,10 +65,14 @@ func startPSStore(t *testing.T, backend fxstore.Store, uris []string, opts ...se
 	srv.RegisterMethod(nid(id.Server), psStoreBridge, func(ctx context.Context, _, _ *ua.NodeID, _ []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 		return nil, p.fn(ctx)
 	})
-	require.NoError(t, srv.Start(context.Background()))
-	cleanup.Register(t, func() { _ = srv.Close() })
-	p.url = fmt.Sprintf("opc.tcp://localhost:%d", srv.Port())
 	return p
+}
+
+func (p *psStoreServer) start(t *testing.T) {
+	t.Helper()
+	require.NoError(t, p.srv.Start(context.Background()))
+	cleanup.Register(t, func() { _ = p.srv.Close() })
+	p.url = fmt.Sprintf("opc.tcp://localhost:%d", p.srv.Port())
 }
 
 // call runs fn in a Method call of a session, as a companion
