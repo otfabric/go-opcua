@@ -373,6 +373,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server (a specification fix, OPC 10000-5 §6.4.3): the ClientUserId of audit events, conditions and the session diagnostics is the owner of the issued token where the server knows it, not `IssuedToken` respectively empty.
 - server: the claims of a JWT are matched by their exact names (RFC 7519 §10.1.1: claim names are case-sensitive). `Roles` or `GROUPS` counted as `roles` and `groups` for the managed RoleSet.
 - server (a specification fix, OPC 10000-4 §5.7.3.1): an ActivateSession refused with `Bad_SecurityPolicyRejected` because of the ephemeral key it asks for leaves the session with its user and roles; the new ones were already taken.
+- server (a specification fix, OPC 10000-4 §5.7.3.1): refuses an ActivateSession over a new SecureChannel with mode Sign when the user is anonymous (`Bad_IdentityTokenRejected`). A client that loses its connection there gets a new Session and transfers its Subscriptions; go-opcua's client does that on its own and loses no notification. Users that authenticate, and anonymous users of SignAndEncrypt, keep their Session.
 
 ### Fixed
 

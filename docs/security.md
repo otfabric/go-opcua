@@ -1370,7 +1370,11 @@ ActivateSession has to come over the channel of CreateSession. A client that
 lost its channel moves the session to a new one with ActivateSession, which
 the server accepts when the new channel has the same security policy and mode,
 was opened with the same client certificate, and the user identity is the same
-user (`Bad_IdentityChangeNotSupported` otherwise; Part 4 §5.7.3.1). opc.https
+user (`Bad_IdentityChangeNotSupported` otherwise; Part 4 §5.7.3.1). An
+anonymous session of a channel with mode Sign does not move: ActivateSession
+over a new one fails with `Bad_IdentityTokenRejected` (Part 4 §5.7.3.1). The
+client then creates a new session and takes its subscriptions over with
+TransferSubscriptions, as go-opcua's client does on its own. opc.https
 and opcua+uajson have one virtual channel per security policy, so there the
 session is tied to the policy, and TLS protects the AuthenticationToken.
 

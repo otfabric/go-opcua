@@ -4,10 +4,12 @@ package server
 
 import (
 	"context"
+	"crypto/rsa"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/otfabric/go-opcua/internal/testutil/testpki"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uasc"
 )
@@ -124,4 +126,67 @@ func TestCertificateTokenPolicy(t *testing.T) {
 		security{secPolicy: ua.SecurityPolicyURIBasic128Rsa15, secMode: ua.MessageSecurityModeSign},
 		security{secPolicy: ua.SecurityPolicyURIBasic256Sha256, secMode: ua.MessageSecurityModeSign})
 	require.Equal(t, ua.SecurityPolicyURIBasic256Sha256, srv.certificateTokenPolicy())
+}
+
+// TestAnonymousSessionMove: "If an Anonymous UserIdentityToken is used, then
+// ActivateSession over a new SecureChannel shall fail if the SecureChannel is
+// using Sign" (OPC 10000-4 §5.7.3.1). A refused one leaves the session on its
+// channel.
+func TestAnonymousSessionMove(t *testing.T) {
+	for _, tc := range []struct {
+		mode ua.MessageSecurityMode
+		want ua.StatusCode
+	}{
+		{ua.MessageSecurityModeNone, ua.StatusOK},
+		{ua.MessageSecurityModeSign, ua.StatusBadIdentityTokenRejected},
+		{ua.MessageSecurityModeSignAndEncrypt, ua.StatusOK},
+	} {
+		t.Run(tc.mode.String(), func(t *testing.T) {
+			pki, err := testpki.Get()
+			require.NoError(t, err)
+			srv := newTestServer()
+			policy := ua.SecurityPolicyURIBasic256Sha256
+			if tc.mode == ua.MessageSecurityModeNone {
+				policy = ua.SecurityPolicyURINone
+			}
+			offerTokens(srv, policy, tc.mode, ua.UserTokenTypeAnonymous)
+			channel := func(local, remote []byte, key *rsa.PrivateKey) *uasc.SecureChannel {
+				return uasc.NewCryptoChannel(&uasc.Config{SecurityPolicyURI: policy, SecurityMode: tc.mode,
+					Certificate: local, LocalKey: key, RemoteCertificate: remote})
+			}
+			client := channel(pki.ClientCert, pki.ServerCert, pki.ClientKey)
+			chA := channel(pki.ServerCert, pki.ClientCert, pki.ServerKey)
+			chB := channel(pki.ServerCert, pki.ClientCert, pki.ServerKey)
+
+			svc := &SessionService{srv: srv}
+			sess := srv.sb.NewSession()
+			sess.remoteCertificate = pki.ClientCert
+			sess.serverNonce = []byte("0123456789abcdef0123456789abcdef")
+			sess.channel.Store(chA)
+			activate := func(sc *uasc.SecureChannel, token *ua.ExtensionObject) error {
+				sig, _, err := client.NewActivateSessionSignature(pki.ServerCert, sess.serverNonce, nil)
+				require.NoError(t, err)
+				_, err = svc.ActivateSession(context.Background(), sc, &ua.ActivateSessionRequest{
+					RequestHeader:     &ua.RequestHeader{AuthenticationToken: sess.AuthTokenID},
+					ClientSignature:   &ua.SignatureData{Signature: sig},
+					UserIdentityToken: token,
+				}, 1)
+				return err
+			}
+			anonymous := ua.NewExtensionObject(&ua.AnonymousIdentityToken{})
+			require.NoError(t, activate(chA, anonymous))
+			require.NoError(t, activate(chA, nil), "the same channel")
+			// A null token is an anonymous one.
+			for _, token := range []*ua.ExtensionObject{nil, anonymous} {
+				err := activate(chB, token)
+				if tc.want == ua.StatusOK {
+					require.NoError(t, err)
+					require.True(t, sess.boundTo(chB))
+					continue
+				}
+				require.ErrorIs(t, err, tc.want)
+				require.True(t, sess.boundTo(chA))
+			}
+		})
+	}
 }

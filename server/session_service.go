@@ -240,6 +240,15 @@ func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureCha
 		return nil, ua.StatusBadIdentityTokenRejected
 	}
 
+	// "If an Anonymous UserIdentityToken is used, then ActivateSession over
+	// a new SecureChannel shall fail if the SecureChannel is using Sign"
+	// (Part 4 §5.7.3.1). The client creates a new Session and transfers its
+	// Subscriptions.
+	if rebind && tokenTypeOf(identity) == ua.UserTokenTypeAnonymous && sc.SecurityMode() == ua.MessageSecurityModeSign {
+		s.srv.cfg.logger.Warn("ActivateSession rejected: an anonymous session does not move to another channel with mode Sign")
+		return nil, ua.StatusBadIdentityTokenRejected
+	}
+
 	// Validate username/password credentials if the client presented a
 	// UserNameIdentityToken. Without a validator nobody can check them, so
 	// they are rejected.
