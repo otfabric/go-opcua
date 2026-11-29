@@ -437,7 +437,11 @@ func (s *NodeManagementService) AddReferences(ctx context.Context, sc *uasc.Secu
 	}, nil
 }
 
-// DeleteNodes implements the OPC UA DeleteNodes service.
+// DeleteNodes implements the OPC UA DeleteNodes service. With
+// deleteTargetReferences it deletes the references from the nodes of this server
+// that the deleted node holds the inverse end of; "the Server cannot guarantee
+// that it is able to delete all References from TargetNodes", and a reference
+// from another server is Uncertain_ReferenceNotDeleted.
 // https://reference.opcfoundation.org/Core/Part4/v105/docs/5.8.4
 func (s *NodeManagementService) DeleteNodes(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
 	s.srv.cfg.logger.Debug("handling request", "type", fmt.Sprintf("%T", r))
@@ -487,6 +491,11 @@ func (s *NodeManagementService) DeleteNodes(ctx context.Context, sc *uasc.Secure
 			self := ua.NewExpandedNodeID(item.NodeID, "", 0)
 			for _, r := range sources {
 				if r == nil || r.IsForward || r.NodeID == nil || r.NodeID.NodeID == nil {
+					continue
+				}
+				if r.NodeID.ServerIndex != 0 {
+					// The source node is on another server.
+					results[i] = ua.StatusUncertainReferenceNotDeleted
 					continue
 				}
 				if src := s.srv.Node(r.NodeID.NodeID); src != nil && src.removeRefEnd(self, r.ReferenceTypeID, true) {
