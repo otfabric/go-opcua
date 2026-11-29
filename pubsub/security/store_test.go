@@ -285,8 +285,13 @@ func TestKeyPusher_Store(t *testing.T) {
 	require.Equal(t, []string{"a", "b"}, targets[1].SecurityGroups)
 	st.set(nil)
 	require.NoError(t, p.Close())
+	before = len(net.pushes())
 	p = open() // "a" is not in the KeyService
 	require.Equal(t, []string{"b"}, groupsOf(p)["urn:t2"])
+	// Before "b" is removed, or its push fails.
+	for end := time.Now().Add(20 * time.Second); len(net.pushes()) < before+2; time.Sleep(time.Millisecond) {
+		require.False(t, time.Now().After(end), "2 pushes")
+	}
 
 	// The removal of a folder removes what is in it.
 	require.NoError(t, p.RemoveFolder("x"))

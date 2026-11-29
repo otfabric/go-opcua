@@ -68,11 +68,17 @@ type SecurityKeys struct {
 	KeyLifetime time.Duration
 }
 
-// GroupEvent tells a KeyService listener that a SecurityGroup was added or
-// removed.
+// GroupEvent tells a KeyService listener that a SecurityGroup was added,
+// modified (UpdateConfiguration) or removed.
 type GroupEvent struct {
-	Added  bool
-	Config SecurityGroupConfig
+	Added bool
+	// Modified is set, beside Added, for a SecurityGroup that was there before
+	// and has the configuration Config now.
+	Modified bool
+	Config   SecurityGroupConfig
+
+	// by is the KeyPusher of an update, which has disconnected the group.
+	by *KeyPusher
 }
 
 // KeyService is the key management of a Security Key Service (Part 14 §8):
@@ -203,9 +209,8 @@ func (ks *KeyService) AddSecurityGroup(cfg SecurityGroupConfig) error {
 	return nil
 }
 
-// newGroup checks cfg and makes the keys of a group, the current one with
-// the token id first.
-func (ks *KeyService) newGroup(cfg SecurityGroupConfig, first uint32, now time.Time) (*sksGroup, error) {
+// check returns the policy of a SecurityGroup with a valid configuration.
+func (cfg *SecurityGroupConfig) check() (Policy, error) {
 	if cfg.SecurityGroupID == "" || len(cfg.SecurityGroupID) > MaxSecurityGroupIDLength {
 		return nil, fmt.Errorf("pubsub/security: invalid SecurityGroupId: %w", ua.StatusBadInvalidArgument)
 	}
@@ -224,7 +229,17 @@ func (ks *KeyService) newGroup(cfg SecurityGroupConfig, first uint32, now time.T
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", err, ua.StatusBadSecurityPolicyRejected)
 	}
-	cfg.SecurityGroupFolder = slices.Clone(cfg.SecurityGroupFolder)
+	return policy, nil
+}
+
+// newGroup checks cfg and makes the keys of a group, the current one with
+// the token id first.
+func (ks *KeyService) newGroup(cfg SecurityGroupConfig, first uint32, now time.Time) (*sksGroup, error) {
+	policy, err := cfg.check()
+	if err != nil {
+		return nil, err
+	}
+	cfg = cloneConfig(cfg)
 	g := &sksGroup{cfg: cfg, policy: policy, curStart: now}
 	if g.entries, err = ks.generate(policy, first, uint64(cfg.MaxFutureKeyCount)+1); err != nil {
 		return nil, err
@@ -306,10 +321,13 @@ func (ks *KeyService) GetSecurityKeys(securityGroupID string, startingTokenID, r
 		return nil, err
 	}
 
+	// Without the future keys above MaxFutureKeyCount that a modification of
+	// the group leaves.
+	entries := g.entries[:min(uint64(len(g.entries)), uint64(g.cur)+1+uint64(g.cfg.MaxFutureKeyCount))]
 	start := g.cur
 	if startingTokenID != 0 {
 		start = 0 // unknown: the oldest key
-		for i, e := range g.entries {
+		for i, e := range entries {
 			if e.id == startingTokenID {
 				start = i
 				break
@@ -318,16 +336,16 @@ func (ks *KeyService) GetSecurityKeys(securityGroupID string, startingTokenID, r
 	}
 	count := uint64(requestedKeyCount) + 1
 	if requestedKeyCount > g.cfg.MaxFutureKeyCount {
-		count = uint64(len(g.entries))
+		count = uint64(len(entries))
 	}
-	end := min(uint64(start)+count, uint64(len(g.entries)))
+	end := min(uint64(start)+count, uint64(len(entries)))
 	keys := make([][]byte, 0, end-uint64(start))
-	for _, e := range g.entries[start:end] {
+	for _, e := range entries[start:end] {
 		keys = append(keys, slices.Clone(e.key))
 	}
 	return &SecurityKeys{
 		SecurityPolicyURI: g.policy.URI(),
-		FirstTokenID:      g.entries[start].id,
+		FirstTokenID:      entries[start].id,
 		Keys:              keys,
 		TimeToNextKey:     max(g.cfg.KeyLifetime-now.Sub(g.curStart), 0),
 		KeyLifetime:       g.cfg.KeyLifetime,
@@ -363,11 +381,11 @@ func (ks *KeyService) InvalidateKeys(securityGroupID string) error {
 func (ks *KeyService) ForceKeyRotation(securityGroupID string) error {
 	return ks.rekey(securityGroupID, func(g *sksGroup) error {
 		last := g.entries[len(g.entries)-1].id
-		keys, err := ks.generate(g.policy, NextTokenID(last), 1)
+		keys, err := ks.generate(g.policy, NextTokenID(last), g.toGenerate(1))
 		if err != nil {
 			return err
 		}
-		g.rotate(keys)
+		g.rotate(keys, 1)
 		return nil
 	})
 }
@@ -394,14 +412,8 @@ func (ks *KeyService) rekey(securityGroupID string, change func(g *sksGroup) err
 		ks.mu.Unlock()
 		return err
 	}
-	fns := make([]func(string), 0, len(ks.rekeyed))
-	for _, fn := range ks.rekeyed {
-		fns = append(fns, fn)
-	}
 	ks.mu.Unlock()
-	for _, fn := range fns {
-		fn(securityGroupID)
-	}
+	ks.tellRekeyed(securityGroupID)
 	return nil
 }
 
@@ -439,11 +451,11 @@ func (ks *KeyService) advanceLocked(g *sksGroup, now time.Time) error {
 		return nil
 	}
 	n := uint64(elapsed / life)
-	window := uint64(g.cfg.MaxPastKeyCount) + uint64(g.cfg.MaxFutureKeyCount) + 1
+	window := uint64(g.cfg.MaxPastKeyCount) + max(uint64(g.cfg.MaxFutureKeyCount), g.future()) + 1
 	// Generate the keys first so that a failure leaves the group as it
 	// was. If every key the group had is past its use, start afresh at the
 	// token id the rotation has reached.
-	fresh, next := n, NextTokenID(g.entries[len(g.entries)-1].id)
+	fresh, next := g.toGenerate(n), NextTokenID(g.entries[len(g.entries)-1].id)
 	if n >= window {
 		fresh, next = uint64(g.cfg.MaxFutureKeyCount)+1, advanceTokenID(g.entries[g.cur].id, n)
 	}
@@ -457,16 +469,28 @@ func (ks *KeyService) advanceLocked(g *sksGroup, now time.Time) error {
 		g.entries, g.cur = keys, 0
 		return nil
 	}
-	g.rotate(keys)
+	g.rotate(keys, int(n)) // less than window
 	return nil
 }
 
-// rotate makes the key len(keys) after the current one the current key,
-// with keys as the last future keys, and cuts the past keys to
-// MaxPastKeyCount.
-func (g *sksGroup) rotate(keys []sksKey) {
+// future is the number of future keys of g.
+func (g *sksGroup) future() uint64 { return uint64(len(g.entries) - g.cur - 1) }
+
+// toGenerate is the number of keys to generate for n key changes: as many, but
+// for the future keys above MaxFutureKeyCount.
+func (g *sksGroup) toGenerate(n uint64) uint64 {
+	have, limit := g.future(), uint64(g.cfg.MaxFutureKeyCount)
+	if have <= limit {
+		return n
+	}
+	return n - min(n, have-limit)
+}
+
+// rotate makes the key n after the current one the current key, with keys as
+// the last future keys, and cuts the past keys to MaxPastKeyCount.
+func (g *sksGroup) rotate(keys []sksKey, n int) {
 	g.entries = append(g.entries, keys...)
-	g.cur += len(keys)
+	g.cur += n
 	if drop := g.cur - int(min(uint64(g.cfg.MaxPastKeyCount), math.MaxInt32)); drop > 0 {
 		g.entries = append([]sksKey(nil), g.entries[drop:]...)
 		g.cur -= drop
@@ -489,19 +513,30 @@ func (ks *KeyService) generate(policy Policy, id uint32, n uint64) ([]sksKey, er
 
 // serviceSource is the KeySource of a group of a KeyService.
 type serviceSource struct {
-	ks     *KeyService
-	id     string
+	ks *KeyService
+	id string
+	// policy is that of the group when it was there last, under ks.mu.
 	policy Policy
 }
 
-func (s *serviceSource) Policy() Policy { return s.policy }
+// Policy is that of the SecurityGroup now: a modification of the group may
+// change it (Part 14 §6.2.12.2).
+func (s *serviceSource) Policy() Policy {
+	s.ks.mu.Lock()
+	defer s.ks.mu.Unlock()
+	if g, ok := s.ks.groups[s.id]; ok {
+		s.policy = g.policy
+	}
+	return s.policy
+}
 
 func (s *serviceSource) CurrentKeys() (*Keys, error) {
 	r, err := s.ks.GetSecurityKeys(s.id, 0, 0)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrNoKeys, err)
 	}
-	return s.policy.SplitKey(r.FirstTokenID, r.Keys[0])
+	// The policy checks the length of the key, if it was modified meanwhile.
+	return s.Policy().SplitKey(r.FirstTokenID, r.Keys[0])
 }
 
 func (s *serviceSource) KeysForToken(tokenID uint32) (*Keys, error) {
@@ -509,7 +544,7 @@ func (s *serviceSource) KeysForToken(tokenID uint32) (*Keys, error) {
 	s.ks.mu.Lock()
 	defer s.ks.mu.Unlock()
 	g, ok := s.ks.groups[s.id]
-	if !ok || g.policy != s.policy {
+	if !ok {
 		return nil, fmt.Errorf("%w: security group %q removed", ErrNoKeys, s.id)
 	}
 	if err := s.ks.advanceLocked(g, now); err != nil {
@@ -517,7 +552,7 @@ func (s *serviceSource) KeysForToken(tokenID uint32) (*Keys, error) {
 	}
 	for _, e := range g.entries {
 		if e.id == tokenID && tokenID != 0 {
-			return s.policy.SplitKey(e.id, e.key)
+			return g.policy.SplitKey(e.id, e.key)
 		}
 	}
 	return nil, fmt.Errorf("%w: token %d of security group %q", ErrNoKeys, tokenID, s.id)

@@ -147,7 +147,7 @@ func NewKeyPusher(ks *KeyService, cfg KeyPusherConfig) (*KeyPusher, error) {
 	p.ctx, p.cancel = context.WithCancel(context.Background())
 	p.detach = []func(){
 		ks.OnChange(func(ev GroupEvent) {
-			if !ev.Added {
+			if !ev.Added && ev.by != p {
 				p.groupRemoved(ev.Config.SecurityGroupID)
 			}
 		}),
