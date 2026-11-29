@@ -32,7 +32,7 @@ func TestAlarms_SuppressMethods(t *testing.T) {
 	require.NoError(t, e.c.Suppress(ctx, cond.NodeID()))
 	ev := s.next(t, "suppressed", of(cond, func(ev *opcua.ConditionEvent) bool { return is(ev.Suppressed, true) }))
 	require.True(t, is(ev.SuppressedOrShelved, true))
-	require.Equal(t, "Anonymous", ev.ClientUserID)
+	require.Empty(t, ev.ClientUserID, "null for an anonymous user (OPC 10000-5 §6.4.3)")
 	require.NoError(t, e.c.Suppress(ctx, cond.NodeID()), "a suppressed alarm stays suppressed")
 
 	require.NoError(t, e.c.Unsuppress2(ctx, cond.NodeID(), "back"))
@@ -329,7 +329,7 @@ func TestAlarms_AuditEvents(t *testing.T) {
 	ack := a.next(t, id.AuditConditionAcknowledgeEventType)
 	require.True(t, ack.Status)
 	require.Equal(t, "ticket-42", ack.ClientAuditEntryID)
-	require.Equal(t, "Anonymous", ack.ClientUserID)
+	require.Empty(t, ack.ClientUserID, "null for an anonymous user (OPC 10000-5 §6.4.3)")
 	require.True(t, cond.NodeID().Equal(ack.SourceNode))
 	require.Equal(t, "Method/Acknowledge", ack.SourceName)
 	require.Equal(t, evID, ack.ConditionEventID)

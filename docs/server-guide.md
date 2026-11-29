@@ -208,10 +208,13 @@ object:
 | AuditCreateSessionEventType | `Session/CreateSession` | every CreateSession |
 | AuditActivateSessionEventType | `Session/ActivateSession` | every ActivateSession |
 | AuditSessionEventType | `Session/CloseSession`, `Session/Timeout`, `Session/Terminated` | a session ended (CloseSession, its timeout, the server shut down), and a CloseSession that failed |
+| AuditCancelEventType | `Session/Cancel` | every Cancel |
+| AuditSessionEventType | `Session/TransferSubscriptions` | every TransferSubscriptions (Part 4 §6.5.10): the SourceNode is the SessionDiagnostics Object of the session that calls, the Message says which subscription was not transferred and why |
 | AuditCertificate…EventType | `Security/Certificate` | an application or user certificate was refused: Expired, Untrusted, Revoked, Mismatch, DataMismatch or Invalid by its status |
 
 They carry Status and StatusCodeId, ClientUserId (`System/OpenSecureChannel`
-and `System/CreateSession` where there is no user yet), ClientAuditEntryId,
+and `System/CreateSession` where there is no user yet, null for an anonymous
+user), ClientAuditEntryId,
 SessionId and SecureChannelId; AuditOpenSecureChannelEventType the client
 certificate, its thumbprint, RequestType, SecurityPolicyUri, SecurityMode,
 RequestedLifetime and, for a certificate error, the CertificateErrorEventId
@@ -222,6 +225,14 @@ an `EventAccessController` allows (RBAC: ReceiveEvents for SecurityAdmin).
 Channels of opc.https and opcua+uajson are not opened or closed and have no
 SecureChannelId. OpenSecureChannel requests the server cannot decrypt or
 verify are not reported.
+
+RegisterServer and RegisterServer2 of a discovery server have no event type
+of their own: their audit entries (Part 4 §6.5.4) are log entries, for a new
+registration, for the end of one and for a request that failed, with the
+Server URI, the Server names, the Discovery URLs and isOnline.
+
+The server does not know what the methods of an application change (Part 4
+§6.5.9): their handlers report with `Server.ReportAuditEvent`.
 
 ### Change audit events
 

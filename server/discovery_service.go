@@ -91,12 +91,50 @@ func (s *DiscoveryService) RegisterServer(ctx context.Context, sc *uasc.SecureCh
 	// Only a Local Discovery Server (WithLocalDiscoveryServer) accepts
 	// registrations.
 	status, _ := s.srv.disc.register(sc, req.Server, nil)
+	s.logRegistration(req.RequestHeader, req.Server, status)
 	if status != ua.StatusOK {
 		return &ua.ServiceFault{ResponseHeader: responseHeader(req.RequestHeader.RequestHandle, status)}, nil
 	}
 	return &ua.RegisterServerResponse{
 		ResponseHeader: responseHeader(req.RequestHeader.RequestHandle, ua.StatusOK),
 	}, nil
+}
+
+// logRegistration logs a RegisterServer or RegisterServer2 that failed: the
+// Service "shall generate audit entries for all new registrations and for
+// failed Service invocations. These audit entries shall include the Server
+// URI, Server names, Discovery URIs and isOnline status" (Part 4 §6.5.4).
+// There is no EventType for them, so they are log entries (§6.5.1), with the
+// audit record id (§6.5.2). New registrations and the end of one are logged
+// where they happen (discoveryManager.register).
+func (s *DiscoveryService) logRegistration(hdr *ua.RequestHeader, rs *ua.RegisteredServer, st ua.StatusCode) {
+	if st == ua.StatusOK {
+		return
+	}
+	s.srv.cfg.logger.Warn("server registration refused",
+		append(registrationEntry(rs), "status", st, "audit_entry_id", auditEntryOf(hdr))...)
+}
+
+// registrationEntry returns the attributes of the audit entry of rs. A client
+// need not prove who it is for a registration that fails, so its strings are
+// cut and its lists too.
+func registrationEntry(rs *ua.RegisteredServer) []any {
+	if rs == nil {
+		return nil
+	}
+	const maxLen = 1024
+	cut := func(s string) string { return s[:min(len(s), maxLen)] }
+	var names, urls []string
+	for _, n := range rs.ServerNames[:min(len(rs.ServerNames), maxDiscoveryURLs)] {
+		if n != nil {
+			names = append(names, cut(n.Text))
+		}
+	}
+	for _, u := range rs.DiscoveryURLs[:min(len(rs.DiscoveryURLs), maxDiscoveryURLs)] {
+		urls = append(urls, cut(u))
+	}
+	return []any{"server_uri", cut(rs.ServerURI), "server_names", names,
+		"discovery_urls", urls, "is_online", rs.IsOnline}
 }
 
 // RegisterServer2 implements the OPC UA RegisterServer2 service.
@@ -109,6 +147,7 @@ func (s *DiscoveryService) RegisterServer2(ctx context.Context, sc *uasc.SecureC
 		return nil, err
 	}
 	status, results := s.srv.disc.register(sc, req.Server, req.DiscoveryConfiguration)
+	s.logRegistration(req.RequestHeader, req.Server, status)
 	if status != ua.StatusOK {
 		return &ua.ServiceFault{ResponseHeader: responseHeader(req.RequestHeader.RequestHandle, status)}, nil
 	}

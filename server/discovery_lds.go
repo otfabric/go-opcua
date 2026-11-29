@@ -371,7 +371,7 @@ func (d *discoveryManager) register(sc *uasc.SecureChannel, rs *ua.RegisteredSer
 		}
 		d.withdraw(r)
 		d.annMu.Unlock()
-		d.srv.cfg.logger.Info("server unregistered", "server_uri", rs.ServerURI)
+		d.srv.cfg.logger.Info("server unregistered", registrationEntry(rs)...)
 		d.notify(rs)
 		return ua.StatusOK, results
 	}
@@ -428,7 +428,7 @@ func (d *discoveryManager) register(sc *uasc.SecureChannel, rs *ua.RegisteredSer
 	d.mu.Unlock()
 
 	if old == nil {
-		d.srv.cfg.logger.Info("server registered", "server_uri", rs.ServerURI, "discovery_urls", rs.DiscoveryURLs)
+		d.srv.cfg.logger.Info("server registered", registrationEntry(rs)...)
 	}
 	d.announce(old, r)
 	d.annMu.Unlock()

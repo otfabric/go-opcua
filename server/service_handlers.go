@@ -135,10 +135,15 @@ func (s *Server) serve(ctx context.Context, sc *uasc.SecureChannel, reqID uint32
 	}
 
 	var err error
+	var sess *session
+	audited := false
 
 	defer func() {
 		if r := recover(); r != nil {
 			logPanic(s.cfg.logger, "handling a request", r, "type", fmt.Sprintf("%T", req), "request_id", reqID)
+			if !audited {
+				s.auditPanicked(sc, sess, req)
+			}
 			if m != nil {
 				m.OnError(svc, time.Since(start), ua.StatusBadInternalError)
 			}
@@ -148,7 +153,8 @@ func (s *Server) serve(ctx context.Context, sc *uasc.SecureChannel, reqID uint32
 
 	typeID := ua.ServiceTypeID(req)
 	h, ok := s.handlers[typeID]
-	sess, status := s.checkSession(sc, req)
+	var status ua.StatusCode
+	sess, status = s.checkSession(sc, req)
 	before := s.diag.beforeRequest(req)
 	if ok && status != ua.StatusOK {
 		// The service needs an activated session and the request has none.
@@ -174,7 +180,8 @@ func (s *Server) serve(ctx context.Context, sc *uasc.SecureChannel, reqID uint32
 	}
 
 	s.diag.afterRequest(sc, typeID, req, sess, resp, err, before)
-	s.sessionServiceDone(sc, req, resp, err)
+	audited = true
+	s.sessionServiceDone(sc, sess, req, resp, err)
 	s.changeServiceDone(sess, req, resp, err)
 
 	if err != nil {
@@ -193,6 +200,18 @@ func (s *Server) serve(ctx context.Context, sc *uasc.SecureChannel, reqID uint32
 	}
 
 	return resp
+}
+
+// auditPanicked audits a request whose handler panicked, which the client is
+// told as Bad_InternalError.
+func (s *Server) auditPanicked(sc *uasc.SecureChannel, sess *session, req ua.Request) {
+	defer func() {
+		if r := recover(); r != nil {
+			logPanic(s.cfg.logger, "auditing a request", r, "type", fmt.Sprintf("%T", req))
+		}
+	}()
+	s.sessionServiceDone(sc, sess, req, nil, ua.StatusBadInternalError)
+	s.changeServiceDone(sess, req, nil, ua.StatusBadInternalError)
 }
 
 // requestHandle returns the handle of a request, or 0 if it has no header.

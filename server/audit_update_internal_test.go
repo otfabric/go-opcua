@@ -165,7 +165,7 @@ func TestAuditServiceFault(t *testing.T) {
 	evs := audits(id.AuditWriteUpdateEventType)
 	require.Len(t, evs, 1)
 	require.Equal(t, false, fieldOf(evs[0], "Status"))
-	require.Equal(t, "Anonymous", fieldOf(evs[0], "ClientUserId"))
+	require.Empty(t, fieldOf(evs[0], "ClientUserId"), "null for an anonymous user (OPC 10000-5 §6.4.3)")
 	require.Equal(t, uint32(0), fieldOf(evs[0], "AttributeId"))
 	require.Equal(t, uint32(id.Server), fieldOf(evs[0], "SourceNode").(*ua.NodeID).IntID())
 
