@@ -135,8 +135,10 @@ func (ks *KeyService) Authorize(ctx context.Context, c *Caller, op Operation, se
 	return Authorize(ctx, ks.authorizer, c, op, securityGroupID)
 }
 
-// OnChange registers a function called after a SecurityGroup was added or
-// removed; the returned function unregisters it.
+// OnChange registers a function called after a SecurityGroup was added,
+// modified or removed; the returned function unregisters it. On a server whose
+// CloseAndUpdate changes SecurityGroups the function must not change the
+// PubSub configuration of the server.
 func (ks *KeyService) OnChange(fn func(GroupEvent)) (cancel func()) {
 	ks.mu.Lock()
 	defer ks.mu.Unlock()

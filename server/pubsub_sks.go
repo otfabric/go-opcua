@@ -135,6 +135,12 @@ type SecurityKeyService struct {
 // TriggerKeyUpdate, and a HasPushedSecurityGroup reference to every
 // SecurityGroup connected to it. These Methods also run over a Sign channel
 // (§8.6.3 to §8.7.3).
+//
+// On a server with [WithPubSub] the PubSubConfiguration file has the
+// SecurityGroups and push targets, and CloseAndUpdate changes them (§9.1.3.7.2,
+// §9.1.3.7.6), with the demands of the Methods above for each element. ks and
+// the KeyPusher then call the functions of their OnChange within the PubSub
+// transaction: those do not change the PubSub configuration of the server.
 func (s *Server) EnableSecurityKeyService(ks *pubsubsec.KeyService, opts ...SKSOption) (*SecurityKeyService, error) {
 	if ks == nil {
 		return nil, errors.New("server: EnableSecurityKeyService: nil KeyService")

@@ -568,8 +568,9 @@ configuration of the server to disk (Part 14 §9.1.2):
   DataSetReaderProperties included: the broker password of an MQTT or AMQP
   connection, which the address space shows as null, is in them in clear
   (Part 14 §6.2.2: properties "may contain information that should not be
-  visible outside the configuration tools"). SecurityGroups, their keys and
-  the PubSubKeyPushTargets are not in the records.
+  visible outside the configuration tools"), and so are the
+  ConfigurationProperties. SecurityGroups, their keys and the
+  PubSubKeyPushTargets are not in the records.
 - **Files.** `pubsubstore.OpenDir` creates its directory 0700 and its files
   0600 (`fxstore.FileStore`), refuses a directory the group or others may
   write, and holds an exclusive lock on it. For encryption at rest, pass
@@ -653,7 +654,10 @@ they are connected to ([pubsub.md](pubsub.md#push-model); Part 14 §8.6).
   `OpAddSecurityGroup`, `OpRemoveSecurityGroup`,
   `OpConfigureSecurityGroupFolders`, `OpInvalidateKeys`,
   `OpForceKeyRotation`), which carry no keys and run over a signed channel
-  too. To exclude an application that has the keys, remove its access and
+  too. CloseAndUpdate of the PubSubConfiguration file changes SecurityGroups
+  and push targets with the same demands for each element
+  ([pubsub.md](pubsub.md#securitygroups-and-push-targets)); the file has no
+  keys and no identities. To exclude an application that has the keys, remove its access and
   call InvalidateKeys ([pubsub.md](pubsub.md#security)).
 - **The target.** `sks.PushDialer` connects over SignAndEncrypt with the
   SecurityPolicyUri of the target only, and fails with

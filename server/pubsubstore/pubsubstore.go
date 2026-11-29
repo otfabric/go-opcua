@@ -37,6 +37,10 @@
 //	              NodeIds of the record are in (a list of strings as in
 //	              root) and the structure in the OPC UA Binary encoding
 //	              (Part 6 §5.2).
+//	top           the DefaultSecurityKeyServices and
+//	              ConfigurationProperties, where there are any: a
+//	              PubSubConfiguration2DataType without other fields,
+//	              written as conn/<h> is.
 //
 // <h> is the first 16 bytes of the SHA-256 of the Name, in hexadecimal.
 // The NodeIds of a record are mapped to the NamespaceArray of the server

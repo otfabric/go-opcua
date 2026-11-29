@@ -508,9 +508,82 @@ cfg, err := r.ReadConfiguration(ctx)
 - `server.WithPubSubAuthorizer` gets the method names (Open, Read, Write,
   CloseAndUpdate, ReserveIds, ...).
 
-Not supported: SubscribedDataSets, SecurityGroups and PubSubKeyPushTargets
-references (Bad_NotSupported); the DefaultSecurityKeyServices,
-ConfigurationProperties and ConfigurationVersion of the file are ignored.
+The DefaultSecurityKeyServices of the file replace those of the server unless
+they are null or empty; the ConfigurationProperties are merged by key, a null
+value deletes one (§9.1.3.7.6). Both are in the file, the Properties of
+PublishSubscribe and the store of `server.WithPubSubStore`. They are applied
+unless RequireCompleteUpdate is TRUE and a reference failed; a
+ConfigurationProperty with the name of a credential is not in the file and its
+value is null in the address space (a file that was read and is written back
+keeps it). The DefaultSecurityKeyServices are the SecurityKeyServices of the
+groups and DataSetReaders that have none (§6.2.12.4), for the caller check of
+SetSecurityKeys (§9.1.3.3) and, with
+`sks.PullerOptions.DefaultSecurityKeyServices`
+(`Server.PubSubDefaultSecurityKeyServices`), for the pull.
+
+#### SecurityGroups and push targets
+
+On a server with `EnableSecurityKeyService` the file has its SecurityGroups
+(§6.2.12.2), without keys, and with `SKSKeyPusher` its PubSubKeyPushTargets
+(§6.2.12.3, §8.6.2), without identities, and CloseAndUpdate changes them;
+without, the references are Bad_NotSupported:
+
+```go
+res, err := r.UpdateConfiguration(ctx, &ua.PubSubConfiguration2DataType{
+	SecurityGroups:       []*ua.SecurityGroupDataType{group},
+	PubSubKeyPushTargets: []*ua.PubSubKeyPushTargetDataType{target}, // lists the group in SecurityGroups
+}, []*ua.PubSubConfigurationRefDataType{
+	remote.Ref(ua.PubSubConfigurationRefMaskElementAdd, ua.PubSubConfigurationRefMaskReferenceSecurityGroup, 0, 0, 0),
+	remote.Ref(ua.PubSubConfigurationRefMaskElementAdd, ua.PubSubConfigurationRefMaskReferencePushTarget, 0, 0, 0),
+}, true)
+```
+
+- **Names.** The key of a SecurityGroup is its Name, or its SecurityGroupId
+  where the Name is empty (both, different: Bad_InvalidArgument), that of a
+  push target its ApplicationUri. ElementAdd without a name makes one for a
+  SecurityGroup. The ConfigurationValues name the added elements, with a null
+  Identifier (§9.1.3.7.4). ElementMatch is Bad_InvalidArgument: §9.1.3.7.2
+  has no parameters for it.
+- **Parameters.** A SecurityGroup gets the defaults and limits of
+  AddSecurityGroup (§8.5.2), a push target those of AddPushTarget (§8.7.2).
+  Folders that do not exist are made, at most 32 deep, and stay. A push
+  target that lists a SecurityGroup the SKS has not (after the operations on
+  SecurityGroups, which come first) is Bad_ConfigurationError.
+  RolePermissions, GroupProperties and PushTargetProperties are
+  Bad_NotSupported.
+- **ElementModify.** Another SecurityPolicyUri or KeyLifetime invalidates all
+  keys of the SecurityGroup (§6.2.12.2), as InvalidateKeys does, and the new
+  ones are pushed (§8.4.2); a modification of neither keeps them. A push
+  target is connected to the SecurityGroups listed and no others; one with
+  other parameters is replaced (§8.6.1). All its SecurityGroups are pushed
+  (§8.6.2).
+- **Authorization.** CloseAndUpdate "may require different user credentials"
+  per element (§9.1.3.7.2): each needs what the Methods that make the change
+  need, next to what CloseAndUpdate needs. That is the channel (Sign at
+  least, or Bad_SecurityModeInsufficient), the Authorizer of the KeyService
+  and the AccessController for the Method:
+
+  | Element | Operations |
+  |---|---|
+  | SecurityGroup, Add | `OpAddSecurityGroup`, and `OpConfigureSecurityGroupFolders` for a new folder |
+  | SecurityGroup, Modify | `OpRemoveSecurityGroup` and those of Add, and `OpInvalidateKeys` where the keys are invalidated |
+  | SecurityGroup, Remove | `OpRemoveSecurityGroup` |
+  | PubSubKeyPushTarget | `OpConfigurePushTargets`, `OpConnectSecurityGroup` for every SecurityGroup listed and `OpDisconnectSecurityGroup` for every other it was connected to |
+
+- **One operation.** The update changes the SKS after the PubSub
+  configuration and its stores, in one change of the KeyService
+  (`security.KeyService.UpdateConfiguration`). When the SKS does not store it
+  the PubSub configuration is restored and the Method fails
+  (Bad_InternalError). `PubSubConfigurationUpdate.Revert` undoes both, or
+  nothing when one changed meanwhile (`server.ErrPubSubChanged`); a
+  SecurityGroup whose removal is undone has new keys, as after InvalidateKeys.
+  The functions of `KeyService.OnChange` and `KeyPusher.OnChange` run in the
+  PubSub transaction then: they do not change the PubSub configuration of the
+  server.
+
+Not supported: SubscribedDataSets references (Bad_NotSupported). The
+ConfigurationVersion of the file is ignored and that of the server is not
+updated.
 
 ## Security
 
@@ -770,7 +843,8 @@ have no keys.
 - Removing a push target cancels a push in progress and does not wait for
   it: a SetSecurityKeys request already sent may still be executed.
 
-Not supported: the PubSubKeyPushTargets of a PubSubConfiguration file.
+The PubSubKeyPushTargets of a PubSubConfiguration file:
+[SecurityGroups and push targets](#securitygroups-and-push-targets).
 
 ### SKS persistence
 
@@ -1036,7 +1110,10 @@ upgrade, with the server stopped:
 st, err := pubsubstore.OpenDir(ctx, dir, pubsubstore.Options{Owner: appURI})
 // namespaces is the NamespaceArray of the server.
 cfg, err := st.LoadPubSubConfiguration(ctx, namespaces)
-// Edit cfg until pubsub.Validate(cfg) returns nil.
+// Edit cfg until pubsub.Validate returns nil for its components:
+err = pubsub.Validate(&ua.PubSubConfigurationDataType{
+	PublishedDataSets: cfg.PublishedDataSets, Connections: cfg.Connections, Enabled: cfg.Enabled,
+})
 err = st.StorePubSubConfiguration(ctx, cfg, namespaces)
 err = st.Close()
 ```

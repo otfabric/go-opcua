@@ -50,6 +50,14 @@ func config(conns ...string) *ua.PubSubConfiguration2DataType {
 	return cfg
 }
 
+// withTop sets the top-level fields of cfg, with a NodeId in the namespace 2
+// of nsA.
+func withTop(cfg *ua.PubSubConfiguration2DataType) *ua.PubSubConfiguration2DataType {
+	cfg.DefaultSecurityKeyServices = []*ua.EndpointDescription{{EndpointURL: "opc.tcp://sks:4840", Server: &ua.ApplicationDescription{ApplicationURI: "urn:sks"}}}
+	cfg.ConfigurationProperties = []*ua.KeyValuePair{{Key: &ua.QualifiedName{Name: "Node"}, Value: ua.MustVariant(ua.NewNumericNodeID(2, 7))}}
+	return cfg
+}
+
 func encoded(t *testing.T, v any) []byte {
 	t.Helper()
 	b, err := ua.Encode(v)
@@ -130,6 +138,48 @@ func TestRoundTrip(t *testing.T) {
 	require.False(t, got.Enabled)
 	require.Empty(t, got.Connections)
 	require.Len(t, s.d.State(), 1)
+}
+
+// TestTopLevel: the DefaultSecurityKeyServices and ConfigurationProperties are
+// one record, only where there are any; the other fields of a file are not
+// stored. Its NodeIds are mapped.
+func TestTopLevel(t *testing.T) {
+	ctx := context.Background()
+	b := &fxstore.MemoryStore{}
+	s := openMem(t, b)
+	cfg := withTop(config())
+	in := withTop(config())
+	in.SecurityGroups = []*ua.SecurityGroupDataType{{Name: "not stored"}}
+	in.PubSubKeyPushTargets = []*ua.PubSubKeyPushTargetDataType{{ApplicationURI: "not stored"}}
+	require.NoError(t, s.StorePubSubConfiguration(ctx, in, nsA))
+	require.Len(t, s.d.State(), 3)
+	requireSame(t, cfg, load(t, s))
+	got, err := s.LoadPubSubConfiguration(ctx, []string{nsA[0], "urn:b", nsA[1], "urn:a"})
+	require.NoError(t, err)
+	require.Equal(t, uint16(3), got.ConfigurationProperties[0].Value.Value().(*ua.NodeID).Namespace())
+	_, err = s.LoadPubSubConfiguration(ctx, []string{nsA[0], "urn:b"})
+	require.ErrorIs(t, err, ErrNamespace)
+
+	top := &ua.PubSubConfiguration2DataType{ConfigurationProperties: cfg.ConfigurationProperties}
+	require.NoError(t, s.StorePubSubConfiguration(ctx, top, nsA))
+	requireSame(t, top, load(t, s))
+	_, err = s.LoadPubSubConfiguration(ctx, []string{nsA[0]})
+	require.ErrorIs(t, err, ErrNamespace)
+
+	require.NoError(t, s.StorePubSubConfiguration(ctx, config(), nsA))
+	requireSame(t, config(), load(t, s))
+	require.Len(t, s.d.State(), 2)
+
+	defer func(e func(any) ([]byte, error)) { encode = e }(encode)
+	encode = func(v any) ([]byte, error) {
+		if _, ok := v.(*ua.PubSubConfiguration2DataType); ok {
+			return nil, errors.New("no")
+		}
+		return ua.Encode(v)
+	}
+	err = s.StorePubSubConfiguration(ctx, withTop(config()), nsA)
+	require.ErrorContains(t, err, "the top-level fields: no")
+	require.Equal(t, fxstore.NotCommitted, fxstore.OutcomeOf(err))
 }
 
 // TestNamespaces: the NodeIds are mapped to the NamespaceArray of the
@@ -387,6 +437,7 @@ func TestOpenErrors(t *testing.T) {
 		"extra record":    func(m map[string][]byte) { m[k("conn/zz")] = []byte{1} },
 		"missing record":  func(m map[string][]byte) { delete(m, k(nameKey(connPrefix, "A"))) },
 		"bad record":      func(m map[string][]byte) { m[k(nameKey(connPrefix, "A"))] = []byte{1, 0, 7} },
+		"bad top":         func(m map[string][]byte) { m[k(topKey)] = []byte{1, 0, 7} },
 		"missing pds":     func(m map[string][]byte) { delete(m, k(nameKey(pdsPrefix, "Data"))) },
 		"pds of the conn": func(m map[string][]byte) { m[k(nameKey(pdsPrefix, "Data"))] = m[k(nameKey(connPrefix, "A"))] },
 		"renamed conn": func(m map[string][]byte) {

@@ -24,6 +24,10 @@ The records, by key in the namespace:
 	              NodeIds of the record are in (a list of strings as in
 	              root) and the structure in the OPC UA Binary encoding
 	              (Part 6 §5.2).
+	top           the DefaultSecurityKeyServices and
+	              ConfigurationProperties, where there are any: a
+	              PubSubConfiguration2DataType without other fields,
+	              written as conn/<h> is.
 
 \<h> is the first 16 bytes of the SHA-256 of the Name, in hexadecimal. The NodeIds of a record are mapped to the NamespaceArray of the server when it is loaded; a NodeId in a namespace the server does not have fails the load (ErrNamespace). An ExtensionObject the library has no Go type for is stored with its body as it is; its TypeId is mapped, the NodeIds in its body cannot be. What the server leaves out is not stored: the components with 0:NotPersisted TRUE (Part 14 §6.2.2 Table 4) and those a server.PubSubComponentOwner keeps, with what is below them.
 
@@ -118,7 +122,7 @@ Close closes the store, and the backend of OpenDir. Writes after Close fail with
 #### func (Store) LoadPubSubConfiguration
 
 ```go
-func (s *Store) LoadPubSubConfiguration(_ context.Context, namespaces []string) (*ua.PubSubConfigurationDataType, error)
+func (s *Store) LoadPubSubConfiguration(_ context.Context, namespaces []string) (*ua.PubSubConfiguration2DataType, error)
 ```
 
 LoadPubSubConfiguration returns the stored configuration with its NodeIds in the namespaces of namespaces, nil when the store holds none. A NodeId in a namespace that namespaces does not have fails with ErrNamespace. The configuration belongs to the caller.
@@ -142,7 +146,7 @@ Status returns the state of the domain of the store: its revision and whether it
 #### func (Store) StorePubSubConfiguration
 
 ```go
-func (s *Store) StorePubSubConfiguration(ctx context.Context, cfg *ua.PubSubConfigurationDataType, namespaces []string) error
+func (s *Store) StorePubSubConfiguration(ctx context.Context, cfg *ua.PubSubConfiguration2DataType, namespaces []string) error
 ```
 
 StorePubSubConfiguration makes cfg, its NodeIds in the namespaces of namespaces, the stored configuration in one atomic write of the records that change. It settles the store first. An error wraps fxstore.ErrNotCommitted when nothing of cfg is durable; any other error is an unknown outcome, which fences the store until Settle.

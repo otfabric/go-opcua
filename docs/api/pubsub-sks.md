@@ -257,6 +257,11 @@ type PullerOptions struct {
 	// Interval is how often the configuration is read; 0 is
 	// DefaultPullInterval.
 	Interval time.Duration
+	// DefaultSecurityKeyServices, if set, is called at every Sync: the
+	// SecurityKeyServices of the groups that have none (Part 14 §6.2.12.4),
+	// (*server.Server).PubSubDefaultSecurityKeyServices for the runtime of a
+	// server.
+	DefaultSecurityKeyServices func() []*ua.EndpointDescription
 	// Source is the Config of the KeySources the Puller starts; its
 	// SecurityGroupID, Client and Dial are set by the Puller. Its
 	// MinRetry and MaxRetry also bound the retries of the first fetch.

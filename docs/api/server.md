@@ -4381,6 +4381,8 @@ type PubSubChange struct {
 	// [PubSubConfigurationUpdate.Moved]; nil for the other changes.
 	Moved []PubSubComponentMove
 
+	// top: the top-level fields changed too, which the hook does not see.
+
 	// ids are the components before the change by path, for a
 	// PubSubConfigurationRestorer; nil for another hook.
 
@@ -4458,7 +4460,10 @@ type PubSubConfigurationStore interface {
 	// NodeId in a namespace the server does not have included, fails the
 	// restore: the server does not start with a configuration other than
 	// the latest one.
-	LoadPubSubConfiguration(ctx context.Context, namespaces []string) (*ua.PubSubConfigurationDataType, error)
+	//
+	// The SecurityGroups and PubSubKeyPushTargets of a configuration are kept
+	// by the stores of the Security Key Service (package pubsub/sksstore).
+	LoadPubSubConfiguration(ctx context.Context, namespaces []string) (*ua.PubSubConfiguration2DataType, error)
 	// StorePubSubConfiguration makes cfg, whose NodeIds are in the
 	// namespaces of namespaces, the stored configuration, all or nothing.
 	// It returns nil when cfg is durable. On an error the server does not
@@ -4467,8 +4472,10 @@ type PubSubConfigurationStore interface {
 	// configuration it held before, or refuse later writes until it does,
 	// so that a restarted server never starts with a change it did not
 	// apply. cfg leaves out the components with 0:NotPersisted TRUE and
-	// those a [PubSubComponentOwner] keeps; the store does not keep it.
-	StorePubSubConfiguration(ctx context.Context, cfg *ua.PubSubConfigurationDataType, namespaces []string) error
+	// those a [PubSubComponentOwner] keeps; the store does not keep it. It has
+	// the PublishedDataSets, the Connections, Enabled, the
+	// DefaultSecurityKeyServices and the ConfigurationProperties.
+	StorePubSubConfiguration(ctx context.Context, cfg *ua.PubSubConfiguration2DataType, namespaces []string) error
 }
 ```
 
@@ -4492,6 +4499,9 @@ type PubSubConfigurationUpdate struct {
 	// new one and not listed. Computed in the PubSub transaction.
 	Moved []PubSubComponentMove
 
+	// The top-level fields before and after, and the undo of the changes of
+	// SecurityGroups and push targets (nil: none).
+
 }
 ```
 
@@ -4511,7 +4521,7 @@ Created reports whether the update added the component id to the PubSub runtime:
 func (u *PubSubConfigurationUpdate) Revert() error
 ```
 
-Revert restores the configuration the update replaced, provided the configuration is still the one the update applied: else it changes nothing and returns ErrPubSubChanged. It does nothing for an update that applied no changes. The ids the update used stay released.
+Revert restores the configuration the update replaced, provided the configuration is still the one the update applied: else it changes nothing and returns ErrPubSubChanged. It does nothing for an update that applied no changes. The ids the update used stay released. A SecurityGroup the update removed comes back with new keys (pubsub/security.KeyService.UpdateConfiguration).
 
 Revert is safe for concurrent use: calls run one after the other in the PubSub transaction, and those after the first that restored the configuration do nothing.
 
@@ -5322,7 +5332,7 @@ SecurityKeyService is a KeyService published in the address space of a server by
 func (h *SecurityKeyService) Close()
 ```
 
-Close detaches the server from the KeyService and the KeyPusher: groups and push targets added or removed later no longer change the address space. The methods stay registered, and the KeyPusher stays open.
+Close detaches the server from the KeyService and the KeyPusher: groups and push targets added or removed later no longer change the address space, and CloseAndUpdate does not change them. The methods stay registered, and the KeyPusher stays open.
 
 #### func (SecurityKeyService) KeyService
 
@@ -5675,7 +5685,7 @@ EnableSecurityKeyPush makes the server a target of SetSecurityKeys (Part 14 §9.
 
 The method only runs over a SignAndEncrypt secure channel and for callers the SKSAuthorizer allows. Unknown groups are Bad\_NotFound, a policy other than the ring's Bad\_SecurityPolicyRejected and keys of the wrong length Bad\_SecurityChecksFailed (as open62541). Call it before Start.
 
-"The OPC UA Client calling this Method shall be the SKS application with the ApplicationUri that matches the ApplicationUri in the SecurityKeyServices parameter of the WriterGroup, ReaderGroup or DataSetReader objects using the SecurityGroupId" (§9.1.3.3): on a server with a PubSub runtime ([WithPubSub](#func-withpubsub)), or with the option [SKSConfiguration](#func-sksconfiguration), the client certificate of the secure channel must be for the ApplicationUri of an element of the SecurityKeyServices of a WriterGroup, ReaderGroup or DataSetReader of the configuration that secures messages with the SecurityGroupId (a DataSetReader without SecurityKeyServices has those of its ReaderGroup, §6.2.9.11), else the call is Bad\_UserAccessDenied: also when the configuration has no such object, or none of them names an SKS. Without either there is no configuration to compare with, and the Authorizer alone decides.
+"The OPC UA Client calling this Method shall be the SKS application with the ApplicationUri that matches the ApplicationUri in the SecurityKeyServices parameter of the WriterGroup, ReaderGroup or DataSetReader objects using the SecurityGroupId" (§9.1.3.3): on a server with a PubSub runtime ([WithPubSub](#func-withpubsub)), or with the option [SKSConfiguration](#func-sksconfiguration), the client certificate of the secure channel must be for the ApplicationUri of an element of the SecurityKeyServices of a WriterGroup, ReaderGroup or DataSetReader of the configuration that secures messages with the SecurityGroupId (a DataSetReader without SecurityKeyServices has those of its ReaderGroup, §6.2.9.11, and a group without has the DefaultSecurityKeyServices of the server, §6.2.12.4), else the call is Bad\_UserAccessDenied: also when the configuration has no such object, or none of them names an SKS. Without either there is no configuration to compare with, and the Authorizer alone decides.
 
 #### func (Server) EnableSecurityKeyService
 
@@ -5699,6 +5709,8 @@ AddSecurityGroup adjusts a MaxPastKeyCount + MaxFutureKeyCount above 65534 (see 
 GetSecurityKeys and GetSecurityGroup only run over a SignAndEncrypt secure channel, the other methods, which carry no keys, over a Sign channel too ("at least a signed communication channel", §8.4.2, §8.4.3, §8.5.2, §8.5.3; Bad\_SecurityModeInsufficient); all of them only for callers the Authorizer of ks allows (Bad\_UserAccessDenied). Call it once, before Start.
 
 With the option [SKSKeyPusher](#func-skskeypusher) it implements the push model too: the Methods AddPushTarget, RemovePushTarget, AddPushTargetFolder and RemovePushTargetFolder of PublishSubscribe.KeyPushTargets (i=25440) and of every folder below it, and a PubSubKeyPushTargetType node per push target with its Properties, ConnectSecurityGroups, DisconnectSecurityGroups and TriggerKeyUpdate, and a HasPushedSecurityGroup reference to every SecurityGroup connected to it. These Methods also run over a Sign channel (§8.6.3 to §8.7.3).
+
+On a server with [WithPubSub](#func-withpubsub) the PubSubConfiguration file has the SecurityGroups and push targets, and CloseAndUpdate changes them (§9.1.3.7.2, §9.1.3.7.6), with the demands of the Methods above for each element. ks and the KeyPusher then call the functions of their OnChange within the PubSub transaction: those do not change the PubSub configuration of the server.
 
 #### func (Server) Endpoints
 
@@ -5827,6 +5839,14 @@ func (s *Server) PubSubComponentID(nodeID *ua.NodeID) (pubsub.ComponentID, bool)
 ```
 
 PubSubComponentID returns the PubSub component of an object of the information model.
+
+#### func (Server) PubSubDefaultSecurityKeyServices
+
+```go
+func (s *Server) PubSubDefaultSecurityKeyServices() []*ua.EndpointDescription
+```
+
+PubSubDefaultSecurityKeyServices returns the DefaultSecurityKeyServices of the PubSub configuration: those of the groups and DataSetReaders that have no SecurityKeyServices (Part 14 §6.2.12.4). CloseAndUpdate sets them, and [WithPubSubStore](#func-withpubsubstore) keeps them. It is the DefaultSecurityKeyServices of an sks.Puller on the runtime of the server. The caller does not change the elements.
 
 #### func (Server) PubSubNodeID
 

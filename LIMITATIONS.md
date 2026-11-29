@@ -106,10 +106,13 @@ behaviour you may notice, and the deviations of peers are in
   Methods of Part 81 are not implemented, and Parts 82 to 84 are not implemented. None of the pinned references of opcua-interop
   implements UAFX, so it is tested against go-opcua only (see [docs/uafx.md](docs/uafx.md#limits)).
 - Time-scheduled Ethernet (TSN) and AMQP over WebSockets.
+- The PubSubConfiguration file (Part 14 §9.1.3.7): CloseAndUpdate refuses
+  SubscribedDataSets, the RolePermissions and GroupProperties of a
+  SecurityGroup and the PushTargetProperties of a PubSubKeyPushTarget
+  (Bad_NotSupported), ignores the ConfigurationVersion and does not update
+  it (§9.1.3.7.6).
 - The push model of the Security Key Service (Part 14 §8.6, §8.7,
-  `security.KeyPusher`, `server.SKSKeyPusher`, v1.43.0): no
-  PubSubKeyPushTargets in the PubSubConfiguration file (§8.6.2). The
-  previous key is not pushed: SetSecurityKeys (§9.1.3.3) has no argument for
+  `security.KeyPusher`, `server.SKSKeyPusher`, v1.43.0): the previous key is not pushed: SetSecurityKeys (§9.1.3.3) has no argument for
   it. A target (`EnableSecurityKeyPush`) has one KeyRing per SecurityGroupId:
   objects that name different SKS for the same SecurityGroupId share it, and
   each of those SKS may set its keys. The
@@ -132,9 +135,10 @@ behaviour you may notice, and the deviations of peers are in
   Methods and the PubSubConfiguration file) lives in memory unless
   `server.WithPubSubStore` persists it (Part 14 §9.1.2, `server/pubsubstore`,
   v1.43.0). The store keeps the configuration of PublishSubscribe, its
+  DefaultSecurityKeyServices and ConfigurationProperties, its
   PublishedDataSets and PubSubConnections with their groups, writers and
-  readers; not the SecurityGroups, their keys and the PubSubKeyPushTargets
-  (§8), and not the ID reservations of ReserveIds, which end with their
+  readers; not the SecurityGroups and PubSubKeyPushTargets
+  (`pubsub/sksstore` keeps those), their keys, and not the ID reservations of ReserveIds, which end with their
   session (§9.1.3.7.5). A change made on the runtime directly
   (`Server.PubSub()`) is written with the next change made through the
   server, or by `Server.PersistPubSubConfiguration`. A component another

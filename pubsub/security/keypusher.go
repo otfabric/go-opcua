@@ -181,7 +181,9 @@ func (p *KeyPusher) Close() error {
 // OnChange registers a function called after a push target or folder was
 // added or removed, a SecurityGroup connected or disconnected, or a push
 // ended; applicationURI is that of the target, "" for a folder. The
-// returned function unregisters it. The function must not block.
+// returned function unregisters it. The function must not block, and on a
+// server whose CloseAndUpdate changes push targets must not change the PubSub
+// configuration of the server.
 func (p *KeyPusher) OnChange(fn func(applicationURI string)) (cancel func()) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

@@ -3,11 +3,13 @@
 package server
 
 import (
+	"context"
 	"encoding/binary"
 	"testing"
 	"time"
 
 	"github.com/otfabric/go-opcua/pubsub"
+	pubsubsec "github.com/otfabric/go-opcua/pubsub/security"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -55,6 +57,20 @@ func FuzzPubSubConfigUpdate(f *testing.F) {
 	f.Add(added, cat(ref(add|conn, 0, 0, 0), ref(add|wg, 0, 0, 0), ref(add|w, 0, 0, 0), ref(add|rg, 0, 0, 0), ref(add|r, 0, 0, 0)))
 	f.Add(added, cat(ref(add|w, 0, 0, 0), ref(rm|conn, 0, 0, 0), ref(0xffff, 9, 9, 9)))
 	f.Add([]byte("garbage"), ref(add|conn, 0, 0, 0))
+	group := func(name string) *ua.SecurityGroupDataType {
+		return &ua.SecurityGroupDataType{Name: name, SecurityPolicyURI: pubsubsec.PolicyURIAes128CTR, KeyLifetime: 1e6, MaxPastKeyCount: 1, SecurityGroupFolder: []string{"f"}}
+	}
+	target := func(uri string, groups ...string) *ua.PubSubKeyPushTargetDataType {
+		return &ua.PubSubKeyPushTargetDataType{ApplicationURI: uri, EndpointURL: "opc.tcp://h:4840", SecurityPolicyURI: ua.SecurityPolicyURIBasic256Sha256, RequestedKeyCount: 3,
+			RetryInterval: 1e6, SecurityGroups: groups, PushTargetFolder: []string{"f"}}
+	}
+	sksFile := fuzzFile(&ua.PubSubConfiguration2DataType{
+		SecurityGroups:       []*ua.SecurityGroupDataType{group("sg"), group(""), group("other")},
+		PubSubKeyPushTargets: []*ua.PubSubKeyPushTargetDataType{target("urn:t", "other"), target("urn:u", "sg", "SecurityGroup1")},
+	})
+	sg, tg := ua.PubSubConfigurationRefMaskReferenceSecurityGroup, ua.PubSubConfigurationRefMaskReferencePushTarget
+	f.Add(sksFile, cat(ref(mod|sg, 0, 0, 0), ref(add|sg, 0, 0, 1), ref(add|sg, 0, 0, 2), ref(mod|tg, 0, 0, 0), ref(add|tg, 0, 0, 1)))
+	f.Add(sksFile, cat(ref(rm|sg, 0, 0, 0), ref(rm|tg, 0, 0, 0), ref(add|sg, 0, 0, 0), ref(add|tg, 0, 0, 0)))
 	f.Fuzz(func(t *testing.T, file, refBytes []byte) {
 		cfg, sc := decodeConfigFile(file)
 		if sc != ua.StatusOK {
@@ -69,12 +85,42 @@ func FuzzPubSubConfigUpdate(f *testing.F) {
 			refBytes = refBytes[5:]
 		}
 		u := newConfigUpdate(cfg, fuzzBaseConfig(), ua.MustVariant(uint16(9)), map[uint16]bool{}, map[uint16]bool{})
+		ks := pubsubsec.NewKeyService()
+		p, err := pubsubsec.NewKeyPusher(ks, pubsubsec.KeyPusherConfig{Dial: func(context.Context, pubsubsec.PushTarget) (pubsubsec.PushSession, error) {
+			return nil, ua.StatusBadServerNotConnected
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = p.Close() }()
+		if err := ks.AddSecurityGroup(pubsubsec.SecurityGroupConfig{SecurityGroupID: "sg", SecurityPolicyURI: pubsubsec.PolicyURIAes256CTR, KeyLifetime: time.Hour}); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.AddPushTarget(pubsubsec.PushTarget{ApplicationURI: "urn:t", EndpointURL: "opc.tcp://h:4840", SecurityPolicyURI: ua.SecurityPolicyURIBasic256Sha256, RequestedKeyCount: 3, RetryInterval: time.Hour}); err != nil {
+			t.Fatal(err)
+		}
+		h := &SecurityKeyService{ks: ks, push: &pushTargets{p: p}}
+		u.sks = h.newUpdate(func(pubsubsec.Operation, string, uint32) ua.StatusCode { return ua.StatusOK })
 		results := u.run(refs)
 		if len(results) != len(refs) {
 			t.Fatalf("%d results for %d references", len(results), len(refs))
 		}
 		if err := pubsub.Validate(u.cfg); err != nil {
 			t.Fatalf("invalid configuration after %v: %v", results, err)
+		}
+		// What was staged can be made, and undone.
+		undo, err := u.sks.commit()
+		if err != nil {
+			t.Fatalf("the SKS refuses what was staged (%v): %v", results, err)
+		}
+		if err := undo(); err != nil {
+			t.Fatalf("undo: %v", err)
+		}
+		if g := ks.SecurityGroups(); len(g) != 1 || g[0].SecurityGroupID != "sg" || g[0].SecurityPolicyURI != pubsubsec.PolicyURIAes256CTR {
+			t.Fatalf("SecurityGroups after the undo: %v", g)
+		}
+		if x := p.PushTargets(); len(x) != 1 || x[0].ApplicationURI != "urn:t" || len(x[0].SecurityGroups) != 0 {
+			t.Fatalf("push targets after the undo: %v", x)
 		}
 	})
 }

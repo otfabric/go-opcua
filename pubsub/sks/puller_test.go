@@ -138,6 +138,41 @@ func TestPullGroups(t *testing.T) {
 		WriterGroups: []*ua.WriterGroupDataType{nil}, ReaderGroups: []*ua.ReaderGroupDataType{nil, {DataSetReaders: []*ua.DataSetReaderDataType{nil}}},
 	})
 	assert.Len(t, pullGroups(cfg, nil), 2)
+
+	// The DefaultSecurityKeyServices are those of what has none (§6.2.12.4).
+	def := pullEndpoint("opc.tcp://default")
+	assert.Equal(t, map[string][]*ua.EndpointDescription{"sg": {ep}, "rd": {ep}}, pullGroups(securedConfig(ep), []*ua.EndpointDescription{def}))
+	assert.Equal(t, map[string][]*ua.EndpointDescription{"sg": {def}, "rd": {def}}, pullGroups(securedConfig(), []*ua.EndpointDescription{push, def}))
+	assert.Empty(t, pullGroups(securedConfig(), nil))
+}
+
+// TestPullerDefaultServices: a Puller takes the keys of a group that names no
+// SKS from the DefaultSecurityKeyServices (OPC 10000-14 §6.2.12.4), once there
+// are any.
+func TestPullerDefaultServices(t *testing.T) {
+	ks := newKeyService(t, time.Hour, 1)
+	s := startSKS(t, ks)
+	wg := pubsub.WriterGroup("WG", 1, time.Hour)
+	wg.SecurityMode, wg.SecurityGroupID = encrypt, "sg"
+	rt, err := pubsub.New(pubsub.NewConfiguration(nil, pubsub.AttachWriterGroups(pubsub.UDPConnection("C", "opc.udp://127.0.0.1:4840", uint16(1)), wg)))
+	require.NoError(t, err)
+	cleanup.Register(t, func() { _ = rt.Close() })
+	var mu sync.Mutex
+	var defaults []*ua.EndpointDescription
+	p, err := NewPuller(rt, PullerOptions{Dial: testDialer(t).Dial, Interval: 10 * time.Millisecond,
+		DefaultSecurityKeyServices: func() []*ua.EndpointDescription {
+			mu.Lock()
+			defer mu.Unlock()
+			return defaults
+		}})
+	require.NoError(t, err)
+	cleanup.Register(t, func() { _ = p.Close() })
+	p.Sync()
+	require.Empty(t, p.SecurityGroups())
+	mu.Lock()
+	defaults = []*ua.EndpointDescription{pullEndpoint(s.url)}
+	mu.Unlock()
+	require.Eventually(t, func() bool { return len(p.SecurityGroups()) == 1 }, 20*time.Second, 10*time.Millisecond)
 }
 
 // TestPuller: a Puller supplies the keys of the secured groups from the SKS
