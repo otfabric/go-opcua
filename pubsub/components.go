@@ -514,7 +514,7 @@ func (p *PubSub) pdsByName(name string) *publishedDataSet {
 func (p *PubSub) pdsNames() dataSets {
 	m := make(dataSets, len(p.pdss))
 	for _, d := range p.pdss {
-		m[d.name] = d.action != nil
+		m[d.name] = sourceKind(d.cfg.DataSetSource)
 	}
 	return m
 }
@@ -805,7 +805,7 @@ func (p *PubSub) addWriterLocked(g *writerGroup, in *ua.DataSetWriterDataType) (
 			return 0, configErr(path, "DataSetWriterId %d is used by writer %q", in.DataSetWriterID, w.name)
 		}
 	}
-	action := in.DataSetName != "" && p.pdsNames()[in.DataSetName]
+	action := in.DataSetName != "" && p.pdsNames()[in.DataSetName] == dataSetAction
 	switch {
 	case action && g.conn.broker && (g.brokerTS == nil || g.brokerTS.QueueName == ""):
 		return 0, configErr(path, "an Action writer needs the QueueName of its group (the request queue)")

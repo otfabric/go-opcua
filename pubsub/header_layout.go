@@ -143,7 +143,7 @@ func validateGroupLayout(path string, enc encoding, pub *ua.Variant, wg *ua.Writ
 // WriterGroup with a HeaderLayoutUri.
 func validateWriterLayout(path string, enc encoding, uri string, w *ua.DataSetWriterDataType, pds dataSets) error {
 	l, ok := headerLayouts[uri]
-	if !ok || pds[w.DataSetName] {
+	if !ok || pds[w.DataSetName] == dataSetAction {
 		return nil
 	}
 	mask := uint32(DefaultUADPDataSetMessageContentMask)
@@ -160,6 +160,10 @@ func validateWriterLayout(path string, enc encoding, uri string, w *ua.DataSetWr
 	case !l.dataSetMessage.fits(mask):
 		return layoutMismatch(path, uri, "DataSetMessageContentMask", mask)
 	case !l.field.fits(uint32(w.DataSetFieldContentMask)):
+		return layoutMismatch(path, uri, "DataSetFieldContentMask", uint32(w.DataSetFieldContentMask))
+	case l.enc == encJSON && pds[w.DataSetName] == dataSetEvents && w.DataSetFieldContentMask&^ua.DataSetFieldContentMaskRawData != 0:
+		// "The value shall be 0 or 0x20 if the MessageType is ua-event"
+		// (Tables A.19 and A.21).
 		return layoutMismatch(path, uri, "DataSetFieldContentMask", uint32(w.DataSetFieldContentMask))
 	case l.keyFrames != 0 && w.KeyFrameCount != l.keyFrames:
 		return layoutMismatch(path, uri, "KeyFrameCount", w.KeyFrameCount)

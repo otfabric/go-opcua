@@ -102,6 +102,19 @@ func TestHeaderLayoutWriters(t *testing.T) {
 		}, ""},
 		{"multiple", "JSON-NetworkMessage", "p", func(wg group) { *jsonGroupMask(wg) |= 0x70 }, ""},
 		{"multiple, SingleDataSetMessage", "JSON-NetworkMessage", "p", func(wg group) { *jsonGroupMask(wg) |= 0x4 }, "NetworkMessageContentMask"},
+		{"single, events", "JSON-DataSetMessage", "p", func(wg group) {
+			wg.DataSetWriters[0].DataSetName = "events"
+			wg.DataSetWriters[0].DataSetFieldContentMask = ua.DataSetFieldContentMaskRawData
+		}, ""},
+		{"single, events, DataSetFieldContentMask", "JSON-DataSetMessage", "p", func(wg group) {
+			wg.DataSetWriters[0].DataSetName = "events"
+			wg.DataSetWriters[0].DataSetFieldContentMask = ua.DataSetFieldContentMaskStatusCode
+		}, "DataSetFieldContentMask"},
+		{"multiple, DataSetFieldContentMask", "JSON-NetworkMessage", "p", func(wg group) { wg.DataSetWriters[0].DataSetFieldContentMask = ua.DataSetFieldContentMaskStatusCode }, ""},
+		{"multiple, events, DataSetFieldContentMask", "JSON-NetworkMessage", "p", func(wg group) {
+			wg.DataSetWriters[0].DataSetName = "events"
+			wg.DataSetWriters[0].DataSetFieldContentMask = ua.DataSetFieldContentMaskStatusCode | ua.DataSetFieldContentMaskRawData
+		}, "DataSetFieldContentMask"},
 		{"other mapping", "JSON-Minimal", "p", func(wg group) { wg.HeaderLayoutURI = layoutURI + "UADP-Dynamic" }, "message mapping"},
 		{"custom", "urn:custom", uint32(1), func(wg group) { uadpGroup(wg).NetworkMessageContentMask = 0x7f }, ""},
 	} {
@@ -115,7 +128,7 @@ func TestHeaderLayoutWriters(t *testing.T) {
 			if groupEncoding("", wg.MessageSettings) == encJSON || tc.pub == "p" {
 				c = MQTTConnection("c", "mqtt://localhost:1883", tc.pub, MappingJSON)
 			}
-			pds := []*ua.PublishedDataSetDataType{testPDS("pds")}
+			pds := []*ua.PublishedDataSetDataType{testPDS("pds"), severityEvents("events")}
 			check := func(err error) {
 				if tc.err == "" {
 					require.NoError(t, err)

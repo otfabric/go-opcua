@@ -259,6 +259,48 @@ func TestRawDataEvents(t *testing.T) {
 	require.Equal(t, uint16(5), m.Fields[0].Value.Value.Value())
 }
 
+// TestJSONEvents: "For MessageType "ua-event", only Variant or RawData encoding
+// shall be allowed. If bits for DataValue encoding are set, the Variant
+// encoding shall be used" (Part 14 §7.2.5.4.1).
+func TestJSONEvents(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		mask ua.DataSetFieldContentMask
+		want string
+	}{
+		"Variant":               {0, `"Severity":{"UaType":5,"Value":5}`},
+		"RawData":               {ua.DataSetFieldContentMaskRawData, `"Severity":5`},
+		"DataValue":             {ua.DataSetFieldContentMaskStatusCode | ua.DataSetFieldContentMaskSourceTimestamp, `"Severity":{"UaType":5,"Value":5}`},
+		"DataValue and RawData": {ua.DataSetFieldContentMaskStatusCode | ua.DataSetFieldContentMaskRawData, `"Severity":{"UaType":5,"Value":5}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			url := memURL(t)
+			es := &fakeEvents{}
+			w := DataSetWriter("w", 1, "events")
+			w.DataSetFieldContentMask = tc.mask
+			newRuntime(t, NewConfiguration([]*ua.PublishedDataSetDataType{severityEvents("events")},
+				AttachWriterGroups(brokerConnection("pub", url, "p", MappingJSON), JSONWriterGroup("wg", 1, 10*time.Millisecond, "q", w))), WithEventSource(es))
+			require.Eventually(t, es.subscribed, 5*time.Second, time.Millisecond)
+			es.emit(ua.MustVariant(uint16(5)))
+			waitSentTo(t, url, 1)
+			require.Contains(t, string(bus.sentTo(url)[0].Payload), tc.want)
+		})
+	}
+}
+
+// severityEvents is a PublishedDataSet of events with their Severity.
+func severityEvents(name string) *ua.PublishedDataSetDataType {
+	return &ua.PublishedDataSetDataType{
+		Name:            name,
+		DataSetMetaData: &ua.DataSetMetaDataType{Fields: []*ua.FieldMetaData{{Name: "Severity", BuiltInType: uint8(ua.TypeIDUint16), DataType: ua.NewNumericNodeID(0, 5), ValueRank: -1}}},
+		DataSetSource: ua.NewExtensionObject(&ua.PublishedEventsDataType{
+			EventNotifier:  ua.NewNumericNodeID(0, 2253),
+			SelectedFields: []*ua.SimpleAttributeOperand{{BrowsePath: []*ua.QualifiedName{{Name: "Severity"}}, AttributeID: ua.AttributeIDValue}},
+		}),
+	}
+}
+
 // TestUnreadRawData: a DataSetMessage that cannot be decoded costs the readers
 // that take it only: "A Subscriber can skip DataSetMessages" it does not expect
 // (Part 14 §7.2.4.5.2).

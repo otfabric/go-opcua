@@ -428,6 +428,12 @@ func (p *PubSub) buildMessages(w *dataSetWriter, vals []*ua.DataValue, now time.
 				// "The fields of Event DataSetMessages shall be encoded
 				// as Variant" (Part 14 §7.2.4.5.7).
 				dsm.FieldEncoding = message.FieldEncodingVariant
+			} else if dsm.FieldEncoding == message.FieldEncodingDataValue {
+				// "For MessageType "ua-event", only Variant or RawData
+				// encoding shall be allowed. If bits for DataValue
+				// encoding are set, the Variant encoding shall be used"
+				// (§7.2.5.4.1).
+				dsm.FieldEncoding, dsm.FieldContentMask = message.FieldEncodingVariant, 0
 			}
 			for i, v := range ev {
 				dsm.Fields = append(dsm.Fields, p.field(w, dsm.FieldEncoding, i, &ua.DataValue{EncodingMask: ua.DataValueValue, Value: v}))

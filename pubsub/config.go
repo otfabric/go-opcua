@@ -302,7 +302,7 @@ func Validate(cfg *ua.PubSubConfigurationDataType) error {
 		if _, dup := pdsNames[pds.Name]; dup {
 			return configErr(path, "duplicate name")
 		}
-		pdsNames[pds.Name] = isActionSource(pds.DataSetSource)
+		pdsNames[pds.Name] = sourceKind(pds.DataSetSource)
 	}
 	connNames := map[string]bool{}
 	for i, c := range cfg.Connections {
@@ -392,8 +392,26 @@ func validatePublishedDataSet(path string, pds *ua.PublishedDataSetDataType) err
 }
 
 // dataSets are the names of the PublishedDataSets of a configuration, each
-// with whether it is a PublishedAction.
-type dataSets map[string]bool
+// with the kind of its DataSetSource.
+type dataSets map[string]dataSetKind
+
+type dataSetKind uint8
+
+const (
+	dataSetItems dataSetKind = iota
+	dataSetEvents
+	dataSetAction
+)
+
+func sourceKind(src *ua.ExtensionObject) dataSetKind {
+	if isActionSource(src) {
+		return dataSetAction
+	}
+	if _, ok := eoValue(src).(*ua.PublishedEventsDataType); ok {
+		return dataSetEvents
+	}
+	return dataSetItems
+}
 
 // isActionSource reports whether a DataSetSource is a PublishedAction (or a
 // PublishedActionMethod).
@@ -407,7 +425,7 @@ func isActionSource(src *ua.ExtensionObject) bool {
 
 func hasActionWriter(ws []*ua.DataSetWriterDataType, pds dataSets) bool {
 	for _, w := range ws {
-		if w != nil && pds[w.DataSetName] {
+		if w != nil && pds[w.DataSetName] == dataSetAction {
 			return true
 		}
 	}
@@ -597,7 +615,7 @@ func validateWriterGroup(path, profile string, broker bool, pub *ua.Variant, wg 
 	// requests.
 	actions := len(wg.DataSetWriters) > 0
 	for _, w := range wg.DataSetWriters {
-		if w == nil || !pds[w.DataSetName] {
+		if w == nil || pds[w.DataSetName] != dataSetAction {
 			actions = false
 		}
 	}
