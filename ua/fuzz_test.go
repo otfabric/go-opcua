@@ -3,6 +3,7 @@
 package ua
 
 import (
+	"bytes"
 	"testing"
 
 	"github.com/otfabric/go-opcua/id"
@@ -42,9 +43,15 @@ func FuzzNodeIDDecode(f *testing.F) {
 	})
 }
 
+// FuzzExtensionObjectDecode: what decodes encodes again, to bytes that
+// decode to the same object: one pass reaches the fixed point, and the body
+// of an opaque object is that of the input.
 func FuzzExtensionObjectDecode(f *testing.F) {
 	f.Add([]byte{0x00, 0x00, 0x00})
 	f.Add([]byte{0x01, 0x00, 0x0d, 0x01, 0x00, 0x00, 0x00, 0x00})
+	for _, c := range rtCases() {
+		f.Add(c.wire)
+	}
 	f.Fuzz(func(t *testing.T, data []byte) {
 		e := new(ExtensionObject)
 		consumed, err := e.Decode(data)
@@ -53,6 +60,25 @@ func FuzzExtensionObjectDecode(f *testing.F) {
 		}
 		if consumed > len(data) {
 			t.Fatalf("Decode consumed %d bytes but input was %d", consumed, len(data))
+		}
+		first, err := e.Encode()
+		if err != nil {
+			t.Fatalf("what decoded does not encode: %v", err)
+		}
+		if body, _, ok := e.opaqueBody(); ok && !bytes.HasSuffix(data[:consumed], body) {
+			t.Fatalf("the opaque body %x is not that of %x", body, data[:consumed])
+		}
+		again := new(ExtensionObject)
+		n, err := again.Decode(first)
+		if err != nil || n != len(first) {
+			t.Fatalf("%x does not decode again: %d, %v", first, n, err)
+		}
+		if again.EncodingMask != e.EncodingMask || !bytes.Equal(again.RawBody, e.RawBody) || (again.Value == nil) != (e.Value == nil) {
+			t.Fatalf("%#v became %#v", e, again)
+		}
+		second, err := again.Encode()
+		if err != nil || !bytes.Equal(first, second) {
+			t.Fatalf("%x became %x: %v", first, second, err)
 		}
 	})
 }

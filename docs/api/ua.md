@@ -403,7 +403,7 @@ TypeDefinitionDisplayName returns a display string for a type definition NodeID 
 func UndecodedBody(eo *ExtensionObject) ([]byte, bool)
 ```
 
-UndecodedBody returns the binary body of an ExtensionObject that no Go type decoded: the RawBody the binary decoder keeps, or the \[]byte Value the JSON and XML decoders keep. It returns false for an ExtensionObject that has a decoded Value, no TypeId or no binary body.
+UndecodedBody returns the binary body of an ExtensionObject that no Go type decoded: the RawBody the binary decoder keeps, or the \[]byte Value the JSON and XML decoders keep. It returns false for an ExtensionObject that has a decoded Value, no TypeId or no binary body. The body is not copied.
 
 ### func VariantAs
 
@@ -1313,12 +1313,27 @@ type ExtensionObject struct {
 	// then. It lets a user decode a type whose encoding NodeId depends on
 	// the namespace table of the peer (a type of a companion
 	// specification such as the ApplicationRecordDataType of Part 12),
-	// which cannot be registered once for every peer. Encode ignores it.
+	// which cannot be registered once for every peer.
+	//
+	// RawBody is a copy: it does not alias the input of Decode. When Value
+	// is nil, Encode, EncodeJSON and EncodeXML write it back unchanged; a
+	// Value that is set takes precedence over it. It is empty but not nil
+	// for a body of length zero, and nil for a body with the null length.
 	RawBody []byte
 }
 ```
 
 ExtensionObject is encoded as sequence of bytes prefixed by the NodeId of its DataTypeEncoding and the number of bytes encoded.
+
+An object whose body Decode does not decode is opaque: it keeps its TypeID, its EncodingMask and its body, and Encode writes them back as they were read. The states Decode distinguishes are
+
+  - no body: EncodingMask is ExtensionObjectEmpty, Value and RawBody are nil;
+  - the null length (-1): EncodingMask says which body it is, Value and RawBody are nil;
+  - a binary body of a type that is registered: Value is a pointer to the structure;
+  - a binary body of any other type, and one of length zero that is no body of its registered type: Value is nil and RawBody holds it;
+  - an XML body, of any type: Value is an \*[XMLElement](#type-xmlelement) that holds the UTF-8 text, which is not parsed.
+
+The bytes that follow the structure in the body of a registered type are not kept.
 
 Specification: Part 6, 5.2.2.15.
 

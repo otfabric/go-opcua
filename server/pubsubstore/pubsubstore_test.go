@@ -529,3 +529,28 @@ func TestConcurrent(t *testing.T) {
 	final := encoded(t, load(t, s))
 	require.True(t, slices.ContainsFunc(cfgs, func(c *ua.PubSubConfigurationDataType) bool { return bytes.Equal(encoded(t, c), final) }))
 }
+
+// TestOpaqueExtensionObject: an ExtensionObject the library has no Go type
+// for is stored and restored with its body. Its TypeId is mapped to the
+// NamespaceArray of the server; what its body holds is not known, so the
+// NodeIds in it are not.
+func TestOpaqueExtensionObject(t *testing.T) {
+	ctx := context.Background()
+	s := openMem(t, &fxstore.MemoryStore{})
+	body := encoded(t, ua.NewNumericNodeID(2, 7))
+	cfg := config("A")
+	cfg.Connections[0].TransportSettings = &ua.ExtensionObject{EncodingMask: ua.ExtensionObjectBinary, TypeID: ua.NewNumericExpandedNodeID(2, 4711), RawBody: body}
+	require.NoError(t, s.StorePubSubConfiguration(ctx, cfg, nsA))
+	requireSame(t, cfg, load(t, s))
+
+	swapped := slices.Clone(nsA)
+	swapped[2], swapped[3] = swapped[3], swapped[2]
+	got, err := s.LoadPubSubConfiguration(ctx, swapped)
+	require.NoError(t, err)
+	ts := got.Connections[0].TransportSettings
+	require.Equal(t, uint16(3), ts.TypeID.NodeID.Namespace())
+	require.Equal(t, body, ts.RawBody)
+	// Written back on the new table and read on the old one: unchanged.
+	require.NoError(t, s.StorePubSubConfiguration(ctx, got, swapped))
+	requireSame(t, cfg, load(t, s))
+}

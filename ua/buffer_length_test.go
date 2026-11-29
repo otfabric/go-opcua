@@ -103,7 +103,7 @@ func TestExtensionObjectBodyLengthBoundaries(t *testing.T) {
 	}
 
 	t.Run("lengths the input holds", func(t *testing.T) {
-		for n, want := range map[uint32][]byte{0: nil, 1: {1}, 4: {1, 2, 3, 4}, 0xffffffff: nil} {
+		for n, want := range map[uint32][]byte{0: {}, 1: {1}, 4: {1, 2, 3, 4}, 0xffffffff: nil} {
 			var eo ExtensionObject
 			pos, err := eo.Decode(in(n))
 			require.NoError(t, err, "length %#x", n)

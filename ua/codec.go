@@ -155,7 +155,7 @@ func (o *codecOptions) namespaceIndex(uri string) (uint16, bool) {
 			return uint16(i), true
 		}
 	}
-	if uri == "http://opcfoundation.org/UA/" {
+	if uri == namespaceUA {
 		return 0, true
 	}
 	return 0, false

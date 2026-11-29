@@ -41,7 +41,9 @@
 // <h> is the first 16 bytes of the SHA-256 of the Name, in hexadecimal.
 // The NodeIds of a record are mapped to the NamespaceArray of the server
 // when it is loaded; a NodeId in a namespace the server does not have fails
-// the load (ErrNamespace). What the server leaves out is not stored: the
+// the load (ErrNamespace). An ExtensionObject the library has no Go type
+// for is stored with its body as it is; its TypeId is mapped, the NodeIds
+// in its body cannot be. What the server leaves out is not stored: the
 // components with 0:NotPersisted TRUE (Part 14 §6.2.2 Table 4) and those a
 // server.PubSubComponentOwner keeps, with what is below them.
 //

@@ -150,7 +150,8 @@ func TestBinaryNilSafety(t *testing.T) {
 		"GUID short":         {&GUID{Data1: 1}, "01000000000000000000000000000000"},
 		"DataValue no value": {&DataValue{EncodingMask: DataValueValue}, "0100"},
 		"struct fields":      {&KeyValuePair{}, "0000ffffffff00"},
-		"unknown ext object": {&ExtensionObject{EncodingMask: ExtensionObjectBinary, TypeID: NewTwoByteExpandedNodeID(9)}, "000900"},
+		"null ext object":    {&ExtensionObject{EncodingMask: ExtensionObjectBinary, TypeID: NewTwoByteExpandedNodeID(9)}, "000901ffffffff"},
+		"no type or body":    {&ExtensionObject{}, "000000"},
 		"raw ext object":     {&ExtensionObject{EncodingMask: ExtensionObjectBinary, TypeID: NewTwoByteExpandedNodeID(9), Value: []byte{1, 2}}, "000901020000000102"},
 		"ByteString array":   {MustVariant([][]byte{{1}, {2, 3}}), "8f020000000100000001020000000203"},
 	} {

@@ -438,7 +438,10 @@ func (e *jsonEncoder) localizedText(l *LocalizedText) {
 }
 
 func (e *jsonEncoder) extensionObject(x *ExtensionObject) error {
-	if x.Value == nil {
+	opaque, isXML, ok := x.opaqueBody()
+	if x.Value == nil && !ok {
+		// The null value. JSON has no object with a TypeId and no body:
+		// UaTypeId alone is a structure with default values.
 		e.null()
 		return nil
 	}
@@ -446,24 +449,24 @@ func (e *jsonEncoder) extensionObject(x *ExtensionObject) error {
 	if e.legacy() {
 		keyType, keyEnc, keyBody = "TypeId", "Encoding", "Body"
 	}
-	typeID := func(o *jsonObj, id *NodeID) {
+	typeID := func(o *jsonObj, id *ExpandedNodeID) {
 		o.key(keyType)
-		e.nodeID(id)
+		e.expandedNodeID(id)
 	}
-	var wireID *NodeID
-	if x.TypeID != nil {
-		wireID = x.TypeID.NodeID
+	wireID := x.TypeID
+	if wireID == nil {
+		wireID = new(ExpandedNodeID)
 	}
 
 	// Bodies that are not JSON: an XML element or an opaque binary blob.
-	switch body := x.Value.(type) {
-	case *XMLElement, XMLElement, []byte:
+	if ok {
 		o := e.object()
 		typeID(o, wireID)
-		o.encodedBody(keyEnc, keyBody, body)
+		o.encodedBody(keyEnc, keyBody, opaque, isXML)
 		o.end()
 		return nil
-	case *DynamicStructure:
+	}
+	if body, ok := x.Value.(*DynamicStructure); ok {
 		// A structure decoded with its DataTypeDefinition goes as a
 		// binary body, "UaEncoding" 1 (OPC 10000-6 §5.4.2.16).
 		b, err := body.Encode()
@@ -472,7 +475,7 @@ func (e *jsonEncoder) extensionObject(x *ExtensionObject) error {
 		}
 		o := e.object()
 		typeID(o, wireID)
-		o.encodedBody(keyEnc, keyBody, b)
+		o.encodedBody(keyEnc, keyBody, b, false)
 		o.end()
 		return nil
 	}
@@ -491,9 +494,9 @@ func (e *jsonEncoder) extensionObject(x *ExtensionObject) error {
 		info = codecTypes.structInfo(rv.Type())
 		switch {
 		case e.legacy() && info.jsonID != nil:
-			id = info.jsonID // 1.04 identifies the body by its encoding node
+			id = &ExpandedNodeID{NodeID: info.jsonID} // 1.04 identifies the body by its encoding node
 		case info.dataTypeID != nil:
-			id = info.dataTypeID
+			id = &ExpandedNodeID{NodeID: info.dataTypeID}
 		}
 	}
 
@@ -516,16 +519,13 @@ func (e *jsonEncoder) extensionObject(x *ExtensionObject) error {
 
 // encodedBody writes the encoding marker (1 = binary, 2 = XML) and the body
 // of an ExtensionObject whose body is not a JSON structure.
-func (o *jsonObj) encodedBody(encKey, bodyKey string, body interface{}) {
+func (o *jsonObj) encodedBody(encKey, bodyKey string, body []byte, isXML bool) {
 	e := o.e
-	marker, text := "2", ""
-	switch b := body.(type) {
-	case []byte:
-		marker, text = "1", base64.StdEncoding.EncodeToString(b)
-	case *XMLElement:
-		text = string(*b)
-	case XMLElement:
-		text = string(b)
+	marker, text := "1", ""
+	if isXML {
+		marker, text = "2", string(body)
+	} else {
+		text = base64.StdEncoding.EncodeToString(body)
 	}
 	o.key(encKey)
 	e.raw(marker)
@@ -792,7 +792,8 @@ func isDefaultValue(v reflect.Value) bool {
 	case *LocalizedText:
 		return x.Locale == "" && x.Text == ""
 	case *ExtensionObject:
-		return x.Value == nil
+		_, _, opaque := x.opaqueBody()
+		return x.Value == nil && !opaque
 	case *DataValue:
 		return x.EncodingMask == 0
 	case *Variant:

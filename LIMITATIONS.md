@@ -24,6 +24,26 @@ behaviour you may notice, and the deviations of peers are in
   ExtensionObject bodies. A JSON-encoded body (the UA JSON transports) of a
   type without a Go type is still a decoding error; binary bodies inside JSON
   and XML are decoded.
+- An ExtensionObject without a Go type is kept as it is (TypeId, encoding and
+  body) and written back unchanged in UA Binary; this is a property of the
+  library, OPC 10000-6 does not ask for it. Its limits:
+  - The bytes after the structure in the body of a registered type (of a
+    later version of the structure, say) are skipped and lost when the value
+    is encoded again. OPC 10000-6 §5.2.2.15 does not say what a decoder does
+    with them.
+  - NodeIds in an opaque body have the NamespaceArray of the peer that wrote
+    it. Nothing maps them: `server/pubsubstore` and the records of
+    `uafx/fxserver` map the TypeId to the NamespaceArray of the server, not
+    the body.
+  - JSON cannot represent an object with a TypeId and no body (null), and
+    a body of the null length (length zero). XML cannot represent the null
+    length of a binary body (length zero) nor an empty XML body (no body).
+    OPC 10000-6 §5.1.11 makes null and empty the same.
+  - A TypeId with a NamespaceUri that has no index becomes a String NodeId in
+    JSON and XML (OPC 10000-6 §5.4.2.10); the 1.04 JSON form cannot be
+    decoded again then. JSON replaces invalid UTF-8 in an XML body.
+  - An XML body goes into an XML document as the markup it is: text that is
+    not well-formed makes the document invalid.
 - OPC UA FX (UAFX, OPC 10000-81): the information model, and
   connections with PubSub (EstablishConnections and CloseConnections, served
   by `uafx/fxserver` and called by `uafx`), with ControlGroups; a
@@ -244,6 +264,13 @@ behaviour you may notice, and the deviations of peers are in
   valid for 365 days and not renewed, with the ManufacturerName as Organization,
   where OPC 10000-6 §6.2.2 recommends the operator's. A server whose default certificate
   expired does not start until the files are replaced or removed.
+- Server certificate validation of the client (OPC 10000-4 §6.1.3):
+  revocation is checked only with `TrustList` (an `Enrollment` uses it), from
+  the CRLs of the list, not online (OCSP) and not per CA; a partial or
+  indirect CRL does not count as one. The host name is checked only for a
+  certificate that is not trusted (`OnUntrustedCertificate`), and the
+  certificate is not checked again when the SecurityToken is renewed
+  (§6.1.7), only by `Client.SetTrustList` and a new channel.
 - Profiles of OPC 10000-7: the server claims the Micro Embedded Device 2025
   Server Profile, whose mandatory ConformanceUnits are all evidenced in
   [docs/profiles.md](docs/profiles.md), in its default ServerProfileArray. It
@@ -252,10 +279,9 @@ behaviour you may notice, and the deviations of peers are in
   look at other options, such as small limits (`WithServerProfiles` sets the
   array). Nothing is certified by the OPC Foundation.
 
-  The Standard UA Client 2025 Profile lacks a default ApplicationInstanceCertificate, a pulled
-  revocation list applied, acceptance of an unknown certificate by
-  administration, and obsolete security policies behind administrative
-  intervention. The ServerCapabilities
+  The Standard UA Client 2025 Profile lacks a default
+  ApplicationInstanceCertificate and obsolete security policies behind
+  administrative intervention. The ServerCapabilities
   ConformanceUnits Property (Optional) is not served. The Part 14 PubSub
   Profiles are not in the inventory yet.
 

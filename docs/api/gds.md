@@ -464,7 +464,7 @@ Enrollment is what Enroll obtained: the certificate, its private key, the issuer
 func (e *Enrollment) ClientOptions() ([]opcua.Option, error)
 ```
 
-ClientOptions configures an opcua.Client with the enrollment: the certificate and key, and the trusted certificates of the trust list for the validation of server certificates.
+ClientOptions configures an opcua.Client with the enrollment: the certificate and key, and the whole trust list for the validation of server certificates, with its issuer certificates and revocation lists (opcua.TrustList). A CA of the trust list without a current revocation list issues no accepted certificate, unless opcua.TrustListValidation excuses it. A client that runs longer than the revocation lists are valid reads the trust list again and passes it to opcua.Client.SetTrustList.
 
 #### func (Enrollment) ServerOptions
 

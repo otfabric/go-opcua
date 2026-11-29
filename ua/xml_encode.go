@@ -289,22 +289,30 @@ func (e *xmlEncoder) builtin(x *xmlElem, typ TypeID, v reflect.Value) error {
 }
 
 func (e *xmlEncoder) extensionObject(x *xmlElem, p *ExtensionObject) error {
-	if p.Value == nil {
-		return nil
+	wireID := p.TypeID
+	typeID := func(id *ExpandedNodeID) {
+		x.add("TypeId").addText("Identifier", e.o.formatExpandedNodeID(id))
 	}
-	var wireID *NodeID
-	if p.TypeID != nil {
-		wireID = p.TypeID.NodeID
-	}
-	typeID := func(id *NodeID) {
-		x.add("TypeId").addText("Identifier", e.o.formatNodeID(id))
-	}
-	switch body := p.Value.(type) {
-	case []byte:
+	opaque, isXML, ok := p.opaqueBody()
+	if ok && (!isXML || len(opaque) > 0) {
 		typeID(wireID)
-		x.add("Body").addText("ByteString", base64.StdEncoding.EncodeToString(body))
+		body := x.add("Body")
+		if isXML {
+			body.text, body.raw = string(opaque), true
+		} else {
+			body.addText("ByteString", base64.StdEncoding.EncodeToString(opaque))
+		}
 		return nil
-	case *DynamicStructure:
+	}
+	if p.Value == nil || ok {
+		// No body, or an XML body without an element: "TypeId" and "Body"
+		// are both optional (OPC 10000-6 §5.3.1.16).
+		if !isNullExpandedNodeID(wireID) {
+			typeID(wireID)
+		}
+		return nil
+	}
+	if body, ok := p.Value.(*DynamicStructure); ok {
 		// A structure decoded with its DataTypeDefinition goes as a
 		// binary body (OPC 10000-6 §5.3.1.16).
 		b, err := body.Encode()
@@ -313,16 +321,6 @@ func (e *xmlEncoder) extensionObject(x *xmlElem, p *ExtensionObject) error {
 		}
 		typeID(wireID)
 		x.add("Body").addText("ByteString", base64.StdEncoding.EncodeToString(b))
-		return nil
-	case XMLElement:
-		typeID(wireID)
-		b := x.add("Body")
-		b.text, b.raw = string(body), true
-		return nil
-	case *XMLElement:
-		typeID(wireID)
-		b := x.add("Body")
-		b.text, b.raw = string(*body), true
 		return nil
 	}
 
@@ -342,9 +340,9 @@ func (e *xmlEncoder) extensionObject(x *xmlElem, p *ExtensionObject) error {
 		info := codecTypes.structInfo(rv.Type())
 		switch {
 		case info.xmlID != nil:
-			id = info.xmlID
+			id = &ExpandedNodeID{NodeID: info.xmlID}
 		case info.dataTypeID != nil:
-			id = info.dataTypeID
+			id = &ExpandedNodeID{NodeID: info.dataTypeID}
 		}
 		name = info.name
 	} else {

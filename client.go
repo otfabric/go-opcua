@@ -123,6 +123,9 @@ type Client struct {
 	// peer is the PeerCertificate of the channel it names, recorded when
 	// the client validated it (PeerCertificate).
 	peer atomic.Pointer[channelPeer]
+	// trustMu keeps SetTrustList out between the check of a server
+	// certificate and the recording of its peer.
+	trustMu sync.RWMutex
 
 	// sechanErr receives the errors of the current secure channel. Every
 	// secure channel gets its own channel (see Dial) so that an error of a
@@ -929,13 +932,12 @@ func (c *Client) Dial(ctx context.Context) error {
 
 	// Validate the server certificate configured via SecurityFromEndpoint
 	// or RemoteCertificate before proceeding.
-	if err := c.cfg.validateServerCertificate(c.cfg.sechan.RemoteCertificate, c.cfg.sechan.SecurityMode); err != nil {
+	if err := c.checkPeer(sc); err != nil {
 		_ = sc.Close()
 		_ = conn.Close()
 		c.setSecureChannel(nil)
 		return err
 	}
-	c.recordPeer(sc)
 
 	return nil
 }
@@ -1000,11 +1002,10 @@ func (c *Client) dialJSON() error {
 // useDirectChannel makes sc, a channel without UACP connection and secure
 // conversation, the channel of the client.
 func (c *Client) useDirectChannel(sc *uasc.SecureChannel, errCh chan error) error {
-	if err := c.cfg.validateServerCertificate(c.cfg.sechan.RemoteCertificate, c.cfg.sechan.SecurityMode); err != nil {
+	if err := c.checkPeer(sc); err != nil {
 		_ = sc.Close()
 		return err
 	}
-	c.recordPeer(sc)
 	c.connMu.Lock()
 	c.conn = nil
 	c.activeEndpoint = c.endpointURL
@@ -1288,7 +1289,8 @@ type PeerCertificate struct {
 	SecurityPolicyURI string
 	// Verified: the client validated Certificate when it opened the
 	// channel (trust list, validity, key usage, OPC 10000-4 §6.1.3);
-	// false with InsecureSkipVerify or without message security.
+	// false with InsecureSkipVerify, for a certificate that is not trusted
+	// but accepted (OnUntrustedCertificate), or without message security.
 	Verified bool
 	// ApplicationURI is the ApplicationUri the client verified the URI
 	// SAN of Certificate against (OPC 10000-6 §6.2.2), from the endpoint
@@ -1302,15 +1304,16 @@ type channelPeer struct {
 }
 
 // recordPeer records the PeerCertificate of sc, whose server certificate
-// the client has just validated.
-func (c *Client) recordPeer(sc *uasc.SecureChannel) {
+// the client has just validated; verified tells whether against its trust
+// list.
+func (c *Client) recordPeer(sc *uasc.SecureChannel, verified bool) {
 	pc := PeerCertificate{
 		SecurityMode:      c.cfg.sechan.SecurityMode,
 		SecurityPolicyURI: c.cfg.sechan.SecurityPolicyURI,
 	}
 	if pc.SecurityMode != ua.MessageSecurityModeNone && pc.SecurityMode != ua.MessageSecurityModeInvalid {
 		pc.Certificate = slices.Clone(c.cfg.sechan.RemoteCertificate)
-		pc.Verified = !c.cfg.certValidator.insecureSkipVerify && len(pc.Certificate) > 0
+		pc.Verified = verified && len(pc.Certificate) > 0
 		if pc.Verified {
 			pc.ApplicationURI = c.cfg.certValidator.serverApplicationURI
 		}
@@ -1502,7 +1505,7 @@ func (c *Client) CreateSession(ctx context.Context, cfg *uasc.SessionConfig) (*S
 		}
 
 		// Validate the server certificate from the CreateSession response.
-		if err := c.cfg.validateServerCertificate(res.ServerCertificate, c.cfg.sechan.SecurityMode); err != nil {
+		if _, err := c.checkServerCertificate(res.ServerCertificate); err != nil {
 			return err
 		}
 
