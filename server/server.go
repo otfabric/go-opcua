@@ -108,6 +108,8 @@ type Server struct {
 	// requests are handled with (request_order.go).
 	order     requestOrder
 	serviceMu sync.Mutex
+	// requests counts the requests read and not handled yet.
+	requests atomic.Int64
 
 	SubscriptionService  *SubscriptionService
 	MonitoredItemService *MonitoredItemService

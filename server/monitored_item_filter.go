@@ -412,9 +412,10 @@ type itemSample struct {
 	now   time.Time
 	force bool
 	seq   uint64
-	// readAt is when the value was read, dv the value.
-	readAt time.Time
-	dv     *ua.DataValue
+	// readAt is when the read of the value began and readEnd when it was
+	// there, dv the value.
+	readAt, readEnd time.Time
+	dv              *ua.DataValue
 }
 
 // sampleItem takes one sample of a data item and queues it when the filter
@@ -436,6 +437,7 @@ func (s *MonitoredItemService) takeSample(p itemSample) {
 		s.endRead(p)
 	}()
 	p.dv = s.readSample(p.item)
+	p.readEnd = time.Now()
 }
 
 // beginRead begins a sample whose value is read without s.Mu; takeSample or
@@ -445,8 +447,8 @@ func (s *MonitoredItemService) beginRead(item *MonitoredItem, now time.Time, for
 	return s.beginSample(item, now, force)
 }
 
-// endRead ends the sample p of beginRead; p.dv is nil when its value was not
-// read. Caller must hold s.Mu.
+// endRead ends the sample p of beginRead; p.readEnd is zero when its value was
+// not read. Caller must hold s.Mu.
 func (s *MonitoredItemService) endRead(p itemSample) {
 	item := p.item
 	item.reading--
@@ -458,7 +460,7 @@ func (s *MonitoredItemService) endRead(p itemSample) {
 		// not those at which the samples are begun.
 		item.lastSampled = p.readAt
 	}
-	if p.dv != nil {
+	if !p.readEnd.IsZero() {
 		s.endSample(p)
 	}
 	if item.resample && item.reading == 0 {
@@ -524,6 +526,11 @@ func (s *MonitoredItemService) endSample(p itemSample) {
 	}
 	item.last, item.hasLast = cur, true
 
+	if !p.readEnd.IsZero() && dv != nil && dv.ServerTimestamp.IsZero() {
+		// The time of the read: this call may have waited for Mu since.
+		dv.ServerTimestamp = p.readEnd
+		dv.EncodingMask |= ua.DataValueServerTimestamp
+	}
 	_ = ua.ApplyTimestampsToReturn(dv, item.timestampsToReturn)
 	val := &ua.MonitoredItemNotification{
 		ClientHandle: item.Req.RequestedParameters.ClientHandle,

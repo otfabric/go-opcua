@@ -161,3 +161,36 @@ func TestSample_PanicLeavesNoRead(t *testing.T) {
 	require.Len(t, f.queued(first), 1)
 	require.Len(t, f.queued(second), 1)
 }
+
+// TestSample_StampedWhenRead: the ServerTimestamp of a sample is the time its
+// value was read, however long the server then waits to queue it.
+func TestSample_StampedWhenRead(t *testing.T) {
+	f := newSamplerFixture(t)
+	nodeID := f.node("stamped")
+	read := make(chan struct{})
+	f.ns.AddNode(NewVariableNode(nodeID, "stamped", ValueFunc(func() *ua.DataValue {
+		close(read)
+		return &ua.DataValue{EncodingMask: ua.DataValueValue, Value: ua.MustVariant(int32(1))}
+	})))
+	item := f.add(1, nodeID, func(mi *MonitoredItem) { mi.timestampsToReturn = ua.TimestampsToReturnServer })
+	f.svc.Mu.Lock()
+	p := f.svc.beginRead(item, time.Now(), true)
+	f.svc.Mu.Unlock()
+
+	f.svc.Mu.Lock() // the lock the sample needs to be queued
+	done := make(chan struct{})
+	go func() { defer close(done); f.svc.takeSample(p) }()
+	<-read
+	time.Sleep(50 * time.Millisecond) // the read is over
+	late := time.Now()
+	time.Sleep(time.Millisecond)
+	f.svc.Mu.Unlock()
+	<-done
+
+	f.svc.Mu.Lock()
+	defer f.svc.Mu.Unlock()
+	require.Len(t, item.queue, 1)
+	dv := item.queue[0].Value
+	require.NotZero(t, dv.EncodingMask&ua.DataValueServerTimestamp)
+	require.True(t, dv.ServerTimestamp.Before(late), "stamped %v after the read", dv.ServerTimestamp.Sub(late))
+}

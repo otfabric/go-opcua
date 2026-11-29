@@ -45,6 +45,7 @@ func init() {
 		}
 		return out
 	}
+	testhook.ServerRequestsOf = func(srv any) int64 { return srv.(*Server).requests.Load() }
 	testhook.ServerResourcesOf = func(v any) testhook.ServerResources {
 		s, ok := v.(*Server)
 		if !ok || s == nil {

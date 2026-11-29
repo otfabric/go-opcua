@@ -170,7 +170,9 @@ func (s *Server) dispatch(ctx context.Context, in inbound) {
 	if key != "" {
 		prev, done = s.order.next(key)
 	}
+	s.requests.Add(1)
 	go func() {
+		defer s.requests.Add(-1)
 		if done != nil {
 			defer s.order.finish(key, done)
 		}
