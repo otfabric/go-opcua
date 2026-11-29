@@ -276,19 +276,21 @@ func effectiveAccessRestrictions(n *Node) ua.AccessRestrictionType {
 	av, err := n.attribute(ua.AttributeIDAccessRestrictions)
 	inherit := n.inheritRestrictions
 	n.mu.RUnlock()
-	own := err == nil && av != nil && av.Value != nil && av.Value.Value != nil
-	if own && !inherit {
-		r, _ := av.Value.Value.Value().(uint16)
+	own := err == nil && av != nil && av.Value != nil && av.Value.Value != nil && av.Value.Value.Value() != nil
+	if !own || inherit {
+		if d := n.server().namespaceDefaults(n.ID().Namespace()); d != nil && d.HasAccessRestrictions {
+			return d.AccessRestrictions
+		}
+	}
+	if !own {
+		return ua.AccessRestrictionTypeNone
+	}
+	if r, ok := av.Value.Value.Value().(uint16); ok {
 		return ua.AccessRestrictionType(r)
 	}
-	if d := n.server().namespaceDefaults(n.ID().Namespace()); d != nil && d.HasAccessRestrictions {
-		return d.AccessRestrictions
-	}
-	if own {
-		r, _ := av.Value.Value.Value().(uint16)
-		return ua.AccessRestrictionType(r)
-	}
-	return ua.AccessRestrictionTypeNone
+	// Not an AccessRestrictionType: what it restricts is not known, so all is.
+	return ua.AccessRestrictionTypeSigningRequired | ua.AccessRestrictionTypeEncryptionRequired |
+		ua.AccessRestrictionTypeSessionRequired | ua.AccessRestrictionTypeApplyRestrictionsToBrowse
 }
 
 // importPermissionFlags records on n, a node of a NodeSet, whether the

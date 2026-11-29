@@ -370,7 +370,9 @@ func (n *Node) Attribute(id ua.AttributeID) (*AttrValue, error) {
 
 // SetAttribute sets an attribute of the node from server code. It does not
 // apply the AccessLevel or WriteMask rules, which govern client access
-// (the Write service and NodeNameSpace.SetAttribute check them).
+// (the Write service and NodeNameSpace.SetAttribute check them). AccessLevel and
+// UserAccessLevel are a Byte and AccessRestrictions is a UInt16 (Part 3 §5.6.2,
+// §5.2.11): another type is Bad_TypeMismatch.
 func (n *Node) SetAttribute(id ua.AttributeID, val *ua.DataValue) error {
 	change, err := n.setAttribute(id, val)
 	if err == nil && change != nil {
@@ -471,6 +473,30 @@ func (n *Node) setAttribute(id ua.AttributeID, val *ua.DataValue) (*attributeCha
 		}
 		n.rolePermissions = perms
 		return nil, nil
+	case ua.AttributeIDAccessLevel, ua.AttributeIDUserAccessLevel:
+		// An AccessLevelType, which is a Byte (Part 3 §5.6.2, §8.57).
+		if val == nil || val.Value == nil {
+			return nil, ua.StatusBadTypeMismatch
+		}
+		if _, ok := val.Value.Value().(byte); !ok {
+			return nil, ua.StatusBadTypeMismatch
+		}
+		n.setAttr(id, val)
+		return change, nil
+	case ua.AttributeIDAccessRestrictions:
+		// An AccessRestrictionType, which is a UInt16 (Part 3 §5.2.11, §8.56). A
+		// null value is none: the default of the namespace applies.
+		if val != nil && val.Value != nil {
+			switch val.Value.Value().(type) {
+			case uint16:
+				n.inheritRestrictions = false
+			case nil:
+			default:
+				return nil, ua.StatusBadTypeMismatch
+			}
+		}
+		n.setAttr(id, val)
+		return change, nil
 	default:
 		n.setAttr(id, val)
 		return change, nil

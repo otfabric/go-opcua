@@ -3357,7 +3357,7 @@ RemoveRef removes the reference of type refTypeID between n and the node targetI
 func (n *Node) SetAttribute(id ua.AttributeID, val *ua.DataValue) error
 ```
 
-SetAttribute sets an attribute of the node from server code. It does not apply the AccessLevel or WriteMask rules, which govern client access (the Write service and NodeNameSpace.SetAttribute check them).
+SetAttribute sets an attribute of the node from server code. It does not apply the AccessLevel or WriteMask rules, which govern client access (the Write service and NodeNameSpace.SetAttribute check them). AccessLevel and UserAccessLevel are a Byte and AccessRestrictions is a UInt16 (Part 3 §5.6.2, §5.2.11): another type is Bad\_TypeMismatch.
 
 #### func (Node) SetBrowseName
 
