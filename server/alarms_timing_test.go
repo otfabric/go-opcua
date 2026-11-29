@@ -493,5 +493,5 @@ func TestAlarmMetricsUnAckAcrossReAlarm(t *testing.T) {
 
 // A server without the subscription services knows no subscription.
 func TestConditionRefresh_NoSubscriptionService(t *testing.T) {
-	require.Equal(t, ua.StatusBadSubscriptionIDInvalid, new(Server).conditionRefresh(context.Background(), 1, 0, false))
+	require.Equal(t, ua.StatusBadSubscriptionIDInvalid, new(Server).conditionRefresh(t.Context(), 1, 0, false))
 }
