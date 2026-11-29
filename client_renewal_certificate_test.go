@@ -542,9 +542,17 @@ func TestClientRefetchServerCertificate(t *testing.T) {
 	require.False(t, c.TestingRefetchAfter(io.EOF))
 	require.Equal(t, p.server.Cert, c.TestingRefetchServerCertificate(ctx))
 
+	malformed := *ep
+	malformed.ServerCertificate = p.root.Cert[1:]
+	require.Equal(t, p.server.Cert, c.TestingUseRefetchedCertificate([]*ua.EndpointDescription{&malformed}), "no certificate is taken over")
+
 	skip := newCovClient(t, url, renewalClientOpts(t, &stale, opcua.InsecureSkipVerify())...)
 	require.True(t, skip.TestingRefetchAfter(ua.StatusBadCertificateInvalid))
 	require.False(t, skip.TestingRefetchAfter(ua.StatusBadSecurityChecksFailed))
+
+	require.Equal(t, p.server.Cert, skip.TestingRefetchServerCertificate(ctx))
+	require.True(t, skip.TestingRefetchAfter(ua.StatusBadSecurityChecksFailed), "what it fetched is not verified")
+	require.False(t, skip.TestingRefetchAfter(io.EOF))
 
 	other := newCovClient(t, url, renewalClientOpts(t, &stale, opcua.SecurityMode(ua.MessageSecurityModeSign))...)
 	require.Equal(t, p.root.Cert, other.TestingRefetchServerCertificate(ctx), "no endpoint with this security")
@@ -552,4 +560,40 @@ func TestClientRefetchServerCertificate(t *testing.T) {
 	require.NoError(t, srv.Close())
 	c = newCovClient(t, url, renewalClientOpts(t, &stale)...)
 	require.Equal(t, p.root.Cert, c.TestingRefetchServerCertificate(ctx), "the server cannot be reached")
+}
+
+// TestRecoveryRefetchesEndpoints: the endpoints a client fetches again after a
+// security failure (OPC 10000-4 §6.7) come over a channel without security.
+// If they were changed on the way, CreateSession refuses them; the client
+// fetches them again instead of comparing every session with them.
+func TestRecoveryRefetchesEndpoints(t *testing.T) {
+	t.Parallel()
+	p := newRenewalPKI(t, 12*time.Hour, 12*time.Hour, 12*time.Hour, 12*time.Hour)
+	port := testport.TCP(t)
+	start := func() *server.Server {
+		return startScriptedServer(t, nil, server.EndPoint("localhost", port), server.ApplicationIdentity(p.server.Cert, p.server.Key),
+			server.EnableSecurity(ua.SecurityPolicyURIECCNistP256, ua.MessageSecurityModeSignAndEncrypt))
+	}
+	srv := start()
+	url := fmt.Sprintf("opc.tcp://localhost:%d", port)
+	eps, err := opcua.GetEndpoints(context.Background(), url)
+	require.NoError(t, err)
+	var ep *ua.EndpointDescription
+	var changed []*ua.EndpointDescription
+	for _, e := range eps {
+		if e.SecurityPolicyURI == ua.SecurityPolicyURIECCNistP256 {
+			ep = e
+		}
+		other := *e
+		other.SecurityLevel ^= 1
+		changed = append(changed, &other)
+	}
+	c := connectCovClient(t, url, renewalClientOpts(t, ep, opcua.TrustList(p.list(t)), opcua.AutoReconnect(true),
+		opcua.DialTimeout(10*time.Second))...)
+	c.TestingUseRefetchedEndpoints(changed)
+	require.NoError(t, srv.Close()) // and with it the session
+	waitState(t, c, opcua.Reconnecting)
+	start()
+	waitState(t, c, opcua.Connected)
+	require.NoError(t, readCurrentTime(c))
 }

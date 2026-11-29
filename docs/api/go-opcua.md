@@ -476,6 +476,11 @@ type Client struct {
 	// with the endpoints of its response. Nil when the client does not know
 	// the list or InsecureSkipDiscoveredEndpointsCheck is set.
 
+	// refetched is set while the client uses security information it fetched
+	// again after a security failure and no CreateSession has verified; it
+	// came over a channel without security, where anything can have changed
+	// it. Only the monitor uses it.
+
 }
 ```
 

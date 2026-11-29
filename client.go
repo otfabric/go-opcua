@@ -263,6 +263,12 @@ type Client struct {
 	// with the endpoints of its response. Nil when the client does not know
 	// the list or InsecureSkipDiscoveredEndpointsCheck is set.
 	discoveredEndpoints atomic.Pointer[endpointList]
+
+	// refetched is set while the client uses security information it fetched
+	// again after a security failure and no CreateSession has verified; it
+	// came over a channel without security, where anything can have changed
+	// it. Only the monitor uses it.
+	refetched bool
 }
 
 // NewClient creates a new Client.
@@ -710,10 +716,13 @@ func (c *Client) monitor(ctx context.Context) {
 						}
 						if err != nil {
 							c.cfg.logger.Debug("monitor: recreate session failed", "error", err)
+							refetch = c.refetchAfter(err)
 							action = c.retryReconnect(ctx)
 							continue
 						}
 						fullDelay = c.cfg.sechan.ReconnectInterval
+						// CreateSession verified what the client fetched again.
+						c.refetched = false
 						if _, err := c.activateSession(ctx, s); err != nil {
 							c.cfg.logger.Debug("monitor: reactivate session failed", "error", err)
 							c.discardSession(s)

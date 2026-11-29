@@ -213,6 +213,19 @@ func (c *Client) TestingRefetchServerCertificate(ctx context.Context) []byte {
 	return c.cfg.sechan.RemoteCertificate
 }
 
+// TestingUseRefetchedCertificate is useRefetchedCertificate; it returns the
+// certificate the next connection uses.
+func (c *Client) TestingUseRefetchedCertificate(eps []*ua.EndpointDescription) []byte {
+	c.useRefetchedCertificate(eps)
+	return c.cfg.sechan.RemoteCertificate
+}
+
+// TestingUseRefetchedEndpoints makes eps the endpoints the next CreateSession
+// is compared with.
+func (c *Client) TestingUseRefetchedEndpoints(eps []*ua.EndpointDescription) {
+	c.useRefetchedEndpoints(eps)
+}
+
 // TestingSetID gives the subscription another id, as a recreation does.
 func (s *Subscription) TestingSetID(id uint32) { s.setID(id) }
 
