@@ -25,6 +25,7 @@ import (
 	"github.com/otfabric/go-opcua/internal/testutil/testpki"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uacp"
 )
 
 const (
@@ -215,12 +216,19 @@ func dial(url string, cert []byte, key *rsa.PrivateKey, admin bool) (*opcua.Clie
 }
 
 // certRejection reports whether err is the rejection of the client
-// certificate. Bad_CertificateInvalid is not: it answers an OpenSecureChannel
-// made for a server certificate that was replaced after GetEndpoints (Part 4
-// §6.7), and the certificates here parse. That the server rejected no
-// certificate it trusts is checked with its rejected list as well.
+// certificate: Bad_SecurityChecksFailed in an Error message of the server
+// (Part 4 §6.1.3). The same code of the client's own checks, of a server
+// certificate that was replaced while it connected, is not, and neither is
+// Bad_CertificateInvalid: it answers an OpenSecureChannel made for a server
+// certificate that was replaced after GetEndpoints (Part 4 §6.7), and the
+// certificates here parse. That the server rejected no certificate it trusts
+// is checked with its rejected list as well.
 func certRejection(err error) bool {
-	for _, sc := range []ua.StatusCode{ua.StatusBadSecurityChecksFailed, ua.StatusBadCertificateUntrusted, ua.StatusBadCertificateRevoked,
+	var refused *uacp.Error
+	if errors.As(err, &refused) && refused.ErrorCode == uint32(ua.StatusBadSecurityChecksFailed) {
+		return true
+	}
+	for _, sc := range []ua.StatusCode{ua.StatusBadCertificateUntrusted, ua.StatusBadCertificateRevoked,
 		ua.StatusBadCertificateIssuerRevoked} {
 		if errors.Is(err, sc) {
 			return true
@@ -424,8 +432,8 @@ func TestPushChurn(t *testing.T) {
 		t.Error("a new channel does not present the certificate applied last")
 	}
 	_ = issued.Close(ctx)
-	if _, _, err := dial(url, p.StrangerCert, p.StrangerKey, false); err == nil {
-		t.Error("the stranger was accepted")
+	if _, _, err := dial(url, p.StrangerCert, p.StrangerKey, false); !certRejection(err) {
+		t.Errorf("the stranger was not rejected: %v", err)
 	}
 	rejected, err := g.GetRejectedList(ctx)
 	if err != nil {
