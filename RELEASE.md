@@ -212,6 +212,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - uafx/fxserver: the Variables SecurityKeyServer, SecurityGroups and PubSubKeyPushTargets of a ConnectionConfigurationSet (OPC 10000-81 §6.8.2 Table 89, Optional), for a set whose SecurityKeyServer is not null. Address, SecurityPolicyUri and ServerUri of the SecurityKeyServer are SelectionLists (§9.3.2 Table 122), written as the others of the set; the value of SecurityKeyServer has their values. UsePushModel and the two arrays are read-only. Library interpretation: the properties of a SecurityGroup and of a push target are shown with their keys and null values, as they may hold a secret of the vendor and no clause restricts who reads the Variables.
 - ua: `Buffer.KeepForeignTypes` and `ExtensionObject.DecodeForeign`, which leave the ExtensionObjects of other namespaces in a message encoded until their TypeIds are mapped to the NamespaceIndexes here (OPC 10000-14 §6.2.3.2.2).
 - pubsub/uadp: `NamespaceArray` of `EncodeOptions` and `DecodeOptions`, the namespaces of the NamespaceIndexes of the fields, which are mapped from and to the Namespaces of the DataSetMetaData (OPC 10000-14 §6.2.3.2.2).
+- server: `Historian` deletes modified values: a DeleteRawModified with `isDeleteModified` removes the modifications whose values are in the time domain, as ReadModified returns them, and no raw value; `Bad_NoData` when there is none (OPC 10000-11 §6.9.5.3). It was `Bad_HistoryOperationUnsupported`.
 
 ### Changed
 
@@ -1004,6 +1005,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server: `EmitBaseEvent` and `EmitEvent` in `TestViewEvents_Notifier`.
 - server: `TestSubscriptionState_FirstMessage`, `…LateKeepAlive`, `…LateModify`, `…LateTransfer` and `…Lifetime` (the state table on a fake clock), `TestSubscriptionLifetime_Services`; `TestDiagnostics_SubscriptionStatesLive` follows the state table.
 - `TestSessionService_ECC_KeyOfRefusal` (`server`) and `TestECC_IssuedTokenRefused` (`conformance/security`): the ephemeral key of a refused ActivateSession, and the next secret with it.
+- server: `TestHistorian_DeleteModified`; `TestHistorian_DeleteRawModified`, `TestHistorian_DeleteRaw_Modifications`, the audit test of HistoryUpdate and `TestHistory_Delete/DeleteModified` (`conformance/history`) follow.
 
 ---
 

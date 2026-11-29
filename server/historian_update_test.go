@@ -100,11 +100,41 @@ func TestHistorian_DeleteRaw_Modifications(t *testing.T) {
 	require.Equal(t, ua.StatusBadNoData, h.DeleteRawModified(n, false, base.Add(time.Second), base.Add(3*time.Second)).StatusCode)
 	values, _ = modsOf(t, h, n)
 	require.Len(t, values, 2, "nothing was deleted")
-	require.Equal(t, ua.StatusBadHistoryOperationUnsupported, h.DeleteRawModified(n, true, base, base.Add(time.Hour)).StatusCode)
 	// A new history has none.
 	h.EnableNode(n, 10)
 	values, _ = modsOf(t, h, n)
 	require.Empty(t, values)
+}
+
+// TestHistorian_DeleteModified: "Setting isDeleteModified = TRUE deletes all
+// Modified entries from the history database for the specified time domain",
+// and no raw value; "If no data is found in the time range ... Bad_NoData"
+// (Part 11 §6.9.5.3). The end is excluded, and startTime = endTime is the
+// value at startTime (§6.9.5.1).
+func TestHistorian_DeleteModified(t *testing.T) {
+	h, n, base := updHistory(10, 4)
+	sec := func(s int) time.Time { return base.Add(time.Duration(s) * time.Second) }
+	for i := range 2 {
+		for s := range 4 {
+			h.UpdateData(n, ua.PerformUpdateTypeReplace, []*ua.DataValue{updValue(base, float64(s), float64(10*i+s))})
+		}
+	}
+	del := func(from, to int) ua.StatusCode {
+		return h.DeleteRawModified(n, true, sec(from), sec(to)).StatusCode
+	}
+	count := func() int { values, _ := modsOf(t, h, n); return len(values) }
+	require.Equal(t, 8, count())
+	require.Equal(t, ua.StatusBadNoData, del(4, 9))
+	require.Equal(t, ua.StatusOK, del(1, 3))
+	require.Equal(t, 4, count())
+	require.Equal(t, ua.StatusBadNoData, del(1, 3))
+	require.Equal(t, ua.StatusOK, del(3, 3))
+	values, _ := modsOf(t, h, n)
+	require.Equal(t, []float64{0, 0}, values)
+	require.Len(t, h.stores[n.String()].samples, 4, "no raw value is deleted")
+	require.Equal(t, ua.StatusBadHistoryOperationUnsupported, h.DeleteRawModified(ua.NewStringNodeID(2, "none"), true, base, sec(9)).StatusCode)
+	require.Equal(t, ua.StatusOK, del(0, 1))
+	require.Zero(t, count())
 }
 
 // TestHistorian_Modifications_Bounded: as many modifications as samples are

@@ -1650,7 +1650,8 @@ behalf of a user.
 | Update | `*Historian` (Part 11) |
 |---|---|
 | UpdateData (§6.9.2) | Insert `Good` or `Bad_EntryExists`, Replace `Good` or `Bad_NoEntryExists`, Update `Good_EntryInserted` or `Good_EntryReplaced`; `Bad_OutOfRange` for a time older than all of a full history. A missing ServerTimestamp is the time of receipt |
-| Delete raw (§6.9.5.2) | The deleted values are modifications with the update type Delete; `Bad_NoData` when there is none. Deleting modified values is `Bad_HistoryOperationUnsupported` |
+| Delete raw (§6.9.5.2) | The deleted values are modifications with the update type Delete; `Bad_NoData` when there is none. |
+| Delete modified (§6.9.5.3) | Deletes the modifications of the values in the range and no raw value; `Bad_NoData` when there is none |
 | Delete at time (§6.9.6.2) | Deletes the raw values, the modifications and the Annotations of each time, `Bad_NoEntryExists` when there is none |
 
 ### Processed reads (Part 13 Aggregates)

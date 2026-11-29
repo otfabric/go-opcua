@@ -188,10 +188,12 @@ func receivedValue(dv *ua.DataValue) *ua.DataValue {
 	return c
 }
 
-// DeleteRawModified implements RawHistoryDeleter. Modified-only deletes are
-// unsupported. The deleted samples are kept for ReadModified: a value
-// "deleted ... after it was stored in the historian" is a ModifiedValue (Part
-// 11 §3.1.7).
+// DeleteRawModified implements RawHistoryDeleter. Deleted samples are kept
+// for ReadModified: a value "deleted ... after it was stored in the
+// historian" is a ModifiedValue (Part 11 §3.1.7). With isDeleteModified it
+// "deletes all Modified entries from the history database for the specified
+// time domain" (§6.9.5.3), by the SourceTimestamp of their values as
+// ReadModified, and no sample.
 //
 // The range is that of DeleteRawModifiedDetails (Part 11 §6.9.5.1): "Both
 // startTime and endTime shall be defined. The startTime shall be less than
@@ -200,7 +202,7 @@ func receivedValue(dv *ua.DataValue) *ua.DataValue {
 // value at the startTime is deleted." A range without a defined start or
 // end time, or that ends before it starts, deletes nothing and is
 // Bad_HistoryOperationInvalid (see [checkDeleteRawRange]). A range without
-// a sample is Bad_NoData (§6.9.5.2). The end time is excluded as by a raw
+// an entry is Bad_NoData (§6.9.5.2, §6.9.5.3). The end time is excluded as by a raw
 // read (ReadRaw), so a delete removes the samples a read of the same range
 // returns.
 func (h *Historian) DeleteRawModified(nodeID *ua.NodeID, isDeleteModified bool, startTime, endTime time.Time) *ua.HistoryUpdateResult {
@@ -211,9 +213,6 @@ func (h *Historian) deleteRawModified(nodeID *ua.NodeID, isDeleteModified bool, 
 	if st := checkDeleteRawRange(startTime, endTime); st != ua.StatusOK {
 		return &ua.HistoryUpdateResult{StatusCode: st}
 	}
-	if isDeleteModified {
-		return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}
-	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
@@ -221,6 +220,17 @@ func (h *Historian) deleteRawModified(nodeID *ua.NodeID, isDeleteModified bool, 
 	nh, ok := h.stores[nodeKey]
 	if !ok {
 		return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}
+	}
+	if isDeleteModified {
+		mods := h.modifications[nodeKey]
+		left := slices.DeleteFunc(mods, func(m historyModification) bool {
+			return inRawDeleteRange(startTime, endTime, m.value.SourceTimestamp)
+		})
+		if len(left) == len(mods) {
+			return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadNoData}
+		}
+		h.modifications[nodeKey] = left
+		return &ua.HistoryUpdateResult{StatusCode: ua.StatusOK}
 	}
 
 	h.ensureModStore()

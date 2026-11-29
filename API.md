@@ -2864,9 +2864,9 @@ opaque ByteStrings owned by the server (expire after 30s; max 100 active).
 
 Supported by default `*Historian`:
 - UpdateData Insert / Replace / Update semantics
-- DeleteRawModified with `isDeleteModified=false`; `true` → `BadHistoryOperationUnsupported`.
+- DeleteRawModified: the raw values, or with `isDeleteModified` the modifications.
   The end time is excluded, as by a raw read; startTime = endTime deletes the
-  value at startTime; a range without a sample is `BadNoData` (Part 11
+  value at startTime; a range without an entry is `BadNoData` (Part 11
   §6.9.5). A range without a start or end time (the zero `time.Time` or
   1601-01-01, the null DateTime) or with startTime > endTime deletes nothing
   and is `BadHistoryOperationInvalid`; HistoryUpdate refuses such a range the

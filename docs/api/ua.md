@@ -327,7 +327,7 @@ IsObsoleteSecurityPolicy reports whether the security policy with the given URI 
 func MergeVariantWrite(current *Variant, rangeStr string, newVal *Variant) (*Variant, StatusCode)
 ```
 
-MergeVariantWrite merges newVal into current at the given IndexRange and returns the updated full array as a Variant.
+MergeVariantWrite merges newVal into current at the given IndexRange and returns the updated full array, ByteString or String as a Variant. The parts of the Strings and ByteStrings of an array are Bad\_WriteNotSupported.
 
 ### func ReferenceTypeDisplayName
 
@@ -389,7 +389,7 @@ ServiceTypeID returns the id of the service object type as registered with Regis
 func SliceVariantRead(v *Variant, rangeStr string) (*Variant, StatusCode)
 ```
 
-SliceVariantRead returns a new Variant containing the IndexRange subset of v. Supports one-dimensional arrays, ByteString (byte substring), and rectangular multi-dimensional arrays (nested Go slices or ArrayDimensions).
+SliceVariantRead returns a new Variant containing the IndexRange subset of v: the elements of an array or of a rectangular matrix (nested Go slices), the bytes of a ByteString or the characters of a String. "Arrays of ByteString and String values are treated as two dimensional arrays where the final index specifies the substring range" (Part 4 §7.27); the whole values are selected without it. "Bad\_IndexRangeInvalid is only used for invalid syntax" there, anything else that selects nothing is Bad\_IndexRangeNoData.
 
 ### func TransportProfileForURL
 
@@ -1226,7 +1226,7 @@ TypeDefinition sets the type definition node ID used for Select clauses. Default
 func (b *EventFilterBuilder) Where(cond *ContentFilterElement) *EventFilterBuilder
 ```
 
-Where adds a filter condition to the WhereClause.
+Where adds a filter condition to the WhereClause. The conditions are combined with And, as the evaluation starts with the first element and "if an element cannot be traced back to the starting element it is ignored" (Part 4 §7.7.1). With a condition that has an ElementOperand the conditions are the elements of the WhereClause as they are, which the caller links.
 
 ### type ExpandedNodeID
 
@@ -1950,7 +1950,7 @@ ParseNumericRange parses a one-dimensional NumericRange string. Returns StatusBa
 func ParseNumericRanges(s string) ([]NumericRange, error)
 ```
 
-ParseNumericRanges parses a NumericRange that may contain multiple comma-separated dimensions ("i:j,k:l").
+ParseNumericRanges parses a NumericRange that may contain multiple comma-separated dimensions ("i:j,k:l"). The first integer of a range "shall always have a lower value than the second", and "no other characters, including white-space characters, are permitted" (Part 4 §7.27).
 
 #### func (NumericRange) Len
 
