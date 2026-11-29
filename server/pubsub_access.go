@@ -109,8 +109,8 @@ func (m *pubsubModel) checkGroupTargets(ctx context.Context, groups ...*ua.Reade
 // the configuring session must be allowed to write each target as with the
 // Write service. The Value needs CheckWrite of the AccessController and the
 // CurrentWrite bit of AccessLevel / UserAccessLevel (Part 3 §5.6.2); any other
-// Attribute needs CheckWrite and its WriteMask / UserWriteMask bit (Part 3
-// §5.2.7, §5.2.8). A target that does not exist is left to the runtime,
+// Attribute needs its own permission (Part 3 §8.55, AttributeAccessController)
+// and its WriteMask / UserWriteMask bit (Part 3 §5.2.7, §5.2.8). A target that does not exist is left to the runtime,
 // whose writes then fail with Bad_NodeIdUnknown.
 func (m *pubsubModel) checkReaderTargets(ctx context.Context, readers ...*ua.DataSetReaderDataType) ua.StatusCode {
 	sess, client := m.callerSession(ctx)
@@ -141,21 +141,33 @@ func (s *Server) checkTargetWrite(ctx context.Context, sess *session, t *ua.Fiel
 	}
 	// An authorization of later writes, not a write: no operation is
 	// active.
-	if st := s.checkWriteNow(ctx, sess, t.TargetNodeID); st != ua.StatusOK {
+	attr := attributeOrValue(t.AttributeID)
+	st, done := s.checkWriteAttribute(ctx, sess, t.TargetNodeID, attr)
+	done()
+	if st != ua.StatusOK {
 		return st
 	}
 	n := s.Node(t.TargetNodeID)
 	if n == nil {
 		return ua.StatusOK
 	}
-	if t.AttributeID == 0 || t.AttributeID == ua.AttributeIDValue {
+	if attr == ua.AttributeIDValue {
 		return n.AccessStatus(ua.AccessLevelTypeCurrentWrite)
 	}
 	ns, err := s.Namespace(int(t.TargetNodeID.Namespace()))
 	if err != nil {
 		return ua.StatusBadNodeIDUnknown
 	}
-	return attributeWritable(ns, t.TargetNodeID, t.AttributeID)
+	return attributeWritable(ns, t.TargetNodeID, attr)
+}
+
+// attributeOrValue is the Attribute of a published or target variable: the
+// runtime takes 0, which is none, as the Value.
+func attributeOrValue(attr ua.AttributeID) ua.AttributeID {
+	if attr == 0 {
+		return ua.AttributeIDValue
+	}
+	return attr
 }
 
 // attributeWritable is checkAttributeWrite without the value: the WriteMask
@@ -171,11 +183,12 @@ func attributeWritable(ns NameSpace, nid *ua.NodeID, attr ua.AttributeID) ua.Sta
 
 // checkPublishedRead authorizes a published variable a client configures:
 // the runtime reads it with the authority of the server, so the session
-// must be allowed to read it (CheckRead of the AccessController).
+// must be allowed to read the Attribute of it as with the Read service
+// (CheckRead of the AccessController, or its AttributeAccessController).
 func (m *pubsubModel) checkPublishedRead(ctx context.Context, v *ua.PublishedVariableDataType) ua.StatusCode {
 	sess, client := m.callerSession(ctx)
 	if !client || v == nil || v.PublishedVariable == nil {
 		return ua.StatusOK
 	}
-	return m.s.checkRead(ctx, sess, v.PublishedVariable)
+	return m.s.checkReadAttribute(ctx, sess, v.PublishedVariable, attributeOrValue(v.AttributeID))
 }

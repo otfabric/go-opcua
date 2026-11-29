@@ -391,9 +391,11 @@ ActiveMQ Artemis.
   AddReaderGroup, AddDataSetReader, CloseAndUpdate of the configuration file)
   must be allowed to write each of its `TargetVariables`: `CheckWrite` of the
   AccessController and the CurrentWrite bit of AccessLevel / UserAccessLevel
-  for the Value, `CheckWrite` and the WriteMask / UserWriteMask bit for any
-  other Attribute (`Bad_UserAccessDenied`, `Bad_NotWritable`). A session that
-  adds published variables must be allowed to read them (`CheckRead`; the
+  for the Value, the permission of the Attribute (Part 3 §8.55,
+  `AttributeAccessController`, else `CheckWrite`) and the WriteMask /
+  UserWriteMask bit for any other Attribute (`Bad_UserAccessDenied`,
+  `Bad_NotWritable`). A session that adds published variables must be allowed
+  to read the Attribute of each (`CheckRead`, or the permission of it; the
   AddResults of AddPublishedDataItems, the call result of the template). A
   configuration made with the Go API is the operator's and is not checked.
 - the runtime writes a target Attribute other than the Value only where the

@@ -81,3 +81,55 @@ func TestPubSubReaderTargetsChecks(t *testing.T) {
 	require.Equal(t, ua.StatusOK, s.checkTargetWrite(ctx, nil, &ua.FieldTargetDataType{TargetNodeID: ua.NewStringNodeID(99, "x"), AttributeID: ua.AttributeIDDisplayName}))
 	require.Equal(t, ua.StatusBadNotWritable, s.checkTargetWrite(ctx, nil, &ua.FieldTargetDataType{TargetNodeID: ua.NewNumericNodeID(0, id.Server), AttributeID: ua.AttributeIDNodeID}))
 }
+
+// TestPubSubAttributePermissions: the permission of the Attribute decides about
+// a target and a published variable (Part 3 §8.55), as for the Write and Read
+// services. Write is the permission of the Value only.
+func TestPubSubAttributePermissions(t *testing.T) {
+	s := newTestServer()
+	ns := NewNodeNameSpace(s, "urn:attributes")
+	n := ns.AddNewVariableStringNode("n", int32(1))
+	require.NoError(t, n.SetAttribute(ua.AttributeIDWriteMask, DataValueFromValue(uint32(ua.AttributeWriteMaskDisplayName))))
+	ac := &attributeController{denied: map[ua.AttributeID]bool{}}
+	s.cfg.accessController = ac
+	m := &pubsubModel{s: s}
+	ctx := context.WithValue(context.Background(), methodCallerKey{}, &MethodCaller{SessionID: ua.NewStringNodeID(1, "gone")})
+	target := func(attr ua.AttributeID) ua.StatusCode {
+		return s.checkTargetWrite(ctx, nil, &ua.FieldTargetDataType{TargetNodeID: n.ID(), AttributeID: attr})
+	}
+	published := func(attr ua.AttributeID) ua.StatusCode {
+		return m.checkPublishedRead(ctx, &ua.PublishedVariableDataType{PublishedVariable: n.ID(), AttributeID: attr})
+	}
+	for _, denied := range []bool{false, true} {
+		ac.denied[ua.AttributeIDDisplayName] = denied
+		want := ua.StatusOK
+		if denied {
+			want = ua.StatusBadUserAccessDenied
+		}
+		require.Equal(t, want, target(ua.AttributeIDDisplayName))
+		require.Equal(t, want, published(ua.AttributeIDDisplayName))
+		for _, attr := range []ua.AttributeID{0, ua.AttributeIDValue} {
+			require.Equal(t, ua.StatusOK, target(attr))
+			require.Equal(t, ua.StatusOK, published(attr))
+		}
+	}
+	require.Equal(t, []string{"write", "read", "write", "read", "write", "read", "write", "read"}, ac.values)
+
+	// The RBACAccessController asks for WriteAttribute and Browse.
+	s.cfg.accessController = NewRBACAccessController(s)
+	perms := func(p ua.PermissionType) {
+		n.mu.Lock()
+		n.rolePermissions = []*ua.RolePermissionType{{RoleID: ua.RoleAnonymous.NodeID(), Permissions: p}}
+		n.mu.Unlock()
+	}
+	perms(ua.PermissionTypeWrite | ua.PermissionTypeRead)
+	require.Equal(t, ua.StatusOK, target(0))
+	require.Equal(t, ua.StatusOK, published(0))
+	require.Equal(t, ua.StatusBadUserAccessDenied, target(ua.AttributeIDDisplayName))
+	require.Equal(t, ua.StatusBadUserAccessDenied, published(ua.AttributeIDDisplayName))
+	perms(ua.PermissionTypeWriteAttribute | ua.PermissionTypeBrowse)
+	require.Equal(t, ua.StatusBadUserAccessDenied, target(0))
+	require.Equal(t, ua.StatusBadUserAccessDenied, published(0))
+	require.Equal(t, ua.StatusOK, target(ua.AttributeIDDisplayName))
+	require.Equal(t, ua.StatusOK, published(ua.AttributeIDDisplayName))
+}
