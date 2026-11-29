@@ -81,6 +81,12 @@ var (
 Errors of the policies.
 
 ```go
+var ErrKeyExpired = fmt.Errorf("pubsub/security: the key expired more than two key lifetimes ago: %w", ErrNoKeys)
+```
+
+ErrKeyExpired is returned for a key that expired more than two KeyLifetimes ago (Part 14 §6.2.12.2 Table 89). It wraps ErrNoKeys.
+
+```go
 var ErrNoKeys = errors.New("pubsub/security: no keys for this security token")
 ```
 
@@ -385,6 +391,16 @@ type KeyPusherConfig struct {
 
 KeyPusherConfig configures a KeyPusher.
 
+### type KeyRequester
+
+```go
+type KeyRequester interface {
+	RequestKeys()
+}
+```
+
+KeyRequester is implemented by a KeySource that can fetch its keys before they are due, as a Subscriber does when the security header of a message has the "Force key reset" flag (Part 14 §7.2.4.4.2 Table 154). RequestKeys does not wait for the keys. It is called for every such message that passed the security checks: an implementation limits the rate at which it asks the Security Key Service.
+
 ### type KeyRing
 
 ```go
@@ -398,7 +414,7 @@ type KeyRing struct {
 }
 ```
 
-KeyRing holds the keys of one SecurityGroup as a Publisher or Subscriber receives them from an SKS (GetSecurityKeys) or has them pushed (SetSecurityKeys): the current key, the future keys and a few past keys, by token id. It moves to the next key every KeyLifetime, measured from the TimeToNextKey of the last SetKeys. When it runs out of future keys it keeps using the last one, as open62541 does, and Stale reports it.
+KeyRing holds the keys of one SecurityGroup as a Publisher or Subscriber receives them from an SKS (GetSecurityKeys) or has them pushed (SetSecurityKeys): the current key, the future keys and a few past keys, by token id. It moves to the next key every KeyLifetime, measured from the TimeToNextKey of the last SetKeys. When it runs out of future keys it keeps using the last one, Stale reports it, for two KeyLifetimes after that expired; then it returns ErrKeyExpired until SetKeys gives it keys: "If the last available key expires and the Publisher does not receive a new key in two times the KeyLifetime it shall go into Error state and shall stop sending messages secured with the expired key. If a Subscriber receives messages for a key longer than two times the KeyLifetime it shall stop processing messages with the expired key" (Part 14 §6.2.12.2 Table 89). The two KeyLifetimes of both count from the expiry of the key: a Subscriber processes what a Publisher may still send. Keys without a KeyLifetime do not expire.
 
 KeyRing implements KeySource and is safe for concurrent use.
 
@@ -416,7 +432,7 @@ NewKeyRing returns an empty KeyRing for a SecurityGroup with the given policy. O
 func (r *KeyRing) CurrentKeys() (*Keys, error)
 ```
 
-CurrentKeys returns the keys to secure outgoing messages with.
+CurrentKeys returns the keys to secure outgoing messages with, ErrNoKeys if the ring is empty or ErrKeyExpired if its last key expired more than two KeyLifetimes ago.
 
 #### func (KeyRing) CurrentTokenID
 
@@ -424,7 +440,7 @@ CurrentKeys returns the keys to secure outgoing messages with.
 func (r *KeyRing) CurrentTokenID() uint32
 ```
 
-CurrentTokenID is the token id of the current key, 0 if the ring is empty.
+CurrentTokenID is the token id of the current key, also if it expired; 0 if the ring is empty.
 
 #### func (KeyRing) FutureKeyCount
 
@@ -448,7 +464,7 @@ KeyLifetime is the lifetime of a key of the last SetKeys.
 func (r *KeyRing) KeysForToken(tokenID uint32) (*Keys, error)
 ```
 
-KeysForToken returns the keys of a token the ring holds (past, current or future), or ErrNoKeys.
+KeysForToken returns the keys of a token the ring holds (past, current or future), ErrKeyExpired for one that expired more than two KeyLifetimes ago, or ErrNoKeys.
 
 #### func (KeyRing) Policy
 
@@ -480,7 +496,7 @@ SetKeys installs keys as returned by GetSecurityKeys or pushed with SetSecurityK
 func (r *KeyRing) Stale() bool
 ```
 
-Stale reports whether a key change was due while the ring had no future key: the current key is used beyond its lifetime.
+Stale reports whether a key change was due while the ring had no future key: the current key is used beyond its lifetime, for up to two more.
 
 #### func (KeyRing) TimeToNextKey
 
@@ -672,10 +688,12 @@ SecurityGroups returns the configurations of all SecurityGroups, sorted by id.
 type KeySource interface {
 	// Policy is the security policy of the SecurityGroup.
 	Policy() Policy
-	// CurrentKeys are the keys to secure outgoing messages with.
+	// CurrentKeys are the keys to secure outgoing messages with; it returns
+	// ErrKeyExpired if the last key expired more than two KeyLifetimes ago,
+	// after which nothing may be sent with it, and ErrNoKeys without keys.
 	CurrentKeys() (*Keys, error)
 	// KeysForToken returns the keys of a received message's token; it
-	// returns ErrNoKeys if the token is unknown or expired.
+	// returns ErrNoKeys if the token is unknown or expired (ErrKeyExpired).
 	KeysForToken(tokenID uint32) (*Keys, error)
 }
 ```

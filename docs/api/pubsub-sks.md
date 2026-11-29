@@ -131,12 +131,12 @@ Dial connects to the SKS ep describes. It is a PullerOptions.Dial.
 ```go
 type KeySource struct {
 
-	// last Refresh triggered by an unknown token
+	// last Refresh of RequestKeys
 
 }
 ```
 
-KeySource is a security.KeySource for one SecurityGroup that pulls the keys from an SKS with GetSecurityKeys. It fetches the keys once in NewKeySource and then in the background: right after the key change that leaves the source with at most one future key, so that whenever the SKS hands out future keys a fetch has two key lifetimes to complete before the source runs out of keys. A received message with a token just after the last one the source holds (the peer fetched first) triggers a fetch too, at most once per MinRetry. Failed fetches are retried with exponential backoff. Close stops it.
+KeySource is a security.KeySource for one SecurityGroup that pulls the keys from an SKS with GetSecurityKeys. It fetches the keys once in NewKeySource and then in the background: right after the key change that leaves the source with at most one future key, so that whenever the SKS hands out future keys a fetch has two key lifetimes to complete before the source runs out of keys. A received message with a token just after the last one the source holds (the peer fetched first), or one with the "Force key reset" flag (Part 14 §7.2.4.4.2 Table 154), triggers a fetch too, at most once per MinRetry. Failed fetches are retried with exponential backoff; a source without new keys gives its last one for two KeyLifetimes after that expired (security.KeyRing). Close stops it.
 
 A fetch returns the current key and the future keys, not the past ones: a subscriber whose first fetch comes just after a key change does not hold the previous key, and rejects the messages that a publisher which has not changed keys yet still secures with it (at most the publisher's response delay). Where a publisher and a subscriber start together, create the subscriber's KeySource first.
 
@@ -154,7 +154,7 @@ NewKeySource fetches the keys of cfg.SecurityGroupID from the SKS and starts ref
 func (s *KeySource) Close() error
 ```
 
-Close stops the background refresh and waits for it to end. The keys held stay usable.
+Close stops the background refresh and waits for it to end. The keys held stay usable until they expire.
 
 #### func (KeySource) CurrentKeys
 
@@ -195,6 +195,14 @@ func (s *KeySource) Refresh()
 ```
 
 Refresh asks the background loop to fetch the keys now.
+
+#### func (KeySource) RequestKeys
+
+```go
+func (s *KeySource) RequestKeys()
+```
+
+RequestKeys asks the background loop to fetch the keys now, at most once per MinRetry: the subscriptions of the runtime call it for a message with the "Force key reset" flag (security.KeyRequester).
 
 #### func (KeySource) Ring
 

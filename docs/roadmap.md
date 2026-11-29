@@ -427,7 +427,7 @@ of the SKS itself is done (OPC 10000-14 §8.6, §8.7): `security.KeyPusher`,
 and the check of the target that the caller is the SKS of its
 SecurityKeyServices (§9.1.3.3). Not done: PubSubKeyPushTargets of a
 PubSubConfiguration file (§8.6.2, CloseAndUpdate); the Force key reset bit of
-a Publisher (§7.2.4.4.2); no ledger row. SupportedSecurityPolicyUris
+a Publisher (§7.2.4.4.2; a Subscriber fetches keys for it); no ledger row. SupportedSecurityPolicyUris
 (§8.5.1), the limits and defaults of AddSecurityGroup (§8.5.2), and
 SecurityGroups and push targets that survive a restart, without their keys
 (`pubsub/sksstore`), are done. The

@@ -147,6 +147,8 @@ type writerGroup struct {
 	gen    uint64
 	cancel context.CancelFunc
 	keysOK bool
+	// keysErr is ErrKeyExpired if the keys of the group expired.
+	keysErr error
 
 	// pubMu serialises the publish cycles; nmSeq belongs to the cycle.
 	// nonces is shared with the discovery announcements, which are sent
@@ -256,10 +258,12 @@ type dataSetReader struct {
 	proc *processing
 
 	// Subscribing state, guarded by PubSub.mu.
-	running  bool
-	timer    *timerRef
-	lastRecv time.Time
-	streams  map[streamKey]*stream
+	running bool
+	// keysExpired: the reader is in Error because its keys expired.
+	keysExpired bool
+	timer       *timerRef
+	lastRecv    time.Time
+	streams     map[streamKey]*stream
 	// lastGood is the last usable value per target variable.
 	lastGood []*ua.DataValue
 	// Discovery (Part 14 §7.2.4.6.12): heard is set by a NetworkMessage

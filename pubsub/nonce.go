@@ -4,6 +4,7 @@ package pubsub
 
 import (
 	"encoding/binary"
+	"errors"
 	"sync"
 	"time"
 
@@ -191,7 +192,12 @@ func (t *nonceTracker) sweepLocked(now time.Time) {
 		if now.Sub(r.accepted) < nonceTokenCheck {
 			continue
 		}
-		if keys, err := r.ks.KeysForToken(k.token); err != nil || keys == nil {
+		keys, err := r.ks.KeysForToken(k.token)
+		if errors.Is(err, security.ErrKeyExpired) {
+			// Still held: SetKeys may make it usable again.
+			continue
+		}
+		if err != nil || keys == nil {
 			delete(t.records, k)
 		}
 	}

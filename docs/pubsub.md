@@ -642,8 +642,42 @@ InvalidateKeys too: a source that asks for no future keys (`NoFutureKeys`, a
 MaxFutureKeyCount of 0) gets an unknown token at every key change and keeps no
 past key, and static keys that change with `SetKeys` need lists that overlap
 (`SetKeys(uri, 1, {k1, k2}, ...)`, then `SetKeys(uri, 2, {k2, k3}, ...)`).
-Not done: the Force key reset bit of the security header (§7.2.4.4.2), see
-[LIMITATIONS.md](../LIMITATIONS.md).
+A DataSetMessage or Action message with the Force key reset bit in its
+security header ("This bit is set if all keys will be made invalid", §7.2.4.4.2
+Table 154) makes the Subscriber ask its KeySource for new keys, if it is a
+`security.KeyRequester`: a `sks.KeySource` fetches, at most once per MinRetry.
+Only a message that passed the verification of its signature and its
+MessageNonce check does that, so neither a forged nor a replayed one. A
+Publisher does not set the bit, see [LIMITATIONS.md](../LIMITATIONS.md).
+
+### Expired keys
+
+A key expires when the next one is due. A `KeyRing` whose last key expired
+keeps using it (`Stale`), for two KeyLifetimes: "If the last available key
+expires and the Publisher does not receive a new key in two times the
+KeyLifetime it shall go into Error state and shall stop sending messages
+secured with the expired key. If a Subscriber receives messages for a key
+longer than two times the KeyLifetime it shall stop processing messages with
+the expired key" (Part 14 §6.2.12.2 Table 89). Then `CurrentKeys` and
+`KeysForToken` return `security.ErrKeyExpired`, which wraps `ErrNoKeys`; past
+keys end the same way. Table 89 does not say when the two KeyLifetimes of the
+Subscriber begin; they are counted from the expiry of the key as those of the
+Publisher, so that a Subscriber processes what a Publisher may still send.
+
+- A WriterGroup with an expired key is in Error, its writers are Paused and
+  nothing is sent; a DataSetReader of an expired key is in Error, its
+  OverrideValueHandling applies and messages secured with the key are refused
+  ("If the updates fail and the PubSub components do not have up to date key
+  material, the state of the affected components change to Error", §5.4.5.3).
+  The keys of readers are checked every second, those of a WriterGroup at every
+  publishing interval.
+- Components that never had keys stay PreOperational (§5.4.5.3).
+- After a pull, a push or `SetKeys` with new keys a WriterGroup is Operational
+  at its next check and a DataSetReader PreOperational until its next message
+  (§6.2.1 Table 2). An expired key that the SKS names as the current one is
+  valid again; the replay protection of its messages goes on.
+- Keys without a KeyLifetime (0) do not expire, nor do those of a KeySource of
+  the application that does not return `ErrKeyExpired`.
 
 ### Pushed keys
 

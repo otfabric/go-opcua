@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/otfabric/go-opcua/pubsub/security"
 	"github.com/otfabric/go-opcua/pubsub/transport"
 	"github.com/otfabric/go-opcua/pubsub/uadp"
 	"github.com/otfabric/go-opcua/ua"
@@ -213,6 +214,8 @@ func (p *PubSub) runConnection(ctx context.Context, c *connection, gen uint64, k
 	}
 	c.tc = tc
 	c.dtc = dtc
+	p.wg.Add(1)
+	go p.watchReaderKeys(ctx, c, gen)
 	p.setState(&c.base, ua.PubSubStateOperational, nil)
 	p.reconcileLocked()
 	p.unlock()
@@ -352,6 +355,12 @@ func (p *PubSub) reconcileWriterGroup(g *writerGroup, parentOp bool) {
 			p.setState(&g.base, ua.PubSubStateError, g.openErr)
 		case g.url != "" && g.tc == nil:
 			p.setState(&g.base, ua.PubSubStatePreOperational, nil)
+		case g.mode > ua.MessageSecurityModeNone && g.keysErr != nil:
+			// Part 14 §6.2.12.2 Table 89, §5.4.5.3: "If the updates fail
+			// and the PubSub components do not have up to date key
+			// material, the state of the affected components change to
+			// Error".
+			p.setState(&g.base, ua.PubSubStateError, g.keysErr)
 		case g.mode > ua.MessageSecurityModeNone && !g.keysOK:
 			p.setState(&g.base, ua.PubSubStatePreOperational, nil)
 		case !p.actionQueueReady(g):
@@ -395,7 +404,7 @@ func (p *PubSub) actionQueueReady(g *writerGroup) bool {
 
 func (p *PubSub) startWriterGroup(g *writerGroup) {
 	g.gen++
-	g.keysOK = false
+	g.keysOK, g.keysErr = false, nil
 	g.openErr = nil
 	ctx, cancel := context.WithCancel(p.ctx)
 	g.cancel = cancel
@@ -411,7 +420,7 @@ func (p *PubSub) stopWriterGroup(g *writerGroup) {
 	g.cancel()
 	g.cancel = nil
 	g.gen++
-	g.keysOK = false
+	g.keysOK, g.keysErr = false, nil
 	g.tc = nil
 }
 
@@ -622,7 +631,7 @@ func (p *PubSub) startReader(r *dataSetReader) {
 	r.needMeta, r.denied, r.wanted = false, nil, ua.ConfigurationVersionDataType{}
 	r.layout.needed = false
 	r.meta.wait, r.conf.wait = 0, 0
-	r.heard = false
+	r.heard, r.keysExpired = false, false
 	p.setState(&r.base, ua.PubSubStatePreOperational, nil)
 	p.armTimer(r)
 }
@@ -679,6 +688,11 @@ func (p *PubSub) readerTimeout(r *dataSetReader, ref *timerRef) {
 		return
 	}
 	r.ctr.Timeouts++
+	p.failReader(r, ua.StatusBadTimeout)
+}
+
+// failReader puts a running reader into Error. p.mu is held.
+func (p *PubSub) failReader(r *dataSetReader, err error) {
 	// Drop the merged fields: a key frame starts the stream again. The
 	// sequence numbers expire after two MessageReceiveTimeouts (Part 14
 	// §7.2.3, see processDSM).
@@ -686,8 +700,79 @@ func (p *PubSub) readerTimeout(r *dataSetReader, ref *timerRef) {
 		st.fields, st.key = nil, false
 	}
 	wasOp := r.state == ua.PubSubStateOperational
-	p.setState(&r.base, ua.PubSubStateError, ua.StatusBadTimeout)
+	p.setState(&r.base, ua.PubSubStateError, err)
 	if wasOp {
 		p.applyOverrides(r)
+	}
+}
+
+// watchReaderKeys checks the keys of the secured readers of a connection
+// until ctx ends.
+func (p *PubSub) watchReaderKeys(ctx context.Context, c *connection, gen uint64) {
+	defer p.wg.Done()
+	t := time.NewTicker(keyCheckInterval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			p.checkReaderKeys(c, gen)
+		}
+	}
+}
+
+// checkReaderKeys puts the secured readers of a connection whose keys
+// expired into Error (Part 14 §5.4.5.3: "If the updates fail and the PubSub
+// components do not have up to date key material, the state of the affected
+// components change to Error") and back to PreOperational when there are keys
+// again, until the first message secured with them. A reader that has no keys
+// yet stays PreOperational.
+func (p *PubSub) checkReaderKeys(c *connection, gen uint64) {
+	expired := map[string]error{}
+	p.lock()
+	if c.gen == gen {
+		for _, s := range p.snapshotReaders(c) {
+			if s.mode > ua.MessageSecurityModeNone {
+				expired[s.groupID] = nil
+			}
+		}
+	}
+	p.unlock()
+	if len(expired) == 0 {
+		return
+	}
+	ok := map[string]bool{}
+	for id := range expired {
+		ks := p.source(id)
+		if ks == nil {
+			continue
+		}
+		_, err := ks.CurrentKeys()
+		ok[id] = err == nil
+		if errors.Is(err, security.ErrKeyExpired) {
+			expired[id] = err
+		}
+	}
+	p.lock()
+	defer p.unlock()
+	if c.gen != gen {
+		return
+	}
+	for _, s := range p.snapshotReaders(c) {
+		r := s.r
+		switch err := expired[s.groupID]; {
+		case s.mode <= ua.MessageSecurityModeNone:
+		case err != nil && (r.state == ua.PubSubStateOperational || r.state == ua.PubSubStatePreOperational):
+			r.keysExpired = true
+			p.failReader(r, err)
+		case ok[s.groupID] && r.keysExpired:
+			r.keysExpired = false
+			if r.state == ua.PubSubStateError {
+				r.lastRecv = time.Now()
+				p.setState(&r.base, ua.PubSubStatePreOperational, nil)
+				p.armTimer(r)
+			}
+		}
 	}
 }

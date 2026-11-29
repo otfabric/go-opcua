@@ -12,6 +12,7 @@ import (
 	"github.com/otfabric/go-opcua/pubsub/security"
 	"github.com/otfabric/go-opcua/pubsub/transport"
 	"github.com/otfabric/go-opcua/pubsub/uadp"
+	"github.com/otfabric/go-opcua/ua"
 )
 
 // The application provides KeySources, KeySourceLookups and transports. The
@@ -139,6 +140,28 @@ func (s safeSource) KeysForToken(tokenID uint32) (k *security.Keys, err error) {
 		return err
 	})
 	return k, err
+}
+
+// RequestKeys asks the KeySource for new keys, if it can fetch them.
+func (s safeSource) RequestKeys() {
+	if r, ok := s.ks.(security.KeyRequester); ok {
+		s.p.protect("KeySource", r.RequestKeys)
+	}
+}
+
+// requestKeys asks the KeySource of a SecurityGroup for new keys if a
+// received message says that its keys will be invalid: "This bit is set if
+// all keys will be made invalid. ... The Publisher needs to give Subscribers
+// a reasonable time to request new keys" (Part 14 §7.2.4.4.2 Table 154). The
+// message passed the verification of its signature with the keys of the group
+// and its MessageNonce check.
+func (p *PubSub) requestKeys(nm *message.NetworkMessage, keyGroup string) {
+	if keyGroup == "" || securityOf(nm) == ua.MessageSecurityModeNone || !nm.Security.ForceKeyReset {
+		return
+	}
+	if ks, ok := p.source(keyGroup).(safeSource); ok {
+		ks.RequestKeys()
+	}
 }
 
 // safeConn is a transport without panics.
