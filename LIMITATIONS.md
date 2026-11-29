@@ -10,6 +10,12 @@ behaviour you may notice, and the deviations of peers are in
 - The OpenAPI mapping of the UA JSON services. UA JSON over HTTPS and
   WebSockets (`https-uajson`, `wss-uajson`) and the binary `opc.https` and
   `opc.wss` transports are implemented.
+- The `UserAccessLevel`, `UserWriteMask` and `UserExecutable` of a NodeSet
+  are not ignored, as OPC 10000-6 Annex F has it ("Not used"): present, they
+  restrict the attribute beneath them, and absent they do not open the nodes
+  of type definitions and of the models of the OPC Foundation, nor nodes with
+  RolePermissions that the `DefaultAccessController` does not enforce. This is
+  deliberate; see [docs/security.md](docs/security.md#access-of-imported-nodes).
 - Push certificate management keeps its changes in memory unless
   `PushManagement.Store` is set; `server/pushstore` stores them in a local
   directory (no network file systems) with the private keys unencrypted, as

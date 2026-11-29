@@ -1156,10 +1156,11 @@ The importer handles:
 - For DataTypes: the `DataTypeDefinition` Attribute (see below)
 
 `DataType` and `ValueRank` get the defaults of the NodeSet schema
-(`BaseDataType`, scalar) when the attribute is absent, and so do
-`AccessLevel` and `UserAccessLevel`: `CurrentRead` (UANodeSet.xsd default
-`1`, Part 3 §5.6.2). A variable is writable by clients only where the
-NodeSet says so (`AccessLevel="3"`). Server code still updates the value
+(`BaseDataType`, scalar) when the attribute is absent, and so does
+`AccessLevel`: `CurrentRead` (UANodeSet.xsd default `1`, Part 3 §5.6.2). A
+variable is writable by clients only where the NodeSet says so
+(`AccessLevel="3"`), as [Access of imported nodes](security.md#access-of-imported-nodes)
+has it. Server code still updates the value
 of a read-only variable with `Node.SetAttribute`, which does not apply the
 AccessLevel (see below). A `<Value>` that cannot be decoded - or
 whose structure type is not registered - is logged and skipped; it does not

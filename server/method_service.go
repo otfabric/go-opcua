@@ -71,6 +71,11 @@ func (s *MethodService) Call(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 					results[i] = refuse(ua.StatusBadNotExecutable)
 					continue
 				}
+				if !node.mayExecute(ua.AttributeIDUserExecutable) {
+					// What Read tells (Part 3 §5.7).
+					results[i] = refuse(ua.StatusBadUserAccessDenied)
+					continue
+				}
 			}
 			var st ua.StatusCode
 			if st, done = s.srv.guardCall(ctx, sess, m.ObjectID, m.MethodID); st != ua.StatusOK {

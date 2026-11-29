@@ -255,6 +255,10 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 
 ### Behaviour changes
 
+- server: the access of the nodes of a NodeSet. `UserAccessLevel`, `UserWriteMask` and `UserExecutable` are "Not used" (OPC 10000-6 Annex F); this server deliberately lets one that is present restrict, and only restrict. See docs/security.md, Access of imported nodes.
+  - Wider: a Variable of the application with CurrentWrite in its `AccessLevel` and no `UserAccessLevel` is writable by clients, where it was read-only; the same holds for `WriteMask` and `UserWriteMask`, without the bits of the attributes that decide about the access. Nodes of type definitions, nodes with a BrowseName of a model of the OPC Foundation, and nodes with RolePermissions under the `DefaultAccessController` stay closed; no Variable of the DI and UAFX models or of a Role becomes writable. Review the AccessController of a server that imports such a NodeSet, or set `UserAccessLevel="1"`.
+  - Narrower: `UserAccessLevel` and `UserWriteMask` never exceed `AccessLevel` and `WriteMask`; `Executable="false"` of a UAMethod is applied (Call is `Bad_NotExecutable`).
+  - Call of a Method whose UserExecutable is FALSE is `Bad_UserAccessDenied`, as Read tells (OPC 10000-3 §5.7); so is one whose NodeSet has `UserExecutable="false"`.
 - pubsub, UADP publisher (specification fixes, OPC 10000-14):
   - `AscendingWriterId` fills up each NetworkMessage up to MaxNetworkMessageSize ("shall fill up each NetworkMessage", §6.3.1.1.3), where one that was too large was halved; so does `Undefined`.
   - More than 255 DataSetMessages, and DataSetMessages that exceed 65535 bytes together or of which one does, go to separate NetworkMessages ("If the payload size exceeds 65535, the DataSetMessages shall be allocated to separate NetworkMessages", §7.2.4.5.3), where more than 255 and one DataSetMessage above 65535 bytes were an encode error that lost all. A payload of several DataSetMessages above 65535 bytes, which was sent, is split too.
@@ -717,6 +721,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 
 ### Tests
 
+- server: `TestImportNodeSet_UserAccessLevel`, `TestImportNodeSet_UserWriteMask`, `TestImportNodeSet_Executable`, `TestImportNodeSet_ProtectedNodes`, and `TestImportNodeSet_AccessE2E` with anonymous, authenticated and authorized clients under both controllers; uafx/fxserver: `TestModelVariablesNotWritable` (the 306 Variables of the UAFX models with CurrentWrite, and the children AddNodes makes of them). The input Variables of the UAFX test model have no `UserAccessLevel` any more, so the ControlGroup tests cover them.
 - server: `TestWrite_OtherTypeSemanticChange`, `TestWrite_DataType`, `TestWrite_StructureDataType`, `TestWrite_ByteStringForByteArray`, `TestWrite_ValueRank`, `TestWrite_DataTypeOfValueWriter`, `TestWrite_NoDataType`.
 - server: `TestFileAudit`, `TestFileAudit_refusedRead`, `TestAuditCallFault`; the file Methods in `TestAuditRefusedCalls_Push`, `TestAuditMethods`, `TestPushAudit_TrustList` and `TestServeTrustList_Audit`; uafx/fxserver: `TestConnectionManagerFileAudit`.
 - server: `TestRetransmissionQueue` with `Size`, `Overflow`, `Rollover`, `Transfer`, `DeletedSubscription` and `RepublishAfterTransfer`; `TestHistoryRead_TimestampsToReturn` (raw, modified, at-time and annotation reads, in memory and on the wire), `TestHistoryRead_TimestampNotSupported`, `TestHistoryTimestamps`; `TestHistorian_UpdateData_OutOfRange`, `TestHistorian_UpdateData_ServerTimestamp`, `TestHistorian_DeleteRaw_Modifications`, `TestHistorian_Modifications_Bounded`, `TestHistorian_DeleteAtTime_All`, `TestHistorian_ReadRaw_ModifiedExtraData`.
