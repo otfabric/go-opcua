@@ -19,6 +19,7 @@ import (
 	"github.com/otfabric/go-opcua/internal/methodargs"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uafx/fxstore"
 	"github.com/otfabric/go-opcua/uamethod"
 )
 
@@ -43,13 +44,14 @@ const (
 	SeverityError uint16 = 250
 )
 
-// ErrLog reports LogOptions that cannot be served.
+// ErrLog reports LogOptions that cannot be served, and what fails in the
+// Store of a log.
 var ErrLog = errors.New("fxserver: log")
 
 // LogOptions configure a LogObject of OPC 10000-26 (§5): the
 // AutomationComponentLog of the AutomationComponents (Part 81 §6.2.2) or
-// the ConnectionManagerLog (§6.7.2). The records are kept in memory: a
-// restart of the process loses them.
+// the ConnectionManagerLog (§6.7.2). The records are kept in memory, and with
+// a Store also there: without one a restart of the process loses them.
 type LogOptions struct {
 	// MaxRecords is the capacity of the log, its MaxRecords Property
 	// (§5.2): when the log holds MaxRecords records, a new record deletes
@@ -70,6 +72,32 @@ type LogOptions struct {
 	// whatever the MaxReturnRecords of the call (§5.3); the rest comes with
 	// a continuation point. 0: DefaultLogMaxReturnRecords.
 	MaxReturnRecords uint32
+	// Store makes the records persistent ("LogRecords will be retained
+	// following a restart", §5.1): a record is in the Store shortly after it
+	// was added, and the start restores the records of the log, with their
+	// Times and their order, within MaxRecords and MaxStorageDuration. The
+	// records are written in the background, several at once, so that a slow
+	// or failing Store holds up and fails no operation; a write that failed is
+	// reported to OnStoreError, shown by [Log.StoreStatus] and tried again.
+	// What the process had not written when it died is lost; Close writes
+	// what is left.
+	//
+	// The Store holds the logs of these LogOptions alone: it is not the Store
+	// of ConnectionOptions or fxcm.Options, nor that of other LogOptions. A
+	// Store that cannot be opened, has another owner or a newer format fails
+	// the Enable function. What a written record survives is what the Store
+	// says (fxstore.Durable); for a power outage it is
+	// fxstore.DurabilityPowerLoss. The application owns the Store and closes it
+	// after Close. nil: the records are kept in memory only.
+	Store fxstore.Store
+	// StoreTimeout bounds each store operation; 0 is 10 s.
+	StoreTimeout time.Duration
+	// OnStoreError, when set, gets the error of each write of the Store that
+	// failed, and of each record of the Store that cannot be restored, or can
+	// never be stored. It is called by the goroutine that writes the Store:
+	// it must not wait for a Flush of the log or for Close. The errors are
+	// logged as well.
+	OnStoreError func(error)
 }
 
 func (o *LogOptions) check() error {
@@ -100,6 +128,11 @@ type Log struct {
 	lost bool
 	// full: the last record deleted one that was not maxAge old.
 	full bool
+
+	// st keeps the records in a Store under the key prefix pfx; nil without
+	// one.
+	st  *logStore
+	pfx string
 
 	// overflow reports a LogOverflowEventType event, set by logNodes.
 	overflow func()
@@ -175,6 +208,9 @@ func (l *Log) add(r ua.LogRecord) bool {
 	defer l.mu.Unlock()
 	l.seq++
 	e := logEntry{key: logKey{r.Time, l.seq}, rec: r}
+	if l.st != nil {
+		l.st.put(l.storeKey(l.seq), &r)
+	}
 	i := len(l.recs)
 	if i > 0 && l.recs[i-1].key.compare(e.key) > 0 {
 		// A record older than the newest one: it goes in its place, so
@@ -197,6 +233,9 @@ func (l *Log) dropLocked() {
 		l.gone = l.recs[0].key
 	}
 	l.lost = true
+	if l.st != nil {
+		l.st.drop(l.storeKey(l.recs[0].key.seq))
+	}
 	l.recs[0] = logEntry{}
 	l.recs = l.recs[1:]
 }

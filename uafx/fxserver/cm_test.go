@@ -713,7 +713,7 @@ func TestConnectionManagerFlowIndex(t *testing.T) {
 	require.NoError(t, err)
 	f.cm.Flush()
 	assert.Equal(t, f.node(".Flow[Flow1]").String(), target("Endpoint1", fxcmid.ToOutboundFlow))
-	assert.Equal(t, f.node(".Flow[Flow1]").String(), target("Endpoint2", fxcmid.ToInboundFlow))
+	assert.Equal(t, f.node(".Flow[Flow1].Sub[Sub1]").String(), target("Endpoint2", fxcmid.ToInboundFlow), "a SubscriberConfiguration (§6.8.2)")
 
 	// Only the outbound index changes (the shape once had only whether it
 	// was set), then the inbound one.
@@ -721,7 +721,7 @@ func TestConnectionManagerFlowIndex(t *testing.T) {
 	require.NoError(t, err)
 	f.cm.Flush()
 	assert.Equal(t, f.node(".Flow[Flow2]").String(), target("Endpoint1", fxcmid.ToOutboundFlow))
-	assert.Equal(t, f.node(".Flow[Flow1]").String(), target("Endpoint2", fxcmid.ToInboundFlow))
+	assert.Equal(t, f.node(".Flow[Flow1].Sub[Sub1]").String(), target("Endpoint2", fxcmid.ToInboundFlow), "a SubscriberConfiguration (§6.8.2)")
 	_, err = f.m.Replace(context.Background(), two(1, 1))
 	require.NoError(t, err)
 	f.cm.Flush()
@@ -729,7 +729,7 @@ func TestConnectionManagerFlowIndex(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, f.set.String(), n.String(), "the set keeps its NodeId")
 	assert.Equal(t, f.node(".Flow[Flow2]").String(), target("Endpoint1", fxcmid.ToOutboundFlow))
-	assert.Equal(t, f.node(".Flow[Flow2]").String(), target("Endpoint2", fxcmid.ToInboundFlow))
+	assert.Equal(t, f.node(".Flow[Flow2].Sub[Sub1]").String(), target("Endpoint2", fxcmid.ToInboundFlow), "a SubscriberConfiguration (§6.8.2)")
 }
 
 // TestConnectionManagerAudit: with auditing, a call of a Method reports an

@@ -215,6 +215,8 @@ type Connections struct {
 	// keys pulls the keys of the secured groups; nil without
 	// ConnectionOptions.SecurityKeys.
 	keys *sks.Puller
+	// logs is the Store of the logs; nil without LogOptions.Store.
+	logs *logStore
 	// crash, when set by a test, runs at the points of the persistence
 	// protocols.
 	crash atomic.Pointer[func(string)]
@@ -335,11 +337,17 @@ func EnableConnections(srv *server.Server, ns Namespaces, opts ConnectionOptions
 		return nil, fmt.Errorf("%w: the server has no AutomationComponent below FxRoot", ErrConnections)
 	}
 	if opts.Log != nil {
+		// Its goroutine starts when nothing can fail any more.
+		var err error
+		if c.logs, err = openLogStore(opts.Log, "aclog", srv, c.log, opts.Store); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrConnections, err)
+		}
 		for _, ac := range c.acs {
 			l := newLog(*opts.Log)
 			if _, err := logNodes(srv, ac.id, &ua.QualifiedName{NamespaceIndex: ns.AC, Name: "AutomationComponentLog"}, "uafx-log:"+ac.id.String(), l); err != nil {
 				return nil, fmt.Errorf("%w: AutomationComponentLog of %v: %w", ErrConnections, ac.id, err)
 			}
+			c.logs.attach(l, ac.id)
 			ac.log = l
 		}
 	}
@@ -388,6 +396,7 @@ func EnableConnections(srv *server.Server, ns Namespaces, opts ConnectionOptions
 		c.keys, _ = sks.NewPuller(rt, po)
 	}
 	c.refreshAll()
+	c.logs.start()
 	go c.monitor()
 	enabled = true
 	return c, nil
@@ -451,7 +460,9 @@ const fxRootID = 71
 // and CloseConnections fail with Bad_InvalidState (Part 81 Table 9: the
 // AutomationComponent cannot process them in its current state), and
 // RetryRestore and Discard return an error: nothing writes the Store
-// afterwards. A call that runs when Close starts finishes first. The
+// afterwards. It writes the records of the logs that are not in their Store
+// (LogOptions.Store) yet, if the Store takes them; a record added afterwards
+// is in memory only. A call that runs when Close starts finishes first. The
 // application owns the Store and closes it after Close returns.
 func (c *Connections) Close() error {
 	c.once.Do(func() {
@@ -468,6 +479,7 @@ func (c *Connections) Close() error {
 		if c.keys != nil {
 			_ = c.keys.Close()
 		}
+		c.logs.close()
 	})
 	<-c.done
 	return nil

@@ -291,6 +291,7 @@ type loaded struct {
 	txs   map[string]*txRecord
 	calls map[string]*callRecord
 	sks   map[string]*sksRecord
+	push  map[string]*pushRecord
 	// failed are the records that did not decode or are not valid, with
 	// the set they are of when that is known (keyString, "" otherwise).
 	failed map[string]error
@@ -304,7 +305,7 @@ type loaded struct {
 func decodeState(st map[string][]byte) *loaded {
 	l := &loaded{
 		sets: map[string]*setRecord{}, eps: map[string]*epStored{}, runs: map[string]*runRecord{}, txs: map[string]*txRecord{},
-		calls: map[string]*callRecord{}, sks: map[string]*sksRecord{}, failed: map[string]error{}, of: map[string]string{},
+		calls: map[string]*callRecord{}, sks: map[string]*sksRecord{}, push: map[string]*pushRecord{}, failed: map[string]error{}, of: map[string]string{},
 	}
 	fail := func(k string, err error, set string) {
 		l.failed[k] = err
@@ -382,6 +383,13 @@ func decodeState(st map[string][]byte) *loaded {
 				continue
 			}
 			v = r
+		case strings.HasPrefix(k, "push/"):
+			r := &pushRecord{}
+			if err := decodeRecord(st[k], r); err != nil {
+				fail(k, err, "")
+				continue
+			}
+			v = r
 		default:
 			fail(k, errSemantic("a key outside the record layout"), "")
 			continue
@@ -423,6 +431,8 @@ func decodeState(st map[string][]byte) *loaded {
 			l.calls[k] = r
 		case *sksRecord:
 			l.sks[k] = r
+		case *pushRecord:
+			l.push[k] = r
 		}
 	}
 	// The records that belong to another: each needs it.
@@ -472,8 +482,9 @@ func (p *persistence) load(st map[string][]byte) {
 			p.readOnly = fmt.Sprintf("the counters record: %v", err)
 		case strings.HasPrefix(k, "set/"):
 			// Holds its key (checkKey).
-		case strings.HasPrefix(k, "sks/"):
-			// Reported: the SecurityGroup is not the Manager's to remove.
+		case strings.HasPrefix(k, "sks/"), strings.HasPrefix(k, "push/"):
+			// Reported: the SecurityGroup or push target is not the
+			// Manager's to remove.
 		case l.of[k] != "":
 			p.blockedSets[l.of[k]] = fmt.Sprintf("the record %s: %v", k, err)
 		default:
@@ -498,7 +509,7 @@ func (p *persistence) load(st map[string][]byte) {
 		}
 		p.failed[k] = err
 	}
-	m.sks = groupsOf(l)
+	m.sks, m.pushTargets = groupsOf(l), pushTargetsOf(l)
 	for _, r := range l.eps {
 		s := m.sets[keyString(SetKey{Folder: r.Folder, Name: r.SetName})]
 		if s == nil {
@@ -1089,7 +1100,7 @@ func (p *persistence) follow() bool {
 	p.owed, p.orphans, p.fenced, p.unverified = owed, orphans, fenced, unverified
 	p.owedMu.Unlock()
 	m.sksMu.Lock()
-	m.sks = groupsOf(l)
+	m.sks, m.pushTargets = groupsOf(l), pushTargetsOf(l)
 	m.sksMu.Unlock()
 	return true
 }
@@ -1099,6 +1110,15 @@ func groupsOf(l *loaded) map[string]SecurityGroupRecord {
 	out := make(map[string]SecurityGroupRecord, len(l.sks))
 	for k, r := range l.sks {
 		out[k] = r.group()
+	}
+	return out
+}
+
+// pushTargetsOf returns the push targets of the records of l, by key.
+func pushTargetsOf(l *loaded) map[string]PushTargetRecord {
+	out := make(map[string]PushTargetRecord, len(l.push))
+	for k, r := range l.push {
+		out[k] = PushTargetRecord(*r)
 	}
 	return out
 }

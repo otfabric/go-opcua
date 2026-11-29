@@ -28,6 +28,8 @@ import (
 // AutomationComponent as part of the EstablishConnections Call"), as the
 // SecurityKeyServices of OPC 10000-14 §6.2.5.4. A remove run whose
 // endpoints were all removed removes the SecurityGroups again (§6.7.3.3).
+// With UsePushModel the SKS is configured after the AutomationComponents,
+// with the PubSubKeyPushTargets (skspush.go).
 
 // ErrSKSConnection is in the chain of an error of a SecurityKeyServer when
 // no session with the SKS could be opened: the Connections of the set fail
@@ -67,6 +69,10 @@ type SecurityGroupRecord struct {
 // server.EnableSecurityKeyService. The address of the set is not used.
 type LocalSKS struct {
 	KeyService *security.KeyService
+	// KeyPusher pushes the keys of KeyService to the PubSubKeyPushTargets
+	// of the sets with UsePushModel. Nil: such a set fails with
+	// Bad_NotSupported.
+	KeyPusher *security.KeyPusher
 }
 
 // AddSecurityGroup implements SecurityKeyServer.
@@ -158,22 +164,12 @@ func (r *RemoteSKS) RemoveSecurityGroup(ctx context.Context, sks uafx.SecurityKe
 		return err
 	}
 	defer func() { _ = s.Close(context.WithoutCancel(ctx)) }()
-	get := uamethod.PubSubKeyServiceTypeGetSecurityGroupInput{SecurityGroupID: securityGroupID}
-	res, err := callSKS(ctx, s, id.PublishSubscribe, id.PublishSubscribeGetSecurityGroup, get.Pack())
-	if err != nil {
-		return fmt.Errorf("fxcm: GetSecurityGroup %q: %w", securityGroupID, err)
+	nid, err := groupNode(ctx, s, securityGroupID)
+	if err != nil || nid == nil {
+		return err
 	}
-	if st := res.StatusCode; st == ua.StatusBadNoMatch || st == ua.StatusBadNotFound {
-		// §8.3.3 Bad_NoMatch: there is no such SecurityGroup (Bad_NotFound
-		// from SKSs that answer so).
-		return nil
-	}
-	var out uamethod.PubSubKeyServiceTypeGetSecurityGroupOutput
-	if bad(res.StatusCode) || out.Unpack(res.OutputArguments) != nil || out.SecurityGroupNodeID == nil {
-		return fmt.Errorf("fxcm: GetSecurityGroup %q: %w", securityGroupID, orBad(res.StatusCode))
-	}
-	remove := uamethod.SecurityGroupFolderTypeRemoveSecurityGroupInput(out) // the SecurityGroupNodeId
-	res, err = callSKS(ctx, s, id.PublishSubscribeSecurityGroups, id.PublishSubscribeSecurityGroupsRemoveSecurityGroup, remove.Pack())
+	remove := uamethod.SecurityGroupFolderTypeRemoveSecurityGroupInput{SecurityGroupNodeID: nid}
+	res, err := callSKS(ctx, s, id.PublishSubscribeSecurityGroups, id.PublishSubscribeSecurityGroupsRemoveSecurityGroup, remove.Pack())
 	switch {
 	case err != nil:
 		return fmt.Errorf("fxcm: RemoveSecurityGroup %q: %w", securityGroupID, err)
@@ -183,6 +179,26 @@ func (r *RemoteSKS) RemoveSecurityGroup(ctx context.Context, sks uafx.SecurityKe
 		return fmt.Errorf("fxcm: RemoveSecurityGroup %q: %w", securityGroupID, res.StatusCode)
 	}
 	return nil
+}
+
+// groupNode is the NodeId of a SecurityGroup (GetSecurityGroup, OPC
+// 10000-14 §8.3.3), nil when the SKS has none with the SecurityGroupId.
+func groupNode(ctx context.Context, s Session, securityGroupID string) (*ua.NodeID, error) {
+	get := uamethod.PubSubKeyServiceTypeGetSecurityGroupInput{SecurityGroupID: securityGroupID}
+	res, err := callSKS(ctx, s, id.PublishSubscribe, id.PublishSubscribeGetSecurityGroup, get.Pack())
+	if err != nil {
+		return nil, fmt.Errorf("fxcm: GetSecurityGroup %q: %w", securityGroupID, err)
+	}
+	if st := res.StatusCode; st == ua.StatusBadNoMatch || st == ua.StatusBadNotFound {
+		// §8.3.3 Bad_NoMatch: there is no such SecurityGroup (Bad_NotFound
+		// from SKSs that answer so).
+		return nil, nil
+	}
+	var out uamethod.PubSubKeyServiceTypeGetSecurityGroupOutput
+	if bad(res.StatusCode) || out.Unpack(res.OutputArguments) != nil || out.SecurityGroupNodeID == nil {
+		return nil, fmt.Errorf("fxcm: GetSecurityGroup %q: %w", securityGroupID, orBad(res.StatusCode))
+	}
+	return out.SecurityGroupNodeID, nil
 }
 
 // orBad is st, or Bad_UnexpectedError for a Good result without the
@@ -268,13 +284,20 @@ func (m *Manager) sksOf(c *Config) *uafx.SecurityKeyServerAddressConf {
 	return s
 }
 
+// sksAt returns the SecurityKeyServer of the set c if it is the SKS with
+// the Address and ServerUri, nil otherwise.
+func sksAt(c *Config, address, serverURI string) *uafx.SecurityKeyServerAddressConf {
+	s := c.conf.SecurityKeyServer
+	if nullSKS(s) || s.Address != address || s.ServerURI != serverURI {
+		return nil
+	}
+	return s
+}
+
 // lists reports whether the set c has the SecurityGroup r on its SKS.
 func lists(c *Config, r SecurityGroupRecord) bool {
-	s := c.conf.SecurityKeyServer
-	if nullSKS(s) || s.Address != r.Address || s.ServerURI != r.ServerURI {
-		return false
-	}
-	return slices.ContainsFunc(s.SecurityGroups, func(g *ua.SecurityGroupDataType) bool { return g != nil && groupID(g) == r.SecurityGroupID })
+	s := sksAt(c, r.Address, r.ServerURI)
+	return s != nil && slices.ContainsFunc(s.SecurityGroups, func(g *ua.SecurityGroupDataType) bool { return g != nil && groupID(g) == r.SecurityGroupID })
 }
 
 // SecurityGroups returns the SecurityGroups the Manager added to an SKS and
@@ -292,13 +315,19 @@ func (m *Manager) SecurityGroups() []SecurityGroupRecord {
 
 // own records r as added by the Manager, durably with a Store.
 func (m *Manager) own(r SecurityGroupRecord, on bool) error {
+	return ownSKS(m, &m.sks, r.key(), r, on, &sksRecord{Address: r.Address, SecurityPolicyURI: r.SecurityPolicyURI, ServerURI: r.ServerURI, SecurityGroupID: r.SecurityGroupID})
+}
+
+// ownSKS puts r in the records in of the Manager with the key k, or removes
+// it, durably with a Store, where it is the record rec.
+func ownSKS[R any](m *Manager, in *map[string]R, k string, r R, on bool, rec any) error {
 	if m.p != nil {
-		b := fxstore.Batch{Deletes: []string{r.key()}}
+		b := fxstore.Batch{Deletes: []string{k}}
 		var err error
 		if on {
 			var v []byte
-			v, err = encodeRecord(&sksRecord{Address: r.Address, SecurityPolicyURI: r.SecurityPolicyURI, ServerURI: r.ServerURI, SecurityGroupID: r.SecurityGroupID})
-			b = fxstore.Batch{Puts: map[string][]byte{r.key(): v}}
+			v, err = encodeRecord(rec)
+			b = fxstore.Batch{Puts: map[string][]byte{k: v}}
 		}
 		o := fxstore.NotCommitted
 		if err == nil {
@@ -311,9 +340,9 @@ func (m *Manager) own(r SecurityGroupRecord, on bool) error {
 	m.sksMu.Lock()
 	defer m.sksMu.Unlock()
 	if on {
-		m.sks[r.key()] = r
+		(*in)[k] = r
 	} else {
-		delete(m.sks, r.key())
+		delete(*in, k)
 	}
 	return nil
 }
@@ -341,29 +370,62 @@ func (x *run) failAll(err error) {
 	}
 }
 
-// configureSKS adds the SecurityGroups of the set to its SKS (§6.7.3.2)
-// and reports whether the run may go on. The push model is not supported:
-// a set with UsePushModel or PubSubKeyPushTargets fails with
-// ConnectionConfigurationSetInvalid and Bad_NotSupported (the SKS would
-// need AddPushTarget and ConnectSecurityGroups, E.5).
+// configureSKS is the SKS step of a run before it calls an
+// AutomationComponent, and reports whether the run may go on. It checks the
+// SecurityGroups and PubSubKeyPushTargets of the set, and in the pull model
+// adds the SecurityGroups (§6.7.3.2; E.5). In the push model pushKeys adds
+// both at the end of the run.
 func (x *run) configureSKS(ctx context.Context) bool {
 	conf := x.m.sksOf(x.cfg)
 	if conf == nil {
 		return true
 	}
-	if conf.UsePushModel || len(conf.PubSubKeyPushTargets) > 0 {
-		x.failAll(configError(ua.StatusBadNotSupported, "the SKS push model (UsePushModel, PubSubKeyPushTargets) is not supported"))
+	if err := x.m.checkSKS(conf); err != nil {
+		x.failAll(err)
 		return false
+	}
+	if conf.UsePushModel {
+		return true
+	}
+	x.m.sksStep.Lock()
+	defer x.m.sksStep.Unlock()
+	if err := x.addGroups(ctx, conf); err != nil {
+		x.failAll(err)
+		return false
+	}
+	return true
+}
+
+// checkSKS checks the SecurityGroups and the PubSubKeyPushTargets of a set.
+// "If FALSE, use the SKS pull model" (§9.3): library interpretation, a set
+// with PubSubKeyPushTargets and UsePushModel FALSE is refused, not
+// configured without its targets.
+func (m *Manager) checkSKS(conf *uafx.SecurityKeyServerAddressConf) error {
+	switch {
+	case conf.UsePushModel:
+		if m.keyPushServer() == nil {
+			return errNoPush
+		}
+	case len(conf.PubSubKeyPushTargets) > 0:
+		return configError(ua.StatusBadNotSupported, "PubSubKeyPushTargets without UsePushModel")
 	}
 	for _, g := range conf.SecurityGroups {
 		if err := checkGroup(g); err != nil {
-			x.failAll(err)
-			return false
+			return err
 		}
 	}
+	for _, t := range conf.PubSubKeyPushTargets {
+		if err := checkTarget(t); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// addGroups adds the SecurityGroups of the set to its SKS. The caller holds
+// sksStep.
+func (x *run) addGroups(ctx context.Context, conf *uafx.SecurityKeyServerAddressConf) error {
 	at := sksAddress(conf)
-	x.m.sksStep.Lock()
-	defer x.m.sksStep.Unlock()
 	for _, g := range conf.SecurityGroups {
 		cctx, cancel := context.WithTimeout(ctx, x.m.opts.CallTimeout)
 		created, err := x.m.opts.SecurityKeyServer.AddSecurityGroup(cctx, at, g)
@@ -372,18 +434,17 @@ func (x *run) configureSKS(ctx context.Context) bool {
 			err = x.m.own(SecurityGroupRecord{Address: at.Address, SecurityPolicyURI: at.SecurityPolicyURI, ServerURI: at.ServerURI, SecurityGroupID: groupID(g)}, true)
 		}
 		if err != nil {
-			x.failAll(err)
-			return false
+			return err
 		}
 		x.m.log.Debug("fxcm: SecurityGroup on the SKS", "set", x.r.key.String(), "run", x.r.id, "sks", at.Address, "group", groupID(g), "created", created)
 	}
-	return true
+	return nil
 }
 
-// removeSKS removes from their SKS the SecurityGroups the Manager added
-// that no other set in use lists (§6.7.3.3), after a remove run of x's set
-// that removed all its endpoints. A set is in use while it has endpoints or
-// a run. A failure fails the run with
+// removeSKS removes from their SKS the push targets and the SecurityGroups
+// the Manager added that no other set in use lists (§6.7.3.3), after a
+// remove run of x's set that removed all its endpoints. A set is in use
+// while it has endpoints or a run. A failure fails the run with
 // ExternalSksConnectionError or ExternalSksProcessingError; the record
 // stays, and a later remove run tries again.
 func (x *run) removeSKS(ctx context.Context) {
@@ -392,8 +453,8 @@ func (x *run) removeSKS(ctx context.Context) {
 	}
 	x.m.sksStep.Lock()
 	defer x.m.sksStep.Unlock()
-	owned := x.m.SecurityGroups()
-	if len(owned) == 0 {
+	owned, targets := x.m.SecurityGroups(), x.m.PushTargets()
+	if len(owned) == 0 && len(targets) == 0 {
 		return
 	}
 	x.m.mu.Lock()
@@ -412,6 +473,20 @@ func (x *run) removeSKS(ctx context.Context) {
 		}
 		s.mu.Unlock()
 	}
+	// A failure fails the run and leaves the record.
+	done := func(what, address, name string, err error) {
+		if err != nil {
+			x.m.log.Warn("fxcm: not removed from the SKS: "+what, "set", x.r.key.String(), "run", x.r.id, "sks", address, "name", name, "error", err)
+			x.extraFailure(failureOf(err, sksFailure(err)))
+			return
+		}
+		x.m.log.Debug("fxcm: removed from the SKS: "+what, "set", x.r.key.String(), "run", x.r.id, "sks", address, "name", name)
+	}
+	for _, r := range targets {
+		if need, used := needs(cfgs, r); !used || len(minus(r.SecurityGroups, need)) > 0 {
+			done("PubSubKeyPushTarget", r.Address, r.ApplicationURI, x.m.removeTarget(ctx, r, need, used))
+		}
+	}
 	for _, r := range owned {
 		if slices.ContainsFunc(cfgs, func(c *Config) bool { return lists(c, r) }) {
 			continue
@@ -423,12 +498,7 @@ func (x *run) removeSKS(ctx context.Context) {
 		if err == nil {
 			err = x.m.own(r, false)
 		}
-		if err != nil {
-			x.m.log.Warn("fxcm: a SecurityGroup was not removed from the SKS", "set", x.r.key.String(), "run", x.r.id, "sks", r.Address, "group", r.SecurityGroupID, "error", err)
-			x.extraFailure(failureOf(err, sksFailure(err)))
-			continue
-		}
-		x.m.log.Debug("fxcm: SecurityGroup removed from the SKS", "set", x.r.key.String(), "run", x.r.id, "sks", r.Address, "group", r.SecurityGroupID)
+		done("SecurityGroup", r.Address, r.SecurityGroupID, err)
 	}
 }
 
@@ -451,8 +521,8 @@ func securityKeyService(c *uafx.SecurityKeyServerAddressConf) *ua.EndpointDescri
 // WriterGroups, ReaderGroups and DataSetReaders of cfg whose
 // SecurityGroupId is one of the set's and that name no SKS of their own to
 // the SKS of the set (E.5). Without an Address the ConnectionManager has
-// no SKS to name (a co-located SKS, §9.3): the configuration is left as it
-// is.
+// no SKS to name (a co-located SKS, §9.3), and in the push model the
+// AutomationComponents call none: the configuration is left as it is.
 func (m *Manager) fillSecurityKeyServices(c *Config, cfg *ua.PubSubConfiguration2DataType) {
 	conf := m.sksOf(c)
 	if conf == nil || conf.Address == "" || conf.UsePushModel {

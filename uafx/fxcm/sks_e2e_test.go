@@ -45,7 +45,7 @@ type sksServer struct {
 	ks  *security.KeyService
 }
 
-func startSKSServer(t *testing.T, ks *security.KeyService) *sksServer {
+func startSKSServer(t *testing.T, ks *security.KeyService, opts ...server.SKSOption) *sksServer {
 	t.Helper()
 	p, err := testpki.Get()
 	require.NoError(t, err)
@@ -62,7 +62,7 @@ func startSKSServer(t *testing.T, ks *security.KeyService) *sksServer {
 		}),
 	)
 	require.NoError(t, err)
-	_, err = srv.EnableSecurityKeyService(ks)
+	_, err = srv.EnableSecurityKeyService(ks, opts...)
 	require.NoError(t, err)
 	require.NoError(t, srv.Start(context.Background()))
 	cleanup.Register(t, func() { _ = srv.Close() })

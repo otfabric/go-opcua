@@ -421,8 +421,9 @@ to `pubsub/sks` with the pull model (Part 81 §6.7.3.2, §6.7.3.3, E.5):
 the SecurityGroups of a set, kept as `sks/` records of the Store, and names
 the SKS in the SecurityKeyServices; `fxserver.ConnectionOptions.SecurityKeys`
 (`sks.Puller`, `sks.EndpointDialer`) pulls the keys on the
-AutomationComponents. Not done: the push model and PubSubKeyPushTargets of a
-set; no ledger row (no peer of opcua-interop implements UAFX). The push model
+AutomationComponents. With UsePushModel it adds the PubSubKeyPushTargets of a
+set and connects their SecurityGroups (`fxcm.SecurityKeyPushServer`, `push/`
+records; OPC 10000-14 §8.6, §8.7). No ledger row (no peer of opcua-interop implements UAFX). The push model
 of the SKS itself is done (OPC 10000-14 §8.6, §8.7): `security.KeyPusher`,
 `sks.PushDialer` and the KeyPushTargets of the address space
 (`server.SKSKeyPusher`), InvalidateKeys and ForceKeyRotation (§8.4.2,
@@ -443,8 +444,11 @@ OPC 10000-26 §5): `fxserver.ConnectionOptions.Log` and
 fed by the calls, cleanups, runs, transitions and writes; the Manager passes
 a SpanContext with its calls (`fxcm.Options.TraceCalls`), so that the
 records of the AutomationComponents follow those of the ConnectionManager;
-the client reads them with `uafx.ReadLog`. Not done: persistent storage of
-the records (so no Logging Facet of Part 84). MaxStorageDuration, the
+the client reads them with `uafx.ReadLog`. `fxserver.LogOptions.Store`
+persists the records (OPC 10000-26 §5.1; the ConformanceUnit LogObject
+Persistent Storage of the Logging Facets of Part 84 Tables 20 and 48); the
+facets have tests of the repository only and are not claimed.
+MaxStorageDuration, the
 LogOverflowEventType event and the records of monitored state changes
 (Part 81 §6.8.2) are done, and so are the AuditClientUpdateMethodResultEventType
 events of the calls of the ConnectionManager (§6.7.3.2) and its
@@ -462,7 +466,10 @@ record of a Variable that is gone stays until `Connections.Discard`, and
 `ConnectionOptions.ApplyStoredValue` takes the stored value of a Variable
 with a ValueWriter.
 Datagram QoS: validation of the QoS configuration of both sides; QoS
-delivery is not implemented (best effort only).
+delivery is not implemented (best effort only). The Qos of a flow and the
+ReceiveQos of its SubscriberConfigurations are Variables of the
+ConnectionManager and reflected onto the PubSub configuration (Part 81
+§6.13.3.2, §6.13.3.3, E.6.2, E.6.5).
 The PubSub runtime checks the datagram QoS of WriterGroups, DataSetReaders
 and PubSubConnections (OPC 10000-14 §6.4.1.1.1, §6.4.1.2.5, §6.4.1.2.6,
 §6.4.1.3.5, §6.4.1.3.6, §6.4.1.6.2, §6.4.1.6.3) and refuses what it cannot

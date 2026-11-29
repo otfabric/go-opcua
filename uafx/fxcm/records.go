@@ -30,12 +30,14 @@ import (
 //	                in run <run> makes after its closes (§6.2)
 //	call/<run>/<n>  the intent of an EstablishConnections or CloseConnections
 //	sks/<group>     a SecurityGroup the Manager added to an SKS (sks.go)
+//	push/<target>   what the Manager added to a push target of an SKS (skspush.go)
 //
 // <set> and <endpoint> are hex SHA-256 prefixes of the SetKey and of the
 // place of the endpoint (server, FunctionalEntity by namespace URI, Name),
 // so that a key never depends on a namespace index; <run> is the RunID in
 // hex; <group> a hex SHA-256 prefix of the Address and ServerUri of the
-// SKS and the SecurityGroupId. Remote NodeIds are stored URI-qualified (qualifiedID; §6.1: "Remote
+// SKS and the SecurityGroupId, <target> one of the Address, the ServerUri
+// and the ApplicationUri of the target. Remote NodeIds are stored URI-qualified (qualifiedID; §6.1: "Remote
 // NodeIds are stored URI-qualified"), with the NamespaceArray of their
 // server, which the encoded arguments of an intent need.
 
@@ -245,6 +247,18 @@ type sksRecord struct {
 	SecurityPolicyURI string
 	ServerURI         string
 	SecurityGroupID   string
+}
+
+// pushRecord is what the Manager added to a push target of an SKS
+// (§6.7.3.2), which it removes when no set lists it any more (§6.7.3.3).
+// Added to schema 1: a store without such records is read as before.
+type pushRecord struct {
+	Address           string
+	SecurityPolicyURI string
+	ServerURI         string
+	ApplicationURI    string
+	Created           bool
+	SecurityGroups    []string
 }
 
 // runRecord is the journal of a run (§6.3).
@@ -510,6 +524,17 @@ func (r *sksRecord) check(k string, _ countersRecord) error {
 // group is the SecurityGroupRecord of r.
 func (r *sksRecord) group() SecurityGroupRecord {
 	return SecurityGroupRecord{Address: r.Address, SecurityPolicyURI: r.SecurityPolicyURI, ServerURI: r.ServerURI, SecurityGroupID: r.SecurityGroupID}
+}
+
+// check checks the push target record r of key k.
+func (r *pushRecord) check(k string, _ countersRecord) error {
+	switch {
+	case r.ApplicationURI == "":
+		return errSemantic("a push target record without an ApplicationUri")
+	case pushKey(r.Address, r.ServerURI, r.ApplicationURI) != k:
+		return errSemantic("the key is not of the push target %q", r.ApplicationURI)
+	}
+	return nil
 }
 
 // check checks the set record r of key k against the counters c.

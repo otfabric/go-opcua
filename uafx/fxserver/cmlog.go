@@ -24,13 +24,18 @@ func (c *ConnectionManager) Log() *Log { return c.records }
 
 // addLog adds the ConnectionManagerLog of opts.Log.
 func (c *ConnectionManager) addLog() error {
+	st, err := openLogStore(c.opts.Log, "cmlog", c.srv, c.log, c.m.Options().Store)
+	if err != nil {
+		return err
+	}
 	l := newLog(*c.opts.Log)
 	added, err := logNodes(c.srv, c.id, qn(c.ns.CM, "ConnectionManagerLog"), "cm.ConnectionManagerLog", l)
 	c.nodes = append(c.nodes, added...)
 	if err != nil {
 		return err
 	}
-	c.records = l
+	st.attach(l, c.id)
+	c.records, c.logs = l, st
 	return nil
 }
 

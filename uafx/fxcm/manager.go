@@ -92,9 +92,11 @@ type Options struct {
 	// first step of every run of a set.
 	Verify VerifyOptions
 	// SecurityKeyServer configures the SecurityGroups of the sets on
-	// their SKS (§6.7.3.2, §6.7.3.3, E.5; the pull model only) and names
-	// the SKS in the SecurityKeyServices of the secured groups of their
-	// AutomationComponents. LocalSKS is an SKS in this process, RemoteSKS
+	// their SKS (§6.7.3.2, §6.7.3.3, E.5) and names the SKS in the
+	// SecurityKeyServices of the secured groups of their
+	// AutomationComponents (the pull model). One that is a
+	// SecurityKeyPushServer also configures the PubSubKeyPushTargets of
+	// the sets with UsePushModel. LocalSKS is an SKS in this process, RemoteSKS
 	// one reached over OPC UA. Nil: the SecurityKeyServer of a set is
 	// validated and otherwise not used.
 	SecurityKeyServer SecurityKeyServer
@@ -182,13 +184,15 @@ type Manager struct {
 	statusOf func(ctx context.Context, r *record) (uafx.ConnectionEndpointStatus, bool, error)
 
 	// sksStep serializes the SKS steps of the runs (configureSKS,
-	// removeSKS), so that a SecurityGroup a run adds is not removed by
-	// another that has not seen its set. sks are the SecurityGroups the
-	// Manager added, by their store key (sksKey), under sksMu, which is
-	// taken after every other lock.
-	sksStep sync.Mutex
-	sksMu   sync.Mutex
-	sks     map[string]SecurityGroupRecord
+	// pushKeys, removeSKS), so that a SecurityGroup or push target a run
+	// adds is not removed by another that has not seen its set. sks are the
+	// SecurityGroups and pushTargets the push targets the Manager added, by
+	// their store key (sksKey, pushKey), under sksMu, which is taken after
+	// every other lock.
+	sksStep     sync.Mutex
+	sksMu       sync.Mutex
+	sks         map[string]SecurityGroupRecord
+	pushTargets map[string]PushTargetRecord
 
 	// p keeps the Manager in Options.Store; nil without one.
 	p *persistence
@@ -359,7 +363,7 @@ func New(opts Options) (*Manager, error) {
 	m := &Manager{
 		opts: opts, log: log, pool: newPool(opts.Dialer),
 		ctx: ctx, cancel: cancel,
-		sets: map[string]*set{}, sks: map[string]SecurityGroupRecord{},
+		sets: map[string]*set{}, sks: map[string]SecurityGroupRecord{}, pushTargets: map[string]PushTargetRecord{},
 	}
 	m.places.m = map[string]chan struct{}{}
 	if opts.Store != nil {

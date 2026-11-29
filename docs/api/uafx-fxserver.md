@@ -64,7 +64,7 @@ ErrConnections reports that the connection Methods cannot be served.
 var ErrLog = errors.New("fxserver: log")
 ```
 
-ErrLog reports LogOptions that cannot be served.
+ErrLog reports LogOptions that cannot be served, and what fails in the Store of a log.
 
 ```go
 var ErrModel = errors.New("fxserver: UAFX model")
@@ -190,6 +190,8 @@ type ConnectionManager struct {
 
 	// records is the ConnectionManagerLog, nil without opts.Log.
 
+	// logs is its Store, nil without LogOptions.Store.
+
 	// The events of the Manager, handled in order by loop. amu is held
 	// while events are applied, so that a drain of a Method handler or of
 	// Flush and the one of loop apply them in the order they came.
@@ -216,7 +218,7 @@ EnableConnectionManager exposes opts.Manager on srv, which must have the UAFX CM
 func (c *ConnectionManager) Close() error
 ```
 
-Close stops following the Manager. The nodes and Methods stay; the Methods fail with Bad\_Shutdown.
+Close stops following the Manager. The nodes and Methods stay; the Methods fail with Bad\_Shutdown. It writes the records of the log that are not in its Store (LogOptions.Store) yet, if the Store takes them; a record added afterwards is in memory only.
 
 #### func (ConnectionManager) Flush
 
@@ -442,6 +444,8 @@ type Connections struct {
 	// keys pulls the keys of the secured groups; nil without
 	// ConnectionOptions.SecurityKeys.
 
+	// logs is the Store of the logs; nil without LogOptions.Store.
+
 	// crash, when set by a test, runs at the points of the persistence
 	// protocols.
 
@@ -470,7 +474,7 @@ Call it before the server starts; Close stops the Status updates.
 func (c *Connections) Close() error
 ```
 
-Close stops the Status updates, the CleanupTimeout of the endpoints and the settling of the store, and removes the PubSub configuration hook. The Methods stay registered, but once Close returns EstablishConnections and CloseConnections fail with Bad\_InvalidState (Part 81 Table 9: the AutomationComponent cannot process them in its current state), and RetryRestore and Discard return an error: nothing writes the Store afterwards. A call that runs when Close starts finishes first. The application owns the Store and closes it after Close returns.
+Close stops the Status updates, the CleanupTimeout of the endpoints and the settling of the store, and removes the PubSub configuration hook. The Methods stay registered, but once Close returns EstablishConnections and CloseConnections fail with Bad\_InvalidState (Part 81 Table 9: the AutomationComponent cannot process them in its current state), and RetryRestore and Discard return an error: nothing writes the Store afterwards. It writes the records of the logs that are not in their Store (LogOptions.Store) yet, if the Store takes them; a record added afterwards is in memory only. A call that runs when Close starts finishes first. The application owns the Store and closes it after Close returns.
 
 #### func (Connections) Discard
 
@@ -645,6 +649,9 @@ type Log struct {
 
 	// full: the last record deleted one that was not maxAge old.
 
+	// st keeps the records in a Store under the key prefix pfx; nil without
+	// one.
+
 	// overflow reports a LogOverflowEventType event, set by logNodes.
 
 	// time.Now; tests replace it
@@ -662,6 +669,14 @@ func (l *Log) Add(r ua.LogRecord)
 
 Add adds r to the log, unless its Severity is below the MinimumSeverity (§5.2). A zero Time is the time of the call; the time is kept in UTC with the 100 ns resolution of a DateTime (OPC 10000-6 §5.2.2.5), and a Severity outside 1 to 1000 is moved into that range (§5.5 Table 8). When the log is full, the oldest record is deleted (MaxRecords, §5.2), which may report an event (MaxStorageDuration): do not call it with a lock held that other calls need. The log keeps r: the caller must not change it, or what it points to, afterwards.
 
+#### func (Log) Flush
+
+```go
+func (l *Log) Flush(ctx context.Context) error
+```
+
+Flush waits until the records added before it are in the Store, and those deleted before it are not: the records it lost (LogStoreStatus.Lost) excepted. It returns the error of ctx when ctx ends before, and an ErrLog after Close when records are left. Without LogOptions.Store it returns nil at once.
+
 #### func (Log) Node
 
 ```go
@@ -677,6 +692,14 @@ func (l *Log) Records() []*ua.LogRecord
 ```
 
 Records returns the records of the log, oldest first. They must not be changed.
+
+#### func (Log) StoreStatus
+
+```go
+func (l *Log) StoreStatus() LogStoreStatus
+```
+
+StoreStatus returns the state of the Store of the log, the zero LogStoreStatus without LogOptions.Store.
 
 ### type LogOptions
 
@@ -701,10 +724,54 @@ type LogOptions struct {
 	// whatever the MaxReturnRecords of the call (§5.3); the rest comes with
 	// a continuation point. 0: DefaultLogMaxReturnRecords.
 	MaxReturnRecords uint32
+	// Store makes the records persistent ("LogRecords will be retained
+	// following a restart", §5.1): a record is in the Store shortly after it
+	// was added, and the start restores the records of the log, with their
+	// Times and their order, within MaxRecords and MaxStorageDuration. The
+	// records are written in the background, several at once, so that a slow
+	// or failing Store holds up and fails no operation; a write that failed is
+	// reported to OnStoreError, shown by [Log.StoreStatus] and tried again.
+	// What the process had not written when it died is lost; Close writes
+	// what is left.
+	//
+	// The Store holds the logs of these LogOptions alone: it is not the Store
+	// of ConnectionOptions or fxcm.Options, nor that of other LogOptions. A
+	// Store that cannot be opened, has another owner or a newer format fails
+	// the Enable function. What a written record survives is what the Store
+	// says (fxstore.Durable); for a power outage it is
+	// fxstore.DurabilityPowerLoss. The application owns the Store and closes it
+	// after Close. nil: the records are kept in memory only.
+	Store fxstore.Store
+	// StoreTimeout bounds each store operation; 0 is 10 s.
+	StoreTimeout time.Duration
+	// OnStoreError, when set, gets the error of each write of the Store that
+	// failed, and of each record of the Store that cannot be restored, or can
+	// never be stored. It is called by the goroutine that writes the Store:
+	// it must not wait for a Flush of the log or for Close. The errors are
+	// logged as well.
+	OnStoreError func(error)
 }
 ```
 
-LogOptions configure a LogObject of OPC 10000-26 (§5): the AutomationComponentLog of the AutomationComponents (Part 81 §6.2.2) or the ConnectionManagerLog (§6.7.2). The records are kept in memory: a restart of the process loses them.
+LogOptions configure a LogObject of OPC 10000-26 (§5): the AutomationComponentLog of the AutomationComponents (Part 81 §6.2.2) or the ConnectionManagerLog (§6.7.2). The records are kept in memory, and with a Store also there: without one a restart of the process loses them.
+
+### type LogStoreStatus
+
+```go
+type LogStoreStatus struct {
+	// Pending is the number of records to write or to delete.
+	Pending int
+	// Failures counts the writes of the Store that failed.
+	Failures uint64
+	// Lost counts the records that are not in the Store and never will be:
+	// those that do not encode, and those the limits of the Store refuse.
+	Lost uint64
+	// Err is the error of the last write, nil when it succeeded.
+	Err error
+}
+```
+
+LogStoreStatus is the state of the Store of a log (LogOptions.Store), which the logs of the same LogOptions share.
 
 ### type Model
 

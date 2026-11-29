@@ -638,7 +638,9 @@ SecurityGroups of its sets to an SKS, and AutomationComponents with
   the SKS endpoint (`Bad_ServerUriInvalid`). Their `Options` must trust the
   certificate of the SKS like any client.
 - **Identities.** The ConnectionManager's session (`fxcm.RemoteSKS.Dialer`)
-  calls AddSecurityGroup, GetSecurityGroup and RemoveSecurityGroup; the
+  calls AddSecurityGroup, GetSecurityGroup and RemoveSecurityGroup, and for
+  the push model AddPushTarget, ConnectSecurityGroups,
+  DisconnectSecurityGroups and RemovePushTarget; the
   AutomationComponents' (`sks.EndpointDialer`) call GetSecurityKeys. A
   go-opcua SKS decides both with the Authorizer of its KeyService
   (`security.DefaultAuthorizer` denies anonymous callers): give the
@@ -646,8 +648,13 @@ SecurityGroups of its sets to an SKS, and AutomationComponents with
   AutomationComponents one that may only get keys, with an Authorizer
   that tells them apart.
 - **Ownership.** The ConnectionManager removes only the SecurityGroups it
-  added; one the SKS had before stays. Its record of them is in its Store
-  (`sks/` records): protect the Store like its other records.
+  added; one the SKS had before stays. So it is with push targets and the
+  SecurityGroups connected to them. Its record of them is in its Store
+  (`sks/` and `push/` records): protect the Store like its other records.
+- **Push targets.** With UsePushModel the ConnectionManager makes the SKS
+  connect to the EndpointUrls the set names and push keys to them: who can
+  edit a set decides where the keys of its SecurityGroups go. The SKS
+  checks the ApplicationUri of a target against its certificate.
 
 ### PubSub keys pushed by an SKS
 

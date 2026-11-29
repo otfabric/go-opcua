@@ -157,6 +157,145 @@ func TestAddrSel(t *testing.T) {
 	assert.False(t, sameEO(&ua.ExtensionObject{EncodingMask: 0xff}, &ua.ExtensionObject{EncodingMask: 0xff}))
 }
 
+func labels(send bool, ls ...string) []*ua.ExtensionObject {
+	var out []*ua.ExtensionObject
+	for _, l := range ls {
+		if send {
+			out = append(out, ua.NewExtensionObject(&ua.TransmitQosPriorityDataType{PriorityLabel: l}))
+		} else {
+			out = append(out, ua.NewExtensionObject(&ua.ReceiveQosPriorityDataType{PriorityLabel: l}))
+		}
+	}
+	return out
+}
+
+// vendorEO is a structure of a type the library does not know.
+func vendorEO(b byte) *ua.ExtensionObject {
+	return &ua.ExtensionObject{EncodingMask: ua.ExtensionObjectBinary, TypeID: ua.NewFourByteExpandedNodeID(3, 99), RawBody: []byte{b}}
+}
+
+// TestQosSel: the Qos of a flow is a CommunicationFlowQosDataType within the
+// QosSelection, any one when QosModify is TRUE.
+func TestQosSel(t *testing.T) {
+	p := testProjector()
+	idx := p.c.idx()
+	f := &uafx.PubSubCommunicationFlowConfigurationConf{}
+	s := p.qosSel(func(*conf) *uafx.PubSubCommunicationFlowConfigurationConf { return f })
+	enc := func(q *uafx.CommunicationFlowQos) *ua.Variant {
+		eo, err := uafx.EncodeStructure(q, idx)
+		require.NoError(t, err)
+		return ua.MustVariant(eo)
+	}
+	gold := &uafx.CommunicationFlowQos{QosCategory: "opc.qos.cat://priority", TransmitQos: labels(true, "gold"), ReceiveQos: labels(false, "gold")}
+	best := &uafx.CommunicationFlowQos{}
+
+	f.Qos = best
+	val, got, m := s.get(nil)
+	assert.True(t, sameEO(enc(best).Value().(*ua.ExtensionObject), val.(*ua.ExtensionObject)))
+	assert.Len(t, got, 1, "a fixed Qos is its own Selection")
+	assert.False(t, m)
+	assert.Equal(t, ua.StatusBadOutOfRange, s.write(nil, enc(gold)))
+	assert.Equal(t, ua.StatusGood, s.write(nil, enc(best)))
+
+	f.QosSelection = []*uafx.CommunicationFlowQos{best, gold}
+	_, got, _ = s.get(nil)
+	assert.Len(t, got, 2)
+	assert.Equal(t, ua.StatusGood, s.write(nil, enc(gold)))
+	assert.Equal(t, "opc.qos.cat://priority", f.Qos.QosCategory)
+
+	f.QosSelection, f.QosModify = nil, ptr(true)
+	_, got, m = s.get(nil)
+	assert.Empty(t, got)
+	assert.True(t, m)
+	assert.Equal(t, ua.StatusGood, s.write(nil, enc(&uafx.CommunicationFlowQos{QosCategory: "urn:x", TransmitQos: []*ua.ExtensionObject{vendorEO(1)}})))
+	assert.Equal(t, "urn:x", f.Qos.QosCategory)
+
+	addr, err := uafx.EncodeStructure(&uafx.AddressSelection{}, idx)
+	require.NoError(t, err)
+	for name, v := range map[string]*ua.Variant{
+		"not a structure":  ua.MustVariant("x"),
+		"another":          ua.MustVariant(urlEO("opc.udp://239.0.0.1:4840")),
+		"another of UAFX":  ua.MustVariant(addr),
+		"null":             ua.MustVariant((*ua.ExtensionObject)(nil)),
+		"a ReceiveQos":     enc(&uafx.CommunicationFlowQos{TransmitQos: labels(false, "x")}),
+		"a TransmitQos":    enc(&uafx.CommunicationFlowQos{ReceiveQos: labels(true, "x")}),
+		"a null element":   enc(&uafx.CommunicationFlowQos{ReceiveQos: []*ua.ExtensionObject{nil}}),
+		"the abstract one": enc(&uafx.CommunicationFlowQos{ReceiveQos: []*ua.ExtensionObject{ua.NewExtensionObject(&ua.ReceiveQosDataType{})}}),
+	} {
+		assert.Equal(t, ua.StatusBadTypeMismatch, s.write(nil, v), name)
+	}
+	assert.Equal(t, "urn:x", f.Qos.QosCategory)
+	// Gone.
+	f = &uafx.PubSubCommunicationFlowConfigurationConf{QosModify: ptr(true)}
+	val, _, _ = s.get(nil)
+	assert.Nil(t, val)
+}
+
+// TestReceiveQosSel: the ReceiveQos of a SubscriberConfiguration is an array
+// of ReceiveQosDataType, its Selections the matrix of F.1.19.
+func TestReceiveQosSel(t *testing.T) {
+	var r *uafx.ReceiveQosSelection
+	s := receiveQosSel(func(*conf) *uafx.ReceiveQosSelection { return r })
+	assert.True(t, s.array)
+	val, got, m := s.get(nil)
+	assert.Nil(t, val)
+	assert.Equal(t, []*ua.ExtensionObject{}, got)
+	assert.False(t, m)
+	gold, silver := ua.MustVariant(labels(false, "gold")), ua.MustVariant(labels(false, "silver"))
+	none := ua.MustVariant([]*ua.ExtensionObject{})
+	assert.Equal(t, ua.StatusBadNotWritable, s.write(nil, gold))
+
+	// A fixed value.
+	r = &uafx.ReceiveQosSelection{}
+	val, got, _ = s.get(nil)
+	assert.Equal(t, []*ua.ExtensionObject{}, val)
+	assert.Equal(t, []*ua.ExtensionObject{}, got)
+	assert.Equal(t, ua.StatusBadOutOfRange, s.write(nil, gold))
+	assert.Equal(t, ua.StatusGood, s.write(nil, none))
+	r.ReceiveQos = labels(false, "gold")
+	_, got, _ = s.get(nil)
+	require.Len(t, got.([][]*ua.ExtensionObject), 1)
+	assert.Equal(t, ua.StatusGood, s.write(nil, gold))
+
+	// A matrix, with a shorter row.
+	null := &ua.ExtensionObject{TypeID: ua.NewTwoByteExpandedNodeID(0)}
+	r.ReceiveQosSelection = ua.MustVariant([][]*ua.ExtensionObject{
+		{labels(false, "gold")[0], vendorEO(1)},
+		{labels(false, "silver")[0], null},
+		{null, null},
+	})
+	_, got, m = s.get(nil)
+	assert.False(t, m)
+	b, err := ua.Encode(ua.MustVariant(got))
+	require.NoError(t, err)
+	v := new(ua.Variant)
+	_, err = ua.Decode(b, v)
+	require.NoError(t, err)
+	assert.Equal(t, []int32{3, 2}, v.ArrayDimensions())
+	assert.Equal(t, ua.StatusBadOutOfRange, s.write(nil, gold), "the row has two elements")
+	assert.Equal(t, ua.StatusGood, s.write(nil, silver))
+	assert.Equal(t, ua.StatusGood, s.write(nil, none))
+	assert.Equal(t, ua.StatusGood, s.write(nil, ua.MustVariant([]*ua.ExtensionObject{labels(false, "gold")[0], vendorEO(1)})))
+	assert.Len(t, r.ReceiveQos, 2)
+
+	// Not a matrix: no Selections but the value.
+	r.ReceiveQosSelection = ua.MustVariant("x")
+	assert.Equal(t, ua.StatusBadOutOfRange, s.write(nil, gold))
+
+	r.ReceiveQosModify = true
+	_, got, m = s.get(nil)
+	assert.Equal(t, []*ua.ExtensionObject{}, got)
+	assert.True(t, m)
+	assert.Equal(t, ua.StatusGood, s.write(nil, gold))
+	for name, v := range map[string]*ua.Variant{
+		"a scalar":       ua.MustVariant(labels(false, "x")[0]),
+		"a TransmitQos":  ua.MustVariant(labels(true, "x")),
+		"a null element": ua.MustVariant([]*ua.ExtensionObject{null}),
+	} {
+		assert.Equal(t, ua.StatusBadTypeMismatch, s.write(nil, v), name)
+	}
+}
+
 func testProjector() *projector {
 	return &projector{c: &ConnectionManager{ns: Namespaces{Data: 2, AC: 3, CM: 4}}}
 }

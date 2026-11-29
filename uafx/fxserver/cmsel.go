@@ -4,8 +4,10 @@ package fxserver
 
 import (
 	"bytes"
+	"reflect"
 	"slices"
 
+	"github.com/otfabric/go-opcua/internal/extobj"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx"
 )
@@ -22,6 +24,8 @@ type conf = uafx.ConnectionConfigurationSetConf
 
 // selection is the value of one SelectionList Variable, from a conf.
 type selection struct {
+	// array: the value is an array, and the Selections are a matrix.
+	array bool
 	get   func(c *conf) (val, sels any, modify bool)
 	write func(c *conf, v *ua.Variant) ua.StatusCode
 }
@@ -214,6 +218,147 @@ func addrSel(get func(c *conf) *uafx.AddressSelection) selection {
 		},
 	}
 }
+
+// qosSel is the SelectionList of the Qos of a flow
+// (CommunicationFlowQosDataType, Part 81 §6.13.3.2, §10.12).
+func (p *projector) qosSel(get func(c *conf) *uafx.PubSubCommunicationFlowConfigurationConf) selection {
+	idx := p.c.idx()
+	enc := func(q *uafx.CommunicationFlowQos) *ua.ExtensionObject {
+		eo, err := uafx.EncodeStructure(q, idx)
+		if q == nil || err != nil {
+			return nil
+		}
+		return eo
+	}
+	same := func(a, b *uafx.CommunicationFlowQos) bool { return sameEO(enc(a), enc(b)) }
+	return selection{
+		get: func(c *conf) (any, any, bool) {
+			f := get(c)
+			out := []*ua.ExtensionObject{}
+			for _, s := range f.QosSelection {
+				out = append(out, enc(s))
+			}
+			if len(out) == 0 && !isTrue(f.QosModify) {
+				out = append(out, enc(f.Qos))
+			}
+			return enc(f.Qos), out, isTrue(f.QosModify)
+		},
+		write: func(c *conf, v *ua.Variant) ua.StatusCode {
+			eo, ok := v.Value().(*ua.ExtensionObject)
+			if !ok || eo == nil {
+				return ua.StatusBadTypeMismatch
+			}
+			s, err := uafx.DecodeStructure(eo, idx)
+			q, ok := s.(*uafx.CommunicationFlowQos)
+			if err != nil || !ok || !isQos(q.TransmitQos, (*ua.TransmitQosPriorityDataType)(nil)) ||
+				!isQos(q.ReceiveQos, (*ua.ReceiveQosPriorityDataType)(nil)) {
+				return ua.StatusBadTypeMismatch
+			}
+			f := get(c)
+			if !allowed(q, &f.Qos, f.QosSelection, isTrue(f.QosModify), same) {
+				return ua.StatusBadOutOfRange
+			}
+			f.Qos = q
+			return ua.StatusGood
+		},
+	}
+}
+
+// isQos reports whether the elements of a QoS are of a concrete subtype of
+// their abstract DataType: priority, which the library knows, or a type it
+// does not know, which Part 14 §6.4.1.1.1 Table 118 allows.
+func isQos(qos []*ua.ExtensionObject, priority any) bool {
+	for _, eo := range qos {
+		if extobj.Absent(eo) || eo.Value != nil && reflect.TypeOf(eo.Value) != reflect.TypeOf(priority) {
+			return false
+		}
+	}
+	return true
+}
+
+// receiveQosSel is the SelectionList of the ReceiveQos of a
+// SubscriberConfiguration (ReceiveQosDataType[], Part 81 §6.13.3.3,
+// F.1.19).
+//
+// Library interpretation: the Selections are the matrix of F.1.19, one row
+// for each value. A row with fewer elements than another one has null
+// ExtensionObjects at its end.
+func receiveQosSel(get func(c *conf) *uafx.ReceiveQosSelection) selection {
+	return selection{
+		array: true,
+		get: func(c *conf) (any, any, bool) {
+			r := get(c)
+			if r == nil {
+				return nil, []*ua.ExtensionObject{}, false
+			}
+			rows := receiveQosRows(r)
+			if len(rows) == 0 && !r.ReceiveQosModify {
+				rows = [][]*ua.ExtensionObject{r.ReceiveQos}
+			}
+			val := r.ReceiveQos
+			if val == nil {
+				val = []*ua.ExtensionObject{}
+			}
+			return val, matrix(rows), r.ReceiveQosModify
+		},
+		write: func(c *conf, v *ua.Variant) ua.StatusCode {
+			q, ok := v.Value().([]*ua.ExtensionObject)
+			if !ok || !isQos(q, (*ua.ReceiveQosPriorityDataType)(nil)) {
+				return ua.StatusBadTypeMismatch
+			}
+			r := get(c)
+			if r == nil {
+				return ua.StatusBadNotWritable
+			}
+			if !allowed(q, &r.ReceiveQos, receiveQosRows(r), r.ReceiveQosModify, sameEOs) {
+				return ua.StatusBadOutOfRange
+			}
+			r.ReceiveQos = q
+			return ua.StatusGood
+		},
+	}
+}
+
+// receiveQosRows returns the rows of the ReceiveQosSelection of r, without
+// the null ExtensionObjects that fill them; none when it is not a matrix.
+func receiveQosRows(r *uafx.ReceiveQosSelection) [][]*ua.ExtensionObject {
+	if r.ReceiveQosSelection == nil {
+		return nil
+	}
+	m, _ := r.ReceiveQosSelection.Value().([][]*ua.ExtensionObject)
+	out := make([][]*ua.ExtensionObject, len(m))
+	for i, row := range m {
+		for _, eo := range row {
+			if !extobj.Absent(eo) {
+				out[i] = append(out[i], eo)
+			}
+		}
+	}
+	return out
+}
+
+// matrix returns rows with null ExtensionObjects at the end of the shorter
+// ones; an array without elements when there are none.
+func matrix(rows [][]*ua.ExtensionObject) any {
+	width := 0
+	for _, row := range rows {
+		width = max(width, len(row))
+	}
+	if width == 0 {
+		return []*ua.ExtensionObject{}
+	}
+	out := make([][]*ua.ExtensionObject, len(rows))
+	for i, row := range rows {
+		out[i] = make([]*ua.ExtensionObject, width)
+		copy(out[i], row)
+		for j := len(row); j < width; j++ {
+			out[i][j] = &ua.ExtensionObject{TypeID: ua.NewTwoByteExpandedNodeID(0)}
+		}
+	}
+	return out
+}
+
+func sameEOs(a, b []*ua.ExtensionObject) bool { return slices.EqualFunc(a, b, sameEO) }
 
 // identSel is the SelectionList of a NodeIdentifier field, shown as the
 // PortableNodeIdentifier the NodeSet gives the Variable (DataType 3012):

@@ -148,6 +148,8 @@ type ConnectionManager struct {
 	file *cmFile
 	// records is the ConnectionManagerLog, nil without opts.Log.
 	records *Log
+	// logs is its Store, nil without LogOptions.Store.
+	logs *logStore
 
 	// The events of the Manager, handled in order by loop. amu is held
 	// while events are applied, so that a drain of a Method handler or of
@@ -243,17 +245,21 @@ func EnableConnectionManager(srv *server.Server, ns Namespaces, opts ConnectionM
 		c.syncSetLocked(k)
 	}
 	c.mu.Unlock()
+	c.logs.start()
 	go c.loop()
 	return c, nil
 }
 
 // Close stops following the Manager. The nodes and Methods stay; the
-// Methods fail with Bad_Shutdown.
+// Methods fail with Bad_Shutdown. It writes the records of the log that are
+// not in its Store (LogOptions.Store) yet, if the Store takes them; a record
+// added afterwards is in memory only.
 func (c *ConnectionManager) Close() error {
 	c.closed.Do(func() {
 		c.remove()
 		close(c.stop)
 		<-c.done
+		c.logs.close()
 	})
 	return nil
 }

@@ -100,7 +100,9 @@ The design is [docs/design/uafx-persistent-connections.md](design/uafx-persisten
 
 Its users are the UAFX AutomationComponent and ConnectionManager
 (`uafx/fxserver`, `uafx/fxcm`) and the push certificate management of the
-server (`server/pushstore`, namespace `push`, from v1.43.0), the PubSub
+server (`server/pushstore`, namespace `push`, from v1.43.0), the records of
+the UAFX logs (`fxserver.LogOptions.Store`, namespaces `aclog` and `cmlog`,
+from v1.43.0; written after the call that made them, never in it), the PubSub
 configuration of the server (`server/pubsubstore`, namespace `pubsub`, from
 v1.43.0, below), the managed RoleSet (`server/rolestore`, namespace
 `roles`, from v1.43.0, below) and the SecurityGroups and push targets of a
