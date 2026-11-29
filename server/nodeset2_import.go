@@ -161,12 +161,12 @@ func (s *Server) importNodeSet(nodes *nodeset.Set) error {
 	if err != nil {
 		return fmt.Errorf("opcua: problem creating references: %w", err)
 	}
+	s.compareViews()
 	// The DataTypeDefinitions need the HasSubtype and HasEncoding
 	// References of the DataTypes.
 	s.importDataTypeDefinitions(nodes)
 	// The defaults of the Models and their NamespaceMetadata Objects.
 	s.importModels(nodes.Models)
-	s.compareViews()
 	return nil
 }
 
@@ -328,7 +328,6 @@ func (s *Server) nodesImportNodeSet(nodes *nodeset.Set) error {
 			return err
 		}
 		attrs[ua.AttributeIDBrowseName] = DataValueFromValue(bn)
-		attrs[ua.AttributeIDIsAbstract] = DataValueFromValue(ot.IsAbstract)
 		attrs[ua.AttributeIDUserWriteMask] = DataValueFromValue(ot.UserWriteMask)
 		attrs[ua.AttributeIDWriteMask] = DataValueFromValue(ot.WriteMask)
 		if len(ot.DisplayName) > 0 {
@@ -338,6 +337,7 @@ func (s *Server) nodesImportNodeSet(nodes *nodeset.Set) error {
 			attrs[ua.AttributeIDDescription] = DataValueFromValue(ua.NewLocalizedText(ot.Description[0].Text))
 		}
 		attrs[ua.AttributeIDNodeClass] = DataValueFromValue(uint32(ua.NodeClassVariableType))
+		attrs[ua.AttributeIDIsAbstract] = DataValueFromValue(ot.IsAbstract)
 		s.importVariableAttributes(attrs, ot, aliases)
 
 		var refs References = make([]*ua.ReferenceDescription, 0)
