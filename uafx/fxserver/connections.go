@@ -349,6 +349,12 @@ func EnableConnections(srv *server.Server, ns Namespaces, opts ConnectionOptions
 			}
 			c.logs.attach(l, ac.id)
 			ac.log = l
+			// §6.2.2: "LogRecords for all calls".
+			for _, name := range []string{"EstablishConnections", "CloseConnections"} {
+				srv.ObserveRefusedCalls(ac.id, c.childID(ac.id, name), func(ctx context.Context, _, _ *ua.NodeID, _ []*ua.Variant, sc ua.StatusCode) {
+					c.logCall(ctx, ac, name, sc)
+				})
+			}
 		}
 	}
 	for _, ac := range c.acs {

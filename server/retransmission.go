@@ -5,6 +5,7 @@ package server
 import (
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/otfabric/go-opcua/ua"
@@ -52,8 +53,17 @@ func (q *retransmissionQueue) add(m sentMessage) {
 
 func (q *retransmissionQueue) trimLocked() {
 	if n := len(q.msgs) - q.size(); n > 0 {
+		for _, m := range q.msgs[:n] {
+			m.sub.countDiscarded()
+		}
 		q.msgs = slices.Delete(q.msgs, 0, n)
 	}
+}
+
+// countDiscarded counts a message "discarded before [it was] acknowledged"
+// (Part 5 §12.15, discardedMessageCount).
+func (s *Subscription) countDiscarded() {
+	s.countSub(func(c *subscriptionCounters) *atomic.Uint32 { return &c.discarded })
 }
 
 // get returns the message of sub with the sequence number seq.

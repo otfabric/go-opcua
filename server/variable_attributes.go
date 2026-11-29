@@ -3,8 +3,6 @@
 package server
 
 import (
-	"slices"
-
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -148,18 +146,11 @@ func (s *Server) refusesSubtype(n *Node, v *ua.Variant) bool {
 	if def == nil {
 		return false
 	}
-	types := []*ua.NodeID{}
-	switch x := v.Value().(type) {
-	case *ua.ExtensionObject:
-		types = append(types, s.structureDataType(x))
-	case []*ua.ExtensionObject:
-		for _, eo := range x {
-			types = append(types, s.structureDataType(eo))
-		}
-	default:
-		types = append(types, variantDataType(v))
+	refused := func(t *ua.NodeID) bool { return !t.Equal(def) && s.isSubtypeOf(t, def) }
+	if v.Type() == ua.TypeIDExtensionObject {
+		return !everyElement(v, func(eo *ua.ExtensionObject) bool { return !refused(s.structureDataType(eo)) })
 	}
-	return slices.ContainsFunc(types, func(t *ua.NodeID) bool { return !t.Equal(def) && s.isSubtypeOf(t, def) })
+	return refused(variantDataType(v))
 }
 
 // structureDataType returns the DataType of the structure in eo: the node

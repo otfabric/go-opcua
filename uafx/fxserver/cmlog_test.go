@@ -5,8 +5,10 @@ package fxserver_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -98,8 +100,8 @@ func TestConnectionManagerLog(t *testing.T) {
 	_, _, err = uafx.ProcessConnectionConfigurationSets(ctx, f.c, 99, []*ua.NodeID{f.set})
 	require.Error(t, err)
 	// An argument of the wrong type is refused by the Call service
-	// (OPC 10000-4 §5.12.2.2): the Method is not invoked, and there is no
-	// LogRecord "in the invocation of this Method" (Part 81 §6.7.4, §6.7.5).
+	// (OPC 10000-4 §5.12.2.2) before the Method runs: a record too, as there
+	// are "LogRecords for all calls" (Part 81 §6.7.2).
 	res, err := f.c.Call(ctx, &ua.CallMethodRequest{ObjectID: cm,
 		MethodID:       ua.NewNumericNodeID(f.ns.CM, fxcmid.FxRootConnectionManagerEditConnectionConfigurationSets),
 		InputArguments: []*ua.Variant{ua.MustVariant(int32(uafx.StartEditing)), ua.MustVariant("x")}})
@@ -120,7 +122,10 @@ func TestConnectionManagerLog(t *testing.T) {
 		assert.True(t, r[0].SourceNode.Equal(cm), p)
 	}
 	for _, p := range []string{"ConnectionManager/EditConnection : ", "ConnectionManager/ProcessConnection : "} {
-		require.Empty(t, find(l, p), p)
+		r := find(l, p)
+		require.Len(t, r, 1, p)
+		assert.True(t, r[0].SourceNode.Equal(cm), p)
+		assert.Equal(t, map[string]any{"StatusCodeId": ua.StatusBadInvalidArgument, "ErrorCode": ua.StatusBadInvalidArgument}, data(r[0]), p)
 	}
 
 	// Process: the run fails, as no server is reachable.
@@ -166,8 +171,98 @@ func TestConnectionManagerLog(t *testing.T) {
 	_, _, err = uafx.ProcessConnectionConfigurationSets(ctx, f.c, uafx.ActionEstablishConnections, []*ua.NodeID{f.set})
 	require.ErrorIs(t, err, ua.StatusBadShutdown)
 	r := find(l, "ConnectionManager/ProcessConnection : ")
-	require.Len(t, r, 1)
-	assert.Equal(t, ua.StatusBadShutdown, data(r[0])["ErrorCode"])
+	require.Len(t, r, 2)
+	assert.Equal(t, ua.StatusBadShutdown, data(r[1])["ErrorCode"])
+}
+
+// denyCalls refuses the calls of Methods while refused is set.
+type denyCalls struct {
+	server.DefaultAccessController
+	refused atomic.Bool
+}
+
+func (a *denyCalls) CheckCall(context.Context, *server.Session, *ua.NodeID) ua.StatusCode {
+	if a.refused.Load() {
+		return ua.StatusBadUserAccessDenied
+	}
+	return ua.StatusOK
+}
+
+// TestConnectionManagerLogRefused: a call the Call service refuses before the
+// Method runs has its records (Part 81 §6.7.2: "LogRecords for all calls"),
+// without auditing too: one for each ConnectionConfigurationSet of the server
+// it names (§6.7.4, §6.7.5), however often it does, and one for the call when
+// it names none. The log is no larger than that.
+func TestConnectionManagerLogRefused(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	ac := &denyCalls{}
+	f := newCMFX(t, fxserver.ConnectionManagerOptions{Editable: true, Log: &fxserver.LogOptions{}}, server.WithAccessController(ac))
+	l := f.cm.Log()
+	client := f.client(t, "urn:test:refused", true)
+	ac.refused.Store(true)
+	trace := ua.NewGUID("0A1B2C3D-0000-4000-8000-00000000000C")
+	_, _, err := uafx.EditConnectionConfigurationSets(opcua.WithSpanContext(ctx, &ua.SpanContextDataType{TraceID: trace, SpanID: 11}),
+		client, uafx.StartEditing, []*ua.NodeID{f.set, ua.NewStringNodeID(f.ns.CM, "nope"), f.set, ua.NewTwoByteNodeID(0)})
+	require.ErrorIs(t, err, ua.StatusBadUserAccessDenied)
+	_, _, err = uafx.ProcessConnectionConfigurationSets(ctx, client, uafx.ActionEnableConnections, []*ua.NodeID{f.set})
+	require.ErrorIs(t, err, ua.StatusBadUserAccessDenied)
+	_, _, err = uafx.ProcessConnectionConfigurationSets(ctx, client, uafx.ActionEnableConnections, []*ua.NodeID{ua.NewStringNodeID(f.ns.CM, "nope")})
+	require.ErrorIs(t, err, ua.StatusBadUserAccessDenied)
+	cm := ua.NewNumericNodeID(f.ns.CM, fxcmid.FxRootConnectionManager)
+	res, err := client.Call(ctx, &ua.CallMethodRequest{ObjectID: cm,
+		MethodID: ua.NewNumericNodeID(f.ns.CM, fxcmid.FxRootConnectionManagerEditConnectionConfigurationSets), InputArguments: []*ua.Variant{ua.MustVariant("a secret")}})
+	require.NoError(t, err)
+	require.Equal(t, ua.StatusBadUserAccessDenied, res.StatusCode)
+
+	recs := l.Records()
+	require.Len(t, recs, 4)
+	denied := ": " + ua.StatusBadUserAccessDenied.Error()
+	for i, x := range []struct {
+		node *ua.NodeID
+		msg  string
+	}{
+		{f.set, "ConnectionManager/EditConnection StartEditing of " + f.set.String() + denied},
+		{f.set, "ConnectionManager/ProcessConnection ActionEnableConnections of " + f.set.String() + denied},
+		{cm, "ConnectionManager/ProcessConnection ActionEnableConnections" + denied},
+		{cm, "ConnectionManager/EditConnection " + denied},
+	} {
+		r := recs[i]
+		assert.True(t, r.SourceNode.Equal(x.node), "%d: %v", i, r.SourceNode)
+		assert.Equal(t, "urn:test:refused", r.SourceName)
+		assert.Equal(t, x.msg, r.Message.Text)
+		assert.Equal(t, fxserver.SeverityError, r.Severity)
+		assert.True(t, r.EventType.Equal(ua.NewNumericNodeID(f.ns.Data, fxdataid.AuditUpdateMethodResultEventType)))
+		assert.Equal(t, map[string]any{"StatusCodeId": ua.StatusBadUserAccessDenied, "ErrorCode": ua.StatusBadUserAccessDenied}, data(r))
+	}
+	require.NotNil(t, recs[0].TraceContext)
+	assert.Equal(t, trace.String(), recs[0].TraceContext.TraceID.String())
+	assert.Equal(t, uint64(11), recs[0].TraceContext.ParentSpanID)
+	assert.Equal(t, "urn:test:refused", recs[0].TraceContext.ParentIdentifier)
+
+	// The call that runs has its own records only.
+	ac.refused.Store(false)
+	_, rs := f.edit(t, client, uafx.StartEditing, f.set)
+	require.Equal(t, []ua.StatusCode{ua.StatusGood}, rs)
+	require.Len(t, l.Records(), 5)
+}
+
+// TestConnectionManagerLogRefused_NoSession: a client without a Session adds no
+// record.
+func TestConnectionManagerLogRefused_NoSession(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := newCMFX(t, fxserver.ConnectionManagerOptions{Log: &fxserver.LogOptions{}})
+	c, err := opcua.NewClient(fmt.Sprintf("opc.tcp://localhost:%d", f.srv.Port()), opcua.InsecureNoSecurity(), opcua.AutoReconnect(false))
+	require.NoError(t, err)
+	require.NoError(t, c.Dial(ctx))
+	cleanup.Register(t, func() { _ = c.Close(ctx) })
+	err = c.Send(ctx, &ua.CallRequest{MethodsToCall: []*ua.CallMethodRequest{{
+		ObjectID: ua.NewNumericNodeID(f.ns.CM, fxcmid.FxRootConnectionManager),
+		MethodID: ua.NewNumericNodeID(f.ns.CM, fxcmid.FxRootConnectionManagerEditConnectionConfigurationSets),
+	}}}, func(ua.Response) error { return nil })
+	require.ErrorIs(t, err, ua.StatusBadSessionIDInvalid)
+	require.Empty(t, f.cm.Log().Records())
 }
 
 // TestConnectionManagerLogEvents: the records of the Events of the

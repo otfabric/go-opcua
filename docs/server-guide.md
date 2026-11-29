@@ -28,13 +28,13 @@
 A Write of a Value whose type is not the DataType of the Variable or a subtype
 is `Bad_TypeMismatch` (Part 4 §5.11.4.2): the built-in type of a simple DataType,
 Int32 for an Enumeration, the built-in types below an abstract DataType, and the
-structures (by the encodings in the address space) of a structured one; every
-type for BaseDataType. A ByteString is taken for an array of Byte. The ValueRank
+structures (by the encodings in the address space) of a structured one, also
+those of an array or a matrix; every type for BaseDataType. A ByteString is taken for an array of Byte. The ValueRank
 decides whether a value may have another shape than the current one. A value of
 the type of the current one is taken for a Variable whose DataType the address
 space does not have, or that has none of its own: a `NewVariableNode` with a value
-function has the DataType of its value, and so has a key of a `MapNamespace`, which
-takes any type. The check comes before a `ValueWriter`, and applies to
+function has the DataType of its value. A key of a `MapNamespace` has the DataType
+and the ValueRank of its value, and takes values of those. The check comes before a `ValueWriter`, and applies to
 `Server.WriteValue`; `Node.SetAttribute` is the server's own and takes values of
 the type of the current one.
 
@@ -152,11 +152,8 @@ the client did not send, no internal error text, peer address or secret.
 ### What is not tracked
 
 `SessionAbortCount` stays 0: a session outlives the loss of its secure
-channel and ends by CloseSession or timeout. In `SubscriptionDiagnostics`,
-`CurrentKeepAliveCount`, `CurrentLifetimeCount`, `LatePublishRequestCount`,
-`DiscardedMessageCount`, `MonitoringQueueOverflowCount` and
-`EventQueueOverFlowCount` are 0. The arrays have no variable per element
-(Part 5 lets a server omit them). Publish responses sent after the request
+channel and ends by CloseSession or timeout. The arrays have no variable per
+element (Part 5 lets a server omit them). Publish responses sent after the request
 waited (the usual case) carry no DiagnosticInfos.
 
 ### Connection and session events
@@ -248,6 +245,15 @@ The server does not know what the methods of an application change (Part 4
 AuditUpdateMethodEventType event for each call, or report an event of your own
 with `Server.ReportAuditEvent` in the handler and with
 `Server.AuditRefusedCalls` for the calls that do not reach it.
+`Server.ObserveRefusedCalls` tells a log of your own of those calls, also with
+auditing off; it gets the calls of Sessions only.
+
+The server reports AuditUpdateMethodEventType itself where no Part has a subtype
+for the Method: "These method calls shall generate an audit Event of type
+AuditUpdateMethodEventType or subtypes of it" (Part 4 §6.5.9). It is abstract
+(Part 5 §6.4.27, Table 51), as the EventTypes of Part 3 are: they are never
+instantiated in the AddressSpace, and their "Event occurrences" are "only exposed
+via a Subscription" (Part 3 §4.7.2).
 
 ### Method audit events
 
@@ -692,7 +698,13 @@ go func() {
 }()
 ```
 
-**Supported types:** `string`, `int` (stored as `int64`), `float64`, `bool`, `time.Time`
+**Supported types:** `string`, `int` (read and written as `int64`), `float64`, `bool`, `time.Time`
+and the other types of a `ua.Variant`, with arrays of them
+
+The DataType and ValueRank of a key are those of its value: a client that writes a
+value of another type gets `Bad_TypeMismatch`, one that writes to a key the map does
+not have `Bad_NodeIdUnknown`. A key keeps its type when a client writes a null value;
+`SetValue` gives it another.
 
 **Best for:** IoT, sensor data, edge devices, minimal overhead.
 
@@ -1627,6 +1639,12 @@ at-time or annotation read have the timestamps that TimestampsToReturn names; a 
 value without the ServerTimestamp asked for makes the operation
 `Bad_TimestampNotSupported` (§4.5), so a `HistoryProvider` should keep both. The
 `Historian` does.
+
+The ModificationInfo of a value that HistoryUpdate inserted, replaced or deleted has the
+name of the user of its session (§6.6.3); the `Historian` keeps it. A `HistoryProvider` of
+your own that is a `UserHistoryProvider` is asked for the `HistoryProvider` of that user
+for each update. `Historian.ForUser` does the same for changes your application makes on
+behalf of a user.
 
 | Update | `*Historian` (Part 11) |
 |---|---|

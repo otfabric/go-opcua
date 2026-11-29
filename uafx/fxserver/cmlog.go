@@ -8,12 +8,14 @@ import (
 	"maps"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/methodargs"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx"
 	"github.com/otfabric/go-opcua/uafx/fxcm"
 	"github.com/otfabric/go-opcua/uafx/fxcmid"
 	"github.com/otfabric/go-opcua/uafx/fxdataid"
+	"github.com/otfabric/go-opcua/uafx/fxmethod"
 )
 
 // Log returns the ConnectionManagerLog (Part 81 §6.7.2), nil without
@@ -81,6 +83,46 @@ func (c *ConnectionManager) logMethod(ctx context.Context, tag, action string, s
 	for i, n := range sets {
 		add(n, fmt.Sprintf(" of %v", n), results[i])
 	}
+}
+
+// logRefusedEdit records a call of EditConnectionConfigurationSets that the
+// Call service refused with sc before the Method ran (§6.7.2: "LogRecords for
+// all calls"; §8.4 maps its audit event to a record).
+func (c *ConnectionManager) logRefusedEdit(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant, sc ua.StatusCode) {
+	var in fxmethod.ConnectionManagerTypeEditConnectionConfigurationSetsInput
+	if methodargs.Unpack(ctx, fxmethod.ConnectionManagerTypeEditConnectionConfigurationSets, args, &in) != ua.StatusOK {
+		c.logMethod(ctx, cmEditTag, "", nil, nil, sc)
+		return
+	}
+	c.logRefused(ctx, cmEditTag, uafx.FxEdit(in.Action).String(), in.ConnectionConfigurationSets, sc)
+}
+
+// logRefusedProcess is logRefusedEdit of ProcessConnectionConfigurationSets.
+func (c *ConnectionManager) logRefusedProcess(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant, sc ua.StatusCode) {
+	var in fxmethod.ConnectionManagerTypeProcessConnectionConfigurationSetsInput
+	if methodargs.Unpack(ctx, fxmethod.ConnectionManagerTypeProcessConnectionConfigurationSets, args, &in) != ua.StatusOK {
+		c.logMethod(ctx, cmProcessTag, "", nil, nil, sc)
+		return
+	}
+	c.logRefused(ctx, cmProcessTag, uafx.FxProcess(in.Action).String(), in.ConnectionConfigurationSets, sc)
+}
+
+// logRefused records a refused call that names sets: one record for each of
+// them this ConnectionManager has, so that a client that may not call the
+// Method adds no more records than there are sets, and one for the call when
+// it names none (library interpretation of the record "for each
+// ConnectionConfigurationSet in the invocation", §6.7.4, §6.7.5).
+func (c *ConnectionManager) logRefused(ctx context.Context, tag, action string, sets []*ua.NodeID, sc ua.StatusCode) {
+	var known []*ua.NodeID
+	var results []ua.StatusCode
+	seen := map[*cmSet]bool{}
+	for _, n := range sets {
+		if s, _ := c.lookupSet(n); s != nil && !seen[s] {
+			seen[s] = true
+			known, results = append(known, s.id), append(results, sc)
+		}
+	}
+	c.logMethod(ctx, tag, action, known, results, sc)
 }
 
 // followEvent reports and records the Events of the Manager (§6.7.2): its

@@ -287,13 +287,15 @@ type subscriptionCounters struct {
 	transferRequests, transferredAlt, transferred atomic.Uint32
 	publishRequests                               atomic.Uint32
 	dataChanges, events, notifications            atomic.Uint32
-	nextSeq                                       atomic.Uint32
+	late, keepAlive, discarded                    atomic.Uint32
+	queueOverflows, eventOverflows                atomic.Uint32
 }
 
 func (c *subscriptionCounters) reset() {
 	for _, v := range []*atomic.Uint32{&c.modify, &c.enable, &c.disable, &c.republishRequests,
 		&c.republishMessageRequests, &c.republishMessages, &c.transferRequests, &c.transferredAlt,
-		&c.transferred, &c.publishRequests, &c.dataChanges, &c.events, &c.notifications} {
+		&c.transferred, &c.publishRequests, &c.dataChanges, &c.events, &c.notifications,
+		&c.late, &c.keepAlive, &c.discarded, &c.queueOverflows, &c.eventOverflows} {
 		v.Store(0)
 	}
 }
@@ -308,6 +310,47 @@ func (d *serverDiagnostics) subCounters(subID uint32) *subscriptionCounters {
 		d.subs[subID] = c
 	}
 	return c
+}
+
+// countSub adds one to a counter of the subscription, while diagnostics are
+// enabled.
+func (s *Subscription) countSub(counter func(*subscriptionCounters) *atomic.Uint32) {
+	if s == nil || s.srv == nil || s.srv.srv == nil {
+		return
+	}
+	d := s.srv.srv.diag
+	if d == nil || !d.enabled.Load() {
+		return
+	}
+	if c := d.peekSubCounters(s.ID); c != nil {
+		counter(c).Add(1)
+	}
+}
+
+// publishState is a state of a Subscription (Part 4 §5.14.1.2, Table 78).
+type publishState uint8
+
+const (
+	publishNormal publishState = iota
+	publishLate
+	publishKeepAlive
+)
+
+// enter makes st the state of the subscription and counts an entry of the
+// LATE and the KEEPALIVE state (Part 5 §12.15). Only the goroutine of the
+// subscription calls it.
+func (s *Subscription) enter(st publishState) {
+	if st == s.state {
+		return
+	}
+	s.state = st
+	switch st {
+	case publishNormal:
+	case publishLate:
+		s.countSub(func(c *subscriptionCounters) *atomic.Uint32 { return &c.late })
+	case publishKeepAlive:
+		s.countSub(func(c *subscriptionCounters) *atomic.Uint32 { return &c.keepAlive })
+	}
 }
 
 // peekSubCounters returns the counters of a subscription or nil.
@@ -738,11 +781,8 @@ func (d *serverDiagnostics) publishResponse(resp ua.Response) {
 		return
 	}
 	if len(msg.NotificationData) == 0 {
-		// a keep-alive carries the next sequence number (Part 4 §5.14.1.1)
-		c.nextSeq.Store(msg.SequenceNumber)
-		return
+		return // a keep-alive
 	}
-	c.nextSeq.Store(msg.SequenceNumber + 1)
 	for _, eo := range msg.NotificationData {
 		if eo == nil {
 			continue
@@ -1097,6 +1137,8 @@ func (d *serverDiagnostics) subscriptionDiagnostics(sub *Subscription) *ua.Subsc
 		MaxNotificationsPerPublish: sub.MaxNotificationsPerPublish,
 		PublishingEnabled:          sub.publishingEnabled,
 		UnacknowledgedMessageCount: uint32(len(sub.retransmissionLocked().sequenceNumbers(sub))),
+		CurrentLifetimeCount:       sub.lifetimeCount.Load(),
+		NextSequenceNumber:         nextSequenceNumber(sub.seq.Load()),
 	}
 	if sub.Session != nil {
 		out.SessionID = sub.Session.ID
@@ -1106,7 +1148,6 @@ func (d *serverDiagnostics) subscriptionDiagnostics(sub *Subscription) *ua.Subsc
 		out.SessionID = ua.NewTwoByteNodeID(0)
 	}
 	out.MonitoredItemCount, out.DisabledMonitoredItemCount = d.itemsOf(out.SubscriptionID)
-	out.NextSequenceNumber = 1
 	if c := d.peekSubCounters(out.SubscriptionID); c != nil {
 		out.ModifyCount = c.modify.Load()
 		out.EnableCount = c.enable.Load()
@@ -1121,9 +1162,11 @@ func (d *serverDiagnostics) subscriptionDiagnostics(sub *Subscription) *ua.Subsc
 		out.DataChangeNotificationsCount = c.dataChanges.Load()
 		out.EventNotificationsCount = c.events.Load()
 		out.NotificationsCount = c.notifications.Load()
-		if n := c.nextSeq.Load(); n != 0 {
-			out.NextSequenceNumber = n
-		}
+		out.LatePublishRequestCount = c.late.Load()
+		out.CurrentKeepAliveCount = c.keepAlive.Load()
+		out.DiscardedMessageCount = c.discarded.Load()
+		out.MonitoringQueueOverflowCount = c.queueOverflows.Load()
+		out.EventQueueOverflowCount = c.eventOverflows.Load()
 	}
 	return out
 }

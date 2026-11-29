@@ -4,6 +4,7 @@ package server
 
 import (
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
@@ -152,6 +153,7 @@ func (s *Subscription) queueEvent(item *MonitoredItem, ef *ua.EventFieldList, ex
 // the fields its SelectClauses request. Its SourceNode is the Server object
 // (Part 5 §6.4.33).
 func (s *Subscription) overflowEvent(item *MonitoredItem) *ua.EventFieldList {
+	s.countSub(func(c *subscriptionCounters) *atomic.Uint32 { return &c.eventOverflows })
 	ev := &BaseEvent{
 		EventID:    newEventID(),
 		EventType:  ua.NewNumericNodeID(0, id.EventQueueOverflowEventType),

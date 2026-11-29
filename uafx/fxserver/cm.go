@@ -238,6 +238,11 @@ func EnableConnectionManager(srv *server.Server, ns Namespaces, opts ConnectionM
 			c.auditCall(ctx, method, args, nil, sc)
 		})
 	}
+	if c.records != nil {
+		// §6.7.2: "LogRecords for all calls".
+		srv.ObserveRefusedCalls(c.id, edit, c.logRefusedEdit)
+		srv.ObserveRefusedCalls(c.id, process, c.logRefusedProcess)
+	}
 	srv.AddGuard(cmGuard{c})
 	c.remove = c.m.AddObserver(fxcm.ObserverFunc(c.enqueue))
 	c.mu.Lock()

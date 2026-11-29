@@ -122,6 +122,65 @@ func TestAuditRefusedCalls(t *testing.T) {
 	require.Equal(t, "i=4000000", s.methodName(n0(4000000)))
 }
 
+// TestObserveRefusedCalls: a refused call is seen without auditing too, that of
+// a Session only.
+func TestObserveRefusedCalls(t *testing.T) {
+	s := newTestServer()
+	ns, obj := addTestNamespace(s)
+	m := NewNode(ua.NewStringNodeID(ns.ID(), "m"), Attributes{
+		ua.AttributeIDNodeClass:  DataValueFromValue(uint32(ua.NodeClassMethod)),
+		ua.AttributeIDBrowseName: DataValueFromValue(&ua.QualifiedName{NamespaceIndex: ns.ID(), Name: "Change"}),
+	}, nil, nil)
+	ns.AddNode(m)
+	require.NoError(t, m.SetMethodArguments([]*ua.Argument{{Name: "A", DataType: n0(id.String), ValueRank: -1}}, nil))
+	register := func() {
+		s.RegisterSerialMethod(obj.ID(), m.ID(), func(context.Context, *ua.NodeID, *ua.NodeID, []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+			return nil, ua.StatusBadInvalidState
+		})
+	}
+	register()
+	var seen []ua.StatusCode
+	observe := func(ctx context.Context, object, method *ua.NodeID, args []*ua.Variant, sc ua.StatusCode) {
+		require.True(t, object.Equal(obj.ID()))
+		require.True(t, method.Equal(m.ID()))
+		require.Len(t, args, 2)
+		mc, ok := MethodCallerFromContext(ctx)
+		require.True(t, ok)
+		require.NotNil(t, mc.SessionID)
+		seen = append(seen, sc)
+	}
+	s.ObserveRefusedCalls(obj.ID(), m.ID(), observe)
+	sess := s.sb.NewSession()
+	call := func(token *ua.NodeID, args ...string) {
+		vs := make([]*ua.Variant, len(args))
+		for i, a := range args {
+			vs[i] = ua.MustVariant(a)
+		}
+		_, err := (&MethodService{srv: s}).Call(context.Background(), nil, &ua.CallRequest{
+			RequestHeader: &ua.RequestHeader{AuthenticationToken: token},
+			MethodsToCall: []*ua.CallMethodRequest{{ObjectID: obj.ID(), MethodID: m.ID(), InputArguments: vs}},
+		}, 1)
+		require.NoError(t, err)
+	}
+	call(nil, "a", "b")
+	require.Empty(t, seen, "without a Session")
+	call(sess.AuthTokenID, "a", "b")
+	call(sess.AuthTokenID, "a") // runs
+	ac := s.cfg.accessController
+	s.cfg.accessController = denyAllController{}
+	call(sess.AuthTokenID, "a", "b")
+	s.cfg.accessController = ac
+	require.Equal(t, []ua.StatusCode{ua.StatusBadTooManyArguments, ua.StatusBadUserAccessDenied}, seen)
+
+	// Removed, and replaced by another handler.
+	s.ObserveRefusedCalls(obj.ID(), m.ID(), nil)
+	call(sess.AuthTokenID, "a", "b")
+	s.ObserveRefusedCalls(obj.ID(), m.ID(), observe)
+	register()
+	call(sess.AuthTokenID, "a", "b")
+	require.Len(t, seen, 2)
+}
+
 // TestAuditRefusedCalls_Push: the Methods of certificate management and of
 // the TrustLists (Part 12 §7.8.2.12, §7.10.26). No event has the PrivateKey.
 func TestAuditRefusedCalls_Push(t *testing.T) {

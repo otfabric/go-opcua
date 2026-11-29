@@ -480,6 +480,8 @@ if _, err := c.Read(ctx, req); err != nil {
 | `AuthAnonymous()` | Anonymous authentication |
 | `AuthUsername(user, pass)` | Username/password authentication |
 | `AuthCertificate(cert)` | Certificate-based authentication |
+| `AuthIssuedToken(data)` | One issued token (a JWT) for the lifetime of the client |
+| `AuthIssuedTokenSource(source)` | Issued tokens that expire: asked for at each ActivateSession and before the expiration ([security.md](security.md#issued-tokens)) |
 | `AutoReconnect(bool)` | Enable automatic reconnection |
 | `ReconnectInterval(d)` | Time between reconnect attempts |
 | `SessionTimeout(d)` | Session timeout duration |

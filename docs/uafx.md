@@ -2288,13 +2288,25 @@ events have the ConditionClassId LogEntryConditionClassType (§8.2 to §8.4).
 |---|---|---|---|---|
 | A call of EditConnectionConfigurationSets, one record per set (§6.7.4) | the set | the ApplicationUri of the client | `ConnectionManager/EditConnection <FxEdit> of <set>: <result>` | StatusCodeId; ErrorCode |
 | A call of ProcessConnectionConfigurationSets, one record per set (§6.7.5) | the set | the ApplicationUri of the client | `ConnectionManager/ProcessConnection <FxProcess> of <set>: <result>` | StatusCodeId; ErrorCode |
-| A call of either without sets or with wrong arguments (§6.7.2: "all calls") | the ConnectionManager | the ApplicationUri of the client | the tag, the action and the result | StatusCodeId; ErrorCode |
+| A call of either without sets or with wrong arguments, or that the Call service refuses and that names no set of the server (§6.7.2: "all calls") | the ConnectionManager | the ApplicationUri of the client | the tag, the action and the result | StatusCodeId; ErrorCode |
 | An EstablishConnections or CloseConnections call of the Manager, one record per Connection it carried (§6.7.3.2) | the set | the BrowseName of the Connection, `ConnectionManager` for a call without endpoints | the Method, the CommandMask, the ServerAddress and the outcome | ServerAddress, CommandMask (establish), StatusCodeId; ErrorCode |
 | An error a CloseConnections call returned, one record per endpoint (§8.11) | the set | the BrowseName of the Connection | the call, the endpoint, the FxErrorEnum value and the StatusCode | ErrorCode, ErrorCodeNode, FxError, GroupingId |
 | Another failure of a run, one record per endpoint that failed (§8.10, §8.11) | the set | the BrowseName of the Connection, `ConnectionManager` for a failure without one | the action, the endpoint, the FxErrorEnum value and the StatusCode | ErrorCode, ErrorCodeNode, FxError |
 | A transition with a HasEffect (§6.9.2) | the set | the BrowseName of the Transition | the transition with its FromState and ToState and the Action | ConnectionConfigurationSetNode, Name, Action (§8.6) |
 | A change of the ConnectionState of a Connection, with `fxcm.Options.Monitor` (§6.8.2: "the change of state of all Connections should be logged") | the set | the BrowseName of the Connection | `state of <Connection> from <ConnectionState> to <ConnectionState>` | |
 | A write of a SelectionList Variable (§6.8.2) | the Variable | its BrowseName | the BrowseName of the set and the old and new values | OldValue, NewValue, StatusCodeId; ErrorCode |
+
+A call that the Call service refuses before the Method runs (the
+`AccessController`, the AccessRestrictions, a `Guard`, the number or type of the
+arguments) has its records in either log, with auditing off too: §6.2.2 and
+§6.7.2 ask for "LogRecords for all calls", and §8.4 maps the audit event of the
+call to a record. They have what the records of the other calls have and none of
+the arguments but the sets and the Action. Library interpretations: a refused call
+of the ConnectionManager has one record for each set the server has, so a client
+that may not call the Methods adds no more records with a call than there are
+sets; a request without a Session, or that the server refuses as a whole, is no
+call of the Methods and has none. A log keeps `MaxRecords` records, whoever
+causes them.
 
 The ConnectionManagerLog needs `fxcm.Options.TraceCalls` on the Manager,
 otherwise `EnableConnectionManager` returns `ErrLog`. With it the Manager

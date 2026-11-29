@@ -1814,6 +1814,8 @@ type Config struct {
 	// applicationURI is the URI of the ApplicationURI option, and
 	// defaultCert the files of WithDefaultCertificate.
 
+	// tokenSource is the source of AuthIssuedTokenSource, nil without one.
+
 	// maxPublishRequests is the MaxPublishRequests bound, 0 for
 	// DefaultMaxPublishRequests.
 
@@ -1960,6 +1962,16 @@ func (e *InvalidResponseTypeError) Is(target error) bool
 ```
 
 Is reports whether target is [errors.ErrInvalidResponseType](https://pkg.go.dev/errors#ErrInvalidResponseType).
+
+### type IssuedTokenSource
+
+```go
+type IssuedTokenSource func(ctx context.Context) (tokenData []byte, expires time.Time, err error)
+```
+
+IssuedTokenSource returns a token of an Authorization Service, as that issued it (for a JWT the bytes of its text), and the time it expires; the zero time for a token the client is not to renew.
+
+The client calls it from a goroutine of its own, one call at a time. ctx ends when the client no longer waits for the result; a source that returns later holds up the next call. It may return a token it returned before.
 
 ### type Node
 
@@ -2268,7 +2280,21 @@ func AuthIssuedToken(tokenData []byte) Option
 
 AuthIssuedToken sets the authentication mode to an externally-issued token.
 
-tokenData is the opaque token value whose format depends on the token type advertised by the server's UserTokenPolicy (e.g. SAML, JWT, WS-Security). See OPC-UA Part 4, §7.40.6 for details on IssuedIdentityToken encoding.
+tokenData is the opaque token value whose format depends on the token type advertised by the server's UserTokenPolicy (e.g. SAML, JWT, WS-Security). See OPC-UA Part 4, §7.40.6 for details on IssuedIdentityToken encoding. The client has this one token; for tokens that expire see [AuthIssuedTokenSource](#func-authissuedtokensource).
+
+The policy ID is typically set via SecurityFromEndpoint. It can also be set explicitly with AuthPolicyID (in any order).
+
+#### func AuthIssuedTokenSource
+
+```go
+func AuthIssuedTokenSource(source IssuedTokenSource) Option
+```
+
+AuthIssuedTokenSource sets the authentication mode to an externally issued token, as [AuthIssuedToken](#func-authissuedtoken) does, with a source the client asks for the token of each ActivateSession: in [Client.Connect](#func-client-connect), for every reconnect and in [Client.ActivateSession](#func-client-activatesession) of a session of the client's configuration. The last of the two options applies.
+
+A connected client asks the source for a new token as well, when three quarters of the time to the expiration of the one it has are over, and activates its session with the new one (Part 4 §7.40.6). When the source fails, returns the same token or the server refuses the new one, the session goes on with the token it has and the client tries again, also after the expiration. A session set up with [Client.Dial](#func-client-dial), [Client.CreateSession](#func-client-createsession) and [Client.ActivateSession](#func-client-activatesession) is not renewed.
+
+Connect and ActivateSession wait for the source until their context ends, a reconnect or a renewal for the [RequestTimeout](#func-requesttimeout); a reconnect then tries again after the [ReconnectInterval](#func-reconnectinterval). Close does not wait for it. The client logs neither a token nor the error of the source, whose text may have one: the error Connect returns has it in its chain only (errors.Is, errors.As, errors.Unwrap).
 
 The policy ID is typically set via SecurityFromEndpoint. It can also be set explicitly with AuthPolicyID (in any order).
 
@@ -3038,6 +3064,10 @@ type Session struct {
 	// response brings the key for the next one.
 
 	// revisedTimeout is the actual maximum time that a Session shall remain open without activity.
+
+	// tokenSource is where the tokens of the session come from, nil without
+	// an IssuedTokenSource. renewal is the token the session was activated
+	// with and when to ask for the next one.
 
 }
 ```

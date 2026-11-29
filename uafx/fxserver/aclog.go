@@ -15,7 +15,8 @@ import (
 // logCall records a call of EstablishConnections or CloseConnections in the
 // AutomationComponentLog of ac: "the AutomationComponent shall produce
 // LogRecords for all calls of the EstablishConnections and CloseConnections
-// Methods", with the TraceContext of the client (Part 81 §6.2.2, OPC
+// Methods", those the Call service refuses before the Method runs too (§8.4
+// maps their audit event to a record), with the TraceContext of the client (Part 81 §6.2.2, OPC
 // 10000-26 §5.6.4). The record carries what AuditUpdateMethodResultEventType
 // does (§8.4: the StatusCodeId as AdditionalData), and for a call that is
 // not Good the ErrorCode of BaseLogEventType (OPC 10000-26 §6.3), which

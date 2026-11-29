@@ -989,6 +989,7 @@ All option functions return `Option` and are passed to `NewClient`:
 | `AuthPrivateKey(key *rsa.PrivateKey)` | Private key for the X.509 user certificate |
 | `AuthPrivateKeySigner(key crypto.Signer)` | Private key for the X.509 user certificate of any supported type (RSA, ECDSA, Ed25519 or Ed448) |
 | `AuthIssuedToken(tokenData []byte)` | Issued (e.g. JWT/SAML) identity token |
+| `AuthIssuedTokenSource(source IssuedTokenSource)` | Issued identity tokens that expire, renewed by the client |
 | `AuthPolicyID(policy string)` | Override the UserTokenPolicy ID used during ActivateSession |
 | `DialTimeout(d time.Duration)` | TCP + HEL/ACK handshake timeout (default `DefaultDialTimeout`); with reverse connect, how long to wait for the server |
 | `Dialer(d *uacp.Dialer)` | Custom UACP dialer (e.g. to set `ClientACK` parameters) |
@@ -2796,6 +2797,12 @@ type RawHistoryDeleter interface {
     DeleteRawModified(nodeID *ua.NodeID, isDeleteModified bool, startTime, endTime time.Time) *ua.HistoryUpdateResult
 }
 
+// Optional: the HistoryProvider that records userName as the user of the
+// modifications it makes; asked for each HistoryUpdate.
+type UserHistoryProvider interface {
+    HistoryForUser(userName string) HistoryProvider
+}
+
 type AtTimeHistoryDeleter interface {
     DeleteAtTime(nodeID *ua.NodeID, reqTimes []time.Time) *ua.HistoryUpdateResult
 }
@@ -2842,6 +2849,7 @@ func (h *Historian) DeleteAtTime(nodeID *ua.NodeID, reqTimes []time.Time) *ua.Hi
 func (h *Historian) ReadAtTime(nodeID *ua.NodeID, reqTimes []time.Time, useSimpleBounds bool) (*ua.HistoryReadResult, error)
 func (h *Historian) ReadModified(nodeID *ua.NodeID, startTime, endTime time.Time, numValues uint32, continuationPoint []byte) (*ua.HistoryReadResult, error)
 func (h *Historian) ReadProcessed(nodeID *ua.NodeID, startTime, endTime time.Time, processingInterval float64, aggregateType *ua.NodeID, aggregateConfiguration *ua.AggregateConfiguration) (*ua.HistoryReadResult, error)
+func (h *Historian) ForUser(userName string) HistoryProvider
 func (h *Historian) AggregateFunctions() []*ua.NodeID
 func (h *Historian) SetAggregateConfig(nodeID *ua.NodeID, cfg aggregate.Config)
 func (h *Historian) AggregateConfig(nodeID *ua.NodeID) aggregate.Config

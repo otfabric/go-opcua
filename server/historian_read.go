@@ -269,6 +269,7 @@ func (h *Historian) ReadModified(nodeID *ua.NodeID, startTime, endTime time.Time
 		data.ModificationInfos = append(data.ModificationInfos, &ua.ModificationInfo{
 			ModificationTime: m.modificationTime,
 			UpdateType:       m.updateType,
+			UserName:         m.userName,
 		})
 	}
 	if len(mods) == 0 {
@@ -282,10 +283,10 @@ func (h *Historian) ReadModified(nodeID *ua.NodeID, startTime, endTime time.Time
 // ReadModified. As many modifications as samples are kept, the most recent
 // ones: "It is Server dependent whether multiple modifications are kept"
 // (Part 11 §6.5.3.3). Caller holds h.mu.
-func (h *Historian) addModificationLocked(key string, value *ua.DataValue, typ ua.HistoryUpdateType) {
+func (h *Historian) addModificationLocked(key string, value *ua.DataValue, typ ua.HistoryUpdateType, user string) {
 	h.modSeq++
 	mods := append(h.modifications[key], historyModification{
-		seq: h.modSeq, value: cloneDataValue(value), modificationTime: time.Now().UTC(), updateType: typ,
+		seq: h.modSeq, value: cloneDataValue(value), modificationTime: time.Now().UTC(), updateType: typ, userName: user,
 	})
 	if n := len(mods) - h.stores[key].maxSize; n > 0 {
 		mods = slices.Delete(mods, 0, n)
