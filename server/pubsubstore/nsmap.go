@@ -184,8 +184,9 @@ func (r *nsMap) name(n *ua.QualifiedName) error {
 	ns := n.NamespaceIndex
 	to, ok := r.m[ns]
 	switch {
-	case ok:
+	case ok && to != ns: // a configuration that is only checked is not written to
 		n.NamespaceIndex = to
+	case ok:
 	case int(ns) < len(r.from):
 		return fmt.Errorf("%w: %q", ErrNamespace, r.from[ns])
 	}
