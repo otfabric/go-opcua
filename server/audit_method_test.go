@@ -152,12 +152,19 @@ func TestAuditRefusedCalls_Push(t *testing.T) {
 	requireRefused(t, audits(id.TrustListUpdateRequestedAuditEventType), list, n0(mAdd), unsecured, 2)
 	serviceCall(t, s, list, n0(id.ServerConfigurationCertificateGroupsDefaultApplicationGroupTrustListOpen), byte(1))
 	require.Empty(t, audits(id.TrustListUpdateRequestedAuditEventType))
+	require.Empty(t, audits(id.AuditUpdateMethodEventType), "an Open for reading")
+	serviceCall(t, s, list, n0(mOpen), byte(6))
+	requireFileAudit(t, audits(id.AuditUpdateMethodEventType), list, n0(mOpen), unsecured, byte(6))
+	serviceCall(t, s, list, n0(mWrite), uint32(1), []byte("list"))
+	requireFileAudit(t, audits(id.AuditUpdateMethodEventType), list, n0(mWrite), unsecured, uint32(1), nil)
 
 	// A TrustList the application serves.
 	s, _ = newTrustListServer(t, TrustListConfig{Load: func() *ua.TrustListDataType { return &ua.TrustListDataType{} }})
 	_, audits = auditHistory(t, s)
 	serviceCall(t, s, list, n0(mAdd), []byte("cert"), true)
 	requireRefused(t, audits(id.TrustListUpdateRequestedAuditEventType), list, n0(mAdd), unsecured, 2)
+	serviceCall(t, s, list, n0(mWrite), uint32(1), []byte("list"))
+	requireFileAudit(t, audits(id.AuditUpdateMethodEventType), list, n0(mWrite), unsecured, uint32(1), nil)
 }
 
 // TestAuditRefusedCalls_RoleSet: the Methods of the RoleSet and of the roles.
@@ -258,6 +265,12 @@ func TestAuditMethods(t *testing.T) {
 	one(n0(id.PublishSubscribeDiagnostics), n0(id.PublishSubscribeDiagnosticsReset), ua.StatusOK)
 	one(n0(id.PublishSubscribePubSubConfiguration), n0(id.PublishSubscribePubSubConfigurationReserveIDs), ua.StatusOK,
 		"http://opcfoundation.org/UA-Profile/Transport/pubsub-udp-uadp", uint16(1), uint16(1))
+
+	file := n0(id.PublishSubscribePubSubConfiguration)
+	in = one(file, n0(id.PublishSubscribePubSubConfigurationOpen), ua.StatusOK, byte(6))
+	require.Equal(t, byte(6), in[0].Value())
+	in = one(file, n0(id.PublishSubscribePubSubConfigurationWrite), ua.StatusBadInvalidArgument, uint32(99), []byte("configuration"))
+	require.Nil(t, in[1].Value())
 
 	// The SKS: the keys of SetSecurityKeys are in no event.
 	one(n0(id.PublishSubscribeSecurityGroups), n0(id.PublishSubscribeSecurityGroupsRemoveSecurityGroup), ua.StatusBadUserAccessDenied, n0(1))

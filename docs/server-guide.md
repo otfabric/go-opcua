@@ -267,8 +267,23 @@ invocations" (Part 4 §6.5.9). No event has a secret: the PrivateKey of
 UpdateCertificate, the password of StartNewKeyPairRequest, the keys of
 SetSecurityKeys and a PubSub argument with a property whose name contains
 "password" or "secret" are null, and so are all the arguments of a refused
-call in which one of the first three may be anywhere. CreateSigningRequest and
-the FileType Methods (Open, Read, Write, Close) report none.
+call in which one of the first three may be anywhere. CreateSigningRequest
+reports none.
+
+The FileType Methods that write a file (`AddFile`, `ServeFile`, a
+FileDirectory, a TrustList, the PubSubConfiguration, the
+ConnectionManagerConfiguration of `uafx/fxserver`) report an
+AuditUpdateMethodEventType event: Open for writing, Write, and Close of a
+handle that is not the caller's for reading. The InputArguments have the Mode
+or the FileHandle and null for the others: no event has the content of a file.
+A FileObject of `Server.NewFile` reports them for the Methods registered with
+`FileObject.RegisterFileMethod`.
+
+A Call request the server refuses as a whole (no session, more Methods than
+MaxNodesPerMethodCall, a handler that panics) reports one
+AuditUpdateMethodEventType event with Status false and without arguments. Its
+SourceNode and MethodId are the Object and the Method of a request with one
+Method; for several they are the Server object and null.
 
 MethodId and the Message name the method. A change the application or the
 server makes without a call (`Condition.Enable`, an acknowledgement by

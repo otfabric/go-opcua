@@ -114,12 +114,18 @@ func (c *ConnectionManager) addFile() (*cmFile, error) {
 			return nil, err
 		}
 		h := m.h
-		c.srv.RegisterSerialMethod(obj.ID(), n.ID(), func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		handler := func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 			if c.isClosed() {
 				return nil, ua.StatusBadShutdown
 			}
 			return h(ctx, args)
-		})
+		}
+		if m.name == "CloseAndUpdate" {
+			// It modifies the sets (OPC 10000-4 §6.5.9).
+			c.srv.RegisterAuditedMethod(obj.ID(), n.ID(), handler, nil)
+			continue
+		}
+		f.file.RegisterFileMethod(obj.ID(), n.ID(), m.name, handler)
 	}
 	return f, nil
 }

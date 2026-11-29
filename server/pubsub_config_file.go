@@ -142,7 +142,7 @@ func (m *pubsubModel) buildConfigFile() {
 		case "ReserveIds", "CloseAndUpdate":
 			s.RegisterAuditedMethod(obj.ID(), mid, m.method(x.name, x.h), withoutSecretProperties)
 		default:
-			s.RegisterSerialMethod(obj.ID(), mid, m.method(x.name, x.h))
+			f.file.RegisterFileMethod(obj.ID(), mid, x.name, m.method(x.name, x.h))
 		}
 	}
 }

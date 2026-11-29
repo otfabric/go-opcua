@@ -463,10 +463,14 @@ func valueTimes(values []*ua.DataValue) []time.Time {
 }
 
 // changeServiceDone audits a Write, HistoryUpdate or NodeManagement request
-// after its handler (serve). Write and HistoryUpdate audit their
-// operations in the handler; here only a request refused as a whole. A
+// after its handler (serve), and a Call. Write, HistoryUpdate and Call audit
+// their operations in the handler; here only a request refused as a whole. A
 // NodeManagement call is audited here, with the results of its response.
 func (s *Server) changeServiceDone(sess *session, req ua.Request, resp ua.Response, err error) {
+	if r, ok := req.(*ua.CallRequest); ok && err != nil {
+		s.auditCallFault(sess, r, statusOfResult(resp, err))
+		return
+	}
 	if !s.auditsChanges() {
 		return
 	}

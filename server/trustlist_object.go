@@ -181,7 +181,7 @@ func (s *Server) ServeTrustList(obj *ua.NodeID, cfg TrustListConfig) (*TrustList
 
 // register serves the Method name of the TrustList with h.
 func (t *TrustListObject) register(method *ua.NodeID, name string, h MethodHandler) {
-	t.s.RegisterSerialMethod(t.obj, method, t.audited(name, h))
+	t.file.RegisterFileMethod(t.obj, method, name, t.audited(name, h))
 	if changesTrustList(name) {
 		t.s.AuditRefusedCalls(t.obj, method, func(ctx context.Context, object, method *ua.NodeID, args []*ua.Variant, sc ua.StatusCode) {
 			t.s.emitMethodAudit(ctx, id.TrustListUpdateRequestedAuditEventType, name, object, method, "", args, nil, sc, nil, nil)

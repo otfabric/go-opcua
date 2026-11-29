@@ -170,13 +170,15 @@ behaviour you may notice, and the deviations of peers are in
   the service refuses as a whole reports one event, with the Server object as
   SourceNode.
 - Method audit events (Part 4 §6.5.9): CreateSigningRequest reports none: its
-  Nonce is entropy of a private key. The FileType Methods (Open, Write, Close)
-  of a TrustList, of the PubSubConfiguration and of the application's files
-  report none. A refused call of a Method with a secret argument
-  (UpdateCertificate with the wrong arguments, StartNewKeyPairRequest,
-  SetSecurityKeys) reports null for each argument. The LogRecords of a UAFX
-  AutomationComponent and ConnectionManager have no entry for a call that the
-  Call service refuses.
+  Nonce is entropy of a private key. A Call the service refuses as a whole
+  reports one event without arguments, for several Methods with the Server
+  object as SourceNode and a null MethodId; Part 5 §6.4.27 has one per Method.
+  The Open and Close of a file for reading, Read, GetPosition and SetPosition
+  report none, and neither does the end of a session that closes a handle. A
+  refused call of a Method with a secret argument (UpdateCertificate with the
+  wrong arguments, StartNewKeyPairRequest, SetSecurityKeys) reports null for
+  each argument. The LogRecords of a UAFX AutomationComponent and
+  ConnectionManager have no entry for a call that the Call service refuses.
 - ResetToServerDefaults (Part 12 §7.10.13) publishes SHUTDOWN_4 but does not
   restart the server: the application does (`PushManagement.OnReset`).
 - Part 13 Aggregates: the AggregateFilter of a monitored item (Part 4

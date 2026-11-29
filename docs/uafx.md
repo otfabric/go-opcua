@@ -1921,7 +1921,9 @@ Uncertain (Tables 81 and 85). With auditing on (`server.WithAuditing`),
 every call reports an AuditUpdateMethodResultEventType event, also one
 refused before it reaches a set (bad arguments, an unknown Action, a
 ConnectionManager that is closing, a call the Call service refuses), and every write of a set an AuditUpdateConnectionConfigurationSetEventType event
-(§8.5).
+(§8.5). The Methods that write the ConnectionManagerConfiguration file or apply
+it (Open for writing, Write, Close, CloseAndUpdate) report an
+AuditUpdateMethodEventType event (OPC 10000-4 §6.5.9), without the content.
 
 ### Audit events of the calls
 

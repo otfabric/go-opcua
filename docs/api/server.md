@@ -1897,6 +1897,14 @@ func (f *FileObject) Read(ctx context.Context, h uint32, length int32) ([]byte, 
 
 Read is the Read Method (OPC 10000-20 §4.2.4): up to length bytes from the position of the handle, at most MaxByteStringLength; an empty result is the end of the file. "Only positive values are allowed" for length: zero or less is Bad\_InvalidArgument ("non-positive length", Table 6). A handle not opened for reading is Bad\_InvalidState.
 
+#### func (FileObject) RegisterFileMethod
+
+```go
+func (f *FileObject) RegisterFileMethod(objectID, methodID *ua.NodeID, name string, handler MethodHandler)
+```
+
+RegisterFileMethod is [Server.RegisterSerialMethod](#func-server-registerserialmethod) of the Method of FileType name of the file, for one that the caller serves itself ([Server.NewFile](#func-server-newfile)), with the audit events of the Methods that write the file: Open for writing, Write, and Close of a handle that was opened for writing report an AuditUpdateMethodEventType event (Part 4 §6.5.9), also for a call that the Call service refuses. The Data of a Write is null in the event. handler is the handler of the Method; nil is that of [FileObject.Method](#func-fileobject-method).
+
 #### func (FileObject) SetPosition
 
 ```go
@@ -1987,8 +1995,8 @@ type Historian struct {
 
 	// continuations stores active continuation points.
 
-	// modifications records HistoryUpdate changes for ReadModified; modSeq
-	// orders them.
+	// modifications records HistoryUpdate changes for ReadModified, as many
+	// per node as its samples; modSeq orders them.
 
 	// events holds the event history per notifier (EnableEvents), keyed by
 	// NodeID.String(); eventCPs the continuation points of event reads.
@@ -2039,7 +2047,7 @@ AggregateFunctions implements [AggregateFunctionLister](#type-aggregatefunctionl
 func (h *Historian) DeleteAtTime(nodeID *ua.NodeID, reqTimes []time.Time) *ua.HistoryUpdateResult
 ```
 
-DeleteAtTime implements AtTimeHistoryDeleter.
+DeleteAtTime implements AtTimeHistoryDeleter: it "deletes all raw values, ModifiedValues, and Annotations in the history database for the specified timestamps" (Part 11 §6.9.6.2), and so leaves nothing of them for ReadModified. A time with none of these is Bad\_NoEntryExists.
 
 #### func (Historian) DeleteEvents
 
@@ -2055,7 +2063,7 @@ DeleteEvents implements EventHistoryDeleter: it deletes every event with one of 
 func (h *Historian) DeleteRawModified(nodeID *ua.NodeID, isDeleteModified bool, startTime, endTime time.Time) *ua.HistoryUpdateResult
 ```
 
-DeleteRawModified implements RawHistoryDeleter. Modified-only deletes are unsupported.
+DeleteRawModified implements RawHistoryDeleter. Modified-only deletes are unsupported. The deleted samples are kept for ReadModified: a value "deleted ... after it was stored in the historian" is a ModifiedValue (Part 11 §3.1.7).
 
 The range is that of DeleteRawModifiedDetails (Part 11 §6.9.5.1): "Both startTime and endTime shall be defined. The startTime shall be less than the endTime, and values up to but not including the endTime are deleted. It is permissible for startTime = endTime, in which case the value at the startTime is deleted." A range without a defined start or end time, or that ends before it starts, deletes nothing and is Bad\_HistoryOperationInvalid (see \[checkDeleteRawRange]). A range without a sample is Bad\_NoData (§6.9.5.2). The end time is excluded as by a raw read (ReadRaw), so a delete removes the samples a read of the same range returns.
 
@@ -2155,7 +2163,7 @@ ReadRaw implements [HistoryProvider](#type-historyprovider): the samples of node
 
 At most numValues of them (0: no limit) are returned, with a continuation point when there are more. With returnBounds the Bounding Values at both ends of the time domain are returned too and count for numValues, as in the examples of §4.6 (Table 1); one that is not found is a null value with the status Bad\_BoundNotFound. Without values the result is Good\_NoData.
 
-"For cases where there are multiple values for a given timestamp ... the Server shall return the most recent value", with the Extra Data bit. A sample with an Annotation at its SourceTimestamp has that bit too (Part 4 §7.38.1, Table 177): Part 11 §5.1.2 has a client find the times of the Annotations of a node in the values of a raw read of the node that carry the ExtraData flag.
+"For cases where there are multiple values for a given timestamp ... the Server shall return the most recent value", with the Extra Data bit. A sample with a modification (§3.1.7) or an Annotation at its SourceTimestamp has that bit too (Part 4 §7.38.1, Table 177): Part 11 §5.1.2 has a client find the times of the Annotations of a node in the values of a raw read of the node that carry the ExtraData flag.
 
 #### func (Historian) ReadRawAnnotations
 
@@ -2210,7 +2218,7 @@ UpdateAnnotations implements [AnnotationHistoryProvider](#type-annotationhistory
   - Update: replace (Good\_EntryReplaced) or insert (Good\_EntryInserted)
   - Remove: Bad\_NoEntryExists when none has it; else remove, Good
 
-A full history drops its oldest Annotation for a new one; an Annotation older than all of a full history cannot be stored, Bad\_OutOfRange. A value without a SourceTimestamp, or without an Annotation but for Remove, is Bad\_InvalidArgument. A node that is not enabled is Bad\_HistoryOperationUnsupported; a PerformUpdateType that is none of the four is Bad\_InvalidArgument.
+A full history drops its oldest Annotation for a new one; an Annotation older than all of a full history cannot be stored, Bad\_OutOfRange. A value without a SourceTimestamp, or without an Annotation but for Remove, is Bad\_InvalidArgument. The ServerTimestamp of an Annotation is the time it was received. A node that is not enabled is Bad\_HistoryOperationUnsupported; a PerformUpdateType that is none of the four is Bad\_InvalidArgument.
 
 #### func (Historian) UpdateData
 
@@ -2220,11 +2228,13 @@ func (h *Historian) UpdateData(nodeID *ua.NodeID, perform ua.PerformUpdateType, 
 
 UpdateData implements HistoryDataUpdater.
 
-Semantics (per HistoryUpdate PerformUpdateType):
+Semantics, per value (OperationResults, Part 11 §6.9.2.2 to §6.9.2.4):
 
-  - Insert: BadEntryExists when a sample at the SourceTimestamp exists; else insert
-  - Replace: BadNoEntryExists when missing; else replace value
-  - Update: insert when missing, replace when present (both succeed)
+  - Insert: Bad\_EntryExists when a sample at the SourceTimestamp exists; else insert, Good
+  - Replace: Bad\_NoEntryExists when none has it; else replace, Good
+  - Update: replace (Good\_EntryReplaced) or insert (Good\_EntryInserted)
+
+A full history drops its oldest sample for a new one; a value older than all of a full history cannot be stored, Bad\_OutOfRange. A value without a SourceTimestamp or a Value is Bad\_InvalidArgument, as is a PerformUpdateType that is none of the three (§6.9.2.1). A value without a ServerTimestamp gets the time it was received (Part 4 §7.11.4). What was inserted and what was replaced is kept for ReadModified.
 
 #### func (Historian) UpdateEvents
 
@@ -2297,7 +2307,7 @@ type HistoryDataUpdater interface {
 }
 ```
 
-HistoryDataUpdater optionally supports HistoryUpdate UpdateDataDetails.
+HistoryDataUpdater optionally supports HistoryUpdate UpdateDataDetails with one OperationResult per value: Bad\_EntryExists of an Insert and Bad\_NoEntryExists of a Replace, and "it should use Good\_EntryInserted or Good\_EntryReplaced" of an Update (Part 11 §6.9.2.2 to §6.9.2.4); a time the history cannot store is Bad\_OutOfRange. The values are what the client sent: one without a ServerTimestamp should get the time it was received.
 
 ### type HistoryProvider
 
@@ -2308,7 +2318,11 @@ type HistoryProvider interface {
 }
 ```
 
-HistoryProvider is the baseline server-facing HistoryRead surface (raw). Optional capabilities are discovered via type assertion on the same value.
+HistoryProvider is the baseline server-facing HistoryRead surface (raw).
+
+A value should have both its SourceTimestamp and its ServerTimestamp: the server returns those the TimestampsToReturn of the request names, and Bad\_TimestampNotSupported for a stored value whose ServerTimestamp the client asked for and the provider does not have (Part 11 §4.5). A value that is not stored (Interpolated or Calculated, Bad\_NoData, Bad\_BoundNotFound) needs its SourceTimestamp only. The server does not change the values it is given.
+
+Optional capabilities are discovered via type assertion on the same value.
 
 ### type IssuedTokenExpiry
 
@@ -6442,7 +6456,7 @@ WebSocketAddr returns the address the opc.wss listener is bound to, nil before S
 func (s *Server) WriteValue(ctx context.Context, nodeID *ua.NodeID, value *ua.Variant) ua.StatusCode
 ```
 
-WriteValue writes value to the Value of the Variable nodeID for the session of the Method call in ctx, with the checks the Write service makes for that session (Part 4 §5.11.4): the AccessController (CheckWrite), the AccessRestrictions of the node, and the CurrentWrite bit of AccessLevel and UserAccessLevel (Part 3 §5.6.2). A ValueWriter of the node takes the value as with Write. It lets a Method of a companion specification write what its caller asks for, such as the ConfigurationData of EstablishConnections (OPC 10000-81 §6.2.4.3.7), with the caller's rights instead of those of the server.
+WriteValue writes value to the Value of the Variable nodeID for the session of the Method call in ctx, with the checks the Write service makes for that session (Part 4 §5.11.4): the AccessController (CheckWrite), the AccessRestrictions of the node, and the CurrentWrite bit of AccessLevel and UserAccessLevel (Part 3 §5.6.2), and the type of the value (Bad\_TypeMismatch). A ValueWriter of the node takes the value as with Write. It lets a Method of a companion specification write what its caller asks for, such as the ConfigurationData of EstablishConnections (OPC 10000-81 §6.2.4.3.7), with the caller's rights instead of those of the server.
 
 It returns Bad\_SessionIDInvalid outside a Method call with a session and Bad\_NodeIDUnknown for a node the server does not have.
 
@@ -6796,10 +6810,8 @@ type Subscription struct {
 	EventNotifyChannel chan *ua.EventFieldList
 	ModifyChannel      chan *ua.ModifySubscriptionRequest
 
-	// sentMessages stores the last N notification messages for retransmission via Republish.
-
-	// sentItems has, by sequence number, what of these messages needs access
-	// rights when the message is sent again (monitored_item_access.go).
+	// loose is the retransmission queue of a subscription without a session
+	// (retransmission.go); deleted is set once the subscription is deleted.
 
 	// the running flag and shutdown channel are used to signal the background task that it should stop.
 	// multiple places can kill the subscription so make sure you check the running flag using the mutex
