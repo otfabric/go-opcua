@@ -638,11 +638,11 @@ func TestHistoryReadAuditEvents(t *testing.T) {
 	require.Equal(t, []string{"plain"}, idsOf(t, historyReadEvents(t, svc, d, false, node).Results[0]))
 
 	audit := ua.NewNumericNodeID(0, id.AuditEventType)
-	require.False(t, s.mayReadEvent(context.Background(), &session{}, audit))
+	require.False(t, s.mayReadEvent(context.Background(), &session{}, audit, nil))
 	s.cfg.accessController = eventDenier{allow: true}
-	require.True(t, s.mayReadEvent(context.Background(), &session{}, audit))
-	require.False(t, s.mayReadEvent(context.Background(), nil, audit))
-	require.True(t, s.mayReadEvent(context.Background(), nil, ua.NewNumericNodeID(0, id.BaseEventType)))
+	require.True(t, s.mayReadEvent(context.Background(), &session{}, audit, nil))
+	require.False(t, s.mayReadEvent(context.Background(), nil, audit, nil))
+	require.True(t, s.mayReadEvent(context.Background(), nil, ua.NewNumericNodeID(0, id.BaseEventType), nil))
 }
 
 func TestHistoryServerCapabilities(t *testing.T) {

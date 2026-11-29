@@ -519,7 +519,8 @@ func TestHistory_UpdateData(t *testing.T) {
 		require.Equal(t, []ua.StatusCode{ua.StatusOK}, del.Results[0].OperationResults)
 
 		r = update(f.HistoryVar, ua.PerformUpdateTypeRemove, histSample(0, 0))
-		require.Equal(t, []ua.StatusCode{ua.StatusBadHistoryOperationInvalid}, r.OperationResults)
+		require.Equal(t, ua.StatusBadInvalidArgument, r.StatusCode, "OPC 10000-11 §6.9.2.1")
+		require.Empty(t, r.OperationResults)
 		require.Equal(t, []float64{0, 1, 1.5, 20, 30, 4, 50, 7}, current(), "rejected updates must not change history")
 	})
 

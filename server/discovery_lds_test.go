@@ -139,6 +139,7 @@ func TestLDS_RegistrationValidation(t *testing.T) {
 		{"nil server", nil, ua.StatusBadInvalidArgument},
 		{"no server uri", mod(func(r *ua.RegisteredServer) { r.ServerURI = "" }), ua.StatusBadServerURIInvalid},
 		{"client application", mod(func(r *ua.RegisteredServer) { r.ServerType = ua.ApplicationTypeClient }), ua.StatusBadInvalidArgument},
+		{"unknown application type", mod(func(r *ua.RegisteredServer) { r.ServerType = 4 }), ua.StatusBadInvalidArgument},
 		{"no names", mod(func(r *ua.RegisteredServer) { r.ServerNames = nil }), ua.StatusBadServerNameMissing},
 		{"empty names", mod(func(r *ua.RegisteredServer) { r.ServerNames = []*ua.LocalizedText{nil, {}} }), ua.StatusBadServerNameMissing},
 		{"no discovery urls", mod(func(r *ua.RegisteredServer) { r.DiscoveryURLs = nil }), ua.StatusBadDiscoveryURLMissing},

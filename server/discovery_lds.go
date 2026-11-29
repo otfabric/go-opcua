@@ -376,7 +376,10 @@ func (d *discoveryManager) register(sc *uasc.SecureChannel, rs *ua.RegisteredSer
 		return ua.StatusOK, results
 	}
 
-	if rs.ServerType == ua.ApplicationTypeClient {
+	// A Server of the enumeration (Part 4 §7.4): not a Client.
+	switch rs.ServerType {
+	case ua.ApplicationTypeServer, ua.ApplicationTypeClientAndServer, ua.ApplicationTypeDiscoveryServer:
+	default:
 		return ua.StatusBadInvalidArgument, results
 	}
 	mdnsName := ""

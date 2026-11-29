@@ -988,7 +988,21 @@ Event monitored items deliver the events that the session may receive:
 - The AccessRestrictions of the notifier (§8.56) hold for its event items: CreateMonitoredItems answers `Bad_SecurityModeInsufficient`, and a notifier that gets them later delivers nothing over a channel that does not fulfil them.
 - Both are checked when the event occurs, when it goes into a Publish response, and when a message is sent again (Republish).
 
-Reading the UserRolePermissions Attribute of a node (with Read or a monitored item) returns the entries of its RolePermissions for the roles of the session only (Part 3 §5.2.10); a request without a session, or a session the `RoleMapper` gave no role, has the Anonymous role, as for the `RBACAccessController`. RolePermissions lists every role.
+The history of a node needs its own permissions (Part 3 §8.55), under the `RBACAccessController` and an `AccessController` with `HistoryAccessController`:
+
+| Operation | Permission |
+|---|---|
+| HistoryRead of values and events | ReadHistory |
+| HistoryUpdate: Insert | InsertHistory |
+| HistoryUpdate: Replace | ModifyHistory |
+| HistoryUpdate: Update | InsertHistory and ModifyHistory |
+| HistoryUpdate: deletes | DeleteHistory |
+
+Any other controller is asked `CheckRead` for a HistoryRead and `CheckWrite` for a HistoryUpdate; one that embeds an `RBACAccessController` can return the checks of `RBACAccessController.History()`. The events of a HistoryRead are those that the session may receive live: ReceiveEvents on their EventType and SourceNode, or what the `EventSourceAccessController` says.
+
+UserAccessLevel, UserWriteMask and UserExecutable are read with what the session may do (Part 3 §5.6.2, §5.2.8, §5.7), in Read, monitored items and Query: what the node stores for every user, without the bits whose permission the session lacks. That holds for the `RBACAccessController` and for an `AccessController` that implements `AttributeAccessController` or `HistoryAccessController`, which is asked for each of them; any other controller is not, and every session reads what the node stores.
+
+Reading the UserRolePermissions Attribute of a node (with Read, a monitored item or Query) returns the entries of its RolePermissions for the roles of the session only (Part 3 §5.2.10); a request without a session, or a session the `RoleMapper` gave no role, has the Anonymous role, as for the `RBACAccessController`. RolePermissions lists every role.
 
 ### Managed roles (OPC 10000-18)
 

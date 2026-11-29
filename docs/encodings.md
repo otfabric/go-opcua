@@ -102,7 +102,7 @@ Things worth knowing:
   §5.4.2.11); the decoders keep what they read, and "the NamespaceIndex inside
   the NodeId shall be ignored". The server resolves the URI of the
   ExpandedNodeIds of AddNodes, AddReferences, DeleteReferences and QueryFirst,
-  the client those of the references and targets it receives.
+  the client those of the references, targets and Query results it receives.
 - **Null DateTime.** `time.Time{}` (and anything before 1601) is written as
   `"1601-01-01T00:00:00Z"`, the exact value of binary 0, which every stack
   decodes to the same binary value. `"0001-01-01T00:00:00Z"`, the text

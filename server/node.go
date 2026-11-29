@@ -76,7 +76,10 @@ type Node struct {
 	id   *ua.NodeID
 	attr Attributes
 	refs References
-	val  ValueFunc
+	// remoteRefs are the References to Nodes of other servers that
+	// AddReferences added (addRemoteRef).
+	remoteRefs References
+	val        ValueFunc
 	// appVal says that val comes from the application and may be slow: a
 	// Read calls it without the lock of the request (readAttribute).
 	// Guarded by mu.
@@ -527,7 +530,7 @@ func (n *Node) typeDefinition() *ua.ExpandedNodeID {
 			slog.Default().Warn("reference type ID is nil")
 			continue
 		}
-		if r.ReferenceTypeID.IntID() == id.HasTypeDefinition && r.IsForward {
+		if standardID(r.ReferenceTypeID) == id.HasTypeDefinition && r.IsForward {
 			n.typeDef = r.NodeID
 			break
 		}
@@ -549,7 +552,7 @@ func (n *Node) noteRefAppended(ref *ua.ReferenceDescription) {
 	if !n.typeDefKnown || n.typeDef != nil {
 		return
 	}
-	if ref.ReferenceTypeID != nil && ref.ReferenceTypeID.IntID() == id.HasTypeDefinition && ref.IsForward {
+	if ref.ReferenceTypeID != nil && standardID(ref.ReferenceTypeID) == id.HasTypeDefinition && ref.IsForward {
 		n.typeDef = ref.NodeID
 	}
 }
@@ -710,12 +713,20 @@ func (n *Node) hasRefTo(target, typ *ua.NodeID, forward bool) bool {
 	n.mu.RLock()
 	defer n.mu.RUnlock()
 	for _, r := range n.refs {
-		if r == nil || r.IsForward != forward || r.NodeID == nil || !sameNodeID(r.ReferenceTypeID, typ) || !sameNodeID(r.NodeID.NodeID, target) {
+		if r == nil || r.IsForward != forward || r.NodeID == nil || r.NodeID.ServerIndex != 0 || !sameNodeID(r.ReferenceTypeID, typ) || !sameNodeID(r.NodeID.NodeID, target) {
 			continue
 		}
 		return true
 	}
 	return false
+}
+
+// standardID returns the identifier of a Node of namespace 0, 0 for others.
+func standardID(n *ua.NodeID) uint32 {
+	if n == nil || n.Namespace() != 0 {
+		return 0
+	}
+	return n.IntID()
 }
 
 // sameNodeID reports whether a and b are the same NodeId (NodeID.Equal,
@@ -734,6 +745,60 @@ func (n *Node) refsSnapshot() References {
 	n.mu.RLock()
 	defer n.mu.RUnlock()
 	return slices.Clone(n.refs)
+}
+
+// allRefs is refsSnapshot with the References to Nodes of other servers.
+func (n *Node) allRefs() References {
+	n.mu.RLock()
+	defer n.mu.RUnlock()
+	return slices.Concat(n.refs, n.remoteRefs)
+}
+
+// addRemoteRef adds a Reference of n to a Node of another server, which that
+// server alone can give the other end of (Part 4 §5.8.3). It reports whether n
+// did not have it.
+func (n *Node) addRemoteRef(ref *ua.ReferenceDescription) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.remoteRefIndex(n.remoteRefs, ref.NodeID, ref.ReferenceTypeID, ref.IsForward) >= 0 ||
+		n.remoteRefIndex(n.refs, ref.NodeID, ref.ReferenceTypeID, ref.IsForward) >= 0 {
+		return false
+	}
+	n.remoteRefs = append(n.remoteRefs, ref)
+	return true
+}
+
+// remoteRefIndex returns the index of the Reference to the Node target of
+// another server in refs, -1 if there is none. n.mu must be held.
+func (n *Node) remoteRefIndex(refs References, target *ua.ExpandedNodeID, typ *ua.NodeID, forward bool) int {
+	return slices.IndexFunc(refs, func(r *ua.ReferenceDescription) bool {
+		return r != nil && r.IsForward == forward && r.NodeID != nil && r.NodeID.NodeID != nil && r.NodeID.ServerIndex == target.ServerIndex &&
+			sameNodeID(r.ReferenceTypeID, typ) && n.sameRemoteNode(r.NodeID, target)
+	})
+}
+
+// sameRemoteNode reports whether a and b are the same Node of one other server.
+func (n *Node) sameRemoteNode(a, b *ua.ExpandedNodeID) bool {
+	if s := n.server(); s != nil {
+		a, b = s.canonical(a), s.canonical(b)
+	}
+	return a.NamespaceURI == b.NamespaceURI && sameNodeID(a.NodeID, b.NodeID)
+}
+
+// removeRemoteRef removes a Reference of n to a Node of another server.
+func (n *Node) removeRemoteRef(target *ua.ExpandedNodeID, typ *ua.NodeID, forward bool) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if i := n.remoteRefIndex(n.remoteRefs, target, typ, forward); i >= 0 {
+		n.remoteRefs = slices.Delete(n.remoteRefs, i, i+1)
+		return true
+	}
+	if i := n.remoteRefIndex(n.refs, target, typ, forward); i >= 0 {
+		n.refs = slices.Delete(n.refs, i, i+1)
+		n.invalidateTypeDef()
+		return true
+	}
+	return false
 }
 
 // RemoveRef removes the reference of type refTypeID between n and the node
@@ -779,6 +844,9 @@ func (n *Node) removeRef(targetID *ua.ExpandedNodeID, refTypeID *ua.NodeID, forw
 func (n *Node) removeRefEnd(targetID *ua.ExpandedNodeID, refTypeID *ua.NodeID, forward bool) bool {
 	if targetID == nil || targetID.NodeID == nil || refTypeID == nil {
 		return false
+	}
+	if targetID.ServerIndex != 0 {
+		return n.removeRemoteRef(targetID, refTypeID, forward)
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()

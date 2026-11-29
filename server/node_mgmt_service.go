@@ -5,8 +5,11 @@ package server
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"time"
 
+	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/server/attrs"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uasc"
 )
@@ -159,8 +162,11 @@ func (s *NodeManagementService) resolveItem(item *ua.AddNodesItem) (*ua.AddNodes
 		{&it.RequestedNewNodeID, ua.StatusBadNodeIDRejected},
 		{&it.TypeDefinition, ua.StatusBadTypeDefinitionInvalid},
 	} {
+		// A Node of another server has no Node here to add to, and "the
+		// serverIndex in the expanded NodeId shall be 0" of a new Node (Part 4
+		// §5.8.2.2).
 		e, ok := s.srv.resolve(*x.id)
-		if !ok {
+		if !ok || e != nil && e.ServerIndex != 0 {
 			return nil, x.st
 		}
 		*x.id = e
@@ -225,6 +231,46 @@ func (s *NodeManagementService) AddNodes(ctx context.Context, sc *uasc.SecureCha
 	}, nil
 }
 
+// checkNode checks what an AddNodesItem says of the Node to add, and returns its
+// parent and its TypeDefinitionNode, nil for none, and its Attributes (Part 4
+// §5.8.2.4).
+func (s *NodeManagementService) checkNode(item *ua.AddNodesItem) (parent, typ *Node, attributes []nodeAttribute, st ua.StatusCode) {
+	if _, ok := classNodeAttributes[item.NodeClass]; !ok {
+		return nil, nil, nil, ua.StatusBadNodeClassInvalid
+	}
+	if item.BrowseName == nil || item.BrowseName.Name == "" {
+		return nil, nil, nil, ua.StatusBadBrowseNameInvalid
+	}
+	attributes, ok := nodeAttributes(item)
+	if !ok {
+		return nil, nil, nil, ua.StatusBadNodeAttributesInvalid
+	}
+	if p := expandedLocal(item.ParentNodeID); !isNullNodeID(p) {
+		if parent = s.srv.Node(p); parent == nil {
+			return nil, nil, nil, ua.StatusBadParentNodeIDInvalid
+		}
+		if !s.srv.isReferenceType(item.ReferenceTypeID) {
+			return nil, nil, nil, ua.StatusBadReferenceTypeIDInvalid
+		}
+		// "All Nodes are added as a Reference to an existing Node using a
+		// hierarchical ReferenceType" (Part 4 §5.8.2.2).
+		if !s.srv.isSubtypeOf(item.ReferenceTypeID, ua.NewNumericNodeID(0, id.HierarchicalReferences)) || s.srv.isAbstract(item.ReferenceTypeID) {
+			return nil, nil, nil, ua.StatusBadReferenceNotAllowed
+		}
+	}
+	if t := expandedLocal(item.TypeDefinition); !isNullNodeID(t) {
+		// "This parameter shall be null for all NodeClasses other than Object
+		// and Variable" (Part 4 §5.8.2.2).
+		class := map[ua.NodeClass]ua.NodeClass{
+			ua.NodeClassObject: ua.NodeClassObjectType, ua.NodeClassVariable: ua.NodeClassVariableType,
+		}[item.NodeClass]
+		if typ = s.srv.Node(t); typ == nil || typ.NodeClass() != class {
+			return nil, nil, nil, ua.StatusBadTypeDefinitionInvalid
+		}
+	}
+	return parent, typ, attributes, ua.StatusOK
+}
+
 func (s *NodeManagementService) addNode(item *ua.AddNodesItem, mc *modelChanges) *ua.AddNodesResult {
 	if item.RequestedNewNodeID == nil || item.RequestedNewNodeID.NodeID == nil {
 		return &ua.AddNodesResult{StatusCode: ua.StatusBadNodeIDInvalid}
@@ -239,30 +285,12 @@ func (s *NodeManagementService) addNode(item *ua.AddNodesItem, mc *modelChanges)
 	if ns.Node(nid) != nil {
 		return &ua.AddNodesResult{StatusCode: ua.StatusBadNodeIDExists}
 	}
-
-	name := ""
-	if item.BrowseName != nil {
-		name = item.BrowseName.Name
+	parent, typ, attributes, st := s.checkNode(item)
+	if st != ua.StatusOK {
+		return &ua.AddNodesResult{StatusCode: st}
 	}
 
-	var n *Node
-	switch item.NodeClass {
-	case ua.NodeClassVariable:
-		va := variableAttributes(item)
-		var initial any
-		if va != nil && variableAttributeSpecified(va, ua.NodeAttributesMaskValue) && va.Value != nil {
-			initial = va.Value.Value()
-		}
-		n = NewVariableNode(nid, name, initial)
-		applyVariableAttributes(n, va)
-	default:
-		n = NewFolderNode(nid, name)
-		n.SetNodeClass(item.NodeClass)
-	}
-	if item.BrowseName != nil {
-		// The BrowseName the client asked for, in its namespace.
-		n.setAttr(ua.AttributeIDBrowseName, DataValueFromValue(&ua.QualifiedName{NamespaceIndex: item.BrowseName.NamespaceIndex, Name: item.BrowseName.Name}))
-	}
+	n := newNode(nid, item, attributes)
 	nns, isNodeNS := ns.(*NodeNameSpace)
 	if isNodeNS {
 		if s.srv.cfg.addrSpace.nodeVersionOnAdd && mc != nil {
@@ -274,75 +302,19 @@ func (s *NodeManagementService) addNode(item *ua.AddNodesItem, mc *modelChanges)
 	}
 	mc.noteAdded(n)
 
+	if typ != nil && n.addRef(typ, ua.NewNumericNodeID(0, id.HasTypeDefinition), true) {
+		mc.note(n, ua.ModelChangeStructureVerbMaskReferenceAdded)
+		mc.note(typ, ua.ModelChangeStructureVerbMaskReferenceAdded)
+	}
 	// Add reference from parent if specified.
-	if item.ParentNodeID != nil && item.ParentNodeID.NodeID != nil && item.ReferenceTypeID != nil {
-		parent := s.srv.Node(item.ParentNodeID.NodeID)
-		if parent != nil && parent.addRef(n, ua.NewNumericNodeID(0, item.ReferenceTypeID.IntID()), true) {
-			mc.note(parent, ua.ModelChangeStructureVerbMaskReferenceAdded)
-			mc.note(n, ua.ModelChangeStructureVerbMaskReferenceAdded)
-		}
+	if parent != nil && parent.addRef(n, item.ReferenceTypeID, true) {
+		mc.note(parent, ua.ModelChangeStructureVerbMaskReferenceAdded)
+		mc.note(n, ua.ModelChangeStructureVerbMaskReferenceAdded)
 	}
 
 	return &ua.AddNodesResult{
 		StatusCode:  ua.StatusGood,
 		AddedNodeID: nid,
-	}
-}
-
-// variableAttributes returns the VariableAttributes carried by an AddNodesItem,
-// or nil when the client supplied none (or attributes of another node class).
-func variableAttributes(item *ua.AddNodesItem) *ua.VariableAttributes {
-	if item.NodeAttributes == nil {
-		return nil
-	}
-	va, _ := item.NodeAttributes.Value.(*ua.VariableAttributes)
-	return va
-}
-
-// variableAttributeSpecified reports whether the client supplied attribute m.
-// A SpecifiedAttributes mask of zero is read as "everything in the structure
-// is meant": open62541's client API leaves the mask unset while filling in the
-// attributes, and a NodeAttributes object that specifies nothing is otherwise
-// meaningless.
-func variableAttributeSpecified(va *ua.VariableAttributes, m ua.NodeAttributesMask) bool {
-	return va.SpecifiedAttributes == 0 || va.SpecifiedAttributes&uint32(m) != 0
-}
-
-// applyVariableAttributes copies the attributes the client marked as specified
-// onto a freshly created Variable node (Part 4 §5.8.2, Part 3 §5.6.2). The
-// initial Value is handled by the caller. Unspecified attributes keep the
-// server defaults.
-func applyVariableAttributes(n *Node, va *ua.VariableAttributes) {
-	if va == nil {
-		return
-	}
-	specified := func(m ua.NodeAttributesMask) bool { return variableAttributeSpecified(va, m) }
-
-	if specified(ua.NodeAttributesMaskDisplayName) && va.DisplayName != nil {
-		n.SetDisplayName(va.DisplayName.Text, va.DisplayName.Locale)
-	}
-	if specified(ua.NodeAttributesMaskDescription) && va.Description != nil {
-		n.SetDescription(va.Description.Text, va.Description.Locale)
-	}
-	if specified(ua.NodeAttributesMaskDataType) && va.DataType != nil {
-		n.setAttr(ua.AttributeIDDataType, DataValueFromValue(ua.NewExpandedNodeID(va.DataType, "", 0)))
-	}
-	if specified(ua.NodeAttributesMaskValueRank) {
-		n.setAttr(ua.AttributeIDValueRank, DataValueFromValue(va.ValueRank))
-	}
-	if specified(ua.NodeAttributesMaskAccessLevel) {
-		n.setAttr(ua.AttributeIDAccessLevel, DataValueFromValue(va.AccessLevel))
-	}
-	if specified(ua.NodeAttributesMaskUserAccessLevel) {
-		n.setAttr(ua.AttributeIDUserAccessLevel, DataValueFromValue(va.UserAccessLevel))
-	}
-	// The Write service lets clients write the other attributes only where
-	// the WriteMask allows it (Part 3 §5.2.7, §5.2.8).
-	if specified(ua.NodeAttributesMaskWriteMask) {
-		n.setAttr(ua.AttributeIDWriteMask, DataValueFromValue(va.WriteMask))
-	}
-	if specified(ua.NodeAttributesMaskUserWriteMask) {
-		n.setAttr(ua.AttributeIDUserWriteMask, DataValueFromValue(va.UserWriteMask))
 	}
 }
 
@@ -368,7 +340,7 @@ func (s *NodeManagementService) AddReferences(ctx context.Context, sc *uasc.Secu
 			results[i] = ua.StatusBadSourceNodeIDInvalid
 			continue
 		}
-		target, ok := s.srv.resolve(item.TargetNodeID)
+		target, ok := s.target(item.TargetNodeID, item.TargetServerURI)
 		if !ok {
 			results[i] = ua.StatusBadTargetNodeIDInvalid
 			continue
@@ -385,42 +357,7 @@ func (s *NodeManagementService) AddReferences(ctx context.Context, sc *uasc.Secu
 			results[i] = st
 			continue
 		}
-		if item.ReferenceTypeID == nil {
-			results[i] = ua.StatusBadReferenceTypeIDInvalid
-			continue
-		}
-		if item.TargetNodeID == nil || item.TargetNodeID.NodeID == nil {
-			results[i] = ua.StatusBadTargetNodeIDInvalid
-			continue
-		}
-
-		sourceNode := s.srv.Node(item.SourceNodeID)
-		if sourceNode == nil {
-			results[i] = ua.StatusBadSourceNodeIDInvalid
-			continue
-		}
-
-		targetNode := s.srv.Node(item.TargetNodeID.NodeID)
-		if targetNode == nil {
-			results[i] = ua.StatusBadTargetNodeIDInvalid
-			continue
-		}
-
-		// A ReferenceType of any namespace, which must exist as a
-		// ReferenceType node (Part 4 §5.8.3).
-		if rt := s.srv.Node(item.ReferenceTypeID); rt == nil || rt.NodeClass() != ua.NodeClassReferenceType {
-			results[i] = ua.StatusBadReferenceTypeIDInvalid
-			continue
-		}
-		if !sourceNode.addRef(targetNode, item.ReferenceTypeID, item.IsForward) {
-			results[i] = ua.StatusBadDuplicateReferenceNotAllowed
-			continue
-		}
-		// Both ends record the reference: "an added bidirectional
-		// Reference is reflected by two changes" (Part 5 §12.16).
-		mc.note(sourceNode, ua.ModelChangeStructureVerbMaskReferenceAdded)
-		mc.note(targetNode, ua.ModelChangeStructureVerbMaskReferenceAdded)
-		results[i] = ua.StatusOK
+		results[i] = s.addReference(item, mc)
 	}
 
 	return &ua.AddReferencesResponse{
@@ -435,6 +372,118 @@ func (s *NodeManagementService) AddReferences(ctx context.Context, sc *uasc.Secu
 		Results:         results,
 		DiagnosticInfos: []*ua.DiagnosticInfo{},
 	}, nil
+}
+
+// target returns the target of a Reference as the server keeps it: a Node of
+// this server with its NamespaceIndex, one of another server, which serverURI or
+// its ServerIndex names, with the NamespaceUri (Part 4 §5.8.3.2, §7.16). It
+// returns false for a NamespaceUri the server does not have or that is missing.
+func (s *NodeManagementService) target(e *ua.ExpandedNodeID, serverURI string) (*ua.ExpandedNodeID, bool) {
+	if e == nil || e.NodeID == nil {
+		return e, true
+	}
+	switch serverURI {
+	case "":
+		if e.ServerIndex == 0 {
+			return s.srv.resolve(e)
+		}
+	case s.srv.cfg.applicationURI:
+		return s.srv.resolve(ua.NewExpandedNodeID(e.NodeID, e.NamespaceURI, 0))
+	}
+	// "If the serverIndex indicates that the TargetNode is a remote Node, then
+	// the nodeId shall contain the absolute namespace URI"; the namespaces
+	// that the index stands for are those of the other server, but for 0.
+	if e.NamespaceURI == "" && e.NodeID.Namespace() != 0 {
+		return nil, false
+	}
+	return s.srv.canonical(e), true
+}
+
+// addReference adds the Reference of an AddReferencesItem with a resolved
+// target (Part 4 §5.8.3).
+func (s *NodeManagementService) addReference(item *ua.AddReferencesItem, mc *modelChanges) ua.StatusCode {
+	if item.ReferenceTypeID == nil {
+		return ua.StatusBadReferenceTypeIDInvalid
+	}
+	if item.TargetNodeID == nil || item.TargetNodeID.NodeID == nil {
+		return ua.StatusBadTargetNodeIDInvalid
+	}
+	sourceNode := s.srv.Node(item.SourceNodeID)
+	if sourceNode == nil {
+		return ua.StatusBadSourceNodeIDInvalid
+	}
+	// TargetServerUri "overrides the serverIndex" (Part 4 §5.8.3.2).
+	uri := item.TargetServerURI
+	remote := uri != "" && uri != s.srv.cfg.applicationURI || item.TargetNodeID.ServerIndex != 0
+	var targetNode *Node
+	if !remote {
+		if targetNode = s.srv.Node(item.TargetNodeID.NodeID); targetNode == nil {
+			return ua.StatusBadTargetNodeIDInvalid
+		}
+		if c := item.TargetNodeClass; c != ua.NodeClassUnspecified && c != targetNode.NodeClass() {
+			return ua.StatusBadNodeClassInvalid
+		}
+	}
+
+	// A ReferenceType of any namespace, which must exist as a
+	// ReferenceType node (Part 4 §5.8.3).
+	if !s.srv.isReferenceType(item.ReferenceTypeID) {
+		return ua.StatusBadReferenceTypeIDInvalid
+	}
+	// "Abstract ReferenceTypes cannot be instantiated" (Part 3 §5.3.2).
+	if s.srv.isAbstract(item.ReferenceTypeID) {
+		return ua.StatusBadReferenceNotAllowed
+	}
+	if remote {
+		return s.addRemoteReference(sourceNode, item, uri, mc)
+	}
+	if !sourceNode.addRef(targetNode, item.ReferenceTypeID, item.IsForward) {
+		return ua.StatusBadDuplicateReferenceNotAllowed
+	}
+	// Both ends record the reference: "an added bidirectional
+	// Reference is reflected by two changes" (Part 5 §12.16).
+	mc.note(sourceNode, ua.ModelChangeStructureVerbMaskReferenceAdded)
+	mc.note(targetNode, ua.ModelChangeStructureVerbMaskReferenceAdded)
+	return ua.StatusOK
+}
+
+// addRemoteReference adds a Reference between n and a Node of another server,
+// which has the other end: "remote Servers are identified by their URI and not by
+// their ServerArray index" (Part 4 §5.8.3.1), or by an index of the array.
+func (s *NodeManagementService) addRemoteReference(n *Node, item *ua.AddReferencesItem, uri string, mc *modelChanges) ua.StatusCode {
+	target := item.TargetNodeID
+	if uri != "" {
+		if u, err := url.Parse(uri); err != nil || u.Scheme == "" || len(uri) > maxServerURILength {
+			return ua.StatusBadServerURIInvalid
+		}
+		index, ok := s.srv.serverIndex(uri)
+		if !ok {
+			return ua.StatusBadServerURIInvalid
+		}
+		target = ua.NewExpandedNodeID(target.NodeID, target.NamespaceURI, index)
+	} else if !s.srv.knowsServer(target.ServerIndex) {
+		return ua.StatusBadTargetNodeIDInvalid
+	}
+	// The NodeClass of a remote Node is not validated (Part 4 §5.8.3.2).
+	class := item.TargetNodeClass
+	if _, ok := classNodeAttributes[class]; !ok {
+		class = ua.NodeClassUnspecified
+	}
+	// The BrowseName and TypeDefinition of a remote Node "may be null or
+	// empty", but "the displayName shall be provided" (Part 4 §7.29).
+	if !n.addRemoteRef(&ua.ReferenceDescription{
+		ReferenceTypeID: item.ReferenceTypeID,
+		IsForward:       item.IsForward,
+		NodeID:          target,
+		BrowseName:      &ua.QualifiedName{},
+		DisplayName:     attrs.DisplayName(target.NodeID.String(), ""),
+		NodeClass:       class,
+		TypeDefinition:  ua.NewTwoByteExpandedNodeID(0),
+	}) {
+		return ua.StatusBadDuplicateReferenceNotAllowed
+	}
+	mc.note(n, ua.ModelChangeStructureVerbMaskReferenceAdded)
+	return ua.StatusOK
 }
 
 // DeleteNodes implements the OPC UA DeleteNodes service. With
@@ -484,7 +533,7 @@ func (s *NodeManagementService) DeleteNodes(ctx context.Context, sc *uasc.Secure
 		n := s.srv.Node(item.NodeID)
 		var sources []*ua.ReferenceDescription
 		if n != nil && item.DeleteTargetReferences {
-			sources = n.refsSnapshot()
+			sources = n.allRefs()
 		}
 		results[i] = s.deleteNode(ns, n, item.NodeID, mc)
 		if results[i] == ua.StatusGood {
@@ -561,7 +610,7 @@ func (s *NodeManagementService) DeleteReferences(ctx context.Context, sc *uasc.S
 			results[i] = ua.StatusBadSourceNodeIDInvalid
 			continue
 		}
-		target, ok := s.srv.resolve(item.TargetNodeID)
+		target, ok := s.target(item.TargetNodeID, "")
 		if !ok {
 			results[i] = ua.StatusBadTargetNodeIDInvalid
 			continue
@@ -595,12 +644,17 @@ func (s *NodeManagementService) DeleteReferences(ctx context.Context, sc *uasc.S
 
 		// The source end only, unless deleteBidirectional (Part 4 §5.8.5).
 		removed := sourceNode.removeRefEnd(item.TargetNodeID, item.ReferenceTypeID, item.IsForward)
+		remote := item.TargetNodeID.ServerIndex != 0
 		if !removed {
 			results[i] = ua.StatusBadNotFound
+			if remote && !s.srv.knowsServer(item.TargetNodeID.ServerIndex) {
+				results[i] = ua.StatusBadServerIndexInvalid
+			}
 			continue
 		}
 		mc.note(sourceNode, ua.ModelChangeStructureVerbMaskReferenceDeleted)
-		if item.DeleteBidirectional {
+		// The other end of a Reference to another server is on that server.
+		if item.DeleteBidirectional && !remote {
 			if targetNode := s.srv.Node(item.TargetNodeID.NodeID); targetNode != nil {
 				inverseTarget := ua.NewExpandedNodeID(item.SourceNodeID, "", 0)
 				if targetNode.removeRefEnd(inverseTarget, item.ReferenceTypeID, !item.IsForward) {

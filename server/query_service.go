@@ -34,8 +34,10 @@ type QueryService struct {
 // may be others in a QueryNext.
 type queryContinuation struct {
 	filter *ua.ContentFilter
-	max    int
-	left   []queryCandidate
+	// view is the View of the query, nil for the entire AddressSpace.
+	view *ua.NodeID
+	max  int
+	left []queryCandidate
 }
 
 // queryCandidate is a node of one of the types of a query.
@@ -75,6 +77,15 @@ type queryScope struct {
 	ctx  context.Context
 	sess *session
 	sc   *uasc.SecureChannel
+	// view is the View the query runs against, and views those of its filter:
+	// "only data defined by the View is returned" (Part 4 B.2.2).
+	view  *viewContent
+	views *views
+}
+
+// queryScope returns the scope of a query of a request.
+func (s *Server) queryScope(ctx context.Context, sc *uasc.SecureChannel, sess *session) *queryScope {
+	return &queryScope{ctx: ctx, sess: sess, sc: sc, views: s.viewsOf(ctx, sc, sess)}
 }
 
 // QueryFirst implements the OPC UA QueryFirst service.
@@ -91,13 +102,13 @@ func (s *QueryService) QueryFirst(ctx context.Context, sc *uasc.SecureChannel, r
 	}
 	sess := s.srv.sb.Session(req.RequestHeader.AuthenticationToken)
 	defer s.srv.releaseOfEnded(sess)
-	scope := &queryScope{ctx: ctx, sess: sess, sc: sc}
+	scope := s.srv.queryScope(ctx, sc, sess)
 
-	// Views are not maintained by this server. A null/absent view means the
-	// whole address space; any specific view is unknown.
-	if req.View != nil && req.View.ViewID != nil && !req.View.ViewID.Equal(ua.NewTwoByteNodeID(0)) {
-		return nil, ua.StatusBadViewIDUnknown
+	view, st := s.srv.viewOf(ctx, sc, sess, req.View)
+	if st != ua.StatusOK {
+		return nil, st
 	}
+	scope.view = scope.views.of(view)
 
 	if len(req.NodeTypes) == 0 {
 		return nil, ua.StatusBadNothingToDo
@@ -156,6 +167,7 @@ func (s *QueryService) QueryFirst(ctx context.Context, sc *uasc.SecureChannel, r
 	// too.
 	resp.ContinuationPoint, resp.QueryDataSets = s.page(scope, s.begin(sess), queryContinuation{
 		filter: req.Filter,
+		view:   view,
 		max:    intOfUint32(req.MaxDataSetsToReturn),
 		left:   s.scan(req, parsing),
 	})
@@ -204,9 +216,7 @@ func (s *QueryService) scan(req *ua.QueryFirstRequest, parsing []*ua.ParsingResu
 // matches reports whether a candidate is part of the result: a node the
 // session may browse that the filter accepts.
 func (s *QueryService) matches(scope *queryScope, c queryCandidate, filter *ua.ContentFilter) bool {
-	canBrowse := scope.canBrowse(s.srv)
-	return canBrowse(c.node.ID()) &&
-		evalFilterFor(s.srv, c.node, filter, scope.canRead(s.srv), canBrowse) == tvlTrue
+	return scope.canBrowse(s.srv)(c.node.ID()) && evalFilterFor(s.srv, c.node, filter, scope) == tvlTrue
 }
 
 // matchNodeType returns the index of the first NodeTypeDescription whose type
@@ -242,14 +252,11 @@ func (s *QueryService) buildDataSet(scope *queryScope, node *Node, td *ua.NodeID
 	return ds
 }
 
-// canRead returns the read check of the scope for the filter evaluator.
-func (q *queryScope) canRead(srv *Server) func(*ua.NodeID, ua.AttributeID) bool {
-	return func(id *ua.NodeID, attr ua.AttributeID) bool { return q.readStatus(srv, id, attr) == ua.StatusOK }
-}
-
 // canBrowse returns the browse check of the scope.
 func (q *queryScope) canBrowse(srv *Server) func(*ua.NodeID) bool {
-	return func(id *ua.NodeID) bool { return srv.browseAccess(q.ctx, q.sc, q.sess, id) == ua.StatusOK }
+	return func(id *ua.NodeID) bool {
+		return q.view.hasNode(id) && srv.browseAccess(q.ctx, q.sc, q.sess, id) == ua.StatusOK
+	}
 }
 
 // readStatus is the status of reading an attribute of node id in the scope:
@@ -271,8 +278,7 @@ func (q *queryScope) readStatus(srv *Server, id *ua.NodeID, attr ua.AttributeID)
 func (s *QueryService) readDataDescription(scope *queryScope, node *Node, dd *ua.QueryDataDescription) *ua.Variant {
 	target := node.ID()
 	if dd.RelativePath != nil && len(dd.RelativePath.Elements) > 0 {
-		canBrowse := scope.canBrowse(s.srv)
-		resolved, st := s.srv.resolveRelativePath(node.ID(), dd.RelativePath, func(n *Node) bool { return canBrowse(n.ID()) })
+		resolved, st := s.srv.resolveRelativePath(node.ID(), dd.RelativePath, scope.canBrowse(s.srv))
 		if st != ua.StatusGood {
 			return &ua.Variant{}
 		}
@@ -292,7 +298,7 @@ func (s *QueryService) readDataDescription(scope *queryScope, node *Node, dd *ua
 	if err != nil {
 		return &ua.Variant{}
 	}
-	dv := ns.Attribute(target, attr)
+	dv := s.srv.forSession(scope.ctx, scope.sess, ns, target, attr, ns.Attribute(target, attr))
 	if dv == nil || dv.Value == nil {
 		return &ua.Variant{}
 	}
@@ -365,7 +371,9 @@ func (s *QueryService) QueryNext(ctx context.Context, sc *uasc.SecureChannel, r 
 		}, nil
 	}
 
-	cp, sets := s.page(&queryScope{ctx: ctx, sess: sess, sc: sc}, cps, cont)
+	scope := s.srv.queryScope(ctx, sc, sess)
+	scope.view = scope.views.of(cont.view)
+	cp, sets := s.page(scope, cps, cont)
 	return &ua.QueryNextResponse{
 		ResponseHeader:           responseHeader(req.RequestHeader.RequestHandle, ua.StatusOK),
 		QueryDataSets:            sets,

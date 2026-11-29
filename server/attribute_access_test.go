@@ -148,8 +148,9 @@ func TestAttributeAccess_RBAC(t *testing.T) {
 	grant(ua.PermissionTypeBrowse)
 	require.Equal(t, ua.StatusOK, q.readStatus(srv, n.ID(), ua.AttributeIDDisplayName))
 	require.Equal(t, ua.StatusBadUserAccessDenied, q.readStatus(srv, n.ID(), ua.AttributeIDValue))
-	require.True(t, q.canRead(srv)(n.ID(), ua.AttributeIDDisplayName))
-	require.False(t, q.canRead(srv)(n.ID(), ua.AttributeIDValue))
+	ev := &filterEvaluator{srv: srv, scope: q}
+	require.NotNil(t, ev.readAttribute(n.ID(), ua.AttributeIDDisplayName))
+	require.Nil(t, ev.readAttribute(n.ID(), ua.AttributeIDValue))
 	name := (&QueryService{srv: srv}).readDataDescription(q, n, &ua.QueryDataDescription{AttributeID: ua.AttributeIDDisplayName})
 	require.Equal(t, "w", name.Value().(*ua.LocalizedText).Text)
 }

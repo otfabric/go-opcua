@@ -139,7 +139,7 @@ func TestMapNamespace_Browse(t *testing.T) {
 		NodeID:          ua.NewNumericNodeID(0, 9999),
 		BrowseDirection: ua.BrowseDirectionForward,
 	})
-	require.Equal(t, ua.StatusGood, unknown.StatusCode)
+	require.Equal(t, ua.StatusBadNodeIDUnknown, unknown.StatusCode)
 	require.Empty(t, unknown.References)
 }
 

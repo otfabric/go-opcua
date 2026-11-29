@@ -58,6 +58,11 @@ func (s *MethodService) Call(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 					results[i] = &ua.CallMethodResult{StatusCode: st}
 					continue
 				}
+				if !node.mayExecute(ua.AttributeIDExecutable) {
+					// Part 4 §5.12.2.4, Table 61.
+					results[i] = &ua.CallMethodResult{StatusCode: ua.StatusBadNotExecutable}
+					continue
+				}
 			}
 			var st ua.StatusCode
 			if st, done = s.srv.guardCall(ctx, sess, m.ObjectID, m.MethodID); st != ua.StatusOK {
@@ -205,7 +210,7 @@ func (s *Server) instanceMethod(m *ua.CallMethodRequest) *ua.CallMethodRequest {
 	}
 	name := decl.BrowseName()
 	for _, r := range obj.refsSnapshot() {
-		if r == nil || !r.IsForward || r.ReferenceTypeID == nil || r.ReferenceTypeID.IntID() != id.HasComponent || r.NodeID == nil {
+		if r == nil || !r.IsForward || r.ReferenceTypeID == nil || standardID(r.ReferenceTypeID) != id.HasComponent || r.NodeID == nil {
 			continue
 		}
 		target := s.Node(r.NodeID.NodeID)
@@ -234,7 +239,7 @@ func hasComponent(n *Node, target *ua.NodeID) bool {
 		return false
 	}
 	for _, r := range n.refsSnapshot() {
-		if r != nil && r.IsForward && r.ReferenceTypeID != nil && r.ReferenceTypeID.IntID() == id.HasComponent &&
+		if r != nil && r.IsForward && r.ReferenceTypeID != nil && standardID(r.ReferenceTypeID) == id.HasComponent &&
 			r.NodeID != nil && r.NodeID.NodeID.Equal(target) {
 			return true
 		}
@@ -302,7 +307,7 @@ func declaredInputArguments(srv *Server, methodID *ua.NodeID) []*ua.Argument {
 		}
 		// The forward HasProperty of the method; the inverse one leads to
 		// the parent of a Property.
-		if !ref.IsForward || ref.ReferenceTypeID == nil || ref.ReferenceTypeID.IntID() != id.HasProperty {
+		if !ref.IsForward || ref.ReferenceTypeID == nil || standardID(ref.ReferenceTypeID) != id.HasProperty {
 			continue
 		}
 		if ref.BrowseName.Name != "InputArguments" {

@@ -22,6 +22,7 @@ type uriServer struct {
 	fakeTypes
 	root []*ua.ReferenceDescription // of the ObjectsFolder
 	next []*ua.ReferenceDescription // by BrowseNext
+	sets []*ua.QueryDataSet
 }
 
 func uriRef(name string, e *ua.ExpandedNodeID) *ua.ReferenceDescription {
@@ -63,6 +64,14 @@ func (s *uriServer) translate(_ context.Context, _ *uasc.SecureChannel, r ua.Req
 	}}}, nil
 }
 
+func (s *uriServer) queryFirst(_ context.Context, _ *uasc.SecureChannel, r ua.Request, _ uint32) (ua.Response, error) {
+	return &ua.QueryFirstResponse{ResponseHeader: s.header(r), QueryDataSets: s.sets}, nil
+}
+
+func (s *uriServer) queryNext(_ context.Context, _ *uasc.SecureChannel, r ua.Request, _ uint32) (ua.Response, error) {
+	return &ua.QueryNextResponse{ResponseHeader: s.header(r), QueryDataSets: s.sets}, nil
+}
+
 func (s *uriServer) client(t *testing.T) *Client {
 	t.Helper()
 	srv, err := server.New(server.InsecureNoSecurity(), server.EnableAuthMode(ua.UserTokenTypeAnonymous), server.EndPoint("localhost", 0))
@@ -71,6 +80,8 @@ func (s *uriServer) client(t *testing.T) *Client {
 	srv.RegisterHandler(id.BrowseRequestEncodingDefaultBinary, s.browse)
 	srv.RegisterHandler(id.BrowseNextRequestEncodingDefaultBinary, s.browseNext)
 	srv.RegisterHandler(id.TranslateBrowsePathsToNodeIDsRequestEncodingDefaultBinary, s.translate)
+	srv.RegisterHandler(id.QueryFirstRequestEncodingDefaultBinary, s.queryFirst)
+	srv.RegisterHandler(id.QueryNextRequestEncodingDefaultBinary, s.queryNext)
 	require.NoError(t, srv.Start(context.Background()))
 	cleanup.Register(t, func() { _ = srv.Close() })
 	return dynClient(t, fmt.Sprintf("opc.tcp://localhost:%d", srv.Port()))
@@ -126,6 +137,8 @@ func TestExpandedNodeID_Followed(t *testing.T) {
 
 	nodes, err := objects.ReferencedNodes(ctx, 0, ua.BrowseDirectionForward, 0, true)
 	require.NoError(t, err)
+	// Without those of another server and of an unknown namespace.
+	require.Len(t, nodes, len(local))
 	for i, want := range local {
 		require.True(t, want.Equal(nodes[i].ID))
 	}
@@ -190,4 +203,60 @@ func TestExpandedNodeID_Absent(t *testing.T) {
 	require.Nil(t, localTarget(ua.NewExpandedNodeID(ua.NewNumericNodeID(0, 1), "urn:x", 0)))
 	n := ua.NewNumericNodeID(0, 1)
 	require.Same(t, n, localTarget(ua.NewExpandedNodeID(n, "", 0)))
+}
+
+// A type definition and a Property of another server are not the Nodes of this
+// one with the same NodeId.
+func TestExpandedNodeID_Remote(t *testing.T) {
+	s := &uriServer{fakeTypes: *newFakeTypes()}
+	remote := uriRef("InputArguments", ua.NewExpandedNodeID(ua.NewNumericNodeID(0, id.ServerNamespaceArray), "urn:test:fake", 1))
+	remote.NodeClass = ua.NodeClassVariable
+	s.root = []*ua.ReferenceDescription{remote}
+	c := s.client(t)
+	ctx := context.Background()
+	objects := c.Node(ua.NewNumericNodeID(0, id.ObjectsFolder))
+
+	td, err := objects.TypeDefinition(ctx)
+	require.NoError(t, err)
+	require.Nil(t, td)
+	nodes, err := objects.ReferencedNodes(ctx, 0, ua.BrowseDirectionForward, 0, true)
+	require.NoError(t, err)
+	require.Empty(t, nodes)
+	in, out, err := c.MethodArguments(ctx, objects.ID, objects.ID)
+	require.NoError(t, err)
+	require.Nil(t, in)
+	require.Nil(t, out)
+}
+
+// The ExpandedNodeIds of the data sets of a Query.
+func TestExpandedNodeID_Query(t *testing.T) {
+	s := &uriServer{fakeTypes: *newFakeTypes(), sets: []*ua.QueryDataSet{
+		{
+			NodeID:             ua.NewExpandedNodeID(ua.NewNumericNodeID(0, 5), "urn:test:fake", 0),
+			TypeDefinitionNode: ua.NewExpandedNodeID(ua.NewStringNodeID(0, "t"), "urn:test:other", 0),
+		},
+		{
+			NodeID:             ua.NewExpandedNodeID(ua.NewNumericNodeID(0, 5), "urn:test:fake", 1),
+			TypeDefinitionNode: ua.NewExpandedNodeID(ua.NewNumericNodeID(0, 6), "urn:gone", 0),
+		},
+	}}
+	c := s.client(t)
+	ctx := context.Background()
+	check := func(sets []*ua.QueryDataSet) {
+		t.Helper()
+		require.Len(t, sets, 2)
+		require.True(t, ua.NewNumericNodeID(2, 5).Equal(sets[0].NodeID.NodeID))
+		require.Empty(t, sets[0].NodeID.NamespaceURI)
+		require.True(t, ua.NewStringNodeID(3, "t").Equal(sets[0].TypeDefinitionNode.NodeID))
+		// As the server sent them.
+		require.Equal(t, "urn:test:fake", sets[1].NodeID.NamespaceURI)
+		require.Equal(t, "urn:gone", sets[1].TypeDefinitionNode.NamespaceURI)
+	}
+	first, err := c.QueryFirst(ctx, &ua.QueryFirstRequest{})
+	require.NoError(t, err)
+	check(first.QueryDataSets)
+	next, err := c.QueryNext(ctx, &ua.QueryNextRequest{})
+	require.NoError(t, err)
+	check(next.QueryDataSets)
+	c.localizeDataSets([]*ua.QueryDataSet{nil, {}})
 }

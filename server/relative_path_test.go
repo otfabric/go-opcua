@@ -235,6 +235,10 @@ func TestTranslate_Remote(t *testing.T) {
 	unknown := &ua.ExpandedNodeID{NodeID: ua.NewNumericNodeID(99, 7), ServerIndex: 3}
 	remote(a, "b", unknown)
 	remote(a, "b", uri) // twice
+	// The same identifier in another server and another namespace.
+	server, namespace := ua.NewExpandedNodeID(ua.NewNumericNodeID(0, 7), "urn:there", 4), ua.NewExpandedNodeID(ua.NewNumericNodeID(0, 7), "urn:where", 3)
+	remote(a, "b", server)
+	remote(a, "b", namespace)
 	res = p.translate(top, hops("a", "b")...)
 	require.Equal(t, ua.StatusUncertainReferenceOutOfServer, res.StatusCode)
 	require.Equal(t, []*ua.BrowsePathTarget{
@@ -242,6 +246,8 @@ func TestTranslate_Remote(t *testing.T) {
 		{TargetID: ua.NewExpandedNodeID(ua.NewStringNodeID(0, "there"), p.ns.Name(), 2), RemainingPathIndex: 1},
 		{TargetID: uri, RemainingPathIndex: math.MaxUint32},
 		{TargetID: unknown, RemainingPathIndex: math.MaxUint32},
+		{TargetID: server, RemainingPathIndex: math.MaxUint32},
+		{TargetID: namespace, RemainingPathIndex: math.MaxUint32},
 	}, res.Targets)
 	_, err := ua.Encode(res)
 	require.NoError(t, err)

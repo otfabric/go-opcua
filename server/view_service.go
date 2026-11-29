@@ -35,6 +35,8 @@ type ViewService struct {
 // holds for every BrowseNext too (Part 4 §5.9.3.1).
 type browseContinuation struct {
 	node *ua.NodeID
+	// view is the View of the Browse, nil for the entire AddressSpace.
+	view *ua.NodeID
 	refs []*ua.ReferenceDescription
 	max  uint32
 }
@@ -67,6 +69,11 @@ func (s *ViewService) Browse(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 
 	sess := s.srv.sb.Session(req.RequestHeader.AuthenticationToken)
 	defer s.srv.releaseOfEnded(sess)
+	view, st := s.srv.viewOf(ctx, sc, sess, req.View)
+	if st != ua.StatusOK {
+		return nil, st
+	}
+	in := s.srv.viewsOf(ctx, sc, sess)
 	cps := s.store().begin(sessionKey(sess), s.srv.cfg.browseContinuationPointLimit())
 	for i := range req.NodesToBrowse {
 		if cps.full() {
@@ -89,12 +96,50 @@ func (s *ViewService) Browse(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 			continue
 		}
 
+		if st := s.checkBrowseDescription(br); st != ua.StatusOK {
+			resp.Results[i] = &ua.BrowseResult{StatusCode: st}
+			continue
+		}
+
 		result := ns.Browse(br)
-		result.ContinuationPoint, result.References = s.page(cps, sc, sess, browseContinuation{node: br.NodeID, refs: result.References, max: maxRefs})
+		if result.StatusCode == ua.StatusGood && !in.of(view).hasNode(br.NodeID) {
+			// "If a view is provided, it shall include this Node" (Part 4
+			// §5.9.2.2).
+			result = &ua.BrowseResult{StatusCode: ua.StatusBadNodeNotInView}
+		}
+		result.ContinuationPoint, result.References = s.page(cps, sc, sess, in.of(view), browseContinuation{node: br.NodeID, view: view, refs: result.References, max: maxRefs})
 		resp.Results[i] = result
 	}
 
 	return resp, nil
+}
+
+// checkBrowseDescription checks the browseDirection and the referenceTypeId of
+// a Browse operation: "the direction is not valid" is
+// Bad_BrowseDirectionInvalid and a NodeId that "does not refer to a valid
+// reference type node" Bad_ReferenceTypeIdInvalid (Part 4 §5.9.2.4, Table 179).
+func (s *ViewService) checkBrowseDescription(d *ua.BrowseDescription) ua.StatusCode {
+	switch d.BrowseDirection {
+	case ua.BrowseDirectionForward, ua.BrowseDirectionInverse, ua.BrowseDirectionBoth:
+	default:
+		return ua.StatusBadBrowseDirectionInvalid
+	}
+	// A server may leave the ReferenceTypes of namespace 0 out of its
+	// AddressSpace.
+	t := d.ReferenceTypeID
+	if t == nil || t.Equal(ua.NewTwoByteNodeID(0)) || s.srv.isReferenceType(t) || s.srv.Node(t) == nil && id.ReferenceTypeName(standardID(t)) != "" {
+		return ua.StatusOK
+	}
+	return ua.StatusBadReferenceTypeIDInvalid
+}
+
+// isReferenceType reports whether n is a ReferenceType of the AddressSpace.
+func (s *Server) isReferenceType(n *ua.NodeID) bool {
+	if n == nil {
+		return false
+	}
+	node := s.Node(n)
+	return node != nil && node.NodeClass() == ua.NodeClassReferenceType
 }
 
 // browseAccess returns the status of browsing the node for the session and
@@ -126,11 +171,13 @@ func (s *Server) seesReference(ctx context.Context, sc *uasc.SecureChannel, sess
 }
 
 // page returns the first references of cont that the session and the channel
-// may see and the continuation point of the others, nil when there are none.
-func (s *ViewService) page(cps *cpRequest[browseContinuation], sc *uasc.SecureChannel, sess *session, cont browseContinuation) ([]byte, []*ua.ReferenceDescription) {
+// may see, "only the References of the nodesToBrowse that are defined for that
+// View" (Part 4 §5.9.2.2), and the continuation point of the others, nil when
+// there are none.
+func (s *ViewService) page(cps *cpRequest[browseContinuation], sc *uasc.SecureChannel, sess *session, in *viewContent, cont browseContinuation) ([]byte, []*ua.ReferenceDescription) {
 	refs := make([]*ua.ReferenceDescription, 0, len(cont.refs))
 	for i, r := range cont.refs {
-		if r != nil && !s.srv.seesReference(context.Background(), sc, sess, r.NodeID) {
+		if r != nil && (!in.has(r.NodeID) || !s.srv.seesReference(context.Background(), sc, sess, r.NodeID)) {
 			continue
 		}
 		if cont.max > 0 && uint32(len(refs)) == cont.max {
@@ -145,12 +192,16 @@ func (s *ViewService) page(cps *cpRequest[browseContinuation], sc *uasc.SecureCh
 // next is the BrowseResult of a BrowseNext of cont. The user, the roles or
 // the channel of the session may be others than those of the Browse: the
 // rights are those of this request.
-func (s *ViewService) next(cps *cpRequest[browseContinuation], sc *uasc.SecureChannel, sess *session, cont browseContinuation) *ua.BrowseResult {
+func (s *ViewService) next(cps *cpRequest[browseContinuation], sc *uasc.SecureChannel, sess *session, in *viewContent, cont browseContinuation) *ua.BrowseResult {
 	if st := s.browseAccess(sc, sess, cont.node); st != ua.StatusOK {
 		return &ua.BrowseResult{StatusCode: st}
 	}
+	if !in.hasNode(cont.node) {
+		// The View or the Node in it is gone since (Part 4 §5.9.3.4).
+		return &ua.BrowseResult{StatusCode: ua.StatusBadNodeNotInView}
+	}
 	res := &ua.BrowseResult{StatusCode: ua.StatusGood}
-	res.ContinuationPoint, res.References = s.page(cps, sc, sess, cont)
+	res.ContinuationPoint, res.References = s.page(cps, sc, sess, in, cont)
 	return res
 }
 
@@ -182,6 +233,7 @@ func (s *ViewService) BrowseNext(ctx context.Context, sc *uasc.SecureChannel, r 
 	sess := s.srv.sb.Session(req.RequestHeader.AuthenticationToken)
 	defer s.srv.releaseOfEnded(sess)
 	cps := s.store().begin(sessionKey(sess), s.srv.cfg.browseContinuationPointLimit())
+	in := s.srv.viewsOf(ctx, sc, sess)
 	for _, cpBytes := range req.ContinuationPoints {
 		cont, ok := cps.take(cpBytes)
 		if ok {
@@ -192,7 +244,7 @@ func (s *ViewService) BrowseNext(ctx context.Context, sc *uasc.SecureChannel, r 
 		case !ok:
 			results = append(results, &ua.BrowseResult{StatusCode: ua.StatusBadContinuationPointInvalid})
 		default:
-			results = append(results, s.next(cps, sc, sess, cont))
+			results = append(results, s.next(cps, sc, sess, in.of(cont.view), cont))
 		}
 	}
 
@@ -219,7 +271,10 @@ func suitableRef(srv *Server, desc *ua.BrowseDescription, ref *ua.ReferenceDescr
 		srv.cfg.logger.Debug("not suitable because of ref type", "ref", ref)
 		return false
 	}
-	if desc.NodeClassMask > 0 && desc.NodeClassMask&uint32(ref.NodeClass) == 0 {
+	// "If the NodeClass is unknown for a remote Node, the nodeClassMask is
+	// ignored" (Part 4 §5.9.2.2).
+	unknown := ref.NodeClass == ua.NodeClassUnspecified && ref.NodeID != nil && ref.NodeID.ServerIndex != 0
+	if desc.NodeClassMask > 0 && desc.NodeClassMask&uint32(ref.NodeClass) == 0 && !unknown {
 		srv.cfg.logger.Debug("not suitable because of node class", "ref", ref)
 		return false
 	}
@@ -281,7 +336,7 @@ func suitableDirection(bd ua.BrowseDirection, isForward bool) bool {
 }
 
 func suitableRefType(srv *Server, ref1, ref2 *ua.NodeID, subtypes bool) bool {
-	if ref1.Equal(ua.NewNumericNodeID(0, 0)) {
+	if ref1 == nil || ref1.Equal(ua.NewNumericNodeID(0, 0)) {
 		// refType is not specified in browse description. Return all types
 		return true
 	}
@@ -374,8 +429,8 @@ func (s *ViewService) translatePath(sc *uasc.SecureChannel, sess *session, bp *u
 	if bp.RelativePath == nil || len(bp.RelativePath.Elements) == 0 {
 		return &ua.BrowsePathResult{StatusCode: ua.StatusBadNothingToDo}
 	}
-	targets, st := s.srv.relativePathTargets(bp.StartingNode, bp.RelativePath, func(n *Node) bool {
-		return s.browseAccess(sc, sess, n.ID()) == ua.StatusOK
+	targets, st := s.srv.relativePathTargets(bp.StartingNode, bp.RelativePath, func(n *ua.NodeID) bool {
+		return s.browseAccess(sc, sess, n) == ua.StatusOK
 	})
 	return &ua.BrowsePathResult{StatusCode: st, Targets: targets}
 }

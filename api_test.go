@@ -529,14 +529,13 @@ func TestNodeFromPathInNamespace(t *testing.T) {
 	c := testutil.NewTestClient(t, url)
 	ctx := context.Background()
 
-	// Path from Objects folder: TestNodes (custom namespace Objects node, whose
-	// browse name is in namespace 0) then IntVar, whose is in the namespace of
-	// the node.
-	node, err := c.NodeFromQualifiedPath(ctx, fmt.Sprintf("0:TestNodes.%d:IntVar", ns.ID()))
+	// Path from Objects folder: TestNodes (custom namespace Objects node) then
+	// IntVar, with browse names in the namespace of the nodes.
+	node, err := c.NodeFromQualifiedPath(ctx, fmt.Sprintf("%d:TestNodes.%d:IntVar", ns.ID(), ns.ID()))
 	require.NoError(t, err)
 	_, err = c.NodeFromPathInNamespace(ctx, 0, "TestNodes.IntVar")
 	require.ErrorIs(t, err, ua.StatusBadNoMatch, "namespace 0 is not any namespace")
-	folder, err := c.NodeFromPathInNamespace(ctx, 0, "TestNodes")
+	folder, err := c.NodeFromPathInNamespace(ctx, ns.ID(), "TestNodes")
 	require.NoError(t, err)
 	require.Equal(t, ns.Objects().ID(), folder.ID)
 	require.NotNil(t, node)

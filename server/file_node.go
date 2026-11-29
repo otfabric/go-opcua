@@ -203,7 +203,7 @@ func (s *Server) fileChildren(n *Node) []fileChild {
 		if ref == nil || !ref.IsForward || ref.NodeID == nil || ref.ReferenceTypeID == nil {
 			continue
 		}
-		rt := ref.ReferenceTypeID.IntID()
+		rt := standardID(ref.ReferenceTypeID)
 		if ref.ReferenceTypeID.Namespace() != 0 || rt != id.HasComponent && rt != id.HasProperty {
 			continue
 		}

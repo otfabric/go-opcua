@@ -3083,16 +3083,27 @@ func (c *Client) ServerStatus(ctx context.Context) (*ua.ServerStatusDataType, er
 	return ss, nil
 }
 
-// QueryFirst executes a QueryFirst service call.
+// QueryFirst executes a QueryFirst service call. As in the results of Browse,
+// the index of a NamespaceUri that the client knows ([Client.Namespaces]) takes
+// its place in the ExpandedNodeIds of the data sets.
 func (c *Client) QueryFirst(ctx context.Context, req *ua.QueryFirstRequest) (*ua.QueryFirstResponse, error) {
 	stats.Client().Add("QueryFirst", 1)
-	return send[ua.QueryFirstResponse](ctx, c, req)
+	res, err := send[ua.QueryFirstResponse](ctx, c, req)
+	if err == nil {
+		c.localizeDataSets(res.QueryDataSets)
+	}
+	return res, err
 }
 
-// QueryNext executes a QueryNext service call to continue a previous query.
+// QueryNext executes a QueryNext service call to continue a previous query. Its
+// data sets have the ExpandedNodeIds that those of QueryFirst have.
 func (c *Client) QueryNext(ctx context.Context, req *ua.QueryNextRequest) (*ua.QueryNextResponse, error) {
 	stats.Client().Add("QueryNext", 1)
-	return send[ua.QueryNextResponse](ctx, c, req)
+	res, err := send[ua.QueryNextResponse](ctx, c, req)
+	if err == nil {
+		c.localizeDataSets(res.QueryDataSets)
+	}
+	return res, err
 }
 
 // MethodArguments reads the InputArguments and OutputArguments properties
@@ -3107,12 +3118,12 @@ func (c *Client) MethodArguments(ctx context.Context, objectID, methodID *ua.Nod
 
 	for _, ref := range refs {
 		name := ref.BrowseName.Name
-		if name != "InputArguments" && name != "OutputArguments" {
+		arg := localTarget(ref.NodeID)
+		if name != "InputArguments" && name != "OutputArguments" || arg == nil {
 			continue
 		}
 
-		argNode := c.NodeFromExpandedNodeID(ref.NodeID)
-		v, err := argNode.Value(ctx)
+		v, err := c.Node(arg).Value(ctx)
 		if err != nil {
 			return nil, nil, fmt.Errorf("opcua: method arguments: read %s: %w", name, err)
 		}

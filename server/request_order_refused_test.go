@@ -72,9 +72,13 @@ func TestCreateMonitoredItems_Refused(t *testing.T) {
 
 // TestApplyVariableAttributes: the attributes of AddNodes are stored.
 func TestApplyVariableAttributes(t *testing.T) {
-	n := NewVariableNode(ua.NewStringNodeID(1, "v"), "v", int32(1))
-	applyVariableAttributes(n, &ua.VariableAttributes{DataType: ua.NewNumericNodeID(0, id.Double), ValueRank: 1,
-		AccessLevel: 1, UserAccessLevel: 1, WriteMask: 2, UserWriteMask: 4})
+	item := &ua.AddNodesItem{BrowseName: &ua.QualifiedName{NamespaceIndex: 1, Name: "v"}, NodeClass: ua.NodeClassVariable,
+		NodeAttributes: ua.NewExtensionObject(&ua.VariableAttributes{Value: ua.MustVariant(int32(1)),
+			DataType: ua.NewNumericNodeID(0, id.Double), ValueRank: 1,
+			AccessLevel: 1, UserAccessLevel: 1, WriteMask: 2, UserWriteMask: 4})}
+	attributes, ok := nodeAttributes(item)
+	require.True(t, ok)
+	n := newNode(ua.NewStringNodeID(1, "v"), item, attributes)
 	for attr, want := range map[ua.AttributeID]any{
 		ua.AttributeIDValueRank:       int32(1),
 		ua.AttributeIDAccessLevel:     byte(1),

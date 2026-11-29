@@ -225,7 +225,8 @@ func TestFilter_CastEval(t *testing.T) {
 }
 
 func TestFilter_InView(t *testing.T) {
-	require.Equal(t, tvlTrue, evalRoot(t, cfe(ua.FilterOperatorInView, lit(nil))))
+	// An operand that is no View "shall always be False" (Part 4 §7.7.3).
+	require.Equal(t, tvlFalse, evalRoot(t, cfe(ua.FilterOperatorInView, lit(nil))))
 	require.Equal(t, tvlFalse, evalRoot(t, cfe(ua.FilterOperatorInView,
 		lit(ua.MustVariant(ua.NewNumericNodeID(0, id.ObjectsFolder))))))
 }

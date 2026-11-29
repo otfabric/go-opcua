@@ -212,10 +212,24 @@ behaviour you may notice, and the deviations of peers are in
   nothing. A change of a Property with the SemanticChange bit by a
   `SetValueFunc` or another data source is seen when the application
   announces it with `Server.ChangeNotification`; the server does not poll.
-- Views (`server`): the Views of a NodeSet are nodes that can be browsed and
-  read. Browse and BrowseNext do not evaluate the view of a request (Part 4 §5.9.2.2),
-  and a View provides the events that the application and the References to it
-  report there, not those of its content (Part 3 §5.4).
+- Views (`server`): the content of a View is the Nodes that forward hierarchical
+  References lead to from it; an application cannot narrow it. The server has the
+  current version only: a Browse or Query of a View at a timestamp is
+  Bad_ViewTimestampInvalid, one of another viewVersion than its ViewVersion
+  Property Bad_ViewVersionInvalid. The application provides and changes that
+  Property. A View provides the events that the application and the References
+  to it report there, not those of its content (Part 3 §5.4).
+- AddNodes (`server`): the client chooses the NodeId (a null one is
+  Bad_NodeIdInvalid) and adds the mandatory children of a type itself; a Node
+  without a parent or a TypeDefinition is accepted, also where Part 4 §5.8.2.2
+  requires one. RolePermissions and AccessRestrictions are no NodeAttributes it
+  takes: they are written with Write. A BrowseName that a sibling has is not
+  refused.
+- References to Nodes of other servers (`server`, AddReferences): the server does
+  not connect to the other server. It neither checks the Node nor adds the other
+  end there, and the BrowseName and the TypeDefinition of the Reference are empty.
+  The ServerArray keeps at most 1000 servers and forgets them, and the References,
+  with the process.
 - NamespaceMetadata (`server`): a `MapNamespace` has none; NamespaceFile and
   ConfigurationVersion are not provided; StaticNodeIdTypes,
   StaticNumericNodeIdRange and StaticStringNodeIdPattern promise no static

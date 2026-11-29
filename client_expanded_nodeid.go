@@ -77,6 +77,17 @@ func (c *Client) localizeTargets(results []*ua.BrowsePathResult) {
 	}
 }
 
+// localizeDataSets localizes the NodeIds of the data sets of QueryFirst and
+// QueryNext results.
+func (c *Client) localizeDataSets(sets []*ua.QueryDataSet) {
+	for _, s := range sets {
+		if s != nil {
+			c.localize(&s.NodeID)
+			c.localize(&s.TypeDefinitionNode)
+		}
+	}
+}
+
 // localTarget returns the NodeId of a target in a response of the client, nil
 // for one that is not of this server or of a namespace it does not know.
 func localTarget(e *ua.ExpandedNodeID) *ua.NodeID {

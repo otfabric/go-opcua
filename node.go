@@ -306,7 +306,9 @@ func (n *Node) Value(ctx context.Context) (*ua.Variant, error) {
 // TypeDefinition returns the NodeID of the type definition for this node
 // by following the HasTypeDefinition reference. A node without one gives
 // (nil, nil); an unknown node gives the Bad StatusCode of the Browse result
-// (Bad_NodeIdUnknown).
+// (Bad_NodeIdUnknown). A type definition of another server, or of a namespace
+// the client does not know, has no NodeId here and is (nil, nil) too;
+// [Node.References] has its ExpandedNodeId.
 func (n *Node) TypeDefinition(ctx context.Context) (*ua.NodeID, error) {
 	refs, err := n.References(ctx, id.HasTypeDefinition, ua.BrowseDirectionForward, ua.NodeClassAll, false)
 	if err != nil {
@@ -315,7 +317,7 @@ func (n *Node) TypeDefinition(ctx context.Context) (*ua.NodeID, error) {
 	if len(refs) == 0 {
 		return nil, nil
 	}
-	return refs[0].NodeID.NodeID, nil
+	return localTarget(refs[0].NodeID), nil
 }
 
 // DataType returns the NodeID of the data type of this node.
@@ -473,7 +475,9 @@ func (n *Node) Children(ctx context.Context, refs uint32, mask ua.NodeClass) ([]
 	return n.ReferencedNodes(ctx, refs, ua.BrowseDirectionForward, mask, true)
 }
 
-// ReferencedNodes returns the nodes referenced by this node.
+// ReferencedNodes returns the nodes referenced by this node, without those of
+// other servers and of namespaces the client does not know, which are not read
+// on this connection; [Node.References] has them.
 //
 // A Bad StatusCode of the BrowseResult or of a BrowseNext result (e.g.
 // Bad_NodeIdUnknown for an unknown node, Part 4 §5.9.2.4) is returned as the
@@ -488,7 +492,9 @@ func (n *Node) ReferencedNodes(ctx context.Context, refs uint32, dir ua.BrowseDi
 		return nil, err
 	}
 	for _, r := range res {
-		nodes = append(nodes, n.c.NodeFromExpandedNodeID(r.NodeID))
+		if id := localTarget(r.NodeID); id != nil {
+			nodes = append(nodes, n.c.Node(id))
+		}
 	}
 	return nodes, nil
 }

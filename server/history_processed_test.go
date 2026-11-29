@@ -182,6 +182,12 @@ func TestHistoryReadProcessed(t *testing.T) {
 			ua.TimestampsToReturnNeither: ua.StatusBadTimestampsToReturnInvalid,
 		} {
 			resp := historyReadProcessed(t, svc, ttr, details(id.AggregateFunctionAverage), a)
+			if ttr == ua.TimestampsToReturnNeither {
+				// Of no HistoryRead (Part 4 §5.11.3.2).
+				require.Equal(t, want, resp.ResponseHeader.ServiceResult)
+				require.Empty(t, resp.Results)
+				continue
+			}
 			require.Equal(t, want, resp.Results[0].StatusCode, ttr)
 		}
 	})

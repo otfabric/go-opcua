@@ -68,7 +68,7 @@ func nodeTypeDefinition(n *Node) *ua.NodeID {
 		if r == nil || r.NodeID == nil || r.ReferenceTypeID == nil {
 			continue
 		}
-		if r.IsForward && r.ReferenceTypeID.IntID() == id.HasTypeDefinition {
+		if r.IsForward && standardID(r.ReferenceTypeID) == id.HasTypeDefinition {
 			return r.NodeID.NodeID
 		}
 	}

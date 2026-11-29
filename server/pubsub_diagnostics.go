@@ -297,7 +297,7 @@ func (m *pubsubModel) bindDiagChildren(parent *Node, path, name string) {
 		if r == nil || !r.IsForward || r.ReferenceTypeID == nil || r.NodeID == nil || r.NodeID.NodeID.Namespace() != 0 || r.BrowseName == nil {
 			continue
 		}
-		if rt := r.ReferenceTypeID.IntID(); rt != id.HasComponent && rt != id.HasProperty {
+		if rt := standardID(r.ReferenceTypeID); rt != id.HasComponent && rt != id.HasProperty {
 			continue
 		}
 		child := m.s.Node(r.NodeID.NodeID)

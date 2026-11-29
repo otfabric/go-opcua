@@ -669,6 +669,19 @@ func (s *Server) refsImportNodeSet(nodes *nodeset.Set) error {
 
 	}
 
+	// The ReferenceType is a NodeId, which "can be replaced by an Alias"
+	// (Part 6 §F.4): one without an Alias may be of another node set.
+	for _, n := range nodes.Nodes {
+		for _, ref := range n.References {
+			if _, ok := reftypes[ref.Type]; ok || !strings.Contains(ref.Type, "=") {
+				continue
+			}
+			if typ, err := ua.ParseNodeID(ref.Type); err == nil && s.isReferenceType(typ) {
+				reftypes[ref.Type] = &nodeset.Node{Class: nodeset.ReferenceType, NodeID: ref.Type, Symmetric: s.isSymmetric(typ)}
+			}
+		}
+	}
+
 	// the first thing we have to do is go thorugh and define all the nodes.
 	// set up the reference types.
 	for _, rt := range nodes.OfClass(nodeset.ReferenceType) {

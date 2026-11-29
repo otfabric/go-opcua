@@ -63,8 +63,9 @@ func (s *SecureChannel) beginServerRenewal(m *MessageChunk) (*channelInstance, e
 }
 
 // acceptSecurityMode applies the security mode of an OpenSecureChannel
-// request. The initial request sets the mode of the channel; a renewal must
-// repeat it and is refused with BadSecurityModeRejected otherwise.
+// request. The initial request sets the mode of the channel, one of the
+// enumeration; a renewal must repeat it. Others are refused with
+// BadSecurityModeRejected.
 func (s *SecureChannel) acceptSecurityMode(requested ua.MessageSecurityMode) error {
 	if s.activeInstanceOrNil() != nil {
 		if requested != s.cfg.SecurityMode {
@@ -72,8 +73,13 @@ func (s *SecureChannel) acceptSecurityMode(requested ua.MessageSecurityMode) err
 		}
 		return nil
 	}
-	s.cfg.SecurityMode = requested
-	return nil
+	switch requested {
+	case ua.MessageSecurityModeNone, ua.MessageSecurityModeSign, ua.MessageSecurityModeSignAndEncrypt:
+		s.cfg.SecurityMode = requested
+		return nil
+	default:
+		return ua.StatusBadSecurityModeRejected
+	}
 }
 
 // reviseLifetime applies the server's limits to a requested token lifetime

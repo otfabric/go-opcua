@@ -283,7 +283,7 @@ func TestQuery_FilterOperators(t *testing.T) {
 		{"OfTypeSubtypeOnly", []*ua.ContentFilterElement{element(ua.FilterOperatorOfType, lit(f.CustomVarSubType))}, []int32{30}},
 		{"OfTypeBaseIncludesSubtypes", []*ua.ContentFilterElement{element(ua.FilterOperatorOfType, lit(f.CustomVarType))}, []int32{10, 20, 30}},
 		{"OfTypeUnrelated", []*ua.ContentFilterElement{element(ua.FilterOperatorOfType, lit(typeID(id.BaseEventType)))}, nil},
-		{"InViewNullViewIsWholeAddressSpace", []*ua.ContentFilterElement{element(ua.FilterOperatorInView, lit(ua.NewTwoByteNodeID(0)))}, []int32{10, 20, 30}},
+		{"InViewNullView", []*ua.ContentFilterElement{element(ua.FilterOperatorInView, lit(ua.NewTwoByteNodeID(0)))}, nil},
 		{"InViewUnknownView", []*ua.ContentFilterElement{element(ua.FilterOperatorInView, lit(typeID(id.ViewsFolder)))}, nil},
 		// 10=01010b, 20=10100b, 30=11110b
 		{"BitwiseAnd", []*ua.ContentFilterElement{

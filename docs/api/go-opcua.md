@@ -1077,7 +1077,7 @@ PlaceInService2 is PlaceInService with a Comment.
 func (c *Client) QueryFirst(ctx context.Context, req *ua.QueryFirstRequest) (*ua.QueryFirstResponse, error)
 ```
 
-QueryFirst executes a QueryFirst service call.
+QueryFirst executes a QueryFirst service call. As in the results of Browse, the index of a NamespaceUri that the client knows ([Client.Namespaces](#func-client-namespaces)) takes its place in the ExpandedNodeIds of the data sets.
 
 #### func (Client) QueryNext
 
@@ -1085,7 +1085,7 @@ QueryFirst executes a QueryFirst service call.
 func (c *Client) QueryNext(ctx context.Context, req *ua.QueryNextRequest) (*ua.QueryNextResponse, error)
 ```
 
-QueryNext executes a QueryNext service call to continue a previous query.
+QueryNext executes a QueryNext service call to continue a previous query. Its data sets have the ExpandedNodeIds that those of QueryFirst have.
 
 #### func (Client) Read
 
@@ -2087,7 +2087,7 @@ NodeClass returns the node class attribute.
 func (n *Node) ReferencedNodes(ctx context.Context, refs uint32, dir ua.BrowseDirection, mask ua.NodeClass, includeSubtypes bool) ([]*Node, error)
 ```
 
-ReferencedNodes returns the nodes referenced by this node.
+ReferencedNodes returns the nodes referenced by this node, without those of other servers and of namespaces the client does not know, which are not read on this connection; [Node.References](#func-node-references) has them.
 
 A Bad StatusCode of the BrowseResult or of a BrowseNext result (e.g. Bad\_NodeIdUnknown for an unknown node, Part 4 §5.9.2.4) is returned as the error, a [ua.StatusCode](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#StatusCode).
 
@@ -2141,7 +2141,7 @@ Start node: the receiver node n (StartingNode in the request). Namespace: each s
 func (n *Node) TypeDefinition(ctx context.Context) (*ua.NodeID, error)
 ```
 
-TypeDefinition returns the NodeID of the type definition for this node by following the HasTypeDefinition reference. A node without one gives (nil, nil); an unknown node gives the Bad StatusCode of the Browse result (Bad\_NodeIdUnknown).
+TypeDefinition returns the NodeID of the type definition for this node by following the HasTypeDefinition reference. A node without one gives (nil, nil); an unknown node gives the Bad StatusCode of the Browse result (Bad\_NodeIdUnknown). A type definition of another server, or of a namespace the client does not know, has no NodeId here and is (nil, nil) too; [Node.References](#func-node-references) has its ExpandedNodeId.
 
 #### func (Node) UserAccessLevel
 
