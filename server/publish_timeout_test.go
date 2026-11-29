@@ -185,7 +185,7 @@ func TestPublish_AcknowledgementsProcessedOnReceipt(t *testing.T) {
 			return false
 		}
 		require.Equal(t, uint32(1), pr.ID)
-		require.Equal(t, []ua.StatusCode{ua.StatusOK, ua.StatusBadSequenceNumberUnknown}, pr.ackResults)
+		require.Equal(t, []ua.StatusCode{ua.StatusOK, ua.StatusBadSequenceNumberUnknown}, pr.ackResults())
 		return true
 	}, 5*time.Second, 2*time.Millisecond)
 	require.Equal(t, ua.StatusBadTimeout, faults.status[1])
@@ -193,7 +193,7 @@ func TestPublish_AcknowledgementsProcessedOnReceipt(t *testing.T) {
 	pr, ok := srv.takePublishRequest(sub.Session)
 	require.True(t, ok)
 	require.Equal(t, uint32(2), pr.ID)
-	require.Equal(t, []ua.StatusCode{ua.StatusOK}, pr.ackResults)
+	require.Equal(t, []ua.StatusCode{ua.StatusOK}, pr.ackResults())
 
 	// A StatusChangeNotification that is due answers the request at once, with
 	// the results.

@@ -4516,8 +4516,9 @@ type PubReq struct {
 	// counts (publishTimedOut); the zero time for a request queued
 	// without it, which never times out.
 
-	// ackResults are the results of its SubscriptionAcknowledgements, which
-	// were processed when it was received (Part 4 §5.14.1.2).
+	// acks are the results of its SubscriptionAcknowledgements, which were
+	// processed when it was received (Part 4 §5.14.1.2). A pointer: PubReq
+	// is comparable.
 
 }
 ```

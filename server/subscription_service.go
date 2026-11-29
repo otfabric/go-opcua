@@ -365,7 +365,10 @@ func (s *SubscriptionService) Publish(ctx context.Context, sc *uasc.SecureChanne
 
 	// A subscription of this session ended (its lifetime expired) while no
 	// Publish request was available. Tell the client now, before anything
-	// else: this is how it learns that the subscription is gone.
+	// else: this is how it learns that the subscription is gone. A
+	// subscription queues its notification before it leaves the session, so
+	// that one which is not there is seen here.
+	subscribed := s.sessionHasSubscriptions(session)
 	if change, ok := session.takeStatusChange(); ok {
 		return statusChangeResponse(req, change, ackResults), nil
 	}
@@ -373,17 +376,11 @@ func (s *SubscriptionService) Publish(ctx context.Context, sc *uasc.SecureChanne
 	// Part 4 §5.14.5.3: a Publish request for a session without subscriptions
 	// is answered right away. Queuing it instead would leave the client
 	// waiting for a response that no subscription will ever produce.
-	if !s.sessionHasSubscriptions(session) {
-		// A subscription that has just left the session queued its
-		// Good_SubscriptionTransferred before it left: it may not have
-		// been there yet when the queue was looked at above.
-		if change, ok := session.takeStatusChange(); ok {
-			return statusChangeResponse(req, change, ackResults), nil
-		}
+	if !subscribed {
 		return nil, ua.StatusBadNoSubscription
 	}
 
-	s.srv.queuePublishRequest(session, PubReq{Req: req, ID: reqID, Channel: sc, received: time.Now(), ackResults: ackResults})
+	s.srv.queuePublishRequest(session, PubReq{Req: req, ID: reqID, Channel: sc, received: time.Now(), acks: &ackResults})
 
 	// The last subscription may have left the session, and the requests queued
 	// before this one may have been answered, since it was looked at above.
@@ -439,7 +436,7 @@ func nextSequenceNumber(last uint32) uint32 {
 // request that does not name its own.
 func (s *Subscription) announce(sess *session, ch *uasc.SecureChannel, change pendingStatusChange) {
 	if pubreq, ok := s.srv.srv.takePublishRequest(sess); ok {
-		resp := statusChangeResponse(pubreq.Req, change, pubreq.ackResults)
+		resp := statusChangeResponse(pubreq.Req, change, pubreq.ackResults())
 		if err := s.srv.srv.sendPublishResponse(pubreq.replyChannel(ch), pubreq.ID, resp); err == nil {
 			return
 		}
@@ -461,7 +458,7 @@ func (s *Subscription) sendStatusChange(sess *session, ch *uasc.SecureChannel) {
 		s.srv.srv.queuePublishRequest(sess, pubreq)
 		return
 	}
-	resp := statusChangeResponse(pubreq.Req, change, pubreq.ackResults)
+	resp := statusChangeResponse(pubreq.Req, change, pubreq.ackResults())
 	if err := s.srv.srv.sendPublishResponse(pubreq.replyChannel(ch), pubreq.ID, resp); err != nil {
 		sess.addStatusChange(change)
 	}
@@ -520,7 +517,7 @@ func (s *SubscriptionService) endPublishRequests(sess *session) {
 			s.srv.faultPublishRequest(pr, nil, ua.StatusBadNoSubscription)
 			continue
 		}
-		resp := statusChangeResponse(pr.Req, change, pr.ackResults)
+		resp := statusChangeResponse(pr.Req, change, pr.ackResults())
 		if err := s.srv.sendPublishResponse(pr.replyChannel(nil), pr.ID, resp); err != nil {
 			sess.addStatusChange(change)
 		}
@@ -838,9 +835,19 @@ type PubReq struct {
 	// without it, which never times out.
 	received time.Time
 
-	// ackResults are the results of its SubscriptionAcknowledgements, which
-	// were processed when it was received (Part 4 §5.14.1.2).
-	ackResults []ua.StatusCode
+	// acks are the results of its SubscriptionAcknowledgements, which were
+	// processed when it was received (Part 4 §5.14.1.2). A pointer: PubReq
+	// is comparable.
+	acks *[]ua.StatusCode
+}
+
+// ackResults returns the results of the SubscriptionAcknowledgements, nil for
+// a request that was queued without them.
+func (p PubReq) ackResults() []ua.StatusCode {
+	if p.acks == nil {
+		return nil
+	}
+	return *p.acks
 }
 
 // replyChannel returns the secure channel on which the response to this
@@ -1105,7 +1112,7 @@ func (s *Subscription) keepalive(pubreq PubReq) error {
 		MoreNotifications:        false,
 		NotificationMessage:      &msg,
 		AvailableSequenceNumbers: s.availableSequenceNumbers(),
-		Results:                  pubreq.ackResults,
+		Results:                  pubreq.ackResults(),
 		DiagnosticInfos:          []*ua.DiagnosticInfo{},
 	}
 	err := s.srv.srv.sendPublishResponse(pubreq.replyChannel(ch), pubreq.ID, response)
@@ -1416,7 +1423,7 @@ func (s *Subscription) run() {
 			MoreNotifications:        moreData || moreEvents,
 			NotificationMessage:      &msg,
 			AvailableSequenceNumbers: s.availableSequenceNumbers(),
-			Results:                  pubreq.ackResults,
+			Results:                  pubreq.ackResults(),
 			DiagnosticInfos:          []*ua.DiagnosticInfo{},
 		}
 		// Re-read channel in case TransferSubscriptions reassigned it.
