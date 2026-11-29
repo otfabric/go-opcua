@@ -62,8 +62,11 @@ type Config struct {
 // hands out future keys a fetch has two key lifetimes to complete before
 // the source runs out of keys. A received message with a token just after
 // the last one the source holds (the peer fetched
-// first) triggers a fetch too, at most once per MinRetry. Failed fetches
-// are retried with exponential backoff. Close stops it.
+// first), or one with the "Force key reset" flag (Part 14 §7.2.4.4.2
+// Table 154), triggers a fetch too, at most once per MinRetry. Failed fetches
+// are retried with exponential backoff; a source without new keys gives its
+// last one for two KeyLifetimes after that expired (security.KeyRing). Close
+// stops it.
 //
 // A fetch returns the current key and the future keys, not the past ones:
 // a subscriber whose first fetch comes just after a key change does not
@@ -82,7 +85,7 @@ type KeySource struct {
 
 	mu          sync.Mutex
 	lastErr     error
-	lastMissRef time.Time // last Refresh triggered by an unknown token
+	lastRequest time.Time // last Refresh of RequestKeys
 }
 
 // missWindow is how far after the last token held an unknown token may be
@@ -92,7 +95,10 @@ type KeySource struct {
 // about.
 const missWindow = 8
 
-var _ security.KeySource = (*KeySource)(nil)
+var (
+	_ security.KeySource    = (*KeySource)(nil)
+	_ security.KeyRequester = (*KeySource)(nil)
+)
 
 // NewKeySource fetches the keys of cfg.SecurityGroupID from the SKS and
 // starts refreshing them in the background. It fails if the first fetch
@@ -145,18 +151,25 @@ func (s *KeySource) CurrentKeys() (*security.Keys, error) { return s.ring.Curren
 func (s *KeySource) KeysForToken(tokenID uint32) (*security.Keys, error) {
 	k, err := s.ring.KeysForToken(tokenID)
 	if errors.Is(err, security.ErrNoKeys) && s.ahead(tokenID) {
-		s.mu.Lock()
-		now := time.Now()
-		due := now.Sub(s.lastMissRef) >= s.cfg.MinRetry
-		if due {
-			s.lastMissRef = now
-		}
-		s.mu.Unlock()
-		if due {
-			s.Refresh()
-		}
+		s.RequestKeys()
 	}
 	return k, err
+}
+
+// RequestKeys asks the background loop to fetch the keys now, at most once
+// per MinRetry: the subscriptions of the runtime call it for a message with
+// the "Force key reset" flag (security.KeyRequester).
+func (s *KeySource) RequestKeys() {
+	s.mu.Lock()
+	now := time.Now()
+	due := now.Sub(s.lastRequest) >= s.cfg.MinRetry
+	if due {
+		s.lastRequest = now
+	}
+	s.mu.Unlock()
+	if due {
+		s.Refresh()
+	}
 }
 
 // ahead reports whether tokenID is one of the missWindow tokens after the
@@ -195,7 +208,7 @@ func (s *KeySource) Refresh() {
 }
 
 // Close stops the background refresh and waits for it to end. The keys
-// held stay usable.
+// held stay usable until they expire.
 func (s *KeySource) Close() error {
 	s.once.Do(func() { close(s.stop) })
 	<-s.done

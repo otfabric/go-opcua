@@ -675,8 +675,11 @@ func (p *PubSub) receiveAction(c *connection, gen uint64, enc encoding, m *trans
 	}
 	cd := p.codecs(enc)
 	nm, err := cd.Decode(m.Payload, opts)
-	if err == nil && nm.Action != nil && !p.freshNonce(c, gen, nm, keyGroup, 0, time.Now()) {
-		return
+	if err == nil && nm.Action != nil {
+		if !p.freshNonce(c, gen, nm, keyGroup, 0, time.Now()) {
+			return
+		}
+		p.requestKeys(nm, keyGroup)
 	}
 	if err == nil && nm.Chunk != nil {
 		// A chunk of a request or response (§7.2.4.4.4), verified on its

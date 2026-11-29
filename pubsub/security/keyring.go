@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"sync"
 	"time"
 
@@ -88,6 +89,15 @@ func WithAuthorizer(a Authorizer) Option {
 type ringEntry struct {
 	keys *Keys
 	raw  []byte
+	// until is when the key, no longer current, may not be used any more;
+	// zero: the key did not expire, or has no lifetime.
+	until time.Time
+}
+
+// expired reports whether the two KeyLifetimes after the expiry of the key
+// are over.
+func (e *ringEntry) expired(now time.Time) bool {
+	return !e.until.IsZero() && !now.Before(e.until)
 }
 
 // KeyRing holds the keys of one SecurityGroup as a Publisher or Subscriber
@@ -95,7 +105,16 @@ type ringEntry struct {
 // (SetSecurityKeys): the current key, the future keys and a few past keys,
 // by token id. It moves to the next key every KeyLifetime, measured from
 // the TimeToNextKey of the last SetKeys. When it runs out of future keys
-// it keeps using the last one, as open62541 does, and Stale reports it.
+// it keeps using the last one, Stale reports it, for two KeyLifetimes after
+// that expired; then it returns ErrKeyExpired until SetKeys gives it keys:
+// "If the last available key expires and the Publisher does not receive a
+// new key in two times the KeyLifetime it shall go into Error state and
+// shall stop sending messages secured with the expired key. If a Subscriber
+// receives messages for a key longer than two times the KeyLifetime it
+// shall stop processing messages with the expired key" (Part 14 §6.2.12.2
+// Table 89). The two KeyLifetimes of both count from the expiry of the key:
+// a Subscriber processes what a Publisher may still send. Keys without a
+// KeyLifetime do not expire.
 //
 // KeyRing implements KeySource and is safe for concurrent use.
 type KeyRing struct {
@@ -183,6 +202,7 @@ func (r *KeyRing) SetKeys(policyURI string, firstTokenID uint32, keys [][]byte, 
 	entries := make([]ringEntry, 0, len(past)+len(fresh))
 	for _, e := range past {
 		if !newIDs[e.keys.TokenID] {
+			r.expireLocked(&e, now) // of the lifetime it was received with
 			entries = append(entries, e)
 		}
 	}
@@ -211,7 +231,9 @@ func (r *KeyRing) Updated() <-chan struct{} {
 	return r.updated
 }
 
-// CurrentKeys returns the keys to secure outgoing messages with.
+// CurrentKeys returns the keys to secure outgoing messages with, ErrNoKeys
+// if the ring is empty or ErrKeyExpired if its last key expired more than
+// two KeyLifetimes ago.
 func (r *KeyRing) CurrentKeys() (*Keys, error) {
 	now := r.now()
 	r.mu.Lock()
@@ -220,30 +242,41 @@ func (r *KeyRing) CurrentKeys() (*Keys, error) {
 	if len(r.entries) == 0 {
 		return nil, ErrNoKeys
 	}
-	return r.entries[r.cur].keys, nil
+	e := &r.entries[r.cur]
+	if e.expired(now) {
+		return nil, fmt.Errorf("%w: token %d of security group %q", ErrKeyExpired, e.keys.TokenID, r.groupID)
+	}
+	return e.keys, nil
 }
 
 // KeysForToken returns the keys of a token the ring holds (past, current or
-// future), or ErrNoKeys.
+// future), ErrKeyExpired for one that expired more than two KeyLifetimes ago,
+// or ErrNoKeys.
 func (r *KeyRing) KeysForToken(tokenID uint32) (*Keys, error) {
 	now := r.now()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.advanceLocked(now)
 	if i := r.indexLocked(tokenID); i >= 0 && tokenID != 0 {
+		if r.entries[i].expired(now) {
+			return nil, fmt.Errorf("%w: token %d of security group %q", ErrKeyExpired, tokenID, r.groupID)
+		}
 		return r.entries[i].keys, nil
 	}
 	return nil, fmt.Errorf("%w: token %d of security group %q", ErrNoKeys, tokenID, r.groupID)
 }
 
-// CurrentTokenID is the token id of the current key, 0 if the ring is
-// empty.
+// CurrentTokenID is the token id of the current key, also if it expired; 0
+// if the ring is empty.
 func (r *KeyRing) CurrentTokenID() uint32 {
-	k, err := r.CurrentKeys()
-	if err != nil {
+	now := r.now()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.advanceLocked(now)
+	if len(r.entries) == 0 {
 		return 0
 	}
-	return k.TokenID
+	return r.entries[r.cur].keys.TokenID
 }
 
 // TokenIDs returns the token ids the ring holds, oldest first.
@@ -292,7 +325,7 @@ func (r *KeyRing) KeyLifetime() time.Duration {
 }
 
 // Stale reports whether a key change was due while the ring had no future
-// key: the current key is used beyond its lifetime.
+// key: the current key is used beyond its lifetime, for up to two more.
 func (r *KeyRing) Stale() bool {
 	now := r.now()
 	r.mu.Lock()
@@ -317,14 +350,28 @@ func (r *KeyRing) advanceLocked(now time.Time) {
 		return
 	}
 	n := uint64(now.Sub(r.next)/r.lifetime) + 1
+	at := r.next
 	r.next = r.next.Add(time.Duration(n) * r.lifetime)
 	avail := uint64(len(r.entries) - 1 - r.cur)
 	if n > avail {
+		r.expireLocked(&r.entries[len(r.entries)-1], at.Add(time.Duration(avail)*r.lifetime))
 		r.stale = true
 		n = avail
 	}
-	r.cur += int(n)
+	for range n {
+		r.expireLocked(&r.entries[r.cur], at)
+		at = at.Add(r.lifetime)
+		r.cur++
+	}
 	r.pruneLocked()
+}
+
+// expireLocked notes that the key of e expired at the given time, unless it
+// did before.
+func (r *KeyRing) expireLocked(e *ringEntry, at time.Time) {
+	if e.until.IsZero() && r.lifetime > 0 && r.lifetime <= math.MaxInt64/2 {
+		e.until = at.Add(2 * r.lifetime)
+	}
 }
 
 func (r *KeyRing) pruneLocked() {

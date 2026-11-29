@@ -494,6 +494,7 @@ func (p *PubSub) receiveOn(c *connection, gen uint64, m *transport.Message, std 
 		if !p.freshNonce(c, gen, nm, keyGroup, expiry, recv) {
 			return
 		}
+		p.requestKeys(nm, keyGroup)
 	}
 	if nm.Chunk != nil {
 		if nm, err = p.reassemble(c, gen, cd, nm, opts, recv); nm == nil {

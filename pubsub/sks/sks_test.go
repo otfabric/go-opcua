@@ -450,6 +450,7 @@ func TestKeySourceRefreshOnUnknownToken(t *testing.T) {
 	require.Eventually(t, func() bool { return fetches.Load() == 2 }, 10*time.Second, 5*time.Millisecond)
 	time.Sleep(100 * time.Millisecond)
 	require.Equal(t, int32(2), fetches.Load(), "one fetch per MinRetry")
+	src.RequestKeys() // shares that limit
 	require.True(t, src.ahead(cur+1))
 	require.False(t, src.ahead(0))
 	// After InvalidateKeys (Part 14 §8.4.2) a peer is one key beyond all the
@@ -460,6 +461,31 @@ func TestKeySourceRefreshOnUnknownToken(t *testing.T) {
 	require.False(t, src.ahead(cur+10), "held")
 	require.False(t, src.ahead(cur+10+missWindow+1))
 	require.False(t, (&KeySource{ring: security.NewKeyRing("x", security.Aes128CTR())}).ahead(1), "empty ring")
+}
+
+// TestKeySourceRequestKeys: a message with the Force key reset flag makes the
+// source fetch its keys, at most once per MinRetry.
+func TestKeySourceRequestKeys(t *testing.T) {
+	ks := newKeyService(t, time.Hour, 0)
+	s := startSKS(t, ks)
+	src, err := NewKeySource(context.Background(), Config{
+		SecurityGroupID: "sg",
+		MinRetry:        time.Hour,
+		Dial:            func(ctx context.Context) (*opcua.Client, error) { return dial(ctx, s.url, false) },
+	})
+	require.NoError(t, err)
+	cleanup.Register(t, func() { _ = src.Close() })
+	cur := src.Ring().CurrentTokenID()
+	require.NoError(t, ks.InvalidateKeys("sg"))
+	src.RequestKeys()
+	require.Eventually(t, func() bool { return src.Ring().CurrentTokenID() != cur }, 10*time.Second, 5*time.Millisecond)
+
+	// Within MinRetry no other fetch is due.
+	require.NoError(t, src.Close())
+	src.RequestKeys()
+	require.Empty(t, src.refresh)
+	src.Refresh()
+	require.Len(t, src.refresh, 1)
 }
 
 func key52() []byte { return make([]byte, 52) }

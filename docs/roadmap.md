@@ -429,7 +429,8 @@ SecurityKeyServices (§9.1.3.3). CloseAndUpdate changes the SecurityGroups,
 PubSubKeyPushTargets, DefaultSecurityKeyServices and ConfigurationProperties
 (§6.2.12, §8.6.2, §9.1.3.7.6). Not done: the RolePermissions and properties
 of both in the file, the ConfigurationVersion (§9.1.3.7.6); the Force key
-reset bit of a Publisher (§7.2.4.4.2); no ledger row. SupportedSecurityPolicyUris
+reset bit of a Publisher (§7.2.4.4.2; a Subscriber fetches keys for it); no
+ledger row. SupportedSecurityPolicyUris
 (§8.5.1), the limits and defaults of AddSecurityGroup (§8.5.2), and
 SecurityGroups and push targets that survive a restart, without their keys
 (`pubsub/sksstore`), are done. The

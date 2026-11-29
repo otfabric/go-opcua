@@ -320,7 +320,7 @@ func (p *PubSub) countSent(g *writerGroup, st *sendStats, now time.Time) {
 
 // groupKeys returns the security mode of a writer group and, for a secured
 // group, its current keys. It records whether the keys are available, which
-// makes the group Operational or PreOperational. ok is false if the group
+// makes the group Operational, PreOperational or, if they expired, Error. ok is false if the group
 // was stopped or a secured group has no keys.
 func (p *PubSub) groupKeys(g *writerGroup, gen uint64) (ks security.KeySource, mode ua.MessageSecurityMode, ok bool) {
 	p.lock()
@@ -335,17 +335,21 @@ func (p *PubSub) groupKeys(g *writerGroup, gen uint64) (ks security.KeySource, m
 	}
 	ks = p.source(groupID)
 	ok = ks != nil
+	var keysErr error
 	if ok {
 		_, err := ks.CurrentKeys()
 		ok = err == nil
+		if errors.Is(err, security.ErrKeyExpired) {
+			keysErr = err
+		}
 	}
 	p.lock()
 	defer p.unlock()
 	if g.gen != gen {
 		return nil, mode, false
 	}
-	if g.keysOK != ok {
-		g.keysOK = ok
+	if g.keysOK != ok || (g.keysErr == nil) != (keysErr == nil) {
+		g.keysOK, g.keysErr = ok, keysErr
 		p.reconcileLocked()
 	}
 	return ks, mode, ok

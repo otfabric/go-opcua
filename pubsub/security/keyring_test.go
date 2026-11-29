@@ -216,3 +216,96 @@ func TestStatusCode(t *testing.T) {
 	require.Equal(t, ua.StatusBadInternalError, StatusCode(ErrInvalidNonce))
 	require.Equal(t, ua.StatusBadUserAccessDenied, StatusCode(ua.StatusBadUserAccessDenied))
 }
+
+// TestKeyRingExpiry: the last key is used for two KeyLifetimes after it
+// expired and no longer, until there are new keys (Part 14 §6.2.12.2
+// Table 89).
+func TestKeyRingExpiry(t *testing.T) {
+	clk := newFakeClock()
+	p := Aes128CTR()
+	r := NewKeyRing("sg", p, WithClock(clk.Now))
+	keys := testKeys(p, 2)
+	require.NoError(t, r.SetKeys(p.URI(), 1, keys, time.Second, time.Second))
+
+	// Token 1 expires at 1 s, token 2 at 2 s.
+	clk.Advance(2 * time.Second)
+	require.True(t, r.Stale())
+	clk.Advance(time.Second - 1)
+	_, err := r.KeysForToken(1)
+	require.NoError(t, err)
+	clk.Advance(1)
+	_, err = r.KeysForToken(1)
+	require.ErrorIs(t, err, ErrKeyExpired, "a past key, two KeyLifetimes after it expired")
+	require.ErrorIs(t, err, ErrNoKeys)
+	require.Equal(t, ua.StatusBadNotFound, StatusCode(err))
+	clk.Advance(time.Second - 1)
+	for _, get := range []func() (*Keys, error){r.CurrentKeys, func() (*Keys, error) { return r.KeysForToken(2) }} {
+		k, err := get()
+		require.NoError(t, err)
+		require.Equal(t, uint32(2), k.TokenID)
+	}
+	clk.Advance(1)
+	_, err = r.CurrentKeys()
+	require.ErrorIs(t, err, ErrKeyExpired)
+	_, err = r.KeysForToken(2)
+	require.ErrorIs(t, err, ErrKeyExpired)
+	require.Equal(t, uint32(2), r.CurrentTokenID())
+	require.Equal(t, []uint32{1, 2}, r.TokenIDs())
+
+	// The SKS says that the key is the current one, with a new one after it.
+	require.NoError(t, r.SetKeys(p.URI(), 2, testKeys(p, 2), time.Second, time.Second))
+	_, err = r.CurrentKeys()
+	require.NoError(t, err)
+	_, err = r.KeysForToken(1)
+	require.ErrorIs(t, err, ErrKeyExpired)
+}
+
+// TestKeyRingExpiryOfSkippedKeys: the expiry of every key counts from the
+// change it was due at, however late the ring is asked.
+func TestKeyRingExpiryOfSkippedKeys(t *testing.T) {
+	clk := newFakeClock()
+	p := Aes128CTR()
+	r := NewKeyRing("sg", p, WithClock(clk.Now), WithMaxPastKeys(10))
+	require.NoError(t, r.SetKeys(p.URI(), 1, testKeys(p, 4), 500*time.Millisecond, time.Second))
+	// Keys 1 to 4 expire at 0.5, 1.5, 2.5 and 3.5 s.
+	clk.Advance(4 * time.Second)
+	for id, ok := range map[uint32]bool{1: false, 2: false, 3: true, 4: true} {
+		_, err := r.KeysForToken(id)
+		require.Equal(t, ok, err == nil, "token %d: %v", id, err)
+	}
+	clk.Advance(1500 * time.Millisecond)
+	_, err := r.CurrentKeys()
+	require.ErrorIs(t, err, ErrKeyExpired)
+
+	// Keys before the new current one expire when they are replaced, with
+	// the KeyLifetime they were received with.
+	r = NewKeyRing("sg", p, WithClock(clk.Now), WithMaxPastKeys(10))
+	require.NoError(t, r.SetKeys(p.URI(), 1, testKeys(p, 3), time.Minute, time.Minute))
+	require.NoError(t, r.SetKeys(p.URI(), 3, testKeys(p, 1), time.Hour, time.Hour))
+	clk.Advance(2*time.Minute - 1)
+	_, err = r.KeysForToken(1)
+	require.NoError(t, err)
+	clk.Advance(1)
+	for id := range uint32(2) {
+		_, err = r.KeysForToken(id + 1)
+		require.ErrorIs(t, err, ErrKeyExpired)
+	}
+	_, err = r.CurrentKeys()
+	require.NoError(t, err)
+}
+
+// TestKeyRingWithoutLifetime: keys without a KeyLifetime, or with one that
+// no clock reaches, do not expire.
+func TestKeyRingWithoutLifetime(t *testing.T) {
+	p := Aes128CTR()
+	for _, life := range []time.Duration{0, 1<<63 - 1} {
+		clk := newFakeClock()
+		r := NewKeyRing("sg", p, WithClock(clk.Now))
+		require.NoError(t, r.SetKeys(p.URI(), 1, testKeys(p, 1), time.Second, life))
+		for range 3 {
+			clk.Advance(100 * 365 * 24 * time.Hour)
+			_, err := r.CurrentKeys()
+			require.NoError(t, err)
+		}
+	}
+}

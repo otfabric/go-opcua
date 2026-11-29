@@ -129,8 +129,11 @@ behaviour you may notice, and the deviations of peers are in
 - Unplanned key rotation of PubSub (Part 14 §8.4.2, §8.4.3, v1.43.0): a
   Publisher that gets keys of an unknown token, after an InvalidateKeys, uses
   them at once. It does not send "Force key reset" for five KeepAliveTimes
-  before it (§7.2.4.4.2), and a Subscriber that receives that bit does not
-  fetch keys because of it, only for an unknown token. A SecurityGroup of a
+  before it (§7.2.4.4.2): that needs the keys which "shall be discarded and
+  replaced" then (§8.3.2), and which the Subscribers that fetched the new
+  ones discarded too. A Subscriber that receives that bit fetches keys if its
+  KeySource can (`sks.KeySource`), for DataSetMessages and Action messages;
+  announcements, which have no MessageNonce check, do not make it. A SecurityGroup of a
   restored configuration is gated after it until the next key change. The
   SKS has no RolePermissions of a SecurityGroup (its Authorizer decides).
 - The PubSub configuration of a server (`server.WithPubSub`, the configuration

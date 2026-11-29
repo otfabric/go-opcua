@@ -145,6 +145,7 @@ Definitions live in [`errors/sentinel.go`](errors/sentinel.go). Match with `erro
 | `pubsub/security.ErrSignature` | `Verify`: the signature does not match |
 | `pubsub/security.ErrNoKeys` | No key for this security token |
 | `pubsub/security.ErrConfigurationChanged` | The undo of `KeyService.UpdateConfiguration`: a SecurityGroup or push target of the update changed since; nothing is undone |
+| `pubsub/security.ErrKeyExpired` | The key expired more than two KeyLifetimes ago (OPC 10000-14 §6.2.12.2); wraps `ErrNoKeys` |
 | `pubsub/security.ErrPusherClosed` | A change of a closed `KeyPusher`; wraps `ua.StatusBadInvalidState` |
 | `*pubsub/security.PushTargetError` | `KeyPusher.AddPushTarget`: the invalid arguments of AddPushTarget (`Arguments`); wraps `ua.StatusBadInvalidArgument` |
 | `pubsub/sks.ErrBadResponse` | GetSecurityKeys response without the method's output arguments |

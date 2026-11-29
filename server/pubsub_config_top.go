@@ -16,12 +16,15 @@ type pubsubTop struct {
 	props    []*ua.KeyValuePair
 }
 
+// noPubSubTop are the top-level fields of a server without any.
+var noPubSubTop = &pubsubTop{}
+
 // pubsubTop returns the top-level fields, never nil.
 func (s *Server) pubsubTop() *pubsubTop {
 	if t := s.ps.top.Load(); t != nil {
 		return t
 	}
-	return &pubsubTop{}
+	return noPubSubTop
 }
 
 // fill sets the top-level fields of cfg.

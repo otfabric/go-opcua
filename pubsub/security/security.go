@@ -7,7 +7,10 @@
 // (GetSecurityKeys, Part 14 §8.3.2).
 package security
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 // Security policy URIs.
 const (
@@ -17,6 +20,20 @@ const (
 
 // ErrNoKeys is returned when no key is available for a security token.
 var ErrNoKeys = errors.New("pubsub/security: no keys for this security token")
+
+// ErrKeyExpired is returned for a key that expired more than two
+// KeyLifetimes ago (Part 14 §6.2.12.2 Table 89). It wraps ErrNoKeys.
+var ErrKeyExpired = fmt.Errorf("pubsub/security: the key expired more than two key lifetimes ago: %w", ErrNoKeys)
+
+// KeyRequester is implemented by a KeySource that can fetch its keys before
+// they are due, as a Subscriber does when the security header of a message
+// has the "Force key reset" flag (Part 14 §7.2.4.4.2 Table 154). RequestKeys
+// does not wait for the keys. It is called for every such message that
+// passed the security checks: an implementation limits the rate at which it
+// asks the Security Key Service.
+type KeyRequester interface {
+	RequestKeys()
+}
 
 // Keys is one generation of the symmetric keys of a SecurityGroup: the
 // signing key, the encrypting key and the key nonce derived from one key of
@@ -64,9 +81,11 @@ type Policy interface {
 type KeySource interface {
 	// Policy is the security policy of the SecurityGroup.
 	Policy() Policy
-	// CurrentKeys are the keys to secure outgoing messages with.
+	// CurrentKeys are the keys to secure outgoing messages with; it returns
+	// ErrKeyExpired if the last key expired more than two KeyLifetimes ago,
+	// after which nothing may be sent with it, and ErrNoKeys without keys.
 	CurrentKeys() (*Keys, error)
 	// KeysForToken returns the keys of a received message's token; it
-	// returns ErrNoKeys if the token is unknown or expired.
+	// returns ErrNoKeys if the token is unknown or expired (ErrKeyExpired).
 	KeysForToken(tokenID uint32) (*Keys, error)
 }

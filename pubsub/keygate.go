@@ -208,6 +208,13 @@ func (s *gatedSource) KeysForToken(tokenID uint32) (*security.Keys, error) {
 	return k, nil
 }
 
+// RequestKeys asks the source for new keys, if it can fetch them.
+func (s *gatedSource) RequestKeys() {
+	if r, ok := s.KeySource.(security.KeyRequester); ok {
+		r.RequestKeys()
+	}
+}
+
 // GateSecurityGroup sets the restart gate of a SecurityGroup: from now on
 // its writer groups secure messages, and its reader groups accept them,
 // only with a key it saw coming before it became current (see the
