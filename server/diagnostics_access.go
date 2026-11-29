@@ -133,8 +133,8 @@ func (d *serverDiagnostics) writeEnabledFlag(wv *ua.WriteValue) ua.StatusCode {
 
 // attributeAccess returns what is asked for an Attribute other than the Value,
 // nil if CheckRead and CheckWrite are. An RBACAccessController that another
-// type embeds is not asked: that would pass by the CheckRead and CheckWrite of
-// that type.
+// type embeds is asked next to the CheckRead and CheckWrite of that type, which
+// it must not pass by; see embeddedRBAC.
 func (s *Server) attributeAccess(attr ua.AttributeID) AttributeAccessController {
 	if attr == ua.AttributeIDValue {
 		return nil
@@ -165,7 +165,13 @@ func (s *Server) checkReadAttribute(ctx context.Context, sess *session, nid *ua.
 	if ac := s.attributeAccess(attr); ac != nil {
 		return ac.CheckReadAttribute(ctx, sess.handle(), nid, attr)
 	}
-	return s.cfg.accessController.CheckRead(ctx, sess.handle(), nid)
+	if st := s.cfg.accessController.CheckRead(ctx, sess.handle(), nid); st != ua.StatusOK {
+		return st
+	}
+	if rbac := s.embeddedRBAC(); rbac != nil && attr != ua.AttributeIDValue {
+		return rbac.Attributes().CheckReadAttribute(ctx, sess.handle(), nid, attr)
+	}
+	return ua.StatusOK
 }
 
 // checkWrite is checkRead for writing a node. When it allows the write,
@@ -191,7 +197,13 @@ func (s *Server) mayWriteAttribute(ctx context.Context, sess *session, nid *ua.N
 	if ac := s.attributeAccess(attr); ac != nil {
 		return ac.CheckWriteAttribute(ctx, sess.handle(), nid, attr)
 	}
-	return s.cfg.accessController.CheckWrite(ctx, sess.handle(), nid)
+	if st := s.cfg.accessController.CheckWrite(ctx, sess.handle(), nid); st != ua.StatusOK {
+		return st
+	}
+	if rbac := s.embeddedRBAC(); rbac != nil && attr != ua.AttributeIDValue {
+		return rbac.Attributes().CheckWriteAttribute(ctx, sess.handle(), nid, attr)
+	}
+	return ua.StatusOK
 }
 
 // checkWriteNow is checkWrite for a change that is over when it returns.
@@ -199,6 +211,20 @@ func (s *Server) checkWriteNow(ctx context.Context, sess *session, nid *ua.NodeI
 	st, done := s.checkWrite(ctx, sess, nid)
 	done()
 	return st
+}
+
+// embeddedRBAC returns the RBACAccessController that the type of the
+// AccessController embeds, nil if there is none. Attributes other than the Value
+// and the history have their own permissions (Part 3 §8.55), which the CheckRead
+// and CheckWrite of that type do not know.
+func (s *Server) embeddedRBAC() *RBACAccessController {
+	if _, ok := s.cfg.accessController.(*RBACAccessController); ok {
+		return nil
+	}
+	if ac, ok := s.cfg.accessController.(interface{ rbac() *RBACAccessController }); ok {
+		return ac.rbac()
+	}
+	return nil
 }
 
 // historyAccess returns what is asked for the history of a node, nil if CheckRead
@@ -220,7 +246,13 @@ var historyUpdatePermissions = []ua.PermissionType{ua.PermissionTypeInsertHistor
 func (s *Server) mayReadHistory(ctx context.Context, sess *session, nid *ua.NodeID) ua.StatusCode {
 	ac := s.historyAccess()
 	if ac == nil {
-		return s.checkRead(ctx, sess, nid)
+		if st := s.checkRead(ctx, sess, nid); st != ua.StatusOK {
+			return st
+		}
+		if rbac := s.embeddedRBAC(); rbac != nil {
+			return rbac.History().CheckReadHistory(ctx, sess.handle(), nid)
+		}
+		return ua.StatusOK
 	}
 	if st := s.diag.checkRead(sess, nid); st != ua.StatusOK {
 		return st
@@ -236,7 +268,14 @@ func (s *Server) mayReadHistory(ctx context.Context, sess *session, nid *ua.Node
 func (s *Server) mayUpdateHistory(ctx context.Context, sess *session, nid *ua.NodeID, required ua.PermissionType) ua.StatusCode {
 	ac := s.historyAccess()
 	if ac == nil {
-		return s.mayWriteAttribute(ctx, sess, nid, ua.AttributeIDValue)
+		if st := s.mayWriteAttribute(ctx, sess, nid, ua.AttributeIDValue); st != ua.StatusOK {
+			return st
+		}
+		rbac := s.embeddedRBAC()
+		if rbac == nil {
+			return ua.StatusOK
+		}
+		ac = rbac.History()
 	}
 	if st := s.diag.checkWrite(sess, nid); st != ua.StatusOK {
 		return st

@@ -521,9 +521,12 @@ func New(opts ...Option) (*Server, error) {
 	//
 	//	server.New(server.WithAccessController(server.NewRBACAccessController(nil)), ...)
 	//
-	// works; before, RBAC could not be enabled through the public API at all.
-	if rbac, ok := cfg.accessController.(*RBACAccessController); ok && rbac != nil && rbac.srv == nil {
-		rbac.srv = s
+	// works, also for one that another type embeds; before, RBAC could not be
+	// enabled through the public API at all.
+	if ac, ok := cfg.accessController.(interface{ rbac() *RBACAccessController }); ok {
+		if rbac := ac.rbac(); rbac != nil && rbac.srv == nil {
+			rbac.srv = s
+		}
 	}
 	if err := s.importNodeSet(builtinNodeSet); err != nil {
 		return nil, fmt.Errorf("server: import built-in node set: %w", err)

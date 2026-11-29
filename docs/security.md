@@ -1091,7 +1091,7 @@ Each Attribute has a permission (Part 3 §8.55), which the `RBACAccessController
 | Historizing | Browse | WriteHistorizing |
 | others | Browse | WriteAttribute |
 
-An own `AccessController` is asked `CheckRead` and `CheckWrite` for every Attribute, unless it implements `AttributeAccessController` (`CheckReadAttribute`, `CheckWriteAttribute`), which is asked for the Attributes other than the Value; it can delegate to `RBACAccessController.Attributes()`. A type that embeds an `RBACAccessController` is an own one.
+An own `AccessController` is asked `CheckRead` and `CheckWrite` for every Attribute, unless it implements `AttributeAccessController` (`CheckReadAttribute`, `CheckWriteAttribute`), which is asked for the Attributes other than the Value; it can delegate to `RBACAccessController.Attributes()`. A type that embeds an `RBACAccessController` is an own one; the embedded controller has to allow the Attribute as well, as `RBACAccessController.Attributes()` does.
 
 A call needs the Call permission of the Object (or ObjectType) and of the Method (Part 3 §8.55), the AccessRestrictions of both and the Executable and UserExecutable of the Method. "Independent of the methodId parameter, the RolePermissions are always verified with the Method Node that is the target of a HasComponent from the Node defined by objectId" (Part 4 §5.12.2.2). `CheckCall` gets the Method only; an `AccessController` that implements `MethodAccessController` is asked `CheckCallMethod` with the Object as well, and both have to allow the call.
 
@@ -1120,7 +1120,7 @@ The history of a node needs its own permissions (Part 3 §8.55), under the `RBAC
 | HistoryUpdate: Update | InsertHistory and ModifyHistory |
 | HistoryUpdate: deletes | DeleteHistory |
 
-Any other controller is asked `CheckRead` for a HistoryRead and `CheckWrite` for a HistoryUpdate; one that embeds an `RBACAccessController` can return the checks of `RBACAccessController.History()`. The events of a HistoryRead are those that the session may receive live: ReceiveEvents on their EventType and SourceNode, or what the `EventSourceAccessController` says.
+Any other controller is asked `CheckRead` for a HistoryRead and `CheckWrite` for a HistoryUpdate; one that embeds an `RBACAccessController` also needs what `RBACAccessController.History()` says. The events of a HistoryRead are those that the session may receive live: ReceiveEvents on their EventType and SourceNode, or what the `EventSourceAccessController` says.
 
 UserAccessLevel, UserWriteMask and UserExecutable are read with what the session may do (Part 3 §5.6.2, §5.2.8, §5.7), in Read, monitored items and Query: what the node stores for every user, without the bits whose permission the session lacks. That holds for the `RBACAccessController` and for an `AccessController` that implements `AttributeAccessController` or `HistoryAccessController`, which is asked for each of them; any other controller is not, and every session reads what the node stores.
 

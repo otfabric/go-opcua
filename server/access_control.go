@@ -214,9 +214,10 @@ func WithRoleMapper(rm RoleMapper) Option {
 // of [RBACAccessController.Attributes] and the history those of
 // [RBACAccessController.History]. A type that embeds an
 // RBACAccessController is asked CheckRead and CheckWrite, which it may
-// override, for all Attributes and the history; it has Attributes and History as
-// its own with the methods of an [AttributeAccessController] and a
-// [HistoryAccessController].
+// override, for all Attributes and the history, and the embedded one then has to
+// allow the Attribute or the history as well. A type with the methods of an
+// [AttributeAccessController] or a [HistoryAccessController] of its own is asked
+// those instead.
 type RBACAccessController struct {
 	srv *Server
 }
@@ -225,6 +226,9 @@ type RBACAccessController struct {
 func NewRBACAccessController(srv *Server) *RBACAccessController {
 	return &RBACAccessController{srv: srv}
 }
+
+// rbac returns ac, also of a type that embeds it.
+func (ac *RBACAccessController) rbac() *RBACAccessController { return ac }
 
 func (ac *RBACAccessController) CheckRead(ctx context.Context, sess *Session, nodeID *ua.NodeID) ua.StatusCode {
 	return ac.checkPermission(sess, nodeID, ua.PermissionTypeRead)

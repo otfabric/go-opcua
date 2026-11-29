@@ -128,3 +128,21 @@ func TestHistoryRead_DataNodeChecks(t *testing.T) {
 	r := historyUpdate(t, svc, &ua.DeleteAtTimeDetails{NodeID: v.ID()})
 	require.Equal(t, ua.StatusBadSecurityModeInsufficient, r[0].StatusCode)
 }
+
+// TestHistory_EmbeddedRBAC: the history permissions hold for a type that embeds
+// an RBACAccessController (OPC 10000-3 §8.55), next to its CheckRead and
+// CheckWrite.
+func TestHistory_EmbeddedRBAC(t *testing.T) {
+	s, svc, _, v := dataHistoryServer(t)
+	s.cfg.accessController = struct{ *RBACAccessController }{NewRBACAccessController(s)}
+	del := &ua.DeleteRawModifiedDetails{NodeID: v.ID(), StartTime: time.Now().Add(-2 * time.Hour), EndTime: time.Now()}
+	grantOnly(t, v, ua.RoleAnonymous, ua.PermissionTypeRead|ua.PermissionTypeWrite)
+	require.Equal(t, ua.StatusBadUserAccessDenied, historyReadRaw(t, svc, v.ID())[0].StatusCode)
+	require.Equal(t, ua.StatusBadUserAccessDenied, historyUpdate(t, svc, del)[0].StatusCode)
+	grantOnly(t, v, ua.RoleAnonymous, ua.PermissionTypeReadHistory|ua.PermissionTypeDeleteHistory)
+	require.Equal(t, ua.StatusBadUserAccessDenied, historyReadRaw(t, svc, v.ID())[0].StatusCode, "CheckRead")
+	require.Equal(t, ua.StatusBadUserAccessDenied, historyUpdate(t, svc, del)[0].StatusCode, "CheckWrite")
+	grantOnly(t, v, ua.RoleAnonymous, ua.PermissionTypeRead|ua.PermissionTypeWrite|ua.PermissionTypeReadHistory|ua.PermissionTypeDeleteHistory)
+	require.Equal(t, ua.StatusOK, historyReadRaw(t, svc, v.ID())[0].StatusCode)
+	require.Equal(t, ua.StatusOK, historyUpdate(t, svc, del)[0].StatusCode)
+}

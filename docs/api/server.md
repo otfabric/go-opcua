@@ -5023,7 +5023,7 @@ RBACAccessController enforces OPC UA role-based access control by checking the n
 
 For each operation, it looks up the target node, retrieves its rolePermissions, and verifies that at least one of the session's roles has the required permission. A node without RolePermissions is checked against the DefaultRolePermissions of its namespace (Part 3 §4.9.3, §5.2.9; see [Server.SetNamespaceDefaults](#func-server-setnamespacedefaults)). If neither is defined, the operation is allowed.
 
-The Value needs the Read and Write permissions, the other Attributes those of [RBACAccessController.Attributes](#func-rbacaccesscontroller-attributes) and the history those of [RBACAccessController.History](#func-rbacaccesscontroller-history). A type that embeds an RBACAccessController is asked CheckRead and CheckWrite, which it may override, for all Attributes and the history; it has Attributes and History as its own with the methods of an [AttributeAccessController](#type-attributeaccesscontroller) and a [HistoryAccessController](#type-historyaccesscontroller).
+The Value needs the Read and Write permissions, the other Attributes those of [RBACAccessController.Attributes](#func-rbacaccesscontroller-attributes) and the history those of [RBACAccessController.History](#func-rbacaccesscontroller-history). A type that embeds an RBACAccessController is asked CheckRead and CheckWrite, which it may override, for all Attributes and the history, and the embedded one then has to allow the Attribute or the history as well. A type with the methods of an [AttributeAccessController](#type-attributeaccesscontroller) or a [HistoryAccessController](#type-historyaccesscontroller) of its own is asked those instead.
 
 #### func NewRBACAccessController
 
