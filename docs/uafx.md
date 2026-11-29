@@ -1325,7 +1325,8 @@ m, err := fxcm.New(fxcm.Options{
 	// the ServerUri of the set (§9.3), as a user the SKS lets
 	// configure SecurityGroups.
 	SecurityKeyServer: &fxcm.RemoteSKS{Dialer: &fxcm.ClientDialer{Options: cmUser}},
-	// Or the KeyService of this process (§9.3: co-located):
+	// Or the KeyService of this process (§9.3.2: co-located, the Address,
+	// SecurityPolicyUri and ServerUri of the set may be empty):
 	// SecurityKeyServer: &fxcm.LocalSKS{KeyService: ks},
 })
 ```
@@ -1379,6 +1380,12 @@ RemoveConnections run of a set tries again.
   removes them.
 - A SecurityKeyServices the set's configuration already has is left as it
   is, and so is a group of a SecurityGroupId that is not the set's.
+- A set without an Address (§9.3.2: an SKS co-located with the
+  ConnectionManager) names no SKS for the SecurityKeyServices, which are left
+  as they are: the configuration names the SKS the AutomationComponents pull
+  their keys from, or the AutomationComponents have the keys otherwise.
+  `RemoteSKS` refuses it with `Bad_ConfigurationError`
+  (ConnectionConfigurationSetInvalid).
 - `RemoteSKS` finds the NodeId of a group with GetSecurityGroup
   (§8.3.3); `Bad_NotFound`, which the go-opcua SKS answers, counts as
   `Bad_NoMatch`.

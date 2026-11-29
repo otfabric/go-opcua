@@ -184,7 +184,9 @@ func TestValidate(t *testing.T) {
 		{"Name twice in a FunctionalEntity", func(c *conf) { ep(c, 1, 2).Name = "ToAC2" }, "Connections[1].Endpoint2.Name", "§6.12"},
 
 		// SecurityKeyServer.
-		{"SKS without Address", func(c *conf) { c.SecurityKeyServer = &uafx.SecurityKeyServerAddressConf{ServerURI: "urn:sks"} }, "SecurityKeyServer.Address", "§9.3"},
+		{"SKS Address empty, not selectable", func(c *conf) {
+			c.SecurityKeyServer = &uafx.SecurityKeyServerAddressConf{ServerURI: "urn:sks", AddressSelection: []string{"opc.tcp://sks"}}
+		}, "SecurityKeyServer.Address", "F.1.2.3"},
 		{"SKS Address not selectable", func(c *conf) {
 			c.SecurityKeyServer = &uafx.SecurityKeyServerAddressConf{Address: "opc.tcp://sks", AddressSelection: []string{"opc.tcp://other"}}
 		}, "SecurityKeyServer.Address", "F.1.2.3"},
@@ -305,6 +307,12 @@ func TestValidateAccepts(t *testing.T) {
 		{"same Name in another FunctionalEntity", func(c *conf) { c.Connections[1].Endpoint2.Name = "FromAC1" }},
 		{"SKS", func(c *conf) {
 			c.SecurityKeyServer = &uafx.SecurityKeyServerAddressConf{Address: "opc.tcp://sks", AddressSelection: []string{"opc.tcp://sks"}}
+		}},
+		{"co-located SKS", func(c *conf) {
+			c.SecurityKeyServer = &uafx.SecurityKeyServerAddressConf{SecurityGroups: []*ua.SecurityGroupDataType{{Name: "g"}}}
+		}},
+		{"co-located SKS with a ServerUri", func(c *conf) {
+			c.SecurityKeyServer = &uafx.SecurityKeyServerAddressConf{ServerURI: "urn:sks"}
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

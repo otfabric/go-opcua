@@ -95,7 +95,7 @@ func TestRemoteSKSPushResults(t *testing.T) {
 			assert.ErrorIs(t, err, want, name)
 		}
 	}
-	at := uafx.SecurityKeyServerAddress{}
+	at := uafx.SecurityKeyServerAddress{Address: "opc.tcp://sks"}
 
 	for name, tc := range map[string]struct {
 		answers   []*ua.CallMethodResult

@@ -248,6 +248,62 @@ func TestSKSLocalE2E(t *testing.T) {
 	assert.True(t, ok, "not the Manager's")
 }
 
+// TestSKSCoLocated: a set without Address, SecurityPolicyUri and ServerUri has
+// an SKS co-located with the ConnectionManager (§9.3.2). The Manager names no
+// SKS to the AutomationComponents: the configuration does. Its SecurityGroups
+// are recorded, and a restarted Manager removes them.
+func TestSKSCoLocated(t *testing.T) {
+	t.Parallel()
+	ks := security.NewKeyService()
+	s := startSKSServer(t, ks)
+	a, b := newKeyAC(t, "a", fxserver.ConnectionOptions{}), newKeyAC(t, "b", fxserver.ConnectionOptions{})
+	require.NoError(t, fxtest.SetValue(b.srv, b.id(fxtest.ConnActual), 17.0))
+	conf := securedConf(t, "CoLocated", a, b, "")
+	conf.SecurityKeyServer = &uafx.SecurityKeyServerAddressConf{SecurityGroups: conf.SecurityKeyServer.SecurityGroups}
+	svc := []*ua.EndpointDescription{{
+		Server: &ua.ApplicationDescription{
+			ApplicationURI: testpki.ServerAppURI, ApplicationType: ua.ApplicationTypeServer, DiscoveryURLs: []string{s.url},
+		},
+		SecurityMode: ua.MessageSecurityModeSignAndEncrypt, SecurityPolicyURI: ua.SecurityPolicyURIBasic256Sha256,
+	}}
+	for _, acc := range conf.AutomationComponentConfigurations {
+		cns := acc.CommunicationModelConfig.(*uafx.PubSubCommunicationModelConfiguration).PubSubConfiguration.Connections
+		cns[0].WriterGroups[0].SecurityKeyServices = svc
+		cns[1].ReaderGroups[0].SecurityKeyServices = svc
+		cns[1].ReaderGroups[0].DataSetReaders[0].SecurityKeyServices = svc
+	}
+	mem := &fxstore.MemoryStore{}
+	local := &fxcm.LocalSKS{KeyService: ks}
+	m := newManager(t, fxcm.Options{Store: mem, SecurityKeyServer: local})
+	cfg, err := m.Add(conf)
+	require.NoError(t, err)
+	res := process(t, m, uafx.ActionEstablishConnectionsEnabled, cfg.Key())
+	require.Equal(t, fxcm.StateReady, res.State, "%+v", res.Failures)
+	flows(t, a, b)
+	want := []fxcm.SecurityGroupRecord{{SecurityGroupID: sksGroup}}
+	assert.Equal(t, want, m.SecurityGroups())
+	require.NoError(t, m.Close())
+
+	m2 := newManager(t, fxcm.Options{Store: mem, SecurityKeyServer: local})
+	assert.Equal(t, want, m2.SecurityGroups())
+	res = process(t, m2, uafx.ActionRemoveConnections, cfg.Key())
+	require.Equal(t, fxcm.StateReady, res.State, "%+v", res.Failures)
+	_, ok := ks.SecurityGroup(sksGroup)
+	assert.False(t, ok)
+
+	// An SKS that is not co-located has an Address.
+	m3 := newManager(t, fxcm.Options{SecurityKeyServer: remoteSKS(t)})
+	_, err = m3.Add(conf)
+	require.NoError(t, err)
+	res = process(t, m3, uafx.ActionEstablishConnectionsEnabled, cfg.Key())
+	require.Equal(t, fxcm.StateError, res.State)
+	require.Len(t, res.Failures, 2)
+	for _, fl := range res.Failures {
+		assert.Equal(t, uafx.FxErrorConnectionConfigurationSetInvalid, fl.FxError)
+		assert.Equal(t, ua.StatusBadConfigurationError, fl.Status)
+	}
+}
+
 // TestSKSRestartE2E: the SecurityGroups a Manager added are in its Store; a
 // restarted Manager removes them with the Connections. An
 // AutomationComponent restarted from its store pulls the keys again and

@@ -378,13 +378,13 @@ func (c *Config) checkFlowUse(k *checker) {
 	}
 }
 
+// checkSKS checks the SecurityKeyServer of the set. Its Address,
+// SecurityPolicyUri and ServerUri may be empty: that of an SKS co-located with
+// the ConnectionManager (§9.3.2).
 func (c *Config) checkSKS(k *checker) {
 	s := c.conf.SecurityKeyServer
 	if nullSKS(s) {
 		return
-	}
-	if s.Address == "" {
-		k.add("SecurityKeyServer.Address", "§9.3", "empty")
 	}
 	selection(k, "SecurityKeyServer.Address", s.Address, s.AddressSelection, flag(s.AddressModify))
 	selection(k, "SecurityKeyServer.SecurityPolicyUri", s.SecurityPolicyURI, s.SecurityPolicyURISelection, flag(s.SecurityPolicyURIModify))
