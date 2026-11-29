@@ -753,6 +753,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server: `Server.Node` of a nil NodeId panicked; it is nil.
 - client: `NewAuditConditionEventFilter` selects ConditionEventId and Comment of every audit event: AuditConditionAcknowledgeEventType and AuditConditionConfirmEventType declare them themselves and are no subtypes of AuditConditionCommentEventType (OPC 10000-9 §5.10.4 to §5.10.7), so a server that applies the typeDefinitionId of a clause (OPC 10000-4 §7.22.3) answered null.
 - uafx/fxserver: the NodeIds in a stored DataSetMetaData with Namespaces are not mapped to the NamespaceArray of the server when an endpoint is restored; they are indexes of these Namespaces, which stay as they are (OPC 10000-14 §6.2.3.2.2).
+- uafx/fxserver: the QualifiedNames of the records of the store are mapped to the NamespaceArray of the server, as the NodeIds are: the keys of the properties of PubSub components, and those in the values of stored Variables and LogRecords ("This index is the index of that namespace in the local Server's NamespaceArray", OPC 10000-3 §8.3). They kept their index, which is another namespace after a restart with another NamespaceArray. A record with a QualifiedName in a namespace the server does not have is treated as one with such a NodeId; an index the NamespaceArray of the record does not have stays.
 - uafx: the JSON and XML encodings of the structures have the names of the NodeSets, `SecurityPolicyUri` and not `SecurityPolicyURI`, and the name of the DataType for the elements of an XML array (OPC 10000-6 §5.3.5, §5.4.6): `cmd/uafx` generates struct tags and `uafx/structs_gen.go`, and refuses a Structure with a field UaType, UaTypeId or EncodingMask ("not permitted in Structures").
 
 ### Tests
@@ -988,6 +989,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - Adoption of secured endpoints (`uafx/fxcm`): `TestSKSRestartE2E` (kept in place by a restarted Manager, not when the SKS had lost the SecurityGroup), the SecurityKeyServices cases of `TestSameComm` and `TestAdoptionE2E` (equal, another one, another order, one more, one the configuration lacks, an AutomationComponent without the Property).
 - Adoption and the properties of the DataSetWriter and DataSetReader (`uafx/fxcm`): the properties cases of `TestSameComm` and `TestAdoptionE2E`.
 - `TestSKSCoLocated` (`uafx/fxcm`): a set without Address, SecurityPolicyUri and ServerUri with `LocalSKS`, its restart and removal, and its refusal by `RemoteSKS`.
+- `TestRemap` (`uafx/fxserver`) has QualifiedNames: keys, arrays in Variants, an index beyond the NamespaceArray, a missing namespace, those of a DataSetMetaData with Namespaces.
 - internal/nsindex, pubsub/uadp: fuzz targets `FuzzReceived` and `FuzzNamespaces` for the NamespaceIndexes of received messages.
 - cmd/uafx: `TestGenerated`, `TestStructInfo` and `TestReservedNames` hold the generator of the UAFX DataTypes.
 

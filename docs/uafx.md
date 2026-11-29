@@ -664,8 +664,9 @@ PubSub components (one of the same path that is equal is adopted, one that
 differs is a conflict, a missing one it created is added), the endpoint at
 its stored NodeIds, its References, the control of its ControlGroups (the
 endpoint is the owner; G4, library interpretation) and its enablement.
-NodeIds are stored with the NamespaceArray of the record and mapped to the
-server's at load, also inside the PubSub structures (design §4.8). The
+NodeIds and QualifiedNames are stored with the NamespaceArray of the record
+and mapped to the server's at load, also inside the PubSub structures (design
+§4.8; a QualifiedName with an index that array does not have stays). The
 Status then follows the readers and writers (§6.6.3). Every record ends
 the start accounted for: restored, completed (a RemovePending record,
 which needs no NodeId), or quarantined.
@@ -850,8 +851,8 @@ or the Variable may be there at the next start. A record that does not
 decode is quarantined (`QuarantinedEndpoint.StoredVariable`): it fences
 nothing and can only be discarded. The records are `sv/<hash>` keys of the
 "ac" namespace of the store, with the NamespaceArray they were written
-with; their NodeIds, the Variable's and those in the value, are mapped by
-namespace URI at load. The value of a Variable with a ValueWriter goes to
+with; their NodeIds, the Variable's and those in the value, and the
+QualifiedNames in the value are mapped by namespace URI at load. The value of a Variable with a ValueWriter goes to
 `ConnectionOptions.ApplyStoredValue` when it is set, which applies it to the
 device as the ValueWriter does (the ValueWriter takes the Write of a session,
 and at the start there is none); a status other than Good leaves the record

@@ -154,11 +154,17 @@ func TestRemap(t *testing.T) {
 		DataSetReaderProperties: []*ua.KeyValuePair{{Key: &ua.QualifiedName{NamespaceIndex: 1, Name: "k"},
 			Value: ua.MustVariant(ua.NewExpandedNodeID(ua.NewNumericNodeID(2, 9), "", 0))}},
 	}
+	pds.DataSetMetaData.Fields[0].Properties = []*ua.KeyValuePair{{Key: &ua.QualifiedName{NamespaceIndex: 1, Name: "own"}}}
+	names := []*ua.KeyValuePair{
+		{Key: &ua.QualifiedName{NamespaceIndex: 2, Name: "k"}, Value: ua.MustVariant([]*ua.QualifiedName{{NamespaceIndex: 1}, {Name: "ua"}})},
+		{Key: &ua.QualifiedName{NamespaceIndex: 9, Name: "beyond the NamespaceArray"}},
+		{},
+	}
 	keep := ua.NewExpandedNodeID(ua.NewNumericNodeID(1, 3), "urn:other", 0)
 	cfg := &ua.PubSubConfiguration2DataType{
 		PublishedDataSets: []*ua.PublishedDataSetDataType{pds},
 		Connections: []*ua.PubSubConnectionDataType{{Name: "C",
-			ReaderGroups:         []*ua.ReaderGroupDataType{{Name: "G", DataSetReaders: []*ua.DataSetReaderDataType{reader}}},
+			ReaderGroups:         []*ua.ReaderGroupDataType{{Name: "G", DataSetReaders: []*ua.DataSetReaderDataType{reader}, GroupProperties: names}},
 			ConnectionProperties: []*ua.KeyValuePair{{Value: ua.MustVariant(keep)}},
 		}},
 	}
@@ -170,6 +176,11 @@ func TestRemap(t *testing.T) {
 	tv := reader.SubscribedDataSet.Value.(*ua.TargetVariablesDataType).TargetVariables[0]
 	require.Equal(t, uint16(3), tv.TargetNodeID.Namespace())
 	require.Equal(t, uint16(2), reader.DataSetReaderProperties[0].Value.Value().(*ua.ExpandedNodeID).NodeID.Namespace())
+	require.Equal(t, uint16(3), reader.DataSetReaderProperties[0].Key.NamespaceIndex)
+	require.Equal(t, uint16(2), names[0].Key.NamespaceIndex)
+	require.Equal(t, []*ua.QualifiedName{{NamespaceIndex: 3}, {Name: "ua"}}, names[0].Value.Value())
+	require.Equal(t, uint16(9), names[1].Key.NamespaceIndex, "an index without namespace stays")
+	require.Equal(t, uint16(1), pds.DataSetMetaData.Fields[0].Properties[0].Key.NamespaceIndex, "an index of its own Namespaces")
 	require.Equal(t, uint16(1), keep.NodeID.Namespace(), "an ExpandedNodeId with a NamespaceUri is not remapped")
 
 	// A two-byte NodeId cannot hold a namespace: it is replaced.
@@ -182,6 +193,9 @@ func TestRemap(t *testing.T) {
 	// Missing namespaces.
 	require.ErrorIs(t, newRemapper(from, from[:2]).remap(&epIdentity{AC: ua.NewNumericNodeID(2, 1)}), errNamespace)
 	require.ErrorIs(t, r.remap(&epIdentity{AC: ua.NewNumericNodeID(9, 1)}), errNamespace)
+	q := &ua.QualifiedName{NamespaceIndex: 2, Name: "q"}
+	require.ErrorIs(t, newRemapper(from, from[:2]).remap(q), errNamespace)
+	require.Equal(t, []string{from[2]}, usedMissing(from, from[:2], q, &ua.QualifiedName{NamespaceIndex: 9}))
 	// Maps and interfaces are walked; a cycle stops.
 	m := map[string]any{"x": ua.NewNumericNodeID(1, 1)}
 	require.NoError(t, r.remap(m))

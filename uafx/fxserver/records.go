@@ -31,8 +31,8 @@ import (
 // <ac>, <endpoint> and <component> are hex SHA-256 prefixes of the
 // URI-qualified NodeIds and component paths, so that a key never depends on
 // a namespace index. The values carry the NamespaceArray they were written
-// with; their NodeIds are remapped to the current one at load (design
-// §4.8).
+// with; their NodeIds and QualifiedNames are remapped to the current one at
+// load (design §4.8).
 
 // recordSchema is the schema of the records (fxstore.DomainOptions.Schema).
 const recordSchema = 1
@@ -300,8 +300,8 @@ var errNamespace = errors.New("fxserver: a namespace of the record is not in the
 type remapper struct {
 	m    map[uint16]uint16
 	miss map[uint16]bool
-	// used, when set, collects the missing indexes the NodeIds use
-	// instead of failing.
+	// used, when set, collects the missing indexes the NodeIds and
+	// QualifiedNames use instead of failing.
 	used map[uint16]bool
 }
 
@@ -337,19 +337,22 @@ func (r *remapper) identity() bool {
 }
 
 var (
-	nodeIDType   = reflect.TypeFor[ua.NodeID]()
-	expandedType = reflect.TypeFor[ua.ExpandedNodeID]()
-	variantType  = reflect.TypeFor[ua.Variant]()
-	timeType     = reflect.TypeFor[time.Time]()
+	nodeIDType        = reflect.TypeFor[ua.NodeID]()
+	expandedType      = reflect.TypeFor[ua.ExpandedNodeID]()
+	qualifiedNameType = reflect.TypeFor[ua.QualifiedName]()
+	variantType       = reflect.TypeFor[ua.Variant]()
+	timeType          = reflect.TypeFor[time.Time]()
 )
 
-// remap rewrites, in place, the namespace index of every NodeId reachable
-// from v: in structures, slices, ExtensionObjects and Variants, the
-// NodeIds nested in PubSub configurations included. An ExpandedNodeId with
-// a NamespaceUri or a ServerIndex is left alone, as is a DataSetMetaData with
-// Namespaces, whose NodeIds have the indexes of these (OPC 10000-14
-// §6.2.3.2.2). It fails with errNamespace
-// when a NodeId uses an index whose URI the server does not have.
+// remap rewrites, in place, the namespace index of every NodeId and
+// QualifiedName (the NamespaceIndex is that of the local NamespaceArray, OPC
+// 10000-3 §8.2.2, §8.3) reachable from v: in structures, slices,
+// ExtensionObjects and Variants, those nested in PubSub configurations
+// included. An ExpandedNodeId with a NamespaceUri or a ServerIndex is left
+// alone, as is a DataSetMetaData with Namespaces, whose NodeIds and
+// QualifiedNames have the indexes of these (OPC 10000-14 §6.2.3.2.2, OPC
+// 10000-5 §12.31). It fails with errNamespace when one uses an index whose URI
+// the server does not have.
 func (r *remapper) remap(v any) error {
 	seen := map[uintptr]bool{}
 	var walk func(rv reflect.Value, depth int) error
@@ -369,6 +372,8 @@ func (r *remapper) remap(v any) error {
 			switch rv.Type().Elem() {
 			case nodeIDType:
 				return r.node(rv)
+			case qualifiedNameType:
+				return r.name(rv.Interface().(*ua.QualifiedName))
 			case expandedType:
 				e := rv.Interface().(*ua.ExpandedNodeID)
 				if e.NamespaceURI != "" || e.ServerIndex != 0 {
@@ -450,9 +455,26 @@ func (r *remapper) node(rv reflect.Value) error {
 	return nil
 }
 
+// name remaps a QualifiedName. Clients name properties as they like: an index
+// the NamespaceArray of the record does not have is left as it is, as in the
+// PubSub configuration store of the server.
+func (r *remapper) name(n *ua.QualifiedName) error {
+	ns := n.NamespaceIndex
+	to, ok := r.m[ns]
+	switch {
+	case ok:
+		n.NamespaceIndex = to
+	case r.miss[ns] && r.used != nil:
+		r.used[ns] = true
+	case r.miss[ns]:
+		return fmt.Errorf("%w: index %d", errNamespace, ns)
+	}
+	return nil
+}
+
 // usedMissing returns the URIs of the namespaces of from, the
-// NamespaceArray the values vs were written with, that the NodeIds of vs
-// use and to does not have. It changes vs.
+// NamespaceArray the values vs were written with, that the NodeIds and
+// QualifiedNames of vs use and to does not have. It changes vs.
 func usedMissing(from, to []string, vs ...any) []string {
 	r := newRemapper(from, to)
 	r.used = map[uint16]bool{}
