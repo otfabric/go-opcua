@@ -238,9 +238,8 @@ behaviour you may notice, and the deviations of peers are in
 - Event filters (`server`): a select clause or operand with a path that no EventType
   declares is accepted and null, not Bad_NodeIdUnknown (Part 4 Table 145), because
   applications report events with fields of their own. An error in the WhereClause
-  does not refuse the item: the element is NULL. Strings are ordered by GreaterThan,
-  LessThan and Between, and a null typeDefinitionId in an operand is taken as
-  BaseEventType.
+  does not refuse the item: the element is NULL. A null typeDefinitionId in an
+  operand is taken as BaseEventType.
 - AddNodes (`server`): RolePermissions and AccessRestrictions are no
   NodeAttributes it takes: they are written with Write. Of the children of a type
   it adds those with the ModellingRule Mandatory only, at most 1000, and only in a

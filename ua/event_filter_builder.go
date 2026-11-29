@@ -3,6 +3,8 @@
 package ua
 
 import (
+	"slices"
+
 	"github.com/otfabric/go-opcua/id"
 )
 
@@ -54,7 +56,11 @@ func (b *EventFilterBuilder) SelectOperand(op *SimpleAttributeOperand) *EventFil
 	return b
 }
 
-// Where adds a filter condition to the WhereClause.
+// Where adds a filter condition to the WhereClause. The conditions are combined
+// with And, as the evaluation starts with the first element and "if an element
+// cannot be traced back to the starting element it is ignored" (Part 4 §7.7.1).
+// With a condition that has an ElementOperand the conditions are the elements of
+// the WhereClause as they are, which the caller links.
 func (b *EventFilterBuilder) Where(cond *ContentFilterElement) *EventFilterBuilder {
 	if cond != nil {
 		b.wheres = append(b.wheres, cond)
@@ -68,11 +74,57 @@ func (b *EventFilterBuilder) Build() *EventFilter {
 		SelectClauses: b.selects,
 	}
 	if len(b.wheres) > 0 {
-		f.WhereClause = &ContentFilter{Elements: b.wheres}
+		f.WhereClause = &ContentFilter{Elements: allOf(b.wheres)}
 	} else {
 		f.WhereClause = &ContentFilter{}
 	}
 	return f
+}
+
+// allOf returns the elements of a filter that is TRUE if all conditions are: the
+// And elements, each one with a condition and the next one, the last one with
+// two conditions, and the conditions after them.
+func allOf(conds []*ContentFilterElement) []*ContentFilterElement {
+	if len(conds) < 2 || slices.ContainsFunc(conds, hasElementOperand) {
+		return conds
+	}
+	ands := len(conds) - 1
+	out := make([]*ContentFilterElement, 0, ands+len(conds))
+	for i := range ands {
+		next := i + 1
+		if next == ands {
+			next = ands + i + 1
+		}
+		out = append(out, &ContentFilterElement{
+			FilterOperator: FilterOperatorAnd,
+			FilterOperands: []*ExtensionObject{elementOperand(ands + i), elementOperand(next)},
+		})
+	}
+	return append(out, conds...)
+}
+
+// hasElementOperand reports whether an operand of e is another element.
+func hasElementOperand(e *ContentFilterElement) bool {
+	return slices.ContainsFunc(e.FilterOperands, func(op *ExtensionObject) bool {
+		if op == nil {
+			return false
+		}
+		switch op.Value.(type) {
+		case *ElementOperand, ElementOperand:
+			return true
+		}
+		return false
+	})
+}
+
+func elementOperand(index int) *ExtensionObject {
+	return &ExtensionObject{
+		EncodingMask: ExtensionObjectBinary,
+		TypeID: &ExpandedNodeID{
+			NodeID: NewNumericNodeID(0, id.ElementOperandEncodingDefaultBinary),
+		},
+		Value: ElementOperand{Index: uint32(index)},
+	}
 }
 
 // FieldOperand is a helper for constructing filter conditions on event fields.

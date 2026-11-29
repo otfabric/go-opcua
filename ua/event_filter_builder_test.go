@@ -78,14 +78,48 @@ func TestEventFilterBuilder(t *testing.T) {
 			Where(Field("Severity").LessThan(uint16(900))).
 			Build()
 
-		if len(filter.WhereClause.Elements) != 2 {
-			t.Fatalf("WhereClause.Elements: got %d, want 2", len(filter.WhereClause.Elements))
+		e := filter.WhereClause.Elements
+		if len(e) != 3 {
+			t.Fatalf("WhereClause.Elements: got %d, want 3", len(e))
 		}
-		if filter.WhereClause.Elements[0].FilterOperator != FilterOperatorGreaterThan {
+		if e[0].FilterOperator != FilterOperatorAnd {
+			t.Error("the first element should be And")
+		}
+		if e[1].FilterOperator != FilterOperatorGreaterThan {
 			t.Error("first where should be GreaterThan")
 		}
-		if filter.WhereClause.Elements[1].FilterOperator != FilterOperatorLessThan {
+		if e[2].FilterOperator != FilterOperatorLessThan {
 			t.Error("second where should be LessThan")
+		}
+		requireElements(t, e[0], 1, 2)
+	})
+
+	t.Run("four where clauses", func(t *testing.T) {
+		b := NewEventFilter().Select("Severity")
+		for i := range 4 {
+			b.Where(Field("Severity").Equals(uint16(i)))
+		}
+		e := b.Build().WhereClause.Elements
+		if len(e) != 7 {
+			t.Fatalf("WhereClause.Elements: got %d, want 7", len(e))
+		}
+		requireElements(t, e[0], 3, 1)
+		requireElements(t, e[1], 4, 2)
+		requireElements(t, e[2], 5, 6)
+		if _, err := Encode(b.Build()); err != nil {
+			t.Error(err)
+		}
+	})
+
+	t.Run("linked elements stay as they are", func(t *testing.T) {
+		for _, op := range []any{ElementOperand{Index: 1}, &ElementOperand{Index: 1}} {
+			e := NewEventFilter().Select("Severity").
+				Where(&ContentFilterElement{FilterOperator: FilterOperatorNot, FilterOperands: []*ExtensionObject{nil, {Value: op}}}).
+				Where(Field("Severity").Equals(uint16(1))).
+				Build().WhereClause.Elements
+			if len(e) != 2 || e[0].FilterOperator != FilterOperatorNot {
+				t.Errorf("got %d elements", len(e))
+			}
 		}
 	})
 
@@ -213,5 +247,18 @@ func TestSelectPathsQualifiedNames(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// requireElements checks that the operands of e are the elements a and b.
+func requireElements(t *testing.T, e *ContentFilterElement, want ...uint32) {
+	t.Helper()
+	if e.FilterOperator != FilterOperatorAnd || len(e.FilterOperands) != len(want) {
+		t.Fatalf("operator %v with %d operands", e.FilterOperator, len(e.FilterOperands))
+	}
+	for i, w := range want {
+		if got := e.FilterOperands[i].Value.(ElementOperand).Index; got != w {
+			t.Errorf("operand %d: element %d, want %d", i, got, w)
+		}
 	}
 }

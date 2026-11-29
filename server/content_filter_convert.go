@@ -552,15 +552,13 @@ func sameText(x any) string {
 }
 
 // orderValues compares two values of one type that is ordered: "Byte, Int16,
-// Int32, Int64, SByte, UInt16, UInt32, UInt64, Float, Double and DateTime", and
-// String, which this server orders as well. It is NULL for other types, and
-// FALSE for NaN, which nothing is smaller or larger than.
+// Int32, Int64, SByte, UInt16, UInt32, UInt64, Float, Double and DateTime". It
+// is NULL for other types, String among them, and FALSE for NaN, which nothing
+// is smaller or larger than.
 func orderValues(x, y any) (int, tvl) {
 	switch a := x.(type) {
 	case time.Time:
 		return a.Compare(y.(time.Time)), tvlTrue
-	case string:
-		return strings.Compare(a, y.(string)), tvlTrue
 	case ua.StatusCode:
 		return 0, tvlNull
 	}

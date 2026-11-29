@@ -177,7 +177,8 @@ func eventOperator(op ua.FilterOperator) bool {
 // validateWhere validates the WhereClause of an EventFilter. It returns the type
 // of the last valid OfType element as well.
 func (s *Server) validateWhere(where *ua.ContentFilter) (*ua.ContentFilterResult, *ua.NodeID) {
-	result, _ := validateFilter(where)
+	result, _ := checkFilter(where)
+	defer dropGoodOperands(result)
 	var ofType *ua.NodeID
 	for i, el := range where.Elements {
 		er := result.ElementResults[i]
