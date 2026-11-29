@@ -28,6 +28,47 @@ type historyModification struct {
 	value            *ua.DataValue
 	modificationTime time.Time
 	updateType       ua.HistoryUpdateType
+	userName         string
+}
+
+// userHistorian is the Historian for the updates of one user.
+type userHistorian struct {
+	*Historian
+	userName string
+}
+
+// ForUser returns the Historian for the updates of the user userName: they go
+// to the same histories, and ReadModified has userName as the UserName of
+// their ModificationInfos (Part 11 §6.6.3). The server makes the
+// HistoryUpdates of the clients with it; those made with the Historian itself
+// have no UserName. What it returns has the methods of the Historian.
+func (h *Historian) ForUser(userName string) HistoryProvider {
+	return userHistorian{Historian: h, userName: userName}
+}
+
+// historyForUser returns the provider for the HistoryUpdates of userName. It
+// does not ask a HistoryForUser of the Historian, which a provider that embeds
+// one would have too: its updates would go past its own methods.
+func historyForUser(h HistoryProvider, userName string) HistoryProvider {
+	switch p := h.(type) {
+	case *Historian:
+		return p.ForUser(userName)
+	case UserHistoryProvider:
+		if u := p.HistoryForUser(userName); u != nil {
+			return u
+		}
+	}
+	return h
+}
+
+// UpdateData is [Historian.UpdateData] for the user.
+func (h userHistorian) UpdateData(nodeID *ua.NodeID, perform ua.PerformUpdateType, values []*ua.DataValue) *ua.HistoryUpdateResult {
+	return h.updateData(nodeID, perform, values, h.userName)
+}
+
+// DeleteRawModified is [Historian.DeleteRawModified] for the user.
+func (h userHistorian) DeleteRawModified(nodeID *ua.NodeID, isDeleteModified bool, startTime, endTime time.Time) *ua.HistoryUpdateResult {
+	return h.deleteRawModified(nodeID, isDeleteModified, startTime, endTime, h.userName)
 }
 
 // ensureModStore lazily allocates the per-historian modification log.
@@ -52,6 +93,10 @@ func (h *Historian) ensureModStore() {
 // a ServerTimestamp gets the time it was received (Part 4 §7.11.4). What was
 // inserted and what was replaced is kept for ReadModified.
 func (h *Historian) UpdateData(nodeID *ua.NodeID, perform ua.PerformUpdateType, values []*ua.DataValue) *ua.HistoryUpdateResult {
+	return h.updateData(nodeID, perform, values, "")
+}
+
+func (h *Historian) updateData(nodeID *ua.NodeID, perform ua.PerformUpdateType, values []*ua.DataValue, user string) *ua.HistoryUpdateResult {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
@@ -84,7 +129,7 @@ func (h *Historian) UpdateData(nodeID *ua.NodeID, perform ua.PerformUpdateType, 
 				continue
 			}
 			ops[i] = ua.StatusOK
-			if !h.insertLocked(nodeKey, nh, dv) {
+			if !h.insertLocked(nodeKey, nh, dv, user) {
 				ops[i] = ua.StatusBadOutOfRange
 			}
 
@@ -93,17 +138,17 @@ func (h *Historian) UpdateData(nodeID *ua.NodeID, perform ua.PerformUpdateType, 
 				ops[i] = ua.StatusBadNoEntryExists
 				continue
 			}
-			h.addModificationLocked(nodeKey, nh.samples[idx], ua.HistoryUpdateTypeReplace)
+			h.addModificationLocked(nodeKey, nh.samples[idx], ua.HistoryUpdateTypeReplace, user)
 			nh.samples[idx] = receivedValue(dv)
 			ops[i] = ua.StatusOK
 
 		case ua.PerformUpdateTypeUpdate:
 			switch {
 			case exists:
-				h.addModificationLocked(nodeKey, nh.samples[idx], ua.HistoryUpdateTypeReplace)
+				h.addModificationLocked(nodeKey, nh.samples[idx], ua.HistoryUpdateTypeReplace, user)
 				nh.samples[idx] = receivedValue(dv)
 				ops[i] = ua.StatusGoodEntryReplaced
-			case h.insertLocked(nodeKey, nh, dv):
+			case h.insertLocked(nodeKey, nh, dv, user):
 				ops[i] = ua.StatusGoodEntryInserted
 			default:
 				ops[i] = ua.StatusBadOutOfRange
@@ -121,14 +166,14 @@ func (h *Historian) UpdateData(nodeID *ua.NodeID, perform ua.PerformUpdateType, 
 // the history can store its time: "If the Time does not fall within range that
 // can be stored then the related operationResults entry shall indicate
 // Bad_OutOfRange" (Part 11 §6.9.2.2, §6.9.2.4). Caller holds h.mu.
-func (h *Historian) insertLocked(key string, nh *nodeHistory, dv *ua.DataValue) bool {
+func (h *Historian) insertLocked(key string, nh *nodeHistory, dv *ua.DataValue, user string) bool {
 	if len(nh.samples) >= nh.maxSize && !slices.ContainsFunc(nh.samples, func(s *ua.DataValue) bool { return s.SourceTimestamp.Before(dv.SourceTimestamp) }) {
 		return false
 	}
 	dv = receivedValue(dv)
 	nh.samples = insertSample(nh.samples, dv)
 	trimSamples(nh)
-	h.addModificationLocked(key, dv, ua.HistoryUpdateTypeInsert)
+	h.addModificationLocked(key, dv, ua.HistoryUpdateTypeInsert, user)
 	return true
 }
 
@@ -159,6 +204,10 @@ func receivedValue(dv *ua.DataValue) *ua.DataValue {
 // read (ReadRaw), so a delete removes the samples a read of the same range
 // returns.
 func (h *Historian) DeleteRawModified(nodeID *ua.NodeID, isDeleteModified bool, startTime, endTime time.Time) *ua.HistoryUpdateResult {
+	return h.deleteRawModified(nodeID, isDeleteModified, startTime, endTime, "")
+}
+
+func (h *Historian) deleteRawModified(nodeID *ua.NodeID, isDeleteModified bool, startTime, endTime time.Time, user string) *ua.HistoryUpdateResult {
 	if st := checkDeleteRawRange(startTime, endTime); st != ua.StatusOK {
 		return &ua.HistoryUpdateResult{StatusCode: st}
 	}
@@ -180,7 +229,7 @@ func (h *Historian) DeleteRawModified(nodeID *ua.NodeID, isDeleteModified bool, 
 		if !inRawDeleteRange(startTime, endTime, s.SourceTimestamp) {
 			return false
 		}
-		h.addModificationLocked(nodeKey, s, ua.HistoryUpdateTypeDelete)
+		h.addModificationLocked(nodeKey, s, ua.HistoryUpdateTypeDelete, user)
 		return true
 	})
 	if len(nh.samples) == n {

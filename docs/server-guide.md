@@ -1598,6 +1598,12 @@ value without the ServerTimestamp asked for makes the operation
 `Bad_TimestampNotSupported` (§4.5), so a `HistoryProvider` should keep both. The
 `Historian` does.
 
+The ModificationInfo of a value that HistoryUpdate inserted, replaced or deleted has the
+name of the user of its session (§6.6.3); the `Historian` keeps it. A `HistoryProvider` of
+your own that is a `UserHistoryProvider` is asked for the `HistoryProvider` of that user
+for each update. `Historian.ForUser` does the same for changes your application makes on
+behalf of a user.
+
 | Update | `*Historian` (Part 11) |
 |---|---|
 | UpdateData (§6.9.2) | Insert `Good` or `Bad_EntryExists`, Replace `Good` or `Bad_NoEntryExists`, Update `Good_EntryInserted` or `Good_EntryReplaced`; `Bad_OutOfRange` for a time older than all of a full history. A missing ServerTimestamp is the time of receipt |

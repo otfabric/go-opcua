@@ -2793,6 +2793,12 @@ type RawHistoryDeleter interface {
     DeleteRawModified(nodeID *ua.NodeID, isDeleteModified bool, startTime, endTime time.Time) *ua.HistoryUpdateResult
 }
 
+// Optional: the HistoryProvider that records userName as the user of the
+// modifications it makes; asked for each HistoryUpdate.
+type UserHistoryProvider interface {
+    HistoryForUser(userName string) HistoryProvider
+}
+
 type AtTimeHistoryDeleter interface {
     DeleteAtTime(nodeID *ua.NodeID, reqTimes []time.Time) *ua.HistoryUpdateResult
 }
@@ -2839,6 +2845,7 @@ func (h *Historian) DeleteAtTime(nodeID *ua.NodeID, reqTimes []time.Time) *ua.Hi
 func (h *Historian) ReadAtTime(nodeID *ua.NodeID, reqTimes []time.Time, useSimpleBounds bool) (*ua.HistoryReadResult, error)
 func (h *Historian) ReadModified(nodeID *ua.NodeID, startTime, endTime time.Time, numValues uint32, continuationPoint []byte) (*ua.HistoryReadResult, error)
 func (h *Historian) ReadProcessed(nodeID *ua.NodeID, startTime, endTime time.Time, processingInterval float64, aggregateType *ua.NodeID, aggregateConfiguration *ua.AggregateConfiguration) (*ua.HistoryReadResult, error)
+func (h *Historian) ForUser(userName string) HistoryProvider
 func (h *Historian) AggregateFunctions() []*ua.NodeID
 func (h *Historian) SetAggregateConfig(nodeID *ua.NodeID, cfg aggregate.Config)
 func (h *Historian) AggregateConfig(nodeID *ua.NodeID) aggregate.Config

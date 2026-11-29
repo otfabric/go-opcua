@@ -34,6 +34,20 @@ type HistoryDataUpdater interface {
 	UpdateData(nodeID *ua.NodeID, perform ua.PerformUpdateType, values []*ua.DataValue) *ua.HistoryUpdateResult
 }
 
+// UserHistoryProvider is optionally implemented by a provider that keeps who
+// made a modification, the userName of the ModificationInfo ("The name of the
+// user that made the modification. Support for this field is optional", Part
+// 11 §6.6.3).
+type UserHistoryProvider interface {
+	// HistoryForUser returns the provider the server makes a HistoryUpdate
+	// with, in place of the one SetHistorian was given; nil for that one
+	// itself. It is called for each HistoryUpdateDetails. userName is the
+	// ClientUserId of the session (Part 5 §6.4.3), empty for an anonymous
+	// one. The server uses [Historian.ForUser] for a [*Historian]; a provider
+	// that embeds one implements HistoryForUser itself.
+	HistoryForUser(userName string) HistoryProvider
+}
+
 // RawHistoryDeleter optionally supports DeleteRawModifiedDetails (raw deletes).
 // HistoryUpdate calls it only with a range Part 11 §6.9.5.1 allows, both
 // times defined and startTime not after endTime; it answers any other

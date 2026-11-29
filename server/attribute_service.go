@@ -934,6 +934,7 @@ func (s *AttributeService) dispatchHistoryUpdate(ctx context.Context, sc *uasc.S
 			return &ua.HistoryUpdateResult{StatusCode: st}
 		}
 	}
+	h = historyForUser(h, historyUser(sess))
 	audit := s.srv.auditsChanges()
 	switch v := historyDetails(detailEO).(type) {
 	case *ua.UpdateDataDetails:

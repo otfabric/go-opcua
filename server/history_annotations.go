@@ -240,9 +240,10 @@ func annotationValue(a *ua.Annotation, ts time.Time) *ua.DataValue {
 	}
 }
 
-// annotationUser is the userName the server gives an Annotation without
-// one: the user of the session; empty for an anonymous session.
-func annotationUser(sess *session) string {
+// historyUser is the userName of a modification, and the one the server gives
+// an Annotation without one: the user of the session; empty for an anonymous
+// session.
+func historyUser(sess *session) string {
 	if sess == nil {
 		return ""
 	}
@@ -274,7 +275,7 @@ func (s *AttributeService) updateAnnotations(ctx context.Context, sc *uasc.Secur
 		return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadInvalidArgument}, nil, nil
 	}
 	now := time.Now().UTC()
-	user := annotationUser(sess)
+	user := historyUser(sess)
 	ops := make([]ua.StatusCode, len(d.UpdateValues))
 	var values []*ua.DataValue
 	var index []int
