@@ -174,8 +174,9 @@ func WithModelDefaultPermissions(enabled bool) Option {
 // [RBACAccessController]; the AccessRestrictions under every
 // AccessController. A zero NamespaceDefaults removes the defaults. It
 // replaces the defaults of an imported NodeSet Model. It returns an error
-// when the server has no such namespace, and for the defaults of a
-// MapNamespace, which every session may read and write.
+// when the server has no such namespace, and for the defaults of one whose
+// Nodes it cannot check: a MapNamespace, which every session may read and
+// write, and a NameSpace whose Node does not return its Objects or Root.
 func (s *Server) SetNamespaceDefaults(namespaceURI string, d NamespaceDefaults) error {
 	idx, ok := s.namespaceLookup(namespaceURI)
 	if !ok {
@@ -185,10 +186,25 @@ func (s *Server) SetNamespaceDefaults(namespaceURI string, d NamespaceDefaults) 
 		if _, ok := ns.(*MapNamespace); ok {
 			return fmt.Errorf("server: default permissions do not apply to the MapNamespace %q", namespaceURI)
 		}
+		if blindNamespace(ns) {
+			return fmt.Errorf("server: default permissions do not apply to the nodes of the namespace %q, which its Node does not return", namespaceURI)
+		}
 	}
 	s.setNamespaceDefaults(idx, d)
 	s.reevaluateItems(func(item *MonitoredItem) bool { return item.Req.ItemToMonitor.NodeID.Namespace() == idx })
 	return nil
+}
+
+// blindNamespace reports whether ns has an Objects or Root node of its own that
+// its Node does not return: the access to such Nodes is not checked against
+// the defaults.
+func blindNamespace(ns NameSpace) bool {
+	for _, n := range []*Node{ns.Objects(), ns.Root()} {
+		if n != nil && n.ID() != nil && n.ID().Namespace() == ns.ID() && ns.Node(n.ID()) == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // setNamespaceDefaults sets the defaults of the namespace idx.

@@ -270,6 +270,28 @@ func TestNamespaceDefaultAccessRestrictions(t *testing.T) {
 	require.Equal(t, ua.StatusOK, accessRestrictionsFor(channelsec.Message(none), NewVariableNode(ua.NewStringNodeID(ns.ID(), "free"), "free", 1)))
 }
 
+// TestSetNamespaceDefaults_BlindNamespace: defaults that would not be
+// enforced are an error (Part 3 §4.9.3, §5.2.11).
+func TestSetNamespaceDefaults_BlindNamespace(t *testing.T) {
+	s := newTestServer()
+	d := NamespaceDefaults{HasAccessRestrictions: true, AccessRestrictions: ua.AccessRestrictionTypeSigningRequired}
+	ns := NewNodeNameSpace(s, "urn:test:seeing")
+	require.NoError(t, s.SetNamespaceDefaults("urn:test:seeing", d))
+	require.True(t, blindNamespace(blindNameSpace{ns}))
+	require.True(t, blindNamespace(&silentNameSpace{MapNamespace: NewMapNamespace(s, "urn:test:map")}))
+	require.False(t, blindNamespace(s.ns0()))
+	require.False(t, blindNamespace(NewNameSpace("urn:test:empty")), "no Objects to look for")
+
+	inner := NewNameSpace("urn:test:blind")
+	require.Positive(t, s.AddNamespace(blindNameSpace{inner}))
+	inner.addNode(NewFolderNode(ua.NewNumericNodeID(inner.ID(), id.ObjectsFolder), "Objects"))
+	require.ErrorContains(t, s.SetNamespaceDefaults("urn:test:blind", d), "urn:test:blind")
+	_, ok := s.NamespaceDefaults("urn:test:blind")
+	require.False(t, ok)
+	// No defaults are no error.
+	require.NoError(t, s.SetNamespaceDefaults("urn:test:blind", NamespaceDefaults{}))
+}
+
 // TestNodeCopies_Access: the copies of nodes the server and AddObject and
 // AddVariable make have the access of the node (Part 3 §5.2.9, §5.2.11).
 func TestNodeCopies_Access(t *testing.T) {
