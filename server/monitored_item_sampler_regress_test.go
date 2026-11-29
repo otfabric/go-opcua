@@ -113,7 +113,7 @@ func TestSampler_TimerStopsWithLastPostponedSample(t *testing.T) {
 	})
 
 	t.Run("disable", func(t *testing.T) {
-		mis, _, hdr, itemID := setupMonitoredItemTest(t)
+		mis, sub, hdr, itemID := setupMonitoredItemTest(t)
 		mis.Mu.Lock()
 		item := mis.Items[itemID]
 		item.samplingInterval = time.Hour
@@ -122,7 +122,7 @@ func TestSampler_TimerStopsWithLastPostponedSample(t *testing.T) {
 		mis.Mu.Unlock()
 
 		_, err := mis.SetMonitoringMode(context.Background(), nil, &ua.SetMonitoringModeRequest{
-			RequestHeader: hdr, MonitoringMode: ua.MonitoringModeDisabled, MonitoredItemIDs: []uint32{itemID},
+			RequestHeader: hdr, SubscriptionID: sub.ID, MonitoringMode: ua.MonitoringModeDisabled, MonitoredItemIDs: []uint32{itemID},
 		}, 1)
 		require.NoError(t, err)
 		mis.Mu.Lock()
@@ -139,7 +139,7 @@ func TestSampler_TimerStopsWithLastPostponedSample(t *testing.T) {
 // the response, so that a second delete of the same id (or a modify) could
 // still succeed and the item could still be sampled.
 func TestDeleteMonitoredItems_IsSynchronous(t *testing.T) {
-	mis, _, hdr, itemID := setupMonitoredItemTest(t)
+	mis, sub, hdr, itemID := setupMonitoredItemTest(t)
 	// Index the hand-made item by node, as CreateMonitoredItems does.
 	mis.Mu.Lock()
 	item := mis.Items[itemID]
@@ -148,7 +148,7 @@ func TestDeleteMonitoredItems_IsSynchronous(t *testing.T) {
 	mis.Mu.Unlock()
 	del := func() ua.StatusCode {
 		resp, err := mis.DeleteMonitoredItems(context.Background(), nil, &ua.DeleteMonitoredItemsRequest{
-			RequestHeader: hdr, MonitoredItemIDs: []uint32{itemID},
+			RequestHeader: hdr, SubscriptionID: sub.ID, MonitoredItemIDs: []uint32{itemID},
 		}, 1)
 		require.NoError(t, err)
 		return resp.(*ua.DeleteMonitoredItemsResponse).Results[0]

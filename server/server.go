@@ -623,6 +623,18 @@ func (s *Server) Namespaces() []NameSpace {
 // Notification of each MonitoredItem of the Value of the parent node (Part 3
 // §5.6.2, §9.33; Part 4 §7.38.1). See [WithModelChangeEvents].
 func (s *Server) ChangeNotification(n *ua.NodeID) {
+	if n != nil && s.monitoredItems() != nil {
+		if ns, err := s.Namespace(int(n.Namespace())); err == nil {
+			if m, ok := ns.(*MapNamespace); ok && m.announceLater(n) {
+				return
+			}
+		}
+	}
+	s.changeNotification(n)
+}
+
+// changeNotification is ChangeNotification for a Node whose value can be read.
+func (s *Server) changeNotification(n *ua.NodeID) {
 	m := s.monitoredItems()
 	if m == nil {
 		// Service not yet initialized (called before Start()).

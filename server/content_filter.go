@@ -50,6 +50,12 @@ type filterEvaluator struct {
 	scope *queryScope
 	// views are the Views of InView.
 	views *views
+	// relations, relatedMemo and relatedLeft are the RelatedTo elements, what
+	// they are for the nodes asked so far and the References that they may
+	// still look at.
+	relations   map[int]*relation
+	relatedMemo map[relatedKey]bool
+	relatedLeft int
 }
 
 // operandArity maps each operator to its required operand count. A negative
@@ -70,7 +76,7 @@ var operandArity = map[ua.FilterOperator]int{
 	ua.FilterOperatorCast:               2,
 	ua.FilterOperatorInView:             1,
 	ua.FilterOperatorOfType:             1,
-	ua.FilterOperatorRelatedTo:          -3,
+	ua.FilterOperatorRelatedTo:          6,
 	ua.FilterOperatorBitwiseAnd:         2,
 	ua.FilterOperatorBitwiseOr:          2,
 }
@@ -99,6 +105,8 @@ func evalFilterFor(srv *Server, node *Node, filter *ua.ContentFilter, scope *que
 		memo:     make([]*ua.Variant, n),
 		memoSt:   make([]ua.StatusCode, n),
 		scope:    scope,
+
+		relatedLeft: maxPathReferences,
 	}
 	if scope != nil {
 		ev.views = scope.views
@@ -299,7 +307,7 @@ func (ev *filterEvaluator) evalElementOnce(i int) (*ua.Variant, ua.StatusCode) {
 		return ev.evalInView(el)
 
 	case ua.FilterOperatorRelatedTo:
-		return ev.evalRelatedTo(el)
+		return ev.evalRelatedTo(i)
 
 	case ua.FilterOperatorBitwiseAnd:
 		return ev.evalBitwise(el, true)
@@ -532,68 +540,6 @@ func (ev *filterEvaluator) evalInView(el *ua.ContentFilterElement) (*ua.Variant,
 	}
 	view := nodeIDOperand(ev.operand(el, 0))
 	return tvlVariant(boolTVL(view != nil && ev.views.of(view).hasNode(ev.nodeID))), ua.StatusGood
-}
-
-// evalRelatedTo returns TRUE when the candidate node is of the source type
-// (operand 0) and can reach a node of the target type (operand 2) via the
-// reference type (operand 1) within the given number of hops (operand 3,
-// default 1).
-func (ev *filterEvaluator) evalRelatedTo(el *ua.ContentFilterElement) (*ua.Variant, ua.StatusCode) {
-	srcType := nodeIDOperand(ev.operand(el, 0))
-	refType := nodeIDOperand(ev.operand(el, 1))
-	tgtType := nodeIDOperand(ev.operand(el, 2))
-	if srcType == nil || refType == nil || tgtType == nil {
-		return nil, ua.StatusGood
-	}
-	hops := 1
-	if len(el.FilterOperands) > 3 {
-		if h := ev.operand(el, 3); h != nil {
-			if n, ok := intOf(h); ok && n > 0 {
-				hops = int(n)
-			}
-		}
-	}
-	if ev.typeDef == nil || !ev.srv.isSubtypeOf(ev.typeDef, srcType) {
-		return tvlVariant(tvlFalse), ua.StatusGood
-	}
-	found := ev.relatedReach(ev.nodeID, refType, tgtType, hops, map[string]bool{})
-	return tvlVariant(boolTVL(found)), ua.StatusGood
-}
-
-func (ev *filterEvaluator) relatedReach(from *ua.NodeID, refType, tgtType *ua.NodeID, hops int, seen map[string]bool) bool {
-	if hops <= 0 || from == nil {
-		return false
-	}
-	if seen[from.String()] {
-		return false
-	}
-	seen[from.String()] = true
-
-	node := ev.srv.Node(from)
-	if node == nil {
-		return false
-	}
-	node.mu.RLock()
-	refs := make([]*ua.ReferenceDescription, len(node.refs))
-	copy(refs, node.refs)
-	node.mu.RUnlock()
-
-	for _, r := range refs {
-		if r == nil || r.NodeID == nil || !r.IsForward {
-			continue
-		}
-		if !suitableRefType(ev.srv, refType, r.ReferenceTypeID, true) || !ev.sees(r.NodeID.NodeID) {
-			continue
-		}
-		target := ev.srv.Node(r.NodeID.NodeID)
-		if td := nodeTypeDefinition(target); td != nil && ev.srv.isSubtypeOf(td, tgtType) {
-			return true
-		}
-		if ev.relatedReach(r.NodeID.NodeID, refType, tgtType, hops-1, seen) {
-			return true
-		}
-	}
-	return false
 }
 
 func (ev *filterEvaluator) evalBitwise(el *ua.ContentFilterElement, and bool) (*ua.Variant, ua.StatusCode) {

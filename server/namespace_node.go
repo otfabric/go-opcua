@@ -63,7 +63,6 @@ func newNodeNameSpace(srv *Server, name string) *NodeNameSpace {
 	//objectsNode := NewFolderNode(ua.NewNumericNodeID(ns.id, id.ObjectsFolder), ns.name)
 	oid := ua.NewNumericNodeID(ns.ID(), id.ObjectsFolder)
 	//eoid := ua.NewNumericExpandedNodeID(ns.ID(), id.ObjectsFolder)
-	typedef := ua.NewNumericExpandedNodeID(0, id.ObjectsFolder)
 	//reftype := ua.NewTwoByteNodeID(uint8(id.HasComponent)) // folder
 	objectsNode := NewNode(
 		oid,
@@ -72,7 +71,6 @@ func newNodeNameSpace(srv *Server, name string) *NodeNameSpace {
 			ua.AttributeIDBrowseName:    DataValueFromValue(&ua.QualifiedName{NamespaceIndex: ns.id, Name: ns.name}),
 			ua.AttributeIDDisplayName:   DataValueFromValue(attrs.DisplayName(ns.name, ns.name)),
 			ua.AttributeIDDescription:   DataValueFromValue(&ua.LocalizedText{}),
-			ua.AttributeIDDataType:      DataValueFromValue(typedef),
 			ua.AttributeIDEventNotifier: DataValueFromValue(byte(0)),
 		},
 		[]*ua.ReferenceDescription{},

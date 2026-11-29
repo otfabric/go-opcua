@@ -203,7 +203,7 @@ func TestAttributeService_Write(t *testing.T) {
 
 		writeResp := resp.(*ua.WriteResponse)
 		require.Len(t, writeResp.Results, 1)
-		assert.Equal(t, ua.StatusBadNodeNotInView, writeResp.Results[0])
+		assert.Equal(t, ua.StatusBadNodeIDUnknown, writeResp.Results[0])
 	})
 
 	t.Run("write to no-access node", func(t *testing.T) {

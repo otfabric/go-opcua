@@ -44,6 +44,8 @@ type pathWalk struct {
 	declared map[declaredBy]*Node
 	// supertypes caches the supertypes of types.
 	supertypes map[*Node]*ua.NodeID
+	// symmetric tells the Symmetric ReferenceTypes.
+	symmetric symmetricTypes
 }
 
 // declaredBy is an element of a path from a Node of the type system.
@@ -111,6 +113,7 @@ func (s *Server) relativePathTargets(start *ua.NodeID, rp *ua.RelativePath, visi
 		srv: s, visible: visible,
 		left: maxPathReferences, typesLeft: maxPathTypeReferences,
 		declared: map[declaredBy]*Node{}, supertypes: map[*Node]*ua.NodeID{},
+		symmetric: symmetricTypes{srv: s},
 	}
 	nodes := []*pathNode{first}
 	var remote []*ua.BrowsePathTarget
@@ -246,31 +249,35 @@ func (s *Server) nodeClass(n *ua.NodeID) ua.NodeClass {
 // matches returns the References of n that an element follows.
 func (w *pathWalk) matches(n *pathNode, e pathElement) []*ua.ReferenceDescription {
 	if n.node != nil {
-		return matches(n.node, e, &w.left)
+		return w.nodeMatches(n.node, e, &w.left)
 	}
 	refs := w.srv.references(n.id)
 	if w.left -= len(refs) + 1; w.left < 0 {
 		return nil
 	}
-	return matching(refs, e)
+	return w.directed(matching(refs, e), e)
 }
 
-// matches returns the References of n that an element follows. It takes the
-// References it looks at from left; none of them match when it is used up.
-func matches(n *Node, e pathElement, left *int) []*ua.ReferenceDescription {
+// nodeMatches returns the References of n that an element follows. It takes
+// the References it looks at from left; none of them match when it is used up.
+func (w *pathWalk) nodeMatches(n *Node, e pathElement, left *int) []*ua.ReferenceDescription {
 	n.mu.RLock()
-	defer n.mu.RUnlock()
 	if *left -= len(n.refs) + len(n.remoteRefs) + 1; *left < 0 {
+		n.mu.RUnlock()
 		return nil
 	}
-	return append(matching(n.refs, e), matching(n.remoteRefs, e)...)
+	refs := append(matching(n.refs, e), matching(n.remoteRefs, e)...)
+	n.mu.RUnlock()
+	// Without n.mu: the ReferenceTypes are Nodes too, as n may be.
+	return w.directed(refs, e)
 }
 
-// matching returns those of refs that an element follows.
+// matching returns those of refs with the BrowseName and a ReferenceType of an
+// element.
 func matching(refs References, e pathElement) []*ua.ReferenceDescription {
 	var out []*ua.ReferenceDescription
 	for _, r := range refs {
-		if r == nil || r.IsForward == e.IsInverse || r.NodeID == nil || r.NodeID.NodeID == nil || r.BrowseName == nil {
+		if r == nil || r.NodeID == nil || r.NodeID.NodeID == nil || r.BrowseName == nil {
 			continue
 		}
 		if r.BrowseName.Name != e.TargetName.Name || r.BrowseName.NamespaceIndex != e.TargetName.NamespaceIndex {
@@ -282,6 +289,16 @@ func matching(refs References, e pathElement) []*ua.ReferenceDescription {
 		out = append(out, r)
 	}
 	return out
+}
+
+// directed returns those of refs in the direction of an element: "only inverse
+// references shall be followed if this value is TRUE. Only forward references
+// shall be followed if this value is FALSE" (Part 4 §7.30), and "Symmetric
+// References are always considered to be in forward direction" (§5.9.2.2).
+func (w *pathWalk) directed(refs []*ua.ReferenceDescription, e pathElement) []*ua.ReferenceDescription {
+	return slices.DeleteFunc(refs, func(r *ua.ReferenceDescription) bool {
+		return (r.IsForward || w.symmetric.has(r.ReferenceTypeID)) == e.IsInverse
+	})
 }
 
 // target returns what a Reference leads to, nil for a Node that does not exist
@@ -411,7 +428,7 @@ func (w *pathWalk) declaredBelow(from *Node, e pathElement) *Node {
 	if ok {
 		return d
 	}
-	for _, r := range matches(from, e, &w.typesLeft) {
+	for _, r := range w.nodeMatches(from, e, &w.typesLeft) {
 		if d = w.srv.Node(r.NodeID.NodeID); d != nil {
 			break
 		}

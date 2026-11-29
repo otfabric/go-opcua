@@ -326,7 +326,7 @@ func TestAttribute_WriteStatuses(t *testing.T) {
 			ua.StatusBadNodeIDUnknown,
 			ua.StatusBadNotWritable,
 			ua.StatusBadTypeMismatch,
-			ua.StatusBadNodeNotInView,
+			ua.StatusBadNodeIDUnknown,
 			ua.StatusOK,
 		}, sts)
 

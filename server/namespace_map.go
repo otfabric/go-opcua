@@ -3,6 +3,8 @@
 package server
 
 import (
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -28,6 +30,12 @@ type MapNamespace struct {
 	ExternalNotification chan string
 
 	id uint16
+
+	// later are the Nodes whose change is announced once Mu is free, by
+	// the one goroutine that announces says is running. Guarded by laterMu.
+	laterMu   sync.Mutex
+	later     []*ua.NodeID
+	announces bool
 }
 
 // GetValue returns the value associated with key from the MapNamespace.
@@ -44,15 +52,64 @@ func (ns *MapNamespace) GetValue(key string) any {
 // to the OPC server.
 func (ns *MapNamespace) SetValue(key string, value any) {
 	ns.Mu.Lock()
-	defer ns.Mu.Unlock()
 	ns.Data[key] = value
+	ns.Mu.Unlock()
+	// Without Mu, which the sample of a monitored item takes.
 	ns.ChangeNotification(key)
 }
 
 // ChangeNotification notifies OPC UA subscribers if a key was changed without using the
-// SetValue function.
+// SetValue function. It may be called with Mu locked (not with Mu read-locked): the
+// subscribers then get the value that the key has when Mu is unlocked.
 func (ns *MapNamespace) ChangeNotification(key string) {
 	ns.srv.ChangeNotification(ua.NewStringNodeID(ns.id, key))
+}
+
+// announceLater reports whether Mu is locked, perhaps by the caller, and the
+// change of n is announced once it is not.
+func (ns *MapNamespace) announceLater(n *ua.NodeID) bool {
+	if ns.Mu.TryRLock() {
+		ns.Mu.RUnlock()
+		return false
+	}
+	ns.laterMu.Lock()
+	defer ns.laterMu.Unlock()
+	if !slices.ContainsFunc(ns.later, n.Equal) {
+		ns.later = append(ns.later, n)
+	}
+	if !ns.announces {
+		ns.announces = true
+		go ns.announce()
+	}
+	return true
+}
+
+// announce announces the changes of later. Reading a value waits for Mu.
+func (ns *MapNamespace) announce() {
+	for {
+		ns.laterMu.Lock()
+		nodes := ns.later
+		ns.later = nil
+		ns.announces = len(nodes) > 0
+		ns.laterMu.Unlock()
+		if len(nodes) == 0 {
+			return
+		}
+		for _, n := range nodes {
+			ns.announceNode(n)
+		}
+	}
+}
+
+// announceNode announces the change of n. An AccessController that panics must
+// not end the process.
+func (ns *MapNamespace) announceNode(n *ua.NodeID) {
+	defer func() {
+		if r := recover(); r != nil {
+			logPanic(ns.srv.cfg.logger, "announcing a change of a MapNamespace", r)
+		}
+	}()
+	ns.srv.changeNotification(n)
 }
 
 func NewMapNamespace(srv *Server, name string) *MapNamespace {
@@ -75,10 +132,12 @@ func (ns *MapNamespace) SetID(id uint16) {
 
 func (ns *MapNamespace) Browse(bd *ua.BrowseDescription) *ua.BrowseResult {
 	ns.Mu.RLock()
-	defer ns.Mu.RUnlock()
+	_, ok := ns.Data[bd.NodeID.StringID()]
+	keys := slices.Collect(maps.Keys(ns.Data))
+	ns.Mu.RUnlock()
 
 	ns.srv.cfg.logger.Debug("browse request", "node_id", bd.NodeID, "result_mask", bd.ResultMask)
-	if _, ok := ns.Data[bd.NodeID.StringID()]; !ok && bd.NodeID.IntID() != id.RootFolder && bd.NodeID.IntID() != id.ObjectsFolder {
+	if !ok && bd.NodeID.IntID() != id.RootFolder && bd.NodeID.IntID() != id.ObjectsFolder {
 		return &ua.BrowseResult{StatusCode: ua.StatusBadNodeIDUnknown}
 	}
 
@@ -95,7 +154,7 @@ func (ns *MapNamespace) Browse(bd *ua.BrowseDescription) *ua.BrowseResult {
 			TypeDefinition:  ua.NewNumericExpandedNodeID(0, id.FolderType),
 		}}
 	case id.ObjectsFolder:
-		for key := range ns.Data {
+		for _, key := range keys {
 			all = append(all, &ua.ReferenceDescription{
 				ReferenceTypeID: ua.NewNumericNodeID(0, id.HasComponent),
 				IsForward:       true,
@@ -158,7 +217,10 @@ func (ns *MapNamespace) Attribute(n *ua.NodeID, a ua.AttributeID) *ua.DataValue 
 	}
 
 	key := n.StringID()
-	if _, ok := ns.Data[key]; !ok {
+	ns.Mu.RLock()
+	data, ok := ns.Data[key]
+	ns.Mu.RUnlock()
+	if !ok {
 		dv.Status = ua.StatusBadNodeIDUnknown
 		return dv
 	}
@@ -180,7 +242,7 @@ func (ns *MapNamespace) Attribute(n *ua.NodeID, a ua.AttributeID) *ua.DataValue 
 	case ua.AttributeIDValue:
 		dv.Status = ua.StatusOK
 		dv.EncodingMask |= ua.DataValueValue
-		switch tv := ns.Data[key].(type) {
+		switch tv := data.(type) {
 		case string:
 			dv.Value = ua.MustVariant(tv)
 		case int:
@@ -245,8 +307,7 @@ func (ns *MapNamespace) Attribute(n *ua.NodeID, a ua.AttributeID) *ua.DataValue 
 	case ua.AttributeIDDataType:
 		dv.Status = ua.StatusOK
 		dv.EncodingMask |= ua.DataValueValue
-		v := ns.Data[key]
-		switch v.(type) {
+		switch data.(type) {
 		case string:
 			dv.Value, err = ua.NewVariant(ua.NewNumericNodeID(0, 12))
 			if err != nil {
@@ -312,8 +373,6 @@ func (ns *MapNamespace) Attribute(n *ua.NodeID, a ua.AttributeID) *ua.DataValue 
 
 func (ns *MapNamespace) SetAttribute(node *ua.NodeID, attr ua.AttributeID, val *ua.DataValue) ua.StatusCode {
 
-	ns.Mu.Lock()
-	defer ns.Mu.Unlock()
 	ns.srv.cfg.logger.Debug("pre-write", "namespace", ns.name)
 
 	key := node.StringID()
@@ -331,7 +390,9 @@ func (ns *MapNamespace) SetAttribute(node *ua.NodeID, attr ua.AttributeID, val *
 		if val == nil || val.Value == nil {
 			return ua.StatusBadTypeMismatch
 		}
+		ns.Mu.Lock()
 		ns.Data[key] = val.Value.Value()
+		ns.Mu.Unlock()
 	}
 
 	// notify the opc ua server the value has changed.
@@ -361,7 +422,6 @@ func (ns *MapNamespace) Node(id *ua.NodeID) *Node {
 func (ns *MapNamespace) Objects() *Node {
 	oid := ua.NewNumericNodeID(ns.ID(), id.ObjectsFolder)
 	//eoid := ua.NewNumericExpandedNodeID(ns.ID(), id.ObjectsFolder)
-	typedef := ua.NewNumericExpandedNodeID(0, id.ObjectsFolder)
 	//reftype := ua.NewTwoByteNodeID(uint8(id.HasComponent)) // folder
 	n := NewNode(
 		oid,
@@ -370,7 +430,6 @@ func (ns *MapNamespace) Objects() *Node {
 			ua.AttributeIDBrowseName:    DataValueFromValue(ns.objectsName()),
 			ua.AttributeIDDisplayName:   DataValueFromValue(attrs.DisplayName(ns.name, ns.name)),
 			ua.AttributeIDDescription:   DataValueFromValue(&ua.LocalizedText{}),
-			ua.AttributeIDDataType:      DataValueFromValue(typedef),
 			ua.AttributeIDEventNotifier: DataValueFromValue(byte(0)),
 		},
 		[]*ua.ReferenceDescription{},
