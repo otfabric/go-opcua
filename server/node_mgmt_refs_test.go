@@ -89,6 +89,8 @@ func TestNodeManagementService_DeleteNodesRemoteSource(t *testing.T) {
 		remote := refTo(local, ua.NewNumericNodeID(0, id.Organizes), false)
 		remote.NodeID = ua.NewExpandedNodeID(local.ID(), "", 1)
 		n.appendRef(remote)
+		// A node that the server does not have.
+		n.appendRef(refTo(NewVariableNode(ua.NewStringNodeID(ns.ID(), "gone"), "gone", 1), ua.NewNumericNodeID(0, id.Organizes), false))
 
 		resp, err := svc.DeleteNodes(context.Background(), nil, &ua.DeleteNodesRequest{
 			RequestHeader: reqHeader(),

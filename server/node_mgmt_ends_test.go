@@ -1,0 +1,242 @@
+// SPDX-License-Identifier: MIT
+
+package server
+
+import (
+	"context"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/ua"
+)
+
+// endsFixture is a server with node management and two nodes, of which the first
+// references the second.
+type endsFixture struct {
+	t            *testing.T
+	srv          *Server
+	svc          *NodeManagementService
+	hdr          *ua.RequestHeader
+	mine, theirs *Node
+	typ          *ua.NodeID
+}
+
+func newEndsFixture(t *testing.T) *endsFixture {
+	srv := newTestServer()
+	srv.cfg.nodeManagement = true
+	ns, _ := addTestNamespace(srv)
+	sess := srv.sb.NewSession()
+	sess.roles = []*ua.NodeID{ua.RoleOperator.NodeID()}
+	f := &endsFixture{t: t, srv: srv, svc: &NodeManagementService{srv: srv}, typ: ua.NewNumericNodeID(0, id.Organizes),
+		hdr:  &ua.RequestHeader{RequestHandle: 1, AuthenticationToken: sess.AuthTokenID},
+		mine: ns.AddNewVariableStringNode("mine", int32(1)), theirs: ns.AddNewVariableStringNode("theirs", int32(1))}
+	return f
+}
+
+func (f *endsFixture) add(forward bool) ua.StatusCode {
+	resp, err := f.svc.AddReferences(context.Background(), nil, &ua.AddReferencesRequest{RequestHeader: f.hdr, ReferencesToAdd: []*ua.AddReferencesItem{{
+		SourceNodeID: f.mine.ID(), ReferenceTypeID: f.typ, IsForward: forward, TargetNodeID: ua.NewExpandedNodeID(f.theirs.ID(), "", 0)}}}, 1)
+	require.NoError(f.t, err)
+	return resp.(*ua.AddReferencesResponse).Results[0]
+}
+
+func (f *endsFixture) remove(forward, both bool) ua.StatusCode {
+	resp, err := f.svc.DeleteReferences(context.Background(), nil, &ua.DeleteReferencesRequest{RequestHeader: f.hdr, ReferencesToDelete: []*ua.DeleteReferencesItem{{
+		SourceNodeID: f.mine.ID(), ReferenceTypeID: f.typ, IsForward: forward, TargetNodeID: ua.NewExpandedNodeID(f.theirs.ID(), "", 0), DeleteBidirectional: both}}}, 1)
+	require.NoError(f.t, err)
+	return resp.(*ua.DeleteReferencesResponse).Results[0]
+}
+
+func (f *endsFixture) del(n *Node) ua.StatusCode {
+	resp, err := f.svc.DeleteNodes(context.Background(), nil, &ua.DeleteNodesRequest{RequestHeader: f.hdr,
+		NodesToDelete: []*ua.DeleteNodesItem{{NodeID: n.ID(), DeleteTargetReferences: true}}}, 1)
+	require.NoError(f.t, err)
+	return resp.(*ua.DeleteNodesResponse).Results[0]
+}
+
+func (f *endsFixture) addNode(parent *Node) ua.StatusCode {
+	resp, err := f.svc.AddNodes(context.Background(), nil, &ua.AddNodesRequest{RequestHeader: f.hdr, NodesToAdd: []*ua.AddNodesItem{{
+		ParentNodeID: ua.NewExpandedNodeID(parent.ID(), "", 0), ReferenceTypeID: ua.NewNumericNodeID(0, id.HasComponent),
+		RequestedNewNodeID: ua.NewExpandedNodeID(ua.NewStringNodeID(parent.ID().Namespace(), "added"), "", 0),
+		BrowseName:         &ua.QualifiedName{NamespaceIndex: parent.ID().Namespace(), Name: "added"},
+		NodeClass:          ua.NodeClassObject, TypeDefinition: ua.NewExpandedNodeID(ua.NewNumericNodeID(0, id.BaseObjectType), "", 0),
+	}}}, 1)
+	require.NoError(f.t, err)
+	return resp.(*ua.AddNodesResponse).Results[0].StatusCode
+}
+
+func (f *endsFixture) restrict(n *Node, ar ua.AccessRestrictionType) {
+	require.NoError(f.t, n.SetAttribute(ua.AttributeIDAccessRestrictions, DataValueFromValue(uint16(ar))))
+}
+
+// has reports whether n has a Reference to other.
+func (f *endsFixture) has(n, other *Node) bool {
+	for _, r := range n.refsSnapshot() {
+		if r.NodeID.NodeID.Equal(other.ID()) {
+			return true
+		}
+	}
+	return false
+}
+
+// TestNodeManagement_OtherEnd: the node at the other end of a Reference has to
+// grant AddReference and RemoveReference, too, where that end changes: "The
+// Client is allowed to add references to a Node" (Part 3 §8.55).
+func TestNodeManagement_OtherEnd(t *testing.T) {
+	for name, set := range map[string]func(*endsFixture){
+		"RBAC": func(f *endsFixture) { f.srv.cfg.accessController = NewRBACAccessController(f.srv) },
+		"embedded": func(f *endsFixture) {
+			f.srv.cfg.accessController = struct{ *RBACAccessController }{NewRBACAccessController(f.srv)}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newEndsFixture(t)
+			set(f)
+			refs := ua.PermissionTypeAddReference | ua.PermissionTypeRemoveReference
+			grantOnly(t, f.mine, ua.RoleOperator, refs|ua.PermissionTypeDeleteNode)
+			grantOnly(t, f.theirs, ua.RoleSecurityAdmin, refs)
+			require.Equal(t, ua.StatusBadUserAccessDenied, f.add(true))
+			require.Equal(t, ua.StatusBadUserAccessDenied, f.add(false))
+			require.False(t, f.has(f.theirs, f.mine))
+
+			f.theirs.AddRef(f.mine, id.Organizes, true)
+			require.Equal(t, ua.StatusBadUserAccessDenied, f.remove(false, true))
+			require.True(t, f.has(f.mine, f.theirs), "neither end is removed")
+			// The source end alone.
+			require.Equal(t, ua.StatusOK, f.remove(false, false))
+			require.True(t, f.has(f.theirs, f.mine))
+
+			grantOnly(t, f.theirs, ua.RoleOperator, refs)
+			require.Equal(t, ua.StatusOK, f.add(true))
+			require.Equal(t, ua.StatusOK, f.remove(true, true))
+			grantOnly(t, f.theirs, ua.RoleOperator, ua.PermissionTypeAddReference)
+			f.theirs.AddRef(f.mine, id.HasComponent, true)
+			require.Equal(t, ua.StatusUncertainReferenceNotDeleted, f.del(f.mine))
+			require.Nil(t, f.srv.Node(f.mine.ID()))
+			require.True(t, f.has(f.theirs, f.mine), "its source node keeps the Reference")
+		})
+	}
+
+	// A plain AccessController is asked CheckWrite.
+	f := newEndsFixture(t)
+	f.srv.cfg.accessController = deleteOnly{f.mine.ID()}
+	require.Equal(t, ua.StatusBadUserAccessDenied, f.add(true))
+	f.theirs.AddRef(f.mine, id.Organizes, true)
+	require.Equal(t, ua.StatusBadUserAccessDenied, f.remove(false, true))
+	require.Equal(t, ua.StatusUncertainReferenceNotDeleted, f.del(f.mine))
+	// A NodeManagementAccessController has seen the whole item.
+	f = newEndsFixture(t)
+	f.srv.cfg.accessController = &nmController{allow: true}
+	require.Equal(t, ua.StatusOK, f.add(true))
+	require.Equal(t, ua.StatusOK, f.remove(true, true))
+}
+
+// TestNodeManagement_AccessRestrictions: "The Client can only access the Node when
+// using a SecureChannel" that the AccessRestrictions demand (Part 3 §8.56).
+func TestNodeManagement_AccessRestrictions(t *testing.T) {
+	f := newEndsFixture(t)
+	low := ua.StatusBadSecurityModeInsufficient
+	f.restrict(f.mine, ua.AccessRestrictionTypeSigningRequired)
+	require.Equal(t, low, f.add(true))
+	require.Equal(t, low, f.remove(true, false))
+	require.Equal(t, low, f.del(f.mine))
+	require.Equal(t, low, f.addNode(f.mine))
+	require.NotNil(t, f.srv.Node(f.mine.ID()))
+
+	f.restrict(f.mine, 0)
+	f.theirs.AddRef(f.mine, id.Organizes, true)
+	f.restrict(f.theirs, ua.AccessRestrictionTypeEncryptionRequired)
+	require.Equal(t, low, f.add(true))
+	require.Equal(t, low, f.remove(false, true))
+	require.Equal(t, ua.StatusUncertainReferenceNotDeleted, f.del(f.mine))
+	require.True(t, f.has(f.theirs, f.mine))
+}
+
+// lockedNode is a Guard of a locked node.
+type lockedNode struct {
+	n         *ua.NodeID
+	seen, end []string
+}
+
+func (g *lockedNode) CheckWrite(_ context.Context, _ *Session, n *ua.NodeID) ua.StatusCode {
+	g.seen = append(g.seen, n.String())
+	if n.Equal(g.n) {
+		return ua.StatusBadLocked
+	}
+	return ua.StatusOK
+}
+
+func (g *lockedNode) CheckCall(context.Context, *Session, *ua.NodeID, *ua.NodeID) ua.StatusCode {
+	return ua.StatusOK
+}
+
+func (g *lockedNode) WriteDone(_ context.Context, _ *Session, n *ua.NodeID) {
+	g.end = append(g.end, n.String())
+}
+
+func (g *lockedNode) CallDone(context.Context, *Session, *ua.NodeID, *ua.NodeID) {}
+
+// TestNodeManagement_Guards: "requests from other Applications to modify the locked
+// element [...] should be rejected with Bad_Locked" (Part 100 §7.5).
+func TestNodeManagement_Guards(t *testing.T) {
+	f := newEndsFixture(t)
+	g := &lockedNode{n: f.mine.ID()}
+	f.srv.AddGuard(g)
+	require.Equal(t, ua.StatusBadLocked, f.add(true))
+	require.Equal(t, ua.StatusBadLocked, f.remove(true, false))
+	require.Equal(t, ua.StatusBadLocked, f.del(f.mine))
+	require.Equal(t, ua.StatusBadLocked, f.addNode(f.mine))
+	require.Empty(t, g.end)
+
+	g.n, g.seen = f.theirs.ID(), nil
+	require.Equal(t, ua.StatusBadLocked, f.add(true))
+	require.Equal(t, []string{f.mine.ID().String()}, g.end, "the node that was not locked")
+	f.theirs.AddRef(f.mine, id.Organizes, true)
+	require.Equal(t, ua.StatusBadLocked, f.remove(false, true))
+	require.Equal(t, ua.StatusUncertainReferenceNotDeleted, f.del(f.mine))
+	require.True(t, f.has(f.theirs, f.mine))
+
+	f = newEndsFixture(t)
+	g = &lockedNode{}
+	f.srv.AddGuard(g)
+	require.Equal(t, ua.StatusOK, f.addNode(f.mine))
+	require.Equal(t, ua.StatusOK, f.add(true))
+	require.Equal(t, ua.StatusOK, f.remove(true, true))
+	require.Equal(t, ua.StatusOK, f.del(f.theirs))
+	require.Len(t, g.seen, 6)
+	require.Equal(t, g.seen, g.end)
+}
+
+// TestNodeManagement_OtherEndDiagnostics: the server's own nodes are no ends for
+// the References of clients.
+func TestNodeManagement_OtherEndDiagnostics(t *testing.T) {
+	f := newEndsFixture(t)
+	flag := ua.NewNumericNodeID(0, id.ServerServerDiagnosticsEnabledFlag)
+	want := f.srv.diag.checkWrite(nil, flag)
+	require.NotEqual(t, ua.StatusOK, want)
+	st, done := f.svc.checkEnd(context.Background(), nil, nil, flag)
+	done()
+	require.Equal(t, want, st)
+	resp, err := f.svc.AddReferences(context.Background(), nil, &ua.AddReferencesRequest{RequestHeader: f.hdr, ReferencesToAdd: []*ua.AddReferencesItem{{
+		SourceNodeID: f.mine.ID(), ReferenceTypeID: f.typ, IsForward: true, TargetNodeID: ua.NewExpandedNodeID(flag, "", 0)}}}, 1)
+	require.NoError(t, err)
+	require.Equal(t, want, resp.(*ua.AddReferencesResponse).Results[0])
+}
+
+// TestDeleteReference_Invalid: an item without what it has to name (Part 4
+// §5.8.5.4).
+func TestDeleteReference_Invalid(t *testing.T) {
+	srv := newTestServer()
+	ns, obj := addTestNamespace(srv)
+	svc := &NodeManagementService{srv: srv}
+	typ, target := ua.NewNumericNodeID(0, id.Organizes), ua.NewExpandedNodeID(obj.ID(), "", 0)
+	for want, item := range map[ua.StatusCode]*ua.DeleteReferencesItem{
+		ua.StatusBadReferenceTypeIDInvalid: {SourceNodeID: obj.ID(), TargetNodeID: target},
+		ua.StatusBadTargetNodeIDInvalid:    {SourceNodeID: obj.ID(), ReferenceTypeID: typ},
+		ua.StatusBadSourceNodeIDInvalid:    {SourceNodeID: ua.NewStringNodeID(ns.ID(), "absent"), ReferenceTypeID: typ, TargetNodeID: target},
+	} {
+		require.Equal(t, want, svc.deleteReference(item, nil))
+	}
+}

@@ -229,7 +229,7 @@ func TestNodeManagement_RBAC(t *testing.T) {
 		n.mu.Unlock()
 	}
 	grant(obj, ua.PermissionTypeAddNode|ua.PermissionTypeAddReference|ua.PermissionTypeRemoveReference)
-	grant(srv.Node(victim), ua.PermissionTypeDeleteNode)
+	grant(srv.Node(victim), ua.PermissionTypeDeleteNode|ua.PermissionTypeAddReference)
 	// AddNode is the permission of a namespace (Part 3 §8.55): the parent
 	// cannot grant it.
 	add, _, _, _ = nodeMgmtCalls(t, svc, hdr, ns.ID(), obj.ID(), ua.NewStringNodeID(ns.ID(), "gone"))

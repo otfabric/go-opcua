@@ -417,8 +417,9 @@ func TestDeleteNodes_Children(t *testing.T) {
 	// What the user may not delete stays.
 	n, _ = f.addOf(t, "denied", f.base)
 	nodes, _ = f.children(n)
+	// So does the Reference from a Node that the user may not change.
 	f.srv.cfg.accessController = deleteOnly{n.ID()}
-	require.Equal(t, ua.StatusOK, del(n))
+	require.Equal(t, ua.StatusUncertainReferenceNotDeleted, del(n))
 	require.Nil(t, f.srv.Node(n.ID()))
 	require.NotNil(t, f.srv.Node(nodes["Setpoint"].ID()))
 }

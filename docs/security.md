@@ -1232,6 +1232,8 @@ The `DefaultAccessController` lets every session write what the node allows. So 
 
 AddNodes, AddReferences, DeleteNodes and DeleteReferences are off unless the server is created with `server.EnableNodeManagement()` (`Bad_ServiceUnsupported` otherwise). When enabled, an AccessController that implements `NodeManagementAccessController` decides each operation (`RBACAccessController`: the DeleteNode, AddReference and RemoveReference permissions, granted explicitly; AddNodes needs AddNode in the DefaultRolePermissions of the namespace of the new node, and AddReference of the parent); any other controller is asked `CheckWrite` for the changed node, and namespace 0 cannot be changed. See the [server guide](server-guide.md#dynamic-node-management).
 
+The node at the other end of a Reference is authorized as well where that end changes: AddReferences, DeleteReferences with deleteBidirectional and DeleteNodes with deleteTargetReferences need AddReference or RemoveReference of it under the `RBACAccessController`, if it has RolePermissions (Part 3 §8.55), and CheckWrite of it under an `AccessController` that is no `NodeManagementAccessController`, outside of namespace 0. DeleteNodes leaves a Reference that the user may not remove, and answers `Uncertain_ReferenceNotDeleted` (Part 4 §5.8.4). The AccessRestrictions of these nodes apply (Part 3 §8.56), and the Guards are asked CheckWrite for each, so that a locked element is not changed by other clients.
+
 ---
 
 ## Server Certificate Validation

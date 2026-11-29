@@ -1962,7 +1962,7 @@ type Guard interface {
 
 A Guard vets the changes clients make to the address space, after the [AccessController](#type-accesscontroller) allowed them. Where the AccessController decides who may do what, a Guard decides what the state of the server allows at the time, such as the locks of the LockingServices of OPC 10000-100 §7, which reject the modifications of a locked element by other applications with Bad\_Locked (§7.5).
 
-The server consults its Guards, in the order they were added, for every Variable value a client writes (the Write service and [Server.WriteValue](#func-server-writevalue)) and for every Method a client calls (the Call service). A Guard returns [ua.StatusOK](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#StatusOK) to allow the change or the Bad StatusCode to reject it with. The [Session](#type-session) is that of the request (nil without one); ctx is that of the request, or of the Method call for [Server.WriteValue](#func-server-writevalue).
+The server consults its Guards, in the order they were added, for every Variable value a client writes (the Write service and [Server.WriteValue](#func-server-writevalue)), with CheckWrite also for every node that the Node Management services add a node or Reference to or remove one from, and for every Method a client calls (the Call service). A Guard returns [ua.StatusOK](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#StatusOK) to allow the change or the Bad StatusCode to reject it with. The [Session](#type-session) is that of the request (nil without one); ctx is that of the request, or of the Method call for [Server.WriteValue](#func-server-writevalue).
 
 A Guard is called on the goroutine of the request and must not block. A Guard that also implements [SessionEndGuard](#type-sessionendguard) learns when sessions end, one that implements [OperationGuard](#type-operationguard) when the operations it allowed are over.
 
@@ -3777,7 +3777,7 @@ type OperationGuard interface {
 }
 ```
 
-OperationGuard is a [Guard](#type-guard) that is told when a write or call it allowed is over, so that it knows which operations are active: OPC 10000-100 §7.2 rejects a lock request while operations are active that the lock would prevent. The server calls WriteDone, with the arguments of CheckWrite, at the end of the Write request or of [Server.WriteValue](#func-server-writevalue), and CallDone when the Method returned; a Guard that allowed an operation another Guard rejected is told right away. They must not block.
+OperationGuard is a [Guard](#type-guard) that is told when a write or call it allowed is over, so that it knows which operations are active: OPC 10000-100 §7.2 rejects a lock request while operations are active that the lock would prevent. The server calls WriteDone, with the arguments of CheckWrite, at the end of the Write request, of the Node Management operation or of [Server.WriteValue](#func-server-writevalue), and CallDone when the Method returned; a Guard that allowed an operation another Guard rejected is told right away. They must not block.
 
 ### type OperationalLimits
 
@@ -3887,6 +3887,8 @@ EnableNodeManagement lets clients change the address space with the AddNodes, Ad
 
   - An [AccessController](#type-accesscontroller) that implements [NodeManagementAccessController](#type-nodemanagementaccesscontroller) decides every operation ([RBACAccessController](#type-rbacaccesscontroller) does, from the AddNode, DeleteNode, AddReference and RemoveReference permissions). The RequestedNewNodeID of an AddNodesItem it is asked about is the one that the server assigned, where the client requested none.
   - Any other AccessController, the [DefaultAccessController](#type-defaultaccesscontroller) included, is asked CheckWrite for the node the operation changes: the parent of AddNodes, the node of DeleteNodes and the source node of AddReferences and DeleteReferences. Nodes of namespace 0 cannot be added or deleted and their references cannot be changed.
+
+The node at the other end of a Reference is authorized as well where that end changes (AddReferences, DeleteReferences with deleteBidirectional, DeleteNodes with deleteTargetReferences): by AddReference or RemoveReference under the RBACAccessController, if the node has RolePermissions, and by CheckWrite under another AccessController that is no NodeManagementAccessController, outside of namespace 0. DeleteNodes leaves a Reference that the user may not remove and answers Uncertain\_ReferenceNotDeleted. The AccessRestrictions of all these nodes apply (Part 3 §8.56), and the \[Guard]s are asked CheckWrite for each.
 
 The diagnostics nodes of other sessions are never changed. A refused operation answers Bad\_UserAccessDenied (Part 4 §5.8.2 to §5.8.5).
 
