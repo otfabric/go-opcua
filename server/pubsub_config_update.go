@@ -35,6 +35,8 @@ type configPath struct {
 type configUpdate struct {
 	file *ua.PubSubConfiguration2DataType
 	cfg  *ua.PubSubConfigurationDataType
+	// before is the configuration before the update.
+	before *ua.PubSubConfigurationDataType
 
 	// fromFile is set when the SecurityKeyServices are checked.
 	fromFile bool
@@ -67,7 +69,7 @@ type configUpdate struct {
 
 func newConfigUpdate(file *ua.PubSubConfiguration2DataType, cfg *ua.PubSubConfigurationDataType, pub *ua.Variant, usedGroups, usedWriters map[uint16]bool) *configUpdate {
 	return &configUpdate{
-		file: file, cfg: cloneConfig(cfg), defaultPublisherID: pub,
+		file: file, cfg: cloneConfig(cfg), before: cfg, defaultPublisherID: pub,
 		usedGroups: usedGroups, usedWriters: usedWriters,
 		conns: map[uint16]*ua.PubSubConnectionDataType{},
 		wgs:   map[[2]uint16]*ua.WriterGroupDataType{},
@@ -243,6 +245,9 @@ func (u *configUpdate) apply(r *ua.PubSubConfigurationRefDataType) (ua.StatusCod
 		u.removed = append(u.removed, configPath{kind: e.path.kind, names: slices.Clone(e.path.names)})
 		e.path.names = nil
 	case ua.PubSubConfigurationRefMaskElementModify:
+		if e.lower != nil && e.exists() && e.lower() {
+			return ua.StatusBadConfigurationError, configPath{}, nil, nil
+		}
 		if undo = e.modify(); undo == nil {
 			return ua.StatusBadNoMatch, configPath{}, nil, nil
 		}
@@ -259,6 +264,9 @@ func (u *configUpdate) apply(r *ua.PubSubConfigurationRefDataType) (ua.StatusCod
 		}
 		if e.exists() {
 			return ua.StatusBadBrowseNameDuplicated, configPath{}, nil, nil
+		}
+		if e.lower != nil && e.lower() {
+			return ua.StatusBadConfigurationError, configPath{}, nil, nil
 		}
 		undo, sc = e.add()
 		if sc != ua.StatusOK {
@@ -292,7 +300,10 @@ type element struct {
 	// file, oldServices those of the element the name is of.
 	services, oldServices []*ua.EndpointDescription
 	remove                func() func()
-	value                 func() *ua.PubSubConfigurationValueDataType
+	// lower reports a GroupVersion below that of the same WriterGroup before
+	// the update.
+	lower func() bool
+	value func() *ua.PubSubConfigurationValueDataType
 	// commit records an added or matched parent.
 	commit func()
 }
@@ -543,6 +554,18 @@ func writerGroupMatches(have, want *ua.WriterGroupDataType) bool {
 	return sameEncoding(key(have), key(want)) && sameTransportSettings(have.TransportSettings, want.TransportSettings) && hasProperties(have.GroupProperties, want.GroupProperties)
 }
 
+// lowerGroupVersion reports whether the GroupVersion of g, a WriterGroup of the
+// connection conn, is below the one it has in cfg, by its Name or its
+// WriterGroupId: "If the version is updated, the new value shall be greater
+// than the previous value" (Part 4 §7.43).
+func lowerGroupVersion(cfg *ua.PubSubConfigurationDataType, conn string, g *ua.WriterGroupDataType) bool {
+	v := groupVersionOf(g)
+	c := connNamed(cfg, conn)
+	return v != 0 && c != nil && slices.ContainsFunc(c.WriterGroups, func(x *ua.WriterGroupDataType) bool {
+		return (x.Name == g.Name || x.WriterGroupID == g.WriterGroupID) && v < groupVersionOf(x)
+	})
+}
+
 func readerGroupMatches(have, want *ua.ReaderGroupDataType) bool {
 	key := func(g *ua.ReaderGroupDataType) *ua.ReaderGroupDataType {
 		return &ua.ReaderGroupDataType{
@@ -628,6 +651,7 @@ func (u *configUpdate) writerGroupElement(r *ua.PubSubConfigurationRefDataType) 
 		}
 		return removeAt(&c.WriterGroups, i)
 	}
+	e.lower = func() bool { return lowerGroupVersion(u.before, c.Name, &cp) }
 	e.commit = func() {
 		u.wgs[key] = got
 		u.usedGroups[got.WriterGroupID] = true

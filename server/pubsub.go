@@ -55,6 +55,23 @@ type pubsubState struct {
 	restored bool
 	// stored is what the store of WithPubSubStore holds; under txn.
 	stored storedPubSub
+	// change is the one in progress.
+	change *pubsub.Change
+	// unsettled: the store may hold a configuration that the runtime undid.
+	// broken: a change could not be undone. Under txn, as owed and wait.
+	// settling settles later, wait after the last time, until the server is
+	// closed.
+	unsettled, broken bool
+	// owed tell whether the durable records of a hook are settled.
+	owed []func() bool
+	wait time.Duration
+	// holds counts those of HoldPubSubConfiguration.
+	holds int
+	// reserved are the GroupVersions of the restored WriterGroups, until the
+	// runtime starts.
+	reserved map[[2]string]storedVersion
+	settling atomic.Pointer[time.Timer]
+	closed   atomic.Bool
 
 	evMu   sync.Mutex
 	evSubs map[*pubsubEventSub]struct{}
@@ -165,12 +182,17 @@ func (s *Server) startPubSub(ctx context.Context) error {
 	if err := s.buildPubSubModel(); err != nil {
 		return err
 	}
+	s.publishRestored(ctx)
 	return rt.Start(ctx)
 }
 
 func (s *Server) closePubSub() {
 	if s.cfg.pubsub == nil || s.ps.rt == nil {
 		return
+	}
+	s.ps.closed.Store(true)
+	if t := s.ps.settling.Load(); t != nil {
+		t.Stop()
 	}
 	_ = s.ps.rt.Close()
 }

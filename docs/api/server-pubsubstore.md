@@ -149,4 +149,4 @@ Status returns the state of the domain of the store: its revision and whether it
 func (s *Store) StorePubSubConfiguration(ctx context.Context, cfg *ua.PubSubConfiguration2DataType, namespaces []string) error
 ```
 
-StorePubSubConfiguration makes cfg, its NodeIds in the namespaces of namespaces, the stored configuration in one atomic write of the records that change. It settles the store first. A NodeId with an index namespaces does not have, which could not be loaded again, fails with ua.StatusBadConfigurationError. An error wraps fxstore.ErrNotCommitted when nothing of cfg is durable; any other error is an unknown outcome, which fences the store until Settle.
+StorePubSubConfiguration makes cfg, its NodeIds in the namespaces of namespaces, the stored configuration in one atomic write of the records that change. It settles the store first. A NodeId with an index namespaces does not have, which could not be loaded again, fails with ua.StatusBadConfigurationError. An error wraps fxstore.ErrNotCommitted when nothing of cfg is durable; any other error wraps server.ErrPubSubOutcomeUnknown and fences the store until Settle.

@@ -73,6 +73,7 @@ func (c *Connections) establish(ctx context.Context, ac *automationComponent, ar
 		}
 	}
 	x := newCall(ctx, c, ac, req)
+	defer x.letGo() // a panic in a callback of the application
 	status := x.run()
 	c.persistServerPubSub(ctx)
 	out, err := uafx.EncodeEstablishConnectionsResult(x.res, c.ns.Data)
@@ -191,6 +192,9 @@ type call struct {
 	demandsOn  []*endpoint     // EnableCommunicationCmd made them demand
 	controlled []*controlGroup // EstablishControlCmd
 
+	// release lets the WriterGroups of the update publish; nil: they do.
+	release func(follow bool)
+
 	// persisted: the commit point ran (persist); compensate puts back
 	// what it committed when the call is rolled back after it.
 	persisted  bool
@@ -295,6 +299,7 @@ func (x *call) run() ua.StatusCode {
 			if !x.persist() {
 				return abort()
 			}
+			x.letGo()
 			x.reenableMoved()
 		}
 		if !steps[cmd]() {
@@ -304,9 +309,24 @@ func (x *call) run() ua.StatusCode {
 	if !x.persist() {
 		return abort()
 	}
+	x.letGo()
 	x.reenableMoved()
 	x.touchModified()
 	return ua.StatusOK
+}
+
+// hold holds the WriterGroups the call changes until letGo.
+func (x *call) hold() {
+	if x.release == nil {
+		x.release = x.c.hold()
+	}
+}
+
+func (x *call) letGo() {
+	if x.release != nil {
+		x.release(true)
+		x.release = nil
+	}
 }
 
 // validatePersistence checks IsPersistent and the CleanupTimeout of the
@@ -370,6 +390,10 @@ func (x *call) rollback() {
 	for i := len(x.linkUndo) - 1; i >= 0; i-- {
 		x.linkUndo[i]()
 	}
+	if x.update != nil {
+		x.hold() // until the records are those of the configuration before
+	}
+	defer x.letGo()
 	// The undone References name the components as they were before the
 	// update; the update replaced some, and the revert puts back new ones.
 	x.c.followMoves(x.moved)
@@ -1235,6 +1259,9 @@ func (x *call) communicate() bool {
 	}
 	// The records of this change are written at the commit point of the
 	// call, not by the hook (design §4.3, §4.5).
+	// Its WriterGroups do not publish before: a restart must not go back
+	// behind a GroupVersion that was published (Part 14 §6.3.1.1.2).
+	x.hold()
 	own := context.WithValue(x.ctx, ownCallKey{}, true)
 	u, sc := x.c.srv.UpdatePubSubConfiguration(own, cc.PubSubConfiguration, cc.RequireCompleteUpdate, cc.ConfigurationReferences)
 	if sc != ua.StatusOK {

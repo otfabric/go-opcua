@@ -282,7 +282,7 @@ func TestRuntimeAddRemove(t *testing.T) {
 			added++
 		case EventRemoved:
 			removed++
-		case EventStateChanged:
+		case EventStateChanged, EventGroupVersionChanged:
 		}
 	}
 	require.Equal(t, 6, added)

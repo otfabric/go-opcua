@@ -3,8 +3,12 @@
 package server
 
 import (
+	"errors"
+	"fmt"
 	"math"
 	"time"
+
+	"github.com/otfabric/go-opcua/ua"
 )
 
 // The ConfigurationVersion of the PubSub configuration is "the time of the last
@@ -15,12 +19,22 @@ import (
 // made on the runtime directly (Server.PubSub) and the Methods of the Security
 // Key Service do not update it.
 
+// ErrPubSubVersionExhausted reports a change of the PubSub configuration whose
+// ConfigurationVersion is the last one of the UInt32 VersionTime: there is no
+// greater one (Part 4 §7.43). It comes with ua.StatusBadConfigurationError, and
+// the change is not made.
+var ErrPubSubVersionExhausted = errors.New("server: no ConfigurationVersion of the PubSub configuration is left")
+
 // nextPubSubVersion returns the ConfigurationVersion of a configuration that
 // changes now: "the new value shall be greater than the previous value" (Part 4
 // §7.43), also for two changes in a second or with a clock that was set back. The
 // caller holds the PubSub transaction.
-func (s *Server) nextPubSubVersion() uint32 {
-	return max(versionTime(time.Now()), s.ps.version.Load()+1)
+func (s *Server) nextPubSubVersion() (uint32, error) {
+	last := s.ps.version.Load()
+	if last == math.MaxUint32 {
+		return 0, fmt.Errorf("%w: %w", ErrPubSubVersionExhausted, ua.StatusBadConfigurationError)
+	}
+	return max(versionTime(time.Now()), last+1), nil
 }
 
 // setPubSubVersion makes v the ConfigurationVersion and notifies the monitored

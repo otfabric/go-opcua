@@ -153,6 +153,18 @@ var ErrPubSubChanged = errors.New("server: the PubSub configuration changed afte
 
 ErrPubSubChanged reports that the PubSub configuration changed after an update, which Revert therefore does not undo.
 
+```go
+var ErrPubSubOutcomeUnknown = errors.New("server: it is not known whether the PubSub configuration was stored")
+```
+
+ErrPubSubOutcomeUnknown is wrapped by an error of a [PubSubConfigurationStore](#type-pubsubconfigurationstore) after which the store may hold the configuration of the write or the one before.
+
+```go
+var ErrPubSubVersionExhausted = errors.New("server: no ConfigurationVersion of the PubSub configuration is left")
+```
+
+ErrPubSubVersionExhausted reports a change of the PubSub configuration whose ConfigurationVersion is the last one of the UInt32 VersionTime: there is no greater one (Part 4 §7.43). It comes with ua.StatusBadConfigurationError, and the change is not made.
+
 ## Functions
 
 ### func AlarmsConditionsSupported
@@ -4647,10 +4659,14 @@ type PubSubChange struct {
 	// top: the top-level fields, SecurityGroups or push targets changed too,
 	// which the hook does not see.
 
+	// topBefore are the top-level fields before, nil when they did not change.
+
 	// applied: the change is a CloseAndUpdate, which updates the
 	// ConfigurationVersion also when it changed nothing.
 
 	// version is the ConfigurationVersion the change gives the configuration.
+
+	// owe takes what Unsettled is called with.
 
 	// ids are the components before the change by path, for a
 	// PubSubConfigurationRestorer; nil for another hook.
@@ -4659,6 +4675,14 @@ type PubSubChange struct {
 ```
 
 PubSubChange is a change of the PubSub configuration a [PubSubConfigurationHook](#type-pubsubconfigurationhook) sees.
+
+#### func (PubSubChange) Unsettled
+
+```go
+func (ch *PubSubChange) Unsettled(settled func() bool)
+```
+
+Unsettled is for a [PubSubConfigurationHook](#type-pubsubconfigurationhook) that accepts the change and does not know whether its durable records have it, or owes them: the WriterGroups of the change do not publish until settled, which the server calls in the PubSub transaction, returns true. A restart then never finds a GroupVersion below one that was published (Part 14 §6.3.1.1.2, Part 4 §7.43).
 
 ### type PubSubComponentMove
 
@@ -4742,7 +4766,10 @@ type PubSubConfigurationStore interface {
 	// that: the configuration could not be restored. After an error the store must hold the
 	// configuration it held before, or refuse later writes until it does,
 	// so that a restarted server never starts with a change it did not
-	// apply. cfg leaves out the components with 0:NotPersisted TRUE and
+	// apply. An error that wraps [ErrPubSubOutcomeUnknown] says that it may
+	// hold cfg: if the change is one of WriterGroups the server then stores
+	// the configuration before again, and these do not publish until it did.
+	// cfg leaves out the components with 0:NotPersisted TRUE and
 	// those a [PubSubComponentOwner] keeps; the store does not keep it. It has
 	// the PublishedDataSets, the Connections, Enabled, the
 	// DefaultSecurityKeyServices, the ConfigurationProperties and the
@@ -6114,6 +6141,14 @@ func (s *Server) HTTPSCertificate() []byte
 ```
 
 HTTPSCertificate returns the certificate of the DefaultHttpsGroup, the TLS certificate of the opc.https and opc.wss endpoints of a server with push management (nil without one).
+
+#### func (Server) HoldPubSubConfiguration
+
+```go
+func (s *Server) HoldPubSubConfiguration() (release func(settled func() bool), err error)
+```
+
+HoldPubSubConfiguration keeps the WriterGroups that changes add, or whose DataSetWriters they change, from publishing until release is called, for a change of several steps whose durable records are written at its end: the GroupVersions of the steps between are not used, and that of the end is durable before it is published. With a settled function they publish once it returns true, as with [PubSubChange.Unsettled](#func-pubsubchange-unsettled). The other WriterGroups go on. It restores the configuration of [WithPubSubStore](#func-withpubsubstore) first, and returns the error of that; ua.StatusBadNotSupported without PubSub. release must be called outside of the PubSub transaction.
 
 #### func (Server) ImportNodeSetXML
 

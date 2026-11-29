@@ -510,9 +510,9 @@ func (p *PubSub) answersLocked(c *connection, req *message.DiscoveryRequest, now
 	return out
 }
 
-// answering tells whether the writer group announces its configuration.
-// p.mu is held.
-func answering(g *writerGroup) bool { return g.enc == encUADP && g.cancel != nil }
+// answering tells whether the writer group announces its configuration: not
+// while a change holds it back. p.mu is held.
+func answering(g *writerGroup) bool { return g.enc == encUADP && g.cancel != nil && !g.held }
 
 // groupAnswer is the DataSetWriter configuration of the writers ids of a group,
 // nil for all it has when it is sent.
@@ -624,7 +624,9 @@ func (p *PubSub) writerChanged(g *writerGroup, id uint16) {
 
 // publicGroup is the configuration of a writer group as announced: with the
 // writers ids (if writers), without the properties and the key services.
+// p.mu is held.
 func publicGroup(g *writerGroup, ids []uint16, writers bool) *ua.WriterGroupDataType {
+	g.use()
 	cfg := g.config()
 	cfg.GroupProperties = nil
 	cfg.SecurityKeyServices = nil
@@ -652,6 +654,9 @@ func connectionConfig(c *connection, groups, writers bool) *ua.PubSubConnectionD
 	cfg.WriterGroups = nil
 	if groups {
 		for _, g := range c.wgs {
+			if g.held {
+				continue
+			}
 			var ids []uint16
 			for _, w := range g.writers {
 				ids = append(ids, w.cfg.DataSetWriterID)

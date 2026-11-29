@@ -105,6 +105,7 @@ func (u *PubSubConfigurationUpdate) RevertMoves() ([]PubSubComponentMove, error)
 	f := u.f
 	f.m.s.ps.txn.Lock()
 	defer f.m.s.ps.txn.Unlock()
+	defer f.m.s.beginPubSubChange()()
 	if u.before == nil {
 		return nil, nil // reverted already
 	}
@@ -135,6 +136,7 @@ func (f *configFile) restoreLocked(ctx context.Context, before *ua.PubSubConfigu
 	s := f.m.s
 	after, ids := f.m.rt.Configuration(), s.componentsByPath()
 	if err := reconcileTo(f.m.rt, before); err != nil {
+		s.undoPubSub("that a Revert could not replace", after)
 		return nil, err
 	}
 	moved := movesBetween(ids, s.componentsByPath(), nil)
@@ -146,7 +148,7 @@ func (f *configFile) restoreLocked(ctx context.Context, before *ua.PubSubConfigu
 // fails, the top-level fields are those before too.
 func (s *Server) topChanged(top *pubsubTop, ch *PubSubChange, ids map[string]componentAt) error {
 	before := s.pubsubTop()
-	ch.top = ch.top || top != before
+	ch.top, ch.topBefore = ch.top || top != before, before
 	s.ps.top.Store(top)
 	h := s.pubsubHook()
 	ch.ids = s.restorerOnly(h, ids)
@@ -197,6 +199,7 @@ func (s *Server) changeLocked(rt *pubsub.PubSub, fn func(rt *pubsub.PubSub) erro
 	if err := s.restorePubSubLocked(); err != nil {
 		return err
 	}
+	defer s.beginPubSubChange()()
 	h := s.pubsubHook()
 	before, ids := rt.Configuration(), s.restorerSnapshot(h)
 	if err := fn(rt); err != nil {
@@ -254,11 +257,15 @@ type PubSubChange struct {
 	// top: the top-level fields, SecurityGroups or push targets changed too,
 	// which the hook does not see.
 	top bool
+	// topBefore are the top-level fields before, nil when they did not change.
+	topBefore *pubsubTop
 	// applied: the change is a CloseAndUpdate, which updates the
 	// ConfigurationVersion also when it changed nothing.
 	applied bool
 	// version is the ConfigurationVersion the change gives the configuration.
 	version uint32
+	// owe takes what Unsettled is called with.
+	owe func(settled func() bool)
 	// ids are the components before the change by path, for a
 	// PubSubConfigurationRestorer; nil for another hook.
 	ids map[string]componentAt
@@ -401,10 +408,15 @@ func (s *Server) pubsubChanged(h PubSubConfigurationHook, ch *PubSubChange) erro
 		}
 		h = nil
 	}
-	ch.version = s.nextPubSubVersion()
-	err := s.acceptChangeLocked(h, ch)
+	var err error
+	if ch.version, err = s.nextPubSubVersion(); err != nil {
+		s.undoChangeLocked("that has no ConfigurationVersion", h, ch)
+		return err
+	}
+	err = s.acceptChangeLocked(h, ch)
 	if err == nil {
 		s.setPubSubVersion(ch.version)
+		s.ps.unsettled, s.ps.broken = false, false
 	}
 	return err
 }
@@ -414,23 +426,28 @@ func (s *Server) acceptChangeLocked(h PubSubConfigurationHook, ch *PubSubChange)
 	if h == nil {
 		return s.storeChangeLocked(nil, ch)
 	}
+	ch.owe = s.owePubSub
 	err := h.PubSubConfigurationChanged(ch)
 	if err == nil {
 		return s.storeChangeLocked(h, ch)
 	}
-	if rerr := reconcilePubSub(s.PubSub(), ch.Before); rerr != nil {
-		s.cfg.logger.Error("pubsub: restoring the configuration a hook refused failed", "error", rerr)
-	}
-	if r, ok := h.(PubSubConfigurationRestorer); ok && ch.ids != nil {
-		if moved := movesBetween(ch.ids, s.componentsByPath(), nil); len(moved) > 0 {
-			r.PubSubConfigurationRestored(ch, moved)
-		}
-	}
+	s.undoChangeLocked("the hook refused", h, ch)
 	var sc ua.StatusCode
 	if !errors.As(err, &sc) {
 		err = fmt.Errorf("%w: %w", ua.StatusBadInternalError, err)
 	}
 	return err
+}
+
+// undoChangeLocked brings the runtime back to the configuration before the
+// change ch, which the hook h did not accept.
+func (s *Server) undoChangeLocked(what string, h PubSubConfigurationHook, ch *PubSubChange) {
+	s.undoPubSub("before a change "+what, ch.Before)
+	if r, ok := h.(PubSubConfigurationRestorer); ok && ch.ids != nil {
+		if moved := movesBetween(ch.ids, s.componentsByPath(), nil); len(moved) > 0 {
+			r.PubSubConfigurationRestored(ch, moved)
+		}
+	}
 }
 
 // storeChangeLocked writes the change ch, which the hook h (nil: none)
@@ -453,15 +470,19 @@ func (s *Server) storeChangeLocked(h PubSubConfigurationHook, ch *PubSubChange) 
 	if h != nil {
 		ids = s.componentsByPath()
 	}
-	if rerr := reconcileTo(rt, ch.Before); rerr != nil {
-		s.cfg.logger.Error("pubsub: restoring the configuration the store refused failed", "error", rerr)
+	s.undoPubSub("before a change the store refused", ch.Before)
+	if ch.topBefore != nil {
+		s.ps.top.Store(ch.topBefore)
 	}
 	if h != nil {
-		undo := &PubSubChange{Context: ch.Context, Before: ch.After, After: rt.Configuration(), Revert: true,
+		undo := &PubSubChange{Context: ch.Context, Before: ch.After, After: rt.Configuration(), Revert: true, owe: s.owePubSub,
 			Moved: movesBetween(ids, s.componentsByPath(), nil)}
 		if herr := h.PubSubConfigurationChanged(undo); herr != nil {
 			s.cfg.logger.Error("pubsub: the hook refused the undo of a change the store refused", "error", herr)
 		}
+	}
+	if errors.Is(err, ErrPubSubOutcomeUnknown) && s.ps.change.Holds() {
+		s.settlePubSubLocked(context.WithoutCancel(ch.Context))
 	}
 	return err
 }

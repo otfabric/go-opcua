@@ -49,6 +49,17 @@ type PubSub struct {
 	pdss    []*publishedDataSet
 	comps   map[ComponentID]component
 	seqs    sequenceRecords
+	// versions are the GroupVersions of the groups that were removed.
+	// changes counts the changes in progress (BeginChange), undos those that
+	// undo one; updating are the versions of the groups there were, and
+	// released is closed when the groups that are held back publish.
+	versions       versionRecords
+	changes, undos int
+	updating       []*groupVersions
+	released       chan struct{}
+	// standing is the configuration before the changes, nil without one that
+	// is in progress or did not publish.
+	standing *ua.PubSubConfigurationDataType
 	// reqSeq numbers the RequestIds of CallAction (guarded by mu);
 	// actNonces the secured action requests, which actMu sends in the
 	// order of their nonces.
@@ -641,6 +652,25 @@ func (p *PubSub) Lookup(kind ComponentKind, parent ComponentID, name string) (Co
 func (p *PubSub) Configuration() *ua.PubSubConfigurationDataType {
 	p.lock()
 	defer p.unlock()
+	p.useVersions(p.writerGroups()...)
+	return p.configuration()
+}
+
+// StandingConfiguration is [PubSub.Configuration], but the one before a change
+// that is in progress ([PubSub.BeginChange]) or that ended without publishing.
+// The caller does not change it.
+func (p *PubSub) StandingConfiguration() *ua.PubSubConfigurationDataType {
+	p.lock()
+	defer p.unlock()
+	if p.standing != nil {
+		return p.standing
+	}
+	p.useVersions(p.writerGroups()...)
+	return p.configuration()
+}
+
+// configuration is Configuration. p.mu is held.
+func (p *PubSub) configuration() *ua.PubSubConfigurationDataType {
 	cfg := &ua.PubSubConfigurationDataType{Enabled: p.enabled}
 	for _, d := range p.pdss {
 		cfg.PublishedDataSets = append(cfg.PublishedDataSets, d.config())

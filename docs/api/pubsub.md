@@ -104,6 +104,18 @@ var ErrClosed = errors.New("pubsub: runtime closed")
 ErrClosed is returned by operations on a closed runtime.
 
 ```go
+var ErrGroupVersionExhausted = errors.New("pubsub: no GroupVersion is left")
+```
+
+ErrGroupVersionExhausted reports a change of the layout of a WriterGroup whose GroupVersion is the last one of the UInt32 VersionTime: there is no greater one (Part 4 §7.43). It comes with ua.StatusBadConfigurationError.
+
+```go
+var ErrGroupVersionLower = errors.New("pubsub: the GroupVersion is lower than that of the WriterGroup")
+```
+
+ErrGroupVersionLower reports a change that gives a WriterGroup a GroupVersion below the one it has (Part 4 §7.43: "If the version is updated, the new value shall be greater than the previous value"). It comes with ua.StatusBadConfigurationError.
+
+```go
 var ErrNotRunning = errors.New("pubsub: runtime not running")
 ```
 
@@ -359,6 +371,14 @@ func StatusCodeOf(err error) ua.StatusCode
 
 StatusCodeOf maps an error of this package to the StatusCode a server returns for it: the wrapped ua.StatusCode, or Bad\_InternalError.
 
+### func StoredGroupLayout
+
+```go
+func StoredGroupLayout(g *ua.WriterGroupDataType) []byte
+```
+
+StoredGroupLayout returns the layout [WithGroupLayout](#func-withgrouplayout) gave g, nil for none; an empty one is that of no group.
+
 ### func Target
 
 ```go
@@ -382,6 +402,14 @@ func Validate(cfg *ua.PubSubConfigurationDataType) error
 ```
 
 Validate checks a PubSub configuration and returns the first problem as a [\*ConfigError](#type-configerror). A configuration that passes can still fail at run time, for example when its transport cannot be opened.
+
+### func WithGroupLayout
+
+```go
+func WithGroupLayout(g *ua.WriterGroupDataType, layout []byte) *ua.WriterGroupDataType
+```
+
+WithGroupLayout returns a copy of the configuration g of a WriterGroup for a store, whose GroupVersion is that of layout ([PubSub.GroupLayout](#func-pubsub-grouplayout)): in the GroupProperties, under a key of its own. A layout is needed where g does not tell it, as it is stored without some of its DataSetWriters. Without layout (nil) the copy has none, as the configuration of a runtime.
 
 ### func WriterGroup
 
@@ -569,6 +597,34 @@ type ActionTarget struct {
 ```
 
 ActionTarget addresses an Action target of a Responder for [PubSub.CallAction](#func-pubsub-callaction).
+
+### type Change
+
+```go
+type Change struct {
+	// contains filtered or unexported fields
+}
+```
+
+Change is a change of the configuration that is in progress. While there is one, the WriterGroups it adds and those whose DataSetWriters it changes do not publish and are not announced, and what it changes does not use their GroupVersions: a change that is undone before it ends leaves them as they were. The other components go on.
+
+A Change is for one that changes its configuration in several steps, or that may have to undo it, as the server does that stores it first.
+
+#### func (Change) End
+
+```go
+func (c *Change) End(publish bool)
+```
+
+End ends the change. With publish the WriterGroups it held back publish, with the GroupVersion they have now. Without, they stay held back until a later change ends with publish: the caller does not know yet whether the configuration is the one that stands. End does nothing the second time.
+
+#### func (Change) Holds
+
+```go
+func (c *Change) Holds() bool
+```
+
+Holds reports whether WriterGroups are held back, by this change or one before it that ended without publishing.
 
 ### type ComponentID
 
@@ -1025,7 +1081,7 @@ type Event struct {
 }
 ```
 
-Event reports a change of the runtime: a component that was added or removed, or a state transition. Events are delivered in order to the handlers given with [WithEventHandler](#func-witheventhandler), outside the runtime's lock.
+Event reports a change of the runtime: a component that was added or removed, a state transition, or another GroupVersion. Events are delivered in order to the handlers given with [WithEventHandler](#func-witheventhandler), outside the runtime's lock.
 
 ### type EventSource
 
@@ -1055,6 +1111,10 @@ const (
 	EventRemoved
 	// EventStateChanged reports a state transition.
 	EventStateChanged
+	// EventGroupVersionChanged reports a WriterGroup that has another
+	// GroupVersion: the layout of its NetworkMessages changed (Part 14
+	// §6.3.1.1.2).
+	EventGroupVersionChanged
 )
 ```
 
@@ -1427,6 +1487,14 @@ type PubSub struct {
 	// subscriptions) collected under mu; unlock runs them after releasing
 	// it, in order.
 
+	// versions are the GroupVersions of the groups that were removed.
+	// changes counts the changes in progress (BeginChange), undos those that
+	// undo one; updating are the versions of the groups there were, and
+	// released is closed when the groups that are held back publish.
+
+	// standing is the configuration before the changes, nil without one that
+	// is in progress or did not publish.
+
 	// reqSeq numbers the RequestIds of CallAction (guarded by mu);
 	// actNonces the secured action requests, which actMu sends in the
 	// order of their nonces.
@@ -1499,6 +1567,22 @@ func (p *PubSub) AddWriterGroup(conn ComponentID, cfg *ua.WriterGroupDataType) (
 ```
 
 AddWriterGroup adds a WriterGroup (with its DataSetWriters) to a connection.
+
+#### func (PubSub) BeginChange
+
+```go
+func (p *PubSub) BeginChange() *Change
+```
+
+BeginChange begins a change of the configuration, which is made with the other methods of the runtime. A change that gives a WriterGroup it removed and adds again a lower GroupVersion than it had is refused (ErrGroupVersionLower).
+
+#### func (PubSub) BeginUndo
+
+```go
+func (p *PubSub) BeginUndo() *Change
+```
+
+BeginUndo is [PubSub.BeginChange](#func-pubsub-beginchange) of a change that brings back an earlier configuration: a lower GroupVersion that this gives a WriterGroup is replaced by the one the group has, if its layout stays, or by a greater one.
 
 #### func (PubSub) CallAction
 
@@ -1608,6 +1692,22 @@ func (p *PubSub) GateSecurityGroup(securityGroupID string)
 
 GateSecurityGroup sets the restart gate of a SecurityGroup: from now on its writer groups secure messages, and its reader groups accept them, only with a key it saw coming before it became current (see the package documentation of the gate in keygate.go). An application that restores secured groups after a restart, as the persistent ConnectionEndpoints of OPC UA FX do, sets it before it enables them. The gate stays for the life of the runtime; setting it again does nothing.
 
+#### func (PubSub) GroupLayout
+
+```go
+func (p *PubSub) GroupLayout(id ComponentID) (version uint32, layout []byte, err error)
+```
+
+GroupLayout returns the GroupVersion of a WriterGroup and what identifies the layout it is of, for a store that keeps both ([WithGroupLayout](#func-withgrouplayout)); 0 and nil for a group without one. Unlike [PubSub.GroupVersion](#func-pubsub-groupversion) it is that of a change that is in progress.
+
+#### func (PubSub) GroupVersion
+
+```go
+func (p *PubSub) GroupVersion(id ComponentID) (uint32, error)
+```
+
+GroupVersion returns the GroupVersion of a WriterGroup, 0 if it has none: that before a change that is in progress.
+
 #### func (PubSub) KeySource
 
 ```go
@@ -1714,6 +1814,14 @@ func (p *PubSub) ResetDiagnostics(id ComponentID) error
 
 ResetDiagnostics sets the counters of the diagnostics object of a component (or, with Root, of the runtime) back to 0 (the Reset method, Part 14 §9.1.11.3). It does not reset the counters of the children, nor the [Counters](#type-counters) of [PubSub.Status](#func-pubsub-status).
 
+#### func (PubSub) RestoreGroupVersions
+
+```go
+func (p *PubSub) RestoreGroupVersions(cfg *ua.PubSubConfigurationDataType)
+```
+
+RestoreGroupVersions tells the runtime that the GroupVersions of cfg, a valid configuration an earlier run of it stored, were used: for the layout a group was stored with ([WithGroupLayout](#func-withgrouplayout)), or for the one it has in cfg. The WriterGroups of cfg that are added then keep theirs, in whatever steps they get their DataSetWriters; one with another layout in the end gets a greater GroupVersion.
+
 #### func (PubSub) Running
 
 ```go
@@ -1753,6 +1861,14 @@ func (p *PubSub) SetKeySource(securityGroupID string, ks security.KeySource)
 ```
 
 SetKeySource sets (or, with nil, removes) the keys of a SecurityGroup at run time, for example when a Security Key Service pushes new keys. The restart gate of the SecurityGroup (GateSecurityGroup) stays; it forgets the future keys it saw from the old source.
+
+#### func (PubSub) StandingConfiguration
+
+```go
+func (p *PubSub) StandingConfiguration() *ua.PubSubConfigurationDataType
+```
+
+StandingConfiguration is [PubSub.Configuration](#func-pubsub-configuration), but the one before a change that is in progress ([PubSub.BeginChange](#func-pubsub-beginchange)) or that ended without publishing. The caller does not change it.
 
 #### func (PubSub) Start
 

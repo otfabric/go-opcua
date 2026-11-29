@@ -380,14 +380,17 @@ func EnableConnections(srv *server.Server, ns Namespaces, opts ConnectionOptions
 		c.applyStored()
 		// Restore, then announce SupportsPersistence, then follow the
 		// other configuration mechanisms (design §4.1, §4.5).
+		release := c.hold()
 		c.restoreAll()
 		if err := c.setSupportsPersistence(); err != nil {
 			// Nothing owns what the restore brought back: it goes, the
 			// records stay for the next start.
 			c.undoRestoreAll()
+			release(false)
 			return nil, fmt.Errorf("%w: SupportsPersistence: %w", ErrConnections, err)
 		}
 		srv.SetPubSubConfigurationHook(c.pers)
+		release(true)
 	}
 	if k := opts.SecurityKeys; k != nil {
 		po := *k
