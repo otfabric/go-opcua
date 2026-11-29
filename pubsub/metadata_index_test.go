@@ -147,6 +147,8 @@ func TestNetworkMetaDataFieldCountIsBounded(t *testing.T) {
 	cleanup.Register(t, func() { _ = p.Close() })
 	cid := mustID(t, p, KindConnection, Root, "sub")
 	rid := mustID(t, p, KindDataSetReader, mustID(t, p, KindReaderGroup, cid, "rg"), "r")
+	// A message before the reader runs is nobody's.
+	waitState(t, p, rid, ua.PubSubStatePreOperational)
 
 	metaData := func(fields int, major uint32) []byte {
 		var b strings.Builder
