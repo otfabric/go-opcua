@@ -27,6 +27,15 @@ func notPersistedOf(props []*ua.KeyValuePair) (value, ok bool) {
 	return false, false
 }
 
+// withNotPersisted returns props with 0:NotPersisted, which has the value v
+// where props do not state it.
+func withNotPersisted(props []*ua.KeyValuePair, v bool) []*ua.KeyValuePair {
+	if _, explicit := notPersistedOf(props); explicit {
+		return props
+	}
+	return append(slices.Clone(props), &ua.KeyValuePair{Key: &ua.QualifiedName{Name: notPersistedKey.Name}, Value: ua.MustVariant(v)})
+}
+
 // propsRef points at the configuration properties of one component of a
 // PubSubConfiguration2DataType.
 type propsRef struct {
@@ -110,18 +119,14 @@ func (x *run) fillNotPersisted(a *acRun) {
 				fail(u.persistent, u.transient)
 				continue
 			}
-			if !explicit {
-				*props = append(slices.Clone(*props), &ua.KeyValuePair{Key: &ua.QualifiedName{Name: notPersistedKey.Name}, Value: ua.MustVariant(want)})
-			}
+			*props = withNotPersisted(*props, want)
 		default:
 			// A parent of a persistent endpoint's reader or writer.
 			if explicit && v {
 				fail(u.persistent)
 				continue
 			}
-			if !explicit {
-				*props = append(slices.Clone(*props), &ua.KeyValuePair{Key: &ua.QualifiedName{Name: notPersistedKey.Name}, Value: ua.MustVariant(false)})
-			}
+			*props = withNotPersisted(*props, false)
 		}
 	}
 }

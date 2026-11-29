@@ -398,6 +398,14 @@ func TestAdoptionE2E(t *testing.T) {
 			w, _ := referenced(t, b, ep, "DataSetWriter")
 			setProperty(t, b, w, "KeyFrameCount", uint32(99))
 		}},
+		{"writer properties changed are not adopted", func(t *testing.T, b *ac, ep *ua.NodeID) {
+			w, _ := referenced(t, b, ep, "DataSetWriter")
+			setProperty(t, b, w, "DataSetWriterProperties", []*ua.ExtensionObject{})
+		}},
+		{"reader properties changed are not adopted", func(t *testing.T, b *ac, ep *ua.NodeID) {
+			r, _ := referenced(t, b, ep, "DataSetReader")
+			setProperty(t, b, r, "DataSetReaderProperties", []*ua.ExtensionObject{})
+		}},
 		{"writer group changed is not adopted", func(t *testing.T, b *ac, ep *ua.NodeID) {
 			w, _ := referenced(t, b, ep, "DataSetWriter")
 			cid, ok := b.srv.PubSubComponentID(w)

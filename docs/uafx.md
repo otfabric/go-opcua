@@ -1775,13 +1775,14 @@ as its Mode needs, of the configured Names (ToDataSetReader,
 ToDataSetWriter), the ControlGroups it controls (Controls, §6.5.2), and
 the PubSub configuration of the run (OPC 10000-14 §9.1.4–§9.1.8) as the
 address space shows it: of the DataSetWriter (DataSetWriterId,
-DataSetFieldContentMask, KeyFrameCount), its WriterGroup (WriterGroupId,
+DataSetFieldContentMask, KeyFrameCount, DataSetWriterProperties), its WriterGroup (WriterGroupId,
 PublishingInterval, KeepAliveTime, Priority, HeaderLayoutUri,
 SecurityMode, SecurityGroupId, SecurityKeyServices) and PubSubConnection (PublisherId,
 TransportProfileUri, Address), the Variables of its PublishedDataSet, and
 of the DataSetReader (PublisherId, WriterGroupId, DataSetWriterId,
 DataSetFieldContentMask, MessageReceiveTimeout, KeyFrameCount,
-HeaderLayoutUri, SecurityMode, SecurityGroupId, SecurityKeyServices), the PubSubConnection of
+HeaderLayoutUri, SecurityMode, SecurityGroupId, SecurityKeyServices,
+DataSetReaderProperties), the PubSubConnection of
 its ReaderGroup, and its TargetVariables. Also compared: the
 MaxNetworkMessageSize and the UADP MessageSettings (GroupVersion when the
 configuration sets it, DataSetOrdering, NetworkMessageContentMask,
@@ -1801,7 +1802,10 @@ Optional members, not the structure it is configured with (OPC 10000-14
 field, in their order; an AutomationComponent that has others, or some where
 the configuration has none, is refused, and so is an endpoint of a
 SecurityGroup the run had to add to the SKS, as its keys are of an earlier
-one. An id the Manager allocates is
+one.DataSetWriterProperties and DataSetReaderProperties (OPC 10000-14
+§6.2.4.4, §6.2.9.12) are compared in their order with those the run sends,
+with the 0:NotPersisted it sets from IsPersistent; one the AutomationComponent
+does not show the value of (a password) is not proven equal. An id the Manager allocates is
 compared with the one the AC has where the configuration leaves it to
 the AC, and a reader is adopted only with the ids of the writer it
 subscribes to as adopted. A writer or reader changed, or replaced, under

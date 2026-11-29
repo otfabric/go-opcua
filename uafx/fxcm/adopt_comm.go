@@ -25,15 +25,15 @@ import (
 // what the run would configure:
 //
 //   - the DataSetWriter (DataSetWriterId, DataSetFieldContentMask,
-//     KeyFrameCount), its WriterGroup (WriterGroupId, PublishingInterval,
+//     KeyFrameCount, DataSetWriterProperties), its WriterGroup (WriterGroupId, PublishingInterval,
 //     KeepAliveTime, Priority, HeaderLayoutUri, SecurityMode,
 //     SecurityGroupId, SecurityKeyServices), its PubSubConnection (PublisherId,
 //     TransportProfileUri, Address Url) and the PublishedData of the
 //     PublishedDataSet that feeds it (DataSetToWriter);
 //   - the DataSetReader (PublisherId, WriterGroupId, DataSetWriterId,
 //     DataSetFieldContentMask, MessageReceiveTimeout, KeyFrameCount,
-//     HeaderLayoutUri, SecurityMode, SecurityGroupId, SecurityKeyServices),
-//     the TargetVariables of its SubscribedDataSet and its PubSubConnection
+//     HeaderLayoutUri, SecurityMode, SecurityGroupId, SecurityKeyServices,
+//     DataSetReaderProperties), the TargetVariables of its SubscribedDataSet and its PubSubConnection
 //     (TransportProfileUri, Address Url).
 //
 // Identifiers the configuration leaves to be allocated (a WriterGroupId or
@@ -71,11 +71,11 @@ var (
 		"SecurityKeyServices",
 	}
 	rgroupProps = []string{"SecurityMode", "SecurityGroupId", "MaxNetworkMessageSize", "SecurityKeyServices"}
-	writerProps = []string{"DataSetWriterId", "DataSetFieldContentMask", "KeyFrameCount"}
+	writerProps = []string{"DataSetWriterId", "DataSetFieldContentMask", "KeyFrameCount", "DataSetWriterProperties"}
 	readerProps = []string{
 		"PublisherId", "WriterGroupId", "DataSetWriterId", "DataSetFieldContentMask", "MessageReceiveTimeout",
 		"KeyFrameCount", "HeaderLayoutUri", "SecurityMode", "SecurityGroupId", "DataSetMetaData",
-		"SecurityKeyServices",
+		"SecurityKeyServices", "DataSetReaderProperties",
 	}
 	// optionalProps are left out of what is read when the AC does not have
 	// them (Part 14 §9.1.6.2 Table 275, §9.1.8.2 Table 291).
@@ -261,11 +261,12 @@ func parentOf(ctx context.Context, t *target, n *ua.NodeID, ref uint32) (*ua.Nod
 // (prepareComm), gives it; why says what differs.
 func sameComm(cfg *ua.PubSubConfiguration2DataType, ep *epRun, c *commActual) (ok bool, why string) {
 	_, l := pubsubOf(ep.e)
-	return sameCommAt(cfg, l, c)
+	return sameCommAt(cfg, l, ep.e.conf.IsPersistent, c)
 }
 
-// sameCommAt is sameComm for the CommunicationLinks l of the endpoint.
-func sameCommAt(cfg *ua.PubSubConfiguration2DataType, l *uafx.PubSubCommunicationLinkConfiguration, c *commActual) (ok bool, why string) {
+// sameCommAt is sameComm for the CommunicationLinks l and the IsPersistent of
+// the endpoint.
+func sameCommAt(cfg *ua.PubSubConfiguration2DataType, l *uafx.PubSubCommunicationLinkConfiguration, persistent bool, c *commActual) (ok bool, why string) {
 	if cfg == nil || l == nil {
 		return true, ""
 	}
@@ -285,6 +286,8 @@ func sameCommAt(cfg *ua.PubSubConfiguration2DataType, l *uafx.PubSubCommunicatio
 			return false, "the DataSetFieldContentMask of its DataSetWriter"
 		case !sameU32(c.writer["KeyFrameCount"], w.KeyFrameCount):
 			return false, "the KeyFrameCount of its DataSetWriter"
+		case !sameShownProperties(c.writer["DataSetWriterProperties"], withNotPersisted(w.DataSetWriterProperties, !persistent)):
+			return false, "the DataSetWriterProperties of its DataSetWriter"
 		case g.WriterGroupID != 0 && !sameU16(c.group["WriterGroupId"], g.WriterGroupID):
 			return false, "its WriterGroupId"
 		case !sameF64(c.group["PublishingInterval"], g.PublishingInterval):
@@ -352,6 +355,8 @@ func sameCommAt(cfg *ua.PubSubConfiguration2DataType, l *uafx.PubSubCommunicatio
 			return false, "the SecurityKeyServices of its DataSetReader"
 		case !sameMetaData(c.reader["DataSetMetaData"], r.DataSetMetaData):
 			return false, "the DataSetMetaData of its DataSetReader"
+		case !sameShownProperties(c.reader["DataSetReaderProperties"], withNotPersisted(r.DataSetReaderProperties, !persistent)):
+			return false, "the DataSetReaderProperties of its DataSetReader"
 		case !sameI32(c.rgroup["SecurityMode"], int32(rg.SecurityMode)):
 			return false, "the SecurityMode of its ReaderGroup"
 		case !sameStr(c.rgroup["SecurityGroupId"], rg.SecurityGroupID):
@@ -449,16 +454,32 @@ func sameConn(have map[string]*ua.Variant, want *ua.PubSubConnectionDataType) bo
 // the same order (Part 14 §6.2.5.4). An absent Property and a null one are
 // the empty array.
 func sameServices(have *ua.Variant, want []*ua.EndpointDescription) bool {
-	var eps []*ua.ExtensionObject
-	switch v := valueOf(have).(type) {
-	case nil:
-	case []*ua.ExtensionObject:
-		eps = v
-	default:
-		return false
-	}
-	return slices.EqualFunc(eps, want, func(h *ua.ExtensionObject, w *ua.EndpointDescription) bool {
+	eps, ok := structuresOf(have)
+	return ok && slices.EqualFunc(eps, want, func(h *ua.ExtensionObject, w *ua.EndpointDescription) bool {
 		return w != nil && sameEO(h, ua.NewExtensionObject(w))
+	})
+}
+
+// structuresOf are the elements of v, an array of a structure; an absent
+// Property and a null one are the empty array.
+func structuresOf(v *ua.Variant) ([]*ua.ExtensionObject, bool) {
+	if valueOf(v) == nil {
+		return nil, true
+	}
+	eos, ok := valueOf(v).([]*ua.ExtensionObject)
+	return eos, ok
+}
+
+// sameShownProperties reports whether have, the DataSetWriterProperties or
+// DataSetReaderProperties of a component, are want: the same KeyValuePairs in
+// the same order (Part 14 §6.2.4.4, §6.2.9.12). Library interpretation: a
+// property without a value in want is not proven equal, as the AC may show a
+// property without its value ("properties may contain information that should
+// not be visible", §6.2.2).
+func sameShownProperties(have *ua.Variant, want []*ua.KeyValuePair) bool {
+	kvs, ok := structuresOf(have)
+	return ok && slices.EqualFunc(kvs, want, func(h *ua.ExtensionObject, w *ua.KeyValuePair) bool {
+		return w != nil && valueOf(w.Value) != nil && sameEO(h, ua.NewExtensionObject(w))
 	})
 }
 
