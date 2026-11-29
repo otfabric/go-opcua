@@ -1151,20 +1151,15 @@ The importer handles:
 - Node attributes (BrowseName, DisplayName, Description, etc.)
 - For variables: the `<Value>` (decoded with `ua.DecodeXML`, see
   [JSON and XML Data Encodings](encodings.md)), `DataType` (NodeId or alias),
-  `ValueRank`, `ArrayDimensions` and `AccessLevel`
+  `ValueRank`, `ArrayDimensions`, `AccessLevel` and `UserAccessLevel`
 - Aliases
 - For DataTypes: the `DataTypeDefinition` Attribute (see below)
 
 `DataType` and `ValueRank` get the defaults of the NodeSet schema
-(`BaseDataType`, scalar) when the attribute is absent, and so does
-`AccessLevel`: `CurrentRead` (UANodeSet.xsd default `1`, Part 3 §5.6.2). A
-variable is writable by clients only where the NodeSet says so
-(`AccessLevel="3"`). The `UserAccessLevel`, `UserWriteMask` and
-`UserExecutable` of a NodeSet are "Not used" (Part 6 Annex F): the
-Attributes are the AccessLevel, the WriteMask and the Executable of the
-node, and `RolePermissions` or the AccessController say which user may do
-what. The Variables of namespace 0, and the ApplicationsExclude and
-EndpointsExclude of the roles of other models, stay `CurrentRead`. Server code still updates the value
+(`BaseDataType`, scalar) when the attribute is absent, and so do
+`AccessLevel` and `UserAccessLevel`: `CurrentRead` (UANodeSet.xsd default
+`1`, Part 3 §5.6.2). A variable is writable by clients only where the
+NodeSet says so (`AccessLevel="3"`). Server code still updates the value
 of a read-only variable with `Node.SetAttribute`, which does not apply the
 AccessLevel (see below). A `<Value>` that cannot be decoded - or
 whose structure type is not registered - is logged and skipped; it does not
