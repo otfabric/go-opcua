@@ -159,6 +159,12 @@ var ErrPubSubOutcomeUnknown = errors.New("server: it is not known whether the Pu
 
 ErrPubSubOutcomeUnknown is wrapped by an error of a [PubSubConfigurationStore](#type-pubsubconfigurationstore) after which the store may hold the configuration of the write or the one before.
 
+```go
+var ErrPubSubVersionExhausted = errors.New("server: no ConfigurationVersion of the PubSub configuration is left")
+```
+
+ErrPubSubVersionExhausted reports a change of the PubSub configuration whose ConfigurationVersion is the last one of the UInt32 VersionTime: there is no greater one (Part 4 §7.43). It comes with ua.StatusBadConfigurationError, and the change is not made.
+
 ## Functions
 
 ### func AlarmsConditionsSupported
@@ -6130,6 +6136,14 @@ func (s *Server) HTTPSCertificate() []byte
 ```
 
 HTTPSCertificate returns the certificate of the DefaultHttpsGroup, the TLS certificate of the opc.https and opc.wss endpoints of a server with push management (nil without one).
+
+#### func (Server) HoldPubSubConfiguration
+
+```go
+func (s *Server) HoldPubSubConfiguration() (release func(settled func() bool), err error)
+```
+
+HoldPubSubConfiguration keeps the WriterGroups that changes add, or whose DataSetWriters they change, from publishing until release is called, for a change of several steps whose durable records are written at its end: the GroupVersions of the steps between are not used, and that of the end is durable before it is published. With a settled function they publish once it returns true, as with [PubSubChange.Unsettled](#func-pubsubchange-unsettled). The other WriterGroups go on. It restores the configuration of [WithPubSubStore](#func-withpubsubstore) first, and returns the error of that; ua.StatusBadNotSupported without PubSub. release must be called outside of the PubSub transaction.
 
 #### func (Server) ImportNodeSetXML
 

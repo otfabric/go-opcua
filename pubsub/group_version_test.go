@@ -691,7 +691,7 @@ func TestRestoreGroupVersions(t *testing.T) {
 		ds, _ := e2eData(t)
 		p, err := New(NewConfiguration(stored.PublishedDataSets), WithDataSource(ds))
 		require.NoError(t, err)
-		require.NoError(t, p.RestoreGroupVersions(stored))
+		p.RestoreGroupVersions(stored)
 		c.steps(p)
 		require.NoError(t, p.Start(context.Background()))
 		if c.same {
@@ -704,7 +704,7 @@ func TestRestoreGroupVersions(t *testing.T) {
 
 	// Of a group the runtime has.
 	p, _ := vRuntime(t, vGroup(0, 1), true)
-	require.NoError(t, p.RestoreGroupVersions(stored))
+	p.RestoreGroupVersions(stored)
 	_, err := p.AddDataSetWriter(wgID(t, p), vWriter(2))
 	require.NoError(t, err)
 	require.Equal(t, v, vOf(t, p))
@@ -713,9 +713,122 @@ func TestRestoreGroupVersions(t *testing.T) {
 	require.NoError(t, err)
 	cfg.Connections[0].WriterGroups[0].MessageSettings.Value.(*ua.UADPWriterGroupMessageDataType).GroupVersion = 0
 	cfg.Connections[0].WriterGroups[0].DataSetWriters[0].MessageSettings = nil
-	require.NoError(t, p.RestoreGroupVersions(cfg))
-	cfg.Connections[0].Name = ""
-	require.Error(t, p.RestoreGroupVersions(cfg))
+	p.RestoreGroupVersions(cfg)
+}
+
+// A store keeps a GroupVersion with the layout it is of where the stored
+// configuration does not tell it (Part 14 §6.3.1.1.2, Part 4 §7.43).
+func TestStoredGroupLayout(t *testing.T) {
+	t.Parallel()
+	p, _ := vRuntime(t, vGroup(10, 1, 2), true)
+	v, layout, err := p.GroupLayout(wgID(t, p))
+	require.NoError(t, err)
+	require.Equal(t, uint32(10), v)
+	require.Len(t, layout, 32)
+	// That of a change in progress.
+	c := p.BeginChange()
+	wid := mustID(t, p, KindDataSetWriter, wgID(t, p), "w2")
+	require.NoError(t, p.RemoveDataSetWriter(wid))
+	v1, one, err := p.GroupLayout(wgID(t, p))
+	require.NoError(t, err)
+	require.NotEqual(t, layout, one)
+	require.NotZero(t, v1)
+	c.End(true)
+	_, _, err = p.GroupLayout(99)
+	require.ErrorIs(t, err, ua.StatusBadNotFound)
+	json := brokerConnection("broker", memURL(t), "5", MappingJSON)
+	cid, err := p.AddConnection(AttachWriterGroups(json, JSONWriterGroup("wg", 8, time.Second, "topic")))
+	require.NoError(t, err)
+	v, layout, err = p.GroupLayout(mustID(t, p, KindWriterGroup, cid, "wg"))
+	require.NoError(t, err)
+	require.Zero(t, v)
+	require.Nil(t, layout)
+
+	layout = []byte("layout")
+	g := vGroup(10, 1)
+	require.Nil(t, StoredGroupLayout(g))
+	x := WithGroupLayout(g, layout)
+	require.Equal(t, layout, StoredGroupLayout(x))
+	require.Nil(t, g.GroupProperties)
+	x = WithGroupLayout(x, one)
+	require.Equal(t, one, StoredGroupLayout(x))
+	require.Len(t, x.GroupProperties, 1)
+	require.Equal(t, g, WithGroupLayout(x, nil))
+	g.GroupProperties = []*ua.KeyValuePair{nil, {}, {Key: &ua.QualifiedName{Name: "Other"}, Value: ua.MustVariant(true)}}
+	require.Equal(t, g, WithGroupLayout(WithGroupLayout(g, layout), nil))
+	// One that is empty or cannot be read is of no group.
+	require.Equal(t, []byte{}, StoredGroupLayout(WithGroupLayout(g, []byte{})))
+	key := groupLayoutKey
+	for _, v := range []*ua.Variant{nil, ua.MustVariant("x"), {}} {
+		g.GroupProperties = []*ua.KeyValuePair{{Key: &key, Value: v}}
+		require.Equal(t, []byte{}, StoredGroupLayout(g))
+	}
+}
+
+// A restored GroupVersion is that of the layout it was stored with.
+func TestRestoreGroupVersionsLayout(t *testing.T) {
+	t.Parallel()
+	old, _ := vRuntime(t, vGroup(0, 1, 2), true)
+	_, both, err := old.GroupLayout(wgID(t, old))
+	require.NoError(t, err)
+	// The store has the group without the second DataSetWriter.
+	restore := func(p *PubSub, v uint32, layout []byte) {
+		cfg, err := clone(p.Configuration())
+		require.NoError(t, err)
+		g := vGroup(v, 1)
+		cfg.Connections[0].WriterGroups[0] = WithGroupLayout(g, layout)
+		p.RestoreGroupVersions(cfg)
+	}
+	second := func(p *PubSub) {
+		_, err := p.AddDataSetWriter(wgID(t, p), vWriter(2))
+		require.NoError(t, err)
+	}
+	for name, c := range map[string]struct {
+		layout []byte
+		second bool
+		same   bool
+	}{
+		"the stored layout":    {both, true, true},
+		"another layout":       {both, false, false},
+		"an unknown layout":    {[]byte{}, true, false},
+		"that of the store":    {nil, false, true},
+		"more than the store":  {nil, true, false},
+		"a layout of no group": {[]byte("short"), false, false},
+	} {
+		// A group the runtime does not have yet.
+		p, _ := vRuntime(t, vGroup(0, 1), true)
+		conn := p.Configuration().Connections[0]
+		require.NoError(t, p.RemoveConnection(mustID(t, p, KindConnection, Root, "pub")))
+		stored := *conn
+		stored.WriterGroups = []*ua.WriterGroupDataType{WithGroupLayout(vGroup(math.MaxUint32-9, 1), c.layout)}
+		p.RestoreGroupVersions(NewConfiguration(p.Configuration().PublishedDataSets, &stored))
+		conn.WriterGroups[0] = vGroup(0, 1)
+		_, err = p.AddConnection(conn)
+		require.NoError(t, err)
+		if c.second {
+			second(p)
+		}
+		require.NoError(t, p.Start(context.Background()))
+		if c.same {
+			require.Equal(t, uint32(math.MaxUint32-9), vOf(t, p), name)
+		} else {
+			require.Equal(t, uint32(math.MaxUint32-8), vOf(t, p), name)
+		}
+		require.NoError(t, p.Close())
+	}
+
+	// A group the runtime has, whose version the store knows as used.
+	p, _ := vRuntime(t, vGroup(10, 1), true)
+	restore(p, 10, both)
+	second(p)
+	require.Equal(t, uint32(10), vOf(t, p), "the version of the stored layout")
+	// A lower version has been replaced since, and is not used again.
+	p, _ = vRuntime(t, vGroup(10, 1), false)
+	require.Equal(t, uint32(10), vOf(t, p))
+	restore(p, 9, both)
+	require.Equal(t, uint32(10), vOf(t, p))
+	second(p)
+	require.Greater(t, vOf(t, p), uint32(10))
 }
 
 // Concurrent changes, of which each is one version of its own.

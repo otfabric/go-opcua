@@ -450,7 +450,7 @@ func (c *Connections) restoreOne(r *epRecord, comps map[string]*compRecord) (e *
 		var cid pubsub.ComponentID
 		err := c.change(func(rt *pubsub.PubSub) error {
 			var err error
-			cid, err = addComponent(rt, kind, parent, configValue(cr))
+			cid, err = addComponent(rt, kind, parent, restoredConfig(cr))
 			return err
 		})
 		if err != nil {
@@ -750,6 +750,9 @@ func (c *Connections) RetryRestore(ctx context.Context, id string) error {
 	if c.closed.Load() {
 		return fmt.Errorf("%w: the connections are closed", ErrQuarantine)
 	}
+	// What was not published since it was quarantined goes on with the
+	// GroupVersion of its record.
+	defer c.hold()(true)
 	p.mu.Lock()
 	// Namespaces may have been added since: component records that did
 	// not map then may now.
@@ -785,6 +788,7 @@ func (c *Connections) RetryRestore(ctx context.Context, id string) error {
 	delete(p.quar, id)
 	comps := p.comps
 	p.mu.Unlock()
+	p.restoreVersions()
 	e, retry, err := c.restoreOne(r, comps)
 	if err != nil {
 		p.mu.Lock()

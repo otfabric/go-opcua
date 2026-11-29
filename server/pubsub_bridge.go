@@ -408,8 +408,12 @@ func (s *Server) pubsubChanged(h PubSubConfigurationHook, ch *PubSubChange) erro
 		}
 		h = nil
 	}
-	ch.version = s.nextPubSubVersion()
-	err := s.acceptChangeLocked(h, ch)
+	var err error
+	if ch.version, err = s.nextPubSubVersion(); err != nil {
+		s.undoChangeLocked("that has no ConfigurationVersion", h, ch)
+		return err
+	}
+	err = s.acceptChangeLocked(h, ch)
 	if err == nil {
 		s.setPubSubVersion(ch.version)
 		s.ps.unsettled, s.ps.broken = false, false
@@ -427,17 +431,23 @@ func (s *Server) acceptChangeLocked(h PubSubConfigurationHook, ch *PubSubChange)
 	if err == nil {
 		return s.storeChangeLocked(h, ch)
 	}
-	s.undoPubSub("before a change the hook refused", ch.Before)
-	if r, ok := h.(PubSubConfigurationRestorer); ok && ch.ids != nil {
-		if moved := movesBetween(ch.ids, s.componentsByPath(), nil); len(moved) > 0 {
-			r.PubSubConfigurationRestored(ch, moved)
-		}
-	}
+	s.undoChangeLocked("the hook refused", h, ch)
 	var sc ua.StatusCode
 	if !errors.As(err, &sc) {
 		err = fmt.Errorf("%w: %w", ua.StatusBadInternalError, err)
 	}
 	return err
+}
+
+// undoChangeLocked brings the runtime back to the configuration before the
+// change ch, which the hook h did not accept.
+func (s *Server) undoChangeLocked(what string, h PubSubConfigurationHook, ch *PubSubChange) {
+	s.undoPubSub("before a change "+what, ch.Before)
+	if r, ok := h.(PubSubConfigurationRestorer); ok && ch.ids != nil {
+		if moved := movesBetween(ch.ids, s.componentsByPath(), nil); len(moved) > 0 {
+			r.PubSubConfigurationRestored(ch, moved)
+		}
+	}
 }
 
 // storeChangeLocked writes the change ch, which the hook h (nil: none)

@@ -254,7 +254,7 @@ func (s *staged) putEndpoint(r *epRecord, comps []*compRecord) {
 			continue
 		}
 		before, _ := encodeComponent(cur)
-		cur.Config, cur.Removed = cr.Config, false
+		cur.Config, cur.Removed = newerConfig(cur.Config, cr.Config), false
 		if !slices.Contains(cur.Refs, r.key) {
 			cur.Refs = append(cur.Refs, r.key)
 		}
@@ -338,7 +338,7 @@ func (s *staged) refresh() {
 		before, _ := encodeComponent(cr)
 		if cid, ok := lookupComponent(rt, cr); ok {
 			if eo, err := normalizedConfig(rt, pubsub.ComponentKind(cr.Kind), cid); err == nil {
-				cr.Config = eo
+				cr.Config = newerConfig(cr.Config, eo)
 			}
 		} else {
 			cr.Removed = true
@@ -366,7 +366,7 @@ func (s *staged) batch() (fxstore.Batch, error) {
 		default:
 			cr := s.comps[k]
 			cr.Namespaces = s.ns
-			if err = s.recordVersion(cr); err == nil {
+			if err = s.checkVersion(cr); err == nil {
 				v, err = encodeComponent(cr)
 			}
 		}
@@ -567,7 +567,7 @@ func normalizedConfig(rt *pubsub.PubSub, kind pubsub.ComponentKind, id pubsub.Co
 			return nil, err
 		}
 		cfg.DataSetWriters, cfg.Enabled = nil, false
-		v = cfg
+		v = groupRecord(rt, id, cfg)
 	case pubsub.KindReaderGroup:
 		cfg, err := rt.ReaderGroupConfig(id)
 		if err != nil {
@@ -627,12 +627,21 @@ func lookupComponent(rt *pubsub.PubSub, cr *compRecord) (pubsub.ComponentID, boo
 	return 0, false
 }
 
+// restoredConfig returns the configuration a restore adds: without the layout
+// of the GroupVersion.
+func restoredConfig(cr *compRecord) any {
+	if g, ok := configValue(cr).(*ua.WriterGroupDataType); ok {
+		return pubsub.WithGroupLayout(g, nil)
+	}
+	return configValue(cr)
+}
+
 // configValue returns the decoded configuration of a component record.
 func configValue(cr *compRecord) any {
-	if cr == nil || cr.Config == nil {
+	if cr == nil {
 		return nil
 	}
-	return cr.Config.Value
+	return extensionValue(cr.Config)
 }
 
 // sameConfig reports whether two component configurations are equal, whatever
@@ -808,6 +817,7 @@ func (x *call) uncommit() {
 	}
 	p.mu.Lock()
 	ctx, cancel := p.ctx()
+	p.keepVersions(*x.compensate)
 	p.requireLocked(ctx, *x.compensate, "uafx: the records of a rolled back call are owed; the store is fenced until they are written")
 	cancel()
 	p.reload()

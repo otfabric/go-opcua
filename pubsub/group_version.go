@@ -3,6 +3,7 @@
 package pubsub
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -110,7 +111,8 @@ type groupVersions struct {
 	last    uint32
 	layout  groupLayout
 	highest uint32
-	// used are the layouts of the used versions, all of them unless cut.
+	// used are the layouts of the used versions, those of this run and all of
+	// them unless cut.
 	used map[uint32]groupLayout
 	cut  bool
 	// updating: the group existed when the change that is in progress began.
@@ -293,7 +295,7 @@ func (p *PubSub) setLayout(c layoutChange) {
 	}
 	old := g.uadpMsg.GroupVersion
 	g.layout, g.uadpMsg.GroupVersion = c.l, c.v
-	g.versionUsed = c.v == g.versions.last && c.l == g.versions.layout
+	g.versionUsed = g.versions.isLast(c.v, c.l)
 	switch {
 	case c.v == old:
 	case g.held:
@@ -328,7 +330,7 @@ func (p *PubSub) startVersion(g *writerGroup) error {
 		return err
 	}
 	g.layout, g.uadpMsg.GroupVersion = c.l, c.v
-	g.versionUsed = c.v == r.last && c.l == r.layout
+	g.versionUsed = r.isLast(c.v, c.l)
 	return nil
 }
 
@@ -467,15 +469,69 @@ func (p *PubSub) GroupVersion(id ComponentID) (uint32, error) {
 	return g.version(), nil
 }
 
-// RestoreGroupVersions tells the runtime that the GroupVersions of cfg, a
-// configuration an earlier run of it stored, were used with the layouts they
-// have in cfg. The WriterGroups of cfg that are added then keep theirs, in
-// whatever steps they get the DataSetWriters of cfg; one with another layout in
-// the end gets a greater GroupVersion.
-func (p *PubSub) RestoreGroupVersions(cfg *ua.PubSubConfigurationDataType) error {
-	if err := Validate(cfg); err != nil {
-		return err
+// GroupLayout returns the GroupVersion of a WriterGroup and what identifies the
+// layout it is of, for a store that keeps both ([WithGroupLayout]); 0 and nil
+// for a group without one. Unlike [PubSub.GroupVersion] it is that of a change
+// that is in progress.
+func (p *PubSub) GroupLayout(id ComponentID) (version uint32, layout []byte, err error) {
+	p.lock()
+	defer p.unlock()
+	g, ok := p.comps[id].(*writerGroup)
+	if !ok {
+		return 0, nil, notFound(KindWriterGroup, id)
 	}
+	if g.uadpMsg == nil {
+		return 0, nil, nil
+	}
+	return g.version(), bytes.Clone(g.layout[:]), nil
+}
+
+// groupLayoutKey is the key of the layout in the GroupProperties of a stored
+// WriterGroup: in namespace 0, whose index a store does not map to another.
+var groupLayoutKey = ua.QualifiedName{Name: "go-opcua.GroupVersionLayout"}
+
+func isGroupLayout(kv *ua.KeyValuePair) bool {
+	return kv != nil && kv.Key != nil && *kv.Key == groupLayoutKey
+}
+
+// WithGroupLayout returns a copy of the configuration g of a WriterGroup for a
+// store, whose GroupVersion is that of layout ([PubSub.GroupLayout]): in the
+// GroupProperties, under a key of its own. A layout is needed where g does not
+// tell it, as it is stored without some of its DataSetWriters. Without layout (nil) the
+// copy has none, as the configuration of a runtime.
+func WithGroupLayout(g *ua.WriterGroupDataType, layout []byte) *ua.WriterGroupDataType {
+	out := *g
+	if out.GroupProperties = slices.DeleteFunc(slices.Clone(g.GroupProperties), isGroupLayout); len(out.GroupProperties) == 0 {
+		out.GroupProperties = nil
+	}
+	if layout != nil {
+		key := groupLayoutKey
+		out.GroupProperties = append(out.GroupProperties, &ua.KeyValuePair{Key: &key, Value: ua.MustVariant(layout)})
+	}
+	return &out
+}
+
+// StoredGroupLayout returns the layout [WithGroupLayout] gave g, nil for none;
+// an empty one is that of no group.
+func StoredGroupLayout(g *ua.WriterGroupDataType) []byte {
+	i := slices.IndexFunc(g.GroupProperties, isGroupLayout)
+	if i < 0 {
+		return nil
+	}
+	var layout []byte
+	if v := g.GroupProperties[i].Value; v != nil {
+		layout, _ = v.Value().([]byte)
+	}
+	return append([]byte{}, layout...)
+}
+
+// RestoreGroupVersions tells the runtime that the GroupVersions of cfg, a valid
+// configuration an earlier run of it stored, were used: for the layout a group
+// was stored with ([WithGroupLayout]), or for the one it has in cfg. The
+// WriterGroups of cfg that are added then keep theirs, in whatever steps they
+// get their DataSetWriters; one with another layout in the end gets a greater
+// GroupVersion.
+func (p *PubSub) RestoreGroupVersions(cfg *ua.PubSubConfigurationDataType) {
 	mds := map[string]*ua.DataSetMetaDataType{}
 	for _, d := range cfg.PublishedDataSets {
 		mds[d.Name] = d.DataSetMetaData
@@ -491,35 +547,57 @@ func (p *PubSub) RestoreGroupVersions(cfg *ua.PubSubConfigurationDataType) error
 			if !ok || ms.GroupVersion == 0 {
 				continue
 			}
-			var writers []layoutWriter
-			for _, w := range x.DataSetWriters {
-				lw := layoutWriter{id: w.DataSetWriterID, fields: w.DataSetFieldContentMask, message: DefaultUADPDataSetMessageContentMask, md: mds[w.DataSetName]}
-				if m, ok := eoValue(w.MessageSettings).(*ua.UADPDataSetWriterMessageDataType); ok {
-					lw.offset, lw.message = m.DataSetOffset, m.DataSetMessageContentMask
-				}
-				writers = append(writers, lw)
+			var l groupLayout // of no group, as one that cannot be read
+			if stored := StoredGroupLayout(x); stored != nil {
+				copy(l[:], stored)
+			} else {
+				l = storedLayout(ms, x.DataSetWriters, mds)
 			}
-			g := &writerGroup{base: base{name: x.Name}, conn: conn, cfg: x}
-			r := p.liveVersions(conn.name, x.Name)
-			live := r != nil
-			if !live {
-				r = p.versions.take(g.versionKeys())
+			if g := p.liveGroup(conn.name, x.Name); g != nil {
+				g.versions.restore(ms.GroupVersion, l)
+				g.versionUsed = g.versions.isLast(g.version(), g.layout)
+				continue
 			}
-			r.use(ms.GroupVersion, layoutOf(ms.NetworkMessageContentMask, writers))
-			if !live {
-				p.versions.keep(g.versionKeys(), r)
-			}
+			keys := (&writerGroup{base: base{name: x.Name}, conn: conn, cfg: x}).versionKeys()
+			r := p.versions.take(keys)
+			r.restore(ms.GroupVersion, l)
+			p.versions.keep(keys, r)
 		}
 	}
-	return nil
 }
 
-// liveVersions returns the used versions of the group of that name, nil if there
-// is none. p.mu is held.
-func (p *PubSub) liveVersions(conn, group string) *groupVersions {
+// storedLayout is the layout of a group with the settings ms and writers, whose
+// DataSets have the DataSetMetaData mds.
+func storedLayout(ms *ua.UADPWriterGroupMessageDataType, writers []*ua.DataSetWriterDataType, mds map[string]*ua.DataSetMetaDataType) groupLayout {
+	ws := make([]layoutWriter, 0, len(writers))
+	for _, w := range writers {
+		lw := layoutWriter{id: w.DataSetWriterID, fields: w.DataSetFieldContentMask, message: DefaultUADPDataSetMessageContentMask, md: mds[w.DataSetName]}
+		if m, ok := eoValue(w.MessageSettings).(*ua.UADPDataSetWriterMessageDataType); ok {
+			lw.offset, lw.message = m.DataSetOffset, m.DataSetMessageContentMask
+		}
+		ws = append(ws, lw)
+	}
+	return layoutOf(ms.NetworkMessageContentMask, ws)
+}
+
+// restore notes that the version v was used for the layout l in an earlier run.
+// The greatest one is the last: a lower one has been replaced since. What the
+// earlier run used below it is not known.
+func (r *groupVersions) restore(v uint32, l groupLayout) {
+	r.cut = true
+	if v > r.last {
+		r.use(v, l)
+	}
+}
+
+// isLast reports whether v, of the layout l, is the last version used.
+func (r *groupVersions) isLast(v uint32, l groupLayout) bool { return v == r.last && l == r.layout }
+
+// liveGroup returns the group of that name, nil if there is none. p.mu is held.
+func (p *PubSub) liveGroup(conn, group string) *writerGroup {
 	for _, g := range p.writerGroups() {
 		if g.conn.name == conn && g.name == group {
-			return g.versions
+			return g
 		}
 	}
 	return nil

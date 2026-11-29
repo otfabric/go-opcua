@@ -63,8 +63,13 @@ type pubsubState struct {
 	// closed.
 	unsettled, broken bool
 	// owed tell whether the durable records of a hook are settled.
-	owed     []func() bool
-	wait     time.Duration
+	owed []func() bool
+	wait time.Duration
+	// holds counts those of HoldPubSubConfiguration.
+	holds int
+	// reserved are the GroupVersions of the restored WriterGroups, until the
+	// runtime starts.
+	reserved map[[2]string]storedVersion
 	settling atomic.Pointer[time.Timer]
 	closed   atomic.Bool
 
@@ -177,6 +182,7 @@ func (s *Server) startPubSub(ctx context.Context) error {
 	if err := s.buildPubSubModel(); err != nil {
 		return err
 	}
+	s.publishRestored(ctx)
 	return rt.Start(ctx)
 }
 

@@ -889,11 +889,18 @@ Each component has one store that restores it:
   any change of the server's configuration (`Bad_InternalError`); what a
   call adds is not written to the server's store while the call runs.
 
-The GroupVersion of a WriterGroup (Part 14 §6.3.1.1.2) is in the record of its
-component, or in the server's store if it is the server's, written in the
-transaction of the change of its layout. A restart that restores its
-DataSetWriters has the same GroupVersion; one that does not, as a DataSetWriter
-of a non-persistent endpoint is gone, has another layout and a greater one. A
+The GroupVersion of a WriterGroup (Part 14 §6.3.1.1.2), with the layout it is of,
+is in the record of its component, or in the server's store if it is the
+server's, written in the transaction of the change of its layout. A restart that
+restores its DataSetWriters has the same GroupVersion, also when the server
+restores the group and the connections its DataSetWriters; one that does not, as
+a DataSetWriter of a non-persistent endpoint is gone, has another layout and a
+greater one, in whatever restart. Call `EnableConnections` before `Server.Start`:
+a server that has started has published its WriterGroups without the DataSetWriters
+of the endpoints, which is another layout. The WriterGroups an
+EstablishConnections changes do not publish before its commit point, nor those a
+restore or `RetryRestore` adds before it is complete. An EstablishConnections that
+is rolled back after its commit point leaves a greater GroupVersion. A
 change whose record has an unknown outcome stands, and its WriterGroups do not
 publish until the store is settled. The comparison of a component with its record leaves
 the GroupVersion out.

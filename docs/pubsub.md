@@ -417,7 +417,9 @@ Methods or the PubSubConfiguration file is gone after a restart.
 an application that stores it itself. A hook that does not know whether its
 store has the change calls `PubSubChange.Unsettled`: the WriterGroups of the
 change do not publish until the store is known to have it, so that a restart
-never goes back behind a GroupVersion that was published.
+never goes back behind a GroupVersion that was published. One that changes the
+configuration in several calls and stores it at the end holds the WriterGroups of
+its changes meanwhile (`server.HoldPubSubConfiguration`).
 
 An element of CloseAndUpdate, or of `UpdatePubSubConfiguration`, with a WriterGroup whose GroupVersion
 is lower than that of the group with its name or WriterGroupId is
@@ -641,7 +643,9 @@ Service do not update it. The one of a file that is written is ignored
 (§9.1.3.7.6). `server.WithPubSubStore` keeps it with the configuration: a change
 of components that are not persisted only does not touch the stored one, so that
 the configuration of a restart has its own version. Without a stored one the server
-starts with the current time.
+starts with the current time. After the last value of the UInt32 there is no greater
+one: a change fails with `Bad_ConfigurationError` (`server.ErrPubSubVersionExhausted`)
+and is not made, in the runtime, for the hook or in the store.
 
 Not supported: SubscribedDataSets references (Bad_NotSupported).
 
@@ -1582,7 +1586,12 @@ neither publish nor are announced meanwhile, the others go on;
 a server is one. A runtime without a server has no store: an application that
 stores the configuration stores `Configuration`, GroupVersions included, after a
 change and calls `RestoreGroupVersions` with it before it adds its components
-one by one; `New` with it keeps them anyway.
+one by one; `New` with it keeps them anyway. One that leaves DataSetWriters out
+stores the layout with the GroupVersion (`GroupLayout`, `WithGroupLayout`), as the
+stored configuration does not tell it: the GroupVersion is then not used for the
+layout without them, and is kept when they are added again before the runtime
+publishes. `WithGroupLayout(g, nil)` is the configuration to add. The GroupVersions
+must be stored before the change ends with `End(true)`.
 
 PublisherIds are equal if their DataType and value are (Table 154): a reader for
 the UInt16 7 does not take the messages of the UInt32 7. JSON carries a

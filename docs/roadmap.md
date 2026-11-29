@@ -373,7 +373,9 @@ discovery" of [pubsub.md](pubsub.md).
 GroupVersion (v1.43.0): it follows the layout of the WriterGroup (Part 14
 §6.3.1.1.2), one value in its MessageSettings for the wire, the address space,
 the PubSubConfiguration file, the announcements, the store and the UAFX records,
-and is published only once the store has it, see "Distribution and fixed layout" of
+and is published only once the store has it, with the layout it is of where the
+stored configuration does not tell it. A restart that ends with the layout that was
+published last keeps it, see "Distribution and fixed layout" of
 [pubsub.md](pubsub.md) and the PubSub configuration persistence of
 [server-guide.md](server-guide.md#pubsub-configuration-persistence).
 

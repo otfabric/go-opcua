@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"math"
 
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/ua"
@@ -193,11 +192,25 @@ func (s *Server) restorePubSubLocked() error {
 		// GroupVersion: it is that of the last change of the layout, also
 		// when the runtime has it from components added one by one (Part 14
 		// §6.3.1.1.2).
-		if err := rt.RestoreGroupVersions(cfg); err != nil {
+		if err := pubsub.Validate(cfg); err != nil {
 			return fmt.Errorf("server: pubsub: the stored configuration: %w", err)
 		}
+		rt.RestoreGroupVersions(cfg)
+		versions := storedVersions(cfg)
+		// Without what the store adds to the WriterGroups.
+		cfg = mapWriterGroups(cfg, func(_ string, g *ua.WriterGroupDataType) *ua.WriterGroupDataType {
+			if pubsub.StoredGroupLayout(g) == nil {
+				return g
+			}
+			// The GroupVersion is not that of the layout in cfg.
+			g = pubsub.WithGroupLayout(g, nil)
+			g.MessageSettings = withGroupVersion(g.MessageSettings, 0)
+			return g
+		})
+		// The WriterGroups publish when the runtime starts: a component owner
+		// may restore the rest of their DataSetWriters before (publishRestored).
 		c := rt.BeginChange()
-		defer c.End(true)
+		defer c.End(false)
 		before := rt.Configuration()
 		if err := reconcileTo(rt, cfg); err != nil {
 			if rerr := reconcileTo(rt, before); rerr != nil {
@@ -208,7 +221,11 @@ func (s *Server) restorePubSubLocked() error {
 		gateRestored(rt, cfg)
 		s.ps.top.Store((&pubsubTop{}).merge(stored))
 		s.ps.version.Store(stored.ConfigurationVersion)
-		cfg = rt.Configuration()
+		s.ps.reserved = versions
+		cfg = mapWriterGroups(rt.Configuration(), func(conn string, g *ua.WriterGroupDataType) *ua.WriterGroupDataType {
+			gg, _ := s.persistedGroup(conn, g, g.DataSetWriters) // with all of them it does not fail
+			return gg
+		})
 		out := &ua.PubSubConfiguration2DataType{PublishedDataSets: cfg.PublishedDataSets, Connections: cfg.Connections, Enabled: cfg.Enabled}
 		s.pubsubTop().fill(out)
 		s.ps.stored = storedPubSub{digest: digestOf(out), version: stored.ConfigurationVersion}
@@ -294,10 +311,8 @@ func digestOf(cfg *ua.PubSubConfiguration2DataType) [sha256.Size]byte {
 // the components with 0:NotPersisted TRUE (Part 14 §6.2.2 Table 4, §9.1.2)
 // and those the PubSubComponentOwner keeps, and without what is below
 // them, which cannot be restored without them; a DataSetWriter of a
-// PublishedDataSet that is not persisted is left out too. A WriterGroup that
-// is persisted without some of its DataSetWriters has another layout after a
-// restart than now, and so a GroupVersion greater than now (§6.3.1.1.2, Part 4
-// §7.43). The components are shallow copies: the caller does not change them.
+// PublishedDataSet that is not persisted is left out too. The components are
+// shallow copies: the caller does not change them.
 func (s *Server) persistedConfig(ch *PubSubChange) (*ua.PubSubConfigurationDataType, error) {
 	o := s.pubsubOwner()
 	skip := func(props []*ua.KeyValuePair, kind pubsub.ComponentKind, path ...string) bool {
@@ -323,21 +338,18 @@ func (s *Server) persistedConfig(ch *PubSubChange) (*ua.PubSubConfigurationDataT
 			if skip(g.GroupProperties, pubsub.KindWriterGroup, c.Name, g.Name) {
 				continue
 			}
-			gg := *g
-			gg.DataSetWriters = nil
+			var writers []*ua.DataSetWriterDataType
 			for _, w := range g.DataSetWriters {
 				if w.DataSetName != "" && !pds[w.DataSetName] || skip(w.DataSetWriterProperties, pubsub.KindDataSetWriter, c.Name, g.Name, w.Name) {
 					continue
 				}
-				gg.DataSetWriters = append(gg.DataSetWriters, w)
+				writers = append(writers, w)
 			}
-			if v := groupVersionOf(g); v != 0 && len(gg.DataSetWriters) != len(g.DataSetWriters) {
-				if v == math.MaxUint32 {
-					return nil, fmt.Errorf("the writer group %q of the connection %q without its DataSetWriters that are not persisted: %w", g.Name, c.Name, pubsub.ErrGroupVersionExhausted)
-				}
-				gg.MessageSettings = withGroupVersion(g.MessageSettings, v+1)
+			gg, err := s.persistedGroup(c.Name, g, writers)
+			if err != nil {
+				return nil, err
 			}
-			cc.WriterGroups = append(cc.WriterGroups, &gg)
+			cc.WriterGroups = append(cc.WriterGroups, gg)
 		}
 		for _, g := range c.ReaderGroups {
 			if skip(g.GroupProperties, pubsub.KindReaderGroup, c.Name, g.Name) {

@@ -24,6 +24,7 @@ import (
 	"github.com/otfabric/go-opcua/pubsub/remote"
 	"github.com/otfabric/go-opcua/pubsub/uadp"
 	"github.com/otfabric/go-opcua/server"
+	"github.com/otfabric/go-opcua/server/pubsubstore"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx/fxstore"
 	"github.com/otfabric/go-opcua/uafx/fxstore/storetest"
@@ -501,13 +502,228 @@ func TestGroupVersionNotPersisted(t *testing.T) {
 	v := gvOf(t, p.rt)
 	require.Greater(t, v, uint32(10))
 	w.wait(t, v, 1, 2)
-	require.Equal(t, v+1, versionIn(p.stored(t)))
+	// Stored before it was published, with the layout of both.
+	require.Equal(t, v, versionIn(p.stored(t)))
+	require.NotNil(t, pubsub.StoredGroupLayout(storedGroup(t, p)))
+	// Also with the namespaces at other indexes.
+	p = p.restart(t, backend, []string{"urn:go-opcua:test:first"})
+	one := gvOf(t, p.rt)
+	require.Greater(t, one, v)
+	require.Nil(t, p.rt.Configuration().Connections[0].WriterGroups[0].GroupProperties)
+	w.wait(t, one, 1)
+	require.Equal(t, one, versionIn(p.stored(t)))
+	require.Nil(t, pubsub.StoredGroupLayout(storedGroup(t, p)))
 	p = p.restart(t, backend, nil)
-	require.Equal(t, v+1, gvOf(t, p.rt))
-	w.wait(t, v+1, 1)
+	require.Equal(t, one, gvOf(t, p.rt))
 	require.NoError(t, p.srv.ChangePubSubConfiguration(add))
-	require.Greater(t, gvOf(t, p.rt), v+1)
+	require.Greater(t, gvOf(t, p.rt), one)
 	w.resumes(t)
+	w.oneLayout(t)
+}
+
+func storedGroup(t *testing.T, p *psStoreServer) *ua.WriterGroupDataType {
+	t.Helper()
+	return p.stored(t).Connections[0].WriterGroups[0]
+}
+
+// TestGroupVersionRestoredInParts: an application, or the owner of components,
+// that brings back the DataSetWriters the store does not have before the server
+// starts has the GroupVersion of the layout that was published.
+func TestGroupVersionRestoredInParts(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	backend := &fxstore.MemoryStore{}
+	p := startPSStore(t, backend, nil)
+	w := newWire(t)
+	gvSetUp(t, p.srv, w.url, gvGroup(10, 1))
+	np := gvWriter(2)
+	np.DataSetWriterProperties = []*ua.KeyValuePair{{Key: &ua.QualifiedName{Name: "NotPersisted"}, Value: ua.MustVariant(true)}}
+	add := func(rt *pubsub.PubSub) error {
+		_, g := gvIDs(rt)
+		_, err := rt.AddDataSetWriter(g, np)
+		return err
+	}
+	require.NoError(t, p.srv.ChangePubSubConfiguration(add))
+	v := gvOf(t, p.rt)
+	w.wait(t, v, 1, 2)
+	version := p.storedVersion(t)
+	before := storedGroup(t, p)
+
+	// open is a server on the store that is not started.
+	open := func() *psStoreServer {
+		t.Helper()
+		require.NoError(t, p.srv.Close())
+		require.NoError(t, p.st.Close())
+		st, err := pubsubstore.Open(ctx, backend, pubsubstore.Options{Owner: psOwner})
+		require.NoError(t, err)
+		cleanup.Register(t, func() { _ = st.Close() })
+		srv, err := server.New(server.EndPoint("localhost", 0), server.InsecureNoSecurity(),
+			server.EnableAuthMode(ua.UserTokenTypeAnonymous), server.WithPubSub(nil), server.WithPubSubStore(st))
+		require.NoError(t, err)
+		cleanup.Register(t, func() { _ = srv.Close() })
+		return &psStoreServer{srv: srv, st: st, rt: srv.PubSub()}
+	}
+	p = open()
+	require.NoError(t, p.srv.ChangePubSubConfiguration(add))
+	require.Equal(t, before, storedGroup(t, p))
+	require.NoError(t, p.srv.Start(ctx))
+	require.Equal(t, v, gvOf(t, p.rt))
+	w.resumes(t)
+	require.Equal(t, before, storedGroup(t, p))
+
+	// What the store writes before the start keeps the GroupVersion that was
+	// published, whatever the layout is then: a crash does not lose it.
+	p = open()
+	require.NoError(t, p.srv.ChangePubSubConfiguration(func(rt *pubsub.PubSub) error {
+		_, err := rt.AddConnection(psConn("other", 9))
+		return err
+	}))
+	require.Equal(t, before, storedGroup(t, p))
+	require.Greater(t, p.storedVersion(t), version)
+	p = open()
+	require.NoError(t, p.srv.ChangePubSubConfiguration(add))
+	require.NoError(t, p.srv.Start(ctx))
+	require.Equal(t, v, gvOf(t, p.rt))
+
+	// Of a group that was stored with all of its DataSetWriters.
+	require.NoError(t, p.srv.ChangePubSubConfiguration(removeWriter(2)))
+	v = gvOf(t, p.rt)
+	w.wait(t, v, 1)
+	require.Nil(t, pubsub.StoredGroupLayout(storedGroup(t, p)))
+	p = open()
+	require.NoError(t, p.srv.ChangePubSubConfiguration(add))
+	require.Equal(t, v, versionIn(p.stored(t)))
+	require.Equal(t, []byte{}, pubsub.StoredGroupLayout(storedGroup(t, p)))
+	require.NoError(t, p.srv.Start(ctx))
+	require.Greater(t, gvOf(t, p.rt), v)
+	require.Equal(t, gvOf(t, p.rt), versionIn(p.stored(t)))
+	w.wait(t, gvOf(t, p.rt), 1, 2)
+	w.oneLayout(t)
+}
+
+// storedVersion is the ConfigurationVersion of the store.
+func (p *psStoreServer) storedVersion(t *testing.T) uint32 {
+	t.Helper()
+	cfg, err := p.st.LoadPubSubConfiguration(context.Background(), p.uris())
+	require.NoError(t, err)
+	return cfg.ConfigurationVersion
+}
+
+// TestGroupVersionStoredAtStart: a restart whose layout is not the one that was
+// published stores its GroupVersion before it publishes; until then, and after a
+// crash, the store has the one before.
+func TestGroupVersionStoredAtStart(t *testing.T) {
+	t.Parallel()
+	for _, crash := range []bool{false, true} {
+		t.Run(fmt.Sprint("crash ", crash), func(t *testing.T) {
+			t.Parallel()
+			mem := &fxstore.MemoryStore{}
+			f := storetest.NewFaulty(mem)
+			p := startPSStore(t, f, nil)
+			w := newWire(t)
+			g := gvGroup(10, 1, 2)
+			g.DataSetWriters[1].DataSetWriterProperties = []*ua.KeyValuePair{{Key: &ua.QualifiedName{Name: "NotPersisted"}, Value: ua.MustVariant(true)}}
+			gvSetUp(t, p.srv, w.url, g)
+			w.wait(t, 10, 1, 2)
+			f.FailApply(storetest.FailNotCommitted, storetest.FailNotCommitted)
+			p = p.restart(t, f, nil)
+			w.quiet(t)
+			require.Equal(t, uint32(10), versionIn(p.stored(t)))
+			require.Equal(t, uint32(10), gvOf(t, p.rt), "the last one that was published")
+			if crash {
+				f.FailApply()
+				p = p.restart(t, mem, nil)
+			}
+			require.Eventually(t, func() bool { return gvOf(t, p.rt) > 10 }, 20*time.Second, 5*time.Millisecond)
+			v := gvOf(t, p.rt)
+			w.wait(t, v, 1)
+			require.Equal(t, v, versionIn(p.stored(t)))
+			w.oneLayout(t)
+		})
+	}
+}
+
+// TestGroupVersionPropertyOfStore: what a client writes under the key of the
+// store is not what the store reads.
+func TestGroupVersionPropertyOfStore(t *testing.T) {
+	t.Parallel()
+	backend := &fxstore.MemoryStore{}
+	p := startPSStore(t, backend, nil)
+	w := newWire(t)
+	gvSetUp(t, p.srv, w.url, pubsub.WithGroupLayout(gvGroup(10, 1), []byte("mine")))
+	w.wait(t, 10, 1)
+	require.Nil(t, pubsub.StoredGroupLayout(storedGroup(t, p)))
+	p = p.restart(t, backend, nil)
+	require.Equal(t, uint32(10), gvOf(t, p.rt))
+}
+
+// TestHoldPubSubConfiguration: the WriterGroups that are changed while
+// HoldPubSubConfiguration holds them publish what they have at its end, once
+// that is settled.
+func TestHoldPubSubConfiguration(t *testing.T) {
+	t.Parallel()
+	srv, err := server.New(server.EndPoint("localhost", 0), server.InsecureNoSecurity())
+	require.NoError(t, err)
+	_, err = srv.HoldPubSubConfiguration()
+	require.ErrorIs(t, err, ua.StatusBadNotSupported)
+	require.NoError(t, srv.Close())
+	srv, err = server.New(server.EndPoint("localhost", 0), server.InsecureNoSecurity(), server.WithPubSub(nil), server.WithPubSubStore(&gvStore{noLoad: true}))
+	require.NoError(t, err)
+	_, err = srv.HoldPubSubConfiguration()
+	require.ErrorIs(t, err, storetest.ErrInjected)
+	require.NoError(t, srv.Close())
+
+	st := &gvStore{}
+	srv = startGVServer(t, st)
+	w, other := newWire(t), newWire(t)
+	gvSetUp(t, srv, w.url, gvGroup(10, 1))
+	g := gvGroup(20, 5)
+	g.WriterGroupID = 8
+	c := gvConn(other.url, g)
+	c.Name = "other"
+	require.NoError(t, srv.ChangePubSubConfiguration(func(rt *pubsub.PubSub) error {
+		_, err := rt.AddConnection(c)
+		return err
+	}))
+	w.wait(t, 10, 1)
+
+	release, err := srv.HoldPubSubConfiguration()
+	require.NoError(t, err)
+	second, err := srv.HoldPubSubConfiguration()
+	require.NoError(t, err)
+	require.NoError(t, srv.ChangePubSubConfiguration(addWriter(2)))
+	require.NoError(t, srv.ChangePubSubConfiguration(addWriter(3)))
+	w.quiet(t)
+	require.Equal(t, uint32(10), gvOf(t, srv.PubSub()))
+	other.resumes(t)
+	release(nil)
+	release(nil) // nothing the second time
+	w.quiet(t)
+	require.NoError(t, srv.ChangePubSubConfiguration(removeWriter(2)))
+	second(nil)
+	v := gvOf(t, srv.PubSub())
+	require.Greater(t, v, uint32(10))
+	w.wait(t, v, 1, 3)
+	require.NotContains(t, fmt.Sprint(w.all()), fmt.Sprint([]uint16{1, 2}))
+
+	// Back to what was published: its GroupVersion.
+	release, err = srv.HoldPubSubConfiguration()
+	require.NoError(t, err)
+	require.NoError(t, srv.ChangePubSubConfiguration(addWriter(2)))
+	require.NoError(t, srv.ChangePubSubConfiguration(removeWriter(2)))
+	release(nil)
+	require.Equal(t, v, gvOf(t, srv.PubSub()))
+	w.resumes(t)
+
+	// Not settled yet.
+	var settled atomic.Bool
+	release, err = srv.HoldPubSubConfiguration()
+	require.NoError(t, err)
+	require.NoError(t, srv.ChangePubSubConfiguration(addWriter(2)))
+	release(settled.Load)
+	w.quiet(t)
+	settled.Store(true)
+	require.Eventually(t, func() bool { return gvOf(t, srv.PubSub()) > v }, 10*time.Second, 5*time.Millisecond)
 	w.oneLayout(t)
 }
 
@@ -517,9 +733,14 @@ type gvStore struct {
 	cfg   *ua.PubSubConfiguration2DataType
 	fail  []error // of the next writes
 	tries atomic.Int32
+	// noLoad: the store cannot be loaded.
+	noLoad bool
 }
 
 func (s *gvStore) LoadPubSubConfiguration(context.Context, []string) (*ua.PubSubConfiguration2DataType, error) {
+	if s.noLoad {
+		return nil, storetest.ErrInjected
+	}
 	return nil, nil
 }
 
