@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -80,4 +81,57 @@ func TestMonitoredItem_Triggering(t *testing.T) {
 	mustSendRaw[ua.DeleteMonitoredItemsResponse](t, c, &ua.DeleteMonitoredItemsRequest{SubscriptionID: sub.id, MonitoredItemIDs: []uint32{trig}})
 	writeDouble(t, c, f.Double, 4.5)
 	onlyKeepAlives("a triggered item whose trigger is gone")
+}
+
+// TestMonitoredItem_TriggeringOfEvents verifies the triggering links of event
+// items (Part 4 §5.13.1.6): an event item in Sampling mode reports what it
+// queued when a data item triggers it, and a triggering event item in Sampling
+// mode is not reported itself.
+func TestMonitoredItem_TriggeringOfEvents(t *testing.T) {
+	f, url := eventSetup(t)
+	rig := newEventRig(t, f, url)
+	sampling := func(handle uint32) itemSpec {
+		return itemSpec{node: f.EventObject, attr: ua.AttributeIDEventNotifier, handle: handle, queue: 10, discard: true,
+			modeSet: true, mode: ua.MonitoringModeSampling, filter: eventFilter([]string{"Severity"})}
+	}
+	ids := rig.sub.mustCreateItems(ua.TimestampsToReturnNeither,
+		itemSpec{node: f.Int32, handle: 1, queue: 5, discard: true},
+		sampling(2),
+		itemSpec{node: f.Double, handle: 3, queue: 5, discard: true, modeSet: true, mode: ua.MonitoringModeSampling},
+	)
+	data, event, sampled := ids[0], ids[1], ids[2]
+	require.Equal(t, []uint32{1}, handles(rig.sub.nextData()))
+	link := func(from, to uint32) {
+		t.Helper()
+		res := mustSendRaw[ua.SetTriggeringResponse](t, rig.c, &ua.SetTriggeringRequest{
+			SubscriptionID: rig.sub.id, TriggeringItemID: from, LinksToAdd: []uint32{to},
+		})
+		require.Equal(t, []ua.StatusCode{ua.StatusOK}, res.AddResults)
+	}
+
+	// The data item triggers the event item.
+	link(data, event)
+	rig.emit(&server.BaseEvent{Severity: 10})
+	rig.emit(&server.BaseEvent{Severity: 20})
+	writeInt32(t, rig.c, f.Int32, 7)
+	p := publish(t, rig.c)
+	require.Equal(t, []uint32{1}, handles(dataOf(t, p)))
+	var got []any
+	for _, ev := range eventsOf(p) {
+		require.Equal(t, uint32(2), ev.ClientHandle)
+		got = append(got, ev.EventFields[0].Value())
+	}
+	require.Equal(t, []any{uint16(10), uint16(20)}, got)
+
+	// The event item triggers a data item, and is not reported.
+	link(event, sampled)
+	rig.emit(&server.BaseEvent{Severity: 30})
+	var triggered []dataChange
+	eventually(t, func() bool {
+		p := publish(t, rig.c)
+		require.Empty(t, eventsOf(p))
+		triggered = append(triggered, dataOf(t, p)...)
+		return len(triggered) > 0
+	}, "the triggered data item")
+	require.Equal(t, []uint32{3}, handles(triggered))
 }

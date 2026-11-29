@@ -64,9 +64,21 @@ func (s *Server) bindAuditing() {
 // EventAccessController is an [AccessController] that also decides which
 // sessions receive the events of a type. The server asks it for audit
 // events; without it every session that monitors the notifier receives
-// them.
+// them. An [EventSourceAccessController] decides about every event.
 type EventAccessController interface {
 	CheckReceiveEvents(ctx context.Context, session *Session, eventType *ua.NodeID) ua.StatusCode
+}
+
+// EventSourceAccessController is an [AccessController] that decides which
+// sessions receive an event by its EventType and its SourceNode, as the
+// ReceiveEvents permission does (Part 3 §8.55). The server asks it for every
+// event of a Subscription, audit events included: when the event occurs, when
+// it is put into a Publish response and when that is sent again. It is
+// called outside of a request and concurrently; sourceNode is nil for an
+// event that is not specific to a Node (Part 5 §6.4.2). An audit event needs
+// what an [EventAccessController] tells, too.
+type EventSourceAccessController interface {
+	CheckReceiveEventsFrom(ctx context.Context, session *Session, eventType, sourceNode *ua.NodeID) ua.StatusCode
 }
 
 // CheckReceiveEvents grants the events of eventType to the sessions with the
@@ -75,21 +87,43 @@ func (ac *RBACAccessController) CheckReceiveEvents(_ context.Context, sess *Sess
 	return ac.checkPermission(sess, eventType, ua.PermissionTypeReceiveEvents)
 }
 
+// CheckReceiveEventsFrom grants an event to the sessions with the
+// ReceiveEvents permission of both its EventType and its SourceNode: "A Client
+// only receives an Event if this bit is set on the Node identified by the
+// EventTypeId field and on the Node identified by the SourceNode field" (Part
+// 3 §8.55). A node without RolePermissions, also by the defaults of its
+// namespace, grants it, as does one that is not in the address space.
+func (ac *RBACAccessController) CheckReceiveEventsFrom(_ context.Context, sess *Session, eventType, sourceNode *ua.NodeID) ua.StatusCode {
+	if st := ac.checkPermission(sess, eventType, ua.PermissionTypeReceiveEvents); st != ua.StatusOK {
+		return st
+	}
+	return ac.checkPermission(sess, sourceNode, ua.PermissionTypeReceiveEvents)
+}
+
 // mayReceive reports whether the session of an event item may receive an
-// audit event.
+// event: by the AccessController and, for the channel it uses, by the
+// AccessRestrictions of the notifier (Part 3 §8.56).
 func (s *Server) mayReceive(item *MonitoredItem, event *BaseEvent) bool {
-	if !event.audit {
-		return true
-	}
-	eac, ok := s.cfg.accessController.(EventAccessController)
-	if !ok {
-		return true
-	}
-	sess, _ := item.Sub.sessionChannel()
-	if sess == nil {
+	sess, sc := item.Sub.access()
+	if item.Req != nil && item.Req.ItemToMonitor != nil && s.checkNodeRestrictions(sc, item.Req.ItemToMonitor.NodeID) != ua.StatusOK {
 		return false
 	}
-	return eac.CheckReceiveEvents(context.Background(), sess.handle(), event.EventType) == ua.StatusOK
+	ctx := context.Background()
+	if eac, ok := s.cfg.accessController.(EventAccessController); ok && event.audit {
+		if sess == nil || eac.CheckReceiveEvents(ctx, sess.handle(), event.EventType) != ua.StatusOK {
+			return false
+		}
+	}
+	if esac, ok := s.cfg.accessController.(EventSourceAccessController); ok {
+		return sess != nil && esac.CheckReceiveEventsFrom(ctx, sess.handle(), event.EventType, event.SourceNode) == ua.StatusOK
+	}
+	return true
+}
+
+// accessFields returns what mayReceive reads of event, which the application
+// may use again.
+func (event *BaseEvent) accessFields() *BaseEvent {
+	return &BaseEvent{EventType: event.EventType, SourceNode: event.SourceNode, audit: event.audit}
 }
 
 // audited wraps the handler of a condition method with the contract m so

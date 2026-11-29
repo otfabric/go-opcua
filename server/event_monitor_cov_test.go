@@ -228,7 +228,7 @@ func TestEventMonitorCov_EmitSkipsAndDrops(t *testing.T) {
 	unregistered := mkItem(2, sub) // no event filter registered
 	noSub := mkItem(3, nil)
 	sampling := mkItem(4, sub) // Sampling: matched, but not reported
-	sampling.Mode = ua.MonitoringModeSampling
+	sampling.Mode, sampling.evMode = ua.MonitoringModeSampling, eventsQueued
 	typed := mkItem(5, sub)
 	plain := mkItem(6, sub)
 	srv.MonitoredItemService.Mu.Lock()

@@ -635,7 +635,7 @@ func TestAuditEvents_AccessRights(t *testing.T) {
 	emit()
 	evs, sent, more := f.sub.takeEvents(0, true)
 	require.Len(t, evs, 2)
-	require.Len(t, sent, 1)
+	require.Len(t, sent, 2)
 	require.False(t, more)
 	f.sub.storeSentMessage(&ua.NotificationMessage{SequenceNumber: 1}, sent)
 	f.sub.storeSentMessage(&ua.NotificationMessage{SequenceNumber: 2}, sent)
@@ -645,7 +645,8 @@ func TestAuditEvents_AccessRights(t *testing.T) {
 	ac.events.Store(uint32(ua.StatusBadUserAccessDenied))
 	evs, sent, _ = f.sub.takeEvents(0, true)
 	require.Len(t, evs, 1)
-	require.Empty(t, sent)
+	require.Len(t, sent, 1)
+	require.False(t, sent[0].event.audit)
 	require.Nil(t, f.sub.resendable(1))
 
 	ac.events.Store(uint32(ua.StatusOK))

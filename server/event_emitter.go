@@ -40,6 +40,7 @@ func (s *Server) EmitEvent(nodeID *ua.NodeID, fields *ua.EventFieldList) error {
 			EventFields:  fields.EventFields,
 		}
 		item.Sub.queueEvent(item, ef, false, nil)
+		s.MonitoredItemService.trigger(item)
 	}
 
 	return nil

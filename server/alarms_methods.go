@@ -434,7 +434,7 @@ type refreshCondition struct {
 
 // conditionRefresh implements ConditionRefresh (Part 9 §5.5.7) and, with
 // one, ConditionRefresh2 (§5.5.8) for the event item itemID: every event
-// item of the subscription (in Reporting mode) gets a RefreshStartEvent, the
+// item of the subscription that is not disabled gets a RefreshStartEvent, the
 // current event of every retained condition its notifier reports, and a
 // RefreshEndEvent. The refresh events pass the WhereClause unfiltered, and
 // "Each of the Event copies shall contain the same EventId" (§5.5.7); the
@@ -473,7 +473,7 @@ func (s *Server) conditionRefresh(ctx context.Context, subID, itemID uint32, one
 			}
 		}
 		found = true
-		if it.Mode != ua.MonitoringModeReporting || it.Req == nil || it.Req.ItemToMonitor == nil {
+		if it.Mode == ua.MonitoringModeDisabled || it.Req == nil || it.Req.ItemToMonitor == nil {
 			continue
 		}
 		targets = append(targets, refreshTarget{item: it, node: it.Req.ItemToMonitor.NodeID})

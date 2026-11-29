@@ -1259,7 +1259,11 @@ func (s *Subscription) run() {
 				// §7.22.4).
 				s.srv.srv.MonitoredItemService.calculateAggregates(s.ID, time.Now())
 				hasQueued := unsent != nil || s.srv.srv.MonitoredItemService.PendingReportableNotifications(s.ID)
-				if (!hasQueued && !s.pendingEvents()) || !enabled {
+				idle := !hasQueued && !s.pendingEvents()
+				if idle {
+					s.srv.srv.MonitoredItemService.endTriggers(s.ID)
+				}
+				if idle || !enabled {
 					keepaliveCounter++
 					if keepaliveCounter > maxKeepAlive {
 						// Without a Publish request the keep-alive stays due.
@@ -1351,14 +1355,15 @@ func (s *Subscription) run() {
 			// notifications together (Part 4 §5.14.2.2); the data
 			// notifications go first.
 			var events []*ua.EventFieldList
-			var audit []sentItem
+			var sentEvents []sentItem
 			if maxNotif == 0 {
-				events, audit, moreEvents = s.takeEvents(0, true)
+				events, sentEvents, moreEvents = s.takeEvents(0, true)
 			} else if left := intOfUint32(maxNotif) - len(finalItems); left > 0 {
-				events, audit, moreEvents = s.takeEvents(left, false)
+				events, sentEvents, moreEvents = s.takeEvents(left, false)
 			} else {
 				moreEvents = s.pendingEvents()
 			}
+			s.srv.srv.MonitoredItemService.endTriggers(s.ID)
 			eo := make([]*ua.ExtensionObject, 0, 2)
 			if len(finalItems) > 0 {
 				dcn := ua.DataChangeNotification{
@@ -1397,7 +1402,7 @@ func (s *Subscription) run() {
 				PublishTime:      time.Now(),
 				NotificationData: eo,
 			}
-			s.storeSentMessage(&msg, append(sent, audit...))
+			s.storeSentMessage(&msg, append(sent, sentEvents...))
 		}
 
 		response := &ua.PublishResponse{

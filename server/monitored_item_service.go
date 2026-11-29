@@ -194,8 +194,9 @@ func (item *MonitoredItem) enqueue(n *ua.MonitoredItemNotification) {
 }
 
 // DrainQueuedNotifications removes and returns queued notifications for
-// Reporting-mode items of the subscription, in monitored-item registration
-// order. Same ClientHandle may appear multiple times when QueueSize > 1.
+// the items of the subscription in Reporting mode and for the triggered ones
+// in Sampling mode (Part 4 §5.13.1.6), in monitored-item registration order.
+// Same ClientHandle may appear multiple times when QueueSize > 1.
 //
 // max limits how many notifications are returned in this Publish (0 = unlimited).
 // more is true when Reporting queues still hold samples after this drain.
@@ -233,37 +234,78 @@ func (s *MonitoredItemService) drain(subID uint32, max uint32) (out []*ua.Monito
 		return true
 	}
 	for _, item := range items {
-		if item == nil || item.Mode != ua.MonitoringModeReporting || len(item.queue) == 0 {
-			continue
-		}
-		if !drain(item) {
+		if item != nil && item.reportable() && !drain(item) {
 			return out, from, true
-		}
-		// The triggering item reported: the items it triggers that are in
-		// Sampling mode report what they queued (Part 4 §5.13.1.6). One in
-		// Reporting mode reports by itself, a Disabled one has nothing.
-		for _, id := range sortedIDs(item.triggers) {
-			linked := s.Items[id]
-			if linked == nil || linked.Sub != item.Sub || linked.Mode != ua.MonitoringModeSampling {
-				continue
-			}
-			if !drain(linked) {
-				return out, from, true
-			}
 		}
 	}
 	return out, from, false
 }
 
-// sortedIDs returns the ids of a set in increasing order: the triggered
-// items report in the order they were created.
-func sortedIDs(set map[uint32]struct{}) []uint32 {
-	ids := make([]uint32, 0, len(set))
-	for id := range set {
-		ids = append(ids, id)
+// reportable reports whether item has queued notifications for the next
+// Publish response. Caller must hold s.Mu.
+func (item *MonitoredItem) reportable() bool {
+	return len(item.queue) > 0 && (item.Mode == ua.MonitoringModeReporting || item.triggered)
+}
+
+// trigger tells that a notification was queued for item, as triggerLocked.
+// Caller must not hold s.Mu.
+func (s *MonitoredItemService) trigger(item *MonitoredItem) {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	s.triggerLocked(item)
+}
+
+// triggerLocked tells that a notification was queued for item: it triggers
+// the items it is linked to (Part 4 §5.13.1.6). "If the monitoring mode of
+// the item to report is SAMPLING, then it is reported when the triggering
+// item triggers"; one in Reporting mode reports by itself, a Disabled one has
+// nothing. The triggering item triggers in Sampling mode too, without being
+// reported, "If the monitoring mode of the triggering item is DISABLED, then
+// the triggering item does not trigger". "All notifications of the items to
+// report are sent after the publishing interval expires": what a triggered
+// item queues until the Publish response goes with it (endTriggers). Caller
+// must hold s.Mu.
+func (s *MonitoredItemService) triggerLocked(item *MonitoredItem) {
+	if item.Mode == ua.MonitoringModeDisabled {
+		return
 	}
-	slices.Sort(ids)
-	return ids
+	for id := range item.triggers {
+		linked := s.Items[id]
+		if linked == nil || linked.Sub != item.Sub || linked.Mode != ua.MonitoringModeSampling {
+			continue
+		}
+		linked.setTriggered(true)
+	}
+}
+
+// setTriggered records whether an item that triggers item did. Caller must
+// hold s.Mu.
+func (item *MonitoredItem) setTriggered(triggered bool) {
+	if !item.isEvent {
+		item.triggered = triggered
+		return
+	}
+	item.Sub.evMu.Lock()
+	defer item.Sub.evMu.Unlock()
+	item.evTriggered = triggered
+}
+
+// endTriggers ends, at a publishing cycle of the Subscription subID, what
+// triggered its items, as far as nothing they queued is left to report.
+func (s *MonitoredItemService) endTriggers(subID uint32) {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	for _, item := range s.Subs[subID] {
+		switch {
+		case item == nil:
+		case item.isEvent:
+			item.Sub.evMu.Lock()
+			item.evTriggered = item.evTriggered && len(item.events) > 0
+			item.Sub.evMu.Unlock()
+		default:
+			item.triggered = item.triggered && len(item.queue) > 0
+		}
+	}
 }
 
 // PendingQueuedNotifications reports whether any monitored item for subID
@@ -279,13 +321,14 @@ func (s *MonitoredItemService) PendingQueuedNotifications(subID uint32) bool {
 	return false
 }
 
-// PendingReportableNotifications reports whether any Reporting-mode item for
-// subID currently has queued notifications ready for Publish.
+// PendingReportableNotifications reports whether any item for subID, in
+// Reporting mode or triggered, currently has queued notifications ready for
+// Publish.
 func (s *MonitoredItemService) PendingReportableNotifications(subID uint32) bool {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 	for _, item := range s.Subs[subID] {
-		if item != nil && item.Mode == ua.MonitoringModeReporting && len(item.queue) > 0 {
+		if item != nil && item.reportable() {
 			return true
 		}
 	}
@@ -403,6 +446,11 @@ type MonitoredItem struct {
 	events          []queuedEvent
 	evQueueSize     uint32
 	evDiscardOldest bool
+	// What becomes of the events, and whether an item that triggers this one
+	// did: events queued in Sampling mode are then for the next Publish
+	// response. Guarded by Sub.evMu.
+	evMode      eventMode
+	evTriggered bool
 	// Data-change sampling state, see monitored_item_filter.go.
 	filter           dataChangeFilter
 	indexRange       string
@@ -425,9 +473,12 @@ type MonitoredItem struct {
 	// other item; see monitored_item_aggregate.go.
 	agg *aggregateItem
 	// triggers are the ids of the items this item triggers (SetTriggering,
-	// Part 4 §5.13.1.6): when this item's notifications are reported, the
-	// queued notifications of those in Sampling mode are reported with them.
+	// Part 4 §5.13.1.6): when a notification is queued for this item, those
+	// in Sampling mode are triggered.
 	triggers map[uint32]struct{}
+	// triggered: what a data item has queued in Sampling mode is for the next
+	// Publish response (trigger).
+	triggered bool
 	// semanticsPending: the next data change Notification carries the
 	// SemanticsChanged bit (model_change.go). Guarded by
 	// MonitoredItemService.Mu.
@@ -643,6 +694,7 @@ func (s *MonitoredItemService) createItems(req *ua.CreateMonitoredItemsRequest, 
 			isEvent:            isEventItem,
 			evQueueSize:        qsize,
 			evDiscardOldest:    discardOldest,
+			evMode:             eventModeOf(itemreq.MonitoringMode),
 			filter:             filter,
 			agg:                agg,
 			indexRange:         itemreq.ItemToMonitor.IndexRange,
@@ -937,9 +989,13 @@ func (s *MonitoredItemService) setModes(req *ua.SetMonitoringModeRequest) (_ ua.
 
 		prev := item.Mode
 		item.Mode = req.MonitoringMode
+		if item.isEvent {
+			item.setEventMode(eventModeOf(item.Mode))
+		}
 		s.diagnostics().trackItem(item)
 		if req.MonitoringMode == ua.MonitoringModeDisabled {
 			item.queue = item.queue[:0]
+			item.triggered = false
 			// Nothing is cached while disabled: the first change after the
 			// item is enabled again is reported whatever the filter.
 			item.hasLast = false

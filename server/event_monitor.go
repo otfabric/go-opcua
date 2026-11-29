@@ -757,8 +757,9 @@ func (s *Server) emitEvent(nodeID *ua.NodeID, event *BaseEvent, wait bool) {
 	items := s.MonitoredItemService.Nodes[nodeID.String()]
 	targets := make([]*MonitoredItem, 0, len(items))
 	for _, item := range items {
-		// Only items in Reporting mode deliver events.
-		if item != nil && item.Sub != nil && item.Mode == ua.MonitoringModeReporting {
+		// An item in Sampling mode queues the event, a disabled one does not
+		// (Part 4 §7.23).
+		if item != nil && item.Sub != nil && item.Mode != ua.MonitoringModeDisabled {
 			targets = append(targets, item)
 		}
 	}
@@ -778,7 +779,7 @@ func (s *Server) emitEvent(nodeID *ua.NodeID, event *BaseEvent, wait bool) {
 // exceed QueueSize up to maxEventQueueSize.
 func (s *Server) deliverToItem(item *MonitoredItem, event *BaseEvent, bypassWhere, refresh bool) {
 	emi := s.eventItems.get(item.ID)
-	if emi == nil || item.Sub == nil || !s.mayReceive(item, event) {
+	if emi == nil || item.Sub == nil || !s.mayReceiveNow(item, event) {
 		return
 	}
 	if !bypassWhere {
@@ -796,12 +797,9 @@ func (s *Server) deliverToItem(item *MonitoredItem, event *BaseEvent, bypassWher
 		}
 	}
 
-	var audit *BaseEvent
-	if event.audit {
-		audit = event
-	}
 	item.Sub.queueEvent(item, &ua.EventFieldList{
 		ClientHandle: item.Req.RequestedParameters.ClientHandle,
 		EventFields:  selectEventFields(event, emi.SelectClauses),
-	}, refresh, audit)
+	}, refresh, event.accessFields())
+	s.MonitoredItemService.trigger(item)
 }
