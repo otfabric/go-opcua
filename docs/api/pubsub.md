@@ -1498,7 +1498,7 @@ Disable disables a component (or, with Root, the runtime). It fails with Bad\_In
 func (p *PubSub) DiscoverAction(ctx context.Context, t ActionTarget) (*ActionMetaData, error)
 ```
 
-DiscoverAction returns the ActionMetaData of the Action writer of a Responder addressed by t (Connection, PublisherID, DataSetWriterID and, for UADP, SecurityMode and SecurityGroupID). On a broker it is read from the retained message on t.MetaDataAddress (see [ActionMetaDataTopic](#func-actionmetadatatopic)); on a datagram transport it is probed for on the discovery channel of the connection (its DiscoveryAddress or shared connection address), where the Responder answers. It waits up to t.Timeout (or the deadline of ctx, or ActionOptions.DefaultTimeout) and fails with Bad\_Timeout. Apply the result to the target for [PubSub.CallAction](#func-pubsub-callaction).
+DiscoverAction returns the ActionMetaData of the Action writer of a Responder addressed by t (Connection, PublisherID, DataSetWriterID and, for UADP, SecurityMode and SecurityGroupID). On a broker it is read from the retained message on t.MetaDataAddress (see [ActionMetaDataTopic](#func-actionmetadatatopic)); on a datagram transport it is probed for on the discovery channel of the connection (its DiscoveryAddress, shared connection address or the default DiscoveryAddress of UDP), where the Responder answers. It waits up to t.Timeout (or the deadline of ctx, or ActionOptions.DefaultTimeout) and fails with Bad\_Timeout. Apply the result to the target for [PubSub.CallAction](#func-pubsub-callaction).
 
 #### func (PubSub) Enable
 

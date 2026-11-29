@@ -229,8 +229,10 @@ func checkDatagramQos(path, category string, datagramQos []*ua.ExtensionObject, 
 // connection: DatagramConnectionTransportDataType (Part 14 §6.4.1.2.2) and
 // DatagramConnectionTransport2DataType (§6.4.1.2.3).
 type datagramDiscovery struct {
-	// url and iface are the DiscoveryAddress, empty without.
+	// url and iface are the DiscoveryAddress, empty without; std tells that
+	// it is the default one.
 	url, iface string
+	std        bool
 	// announce is the DiscoveryAnnounceRate: the interval of the cyclic
 	// announcements, 0 for announcements only in answer to probes.
 	announce time.Duration

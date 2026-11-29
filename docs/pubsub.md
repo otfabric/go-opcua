@@ -822,7 +822,7 @@ configuration. The Path ends with the field.
 | SubscribedDataSet of a DataSetReader (§6.2.10) | `TargetVariablesDataType`, `SubscribedDataSetMirrorDataType` | the DataSets go to the DataSetHandlers only |
 | DataSetSource of a PublishedDataSet (§6.2.3.5) | `PublishedDataItemsDataType`, `PublishedEventsDataType`, `PublishedActionDataType`, `PublishedActionMethodDataType` | an empty DataSet; refused if its DataSetMetaData has fields, as the runtime has no custom source |
 | Address of a PubSubConnection (§6.2.7.3) | `NetworkAddressUrlDataType` with a Url | refused |
-| DiscoveryAddress (§6.4.1.2.1) | `NetworkAddressUrlDataType` | the default of the transport |
+| DiscoveryAddress (§6.4.1.2.1) | `NetworkAddressUrlDataType` | the default of the transport ([UADP discovery](#uadp-discovery)) |
 | Address of a datagram WriterGroup (§6.4.1.3.4) | `NetworkAddressUrlDataType` with a Url | the Address of the connection |
 | Address of a datagram DataSetReader (§6.4.1.6.1) | none | the only value |
 
@@ -1247,10 +1247,18 @@ Datagram connections (UDP) exchange discovery probes and announcements
 (Part 14 §7.2.4.6), in the spec layout or the one of the OPC Foundation .NET
 stack (`message.DiscoveryLayoutDotNet`).
 
+- **DiscoveryAddress.** That of the connection's
+  `DatagramConnectionTransportDataType` or
+  `DatagramConnectionTransport2DataType`. Without one a UDP connection has the
+  default of Part 14 §7.3.2.1, `opc.udp://224.0.2.14:4840`: it joins that group
+  (with the NetworkInterface of its Address), and takes discovery messages from
+  it only. An error to open it is logged at debug level; the connection works
+  without. A connection with a loopback IP address, whose messages stay on the
+  host, has no default (library interpretation), nor has one of that group
+  itself. `DiscoveryOptions.Disabled` opens none.
 - **Publisher.** It listens for probes on its connection address when that is
   a multicast group or a broadcast address (a unicast address belongs to the subscriber), and on the
-  `DiscoveryAddress` of the connection's `DatagramConnectionTransportDataType`
-  or `DatagramConnectionTransport2DataType`. It answers PublisherEndpoints
+  DiscoveryAddress of the connection. It answers PublisherEndpoints
   (with `DiscoveryOptions.Endpoints`, Bad_NotSupported without),
   DataSetMetaData, DataSetWriter configuration, WriterGroup configuration,
   PubSubConnection and FindApplications probes (with
@@ -1258,7 +1266,9 @@ stack (`message.DiscoveryLayoutDotNet`).
   DataSetMetaData and writer configuration announcements go to the connection
   address or the Address of the writer group, where the subscribers listen,
   secured like the writer group they
-  describe; the others go to the DiscoveryAddress. Announcements larger than
+  describe; the others go to the DiscoveryAddress. One that is the default goes
+  where the probe came from: there or to the multicast or broadcast connection
+  address; what is announced without a probe goes to the latter if there is one. Announcements larger than
   the `DiscoveryMaxMessageSize` (4096 bytes for UDP if 0, §7.3.2.1) are chunked. With a `DiscoveryAnnounceRate`
   (`DatagramWriterGroupTransport2DataType`, or the connection's
   `DatagramConnectionTransport2DataType`) the DataSetMetaData of the writers and
@@ -1287,8 +1297,10 @@ stack (`message.DiscoveryLayoutDotNet`).
 - **Subscriber.** A UADP reader with a PublisherId and DataSetWriterId but no
   DataSetMetaData, or whose DataSetMetaData has another MajorVersion than the
   messages it receives, probes for it after a random delay of 100 to 500 ms,
-  on the DiscoveryAddress or a multicast connection address, once it receives
-  messages. A DataSetMetaData with fields and no ConfigurationVersion is for every
+  on the DiscoveryAddress, once it receives messages. The probes alternate
+  between the default DiscoveryAddress and a multicast or broadcast connection
+  address, where publishers of earlier versions of this library, and others
+  without a DiscoveryAddress, listen. A DataSetMetaData with fields and no ConfigurationVersion is for every
   version: announced DataSetMetaData replace it if they have other fields. A
   reader with a GroupVersion probes for the DataSetWriter configuration, too, when
   its messages have another one, see "Distribution and fixed layout". It does not probe
@@ -1411,7 +1423,8 @@ res, err := requestor.CallAction(ctx, pubsub.ActionTarget{
   with the ActionResponder configuration of the connection (announcement 6,
   `ua-action-responder`) retained on `<prefix>/<encoding>/action-responder/<responder>`
   when the request queue has the default form; on a datagram transport on
-  the discovery channel (DiscoveryAddress or shared address), again every
+  the discovery channel (the configured DiscoveryAddress, a shared address, or
+  the default DiscoveryAddress), again every
   DiscoveryAnnounceRate. It answers a DataSetMetaData probe for an Action
   writer with the ActionMetaData and a PubSubConnections probe also with
   the ActionResponder. A Requestor gets it with

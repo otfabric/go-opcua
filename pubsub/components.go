@@ -576,6 +576,9 @@ func (p *PubSub) addConnectionLocked(in *ua.PubSubConnectionDataType) (Component
 	c.broker = isBroker(cfg.TransportProfileURI, c.url)
 	c.disc, _ = datagramDiscoveryOf("", eoValue(cfg.TransportSettings))
 	c.shared = !c.broker && sharedAddress(c.url)
+	if c.disc.url == "" && hasDefaultDiscovery(c) {
+		c.disc.url, c.disc.std = defaultDiscoveryURL, true
+	}
 	c.reasm = uadp.NewReassembler(p.opts.reassembly)
 	c.nonces = newNonceTracker()
 	c.limiter = newDiscoveryLimiter()

@@ -427,12 +427,9 @@ behaviour you may notice, and the deviations of peers are in
 - PubSub TransportSettings: the standard types of docs/pubsub.md#transportsettings
   are supported, any other is refused, also a vendor type that decodes; an
   application cannot add one. The ResourceUri and AuthenticationProfileUri (key
-  credentials) of the broker types are ignored: the credentials are those of
-  `WithTransportConfig`.
-- PubSub: MessageSettings, SubscribedDataSets and the addresses inside
-  TransportSettings (DiscoveryAddress, the Address of a WriterGroup or
-  DataSetReader) of a type the library does not know, or without a body, are
-  taken for absent in some places (docs/roadmap.md, phase 6).
+  credentials) of the broker types are not looked up: the credentials are those
+  of `WithTransportConfig`, one set for a connection
+  (docs/pubsub.md#credentials-of-a-broker).
 - PubSub DataSetReaders: an Address or a Topic in a
   DatagramDataSetReaderTransportDataType (OPC 10000-14 §6.4.1.6) is refused.
 - A server whose PubSub configuration has a datagram QoS, or TransportSettings
