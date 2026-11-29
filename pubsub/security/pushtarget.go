@@ -60,6 +60,10 @@ type PushTarget struct {
 	// PublishSubscribe.KeyPushTargets the target is in; empty for
 	// KeyPushTargets itself.
 	Folder []string
+	// Properties are the PushTargetProperties, "additional properties for the
+	// push target" (§6.2.12.3), which have no meaning here. They are not
+	// changed.
+	Properties []*ua.KeyValuePair
 }
 
 // PushTargetState is a PushTarget of a KeyPusher with its state.
@@ -117,6 +121,9 @@ func (t *PushTarget) check(tokens []ua.UserTokenType) error {
 	if bad != nil {
 		return &PushTargetError{Arguments: bad}
 	}
+	if err := checkProperties(t.Properties); err != nil {
+		return err
+	}
 	return checkFolder(t.Folder)
 }
 
@@ -149,6 +156,7 @@ func validEndpointURL(s string) bool {
 func (t *PushTarget) clone() PushTarget {
 	c := *t
 	c.Folder = slices.Clone(t.Folder)
+	c.Properties = slices.Clone(t.Properties)
 	if t.UserTokenType != nil {
 		p := *t.UserTokenType
 		c.UserTokenType = &p

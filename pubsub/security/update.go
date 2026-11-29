@@ -393,7 +393,7 @@ func (p *KeyPusher) putTargetLocked(uri string, d *StoredTarget, push bool) {
 func (t *PushTarget) same(o *PushTarget) bool {
 	return t.ApplicationURI == o.ApplicationURI && t.EndpointURL == o.EndpointURL && t.SecurityPolicyURI == o.SecurityPolicyURI &&
 		*t.UserTokenType == *o.UserTokenType && t.RequestedKeyCount == o.RequestedKeyCount && t.RetryInterval == o.RetryInterval &&
-		slices.Equal(t.Folder, o.Folder)
+		slices.Equal(t.Folder, o.Folder) && sameElements(t.Properties, o.Properties)
 }
 
 // tell tells the listeners about a change that was made.
@@ -507,5 +507,6 @@ func (ks *KeyService) planUndoLocked(p *KeyPusher, ch *change, done *madeChange)
 func sameGroupConfig(a, b SecurityGroupConfig) bool {
 	return a.SecurityGroupID == b.SecurityGroupID && a.SecurityPolicyURI == b.SecurityPolicyURI && a.KeyLifetime == b.KeyLifetime &&
 		a.MaxFutureKeyCount == b.MaxFutureKeyCount && a.MaxPastKeyCount == b.MaxPastKeyCount &&
-		slices.Equal(a.SecurityGroupFolder, b.SecurityGroupFolder)
+		slices.Equal(a.SecurityGroupFolder, b.SecurityGroupFolder) &&
+		sameElements(a.RolePermissions, b.RolePermissions) && sameElements(a.GroupProperties, b.GroupProperties)
 }

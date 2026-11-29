@@ -5,7 +5,6 @@ package server
 import (
 	"context"
 	"hash/fnv"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -168,9 +167,7 @@ func (f *configFile) content() ([]byte, error) {
 	f.m.s.pubsubTop().fill(body)
 	// Left out, not redacted: a null value in a file that is written deletes
 	// the key, and a key it does not have stays.
-	body.ConfigurationProperties = slices.DeleteFunc(slices.Clone(body.ConfigurationProperties), func(p *ua.KeyValuePair) bool {
-		return isSecretProperty(p.Key.Name)
-	})
+	body.ConfigurationProperties = shownProperties(body.ConfigurationProperties)
 	if h := f.m.s.ps.sks.Load(); h != nil {
 		body.SecurityGroups, body.PubSubKeyPushTargets = h.securityGroups(), h.pushTargets()
 	}

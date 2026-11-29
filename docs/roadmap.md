@@ -431,9 +431,9 @@ of the SKS itself is done (OPC 10000-14 §8.6, §8.7): `security.KeyPusher`,
 and the check of the target that the caller is the SKS of its
 SecurityKeyServices (§9.1.3.3). CloseAndUpdate changes the SecurityGroups,
 PubSubKeyPushTargets, DefaultSecurityKeyServices and ConfigurationProperties
-(§6.2.12, §8.6.2, §9.1.3.7.6) and updates the ConfigurationVersion. Not done:
-the RolePermissions and properties of both in the file; the Force key
-reset bit of a Publisher (§7.2.4.4.2; a Subscriber fetches keys for it); no
+(§6.2.12, §8.6.2, §9.1.3.7.6) and updates the ConfigurationVersion, with the
+RolePermissions and properties of both (§6.2.12.2, §6.2.12.3, §8.3.2). Not
+done: the Force key reset bit of a Publisher (§7.2.4.4.2; a Subscriber fetches keys for it); no
 ledger row. SupportedSecurityPolicyUris
 (§8.5.1), the limits and defaults of AddSecurityGroup (§8.5.2), and
 SecurityGroups and push targets that survive a restart, without their keys

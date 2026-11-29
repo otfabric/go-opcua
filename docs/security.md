@@ -612,7 +612,10 @@ and push targets of a Security Key Service to disk:
 - **Secrets.** The records have no keys and no identities: the configuration
   of the SecurityGroups, their last SecurityTokenId, and the ApplicationUri,
   EndpointUrl, SecurityPolicyUri, UserTokenType, periods and SecurityGroups
-  of the push targets. The keys are made again at every start.
+  of the push targets. The keys are made again at every start. The
+  GroupProperties and PushTargetProperties are stored as they were given.
+- **Roles.** The RolePermissions of a SecurityGroup are restored with the URIs
+  of their namespaces (`sksstore.Options.Namespaces`) or not at all.
 - **Files.** `sksstore.OpenDir` creates its directory 0700 and its files 0600
   (`fxstore.FileStore`), refuses a directory the group or others may write,
   and holds an exclusive lock on it. Who can write it decides which servers

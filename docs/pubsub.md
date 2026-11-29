@@ -571,8 +571,21 @@ res, err := r.UpdateConfiguration(ctx, &ua.PubSubConfiguration2DataType{
   Folders that do not exist are made, at most 32 deep, and stay. A push
   target that lists a SecurityGroup the SKS has not (after the operations on
   SecurityGroups, which come first) is Bad_ConfigurationError.
-  RolePermissions, GroupProperties and PushTargetProperties are
-  Bad_NotSupported.
+  RolePermissions without a RoleId and properties without a key are
+  Bad_InvalidArgument.
+- **RolePermissions** of a SecurityGroup control "the access to the security
+  keys for the SecurityGroup through the Method GetSecurityKeys" (§8.4.1): a
+  caller without a role that has the Call Permission in them gets
+  Bad_UserAccessDenied (§8.3.2), also one the Authorizer of the KeyService
+  allows. They allow nothing the Authorizer does not; a SecurityGroup without
+  any is the Authorizer's alone. They do not restrict the other Methods, the
+  push targets and the `KeySource` of the process, they are not the
+  RolePermissions Attribute of the SecurityGroup Object, and a caller that
+  lost the access keeps the keys it has fetched, until InvalidateKeys.
+- **GroupProperties and PushTargetProperties** are kept and have no meaning to
+  the SKS. One with the name of a credential is not in the file; it stays when
+  the element is modified without the key, and a null value deletes it (library
+  interpretation, after §9.1.3.7.6 on the ConfigurationProperties).
 - **ElementModify.** Another SecurityPolicyUri or KeyLifetime invalidates all
   keys of the SecurityGroup (§6.2.12.2), as InvalidateKeys does, and the new
   ones are pushed (§8.4.2); a modification of neither keeps them. A push
@@ -954,6 +967,12 @@ pusher, err := security.NewKeyPusher(ks, security.KeyPusherConfig{Dial: dialer.D
   SecurityGroup is in, the times of the last push and error of a push target,
   and the UserTokenPolicy fields that are not used (the store has no
   identity; `PushDialer` has those).
+- The RolePermissions, GroupProperties and PushTargetProperties are stored with
+  the URIs of their namespaces, if `Options.Namespaces` returns the
+  NamespaceArray of the server: one in a namespace it does not have is not
+  stored, and fails the next start (`sksstore.ErrNamespace`), so that a RoleId
+  never names another role. Without the function only those of namespace 0 are
+  stored.
 - A SecurityGroup removed while the push targets could not be written is
   removed from them at the next start.
 

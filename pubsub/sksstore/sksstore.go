@@ -29,8 +29,9 @@
 //	            and foldersBody.
 //
 // <h> is the first 16 bytes of the SHA-256 of the SecurityGroupId or the
-// ApplicationUri, in hexadecimal. The records hold no secrets: the
-// UserTokenPolicy of a push target has no identity. Who may change them may
+// ApplicationUri, in hexadecimal. The records hold no keys, and the
+// UserTokenPolicy of a push target has no identity; a property is as secret as
+// the value it was given. Who may change them may
 // add a push target, which gets the keys: a FileStore creates its directory
 // 0700 and its files 0600, and refuses a directory the group or others may
 // write. An application that needs encryption or integrity protection at
@@ -46,6 +47,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/otfabric/go-opcua/internal/nsindex"
 	"github.com/otfabric/go-opcua/pubsub/security"
 	"github.com/otfabric/go-opcua/uafx/fxstore"
 )
@@ -64,6 +66,12 @@ type Options struct {
 	// Limits bound the records (zero: the defaults of fxstore, 4 MiB per
 	// record).
 	Limits fxstore.Limits
+	// Namespaces returns the NamespaceArray of the SKS, whose indexes the
+	// RolePermissions, GroupProperties and PushTargetProperties have: it is
+	// called at every write and load, the first one in Open. They are mapped
+	// by URI at a load; one in a namespace that is not there fails it
+	// (ErrNamespace). Nil, only those of namespace 0 are stored.
+	Namespaces func() []string
 }
 
 // Store is the store of one SKS. It implements security.SecurityGroupStore
@@ -73,6 +81,7 @@ type Store struct {
 	d       *fxstore.Domain
 	backend fxstore.Store
 	own     bool // Close closes backend
+	ns      func() []string
 
 	mu sync.Mutex
 	// restore, when not nil, is the state the store must hold again: that
@@ -85,6 +94,10 @@ var (
 	_ security.SecurityGroupStore = (*Store)(nil)
 	_ security.PushTargetStore    = (*Store)(nil)
 )
+
+// ErrNamespace reports a RoleId, the key of a property or a NodeId in one in a
+// namespace that Options.Namespaces does not have.
+var ErrNamespace = nsindex.ErrNamespace
 
 // ErrClosed is returned by a closed Store.
 var ErrClosed = errors.New("sksstore: closed")
@@ -99,10 +112,14 @@ func Open(ctx context.Context, s fxstore.Store, o Options) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("sksstore: %w", err)
 	}
-	if _, err := decodeState(d.State()); err != nil {
+	st := &Store{d: d, backend: s, ns: o.Namespaces}
+	if st.ns == nil {
+		st.ns = func() []string { return nsindex.Table(nil) }
+	}
+	if _, err := decodeState(d.State(), st.ns()); err != nil {
 		return nil, err
 	}
-	return &Store{d: d, backend: s}, nil
+	return st, nil
 }
 
 // OpenDir opens the store in the directory dir with an fxstore.FileStore,
@@ -233,26 +250,26 @@ func (s *Store) write(ctx context.Context, want map[string][]byte, err error, of
 
 // StoreSecurityGroups implements security.SecurityGroupStore.
 func (s *Store) StoreSecurityGroups(ctx context.Context, groups []security.StoredGroup) error {
-	want, err := groupRecords(groups)
+	want, err := groupRecords(groups, s.ns())
 	return s.write(ctx, want, err, isGroup)
 }
 
 // StorePushTargets implements security.PushTargetStore.
 func (s *Store) StorePushTargets(ctx context.Context, targets []security.StoredTarget, folders [][]string) error {
-	want, err := targetRecords(targets, folders)
+	want, err := targetRecords(targets, folders, s.ns())
 	return s.write(ctx, want, err, func(k string) bool { return !isGroup(k) })
 }
 
 // LoadSecurityGroups implements security.SecurityGroupStore. The groups
 // belong to the caller.
 func (s *Store) LoadSecurityGroups(context.Context) ([]security.StoredGroup, error) {
-	st, err := decodeState(s.d.State())
+	st, err := decodeState(s.d.State(), s.ns())
 	return st.groups, err
 }
 
 // LoadPushTargets implements security.PushTargetStore. The targets and
 // folders belong to the caller.
 func (s *Store) LoadPushTargets(context.Context) ([]security.StoredTarget, [][]string, error) {
-	st, err := decodeState(s.d.State())
+	st, err := decodeState(s.d.State(), s.ns())
 	return st.targets, st.folders, err
 }

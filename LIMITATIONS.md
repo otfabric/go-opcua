@@ -113,9 +113,7 @@ behaviour you may notice, and the deviations of peers are in
   implements UAFX, so it is tested against go-opcua only (see [docs/uafx.md](docs/uafx.md#limits)).
 - Time-scheduled Ethernet (TSN) and AMQP over WebSockets.
 - The PubSubConfiguration file (Part 14 §9.1.3.7): CloseAndUpdate refuses
-  SubscribedDataSets, the RolePermissions and GroupProperties of a
-  SecurityGroup and the PushTargetProperties of a PubSubKeyPushTarget
-  (Bad_NotSupported). The ConfigurationVersion (§9.1.3.2, §9.1.3.7.6) does
+  SubscribedDataSets (Bad_NotSupported). The ConfigurationVersion (§9.1.3.2, §9.1.3.7.6) does
   not follow changes made on the runtime directly (`Server.PubSub()`) and the
   Methods of the Security Key Service.
 - The push model of the Security Key Service (Part 14 §8.6, §8.7,
@@ -139,8 +137,7 @@ behaviour you may notice, and the deviations of peers are in
   ones discarded too. A Subscriber that receives that bit fetches keys if its
   KeySource can (`sks.KeySource`), for DataSetMessages and Action messages;
   announcements, which have no MessageNonce check, do not make it. A SecurityGroup of a
-  restored configuration is gated after it until the next key change. The
-  SKS has no RolePermissions of a SecurityGroup (its Authorizer decides).
+  restored configuration is gated after it until the next key change.
 - The PubSub configuration of a server (`server.WithPubSub`, the configuration
   Methods and the PubSubConfiguration file) lives in memory unless
   `server.WithPubSubStore` persists it (Part 14 §9.1.2, `server/pubsubstore`,
