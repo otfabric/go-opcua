@@ -593,7 +593,9 @@ func (d *serverDiagnostics) afterRequest(sc *uasc.SecureChannel, typeID uint16, 
 	if i := serviceCounterIndex(typeID); i >= 0 {
 		sess.diag.services[i].add(bad)
 	}
-	if bad {
+	// A Republish of a message that is not available any more is a request
+	// "received and processed for the subscription" (Part 5 §12.15).
+	if bad && st != ua.StatusBadMessageNotAvailable {
 		return
 	}
 	d.countSubscriptionRequest(req, resp, sess, before)
@@ -608,7 +610,7 @@ func isStatus(err error) bool {
 }
 
 // countSubscriptionRequest updates the subscription counters after a
-// successful request of the Subscription Service Set.
+// processed request of the Subscription Service Set.
 func (d *serverDiagnostics) countSubscriptionRequest(req ua.Request, resp ua.Response, sess *session, before any) {
 	switch r := req.(type) {
 	case *ua.CreateSubscriptionRequest:
@@ -747,10 +749,12 @@ func (d *serverDiagnostics) publishResponse(resp ua.Response) {
 		}
 		switch n := eo.Value.(type) {
 		case *ua.DataChangeNotification:
-			c.dataChanges.Add(1)
+			// "A data change Notification is one element of the monitoredItems
+			// array" (Part 5 §12.15); so for the events.
+			c.dataChanges.Add(uint32(len(n.MonitoredItems)))
 			c.notifications.Add(uint32(len(n.MonitoredItems)))
 		case *ua.EventNotificationList:
-			c.events.Add(1)
+			c.events.Add(uint32(len(n.Events)))
 			c.notifications.Add(uint32(len(n.Events)))
 		}
 	}
