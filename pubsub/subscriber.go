@@ -812,6 +812,14 @@ func (p *PubSub) applyMetaData(c *connection, gen uint64, enc encoding, pub mess
 			if r.md != nil && len(r.md.Fields) > 0 && sameVersion(r.md.ConfigurationVersion, md.ConfigurationVersion) {
 				continue
 			}
+			if !c.broker && unversioned(r.md) && sameFields(r.md, md) {
+				// The DataSetMetaData of the configuration is for
+				// every version with these fields. A reader that took
+				// the version of the announcement would refuse the
+				// messages of a publisher that restarts with another
+				// one, which it does not announce.
+				continue
+			}
 			r.probeWait = 0
 			cp, err := clone(md)
 			if err != nil {
@@ -827,6 +835,20 @@ func (p *PubSub) applyMetaData(c *connection, gen uint64, enc encoding, pub mess
 			p.log.Info("pubsub: reader metadata updated", "reader", r.name, "fields", len(cp.Fields))
 		}
 	}
+}
+
+// unversioned reports whether a DataSetMetaData is for every version.
+func unversioned(md *ua.DataSetMetaDataType) bool {
+	return md.ConfigurationVersion == nil || md.ConfigurationVersion.MajorVersion == 0
+}
+
+// sameFields reports whether the messages of two DataSetMetaData are the same:
+// the names and the types of their fields.
+func sameFields(a, b *ua.DataSetMetaDataType) bool {
+	return slices.EqualFunc(a.Fields, b.Fields, func(x, y *ua.FieldMetaData) bool {
+		return x != nil && y != nil && x.Name == y.Name && x.BuiltInType == y.BuiltInType && x.DataType.Equal(y.DataType) && x.ValueRank == y.ValueRank &&
+			slices.Equal(x.ArrayDimensions, y.ArrayDimensions) && x.MaxStringLength == y.MaxStringLength
+	})
 }
 
 func sameVersion(a, b *ua.ConfigurationVersionDataType) bool {

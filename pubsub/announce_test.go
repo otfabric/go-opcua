@@ -192,6 +192,43 @@ func TestAnnounceAddedAction(t *testing.T) {
 	require.Eventually(t, func() bool { return slices.Equal(ids(), []uint16{100, 101}) }, 5*time.Second, time.Millisecond, "%v", fmt.Sprint(ids()))
 }
 
+// An announcement does not give the DataSetMetaData of a configuration a
+// version: the reader would refuse a publisher that restarts with another one.
+// Other fields replace it.
+func TestAnnouncedVersion(t *testing.T) {
+	t.Parallel()
+	url := memURL(t)
+	pds := PublishedDataItems("pds", Var("a", nodeA, ua.TypeIDInt32), Var("b", nodeB, ua.TypeIDString))
+	sub := newRuntime(t, NewConfiguration(nil, AttachReaderGroups(memConnection("sub", url, nil), ReaderGroup("rg", DataSetReader("r", uint16(5), 7, 1, DataSetMetaDataOf(pds))))))
+	rid := mustID(t, sub, KindDataSetReader, mustID(t, sub, KindReaderGroup, mustID(t, sub, KindConnection, Root, "sub"), "rg"), "r")
+	require.Eventually(t, func() bool { return bus.subscribers(url) > 0 }, 5*time.Second, time.Millisecond)
+	before, err := sub.DataSetReaderConfig(rid)
+	require.NoError(t, err)
+	announce := func(n int, set func(*ua.DataSetMetaDataType)) *ua.DataSetReaderDataType {
+		md, err := clone(before.DataSetMetaData)
+		require.NoError(t, err)
+		md.ConfigurationVersion = &ua.ConfigurationVersionDataType{MajorVersion: uint32(n), MinorVersion: uint32(n)}
+		set(md)
+		b, err := uadp.Encode(&message.NetworkMessage{
+			Type: message.NetworkMessageDiscoveryResponse, UADPMask: ua.UADPNetworkMessageContentMaskPublisherID,
+			PublisherID: message.NewPublisherID(message.PublisherIDUInt16, 5),
+			Discovery:   &message.Discovery{Type: message.DiscoveryDataSetMetaData, DataSetWriterID: 1, MetaData: md},
+		}, nil)
+		require.NoError(t, err)
+		bus.inject(url, "", b)
+		require.Eventually(t, func() bool { return counters(t, sub).MetaDataReceived == uint64(n) }, 5*time.Second, time.Millisecond)
+		cfg, err := sub.DataSetReaderConfig(rid)
+		require.NoError(t, err)
+		return cfg
+	}
+	require.Equal(t, before, announce(1, func(*ua.DataSetMetaDataType) {}))
+	got := announce(2, func(md *ua.DataSetMetaDataType) { md.Fields = md.Fields[:1] })
+	require.Len(t, got.DataSetMetaData.Fields, 1)
+	// One with a version follows the publisher.
+	got = announce(3, func(md *ua.DataSetMetaDataType) { md.Fields = md.Fields[:1] })
+	require.Equal(t, uint32(3), got.DataSetMetaData.ConfigurationVersion.MajorVersion)
+}
+
 // A reader without DataSetMetaData asks for it once it receives messages, not
 // before: "Such a request shall be sent only if the Subscriber receives
 // messages and has no meta data with matching version information"

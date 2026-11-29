@@ -1190,7 +1190,9 @@ stack (`message.DiscoveryLayoutDotNet`).
   DataSetMetaData, or whose DataSetMetaData has another MajorVersion than the
   messages it receives, probes for it after a random delay of 100 to 500 ms,
   on the DiscoveryAddress or a multicast connection address, once it receives
-  messages. It does not use the DataSetWriter configuration announcements. It does not probe
+  messages. A DataSetMetaData with fields and no ConfigurationVersion is for every
+  version: announced DataSetMetaData replace it if they have other fields. The
+  reader does not use the DataSetWriter configuration announcements. It does not probe
   while another subscriber's probe for the same writer is recent, and repeats
   the probe at an interval doubling from 500 ms to `MaxProbeInterval`
   (default 8 s) until the announcement arrives.
