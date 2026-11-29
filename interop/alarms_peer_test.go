@@ -694,7 +694,9 @@ func (r *peerAlarmsRun) assertActions(t *testing.T) {
 	if st.Comment == nil || st.Comment.Text != "interop-comment" {
 		t.Errorf("server Comment = %v, want interop-comment", st.Comment)
 	}
-	if st.ClientUserID == "" {
-		t.Error("server ClientUserId is empty")
+	// The peer clients use an AnonymousIdentityToken: "the ClientUserId shall
+	// be null" (OPC 10000-5 §6.4.3, which OPC 10000-9 §5.5.2 refers to).
+	if st.ClientUserID != "" {
+		t.Errorf("server ClientUserId = %q of an anonymous client, want null", st.ClientUserID)
 	}
 }
