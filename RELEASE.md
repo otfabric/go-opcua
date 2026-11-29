@@ -650,6 +650,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server: `TestNodeNameSpace_Attribute` (Attributes of Variables without read access). `TestAttribute_ClassSpecificAttributes` and `TestNode_AttributeHelpers` (conformance) asserted that no Attribute of such a Variable can be read.
 - server: `TestBrowseNext_Access`, `TestBrowseNext_SessionDiagnostics`, `TestQueryNext_Access`, `TestMonitoredItemAccess_Deadband`.
 - `TestPushUpdateCertificateErrors`, `TestPushCreateSelfSignedCertificate`, `TestPushDeleteCertificate`, `TestPushCustomGroups` (`server`), `TestGDSPush_*` (`conformance/certmgmt`), the churn of `chaos/certmgmt` and `TestCertificates_Revocation` (`gds/gdsserver`): the trust list check of UpdateCertificate, the empty slot of CreateSelfSignedCertificate and the certificates of GetCertificates; `TestVerifyPeer_SuppressValidityPeriod` (`internal/trustlist`), also for chains of Ed448 and brainpool certificates, whose missing or expired issuers have the StatusCodes of the others. The interop tests create the self-signed certificate of the DefaultHttpsGroup and expect `Bad_InvalidState` for the occupied slot.
+- `TestPushCertificateAlarms` (`server`): its certificate that expires first is an hour before the other, not in the same second at times; `TestPubSubMethodContracts` (`server`) compares with the components once they have started.
 
 ---
 

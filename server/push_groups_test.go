@@ -799,12 +799,20 @@ func TestPushTransactionDiagnostics(t *testing.T) {
 
 func TestPushCertificateAlarms(t *testing.T) {
 	p := pushPKI(t)
-	soon, err := testpki.NewIdentity(testpki.CurveP256, "soon", testpki.ServerAppURI, nil, nil)
+	srvX, err := x509.ParseCertificate(p.ServerCert)
+	require.NoError(t, err)
+	// The certificate that expires first is not the first one of the server,
+	// and an hour before it: their times have seconds only.
+	soonKey, err := testpki.NewKey(testpki.CurveP256)
+	require.NoError(t, err)
+	tmpl := testpki.CertTemplate("soon", testpki.ServerAppURI)
+	tmpl.NotAfter = srvX.NotAfter.Add(-time.Hour)
+	soonCert, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, soonKey.Public(), soonKey)
 	require.NoError(t, err)
 	s := newPushServer(t, PushManagement{
 		TrustListUpdateFrequency: time.Hour,
 		Alarms:                   &CertificateAlarms{ExpirationLimit: 2 * time.Hour},
-	}, ApplicationIdentity(soon.Cert, soon.Key))
+	}, ApplicationIdentity(soonCert, soonKey))
 	a := s.push.alarms
 	require.NotNil(t, a)
 	require.Len(t, a.expiry, 2)
@@ -826,14 +834,7 @@ func TestPushCertificateAlarms(t *testing.T) {
 	e := ev(app.cond)
 	require.False(t, app.cond.State().Active)
 	require.Equal(t, float64(2*time.Hour/time.Millisecond), e.Fields["ExpirationLimit"].Value())
-	soonX, err := x509.ParseCertificate(soon.Cert)
-	require.NoError(t, err)
-	srvX, err := x509.ParseCertificate(p.ServerCert)
-	require.NoError(t, err)
-	first, firstType, firstCert := soonX.NotAfter, uint32(id.EccNistP256ApplicationCertificateType), soon.Cert
-	if srvX.NotAfter.Before(first) {
-		first, firstType, firstCert = srvX.NotAfter, id.RsaSha256ApplicationCertificateType, p.ServerCert
-	}
+	first, firstType, firstCert := tmpl.NotAfter, uint32(id.EccNistP256ApplicationCertificateType), soonCert
 	require.Equal(t, first.UTC(), e.Fields["ExpirationDate"].Value())
 	require.Equal(t, ua.NewNumericNodeID(0, firstType), e.Fields["CertificateType"].Value())
 	require.Equal(t, firstCert, e.Fields["Certificate"].Value())
