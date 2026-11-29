@@ -194,6 +194,9 @@ type ConnectionManager struct {
 	// while events are applied, so that a drain of a Method handler or of
 	// Flush and the one of loop apply them in the order they came.
 
+	// reported are the endpoints whose close failed in a call of a run in
+	// progress (followEvent), guarded by amu.
+
 }
 ```
 
