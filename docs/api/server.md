@@ -128,6 +128,7 @@ var (
 	ErrConditionUnsupport = errors.New("server: condition type does not have this state")
 	ErrBranchUnknown      = errors.New("server: condition branch not found")
 	ErrTooManyBranches    = errors.New("server: too many condition branches")
+	ErrConditionSeverity  = errors.New("server: condition severity out of range (1 to 1000)")
 )
 ```
 
@@ -882,7 +883,8 @@ Clock is the time source of the alarm timers: shelving, OnDelay / OffDelay, ReAl
 ```go
 type Condition struct {
 
-	// targets are the notifiers whose event items receive the events.
+	// notifiers are the nodes that report the events, with those above
+	// them (targets): the source and ConditionConfig.Notifiers.
 
 	// table are the components of the instance.
 
@@ -902,6 +904,9 @@ type Condition struct {
 
 	// metricsTouched are the AlarmMetrics a change counted in, to notify
 	// after the change (mu).
+
+	// actions are the actions of a change whose audit events are to be
+	// reported after the change (mu).
 
 }
 ```
@@ -1118,14 +1123,18 @@ type ConditionConfig struct {
 	Name string
 	// Source is the SourceNode of the condition's events: the object or
 	// variable the condition is about. It gets a HasCondition and a
-	// HasComponent reference to the condition and becomes an event
-	// notifier. Required.
+	// HasComponent reference to the condition. An object becomes an event
+	// notifier (HasNotifier), a variable or method an event source
+	// (HasEventSource) of the Server object, unless another notifier refers
+	// to it already. Required.
 	Source *ua.NodeID
 	// SourceName is reported in the events. Default: the BrowseName of
 	// Source.
 	SourceName string
 	// Notifiers are further event notifiers that report the events of the
-	// condition, in addition to Source and the Server object.
+	// condition, in addition to Source, the Server object and the notifiers
+	// above them, which refer to them with HasNotifier or HasEventSource.
+	// They get the SubscribeToEvents bit of the EventNotifier attribute.
 	Notifiers []*ua.NodeID
 	// ConditionClassID / ConditionClassName classify the condition.
 	// Default: BaseConditionClassType.
@@ -6029,7 +6038,9 @@ The event goes to the event items of the Server object, of the notifiers given a
 func (s *Server) ReportEvent(ev *BaseEvent, notifiers ...*ua.NodeID)
 ```
 
-ReportEvent reports an event at the Server Object, "the root notifier of a Server", through which "All Events of the Server shall be accessible" (Part 5 §8.3.2, Part 3 §7.17), at the notifiers given, and at the notifiers that refer to one of them with HasNotifier, directly or through others ("If the TargetNode of a Reference of this type generates an Event, then this Event shall also be provided in the SourceNode of the Reference", Part 3 §7.18). It is one event, with the same EventId, Time and ReceiveTime at every notifier, and it is reported once at each. The event gets the fields of [BaseEvent](#type-baseevent) the application leaves unset. [Server.ReportAuditEvent](#func-server-reportauditevent) reports audit events.
+ReportEvent reports an event at the Server Object, "the root notifier of a Server", through which "All Events of the Server shall be accessible" (Part 5 §8.3.2, Part 3 §7.17), at its SourceNode, at the notifiers given, and at the notifiers above them: those that refer to one of them with HasEventSource, HasNotifier or a subtype, directly or through others ("If the TargetNode of a Reference of this type generates an Event, then this Event shall also be provided in the SourceNode of the Reference", Part 3 §7.18). It is one event, with the same EventId, Time and ReceiveTime at every notifier, and it is reported once at each. The event gets the fields of [BaseEvent](#type-baseevent) the application leaves unset. [Server.ReportAuditEvent](#func-server-reportauditevent) reports audit events.
+
+Clients subscribe to the notifiers whose EventNotifier attribute has the SubscribeToEvents bit (Part 3 §5.5.1, §8.59), which the application sets.
 
 #### func (Server) ReservePubSubIDs
 
