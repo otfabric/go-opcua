@@ -89,17 +89,18 @@ func TestQosE2E(t *testing.T) {
 	assert.Equal(t, int32(0), attr(node(recv+".Selections"), ua.AttributeIDValueRank))
 	assert.Equal(t, ua.StatusBadLocked, write(qos, enc(gold)), "not in edit")
 
-	edit(uafx.StartEditing)
+	sc, rs := edit(uafx.StartEditing)
+	require.Equal(t, ua.StatusGood, sc, "%v", rs)
 	assert.Equal(t, ua.StatusBadOutOfRange, write(qos, enc(&uafx.CommunicationFlowQos{QosCategory: "urn:other"})))
 	assert.Equal(t, ua.StatusBadTypeMismatch, write(qos, "gold"))
 	assert.Equal(t, ua.StatusBadOutOfRange, write(recv, label("gold")))
 	require.Equal(t, ua.StatusOK, write(qos, enc(gold)))
 	// The Subscriber overrides with no element: the working copy cannot be
 	// committed (Part 14 §6.4.1.1.1 Table 118).
-	_, rs := edit(uafx.CommitUpdates)
+	_, rs = edit(uafx.CommitUpdates)
 	assert.Equal(t, []ua.StatusCode{ua.StatusBadInvalidState}, rs)
 	require.Equal(t, ua.StatusOK, write(recv, label("silver")))
-	sc, rs := edit(uafx.CommitUpdates)
+	sc, rs = edit(uafx.CommitUpdates)
 	require.Equal(t, ua.StatusGood, sc, "%v", rs)
 	assert.Equal(t, gold.QosCategory, read().QosCategory)
 	assert.Len(t, s.value(t, "Qos", recv), 1)
@@ -123,7 +124,8 @@ func TestQosE2E(t *testing.T) {
 	assert.Empty(t, a.endpoints())
 	assert.Empty(t, b.endpoints())
 
-	edit(uafx.StartEditing)
+	sc, rs = edit(uafx.StartEditing)
+	require.Equal(t, ua.StatusGood, sc, "%v", rs)
 	require.Equal(t, ua.StatusOK, write(qos, enc(best)))
 	require.Equal(t, ua.StatusOK, write(recv, []*ua.ExtensionObject{}))
 	sc, rs = edit(uafx.CommitUpdates)
