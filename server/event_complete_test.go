@@ -179,3 +179,21 @@ func TestReportEvent(t *testing.T) {
 		require.IsType(t, time.Time{}, f[3])
 	}
 }
+
+// TestEventSeverity: "Values will range from 1 to 1 000" (Part 5 §6.4.2). An
+// event of the application is reported with the Severity in the range; the
+// BaseEvent is not changed.
+//
+// Regression: 0 and values above 1000 were reported as they were.
+func TestEventSeverity(t *testing.T) {
+	s, _, pump := alarmTestServer(t)
+	next := watchFields(t, s, pump.ID(), 1, "Severity")
+	for set, want := range map[uint16]uint16{0: 1, 1: 1, 500: 500, 1000: 1000, 1001: 1000, 65535: 1000} {
+		ev := sampleBaseEvent(set)
+		require.NoError(t, s.EmitBaseEvent(pump.ID(), ev))
+		require.Equal(t, set, ev.Severity)
+		evs := next()
+		require.Len(t, evs, 1)
+		require.Equal(t, want, evs[0]["Severity"])
+	}
+}

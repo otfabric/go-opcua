@@ -5,6 +5,7 @@ package server
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -425,11 +426,15 @@ func (s *Server) nodesImportNodeSet(nodes *nodeset.Set) error {
 		ns.AddNode(n)
 	}
 
-	// set up the objects
-	for _, ot := range nodes.OfClass(nodeset.Object) {
+	// set up the objects and the views
+	for _, ot := range objectsAndViews(nodes) {
+		kind := "object"
+		if ot.Class == nodeset.View {
+			kind = "view"
+		}
 		nid, err := ua.ParseNodeID(ot.NodeID)
 		if err != nil {
-			return fmt.Errorf("nodeset import: object: parse node id %q: %w", ot.NodeID, err)
+			return fmt.Errorf("nodeset import: %s: parse node id %q: %w", kind, ot.NodeID, err)
 		}
 		if ot.NodeID == "i=85" {
 			s.cfg.logger.Debug("doing objects")
@@ -451,8 +456,14 @@ func (s *Server) nodesImportNodeSet(nodes *nodeset.Set) error {
 		}
 
 		attrs[ua.AttributeIDNodeClass] = DataValueFromValue(uint32(ua.NodeClassObject))
+		if ot.Class == nodeset.View {
+			// The Mandatory ContainsNoLoops of a View (Part 3 §5.4), false
+			// without the attribute (UANodeSet.xsd UAView).
+			attrs[ua.AttributeIDNodeClass] = DataValueFromValue(uint32(ua.NodeClassView))
+			attrs[ua.AttributeIDContainsNoLoops] = DataValueFromValue(ot.ContainsNoLoops)
+		}
 		if ot.EventNotifier != 0 {
-			// An Object without the attribute reads 0.
+			// A node without the attribute reads 0.
 			attrs[ua.AttributeIDEventNotifier] = DataValueFromValue(ot.EventNotifier)
 		}
 
@@ -471,6 +482,12 @@ func (s *Server) nodesImportNodeSet(nodes *nodeset.Set) error {
 	}
 
 	return nil
+}
+
+// objectsAndViews returns the UAObjects of a node set and its UAViews, which
+// are imported alike (UAInstance, Part 6 §F.7).
+func objectsAndViews(nodes *nodeset.Set) []*nodeset.Node {
+	return slices.Concat(nodes.OfClass(nodeset.Object), nodes.OfClass(nodeset.View))
 }
 
 // nodeSetAliases returns the alias table of a node set (Alias -> NodeId).
@@ -902,15 +919,19 @@ func (s *Server) refsImportNodeSet(nodes *nodeset.Set) error {
 
 	}
 
-	// set up the objects
-	for _, ot := range nodes.OfClass(nodeset.Object) {
+	// set up the objects and the views
+	for _, ot := range objectsAndViews(nodes) {
+		kind := "object"
+		if ot.Class == nodeset.View {
+			kind = "view"
+		}
 		nid, err := ua.ParseNodeID(ot.NodeID)
 		if err != nil {
-			return fmt.Errorf("nodeset import: object refs: parse node id %q: %w", ot.NodeID, err)
+			return fmt.Errorf("nodeset import: %s refs: parse node id %q: %w", kind, ot.NodeID, err)
 		}
 		node := s.Node(nid)
 		if node == nil {
-			s.cfg.logger.Warn("error loading object node", "node_id", ot.NodeID)
+			s.cfg.logger.Warn("error loading node", "node_class", kind, "node_id", ot.NodeID)
 			continue
 		}
 		if ot.NodeID == "i=84" {
@@ -923,7 +944,7 @@ func (s *Server) refsImportNodeSet(nodes *nodeset.Set) error {
 		for _, ref := range ot.References {
 			refnodeid, err := ua.ParseNodeID(ref.Target)
 			if err != nil {
-				return fmt.Errorf("nodeset import: object %q: parse reference target %q: %w", ot.NodeID, ref.Target, err)
+				return fmt.Errorf("nodeset import: %s %q: parse reference target %q: %w", kind, ot.NodeID, ref.Target, err)
 			}
 			n := s.Node(refnodeid)
 			if n == nil {
@@ -934,11 +955,11 @@ func (s *Server) refsImportNodeSet(nodes *nodeset.Set) error {
 			fwd := ref.IsForward
 			refTypeEntry, ok := reftypes[ref.Type]
 			if !ok {
-				return fmt.Errorf("nodeset import: object %q: unknown reference type %q", ot.NodeID, ref.Type)
+				return fmt.Errorf("nodeset import: %s %q: unknown reference type %q", kind, ot.NodeID, ref.Type)
 			}
 			reftypeid, err := ua.ParseNodeID(refTypeEntry.NodeID)
 			if err != nil {
-				return fmt.Errorf("nodeset import: object %q: parse reference type id %q: %w", ot.NodeID, refTypeEntry.NodeID, err)
+				return fmt.Errorf("nodeset import: %s %q: parse reference type id %q: %w", kind, ot.NodeID, refTypeEntry.NodeID, err)
 			}
 			importRef(node, n, reftypeid, fwd, refTypeEntry.Symmetric)
 

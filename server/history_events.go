@@ -299,6 +299,10 @@ func eventNotifierOf(n *Node) byte {
 	return eventNotifierBits(av.Value)
 }
 
+// eventNotifierMask are the bits of an EventNotifier that are not reserved
+// (Part 3 §8.59).
+const eventNotifierMask = byte(ua.EventNotifierTypeSubscribeToEvents | ua.EventNotifierTypeHistoryRead | ua.EventNotifierTypeHistoryWrite)
+
 // eventNotifierBits returns the EventNotifier of the attribute value dv.
 func eventNotifierBits(dv *ua.DataValue) byte {
 	if dv == nil || dv.Value == nil {

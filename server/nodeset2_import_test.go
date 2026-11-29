@@ -204,6 +204,16 @@ func TestImportNodeSetXML_BadInput(t *testing.T) {
 		assert.Contains(t, err.Error(), "object")
 	})
 
+	t.Run("invalid view", func(t *testing.T) {
+		for want, body := range map[string]string{
+			`view: parse node id "i=bad"`:      `<UAView NodeId="i=bad" BrowseName="1:V"/>`,
+			`view "ns=1;i=1": parse reference`: `<UAView NodeId="ns=1;i=1" BrowseName="1:V"><References><Reference ReferenceType="Organizes">i=bad</Reference></References></UAView>`,
+			`view "ns=1;i=1": unknown`:         `<UAView NodeId="ns=1;i=1" BrowseName="1:V"><References><Reference ReferenceType="Nope">i=85</Reference></References></UAView>`,
+		} {
+			require.ErrorContains(t, newTestServer().ImportNodeSetXML(wrap(body)), want)
+		}
+	})
+
 	t.Run("invalid alias node id", func(t *testing.T) {
 		srv := newTestServer()
 		err := srv.ImportNodeSetXML(wrap(`
@@ -283,4 +293,58 @@ func TestImportNodeSetXML_BadInput(t *testing.T) {
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "unmarshal")
 	})
+}
+
+// TestImportNodeSetXML_View: the Views of a NodeSet, with the Mandatory
+// ContainsNoLoops and EventNotifier (Part 3 §5.4) and their references.
+//
+// Regression: a UAView was not imported.
+func TestImportNodeSetXML_View(t *testing.T) {
+	srv := newTestServer()
+	require.NoError(t, srv.ImportNodeSetXML([]byte(`<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris><Uri>urn:test:views</Uri></NamespaceUris>
+  <Aliases><Alias Alias="Organizes">i=35</Alias></Aliases>
+  <UAView NodeId="ns=1;s=V" BrowseName="1:Engineering" ContainsNoLoops="true" EventNotifier="255">
+    <DisplayName>Engineering</DisplayName>
+    <Description>The engineering view</Description>
+    <References>
+      <Reference ReferenceType="Organizes" IsForward="false">i=87</Reference>
+      <Reference ReferenceType="Organizes">ns=1;s=O</Reference>
+    </References>
+    <RolePermissions><RolePermission Permissions="1">i=15704</RolePermission></RolePermissions>
+  </UAView>
+  <UAView NodeId="ns=1;s=W" BrowseName="1:Plain"><DisplayName>Plain</DisplayName></UAView>
+  <UAObject NodeId="ns=1;s=O" BrowseName="1:O"><DisplayName>O</DisplayName></UAObject>
+</UANodeSet>`)))
+	ns, ok := srv.namespaceLookup("urn:test:views")
+	require.True(t, ok)
+	v := srv.Node(ua.NewStringNodeID(ns, "V"))
+	require.NotNil(t, v)
+	space, err := srv.Namespace(int(ns))
+	require.NoError(t, err)
+	read := func(name string, attr ua.AttributeID) any {
+		t.Helper()
+		dv := space.Attribute(ua.NewStringNodeID(ns, name), attr)
+		require.Equal(t, ua.StatusOK, dv.Status, "%s %v", name, attr)
+		return dv.Value.Value()
+	}
+	require.Equal(t, int32(ua.NodeClassView), read("V", ua.AttributeIDNodeClass))
+	require.Equal(t, true, read("V", ua.AttributeIDContainsNoLoops))
+	// The reserved bits read 0 (Part 3 §8.59); clients may subscribe.
+	require.Equal(t, eventNotifierMask, read("V", ua.AttributeIDEventNotifier))
+	require.Equal(t, ua.StatusOK, srv.eventNotifierStatus(v.ID()))
+	require.Equal(t, "The engineering view", read("V", ua.AttributeIDDescription).(*ua.LocalizedText).Text)
+	require.Len(t, v.rolePermissions, 1)
+	require.Equal(t, int32(ua.NodeClassView), read("W", ua.AttributeIDNodeClass))
+	require.Equal(t, false, read("W", ua.AttributeIDContainsNoLoops))
+	require.Equal(t, byte(0), read("W", ua.AttributeIDEventNotifier))
+
+	require.True(t, hasForwardRef(v, ua.NewStringNodeID(ns, "O"), id.Organizes))
+	require.True(t, hasForwardRef(srv.Node(ua.NewNumericNodeID(0, id.ViewsFolder)), v.ID(), id.Organizes))
+	require.False(t, hasForwardRef(newTestServer().Node(ua.NewNumericNodeID(0, id.ViewsFolder)), v.ID(), id.Organizes), "another server")
+
+	// EmitBaseEvent reports on it.
+	next := watchFields(t, srv, v.ID(), 7, "Severity")
+	require.NoError(t, srv.EmitBaseEvent(v.ID(), sampleBaseEvent(5)))
+	require.Len(t, next(), 1)
 }
