@@ -151,6 +151,8 @@ func TestWrite_StructureDataType(t *testing.T) {
 	other := s.dataType("Other", i0(id.Structure), true, ua.NewStringNodeID(s.ns.ID(), "OtherBinary"))
 	// The inverse Reference of an encoding, as a NodeSet has it.
 	s.srv.Node(subEnc).AddRef(s.srv.Node(sub), RefType(id.HasEncoding), false)
+	// Only the DataType has the Reference of the other one.
+	require.True(t, s.srv.Node(jsonEnc).removeRefEnd(ua.NewExpandedNodeID(sub, "", 0), i0(id.HasEncoding), false))
 	bare := s.dataType("Bare", i0(id.Structure), false)
 	ok, bad := ua.StatusOK, ua.StatusBadTypeMismatch
 	rp := ua.NewExtensionObject(&ua.RolePermissionType{RoleID: ua.RoleObserver.NodeID()})
@@ -264,5 +266,25 @@ func TestWrite_NoDataType(t *testing.T) {
 	alone := NewVariableNode(ua.NewStringNodeID(1, "alone"), "alone", int32(1))
 	require.ErrorIs(t, alone.SetAttribute(ua.AttributeIDValue, DataValueFromValue("x")), ua.StatusBadTypeMismatch)
 	require.NoError(t, alone.SetAttribute(ua.AttributeIDValue, DataValueFromValue(int32(2))))
+	require.False(t, alone.takesOtherValue(ua.MustVariant("x")))
 	require.Nil(t, s.srv.encodingsOf(ua.NewStringNodeID(9, "none")))
+}
+
+// A Write of another type to a Variable with the SemanticChange bit sets the
+// SemanticsChanged bit of its monitored items (Part 3 §5.6.2), as any other.
+func TestWrite_OtherTypeSemanticChange(t *testing.T) {
+	s := newTypedServer(t)
+	n := s.variable("semantic", i0(id.BaseDataType), -1, int32(1))
+	level := byte(ua.AccessLevelTypeCurrentRead | ua.AccessLevelTypeCurrentWrite | ua.AccessLevelTypeSemanticChange)
+	require.NoError(t, n.SetAttribute(ua.AttributeIDAccessLevel, DataValueFromValue(level)))
+	owner := s.variable("owner", i0(id.Int32), -1, int32(1))
+	owner.AddRef(n, id.HasProperty, true)
+	item := &MonitoredItem{ID: 5, queueSize: 1, Mode: ua.MonitoringModeReporting,
+		Req: &ua.MonitoredItemCreateRequest{ItemToMonitor: &ua.ReadValueID{NodeID: owner.ID(), AttributeID: ua.AttributeIDValue}}}
+	s.srv.MonitoredItemService.Mu.Lock()
+	s.srv.MonitoredItemService.Nodes[owner.ID().String()] = []*MonitoredItem{item}
+	s.srv.MonitoredItemService.Mu.Unlock()
+	require.Equal(t, ua.StatusOK, s.write(n, "x"))
+	require.Equal(t, "x", n.Value().Value.Value())
+	require.True(t, item.semanticsPending)
 }

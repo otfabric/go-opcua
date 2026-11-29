@@ -702,7 +702,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 
 ### Tests
 
-- server: `TestWrite_DataType`, `TestWrite_StructureDataType`, `TestWrite_ByteStringForByteArray`, `TestWrite_ValueRank`, `TestWrite_DataTypeOfValueWriter`, `TestWrite_NoDataType`.
+- server: `TestWrite_OtherTypeSemanticChange`, `TestWrite_DataType`, `TestWrite_StructureDataType`, `TestWrite_ByteStringForByteArray`, `TestWrite_ValueRank`, `TestWrite_DataTypeOfValueWriter`, `TestWrite_NoDataType`.
 - server: `TestImportNodeSet_UserAttributesNotUsed`; `TestImportedAddressSpaceGolden`: `testdata/nodeset_golden.txt` is rewritten for the UserAccessLevel of the UAFX models.
 - server: `TestFileAudit`, `TestFileAudit_refusedRead`, `TestAuditCallFault`; the file Methods in `TestAuditRefusedCalls_Push`, `TestAuditMethods`, `TestPushAudit_TrustList` and `TestServeTrustList_Audit`; uafx/fxserver: `TestConnectionManagerFileAudit`.
 - server: `TestRetransmissionQueue` with `Size`, `Overflow`, `Rollover`, `Transfer`, `DeletedSubscription` and `RepublishAfterTransfer`; `TestHistoryRead_TimestampsToReturn` (raw, modified, at-time and annotation reads, in memory and on the wire), `TestHistoryRead_TimestampNotSupported`, `TestHistoryTimestamps`; `TestHistorian_UpdateData_OutOfRange`, `TestHistorian_UpdateData_ServerTimestamp`, `TestHistorian_DeleteRaw_Modifications`, `TestHistorian_Modifications_Bounded`, `TestHistorian_DeleteAtTime_All`, `TestHistorian_ReadRaw_ModifiedExtraData`.
