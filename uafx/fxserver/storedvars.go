@@ -174,7 +174,7 @@ func (c *Connections) storedHandler(fe *ua.NodeID, name string) server.MethodHan
 		var set fxmethod.ConfigurationDataFolderTypeSetStoredVariablesInput
 		var clear fxmethod.ConfigurationDataFolderTypeClearStoredVariablesInput
 		store := name == "SetStoredVariables"
-		sc := ua.StatusOK
+		var sc ua.StatusCode
 		if store {
 			sc = unpack(ctx, fxmethod.ConfigurationDataFolderTypeSetStoredVariables, args, &set)
 		} else {
