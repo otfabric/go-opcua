@@ -24,6 +24,14 @@ var auditFields = []string{"EventType", "SourceName", "Status", "ClientUserId", 
 
 type auditEvent map[string]any
 
+// requireMethod checks that ev is the audit event of a call of the method of
+// the Directory, whose SourceName is "Attribute/Call" (OPC 10000-5 §6.4.27).
+func (e *env) requireMethod(t *testing.T, method uint32, ev auditEvent) {
+	t.Helper()
+	require.Equal(t, "Attribute/Call", ev["SourceName"])
+	require.True(t, e.gds.node(method).Equal(ev["MethodId"].(*ua.NodeID)), "%v", ev["MethodId"])
+}
+
 // auditEvents subscribes to the audit events of the Server object of the
 // client.
 func auditEvents(t *testing.T, c *opcua.Client) func() auditEvent {
@@ -91,7 +99,7 @@ func TestAudit(t *testing.T) {
 	require.NoError(t, err)
 	ev := next()
 	require.Equal(t, uint32(gdsid.ApplicationRegistrationChangedAuditEventType), typeOf(ev))
-	require.Equal(t, "Method/RegisterApplication", ev["SourceName"])
+	e.requireMethod(t, gdsid.DirectoryRegisterApplication, ev)
 	require.Equal(t, true, ev["Status"])
 	require.Equal(t, userDiscoveryAdmin, ev["ClientUserId"])
 
@@ -120,6 +128,13 @@ func TestAudit(t *testing.T) {
 	ev = next()
 	require.Equal(t, uint32(gdsid.CertificateRevokedAuditEventType), typeOf(ev))
 
+	// A certificate that is not revoked (OPC 10000-12 §7.9.14).
+	require.Error(t, ca.RevokeCertificate(ctx, appID, []byte("no certificate")))
+	ev = next()
+	e.requireMethod(t, gdsid.DirectoryRevokeCertificate, ev)
+	require.True(t, ev["EventType"].(*ua.NodeID).Equal(ua.NewNumericNodeID(0, id.AuditUpdateMethodEventType)))
+	require.Equal(t, false, ev["Status"])
+
 	// A failure is reported too.
 	_, err = ca.StartNewKeyPairRequest(ctx, appID, &gds.NewKeyPairRequest{CertificateGroup: e.gds.DefaultUserTokenGroup()})
 	require.ErrorIs(t, err, ua.StatusBadInvalidArgument)
@@ -132,7 +147,7 @@ func TestAudit(t *testing.T) {
 	require.NoError(t, e.admin().UnregisterApplication(ctx, appID))
 	ev = next()
 	require.Equal(t, uint32(gdsid.ApplicationRegistrationChangedAuditEventType), typeOf(ev))
-	require.Equal(t, "Method/UnregisterApplication", ev["SourceName"])
+	e.requireMethod(t, gdsid.DirectoryUnregisterApplication, ev)
 }
 
 // TestAudit_Waiting: a FinishRequest of a request that waits for approval
@@ -144,18 +159,22 @@ func TestAudit_Waiting(t *testing.T) {
 	next := auditEvents(t, e.dial(dialOpts{user: userSecurityAdmin}))
 	appID, err := e.admin().RegisterApplication(ctx, record("urn:otfabric:test:audit"))
 	require.NoError(t, err)
-	require.Equal(t, "Method/RegisterApplication", next()["SourceName"])
+	e.requireMethod(t, gdsid.DirectoryRegisterApplication, next())
 	ca := e.caAdmin()
 	reqID, err := ca.StartNewKeyPairRequest(ctx, appID, nil)
 	require.NoError(t, err)
-	require.Equal(t, "Method/StartNewKeyPairRequest", next()["SourceName"])
+	e.requireMethod(t, gdsid.DirectoryStartNewKeyPairRequest, next())
 	_, err = ca.FinishRequest(ctx, appID, reqID)
 	require.ErrorIs(t, err, ua.StatusBadNothingToDo)
 	require.NoError(t, e.gds.ApproveRequest(ctx, e.gds.RequestID(reqID), false))
 	_, err = ca.FinishRequest(ctx, appID, reqID)
 	require.Error(t, err)
 	ev := next()
-	require.Equal(t, "Method/FinishRequest", ev["SourceName"], "the rejected request, not the waiting one")
+	// The rejected request, not the waiting one: no certificate was
+	// delivered (OPC 10000-12 §7.9.13).
+	e.requireMethod(t, gdsid.DirectoryFinishRequest, ev)
+	require.True(t, ev["EventType"].(*ua.NodeID).Equal(ua.NewNumericNodeID(0, id.AuditUpdateMethodEventType)))
+	require.Nil(t, ev["CertificateGroup"])
 	require.Equal(t, false, ev["Status"])
 
 	e.srv.SetAuditing(false)
@@ -165,7 +184,7 @@ func TestAudit_Waiting(t *testing.T) {
 	_, err = e.admin().RegisterApplication(ctx, record("urn:otfabric:test:audit3"))
 	require.NoError(t, err)
 	ev = next()
-	require.Equal(t, "Method/RegisterApplication", ev["SourceName"])
+	e.requireMethod(t, gdsid.DirectoryRegisterApplication, ev)
 	in := ev["InputArguments"].([]*ua.Variant)
 	require.Len(t, in, 1)
 	rec, ok := in[0].Value().(*ua.ExtensionObject)
@@ -187,16 +206,16 @@ func TestAudit_RBAC(t *testing.T) {
 	next := auditEvents(t, e.dial(dialOpts{user: userSecurityAdmin}))
 	appID, err := e.admin().RegisterApplication(ctx, record("urn:otfabric:test:rbac"))
 	require.NoError(t, err)
-	require.Equal(t, "Method/RegisterApplication", next()["SourceName"])
+	e.requireMethod(t, gdsid.DirectoryRegisterApplication, next())
 
 	// The NodeSet gives the CertificateAuthorityAdmin Call on the request
 	// methods; a user without a GDS role may not register.
 	reqID, err := e.caAdmin().StartNewKeyPairRequest(ctx, appID, nil)
 	require.NoError(t, err)
-	require.Equal(t, "Method/StartNewKeyPairRequest", next()["SourceName"])
+	e.requireMethod(t, gdsid.DirectoryStartNewKeyPairRequest, next())
 	_, err = e.caAdmin().FinishRequest(ctx, appID, reqID)
 	require.NoError(t, err)
-	require.Equal(t, "Method/FinishRequest", next()["SourceName"])
+	e.requireMethod(t, gdsid.DirectoryFinishRequest, next())
 	_, err = e.pull(dialOpts{user: userPlain}).RegisterApplication(ctx, record("urn:otfabric:test:rbac2"))
 	require.ErrorIs(t, err, ua.StatusBadUserAccessDenied)
 

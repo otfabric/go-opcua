@@ -233,6 +233,18 @@ Server URI, the Server names, the Discovery URLs and isOnline.
 The server does not know what the methods of an application change (Part 4
 §6.5.9): their handlers report with `Server.ReportAuditEvent`.
 
+### Method audit events
+
+The methods the server implements report a subtype of
+AuditUpdateMethodEventType when auditing is on:
+
+| Methods | SourceName | SourceNode |
+|---------|------------|------------|
+| conditions (AuditCondition…EventType, Part 9 §5.10) | `Method/` and the name of the method (Part 9 §5.10.2) | the ConditionId |
+| RoleSet and roles (RoleMappingRuleChangedAuditEventType, AuditUpdateMethodEventType), Reset of alarm metrics, the GDS Directory | `Attribute/Call` (Part 5 §6.4.27) | the object of the method |
+
+MethodId and the Message name the method.
+
 ### Change audit events
 
 With auditing on the server also reports the audit events of the services

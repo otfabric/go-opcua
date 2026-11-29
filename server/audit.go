@@ -120,6 +120,8 @@ func (c *Condition) deliverAudit(ev *BaseEvent) {
 // condition method methodID, which has the contract m.
 func (c *Condition) auditEvent(ctx context.Context, m *uamethod.Method, auditType uint32, methodID *ua.NodeID, args, out []*ua.Variant, sc ua.StatusCode) *BaseEvent {
 	ev := c.srv.methodAuditEvent(ctx, auditType, methodID, c.id, c.cfg.Name, args, out, sc)
+	// "Method/" and the name of the Service (Part 9 §5.10.2).
+	ev.SourceName = "Method/" + calledMethodName(methodID)
 	f := ev.Fields
 	arg := func(i int) *ua.Variant {
 		if i < len(args) && args[i] != nil {
@@ -153,17 +155,26 @@ func selectedResponse(v *ua.Variant) *ua.Variant {
 	return ua.MustVariant(nil)
 }
 
+// sourceCall is the SourceName of AuditUpdateMethodEventType events (Part 5
+// §6.4.27) and of their subtypes that define no other.
+const sourceCall = "Attribute/Call"
+
+// calledMethodName returns the BrowseName of a method of namespace 0: the
+// generated names carry the type ("AcknowledgeableConditionType_Acknowledge").
+func calledMethodName(methodID *ua.NodeID) string {
+	name := id.MethodName(methodID.IntID())
+	if i := strings.LastIndexByte(name, '_'); i >= 0 {
+		name = name[i+1:]
+	}
+	return name
+}
+
 // methodAuditEvent builds the AuditUpdateMethodEventType event (Part 5
 // §6.4.27) of type auditType for a call of methodID on object, which is
 // named subject in the Message.
 func (s *Server) methodAuditEvent(ctx context.Context, auditType uint32, methodID, object *ua.NodeID, subject string, args, out []*ua.Variant, sc ua.StatusCode) *BaseEvent {
 	now := s.now()
-	// The BrowseName of the method: the generated names carry the type
-	// ("AcknowledgeableConditionType_Acknowledge").
-	name := id.MethodName(methodID.IntID())
-	if i := strings.LastIndexByte(name, '_'); i >= 0 {
-		name = name[i+1:]
-	}
+	name := calledMethodName(methodID)
 	auditEntry := ""
 	if caller, ok := MethodCallerFromContext(ctx); ok && caller != nil {
 		auditEntry = caller.AuditEntryID
@@ -183,7 +194,7 @@ func (s *Server) methodAuditEvent(ctx context.Context, auditType uint32, methodI
 		EventID:    newEventID(),
 		EventType:  ua.NewNumericNodeID(0, auditType),
 		SourceNode: object,
-		SourceName: "Method/" + name,
+		SourceName: sourceCall,
 		Time:       now,
 		Message:    ua.NewLocalizedTextWithLocale(msg, "en"),
 		Severity:   100,

@@ -96,7 +96,6 @@ func (rs *RoleSet) audit(ctx context.Context, name string, object, method *ua.No
 	if isBad(sc) {
 		msg += ": " + sc.Error()
 	}
-	ev.SourceName = "Method/" + name
 	ev.Message = ua.NewLocalizedTextWithLocale(msg, "en")
 	s.emitAudit(ev)
 }
