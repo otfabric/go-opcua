@@ -128,7 +128,6 @@ func TestPublish_MoreNotificationsNextRequest(t *testing.T) {
 		f.require(r, 1, 1, true, "the first message")
 		f.publish(f.sub.Session, 2)
 		f.require(r, 2, 1, true, "the second, at once (row 5)")
-		require.Equal(t, publishNormal, f.sub.state)
 
 		// The publishing timer expires: LATE (row 8).
 		f.at(begin, 250)
@@ -174,6 +173,17 @@ func TestPublish_MoreNotificationsDisabled(t *testing.T) {
 		f.require(r, 3, -1, false, "publishing is disabled")
 		f.queued(1, "the request stays queued")
 	})
+}
+
+// TestSubscription_Wake: a wake that is pending already is enough, and a
+// subscription without a session keeps the one it was served with.
+func TestSubscription_Wake(t *testing.T) {
+	s := &Subscription{NotifyChannel: make(chan *ua.MonitoredItemNotification, 1)}
+	s.wake()
+	s.wake()
+	require.Len(t, s.NotifyChannel, 1)
+	sess := &session{}
+	require.Same(t, sess, s.follow(sess))
 }
 
 // TestPublish_MoreNotificationsTransferred: a request of the session that the

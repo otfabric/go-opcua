@@ -3138,8 +3138,8 @@ type Node struct {
 	// set. Appends to refs call noteRefAppended, every other change calls
 	// invalidateTypeDef. Guarded by mu.
 
-	// defaultType says that the type definition is the one NewFolderNode
-	// gave the node. Guarded by mu.
+	// defaultType says that the type definition is the one NewFolderNode or
+	// NewVariableNode gave the node. Guarded by mu.
 
 	// nodeVersion caches the NodeVersion Property of the node (nil when
 	// it has none); valid only while nodeVersionKnown is set, kept like
@@ -3193,7 +3193,7 @@ func NamespacesNode(s *Server) *Node
 func NewFolderNode(nodeID *ua.NodeID, name string) *Node
 ```
 
-NewFolderNode returns an Object node with the given name, whose one reference is the HasTypeDefinition to FolderType: "Each Object shall have exactly one type definition" (Part 3 §5.5.1). Another HasTypeDefinition that is added to it replaces this one, another NodeClass ([Node.SetNodeClass](#func-node-setnodeclass)) drops it. Its BrowseName is in the namespace of nodeID.
+NewFolderNode returns an Object node with the given name, whose one reference is the HasTypeDefinition to FolderType: "Each Object shall have exactly one type definition" (Part 3 §5.5.1). Another HasTypeDefinition that is added to it replaces this one, and another NodeClass ([Node.SetNodeClass](#func-node-setnodeclass)) changes it: BaseDataVariableType for a Variable, none for other NodeClasses. Its BrowseName is in the namespace of nodeID.
 
 #### func NewNode
 
@@ -3207,7 +3207,7 @@ func NewNode(id *ua.NodeID, attr Attributes, refs References, val ValueFunc) *No
 func NewVariableNode(nodeID *ua.NodeID, name string, value any) *Node
 ```
 
-NewVariableNode returns a Variable node with the given name and value, without references.
+NewVariableNode returns a Variable node with the given name and value, whose one reference is the HasTypeDefinition to BaseDataVariableType: "Each Variable shall have exactly one type definition" (Part 3 §5.6.2). A HasProperty reference that leads to it makes it a Property, whose type definition is PropertyType (§5.6.3, §7.8). A HasTypeDefinition that is added to it replaces either.
 
 value is the initial value (any type ua.NewVariant accepts, an int is an Int32, a \*ua.Variant or \*ua.DataValue as is) or a ValueFunc / func() \*ua.DataValue called on every read.
 

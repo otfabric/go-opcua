@@ -1042,9 +1042,9 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - `TestSessionService_ECC_KeyOfRefusal` (`server`) and `TestECC_IssuedTokenRefused` (`conformance/security`): the ephemeral key of a refused ActivateSession, and the next secret with it.
 - server: `TestHistorian_DeleteModified`; `TestHistorian_DeleteRawModified`, `TestHistorian_DeleteRaw_Modifications`, the audit test of HistoryUpdate and `TestHistory_Delete/DeleteModified` (`conformance/history`) follow.
 - cmd/uafx: `TestEmitEnum`, `TestEmitTypes`, `TestEmitGoType`, `TestEmitScalar`, `TestEmitPresent`, `TestEmitCodec` and `TestEmitSchema` hold the emitters, `TestLinkErrors`, `TestResolve` and `TestLoadErrors` what the generator refuses; `TestUnionNullByteString` (`uafx`).
-- server: `TestPublish_MoreNotificationsQueued`, `…NextRequest`, `…Disabled`, `…Transferred` and `…Resent`.
+- server: `TestPublish_MoreNotificationsQueued`, `…NextRequest`, `…Disabled`, `…Transferred` and `…Resent`, `TestSubscription_Wake`.
 - server: `TestTakePublishRequest_Abandoned`.
-- server: `TestNewVariableNode_TypeDefinition`; `TestNewFolderNode_TypeDefinition` asserted the Variable without a type definition, and `TestBrowse_TypeDefinition` adds its type definition as `AddRef` does.
+- server: `TestNewVariableNode_TypeDefinition`; conformance/addrspace: the type definitions of `TestNode_ReferenceHelpers`. `TestNode_BrowseHelpersUnknownNode`, `TestNodeCovChildrenAndReferencedNodes` and `TestNewFolderNode_TypeDefinition` asserted the Variable without a type definition, and `TestBrowse_TypeDefinition` adds its type definition as `AddRef` does.
 - server: the modified deletes in `TestAuditHistoryUpdate`, which asserted no OldValues, and in `TestAuditOldValuesUnavailable`.
 - server: `TestHistoryAggregateFunctionsMalformed`.
 - server: the ranges in `TestPubSubCov_ReadPublished` and `TestPubSubCov_WriteTarget`, which asserted `Bad_IndexRangeInvalid`.
