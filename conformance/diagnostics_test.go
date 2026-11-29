@@ -379,9 +379,10 @@ func TestDiagnostics_ReturnDiagnostics(t *testing.T) {
 	require.Nil(t, resp.ResponseHeader.Diagnostic(resp.DiagnosticInfos[0]), "a good operation has no diagnostics")
 	d := resp.ResponseHeader.Diagnostic(resp.DiagnosticInfos[1])
 	require.NotNil(t, d)
-	require.Equal(t, "BadNodeIdUnknown", d.SymbolicID)
-	require.Equal(t, "http://opcfoundation.org/UA/", d.NamespaceURI)
-	require.NotEmpty(t, d.LocalizedText)
+	require.Empty(t, d.SymbolicID, "no symbolicId for a standard StatusCode")
+	require.Empty(t, d.NamespaceURI)
+	require.Equal(t, ua.StatusCodes[ua.StatusBadNodeIDUnknown].Text, d.LocalizedText)
+	require.Equal(t, "en", d.Locale)
 	require.Contains(t, d.AdditionalInfo, unknown.String())
 	require.NotEmpty(t, resp.ResponseHeader.StringTable)
 
@@ -402,8 +403,8 @@ func TestDiagnostics_ReturnDiagnostics(t *testing.T) {
 	var se *opcua.ServiceError
 	require.True(t, errors.As(err, &se))
 	require.Equal(t, ua.StatusBadTimestampsToReturnInvalid, se.StatusCode)
-	require.Equal(t, "BadTimestampsToReturnInvalid", se.Diagnostic.SymbolicID)
-	require.Contains(t, err.Error(), "BadTimestampsToReturnInvalid")
+	require.Equal(t, ua.StatusCodes[ua.StatusBadTimestampsToReturnInvalid].Text, se.Diagnostic.LocalizedText)
+	require.Contains(t, err.Error(), se.Diagnostic.LocalizedText)
 
 	_, err = plain.Read(ctx, badRead())
 	require.ErrorIs(t, err, ua.StatusBadTimestampsToReturnInvalid)
@@ -411,7 +412,7 @@ func TestDiagnostics_ReturnDiagnostics(t *testing.T) {
 
 	// A request can ask for diagnostics of its own.
 	read3 := &ua.ReadRequest{
-		RequestHeader: &ua.RequestHeader{ReturnDiagnostics: ua.OperationLevelSymbolicID},
+		RequestHeader: &ua.RequestHeader{ReturnDiagnostics: ua.OperationLevelLocalizedText},
 		NodesToRead:   read.NodesToRead,
 	}
 	var resp3 *ua.ReadResponse
@@ -421,8 +422,8 @@ func TestDiagnostics_ReturnDiagnostics(t *testing.T) {
 	}))
 	require.Len(t, resp3.DiagnosticInfos, 2)
 	d = resp3.ResponseHeader.Diagnostic(resp3.DiagnosticInfos[1])
-	require.Equal(t, "BadNodeIdUnknown", d.SymbolicID)
-	require.Empty(t, d.LocalizedText, "only the bits asked for")
+	require.NotEmpty(t, d.LocalizedText)
+	require.Empty(t, d.SymbolicID)
 	require.Empty(t, d.AdditionalInfo)
 }
 
@@ -452,7 +453,7 @@ func TestDiagnostics_NoSecretsInDiagnostics(t *testing.T) {
 	require.Len(t, resp.DiagnosticInfos, 1)
 	require.Equal(t, ua.StatusBadNodeIDUnknown, resp.Results[0])
 	d := resp.ResponseHeader.Diagnostic(resp.DiagnosticInfos[0])
-	require.Equal(t, "BadNodeIdUnknown", d.SymbolicID)
+	require.NotEmpty(t, d.LocalizedText)
 	require.Contains(t, d.AdditionalInfo, "no such node")
 	for _, s := range resp.ResponseHeader.StringTable {
 		require.NotContains(t, s, "goroutine")

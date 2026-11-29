@@ -141,8 +141,8 @@ them (Part 4 §7.12, §7.32): for a failed service the `ServiceDiagnostics` of
 the header, for failed operations one `DiagnosticInfo` per operation in the
 `DiagnosticInfos` of the response (an empty array when every operation
 succeeded). The strings are in the `StringTable` of the header. A
-DiagnosticInfo carries what the mask asks for: the symbolic id of the status
-in `http://opcfoundation.org/UA/`, its description (locale `en`), as
+DiagnosticInfo carries what the mask asks for: the description of the status
+(locale `en`; a StatusCode has no SymbolicId, Part 4 §7.12), as
 AdditionalInfo the operation in terms of the request (NodeId and attribute,
 subscription or monitored item id, method and object), and for a failed
 method call the first failed input argument as inner status, with a

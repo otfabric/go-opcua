@@ -15,21 +15,24 @@ import (
 // InnerStatusCode, InnerDiagnostics) and the same five for the operations.
 // Without the mask a response carries no diagnostics at all.
 //
-// What the server has to say about a status is its symbolic id (the name of
-// the StatusCode in the namespace of the OPC Foundation), its description,
-// and as AdditionalInfo the operation it belongs to, in terms of the request
+// What the server has to say about a status is its description and as
+// AdditionalInfo the operation it belongs to, in terms of the request
 // (the NodeId, the attribute, the subscription id): never anything that the
 // client did not send, such as internal errors, peer addresses or secrets.
 // A failed method call has the first failed input argument as its inner
 // status, and each failed argument a DiagnosticInfo of its own.
+//
+// A StatusCode has no SymbolicId: "There are no symbolicIds provided for
+// standard StatusCodes", "The symbolicId shall not contain StatusCodes. If the
+// localizedText contains a translation for the description of a StatusCode,
+// the symbolicId is -1" (§7.12).
 
-// ua namespace of the symbolic ids of the standard status codes.
+// uaNamespaceURI is the namespace of OPC UA.
 const uaNamespaceURI = "http://opcfoundation.org/UA/"
 
 // The bits of one level (service or operation) of ReturnDiagnostics, shifted
 // to the bits of the service level.
 const (
-	diagSymbolicID      = ua.ServiceLevelSymbolicID
 	diagLocalizedText   = ua.ServiceLevelLocalizedText
 	diagAdditionalInfo  = ua.ServiceLevelAdditionalInfo
 	diagInnerStatusCode = ua.ServiceLevelInnerStatusCode
@@ -67,11 +70,6 @@ func (b *diagBuilder) info(bits uint32, st ua.StatusCode, additional string, inn
 	}
 	d := &ua.DiagnosticInfo{}
 	desc, known := ua.StatusCodes[st&^0xFFFF]
-	if bits&diagSymbolicID != 0 && known && desc.Symbol != "" {
-		d.SymbolicID = b.str(desc.Symbol)
-		d.NamespaceURI = b.str(uaNamespaceURI)
-		d.EncodingMask |= ua.DiagnosticInfoSymbolicID | ua.DiagnosticInfoNamespaceURI
-	}
 	if bits&diagLocalizedText != 0 && known && desc.Text != "" {
 		d.LocalizedText = b.str(desc.Text)
 		d.Locale = b.str("en")

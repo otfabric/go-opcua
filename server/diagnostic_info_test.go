@@ -130,7 +130,8 @@ func diagCases() []diagCase {
 
 // TestAddDiagnostics_Operations verifies the operation DiagnosticInfos of
 // every service: one per operation once one of them failed, the failed one
-// with its symbolic id and the operation in terms of the request.
+// with the description of its status, which has no symbolicId (Part 4 §7.12),
+// and the operation in terms of the request.
 func TestAddDiagnostics_Operations(t *testing.T) {
 	for _, tc := range diagCases() {
 		t.Run(tc.name, func(t *testing.T) {
@@ -142,8 +143,8 @@ func TestAddDiagnostics_Operations(t *testing.T) {
 			require.Nil(t, hdr.Diagnostic(infos[0]))
 			d := hdr.Diagnostic(infos[1])
 			require.NotNil(t, d)
-			require.NotEmpty(t, d.SymbolicID)
-			require.Equal(t, uaNamespaceURI, d.NamespaceURI)
+			require.Empty(t, d.SymbolicID)
+			require.Empty(t, d.NamespaceURI)
 			require.NotEmpty(t, d.LocalizedText)
 			require.Equal(t, "en", d.Locale)
 			require.Contains(t, d.AdditionalInfo, tc.info)
@@ -157,12 +158,12 @@ func TestAddDiagnostics_Operations(t *testing.T) {
 func TestAddDiagnostics_NoRequest(t *testing.T) {
 	for _, tc := range diagCases() {
 		t.Run(tc.name, func(t *testing.T) {
-			other := &ua.CloseSessionRequest{RequestHeader: &ua.RequestHeader{ReturnDiagnostics: ua.OperationLevelSymbolicID}}
+			other := &ua.CloseSessionRequest{RequestHeader: &ua.RequestHeader{ReturnDiagnostics: ua.OperationLevelLocalizedText}}
 			addDiagnostics(other, tc.resp)
 			infos := tc.infos()
 			require.Len(t, infos, 2)
 			d := tc.resp.Header().Diagnostic(infos[1])
-			require.NotEmpty(t, d.SymbolicID)
+			require.NotEmpty(t, d.LocalizedText)
 			require.Empty(t, d.AdditionalInfo)
 		})
 	}
@@ -184,6 +185,10 @@ func TestAddDiagnostics_Bits(t *testing.T) {
 	r = mk(ua.ServiceLevelAll) // service bits only: the service was good
 	require.Nil(t, r.ResponseHeader.ServiceDiagnostics)
 	require.Nil(t, r.DiagnosticInfos)
+
+	r = mk(ua.OperationLevelSymbolicID) // no symbolicId for a StatusCode (Part 4 §7.12)
+	require.Empty(t, r.DiagnosticInfos)
+	require.Nil(t, r.ResponseHeader.StringTable)
 
 	r = mk(ua.OperationLevelLocalizedText)
 	d := r.ResponseHeader.Diagnostic(r.DiagnosticInfos[0])
@@ -228,7 +233,8 @@ func TestAddDiagnostics_Service(t *testing.T) {
 		addDiagnostics(tc.req, resp)
 		d := resp.ResponseHeader.ServiceDiagnostic()
 		require.NotNil(t, d, tc.st.Error())
-		require.NotEmpty(t, d.SymbolicID)
+		require.Empty(t, d.SymbolicID)
+		require.NotEmpty(t, d.LocalizedText)
 		require.Contains(t, d.AdditionalInfo, tc.info)
 	}
 
@@ -266,10 +272,10 @@ func TestAddDiagnostics_Call(t *testing.T) {
 	addDiagnostics(req, resp)
 	require.Len(t, resp.DiagnosticInfos, 2)
 	d := resp.ResponseHeader.Diagnostic(resp.DiagnosticInfos[1])
-	require.Equal(t, "BadInvalidArgument", d.SymbolicID)
+	require.Equal(t, ua.StatusCodes[ua.StatusBadInvalidArgument].Text, d.LocalizedText)
 	require.Equal(t, ua.StatusBadTypeMismatch, d.InnerStatusCode)
 	require.NotNil(t, d.Inner)
-	require.Equal(t, "BadTypeMismatch", d.Inner.SymbolicID)
+	require.Equal(t, ua.StatusCodes[ua.StatusBadTypeMismatch].Text, d.Inner.LocalizedText)
 	require.Equal(t, "method ns=1;i=2 of object ns=1;i=1", d.AdditionalInfo)
 	require.Contains(t, d.String(), "inner")
 
@@ -277,7 +283,7 @@ func TestAddDiagnostics_Call(t *testing.T) {
 	args := resp.Results[1].InputArgumentDiagnosticInfos
 	require.Len(t, args, 3)
 	require.Nil(t, resp.ResponseHeader.Diagnostic(args[0]))
-	require.Equal(t, "BadOutOfRange", resp.ResponseHeader.Diagnostic(args[2]).SymbolicID)
+	require.Equal(t, ua.StatusCodes[ua.StatusBadOutOfRange].Text, resp.ResponseHeader.Diagnostic(args[2]).LocalizedText)
 	require.Equal(t, "input argument 2", resp.ResponseHeader.Diagnostic(args[2]).AdditionalInfo)
 
 	// The string table holds every string once.
@@ -303,7 +309,12 @@ func TestDiagBuilder_Info(t *testing.T) {
 	d := b.info(diagLevelBits, ua.StatusCode(0x80FF0000), "x", 0)
 	require.NotNil(t, d)
 	require.Equal(t, byte(ua.DiagnosticInfoAdditionalInfo), d.EncodingMask)
-	require.Nil(t, b.info(diagSymbolicID, ua.StatusCode(0x80FF0000), "", 0))
+	require.Nil(t, b.info(diagLocalizedText, ua.StatusCode(0x80FF0000), "", 0))
+	// A standard StatusCode has no symbolicId (Part 4 §7.12).
+	require.Nil(t, b.info(ua.ServiceLevelSymbolicID, ua.StatusBadInternalError, "", 0))
+	for st, desc := range ua.StatusCodes {
+		require.LessOrEqual(t, len(desc.Text), 256, "the maximum length of a localizedText: %v", st)
+	}
 	// Inner status without inner diagnostics.
 	d = b.info(diagInnerStatusCode, ua.StatusBadInvalidArgument, "", ua.StatusBadTypeMismatch)
 	require.Equal(t, byte(ua.DiagnosticInfoInnerStatusCode), d.EncodingMask)
