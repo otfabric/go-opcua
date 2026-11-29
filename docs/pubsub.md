@@ -1304,7 +1304,12 @@ The VerboseEncoding "is the recommended default encoding for DataSetMessages"
 which `DefaultJSONDataSetMessageContentMask` does not have, so that subscribers
 without DataSetMetaData find the UaType of each field. The fields of the
 VerboseEncoding have no UaType and UaTypeId where the DataSetMetaData has a
-concrete DataType, with and without RawData (§7.2.5.4.2): a subscriber needs the
+concrete DataType, with and without RawData (§7.2.5.4.2). The NodeIds of a
+DataSetMetaData with `Namespaces` are of these namespaces (§6.2.3.2.2), and are
+compared by URI with the NamespaceArray of `EncodeOptions` and `DecodeOptions`;
+without one they are taken as written. A Go type without
+`ua.RegisterDataTypeInfo` is the DataType whose StructureDescription has its
+encoding as DefaultEncodingId. A subscriber needs the
 DataSetMetaData, configured or from the metadata queue. Until that comes, a
 DataSetReader with a MetaDataQueueName does not deliver DataSetMessages with
 such fields (`VersionMismatches`; §6.2.9.4); one without queue and

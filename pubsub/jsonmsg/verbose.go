@@ -13,6 +13,9 @@ import (
 	"github.com/otfabric/go-opcua/ua"
 )
 
+// opcuaNamespace is namespace 0, which a DataTypeSchemaHeader leaves out.
+const opcuaNamespace = "http://opcfoundation.org/UA/"
+
 // metaDataOf returns the metadata of a field of md, nil if there is none.
 func metaDataOf(md *ua.DataSetMetaDataType, index uint16) *ua.FieldMetaData {
 	if md == nil || int(index) >= len(md.Fields) {
@@ -61,7 +64,7 @@ func (e *encoder) verboseField(x any, v *ua.Variant, md *ua.DataSetMetaDataType,
 				continue
 			}
 		case "Value":
-			m.val = verboseMember(m.val, md, f, raw, typed, abstract, co)
+			m.val = e.verboseMember(m.val, md, f, raw, typed, abstract, co)
 			value = m.val
 		}
 		out = append(out, m)
@@ -80,7 +83,7 @@ func (e *encoder) verboseField(x any, v *ua.Variant, md *ua.DataSetMetaDataType,
 }
 
 // verboseMember writes the Value of a field.
-func verboseMember(val json.RawMessage, md *ua.DataSetMetaDataType, f *ua.FieldMetaData, raw, typed, abstract bool, co []ua.CodecOption) json.RawMessage {
+func (e *encoder) verboseMember(val json.RawMessage, md *ua.DataSetMetaDataType, f *ua.FieldMetaData, raw, typed, abstract bool, co []ua.CodecOption) json.RawMessage {
 	if raw {
 		val = withoutTypes(val)
 	}
@@ -90,8 +93,8 @@ func verboseMember(val json.RawMessage, md *ua.DataSetMetaDataType, f *ua.FieldM
 	if f.BuiltInType == byte(ua.TypeIDExtensionObject) {
 		// "Structure using subtype of the DataType in the FieldMetaData" has
 		// its UaTypeId (Table 186).
-		id, _ := ua.EncodeJSON(f.DataType, co...)
-		return each(val, func(x json.RawMessage) json.RawMessage { return withoutTypeID(x, id) })
+		ids := typeIDs(md, f, e.opts.NamespaceArray, co)
+		return each(val, func(x json.RawMessage) json.RawMessage { return withoutTypeID(x, ids) })
 	}
 	if f.BuiltInType == byte(ua.TypeIDInt32) {
 		// "When an Enumeration is encoded in a Variant [...] the value is
@@ -122,16 +125,90 @@ func each(val json.RawMessage, f func(json.RawMessage) json.RawMessage) json.Raw
 	return b.Bytes()
 }
 
-// withoutTypeID is a structure without the UaTypeId id.
-func withoutTypeID(x json.RawMessage, id []byte) json.RawMessage {
+// typeIDs returns the UaTypeIds of the Structure DataType of a field: its NodeId,
+// and the one of its encoding in the StructureDescription of md, which names the
+// body of a Go type without [ua.RegisterDataTypeInfo]. The NamespaceIndexes of md
+// are those of its own namespaces, "The first entry in this array maps to
+// NamespaceIndex 1" (OPC 10000-5 §12.31, Part 14 §6.2.3.2.2), if it has any, and
+// become URIs with the array namespaces of the values.
+func typeIDs(md *ua.DataSetMetaDataType, f *ua.FieldMetaData, namespaces []string, co []ua.CodecOption) [][]byte {
+	if f.DataType == nil {
+		return nil
+	}
+	if len(md.Namespaces) > 0 && namespaces != nil {
+		co = append(slices.Clone(co), ua.WithNamespaceArray(append([]string{opcuaNamespace}, md.Namespaces...)))
+	}
+	ids := make([][]byte, 0, 2)
+	add := func(n *ua.NodeID) {
+		if id, err := ua.EncodeJSON(n, co...); err == nil {
+			ids = append(ids, id)
+		}
+	}
+	add(f.DataType)
+	for _, d := range md.StructureDataTypes {
+		if d == nil || !f.DataType.Equal(d.DataTypeID) || d.StructureDefinition == nil {
+			continue
+		}
+		if enc := d.StructureDefinition.DefaultEncodingID; enc != nil && !enc.Equal(ua.NewTwoByteNodeID(0)) {
+			add(enc)
+		}
+	}
+	return ids
+}
+
+// withoutTypeID is a structure without its UaTypeId if that is one of ids. The
+// fields of a body in another encoding stay (OPC 10000-6 §5.4.2.16 Table 40).
+func withoutTypeID(x json.RawMessage, ids [][]byte) json.RawMessage {
 	if kind(x) != '{' {
 		return x
 	}
 	ms, _ := objectMembers(x, math.MaxInt32)
-	if t, ok := lookup(ms, "UaTypeId"); !ok || !bytes.Equal(t, id) {
+	t, ok := lookup(ms, "UaTypeId")
+	if !ok || !slices.ContainsFunc(ids, func(id []byte) bool { return bytes.Equal(t, id) }) {
+		return x
+	}
+	if _, encoded := lookup(ms, "UaEncoding"); encoded {
 		return x
 	}
 	return withoutMember(ms, "UaTypeId")
+}
+
+// withTypeID is a structure, or the structures of an array, with the UaTypeId id
+// where they have none. {} in an array is the default value of an
+// ExtensionObject (OPC 10000-6 §5.4.2.16), the one of a scalar field the
+// structure of the DataType.
+func withTypeID(x json.RawMessage, id []byte) json.RawMessage {
+	if kind(x) == '[' {
+		return each(x, func(x json.RawMessage) json.RawMessage { return structureWithTypeID(x, id, false) })
+	}
+	return structureWithTypeID(x, id, true)
+}
+
+func structureWithTypeID(x json.RawMessage, id []byte, scalar bool) json.RawMessage {
+	if kind(x) != '{' {
+		return x
+	}
+	ms, err := objectMembers(x, math.MaxInt32)
+	if err != nil || (len(ms) == 0 && !scalar) {
+		return x
+	}
+	if _, ok := lookup(ms, "UaTypeId"); ok || legacyStructure(ms) {
+		return x
+	}
+	out := append([]byte(`{"UaTypeId":`), id...)
+	if len(ms) > 0 {
+		out = append(out, ',')
+	}
+	return append(out, x[1:]...)
+}
+
+// legacyStructure reports whether ms are only members of the ExtensionObject of
+// OPC 10000-6 1.04 (Annex H).
+func legacyStructure(ms []member) bool {
+	_, ok := lookup(ms, "TypeId")
+	return ok && !slices.ContainsFunc(ms, func(m member) bool {
+		return m.key != "TypeId" && m.key != "Encoding" && m.key != "Body"
+	})
 }
 
 // withoutTypes is a value without any UaType and UaTypeId, which are no names

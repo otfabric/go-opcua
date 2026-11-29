@@ -390,7 +390,7 @@ func (d *decoder) payload(nm *message.NetworkMessage, dsm *message.DataSetMessag
 			fmd = md.Fields[idx]
 		}
 		d.untyped = false
-		dv, fm, err := d.field(m.val, fmd)
+		dv, fm, err := d.field(m.val, md, fmd)
 		if err != nil {
 			return errorf("field %q: %v", m.key, err)
 		}
@@ -414,7 +414,7 @@ var dataValueKeys = map[string]bool{
 }
 
 // field decodes one field value and reports its encoding.
-func (d *decoder) field(raw json.RawMessage, fmd *ua.FieldMetaData) (*ua.DataValue, ua.DataSetFieldContentMask, error) {
+func (d *decoder) field(raw json.RawMessage, md *ua.DataSetMetaDataType, fmd *ua.FieldMetaData) (*ua.DataValue, ua.DataSetFieldContentMask, error) {
 	if isNull(raw) {
 		return &ua.DataValue{}, 0, nil
 	}
@@ -422,7 +422,7 @@ func (d *decoder) field(raw json.RawMessage, fmd *ua.FieldMetaData) (*ua.DataVal
 		ms, err := objectMembers(raw, 64)
 		structure := fmd != nil && fmd.BuiltInType == byte(ua.TypeIDExtensionObject)
 		if err == nil && isDataValueShape(ms) && (len(ms) > 0 || !structure) {
-			return d.dataValue(raw, ms, fmd)
+			return d.dataValue(raw, ms, md, fmd)
 		}
 		if err == nil && !structure && isStatusShape(ms) && (fmd == nil || fmd.BuiltInType != byte(ua.TypeIDStatusCode)) {
 			// "A bad status is transferred instead of a value for the
@@ -433,7 +433,7 @@ func (d *decoder) field(raw json.RawMessage, fmd *ua.FieldMetaData) (*ua.DataVal
 			}
 		}
 	}
-	v, err := d.rawValue(raw, nil, fmd)
+	v, err := d.rawValue(raw, nil, md, fmd)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -459,7 +459,7 @@ func isDataValueShape(ms []member) bool {
 	return true
 }
 
-func (d *decoder) dataValue(raw json.RawMessage, ms []member, fmd *ua.FieldMetaData) (*ua.DataValue, ua.DataSetFieldContentMask, error) {
+func (d *decoder) dataValue(raw json.RawMessage, ms []member, md *ua.DataSetMetaDataType, fmd *ua.FieldMetaData) (*ua.DataValue, ua.DataSetFieldContentMask, error) {
 	// The 1.04 reversible Variant {"Type":..,"Body":..} at the top level.
 	if _, ok := lookup(ms, "Type"); ok {
 		var v ua.Variant
@@ -478,7 +478,7 @@ func (d *decoder) dataValue(raw json.RawMessage, ms []member, fmd *ua.FieldMetaD
 			return nil, 0, err
 		}
 		dims, _ := lookup(ms, "Dimensions")
-		v, verr := d.rawValue(val, dims, fmd)
+		v, verr := d.rawValue(val, dims, md, fmd)
 		if verr != nil {
 			return nil, 0, err
 		}
@@ -511,7 +511,7 @@ func (d *decoder) dataValue(raw json.RawMessage, ms []member, fmd *ua.FieldMetaD
 
 // rawValue decodes a field without UaType, with the Dimensions dims of a matrix:
 // with metadata as its declared type, without by its JSON form.
-func (d *decoder) rawValue(raw, dims json.RawMessage, fmd *ua.FieldMetaData) (*ua.Variant, error) {
+func (d *decoder) rawValue(raw, dims json.RawMessage, md *ua.DataSetMetaDataType, fmd *ua.FieldMetaData) (*ua.Variant, error) {
 	bt := byte(0)
 	if fmd != nil {
 		bt = fmd.BuiltInType
@@ -528,39 +528,39 @@ func (d *decoder) rawValue(raw, dims json.RawMessage, fmd *ua.FieldMetaData) (*u
 		if bt == byte(ua.TypeIDInt32) && bytes.IndexByte(raw, '"') >= 0 {
 			value = each(raw, enumNumber)
 		}
-		if bt == byte(ua.TypeIDExtensionObject) && kind(raw) == '{' && fmd.DataType != nil {
-			// The structure without its UaTypeId: add the DataType.
-			if ms, err := objectMembers(raw, math.MaxInt32); err == nil {
-				if _, ok := lookup(ms, "UaTypeId"); !ok {
-					id, err := ua.EncodeJSON(fmd.DataType, d.co...)
-					if err != nil {
-						return nil, err
-					}
-					value = append(append(append([]byte(`{"UaTypeId":`), id...), ','), raw[1:]...)
-					if len(ms) == 0 {
-						value = append(append([]byte(`{"UaTypeId":`), id...), '}')
-					}
+		if bt == byte(ua.TypeIDExtensionObject) {
+			// Structures without their UaTypeId: add the DataType, or the
+			// encoding a Go type is registered with.
+			for _, id := range typeIDs(md, fmd, d.opts.namespaces(), d.co) {
+				value = withTypeID(raw, id)
+				if v, err := d.typedValue(bt, value, dims); err == nil {
+					return v, nil
 				}
 			}
 		}
-		doc := make([]byte, 0, len(value)+32)
-		doc = append(doc, `{"UaType":`...)
-		doc = strconv.AppendUint(doc, uint64(bt), 10)
-		doc = append(doc, `,"Value":`...)
-		doc = append(doc, value...)
-		if dims != nil {
-			doc = append(doc, `,"Dimensions":`...)
-			doc = append(doc, dims...)
-		}
-		doc = append(doc, '}')
-		var v ua.Variant
-		if err := ua.DecodeJSON(doc, &v, d.co...); err != nil {
-			return nil, err
-		}
-		return &v, nil
+		return d.typedValue(bt, value, dims)
 	}
 	d.untyped = fmd == nil
 	return inferValue(raw)
+}
+
+// typedValue decodes a value as a Variant of the built-in type bt.
+func (d *decoder) typedValue(bt byte, value, dims json.RawMessage) (*ua.Variant, error) {
+	doc := make([]byte, 0, len(value)+32)
+	doc = append(doc, `{"UaType":`...)
+	doc = strconv.AppendUint(doc, uint64(bt), 10)
+	doc = append(doc, `,"Value":`...)
+	doc = append(doc, value...)
+	if dims != nil {
+		doc = append(doc, `,"Dimensions":`...)
+		doc = append(doc, dims...)
+	}
+	doc = append(doc, '}')
+	var v ua.Variant
+	if err := ua.DecodeJSON(doc, &v, d.co...); err != nil {
+		return nil, err
+	}
+	return &v, nil
 }
 
 // inferValue types a RawData value without metadata.
