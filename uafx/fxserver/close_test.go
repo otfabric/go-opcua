@@ -234,6 +234,23 @@ func TestCleanupTimeoutClosedMeanwhile(t *testing.T) {
 	assert.True(t, pubsubIDs(f)["DataSetReader/"+readerName], "nothing removed")
 }
 
+// TestCleanupTimeoutOutOfRange: a CleanupTimeout longer than a time.Duration
+// is the longest one, on every processor, and does not expire.
+func TestCleanupTimeoutOutOfRange(t *testing.T) {
+	t.Parallel()
+	f := newFX(t, fxserver.ConnectionOptions{})
+	ep := f.operational(t, "Live", 1e300)
+	require.NoError(t, f.srv.PubSub().Disable(f.lookup(t, pubsub.KindDataSetWriter, pubConn, wgName, writerName)))
+	require.Eventually(t, func() bool {
+		st, _ := f.conns.Status(ep)
+		return st != uafx.ConnectionEndpointOperational
+	}, 10*time.Second, 5*time.Millisecond)
+	time.Sleep(200 * time.Millisecond) // many monitor rounds
+	_, ok := f.conns.Status(ep)
+	assert.True(t, ok)
+	assert.NotNil(t, f.srv.Node(ep))
+}
+
 // TestCleanupTimeoutOperationalAgain: an endpoint that is Operational
 // again when the monitor acts on an expired CleanupTimeout is not removed
 // (Part 81 §6.6.2). The hook makes it Operational exactly in that window.

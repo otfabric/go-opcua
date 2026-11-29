@@ -237,7 +237,7 @@ func ParseAuditConditionEvent(ev *ua.EventFieldList) (*AuditConditionEvent, erro
 		e.SelectedResponse = &r
 	}
 	if ms, ok := val(16).(float64); ok {
-		d := time.Duration(ms * float64(time.Millisecond))
+		d := durationOf(ms)
 		e.ShelvingTime = &d
 	}
 	return e, nil

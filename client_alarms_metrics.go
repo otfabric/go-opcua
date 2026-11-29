@@ -5,6 +5,7 @@ package opcua
 import (
 	"context"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
@@ -80,7 +81,7 @@ func (c *Client) ReadAlarmMetrics(ctx context.Context, metricsID *ua.NodeID) (*A
 	m.StartTime, _ = vals[1].(time.Time)
 	dur := func(v any) time.Duration {
 		f, _ := v.(float64)
-		return time.Duration(f * float64(time.Millisecond))
+		return durationOf(f)
 	}
 	m.MaximumActiveState, m.MaximumUnAck = dur(vals[2]), dur(vals[3])
 	m.MaximumReAlarmCount, _ = vals[4].(uint32)
@@ -95,4 +96,20 @@ func (c *Client) ReadAlarmMetrics(ctx context.Context, metricsID *ua.NodeID) (*A
 // the counters start anew.
 func (c *Client) ResetAlarmMetrics(ctx context.Context, metricsID *ua.NodeID) error {
 	return c.conditionCall(ctx, uamethod.AlarmMetricsTypeReset, metricsID, nil)
+}
+
+// durationOf converts a Duration in milliseconds (Part 3 §8.13) to a
+// time.Duration, saturating at its range: the conversion of a float64 out of
+// range depends on the processor. A NaN is 0.
+func durationOf(ms float64) time.Duration {
+	const limit = float64(math.MaxInt64 / int64(time.Millisecond))
+	switch {
+	case math.IsNaN(ms):
+		return 0
+	case ms >= limit:
+		return math.MaxInt64
+	case ms <= -limit:
+		return math.MinInt64
+	}
+	return time.Duration(ms * float64(time.Millisecond))
 }
