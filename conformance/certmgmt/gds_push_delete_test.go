@@ -61,15 +61,15 @@ func TestGDSPush_DeleteCertificate(t *testing.T) {
 	require.ErrorIs(t, g.DeleteCertificate(ctx, nil, p384Type), ua.StatusBadInvalidState)
 
 	// The type can be filled again, and delete-then-create replaces.
-	cert, err := g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{CertificateType: p384Type, SubjectName: "CN=p384/O=otfabric", DNSNames: []string{"localhost"}})
+	cert, err := g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{CertificateType: p384Type, SubjectName: "CN=p384/O=otfabric", DNSNames: []string{"localhost"}, LifetimeInDays: 2})
 	require.NoError(t, err)
 	require.NoError(t, g.ApplyChanges(ctx))
-	_, err = g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{CertificateType: p384Type, DNSNames: []string{"localhost"}})
+	_, err = g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{CertificateType: p384Type, DNSNames: []string{"localhost"}, LifetimeInDays: 2})
 	require.ErrorIs(t, err, ua.StatusBadInvalidState, "Part 12 §7.10.6: the slot has a certificate")
 	require.NoError(t, g.DeleteCertificate(ctx, nil, p384Type))
 	_, err = g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{CertificateType: p384Type})
 	require.ErrorIs(t, err, ua.StatusBadInvalidArgument, "Part 12 §7.10.6: no DNS name and no IP address")
-	cert2, err := g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{CertificateType: p384Type, DNSNames: []string{"localhost"}})
+	cert2, err := g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{CertificateType: p384Type, DNSNames: []string{"localhost"}, LifetimeInDays: 2})
 	require.NoError(t, err)
 	require.NoError(t, g.ApplyChanges(ctx))
 	_, certs, err = g.GetCertificates(ctx, nil)
@@ -164,7 +164,7 @@ func TestGDSPush_ApplicationGroups(t *testing.T) {
 		Certificate: issued, IssuerCertificates: [][]byte{src.CACert},
 	})
 	require.NoError(t, err)
-	tlsCert, err := g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{CertificateGroup: out.Group, CertificateType: tlsClient, SubjectName: "CN=tls-client", DNSNames: []string{"localhost"}})
+	tlsCert, err := g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{CertificateGroup: out.Group, CertificateType: tlsClient, SubjectName: "CN=tls-client", DNSNames: []string{"localhost"}, LifetimeInDays: 2})
 	require.NoError(t, err)
 	d, err := g.TransactionDiagnostics(ctx)
 	require.NoError(t, err)

@@ -179,7 +179,7 @@ func TestDeleteCertificateAndGroups(t *testing.T) {
 
 	// Its trust list and certificate.
 	require.NoError(t, g.WithTrustList(out.TrustList).AddCertificate(ctx, p.CACert, true))
-	cert, err := g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{CertificateGroup: out.Group, SubjectName: "CN=outgoing", IPAddresses: []string{"127.0.0.1"}})
+	cert, err := g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{CertificateGroup: out.Group, SubjectName: "CN=outgoing", IPAddresses: []string{"127.0.0.1"}, LifetimeInDays: 2})
 	require.NoError(t, err)
 	require.NoError(t, g.ApplyChanges(ctx))
 	require.Equal(t, [][]byte{p.CACert}, srv.GroupTrustList(out.Group).TrustedCertificates)

@@ -286,6 +286,15 @@ behaviour you may notice, and the deviations of peers are in
   management, GDS, PubSub, RoleSet, files, alarms, UAFX) are serial Methods:
   a slow store or the generation of a key in one of them holds up every
   session.
+- CreateSelfSignedCertificate of push management (OPC 10000-12 §7.10.6): a
+  `lifetimeInDays` below 2 is Bad_NotSupported ("A Certificate cannot be
+  created that matches the parameters provided"). This is a deliberate library
+  interpretation; the clause names no minimum. It defines `lifetimeInDays` as
+  the lifetime of the certificate and has the validity period begin one day
+  before the call, so a certificate of one day, or of none, would be over when
+  it is created. It defines a default for a `keySizeInBits` of 0 but none for
+  a `lifetimeInDays` of 0. The lifetime is not extended, and there is no
+  option for another reading.
 - Default certificate (`WithDefaultCertificate` of the client and the server):
   RSA only, self-signed, valid for 365 days and not renewed. OPC 10000-6 §6.2.2
   recommends the operator as Organization; a server's certificate has the

@@ -765,7 +765,9 @@ type SelfSignedCertificate struct {
 	DNSNames    []string
 	IPAddresses []string
 	// LifetimeInDays is the length of the validity period, which begins
-	// one day before the call (0: the server's default).
+	// one day before the call. The server of this module refuses less than 2,
+	// 0 among them, with Bad_NotSupported; what another server does with 0 is
+	// not defined (OPC 10000-12 §7.10.6).
 	LifetimeInDays uint16
 	// KeySizeInBits is the size of the new key (0: the server's default).
 	KeySizeInBits uint16

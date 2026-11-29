@@ -1756,6 +1756,7 @@ tlsCert, _ := g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{
     CertificateGroup: gds.DefaultHTTPSGroup,
     SubjectName:      "CN=myserver.example.com/O=example",
     DNSNames:         []string{"myserver.example.com"},
+    LifetimeInDays:   365, // from a day ago; less than 2 is Bad_NotSupported
 })
 _ = g.ApplyChanges(ctx)
 diag, _ := g.TransactionDiagnostics(ctx) // Result, AffectedTrustLists, Errors, …
@@ -1767,6 +1768,7 @@ _, _ = g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{
     CertificateType: gds.EccNistP256ApplicationCertificateType,
     SubjectName:     "CN=myserver/O=example",
     DNSNames:        []string{"myserver.example.com"},
+    LifetimeInDays:  365,
 })
 _ = g.ApplyChanges(ctx)
 
