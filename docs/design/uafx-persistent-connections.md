@@ -442,7 +442,9 @@ change touches in one Apply.
   (provenance unchanged). If the Apply is definitely not committed, the change
   is refused with Bad_ResourceUnavailable (library interpretation) so the
   store and the runtime agree; if unknown, the change stands and the record
-  is reconciled.
+  is reconciled. The WriterGroups of the change do not publish until it is
+  (`PubSubChange.Unsettled`): the record has the GroupVersion (Part 14
+  §6.3.1.1.2), which a restart must not take back.
 - A removed component: the endpoints that referenced it lose their reader or
   writer and go to Status Initial (§6.6.3); their records keep the reference
   marked "removed by another mechanism", and a restart does not re-create the
@@ -466,7 +468,10 @@ PublishedDataSets, writers and readers, endpoint, control, enablement), it
    is the preconfigured endpoint the record took and it is free.
 3. Each component: one of the same id that is equal is adopted (the
    application may have configured it first); one that differs is a conflict;
-   a missing Created component is added.
+   a missing Created component is added. The GroupVersion is not compared: it
+   follows the layout. The runtime gets the GroupVersions of the records before
+   (`RestoreGroupVersions`), so that a group whose DataSetWriters are all
+   restored ends with that of its record and another one with a greater one.
 4. The ControlGroups are not controlled by someone else.
 5. The secure-restart rule (§4.10).
 

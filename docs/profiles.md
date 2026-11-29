@@ -35,7 +35,7 @@ certified by the OPC Foundation.
 |---|---|---|---|---|
 | Micro Embedded Device 2025 Server Profile | server | 30 / 0 / 0 | 14 / 4 / 14 | yes |
 | Standard UA Client 2025 Profile | client | 48 / 0 / 0 | 27 / 7 / 21 | yes |
-| Publisher UDP UADP Periodic Fixed 2022 Profile | publisher | 13 / 1 / 0 | 7 / 0 / 0 | no |
+| Publisher UDP UADP Periodic Fixed 2022 Profile | publisher | 14 / 0 / 0 | 7 / 0 / 0 | yes |
 | Subscriber UDP UADP Periodic Fixed 2022 Profile | subscriber | 13 / 2 / 0 | 3 / 0 / 0 | no |
 
 The default ServerProfileArray is `http://opcfoundation.org/UA-Profile/Server/MicroEmbeddedDevice2025`.
@@ -257,9 +257,7 @@ URI `http://opcfoundation.org/UA-Profile/Publisher/UDP-UADP-Periodic-Fixed2022`,
 - PubSub UDP UADP, `http://opcfoundation.org/UA-Profile/Transport/pubsub-udp-uadp`
 - Publisher UADP Periodic Fixed Layout Facet, `http://opcfoundation.org/UA-Profile/Publisher/UADP-Periodic-Fixed`
 
-Mandatory ConformanceUnits not evidenced:
-
-- PubSub Parameters UADP (partial): The masks, GroupVersion, DataSetOrdering, SamplingOffset and PublishingOffset of the group and the ConfiguredSize, NetworkMessageNumber and DataSetOffset of a DataSetWriter are applied; the GroupVersion is the configured one, or the time the group was added, and does not follow a DataSetWriter that is added or removed while the runtime runs (Part 14 §6.3.1.1.2).
+Every mandatory ConformanceUnit is evidenced.
 
 | Conformance Unit | Required | Status | Evidence | Note |
 |---|---|---|---|---|
@@ -268,7 +266,7 @@ Mandatory ConformanceUnits not evidenced:
 | PubSub Parameters Datagram | mandatory | evidenced | `pubsub:TestDiscoveryConfig`<br>`pubsub:TestWriterGroupAddress`<br>`pubsub:TestWriterGroupAddressState`<br>`pubsub:TestAddWriterGroupAddress`<br>`pubsub:TestDiscoveryAnnounceRate`<br>`pubsub:TestOrderingSplittingAndRepeat` | The Address of a DatagramWriterGroupTransport2DataType (Part 14 §6.4.1.3.4), DiscoveryAddress, DiscoveryAnnounceRate, DiscoveryMaxMessageSize, the message repeat and the DatagramQos are applied. |
 | PubSub Parameters Discovery | mandatory | evidenced | `pubsub:TestDiscoveryProbes`<br>`pubsub:TestDiscoveryMetaData`<br>`pubsub/uadp:TestDiscoveryAnnouncements` | DataSetMetaData and DataSetWriter configuration announcements carry the three DataTypes (Part 14 §7.2.4.6.4, §7.2.4.6.9). No ledger row verifies it. |
 | PubSub Parameters Discovery Extended | mandatory | evidenced | `pubsub:TestDiscoveryProbes`<br>`pubsub/uadp:TestDiscoveryAnnouncements`<br>`pubsub/uadp:TestDiscoveryConnectionDataTypes` | PubSubConnection announcements, with the ReaderGroups left out as Part 14 §7.2.4.6.8 requires; the DataTypes of the reader side pass through the codec. |
-| PubSub Parameters UADP | mandatory | partial | `pubsub:TestFixedLayoutWriters`<br>`pubsub:TestStaticLayoutErrors`<br>`pubsub:TestAscendingFillsUp`<br>`pubsub:TestFixedLayoutPublisher`<br>`pubsub:TestPublishingOffsets`<br>`pubsub:TestPublishingOffsetChunks`<br>`pubsub:TestScheduleSampling`<br>`pubsub:TestHeaderLayoutWriters` | The masks, GroupVersion, DataSetOrdering, SamplingOffset and PublishingOffset of the group and the ConfiguredSize, NetworkMessageNumber and DataSetOffset of a DataSetWriter are applied; the GroupVersion is the configured one, or the time the group was added, and does not follow a DataSetWriter that is added or removed while the runtime runs (Part 14 §6.3.1.1.2). |
+| PubSub Parameters UADP | mandatory | evidenced | `pubsub:TestFixedLayoutWriters`<br>`pubsub:TestStaticLayoutErrors`<br>`pubsub:TestAscendingFillsUp`<br>`pubsub:TestFixedLayoutPublisher`<br>`pubsub:TestPublishingOffsets`<br>`pubsub:TestPublishingOffsetChunks`<br>`pubsub:TestScheduleSampling`<br>`pubsub:TestHeaderLayoutWriters`<br>`pubsub:TestGroupVersionOnTheWire`<br>`pubsub:TestGroupVersionKept`<br>`pubsub:TestGroupLayout`<br>`server:TestGroupVersionEverywhere`<br>`server:TestGroupVersionUpdate` | The masks, GroupVersion, DataSetOrdering, SamplingOffset and PublishingOffset of the group and the ConfiguredSize, NetworkMessageNumber and DataSetOffset of a DataSetWriter are applied; the GroupVersion follows the layout of the group (Part 14 §6.3.1.1.2) and is kept in the store of the server. |
 | PubSub Publisher DataSet Configuration Change | mandatory | evidenced | `pubsub:TestAnnounceChanges`<br>`pubsub:TestAnnounceLastWriterRemoved`<br>`pubsub:TestAnnounceAddedAction`<br>`pubsub:TestDiscoveryAnnounceRate`<br>`pubsub:TestDiscoveryMetaData` | The DataSetMetaData of a DataSetWriter added at run time and the DataSetWriter configuration of one added or removed are announced without a probe, before the next data (Part 14 §7.2.4.6.4, §7.2.4.6.9), and the ActionMetaData of an Action writer (§7.2.4.6.11). No ledger row verifies it. |
 | PubSub Publisher MetaData Discovery Option Periodic | mandatory | evidenced | `pubsub:TestDiscoveryAnnounceRate`<br>`pubsub:TestAnnounceConfigurationPeriodically` | A DiscoveryAnnounceRate of the connection or the writer group, off when 0, sends DataSetMetaData and DataSetWriter configuration announcements (Part 14 §6.4.1.2.3, §6.4.1.3.7). No ledger row verifies it. |
 | PubSub Publisher Security Key Handling2 | mandatory | evidenced | `conformance/pubsub:TestPubSub_SecurityKeyService`<br>`conformance/pubsub:TestPubSub_MessageSecurity`<br>`conformance/pubsub:TestPubSub_SecurityKeyPushPublisher`<br>`pubsub:TestSecuredGroup` | The keys are pulled, pushed or come from the KeyService of the Publisher, and rotate during the traffic; a secured group without keys is PreOperational and sends nothing. |

@@ -889,6 +889,15 @@ Each component has one store that restores it:
   any change of the server's configuration (`Bad_InternalError`); what a
   call adds is not written to the server's store while the call runs.
 
+The GroupVersion of a WriterGroup (Part 14 §6.3.1.1.2) is in the record of its
+component, or in the server's store if it is the server's, written in the
+transaction of the change of its layout. A restart that restores its
+DataSetWriters has the same GroupVersion; one that does not, as a DataSetWriter
+of a non-persistent endpoint is gone, has another layout and a greater one. A
+change whose record has an unknown outcome stands, and its WriterGroups do not
+publish until the store is settled. The comparison of a component with its record leaves
+the GroupVersion out.
+
 Not persisted by either store: a component another mechanism adds below a
 component a call created (a DataSetWriter added with AddDataSetWriter to a
 WriterGroup of an endpoint, for example) is gone after a restart, also
