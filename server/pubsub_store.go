@@ -31,7 +31,8 @@ type PubSubConfigurationStore interface {
 	// server, or nil when the store holds no configuration. An error, a
 	// NodeId in a namespace the server does not have included, fails the
 	// restore: the server does not start with a configuration other than
-	// the latest one.
+	// the latest one. A store may return what it can load beside the error,
+	// for the application; the server does not use it.
 	//
 	// The SecurityGroups and PubSubKeyPushTargets of a configuration are kept
 	// by the stores of the Security Key Service (package pubsub/sksstore).
@@ -40,7 +41,8 @@ type PubSubConfigurationStore interface {
 	// namespaces of namespaces, the stored configuration, all or nothing.
 	// It returns nil when cfg is durable. On an error the server does not
 	// apply the change: it undoes it and fails it with
-	// Bad_InternalError. After an error the store must hold the
+	// Bad_InternalError, or with Bad_ConfigurationError if the error wraps
+	// that: the configuration could not be restored. After an error the store must hold the
 	// configuration it held before, or refuse later writes until it does,
 	// so that a restarted server never starts with a change it did not
 	// apply. cfg leaves out the components with 0:NotPersisted TRUE and
@@ -65,7 +67,8 @@ type PubSubConfigurationStore interface {
 // Every change of the configuration made in the PubSub transaction is
 // written in one call of st before the Method or function that made it
 // returns; a write that fails undoes the change and fails it with
-// Bad_InternalError. A change made on the runtime directly
+// Bad_InternalError, Bad_ConfigurationError for a NodeId the server has no
+// namespace of. A change made on the runtime directly
 // ([Server.PubSub]) is outside the transaction: it is written with the
 // next change made in it, or by [Server.PersistPubSubConfiguration].
 //
@@ -224,7 +227,8 @@ func gateRestored(rt *pubsub.PubSub, cfg *ua.PubSubConfigurationDataType) {
 
 // storePubSubLocked writes what ch.After persists to the store. The error
 // carries the StatusCode of the change: Bad_ConfigurationError when the
-// configuration to persist is not valid, Bad_InternalError when the store
+// configuration to persist is not valid or has NodeIds the server has no
+// namespace of, Bad_InternalError when the store
 // failed. The caller holds the PubSub transaction.
 func (s *Server) storePubSubLocked(ch *PubSubChange) error {
 	cfg := s.persistedConfig(ch)
@@ -247,6 +251,9 @@ func (s *Server) storePubSubLocked(ch *PubSubChange) error {
 	out.ConfigurationVersion = now.version
 	if err := s.cfg.pubsubStore.StorePubSubConfiguration(ch.Context, out, s.namespaceURIs()); err != nil {
 		s.cfg.logger.Warn("pubsub: storing the configuration failed", "error", err)
+		if errors.Is(err, ua.StatusBadConfigurationError) {
+			return fmt.Errorf("%w: server: pubsub: store the configuration: %w", ua.StatusBadConfigurationError, err)
+		}
 		return fmt.Errorf("%w: server: pubsub: store the configuration: %w", ua.StatusBadInternalError, err)
 	}
 	s.ps.stored = now

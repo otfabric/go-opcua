@@ -115,8 +115,12 @@ func (uadpCodec) DecodeMetaData([]byte, *decodeOptions) (*jsonmsg.MetaDataMessag
 
 type jsonCodec struct{}
 
-func (jsonCodec) Encode(nm *message.NetworkMessage, _ *uadp.EncodeOptions) ([]byte, error) {
-	return jsonmsg.Encode(nm, &jsonmsg.EncodeOptions{})
+func (jsonCodec) Encode(nm *message.NetworkMessage, opts *uadp.EncodeOptions) ([]byte, error) {
+	o := &jsonmsg.EncodeOptions{}
+	if opts != nil {
+		o.MetaData = opts.MetaData
+	}
+	return jsonmsg.Encode(nm, o)
 }
 
 func (jsonCodec) Decode(b []byte, opts *decodeOptions) (*message.NetworkMessage, error) {

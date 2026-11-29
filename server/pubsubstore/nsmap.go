@@ -39,6 +39,22 @@ func newNSMap(from, to []string) *nsMap {
 	return r
 }
 
+// checkNames returns the nsMap of namespaces to themselves: remap changes
+// nothing and fails for an index past them.
+func checkNames(namespaces []string) *nsMap {
+	r := &nsMap{from: namespaces, m: map[uint16]uint16{}}
+	for i := range min(len(namespaces), math.MaxUint16+1) {
+		r.m[uint16(i)] = uint16(i)
+	}
+	return r
+}
+
+// unnamed is the error err of the component of kind named name: its NodeIds are
+// not in the namespaces of the server, a configuration that cannot be applied.
+func unnamed(kind, name string, err error) error {
+	return fmt.Errorf("pubsubstore: the %s %q: %w: %w", kind, name, ua.StatusBadConfigurationError, err)
+}
+
 var (
 	nodeIDType        = reflect.TypeFor[ua.NodeID]()
 	expandedType      = reflect.TypeFor[ua.ExpandedNodeID]()
@@ -118,7 +134,7 @@ func (r *nsMap) remap(v any) error {
 					continue
 				}
 				if err := walk(rv.Field(i), depth+1); err != nil {
-					return err
+					return fmt.Errorf("%s: %w", t.Field(i).Name, err)
 				}
 			}
 		case reflect.Slice:
@@ -127,7 +143,7 @@ func (r *nsMap) remap(v any) error {
 			}
 			for i := range rv.Len() {
 				if err := walk(rv.Index(i), depth+1); err != nil {
-					return err
+					return fmt.Errorf("%d: %w", i, err)
 				}
 			}
 		default:
@@ -146,7 +162,7 @@ func (r *nsMap) node(rv reflect.Value) error {
 	to, ok := r.m[ns]
 	switch {
 	case !ok && int(ns) < len(r.from):
-		return fmt.Errorf("%w: %q", ErrNamespace, r.from[ns])
+		return fmt.Errorf("%w: %v in %q", ErrNamespace, n, r.from[ns])
 	case !ok:
 		return corrupt("a NodeId in namespace %d, which its record does not have", ns)
 	case to == ns:
@@ -168,8 +184,9 @@ func (r *nsMap) name(n *ua.QualifiedName) error {
 	ns := n.NamespaceIndex
 	to, ok := r.m[ns]
 	switch {
-	case ok:
+	case ok && to != ns: // a configuration that is only checked is not written to
 		n.NamespaceIndex = to
+	case ok:
 	case int(ns) < len(r.from):
 		return fmt.Errorf("%w: %q", ErrNamespace, r.from[ns])
 	}

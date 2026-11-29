@@ -487,11 +487,11 @@ func (p *PubSub) buildMessages(w *dataSetWriter, vals []*ua.DataValue, now time.
 	for _, dsm := range out {
 		if dsm.Type == message.DataSetMessageKeepAlive {
 			// A keep-alive carries the sequence number of the next data
-			// message (Part 14 §7.2.2.3.4).
-			dsm.SequenceNumber = w.seq + 1
-		} else {
-			w.seq++
+			// message (Part 14 §7.2.4.5.8, §7.2.5.4).
 			dsm.SequenceNumber = w.seq
+		} else {
+			dsm.SequenceNumber = w.seq
+			w.seq++
 		}
 		if w.group.enc == encJSON {
 			// open62541 rejects JSON sequence numbers above 65535.
@@ -781,7 +781,9 @@ func (e *encoder) sendData(ctx context.Context, outs []*outDSM) {
 	}
 	for _, chunk := range chunks {
 		if g.enc != encUADP {
-			e.sendMessages(ctx, chunk, maxSize)
+			for _, part := range e.packJSON(chunk) {
+				e.sendMessages(ctx, part, maxSize)
+			}
 			continue
 		}
 		for _, part := range e.pack(chunk, maxSize) {
@@ -798,6 +800,27 @@ func (e *encoder) payloadHeader() bool {
 
 func (e *encoder) hasMask(m ua.UADPNetworkMessageContentMask) bool {
 	return e.g.uadpMsg.NetworkMessageContentMask&m != 0
+}
+
+// packJSON distributes JSON DataSetMessages over NetworkMessages: each has one
+// with SingleDataSetMessage; with DataSetClassId "If DataSetMessages have
+// different DataSetClassIds they must be sent in individual NetworkMessages"
+// (Part 14 §6.3.2.1.1 Table 107).
+func (e *encoder) packJSON(outs []*outDSM) [][]*outDSM {
+	mask := e.g.jsonMsg.NetworkMessageContentMask
+	var parts [][]*outDSM
+	for _, o := range outs {
+		i := slices.IndexFunc(parts, func(part []*outDSM) bool {
+			return mask&ua.JSONNetworkMessageContentMaskSingleDataSetMessage == 0 &&
+				(mask&ua.JSONNetworkMessageContentMaskDataSetClassID == 0 || sameClass(part[0].classID(), o.classID()))
+		})
+		if i < 0 {
+			i = len(parts)
+			parts = append(parts, nil)
+		}
+		parts[i] = append(parts[i], o)
+	}
+	return parts
 }
 
 // pack distributes UADP DataSetMessages over NetworkMessages in their order:
@@ -1135,7 +1158,7 @@ func (e *encoder) announceMetaData(ctx context.Context, w *dataSetWriter) {
 // above the DiscoveryMaxMessageSize. It reports whether it was sent.
 func (e *encoder) announce(ctx context.Context, d *message.Discovery) bool {
 	g := e.g
-	d.SequenceNumber = uint16(g.conn.annSeq.Add(1))
+	d.SequenceNumber = g.conn.nextAnnouncement()
 	d.Layout = e.p.opts.discovery.Layout
 	nm := &message.NetworkMessage{
 		Type:        message.NetworkMessageDiscoveryResponse,
@@ -1191,11 +1214,9 @@ func (e *encoder) dataMessage(chunk []*outDSM, number uint16) *message.NetworkMe
 		nm.MessageID = uuid.NewString()
 		nm.WriterGroupName = g.name
 	}
-	if len(chunk) == 1 || g.enc == encUADP {
-		// The DataSetMessages of a UADP NetworkMessage with a
-		// DataSetClassId have the same one (pack).
-		nm.DataSetClassID = chunk[0].classID()
-	}
+	// The DataSetMessages of a NetworkMessage with a DataSetClassId have the
+	// same one (pack, packJSON).
+	nm.DataSetClassID = chunk[0].classID()
 	return nm
 }
 
@@ -1327,7 +1348,7 @@ func (e *encoder) sendMetaData(ctx context.Context, w *dataSetWriter) {
 			PublisherID: e.pubID,
 			Discovery: &message.Discovery{
 				Type:            message.DiscoveryDataSetMetaData,
-				SequenceNumber:  uint16(g.seqs.nm.Load()),
+				SequenceNumber:  g.conn.nextAnnouncement(),
 				DataSetWriterID: w.cfg.DataSetWriterID,
 				MetaData:        md,
 				StatusCode:      ua.StatusGood,

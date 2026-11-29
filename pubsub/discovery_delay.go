@@ -53,7 +53,7 @@ func (p *PubSub) announce(c *connection, a *probeAnswer) (announcement, bool) {
 		return announcement{}, false
 	}
 	d.Layout = a.key.layout
-	d.SequenceNumber = uint16(c.annSeq.Add(1))
+	d.SequenceNumber = c.nextAnnouncement()
 	return announcement{g: a.g, tc: tc, nm: &message.NetworkMessage{
 		Type:        message.NetworkMessageDiscoveryResponse,
 		UADPMask:    ua.UADPNetworkMessageContentMaskPublisherID,

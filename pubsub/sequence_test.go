@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/otfabric/go-opcua/pubsub/jsonmsg"
 	"github.com/otfabric/go-opcua/pubsub/message"
 	"github.com/otfabric/go-opcua/pubsub/security"
 	"github.com/otfabric/go-opcua/pubsub/uadp"
@@ -168,6 +169,8 @@ func TestSequenceOfOthers(t *testing.T) {
 	s.keepWriter(w)
 	g.seqs = s.takeGroup(g)
 	g.seqs.nm.Store(0xffff)
+	require.Equal(t, uint16(0xffff), g.seqs.next())
+	g.seqs.nm.Add(1)
 	require.Equal(t, uint16(0), g.seqs.next(), "the number wraps")
 	s.keepGroup(g)
 	s.keepWriter(&dataSetWriter{group: g, cfg: &ua.DataSetWriterDataType{DataSetWriterID: 8}})
@@ -187,4 +190,71 @@ func TestSequenceOfOthers(t *testing.T) {
 	require.Same(t, g.seqs, s.takeGroup(g))
 	// The writer of another group of the connection goes on.
 	require.Equal(t, uint32(9), s.take((&dataSetWriter{group: &other, cfg: w.cfg}).sequenceKey()).seq)
+}
+
+// "The SequenceNumber starts at 0 and shall be incremented by exactly one"
+// (Part 14 §7.2.3): that of the NetworkMessages, the DataSetMessages of both
+// mappings, the announcements (§7.2.4.6.3) and the chunked Action messages
+// (§7.2.4.4.4). A keep-alive carries the next one (§7.2.4.5.8).
+func TestSequenceStart(t *testing.T) {
+	t.Parallel()
+	t.Run("UADP", func(t *testing.T) {
+		t.Parallel()
+		url := memURL(t)
+		ds, pds := e2eData(t)
+		newRuntime(t, NewConfiguration([]*ua.PublishedDataSetDataType{pds},
+			AttachWriterGroups(memConnection("pub", url, uint16(5)), sequenceGroup())), WithDataSource(ds))
+		waitSentTo(t, url, 3)
+		for i, x := range sentSequences(t, url, nil)[:3] {
+			require.Equal(t, sequence{dataSet: uint32(i), network: uint16(i)}, x)
+		}
+	})
+	t.Run("JSON", func(t *testing.T) {
+		t.Parallel()
+		url := memURL(t)
+		ds, pds := e2eData(t)
+		newRuntime(t, NewConfiguration([]*ua.PublishedDataSetDataType{pds}, AttachWriterGroups(brokerConnection("pub", url, uint16(5), MappingJSON),
+			JSONWriterGroup("wg", 7, 10*time.Millisecond, "q", DataSetWriter("w", 3, "pds")))), WithDataSource(ds))
+		waitSentTo(t, url, 3)
+		for i, m := range bus.sentTo(url)[:3] {
+			nm, err := jsonmsg.Decode(m.Payload, nil)
+			require.NoError(t, err)
+			require.Equal(t, uint32(i), nm.Messages[0].SequenceNumber)
+		}
+	})
+	t.Run("announcements", func(t *testing.T) {
+		t.Parallel()
+		_, url := announcer(t)
+		bus.inject(url, "", probeBytes(t, &message.DiscoveryRequest{ProbeType: message.ProbePublisherInformation, InformationType: message.InformationDataSetMetaData}, 5))
+		require.Eventually(t, func() bool { return len(announcements(t, url)) == 2 }, 5*time.Second, time.Millisecond)
+		for i, d := range announcements(t, url) {
+			require.Equal(t, uint16(i), d.SequenceNumber)
+		}
+	})
+	t.Run("announcements, broker", func(t *testing.T) {
+		t.Parallel()
+		url := memURL(t)
+		ds, pds := e2eData(t)
+		wg := WriterGroup("wg", 7, time.Hour, SetWriterQueue(DataSetWriter("w", 3, "pds"), "q", "m"), SetWriterQueue(DataSetWriter("w2", 4, "pds"), "q", "m2"))
+		newRuntime(t, NewConfiguration([]*ua.PublishedDataSetDataType{pds},
+			AttachWriterGroups(brokerConnection("pub", url, uint16(5), MappingUADP), wg)), WithDataSource(ds))
+		require.Eventually(t, func() bool { return len(announcements(t, url)) == 2 }, 5*time.Second, time.Millisecond)
+		for i, d := range announcements(t, url) {
+			require.Equal(t, uint16(i), d.SequenceNumber)
+		}
+	})
+	t.Run("chunked Action", func(t *testing.T) {
+		t.Parallel()
+		p := newRuntime(t, NewConfiguration(nil))
+		request, err := uadp.Decode(rawRequest(t, 1, 1, 1, ua.ActionStateExecuting, "c", make([]int32, 200)...), nil)
+		require.NoError(t, err)
+		for i := range 2 {
+			chunks, err := p.encodeAction(&actionSend{enc: encUADP, nm: request}, 400)
+			require.NoError(t, err)
+			require.Greater(t, len(chunks), 1)
+			nm, err := uadp.Decode(chunks[0], nil)
+			require.NoError(t, err)
+			require.Equal(t, uint16(i), nm.Chunk.MessageSequenceNumber)
+		}
+	})
 }

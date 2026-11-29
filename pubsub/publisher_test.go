@@ -175,7 +175,7 @@ func TestHeartbeatWriter(t *testing.T) {
 	nms := f.waitSent(3)
 	for _, nm := range nms[:3] {
 		require.Equal(t, message.DataSetMessageKeepAlive, nm.Msgs[0].Type)
-		require.Equal(t, uint32(1), nm.Msgs[0].Seq)
+		require.Equal(t, uint32(0), nm.Msgs[0].Seq, "the next number of a writer that sent nothing")
 	}
 }
 

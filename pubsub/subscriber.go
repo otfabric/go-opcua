@@ -1065,6 +1065,15 @@ func (p *PubSub) processDSM(r *dataSetReader, nm *message.NetworkMessage, dsm *m
 		p.versionMismatch(r, dsm.MetaDataVersion)
 		return
 	}
+	if enc == encJSON && r.brokerTS != nil && r.brokerTS.MetaDataQueueName != "" &&
+		slices.ContainsFunc(dsm.Fields, func(f *message.Field) bool { return f.Untyped }) {
+		// The DataSetMetaData, "the information necessary to decode
+		// DataSetMessages" (Part 14 §6.2.9.4), is yet to come from the
+		// metadata queue: without it a 64-bit integer is a String. The
+		// message is of a version the reader does not know.
+		p.versionMismatch(r, dsm.MetaDataVersion)
+		return
+	}
 	if !keepAlive && enc == encUADP && minorMismatch(r.md, dsm) {
 		if !hasMajorVersion(dsm, enc) {
 			// The MinorVersion changes with the MajorVersion too (Part 14

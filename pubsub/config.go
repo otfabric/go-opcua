@@ -38,12 +38,16 @@ const (
 		ua.JSONNetworkMessageContentMaskDataSetMessageHeader |
 		ua.JSONNetworkMessageContentMaskPublisherID |
 		ua.JSONNetworkMessageContentMaskWriterGroupName
+	// The VerboseEncoding "is the recommended default encoding for
+	// DataSetMessages", and FieldEncoding2 "should always be set to true"
+	// (Part 14 §7.2.5.4.1, §7.2.5.4.2).
 	DefaultJSONDataSetMessageContentMask = ua.JSONDataSetMessageContentMaskDataSetWriterID |
 		ua.JSONDataSetMessageContentMaskMetaDataVersion |
 		ua.JSONDataSetMessageContentMaskSequenceNumber |
 		ua.JSONDataSetMessageContentMaskTimestamp |
 		ua.JSONDataSetMessageContentMaskStatus |
-		ua.JSONDataSetMessageContentMaskMessageType
+		ua.JSONDataSetMessageContentMaskMessageType |
+		ua.JSONDataSetMessageContentMaskFieldEncoding2
 )
 
 // clone deep-copies a configuration structure through the binary encoding.
@@ -790,7 +794,7 @@ func validateReaderGroup(path, profile string, broker bool, rg *ua.ReaderGroupDa
 	if _, err := messageSettingsOf(path, KindReaderGroup, rg.MessageSettings); err != nil {
 		return err
 	}
-	if err := validateSecurity(path, rg.SecurityMode, rg.SecurityGroupID, encUADP); err != nil {
+	if err := validateSecurity(path, rg.SecurityMode, rg.SecurityGroupID, readerEncoding(profile, nil)); err != nil {
 		return err
 	}
 	names := map[string]bool{}

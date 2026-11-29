@@ -114,9 +114,15 @@ DataSetMetaData.
 
 A reader keeps the sequence number of a writer until it took no message of
 it for two MessageReceiveTimeouts (§7.2.3); the reader goes to Error after
-one. A publisher that restarted, counting from 1 again, is then taken again
+one. A publisher that restarted, counting from 0 again, is then taken again
 (`SequenceResyncs`); before, its messages are older and ignored. Without a
 MessageReceiveTimeout the sequence numbers are kept.
+
+The sequence numbers a publisher sends start at 0 and are incremented by one for
+each message: those of the NetworkMessages of a WriterGroup, of the
+DataSetMessages of a DataSetWriter in both mappings (§7.2.3) and of the discovery
+announcements of a connection (§7.2.4.6.3). A keep-alive carries the number of the
+next DataSetMessage (§7.2.4.5.8).
 
 A writer that is removed and added again while the runtime exists, which is what
 a change of a DataSetWriter, WriterGroup, PubSubConnection or PublishedDataSet
@@ -1171,6 +1177,8 @@ upgrade, with the server stopped:
 ```go
 st, err := pubsubstore.OpenDir(ctx, dir, pubsubstore.Options{Owner: appURI})
 // namespaces is the NamespaceArray of the server.
+// With an error that wraps pubsubstore.ErrNamespace, cfg is the configuration
+// without the components the error names.
 cfg, err := st.LoadPubSubConfiguration(ctx, namespaces)
 // Edit cfg until pubsub.Validate returns nil for its components:
 err = pubsub.Validate(&ua.PubSubConfigurationDataType{
@@ -1288,6 +1296,20 @@ out, of a Variant as of a DataValue (§6.2.4.2 Tables 32 and 35). It is an optio
 of the VerboseEncoding (FieldEncoding2 of the JsonDataSetMessageContentMask) and
 ignored in the CompactEncoding (FieldEncoding1 and FieldEncoding2) and the
 deprecated ReversibleFieldEncoding (FieldEncoding1), §6.3.2.3.1 Table 112.
+
+The default JsonDataSetMessageContentMask has the VerboseEncoding, "the
+recommended default encoding" (§7.2.5.4.2). Its fields have no UaType and
+UaTypeId where the DataSetMetaData has a concrete DataType, with and without
+RawData (§7.2.5.4.2): a subscriber needs the DataSetMetaData, configured or from
+the metadata queue. Until that comes, a DataSetReader with a MetaDataQueueName
+does not deliver DataSetMessages with such fields (`VersionMismatches`;
+§6.2.9.4); one without queue and DataSetMetaData takes the types from the JSON
+values. Set FieldEncoding1 beside FieldEncoding2 (CompactEncoding) for
+subscribers without DataSetMetaData, and for those that take a Variant by its
+UaType only. Without RawData a field of an abstract DataType and of the
+ValueRanks Any and OneOrMoreDimensions is a whole Variant (§7.2.5.4.3; Table 186
+leaves the UaType out for these ValueRanks).
+
 Without these bits, where Table 112 has the deprecated NonReversibleEncoding
 without UaType, the CompactEncoding is sent, and the UaType left out with
 RawData. Events are
@@ -1564,8 +1586,10 @@ res, err := requestor.CallAction(ctx, pubsub.ActionTarget{
   On UDP the requests go to the connection address of the Responder
   (`ActionTarget.RequestAddress`, default the Requestor's own address, e.g. a
   shared multicast group) and the responses to the ResponseAddress, which a
-  Responder only accepts for the host the request came from or a multicast
-  group. Without a ResponseAddress they go to the IP address and port the request
+  Responder only accepts for the IP address the request came from or a multicast
+  group. A host name is refused, which §7.3.2.3 would allow: to compare it with
+  the sender it would have to be looked up, for anyone who can send a request, and
+  could be another host when the response is sent. Without a ResponseAddress they go to the IP address and port the request
   came from (UDP unicast, §7.3.2.3), on multicast and broadcast to its own
   connection address. A Requestor whose connection has the Address of UDP unicast,
   `opc.udp://localhost[:port]` (or no host), and no `ActionTarget.ResponseAddress`
@@ -1649,7 +1673,9 @@ object: the nodeset has no PublishedActionType.
 - UADP PublisherIds are matched with the same integer width: configure the
   same type (e.g. UInt16) on both sides.
 - open62541 1.5.10's JSON subscriber accepts only key frames and sequence
-  numbers up to 65535 (go-opcua wraps JSON sequence numbers at 16 bits).
+  numbers up to 65535 (go-opcua wraps JSON sequence numbers at 16 bits), and
+  takes a Variant by its UaType: clear FieldEncoding2 in the
+  JsonDataSetMessageContentMask of the writer, or set FieldEncoding1 too.
 - open62541's MQTT client uses QoS 0, no TLS, and messages must stay small
   (about 1000 bytes).
 - open62541 publishes delta frames even with KeyFrameCount 1 and discards

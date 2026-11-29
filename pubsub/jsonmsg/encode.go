@@ -190,11 +190,22 @@ func (e *encoder) dataSetMessage(m *message.DataSetMessage) error {
 	}
 	if e.nm.JSONMask&ua.JSONNetworkMessageContentMaskDataSetMessageHeader == 0 {
 		if m.Type == message.DataSetMessageKeepAlive {
-			return errors.New("pubsub/jsonmsg: a keep-alive DataSetMessage needs the DataSetMessageHeader")
+			// Without the header it is "an empty JSON object" (Part 14
+			// §7.2.5.4.1 Table 185).
+			e.object().end()
+			return nil
 		}
 		return e.payload(m)
 	}
 	mask := m.JSONMask
+	if e.nm.JSONMask&ua.JSONNetworkMessageContentMaskNetworkMessageHeader != 0 {
+		// The PublisherId "shall be omitted if the NetworkMessage header is
+		// present", the WriterGroupName if it is contained in it (Table 185).
+		mask &^= ua.JSONDataSetMessageContentMaskPublisherID
+		if e.nm.JSONMask&ua.JSONNetworkMessageContentMaskWriterGroupName != 0 {
+			mask &^= ua.JSONDataSetMessageContentMaskWriterGroupName
+		}
+	}
 	o := e.object()
 	if mask&ua.JSONDataSetMessageContentMaskDataSetWriterID != 0 {
 		o.key("DataSetWriterId")
@@ -247,10 +258,15 @@ func (e *encoder) dataSetMessage(m *message.DataSetMessage) error {
 	if mask&ua.JSONDataSetMessageContentMaskStatus != 0 {
 		o.key("Status")
 		// The StatusCode object; Good is written as {"Code":0} rather than
-		// the {} of the Compact encoding, which some decoders reject.
+		// the {} of Part 6 §5.4.2.12, which some decoders reject. With the
+		// VerboseEncoding another one has its Symbol.
 		o2 := e.object()
 		o2.key("Code")
 		e.uint(uint64(m.Status))
+		if sym, ok := ua.StatusCodes[m.Status&0xffff0000]; ok && verbose(mask) && m.Status != ua.StatusGood {
+			o2.key("Symbol")
+			e.str(sym.Symbol)
+		}
 		o2.end()
 	}
 	if mask&ua.JSONDataSetMessageContentMaskMessageType != 0 {
@@ -267,21 +283,32 @@ func (e *encoder) dataSetMessage(m *message.DataSetMessage) error {
 	return nil
 }
 
+// metaData returns the DataSetMetaData of a DataSetMessage, nil if unknown.
+func (e *encoder) metaData(m *message.DataSetMessage) *ua.DataSetMetaDataType {
+	if e.opts.MetaData == nil {
+		return nil
+	}
+	p := e.nm.PublisherID
+	if m.PublisherID != nil {
+		p = *m.PublisherID
+	}
+	return e.opts.MetaData(p, e.nm.GroupHeader.WriterGroupID, m.DataSetWriterID)
+}
+
 func (e *encoder) fieldName(m *message.DataSetMessage, f *message.Field) (string, error) {
 	if f.Name != "" {
 		return f.Name, nil
 	}
-	if e.opts.MetaData != nil {
-		p := e.nm.PublisherID
-		if m.PublisherID != nil {
-			p = *m.PublisherID
-		}
-		if md := e.opts.MetaData(p, e.nm.GroupHeader.WriterGroupID, m.DataSetWriterID); md != nil &&
-			int(f.Index) < len(md.Fields) && md.Fields[f.Index] != nil && md.Fields[f.Index].Name != "" {
-			return md.Fields[f.Index].Name, nil
-		}
+	if fmd := metaDataOf(e.metaData(m), f.Index); fmd != nil && fmd.Name != "" {
+		return fmd.Name, nil
 	}
 	return "", fmt.Errorf("pubsub/jsonmsg: field %d of DataSetWriter %d has no name", f.Index, m.DataSetWriterID)
+}
+
+// verbose reports whether the mask has the VerboseEncoding (Part 14 §6.3.2.3.1
+// Table 112).
+func verbose(mask ua.JSONDataSetMessageContentMask) bool {
+	return mask&(ua.JSONDataSetMessageContentMaskFieldEncoding1|ua.JSONDataSetMessageContentMaskFieldEncoding2) == ua.JSONDataSetMessageContentMaskFieldEncoding2
 }
 
 func (e *encoder) payload(m *message.DataSetMessage) error {
@@ -292,7 +319,11 @@ func (e *encoder) payload(m *message.DataSetMessage) error {
 	// the deprecated NonReversibleEncoding has no UaType, as with RawData
 	// here.
 	compact := m.JSONMask&ua.JSONDataSetMessageContentMaskFieldEncoding1 != 0
-	co := e.codecOptions(!compact && m.JSONMask&ua.JSONDataSetMessageContentMaskFieldEncoding2 != 0)
+	co := e.codecOptions(verbose(m.JSONMask))
+	var md *ua.DataSetMetaDataType
+	if verbose(m.JSONMask) && e.nm.Action == nil {
+		md = e.metaData(m)
+	}
 	fm := m.FieldContentMask
 	if compact {
 		fm &^= ua.DataSetFieldContentMaskRawData
@@ -312,7 +343,7 @@ func (e *encoder) payload(m *message.DataSetMessage) error {
 		}
 		seen[name] = struct{}{}
 		o.key(name)
-		if err := e.field(f.Value, fm, co); err != nil {
+		if err := e.field(f.Value, fm, md, metaDataOf(md, f.Index), co); err != nil {
 			return fmt.Errorf("pubsub/jsonmsg: field %q: %w", name, err)
 		}
 	}
@@ -320,8 +351,9 @@ func (e *encoder) payload(m *message.DataSetMessage) error {
 	return nil
 }
 
-// field writes one field value in the encoding the field content mask selects.
-func (e *encoder) field(dv *ua.DataValue, fm ua.DataSetFieldContentMask, co []ua.CodecOption) error {
+// field writes one field value in the encoding the field content mask selects,
+// with the metadata fmd in md in the VerboseEncoding.
+func (e *encoder) field(dv *ua.DataValue, fm ua.DataSetFieldContentMask, md *ua.DataSetMetaDataType, fmd *ua.FieldMetaData, co []ua.CodecOption) error {
 	var v *ua.Variant
 	if dv != nil && dv.Has(ua.DataValueValue) {
 		v = dv.Value
@@ -360,7 +392,15 @@ func (e *encoder) field(dv *ua.DataValue, fm ua.DataSetFieldContentMask, co []ua
 				}
 			}
 		}
+		if fmd != nil {
+			return e.verboseField(out, v, md, fmd, raw, true, co)
+		}
 		return e.dataValue(out, raw, co)
+	case fmd != nil:
+		if v == nil {
+			v = &ua.Variant{}
+		}
+		return e.verboseField(v, v, md, fmd, raw, false, co)
 	case raw:
 		return e.raw(v, co)
 	default:

@@ -212,6 +212,17 @@ func TestValidateEthernet(t *testing.T) {
 			ReaderGroup("rg", DataSetReader("r", uint16(1), 1, 1, MetaData("x", Field{Name: "a"})))))
 	require.NoError(t, Validate(cfg))
 
+	// The JSON mapping has no message security, so a ReaderGroup has none either
+	// (Part 14 §6.2.5.2 is about the UADP mapping).
+	for _, j := range []*ua.PubSubConnectionDataType{
+		MQTTConnection("m", "mqtt://broker:1883", nil, MappingJSON), AMQPConnection("a", "amqp://broker", nil, MappingJSON),
+	} {
+		AttachReaderGroups(j, Secure(ReaderGroup("rg"), ua.MessageSecurityModeSign, "sg"))
+		require.ErrorContains(t, Validate(NewConfiguration(nil, j)), "reader group \"rg\": the JSON message mapping has no message security")
+	}
+	require.NoError(t, Validate(NewConfiguration(nil, AttachReaderGroups(MQTTConnection("m", "mqtt://broker:1883", nil, MappingUADP),
+		Secure(ReaderGroup("rg"), ua.MessageSecurityModeSign, "sg")))))
+
 	// JSON is not defined over Ethernet (Part 14 §7.3.3: UADP only).
 	c.WriterGroups[0].MessageSettings = ua.NewExtensionObject(&ua.JSONWriterGroupMessageDataType{})
 	require.ErrorContains(t, Validate(cfg), "the JSON message mapping needs a broker transport")

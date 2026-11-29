@@ -58,12 +58,16 @@ const (
 		ua.JSONNetworkMessageContentMaskDataSetMessageHeader |
 		ua.JSONNetworkMessageContentMaskPublisherID |
 		ua.JSONNetworkMessageContentMaskWriterGroupName
+	// The VerboseEncoding "is the recommended default encoding for
+	// DataSetMessages", and FieldEncoding2 "should always be set to true"
+	// (Part 14 §7.2.5.4.1, §7.2.5.4.2).
 	DefaultJSONDataSetMessageContentMask = ua.JSONDataSetMessageContentMaskDataSetWriterID |
 		ua.JSONDataSetMessageContentMaskMetaDataVersion |
 		ua.JSONDataSetMessageContentMaskSequenceNumber |
 		ua.JSONDataSetMessageContentMaskTimestamp |
 		ua.JSONDataSetMessageContentMaskStatus |
-		ua.JSONDataSetMessageContentMaskMessageType
+		ua.JSONDataSetMessageContentMaskMessageType |
+		ua.JSONDataSetMessageContentMaskFieldEncoding2
 )
 ```
 
@@ -1734,7 +1738,8 @@ type ReceivedDataSet struct {
 	PublisherID     message.PublisherID
 	WriterGroupID   uint16
 	DataSetWriterID uint16
-	// SequenceNumber of the DataSetMessage (0 if the message had none).
+	// SequenceNumber of the DataSetMessage, which starts at 0 (0 also if the
+	// message had none).
 	SequenceNumber uint32
 	// Timestamp of the DataSetMessage, or of the NetworkMessage if the
 	// DataSetMessage had none, or the reception time.

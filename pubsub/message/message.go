@@ -322,6 +322,10 @@ type Field struct {
 	// Value is the value with its status and timestamps. With the Variant
 	// and RawData encodings only Value.Value is transported.
 	Value *ua.DataValue
+	// Untyped is set by the JSON decoder for a value without UaType and
+	// without DataSetMetaData to take its type from: it has the type of its
+	// JSON form.
+	Untyped bool
 }
 
 // DataSetMessage is one DataSetMessage of a NetworkMessage.

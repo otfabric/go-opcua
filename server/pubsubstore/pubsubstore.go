@@ -45,8 +45,10 @@
 // <h> is the first 16 bytes of the SHA-256 of the Name, in hexadecimal.
 // The NodeIds and QualifiedNames of a record are mapped to the
 // NamespaceArray of the server when it is loaded; one in a namespace the
-// server does not have fails the load (ErrNamespace). A QualifiedName with an
-// index beyond the NamespaceArray of the record names no namespace and is
+// server does not have fails the load (ErrNamespace), which names every
+// PublishedDataSet and PubSubConnection with one and returns the others. A
+// NodeId with an index beyond the NamespaceArray is not stored. A QualifiedName
+// with an index beyond the NamespaceArray of the record names no namespace and is
 // left. A DataSetMetaDataType with namespaces of its own is left too: they
 // are what its NodeIds and QualifiedNames are in (Part 5 §12.31, Part 14
 // §6.2.3.2.2). An ExtensionObject the library has no Go type
@@ -221,11 +223,17 @@ func diff(cur, want map[string][]byte) fxstore.Batch {
 
 // StorePubSubConfiguration makes cfg, its NodeIds in the namespaces of
 // namespaces, the stored configuration in one atomic write of the records
-// that change. It settles the store first. An error wraps
+// that change. It settles the store first. A NodeId with an index namespaces
+// does not have, which could not be loaded again, fails with
+// ua.StatusBadConfigurationError. An error wraps
 // fxstore.ErrNotCommitted when nothing of cfg is durable; any other error
 // is an unknown outcome, which fences the store until Settle.
 func (s *Store) StorePubSubConfiguration(ctx context.Context, cfg *ua.PubSubConfiguration2DataType, namespaces []string) error {
-	want, err := records(cfg, namespaces)
+	err := checkConfig(cfg, namespaces)
+	var want map[string][]byte
+	if err == nil {
+		want, err = records(cfg, namespaces)
+	}
 	if err != nil {
 		return fxstore.AsNotCommitted(err)
 	}
@@ -254,29 +262,59 @@ func (s *Store) StorePubSubConfiguration(ctx context.Context, cfg *ua.PubSubConf
 	}
 }
 
+// checkConfig checks that the NodeIds of cfg have a namespace.
+func checkConfig(cfg *ua.PubSubConfiguration2DataType, namespaces []string) error {
+	m := checkNames(namespaces)
+	for _, d := range cfg.PublishedDataSets {
+		if err := m.remap(d); err != nil {
+			return unnamed("PublishedDataSet", d.Name, err)
+		}
+	}
+	for _, c := range cfg.Connections {
+		if err := m.remap(c); err != nil {
+			return unnamed("PubSubConnection", c.Name, err)
+		}
+	}
+	if err := m.remap(topOf(cfg)); err != nil {
+		return unnamed("record", topKey, err)
+	}
+	return nil
+}
+
 // LoadPubSubConfiguration returns the stored configuration with its NodeIds and
 // QualifiedNames in the namespaces of namespaces, nil when the store holds none.
-// One in a namespace that namespaces does not have fails with ErrNamespace.
-// The configuration belongs to the caller.
+// With one in a namespace that namespaces does not have the error names each
+// component that has one (ua.StatusBadConfigurationError, ErrNamespace) and the
+// configuration returned beside it is without them, for the application that
+// corrects it; a server does not start with it. The configuration belongs to
+// the caller.
 func (s *Store) LoadPubSubConfiguration(_ context.Context, namespaces []string) (*ua.PubSubConfiguration2DataType, error) {
 	st, err := decodeState(s.d.State())
 	if err != nil || st == nil {
 		return nil, err
 	}
-	for i, d := range st.pds {
+	var errs []error
+	pds, conns := st.pds, st.conns
+	st.pds, st.conns = nil, nil
+	for i, d := range pds {
 		if err := newNSMap(st.pdsNS[i], namespaces).remap(d); err != nil {
-			return nil, fmt.Errorf("pubsubstore: the PublishedDataSet %q: %w", d.Name, err)
+			errs = append(errs, unnamed("PublishedDataSet", d.Name, err))
+			continue
 		}
+		st.pds = append(st.pds, d)
 	}
-	for i, c := range st.conns {
+	for i, c := range conns {
 		if err := newNSMap(st.cnNS[i], namespaces).remap(c); err != nil {
-			return nil, fmt.Errorf("pubsubstore: the PubSubConnection %q: %w", c.Name, err)
+			errs = append(errs, unnamed("PubSubConnection", c.Name, err))
+			continue
 		}
+		st.conns = append(st.conns, c)
 	}
 	if st.top != nil {
 		if err := newNSMap(st.topNS, namespaces).remap(st.top); err != nil {
-			return nil, fmt.Errorf("pubsubstore: the top-level fields: %w", err)
+			errs = append(errs, unnamed("record", topKey, err))
+			st.top = nil
 		}
 	}
-	return st.config(), nil
+	return st.config(), errors.Join(errs...)
 }

@@ -460,6 +460,9 @@ behaviour you may notice, and the deviations of peers are in
   credentials) of the broker types are not looked up: the credentials are those
   of `WithTransportConfig`, one set for a connection
   (docs/pubsub.md#credentials-of-a-broker).
+- PubSub Actions over UDP: a host name in the ResponseAddress of a request
+  (OPC 10000-14 §7.3.2.3) is refused, so that a request does not have the
+  Responder look up names (docs/pubsub.md#actions).
 - PubSub DataSetReaders: an Address or a Topic in a
   DatagramDataSetReaderTransportDataType (OPC 10000-14 §6.4.1.6) is refused.
 - A server whose PubSub configuration has a datagram QoS, or TransportSettings

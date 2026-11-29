@@ -751,7 +751,31 @@ func TestPubSubStoreRestoreErrors(t *testing.T) {
 	srv2, err := server.New(server.EndPoint("localhost", 0), server.InsecureNoSecurity(), server.WithPubSub(nil), server.WithPubSubStore(st))
 	require.NoError(t, err)
 	cleanup.Register(t, func() { _ = srv2.Close() })
-	require.ErrorIs(t, srv2.Start(context.Background()), pubsubstore.ErrNamespace)
+	err = srv2.Start(context.Background())
+	require.ErrorIs(t, err, pubsubstore.ErrNamespace)
+	require.ErrorIs(t, err, ua.StatusBadConfigurationError)
+	require.ErrorContains(t, err, `the PublishedDataSet "urn:app"`)
+}
+
+// TestPubSubStoreNamespaceIndex: a change with a NodeId in a namespace the
+// server does not have, which a restart could not bring back, is refused and
+// changes nothing.
+func TestPubSubStoreNamespaceIndex(t *testing.T) {
+	t.Parallel()
+	backend := &fxstore.MemoryStore{}
+	p := startPSStore(t, backend, nil)
+	require.NoError(t, p.srv.ChangePubSubConfiguration(func(rt *pubsub.PubSub) error {
+		_, err := rt.AddConnection(psConn("A", 1))
+		return err
+	}))
+	before := p.rt.Configuration()
+	bad := psConn("B", 2)
+	bad.ConnectionProperties = []*ua.KeyValuePair{{Key: &ua.QualifiedName{Name: "Node"}, Value: ua.MustVariant(ua.NewNumericNodeID(99, 1))}}
+	_, err := remote.New(testutil.NewTestClient(t, p.url)).AddConnection(context.Background(), bad)
+	require.ErrorIs(t, err, ua.StatusBadConfigurationError)
+	requireConfig(t, before, p.rt.Configuration())
+	p = p.restart(t, backend, nil)
+	requireConfig(t, before, p.rt.Configuration())
 }
 
 // TestPubSubStoreWithoutStore: PersistPubSubConfiguration does nothing

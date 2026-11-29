@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/pubsub/jsonmsg"
 	"github.com/otfabric/go-opcua/pubsub/message"
 	"github.com/otfabric/go-opcua/pubsub/security"
 	"github.com/otfabric/go-opcua/pubsub/uadp"
@@ -386,6 +387,56 @@ func TestJSONHalved(t *testing.T) {
 	require.Eventually(t, func() bool {
 		return counterOf(t, p, mustID(t, p, KindDataSetWriter, g, "d4"), CounterFailedDataSetMessages).Value == 1
 	}, 5*time.Second, time.Millisecond)
+}
+
+// Table 107: a JSON NetworkMessage with SingleDataSetMessage has one
+// DataSetMessage, and the DataSetMessages of one with DataSetClassId are of
+// that class. The DataSetMessages are in VerboseEncoding by default (§7.2.5.4.2).
+func TestJSONSeparateNetworkMessages(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		mask ua.JSONNetworkMessageContentMask
+		want [][]uint16
+	}{
+		"SingleDataSetMessage": {ua.JSONNetworkMessageContentMaskSingleDataSetMessage, [][]uint16{{1}, {2}, {3}, {4}}},
+		"DataSetClassId":       {ua.JSONNetworkMessageContentMaskDataSetClassID, [][]uint16{{1, 3}, {2}, {4}}},
+		"neither":              {0, [][]uint16{{1, 2, 3, 4}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			url := memURL(t)
+			ds := NewMemoryDataSource()
+			var pds []*ua.PublishedDataSetDataType
+			var ws []*ua.DataSetWriterDataType
+			for i, c := range []uint32{1, 2, 1, 0} {
+				n := fmt.Sprintf("d%d", i+1)
+				d := byteData(t, ds, n, 1)
+				if c != 0 {
+					d.DataSetMetaData.DataSetClassID = &ua.GUID{Data1: c, Data4: make([]byte, 8)}
+				}
+				pds = append(pds, d)
+				ws = append(ws, DataSetWriter(n, uint16(i+1), n))
+			}
+			wg := JSONWriterGroup("wg", 1, time.Hour, "q", ws...)
+			wg.MessageSettings = ua.NewExtensionObject(&ua.JSONWriterGroupMessageDataType{
+				NetworkMessageContentMask: DefaultJSONNetworkMessageContentMask | tc.mask,
+			})
+			newRuntime(t, NewConfiguration(pds, AttachWriterGroups(brokerConnection("pub", url, uint16(1), MappingJSON), wg)), WithDataSource(ds))
+			waitSentTo(t, url, len(tc.want))
+			var nms []*message.NetworkMessage
+			for _, s := range bus.sentTo(url) {
+				require.NotContains(t, string(s.Payload), "UaType")
+				nm, err := jsonmsg.Decode(s.Payload, nil)
+				require.NoError(t, err)
+				nms = append(nms, nm)
+			}
+			require.Equal(t, tc.want, writerIDs(nms))
+			if name == "DataSetClassId" {
+				require.Equal(t, uint32(1), nms[0].DataSetClassID.Data1)
+				require.Equal(t, uint32(2), nms[1].DataSetClassID.Data1)
+			}
+		})
+	}
 }
 
 // The JSON mapping has no sizes of DataSetMessages.

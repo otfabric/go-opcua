@@ -12,16 +12,21 @@ import (
 // groups; those removed first make room for new ones.
 const maxSequenceRecords = 4096
 
-// groupSequences are the sequence numbers of a WriterGroup: that of its
-// NetworkMessages, which belongs to the publish cycle, and those of its
-// MessageNonces.
+// groupSequences are the sequence numbers of a WriterGroup: that of its next
+// NetworkMessage, which belongs to the publish cycle, and those of its
+// MessageNonces. "The SequenceNumber starts at 0" (Part 14 §7.2.3).
 type groupSequences struct {
 	nm     atomic.Uint32
 	nonces nonceCounter
 }
 
 // next is the SequenceNumber of the next NetworkMessage.
-func (s *groupSequences) next() uint16 { return uint16(s.nm.Load() + 1) }
+func (s *groupSequences) next() uint16 { return uint16(s.nm.Load()) }
+
+// nextAnnouncement is the SequenceNumber of the next discovery announcement of
+// a connection, "incremented by exactly one, for each discovery announcement"
+// (Part 14 §7.2.4.6.3 Table 168).
+func (c *connection) nextAnnouncement() uint16 { return uint16(c.annSeq.Add(1) - 1) }
 
 // sequenceKey identifies a DataSetWriter or a WriterGroup of a publisher to its
 // subscribers, whatever the configuration calls it. The MessageNonces of a
@@ -49,7 +54,7 @@ func (w *dataSetWriter) sequenceKey() sequenceKey {
 
 type sequenceRecord struct {
 	n     uint64 // when it was kept
-	seq   uint32 // of a writer
+	seq   uint32 // the next of a writer
 	group *groupSequences
 }
 
@@ -90,7 +95,8 @@ func (s *sequenceRecords) take(k sequenceKey) sequenceRecord {
 	return r
 }
 
-// keepWriter keeps the sequence number of a writer that is removed.
+// keepWriter keeps the sequence number of a writer that is removed. One that is
+// added again without a record starts at 0.
 func (s *sequenceRecords) keepWriter(w *dataSetWriter) {
 	if w.seq != 0 {
 		s.keep(w.sequenceKey(), sequenceRecord{seq: w.seq})
