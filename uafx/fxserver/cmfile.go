@@ -12,6 +12,7 @@ import (
 	"github.com/otfabric/go-opcua/uafx"
 	"github.com/otfabric/go-opcua/uafx/fxcm"
 	"github.com/otfabric/go-opcua/uafx/fxcmid"
+	"github.com/otfabric/go-opcua/uafx/fxmethod"
 )
 
 // ConnectionManagerConfiguration (Annex F.3): a FileType whose content is a
@@ -146,35 +147,18 @@ func (f *cmFile) method(name string) func(ctx context.Context, args []*ua.Varian
 // the file and applies its sets, one operation per Body element.
 func (f *cmFile) closeAndUpdate(c *ConnectionManager) func(ctx context.Context, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	return func(ctx context.Context, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-		if len(args) != 3 {
-			return nil, ua.StatusBadArgumentsMissing
-		}
-		require, ok := args[1].Value().(bool)
-		if !ok {
-			return nil, ua.StatusBadTypeMismatch
+		// Operations is an array of ConnectionConfigurationSetOperation, an
+		// OptionSet of Byte (Table F.39): an array of Byte, or the
+		// ByteString that is taken for it (OPC 10000-4 §5.12.2.4).
+		var in fxmethod.ConnectionManagerConfigurationTypeCloseAndUpdateInput
+		if sc := unpack(ctx, fxmethod.ConnectionManagerConfigurationTypeCloseAndUpdate, args, &in); sc != ua.StatusOK {
+			return nil, sc
 		}
 		var ops []uafx.ConnectionConfigurationSetOperation
-		// Operations is an array of ConnectionConfigurationSetOperation, an
-		// OptionSet of Byte (Table F.39): an array of Byte. A ByteString is
-		// taken for it as well (OPC 10000-4 §5.12.2.4).
-		var raw []byte
-		switch v := args[2].Value().(type) {
-		case ua.ByteArray:
-			raw = v
-		case []byte:
-			raw = v
-		case nil:
-		default:
-			return nil, ua.StatusBadTypeMismatch
-		}
-		for _, b := range raw {
+		for _, b := range in.Operations {
 			ops = append(ops, uafx.ConnectionConfigurationSetOperation(b))
 		}
-		h, ok := args[0].Value().(uint32)
-		if !ok {
-			return nil, ua.StatusBadTypeMismatch
-		}
-		data, sc := f.file.CloseAndTake(ctx, h, nil)
+		data, sc := f.file.CloseAndTake(ctx, in.FileHandle, nil)
 		if sc != ua.StatusGood {
 			return nil, sc
 		}
@@ -192,15 +176,17 @@ func (f *cmFile) closeAndUpdate(c *ConnectionManager) func(ctx context.Context, 
 			return nil, ua.StatusBadNothingToDo
 		}
 		if len(ops) != len(sets) {
-			// Library interpretation: F.3.3 gives one operation per Body
-			// element.
-			return nil, ua.StatusBadInvalidArgument
+			// Table F.39: "The length of the array and the order of its
+			// elements shall match the array ... in the written file".
+			// Library interpretation: Operations is out of range (OPC
+			// 10000-4 §5.12.2.4, Table 62).
+			return nil, server.InvalidArguments(ctx, []ua.StatusCode{ua.StatusOK, ua.StatusOK, ua.StatusBadOutOfRange})
 		}
-		in := make([]fxcm.Operation, len(sets))
+		todo := make([]fxcm.Operation, len(sets))
 		for i := range sets {
-			in[i] = fxcm.Operation{Op: ops[i], Conf: sets[i]}
+			todo[i] = fxcm.Operation{Op: ops[i], Conf: sets[i]}
 		}
-		applied, errs := c.m.Update(ctx, in, require)
+		applied, errs := c.m.Update(ctx, todo, in.RequireCompleteUpdate)
 		c.Flush()
 		results := make([]ua.StatusCode, len(errs))
 		objects := make([]*ua.NodeID, len(errs))
@@ -213,6 +199,7 @@ func (f *cmFile) closeAndUpdate(c *ConnectionManager) func(ctx context.Context, 
 				}
 			}
 		}
-		return []*ua.Variant{ua.MustVariant(applied), ua.MustVariant(results), ua.MustVariant(objects)}, ua.StatusGood
+		out := fxmethod.ConnectionManagerConfigurationTypeCloseAndUpdateOutput{ChangesApplied: applied, OperationResults: results, ConfigurationObjects: objects}
+		return out.Pack(), ua.StatusGood
 	}
 }

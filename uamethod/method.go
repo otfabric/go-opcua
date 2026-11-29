@@ -35,11 +35,12 @@
 //
 // The contracts of Methods of another namespace are generated into a
 // package of that namespace (gds/gdsmethod for the GDS DirectoryType and
-// CertificateDirectoryType, OPC 10000-12 §6.5 and §7.9) with [NewMethod],
-// [Method.PackArguments] and [Method.UnpackArguments]; a DataType of that
-// namespace is named by its namespace URI ([Argument]), and
-// [Method.ArgumentsIn] gives the Argument structures with the namespace
-// index of a server.
+// CertificateDirectoryType, OPC 10000-12 §6.5 and §7.9, and uafx/fxmethod
+// for the UAFX AutomationComponent and ConnectionManager, OPC 10000-81)
+// with [NewMethod], [Method.PackArguments] and [Method.UnpackArguments]; a
+// DataType of that namespace, or of another one, is named by its namespace
+// URI ([Argument]), and [Method.ArgumentsIn] and [Method.ArgumentsFor] give
+// the Argument structures with the namespace indexes of a server.
 package uamethod
 
 import (
@@ -48,6 +49,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -119,8 +121,9 @@ type argument struct {
 type Argument struct {
 	Name string
 	// DataTypeNamespace is the URI of the namespace of the DataType, ""
-	// for namespace 0; it is "" or the Namespace of the Method. DataType is
-	// the numeric identifier of the DataType in it.
+	// for namespace 0: that of the Method or that of another model its
+	// model requires. DataType is the numeric identifier of the DataType
+	// in it.
 	DataTypeNamespace string
 	DataType          uint32
 	// ValueRank is that of Part 3 §5.6.2: -1 a scalar, 1 an array of one
@@ -138,7 +141,8 @@ type Argument struct {
 // output arguments out, in the order of their declaration. The Methods of
 // namespace 0 are in this package; NewMethod makes those of other models:
 // cmd/methods generates the contracts of the GDS namespace of OPC 10000-12
-// with it (package gds/gdsmethod), whose Input and Output types pack and
+// and of the UAFX namespaces of OPC 10000-81 with it (packages
+// gds/gdsmethod and uafx/fxmethod), whose Input and Output types pack and
 // unpack their fields with PackArguments and UnpackArguments.
 func NewMethod(m Method, in, out []Argument) *Method {
 	m.in, m.out = declare(in), declare(out)
@@ -182,36 +186,55 @@ func (m *Method) ObjectTypeNodeID(ns uint16) *ua.NodeID {
 
 // InputArguments returns the value of the InputArguments Property of the
 // declaration, nil when the Method has no input arguments. The slice and
-// the Arguments are new on each call. A DataType of the namespace of a
-// Method outside namespace 0 has the namespace index 0 here, as NodeID(0)
-// has: ArgumentsIn gives it the index of a server.
-func (m *Method) InputArguments() []*ua.Argument { return arguments(m.in, 0) }
+// the Arguments are new on each call. A DataType outside namespace 0 has
+// the namespace index 0 here, as NodeID(0) has: ArgumentsIn and
+// ArgumentsFor give it the index of a server.
+func (m *Method) InputArguments() []*ua.Argument { return arguments(m.in, zero) }
 
 // OutputArguments returns the value of the OutputArguments Property of
 // the declaration, nil when the Method has no output arguments.
-func (m *Method) OutputArguments() []*ua.Argument { return arguments(m.out, 0) }
+func (m *Method) OutputArguments() []*ua.Argument { return arguments(m.out, zero) }
 
 // ArgumentsIn returns the values of the InputArguments and
 // OutputArguments Properties, as InputArguments and OutputArguments do,
-// with the namespace index ns for the DataTypes outside namespace 0 (those
-// of Namespace).
+// with the namespace index ns for the DataTypes of the Namespace of the
+// Method. A DataType of another namespace than that and namespace 0, as
+// the Methods of the UAFX models have (package uafx/fxmethod), has the
+// namespace index 0: ArgumentsFor gives each its own.
 func (m *Method) ArgumentsIn(ns uint16) (in, out []*ua.Argument) {
-	return arguments(m.in, ns), arguments(m.out, ns)
+	return m.ArgumentsFor(func(uri string) uint16 {
+		if uri == m.Namespace {
+			return ns
+		}
+		return 0
+	})
 }
 
-func arguments(as []argument, ns uint16) []*ua.Argument {
+// ArgumentsFor returns the values of the InputArguments and
+// OutputArguments Properties, as InputArguments and OutputArguments do,
+// with the namespace index that index returns for the namespace URI of
+// each DataType outside namespace 0 (the NamespaceArray of a server,
+// OPC 10000-5 §6.3.1).
+func (m *Method) ArgumentsFor(index func(namespaceURI string) uint16) (in, out []*ua.Argument) {
+	return arguments(m.in, index), arguments(m.out, index)
+}
+
+// zero is the index of a namespace whose index is not known.
+func zero(string) uint16 { return 0 }
+
+func arguments(as []argument, index func(string) uint16) []*ua.Argument {
 	if len(as) == 0 {
 		return nil
 	}
 	out := make([]*ua.Argument, len(as))
 	for i, a := range as {
-		dtns := uint16(0)
+		ns := uint16(0)
 		if a.ns != "" {
-			dtns = ns
+			ns = index(a.ns)
 		}
 		out[i] = &ua.Argument{
 			Name:            a.name,
-			DataType:        ua.NewNumericNodeID(dtns, a.dataType),
+			DataType:        ua.NewNumericNodeID(ns, a.dataType),
 			ValueRank:       a.valueRank,
 			ArrayDimensions: []uint32{},
 			Description:     ua.NewLocalizedText(a.description),
@@ -325,6 +348,9 @@ func (m *Method) shape(output bool, args []*ua.Variant, i int) error {
 	if v != nil {
 		typ, array, dims = v.Type(), v.IsArray(), len(v.ArrayDimensions())
 	}
+	if !output && a.builtin == ua.TypeIDByte && typ == ua.TypeIDByteString && !array && takesByteString(a.valueRank) {
+		return nil
+	}
 	if a.builtin != 0 && typ != a.builtin {
 		return m.argErr(output, i, ua.StatusBadTypeMismatch, fmt.Sprintf("a %s, want a %s", typeName(typ), typeName(a.builtin)))
 	}
@@ -348,10 +374,24 @@ func (m *Method) shape(output bool, args []*ua.Variant, i int) error {
 	return nil
 }
 
+// takesByteString reports whether an input argument of DataType Byte and the
+// ValueRank allows an array of one dimension: "A ByteString is structurally
+// the same as a one dimensional array of Byte. A Server shall accept a
+// ByteString if an array of Byte is expected" (OPC 10000-4 §5.12.2.4, Table
+// 62, Bad_TypeMismatch).
+func takesByteString(valueRank int32) bool {
+	switch valueRank {
+	case rankOneDimension, rankOneOrMoreDimensions, rankAny, rankScalarOrOneDimension:
+		return true
+	}
+	return false
+}
+
 // The Go types the helpers tell apart.
 var (
 	variantType = reflect.TypeFor[*ua.Variant]()
 	objectType  = reflect.TypeFor[*ua.ExtensionObject]()
+	bytesType   = reflect.TypeFor[ua.ByteArray]()
 )
 
 // isStructure reports whether t is a pointer to a structure other than
@@ -403,6 +443,10 @@ func (m *Method) value(output bool, args []*ua.Variant, i int, t reflect.Type) (
 		return out, nil
 	}
 	x := args[i].Value()
+	if b, ok := x.([]byte); ok && t == bytesType {
+		// shape took the ByteString as the array of Byte.
+		x = ua.ByteArray(b)
+	}
 	if x == nil || reflect.TypeOf(x) != t {
 		return reflect.Value{}, m.mismatch(output, args, i, t)
 	}
@@ -526,6 +570,60 @@ func (m *Method) UnpackArguments(output bool, args []*ua.Variant, dst ...any) er
 		reflect.ValueOf(d).Elem().Set(vs[i])
 	}
 	return nil
+}
+
+// nulls are the null values of the built-in types, as a scalar (nil for a
+// type that is not nullable, OPC 10000-6 §5.1.2 Table 1) and as an array of
+// one dimension.
+var nulls = map[ua.TypeID]struct{ scalar, array func() any }{
+	ua.TypeIDBoolean:         {array: func() any { return []bool(nil) }},
+	ua.TypeIDSByte:           {array: func() any { return []int8(nil) }},
+	ua.TypeIDByte:            {array: func() any { return ua.ByteArray(nil) }},
+	ua.TypeIDInt16:           {array: func() any { return []int16(nil) }},
+	ua.TypeIDUint16:          {array: func() any { return []uint16(nil) }},
+	ua.TypeIDInt32:           {array: func() any { return []int32(nil) }},
+	ua.TypeIDUint32:          {array: func() any { return []uint32(nil) }},
+	ua.TypeIDInt64:           {array: func() any { return []int64(nil) }},
+	ua.TypeIDUint64:          {array: func() any { return []uint64(nil) }},
+	ua.TypeIDFloat:           {array: func() any { return []float32(nil) }},
+	ua.TypeIDDouble:          {array: func() any { return []float64(nil) }},
+	ua.TypeIDStatusCode:      {array: func() any { return []ua.StatusCode(nil) }},
+	ua.TypeIDString:          {func() any { return "" }, func() any { return []string(nil) }},
+	ua.TypeIDDateTime:        {func() any { return time.Time{} }, func() any { return []time.Time(nil) }},
+	ua.TypeIDByteString:      {func() any { return []byte(nil) }, func() any { return [][]byte(nil) }},
+	ua.TypeIDNodeID:          {func() any { return nodeID(nil) }, func() any { return []*ua.NodeID(nil) }},
+	ua.TypeIDLocalizedText:   {func() any { return localizedText(nil) }, func() any { return []*ua.LocalizedText(nil) }},
+	ua.TypeIDExtensionObject: {func() any { return orNullObject(nil) }, func() any { return []*ua.ExtensionObject(nil) }},
+}
+
+// NullArguments returns the input arguments args of a call (the output
+// arguments if output) with the null value of its DataType in place of each
+// empty Variant: "applications shall not rely on this distinction" (OPC
+// 10000-6 §5.1.9), and Unpack, which checks the declared built-in type and
+// ValueRank, takes the null value only. An array has a null value, the same
+// as an empty one (§5.1.11), and a scalar of a nullable built-in type does
+// (§5.1.2, Table 1). The empty Variant stays for a Boolean, a number, a
+// StatusCode and BaseDataType, and for a ValueRank other than Scalar and
+// OneDimension. args is not changed.
+func (m *Method) NullArguments(output bool, args []*ua.Variant) []*ua.Variant {
+	out := slices.Clone(args)
+	for i, a := range m.declared(output) {
+		if i >= len(out) || out[i] != nil && out[i].Type() != ua.TypeIDNull {
+			continue
+		}
+		null := nulls[a.builtin].scalar
+		switch a.valueRank {
+		case rankScalar:
+		case rankOneDimension:
+			null = nulls[a.builtin].array
+		default:
+			null = nil
+		}
+		if null != nil {
+			out[i] = ua.MustVariant(null())
+		}
+	}
+	return out
 }
 
 // variables checks the variables of UnpackArguments.

@@ -9,6 +9,8 @@ import (
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx/fxcmid"
+	"github.com/otfabric/go-opcua/uafx/fxmethod"
+	"github.com/otfabric/go-opcua/uamethod"
 )
 
 // EditConnectionConfigurationSets calls EditConnectionConfigurationSets of
@@ -17,7 +19,12 @@ import (
 // the call, Good, Uncertain or Bad_UserAccessDenied (Table 81), and one
 // result per set (Table 82).
 func EditConnectionConfigurationSets(ctx context.Context, c *opcua.Client, action FxEdit, sets []*ua.NodeID) (ua.StatusCode, []ua.StatusCode, error) {
-	return cmCall(ctx, c, "EditConnectionConfigurationSets", fxcmid.FxRootConnectionManagerEditConnectionConfigurationSets, int32(action), sets)
+	return editSets(ctx, c, action, sets)
+}
+
+func editSets(ctx context.Context, c methodClient, action FxEdit, sets []*ua.NodeID) (ua.StatusCode, []ua.StatusCode, error) {
+	in := fxmethod.ConnectionManagerTypeEditConnectionConfigurationSetsInput{Action: int32(action), ConnectionConfigurationSets: noNil(sets)}
+	return cmCall(ctx, c, fxmethod.ConnectionManagerTypeEditConnectionConfigurationSets, fxcmid.FxRootConnectionManagerEditConnectionConfigurationSets, in.Pack(), len(sets))
 }
 
 // ProcessConnectionConfigurationSets calls ProcessConnectionConfigurationSets
@@ -28,7 +35,12 @@ func EditConnectionConfigurationSets(ctx context.Context, c *opcua.Client, actio
 // outcome. It returns the status of the call (Table 85) and one result per
 // set (Table 86).
 func ProcessConnectionConfigurationSets(ctx context.Context, c *opcua.Client, action FxProcess, sets []*ua.NodeID) (ua.StatusCode, []ua.StatusCode, error) {
-	return cmCall(ctx, c, "ProcessConnectionConfigurationSets", fxcmid.FxRootConnectionManagerProcessConnectionConfigurationSets, int32(action), sets)
+	return processSets(ctx, c, action, sets)
+}
+
+func processSets(ctx context.Context, c methodClient, action FxProcess, sets []*ua.NodeID) (ua.StatusCode, []ua.StatusCode, error) {
+	in := fxmethod.ConnectionManagerTypeProcessConnectionConfigurationSetsInput{Action: int32(action), ConnectionConfigurationSets: noNil(sets)}
+	return cmCall(ctx, c, fxmethod.ConnectionManagerTypeProcessConnectionConfigurationSets, fxcmid.FxRootConnectionManagerProcessConnectionConfigurationSets, in.Pack(), len(sets))
 }
 
 // ConnectionManagerNode returns the NodeId of FxRoot.ConnectionManager
@@ -54,32 +66,23 @@ func cmNamespace(ctx context.Context, c methodClient) (uint16, error) {
 	return 0, fmt.Errorf("%w: the server has no UAFX CM namespace", ErrCall)
 }
 
-func cmCall(ctx context.Context, c methodClient, name string, method uint32, action int32, sets []*ua.NodeID) (ua.StatusCode, []ua.StatusCode, error) {
+// cmCall calls the Method method of FxRoot.ConnectionManager, whose contract
+// is m, with the input arguments in for n sets.
+func cmCall(ctx context.Context, c methodClient, m *uamethod.Method, method uint32, in []*ua.Variant, n int) (ua.StatusCode, []ua.StatusCode, error) {
 	ns, err := cmNamespace(ctx, c)
 	if err != nil {
 		return 0, nil, err
 	}
-	if sets == nil {
-		sets = []*ua.NodeID{}
-	}
-	res, err := call(ctx, c, ua.NewNumericNodeID(ns, fxcmid.FxRootConnectionManager), ua.NewNumericNodeID(ns, method),
-		[]*ua.Variant{ua.MustVariant(action), ua.MustVariant(sets)})
+	res, err := call(ctx, c, ua.NewNumericNodeID(ns, fxcmid.FxRootConnectionManager), ua.NewNumericNodeID(ns, method), in)
 	if err != nil {
-		return 0, nil, fmt.Errorf("%s: %w", name, err)
-	}
-	if len(res.OutputArguments) != 1 || res.OutputArguments[0] == nil {
-		return 0, nil, fmt.Errorf("%w: %s: %d output arguments", ErrCall, name, len(res.OutputArguments))
+		return 0, nil, fmt.Errorf("%s: %w", m.Name, err)
 	}
 	var results []ua.StatusCode
-	switch v := res.OutputArguments[0].Value().(type) {
-	case []ua.StatusCode:
-		results = v
-	case nil:
-	default:
-		return 0, nil, fmt.Errorf("%w: %s: Results is %T", ErrCall, name, v)
+	if err := unpackOutputs(m, res, &results); err != nil {
+		return 0, nil, err
 	}
-	if len(results) != len(sets) {
-		return 0, nil, fmt.Errorf("%w: %s: %d results for %d sets", ErrCall, name, len(results), len(sets))
+	if len(results) != n {
+		return 0, nil, fmt.Errorf("%w: %s: %d results for %d sets", ErrCall, m.Name, len(results), n)
 	}
 	return res.StatusCode, results, nil
 }

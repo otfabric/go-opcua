@@ -8,6 +8,8 @@ import (
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uafx/fxmethod"
+	"github.com/otfabric/go-opcua/uamethod"
 )
 
 // SetStoredVariables calls the SetStoredVariables Method of the
@@ -17,7 +19,12 @@ import (
 // the status of the call, Good or Uncertain (Table 51), and one result per
 // Variable (Table 52). A Bad status of the call is an error.
 func SetStoredVariables(ctx context.Context, c *opcua.Client, folder *ua.NodeID, vars []*ua.NodeID) (ua.StatusCode, []ua.StatusCode, error) {
-	return storeCall(ctx, c, folder, "SetStoredVariables", vars)
+	return setStored(ctx, c, folder, vars)
+}
+
+func setStored(ctx context.Context, c methodClient, folder *ua.NodeID, vars []*ua.NodeID) (ua.StatusCode, []ua.StatusCode, error) {
+	in := fxmethod.ConfigurationDataFolderTypeSetStoredVariablesInput{VariablesToStore: noNil(vars)}
+	return storeCall(ctx, c, folder, fxmethod.ConfigurationDataFolderTypeSetStoredVariables, in.Pack(), len(vars))
 }
 
 // ClearStoredVariables calls the ClearStoredVariables Method of the
@@ -26,36 +33,33 @@ func SetStoredVariables(ctx context.Context, c *opcua.Client, folder *ua.NodeID,
 // power cycle. It returns the status of the call, Good or Uncertain, and
 // one result per Variable. A Bad status of the call is an error.
 func ClearStoredVariables(ctx context.Context, c *opcua.Client, folder *ua.NodeID, vars []*ua.NodeID) (ua.StatusCode, []ua.StatusCode, error) {
-	return storeCall(ctx, c, folder, "ClearStoredVariables", vars)
+	return clearStored(ctx, c, folder, vars)
 }
 
-func storeCall(ctx context.Context, c methodClient, folder *ua.NodeID, name string, vars []*ua.NodeID) (ua.StatusCode, []ua.StatusCode, error) {
-	_, method, err := resolveMethod(ctx, c, folder, name)
+func clearStored(ctx context.Context, c methodClient, folder *ua.NodeID, vars []*ua.NodeID) (ua.StatusCode, []ua.StatusCode, error) {
+	in := fxmethod.ConfigurationDataFolderTypeClearStoredVariablesInput{VariablesToClear: noNil(vars)}
+	return storeCall(ctx, c, folder, fxmethod.ConfigurationDataFolderTypeClearStoredVariables, in.Pack(), len(vars))
+}
+
+// storeCall calls the Method of the contract m of folder with the input
+// arguments in for n Variables.
+func storeCall(ctx context.Context, c methodClient, folder *ua.NodeID, m *uamethod.Method, in []*ua.Variant, n int) (ua.StatusCode, []ua.StatusCode, error) {
+	_, method, err := resolveMethod(ctx, c, folder, m.Name)
 	if err != nil {
 		return 0, nil, err
 	}
-	if vars == nil {
-		vars = []*ua.NodeID{}
-	}
-	res, err := call(ctx, c, folder, method, []*ua.Variant{ua.MustVariant(vars)})
+	res, err := call(ctx, c, folder, method, in)
 	if err != nil {
 		return 0, nil, err
-	}
-	if len(res.OutputArguments) != 1 || res.OutputArguments[0] == nil {
-		return 0, nil, fmt.Errorf("%w: %s: %d output arguments", ErrCall, name, len(res.OutputArguments))
 	}
 	var results []ua.StatusCode
-	switch v := res.OutputArguments[0].Value().(type) {
-	case []ua.StatusCode:
-		results = v
-	case nil:
-	default:
-		return 0, nil, fmt.Errorf("%w: %s: Results is %T", ErrCall, name, v)
+	if err := unpackOutputs(m, res, &results); err != nil {
+		return 0, nil, err
 	}
 	// "If populated, the length of the array shall match the length of"
 	// the input array (§6.4.6.3, §6.4.6.4).
-	if results != nil && len(results) != len(vars) {
-		return 0, nil, fmt.Errorf("%w: %s: %d results for %d Variables", ErrCall, name, len(results), len(vars))
+	if results != nil && len(results) != n {
+		return 0, nil, fmt.Errorf("%w: %s: %d results for %d Variables", ErrCall, m.Name, len(results), n)
 	}
 	return res.StatusCode, results, nil
 }
@@ -78,10 +82,11 @@ func listStored(ctx context.Context, c methodClient, folder *ua.NodeID) ([]*Node
 	if err != nil {
 		return nil, err
 	}
-	if len(res.OutputArguments) != 1 || res.OutputArguments[0] == nil {
-		return nil, fmt.Errorf("%w: ListStoredVariables: %d output arguments", ErrCall, len(res.OutputArguments))
+	var eos []*ua.ExtensionObject
+	if err := unpackOutputs(fxmethod.ConfigurationDataFolderTypeListStoredVariables, res, &eos); err != nil {
+		return nil, err
 	}
-	out, err := decodeAll[*NodeIDValuePair](dataCodec(data), res.OutputArguments[0], "StoredVariables")
+	out, err := decodeAll[*NodeIDValuePair](dataCodec(data), eos, "StoredVariables")
 	if err != nil {
 		return nil, fmt.Errorf("%w: ListStoredVariables: %w", ErrCall, err)
 	}

@@ -20,8 +20,13 @@
 // AutomationComponent that establish and close connections (§6.2.4,
 // §6.2.5); package fxserver serves them. The structures of their arguments
 // and the codecs that encode them with the namespace index of the server
-// are in this package. Verify, VerifyAsset and the Methods of the
-// ConnectionManager have no client functions.
+// are in this package, as are the calls of the Methods of a
+// ConnectionManager (EditConnectionConfigurationSets,
+// ProcessConnectionConfigurationSets; §6.7.4, §6.7.5) and of a
+// ConfigurationData folder (SetStoredVariables and the like, §6.4.6). The
+// Method contracts they use are in package fxmethod, which also has those of
+// Verify, VerifyAsset, the Methods of a ControlGroup and CloseAndUpdate of
+// the ConnectionManagerConfiguration.
 //
 // The NodeIds of the UAFX namespaces are in packages fxdataid, fxacid and
 // fxcmid, those of the DI model (OPC 10000-100) the UAFX model builds on in

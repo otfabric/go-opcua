@@ -16,7 +16,8 @@ import (
 // TestCMFileArguments: CloseAndUpdate of ConnectionManagerConfiguration
 // checks its InputArguments (F.3.3, Table F.39) before it touches a handle;
 // the Methods of FileType are those of server.FileObject, whose arguments
-// are checked against the declarations of namespace 0.
+// are checked against the declarations of namespace 0. An argument of
+// another type is Bad_InvalidArgument (OPC 10000-4 §5.12.2.4, Table 61).
 func TestCMFileArguments(t *testing.T) {
 	ctx := context.Background()
 	srv, err := server.New(server.EndPoint("localhost", 0), server.InsecureNoSecurity())
@@ -33,9 +34,9 @@ func TestCMFileArguments(t *testing.T) {
 		want ua.StatusCode
 	}{
 		{"args", nil, ua.StatusBadArgumentsMissing},
-		{"require", []*ua.Variant{h, v("x"), v([]byte{})}, ua.StatusBadTypeMismatch},
-		{"ops", []*ua.Variant{h, v(true), v("x")}, ua.StatusBadTypeMismatch},
-		{"handle type", []*ua.Variant{v("x"), v(true), {}}, ua.StatusBadTypeMismatch},
+		{"require", []*ua.Variant{h, v("x"), v([]byte{})}, ua.StatusBadInvalidArgument},
+		{"ops", []*ua.Variant{h, v(true), v("x")}, ua.StatusBadInvalidArgument},
+		{"handle type", []*ua.Variant{v("x"), v(true), {}}, ua.StatusBadInvalidArgument},
 		{"unknown", []*ua.Variant{h, v(true), {}}, ua.StatusBadInvalidArgument},
 		{"ByteString ops", []*ua.Variant{h, v(true), v([]byte{1})}, ua.StatusBadInvalidArgument},
 	} {

@@ -67,8 +67,12 @@ type kind struct {
 	get string
 	// pack wraps the field into a Variant, %s is the field.
 	pack string
-	// array is the Go type of a one-dimensional array, "" if not supported.
+	// array is the Go type of the elements of a one-dimensional array, ""
+	// if not supported.
 	array string
+	// arrayType is the Go type of the array when it is not a slice of
+	// array.
+	arrayType string
 	// packArray wraps a field of the array type into a Variant; ""
 	// is ua.MustVariant(%s).
 	packArray string
@@ -82,7 +86,7 @@ type kind struct {
 var builtinTypes = map[uint32]*kind{
 	1:  {typeID: "ua.TypeIDBoolean", goType: "bool", get: "scalar", pack: "ua.MustVariant(%s)", array: "bool"},
 	2:  {typeID: "ua.TypeIDSByte", goType: "int8", get: "scalar", pack: "ua.MustVariant(%s)", array: "int8"},
-	3:  {typeID: "ua.TypeIDByte", goType: "uint8", get: "scalar", pack: "ua.MustVariant(%s)"},
+	3:  {typeID: "ua.TypeIDByte", goType: "uint8", get: "scalar", pack: "ua.MustVariant(%s)", array: "uint8", arrayType: "ua.ByteArray"},
 	4:  {typeID: "ua.TypeIDInt16", goType: "int16", get: "scalar", pack: "ua.MustVariant(%s)", array: "int16"},
 	5:  {typeID: "ua.TypeIDUint16", goType: "uint16", get: "scalar", pack: "ua.MustVariant(%s)", array: "uint16"},
 	6:  {typeID: "ua.TypeIDInt32", goType: "int32", get: "scalar", pack: "ua.MustVariant(%s)", array: "int32"},
@@ -125,16 +129,20 @@ var abstract = &kind{typeID: "ua.TypeIDExtensionObject", goType: "*ua.ExtensionO
 // NodeSet of another namespace derive from.
 const ns0NodeSet = "internal/schema/Opc.Ua.NodeSet2.xml"
 
-// model is the NodeSet of a family with the NodeSet of namespace 0.
+// model is the NodeSet of a family with the NodeSet of namespace 0 and
+// those the family requires.
 type model struct {
 	set *nodeset.Set
 	// ns0 is the NodeSet of namespace 0: set itself for a family of
 	// namespace 0.
 	ns0 *nodeset.Set
+	// required are the NodeSets family.Requires names.
+	required []*nodeset.Set
 }
 
 // load reads the NodeSet of a family, with that of namespace 0 for a
-// family of another namespace, and resolves its types.
+// family of another namespace and those it requires, and resolves its
+// types.
 func load(f family) ([]*objectType, error) {
 	set, err := parse(f.NodeSet)
 	if err != nil {
@@ -145,6 +153,13 @@ func load(f family) ([]*objectType, error) {
 		if m.ns0, err = parse(ns0NodeSet); err != nil {
 			return nil, err
 		}
+	}
+	for _, path := range f.Requires {
+		r, err := parse(path)
+		if err != nil {
+			return nil, err
+		}
+		m.required = append(m.required, r)
 	}
 	return resolve(m, f)
 }
@@ -201,14 +216,20 @@ func qualify(set *nodeset.Set, nodeID string) (qid, bool) {
 	return qid{ns, uint32(n)}, err == nil
 }
 
-// node returns the node of q and the NodeSet that has it, nil if neither
-// NodeSet has it.
+// node returns the node of q and the NodeSet that has it, nil if no
+// NodeSet of the model has it.
 func (m model) node(q qid) (*nodeset.Node, *nodeset.Set) {
 	if q.ns == "" {
 		return m.ns0.Node(q.String()), m.ns0
 	}
-	if i := indexOf(m.set.NamespaceURIs, q.ns); i >= 0 {
-		return m.set.Node("ns=" + strconv.Itoa(i+1) + ";i=" + strconv.FormatUint(uint64(q.id), 10)), m.set
+	for _, set := range append([]*nodeset.Set{m.set}, m.required...) {
+		i := indexOf(set.NamespaceURIs, q.ns)
+		if i < 0 {
+			continue
+		}
+		if n := set.Node("ns=" + strconv.Itoa(i+1) + ";i=" + strconv.FormatUint(uint64(q.id), 10)); n != nil {
+			return n, set
+		}
 	}
 	return nil, nil
 }
@@ -268,6 +289,9 @@ func resolveMethod(mod model, f family, t *objectType, n *nodeset.Node) (*method
 		goName:    t.goName + goname.Format(name),
 		clause:    clause(n.Documentation),
 		mandatory: set.ModellingRule(n) == nodeset.ModellingRuleMandatory,
+	}
+	if c := f.Clauses[t.name+"."+name]; c != "" {
+		m.clause = c
 	}
 	var err error
 	if m.id, err = numericID(set, n.NodeID, f.Namespace); err != nil {
@@ -364,7 +388,7 @@ func resolveArg(m model, a nodeset.Argument) (*arg, error) {
 // type, or for a structure of namespace 0 the Go type of package ua. The
 // supertypes of a DataType of another namespace lead to namespace 0 (Part
 // 3 §8: a DataType is a subtype of a built-in type, of Enumeration or of
-// Structure), which the NodeSet of namespace 0 resolves.
+// Structure), through the NodeSets of the model.
 func kindOf(m model, dt qid) (*kind, string, error) {
 	seen := map[qid]bool{}
 	for cur := dt; ; {
@@ -453,9 +477,11 @@ func localName(bn string) string {
 // Foundation: https://reference.opcfoundation.org/v105/Core/docs/Part20/4.2.2,
 // or a page with the anchor of a subclause of it,
 // https://reference.opcfoundation.org/v105/Core/docs/Part12/7.8.2/#7.8.2.3.
-// The GDS NodeSet names the pages of OPC 10000-12 by its own path:
-// https://reference.opcfoundation.org/GDS/docs/6.5.4.
-var docURL = regexp.MustCompile(`/(?:Part(\d+)|(GDS)(?:/v\d+)?/docs)/(\d+(?:\.\d+)*)/?(?:#(\d+(?:\.\d+)*))?$`)
+// The GDS NodeSet names the pages of OPC 10000-12 by its own path,
+// https://reference.opcfoundation.org/GDS/docs/6.5.4, and the UAFX ones
+// those of OPC 10000-81 by the version of the document,
+// https://reference.opcfoundation.org/UAFX/Part81/v100/docs/6.4.3.
+var docURL = regexp.MustCompile(`/(?:Part(\d+)(?:/v\d+/docs)?|(GDS)(?:/v\d+)?/docs)/(\d+(?:\.\d+)*)/?(?:#(\d+(?:\.\d+)*))?$`)
 
 // docParts are the Parts of the documents docURL names by a path.
 var docParts = map[string]string{"GDS": "12"}

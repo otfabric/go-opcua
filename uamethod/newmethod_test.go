@@ -204,3 +204,114 @@ func TestPackArgumentsErrors(t *testing.T) {
 	_, err = m.PackArguments(false, vals...)
 	require.ErrorContains(t, err, "want ValueRank 1")
 }
+
+// modelsMethod has arguments with the DataTypes of two models, of every
+// built-in type NullArguments has a null value of, and arrays of Byte.
+var modelsMethod = uamethod.NewMethod(uamethod.Method{
+	Name: "Set", ObjectType: "ThingType", Namespace: testNS, ID: 8, ObjectTypeID: 3,
+}, []uamethod.Argument{
+	{Name: "Own", DataTypeNamespace: testNS, DataType: 1, ValueRank: -1, BuiltinType: ua.TypeIDExtensionObject},
+	{Name: "Other", DataTypeNamespace: "urn:test:other", DataType: 2, ValueRank: -1, BuiltinType: ua.TypeIDExtensionObject},
+	{Name: "Bytes", DataTypeNamespace: "urn:test:other", DataType: 3, ValueRank: 1, BuiltinType: ua.TypeIDByte},
+}, []uamethod.Argument{
+	{Name: "Bytes", DataType: id.Byte, ValueRank: 1, BuiltinType: ua.TypeIDByte},
+})
+
+// ArgumentsFor gives the index of each namespace, ArgumentsIn that of the
+// namespace of the Method.
+func TestArgumentsFor(t *testing.T) {
+	in, out := modelsMethod.ArgumentsFor(func(uri string) uint16 {
+		return map[string]uint16{testNS: 4, "urn:test:other": 6}[uri]
+	})
+	require.Equal(t, ua.NewNumericNodeID(4, 1), in[0].DataType)
+	require.Equal(t, ua.NewNumericNodeID(6, 2), in[1].DataType)
+	require.Equal(t, ua.NewNumericNodeID(0, id.Byte), out[0].DataType)
+	in, _ = modelsMethod.ArgumentsIn(4)
+	require.Equal(t, ua.NewNumericNodeID(4, 1), in[0].DataType)
+	require.Equal(t, ua.NewNumericNodeID(0, 2), in[1].DataType)
+	require.Equal(t, ua.NewNumericNodeID(0, 1), modelsMethod.InputArguments()[0].DataType)
+}
+
+// A server takes a ByteString for an array of Byte (OPC 10000-4 §5.12.2.4,
+// Table 62), and only for an array, and a client takes none for an output.
+func TestByteStringForBytes(t *testing.T) {
+	eo := ua.MustVariant(ua.NewExtensionObject(nil))
+	var c ua.ByteArray
+	unpack := func(v *ua.Variant) error {
+		var a, b *ua.ExtensionObject
+		return modelsMethod.UnpackArguments(false, []*ua.Variant{eo, eo, v}, &a, &b, &c)
+	}
+	require.NoError(t, unpack(ua.MustVariant([]byte{1, 2})))
+	require.Equal(t, ua.ByteArray{1, 2}, c)
+	require.NoError(t, unpack(ua.MustVariant(ua.ByteArray{3})))
+	require.Equal(t, ua.ByteArray{3}, c)
+	for _, v := range []*ua.Variant{
+		ua.MustVariant(uint8(1)), ua.MustVariant([][]byte{{1}}), ua.MustVariant("a"),
+	} {
+		require.ErrorIs(t, unpack(v), ua.StatusBadTypeMismatch)
+	}
+	require.ErrorIs(t, modelsMethod.UnpackArguments(true, []*ua.Variant{ua.MustVariant([]byte{1})}, &c), ua.StatusBadTypeMismatch)
+
+	// By the ValueRank.
+	for rank, ok := range map[int32]bool{-3: true, -2: true, -1: false, 0: true, 1: true, 2: false} {
+		m := uamethod.NewMethod(uamethod.Method{Name: "B", ObjectType: "T"},
+			[]uamethod.Argument{{Name: "B", DataType: id.Byte, ValueRank: rank, BuiltinType: ua.TypeIDByte}}, nil)
+		var v *ua.Variant
+		err := m.UnpackArguments(false, []*ua.Variant{ua.MustVariant([]byte{1})}, &v)
+		require.Equal(t, ok, err == nil, "ValueRank %d: %v", rank, err)
+	}
+}
+
+// NullArguments: an empty Variant is the null value of an array and of a
+// nullable scalar, of every built-in type an argument has.
+func TestNullArguments(t *testing.T) {
+	zero := func(v any) *ua.Variant { return ua.MustVariant(v) }
+	for _, c := range []struct {
+		typ           ua.TypeID
+		scalar, array *ua.Variant
+	}{
+		{ua.TypeIDBoolean, nil, zero([]bool(nil))},
+		{ua.TypeIDSByte, nil, zero([]int8(nil))},
+		{ua.TypeIDByte, nil, zero(ua.ByteArray(nil))},
+		{ua.TypeIDInt16, nil, zero([]int16(nil))},
+		{ua.TypeIDUint16, nil, zero([]uint16(nil))},
+		{ua.TypeIDInt32, nil, zero([]int32(nil))},
+		{ua.TypeIDUint32, nil, zero([]uint32(nil))},
+		{ua.TypeIDInt64, nil, zero([]int64(nil))},
+		{ua.TypeIDUint64, nil, zero([]uint64(nil))},
+		{ua.TypeIDFloat, nil, zero([]float32(nil))},
+		{ua.TypeIDDouble, nil, zero([]float64(nil))},
+		{ua.TypeIDStatusCode, nil, zero([]ua.StatusCode(nil))},
+		{ua.TypeIDString, zero(""), zero([]string(nil))},
+		{ua.TypeIDDateTime, zero(time.Time{}), zero([]time.Time(nil))},
+		{ua.TypeIDByteString, zero([]byte(nil)), zero([][]byte(nil))},
+		{ua.TypeIDNodeID, zero(ua.NewTwoByteNodeID(0)), zero([]*ua.NodeID(nil))},
+		{ua.TypeIDLocalizedText, zero(&ua.LocalizedText{}), zero([]*ua.LocalizedText(nil))},
+		{ua.TypeIDExtensionObject, zero(ua.NewExtensionObject(nil)), zero([]*ua.ExtensionObject(nil))},
+		{0, nil, nil}, // BaseDataType
+	} {
+		for _, output := range []bool{false, true} {
+			as := []uamethod.Argument{
+				{Name: "Scalar", ValueRank: -1, BuiltinType: c.typ},
+				{Name: "Array", ValueRank: 1, BuiltinType: c.typ},
+				{Name: "Any", ValueRank: -2, BuiltinType: c.typ},
+				{Name: "Nil", ValueRank: 1, BuiltinType: c.typ},
+				{Name: "Missing", ValueRank: 1, BuiltinType: c.typ},
+			}
+			m := uamethod.NewMethod(uamethod.Method{Name: "N", ObjectType: "T"}, as, as)
+			args := []*ua.Variant{{}, {}, {}, nil}
+			got := m.NullArguments(output, args)
+			or := func(v, empty *ua.Variant) *ua.Variant {
+				if v == nil {
+					return empty
+				}
+				return v
+			}
+			require.Equal(t, []*ua.Variant{or(c.scalar, &ua.Variant{}), or(c.array, &ua.Variant{}), {}, c.array}, got, c.typ)
+			require.Equal(t, []*ua.Variant{{}, {}, {}, nil}, args, "args is not changed")
+		}
+	}
+	// Values are left as they are.
+	vs := []*ua.Variant{ua.MustVariant("x"), ua.MustVariant(int32(1)), ua.MustVariant(ua.ByteArray{1})}
+	require.Equal(t, vs, modelsMethod.NullArguments(false, vs))
+}

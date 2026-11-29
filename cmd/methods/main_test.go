@@ -69,15 +69,10 @@ func TestGenerated(t *testing.T) {
 	}
 }
 
-// TestNextFamilies: the ObjectTypes the roadmap names next do not resolve
-// with the generator as it is (ServerConfigurationType,
-// SecurityGroupFolderType and the key push targets of namespace 0 did, and
-// the GDS DirectoryType and CertificateDirectoryType, read with the
-// NodeSet of namespace 0: TestFamiliesOfPhase2, TestGDSFamilies). The
-// Methods of the UAFX AutomationComponentType and FunctionalEntityType
-// have arguments of DataTypes of the FX Data model, a third NodeSet the
-// generator does not read with them. When one resolves, add it to
-// families.
+// TestNextFamilies: the Methods of the UAFX AutomationComponentType and
+// FunctionalEntityType have arguments of DataTypes of the FX Data model, a
+// third NodeSet, without which they do not resolve: their family requires
+// it (TestUAFXFamilies).
 func TestNextFamilies(t *testing.T) {
 	chdirRoot(t)
 	for typ, want := range map[string]string{
@@ -92,8 +87,81 @@ func TestNextFamilies(t *testing.T) {
 			Types:     []string{typ},
 		})
 		if err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("%s: %v, want %q (when it resolves, add it to families)", typ, err, want)
+			t.Errorf("%s: %v, want %q", typ, err, want)
 		}
+	}
+}
+
+// TestUAFXFamilies: the types of the UAFX AC NodeSet resolve with the UAFX
+// Data NodeSet their family requires, those of the CM NodeSet with that of
+// namespace 0: a Structure of the Data namespace is an ExtensionObject, an
+// Enumeration an Int32, the FxCommandMask an UInt32 and an array of the
+// ConnectionConfigurationSetOperation of the CM namespace a ByteArray. The
+// clauses are those of the Documentation, or of the family.
+func TestUAFXFamilies(t *testing.T) {
+	chdirRoot(t)
+	const data = "http://opcfoundation.org/UA/FX/Data/"
+	ms := map[string]*method{}
+	for _, f := range families {
+		if f.Package != "fxmethod" {
+			continue
+		}
+		types, err := load(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, typ := range types {
+			for _, m := range typ.methods {
+				ms[typ.name+"."+m.name] = m
+			}
+		}
+		for name := range f.Clauses {
+			if ms[name] == nil {
+				t.Errorf("the clause of %s, which is no Method of the family", name)
+			}
+		}
+	}
+	if len(ms) != 13 {
+		t.Errorf("%d Methods, want 13", len(ms))
+	}
+	est := ms["AutomationComponentType.EstablishConnections"]
+	if est == nil || est.clause != "OPC 10000-81 §6.2.4.2" || !est.mandatory {
+		t.Fatalf("EstablishConnections: %+v", est)
+	}
+	if a := est.in[0]; a.dataTypeNS != data || a.dataType != 1024 || a.goType() != "uint32" {
+		t.Errorf("CommandMask: %+v", a)
+	}
+	if a := est.in[1]; a.dataTypeNS != data || a.kind != abstract || a.goType() != "[]*ua.ExtensionObject" || a.dataTypeName != "AssetVerificationDataType" {
+		t.Errorf("AssetVerifications: %+v", a)
+	}
+	if a := ms["FunctionalEntityType.Verify"].out[0]; a.dataTypeNS != data || a.goType() != "int32" {
+		t.Errorf("VerificationResult: %+v", a)
+	}
+	if a := ms["FxAssetType.VerifyAsset"].in[1]; a.dataTypeNS != "" || a.goType() != "[]*ua.KeyValuePair" {
+		t.Errorf("ExpectedVerificationVariables: %+v", a)
+	}
+	cau := ms["ConnectionManagerConfigurationType.CloseAndUpdate"]
+	if cau.clause != "OPC 10000-81 §F.3.3" {
+		t.Errorf("CloseAndUpdate: %q", cau.clause)
+	}
+	if a := cau.in[2]; a.goType() != "ua.ByteArray" {
+		t.Errorf("Operations: %+v", a)
+	}
+}
+
+// TestByteArray: an array of Byte is a ua.ByteArray, which the getter of a
+// namespace 0 contract takes whole, as the Variant has it.
+func TestByteArray(t *testing.T) {
+	ns0 := ns0Set(t)
+	a, err := resolveArg(model{set: ns0, ns0: ns0}, nodeset.Argument{Name: "Operations", DataType: "i=3", ValueRank: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := a.goType(); got != "ua.ByteArray" {
+		t.Error(got)
+	}
+	if got := a.getter("m", true, 2); got != "scalar[ua.ByteArray](m, true, args, 2)" {
+		t.Error(got)
 	}
 }
 
@@ -203,11 +271,28 @@ func TestDataTypesAcrossNodeSets(t *testing.T) {
 	if _, err := resolveArg(m, nodeset.Argument{Name: "A", DataType: "ns=1;s=x", ValueRank: -1}); err == nil || !strings.Contains(err.Error(), "not a numeric NodeId") {
 		t.Errorf("a string NodeId: %v", err)
 	}
-	// An array of a DataType of another namespace that is no structure
-	// but has no array type: an Enumeration is an Int32, whose arrays are
-	// supported.
-	if _, err := resolveArg(m, nodeset.Argument{Name: "A", DataType: "i=3", ValueRank: 1}); err == nil || !strings.Contains(err.Error(), "arrays of DataType i=3") {
-		t.Errorf("an array of Byte: %v", err)
+	// An array of a DataType that is no structure and has no array type.
+	if _, err := resolveArg(m, nodeset.Argument{Name: "A", DataType: "i=24", ValueRank: 1}); err == nil || !strings.Contains(err.Error(), "arrays of DataType i=24") {
+		t.Errorf("an array of BaseDataType: %v", err)
+	}
+	// The node of a namespace two NodeSets name is the one that has it: the
+	// AC NodeSet names the Data namespace, whose nodes the Data NodeSet has.
+	ac, err := parse("uafx/internal/model/opc.ua.fx.ac.nodeset2.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := parse("uafx/internal/model/opc.ua.fx.data.nodeset2.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := qid{"http://opcfoundation.org/UA/FX/Data/", 1024}
+	m = model{set: ac, ns0: ns0}
+	if n, _ := m.node(q); n != nil {
+		t.Error("the AC NodeSet has a node of the Data namespace")
+	}
+	m.required = []*nodeset.Set{data}
+	if n, set := m.node(q); n == nil || set != data {
+		t.Errorf("FxCommandMask: %v", n)
 	}
 }
 
@@ -323,6 +408,9 @@ func TestLoadErrors(t *testing.T) {
 	if _, err := load(family{NodeSet: "internal/schema/none.xml", Types: []string{"FileType"}}); err == nil {
 		t.Error("load of a missing NodeSet: no error")
 	}
+	if _, err := load(family{NodeSet: ns0NodeSet, Requires: []string{"internal/schema/none.xml"}, Types: []string{"FileType"}}); err == nil {
+		t.Error("load with a missing required NodeSet: no error")
+	}
 	if err := run([]family{{NodeSet: "internal/schema/none.xml"}}); err == nil {
 		t.Error("run: no error")
 	}
@@ -335,8 +423,9 @@ func TestClause(t *testing.T) {
 		"https://reference.opcfoundation.org/v105/Core/docs/Part12/7.8.2/#7.8.2.3": "OPC 10000-12 §7.8.2.3",
 		"":                          "",
 		"https://example.com/other": "",
-		"https://reference.opcfoundation.org/GDS/docs/6.5.4":       "OPC 10000-12 §6.5.4",
-		"https://reference.opcfoundation.org/GDS/v105/docs/7.9.11": "OPC 10000-12 §7.9.11",
+		"https://reference.opcfoundation.org/GDS/docs/6.5.4":              "OPC 10000-12 §6.5.4",
+		"https://reference.opcfoundation.org/GDS/v105/docs/7.9.11":        "OPC 10000-12 §7.9.11",
+		"https://reference.opcfoundation.org/UAFX/Part81/v100/docs/6.4.3": "OPC 10000-81 §6.4.3",
 	} {
 		if got := clause(doc); got != want {
 			t.Errorf("clause(%q) = %q, want %q", doc, got, want)

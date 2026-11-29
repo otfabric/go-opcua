@@ -128,6 +128,13 @@ another namespace as an ExtensionObject, NodeIds by namespace URI) and
 emits a contracts package per namespace; `gds/gdsmethod` has the
 DirectoryType and CertificateDirectoryType Methods (OPC 10000-12 §6.5,
 §7.9), which the Directory of `gds/gdsserver` and `gds.PullClient` use.
+The UAFX families are done: the generator reads the NodeSets a family
+requires, and `uafx/fxmethod` has the Methods of AutomationComponentType,
+FunctionalEntityType, FxAssetType, ControlGroupType,
+ConfigurationDataFolderType, ConnectionManagerType and
+ConnectionManagerConfigurationType (OPC 10000-81 §6.2 to §6.7, F.3), whose
+DataTypes are those of the UAFX Data NodeSet, for `uafx`, `uafx/fxcm` and
+`uafx/fxserver`; Verify and VerifyAsset are contracts only.
 The alarm families are done: ConditionType, DialogConditionType,
 AcknowledgeableConditionType, AlarmConditionType, ShelvedStateMachineType
 and AlarmMetricsType (OPC 10000-9 §5.5 to §5.8, §9.4), for the alarm Methods
@@ -149,9 +156,9 @@ Strings), with their own status per argument, are checked by each handler
 (the GDS Directory with `gds/gdsmethod`); a server binding of the
 generated contracts would check them once for core, GDS, PubSub, UAFX and
 companion specifications. Also remaining:
-the UAFX AutomationComponentType and FunctionalEntityType Methods, whose
-arguments are DataTypes of a third NodeSet (UAFX Data, see
-`TestNextFamilies`), the Methods of UAFX still being written by hand; and
+GetRecords of LogObjectType (OPC 10000-26 §5.3, `uafx/fxserver`) and the
+Methods of the DI LockingServicesType (OPC 10000-100 §7), which are written
+by hand; and
 the mandatory children and state machine transitions, which are not
 generated.
 

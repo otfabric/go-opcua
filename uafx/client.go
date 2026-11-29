@@ -6,12 +6,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx/fxacid"
 	"github.com/otfabric/go-opcua/uafx/fxdataid"
+	"github.com/otfabric/go-opcua/uafx/fxmethod"
+	"github.com/otfabric/go-opcua/uamethod"
 )
 
 // ErrCall reports that a call of EstablishConnections or CloseConnections
@@ -78,28 +81,41 @@ func closeConnections(ctx context.Context, c methodClient, ac *ua.NodeID, endpoi
 	if err != nil {
 		return 0, nil, err
 	}
-	if endpoints == nil {
-		endpoints = []*ua.NodeID{}
-	}
-	res, err := call(ctx, c, ac, method, []*ua.Variant{ua.MustVariant(endpoints), ua.MustVariant(remove)})
+	in := fxmethod.AutomationComponentTypeCloseConnectionsInput{ConnectionEndpoints: noNil(endpoints), Remove: remove}
+	res, err := call(ctx, c, ac, method, in.Pack())
 	if err != nil {
 		return 0, nil, err
 	}
-	if len(res.OutputArguments) != 1 || res.OutputArguments[0] == nil {
-		return 0, nil, fmt.Errorf("%w: CloseConnections: %d output arguments", ErrCall, len(res.OutputArguments))
-	}
 	var results []ua.StatusCode
-	switch v := res.OutputArguments[0].Value().(type) {
-	case []ua.StatusCode:
-		results = v
-	case nil:
-	default:
-		return 0, nil, fmt.Errorf("%w: CloseConnections: Results is %T", ErrCall, v)
+	if err := unpackOutputs(fxmethod.AutomationComponentTypeCloseConnections, res, &results); err != nil {
+		return 0, nil, err
 	}
 	if len(results) != len(endpoints) {
 		return 0, nil, fmt.Errorf("%w: CloseConnections: %d results for %d endpoints", ErrCall, len(results), len(endpoints))
 	}
 	return res.StatusCode, results, nil
+}
+
+// unpackOutputs sets the variables dst from the output arguments of the
+// result res of a call of m, in which a server may send a null array as the
+// empty Variant (OPC 10000-6 §5.1.9). An error is ErrCall; the error of the
+// contract is text, as a StatusCode in the chain is that of a call.
+func unpackOutputs(m *uamethod.Method, res *ua.CallMethodResult, dst ...any) error {
+	if slices.Contains(res.OutputArguments, nil) {
+		return fmt.Errorf("%w: %s: no output argument %d", ErrCall, m.Name, slices.Index(res.OutputArguments, nil))
+	}
+	if err := m.UnpackArguments(true, m.NullArguments(true, res.OutputArguments), dst...); err != nil {
+		return fmt.Errorf("%w: %s: %v", ErrCall, m.Name, err)
+	}
+	return nil
+}
+
+// noNil is the array of nodes, empty for nil: the client sends no null array.
+func noNil(nodes []*ua.NodeID) []*ua.NodeID {
+	if nodes == nil {
+		return []*ua.NodeID{}
+	}
+	return nodes
 }
 
 // resolveMethod returns the index of the UAFX Data namespace and the

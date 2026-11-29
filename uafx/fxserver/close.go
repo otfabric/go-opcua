@@ -12,6 +12,7 @@ import (
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx/fxacid"
+	"github.com/otfabric/go-opcua/uafx/fxmethod"
 )
 
 func (c *Connections) closeHandler(ac *automationComponent) server.MethodHandler {
@@ -27,21 +28,11 @@ func (c *Connections) closeHandler(ac *automationComponent) server.MethodHandler
 // Uncertain when an element fails (Table 23) and one StatusCode per element
 // (Table 24).
 func (c *Connections) closeCall(ctx context.Context, ac *automationComponent, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	if len(args) != 2 || args[0] == nil || args[1] == nil {
-		return nil, ua.StatusBadArgumentsMissing
+	var in fxmethod.AutomationComponentTypeCloseConnectionsInput
+	if sc := unpack(ctx, fxmethod.AutomationComponentTypeCloseConnections, args, &in); sc != ua.StatusOK {
+		return nil, sc
 	}
-	var nodes []*ua.NodeID
-	switch v := args[0].Value().(type) {
-	case []*ua.NodeID:
-		nodes = v
-	case nil:
-	default:
-		return nil, ua.StatusBadTypeMismatch
-	}
-	remove, ok := args[1].Value().(bool)
-	if !ok {
-		return nil, ua.StatusBadTypeMismatch
-	}
+	nodes, remove := in.ConnectionEndpoints, in.Remove
 	c.call.Lock()
 	defer c.call.Unlock()
 	if c.closed.Load() {
@@ -67,7 +58,8 @@ func (c *Connections) closeCall(ctx context.Context, ac *automationComponent, ar
 	}
 	c.refreshAll()
 	c.persistServerPubSub(ctx)
-	return []*ua.Variant{ua.MustVariant(results)}, status
+	out := fxmethod.AutomationComponentTypeCloseConnectionsOutput{Results: results}
+	return out.Pack(), status
 }
 
 func (c *Connections) closeOne(ctx context.Context, n *ua.NodeID, remove bool, scope map[string]bool) ua.StatusCode {
