@@ -386,7 +386,8 @@ func (as *NodeNameSpace) Browse(bd *ua.BrowseDescription) *ua.BrowseResult {
 
 	for _, r := range nodeRefs {
 		// we can't have nils in these or the encoder will fail.
-		if r == nil || r.NodeID == nil || r.BrowseName == nil || r.DisplayName == nil || r.TypeDefinition == nil {
+		if r == nil || r.ReferenceTypeID == nil || r.NodeID == nil || r.NodeID.NodeID == nil ||
+			r.BrowseName == nil || r.DisplayName == nil || r.TypeDefinition == nil {
 			continue
 		}
 

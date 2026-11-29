@@ -752,6 +752,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - client: `NewAuditConditionEventFilter` selects ConditionEventId and Comment of every audit event: AuditConditionAcknowledgeEventType and AuditConditionConfirmEventType declare them themselves and are no subtypes of AuditConditionCommentEventType (OPC 10000-9 §5.10.4 to §5.10.7), so a server that applies the typeDefinitionId of a clause (OPC 10000-4 §7.22.3) answered null.
 - uafx/fxserver: the NodeIds in a stored DataSetMetaData with Namespaces are not mapped to the NamespaceArray of the server when an endpoint is restored; they are indexes of these Namespaces, which stay as they are (OPC 10000-14 §6.2.3.2.2).
 - uafx: the JSON and XML encodings of the structures have the names of the NodeSets, `SecurityPolicyUri` and not `SecurityPolicyURI`, and the name of the DataType for the elements of an XML array (OPC 10000-6 §5.3.5, §5.4.6): `cmd/uafx` generates struct tags and `uafx/structs_gen.go`, and refuses a Structure with a field UaType, UaTypeId or EncodingMask ("not permitted in Structures").
+- server: a Reference without its ReferenceTypeId or its target among the references of a Node (`NewNode`) ended the Browse that asked for a ReferenceType with a panic; a Browse leaves it out. A Read of a key of a `MapNamespace` whose value is of a Go type that has no built-in type panicked; it is `Bad_InternalError` (OPC 10000-4 Table 179).
 
 ### Tests
 
@@ -986,6 +987,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - Adoption of secured endpoints (`uafx/fxcm`): `TestSKSRestartE2E` (kept in place by a restarted Manager, not when the SKS had lost the SecurityGroup), the SecurityKeyServices cases of `TestSameComm` and `TestAdoptionE2E` (equal, another one, another order, one more, one the configuration lacks, an AutomationComponent without the Property).
 - internal/nsindex, pubsub/uadp: fuzz targets `FuzzReceived` and `FuzzNamespaces` for the NamespaceIndexes of received messages.
 - cmd/uafx: `TestGenerated`, `TestStructInfo` and `TestReservedNames` hold the generator of the UAFX DataTypes.
+- server: `TestBrowseMalformedReferences`, `TestMapNamespace_UnsupportedType`.
 
 ---
 

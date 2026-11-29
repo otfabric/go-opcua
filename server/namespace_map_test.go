@@ -322,3 +322,20 @@ func TestNamespaceObjects_NoDataType(t *testing.T) {
 		require.ErrorIs(t, err, ua.StatusBadAttributeIDInvalid, "%T", ns)
 	}
 }
+
+// A value of a Go type that has no built-in type is a configuration error of
+// the application: Bad_InternalError (Part 4 Table 179), and no panic.
+func TestMapNamespace_UnsupportedType(t *testing.T) {
+	srv := newTestServer()
+	ns := NewMapNamespace(srv, "map_ns")
+	ns.SetValue("bad", struct{ A int }{1})
+	ns.SetValue("chan", make(chan int))
+
+	for _, key := range []string{"bad", "chan"} {
+		dv := ns.Attribute(ua.NewStringNodeID(ns.ID(), key), ua.AttributeIDValue)
+		require.Equal(t, ua.StatusBadInternalError, dv.Status)
+		require.Nil(t, dv.Value)
+		require.True(t, dv.Has(ua.DataValueStatusCode))
+		require.False(t, dv.Has(ua.DataValueValue))
+	}
+}
