@@ -963,4 +963,4 @@ type SecurityKeys struct {
 }
 ```
 
-SecurityKeys is the result of GetSecurityKeys and the input of SetSecurityKeys (Part 14 §8.3.2, §8.3.4).
+SecurityKeys is the result of GetSecurityKeys and the input of SetSecurityKeys (Part 14 §8.3.2, §9.1.3.3).
