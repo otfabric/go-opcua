@@ -188,6 +188,18 @@ func TestReaderLayoutSecured(t *testing.T) {
 	require.True(t, f.needed(1))
 	require.Empty(t, f.send(writerConfigOf(5, 1, 0, 0, ua.StatusGood, nil)))
 	require.True(t, f.needed(1), "an unsecured announcement")
+	pub := message.NewPublisherID(message.PublisherIDUInt16, 1)
+	conf := writerConfigOf(5, 1, 0, 0, ua.StatusGood, nil).Discovery
+	apply := func(gen uint64, mode ua.MessageSecurityMode, group string) {
+		c := f.p.conns[0]
+		f.p.applyWriterConfig(c, c.gen+gen, pub, conf, mode, group)
+	}
+	apply(0, ua.MessageSecurityModeNone, "")
+	require.True(t, f.needed(1), "of a lower security")
+	apply(0, ua.MessageSecurityModeSign, "other")
+	require.True(t, f.needed(1), "of another SecurityGroup")
+	apply(1, ua.MessageSecurityModeSign, "sg")
+	require.True(t, f.needed(1), "of an earlier connection")
 	require.Empty(t, f.inject(secure(writerConfigOf(5, 1, 0, 0, ua.StatusGood, nil))))
 	require.False(t, f.needed(1))
 	require.Equal(t, []string{"r1:100"}, f.inject(secure(fixedNMOf(5, 1, rawFrame(1)))))

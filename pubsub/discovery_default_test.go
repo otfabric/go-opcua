@@ -11,6 +11,7 @@ import (
 
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/pubsub/message"
+	"github.com/otfabric/go-opcua/pubsub/transport"
 	"github.com/otfabric/go-opcua/pubsub/uadp"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/stretchr/testify/require"
@@ -168,6 +169,23 @@ func TestDefaultDiscoveryFails(t *testing.T) {
 	require.Nil(t, c.dtc)
 	require.Equal(t, c.tc, p.probeChannel(c, 0))
 	require.Equal(t, c.tc, p.discoveryChannel(c))
+}
+
+// Nor is one that is not opened because the runtime stops.
+func TestDiscoveryOpenStopped(t *testing.T) {
+	t.Parallel()
+	url := memURL(t) + "/disc"
+	p, err := New(NewConfiguration(nil, withDiscoveryAddress(memConnection("c", memURL(t), uint16(1)), url, 0, 0)))
+	require.NoError(t, err)
+	bus.mu.Lock()
+	bus.failOpen[url] = 1
+	bus.mu.Unlock()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	tc, stop := p.openDiscovery(ctx, p.conns[0], p.conns[0].gen, transport.Config{})
+	require.Nil(t, tc)
+	stop()
+	require.NoError(t, p.conns[0].err)
 }
 
 // Without a shared address the default DiscoveryAddress is the only channel.

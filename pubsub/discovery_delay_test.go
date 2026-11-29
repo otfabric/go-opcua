@@ -112,12 +112,23 @@ func TestDiscoveryDelayGone(t *testing.T) {
 	// The limiter decides, again.
 	fire(false)
 	require.Len(t, announcements(t, url), before)
+	// Early: none is due.
+	pub.lock()
+	ref := c.answers
+	pub.unlock()
+	pub.answerTimer(c, ref)
+	require.Len(t, announcements(t, url), before)
 	require.NoError(t, pub.RemoveDataSetWriter(mustID(t, pub, KindDataSetWriter, gid, "w")))
 	require.NoError(t, pub.Disable(gid))
 	fire(true)
 	got := announcements(t, url)[before:]
 	require.Len(t, got, 1, "the writer and the group do not run")
 	require.Equal(t, message.DiscoveryApplicationInformation, got[0].Type)
+
+	// Nor is the configuration of a group that does not run announced.
+	bus.inject(url, "", probeBytes(t, probeOf(message.InformationDataSetWriterConfig, 2), 5))
+	require.Eventually(t, func() bool { return bus.settled(url) }, 5*time.Second, time.Millisecond)
+	require.Len(t, announcements(t, url), before+1)
 
 	bus.inject(url, "", probeBytes(t, &message.DiscoveryRequest{ProbeType: message.ProbeFindApplications}, 5))
 	require.NoError(t, pub.Disable(cid))
@@ -206,5 +217,96 @@ func TestDiscoveryDenied(t *testing.T) {
 		require.True(t, wants(f))
 		f.p.denyMetaData(f.p.conns[0], 0, message.PublisherID{}, 1, ua.MessageSecurityModeSign, "sg")
 		require.True(t, wants(f), "an older connection")
+		pub := message.NewPublisherID(message.PublisherIDUInt16, 1)
+		f.p.denyMetaData(f.p.conns[0], f.p.conns[0].gen, pub, 1, ua.MessageSecurityModeNone, "")
+		require.True(t, wants(f), "of a lower security")
+		f.p.denyMetaData(f.p.conns[0], f.p.conns[0].gen, pub, 1, ua.MessageSecurityModeSign, "other")
+		require.True(t, wants(f), "of another SecurityGroup")
 	})
+}
+
+// The ActionResponder announcement has what the probes for it asked for.
+func TestResponderAnnouncement(t *testing.T) {
+	t.Parallel()
+	require.Nil(t, responderAnnouncement(&connection{cfg: &ua.PubSubConnectionDataType{}}, &probeAnswer{}))
+	p, err := New(responderConfig(memURL(t), time.Hour, ua.MessageSecurityModeNone))
+	require.NoError(t, err)
+	p.lock()
+	defer p.unlock()
+	c := p.conns[0]
+	groups := func(a *probeAnswer) []*ua.WriterGroupDataType {
+		d := responderAnnouncement(c, a)
+		require.Equal(t, message.DiscoveryActionResponder, d.Type)
+		return d.Connections[0].WriterGroups
+	}
+	require.Empty(t, groups(&probeAnswer{}))
+	g := groups(&probeAnswer{groups: true})
+	require.Len(t, g, 1)
+	require.Empty(t, g[0].DataSetWriters)
+	require.Len(t, groups(&probeAnswer{groups: true, writers: true})[0].DataSetWriters, 1)
+}
+
+// A probe timer that is not armed any more does nothing, one whose reader
+// wants nothing sends nothing, and one that finds no channel, or that another
+// subscriber asked, waits.
+func TestProbeTimer(t *testing.T) {
+	t.Parallel()
+	url := memURL(t)
+	p := newRuntime(t, NewConfiguration(nil, AttachReaderGroups(memConnection("sub", url, nil),
+		ReaderGroup("rg", DataSetReader("r", uint16(5), 1, 1, nil)))), WithDiscovery(DiscoveryOptions{MinInterval: time.Hour}))
+	waitRunning(t, p, "sub")
+	require.Eventually(t, func() bool {
+		p.lock()
+		defer p.unlock()
+		return p.conns[0].tc != nil && p.conns[0].rgs[0].readers[0].running
+	}, 5*time.Second, time.Millisecond)
+	p.lock()
+	c := p.conns[0]
+	r := c.rgs[0].readers[0]
+	s := &r.meta
+	p.unlock()
+	fire := func(stale bool, adjust func()) {
+		p.lock()
+		s.stop()
+		s.wait, s.seen = 0, time.Time{}
+		r.heard = true
+		ref := &timerRef{t: time.NewTimer(time.Hour)}
+		s.timer = ref
+		p.scheduleProbe(r, s, 0)
+		require.Same(t, ref, s.timer, "armed")
+		if stale {
+			ref = &timerRef{}
+		}
+		adjust()
+		p.unlock()
+		p.probeTimer(r, s, ref)
+	}
+	armed := func() bool {
+		p.lock()
+		defer p.unlock()
+		return s.timer != nil
+	}
+	fire(true, func() {})
+	require.True(t, armed())
+	fire(false, func() { r.heard = false })
+	require.False(t, armed())
+	fire(false, func() { s.seen = time.Now() })
+	require.True(t, armed())
+	fire(false, func() { c.shared = false; c.disc.url = "opc.udp://239.0.0.1" })
+	require.True(t, armed())
+	require.Zero(t, counters(t, p).DiscoveryRequestsSent)
+	fire(false, func() { c.shared = true; c.disc.url = "" })
+	require.True(t, armed())
+	require.Equal(t, uint64(1), counters(t, p).DiscoveryRequestsSent)
+
+	// The interval goes on where it was.
+	p.lock()
+	defer p.unlock()
+	s.stop()
+	require.Nil(t, s.timer)
+	s.wait = time.Minute
+	p.wantProbe(r, s)
+	require.NotNil(t, s.timer)
+	require.Greater(t, s.wait, time.Minute)
+	require.True(t, p.wantsProbe(r, s))
 }

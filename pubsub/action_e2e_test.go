@@ -89,7 +89,7 @@ func TestE2EActionUDP(t *testing.T) {
 }
 
 // §7.3.2.3: "If the ResponseAddress is not provided, the sender IP address and
-// port of the ActionRequest is used."
+// port of the ActionRequest is used".
 func TestActionUDPSenderAddress(t *testing.T) {
 	t.Parallel()
 	url := fmt.Sprintf("opc.udp://127.0.0.1:%d", freeUDPPort(t))
