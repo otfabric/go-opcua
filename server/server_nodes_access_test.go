@@ -12,11 +12,15 @@ import (
 )
 
 // ns0Write writes v to the Value of the ns0 node i through the Write service
-// without a session.
-func ns0Write(t *testing.T, s *Server, i uint32, v any) ua.StatusCode {
+// without a session, or that of header.
+func ns0Write(t *testing.T, s *Server, i uint32, v any, header ...*ua.RequestHeader) ua.StatusCode {
 	t.Helper()
+	hdr := reqHeader()
+	if len(header) > 0 {
+		hdr = header[0]
+	}
 	resp, err := (&AttributeService{srv: s}).Write(context.Background(), nil, &ua.WriteRequest{
-		RequestHeader: reqHeader(),
+		RequestHeader: hdr,
 		NodesToWrite: []*ua.WriteValue{{
 			NodeID:      ua.NewNumericNodeID(0, i),
 			AttributeID: ua.AttributeIDValue,
@@ -59,12 +63,17 @@ func TestServerObjectVariablesNotWritable(t *testing.T) {
 func TestServerObjectVariablesNotWritableUnderRBAC(t *testing.T) {
 	s := newTestServer()
 	s.cfg.accessController = &RBACAccessController{srv: s}
+	// Their RolePermissions grant Write to the administrators only.
+	sess := s.sb.NewSession()
+	sess.roles = []*ua.NodeID{ua.RoleConfigureAdmin.NodeID()}
+	admin := &ua.RequestHeader{AuthenticationToken: sess.AuthTokenID}
 	for _, i := range []uint32{
 		id.ServerServerStatusCurrentTime,
 		id.ServerNamespaceArray,
 		id.ServerServerStatusState,
 		id.ServerServerCapabilitiesOperationLimitsMaxNodesPerRead,
 	} {
-		require.Equal(t, ua.StatusBadNotWritable, ns0Write(t, s, i, int32(0)), "i=%d", i)
+		require.Equal(t, ua.StatusBadUserAccessDenied, ns0Write(t, s, i, int32(0)), "i=%d", i)
+		require.Equal(t, ua.StatusBadNotWritable, ns0Write(t, s, i, int32(0), admin), "i=%d", i)
 	}
 }

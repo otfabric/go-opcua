@@ -532,12 +532,12 @@ func New(opts ...Option) (*Server, error) {
 		return nil, fmt.Errorf("server: import built-in node set: %w", err)
 	}
 
-	s.namespaces[0].AddNode(CurrentTimeNode())
-	s.namespaces[0].AddNode(NamespacesNode(s))
-	for _, n := range ServerStatusNodes(s, s.namespaces[0].Node(ua.NewNumericNodeID(0, id.Server))) {
-		s.namespaces[0].AddNode(n)
-	}
-	for _, n := range ServerCapabilitiesNodes(s) {
+	standard := []*Node{CurrentTimeNode(), NamespacesNode(s)}
+	standard = append(standard, ServerStatusNodes(s, s.namespaces[0].Node(ua.NewNumericNodeID(0, id.Server)))...)
+	standard = append(standard, ServerCapabilitiesNodes(s)...)
+	for _, n := range standard {
+		// Those of the standard NodeSet (Part 3 §5.2.9).
+		n.rolePermissions = resolveRolePermissions(nil, n.ID())
 		s.namespaces[0].AddNode(n)
 	}
 	if err := s.buildPushModel(); err != nil {
