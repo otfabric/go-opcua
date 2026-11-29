@@ -614,7 +614,7 @@ type BaseEvent struct {
 
 BaseEvent contains fields for a BaseEventType event. Set Fields to include user-defined properties that clients can select via custom BrowsePath names in their EventFilter SelectClauses.
 
-The server provides what an event always has (Part 5 §6.4.2) and the application leaves unset, without changing the BaseEvent: the EventId, the EventType (BaseEventType), the Time and the ReceiveTime (the time of the report), and the Message (the BrowseName of the SourceNode, or of the node the event is reported on). An application that receives an event from another server sets its EventID and Time, and ReceiveTime, when it is not the time of the report, in Fields.
+The server provides what an event always has (Part 5 §6.4.2) and the application leaves unset, without changing the BaseEvent: the EventId, the EventType (BaseEventType), the Time and the ReceiveTime (the time of the report), the Message (the BrowseName of the SourceNode, or of the node the event is reported on) and the Severity (1, the lowest; one above 1000, the highest, is reported as 1000). An application that receives an event from another server sets its EventID and Time, and ReceiveTime, when it is not the time of the report, in Fields.
 
 ### type BaseSessionObserver
 
@@ -1521,7 +1521,7 @@ type EventAccessController interface {
 }
 ```
 
-EventAccessController is an [AccessController](#type-accesscontroller) that also decides which sessions receive the events of a type. The server asks it for audit events; without it every session that monitors the notifier receives them.
+EventAccessController is an [AccessController](#type-accesscontroller) that also decides which sessions receive the events of a type. The server asks it for audit events; without it every session that monitors the notifier receives them. An [EventSourceAccessController](#type-eventsourceaccesscontroller) decides about every event.
 
 ### type EventEmitter
 
@@ -1615,6 +1615,16 @@ type EventMonitoredItem struct {
 ```
 
 EventMonitoredItem extends MonitoredItem with event-specific state: the validated SelectClauses, the OfType filter (if any), and the full WhereClause stored for runtime evaluation during emission.
+
+### type EventSourceAccessController
+
+```go
+type EventSourceAccessController interface {
+	CheckReceiveEventsFrom(ctx context.Context, session *Session, eventType, sourceNode *ua.NodeID) ua.StatusCode
+}
+```
+
+EventSourceAccessController is an [AccessController](#type-accesscontroller) that decides which sessions receive an event by its EventType and its SourceNode, as the ReceiveEvents permission does (Part 3 §8.55). The server asks it for every event of a Subscription, audit events included: when the event occurs, when it is put into a Publish response and when that is sent again. It is called outside of a request and concurrently; sourceNode is nil for an event that is not specific to a Node (Part 5 §6.4.2). An audit event needs what an [EventAccessController](#type-eventaccesscontroller) tells, too.
 
 ### type FileBackend
 
@@ -2741,6 +2751,10 @@ type MonitoredItem struct {
 	// The event queue of an event item, its revised QueueSize and its
 	// DiscardOldest, guarded by Sub.evMu (event_queue.go).
 
+	// What becomes of the events, and whether an item that triggers this one
+	// did: events queued in Sampling mode are then for the next Publish
+	// response. Guarded by Sub.evMu.
+
 	// Data-change sampling state, see monitored_item_filter.go.
 
 	// 0 = exception based
@@ -2759,8 +2773,11 @@ type MonitoredItem struct {
 	// other item; see monitored_item_aggregate.go.
 
 	// triggers are the ids of the items this item triggers (SetTriggering,
-	// Part 4 §5.13.1.6): when this item's notifications are reported, the
-	// queued notifications of those in Sampling mode are reported with them.
+	// Part 4 §5.13.1.6): when a notification is queued for this item, those
+	// in Sampling mode are triggered.
+
+	// triggered: what a data item has queued in Sampling mode is for the next
+	// Publish response (trigger).
 
 	// semanticsPending: the next data change Notification carries the
 	// SemanticsChanged bit (model_change.go). Guarded by
@@ -2845,7 +2862,7 @@ DeleteSub deletes all monitored items associated with a specific subscription ID
 func (s *MonitoredItemService) DrainQueuedNotifications(subID uint32, max uint32) (out []*ua.MonitoredItemNotification, more bool)
 ```
 
-DrainQueuedNotifications removes and returns queued notifications for Reporting-mode items of the subscription, in monitored-item registration order. Same ClientHandle may appear multiple times when QueueSize > 1.
+DrainQueuedNotifications removes and returns queued notifications for the items of the subscription in Reporting mode and for the triggered ones in Sampling mode (Part 4 §5.13.1.6), in monitored-item registration order. Same ClientHandle may appear multiple times when QueueSize > 1.
 
 max limits how many notifications are returned in this Publish (0 = unlimited). more is true when Reporting queues still hold samples after this drain. The notifications of an item whose access rights are gone are replaced by one that tells so; the AccessController is asked.
 
@@ -2877,7 +2894,7 @@ PendingQueuedNotifications reports whether any monitored item for subID currentl
 func (s *MonitoredItemService) PendingReportableNotifications(subID uint32) bool
 ```
 
-PendingReportableNotifications reports whether any Reporting-mode item for subID currently has queued notifications ready for Publish.
+PendingReportableNotifications reports whether any item for subID, in Reporting mode or triggered, currently has queued notifications ready for Publish.
 
 #### func (MonitoredItemService) SetMonitoringMode
 
@@ -4860,6 +4877,14 @@ func (ac *RBACAccessController) CheckReceiveEvents(_ context.Context, sess *Sess
 ```
 
 CheckReceiveEvents grants the events of eventType to the sessions with the ReceiveEvents permission of the event type node.
+
+#### func (RBACAccessController) CheckReceiveEventsFrom
+
+```go
+func (ac *RBACAccessController) CheckReceiveEventsFrom(_ context.Context, sess *Session, eventType, sourceNode *ua.NodeID) ua.StatusCode
+```
+
+CheckReceiveEventsFrom grants an event to the sessions with the ReceiveEvents permission of both its EventType and its SourceNode: "A Client only receives an Event if this bit is set on the Node identified by the EventTypeId field and on the Node identified by the SourceNode field" (Part 3 §8.55). A node without RolePermissions, also by the defaults of its namespace, grants it, as does one that is not in the address space.
 
 #### func (RBACAccessController) CheckWrite
 

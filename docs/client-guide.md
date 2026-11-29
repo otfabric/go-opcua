@@ -793,6 +793,15 @@ for ref, err := range node.BrowseAll(ctx,
 
 The browse helpers return a Bad StatusCode of the BrowseResult as the error (a `ua.StatusCode`): browsing an unknown node gives `ua.StatusBadNodeIDUnknown`, not an empty result.
 
+A reference whose NodeID or TypeDefinition has the NamespaceURI of a namespace
+of `Client.Namespaces` is returned with the index of that namespace and without
+the URI ("the NamespaceIndex inside the NodeId shall be ignored", Part 6
+§5.2.2.10), and so are the targets of TranslateBrowsePathsToNodeIDs. This takes
+no request: after a change of the server's NamespaceArray call
+`Client.UpdateNamespaces`. An id with another URI or of another server
+(ServerIndex) is returned as the server sent it, and `Walk` and
+`BrowseWithDepth` do not descend into it.
+
 ### Low-Level Browse
 
 ```go

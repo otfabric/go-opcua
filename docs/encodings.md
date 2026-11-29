@@ -92,11 +92,17 @@ Things worth knowing:
   `*ua.ExpandedNodeID`, `*ua.XMLElement`, ...) is the null value of the type
   (Part 6 §5.1), alone, in a structure, in an array and in a Variant. A Variant
   in JSON Compact has no Value then.
+- **Null ExtensionObject.** `{}` in JSON Verbose (§5.4.2.16), `null` in the
+  other forms and as an element of an array.
+- **Variant in a Variant.** "The value shall not be a Variant but it could be an
+  array of Variants" (§5.2.2.16): a Variant that holds a Variant is encoded as
+  the Variant it holds, in all three encodings, and the decoders refuse one.
 - **NamespaceUri of an ExpandedNodeId.** With a NamespaceURI the encoders write
   the NamespaceIndex as 0 (binary, Part 6 §5.2.2.10) or leave it out (`nsu=`,
   §5.4.2.11); the decoders keep what they read, and "the NamespaceIndex inside
   the NodeId shall be ignored". The server resolves the URI of the
-  ExpandedNodeIds of AddNodes, AddReferences, DeleteReferences and QueryFirst.
+  ExpandedNodeIds of AddNodes, AddReferences, DeleteReferences and QueryFirst,
+  the client those of the references and targets it receives.
 - **Null DateTime.** `time.Time{}` (and anything before 1601) is written as
   `"1601-01-01T00:00:00Z"`, the exact value of binary 0, which every stack
   decodes to the same binary value. `"0001-01-01T00:00:00Z"`, the text
@@ -116,7 +122,10 @@ Things worth knowing:
   alone is a structure with default values.
 - **Masks.** `DataValue` and `DiagnosticInfo` members are written according
   to their `EncodingMask`, and the mask is rebuilt from the members present
-  when decoding. Call `UpdateMask()` on values you build by hand.
+  when decoding. In JSON a member that holds its default value (Status Good, a
+  null DateTime, 0 picoseconds, a null Value; the index -1, an empty text,
+  InnerStatusCode Good) is not written, in none of the forms, whatever the mask
+  (§5.4.2.13, §5.4.2.18). Call `UpdateMask()` on values you build by hand.
 
 ## XML
 

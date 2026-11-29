@@ -203,11 +203,15 @@ behaviour you may notice, and the deviations of peers are in
   treated differently); see
   [docs/client-guide.md](docs/client-guide.md#session-keep-alive).
 - Model change events (`server`): only nodes with a NodeVersion Property are
-  reported (Part 3 §9.32.2); the server has no View other than the default,
-  so the events go to the Server Object only. `ImportNodeSetXML` reports
+  reported (Part 3 §9.32.2), and the events go to the Server Object only, not
+  to the Views of an imported NodeSet. `ImportNodeSetXML` reports
   nothing. A change of a Property with the SemanticChange bit by a
   `SetValueFunc` or another data source is seen when the application
   announces it with `Server.ChangeNotification`; the server does not poll.
+- Views (`server`): the Views of a NodeSet are nodes that can be browsed and
+  read. Browse and BrowseNext do not evaluate the view of a request (Part 4 §5.9.2.2),
+  and a View provides the events that the application and the References to it
+  report there, not those of its content (Part 3 §5.4).
 - NamespaceMetadata (`server`): a `MapNamespace` has none; NamespaceFile and
   ConfigurationVersion are not provided; StaticNodeIdTypes,
   StaticNumericNodeIdRange and StaticStringNodeIdPattern promise no static

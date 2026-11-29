@@ -2070,7 +2070,9 @@ type Variant struct {
 
 Variant is a union of the built-in types.
 
-Specification: Part 6, 5.1.2 Table 1.
+The value of a Variant that is encoded is not a Variant, but it may be an array of Variants.
+
+Specification: Part 6, 5.1.2 Table 1 and 5.2.2.16.
 
 #### func MustVariant
 
@@ -2083,6 +2085,10 @@ func MustVariant(v interface{}) *Variant
 ```go
 func NewVariant(v interface{}) (*Variant, error)
 ```
+
+NewVariant returns a Variant with the value v.
+
+The value of a Variant is not a Variant on the wire (Part 6 §5.2.2.16): a Variant made of a \*Variant encodes as that Variant.
 
 #### func ParseVariant
 
