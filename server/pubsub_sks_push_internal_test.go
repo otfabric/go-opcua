@@ -123,6 +123,19 @@ func TestSKSPushSync(t *testing.T) {
 	cfg, _ := h.ks.SecurityGroup("sg")
 	h.addGroupNode(cfg)
 	require.True(t, hasForwardRef(now.node, h.groups["sg"].ID(), id.HasPushedSecurityGroup))
+
+	// The SecurityGroup is removed and added again, unseen by the push target.
+	first := h.groups["sg"]
+	h.removeGroupNode("sg")
+	h.addGroupNode(cfg)
+	require.NotSame(t, first, h.groups["sg"])
+	pushed := 0
+	for _, r := range now.node.refsSnapshot() {
+		if r.IsForward && r.ReferenceTypeID.IntID() == id.HasPushedSecurityGroup {
+			pushed++
+		}
+	}
+	require.Equal(t, 1, pushed)
 }
 
 // TestSKSPushRestrictions: the Methods of the push model need a signed
