@@ -41,6 +41,10 @@ func TestCheckPublishedDataSet(t *testing.T) {
 	require.Equal(t, ua.StatusBadUserAccessDenied, m.checkPublishedDataSet(gone, events(nil)))
 	require.Equal(t, ua.StatusBadUserAccessDenied, m.checkPublishedDataSet(gone, events(&ua.ContentFilter{Elements: []*ua.ContentFilterElement{ofType(id.AuditEventType)}})))
 	require.Equal(t, ua.StatusOK, m.checkPublishedDataSet(gone, events(&ua.ContentFilter{Elements: []*ua.ContentFilterElement{ofType(id.SystemEventType)}})))
+	// The session security diagnostics are for SecurityAdmin.
+	s.diag = &serverDiagnostics{}
+	require.Equal(t, ua.StatusBadUserAccessDenied, s.checkPublishedEvents(gone, nil, &ua.PublishedEventsDataType{
+		EventNotifier: ua.NewNumericNodeID(0, id.ServerServerDiagnosticsSessionsDiagnosticsSummarySessionSecurityDiagnosticsArray)}))
 }
 
 func TestEventTypeOf(t *testing.T) {

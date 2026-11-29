@@ -75,3 +75,75 @@ func TestPubSubConfigurationFileTouched(t *testing.T) {
 	touched(true, func() { require.NoError(t, p.RemovePushTarget("urn:t")) })
 	touched(true, func() { require.NoError(t, h.ks.RemoveSecurityGroup("g")) })
 }
+
+// TestAuthorizeSKS_Nodes: an operation on SecurityGroups and push targets needs
+// what a call of the Method does (OPC 10000-14 §9.1.3.7.2): its nodes and the Guards.
+func TestAuthorizeSKS_Nodes(t *testing.T) {
+	h, _ := newPushModel(t)
+	s := h.srv
+	f := &configFile{m: &pubsubModel{s: s}}
+	sess := s.sb.NewSession()
+	ctx := context.WithValue(context.Background(), methodCallerKey{}, &MethodCaller{SessionID: sess.ID,
+		SecurityMode: ua.MessageSecurityModeSignAndEncrypt, Identity: &ua.UserNameIdentityToken{UserName: "admin"},
+		Roles: []*ua.NodeID{ua.RoleSecurityAdmin.NodeID(), ua.RoleConfigureAdmin.NodeID()}})
+	allowed := func(op pubsubsec.Operation, method uint32) ua.StatusCode {
+		return f.authorizeSKS(ctx, h, op, "g", method)
+	}
+	add := func() ua.StatusCode {
+		return allowed(pubsubsec.OpAddSecurityGroup, id.PublishSubscribeSecurityGroupsAddSecurityGroup)
+	}
+	push := func() ua.StatusCode {
+		return allowed(pubsubsec.OpConfigurePushTargets, id.PublishSubscribeKeyPushTargetsAddPushTarget)
+	}
+	require.Equal(t, ua.StatusOK, add())
+	require.Equal(t, ua.StatusOK, push())
+	s.cfg.accessController = objectDenier{ua.NewNumericNodeID(0, id.PublishSubscribeSecurityGroups)}
+	require.Equal(t, ua.StatusBadUserAccessDenied, add())
+	require.Equal(t, ua.StatusOK, push())
+	s.cfg.accessController = objectDenier{ua.NewNumericNodeID(0, id.PublishSubscribeKeyPushTargets)}
+	require.Equal(t, ua.StatusOK, add())
+	require.Equal(t, ua.StatusBadUserAccessDenied, push())
+	s.cfg.accessController = DefaultAccessController{}
+
+	m := s.Node(ua.NewNumericNodeID(0, id.PublishSubscribeSecurityGroupsAddSecurityGroup))
+	require.NoError(t, m.SetAttribute(ua.AttributeIDExecutable, DataValueFromValue(false)))
+	require.Equal(t, ua.StatusBadNotExecutable, add())
+	require.NoError(t, m.SetAttribute(ua.AttributeIDExecutable, DataValueFromValue(true)))
+	s.AddGuard(sessionCalls{})
+	require.Equal(t, ua.StatusBadLocked, add())
+	// The Object of the Method of a type is not known.
+	require.Equal(t, ua.StatusOK, allowed(pubsubsec.OpAddSecurityGroup, id.SecurityGroupFolderTypeAddSecurityGroup))
+}
+
+// objectDenier denies the calls on one Object.
+type objectDenier struct{ object *ua.NodeID }
+
+func (objectDenier) CheckRead(context.Context, *Session, *ua.NodeID) ua.StatusCode {
+	return ua.StatusOK
+}
+func (objectDenier) CheckWrite(context.Context, *Session, *ua.NodeID) ua.StatusCode {
+	return ua.StatusOK
+}
+func (objectDenier) CheckBrowse(context.Context, *Session, *ua.NodeID) ua.StatusCode {
+	return ua.StatusOK
+}
+func (objectDenier) CheckCall(context.Context, *Session, *ua.NodeID) ua.StatusCode {
+	return ua.StatusOK
+}
+func (d objectDenier) CheckCallMethod(_ context.Context, _ *Session, object, _ *ua.NodeID) ua.StatusCode {
+	if d.object.Equal(object) {
+		return ua.StatusBadUserAccessDenied
+	}
+	return ua.StatusOK
+}
+
+// sessionCalls is a Guard that refuses the calls of Sessions.
+type sessionCalls struct{}
+
+func (sessionCalls) CheckWrite(context.Context, *Session, *ua.NodeID) ua.StatusCode {
+	return ua.StatusOK
+}
+
+func (sessionCalls) CheckCall(context.Context, *Session, *ua.NodeID, *ua.NodeID) ua.StatusCode {
+	return ua.StatusBadLocked
+}

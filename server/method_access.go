@@ -23,6 +23,20 @@ func (s *Server) checkCall(ctx context.Context, sess *session, objectID, methodI
 	return ua.StatusOK
 }
 
+// mayCall authorizes a Method call that the Method call of ctx, by sess, stands
+// for: checkCall, and callable for its channel. methodID is checked alone without
+// an objectID.
+func (s *Server) mayCall(ctx context.Context, sess *session, objectID, methodID *ua.NodeID) ua.StatusCode {
+	if st := s.checkCall(ctx, sess, objectID, methodID); st != ua.StatusOK {
+		return st
+	}
+	mode := ua.MessageSecurityModeNone
+	if c, ok := MethodCallerFromContext(ctx); ok {
+		mode = c.SecurityMode
+	}
+	return s.callable(channelsec.FromContext(ctx, mode), objectID, methodID)
+}
+
 // callable tells whether the nodes allow a call of the Method methodID on
 // objectID over a channel with the security ch:
 //

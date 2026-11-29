@@ -149,6 +149,9 @@ func (s *Server) checkTargetWrite(ctx context.Context, sess *session, t *ua.Fiel
 	if st != ua.StatusOK {
 		return st
 	}
+	if st := s.checkCallerRestrictions(ctx, t.TargetNodeID); st != ua.StatusOK {
+		return st
+	}
 	n := s.Node(t.TargetNodeID)
 	if n == nil {
 		return ua.StatusOK
@@ -192,7 +195,21 @@ func (m *pubsubModel) checkPublishedRead(ctx context.Context, v *ua.PublishedVar
 	if !client || v == nil || v.PublishedVariable == nil {
 		return ua.StatusOK
 	}
-	return m.s.checkReadAttribute(ctx, sess, v.PublishedVariable, attributeOrValue(v.AttributeID))
+	if st := m.s.checkReadAttribute(ctx, sess, v.PublishedVariable, attributeOrValue(v.AttributeID)); st != ua.StatusOK {
+		return st
+	}
+	return m.s.checkCallerRestrictions(ctx, v.PublishedVariable)
+}
+
+// checkCallerRestrictions checks the AccessRestrictions of the node nid (Part 3
+// §8.56) against the channel of the Method call of ctx.
+func (s *Server) checkCallerRestrictions(ctx context.Context, nid *ua.NodeID) ua.StatusCode {
+	c, ok := MethodCallerFromContext(ctx)
+	n := s.Node(nid)
+	if !ok || n == nil {
+		return ua.StatusOK
+	}
+	return accessRestrictionsFor(channelsec.FromContext(ctx, c.SecurityMode), n)
 }
 
 // checkPublishedDataSet authorizes a PublishedDataSet that a client configures:
@@ -205,8 +222,6 @@ func (m *pubsubModel) checkPublishedDataSet(ctx context.Context, d *ua.Published
 	if !client || extobj.Absent(d.DataSetSource) {
 		return ua.StatusOK
 	}
-	caller, _ := MethodCallerFromContext(ctx)
-	ch := channelsec.FromContext(ctx, caller.SecurityMode)
 	// A source of another type is refused by the runtime.
 	switch src := d.DataSetSource.Value.(type) {
 	case *ua.PublishedDataItemsDataType:
@@ -216,16 +231,13 @@ func (m *pubsubModel) checkPublishedDataSet(ctx context.Context, d *ua.Published
 			}
 		}
 	case *ua.PublishedEventsDataType:
-		return m.s.checkPublishedEvents(ctx, sess, ch, src)
+		return m.s.checkPublishedEvents(ctx, sess, src)
 	case *ua.PublishedActionMethodDataType:
 		for _, a := range src.ActionMethods {
 			if a == nil || a.MethodID == nil {
 				continue
 			}
-			if st := m.s.checkCall(ctx, sess, a.ObjectID, a.MethodID); st != ua.StatusOK {
-				return st
-			}
-			if st := m.s.callable(ch, a.ObjectID, a.MethodID); st != ua.StatusOK {
+			if st := m.s.mayCall(ctx, sess, a.ObjectID, a.MethodID); st != ua.StatusOK {
 				return st
 			}
 		}
@@ -233,22 +245,19 @@ func (m *pubsubModel) checkPublishedDataSet(ctx context.Context, d *ua.Published
 	return ua.StatusOK
 }
 
-// checkPublishedEvents authorizes the PublishedEvents that sess configures over a
-// channel with the security ch: the events of the notifier, as those of a
-// Subscription, and of every EventType that the filter lets through (Part 3
-// §8.55, ReceiveEvents). The server does not know the SourceNodes of the events
+// checkPublishedEvents authorizes the PublishedEvents that sess configures: the
+// events of the notifier, as those of a Subscription, and of every EventType that
+// the filter lets through (Part 3 §8.55, ReceiveEvents). The server does not know the SourceNodes of the events
 // to come; the notifier stands for them. The EventTypes of audit events are for
 // those whom the RolePermissions of the types grant ReceiveEvents, whichever the
 // AccessController: "the ability to subscribe for Audit Events is restricted to
 // appropriate users and/or applications" (Part 2 §4.14.1).
-func (s *Server) checkPublishedEvents(ctx context.Context, sess *session, ch channelsec.Security, ev *ua.PublishedEventsDataType) ua.StatusCode {
+func (s *Server) checkPublishedEvents(ctx context.Context, sess *session, ev *ua.PublishedEventsDataType) ua.StatusCode {
 	if st := s.diag.checkRead(sess, ev.EventNotifier); st != ua.StatusOK {
 		return st
 	}
-	if n := s.Node(ev.EventNotifier); n != nil {
-		if st := accessRestrictionsFor(ch, n); st != ua.StatusOK {
-			return st
-		}
+	if st := s.checkCallerRestrictions(ctx, ev.EventNotifier); st != ua.StatusOK {
+		return st
 	}
 	base := eventTypeOf(ev.Filter, 0)
 	if base == nil {

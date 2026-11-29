@@ -15,6 +15,7 @@ import (
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/internal/testutil/testpki"
 	"github.com/otfabric/go-opcua/pubsub"
+	"github.com/otfabric/go-opcua/pubsub/remote"
 	pubsubsec "github.com/otfabric/go-opcua/pubsub/security"
 	"github.com/otfabric/go-opcua/pubsub/sks"
 	"github.com/otfabric/go-opcua/server"
@@ -226,6 +227,13 @@ func TestHTTPSGuards(t *testing.T) {
 		{"ServerConfiguration GetRejectedList", func(t *testing.T, c *opcua.Client, _ string) ua.StatusCode {
 			_, err := uamethod.CallServerConfigurationTypeGetRejectedList(ctx, c, nid(id.ServerConfiguration), nid(id.ServerConfigurationGetRejectedList))
 			return status(t, err)
+		}},
+		{"AddPublishedDataItems, EncryptionRequired of the Variable", func(t *testing.T, c *opcua.Client, unique string) ua.StatusCode {
+			res, err := remote.New(c).AddPublishedDataItems(ctx, unique, []string{"v"}, []ua.DataSetFieldFlags{0}, []*ua.PublishedVariableDataType{{PublishedVariable: g.encryption, AttributeID: ua.AttributeIDValue}})
+			if err != nil {
+				return status(t, err)
+			}
+			return res.AddResults[0]
 		}},
 		{"KeyCredential CreateCredential", func(t *testing.T, c *opcua.Client, unique string) ua.StatusCode {
 			_, err := create(c, unique)

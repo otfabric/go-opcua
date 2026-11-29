@@ -161,8 +161,18 @@ func (s *Server) PubSub() *pubsub.PubSub {
 // a PublishedActionMethod, like the Call service does but without a
 // session: the request was authorized by the security of the writer group.
 // The handler finds no MethodCaller in its context;
-// pubsub.ActionInvocationFrom tells the request it serves.
+// pubsub.ActionInvocationFrom tells the request it serves. The Executable and
+// UserExecutable Attributes (Part 3 §5.7) and the Guards, which get no session,
+// decide about it as about any call.
 func (s *Server) callActionMethod(ctx context.Context, objectID, methodID *ua.NodeID, inputs []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+	if st := s.executable(s.calledMethods(objectID, methodID)); st != ua.StatusOK {
+		return nil, st
+	}
+	st, done := s.guardCall(ctx, nil, objectID, methodID)
+	defer done()
+	if st != ua.StatusOK {
+		return nil, st
+	}
 	res := (&MethodService{srv: s}).callMethod(ctx, &ua.CallMethodRequest{ObjectID: objectID, MethodID: methodID, InputArguments: inputs})
 	return res.OutputArguments, res.StatusCode
 }

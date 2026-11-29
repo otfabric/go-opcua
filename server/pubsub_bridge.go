@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
-	"github.com/otfabric/go-opcua/internal/channelsec"
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -512,7 +511,8 @@ func (s *Server) heldPubSubIDs(groups, writers map[uint16]bool) (refuse bool) {
 // It returns Bad_NotSupported when the server has no PubSub information
 // model ([WithPubSub]) and Bad_SessionIDInvalid without a session.
 func (s *Server) ReservePubSubIDs(ctx context.Context, writerGroups, dataSetWriters uint16) (*PubSubIDReservation, ua.StatusCode) {
-	f, sc := s.pubsubBridge(ctx, id.PublishSubscribePubSubConfigurationReserveIDs, "ReserveIds")
+	f, done, sc := s.pubsubBridge(ctx, id.PublishSubscribePubSubConfigurationReserveIDs, "ReserveIds")
+	defer done()
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
@@ -530,7 +530,8 @@ func (s *Server) ReservePubSubIDs(ctx context.Context, writerGroups, dataSetWrit
 // model ([WithPubSub]), Bad_NothingToDo without refs, and Bad_TypeMismatch
 // without cfg.
 func (s *Server) UpdatePubSubConfiguration(ctx context.Context, cfg *ua.PubSubConfiguration2DataType, requireCompleteUpdate bool, refs []*ua.PubSubConfigurationRefDataType) (*PubSubConfigurationUpdate, ua.StatusCode) {
-	f, sc := s.pubsubBridge(ctx, id.PublishSubscribePubSubConfigurationCloseAndUpdate, "CloseAndUpdate")
+	f, done, sc := s.pubsubBridge(ctx, id.PublishSubscribePubSubConfigurationCloseAndUpdate, "CloseAndUpdate")
+	defer done()
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
@@ -546,36 +547,37 @@ func (s *Server) UpdatePubSubConfiguration(ctx context.Context, cfg *ua.PubSubCo
 }
 
 // pubsubBridge returns the PubSubConfiguration object after the checks a
-// call of its Method method (BrowseName name) by the caller of ctx passes.
-func (s *Server) pubsubBridge(ctx context.Context, method uint32, name string) (*configFile, ua.StatusCode) {
+// call of its Method method (BrowseName name) by the caller of ctx passes. done
+// tells the OperationGuards that the call is over.
+func (s *Server) pubsubBridge(ctx context.Context, method uint32, name string) (f *configFile, done func(), sc ua.StatusCode) {
 	s.ps.mu.Lock()
 	m := s.ps.model
 	s.ps.mu.Unlock()
 	if m == nil || m.file == nil {
-		return nil, ua.StatusBadNotSupported
+		return nil, noDone, ua.StatusBadNotSupported
 	}
-	f := m.file
+	f = m.file
 	caller, ok := MethodCallerFromContext(ctx)
 	if !ok || caller.SessionID == nil {
-		return nil, ua.StatusBadSessionIDInvalid
+		return nil, noDone, ua.StatusBadSessionIDInvalid
 	}
 	sess, _ := f.m.callerSession(ctx)
 	if sess == nil {
-		return nil, ua.StatusBadSessionIDInvalid
+		return nil, noDone, ua.StatusBadSessionIDInvalid
 	}
-	mid := ua.NewNumericNodeID(0, method)
-	if sc := s.cfg.accessController.CheckCall(ctx, sess.handle(), mid); sc != ua.StatusOK {
-		return nil, sc
+	oid, mid := ua.NewNumericNodeID(0, id.PublishSubscribePubSubConfiguration), ua.NewNumericNodeID(0, method)
+	if sc := s.mayCall(ctx, sess, oid, mid); sc != ua.StatusOK {
+		return nil, noDone, sc
 	}
-	if n := s.Node(mid); n != nil {
-		if sc := accessRestrictionsFor(channelsec.FromContext(ctx, caller.SecurityMode), n); sc != ua.StatusOK {
-			return nil, sc
-		}
+	sc, done = s.guardCall(ctx, sess, oid, mid)
+	if sc != ua.StatusOK {
+		return nil, noDone, sc
 	}
 	if a := s.cfg.pubsubAuth; a != nil {
 		if sc := a(ctx, caller, name); sc != ua.StatusOK {
-			return nil, sc
+			done()
+			return nil, noDone, sc
 		}
 	}
-	return f, ua.StatusOK
+	return f, done, ua.StatusOK
 }

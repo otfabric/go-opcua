@@ -21,7 +21,8 @@ import (
 // node or Reference to or remove one from, and for every Method a client calls
 // (the Call service). A Guard returns
 // [ua.StatusOK] to allow the change or the Bad StatusCode to reject it with.
-// The [Session] is that of the request (nil without one); ctx is that of the
+// The [Session] is that of the request (nil without one, as for the Method of a
+// PubSub Action); ctx is that of the
 // request, or of the Method call for [Server.WriteValue].
 //
 // A Guard is called on the goroutine of the request and must not block.

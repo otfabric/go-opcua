@@ -406,8 +406,17 @@ ActiveMQ Artemis.
   OfType, also within an And, narrows them), the RolePermissions of the audit
   EventTypes whichever the AccessController, and to call the Methods of a
   `PublishedActionMethod`. The SourceNodes of later events are not known then
-  and are not checked. A configuration made with the Go API is the operator's
-  and is not checked.
+  and are not checked. The AccessRestrictions of the nodes apply to the channel
+  of the client (`Bad_SecurityModeInsufficient`, Part 3 §8.56). A configuration
+  made with the Go API is the operator's and is not checked.
+- the rights of a client are those it has when it configures. The configuration
+  is the server's then: what it publishes and writes does not change with the
+  Roles of that client or the end of its session. Remove or disable a component
+  to stop it.
+- the Method of a `PublishedActionMethod` is called without a session: its
+  Executable and UserExecutable Attributes (Part 3 §5.7) and the Guards, which
+  get no session, decide about each request. The AccessController does not; who
+  may send requests is a matter of the security of the writer group.
 - the runtime writes a target Attribute other than the Value only where the
   node's WriteMask allows it and with a value of its DataType, as the Write
   service does.
