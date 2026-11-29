@@ -3,6 +3,7 @@
 package server
 
 import (
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -606,17 +607,27 @@ func (s *Server) EmitBaseEvent(nodeID *ua.NodeID, event *BaseEvent) error {
 
 // ReportEvent reports an event at the Server Object, "the root notifier of a
 // Server", through which "All Events of the Server shall be accessible"
-// (Part 5 §8.3.2, Part 3 §7.17), at the notifiers given, and at the notifiers
-// that refer to one of them with HasNotifier, directly or through others
-// ("If the TargetNode of a Reference of this type generates an Event, then
-// this Event shall also be provided in the SourceNode of the Reference",
-// Part 3 §7.18). It is one event, with the same EventId, Time and ReceiveTime
-// at every notifier, and it is reported once at each. The event gets the
-// fields of [BaseEvent] the application leaves unset. [Server.ReportAuditEvent]
+// (Part 5 §8.3.2, Part 3 §7.17), at its SourceNode, at the notifiers given,
+// and at the notifiers above them: those that refer to one of them with
+// HasEventSource, HasNotifier or a subtype, directly or through others ("If
+// the TargetNode of a Reference of this type generates an Event, then this
+// Event shall also be provided in the SourceNode of the Reference", Part 3
+// §7.18). It is one event, with the same EventId, Time and ReceiveTime at
+// every notifier, and it is reported once at each. The event gets the fields
+// of [BaseEvent] the application leaves unset. [Server.ReportAuditEvent]
 // reports audit events.
+//
+// Clients subscribe to the notifiers whose EventNotifier attribute has the
+// SubscribeToEvents bit (Part 3 §5.5.1, §8.59), which the application sets.
 func (s *Server) ReportEvent(ev *BaseEvent, notifiers ...*ua.NodeID) {
 	if ev == nil {
 		return
+	}
+	if !ev.audit && ev.SourceNode != nil {
+		// "SourceNode identifies the Node that the Event originated from"
+		// (Part 5 §6.4.2). That of an audit event is set by the clause of its
+		// type, the event is one of the Server.
+		notifiers = append(slices.Clone(notifiers), ev.SourceNode)
 	}
 	targets := s.notifierChain(notifiers)
 	// The node of a Message that is unset: the first notifier named, the
@@ -627,8 +638,12 @@ func (s *Server) ReportEvent(ev *BaseEvent, notifiers ...*ua.NodeID) {
 	}
 }
 
-// notifierChain returns the Server Object, notifiers and the nodes that
-// refer to them with HasNotifier, each once.
+// notifierChain returns the Server Object, notifiers and the nodes above
+// them: those that refer to them with HasEventSource or a subtype, as
+// HasNotifier, directly or through others (Part 3 §7.17, §7.18), each once.
+// "It is permitted that, following the References, there may be more than one
+// path leading to another Node"; a loop, which is not, ends at the node it
+// returns to.
 func (s *Server) notifierChain(notifiers []*ua.NodeID) []*ua.NodeID {
 	serverObj := ua.NewNumericNodeID(0, id.Server)
 	seen := map[string]bool{serverObj.String(): true}
@@ -643,18 +658,84 @@ func (s *Server) notifierChain(notifiers []*ua.NodeID) []*ua.NodeID {
 		add(n)
 	}
 	for i := 1; i < len(out); i++ {
-		n := s.Node(out[i])
-		if n == nil {
-			continue
-		}
-		for _, r := range n.refsSnapshot() {
-			if r != nil && !r.IsForward && r.ReferenceTypeID != nil && r.NodeID != nil &&
-				r.ReferenceTypeID.Namespace() == 0 && r.ReferenceTypeID.IntID() == id.HasNotifier {
-				add(r.NodeID.NodeID)
+		if n := s.Node(out[i]); n != nil {
+			for _, p := range s.notifiersOf(n) {
+				add(p)
 			}
 		}
 	}
 	return out
+}
+
+// notifiersOf returns the nodes that refer to n with HasEventSource or a
+// subtype.
+func (s *Server) notifiersOf(n *Node) []*ua.NodeID {
+	var out []*ua.NodeID
+	var others []*ua.ReferenceDescription // of the types of other namespaces
+	n.mu.RLock()
+	for _, r := range n.refs {
+		if r == nil || r.IsForward || r.ReferenceTypeID == nil || r.NodeID == nil {
+			continue
+		}
+		if r.ReferenceTypeID.Namespace() != 0 {
+			others = append(others, r)
+			continue
+		}
+		if t := r.ReferenceTypeID.IntID(); t == id.HasEventSource || t == id.HasNotifier {
+			out = append(out, r.NodeID.NodeID)
+		}
+	}
+	n.mu.RUnlock()
+	for _, r := range others {
+		if s.isSubtypeOf(r.ReferenceTypeID, ua.NewNumericNodeID(0, id.HasEventSource)) {
+			out = append(out, r.NodeID.NodeID)
+		}
+	}
+	return out
+}
+
+// hasEventNotifier reports whether n has the EventNotifier attribute:
+// Objects and Views have it (Part 3 §5.4, §5.5.1).
+func hasEventNotifier(n *Node) bool {
+	nc := n.NodeClass()
+	return nc == ua.NodeClassObject || nc == ua.NodeClassView
+}
+
+// eventNotifierStatus returns whether the node can be used to subscribe to
+// events: Bad_AttributeIdInvalid ("The attribute is not supported for the
+// specified node") without the EventNotifier attribute, Bad_NotSupported ("The
+// requested operation is not supported") if its SubscribeToEvents bit is not
+// set: "0 means cannot be used to subscribe to Events" (Part 3 §8.59, Part 4
+// Table 179).
+func (s *Server) eventNotifierStatus(nodeID *ua.NodeID) ua.StatusCode {
+	ns, err := s.Namespace(int(nodeID.Namespace()))
+	if err != nil {
+		return ua.StatusBadNodeIDUnknown
+	}
+	dv := ns.Attribute(nodeID, ua.AttributeIDEventNotifier)
+	switch {
+	case dv == nil || isBad(dv.Status):
+		return ua.StatusBadAttributeIDInvalid
+	case eventNotifierBits(dv)&byte(ua.EventNotifierTypeSubscribeToEvents) == 0:
+		return ua.StatusBadNotSupported
+	}
+	return ua.StatusOK
+}
+
+// makeEventNotifier sets the SubscribeToEvents bit of the Object or View
+// nodeID; the history bits stay as they are (Part 11 §5.4.4).
+func (s *Server) makeEventNotifier(nodeID *ua.NodeID) {
+	n := s.Node(nodeID)
+	if n != nil && nodeID.Namespace() == 0 {
+		// Namespace 0 nodes are shared between servers.
+		n = s.ownNode(nodeID.IntID())
+	}
+	if n == nil || !hasEventNotifier(n) {
+		return
+	}
+	if bits := eventNotifierOf(n); bits&byte(ua.EventNotifierTypeSubscribeToEvents) == 0 {
+		_ = n.SetAttribute(ua.AttributeIDEventNotifier, DataValueFromValue(bits|byte(ua.EventNotifierTypeSubscribeToEvents)))
+	}
 }
 
 // emitEvent delivers event to the event items watching nodeID. wait has no

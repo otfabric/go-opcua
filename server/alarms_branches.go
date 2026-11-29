@@ -171,22 +171,31 @@ func (c *Condition) DeleteBranch(branchID *ua.NodeID) error {
 		c.mu.Unlock()
 		return ErrBranchUnknown
 	}
-	ev := c.endBranchLocked(b)
+	evs := c.endBranchLocked(b, c.retainLocked())
 	enabled := c.st.enabled
 	c.mu.Unlock()
 	if enabled {
-		c.deliver(ev)
+		for _, ev := range evs {
+			c.deliver(ev)
+		}
 	}
+	c.notifyChanges()
 	return nil
 }
 
-// endBranchLocked removes a branch and returns its last event (Retain
-// false). mu must be held.
-func (c *Condition) endBranchLocked(b *conditionState) *BaseEvent {
+// endBranchLocked removes a branch and returns its last event (Retain false)
+// and, when the condition, retained before, is not any more without the
+// branch, that of the condition: "Events are only generated for Conditions
+// that have their Retain field set to True and for the initial transition of
+// the Retain field from True to False" (Part 9 §5.5.2). mu must be held.
+func (c *Condition) endBranchLocked(b *conditionState, retained bool) []*BaseEvent {
 	b.deleted = true
-	ev := c.newEventOfLocked(b)
+	evs := []*BaseEvent{c.newEventOfLocked(b)}
 	c.branches = slices.DeleteFunc(c.branches, func(x *conditionState) bool { return x == b })
-	return ev
+	if retained && !c.retainLocked() {
+		evs = append(evs, c.newEventLocked())
+	}
+	return evs
 }
 
 // branchCtxKey carries the BranchId of a method call to the hooks.

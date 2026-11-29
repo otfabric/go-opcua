@@ -339,7 +339,12 @@ func EnableConnections(srv *server.Server, ns Namespaces, opts ConnectionOptions
 		}
 	}
 	for _, ac := range c.acs {
+		// The notifiers of their events, with the Server Object: the audit
+		// events of the calls (Part 81 §8.4) and the overflow of the log, the
+		// cleanups of the FunctionalEntities (§8.3).
+		makeNotifier(c.node(ac.id))
 		for _, fe := range c.functionalEntities(ac) {
+			makeNotifier(c.node(fe))
 			c.adopt(ac, fe)
 		}
 	}

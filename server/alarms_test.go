@@ -78,7 +78,7 @@ func TestAddConditionOnServerObject(t *testing.T) {
 	c, err := s.AddCondition(ConditionConfig{Name: "System", Source: ua.NewNumericNodeID(0, id.Server), Namespace: ns,
 		ConditionClassID: ua.NewNumericNodeID(0, id.SystemConditionClassType)})
 	require.NoError(t, err)
-	require.Len(t, c.targets, 1)
+	require.Len(t, c.targets(), 1)
 	require.Equal(t, "Server", c.sourceName)
 	require.Equal(t, "SystemConditionClassType", c.className.Text)
 	require.False(t, hasForwardRef(shared, c.NodeID(), id.HasCondition), "the shared node is not changed")

@@ -88,6 +88,15 @@ Things worth knowing:
   `null`) and an empty one is `[]`, so both survive. In a Variant both are
   written as `"Value":[]`, as open62541 does, and decode as an empty array;
   JSON cannot tell them apart there. XML can (`xsi:nil`).
+- **Nil pointers.** A nil pointer of a built-in type (`*ua.NodeID`,
+  `*ua.ExpandedNodeID`, `*ua.XMLElement`, ...) is the null value of the type
+  (Part 6 §5.1), alone, in a structure, in an array and in a Variant. A Variant
+  in JSON Compact has no Value then.
+- **NamespaceUri of an ExpandedNodeId.** With a NamespaceURI the encoders write
+  the NamespaceIndex as 0 (binary, Part 6 §5.2.2.10) or leave it out (`nsu=`,
+  §5.4.2.11); the decoders keep what they read, and "the NamespaceIndex inside
+  the NodeId shall be ignored". The server resolves the URI of the
+  ExpandedNodeIds of AddNodes, AddReferences, DeleteReferences and QueryFirst.
 - **Null DateTime.** `time.Time{}` (and anything before 1601) is written as
   `"1601-01-01T00:00:00Z"`, the exact value of binary 0, which every stack
   decodes to the same binary value. `"0001-01-01T00:00:00Z"`, the text

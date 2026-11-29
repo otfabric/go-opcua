@@ -239,6 +239,13 @@ func (as *NodeNameSpace) Attribute(id *ua.NodeID, attr ua.AttributeID) *ua.DataV
 	case ua.AttributeIDNodeID:
 		a = &AttrValue{Value: DataValueFromValue(id)}
 	case ua.AttributeIDEventNotifier:
+		if !hasEventNotifier(n) {
+			return &ua.DataValue{
+				EncodingMask:    ua.DataValueServerTimestamp | ua.DataValueStatusCode,
+				ServerTimestamp: time.Now(),
+				Status:          ua.StatusBadAttributeIDInvalid,
+			}
+		}
 		a, err = n.Attribute(attr)
 		if err != nil {
 			// Default to EventNotifier=0 (no events) if not set.

@@ -169,7 +169,7 @@ func (s *Server) EnableEventHistory(notifier *ua.NodeID, opts EventHistoryOption
 			n = own
 		}
 	}
-	if nc := n.NodeClass(); nc != ua.NodeClassObject && nc != ua.NodeClassView {
+	if !hasEventNotifier(n) {
 		return ua.StatusBadNodeClassInvalid
 	}
 	bits := eventNotifierOf(n) | byte(ua.EventNotifierTypeSubscribeToEvents|ua.EventNotifierTypeHistoryRead)
@@ -293,10 +293,18 @@ func storedFields(filter *ua.EventFilter) map[string]bool {
 // EventNotifier and reads as 0 rather than as its low byte.
 func eventNotifierOf(n *Node) byte {
 	av, err := n.Attribute(ua.AttributeIDEventNotifier)
-	if err != nil || av == nil || av.Value == nil || av.Value.Value == nil {
+	if err != nil || av == nil {
 		return 0
 	}
-	switch v := av.Value.Value.Value().(type) {
+	return eventNotifierBits(av.Value)
+}
+
+// eventNotifierBits returns the EventNotifier of the attribute value dv.
+func eventNotifierBits(dv *ua.DataValue) byte {
+	if dv == nil || dv.Value == nil {
+		return 0
+	}
+	switch v := dv.Value.Value().(type) {
 	case byte:
 		return v
 	case int32:

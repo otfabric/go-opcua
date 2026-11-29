@@ -499,6 +499,9 @@ func (s *MonitoredItemService) checkItemsToCreate(ctx context.Context, sc *uasc.
 		} else {
 			checks[i].status = st
 		}
+		if checks[i].status == ua.StatusOK && it.ItemToMonitor.AttributeID == ua.AttributeIDEventNotifier {
+			checks[i].status = s.SubService.srv.eventNotifierStatus(it.ItemToMonitor.NodeID)
+		}
 	}
 	return checks
 }

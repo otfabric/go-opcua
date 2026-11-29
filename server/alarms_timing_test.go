@@ -295,7 +295,7 @@ func TestReAlarm(t *testing.T) {
 	// Returning to normal stops it; a new activation counts anew.
 	require.NoError(t, c.SetActive(false))
 	require.Zero(t, clk.Pending())
-	require.Equal(t, int16(3), c.State().ReAlarmRepeatCount)
+	require.Equal(t, int16(0), c.State().ReAlarmRepeatCount, "reset when the alarm returns to normal (Part 9 §5.8.2)")
 	require.NoError(t, c.SetActive(true))
 	require.Equal(t, int16(0), c.State().ReAlarmRepeatCount)
 	c.reAlarm(0) // a stale timer does nothing

@@ -279,9 +279,18 @@ func unencodable() *ua.BrowseResponse {
 			ReferenceTypeID: ua.NewNumericNodeID(0, 1),
 			BrowseName:      &ua.QualifiedName{},
 			DisplayName:     &ua.LocalizedText{},
+			// A NodeId of no type (Part 6 §5.2.2.9).
+			NodeID: &ua.ExpandedNodeID{NodeID: &invalidNodeID},
 		}},
 	}}}
 }
+
+// invalidNodeID is decoded from an encoding byte that is no NodeId type.
+var invalidNodeID = func() ua.NodeID {
+	var n ua.NodeID
+	_, _ = n.Decode([]byte{0x0f})
+	return n
+}()
 
 func TestChannelWriterCov_Defaults(t *testing.T) {
 	w := newChannelWriter(nil, nil, nil, 0, 0)

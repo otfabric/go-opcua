@@ -67,7 +67,10 @@ func TestMapNamespace_FixedAttributes(t *testing.T) {
 	assert.Equal(t, "k", read(ua.AttributeIDBrowseName).Value.QualifiedName().Name)
 	assert.Equal(t, int32(ua.NodeClassVariable), read(ua.AttributeIDNodeClass).Value.Value())
 	assert.Equal(t, byte(ua.AccessLevelTypeCurrentRead|ua.AccessLevelTypeCurrentWrite), read(ua.AttributeIDAccessLevel).Value.Value())
-	assert.Equal(t, byte(0), read(ua.AttributeIDEventNotifier).Value.Value())
+	// A Variable has no EventNotifier (Part 3 §5.6.2).
+	en := ns.Attribute(nid, ua.AttributeIDEventNotifier)
+	assert.Equal(t, ua.StatusBadAttributeIDInvalid, en.Status)
+	assert.Nil(t, en.Value)
 	assert.Equal(t, int32(-1), read(ua.AttributeIDValueRank).Value.Value())
 	assert.Equal(t, []uint32{}, read(ua.AttributeIDArrayDimensions).Value.Value())
 

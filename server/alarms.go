@@ -171,14 +171,18 @@ type ConditionConfig struct {
 	Name string
 	// Source is the SourceNode of the condition's events: the object or
 	// variable the condition is about. It gets a HasCondition and a
-	// HasComponent reference to the condition and becomes an event
-	// notifier. Required.
+	// HasComponent reference to the condition. An object becomes an event
+	// notifier (HasNotifier), a variable or method an event source
+	// (HasEventSource) of the Server object, unless another notifier refers
+	// to it already. Required.
 	Source *ua.NodeID
 	// SourceName is reported in the events. Default: the BrowseName of
 	// Source.
 	SourceName string
 	// Notifiers are further event notifiers that report the events of the
-	// condition, in addition to Source and the Server object.
+	// condition, in addition to Source, the Server object and the notifiers
+	// above them, which refer to them with HasNotifier or HasEventSource.
+	// They get the SubscribeToEvents bit of the EventNotifier attribute.
 	Notifiers []*ua.NodeID
 	// ConditionClassID / ConditionClassName classify the condition.
 	// Default: BaseConditionClassType.
@@ -414,7 +418,12 @@ var (
 	ErrConditionUnsupport = errors.New("server: condition type does not have this state")
 	ErrBranchUnknown      = errors.New("server: condition branch not found")
 	ErrTooManyBranches    = errors.New("server: too many condition branches")
+	ErrConditionSeverity  = errors.New("server: condition severity out of range (1 to 1000)")
 )
+
+// maxSeverity is the highest Severity: "values from 1 to 1000" (Part 5
+// §6.4.2).
+const maxSeverity = 1000
 
 // maxConditionBranches bounds the branches of a condition.
 const maxConditionBranches = 256
@@ -442,8 +451,12 @@ type conditionState struct {
 	acked, confirmed         bool
 	ackedTime, confirmedTime time.Time
 
-	active         bool
+	active bool
+	// activeTime is the TransitionTime of the ActiveState, that of the last
+	// re-alarm for an alarm that re-alarmed; activeSince is when it became
+	// active.
 	activeTime     time.Time
+	activeSince    time.Time
 	suppressed     bool
 	suppressedTime time.Time
 
@@ -522,8 +535,9 @@ type Condition struct {
 	isAck, isAlarm, isLimit, isExclusive, isNonExclusive, isOffNormal, isDialog bool
 	dialog                                                                      *dialogInfo
 
-	// targets are the notifiers whose event items receive the events.
-	targets []*ua.NodeID
+	// notifiers are the nodes that report the events, with those above
+	// them (targets): the source and ConditionConfig.Notifiers.
+	notifiers []*ua.NodeID
 	// table are the components of the instance.
 	table []condField
 	// nodes are the nodes of the instance; vars the variables, for change
@@ -549,6 +563,9 @@ type Condition struct {
 	// metricsTouched are the AlarmMetrics a change counted in, to notify
 	// after the change (mu).
 	metricsTouched []*AlarmMetrics
+	// actions are the actions of a change whose audit events are to be
+	// reported after the change (mu).
+	actions []conditionAudit
 }
 
 // alarmManager holds the conditions of a server.
@@ -637,6 +654,9 @@ func (s *Server) AddCondition(cfg ConditionConfig) (*Condition, error) {
 	if cfg.Name == "" {
 		return nil, errors.New("server: AddCondition: Name is required")
 	}
+	if cfg.Severity > maxSeverity {
+		return nil, ErrConditionSeverity
+	}
 	src := s.Node(cfg.Source)
 	if src == nil {
 		return nil, fmt.Errorf("server: AddCondition: source %v not found", cfg.Source)
@@ -686,21 +706,19 @@ func (s *Server) AddCondition(cfg ConditionConfig) (*Condition, error) {
 	if c.classID == nil {
 		c.classID = ua.NewNumericNodeID(0, id.BaseConditionClassType)
 	}
-	cn := cfg.ConditionClassName
-	if cn == "" {
-		cn = "BaseConditionClass"
+	// "ConditionClassName provides the DisplayName of the
+	// ConditionClassType" (Part 5 §6.4.2).
+	c.className = ua.NewLocalizedText(cfg.ConditionClassName)
+	if cfg.ConditionClassName == "" {
+		c.className = ua.NewLocalizedText("BaseConditionClassType")
 		if n := s.Node(c.classID); n != nil {
-			cn = n.BrowseName().Name
+			c.className = n.DisplayName()
 		}
 	}
-	c.className = ua.NewLocalizedText(cn)
-	c.targets = []*ua.NodeID{cfg.Source}
-	if !cfg.Source.Equal(ua.NewNumericNodeID(0, id.Server)) {
-		c.targets = append(c.targets, ua.NewNumericNodeID(0, id.Server))
-	}
+	c.notifiers = append([]*ua.NodeID{cfg.Source}, cfg.Notifiers...)
 	for _, n := range cfg.Notifiers {
-		if n != nil && !slices.ContainsFunc(c.targets, n.Equal) {
-			c.targets = append(c.targets, n)
+		if n != nil {
+			s.makeEventNotifier(n)
 		}
 	}
 
@@ -711,9 +729,11 @@ func (s *Server) AddCondition(cfg ConditionConfig) (*Condition, error) {
 	}
 	c.st = conditionState{
 		enabled: !cfg.Disabled, enabledTime: now, retain: cfg.Retain,
-		severity: sev, lastSeverity: sev, lastSeverityTime: now,
+		// LastSeverity: "Initially this Variable contains a zero value" (Part
+		// 9 §5.5.2).
+		severity: sev, lastSeverityTime: now,
 		message: ua.NewLocalizedText(cfg.Message), quality: ua.StatusOK, qualityTime: now,
-		comment: &ua.LocalizedText{}, acked: true, confirmed: true, lastResponse: -1,
+		comment: &ua.LocalizedText{}, commentTime: now, acked: true, confirmed: true, lastResponse: -1,
 		audibleEnabled: cfg.AudibleSound != nil,
 	}
 	if c.isDialog {
@@ -824,13 +844,16 @@ func (c *Condition) snapshotLocked(st *conditionState) ConditionState {
 
 // retainLocked is the Retain of the condition (Part 9 §5.5.2): false while
 // disabled; for the acknowledgeable types true while the condition waits for
-// an acknowledgement or confirmation, for alarms also while active.
+// an acknowledgement or confirmation, for alarms also while active, and while
+// one of its branches is retained.
 func (c *Condition) retainLocked() bool { return c.retainOfLocked(&c.st) }
 
 // retainOfLocked is the Retain of st, the state of the condition or of a
 // branch: a branch is retained while it waits for an acknowledgement or a
 // confirmation, a dialog while it is active, an alarm also while it is
-// active or latched.
+// active or latched, a condition with branches while one of them is: "The
+// retain bit on the current Event is True, as long as any ConditionBranches
+// require Operator input" (Part 9 §5.5.2).
 func (c *Condition) retainOfLocked(st *conditionState) bool {
 	if !c.st.enabled || st.deleted {
 		return false
@@ -841,11 +864,13 @@ func (c *Condition) retainOfLocked(st *conditionState) bool {
 	if !c.isAck {
 		return st.retain
 	}
-	r := !st.acked || (c.cfg.Confirmable && !st.confirmed)
-	if st.branchID == nil && c.isAlarm && (st.active || st.latched) {
-		r = true
+	if !st.acked || (c.cfg.Confirmable && !st.confirmed) {
+		return true
 	}
-	return r
+	if st.branchID != nil {
+		return false
+	}
+	return c.isAlarm && (st.active || st.latched) || slices.ContainsFunc(c.branches, c.retainOfLocked)
 }
 
 // Update changes the state of the condition and reports it in one event. A
@@ -893,6 +918,9 @@ func (c *Condition) commitLocked(u ConditionUpdate, now time.Time) {
 }
 
 func (c *Condition) checkUpdateLocked(u ConditionUpdate) error {
+	if u.Severity != nil && (*u.Severity == 0 || *u.Severity > maxSeverity) {
+		return ErrConditionSeverity
+	}
 	if (u.Active != nil || u.Suppressed != nil) && !c.isAlarm {
 		return ErrConditionNotAlarm
 	}
@@ -954,23 +982,27 @@ func (c *Condition) applyLocked(u ConditionUpdate, now time.Time) ([]*BaseEvent,
 		st.nonExclusive = *u.NonExclusiveLimits
 	}
 	if active != nil && *active != st.active {
-		since := st.activeTime
 		st.active, st.activeTime = *active, now
 		if c.firstGroup != nil {
 			others = c.firstGroup.noteActive(c, st.active)
 		}
 		if st.active {
+			st.activeSince = now
 			evs = c.annunciateLocked(evs, now)
-			st.reAlarmCount = 0
 			c.startReAlarmLocked()
 			c.metricsLocked(func(m *AlarmMetrics) { m.activated(now) })
 		} else {
 			c.stopReAlarmLocked()
+			// "The count is reset when an Alarm returns to normal" (Part 9
+			// §5.8.2).
+			st.reAlarmCount = 0
+			since := st.activeSince
 			c.metricsLocked(func(m *AlarmMetrics) { m.deactivated(now.Sub(since)) })
 			if st.shelving == OneShotShelved {
 				// A OneShotShelved alarm unshelves when it becomes
 				// inactive (Part 9 §5.8.10.1).
 				c.setShelvingLocked(Unshelved, 0, now)
+				c.actedLocked(uamethod.ShelvedStateMachineTypeUnshelve)
 			}
 		}
 	}
@@ -989,21 +1021,35 @@ func (c *Condition) applyLocked(u ConditionUpdate, now time.Time) ([]*BaseEvent,
 	}
 	if u.Acked != nil && *u.Acked != st.acked {
 		c.setAckedLocked(st, *u.Acked, now)
+		if st.acked {
+			c.actedLocked(uamethod.AcknowledgeableConditionTypeAcknowledge, st.eventArgs()...)
+		}
 	}
 	if u.Confirmed != nil && *u.Confirmed != st.confirmed {
 		st.confirmed, st.confirmedTime = *u.Confirmed, now
+		if st.confirmed {
+			c.actedLocked(uamethod.AcknowledgeableConditionTypeConfirm, st.eventArgs()...)
+		}
 	}
 	if u.Suppressed != nil && *u.Suppressed != st.suppressed {
 		st.suppressed, st.suppressedTime = *u.Suppressed, now
+		c.actedLocked(methodOf(st.suppressed, uamethod.AlarmConditionTypeSuppress, uamethod.AlarmConditionTypeUnsuppress))
 	}
 	if u.OutOfService != nil && *u.OutOfService != st.outOfService {
 		st.outOfService, st.outOfServiceTime = *u.OutOfService, now
+		c.actedLocked(methodOf(st.outOfService, uamethod.AlarmConditionTypeRemoveFromService, uamethod.AlarmConditionTypePlaceInService))
 	}
 	if u.Silenced != nil && *u.Silenced != st.silenced {
 		st.silenced, st.silenceTime = *u.Silenced, now
+		if st.silenced {
+			c.actedLocked(uamethod.AlarmConditionTypeSilence)
+		}
 	}
 	if u.Latched != nil && *u.Latched != st.latched {
 		st.latched, st.latchedTime = *u.Latched, now
+		if !st.latched {
+			c.actedLocked(uamethod.AlarmConditionTypeReset)
+		}
 	}
 	if u.Prompt != nil {
 		st.prompt = ua.NewLocalizedText(*u.Prompt)
@@ -1059,6 +1105,11 @@ func (c *Condition) setAckedLocked(st *conditionState, acked bool, now time.Time
 		c.metricsLocked(func(m *AlarmMetrics) { m.acknowledged(unacked) })
 	}
 	st.acked, st.ackedTime = acked, now
+	if acked && c.cfg.Silenceable && !st.silenced {
+		// "Acknowledging an Alarm shall automatically silence an Alarm" (Part
+		// 9 §5.8.2).
+		st.silenced, st.silenceTime = true, now
+	}
 }
 
 // Report reports the current state in a new event.
@@ -1127,6 +1178,7 @@ func (c *Condition) Enable() error {
 	if sc := c.setEnabled(true); sc != ua.StatusOK {
 		return sc
 	}
+	c.acted(uamethod.ConditionTypeEnable)
 	return nil
 }
 
@@ -1136,6 +1188,7 @@ func (c *Condition) Disable() error {
 	if sc := c.setEnabled(false); sc != ua.StatusOK {
 		return sc
 	}
+	c.acted(uamethod.ConditionTypeDisable)
 	return nil
 }
 
@@ -1233,10 +1286,14 @@ func (c *Condition) stateOfEventLocked(eventID []byte) *conditionState {
 	return nil
 }
 
+// targets returns the notifiers whose event items receive the events: the
+// Server Object, the notifiers of the condition and those above them.
+func (c *Condition) targets() []*ua.NodeID { return c.srv.notifierChain(c.notifiers) }
+
 // deliver hands an event of the condition to the event items of its
 // notifiers. emitMu must be held, mu not.
 func (c *Condition) deliver(ev *BaseEvent) {
-	for _, t := range c.targets {
+	for _, t := range c.targets() {
 		c.srv.emitEvent(t, ev, true)
 	}
 }
@@ -1248,9 +1305,10 @@ func (c *Condition) notifyChanges() {
 		c.srv.ChangeNotification(v)
 	}
 	c.mu.Lock()
-	touched := c.metricsTouched
-	c.metricsTouched = nil
+	touched, actions := c.metricsTouched, c.actions
+	c.metricsTouched, c.actions = nil, nil
 	c.mu.Unlock()
+	c.reportActions(actions)
 	for _, m := range touched {
 		m.notify()
 	}
@@ -1296,6 +1354,7 @@ func (c *Condition) shelveExpired(gen uint64) {
 	}
 	c.st.shelveTimer = nil
 	c.setShelvingLocked(Unshelved, 0, c.srv.now())
+	c.actedLocked(uamethod.ShelvedStateMachineTypeUnshelve)
 	ev := c.newEventLocked()
 	enabled := c.st.enabled
 	c.mu.Unlock()

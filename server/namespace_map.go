@@ -249,11 +249,10 @@ func (ns *MapNamespace) Attribute(n *ua.NodeID, a ua.AttributeID) *ua.DataValue 
 		dv.Status = ua.StatusOK
 		dv.EncodingMask |= ua.DataValueValue
 		dv.Value = ua.MustVariant(int32(ua.NodeClassVariable))
-		// nothing in this namespace has event notifiers
 	case ua.AttributeIDEventNotifier:
-		dv.Status = ua.StatusOK
-		dv.EncodingMask |= ua.DataValueValue
-		dv.Value = ua.MustVariant(byte(0))
+		// Objects and Views have it (Part 3 §5.4, §5.5.1); the keys of the
+		// map are Variables.
+		dv.Status = ua.StatusBadAttributeIDInvalid
 
 	// values are in section 5.1.2 of the standard.
 	// https://reference.opcfoundation.org/Core/Part6/v104/docs/5.1.2

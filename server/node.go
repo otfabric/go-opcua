@@ -197,11 +197,10 @@ func NewFolderNode(nodeID *ua.NodeID, name string) *Node {
 // with SetAttribute, which overrides these.
 func NewVariableNode(nodeID *ua.NodeID, name string, value any) *Node {
 	attr := Attributes{
-		ua.AttributeIDNodeClass:     DataValueFromValue(uint32(ua.NodeClassVariable)),
-		ua.AttributeIDBrowseName:    DataValueFromValue(browseNameIn(nodeID, name)),
-		ua.AttributeIDDisplayName:   DataValueFromValue(attrs.DisplayName(name, name)),
-		ua.AttributeIDDescription:   DataValueFromValue(&ua.LocalizedText{}),
-		ua.AttributeIDEventNotifier: DataValueFromValue(byte(0)), // EventNotifier is a Byte (Part 3 §5.5.1)
+		ua.AttributeIDNodeClass:   DataValueFromValue(uint32(ua.NodeClassVariable)),
+		ua.AttributeIDBrowseName:  DataValueFromValue(browseNameIn(nodeID, name)),
+		ua.AttributeIDDisplayName: DataValueFromValue(attrs.DisplayName(name, name)),
+		ua.AttributeIDDescription: DataValueFromValue(&ua.LocalizedText{}),
 	}
 	var val ValueFunc
 	switch f := value.(type) {

@@ -22,8 +22,10 @@ import (
 // AuditConditionSilenceEventType, AuditConditionResetEventType,
 // AuditConditionRespondEventType), refused calls too (Status false). The
 // SourceNode of the event is the ConditionId; it is reported to the
-// notifiers of the condition, as its events are. The Server object's
-// Auditing Property tells whether auditing is on.
+// notifiers of the condition, as its events are. A change that the server or
+// the application makes without a call reports the event of the method of the
+// same function (Part 9 §5.10.1). The Server object's Auditing Property tells
+// whether auditing is on.
 //
 // Audit events carry the user and the arguments of the call: an
 // AccessController that implements [EventAccessController] (the
@@ -108,10 +110,58 @@ func (c *Condition) audited(m *uamethod.Method, h MethodHandler) MethodHandler {
 	}
 }
 
+// conditionAudit is an action on a condition that no client requested: the
+// functionality of the method m, with the arguments of the audit event.
+type conditionAudit struct {
+	m    *uamethod.Method
+	args []*ua.Variant
+}
+
+// actedLocked records an action of the server or of the application, to be
+// audited after the change. mu must be held.
+func (c *Condition) actedLocked(m *uamethod.Method, args ...*ua.Variant) {
+	c.actions = append(c.actions, conditionAudit{m, args})
+}
+
+// reportActions reports the audit events of the actions: they "shall also be
+// notified if the functionality of such a Method is performed by some other
+// Server-specific means. In this case, the SourceName Property shall contain a
+// proper description of this internal means" (Part 9 §5.10.1), as
+// "Internal/Enable" (§5.10.3).
+func (c *Condition) reportActions(actions []conditionAudit) {
+	if !c.srv.auditing.Load() {
+		return
+	}
+	for _, a := range actions {
+		for _, e := range a.m.Events {
+			ev := c.auditEvent(context.Background(), a.m, e.ID, a.m.NodeID(0), a.args, nil, ua.StatusOK)
+			ev.SourceName = "Internal/" + calledMethodName(a.m.NodeID(0))
+			c.deliverAudit(ev)
+		}
+	}
+}
+
+// acted reports an action of the application.
+func (c *Condition) acted(m *uamethod.Method) { c.reportActions([]conditionAudit{{m: m}}) }
+
+// methodOf returns yes or, for a state that is off, no.
+func methodOf(on bool, yes, no *uamethod.Method) *uamethod.Method {
+	if on {
+		return yes
+	}
+	return no
+}
+
+// eventArgs are the arguments of an Acknowledge or Confirm of the last event
+// of st without a Comment.
+func (st *conditionState) eventArgs() []*ua.Variant {
+	return []*ua.Variant{ua.MustVariant(st.eventID), ua.MustVariant(&ua.LocalizedText{})}
+}
+
 // deliverAudit reports an audit event to the notifiers of the condition.
 func (c *Condition) deliverAudit(ev *BaseEvent) {
 	ev = c.srv.completeEvent(c.id, ev)
-	for _, t := range c.targets {
+	for _, t := range c.targets() {
 		c.srv.emitEvent(t, ev, true)
 	}
 }
