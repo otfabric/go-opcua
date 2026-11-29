@@ -4447,7 +4447,13 @@ type PubSubChange struct {
 	// [PubSubConfigurationUpdate.Moved]; nil for the other changes.
 	Moved []PubSubComponentMove
 
-	// top: the top-level fields changed too, which the hook does not see.
+	// top: the top-level fields, SecurityGroups or push targets changed too,
+	// which the hook does not see.
+
+	// applied: the change is a CloseAndUpdate, which updates the
+	// ConfigurationVersion also when it changed nothing.
+
+	// version is the ConfigurationVersion the change gives the configuration.
 
 	// ids are the components before the change by path, for a
 	// PubSubConfigurationRestorer; nil for another hook.
@@ -4540,7 +4546,8 @@ type PubSubConfigurationStore interface {
 	// apply. cfg leaves out the components with 0:NotPersisted TRUE and
 	// those a [PubSubComponentOwner] keeps; the store does not keep it. It has
 	// the PublishedDataSets, the Connections, Enabled, the
-	// DefaultSecurityKeyServices and the ConfigurationProperties.
+	// DefaultSecurityKeyServices, the ConfigurationProperties and the
+	// ConfigurationVersion.
 	StorePubSubConfiguration(ctx context.Context, cfg *ua.PubSubConfiguration2DataType, namespaces []string) error
 }
 ```
