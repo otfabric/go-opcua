@@ -346,12 +346,13 @@ func (l *stateLog) handle(ev pubsub.Event) {
 		return
 	}
 	from, to := ev.OldState, ev.Component.State
+	// Part 14 §6.2.1 Table 2.
 	legal := map[ua.PubSubState][]ua.PubSubState{
 		ua.PubSubStateDisabled:       {ua.PubSubStatePreOperational, ua.PubSubStatePaused},
 		ua.PubSubStatePaused:         {ua.PubSubStatePreOperational, ua.PubSubStateDisabled},
 		ua.PubSubStatePreOperational: {ua.PubSubStateOperational, ua.PubSubStateError, ua.PubSubStatePaused, ua.PubSubStateDisabled},
 		ua.PubSubStateOperational:    {ua.PubSubStateError, ua.PubSubStatePaused, ua.PubSubStateDisabled},
-		ua.PubSubStateError:          {ua.PubSubStateOperational, ua.PubSubStatePaused, ua.PubSubStateDisabled},
+		ua.PubSubStateError:          {ua.PubSubStateOperational, ua.PubSubStatePreOperational, ua.PubSubStatePaused, ua.PubSubStateDisabled},
 	}
 	ok := false
 	for _, s := range legal[from] {

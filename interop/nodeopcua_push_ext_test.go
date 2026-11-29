@@ -652,10 +652,10 @@ type queryDataSetJSON struct {
 	} `json:"values"`
 }
 
-func runNodeOpcuaQuery(t *testing.T, endpoint string, args ...string) (adapterResult, queryResult) {
+func runNodeOpcuaQuery(t *testing.T, endpoint string, nsIdx uint16, args ...string) (adapterResult, queryResult) {
 	t.Helper()
 	base := []string{"--type-definition", "nsu=" + interopNamespaceURI + ";s=QueryType",
-		"--data-to-return", ".Serial", "--data-to-return", "#BrowseName"}
+		"--data-to-return", fmt.Sprintf(".%d:Serial", nsIdx), "--data-to-return", "#BrowseName"}
 	res := runNodeOpcuaClientResult(t, endpoint, "query", append(base, args...)...)
 	var items []queryResult
 	if err := json.Unmarshal(res.Results, &items); err != nil || len(items) != 1 {
@@ -706,7 +706,7 @@ func TestGoServer_NodeOpcuaClient_Query(t *testing.T) {
 	endpoint, nsIdx := startQueryGoServer(t)
 
 	t.Run("coverage/query.first/node-opcua-client-to-go-server", func(t *testing.T) {
-		res, out := runNodeOpcuaQuery(t, endpoint)
+		res, out := runNodeOpcuaQuery(t, endpoint, nsIdx)
 		if !res.Success {
 			t.Fatalf("client query: %s %s", res.ServiceResult, res.Error)
 		}
@@ -722,7 +722,7 @@ func TestGoServer_NodeOpcuaClient_Query(t *testing.T) {
 	})
 
 	t.Run("coverage/query.next/node-opcua-client-to-go-server", func(t *testing.T) {
-		res, out := runNodeOpcuaQuery(t, endpoint, "--max-data-sets", "2")
+		res, out := runNodeOpcuaQuery(t, endpoint, nsIdx, "--max-data-sets", "2")
 		if !res.Success {
 			t.Fatalf("client query --max-data-sets 2: %s %s", res.ServiceResult, res.Error)
 		}
@@ -743,7 +743,7 @@ func TestGoServer_NodeOpcuaClient_Query(t *testing.T) {
 		assertQueryDataSets(t, out.QueryDataSets, nsIdx)
 
 		// ReleaseContinuationPoint: Good and no data.
-		res, out = runNodeOpcuaQuery(t, endpoint, "--max-data-sets", "2", "--release-continuation-point")
+		res, out = runNodeOpcuaQuery(t, endpoint, nsIdx, "--max-data-sets", "2", "--release-continuation-point")
 		if !res.Success || len(out.QueryNext) != 1 {
 			t.Fatalf("client query --release-continuation-point: %s %s, %d QueryNext", res.ServiceResult, res.Error, len(out.QueryNext))
 		}
