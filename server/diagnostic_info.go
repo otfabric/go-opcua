@@ -4,6 +4,7 @@ package server
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/otfabric/go-opcua/ua"
@@ -46,6 +47,16 @@ const (
 type diagBuilder struct {
 	table []string
 	index map[string]int32
+}
+
+// newDiagBuilder returns the builder of a response that has the string table
+// table.
+func newDiagBuilder(table []string) *diagBuilder {
+	b := &diagBuilder{}
+	for _, s := range table {
+		b.str(s)
+	}
+	return b
 }
 
 // str returns the index of s in the string table.
@@ -97,6 +108,81 @@ func (b *diagBuilder) info(bits uint32, st ua.StatusCode, additional string, inn
 	return d
 }
 
+// maxSymbolicID and maxLocalizedText are the maximum lengths of a symbolicId
+// and a localizedText (Part 4 §7.12).
+const (
+	maxSymbolicID    = 32
+	maxLocalizedText = 256
+)
+
+// fields returns the DiagnosticInfo of an event of UpdateEventDetails whose
+// fields, SelectClauses with the given names, are ignored or invalid: "The
+// symbolicId contains the index of each ignored field separated with a space
+// and the localizedText contains the symbolic names of the ignored fields"
+// (Part 11 §6.9.4.2). It names as many as fit. Nil for nothing to tell.
+func (b *diagBuilder) fields(bits uint32, clauses []int, names []string) *ua.DiagnosticInfo {
+	d := &ua.DiagnosticInfo{}
+	var ids, texts string
+	for _, c := range clauses {
+		ids = appendWord(ids, strconv.Itoa(c), maxSymbolicID)
+		name := names[c]
+		if name == historicalConditionIDKey {
+			name = "ConditionId"
+		}
+		texts = appendWord(texts, name, maxLocalizedText)
+	}
+	if bits&ua.ServiceLevelSymbolicID != 0 && ids != "" {
+		d.SymbolicID = b.str(ids)
+		d.EncodingMask |= ua.DiagnosticInfoSymbolicID
+	}
+	if bits&diagLocalizedText != 0 && texts != "" {
+		d.LocalizedText = b.str(texts)
+		d.EncodingMask |= ua.DiagnosticInfoLocalizedText
+	}
+	if d.EncodingMask == 0 {
+		return nil
+	}
+	return d
+}
+
+// appendWord returns the list s of words separated with a space with one word
+// more, and s where that is longer than limit.
+func appendWord(s, word string, limit int) string {
+	if s != "" {
+		word = s + " " + word
+	}
+	if len(word) > limit {
+		return s
+	}
+	return word
+}
+
+// fieldDiagnostics sets the DiagnosticInfos of the events of a HistoryUpdate
+// that name fields, as the ReturnDiagnostics mask of the request asks.
+func fieldDiagnostics(b *diagBuilder, mask uint32, res *ua.HistoryUpdateResult, a historyUpdateAudit) {
+	bits := (mask >> diagOperationShift) & diagLevelBits
+	for i, clauses := range a.fields {
+		d := b.fields(bits, clauses, a.fieldNames)
+		if d == nil {
+			continue
+		}
+		if res.DiagnosticInfos == nil {
+			res.DiagnosticInfos = emptyDiagnostics(len(a.fields))
+		}
+		res.DiagnosticInfos[i] = d
+	}
+}
+
+// emptyDiagnostics returns the DiagnosticInfos of n operations without
+// diagnostics.
+func emptyDiagnostics(n int) []*ua.DiagnosticInfo {
+	out := make([]*ua.DiagnosticInfo, n)
+	for i := range out {
+		out[i] = &ua.DiagnosticInfo{}
+	}
+	return out
+}
+
 // opDiag describes the outcome of one operation.
 type opDiag struct {
 	status ua.StatusCode
@@ -118,10 +204,7 @@ func (b *diagBuilder) ops(bits uint32, n int, op func(i int) opDiag) []*ua.Diagn
 			continue
 		}
 		if out == nil {
-			out = make([]*ua.DiagnosticInfo, n)
-			for j := range out {
-				out[j] = &ua.DiagnosticInfo{}
-			}
+			out = emptyDiagnostics(n)
 		}
 		out[i] = d
 	}
@@ -145,7 +228,7 @@ func addDiagnostics(req ua.Request, resp ua.Response) {
 	if rh == nil {
 		return
 	}
-	b := &diagBuilder{}
+	b := newDiagBuilder(rh.StringTable)
 	svc := hdr.ReturnDiagnostics & diagLevelBits
 	op := (hdr.ReturnDiagnostics >> diagOperationShift) & diagLevelBits
 	if svc != 0 && rh.ServiceResult != ua.StatusOK {
@@ -267,10 +350,25 @@ func operationDiagnostics(b *diagBuilder, bits uint32, req ua.Request, resp ua.R
 		})
 	case *ua.HistoryUpdateResponse:
 		r.DiagnosticInfos = b.ops(bits, len(r.Results), func(i int) opDiag {
-			if res := r.Results[i]; res != nil {
-				return opDiag{status: res.StatusCode}
+			res := r.Results[i]
+			if res == nil {
+				return opDiag{}
 			}
-			return opDiag{}
+			ops := b.ops(bits, len(res.OperationResults), func(j int) opDiag {
+				return opDiag{status: res.OperationResults[j]}
+			})
+			// The fields an event names (fieldDiagnostics) come first.
+			for j, d := range res.DiagnosticInfos {
+				if d == nil || d.EncodingMask == 0 || j >= len(res.OperationResults) {
+					continue
+				}
+				if len(ops) == 0 {
+					ops = emptyDiagnostics(len(res.OperationResults))
+				}
+				ops[j] = d
+			}
+			res.DiagnosticInfos = ops
+			return opDiag{status: res.StatusCode}
 		})
 	case *ua.CallResponse:
 		q, _ := req.(*ua.CallRequest)

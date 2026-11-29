@@ -190,6 +190,10 @@ type historyUpdateAudit struct {
 	newValues, oldValues []*ua.DataValue
 	oldEvents            []*ua.HistoryEventFieldList
 	inserted             [][]byte
+	// fields are, for each event, the SelectClauses that its DiagnosticInfo
+	// names, fieldNames their names (Part 11 §6.9.4.2).
+	fields     [][]int
+	fieldNames []string
 }
 
 // historyDetailsTypes are the DataTypes of the HistoryUpdateDetails, the

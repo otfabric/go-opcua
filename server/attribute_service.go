@@ -900,6 +900,7 @@ func (s *AttributeService) HistoryUpdate(ctx context.Context, sc *uasc.SecureCha
 	sess := s.srv.sb.Session(req.RequestHeader.AuthenticationToken)
 	historian, _ := s.srv.history()
 	results := make([]*ua.HistoryUpdateResult, len(req.HistoryUpdateDetails))
+	diags := &diagBuilder{}
 	for i, detailEO := range req.HistoryUpdateDetails {
 		var a historyUpdateAudit
 		// The HistoryProvider may take as long as its store needs.
@@ -909,10 +910,15 @@ func (s *AttributeService) HistoryUpdate(ctx context.Context, sc *uasc.SecureCha
 		if s.srv.auditsChanges() {
 			s.srv.auditHistoryUpdate(sess, req.RequestHeader, historyDetails(detailEO), results[i], a)
 		}
+		fieldDiagnostics(diags, req.RequestHeader.ReturnDiagnostics, results[i], a)
 	}
 
+	hdr := responseHeader(req.RequestHeader.RequestHandle, ua.StatusOK)
+	if len(diags.table) > 0 {
+		hdr.StringTable = diags.table
+	}
 	return &ua.HistoryUpdateResponse{
-		ResponseHeader:  responseHeader(req.RequestHeader.RequestHandle, ua.StatusOK),
+		ResponseHeader:  hdr,
 		Results:         results,
 		DiagnosticInfos: []*ua.DiagnosticInfo{},
 	}, nil

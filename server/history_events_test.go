@@ -5,6 +5,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -597,6 +598,108 @@ func TestHistoryUpdateEvents(t *testing.T) {
 		require.Equal(t, []ua.StatusCode{ua.StatusGoodDataIgnored}, r.OperationResults)
 		events, _, _ := h.ReadEvents(src.ID(), evAt(50), evAt(50), 0, nil, nil)
 		require.Nil(t, events[0].Fields["Severity"])
+	})
+
+	t.Run("diagnostics", func(t *testing.T) {
+		clause := func(typ uint32, attr ua.AttributeID, path ...string) *ua.SimpleAttributeOperand {
+			c := &ua.SimpleAttributeOperand{TypeDefinitionID: ua.NewNumericNodeID(0, typ), AttributeID: attr}
+			for _, p := range path {
+				c.BrowsePath = append(c.BrowsePath, &ua.QualifiedName{Name: p})
+			}
+			return c
+		}
+		f := &ua.EventFilter{SelectClauses: []*ua.SimpleAttributeOperand{
+			clause(id.BaseEventType, ua.AttributeIDValue, "EventType"),
+			clause(id.BaseEventType, ua.AttributeIDValue, "Time"),
+			clause(id.BaseEventType, ua.AttributeIDValue, "Severity"),
+			clause(id.ConditionType, ua.AttributeIDNodeID),
+			clause(id.ConditionType, ua.AttributeIDValue, "EnabledState", "Id"),
+			clause(id.BaseEventType, ua.AttributeIDDisplayName, "Message"),
+			clause(id.BaseEventType, ua.AttributeIDValue, "SourceNode"),
+			clause(id.BaseEventType, ua.AttributeIDValue, "EventId"),
+		}}
+		cond := ua.NewNumericNodeID(0, id.ConditionType)
+		ev := func(eventID, typ, tm, sev any) *ua.HistoryEventFieldList {
+			return &ua.HistoryEventFieldList{EventFields: []*ua.Variant{ua.MustVariant(typ), ua.MustVariant(tm), ua.MustVariant(sev),
+				ua.MustVariant(src.ID()), ua.MustVariant(true), ua.MustVariant("text"), ua.MustVariant(nil), ua.MustVariant(eventID)}}
+		}
+		do := func(mask uint32, d *ua.UpdateEventDetails) (*ua.ResponseHeader, *ua.HistoryUpdateResult) {
+			req := &ua.HistoryUpdateRequest{RequestHeader: reqHeader(), HistoryUpdateDetails: []*ua.ExtensionObject{ua.NewExtensionObject(d)}}
+			req.RequestHeader.ReturnDiagnostics = mask
+			resp, err := svc.HistoryUpdate(context.Background(), nil, req, 1)
+			require.NoError(t, err)
+			addDiagnostics(req, resp)
+			hr := resp.(*ua.HistoryUpdateResponse)
+			return hr.ResponseHeader, hr.Results[0]
+		}
+		rows := []*ua.HistoryEventFieldList{
+			ev([]byte("d1"), base, evAt(60), uint16(1)),
+			ev([]byte("d2"), cond, evAt(61), uint16(1)),
+			ev([]byte("d3"), "x", "y", uint16(1)),
+			ev([]byte("d1"), base, evAt(60), uint16(1)),
+			ev([]byte("d4"), ua.NewNumericNodeID(0, id.FolderType), evAt(60), uint16(1)),
+			nil,
+		}
+		want := []ua.StatusCode{ua.StatusGoodDataIgnored, ua.StatusGoodDataIgnored, ua.StatusBadInvalidArgument, ua.StatusBadEntryExists, ua.StatusBadTypeDefinitionInvalid, ua.StatusBadInvalidArgument}
+		h1, r := do(ua.OperationLevelAll, upd(ua.PerformUpdateTypeInsert, f, rows...))
+		require.Equal(t, want, r.OperationResults)
+		require.Len(t, r.DiagnosticInfos, len(rows))
+		d := h1.Diagnostic(r.DiagnosticInfos[0])
+		require.Equal(t, "3 4 5", d.SymbolicID)
+		require.Equal(t, "ConditionId EnabledState/Id Message", d.LocalizedText)
+		require.Empty(t, d.NamespaceURI, "the standard namespace is not allowed (Part 4 §7.12)")
+		require.Equal(t, "5", h1.Diagnostic(r.DiagnosticInfos[1]).SymbolicID)
+		d = h1.Diagnostic(r.DiagnosticInfos[2])
+		require.Equal(t, "0 1", d.SymbolicID)
+		require.Equal(t, "EventType Time", d.LocalizedText)
+		require.Equal(t, ua.StatusCodes[ua.StatusBadEntryExists].Text, h1.Diagnostic(r.DiagnosticInfos[3]).LocalizedText)
+		require.Empty(t, h1.Diagnostic(r.DiagnosticInfos[3]).SymbolicID)
+		require.NotNil(t, h1.Diagnostic(r.DiagnosticInfos[5]))
+		events, _, _ := h.ReadEvents(src.ID(), evAt(60), evAt(62), 0, nil, nil)
+		require.Nil(t, events[0].Fields[historicalConditionIDKey])
+		require.Nil(t, events[0].Fields["EnabledState/Id"])
+		require.Nil(t, events[0].Fields["Message"])
+		require.NotNil(t, events[1].Fields[historicalConditionIDKey])
+		require.Equal(t, true, events[1].field("EnabledState/Id"))
+
+		// Nothing without the mask, and only what it asks for.
+		h1, r = do(0, upd(ua.PerformUpdateTypeInsert, f, ev([]byte("d5"), base, evAt(62), uint16(1))))
+		require.Equal(t, []ua.StatusCode{ua.StatusGoodDataIgnored}, r.OperationResults)
+		require.Empty(t, r.DiagnosticInfos)
+		require.Empty(t, h1.StringTable)
+		h1, r = do(ua.OperationLevelLocalizedText, upd(ua.PerformUpdateTypeInsert, f, ev([]byte("d6"), base, evAt(62), uint16(1))))
+		require.Len(t, h1.StringTable, 1)
+		require.Equal(t, byte(ua.DiagnosticInfoLocalizedText), r.DiagnosticInfos[0].EncodingMask)
+
+		// Replace keeps the EventType of the event where it gives none.
+		rep := &ua.EventFilter{SelectClauses: f.SelectClauses[3:]}
+		one := func(eventID any) *ua.HistoryEventFieldList {
+			return &ua.HistoryEventFieldList{EventFields: ev(eventID, nil, nil, nil).EventFields[3:]}
+		}
+		h1, r = do(ua.OperationLevelAll, upd(ua.PerformUpdateTypeReplace, rep, one([]byte("d1")), one([]byte("d2")), one([]byte("none"))))
+		require.Equal(t, []ua.StatusCode{ua.StatusGoodDataIgnored, ua.StatusGoodDataIgnored, ua.StatusBadNoEntryExists}, r.OperationResults)
+		require.Equal(t, "0 1 2", h1.Diagnostic(r.DiagnosticInfos[0]).SymbolicID)
+		require.Equal(t, "2", h1.Diagnostic(r.DiagnosticInfos[1]).SymbolicID)
+		require.Empty(t, h1.Diagnostic(r.DiagnosticInfos[2]).SymbolicID)
+
+		// A list longer than a symbolicId or a localizedText has what fits.
+		long := &ua.EventFilter{SelectClauses: append([]*ua.SimpleAttributeOperand(nil), f.SelectClauses...)}
+		all := ev([]byte("d7"), base, evAt(63), uint16(1))
+		for range 40 {
+			long.SelectClauses = append(long.SelectClauses, clause(id.BaseEventType, ua.AttributeIDValue, strings.Repeat("n", 20)))
+			all.EventFields = append(all.EventFields, ua.MustVariant(int32(1)))
+		}
+		h1, r = do(ua.OperationLevelAll, upd(ua.PerformUpdateTypeInsert, long, all))
+		d = h1.Diagnostic(r.DiagnosticInfos[0])
+		require.Equal(t, "3 4 5 8 9 10 11 12 13 14 15 16", d.SymbolicID)
+		require.LessOrEqual(t, len(d.LocalizedText), 256)
+		require.True(t, strings.HasSuffix(d.LocalizedText, strings.Repeat("n", 20)))
+
+		// One that fails as a whole has no fields.
+		s.SetHistorian(shortEventProvider{status: ua.StatusBadOutOfMemory})
+		defer s.SetHistorian(h)
+		_, r = do(ua.OperationLevelAll, upd(ua.PerformUpdateTypeInsert, f, ev([]byte("d8"), base, evAt(64), uint16(1))))
+		require.Empty(t, r.DiagnosticInfos)
 	})
 
 	t.Run("too many operations", func(t *testing.T) {

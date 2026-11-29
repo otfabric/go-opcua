@@ -760,6 +760,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server, PubSub (a specification fix, OPC 10000-4 §7.27): the IndexRange of a PublishedVariable and the WriteIndexRange of a target variable have the results of Read and Write. `Bad_IndexRangeInvalid` is only for "invalid syntax of the NumericRange"; it was also the result for a value that could not be read (the status of the value now, `Bad_NodeIdUnknown` for a target that does not exist), for a target value that has nothing to write into (`Bad_IndexRangeNoData`), a received field without a value (`Bad_TypeMismatch`) and a target Attribute other than the Value (`Bad_WriteNotSupported`, §5.11.4.2). A range of another published Attribute is read.
 - server: the audit event of an event Replace or Update has the events before it as OldValues, with the fields of the SelectClauses (OPC 10000-11 §5.8.2), read with the `ReadEvents` of the history provider; they were null. That of a delete at times has the modified values and the Annotations it deletes, too ("A Server should report all deleted values", §5.8.7; "all raw values, ModifiedValues, and Annotations", §6.9.6.2).
 - server (a specification fix, OPC 10000-4 §7.12, "There are no symbolicIds provided for standard StatusCodes", "The symbolicId shall not contain StatusCodes", "The namespaceUri shall not be the standard OPC UA namespace"): the DiagnosticInfos of a response have no SymbolicId and no NamespaceUri; they had the name of the StatusCode in the namespace of OPC UA. A request that asks for symbolic ids only gets no DiagnosticInfos. The description of the StatusCode stays in the LocalizedText.
+- server, HistoryUpdate of events (a specification fix, OPC 10000-11 §6.9.4.2, "If the selectClause specifies fields which are not valid for the EventType or cannot be saved by the Historian then the related operationResults entry shall indicate Good_DataIgnored", §6.9.4.3): a field that the EventType of the event and its supertypes do not declare, a ConditionId of an event that is no Condition and an Attribute other than the Value of a Variable are ignored, with `Good_DataIgnored`; they were stored. It is `Good_DataIgnored` for a null value too. A Replace without EventType is checked against the EventType of the stored event.
 
 ### Fixed
 
@@ -806,6 +807,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - uafx (a specification fix, OPC 10000-6 §5.2.8): an ApplicationId (`ApplicationID`) whose field is a null or empty IdByteString stays that ("A Union with any field present is not a NULL value even if the value of the field itself is NULL"): `IDByteString` is an empty slice. It was decoded as the null union and encoded again without its SwitchField.
 - server: a keep-alive and a StatusChangeNotification could be sent to a Publish request whose HTTPS client had gone, and were lost; such a request is left out, as it is for a notification message.
 - server: `SetHistorian` panicked with a nil Reference, or one without its target, among the References of the AggregateFunctions folder.
+- server, HistoryUpdate of events: the DiagnosticInfos of the `operationResults` name the fields that are ignored (`Good_DataIgnored`) or of the wrong type (`Bad_InvalidArgument`), "The symbolicId contains the index of each ignored field separated with a space and the localizedText contains the symbolic names of the ignored fields" (OPC 10000-11 §6.9.4.2), as far as they fit into 32 and 256 characters (OPC 10000-4 §7.12). The other operations that fail have their description. With the bits of the ReturnDiagnostics mask only.
 
 ### Tests
 
@@ -1073,6 +1075,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server: the ranges in `TestPubSubCov_ReadPublished` and `TestPubSubCov_WriteTarget`, which asserted `Bad_IndexRangeInvalid`.
 - server: the event updates in `TestAuditHistoryEvents`, the delete at times in `TestAuditHistoryUpdate`, `TestAuditOldEventsUnavailable`.
 - `TestAddDiagnostics_Bits` and `TestDiagBuilder_Info` (`server`): no SymbolicId for a StatusCode, and no description longer than a localizedText may be. Changed as the clause asks: `TestAddDiagnostics_*` and `TestDiagnostics_ReturnDiagnostics` (`conformance`), which expected the name of the StatusCode as SymbolicId.
+- server: the diagnostics in `TestHistoryUpdateEvents`, `TestAddDiagnostics_HistoryUpdate`.
 
 ---
 

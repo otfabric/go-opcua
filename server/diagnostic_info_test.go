@@ -325,6 +325,27 @@ func TestDiagBuilder_Info(t *testing.T) {
 	require.Empty(t, subscriptionInfo(&ua.SetPublishingModeRequest{}, 3))
 }
 
+// TestAddDiagnostics_HistoryUpdate: the DiagnosticInfos of a HistoryUpdateResult
+// are those of its OperationResults, the ones that name fields first; those a
+// provider gives without a result are dropped.
+func TestAddDiagnostics_HistoryUpdate(t *testing.T) {
+	named := &ua.DiagnosticInfo{EncodingMask: ua.DiagnosticInfoLocalizedText}
+	resp := &ua.HistoryUpdateResponse{ResponseHeader: &ua.ResponseHeader{StringTable: []string{"Message"}}, Results: []*ua.HistoryUpdateResult{
+		{OperationResults: []ua.StatusCode{ua.StatusOK, ua.StatusGoodDataIgnored}, DiagnosticInfos: []*ua.DiagnosticInfo{nil, named, named}},
+		{OperationResults: []ua.StatusCode{ua.StatusBadNoEntryExists}},
+		{DiagnosticInfos: []*ua.DiagnosticInfo{named}},
+	}}
+	addDiagnostics(&ua.HistoryUpdateRequest{RequestHeader: &ua.RequestHeader{ReturnDiagnostics: ua.OperationLevelLocalizedText}}, resp)
+	h := resp.ResponseHeader
+	require.Equal(t, "Message", h.StringTable[0])
+	r := resp.Results[0].DiagnosticInfos
+	require.Len(t, r, 2)
+	require.Nil(t, h.Diagnostic(r[0]))
+	require.Equal(t, "Message", h.Diagnostic(r[1]).LocalizedText)
+	require.Equal(t, ua.StatusCodes[ua.StatusBadNoEntryExists].Text, h.Diagnostic(resp.Results[1].DiagnosticInfos[0]).LocalizedText)
+	require.Empty(t, resp.Results[2].DiagnosticInfos)
+}
+
 // FuzzAddDiagnostics builds the diagnostics of a Call with arbitrary
 // statuses and masks: every DiagnosticInfo must refer to the string table,
 // and there is either none or one per operation.

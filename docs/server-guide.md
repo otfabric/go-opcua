@@ -1788,6 +1788,10 @@ _ = s.EmitBaseEvent(pumpID, &server.BaseEvent{ /* ... */ })
   §5.4.2): its WhereClause selects the events stored, its SelectClauses the fields
   (EventId, EventType, SourceNode, Time and ReceiveTime always). Clients reading a field that is
   not stored get `Bad_NoData` for it. Without a filter whole events are stored.
+- A field of an `UpdateEventDetails` that the filter does not store or the EventType
+  does not declare is ignored: `Good_DataIgnored`, with the index and the name of the
+  field in the DiagnosticInfo of the event (Part 11 §6.9.4.2), as is a field of the
+  wrong type (`Bad_InvalidArgument`).
 - Reads follow Part 11 §6.5.2: the time range and its direction, `NumValuesPerNode`
   counting the events the WhereClause passes, session-bound continuation points that
   resume after the last event returned (events added meanwhile appear in later pages,
