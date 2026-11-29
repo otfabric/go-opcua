@@ -27,7 +27,7 @@
 
 Every service checks the number of operations of a request against the
 OperationLimits of the server (`WithOperationLimits`, default 32 each, a zero
-field is no limit) and fails a larger request with `BadTooManyOperations`.
+field is no limit) and fails a larger request with `BadTooManyOperations`. A request without operations is `BadNothingToDo`.
 The monitored item, continuation point and event queue limits are listed in
 [security.md](security.md#per-call-and-per-session-resource-limits).
 
