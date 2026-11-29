@@ -270,22 +270,26 @@ func (t *TrustListObject) readContent(masks ua.TrustListMasks) ([]byte, ua.Statu
 
 // open is Open: Read, or Write with EraseExisting on a writable list.
 func (t *TrustListObject) open(ctx context.Context, _ *MethodCaller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return openTrustList(ctx, t.file, args)
-}
-
-// openTrustList is Open of a TrustList: "If other modes are requested the
-// return code is Bad_NotSupported" (OPC 10000-12 §7.8.2.2).
-func openTrustList(ctx context.Context, f *FileObject, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	in, sc := unpackArguments[uamethod.FileTypeOpenInput](ctx, uamethod.FileTypeOpen, args)
-	if sc != ua.StatusOK {
+	if _, sc := trustListMode(ctx, args); sc != ua.StatusOK {
 		return nil, sc
 	}
-	if !slices.Contains(trustListModes, ua.OpenFileMode(in.Mode)) {
-		return nil, ua.StatusBadNotSupported
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.file.handleOpen(ctx, nil, nil, args)
+}
+
+// trustListMode returns the mode of Open of a TrustList: "If other modes are
+// requested the return code is Bad_NotSupported" (OPC 10000-12 §7.8.2.2).
+func trustListMode(ctx context.Context, args []*ua.Variant) (ua.OpenFileMode, ua.StatusCode) {
+	in, sc := unpackArguments[uamethod.FileTypeOpenInput](ctx, uamethod.FileTypeOpen, args)
+	if sc != ua.StatusOK {
+		return 0, sc
 	}
-	return f.handleOpen(ctx, nil, nil, args)
+	mode := ua.OpenFileMode(in.Mode)
+	if !slices.Contains(trustListModes, mode) {
+		return 0, ua.StatusBadNotSupported
+	}
+	return mode, ua.StatusOK
 }
 
 func (t *TrustListObject) openWithMasks(ctx context.Context, _ *MethodCaller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {

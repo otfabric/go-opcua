@@ -121,8 +121,9 @@ MessageReceiveTimeout the sequence numbers are kept.
 The sequence numbers a publisher sends start at 0 and are incremented by one for
 each message: those of the NetworkMessages of a WriterGroup, of the
 DataSetMessages of a DataSetWriter in both mappings (§7.2.3) and of the discovery
-announcements of a connection (§7.2.4.6.3). A keep-alive carries the number of the
-next DataSetMessage (§7.2.4.5.8).
+announcements of a PublisherId (§7.2.4.6.3), which its connections share and which
+goes on when its last connection is removed and one is added. A keep-alive
+carries the number of the next DataSetMessage (§7.2.4.5.8).
 
 A writer that is removed and added again while the runtime exists, which is what
 a change of a DataSetWriter, WriterGroup, PubSubConnection or PublishedDataSet
@@ -391,9 +392,11 @@ ActiveMQ Artemis.
   AddReaderGroup, AddDataSetReader, CloseAndUpdate of the configuration file)
   must be allowed to write each of its `TargetVariables`: `CheckWrite` of the
   AccessController and the CurrentWrite bit of AccessLevel / UserAccessLevel
-  for the Value, `CheckWrite` and the WriteMask / UserWriteMask bit for any
-  other Attribute (`Bad_UserAccessDenied`, `Bad_NotWritable`). A session that
-  adds published variables must be allowed to read them (`CheckRead`; the
+  for the Value, the permission of the Attribute (Part 3 §8.55,
+  `AttributeAccessController`, else `CheckWrite`) and the WriteMask /
+  UserWriteMask bit for any other Attribute (`Bad_UserAccessDenied`,
+  `Bad_NotWritable`). A session that adds published variables must be allowed
+  to read the Attribute of each (`CheckRead`, or the permission of it; the
   AddResults of AddPublishedDataItems, the call result of the template). A
   configuration made with the Go API is the operator's and is not checked.
 - the runtime writes a target Attribute other than the Value only where the
@@ -1088,9 +1091,20 @@ The rules:
   StandaloneSubscribedDataSets) carry no QoS.
 
 A DataSetReader with a `DatagramDataSetReaderTransportDataType` without a QoS
-is best effort and receives from the address of its PubSubConnection; an
-Address (§6.4.1.6.1) or a Topic (§6.4.1.6.4) in it is not supported and is
-refused.
+is best effort. Its Address "overwrites the Address on the PubSubConnection"
+(§6.4.1.6.1): the reader takes DataSetMessages from that address only, with the
+NetworkInterface in it. The URL is one of the transport of the connection. The
+runtime opens each Address once for the enabled readers of a connection that have
+it; while it cannot be opened they are in the Error state, and the runtime tries
+again after the retry interval (`WithRetryInterval`). Probes and Actions on it are
+ignored; announcements are taken from it, from the DiscoveryAddress and from the
+shared address of the connection. A UDP address belongs to one PubSubConnection
+(§7.3.2.1 to §7.3.2.3): an Address that another connection, or a reader of it,
+receives from is a `*ConfigError`. On Linux a socket also receives what is sent to
+the other multicast groups of its port that the host has joined: give the groups
+different ports, or the readers filters that tell the publishers apart. A Topic
+(§6.4.1.6.4) is refused: it is "the unique name of the data stream from the
+Publisher", and no field of a NetworkMessage in a datagram has it.
 
 Two `QosCategory` values are the same when they are equal after the ASCII
 letters of the scheme and the host of the URI are lower-cased (RFC 3986 §3.1,
@@ -1302,7 +1316,12 @@ The VerboseEncoding "is the recommended default encoding for DataSetMessages"
 which `DefaultJSONDataSetMessageContentMask` does not have, so that subscribers
 without DataSetMetaData find the UaType of each field. The fields of the
 VerboseEncoding have no UaType and UaTypeId where the DataSetMetaData has a
-concrete DataType, with and without RawData (§7.2.5.4.2): a subscriber needs the
+concrete DataType, with and without RawData (§7.2.5.4.2). The NodeIds of a
+DataSetMetaData with `Namespaces` are of these namespaces (§6.2.3.2.2), and are
+compared by URI with the NamespaceArray of `EncodeOptions` and `DecodeOptions`;
+without one they are taken as written. A Go type without
+`ua.RegisterDataTypeInfo` is the DataType whose StructureDescription has its
+encoding as DefaultEncodingId. A subscriber needs the
 DataSetMetaData, configured or from the metadata queue. Until that comes, a
 DataSetReader with a MetaDataQueueName does not deliver DataSetMessages with
 such fields (`VersionMismatches`; §6.2.9.4); one without queue and

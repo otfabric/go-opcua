@@ -283,7 +283,7 @@ New returns a Client that uses the session of c.
 func (g *Client) AddCertificate(ctx context.Context, cert []byte, trusted bool) error
 ```
 
-AddCertificate adds a certificate (DER) to the trusted certificates of the trust list (Part 12 §7.8.2.6). "Issuer Certificates cannot be added with this Method": a server refuses trusted false with Bad\_CertificateInvalid, and they are written with their CRLs by WriteTrustList. It refuses the call during a transaction, also one of the session, with Bad\_TransactionPending: WriteTrustList is the one to combine changes with.
+AddCertificate adds a certificate (DER) to the trusted certificates of the trust list (Part 12 §7.8.2.6). "Issuer Certificates cannot be added with this Method": a server refuses trusted false and CA certificates with Bad\_CertificateInvalid, and they are written with their CRLs by WriteTrustList. It refuses the call during a transaction, also one of the session, with Bad\_TransactionPending: WriteTrustList is the one to combine changes with.
 
 #### func (Client) ApplyChanges
 
@@ -411,7 +411,7 @@ WithTrustList returns a Client over the same session whose trust list methods us
 func (g *Client) WriteTrustList(ctx context.Context, tl *ua.TrustListDataType) (applyChangesRequired bool, err error)
 ```
 
-WriteTrustList writes tl to the TrustList file and closes it with CloseAndUpdate (Part 12 §7.8.2.3): the server replaces the lists that tl.SpecifiedLists names. It reports whether ApplyChanges must be called before the server uses the new trust list.
+WriteTrustList writes tl to the TrustList file and closes it with CloseAndUpdate (Part 12 §7.8.2.3): the server replaces the lists that tl.SpecifiedLists names. It reports whether ApplyChanges must be called before the server uses the new trust list. Open starts the transaction of the session (Part 12 §7.8.2.2): it stays open if WriteTrustList fails, until ApplyChanges or CancelChanges.
 
 ### type EnrollRequest
 

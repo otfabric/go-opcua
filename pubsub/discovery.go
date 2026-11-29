@@ -297,7 +297,7 @@ func (p *PubSub) openDiscovery(ctx context.Context, c *connection, gen uint64, t
 			} else if t, _, err := uadp.PeekType(m.Payload); err == nil && t != message.NetworkMessageDataSet {
 				// "It shall only be used for OPC UA discovery
 				// purposes" (Part 14 §7.3.2.1).
-				p.receiveOn(c, gen, m, true)
+				p.receiveOn(c, gen, m, true, nil)
 			}
 		})
 		if err != nil {

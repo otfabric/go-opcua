@@ -598,7 +598,8 @@ func TestPushUserTokenGroup(t *testing.T) {
 	// The user token trust list is managed like the others.
 	ctx, _ := adminCtx(s)
 	_, sc := pushCall(t, s, ctx, userTL, id.ServerConfigurationCertificateGroupsDefaultUserTokenGroupTrustListAddCertificate, p.CACert, true)
-	require.Equal(t, ua.StatusOK, sc)
+	require.Equal(t, ua.StatusBadCertificateInvalid, sc, "a CA certificate (Part 12 §7.8.2.6)")
+	trustIn(t, s, ctx, groupUserToken, p.CACert)
 	require.ErrorIs(t, v(p.IssuedCert), ua.StatusBadCertificateChainIncomplete, "not before ApplyChanges")
 	_, sc = pushCall(t, s, ctx, scObj, mApply)
 	require.Equal(t, ua.StatusOK, sc)
@@ -636,9 +637,11 @@ func TestPushGroupTrustListFiles(t *testing.T) {
 	_, sc = pushCall(t, s, ctx, httpsTL, id.ServerConfigurationCertificateGroupsDefaultHTTPSGroupTrustListWrite, h,
 		encodeTL(t, &ua.TrustListDataType{SpecifiedLists: uint32(ua.TrustListMasksTrustedCertificates), TrustedCertificates: [][]byte{p.CACert}}))
 	require.Equal(t, ua.StatusOK, sc)
-	// The application group's trust list can be changed meanwhile.
-	_, sc = tlCall(t, s, ctx, mAdd, p.CACert, true)
-	require.Equal(t, ua.StatusOK, sc)
+	// The application group's trust list can be changed meanwhile, but not
+	// with AddCertificate: Open started the transaction (Part 12 §7.8.2.2).
+	_, sc = tlCall(t, s, ctx, mAdd, p.StrangerCert, true)
+	require.Equal(t, ua.StatusBadTransactionPending, sc)
+	trustIn(t, s, ctx, groupApplication, p.CACert)
 	out, sc = pushCall(t, s, ctx, httpsTL, id.ServerConfigurationCertificateGroupsDefaultHTTPSGroupTrustListCloseAndUpdate, h)
 	require.Equal(t, ua.StatusOK, sc)
 	require.Equal(t, true, out[0].Value())
@@ -713,7 +716,7 @@ func TestPushResetToServerDefaults(t *testing.T) {
 	initial := s.TrustList()
 
 	// Change everything.
-	_, sc := tlCall(t, s, ctx, mAdd, p.CACert, true)
+	_, sc := tlCall(t, s, ctx, mAdd, p.StrangerCert, true)
 	require.Equal(t, ua.StatusOK, sc)
 	trustIn(t, s, ctx, groupUserToken, p.UserCert)
 	_, sc = replaceSelfSigned(t, s, ctx, defaultGroup, rsaType, "", nil, nil, 2, 0)
@@ -730,7 +733,7 @@ func TestPushResetToServerDefaults(t *testing.T) {
 	st.reset()
 
 	// A pending transaction, a CSR key and an open handle.
-	_, sc = tlCall(t, s, ctx, mRemove, gdsThumb(p.CACert), true)
+	_, sc = tlCall(t, s, ctx, mRemove, gdsThumb(p.StrangerCert), true)
 	require.Equal(t, ua.StatusOK, sc)
 	_, sc = pushCall(t, s, ctx, scObj, mCSR, defaultGroup, rsaType, "", true, make([]byte, 32))
 	require.Equal(t, ua.StatusOK, sc)
@@ -776,7 +779,7 @@ func TestPushResetToServerDefaults(t *testing.T) {
 	st.mu.Unlock()
 
 	// A failing store keeps everything.
-	_, sc = tlCall(t, s, ctx, mAdd, p.CACert, true)
+	_, sc = tlCall(t, s, ctx, mAdd, p.StrangerCert, true)
 	require.Equal(t, ua.StatusOK, sc)
 	_, sc = pushCall(t, s, ctx, scObj, mApply)
 	require.Equal(t, ua.StatusOK, sc)
@@ -840,7 +843,7 @@ func TestPushGroupStore(t *testing.T) {
 	st := &groupStore{}
 	s := newPushServer(t, PushManagement{Store: st})
 	ctx, _ := adminCtx(s)
-	_, sc := pushCall(t, s, ctx, httpsTL, id.ServerConfigurationCertificateGroupsDefaultHTTPSGroupTrustListAddCertificate, p.CACert, true)
+	_, sc := pushCall(t, s, ctx, httpsTL, id.ServerConfigurationCertificateGroupsDefaultHTTPSGroupTrustListAddCertificate, p.StrangerCert, true)
 	require.Equal(t, ua.StatusOK, sc)
 	der, sc := replaceSelfSigned(t, s, ctx, httpsGroup, nullNode, "CN=localhost", nil, nil, 2, 0)
 	require.Equal(t, ua.StatusOK, sc)
@@ -854,7 +857,7 @@ func TestPushGroupStore(t *testing.T) {
 	require.Empty(t, st.tls)
 
 	st.setErr(errors.New("disk full"))
-	_, sc = pushCall(t, s, ctx, httpsTL, id.ServerConfigurationCertificateGroupsDefaultHTTPSGroupTrustListRemoveCertificate, gdsThumb(p.CACert), true)
+	_, sc = pushCall(t, s, ctx, httpsTL, id.ServerConfigurationCertificateGroupsDefaultHTTPSGroupTrustListRemoveCertificate, gdsThumb(p.StrangerCert), true)
 	require.Equal(t, ua.StatusOK, sc)
 	_, sc = pushCall(t, s, ctx, scObj, mApply)
 	require.Equal(t, ua.StatusBadInternalError, sc)
@@ -876,7 +879,7 @@ func TestPushGroupStore(t *testing.T) {
 	rs := &recordingStore{}
 	s2 := newPushServer(t, PushManagement{Store: rs, ApplyImmediately: true})
 	ctx2, _ := adminCtx(s2)
-	_, sc = pushCall(t, s2, ctx2, httpsTL, id.ServerConfigurationCertificateGroupsDefaultHTTPSGroupTrustListAddCertificate, p.CACert, true)
+	_, sc = pushCall(t, s2, ctx2, httpsTL, id.ServerConfigurationCertificateGroupsDefaultHTTPSGroupTrustListAddCertificate, p.StrangerCert, true)
 	require.Equal(t, ua.StatusOK, sc)
 	_, sc = replaceSelfSigned(t, s2, ctx2, httpsGroup, nullNode, "CN=localhost", nil, nil, 2, 0)
 	require.Equal(t, ua.StatusOK, sc)
@@ -905,7 +908,7 @@ func TestPushTransactionDiagnostics(t *testing.T) {
 		require.Nil(t, dv.Value, nid)
 	}
 
-	_, sc := tlCall(t, s, ctx, mAdd, p.CACert, true)
+	_, sc := tlCall(t, s, ctx, mAdd, p.StrangerCert, true)
 	require.Equal(t, ua.StatusOK, sc)
 	trustIn(t, s, ctx, groupHTTPS, p.CACert)
 	_, sc = replaceSelfSigned(t, s, ctx, defaultGroup, rsaType, "", nil, nil, 2, 0)
@@ -930,26 +933,26 @@ func TestPushTransactionDiagnostics(t *testing.T) {
 	require.Equal(t, []*ua.ExtensionObject{}, value(id.ServerConfigurationTransactionDiagnosticsErrors))
 
 	// CancelChanges.
-	_, sc = tlCall(t, s, ctx, mRemove, gdsThumb(p.CACert), true)
+	_, sc = tlCall(t, s, ctx, mRemove, gdsThumb(p.StrangerCert), true)
 	require.Equal(t, ua.StatusOK, sc)
 	_, sc = pushCall(t, s, ctx, scObj, mCancel)
 	require.Equal(t, ua.StatusOK, sc)
 	require.Equal(t, ua.StatusBadRequestCancelledByClient, value(id.ServerConfigurationTransactionDiagnosticsResult))
 
 	// A transaction of a closed session is dropped by the next one.
-	_, sc = tlCall(t, s, ctx, mRemove, gdsThumb(p.CACert), true)
+	_, sc = tlCall(t, s, ctx, mRemove, gdsThumb(p.StrangerCert), true)
 	require.Equal(t, ua.StatusOK, sc)
 	require.NoError(t, s.sb.Close(sess.AuthTokenID))
 	other, _ := adminCtx(s)
 	_, sc = pushCall(t, s, other, scObj, mCancel)
 	require.Equal(t, ua.StatusBadNothingToDo, sc, "the closed session's transaction was cancelled")
 	require.Equal(t, ua.StatusBadSessionClosed, value(id.ServerConfigurationTransactionDiagnosticsResult))
-	_, sc = tlCall(t, s, other, mRemove, gdsThumb(p.CACert), true)
+	_, sc = tlCall(t, s, other, mRemove, gdsThumb(p.StrangerCert), true)
 	require.Equal(t, ua.StatusOK, sc)
 	s.push.mu.Lock()
 	s.push.tx.session = ua.NewStringNodeID(1, "gone")
 	s.push.mu.Unlock()
-	_, sc = tlCall(t, s, other, mAdd, p.IssuedCert, true)
+	_, sc = tlCall(t, s, other, mAdd, p.UserCert, true)
 	require.Equal(t, ua.StatusOK, sc)
 	inProgress()
 
@@ -1041,7 +1044,7 @@ func TestPushCertificateAlarms(t *testing.T) {
 	// A new trust list and a renewed certificate end the alarms.
 	s.push.now = time.Now
 	ctx, _ := adminCtx(s)
-	_, sc := tlCall(t, s, ctx, mAdd, p.CACert, true)
+	_, sc := tlCall(t, s, ctx, mAdd, p.StrangerCert, true)
 	require.Equal(t, ua.StatusOK, sc)
 	_, sc = replaceSelfSigned(t, s, ctx, defaultGroup, ua.NewNumericNodeID(0, firstType), "", nil, nil, 400, 0)
 	require.Equal(t, ua.StatusOK, sc)

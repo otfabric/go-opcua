@@ -101,8 +101,8 @@ func TestDatagramQos(t *testing.T) {
 		"reader null element":             {reader("x", nil), rpath + ": TransportSettings.DatagramQos[0]", "an element without a type"},
 		"reader unknown category":         {reader("opc.qos.cat://deadline"), rpath + ": TransportSettings.QosCategory", `"opc.qos.cat://deadline" is not supported`},
 		"reader null address":             {adjust: readerTS(ua.DatagramDataSetReaderTransportDataType{Address: &ua.ExtensionObject{TypeID: ua.NewTwoByteExpandedNodeID(0)}})},
-		"reader address":                  {readerTS(ua.DatagramDataSetReaderTransportDataType{Address: ua.NewExtensionObject(&ua.NetworkAddressURLDataType{})}), rpath + ": TransportSettings", "an Address of the reader is not supported"},
-		"reader unknown address":          {readerTS(ua.DatagramDataSetReaderTransportDataType{Address: further}), rpath + ": TransportSettings", "an Address of the reader is not supported"},
+		"reader address":                  {readerTS(ua.DatagramDataSetReaderTransportDataType{Address: ua.NewExtensionObject(&ua.NetworkAddressURLDataType{})}), rpath + ": TransportSettings.Address", "must be a NetworkAddressUrlDataType with a Url"},
+		"reader unknown address":          {readerTS(ua.DatagramDataSetReaderTransportDataType{Address: further}), rpath + ": TransportSettings.Address", "encoding TypeId"},
 		"reader topic":                    {readerTS(ua.DatagramDataSetReaderTransportDataType{Topic: "t"}), rpath + ": TransportSettings", "a Topic is not supported"},
 		"reader on a broker connection": {func(c *ua.PubSubConfigurationDataType) {
 			r := withReaderQos(c.Connections[0].ReaderGroups[0].DataSetReaders[0], "")

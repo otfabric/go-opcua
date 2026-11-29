@@ -106,19 +106,26 @@ func (d *DiagnosticInfo) Has(mask byte) bool {
 	return d.EncodingMask&mask == mask
 }
 
+// UpdateMask sets the EncodingMask from the members. "An index of -1 indicates
+// that there is no value for the string" (Part 6 §5.2.2.12) clears the bit of
+// an index, any other sets it. The index 0 is the first string of the
+// string table and also the zero value of a member nobody has set: its bit
+// stays as it is, so set it in the EncodingMask for a value built by hand.
 func (d *DiagnosticInfo) UpdateMask() {
+	mask := d.EncodingMask
 	d.EncodingMask = 0
-	if d.SymbolicID != 0 {
-		d.EncodingMask |= DiagnosticInfoSymbolicID
-	}
-	if d.NamespaceURI != 0 {
-		d.EncodingMask |= DiagnosticInfoNamespaceURI
-	}
-	if d.Locale != 0 {
-		d.EncodingMask |= DiagnosticInfoLocale
-	}
-	if d.LocalizedText != 0 {
-		d.EncodingMask |= DiagnosticInfoLocalizedText
+	for _, m := range []struct {
+		index int32
+		bit   uint8
+	}{
+		{d.SymbolicID, DiagnosticInfoSymbolicID},
+		{d.NamespaceURI, DiagnosticInfoNamespaceURI},
+		{d.Locale, DiagnosticInfoLocale},
+		{d.LocalizedText, DiagnosticInfoLocalizedText},
+	} {
+		if m.index != -1 && (m.index != 0 || mask&m.bit != 0) {
+			d.EncodingMask |= m.bit
+		}
 	}
 	if d.AdditionalInfo != "" {
 		d.EncodingMask |= DiagnosticInfoAdditionalInfo

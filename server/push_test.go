@@ -16,6 +16,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"math/big"
+	"net/url"
 	"sync"
 	"testing"
 	"time"
@@ -395,6 +396,73 @@ func testCRL(t *testing.T, ca *x509.Certificate, key crypto.Signer, serials ...*
 	return der
 }
 
+// TestPushOpenStartsTransaction: "the Server creates a new transaction or
+// continues an existing transaction if Open is called with the Write Mode bit
+// set" (Part 12 §7.8.2.2); one that fails, and with ApplyImmediately, starts
+// none.
+func TestPushOpenStartsTransaction(t *testing.T) {
+	p := pushPKI(t)
+	s := newPushServer(t, PushManagement{})
+	ctx, _ := adminCtx(s)
+	other, _ := adminCtx(s)
+	_, sc := tlCall(t, s, ctx, mOpen, byte(0x02))
+	require.Equal(t, ua.StatusBadNotSupported, sc)
+	_, sc = tlCall(t, s, ctx, mOpen, "x")
+	require.Equal(t, ua.StatusBadInvalidArgument, sc)
+	r, sc := tlCall(t, s, other, mOpen, byte(0x01))
+	require.Equal(t, ua.StatusOK, sc)
+	_, sc = tlCall(t, s, ctx, mOpen, byte(0x06))
+	require.Equal(t, ua.StatusBadNotWritable, sc, "open for reading")
+	require.Nil(t, s.push.tx)
+	_, sc = tlCall(t, s, other, mClose, r[0].Value())
+	require.Equal(t, ua.StatusOK, sc)
+
+	out, sc := tlCall(t, s, ctx, mOpen, byte(0x06))
+	require.Equal(t, ua.StatusOK, sc)
+	require.NotNil(t, s.push.tx)
+	tx := s.push.tx
+	_, sc = tlCall(t, s, ctx, mClose, out[0].Value())
+	require.Equal(t, ua.StatusOK, sc)
+	_, sc = tlCall(t, s, ctx, mAdd, p.StrangerCert, true)
+	require.Equal(t, ua.StatusBadTransactionPending, sc)
+	_, sc = pushCall(t, s, other, scObj, mApply)
+	require.Equal(t, ua.StatusBadSessionIDInvalid, sc)
+	_, sc = writeTrustList(t, s, ctx, encodeTL(t, &ua.TrustListDataType{SpecifiedLists: uint32(ua.TrustListMasksIssuerCertificates), IssuerCertificates: [][]byte{p.CACert}}))
+	require.Equal(t, ua.StatusOK, sc)
+	require.Same(t, tx, s.push.tx)
+	_, sc = pushCall(t, s, ctx, scObj, mCancel)
+	require.Equal(t, ua.StatusOK, sc)
+	require.Empty(t, s.TrustList().IssuerCertificates)
+
+	s = newPushServer(t, PushManagement{ApplyImmediately: true})
+	ctx, _ = adminCtx(s)
+	out, sc = tlCall(t, s, ctx, mOpen, byte(0x06))
+	require.Equal(t, ua.StatusOK, sc)
+	require.Nil(t, s.push.tx)
+	_, sc = tlCall(t, s, ctx, mClose, out[0].Value())
+	require.Equal(t, ua.StatusOK, sc)
+	_, sc = tlCall(t, s, ctx, mAdd, p.StrangerCert, true)
+	require.Equal(t, ua.StatusOK, sc)
+}
+
+// TestIsCACertificate: the cA flag of a CA certificate (Part 6 §6.2.4), and of a
+// self-signed application instance certificate with one (§6.2.2).
+func TestIsCACertificate(t *testing.T) {
+	uri := []*url.URL{{Scheme: "urn", Opaque: "x"}}
+	for _, c := range []struct {
+		cert x509.Certificate
+		want bool
+	}{
+		{x509.Certificate{RawIssuer: []byte{1}, RawSubject: []byte{1}, URIs: uri}, false},
+		{x509.Certificate{RawIssuer: []byte{1}, RawSubject: []byte{1}, BasicConstraintsValid: true}, false},
+		{x509.Certificate{RawIssuer: []byte{1}, RawSubject: []byte{1}, BasicConstraintsValid: true, IsCA: true}, true},
+		{x509.Certificate{RawIssuer: []byte{1}, RawSubject: []byte{1}, BasicConstraintsValid: true, IsCA: true, URIs: uri}, false},
+		{x509.Certificate{RawIssuer: []byte{1}, RawSubject: []byte{2}, BasicConstraintsValid: true, IsCA: true, URIs: uri}, true},
+	} {
+		require.Equal(t, c.want, isCACertificate(&c.cert))
+	}
+}
+
 func TestPushTransactions(t *testing.T) {
 	p := pushPKI(t)
 	s := newPushServer(t, PushManagement{})
@@ -403,15 +471,24 @@ func TestPushTransactions(t *testing.T) {
 
 	_, sc := tlCall(t, s, a, mAdd, p.StrangerCert, true)
 	require.Equal(t, ua.StatusOK, sc)
-	_, sc = tlCall(t, s, b, mAdd, p.CACert, true)
+	_, sc = tlCall(t, s, b, mAdd, p.UserCert, true)
 	require.Equal(t, ua.StatusBadTransactionPending, sc)
 	_, sc = pushCall(t, s, b, scObj, mCancel)
 	require.Equal(t, ua.StatusBadSessionIDInvalid, sc, "the session is not valid for the active transaction (Part 12 §7.10.11)")
 	// The session sees its own pending trust list.
-	_, sc = tlCall(t, s, a, mAdd, p.CACert, true)
+	_, sc = tlCall(t, s, a, mAdd, p.UserCert, true)
 	require.Equal(t, ua.StatusBadTransactionPending, sc, "also of its own (Part 12 §7.8.2.6)")
 	_, sc = tlCall(t, s, a, mRemove, gdsThumb(p.StrangerCert), true)
 	require.Equal(t, ua.StatusBadTransactionPending, sc, "also of its own (Part 12 §7.8.2.7)")
+	// "If a transaction is in progress on another Session then the Server shall
+	// return Bad_TransactionPending if Open is called with the Write Mode bit
+	// set" (Part 12 §7.8.2.2).
+	_, sc = tlCall(t, s, b, mOpen, byte(0x06))
+	require.Equal(t, ua.StatusBadTransactionPending, sc)
+	out, sc := tlCall(t, s, b, mOpen, byte(0x01))
+	require.Equal(t, ua.StatusOK, sc)
+	_, sc = tlCall(t, s, b, mClose, out[0].Value())
+	require.Equal(t, ua.StatusOK, sc)
 	_, sc = writeTrustList(t, s, a, encodeTL(t, &ua.TrustListDataType{SpecifiedLists: uint32(ua.TrustListMasksIssuerCertificates), IssuerCertificates: [][]byte{p.CACert}}))
 	require.Equal(t, ua.StatusOK, sc)
 	require.Contains(t, s.push.tx.trust[groupApplication].data.TrustedCertificates, p.StrangerCert)

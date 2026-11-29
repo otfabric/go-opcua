@@ -361,7 +361,8 @@ and the HeaderLayoutUri, see "RawData" and "Timing in the PublishingInterval" of
 [pubsub.md](pubsub.md).
 
 UDP addresses (v1.43.0): the default port, broadcast and the Address of a
-WriterGroup, see "UDP addresses" of [pubsub.md](pubsub.md).
+WriterGroup and of a DataSetReader, see "UDP addresses" and "Datagram QoS" of
+[pubsub.md](pubsub.md).
 
 Announcements (v1.43.0): those of changes and the cyclic DataSetWriter
 configuration, and the probe of a reader once it receives messages, see "UADP

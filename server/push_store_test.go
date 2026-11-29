@@ -86,7 +86,7 @@ func TestPushBatchStore(t *testing.T) {
 	s, _ := newCustomServer(t, PushManagement{Store: st}, ApplicationIdentity(p256.Cert, p256.Key))
 	ctx, _ := adminCtx(s)
 
-	_, sc := tlCall(t, s, ctx, mAdd, p.CACert, true)
+	_, sc := tlCall(t, s, ctx, mAdd, p.StrangerCert, true)
 	require.Equal(t, ua.StatusOK, sc)
 	trustIn(t, s, ctx, groupUserToken, p.UserCert)
 	tls, sc := replaceSelfSigned(t, s, ctx, httpsGroup, nullNode, "CN=localhost", nil, nil, 2, 0)
@@ -103,7 +103,7 @@ func TestPushBatchStore(t *testing.T) {
 	require.False(t, c.Reset)
 	require.Len(t, c.TrustLists, 2)
 	require.Equal(t, "DefaultApplicationGroup", c.TrustLists[0].Group)
-	require.Equal(t, [][]byte{p.ClientCert, p.CACert}, c.TrustLists[0].TrustList.TrustedCertificates)
+	require.Equal(t, [][]byte{p.ClientCert, p.StrangerCert}, c.TrustLists[0].TrustList.TrustedCertificates)
 	require.Equal(t, "DefaultUserTokenGroup", c.TrustLists[1].Group)
 	require.Equal(t, s.push.groups[groupApplication].lastUpdate.Load(), c.TrustLists[0].LastUpdateTime.UnixNano())
 	require.Len(t, c.Certificates, 2)
@@ -150,7 +150,7 @@ func TestPushBatchStoreFailure(t *testing.T) {
 	tls0 := s.HTTPSCertificate()
 
 	st.setFail(errors.New("disk full"))
-	_, sc := tlCall(t, s, ctx, mAdd, p.CACert, true)
+	_, sc := tlCall(t, s, ctx, mAdd, p.StrangerCert, true)
 	require.Equal(t, ua.StatusOK, sc)
 	_, sc = replaceSelfSigned(t, s, ctx, httpsGroup, nullNode, "CN=localhost", nil, nil, 2, 0)
 	require.Equal(t, ua.StatusOK, sc)
@@ -176,7 +176,7 @@ func TestPushBatchStoreFailure(t *testing.T) {
 	s2 := newPushServer(t, PushManagement{Store: st, ApplyImmediately: true})
 	ctx2, _ := adminCtx(s2)
 	st.setFail(errors.New("disk full"))
-	_, sc = pushCall(t, s2, ctx2, tlObj, mAdd, p.CACert, true)
+	_, sc = pushCall(t, s2, ctx2, tlObj, mAdd, p.StrangerCert, true)
 	require.Equal(t, ua.StatusBadInternalError, sc)
 	require.Nil(t, s2.push.tx)
 	require.Equal(t, [][]byte{p.ClientCert}, s2.TrustList().TrustedCertificates)
@@ -188,17 +188,17 @@ func TestPushBatchStoreFailure(t *testing.T) {
 	// ResetToServerDefaults keeps the pending transaction and changes
 	// nothing when the store fails.
 	st.setFail(nil)
-	_, sc = pushCall(t, s, ctx, tlObj, mAdd, p.CACert, true)
+	_, sc = pushCall(t, s, ctx, tlObj, mAdd, p.StrangerCert, true)
 	require.Equal(t, ua.StatusOK, sc)
 	_, sc = pushCall(t, s, ctx, scObj, mApply)
 	require.Equal(t, ua.StatusOK, sc)
-	_, sc = pushCall(t, s, ctx, tlObj, mRemove, gdsThumb(p.CACert), true)
+	_, sc = pushCall(t, s, ctx, tlObj, mRemove, gdsThumb(p.StrangerCert), true)
 	require.Equal(t, ua.StatusOK, sc)
 	st.setFail(errors.New("disk full"))
 	_, sc = pushCall(t, s, ctx, scObj, mReset)
 	require.Equal(t, ua.StatusBadInternalError, sc)
 	require.NotNil(t, s.push.tx)
-	require.Equal(t, [][]byte{p.ClientCert, p.CACert}, s.TrustList().TrustedCertificates)
+	require.Equal(t, [][]byte{p.ClientCert, p.StrangerCert}, s.TrustList().TrustedCertificates)
 }
 
 // restoreServer returns a server whose store restores c.

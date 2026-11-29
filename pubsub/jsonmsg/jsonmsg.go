@@ -211,10 +211,17 @@ func (o *DecodeOptions) maxFields() int {
 }
 
 func (o *DecodeOptions) codecOptions() []ua.CodecOption {
-	if o == nil || o.NamespaceArray == nil {
+	if o.namespaces() == nil {
 		return nil
 	}
 	return []ua.CodecOption{ua.WithNamespaceArray(o.NamespaceArray)}
+}
+
+func (o *DecodeOptions) namespaces() []string {
+	if o == nil {
+		return nil
+	}
+	return o.NamespaceArray
 }
 
 // MetaDataMessage is a "ua-metadata" message (Part 14 §7.2.5.5.2).

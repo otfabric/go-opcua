@@ -59,7 +59,7 @@ three forms, even mixed in one document.
 |------|:------:|:------:|------------|
 | `ua.JSONCompact` (default) | ✅ | ✅ | 1.05.04 Compact. Structure fields with a default value are omitted, enumerations are numbers, a StatusCode is `{"Code":n}`. **This is what open62541 1.5 reads and writes.** |
 | `ua.JSONVerbose` | ✅ | ✅ | 1.05.04 Verbose. All fields are written, enumerations are `"Name_Value"` strings, a StatusCode carries its `Symbol`. |
-| `ua.JSONLegacyReversible` | ✅ | ✅ | 1.04 reversible (Annex H of 1.05; `UA_ENABLE_JSON_ENCODING_LEGACY` in open62541). NodeIds, QualifiedNames, Variants and ExtensionObjects are objects (`{"IdType":1,"Id":"x","Namespace":2}`, `{"Type":6,"Body":5}`), a StatusCode is a number. |
+| `ua.JSONLegacyReversible` | ✅ | ✅ | 1.04 reversible (Annex H of 1.05; `UA_ENABLE_JSON_ENCODING_LEGACY` in open62541). NodeIds, QualifiedNames, Variants and ExtensionObjects are objects (`{"IdType":1,"Id":"x","Namespace":2}`, `{"Type":6,"Body":5}`), a StatusCode is a number, Good only in an array (§H.4). |
 | `ua.JSONLegacyNonReversible` | ✅ | — | 1.04 non-reversible. Drops type information (a Variant is just its value, a matrix is nested arrays, a LocalizedText just its text) and so cannot be decoded. |
 
 How the built-in types look in the two 1.05 forms:
@@ -79,7 +79,8 @@ How the built-in types look in the two 1.05 forms:
 | Variant | `{"UaType":6,"Value":[1,2,3,4],"Dimensions":[2,2]}` - a matrix is a flat array plus dimensions |
 | DataValue | the Variant members plus `Status`, `SourceTimestamp`, `SourcePicoseconds`, `ServerTimestamp`, `ServerPicoseconds` |
 | ExtensionObject | the structure's fields plus `"UaTypeId"` (the **DataType** NodeId); a body that is not JSON is `{"UaTypeId":..,"UaEncoding":1,"UaBody":"<base64>"}` (2 = XML) |
-| Enumeration | number (Compact) or `"Running_0"` (Verbose) |
+| Enumeration | number (Compact) or `"Running_0"` (Verbose; a value without a name is `"77"`, in a Variant it is a number) |
+| OptionSet | the number, one of 64 bits a decimal string |
 | Structure | object with the field names of the specification (`"NodeId"`, not the Go `NodeID`) |
 
 Things worth knowing:
@@ -125,7 +126,12 @@ Things worth knowing:
   when decoding. In JSON a member that holds its default value (Status Good, a
   null DateTime, 0 picoseconds, a null Value; the index -1, an empty text,
   InnerStatusCode Good) is not written, in none of the forms, whatever the mask
-  (§5.4.2.13, §5.4.2.18). Call `UpdateMask()` on values you build by hand.
+  (§5.4.2.13, §5.4.2.18). The binary encoding leaves out a null Value, Status
+  Good and a null timestamp with its picoseconds (§5.2.2.17 Table 27); the XML
+  schema only allows it (§5.3.1.18), XML follows the mask. Call `UpdateMask()`
+  on values you build by hand. In a `DiagnosticInfo` the index -1 is no string
+  (§5.2.2.12) and 0, the first string and the zero value in Go, is one if its
+  bit is set: `UpdateMask()` keeps that bit.
 
 ## XML
 

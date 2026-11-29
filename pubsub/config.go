@@ -335,8 +335,15 @@ func Validate(cfg *ua.PubSubConfigurationDataType) error {
 			return configErr(path, "duplicate name")
 		}
 		connNames[c.Name] = true
-		if a := udpAddress(c); a != "" {
-			if other, dup := udpAddrs[a]; dup {
+		for i, a := range udpAddresses(c) {
+			if a == "" {
+				continue
+			}
+			if other, dup := udpAddrs[a]; dup && other != c.Name {
+				path += ": Address"
+				if i > 0 {
+					path += " of a DataSetReader"
+				}
 				return duplicateAddress(path, other)
 			}
 			udpAddrs[a] = c.Name
@@ -345,13 +352,12 @@ func Validate(cfg *ua.PubSubConfigurationDataType) error {
 	return nil
 }
 
-// udpAddress identifies the Address of a UDP connection, whatever the notation
+// udpAddressOf identifies the Address of a UDP connection, whatever the notation
 // of its URL: a multicast group, a broadcast address or the receive port of
 // unicast. It is "" for another transport, and for the unicast host that the
 // WriterGroups without an Address of their own send to: that Address, an
 // extension of the library, is a destination, where Part 14 has localhost.
-func udpAddress(c *ua.PubSubConnectionDataType) string {
-	url, iface, _ := connectionURL(c)
+func udpAddressOf(url, iface string) string {
 	host, port, err := udp.ParseURL(url)
 	if err != nil || (!sharedAddress(url) && !unicastLocalhost(url)) {
 		return ""
@@ -366,7 +372,7 @@ func udpAddress(c *ua.PubSubConnectionDataType) string {
 // PubSubConnection for UDP shall have a unique Address across all
 // PubSubConnections of an OPC UA Application" (Part 14 §7.3.2.1).
 func duplicateAddress(path, other string) error {
-	return configErr(path+": Address", "is that of connection %q: the Address of a UDP connection is unique", other)
+	return configErr(path, "is that of connection %q: the Address of a UDP connection is unique", other)
 }
 
 func validatePublishedDataSet(path string, pds *ua.PublishedDataSetDataType) error {
@@ -634,6 +640,11 @@ func validateConnection(path string, c *ua.PubSubConnectionDataType, pds dataSet
 		}
 		if err := checkNotDiscovery(rpath, url); err != nil {
 			return err
+		}
+		for _, r := range rg.DataSetReaders {
+			if err := checkReaderAddress(fmt.Sprintf("%s: reader %q", rpath, r.Name), url, iface, r); err != nil {
+				return err
+			}
 		}
 		if err := checkReaderAuth(rpath, c.TransportSettings, rg); err != nil {
 			return err

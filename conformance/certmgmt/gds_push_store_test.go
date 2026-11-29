@@ -157,7 +157,7 @@ func TestGDSPush_FileStoreFailedCommit(t *testing.T) {
 	_, g := pushAdminClient(t, url)
 
 	for _, fault := range []storetest.Fault{storetest.FailNotCommitted, storetest.FailLost, storetest.FailApplied} {
-		require.NoError(t, g.AddCertificate(ctx, p.caCert, true))
+		trustCA(t, g, p.caCert)
 		faulty.FailApply(fault)
 		require.ErrorIs(t, g.ApplyChanges(ctx), ua.StatusBadInternalError, "fault %d", fault)
 		require.Equal(t, [][]byte{p.clientCert}, srv.TrustList().TrustedCertificates)
@@ -175,7 +175,7 @@ func TestGDSPush_FileStoreFailedCommit(t *testing.T) {
 	// The store is fenced by the last fault; the next ApplyChanges
 	// settles it, writes the state before the fault back and applies.
 	require.True(t, st.Status().Fenced)
-	require.NoError(t, g.AddCertificate(ctx, p.caCert, true))
+	trustCA(t, g, p.caCert)
 	require.NoError(t, g.ApplyChanges(ctx))
 	require.False(t, st.Status().Fenced)
 	_, err = pushDial(t, url, ua.MessageSecurityModeSignAndEncrypt, p.issuedCert, p.issuedKey, false)
@@ -235,7 +235,7 @@ func TestGDSPush_FileStoreConcurrent(t *testing.T) {
 	_, a := pushAdminClient(t, url)
 	_, b := pushAdminClient(t, url)
 
-	require.NoError(t, a.AddCertificate(ctx, p.caCert, true))
+	trustCA(t, a, p.caCert)
 	require.ErrorIs(t, b.AddCertificate(ctx, p.userCert, true), ua.StatusBadTransactionPending)
 	require.ErrorIs(t, b.ApplyChanges(ctx), ua.StatusBadSessionIDInvalid, "the session is not valid for the active transaction (Part 12 §7.10.9)")
 

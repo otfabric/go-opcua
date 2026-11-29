@@ -67,14 +67,16 @@ type connection struct {
 	shared bool
 	dtc    transport.Connection
 	// reasm reassembles the chunked NetworkMessages the connection
-	// receives; annSeq numbers its discovery announcements and limiter
+	// receives; annSeq numbers the announcements of its PublisherId and limiter
 	// bounds those sent in answer to probes.
 	reasm  *uadp.Reassembler
-	annSeq atomic.Uint32
+	annSeq *atomic.Uint32
 	// nonces are the MessageNonce sequence numbers of the secured
 	// messages the connection received (see nonceTracker).
 	nonces  *nonceTracker
 	limiter *discoveryLimiter
+	// receivers are the open addresses of the DataSetReaders.
+	receivers map[receiveAddress]*addressReceiver
 	// delayed are the announcements that wait for the limiter, answers is
 	// the timer of the next one.
 	delayed map[discoveryKey]*probeAnswer
@@ -237,6 +239,7 @@ type dataSetReader struct {
 	cfg      *ua.DataSetReaderDataType
 	pub      message.PublisherID
 	hasPub   bool
+	at       receiveAddress
 	enc      encoding
 	md       *ua.DataSetMetaDataType
 	brokerTS *ua.BrokerDataSetReaderTransportDataType
@@ -560,8 +563,10 @@ func (p *PubSub) addConnectionLocked(in *ua.PubSubConnectionDataType) (Component
 		if c.name == in.Name {
 			return 0, fmt.Errorf("pubsub: %s: duplicate name: %w", path, ua.StatusBadBrowseNameDuplicated)
 		}
-		if a := udpAddress(in); a != "" && a == udpAddress(c.cfg) {
-			return 0, duplicateAddress(path, c.name)
+	}
+	for _, a := range udpAddresses(in) {
+		if other := p.receives(a, nil); other != "" {
+			return 0, duplicateAddress(path+": Address", other)
 		}
 	}
 	cfg, err := clone(in)
@@ -586,6 +591,7 @@ func (p *PubSub) addConnectionLocked(in *ua.PubSubConnectionDataType) (Component
 	c.nonces = newNonceTracker()
 	c.limiter = newDiscoveryLimiter()
 	c.gzip = jsonCompressed(cfg)
+	c.annSeq = p.seqs.takeAnnouncements(c, p.conns)
 	p.conns = append(p.conns, c)
 	p.comps[c.id] = c
 	p.emit(Event{Type: EventAdded, Component: c.info()})
@@ -631,6 +637,7 @@ func (p *PubSub) removeConnectionLocked(c *connection) {
 			break
 		}
 	}
+	p.seqs.keepAnnouncements(c, p.conns)
 	delete(p.comps, c.id)
 	c.state = ua.PubSubStateDisabled
 	p.emit(Event{Type: EventRemoved, Component: c.info()})
@@ -1066,6 +1073,13 @@ func (p *PubSub) addReaderLocked(g *readerGroup, in *ua.DataSetReaderDataType) (
 	if err := checkQueueAuth(path, g.conn.cfg.TransportSettings, in.TransportSettings); err != nil {
 		return 0, err
 	}
+	if err := checkReaderAddress(path, g.conn.url, g.conn.iface, in); err != nil {
+		return 0, err
+	}
+	at := readerAddress(g.conn.url, g.conn.iface, in)
+	if other := p.receives(udpAddressOf(at.url, at.iface), g.conn); other != "" {
+		return 0, duplicateAddress(path+": TransportSettings.Address", other)
+	}
 	for _, r := range g.readers {
 		if r.name == in.Name {
 			return 0, fmt.Errorf("pubsub: %s: duplicate name: %w", path, ua.StatusBadBrowseNameDuplicated)
@@ -1087,6 +1101,7 @@ func (p *PubSub) addReaderLocked(g *readerGroup, in *ua.DataSetReaderDataType) (
 		enc:     readerEncoding(g.conn.cfg.TransportProfileURI, cfg.MessageSettings),
 		timeout: duration(cfg.MessageReceiveTimeout),
 		md:      cfg.DataSetMetaData,
+		at:      at,
 		streams: map[streamKey]*stream{},
 		meta:    probing{info: message.InformationDataSetMetaData},
 		conf:    probing{info: message.InformationDataSetWriterConfig},

@@ -189,7 +189,7 @@ func TestGDSPush_PFXAndAlarms(t *testing.T) {
 	}
 	_, err = g.UpdateCertificate(ctx, update)
 	require.ErrorIs(t, err, ua.StatusBadCertificateChainIncomplete, "Part 12 §7.10.5: the issuers are those of the trust list")
-	require.NoError(t, g.AddCertificate(ctx, src.CACert, true))
+	trustCA(t, g, src.CACert)
 	required, err := g.UpdateCertificate(ctx, update)
 	require.NoError(t, err)
 	require.True(t, required)

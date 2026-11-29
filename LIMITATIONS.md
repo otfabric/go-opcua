@@ -471,8 +471,8 @@ behaviour you may notice, and the deviations of peers are in
 - PubSub Actions over UDP: a host name in the ResponseAddress of a request
   (OPC 10000-14 §7.3.2.3) is refused, so that a request does not have the
   Responder look up names (docs/pubsub.md#actions).
-- PubSub DataSetReaders: an Address or a Topic in a
-  DatagramDataSetReaderTransportDataType (OPC 10000-14 §6.4.1.6) is refused.
+- PubSub DataSetReaders: a Topic in a DatagramDataSetReaderTransportDataType
+  (OPC 10000-14 §6.4.1.6.4) is refused, as no field of a datagram has it.
 - A server whose PubSub configuration has a datagram QoS, or TransportSettings
   the runtime does not execute, does not start
   (`server.WithPubSub`, `server.WithPubSubStore`), although Part 14 prohibits

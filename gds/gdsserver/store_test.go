@@ -155,7 +155,8 @@ func TestStore_Failures(t *testing.T) {
 	failOn(e.store, "PutMeta")
 	push := gds.New(e.dial(dialOpts{user: userCAAdmin}))
 	push.TrustList = e.gds.node(gdsid.DirectoryCertificateGroupsDefaultApplicationGroupTrustList)
-	require.Error(t, push.AddCertificate(ctx, pkiOf(t).CACert, true))
+	require.ErrorIs(t, push.AddCertificate(ctx, pkiOf(t).CACert, true), ua.StatusBadCertificateInvalid)
+	require.Error(t, push.AddCertificate(ctx, pkiOf(t).StrangerCert, true))
 }
 
 func TestAttach_Errors(t *testing.T) {
@@ -353,7 +354,7 @@ func TestTrustListObject(t *testing.T) {
 	}
 	ca := client(dialOpts{user: userCAAdmin})
 	extra := pkiOf(t).ECC.CAs[testpki.CurveP384].Cert
-	require.NoError(t, ca.AddCertificate(ctx, extra, true))
+	trustCA(t, ca, extra)
 	tl, err := client(dialOpts{user: userSecurityAdmin}).ReadTrustList(ctx, ua.TrustListMasksAll)
 	require.NoError(t, err)
 	require.Contains(t, tl.TrustedCertificates, extra)
@@ -514,7 +515,7 @@ func TestClose(t *testing.T) {
 	_, err = self.FindApplications(ctx, testClientURI)
 	require.ErrorIs(t, err, ua.StatusBadShutdown)
 	require.ErrorIs(t, e.gds.ApproveRequest(ctx, e.gds.RequestID(reqID), true), ErrClosed)
-	require.ErrorIs(t, push.AddCertificate(ctx, pkiOf(t).CACert, true), ua.StatusBadShutdown)
+	require.ErrorIs(t, push.AddCertificate(ctx, pkiOf(t).StrangerCert, true), ua.StatusBadShutdown)
 	clk.advance(2 * time.Hour)
 	require.Equal(t, before.TrustedCrls, e.gds.TrustList().TrustedCrls, "no CRL is renewed")
 }

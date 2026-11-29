@@ -4,6 +4,8 @@ package ua
 
 import (
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestDiagnosticInfo(t *testing.T) {
@@ -160,4 +162,24 @@ func TestDiagnosticInfoUpdateMask(t *testing.T) {
 			t.Fatalf("encoding mask: got 0x%02x, want 0x%02x", d.EncodingMask, wantBits)
 		}
 	})
+}
+
+// TestDiagnosticInfoUpdateMaskIndex: "An index of -1 indicates that there is no
+// value for the string" (OPC 10000-6 §5.2.2.12); the index 0 is a string if
+// its bit is set.
+func TestDiagnosticInfoUpdateMaskIndex(t *testing.T) {
+	none := &DiagnosticInfo{EncodingMask: 0x7f, SymbolicID: -1, NamespaceURI: -1, Locale: -1, LocalizedText: -1}
+	none.UpdateMask()
+	require.Zero(t, none.EncodingMask)
+
+	var first DiagnosticInfo
+	_, err := first.Decode([]byte{0x0f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0})
+	require.NoError(t, err)
+	first.AdditionalInfo = "x"
+	first.UpdateMask()
+	require.Equal(t, uint8(0x1f), first.EncodingMask)
+
+	built := &DiagnosticInfo{AdditionalInfo: "x"}
+	built.UpdateMask()
+	require.Equal(t, uint8(DiagnosticInfoAdditionalInfo), built.EncodingMask)
 }

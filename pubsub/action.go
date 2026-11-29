@@ -688,7 +688,7 @@ func (p *PubSub) receiveAction(c *connection, gen uint64, enc encoding, m *trans
 	if err == nil && nm.Chunk != nil {
 		// A chunk of a request or response (§7.2.4.4.4), verified on its
 		// own: the message is handled once its chunks are complete.
-		if nm, err = p.reassemble(c, gen, cd, nm, opts, time.Now()); nm == nil && err == nil {
+		if nm, err = p.reassemble(c, gen, c.reasm, cd, nm, opts, time.Now()); nm == nil && err == nil {
 			return
 		}
 	}

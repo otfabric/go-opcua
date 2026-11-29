@@ -258,3 +258,33 @@ func TestSequenceStart(t *testing.T) {
 		}
 	})
 }
+
+// TestSequenceOfAnnouncements: the announcements are numbered "in the scope of a
+// PublisherId" (Part 14 §7.2.4.6.3 Table 168).
+func TestSequenceOfAnnouncements(t *testing.T) {
+	t.Parallel()
+	p, err := New(nil)
+	require.NoError(t, err)
+	add := func(name string, publisher any) *connection {
+		t.Helper()
+		id, err := p.AddConnection(UDPConnection(name, "opc.udp://127.0.0.1:"+name, publisher))
+		require.NoError(t, err)
+		p.lock()
+		defer p.unlock()
+		return p.comps[id].(*connection)
+	}
+	remove := func(c *connection) { t.Helper(); require.NoError(t, p.RemoveConnection(c.id)) }
+
+	a, b := add("4841", uint16(1)), add("4842", uint16(1))
+	require.Equal(t, uint16(0), a.nextAnnouncement())
+	require.Equal(t, uint16(1), b.nextAnnouncement())
+	require.Equal(t, uint16(0), add("4843", uint32(1)).nextAnnouncement(), "another PublisherId")
+	remove(a)
+	require.Equal(t, uint16(2), b.nextAnnouncement())
+	remove(b)
+	require.Equal(t, uint16(3), b.nextAnnouncement(), "one that is still sent")
+	a = add("4844", uint16(1))
+	require.Equal(t, uint16(4), a.nextAnnouncement())
+	remove(add("4845", uint16(9))) // sent nothing
+	require.Empty(t, p.seqs.records)
+}

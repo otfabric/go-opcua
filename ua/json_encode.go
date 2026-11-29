@@ -202,22 +202,34 @@ func (e *jsonEncoder) element(v reflect.Value) error {
 }
 
 func (e *jsonEncoder) enum(v reflect.Value) error {
+	if v.Kind() == reflect.Int64 || v.Kind() == reflect.Uint64 {
+		// Only an OptionSet gets here, which has no symbols: "Int64 and
+		// UInt64 values shall be formatted as a decimal number encoded as a
+		// JSON string" (Part 6 §5.4.2.3).
+		if v.CanInt() {
+			e.str(strconv.FormatInt(v.Int(), 10))
+		} else {
+			e.str(strconv.FormatUint(v.Uint(), 10))
+		}
+		return nil
+	}
 	var n int64
 	if v.CanInt() {
 		n = v.Int()
 	} else {
-		u := v.Uint()
-		if u > math.MaxInt64 {
-			// Only an unsigned 64-bit option set gets here: bit 63 would
-			// turn into a sign, and option sets have no symbols.
-			e.uint(u)
-			return nil
-		}
-		n = int64(u)
+		n = int64(v.Uint())
 	}
 	if e.symbolic() {
-		if name, ok := codecTypes.enumInfo(v.Type()).symbol(n); ok {
+		ei := codecTypes.enumInfo(v.Type())
+		if name, ok := ei.symbol(n); ok {
 			e.str(name + "_" + strconv.FormatInt(n, 10))
+			return nil
+		}
+		if ei != nil && !ei.optionSet {
+			// "If the literal is not known to the encoder, the numeric
+			// value is encoded as a JSON string" (Part 6 §5.4.4.2). A type
+			// that is not registered may be an OptionSet, a number.
+			e.str(strconv.FormatInt(n, 10))
 			return nil
 		}
 	}
@@ -326,23 +338,30 @@ func statusSymbol(s StatusCode) (string, bool) {
 	return d.Symbol, ok && d.Symbol != ""
 }
 
+// statusCode writes a StatusCode: a number in the reversible form, in the
+// others an object, whose members are omitted for Good (Part 6 §5.4.2.12
+// Table 37, §H.4 Table H.3).
 func (e *jsonEncoder) statusCode(s StatusCode) {
 	if e.o.form == JSONLegacyReversible {
 		e.uint(uint64(s))
 		return
 	}
 	o := e.object()
-	if s != StatusOK || e.o.form == JSONLegacyNonReversible {
+	if s != StatusOK {
 		o.key("Code")
 		e.uint(uint64(s))
-	}
-	if e.symbolic() && s != StatusOK {
-		if sym, ok := statusSymbol(s); ok {
+		if sym, ok := statusSymbol(s); ok && e.symbolic() {
 			o.key("Symbol")
 			e.str(sym)
 		}
 	}
 	o.end()
+}
+
+// isLegacyGood reports whether v is a StatusCode Good, which the 1.04 forms
+// encode only as "an element of a JSON array" (Part 6 §H.4).
+func (e *jsonEncoder) isLegacyGood(v reflect.Value) bool {
+	return e.legacy() && v.IsValid() && kindOf(v.Type()) == codecKind(TypeIDStatusCode) && v.IsZero()
 }
 
 // legacyNodeID writes the members of the 1.04 NodeId object.
@@ -583,10 +602,11 @@ func (e *jsonEncoder) variantMembers(o *jsonObj, m *Variant) error {
 	}
 	o.key(keyType)
 	e.uint(uint64(m.Type()))
-	if e.o.form == JSONCompact && !m.Has(VariantArrayValues) && isNullScalar(reflect.ValueOf(m.value)) {
+	if rv := reflect.ValueOf(m.value); !m.Has(VariantArrayValues) &&
+		(e.o.form == JSONCompact && isNullScalar(rv) || e.isLegacyGood(rv)) {
 		// "The field is not encoded if the value is a NULL for nullable
 		// built-in types" (Part 6 §5.4.2.17). The other forms write the
-		// JSON literal null (§5.4.2.1).
+		// JSON literal null (§5.4.2.1), and no Good (§H.4).
 		return nil
 	}
 	o.key(keyValue)
@@ -830,7 +850,7 @@ func (e *jsonEncoder) structure(v reflect.Value, head func(*jsonObj)) error {
 	}
 	for i, name := range info.fields {
 		f := v.Field(i)
-		if e.o.form == JSONCompact && isDefaultValue(f) {
+		if e.o.form == JSONCompact && isDefaultValue(f) || e.isLegacyGood(f) {
 			continue
 		}
 		o.key(name)

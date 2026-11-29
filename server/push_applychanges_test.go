@@ -20,7 +20,7 @@ func TestPushApplyChangesOpenForWriting(t *testing.T) {
 	s := newPushServer(t, PushManagement{})
 	ctx, _ := adminCtx(s)
 
-	_, sc := tlCall(t, s, ctx, mAdd, p.CACert, true)
+	_, sc := tlCall(t, s, ctx, mAdd, p.StrangerCert, true)
 	require.Equal(t, ua.StatusOK, sc)
 	out, sc := tlCall(t, s, ctx, mOpen, byte(0x06)) // Write | EraseExisting
 	require.Equal(t, ua.StatusOK, sc)
@@ -29,7 +29,7 @@ func TestPushApplyChangesOpenForWriting(t *testing.T) {
 	_, sc = pushCall(t, s, ctx, scObj, mApply)
 	require.Equal(t, ua.StatusBadInvalidState, sc)
 	require.NotNil(t, s.push.tx, "the transaction stays pending")
-	require.False(t, slices.ContainsFunc(s.TrustList().TrustedCertificates, func(c []byte) bool { return bytes.Equal(c, p.CACert) }), "no change applied")
+	require.False(t, slices.ContainsFunc(s.TrustList().TrustedCertificates, func(c []byte) bool { return bytes.Equal(c, p.StrangerCert) }), "no change applied")
 
 	_, sc = tlCall(t, s, ctx, mClose, h)
 	require.Equal(t, ua.StatusOK, sc)
@@ -37,7 +37,7 @@ func TestPushApplyChangesOpenForWriting(t *testing.T) {
 	require.Equal(t, ua.StatusOK, sc)
 	_, sc = pushCall(t, s, ctx, scObj, mApply)
 	require.Equal(t, ua.StatusOK, sc, "a reader does not block ApplyChanges")
-	require.True(t, slices.ContainsFunc(s.TrustList().TrustedCertificates, func(c []byte) bool { return bytes.Equal(c, p.CACert) }))
+	require.True(t, slices.ContainsFunc(s.TrustList().TrustedCertificates, func(c []byte) bool { return bytes.Equal(c, p.StrangerCert) }))
 	_, sc = tlCall(t, s, ctx, mClose, out[0].Value().(uint32))
 	require.Equal(t, ua.StatusOK, sc)
 }
@@ -57,7 +57,7 @@ func TestPushApplyChangesOtherSession(t *testing.T) {
 		_, sc := pushCall(t, s, a, scObj, m)
 		require.Equal(t, ua.StatusBadNothingToDo, sc)
 	}
-	_, sc := tlCall(t, s, a, mAdd, p.CACert, true)
+	_, sc := tlCall(t, s, a, mAdd, p.StrangerCert, true)
 	require.Equal(t, ua.StatusOK, sc)
 	for _, m := range []uint32{mApply, mCancel} {
 		_, sc = pushCall(t, s, b, scObj, m)

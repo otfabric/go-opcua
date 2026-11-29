@@ -278,6 +278,9 @@ func (d *jsonDecoder) enum(n *jsonNode, dst reflect.Value) error {
 	if n.kind != jsonString {
 		return d.mismatch(n, dst.Type().String())
 	}
+	if dst.Type().Bits() == 64 {
+		return d.setInt(n, dst) // an OptionSet, §5.4.2.3
+	}
 	v, ok := parseEnum(n.s, codecTypes.enumInfo(dst.Type()))
 	if !ok {
 		return d.errorf("%q is not a value of %s", n.s, dst.Type())

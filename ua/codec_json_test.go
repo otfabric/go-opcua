@@ -91,7 +91,22 @@ func TestJSONEncodeForms(t *testing.T) {
 		{name: "ExpandedNodeId with tables", v: NewExpandedNodeID(NewFourByteNodeID(2, 9), "", 1), opts: opts,
 			compact: `"svu=urn:remote;nsu=urn:two;i=9"`, legacy: `{"Id":9,"Namespace":2,"ServerUri":1}`, nonRev: `{"Id":9,"Namespace":"urn:two","ServerUri":"urn:remote"}`},
 
-		{name: "StatusCode Good", v: StatusOK, compact: `{}`, legacy: `0`, nonRev: `{"Code":0}`},
+		{name: "StatusCode Good", v: StatusOK, compact: `{}`, legacy: `0`, nonRev: `{}`},
+		// "only encoded if it is an element of a JSON array" (Part 6 §H.4).
+		{name: "StatusCode Good in an array", v: []StatusCode{StatusOK, StatusBadNodeIDUnknown},
+			compact: `[{},{"Code":2150891520}]`,
+			verbose: `[{},{"Code":2150891520,"Symbol":"BadNodeIdUnknown"}]`,
+			legacy:  `[0,2150891520]`,
+			nonRev:  `[{},{"Code":2150891520,"Symbol":"BadNodeIdUnknown"}]`},
+		{name: "StatusCode Good in a structure", v: &HistoryUpdateResult{OperationResults: []StatusCode{StatusOK}},
+			compact: `{"OperationResults":[{}]}`,
+			verbose: `{"StatusCode":{},"OperationResults":[{}],"DiagnosticInfos":null}`,
+			legacy:  `{"OperationResults":[0],"DiagnosticInfos":null}`,
+			nonRev:  `{"OperationResults":[{}],"DiagnosticInfos":null}`},
+		{name: "StatusCode Good in a Variant", v: MustVariant(StatusOK),
+			compact: `{"UaType":19,"Value":{}}`, legacy: `{"Type":19}`, nonRev: `{}`},
+		{name: "StatusCodes in a Variant", v: MustVariant([]StatusCode{StatusOK}),
+			compact: `{"UaType":19,"Value":[{}]}`, legacy: `{"Type":19,"Body":[0]}`, nonRev: `[{}]`},
 		{name: "StatusCode Bad", v: StatusBadNodeIDUnknown,
 			compact: `{"Code":2150891520}`, verbose: `{"Code":2150891520,"Symbol":"BadNodeIdUnknown"}`,
 			legacy: `2150891520`, nonRev: `{"Code":2150891520,"Symbol":"BadNodeIdUnknown"}`},
@@ -163,7 +178,10 @@ func TestJSONEncodeForms(t *testing.T) {
 
 		{name: "Enumeration", v: MessageSecurityModeSignAndEncrypt,
 			compact: `3`, verbose: `"SignAndEncrypt_3"`, legacy: `3`, nonRev: `"SignAndEncrypt_3"`},
-		{name: "Enumeration unknown value", v: MessageSecurityMode(77), compact: `77`},
+		{name: "Enumeration unknown value", v: MessageSecurityMode(77),
+			compact: `77`, verbose: `"77"`, legacy: `77`, nonRev: `"77"`},
+		{name: "Enumeration not registered", v: testSignedEnum(-1), compact: `-1`},
+		{name: "Int64 enumeration", v: testEnum64(-1), compact: `"-1"`},
 		{name: "OptionSet", v: AccessLevelTypeCurrentRead | AccessLevelTypeCurrentWrite, compact: `3`},
 
 		{name: "Structure", v: &ViewDescription{ViewID: NewNumericNodeID(0, 99999), Timestamp: mustTime("1970-01-15T06:56:07Z"), ViewVersion: 1236},
@@ -479,6 +497,8 @@ func TestJSONDecodeErrors(t *testing.T) {
 }
 
 type testSignedEnum int8
+
+type testEnum64 int64
 
 func TestJSONOptions(t *testing.T) {
 	t.Run("indent", func(t *testing.T) {

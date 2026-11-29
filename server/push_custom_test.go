@@ -176,7 +176,7 @@ func TestPushCustomGroups(t *testing.T) {
 	_, sc = nodeCall(t, s, ctx, tlID, ua.NewNumericNodeID(0, id.CertificateGroupTypeTrustListClose), out[0].Value())
 	require.Equal(t, ua.StatusOK, sc)
 	partnersTL := ua.NewStringNodeID(gid.Namespace(), "CertificateGroups.Partners.TrustList")
-	_, sc = nodeCall(t, s, ctx, partnersTL, ua.NewNumericNodeID(0, id.CertificateGroupTypeTrustListAddCertificate), p.CACert, true)
+	_, sc = nodeCall(t, s, ctx, partnersTL, ua.NewNumericNodeID(0, id.CertificateGroupTypeTrustListAddCertificate), p.StrangerCert, true)
 	require.Equal(t, ua.StatusOK, sc)
 	// The methods of another TrustList are not those of the group.
 	s.mu.Lock()

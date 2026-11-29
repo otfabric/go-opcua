@@ -89,7 +89,9 @@ func (g *Client) ReadTrustList(ctx context.Context, masks ua.TrustListMasks) (*u
 // WriteTrustList writes tl to the TrustList file and closes it with
 // CloseAndUpdate (Part 12 §7.8.2.3): the server replaces the lists that
 // tl.SpecifiedLists names. It reports whether ApplyChanges must be called
-// before the server uses the new trust list.
+// before the server uses the new trust list. Open starts the transaction of the
+// session (Part 12 §7.8.2.2): it stays open if WriteTrustList fails, until
+// ApplyChanges or CancelChanges.
 func (g *Client) WriteTrustList(ctx context.Context, tl *ua.TrustListDataType) (applyChangesRequired bool, err error) {
 	b, err := EncodeTrustList(tl)
 	if err != nil {
@@ -116,8 +118,9 @@ func (g *Client) WriteTrustList(ctx context.Context, tl *ua.TrustListDataType) (
 
 // AddCertificate adds a certificate (DER) to the trusted certificates of the
 // trust list (Part 12 §7.8.2.6). "Issuer Certificates cannot be added with this
-// Method": a server refuses trusted false with Bad_CertificateInvalid, and they
-// are written with their CRLs by WriteTrustList. It refuses the call during a
+// Method": a server refuses trusted false and CA certificates with
+// Bad_CertificateInvalid, and they are written with their CRLs by
+// WriteTrustList. It refuses the call during a
 // transaction, also one of the session, with Bad_TransactionPending:
 // WriteTrustList is the one to combine changes with.
 func (g *Client) AddCertificate(ctx context.Context, cert []byte, trusted bool) error {
