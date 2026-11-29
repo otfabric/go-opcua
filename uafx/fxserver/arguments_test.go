@@ -154,9 +154,6 @@ func TestLockArgumentResults(t *testing.T) {
 		for _, m := range []*uamethod.Method{dimethod.LockingServicesTypeRenewLock, dimethod.LockingServicesTypeExitLock, dimethod.LockingServicesTypeBreakLock} {
 			require.Equal(t, ua.StatusBadTooManyArguments, callRaw(t, c, lock, method(m), ua.MustVariant("x")).StatusCode, m.Name)
 		}
-		out, err := dimethod.CallLockingServicesTypeRenewLock(ctx, c, lock, method(dimethod.LockingServicesTypeRenewLock))
-		require.NoError(t, err)
-		require.Equal(t, &dimethod.LockingServicesTypeRenewLockOutput{RenewLockStatus: -1}, out, "E_NotLocked")
 	}
 
 	f := newControlFX(t, fxserver.ConnectionOptions{})
@@ -168,6 +165,9 @@ func TestLockArgumentResults(t *testing.T) {
 		}[m.Name])
 	}
 	check(a, f.ns.DI, lock, method)
+	renewed, err := dimethod.CallLockingServicesTypeRenewLock(ctx, a, lock, method(dimethod.LockingServicesTypeRenewLock))
+	require.NoError(t, err)
+	require.Equal(t, &dimethod.LockingServicesTypeRenewLockOutput{RenewLockStatus: -1}, renewed, "E_NotLocked")
 	for _, in := range []*ua.Variant{{}, ua.MustVariant("parameterization")} {
 		res := callRaw(t, a, lock, method(dimethod.LockingServicesTypeInitLock), in)
 		require.Equal(t, ua.StatusOK, res.StatusCode, "an empty Variant is the null Context")
@@ -181,6 +181,9 @@ func TestLockArgumentResults(t *testing.T) {
 
 	cm := newCMFX(t, fxserver.ConnectionManagerOptions{Editable: true})
 	check(cm.c, cm.ns.DI, cm.node(".Lock"), func(m *uamethod.Method) *ua.NodeID { return cm.node(".Lock." + m.Name) })
+	// A set not in edit is locked to the ConnectionManager (Part 81 §6.8.2).
+	_, err = dimethod.CallLockingServicesTypeRenewLock(ctx, cm.c, cm.node(".Lock"), cm.node(".Lock.RenewLock"))
+	require.ErrorIs(t, err, ua.StatusBadUserAccessDenied)
 }
 
 // TestLogArgumentResults: the inputArgumentResults of GetRecords (OPC

@@ -82,6 +82,8 @@ func (c *ConnectionManager) buildLock(p *projector, obj *server.Node, sid string
 		at **ua.NodeID
 		f  func(ctx context.Context, s *cmSet) (int32, ua.StatusCode)
 	}{
+		// "A call of this Method for an element that is already locked will be
+		// rejected" (OPC 10000-100 §7.5), E_AlreadyLocked: a set always is.
 		{initLock, &s.lock.initLock, func(context.Context, *cmSet) (int32, ua.StatusCode) { return lockBusy, ua.StatusGood }},
 		{renewLock, &s.lock.renew, c.renewLock},
 		{exitLock, &s.lock.exitLock, c.exitLock},
@@ -184,12 +186,16 @@ func callerOwnsSet(ctx context.Context, s *cmSet) bool {
 	return ok && s.edit != nil && ownerOf(mc.SessionID) == s.owner
 }
 
-// renewLock is RenewLock (OPC 10000-100 §7.7): the owner renews.
+// renewLock is RenewLock (OPC 10000-100 §7.7), which "can only be called from
+// the same Application which initiated the lock": another caller is
+// Bad_UserAccessDenied (§7.2). E_NotLocked, "the Object is not locked", is
+// never the status of a set: one that is not in edit "shall be locked to the
+// ConnectionManager" (Part 81 §6.8.2).
 func (c *ConnectionManager) renewLock(ctx context.Context, s *cmSet) (int32, ua.StatusCode) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.expireLocked(s) || !callerOwnsSet(ctx, s) {
-		return lockBusy, ua.StatusGood
+		return 0, ua.StatusBadUserAccessDenied
 	}
 	s.deadline = c.now().Add(c.maxInactive)
 	c.syncSetLocked(s.key)
@@ -197,12 +203,13 @@ func (c *ConnectionManager) renewLock(ctx context.Context, s *cmSet) (int32, ua.
 }
 
 // exitLock is ExitLock (OPC 10000-100 §7.6): the owner leaves the edit,
-// DiscardUpdates (§6.7.4).
+// DiscardUpdates (§6.7.4); another caller is Bad_UserAccessDenied, as for
+// RenewLock.
 func (c *ConnectionManager) exitLock(ctx context.Context, s *cmSet) (int32, ua.StatusCode) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !callerOwnsSet(ctx, s) {
-		return lockBusy, ua.StatusGood
+		return 0, ua.StatusBadUserAccessDenied
 	}
 	c.loseLockLocked(s)
 	return lockOK, ua.StatusGood

@@ -1839,9 +1839,12 @@ ConnectionManager's NodeId and the LockingUser `CM`, and a write is
   MaxInactiveLockTime of DI, else one minute) the Lock goes and the edit
   is discarded. The deadline is checked on every write, RenewLock and
   edit call, not only by the periodic check: a write after it is
-  `Bad_Locked`, RenewLock answers -1, and CommitUpdates is
+  `Bad_Locked`, RenewLock is `Bad_UserAccessDenied`, and CommitUpdates is
   `Bad_InvalidState` (library interpretation). InitLock answers -1: the Lock is taken with StartEditing.
-  ExitLock discards the edit; BreakLock needs the authorizer.
+  ExitLock discards the edit; RenewLock and ExitLock are the owner's
+  (`Bad_UserAccessDenied`; OPC 10000-100 §7.2, §7.6, §7.7), as for the Locks of
+  ControlGroups: a set is always locked, so E_NotLocked does not apply.
+  BreakLock needs the authorizer.
 - CommitUpdates makes the working copy the next Version and returns the
   Lock to the ConnectionManager. The changed flow Variables are reflected
   onto the PubSubConfigurations of the AutomationComponents (§6.13.1,

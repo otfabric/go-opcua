@@ -417,19 +417,23 @@ func TestConnectionManagerLock(t *testing.T) {
 	plain := f.client(t, "urn:test:plain", false)
 	st, _ := f.lockCall(t, f.c, "InitLock")
 	assert.Equal(t, int32(-1), st)
-	st, _ = f.lockCall(t, f.c, "RenewLock")
-	assert.Equal(t, int32(-1), st, "not in edit")
+	// Not in edit, a set is locked to the ConnectionManager (§6.8.2).
+	for _, name := range []string{"RenewLock", "ExitLock"} {
+		_, sc := f.lockCall(t, f.c, name)
+		assert.Equal(t, ua.StatusBadUserAccessDenied, sc, "%s, not in edit", name)
+	}
 	st, _ = f.lockCall(t, f.c, "BreakLock")
 	assert.Equal(t, int32(-1), st, "the Lock of the ConnectionManager")
 
 	_, _ = f.edit(t, f.c, uafx.StartEditing, f.set)
 	st, _ = f.lockCall(t, f.c, "RenewLock")
 	assert.Equal(t, int32(0), st)
-	st, _ = f.lockCall(t, other, "RenewLock")
-	assert.Equal(t, int32(-1), st)
-	st, _ = f.lockCall(t, other, "ExitLock")
-	assert.Equal(t, int32(-1), st)
-	_, sc := f.lockCall(t, plain, "BreakLock")
+	_, sc := f.lockCall(t, other, "RenewLock")
+	assert.Equal(t, ua.StatusBadUserAccessDenied, sc)
+	_, sc = f.lockCall(t, other, "ExitLock")
+	assert.Equal(t, ua.StatusBadUserAccessDenied, sc)
+	assert.Equal(t, true, f.value(t, ".Edit"))
+	_, sc = f.lockCall(t, plain, "BreakLock")
 	assert.Equal(t, ua.StatusBadUserAccessDenied, sc)
 	st, _ = f.lockCall(t, f.c, "ExitLock")
 	assert.Equal(t, int32(0), st)
@@ -465,8 +469,8 @@ func TestConnectionManagerLock(t *testing.T) {
 	assert.Equal(t, false, f.value(t, ".Edit"))
 	_, _ = f.edit(t, f.c, uafx.StartEditing, f.set)
 	now.Add(int64(61 * time.Second))
-	st, _ = f.lockCall(t, f.c, "RenewLock")
-	assert.Equal(t, int32(-1), st, "an expired Lock is not renewed")
+	_, sc = f.lockCall(t, f.c, "RenewLock")
+	assert.Equal(t, ua.StatusBadUserAccessDenied, sc, "an expired Lock is not renewed")
 
 	// The end of the session.
 	c := f.client(t, "urn:test:gone", true)
