@@ -4,6 +4,7 @@ package fxcm
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -50,6 +51,7 @@ func TestPrepareCommIndexes(t *testing.T) {
 			prop(key, "uri", ua.NewExpandedNodeID(ua.NewNumericNodeID(0, 3), "urn:x", 0)),
 			prop(key, "server", ua.NewExpandedNodeID(ua.NewNumericNodeID(1, 3), "", 1)),
 			prop(key, "bytes", []byte{1}),
+			prop(key, "time", time.Unix(0, 0).UTC()),
 			prop(key, "null", nil),
 		}
 	}
@@ -118,4 +120,9 @@ func TestPrepareCommIndexes(t *testing.T) {
 		_, err := x.prepareComm(t.Context(), a)
 		assert.Equal(t, tc.want, fxOf(t, err), name)
 	}
+	x, a = commAC(&ua.PubSubConfiguration2DataType{PublishedDataSets: []*ua.PublishedDataSetDataType{{
+		DataSetSource: ua.NewExtensionObject(&ua.PublishedDataItemsDataType{PublishedData: []*ua.PublishedVariableDataType{{PublishedVariable: ua.NewNumericNodeID(9, 1)}}}),
+	}}})
+	_, err = x.prepareComm(t.Context(), a)
+	assert.Equal(t, unresolved, fxOf(t, err))
 }
