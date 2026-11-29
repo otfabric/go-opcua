@@ -141,13 +141,22 @@ func (c codec) decodeEO(eo *ua.ExtensionObject, accept func(Structure) bool) (St
 	r := &rbuf{Buffer: ua.NewBuffer(b), c: c}
 	v.decode(r)
 	if err := r.Error(); err != nil {
-		return nil, fmt.Errorf("%w: %T: %w", ErrCodec, v, err)
+		return nil, undecodable(fmt.Errorf("%w: %T: %w", ErrCodec, v, err))
 	}
 	if n := r.Len(); n != 0 {
-		return nil, fmt.Errorf("%w: %T: %d bytes after the structure", ErrCodec, v, n)
+		return nil, undecodable(fmt.Errorf("%w: %T: %d bytes after the structure", ErrCodec, v, n))
 	}
 	return v, nil
 }
+
+// decodingError marks the error of an ExtensionObject whose body does not
+// decode as the structure its encoding names; any other error of decodeEO
+// is an ExtensionObject of another DataType.
+type decodingError struct{ error }
+
+func (e *decodingError) Unwrap() error { return e.error }
+
+func undecodable(err error) error { return &decodingError{err} }
 
 // body returns the encoding and the binary body of eo, a structure of a
 // UAFX namespace.
@@ -161,7 +170,7 @@ func (c codec) body(eo *ua.ExtensionObject) (encodingID, []byte, error) {
 		return encodingID{}, nil, fmt.Errorf("%w: the encoding %v is not in a UAFX namespace", ErrCodec, eo.TypeID)
 	}
 	if eo.EncodingMask != ua.ExtensionObjectBinary {
-		return encodingID{}, nil, fmt.Errorf("%w: %v is not in the binary encoding", ErrCodec, id)
+		return encodingID{}, nil, undecodable(fmt.Errorf("%w: %v is not in the binary encoding", ErrCodec, id))
 	}
 	switch b := eo.Value.(type) {
 	case nil:

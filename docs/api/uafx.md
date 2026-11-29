@@ -16,7 +16,7 @@ Inspect reports the UAFX namespaces of a server with their versions, the FxRoot 
 		fmt.Println(ac.BrowseName.Name, ac.AggregatedHealth)
 	}
 
-EstablishConnections and CloseConnections call the Methods of an AutomationComponent that establish and close connections (§6.2.4, §6.2.5); package fxserver serves them. The structures of their arguments and the codecs that encode them with the namespace index of the server are in this package. Verify, VerifyAsset and the Methods of the ConnectionManager have no client functions.
+EstablishConnections and CloseConnections call the Methods of an AutomationComponent that establish and close connections (§6.2.4, §6.2.5); package fxserver serves them. The structures of their arguments and the codecs that encode them with the namespace index of the server are in this package, as are the calls of the Methods of a ConnectionManager (EditConnectionConfigurationSets, ProcessConnectionConfigurationSets; §6.7.4, §6.7.5) and of a ConfigurationData folder (SetStoredVariables and the like, §6.4.6). The Method contracts they use are in package fxmethod, which also has those of Verify, VerifyAsset, the Methods of a ControlGroup and CloseAndUpdate of the ConnectionManagerConfiguration.
 
 The NodeIds of the UAFX namespaces are in packages fxdataid, fxacid and fxcmid, those of the DI model (OPC 10000-100) the UAFX model builds on in package di/diid. Package fxserver adds the UAFX model to a server.
 
@@ -280,7 +280,7 @@ EstablishConnectionsRequest are the input arguments of the EstablishConnections 
 func DecodeEstablishConnectionsRequest(args []*ua.Variant, data uint16) (*EstablishConnectionsRequest, error)
 ```
 
-DecodeEstablishConnectionsRequest decodes the input arguments of EstablishConnections for the UAFX Data namespace index data.
+DecodeEstablishConnectionsRequest decodes the input arguments of EstablishConnections for the UAFX Data namespace index data. An error is ErrCodec, and errors.As with a \*uamethod.ArgumentError finds the argument and its StatusCode (OPC 10000-4 §5.12.2.4, Table 62): Bad\_TypeMismatch for one that is not of the declared DataType and ValueRank (fxmethod.AutomationComponentTypeEstablishConnections), Bad\_DecodingError for a structure that cannot be decoded.
 
 ### type EstablishConnectionsResult
 
@@ -299,7 +299,7 @@ EstablishConnectionsResult are the output arguments of the EstablishConnections 
 #### func DecodeEstablishConnectionsResult
 
 ```go
-func DecodeEstablishConnectionsResult(out []*ua.Variant, data uint16) (*EstablishConnectionsResult, error)
+func DecodeEstablishConnectionsResult(args []*ua.Variant, data uint16) (*EstablishConnectionsResult, error)
 ```
 
 DecodeEstablishConnectionsResult decodes the output arguments of EstablishConnections for the UAFX Data namespace index data. It leaves Status, the status of the call, to the caller.

@@ -12,7 +12,7 @@ For each Method there is a [Method](#type-method) value with the NodeIds of the 
 
 The Methods of FileType and FileDirectoryType (OPC 10000-20 §4.2, §4.3) are the first: the server package serves files with them (server.FileObject) and package filetransfer is the client. The TrustListType and ServerConfigurationType (OPC 10000-12 §7.8.2, §7.10), PubSubConfigurationType, PubSubKeyServiceType, SecurityGroupFolderType and PublishSubscribeType (OPC 10000-14 §9.1.3.7, §8.3, §8.5, §9.1.3) Methods of the server and of packages gds, pubsub/remote, pubsub/sks and uafx/fxcm use them too, as do those of the PubSub configuration model: DataSetFolderType, PubSubConnectionType, WriterGroupType, ReaderGroupType, PubSubStatusType and PubSubDiagnosticsType (§9.1.4.5, §9.1.5, §9.1.6, §9.1.10, §9.1.11), and PubSubKeyPushTargetType and PubSubKeyPushTargetFolderType (§8.6, §8.7) for the push model of the SKS. AddPublishedEvents, AddPublishedEventsTemplate, AddDataSetFolder and RemoveDataSetFolder of DataSetFolderType are contracts only. The server and \*opcua.Client use those of ConditionType, DialogConditionType, AcknowledgeableConditionType, AlarmConditionType, ShelvedStateMachineType and AlarmMetricsType (OPC 10000-9 §5.5 to §5.8, §9.2).
 
-The contracts of Methods of another namespace are generated into a package of that namespace (gds/gdsmethod for the GDS DirectoryType and CertificateDirectoryType, OPC 10000-12 §6.5 and §7.9) with [NewMethod](#func-newmethod), [Method.PackArguments](#func-method-packarguments) and [Method.UnpackArguments](#func-method-unpackarguments); a DataType of that namespace is named by its namespace URI ([Argument](#type-argument)), and [Method.ArgumentsIn](#func-method-argumentsin) gives the Argument structures with the namespace index of a server.
+The contracts of Methods of another namespace are generated into a package of that namespace (gds/gdsmethod for the GDS DirectoryType and CertificateDirectoryType, OPC 10000-12 §6.5 and §7.9, and uafx/fxmethod for the UAFX AutomationComponent and ConnectionManager, OPC 10000-81) with [NewMethod](#func-newmethod), [Method.PackArguments](#func-method-packarguments) and [Method.UnpackArguments](#func-method-unpackarguments); a DataType of that namespace, or of another one, is named by its namespace URI ([Argument](#type-argument)), and [Method.ArgumentsIn](#func-method-argumentsin) and [Method.ArgumentsFor](#func-method-argumentsfor) give the Argument structures with the namespace indexes of a server.
 
 ## Functions
 
@@ -32,8 +32,9 @@ StatusOf returns the operation level status an error of Unpack stands for, so a 
 type Argument struct {
 	Name string
 	// DataTypeNamespace is the URI of the namespace of the DataType, ""
-	// for namespace 0; it is "" or the Namespace of the Method. DataType is
-	// the numeric identifier of the DataType in it.
+	// for namespace 0: that of the Method or that of another model its
+	// model requires. DataType is the numeric identifier of the DataType
+	// in it.
 	DataTypeNamespace string
 	DataType          uint32
 	// ValueRank is that of Part 3 §5.6.2: -1 a scalar, 1 an array of one
@@ -192,7 +193,15 @@ Method is the contract of a Method declaration: its BrowseName, the ObjectType i
 func NewMethod(m Method, in, out []Argument) *Method
 ```
 
-NewMethod returns the contract m with the input arguments in and the output arguments out, in the order of their declaration. The Methods of namespace 0 are in this package; NewMethod makes those of other models: cmd/methods generates the contracts of the GDS namespace of OPC 10000-12 with it (package gds/gdsmethod), whose Input and Output types pack and unpack their fields with PackArguments and UnpackArguments.
+NewMethod returns the contract m with the input arguments in and the output arguments out, in the order of their declaration. The Methods of namespace 0 are in this package; NewMethod makes those of other models: cmd/methods generates the contracts of the GDS namespace of OPC 10000-12 and of the UAFX namespaces of OPC 10000-81 with it (packages gds/gdsmethod and uafx/fxmethod), whose Input and Output types pack and unpack their fields with PackArguments and UnpackArguments.
+
+#### func (Method) ArgumentsFor
+
+```go
+func (m *Method) ArgumentsFor(index func(namespaceURI string) uint16) (in, out []*ua.Argument)
+```
+
+ArgumentsFor returns the values of the InputArguments and OutputArguments Properties, as InputArguments and OutputArguments do, with the namespace index that index returns for the namespace URI of each DataType outside namespace 0 (the NamespaceArray of a server, OPC 10000-5 §6.3.1).
 
 #### func (Method) ArgumentsIn
 
@@ -200,7 +209,7 @@ NewMethod returns the contract m with the input arguments in and the output argu
 func (m *Method) ArgumentsIn(ns uint16) (in, out []*ua.Argument)
 ```
 
-ArgumentsIn returns the values of the InputArguments and OutputArguments Properties, as InputArguments and OutputArguments do, with the namespace index ns for the DataTypes outside namespace 0 (those of Namespace).
+ArgumentsIn returns the values of the InputArguments and OutputArguments Properties, as InputArguments and OutputArguments do, with the namespace index ns for the DataTypes of the Namespace of the Method. A DataType of another namespace than that and namespace 0, as the Methods of the UAFX models have (package uafx/fxmethod), has the namespace index 0: ArgumentsFor gives each its own.
 
 #### func (Method) Call
 
@@ -216,7 +225,7 @@ Call calls m on the Object obj with the input arguments in, and returns the outp
 func (m *Method) InputArguments() []*ua.Argument
 ```
 
-InputArguments returns the value of the InputArguments Property of the declaration, nil when the Method has no input arguments. The slice and the Arguments are new on each call. A DataType of the namespace of a Method outside namespace 0 has the namespace index 0 here, as NodeID(0) has: ArgumentsIn gives it the index of a server.
+InputArguments returns the value of the InputArguments Property of the declaration, nil when the Method has no input arguments. The slice and the Arguments are new on each call. A DataType outside namespace 0 has the namespace index 0 here, as NodeID(0) has: ArgumentsIn and ArgumentsFor give it the index of a server.
 
 #### func (Method) NodeID
 
@@ -225,6 +234,14 @@ func (m *Method) NodeID(ns uint16) *ua.NodeID
 ```
 
 NodeID returns the NodeId of the Method declaration with the namespace index ns: 0 for namespace 0, else the index the server has for Namespace.
+
+#### func (Method) NullArguments
+
+```go
+func (m *Method) NullArguments(output bool, args []*ua.Variant) []*ua.Variant
+```
+
+NullArguments returns the input arguments args of a call (the output arguments if output) with the null value of its DataType in place of each empty Variant: "applications shall not rely on this distinction" (OPC 10000-6 §5.1.9), and Unpack, which checks the declared built-in type and ValueRank, takes the null value only. An array has a null value, the same as an empty one (§5.1.11), and a scalar of a nullable built-in type does (§5.1.2, Table 1). The empty Variant stays for a Boolean, a number, a StatusCode and BaseDataType, and for a ValueRank other than Scalar and OneDimension. args is not changed.
 
 #### func (Method) ObjectTypeNodeID
 

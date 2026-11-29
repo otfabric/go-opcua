@@ -10,6 +10,10 @@ type family struct {
 	NodeSet string
 	// Namespace is the URI of the namespace of the types; "" is namespace 0.
 	Namespace string
+	// Requires are the NodeSets, other than that of namespace 0, that have
+	// the DataTypes of the arguments which NodeSet does not define (its
+	// RequiredModels), pinned as NodeSet is.
+	Requires []string
 	// Package and Out are the Go package and the file written, relative to
 	// the module root. The package has the hand-written part of the
 	// contracts (uamethod/method.go: Method, the argument checks and the
@@ -18,14 +22,19 @@ type family struct {
 	// Types are the BrowseNames of the ObjectTypes. The Methods of a type
 	// are its own HasComponent Methods, not those of its supertypes.
 	Types []string
+	// Clauses are the clauses of Methods ("Type.Method") whose declaration
+	// names none, or one of another version of the specification than the
+	// one the repository cites.
+	Clauses map[string]string
 }
 
 // families are the Method families generated. A new family is a new entry:
 // an ObjectType whose Methods use a DataType the generator does not know
 // fails the generator (builtinTypes in model.go), which is where to add it.
 // A family of another namespace than 0 is read with the NodeSet of
-// namespace 0, which its DataTypes derive from, and goes into a package of
-// its own, whose contracts uamethod.NewMethod makes.
+// namespace 0, which its DataTypes derive from, and with those it Requires,
+// and goes into a package of its own, whose contracts uamethod.NewMethod
+// makes.
 var families = []family{
 	{
 		NodeSet: "internal/schema/Opc.Ua.NodeSet2.xml",
@@ -108,6 +117,36 @@ var families = []family{
 		Types: []string{
 			"ConditionType", "DialogConditionType", "AcknowledgeableConditionType",
 			"AlarmConditionType", "ShelvedStateMachineType", "AlarmMetricsType",
+		},
+	},
+	// The Methods of the UAFX AutomationComponent (OPC 10000-81 §6.2), of
+	// its FunctionalEntities (§6.4) with their ControlGroups (§6.5) and
+	// ConfigurationData (§6.4.6), and of its Assets (§6.3); the DataTypes of
+	// the arguments are those of the UAFX Data model (§10).
+	{
+		NodeSet:   "uafx/internal/model/opc.ua.fx.ac.nodeset2.xml",
+		Namespace: "http://opcfoundation.org/UA/FX/AC/",
+		Requires:  []string{"uafx/internal/model/opc.ua.fx.data.nodeset2.xml"},
+		Package:   "fxmethod",
+		Out:       "uafx/fxmethod/ac_gen.go",
+		Types: []string{
+			"AutomationComponentType", "FunctionalEntityType", "FxAssetType",
+			"ControlGroupType", "ConfigurationDataFolderType",
+		},
+	},
+	// The Methods of the UAFX ConnectionManager (OPC 10000-81 §6.7) and of
+	// its configuration file (Annex F.3). The NodeSet names the clauses of
+	// an older version of Part 81, and none of CloseAndUpdate.
+	{
+		NodeSet:   "uafx/internal/model/opc.ua.fx.cm.nodeset2.xml",
+		Namespace: "http://opcfoundation.org/UA/FX/CM/",
+		Package:   "fxmethod",
+		Out:       "uafx/fxmethod/cm_gen.go",
+		Types:     []string{"ConnectionManagerType", "ConnectionManagerConfigurationType"},
+		Clauses: map[string]string{
+			"ConnectionManagerType.EditConnectionConfigurationSets":    "OPC 10000-81 §6.7.4",
+			"ConnectionManagerType.ProcessConnectionConfigurationSets": "OPC 10000-81 §6.7.5.2",
+			"ConnectionManagerConfigurationType.CloseAndUpdate":        "OPC 10000-81 §F.3.3",
 		},
 	},
 }

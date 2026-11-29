@@ -9,6 +9,7 @@ import (
 
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx/fxdataid"
+	"github.com/otfabric/go-opcua/uamethod"
 )
 
 const testData = 7 // the index of the UAFX Data namespace in the tests
@@ -326,5 +327,87 @@ func TestCommandMask(t *testing.T) {
 	p.CleanupTimeout = 1500
 	if d, ok := p.CleanupTimeoutDuration(); !ok || d.Milliseconds() != 1500 {
 		t.Errorf("%v %v", d, ok)
+	}
+}
+
+// The error of DecodeEstablishConnectionsRequest names the argument and its
+// StatusCode of OPC 10000-4 §5.12.2.4 (Table 62); the error of a result has
+// no StatusCode in its chain, which for a client is that of a call.
+func TestRequestArgumentErrors(t *testing.T) {
+	good, err := EncodeEstablishConnectionsRequest(fullRequest(), testData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mk := func(i int, v *ua.Variant) []*ua.Variant {
+		out := append([]*ua.Variant(nil), good...)
+		out[i] = v
+		return out
+	}
+	eo := func(mask byte, enc uint32, value any) *ua.Variant {
+		return ua.MustVariant([]*ua.ExtensionObject{{EncodingMask: mask, TypeID: ua.NewNumericExpandedNodeID(testData, enc), Value: value}})
+	}
+	const bin, xml = ua.ExtensionObjectBinary, ua.ExtensionObjectXML
+	for name, tc := range map[string]struct {
+		args  []*ua.Variant
+		index int
+		sc    ua.StatusCode
+	}{
+		"missing":        {good[:4], -1, ua.StatusBadArgumentsMissing},
+		"too many":       {append(mk(0, good[0]), good[0]), -1, ua.StatusBadTooManyArguments},
+		"mask":           {mk(0, &ua.Variant{}), 0, ua.StatusBadTypeMismatch},
+		"not an array":   {mk(1, ua.MustVariant(ua.NewExtensionObject(nil))), 1, ua.StatusBadTypeMismatch},
+		"wrong encoding": {mk(1, eo(bin, fxdataid.ConnectionEndpointConfigurationDataTypeEncodingDefaultBinary, []byte{1})), 1, ua.StatusBadTypeMismatch},
+		"null":           {mk(2, ua.MustVariant([]*ua.ExtensionObject{nil})), 2, ua.StatusBadTypeMismatch},
+		"truncated":      {mk(2, eo(bin, fxdataid.ConnectionEndpointConfigurationDataTypeEncodingDefaultBinary, []byte{1})), 2, ua.StatusBadDecodingError},
+		"xml":            {mk(3, eo(xml, fxdataid.PubSubReserveCommunicationIDsDataTypeEncodingDefaultBinary, new(ua.XMLElement))), 3, ua.StatusBadDecodingError},
+		"trailing":       {mk(4, eo(bin, fxdataid.PubSubCommunicationConfigurationDataTypeEncodingDefaultBinary, make([]byte, 200))), 4, ua.StatusBadDecodingError},
+	} {
+		_, err := DecodeEstablishConnectionsRequest(tc.args, testData)
+		var ae *uamethod.ArgumentError
+		if !errors.Is(err, ErrCodec) || !errors.As(err, &ae) || ae.Status != tc.sc || tc.index >= 0 && ae.Index != tc.index {
+			t.Errorf("%s: %v (%+v), want %d %v", name, err, ae, tc.index, tc.sc)
+		}
+		if err != nil && err.Error() == "" {
+			t.Errorf("%s: no text", name)
+		}
+	}
+	// Empty Variants and nil are null arrays.
+	null := []*ua.Variant{good[0], {}, nil, {}, nil}
+	if r, err := DecodeEstablishConnectionsRequest(null, testData); err != nil || r.AssetVerifications != nil || r.CommunicationConfigurations != nil {
+		t.Errorf("null arrays: %+v %v", r, err)
+	}
+	if r, err := DecodeEstablishConnectionsResult([]*ua.Variant{{}, nil, {}, nil}, testData); err != nil || r.AssetVerificationResults != nil {
+		t.Errorf("null results: %+v %v", r, err)
+	}
+	for _, args := range [][]*ua.Variant{nil, {good[0], nil, nil, nil}} {
+		_, err := DecodeEstablishConnectionsResult(args, testData)
+		var sc ua.StatusCode
+		if !errors.Is(err, ErrCodec) || errors.As(err, &sc) {
+			t.Errorf("result: %v", err)
+		}
+	}
+}
+
+// A nil structure in any list of the arguments does not encode.
+func TestEncodeNilElements(t *testing.T) {
+	for i, r := range []*EstablishConnectionsRequest{
+		{AssetVerifications: []*AssetVerification{nil}},
+		{ConnectionEndpointConfigurations: []*ConnectionEndpointConfiguration{nil}},
+		{ReserveCommunicationIDs: []*PubSubReserveCommunicationIDs{nil}},
+		{CommunicationConfigurations: []*PubSubCommunicationConfiguration{nil}},
+	} {
+		if args, err := EncodeEstablishConnectionsRequest(r, testData); !errors.Is(err, ErrCodec) || args != nil {
+			t.Errorf("request %d: %v", i, err)
+		}
+	}
+	for i, r := range []*EstablishConnectionsResult{
+		{AssetVerificationResults: []*AssetVerificationResultData{nil}},
+		{ConnectionEndpointConfigurationResults: []*ConnectionEndpointConfigurationResult{nil}},
+		{ReserveCommunicationIDsResults: []*PubSubReserveCommunicationIDsResult{nil}},
+		{CommunicationConfigurationResults: []*PubSubCommunicationConfigurationResult{nil}},
+	} {
+		if out, err := EncodeEstablishConnectionsResult(r, testData); !errors.Is(err, ErrCodec) || out != nil {
+			t.Errorf("result %d: %v", i, err)
+		}
 	}
 }

@@ -46,9 +46,9 @@ func (c *Connections) establish(ctx context.Context, ac *automationComponent, ar
 	req, err := uafx.DecodeEstablishConnectionsRequest(args, c.ns.Data)
 	if err != nil {
 		c.log.Debug("uafx: EstablishConnections arguments", "error", err)
-		return nil, ua.StatusBadInvalidArgument
+		return nil, server.ArgumentStatus(ctx, err)
 	}
-	if sc := c.checkArguments(req); sc != ua.StatusOK {
+	if sc := c.checkArguments(ctx, req); sc != ua.StatusOK {
 		return nil, sc
 	}
 	c.call.Lock()
@@ -84,26 +84,61 @@ func (c *Connections) establish(ctx context.Context, ac *automationComponent, ar
 	return out, status
 }
 
+// The positions of the input arguments of EstablishConnections (Part 81
+// Table 8).
+const (
+	argCommandMask = iota
+	argAssetVerifications
+	argEndpointConfigurations
+	argReserveCommunicationIDs
+	argCommunicationConfigurations
+	numEstablishArgs
+)
+
 // checkArguments checks the arguments against the commands (Part 81 Table
-// 8, Table 9).
-func (c *Connections) checkArguments(r *uafx.EstablishConnectionsRequest) ua.StatusCode {
+// 8, Table 9). Bad_InvalidArgument has the inputArgumentResult
+// Bad_OutOfRange for each argument that is not what Table 8 requires for
+// the CommandMask, and for a CommandMask without a command, with a reserved
+// bit or without the commands that must be bundled, by which no other
+// argument is judged (library interpretation: Part 81 names no code
+// of OPC 10000-4 §5.12.2.4, Table 62).
+func (c *Connections) checkArguments(ctx context.Context, r *uafx.EstablishConnectionsRequest) ua.StatusCode {
 	m := r.CommandMask
-	bad := ua.StatusBadInvalidArgument
-	if m == 0 || m&^uafx.AllFxCommands != 0 {
-		return bad
+	results := make([]ua.StatusCode, numEstablishArgs)
+	refuse := func(arg int, bad bool) {
+		if bad {
+			results[arg] = ua.StatusBadOutOfRange
+		}
 	}
-	if (m&uafx.VerifyAssetCmd != 0) != (len(r.AssetVerifications) > 0) ||
-		(m&endpointCommands != 0) != (len(r.ConnectionEndpointConfigurations) > 0) ||
-		(m&uafx.ReserveCommunicationIDsCmd != 0) != (len(r.ReserveCommunicationIDs) > 0) {
-		return bad
+	if m == 0 || m&^uafx.AllFxCommands != 0 || c.opts.CommandBundleRequired && m&bundleCommands != 0 &&
+		(m&uafx.CreateConnectionEndpointCmd == 0 || m&uafx.SetCommunicationConfigurationCmd == 0) {
+		refuse(argCommandMask, true)
+		return server.InvalidArguments(ctx, results)
 	}
-	if m&uafx.SetCommunicationConfigurationCmd != 0 && len(r.CommunicationConfigurations) != 1 ||
-		m&uafx.SetCommunicationConfigurationCmd == 0 && len(r.CommunicationConfigurations) != 0 {
-		return bad
+	refuse(argAssetVerifications, (m&uafx.VerifyAssetCmd != 0) != (len(r.AssetVerifications) > 0))
+	refuse(argReserveCommunicationIDs, (m&uafx.ReserveCommunicationIDsCmd != 0) != (len(r.ReserveCommunicationIDs) > 0))
+	want := 0
+	if m&uafx.SetCommunicationConfigurationCmd != 0 {
+		want = 1
 	}
+	refuse(argCommunicationConfigurations, len(r.CommunicationConfigurations) != want)
+	refuse(argEndpointConfigurations, (m&endpointCommands != 0) != (len(r.ConnectionEndpointConfigurations) > 0) ||
+		!matchCommands(m, r.ConnectionEndpointConfigurations))
+	if slices.Contains(results, ua.StatusBadOutOfRange) {
+		return server.InvalidArguments(ctx, results)
+	}
+	if c.opts.MaxConnectionsPerCall > 0 && len(r.ConnectionEndpointConfigurations) > int(c.opts.MaxConnectionsPerCall) {
+		return ua.StatusBadTooManyOperations
+	}
+	return ua.StatusOK
+}
+
+// matchCommands reports whether the ConnectionEndpointConfigurations have
+// what Table 8 requires for the commands of m.
+func matchCommands(m uafx.FxCommandMask, configs []*uafx.ConnectionEndpointConfiguration) bool {
 	var evv, param, cg, cfg, links bool
 	needEndpoint := m&(uafx.EstablishControlCmd|uafx.SetConfigurationDataCmd|uafx.ReassignControlCmd|uafx.SetCommunicationConfigurationCmd|uafx.EnableCommunicationCmd) != 0
-	for _, e := range r.ConnectionEndpointConfigurations {
+	for _, e := range configs {
 		evv = evv || len(e.ExpectedVerificationVariables) > 0
 		cg = cg || len(e.ControlGroups) > 0
 		cfg = cfg || len(e.ConfigurationData) > 0
@@ -112,30 +147,20 @@ func (c *Connections) checkArguments(r *uafx.EstablishConnectionsRequest) ua.Sta
 		switch {
 		case d == nil:
 			if needEndpoint || m&uafx.CreateConnectionEndpointCmd == 0 {
-				return bad
+				return false
 			}
 		case d.Parameter != nil:
 			param = true
 			if m&uafx.CreateConnectionEndpointCmd == 0 {
-				return bad
+				return false
 			}
 		}
 	}
-	if m&uafx.VerifyFunctionalEntityCmd != 0 != evv ||
-		m&uafx.CreateConnectionEndpointCmd != 0 && !param ||
-		m&(uafx.EstablishControlCmd|uafx.ReassignControlCmd) != 0 != cg ||
-		m&uafx.SetConfigurationDataCmd != 0 != cfg ||
-		m&uafx.SetCommunicationConfigurationCmd != 0 != links {
-		return bad
-	}
-	if c.opts.CommandBundleRequired && m&bundleCommands != 0 &&
-		(m&uafx.CreateConnectionEndpointCmd == 0 || m&uafx.SetCommunicationConfigurationCmd == 0) {
-		return bad
-	}
-	if c.opts.MaxConnectionsPerCall > 0 && len(r.ConnectionEndpointConfigurations) > int(c.opts.MaxConnectionsPerCall) {
-		return ua.StatusBadTooManyOperations
-	}
-	return ua.StatusOK
+	return m&uafx.VerifyFunctionalEntityCmd != 0 == evv &&
+		(m&uafx.CreateConnectionEndpointCmd == 0 || param) &&
+		m&(uafx.EstablishControlCmd|uafx.ReassignControlCmd) != 0 == cg &&
+		m&uafx.SetConfigurationDataCmd != 0 == cfg &&
+		m&uafx.SetCommunicationConfigurationCmd != 0 == links
 }
 
 // call is one EstablishConnections call.

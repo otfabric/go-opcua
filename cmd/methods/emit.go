@@ -84,6 +84,8 @@ func (a *arg) goType() string {
 		return "[]*" + a.structure
 	case a.structure != "":
 		return "*" + a.structure
+	case a.valueRank == 1 && a.kind.arrayType != "":
+		return a.kind.arrayType
 	case a.valueRank == 1:
 		return "[]" + a.kind.array
 	}
@@ -117,6 +119,8 @@ func (a *arg) getter(desc string, output bool, i int) string {
 		return fmt.Sprintf("structures[%s](%s, %v, args, %d)", a.structure, desc, output, i)
 	case a.structure != "":
 		return fmt.Sprintf("structure[%s](%s, %v, args, %d)", a.structure, desc, output, i)
+	case a.valueRank == 1 && a.kind.arrayType != "":
+		return fmt.Sprintf("scalar[%s](%s, %v, args, %d)", a.kind.arrayType, desc, output, i)
 	case a.valueRank == 1:
 		return fmt.Sprintf("array[%s](%s, %v, args, %d)", a.kind.array, desc, output, i)
 	}

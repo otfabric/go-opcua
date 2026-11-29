@@ -3361,6 +3361,8 @@ type Argument struct {
 }
 func NewMethod(m Method, in, out []Argument) *Method
 func (m *Method) ArgumentsIn(ns uint16) (in, out []*ua.Argument)        // with the namespace index of the server
+func (m *Method) ArgumentsFor(index func(namespaceURI string) uint16) (in, out []*ua.Argument) // DataTypes of several namespaces
+func (m *Method) NullArguments(output bool, args []*ua.Variant) []*ua.Variant // the null value for an empty Variant
 func (m *Method) PackArguments(output bool, values ...any) ([]*ua.Variant, error)
 func (m *Method) UnpackArguments(output bool, args []*ua.Variant, dst ...any) error // dst: pointers
 ```
@@ -3375,6 +3377,10 @@ type DirectoryTypeRegisterApplicationInput struct { Application *ua.ExtensionObj
 type DirectoryTypeRegisterApplicationOutput struct { ApplicationID *ua.NodeID }
 func CallDirectoryTypeRegisterApplication(ctx context.Context, c uamethod.Caller, obj, method *ua.NodeID, in *DirectoryTypeRegisterApplicationInput) (*DirectoryTypeRegisterApplicationOutput, error)
 ```
+
+Package `uafx/fxmethod` has those of the UAFX AutomationComponent and
+ConnectionManager (OPC 10000-81), which `uafx`, `uafx/fxcm` and
+`uafx/fxserver` use ([docs/uafx.md](docs/uafx.md#method-contracts)).
 
 ---
 

@@ -20,7 +20,7 @@ func TestCMCall(t *testing.T) {
 	set := ua.NewStringNodeID(3, "set")
 	f := &fakeMethods{nsa: []string{"http://opcfoundation.org/UA/", "urn:x", fxcmid.NamespaceURI},
 		call: &ua.CallMethodResult{StatusCode: ua.StatusUncertain, OutputArguments: []*ua.Variant{ua.MustVariant([]ua.StatusCode{ua.StatusBadInvalidState})}}}
-	sc, rs, err := cmCall(ctx, f, "Edit", fxcmid.FxRootConnectionManagerEditConnectionConfigurationSets, int32(StartEditing), []*ua.NodeID{set})
+	sc, rs, err := editSets(ctx, f, StartEditing, []*ua.NodeID{set})
 	require.NoError(t, err)
 	assert.Equal(t, ua.StatusUncertain, sc)
 	assert.Equal(t, []ua.StatusCode{ua.StatusBadInvalidState}, rs)
@@ -39,11 +39,11 @@ func TestCMCall(t *testing.T) {
 		{"type", &fakeMethods{nsa: f.nsa, call: &ua.CallMethodResult{OutputArguments: []*ua.Variant{ua.MustVariant("x")}}}, nil},
 		{"length", &fakeMethods{nsa: f.nsa, call: &ua.CallMethodResult{OutputArguments: []*ua.Variant{ua.MustVariant([]ua.StatusCode{})}}}, []*ua.NodeID{set}},
 	} {
-		_, _, err := cmCall(ctx, tc.f, "Process", fxcmid.FxRootConnectionManagerProcessConnectionConfigurationSets, 0, tc.sets)
+		_, _, err := processSets(ctx, tc.f, 0, tc.sets)
 		assert.ErrorIs(t, err, ErrCall, tc.name)
 	}
 	// A null Results with no sets is no result for no set.
-	_, rs, err = cmCall(ctx, &fakeMethods{nsa: f.nsa, call: &ua.CallMethodResult{OutputArguments: []*ua.Variant{{}}}}, "Process", 1, 0, nil)
+	_, rs, err = processSets(ctx, &fakeMethods{nsa: f.nsa, call: &ua.CallMethodResult{OutputArguments: []*ua.Variant{{}}}}, 0, nil)
 	require.NoError(t, err)
 	assert.Empty(t, rs)
 }

@@ -16,8 +16,8 @@
 // must compile together when it runs; the files are therefore overwritten
 // in place rather than deleted first. The NodeId packages (cmd/id) are
 // generated before cmd/uafx, whose output refers to their names, and
-// cmd/methods (the Method contracts of packages uamethod and
-// gds/gdsmethod) reads the NodeSets the manifest pins.
+// cmd/methods (the Method contracts of packages uamethod, gds/gdsmethod
+// and uafx/fxmethod) reads the NodeSets the manifest pins.
 // internal/cmd/profiles, last, writes docs/profiles.md and the default
 // ServerProfileArray and ConformanceUnits from the Profile inventory of
 // internal/profiles, and fails when a test the inventory names is gone.
@@ -99,6 +99,8 @@ var generatedFiles = []string{
 	"uafx/fxdataid/id_Object_gen.go",
 	"uafx/fxdataid/id_Variable_gen.go",
 	"uafx/fxdataid/id_names_gen.go",
+	"uafx/fxmethod/ac_gen.go",
+	"uafx/fxmethod/cm_gen.go",
 	"uamethod/alarms_gen.go",
 	"uamethod/methods_gen.go",
 	"uamethod/pubsub_gen.go",

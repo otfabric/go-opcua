@@ -18,6 +18,7 @@ import (
 	"github.com/otfabric/go-opcua/uafx/fxcm"
 	"github.com/otfabric/go-opcua/uafx/fxcmid"
 	"github.com/otfabric/go-opcua/uafx/fxdataid"
+	"github.com/otfabric/go-opcua/uafx/fxmethod"
 )
 
 // ErrConnectionManager is the error of EnableConnectionManager.
@@ -345,27 +346,6 @@ func (c *ConnectionManager) lookupSet(n *ua.NodeID) (*cmSet, ua.StatusCode) {
 	return nil, ua.StatusBadInvalidArgument
 }
 
-// setsArgs decodes the arguments of both Methods: an Int32 enumeration and
-// a NodeId array.
-func setsArgs(args []*ua.Variant) (int32, []*ua.NodeID, ua.StatusCode) {
-	if len(args) != 2 {
-		return 0, nil, ua.StatusBadArgumentsMissing
-	}
-	a, ok := args[0].Value().(int32)
-	if !ok {
-		return 0, nil, ua.StatusBadTypeMismatch
-	}
-	var sets []*ua.NodeID
-	switch v := args[1].Value().(type) {
-	case []*ua.NodeID:
-		sets = v
-	case nil:
-	default:
-		return 0, nil, ua.StatusBadTypeMismatch
-	}
-	return a, sets, ua.StatusGood
-}
-
 // methodStatus is the result of a Method from the results of its sets
 // (Tables 81 and 85): Good when all are Good, Bad_UserAccessDenied when
 // every set was refused for it, else Uncertain.
@@ -405,18 +385,19 @@ func (c *ConnectionManager) editHandler(ctx context.Context, object, method *ua.
 		c.logMethod(ctx, cmEditTag, "", nil, nil, ua.StatusBadShutdown)
 		return nil, ua.StatusBadShutdown
 	}
-	a, sets, sc := setsArgs(args)
-	if sc != ua.StatusGood {
+	var in fxmethod.ConnectionManagerTypeEditConnectionConfigurationSetsInput
+	if sc := unpack(ctx, fxmethod.ConnectionManagerTypeEditConnectionConfigurationSets, args, &in); sc != ua.StatusGood {
 		// §6.7.4: an audit event for all calls.
 		c.auditCall(ctx, method, args, nil, sc)
 		c.logMethod(ctx, cmEditTag, "", nil, nil, sc)
 		return nil, sc
 	}
-	action := uafx.FxEdit(a)
+	action, sets := uafx.FxEdit(in.Action), in.ConnectionConfigurationSets
 	if action != uafx.StartEditing && action != uafx.CommitUpdates && action != uafx.DiscardUpdates {
-		c.auditCall(ctx, method, args, nil, ua.StatusBadInvalidArgument)
-		c.logMethod(ctx, cmEditTag, action.String(), nil, nil, ua.StatusBadInvalidArgument)
-		return nil, ua.StatusBadInvalidArgument
+		sc := server.InvalidArguments(ctx, []ua.StatusCode{ua.StatusBadOutOfRange, ua.StatusOK})
+		c.auditCall(ctx, method, args, nil, sc)
+		c.logMethod(ctx, cmEditTag, action.String(), nil, nil, sc)
+		return nil, sc
 	}
 	mc, _ := server.MethodCallerFromContext(ctx)
 	var sess *ua.NodeID
@@ -429,7 +410,8 @@ func (c *ConnectionManager) editHandler(ctx context.Context, object, method *ua.
 	}
 	// The address space shows the edit before the Method returns.
 	c.drain()
-	out := []*ua.Variant{ua.MustVariant(results)}
+	res := fxmethod.ConnectionManagerTypeEditConnectionConfigurationSetsOutput{Results: results}
+	out := res.Pack()
 	st := methodStatus(results)
 	c.auditCall(ctx, method, args, out, st)
 	c.logMethod(ctx, cmEditTag, action.String(), sets, results, st)
@@ -520,14 +502,14 @@ func (c *ConnectionManager) processHandler(ctx context.Context, object, method *
 		c.logMethod(ctx, cmProcessTag, "", nil, nil, ua.StatusBadShutdown)
 		return nil, ua.StatusBadShutdown
 	}
-	a, sets, sc := setsArgs(args)
-	if sc != ua.StatusGood {
+	var in fxmethod.ConnectionManagerTypeProcessConnectionConfigurationSetsInput
+	if sc := unpack(ctx, fxmethod.ConnectionManagerTypeProcessConnectionConfigurationSets, args, &in); sc != ua.StatusGood {
 		// §6.7.5: an audit event for all calls.
 		c.auditCall(ctx, method, args, nil, sc)
 		c.logMethod(ctx, cmProcessTag, "", nil, nil, sc)
 		return nil, sc
 	}
-	action := uafx.FxProcess(a)
+	action, sets := uafx.FxProcess(in.Action), in.ConnectionConfigurationSets
 	if fxcm.Activity(action) == 0 {
 		c.auditCall(ctx, method, args, nil, ua.StatusBadNotSupported)
 		c.logMethod(ctx, cmProcessTag, action.String(), nil, nil, ua.StatusBadNotSupported)
@@ -558,7 +540,8 @@ func (c *ConnectionManager) processHandler(ctx context.Context, object, method *
 	// sees Processing or a later state of the run (it may have ended
 	// already, §6.9.2), never the state before it.
 	c.drain()
-	out := []*ua.Variant{ua.MustVariant(results)}
+	res := fxmethod.ConnectionManagerTypeProcessConnectionConfigurationSetsOutput{Results: results}
+	out := res.Pack()
 	status := methodStatus(results)
 	c.auditCall(ctx, method, args, out, status)
 	c.logMethod(ctx, cmProcessTag, action.String(), sets, results, status)

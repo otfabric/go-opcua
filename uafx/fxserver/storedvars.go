@@ -12,6 +12,7 @@ import (
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx"
 	"github.com/otfabric/go-opcua/uafx/fxacid"
+	"github.com/otfabric/go-opcua/uafx/fxmethod"
 	"github.com/otfabric/go-opcua/uafx/fxstore"
 )
 
@@ -170,11 +171,17 @@ func (c *Connections) storedHandler(fe *ua.NodeID, name string) server.MethodHan
 		if name == "ListStoredVariables" {
 			return c.listStored(ctx, fe)
 		}
-		// The Call service checked the arguments against InputArguments
-		// (OPC 10000-4 §5.12.2.2): one NodeId array, null when empty.
-		var nodes []*ua.NodeID
-		if len(args) > 0 && args[0] != nil {
-			nodes, _ = args[0].Value().([]*ua.NodeID)
+		var set fxmethod.ConfigurationDataFolderTypeSetStoredVariablesInput
+		var clear fxmethod.ConfigurationDataFolderTypeClearStoredVariablesInput
+		store := name == "SetStoredVariables"
+		sc := ua.StatusOK
+		if store {
+			sc = unpack(ctx, fxmethod.ConfigurationDataFolderTypeSetStoredVariables, args, &set)
+		} else {
+			sc = unpack(ctx, fxmethod.ConfigurationDataFolderTypeClearStoredVariables, args, &clear)
+		}
+		if sc != ua.StatusOK {
+			return nil, sc
 		}
 		// Ordered with the connection Methods, which write the store too,
 		// and with Close: nothing writes the store after it.
@@ -184,16 +191,17 @@ func (c *Connections) storedHandler(fe *ua.NodeID, name string) server.MethodHan
 			return nil, ua.StatusBadInvalidState
 		}
 		var res []ua.StatusCode
-		var sc ua.StatusCode
-		if name == "SetStoredVariables" {
-			res, sc = c.storeLocked(fe, nodes)
+		if store {
+			res, sc = c.storeLocked(fe, set.VariablesToStore)
 		} else {
-			res, sc = c.clearLocked(fe, nodes)
+			res, sc = c.clearLocked(fe, clear.VariablesToClear)
 		}
 		if sc.Uint32()&0x80000000 != 0 {
 			return nil, sc
 		}
-		return []*ua.Variant{ua.MustVariant(res)}, sc
+		// Both Methods have the output argument Results.
+		out := fxmethod.ConfigurationDataFolderTypeSetStoredVariablesOutput{Results: res}
+		return out.Pack(), sc
 	}
 }
 
@@ -383,7 +391,7 @@ func (c *Connections) listStored(ctx context.Context, fe *ua.NodeID) ([]*ua.Vari
 	}
 	p.mu.Unlock()
 	slices.SortFunc(recs, func(a, b *storedRecord) int { return strings.Compare(a.Variable.String(), b.Variable.String()) })
-	out := []*ua.ExtensionObject{}
+	out := fxmethod.ConfigurationDataFolderTypeListStoredVariablesOutput{StoredVariables: []*ua.ExtensionObject{}}
 	for _, r := range recs {
 		if _, sc := c.srv.ReadValue(ctx, r.Variable); sc != ua.StatusOK {
 			continue
@@ -396,9 +404,9 @@ func (c *Connections) listStored(ctx context.Context, fe *ua.NodeID) ([]*ua.Vari
 			c.log.Error("uafx: ListStoredVariables: a stored value does not encode", "variable", r.Variable, "error", err)
 			return nil, ua.StatusBadInternalError
 		}
-		out = append(out, eo)
+		out.StoredVariables = append(out.StoredVariables, eo)
 	}
-	return []*ua.Variant{ua.MustVariant(out)}, ua.StatusOK
+	return out.Pack(), ua.StatusOK
 }
 
 // --- SetConfigurationDataCmd of a persistent endpoint -----------------------

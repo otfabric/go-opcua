@@ -722,6 +722,18 @@ func TestStoreAmbiguousE2E(t *testing.T) {
 			}
 			return out
 		}, true},
+		{"close output does not decode", closes, func(out *ua.CallMethodResult) *ua.CallMethodResult {
+			out.OutputArguments = []*ua.Variant{ua.MustVariant("x")}
+			return out
+		}, true},
+		{"close without output", closes, func(out *ua.CallMethodResult) *ua.CallMethodResult {
+			out.OutputArguments = []*ua.Variant{nil}
+			return out
+		}, true},
+		{"close too few results", closes, func(out *ua.CallMethodResult) *ua.CallMethodResult {
+			out.OutputArguments = []*ua.Variant{ua.MustVariant([]ua.StatusCode{})}
+			return out
+		}, true},
 		{"close Bad_NotSupported", closes, func(*ua.CallMethodResult) *ua.CallMethodResult {
 			return &ua.CallMethodResult{StatusCode: ua.StatusBadNotSupported}
 		}, false},

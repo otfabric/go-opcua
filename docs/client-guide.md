@@ -1369,6 +1369,9 @@ out, err := gdsmethod.CallDirectoryTypeFindApplications(ctx, c,
     ua.NewNumericNodeID(ns, gdsid.Directory), ua.NewNumericNodeID(ns, gdsid.DirectoryFindApplications), &in)
 ```
 
+Those of the UAFX Methods (OPC 10000-81) are in package `uafx/fxmethod`
+([uafx.md](uafx.md#method-contracts)).
+
 ---
 
 ## Files (Part 20)

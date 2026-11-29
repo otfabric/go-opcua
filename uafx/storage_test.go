@@ -17,10 +17,12 @@ import (
 // (Part 81 §6.4.6.3, §6.4.6.4).
 func TestClientStoredVariables(t *testing.T) {
 	ctx := context.Background()
-	for _, name := range []string{"SetStoredVariables", "ClearStoredVariables"} {
+	for name, storeCall := range map[string]func(context.Context, methodClient, *ua.NodeID, []*ua.NodeID) (ua.StatusCode, []ua.StatusCode, error){
+		"SetStoredVariables": setStored, "ClearStoredVariables": clearStored,
+	} {
 		f := newFake(name)
 		f.call = &ua.CallMethodResult{StatusCode: ua.StatusUncertain, OutputArguments: []*ua.Variant{ua.MustVariant([]ua.StatusCode{ua.StatusBadNotSupported})}}
-		sc, res, err := storeCall(ctx, f, fakeAC, name, []*ua.NodeID{fakeAC})
+		sc, res, err := storeCall(ctx, f, fakeAC, []*ua.NodeID{fakeAC})
 		require.NoError(t, err, name)
 		assert.Equal(t, ua.StatusUncertain, sc)
 		assert.Equal(t, []ua.StatusCode{ua.StatusBadNotSupported}, res)
@@ -30,13 +32,13 @@ func TestClientStoredVariables(t *testing.T) {
 
 		// Results may be null (not populated).
 		f.call.OutputArguments = []*ua.Variant{ua.MustVariant([]ua.StatusCode(nil))}
-		sc, res, err = storeCall(ctx, f, fakeAC, name, nil)
+		sc, res, err = storeCall(ctx, f, fakeAC, nil)
 		require.NoError(t, err)
 		assert.Equal(t, ua.StatusUncertain, sc)
 		assert.Empty(t, res)
 		assert.Equal(t, []*ua.NodeID{}, f.req.InputArguments[0].Value())
 		f.call.OutputArguments = []*ua.Variant{{}} // the null Variant
-		sc, res, err = storeCall(ctx, f, fakeAC, name, nil)
+		sc, res, err = storeCall(ctx, f, fakeAC, nil)
 		require.NoError(t, err)
 		assert.Equal(t, ua.StatusUncertain, sc)
 		assert.Nil(t, res)
@@ -48,13 +50,13 @@ func TestClientStoredVariables(t *testing.T) {
 			"length": {ua.MustVariant([]ua.StatusCode{ua.StatusOK, ua.StatusOK})},
 		} {
 			f.call.OutputArguments = out
-			_, _, err := storeCall(ctx, f, fakeAC, name, []*ua.NodeID{fakeAC})
+			_, _, err := storeCall(ctx, f, fakeAC, []*ua.NodeID{fakeAC})
 			assert.ErrorIs(t, err, ErrCall, what)
 		}
 		f.callErr = errFake
-		_, _, err = storeCall(ctx, f, fakeAC, name, nil)
+		_, _, err = storeCall(ctx, f, fakeAC, nil)
 		assert.ErrorIs(t, err, ErrCall)
-		_, _, err = storeCall(ctx, f, nil, name, nil)
+		_, _, err = storeCall(ctx, f, nil, nil)
 		assert.ErrorIs(t, err, ErrCall)
 	}
 }
