@@ -335,7 +335,7 @@ SetTargetVariables makes a reader write the fields of the DataSet to target vari
 func SetWriterQueue(w *ua.DataSetWriterDataType, queue, metaDataQueue string) *ua.DataSetWriterDataType
 ```
 
-SetWriterQueue gives a writer on a broker connection its own queue and, if metaDataQueue is not empty, a queue on which its DataSetMetaData is announced (retained).
+SetWriterQueue gives a writer on a broker connection its own queue and, if metaDataQueue is not empty, a queue on which its DataSetMetaData is announced (retained). With an empty queue the writer keeps the queue and the delivery guarantee of its group.
 
 ### func StatusCodeOf
 
@@ -711,8 +711,9 @@ type Counters struct {
 	NonceSequenceDiscards uint64
 	// DiscoveryRequestsSent and DiscoveryRequestsReceived count UADP
 	// discovery probes (Part 14 §7.2.4.6.12); DiscoveryRequestsIgnored
-	// counts received probes that were not answered: not for this
-	// publisher, duplicates, or beyond the rate limit.
+	// counts received probes that were not answered at once: not for this
+	// publisher, duplicates, or beyond the rate limit, which delays the
+	// announcement.
 	// DiscoveryResponsesSent counts the announcements sent in answer to
 	// probes, cyclically or of a change, DiscoveryResponsesReceived the announcements
 	// received.
@@ -750,7 +751,7 @@ Counters are the diagnostic counters of a component. The counters of a group inc
 type DataSetHandler func(ds *ReceivedDataSet)
 ```
 
-DataSetHandler receives the DataSets of all DataSetReaders. It is called outside the runtime's lock, in the order the messages were received on a connection, and must not block for long. It runs on the receiving goroutine of the transport, which [PubSub.Close](#func-pubsub-close) waits for: a handler must not call Close (it may start it in a goroutine of its own). Nor may it wait for [PubSub.CallAction](#func-pubsub-callaction): the response would arrive on the goroutine the handler blocks.
+DataSetHandler receives the DataSets of all DataSetReaders. It is called outside the runtime's lock, in the order the messages were received on a connection, and must not block for long. It runs on the receiving goroutine of the transport, or at the ProcessingOffset of its DataSetReader (Part 14 §6.3.1.4.9) on one of its own, which [PubSub.Close](#func-pubsub-close) waits for: a handler must not call Close (it may start it in a goroutine of its own). Nor may it wait for [PubSub.CallAction](#func-pubsub-callaction): the response would arrive on the goroutine the handler blocks.
 
 ### type DataSource
 
@@ -1497,7 +1498,7 @@ Disable disables a component (or, with Root, the runtime). It fails with Bad\_In
 func (p *PubSub) DiscoverAction(ctx context.Context, t ActionTarget) (*ActionMetaData, error)
 ```
 
-DiscoverAction returns the ActionMetaData of the Action writer of a Responder addressed by t (Connection, PublisherID, DataSetWriterID and, for UADP, SecurityMode and SecurityGroupID). On a broker it is read from the retained message on t.MetaDataAddress (see [ActionMetaDataTopic](#func-actionmetadatatopic)); on a datagram transport it is probed for on the discovery channel of the connection (its DiscoveryAddress or shared connection address), where the Responder answers. It waits up to t.Timeout (or the deadline of ctx, or ActionOptions.DefaultTimeout) and fails with Bad\_Timeout. Apply the result to the target for [PubSub.CallAction](#func-pubsub-callaction).
+DiscoverAction returns the ActionMetaData of the Action writer of a Responder addressed by t (Connection, PublisherID, DataSetWriterID and, for UADP, SecurityMode and SecurityGroupID). On a broker it is read from the retained message on t.MetaDataAddress (see [ActionMetaDataTopic](#func-actionmetadatatopic)); on a datagram transport it is probed for on the discovery channel of the connection (its DiscoveryAddress, shared connection address or the default DiscoveryAddress of UDP), where the Responder answers. It waits up to t.Timeout (or the deadline of ctx, or ActionOptions.DefaultTimeout) and fails with Bad\_Timeout. Apply the result to the target for [PubSub.CallAction](#func-pubsub-callaction).
 
 #### func (PubSub) Enable
 

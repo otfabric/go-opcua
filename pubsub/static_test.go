@@ -712,7 +712,7 @@ func TestStaticQueues(t *testing.T) {
 	ds, pds := fixedValues(t, 1, 2, 3)
 	head := fixedHeader(uint16(0), ua.MessageSecurityModeNone)
 	wg := fixedGroup(time.Hour, 3, 2, 1)
-	wg.TransportSettings = ua.NewExtensionObject(&ua.BrokerWriterGroupTransportDataType{QueueName: "group"})
+	wg.TransportSettings = ua.NewExtensionObject(&ua.BrokerWriterGroupTransportDataType{QueueName: "group", RequestedDeliveryGuarantee: ua.BrokerTransportQoSBestEffort})
 	uadpGroup(wg).DataSetOrdering = ua.DataSetOrderingTypeAscendingWriterID
 	for _, w := range wg.DataSetWriters {
 		w.DataSetName = w.Name

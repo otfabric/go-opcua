@@ -44,7 +44,7 @@ type memBus struct {
 	// connection is closed, like a broker transport waiting for an
 	// acknowledgement during an outage.
 	blockSend map[string]bool
-	// failSub refuses the subscriptions to a topic.
+	// failSub refuses the subscriptions to a topic, or at a URL.
 	failSub map[string]bool
 	opened  map[string]int
 }
@@ -217,7 +217,7 @@ func (c *memConn) Send(ctx context.Context, payload []byte, opts transport.Publi
 
 func (c *memConn) Subscribe(ctx context.Context, topic string, qos byte, h transport.Handler) (func() error, error) {
 	bus.mu.Lock()
-	refuse := bus.failSub[topic]
+	refuse := bus.failSub[topic] || bus.failSub[c.url]
 	bus.mu.Unlock()
 	if strings.Contains(topic, "fail") || refuse {
 		return nil, errors.New("mem: subscribe refused")

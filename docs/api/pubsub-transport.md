@@ -240,8 +240,8 @@ type PublishOptions struct {
 	// Topic is the queue name. Datagram transports ignore it.
 	Topic string
 	// QoS is the requested delivery guarantee: 0 at most once (best
-	// effort), 1 at least once, 2 exactly once (MQTT QoS 2; AMQP downgrades
-	// it to 1).
+	// effort), 1 at least once, 2 exactly once (MQTT; AMQP, where no
+	// component with that guarantee runs, treats it as 1).
 	QoS byte
 	// Retain asks the broker to keep the message for late subscribers
 	// (used for metadata). AMQP has no retained messages and ignores it.

@@ -83,7 +83,7 @@ func TestPubSubConfigurationHook(t *testing.T) {
 	r := remote.New(testutil.NewTestClient(t, b.url))
 
 	// A Method.
-	id, err := r.AddConnection(ctx, pubsub.UDPConnection("M", "opc.udp://239.0.0.1:4840", uint16(3)))
+	id, err := r.AddConnection(ctx, pubsub.UDPConnection("M", psURL("M"), uint16(3)))
 	require.NoError(t, err)
 	ch := h.take()
 	require.Len(t, ch, 1)
@@ -105,7 +105,7 @@ func TestPubSubConfigurationHook(t *testing.T) {
 	require.Len(t, h.take(), 1)
 	// Any other error is Bad_InternalError.
 	h.set(errors.New("store down"), false)
-	_, err = r.AddConnection(ctx, pubsub.UDPConnection("N", "opc.udp://239.0.0.1:4840", uint16(4)))
+	_, err = r.AddConnection(ctx, pubsub.UDPConnection("N", psURL("N"), uint16(4)))
 	require.ErrorIs(t, err, ua.StatusBadInternalError)
 	_, ok = rt.Lookup(pubsub.KindConnection, pubsub.Root, "N")
 	require.False(t, ok)
@@ -144,7 +144,7 @@ func TestPubSubConfigurationHook(t *testing.T) {
 
 	// ChangePubSubConfiguration.
 	require.NoError(t, b.srv.ChangePubSubConfiguration(func(rt *pubsub.PubSub) error {
-		_, err := rt.AddConnection(pubsub.UDPConnection("C", "opc.udp://239.0.0.1:4840", uint16(5)))
+		_, err := rt.AddConnection(pubsub.UDPConnection("C", psURL("C"), uint16(5)))
 		return err
 	}))
 	ch = h.take()
@@ -153,7 +153,7 @@ func TestPubSubConfigurationHook(t *testing.T) {
 	// fn fails after a change: the hook sees what it changed.
 	boom := errors.New("boom")
 	err = b.srv.ChangePubSubConfiguration(func(rt *pubsub.PubSub) error {
-		_, err := rt.AddConnection(pubsub.UDPConnection("D", "opc.udp://239.0.0.1:4840", uint16(6)))
+		_, err := rt.AddConnection(pubsub.UDPConnection("D", psURL("D"), uint16(6)))
 		require.NoError(t, err)
 		return boom
 	})
@@ -162,7 +162,7 @@ func TestPubSubConfigurationHook(t *testing.T) {
 	// Both fail.
 	h.set(ua.StatusBadInvalidState, false)
 	err = b.srv.ChangePubSubConfiguration(func(rt *pubsub.PubSub) error {
-		_, err := rt.AddConnection(pubsub.UDPConnection("E", "opc.udp://239.0.0.1:4840", uint16(7)))
+		_, err := rt.AddConnection(pubsub.UDPConnection("E", psURL("E"), uint16(7)))
 		require.NoError(t, err)
 		return boom
 	})
@@ -172,7 +172,7 @@ func TestPubSubConfigurationHook(t *testing.T) {
 	require.False(t, ok)
 	// Refused.
 	err = b.srv.ChangePubSubConfiguration(func(rt *pubsub.PubSub) error {
-		_, err := rt.AddConnection(pubsub.UDPConnection("F", "opc.udp://239.0.0.1:4840", uint16(8)))
+		_, err := rt.AddConnection(pubsub.UDPConnection("F", psURL("F"), uint16(8)))
 		return err
 	})
 	require.ErrorIs(t, err, ua.StatusBadInvalidState)
@@ -194,7 +194,7 @@ func TestPubSubConfigurationHook(t *testing.T) {
 
 	// nil removes the hook.
 	b.srv.SetPubSubConfigurationHook(nil)
-	_, err = r.AddConnection(ctx, pubsub.UDPConnection("G", "opc.udp://239.0.0.1:4840", uint16(9)))
+	_, err = r.AddConnection(ctx, pubsub.UDPConnection("G", psURL("G"), uint16(9)))
 	require.NoError(t, err)
 	require.Empty(t, h.take())
 	require.NoError(t, b.srv.ChangePubSubConfiguration(func(rt *pubsub.PubSub) error { return nil }))
@@ -204,7 +204,7 @@ func TestPubSubConfigurationHook(t *testing.T) {
 // without PubSub has none.
 func TestBuildPubSubModel(t *testing.T) {
 	t.Parallel()
-	cfg := pubsub.NewConfiguration(nil, pubsub.AttachWriterGroups(pubsub.UDPConnection("conn", "opc.udp://239.0.0.1:4840", uint16(4)),
+	cfg := pubsub.NewConfiguration(nil, pubsub.AttachWriterGroups(pubsub.UDPConnection("conn", psURL("conn"), uint16(4)),
 		pubsub.WriterGroup("wg", 0x8000, time.Second)))
 	srv, err := server.New(server.WithPubSub(cfg))
 	require.NoError(t, err)
@@ -277,7 +277,7 @@ func TestPubSubHookRestoreFails(t *testing.T) {
 		return ua.StatusBadInvalidState
 	}})
 	err := b.srv.ChangePubSubConfiguration(func(rt *pubsub.PubSub) error {
-		_, err := rt.AddConnection(pubsub.UDPConnection("C", "opc.udp://239.0.0.1:4840", uint16(5)))
+		_, err := rt.AddConnection(pubsub.UDPConnection("C", psURL("C"), uint16(5)))
 		return err
 	})
 	require.ErrorIs(t, err, ua.StatusBadInvalidState)
@@ -291,7 +291,7 @@ func TestChangePubSubConfigurationThen(t *testing.T) {
 	t.Parallel()
 	b := newBridgeServer(t, server.WithPubSub(nil))
 	rt := b.srv.PubSub()
-	conn := pubsub.UDPConnection("C", "opc.udp://239.0.0.1:4840", uint16(5))
+	conn := pubsub.UDPConnection("C", psURL("C"), uint16(5))
 	cid, err := rt.AddConnection(conn)
 	require.NoError(t, err)
 	h := &recordingHook{}
@@ -362,7 +362,7 @@ func TestPubSubConfigurationRestorer(t *testing.T) {
 	t.Parallel()
 	b := newBridgeServer(t, server.WithPubSub(nil))
 	rt := b.srv.PubSub()
-	conn, err := rt.AddConnection(pubsub.UDPConnection("C", "opc.udp://239.0.0.1:4840", uint16(5)))
+	conn, err := rt.AddConnection(pubsub.UDPConnection("C", psURL("C"), uint16(5)))
 	require.NoError(t, err)
 	require.NoError(t, b.srv.BuildPubSubModel())
 	before, ok := b.srv.PubSubNodeID(conn)
@@ -371,7 +371,7 @@ func TestPubSubConfigurationRestorer(t *testing.T) {
 	b.srv.SetPubSubConfigurationHook(h)
 
 	// Accepted: no moves.
-	_, err = rt.AddConnection(pubsub.UDPConnection("D", "opc.udp://239.0.0.1:4841", uint16(6)))
+	_, err = rt.AddConnection(pubsub.UDPConnection("D", psURL("D"), uint16(6)))
 	require.NoError(t, err) // outside a transaction: no hook at all
 	require.NoError(t, b.srv.ChangePubSubConfiguration(func(rt *pubsub.PubSub) error {
 		id, _ := rt.Lookup(pubsub.KindConnection, pubsub.Root, "D")

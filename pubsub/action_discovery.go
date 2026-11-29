@@ -30,8 +30,9 @@ import (
 // MetaDataQueueName, retained, and the ActionResponder retained on the
 // action-responder topic of the Responder (derived from the default
 // action-request QueueName of the group); on a datagram transport the
-// ActionMetaData on the discovery channel (the DiscoveryAddress or a shared
-// connection address), again every DiscoveryAnnounceRate. It answers a
+// ActionMetaData on the discovery channel (the DiscoveryAddress of
+// the configuration, a shared connection address or the default
+// DiscoveryAddress), again every DiscoveryAnnounceRate. It answers a
 // DataSetMetaData probe for an Action writer with its ActionMetaData and a
 // PubSubConnections probe also with the ActionResponder, both on the
 // discovery channel, where Requestors listen.
@@ -355,7 +356,8 @@ type actionWaiter struct {
 // for UADP, SecurityMode and SecurityGroupID). On a broker it is read from
 // the retained message on t.MetaDataAddress (see [ActionMetaDataTopic]); on
 // a datagram transport it is probed for on the discovery channel of the
-// connection (its DiscoveryAddress or shared connection address), where the
+// connection (its DiscoveryAddress, shared connection address or the default
+// DiscoveryAddress of UDP), where the
 // Responder answers. It waits up to t.Timeout (or the deadline of ctx, or
 // ActionOptions.DefaultTimeout) and fails with Bad_Timeout. Apply the
 // result to the target for [PubSub.CallAction].

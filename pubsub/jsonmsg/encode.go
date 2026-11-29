@@ -285,8 +285,18 @@ func (e *encoder) fieldName(m *message.DataSetMessage, f *message.Field) (string
 }
 
 func (e *encoder) payload(m *message.DataSetMessage) error {
-	verbose := m.JSONMask&ua.JSONDataSetMessageContentMaskFieldEncoding2 != 0
-	co := e.codecOptions(verbose)
+	// Part 14 §6.3.2.3.1 Table 112: FieldEncoding2 alone is the
+	// VerboseEncoding, both bits are the CompactEncoding, in which, as in the
+	// deprecated ReversibleFieldEncoding of FieldEncoding1 alone, "the RawData
+	// bit of the DataSetFieldContentMask shall be ignored". Without either
+	// the deprecated NonReversibleEncoding has no UaType, as with RawData
+	// here.
+	compact := m.JSONMask&ua.JSONDataSetMessageContentMaskFieldEncoding1 != 0
+	co := e.codecOptions(!compact && m.JSONMask&ua.JSONDataSetMessageContentMaskFieldEncoding2 != 0)
+	fm := m.FieldContentMask
+	if compact {
+		fm &^= ua.DataSetFieldContentMaskRawData
+	}
 	o := e.object()
 	seen := make(map[string]struct{}, len(m.Fields))
 	for _, f := range m.Fields {
@@ -302,7 +312,7 @@ func (e *encoder) payload(m *message.DataSetMessage) error {
 		}
 		seen[name] = struct{}{}
 		o.key(name)
-		if err := e.field(f.Value, m.FieldContentMask, co); err != nil {
+		if err := e.field(f.Value, fm, co); err != nil {
 			return fmt.Errorf("pubsub/jsonmsg: field %q: %w", name, err)
 		}
 	}

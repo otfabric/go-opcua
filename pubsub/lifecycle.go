@@ -129,6 +129,7 @@ func (p *PubSub) stopConnection(c *connection) {
 	c.topics = nil
 	c.gen++
 	c.reasm.Reset()
+	c.dropAnswers()
 	p.stopActions(c)
 	close(c.subsCh)
 	c.subsCh, c.subscribed = nil, nil
@@ -160,7 +161,7 @@ func (p *PubSub) transportConfig(c *connection, url, iface string) (transport.Co
 			return cfg, errTransportConfig
 		}
 	}
-	return cfg, nil
+	return cfg, checkCredentials(c.cfg.TransportSettings, &cfg)
 }
 
 // runConnection opens the transport of a connection, retrying while it
@@ -339,6 +340,9 @@ func (p *PubSub) reconcileWriterGroup(g *writerGroup, parentOp bool) {
 	case groupAddressError(g) != nil:
 		p.stopWriterGroup(g)
 		p.setState(&g.base, ua.PubSubStateError, groupAddressError(g))
+	case g.guaranteeError() != nil:
+		p.stopWriterGroup(g)
+		p.setState(&g.base, ua.PubSubStateError, g.guaranteeError())
 	default:
 		if g.cancel == nil {
 			p.startWriterGroup(g)
@@ -484,6 +488,9 @@ func (p *PubSub) reconcileWriter(w *dataSetWriter, parentOp bool) {
 	case w.cfg.DataSetName != "" && (w.pds == nil || p.comps[w.pds.id] == nil):
 		p.stopWriter(w)
 		p.setState(&w.base, ua.PubSubStateError, notFound(KindPublishedDataSet, 0))
+	case w.guaranteeError() != nil:
+		p.stopWriter(w)
+		p.setState(&w.base, ua.PubSubStateError, w.guaranteeError())
 	default:
 		if !w.running {
 			p.startWriter(w)
@@ -598,6 +605,9 @@ func (p *PubSub) reconcileReader(r *dataSetReader, parentOp bool) {
 	case !parentOp:
 		p.stopReader(r, true)
 		p.setState(&r.base, ua.PubSubStatePaused, nil)
+	case r.guaranteeError() != nil:
+		p.stopReader(r, true)
+		p.setState(&r.base, ua.PubSubStateError, r.guaranteeError())
 	default:
 		if !r.running {
 			p.startReader(r)
@@ -609,8 +619,9 @@ func (p *PubSub) startReader(r *dataSetReader) {
 	r.running = true
 	r.streams = map[streamKey]*stream{}
 	r.lastRecv = time.Now()
-	r.needMeta = false
-	r.probeWait = 0
+	r.needMeta, r.denied, r.wanted = false, nil, ua.ConfigurationVersionDataType{}
+	r.layout.needed = false
+	r.meta.wait, r.conf.wait = 0, 0
 	r.heard = false
 	p.setState(&r.base, ua.PubSubStatePreOperational, nil)
 	p.armTimer(r)
@@ -623,14 +634,13 @@ func (p *PubSub) stopReader(r *dataSetReader, override bool) {
 		return
 	}
 	r.running = false
+	p.dropProcessing(r)
 	if r.timer != nil {
 		r.timer.t.Stop()
 		r.timer = nil
 	}
-	if r.probe != nil {
-		r.probe.t.Stop()
-		r.probe = nil
-	}
+	r.meta.stop()
+	r.conf.stop()
 	if override && r.state == ua.PubSubStateOperational {
 		p.applyOverrides(r)
 	}
