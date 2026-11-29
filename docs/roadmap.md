@@ -319,11 +319,26 @@ UA Client 2025 are evidenced, 27 of its optional ones. A client has no
 ServerProfileArray, so nothing is announced on the wire; nothing is certified
 by the OPC Foundation.
 
-Next slices: close the rest of the client Profile; make the claim depend on
-the limits the server is configured with as well, and then serve the
-ConformanceUnits Property; ledger rows against independent peers for the
-units tested Go to Go only; the Part 14 UDP UADP Periodic Fixed publisher
-and subscriber Profiles.
+Limits slice (v1.43.0): the claim of the server depends on the limits it is
+configured with (sessions, continuation points, operation limits, Publish
+requests, monitored items), and ServerCapabilities.ConformanceUnits lists the
+evidenced units the configuration provides (`WithConformanceUnits` replaces
+the list), see [server-guide.md](server-guide.md).
+
+PubSub inventory (v1.43.0): the Publisher and the Subscriber UDP UADP Periodic
+Fixed 2022 Profile of Part 14, which the pinned export contains, are targets
+of the inventory, with the roles publisher and subscriber. 6 of 14 mandatory
+units of the Publisher and 6 of 15 of the Subscriber are evidenced, the others
+are partial, so neither Profile is. A server does not list them: its
+ServerProfileArray and ConformanceUnits hold the units of the Server category.
+
+Next slices: the partial units of the two PubSub Profiles (several
+DataSetMessages without PayloadHeader, with the GroupVersion,
+NetworkMessageNumber and DataSetOffset of the readers; AscendingWriterId that
+fills up NetworkMessages; the Address of a WriterGroup and the default port
+of UDP; unsolicited announcements of changes; discovery requests of a reader
+only once it receives messages); ledger rows against independent peers for
+the units tested Go to Go only.
 
 ## Phase 6: UAFX Part 84
 

@@ -19,8 +19,8 @@
 // cmd/methods (the Method contracts of packages uamethod and
 // gds/gdsmethod) reads the NodeSets the manifest pins.
 // internal/cmd/profiles, last, writes docs/profiles.md and the default
-// ServerProfileArray from the Profile inventory of internal/profiles, and
-// fails when a test the inventory names is gone.
+// ServerProfileArray and ConformanceUnits from the Profile inventory of
+// internal/profiles, and fails when a test the inventory names is gone.
 //
 // Invoke via: go generate ./...  (from module root)
 // Or directly: go run ./internal/cmd/gen

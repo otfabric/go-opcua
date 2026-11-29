@@ -24,8 +24,10 @@ const (
 // The roles of a Target and an Entry: the Profile category the evidence is
 // for.
 const (
-	RoleServer = "server"
-	RoleClient = "client"
+	RoleServer     = "server"
+	RoleClient     = "client"
+	RolePublisher  = "publisher"
+	RoleSubscriber = "subscriber"
 )
 
 // Inventory is inventory.json: the target Profiles and the evidence of
@@ -100,7 +102,9 @@ func ParseInventory(data []byte) (*Inventory, error) {
 	return inv, nil
 }
 
-func validRole(r string) bool { return r == RoleServer || r == RoleClient }
+func validRole(r string) bool {
+	return r == RoleServer || r == RoleClient || r == RolePublisher || r == RoleSubscriber
+}
 
 func (inv *Inventory) entries() map[entryKey]Entry {
 	m := make(map[entryKey]Entry, len(inv.Units))

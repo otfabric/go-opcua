@@ -775,6 +775,31 @@ To give the configuration up, move the directory of the store away (it is
 the backup as well): the server then starts with the configuration of
 `WithPubSub`.
 
+## Capacities
+
+What the library carries (the "Documentation - PubSub Capacities"
+ConformanceUnit of the Part 14 Profiles). Where no limit is given, memory,
+CPU and the network are the limit.
+
+| Capacity | Limit |
+|----------|-------|
+| PubSubConnections of a runtime | no limit |
+| WriterGroups, ReaderGroups | no limit; a WriterGroupId is 1 to 65535 |
+| DataSetWriters of a WriterGroup | the DataSetWriterIds, unique in the group (UInt16) |
+| NetworkMessages per PublishingInterval | no limit; NetworkMessageNumber counts to 65535 |
+| NetworkMessage size, UDP | `MaxNetworkMessageSize` of the group, at most 65507 bytes over IPv4 and 65527 bytes over IPv6 (also the size if 0) |
+| DataSetMessages of a UADP NetworkMessage | 255; 1 without PayloadHeader or with `AscendingWriterIdSingle` |
+| Payload of a DataSetMessage that shares its NetworkMessage | 65535 bytes, header included (the UInt16 Sizes of Part 14 §7.2.4.5.3) |
+| Payload of a DataSetMessage alone in its NetworkMessage | `MaxNetworkMessageSize`; above it chunks (below), which the subscriber takes up to 2 MiB by default |
+| Fields of a DataSetMessage | 65535 |
+| PublishingInterval | any finite number of milliseconds above 0, fractions included; a group that cannot keep up skips intervals |
+
+A group whose writers exceed 255 DataSetMessages, or one of whose
+DataSetMessages exceeds 65535 bytes, in one NetworkMessage counts an encode
+error: use `AscendingWriterIdSingle`, or several groups. The shortest
+PublishingInterval a machine sustains depends on it and on the group: the
+interval is a Go timer, without real-time guarantees.
+
 ## Chunked NetworkMessages
 
 A UADP DataSetMessage that does not fit the `MaxNetworkMessageSize` of its
