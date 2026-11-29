@@ -688,7 +688,7 @@ func (s *Server) notifiersOf(n *Node) []*ua.NodeID {
 			others = append(others, r)
 			continue
 		}
-		if t := r.ReferenceTypeID.IntID(); t == id.HasEventSource || t == id.HasNotifier {
+		if t := standardID(r.ReferenceTypeID); t == id.HasEventSource || t == id.HasNotifier {
 			out = append(out, r.NodeID.NodeID)
 		}
 	}

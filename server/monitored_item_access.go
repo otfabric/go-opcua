@@ -219,7 +219,7 @@ func (s *MonitoredItemService) reevaluate(match func(*MonitoredItem) bool) {
 
 	for _, item := range items {
 		rv := item.Req.ItemToMonitor
-		byRoles := s.SubService.srv.readsSessionRoles(rv.NodeID, rv.AttributeID)
+		byRoles := s.SubService.srv.readsSession(rv.NodeID, rv.AttributeID)
 		st := s.itemAccess(item)
 		s.Mu.Lock()
 		if s.Items[item.ID] == item && item.Mode != ua.MonitoringModeDisabled {

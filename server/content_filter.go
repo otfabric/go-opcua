@@ -45,12 +45,11 @@ type filterEvaluator struct {
 	done   []bool
 	memo   []*ua.Variant
 	memoSt []ua.StatusCode
-	// canRead, if set, decides whether an attribute of a node may be read
-	// for the filter; an attribute that may not is NULL.
-	canRead func(*ua.NodeID, ua.AttributeID) bool
-	// canBrowse, if set, decides whether the filter may follow the
-	// References to and from a node.
-	canBrowse func(*ua.NodeID) bool
+	// scope, if set, tells the References that the filter may follow and the
+	// Attributes that it may read: one that it may not is NULL.
+	scope *queryScope
+	// views are the Views of InView.
+	views *views
 }
 
 // operandArity maps each operator to its required operand count. A negative
@@ -79,12 +78,12 @@ var operandArity = map[ua.FilterOperator]int{
 // evalFilter evaluates the WhereClause of a Query for one node. A nil or empty
 // filter matches every node (TRUE).
 func evalFilter(srv *Server, node *Node, filter *ua.ContentFilter) tvl {
-	return evalFilterFor(srv, node, filter, nil, nil)
+	return evalFilterFor(srv, node, filter, nil)
 }
 
-// evalFilterFor is evalFilter with a read check for the attributes the
-// filter reads and a browse check for the References it follows (nil: all).
-func evalFilterFor(srv *Server, node *Node, filter *ua.ContentFilter, canRead func(*ua.NodeID, ua.AttributeID) bool, canBrowse func(*ua.NodeID) bool) tvl {
+// evalFilterFor is evalFilter for a query: its scope (nil: all) tells the
+// attributes the filter may read and the References it may follow.
+func evalFilterFor(srv *Server, node *Node, filter *ua.ContentFilter, scope *queryScope) tvl {
 	if filter == nil || len(filter.Elements) == 0 {
 		return tvlTrue
 	}
@@ -99,9 +98,10 @@ func evalFilterFor(srv *Server, node *Node, filter *ua.ContentFilter, canRead fu
 		done:     make([]bool, n),
 		memo:     make([]*ua.Variant, n),
 		memoSt:   make([]ua.StatusCode, n),
-		canRead:  canRead,
-
-		canBrowse: canBrowse,
+		scope:    scope,
+	}
+	if scope != nil {
+		ev.views = scope.views
 	}
 	v, _ := ev.evalElement(0)
 	return variantTVL(v)
@@ -348,7 +348,7 @@ func (ev *filterEvaluator) resolveAttributeOperand(op *ua.AttributeOperand) *ua.
 		if !ev.sees(start) {
 			return nil
 		}
-		resolved, st := ev.srv.resolveRelativePath(start, op.BrowsePath, ev.seesNode)
+		resolved, st := ev.srv.resolveRelativePath(start, op.BrowsePath, ev.sees)
 		if st != ua.StatusGood {
 			return nil
 		}
@@ -373,9 +373,9 @@ func (ev *filterEvaluator) resolveSimpleAttributeOperand(op *ua.SimpleAttributeO
 				TargetName:      qn,
 			}
 		}
-		resolved, st := ev.srv.resolveRelativePath(target, rp, func(n *Node) bool {
-			class := n.NodeClass()
-			return (class == ua.NodeClassObject || class == ua.NodeClassVariable) && ev.seesNode(n)
+		resolved, st := ev.srv.resolveRelativePath(target, rp, func(n *ua.NodeID) bool {
+			class := ev.srv.nodeClass(n)
+			return (class == ua.NodeClassObject || class == ua.NodeClassVariable) && ev.sees(n)
 		})
 		if st != ua.StatusGood {
 			return nil
@@ -391,15 +391,15 @@ func (ev *filterEvaluator) resolveSimpleAttributeOperand(op *ua.SimpleAttributeO
 
 // sees reports whether the filter may follow the References to and from a
 // node.
-func (ev *filterEvaluator) sees(n *ua.NodeID) bool { return ev.canBrowse == nil || ev.canBrowse(n) }
-
-func (ev *filterEvaluator) seesNode(n *Node) bool { return ev.sees(n.ID()) }
+func (ev *filterEvaluator) sees(n *ua.NodeID) bool {
+	return ev.scope == nil || ev.scope.canBrowse(ev.srv)(n)
+}
 
 func (ev *filterEvaluator) readAttribute(nodeID *ua.NodeID, attr ua.AttributeID) *ua.Variant {
 	if nodeID == nil {
 		return nil
 	}
-	if ev.canRead != nil && !ev.canRead(nodeID, attr) {
+	if ev.scope != nil && ev.scope.readStatus(ev.srv, nodeID, attr) != ua.StatusOK {
 		return nil
 	}
 	ns, err := ev.srv.Namespace(int(nodeID.Namespace()))
@@ -407,6 +407,9 @@ func (ev *filterEvaluator) readAttribute(nodeID *ua.NodeID, attr ua.AttributeID)
 		return nil
 	}
 	dv := ns.Attribute(nodeID, attr)
+	if ev.scope != nil {
+		dv = ev.srv.forSession(ev.scope.ctx, ev.scope.sess, ns, nodeID, attr, dv)
+	}
 	if dv == nil || dv.Value == nil {
 		return nil
 	}
@@ -520,19 +523,15 @@ func (ev *filterEvaluator) evalOfType(el *ua.ContentFilterElement) (*ua.Variant,
 	return tvlVariant(boolTVL(ev.srv.isSubtypeOf(ev.typeDef, nid))), ua.StatusGood
 }
 
+// evalInView returns "TRUE if the target Node is contained in the View defined
+// by operand[0]. ... If operand[0] does not resolve to a NodeId that identifies
+// a View Node, this operation shall always be False" (Part 4 §7.7.3).
 func (ev *filterEvaluator) evalInView(el *ua.ContentFilterElement) (*ua.Variant, ua.StatusCode) {
-	view := ev.operand(el, 0)
-	// Views are not maintained by this server. A null view means "the whole
-	// address space", so every node is in view; a specific view matches
-	// nothing.
-	if view == nil {
-		return tvlVariant(tvlTrue), ua.StatusGood
+	if ev.views == nil {
+		ev.views = &views{srv: ev.srv}
 	}
-	nid := view.NodeID()
-	if nid == nil || nid.Equal(ua.NewTwoByteNodeID(0)) {
-		return tvlVariant(tvlTrue), ua.StatusGood
-	}
-	return tvlVariant(tvlFalse), ua.StatusGood
+	view := nodeIDOperand(ev.operand(el, 0))
+	return tvlVariant(boolTVL(view != nil && ev.views.of(view).hasNode(ev.nodeID))), ua.StatusGood
 }
 
 // evalRelatedTo returns TRUE when the candidate node is of the source type

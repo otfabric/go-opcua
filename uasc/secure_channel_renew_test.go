@@ -67,6 +67,14 @@ func TestAcceptSecurityMode(t *testing.T) {
 		require.Equal(t, ua.MessageSecurityModeSignAndEncrypt, s.cfg.SecurityMode)
 	})
 
+	t.Run("initial open with a mode outside the enumeration", func(t *testing.T) {
+		for _, mode := range []ua.MessageSecurityMode{ua.MessageSecurityModeInvalid, 4, 99} {
+			s := newChannel()
+			require.ErrorIs(t, s.acceptSecurityMode(mode), ua.StatusBadSecurityModeRejected, "%v", mode)
+			require.Equal(t, ua.MessageSecurityModeInvalid, s.cfg.SecurityMode)
+		}
+	})
+
 	t.Run("renewal must repeat the mode", func(t *testing.T) {
 		for _, opened := range []ua.MessageSecurityMode{
 			ua.MessageSecurityModeNone, ua.MessageSecurityModeSign, ua.MessageSecurityModeSignAndEncrypt,

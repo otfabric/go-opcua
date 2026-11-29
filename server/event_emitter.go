@@ -12,7 +12,8 @@ type EventEmitter interface {
 	EmitEvent(nodeID *ua.NodeID, fields *ua.EventFieldList) error
 }
 
-// EmitEvent sends an event notification to all monitored items watching the given node.
+// EmitEvent sends an event notification to all event items watching the given
+// node; the items of its other Attributes get data changes only (Part 4 §7.25).
 // The fields should contain the event fields matching the select clauses requested by clients.
 func (s *Server) EmitEvent(nodeID *ua.NodeID, fields *ua.EventFieldList) error {
 	if s.monitoredItems() == nil {
@@ -32,7 +33,7 @@ func (s *Server) EmitEvent(nodeID *ua.NodeID, fields *ua.EventFieldList) error {
 	s.MonitoredItemService.Mu.Unlock()
 
 	for _, item := range targets {
-		if item == nil || item.Sub == nil {
+		if item == nil || item.Sub == nil || !item.isEvent {
 			continue
 		}
 		ef := &ua.EventFieldList{

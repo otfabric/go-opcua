@@ -1185,6 +1185,12 @@ func (s *SecureChannel) handleOpenSecureChannelRequest(reqID uint32, svc ua.Requ
 		return ua.StatusBadProtocolVersionUnsupported
 	}
 
+	// "The SecurityToken request type is not valid" (Part 4 §5.6.2.3).
+	if req.RequestType != ua.SecurityTokenRequestTypeIssue && req.RequestType != ua.SecurityTokenRequestTypeRenew {
+		s.c.SendError(ua.StatusBadRequestTypeInvalid)
+		return ua.StatusBadRequestTypeInvalid
+	}
+
 	// Part 4 §5.6.2 says the AuthenticationToken of an OpenSecureChannel
 	// request is null, but it carries no meaning for this service and
 	// widely deployed stacks (open62541) send the session token along when
@@ -1200,7 +1206,7 @@ func (s *SecureChannel) handleOpenSecureChannelRequest(reqID uint32, svc ua.Requ
 	// goroutines read the mode while they send responses, so it is written
 	// only on the initial open, before the channel is in use.
 	if err := s.acceptSecurityMode(req.SecurityMode); err != nil {
-		s.cfg.Logger.Warn("OpenSecureChannel renewal with a different security mode refused",
+		s.cfg.Logger.Warn("OpenSecureChannel with another security mode than that of the channel, or an invalid one, refused",
 			"channel_id", s.c.ID(), "mode", s.cfg.SecurityMode, "requested", req.SecurityMode)
 		s.c.SendError(ua.StatusBadSecurityModeRejected)
 		return err

@@ -111,7 +111,7 @@ func (s *Server) EnableAnnotations(nodeID *ua.NodeID) error {
 // isProperty reports whether n is a Property: a Variable of PropertyType.
 func isProperty(n *Node) bool {
 	for _, r := range n.refsSnapshot() {
-		if r != nil && r.IsForward && r.ReferenceTypeID != nil && r.ReferenceTypeID.IntID() == id.HasTypeDefinition &&
+		if r != nil && r.IsForward && r.ReferenceTypeID != nil && standardID(r.ReferenceTypeID) == id.HasTypeDefinition &&
 			r.NodeID != nil && r.NodeID.NodeID != nil && r.NodeID.NodeID.Namespace() == 0 && r.NodeID.NodeID.IntID() == id.PropertyType {
 			return true
 		}
@@ -123,7 +123,7 @@ func isProperty(n *Node) bool {
 // none.
 func (s *Server) annotationsProperty(n *Node) *Node {
 	for _, r := range n.refsSnapshot() {
-		if r == nil || !r.IsForward || r.ReferenceTypeID == nil || r.ReferenceTypeID.IntID() != id.HasProperty ||
+		if r == nil || !r.IsForward || r.ReferenceTypeID == nil || standardID(r.ReferenceTypeID) != id.HasProperty ||
 			r.NodeID == nil || r.NodeID.NodeID == nil {
 			continue
 		}
@@ -145,7 +145,7 @@ func (s *Server) annotationsOwner(p *Node) *Node {
 		return nil
 	}
 	for _, r := range p.refsSnapshot() {
-		if r == nil || r.IsForward || r.ReferenceTypeID == nil || r.ReferenceTypeID.IntID() != id.HasProperty ||
+		if r == nil || r.IsForward || r.ReferenceTypeID == nil || standardID(r.ReferenceTypeID) != id.HasProperty ||
 			r.NodeID == nil || r.NodeID.NodeID == nil {
 			continue
 		}
@@ -162,8 +162,8 @@ func (s *Server) annotationsOwner(p *Node) *Node {
 // Property, the node that has the Property when nodeID is one, nodeID for a
 // node the address space does not hold. Bad_HistoryOperationUnsupported
 // for a node of the address space without Annotations.
-func (s *Server) annotationsTarget(ctx context.Context, sc *uasc.SecureChannel, sess *session, nodeID *ua.NodeID, write bool) (*ua.NodeID, ua.StatusCode) {
-	if st := s.checkDataHistory(ctx, sc, sess, nodeID, write); st != ua.StatusOK {
+func (s *Server) annotationsTarget(ctx context.Context, sc *uasc.SecureChannel, sess *session, nodeID *ua.NodeID, required ua.PermissionType) (*ua.NodeID, ua.StatusCode) {
+	if st := s.checkDataHistory(ctx, sc, sess, nodeID, required); st != ua.StatusOK {
 		return nil, st
 	}
 	n := s.Node(nodeID)
@@ -177,7 +177,7 @@ func (s *Server) annotationsTarget(ctx context.Context, sc *uasc.SecureChannel, 
 	if owner == nil {
 		return nil, ua.StatusBadHistoryOperationUnsupported
 	}
-	if st := s.checkDataHistory(ctx, sc, sess, owner.ID(), write); st != ua.StatusOK {
+	if st := s.checkDataHistory(ctx, sc, sess, owner.ID(), required); st != ua.StatusOK {
 		return nil, st
 	}
 	return owner.ID(), ua.StatusOK
@@ -263,7 +263,7 @@ func (s *AttributeService) updateAnnotations(ctx context.Context, sc *uasc.Secur
 	if !ok {
 		return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}, nil, nil
 	}
-	target, st := s.srv.annotationsTarget(ctx, sc, sess, d.NodeID, true)
+	target, st := s.srv.annotationsTarget(ctx, sc, sess, d.NodeID, historyUpdatePermission(d.PerformInsertReplace))
 	if st != ua.StatusOK {
 		return &ua.HistoryUpdateResult{StatusCode: st}, nil, nil
 	}
@@ -355,7 +355,7 @@ func (s *AttributeService) readAnnotations(ctx context.Context, sc *uasc.SecureC
 	if !ok {
 		return &ua.HistoryReadResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}, nil
 	}
-	target, st := s.srv.annotationsTarget(ctx, sc, sess, nodeID, false)
+	target, st := s.srv.annotationsTarget(ctx, sc, sess, nodeID, ua.PermissionTypeReadHistory)
 	if st != ua.StatusOK {
 		return &ua.HistoryReadResult{StatusCode: st}, nil
 	}

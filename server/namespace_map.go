@@ -78,61 +78,51 @@ func (ns *MapNamespace) Browse(bd *ua.BrowseDescription) *ua.BrowseResult {
 	defer ns.Mu.RUnlock()
 
 	ns.srv.cfg.logger.Debug("browse request", "node_id", bd.NodeID, "result_mask", bd.ResultMask)
-	if bd.NodeID.IntID() != id.RootFolder && bd.NodeID.IntID() != id.ObjectsFolder {
-		refs := make([]*ua.ReferenceDescription, 0)
-		return &ua.BrowseResult{
-			StatusCode: ua.StatusGood,
-			References: refs,
-		}
-		//return &ua.BrowseResult{StatusCode: ua.StatusBadNodeIDUnknown}
+	if _, ok := ns.Data[bd.NodeID.StringID()]; !ok && bd.NodeID.IntID() != id.RootFolder && bd.NodeID.IntID() != id.ObjectsFolder {
+		return &ua.BrowseResult{StatusCode: ua.StatusBadNodeIDUnknown}
 	}
 
-	if bd.NodeID.IntID() == id.RootFolder {
-
-		refs := make([]*ua.ReferenceDescription, 1)
-		expnewid := ua.NewNumericExpandedNodeID(ns.id, id.ObjectsFolder)
-		refs[0] = applyBrowseResultMask(&ua.ReferenceDescription{
+	var all References
+	switch bd.NodeID.IntID() {
+	case id.RootFolder:
+		all = References{{
 			ReferenceTypeID: ua.NewNumericNodeID(0, id.Organizes),
 			IsForward:       true,
-			NodeID:          expnewid,
-			BrowseName:      &ua.QualifiedName{NamespaceIndex: ns.id, Name: "Objects"},
-			DisplayName:     &ua.LocalizedText{EncodingMask: ua.LocalizedTextText, Text: "Objects"},
+			NodeID:          ua.NewNumericExpandedNodeID(ns.id, id.ObjectsFolder),
+			BrowseName:      ns.objectsName(),
+			DisplayName:     &ua.LocalizedText{EncodingMask: ua.LocalizedTextText, Text: ns.name},
 			NodeClass:       ua.NodeClassObject,
 			TypeDefinition:  ua.NewNumericExpandedNodeID(0, id.FolderType),
-		}, bd.ResultMask)
-
-		return &ua.BrowseResult{
-			StatusCode: ua.StatusGood,
-			References: refs,
+		}}
+	case id.ObjectsFolder:
+		for key := range ns.Data {
+			all = append(all, &ua.ReferenceDescription{
+				ReferenceTypeID: ua.NewNumericNodeID(0, id.HasComponent),
+				IsForward:       true,
+				NodeID:          ua.NewStringExpandedNodeID(ns.id, key),
+				BrowseName:      &ua.QualifiedName{NamespaceIndex: ns.id, Name: key},
+				DisplayName:     &ua.LocalizedText{EncodingMask: ua.LocalizedTextText, Text: key},
+				NodeClass:       ua.NodeClassVariable, // when support is added for nested maps, this will be NodeClassObject
+				TypeDefinition:  ua.NewNumericExpandedNodeID(0, id.BaseDataVariableType),
+			})
 		}
-
 	}
-
-	refs := make([]*ua.ReferenceDescription, len(ns.Data))
-
-	keyid := 0
-	for k := range ns.Data {
-		key := k
-		refid := ua.NewNumericNodeID(0, id.HasComponent)
-		expnewid := ua.NewStringExpandedNodeID(ns.id, key)
-
-		refs[keyid] = applyBrowseResultMask(&ua.ReferenceDescription{
-			ReferenceTypeID: refid,
-			IsForward:       true,
-			NodeID:          expnewid,
-			BrowseName:      &ua.QualifiedName{NamespaceIndex: ns.ID(), Name: key},
-			DisplayName:     &ua.LocalizedText{EncodingMask: ua.LocalizedTextText, Text: key},
-			NodeClass:       ua.NodeClassVariable, // when support is added for nested maps, this will be NodeClassObject
-			TypeDefinition:  ua.NewNumericExpandedNodeID(0, id.BaseDataVariableType),
-		}, bd.ResultMask)
-		keyid++
+	refs := make([]*ua.ReferenceDescription, 0, len(all))
+	for _, r := range all {
+		if suitableRef(ns.srv, bd, r) {
+			refs = append(refs, applyBrowseResultMask(r, bd.ResultMask))
+		}
 	}
-
 	return &ua.BrowseResult{
 		StatusCode: ua.StatusGood,
 		References: refs,
 	}
+}
 
+// objectsName is the BrowseName of the Objects node, which is a Node of this
+// namespace.
+func (ns *MapNamespace) objectsName() *ua.QualifiedName {
+	return &ua.QualifiedName{NamespaceIndex: ns.id, Name: ns.name}
 }
 
 func (ns *MapNamespace) Attribute(n *ua.NodeID, a ua.AttributeID) *ua.DataValue {
@@ -168,6 +158,10 @@ func (ns *MapNamespace) Attribute(n *ua.NodeID, a ua.AttributeID) *ua.DataValue 
 	}
 
 	key := n.StringID()
+	if _, ok := ns.Data[key]; !ok {
+		dv.Status = ua.StatusBadNodeIDUnknown
+		return dv
+	}
 
 	var err error
 	ns.srv.cfg.logger.Debug("read request", "key", key, "namespace", ns.name)
@@ -186,15 +180,7 @@ func (ns *MapNamespace) Attribute(n *ua.NodeID, a ua.AttributeID) *ua.DataValue 
 	case ua.AttributeIDValue:
 		dv.Status = ua.StatusOK
 		dv.EncodingMask |= ua.DataValueValue
-		v, ok := ns.Data[key]
-		if !ok {
-			return &ua.DataValue{
-				EncodingMask:    ua.DataValueServerTimestamp | ua.DataValueStatusCode,
-				ServerTimestamp: time.Now(),
-				Status:          ua.StatusBadNodeIDUnknown,
-			}
-		}
-		switch tv := v.(type) {
+		switch tv := ns.Data[key].(type) {
 		case string:
 			dv.Value = ua.MustVariant(tv)
 		case int:
@@ -221,7 +207,7 @@ func (ns *MapNamespace) Attribute(n *ua.NodeID, a ua.AttributeID) *ua.DataValue 
 	case ua.AttributeIDBrowseName:
 		dv.Status = ua.StatusOK
 		dv.EncodingMask |= ua.DataValueValue
-		dv.Value = ua.MustVariant(attrs.BrowseName(key))
+		dv.Value = ua.MustVariant(&ua.QualifiedName{NamespaceIndex: ns.id, Name: key})
 	case ua.AttributeIDDisplayName:
 		dv.Status = ua.StatusOK
 		dv.EncodingMask |= ua.DataValueValue
@@ -381,7 +367,7 @@ func (ns *MapNamespace) Objects() *Node {
 		oid,
 		map[ua.AttributeID]*ua.DataValue{
 			ua.AttributeIDNodeClass:     DataValueFromValue(int32(ua.NodeClassObject)),
-			ua.AttributeIDBrowseName:    DataValueFromValue(attrs.BrowseName(ns.name)),
+			ua.AttributeIDBrowseName:    DataValueFromValue(ns.objectsName()),
 			ua.AttributeIDDisplayName:   DataValueFromValue(attrs.DisplayName(ns.name, ns.name)),
 			ua.AttributeIDDescription:   DataValueFromValue(&ua.LocalizedText{}),
 			ua.AttributeIDDataType:      DataValueFromValue(typedef),
@@ -398,7 +384,7 @@ func (ns *MapNamespace) Root() *Node {
 		ua.NewNumericNodeID(ns.ID(), id.RootFolder),
 		map[ua.AttributeID]*ua.DataValue{
 			ua.AttributeIDNodeClass:   DataValueFromValue(int32(ua.NodeClassObject)),
-			ua.AttributeIDBrowseName:  DataValueFromValue(attrs.BrowseName("Root")),
+			ua.AttributeIDBrowseName:  DataValueFromValue(&ua.QualifiedName{NamespaceIndex: ns.id, Name: "Root"}),
 			ua.AttributeIDDisplayName: DataValueFromValue(attrs.DisplayName("Root", "")),
 		},
 		[]*ua.ReferenceDescription{},

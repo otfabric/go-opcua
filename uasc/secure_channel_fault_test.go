@@ -653,6 +653,13 @@ func TestServerOPN_Refused(t *testing.T) {
 			want: ua.StatusBadProtocolVersionUnsupported,
 		},
 		{
+			name:    "another request type",
+			pol:     covNone,
+			opn:     none(7, &ua.OpenSecureChannelRequest{RequestType: 2, SecurityMode: ua.MessageSecurityModeNone}),
+			want:    ua.StatusBadRequestTypeInvalid,
+			errorTo: true,
+		},
+		{
 			name:    "another security mode",
 			pol:     covNone,
 			opn:     none(7, &ua.OpenSecureChannelRequest{RequestType: ua.SecurityTokenRequestTypeRenew, SecurityMode: ua.MessageSecurityModeSign}),

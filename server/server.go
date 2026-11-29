@@ -152,6 +152,11 @@ type Server struct {
 	reverseConnects []*ReverseConnect
 	rcCtx           context.Context
 	rcClosed        bool
+	// remoteServers are the URIs of the server table after that of this
+	// server (serverIndex).
+	remoteServersMu sync.Mutex
+	remoteServers   []string
+
 	// disc holds the discovery state: registered servers, the mDNS node and
 	// the registration loops towards other discovery servers.
 	disc *discoveryManager

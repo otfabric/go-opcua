@@ -44,9 +44,9 @@ const historicalConditionIDKey = ""
 var baseEventFields = []string{"EventId", "EventType", "SourceNode", "SourceName", "Time", "Message", "Severity"}
 
 // keptEventFields are the fields the server always stores: the history needs
-// them to order and to find the events, whatever the HistoricalEventFilter
-// selects.
-var keptEventFields = []string{"EventId", "EventType", "Time", "ReceiveTime"}
+// them to order and to find the events and to tell who may read them, whatever the
+// HistoricalEventFilter selects.
+var keptEventFields = []string{"EventId", "EventType", "SourceNode", "Time", "ReceiveTime"}
 
 // NewHistoricalEvent returns the fields of ev as a HistoricalEvent, as a
 // SelectClause of an event item would see them.
@@ -96,6 +96,15 @@ func (e *HistoricalEvent) Time() time.Time {
 func (e *HistoricalEvent) EventType() *ua.NodeID {
 	t, _ := e.field("EventType").(*ua.NodeID)
 	return t
+}
+
+// sourceNode returns the SourceNode of the event, nil for a null one or none.
+func (e *HistoricalEvent) sourceNode() *ua.NodeID {
+	n, _ := e.field("SourceNode").(*ua.NodeID)
+	if isNullNodeID(n) {
+		return nil
+	}
+	return n
 }
 
 func (e *HistoricalEvent) eventField(clause *ua.SimpleAttributeOperand) *ua.Variant {
@@ -232,7 +241,7 @@ func (s *Server) setHistoricalEventFilter(n *Node, filter *ua.EventFilter) error
 // (nil if it has none).
 func (s *Server) historicalEventFilterNode(n *Node) *Node {
 	for _, r := range n.refsSnapshot() {
-		if r == nil || !r.IsForward || r.ReferenceTypeID == nil || r.ReferenceTypeID.IntID() != id.HasProperty ||
+		if r == nil || !r.IsForward || r.ReferenceTypeID == nil || standardID(r.ReferenceTypeID) != id.HasProperty ||
 			r.BrowseName == nil || r.BrowseName.Name != historicalEventFilterName || r.NodeID == nil {
 			continue
 		}
@@ -400,10 +409,10 @@ func checkReadEventDetails(d *ua.ReadEventDetails) ua.StatusCode {
 }
 
 // eventHistoryNode returns the node of an event history operation: a
-// HistoricalEventNode the session may read (or, with write, write) whose
-// history it may change. The status of a refusal is the result of the
+// HistoricalEventNode whose history the session may read or, with another
+// permission than ReadHistory required, change. The status of a refusal is the result of the
 // operation.
-func (s *Server) eventHistoryNode(ctx context.Context, sc *uasc.SecureChannel, sess *session, nodeID *ua.NodeID, write bool) (*Node, ua.StatusCode) {
+func (s *Server) eventHistoryNode(ctx context.Context, sc *uasc.SecureChannel, sess *session, nodeID *ua.NodeID, required ua.PermissionType) (*Node, ua.StatusCode) {
 	if nodeID == nil {
 		return nil, ua.StatusBadNodeIDInvalid
 	}
@@ -411,16 +420,13 @@ func (s *Server) eventHistoryNode(ctx context.Context, sc *uasc.SecureChannel, s
 	if n == nil {
 		return nil, ua.StatusBadNodeIDUnknown
 	}
-	check := s.checkRead
-	if write {
-		check = s.checkWriteNow
-	}
-	if st := check(ctx, sess, nodeID); st != ua.StatusOK {
+	if st := s.checkHistory(ctx, sess, nodeID, required); st != ua.StatusOK {
 		return nil, st
 	}
 	if st := checkAccessRestrictions(sc, n); st != ua.StatusOK {
 		return nil, st
 	}
+	write := required != ua.PermissionTypeReadHistory
 	bits := eventNotifierOf(n)
 	switch {
 	case write && bits&byte(ua.EventNotifierTypeHistoryWrite) != 0:
@@ -436,13 +442,13 @@ func (s *Server) eventHistoryNode(ctx context.Context, sc *uasc.SecureChannel, s
 
 // readEventHistory serves ReadEventDetails (Part 11 §6.5.2) for one node:
 // the events of the provider that pass the WhereClause of the filter (and
-// that the session may receive, for audit events), with the fields of its
+// that the session may receive), with the fields of its
 // SelectClauses. A field the HistoricalEventFilter does not store is
 // Bad_NoData (Part 11 §6.5.2.2); a field the event does not have is null
 // (Part 11 §5.4.1). TimestampsToReturn applies to fields of type DataValue
 // only (Part 11 §6.5.2.2); the history holds none, so it is ignored.
 func (s *AttributeService) readEventHistory(ctx context.Context, sc *uasc.SecureChannel, sess *session, p EventHistoryProvider, d *ua.ReadEventDetails, nodeID *ua.NodeID, continuationPoint []byte) *ua.HistoryReadResult {
-	n, st := s.srv.eventHistoryNode(ctx, sc, sess, nodeID, false)
+	n, st := s.srv.eventHistoryNode(ctx, sc, sess, nodeID, ua.PermissionTypeReadHistory)
 	if st != ua.StatusOK {
 		return &ua.HistoryReadResult{StatusCode: st}
 	}
@@ -452,7 +458,7 @@ func (s *AttributeService) readEventHistory(ctx context.Context, sc *uasc.Secure
 		if where != nil && len(where.Elements) > 0 && !s.srv.evalEventFilter(e, where) {
 			return false
 		}
-		return s.srv.mayReadEvent(ctx, sess, e.EventType())
+		return s.srv.mayReadEvent(ctx, sess, e.EventType(), e.sourceNode())
 	}
 	events, cp, st := p.ReadEvents(nodeID, d.StartTime, d.EndTime, d.NumValuesPerNode, match, continuationPoint)
 	if isBad(st) {
@@ -477,18 +483,20 @@ func (s *AttributeService) readEventHistory(ctx context.Context, sc *uasc.Secure
 	}
 }
 
-// mayReadEvent reports whether the session may read an event of eventType
-// from the history: audit events go to the sessions an
-// EventAccessController allows, as their live events do.
-func (s *Server) mayReadEvent(ctx context.Context, sess *session, eventType *ua.NodeID) bool {
-	eac, ok := s.cfg.accessController.(EventAccessController)
-	if !ok || eventType == nil || !s.isSubtypeOf(eventType, ua.NewNumericNodeID(0, id.AuditEventType)) {
-		return true
+// mayReadEvent reports whether the session may read an event of eventType and
+// sourceNode (nil: of no Node) from the history: those that it may receive
+// live (mayReceive): "A Client only receives an Event if this bit is set" on the
+// Nodes of both (Part 3 §8.55).
+func (s *Server) mayReadEvent(ctx context.Context, sess *session, eventType, sourceNode *ua.NodeID) bool {
+	if eac, ok := s.cfg.accessController.(EventAccessController); ok && eventType != nil && s.isSubtypeOf(eventType, ua.NewNumericNodeID(0, id.AuditEventType)) {
+		if sess == nil || eac.CheckReceiveEvents(ctx, sess.handle(), eventType) != ua.StatusOK {
+			return false
+		}
 	}
-	if sess == nil {
-		return false
+	if esac, ok := s.cfg.accessController.(EventSourceAccessController); ok {
+		return sess != nil && esac.CheckReceiveEventsFrom(ctx, sess.handle(), eventType, sourceNode) == ua.StatusOK
 	}
-	return eac.CheckReceiveEvents(ctx, sess.handle(), eventType) == ua.StatusOK
+	return true
 }
 
 // updateEventHistory serves UpdateEventDetails (Part 11 §6.9.4).
@@ -514,7 +522,7 @@ func (s *AttributeService) updateEventHistory(ctx context.Context, sc *uasc.Secu
 	if !ok {
 		return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}, nil
 	}
-	n, st := s.srv.eventHistoryNode(ctx, sc, sess, d.NodeID, true)
+	n, st := s.srv.eventHistoryNode(ctx, sc, sess, d.NodeID, historyUpdatePermission(d.PerformInsertReplace))
 	if st != ua.StatusOK {
 		return &ua.HistoryUpdateResult{StatusCode: st}, nil
 	}
@@ -667,7 +675,7 @@ func (s *AttributeService) deleteEventHistory(ctx context.Context, sc *uasc.Secu
 	if !ok {
 		return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}
 	}
-	if _, st := s.srv.eventHistoryNode(ctx, sc, sess, d.NodeID, true); st != ua.StatusOK {
+	if _, st := s.srv.eventHistoryNode(ctx, sc, sess, d.NodeID, ua.PermissionTypeDeleteHistory); st != ua.StatusOK {
 		return &ua.HistoryUpdateResult{StatusCode: st}
 	}
 	res := del.DeleteEvents(d.NodeID, d.EventIDs)

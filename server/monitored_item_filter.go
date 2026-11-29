@@ -3,6 +3,7 @@
 package server
 
 import (
+	"context"
 	"math"
 	"reflect"
 	"slices"
@@ -404,9 +405,9 @@ func (s *MonitoredItemService) readSample(item *MonitoredItem) *ua.DataValue {
 	if dv == nil {
 		return nil
 	}
-	if item.Sub != nil && s.SubService.srv.readsSessionRoles(rv.NodeID, rv.AttributeID) {
+	if item.Sub != nil && s.SubService.srv.readsSession(rv.NodeID, rv.AttributeID) {
 		sess, _ := item.Sub.sessionChannel()
-		dv = forSessionRoles(dv, sess)
+		dv = s.SubService.srv.forSession(context.Background(), sess, ns, rv.NodeID, rv.AttributeID, dv)
 	}
 	// Copy so timestamp filtering / overflow bits do not mutate the node store.
 	cp := *dv

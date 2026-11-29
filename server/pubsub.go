@@ -308,7 +308,7 @@ func (s *Server) superType(t *ua.NodeID) *ua.NodeID {
 		return nil
 	}
 	for _, r := range n.refsSnapshot() {
-		if r != nil && !r.IsForward && r.ReferenceTypeID != nil && r.ReferenceTypeID.IntID() == id.HasSubtype && r.NodeID != nil {
+		if r != nil && !r.IsForward && r.ReferenceTypeID != nil && standardID(r.ReferenceTypeID) == id.HasSubtype && r.NodeID != nil {
 			return r.NodeID.NodeID
 		}
 	}

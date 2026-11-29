@@ -176,27 +176,109 @@ func (s *Server) checkWrite(ctx context.Context, sess *session, nid *ua.NodeID) 
 
 // checkWriteAttribute is checkWrite for an Attribute of a node.
 func (s *Server) checkWriteAttribute(ctx context.Context, sess *session, nid *ua.NodeID, attr ua.AttributeID) (ua.StatusCode, func()) {
-	if st := s.diag.checkWrite(sess, nid); st != ua.StatusOK {
-		return st, noDone
-	}
-	var st ua.StatusCode
-	if ac := s.attributeAccess(attr); ac != nil {
-		st = ac.CheckWriteAttribute(ctx, sess.handle(), nid, attr)
-	} else {
-		st = s.cfg.accessController.CheckWrite(ctx, sess.handle(), nid)
-	}
-	if st != ua.StatusOK {
+	if st := s.mayWriteAttribute(ctx, sess, nid, attr); st != ua.StatusOK {
 		return st, noDone
 	}
 	return s.guardWrite(ctx, sess, nid)
 }
 
-// checkWriteNow is checkWrite for a change that is over when it returns,
-// such as an update of history.
+// mayWriteAttribute is checkWriteAttribute without the Guards, which are asked
+// for an operation.
+func (s *Server) mayWriteAttribute(ctx context.Context, sess *session, nid *ua.NodeID, attr ua.AttributeID) ua.StatusCode {
+	if st := s.diag.checkWrite(sess, nid); st != ua.StatusOK {
+		return st
+	}
+	if ac := s.attributeAccess(attr); ac != nil {
+		return ac.CheckWriteAttribute(ctx, sess.handle(), nid, attr)
+	}
+	return s.cfg.accessController.CheckWrite(ctx, sess.handle(), nid)
+}
+
+// checkWriteNow is checkWrite for a change that is over when it returns.
 func (s *Server) checkWriteNow(ctx context.Context, sess *session, nid *ua.NodeID) ua.StatusCode {
 	st, done := s.checkWrite(ctx, sess, nid)
 	done()
 	return st
+}
+
+// historyAccess returns what is asked for the history of a node, nil if CheckRead
+// and CheckWrite are; see attributeAccess.
+func (s *Server) historyAccess() HistoryAccessController {
+	switch ac := s.cfg.accessController.(type) {
+	case *RBACAccessController:
+		return ac.History()
+	case HistoryAccessController:
+		return ac
+	}
+	return nil
+}
+
+// historyUpdatePermissions are the permissions to update history.
+var historyUpdatePermissions = []ua.PermissionType{ua.PermissionTypeInsertHistory, ua.PermissionTypeModifyHistory, ua.PermissionTypeDeleteHistory}
+
+// mayReadHistory is checkRead for the history of a node.
+func (s *Server) mayReadHistory(ctx context.Context, sess *session, nid *ua.NodeID) ua.StatusCode {
+	ac := s.historyAccess()
+	if ac == nil {
+		return s.checkRead(ctx, sess, nid)
+	}
+	if st := s.diag.checkRead(sess, nid); st != ua.StatusOK {
+		return st
+	}
+	if st := s.push.checkRead(sess, nid); st != ua.StatusOK {
+		return st
+	}
+	return ac.CheckReadHistory(ctx, sess.handle(), nid)
+}
+
+// mayUpdateHistory is mayWriteAttribute for an update of the history of a node
+// that needs the permissions required.
+func (s *Server) mayUpdateHistory(ctx context.Context, sess *session, nid *ua.NodeID, required ua.PermissionType) ua.StatusCode {
+	ac := s.historyAccess()
+	if ac == nil {
+		return s.mayWriteAttribute(ctx, sess, nid, ua.AttributeIDValue)
+	}
+	if st := s.diag.checkWrite(sess, nid); st != ua.StatusOK {
+		return st
+	}
+	for _, p := range historyUpdatePermissions {
+		if required&p != 0 {
+			if st := ac.CheckUpdateHistory(ctx, sess.handle(), nid, p); st != ua.StatusOK {
+				return st
+			}
+		}
+	}
+	return ua.StatusOK
+}
+
+// checkHistory authorizes a read (required is ReadHistory) or an update of the
+// history of a node, which is over when the caller returns.
+func (s *Server) checkHistory(ctx context.Context, sess *session, nid *ua.NodeID, required ua.PermissionType) ua.StatusCode {
+	if required == ua.PermissionTypeReadHistory {
+		return s.mayReadHistory(ctx, sess, nid)
+	}
+	if st := s.mayUpdateHistory(ctx, sess, nid, required); st != ua.StatusOK {
+		return st
+	}
+	st, done := s.guardWrite(ctx, sess, nid)
+	done()
+	return st
+}
+
+// historyUpdatePermission returns the permissions that a HistoryUpdate needs:
+// to "insert", "modify" or "delete" the history (Part 3 §8.55). An Update does
+// either of the first two.
+func historyUpdatePermission(perform ua.PerformUpdateType) ua.PermissionType {
+	switch perform {
+	case ua.PerformUpdateTypeInsert:
+		return ua.PermissionTypeInsertHistory
+	case ua.PerformUpdateTypeReplace:
+		return ua.PermissionTypeModifyHistory
+	case ua.PerformUpdateTypeRemove:
+		return ua.PermissionTypeDeleteHistory
+	default:
+		return ua.PermissionTypeInsertHistory | ua.PermissionTypeModifyHistory
+	}
 }
 
 // checkBrowse is checkRead for browsing a node, and for the References to it.

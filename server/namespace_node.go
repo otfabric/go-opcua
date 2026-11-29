@@ -69,7 +69,7 @@ func newNodeNameSpace(srv *Server, name string) *NodeNameSpace {
 		oid,
 		map[ua.AttributeID]*ua.DataValue{
 			ua.AttributeIDNodeClass:     DataValueFromValue(uint32(ua.NodeClassObject)),
-			ua.AttributeIDBrowseName:    DataValueFromValue(attrs.BrowseName(ns.name)),
+			ua.AttributeIDBrowseName:    DataValueFromValue(&ua.QualifiedName{NamespaceIndex: ns.id, Name: ns.name}),
 			ua.AttributeIDDisplayName:   DataValueFromValue(attrs.DisplayName(ns.name, ns.name)),
 			ua.AttributeIDDescription:   DataValueFromValue(&ua.LocalizedText{}),
 			ua.AttributeIDDataType:      DataValueFromValue(typedef),
@@ -188,7 +188,7 @@ func (as *NodeNameSpace) unlinkTargets(n *Node, mc *modelChanges) {
 	}
 	self := ua.NewExpandedNodeID(n.ID(), "", 0)
 	for _, r := range n.refsSnapshot() {
-		if r == nil || !r.IsForward || r.NodeID == nil || r.NodeID.NodeID == nil || r.ReferenceTypeID == nil {
+		if r == nil || !r.IsForward || r.NodeID == nil || r.NodeID.NodeID == nil || r.NodeID.ServerIndex != 0 || r.ReferenceTypeID == nil {
 			continue
 		}
 		if t := as.srv.Node(r.NodeID.NodeID); t != nil && t != n {
@@ -291,6 +291,13 @@ func (as *NodeNameSpace) Attribute(id *ua.NodeID, attr ua.AttributeID) *ua.DataV
 			return dv
 		}
 		a, err = n.Attribute(attr)
+	case ua.AttributeIDExecutable, ua.AttributeIDUserExecutable:
+		// Mandatory for a Method (Part 3 §5.7): UserExecutable "shall be set
+		// to FALSE if the Executable Attribute is set to FALSE".
+		if n.NodeClass() == ua.NodeClassMethod {
+			return DataValueFromValue(n.mayExecute(ua.AttributeIDExecutable) && n.mayExecute(attr))
+		}
+		a, err = n.Attribute(attr)
 	default:
 		a, err = n.Attribute(attr)
 	}
@@ -365,13 +372,22 @@ func (as *NodeNameSpace) Browse(bd *ua.BrowseDescription) *ua.BrowseResult {
 		return &ua.BrowseResult{StatusCode: ua.StatusBadNodeIDUnknown}
 	}
 
-	nodeRefs := n.refsSnapshot()
+	nodeRefs := n.allRefs()
 	refs := make([]*ua.ReferenceDescription, 0, len(nodeRefs))
+	sym := symmetricTypes{srv: as.srv}
 
 	for _, r := range nodeRefs {
 		// we can't have nils in these or the encoder will fail.
-		if r.NodeID == nil || r.BrowseName == nil || r.DisplayName == nil || r.TypeDefinition == nil {
+		if r == nil || r.NodeID == nil || r.BrowseName == nil || r.DisplayName == nil || r.TypeDefinition == nil {
 			continue
+		}
+
+		// "Symmetric References are always considered to be in forward
+		// direction" (Part 4 §5.9.2.2).
+		if sym.has(r.ReferenceTypeID) {
+			if r = sym.forward(r); r == nil {
+				continue
+			}
 		}
 
 		// see if this is a ref the client was interested in.
@@ -379,18 +395,23 @@ func (as *NodeNameSpace) Browse(bd *ua.BrowseDescription) *ua.BrowseResult {
 			continue
 		}
 
-		td := as.srv.Node(r.NodeID.NodeID)
+		target, typeDefinition := r.NodeID, r.TypeDefinition
+		if target.ServerIndex != 0 {
+			// What is known of a Node of another server, whose NodeId "shall
+			// contain the absolute namespace URI" (Part 4 §7.29).
+			target = as.srv.absolute(target)
+		} else {
+			// The target may be gone (deleted concurrently, or a dangling
+			// reference left behind by DeleteNode): its TypeDefinition is
+			// the null NodeId.
+			typeDefinition = browseTypeDefinition(as.srv.Node(target.NodeID))
+		}
 
-		// The target may be gone (deleted concurrently, or a dangling
-		// reference left behind by DeleteNode): its TypeDefinition is the
-		// null NodeId.
-		typeDefinition := browseTypeDefinition(td)
-
-		isTypeDef := r.ReferenceTypeID != nil && r.ReferenceTypeID.IntID() == id.HasTypeDefinition && r.IsForward
+		isTypeDef := r.ReferenceTypeID != nil && standardID(r.ReferenceTypeID) == id.HasTypeDefinition && r.IsForward
 		rf := applyBrowseResultMask(&ua.ReferenceDescription{
 			ReferenceTypeID: r.ReferenceTypeID,
 			IsForward:       r.IsForward,
-			NodeID:          r.NodeID,
+			NodeID:          target,
 			BrowseName:      r.BrowseName,
 			DisplayName:     r.DisplayName,
 			NodeClass:       r.NodeClass,
@@ -451,6 +472,72 @@ func (as *NodeNameSpace) SetAttribute(id *ua.NodeID, attr ua.AttributeID, val *u
 	}
 
 	return ua.StatusOK
+}
+
+// symmetricTypes tells the Symmetric ReferenceTypes (Part 3 §5.3.2) of the
+// References of one Node.
+type symmetricTypes struct {
+	srv   *Server
+	types []symmetricType
+	seen  References
+}
+
+type symmetricType struct {
+	id        *ua.NodeID
+	symmetric bool
+}
+
+// has reports whether typ is a Symmetric ReferenceType.
+func (t *symmetricTypes) has(typ *ua.NodeID) bool {
+	for _, k := range t.types {
+		if sameNodeID(k.id, typ) {
+			return k.symmetric
+		}
+	}
+	k := symmetricType{id: typ, symmetric: t.srv.isSymmetric(typ)}
+	t.types = append(t.types, k)
+	return k.symmetric
+}
+
+// forward returns the Reference r of a Symmetric ReferenceType as a forward
+// one, nil if it was returned already: both of its Nodes may have added it.
+func (t *symmetricTypes) forward(r *ua.ReferenceDescription) *ua.ReferenceDescription {
+	for _, s := range t.seen {
+		if sameNodeID(s.ReferenceTypeID, r.ReferenceTypeID) && s.NodeID.ServerIndex == r.NodeID.ServerIndex &&
+			s.NodeID.NamespaceURI == r.NodeID.NamespaceURI && sameNodeID(s.NodeID.NodeID, r.NodeID.NodeID) {
+			return nil
+		}
+	}
+	f := *r
+	f.IsForward = true
+	t.seen = append(t.seen, &f)
+	return &f
+}
+
+// isSymmetric reports whether typ is a Symmetric ReferenceType.
+func (s *Server) isSymmetric(typ *ua.NodeID) bool {
+	return s.isReferenceType(typ) && s.Node(typ).boolAttr(ua.AttributeIDSymmetric)
+}
+
+// isAbstract reports whether typ is an abstract ReferenceType.
+func (s *Server) isAbstract(typ *ua.NodeID) bool {
+	return s.isReferenceType(typ) && s.Node(typ).boolAttr(ua.AttributeIDIsAbstract)
+}
+
+// mayExecute returns the Executable or UserExecutable Attribute a of a Method,
+// true for one that stores none.
+func (n *Node) mayExecute(a ua.AttributeID) bool {
+	return n.getAttr(a) == nil || n.boolAttr(a)
+}
+
+// boolAttr returns a Boolean Attribute, false if n has none.
+func (n *Node) boolAttr(a ua.AttributeID) bool {
+	dv := n.getAttr(a)
+	if dv == nil || dv.Value == nil {
+		return false
+	}
+	v, _ := dv.Value.Value().(bool)
+	return v
 }
 
 // browseTypeDefinition is the TypeDefinition of a ReferenceDescription to n:

@@ -351,7 +351,7 @@ func (s *Server) isRoleObject(n *Node) bool {
 
 func isForwardRef(ref *ua.ReferenceDescription, refType uint32) bool {
 	return ref != nil && ref.IsForward && ref.ReferenceTypeID != nil && ref.ReferenceTypeID.Namespace() == 0 &&
-		ref.ReferenceTypeID.IntID() == refType && ref.NodeID != nil && ref.NodeID.NodeID != nil && ref.NodeID.ServerIndex == 0
+		standardID(ref.ReferenceTypeID) == refType && ref.NodeID != nil && ref.NodeID.NodeID != nil && ref.NodeID.ServerIndex == 0
 }
 
 // newWellKnownRole is the managed role of a role Object of namespace 0 with

@@ -785,7 +785,7 @@ func (h *SecurityKeyService) removeObject(n *Node) {
 		if ref == nil || ref.NodeID == nil || ref.ReferenceTypeID == nil {
 			continue
 		}
-		switch t := ref.ReferenceTypeID.IntID(); {
+		switch t := standardID(ref.ReferenceTypeID); {
 		case ref.IsForward && t == id.HasProperty:
 			_ = h.ns.DeleteNode(ref.NodeID.NodeID)
 		case !ref.IsForward && (t == id.HasComponent || t == id.Organizes):
@@ -812,7 +812,7 @@ func (h *SecurityKeyService) modifyGroupNode(securityGroupID string) {
 	parent := h.folderLocked(cfg.SecurityGroupFolder)
 	var props []*ua.NodeID
 	for _, ref := range g.refsSnapshot() {
-		switch t := ref.ReferenceTypeID.IntID(); {
+		switch t := standardID(ref.ReferenceTypeID); {
 		case ref.IsForward && t == id.HasProperty:
 			props = append(props, ref.NodeID.NodeID)
 		case !ref.IsForward && t == id.HasComponent && !ref.NodeID.NodeID.Equal(parent.ID()):

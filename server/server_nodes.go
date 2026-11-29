@@ -319,7 +319,7 @@ func hasReference(n *Node, target *ua.NodeID, refType uint32, forward bool) bool
 		if ref == nil || ref.IsForward != forward || ref.ReferenceTypeID == nil || ref.NodeID == nil || ref.NodeID.NodeID == nil {
 			continue
 		}
-		if ref.ReferenceTypeID.IntID() == refType && ref.NodeID.NodeID.Equal(target) {
+		if standardID(ref.ReferenceTypeID) == refType && ref.NodeID.NodeID.Equal(target) {
 			return true
 		}
 	}

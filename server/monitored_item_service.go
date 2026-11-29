@@ -636,6 +636,14 @@ func (s *MonitoredItemService) createItems(req *ua.CreateMonitoredItemsRequest, 
 		}
 		nodeid := itemreq.ItemToMonitor.NodeID
 
+		if !monitoringModeValid(itemreq.MonitoringMode) {
+			// Part 4 §5.13.2.4, Table 65.
+			res[i] = &ua.MonitoredItemCreateResult{
+				StatusCode:   ua.StatusBadMonitoringModeInvalid,
+				FilterResult: ua.NewExtensionObject(nil),
+			}
+			continue
+		}
 		if st := checks[i].status; st != ua.StatusOK {
 			s.SubService.srv.cfg.logger.Debug("rejecting monitored item", "node_id", nodeid, "sub_id", subID, "status", st)
 			res[i] = &ua.MonitoredItemCreateResult{StatusCode: st, FilterResult: ua.NewExtensionObject(nil)}
@@ -795,6 +803,11 @@ func (s *MonitoredItemService) ModifyMonitoredItems(ctx context.Context, sc *uas
 		return nil, err
 	}
 
+	// Part 4 §5.13.3.3, Table 67.
+	if st := ua.ApplyTimestampsToReturn(&ua.DataValue{}, req.TimestampsToReturn); st != ua.StatusOK {
+		return nil, st
+	}
+
 	var cfgs map[uint32]aggregate.Config
 	var denied map[uint32]bool
 	outside(ctx, func(context.Context) {
@@ -839,12 +852,7 @@ func (s *MonitoredItemService) modifyItems(req *ua.ModifyMonitoredItemsRequest, 
 			continue
 		}
 
-		ts := mi.timestampsToReturn
-		if req.TimestampsToReturn != ua.TimestampsToReturnInvalid {
-			if sc := ua.ApplyTimestampsToReturn(&ua.DataValue{}, req.TimestampsToReturn); sc == ua.StatusOK {
-				ts = req.TimestampsToReturn
-			}
-		}
+		ts := req.TimestampsToReturn
 		if mi.agg != nil && item.RequestedParameters == nil && ts != ua.TimestampsToReturnSource && ts != ua.TimestampsToReturnBoth {
 			// Part 13 §5.4.3.1, see newAggregateItem.
 			results[i] = &ua.MonitoredItemModifyResult{StatusCode: ua.StatusBadTimestampsToReturnInvalid, FilterResult: ua.NewExtensionObject(nil)}
@@ -950,6 +958,12 @@ func (s *MonitoredItemService) modifyItems(req *ua.ModifyMonitoredItemsRequest, 
 	}, samples
 }
 
+// monitoringModeValid reports whether mode is one of the enumeration (Part 4
+// §7.23).
+func monitoringModeValid(mode ua.MonitoringMode) bool {
+	return mode == ua.MonitoringModeDisabled || mode == ua.MonitoringModeSampling || mode == ua.MonitoringModeReporting
+}
+
 // SetMonitoringMode implements the OPC UA SetMonitoringMode service.
 // https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.4
 func (s *MonitoredItemService) SetMonitoringMode(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
@@ -958,6 +972,10 @@ func (s *MonitoredItemService) SetMonitoringMode(ctx context.Context, sc *uasc.S
 	req, err := safeReq[*ua.SetMonitoringModeRequest](r)
 	if err != nil {
 		return nil, err
+	}
+	// Part 4 §5.13.4.3, Table 70.
+	if !monitoringModeValid(req.MonitoringMode) {
+		return nil, ua.StatusBadMonitoringModeInvalid
 	}
 	resp, samples := s.setModes(req)
 	outside(ctx, func(context.Context) { s.takeSamples(samples) })

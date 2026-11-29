@@ -532,7 +532,7 @@ type AttributeAccessController interface {
 }
 ```
 
-AttributeAccessController is an optional interface of an [AccessController](#type-accesscontroller) that tells the Attributes apart. The Read, Write and Query services and the MonitoredItems ask it instead of CheckRead and CheckWrite for the Attributes other than the Value, for which a permission of their own decides (Part 3 §8.55); CheckRead and CheckWrite are asked for the Value, the history of a node and the changes that are no Write. [RBACAccessController.Attributes](#func-rbacaccesscontroller-attributes) is one that a controller with an RBACAccessController can ask.
+AttributeAccessController is an optional interface of an [AccessController](#type-accesscontroller) that tells the Attributes apart. The Read, Write and Query services and the MonitoredItems ask it instead of CheckRead and CheckWrite for the Attributes other than the Value, for which a permission of their own decides (Part 3 §8.55); CheckRead and CheckWrite are asked for the Value, the history of a node (but see [HistoryAccessController](#type-historyaccesscontroller)) and the changes that are no Write. [RBACAccessController.Attributes](#func-rbacaccesscontroller-attributes) is one that a controller with an RBACAccessController can ask.
 
 ### type AttributeService
 
@@ -2261,6 +2261,19 @@ func (e *HistoricalEvent) Time() time.Time
 
 Time returns the Time of the event (zero if it has none).
 
+### type HistoryAccessController
+
+```go
+type HistoryAccessController interface {
+	CheckReadHistory(ctx context.Context, session *Session, nodeID *ua.NodeID) ua.StatusCode
+	CheckUpdateHistory(ctx context.Context, session *Session, nodeID *ua.NodeID, permission ua.PermissionType) ua.StatusCode
+}
+```
+
+HistoryAccessController is an optional interface of an [AccessController](#type-accesscontroller) that tells the permissions for the history of a node apart (Part 3 §8.55). The server asks it instead of CheckRead and CheckWrite for a HistoryRead and a HistoryUpdate, the latter once for each permission that the update needs: [ua.PermissionTypeInsertHistory](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#PermissionTypeInsertHistory), [ua.PermissionTypeModifyHistory](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#PermissionTypeModifyHistory) or [ua.PermissionTypeDeleteHistory](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#PermissionTypeDeleteHistory). [RBACAccessController.History](#func-rbacaccesscontroller-history) is one that a controller with an RBACAccessController can ask.
+
+An [RBACAccessController](#type-rbacaccesscontroller), an [AttributeAccessController](#type-attributeaccesscontroller) and a HistoryAccessController are also asked, CheckRead, CheckWrite and CheckCall included, for the UserWriteMask, UserAccessLevel and UserExecutable that a session reads: they have the bits that the session has the permission for.
+
 ### type HistoryDataUpdater
 
 ```go
@@ -3055,6 +3068,9 @@ NamespaceDefaults are the default permissions of the nodes of a namespace that h
 
 ```go
 type Node struct {
+
+	// remoteRefs are the References to Nodes of other servers that
+	// AddReferences added (addRemoteRef).
 
 	// appVal says that val comes from the application and may be slow: a
 	// Read calls it without the lock of the request (readAttribute).
@@ -4837,7 +4853,7 @@ RBACAccessController enforces OPC UA role-based access control by checking the n
 
 For each operation, it looks up the target node, retrieves its rolePermissions, and verifies that at least one of the session's roles has the required permission. A node without RolePermissions is checked against the DefaultRolePermissions of its namespace (Part 3 §4.9.3, §5.2.9; see [Server.SetNamespaceDefaults](#func-server-setnamespacedefaults)). If neither is defined, the operation is allowed.
 
-The Value needs the Read and Write permissions, the other Attributes those of [RBACAccessController.Attributes](#func-rbacaccesscontroller-attributes). A type that embeds an RBACAccessController is asked CheckRead and CheckWrite, which it may override, for all Attributes; it has Attributes as its own with the methods of an [AttributeAccessController](#type-attributeaccesscontroller).
+The Value needs the Read and Write permissions, the other Attributes those of [RBACAccessController.Attributes](#func-rbacaccesscontroller-attributes) and the history those of [RBACAccessController.History](#func-rbacaccesscontroller-history). A type that embeds an RBACAccessController is asked CheckRead and CheckWrite, which it may override, for all Attributes and the history; it has Attributes and History as its own with the methods of an [AttributeAccessController](#type-attributeaccesscontroller) and a [HistoryAccessController](#type-historyaccesscontroller).
 
 #### func NewRBACAccessController
 
@@ -4926,6 +4942,14 @@ CheckReceiveEventsFrom grants an event to the sessions with the ReceiveEvents pe
 ```go
 func (ac *RBACAccessController) CheckWrite(ctx context.Context, sess *Session, nodeID *ua.NodeID) ua.StatusCode
 ```
+
+#### func (RBACAccessController) History
+
+```go
+func (ac *RBACAccessController) History() HistoryAccessController
+```
+
+History returns the checks of the history of a node by their permissions (Part 3 §8.55): ReadHistory, InsertHistory, ModifyHistory and DeleteHistory.
 
 ### type RawHistoryDeleter
 
@@ -5591,6 +5615,9 @@ type Server struct {
 	// rcMu guards the reverse connect targets. rcCtx is the context of the
 	// running server (nil before Start) and rcClosed is set by Close.
 
+	// remoteServers are the URIs of the server table after that of this
+	// server (serverIndex).
+
 	// disc holds the discovery state: registered servers, the mDNS node and
 	// the registration loops towards other discovery servers.
 
@@ -5825,7 +5852,7 @@ The event gets the fields of [BaseEvent](#type-baseevent) the application leaves
 func (s *Server) EmitEvent(nodeID *ua.NodeID, fields *ua.EventFieldList) error
 ```
 
-EmitEvent sends an event notification to all monitored items watching the given node. The fields should contain the event fields matching the select clauses requested by clients.
+EmitEvent sends an event notification to all event items watching the given node; the items of its other Attributes get data changes only (Part 4 §7.25). The fields should contain the event fields matching the select clauses requested by clients.
 
 #### func (Server) EnableAnnotations
 

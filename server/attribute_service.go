@@ -35,10 +35,16 @@ func (s *AttributeService) Read(ctx context.Context, sc *uasc.SecureChannel, r u
 		return nil, err
 	}
 
-	if sc := ua.ApplyTimestampsToReturn(&ua.DataValue{}, req.TimestampsToReturn); sc != ua.StatusOK {
-		// Invalid TimestampsToReturn is a service-level parameter error.
+	st := ua.ApplyTimestampsToReturn(&ua.DataValue{}, req.TimestampsToReturn)
+	// "Negative values are invalid for maxAge" (Part 4 §5.11.2.2), and NaN is
+	// no age.
+	if st == ua.StatusOK && !(req.MaxAge >= 0) {
+		st = ua.StatusBadMaxAgeInvalid
+	}
+	if st != ua.StatusOK {
+		// Invalid parameters are service-level errors.
 		return &ua.ReadResponse{
-			ResponseHeader: responseHeader(req.RequestHeader.RequestHandle, sc),
+			ResponseHeader: responseHeader(req.RequestHeader.RequestHandle, st),
 			Results:        []*ua.DataValue{},
 		}, nil
 	}
@@ -80,8 +86,8 @@ func (s *AttributeService) Read(ctx context.Context, sc *uasc.SecureChannel, r u
 		}
 
 		dv := readAttribute(ctx, ns, n.NodeID, n.AttributeID)
-		if s.srv.readsSessionRoles(n.NodeID, n.AttributeID) {
-			dv = forSessionRoles(dv, sess)
+		if s.srv.readsSession(n.NodeID, n.AttributeID) {
+			s.srv.outsideAccess(ctx, func(ctx context.Context) { dv = s.srv.forSession(ctx, sess, ns, n.NodeID, n.AttributeID, dv) })
 		}
 
 		if n.IndexRange != "" {
@@ -205,6 +211,18 @@ func (s *AttributeService) HistoryRead(ctx context.Context, sc *uasc.SecureChann
 		}
 	}
 
+	// "Specifying a TimestampsToReturn of NEITHER is not valid" (Part 4
+	// §5.11.3.2); for Events it "only applies to Event fields that are of
+	// type DataValue" (Part 11 §6.5.2.2).
+	ts := req.TimestampsToReturn
+	if !isEvent && (ts == ua.TimestampsToReturnNeither || ua.ApplyTimestampsToReturn(&ua.DataValue{}, ts) != ua.StatusOK) {
+		return &ua.HistoryReadResponse{
+			ResponseHeader:  responseHeader(req.RequestHeader.RequestHandle, ua.StatusBadTimestampsToReturnInvalid),
+			Results:         []*ua.HistoryReadResult{},
+			DiagnosticInfos: []*ua.DiagnosticInfo{},
+		}, nil
+	}
+
 	// "If the array of Aggregates does not match the array of NodesToRead
 	// then the Server shall return a StatusCode of
 	// Bad_AggregateListMismatch" (Part 11 §6.5.4.2): one aggregateType per
@@ -249,7 +267,7 @@ func (s *AttributeService) HistoryRead(ctx context.Context, sc *uasc.SecureChann
 				if p, ok := historian.(EventHistoryProvider); ok && eventSupported {
 					result = s.readEventHistory(ctx, sc, sess, p, eventDetails, n.NodeID, providerCP)
 				}
-			} else if st := s.srv.checkDataHistory(ctx, sc, sess, n.NodeID, false); st != ua.StatusOK {
+			} else if st := s.srv.checkDataHistory(ctx, sc, sess, n.NodeID, ua.PermissionTypeReadHistory); st != ua.StatusOK {
 				result = &ua.HistoryReadResult{StatusCode: st}
 			} else {
 				var err error
@@ -314,7 +332,7 @@ func (s *AttributeService) historyReadData(ctx context.Context, sc *uasc.SecureC
 	if p, ok := h.(AnnotationHistoryProvider); ok {
 		if d := rawModifiedDetails(details); d != nil {
 			if owner := s.srv.annotationsPropertyOwner(nodeID); owner != nil {
-				if st := s.srv.checkDataHistory(ctx, sc, sess, owner, false); st != ua.StatusOK {
+				if st := s.srv.checkDataHistory(ctx, sc, sess, owner, ua.PermissionTypeReadHistory); st != ua.StatusOK {
 					return &ua.HistoryReadResult{StatusCode: st}, nil
 				}
 				if d.IsReadModified {
@@ -862,8 +880,8 @@ func (s *AttributeService) dispatchHistoryUpdate(ctx context.Context, sc *uasc.S
 	if detailEO == nil || detailEO.Value == nil || h == nil {
 		return unsupported
 	}
-	if nodeID, ok := historyUpdateNodeID(detailEO.Value); ok {
-		if st := s.srv.checkDataHistory(ctx, sc, sess, nodeID, true); st != ua.StatusOK {
+	if nodeID, required, ok := historyUpdateNodeID(detailEO.Value); ok {
+		if st := s.srv.checkDataHistory(ctx, sc, sess, nodeID, required); st != ua.StatusOK {
 			return &ua.HistoryUpdateResult{StatusCode: st}
 		}
 	}
@@ -873,6 +891,13 @@ func (s *AttributeService) dispatchHistoryUpdate(ctx context.Context, sc *uasc.S
 		updater, ok := h.(HistoryDataUpdater)
 		if !ok {
 			return unsupported
+		}
+		// "The Delete enumerated value is not allowed and will result in a
+		// Bad_InvalidArgument error" (Part 11 §6.9.2.1), as an unknown one.
+		switch v.PerformInsertReplace {
+		case ua.PerformUpdateTypeInsert, ua.PerformUpdateTypeReplace, ua.PerformUpdateTypeUpdate:
+		default:
+			return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadInvalidArgument}
 		}
 		if audit && v.PerformInsertReplace != ua.PerformUpdateTypeInsert {
 			a.oldValues = oldRawValues(h, v.NodeID, valueTimes(v.UpdateValues))

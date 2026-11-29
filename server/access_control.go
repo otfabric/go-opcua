@@ -52,11 +52,28 @@ type AccessController interface {
 // MonitoredItems ask it instead of CheckRead and CheckWrite for the Attributes
 // other than the Value, for which a permission of their own decides (Part 3
 // §8.55); CheckRead and CheckWrite are asked for the Value, the history of a
-// node and the changes that are no Write. [RBACAccessController.Attributes] is
+// node (but see [HistoryAccessController]) and the changes that are no Write. [RBACAccessController.Attributes] is
 // one that a controller with an RBACAccessController can ask.
 type AttributeAccessController interface {
 	CheckReadAttribute(ctx context.Context, session *Session, nodeID *ua.NodeID, attributeID ua.AttributeID) ua.StatusCode
 	CheckWriteAttribute(ctx context.Context, session *Session, nodeID *ua.NodeID, attributeID ua.AttributeID) ua.StatusCode
+}
+
+// HistoryAccessController is an optional interface of an [AccessController] that
+// tells the permissions for the history of a node apart (Part 3 §8.55). The
+// server asks it instead of CheckRead and CheckWrite for a HistoryRead and a
+// HistoryUpdate, the latter once for each permission that the update needs:
+// [ua.PermissionTypeInsertHistory], [ua.PermissionTypeModifyHistory] or
+// [ua.PermissionTypeDeleteHistory]. [RBACAccessController.History] is one that a
+// controller with an RBACAccessController can ask.
+//
+// An [RBACAccessController], an [AttributeAccessController] and a
+// HistoryAccessController are also asked, CheckRead, CheckWrite and CheckCall
+// included, for the UserWriteMask, UserAccessLevel and UserExecutable that a
+// session reads: they have the bits that the session has the permission for.
+type HistoryAccessController interface {
+	CheckReadHistory(ctx context.Context, session *Session, nodeID *ua.NodeID) ua.StatusCode
+	CheckUpdateHistory(ctx context.Context, session *Session, nodeID *ua.NodeID, permission ua.PermissionType) ua.StatusCode
 }
 
 // DefaultAccessController is a permissive access controller that allows all
@@ -173,10 +190,12 @@ func WithRoleMapper(rm RoleMapper) Option {
 // If neither is defined, the operation is allowed.
 //
 // The Value needs the Read and Write permissions, the other Attributes those
-// of [RBACAccessController.Attributes]. A type that embeds an
+// of [RBACAccessController.Attributes] and the history those of
+// [RBACAccessController.History]. A type that embeds an
 // RBACAccessController is asked CheckRead and CheckWrite, which it may
-// override, for all Attributes; it has Attributes as its own with the methods
-// of an [AttributeAccessController].
+// override, for all Attributes and the history; it has Attributes and History as
+// its own with the methods of an [AttributeAccessController] and a
+// [HistoryAccessController].
 type RBACAccessController struct {
 	srv *Server
 }
@@ -234,6 +253,25 @@ func (a rbacAttributes) CheckWriteAttribute(_ context.Context, sess *Session, no
 	default:
 		return a.ac.checkPermission(sess, nodeID, ua.PermissionTypeWriteAttribute)
 	}
+}
+
+// History returns the checks of the history of a node by their permissions (Part
+// 3 §8.55): ReadHistory, InsertHistory, ModifyHistory and DeleteHistory.
+func (ac *RBACAccessController) History() HistoryAccessController {
+	return rbacHistory{ac}
+}
+
+type rbacHistory struct{ ac *RBACAccessController }
+
+// CheckReadHistory implements HistoryAccessController. "ReadHistory: The Client
+// is allowed to read the history associated with a Node" (Part 3 §8.55).
+func (h rbacHistory) CheckReadHistory(_ context.Context, sess *Session, nodeID *ua.NodeID) ua.StatusCode {
+	return h.ac.checkPermission(sess, nodeID, ua.PermissionTypeReadHistory)
+}
+
+// CheckUpdateHistory implements HistoryAccessController.
+func (h rbacHistory) CheckUpdateHistory(_ context.Context, sess *Session, nodeID *ua.NodeID, permission ua.PermissionType) ua.StatusCode {
+	return h.ac.checkPermission(sess, nodeID, permission)
 }
 
 func (ac *RBACAccessController) CheckBrowse(ctx context.Context, sess *Session, nodeID *ua.NodeID) ua.StatusCode {

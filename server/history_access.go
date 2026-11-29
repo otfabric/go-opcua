@@ -14,8 +14,8 @@ import (
 // nodeID for the session, as Read and Write authorize the Value and
 // eventHistoryNode authorizes event history:
 //
-//   - the AccessController and the diagnostics rules (checkRead, or
-//     checkWrite for an update);
+//   - the AccessController and the diagnostics rules (checkHistory, with the
+//     permission required);
 //   - the AccessRestrictions of the node (Part 3 §5.2.11);
 //   - the HistoryRead or HistoryWrite bit of AccessLevel (Bad_NotReadable,
 //     Bad_NotWritable) and UserAccessLevel (Bad_UserAccessDenied) when the
@@ -25,15 +25,11 @@ import (
 // A node the address space does not hold is left to the HistoryProvider,
 // which may serve history of nodes of its own, once the AccessController
 // has allowed it.
-func (s *Server) checkDataHistory(ctx context.Context, sc *uasc.SecureChannel, sess *session, nodeID *ua.NodeID, write bool) ua.StatusCode {
+func (s *Server) checkDataHistory(ctx context.Context, sc *uasc.SecureChannel, sess *session, nodeID *ua.NodeID, required ua.PermissionType) ua.StatusCode {
 	if nodeID == nil {
 		return ua.StatusBadNodeIDInvalid
 	}
-	check := s.checkRead
-	if write {
-		check = s.checkWriteNow
-	}
-	if st := check(ctx, sess, nodeID); st != ua.StatusOK {
+	if st := s.checkHistory(ctx, sess, nodeID, required); st != ua.StatusOK {
 		return st
 	}
 	n := s.Node(nodeID)
@@ -43,7 +39,7 @@ func (s *Server) checkDataHistory(ctx context.Context, sc *uasc.SecureChannel, s
 	if st := checkAccessRestrictions(sc, n); st != ua.StatusOK {
 		return st
 	}
-	return historyAccessStatus(n, write)
+	return historyAccessStatus(n, required != ua.PermissionTypeReadHistory)
 }
 
 // historyAccessStatus checks the HistoryRead (or HistoryWrite) bit of the
@@ -73,22 +69,22 @@ func accessLevelByte(n *Node, attr ua.AttributeID) (byte, bool) {
 	return b, ok
 }
 
-// historyUpdateNodeID returns the NodeId of data HistoryUpdate details, nil
-// for other details.
-func historyUpdateNodeID(v any) (*ua.NodeID, bool) {
+// historyUpdateNodeID returns the NodeId of data HistoryUpdate details and the
+// permissions they need, nil for other details.
+func historyUpdateNodeID(v any) (*ua.NodeID, ua.PermissionType, bool) {
 	switch d := v.(type) {
 	case *ua.UpdateDataDetails:
-		return d.NodeID, true
+		return d.NodeID, historyUpdatePermission(d.PerformInsertReplace), true
 	case ua.UpdateDataDetails:
-		return d.NodeID, true
+		return d.NodeID, historyUpdatePermission(d.PerformInsertReplace), true
 	case *ua.DeleteRawModifiedDetails:
-		return d.NodeID, true
+		return d.NodeID, ua.PermissionTypeDeleteHistory, true
 	case ua.DeleteRawModifiedDetails:
-		return d.NodeID, true
+		return d.NodeID, ua.PermissionTypeDeleteHistory, true
 	case *ua.DeleteAtTimeDetails:
-		return d.NodeID, true
+		return d.NodeID, ua.PermissionTypeDeleteHistory, true
 	case ua.DeleteAtTimeDetails:
-		return d.NodeID, true
+		return d.NodeID, ua.PermissionTypeDeleteHistory, true
 	}
-	return nil, false
+	return nil, 0, false
 }

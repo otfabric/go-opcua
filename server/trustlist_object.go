@@ -143,7 +143,7 @@ func (s *Server) ServeTrustList(obj *ua.NodeID, cfg TrustListConfig) (*TrustList
 		if bn == nil {
 			continue
 		}
-		switch ref.ReferenceTypeID.IntID() {
+		switch standardID(ref.ReferenceTypeID) {
 		case id.HasComponent:
 			name := bn.Name
 			f := methods[name]

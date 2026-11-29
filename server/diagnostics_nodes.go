@@ -60,7 +60,7 @@ func componentsOf(s *Server, n *Node) []*Node {
 		if r == nil || !r.IsForward || r.ReferenceTypeID == nil || r.NodeID == nil || r.NodeID.NodeID == nil {
 			continue
 		}
-		if rt := r.ReferenceTypeID.IntID(); rt != id.HasComponent && rt != id.HasProperty {
+		if rt := standardID(r.ReferenceTypeID); rt != id.HasComponent && rt != id.HasProperty {
 			continue
 		}
 		if c := s.Node(r.NodeID.NodeID); c != nil && c.NodeClass() == ua.NodeClassVariable {

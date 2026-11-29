@@ -31,8 +31,9 @@ func TestEventEmitter_NilItemInList(t *testing.T) {
 	sub.ID = 1
 
 	item := &MonitoredItem{
-		ID:  1,
-		Sub: sub,
+		isEvent: true,
+		ID:      1,
+		Sub:     sub,
 		Req: &ua.MonitoredItemCreateRequest{
 			ItemToMonitor:       &ua.ReadValueID{NodeID: nodeID},
 			RequestedParameters: &ua.MonitoringParameters{ClientHandle: 10},
@@ -64,8 +65,9 @@ func TestEventEmitter_NilSubInItem(t *testing.T) {
 
 	// Item with nil Sub — should be skipped without panic.
 	item := &MonitoredItem{
-		ID:  1,
-		Sub: nil,
+		isEvent: true,
+		ID:      1,
+		Sub:     nil,
 		Req: &ua.MonitoredItemCreateRequest{
 			ItemToMonitor:       &ua.ReadValueID{NodeID: nodeID},
 			RequestedParameters: &ua.MonitoringParameters{ClientHandle: 5},
@@ -97,16 +99,18 @@ func TestEventEmitter_MultipleSubscribers(t *testing.T) {
 	sub2.ID = 2
 
 	item1 := &MonitoredItem{
-		ID:  1,
-		Sub: sub1,
+		isEvent: true,
+		ID:      1,
+		Sub:     sub1,
 		Req: &ua.MonitoredItemCreateRequest{
 			ItemToMonitor:       &ua.ReadValueID{NodeID: nodeID},
 			RequestedParameters: &ua.MonitoringParameters{ClientHandle: 100},
 		},
 	}
 	item2 := &MonitoredItem{
-		ID:  2,
-		Sub: sub2,
+		isEvent: true,
+		ID:      2,
+		Sub:     sub2,
 		Req: &ua.MonitoredItemCreateRequest{
 			ItemToMonitor:       &ua.ReadValueID{NodeID: nodeID},
 			RequestedParameters: &ua.MonitoringParameters{ClientHandle: 200},
@@ -151,8 +155,9 @@ func TestEventEmitter_FullChannelDropsEvent(t *testing.T) {
 	sub.ID = 1
 
 	item := &MonitoredItem{
-		ID:  1,
-		Sub: sub,
+		isEvent: true,
+		ID:      1,
+		Sub:     sub,
 		Req: &ua.MonitoredItemCreateRequest{
 			ItemToMonitor:       &ua.ReadValueID{NodeID: nodeID},
 			RequestedParameters: &ua.MonitoringParameters{ClientHandle: 77},
@@ -187,8 +192,9 @@ func TestEventEmitter_MultipleEventFields(t *testing.T) {
 
 	nodeID := ua.NewStringNodeID(ns.ID(), "rw_int32")
 	item := &MonitoredItem{
-		ID:  1,
-		Sub: sub,
+		isEvent: true,
+		ID:      1,
+		Sub:     sub,
 		Req: &ua.MonitoredItemCreateRequest{
 			ItemToMonitor:       &ua.ReadValueID{NodeID: nodeID},
 			RequestedParameters: &ua.MonitoringParameters{ClientHandle: 33},

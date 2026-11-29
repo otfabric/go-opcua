@@ -72,7 +72,7 @@ func (s *Server) ownNode(nid uint32) *Node {
 
 func hasForwardRef(n *Node, target *ua.NodeID, refType uint32) bool {
 	for _, r := range n.refsSnapshot() {
-		if r != nil && r.IsForward && r.NodeID != nil && r.ReferenceTypeID != nil && r.ReferenceTypeID.IntID() == refType && r.NodeID.NodeID.Equal(target) {
+		if r != nil && r.IsForward && r.NodeID != nil && r.ReferenceTypeID != nil && standardID(r.ReferenceTypeID) == refType && r.NodeID.NodeID.Equal(target) {
 			return true
 		}
 	}
@@ -196,7 +196,7 @@ func (m *pubsubModel) setCapabilities() {
 		"SupportSecurityKeyServer":      true,
 	}
 	for _, r := range caps.refsSnapshot() {
-		if r == nil || !r.IsForward || r.ReferenceTypeID == nil || r.ReferenceTypeID.IntID() != id.HasProperty || r.NodeID == nil || r.NodeID.NodeID.Namespace() != 0 {
+		if r == nil || !r.IsForward || r.ReferenceTypeID == nil || standardID(r.ReferenceTypeID) != id.HasProperty || r.NodeID == nil || r.NodeID.NodeID.Namespace() != 0 {
 			continue
 		}
 		n := m.s.ownNode(r.NodeID.NodeID.IntID())

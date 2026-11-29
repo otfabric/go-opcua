@@ -14,7 +14,7 @@
 | **Secure Channel** | OpenSecureChannel, CloseSecureChannel | Implemented (handled in `uasc` layer) |
 | **Session** | CreateSession, ActivateSession, CloseSession, Cancel | Fully implemented |
 | **Node Management** | AddNodes, DeleteNodes, AddReferences, DeleteReferences | Fully implemented |
-| **View** | Browse, BrowseNext, TranslateBrowsePathsToNodeIDs, RegisterNodes, UnregisterNodes | Fully implemented. A browse path has all its targets, at most 1000 |
+| **View** | Browse, BrowseNext, TranslateBrowsePathsToNodeIDs, RegisterNodes, UnregisterNodes | Fully implemented, also in a [View](#views). A browse path has all its targets, at most 1000 |
 | **Attribute** | Read, Write | Fully implemented (IndexRange / NumericRange, `TimestampsToReturn`, value-only Write; the server stamps the SourceTimestamp of a written value with the time it received it, Part 4 §7.11.3; Read, sampling and the PubSub publisher stamp the ServerTimestamp, §7.11.4) |
 | | HistoryRead | Via pluggable `HistoryProvider` (`SetHistorian`); default `*Historian` supports raw, modified, at-time, processed aggregates and events (`ReadEventDetails`) |
 | | HistoryUpdate | Via optional historian interfaces (`HistoryDataUpdater`, `EventHistoryUpdater`, deleters); default `*Historian` supports UpdateData, raw/at-time deletes, UpdateEventDetails and DeleteEventDetails |
@@ -654,6 +654,11 @@ go func() {
 
 **Best for:** IoT, sensor data, edge devices, minimal overhead.
 
+The Objects node of either namespace has the NamespaceUri as its BrowseName, in
+the namespace itself: `2:http://example.com/sensors` for namespace 2. The keys of
+a `MapNamespace` are in its namespace as well (`2:temperature`), and a browse path
+leads to them and through them.
+
 ### Choosing Between Them
 
 | Feature | NodeNameSpace | MapNamespace |
@@ -797,9 +802,44 @@ answers them with `Bad_ServiceUnsupported`. Turn them on with
   references cannot be changed (adding a node below the Objects folder is
   allowed).
 
+A Node of any NodeClass is added with the NodeAttributes it specifies (Part 4
+§7.24) and the defaults for the others, below its parent by a ReferenceType of any
+namespace and with its TypeDefinition. Attributes that do not belong to the
+NodeClass are `Bad_NodeAttributesInvalid`, a ReferenceType that is abstract or not
+hierarchical `Bad_ReferenceNotAllowed`, and a TypeDefinition of another NodeClass
+`Bad_TypeDefinitionInvalid` (§5.8.2.4).
+
+AddReferences takes a target on another server, by the TargetServerUri or a
+ServerIndex (§5.8.3). The server adds the URI to its ServerArray, at most 1000 of
+them, and answers Browse with what the request said of the target. Its NodeId has
+to have the NamespaceUri. DeleteReferences deletes such a Reference here, not its
+other end.
+
 A refused operation answers `Bad_UserAccessDenied`. With the
 `DefaultAccessController`, enabling node management lets every session
 change the application's namespaces.
+
+---
+
+### Views
+
+A View (Part 3 §5.4) is a Node of the NodeClass View, below the Views Folder: from a
+NodeSet, from AddNodes or of the application. Its Nodes are those that forward
+hierarchical References lead to from it, the Server Object excepted. A Browse or
+a Query with its NodeId as the view returns only the References between its Nodes
+and the Nodes of it (Part 4 §5.9.2.2, B.2.2), and the filter operator InView tests for
+them (§7.7.3):
+
+| Request | Result |
+|---|---|
+| a NodeId that is no View | `Bad_ViewIdUnknown` |
+| a Node that is not in the View | `Bad_NodeNotInView` |
+| a viewVersion other than the ViewVersion Property of the View | `Bad_ViewVersionInvalid` |
+| a timestamp with a View (with a null view it is ignored) | `Bad_ViewTimestampInvalid` |
+| both | `Bad_ViewParameterMismatch` |
+
+The View is computed for each request, from its Nodes of that time. A BrowseNext
+of a Node that left it is `Bad_NodeNotInView`.
 
 ---
 
@@ -1150,7 +1190,7 @@ fields := &ua.EventFieldList{
         ua.MustVariant("Temperature exceeded 100°C"),
     },
 }
-s.EmitEvent(nodeID, fields)
+s.EmitEvent(nodeID, fields) // to the event items of nodeID
 
 // BaseEventType-shaped event — applies each item's EventFilter SelectClauses / OfType
 err := s.EmitBaseEvent(nodeID, &server.BaseEvent{
@@ -1604,15 +1644,16 @@ _ = s.EmitBaseEvent(pumpID, &server.BaseEvent{ /* ... */ })
   reported on the Server object.
 - `EventHistoryOptions.Filter` is the HistoricalEventFilter Property (Part 11
   §5.4.2): its WhereClause selects the events stored, its SelectClauses the fields
-  (EventId, EventType, Time and ReceiveTime always). Clients reading a field that is
+  (EventId, EventType, SourceNode, Time and ReceiveTime always). Clients reading a field that is
   not stored get `Bad_NoData` for it. Without a filter whole events are stored.
 - Reads follow Part 11 §6.5.2: the time range and its direction, `NumValuesPerNode`
   counting the events the WhereClause passes, session-bound continuation points that
   resume after the last event returned (events added meanwhile appear in later pages,
   none repeats), `Good_NoData`, and service results `Bad_HistoryOperationInvalid`
   (fewer than two of NumValuesPerNode / StartTime / EndTime) and
-  `Bad_EventFilterInvalid`. Audit events go only to the sessions an
-  `EventAccessController` allows.
+  `Bad_EventFilterInvalid`. A session reads the events it may receive live: those
+  an `EventSourceAccessController` (the `RBACAccessController` is one) allows by
+  EventType and SourceNode, and audit events only with the `EventAccessController`.
 - Updates match events by EventId (Part 11 §6.9.4, §6.9.7). Insert and Update need
   EventType and Time selected, Replace EventId; the WhereClause must be empty.
 - `RecordEvent(notifier, server.NewHistoricalEvent(ev))` seeds a history directly.

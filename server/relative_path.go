@@ -3,6 +3,7 @@
 package server
 
 import (
+	"fmt"
 	"math"
 	"slices"
 
@@ -35,7 +36,7 @@ const (
 type pathWalk struct {
 	srv *Server
 	// visible, if set, tells the Nodes that may be followed and returned.
-	visible func(*Node) bool
+	visible func(*ua.NodeID) bool
 	// left is the number of References that may still be looked at, typesLeft
 	// that of the References of types and InstanceDeclarations.
 	left, typesLeft int
@@ -59,8 +60,10 @@ type pathElement struct {
 }
 
 // pathNode is a match of an element: a Node of this server that was reached
-// from another, or the NodeId of a Node of another server.
+// from another, or the NodeId of a Node of another server. A Node of a
+// NameSpace without Nodes, as a [MapNamespace], has an id only.
 type pathNode struct {
+	id     *ua.NodeID
 	node   *Node
 	remote *ua.ExpandedNodeID
 	// from and by are the Node and the element that led to it, nil for the
@@ -75,7 +78,7 @@ type pathNode struct {
 // resolveRelativePath follows a RelativePath from the start node and returns
 // the NodeId of its first target in this server. It follows the References to
 // the Nodes that visible, if set, accepts.
-func (s *Server) resolveRelativePath(start *ua.NodeID, rp *ua.RelativePath, visible func(*Node) bool) (*ua.NodeID, ua.StatusCode) {
+func (s *Server) resolveRelativePath(start *ua.NodeID, rp *ua.RelativePath, visible func(*ua.NodeID) bool) (*ua.NodeID, ua.StatusCode) {
 	if start == nil || rp == nil || len(rp.Elements) == 0 {
 		return nil, ua.StatusBadBrowseNameInvalid
 	}
@@ -93,14 +96,14 @@ func (s *Server) resolveRelativePath(start *ua.NodeID, rp *ua.RelativePath, visi
 // elements name, and the StatusCode of it (Part 4 §5.9.4.4). The targets in
 // this server come first and before them the one that the type definition of
 // the starting Node leads to.
-func (s *Server) relativePathTargets(start *ua.NodeID, rp *ua.RelativePath, visible func(*Node) bool) ([]*ua.BrowsePathTarget, ua.StatusCode) {
+func (s *Server) relativePathTargets(start *ua.NodeID, rp *ua.RelativePath, visible func(*ua.NodeID) bool) ([]*ua.BrowsePathTarget, ua.StatusCode) {
 	for _, e := range rp.Elements {
 		if e == nil || e.TargetName == nil || e.TargetName.Name == "" {
 			return nil, ua.StatusBadBrowseNameInvalid
 		}
 	}
-	node := s.Node(start)
-	if node == nil {
+	first := s.pathNode(start)
+	if first == nil {
 		return nil, ua.StatusBadNodeIDUnknown
 	}
 
@@ -109,7 +112,7 @@ func (s *Server) relativePathTargets(start *ua.NodeID, rp *ua.RelativePath, visi
 		left: maxPathReferences, typesLeft: maxPathTypeReferences,
 		declared: map[declaredBy]*Node{}, supertypes: map[*Node]*ua.NodeID{},
 	}
-	nodes := []*pathNode{{node: node}}
+	nodes := []*pathNode{first}
 	var remote []*ua.BrowsePathTarget
 	for i, e := range rp.Elements {
 		// "The index of the first unprocessed element" of a Node that this
@@ -144,7 +147,7 @@ func (s *Server) relativePathTargets(start *ua.NodeID, rp *ua.RelativePath, visi
 	targets := make([]*ua.BrowsePathTarget, 0, len(nodes)+len(remote))
 	for _, n := range nodes {
 		targets = append(targets, &ua.BrowsePathTarget{
-			TargetID:           ua.NewExpandedNodeID(n.node.ID(), "", 0),
+			TargetID:           ua.NewExpandedNodeID(n.id, "", 0),
 			RemainingPathIndex: allElementsProcessed,
 		})
 	}
@@ -176,7 +179,7 @@ func (w *pathWalk) follow(nodes []*pathNode, e pathElement) ([]*pathNode, ua.Sta
 	var found []*pathNode
 	seen := map[string]bool{}
 	for _, n := range nodes {
-		refs := matches(n.node, e, &w.left)
+		refs := w.matches(n, e)
 		var of []*pathNode
 		for _, r := range refs {
 			t := w.target(r)
@@ -201,9 +204,55 @@ func (w *pathWalk) follow(nodes []*pathNode, e pathElement) ([]*pathNode, ua.Sta
 // key tells the Nodes of a path apart.
 func (n *pathNode) key() string {
 	if n.remote != nil {
-		return n.remote.String()
+		return remoteKey(n.remote)
 	}
-	return n.node.ID().String()
+	return n.id.String()
+}
+
+// remoteKey tells the Nodes of other servers apart.
+func remoteKey(e *ua.ExpandedNodeID) string {
+	return fmt.Sprintf("svr=%d;nsu=%q;%s", e.ServerIndex, e.NamespaceURI, e.NodeID)
+}
+
+// pathNode returns the Node n of this server, nil if it has none.
+func (s *Server) pathNode(n *ua.NodeID) *pathNode {
+	if node := s.Node(n); node != nil {
+		return &pathNode{id: node.ID(), node: node}
+	}
+	if s.nodeClass(n) == ua.NodeClassUnspecified {
+		return nil
+	}
+	return &pathNode{id: n}
+}
+
+// nodeClass returns the NodeClass of a Node, also of a NameSpace without
+// Nodes, Unspecified if there is no such Node.
+func (s *Server) nodeClass(n *ua.NodeID) ua.NodeClass {
+	if node := s.Node(n); node != nil {
+		return node.NodeClass()
+	}
+	ns, err := s.Namespace(int(n.Namespace()))
+	if err != nil {
+		return ua.NodeClassUnspecified
+	}
+	dv := ns.Attribute(n, ua.AttributeIDNodeClass)
+	if dv == nil || dv.Value == nil {
+		return ua.NodeClassUnspecified
+	}
+	class, _ := dv.Value.Value().(int32)
+	return ua.NodeClass(class)
+}
+
+// matches returns the References of n that an element follows.
+func (w *pathWalk) matches(n *pathNode, e pathElement) []*ua.ReferenceDescription {
+	if n.node != nil {
+		return matches(n.node, e, &w.left)
+	}
+	refs := w.srv.references(n.id)
+	if w.left -= len(refs) + 1; w.left < 0 {
+		return nil
+	}
+	return matching(refs, e)
 }
 
 // matches returns the References of n that an element follows. It takes the
@@ -211,11 +260,16 @@ func (n *pathNode) key() string {
 func matches(n *Node, e pathElement, left *int) []*ua.ReferenceDescription {
 	n.mu.RLock()
 	defer n.mu.RUnlock()
-	if *left -= len(n.refs) + 1; *left < 0 {
+	if *left -= len(n.refs) + len(n.remoteRefs) + 1; *left < 0 {
 		return nil
 	}
+	return append(matching(n.refs, e), matching(n.remoteRefs, e)...)
+}
+
+// matching returns those of refs that an element follows.
+func matching(refs References, e pathElement) []*ua.ReferenceDescription {
 	var out []*ua.ReferenceDescription
-	for _, r := range n.refs {
+	for _, r := range refs {
 		if r == nil || r.IsForward == e.IsInverse || r.NodeID == nil || r.NodeID.NodeID == nil || r.BrowseName == nil {
 			continue
 		}
@@ -241,11 +295,11 @@ func (w *pathWalk) target(r *ua.ReferenceDescription) *pathNode {
 	if !ok {
 		return nil
 	}
-	n := w.srv.Node(e.NodeID)
-	if n == nil || w.visible != nil && !w.visible(n) {
+	n := w.srv.pathNode(e.NodeID)
+	if n == nil || w.visible != nil && !w.visible(n.id) {
 		return nil
 	}
-	return &pathNode{node: n}
+	return n
 }
 
 // absolute returns the ExpandedNodeId of a Node of another server: "if the
@@ -261,6 +315,16 @@ func (s *Server) absolute(e *ua.ExpandedNodeID) *ua.ExpandedNodeID {
 		return e
 	}
 	return ua.NewExpandedNodeID(nodeIDIn(e.NodeID, 0), ns.Name(), e.ServerIndex)
+}
+
+// canonical returns absolute, always with the NamespaceIndex 0: "If it is
+// specified, then the NamespaceIndex inside the NodeId shall be ignored"
+// (Part 6 §5.2.2.10).
+func (s *Server) canonical(e *ua.ExpandedNodeID) *ua.ExpandedNodeID {
+	if e = s.absolute(e); e.NamespaceURI == "" {
+		return e
+	}
+	return ua.NewExpandedNodeID(nodeIDIn(e.NodeID, 0), e.NamespaceURI, e.ServerIndex)
 }
 
 // declaredFirst puts the Node that is based on the type definition of n first:
@@ -286,7 +350,7 @@ func (w *pathWalk) declaredFirst(n *pathNode, e pathElement, found []*pathNode) 
 func (w *pathWalk) instanceDeclaration(n *pathNode) *Node {
 	if n.from != nil && !n.declKnown {
 		n.declKnown = true
-		if d := w.declaration(n.from, n.by); d != nil && w.similar(n.node, d) {
+		if d := w.declaration(n.from, n.by); d != nil && n.node != nil && w.similar(n.node, d) {
 			n.decl = d
 		}
 	}
@@ -301,6 +365,9 @@ func (w *pathWalk) declaration(n *pathNode, e pathElement) *Node {
 		if d := w.declaredBelow(decl, e); d != nil {
 			return d
 		}
+	}
+	if n.node == nil {
+		return nil
 	}
 	typ := nodeTypeDefinition(n.node)
 	for range maxTypeDepth {
