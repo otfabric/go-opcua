@@ -616,14 +616,16 @@ func (s *Server) Namespaces() []NameSpace {
 // there is none to compare with, reports a semantic change: a
 // SemanticChangeEvent and the SemanticsChanged bit on the next data change
 // Notification of each MonitoredItem of the Value of the parent node (Part 3
-// §5.6.2, §9.33; Part 4 §7.38.1). See [WithModelChangeEvents].
+// §5.6.2, §9.33; Part 4 §7.38.1). See [WithModelChangeEvents]. In the same
+// way it changes the ConfigurationVersion of the namespace for a Variable
+// with the Constant bit of its AccessLevelEx (Part 3 §8.58).
 func (s *Server) ChangeNotification(n *ua.NodeID) {
 	m := s.monitoredItems()
 	if m == nil {
 		// Service not yet initialized (called before Start()).
 		return
 	}
-	s.sourceSemanticChange(n)
+	s.sourceChange(n)
 	m.ChangeNotification(n)
 }
 

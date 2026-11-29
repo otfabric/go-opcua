@@ -64,8 +64,9 @@ func TestVariableMandatoryAttributes(t *testing.T) {
 	require.Equal(t, byte(ua.AccessLevelTypeCurrentRead), got[1].Value.Value())
 	require.Equal(t, true, got[2].Value.Value())
 	require.Equal(t, uint32(ua.AccessLevelExTypeCurrentRead|ua.AccessLevelExTypeHistoryRead|
-		ua.AccessLevelExTypeNonatomicRead|ua.AccessLevelExTypeNonatomicWrite|ua.AccessLevelExTypeWriteFullArrayOnly), got[3].Value.Value(),
-		"NoSubDataTypes, NonVolatile, Constant and the reserved bits are not served")
+		ua.AccessLevelExTypeNonatomicRead|ua.AccessLevelExTypeNonatomicWrite|ua.AccessLevelExTypeWriteFullArrayOnly|
+		ua.AccessLevelExTypeNoSubDataTypes|ua.AccessLevelExTypeNonVolatile|ua.AccessLevelExTypeConstant), got[3].Value.Value(),
+		"the reserved bits are not served")
 
 	// An AccessLevel of the wrong type grants nothing (Node.access) and is
 	// reported as none; an AccessLevelEx of the wrong type sets no bit.

@@ -535,6 +535,10 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 					status[i] = st
 					continue
 				}
+				if n.Value != nil && s.srv.refusesSubtype(node, n.Value.Value) {
+					status[i] = ua.StatusBadTypeMismatch
+					continue
+				}
 			}
 		}
 		// A Value a ValueWriter takes is written by the writer after the loop.

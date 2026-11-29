@@ -176,9 +176,9 @@ func TestHistoryReadProcessed(t *testing.T) {
 		svc := &AttributeService{srv: newTestServer()}
 		svc.srv.SetHistorian(&rawProvider{values: ramp(4)})
 		for ttr, want := range map[ua.TimestampsToReturn]ua.StatusCode{
-			ua.TimestampsToReturnSource:  ua.StatusOK,
-			ua.TimestampsToReturnBoth:    ua.StatusOK,
-			ua.TimestampsToReturnServer:  ua.StatusBadTimestampsToReturnInvalid,
+			ua.TimestampsToReturnSource: ua.StatusOK,
+			ua.TimestampsToReturnBoth:   ua.StatusOK,
+			ua.TimestampsToReturnServer: ua.StatusBadTimestampsToReturnInvalid,
 		} {
 			resp := historyReadProcessed(t, svc, ttr, details(id.AggregateFunctionAverage), a)
 			require.Equal(t, want, resp.Results[0].StatusCode, ttr)

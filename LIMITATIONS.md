@@ -216,13 +216,12 @@ behaviour you may notice, and the deviations of peers are in
   read. Browse and BrowseNext do not evaluate the view of a request (Part 4 §5.9.2.2),
   and a View provides the events that the application and the References to it
   report there, not those of its content (Part 3 §5.4).
-- NamespaceMetadata (`server`): a `MapNamespace` has none; NamespaceFile and
-  ConfigurationVersion are not provided; StaticNodeIdTypes,
-  StaticNumericNodeIdRange and StaticStringNodeIdPattern promise no static
-  node. Reading the RolePermissions, UserRolePermissions or
-  AccessRestrictions Attribute of a node without its own does not answer
-  with the defaults of its namespace, which are read from the
-  NamespaceMetadata Object.
+- NamespaceMetadata (`server`): a `MapNamespace` has none (OPC 10000-5
+  §6.3.14 does not ask for it); NamespaceFile is not provided;
+  StaticNodeIdTypes, StaticNumericNodeIdRange and StaticStringNodeIdPattern
+  promise no static node. The ConfigurationVersion (OPC 10000-3 §8.58) follows
+  a change by a `SetValueFunc` or another data source when the application
+  announces it with `Server.ChangeNotification`.
 - Managed RoleSet (`server.WithRoleManagement`, OPC 10000-18): the
   configuration of the roles lives in memory unless `server.WithRoleSetStore`
   persists it (`server/rolestore`, v1.43.0). The store keeps the roles
@@ -271,9 +270,10 @@ behaviour you may notice, and the deviations of peers are in
 - The Methods of the Server Object (GetMonitoredItems, ResendData,
   SetSubscriptionDurable, RequestServerStateChange) are tested against
   go-opcua only.
-- AccessLevelEx (`server`, OPC 10000-3 §8.58) never sets NoSubDataTypes,
-  NonVolatile or Constant (bits 11 to 13). It serves only the NonatomicRead,
-  NonatomicWrite and WriteFullArrayOnly bits that an application sets.
+- AccessLevelEx (`server`, OPC 10000-3 §8.58) has the bits 8 to 13 that an
+  application or a NodeSet states. The server does not persist the Value of a
+  Variable: that a NonVolatile one is persisted over a restart is the
+  application's.
 - ServiceLevel (`server`, OPC 10000-4 §6.6.2.4.2) follows the ServerState
   only. A Running server is always Healthy (255), because the server does not
   measure a degraded state of its own.
@@ -281,8 +281,6 @@ behaviour you may notice, and the deviations of peers are in
   10000-4 §6.6.2).
 - The profileUris of GetEndpoints (`server`) filter only by the
   TransportProfileUri of an Endpoint.
-- A Publish request whose timeoutHint elapsed in the queue (`server`) is
-  answered with Bad_Timeout without processing its Acknowledgements.
   A later Publish request acknowledges them again.
 - Servers without Subscriptions: `Client.WatchValues` falls back to Read when
   it starts, for the Value attribute. `Subscribe`, `SubscriptionBuilder` and

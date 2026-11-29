@@ -2298,7 +2298,18 @@ StaticStringNodeIdPattern (empty: the server promises no static node),
 and ModelVersion, DefaultRolePermissions, DefaultUserRolePermissions and
 DefaultAccessRestrictions where they have a value. A `MapNamespace` has no
 NamespaceMetadata Object ("Clients should not assume that all namespaces
-provided by a Server are present in this list", Part 5 §6.3.14).
+provided by a Server are present in this list", Part 5 §6.3.14), and
+`SetNamespaceDefaults` refuses defaults for it.
+
+A namespace with a Variable whose AccessLevelEx has the Constant bit (Part 3
+§8.58, set by the application with `SetAttribute` of AccessLevelEx or by the
+AccessLevel of a NodeSet, Part 6 §F.8) has a ConfigurationVersion: the
+VersionTime of `Start`, changed by each change of the Value of such a
+Variable (a Write, `Node.SetAttribute`, or a data source that announces it
+with `Server.ChangeNotification`). The server also serves the NonVolatile bit
+as the application or the NodeSet states it, without persisting the Value
+itself, and refuses a Write of a subtype of the DataType of a Variable with
+the NoSubDataTypes bit (`Bad_TypeMismatch`).
 
 The defaults apply to the nodes of the namespace that have no
 RolePermissions or AccessRestrictions of their own (Part 3 §4.9.3,
@@ -2330,10 +2341,15 @@ shall only be readable by administrators" (Part 3 §5.2.9): under the
 `RBACAccessController` only ConfigureAdmin and SecurityAdmin read it;
 DefaultUserRolePermissions is reduced to the roles of the session. The
 NamespaceMetadata Objects the server creates are not subject to the
-defaults of their namespace. Reading the RolePermissions,
-UserRolePermissions or AccessRestrictions Attribute of a node without its
-own answers as before; the defaults are read from the NamespaceMetadata
-Object.
+defaults of their namespace. A node without its own RolePermissions or
+AccessRestrictions does not have these optional Attributes, nor
+UserRolePermissions (`Bad_AttributeIdInvalid`); the defaults are read from
+the NamespaceMetadata Object. A node whose WriteMask has the RolePermissions
+bit has them all the same: RolePermissions is an empty array then, and
+UserRolePermissions the DefaultUserRolePermissions of the namespace (Part 3
+§5.2.9). `Node.SetAttribute` of RolePermissions, and a client's Write of it,
+set the RolePermissions of the node that the `RBACAccessController` applies;
+an empty array removes them.
 
 ### Role management (RoleSet, OPC 10000-18)
 
