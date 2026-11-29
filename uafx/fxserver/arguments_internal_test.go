@@ -10,6 +10,7 @@ import (
 
 	"github.com/otfabric/go-opcua/di/dimethod"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uafx/fxcm"
 )
 
 // TestControlArguments: the handlers of a ControlGroup check the arguments
@@ -65,4 +66,25 @@ func TestLockMethods(t *testing.T) {
 	require.Equal(t, ua.StatusBadArgumentsMissing, sc)
 	_, sc = h(ctx, nil, nil, []*ua.Variant{ua.MustVariant(int32(1))})
 	require.Equal(t, ua.StatusBadInvalidArgument, sc)
+}
+
+// TestSetLockHandler: a Method of the Lock of a set is called with the set
+// of its key, while the ConnectionManager runs and the set exists.
+func TestSetLockHandler(t *testing.T) {
+	ctx := context.Background()
+	key, s := fxcm.SetKey{}, &cmSet{}
+	c := &ConnectionManager{stop: make(chan struct{}), sets: map[string]*cmSet{}}
+	h := c.setHandler(key, func(_ context.Context, got *cmSet) (int32, ua.StatusCode) {
+		require.Same(t, s, got)
+		return lockBusy, ua.StatusGood
+	})
+	_, sc := h(ctx)
+	require.Equal(t, ua.StatusBadNodeIDUnknown, sc)
+	c.sets[key.String()] = s
+	st, sc := h(ctx)
+	require.Equal(t, ua.StatusGood, sc)
+	require.Equal(t, lockBusy, st)
+	close(c.stop)
+	_, sc = h(ctx)
+	require.Equal(t, ua.StatusBadShutdown, sc)
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uafx/fxcm"
 	"github.com/otfabric/go-opcua/uafx/fxcmid"
 )
 
@@ -91,21 +92,26 @@ func (c *ConnectionManager) buildLock(p *projector, obj *server.Node, sid string
 			return err
 		}
 		*m.at = n.ID()
-		f, key := m.f, s.key
-		c.srv.RegisterSerialMethod(lk.ID(), n.ID(), m.handler(func(ctx context.Context) (int32, ua.StatusCode) {
-			if c.isClosed() {
-				return 0, ua.StatusBadShutdown
-			}
-			c.mu.Lock()
-			s := c.sets[key.String()]
-			c.mu.Unlock()
-			if s == nil {
-				return 0, ua.StatusBadNodeIDUnknown
-			}
-			return f(ctx, s)
-		}))
+		c.srv.RegisterSerialMethod(lk.ID(), n.ID(), m.handler(c.setHandler(s.key, m.f)))
 	}
 	return nil
+}
+
+// setHandler calls f, which returns the status of a Method of the Lock of
+// the set key, unless the set is gone.
+func (c *ConnectionManager) setHandler(key fxcm.SetKey, f func(ctx context.Context, s *cmSet) (int32, ua.StatusCode)) func(ctx context.Context) (int32, ua.StatusCode) {
+	return func(ctx context.Context) (int32, ua.StatusCode) {
+		if c.isClosed() {
+			return 0, ua.StatusBadShutdown
+		}
+		c.mu.Lock()
+		s := c.sets[key.String()]
+		c.mu.Unlock()
+		if s == nil {
+			return 0, ua.StatusBadNodeIDUnknown
+		}
+		return f(ctx, s)
+	}
 }
 
 var errNoDI = errorf("the server has no DI namespace for the Lock of the sets")
