@@ -140,6 +140,8 @@ group := pubsub.JSONWriterGroup("Group", 1, time.Second, "plant/line1",
 ```
 
 `MQTTConnection(..., pubsub.MappingUADP)` sends UADP over the broker instead.
+The profile of the connection sets the message mapping (Part 14 §6.2.7.2):
+MessageSettings of the other mapping are refused, also on datagram profiles.
 Topics are the `QueueName` of the writer (or group) and of the reader;
 `SetWriterQueue` / `SetReaderQueue` also set the metadata queue, on which the
 publisher sends retained `ua-metadata` messages. `WithTransportConfig` sets

@@ -253,6 +253,20 @@ func readerEncoding(profile string, ms *ua.ExtensionObject) encoding {
 	return encUADP
 }
 
+// checkMapping refuses MessageSettings of another message mapping than that of
+// the connection: the TransportProfileUri "indicates the transport protocol
+// mapping and the message mapping used" (Part 14 §6.2.7.2).
+func checkMapping(path, profile string, enc encoding) error {
+	if isJSONProfile(profile) == (enc == encJSON) {
+		return nil
+	}
+	name := "UADP"
+	if enc == encJSON {
+		name = "JSON"
+	}
+	return configErr(path, "%s MessageSettings do not fit the TransportProfileUri %q", name, profile)
+}
+
 // qosOf maps a requested delivery guarantee to the MQTT QoS.
 func qosOf(q ua.BrokerTransportQoS, def byte) byte {
 	switch q {
@@ -688,6 +702,9 @@ func validateWriterGroup(path, profile string, broker bool, pub *ua.Variant, wg 
 	if enc == encJSON && !broker {
 		return configErr(path, "the JSON message mapping needs a broker transport")
 	}
+	if err := checkMapping(path, profile, enc); err != nil {
+		return err
+	}
 	if err := checkTransportSettings(path, KindWriterGroup, broker, wg.TransportSettings); err != nil {
 		return err
 	}
@@ -816,6 +833,9 @@ func validateReader(path, profile string, broker bool, r *ua.DataSetReaderDataTy
 		}
 	}
 	enc := readerEncoding(profile, r.MessageSettings)
+	if err := checkMapping(path, profile, enc); err != nil {
+		return err
+	}
 	if err := validateSecurity(path, r.SecurityMode, r.SecurityGroupID, enc); err != nil {
 		return err
 	}
