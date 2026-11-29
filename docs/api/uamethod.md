@@ -72,7 +72,7 @@ type ArgumentError struct {
 }
 ```
 
-ArgumentError is a list of arguments that does not match the declaration of a Method. Status is the code the Call service gives for it (Part 4 §5.12.2, Table 66 in 1.05.06): Bad\_ArgumentsMissing or Bad\_TooManyArguments for the number of arguments, Bad\_TypeMismatch for an argument of another built-in type or ValueRank.
+ArgumentError is a list of arguments that does not match the declaration of a Method. Status is the code the Call service gives for it (Part 4 §5.12.2.4, Tables 61 and 62): Bad\_ArgumentsMissing or Bad\_TooManyArguments for the number of arguments, Bad\_TypeMismatch for an argument of another built-in type or ValueRank.
 
 #### func (ArgumentError) Error
 

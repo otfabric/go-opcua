@@ -397,7 +397,7 @@ func TestAttributeService_HistoryWithHistorian(t *testing.T) {
 		}
 		resp, err := svc.HistoryRead(context.Background(), nil, req, 5)
 		require.NoError(t, err)
-		// A continuation point the server never issued (Part 4 §5.10.3).
+		// A continuation point the server never issued (Part 4 §5.11.3).
 		assert.Equal(t, ua.StatusBadContinuationPointInvalid, resp.(*ua.HistoryReadResponse).Results[0].StatusCode)
 	})
 
@@ -558,7 +558,7 @@ func TestAttributeService_Write_IndexRangeAndEncodingMask(t *testing.T) {
 	})
 
 	// The AccessLevel decides before the DataValue's content: a read-only
-	// Variable is Bad_NotWritable (Part 4 §5.10.4) also when the client sends
+	// Variable is Bad_NotWritable (Part 4 §5.11.4) also when the client sends
 	// a StatusCode or a timestamp with the value (asyncua sends a Good
 	// StatusCode with every write), and Bad_UserAccessDenied when only the
 	// UserAccessLevel rules the write out.

@@ -342,7 +342,7 @@ func (ns *MapNamespace) SetAttribute(node *ua.NodeID, attr ua.AttributeID, val *
 	// so nothing but the Value is writable, Part 3 §5.2.7).
 	if attr == ua.AttributeIDValue {
 		// A Value write without a value has nothing to store (Part 4
-		// §5.10.4); without this guard it dereferences a nil Variant.
+		// §5.11.4); without this guard it dereferences a nil Variant.
 		if val == nil || val.Value == nil {
 			return ua.StatusBadTypeMismatch
 		}

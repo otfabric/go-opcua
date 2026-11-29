@@ -17,7 +17,7 @@ import (
 
 // SubscriptionService implements the Subscription Service Set.
 //
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.14
 type SubscriptionService struct {
 	srv *Server
 	// pub sub stuff

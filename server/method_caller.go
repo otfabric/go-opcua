@@ -25,7 +25,7 @@ type MethodCaller struct {
 	// Roles are the role NodeIds granted to the session.
 	Roles []*ua.NodeID
 	// AuditEntryID is the AuditEntryId of the request header (Part 4
-	// §7.33), which audit events report as ClientAuditEntryId.
+	// §7.32), which audit events report as ClientAuditEntryId.
 	AuditEntryID string
 	// ClientCertificate is the application instance certificate (DER, the
 	// leaf first if the client sent a chain) the client opened the secure
@@ -33,7 +33,7 @@ type MethodCaller struct {
 	// handshake proved that the client holds its key.
 	ClientCertificate []byte
 	// ClientApplicationURI is the ApplicationUri of the ApplicationDescription
-	// the client sent with CreateSession (Part 4 §5.6.2); "" without a
+	// the client sent with CreateSession (Part 4 §5.7.2); "" without a
 	// session.
 	ClientApplicationURI string
 	// SpanContext is the SpanContextDataType the client passed in the

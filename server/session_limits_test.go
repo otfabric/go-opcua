@@ -60,7 +60,7 @@ func createSubscription(srv *Server, h *ua.RequestHeader) (uint32, error) {
 }
 
 // TestCreateSession_TooManySessions checks the session limit of
-// WithMaxSessions (Part 4 §5.6.2: Bad_TooManySessions) and that a closed or
+// WithMaxSessions (Part 4 §5.7.2: Bad_TooManySessions) and that a closed or
 // timed-out session frees its place.
 func TestCreateSession_TooManySessions(t *testing.T) {
 	srv, newSession := limitServer(t, WithMaxSessions(2))
@@ -93,7 +93,7 @@ func TestCreateSession_TooManySessions(t *testing.T) {
 }
 
 // TestCreateSubscription_TooManySubscriptions checks the per-session and
-// the server-wide subscription limits (Part 4 §5.13.2:
+// the server-wide subscription limits (Part 4 §5.14.2:
 // Bad_TooManySubscriptions) and that a deleted subscription frees its place.
 func TestCreateSubscription_TooManySubscriptions(t *testing.T) {
 	srv, newSession := limitServer(t, WithMaxSubscriptions(3), WithMaxSubscriptionsPerSession(2))

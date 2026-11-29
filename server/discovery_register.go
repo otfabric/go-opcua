@@ -18,7 +18,7 @@ import (
 
 const (
 	// DefaultRegisterInterval is how often a server renews its registration
-	// with a discovery server (Part 4 §5.4.5 recommends 10 minutes at most).
+	// with a discovery server (Part 4 §5.5.5 recommends 10 minutes at most).
 	DefaultRegisterInterval = 10 * time.Minute
 
 	defaultRegisterRequestTimeout = 10 * time.Second
@@ -172,7 +172,7 @@ func RegisterObsoleteSecurityPolicies(policies ...string) RegistrationOption {
 }
 
 // RegisterSemaphoreFile sets the semaphore file path of the registration
-// (Part 4 §5.4.5). The discovery server, which must be on the same machine,
+// (Part 4 §5.5.5). The discovery server, which must be on the same machine,
 // keeps the registration for as long as the file exists; the server is
 // responsible for creating and deleting it.
 func RegisterSemaphoreFile(path string) RegistrationOption {

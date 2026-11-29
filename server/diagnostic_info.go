@@ -10,7 +10,7 @@ import (
 )
 
 // DiagnosticInfo in responses (Part 4 §7.12). A client asks for diagnostics
-// with the ReturnDiagnostics mask of the RequestHeader (Part 4 §7.33): five
+// with the ReturnDiagnostics mask of the RequestHeader (Part 4 §7.32): five
 // bits for the service (SymbolicId, LocalizedText, AdditionalInfo,
 // InnerStatusCode, InnerDiagnostics) and the same five for the operations.
 // Without the mask a response carries no diagnostics at all.

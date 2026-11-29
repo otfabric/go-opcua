@@ -221,7 +221,7 @@ func TestNodeManagementService_AddReferences(t *testing.T) {
 		// Both ends hold it (Part 3 §7.1).
 		target := srv.Node(targetID)
 		assert.True(t, hasRef(target, sourceID, id.Organizes, false))
-		// Part 4 §5.7.3: an existing reference is not added again, the
+		// Part 4 §5.8.3: an existing reference is not added again, the
 		// HasComponent of the test namespace included.
 		assert.Equal(t, ua.StatusBadDuplicateReferenceNotAllowed, add(ua.NewNumericNodeID(0, id.Organizes)))
 		assert.Equal(t, ua.StatusBadDuplicateReferenceNotAllowed, add(ua.NewNumericNodeID(0, id.HasComponent)))

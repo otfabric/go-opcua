@@ -13,7 +13,7 @@ import (
 
 // AttributeService implements the Attribute Service Set.
 //
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.10
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.11
 type AttributeService struct {
 	srv *Server
 }
@@ -26,7 +26,7 @@ const unsupportedWriteMask = ua.DataValueStatusCode |
 	ua.DataValueServerPicoseconds
 
 // Read implements the OPC UA Read service.
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.10.2
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.11.2
 func (s *AttributeService) Read(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
 	s.srv.cfg.logger.Debug("handling request", "type", fmt.Sprintf("%T", r))
 
@@ -152,7 +152,7 @@ func readAttribute(ctx context.Context, ns NameSpace, nid *ua.NodeID, attr ua.At
 }
 
 // HistoryRead implements the OPC UA HistoryRead service.
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.10.3
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.11.3
 func (s *AttributeService) HistoryRead(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
 	s.srv.cfg.logger.Debug("handling request", "type", fmt.Sprintf("%T", r))
 
@@ -395,7 +395,7 @@ func readRawModified(h HistoryProvider, details *ua.ReadRawModifiedDetails, node
 }
 
 // Write implements the OPC UA Write service.
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.10.4
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.11.4
 func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
 
 	req, err := safeReq[*ua.WriteRequest](r)
@@ -458,7 +458,7 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 		// Whether the Value may be written at all comes before what the
 		// DataValue carries: a Variable whose AccessLevel has no CurrentWrite
 		// is Bad_NotWritable, and one whose UserAccessLevel has none is
-		// Bad_UserAccessDenied (Part 3 §5.6.2, Part 4 §5.10.4), whatever
+		// Bad_UserAccessDenied (Part 3 §5.6.2, Part 4 §5.11.4), whatever
 		// StatusCode or timestamps the client sent with the value. A Value a
 		// ValueWriter takes is checked the same way.
 		node := ns.Node(n.NodeID)
@@ -483,7 +483,7 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 			jobs = append(jobs, valueWriteJob{index: i, writer: writer, write: &ValueWrite{Session: sess.handle(), NodeID: n.NodeID, Value: dv}})
 		}
 		// The server stores no StatusCode or timestamps a client writes
-		// (Part 4 §5.10.4: Bad_WriteNotSupported); a writer gets them and
+		// (Part 4 §5.11.4: Bad_WriteNotSupported); a writer gets them and
 		// decides.
 		if writer == nil && n.Value != nil && n.Value.EncodingMask&unsupportedWriteMask != 0 {
 			status[i] = ua.StatusBadWriteNotSupported
@@ -620,7 +620,7 @@ var attributeWriteBits = map[ua.AttributeID]ua.AttributeWriteMask{
 }
 
 // checkAttributeWrite decides a Write of a non-Value Attribute (Part 4
-// §5.10.4) before the namespace stores it:
+// §5.11.4) before the namespace stores it:
 //
 //   - NodeId and NodeClass: Bad_NotWritable whatever the WriteMask says. Part 3
 //     §8.60 has bits for them, but this server keys its address space by
@@ -638,7 +638,7 @@ var attributeWriteBits = map[ua.AttributeID]ua.AttributeWriteMask{
 //     with the AccessController, which is asked first.
 //   - The value must be a scalar or array of the DataType Part 3 defines for
 //     the Attribute (Part 3 §5.2 to §5.8, summarised in §5.9), else
-//     Bad_TypeMismatch (Part 4 §5.10.4).
+//     Bad_TypeMismatch (Part 4 §5.11.4).
 //
 // Server-internal code that sets attributes through Node.SetAttribute or
 // NameSpace.SetAttribute is not subject to these checks.
@@ -779,7 +779,7 @@ func stampWritten(dv *ua.DataValue, now time.Time) *ua.DataValue {
 }
 
 // HistoryUpdate implements the OPC UA HistoryUpdate service.
-// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.10.5
+// https://reference.opcfoundation.org/Core/Part4/v105/docs/5.11.5
 func (s *AttributeService) HistoryUpdate(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
 	s.srv.cfg.logger.Debug("handling request", "type", fmt.Sprintf("%T", r))
 

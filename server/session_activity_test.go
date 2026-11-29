@@ -18,7 +18,7 @@ import (
 // A request keeps its session alive when it arrives, not only once the
 // handler gets to it: a request that waits behind a slow one (of its own
 // session, or of any with WithParallelSessions(false)) must not let its
-// session time out (Part 4 §5.6.2 counts from the last request the server
+// session time out (Part 4 §5.7.2 counts from the last request the server
 // received).
 //
 // Before the fix the session was touched by the handler only, so a session
@@ -114,7 +114,7 @@ func TestSessionTouchedWhenRequestArrives(t *testing.T) {
 
 // A request for a session whose timeout has elapsed does not revive it,
 // although the reaper, which runs periodically, has not removed it yet: the
-// session is closed once its timeout has elapsed (Part 4 §5.6.2).
+// session is closed once its timeout has elapsed (Part 4 §5.7.2).
 //
 // Before the fix the arriving request and the session lookup restarted the
 // timeout of the expired session, and its client could go on using it.

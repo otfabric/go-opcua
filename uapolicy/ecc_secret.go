@@ -16,7 +16,7 @@ import (
 	"github.com/otfabric/go-opcua/ua"
 )
 
-// EccEncryptedSecret (Part 4 §7.41.2.3 "EncryptedSecret format", Part 6
+// EccEncryptedSecret (Part 4 §7.40.2.3 "EncryptedSecret format", Part 6
 // §6.8.3).
 //
 // With an ECC security policy the secret of a UserIdentityToken (the password
@@ -147,7 +147,7 @@ func EncryptSecret(uri string, signingKey crypto.PrivateKey, signingCertificate,
 		return nil, fmt.Errorf("%w: encrypted secret: inconsistent length", errors.ErrInvalidState)
 	}
 	// Length counts the bytes after the Length field, signature included
-	// (Part 4 §7.41.2.3); the secret is a ByteString, whose length is an
+	// (Part 4 §7.40.2.3); the secret is a ByteString, whose length is an
 	// Int32.
 	length := len(out) - eccSecretPrefixLength + p.symmetric.secretOverhead() + signatureLength
 	if length > math.MaxInt32 {

@@ -803,7 +803,7 @@ EncryptUserPassword issues a new signature for the client to send in ActivateSes
 func (s *SecureChannel) EncryptUserSecret(policyURI string, secret, serverEphemeralKey, nonce []byte) ([]byte, error)
 ```
 
-EncryptUserSecret protects the secret of a user identity token (a password or the data of an issued token) for an ECC security policy. The result is an EccEncryptedSecret (Part 4 §7.41.2.3): encrypted with a key agreed with the ephemeral public key the server handed out and signed with the client's application instance key.
+EncryptUserSecret protects the secret of a user identity token (a password or the data of an issued token) for an ECC security policy. The result is an EccEncryptedSecret (Part 4 §7.40.2.5): encrypted with a key agreed with the ephemeral public key the server handed out and signed with the client's application instance key.
 
 nonce is the last session nonce received from the server.
 
@@ -905,7 +905,7 @@ policyURI is the security policy of the UserTokenPolicy ("" selects the policy o
 func (s *SecureChannel) NewUserTokenSignature(policyURI string, cert, nonce []byte) ([]byte, string, error)
 ```
 
-NewUserTokenSignature issues a new signature for the client to send in ActivateSessionRequest The security policy for the SecureChannel is used if policyURI value is null or empty [https://reference.opcfoundation.org/Core/Part4/v104/docs/7.37](https://reference.opcfoundation.org/Core/Part4/v104/docs/7.37)
+NewUserTokenSignature issues a new signature for the client to send in ActivateSessionRequest The security policy for the SecureChannel is used if policyURI value is null or empty [https://reference.opcfoundation.org/Core/Part4/v105/docs/7.41](https://reference.opcfoundation.org/Core/Part4/v105/docs/7.41)
 
 #### func (SecureChannel) Open
 

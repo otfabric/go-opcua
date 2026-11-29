@@ -1,9 +1,8 @@
 # FindServersOnNetworkResponse
 
-// FindServersOnNetworkResponse returns the Servers known to a Server or Discovery Server. The behaviour of
-// Discovery Servers is described in detail in Part 12.
+// FindServersOnNetworkResponse returns the Servers known to a Discovery Server.
 //
-// Specification: Part4, 5.4.2
+// Specification: Part4, 5.5.3
 
 # UserIdentityToken
 
@@ -11,7 +10,7 @@
 // identity of the user they are acting on behalf of. The exact mechanism used to identify users
 // depends on the system configuration.
 //
-// Specification: Part 4, 7.36.1
+// Specification: Part 4, 7.40.1
 
 # WriteRequest
 
@@ -20,21 +19,21 @@
 // Clients to write the entire set of indexed values as a composite, to write individual elements or to
 // write ranges of elements of the composite.
 //
-// Specification: Part 4, 5.10.4
+// Specification: Part 4, 5.11.4
 
 # CancelRequest
 
 // CancelRequest is used to cancel outstanding Service requests. Successfully cancelled service
 // requests shall respond with Bad_RequestCancelledByClient.
 //
-// Specification: Part4, 5.6.5
+// Specification: Part4, 5.7.5
 
 # ChannelSecurityToken
 
 // ChannelSecurityToken represents a ChannelSecurityToken.
 // It describes the new SecurityToken issued by the Server.
 //
-// Specification: Part 4, 5.5.2.2
+// Specification: Part 4, 5.6.2.2
 
 # ReadRequest
 
@@ -43,7 +42,7 @@
 // this Service allows Clients to read the entire set of indexed values as a composite,
 // to read individual elements or to read ranges of elements of the composite.
 //
-// Specification: Part 4, 5.10.2.2
+// Specification: Part 4, 5.11.2.2
 // type ReadRequest struct {
 // 	*RequestHeader
 
@@ -91,21 +90,21 @@
 // Illegal request values for parameters that can be revised do not generate errors. Instead the
 // Server will choose default values and indicate them in the corresponding revised parameter.
 //
-// Specification: Part 4, 5.13.2
+// Specification: Part 4, 5.14.2
 
 # FindServersResponse
 
 // FindServersResponse returns the Servers known to a Server or Discovery Server. The behaviour of
 // Discovery Servers is described in detail in Part 12.
 //
-// Specification: Part4, 5.4.2
+// Specification: Part4, 5.5.2
 
 # ServersOnNetwork
 
 // ServersOnNetwork is a DNS service record that meet criteria specified in the request.
 // This list is empty if no Servers meet the criteria.
 //
-// Specification: Part4, 5.4.3.2
+// Specification: Part4, 5.5.3.2
 
 # GetEndpointsRequest
 
@@ -113,35 +112,35 @@
 // This Service returns the Endpoints supported by a Server and all of the configuration information
 // required to establish a SecureChannel and a Session.
 //
-// Specification: Part 4, 5.4.4.2
+// Specification: Part 4, 5.5.4.2
 
 # CancelRequest
 
 // CancelResponse is used to cancel outstanding Service requests. Successfully cancelled service
 // requests shall respond with Bad_RequestCancelledByClient.
 //
-// Specification: Part4, 5.6.5
+// Specification: Part4, 5.7.5
 
 # CloseSecureChannel
 
 CloseSecureChannelRequest represents an CloseSecureChannelRequest.
 This Service is used to terminate a SecureChannel.
 
-Specification: Part 4, 5.5.3.2
+Specification: Part 4, 5.6.3.2
 
 # CloseSessionRequest
 
 CloseSessionRequest represents an CloseSessionRequest.
 This Service is used to terminate a Session.
 
-Specification: Part 4, 5.6.4.2
+Specification: Part 4, 5.7.4.2
 
 # CloseSessionResponse
 
 CloseSessionResponse represents an CloseSessionResponse.
 This Service is used to terminate a Session.
 
-Specification: Part 4, 5.6.4.2
+Specification: Part 4, 5.7.4.2
 
 
 # FindServersOnNetworkRequest
@@ -167,13 +166,13 @@ This Service can be used without security and it is therefore vulnerable to deni
 attacks. A Server should minimize the amount of processing required to send the response for this
 Service. This can be achieved by preparing the result in advance.
 
-Specification: Part 4, 5.4.3
+Specification: Part 4, 5.5.3
 
 # AnonymousIdentityToken
 
 AnonymousIdentityToken is used to indicate that the Client has no user credentials.
 
-Specification: Part4, 7.36.5
+Specification: Part4, 7.40.3
 
 # UserNameIdentityToken
 
@@ -187,7 +186,8 @@ contains the UTF-8 encoded password. The SecurityPolicy of the SecureChannel is 
 SecurityPolicy is specified in the UserTokenPolicy.
 
 If the token is to be encrypted the password shall be converted to a UTF-8 ByteString, encrypted
-and then serialized as shown in Table 181.
+and then serialized as described in 7.40.2.2, 7.40.2.4 or 7.40.2.5, depending on the SecurityPolicy
+and the length of the password.
 The Server shall decrypt the password and verify the ServerNonce.
 
 If the SecurityPolicy is None then the password only contains the UTF-8 encoded password. This
@@ -196,7 +196,7 @@ VPN. The use of this configuration without network encryption would result in a 
 fault, in that it would cause the appearance of a secure user access, but it would make the
 password visible in clear text.
 
-Specification: Part4, 7.36.4
+Specification: Part4, 7.40.4
 
 # X509IdentityToken
 
@@ -205,7 +205,7 @@ This token shall always be accompanied by a Signature in the userTokenSignature 
 ActivateSession if required by the SecurityPolicy. The Server should specify a SecurityPolicy for
 the UserTokenPolicy if the SecureChannel has a SecurityPolicy of None.
 
-Specification: Part4, 7.36.5
+Specification: Part4, 7.40.5
 
 # IssuedIdentityToken
 
@@ -214,7 +214,7 @@ Service to the Server. These tokens may be text or binary.
 OAuth2 defines a standard for Authorization Services that produce JSON Web Tokens (JWT).
 These JWTs are passed as an Issued Token to an OPC UA Server which uses the signature
 contained in the JWT to validate the token. Part 6 describes OAuth2 and JWTs in more detail. If
-the token is encrypted, it shall use the EncryptedSecret format defined in 7.36.2.3.
+the token is encrypted, it shall use the EncryptedSecret format defined in 7.40.2.3.
 This token shall be encrypted by the Client if required by the SecurityPolicy of the
 UserTokenPolicy. The Server should specify a SecurityPolicy for the UserTokenPolicy if the
 SecureChannel has a SecurityPolicy of None and no transport layer encryption is available. The
@@ -222,14 +222,14 @@ SecurityPolicy of the SecureChannel is used If no SecurityPolicy is specified in
 UserTokenPolicy.
 If the SecurityPolicy is not None, the tokenData shall be encoded in UTF-8 (if it is not already
 binary), signed and encrypted according the rules specified for the tokenType of the associated
-UserTokenPolicy (see 7.37).
+UserTokenPolicy (see 7.41).
 If the SecurityPolicy is None then the tokenData only contains the UTF-8 encoded tokenData. This
 configuration should not be used unless the network is encrypted in some other manner such as a
 VPN. The use of this configuration without network encryption would result in a serious security
 fault, in that it would cause the appearance of a secure user access, but it would make the token
 visible in clear text.
 
-Specification: Part4, 7.36.6
+Specification: Part4, 7.40.6
 
 # QualifiedName
 
@@ -245,11 +245,11 @@ constructed Attribute values whose elements are indexed, such as an array, this 
 Clients to write the entire set of indexed values as a composite, to write individual elements or to
 write ranges of elements of the composite.
 
-Specification: Part 4, 5.10.4
+Specification: Part 4, 5.11.4
 
 # ActivateSessionRequest
 
-Specification: Part 4, 5.6.3.2
+Specification: Part 4, 5.7.3.2
 
 ActivateSessionRequest is used by the Client to specify the identity of the user
 associated with the Session. This Service request shall be issued by the Client
@@ -258,14 +258,13 @@ Failure to do so shall cause the Server to close the Session.
 
 Whenever the Client calls this Service the Client shall prove that it is the same application that
 called the CreateSession Service. The Client does this by creating a signature with the private key
-associated with the clientCertificate specified in the CreateSession request. This signature is
-created by appending the last serverNonce provided by the Server to the serverCertificate and
-calculating the signature of the resulting sequence of bytes.
+associated with the clientCertificate specified in the CreateSession request. The data to sign is
+described in 6.1.8.
 
 
 # ActivateSessionResponse
 
-Specification: Part 4, 5.6.3.2
+Specification: Part 4, 5.7.3.2
 
 ActivateSessionResponse is used by the Server to answer to the ActivateSessionRequest.
 Once used, a serverNonce cannot be used again. For that reason, the Server returns a new
@@ -276,23 +275,24 @@ request if the SecureChannel is not same as the one associated with the CreateSe
 Subsequent calls to ActivateSession may be associated with different SecureChannels. If this is
 the case then the Server shall verify that the Certificate the Client used to create the new
 SecureChannel is the same as the Certificate used to create the original SecureChannel. In
-addition, the Server shall verify that the Client supplied a UserIdentityToken that is identical to the
-token currently associated with the Session. Once the Server accepts the new SecureChannel it
+addition, the Server shall verify that the Client supplied a UserIdentityToken that contains the same
+ClientUserId as the token currently associated with the Session, and that the SecurityPolicy and
+SecurityMode are the same as those of the original SecureChannel. Once the Server accepts the new SecureChannel it
 shall reject requests sent via the old SecureChannel.
 
 # ApplicationType
 
-Specification: Part 4, 7.1
+Specification: Part 4, 7.4
 
 # ApplicationDescription
 
-Specification: Part 4, 7.1
+Specification: Part 4, 7.2
 
 # ReadValueID
 
 ReadValueID is an identifier for an item to read or to monitor.
 
-Specification: Part 4, 7.24
+Specification: Part 4, 7.28
 
 # FindServersRequest
 
@@ -301,6 +301,6 @@ Discovery Servers is described in detail in Part 12.
 
 The Client may reduce the number of results returned by specifying filter criteria. A Discovery
 Server returns an empty list if no Servers match the criteria specified by the client. The filter
-criteria supported by this Service are described in 5.4.2.2.
+criteria supported by this Service are described in 5.5.2.2.
 
-Specification: Part 4, 5.4.2
+Specification: Part 4, 5.5.2

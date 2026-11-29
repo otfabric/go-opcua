@@ -18,8 +18,8 @@ import (
 )
 
 // TestSession_Limits: CreateSession past the session limit is
-// Bad_TooManySessions (Part 4 §5.6.2), CreateSubscription past the
-// per-session or the server-wide limit Bad_TooManySubscriptions (§5.13.2),
+// Bad_TooManySessions (Part 4 §5.7.2), CreateSubscription past the
+// per-session or the server-wide limit Bad_TooManySubscriptions (§5.14.2),
 // and the limits are published in ServerCapabilities (Part 5 §6.3.2).
 func TestSession_Limits(t *testing.T) {
 	_, url := newServer(t,

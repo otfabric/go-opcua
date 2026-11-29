@@ -245,7 +245,7 @@ func arguments(as []argument, index func(string) uint16) []*ua.Argument {
 
 // ArgumentError is a list of arguments that does not match the
 // declaration of a Method. Status is the code the Call service gives for
-// it (Part 4 §5.12.2, Table 66 in 1.05.06): Bad_ArgumentsMissing or
+// it (Part 4 §5.12.2.4, Tables 61 and 62): Bad_ArgumentsMissing or
 // Bad_TooManyArguments for the number of arguments, Bad_TypeMismatch for
 // an argument of another built-in type or ValueRank.
 type ArgumentError struct {

@@ -32,7 +32,7 @@ func DiscoveryURL(host string) string {
 }
 
 // FindServersWithFilter calls FindServers with the optional filters of the
-// service (Part 4 §5.4.2): localeIDs selects the language of the returned
+// service (Part 4 §5.5.2): localeIDs selects the language of the returned
 // application names, serverURIs restricts the result to the named servers.
 // Both may be nil.
 func (c *Client) FindServersWithFilter(ctx context.Context, localeIDs, serverURIs []string) (*ua.FindServersResponse, error) {
@@ -47,7 +47,7 @@ func (c *Client) FindServersWithFilter(ctx context.Context, localeIDs, serverURI
 }
 
 // FindServersOnNetworkWithFilter calls FindServersOnNetwork with the
-// parameters of the service (Part 4 §5.4.3). Only records with an id of at
+// parameters of the service (Part 4 §5.5.3). Only records with an id of at
 // least startingRecordID are returned, at most maxRecordsToReturn of them (0
 // means no limit), and only servers that have all the capabilities in
 // capabilityFilter. To page through a large table, call it again with the id
@@ -66,7 +66,7 @@ func (c *Client) FindServersOnNetworkWithFilter(ctx context.Context, startingRec
 
 // RegisterServer registers a server with the discovery server the client is
 // connected to, renews its registration, or (server.IsOnline false) removes
-// it (Part 4 §5.4.5).
+// it (Part 4 §5.5.5).
 //
 // The service needs a SecureChannel but no session: call [Client.Dial], not
 // [Client.Connect]. A discovery server normally only accepts registrations
@@ -83,7 +83,7 @@ func (c *Client) RegisterServer(ctx context.Context, server *ua.RegisteredServer
 }
 
 // RegisterServer2 is RegisterServer with discovery configurations (Part 4
-// §5.4.6), typically one *ua.MdnsDiscoveryConfiguration with the mDNS server
+// §5.5.6), typically one *ua.MdnsDiscoveryConfiguration with the mDNS server
 // name and the capabilities of the server. The response has one result per
 // configuration: BadNotSupported means that the discovery server ignored that
 // configuration; the server is registered nevertheless.

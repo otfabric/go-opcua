@@ -209,7 +209,7 @@ func TestQuery_Errors(t *testing.T) {
 	})
 
 	t.Run("type definition that is no type", func(t *testing.T) {
-		// Part 4 §5.9.3: a NodeId that does not reference an ObjectType or
+		// Part 4 Annex B.2.3: a NodeId that does not reference an ObjectType or
 		// VariableType, unknown or of another NodeClass.
 		for _, nid := range []*ua.NodeID{ua.NewNumericNodeID(0, 999999), ua.NewNumericNodeID(0, id.ObjectsFolder)} {
 			resp, err := c.QueryFirst(ctx, &ua.QueryFirstRequest{

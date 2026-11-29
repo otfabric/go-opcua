@@ -13,8 +13,8 @@ import (
 )
 
 // TestTransport_EndpointURLForms: a server with opc.tcp, opc.wss and
-// opc.https endpoints answers GetEndpoints (Part 4 §5.4.4, endpointUrl) and
-// CreateSession (§5.6.2, serverEndpoints) with the same endpoints for the
+// opc.https endpoints answers GetEndpoints (Part 4 §5.5.4, endpointUrl) and
+// CreateSession (§5.7.2, serverEndpoints) with the same endpoints for the
 // same URL, also when the client writes the host in other letter case or
 // adds a trailing slash. A client that selects its endpoint from the
 // GetEndpoints answer, and so compares that answer with the CreateSession

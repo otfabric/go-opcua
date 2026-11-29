@@ -832,11 +832,11 @@ The two lists differ when an endpoint of one has no endpoint in the other with
 | `ServerCertificate` | as bytes, when both endpoints carry one |
 | `EndpointUrl` | never: the client may reach the server under another name than the one the server uses |
 
-The order of the lists does not matter, nor does an endpoint that occurs more than once (for example under two URLs). So a list in another order is the same; a missing endpoint, an extra endpoint, or an endpoint with another security mode, policy, level or certificate is a difference. Part 4 §5.6.2 recommends that servers return only the application URI, endpoint URL, security mode and policy, user token policies, transport profile and security level in the CreateSession response, and names these as the parameters the client verifies. The certificate goes beyond them; a server that follows the recommendation leaves it out of the response, and it is then not compared.
+The order of the lists does not matter, nor does an endpoint that occurs more than once (for example under two URLs). So a list in another order is the same; a missing endpoint, an extra endpoint, or an endpoint with another security mode, policy, level or certificate is a difference. Part 4 §5.7.2 recommends that servers return only the application URI, endpoint URL, security mode and policy, user token policies, transport profile and security level in the CreateSession response, and names these as the parameters the client verifies. The certificate goes beyond them; a server that follows the recommendation leaves it out of the response, and it is then not compared.
 
 The list applies to every CreateSession of the client, also those of a reconnect. When the client fetches the endpoints again after the server certificate changed (with `AutoReconnect`), it compares the following CreateSession with that new list. A server whose endpoints changed since the client discovered them is refused until the client is created again from a new `GetEndpoints`.
 
-A go-opcua server answers `GetEndpoints` (Part 4 §5.4.4) and CreateSession (§5.6.2) with the same endpoints for the same URL: those whose URL is the one the client named, with the scheme and the host compared without regard to letter case, one trailing slash ignored and the path compared as it is, or all its endpoints when none has that URL. So a client that names the server with another letter case for the host, or with a trailing slash, gets the same list from both services, also from a server with opc.wss or opc.https endpoints next to opc.tcp.
+A go-opcua server answers `GetEndpoints` (Part 4 §5.5.4) and CreateSession (§5.7.2) with the same endpoints for the same URL: those whose URL is the one the client named, with the scheme and the host compared without regard to letter case, one trailing slash ignored and the path compared as it is, or all its endpoints when none has that URL. So a client that names the server with another letter case for the host, or with a trailing slash, gets the same list from both services, also from a server with opc.wss or opc.https endpoints next to opc.tcp.
 
 `opcua.InsecureSkipDiscoveredEndpointsCheck()` turns the comparison of the list off, wherever the list comes from: the behaviour of v1.32.1 and earlier. Without it, the client cannot tell whether the `GetEndpoints` answer it selected from lists the endpoints the server offers, so use it only for a server whose two lists are known to differ. The comparison of the selected endpoint stays.
 
@@ -1378,8 +1378,8 @@ A client can open sessions and subscriptions before it has proven anything: Crea
 
 | Option | Default | Refusal |
 |---|---|---|
-| `WithMaxSessions(n)` | 100 | CreateSession: `Bad_TooManySessions` (Part 4 §5.6.2) |
-| `WithMaxSubscriptions(n)` | 1024 (all sessions) | CreateSubscription: `Bad_TooManySubscriptions` (Part 4 §5.13.2) |
+| `WithMaxSessions(n)` | 100 | CreateSession: `Bad_TooManySessions` (Part 4 §5.7.2) |
+| `WithMaxSubscriptions(n)` | 1024 (all sessions) | CreateSubscription: `Bad_TooManySubscriptions` (Part 4 §5.14.2) |
 | `WithMaxSubscriptionsPerSession(n)` | 64 | CreateSubscription: `Bad_TooManySubscriptions`; TransferSubscriptions: `Bad_TooManySubscriptions` in the TransferResult of each subscription beyond the limit |
 
 The defaults are those of open62541 (`maxSessions`, `maxSubscriptions`, `maxSubscriptionsPerSession`); UA-.NETStandard also allows 100 sessions. Zero or a negative value selects the default; there is no unlimited setting.
@@ -1406,7 +1406,7 @@ Size the limits to the clients you expect: an engineering tool and a few HMIs ne
 The values in force are published in ServerCapabilities (`OperationLimits`, `MaxMonitoredItems`, `MaxMonitoredItemsPerSubscription`, `MaxBrowseContinuationPoints`, `MaxQueryContinuationPoints`, the last two as UInt16 up to 65535).
 
 - Browse and Query continuation points belong to the session that created them: another session gets `Bad_ContinuationPointInvalid`. They are released when the session is closed or times out, and an unused one expires after 10 minutes.
-- The event queue of an event monitored item holds its revised QueueSize (default 1000 for QueueSize 0, at most 10000). On overflow an `EventQueueOverflowEventType` event marks the loss (Part 4 §5.12.1.5): with DiscardOldest the oldest event is dropped and the overflow event heads the queue, otherwise the new event is dropped.
+- The event queue of an event monitored item holds its revised QueueSize (default 1000 for QueueSize 0, at most 10000). On overflow an `EventQueueOverflowEventType` event marks the loss (Part 4 §5.13.1.5): with DiscardOldest the oldest event is dropped and the overflow event heads the queue, otherwise the new event is dropped.
 - A Publish response carries at most MaxNotificationsPerPublish data and event notifications together, with `MoreNotifications` when more remain.
 - Republish and the SubscriptionAcknowledgements of Publish only reach the subscriptions of the calling session (`Bad_SubscriptionIdInvalid` otherwise).
 - ContentFilters (Query) and EventFilter WhereClauses have at most 256 elements (`Bad_ContentFilterInvalid` / `Bad_EventFilterInvalid`); an element shared by several operands is evaluated once.

@@ -35,7 +35,7 @@ type SessionObserver interface {
 	OnConnectionClosed(remote net.Addr, duration time.Duration)
 
 	// OnSessionActivated is called after a successful ActivateSession
-	// (Part 4 §5.6.3), the first one of a session and every later one
+	// (Part 4 §5.7.3), the first one of a session and every later one
 	// (info.Reactivated), e.g. when the client moves the session to a new
 	// secure channel after a reconnect.
 	OnSessionActivated(info SessionInfo)
@@ -100,10 +100,10 @@ type SessionInfo struct {
 type SessionCloseReason int
 
 const (
-	// SessionClosedByClient: the client called CloseSession (Part 4 §5.6.4).
+	// SessionClosedByClient: the client called CloseSession (Part 4 §5.7.4).
 	SessionClosedByClient SessionCloseReason = iota + 1
 	// SessionTimedOut: the client did not use the session within its
-	// revised session timeout (Part 4 §5.6.2), e.g. because its connection
+	// revised session timeout (Part 4 §5.7.2), e.g. because its connection
 	// was lost and it did not come back.
 	SessionTimedOut
 	// SessionClosedByServer: the server shut down, or it was full and closed

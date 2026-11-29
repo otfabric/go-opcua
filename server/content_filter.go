@@ -11,7 +11,7 @@ import (
 )
 
 // tvl is a three-valued logic result (TRUE / FALSE / NULL) as required by the
-// OPC UA ContentFilter evaluation rules (Part 4, §7.4).
+// OPC UA ContentFilter evaluation rules (Part 4, §7.7).
 type tvl uint8
 
 const (
@@ -103,8 +103,8 @@ func evalFilterFor(srv *Server, node *Node, filter *ua.ContentFilter, canRead fu
 
 // maxFilterElements is the largest number of elements a ContentFilter of a
 // Query or an EventFilter may have. A larger filter is rejected with
-// Bad_ContentFilterInvalid or Bad_EventFilterInvalid (Part 4 §7.7.1 lets
-// a server reject a filter it cannot process).
+// Bad_ContentFilterInvalid or Bad_EventFilterInvalid (Part 4 §7.38.2, Table
+// 179). The limit is one of this server: Part 4 §7.7 names none.
 const maxFilterElements = 256
 
 // validateFilter performs a structural validation pass without evaluating the
@@ -580,7 +580,7 @@ func (ev *filterEvaluator) evalBitwise(el *ua.ContentFilterElement, and bool) (*
 		return nil, ua.StatusGood
 	}
 	// The operands are converted to the size of the larger one and so is the
-	// result (Part 4 §7.4.3, BitwiseAnd and BitwiseOr): a UInt64 operand
+	// result (Part 4 §7.7.3, BitwiseAnd and BitwiseOr): a UInt64 operand
 	// makes the result a UInt64, which keeps values of 2^63 and above.
 	if isUInt64(a) || isUInt64(b) {
 		au, ok1 := uint64Bits(a)
@@ -854,7 +854,7 @@ func castVariant(src *ua.Variant, dataType uint32) *ua.Variant {
 
 // likeToRegexp translates an OPC UA Like pattern into a Go regular expression.
 //
-// Grammar (Part 4, §7.4.1, Table): % matches zero or more chars, _ matches a
+// Grammar (Part 4, §7.7.3, Table 120): % matches zero or more chars, _ matches a
 // single char, [] a character set, [^] a negated set, and \ escapes the next
 // character.
 func likeToRegexp(pattern string) (*regexp.Regexp, error) {

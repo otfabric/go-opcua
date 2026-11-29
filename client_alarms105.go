@@ -247,7 +247,7 @@ func ParseAuditConditionEvent(ev *ua.EventFieldList) (*AuditConditionEvent, erro
 type auditEntryKey struct{}
 
 // WithAuditEntryID returns a context whose requests carry auditEntryID as
-// the AuditEntryId of their RequestHeader (Part 4 §7.33), unless the request
+// the AuditEntryId of their RequestHeader (Part 4 §7.32), unless the request
 // sets one itself. A server reports it as the ClientAuditEntryId of the
 // audit events of the request.
 func WithAuditEntryID(ctx context.Context, auditEntryID string) context.Context {

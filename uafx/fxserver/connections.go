@@ -375,7 +375,7 @@ func EnableConnections(srv *server.Server, ns Namespaces, opts ConnectionOptions
 // ensureArguments gives the Method m the InputArguments and
 // OutputArguments Properties of its declaration decl in the AC namespace
 // when it has none: Part 81 Tables 7 and 25 make them mandatory, and the
-// Call service checks the arguments against them (Part 4 §5.11.2), but a
+// Call service checks the arguments against them (Part 4 §5.12.2), but a
 // NodeSet may leave them to the type.
 func (c *Connections) ensureArguments(m *ua.NodeID, decl uint32) error {
 	return c.ensureArgumentsIn(m, ua.NewNumericNodeID(c.ns.AC, decl))

@@ -115,7 +115,7 @@ func (s *SecureChannel) setRequestHeader(req ua.Request, reqID uint32, authToken
 
 	// The header is created here, but the caller may have set fields of it
 	// that belong to the request rather than to the channel: the
-	// ReturnDiagnostics mask and the AuditEntryId (Part 4 §7.33), and the
+	// ReturnDiagnostics mask and the AuditEntryId (Part 4 §7.32), and the
 	// AdditionalHeader CreateSession and ActivateSession use to ask for the
 	// ephemeral key of an ECC security policy.
 	if prev := req.Header(); prev != nil {
@@ -133,7 +133,7 @@ func (s *SecureChannel) setRequestHeader(req ua.Request, reqID uint32, authToken
 }
 
 // timeoutHint returns the TimeoutHint of a RequestHeader, a UInt32 of
-// milliseconds (Part 4 §7.33): a negative timeout is sent as 0, no timeout,
+// milliseconds (Part 4 §7.32): a negative timeout is sent as 0, no timeout,
 // and one longer than about 49.7 days as the largest value.
 func timeoutHint(timeout time.Duration) uint32 {
 	switch ms := timeout / time.Millisecond; {

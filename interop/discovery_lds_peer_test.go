@@ -540,7 +540,7 @@ func assertClientRegistersWithGoLDS(t *testing.T, imageEnv, defaultImage string)
 	// RegisterServer2 (the adapter's default) with an
 	// MdnsDiscoveryConfiguration. This LDS has no multicast extension: the
 	// server is registered, the service result is Good and the discovery
-	// configuration is answered with Bad_NotSupported (Part 4 §5.4.6). The
+	// configuration is answered with Bad_NotSupported (Part 4 §5.5.6). The
 	// adapter reports a configuration result that is not Good as a failed
 	// command.
 	result = runAdapterClientResult(t, imageEnv, defaultImage, ldsURL, "register-server",

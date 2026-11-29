@@ -210,7 +210,7 @@ func TestControlGroupMethods(t *testing.T) {
 	_, sc = f.call(t, b, controlID, controlID+establishCtl, int32(1))
 	assert.Equal(t, ua.StatusBadInvalidArgument, sc, "not a String")
 	_, sc = f.call(t, b, controlID, controlID+releaseCtl, "x")
-	assert.Equal(t, ua.StatusBadTooManyArguments, sc, "Part 4 §5.11.2")
+	assert.Equal(t, ua.StatusBadTooManyArguments, sc, "Part 4 §5.12.2")
 
 	// B releases: everything is free again.
 	_, sc = f.call(t, b, controlID, controlID+releaseCtl)

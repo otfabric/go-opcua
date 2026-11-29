@@ -125,7 +125,7 @@ and mode and the client certificate; passwords and token data never appear.
 ### DiagnosticInfo (ReturnDiagnostics)
 
 A request whose `RequestHeader.ReturnDiagnostics` asks for diagnostics gets
-them (Part 4 §7.12, §7.33): for a failed service the `ServiceDiagnostics` of
+them (Part 4 §7.12, §7.32): for a failed service the `ServiceDiagnostics` of
 the header, for failed operations one `DiagnosticInfo` per operation in the
 `DiagnosticInfos` of the response (an empty array when every operation
 succeeded). The strings are in the `StringTable` of the header. A
@@ -158,7 +158,7 @@ events happen, for example to log them. `o` implements `SessionObserver`
 | `OnConnectionOpened(remote)` | an opc.tcp, reverse or opc.wss connection completed Hello/Acknowledge |
 | `OnConnectionClosed(remote, duration)` | that connection ended, by either side |
 | `OnSessionActivated(info)` | ActivateSession succeeded; `info.Reactivated` for a session activated before, e.g. moved to a new secure channel after a reconnect |
-| `OnSessionClosed(info, reason)` | an activated session ended: `SessionClosedByClient` (CloseSession), `SessionTimedOut` (Part 4 §5.6.2), `SessionClosedByServer` (shutdown) |
+| `OnSessionClosed(info, reason)` | an activated session ended: `SessionClosedByClient` (CloseSession), `SessionTimedOut` (Part 4 §5.7.2), `SessionClosedByServer` (shutdown) |
 | `OnRejected(r)` | the server refused an OpenSecureChannel (e.g. an untrusted application certificate), a CreateSession or an ActivateSession (e.g. a wrong password, a token type no endpoint offers) |
 
 `SessionInfo` has the SessionId and SessionName, the client's
@@ -423,7 +423,7 @@ srv, err := server.New(
   whose HTTP request has ended is dropped and not answered.
 - **Endpoint URLs.** `GetEndpoints` and CreateSession answer with the
   endpoints of the URL the client named, or with all endpoints when none has
-  that URL (Part 4 §5.4.4, §5.6.2). Both compare the URL in the same way: the
+  that URL (Part 4 §5.5.4, §5.7.2). Both compare the URL in the same way: the
   scheme and the host without regard to letter case, one trailing slash
   ignored, the path as it is. A client gets the same list from both services,
   which it compares (docs/security.md).
@@ -588,7 +588,7 @@ of another namespace; AddReferences answers `Bad_DuplicateReferenceNotAllowed`
 for a reference that exists (from either end). DeleteReferences removes the
 target's end only with `DeleteBidirectional`, and DeleteNodes removes the
 references of which the node is the target only with `DeleteTargetReferences`
-(Part 4 §5.7).
+(Part 4 §5.8).
 
 **Best for:** Industrial automation, device models, complex type definitions, methods, events.
 
@@ -699,7 +699,7 @@ The writer gets the session (`w.Session`: its user identity, roles and
 certificate), the Variable and the DataValue as the client wrote it; its
 status is the result of the operation. The server does not store the value.
 A StatusCode or timestamps in the DataValue, which the server refuses for a
-value it stores (`Bad_WriteNotSupported`, Part 4 §5.10.4), are the writer's
+value it stores (`Bad_WriteNotSupported`, Part 4 §5.11.4), are the writer's
 to take or refuse: some clients (asyncua) send a Good StatusCode with every
 write. AccessLevel, UserAccessLevel, AccessRestrictions and the
 `AccessController` are applied before the writer is called.
@@ -748,7 +748,7 @@ ns.DeleteNode(nodeID)
 ```
 
 The Node Management services (AddNodes, AddReferences, DeleteNodes,
-DeleteReferences; Part 4 §5.7) are optional and off by default: the server
+DeleteReferences; Part 4 §5.8) are optional and off by default: the server
 answers them with `Bad_ServiceUnsupported`. Turn them on with
 `server.EnableNodeManagement()`. Every operation is then authorized:
 
@@ -1545,7 +1545,7 @@ _ = s.EmitBaseEvent(pumpID, &server.BaseEvent{ /* ... */ })
 - `QueueSize` is revised to `max(1, requested)` (cap 100, or `DurableSubscriptions.MaxQueueSize` in a durable subscription); Overflow InfoBit `0x480` when `QueueSize > 1` and the queue overflows.
 - `DiscardOldest=true` keeps the newest `QueueSize` samples; `false` keeps the oldest `QueueSize-1` plus the newest (e.g. writes `1..5` / QS=3 → `[1,2,5]`).
 - `SetMonitoringMode`: Disabled = no enqueue; Sampling = enqueue only; Reporting = enqueue + Publish.
-- `SetTriggering` (Part 4 §5.12.1.6): an item in Sampling mode linked to a triggering item is published with it — the samples it queued go out when the triggering item's notifications do. A link is to an item of the same subscription and goes when either item is deleted.
+- `SetTriggering` (Part 4 §5.13.1.6): an item in Sampling mode linked to a triggering item is published with it — the samples it queued go out when the triggering item's notifications do. A link is to an item of the same subscription and goes when either item is deleted.
 - Subscription `TimestampsToReturn` filters DataChange timestamps the same way as Read.
 - A new monitored item reports its current value once; items that already exist on the same node are not notified again.
 
@@ -1792,7 +1792,7 @@ server they already know, `FindServers` on the **Local Discovery Server**
 (LDS) of a machine, which lists the servers registered with it, and
 `FindServersOnNetwork` on a discovery server with the **multicast extension**
 (LDS-ME), which lists what was announced with mDNS on the network segment
-(OPC UA Part 4 §5.4 and Part 12). A go-opcua server can take each of these
+(OPC UA Part 4 §5.5 and Part 12). A go-opcua server can take each of these
 roles. All of them are opt-in.
 
 ### Local Discovery Server
@@ -2110,7 +2110,7 @@ server and a client.
 
 When the user a session was activated for is disabled or loses a role,
 `Server.CloseSession(sessionID)` ends that session as a CloseSession with
-DeleteSubscriptions would (Part 4 §5.6.4): its subscriptions go, its queued
+DeleteSubscriptions would (Part 4 §5.7.4): its subscriptions go, its queued
 Publish requests are answered with `Bad_SessionClosed`, and the client's next
 request fails with `Bad_SessionIdInvalid`, so it signs in again with
 credentials the server checks again. A `SessionObserver` learns the SessionId

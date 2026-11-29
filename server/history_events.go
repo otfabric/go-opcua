@@ -376,7 +376,7 @@ func eventReadDetails(details any) (d *ua.ReadEventDetails, supported, ok bool) 
 // checkReadEventDetails checks the parameters of a ReadEventDetails that
 // hold for every node of the request (Part 11 §6.5.2.1 Table 29): at least
 // two of NumValuesPerNode, StartTime and EndTime, and a Filter with at least
-// one SelectClause. The answers are service results (Part 4 §5.10.3 Table
+// one SelectClause. The answers are service results (Part 4 §5.11.3 Table
 // 51).
 func checkReadEventDetails(d *ua.ReadEventDetails) ua.StatusCode {
 	given := 0

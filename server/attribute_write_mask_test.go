@@ -13,7 +13,7 @@ import (
 )
 
 // writeMaskFixture is a namespace with a Variable and an Object for the
-// WriteMask tests of the Write service (Part 4 §5.10.4, Part 3 §5.2.7).
+// WriteMask tests of the Write service (Part 4 §5.11.4, Part 3 §5.2.7).
 type writeMaskFixture struct {
 	srv *Server
 	ns  *NodeNameSpace
@@ -208,7 +208,7 @@ func TestWrite_NonValueAttributeTypeMismatch(t *testing.T) {
 // re-class a Node, so NodeId and NodeClass are Bad_NotWritable even with
 // their AttributeWriteMask bits (Part 3 §8.60 bits 13 and 14) set.
 // UserRolePermissions has no bit and an unknown Attribute id is
-// Bad_AttributeIdInvalid (Part 4 §5.10.4).
+// Bad_AttributeIdInvalid (Part 4 §5.11.4).
 func TestWrite_NodeIdAndNodeClassNeverWritable(t *testing.T) {
 	f := newWriteMaskFixture(t)
 	setMask(t, f.v, ua.AttributeIDWriteMask, 0x03ffffff)

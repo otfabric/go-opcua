@@ -18,7 +18,7 @@ const (
 
 // WithMaxMonitoredItems sets how many monitored items the server keeps at a
 // time over all subscriptions. CreateMonitoredItems answers
-// Bad_TooManyMonitoredItems for the items beyond it (Part 4 §5.12.2). The
+// Bad_TooManyMonitoredItems for the items beyond it (Part 4 §5.13.2). The
 // limit is published as ServerCapabilities.MaxMonitoredItems (Part 5
 // §6.3.2).
 //
@@ -32,7 +32,7 @@ func WithMaxMonitoredItems(n int) Option {
 
 // WithMaxMonitoredItemsPerSubscription sets how many monitored items one
 // subscription may have. CreateMonitoredItems answers
-// Bad_TooManyMonitoredItems for the items beyond it (Part 4 §5.12.2). The
+// Bad_TooManyMonitoredItems for the items beyond it (Part 4 §5.13.2). The
 // limit is published as ServerCapabilities.MaxMonitoredItemsPerSubscription
 // (Part 5 §6.3.2).
 //
@@ -47,7 +47,7 @@ func WithMaxMonitoredItemsPerSubscription(n int) Option {
 // WithMaxMonitoredItemsPerSession sets how many monitored items the
 // subscriptions of one session may have together. CreateMonitoredItems
 // answers Bad_TooManyMonitoredItems for the items beyond it (Part 4
-// §5.12.2). The spec defines no ServerCapabilities variable for this limit.
+// §5.13.2). The spec defines no ServerCapabilities variable for this limit.
 //
 // The default is 20000. Zero or a negative value selects the default.
 func WithMaxMonitoredItemsPerSession(n int) Option {

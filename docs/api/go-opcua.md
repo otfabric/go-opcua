@@ -261,7 +261,7 @@ An interval of 0 or less is DefaultDiscoveryWatchInterval; the shortest is 100 m
 func WithAuditEntryID(ctx context.Context, auditEntryID string) context.Context
 ```
 
-WithAuditEntryID returns a context whose requests carry auditEntryID as the AuditEntryId of their RequestHeader (Part 4 §7.33), unless the request sets one itself. A server reports it as the ClientAuditEntryId of the audit events of the request.
+WithAuditEntryID returns a context whose requests carry auditEntryID as the AuditEntryId of their RequestHeader (Part 4 §7.32), unless the request sets one itself. A server reports it as the ClientAuditEntryId of the audit events of the request.
 
 ### func WithSpanContext
 
@@ -784,7 +784,7 @@ FindServersOnNetwork finds the servers available at an endpoint.
 func (c *Client) FindServersOnNetworkWithFilter(ctx context.Context, startingRecordID, maxRecordsToReturn uint32, capabilityFilter []string) (*ua.FindServersOnNetworkResponse, error)
 ```
 
-FindServersOnNetworkWithFilter calls FindServersOnNetwork with the parameters of the service (Part 4 §5.4.3). Only records with an id of at least startingRecordID are returned, at most maxRecordsToReturn of them (0 means no limit), and only servers that have all the capabilities in capabilityFilter. To page through a large table, call it again with the id after the last record returned; if LastCounterResetTime of the response has changed, start over.
+FindServersOnNetworkWithFilter calls FindServersOnNetwork with the parameters of the service (Part 4 §5.5.3). Only records with an id of at least startingRecordID are returned, at most maxRecordsToReturn of them (0 means no limit), and only servers that have all the capabilities in capabilityFilter. To page through a large table, call it again with the id after the last record returned; if LastCounterResetTime of the response has changed, start over.
 
 #### func (Client) FindServersWithFilter
 
@@ -792,7 +792,7 @@ FindServersOnNetworkWithFilter calls FindServersOnNetwork with the parameters of
 func (c *Client) FindServersWithFilter(ctx context.Context, localeIDs, serverURIs []string) (*ua.FindServersResponse, error)
 ```
 
-FindServersWithFilter calls FindServers with the optional filters of the service (Part 4 §5.4.2): localeIDs selects the language of the returned application names, serverURIs restricts the result to the named servers. Both may be nil.
+FindServersWithFilter calls FindServers with the optional filters of the service (Part 4 §5.5.2): localeIDs selects the language of the returned application names, serverURIs restricts the result to the named servers. Both may be nil.
 
 #### func (Client) GetEndpoints
 
@@ -890,7 +890,7 @@ func (c *Client) HistoryReadRawModified(ctx context.Context, nodes []*ua.History
 func (c *Client) HistoryReleaseContinuationPoints(ctx context.Context, details any, nodes ...*ua.HistoryReadValueID) ([]ua.StatusCode, error)
 ```
 
-HistoryReleaseContinuationPoints releases the continuation points of HistoryRead calls the client does not continue: it sends a HistoryRead with releaseContinuationPoints set (Part 4 §5.10.3), which frees the points on the server and returns no history.
+HistoryReleaseContinuationPoints releases the continuation points of HistoryRead calls the client does not continue: it sends a HistoryRead with releaseContinuationPoints set (Part 4 §5.11.3), which frees the points on the server and returns no history.
 
 details are the HistoryReadDetails of the reads the points came from, a pointer to one of the HistoryReadDetails structures (Part 11 §6.5), e.g. \*ua.ReadRawModifiedDetails or \*ua.ReadEventDetails; nodes are the nodes with the continuation points to release. The result holds the status of each node in the order of nodes: Good when the point was released, Bad\_ContinuationPointInvalid for a point the server does not know (already used, released, expired, or of another session). Without nodes nothing is sent.
 
@@ -1194,7 +1194,7 @@ Part 4, Section 5.9.5.
 func (c *Client) RegisterServer(ctx context.Context, server *ua.RegisteredServer) (*ua.RegisterServerResponse, error)
 ```
 
-RegisterServer registers a server with the discovery server the client is connected to, renews its registration, or (server.IsOnline false) removes it (Part 4 §5.4.5).
+RegisterServer registers a server with the discovery server the client is connected to, renews its registration, or (server.IsOnline false) removes it (Part 4 §5.5.5).
 
 The service needs a SecureChannel but no session: call [Client.Dial](#func-client-dial), not [Client.Connect](#func-client-connect). A discovery server normally only accepts registrations on a secured channel opened with the certificate of the server that is being registered.
 
@@ -1206,7 +1206,7 @@ A registration expires unless it is renewed; Part 4 recommends every 10 minutes.
 func (c *Client) RegisterServer2(ctx context.Context, server *ua.RegisteredServer, configurations ...any) (*ua.RegisterServer2Response, error)
 ```
 
-RegisterServer2 is RegisterServer with discovery configurations (Part 4 §5.4.6), typically one \*ua.MdnsDiscoveryConfiguration with the mDNS server name and the capabilities of the server. The response has one result per configuration: BadNotSupported means that the discovery server ignored that configuration; the server is registered nevertheless.
+RegisterServer2 is RegisterServer with discovery configurations (Part 4 §5.5.6), typically one \*ua.MdnsDiscoveryConfiguration with the mDNS server name and the capabilities of the server. The response has one result per configuration: BadNotSupported means that the discovery server ignored that configuration; the server is registered nevertheless.
 
 A discovery server that predates the service answers with BadServiceUnsupported (or BadNotSupported); use [Client.RegisterServer](#func-client-registerserver) then.
 
@@ -1996,7 +1996,7 @@ func (n *Node) BrowseAll(ctx context.Context, refType uint32, dir ua.BrowseDirec
 
 BrowseAll returns an iterator over all references for the node, automatically following continuation points. Results are streamed without accumulating in memory.
 
-A Bad StatusCode of the BrowseResult or of a BrowseNext result (e.g. Bad\_NodeIdUnknown for an unknown node, Part 4 §5.8.2.2) is returned as the error, a [ua.StatusCode](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#StatusCode).
+A Bad StatusCode of the BrowseResult or of a BrowseNext result (e.g. Bad\_NodeIdUnknown for an unknown node, Part 4 §5.9.2.4) is returned as the error, a [ua.StatusCode](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#StatusCode).
 
 #### func (Node) BrowseName
 
@@ -2022,7 +2022,7 @@ func (n *Node) Children(ctx context.Context, refs uint32, mask ua.NodeClass) ([]
 
 Children returns the child nodes which match the node class mask.
 
-A Bad StatusCode of the BrowseResult or of a BrowseNext result (e.g. Bad\_NodeIdUnknown for an unknown node, Part 4 §5.8.2.2) is returned as the error, a [ua.StatusCode](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#StatusCode).
+A Bad StatusCode of the BrowseResult or of a BrowseNext result (e.g. Bad\_NodeIdUnknown for an unknown node, Part 4 §5.9.2.4) is returned as the error, a [ua.StatusCode](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#StatusCode).
 
 #### func (Node) DataType
 
@@ -2080,7 +2080,7 @@ func (n *Node) ReferencedNodes(ctx context.Context, refs uint32, dir ua.BrowseDi
 
 ReferencedNodes returns the nodes referenced by this node.
 
-A Bad StatusCode of the BrowseResult or of a BrowseNext result (e.g. Bad\_NodeIdUnknown for an unknown node, Part 4 §5.8.2.2) is returned as the error, a [ua.StatusCode](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#StatusCode).
+A Bad StatusCode of the BrowseResult or of a BrowseNext result (e.g. Bad\_NodeIdUnknown for an unknown node, Part 4 §5.9.2.4) is returned as the error, a [ua.StatusCode](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#StatusCode).
 
 #### func (Node) References
 
@@ -2090,7 +2090,7 @@ func (n *Node) References(ctx context.Context, refType uint32, dir ua.BrowseDire
 
 References returns all references for the node, automatically following continuation points for large result sets.
 
-A Bad StatusCode of the BrowseResult or of a BrowseNext result (e.g. Bad\_NodeIdUnknown for an unknown node, Part 4 §5.8.2.2) is returned as the error, a [ua.StatusCode](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#StatusCode).
+A Bad StatusCode of the BrowseResult or of a BrowseNext result (e.g. Bad\_NodeIdUnknown for an unknown node, Part 4 §5.9.2.4) is returned as the error, a [ua.StatusCode](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#StatusCode).
 
 #### func (Node) String
 
@@ -2259,7 +2259,7 @@ func AuthIssuedToken(tokenData []byte) Option
 
 AuthIssuedToken sets the authentication mode to an externally-issued token.
 
-tokenData is the opaque token value whose format depends on the token type advertised by the server's UserTokenPolicy (e.g. SAML, JWT, WS-Security). See OPC-UA Part 4, §7.36.6 for details on IssuedIdentityToken encoding.
+tokenData is the opaque token value whose format depends on the token type advertised by the server's UserTokenPolicy (e.g. SAML, JWT, WS-Security). See OPC-UA Part 4, §7.40.6 for details on IssuedIdentityToken encoding.
 
 The policy ID is typically set via SecurityFromEndpoint. It can also be set explicitly with AuthPolicyID (in any order).
 
@@ -2437,7 +2437,7 @@ This is INSECURE and should only be used for development and testing.
 func Lifetime(d time.Duration) Option
 ```
 
-Lifetime sets the lifetime of the secure channel in milliseconds. The RequestedLifetime is a UInt32 (Part 4 §5.5.2.2): a negative duration is sent as 0 and one longer than about 49.7 days as the largest value.
+Lifetime sets the lifetime of the secure channel in milliseconds. The RequestedLifetime is a UInt32 (Part 4 §5.6.2.2): a negative duration is sent as 0 and one longer than about 49.7 days as the largest value.
 
 #### func Locales
 
@@ -2581,7 +2581,7 @@ RequestTimeout sets the timeout for all requests over SecureChannel.
 func ReturnDiagnostics(mask uint32) Option
 ```
 
-ReturnDiagnostics sets the ReturnDiagnostics mask of the RequestHeader of every request the client sends (Part 4 §7.33), e.g. ua.ReturnDiagnosticsAll. A request that sets a mask of its own keeps it.
+ReturnDiagnostics sets the ReturnDiagnostics mask of the RequestHeader of every request the client sends (Part 4 §7.32), e.g. ua.ReturnDiagnosticsAll. A request that sets a mask of its own keeps it.
 
 The server then returns DiagnosticInfos: the operation diagnostics are in the DiagnosticInfos of the response (resolve them with ResponseHeader.Diagnostic), and a request the server rejects fails with a \*ServiceError that carries the service diagnostics and unwraps to the StatusCode.
 

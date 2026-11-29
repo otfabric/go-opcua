@@ -1415,7 +1415,7 @@ func TestGoServer_MiloClient_EventFilterSeverityRejects(t *testing.T) {
 // assertPeerEventQueueOverflow lets several peer events (one every ~2 s) pile
 // up in a queue of two behind a 9 s publishing interval. The peer must report
 // the loss with an EventQueueOverflowEventType event ahead of the two events it
-// kept (Part 4 §5.12.1.5), and the client must decode that mixed batch.
+// kept (Part 4 §5.13.1.5), and the client must decode that mixed batch.
 func assertPeerEventQueueOverflow(t *testing.T, endpoint string) {
 	t.Helper()
 	c := dialClient(t, endpoint)

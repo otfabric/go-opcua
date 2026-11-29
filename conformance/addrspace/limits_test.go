@@ -109,7 +109,7 @@ func TestOperationLimits_DefaultMonitoredItemsPerCall(t *testing.T) {
 }
 
 // TestMonitoredItemLimits: CreateMonitoredItems answers
-// Bad_TooManyMonitoredItems for the items beyond a limit (Part 4 §5.12.2).
+// Bad_TooManyMonitoredItems for the items beyond a limit (Part 4 §5.13.2).
 func TestMonitoredItemLimits(t *testing.T) {
 	c, f, _, _ := setupWith(t, nil,
 		server.WithMaxMonitoredItemsPerSubscription(3),

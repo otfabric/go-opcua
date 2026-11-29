@@ -574,7 +574,7 @@ func (s *Server) ServersOnNetwork() []*ua.ServerOnNetwork {
 	return out
 }
 
-// findServersOnNetwork implements FindServersOnNetwork (Part 4 §5.4.3).
+// findServersOnNetwork implements FindServersOnNetwork (Part 4 §5.5.3).
 func (d *discoveryManager) findServersOnNetwork(req *ua.FindServersOnNetworkRequest) (time.Time, []*ua.ServerOnNetwork) {
 	d.mu.Lock()
 	defer d.mu.Unlock()

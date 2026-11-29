@@ -256,7 +256,7 @@ func TestDotnetServer_SubscriptionRecoveryReconnect(t *testing.T) {
 
 // TestDotnetServer_ClientRepublish: Republish of a sequence number the
 // server never sent must be answered with BadMessageNotAvailable (Part 4
-// §5.13.6), which proves the service path end to end.
+// §5.14.6), which proves the service path end to end.
 func TestDotnetServer_ClientRepublish(t *testing.T) {
 	t.Run("coverage/subscription.client.republish/go-client-to-dotnet-server", func(t *testing.T) {
 		h := startDotnetServer(t)

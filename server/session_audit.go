@@ -363,7 +363,7 @@ func (s *Server) observeRejected(r Rejection) {
 }
 
 // requestedIdentity returns the identity token of an ActivateSession
-// request; a null or empty one is anonymous (Part 4 §5.6.3).
+// request; a null or empty one is anonymous (Part 4 §5.7.3).
 func requestedIdentity(req *ua.ActivateSessionRequest) ua.IdentityToken {
 	if req.UserIdentityToken != nil {
 		if tok, ok := req.UserIdentityToken.Value.(ua.IdentityToken); ok {

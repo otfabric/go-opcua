@@ -137,7 +137,7 @@ func TestTokenRenewal(t *testing.T) {
 }
 
 // testChannelRenewalServerRotatesSecurityToken pins the server side of
-// SecurityToken renewal (Part 4 §5.5.2): each renewal must hand out a new
+// SecurityToken renewal (Part 4 §5.6.2): each renewal must hand out a new
 // TokenId, the server must secure its messages with that token afterwards, and
 // traffic — including a running subscription — must not be disturbed.
 //

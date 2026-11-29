@@ -25,7 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Discovery beyond GetEndpoints: Part 4 §5.4 (FindServers,
+// Discovery beyond GetEndpoints: Part 4 §5.5 (FindServers,
 // FindServersOnNetwork, RegisterServer, RegisterServer2) and Part 12 (Local
 // Discovery Server, multicast extension), Go server against Go server and Go
 // client.

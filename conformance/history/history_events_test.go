@@ -232,7 +232,7 @@ func TestHistoryEvents_ContinuationPoints(t *testing.T) {
 		resp := mustSendRaw[ua.HistoryReadResponse](t, c, req)
 		require.Equal(t, ua.StatusOK, resp.Results[0].StatusCode)
 		require.Equal(t, ua.StatusBadContinuationPointInvalid, readEvents(t, c, node, d, cp).StatusCode)
-		// A released continuation point is no longer valid, also for release (Part 4 §5.10.3).
+		// A released continuation point is no longer valid, also for release (Part 4 §5.11.3).
 		resp = mustSendRaw[ua.HistoryReadResponse](t, c, req)
 		require.Equal(t, ua.StatusBadContinuationPointInvalid, resp.Results[0].StatusCode)
 	})
