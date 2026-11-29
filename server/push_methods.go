@@ -610,9 +610,21 @@ func parseSubjectName(s string) (pkix.Name, error) {
 	return n, nil
 }
 
-// defaultCertLifetime is the lifetime of a self-signed certificate when
-// LifetimeInDays is 0.
-const defaultCertLifetime = 365
+// minCertLifetime is the shortest lifetime in days of a certificate of
+// CreateSelfSignedCertificate. Part 12 §7.10.6 names no minimum and no default;
+// it is a library interpretation: lifetimeInDays is "the lifetime of the
+// Certificate in days" and the "validity period shall begin 1 day prior to
+// calling this Method", so one of less than two days would be over when it is
+// created.
+const minCertLifetime = 2
+
+// selfSignedValidity returns the validity period of a self-signed certificate
+// that is created at now, in UTC. Days are added as calendar days, which have
+// 24 hours in UTC: any UInt16 will do.
+func selfSignedValidity(now time.Time, days uint16) (notBefore, notAfter time.Time) {
+	notBefore = now.UTC().AddDate(0, 0, -1)
+	return notBefore, notBefore.AddDate(0, 0, int(days))
+}
 
 // createSelfSignedCertificate is CreateSelfSignedCertificate (Part 12
 // §7.10.6): a new key and a self-signed certificate for a slot, the group and
@@ -677,12 +689,15 @@ func (m *pushManager) createSelfSignedCertificate(ctx context.Context, c *Method
 		}
 		tmpl.URIs = []*url.URL{u}
 	}
-	if days == 0 {
-		days = defaultCertLifetime
-	}
 	key := certKey{g.kind, certType}
 	if sc := m.checkEmpty(key, cur, c.SessionID); sc != ua.StatusOK {
 		return nil, sc
+	}
+	if days < minCertLifetime {
+		// "A Certificate cannot be created that matches the parameters
+		// provided."
+		m.logger().Info("push management: the self-signed certificate would not be valid", "lifetime_in_days", days)
+		return nil, ua.StatusBadNotSupported
 	}
 	signer, err := generateKey(certType, cur.key, int(bits))
 	if err != nil {
@@ -693,15 +708,9 @@ func (m *pushManager) createSelfSignedCertificate(ctx context.Context, c *Method
 	if err != nil {
 		return nil, ua.StatusBadInternalError
 	}
-	now := time.Now()
 	tmpl.SerialNumber = serial
 	// "The validity period shall begin 1 day prior to calling this Method."
-	tmpl.NotBefore = now.Add(-24 * time.Hour)
-	tmpl.NotAfter = tmpl.NotBefore.Add(time.Duration(days) * 24 * time.Hour)
-	if !tmpl.NotAfter.After(now) {
-		m.logger().Info("push management: the self-signed certificate would not be valid", "lifetime_in_days", days)
-		return nil, ua.StatusBadNotSupported
-	}
+	tmpl.NotBefore, tmpl.NotAfter = selfSignedValidity(time.Now(), days)
 	tmpl.BasicConstraintsValid = true
 	tmpl.KeyUsage = x509.KeyUsageDigitalSignature | x509.KeyUsageContentCommitment | x509.KeyUsageCertSign
 	if _, ok := signer.(*rsa.PrivateKey); ok {

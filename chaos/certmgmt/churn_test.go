@@ -456,7 +456,7 @@ func TestPushChurn(t *testing.T) {
 	if err := g.DeleteCertificate(ctx, f.partners, tlsClientType); err != nil && !errors.Is(err, ua.StatusBadInvalidState) {
 		t.Fatalf("DeleteCertificate of the group: %v", err)
 	}
-	partnerCert, err := g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{CertificateGroup: f.partners, SubjectName: "CN=partners", DNSNames: []string{"localhost"}})
+	partnerCert, err := g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{CertificateGroup: f.partners, SubjectName: "CN=partners", DNSNames: []string{"localhost"}, LifetimeInDays: 2})
 	if err != nil {
 		t.Fatalf("CreateSelfSignedCertificate of the group: %v", err)
 	}
