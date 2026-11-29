@@ -769,8 +769,16 @@ func validateReader(path, profile string, broker bool, r *ua.DataSetReaderDataTy
 	if r.MessageReceiveTimeout < 0 || math.IsNaN(r.MessageReceiveTimeout) || math.IsInf(r.MessageReceiveTimeout, 0) {
 		return configErr(path, "MessageReceiveTimeout must be >= 0 (milliseconds)")
 	}
-	if _, err := messageSettingsOf(path, KindDataSetReader, r.MessageSettings); err != nil {
+	settings, err := messageSettingsOf(path, KindDataSetReader, r.MessageSettings)
+	if err != nil {
 		return err
+	}
+	if ms, ok := settings.(*ua.UADPDataSetReaderMessageDataType); ok {
+		for _, d := range []float64{ms.PublishingInterval, ms.ReceiveOffset, ms.ProcessingOffset} {
+			if math.IsNaN(d) || math.IsInf(d, 0) {
+				return configErr(path, "PublishingInterval, ReceiveOffset and ProcessingOffset must be finite (milliseconds)")
+			}
+		}
 	}
 	enc := readerEncoding(profile, r.MessageSettings)
 	if err := validateSecurity(path, r.SecurityMode, r.SecurityGroupID, enc); err != nil {

@@ -319,9 +319,8 @@ behaviour you may notice, and the deviations of peers are in
   lists). Nothing is certified by the OPC Foundation.
 
   The Part 14 Profiles UDP UADP Periodic Fixed 2022 are not fully evidenced:
-  13 of 14 mandatory ConformanceUnits of the Publisher and 10 of 15 of the
-  Subscriber are, the others are partial. The main gaps: the PublishingInterval,
-  ReceiveOffset and ProcessingOffset of a reader are not applied; the
+  13 of 14 mandatory ConformanceUnits of the Publisher and 11 of 15 of the
+  Subscriber are, the others are partial. The main gaps: the
   GroupVersion does not follow a DataSetWriter added or removed at run time,
   and a reader that meets another GroupVersion needs a new configuration; an
   Address of a DataSetReader is refused;

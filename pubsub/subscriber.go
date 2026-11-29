@@ -1147,7 +1147,7 @@ func (p *PubSub) processDSM(r *dataSetReader, nm *message.NetworkMessage, dsm *m
 	}
 
 	if hs := p.opts.dataSetHandlers; len(hs) > 0 {
-		p.later(func() {
+		p.process(r, func() {
 			for _, h := range hs {
 				h(ds)
 			}
@@ -1158,7 +1158,7 @@ func (p *PubSub) processDSM(r *dataSetReader, nm *message.NetworkMessage, dsm *m
 		if mw, ok := p.opts.targetWriter.(MirrorWriter); ok {
 			m := &MirrorWrite{Reader: r.id, ReaderName: r.name, Mirror: r.mirror, MetaData: r.md, Fields: ds.Fields, Changed: ds.Changed}
 			ctx := p.ctx
-			p.later(func() {
+			p.process(r, func() {
 				if err := mw.WriteMirror(ctx, m); err != nil {
 					p.targetErrors(r, []error{err})
 				}
@@ -1260,7 +1260,8 @@ func (r *dataSetReader) targetIndex(j int) int {
 
 // writeTargets writes the fields of a received DataSet to the target
 // variables of a reader, applying the OverrideValueHandling to Bad values.
-// p.mu is held; the writes run after it is released.
+// p.mu is held; the writes run after it is released, at the ProcessingOffset
+// of the reader.
 func (p *PubSub) writeTargets(r *dataSetReader, ds *ReceivedDataSet) {
 	tw := p.opts.targetWriter
 	if tw == nil || len(r.targets) == 0 {
@@ -1302,7 +1303,9 @@ func (p *PubSub) writeTargets(r *dataSetReader, ds *ReceivedDataSet) {
 		}
 		writes = append(writes, TargetWrite{Reader: r.id, Target: t, Value: dv})
 	}
-	p.submitWrites(r, writes)
+	if f := p.writesOf(r, writes); f != nil {
+		p.process(r, f)
+	}
 }
 
 func lastUsable(dv *ua.DataValue) *ua.DataValue {
@@ -1338,21 +1341,24 @@ func (p *PubSub) applyOverrides(r *dataSetReader) {
 		case ua.OverrideValueHandlingDisabled:
 		}
 	}
-	p.submitWrites(r, writes)
+	if f := p.writesOf(r, writes); f != nil {
+		// What was received before is processed before.
+		p.processNow(r, f)
+	}
 }
 
-func (p *PubSub) submitWrites(r *dataSetReader, writes []TargetWrite) {
+// writesOf returns what submits the writes of a reader, nil for none. p.mu is
+// held.
+func (p *PubSub) writesOf(r *dataSetReader, writes []TargetWrite) func() {
 	if len(writes) == 0 {
-		return
+		return nil
 	}
 	tw := p.opts.targetWriter
 	ctx := p.ctx
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	p.later(func() {
-		p.targetErrors(r, tw.WriteTargets(ctx, writes))
-	})
+	return func() { p.targetErrors(r, tw.WriteTargets(ctx, writes)) }
 }
 
 func (p *PubSub) targetErrors(r *dataSetReader, errs []error) {

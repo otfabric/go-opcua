@@ -1028,9 +1028,27 @@ start and then every PublishingInterval. With one of them it is scheduled
 - A cycle that is late is not made up for: the next one begins with the next
   interval.
 
-The offsets have to be finite. The ReceiveOffset, ProcessingOffset and
-PublishingInterval of a DataSetReader are carried, not applied: a DataSet is
-delivered when it is received.
+The offsets have to be finite.
+
+A UADP DataSetReader with a PublishingInterval processes what it receives at its
+ProcessingOffset (§6.3.1.4.7 to §6.3.1.4.9):
+
+- The DataSetHandlers, the writes to the target variables and the mirror wait
+  for the first ProcessingOffset from the reception on, in PublishingIntervals
+  that begin as those of the publisher. What is received behind the offset is
+  processed in the next interval, an offset behind the interval is its end. The
+  handlers then run on a goroutine of the reader.
+- The sequence numbers, the state, the counters and the MessageReceiveTimeout do
+  not wait. The override values of a reader that times out are written at once,
+  after what it received in time; what waits is discarded with a reader that is
+  disabled or stopped.
+- At most 1024 DataSetMessages of a reader wait. With more they are processed at
+  once, on the goroutine that receives; none is lost.
+- With a negative ProcessingOffset, with a ProcessingOffset and a ReceiveOffset
+  of 0 (the settings of a reader that has none) and without PublishingInterval a
+  DataSet is processed when it is received.
+- The ReceiveOffset says when a message is expected. Part 14 has no action for
+  it: it is carried, and a message at another time is taken.
 
 ## RawData
 

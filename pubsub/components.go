@@ -247,6 +247,9 @@ type dataSetReader struct {
 	dsOffset     uint16
 	// classID is the DataSetClassId filter of a UADP reader, nil for none.
 	classID *ua.GUID
+	// proc is the ProcessingOffset of a UADP reader, nil if a DataSet is
+	// processed when it is received.
+	proc *processing
 
 	// Subscribing state, guarded by PubSub.mu.
 	running  bool
@@ -1070,6 +1073,7 @@ func (p *PubSub) addReaderLocked(g *readerGroup, in *ua.DataSetReaderDataType) (
 		if hasFieldID(ms.DataSetClassID) {
 			r.classID = ms.DataSetClassID
 		}
+		r.proc = newProcessing(ms)
 	}
 	if ts, ok := eoValue(cfg.TransportSettings).(*ua.BrokerDataSetReaderTransportDataType); ok {
 		r.brokerTS = ts

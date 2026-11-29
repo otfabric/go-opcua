@@ -623,6 +623,7 @@ func (p *PubSub) stopReader(r *dataSetReader, override bool) {
 		return
 	}
 	r.running = false
+	p.dropProcessing(r)
 	if r.timer != nil {
 		r.timer.t.Stop()
 		r.timer = nil

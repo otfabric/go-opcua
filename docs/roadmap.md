@@ -345,7 +345,7 @@ the list), see [server-guide.md](server-guide.md).
 PubSub inventory (v1.43.0): the Publisher and the Subscriber UDP UADP Periodic
 Fixed 2022 Profile of Part 14, which the pinned export contains, are targets
 of the inventory, with the roles publisher and subscriber. 13 of 14 mandatory
-units of the Publisher and 10 of 15 of the Subscriber are evidenced, the others
+units of the Publisher and 11 of 15 of the Subscriber are evidenced, the others
 are partial, so neither Profile is. A server does not list them: its
 ServerProfileArray and ConformanceUnits hold the units of the Server category.
 
@@ -367,8 +367,7 @@ Announcements (v1.43.0): those of changes and the cyclic DataSetWriter
 configuration, and the probe of a reader once it receives messages, see "UADP
 discovery" of [pubsub.md](pubsub.md).
 
-Next slices: the partial units of the two PubSub Profiles (ReceiveOffset and
-ProcessingOffset; a GroupVersion that follows the configuration, which touches
+Next slices: the partial units of the two PubSub Profiles (a GroupVersion that follows the configuration, which touches
 the reconcile of a refused change and the persisted and adopted configuration:
 kept at run time only it would go back at a restart and differ from the one the
 address space and the stored configuration show;
