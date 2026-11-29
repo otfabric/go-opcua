@@ -165,6 +165,8 @@ func TestFieldStatusJSONDelta(t *testing.T) {
 	rec := &recorder{}
 	newRuntime(t, NewConfiguration(nil, AttachReaderGroups(brokerConnection("sub", url, nil, MappingJSON),
 		ReaderGroup("rg", SetReaderQueue(DataSetReader("r", "p", 1, 1, DataSetMetaDataOf(pds)), "q", "")))), WithDataSetHandler(rec.handler))
+	// The publisher sends each of the three DataSets once.
+	require.Eventually(t, func() bool { return bus.subscribed(url, "q") }, 10*time.Second, time.Millisecond)
 	n := 0
 	newRuntime(t, NewConfiguration([]*ua.PublishedDataSetDataType{pds}, AttachWriterGroups(brokerConnection("pub", url, "p", MappingJSON),
 		JSONWriterGroup("wg", 1, 10*time.Millisecond, "q", w))),
