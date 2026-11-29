@@ -69,6 +69,7 @@ func TestSessionMove_AnonymousSign(t *testing.T) {
 				opts = append(opts, opcua.AuthUsername("alice", "wonderland"))
 			case ua.UserTokenTypeIssuedToken:
 				opts = append(opts, opcua.AuthIssuedToken([]byte("token")))
+			default:
 			}
 			c := newClient(t, proxy.EndpointURL(), opts...)
 			session := c.Session().SessionID().String()

@@ -344,6 +344,7 @@ func (n *Node) SetAttribute(id ua.AttributeID, val *ua.DataValue) error {
 		if s := n.server(); s != nil {
 			s.ChangeNotification(n.ID())
 		}
+	default:
 	}
 	return err
 }

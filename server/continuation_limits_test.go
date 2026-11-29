@@ -351,11 +351,10 @@ func TestQueryContinuationPointsSessionOwned(t *testing.T) {
 
 	// A point of an earlier request makes room for the new one (Part 4
 	// §7.9).
-	resp, err = svc.QueryFirst(context.Background(), nil, propertyQuery(hdr, 1), 2)
+	_, err = svc.QueryFirst(context.Background(), nil, propertyQuery(hdr, 1), 2)
 	require.NoError(t, err)
 	_, err = svc.QueryNext(context.Background(), nil, &ua.QueryNextRequest{RequestHeader: hdr, ContinuationPoint: cp}, 3)
 	require.Equal(t, ua.StatusBadContinuationPointInvalid, err)
-	cp = resp.(*ua.QueryFirstResponse).ContinuationPoint
 
 	// QueryNext returns no more than MaxDataSetsToReturn either.
 	all, err := svc.QueryFirst(context.Background(), nil, propertyQuery(hdr, 0), 4)

@@ -384,8 +384,9 @@ func nodeIDTooLong(n *ua.NodeID) bool {
 	case ua.NodeIDTypeByteString:
 		id := n.StringID() // the bytes in base64
 		return base64.StdEncoding.DecodedLen(len(id))-strings.Count(id, "=") > maxNodeIDLength
+	default:
+		return false
 	}
-	return false
 }
 
 // UnregisterNodes implements the OPC UA UnregisterNodes service.
