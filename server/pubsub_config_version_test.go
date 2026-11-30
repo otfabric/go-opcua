@@ -175,7 +175,7 @@ func TestPubSubConfigurationVersionDirect(t *testing.T) {
 	}
 	for i, fail := range [][]error{nil, {errors.New("boom")}, {unknown}, {unknown, unknown, errors.New("still")}} {
 		st.failWith(fail...)
-		_, err := srv.PubSub().AddConnection(psConn(fmt.Sprint("C", i), uint16(i)))
+		_, err := srv.PubSub().AddConnection(psConn(fmt.Sprint("C", i), uint16(i+1)))
 		require.NoError(t, err)
 		for tries := 1; tries <= len(fail); tries++ {
 			require.Eventually(t, func() bool { return st.tries.Load() >= int32(tries) }, 20*time.Second, time.Millisecond)

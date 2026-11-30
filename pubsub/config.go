@@ -550,12 +550,14 @@ func validateConnection(path string, c *ua.PubSubConnectionDataType, pds dataSet
 	if c.Name == "" {
 		return configErr(path, "Name is empty")
 	}
-	_, hasPub, err := publisherIDOf(c.PublisherID)
+	pub, hasPub, err := publisherIDOf(c.PublisherID)
 	if err != nil {
 		return configErr(path, "PublisherId: %v", err)
 	}
-	if !hasPub && len(c.WriterGroups) > 0 {
-		return configErr(path, "a connection with writer groups needs a PublisherId")
+	if hasPub && pub.Num == 0 && pub.Str == "" {
+		// "A zero UInteger and a Null or empty String are invalid
+		// PublisherIds" (Part 14 §6.2.7.1).
+		return configErr(path, "PublisherId: a zero UInteger or an empty String")
 	}
 	switch c.TransportProfileURI {
 	case transport.ProfileUDPUADP, transport.ProfileMQTTUADP, transport.ProfileMQTTJSON, transport.ProfileEthUADP,

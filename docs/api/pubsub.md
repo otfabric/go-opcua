@@ -548,7 +548,8 @@ ActionResult is the Done response to a call.
 ```go
 type ActionTarget struct {
 	// Connection is the name of the connection of this runtime the
-	// request is sent on. It needs a PublisherId: it is the RequestorId.
+	// request is sent on. Its PublisherId, the default one if it has none
+	// ([PubSub.DefaultPublisherID]), is the RequestorId.
 	// Its transport profile selects the message mapping.
 	Connection string
 	// PublisherID (a byte, uint16, uint32, uint64, string or a
@@ -1413,7 +1414,7 @@ WithDataTypeEncodings sets the DataTypes of the encodings of the application and
 func WithDefaultPublisherID(id uint64) Option
 ```
 
-WithDefaultPublisherID sets the default PublisherId of the application (Part 14 §6.2.7.1): that of its ApplicationInformation, Publisher Endpoints and PubSubConnection announcements (§7.2.4.6.2). With 0 the runtime creates one: the first 6 bytes are the MAC address of a network interface, the others are random, and all are without a globally unique MAC address. It lasts as long as the runtime.
+WithDefaultPublisherID sets the default PublisherId of the application (Part 14 §6.2.7.1): that of its ApplicationInformation, Publisher Endpoints and PubSubConnection announcements (§7.2.4.6.2), and of the PubSubConnections with WriterGroups that have no PublisherId, in whose configuration it then is. With 0 the runtime creates one: the first 6 bytes are the MAC address of a network interface, the others are random, and all are without a globally unique MAC address. It lasts as long as the runtime.
 
 #### func WithDiagnosticsLevel
 
@@ -1582,7 +1583,7 @@ New creates a runtime for a configuration. cfg may be nil for an empty, enabled 
 func (p *PubSub) AddConnection(cfg *ua.PubSubConnectionDataType) (ComponentID, error)
 ```
 
-AddConnection adds a PubSubConnection with its groups, writers and readers. It returns the id of the connection.
+AddConnection adds a PubSubConnection with its groups, writers and readers. It returns the id of the connection. One with WriterGroups and no PublisherId has the default one (see [PubSub.DefaultPublisherID](#func-pubsub-defaultpublisherid)).
 
 #### func (PubSub) AddDataSetReader
 
@@ -1622,7 +1623,7 @@ AddReaderGroup adds a ReaderGroup (with its DataSetReaders) to a connection.
 func (p *PubSub) AddWriterGroup(conn ComponentID, cfg *ua.WriterGroupDataType) (ComponentID, error)
 ```
 
-AddWriterGroup adds a WriterGroup (with its DataSetWriters) to a connection.
+AddWriterGroup adds a WriterGroup (with its DataSetWriters) to a connection. One without a PublisherId then has the default one (see [PubSub.DefaultPublisherID](#func-pubsub-defaultpublisherid)).
 
 #### func (PubSub) BeginChange
 
@@ -1831,6 +1832,14 @@ func (p *PubSub) PublishedDataSetConfig(id ComponentID) (*ua.PublishedDataSetDat
 ```
 
 PublishedDataSetConfig returns the configuration of a PublishedDataSet, with its completed DataSetMetaData.
+
+#### func (PubSub) PublisherID
+
+```go
+func (p *PubSub) PublisherID(conn ComponentID) (*ua.Variant, error)
+```
+
+PublisherID returns the PublisherId of a connection, nil for one that only subscribes and has none configured.
 
 #### func (PubSub) ReaderGroupConfig
 

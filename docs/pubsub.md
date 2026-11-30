@@ -73,6 +73,19 @@ _ = values.Set(counter, uint32(42)) // published with the next interval
 ```
 
 `DataSource` is an interface; implement it to publish values from anywhere.
+A connection with WriterGroups and no PublisherId (nil) has the default one of the
+runtime, as "the default PublisherId is used if it is not assigned by a configuration
+tool" (§6.2.7.1): `ps.DefaultPublisherID(profile)`, a UInt64, or a String for the
+JSON message mapping, which `pubsub.WithDefaultPublisherID` sets. It is in the
+NetworkMessages, the announcements and Action messages, in `ps.Configuration()` and
+in the PublisherId Property of a server; a Publisher without
+`WithDefaultPublisherID` may have another one after a restart. A connection that
+gets its first WriterGroup later has it from then on, also when the group is
+removed. One that only subscribes has none, as a PublisherId "is only relevant for
+the Publisher functionality". `ps.PublisherID(id)` returns that of a connection. "A
+zero UInteger and a Null or empty String are invalid PublisherIds": the zero and the
+empty String are refused, the null is not configured.
+
 `KeyFrameCount` on the writer sends delta frames between key frames,
 `KeepAliveTime` on the group sends keep-alive messages when nothing changes.
 
@@ -234,8 +247,16 @@ tries again at the `WithRetryInterval`.
 
 A connection with the unicast address of another host as the destination is an
 extension, which other stacks have as well: §7.3.2.3 has `localhost` there and
-the destination in the WriterGroup only. The Topic of a DataSetReader is
-refused.
+the destination in the WriterGroup only.
+
+The Topic of a `DatagramWriterGroupTransport2DataType`, "the unique name of the
+data stream produced by the WriterGroup within a Message Oriented Middleware"
+(§6.4.1.3.8), changes nothing in what is sent: the UDP and Ethernet mappings have no
+field for it (§7.3.2, §7.3.3). It is kept, and is in the configuration and in the
+DataSetWriter configuration and PubSubConnection announcements, where Subscribers
+find it. The default name of the clause (PublisherId.WriterGroupId), which "can be
+created", is not; nor is it checked that a Topic is unique. The Topic of a
+DataSetReader is refused ([Other ExtensionObjects](#other-extensionobjects)).
 
 The Address of a UDP connection, the URL and the NetworkInterface, is unique among
 the connections of a configuration (§7.3.2.1): a second connection to the same
@@ -582,7 +603,8 @@ cfg, err := r.ReadConfiguration(ctx)
   configuration nor another reservation uses (at most 1024 per session),
   and the default PublisherId of the server (§9.1.3.2, §6.2.7.1), which the
   DefaultDatagramPublisherId Property has: a UInt64, as a String for the JSON
-  message mapping. It is not that of a connection. Its first 6 bytes are the MAC
+  message mapping. It is that of a connection only if it has WriterGroups and none
+  of its own. Its first 6 bytes are the MAC
   address of a network interface and the others the port of the server, as §6.2.7.1
   recommends; without a globally unique MAC address, as in a container, or without
   a fixed port it is derived from the ApplicationUri.
@@ -1350,7 +1372,8 @@ Versions before v1.43.0 ignored, and v1.43.0 refuses:
   PublishingInterval, ReceiveOffset and ProcessingOffset of a UADP DataSetReader;
 - a second UDP connection with the Address of another one, such as a publishing
   and a receiving connection of one multicast group: put their WriterGroups and
-  ReaderGroups into one connection ([UDP addresses](#udp-addresses)).
+  ReaderGroups into one connection ([UDP addresses](#udp-addresses));
+- a PublisherId that is a zero UInteger or an empty String.
 
 They sent, and v1.43.0 does not send, the messages of a WriterGroup without an
 Address on a connection to `opc.udp://localhost:port`: it is in the Error state
@@ -1958,7 +1981,7 @@ responder, _ := pubsub.New(pubsub.NewConfiguration([]*ua.PublishedDataSetDataTyp
         return []*ua.Variant{ua.MustVariant(in[0].Value().(int32) + in[1].Value().(int32))}, ua.StatusGood
     }))
 
-// Requestor: any running connection with a PublisherId (the RequestorId).
+// Requestor: any running connection. Its PublisherId, or the default one, is the RequestorId.
 requestor, _ := pubsub.New(pubsub.NewConfiguration(nil,
     pubsub.MQTTConnection("Broker", "mqtt://broker:1883", "requestor-7", pubsub.MappingJSON)))
 res, err := requestor.CallAction(ctx, pubsub.ActionTarget{

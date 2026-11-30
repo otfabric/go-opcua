@@ -585,6 +585,12 @@ behaviour you may notice, and the deviations of peers are in
   is a deliberate security policy, not conformance: the connections of another
   network are not told there. Interfaces are compared by their configured names
   (docs/pubsub.md#uadp-discovery).
+- PubSub WriterGroups: the Topic of a DatagramWriterGroupTransport2DataType
+  (OPC 10000-14 §6.4.1.3.8) is configured and announced only, as no field of a
+  datagram has it; no default name is created (docs/pubsub.md#udp-addresses).
+- PubSub: that a WriterGroupId and a DataSetWriterId are unique for a PublisherId
+  (OPC 10000-14 §6.2.6.1, §6.2.4.1) is checked within a connection and a WriterGroup,
+  not among the connections that share a PublisherId, such as the default one.
 - The default PublisherId that a PubSub runtime or a server without a globally
   unique MAC address, ApplicationUri or port creates differs after a restart;
   `pubsub.WithDefaultPublisherID` sets one.

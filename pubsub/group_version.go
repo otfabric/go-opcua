@@ -576,7 +576,7 @@ func (p *PubSub) RestoreGroupVersions(cfg *ua.PubSubConfigurationDataType) {
 	defer p.unlock()
 	for _, c := range cfg.Connections {
 		conn := &connection{base: base{name: c.Name}}
-		conn.pubID, _, _ = publisherIDOf(c.PublisherID)
+		conn.pubID, _ = p.publisherOf(c)
 		conn.url, _, _ = connectionURL(c)
 		for _, x := range c.WriterGroups {
 			ms, ok := eoValue(x.MessageSettings).(*ua.UADPWriterGroupMessageDataType)

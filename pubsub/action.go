@@ -314,7 +314,8 @@ func defaultResponseTopic(topic string) string {
 // [PubSub.CallAction].
 type ActionTarget struct {
 	// Connection is the name of the connection of this runtime the
-	// request is sent on. It needs a PublisherId: it is the RequestorId.
+	// request is sent on. Its PublisherId, the default one if it has none
+	// ([PubSub.DefaultPublisherID]), is the RequestorId.
 	// Its transport profile selects the message mapping.
 	Connection string
 	// PublisherID (a byte, uint16, uint32, uint64, string or a
@@ -1502,7 +1503,7 @@ func (p *PubSub) actionResponses(c *connection, gen uint64, enc encoding, nm *me
 	if c.gen != gen {
 		return
 	}
-	if r := nm.Action.RequestorID; r != nil && c.hasPub && !samePublisher(*r, c.pubID, enc) {
+	if r := nm.Action.RequestorID; r != nil && !samePublisher(*r, c.pubID, enc) {
 		return
 	}
 	corr := string(nm.Action.CorrelationData)
@@ -1626,8 +1627,6 @@ func (p *PubSub) CallAction(ctx context.Context, t ActionTarget, inputs []*ua.Va
 	switch {
 	case c == nil:
 		setupErr = fmt.Errorf("pubsub: no connection %q: %w", t.Connection, ua.StatusBadNotFound)
-	case !c.hasPub:
-		setupErr = fmt.Errorf("pubsub: connection %q has no PublisherId for the RequestorId: %w", c.name, ua.StatusBadConfigurationError)
 	case c.cancel == nil:
 		setupErr = fmt.Errorf("pubsub: connection %q is not running: %w", c.name, ua.StatusBadInvalidState)
 	case isJSONProfile(c.cfg.TransportProfileURI):

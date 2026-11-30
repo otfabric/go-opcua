@@ -361,7 +361,9 @@ type DiscoveryOptions struct {
 
 // WithDefaultPublisherID sets the default PublisherId of the application (Part
 // 14 §6.2.7.1): that of its ApplicationInformation, Publisher Endpoints and
-// PubSubConnection announcements (§7.2.4.6.2). With 0 the runtime creates one:
+// PubSubConnection announcements (§7.2.4.6.2), and of the PubSubConnections with
+// WriterGroups that have no PublisherId, in whose configuration it then is. With 0
+// the runtime creates one:
 // the first 6 bytes are the MAC address of a network interface, the others are
 // random, and all are without a globally unique MAC address. It lasts as long as
 // the runtime.

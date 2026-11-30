@@ -197,6 +197,41 @@ func TestAddWriterGroupAddress(t *testing.T) {
 	require.ErrorContains(t, err, "a mqtt URL on a opc.udp connection")
 }
 
+// The Topic of a WriterGroup, "the unique name of the data stream produced by the
+// WriterGroup" (Part 14 §6.4.1.3.8), is in the configuration and announced.
+func TestWriterGroupTopic(t *testing.T) {
+	t.Parallel()
+	ds, pds := e2eData(t)
+	url := memURL(t)
+	g := WriterGroup("wg", 7, time.Hour, DataSetWriter("w", 1, "pds"))
+	g.TransportSettings = ua.NewExtensionObject(&ua.DatagramWriterGroupTransport2DataType{Topic: "5.7"})
+	p := newRuntime(t, NewConfiguration([]*ua.PublishedDataSetDataType{pds}, AttachWriterGroups(memConnection("pub", url, uint16(5)), g)), WithDataSource(ds))
+	waitState(t, p, wgID(t, p), ua.PubSubStateOperational)
+	topic := func(wgs []*ua.WriterGroupDataType) string {
+		t.Helper()
+		require.Len(t, wgs, 1)
+		return eoValue(wgs[0].TransportSettings).(*ua.DatagramWriterGroupTransport2DataType).Topic
+	}
+	require.Equal(t, "5.7", topic(p.Configuration().Connections[0].WriterGroups))
+
+	conns := probeOf(message.InformationPubSubConnections)
+	conns.IncludeWriterGroups = true
+	for _, r := range []*message.DiscoveryRequest{probeOf(message.InformationDataSetWriterConfig, 1), conns} {
+		b, err := uadp.Encode(&message.NetworkMessage{Type: message.NetworkMessageDiscoveryRequest, Request: r}, nil)
+		require.NoError(t, err)
+		bus.inject(url, "", b)
+	}
+	require.Eventually(t, func() bool { return len(sentAnnouncements(t, url, nil)) >= 2 }, 10*time.Second, 5*time.Millisecond)
+	for _, nm := range sentAnnouncements(t, url, nil) {
+		switch d := nm.Discovery; d.Type {
+		case message.DiscoveryDataSetWriterConfig:
+			require.Equal(t, "5.7", topic([]*ua.WriterGroupDataType{d.WriterGroup}))
+		default:
+			require.Equal(t, "5.7", topic(d.Connections[0].WriterGroups))
+		}
+	}
+}
+
 // "The default DiscoveryMaxMessageSize for UDP is 4096 bytes" (Part 14
 // §7.3.2.1).
 func TestDiscoveryMaxSizeDefault(t *testing.T) {

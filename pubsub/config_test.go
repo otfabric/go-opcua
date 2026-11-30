@@ -80,7 +80,11 @@ func TestValidate(t *testing.T) {
 			c.Connections = append(c.Connections, UDPConnection("c", "opc.udp://x:1", nil))
 		},
 		"conn pubid type": func(c *ua.PubSubConfigurationDataType) { conn(c).PublisherID = ua.MustVariant(1.5) },
-		"conn no pubid":   func(c *ua.PubSubConfigurationDataType) { conn(c).PublisherID = nil },
+		"conn zero pubid": func(c *ua.PubSubConfigurationDataType) { conn(c).PublisherID = ua.MustVariant(uint64(0)) },
+		"conn empty pubid": func(c *ua.PubSubConfigurationDataType) {
+			conn(c).PublisherID = ua.MustVariant("")
+			conn(c).WriterGroups = nil
+		},
 		"profile empty":   func(c *ua.PubSubConfigurationDataType) { conn(c).TransportProfileURI = "" },
 		"profile eth":     func(c *ua.PubSubConfigurationDataType) { conn(c).TransportProfileURI = transport.ProfileEthUADP },
 		"profile unknown": func(c *ua.PubSubConfigurationDataType) { conn(c).TransportProfileURI = "x" },

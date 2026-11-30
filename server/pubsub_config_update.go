@@ -174,6 +174,17 @@ func (u *configUpdate) run(refs []*ua.PubSubConfigurationRefDataType) []ua.Statu
 		u.values = slices.DeleteFunc(u.values, func(v *ua.PubSubConfigurationValueDataType) bool { return v.ConfigurationElement == refs[d.i] })
 		u.failed = true
 	}
+	// A connection without a PublisherId gets the default one with its first
+	// WriterGroup (Part 14 §6.2.7.1), which may be one of this update.
+	for _, v := range u.values {
+		r := v.ConfigurationElement
+		if r.ConfigurationMask&ua.PubSubConfigurationRefMaskReferenceConnection == 0 {
+			continue
+		}
+		if c := u.conns[r.ConnectionIndex]; c != nil && nullPublisherID(c.PublisherID) && len(c.WriterGroups) > 0 {
+			v.Identifier = u.defaultPublisherID(c.TransportProfileURI)
+		}
+	}
 	u.changed = len(stack) > 0 || u.sks != nil && u.sks.changed
 	return results
 }
@@ -494,6 +505,8 @@ func hasProperties(have, want []*ua.KeyValuePair) bool {
 	return true
 }
 
+func nullPublisherID(v *ua.Variant) bool { return v == nil || v.Value() == nil }
+
 func (u *configUpdate) connElement(r *ua.PubSubConfigurationRefDataType) (*element, ua.StatusCode) {
 	ci := r.ConnectionIndex
 	in, ok := fileElem(u.file.Connections, ci)
@@ -529,7 +542,7 @@ func (u *configUpdate) connElement(r *ua.PubSubConfigurationRefDataType) (*eleme
 		if at() >= 0 {
 			return nil, ua.StatusBadBrowseNameDuplicated
 		}
-		if cp.PublisherID == nil || cp.PublisherID.Value() == nil {
+		if nullPublisherID(cp.PublisherID) {
 			cp.PublisherID = u.defaultPublisherID(cp.TransportProfileURI)
 		}
 		got = &cp
@@ -554,7 +567,7 @@ func (u *configUpdate) connElement(r *ua.PubSubConfigurationRefDataType) (*eleme
 		c := u.cfg.Connections[i]
 		n := cp
 		n.WriterGroups, n.ReaderGroups = c.WriterGroups, c.ReaderGroups
-		if n.PublisherID == nil || n.PublisherID.Value() == nil {
+		if nullPublisherID(n.PublisherID) {
 			n.PublisherID = c.PublisherID
 		}
 		got = c

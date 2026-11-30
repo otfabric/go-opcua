@@ -48,10 +48,12 @@ type psComp struct {
 	nodes   []*ua.NodeID
 	methods [][2]*ua.NodeID
 	version *ua.NodeID // GroupVersion of a WriterGroup
-	pds     *psComp    // the published data set of a writer
-	sds     *Node      // SubscribedDataSet of a reader
-	mirror  *Node
-	mvars   map[string]*Node
+	// publisher is the PublisherId of a connection.
+	publisher *ua.NodeID
+	pds       *psComp // the published data set of a writer
+	sds       *Node   // SubscribedDataSet of a reader
+	mirror    *Node
+	mvars     map[string]*Node
 }
 
 // ownNode replaces a namespace 0 node by a copy of it that this server may
@@ -251,6 +253,9 @@ func (s *Server) onPubSubEvent(ev pubsub.Event) {
 	switch ev.Type {
 	case pubsub.EventAdded:
 		m.add(ev.Component)
+		if n := m.comps[ev.Component.Parent]; n != nil && n.publisher != nil && ev.Component.Kind == pubsub.KindWriterGroup {
+			s.ChangeNotification(n.publisher)
+		}
 	case pubsub.EventRemoved:
 		m.remove(ev.Component.ID)
 	case pubsub.EventStateChanged:
@@ -539,7 +544,11 @@ func (m *pubsubModel) addConnectionNodes(c *psComp, info pubsub.ComponentInfo) e
 	}
 	c.parent, c.refType = m.root, id.HasPubSubConnection
 	c.obj = m.object(c, m.root, id.HasPubSubConnection, info.Name, m.ns.ID(), id.PubSubConnectionType)
-	m.variable(c, c.obj, id.HasProperty, "PublisherId", id.BaseDataType, -1, publisherIDValue(cfg.PublisherID))
+	// A WriterGroup gives the connection the default PublisherId.
+	c.publisher = m.variable(c, c.obj, id.HasProperty, "PublisherId", id.BaseDataType, -1, func() *ua.DataValue {
+		pub, _ := m.rt.PublisherID(info.ID)
+		return publisherIDValue(pub)()
+	}).ID()
 	m.variable(c, c.obj, id.HasComponent, "TransportProfileUri", id.String, -1, static(cfg.TransportProfileURI))
 	m.prop(c, c.obj, "ConnectionProperties", id.KeyValuePair, 1, eos(redactProperties(cfg.ConnectionProperties)))
 	addr := m.object(c, c.obj, id.HasComponent, "Address", 0, id.NetworkAddressURLType)

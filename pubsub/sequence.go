@@ -138,7 +138,7 @@ func (c *connection) announcementKey() sequenceKey {
 // connection: that of the application if it has the default PublisherId. p.mu is
 // held.
 func (p *PubSub) announcementSequence(c *connection) *atomic.Uint32 {
-	if c.hasPub && samePublisher(c.pubID, p.defaultPub, encUADP) {
+	if samePublisher(c.pubID, p.defaultPub, encUADP) {
 		return p.appSeq
 	}
 	return p.seqs.takeAnnouncements(c, p.conns)

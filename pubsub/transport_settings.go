@@ -112,6 +112,10 @@ func checkDatagramConnection2(path string, v *ua.DatagramConnectionTransport2Dat
 	return checkDatagramQos(path, v.QosCategory, v.DatagramQos, qos.Both)
 }
 
+// checkDatagramWriterGroup2 checks the Address and the QoS. The Topic is a name
+// for "the data stream produced by the WriterGroup within a Message Oriented
+// Middleware" (Part 14 §6.4.1.3.8), which no field of a datagram carries (§7.3.2,
+// §7.3.3): Subscribers find it in the configuration and its announcements.
 func checkDatagramWriterGroup2(path string, v *ua.DatagramWriterGroupTransport2DataType) error {
 	if _, err := groupAddressOf(path, v); err != nil {
 		return err

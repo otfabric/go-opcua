@@ -215,17 +215,16 @@ func TestActionSetHandlerAndInvocation(t *testing.T) {
 
 func TestActionCallErrors(t *testing.T) {
 	url := memURL(t)
-	cfg := NewConfiguration(nil, memConnection("Requestor", url, uint16(2)), memConnection("NoPub", memURL(t)+"x", nil))
+	cfg := NewConfiguration(nil, memConnection("Requestor", url, uint16(2)))
 	req := startReal(t, cfg)
 	waitRunning(t, req, "Requestor")
 	ctx := context.Background()
 	for name, tg := range map[string]ActionTarget{
-		"no publisher":   {Connection: "Requestor", DataSetWriterID: 1},
-		"bad publisher":  {Connection: "Requestor", PublisherID: 1.5, DataSetWriterID: 1},
-		"no writer":      {Connection: "Requestor", PublisherID: uint16(1)},
-		"no group":       {Connection: "Requestor", PublisherID: uint16(1), DataSetWriterID: 1, SecurityMode: ua.MessageSecurityModeSign},
-		"no connection":  {Connection: "Nope", PublisherID: uint16(1), DataSetWriterID: 1},
-		"no requestorid": {Connection: "NoPub", PublisherID: uint16(1), DataSetWriterID: 1},
+		"no publisher":  {Connection: "Requestor", DataSetWriterID: 1},
+		"bad publisher": {Connection: "Requestor", PublisherID: 1.5, DataSetWriterID: 1},
+		"no writer":     {Connection: "Requestor", PublisherID: uint16(1)},
+		"no group":      {Connection: "Requestor", PublisherID: uint16(1), DataSetWriterID: 1, SecurityMode: ua.MessageSecurityModeSign},
+		"no connection": {Connection: "Nope", PublisherID: uint16(1), DataSetWriterID: 1},
 	} {
 		_, err := req.CallAction(ctx, tg, nil)
 		require.Error(t, err, name)

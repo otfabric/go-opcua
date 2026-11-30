@@ -42,7 +42,9 @@ func (d *publishedDataSet) config() *ua.PublishedDataSetDataType {
 
 type connection struct {
 	base
-	cfg    *ua.PubSubConnectionDataType // without groups
+	cfg *ua.PubSubConnectionDataType // without groups
+	// pubID is the PublisherId, the default one without a configured one;
+	// hasPub tells that the configuration has it.
 	pubID  message.PublisherID
 	hasPub bool
 	url    string
@@ -620,7 +622,8 @@ func (p *PubSub) pdsNames() dataSets {
 }
 
 // AddConnection adds a PubSubConnection with its groups, writers and
-// readers. It returns the id of the connection.
+// readers. It returns the id of the connection. One with WriterGroups and no
+// PublisherId has the default one (see [PubSub.DefaultPublisherID]).
 func (p *PubSub) AddConnection(cfg *ua.PubSubConnectionDataType) (ComponentID, error) {
 	p.lock()
 	defer p.unlock()
@@ -663,7 +666,7 @@ func (p *PubSub) addConnectionLocked(in *ua.PubSubConnectionDataType) (Component
 		base: base{id: p.newID(), kind: KindConnection, name: cfg.Name, parent: Root, enabled: cfg.Enabled, state: ua.PubSubStateDisabled},
 		cfg:  cfg,
 	}
-	c.pubID, c.hasPub, _ = publisherIDOf(cfg.PublisherID)
+	c.pubID, c.hasPub = p.publisherOf(cfg)
 	c.url, c.iface, _ = connectionURL(cfg)
 	c.broker = isBroker(cfg.TransportProfileURI, c.url)
 	c.disc, _ = datagramDiscoveryOf("", eoValue(cfg.TransportSettings))
@@ -743,7 +746,8 @@ func (p *PubSub) ConnectionConfig(id ComponentID) (*ua.PubSubConnectionDataType,
 }
 
 // AddWriterGroup adds a WriterGroup (with its DataSetWriters) to a
-// connection.
+// connection. One without a PublisherId then has the default one (see
+// [PubSub.DefaultPublisherID]).
 func (p *PubSub) AddWriterGroup(conn ComponentID, cfg *ua.WriterGroupDataType) (ComponentID, error) {
 	p.lock()
 	defer p.unlock()
@@ -764,10 +768,7 @@ func (p *PubSub) addWriterGroupLocked(c *connection, in *ua.WriterGroupDataType)
 	if in != nil {
 		path = fmt.Sprintf("connection %q: writer group %q", c.name, in.Name)
 	}
-	if !c.hasPub {
-		return 0, configErr(path, "the connection has no PublisherId")
-	}
-	if err := validateWriterGroup(path, c.cfg.TransportProfileURI, c.broker, c.cfg.PublisherID, in, p.pdsNames()); err != nil {
+	if err := validateWriterGroup(path, c.cfg.TransportProfileURI, c.broker, c.pubID.Variant(), in, p.pdsNames()); err != nil {
 		return 0, err
 	}
 	if err := checkGroupAddress(path, c.url, in); err != nil {
@@ -842,6 +843,7 @@ func (p *PubSub) addWriterGroupLocked(c *connection, in *ua.WriterGroupDataType)
 		p.removeWriterGroupLocked(g)
 		return 0, err
 	}
+	c.publishes()
 	return g.id, nil
 }
 
