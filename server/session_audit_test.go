@@ -9,6 +9,7 @@ import (
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
@@ -121,6 +122,7 @@ func TestSessionAudit_Lifecycle(t *testing.T) {
 			return nil
 		}),
 		server.WithAuditing(true),
+		testutil.AdminRoles(),
 	)
 	require.NoError(t, err)
 	require.NoError(t, srv.Start(context.Background()))

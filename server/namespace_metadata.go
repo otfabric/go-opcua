@@ -31,7 +31,7 @@ import (
 //
 // "If not specified, the value of DefaultRolePermissions Property from the
 // NamespaceMetadata Object associated with the Node shall be used instead"
-// (Part 3 §5.2.9, and §4.9.3 for the evaluation): the RBACAccessController
+// (Part 3 §5.2.9, and §4.9.3 for the evaluation): the server
 // checks a node without RolePermissions against the DefaultRolePermissions
 // of its namespace, and every service checks a node without
 // AccessRestrictions against the DefaultAccessRestrictions (§5.2.11). The
@@ -61,8 +61,7 @@ import (
 //     shall only be readable by administrators" (Part 3 §5.2.9): the server
 //     gives the DefaultRolePermissions Property it fills RolePermissions that
 //     let ConfigureAdmin and SecurityAdmin read it and the other well-known
-//     roles browse it. Under the DefaultAccessController every session reads
-//     it, as it reads every node.
+//     roles browse it.
 //   - DefaultUserRolePermissions holds the DefaultRolePermissions; Read and
 //     the monitored items reduce it to the roles of the session, as they do
 //     for UserRolePermissions (Part 3 §5.2.9, §5.2.10).
@@ -89,8 +88,8 @@ import (
 // NamespaceMetadata Object (Part 3 §5.2.9 to §5.2.11, Part 5 §6.3.13).
 type NamespaceDefaults struct {
 	// RolePermissions are the DefaultRolePermissions. nil means the
-	// namespace has none, and the RBACAccessController allows a node
-	// without RolePermissions; a non-nil empty slice grants no role any
+	// namespace has none, and a node without RolePermissions is up to
+	// the AccessController; a non-nil empty slice grants no role any
 	// permission.
 	RolePermissions []*ua.RolePermissionType
 	// AccessRestrictions are the DefaultAccessRestrictions when
@@ -170,9 +169,8 @@ func WithModelDefaultPermissions(enabled bool) Option {
 // DefaultUserRolePermissions and DefaultAccessRestrictions Properties of its
 // NamespaceMetadata Object, which apply to the nodes of the namespace that
 // have no RolePermissions or AccessRestrictions of their own (Part 3
-// §4.9.3, §5.2.9, §5.2.11). The RolePermissions take effect under the
-// [RBACAccessController]; the AccessRestrictions under every
-// AccessController. A zero NamespaceDefaults removes the defaults. It
+// §4.9.3, §5.2.9, §5.2.11). Both take effect under every
+// [AccessController]. A zero NamespaceDefaults removes the defaults. It
 // replaces the defaults of an imported NodeSet Model. It returns an error
 // when the server has no such namespace, and for the defaults of one whose
 // Nodes it cannot check: a MapNamespace, which every session may read and

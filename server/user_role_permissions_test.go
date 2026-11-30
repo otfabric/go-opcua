@@ -26,7 +26,7 @@ func rolePermissionsOf(t *testing.T, dv *ua.DataValue) []*ua.RolePermissionType 
 }
 
 // newRolePermissionsNode adds a node granting Anonymous Browse and
-// AuthenticatedUser Browse|Read, and returns its NodeId.
+// AuthenticatedUser Browse|Read and SecurityAdmin ReadRolePermissions, and returns its NodeId.
 func newRolePermissionsNode(t *testing.T, srv *Server) *ua.NodeID {
 	t.Helper()
 	ns, _ := addTestNamespace(srv)
@@ -35,6 +35,7 @@ func newRolePermissionsNode(t *testing.T, srv *Server) *ua.NodeID {
 	n.rolePermissions = []*ua.RolePermissionType{
 		{RoleID: ua.RoleAnonymous.NodeID(), Permissions: ua.PermissionTypeBrowse},
 		{RoleID: ua.RoleAuthenticatedUser.NodeID(), Permissions: ua.PermissionTypeBrowse | ua.PermissionTypeRead},
+		{RoleID: ua.RoleSecurityAdmin.NodeID(), Permissions: ua.PermissionTypeReadRolePermissions},
 	}
 	return nid
 }
@@ -67,8 +68,10 @@ func TestRead_UserRolePermissions(t *testing.T) {
 	}
 
 	t.Run("RolePermissions lists every role", func(t *testing.T) {
-		rps := rolePermissionsOf(t, read(t, withRoles(ua.RoleAnonymous.NodeID()), ua.AttributeIDRolePermissions))
-		require.Len(t, rps, 2)
+		rps := rolePermissionsOf(t, read(t, withRoles(ua.RoleAnonymous.NodeID(), ua.RoleSecurityAdmin.NodeID()), ua.AttributeIDRolePermissions))
+		require.Len(t, rps, 3)
+		// For the ReadRolePermissions Permission only (Part 3 §8.55).
+		require.Equal(t, ua.StatusBadUserAccessDenied, read(t, withRoles(ua.RoleAnonymous.NodeID()), ua.AttributeIDRolePermissions).Status)
 	})
 
 	t.Run("anonymous session", func(t *testing.T) {
@@ -90,8 +93,10 @@ func TestRead_UserRolePermissions(t *testing.T) {
 	})
 
 	t.Run("session with a role the node does not list", func(t *testing.T) {
-		rps := rolePermissionsOf(t, read(t, withRoles(ua.RoleOperator.NodeID()), ua.AttributeIDUserRolePermissions))
-		require.Empty(t, rps)
+		rps := rolePermissionsOf(t, read(t, withRoles(ua.RoleAnonymous.NodeID(), ua.RoleOperator.NodeID()), ua.AttributeIDUserRolePermissions))
+		require.Len(t, rps, 1)
+		require.True(t, rps[0].RoleID.Equal(ua.RoleAnonymous.NodeID()))
+		require.Equal(t, ua.StatusBadUserAccessDenied, read(t, withRoles(ua.RoleOperator.NodeID()), ua.AttributeIDUserRolePermissions).Status, "no Browse")
 	})
 
 	t.Run("no session has the Anonymous role", func(t *testing.T) {
@@ -157,5 +162,5 @@ func TestReadSample_UserRolePermissions(t *testing.T) {
 	f.svc.Mu.Lock()
 	dv = f.svc.readSample(item)
 	f.svc.Mu.Unlock()
-	require.Len(t, rolePermissionsOf(t, dv), 2)
+	require.Len(t, rolePermissionsOf(t, dv), 3)
 }

@@ -55,7 +55,7 @@ func child(t *testing.T, c *opcua.Client, n *ua.NodeID, path ...string) *ua.Node
 
 func TestPubSubDiagnosticsRoot(t *testing.T) {
 	t.Parallel()
-	_, surl := testutil.NewTestServer(t, server.WithPubSub(nil))
+	_, surl := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(nil))
 	c := testutil.NewTestClient(t, surl)
 	d := nid(id.PublishSubscribeDiagnostics)
 	refs := browseNames(t, c, nid(id.PublishSubscribe))
@@ -102,7 +102,7 @@ func TestPubSubDiagnosticsComponents(t *testing.T) {
 			pubsub.WriterGroup("wg", 2, time.Hour, pubsub.DataSetWriter("w", 3, "pds"))),
 			pubsub.ReaderGroup("rg", pubsub.DataSetReader("r", uint16(4), 2, 3, nil))))
 	var denied atomic.Bool
-	srv, surl := testutil.NewTestServer(t, server.WithPubSub(cfg), server.WithPubSubAuthorizer(func(_ context.Context, _ *server.MethodCaller, m string) ua.StatusCode {
+	srv, surl := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(cfg), server.WithPubSubAuthorizer(func(_ context.Context, _ *server.MethodCaller, m string) ua.StatusCode {
 		if m == "Reset" && denied.Load() {
 			return ua.StatusBadUserAccessDenied
 		}
@@ -204,7 +204,7 @@ func TestPubSubDiagnosticsComponents(t *testing.T) {
 
 func TestPubSubDiagnosticsStateCounters(t *testing.T) {
 	t.Parallel()
-	srv, surl := testutil.NewTestServer(t, server.WithPubSub(nil))
+	srv, surl := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(nil))
 	c := testutil.NewTestClient(t, surl)
 	res := psCall(t, c, nid(id.PublishSubscribe), nid(id.PublishSubscribeAddConnection), eoArg(pubsub.UDPConnection("c", pubsubUDPURL(t), uint16(1))))
 	require.Equal(t, ua.StatusOK, res.StatusCode)

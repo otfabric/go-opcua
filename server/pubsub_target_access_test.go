@@ -79,7 +79,11 @@ func TestPubSubReaderTargetsChecks(t *testing.T) {
 	// A target in a namespace that does not exist.
 	s.cfg.accessController = DefaultAccessController{}
 	require.Equal(t, ua.StatusOK, s.checkTargetWrite(ctx, nil, &ua.FieldTargetDataType{TargetNodeID: ua.NewStringNodeID(99, "x"), AttributeID: ua.AttributeIDDisplayName}))
-	require.Equal(t, ua.StatusBadNotWritable, s.checkTargetWrite(ctx, nil, &ua.FieldTargetDataType{TargetNodeID: ua.NewNumericNodeID(0, id.Server), AttributeID: ua.AttributeIDNodeID}))
+	admin := s.sb.NewSession()
+	admin.roles = []*ua.NodeID{ua.RoleConfigureAdmin.NodeID()}
+	server := &ua.FieldTargetDataType{TargetNodeID: ua.NewNumericNodeID(0, id.Server), AttributeID: ua.AttributeIDNodeID}
+	require.Equal(t, ua.StatusBadNotWritable, s.checkTargetWrite(ctx, admin, server))
+	require.Equal(t, ua.StatusBadUserAccessDenied, s.checkTargetWrite(ctx, nil, server))
 }
 
 // TestPubSubAttributePermissions: the permission of the Attribute decides about

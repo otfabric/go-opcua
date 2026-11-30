@@ -32,6 +32,16 @@ import (
 // these return or follow: the References to a Node it denies are left out
 // (Part 3 §8.55, Browse).
 //
+// The server checks the AccessRestrictions and the RolePermissions of the
+// nodes, their own or the DefaultRolePermissions of the namespace, itself,
+// whatever the controller: "If this Attribute is available for a Node, then
+// Client access to the Node shall be limited to the Permissions granted by this
+// Attribute and any AccessLevels or AccessRestrictions that are set" (Part 3
+// §5.2.9). An operation needs the RolePermissions, the AccessController and
+// the [Guard]s to allow it: a controller narrows the access and never grants
+// what the RolePermissions refuse. A node without RolePermissions is up to the
+// controller.
+//
 // The [Session] parameter is the session of the request (nil without one):
 // its SessionId, user identity and roles, for role-based or user-based
 // access control.
@@ -40,7 +50,7 @@ import (
 // controller is an [AttributeAccessController].
 //
 // Provide a custom implementation via [WithAccessController]. The default
-// is [DefaultAccessController] which allows all operations.
+// is [DefaultAccessController], which adds no checks of its own.
 type AccessController interface {
 	CheckRead(ctx context.Context, session *Session, nodeID *ua.NodeID) ua.StatusCode
 	CheckWrite(ctx context.Context, session *Session, nodeID *ua.NodeID) ua.StatusCode
@@ -87,8 +97,10 @@ type MethodAccessController interface {
 	CheckCallMethod(ctx context.Context, session *Session, objectID, methodID *ua.NodeID) ua.StatusCode
 }
 
-// DefaultAccessController is a permissive access controller that allows all
-// operations. It is used when no custom [AccessController] is configured.
+// DefaultAccessController allows every operation that the RolePermissions and
+// the AccessRestrictions of the nodes, the Attributes AccessLevel, WriteMask and
+// Executable and the [Guard]s allow. It is used when no custom
+// [AccessController] is configured.
 type DefaultAccessController struct{}
 
 // isPermissive marks the controller, also a type that embeds it.
@@ -211,7 +223,11 @@ func WithRoleMapper(rm RoleMapper) Option {
 // and verifies that at least one of the session's roles has the required permission.
 // A node without RolePermissions is checked against the DefaultRolePermissions
 // of its namespace (Part 3 §4.9.3, §5.2.9; see [Server.SetNamespaceDefaults]).
-// If neither is defined, the operation is allowed.
+// If neither is defined, the operation is allowed. The server checks the
+// RolePermissions of the nodes of its address space under every
+// [AccessController]; an RBACAccessController also checks the changes of Nodes
+// and References strictly ([RBACAccessController.CheckAddNodes]) and is an
+// [EventAccessController] and a [HistoryAccessController].
 //
 // The Value needs the Read and Write permissions, the other Attributes those
 // of [RBACAccessController.Attributes] and the history those of
@@ -257,30 +273,14 @@ type rbacAttributes struct{ ac *RBACAccessController }
 // Client is able to Read to Attributes other than the Value or the
 // RolePermissions Attribute" (Part 3 §8.55).
 func (a rbacAttributes) CheckReadAttribute(_ context.Context, sess *Session, nodeID *ua.NodeID, attr ua.AttributeID) ua.StatusCode {
-	switch attr {
-	case ua.AttributeIDValue:
-		return a.ac.checkPermission(sess, nodeID, ua.PermissionTypeRead)
-	case ua.AttributeIDRolePermissions:
-		return a.ac.checkPermission(sess, nodeID, ua.PermissionTypeReadRolePermissions)
-	default:
-		return a.ac.checkPermission(sess, nodeID, ua.PermissionTypeBrowse)
-	}
+	return a.ac.checkPermission(sess, nodeID, readPermission(attr))
 }
 
 // CheckWriteAttribute implements AttributeAccessController. "WriteAttribute:
 // The Client is allowed to write to Attributes other than the Value,
 // Historizing or RolePermissions Attribute" (Part 3 §8.55).
 func (a rbacAttributes) CheckWriteAttribute(_ context.Context, sess *Session, nodeID *ua.NodeID, attr ua.AttributeID) ua.StatusCode {
-	switch attr {
-	case ua.AttributeIDValue:
-		return a.ac.checkPermission(sess, nodeID, ua.PermissionTypeWrite)
-	case ua.AttributeIDHistorizing:
-		return a.ac.checkPermission(sess, nodeID, ua.PermissionTypeWriteHistorizing)
-	case ua.AttributeIDRolePermissions:
-		return a.ac.checkPermission(sess, nodeID, ua.PermissionTypeWriteRolePermissions)
-	default:
-		return a.ac.checkPermission(sess, nodeID, ua.PermissionTypeWriteAttribute)
-	}
+	return a.ac.checkPermission(sess, nodeID, writePermission(attr))
 }
 
 // History returns the checks of the history of a node by their permissions (Part
@@ -315,15 +315,7 @@ func (ac *RBACAccessController) CheckCall(ctx context.Context, sess *Session, no
 // the Call request and the Method Instance associated with that Object or
 // ObjectType" (Part 3 §8.55, Call).
 func (ac *RBACAccessController) CheckCallMethod(_ context.Context, sess *Session, objectID, methodID *ua.NodeID) ua.StatusCode {
-	if st := ac.checkPermission(sess, objectID, ua.PermissionTypeCall); st != ua.StatusOK {
-		return st
-	}
-	for _, n := range ac.srv.calledMethods(objectID, methodID) {
-		if st := ac.checkPermission(sess, n.ID(), ua.PermissionTypeCall); st != ua.StatusOK {
-			return st
-		}
-	}
-	return ua.StatusOK
+	return ac.srv.checkCallPermission(sess.internal(), objectID, methodID)
 }
 
 func (ac *RBACAccessController) checkPermission(sess *Session, nodeID *ua.NodeID, required ua.PermissionType) ua.StatusCode {
@@ -345,6 +337,34 @@ func (s *Server) checkRolePermission(sess *session, nodeID *ua.NodeID, required 
 		return ua.StatusOK
 	}
 	return ua.StatusBadUserAccessDenied
+}
+
+// readPermission returns the permission to read the Attribute attr (Part 3
+// §8.55).
+func readPermission(attr ua.AttributeID) ua.PermissionType {
+	switch attr {
+	case ua.AttributeIDValue:
+		return ua.PermissionTypeRead
+	case ua.AttributeIDRolePermissions:
+		return ua.PermissionTypeReadRolePermissions
+	default:
+		return ua.PermissionTypeBrowse
+	}
+}
+
+// writePermission returns the permission to write the Attribute attr (Part 3
+// §8.55).
+func writePermission(attr ua.AttributeID) ua.PermissionType {
+	switch attr {
+	case ua.AttributeIDValue:
+		return ua.PermissionTypeWrite
+	case ua.AttributeIDHistorizing:
+		return ua.PermissionTypeWriteHistorizing
+	case ua.AttributeIDRolePermissions:
+		return ua.PermissionTypeWriteRolePermissions
+	default:
+		return ua.PermissionTypeWriteAttribute
+	}
 }
 
 // grants reports whether perms grant a role of sess the permission required.

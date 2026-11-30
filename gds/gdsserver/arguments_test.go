@@ -328,6 +328,13 @@ func TestCall_InvalidArguments_Unauthorized(t *testing.T) {
 		gdsid.DirectoryRevokeCertificate, gdsid.DirectoryGetCertificateGroups, gdsid.DirectoryGetCertificates,
 		gdsid.DirectoryGetTrustList, gdsid.DirectoryGetCertificateStatus,
 	}
+	// Methods whose RolePermissions grant Call to the CertificateAuthorityAdmin
+	// only, which the Call service checks first.
+	admins := []uint32{
+		gdsid.DirectoryStartSigningRequest, gdsid.DirectoryStartNewKeyPairRequest, gdsid.DirectoryFinishRequest,
+		gdsid.DirectoryRevokeCertificate, gdsid.DirectoryGetCertificateGroups, gdsid.DirectoryGetCertificates,
+		gdsid.DirectoryGetTrustList, gdsid.DirectoryGetCertificateStatus,
+	}
 
 	for _, tc := range []struct {
 		name   string
@@ -348,7 +355,11 @@ func TestCall_InvalidArguments_Unauthorized(t *testing.T) {
 			n := len(valid[m.id])
 			require.Len(t, m.contract.InputArguments(), n, name)
 
-			if none && slices.Contains(restricted, m.id) {
+			if refused := slices.Contains(admins, m.id); refused || none && slices.Contains(restricted, m.id) {
+				want := ua.StatusBadSecurityModeInsufficient
+				if refused {
+					want = ua.StatusBadUserAccessDenied
+				}
 				for _, args := range [][]*ua.Variant{
 					slices.Repeat([]*ua.Variant{ua.MustVariant(1.5)}, n),
 					slices.Repeat([]*ua.Variant{ua.MustVariant(1.5)}, n+1),
@@ -356,7 +367,7 @@ func TestCall_InvalidArguments_Unauthorized(t *testing.T) {
 					valid[m.id],
 				} {
 					res := e.rawResult(c, m.id, args...)
-					require.Equal(t, ua.StatusBadSecurityModeInsufficient, res.StatusCode, name)
+					require.Equal(t, want, res.StatusCode, name)
 					require.Empty(t, res.InputArgumentResults, name)
 					require.Empty(t, res.OutputArguments, name)
 				}

@@ -16,6 +16,7 @@ import (
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/gds"
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/internal/testutil/testpki"
 	"github.com/otfabric/go-opcua/server"
@@ -86,6 +87,7 @@ func renewalServer(t *testing.T, prepare func(*server.Server), opts ...server.Op
 		server.ApplicationIdentity(id.Cert, id.Key),
 		server.EnableSecurity(ua.SecurityPolicyURIECCNistP256, ua.MessageSecurityModeSignAndEncrypt),
 		server.EnableAuthMode(ua.UserTokenTypeAnonymous),
+		testutil.AdminRoles(),
 	}, opts...)...)
 	require.NoError(t, err)
 	if prepare != nil {

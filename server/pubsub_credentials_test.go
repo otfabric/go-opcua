@@ -47,7 +47,7 @@ func TestKeyCredentials(t *testing.T) {
 		return c
 	}
 	creds := []server.KeyCredential{brokerCredential("plant broker", b.URL())}
-	srv, url := testutil.NewTestServer(t,
+	srv, url := testutil.NewTestServer(t, testutil.AdminRoles(),
 		server.WithPubSub(pubsub.NewConfiguration(nil, connection("c", b.URL()), connection("other", anyBroker.URL())), pubsub.WithRetryInterval(20*time.Millisecond)),
 		server.WithKeyCredentials(creds...))
 	creds[0].EndpointURLs[0] = anyBroker.URL() // it has its own
@@ -98,7 +98,7 @@ func TestKeyCredentials(t *testing.T) {
 func TestKeyCredentials_RBAC(t *testing.T) {
 	t.Parallel()
 	for _, role := range []ua.WellKnownRole{ua.RoleSecurityAdmin, ua.RoleConfigureAdmin, ua.RoleOperator} {
-		_, url := testutil.NewTestServer(t, server.WithPubSub(nil), server.WithKeyCredentials(brokerCredential("c", "mqtts://broker")),
+		_, url := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(nil), server.WithKeyCredentials(brokerCredential("c", "mqtts://broker")),
 			server.WithAccessController(server.NewRBACAccessController(nil)),
 			server.WithRoleMapper(func(ua.IdentityToken) []*ua.NodeID { return []*ua.NodeID{ua.RoleAnonymous.NodeID(), role.NodeID()} }))
 		c := testutil.NewTestClient(t, url)

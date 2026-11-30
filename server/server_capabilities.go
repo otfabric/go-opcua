@@ -154,11 +154,6 @@ var unitConditions = map[string]func(*serverConfig) bool{
 	"Security – No Application Authentication": func(s *serverConfig) bool {
 		return s.hasSecurity() && s.clientCertificateValidator == nil && s.offersUsers() && !s.offersAnonymous()
 	},
-	// The RBACAccessController applies the RolePermissions.
-	"Security Role Server Authorization": func(s *serverConfig) bool {
-		_, ok := s.accessController.(*RBACAccessController)
-		return ok
-	},
 	// A Session has another user to change to.
 	"Session Change User": (*serverConfig).offersUsers,
 

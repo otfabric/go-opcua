@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/internal/testutil/testpki"
 	"github.com/otfabric/go-opcua/pubsub/security"
@@ -52,6 +53,7 @@ func startSKS(t *testing.T, ks *security.KeyService) *sksServer {
 			}
 			return errors.New("denied")
 		}),
+		testutil.AdminRoles(),
 	)
 	require.NoError(t, err)
 	_, err = srv.EnableSecurityKeyService(ks)

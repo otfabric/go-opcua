@@ -69,7 +69,7 @@ func TestPubSubInformationModel(t *testing.T) {
 		pubsub.AttachReaderGroups(pubsub.AttachWriterGroups(pubsub.UDPConnection("conn", url, uint16(4)),
 			pubsub.WriterGroup("wg", 2, time.Second, w)),
 			pubsub.ReaderGroup("rg", pubsub.SetMirror(pubsub.DataSetReader("r", uint16(4), 2, 3, nil), "Mirror"))))
-	srv, surl := testutil.NewTestServer(t, server.WithPubSub(cfg))
+	srv, surl := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(cfg))
 	c := testutil.NewTestClient(t, surl)
 	ctx := context.Background()
 
@@ -201,7 +201,7 @@ func TestPubSubMethodArguments(t *testing.T) {
 	t.Parallel()
 	var calls []string
 	var mu sync.Mutex
-	srv, surl := testutil.NewTestServer(t, server.WithPubSub(nil), server.WithPubSubAuthorizer(func(ctx context.Context, caller *server.MethodCaller, method string) ua.StatusCode {
+	srv, surl := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(nil), server.WithPubSubAuthorizer(func(ctx context.Context, caller *server.MethodCaller, method string) ua.StatusCode {
 		mu.Lock()
 		defer mu.Unlock()
 		calls = append(calls, method)
@@ -379,7 +379,7 @@ func TestPubSubServerOptions(t *testing.T) {
 
 func TestPubSubRemoveMethods(t *testing.T) {
 	t.Parallel()
-	srv, surl := testutil.NewTestServer(t, server.WithPubSub(nil))
+	srv, surl := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(nil))
 	ns := server.NewNodeNameSpace(srv, "test")
 	// A variable of an enumeration type and one of a structure type.
 	enum := ns.AddNewVariableStringNode("enum", int32(1))
@@ -525,7 +525,7 @@ func TestPubSubPublishedActionNode(t *testing.T) {
 	cfg := pubsub.NewConfiguration([]*ua.PublishedDataSetDataType{pds},
 		pubsub.AttachWriterGroups(pubsub.UDPConnection("conn", pubsubUDPURL(t), uint16(4)),
 			pubsub.WriterGroup("wg", 2, time.Second, pubsub.DataSetWriter("w", 3, "calc"))))
-	_, surl := testutil.NewTestServer(t, server.WithPubSub(cfg))
+	_, surl := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(cfg))
 	c := testutil.NewTestClient(t, surl)
 	pdsRefs := browseNames(t, c, nid(id.PublishSubscribePublishedDataSets))
 	require.Contains(t, pdsRefs, "calc")
@@ -543,7 +543,7 @@ func TestPubSubPublishedActionNode(t *testing.T) {
 // Structure is none.
 func TestPubSubMethodContracts(t *testing.T) {
 	t.Parallel()
-	srv, surl := testutil.NewTestServer(t, server.WithPubSub(nil))
+	srv, surl := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(nil))
 	ns := server.NewNodeNameSpace(srv, "test")
 	v := ns.AddNewVariableStringNode("v", int32(1))
 	c := testutil.NewTestClient(t, surl)
@@ -629,7 +629,7 @@ func TestPubSubMethodAccessBeforeArguments(t *testing.T) {
 	t.Parallel()
 	var mu sync.Mutex
 	var calls []string
-	_, surl := testutil.NewTestServer(t, server.WithPubSub(nil), server.WithPubSubAuthorizer(func(_ context.Context, _ *server.MethodCaller, method string) ua.StatusCode {
+	_, surl := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(nil), server.WithPubSubAuthorizer(func(_ context.Context, _ *server.MethodCaller, method string) ua.StatusCode {
 		mu.Lock()
 		defer mu.Unlock()
 		calls = append(calls, method)

@@ -137,7 +137,7 @@ func (g *GDS) rolePermissions(n *ua.NodeID) []*ua.RolePermissionType {
 // permits reports whether RolePermissions let the caller call a method: it
 // has none, or one of the roles of the session has the Call permission. A
 // session without roles has the Anonymous role, as for the
-// RBACAccessController.
+// server.
 func (c *caller) permits(perms []*ua.RolePermissionType) bool {
 	if len(perms) == 0 {
 		return true

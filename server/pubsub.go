@@ -106,11 +106,11 @@ func WithPubSub(cfg *ua.PubSubConfigurationDataType, opts ...pubsub.Option) Opti
 // Bad status to answer it with.
 type PubSubAuthorizer func(ctx context.Context, caller *MethodCaller, method string) ua.StatusCode
 
-// WithPubSubAuthorizer restricts the PubSub configuration methods. Without
-// it every session the AccessController allows to call them (CheckCall) may
-// call them, as with open62541; the RBACAccessController allows them to
-// ConfigureAdmin only (the RolePermissions of AddConnection in the standard
-// NodeSet, given to every configuration method).
+// WithPubSubAuthorizer restricts the PubSub configuration methods. They have
+// the RolePermissions of AddConnection in the standard NodeSet, which grant
+// Call to ConfigureAdmin: a session needs that Role ([WithRoleMapper],
+// [WithRoleManagement]) and the AccessController (CheckCall) to allow the call.
+// The authorizer decides about the calls that these allow.
 //
 // Whatever the authorizer, a session that configures a reader must be
 // allowed to write its TargetVariables (CheckWrite and AccessLevel for the

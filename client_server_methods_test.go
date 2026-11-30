@@ -21,7 +21,7 @@ import (
 // Object (OPC 10000-5 §9) against the server.
 func TestClientServerMethods(t *testing.T) {
 	t.Parallel()
-	srv, url := testutil.NewTestServer(t,
+	srv, url := testutil.NewTestServer(t, testutil.AdminRoles(),
 		server.WithServerStateChange(func(context.Context, server.ServerStateChange) ua.StatusCode { return ua.StatusOK }))
 	ns := server.NewNodeNameSpace(srv, "urn:test:server-methods")
 	v := ns.AddNewVariableNode("v", int32(1))

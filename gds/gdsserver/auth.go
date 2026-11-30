@@ -145,6 +145,16 @@ func (g *GDS) authorizeTrustList(ctx context.Context, mc *server.MethodCaller, _
 	if c.hasRole(ua.RoleSecurityAdmin.NodeID()) {
 		return ua.StatusOK
 	}
+	if !g.isSelf(mc) {
+		return ua.StatusBadUserAccessDenied
+	}
+	return ua.StatusOK
+}
+
+// isSelf reports whether the caller is a registered application that may
+// manage itself.
+func (g *GDS) isSelf(mc *server.MethodCaller) bool {
+	c := &caller{mc: mc}
 	if certs, err := uapolicy.ParseCertificates(mc.ClientCertificate); err == nil && len(certs) > 0 {
 		c.cert = certs[0]
 	}
@@ -152,10 +162,10 @@ func (g *GDS) authorizeTrustList(ctx context.Context, mc *server.MethodCaller, _
 	defer g.mu.Unlock()
 	for _, u := range certURIs(c.cert) {
 		if app := g.apps[g.byURI[u]]; app != nil && g.selfLocked(c, app) {
-			return ua.StatusOK
+			return true
 		}
 	}
-	return ua.StatusBadUserAccessDenied
+	return false
 }
 
 func certURIs(cert *x509.Certificate) []string {

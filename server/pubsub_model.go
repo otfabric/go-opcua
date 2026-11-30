@@ -103,6 +103,7 @@ func (s *Server) unregisterMethod(objectID, methodID *ua.NodeID) {
 	delete(s.methods, methodKey(objectID, methodID))
 	delete(s.refusedCalls, methodKey(objectID, methodID))
 	delete(s.refusedObservers, methodKey(objectID, methodID))
+	delete(s.callPrivileges, methodKey(objectID, methodID))
 	s.mu.Unlock()
 }
 

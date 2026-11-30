@@ -497,14 +497,11 @@ PCP).
 - The mandatory roles of a session (Part 3 §4.9.1, Part 18 §4.3), Anonymous,
   AuthenticatedUser and TrustedApplication, assigned by the server whatever the
   RoleMapper returns: done in v1.43.0.
-- Audit of the `DefaultAccessController`, which allows every operation, and of
-  the `RBACAccessController`, which allows a node without RolePermissions in a
-  namespace without default ones.
-- Enforcement of the RolePermissions and AccessRestrictions of the normative
-  NodeSets (Part 6 §F.2, §F.3): the RolePermissions are enforced under the
-  `RBACAccessController` only. The information model, the authorization policy,
-  the constraints of the runtime and the effective permissions of a session are
-  to be told apart.
+- Audit of the access control of the server, and enforcement of the
+  RolePermissions and AccessRestrictions of the normative NodeSets (Part 3
+  §5.2.9, Part 6 §F.2, §F.3) under every `AccessController`: done in v1.43.0. A
+  node without RolePermissions in a namespace without default ones stays up to
+  the `AccessController`.
 
 ## Later, on demand
 

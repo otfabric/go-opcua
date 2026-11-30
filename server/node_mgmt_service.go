@@ -32,6 +32,11 @@ type NodeManagementService struct {
 // AddNodes, AddReferences, DeleteNodes and DeleteReferences services. Each
 // operation is authorized:
 //
+//   - The RolePermissions of the nodes are checked under every AccessController:
+//     AddReference for the parent of AddNodes and the source node of
+//     AddReferences, RemoveReference for that of DeleteReferences, DeleteNode
+//     for the node of DeleteNodes, and AddNode of the DefaultRolePermissions of
+//     the namespace of a new node (Part 3 §8.55).
 //   - An [AccessController] that implements [NodeManagementAccessController]
 //     decides every operation ([RBACAccessController] does, from the
 //     AddNode, DeleteNode, AddReference and RemoveReference permissions).
@@ -47,9 +52,8 @@ type NodeManagementService struct {
 //
 // The node at the other end of a Reference is authorized as well where that end
 // changes (AddReferences, DeleteReferences with deleteBidirectional, DeleteNodes
-// with deleteTargetReferences): by AddReference or RemoveReference under the
-// RBACAccessController, if the node has RolePermissions, and by CheckWrite under
-// another AccessController that is no NodeManagementAccessController, outside of
+// with deleteTargetReferences): by AddReference or RemoveReference, if the
+// node has RolePermissions, and by CheckWrite under an AccessController that is no NodeManagementAccessController, outside of
 // namespace 0. DeleteNodes leaves a Reference that the user may not remove and
 // answers Uncertain_ReferenceNotDeleted. The AccessRestrictions of all these
 // nodes apply (Part 3 §8.56), and the [Guard]s are asked CheckWrite for each.
@@ -87,6 +91,10 @@ type nodeManagementOp struct {
 	// changes there as well, nil for none, and permission what it has to grant.
 	other      *ua.NodeID
 	permission ua.PermissionType
+	// required is the permission that node has to grant, and addNode that the
+	// DefaultRolePermissions of the namespace of created have to grant AddNode.
+	required ua.PermissionType
+	addNode  bool
 	// controller asks a NodeManagementAccessController.
 	controller func(NodeManagementAccessController, *Session) ua.StatusCode
 }
@@ -105,6 +113,9 @@ func (s *NodeManagementService) checkNodeManagement(ctx context.Context, sc *uas
 		if st := s.srv.diag.checkWrite(sess, nid); st != ua.StatusOK {
 			return st, noDone
 		}
+	}
+	if st := s.permitted(sess, op); st != ua.StatusOK {
+		return st, noDone
 	}
 	if st := s.allowed(ctx, sess, op); st != ua.StatusOK {
 		return st, noDone
@@ -144,16 +155,16 @@ func (s *NodeManagementService) guardNodes(ctx context.Context, sess *session, n
 // mayChangeEnd authorizes the change of the other end of a Reference, which is
 // one of the node nid: AddReference and RemoveReference are permissions "to add
 // [remove] references to a Node" (Part 3 §8.55). A NodeManagementAccessController
-// other than the RBACAccessController has the whole item. For another
-// AccessController it is a CheckWrite, as for the source node, outside of
+// has the whole item. For another AccessController it is a CheckWrite, as for the source node, outside of
 // namespace 0, whose types and folders are targets of every address space.
 func (s *NodeManagementService) mayChangeEnd(ctx context.Context, sess *session, nid *ua.NodeID, required ua.PermissionType) ua.StatusCode {
 	if nid == nil {
 		return ua.StatusOK
 	}
+	if st := s.srv.checkRolePermission(sess, nid, required); st != ua.StatusOK {
+		return st
+	}
 	switch ac := s.srv.cfg.accessController.(type) {
-	case interface{ rbac() *RBACAccessController }:
-		return ac.rbac().checkPermission(sess.handle(), nid, required)
 	case NodeManagementAccessController:
 		return ua.StatusOK
 	default:
@@ -162,6 +173,18 @@ func (s *NodeManagementService) mayChangeEnd(ctx context.Context, sess *session,
 		}
 		return ac.CheckWrite(ctx, sess.handle(), nid)
 	}
+}
+
+// permitted checks the RolePermissions for a node management operation (Part 3
+// §8.55). AddNode is one of the DefaultRolePermissions only.
+func (s *NodeManagementService) permitted(sess *session, op nodeManagementOp) ua.StatusCode {
+	if op.addNode && op.created != nil {
+		d := s.srv.namespaceDefaults(op.created.Namespace())
+		if d != nil && d.RolePermissions != nil && !grants(sess, d.RolePermissions, ua.PermissionTypeAddNode) {
+			return ua.StatusBadUserAccessDenied
+		}
+	}
+	return s.srv.checkRolePermission(sess, op.node, op.required)
 }
 
 // allowed asks the AccessController for a node management operation.
@@ -329,6 +352,9 @@ func (s *NodeManagementService) AddNodes(ctx context.Context, sc *uasc.SecureCha
 		st, done := s.checkNodeManagement(ctx, sc, sess, nodeManagementOp{
 			node:    expandedLocal(item.ParentNodeID),
 			created: expandedLocal(item.RequestedNewNodeID),
+			// The Reference to the new Node.
+			required: ua.PermissionTypeAddReference,
+			addNode:  true,
 			controller: func(c NodeManagementAccessController, h *Session) ua.StatusCode {
 				return c.CheckAddNodes(ctx, h, item)
 			},
@@ -512,6 +538,7 @@ func (s *NodeManagementService) AddReferences(ctx context.Context, sc *uasc.Secu
 		item := &resolved
 		op := nodeManagementOp{
 			node:       item.SourceNodeID,
+			required:   ua.PermissionTypeAddReference,
 			permission: ua.PermissionTypeAddReference,
 			controller: func(c NodeManagementAccessController, h *Session) ua.StatusCode {
 				return c.CheckAddReferences(ctx, h, item)
@@ -706,8 +733,9 @@ func (s *NodeManagementService) DeleteNodes(ctx context.Context, sc *uasc.Secure
 // deleteItem deletes the node of a DeleteNodesItem, if the user may.
 func (s *NodeManagementService) deleteItem(ctx context.Context, sc *uasc.SecureChannel, sess *session, item *ua.DeleteNodesItem, mc *modelChanges) ua.StatusCode {
 	st, done := s.checkNodeManagement(ctx, sc, sess, nodeManagementOp{
-		node:    item.NodeID,
-		created: item.NodeID,
+		node:     item.NodeID,
+		created:  item.NodeID,
+		required: ua.PermissionTypeDeleteNode,
 		controller: func(c NodeManagementAccessController, h *Session) ua.StatusCode {
 			return c.CheckDeleteNodes(ctx, h, item)
 		},
@@ -841,6 +869,7 @@ func (s *NodeManagementService) DeleteReferences(ctx context.Context, sc *uasc.S
 		item := &resolved
 		op := nodeManagementOp{
 			node:       item.SourceNodeID,
+			required:   ua.PermissionTypeRemoveReference,
 			permission: ua.PermissionTypeRemoveReference,
 			controller: func(c NodeManagementAccessController, h *Session) ua.StatusCode {
 				return c.CheckDeleteReferences(ctx, h, item)

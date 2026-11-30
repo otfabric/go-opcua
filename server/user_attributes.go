@@ -17,7 +17,7 @@ import (
 // returns depends on the session.
 func (s *Server) readsSession(nid *ua.NodeID, attr ua.AttributeID) bool {
 	if attr == ua.AttributeIDUserWriteMask || attr == ua.AttributeIDUserAccessLevel || attr == ua.AttributeIDUserExecutable {
-		return s.tellsPermissions()
+		return s.tellsPermissions() || s.hasRolePermissions(nid)
 	}
 	return s.readsSessionRoles(nid, attr)
 }
@@ -39,13 +39,25 @@ func (s *Server) forSession(ctx context.Context, sess *session, ns NameSpace, ni
 	case byte:
 		v = s.userAccessLevel(ctx, sess, nid, stored)
 	case bool:
-		v = stored && s.cfg.accessController.CheckCall(ctx, sess.handle(), nid) == ua.StatusOK
+		v = stored && s.checkCallPermission(sess, nil, nid) == ua.StatusOK &&
+			(!s.tellsPermissions() || s.cfg.accessController.CheckCall(ctx, sess.handle(), nid) == ua.StatusOK)
 	default:
 		return forSessionRoles(dv, sess)
 	}
 	cp := *dv
 	cp.Value = ua.MustVariant(v)
 	return &cp
+}
+
+// hasRolePermissions reports whether the node nid has RolePermissions, its own
+// or the defaults of its namespace.
+func (s *Server) hasRolePermissions(nid *ua.NodeID) bool {
+	n := s.Node(nid)
+	if n == nil {
+		return false
+	}
+	_, ok := s.effectiveRolePermissions(n)
+	return ok
 }
 
 // tellsPermissions reports whether the AccessController tells the permissions
@@ -65,8 +77,12 @@ func (s *Server) tellsPermissions() bool {
 func (s *Server) userWriteMask(ctx context.Context, sess *session, ns NameSpace, nid *ua.NodeID, stored uint32) uint32 {
 	mask, _ := writeMaskOf(ns, nid, ua.AttributeIDWriteMask)
 	mask &= stored
+	asks := s.tellsPermissions()
 	for attr, bit := range attributeWriteBits {
-		if mask&uint32(bit) != 0 && s.mayWriteAttribute(ctx, sess, nid, attr) != ua.StatusOK {
+		if mask&uint32(bit) == 0 {
+			continue
+		}
+		if s.checkRolePermission(sess, nid, writePermission(attr)) != ua.StatusOK || asks && s.mayWriteAttribute(ctx, sess, nid, attr) != ua.StatusOK {
 			mask &^= uint32(bit)
 		}
 	}
@@ -85,21 +101,26 @@ func (s *Server) userAccessLevel(ctx context.Context, sess *session, nid *ua.Nod
 		stored &= n.accessLevelLocked()
 		n.mu.RUnlock()
 	}
-	may := func(flag ua.AccessLevelType, allowed func() bool) {
-		if stored&byte(flag) != 0 && !allowed() {
-			stored &^= byte(flag)
+	asks := s.tellsPermissions()
+	// One of the permissions, and what the AccessController tells of it.
+	may := func(flag ua.AccessLevelType, allowed func(p ua.PermissionType) bool, permissions ...ua.PermissionType) {
+		if stored&byte(flag) == 0 {
+			return
 		}
-	}
-	may(ua.AccessLevelTypeCurrentRead, func() bool { return s.checkRead(ctx, sess, nid) == ua.StatusOK })
-	may(ua.AccessLevelTypeCurrentWrite, func() bool { return s.mayWriteAttribute(ctx, sess, nid, ua.AttributeIDValue) == ua.StatusOK })
-	may(ua.AccessLevelTypeHistoryRead, func() bool { return s.mayReadHistory(ctx, sess, nid) == ua.StatusOK })
-	may(ua.AccessLevelTypeHistoryWrite, func() bool {
-		for _, p := range historyUpdatePermissions {
-			if s.mayUpdateHistory(ctx, sess, nid, p) == ua.StatusOK {
-				return true
+		for _, p := range permissions {
+			if s.checkRolePermission(sess, nid, p) == ua.StatusOK && (!asks || allowed(p)) {
+				return
 			}
 		}
-		return false
-	})
+		stored &^= byte(flag)
+	}
+	may(ua.AccessLevelTypeCurrentRead, func(ua.PermissionType) bool { return s.checkRead(ctx, sess, nid) == ua.StatusOK }, ua.PermissionTypeRead)
+	may(ua.AccessLevelTypeCurrentWrite, func(ua.PermissionType) bool {
+		return s.mayWriteAttribute(ctx, sess, nid, ua.AttributeIDValue) == ua.StatusOK
+	}, ua.PermissionTypeWrite)
+	may(ua.AccessLevelTypeHistoryRead, func(ua.PermissionType) bool { return s.mayReadHistory(ctx, sess, nid) == ua.StatusOK }, ua.PermissionTypeReadHistory)
+	may(ua.AccessLevelTypeHistoryWrite, func(p ua.PermissionType) bool {
+		return s.mayUpdateHistory(ctx, sess, nid, p) == ua.StatusOK
+	}, historyUpdatePermissions...)
 	return stored
 }

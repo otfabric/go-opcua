@@ -136,12 +136,14 @@ const modelDefaultsDoc = `<?xml version="1.0" encoding="utf-8"?>
 // §F.3); WithModelDefaultPermissions(false) restores the old behaviour.
 func TestModelDefaultsRestoreOverTheWire(t *testing.T) {
 	t.Parallel()
+	operator := server.WithRoleMapper(func(ua.IdentityToken) []*ua.NodeID { return []*ua.NodeID{ua.RoleOperator.NodeID()} })
 	for _, tc := range []struct {
 		name string
 		opts []server.Option
 		want ua.StatusCode
 	}{
-		{"model defaults", nil, ua.StatusBadSecurityModeInsufficient},
+		{"model defaults", nil, ua.StatusBadUserAccessDenied},
+		{"model defaults, granted", []server.Option{operator}, ua.StatusBadSecurityModeInsufficient},
 		{"restored", []server.Option{server.WithModelDefaultPermissions(false)}, ua.StatusOK},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

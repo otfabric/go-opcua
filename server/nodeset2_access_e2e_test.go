@@ -176,8 +176,8 @@ func TestImportNodeSet_AccessE2E(t *testing.T) {
 				c := f.client(t, user)
 				require.True(t, f.checkAdvertised(t, c, node(accessOpen)), user)
 				require.False(t, f.checkAdvertised(t, c, node(accessClosed)), user)
-				// Its RolePermissions are enforced by the RBACAccessController
-				// only; without it the Variable is closed.
+				// Without the RBACAccessController the imported Variable with
+				// RolePermissions is closed until the application opens it.
 				require.Equal(t, rbac && user == "operator", f.checkAdvertised(t, c, node(accessRestricted)), user)
 				// AccessRestrictions are those of the channel.
 				require.Equal(t, ua.StatusBadSecurityModeInsufficient, accessWrite(t, c, node(accessEncrypted), ua.AttributeIDValue, int32(2)), user)
@@ -199,7 +199,7 @@ func TestImportNodeSet_AccessE2E(t *testing.T) {
 			for _, r := range refs {
 				require.NoError(t, f.srv.Node(r.NodeID.NodeID).SetAttribute(ua.AttributeIDUserAccessLevel, server.DataValueFromValue(byte(3))))
 				for _, user := range []string{"", "alice", "operator"} {
-					want := !rbac || r.BrowseName.Name == "Setting" || user == "operator"
+					want := r.BrowseName.Name == "Setting" || user == "operator"
 					require.Equal(t, want, f.checkAdvertised(t, f.client(t, user), r.NodeID.NodeID), "%s %s", user, r.BrowseName.Name)
 				}
 			}

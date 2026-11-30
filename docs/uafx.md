@@ -498,11 +498,13 @@ groups for themselves (an empty LockContext or their own ApplicationUri)
 but not for others. EstablishConnections and CloseConnections themselves,
 which §6.2.4.1 and §6.2.5.1 also recommend restricting to ConnectionAdmin,
 stay with the `AccessController` and RolePermissions, as in v1.37.0: the
-default `server.DefaultAccessController` lets any session call them, so a
-client without ConnectionAdmin can still create, close and remove
-ConnectionEndpoints that control no ControlGroups. A deployment that
-restricts connections sets `server.WithAccessController` (or
-RolePermissions) as well.
+Methods of the NodeSet have no RolePermissions of their own, so a client
+without ConnectionAdmin can create, close and remove
+ConnectionEndpoints that control no ControlGroups. What they configure in
+PubSub needs the Role ConfigureAdmin, as if the client called the PubSub
+Methods (RolePermissions, from v1.43.0): the RoleMapper gives it. A deployment
+that restricts connections further sets RolePermissions on the Methods or
+`server.WithAccessController`.
 
 | Method | What the server does |
 |---|---|

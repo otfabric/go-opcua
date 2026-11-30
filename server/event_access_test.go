@@ -260,6 +260,9 @@ func TestEventAccess_Controllers(t *testing.T) {
 		evs, _, _ := f.sub.takeEvents(0, true)
 		return len(evs) == 1
 	}
+	require.False(t, receives(true), "the RolePermissions of an audit EventType")
+	f.sub.Session.setRoles(adminRoles())
+	require.True(t, receives(true))
 	ac.events.Store(uint32(ua.StatusBadUserAccessDenied))
 	require.True(t, receives(false))
 	require.False(t, receives(true))
@@ -284,7 +287,8 @@ func TestEventAccess_Controllers(t *testing.T) {
 	require.True(t, receives(false))
 	require.False(t, receives(true), "no session")
 	f.srv.cfg.accessController = nil
-	require.True(t, receives(true))
+	require.True(t, receives(false))
+	require.False(t, receives(true), "no session")
 }
 
 // TestEventAccess_UnauthenticatedChannel: TLS of opc.https counts for what is

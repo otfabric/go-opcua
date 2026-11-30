@@ -634,14 +634,27 @@ func TestHistoryReadAuditEvents(t *testing.T) {
 	d := &ua.ReadEventDetails{StartTime: evAt(0), EndTime: evAt(100), Filter: ua.NewEventFilter().Select("EventId").Build()}
 	node := &ua.HistoryReadValueID{NodeID: src.ID()}
 
-	require.Equal(t, []string{"audit", "plain"}, idsOf(t, historyReadEvents(t, svc, d, false, node).Results[0]))
+	admin := s.sb.NewSession()
+	admin.setRoles(adminRoles())
+	asAdmin := func() []string {
+		t.Helper()
+		resp, err := svc.HistoryRead(context.Background(), nil, &ua.HistoryReadRequest{RequestHeader: &ua.RequestHeader{AuthenticationToken: admin.AuthTokenID},
+			HistoryReadDetails: ua.NewExtensionObject(d), TimestampsToReturn: ua.TimestampsToReturnBoth, NodesToRead: []*ua.HistoryReadValueID{node}}, 1)
+		require.NoError(t, err)
+		return idsOf(t, resp.(*ua.HistoryReadResponse).Results[0])
+	}
+	// The RolePermissions of an audit EventType grant the SecurityAdmin.
+	require.Equal(t, []string{"plain"}, idsOf(t, historyReadEvents(t, svc, d, false, node).Results[0]))
+	require.Equal(t, []string{"audit", "plain"}, asAdmin())
 	s.cfg.accessController = eventDenier{}
+	require.Equal(t, []string{"plain"}, asAdmin())
 	require.Equal(t, []string{"plain"}, idsOf(t, historyReadEvents(t, svc, d, false, node).Results[0]))
 
 	audit := ua.NewNumericNodeID(0, id.AuditEventType)
-	require.False(t, s.mayReadEvent(context.Background(), channelsec.Message(ua.MessageSecurityModeNone), &session{}, audit, nil))
+	require.False(t, s.mayReadEvent(context.Background(), channelsec.Message(ua.MessageSecurityModeNone), admin, audit, nil))
 	s.cfg.accessController = eventDenier{allow: true}
-	require.True(t, s.mayReadEvent(context.Background(), channelsec.Message(ua.MessageSecurityModeNone), &session{}, audit, nil))
+	require.True(t, s.mayReadEvent(context.Background(), channelsec.Message(ua.MessageSecurityModeNone), admin, audit, nil))
+	require.False(t, s.mayReadEvent(context.Background(), channelsec.Message(ua.MessageSecurityModeNone), &session{}, audit, nil))
 	require.False(t, s.mayReadEvent(context.Background(), channelsec.Message(ua.MessageSecurityModeNone), nil, audit, nil))
 	require.True(t, s.mayReadEvent(context.Background(), channelsec.Message(ua.MessageSecurityModeNone), nil, ua.NewNumericNodeID(0, id.BaseEventType), nil))
 }

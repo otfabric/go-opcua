@@ -73,8 +73,7 @@ import (
 //     browseable, readable, writeable and callable by authorized
 //     administrators through an encrypted channel" (§4.4.1): the Methods
 //     and Writes check it themselves; Browse and Read of the Properties are
-//     left to the RolePermissions and AccessRestrictions of the nodes, which
-//     the [RBACAccessController] enforces.
+//     left to the RolePermissions and AccessRestrictions of the nodes.
 //   - A Client Certificate is trusted when the server validated it
 //     successfully ([WithClientTrustList], [WithClientCertificateTrustList],
 //     [WithClientCertificateValidator] or [WithPushManagement]; errors

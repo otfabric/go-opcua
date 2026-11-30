@@ -17,6 +17,7 @@ import (
 	"github.com/otfabric/go-opcua/di/dimethod"
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/fakeclock"
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/internal/testutil/fxtest"
 	"github.com/otfabric/go-opcua/server"
@@ -458,7 +459,7 @@ func TestLockTime(t *testing.T) {
 // which a failed EnableConnections leaves usable).
 func TestControlItemLimit(t *testing.T) {
 	t.Parallel()
-	srv := newServer(t, server.WithPubSub(nil))
+	srv := newServer(t, testutil.AdminRoles(), server.WithPubSub(nil))
 	ns, _, err := fxtest.PrepareControlGroups(srv)
 	require.NoError(t, err)
 	opts := fxserver.ConnectionOptions{Logger: slog.New(slog.DiscardHandler)}
@@ -474,7 +475,7 @@ func TestControlItemLimit(t *testing.T) {
 // Arguments without a value fails EnableConnections.
 func TestControlLockArguments(t *testing.T) {
 	t.Parallel()
-	srv := newServer(t, server.WithPubSub(nil))
+	srv := newServer(t, testutil.AdminRoles(), server.WithPubSub(nil))
 	ns, _, err := fxtest.PrepareControlGroups(srv)
 	require.NoError(t, err)
 	di, err := srv.Namespace(int(ns.DI))

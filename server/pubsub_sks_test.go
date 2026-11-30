@@ -81,7 +81,7 @@ func startSKSServer(t *testing.T, ks *pubsubsec.KeyService, srvOpts []server.Opt
 		}),
 		server.WithRoleMapper(func(tok ua.IdentityToken) []*ua.NodeID {
 			if u, ok := tok.(*ua.UserNameIdentityToken); ok && u.UserName == "alice" {
-				return []*ua.NodeID{ua.RoleAuthenticatedUser.NodeID(), ua.RoleSecurityAdmin.NodeID()}
+				return []*ua.NodeID{ua.RoleSecurityAdmin.NodeID(), ua.RoleConfigureAdmin.NodeID(), ua.RoleSecurityKeyServerAdmin.NodeID()}
 			}
 			return server.DefaultRoleMapper(tok)
 		}),

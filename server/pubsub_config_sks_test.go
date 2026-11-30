@@ -413,7 +413,14 @@ func TestPubSubConfigurationSKS_Authorization(t *testing.T) {
 	require.NoError(t, ks.AddSecurityGroup(pubsubsec.SecurityGroupConfig{SecurityGroupID: "in", SecurityPolicyURI: pubsubsec.PolicyURIAes128CTR,
 		KeyLifetime: time.Hour, SecurityGroupFolder: []string{"have"}}))
 	ac := &denyCalls{}
-	s := startCfgSKS(t, ks, pubsubsec.KeyPusherConfig{}, server.WithAccessController(ac))
+	// Every session configures PubSub, the users the SKS.
+	s := startCfgSKS(t, ks, pubsubsec.KeyPusherConfig{}, server.WithAccessController(ac), server.WithRoleMapper(func(tok ua.IdentityToken) []*ua.NodeID {
+		roles := []*ua.NodeID{ua.RoleConfigureAdmin.NodeID()}
+		if _, ok := tok.(*ua.UserNameIdentityToken); ok {
+			roles = append(roles, ua.RoleSecurityKeyServerAdmin.NodeID())
+		}
+		return roles
+	}))
 	require.NoError(t, s.p.AddPushTarget(pubsubsec.PushTarget{ApplicationURI: "urn:have", EndpointURL: "opc.tcp://h:4840",
 		SecurityPolicyURI: basic256Sha256, RequestedKeyCount: 3, RetryInterval: time.Minute, Folder: []string{"have"}}))
 	_, err := s.p.ConnectSecurityGroup("urn:have", "sg1")

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/internal/testutil/testport"
 
@@ -168,8 +169,8 @@ func (v psVariant) raw() bool { return v.mask&ua.DataSetFieldContentMaskRawData 
 // change of one variable must reach its target without touching the others.
 func TestPubSub_ServerToServerTargetVariables(t *testing.T) {
 	broker := psBroker(t)
-	pubSrv, _ := newServer(t, server.WithPubSub(nil))
-	subSrv, subURL := newServer(t, server.WithPubSub(nil))
+	pubSrv, _ := newServer(t, testutil.AdminRoles(), server.WithPubSub(nil))
+	subSrv, subURL := newServer(t, testutil.AdminRoles(), server.WithPubSub(nil))
 	pubNS := server.NewNodeNameSpace(pubSrv, "urn:pubsub:pub")
 	subNS := server.NewNodeNameSpace(subSrv, "urn:pubsub:sub")
 	pub, sub := pubSrv.PubSub(), subSrv.PubSub()

@@ -373,7 +373,7 @@ func (g *GDS) buildModel() error {
 			}
 			// The RolePermissions of the NodeSet apply besides the checks of
 			// the handler; an application may call the self methods for
-			// itself without a role.
+			// itself without a role (SetCallPrivilege).
 			var out []*ua.Variant
 			if !c.permits(perms) && !selfMethods[mid] {
 				sc = ua.StatusBadUserAccessDenied
@@ -383,6 +383,9 @@ func (g *GDS) buildModel() error {
 			g.audit(ctx, c, mid, args, out, sc)
 			return out, sc
 		})
+		if selfMethods[mid] {
+			g.srv.SetCallPrivilege(dir, g.node(mid), func(_ context.Context, mc *server.MethodCaller) bool { return g.isSelf(mc) })
+		}
 		if _, ok := auditMethods[mid]; ok {
 			g.srv.AuditRefusedCalls(dir, g.node(mid), func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant, sc ua.StatusCode) {
 				g.auditRefused(ctx, mid, args, sc)

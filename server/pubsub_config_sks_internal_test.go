@@ -83,6 +83,7 @@ func TestAuthorizeSKS_Nodes(t *testing.T) {
 	s := h.srv
 	f := &configFile{m: &pubsubModel{s: s}}
 	sess := s.sb.NewSession()
+	sess.roles = []*ua.NodeID{ua.RoleSecurityKeyServerAdmin.NodeID()}
 	ctx := context.WithValue(context.Background(), methodCallerKey{}, &MethodCaller{SessionID: sess.ID,
 		SecurityMode: ua.MessageSecurityModeSignAndEncrypt, Identity: &ua.UserNameIdentityToken{UserName: "admin"},
 		Roles: []*ua.NodeID{ua.RoleSecurityAdmin.NodeID(), ua.RoleConfigureAdmin.NodeID()}})
@@ -97,6 +98,11 @@ func TestAuthorizeSKS_Nodes(t *testing.T) {
 	}
 	require.Equal(t, ua.StatusOK, add())
 	require.Equal(t, ua.StatusOK, push())
+	// The RolePermissions of the Method (Part 14 §8.4, §8.6).
+	sess.roles = []*ua.NodeID{ua.RoleSecurityAdmin.NodeID()}
+	require.Equal(t, ua.StatusBadUserAccessDenied, add())
+	require.Equal(t, ua.StatusBadUserAccessDenied, push())
+	sess.roles = []*ua.NodeID{ua.RoleSecurityKeyServerAdmin.NodeID()}
 	s.cfg.accessController = objectDenier{ua.NewNumericNodeID(0, id.PublishSubscribeSecurityGroups)}
 	require.Equal(t, ua.StatusBadUserAccessDenied, add())
 	require.Equal(t, ua.StatusOK, push())

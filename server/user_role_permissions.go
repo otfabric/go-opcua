@@ -10,8 +10,7 @@ import (
 
 // sessionRoles returns the roles granted to sess. A request without a session
 // has the Anonymous role, which every activated session has (Part 3 §4.9.1):
-// the RBACAccessController checks the RolePermissions of a node against the
-// same set.
+// the RolePermissions of a node are checked against the same set.
 func sessionRoles(sess *session) []*ua.NodeID {
 	var roles []*ua.NodeID
 	if sess != nil {

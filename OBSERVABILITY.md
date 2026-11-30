@@ -94,8 +94,8 @@ SecureChannel and Session service sets and of refused certificates (Part 4
 [server guide](docs/server-guide.md#security-audit-events)), the audit events of the
 GDS NodeSet when a `gds/gdsserver` Global Discovery Server is attached, and
 the events the application reports with `Server.ReportAuditEvent`. They carry
-the user and the arguments of the call, so only sessions an
-`EventAccessController` allows receive them (the `RBACAccessController`: the
-ReceiveEvents permission, which namespace 0 grants to SecurityAdmin). A
+the user and the arguments of the call, so only sessions with the
+ReceiveEvents permission of the event type receive them, which namespace 0
+grants to SecurityAdmin, and that an `EventAccessController` allows. A
 client reads them with an event subscription (`opcua.NewAuditConditionEventFilter`,
 `ParseAuditConditionEvent`) and tags its own calls with `opcua.WithAuditEntryID`.

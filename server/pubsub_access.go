@@ -14,8 +14,8 @@ import (
 // pubsubConfigMethods are the methods of the PubSub configuration model
 // (Part 14 §9.1) that namespace 0 declares without RolePermissions. They
 // receive the RolePermissions of PublishSubscribe.AddConnection, which the
-// standard NodeSet grants to ConfigureAdmin, so that an RBACAccessController
-// restricts all of them alike.
+// standard NodeSet grants to ConfigureAdmin, so that all of
+// them are restricted alike.
 var pubsubConfigMethods = []uint32{
 	id.PubSubStatusTypeEnable,
 	id.PubSubStatusTypeDisable,

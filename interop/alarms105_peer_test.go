@@ -37,6 +37,7 @@ import (
 
 	opcua "github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -91,7 +92,7 @@ type alarms105Peer struct {
 // the v1.05 tests on s=Alarms105.Source, a notifier of the Server object.
 func startAlarms105(t *testing.T, run func(t *testing.T, endpoint, subcmd string, args ...string) adapterResult) *alarms105Peer {
 	t.Helper()
-	endpoint, srv := startGoServerWithOptions(t, server.WithAuditing(true))
+	endpoint, srv := startGoServerWithOptions(t, server.WithAuditing(true), testutil.AdminRoles())
 	_, nsIdx := findNSFromServer(t, srv)
 	ns, err := srv.Namespace(int(nsIdx))
 	if err != nil {

@@ -14,7 +14,7 @@ behaviour you may notice, and the deviations of peers are in
   are not ignored, as OPC 10000-6 Annex F has it ("Not used"): present, they
   restrict the attribute beneath them, and absent they do not open the nodes
   of type definitions and of the models of the OPC Foundation, SelectionListType
-  Variables, nor nodes with RolePermissions that the `DefaultAccessController` does not enforce. This is
+  Variables, nor nodes with RolePermissions under the `DefaultAccessController`. This is
   deliberate; see [docs/security.md](docs/security.md#access-of-imported-nodes).
 - Push certificate management keeps its changes in memory unless
   `PushManagement.Store` is set; `server/pushstore` stores them in a local
@@ -279,8 +279,7 @@ behaviour you may notice, and the deviations of peers are in
   covers a store failure): a library interpretation. The roles of namespace 0
   cannot be removed; Anonymous, AuthenticatedUser and TrustedApplication
   cannot be changed. Browse and Read of the role Properties are limited to
-  administrators only by the `RBACAccessController` (or an own
-  `AccessController`), through the RolePermissions of the nodes, not by the
+  administrators by the RolePermissions of the nodes, not by the
   RoleSet itself (§4.4.1). CustomConfiguration is always FALSE: no vendor-specific
   mapping. The RoleMapper is not called again when a role changes: an active
   session keeps the RoleMapper roles of its last ActivateSession. Thumbprint

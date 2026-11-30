@@ -253,7 +253,7 @@ func TestManagedCredentials_Audit(t *testing.T) {
 	_, sc, _ = credentialCall(t, context.Background(), s, obj, updateCredential, args...)
 	require.Equal(t, ua.StatusBadSecurityModeInsufficient, sc)
 	require.Nil(t, requireRefusedCredential(t, audits(id.KeyCredentialUpdatedAuditEventType))[1].Value())
-	require.Equal(t, ua.StatusBadUserAccessDenied, serviceCall(t, s, obj, updateCredential, args...).StatusCode)
+	require.Equal(t, ua.StatusBadSecurityModeInsufficient, serviceCall(t, s, obj, updateCredential, args...).StatusCode)
 	require.Nil(t, requireRefusedCredential(t, audits(id.KeyCredentialUpdatedAuditEventType))[1].Value())
 	for _, args := range [][]any{{"s3cret"}, {[]byte("s3cret"), "s3cret", "", ""}, {"u", []byte("s"), "", "", "s3cret"}} {
 		serviceCall(t, s, obj, updateCredential, args...)

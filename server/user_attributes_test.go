@@ -123,6 +123,10 @@ func TestUserAttributes_Read(t *testing.T) {
 	// not asked for them.
 	f.srv.cfg.accessController = historyDenier{node: f.method.ID()}
 	require.False(t, f.srv.tellsPermissions())
+	require.EqualValues(t, 0, f.read(t, f.variable, ua.AttributeIDUserAccessLevel), "the RolePermissions")
+	f.variable.mu.Lock()
+	f.variable.rolePermissions = nil
+	f.variable.mu.Unlock()
 	require.EqualValues(t, 0xff, f.read(t, f.variable, ua.AttributeIDUserAccessLevel))
 	f.srv.cfg.accessController = &attributeController{}
 	require.True(t, f.srv.tellsPermissions())
@@ -233,6 +237,9 @@ func TestHistoryPermissions(t *testing.T) {
 		s.cfg.accessController = NewRBACAccessController(s)
 		v.rolePermissions = []*ua.RolePermissionType{{RoleID: ua.RoleAnonymous.NodeID(), Permissions: p}}
 		check("RBAC", p)
+		s.cfg.accessController = DefaultAccessController{}
+		check("native", p)
+		v.rolePermissions = nil
 		var asked []ua.PermissionType
 		s.cfg.accessController = historyController{granted: p, asked: &asked}
 		check("controller", p)

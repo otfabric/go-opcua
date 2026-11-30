@@ -108,6 +108,11 @@ func newApp(host string, port int) (*app, error) {
 		// The connections configure PubSub through the PubSub information
 		// model (Part 14 §9.1.3, CloseAndUpdate §9.1.3.7.6).
 		server.WithPubSub(nil),
+		// Which needs the Role ConfigureAdmin. A server in production gives
+		// it to its administrators.
+		server.WithRoleMapper(func(tok ua.IdentityToken) []*ua.NodeID {
+			return append(server.DefaultRoleMapper(tok), ua.RoleConfigureAdmin.NodeID())
+		}),
 	)
 	if err != nil {
 		return nil, err

@@ -10,15 +10,74 @@ import (
 	"github.com/otfabric/go-opcua/ua"
 )
 
-// checkCall asks the AccessController for a call of the Method methodID on
-// objectID by sess.
+// checkCall checks the RolePermissions and asks the AccessController for a call
+// of the Method methodID on objectID by sess.
 func (s *Server) checkCall(ctx context.Context, sess *session, objectID, methodID *ua.NodeID) ua.StatusCode {
+	if st := s.checkCallPermission(sess, objectID, methodID); st != ua.StatusOK {
+		if st = s.checkCallPrivilege(ctx, sess, objectID, methodID); st != ua.StatusOK {
+			return st
+		}
+	}
 	ac := s.cfg.accessController
 	if st := ac.CheckCall(ctx, sess.handle(), methodID); st != ua.StatusOK {
 		return st
 	}
 	if mac, ok := ac.(MethodAccessController); ok && objectID != nil {
 		return mac.CheckCallMethod(ctx, sess.handle(), objectID, methodID)
+	}
+	return ua.StatusOK
+}
+
+// checkCallPermission checks the permission Call of the Object and of the Method
+// nodes that decide about a call (Part 3 §8.55, Part 4 §5.12.2.2).
+func (s *Server) checkCallPermission(sess *session, objectID, methodID *ua.NodeID) ua.StatusCode {
+	if st := s.checkRolePermission(sess, objectID, ua.PermissionTypeCall); st != ua.StatusOK {
+		return st
+	}
+	for _, n := range s.calledMethods(objectID, methodID) {
+		if st := s.checkRolePermission(sess, n.ID(), ua.PermissionTypeCall); st != ua.StatusOK {
+			return st
+		}
+	}
+	return ua.StatusOK
+}
+
+// CallPrivilege reports whether the caller of a Method has a privilege to call
+// it. It is called outside of other requests and concurrently.
+type CallPrivilege func(ctx context.Context, caller *MethodCaller) bool
+
+// SetCallPrivilege makes privileged decide about the calls of the Method
+// methodID of the Object objectID that the RolePermissions of the Method refuse:
+// for "Privileges which are assigned to Sessions using mechanisms other than the
+// well-known Roles", such as the ApplicationSelfAdmin of a CertificateManager
+// (OPC 10000-12 §7.2), which RolePermissions cannot name. The RolePermissions of
+// the Object, the AccessRestrictions, the [AccessController], an
+// [RBACAccessController] included, and the [Guard]s decide as without it. The
+// UserExecutable Attribute does not tell of it. It holds until another handler
+// of the Method is registered or privileged is nil; call it after registering
+// the handler.
+func (s *Server) SetCallPrivilege(objectID, methodID *ua.NodeID, privileged CallPrivilege) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if privileged == nil {
+		delete(s.callPrivileges, methodKey(objectID, methodID))
+		return
+	}
+	s.callPrivileges[methodKey(objectID, methodID)] = privileged
+}
+
+// checkCallPrivilege checks the CallPrivilege of a call that the
+// RolePermissions refuse: it replaces those of the Method.
+func (s *Server) checkCallPrivilege(ctx context.Context, sess *session, objectID, methodID *ua.NodeID) ua.StatusCode {
+	if objectID == nil || s.checkRolePermission(sess, objectID, ua.PermissionTypeCall) != ua.StatusOK {
+		return ua.StatusBadUserAccessDenied
+	}
+	s.mu.Lock()
+	privileged := s.callPrivileges[methodKey(objectID, methodID)]
+	s.mu.Unlock()
+	caller, ok := MethodCallerFromContext(ctx)
+	if privileged == nil || !ok || !privileged(ctx, caller) {
+		return ua.StatusBadUserAccessDenied
 	}
 	return ua.StatusOK
 }

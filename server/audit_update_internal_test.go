@@ -247,7 +247,7 @@ func auditHistoryUpdateCall(t *testing.T, svc *AttributeService, details ...any)
 			eos[i] = ua.NewExtensionObject(d)
 		}
 	}
-	resp, err := svc.HistoryUpdate(context.Background(), nil, &ua.HistoryUpdateRequest{RequestHeader: reqHeader(), HistoryUpdateDetails: eos}, 1)
+	resp, err := svc.HistoryUpdate(context.Background(), nil, &ua.HistoryUpdateRequest{RequestHeader: adminHeader(svc.srv), HistoryUpdateDetails: eos}, 1)
 	require.NoError(t, err)
 	return resp.(*ua.HistoryUpdateResponse).Results
 }

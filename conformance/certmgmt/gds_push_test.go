@@ -159,13 +159,15 @@ func TestGDSPush_Authorization(t *testing.T) {
 	require.Error(t, err)
 
 	// The method arguments are checked against their declaration.
-	_, g := pushAdminClient(t, url)
-	res, err := anon.Call(ctx, &ua.CallMethodRequest{
-		ObjectID: gds.ServerConfiguration,
-		MethodID: ua.NewNumericNodeID(0, id.ServerConfigurationUpdateCertificate),
-	})
-	require.NoError(t, err)
-	require.Equal(t, ua.StatusBadArgumentsMissing, res.StatusCode)
+	admin, g := pushAdminClient(t, url)
+	for c, want := range map[*opcua.Client]ua.StatusCode{anon: ua.StatusBadUserAccessDenied, admin: ua.StatusBadArgumentsMissing} {
+		res, err := c.Call(ctx, &ua.CallMethodRequest{
+			ObjectID: gds.ServerConfiguration,
+			MethodID: ua.NewNumericNodeID(0, id.ServerConfigurationUpdateCertificate),
+		})
+		require.NoError(t, err)
+		require.Equal(t, want, res.StatusCode)
+	}
 	_, err = g.UpdateCertificate(ctx, &gds.CertificateUpdate{CertificateType: gds.RsaSha256ApplicationCertificateType, Certificate: []byte{1}})
 	require.ErrorIs(t, err, ua.StatusBadCertificateInvalid)
 }

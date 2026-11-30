@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/internal/testutil/conformkit"
 	"github.com/otfabric/go-opcua/pubsub"
@@ -40,7 +41,7 @@ func TestPubSub_ConfigurationStoreRestart(t *testing.T) {
 	st := open()
 	srv, url := conformkit.NewServerPrepared(t, func(srv *server.Server) {
 		x = server.NewNodeNameSpace(srv, "urn:pubsub:store:app").AddNewVariableStringNode("x", 1.5)
-	}, server.WithPubSub(nil), server.WithPubSubStore(st))
+	}, testutil.AdminRoles(), server.WithPubSub(nil), server.WithPubSubStore(st))
 	r := remote.New(newClient(t, url))
 
 	res, err := r.AddPublishedDataItems(ctx, "pds", []string{"x"}, nil, []*ua.PublishedVariableDataType{
@@ -75,7 +76,7 @@ func TestPubSub_ConfigurationStoreRestart(t *testing.T) {
 		server.NewNodeNameSpace(srv, "urn:pubsub:store:other")
 		ns2 = server.NewNodeNameSpace(srv, "urn:pubsub:store:app")
 		ns2.AddNewVariableStringNode("x", 2.5)
-	}, server.WithPubSub(nil), server.WithPubSubStore(st))
+	}, testutil.AdminRoles(), server.WithPubSub(nil), server.WithPubSubStore(st))
 	require.NotEqual(t, x.ID().Namespace(), ns2.ID())
 	r2 := remote.New(newClient(t, url2))
 	require.Equal(t, []string{"conn", "file"}, psNames(t, func() ([]remote.Component, error) { return r2.Connections(ctx) }))

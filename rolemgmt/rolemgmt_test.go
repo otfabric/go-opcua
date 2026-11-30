@@ -114,9 +114,13 @@ func TestRoleErrors(t *testing.T) {
 	_, err := rs.Role(ua.NewNumericNodeID(0, id.ObjectsFolder)).Config(ctx)
 	require.ErrorIs(t, err, ua.StatusBadNotFound)
 
-	// A user without SecurityAdmin.
+	// A user without SecurityAdmin, who does not browse the Property either
+	// (Part 18 §4.4.1).
 	bob := connect(t, url, "bob", "builder")
-	require.ErrorIs(t, New(bob).Role(ua.RoleObserver.NodeID()).SetEndpointsExclude(ctx, false), ua.StatusBadUserAccessDenied)
+	require.ErrorIs(t, New(bob).Role(ua.RoleObserver.NodeID()).SetEndpointsExclude(ctx, false), ua.StatusBadNotFound)
+	st, err := bob.WriteNodeValue(ctx, ua.NewNumericNodeID(0, id.WellKnownRoleObserverEndpointsExclude), false)
+	require.NoError(t, err)
+	require.Equal(t, ua.StatusBadUserAccessDenied, st)
 
 	// A client that is gone.
 	gone := connect(t, url, "alice", "wonderland")

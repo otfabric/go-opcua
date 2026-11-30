@@ -99,6 +99,8 @@ type Server struct {
 	// by the key of methods (AuditRefusedCalls).
 	refusedCalls     map[string]RefusedCallReport
 	refusedObservers map[string]RefusedCallReport
+	// callPrivileges are those of SetCallPrivilege, by the key of methods.
+	callPrivileges map[string]CallPrivilege
 	// files are the FileObjects, whose handles end with their session.
 	files fileRegistry
 	// guards are the Guards of AddGuard: a slice AddGuard replaces, never
@@ -450,6 +452,7 @@ func New(opts ...Option) (*Server, error) {
 		methods:          make(map[string]MethodHandler),
 		refusedCalls:     make(map[string]RefusedCallReport),
 		refusedObservers: make(map[string]RefusedCallReport),
+		callPrivileges:   make(map[string]CallPrivilege),
 		eventItems:       newEventItemRegistry(),
 		alarms:           newAlarmManager(),
 		historyCPs:       newHistoryCPRegistry(nil),
@@ -601,6 +604,7 @@ func newServerNoNS(opts ...Option) (*Server, error) {
 		methods:          make(map[string]MethodHandler),
 		refusedCalls:     make(map[string]RefusedCallReport),
 		refusedObservers: make(map[string]RefusedCallReport),
+		callPrivileges:   make(map[string]CallPrivilege),
 		eventItems:       newEventItemRegistry(),
 		alarms:           newAlarmManager(),
 		historyCPs:       newHistoryCPRegistry(nil),
@@ -721,6 +725,7 @@ func (s *Server) RegisterSerialMethod(objectID, methodID *ua.NodeID, handler Met
 	s.methods[methodKey(objectID, methodID)] = handler
 	delete(s.refusedCalls, methodKey(objectID, methodID))
 	delete(s.refusedObservers, methodKey(objectID, methodID))
+	delete(s.callPrivileges, methodKey(objectID, methodID))
 }
 
 func methodKey(objectID, methodID *ua.NodeID) string {

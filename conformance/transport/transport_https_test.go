@@ -483,8 +483,8 @@ func TestTransportHTTPS_TrustedApplication(t *testing.T) {
 			f, srv, urls := transportServer(t, secureServerOpts(t, opts...)...)
 			addr := urls[ua.TransportProfileHTTPS]
 			require.NoError(t, srv.Node(f.Int32).SetAttribute(ua.AttributeIDRolePermissions, server.DataValueFromValue([]*ua.ExtensionObject{
-				ua.NewExtensionObject(&ua.RolePermissionType{RoleID: ua.RoleAnonymous.NodeID(), Permissions: ua.PermissionTypeRead}),
-				ua.NewExtensionObject(&ua.RolePermissionType{RoleID: ua.RoleTrustedApplication.NodeID(), Permissions: ua.PermissionTypeRead}),
+				ua.NewExtensionObject(&ua.RolePermissionType{RoleID: ua.RoleAnonymous.NodeID(), Permissions: ua.PermissionTypeBrowse}),
+				ua.NewExtensionObject(&ua.RolePermissionType{RoleID: ua.RoleTrustedApplication.NodeID(), Permissions: ua.PermissionTypeBrowse}),
 			})))
 			roles := func(c *opcua.Client) []string {
 				v, err := c.Node(f.Int32).Attribute(context.Background(), ua.AttributeIDUserRolePermissions)

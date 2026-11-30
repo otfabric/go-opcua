@@ -12,6 +12,7 @@ import (
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
@@ -309,7 +310,7 @@ func (a *auditStream) next(t *testing.T, typ uint32) *opcua.AuditConditionEvent 
 // Audit events (Part 9 §5.10) of the condition methods, with the
 // AuditEventType fields and the ClientAuditEntryId of the request.
 func TestAlarms_AuditEvents(t *testing.T) {
-	e := newAlarmEnv(t, server.WithAuditing(true), server.ApplicationURI("urn:conformance:audit"))
+	e := newAlarmEnv(t, server.WithAuditing(true), testutil.AdminRoles(), server.ApplicationURI("urn:conformance:audit"))
 	ctx := context.Background()
 	require.True(t, e.srv.Auditing())
 	dv, err := e.c.ReadValue(ctx, ua.NewNumericNodeID(0, id.ServerAuditing))
@@ -376,11 +377,17 @@ func TestAlarms_AuditEvents(t *testing.T) {
 	require.Equal(t, false, dv.Value.Value())
 }
 
-// With the RBACAccessController only sessions with the ReceiveEvents
-// permission of the audit event types (SecurityAdmin) receive audit events.
+// Only sessions with the ReceiveEvents permission of the audit event types (SecurityAdmin) receive audit events.
 func TestAlarms_AuditEventsRBAC(t *testing.T) {
+	for name, opts := range map[string][]server.Option{"default": nil, "rbac": {server.WithAccessController(server.NewRBACAccessController(nil))}} {
+		t.Run(name, func(t *testing.T) { testAuditEventRoles(t, opts...) })
+	}
+}
+
+func testAuditEventRoles(t *testing.T, opts ...server.Option) {
+	t.Helper()
 	roleFor := map[string]ua.WellKnownRole{"sam": ua.RoleSecurityAdmin, "olivia": ua.RoleOperator}
-	e := newAlarmEnv(t, server.WithAuditing(true),
+	e := newAlarmEnv(t, append([]server.Option{server.WithAuditing(true),
 		server.EnableAuthMode(ua.UserTokenTypeUserName),
 		server.AllowUsernameOnNone(),
 		server.WithUsernameValidator(func(user, pass string) error {
@@ -394,8 +401,7 @@ func TestAlarms_AuditEventsRBAC(t *testing.T) {
 				return []*ua.NodeID{roleFor[u.UserName].NodeID()}
 			}
 			return server.DefaultRoleMapper(tok)
-		}),
-		server.WithAccessController(server.NewRBACAccessController(nil)))
+		})}, opts...)...)
 	ep := endpointFor(t, e.url, ua.SecurityPolicyURINone, ua.MessageSecurityModeNone)
 	login := func(user string) *opcua.Client {
 		return newClient(t, e.url, opcua.SecurityFromEndpoint(ep, ua.UserTokenTypeUserName), opcua.AuthUsername(user, user+"-pw"))

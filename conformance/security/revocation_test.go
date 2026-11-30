@@ -13,6 +13,7 @@ import (
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/internal/testutil/conformkit"
 	"github.com/otfabric/go-opcua/internal/testutil/testpki"
@@ -264,6 +265,7 @@ func revocationServerOpts(t *testing.T) []server.Option {
 		server.EnableSecurity(ua.SecurityPolicyURIECCNistP256, ua.MessageSecurityModeSignAndEncrypt),
 		server.EnableAuthMode(ua.UserTokenTypeCertificate),
 		server.WithAuditing(true),
+		testutil.AdminRoles(), // the watcher receives audit events
 	}
 }
 

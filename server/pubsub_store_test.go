@@ -47,7 +47,7 @@ func startPSStore(t *testing.T, backend fxstore.Store, uris []string, opts ...se
 	require.NoError(t, err)
 	cleanup.Register(t, func() { _ = st.Close() })
 	all := append([]server.Option{server.EndPoint("localhost", 0), server.InsecureNoSecurity(),
-		server.EnableAuthMode(ua.UserTokenTypeAnonymous), server.WithPubSub(nil), server.WithPubSubStore(st)}, opts...)
+		server.EnableAuthMode(ua.UserTokenTypeAnonymous), testutil.AdminRoles(), server.WithPubSub(nil), server.WithPubSubStore(st)}, opts...)
 	srv, err := server.New(all...)
 	require.NoError(t, err)
 	for _, u := range uris {
@@ -782,7 +782,7 @@ func TestPubSubStoreNamespaceIndex(t *testing.T) {
 // without a store and is Bad_NotSupported without PubSub.
 func TestPubSubStoreWithoutStore(t *testing.T) {
 	t.Parallel()
-	srv, _ := testutil.NewTestServer(t, server.WithPubSub(nil))
+	srv, _ := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(nil))
 	require.NoError(t, srv.PersistPubSubConfiguration(context.Background()))
 	plain, _ := testutil.NewTestServer(t)
 	require.ErrorIs(t, plain.PersistPubSubConfiguration(context.Background()), ua.StatusBadNotSupported)
@@ -860,7 +860,7 @@ func TestPubSubStoreConcurrent(t *testing.T) {
 // PubSubConfigurationHook refuses is undone, without a store too.
 func TestPubSubHookRefusesRootDisable(t *testing.T) {
 	t.Parallel()
-	srv, url := testutil.NewTestServer(t, server.WithPubSub(nil))
+	srv, url := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(nil))
 	h := &recordingHook{}
 	srv.SetPubSubConfigurationHook(h)
 	h.set(ua.StatusBadInvalidState, false)

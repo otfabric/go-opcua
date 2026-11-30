@@ -28,11 +28,10 @@ import (
 // same function (Part 9 §5.10.1). The Server object's Auditing Property tells
 // whether auditing is on.
 //
-// Audit events carry the user and the arguments of the call: an
-// AccessController that implements [EventAccessController] (the
-// RBACAccessController does, with the ReceiveEvents permission of the event
-// type, which namespace 0 grants to SecurityAdmin only) decides which
-// sessions receive them.
+// Audit events carry the user and the arguments of the call: a session
+// receives those whose event type gives it the ReceiveEvents permission, which
+// namespace 0 grants to SecurityAdmin only (Part 3 §8.55). An AccessController
+// that implements [EventAccessController] may withhold more.
 
 // WithAuditing turns the audit events on or off (default off).
 func WithAuditing(enabled bool) Option {
@@ -63,9 +62,8 @@ func (s *Server) bindAuditing() {
 }
 
 // EventAccessController is an [AccessController] that also decides which
-// sessions receive the events of a type. The server asks it for audit
-// events; without it every session that monitors the notifier receives
-// them. An [EventSourceAccessController] decides about every event.
+// sessions receive the events of a type. The server asks it for the audit
+// events that the RolePermissions give the session. An [EventSourceAccessController] decides about every event.
 type EventAccessController interface {
 	CheckReceiveEvents(ctx context.Context, session *Session, eventType *ua.NodeID) ua.StatusCode
 }
@@ -153,9 +151,19 @@ func (s *Server) mayReceiveEvent(ctx context.Context, sess *session, ch channels
 			return false
 		}
 	}
-	if eac, ok := s.cfg.accessController.(EventAccessController); ok && (audit || s.isAuditEventType(eventType)) {
-		if sess == nil || eac.CheckReceiveEvents(ctx, sess.handle(), eventType) != ua.StatusOK {
+	for _, nid := range []*ua.NodeID{eventType, sourceNode} {
+		if s.checkRolePermission(sess, nid, ua.PermissionTypeReceiveEvents) != ua.StatusOK {
 			return false
+		}
+	}
+	if audit || s.isAuditEventType(eventType) {
+		if s.checkReceiveAudit(sess, eventType) != ua.StatusOK {
+			return false
+		}
+		if eac, ok := s.cfg.accessController.(EventAccessController); ok {
+			if sess == nil || eac.CheckReceiveEvents(ctx, sess.handle(), eventType) != ua.StatusOK {
+				return false
+			}
 		}
 	}
 	if esac, ok := s.cfg.accessController.(EventSourceAccessController); ok {

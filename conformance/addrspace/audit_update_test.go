@@ -11,6 +11,7 @@ import (
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
@@ -67,7 +68,7 @@ func nextAudit(t *testing.T, ch <-chan []*ua.Variant) []*ua.Variant {
 
 func TestAudit_Write(t *testing.T) {
 	parallel(t)
-	c, f, _, _ := setupWith(t, nil, server.WithAuditing(true))
+	c, f, _, _ := setupWith(t, nil, server.WithAuditing(true), testutil.AdminRoles())
 	ctx := context.Background()
 	ch := watchAudit(t, c, id.AuditWriteUpdateEventType, "SourceName", "Status", "SourceNode", "AttributeId", "OldValue", "NewValue")
 
@@ -93,7 +94,7 @@ func TestAudit_Write(t *testing.T) {
 
 func TestAudit_WriteOff(t *testing.T) {
 	parallel(t)
-	c, f, _, _ := setupWith(t, nil, server.WithAuditing(true), server.WithChangeAuditing(false))
+	c, f, _, _ := setupWith(t, nil, server.WithAuditing(true), testutil.AdminRoles(), server.WithChangeAuditing(false))
 	ch := watchAudit(t, c, id.AuditWriteUpdateEventType, "SourceName")
 	writeInt32(t, c, f.Int32, 1)
 	select {
@@ -105,7 +106,7 @@ func TestAudit_WriteOff(t *testing.T) {
 
 func TestAudit_NodeManagement(t *testing.T) {
 	parallel(t)
-	c, f, _, _ := setupWith(t, nil, server.WithAuditing(true), server.EnableNodeManagement())
+	c, f, _, _ := setupWith(t, nil, server.WithAuditing(true), testutil.AdminRoles(), server.EnableNodeManagement())
 	ctx := context.Background()
 	adds := watchAudit(t, c, id.AuditAddNodesEventType, "SourceName", "Status", "SourceNode", "NodesToAdd")
 	deletes := watchAudit(t, c, id.AuditDeleteNodesEventType, "SourceName", "Status", "NodesToDelete")

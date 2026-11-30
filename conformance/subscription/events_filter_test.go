@@ -103,7 +103,7 @@ func (r *eventRig) collectUntil(sentinelHandle uint32, sentinel any) map[uint32]
 
 func eventSetup(t *testing.T) (*testutil.Fixture, string) {
 	t.Helper()
-	srv, url := newServer(t)
+	srv, url := newServer(t, testutil.AdminRoles())
 	return testutil.AddFixture(t, srv), url
 }
 

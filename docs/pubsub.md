@@ -379,11 +379,11 @@ ActiveMQ Artemis.
   clients can change it with AddConnection, AddWriterGroup,
   AddPublishedDataItems, AddDataSetWriter, AddReaderGroup, AddDataSetReader,
   the Remove methods and Enable / Disable on every Status object.
-  `server.WithPubSubAuthorizer` decides who may call them (default: every
-  session the AccessController lets call them, as open62541; the
-  `RBACAccessController` allows ConfigureAdmin only, the RolePermissions the
+  They need the Role ConfigureAdmin, by the RolePermissions the
   standard NodeSet gives AddConnection and the server gives every other
-  configuration method). An argument that is not the Structure its Method
+  configuration method, and the AccessController to allow the call;
+  `server.WithPubSubAuthorizer` may refuse more. Give Clients the Role with
+  `server.WithRoleMapper` or `server.WithRoleManagement`. An argument that is not the Structure its Method
   declares is `Bad_InvalidArgument` with `Bad_TypeMismatch` in the
   inputArgumentResults; RemovePublishedDataSet, RemoveDataSetWriter and
   RemoveDataSetReader answer `Bad_NodeIdUnknown` for an unknown NodeId and
@@ -424,7 +424,7 @@ ActiveMQ Artemis.
   `DataSetReaderProperties` show a property whose name contains `password` or
   `secret` with a null value (the MQTT and AMQP broker password); the runtime
   keeps the real value. The PubSubConfiguration file returns the full
-  configuration: restrict it with RBAC or `WithPubSubAuthorizer`.
+  configuration, to ConfigureAdmin (RolePermissions).
 
 By default the configuration lives in memory: what clients change with these
 Methods or the PubSubConfiguration file is gone after a restart.
@@ -1120,8 +1120,7 @@ comes first, sets any credentials in the `transport.Config`.
   EndpointUrls have TLS.
 - Each has an Object in the KeyCredentialConfiguration folder (Part 12 §8.6.4,
   §8.6.5) with ResourceUri, ProfileUri, EndpointUrls and ServiceStatus, whose RolePermissions
-  are for SecurityAdmin and ConfigureAdmin (the `DefaultAccessController` does
-  not enforce them). The secret and the CredentialId are in no node, event, log
+  are for SecurityAdmin and ConfigureAdmin. The secret and the CredentialId are in no node, event, log
   or error; `pubsub.KeyCredential` prints and marshals without the secret.
 - `Server.SetKeyCredential` replaces the CredentialId and the secret. A
   connection that is open keeps the ones it has until it is opened again, also
@@ -1140,8 +1139,8 @@ comes first, sets any credentials in the `transport.Config`.
   have an existing secret sent elsewhere. The secret is plain inside the encrypted
   channel: GetEncryptingKey, which is optional, is not served. The audit events
   (§8.6.9, §8.6.10) do not have the secret, and the option needs an
-  `EventAccessController` (the `RBACAccessController`), which keeps them from
-  others than SecurityAdmin.
+  `EventAccessController` (the `RBACAccessController` is one); the
+  RolePermissions of the event types keep them from others than SecurityAdmin.
 - A PubSubConnection with one of the two is in the Error state, and nothing is
   opened, while neither the hook nor a KeyCredential gives credentials: no Username, no `username`
   connection property and no TLS client certificate (§6.4.2.2.2). It tries again

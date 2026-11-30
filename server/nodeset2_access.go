@@ -105,9 +105,9 @@ func (s *Server) importAccess(nodes *nodeset.Set) {
 //     InstanceDeclaration begins with its Attributes (Part 3 §6.4.2);
 //   - a SelectionListType Variable, whose RestrictToList (Part 5 §7.18) is
 //     the application's to enforce;
-//   - a Node with RolePermissions, its own or the default ones, that the
-//     DefaultAccessController, also one that another type embeds, does not
-//     enforce.
+//   - a Node with RolePermissions, its own or the default ones, under the
+//     DefaultAccessController, also one that another type embeds: the
+//     application opens it.
 func (s *Server) protectedNode(n *Node, x *nodeset.Node) bool {
 	if n.ID().Namespace() == 0 || s.namespaceOfFoundation(n.BrowseName().NamespaceIndex) {
 		return true

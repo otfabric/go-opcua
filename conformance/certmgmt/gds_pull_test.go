@@ -64,7 +64,7 @@ func gdsPullServer(t *testing.T, cfg gdsserver.Config, opts ...server.Option) (*
 		}),
 		server.WithRoleMapper(func(tok ua.IdentityToken) []*ua.NodeID {
 			if _, ok := tok.(*ua.UserNameIdentityToken); ok {
-				return []*ua.NodeID{ua.RoleAuthenticatedUser.NodeID(), g.Load().DiscoveryAdminRole(), g.Load().CertificateAuthorityAdminRole()}
+				return []*ua.NodeID{ua.RoleAuthenticatedUser.NodeID(), g.Load().DiscoveryAdminRole(), g.Load().CertificateAuthorityAdminRole(), ua.RoleSecurityAdmin.NodeID()}
 			}
 			return server.DefaultRoleMapper(tok)
 		}),
@@ -171,9 +171,11 @@ func TestGDSPull_AddressSpace(t *testing.T) {
 	require.Empty(t, types.Value.Value(), "the DefaultUserTokenGroup issues no certificates")
 
 	// The RolePermissions of the GDS NodeSet (Part 12 §7.2): Call on
-	// StartSigningRequest for the CertificateAuthorityAdmin.
-	rp, err := c.Read(ctx, &ua.ReadRequest{NodesToRead: []*ua.ReadValueID{{
-		NodeID: ua.NewNumericNodeID(ns, gdsid.DirectoryStartSigningRequest), AttributeID: ua.AttributeIDRolePermissions}}})
+	// StartSigningRequest for the CertificateAuthorityAdmin. No Role reads the
+	// RolePermissions, a Session those of its Roles.
+	sc, _ := gdsPullClient(t, url, true)
+	rp, err := sc.Read(ctx, &ua.ReadRequest{NodesToRead: []*ua.ReadValueID{{
+		NodeID: ua.NewNumericNodeID(ns, gdsid.DirectoryStartSigningRequest), AttributeID: ua.AttributeIDUserRolePermissions}}})
 	require.NoError(t, err)
 	require.Equal(t, ua.StatusOK, rp.Results[0].Status)
 	call := false
@@ -185,10 +187,14 @@ func TestGDSPull_AddressSpace(t *testing.T) {
 	}
 	require.True(t, call)
 
-	// The methods declare their arguments (Part 3 §5.7.1).
-	args, err := c.ReadValue(ctx, ua.NewNumericNodeID(ns, gdsid.DirectoryRegisterApplicationInputArguments))
+	// The methods declare their arguments (Part 3 §5.7.1). The NodeSet grants
+	// Browse on the Property, not Read.
+	argsID := ua.NewNumericNodeID(ns, gdsid.DirectoryRegisterApplicationInputArguments)
+	args, err := sc.Read(ctx, &ua.ReadRequest{NodesToRead: []*ua.ReadValueID{
+		{NodeID: argsID, AttributeID: ua.AttributeIDDataType}, {NodeID: argsID, AttributeID: ua.AttributeIDValue}}})
 	require.NoError(t, err)
-	require.Len(t, args.Value.Value(), 1)
+	require.True(t, ua.NewNumericNodeID(0, id.Argument).Equal(args.Results[0].Value.Value().(*ua.NodeID)))
+	require.Equal(t, ua.StatusBadUserAccessDenied, args.Results[1].Status)
 }
 
 // TestGDSPull_Lifecycle: register, request, approve, finish, use and

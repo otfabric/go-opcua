@@ -162,6 +162,9 @@ func (s *Server) checkReadAttribute(ctx context.Context, sess *session, nid *ua.
 	if st := s.push.checkRead(sess, nid); st != ua.StatusOK {
 		return st
 	}
+	if st := s.checkRolePermission(sess, nid, readPermission(attr)); st != ua.StatusOK {
+		return st
+	}
 	if ac := s.attributeAccess(attr); ac != nil {
 		return ac.CheckReadAttribute(ctx, sess.handle(), nid, attr)
 	}
@@ -192,6 +195,9 @@ func (s *Server) checkWriteAttribute(ctx context.Context, sess *session, nid *ua
 // for an operation.
 func (s *Server) mayWriteAttribute(ctx context.Context, sess *session, nid *ua.NodeID, attr ua.AttributeID) ua.StatusCode {
 	if st := s.diag.checkWrite(sess, nid); st != ua.StatusOK {
+		return st
+	}
+	if st := s.checkRolePermission(sess, nid, writePermission(attr)); st != ua.StatusOK {
 		return st
 	}
 	if ac := s.attributeAccess(attr); ac != nil {
@@ -244,31 +250,43 @@ var historyUpdatePermissions = []ua.PermissionType{ua.PermissionTypeInsertHistor
 
 // mayReadHistory is checkRead for the history of a node.
 func (s *Server) mayReadHistory(ctx context.Context, sess *session, nid *ua.NodeID) ua.StatusCode {
-	ac := s.historyAccess()
-	if ac == nil {
-		if st := s.checkRead(ctx, sess, nid); st != ua.StatusOK {
-			return st
-		}
-		if rbac := s.embeddedRBAC(); rbac != nil {
-			return rbac.History().CheckReadHistory(ctx, sess.handle(), nid)
-		}
-		return ua.StatusOK
-	}
 	if st := s.diag.checkRead(sess, nid); st != ua.StatusOK {
 		return st
 	}
 	if st := s.push.checkRead(sess, nid); st != ua.StatusOK {
 		return st
 	}
-	return ac.CheckReadHistory(ctx, sess.handle(), nid)
+	if st := s.checkRolePermission(sess, nid, ua.PermissionTypeReadHistory); st != ua.StatusOK {
+		return st
+	}
+	if ac := s.historyAccess(); ac != nil {
+		return ac.CheckReadHistory(ctx, sess.handle(), nid)
+	}
+	if st := s.cfg.accessController.CheckRead(ctx, sess.handle(), nid); st != ua.StatusOK {
+		return st
+	}
+	if rbac := s.embeddedRBAC(); rbac != nil {
+		return rbac.History().CheckReadHistory(ctx, sess.handle(), nid)
+	}
+	return ua.StatusOK
 }
 
 // mayUpdateHistory is mayWriteAttribute for an update of the history of a node
 // that needs the permissions required.
 func (s *Server) mayUpdateHistory(ctx context.Context, sess *session, nid *ua.NodeID, required ua.PermissionType) ua.StatusCode {
+	if st := s.diag.checkWrite(sess, nid); st != ua.StatusOK {
+		return st
+	}
+	for _, p := range historyUpdatePermissions {
+		if required&p != 0 {
+			if st := s.checkRolePermission(sess, nid, p); st != ua.StatusOK {
+				return st
+			}
+		}
+	}
 	ac := s.historyAccess()
 	if ac == nil {
-		if st := s.mayWriteAttribute(ctx, sess, nid, ua.AttributeIDValue); st != ua.StatusOK {
+		if st := s.cfg.accessController.CheckWrite(ctx, sess.handle(), nid); st != ua.StatusOK {
 			return st
 		}
 		rbac := s.embeddedRBAC()
@@ -276,9 +294,6 @@ func (s *Server) mayUpdateHistory(ctx context.Context, sess *session, nid *ua.No
 			return ua.StatusOK
 		}
 		ac = rbac.History()
-	}
-	if st := s.diag.checkWrite(sess, nid); st != ua.StatusOK {
-		return st
 	}
 	for _, p := range historyUpdatePermissions {
 		if required&p != 0 {
@@ -330,6 +345,9 @@ func (s *Server) checkBrowse(ctx context.Context, sess *session, nid *ua.NodeID)
 	// "The TransactionDiagnostics Object is only visible to Clients with
 	// access to the SecurityAdmin Role" (Part 12 §7.10.3).
 	if st := s.push.checkRead(sess, nid); st != ua.StatusOK {
+		return st
+	}
+	if st := s.checkRolePermission(sess, nid, ua.PermissionTypeBrowse); st != ua.StatusOK {
 		return st
 	}
 	return s.cfg.accessController.CheckBrowse(ctx, sess.handle(), nid)

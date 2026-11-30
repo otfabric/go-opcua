@@ -37,7 +37,7 @@ func TestChaosPubSubConfigurationFile(t *testing.T) {
 	wd := newWatchdog(t)
 	udp := func() string { return fmt.Sprintf("opc.udp://127.0.0.1:%d", testport.UDP(t)) }
 	action := pubsub.PublishedActions("Calc", []pubsub.Field{{Name: "A", Type: ua.TypeIDInt32}}, nil, pubsub.ActionTargetOf(1, "Run"))
-	srv, surl := testutil.NewTestServer(t, server.WithPubSub(pubsub.NewConfiguration([]*ua.PublishedDataSetDataType{action},
+	srv, surl := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(pubsub.NewConfiguration([]*ua.PublishedDataSetDataType{action},
 		pubsub.AttachWriterGroups(pubsub.UDPConnection("Base", udp(), uint16(1)),
 			pubsub.WriterGroup("Actions", 1, 100*time.Millisecond, pubsub.DataSetWriter("CalcWriter", 1, "Calc"))))))
 	rt := srv.PubSub()

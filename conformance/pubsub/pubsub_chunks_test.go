@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/pubsub/remote"
 	"github.com/otfabric/go-opcua/pubsub/uadp"
@@ -33,8 +34,8 @@ func psBig(tag string, n int) string {
 func TestPubSub_ChunkedUDPServerToServer(t *testing.T) {
 	parallel(t)
 	ring := psRing(t, "sg")
-	pubSrv, _ := newServer(t, server.WithPubSub(nil, pubsub.WithKeySource("sg", ring)))
-	subSrv, subURL := newServer(t, server.WithPubSub(nil, pubsub.WithKeySource("sg", ring)))
+	pubSrv, _ := newServer(t, testutil.AdminRoles(), server.WithPubSub(nil, pubsub.WithKeySource("sg", ring)))
+	subSrv, subURL := newServer(t, testutil.AdminRoles(), server.WithPubSub(nil, pubsub.WithKeySource("sg", ring)))
 	pubNS := server.NewNodeNameSpace(pubSrv, "urn:pubsub:chunks:pub")
 	subNS := server.NewNodeNameSpace(subSrv, "urn:pubsub:chunks:sub")
 	pub, sub := pubSrv.PubSub(), subSrv.PubSub()
@@ -141,8 +142,8 @@ func TestPubSub_ChunkedUDPServerToServer(t *testing.T) {
 // server shows the learned DataSetMetaData in its information model.
 func TestPubSub_DiscoveryServerPublisher(t *testing.T) {
 	parallel(t)
-	pubSrv, _ := newServer(t, server.WithPubSub(nil))
-	_, subURL := newServer(t, server.WithPubSub(nil))
+	pubSrv, _ := newServer(t, testutil.AdminRoles(), server.WithPubSub(nil))
+	_, subURL := newServer(t, testutil.AdminRoles(), server.WithPubSub(nil))
 	ns := server.NewNodeNameSpace(pubSrv, "urn:pubsub:discovery:pub")
 	pub := pubSrv.PubSub()
 	ctx := context.Background()

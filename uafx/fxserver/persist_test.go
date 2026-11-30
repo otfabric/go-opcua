@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/fxtest"
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/pubsub/remote"
@@ -590,7 +591,7 @@ func TestPersistenceStart(t *testing.T) {
 	require.NoError(t, err)
 	_, err = d.Apply(ctx, fxstore.Batch{Puts: map[string][]byte{"x": {1}}})
 	require.NoError(t, err)
-	srv := newServer(t, server.WithPubSub(nil))
+	srv := newServer(t, testutil.AdminRoles(), server.WithPubSub(nil))
 	ns, _, err := fxtest.PrepareConnections(srv)
 	require.NoError(t, err)
 	_, err = fxserver.EnableConnections(srv, ns, fxserver.ConnectionOptions{Store: mem})
@@ -1511,7 +1512,7 @@ func TestRestoreUndoneOnStartFailure(t *testing.T) {
 			}
 			f.stop(t)
 
-			srv := newServer(t, server.WithPubSub(nil))
+			srv := newServer(t, testutil.AdminRoles(), server.WithPubSub(nil))
 			ns, idx, err := fxtest.PrepareConnections(srv)
 			require.NoError(t, err)
 			boom := errors.New("injected")

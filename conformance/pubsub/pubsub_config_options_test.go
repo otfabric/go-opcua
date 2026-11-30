@@ -10,6 +10,7 @@ import (
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/conformkit"
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/pubsub/remote"
@@ -32,7 +33,7 @@ func psKeyCredential() server.KeyCredential {
 // (OPC 10000-14 §6.2.12.4).
 func TestPubSub_ConfigurationTopOptions(t *testing.T) {
 	parallel(t)
-	_, url := newServer(t, server.WithPubSub(nil),
+	_, url := newServer(t, testutil.AdminRoles(), server.WithPubSub(nil),
 		server.WithPubSubDefaultSecurityKeyServices(&ua.EndpointDescription{
 			Server:       &ua.ApplicationDescription{ApplicationURI: "urn:sks", ApplicationType: ua.ApplicationTypeServer},
 			SecurityMode: ua.MessageSecurityModeSignAndEncrypt,
@@ -51,7 +52,7 @@ func TestPubSub_ConfigurationTopOptions(t *testing.T) {
 func TestPubSub_KeyCredentials(t *testing.T) {
 	parallel(t)
 	ctx := context.Background()
-	_, url := newServer(t, server.WithPubSub(nil), server.WithKeyCredentials(psKeyCredential()))
+	_, url := newServer(t, testutil.AdminRoles(), server.WithPubSub(nil), server.WithKeyCredentials(psKeyCredential()))
 	c := newClient(t, url)
 	objs, err := c.Node(ua.NewNumericNodeID(0, id.KeyCredentialConfiguration)).ReferencedNodes(ctx, id.HasComponent, ua.BrowseDirectionForward, ua.NodeClassObject, true)
 	require.NoError(t, err)
@@ -81,7 +82,7 @@ func TestPubSub_ManagedKeyCredentials(t *testing.T) {
 	parallel(t)
 	ctx := context.Background()
 	saved := make(chan []server.KeyCredential, 4)
-	_, url := newServer(t, conformkit.SecureServerOpts(t, server.WithPubSub(nil),
+	_, url := newServer(t, conformkit.SecureServerOpts(t, testutil.AdminRoles(), server.WithPubSub(nil),
 		server.EnableAuthMode(ua.UserTokenTypeUserName),
 		server.WithUsernameValidator(conformkit.UserValidator),
 		server.WithAccessController(server.NewRBACAccessController(nil)),

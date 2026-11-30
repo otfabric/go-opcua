@@ -55,7 +55,7 @@ func (s *MethodService) Call(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 		}
 		if m.MethodID != nil {
 			var allowed ua.StatusCode
-			outside(ctx, func(ctx context.Context) { allowed = s.srv.checkCall(ctx, sess, m.ObjectID, m.MethodID) })
+			outside(mctx, func(ctx context.Context) { allowed = s.srv.checkCall(ctx, sess, m.ObjectID, m.MethodID) })
 			if allowed == ua.StatusOK {
 				allowed = s.srv.callable(s.srv.requestSecurity(sess, sc), m.ObjectID, m.MethodID)
 			}

@@ -50,7 +50,9 @@ func TestServerObjectVariablesNotWritable(t *testing.T) {
 		{"RedundancySupport", id.ServerServerRedundancyRedundancySupport, int32(1)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			require.Equal(t, ua.StatusBadNotWritable, ns0Write(t, s, tc.id, tc.v))
+			// Their RolePermissions grant Write to the administrators only.
+			require.Equal(t, ua.StatusBadUserAccessDenied, ns0Write(t, s, tc.id, tc.v))
+			require.Equal(t, ua.StatusBadNotWritable, ns0Write(t, s, tc.id, tc.v, adminHeader(s)))
 			n := s.Node(ua.NewNumericNodeID(0, tc.id))
 			require.NotNil(t, n)
 			al, err := n.Attribute(ua.AttributeIDAccessLevel)

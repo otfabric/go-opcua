@@ -330,10 +330,12 @@ type pullHandler = func(args []*ua.Variant) ([]*ua.Variant, ua.StatusCode)
 func fakeGDS(t *testing.T, hs map[uint32]pullHandler) *gds.PullClient {
 	t.Helper()
 	p := pki(t)
+	var caAdmin atomic.Pointer[ua.NodeID]
 	srv, err := server.New(
 		server.EndPoint("localhost", 0),
 		server.Certificate(p.ServerCert),
 		server.PrivateKey(p.ServerKey),
+		server.WithRoleMapper(func(ua.IdentityToken) []*ua.NodeID { return []*ua.NodeID{caAdmin.Load()} }),
 		server.InsecureNoSecurity(),
 		server.EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSignAndEncrypt),
 		server.EnableAuthMode(ua.UserTokenTypeAnonymous),
@@ -342,6 +344,7 @@ func fakeGDS(t *testing.T, hs map[uint32]pullHandler) *gds.PullClient {
 	// The real information model, with the methods replaced.
 	g, err := gdsserver.Attach(srv, gdsserver.Config{CertificateTypes: []*ua.NodeID{gds.EccNistP256ApplicationCertificateType}, Logger: slog.New(slog.DiscardHandler)})
 	require.NoError(t, err)
+	caAdmin.Store(g.CertificateAuthorityAdminRole())
 	for m, h := range hs {
 		srv.RegisterMethod(ua.NewNumericNodeID(g.Namespace(), gdsid.Directory), ua.NewNumericNodeID(g.Namespace(), m),
 			func(_ context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
