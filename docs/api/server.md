@@ -5788,6 +5788,11 @@ type Server struct {
 	// histEventsAll marks the notifiers whose event history stores whole
 	// events (EnableEventHistory without a filter), keyed by NodeID.String().
 
+	// overTLS has the channelsec.Security of the virtual channels
+	// (newVirtualChannels) by their *uasc.SecureChannel, as long as they are
+	// open. Nothing else enters it: no header, no URL and no option of the
+	// application.
+
 	// rcMu guards the reverse connect targets. rcCtx is the context of the
 	// running server (nil before Start) and rcClosed is set by Close.
 
