@@ -245,8 +245,13 @@ func TestServerEphemeralKey(t *testing.T) {
 
 	// A key is used once.
 	s := &Session{serverEphemeralKey: public}
-	require.Equal(t, public, s.takeServerEphemeralKey())
-	require.Nil(t, s.takeServerEphemeralKey())
+	require.Equal(t, public, s.takeServerEphemeralKey(""))
+	require.Nil(t, s.takeServerEphemeralKey(""))
+
+	// It is for one security policy.
+	s = &Session{serverEphemeralKey: public, ephemeralKeyPolicy: uri}
+	require.Nil(t, s.takeServerEphemeralKey(ua.SecurityPolicyURIECCNistP384))
+	require.Equal(t, public, s.takeServerEphemeralKey(uri))
 }
 
 // TestActivateSessionClearIssuedToken: an issued token whose policy is None is

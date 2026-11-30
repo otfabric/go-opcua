@@ -258,6 +258,18 @@ type Client struct {
 	// list of cached atomicNamespaces on the server
 	atomicNamespaces atomic.Value // []string
 
+	// userMu guards resumeUser, and Session.user of the client's session
+	// against the loss of that session (setUser, dropSession).
+	userMu sync.Mutex
+	// resumeUser is the identity that Impersonate gave the session the
+	// client has lost; a recovery creates the next session with it.
+	resumeUser *sessionUser
+
+	// renewTokens is closed when Impersonate brings the first
+	// IssuedTokenSource: the token renewal waits for it.
+	renewTokens     chan struct{}
+	renewTokensOnce sync.Once
+
 	// monitorOnce ensures only one connection monitor is running
 	monitorOnce sync.Once
 
@@ -330,6 +342,7 @@ func NewClient(endpoint string, opts ...Option) (*Client, error) {
 		monitorDone:  make(chan struct{}),
 		subRecoverCh: make(chan struct{}, 1),
 		serverStates: make(chan serverStateRead),
+		renewTokens:  make(chan struct{}),
 		sechanErr:    make(chan error, 1),
 		gaps:         make(map[uint32]*subscriptionGap),
 		subs:         make(map[uint32]*Subscription),
@@ -428,7 +441,7 @@ func (c *Client) Connect(ctx context.Context) error {
 		return err
 	}
 
-	if _, err := c.activateSessionWith(ctx, s, token); err != nil {
+	if _, err := c.activateSessionWith(ctx, s, nil, token); err != nil {
 		c.discardSession(s)
 		_ = c.Close(ctx)
 		stats.RecordError(err)
@@ -704,7 +717,8 @@ func (c *Client) monitor(ctx context.Context) {
 
 						// A token source that fails says nothing about the
 						// session.
-						token, err := c.backgroundToken(ctx, s.tokenSource)
+						user := s.user.Load()
+						token, err := c.backgroundToken(ctx, s.source(user))
 						if err != nil {
 							c.cfg.logger.Debug("monitor: no issued token to restore the session with", "error", err)
 							c.waitReconnectInterval(ctx)
@@ -712,7 +726,11 @@ func (c *Client) monitor(ctx context.Context) {
 						}
 
 						c.cfg.logger.Debug("monitor: trying to restore session")
-						if _, err := c.activateSessionWith(ctx, s, token); err != nil {
+						if _, err := c.activateSessionWith(ctx, s, user, token); err != nil {
+							if errors.Is(err, errUserChanged) {
+								c.cfg.logger.Debug("monitor: the identity of the session changed meanwhile")
+								continue
+							}
 							if rec.activationInterrupted(ctx, err) {
 								c.cfg.logger.Debug("monitor: restore session interrupted, starting over", "error", err)
 								action = c.retryReconnect(ctx)
@@ -765,11 +783,12 @@ func (c *Client) monitor(ctx context.Context) {
 						// (Part 4 §5.7.4).
 						if old := c.Session(); old != nil {
 							c.abandonSession(old)
+							c.dropSession(old)
 						}
-						c.setSession(nil)
 						rec.transfer = true
 
-						token, err := c.backgroundToken(ctx, c.cfg.tokenSource)
+						user := c.lostUser()
+						token, err := c.backgroundToken(ctx, c.sourceOf(user))
 						if err != nil {
 							c.cfg.logger.Debug("monitor: no issued token for a new session", "error", err)
 							c.waitReconnectInterval(ctx)
@@ -777,7 +796,7 @@ func (c *Client) monitor(ctx context.Context) {
 						}
 
 						c.cfg.logger.Debug("monitor: trying to recreate session")
-						s, err := c.CreateSession(ctx, c.cfg.session)
+						s, err := c.createSessionFor(ctx, user)
 						if errors.Is(err, ua.StatusBadTooManySessions) {
 							// The server is full. Ask again later, less often
 							// each time, rather than adding to the load of a
@@ -801,7 +820,7 @@ func (c *Client) monitor(ctx context.Context) {
 						fullDelay = c.cfg.sechan.ReconnectInterval
 						// CreateSession verified what the client fetched again.
 						c.refetched = false
-						if _, err := c.activateSessionWith(ctx, s, token); err != nil {
+						if _, err := c.activateSessionWith(ctx, s, user, token); err != nil {
 							c.cfg.logger.Debug("monitor: reactivate session failed", "error", err)
 							c.discardSession(s)
 							action = c.retryReconnect(ctx)
@@ -1527,11 +1546,18 @@ type Session struct {
 	// revisedTimeout is the actual maximum time that a Session shall remain open without activity.
 	revisedTimeout time.Duration
 
+	// ephemeralKeyPolicy is the security policy of serverEphemeralKey.
+	ephemeralKeyPolicy string
+
 	// tokenSource is where the tokens of the session come from, nil without
 	// an IssuedTokenSource. renewal is the token the session was activated
 	// with and when to ask for the next one.
 	tokenSource *tokenSource
 	renewal     atomic.Pointer[tokenRenewal]
+
+	// user is the identity that Impersonate gave the session, nil for the
+	// one it was created with (cfg, tokenSource).
+	user atomic.Pointer[sessionUser]
 }
 
 // RevisedTimeout return actual maximum time that a Session shall remain open without activity.
@@ -1698,7 +1724,7 @@ func (c *Client) CreateSession(ctx context.Context, cfg *uasc.SessionConfig) (*S
 			if err != nil {
 				return fmt.Errorf("opcua: server ephemeral key: %w", err)
 			}
-			s.serverEphemeralKey = key
+			s.serverEphemeralKey, s.ephemeralKeyPolicy = key, ecdhPolicy
 		}
 
 		return nil
@@ -1824,9 +1850,13 @@ func serverEphemeralKey(sc *uasc.SecureChannel, policyURI string, hdr *ua.Respon
 	return key.PublicKey, nil
 }
 
-// takeServerEphemeralKey returns the server's ephemeral key and forgets it: a
-// key protects a single secret.
-func (s *Session) takeServerEphemeralKey() []byte {
+// takeServerEphemeralKey returns the server's ephemeral key for the security
+// policy policyURI, nil without one, and forgets it: a key protects a single
+// secret.
+func (s *Session) takeServerEphemeralKey(policyURI string) []byte {
+	if s.ephemeralKeyPolicy != policyURI {
+		return nil
+	}
 	key := s.serverEphemeralKey
 	s.serverEphemeralKey = nil
 	return key
@@ -1876,22 +1906,38 @@ func (c *Client) ActivateSession(ctx context.Context, s *Session) error {
 // reports whether s replaced another session, or none, of the client. The
 // reconnect logic uses it: it moves the subscriptions itself.
 func (c *Client) activateSession(ctx context.Context, s *Session) (replaced bool, err error) {
-	token, err := c.sessionToken(ctx, s.tokenSource)
-	if err != nil {
-		return false, err
+	for {
+		user := s.user.Load()
+		token, err := c.sessionToken(ctx, s.source(user))
+		if err != nil {
+			return false, err
+		}
+		replaced, err := c.activateSessionWith(ctx, s, user, token)
+		if !errors.Is(err, errUserChanged) {
+			return replaced, err
+		}
 	}
-	return c.activateSessionWith(ctx, s, token)
 }
 
-// activateSessionWith is activateSession with the token of the
-// IssuedTokenSource, nil without one.
-func (c *Client) activateSessionWith(ctx context.Context, s *Session, token *issuedToken) (replaced bool, err error) {
-	err = c.doActivateSession(ctx, s, activation{token: token, replaced: &replaced})
+// activateSessionWith is activateSession with the identity user of the session
+// and the token of its IssuedTokenSource, nil without one. It fails with
+// errUserChanged if the session has another identity meanwhile.
+func (c *Client) activateSessionWith(ctx context.Context, s *Session, user *sessionUser, token *issuedToken) (replaced bool, err error) {
+	err = c.doActivateSession(ctx, s, activation{user: user, token: token, replaced: &replaced})
 	return replaced, err
 }
 
 // activation is what an ActivateSession is for.
 type activation struct {
+	// user is the identity the session has, as Session.user, when the
+	// activation was prepared: errUserChanged if it has another one by now.
+	user *sessionUser
+	// to is the identity the session is to have from now on, nil to leave
+	// it as it is.
+	to *sessionUser
+	// keyPolicy is the security policy of the ephemeral key to ask for, ""
+	// for the one that protects the secret of the identity.
+	keyPolicy string
 	// token is the token of the IssuedTokenSource, nil without one.
 	token *issuedToken
 	// renewal: the session gets a new token and nothing else changes. It
@@ -1903,17 +1949,50 @@ type activation struct {
 	replaced *bool
 }
 
+// activationOutcome is what the client knows of the identity of a session
+// after an ActivateSession.
+type activationOutcome uint8
+
+const (
+	// activationNotSent: the server was not asked, the session is as it was.
+	activationNotSent activationOutcome = iota
+	// activationUnanswered: there is no response.
+	activationUnanswered
+	// activationRefused: the server refused it and left the session as it
+	// was.
+	activationRefused
+	// activationUnknown: the client has a response it cannot use.
+	activationUnknown
+	// activationDone: the session has the identity of the request.
+	activationDone
+)
+
 func (c *Client) doActivateSession(ctx context.Context, s *Session, act activation) error {
+	_, err := c.sendActivateSession(ctx, s, act)
+	return err
+}
+
+// sendActivateSession activates the session s. outcome tells what became of
+// its identity on the server when there is an error.
+func (c *Client) sendActivateSession(ctx context.Context, s *Session, act activation) (outcome activationOutcome, err error) {
 	s.activateMu.Lock()
 	defer s.activateMu.Unlock()
+	if s.user.Load() != act.user {
+		return activationNotSent, errUserChanged
+	}
+	user := act.user
+	if act.to != nil {
+		user = act.to
+	}
+	cfg := s.config(user)
 	sc := c.SecureChannel()
 	if sc == nil {
-		return ua.StatusBadServerNotConnected
+		return activationNotSent, ua.StatusBadServerNotConnected
 	}
 	stats.Client().Add("ActivateSession", 1)
 	sig, sigAlg, err := sc.NewActivateSessionSignature(s.serverCertificate, s.serverNonce, s.clientNonce)
 	if err != nil {
-		return fmt.Errorf("opcua: create session signature: %w", err)
+		return activationNotSent, fmt.Errorf("opcua: create session signature: %w", err)
 	}
 
 	// identity is the token as it is sent. Protecting a token (encrypting the
@@ -1921,11 +2000,15 @@ func (c *Client) doActivateSession(ctx context.Context, s *Session, act activati
 	// configured one: the configuration is shared by every session of the
 	// client, and the client's reconnect may activate a session while the
 	// application activates another one.
-	identity := s.cfg.UserIdentityToken
-	tokenSignature := s.cfg.UserTokenSignature
-	ecdhPolicy := ecdhPolicyFor(sc, s.cfg)
+	identity := cfg.UserIdentityToken
+	tokenSignature := cfg.UserTokenSignature
+	ecdhPolicy := ecdhPolicyFor(sc, cfg)
+	keyPolicy := act.keyPolicy
+	if keyPolicy == "" {
+		keyPolicy = ecdhPolicy
+	}
 
-	switch tok := s.cfg.UserIdentityToken.(type) {
+	switch tok := cfg.UserIdentityToken.(type) {
 	case *ua.AnonymousIdentityToken:
 		// nothing to do
 
@@ -1934,10 +2017,10 @@ func (c *Client) doActivateSession(ctx context.Context, s *Session, act activati
 			// ECC: the password travels in an EccEncryptedSecret. Its
 			// format is fixed by the security policy, so there is no
 			// encryption algorithm to name.
-			pass, err := sc.EncryptUserSecret(ecdhPolicy, []byte(s.cfg.AuthPassword), s.takeServerEphemeralKey(), s.serverNonce)
+			pass, err := sc.EncryptUserSecret(ecdhPolicy, []byte(cfg.AuthPassword), s.takeServerEphemeralKey(ecdhPolicy), s.serverNonce)
 			if err != nil {
 				c.cfg.logger.Warn("error encrypting user password", "error", err)
-				return err
+				return activationNotSent, err
 			}
 			protected := *tok
 			protected.Password = pass
@@ -1945,10 +2028,10 @@ func (c *Client) doActivateSession(ctx context.Context, s *Session, act activati
 			identity = &protected
 			break
 		}
-		pass, passAlg, err := sc.EncryptUserPassword(s.cfg.AuthPolicyURI, s.cfg.AuthPassword, s.serverCertificate, s.serverNonce)
+		pass, passAlg, err := sc.EncryptUserPassword(cfg.AuthPolicyURI, cfg.AuthPassword, s.serverCertificate, s.serverNonce)
 		if err != nil {
 			c.cfg.logger.Warn("error encrypting user password", "error", err)
-			return err
+			return activationNotSent, err
 		}
 		protected := *tok
 		protected.Password = pass
@@ -1956,10 +2039,16 @@ func (c *Client) doActivateSession(ctx context.Context, s *Session, act activati
 		identity = &protected
 
 	case *ua.X509IdentityToken:
-		tokSig, tokSigAlg, err := sc.NewSessionUserTokenSignature(s.cfg.AuthPolicyURI, s.serverCertificate, s.serverNonce, s.clientNonce)
+		sign := sc.NewSessionUserTokenSignature
+		if user != nil {
+			sign = func(policyURI string, serverCertificate, serverNonce, clientNonce []byte) ([]byte, string, error) {
+				return sc.NewSessionUserTokenSignatureWithKey(user.key, policyURI, serverCertificate, serverNonce, clientNonce)
+			}
+		}
+		tokSig, tokSigAlg, err := sign(cfg.AuthPolicyURI, s.serverCertificate, s.serverNonce, s.clientNonce)
 		if err != nil {
 			c.cfg.logger.Warn("error creating session signature", "error", err)
-			return err
+			return activationNotSent, err
 		}
 		tokenSignature = &ua.SignatureData{
 			Algorithm: tokSigAlg,
@@ -1975,18 +2064,18 @@ func (c *Client) doActivateSession(ctx context.Context, s *Session, act activati
 			tokenData = act.token.data
 		}
 		if ecdhPolicy != "" {
-			data, err := sc.EncryptUserSecret(ecdhPolicy, tokenData, s.takeServerEphemeralKey(), s.serverNonce)
+			data, err := sc.EncryptUserSecret(ecdhPolicy, tokenData, s.takeServerEphemeralKey(ecdhPolicy), s.serverNonce)
 			if err != nil {
 				c.cfg.logger.Warn("error encrypting issued token", "error", err)
-				return err
+				return activationNotSent, err
 			}
 			protected.TokenData = data
 			break
 		}
-		data, err := sc.EncryptIssuedToken(s.cfg.AuthPolicyURI, tokenData, s.serverCertificate, s.serverNonce)
+		data, err := sc.EncryptIssuedToken(cfg.AuthPolicyURI, tokenData, s.serverCertificate, s.serverNonce)
 		if err != nil {
 			c.cfg.logger.Warn("error encrypting issued token", "error", err)
-			return err
+			return activationNotSent, err
 		}
 		protected.TokenData = data
 	}
@@ -1997,23 +2086,29 @@ func (c *Client) doActivateSession(ctx context.Context, s *Session, act activati
 			Signature: sig,
 		},
 		ClientSoftwareCertificates: nil,
-		LocaleIDs:                  s.cfg.LocaleIDs,
+		LocaleIDs:                  cfg.LocaleIDs,
 		UserIdentityToken:          ua.NewExtensionObject(identity),
 		UserTokenSignature:         tokenSignature,
 	}
-	if ecdhPolicy != "" {
+	if keyPolicy != "" {
 		// The key of this activation is spent. Ask for the next one: the
 		// session is activated again when the client reconnects or a new
 		// password or token replaces a refused one.
-		req.RequestHeader = &ua.RequestHeader{AdditionalHeader: uasc.NewECDHPolicyHeader(ecdhPolicy)}
+		req.RequestHeader = &ua.RequestHeader{AdditionalHeader: uasc.NewECDHPolicyHeader(keyPolicy)}
 	}
-	return sc.SendRequest(ctx, req, s.resp.AuthenticationToken, func(v ua.Response) error {
-		if fault, ok := v.(*ua.ServiceFault); ok && ecdhPolicy != "" {
+	outcome = activationUnanswered
+	err = sc.SendRequest(ctx, req, s.resp.AuthenticationToken, func(v ua.Response) error {
+		outcome = activationUnknown
+		if hdr := v.Header(); hdr != nil && hdr.ServiceResult&0x80000000 != 0 {
+			outcome = activationRefused
 			// The response to a refused secret may bring the next key
-			// (Part 6 §6.8.2); its fault is the error of the request.
-			if key, err := serverEphemeralKey(sc, ecdhPolicy, fault.ResponseHeader, s.serverCertificate); err == nil && key != nil {
-				s.serverEphemeralKey = key
+			// (Part 6 §6.8.2).
+			if keyPolicy != "" {
+				if key, err := serverEphemeralKey(sc, keyPolicy, hdr, s.serverCertificate); err == nil && key != nil {
+					s.serverEphemeralKey, s.ephemeralKeyPolicy = key, keyPolicy
+				}
 			}
+			return hdr.ServiceResult
 		}
 		var res *ua.ActivateSessionResponse
 		if err := assign(v, &res); err != nil {
@@ -2022,19 +2117,26 @@ func (c *Client) doActivateSession(ctx context.Context, s *Session, act activati
 
 		// save the nonce for the next request
 		s.serverNonce = res.ServerNonce
-		if act.token != nil {
-			s.renewal.Store(newTokenRenewal(act.token, time.Now()))
-		}
 
-		if ecdhPolicy != "" {
-			key, err := serverEphemeralKey(sc, ecdhPolicy, res.ResponseHeader, s.serverCertificate)
+		if keyPolicy != "" {
+			key, err := serverEphemeralKey(sc, keyPolicy, res.ResponseHeader, s.serverCertificate)
 			if err != nil {
 				return fmt.Errorf("opcua: server ephemeral key: %w", err)
 			}
 			if key != nil {
-				s.serverEphemeralKey = key
+				s.serverEphemeralKey, s.ephemeralKeyPolicy = key, keyPolicy
 			}
 		}
+
+		if act.to != nil && !c.setUser(s, act.to) {
+			return errSessionReplaced
+		}
+		if act.token != nil {
+			s.renewal.Store(newTokenRenewal(act.token, time.Now()))
+		} else if act.to != nil {
+			s.renewal.Store(nil)
+		}
+		outcome = activationDone
 
 		if act.renewal {
 			return nil
@@ -2065,9 +2167,10 @@ func (c *Client) doActivateSession(ctx context.Context, s *Session, act activati
 			_ = c.closeSession(ctx, prev)
 		}
 
-		c.setSession(s)
+		c.adoptSession(s)
 		return nil
 	})
+	return outcome, err
 }
 
 // CloseSession closes the current session.

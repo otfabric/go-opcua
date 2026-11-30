@@ -9,7 +9,7 @@
 | Service Set | Client Methods | Status |
 |-------------|---------------|--------|
 | **Discovery** | `GetEndpoints`, `FindServers`, `FindServersWithFilter`, `FindServersOnNetwork`, `FindServersOnNetworkWithFilter`, `RegisterServer`, `RegisterServer2`, `DiscoverServers`, `WatchServers`, `WatchEndpoints` | Fully implemented |
-| **Session** | Automatic via `Connect` / `Close`; `Cancel` | Fully implemented |
+| **Session** | Automatic via `Connect` / `Close`; `Cancel`, `Impersonate` | Fully implemented |
 | **Attribute** | `Read`, `ReadValue`, `Write`, `WriteValue` | Fully implemented (`IndexRange`, `TimestampsToReturn`) |
 | **Attribute (History)** | `HistoryReadRawModified`, `HistoryReadProcessed`, `HistoryReadAtTime`, `HistoryReadEvent`, `HistoryReleaseContinuationPoints`, `HistoryUpdateData`, `HistoryUpdateEvents`, `HistoryDeleteRawModified`, `HistoryDeleteAtTime`, `HistoryDeleteEvents`; Annotations: `HistoryReadAnnotations`, `HistoryUpdateStructureData`, `ReadAnnotations`, `UpdateAnnotations` | Fully implemented (server-dependent; go-opcua default `*Historian` covers raw/modified/at-time/processed and events + update/delete) |
 | **Browse** | `Browse`, `BrowseNext` | Fully implemented (`ResultMask`, continuation release) |
@@ -1661,6 +1661,40 @@ and is not retried by the `RetryPolicy`. A server need not be able to cancel
 every request (a go-opcua server cancels Publish requests only, as it answers
 every other request before it reads the next one of the session): a count of
 0 is no error.
+
+### Changing the user
+
+`Impersonate` gives the session another user identity (ActivateSession, Part 4
+§5.7.3.1). The session, its subscriptions and the secure channel stay:
+
+```go
+err := c.Impersonate(ctx, opcua.AuthUsername("bob", password))
+```
+
+It takes the options that set the identity of `NewClient` (`AuthAnonymous`,
+`AuthUsername`, `AuthCertificate` with its key, `AuthIssuedToken`,
+`AuthIssuedTokenSource`, `AuthPolicyID`) and no other. The UserTokenPolicy
+comes from the endpoints of the CreateSession response that have the security
+of the channel; without one for that kind of identity the call fails with
+`ua.StatusBadIdentityTokenRejected`. Passwords and tokens are protected and
+certificates sign as they do at `Connect`, with the same checks.
+
+- A reconnect activates the new identity, in a new session too, and the token
+  of an `AuthIssuedTokenSource` is renewed. A client does not fall back to the
+  identity it was configured with. A session the application creates with
+  `CreateSession` has the identity of its own configuration.
+- When the server refuses the new identity, the call returns its StatusCode
+  and the session keeps the one it has.
+- Without a response the client cannot tell which identity the session has. It
+  handles the connection as lost and the reconnect activates the one the
+  session had; a client without `AutoReconnect` closes. The call returns the
+  error. This includes the end of its context while it waits.
+- A server evaluates the permissions of the monitored items again and may
+  interrupt subscriptions. Whether it lets a session change its user at all is
+  up to it (`ua.StatusBadIdentityChangeNotSupported`).
+- A password or a token that an ECC policy protects needs an ephemeral key of
+  the server. A session without one is first activated once more as it is, to
+  get the key (Part 6 §6.8.2).
 
 ### Session Transfer
 

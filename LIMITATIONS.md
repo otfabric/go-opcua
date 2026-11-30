@@ -262,6 +262,11 @@ behaviour you may notice, and the deviations of peers are in
   server refused a token that an ECC policy protects and returned no ephemeral
   key with the refusal, the session is renewed only after a reconnect: its key
   is spent (OPC 10000-6 §6.8.2; a go-opcua server returns one).
+- `Client.Impersonate` between two identities whose secrets different ECC
+  policies protect: the client holds one ephemeral key of the server (OPC
+  10000-6 §6.8.2), so after the server refused the new identity the next
+  reconnect creates a new session with the old one instead of restoring the
+  session.
 - Model change events (`server`): only nodes with a NodeVersion Property are
   reported (Part 3 §9.32.2). `ImportNodeSetXML` reports
   nothing. A change of a Property with the SemanticChange bit by a

@@ -3,6 +3,7 @@
 package uasc
 
 import (
+	"crypto"
 	"fmt"
 	"sync"
 
@@ -253,14 +254,25 @@ func (s *SecureChannel) boundUserTokenData(serverCertificate, serverChannelCerti
 // policy of the channel). The other arguments are those of
 // NewActivateSessionSignature.
 func (s *SecureChannel) NewSessionUserTokenSignature(policyURI string, serverCertificate, serverNonce, clientNonce []byte) ([]byte, string, error) {
+	return s.sessionUserTokenSignature(s.cfg.userKey(), policyURI, serverCertificate, serverNonce, clientNonce)
+}
+
+// NewSessionUserTokenSignatureWithKey is NewSessionUserTokenSignature with
+// key, the private key of a user certificate that is not the one of the
+// configuration of the channel.
+func (s *SecureChannel) NewSessionUserTokenSignatureWithKey(key crypto.Signer, policyURI string, serverCertificate, serverNonce, clientNonce []byte) ([]byte, string, error) {
+	return s.sessionUserTokenSignature(key, policyURI, serverCertificate, serverNonce, clientNonce)
+}
+
+func (s *SecureChannel) sessionUserTokenSignature(key crypto.PrivateKey, policyURI string, serverCertificate, serverNonce, clientNonce []byte) ([]byte, string, error) {
 	if !s.userTokenBound(policyURI) {
-		return s.NewUserTokenSignature(policyURI, serverCertificate, serverNonce)
+		return s.userTokenSignature(key, policyURI, serverCertificate, serverNonce)
 	}
 	data, err := s.boundUserTokenData(serverCertificate, s.RemoteCertificate(), s.cfg.Certificate, serverNonce, clientNonce)
 	if err != nil {
 		return nil, "", err
 	}
-	return s.signWith(s.userTokenPolicy(policyURI), s.cfg.userKey(), data)
+	return s.signWith(s.userTokenPolicy(policyURI), key, data)
 }
 
 // VerifySessionUserTokenSignature checks the UserTokenSignature of an

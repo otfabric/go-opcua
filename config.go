@@ -714,7 +714,7 @@ func setCertificate(cert []byte, cfg *Config) error {
 func selectUserTokenPolicy(ep *ua.EndpointDescription, authType ua.UserTokenType) *ua.UserTokenPolicy {
 	var first *ua.UserTokenPolicy
 	for _, t := range ep.UserIdentityTokens {
-		if t.TokenType != authType {
+		if t == nil || t.TokenType != authType {
 			continue
 		}
 		policy := t.SecurityPolicyURI

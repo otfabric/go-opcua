@@ -289,7 +289,7 @@ func (c *Client) checkSession(sc *uasc.SecureChannel) {
 	}
 	if err := c.checkSessionPeer(sc, s.serverCertificate); err != nil {
 		c.cfg.logger.Warn("the server certificate of the session is no longer accepted", "error", err)
-		c.setSession(nil)
+		c.dropSession(s)
 	}
 }
 

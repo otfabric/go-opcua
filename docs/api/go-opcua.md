@@ -484,6 +484,15 @@ type Client struct {
 	// list of cached atomicNamespaces on the server
 	// []string
 
+	// userMu guards resumeUser, and Session.user of the client's session
+	// against the loss of that session (setUser, dropSession).
+
+	// resumeUser is the identity that Impersonate gave the session the
+	// client has lost; a recovery creates the next session with it.
+
+	// renewTokens is closed when Impersonate brings the first
+	// IssuedTokenSource: the token renewal waits for it.
+
 	// monitorOnce ensures only one connection monitor is running
 
 	// opLimits are the OperationLimits of the server, read in the session
@@ -962,6 +971,22 @@ func (c *Client) HistoryUpdateStructureData(ctx context.Context, details ...*ua.
 ```
 
 HistoryUpdateStructureData sends a HistoryUpdate with UpdateStructureDataDetails (Part 11 §6.9.3): it inserts, replaces, updates or removes structured history, such as the Annotations of a node.
+
+#### func (Client) Impersonate
+
+```go
+func (c *Client) Impersonate(ctx context.Context, auth ...Option) error
+```
+
+Impersonate changes the identity of the user of the client's session with an ActivateSession (Part 4 §5.7.3.1). The session, its subscriptions and the secure channel stay. The options are those that set the identity of a [NewClient](#func-newclient): [AuthAnonymous](#func-authanonymous), [AuthUsername](#func-authusername), [AuthCertificate](#func-authcertificate) with [AuthPrivateKey](#func-authprivatekey) or [AuthPrivateKeySigner](#func-authprivatekeysigner), [AuthIssuedToken](#func-authissuedtoken), [AuthIssuedTokenSource](#func-authissuedtokensource) and [AuthPolicyID](#func-authpolicyid). Other options are an error.
+
+The UserTokenPolicy is the first one for the kind of identity among the endpoints of the CreateSession response that have the security policy and mode of the secure channel, as with [SecurityFromEndpoint](#func-securityfromendpoint), or the one named by AuthPolicyID. Impersonate fails with Bad\_IdentityTokenRejected, without a request, when the server offers none.
+
+The new identity is the one the client activates from then on: for a reconnect, also one that has to create a new session, and for the renewal of its issued token. A session that the application creates itself has the identity of its own configuration.
+
+When the server refuses the new identity, the error is its StatusCode and the session keeps the one it has. When there is no usable response, because the connection was lost, ctx ended or the request timed out, the client does not know which of the two the session has: it handles the connection as lost and goes back, in the reconnect, to the identity it had. Impersonate returns the error in that case too. Without [AutoReconnect](#func-autoreconnect) the client is closed then, and one without [Client.Connect](#func-client-connect) has to close the session itself.
+
+A server may interrupt the subscriptions of the session, and evaluates the permissions of the monitored items again (Part 4 §5.7.3.1).
 
 #### func (Client) LoadDataTypes
 
@@ -3164,9 +3189,14 @@ type Session struct {
 
 	// revisedTimeout is the actual maximum time that a Session shall remain open without activity.
 
+	// ephemeralKeyPolicy is the security policy of serverEphemeralKey.
+
 	// tokenSource is where the tokens of the session come from, nil without
 	// an IssuedTokenSource. renewal is the token the session was activated
 	// with and when to ask for the next one.
+
+	// user is the identity that Impersonate gave the session, nil for the
+	// one it was created with (cfg, tokenSource).
 
 }
 ```

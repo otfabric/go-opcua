@@ -226,14 +226,22 @@ func (r *tokenRenewal) retry(now time.Time) *tokenRenewal {
 // startTokenRenewal starts the renewal of the issued token and returns the
 // function that stops it and waits until it has stopped. The connection
 // monitor runs it for as long as it runs itself.
+//
+// Without a source of the configuration it waits for one that Impersonate
+// brings.
 func (c *Client) startTokenRenewal(ctx context.Context) (stop func()) {
-	if c.cfg.tokenSource == nil {
-		return func() {}
+	if c.cfg.tokenSource != nil {
+		c.startRenewing()
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		select {
+		case <-ctx.Done():
+			return
+		case <-c.renewTokens:
+		}
 		t := time.NewTimer(c.tokenRenewalStep(ctx))
 		defer t.Stop()
 		for {
@@ -249,6 +257,11 @@ func (c *Client) startTokenRenewal(ctx context.Context) (stop func()) {
 		cancel()
 		<-done
 	}
+}
+
+// startRenewing lets the renewal of the issued token start: there is a source.
+func (c *Client) startRenewing() {
+	c.renewTokensOnce.Do(func() { close(c.renewTokens) })
 }
 
 // tokenRenewalStep renews the token of the session when it is time to and
@@ -281,7 +294,12 @@ func (c *Client) tokenRenewalStep(ctx context.Context) time.Duration {
 // ("If no errors occur the Server replaces the user identity for the
 // Session", Part 4 §5.7.3.1).
 func (c *Client) renewToken(ctx context.Context, s *Session, r *tokenRenewal) bool {
-	token, err := c.backgroundToken(ctx, s.tokenSource)
+	user := s.user.Load()
+	source := s.source(user)
+	if source == nil {
+		return false // another identity meanwhile
+	}
+	token, err := c.backgroundToken(ctx, source)
 	if ctx.Err() != nil {
 		return false // stopped
 	}
@@ -297,8 +315,8 @@ func (c *Client) renewToken(ctx context.Context, s *Session, r *tokenRenewal) bo
 	if c.Session() != s || c.State() != Connected {
 		return false // the source took its time
 	}
-	if err := c.doActivateSession(ctx, s, activation{token: token, renewal: true}); err != nil {
-		if ctx.Err() == nil {
+	if err := c.doActivateSession(ctx, s, activation{user: user, token: token, renewal: true}); err != nil {
+		if ctx.Err() == nil && !errors.Is(err, errUserChanged) {
 			c.cfg.logger.Warn("issued token not renewed, ActivateSession failed", "expires", r.token.expires, "error", err)
 			// Without a response the client does not know the nonce of the
 			// next ActivateSession of this session.

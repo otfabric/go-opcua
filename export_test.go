@@ -279,3 +279,18 @@ func (c *Client) TestingSessionToken() string {
 func (c *Client) TestingPolicyID() string {
 	return c.cfg.session.UserIdentityToken.(*ua.IssuedIdentityToken).PolicyID
 }
+
+// TestingDropEphemeralKey forgets the ephemeral key of the server.
+func (c *Client) TestingDropEphemeralKey() {
+	s := c.Session()
+	s.activateMu.Lock()
+	defer s.activateMu.Unlock()
+	s.serverEphemeralKey = nil
+}
+
+// TestingRenewToken renews the issued token of the session, which has an
+// identity without a source.
+func (c *Client) TestingRenewToken() bool {
+	s := c.Session()
+	return c.renewToken(context.Background(), s, s.renewal.Load())
+}

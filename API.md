@@ -174,6 +174,7 @@ func (c *Client) ActivateSession(ctx context.Context, s *Session) error
 func (c *Client) CloseSession(ctx context.Context) error
 func WithRequestHandle(ctx context.Context) (context.Context, uint32) // a requestHandle for the requests sent with the context
 func (c *Client) Cancel(ctx context.Context, requestHandle uint32) (cancelCount uint32, err error) // Part 4 §5.7.5
+func (c *Client) Impersonate(ctx context.Context, auth ...Option) error // another user of the session, Part 4 §5.7.3.1
 func (c *Client) DetachSession(ctx context.Context) (*Session, error)
 func (c *Client) Session() *Session
 func (c *Client) SecureChannel() *uasc.SecureChannel

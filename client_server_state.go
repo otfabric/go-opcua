@@ -280,7 +280,7 @@ func (c *Client) leaveServer(ctx context.Context, deleteSubscriptions bool) {
 	err := sc.SendRequest(ctx, &ua.CloseSessionRequest{DeleteSubscriptions: deleteSubscriptions}, s.resp.AuthenticationToken,
 		func(ua.Response) error { return nil })
 	c.cfg.logger.Debug("closed the session of a server that shuts down", "error", err)
-	c.setSession(nil)
+	c.dropSession(s)
 }
 
 // leaveServerForGood leaves the server and closes the secure channel, for a
