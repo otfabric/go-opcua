@@ -577,7 +577,9 @@ func (p unitPeer) assertSamplingIntervals(t *testing.T) {
 				}
 				return
 			case <-time.After(400 * time.Millisecond):
-				ns.SetAttribute(node.ID(), ua.AttributeIDValue, server.DataValueFromValue(v))
+				if st := ns.SetAttribute(node.ID(), ua.AttributeIDValue, server.DataValueFromValue(v)); st != ua.StatusOK {
+					t.Errorf("set the Variable: %v", st)
+				}
 			}
 		}
 	}()
