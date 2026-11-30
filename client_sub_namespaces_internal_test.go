@@ -34,6 +34,7 @@ type movingServer struct {
 	values  [][]*ua.NodeID // the nodes of the other Reads
 	onArray func()         // runs once, before a read of the array is answered
 	fault   bool           // the Reads of values fail
+	short   bool           // CreateMonitoredItems has no results
 }
 
 const (
@@ -111,7 +112,11 @@ func (s *movingServer) create(_ context.Context, _ *uasc.SecureChannel, r ua.Req
 	req := r.(*ua.CreateMonitoredItemsRequest)
 	s.created = append(s.created, req)
 	res := &ua.CreateMonitoredItemsResponse{ResponseHeader: s.header(req)}
-	for range req.ItemsToCreate {
+	items := req.ItemsToCreate
+	if s.short {
+		items = nil
+	}
+	for range items {
 		s.nextID++
 		res.Results = append(res.Results, &ua.MonitoredItemCreateResult{MonitoredItemID: s.nextID, FilterResult: ua.NewExtensionObject(nil)})
 	}
@@ -362,6 +367,12 @@ func TestRenewNodeIDs_SessionOfApplication(t *testing.T) {
 	_, err = c.recreateSubscription(ctx, sub.id())
 	require.NoError(t, err)
 	s.wantNode(t, n, ua.NewStringNodeID(3, "x"))
+
+	s.mu.Lock()
+	s.short = true
+	s.mu.Unlock()
+	_, err = c.recreateSubscription(ctx, sub.id())
+	require.ErrorIs(t, err, ua.StatusBadUnknownResponse)
 
 	// The namespace is gone, and the array cannot be read to look for it.
 	s.set(bNS)
@@ -614,6 +625,8 @@ func TestWatchValuesRenewsNodeIDs(t *testing.T) {
 	_, err = w.readValues(ctx, from)
 	require.ErrorIs(t, err, ua.StatusBadInternalError)
 	w.nodeIDs = nil
+	_, err = w.readValues(ctx, nil)
+	require.ErrorIs(t, err, ua.StatusBadNothingToDo)
 	values, err := w.readMapped(ctx, from, nil)
 	require.NoError(t, err)
 	require.Empty(t, values)
