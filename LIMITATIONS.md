@@ -578,8 +578,8 @@ behaviour you may notice, and the deviations of peers are in
 - PubSub discovery of PubSubConnections (`DiscoverConnections`): UADP on a
   datagram connection only; what is announced is returned, not applied, and a
   reader uses none of it. The PubSubConnection announcement of a Publisher
-  carries the connection the probe arrived on, not all of the application, and
-  is not secured (docs/pubsub.md#uadp-discovery).
+  carries the connections that run on the discovery address it goes to, not those
+  of other addresses, and is not secured (docs/pubsub.md#uadp-discovery).
 - A server whose PubSub configuration has a datagram QoS, or TransportSettings
   the runtime does not execute, does not start
   (`server.WithPubSub`, `server.WithPubSubStore`), although Part 14 prohibits

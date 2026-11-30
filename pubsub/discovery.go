@@ -496,15 +496,29 @@ func (p *PubSub) answersLocked(c *connection, req *message.DiscoveryRequest, now
 			}
 		}
 	case message.InformationPubSubConnections:
-		if len(req.TransportProfileURIs) > 0 && !slices.Contains(req.TransportProfileURIs, c.cfg.TransportProfileURI) {
-			return nil
-		}
-		add(req.InformationType, 0, probeAnswer{groups: req.IncludeWriterGroups, writers: req.IncludeDataSetWriters, build: func(a *probeAnswer) *message.Discovery {
-			return &message.Discovery{
-				Type:        message.DiscoveryPubSubConnection,
-				Connections: []*ua.PubSubConnectionDataType{connectionConfig(c, a.groups, a.writers)},
+		if found := p.announcedConnections(c, std, req.TransportProfileURIs); len(found) > 0 {
+			// Those of the probe that are in use: a delayed answer has as
+			// many at most, whatever the probes name.
+			var uris []string
+			if len(req.TransportProfileURIs) > 0 {
+				for _, x := range found {
+					uris = append(uris, x.cfg.TransportProfileURI)
+				}
 			}
-		}})
+			add(req.InformationType, 0, probeAnswer{uris: uris, groups: req.IncludeWriterGroups, writers: req.IncludeDataSetWriters, build: func(a *probeAnswer) *message.Discovery {
+				var conns []*ua.PubSubConnectionDataType
+				for _, x := range p.announcedConnections(c, std, a.uris) {
+					conns = append(conns, connectionConfig(x, a.groups, a.writers))
+				}
+				if len(conns) == 0 {
+					return nil
+				}
+				return &message.Discovery{Type: message.DiscoveryPubSubConnection, Connections: conns}
+			}})
+		}
+		if len(req.TransportProfileURIs) > 0 && !slices.Contains(req.TransportProfileURIs, c.cfg.TransportProfileURI) {
+			return out
+		}
 		if actionResponderConfig(c) != nil && req.Layout == message.DiscoveryLayoutSpec {
 			// info 6: the key of the ActionResponder announcement.
 			add(6, 0, probeAnswer{groups: req.IncludeWriterGroups, writers: req.IncludeDataSetWriters, build: func(a *probeAnswer) *message.Discovery {
@@ -513,6 +527,41 @@ func (p *PubSub) answersLocked(c *connection, req *message.DiscoveryRequest, now
 		}
 	}
 	return out
+}
+
+// announcedConnections are the PubSubConnections of an announcement of c that
+// goes to its discovery channel or, with std, to the default DiscoveryAddress:
+// it "contains an array of PubSubConnections configured in the OPC UA
+// Application" (§7.2.4.6.8), of which those with a TransportProfileUri of uris
+// (empty: all; Table 182) that run and have that discovery address, so that
+// nothing of another network is sent there. p.mu is held.
+func (p *PubSub) announcedConnections(c *connection, std bool, uris []string) []*connection {
+	addr := discoveryAddressOf(c)
+	if !std && c.shared && (c.disc.std || c.disc.url == "") {
+		addr = discoveryAddress{c.url, c.iface}
+	}
+	var out []*connection
+	for _, x := range p.conns {
+		on := x == c || x.cancel != nil && !x.broker && (x.disc.url != "" && discoveryAddressOf(x) == addr ||
+			x.shared && (x.disc.std || x.disc.url == "") && addr == discoveryAddress{x.url, x.iface})
+		if on && (len(uris) == 0 || slices.Contains(uris, x.cfg.TransportProfileURI)) {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// discoveryAddress is an address with discovery messages and the network
+// interface it is of.
+type discoveryAddress struct{ url, iface string }
+
+// discoveryAddressOf is the DiscoveryAddress of a connection, the configured or
+// the default one.
+func discoveryAddressOf(c *connection) discoveryAddress {
+	if c.disc.iface != "" {
+		return discoveryAddress{c.disc.url, c.disc.iface}
+	}
+	return discoveryAddress{c.disc.url, c.iface}
 }
 
 // answering tells whether the writer group announces its configuration: not

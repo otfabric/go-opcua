@@ -1883,8 +1883,10 @@ stack (`message.DiscoveryLayoutDotNet`).
   the runtime configures no component, opens no address and changes no security
   by it, and its readers do not use it, which no clause asks for. What the
   ConformanceUnit PubSub Parameters Discovery Extended asks for is the DataTypes
-  "for extended Discovery messages". A Publisher of this library announces the
-  PubSubConnection the probe arrived on, not all of the application.
+  "for extended Discovery messages". A Publisher of this library announces, of
+  the "PubSubConnections configured in the OPC UA Application" (§7.2.4.6.8), those
+  that run and have the discovery address, on the same network interface, that the
+  announcement goes to: nothing of another network is sent there.
 
 Set the options with `pubsub.WithDiscovery(pubsub.DiscoveryOptions{...})`;
 `Disabled` turns discovery off. Limits: probes are sent and expected

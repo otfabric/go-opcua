@@ -18,8 +18,10 @@ import (
 type probeAnswer struct {
 	key discoveryKey
 	// ids are the DataSetWriters the probe asked for, for the DataSetWriter
-	// configuration; groups and writers what it wants included.
+	// configuration, uris the TransportProfileUris of the PubSubConnections
+	// (empty: all); groups and writers what it wants included.
 	ids             []uint16
+	uris            []string
 	groups, writers bool
 	// g is the writer group whose security applies, nil: unsecured.
 	g *writerGroup
@@ -41,6 +43,15 @@ func (a *probeAnswer) merge(b *probeAnswer) {
 		if !slices.Contains(a.ids, id) {
 			a.ids = append(a.ids, id)
 		}
+	}
+	if len(a.uris) > 0 && len(b.uris) > 0 {
+		for _, uri := range b.uris {
+			if !slices.Contains(a.uris, uri) {
+				a.uris = append(a.uris, uri)
+			}
+		}
+	} else {
+		a.uris = nil
 	}
 	a.groups = a.groups || b.groups
 	a.writers = a.writers || b.writers
