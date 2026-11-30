@@ -65,16 +65,17 @@ func newConnEnv(t *testing.T, opts ...server.Option) *connEnv {
 func (e *connEnv) id(n uint32) *ua.NodeID { return ua.NewNumericNodeID(e.test, n) }
 
 // request establishes the endpoint name of Motion with its own PubSub
-// configuration (names of its own): a Publisher of Actual, or with sub
-// also a Subscriber of Setpoint.
-func (e *connEnv) request(name string, sub bool) *uafx.EstablishConnectionsRequest {
+// configuration (names of its own, and the WriterGroupId and DataSetWriterId
+// wid, which are unique for a PublisherId, Part 14 §6.2.6.1): a Publisher of
+// Actual, or with sub also a Subscriber of Setpoint.
+func (e *connEnv) request(name string, wid uint16, sub bool) *uafx.EstablishConnectionsRequest {
 	pds := pubsub.PublishedDataItems("PDS-"+name, pubsub.Var("x", e.id(fxtest.ConnActual), ua.TypeIDDouble))
-	w := pubsub.DataSetWriter("W-"+name, 1, "PDS-"+name)
+	w := pubsub.DataSetWriter("W-"+name, wid, "PDS-"+name)
 	w.Enabled = false
 	cfg := &ua.PubSubConfiguration2DataType{
 		PublishedDataSets: []*ua.PublishedDataSetDataType{pds},
 		Connections: []*ua.PubSubConnectionDataType{
-			pubsub.AttachWriterGroups(pubsub.UDPConnection("P-"+name, e.udp, uint16(7)), pubsub.WriterGroup("WG-"+name, 1, 20*time.Millisecond, w)),
+			pubsub.AttachWriterGroups(pubsub.UDPConnection("P-"+name, e.udp, uint16(7)), pubsub.WriterGroup("WG-"+name, wid, 20*time.Millisecond, w)),
 		},
 		Enabled: true,
 	}
@@ -94,7 +95,7 @@ func (e *connEnv) request(name string, sub bool) *uafx.EstablishConnectionsReque
 		Mode:                     uafx.PubSubPublisher,
 	}
 	if sub {
-		r := pubsub.SetTargetVariables(pubsub.DataSetReader("R-"+name, uint16(7), 1, 1, pubsub.MetaData("m", pubsub.Field{Name: "x", Type: ua.TypeIDDouble})),
+		r := pubsub.SetTargetVariables(pubsub.DataSetReader("R-"+name, uint16(7), wid, wid, pubsub.MetaData("m", pubsub.Field{Name: "x", Type: ua.TypeIDDouble})),
 			pubsub.Target(e.id(fxtest.ConnSetpoint)))
 		r.Enabled = false
 		cfg.Connections = append(cfg.Connections, pubsub.AttachReaderGroups(pubsub.UDPConnection("S-"+name, e.udp, nil), pubsub.ReaderGroup("RG-"+name, r)))
@@ -177,7 +178,7 @@ func TestConnectionsParallel(t *testing.T) {
 				ctx, cancel := chaoskit.OpCtx()
 				var res *uafx.EstablishConnectionsResult
 				err := wd.Do("establish "+name, func() (err error) {
-					res, err = uafx.EstablishConnections(ctx, c, e.id(fxtest.ConnCtl), e.request(name, i == 0))
+					res, err = uafx.EstablishConnections(ctx, c, e.id(fxtest.ConnCtl), e.request(name, uint16(1+(n*workers+i)%0x7000), i == 0))
 					return err
 				})
 				cancel()
@@ -292,7 +293,7 @@ func TestConnectionsUnderFaults(t *testing.T) {
 				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 				var res *uafx.EstablishConnectionsResult
 				err := wd.Do("establish "+name, func() (err error) {
-					res, err = uafx.EstablishConnections(ctx, c, e.id(fxtest.ConnCtl), e.request(name, false))
+					res, err = uafx.EstablishConnections(ctx, c, e.id(fxtest.ConnCtl), e.request(name, uint16(1+(n*workers+i)%0x7000), false))
 					return err
 				})
 				tally.Add(err)

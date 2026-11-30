@@ -41,8 +41,8 @@ func TestParallelManyGroups(t *testing.T) {
 		pdss = append(pdss, counterPDS(ds))
 		readers = append(readers, ds)
 		interval := time.Duration(10+g%3*5) * time.Millisecond
-		w := pubsub.DataSetWriter("w"+ds, 1, ds)
-		r := pubsub.DataSetReader(ds, uint16(10+conn), uint16(g+1), 1, pubsub.DataSetMetaDataOf(counterPDS(ds)))
+		w := pubsub.DataSetWriter("w"+ds, uint16(g+1), ds)
+		r := pubsub.DataSetReader(ds, uint16(10+conn), uint16(g+1), uint16(g+1), pubsub.DataSetMetaDataOf(counterPDS(ds)))
 		if mqtt {
 			q := "many/" + ds
 			pubsub.SetWriterQueue(w, q, "")

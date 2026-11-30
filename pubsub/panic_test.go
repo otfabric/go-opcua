@@ -183,17 +183,17 @@ func TestRecoversTransportConfigPanic(t *testing.T) {
 	require.ErrorIs(t, err, errTransportConfig)
 }
 
-// DiscoveryOptions.Application that panics under the lock of the runtime costs
-// the description only.
+// DiscoveryOptions.Application that panics costs the description only.
 func TestRecoversApplicationPanic(t *testing.T) {
 	t.Parallel()
 	p, err := New(nil, WithDiscovery(DiscoveryOptions{Application: func() *ua.ApplicationDescription { panic("application bug") }}))
 	require.NoError(t, err)
 	within(t, func() {
 		p.lock()
-		ai := p.applicationInformation(time.Now())
+		d := &message.Discovery{Application: p.applicationStatus(time.Now())}
 		p.unlock()
-		require.Equal(t, message.ApplicationInformationStatus, ai.Type)
+		p.describeApplication(d)
+		require.Equal(t, message.ApplicationInformationStatus, d.Application.Type)
 		require.Equal(t, uint64(1), rootCounters(t, p).Panics)
 	})
 }

@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/otfabric/go-opcua/pubsub/message"
@@ -184,6 +185,21 @@ func (l *discoveryLimiter) allow(k discoveryKey, now time.Time, o *DiscoveryOpti
 	return true
 }
 
+// keep takes over the announcements of the application that the limiter of a
+// connection that is removed has sent less than MinInterval ago.
+func (l *discoveryLimiter) keep(from *discoveryLimiter, now time.Time, o *DiscoveryOptions) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	from.mu.Lock()
+	defer from.mu.Unlock()
+	maps.DeleteFunc(l.last, func(k discoveryKey, _ time.Time) bool { return !l.early(k, now, o) })
+	for k, t := range from.last {
+		if k.dom != (discoveryDomain{}) && from.early(k, now, o) && t.After(l.last[k]) {
+			l.last[k] = t
+		}
+	}
+}
+
 // sentLately tells whether an announcement was sent less than MinInterval ago.
 func (l *discoveryLimiter) sentLately(k discoveryKey, now time.Time, o *DiscoveryOptions) bool {
 	l.mu.Lock()
@@ -340,6 +356,10 @@ type announcement struct {
 	// g is the writer group whose security applies, nil: unsecured.
 	g  *writerGroup
 	tc transport.Connection
+	// call is that of the probeAnswer, with seq the SequenceNumbers the
+	// announcement then gets its own from.
+	call func(d *message.Discovery)
+	seq  *atomic.Uint32
 	// others are the channels that take it if tc does not, that of a
 	// connection that stopped meanwhile.
 	others []transport.Connection
@@ -397,7 +417,7 @@ func (p *PubSub) handleProbe(c *connection, gen uint64, payload []byte, at recei
 		forConn := !named || samePublisher(nm.PublisherID, c.pubID, encUADP)
 		std := at == atDefault
 		if dom, ok := p.answerDomain(c, std); ok && ofApplication(req) &&
-			(forConn || p.isApplication(nm.PublisherID, dom)) && p.newProbe(dom, payload, probeSource{c, at}, now) {
+			(forConn || p.isApplication(nm.PublisherID, dom)) && p.newProbe(dom, payload, probeSource{c.id, at}, now) {
 			answers = p.applicationAnswersLocked(c, req, now, dom)
 		}
 		if forConn {
@@ -408,7 +428,10 @@ func (p *PubSub) handleProbe(c *connection, gen uint64, payload []byte, at recei
 		c.ctr.DiscoveryRequestsIgnored++
 	}
 	ctx := p.ctx
+	// Close waits for the functions of the DiscoveryOptions that are called.
+	p.wg.Add(1)
 	p.unlock()
+	defer p.wg.Done()
 
 	p.sendAnnouncements(ctx, c, gen, answers)
 }
@@ -681,18 +704,34 @@ func connectionConfig(c *connection, groups, writers bool) *ua.PubSubConnectionD
 	return cfg
 }
 
-// applicationInformation answers a FindApplications probe: the
-// ApplicationDescription of the options or, without, the status of the
+// applicationStatus answers a FindApplications probe with the status of the
 // runtime (§7.2.4.6.10). p.mu is held.
-func (p *PubSub) applicationInformation(now time.Time) *message.ApplicationInformation {
-	if f := p.opts.discovery.Application; f != nil {
-		var d *ua.ApplicationDescription
-		p.protect("DiscoveryOptions.Application", func() { d = f() })
-		if d != nil {
-			return &message.ApplicationInformation{Type: message.ApplicationInformationDescription, Description: d, Capabilities: p.opts.discovery.Capabilities}
-		}
-	}
+func (p *PubSub) applicationStatus(now time.Time) *message.ApplicationInformation {
 	return &message.ApplicationInformation{Type: message.ApplicationInformationStatus, Status: p.root.state, Timestamp: now}
+}
+
+// describeApplication sets the ApplicationDescription of the options, if there is
+// one, instead of the status of the runtime.
+func (p *PubSub) describeApplication(d *message.Discovery) {
+	f := p.opts.discovery.Application
+	if f == nil {
+		return
+	}
+	p.protect("DiscoveryOptions.Application", func() {
+		if x := f(); x != nil {
+			d.Application = &message.ApplicationInformation{Type: message.ApplicationInformationDescription, Description: x, Capabilities: p.opts.discovery.Capabilities}
+		}
+	})
+}
+
+// describeEndpoints sets the endpoints of the options, if there are any.
+func (p *PubSub) describeEndpoints(d *message.Discovery) {
+	f := p.opts.discovery.Endpoints
+	if f == nil {
+		return
+	}
+	d.StatusCode = ua.StatusBadInternalError
+	p.protect("DiscoveryOptions.Endpoints", func() { d.Endpoints, d.StatusCode = f(), ua.StatusGood })
 }
 
 // sendAnnouncement encodes an announcement, secured like its writer group

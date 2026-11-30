@@ -61,12 +61,12 @@ func TestPubSub_ChunkedUDPServerToServer(t *testing.T) {
 	sc, err := sub.AddConnection(pubsub.UDPConnection("udp", toSub, nil))
 	require.NoError(t, err)
 	for _, r := range routes {
-		wg := pubsub.WriterGroup(r.name, r.gid, psInterval, pubsub.DataSetWriter("w", 1, "big"))
+		wg := pubsub.WriterGroup(r.name, r.gid, psInterval, pubsub.DataSetWriter("w", r.gid, "big"))
 		wg.MaxNetworkMessageSize = 1400
 		r.tn = subNS.AddNewVariableStringNode(r.name+".n", int32(0))
 		r.tb = subNS.AddNewVariableStringNode(r.name+".big", "")
 		rg := pubsub.ReaderGroup(r.name, pubsub.SetTargetVariables(
-			pubsub.DataSetReader("r", uint16(7), r.gid, 1, pubsub.DataSetMetaDataOf(pds)), pubsub.Target(r.tn.ID()), pubsub.Target(r.tb.ID())))
+			pubsub.DataSetReader("r", uint16(7), r.gid, r.gid, pubsub.DataSetMetaDataOf(pds)), pubsub.Target(r.tn.ID()), pubsub.Target(r.tb.ID())))
 		if r.mode != ua.MessageSecurityModeNone {
 			pubsub.Secure(wg, r.mode, "sg")
 			pubsub.Secure(rg, r.mode, "sg")
@@ -81,13 +81,13 @@ func TestPubSub_ChunkedUDPServerToServer(t *testing.T) {
 	// 4 KiB.
 	lc, err := pub.AddConnection(pubsub.UDPConnection("limited", toLimited, uint16(7)))
 	require.NoError(t, err)
-	lwg := pubsub.WriterGroup("limited", 3, psInterval, pubsub.DataSetWriter("w", 1, "big"))
+	lwg := pubsub.WriterGroup("limited", 3, psInterval, pubsub.DataSetWriter("w", 3, "big"))
 	lwg.MaxNetworkMessageSize = 1400
 	_, err = pub.AddWriterGroup(lc, lwg)
 	require.NoError(t, err)
 	rec := newPSRecorder()
 	limited := psRuntime(t, pubsub.NewConfiguration(nil, pubsub.AttachReaderGroups(pubsub.UDPConnection("udp", toLimited, nil),
-		pubsub.ReaderGroup("rg", pubsub.DataSetReader("r", uint16(7), 3, 1, pubsub.DataSetMetaDataOf(pds))))),
+		pubsub.ReaderGroup("rg", pubsub.DataSetReader("r", uint16(7), 3, 3, pubsub.DataSetMetaDataOf(pds))))),
 		pubsub.WithDataSetHandler(rec.handle), pubsub.WithChunkReassembly(uadp.ReassemblerOptions{MaxMessageSize: 4096}))
 
 	c := newClient(t, subURL)
@@ -160,7 +160,7 @@ func TestPubSub_DiscoveryServerPublisher(t *testing.T) {
 	for i, url := range []string{toSA, toSrv} {
 		cid, err := pub.AddConnection(pubsub.UDPConnection("udp"+string(rune('a'+i)), url, uint16(21)))
 		require.NoError(t, err)
-		_, err = pub.AddWriterGroup(cid, pubsub.WriterGroup("wg", 4, psInterval, pubsub.DataSetWriter("w", 5, "disc")))
+		_, err = pub.AddWriterGroup(cid, pubsub.WriterGroup("wg", uint16(4+i), psInterval, pubsub.DataSetWriter("w", uint16(5+i), "disc")))
 		require.NoError(t, err)
 	}
 	// The added groups announce their configuration and DataSetMetaData
@@ -183,7 +183,7 @@ func TestPubSub_DiscoveryServerPublisher(t *testing.T) {
 	require.NoError(t, err)
 	gn, err := rc.AddReaderGroup(ctx, cn, pubsub.ReaderGroup("rg"))
 	require.NoError(t, err)
-	rn, err := rc.AddDataSetReader(ctx, gn, pubsub.DataSetReader("r", uint16(21), 4, 5, nil))
+	rn, err := rc.AddDataSetReader(ctx, gn, pubsub.DataSetReader("r", uint16(21), 5, 6, nil))
 	require.NoError(t, err)
 
 	rec.waitFor(t, "r", func(d *pubsub.ReceivedDataSet) bool {

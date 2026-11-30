@@ -201,12 +201,12 @@ func TestPubSub_ServerToServerTargetVariables(t *testing.T) {
 		_, err := pub.AddPublishedDataSet(pds)
 		require.NoError(t, err)
 		gid := uint16(len(routes) + 1)
-		w := pubsub.DataSetWriter("w", 1, name)
+		w := pubsub.DataSetWriter("w", gid, name)
 		w.DataSetFieldContentMask = mask
 		if delta {
 			w.KeyFrameCount = 5
 		}
-		rd := pubsub.SetTargetVariables(pubsub.DataSetReader("r", uint16(42), gid, 1, pubsub.DataSetMetaDataOf(pds)), targets...)
+		rd := pubsub.SetTargetVariables(pubsub.DataSetReader("r", uint16(42), gid, gid, pubsub.DataSetMetaDataOf(pds)), targets...)
 		rd.DataSetFieldContentMask = mask
 		var wg *ua.WriterGroupDataType
 		var pc, sc pubsub.ComponentID

@@ -220,7 +220,9 @@ func TestEstablishAbort(t *testing.T) {
 			c.Address = cfg.Connections[i].Address
 		}
 		cfg.PublishedDataSets[0].Name = "PDS2"
-		cfg.Connections[0].WriterGroups[0].DataSetWriters[0].DataSetName = "PDS2"
+		// The ids are unique for a PublisherId (Part 14 §6.2.6.1, §6.2.4.1).
+		g := cfg.Connections[0].WriterGroups[0]
+		g.WriterGroupID, g.DataSetWriters[0].DataSetWriterID, g.DataSetWriters[0].DataSetName = 20, 21, "PDS2"
 		r.CommunicationConfigurations[0].PubSubConfiguration = cfg
 		res = f.establish(t, r)
 		require.Equal(t, ua.StatusUncertain, res.Status)
