@@ -104,14 +104,26 @@ func (h *SecurityKeyService) newUpdate(authorize func(pubsubsec.Operation, strin
 	return x
 }
 
+// pusher is the KeyPusher of the service, nil for none.
+func (x *sksUpdate) pusher() *pubsubsec.KeyPusher {
+	if x.h.push != nil {
+		return x.h.push.p
+	}
+	return nil
+}
+
+// check reports whether commit can make the operations staged, which it does
+// not.
+func (x *sksUpdate) check() error { return x.h.ks.CheckUpdate(x.pusher(), x.u) }
+
 // commit makes the operations staged; undo makes them undone.
 func (x *sksUpdate) commit() (undo func() error, err error) {
-	var p *pubsubsec.KeyPusher
-	if x.h.push != nil {
-		p = x.h.push.p
-	}
-	return x.h.ks.UpdateConfiguration(p, x.u)
+	return x.h.ks.UpdateConfiguration(x.pusher(), x.u)
 }
+
+// settle writes the SecurityGroups and push targets again after a commit, or the
+// undo of one, that failed and may be in a store.
+func (x *sksUpdate) settle() error { return x.h.ks.SettleUpdate(x.pusher()) }
 
 // all is the first of the StatusCodes that is not Good.
 func all(checks ...func() ua.StatusCode) ua.StatusCode {

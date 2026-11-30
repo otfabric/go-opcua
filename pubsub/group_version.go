@@ -29,9 +29,18 @@ import (
 // used is undone. A version that was not used is forgotten with its layout, so
 // that the layout before it has its version again.
 
-// ErrGroupVersionExhausted reports a change of the layout of a WriterGroup
-// whose GroupVersion is the last one of the UInt32 VersionTime: there is no
-// greater one (Part 4 §7.43). It comes with ua.StatusBadConfigurationError.
+// LastGroupVersion is the greatest GroupVersion a change of the layout of a
+// WriterGroup gets. The UInt32 VersionTimes above it are kept for the changes
+// that bring an earlier configuration back ([PubSub.BeginUndo]): these get a
+// greater version too, and must not fail for want of one. A WriterGroup whose
+// GroupVersion was not used may be configured with one of them.
+const LastGroupVersion = math.MaxUint32 - 256
+
+// ErrGroupVersionExhausted reports a change of the layout of a WriterGroup that
+// has no greater GroupVersion (Part 4 §7.43): it is [LastGroupVersion] or above,
+// or that of a change that brings an earlier configuration back is the last one
+// of the UInt32 VersionTime. It comes with ua.StatusBadConfigurationError, and
+// the change is not made.
 var ErrGroupVersionExhausted = errors.New("pubsub: no GroupVersion is left")
 
 // ErrGroupVersionLower reports a change that gives a WriterGroup a GroupVersion
@@ -149,17 +158,32 @@ func (r *groupVersions) free(v uint32, l groupLayout) bool {
 
 // next returns the version of the layout l at the VersionTime now: the
 // configured one, 0 for none, unless it is used for another layout; else the
-// last used one if the layout is its layout, or a greater one.
-func (r *groupVersions) next(now uint32, l groupLayout, configured uint32) (uint32, error) {
+// last used one if the layout is its layout, or a greater one, also than floor
+// for a group without used versions. Only an undo passes limit, up to the last
+// VersionTime.
+func (r *groupVersions) next(now uint32, l groupLayout, configured, floor, limit uint32) (uint32, error) {
 	switch {
 	case configured != 0 && r.free(configured, l):
+		if configured > limit && configured > r.highest && r.highest != 0 {
+			return 0, ErrGroupVersionExhausted
+		}
 		return configured, nil
 	case r.last != 0 && r.layout == l:
 		return r.last, nil
-	case r.highest == math.MaxUint32:
+	case r.highest >= limit:
 		return 0, ErrGroupVersionExhausted
+	case r.highest != 0:
+		floor = r.highest
 	}
-	return max(now, r.highest+1), nil
+	return max(min(now, limit), floor+1), nil
+}
+
+// versionLimit is the greatest GroupVersion a change in progress may give. p.mu is held.
+func (p *PubSub) versionLimit() uint32 {
+	if p.undos > 0 {
+		return math.MaxUint32
+	}
+	return LastGroupVersion
 }
 
 // versionKey finds the used versions of a WriterGroup: by what its subscribers
@@ -180,6 +204,16 @@ type versionRecord struct {
 type versionRecords struct {
 	n       uint64
 	records map[versionKey]versionRecord
+	// floor is the greatest version of the groups that are not known any more.
+	floor uint32
+}
+
+// raise makes v part of the floor. Those kept for undoing are not: a group
+// they were configured for would leave none for the other groups.
+func (s *versionRecords) raise(v uint32) {
+	if v < LastGroupVersion {
+		s.floor = max(s.floor, v)
+	}
 }
 
 func (g *writerGroup) versionKeys() []versionKey {
@@ -206,6 +240,7 @@ func (s *versionRecords) keep(keys []versionKey, r *groupVersions) {
 					oldest, n = x, v.n
 				}
 			}
+			s.raise(s.records[oldest].versions.highest)
 			delete(s.records, oldest)
 		}
 	}
@@ -274,7 +309,7 @@ func (p *PubSub) planLayout(g *writerGroup, writers []*dataSetWriter) (layoutCha
 		return layoutChange{g: g}, nil
 	}
 	l := g.layoutWith(writers)
-	v, err := g.versions.next(versionTime(time.Now()), l, g.configured)
+	v, err := g.versions.next(versionTime(time.Now()), l, g.configured, p.versions.floor, p.versionLimit())
 	if err != nil {
 		return layoutChange{}, versionErr(g, err)
 	}
@@ -356,7 +391,8 @@ func (p *PubSub) BeginChange() *Change { return p.beginChange(false) }
 
 // BeginUndo is [PubSub.BeginChange] of a change that brings back an earlier
 // configuration: a lower GroupVersion that this gives a WriterGroup is replaced
-// by the one the group has, if its layout stays, or by a greater one.
+// by the one the group has, if its layout stays, or by a greater one, which may
+// be above [LastGroupVersion].
 func (p *PubSub) BeginUndo() *Change { return p.beginChange(true) }
 
 func (p *PubSub) beginChange(undo bool) *Change {
@@ -564,6 +600,60 @@ func (p *PubSub) RestoreGroupVersions(cfg *ua.PubSubConfigurationDataType) {
 			p.versions.keep(keys, r)
 		}
 	}
+}
+
+// CheckGroupVersions reports whether the WriterGroups of the runtime can have the
+// GroupVersions of cfg, a valid configuration: the error is the one a change to
+// cfg would have ([ErrGroupVersionExhausted]). It changes nothing, so that a
+// change that cannot be made is not begun.
+func (p *PubSub) CheckGroupVersions(cfg *ua.PubSubConfigurationDataType) error {
+	mds := map[string]*ua.DataSetMetaDataType{}
+	for _, d := range cfg.PublishedDataSets {
+		mds[d.Name] = d.DataSetMetaData
+	}
+	p.lock()
+	defer p.unlock()
+	for _, c := range cfg.Connections {
+		for _, x := range c.WriterGroups {
+			ms, ok := eoValue(x.MessageSettings).(*ua.UADPWriterGroupMessageDataType)
+			g := p.liveGroup(c.Name, x.Name)
+			if !ok || g == nil {
+				continue
+			}
+			if _, err := g.versions.next(0, storedLayout(ms, x.DataSetWriters, mds), ms.GroupVersion, 0, p.versionLimit()); err != nil {
+				return versionErr(g, err)
+			}
+		}
+	}
+	return nil
+}
+
+// GroupVersionMark returns a GroupVersion no WriterGroup of the runtime had a
+// greater one than, those that were removed included, for a store that does not
+// keep the removed ones. Those above [LastGroupVersion] do not count.
+func (p *PubSub) GroupVersionMark() uint32 {
+	p.lock()
+	defer p.unlock()
+	s := versionRecords{floor: p.versions.floor}
+	for _, r := range p.versions.records {
+		s.raise(r.versions.highest)
+	}
+	for _, g := range p.writerGroups() {
+		s.raise(g.versions.highest)
+		s.raise(g.version())
+	}
+	return s.floor
+}
+
+// RestoreGroupVersionMark tells the runtime the GroupVersionMark of an earlier
+// run. A WriterGroup the runtime does not know gets a greater GroupVersion,
+// unless it is configured with one: it may have been removed in that run, and
+// subscribers may know its versions (Part 4 §7.43: "the new value shall be
+// greater than the previous value").
+func (p *PubSub) RestoreGroupVersionMark(v uint32) {
+	p.lock()
+	defer p.unlock()
+	p.versions.raise(v)
 }
 
 // storedLayout is the layout of a group with the settings ms and writers, whose

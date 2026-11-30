@@ -72,9 +72,9 @@ func (s *staged) restoredWriters(cr *compRecord) (names map[string]*compRecord, 
 	return names, true
 }
 
-// checkVersion refuses the record cr of a WriterGroup with the last GroupVersion
-// and a DataSetWriter that a restart does not restore: it has none for its
-// layout.
+// checkVersion refuses the record cr of a WriterGroup with the last GroupVersion,
+// that of a change that undoes another one with the last one of all, and a
+// DataSetWriter that a restart does not restore: it has none for its layout.
 func (s *staged) checkVersion(cr *compRecord) error {
 	names, ok := s.restoredWriters(cr)
 	if !ok {
@@ -83,7 +83,11 @@ func (s *staged) checkVersion(cr *compRecord) error {
 	rt := s.p.c.srv.PubSub()
 	id, _ := lookupComponent(rt, cr)
 	g, _ := rt.WriterGroupConfig(id)
-	if g == nil || settingsOf(g) == nil || settingsOf(g).GroupVersion != math.MaxUint32 {
+	limit := uint32(pubsub.LastGroupVersion)
+	if s.undo {
+		limit = math.MaxUint32
+	}
+	if g == nil || settingsOf(g) == nil || settingsOf(g).GroupVersion < limit {
 		return nil
 	}
 	for _, w := range g.DataSetWriters {
@@ -171,6 +175,7 @@ func (p *persistence) follow() error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	s := p.begin()
+	s.undo = true
 	s.refresh()
 	b, err := s.batch()
 	if err != nil {

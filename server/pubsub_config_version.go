@@ -8,6 +8,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -18,23 +19,71 @@ import (
 // 14 §9.1.3.7.6), and here after each change in the PubSub transaction. A change
 // made on the runtime directly (Server.PubSub) and the Methods of the Security
 // Key Service do not update it.
+//
+// With a store (WithPubSubStore) the version is durable before it is shown, with
+// the digest of the configuration it is of, that of the components the store does
+// not have included: "If a Variable is initialized with a VersionTime value, the
+// value shall be either loaded from persisted configuration or time
+// synchronization shall be available" (Part 4 §7.43). What is changed before
+// Start, as by the restore of a PubSubComponentOwner, has no version of its own:
+// Start keeps the stored one if the configuration is the one it is of, else there
+// is a greater one.
 
-// ErrPubSubVersionExhausted reports a change of the PubSub configuration whose
-// ConfigurationVersion is the last one of the UInt32 VersionTime: there is no
-// greater one (Part 4 §7.43). It comes with ua.StatusBadConfigurationError, and
-// the change is not made.
+// ErrPubSubVersionExhausted reports a change of the PubSub configuration that has
+// no ConfigurationVersion: "the new value shall be greater than the previous
+// value" (Part 4 §7.43), and the UInt32 VersionTime is at its end. The last 65536
+// are kept for changes that bring an earlier configuration back. It comes with
+// ua.StatusBadConfigurationError, and nothing was changed.
 var ErrPubSubVersionExhausted = errors.New("server: no ConfigurationVersion of the PubSub configuration is left")
 
-// nextPubSubVersion returns the ConfigurationVersion of a configuration that
-// changes now: "the new value shall be greater than the previous value" (Part 4
-// §7.43), also for two changes in a second or with a clock that was set back. The
-// caller holds the PubSub transaction.
-func (s *Server) nextPubSubVersion() (uint32, error) {
-	last := s.ps.version.Load()
-	if last == math.MaxUint32 {
-		return 0, fmt.Errorf("%w: %w", ErrPubSubVersionExhausted, ua.StatusBadConfigurationError)
+// pubsubVersionReserve are the ConfigurationVersions kept for changes that bring
+// an earlier configuration back, lastPubSubVersion is the greatest of the others.
+const (
+	pubsubVersionReserve = 1 << 16
+	lastPubSubVersion    = math.MaxUint32 - pubsubVersionReserve
+)
+
+// hasPubSubVersions reports whether changes have ConfigurationVersions: before
+// Start those of a configuration that a store keeps have not. The caller holds
+// the PubSub transaction.
+func (s *Server) hasPubSubVersions() bool { return s.cfg.pubsubStore == nil || s.ps.started }
+
+// checkPubSubVersion reports whether there is a ConfigurationVersion for a change,
+// up to limit. A change is checked before it is made, so that it has one when it
+// is accepted. The caller holds the PubSub transaction.
+func (s *Server) checkPubSubVersion(limit uint32) error {
+	if s.hasPubSubVersions() && s.ps.version.Load() >= limit {
+		return fmt.Errorf("%w: %w", ErrPubSubVersionExhausted, ua.StatusBadConfigurationError)
 	}
-	return max(versionTime(time.Now()), last+1), nil
+	return nil
+}
+
+// nextPubSubVersion returns the ConfigurationVersion of a configuration that
+// changes now, after last: greater, also for two changes in a second or with a
+// clock that was set back.
+func nextPubSubVersion(last uint32) uint32 {
+	return max(min(versionTime(time.Now()), lastPubSubVersion), last+1)
+}
+
+// CheckPubSubConfigurationChange reports whether the PubSub configuration can be
+// changed, in several steps and back again, for a caller that must know before it
+// begins: the error wraps [ErrPubSubVersionExhausted] and
+// ua.StatusBadConfigurationError. It is ua.StatusBadNotSupported without PubSub.
+func (s *Server) CheckPubSubConfigurationChange() error {
+	if s.PubSub() == nil {
+		return ua.StatusBadNotSupported
+	}
+	s.ps.txn.Lock()
+	defer s.ps.txn.Unlock()
+	return s.checkPubSubVersion(lastPubSubVersion - pubsubVersionReserve)
+}
+
+// UndoPubSubConfiguration is [Server.ChangePubSubConfigurationThen] for fn that
+// undoes a change made before, whose caller failed later: it is made also when
+// the ConfigurationVersions and GroupVersions of other changes are exhausted
+// ([ErrPubSubVersionExhausted], [pubsub.PubSub.BeginUndo]).
+func (s *Server) UndoPubSubConfiguration(fn func(rt *pubsub.PubSub) error, then func(rt *pubsub.PubSub, err error)) error {
+	return s.changePubSub(fn, then, true)
 }
 
 // setPubSubVersion makes v the ConfigurationVersion and notifies the monitored

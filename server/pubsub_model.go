@@ -833,6 +833,9 @@ func (m *pubsubModel) change(name string, f pubsubHandler) MethodHandler {
 	return m.method(name, func(ctx context.Context, obj *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 		m.s.ps.txn.Lock()
 		defer m.s.ps.txn.Unlock()
+		if err := m.s.checkPubSubVersion(lastPubSubVersion); err != nil {
+			return nil, statusOf(err)
+		}
 		defer m.s.beginPubSubChange()()
 		h := m.s.pubsubHook()
 		before, ids := m.rt.Configuration(), m.s.restorerSnapshot(h)

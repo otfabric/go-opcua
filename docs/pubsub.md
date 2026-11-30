@@ -409,15 +409,20 @@ ActiveMQ Artemis.
   configuration: restrict it with RBAC or `WithPubSubAuthorizer`.
 
 By default the configuration lives in memory: what clients change with these
-Methods or the PubSubConfiguration file is gone after a restart.
+Methods or the PubSubConfiguration file is gone after a restart. Such a server is
+explicitly non-persistent: it does not meet "The latest configuration shall be
+persisted by the OPC UA Server and shall be available after a restart" (Part 14
+§9.1.2), and a restart does not know its versions
+([LIMITATIONS.md](../LIMITATIONS.md)).
 `server.WithPubSubStore` with `server/pubsubstore` persists it (Part 14
-§9.1.2): every change, one atomic write each, restored when the server starts
+§9.1.2): the initial configuration before anything communicates, then every change,
+one atomic write each, restored when the server starts
 ([server-guide.md](server-guide.md#pubsub-configuration-persistence)).
 `server.SetPubSubConfigurationHook` sees every change, in its transaction, for
 an application that stores it itself. A hook that does not know whether its
 store has the change calls `PubSubChange.Unsettled`: the WriterGroups of the
 change do not publish until the store is known to have it, so that a restart
-never goes back behind a GroupVersion that was published. One that changes the
+does not go back behind a GroupVersion that was published. One that changes the
 configuration in several calls and stores it at the end holds the WriterGroups of
 its changes meanwhile (`server.HoldPubSubConfiguration`).
 
@@ -622,11 +627,18 @@ res, err := r.UpdateConfiguration(ctx, &ua.PubSubConfiguration2DataType{
   | SecurityGroup, Remove | `OpRemoveSecurityGroup` |
   | PubSubKeyPushTarget | `OpConfigurePushTargets`, `OpConnectSecurityGroup` for every SecurityGroup listed and `OpDisconnectSecurityGroup` for every other it was connected to |
 
-- **One operation.** The update changes the SKS after the PubSub
-  configuration and its stores, in one change of the KeyService
-  (`security.KeyService.UpdateConfiguration`). When the SKS does not store it
-  the PubSub configuration is restored and the Method fails
-  (Bad_InternalError). `PubSubConfigurationUpdate.Revert` undoes both, or
+- **One operation.** The update is checked first, without a change: the
+  versions it needs, those to undo it included, and what it does to the SKS
+  (`security.KeyService.CheckUpdate`). It then changes the runtime, whose
+  WriterGroups of the change do not publish meanwhile, the stores, and last the
+  SKS, in one change of the KeyService (`security.KeyService.UpdateConfiguration`);
+  only then there is a new ConfigurationVersion. When the SKS does not store it,
+  the runtime, the hook (as a Revert) and the store have the original
+  configuration and ConfigurationVersion again, and the Method fails
+  (Bad_InternalError). A store that cannot be written back is reconciled in the
+  background, and the WriterGroups of the change do not publish before; the store
+  of the SKS is too (`security.KeyService.SettleUpdate`).
+  `PubSubConfigurationUpdate.Revert` undoes both, or
   nothing when one changed meanwhile (`server.ErrPubSubChanged`); a
   SecurityGroup whose removal is undone has new keys, as after InvalidateKeys.
   The functions of `KeyService.OnChange` and `KeyPusher.OnChange` run in the
@@ -640,12 +652,31 @@ greater value: the Methods of §9.1.3, a CloseAndUpdate that applied changes,
 `UpdatePubSubConfiguration`, `Revert` and `ChangePubSubConfiguration`. A change made
 on the runtime directly (`Server.PubSub()`) and the Methods of the Security Key
 Service do not update it. The one of a file that is written is ignored
-(§9.1.3.7.6). `server.WithPubSubStore` keeps it with the configuration: a change
-of components that are not persisted only does not touch the stored one, so that
-the configuration of a restart has its own version. Without a stored one the server
-starts with the current time. After the last value of the UInt32 there is no greater
-one: a change fails with `Bad_ConfigurationError` (`server.ErrPubSubVersionExhausted`)
-and is not made, in the runtime, for the hook or in the store.
+(§9.1.3.7.6).
+
+With `server.WithPubSubStore` the version is in the same write as the configuration
+it is of, and shown when that is stored ("the value shall be either loaded from
+persisted configuration or time synchronization shall be available", §7.43). What
+changes before `Server.Start`, as the components a `PubSubComponentOwner` (UAFX)
+restores, has no version of its own: `Start` compares the whole configuration with
+the one the stored version is of (a digest, in which the order of components is
+left out). The same one keeps its exact version, so an
+ordinary restart shows what it showed before; another one, without the components
+that have NotPersisted TRUE for example, has a greater version, stored before it is
+shown. Without a store the server starts with the current time, and the clock has
+to be right (time synchronization, §7.43): one that was set back shows a lower
+version after a restart.
+
+The versions end with the UInt32, and "the new value shall be greater than the
+previous value" (§7.43): none is wrapped, reset or given out twice. The last 65536 are
+kept for changes that bring an earlier configuration back (`Revert`,
+`UndoPubSubConfiguration`, the roll back of EstablishConnections). Any other change
+fails at the last one before them, before anything is changed, with
+`Bad_ConfigurationError` (`server.ErrPubSubVersionExhausted`), also one whose undo would need a
+version that is not there. A caller with several changes asks
+`Server.CheckPubSubConfigurationChange` first, as EstablishConnections and
+CloseConnections do. Reads and what communicates go on. Only a clock or a stored
+version far in the future gets there: the UInt32 lasts until 2136.
 
 Not supported: SubscribedDataSets references (Bad_NotSupported).
 
@@ -1560,16 +1591,52 @@ change of the content of the NetworkMessages published by the WriterGroup"
 - A new layout gets the VersionTime of the change, or the GroupVersion before
   plus one if that is greater: two changes in one second, or a clock that was
   set back, give two versions ("If the version is updated, the new value shall
-  be greater than the previous value", Part 4 §7.43). A change after the last
-  value of the UInt32 fails with `ErrGroupVersionExhausted`.
+  be greater than the previous value", Part 4 §7.43). None wraps. The last 256 of
+  the UInt32 (after `LastGroupVersion`) are for `BeginUndo`, which brings an earlier
+  configuration back; a change that needs one of them fails with
+  `ErrGroupVersionExhausted` before it is made (`CheckGroupVersions`).
 - A configured GroupVersion is taken as it is, unless the group used it, or a
   greater one, for another layout. A lower one than the group has is refused
-  (`ErrGroupVersionLower`), both with `Bad_ConfigurationError`.
+  (`ErrGroupVersionLower`), and so is one after `LastGroupVersion` for a group that
+  has been used, all with `Bad_ConfigurationError`.
 - The old layout that comes back after a new one was used gets a new version
   too: a subscriber may have the one between. A version that nothing outside
   the runtime saw is not used, and forgotten with its layout: a change that is
   refused costs none. A group that is removed and added again keeps its
-  versions.
+  versions, as long as the runtime runs.
+- With `server.WithPubSubStore` that holds across a restart too. The store has
+  the GroupVersion of each WriterGroup it has, and one value for all the others: the
+  greatest that was ever given out (`GroupVersionMark`). A group the store does not
+  have gets a greater one, so that a WriterGroup that is removed and, after a
+  restart, added again does not use a version subscribers know with another
+  layout.
+
+The guarantee that a version is not used for two layouts has limits:
+
+- It is for versions this library gives out. A GroupVersion that is configured for
+  a group the runtime does not know, as after a restart for a removed group, is taken
+  as it is, and a configured one after `LastGroupVersion` does not count as given
+  out, or a single one would end the versions of every group.
+- Without a store a restart has only the clock: the versions start with the current
+  time, and a clock that was set back, or more changes than seconds, can give one
+  that was used. So it is for components of UAFX in a server without
+  `WithPubSubStore`, and for a store that is lost or brought back from a backup.
+- A WriterGroup that keeps its names and gets the PublisherId and WriterGroupId of
+  another one, which was removed before a restart, keeps its own version,
+  which may be one of the other group.
+
+Where a restart cannot know whether a version was published, after a crash, an
+undo, or with DataSetWriters that are not restored, the group gets the next
+version rather than one it may have used. Such a step has a cost for subscribers: a
+DataSetReader with the GroupVersion before drops the NetworkMessages (§6.3.1.4.1)
+until it has the new one. A reader of this library
+asks for the DataSetWriter configuration and follows the announcement; one that has
+the version configured only, or whose publisher sends no announcements, has to be
+configured again, or use GroupVersion 0. An ordinary restart whose configuration
+is restored unchanged keeps the exact version.
+
+On the wire and in a server:
+
 - The GroupVersion is in one place, the MessageSettings of the group:
   `Configuration`, the GroupHeader, the DataSetWriter configuration announcement
   (sent before the first NetworkMessage of the new version, §7.2.4.6.9) and,

@@ -23,9 +23,20 @@ import (
 // another mechanism puts at the same path afterwards never takes the
 // provenance or the References of a restored one.
 func (c *Connections) change(fn func(rt *pubsub.PubSub) error) error {
+	return c.changeWith(c.srv.ChangePubSubConfigurationThen, fn)
+}
+
+// undo is change for fn that undoes a change, or restores what was durable: it
+// is made also when the versions of other changes are exhausted
+// (Server.UndoPubSubConfiguration).
+func (c *Connections) undo(fn func(rt *pubsub.PubSub) error) error {
+	return c.changeWith(c.srv.UndoPubSubConfiguration, fn)
+}
+
+func (c *Connections) changeWith(change func(func(*pubsub.PubSub) error, func(*pubsub.PubSub, error)) error, fn func(rt *pubsub.PubSub) error) error {
 	var before map[string]pubsub.ComponentID
 	var links map[string]pubsub.ComponentID
-	err := c.srv.ChangePubSubConfigurationThen(func(rt *pubsub.PubSub) error {
+	err := change(func(rt *pubsub.PubSub) error {
 		before, links = runtimePaths(rt), c.links()
 		c.markOwn(true)
 		return fn(rt)
@@ -156,6 +167,31 @@ func (c *Connections) followMoved(moved map[pubsub.ComponentID]pubsub.ComponentI
 			}
 		}
 	}
+}
+
+// undoAt is undo of a change of the component at path, unless it is gone. A
+// change that is refused puts components back under new ComponentIDs, so what is
+// undone is known by its path. It returns the ComponentID.
+func (c *Connections) undoAt(path string, fn func(rt *pubsub.PubSub, id pubsub.ComponentID) error) (pubsub.ComponentID, error) {
+	var id pubsub.ComponentID
+	err := c.undo(func(rt *pubsub.PubSub) error {
+		var ok bool
+		if id, ok = runtimePaths(rt)[path]; !ok {
+			return nil
+		}
+		return fn(rt, id)
+	})
+	return id, err
+}
+
+// pathOf returns the path of the component id.
+func pathOf(rt *pubsub.PubSub, id pubsub.ComponentID) (path string) {
+	for p, x := range runtimePaths(rt) {
+		if x == id {
+			path = p
+		}
+	}
+	return path
 }
 
 // runtimePaths returns the components of rt by path.

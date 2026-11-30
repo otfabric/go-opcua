@@ -284,6 +284,8 @@ type KeyPusher struct {
 
 	// from the KeyService
 
+	// an update was refused: it may be in the store
+
 }
 ```
 
@@ -620,6 +622,7 @@ Remove unregisters the ring of a SecurityGroupId.
 type KeyService struct {
 
 	// nil: the groups are in memory
+	// an update was refused: it may be in the store
 
 }
 ```
@@ -661,6 +664,14 @@ func (ks *KeyService) Authorize(ctx context.Context, c *Caller, op Operation, se
 ```
 
 Authorize checks a call of a remote caller with the KeyService's Authorizer, see the package function Authorize, and OpGetSecurityKeys with the RolePermissions of the SecurityGroup as well: "If the user used to call this Method does not have the Call Permission set for the RolePermissions parameter for the related SecurityGroupType Object, the Server shall return Bad\_UserAccessDenied" (Part 14 §8.3.2).
+
+#### func (KeyService) CheckUpdate
+
+```go
+func (ks *KeyService) CheckUpdate(p *KeyPusher, u ConfigurationUpdate) error
+```
+
+CheckUpdate returns the error UpdateConfiguration has for u before it makes and stores it, and changes nothing: a caller that makes u as a part of more prepares it with this.
 
 #### func (KeyService) CurrentTokenID
 
@@ -740,13 +751,21 @@ func (ks *KeyService) SecurityGroups() []SecurityGroupConfig
 
 SecurityGroups returns the configurations of all SecurityGroups, sorted by id.
 
+#### func (KeyService) SettleUpdate
+
+```go
+func (ks *KeyService) SettleUpdate(p *KeyPusher) error
+```
+
+SettleUpdate writes the SecurityGroups and the push targets of p, nil for none, to their stores again after an UpdateConfiguration, or the undo of one, that a store refused: which of both it holds then may not be known. It does nothing when all were written since.
+
 #### func (KeyService) UpdateConfiguration
 
 ```go
 func (ks *KeyService) UpdateConfiguration(p *KeyPusher, u ConfigurationUpdate) (undo func() error, err error)
 ```
 
-UpdateConfiguration makes u, all or nothing, in one write of each store: the SecurityGroups first, which are written back when the push targets are refused; the error has both when that is refused too, and the next change stores them. p is a KeyPusher of ks, which u needs to change push targets; a KeyPusher other than p follows as it follows RemoveSecurityGroup.
+UpdateConfiguration makes u, all or nothing, in one write of each store: the SecurityGroups first, which are written back when the push targets are refused; the error has both when that is refused too. After an error of a store SettleUpdate, or the next change, stores them. p is a KeyPusher of ks, which u needs to change push targets; a KeyPusher other than p follows as it follows RemoveSecurityGroup.
 
 The errors are those of the functions that make one change: Bad\_NotFound for a SecurityGroup or push target that is not there, Bad\_NodeIdExists for one that is there already, and those of CheckSecurityGroup and CheckPushTarget.
 

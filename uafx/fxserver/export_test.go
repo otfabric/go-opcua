@@ -272,3 +272,9 @@ func BuildSet(cm *ConnectionManager, name string, c, v *uafx.ConnectionConfigura
 	cm.dropSetLocked(s)
 	return nil
 }
+
+// UndoAt undoes a change of the component at path.
+func UndoAt(c *Connections, path string, fn func(*pubsub.PubSub, pubsub.ComponentID) error) error {
+	_, err := c.undoAt(path, fn)
+	return err
+}

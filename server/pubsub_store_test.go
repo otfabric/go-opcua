@@ -43,6 +43,14 @@ var psStoreBridge = ua.NewStringNodeID(0, "pubsub-store-bridge")
 
 func startPSStore(t *testing.T, backend fxstore.Store, uris []string, opts ...server.Option) *psStoreServer {
 	t.Helper()
+	p := newPSStore(t, backend, uris, opts...)
+	p.start(t)
+	return p
+}
+
+// newPSStore is startPSStore without the start.
+func newPSStore(t *testing.T, backend fxstore.Store, uris []string, opts ...server.Option) *psStoreServer {
+	t.Helper()
 	st, err := pubsubstore.Open(context.Background(), backend, pubsubstore.Options{Owner: psOwner})
 	require.NoError(t, err)
 	cleanup.Register(t, func() { _ = st.Close() })
@@ -57,10 +65,14 @@ func startPSStore(t *testing.T, backend fxstore.Store, uris []string, opts ...se
 	srv.RegisterMethod(nid(id.Server), psStoreBridge, func(ctx context.Context, _, _ *ua.NodeID, _ []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 		return nil, p.fn(ctx)
 	})
-	require.NoError(t, srv.Start(context.Background()))
-	cleanup.Register(t, func() { _ = srv.Close() })
-	p.url = fmt.Sprintf("opc.tcp://localhost:%d", srv.Port())
 	return p
+}
+
+func (p *psStoreServer) start(t *testing.T) {
+	t.Helper()
+	require.NoError(t, p.srv.Start(context.Background()))
+	cleanup.Register(t, func() { _ = p.srv.Close() })
+	p.url = fmt.Sprintf("opc.tcp://localhost:%d", p.srv.Port())
 }
 
 // call runs fn in a Method call of a session, as a companion
@@ -85,6 +97,23 @@ func (p *psStoreServer) stored(t *testing.T) *ua.PubSubConfigurationDataType {
 	cfg, err := p.st.LoadPubSubConfiguration(context.Background(), p.uris())
 	require.NoError(t, err)
 	return configuration1(cfg)
+}
+
+// storedConfigVersion returns the ConfigurationVersion the store holds.
+func (p *psStoreServer) storedConfigVersion(t *testing.T) uint32 {
+	t.Helper()
+	cfg, err := p.st.LoadPubSubConfiguration(context.Background(), p.uris())
+	require.NoError(t, err)
+	return cfg.ConfigurationVersion
+}
+
+// setConfigVersion sets it, as if the last change had been at another time.
+func (p *psStoreServer) setConfigVersion(t *testing.T, v uint32) {
+	t.Helper()
+	cfg, err := p.st.LoadPubSubConfiguration(context.Background(), p.uris())
+	require.NoError(t, err)
+	cfg.ConfigurationVersion = v
+	require.NoError(t, p.st.StorePubSubConfiguration(context.Background(), cfg, p.uris()))
 }
 
 // configuration1 is the part of cfg the runtime has, with the same elements.
@@ -273,7 +302,7 @@ func TestPubSubStoreReplacesConfiguration(t *testing.T) {
 	p := startPSStore(t, backend, nil, server.WithPubSub(initial))
 	_, ok := p.rt.Lookup(pubsub.KindConnection, pubsub.Root, "Initial")
 	require.True(t, ok, "an empty store keeps the configuration of WithPubSub")
-	require.Nil(t, p.stored(t))
+	requireConfig(t, p.rt.Configuration(), p.stored(t), "and has it before it is published (Part 14 §9.1.2)")
 	require.NoError(t, p.srv.ChangePubSubConfiguration(func(rt *pubsub.PubSub) error {
 		cid, _ := rt.Lookup(pubsub.KindConnection, pubsub.Root, "Initial")
 		return rt.RemoveConnection(cid)
@@ -370,7 +399,7 @@ func TestPubSubStoreNotPersistedInvalid(t *testing.T) {
 	require.ErrorIs(t, err, ua.StatusBadConfigurationError)
 	require.Empty(t, p.rt.Configuration().Connections)
 	require.Empty(t, p.rt.Configuration().PublishedDataSets)
-	require.Nil(t, p.stored(t))
+	requireConfig(t, p.rt.Configuration(), p.stored(t))
 }
 
 // keyRecorder records the keys of the Applies of a backend and fails those

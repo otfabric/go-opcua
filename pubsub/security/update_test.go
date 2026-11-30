@@ -498,6 +498,8 @@ func TestUpdateConfiguration_Store(t *testing.T) {
 	g1, _, _ := r.state()
 	require.Equal(t, g0, g1)
 	require.NoError(t, r.ks.InvalidateKeys("a")) // the next change stores them all
+	require.NoError(t, r.ks.SettleUpdate(r.p))
+	r.same()
 
 	// Only push targets: the store of the SecurityGroups has no part in it.
 	r.groups.set(errStore)
@@ -511,6 +513,58 @@ func TestUpdateConfiguration_Store(t *testing.T) {
 	_, ok := r.p.PushTarget("urn:n")
 	require.False(t, ok)
 	r.same()
+}
+
+// TestSettleUpdate: what a refused update may have left in the stores is
+// written again.
+func TestSettleUpdate(t *testing.T) {
+	r := newUpdateRig(t, 1)
+	u := ConfigurationUpdate{RemoveGroups: []string{"a"}, AddTargets: []StoredTarget{updateTarget("urn:n", "b")}}
+	writes := func() [2]int { return [2]int{r.groups.writes, r.pushed.writes} }
+	require.NoError(t, r.ks.SettleUpdate(r.p))
+	before := writes()
+	require.NoError(t, r.ks.SettleUpdate(nil))
+	require.Equal(t, before, writes(), "nothing to settle")
+
+	r.groups.set(errStore)
+	_, err := r.ks.UpdateConfiguration(r.p, u)
+	require.ErrorIs(t, err, errStore)
+	err = r.ks.SettleUpdate(r.p)
+	require.ErrorIs(t, err, errStore)
+	require.ErrorIs(t, err, ua.StatusBadInternalError)
+	r.groups.set(nil)
+	require.NoError(t, r.ks.SettleUpdate(r.p))
+	require.Equal(t, [2]int{before[0] + 1, before[1]}, writes())
+
+	r.pushed.set(errStore)
+	_, err = r.ks.UpdateConfiguration(r.p, u)
+	require.ErrorIs(t, err, errStore)
+	require.ErrorIs(t, r.ks.SettleUpdate(r.p), errStore)
+	r.pushed.set(nil)
+	before = writes()
+	require.NoError(t, r.ks.SettleUpdate(r.p))
+	require.Equal(t, [2]int{before[0], before[1] + 1}, writes(), "the SecurityGroups were written back")
+	require.NoError(t, r.ks.SettleUpdate(r.p))
+	require.Equal(t, [2]int{before[0], before[1] + 1}, writes())
+	r.same()
+}
+
+// TestCheckUpdate: what an update is refused for is known before it is made.
+func TestCheckUpdate(t *testing.T) {
+	r := newUpdateRig(t, 1)
+	g0, t0, _ := r.state()
+	before := [2]int{r.groups.writes, r.pushed.writes}
+	require.NoError(t, r.ks.CheckUpdate(r.p, ConfigurationUpdate{RemoveGroups: []string{"a"}, AddTargets: []StoredTarget{updateTarget("urn:n", "b")}}))
+	require.ErrorIs(t, r.ks.CheckUpdate(r.p, ConfigurationUpdate{RemoveGroups: []string{"c"}}), ua.StatusBadNotFound)
+	require.ErrorIs(t, r.ks.CheckUpdate(nil, ConfigurationUpdate{RemoveTargets: []string{"urn:t"}}), ua.StatusBadNotSupported)
+	require.ErrorIs(t, NewKeyService().CheckUpdate(r.p, ConfigurationUpdate{}), ua.StatusBadInvalidArgument)
+	g1, t1, _ := r.state()
+	require.Equal(t, g0, g1)
+	require.Equal(t, t0, t1)
+	require.Equal(t, before, [2]int{r.groups.writes, r.pushed.writes})
+	require.Empty(t, r.takeEvents())
+	require.NoError(t, r.p.Close())
+	require.ErrorIs(t, r.ks.CheckUpdate(r.p, ConfigurationUpdate{RemoveTargets: []string{"urn:t"}}), ErrPusherClosed)
 }
 
 // failBoth is a PushTargetStore that fails, and makes the store of the
