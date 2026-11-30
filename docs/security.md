@@ -1315,6 +1315,8 @@ AddNodes, AddReferences, DeleteNodes and DeleteReferences are off unless the ser
 
 The node at the other end of a Reference is authorized as well where that end changes: AddReferences, DeleteReferences with deleteBidirectional and DeleteNodes with deleteTargetReferences need AddReference or RemoveReference of it, if it has RolePermissions (Part 3 §8.55), and CheckWrite of it under an `AccessController` that is no `NodeManagementAccessController`, outside of namespace 0. DeleteNodes leaves a Reference that the user may not remove, and answers `Uncertain_ReferenceNotDeleted` (Part 4 §5.8.4). The AccessRestrictions of these nodes apply (Part 3 §8.56), and the Guards are asked CheckWrite for each, so that a locked element is not changed by other clients.
 
+The TypeDefinition of a node that AddNodes adds needs no AddReference: HasTypeDefinition is a Reference of the new node, and "the Node to which the Reference is to be added" has to grant it (Part 4 §5.8.3.2; §8.55); the same holds for the Methods that an instance shares with its type. But the type has to be one that the user may browse (Browse permission, `CheckBrowse`, AccessRestrictions with ApplyRestrictionsToBrowse), `Bad_TypeDefinitionInvalid` otherwise: the node gets the Attributes and the hierarchy of the type (Part 3 §6.4.2), which that permission is about (§8.55). The library requires this; no clause does so explicitly.
+
 ---
 
 ## Server Certificate Validation

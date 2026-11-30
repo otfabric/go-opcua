@@ -58,6 +58,10 @@ type NodeManagementService struct {
 // answers Uncertain_ReferenceNotDeleted. The AccessRestrictions of all these
 // nodes apply (Part 3 §8.56), and the [Guard]s are asked CheckWrite for each.
 //
+// The TypeDefinitionNode of a node that AddNodes adds has to be one that the user
+// may browse, as the node gets its Attributes and hierarchy
+// (Bad_TypeDefinitionInvalid).
+//
 // The diagnostics nodes of other sessions are never changed. A refused
 // operation answers Bad_UserAccessDenied (Part 4 §5.8.2 to §5.8.5).
 func EnableNodeManagement() Option {
@@ -363,7 +367,17 @@ func (s *NodeManagementService) AddNodes(ctx context.Context, sc *uasc.SecureCha
 			results[i] = &ua.AddNodesResult{StatusCode: st}
 			continue
 		}
-		results[i] = s.addNode(item, mc)
+		if s.srv.seesReference(ctx, sc, sess, item.TypeDefinition) {
+			results[i] = s.addNode(item, mc)
+		} else {
+			// The Node would have the initial Attributes and the hierarchy of
+			// the type (Part 3 §6.4.2), which the user may not see: "This
+			// implies that the Client is able to Read to Attributes other than
+			// the Value" (§8.55, Browse). No AddReference: it is "the Node to
+			// which the Reference is to be added" that has to grant it (Part 4
+			// §5.8.3.2), and HasTypeDefinition is one of the new Node.
+			results[i] = &ua.AddNodesResult{StatusCode: ua.StatusBadTypeDefinitionInvalid}
+		}
 		done()
 	}
 

@@ -21,6 +21,8 @@ type endsFixture struct {
 	hdr          *ua.RequestHeader
 	mine, theirs *Node
 	typ          *ua.NodeID
+	// typeDef is the TypeDefinition of addNode.
+	typeDef *ua.NodeID
 }
 
 func newEndsFixture(t *testing.T) *endsFixture {
@@ -29,7 +31,7 @@ func newEndsFixture(t *testing.T) *endsFixture {
 	ns, _ := addTestNamespace(srv)
 	sess := srv.sb.NewSession()
 	sess.roles = []*ua.NodeID{ua.RoleOperator.NodeID()}
-	f := &endsFixture{t: t, srv: srv, svc: &NodeManagementService{srv: srv}, typ: ua.NewNumericNodeID(0, id.Organizes),
+	f := &endsFixture{t: t, srv: srv, svc: &NodeManagementService{srv: srv}, typ: ua.NewNumericNodeID(0, id.Organizes), typeDef: ua.NewNumericNodeID(0, id.BaseObjectType),
 		hdr:  &ua.RequestHeader{RequestHandle: 1, AuthenticationToken: sess.AuthTokenID},
 		mine: ns.AddNewVariableStringNode("mine", int32(1)), theirs: ns.AddNewVariableStringNode("theirs", int32(1))}
 	return f
@@ -61,7 +63,7 @@ func (f *endsFixture) addNode(parent *Node) ua.StatusCode {
 		ParentNodeID: ua.NewExpandedNodeID(parent.ID(), "", 0), ReferenceTypeID: ua.NewNumericNodeID(0, id.HasComponent),
 		RequestedNewNodeID: ua.NewExpandedNodeID(ua.NewStringNodeID(parent.ID().Namespace(), "added"), "", 0),
 		BrowseName:         &ua.QualifiedName{NamespaceIndex: parent.ID().Namespace(), Name: "added"},
-		NodeClass:          ua.NodeClassObject, TypeDefinition: ua.NewExpandedNodeID(ua.NewNumericNodeID(0, id.BaseObjectType), "", 0),
+		NodeClass:          ua.NodeClassObject, TypeDefinition: ua.NewExpandedNodeID(f.typeDef, "", 0),
 	}}}, 1)
 	require.NoError(f.t, err)
 	return resp.(*ua.AddNodesResponse).Results[0].StatusCode
@@ -152,6 +154,70 @@ func TestNodeManagement_AccessRestrictions(t *testing.T) {
 	require.Equal(t, low, f.remove(false, true))
 	require.Equal(t, ua.StatusUncertainReferenceNotDeleted, f.del(f.mine))
 	require.True(t, f.has(f.theirs, f.mine))
+}
+
+// TestNodeManagement_TypeDefinition: a Node is of a type that the user may browse, and
+// needs no AddReference of the type or of the Methods it shares with it (Part 3
+// §8.55, Part 4 §5.8.2, §5.8.3.2).
+func TestNodeManagement_TypeDefinition(t *testing.T) {
+	newType := func(f *endsFixture) (typ, method *Node) {
+		ns := f.mine.ns.(*NodeNameSpace)
+		typ, method = NewFolderNode(ua.NewStringNodeID(ns.ID(), "type"), "type"), NewFolderNode(ua.NewStringNodeID(ns.ID(), "method"), "method")
+		typ.SetNodeClass(ua.NodeClassObjectType)
+		method.SetNodeClass(ua.NodeClassMethod)
+		ns.AddNode(typ)
+		ns.AddNode(method)
+		typ.AddRef(method, id.HasComponent, true)
+		method.AddRef(f.srv.Node(ua.NewNumericNodeID(0, id.ModellingRuleMandatory)), id.HasModellingRule, true)
+		return typ, method
+	}
+	for name, set := range map[string]func(*endsFixture){
+		"default": func(*endsFixture) {},
+		"RBAC":    func(f *endsFixture) { f.srv.cfg.accessController = NewRBACAccessController(f.srv) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newEndsFixture(t)
+			set(f)
+			require.NoError(t, f.srv.SetNamespaceDefaults(f.mine.ns.Name(), NamespaceDefaults{RolePermissions: []*ua.RolePermissionType{{
+				RoleID: ua.RoleOperator.NodeID(), Permissions: ua.PermissionTypeBrowse | ua.PermissionTypeAddNode | ua.PermissionTypeAddReference}}}))
+			typ, method := newType(f)
+			f.typeDef = typ.ID()
+			grantOnly(t, typ, ua.RoleSecurityAdmin, ua.PermissionTypeBrowse|ua.PermissionTypeAddReference)
+			grantOnly(t, method, ua.RoleSecurityAdmin, ua.PermissionTypeBrowse|ua.PermissionTypeAddReference)
+			require.Equal(t, ua.StatusBadTypeDefinitionInvalid, f.addNode(f.mine))
+			require.Nil(t, f.srv.Node(ua.NewStringNodeID(f.mine.ID().Namespace(), "added")))
+			// The channel of the test is not signed.
+			grantOnly(t, typ, ua.RoleOperator, ua.PermissionTypeBrowse)
+			f.restrict(typ, ua.AccessRestrictionTypeSigningRequired|ua.AccessRestrictionTypeApplyRestrictionsToBrowse)
+			require.Equal(t, ua.StatusBadTypeDefinitionInvalid, f.addNode(f.mine))
+			f.restrict(typ, ua.AccessRestrictionTypeSigningRequired)
+			require.Equal(t, ua.StatusOK, f.addNode(f.mine))
+			added := f.srv.Node(ua.NewStringNodeID(f.mine.ID().Namespace(), "added"))
+			require.True(t, f.has(added, method))
+		})
+	}
+	// The AccessController hides it, and the Guards hear of the end.
+	f := newEndsFixture(t)
+	typ, _ := newType(f)
+	f.typeDef = typ.ID()
+	g := &lockedNode{}
+	f.srv.AddGuard(g)
+	f.srv.cfg.accessController = hiddenNode{n: typ.ID()}
+	require.Equal(t, ua.StatusBadTypeDefinitionInvalid, f.addNode(f.mine))
+	require.Len(t, g.end, 1)
+}
+
+// hiddenNode hides a node.
+type hiddenNode struct {
+	DefaultAccessController
+	n *ua.NodeID
+}
+
+func (c hiddenNode) CheckBrowse(_ context.Context, _ *Session, n *ua.NodeID) ua.StatusCode {
+	if n.Equal(c.n) {
+		return ua.StatusBadUserAccessDenied
+	}
+	return ua.StatusOK
 }
 
 // lockedNode is a Guard of a locked node.

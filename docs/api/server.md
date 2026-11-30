@@ -3923,6 +3923,8 @@ EnableNodeManagement lets clients change the address space with the AddNodes, Ad
 
 The node at the other end of a Reference is authorized as well where that end changes (AddReferences, DeleteReferences with deleteBidirectional, DeleteNodes with deleteTargetReferences): by AddReference or RemoveReference, if the node has RolePermissions, and by CheckWrite under an AccessController that is no NodeManagementAccessController, outside of namespace 0. DeleteNodes leaves a Reference that the user may not remove and answers Uncertain\_ReferenceNotDeleted. The AccessRestrictions of all these nodes apply (Part 3 §8.56), and the \[Guard]s are asked CheckWrite for each.
 
+The TypeDefinitionNode of a node that AddNodes adds has to be one that the user may browse, as the node gets its Attributes and hierarchy (Bad\_TypeDefinitionInvalid).
+
 The diagnostics nodes of other sessions are never changed. A refused operation answers Bad\_UserAccessDenied (Part 4 §5.8.2 to §5.8.5).
 
 #### func EnableSecurity

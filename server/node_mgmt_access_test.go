@@ -251,7 +251,7 @@ func TestNodeManagement_RBAC(t *testing.T) {
 			RolePermissions: []*ua.RolePermissionType{{RoleID: role, Permissions: p}}}))
 	}
 	// Nor another namespace, or another role.
-	defaults("http://opcfoundation.org/UA/", ua.RoleOperator.NodeID(), ua.PermissionTypeAddNode)
+	defaults("http://opcfoundation.org/UA/", ua.RoleOperator.NodeID(), ua.PermissionTypeAddNode|ua.PermissionTypeBrowse)
 	defaults(ns.Name(), ua.RoleSecurityAdmin.NodeID(), ua.PermissionTypeAddNode)
 	add, _, _, _ = nodeMgmtCalls(t, svc, hdr, ns.ID(), obj.ID(), ua.NewStringNodeID(ns.ID(), "gone"))
 	require.Equal(t, ua.StatusBadUserAccessDenied, add)
