@@ -87,6 +87,10 @@
 //     under datagram faults, broker outages, attacks on the message
 //     security, key rotation storms, SKS outages, runtime and information
 //     model churn, and fuzzed messages through the real transports.
+//   - chaos/session: access rights that change while sessions read and
+//     subscribe, serial Methods, issued tokens that expire during a call,
+//     subscriptions that move between sessions, durable subscriptions of a
+//     client that is lost, Browse in a View of a changing address space.
 //   - chaos/uafx: uafx.Inspect of the OPC UA FX model through connection
 //     faults over a secured channel, while the server changes the values
 //     of UAFX structures and the FunctionalEntities, and while it closes.
