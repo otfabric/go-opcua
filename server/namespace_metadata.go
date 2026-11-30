@@ -50,6 +50,12 @@ import (
 //   - A node imported with HasNoPermissions is not checked against the
 //     DefaultRolePermissions: the model's defaults do not apply to it
 //     (Part 6 §F.3), and it is allowed as a node without RolePermissions was.
+//     RolePermissions that it has all the same apply, although "the contents
+//     of the RolePermissions array" are ignored then (§F.3): what the NodeSet
+//     says of the access is taken in the restrictive direction only, as the
+//     User* Attributes are. Copies of the node that the program adds
+//     (Node.AddObject, Node.AddVariable) are no nodes of the NodeSet, and the
+//     DefaultRolePermissions of their namespace apply to them.
 //   - The defaults set with SetNamespaceDefaults take the place of those of
 //     a Model, whenever the NodeSet is imported.
 //   - A node without its own RolePermissions or AccessRestrictions does not

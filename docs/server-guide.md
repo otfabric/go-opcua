@@ -2554,7 +2554,10 @@ the DefaultRolePermissions and the DefaultAccessRestrictions, under every
 - the `RolePermissions` and `AccessRestrictions` of the `Model` of an
   imported NodeSet, "the default RolePermissions for all Nodes in the
   model" (Part 6 §F.2); a node with `HasNoPermissions="true"` is exempt
-  (§F.3);
+  (§F.3). RolePermissions that such a node has in its NodeSet are enforced all
+  the same: §F.3 ignores them, and go-opcua deviates from it in the restrictive
+  direction. A copy of the node that `Node.AddObject` or `Node.AddVariable` adds
+  is not exempt;
 - `Server.SetNamespaceDefaults`, which replaces those of a Model; a zero
   `NamespaceDefaults` removes them.
 

@@ -770,12 +770,14 @@ func (n *Node) AddVariable(o *Node) *Node {
 
 // copyAccess gives n, a copy of o that is not shared yet, the RolePermissions
 // and the ValueWriter of o, and the DefaultAccessRestrictions of the
-// namespace if o has those (Part 3 §5.2.9, §5.2.11).
+// namespace if o has those (Part 3 §5.2.9, §5.2.11). HasNoPermissions is one of
+// the node of a NodeSet (Part 6 §F.3): the copy is subject to the
+// DefaultRolePermissions of its namespace.
 func (n *Node) copyAccess(o *Node) {
 	o.mu.RLock()
 	defer o.mu.RUnlock()
 	n.rolePermissions, n.writer, n.inheritRestrictions = o.rolePermissions, o.writer, o.inheritRestrictions
-	n.minPermissions, n.minRestrictions = o.minPermissions, o.minRestrictions
+	n.minPermissions, n.minRestrictions, n.sessionRoles = o.minPermissions, o.minRestrictions, o.sessionRoles
 }
 
 // hasDefaultType reports whether the type definition of n is that of

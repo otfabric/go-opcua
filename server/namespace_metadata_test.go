@@ -322,12 +322,52 @@ func TestNodeCopies_Access(t *testing.T) {
 
 	ns := NewNodeNameSpace(s, "urn:test:copies")
 	o := NewVariableNode(ua.NewStringNodeID(ns.ID(), "o"), "o", int32(1))
-	o.rolePermissions, o.writer, o.inheritRestrictions = perms, w, true
+	o.rolePermissions, o.writer, o.inheritRestrictions, o.sessionRoles = perms, w, true, true
 	for _, cp := range []*Node{ns.Objects().AddVariable(o), ns.Objects().AddObject(o)} {
 		require.NotSame(t, o, cp)
 		require.Equal(t, perms, cp.rolePermissions)
 		require.NotNil(t, cp.writer)
 		require.True(t, cp.inheritRestrictions)
+		require.True(t, cp.sessionRoles)
+	}
+}
+
+// TestHasNoPermissions: the defaults of the Model are not for a node with
+// HasNoPermissions (Part 6 §F.3), but RolePermissions it has all the same are
+// enforced, and the copies that the program adds are not exempt.
+func TestHasNoPermissions(t *testing.T) {
+	s := newTestServer()
+	require.NoError(t, s.ImportNodeSetXML([]byte(`<?xml version="1.0" encoding="utf-8"?>
+<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris><Uri>urn:test:exempt</Uri></NamespaceUris>
+  <Models><Model ModelUri="urn:test:exempt"><RolePermissions><RolePermission Permissions="33">i=15704</RolePermission></RolePermissions></Model></Models>
+  <UAVariable NodeId="ns=1;i=1" BrowseName="1:Exempt" DataType="i=6" HasNoPermissions="true"><DisplayName>Exempt</DisplayName></UAVariable>
+  <UAVariable NodeId="ns=1;i=2" BrowseName="1:Both" DataType="i=6" WriteMask="8388608" HasNoPermissions="true"><DisplayName>Both</DisplayName>
+    <RolePermissions><RolePermission Permissions="33">i=15680</RolePermission></RolePermissions></UAVariable>
+</UANodeSet>`)))
+	idx, _ := s.namespaceLookup("urn:test:exempt")
+	read := func(n *Node, role ua.WellKnownRole) ua.StatusCode {
+		return s.checkRolePermission(&session{roles: []*ua.NodeID{role.NodeID()}}, n.ID(), ua.PermissionTypeRead)
+	}
+	exempt, both := s.Node(ua.NewNumericNodeID(idx, 1)), s.Node(ua.NewNumericNodeID(idx, 2))
+	require.Equal(t, ua.StatusOK, read(exempt, ua.RoleAnonymous))
+	require.Equal(t, ua.StatusBadUserAccessDenied, read(both, ua.RoleAnonymous))
+	require.Equal(t, ua.StatusBadUserAccessDenied, read(both, ua.RoleSecurityAdmin), "the defaults of the Model")
+	require.Equal(t, ua.StatusOK, read(both, ua.RoleOperator))
+	// Without its own it keeps them as the minimum requirements of its NodeSet.
+	require.NoError(t, both.SetAttribute(ua.AttributeIDRolePermissions, noPermissions()))
+	require.Equal(t, ua.StatusBadUserAccessDenied, read(both, ua.RoleAnonymous))
+	require.Equal(t, ua.StatusOK, read(both, ua.RoleOperator))
+
+	ns, err := s.Namespace(int(idx))
+	require.NoError(t, err)
+	for i, add := range []func(*Node) *Node{ns.Objects().AddObject, ns.Objects().AddVariable} {
+		o := NewVariableNode(ua.NewNumericNodeID(idx, uint32(100+i)), "o", int32(1))
+		o.noDefaultPermissions = true
+		cp := add(o)
+		require.Equal(t, ua.StatusBadUserAccessDenied, read(cp, ua.RoleAnonymous))
+		require.Equal(t, ua.StatusBadUserAccessDenied, read(cp, ua.RoleOperator))
+		require.Equal(t, ua.StatusOK, read(cp, ua.RoleSecurityAdmin))
 	}
 }
 
