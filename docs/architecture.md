@@ -143,8 +143,10 @@ accepted it: one `Domain.Apply` of the records that change. A write that
 fails reconciles the runtime back to the configuration before the change
 (the hook sees that as a Revert) and fails the change with
 `Bad_InternalError`, which none of the result codes of the Methods covers;
-an unknown outcome fences the store, and `Settle` (or the next change)
-writes the configuration the server has back. The restore runs once, in
+an unknown outcome fences the store, and the server writes the configuration
+it has back, at once and then in the background. A change made outside of the
+transaction (the runtime, the Security Key Service) is noticed by the digest of
+the configuration, and gets its ConfigurationVersion then. The restore runs once, in
 the transaction, before the first change, `BuildPubSubModel` or `Start`,
 and fails them while it cannot run (fail closed).
 

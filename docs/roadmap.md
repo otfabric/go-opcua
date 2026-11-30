@@ -384,7 +384,16 @@ restart has a greater one, see "Distribution and fixed layout" of
 PubSub persistence (v1.43.0, §9.1.2): the initial configuration is stored before
 anything communicates, a ConfigurationVersion (§9.1.3.2) stays exact across a
 restart of an unchanged configuration, and one that is exhausted, or an SKS that does
-not store its part, leaves the original configuration, store and version.
+not store its part, leaves the original configuration, store and version. The version
+follows direct changes and the Methods of the SKS too (§6.2.12.4).
+
+No ledger row of its own for the GroupVersion: the field of the GroupHeader is verified
+with open62541 1.5.10 and UA-.NETStandard 2.0.1, both ways, in `pubsub.uadp.codec` (the
+case `group-header-group-version`). That it follows the layout is not: the publisher of
+the open62541 adapter sends the GroupVersion it is configured with and resets fixed
+layouts, its readers do not compare it, the .NET adapter has it in the codec only, and the
+other pinned peers of opcua-interop v0.20.0 have no PubSub or do not wire it. A peer whose
+publisher changes it with the layout, or whose reader refuses another one, is needed.
 
 Next slice: ledger rows against independent peers for the units tested Go to
 Go only.

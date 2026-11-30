@@ -691,18 +691,25 @@ The ConfigurationVersion, a VersionTime (OPC 10000-4 §7.43), is the time of the
 last change, in the file and as the Property of PublishSubscribe (§9.1.3.2,
 §9.1.3.7.1, §9.1.3.7.6). Each change in the PubSub transaction gives it a new,
 greater value: the Methods of §9.1.3, a CloseAndUpdate that applied changes,
-`UpdatePubSubConfiguration`, `Revert` and `ChangePubSubConfiguration`. A change made
-on the runtime directly (`Server.PubSub()`) and the Methods of the Security Key
-Service do not update it. The one of a file that is written is ignored
-(§9.1.3.7.6).
+`UpdatePubSubConfiguration`, `Revert` and `ChangePubSubConfiguration`. "The
+ConfigurationVersion reflects the time of the last change" of the
+PubSubConfiguration2DataType, which has the SecurityGroups and push targets
+(§6.2.12.1, §6.2.12.4), so these update it too:
+
+| Change | ConfigurationVersion |
+|---|---|
+| AddSecurityGroup, RemoveSecurityGroup, RemoveSecurityGroupFolder, AddPushTarget, RemovePushTarget, RemovePushTargetFolder, ConnectSecurityGroups, DisconnectSecurityGroups | When the Method returns. Without one that is left the Method changes nothing (`Bad_ConfigurationError`). If the store of the PubSub configuration cannot be written the change stands, and the version follows when it can. What changes nothing that the file has (a folder, the keys) has none |
+| On the runtime directly (`Server.PubSub()`), the `KeyService` or the `KeyPusher`, once the server has started | Soon after the change, which several may share. With `WithPubSubStore` it is stored first, again and again if that fails. Without one that is left the change keeps the last one until a restart, as it is made already |
+
+The one of a file that is written is ignored (§9.1.3.7.6).
 
 With `server.WithPubSubStore` the version is in the same write as the configuration
 it is of, and shown when that is stored ("the value shall be either loaded from
 persisted configuration or time synchronization shall be available", §7.43). What
 changes before `Server.Start`, as the components a `PubSubComponentOwner` (UAFX)
-restores, has no version of its own: `Start` compares the whole configuration with
-the one the stored version is of (a digest, in which the order of components is
-left out). The same one keeps its exact version, so an
+restores, has no version of its own: `Start` compares the whole configuration, the SecurityGroups and push targets
+included, with the one the stored version is of (a digest, in which the order of
+components is left out). The same one keeps its exact version, so an
 ordinary restart shows what it showed before; another one, without the components
 that have NotPersisted TRUE for example, has a greater version, stored before it is
 shown. Without a store the server starts with the current time, and the clock has

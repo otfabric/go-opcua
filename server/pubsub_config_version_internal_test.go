@@ -65,14 +65,14 @@ func TestPubSubDigest(t *testing.T) {
 		return cfg
 	}
 	a := config(false, "", 1)
-	want := pubsubDigest(a, &pubsubTop{})
+	want := pubsubDigest(a, &pubsubTop{}, sksContent{})
 	require.Equal(t, config(false, "", 1), a, "it is not changed")
-	require.Equal(t, want, pubsubDigest(config(true, "", 1), &pubsubTop{}))
-	require.NotEqual(t, want, pubsubDigest(config(false, "x", 1), &pubsubTop{}))
-	require.NotEqual(t, want, pubsubDigest(config(false, "", 2), &pubsubTop{}))
-	require.NotEqual(t, want, pubsubDigest(a, &pubsubTop{props: []*ua.KeyValuePair{{Key: &ua.QualifiedName{Name: "k"}, Value: ua.MustVariant(true)}}}))
+	require.Equal(t, want, pubsubDigest(config(true, "", 1), &pubsubTop{}, sksContent{}))
+	require.NotEqual(t, want, pubsubDigest(config(false, "x", 1), &pubsubTop{}, sksContent{}))
+	require.NotEqual(t, want, pubsubDigest(config(false, "", 2), &pubsubTop{}, sksContent{}))
+	require.NotEqual(t, want, pubsubDigest(a, &pubsubTop{props: []*ua.KeyValuePair{{Key: &ua.QualifiedName{Name: "k"}, Value: ua.MustVariant(true)}}}, sksContent{}))
 	a.Enabled = false
-	require.NotEqual(t, want, pubsubDigest(a, &pubsubTop{}))
+	require.NotEqual(t, want, pubsubDigest(a, &pubsubTop{}, sksContent{}))
 }
 
 // FuzzPubSubState: the property of a store that was changed.

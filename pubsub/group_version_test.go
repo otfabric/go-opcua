@@ -8,6 +8,7 @@ import (
 	"math"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -676,17 +677,17 @@ func TestChangeHeldEnds(t *testing.T) {
 	c.End(true)
 }
 
-// slowSource reads the published variables when it may.
+// slowSource reads the published variables of the first cycle when it may.
 type slowSource struct {
 	DataSource
+	began        atomic.Bool
 	reading, may chan struct{}
 }
 
 func (s *slowSource) ReadPublishedData(ctx context.Context, vars []*ua.PublishedVariableDataType) []*ua.DataValue {
-	select {
-	case s.reading <- struct{}{}:
+	if s.began.CompareAndSwap(false, true) {
+		s.reading <- struct{}{}
 		<-s.may
-	default:
 	}
 	return s.DataSource.ReadPublishedData(ctx, vars)
 }

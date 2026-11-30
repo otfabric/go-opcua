@@ -96,6 +96,9 @@ func (h *SecurityKeyService) removeSecurityGroupFolder(ctx context.Context, fold
 	if !ok || !found || len(path) != len(parent)+1 || !inFolder(path, parent) {
 		return nil, ua.StatusBadNodeIDUnknown
 	}
+	if st := h.checkVersion(); st != ua.StatusOK {
+		return nil, st
+	}
 	for {
 		groups := h.groupsIn(path)
 		for _, g := range groups {

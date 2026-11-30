@@ -239,6 +239,9 @@ func (s *Server) onPubSubEvent(ev pubsub.Event) {
 	if m == nil {
 		return
 	}
+	if ev.Type != pubsub.EventStateChanged || ev.OldState == ua.PubSubStateDisabled || ev.Component.State == ua.PubSubStateDisabled {
+		s.notePubSubSoon() // if it was not changed in the PubSub transaction
+	}
 	switch ev.Type {
 	case pubsub.EventAdded:
 		m.add(ev.Component)

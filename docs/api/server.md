@@ -4480,7 +4480,7 @@ WithPubSubStore persists the PubSub configuration of [WithPubSub](#func-withpubs
 
 What the runtime publishes is stored before: Start stores the configuration given to WithPubSub in a store that never held one, and one that is not the stored one with a greater ConfigurationVersion. If that fails, Start returns the error and the server does not start; the next Start does it. An unchanged configuration is not written, and keeps its ConfigurationVersion and GroupVersions.
 
-Every change of the configuration made in the PubSub transaction is written in one call of st before the Method or function that made it returns; a write that fails undoes the change and fails it with Bad\_InternalError, Bad\_ConfigurationError for a NodeId the server has no namespace of. A change made on the runtime directly ([Server.PubSub](#func-server-pubsub)) is outside the transaction: it is written with the next change made in it, or by [Server.PersistPubSubConfiguration](#func-server-persistpubsubconfiguration).
+Every change of the configuration made in the PubSub transaction is written in one call of st before the Method or function that made it returns; a write that fails undoes the change and fails it with Bad\_InternalError, Bad\_ConfigurationError for a NodeId the server has no namespace of. A change made on the runtime directly ([Server.PubSub](#func-server-pubsub)) is outside the transaction: it is written soon after, again and again if that fails, or by [Server.PersistPubSubConfiguration](#func-server-persistpubsubconfiguration), and has a ConfigurationVersion when it is. So are those of SecurityGroups and push targets, which are not in the store and have a ConfigurationVersion that is.
 
 A restored WriterGroup, ReaderGroup or DataSetReader with a SecurityMode above None gates its SecurityGroup in the runtime ([pubsub.PubSub.GateSecurityGroup](https://pkg.go.dev/github.com/otfabric/go-opcua/pubsub#PubSub.GateSecurityGroup)): it neither secures nor accepts messages under a key that may have been in use before the restart (Part 14 §7.2.3, §7.2.4.4.3).
 
@@ -4713,6 +4713,9 @@ type PubSubChange struct {
 
 	// version is the ConfigurationVersion the change gives the configuration.
 
+	// digest identifies the configuration after, with the SecurityGroups and push
+	// targets that commit makes those of the server, sks if it does.
+
 	// commit makes the rest of the change after it was stored, all or nothing:
 	// an error undoes the change.
 
@@ -4818,10 +4821,10 @@ type PubSubConfigurationStore interface {
 	// configuration it held before, or refuse later writes until it does,
 	// so that a restarted server never starts with a change it did not
 	// apply. An error that wraps [ErrPubSubOutcomeUnknown] says that it may
-	// hold cfg: if the change is one of WriterGroups the server then stores
-	// the configuration before again, and these do not publish until it did.
-	// That of a change the Security Key Service refused after it was stored
-	// is stored again as well.
+	// hold cfg: the server then stores the configuration before again, until
+	// that succeeds, and the WriterGroups of the change do not publish until it
+	// did. That of a change the Security Key Service refused after it was
+	// stored is stored again as well.
 	// cfg leaves out the components with 0:NotPersisted TRUE and
 	// those a [PubSubComponentOwner] keeps; the store does not keep it. It has
 	// the PublishedDataSets, the Connections, Enabled, the
@@ -6298,7 +6301,7 @@ ObserveRefusedCalls makes report learn of the calls [Server.AuditRefusedCalls](#
 func (s *Server) PersistPubSubConfiguration(ctx context.Context) error
 ```
 
-PersistPubSubConfiguration writes the PubSub configuration of the runtime to the store of [WithPubSubStore](#func-withpubsubstore) now, in the PubSub transaction: for changes made on the runtime directly ([Server.PubSub](#func-server-pubsub)), and for components a [PubSubComponentOwner](#type-pubsubcomponentowner) no longer keeps. It restores the store first when that has not happened yet. It does nothing without a store, and returns ua.StatusBadNotSupported without PubSub. An error changes nothing in the runtime: the store follows it with the next write.
+PersistPubSubConfiguration writes the PubSub configuration of the runtime to the store of [WithPubSubStore](#func-withpubsubstore) now, in the PubSub transaction: for changes made on the runtime directly ([Server.PubSub](#func-server-pubsub)), and for components a [PubSubComponentOwner](#type-pubsubcomponentowner) no longer keeps. It restores the store first when that has not happened yet. It does nothing without a store, and returns ua.StatusBadNotSupported without PubSub. An error changes nothing in the runtime: the store follows it with the next write, which the server tries for what it has not shown a ConfigurationVersion of.
 
 #### func (Server) Port
 
@@ -6316,7 +6319,7 @@ func (s *Server) PubSub() *pubsub.PubSub
 
 PubSub returns the PubSub runtime of the server, nil if the server was created without [WithPubSub](#func-withpubsub). Components added to it, before or after Start, appear in the information model.
 
-Calls on the runtime itself are outside the PubSub transaction of the server: a change made through them while a CloseAndUpdate (Part 14 §9.1.3.7.6) or [Server.UpdatePubSubConfiguration](#func-server-updatepubsubconfiguration) runs can be lost to it, or put back by it. Code that changes the configuration while clients may update it makes the change through [Server.ChangePubSubConfiguration](#func-server-changepubsubconfiguration). Reading the runtime needs no transaction.
+Calls on the runtime itself are outside the PubSub transaction of the server: a change made through them while a CloseAndUpdate (Part 14 §9.1.3.7.6) or [Server.UpdatePubSubConfiguration](#func-server-updatepubsubconfiguration) runs can be lost to it, or put back by it. Code that changes the configuration while clients may update it makes the change through [Server.ChangePubSubConfiguration](#func-server-changepubsubconfiguration). The server notices a change made through them soon after, and then gives the configuration another ConfigurationVersion (§9.1.3.2). Reading the runtime needs no transaction.
 
 #### func (Server) PubSubComponentID
 

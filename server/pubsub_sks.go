@@ -187,6 +187,7 @@ func (s *Server) EnableSecurityKeyService(ks *pubsubsec.KeyService, opts ...SKSO
 			h.removeGroupNode(ev.Config.SecurityGroupID)
 		}
 		s.touchConfigFile()
+		s.notePubSubSoon()
 	})
 	for _, cfg := range ks.SecurityGroups() {
 		h.addGroupNode(cfg)
@@ -543,6 +544,9 @@ func (h *SecurityKeyService) addSecurityGroup(ctx context.Context, folder, _ *ua
 		MaxPastKeyCount:     min(in.MaxPastKeyCount, maxSecurityGroupKeys-maxFuture),
 		SecurityGroupFolder: path,
 	}
+	if st := h.checkVersion(); st != ua.StatusOK {
+		return nil, st
+	}
 	status := ua.StatusOK
 	if err := h.ks.AddSecurityGroup(cfg); err != nil {
 		st := pubsubsec.StatusCode(err)
@@ -608,6 +612,9 @@ func (h *SecurityKeyService) removeSecurityGroup(ctx context.Context, _, _ *ua.N
 	}
 	if !ok {
 		return nil, h.notOfType(in.SecurityGroupNodeID)
+	}
+	if st := h.checkVersion(); st != ua.StatusOK {
+		return nil, st
 	}
 	return nil, pushStatus(h.ks.RemoveSecurityGroup(gid)) // Bad_NodeIdUnknown: it was removed meanwhile
 }
