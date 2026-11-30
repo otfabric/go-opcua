@@ -214,9 +214,11 @@ func (b *authBroker) publishers(queue string) []string {
 
 func (b *authBroker) credentials() Option {
 	return WithKeyCredentials(func(res string) []KeyCredential {
+		// The broker calls its hooks, which lock b.mu, with the lock URL takes.
+		url := b.URL()
 		b.mu.Lock()
 		defer b.mu.Unlock()
-		return []KeyCredential{{ResourceURI: res, ProfileURI: ProfileMQTTUserName, EndpointURLs: []string{b.URL()}, CredentialID: res, Secret: b.secrets[res]}}
+		return []KeyCredential{{ResourceURI: res, ProfileURI: ProfileMQTTUserName, EndpointURLs: []string{url}, CredentialID: res, Secret: b.secrets[res]}}
 	})
 }
 
@@ -462,6 +464,8 @@ func TestQueueCredentialsActions(t *testing.T) {
 			req := startReal(t, NewConfiguration(nil, connection("Requestor", "r", 2)), b.credentials())
 			tg := calcTarget()
 			tg.RequestAddress, tg.MetaDataAddress, tg.ResponseAddress = queue, meta, "response"
+			// The writer takes requests once the transport of its own queue is open.
+			eventuallyState(t, resp, KindDataSetWriter, "CalcWriter", ua.PubSubStateOperational)
 			e2eCall(t, resp, req, tg)
 			require.Equal(t, []string{"wg"}, b.publishers("response"))
 			require.Equal(t, []string{"r"}, b.publishers(queue))
