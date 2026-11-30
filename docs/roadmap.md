@@ -1,6 +1,6 @@
 # go-opcua roadmap
 
-Status of 30 November 2026, with the draft v1.43.0. It orders the work that makes the client, the server, PubSub and UAFX equally
+Status of 30 November 2026, with v1.43.0. It orders the work that makes the client, the server, PubSub and UAFX equally
 complete, with the contracts generated from the OPC Foundation models. Each
 item lands as its own PR and release; a phase is done when every item meets
 the definition below.

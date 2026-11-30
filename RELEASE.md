@@ -2,8 +2,7 @@
 
 ## v1.43.0
 
-**Status:** draft
-**Date:** 2026-11-29
+**Date:** 2026-11-30
 **Previous release:** v1.42.1
 
 Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase 4, the server, client and limits slices of phase 5 and its PubSub inventory, the first three items of phase 6 and the datagram QoS (validation of the configuration of both sides; no delivery).
