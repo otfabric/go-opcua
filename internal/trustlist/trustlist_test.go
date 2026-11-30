@@ -25,7 +25,7 @@ import (
 const appURI = "urn:test:trustlist"
 
 // newCA creates a CA certificate, self-signed without an issuer.
-func newCA(t *testing.T, curve, cn string, issuer *testpki.Identity, change func(*x509.Certificate)) *testpki.Identity {
+func newCA(t testing.TB, curve, cn string, issuer *testpki.Identity, change func(*x509.Certificate)) *testpki.Identity {
 	t.Helper()
 	tmpl := testpki.CertTemplate(cn, "")
 	tmpl.IsCA = true
@@ -34,14 +34,14 @@ func newCA(t *testing.T, curve, cn string, issuer *testpki.Identity, change func
 }
 
 // newLeaf creates an application instance certificate.
-func newLeaf(t *testing.T, curve, cn string, issuer *testpki.Identity, change func(*x509.Certificate)) *testpki.Identity {
+func newLeaf(t testing.TB, curve, cn string, issuer *testpki.Identity, change func(*x509.Certificate)) *testpki.Identity {
 	t.Helper()
 	tmpl := testpki.CertTemplate(cn, appURI)
 	tmpl.KeyUsage = x509.KeyUsageDigitalSignature
 	return newCert(t, curve, tmpl, issuer, change)
 }
 
-func newCert(t *testing.T, curve string, tmpl *x509.Certificate, issuer *testpki.Identity, change func(*x509.Certificate)) *testpki.Identity {
+func newCert(t testing.TB, curve string, tmpl *x509.Certificate, issuer *testpki.Identity, change func(*x509.Certificate)) *testpki.Identity {
 	t.Helper()
 	if change != nil {
 		change(tmpl)
@@ -60,7 +60,7 @@ func newCert(t *testing.T, curve string, tmpl *x509.Certificate, issuer *testpki
 }
 
 // newCRL creates a revocation list of ca.
-func newCRL(t *testing.T, ca *testpki.Identity, change func(*x509.RevocationList), revoked ...*testpki.Identity) []byte {
+func newCRL(t testing.TB, ca *testpki.Identity, change func(*x509.RevocationList), revoked ...*testpki.Identity) []byte {
 	t.Helper()
 	tmpl := &x509.RevocationList{Number: big.NewInt(1), ThisUpdate: time.Now().Add(-time.Hour), NextUpdate: time.Now().Add(time.Hour)}
 	for _, c := range revoked {

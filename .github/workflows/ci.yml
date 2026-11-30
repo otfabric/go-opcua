@@ -25,9 +25,9 @@ jobs:
       # same merged metric (95.5 % on #43; 95.4 % before the split). The
       # per-package gate of the coverage-gate job stays.
       fuzz-time: 10s
-      # The fuzz job runs all 106 targets in turn: at least 16 minutes, over
-      # the default of 15.
-      timeout-minutes: 30
+      # The fuzz job runs all 112 targets in turn: at least 17 minutes, over
+      # the default of 15, and 25 on a hosted runner.
+      timeout-minutes: 40
       # The default exclusions, without cmd/ (its generators have tests:
       # CI-005), plus chaos/..., which runs in the chaos job, and the
       # root, server, uafx/fxcm, uafx/fxserver and conformance/security
