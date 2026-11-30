@@ -157,8 +157,7 @@ behaviour you may notice, and the deviations of peers are in
   `security.KeyPusher`, `server.SKSKeyPusher`, v1.43.0): the previous key is not pushed: SetSecurityKeys (§9.1.3.3) has no argument for
   it. A target (`EnableSecurityKeyPush`) has one KeyRing per SecurityGroupId:
   objects that name different SKS for the same SecurityGroupId share it, and
-  each of those SKS may set its keys. The
-  ConnectionManager does not configure push targets. Tested go-opcua to
+  each of those SKS may set its keys. Tested go-opcua to
   go-opcua only (see [docs/pubsub.md](docs/pubsub.md#push-model)).
 - The SecurityGroups and push targets of a Security Key Service live in memory
   unless `security.OpenKeyService` and `KeyPusherConfig.Store` persist them
@@ -333,7 +332,9 @@ behaviour you may notice, and the deviations of peers are in
   whether to accept a change, and stops or restarts the server itself;
   without one every request is Bad_InvalidState. Administrative rights are
   the ConfigureAdmin and SecurityAdmin roles of the session (from the
-  RoleMapper and, with `server.WithRoleManagement`, the RoleSet).
+  RoleMapper and, with `server.WithRoleManagement`, the RoleSet), and the
+  Roles that the RolePermissions of the Method name beyond those of the
+  NodeSet.
 - The Methods of the Server Object (GetMonitoredItems, ResendData,
   SetSubscriptionDurable, RequestServerStateChange) are tested against
   go-opcua only.
@@ -429,7 +430,7 @@ behaviour you may notice, and the deviations of peers are in
 
   Of the Part 14 Profiles UDP UADP Periodic Fixed 2022 all 14 mandatory
   ConformanceUnits of the Publisher are evidenced, and 13 of 15 of the
-  Subscriber, the other two are partial: an Address of a DataSetReader is
+  Subscriber, the other two are partial: a Topic of a DataSetReader is
   refused; a reader does not use the PubSubConnection announcements.
 
 ## Verification
@@ -528,7 +529,7 @@ behaviour you may notice, and the deviations of peers are in
   Foundation .NET stack 2.x where the specification is ambiguous; open62541
   1.5.10 sends and accepts neither.
 - PubSub over AMQP has no ExactlyOnce: a WriterGroup, DataSetWriter or
-  DataSetReader that asks for it is refused (docs/pubsub.md, OPC 10000-14
+  DataSetReader that asks for it is in the Error state (docs/pubsub.md, OPC 10000-14
   Annex B.3.5).
 - The ConnectionManager does not map the NodeIds and QualifiedNames in the body of a
   Structure without a registered Go type in the PubSub configuration of a set
