@@ -2400,6 +2400,8 @@ func DynamicTypeDecoding(enabled bool) Option
 
 DynamicTypeDecoding makes the client decode ExtensionObjects of types without a registered Go type ([ua.RegisterExtensionObject](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#RegisterExtensionObject)) with the DataTypeDefinition the server gives their DataType: the values of Read (and ReadValue, ReadValues, Node.Value), the output arguments of Call and CallMethod, the values and events of HistoryReadRawModified, HistoryReadProcessed, HistoryReadAtTime and HistoryReadEvent and the data changes and events of subscriptions. A decoded body is an ExtensionObject whose Value is a [\*ua.DynamicStructure](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#DynamicStructure); a type the client cannot resolve or decode keeps its RawBody, as without the option, and never fails the call.
 
+The JSON bodies of a server with the UA JSON mappings are decoded as well (OPC 10000-6 §5.4.6 to §5.4.8); a response with one that cannot be decoded is refused, as it is without the option.
+
 The first value of a new type costs a Browse of its encoding and a Read and Browse per DataType it uses; the definitions are kept for the lifetime of the client, by namespace URI. Without the option the client decodes nothing it has no Go type for; [Client.LoadDataTypes](#func-client-loaddatatypes) and [Client.DecodeExtensionObjects](#func-client-decodeextensionobjects) still work.
 
 #### func ECCSignLegacyKeyLength

@@ -709,8 +709,13 @@ _, err = c.WriteNodeValue(ctx, nodeID, ua.NewExtensionObject(v))
 ```
 
 Without the option nothing is decoded; `c.DecodeExtensionObjects(ctx, dv)`
-decodes a value on request. A DataTypeDictionary (the 1.03 mechanism) and
-JSON-encoded bodies are not supported; see LIMITATIONS.md.
+decodes a value on request. Over the UA JSON mappings of HTTPS and WebSockets
+the option also decodes the JSON bodies a server sends (OPC 10000-6 §5.4.2.16,
+§5.4.6 to §5.4.8), whose UaTypeId is the DataType; without it a response with a
+JSON body of a type without a Go type is refused (`Bad_DecodingError`), as it
+is with a DataType the client cannot resolve. A program that decodes JSON
+itself gives `ua.DecodeJSON` the option `ua.WithDynamicTypes`. A
+DataTypeDictionary (the 1.03 mechanism) is not supported; see LIMITATIONS.md.
 
 ---
 

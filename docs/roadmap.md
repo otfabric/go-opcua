@@ -201,8 +201,8 @@ applied to the nodes without their own (Part 3 §5.2.9, §5.2.11; Part 5
 Also in v1.43.0: the client decodes the Structures and Unions it has no Go
 type for from that Attribute, opt in (`opcua.DynamicTypeDecoding`), with
 the DataTypes kept by namespace URI; see docs/client-guide.md. Not done: a
-DataTypeDictionary (Part 5 Annex D), JSON-encoded bodies, and ledger rows
-against an independent server.
+DataTypeDictionary (Part 5 Annex D) and ledger rows against an independent
+server. JSON bodies (Part 6 §5.4.6 to §5.4.8) are decoded as well.
 
 Also in v1.43.0: the client session keep-alive. A connected client reads
 the ServerStatus State after half the revised session timeout without a

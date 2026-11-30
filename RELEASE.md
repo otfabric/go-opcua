@@ -229,6 +229,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - uafx: the JSON and XML encodings decode the fields of an abstract DataType (`ConnectionConfigurationSetConf`, `AutomationComponentConfigurationConf`).
 - uafx/fxcm: `LocalSKS` applies the RolePermissions, GroupProperties and SecurityGroupFolder of the SecurityGroups of a set (OPC 10000-14 §6.2.12.2, §8.3.2; OPC 10000-81 E.5); they were `Bad_NotSupported`, and still are with `RemoteSKS`, whose AddSecurityGroup has no argument for the first two (§8.5.2), and with a `SecurityKeyServer` that does not implement `SecurityGroupOptions`. The RolePermissions only restrict who gets the keys.
 - uafx/fxcm: `RemoteSKS` adds a SecurityGroup or push target to its SecurityGroupFolder or PushTargetFolder (OPC 10000-14 §6.2.12.2, §6.2.12.3, §8.5.1, §8.7.1) if the SKS has the folder, which was `Bad_NotSupported`; it adds and removes no folders, as their removal takes what others added to them (§8.5.5, §8.7.5). `LocalSKS` applies the PushTargetFolder and the PushTargetProperties. See [docs/uafx.md](docs/uafx.md#the-securitykeyserver-of-a-set).
+- `opcua.DynamicTypeDecoding` decodes the JSON bodies of a server with the UA JSON mappings (OPC 10000-6 §5.4.2.16, §5.4.6 to §5.4.8), and `ua.WithDynamicTypes` those `ua.DecodeJSON` reads; `uasc.Config.JSONTypes` is the hook. Such a response was refused, as it still is without the option or with a DataType that cannot be resolved. The UaTypeId is the DataType ("This is the NodeId of a DataType Node", Table 40): the decoded value has the TypeId of the Default Binary encoding (OPC 10000-3 §8.48). ua: a Decimal in the JSON of a Variant (§5.4.3) is decoded, with and without the option.
 
 ### Changed
 
@@ -1115,6 +1116,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - `TestAddDiagnostics_Handler` and `TestFieldDiagnostics_Provider` (`server`), `TestHistoryEvents_UpdateDiagnostics` (`conformance/history`, over the wire).
 - server: `TestWriteRange_Parity`, the results of an IndexRange by the Write service and by a PubSub target variable, which have one check now, and the value after a refused one.
 - uafx/fxserver: `TestRetryRestoreShared`, `…OtherProcess`, `…Fails` and `…Closed`: two quarantined endpoints that share a DataSetWriter, in both orders, with conflicts, with a failure at each write of the store, and after another restart.
+- `TestDynamicTypeDecoding_JSON` (package `opcua`, over HTTPS and WebSockets) and `_JSONTypes`; `TestHTTPSJSONTypes` (`uasc`); `TestDynamicTypesJSON`, `…Forms`, `…Optional`, `…Decimal` and `…Limit` and the fuzz target `FuzzDynamicTypesJSON` (`ua`).
 
 ---
 

@@ -165,6 +165,51 @@ func TestHTTPSJSONRoundTrip(t *testing.T) {
 	require.Empty(t, errCh)
 }
 
+// JSONTypes decodes the JSON bodies of DataTypes without a Go type.
+func TestHTTPSJSONTypes(t *testing.T) {
+	const doc = `{"UaTypeId":"i=634","ResponseHeader":{},"Results":[{"UaType":22,"Value":{"UaTypeId":"nsu=urn:one;i=10","X":7}}]}`
+	peer := newRawHTTPSPeer(t, func(w http.ResponseWriter, _ *http.Request, _ []byte) { _, _ = io.WriteString(w, doc) })
+	dataType, encoding := ua.NewNumericNodeID(1, 10), ua.NewNumericNodeID(1, 11)
+	types := ua.NewDynamicTypes()
+	require.NoError(t, types.Add(&ua.DynamicType{DataTypeID: dataType, Definition: &ua.StructureDefinition{
+		DefaultEncodingID: encoding,
+		Fields:            []*ua.StructureField{{Name: "X", DataType: ua.NewNumericNodeID(0, 6), ValueRank: -1}},
+	}}))
+	read := func(ctx context.Context, jsonTypes func(context.Context, *ua.NodeID) *ua.DynamicTypes) error {
+		cfg := noneConfig()
+		cfg.JSONTypes = jsonTypes
+		sc, err := NewHTTPSJSONChannel(peer.endpoint(), peer.Client(), cfg, make(chan error, 1))
+		require.NoError(t, err)
+		defer func() { _ = sc.Close() }()
+		sc.SetNamespaces(testNamespaces)
+		return sc.SendRequest(ctx, &ua.ReadRequest{}, nil, func(r ua.Response) error {
+			eo := r.(*ua.ReadResponse).Results[0].Value.Value().(*ua.ExtensionObject)
+			require.True(t, encoding.Equal(eo.TypeID.NodeID))
+			body, ok := ua.UndecodedBody(eo)
+			require.True(t, ok)
+			require.Equal(t, []byte{7, 0, 0, 0}, body)
+			return nil
+		})
+	}
+	err := read(context.Background(), func(ctx context.Context, n *ua.NodeID) *ua.DynamicTypes {
+		require.NoError(t, ctx.Err())
+		require.True(t, dataType.Equal(n))
+		return types
+	})
+	require.NoError(t, err)
+	err = read(context.Background(), nil)
+	require.ErrorIs(t, err, ua.StatusBadDecodingError)
+
+	// The request ends while the types are resolved.
+	ctx, cancel := context.WithCancel(context.Background())
+	err = read(ctx, func(rctx context.Context, _ *ua.NodeID) *ua.DynamicTypes {
+		cancel()
+		<-rctx.Done()
+		return nil
+	})
+	require.ErrorIs(t, err, context.Canceled)
+}
+
 func TestSetNamespacesOnSecureConversation(t *testing.T) {
 	sc := &SecureChannel{}
 	sc.SetNamespaces(testNamespaces) // no effect, no panic

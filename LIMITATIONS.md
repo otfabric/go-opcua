@@ -27,9 +27,11 @@ behaviour you may notice, and the deviations of peers are in
   the DataTypeDefinition Attribute only: a server that describes its types
   with a DataTypeDictionary (OPC 10000-5 Annex D, the 1.03 mechanism) and not
   with the Attribute is not supported, and its structures stay
-  ExtensionObject bodies. A JSON-encoded body (the UA JSON transports) of a
-  type without a Go type is still a decoding error; binary bodies inside JSON
-  and XML are decoded.
+  ExtensionObject bodies. A JSON-encoded body (the UA JSON transports) is
+  decoded with the option only, and one that cannot be decoded refuses the
+  response, as it cannot be kept; the client sends the structures it decoded
+  as binary bodies (`UaEncoding` 1, OPC 10000-6 §5.4.2.16). An XML-encoded
+  body stays as it is; binary bodies inside JSON and XML are decoded.
 - An ExtensionObject without a Go type is kept as it is (TypeId, encoding and
   body) and written back unchanged in UA Binary; this is a property of the
   library, OPC 10000-6 does not ask for it. Its limits:

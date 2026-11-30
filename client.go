@@ -322,6 +322,9 @@ func NewClient(endpoint string, opts ...Option) (*Client, error) {
 	// The certificate of the server is validated again whenever the
 	// SecurityToken is renewed (OPC 10000-4 §6.1.7).
 	cfg.sechan.RenewalCertificateValidator = c.recheckPeer
+	if cfg.dynamicTypes {
+		cfg.sechan.JSONTypes = c.jsonTypes
+	}
 	c.pauseSubscriptions(context.Background())
 	c.setPublishTimeout(uasc.MaxTimeout)
 	// cannot use setState here since it would trigger the stateCh

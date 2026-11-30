@@ -160,9 +160,9 @@ var dynNodeSet = []byte(`<?xml version="1.0" encoding="utf-8"?>
 // dynServer starts a server with dynNodeSet after fillers namespaces of
 // its own, so that the namespace index of dynNamespace differs between
 // servers, and returns it with its URL and that index.
-func dynServer(t *testing.T, fillers int, handlers map[uint16]server.Handler) (*server.Server, string, uint16) {
+func dynServer(t *testing.T, fillers int, handlers map[uint16]server.Handler, opts ...server.Option) (*server.Server, string, uint16) {
 	t.Helper()
-	srv, err := server.New(server.InsecureNoSecurity(), server.EnableAuthMode(ua.UserTokenTypeAnonymous), server.EndPoint("localhost", 0))
+	srv, err := server.New(append([]server.Option{server.InsecureNoSecurity(), server.EnableAuthMode(ua.UserTokenTypeAnonymous), server.EndPoint("localhost", 0)}, opts...)...)
 	require.NoError(t, err)
 	for i := range fillers {
 		server.NewNodeNameSpace(srv, "urn:test:filler:"+strconv.Itoa(i))
@@ -210,9 +210,9 @@ type dynFixture struct {
 
 func (f *dynFixture) id(n uint32) *ua.NodeID { return ua.NewNumericNodeID(f.ns, n) }
 
-func newDynFixture(t *testing.T, fillers int, handlers map[uint16]server.Handler) *dynFixture {
+func newDynFixture(t *testing.T, fillers int, handlers map[uint16]server.Handler, opts ...server.Option) *dynFixture {
 	t.Helper()
-	srv, url, ns := dynServer(t, fillers, handlers)
+	srv, url, ns := dynServer(t, fillers, handlers, opts...)
 	f := &dynFixture{srv: srv, url: url, ns: ns, eu: &ua.EUInformation{NamespaceURI: "http://www.opcfoundation.org/UA/units/un/cefact", UnitID: 4408652, DisplayName: ua.NewLocalizedText("°C"), Description: ua.NewLocalizedText("degree Celsius")}}
 	ctx := context.Background()
 	c := dynClient(t, url)

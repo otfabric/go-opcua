@@ -68,6 +68,7 @@ type codecOptions struct {
 	maxArray   int
 	xmlRoot    string
 	xmlNoNS    bool
+	dynamic    func(*NodeID) *DynamicTypes
 }
 
 func newCodecOptions(opts []CodecOption) *codecOptions {

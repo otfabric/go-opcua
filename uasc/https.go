@@ -195,8 +195,12 @@ func (t *directTransport) encode(req ua.Request) ([]byte, error) {
 	return EncodeServiceMessage(req)
 }
 
-// decode decodes a response in the encoding of the transport.
-func (t *directTransport) decode(b []byte) (any, error) {
+// decode decodes a response in the encoding of the transport. types is the
+// JSONTypes of the channel.
+func (t *directTransport) decode(ctx context.Context, b []byte, types func(context.Context, *ua.NodeID) *ua.DynamicTypes) (any, error) {
+	if t.json && types != nil {
+		return decodeServiceMessageJSON(b, t.nsArray(), ua.WithDynamicTypes(func(id *ua.NodeID) *ua.DynamicTypes { return types(ctx, id) }))
+	}
 	if t.json {
 		return DecodeServiceMessageJSON(b, t.nsArray())
 	}
@@ -429,8 +433,12 @@ func (s *SecureChannel) exchange(ctx context.Context, reqID uint32, body []byte,
 	if err != nil {
 		return nil, err
 	}
-	v, err := s.direct.decode(b)
+	v, err := s.direct.decode(rctx, b, s.cfg.JSONTypes)
 	if err != nil {
+		// JSONTypes may have waited for the server until the request ended.
+		if end := s.directEnded(ctx, &expired); end != nil {
+			return nil, end
+		}
 		return nil, err
 	}
 	r, ok := v.(ua.Response)

@@ -3,6 +3,7 @@
 package uasc
 
 import (
+	"context"
 	"crypto"
 	"crypto/rsa"
 	"fmt"
@@ -140,6 +141,15 @@ type Config struct {
 	// (§6.1.3), and reports the error. Nil means no check. The opening of
 	// the channel is not checked here.
 	RenewalCertificateValidator func(certDER []byte) error
+
+	// JSONTypes, when set on a client SecureChannel, returns the DataTypes to
+	// decode the JSON body of an ExtensionObject of the DataType dataTypeID
+	// with, which has no registered Go type (see [ua.WithDynamicTypes]): the
+	// UA JSON message mappings of opc.https and opc.wss. Without it, and when
+	// it returns nil, such a response is refused, as its body cannot be kept.
+	// It may send requests on the channel; ctx ends with the request whose
+	// response is decoded.
+	JSONTypes func(ctx context.Context, dataTypeID *ua.NodeID) *ua.DynamicTypes
 
 	// OpenSecureChannelHook, when set on a server SecureChannel, is called
 	// for every OpenSecureChannel request the channel handled, issue or
