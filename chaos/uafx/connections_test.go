@@ -45,13 +45,19 @@ type connEnv struct {
 
 func newConnEnv(t *testing.T, opts ...server.Option) *connEnv {
 	t.Helper()
+	return newConnEnvWith(t, fxserver.ConnectionOptions{}, opts...)
+}
+
+// newConnEnvWith is newConnEnv with the connection options o.
+func newConnEnvWith(t *testing.T, o fxserver.ConnectionOptions, opts ...server.Option) *connEnv {
+	t.Helper()
+	o.Interval, o.Logger = 5*time.Millisecond, slog.New(slog.DiscardHandler)
 	e := &connEnv{udp: fmt.Sprintf("opc.udp://127.0.0.1:%d", testport.UDP(t))}
 	e.srv, e.url = conformkit.NewServerPrepared(t, func(srv *server.Server) {
 		var err error
 		e.ns, e.test, err = fxtest.PrepareConnections(srv)
 		require.NoError(t, err)
-		e.conns, err = fxserver.EnableConnections(srv, e.ns, fxserver.ConnectionOptions{
-			Interval: 5 * time.Millisecond, Logger: slog.New(slog.DiscardHandler)})
+		e.conns, err = fxserver.EnableConnections(srv, e.ns, o)
 		require.NoError(t, err)
 		cleanup.Register(t, func() { _ = e.conns.Close() })
 	}, append([]server.Option{

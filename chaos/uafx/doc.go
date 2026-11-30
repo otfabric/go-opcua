@@ -30,6 +30,9 @@
 //     runs. Every call returns Good or Uncertain.
 //   - TestConnectionsUnderFaults: clients establish and close connections
 //     through the chaos proxy over Basic256Sha256 SignAndEncrypt.
+//   - TestConnectionLogUnderFaults: clients page through the
+//     AutomationComponentLog, a large one and one that overflows, while
+//     others establish and close connections through the chaos proxy.
 //
 // After the connection tests, closing what is left with Remove brings the
 // server back to where it started: only the preconfigured endpoint, no
