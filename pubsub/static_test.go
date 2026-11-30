@@ -296,7 +296,7 @@ func TestUnencodableDataSetMessage(t *testing.T) {
 				}
 				return failed == tc.failed
 			}, 5*time.Second, time.Millisecond)
-			require.Equal(t, 3-tc.failed, counters(t, p).DataSetMessagesSent)
+			require.Eventually(t, func() bool { return counters(t, p).DataSetMessagesSent == 3-tc.failed }, 5*time.Second, time.Millisecond)
 			if tc.want == nil {
 				require.Empty(t, bus.sentTo(url))
 				return
@@ -701,7 +701,7 @@ func TestStaticLayoutErrors(t *testing.T) {
 				return failed == tc.failed
 			}, 5*time.Second, time.Millisecond)
 			require.Len(t, bus.sentTo(url), tc.sent)
-			require.Equal(t, enabled-tc.failed, counters(t, p).DataSetMessagesSent)
+			require.Eventually(t, func() bool { return counters(t, p).DataSetMessagesSent == enabled-tc.failed }, 5*time.Second, time.Millisecond)
 		})
 	}
 }

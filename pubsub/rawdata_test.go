@@ -229,7 +229,7 @@ func TestRawDataNotValid(t *testing.T) {
 			require.False(t, nm.Messages[0].Valid)
 			require.True(t, nm.Messages[1].Valid)
 			require.Eventually(t, func() bool { return counters(t, p).EncodeErrors == 1 }, 5*time.Second, time.Millisecond)
-			require.Equal(t, uint64(1), counters(t, p).DataSetMessagesSent)
+			require.Eventually(t, func() bool { return counters(t, p).DataSetMessagesSent == 1 }, 5*time.Second, time.Millisecond)
 			require.Contains(t, errString(p), tc.err)
 		})
 	}
