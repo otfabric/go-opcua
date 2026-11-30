@@ -333,18 +333,17 @@ Each ledger row is one capability in one direction (go-opcua client → peer
 server, or peer client → go-opcua server), checked by a test. `unsupported`
 rows record what the peer (or its adapter) lacks or where it deviates from the
 specification; the test pins that behaviour or skips with the reason.
-`unverified` rows carry the reason they are still open: a test that has not run
-against the pinned images yet (`test-not-run`), or an adapter command
+`unverified` rows carry the reason they are still open: an adapter command
 that opcua-interop does not have yet (a node-opcua GDS pull client; see
 [`interop/GAPS.md`](interop/GAPS.md)).
 
 | Peer | Ledger | Verified | Unverified | Unsupported | Deferred | Not applicable |
 |---|---|---:|---:|---:|---:|---:|
 | open62541 and Eclipse Milo | [`interop/coverage.json`](interop/COVERAGE.md) | 573 | 0 | 285 | 52 | 94 |
-| async-opcua | [`ledger-async-opcua.json`](interop/testdata/ledger-async-opcua.json) | 194 | 2 | 235 | 24 | 47 |
-| UA-.NETStandard | [`ledger-dotnet.json`](interop/testdata/ledger-dotnet.json) | 288 | 4 | 135 | 28 | 47 |
-| node-opcua | [`ledger-node-opcua.json`](interop/testdata/ledger-node-opcua.json) | 201 | 5 | 227 | 22 | 47 |
-| asyncua | [`ledger-asyncua.json`](interop/testdata/ledger-asyncua.json) | 167 | 2 | 258 | 28 | 47 |
+| async-opcua | [`ledger-async-opcua.json`](interop/testdata/ledger-async-opcua.json) | 196 | 0 | 235 | 24 | 47 |
+| UA-.NETStandard | [`ledger-dotnet.json`](interop/testdata/ledger-dotnet.json) | 291 | 0 | 136 | 28 | 47 |
+| node-opcua | [`ledger-node-opcua.json`](interop/testdata/ledger-node-opcua.json) | 202 | 4 | 227 | 22 | 47 |
+| asyncua | [`ledger-asyncua.json`](interop/testdata/ledger-asyncua.json) | 169 | 0 | 258 | 28 | 47 |
 
 Interop with these stacks found and fixed go-opcua defects that a Go-to-Go
 test cannot show, among them the RSA-OAEP-SHA256 block size (UA-.NETStandard),

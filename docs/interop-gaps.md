@@ -82,6 +82,7 @@ on the side of the application that talks to the peer.
 ### UA-.NETStandard 2.0.2
 
 - The client refuses to send a UserName token over SecurityPolicy None: offer username on a secured endpoint or with a token policy that has its own SecurityPolicyUri.
+- The client of an https-uajson endpoint sends the CreateSession in JSON and the rest of the session in binary when the server offers https-uabinary at the same URL before it, as go-opcua does: it takes over the TransportProfileUri of the first endpoint with the scheme, port, policy and mode. go-opcua serves both, so the session works. wss-uajson is not affected.
 - The end time of a raw HistoryRead is exclusive, and releasing a continuation point answers with a null HistoryData.
 - Historical events: DeleteEventDetails answers an unknown EventId with `Bad_NoEntryExists`, as go-opcua does, a deleted one with `Good`; when every operation of a HistoryUpdate fails, the node status is that Bad status (go-opcua: `Bad_NoData`, Part 11 §6.9.7.2). The WhereClause is applied after a page was cut at NumValuesPerNode, so a filtered page can hold fewer events and still carry a continuation point; an `And` element after its operands is `Bad_EventFilterInvalid` (put the `And` first, as Part 4 §7.7.1 does). Insert and update need EventType and Time among the SelectClauses, replace needs EventId (`Bad_ArgumentsMissing`).
 - The XmlDecoder reads namespace-qualified elements only: do not use `ua.WithoutXMLNamespace` with .NET peers.

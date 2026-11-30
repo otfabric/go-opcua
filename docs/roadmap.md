@@ -437,8 +437,7 @@ against the peers of opcua-interop v0.22.1 (`interop/units_model_peer_test.go`,
 `verified`, and the inventory cites them:
 
 - server, with all six peer clients (asyncua with Engineering Units and Fixed
-  SamplingInterval since the adapter of v0.21.0, rows `test-not-run` until the Interop
-  workflow has passed): Core Views Folder, Locations Object, Namespace
+  SamplingInterval since the adapter of v0.21.0): Core Views Folder, Locations Object, Namespace
   Metadata, Engineering Units, Estimated Return Time, Fixed SamplingInterval, and the type
   hierarchy of Custom Type System. The peers but async-opcua also show the fields of the
   structures they decoded, which the tests compare. No adapter follows HasEncoding, so its

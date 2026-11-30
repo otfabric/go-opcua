@@ -2331,11 +2331,9 @@
     {
       "capability": "transport.wss-uajson",
       "direction": "dotnet-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_DotnetClient_Transport_WSSJSON",
       "case": "coverage/transport.wss-uajson/dotnet-client-to-go-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -2348,11 +2346,11 @@
     {
       "capability": "transport.https-uajson",
       "direction": "dotnet-client-to-go-server",
-      "status": "unverified",
+      "status": "unsupported",
       "test": "TestGoServer_DotnetClient_Transport_HTTPSJSON",
       "case": "coverage/transport.https-uajson/dotnet-client-to-go-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
+      "reason": "only the CreateSession of the client is JSON: UA-.NETStandard 2.0.2 takes over the TransportProfileUri of the first of the ServerEndpoints with the URL scheme, port, policy and mode (Session.FindMatchingDescription, UpdateDescription), https-uabinary, and sends the rest of the session in binary",
+      "nextAction": "the case skips with the UA-.NETStandard 2.0.2 deviation; promote the row to verified when a pinned UA-.NETStandard release compares the TransportProfileUri",
       "fixture": "baseline"
     },
     {
@@ -2956,10 +2954,8 @@
     {
       "capability": "pubsub.keepalive",
       "direction": "go-client-to-dotnet-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestPubSubRuntime_KeepAlive_GoPublishes_DotnetSubscribes",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -2972,10 +2968,8 @@
     {
       "capability": "pubsub.receive-timeout",
       "direction": "go-client-to-dotnet-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestPubSubRuntime_ReceiveTimeout_DotnetReader",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {

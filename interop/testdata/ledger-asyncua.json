@@ -3563,11 +3563,9 @@
     {
       "capability": "info.engineering-units",
       "direction": "asyncua-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_AsyncuaClient_Units",
       "case": "coverage/info.engineering-units/asyncua-client-to-go-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3593,11 +3591,9 @@
     {
       "capability": "diagnostics.sampling-intervals",
       "direction": "asyncua-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_AsyncuaClient_Units",
       "case": "coverage/diagnostics.sampling-intervals/asyncua-client-to-go-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
