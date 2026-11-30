@@ -172,6 +172,8 @@ Errors: [ERRORS.md](ERRORS.md). Observability: [OBSERVABILITY.md](OBSERVABILITY.
 func (c *Client) CreateSession(ctx context.Context, cfg *uasc.SessionConfig) (*Session, error)
 func (c *Client) ActivateSession(ctx context.Context, s *Session) error
 func (c *Client) CloseSession(ctx context.Context) error
+func WithRequestHandle(ctx context.Context) (context.Context, uint32) // a requestHandle for the requests sent with the context
+func (c *Client) Cancel(ctx context.Context, requestHandle uint32) (cancelCount uint32, err error) // Part 4 §5.7.5
 func (c *Client) DetachSession(ctx context.Context) (*Session, error)
 func (c *Client) Session() *Session
 func (c *Client) SecureChannel() *uasc.SecureChannel

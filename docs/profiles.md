@@ -34,7 +34,7 @@ certified by the OPC Foundation.
 | Profile | Role | Mandatory evidenced / partial / missing | Optional evidenced / partial / missing | Claimed |
 |---|---|---|---|---|
 | Micro Embedded Device 2025 Server Profile | server | 30 / 0 / 0 | 21 / 2 / 9 | yes |
-| Standard UA Client 2025 Profile | client | 48 / 0 / 0 | 38 / 1 / 16 | yes |
+| Standard UA Client 2025 Profile | client | 48 / 0 / 0 | 39 / 0 / 16 | yes |
 | Publisher UDP UADP Periodic Fixed 2022 Profile | publisher | 13 / 1 / 0 | 7 / 0 / 0 | no |
 | Subscriber UDP UADP Periodic Fixed 2022 Profile | subscriber | 13 / 2 / 0 | 3 / 0 / 0 | no |
 
@@ -229,7 +229,7 @@ Every mandatory ConformanceUnit is evidenced.
 | Security ECC Policy | optional | evidenced | `conformance/security:TestECC_PolicyModeMatrix`<br>`interop:TestOpen62541Server_ECC_Read`<br>ledger `security.ecc-nistp256.sign-encrypt\|go-client-to-open62541-server`<br>ledger `security.ecc-nistp384.sign-encrypt\|go-client-to-open62541-server` | ECC_nistP256, ECC_nistP384 and the others; open62541 is the only ECC peer (LIMITATIONS.md). |
 | Security None CreateSession ActivateSession 1.0 | optional | missing |  | The client does not retry CreateSession with its certificate after a refusal without one. |
 | Security User Token Unencrypted Client | optional | evidenced | `conformance/security:TestSecurity_UsernameOnNone`<br>ledger `security.username.valid\|go-client-to-open62541-server`<br>ledger `security.username.valid\|go-client-to-milo-server` | A user name and password are sent unencrypted when the token policy and the channel are None. |
-| Session Client Cancel | optional | partial | `server:TestCancel_AnswersCancelledPublishRequest` | No Cancel API: the client sets the RequestHandle of a request when it sends it and does not expose it, so an application cannot name the request to cancel; a cancelled context ends the wait for the response only. It needs an API. |
+| Session Client Cancel | optional | evidenced | `.:TestClientCancel`<br>`.:TestRequestHandle`<br>`server:TestCancel_AnswersCancelledPublishRequest` | Client.Cancel cancels the outstanding requests of the requestHandle of WithRequestHandle. No ledger row. |
 | Session Client Detect Shutdown | optional | evidenced | `.:TestServerShutdownDisconnects`<br>`.:TestServerShutdownWithoutReconnect`<br>`.:TestServerStateOtherStates` | Opt in (MonitorServerState): the State is read every interval; in Shutdown the client closes its Session and SecureChannel and reconnects with slow retry logic. No ledger row. |
 | Session Client Impersonate | optional | missing |  | The identity of a Session is fixed when it is created: ActivateSession sends that one again, so another user needs a new Session. It needs an API. |
 | Session Client Renew NodeIds | optional | evidenced | `.:TestReconnect_MovedNamespaces`<br>`.:TestRenewNodeIDs`<br>`.:TestRenewNodeIDs_NamespaceGone`<br>`.:TestRenewNodeIDs_ArrayReadFails`<br>`.:TestMapItem`<br>`.:TestWatchValuesRenewsNodeIDs`<br>`.:TestDynamicTypes_NamespaceTable` | The NamespaceArray is read in each new Session. The NodeIds the client keeps beyond one, those of the MonitoredItems it creates again with their filters, of WatchValues and of the dynamic types, get the index of their namespace URI; an item whose namespace is gone is not created on another Node. NodeFromExpandedNodeID maps a NodeId that the application kept with its NamespaceUri. No ledger row. |

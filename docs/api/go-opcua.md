@@ -269,6 +269,14 @@ func WithAuditEntryID(ctx context.Context, auditEntryID string) context.Context
 
 WithAuditEntryID returns a context whose requests carry auditEntryID as the AuditEntryId of their RequestHeader (Part 4 §7.32), unless the request sets one itself. A server reports it as the ClientAuditEntryId of the audit events of the request.
 
+### func WithRequestHandle
+
+```go
+func WithRequestHandle(ctx context.Context) (context.Context, uint32)
+```
+
+WithRequestHandle returns a context whose requests have a requestHandle of their own, and that handle: "This Client defined handle can be used to cancel the request" (OPC 10000-4 §7.32), see [Client.Cancel](#func-client-cancel). No other request of the process has it. Every request sent with the context, or one made from it, has the same handle; make a context for each group of requests to cancel together.
+
 ### func WithSpanContext
 
 ```go
@@ -625,6 +633,16 @@ CallMethod calls a method on a server object.
 This is a convenience wrapper around [Client.Call](#func-client-call) that automatically wraps the variadic args into [ua.Variant](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#Variant) values. For full control over the request, use [Client.Call](#func-client-call) directly.
 
 objectID is the NodeID of the object that owns the method. methodID is the NodeID of the method to call.
+
+#### func (Client) Cancel
+
+```go
+func (c *Client) Cancel(ctx context.Context, requestHandle uint32) (cancelCount uint32, err error)
+```
+
+Cancel asks the server to cancel the outstanding requests of the session with the handle requestHandle (OPC 10000-4 §5.7.5), from [WithRequestHandle](#func-withrequesthandle), and returns how many it cancelled. A request that is cancelled fails with ua.StatusBadRequestCancelledByClient, for which the client does not retry it ([RetryPolicy](#type-retrypolicy)). A request the server has answered already, or that it has not received, is not cancelled, and a server need not be able to cancel every request: a count of 0 is no error.
+
+The end of the context of a request is something else: it ends the wait for the response, and the server goes on. To cancel a request whose context may end, call Cancel with another context.
 
 #### func (Client) Close
 

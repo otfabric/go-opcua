@@ -9,7 +9,7 @@
 | Service Set | Client Methods | Status |
 |-------------|---------------|--------|
 | **Discovery** | `GetEndpoints`, `FindServers`, `FindServersWithFilter`, `FindServersOnNetwork`, `FindServersOnNetworkWithFilter`, `RegisterServer`, `RegisterServer2`, `DiscoverServers`, `WatchServers`, `WatchEndpoints` | Fully implemented |
-| **Session** | Automatic via `Connect` / `Close` | Fully implemented |
+| **Session** | Automatic via `Connect` / `Close`; `Cancel` | Fully implemented |
 | **Attribute** | `Read`, `ReadValue`, `Write`, `WriteValue` | Fully implemented (`IndexRange`, `TimestampsToReturn`) |
 | **Attribute (History)** | `HistoryReadRawModified`, `HistoryReadProcessed`, `HistoryReadAtTime`, `HistoryReadEvent`, `HistoryReleaseContinuationPoints`, `HistoryUpdateData`, `HistoryUpdateEvents`, `HistoryDeleteRawModified`, `HistoryDeleteAtTime`, `HistoryDeleteEvents`; Annotations: `HistoryReadAnnotations`, `HistoryUpdateStructureData`, `ReadAnnotations`, `UpdateAnnotations` | Fully implemented (server-dependent; go-opcua default `*Historian` covers raw/modified/at-time/processed and events + update/delete) |
 | **Browse** | `Browse`, `BrowseNext` | Fully implemented (`ResultMask`, continuation release) |
@@ -1640,6 +1640,27 @@ its secure channel.
 - The handler runs in the connection monitor, one call at a time, and may
   call `Close`. A read without a response is a lost connection, as a
   keep-alive is.
+
+### Cancelling a request
+
+The end of the context of a call ends the wait for its response only: the
+server goes on with the request. `Cancel` asks the server to cancel it, by
+its requestHandle (Part 4 §5.7.5):
+
+```go
+readCtx, handle := opcua.WithRequestHandle(ctx)
+go func() { values, err = c.ReadHistory(readCtx, nodeID, start, end, 0) }()
+// ...
+n, err := c.Cancel(ctx, handle) // the number of requests the server cancelled
+```
+
+Every request sent with the context, or one made from it, has the handle, and
+all of them that are outstanding are cancelled; no other request has it. A
+request that is cancelled fails with `ua.StatusBadRequestCancelledByClient`
+and is not retried by the `RetryPolicy`. A server need not be able to cancel
+every request (a go-opcua server cancels Publish requests only, as it answers
+every other request before it reads the next one of the session): a count of
+0 is no error.
 
 ### Session Transfer
 

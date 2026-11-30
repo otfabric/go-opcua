@@ -2134,6 +2134,9 @@ func (c *Client) sendRetry(ctx context.Context, req ua.Request, h func(ua.Respon
 	}
 
 	for attempt := 0; ; attempt++ {
+		if wasCancelled(ctx, err) {
+			return err
+		}
 		retry, delay := p.ShouldRetry(attempt, err)
 		if !retry {
 			return err

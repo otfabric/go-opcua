@@ -442,7 +442,7 @@ Per-area verification status: [docs/FEATURE-STATUS.md](docs/FEATURE-STATUS.md).
 | **Session** | CreateSession | Yes | Yes |
 | | ActivateSession | Yes | Yes |
 | | CloseSession | Yes | Yes |
-| | Cancel | — | Yes |
+| | Cancel | Yes | Yes |
 | **Attribute** | Read | Yes | Yes |
 | | Write | Yes | Yes |
 | | HistoryRead | Yes | Yes (via `HistoryProvider`; default `*Historian` supports raw/modified/at-time/processed and events; Part 13 Aggregates for any provider) |

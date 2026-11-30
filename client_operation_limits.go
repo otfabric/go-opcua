@@ -7,6 +7,7 @@ import (
 
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/reqhandle"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -104,6 +105,8 @@ func (c *Client) operationLimits(ctx context.Context, n int) operationLimits {
 // It sends the Read directly, not with Client.Read, which would ask for the
 // limits again.
 func (c *Client) readOperationLimits(ctx context.Context) (operationLimits, error) {
+	// Cancel is for the request that asks for the limits, not for this one.
+	ctx = reqhandle.Without(ctx)
 	values := make([]uint32, len(operationLimitNodes))
 	read := func(nodes []uint32, into []uint32) error {
 		rvs := make([]*ua.ReadValueID, len(nodes))
