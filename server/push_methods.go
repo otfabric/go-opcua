@@ -406,7 +406,7 @@ func checkIssuers(cert *x509.Certificate, issuers [][]byte) ua.StatusCode {
 // issuers. Without issuers any certificate passes: its CA may be known to
 // the clients only.
 func issuedByOneOf(cert *x509.Certificate, issuers []*x509.Certificate) bool {
-	if len(issuers) == 0 || bytes.Equal(cert.RawIssuer, cert.RawSubject) {
+	if len(issuers) == 0 || uapolicy.IsSelfSigned(cert) {
 		return true
 	}
 	for _, ic := range issuers {

@@ -206,8 +206,7 @@ func trustedCertificate(in *uamethod.TrustListTypeAddCertificateInput) (*x509.Ce
 // ensure backward interoperability": they have their ApplicationUri in the
 // subjectAltName (§6.2.2 Table 50).
 func isCACertificate(cert *x509.Certificate) bool {
-	selfSigned := bytes.Equal(cert.RawIssuer, cert.RawSubject)
-	return cert.BasicConstraintsValid && cert.IsCA && (!selfSigned || len(cert.URIs) == 0)
+	return cert.BasicConstraintsValid && cert.IsCA && (len(cert.URIs) == 0 || !uapolicy.IsSelfSigned(cert))
 }
 
 // addCertificate is AddCertificate (Part 12 §7.8.2.6): adds one certificate

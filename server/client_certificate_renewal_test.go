@@ -483,3 +483,36 @@ func renewalPlain(t *testing.T, url string) *opcua.Client {
 }
 
 func allowPush(context.Context, *server.MethodCaller, string) ua.StatusCode { return ua.StatusOK }
+
+// TestClientCertificateRefusedDuringRecheck: a change of the trust list while
+// an OpenSecureChannel request is being refused does not close the connection
+// before the Error message with the reason is sent (OPC 10000-6 §7.1.5).
+func TestClientCertificateRefusedDuringRecheck(t *testing.T) {
+	t.Parallel()
+	asked, release := make(chan struct{}), make(chan struct{})
+	var first atomic.Bool
+	var srv *server.Server
+	url := renewalServer(t, func(s *server.Server) { srv = s }, server.WithClientCertificateValidator(func([]byte) error {
+		if first.CompareAndSwap(false, true) {
+			close(asked)
+			<-release
+		}
+		return ua.StatusBadCertificateUntrusted
+	}))
+	done := make(chan error, 1)
+	go func() {
+		_, err := renewalDial(t, url, renewalClient(t, time.Hour, nil))
+		done <- err
+	}()
+	<-asked
+	server.RecheckChannels(srv)
+	var err error
+	select {
+	case err = <-done:
+		close(release)
+	case <-time.After(200 * time.Millisecond):
+		close(release)
+		err = <-done
+	}
+	require.ErrorIs(t, err, ua.StatusBadSecurityChecksFailed)
+}

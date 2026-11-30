@@ -31,6 +31,9 @@ func SetPubSubVersion(s *Server, v uint32) { s.ps.version.Store(v) }
 // the trust lists of push management of s, which has not been started.
 func SetTrustClock(s *Server, now func() time.Time) { s.push.trustNow = now }
 
+// RecheckChannels has s validate the client certificates of its channels.
+func RecheckChannels(s *Server) { s.recheckChannels() }
+
 // RecheckApplications has s validate the application certificates that are
 // due at now.
 func RecheckApplications(s *Server, now time.Time) { s.recheckApplications(now) }

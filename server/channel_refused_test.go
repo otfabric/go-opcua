@@ -45,6 +45,17 @@ func TestChannelWriter_Drain(t *testing.T) {
 	require.True(t, w.acquire(context.Background()))
 	w.drain(20 * time.Millisecond) // given up
 	require.Len(t, w.slots, 1)
+	w.release()
+	w.opening.Store(true)
+	w.drain(20 * time.Millisecond) // an OpenSecureChannel request is not answered yet
+	drained := make(chan struct{})
+	go func() {
+		defer close(drained)
+		w.drain(time.Minute)
+	}()
+	w.opening.Store(false)
+	<-drained
+	w.opening.Store(true)
 	w.close()
 	w.drain(time.Minute) // the writer has ended
 }

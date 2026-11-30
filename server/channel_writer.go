@@ -90,6 +90,11 @@ type channelWriter struct {
 	// accepted: requests that arrive from then on are dropped.
 	refused atomic.Bool
 
+	// opening is set while an OpenSecureChannel request is validated. It stays
+	// set when the request is refused, until the channel has ended: the Error
+	// message with the reason has yet to be sent.
+	opening atomic.Bool
+
 	// deliver, if set, takes the responses instead of the secure channel:
 	// the HTTPS transport hands each one to the HTTP request it answers.
 	// It must not block. conn is nil then.
@@ -145,14 +150,14 @@ func (w *channelWriter) release() {
 	}
 }
 
-// drain waits until no request is in flight, the writer ends or timeout has
-// passed.
+// drain waits until no request is in flight and no OpenSecureChannel request
+// is being validated or refused, the writer ends or timeout has passed.
 func (w *channelWriter) drain(timeout time.Duration) {
 	deadline := time.NewTimer(timeout)
 	defer deadline.Stop()
 	poll := time.NewTicker(5 * time.Millisecond)
 	defer poll.Stop()
-	for len(w.slots) > 0 {
+	for len(w.slots) > 0 || w.opening.Load() {
 		select {
 		case <-w.done:
 			return

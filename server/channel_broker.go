@@ -175,8 +175,10 @@ func (c *channelBroker) RegisterConn(ctx context.Context, conn *uacp.Conn, local
 	var check certCheck
 	if validate := c.checkClient; validate != nil {
 		cfg.ClientCertificateValidator = func(der []byte) error {
+			w.opening.Store(true)
 			check = validate(der)
 			if check.err == nil {
+				w.opening.Store(false)
 				return nil
 			}
 			c.logger.Warn("client certificate rejected", "channel_id", conn.ID(), "error", check.err)
@@ -391,7 +393,8 @@ const refusedDrainTimeout = 5 * time.Second
 // and/or TrustLists. Servers may close SecureChannels without discarding any
 // Sessions or Subscriptions" (OPC 10000-12 §7.10.9). The requests the server
 // has received, ApplyChanges among them, are answered first, and no new ones
-// are taken.
+// are taken. A channel whose OpenSecureChannel request is being refused sends
+// the Error message (Part 6 §7.1.5) first.
 //
 // A channel that is being opened with the list before is not missed: it is
 // registered, with its certificate, before the validator is asked.

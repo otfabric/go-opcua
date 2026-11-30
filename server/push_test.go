@@ -449,18 +449,56 @@ func TestPushOpenStartsTransaction(t *testing.T) {
 // self-signed application instance certificate with one (§6.2.2).
 func TestIsCACertificate(t *testing.T) {
 	uri := []*url.URL{{Scheme: "urn", Opaque: "x"}}
+	self, other := sameNameCertificates(t, "ca", "urn:x")
 	for _, c := range []struct {
 		cert x509.Certificate
 		want bool
 	}{
+		{*self, false},
+		{*other, true}, // the issuer has its name and another key
 		{x509.Certificate{RawIssuer: []byte{1}, RawSubject: []byte{1}, URIs: uri}, false},
 		{x509.Certificate{RawIssuer: []byte{1}, RawSubject: []byte{1}, BasicConstraintsValid: true}, false},
 		{x509.Certificate{RawIssuer: []byte{1}, RawSubject: []byte{1}, BasicConstraintsValid: true, IsCA: true}, true},
-		{x509.Certificate{RawIssuer: []byte{1}, RawSubject: []byte{1}, BasicConstraintsValid: true, IsCA: true, URIs: uri}, false},
 		{x509.Certificate{RawIssuer: []byte{1}, RawSubject: []byte{2}, BasicConstraintsValid: true, IsCA: true, URIs: uri}, true},
 	} {
 		require.Equal(t, c.want, isCACertificate(&c.cert))
 	}
+}
+
+// sameNameCertificates returns two certificates with the cA flag, the same
+// subject and issuer names and an ApplicationUri: a self-signed one, and one
+// that the key of the first signed for another key.
+func sameNameCertificates(t *testing.T, cn, uri string) (self, other *x509.Certificate) {
+	t.Helper()
+	key, err := testpki.NewKey(testpki.CurveP256)
+	require.NoError(t, err)
+	a, err := testpki.Issue(key, cn, uri, true, nil)
+	require.NoError(t, err)
+	key, err = testpki.NewKey(testpki.CurveP256)
+	require.NoError(t, err)
+	b, err := testpki.Issue(key, cn, uri, true, a)
+	require.NoError(t, err)
+	require.Equal(t, a.X509.RawSubject, b.X509.RawSubject)
+	require.Equal(t, b.X509.RawIssuer, b.X509.RawSubject)
+	return a.X509, b.X509
+}
+
+// A certificate is its own issuer when its key made its signature (OPC 10000-4
+// §6.1.3), not when it has the name of its issuer.
+func TestSameNameIsNotSelfSigned(t *testing.T) {
+	self, other := sameNameCertificates(t, "ca", "urn:x")
+	stranger, _ := sameNameCertificates(t, "ca", "urn:x")
+	require.True(t, issuedByOneOf(self, []*x509.Certificate{stranger}))
+	require.False(t, issuedByOneOf(other, []*x509.Certificate{stranger}))
+	require.True(t, issuedByOneOf(other, []*x509.Certificate{self}))
+	require.Equal(t, ua.StatusBadSecurityChecksFailed, checkIssuers(other, [][]byte{stranger.Raw}))
+
+	s := newPushServer(t, PushManagement{})
+	ctx, _ := adminCtx(s)
+	_, sc := tlCall(t, s, ctx, mAdd, other.Raw, true)
+	require.Equal(t, ua.StatusBadCertificateInvalid, sc, "a CA certificate")
+	_, sc = tlCall(t, s, ctx, mAdd, self.Raw, true)
+	require.Equal(t, ua.StatusOK, sc)
 }
 
 func TestPushTransactions(t *testing.T) {
