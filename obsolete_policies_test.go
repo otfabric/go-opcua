@@ -5,6 +5,7 @@ package opcua
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"log/slog"
 	"testing"
 
@@ -93,6 +94,32 @@ func TestObsoleteUserTokenPolicy(t *testing.T) {
 		require.Equal(t, tc.want, got.PolicyID, name)
 	}
 	require.Nil(t, selectUserTokenPolicy(obsoleteEndpoint(good, ua.MessageSecurityModeSign, 1, userName("1", good)), ua.UserTokenTypeCertificate))
+}
+
+// TestECCUserTokenPolicyWithoutSecurity: a secret is not sent under an ECC policy
+// on an endpoint without security (Part 4 §7.41): such a UserTokenPolicy gives way
+// to another one with security.
+func TestECCUserTokenPolicyWithoutSecurity(t *testing.T) {
+	t.Parallel()
+	const ecc, rsa, none = ua.SecurityPolicyURIECCNistP256, ua.SecurityPolicyURIBasic256Sha256, ua.SecurityPolicyURINone
+	for name, tc := range map[string]struct {
+		mode   ua.MessageSecurityMode
+		kind   ua.UserTokenType
+		tokens []string
+		want   string
+	}{
+		"user name":            {ua.MessageSecurityModeNone, ua.UserTokenTypeUserName, []string{ecc, rsa}, "1"},
+		"issued token":         {ua.MessageSecurityModeNone, ua.UserTokenTypeIssuedToken, []string{ecc, rsa}, "1"},
+		"not without security": {ua.MessageSecurityModeNone, ua.UserTokenTypeUserName, []string{ecc, none}, "0"},
+		"a certificate":        {ua.MessageSecurityModeNone, ua.UserTokenTypeCertificate, []string{ecc, rsa}, "0"},
+		"with security":        {ua.MessageSecurityModeSign, ua.UserTokenTypeUserName, []string{ecc, rsa}, "0"},
+	} {
+		ep := obsoleteEndpoint(none, tc.mode, 0, nil)
+		for i, policy := range tc.tokens {
+			ep.UserIdentityTokens = append(ep.UserIdentityTokens, &ua.UserTokenPolicy{PolicyID: fmt.Sprint(i), TokenType: tc.kind, SecurityPolicyURI: policy})
+		}
+		require.Equal(t, tc.want, selectUserTokenPolicy(ep, tc.kind).PolicyID, name)
+	}
 }
 
 // TestSelectEndpointObsolete: without the name of a policy neither selection

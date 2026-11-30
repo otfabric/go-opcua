@@ -1629,6 +1629,9 @@ func (c *Client) CreateSession(ctx context.Context, cfg *uasc.SessionConfig) (*S
 
 	// A user identity token that is protected with an ECC security policy
 	// needs an ephemeral key of the server. Ask for it.
+	if err := checkTokenPolicy(sc, cfg); err != nil {
+		return nil, err
+	}
 	ecdhPolicy := ecdhPolicyFor(sc, cfg)
 	if ecdhPolicy != "" {
 		req.RequestHeader = &ua.RequestHeader{AdditionalHeader: uasc.NewECDHPolicyHeader(ecdhPolicy)}
@@ -1659,6 +1662,11 @@ func (c *Client) CreateSession(ctx context.Context, cfg *uasc.SessionConfig) (*S
 		if !sentChannelCertificate(sc, res.ServerCertificate) {
 			mismatch = res.AuthenticationToken
 			return fmt.Errorf("opcua: the server certificate of CreateSession is not the one of the secure channel: %w", ua.StatusBadSecurityChecksFailed)
+		}
+
+		if err := checkServerNonce(sc, res.ServerNonce); err != nil {
+			mismatch = res.AuthenticationToken
+			return err
 		}
 
 		// Validate the server certificate from the CreateSession response.
@@ -1989,6 +1997,9 @@ func (c *Client) sendActivateSession(ctx context.Context, s *Session, act activa
 	if sc == nil {
 		return activationNotSent, ua.StatusBadServerNotConnected
 	}
+	if err := checkTokenNonce(sc, cfg, s.serverNonce); err != nil {
+		return activationNotSent, err
+	}
 	stats.Client().Add("ActivateSession", 1)
 	sig, sigAlg, err := sc.NewActivateSessionSignature(s.serverCertificate, s.serverNonce, s.clientNonce)
 	if err != nil {
@@ -2115,6 +2126,9 @@ func (c *Client) sendActivateSession(ctx context.Context, s *Session, act activa
 			return err
 		}
 
+		if err := checkServerNonce(sc, res.ServerNonce); err != nil {
+			return err
+		}
 		// save the nonce for the next request
 		s.serverNonce = res.ServerNonce
 

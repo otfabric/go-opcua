@@ -708,9 +708,10 @@ func setCertificate(cert []byte, cfg *Config) error {
 }
 
 // selectUserTokenPolicy returns the first UserTokenPolicy of ep with the type
-// authType. One with an obsolete security policy gives way to the first one
-// with another, but not to one without security, which would send the secret
-// in the clear. It returns nil when there is none.
+// authType. One with an obsolete security policy, or with one that a secret is
+// not sent with on a channel without security (checkTokenPolicy), gives way to
+// the first one with another, but not to one without security, which would send
+// the secret in the clear. It returns nil when there is none.
 func selectUserTokenPolicy(ep *ua.EndpointDescription, authType ua.UserTokenType) *ua.UserTokenPolicy {
 	var first *ua.UserTokenPolicy
 	for _, t := range ep.UserIdentityTokens {
@@ -722,7 +723,7 @@ func selectUserTokenPolicy(ep *ua.EndpointDescription, authType ua.UserTokenType
 			policy = ep.SecurityPolicyURI
 		}
 		switch {
-		case !ua.IsObsoleteSecurityPolicy(policy) && (first == nil || policy != ua.SecurityPolicyURINone):
+		case !ua.IsObsoleteSecurityPolicy(policy) && !secretOverNone(ep, authType, policy) && (first == nil || policy != ua.SecurityPolicyURINone):
 			return t
 		case first == nil:
 			first = t

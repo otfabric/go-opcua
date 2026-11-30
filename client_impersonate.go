@@ -266,6 +266,9 @@ func (c *Client) newSessionUser(sc *uasc.SecureChannel, s *Session, from *sessio
 		user.cfg.AuthPolicyURI = sc.SecurityPolicyURI()
 	}
 	user.cfg.PendingPolicyID = ""
+	if err := checkTokenPolicy(sc, user.cfg); err != nil {
+		return nil, err
+	}
 	return user, nil
 }
 
