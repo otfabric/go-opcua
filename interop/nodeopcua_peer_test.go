@@ -1265,3 +1265,30 @@ func TestGoServer_NodeOpcuaClient_Diagnostics(t *testing.T) {
 		assertGoServerDiagnosticsFromPeer(t, nodeOpcuaEnv, defaultNodeOpcuaImage, runNodeOpcuaClientResult)
 	})
 }
+
+// TestGoServer_NodeOpcuaClient_Units: ConformanceUnits of the go-opcua server with
+// the node-opcua client (units_peer_test.go).
+func TestGoServer_NodeOpcuaClient_Units(t *testing.T) {
+	requireNodeOpcuaImage(t)
+	p := unitPeer{env: nodeOpcuaEnv, image: defaultNodeOpcuaImage, run: runNodeOpcuaClientResult}
+	t.Run("coverage/info.server-capabilities/node-opcua-client-to-go-server", p.assertServerCapabilities)
+	t.Run("coverage/session.parallel/node-opcua-client-to-go-server", p.assertParallelSessions)
+	t.Run("coverage/subscription.semantics-changed/node-opcua-client-to-go-server", p.assertSemanticsChanged)
+	t.Run("coverage/write.full-array-only/node-opcua-client-to-go-server", p.assertFullArrayOnly)
+	t.Run("coverage/subscription.server.publish-queue/node-opcua-client-to-go-server", p.assertPublishQueue)
+	t.Run("coverage/security.role-permissions/node-opcua-client-to-go-server", p.assertRolePermissions)
+}
+
+// TestNodeOpcuaServer_Units: ConformanceUnits of the go-opcua client with the
+// node-opcua server (units_c2peer_test.go).
+func TestNodeOpcuaServer_Units(t *testing.T) {
+	h := startNodeOpcuaServer(t)
+	t.Run("coverage/subscription.client.multiple/go-client-to-node-opcua-server", func(t *testing.T) { assertMultipleSubscriptions(t, h.endpoint) })
+}
+
+// TestNodeOpcuaServer_GetEndpoints: GetEndpoints of the secured node-opcua server.
+func TestNodeOpcuaServer_GetEndpoints(t *testing.T) {
+	t.Run("coverage/discovery.get-endpoints/go-client-to-node-opcua-server", func(t *testing.T) {
+		assertGetEndpoints(t, startNodeOpcuaSecureServer(t).endpoint, "node-opcua-server")
+	})
+}

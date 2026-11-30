@@ -30,6 +30,7 @@ var dotnetDirectionConst = map[string]string{
 // (as in TestCoverageManifestValid).
 var dotnetUnverifiedReasons = map[string]bool{
 	"test-missing":            true,
+	"test-not-run":            true,
 	"adapter-command-missing": true,
 	"adapter-unreleased":      true,
 	"adapter-fixture-missing": true,

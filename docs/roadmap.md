@@ -270,7 +270,7 @@ Progress (v1.43.0): the inventory exists for the two first targets
 pinned export of the Released UACore 1.05 profile group of the OPC
 Foundation profile database, expands each target through the Profiles it
 includes and maps every ConformanceUnit, mandatory or optional, to tests and
-verified rows of `interop/coverage.json`, as evidenced, partial or missing;
+verified rows of the interop ledgers, as evidenced, partial or missing;
 `make gen` renders the report and the default ServerProfileArray, and
 `go test ./internal/profiles` fails on a test that no longer exists or a
 ConformanceUnit without an entry. The first slice left Micro Embedded Device
@@ -397,8 +397,49 @@ layouts, its readers do not compare it, the .NET adapter has it in the codec onl
 other pinned peers of opcua-interop v0.20.0 have no PubSub or do not wire it. A peer whose
 publisher changes it with the layout, or whose reader refuses another one, is needed.
 
-Next slice: ledger rows against independent peers for the units tested Go to
-Go only.
+Ledger rows (v1.43.0): the inventory cites rows of all five interop ledgers, not of
+`interop/coverage.json` only, which gives 19 evidenced units the rows of a capability that
+was verified already. 18 new capabilities cover 21 units more, with tests against the
+peers of opcua-interop v0.20.0 that can exercise them (`interop/units_peer_test.go`,
+`interop/units_c2peer_test.go`). Their rows are `unverified` with the reason
+`test-not-run` until the tests have run against the pinned images; then they become
+`verified` and the inventory cites them:
+
+- server: Server Capabilities 2, MaxMonitoredItemsQueueSize and Subscriptions, Session
+  Multiple, SemanticChange Bit, Address Space Full Array Only, Subscription Publish Basic,
+  Security Role Server Authorization, Security Default ApplicationInstance Certificate.
+- client: Get Endpoints Basic, Find Servers with URI, Find Servers Dynamic, Session Client
+  KeepAlive, Read Complex, Monitor Complex Value, Monitor by Index, Subscription Multiple
+  and Publish Multiple, GetMonitoredItems, ResendData, NodeId IdTypes.
+
+Of the other evidenced units, these are what no adapter of v0.20.0 is known to exercise:
+
+- Server: no adapter reads an Attribute other than the Value (Atomicity, NonVolatile and
+  Constant, the OptionSet and AddIn parts of the model), activates a Session again with
+  another user (Session Change User), asks for returnDiagnostics (Base Services
+  Diagnostics), sends more Publish requests than the server
+  queues (PublishRequest Queue Overflow), or shows the ResponseHeader (Session General
+  Service Behaviour).
+- Client: the fixture of the adapter servers has no String or ByteString with an
+  IndexRange contract, Structure with a DataTypeDefinition of its own, Structure argument,
+  optional argument or dictionary entry, and no option for small OperationLimits, one
+  Session, a changing set of endpoints or a server that loses its MonitoredItems
+  (Honour Operation Limits, Single Session, Get Endpoints Dynamic, Renew NodeIds,
+  Subscription Fallback).
+- PubSub: the adapters have no DataSetOrdering, periodic announcements, probe of a reader,
+  changed DataSet or Parameters Methods.
+- The Documentation and Time Sync units are documents, which no peer tests. Type
+  Pre-Knowledge and the client's Atomicity and Full Array Only are what a client does not
+  send.
+
+Not written, although a peer can browse or read the Nodes: the optional server units that
+are content of the address space only (Core Views Folder, Locations Object, Namespace
+Metadata, Custom Type System, Engineering Units, Estimated Return Time), and Fixed
+SamplingInterval; and Periodic Fixed Settings of the Publisher and the Subscriber, whose
+layout has to be compared byte by byte with what the adapter sends.
+
+Next slice: the Interop run of the new tests, then the units a peer can exercise, then
+adapter commands of opcua-interop for the others.
 
 ## Phase 6: UAFX Part 84
 

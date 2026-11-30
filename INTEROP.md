@@ -78,6 +78,15 @@ opcua-interop v0.20.0
       diagnostics_peer_test.go             every peer client reads EnabledFlag and the session counts
                                            of the go-opcua server's ServerDiagnosticsSummary; the
                                            go-opcua client's diagnostics assertions in process
+      units_peer_test.go                   ConformanceUnits of the server against every peer client:
+                                           ServerCapabilities, parallel Sessions, SemanticsChanged,
+                                           WriteFullArrayOnly, the Publish queue, RolePermissions,
+                                           the default certificate
+      units_c2peer_test.go                 ConformanceUnits of the client against every peer server:
+                                           GetEndpoints, FindServers by URI and WatchServers,
+                                           KeepAlive, structures, IndexRange of a MonitoredItem,
+                                           several Subscriptions, GetMonitoredItems, ResendData,
+                                           NodeId IdTypes (<peer>_peer_test.go call the assertions)
       ecc_peer_test.go                     ECC_nistP256 / ECC_nistP384 (open62541), user token,
                                            renewal, unimplemented ECC policies refused;
                                            AEAD policies (AesGcm, ChaChaPoly, curve25519)
@@ -631,13 +640,13 @@ The directional compatibility ledger is the source of truth:
 - [`interop/COVERAGE.md`](interop/COVERAGE.md) — generated matrix (`go generate ./interop`)
 - [`interop/GAPS.md`](interop/GAPS.md) — generated unverified summary (`go run ./internal/cmd/render-interop-coverage -summary -write-gaps=interop/GAPS.md`)
 
-The Profile inventory ([docs/profiles.md](docs/profiles.md), `internal/profiles/inventory.json`) cites verified rows of `coverage.json` as evidence of ConformanceUnits; `go test ./internal/profiles` fails when a cited row is no longer verified.
+The Profile inventory ([docs/profiles.md](docs/profiles.md), `internal/profiles/inventory.json`) cites verified rows of `coverage.json` and `testdata/ledger-*.json` as evidence of ConformanceUnits; `go test ./internal/profiles` fails when a cited row is no longer verified.
 
 Go↔Go companions never earn a verified checkmark. A row may move to `verified` only after a named peer test runs against the pinned peer environment **without skip** and asserts that exact capability.
 
 Every `unverified` row must carry a controlled `reason`:
 
-`test-missing` · `adapter-command-missing` · `adapter-unreleased` (the adapter command exists on an opcua-interop branch and the test passes against a local build; verified once the release publishes the image) · `adapter-fixture-missing` · `fault-harness-missing` · `consumer-demand-missing` · `peer-capability-unknown`
+`test-missing` · `adapter-command-missing` · `adapter-unreleased` (the adapter command exists on an opcua-interop branch and the test passes against a local build; verified once the release publishes the image) · `adapter-fixture-missing` · `test-not-run` (the named test exists, but has not run without skip against the pinned images yet; verified once the Interop workflow has passed) · `fault-harness-missing` · `consumer-demand-missing` · `peer-capability-unknown`
 
 Adapter images are pinned to [opcua-interop v0.20.0](https://github.com/otfabric/opcua-interop/releases/tag/v0.20.0) (digest-pinned below), the release the suite and the ledgers are written against (`interopVersion` in `harness_test.go`, `coverage.json`, `testdata/ledger-*.json`, `render-interop-coverage`). The peer versions are open62541 **1.5.10**, Eclipse Milo **1.1.8**, async-opcua **0.19.0**, UA-.NETStandard **2.0.2**, node-opcua **2.187.32** and opcua-asyncio **2.1.0**. CI sets `OPCUA_INTEROP_REQUIRE_CAPABILITIES=1` so that missing operations, features, security profiles or a missing test PKI fail rather than skip.
 
@@ -660,7 +669,7 @@ Adapter images are pinned to [opcua-interop v0.20.0](https://github.com/otfabric
 
 ### Evidence objective
 
-Optimise for accurate evidence, not a zero-unverified quota. Current ledger (`coverage.json`, 896 rows): **521 verified, 0 unverified**, 281 unsupported, 52 deferred, 42 not applicable. Since opcua-interop v0.15.0 the open62541 and Milo adapters have `client push` and `client gds-pull`, so their push management and GDS pull client rows are verified; what the two peers lack (a GDS, push management on the Milo server, the Part 9 1.05 conditions on the open62541 server) is recorded as `unsupported` with the reason; see [`GAPS.md`](interop/GAPS.md) and [`BUCKET_B.md`](interop/BUCKET_B.md). The other peers' ledgers are summarised in the [README](README.md#interop-evidence): 8 rows remain unverified there (a node-opcua GDS pull client, PubSub reader state of the UA-.NETStandard adapter, the UA JSON transport profiles in the UA-.NETStandard adapter client).
+Optimise for accurate evidence, not a zero-unverified quota. Current ledger (`coverage.json`, 968 rows): **521 verified, 34 unverified**, 283 unsupported, 52 deferred, 78 not applicable. Of the unverified rows 27 are `test-not-run`: the tests of `units_peer_test.go` and `units_c2peer_test.go`, which wait for their first Interop run. Since opcua-interop v0.15.0 the open62541 and Milo adapters have `client push` and `client gds-pull`, so their push management and GDS pull client rows are verified; what the two peers lack (a GDS, push management on the Milo server, the Part 9 1.05 conditions on the open62541 server) is recorded as `unsupported` with the reason; see [`GAPS.md`](interop/GAPS.md) and [`BUCKET_B.md`](interop/BUCKET_B.md). The other peers' ledgers are summarised in the [README](README.md#interop-evidence): 75 rows are unverified there: 38 are `test-not-run` as above, 29 have an open question (`peer-capability-unknown`, `test-missing`), and 8 wait for an adapter command (a node-opcua GDS pull client, PubSub reader state of the UA-.NETStandard adapter, the UA JSON transport profiles in the UA-.NETStandard adapter client).
 
 ### Recently promoted peer rows (core evidence)
 

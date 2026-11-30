@@ -76,7 +76,7 @@ func Generate(root string) (map[string][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	ledger, err := ReadLedger(filepath.Join(root, LedgerPath))
+	ledger, err := ReadLedgers(root)
 	if err != nil {
 		return nil, err
 	}
@@ -149,7 +149,8 @@ func Markdown(rep *Report, setPath, interopVersion string) []byte {
 	fmt.Fprintf(&b, "  `%s`.\n", src.SHA256)
 	fmt.Fprintf(&b, "- Evidence: `%s`. Tests are `dir:TestName`, dir relative\n", InventoryPath)
 	b.WriteString("  to the module root; ledger rows are `capability|direction` rows of\n")
-	fmt.Fprintf(&b, "  `%s` verified against opcua-interop %s (INTEROP.md).\n", LedgerPath, interopVersion)
+	fmt.Fprintf(&b, "  `%s` and `interop/testdata/ledger-*.json` verified against\n", LedgerPath)
+	fmt.Fprintf(&b, "  opcua-interop %s (INTEROP.md).\n", interopVersion)
 	b.WriteString("- Status: **evidenced**, the library does what the unit requires and the\n")
 	b.WriteString("  tests assert it; **partial**, a part is implemented or tested, the note\n")
 	b.WriteString("  says what is missing; **missing**, not implemented or not tested.\n")

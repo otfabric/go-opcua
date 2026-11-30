@@ -7,15 +7,53 @@ Pinned opcua-interop version: **v0.20.0**
 ## Status totals
 
 - `deferred`: 52
-- `not-applicable`: 42
-- `unsupported`: 281
+- `not-applicable`: 78
+- `unsupported`: 283
+- `unverified`: 34
 - `verified`: 521
 
 ## Unverified by reason
 
+- `peer-capability-unknown`: 5
+- `test-missing`: 2
+- `test-not-run`: 27
 
 ## Unverified rows
 
 | Capability | Dir | Reason | Next action |
 |---|:---:|---|---|
+| `read.structure` | C→M | `peer-capability-unknown` | the value of the ServerStatus Variable itself (i=2256) of the adapter server |
+| `subscription.client.get-monitored-items` | C→M | `peer-capability-unknown` | whether the server of the stack implements GetMonitoredItems |
+| `subscription.client.resend-data` | C→M | `peer-capability-unknown` | whether the server of the stack implements ResendData |
+| `subscription.client.structure` | C→M | `peer-capability-unknown` | the value of the ServerStatus Variable itself (i=2256) of the adapter server |
+| `subscription.server.publish-queue` | M→S | `peer-capability-unknown` | how many Publish requests the client of the stack keeps outstanding for one subscription is not set by the adapter |
+| `security.default-certificate` | M→S | `test-missing` | how the trust list of the adapter client takes a self-signed certificate that is no CA is to be read first |
+| `security.default-certificate` | O→S | `test-missing` | how the trust list of the adapter client takes a self-signed certificate that is no CA is to be read first |
+| `discovery.find-servers-uri` | C→M | `test-not-run` | runs on the next Interop workflow; verified once it passed |
+| `discovery.find-servers-uri` | C→O | `test-not-run` | runs on the next Interop workflow; verified once it passed |
+| `discovery.get-endpoints` | C→M | `test-not-run` | runs on the next Interop workflow; verified once it passed |
+| `discovery.get-endpoints` | C→O | `test-not-run` | runs on the next Interop workflow; verified once it passed |
+| `discovery.watch-servers` | C→O | `test-not-run` | runs on the next Interop workflow; verified once it passed |
+| `info.server-capabilities` | M→S | `test-not-run` | runs on the next Interop workflow; verified once it passed |
+| `info.server-capabilities` | O→S | `test-not-run` | runs on the next Interop workflow; verified once it passed |
+| `nodemgmt.nodeid-types` | C→O | `test-not-run` | runs on the next Interop workflow; verified once it passed |
+| `read.structure` | C→O | `test-not-run` | runs on the next Interop workflow; verified once it passed |
+| `security.role-permissions` | M→S | `test-not-run` | runs on the next Interop workflow; verified once it passed |
+| `security.role-permissions` | O→S | `test-not-run` | runs on the next Interop workflow; verified once it passed |
+| `session.client.keep-alive` | C→M | `test-not-run` | runs on the next Interop workflow; verified once it passed |
+| `session.client.keep-alive` | C→O | `test-not-run` | runs on the next Interop workflow; verified once it passed |
+| `session.parallel` | M→S | `test-not-run` | runs on the next Interop workflow; verified once it passed |
+| `session.parallel` | O→S | `test-not-run` | runs on the next Interop workflow; verified once it passed |
+| `subscription.client.get-monitored-items` | C→O | `test-not-run` | runs on the next Interop workflow; verified once it passed |
+| `subscription.client.index-range` | C→M | `test-not-run` | runs on the next Interop workflow; verified once it passed |
+| `subscription.client.index-range` | C→O | `test-not-run` | runs on the next Interop workflow; verified once it passed |
+| `subscription.client.multiple` | C→M | `test-not-run` | runs on the next Interop workflow; verified once it passed |
+| `subscription.client.multiple` | C→O | `test-not-run` | runs on the next Interop workflow; verified once it passed |
+| `subscription.client.resend-data` | C→O | `test-not-run` | runs on the next Interop workflow; verified once it passed |
+| `subscription.client.structure` | C→O | `test-not-run` | runs on the next Interop workflow; verified once it passed |
+| `subscription.semantics-changed` | M→S | `test-not-run` | runs on the next Interop workflow; verified once it passed |
+| `subscription.semantics-changed` | O→S | `test-not-run` | runs on the next Interop workflow; verified once it passed |
+| `subscription.server.publish-queue` | O→S | `test-not-run` | runs on the next Interop workflow; verified once it passed |
+| `write.full-array-only` | M→S | `test-not-run` | runs on the next Interop workflow; verified once it passed |
+| `write.full-array-only` | O→S | `test-not-run` | runs on the next Interop workflow; verified once it passed |
 

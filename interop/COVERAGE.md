@@ -55,6 +55,8 @@ Go↔Go tests never earn ✅.
 | DataValue Uncertain status | ✅ | ✅ | ✅ | ✅ | C→O: `TestOpen62541Server_DataValue_Uncertain`; C→M: `TestMiloServer_DataValue_Uncertain`; O→S: `TestGoServer_Open62541Client_DataValue_Uncertain`; M→S: `TestGoServer_MiloClient_DataValue_Uncertain` |
 | Access.ReadOnly write rejection | ✅ | ✅ | ✅ | ✅ | C→O: `TestOpen62541Server_Access_ReadOnly_WriteRejected`; C→M: `TestMiloServer_Access_ReadOnly_WriteRejected`; O→S: `TestGoServer_Open62541Client_Access_ReadOnly_WriteRejected`; M→S: `TestGoServer_MiloClient_Access_ReadOnly_WriteRejected` |
 | Access.WriteOnly read rejection | ✅ | ✅ | ✅ | ✅ | C→O: `TestOpen62541Server_Access_WriteOnly_ReadRejected`; C→M: `TestMiloServer_Access_WriteOnly_ReadRejected`; O→S: `TestGoServer_Open62541Client_Access_WriteOnly_ReadRejected`; M→S: `TestGoServer_MiloClient_Access_WriteOnly_ReadRejected` |
+| WriteFullArrayOnly of AccessLevelEx: a Write with an IndexRange is refused with Bad_WriteNotSupported (Part 3 §8.58, Part 4 §5.11.4.2) | N/A | N/A | ⬜ | ⬜ | — |
+| Read and decode ServerStatus, a Structure with a nested one | ⬜ | ⬜ | N/A | N/A | — |
 
 ## browse
 
@@ -115,6 +117,9 @@ Go↔Go tests never earn ✅.
 | RegisterServer2 MdnsDiscoveryConfiguration: the registered server appears in FindServersOnNetwork (C→ = go-opcua server → peer LDS; →S = peer client → go-opcua LDS) | ✅ | N/A | ✅ | ✅ | C→O: `TestOpen62541LDS_GoServerRegisters / coverage/discovery.lds-registration/go-server-to-open62541-lds`; O→S: `TestMulticast_GoAndPeers / coverage/discovery.register-server2.mdns/open62541-client-to-go-lds`; M→S: `TestMulticast_GoAndPeers / coverage/discovery.register-server2.mdns/milo-client-to-go-lds` |
 | Multicast extension (mDNS announce / browse). C→ = go-opcua discovers the peer; →S = the peer discovers go-opcua | ✅ | N/A | ✅ | N/A | C→O: `TestMulticast_GoAndPeers / coverage/discovery.multicast/go-lds-discovers-open62541`; O→S: `TestMulticast_GoAndPeers / coverage/discovery.multicast/open62541-lds-discovers-go` |
 | GDS pull model Directory: RegisterApplication / UpdateApplication / UnregisterApplication / FindApplications / GetApplication / QueryApplications / QueryServers with the ApplicationRecordDataType (Part 12 §6.6) (C→ = go-opcua gds.PullClient against the peer's Global Discovery Server; →S = the peer's GDS client against gdsserver) | N/A | N/A | ✅ | ✅ | O→S: `TestGDSPull_Open62541Client_GoServer / coverage/gds.pull.directory/open62541-client-to-go-server`; M→S: `TestGDSPull_MiloClient_GoServer / coverage/gds.pull.directory/milo-client-to-go-server` |
+| GetEndpoints of a secured peer server: security policies and modes, server certificate, ApplicationUri and user token policies (Part 4 §5.5.4) | ⬜ | ⬜ | N/A | N/A | — |
+| FindServers with serverUris: the server of the URI, none for another (Part 4 §5.5.2) | ⬜ | ⬜ | N/A | N/A | — |
+| opcua.WatchServers at a peer LDS reports a server that registers after the first FindServers response | ⬜ | N/A | N/A | N/A | — |
 
 ## encoding
 
@@ -163,6 +168,7 @@ Go↔Go tests never earn ✅.
 | Capability | C→O | C→M | O→S | M→S | Evidence |
 |---|:---:|:---:|:---:|:---:|---|
 | NodeSet2 import peer model | Deferred | Deferred | Deferred | Deferred | — |
+| ServerCapabilities of the go-opcua server: the limits, OperationLimits, ModellingRules and AggregateFunctions a peer client reads and browses (Part 5 §6.3.2, §6.3.11) | N/A | N/A | ⬜ | ⬜ | — |
 
 ## method
 
@@ -179,6 +185,7 @@ Go↔Go tests never earn ✅.
 | DeleteNodes | ✅ | N/A | ✅ | ✅ | C→O: `TestOpen62541Server_DeleteNodes`; O→S: `TestGoServer_Open62541Client_DeleteNodes`; M→S: `TestGoServer_MiloClient_DeleteNodes` |
 | AddReferences: the added reference is browsable (go-opcua client) | ✅ | N/A | N/A | N/A | C→O: `TestOpen62541Server_AddDeleteReferences / coverage/nodemgmt.add-references/go-client-to-open62541-server` |
 | DeleteReferences: the deleted reference is gone from Browse (go-opcua client) | ✅ | N/A | N/A | N/A | C→O: `TestOpen62541Server_AddDeleteReferences / coverage/nodemgmt.delete-references/go-client-to-open62541-server` |
+| AddNodes, Read, Browse and DeleteNodes of Nodes with a Numeric, String, Guid and Opaque NodeId (Part 3 §8.2.3) | ⬜ | N/A | N/A | N/A | — |
 
 ## pubsub
 
@@ -290,6 +297,8 @@ Go↔Go tests never earn ✅.
 | ECC_curve448 / UserName token (EccEncryptedSecret), valid | ✅ | N/A | ✅ | N/A | C→O: `TestOpen62541Server_ECC_Username / coverage/security.ecc-curve448.username.valid/go-client-to-open62541-server`; O→S: `TestGoServer_Open62541Client_ECC_Username / coverage/security.ecc-curve448.username.valid/open62541-client-to-go-server` |
 | ECC_curve448 / UserName token (EccEncryptedSecret), wrong password rejected | ✅ | N/A | ✅ | N/A | C→O: `TestOpen62541Server_ECC_Username / coverage/security.ecc-curve448.username.invalid/go-client-to-open62541-server`; O→S: `TestGoServer_Open62541Client_ECC_Username / coverage/security.ecc-curve448.username.invalid/open62541-client-to-go-server` |
 | ECC_curve448 / SecurityToken renewal under subscription (5 renewals) | ✅ | N/A | ✅ | N/A | C→O: `TestOpen62541Server_ECC_Renewal / coverage/security.ecc-curve448.renewal/go-client-to-open62541-server`; O→S: `TestGoServer_Open62541Client_ECC_Renewal / coverage/security.ecc-curve448.renewal/open62541-client-to-go-server` |
+| RolePermissions per Role of the Session: Read and Write refused to Anonymous, allowed to a user with the Operator Role (Part 3 §8.55) | N/A | N/A | ⬜ | ⬜ | — |
+| The default ApplicationInstanceCertificate of server.WithDefaultCertificate, accepted by a peer client from its trust list (Part 6 §6.2.2) | N/A | N/A | ⬜ | ⬜ | — |
 
 ## session
 
@@ -297,6 +306,8 @@ Go↔Go tests never earn ✅.
 |---|:---:|:---:|:---:|:---:|---|
 | Connect / disconnect | ✅ | ✅ | ✅ | ✅ | C→O: `TestOpen62541Server_Connect`; C→M: `TestMiloServer_Connect`; O→S: `TestGoServer_Open62541Client_Endpoints`; M→S: `TestGoServer_MiloClient_Endpoints` |
 | Namespace discovery | ✅ | ✅ | ✅ | ✅ | C→O: `TestOpen62541Server_Browse`; C→M: `TestMiloServer_Browse`; O→S: `TestGoServer_Open62541Client_Browse`; M→S: `TestGoServer_MiloClient_Browse` |
+| Two Sessions of a peer client in parallel: a Read is answered while the Call of the other Session waits for its Method | N/A | N/A | ⬜ | ⬜ | — |
+| An idle go-opcua client keeps its Session beyond the revised session timeout | ⬜ | ⬜ | N/A | N/A | — |
 
 ## subscriptions
 
@@ -323,6 +334,13 @@ Go↔Go tests never earn ✅.
 | DataChangeFilter percent deadband (AnalogItem EURange) | ✅ | ✅ | ✅ | ✅ | C→O: `TestOpen62541Server_DataChangeFilter / coverage/monitoreditem.percent-deadband/go-client-to-open62541-server`; C→M: `TestMiloServer_DataChangeFilter / coverage/monitoreditem.percent-deadband/go-client-to-milo-server`; O→S: `TestGoServer_PeerClient_PercentDeadband / coverage/monitoreditem.percent-deadband/open62541-client-to-go-server`; M→S: `TestGoServer_PeerClient_PercentDeadband / coverage/monitoreditem.percent-deadband/milo-client-to-go-server` |
 | DataChangeFilter trigger (Status / StatusValue / StatusValueTimestamp) | ✅ | ✅ | ✅ | ✅ | C→O: `TestOpen62541Server_DataChangeFilter / coverage/monitoreditem.trigger/go-client-to-open62541-server`; C→M: `TestMiloServer_DataChangeFilter / coverage/monitoreditem.trigger/go-client-to-milo-server`; O→S: `TestGoServer_PeerClient_Trigger / coverage/monitoreditem.trigger/open62541-client-to-go-server`; M→S: `TestGoServer_PeerClient_Trigger / coverage/monitoreditem.trigger/milo-client-to-go-server` |
 | Sampling interval honoured | ✅ | ✅ | ✅ | ✅ | C→O: `TestOpen62541Server_DataChangeFilter / coverage/monitoreditem.sampling-interval/go-client-to-open62541-server`; C→M: `TestMiloServer_DataChangeFilter / coverage/monitoreditem.sampling-interval/go-client-to-milo-server`; O→S: `TestGoServer_PeerClient_SamplingInterval / coverage/monitoreditem.sampling-interval/open62541-client-to-go-server`; M→S: `TestGoServer_PeerClient_SamplingInterval / coverage/monitoreditem.sampling-interval/milo-client-to-go-server` |
+| SemanticsChanged bit of the data change notification after a Property with the SemanticChange AccessLevel changed (Part 3 §5.6.2, Part 4 §7.38.1) | N/A | N/A | ⬜ | ⬜ | — |
+| The go-opcua server queues two and more Publish requests of a peer client | N/A | N/A | ⬜ | ⬜ | — |
+| Monitor and decode ServerStatus, a Structure with a nested one | ⬜ | ⬜ | N/A | N/A | — |
+| MonitoredItem with an IndexRange on an array, before and after a Write of the array (Part 4 §7.27) | ⬜ | ⬜ | N/A | N/A | — |
+| Three Subscriptions of one go-opcua Session, with two and more Publish requests outstanding | ⬜ | ⬜ | N/A | N/A | — |
+| GetMonitoredItems of the go-opcua client (Part 5 §9.1) | ⬜ | ⬜ | N/A | N/A | — |
+| ResendData of the go-opcua client: the value of a MonitoredItem is sent again (Part 5 §9.2) | ⬜ | ⬜ | N/A | N/A | — |
 
 ## transport
 

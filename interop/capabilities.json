@@ -2421,6 +2421,168 @@
         "open62541-client-to-go-server",
         "milo-client-to-go-server"
       ]
+    },
+    {
+      "id": "info.server-capabilities",
+      "title": "ServerCapabilities of the go-opcua server: the limits, OperationLimits, ModellingRules and AggregateFunctions a peer client reads and browses (Part 5 §6.3.2, §6.3.11)",
+      "profile": "information-model",
+      "applicableDirections": [
+        "open62541-client-to-go-server",
+        "milo-client-to-go-server"
+      ]
+    },
+    {
+      "id": "session.parallel",
+      "title": "Two Sessions of a peer client in parallel: a Read is answered while the Call of the other Session waits for its Method",
+      "profile": "session",
+      "applicableDirections": [
+        "open62541-client-to-go-server",
+        "milo-client-to-go-server"
+      ]
+    },
+    {
+      "id": "subscription.semantics-changed",
+      "title": "SemanticsChanged bit of the data change notification after a Property with the SemanticChange AccessLevel changed (Part 3 §5.6.2, Part 4 §7.38.1)",
+      "profile": "subscriptions",
+      "applicableDirections": [
+        "open62541-client-to-go-server",
+        "milo-client-to-go-server"
+      ]
+    },
+    {
+      "id": "write.full-array-only",
+      "title": "WriteFullArrayOnly of AccessLevelEx: a Write with an IndexRange is refused with Bad_WriteNotSupported (Part 3 §8.58, Part 4 §5.11.4.2)",
+      "profile": "attribute",
+      "applicableDirections": [
+        "open62541-client-to-go-server",
+        "milo-client-to-go-server"
+      ]
+    },
+    {
+      "id": "subscription.server.publish-queue",
+      "title": "The go-opcua server queues two and more Publish requests of a peer client",
+      "profile": "subscriptions",
+      "applicableDirections": [
+        "open62541-client-to-go-server",
+        "milo-client-to-go-server"
+      ]
+    },
+    {
+      "id": "security.role-permissions",
+      "title": "RolePermissions per Role of the Session: Read and Write refused to Anonymous, allowed to a user with the Operator Role (Part 3 §8.55)",
+      "profile": "security",
+      "applicableDirections": [
+        "open62541-client-to-go-server",
+        "milo-client-to-go-server"
+      ]
+    },
+    {
+      "id": "security.default-certificate",
+      "title": "The default ApplicationInstanceCertificate of server.WithDefaultCertificate, accepted by a peer client from its trust list (Part 6 §6.2.2)",
+      "profile": "security",
+      "applicableDirections": [
+        "open62541-client-to-go-server",
+        "milo-client-to-go-server"
+      ]
+    },
+    {
+      "id": "discovery.get-endpoints",
+      "title": "GetEndpoints of a secured peer server: security policies and modes, server certificate, ApplicationUri and user token policies (Part 4 §5.5.4)",
+      "profile": "discovery",
+      "applicableDirections": [
+        "go-client-to-open62541-server",
+        "go-client-to-milo-server"
+      ]
+    },
+    {
+      "id": "discovery.find-servers-uri",
+      "title": "FindServers with serverUris: the server of the URI, none for another (Part 4 §5.5.2)",
+      "profile": "discovery",
+      "applicableDirections": [
+        "go-client-to-open62541-server",
+        "go-client-to-milo-server"
+      ]
+    },
+    {
+      "id": "discovery.watch-servers",
+      "title": "opcua.WatchServers at a peer LDS reports a server that registers after the first FindServers response",
+      "profile": "discovery",
+      "applicableDirections": [
+        "go-client-to-open62541-server",
+        "go-client-to-milo-server"
+      ]
+    },
+    {
+      "id": "session.client.keep-alive",
+      "title": "An idle go-opcua client keeps its Session beyond the revised session timeout",
+      "profile": "session",
+      "applicableDirections": [
+        "go-client-to-open62541-server",
+        "go-client-to-milo-server"
+      ]
+    },
+    {
+      "id": "read.structure",
+      "title": "Read and decode ServerStatus, a Structure with a nested one",
+      "profile": "attribute",
+      "applicableDirections": [
+        "go-client-to-open62541-server",
+        "go-client-to-milo-server"
+      ]
+    },
+    {
+      "id": "subscription.client.structure",
+      "title": "Monitor and decode ServerStatus, a Structure with a nested one",
+      "profile": "subscriptions",
+      "applicableDirections": [
+        "go-client-to-open62541-server",
+        "go-client-to-milo-server"
+      ]
+    },
+    {
+      "id": "subscription.client.index-range",
+      "title": "MonitoredItem with an IndexRange on an array, before and after a Write of the array (Part 4 §7.27)",
+      "profile": "subscriptions",
+      "applicableDirections": [
+        "go-client-to-open62541-server",
+        "go-client-to-milo-server"
+      ]
+    },
+    {
+      "id": "subscription.client.multiple",
+      "title": "Three Subscriptions of one go-opcua Session, with two and more Publish requests outstanding",
+      "profile": "subscriptions",
+      "applicableDirections": [
+        "go-client-to-open62541-server",
+        "go-client-to-milo-server"
+      ]
+    },
+    {
+      "id": "subscription.client.get-monitored-items",
+      "title": "GetMonitoredItems of the go-opcua client (Part 5 §9.1)",
+      "profile": "subscriptions",
+      "applicableDirections": [
+        "go-client-to-open62541-server",
+        "go-client-to-milo-server"
+      ]
+    },
+    {
+      "id": "subscription.client.resend-data",
+      "title": "ResendData of the go-opcua client: the value of a MonitoredItem is sent again (Part 5 §9.2)",
+      "profile": "subscriptions",
+      "applicableDirections": [
+        "go-client-to-open62541-server",
+        "go-client-to-milo-server"
+      ]
+    },
+    {
+      "id": "nodemgmt.nodeid-types",
+      "title": "AddNodes, Read, Browse and DeleteNodes of Nodes with a Numeric, String, Guid and Opaque NodeId (Part 3 §8.2.3)",
+      "profile": "node-management",
+      "applicableDirections": [
+        "go-client-to-open62541-server",
+        "go-client-to-milo-server"
+      ]
     }
   ]
 }

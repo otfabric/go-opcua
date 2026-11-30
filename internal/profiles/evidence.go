@@ -11,19 +11,31 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
 	"unicode"
 )
 
-// LedgerPath is the interop ledger, relative to the module root.
+// LedgerPath is the interop ledger of the open62541 and Milo peers, relative
+// to the module root.
 const LedgerPath = "interop/coverage.json"
+
+// peerLedgers are the interop ledgers of the other peers, relative to the
+// module root. The directions of a row name its peer, so a row is in one
+// ledger only.
+var peerLedgers = []string{
+	"interop/testdata/ledger-async-opcua.json",
+	"interop/testdata/ledger-asyncua.json",
+	"interop/testdata/ledger-dotnet.json",
+	"interop/testdata/ledger-node-opcua.json",
+}
 
 // CheckEvidence checks that the evidence of the inventory exists in the
 // module at root: every test is a top-level function of a _test.go file of
 // its directory (build tags are ignored, so interop tests count), every
-// ledger row is a verified row of the ledger, and every document, and its
+// ledger row is a verified row of the ledgers, and every document, and its
 // anchor, exists. A renamed test, a row that is no longer verified or a
 // moved heading fails it.
 func CheckEvidence(root string, inv *Inventory, ledger *Ledger) error {
@@ -38,7 +50,7 @@ func CheckEvidence(root string, inv *Inventory, ledger *Ledger) error {
 		}
 		for _, row := range e.Ledger {
 			if !ledger.Verified[row] {
-				errs = append(errs, fmt.Errorf("%s %q: %s is no verified row of %s", e.Role, e.Name, row, LedgerPath))
+				errs = append(errs, fmt.Errorf("%s %q: %s is no verified row of the interop ledgers", e.Role, e.Name, row))
 			}
 		}
 		for _, doc := range e.Docs {
@@ -50,7 +62,7 @@ func CheckEvidence(root string, inv *Inventory, ledger *Ledger) error {
 	return errors.Join(errs...)
 }
 
-// Ledger is the interop ledger, interop/coverage.json.
+// Ledger is an interop ledger, or all of them.
 type Ledger struct {
 	// InteropVersion is the pinned opcua-interop release.
 	InteropVersion string
@@ -58,7 +70,27 @@ type Ledger struct {
 	Verified map[string]bool
 }
 
-// ReadLedger reads the interop ledger.
+// ReadLedgers reads the interop ledgers of the module at root as one. They
+// name the same opcua-interop release.
+func ReadLedgers(root string) (*Ledger, error) {
+	out, err := ReadLedger(filepath.Join(root, filepath.FromSlash(LedgerPath)))
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range peerLedgers {
+		l, err := ReadLedger(filepath.Join(root, filepath.FromSlash(p)))
+		if err != nil {
+			return nil, err
+		}
+		if l.InteropVersion != out.InteropVersion {
+			return nil, fmt.Errorf("profiles: %s: opcua-interop %s, %s names %s", p, l.InteropVersion, LedgerPath, out.InteropVersion)
+		}
+		maps.Copy(out.Verified, l.Verified)
+	}
+	return out, nil
+}
+
+// ReadLedger reads one interop ledger.
 func ReadLedger(path string) (*Ledger, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {

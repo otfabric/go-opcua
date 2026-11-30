@@ -34,6 +34,7 @@ var allowedStatuses = map[string]string{
 // Controlled vocabulary for unverified rows (plan: Close core interop evidence gaps).
 var allowedUnverifiedReasons = map[string]bool{
 	"test-missing":            true,
+	"test-not-run":            true,
 	"adapter-command-missing": true,
 	"adapter-unreleased":      true,
 	"adapter-fixture-missing": true,

@@ -333,7 +333,9 @@ Each ledger row is one capability in one direction (go-opcua client → peer
 server, or peer client → go-opcua server), checked by a test. `unsupported`
 rows record what the peer (or its adapter) lacks or where it deviates from the
 specification; the test pins that behaviour or skips with the reason.
-`unverified` rows carry the reason they are still open: an adapter command
+`unverified` rows carry the reason they are still open: a test that has not
+run against the pinned images yet (`test-not-run`), a capability of the peer
+that is not known, or an adapter command
 that opcua-interop does not have yet (a node-opcua GDS pull client, reader
 state of the UA-.NETStandard PubSub adapter, the UA JSON transport profiles
 in the UA-.NETStandard adapter client; see
@@ -341,11 +343,11 @@ in the UA-.NETStandard adapter client; see
 
 | Peer | Ledger | Verified | Unverified | Unsupported | Deferred | Not applicable |
 |---|---|---:|---:|---:|---:|---:|
-| open62541 and Eclipse Milo | [`interop/coverage.json`](interop/COVERAGE.md) | 521 | 0 | 281 | 52 | 42 |
-| async-opcua | [`ledger-async-opcua.json`](interop/testdata/ledger-async-opcua.json) | 172 | 0 | 231 | 24 | 21 |
-| UA-.NETStandard | [`ledger-dotnet.json`](interop/testdata/ledger-dotnet.json) | 261 | 4 | 134 | 28 | 21 |
-| node-opcua | [`ledger-node-opcua.json`](interop/testdata/ledger-node-opcua.json) | 178 | 4 | 223 | 22 | 21 |
-| asyncua | [`ledger-asyncua.json`](interop/testdata/ledger-asyncua.json) | 148 | 0 | 251 | 28 | 21 |
+| open62541 and Eclipse Milo | [`interop/coverage.json`](interop/COVERAGE.md) | 521 | 34 | 283 | 52 | 78 |
+| async-opcua | [`ledger-async-opcua.json`](interop/testdata/ledger-async-opcua.json) | 172 | 17 | 232 | 24 | 39 |
+| UA-.NETStandard | [`ledger-dotnet.json`](interop/testdata/ledger-dotnet.json) | 261 | 21 | 135 | 28 | 39 |
+| node-opcua | [`ledger-node-opcua.json`](interop/testdata/ledger-node-opcua.json) | 178 | 20 | 225 | 22 | 39 |
+| asyncua | [`ledger-asyncua.json`](interop/testdata/ledger-asyncua.json) | 148 | 17 | 252 | 28 | 39 |
 
 Interop with these stacks found and fixed go-opcua defects that a Go-to-Go
 test cannot show, among them the RSA-OAEP-SHA256 block size (UA-.NETStandard),

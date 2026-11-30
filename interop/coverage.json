@@ -10369,6 +10369,706 @@
         "stack": "eclipse-milo",
         "version": "1.1.8"
       }
+    },
+    {
+      "capability": "info.server-capabilities",
+      "direction": "go-client-to-open62541-server",
+      "status": "not-applicable"
+    },
+    {
+      "capability": "info.server-capabilities",
+      "direction": "go-client-to-milo-server",
+      "status": "not-applicable"
+    },
+    {
+      "capability": "info.server-capabilities",
+      "direction": "open62541-client-to-go-server",
+      "status": "unverified",
+      "test": "TestGoServer_Open62541Client_Units",
+      "case": "coverage/info.server-capabilities/open62541-client-to-go-server",
+      "fixture": "baseline",
+      "interopVersion": "v0.20.0",
+      "peer": {
+        "stack": "open62541",
+        "version": "1.5.10"
+      },
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed"
+    },
+    {
+      "capability": "info.server-capabilities",
+      "direction": "milo-client-to-go-server",
+      "status": "unverified",
+      "test": "TestGoServer_MiloClient_Units",
+      "case": "coverage/info.server-capabilities/milo-client-to-go-server",
+      "fixture": "baseline",
+      "interopVersion": "v0.20.0",
+      "peer": {
+        "stack": "eclipse-milo",
+        "version": "1.1.8"
+      },
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed"
+    },
+    {
+      "capability": "session.parallel",
+      "direction": "go-client-to-open62541-server",
+      "status": "not-applicable"
+    },
+    {
+      "capability": "session.parallel",
+      "direction": "go-client-to-milo-server",
+      "status": "not-applicable"
+    },
+    {
+      "capability": "session.parallel",
+      "direction": "open62541-client-to-go-server",
+      "status": "unverified",
+      "test": "TestGoServer_Open62541Client_Units",
+      "case": "coverage/session.parallel/open62541-client-to-go-server",
+      "fixture": "baseline",
+      "interopVersion": "v0.20.0",
+      "peer": {
+        "stack": "open62541",
+        "version": "1.5.10"
+      },
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed"
+    },
+    {
+      "capability": "session.parallel",
+      "direction": "milo-client-to-go-server",
+      "status": "unverified",
+      "test": "TestGoServer_MiloClient_Units",
+      "case": "coverage/session.parallel/milo-client-to-go-server",
+      "fixture": "baseline",
+      "interopVersion": "v0.20.0",
+      "peer": {
+        "stack": "eclipse-milo",
+        "version": "1.1.8"
+      },
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed"
+    },
+    {
+      "capability": "subscription.semantics-changed",
+      "direction": "go-client-to-open62541-server",
+      "status": "not-applicable"
+    },
+    {
+      "capability": "subscription.semantics-changed",
+      "direction": "go-client-to-milo-server",
+      "status": "not-applicable"
+    },
+    {
+      "capability": "subscription.semantics-changed",
+      "direction": "open62541-client-to-go-server",
+      "status": "unverified",
+      "test": "TestGoServer_Open62541Client_Units",
+      "case": "coverage/subscription.semantics-changed/open62541-client-to-go-server",
+      "fixture": "baseline",
+      "interopVersion": "v0.20.0",
+      "peer": {
+        "stack": "open62541",
+        "version": "1.5.10"
+      },
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed"
+    },
+    {
+      "capability": "subscription.semantics-changed",
+      "direction": "milo-client-to-go-server",
+      "status": "unverified",
+      "test": "TestGoServer_MiloClient_Units",
+      "case": "coverage/subscription.semantics-changed/milo-client-to-go-server",
+      "fixture": "baseline",
+      "interopVersion": "v0.20.0",
+      "peer": {
+        "stack": "eclipse-milo",
+        "version": "1.1.8"
+      },
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed"
+    },
+    {
+      "capability": "write.full-array-only",
+      "direction": "go-client-to-open62541-server",
+      "status": "not-applicable"
+    },
+    {
+      "capability": "write.full-array-only",
+      "direction": "go-client-to-milo-server",
+      "status": "not-applicable"
+    },
+    {
+      "capability": "write.full-array-only",
+      "direction": "open62541-client-to-go-server",
+      "status": "unverified",
+      "test": "TestGoServer_Open62541Client_Units",
+      "case": "coverage/write.full-array-only/open62541-client-to-go-server",
+      "fixture": "baseline",
+      "interopVersion": "v0.20.0",
+      "peer": {
+        "stack": "open62541",
+        "version": "1.5.10"
+      },
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed"
+    },
+    {
+      "capability": "write.full-array-only",
+      "direction": "milo-client-to-go-server",
+      "status": "unverified",
+      "test": "TestGoServer_MiloClient_Units",
+      "case": "coverage/write.full-array-only/milo-client-to-go-server",
+      "fixture": "baseline",
+      "interopVersion": "v0.20.0",
+      "peer": {
+        "stack": "eclipse-milo",
+        "version": "1.1.8"
+      },
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed"
+    },
+    {
+      "capability": "subscription.server.publish-queue",
+      "direction": "go-client-to-open62541-server",
+      "status": "not-applicable"
+    },
+    {
+      "capability": "subscription.server.publish-queue",
+      "direction": "go-client-to-milo-server",
+      "status": "not-applicable"
+    },
+    {
+      "capability": "subscription.server.publish-queue",
+      "direction": "open62541-client-to-go-server",
+      "status": "unverified",
+      "test": "TestGoServer_Open62541Client_Units",
+      "case": "coverage/subscription.server.publish-queue/open62541-client-to-go-server",
+      "fixture": "baseline",
+      "interopVersion": "v0.20.0",
+      "peer": {
+        "stack": "open62541",
+        "version": "1.5.10"
+      },
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed"
+    },
+    {
+      "capability": "subscription.server.publish-queue",
+      "direction": "milo-client-to-go-server",
+      "status": "unverified",
+      "fixture": "baseline",
+      "interopVersion": "v0.20.0",
+      "peer": {
+        "stack": "eclipse-milo",
+        "version": "1.1.8"
+      },
+      "reason": "peer-capability-unknown",
+      "nextAction": "how many Publish requests the client of the stack keeps outstanding for one subscription is not set by the adapter"
+    },
+    {
+      "capability": "security.role-permissions",
+      "direction": "go-client-to-open62541-server",
+      "status": "not-applicable"
+    },
+    {
+      "capability": "security.role-permissions",
+      "direction": "go-client-to-milo-server",
+      "status": "not-applicable"
+    },
+    {
+      "capability": "security.role-permissions",
+      "direction": "open62541-client-to-go-server",
+      "status": "unverified",
+      "test": "TestGoServer_Open62541Client_Units",
+      "case": "coverage/security.role-permissions/open62541-client-to-go-server",
+      "fixture": "baseline",
+      "interopVersion": "v0.20.0",
+      "peer": {
+        "stack": "open62541",
+        "version": "1.5.10"
+      },
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed"
+    },
+    {
+      "capability": "security.role-permissions",
+      "direction": "milo-client-to-go-server",
+      "status": "unverified",
+      "test": "TestGoServer_MiloClient_Units",
+      "case": "coverage/security.role-permissions/milo-client-to-go-server",
+      "fixture": "baseline",
+      "interopVersion": "v0.20.0",
+      "peer": {
+        "stack": "eclipse-milo",
+        "version": "1.1.8"
+      },
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed"
+    },
+    {
+      "capability": "security.default-certificate",
+      "direction": "go-client-to-open62541-server",
+      "status": "not-applicable"
+    },
+    {
+      "capability": "security.default-certificate",
+      "direction": "go-client-to-milo-server",
+      "status": "not-applicable"
+    },
+    {
+      "capability": "security.default-certificate",
+      "direction": "open62541-client-to-go-server",
+      "status": "unverified",
+      "fixture": "baseline",
+      "interopVersion": "v0.20.0",
+      "peer": {
+        "stack": "open62541",
+        "version": "1.5.10"
+      },
+      "reason": "test-missing",
+      "nextAction": "how the trust list of the adapter client takes a self-signed certificate that is no CA is to be read first"
+    },
+    {
+      "capability": "security.default-certificate",
+      "direction": "milo-client-to-go-server",
+      "status": "unverified",
+      "fixture": "baseline",
+      "interopVersion": "v0.20.0",
+      "peer": {
+        "stack": "eclipse-milo",
+        "version": "1.1.8"
+      },
+      "reason": "test-missing",
+      "nextAction": "how the trust list of the adapter client takes a self-signed certificate that is no CA is to be read first"
+    },
+    {
+      "capability": "discovery.get-endpoints",
+      "direction": "go-client-to-open62541-server",
+      "status": "unverified",
+      "test": "TestOpen62541Server_GetEndpoints",
+      "case": "coverage/discovery.get-endpoints/go-client-to-open62541-server",
+      "fixture": "baseline",
+      "interopVersion": "v0.20.0",
+      "peer": {
+        "stack": "open62541",
+        "version": "1.5.10"
+      },
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed"
+    },
+    {
+      "capability": "discovery.get-endpoints",
+      "direction": "go-client-to-milo-server",
+      "status": "unverified",
+      "test": "TestMiloServer_GetEndpoints",
+      "case": "coverage/discovery.get-endpoints/go-client-to-milo-server",
+      "fixture": "baseline",
+      "interopVersion": "v0.20.0",
+      "peer": {
+        "stack": "eclipse-milo",
+        "version": "1.1.8"
+      },
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed"
+    },
+    {
+      "capability": "discovery.get-endpoints",
+      "direction": "open62541-client-to-go-server",
+      "status": "not-applicable"
+    },
+    {
+      "capability": "discovery.get-endpoints",
+      "direction": "milo-client-to-go-server",
+      "status": "not-applicable"
+    },
+    {
+      "capability": "discovery.find-servers-uri",
+      "direction": "go-client-to-open62541-server",
+      "status": "unverified",
+      "test": "TestOpen62541Server_Units",
+      "case": "coverage/discovery.find-servers-uri/go-client-to-open62541-server",
+      "fixture": "baseline",
+      "interopVersion": "v0.20.0",
+      "peer": {
+        "stack": "open62541",
+        "version": "1.5.10"
+      },
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed"
+    },
+    {
+      "capability": "discovery.find-servers-uri",
+      "direction": "go-client-to-milo-server",
+      "status": "unverified",
+      "test": "TestMiloServer_Units",
+      "case": "coverage/discovery.find-servers-uri/go-client-to-milo-server",
+      "fixture": "baseline",
+      "interopVersion": "v0.20.0",
+      "peer": {
+        "stack": "eclipse-milo",
+        "version": "1.1.8"
+      },
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed"
+    },
+    {
+      "capability": "discovery.find-servers-uri",
+      "direction": "open62541-client-to-go-server",
+      "status": "not-applicable"
+    },
+    {
+      "capability": "discovery.find-servers-uri",
+      "direction": "milo-client-to-go-server",
+      "status": "not-applicable"
+    },
+    {
+      "capability": "discovery.watch-servers",
+      "direction": "go-client-to-open62541-server",
+      "status": "unverified",
+      "test": "TestOpen62541LDS_GoClientWatchesServers",
+      "case": "coverage/discovery.watch-servers/go-client-to-open62541-server",
+      "fixture": "baseline",
+      "interopVersion": "v0.20.0",
+      "peer": {
+        "stack": "open62541",
+        "version": "1.5.10"
+      },
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed"
+    },
+    {
+      "capability": "discovery.watch-servers",
+      "direction": "go-client-to-milo-server",
+      "status": "unsupported",
+      "fixture": "baseline",
+      "interopVersion": "v0.20.0",
+      "peer": {
+        "stack": "eclipse-milo",
+        "version": "1.1.8"
+      },
+      "nextAction": "Eclipse Milo 1.1.8 is no discovery server: it answers RegisterServer, RegisterServer2 and FindServersOnNetwork with Bad_ServiceUnsupported (pinned by TestMiloServer_DiscoveryServerUnsupported)"
+    },
+    {
+      "capability": "discovery.watch-servers",
+      "direction": "open62541-client-to-go-server",
+      "status": "not-applicable"
+    },
+    {
+      "capability": "discovery.watch-servers",
+      "direction": "milo-client-to-go-server",
+      "status": "not-applicable"
+    },
+    {
+      "capability": "session.client.keep-alive",
+      "direction": "go-client-to-open62541-server",
+      "status": "unverified",
+      "test": "TestOpen62541Server_Units",
+      "case": "coverage/session.client.keep-alive/go-client-to-open62541-server",
+      "fixture": "baseline",
+      "interopVersion": "v0.20.0",
+      "peer": {
+        "stack": "open62541",
+        "version": "1.5.10"
+      },
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed"
+    },
+    {
+      "capability": "session.client.keep-alive",
+      "direction": "go-client-to-milo-server",
+      "status": "unverified",
+      "test": "TestMiloServer_Units",
+      "case": "coverage/session.client.keep-alive/go-client-to-milo-server",
+      "fixture": "baseline",
+      "interopVersion": "v0.20.0",
+      "peer": {
+        "stack": "eclipse-milo",
+        "version": "1.1.8"
+      },
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed"
+    },
+    {
+      "capability": "session.client.keep-alive",
+      "direction": "open62541-client-to-go-server",
+      "status": "not-applicable"
+    },
+    {
+      "capability": "session.client.keep-alive",
+      "direction": "milo-client-to-go-server",
+      "status": "not-applicable"
+    },
+    {
+      "capability": "read.structure",
+      "direction": "go-client-to-open62541-server",
+      "status": "unverified",
+      "test": "TestOpen62541Server_Units",
+      "case": "coverage/read.structure/go-client-to-open62541-server",
+      "fixture": "baseline",
+      "interopVersion": "v0.20.0",
+      "peer": {
+        "stack": "open62541",
+        "version": "1.5.10"
+      },
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed"
+    },
+    {
+      "capability": "read.structure",
+      "direction": "go-client-to-milo-server",
+      "status": "unverified",
+      "fixture": "baseline",
+      "interopVersion": "v0.20.0",
+      "peer": {
+        "stack": "eclipse-milo",
+        "version": "1.1.8"
+      },
+      "reason": "peer-capability-unknown",
+      "nextAction": "the value of the ServerStatus Variable itself (i=2256) of the adapter server"
+    },
+    {
+      "capability": "read.structure",
+      "direction": "open62541-client-to-go-server",
+      "status": "not-applicable"
+    },
+    {
+      "capability": "read.structure",
+      "direction": "milo-client-to-go-server",
+      "status": "not-applicable"
+    },
+    {
+      "capability": "subscription.client.structure",
+      "direction": "go-client-to-open62541-server",
+      "status": "unverified",
+      "test": "TestOpen62541Server_Units",
+      "case": "coverage/subscription.client.structure/go-client-to-open62541-server",
+      "fixture": "baseline",
+      "interopVersion": "v0.20.0",
+      "peer": {
+        "stack": "open62541",
+        "version": "1.5.10"
+      },
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed"
+    },
+    {
+      "capability": "subscription.client.structure",
+      "direction": "go-client-to-milo-server",
+      "status": "unverified",
+      "fixture": "baseline",
+      "interopVersion": "v0.20.0",
+      "peer": {
+        "stack": "eclipse-milo",
+        "version": "1.1.8"
+      },
+      "reason": "peer-capability-unknown",
+      "nextAction": "the value of the ServerStatus Variable itself (i=2256) of the adapter server"
+    },
+    {
+      "capability": "subscription.client.structure",
+      "direction": "open62541-client-to-go-server",
+      "status": "not-applicable"
+    },
+    {
+      "capability": "subscription.client.structure",
+      "direction": "milo-client-to-go-server",
+      "status": "not-applicable"
+    },
+    {
+      "capability": "subscription.client.index-range",
+      "direction": "go-client-to-open62541-server",
+      "status": "unverified",
+      "test": "TestOpen62541Server_Units",
+      "case": "coverage/subscription.client.index-range/go-client-to-open62541-server",
+      "fixture": "baseline",
+      "interopVersion": "v0.20.0",
+      "peer": {
+        "stack": "open62541",
+        "version": "1.5.10"
+      },
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed"
+    },
+    {
+      "capability": "subscription.client.index-range",
+      "direction": "go-client-to-milo-server",
+      "status": "unverified",
+      "test": "TestMiloServer_Units",
+      "case": "coverage/subscription.client.index-range/go-client-to-milo-server",
+      "fixture": "baseline",
+      "interopVersion": "v0.20.0",
+      "peer": {
+        "stack": "eclipse-milo",
+        "version": "1.1.8"
+      },
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed"
+    },
+    {
+      "capability": "subscription.client.index-range",
+      "direction": "open62541-client-to-go-server",
+      "status": "not-applicable"
+    },
+    {
+      "capability": "subscription.client.index-range",
+      "direction": "milo-client-to-go-server",
+      "status": "not-applicable"
+    },
+    {
+      "capability": "subscription.client.multiple",
+      "direction": "go-client-to-open62541-server",
+      "status": "unverified",
+      "test": "TestOpen62541Server_Units",
+      "case": "coverage/subscription.client.multiple/go-client-to-open62541-server",
+      "fixture": "baseline",
+      "interopVersion": "v0.20.0",
+      "peer": {
+        "stack": "open62541",
+        "version": "1.5.10"
+      },
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed"
+    },
+    {
+      "capability": "subscription.client.multiple",
+      "direction": "go-client-to-milo-server",
+      "status": "unverified",
+      "test": "TestMiloServer_Units",
+      "case": "coverage/subscription.client.multiple/go-client-to-milo-server",
+      "fixture": "baseline",
+      "interopVersion": "v0.20.0",
+      "peer": {
+        "stack": "eclipse-milo",
+        "version": "1.1.8"
+      },
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed"
+    },
+    {
+      "capability": "subscription.client.multiple",
+      "direction": "open62541-client-to-go-server",
+      "status": "not-applicable"
+    },
+    {
+      "capability": "subscription.client.multiple",
+      "direction": "milo-client-to-go-server",
+      "status": "not-applicable"
+    },
+    {
+      "capability": "subscription.client.get-monitored-items",
+      "direction": "go-client-to-open62541-server",
+      "status": "unverified",
+      "test": "TestOpen62541Server_Units",
+      "case": "coverage/subscription.client.get-monitored-items/go-client-to-open62541-server",
+      "fixture": "baseline",
+      "interopVersion": "v0.20.0",
+      "peer": {
+        "stack": "open62541",
+        "version": "1.5.10"
+      },
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed"
+    },
+    {
+      "capability": "subscription.client.get-monitored-items",
+      "direction": "go-client-to-milo-server",
+      "status": "unverified",
+      "fixture": "baseline",
+      "interopVersion": "v0.20.0",
+      "peer": {
+        "stack": "eclipse-milo",
+        "version": "1.1.8"
+      },
+      "reason": "peer-capability-unknown",
+      "nextAction": "whether the server of the stack implements GetMonitoredItems"
+    },
+    {
+      "capability": "subscription.client.get-monitored-items",
+      "direction": "open62541-client-to-go-server",
+      "status": "not-applicable"
+    },
+    {
+      "capability": "subscription.client.get-monitored-items",
+      "direction": "milo-client-to-go-server",
+      "status": "not-applicable"
+    },
+    {
+      "capability": "subscription.client.resend-data",
+      "direction": "go-client-to-open62541-server",
+      "status": "unverified",
+      "test": "TestOpen62541Server_Units",
+      "case": "coverage/subscription.client.resend-data/go-client-to-open62541-server",
+      "fixture": "baseline",
+      "interopVersion": "v0.20.0",
+      "peer": {
+        "stack": "open62541",
+        "version": "1.5.10"
+      },
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed"
+    },
+    {
+      "capability": "subscription.client.resend-data",
+      "direction": "go-client-to-milo-server",
+      "status": "unverified",
+      "fixture": "baseline",
+      "interopVersion": "v0.20.0",
+      "peer": {
+        "stack": "eclipse-milo",
+        "version": "1.1.8"
+      },
+      "reason": "peer-capability-unknown",
+      "nextAction": "whether the server of the stack implements ResendData"
+    },
+    {
+      "capability": "subscription.client.resend-data",
+      "direction": "open62541-client-to-go-server",
+      "status": "not-applicable"
+    },
+    {
+      "capability": "subscription.client.resend-data",
+      "direction": "milo-client-to-go-server",
+      "status": "not-applicable"
+    },
+    {
+      "capability": "nodemgmt.nodeid-types",
+      "direction": "go-client-to-open62541-server",
+      "status": "unverified",
+      "test": "TestOpen62541Server_Units",
+      "case": "coverage/nodemgmt.nodeid-types/go-client-to-open62541-server",
+      "fixture": "baseline",
+      "interopVersion": "v0.20.0",
+      "peer": {
+        "stack": "open62541",
+        "version": "1.5.10"
+      },
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed"
+    },
+    {
+      "capability": "nodemgmt.nodeid-types",
+      "direction": "go-client-to-milo-server",
+      "status": "unsupported",
+      "fixture": "baseline",
+      "interopVersion": "v0.20.0",
+      "peer": {
+        "stack": "eclipse-milo",
+        "version": "1.1.8"
+      },
+      "nextAction": "Milo reference server does not implement the NodeManagement service set (AddNodes → BadNotSupported)"
+    },
+    {
+      "capability": "nodemgmt.nodeid-types",
+      "direction": "open62541-client-to-go-server",
+      "status": "not-applicable"
+    },
+    {
+      "capability": "nodemgmt.nodeid-types",
+      "direction": "milo-client-to-go-server",
+      "status": "not-applicable"
     }
   ],
   "interopVersion": "v0.20.0"

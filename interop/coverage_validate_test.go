@@ -45,6 +45,7 @@ func TestCoverageManifestValid(t *testing.T) {
 
 	allowedUnverifiedReasons := map[string]bool{
 		"test-missing":            true,
+		"test-not-run":            true,
 		"adapter-command-missing": true,
 		"adapter-unreleased":      true,
 		"adapter-fixture-missing": true,
