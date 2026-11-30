@@ -672,7 +672,7 @@ func (s *Server) eventsByID(h HistoryProvider, node *ua.NodeID, has func(string)
 
 // updatedEventTypes returns the EventType of each event of d, nil where it is
 // not known: the one of the event, or the one of the event it replaces, which
-// keeps it. An event without one gets the BaseEventType.
+// keeps it.
 func (s *Server) updatedEventTypes(h HistoryProvider, d *ua.UpdateEventDetails, keys []string) []*ua.NodeID {
 	types := make([]*ua.NodeID, len(d.EventData))
 	replaced := map[string][]int{}
@@ -697,8 +697,6 @@ func (s *Server) updatedEventTypes(h HistoryProvider, d *ua.UpdateEventDetails, 
 		}
 		if d.PerformInsertReplace == ua.PerformUpdateTypeReplace {
 			replaced[eventID] = append(replaced[eventID], i)
-		} else {
-			types[i] = ua.NewNumericNodeID(0, id.BaseEventType)
 		}
 	}
 	// The history is read only for a field that not every event has.
@@ -783,7 +781,7 @@ func (s *Server) neededEventFields(h HistoryProvider, d *ua.UpdateEventDetails, 
 // null: "A Client can instruct the Server to choose a suitable default value for a
 // field by specifying a value of null" (Part 11 §6.9.4.2). It returns the clauses of
 // the fields without one, Bad_InvalidArgument. The ignored fields need none, the
-// EventId and the EventType have theirs already.
+// EventId has its own already ("A Server shall automatically generate an EventId").
 func (s *Server) defaultFields(f map[string]*ua.Variant, notifier, typ *ua.NodeID, clauses []*ua.SimpleAttributeOperand, keys []string, ignored []int) (invalid []int) {
 	for i, key := range keys {
 		if slices.Contains(ignored, i) || !isNullField(f[key]) && (key != "Message" || !emptyText(f[key])) {
@@ -802,8 +800,8 @@ func (s *Server) defaultFields(f map[string]*ua.Variant, notifier, typ *ua.NodeI
 }
 
 // defaultField returns the suitable default of the field path, nil for NULL; false
-// for none. They are those of the events that the server reports, and never the
-// time, which is that of the event (Part 5 §6.4.2).
+// for none. Only what a clause gives is a default: a Time, Severity or EventType of
+// the server's own would mislead about an archived event.
 func (s *Server) defaultField(f map[string]*ua.Variant, notifier, typ *ua.NodeID, path []*ua.QualifiedName) (v *ua.Variant, ok bool) {
 	for _, q := range path {
 		if q.NamespaceIndex != 0 {
@@ -837,10 +835,6 @@ func (s *Server) defaultField(f map[string]*ua.Variant, notifier, typ *ua.NodeID
 		if t := name(nodeIDOperand(f["SourceNode"]), notifier); t != "" {
 			return ua.MustVariant(ua.NewLocalizedText(t)), true
 		}
-	case "Severity":
-		// "Values will range from 1 to 1 000, with 1 being the lowest severity"
-		// (Part 5 §6.4.2).
-		return ua.MustVariant(uint16(1)), true
 	case "ConditionName":
 		// "the Server shall supply the name element of the BrowseName of the
 		// ConditionType" (Part 9 §5.5.2).
@@ -1005,9 +999,6 @@ func (s *Server) historicalEventOf(clauses []*ua.SimpleAttributeOperand, keys []
 	}
 	if f["EventId"] == nil {
 		f["EventId"] = ua.MustVariant(newEventID())
-	}
-	if f["EventType"] == nil {
-		f["EventType"] = ua.MustVariant(ua.NewNumericNodeID(0, id.BaseEventType))
 	}
 	return ev, nil, ua.StatusOK
 }

@@ -440,7 +440,7 @@ func TestHistoryEventsProviders(t *testing.T) {
 	read := &ua.ReadEventDetails{StartTime: evAt(0), EndTime: evAt(1), Filter: sel}
 	ins := &ua.UpdateEventDetails{NodeID: src.ID(), PerformInsertReplace: ua.PerformUpdateTypeInsert, Filter: ua.NewEventFilter().Select("EventId", "EventType", "Time", "ReceiveTime", "Message", "Severity").Build(),
 		EventData: []*ua.HistoryEventFieldList{{EventFields: []*ua.Variant{ua.MustVariant([]byte("x")), ua.MustVariant(ua.NewNumericNodeID(0, id.BaseEventType)), ua.MustVariant(evAt(0)),
-			ua.MustVariant(evAt(0)), ua.MustVariant(nil), ua.MustVariant(nil)}}}}
+			ua.MustVariant(evAt(0)), ua.MustVariant(nil), ua.MustVariant(uint16(1))}}}}
 	del := &ua.DeleteEventDetails{NodeID: src.ID(), EventIDs: [][]byte{[]byte("x")}}
 
 	s.SetHistorian(dataOnlyProvider{})
@@ -488,7 +488,7 @@ func TestHistoryUpdateEvents(t *testing.T) {
 		r := historyUpdate(t, svc, upd(ua.PerformUpdateTypeInsert, sel,
 			row([]byte("i1"), base, evAt(10), uint16(5)),
 			row([]byte("e0"), base, evAt(11), uint16(5)),
-			row(nil, nil, evAt(30), nil),
+			row(nil, base, evAt(30), uint16(5)),
 			row(nil, nil, nil, nil),
 			row([]byte("bad"), ua.NewNumericNodeID(0, id.Server), evAt(12), uint16(5)),
 			row([]byte("bad"), "not a node", evAt(12), uint16(5)),
@@ -506,7 +506,7 @@ func TestHistoryUpdateEvents(t *testing.T) {
 		}, r.OperationResults)
 		events, _, _ := h.ReadEvents(src.ID(), evAt(10), evAt(10), 0, nil, nil)
 		require.Equal(t, []string{"i1"}, evNames(events))
-		// The null row got an EventId and BaseEventType, but no time.
+		// The row without an EventId got one; that of nulls no type, time and severity.
 		events, _, _ = h.ReadEvents(src.ID(), evAt(30), evAt(30), 1, nil, nil)
 		require.Len(t, events[0].EventID(), 16)
 		require.True(t, events[0].EventType().Equal(base))

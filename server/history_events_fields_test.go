@@ -238,7 +238,11 @@ func TestHistoryUpdateEvents_MandatoryFields(t *testing.T) {
 	t.Run("defaults of null values", func(t *testing.T) {
 		do := func(perform ua.PerformUpdateType, typ *ua.NodeID, f *ua.EventFilter, values ...any) (*ua.HistoryUpdateResult, *ua.ResponseHeader) {
 			l := &ua.HistoryEventFieldList{}
-			for _, v := range append([]any{[]byte("def"), typ, evAt(9)}, values...) {
+			var eventType any
+			if typ != nil {
+				eventType = typ
+			}
+			for _, v := range append([]any{[]byte("def"), eventType, evAt(9)}, values...) {
 				l.EventFields = append(l.EventFields, ua.MustVariant(v))
 			}
 			req := &ua.HistoryUpdateRequest{RequestHeader: reqHeader(), HistoryUpdateDetails: []*ua.ExtensionObject{ua.NewExtensionObject(
@@ -264,20 +268,19 @@ func TestHistoryUpdateEvents_MandatoryFields(t *testing.T) {
 		head := [][]string{p("EventId"), p("EventType"), p("Time")}
 		f := filter(append(head[:3:3], p("SourceNode"), p("SourceName"), p("ReceiveTime"), p("Message"), p("Severity"))...)
 		for _, perform := range []ua.PerformUpdateType{ua.PerformUpdateTypeInsert, ua.PerformUpdateTypeUpdate} {
-			r, _ := do(perform, base, f, nil, "x", evAt(2), nil, nil)
+			r, _ := do(perform, base, f, nil, "x", evAt(2), nil, uint16(2))
 			want := ua.StatusGoodEntryInserted
 			if perform == ua.PerformUpdateTypeUpdate {
 				want = ua.StatusGoodEntryReplaced
 			}
 			require.Equal(t, []ua.StatusCode{want}, r.OperationResults)
 			ev := stored()
-			require.Equal(t, uint16(1), ev.field("Severity"))
 			require.Equal(t, "Source", ev.field("Message").(*ua.LocalizedText).Text, "the BrowseName of the notifier")
 			require.Equal(t, evAt(2).UTC(), ev.field("ReceiveTime").(time.Time).UTC())
 			require.Nil(t, ev.field("SourceNode"), "not specific to a Node")
 		}
 		// The source of the event; an empty text is no Message.
-		r, _ := do(ua.PerformUpdateTypeUpdate, base, f, at("Part").ID(), nil, evAt(2), ua.NewLocalizedText(""), nil)
+		r, _ := do(ua.PerformUpdateTypeUpdate, base, f, at("Part").ID(), nil, evAt(2), ua.NewLocalizedText(""), uint16(2))
 		require.Equal(t, []ua.StatusCode{ua.StatusGoodEntryReplaced}, r.OperationResults)
 		require.Equal(t, "Part", stored().field("Message").(*ua.LocalizedText).Text)
 		require.Equal(t, "Part", stored().field("SourceName"), "the DisplayName of the SourceNode")
@@ -293,7 +296,7 @@ func TestHistoryUpdateEvents_MandatoryFields(t *testing.T) {
 		f = filter(append(head[:3:3], p("ReceiveTime"), p("Message"), p("Severity"), p("Part", "Serial"), p("Count"))...)
 		for _, perform := range []ua.PerformUpdateType{ua.PerformUpdateTypeInsert, ua.PerformUpdateTypeUpdate} {
 			before := len(allEvents(t, h, src))
-			r, hdr := do(perform, e.machine.ID(), f, evAt(2), nil, nil, nil, nil)
+			r, hdr := do(perform, e.machine.ID(), f, evAt(2), nil, uint16(2), nil, nil)
 			require.Equal(t, ua.StatusOK, r.StatusCode)
 			require.Equal(t, []ua.StatusCode{ua.StatusBadInvalidArgument}, r.OperationResults)
 			d := hdr.Diagnostic(r.DiagnosticInfos[0])
@@ -305,7 +308,9 @@ func TestHistoryUpdateEvents_MandatoryFields(t *testing.T) {
 			notifier, typ *ua.NodeID
 			field         *ua.QualifiedName
 		}{
-			{src.ID(), base, &ua.QualifiedName{NamespaceIndex: 1, Name: "Severity"}},
+			{src.ID(), base, &ua.QualifiedName{Name: "Severity"}},
+			{src.ID(), base, &ua.QualifiedName{Name: "EventType"}},
+			{src.ID(), base, &ua.QualifiedName{NamespaceIndex: 1, Name: "Message"}},
 			{ua.NewStringNodeID(9, "x"), base, &ua.QualifiedName{Name: "Message"}},
 			{src.ID(), ua.NewStringNodeID(9, "x"), &ua.QualifiedName{Name: "ConditionName"}},
 		} {
@@ -323,10 +328,11 @@ func TestHistoryUpdateEvents_MandatoryFields(t *testing.T) {
 				values   []any
 				ids, txt string
 			}{
-				{[]any{nil, "x", nil, nil, nil, tz}, "5", "ReceiveTime"},
-				{[]any{nil, nil, evAt(2), nil, nil, tz}, "4", "SourceName"},
-				{[]any{src.ID(), "x", evAt(2), nil, nil, nil}, "8", "LocalTime"},
-				{[]any{nil, nil, nil, nil, nil, nil}, "4 5 8", "SourceName ReceiveTime LocalTime"},
+				{[]any{nil, "x", nil, nil, uint16(2), tz}, "5", "ReceiveTime"},
+				{[]any{nil, nil, evAt(2), nil, uint16(2), tz}, "4", "SourceName"},
+				{[]any{nil, "x", evAt(2), nil, nil, tz}, "7", "Severity"},
+				{[]any{src.ID(), "x", evAt(2), nil, uint16(2), nil}, "8", "LocalTime"},
+				{[]any{nil, nil, nil, nil, nil, nil}, "4 5 7 8", "SourceName ReceiveTime Severity LocalTime"},
 			} {
 				r, hdr := do(perform, base, f, tc.values...)
 				require.Equal(t, []ua.StatusCode{ua.StatusBadInvalidArgument}, r.OperationResults, tc.txt)
@@ -334,15 +340,22 @@ func TestHistoryUpdateEvents_MandatoryFields(t *testing.T) {
 				require.Equal(t, tc.ids, d.SymbolicID)
 				require.Equal(t, tc.txt, d.LocalizedText)
 			}
-			r, _ := do(ua.PerformUpdateTypeUpdate, base, f, src.ID(), "x", evAt(2), nil, nil, tz)
+			r, _ := do(ua.PerformUpdateTypeUpdate, base, f, src.ID(), "x", evAt(2), nil, uint16(2), tz)
 			require.Equal(t, []ua.StatusCode{ua.StatusGoodEntryReplaced}, r.OperationResults)
 		}
 		values["Time"] = nil
 		r = update(ua.PerformUpdateTypeInsert, base, filter(mandatory...))
 		values["Time"] = evAt(1)
 		require.Equal(t, []ua.StatusCode{ua.StatusBadInvalidArgument}, r.OperationResults)
+		// Nor has the EventType: whatever else is given.
+		for _, perform := range []ua.PerformUpdateType{ua.PerformUpdateTypeInsert, ua.PerformUpdateTypeUpdate} {
+			r, hdr := do(perform, nil, f, src.ID(), "x", evAt(2), nil, uint16(2), tz)
+			require.Equal(t, []ua.StatusCode{ua.StatusBadInvalidArgument}, r.OperationResults)
+			require.Equal(t, "1", hdr.Diagnostic(r.DiagnosticInfos[0]).SymbolicID)
+			require.Equal(t, "EventType", hdr.Diagnostic(r.DiagnosticInfos[0]).LocalizedText)
+		}
 		// A null value of a field that is not stored is ignored.
-		r, _ = do(ua.PerformUpdateTypeUpdate, base, filter(append(head[:3:3], p("ReceiveTime"), p("Message"), p("Severity"), p("Own"))...), evAt(2), nil, nil, nil)
+		r, _ = do(ua.PerformUpdateTypeUpdate, base, filter(append(head[:3:3], p("ReceiveTime"), p("Message"), p("Severity"), p("Own"))...), evAt(2), nil, uint16(2), nil)
 		require.Equal(t, []ua.StatusCode{ua.StatusGoodDataIgnored}, r.OperationResults)
 
 		// A ReceiveTime that is left out and not configured has no default.

@@ -1803,11 +1803,12 @@ _ = s.EmitBaseEvent(pumpID, &server.BaseEvent{ /* ... */ })
   with `EventHistoryFields` makes them mandatory for storage. A Replace needs the EventId
   and replaces the fields it gives (§6.9.4.3).
 - A null value of an Insert or Update is the suitable default of the field, of an optional
-  one too: the EventId a generated one, EventType BaseEventType, SourceNode null ("not
-  specific to a Node", Part 5 §6.4.2), SourceName the DisplayName of the SourceNode, Message
-  the BrowseName of the SourceNode or of the notifier, Severity 1, ConditionName, BranchId
-  and InputNode as Part 9 tells. Every other field, Time and ReceiveTime too, has none:
-  `Bad_InvalidArgument` with the field in the DiagnosticInfo (§6.9.4.2). A ReceiveTime
+  one too, where a clause gives one: the EventId is generated (Part 11 §6.9.4.2),
+  SourceNode is null ("not specific to a Node", Part 5 §6.4.2), SourceName the DisplayName
+  of the SourceNode, Message the BrowseName of the SourceNode or of the notifier (also
+  §6.4.2), ConditionName, BranchId and InputNode as Part 9 tells (§5.5.2, §5.8.2). Every
+  other field, also EventType, Time, ReceiveTime and Severity, has none, as one of the
+  server's own would mislead about an archived event: `Bad_InvalidArgument` with the field in the DiagnosticInfo (§6.9.4.2). A ReceiveTime
   that is left out, where the filter does not select it, reads null.
 - A SourceNode that is not in the AddressSpace is `Bad_SourceNodeIdInvalid`, as is a type
   (ObjectType, VariableType, ReferenceType, DataType) that is not the target of a
