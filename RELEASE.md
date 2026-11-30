@@ -1208,7 +1208,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - `TestImpersonate`, `TestImpersonateReconnect`, `TestImpersonateNotAnswered`, `TestImpersonateResponses`, `TestImpersonateRenewal`, `TestImpersonateSourceFails`, `TestImpersonateConcurrent`, `TestImpersonateDuringActivation`, `TestImpersonateSessionLeft`, `TestImpersonateEphemeralKey`, `TestImpersonateErrors`, `TestUserTokenPolicyFor`, `TestCreateSessionForFails` and `TestActivateSessionNotSent` (package `opcua`), `TestECC_Impersonate` (`conformance/security`).
 - `TestSession_ServerShutdown` (`conformance/session`).
 - `TestNetworkBrowser`, `TestNetworkBrowserEvents` and `TestNewNetworkBrowser` (package `opcua`), `TestListenNames`, `TestDiscoveryURL` and `FuzzDiscoveryURL` (`internal/mdns`).
-- `TestDiscoverConnections`, `…DefaultAddress`, `…DotNet`, `…Pick`, `…Merge`, `…Flood`, `…TrafficReduction`, `…Repeats`, `…None`, `…Timeout`, `…Secured`, `…Others` and `…Errors` (`pubsub`); PubSubConnection announcements among the seeds of `FuzzDecode` (`pubsub/uadp`).
+- `TestDiscoverConnections`, `…DefaultAddress`, `…DotNet`, `…Pick`, `…Merge`, `…Flood`, `…TrafficReduction`, `…Repeats`, `…None`, `…Timeout`, `…Secured`, `…Others`, `…ActionMetaData` and `…Errors` (`pubsub`); PubSubConnection announcements among the seeds of `FuzzDecode` (`pubsub/uadp`).
 - `TestDiscoverySecurityHeader` and `TestDiscoveryChunkSecurityHeader` (`pubsub/uadp`): the bytes of probes, announcements and chunks with and without security, in both layouts.
 
 ---

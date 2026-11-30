@@ -508,6 +508,30 @@ func TestDiscoverConnectionsOthers(t *testing.T) {
 	require.Len(t, w.ch, 1)
 }
 
+// Announcements of any Publisher are decoded while DiscoverConnections waits. The
+// ActionMetaData of another Publisher, or with no other call, is for nobody.
+func TestDiscoverConnectionsActionMetaData(t *testing.T) {
+	t.Parallel()
+	sub := connProber(t, memURL(t))
+	md := &ua.DataSetMetaDataType{Name: "md", ConfigurationVersion: &ua.ConfigurationVersionDataType{MajorVersion: 1}}
+	payload, err := uadp.Encode(&message.NetworkMessage{
+		Type: message.NetworkMessageDiscoveryResponse, UADPMask: ua.UADPNetworkMessageContentMaskPublisherID,
+		PublisherID: message.NewPublisherID(message.PublisherIDUInt16, 6),
+		Discovery:   &message.Discovery{Type: message.DiscoveryActionMetaData, DataSetWriterID: 1, RequestMetaData: md, MetaData: md},
+	}, nil)
+	require.NoError(t, err)
+	w := &discoveryWaiter{pub: message.NewPublisherID(message.PublisherIDUInt16, 5), mode: ua.MessageSecurityModeNone,
+		conns: &connectionWaiter{ch: make(chan connectionAnswer, 1)}}
+	sub.lock()
+	c := sub.conns[0]
+	c.act.waiters = map[*discoveryWaiter]struct{}{w: {}}
+	gen := c.gen
+	sub.unlock()
+	require.False(t, sub.receiveAnnouncement(c, gen, encUADP, &transport.Message{Payload: payload}))
+	require.Empty(t, w.conns.ch)
+	require.Zero(t, counters(t, sub).DiscoveryResponsesReceived)
+}
+
 func TestDiscoverConnectionsErrors(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
