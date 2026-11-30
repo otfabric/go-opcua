@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 
 // Package nsindex maps the NamespaceIndexes of values between two namespace
-// tables, those of a PubSub DataSetMetaData and of an application ("The
+// tables: those of a PubSub DataSetMetaData and of an application ("The
 // Subscriber must map namespace indices in received messages", OPC 10000-14
-// §6.2.3.2.2).
+// §6.2.3.2.2), and those of two Sessions of a client (OPC 10000-5 §6.3.1).
 package nsindex
 
 import (
@@ -159,6 +159,33 @@ func (m *Map) Sent(v *ua.DataValue) (*ua.DataValue, error) {
 	return cp, nil
 }
 
+// Copy returns a copy of v, a structure, with the indexes of the target table.
+// It fails with ErrNamespace for an index without counterpart (an
+// ExpandedNodeId gets the NamespaceUri) and for the body of an ExtensionObject
+// that has no Go type here: its indexes are not known.
+func Copy[T any](m *Map, v *T) (*T, error) {
+	b, err := ua.Encode(v)
+	if err != nil {
+		return nil, err
+	}
+	cp := new(T)
+	if _, err := ua.Decode(b, cp); err != nil {
+		return nil, err
+	}
+	w := walk{Map: m, strict: true}
+	if err := w.value(reflect.ValueOf(cp), 0); err != nil {
+		return nil, err
+	}
+	return cp, nil
+}
+
+// Within reports whether a table of size entries has every NamespaceIndex of
+// v. It does not see those in the body of an ExtensionObject without Go type.
+func Within(v any, size int) bool {
+	w := walk{Map: New(nil, nil), size: &size}
+	return w.value(reflect.ValueOf(v), 0) == nil
+}
+
 // indexed reports whether a value of the type of v can have a NamespaceIndex.
 func indexed(v *ua.Variant) bool {
 	if v == nil {
@@ -177,6 +204,22 @@ func indexed(v *ua.Variant) bool {
 type walk struct {
 	*Map
 	received bool
+	strict   bool // an ExtensionObject without Go type is refused
+	// size, when set, is that of the table the indexes are only compared
+	// with: nothing is changed.
+	size *int
+}
+
+// within fails for an index past the end of the table, when the walk only
+// compares them; done is set then.
+func (w *walk) within(ns uint16) (done bool, err error) {
+	if w.size == nil {
+		return false, nil
+	}
+	if int(ns) >= *w.size {
+		return true, ErrNamespace
+	}
+	return true, nil
 }
 
 var timeType = reflect.TypeFor[time.Time]()
@@ -252,6 +295,9 @@ func OwnNamespaces(v any) bool {
 }
 
 func (w *walk) nodeID(n *ua.NodeID) error {
+	if done, err := w.within(n.Namespace()); done {
+		return err
+	}
 	if x := w.NodeID(n); x != nil {
 		*n = *x
 		return nil
@@ -268,6 +314,9 @@ func (w *walk) expanded(e *ua.ExpandedNodeID) error {
 		return nil
 	}
 	ns := e.NodeID.Namespace()
+	if done, err := w.within(ns); done {
+		return err
+	}
 	uri := w.uri(ns)
 	if _, ok := w.index(ns); ok || uri == "" {
 		return w.nodeID(e.NodeID)
@@ -277,6 +326,9 @@ func (w *walk) expanded(e *ua.ExpandedNodeID) error {
 }
 
 func (w *walk) name(q *ua.QualifiedName) error {
+	if done, err := w.within(q.NamespaceIndex); done {
+		return err
+	}
 	switch to, ok := w.index(q.NamespaceIndex); {
 	case ok:
 		q.NamespaceIndex = to
@@ -303,6 +355,9 @@ func (w *walk) object(eo *ua.ExtensionObject, bodies int) error {
 		}
 	}
 	if eo.Value == nil {
+		if w.strict && len(eo.RawBody) > 0 {
+			return fmt.Errorf("%w: the body of an ExtensionObject of the type %v", ErrNamespace, eo.TypeID)
+		}
 		return nil
 	}
 	return w.value(reflect.ValueOf(eo.Value), bodies+1)

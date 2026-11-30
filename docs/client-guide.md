@@ -1515,8 +1515,25 @@ has not answered it 10 times in a row, the Republish continues with the message 
 recreated only when the server refuses it, or after 10 losses in a row during the
 same request. A recreated subscription keeps the publishing mode last set
 with `SetPublishingMode` and the triggering links of `SetTriggering`; links the
-server refuses make the outcome `SubscriptionRecoveryPartial`. Observe outcomes
-with `WithSubscriptionRecoveryHandler`:
+server refuses make the outcome `SubscriptionRecoveryPartial`.
+
+A server may have another NamespaceArray in a new session (after a restart, for
+example). The client reads it again and recreates the monitored items with the
+indexes of the same namespace URIs: the NodeId, the DataEncoding and the filter
+(TypeDefinitionIds, BrowsePaths, literals, AggregateTypes) of each, from the
+array it was created with; an item on a NodeId of `RegisterNodes` is recreated on
+the node that was registered. If the server does not have the URI, or the body
+of a literal has no Go type, the item is not created on another node: the
+subscription reports an error that wraps `errors.ErrNamespaceNotFound` and
+`ua.StatusBadNodeIDUnknown`, as for an item the server refuses, and is tried
+again until the server has the namespace or the item is removed with `Unmonitor`.
+`WatchValues` maps the nodes it reads in the same way. With
+`SkipNamespaceUpdate` the indexes stay. The NodeIds that the application keeps
+itself (requests, `Node`, the items of `monitor.Subscription`, whose messages
+have the NodeId the application gave) are its own to map, for example with
+`NodeFromExpandedNodeID` and the NamespaceUri.
+
+Observe outcomes with `WithSubscriptionRecoveryHandler`:
 
 ```go
 opcua.WithSubscriptionRecoveryHandler(func(ev opcua.SubscriptionRecoveryEvent) {

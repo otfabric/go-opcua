@@ -226,6 +226,7 @@ func (c *Client) recreateSubscription(ctx context.Context, id uint32) (missing, 
 		// Whatever exists on the server now is incomplete (for example a
 		// subscription without its monitored items).
 		sub.needsRecreate = true
+		sub.notifyNotRecreated(ctx, err)
 		return nil, err
 	}
 	sub.needsRecreate = false
@@ -1117,7 +1118,6 @@ func (c *Client) recoverBrokenSubscriptions(ctx context.Context) {
 		missing, err := c.recreateSubscription(ctx, id)
 		if err != nil {
 			c.cfg.logger.Debug("recreating ended subscription failed", "sub_id", id, "error", err)
-			c.notifySubscriptionOfError(ctx, id, err)
 			continue
 		}
 		c.notifyRecoveryFromMonitor(recreatedEvent(id,

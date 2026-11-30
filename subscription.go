@@ -49,7 +49,8 @@ type Subscription struct {
 	params                    *SubscriptionParameters
 	paramsMu                  sync.Mutex
 	items                     map[uint32]*monitoredItem
-	nextItemID                uint32 // see stableItemIDNeedsLock; guarded by itemsMu
+	recreating                map[uint32]*monitoredItem // the items while they are recreated; guarded by itemsMu
+	nextItemID                uint32                    // see stableItemIDNeedsLock; guarded by itemsMu
 	itemsMu                   sync.Mutex
 	lastSeq                   uint32
 	nextSeq                   uint32
@@ -76,6 +77,10 @@ type Subscription struct {
 	// reconnect failed. The next recovery then recreates it instead of
 	// trying to transfer and republish it. Guarded by Client.subMux.
 	needsRecreate bool
+
+	// notRecreated is set while the consumer is told that a recreation
+	// failed, see notifyNotRecreated.
+	notRecreated atomic.Bool
 
 	// lastActivity is when the server last sent a message for the
 	// subscription (unix nanoseconds), or when the client last had reason
@@ -122,6 +127,11 @@ type monitoredItem struct {
 	// are the same until the subscription is recreated after a reconnect,
 	// when the server assigns new ids. See [Subscription.Monitor].
 	serverID uint32
+
+	// itemNS and paramsNS are the namespace tables the indexes of the
+	// ItemToMonitor and of the RequestedParameters of req are in. A new
+	// session may have another one, see Subscription.remapped.
+	itemNS, paramsNS []string
 }
 
 // stableItemIDNeedsLock returns the id under which a new monitored item is
@@ -327,6 +337,12 @@ func (s *Subscription) Monitor(ctx context.Context, ts ua.TimestampsToReturn, it
 	stats.Subscription().Add("Monitor", 1)
 	stats.Subscription().Add("MonitoredItems", int64(len(items)))
 
+	lasting := make([]*ua.MonitoredItemCreateRequest, len(items))
+	for i, item := range items {
+		lasting[i] = s.c.lasting(item)
+	}
+	ns := namespacesWith(ctx, s.c, lasting)
+
 	// Part 4, 5.13.2.2 CreateMonitoredItems Service Parameters
 	subID := s.id()
 	res, err := s.createItems(ctx, subID, ts, items, func(done *ua.CreateMonitoredItemsResponse) {
@@ -348,7 +364,7 @@ func (s *Subscription) Monitor(ctx context.Context, ts ua.TimestampsToReturn, it
 
 	// store monitored items
 	s.itemsMu.Lock()
-	for i, item := range items {
+	for i, item := range lasting {
 		result := res.Results[i]
 		// An item the server rejected does not exist. Remembering it would
 		// make every later recreation of the subscription (after a reconnect)
@@ -365,6 +381,8 @@ func (s *Subscription) Monitor(ctx context.Context, ts ua.TimestampsToReturn, it
 			res:      result,
 			ts:       ts,
 			serverID: serverID,
+			itemNS:   ns,
+			paramsNS: ns,
 		}
 	}
 	s.itemsMu.Unlock()
@@ -411,6 +429,7 @@ func (s *Subscription) forgetItems(ids []uint32) {
 	defer s.itemsMu.Unlock()
 	for _, id := range ids {
 		delete(s.items, id)
+		delete(s.recreating, id)
 		delete(s.triggers, id)
 		for trigger, links := range s.triggers {
 			delete(links, id)
@@ -451,6 +470,8 @@ func (s *Subscription) ModifyMonitoredItems(ctx context.Context, ts ua.Timestamp
 
 // modifyItems is ModifyMonitoredItems for items within the OperationLimits.
 func (s *Subscription) modifyItems(ctx context.Context, ts ua.TimestampsToReturn, items []*ua.MonitoredItemModifyRequest) (*ua.ModifyMonitoredItemsResponse, error) {
+	ns := namespacesWith(ctx, s.c, items)
+
 	// The request goes out with the ids the server knows; the caller's
 	// requests are not changed.
 	onWire := make([]*ua.MonitoredItemModifyRequest, len(items))
@@ -489,7 +510,11 @@ func (s *Subscription) modifyItems(ctx context.Context, ts ua.TimestampsToReturn
 			continue
 		}
 		item.ts = req.TimestampsToReturn
-		item.req.RequestedParameters = req.ItemsToModify[i].RequestedParameters
+		// The stored request belongs to the caller of Monitor.
+		cp := *item.req
+		cp.RequestedParameters = req.ItemsToModify[i].RequestedParameters
+		item.req = &cp
+		item.paramsNS = ns
 		item.res.StatusCode = res.StatusCode
 		item.res.RevisedSamplingInterval = res.RevisedSamplingInterval
 		item.res.RevisedQueueSize = res.RevisedQueueSize
@@ -665,6 +690,19 @@ func (s *Subscription) notify(ctx context.Context, data *PublishNotificationData
 	}
 }
 
+// notifyNotRecreated tells the consumer that the subscription was not recreated
+// for err, if it does not have an earlier such error to read yet. The server
+// may know the subscription by another id by then.
+func (s *Subscription) notifyNotRecreated(ctx context.Context, err error) {
+	if !s.notRecreated.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer s.notRecreated.Store(false)
+		s.notify(ctx, &PublishNotificationData{Error: err})
+	}()
+}
+
 // Stats returns a diagnostic struct with metadata about the current subscription.
 //
 // This reads the full SubscriptionDiagnosticsArray from the server and filters
@@ -782,18 +820,11 @@ func (s *Subscription) recreateCreate(ctx context.Context) error {
 	}
 	s.c.cfg.logger.Debug("recreateCreate: subscription registered", "sub_id", s.id())
 
-	// Sort by timestamp to return
-	itemsByTimestamps := make(map[ua.TimestampsToReturn][]*ua.MonitoredItemCreateRequest)
-	// idsByTimestamps holds, in the same order, the ids the caller knows the
-	// items by. They are kept: only the server's ids change.
-	idsByTimestamps := make(map[ua.TimestampsToReturn][]uint32)
 	s.itemsMu.Lock()
 	previous := s.items
-	for id, mi := range s.items {
-		itemsByTimestamps[mi.ts] = append(itemsByTimestamps[mi.ts], mi.req)
-		idsByTimestamps[mi.ts] = append(idsByTimestamps[mi.ts], id)
-	}
-	s.items = make(map[uint32]*monitoredItem, len(s.items))
+	s.recreating = previous
+	wanted := maps.Clone(previous)
+	s.items = make(map[uint32]*monitoredItem, len(previous))
 	s.itemsMu.Unlock()
 
 	// If the monitored items cannot all be created, keep the complete list
@@ -802,22 +833,39 @@ func (s *Subscription) recreateCreate(ctx context.Context) error {
 	// one failed attempt into a subscription that never delivers again.
 	restored := false
 	defer func() {
+		s.itemsMu.Lock()
+		defer s.itemsMu.Unlock()
+		s.recreating = nil
 		if !restored {
-			s.itemsMu.Lock()
 			s.items = previous
-			s.itemsMu.Unlock()
 		}
 	}()
 
-	for ts, items := range itemsByTimestamps {
-		res, err := s.createItems(ctx, s.id(), ts, items, nil)
+	items, err := s.remapped(ctx, wanted)
+	if err != nil {
+		s.c.cfg.logger.Debug("recreateCreate: failed to map monitored items", "sub_id", s.id(), "error", err)
+		return err
+	}
+
+	// Sort by timestamp to return
+	itemsByTimestamps := make(map[ua.TimestampsToReturn][]*ua.MonitoredItemCreateRequest)
+	// idsByTimestamps holds, in the same order, the ids the caller knows the
+	// items by. They are kept: only the server's ids change.
+	idsByTimestamps := make(map[ua.TimestampsToReturn][]uint32)
+	for id, mi := range items {
+		itemsByTimestamps[mi.ts] = append(itemsByTimestamps[mi.ts], mi.req)
+		idsByTimestamps[mi.ts] = append(idsByTimestamps[mi.ts], id)
+	}
+
+	for ts, reqs := range itemsByTimestamps {
+		res, err := s.createItems(ctx, s.id(), ts, reqs, nil)
 		if err != nil {
 			s.c.cfg.logger.Debug("recreateCreate: failed to create monitored items", "sub_id", s.id(), "error", err)
 			return err
 		}
 
-		if len(res.Results) != len(items) {
-			return fmt.Errorf("opcua: %d results for %d monitored items: %w", len(res.Results), len(items), ua.StatusBadUnknownResponse)
+		if len(res.Results) != len(reqs) {
+			return fmt.Errorf("opcua: %d results for %d monitored items: %w", len(res.Results), len(reqs), ua.StatusBadUnknownResponse)
 		}
 		for _, result := range res.Results {
 			if result == nil {
@@ -830,7 +878,7 @@ func (s *Subscription) recreateCreate(ctx context.Context) error {
 
 		ids := idsByTimestamps[ts]
 		s.itemsMu.Lock()
-		for i, item := range items {
+		for i, item := range reqs {
 			result := res.Results[i]
 			serverID := result.MonitoredItemID
 			result.MonitoredItemID = ids[i]
@@ -839,6 +887,8 @@ func (s *Subscription) recreateCreate(ctx context.Context) error {
 				res:      result,
 				ts:       ts,
 				serverID: serverID,
+				itemNS:   items[ids[i]].itemNS,
+				paramsNS: items[ids[i]].paramsNS,
 			}
 		}
 		s.itemsMu.Unlock()

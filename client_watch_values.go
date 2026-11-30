@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/errors"
+	"github.com/otfabric/go-opcua/internal/nsindex"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -199,8 +200,9 @@ func (w *valueWatch) notified(n *PublishNotificationData) bool {
 // read reports the values with Read until ctx is done or the consumer stops.
 func (w *valueWatch) read(ctx context.Context) error {
 	last := make([]*ua.DataValue, len(w.nodeIDs))
+	ns := namespacesWith(ctx, w.c, w.nodeIDs)
 	for {
-		values, err := w.c.ReadValues(ctx, w.nodeIDs...)
+		values, err := w.readValues(ctx, ns)
 		if err != nil && ctx.Err() == nil && !w.reportError(err) {
 			return nil
 		}
@@ -217,6 +219,61 @@ func (w *valueWatch) read(ctx context.Context) error {
 			return err
 		}
 	}
+}
+
+// readValues reads the nodes, whose namespace indexes are those of the table
+// from. A node whose namespace the server does not have is one it does not
+// have.
+func (w *valueWatch) readValues(ctx context.Context, from []string) ([]*ua.DataValue, error) {
+	if len(from) == 0 {
+		return w.c.ReadValues(ctx, w.nodeIDs...)
+	}
+	ctx, in := w.c.withSentIn(ctx)
+	for {
+		session := w.c.Session()
+		in.Store(session)
+		to, _, err := w.c.sessionNamespaces(ctx)
+		if err != nil {
+			return nil, err
+		}
+		// Those of another session may have been read if the client has
+		// replaced it meanwhile.
+		values, err := w.readMapped(ctx, from, to)
+		if err != nil || in.Load() == session {
+			return values, err
+		}
+	}
+}
+
+// readMapped reads the nodes with the namespace indexes of the table to.
+func (w *valueWatch) readMapped(ctx context.Context, from, to []string) ([]*ua.DataValue, error) {
+	if slices.Equal(from, to) {
+		return w.c.ReadValues(ctx, w.nodeIDs...)
+	}
+	var (
+		m      = nsindex.New(from, to)
+		values = make([]*ua.DataValue, len(w.nodeIDs))
+		nodes  []*ua.NodeID
+		at     []int
+	)
+	for i, n := range w.nodeIDs {
+		if n = m.NodeID(n); n == nil {
+			values[i] = &ua.DataValue{EncodingMask: ua.DataValueStatusCode, Status: ua.StatusBadNodeIDUnknown}
+			continue
+		}
+		nodes, at = append(nodes, n), append(at, i)
+	}
+	if len(nodes) == 0 {
+		return values, nil
+	}
+	read, err := w.c.ReadValues(ctx, nodes...)
+	if err != nil {
+		return nil, err
+	}
+	for i, dv := range read {
+		values[at[i]] = dv
+	}
+	return values, nil
 }
 
 // sameStatusValue tells whether a and b have the same status and value, as a

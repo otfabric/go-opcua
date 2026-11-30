@@ -34,7 +34,7 @@ certified by the OPC Foundation.
 | Profile | Role | Mandatory evidenced / partial / missing | Optional evidenced / partial / missing | Claimed |
 |---|---|---|---|---|
 | Micro Embedded Device 2025 Server Profile | server | 30 / 0 / 0 | 21 / 2 / 9 | yes |
-| Standard UA Client 2025 Profile | client | 48 / 0 / 0 | 35 / 3 / 17 | yes |
+| Standard UA Client 2025 Profile | client | 48 / 0 / 0 | 36 / 2 / 17 | yes |
 | Publisher UDP UADP Periodic Fixed 2022 Profile | publisher | 14 / 0 / 0 | 7 / 0 / 0 | yes |
 | Subscriber UDP UADP Periodic Fixed 2022 Profile | subscriber | 13 / 2 / 0 | 3 / 0 / 0 | no |
 
@@ -232,7 +232,7 @@ Every mandatory ConformanceUnit is evidenced.
 | Session Client Cancel | optional | partial | `server:TestCancel_AnswersCancelledPublishRequest` | No Cancel API: the client sets the RequestHandle of a request when it sends it and does not expose it, so an application cannot name the request to cancel; a cancelled context ends the wait for the response only. It needs an API. |
 | Session Client Detect Shutdown | optional | partial | `conformance:TestMisc_ServerStatus` | Client.ServerStatus reads the State, but the keep-alive ignores Shutdown and Failed and nothing starts disconnecting (LIMITATIONS.md). |
 | Session Client Impersonate | optional | missing |  | The identity of a Session is fixed when it is created: ActivateSession sends that one again, so another user needs a new Session. It needs an API. |
-| Session Client Renew NodeIds | optional | partial | `.:TestDynamicTypes_NamespaceTable`<br>`conformance/session:TestClient_SkipNamespaceUpdate` | The NamespaceArray is read again on reconnect, dynamic types are kept by namespace URI, and NodeFromExpandedNodeID takes the index of the NamespaceUri of a kept ExpandedNodeId. The NodeIds the client itself keeps beyond a Session, those of the MonitoredItems it creates again in a new one, are not compared with the NamespaceArray nor remapped. |
+| Session Client Renew NodeIds | optional | evidenced | `.:TestReconnect_MovedNamespaces`<br>`.:TestRenewNodeIDs`<br>`.:TestRenewNodeIDs_NamespaceGone`<br>`.:TestRenewNodeIDs_ArrayReadFails`<br>`.:TestMapItem`<br>`.:TestWatchValuesRenewsNodeIDs`<br>`.:TestDynamicTypes_NamespaceTable` | The NamespaceArray is read in each new Session. The NodeIds the client keeps beyond one, those of the MonitoredItems it creates again with their filters, of WatchValues and of the dynamic types, get the index of their namespace URI; an item whose namespace is gone is not created on another Node. NodeFromExpandedNodeID maps a NodeId that the application kept with its NamespaceUri. No ledger row. |
 | Subscription Client Modify | optional | evidenced | `conformance/subscription:TestSubscription_ModifyTakesEffect`<br>`interop:TestOpen62541Server_ModifySubscription`<br>ledger `subscription.modify\|go-client-to-open62541-server`<br>ledger `subscription.modify\|go-client-to-milo-server` | Subscription.ModifySubscription. |
 | Subscription Client Multiple | optional | evidenced | `conformance/subscription:TestSubscription_MultiplePerSession`<br>`conformance:TestConcurrency_Subscriptions` | Several Subscriptions in one Session; tested against go-opcua only. |
 | Subscription Client Publish Multiple | optional | evidenced | `conformance/subscription:TestClient_PublishRequestsOutstanding`<br>`.:TestMonitorSubscriptions_Outstanding` | Several Publish requests are outstanding: one per Subscription and one more, at most MaxPublishRequests (client_sub.go). No ledger row. |

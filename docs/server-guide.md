@@ -751,6 +751,9 @@ for dynamic data. The node's BrowseName is in its own namespace and its
 DataType is the DataType of the value (a `float64` is a Double, an `int` an
 Int32, `nil` BaseDataType), with the matching ValueRank (Scalar, or the
 number of array dimensions). Set other attributes with `SetAttribute`.
+A Variable without a value (`NewNode` without a `ValueFunc`, a NodeSet without
+`<Value>`) has the Value status `Bad_NoValue` until one is written (OPC
+10000-4 Table 179).
 
 Use a `ValueFunc` for dynamic data:
 

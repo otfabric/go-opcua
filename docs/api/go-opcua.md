@@ -409,6 +409,11 @@ type Client struct {
 	// that failed without telling whether the server created the
 	// subscription. See createSubscription.
 
+	// namespacesOf is the session the cached NamespaceArray was read in.
+
+	// registered are the NodeIds RegisterNodes returned in place of others,
+	// by their text. Guarded by registeredMu.
+
 	// lastPublishResponse is when the last Publish response arrived (unix
 	// nanoseconds), see markSilentSubscriptions.
 
@@ -1194,6 +1199,8 @@ func (c *Client) RegisterNodes(ctx context.Context, req *ua.RegisterNodesRequest
 ```
 
 RegisterNodes registers node ids for more efficient reads.
+
+"Registered NodeIds are only guaranteed to be valid within the current Session" (Part 4 §5.9.5.1): the application registers the nodes again after the client created a new one. The client does so for no request, but it creates the monitored items of a subscription again with the NodeIds that were registered.
 
 Part 4, Section 5.9.5.
 
@@ -2745,7 +2752,7 @@ SessionTimeout sets the timeout in the session configuration.
 func SkipNamespaceUpdate() Option
 ```
 
-SkipNamespaceUpdate disables automatic namespace table update on connect and reconnect. Use this when the server does not support namespace queries. See [https://github.com/otfabric/go-opcua/pull/512](https://github.com/otfabric/go-opcua/pull/512) for discussion.
+SkipNamespaceUpdate disables automatic namespace table update on connect and reconnect. Use this when the server does not support namespace queries. The monitored items of a subscription that is recreated in a new session then keep their namespace indexes. See [https://github.com/otfabric/go-opcua/pull/512](https://github.com/otfabric/go-opcua/pull/512) for discussion.
 
 #### func TLSConfig
 
@@ -3130,6 +3137,7 @@ type Subscription struct {
 	RevisedMaxKeepAliveCount  uint32
 	Notifs                    chan<- *PublishNotificationData
 
+	// the items while they are recreated; guarded by itemsMu
 	// see stableItemIDNeedsLock; guarded by itemsMu
 
 	// idMu guards SubscriptionID, which changes when the subscription is
@@ -3149,6 +3157,9 @@ type Subscription struct {
 	// needsRecreate is set when recreating the subscription after a
 	// reconnect failed. The next recovery then recreates it instead of
 	// trying to transfer and republish it. Guarded by Client.subMux.
+
+	// notRecreated is set while the consumer is told that a recreation
+	// failed, see notifyNotRecreated.
 
 	// lastActivity is when the server last sent a message for the
 	// subscription (unix nanoseconds), or when the client last had reason

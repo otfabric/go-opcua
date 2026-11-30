@@ -299,3 +299,51 @@ func FuzzReceived(f *testing.F) {
 		_, _ = New(ours, theirs).Sent(dv)
 	})
 }
+
+// A copy has the indexes of the target table, or there is none.
+func TestCopy(t *testing.T) {
+	m := New(theirs, ours)
+	x := &thing{ID: ua.NewNumericNodeID(1, 7), Name: &ua.QualifiedName{NamespaceIndex: 3, Name: "n"}, Bytes: []byte{1}}
+	cp, err := Copy(m, x)
+	require.NoError(t, err)
+	require.Equal(t, "ns=2;i=7", cp.ID.String())
+	require.Equal(t, uint16(300), cp.Name.NamespaceIndex)
+	require.Equal(t, uint16(1), x.ID.Namespace())
+	require.Equal(t, uint16(3), x.Name.NamespaceIndex)
+
+	_, err = Copy(m, &thing{ID: ua.NewNumericNodeID(2, 7)})
+	require.ErrorIs(t, err, ErrNamespace)
+	_, err = Copy(m, &thing{Inner: &ua.ExtensionObject{EncodingMask: ua.ExtensionObjectBinary, TypeID: ua.NewNumericExpandedNodeID(0, 424242), RawBody: []byte{1}}})
+	require.ErrorIs(t, err, ErrNamespace)
+	_, err = Copy(m, &thing{Inner: ua.NewExtensionObject(nil)})
+	require.NoError(t, err)
+
+	// Not encodable, and not decodable.
+	_, err = Copy(m, &thing{Any: ua.MustVariant(&ua.ExtensionObject{EncodingMask: ua.ExtensionObjectBinary, TypeID: ua.NewNumericExpandedNodeID(0, 1), Value: make(chan int)})})
+	require.Error(t, err)
+	_, err = Copy(m, &badCopy{})
+	require.ErrorIs(t, err, ua.StatusBadDecodingError)
+}
+
+// badCopy is a structure that is encoded but cannot be decoded.
+type badCopy struct{}
+
+func (*badCopy) Encode() ([]byte, error)    { return []byte{1}, nil }
+func (*badCopy) Decode([]byte) (int, error) { return 0, ua.StatusBadDecodingError }
+
+// Within sees every index of a value.
+func TestWithin(t *testing.T) {
+	require.True(t, Within(&thing{}, 1))
+	for _, x := range []*thing{
+		{ID: ua.NewNumericNodeID(3, 7)},
+		{Name: &ua.QualifiedName{NamespaceIndex: 3}},
+		{Any: ua.MustVariant([]*ua.NodeID{ua.NewNumericNodeID(0, 7), ua.NewNumericNodeID(3, 7)})},
+		{Any: ua.MustVariant(ua.NewNumericExpandedNodeID(3, 7))},
+		{Inner: &ua.ExtensionObject{TypeID: ua.NewNumericExpandedNodeID(3, 7)}},
+		{Inner: ua.NewExtensionObject(&ua.AggregateFilter{AggregateType: ua.NewNumericNodeID(3, 7)})},
+	} {
+		require.True(t, Within(x, 4))
+		require.False(t, Within(x, 3))
+	}
+	require.True(t, Within(&thing{Any: ua.MustVariant(ua.NewExpandedNodeID(ua.NewNumericNodeID(3, 7), "urn:x", 0))}, 1))
+}
