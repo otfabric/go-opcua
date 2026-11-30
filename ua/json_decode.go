@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"strconv"
 	"sync"
+
+	"github.com/otfabric/go-opcua/id"
 )
 
 // DecodeJSON decodes a document in the OPC UA JSON DataEncoding (Part 6 §5.4)
@@ -66,6 +68,8 @@ func decodeTop(rv reflect.Value, decode func(dst reflect.Value) error) error {
 
 type jsonDecoder struct {
 	o *codecOptions
+	// dynamicFields counts the fields of the dynamic Structures decoded.
+	dynamicFields int
 }
 
 func (d *jsonDecoder) errorf(format string, args ...interface{}) error {
@@ -717,6 +721,13 @@ func (d *jsonDecoder) extensionObject(n *jsonNode) (*ExtensionObject, error) {
 				return nil, d.errorf("invalid base64 in ExtensionObject body")
 			}
 		}
+		if codecTypes.newByTypeID(typeID) == nil {
+			// "This is the NodeId of a DataType Node" (Table 40): the binary
+			// encoding has a NodeId of its own.
+			if _, t := d.dynamicType(typeID); t != nil {
+				typeID = t.structure().DefaultEncodingID
+			}
+		}
 		return binaryExtensionObject(typeID, raw)
 	case 2:
 		s := ""
@@ -733,7 +744,25 @@ func (d *jsonDecoder) extensionObject(n *jsonNode) (*ExtensionObject, error) {
 
 	v := codecTypes.newByTypeID(typeID)
 	if v == nil {
-		return nil, d.errorf("ExtensionObject of unknown type %s", typeID)
+		s, t := d.dynamicType(typeID)
+		decimal := typeID.Equal(NewNumericNodeID(0, id.Decimal))
+		if t == nil && !decimal {
+			return nil, d.errorf("ExtensionObject of unknown type %s", typeID)
+		}
+		if body == nil {
+			if !inPlace {
+				return nil, d.errorf("ExtensionObject without %s", keyBody)
+			}
+			body = n
+		}
+		if decimal {
+			return d.decimal(body)
+		}
+		x, err := d.dynamicStructure(s, t, body)
+		if err != nil {
+			return nil, err
+		}
+		return NewExtensionObject(x), nil
 	}
 	rv := reflect.ValueOf(v).Elem()
 	switch {

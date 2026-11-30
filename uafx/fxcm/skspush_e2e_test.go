@@ -319,8 +319,11 @@ func TestSKSPushFailures(t *testing.T) {
 		{"pull model", func(s *uafx.SecurityKeyServerAddressConf) { s.UsePushModel = false }, uafx.FxErrorConnectionConfigurationSetInvalid, ua.StatusBadNotSupported},
 		{"nil", func(s *uafx.SecurityKeyServerAddressConf) { s.PubSubKeyPushTargets[1] = nil }, uafx.FxErrorConnectionConfigurationSetInvalid, ua.StatusBadConfigurationError},
 		{"folder", func(s *uafx.SecurityKeyServerAddressConf) {
-			s.PubSubKeyPushTargets[1].PushTargetFolder = []string{"f"}
-		}, uafx.FxErrorConnectionConfigurationSetInvalid, ua.StatusBadNotSupported},
+			s.PubSubKeyPushTargets[1].PushTargetFolder = []string{""}
+		}, uafx.FxErrorConnectionConfigurationSetInvalid, ua.StatusBadConfigurationError},
+		{"property", func(s *uafx.SecurityKeyServerAddressConf) {
+			s.PubSubKeyPushTargets[1].PushTargetProperties = []*ua.KeyValuePair{nil}
+		}, uafx.FxErrorConnectionConfigurationSetInvalid, ua.StatusBadConfigurationError},
 		{"keys", func(s *uafx.SecurityKeyServerAddressConf) { s.PubSubKeyPushTargets[1].RequestedKeyCount = 2 }, uafx.FxErrorConnectionConfigurationSetInvalid, ua.StatusBadConfigurationError},
 		{"interval", func(s *uafx.SecurityKeyServerAddressConf) { s.PubSubKeyPushTargets[1].RetryInterval = 0 }, uafx.FxErrorConnectionConfigurationSetInvalid, ua.StatusBadConfigurationError},
 		{"group", func(s *uafx.SecurityKeyServerAddressConf) { s.SecurityGroups[0].Name = "" }, uafx.FxErrorConnectionConfigurationSetInvalid, ua.StatusBadConfigurationError},
@@ -462,4 +465,40 @@ func TestRemoteSKSPush(t *testing.T) {
 	assert.ErrorIs(t, err, fxcm.ErrSKSConnection)
 	assert.ErrorIs(t, r.DisconnectSecurityGroups(ctx, down, "urn:t", nil), fxcm.ErrSKSConnection)
 	assert.ErrorIs(t, r.RemovePushTarget(ctx, down, "urn:t"), fxcm.ErrSKSConnection)
+}
+
+// TestRemoteSKSPushFolder: a push target with a PushTargetFolder is in that folder
+// of the SKS (OPC 10000-14 §6.2.12.3, §8.7.1), which the Manager neither adds nor
+// removes.
+func TestRemoteSKSPushFolder(t *testing.T) {
+	t.Parallel()
+	ks := security.NewKeyService()
+	kp := idlePusher(t, ks)
+	s := startSKSServer(t, ks, server.SKSKeyPusher(kp))
+	r := remoteSKS(t)
+	ctx := context.Background()
+	at := uafx.SecurityKeyServerAddress{Address: s.url, SecurityPolicyURI: ua.SecurityPolicyURIBasic256Sha256, ServerURI: testpki.ServerAppURI, UsePushModel: true}
+	_, err := r.AddSecurityGroup(ctx, at, group())
+	require.NoError(t, err)
+	target := pushTo(&ac{uri: "urn:t", url: "opc.tcp://localhost:1"})
+	target.PushTargetFolder = []string{"f", "g"}
+	require.NoError(t, kp.AddFolder("f"))
+	_, _, err = r.AddPushTarget(ctx, at, target)
+	require.ErrorIs(t, err, ua.StatusBadNotFound)
+	require.Empty(t, kp.PushTargets())
+	require.NoError(t, kp.AddFolder("f", "g"))
+	for i, want := range []bool{true, false} {
+		created, _, err := r.AddPushTarget(ctx, at, target)
+		require.NoError(t, err)
+		assert.Equal(t, want, created, i)
+	}
+	st, _ := kp.PushTarget("urn:t")
+	assert.Equal(t, []string{"f", "g"}, st.Folder)
+	assert.Equal(t, []string{sksGroup}, st.SecurityGroups)
+	require.NoError(t, r.DisconnectSecurityGroups(ctx, at, "urn:t", []string{sksGroup}))
+	st, _ = kp.PushTarget("urn:t")
+	assert.Empty(t, st.SecurityGroups)
+	require.NoError(t, r.RemovePushTarget(ctx, at, "urn:t"))
+	assert.Empty(t, kp.PushTargets())
+	assert.Len(t, kp.Folders(), 2)
 }

@@ -201,8 +201,8 @@ applied to the nodes without their own (Part 3 §5.2.9, §5.2.11; Part 5
 Also in v1.43.0: the client decodes the Structures and Unions it has no Go
 type for from that Attribute, opt in (`opcua.DynamicTypeDecoding`), with
 the DataTypes kept by namespace URI; see docs/client-guide.md. Not done: a
-DataTypeDictionary (Part 5 Annex D), JSON-encoded bodies, and ledger rows
-against an independent server.
+DataTypeDictionary (Part 5 Annex D) and ledger rows against an independent
+server. JSON bodies (Part 6 §5.4.6 to §5.4.8) are decoded as well.
 
 Also in v1.43.0: the client session keep-alive. A connected client reads
 the ServerStatus State after half the revised session timeout without a
@@ -216,7 +216,9 @@ Properties of the roles (§4.4.1), with the roles granted at ActivateSession
 next to those of the RoleMapper and re-evaluated for the active sessions on
 every change; the client package `rolemgmt`; see docs/server-guide.md and
 docs/client-guide.md. Not done: persistence of the configuration (below),
-a CustomConfiguration, ledger rows against an independent stack.
+ledger rows against an independent stack. CustomConfiguration (§4.4.1, Optional)
+is TRUE with a RoleMapper; a role with vendor-specific options of its own is not
+required (Table 6).
 
 ## Phase 4: durable administration
 
@@ -450,8 +452,19 @@ ListStoredVariables; SetConfigurationDataCmd of a persistent endpoint
 stores the Variables it writes; the values are `sv/` records of the Store,
 one Apply per change, applied again by `EnableConnections`; the client
 calls them with `uafx.SetStoredVariables`, `uafx.ClearStoredVariables` and
-`uafx.ListStoredVariables`. Not done: the ConformanceUnit "UAFX
-ConfigurationDataFolder VariableStorage" (Part 84 Table 6) is not claimed. A
+`uafx.ListStoredVariables`. The ConformanceUnit "UAFX
+ConfigurationDataFolder VariableStorage" (Part 84 Table 6: "Supports the
+SetStoredVariables, ClearStoredVariables, and ListStoredVariables Methods of
+ConfigurationDataFolderType"), optional in its Facet, is not claimed. No
+Method or result is missing for it; what is: a test against an independent
+AutomationComponent or ConnectionManager (the Methods have tests of this
+repository only), and Part 84 units in the inventory the ConformanceUnits
+Property is computed from (internal/profiles, OPC 10000-7 only; an
+application names them with `server.WithConformanceUnits`). It also depends on
+the application: a configuration Variable without a node of the server (a
+MapNamespace) is `Bad_NotSupported`, which Table 52 has for a non-volatile one
+only, and one with a ValueWriter needs `ConnectionOptions.ApplyStoredValue`
+for "shall apply the stored values ... after a power cycle" (§6.4.6.3). A
 record of a Variable that is gone stays until `Connections.Discard`, and
 `ConnectionOptions.ApplyStoredValue` takes the stored value of a Variable
 with a ValueWriter.
@@ -485,10 +498,10 @@ adoption. ResourceUri and AuthenticationProfileUri of a broker are checked
 ([pubsub.md](pubsub.md#credentials-of-a-broker)) and select a KeyCredential of
 the server (`server.WithKeyCredentials`, OPC 10000-14 §6.4.2.2, OPC 10000-12
 §8.6.5), also that of an SKS with a user name (§6.2.5.4,
-`sks.EndpointDialer.KeyCredentials`), and those of single queues (§6.4.2.3 to
-§6.4.2.6). The push model of KeyCredentials (OPC 10000-12 §8.6) is
-`server.WithManagedKeyCredentials`. Not done: GetEncryptingKey (§8.6.6), and
-credentials of the queues of Actions.
+`sks.EndpointDialer.KeyCredentials`), and those of single queues, also of
+Actions (§6.4.2.3 to §6.4.2.6). The push model of KeyCredentials (OPC 10000-12 §8.6) is
+`server.WithManagedKeyCredentials`, with GetEncryptingKey (§8.6.6) and encrypted
+secrets (§8.6.7).
 
 Follow-up: investigate starting a server with only the affected PubSub
 components in the Error state. Part 14 §5.4.6.4 prohibits the communication

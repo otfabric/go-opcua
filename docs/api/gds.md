@@ -80,6 +80,12 @@ var HTTPSCertificateType = ua.NewNumericNodeID(0, id.HTTPSCertificateType)
 
 HTTPSCertificateType is the certificate type of the DefaultHttpsGroup (Part 12 §7.8.4).
 
+```go
+var KeyCredentialConfiguration = ua.NewNumericNodeID(0, id.KeyCredentialConfiguration)
+```
+
+KeyCredentialConfiguration is the folder of the KeyCredentials of a server (Part 12 §8.6.4, i=18155).
+
 ## Functions
 
 ### func ApplicationRecordEncodingID
@@ -309,6 +315,14 @@ func (g *Client) CertificateGroups(ctx context.Context) ([]CertificateGroup, err
 
 CertificateGroups browses the certificate groups of the server: the default ones and those the application added (Part 12 §7.8.3.3).
 
+#### func (Client) CreateKeyCredential
+
+```go
+func (g *Client) CreateKeyCredential(ctx context.Context, name, resourceURI, profileURI string, endpointURLs []string) (*ua.NodeID, error)
+```
+
+CreateKeyCredential adds a KeyCredentialConfiguration Object to a server (Part 12 §8.6.3) and returns its NodeId. It has no secret before [Client.UpdateKeyCredential](#func-client-updatekeycredential).
+
 #### func (Client) CreateSelfSignedCertificate
 
 ```go
@@ -333,6 +347,14 @@ func (g *Client) DeleteCertificate(ctx context.Context, group, certType *ua.Node
 
 DeleteCertificate has the server delete the certificate of a type of a certificate group (nil: the DefaultApplicationGroup) when the changes are applied (DeleteCertificate, Part 12 §7.10.7); certType nil is a null NodeId. A server refuses it with Bad\_InvalidState if the group has no certificate of the type, and ApplyChanges fails with Bad\_InvalidState for a certificate one of its endpoints uses. Deleting a certificate and then creating or updating one of the type in the same transaction replaces it, which servers that refuse to overwrite a certificate require.
 
+#### func (Client) DeleteKeyCredential
+
+```go
+func (g *Client) DeleteKeyCredential(ctx context.Context, credential *ua.NodeID) error
+```
+
+DeleteKeyCredential deletes the KeyCredential Object credential (Part 12 §8.6.8).
+
 #### func (Client) GetCertificates
 
 ```go
@@ -340,6 +362,14 @@ func (g *Client) GetCertificates(ctx context.Context, group *ua.NodeID) ([]*ua.N
 ```
 
 GetCertificates returns the certificate types and the certificates (DER) of a certificate group that the server uses (Part 12 §7.10.8); nil is the DefaultApplicationGroup.
+
+#### func (Client) GetEncryptingKey
+
+```go
+func (g *Client) GetEncryptingKey(ctx context.Context, credential *ua.NodeID, credentialID, securityPolicyURI string) (*EncryptingKey, error)
+```
+
+GetEncryptingKey asks the server for the key that encrypts the secret of the KeyCredential Object credential, for a SecurityPolicy or "" for one the server chooses; that of the result "may be different" (Part 12 §8.6.6).
 
 #### func (Client) GetRejectedList
 
@@ -397,6 +427,14 @@ func (g *Client) UpdateCertificate(ctx context.Context, u *CertificateUpdate) (a
 
 UpdateCertificate installs a new application instance certificate. It reports whether ApplyChanges must be called before the server uses it.
 
+#### func (Client) UpdateKeyCredential
+
+```go
+func (g *Client) UpdateKeyCredential(ctx context.Context, credential *ua.NodeID, u *KeyCredentialUpdate) error
+```
+
+UpdateKeyCredential sets the CredentialId and the secret of the KeyCredential Object credential (Part 12 §8.6.7). With Encrypt the secret is encrypted or not sent.
+
 #### func (Client) WithTrustList
 
 ```go
@@ -412,6 +450,28 @@ func (g *Client) WriteTrustList(ctx context.Context, tl *ua.TrustListDataType) (
 ```
 
 WriteTrustList writes tl to the TrustList file and closes it with CloseAndUpdate (Part 12 §7.8.2.3): the server replaces the lists that tl.SpecifiedLists names. It reports whether ApplyChanges must be called before the server uses the new trust list. Open starts the transaction of the session, or continues it (Part 12 §7.8.2.2). It stays open if WriteTrustList fails, until ApplyChanges, which applies the changes before, or CancelChanges, which discards those too: "If a Method called within a transaction fails", the state of the transaction does not change (§7.10.2).
+
+### type EncryptingKey
+
+```go
+type EncryptingKey struct {
+	// PublicKey is the DER encoded certificate for an RSA SecurityPolicy and an
+	// ephemeral key for an ECC one.
+	PublicKey []byte
+	// SecurityPolicyURI is the SecurityPolicy that encrypts the secret.
+	SecurityPolicyURI string
+}
+```
+
+EncryptingKey is a public key for the secret of a KeyCredential: the result of GetEncryptingKey (Part 12 §8.6.6).
+
+#### func (EncryptingKey) Encrypt
+
+```go
+func (k *EncryptingKey) Encrypt(secret, certificate []byte, signer crypto.Signer) (encrypted []byte, thumbprint string, err error)
+```
+
+Encrypt encrypts a secret for UpdateCredential (Part 12 §8.6.7, in the format of §8.5.6) and returns it with the CertificateThumbprint: an RsaEncryptedSecret (Part 4 §7.40.2.4), or for an ECC SecurityPolicy an EccEncryptedSecret (§7.40.2.5) with no thumbprint, signed with signer, the key of the certificate chain certificate (DER), which the server has to trust. Both are not used for RSA.
 
 ### type EnrollRequest
 
@@ -516,6 +576,29 @@ type IssuedCertificate struct {
 ```
 
 IssuedCertificate is the result of FinishRequest.
+
+### type KeyCredentialUpdate
+
+```go
+type KeyCredentialUpdate struct {
+	// CredentialID is the identifier, such as a user name.
+	CredentialID string
+	// Secret is the secret, such as a password.
+	Secret []byte
+	// Encrypt encrypts the secret with the key of GetEncryptingKey, in
+	// addition to the encrypted channel.
+	Encrypt bool
+	// SecurityPolicyURI is the SecurityPolicy that encrypts the secret, and the
+	// only one; "" for the one of the server, but an obsolete one.
+	SecurityPolicyURI string
+	// Certificate and Key sign a secret that is encrypted with an ECC
+	// SecurityPolicy.
+	Certificate []byte
+	Key         crypto.Signer
+}
+```
+
+KeyCredentialUpdate is the input of [Client.UpdateKeyCredential](#func-client-updatekeycredential).
 
 ### type NewKeyPairRequest
 

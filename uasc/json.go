@@ -82,8 +82,12 @@ func EncodeServiceMessageJSON(v any, namespaces []string) ([]byte, error) {
 // decoder fills in every field, by passing it through UA Binary, so that the
 // services see the same message whatever the encoding.
 func DecodeServiceMessageJSON(b []byte, namespaces []string) (any, error) {
+	return decodeServiceMessageJSON(b, namespaces)
+}
+
+func decodeServiceMessageJSON(b []byte, namespaces []string, opts ...ua.CodecOption) (any, error) {
 	var x *ua.ExtensionObject
-	if err := ua.DecodeJSON(b, &x, ua.WithNamespaceArray(namespaces)); err != nil {
+	if err := ua.DecodeJSON(b, &x, append(opts, ua.WithNamespaceArray(namespaces))...); err != nil {
 		return nil, err
 	}
 	if x == nil || x.Value == nil {

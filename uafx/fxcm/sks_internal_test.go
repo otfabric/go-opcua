@@ -5,6 +5,7 @@ package fxcm
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -21,6 +22,18 @@ import (
 type sksSession struct {
 	Session
 	call func(req *ua.CallMethodRequest) (*ua.CallMethodResult, error)
+	// refs are the results of Browse by NodeId, of the inverse References too;
+	// others have no References.
+	refs map[string]*ua.BrowseResult
+}
+
+func (s *sksSession) Browse(_ context.Context, req *ua.BrowseRequest) (*ua.BrowseResponse, error) {
+	res := s.refs[req.NodesToBrowse[0].NodeID.String()]
+	if res == nil {
+		res = &ua.BrowseResult{}
+	}
+	// The caller may change it.
+	return &ua.BrowseResponse{Results: []*ua.BrowseResult{{StatusCode: res.StatusCode, References: slices.Clone(res.References)}}}, nil
 }
 
 func (s *sksSession) Call(_ context.Context, req *ua.CallMethodRequest) (*ua.CallMethodResult, error) {
@@ -107,6 +120,90 @@ func TestRemoteSKSResults(t *testing.T) {
 		}
 		if name == "removed" {
 			assert.Equal(t, nid, (*reqs)[1].InputArguments[0].Value(), name)
+		}
+	}
+}
+
+// ref is a Reference to a node, of the type Organizes for a folder.
+func ref(n uint32, name string, folder bool) *ua.ReferenceDescription {
+	r := &ua.ReferenceDescription{BrowseName: &ua.QualifiedName{Name: name}, NodeID: ua.NewExpandedNodeID(ua.NewNumericNodeID(1, n), "", 0), ReferenceTypeID: ua.NewNumericNodeID(0, id.HasComponent)}
+	if folder {
+		r.ReferenceTypeID = ua.NewNumericNodeID(0, id.Organizes)
+	}
+	return r
+}
+
+// TestRemoteSKSFolderResults: a SecurityGroup or push target that the SKS has in
+// another folder is none of the set, and a Method is called on the folder of its
+// Object (OPC 10000-14 §8.5.1 to §8.5.3, §8.7.1 to §8.7.3).
+func TestRemoteSKSFolderResults(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	at := uafx.SecurityKeyServerAddress{Address: "opc.tcp://sks"}
+	groups, targets := ua.NewNumericNodeID(0, id.PublishSubscribeSecurityGroups).String(), ua.NewNumericNodeID(0, id.PublishSubscribeKeyPushTargets).String()
+	const folder, object, sub = "ns=1;i=1", "ns=1;i=7", "ns=1;i=2"
+	results := func(r ...*ua.ReferenceDescription) *ua.BrowseResult { return &ua.BrowseResult{References: r} }
+	f := ref(1, "f", true)
+	nid := ua.NewNumericNodeID(1, 7)
+	found := &ua.CallMethodResult{StatusCode: ua.StatusGoodDataIgnored, OutputArguments: []*ua.Variant{ua.MustVariant("g"), ua.MustVariant(nid)}}
+	foundTarget := &ua.CallMethodResult{StatusCode: ua.StatusGoodDataIgnored, OutputArguments: []*ua.Variant{ua.MustVariant(nid)}}
+	get := &ua.CallMethodResult{OutputArguments: []*ua.Variant{ua.MustVariant(nid)}}
+	denied := &ua.BrowseResult{StatusCode: ua.StatusBadUserAccessDenied}
+	group := func() *ua.SecurityGroupDataType {
+		g := testGroup()
+		g.SecurityGroupFolder = []string{"f"}
+		return g
+	}
+	target := func() *ua.PubSubKeyPushTargetDataType {
+		x := testPushTarget()
+		x.PushTargetFolder, x.SecurityGroups = []string{"f"}, nil
+		return x
+	}
+	add := func(r *RemoteSKS) error { _, err := r.AddSecurityGroup(ctx, at, group()); return err }
+	remove := func(r *RemoteSKS) error { return r.RemoveSecurityGroup(ctx, at, "g") }
+	push := func(r *RemoteSKS) error { _, _, err := r.AddPushTarget(ctx, at, target()); return err }
+	pull := func(r *RemoteSKS) error { return r.RemovePushTarget(ctx, at, "urn:t") }
+	disconnect := func(r *RemoteSKS) error { return r.DisconnectSecurityGroups(ctx, at, "urn:t", nil) }
+	for name, tc := range map[string]struct {
+		refs    map[string]*ua.BrowseResult
+		do      func(*RemoteSKS) error
+		answers []*ua.CallMethodResult
+		// on is the Object of the last call.
+		on   string
+		want error
+	}{
+		"group":                {map[string]*ua.BrowseResult{groups: results(f), object: results(f)}, add, []*ua.CallMethodResult{found}, folder, nil},
+		"group, other folder":  {map[string]*ua.BrowseResult{groups: results(f), object: results(ref(2, "f", false))}, add, []*ua.CallMethodResult{found}, folder, ua.StatusBadNodeIDExists},
+		"group, no folder":     {map[string]*ua.BrowseResult{groups: results(f)}, add, []*ua.CallMethodResult{found}, folder, ua.StatusBadNodeIDExists},
+		"group, no result":     {map[string]*ua.BrowseResult{groups: results(f)}, add, []*ua.CallMethodResult{{StatusCode: ua.StatusGoodDataIgnored}}, folder, ua.StatusBadUnexpectedError},
+		"group, denied":        {map[string]*ua.BrowseResult{groups: denied}, add, nil, "", ua.StatusBadUserAccessDenied},
+		"group removed":        {map[string]*ua.BrowseResult{object: results(f)}, remove, []*ua.CallMethodResult{get, {}}, folder, nil},
+		"group removed, root":  {nil, remove, []*ua.CallMethodResult{get, {}}, groups, nil},
+		"group, parent denied": {map[string]*ua.BrowseResult{object: denied}, remove, []*ua.CallMethodResult{get}, "", ua.StatusBadUserAccessDenied},
+		"target":               {map[string]*ua.BrowseResult{targets: results(f), object: results(f)}, push, []*ua.CallMethodResult{foundTarget}, folder, nil},
+		"target, other folder": {map[string]*ua.BrowseResult{targets: results(f), object: results(ref(2, "f", false))}, push, []*ua.CallMethodResult{foundTarget}, folder, ua.StatusBadNodeIDExists},
+		"target, denied":       {map[string]*ua.BrowseResult{targets: denied}, push, nil, "", ua.StatusBadUserAccessDenied},
+		// The folders contain each other.
+		"target removed":       {map[string]*ua.BrowseResult{targets: results(f, ref(1, "f", true)), folder: results(ref(2, "g", true), ref(8, "urn:u", false)), sub: results(f, ref(7, "urn:t", false))}, pull, []*ua.CallMethodResult{{}}, sub, nil},
+		"two targets":          {map[string]*ua.BrowseResult{targets: results(f, ref(8, "urn:t", false)), folder: results(ref(7, "urn:t", false))}, pull, nil, "", ua.StatusBadTooManyMatches},
+		"two targets, connect": {map[string]*ua.BrowseResult{targets: results(f, ref(8, "urn:t", false)), folder: results(ref(7, "urn:t", false))}, disconnect, nil, "", ua.StatusBadTooManyMatches},
+		"folder gone":          {map[string]*ua.BrowseResult{targets: results(f, ref(8, "urn:t", false)), folder: {StatusCode: ua.StatusBadNodeIDUnknown}}, pull, []*ua.CallMethodResult{{}}, targets, nil},
+		"folder denied":        {map[string]*ua.BrowseResult{targets: results(f, ref(8, "urn:t", false)), folder: denied}, pull, nil, "", ua.StatusBadUserAccessDenied},
+	} {
+		var reqs []*ua.CallMethodRequest
+		s := &sksSession{refs: tc.refs, call: func(req *ua.CallMethodRequest) (*ua.CallMethodResult, error) {
+			reqs = append(reqs, req)
+			return tc.answers[len(reqs)-1], nil
+		}}
+		err := tc.do(&RemoteSKS{Dialer: sksDialer{s}})
+		if tc.want == nil {
+			assert.NoError(t, err, name)
+		} else {
+			assert.ErrorIs(t, err, tc.want, name)
+		}
+		assert.Len(t, reqs, len(tc.answers), name)
+		if tc.on != "" {
+			assert.Equal(t, tc.on, reqs[len(reqs)-1].ObjectID.String(), name)
 		}
 	}
 }
@@ -199,11 +296,17 @@ func TestLocalSKSOptions(t *testing.T) {
 		edit(g)
 		conf := &uafx.SecurityKeyServerAddressConf{Address: "opc.tcp://sks", SecurityGroups: []*ua.SecurityGroupDataType{g}}
 		for _, sks := range []SecurityKeyServer{&RemoteSKS{}, plain} {
-			m := &Manager{opts: Options{SecurityKeyServer: sks}}
-			assert.ErrorIs(t, m.checkSKS(conf), ua.StatusBadNotSupported, name)
+			err := (&Manager{opts: Options{SecurityKeyServer: sks}}).checkSKS(conf)
+			if _, remote := sks.(*RemoteSKS); remote && name == "SecurityGroupFolder" {
+				assert.NoError(t, err, "a folder the SKS may have")
+				continue
+			}
+			assert.ErrorIs(t, err, ua.StatusBadNotSupported, name)
 		}
-		_, err := (&RemoteSKS{}).AddSecurityGroup(ctx, at, g)
-		assert.ErrorIs(t, err, ua.StatusBadNotSupported, name)
+		if name != "SecurityGroupFolder" {
+			_, err := (&RemoteSKS{}).AddSecurityGroup(ctx, at, g)
+			assert.ErrorIs(t, err, ua.StatusBadNotSupported, name)
+		}
 		assert.NoError(t, (&Manager{opts: Options{SecurityKeyServer: l}}).checkSKS(conf), name)
 	}
 }

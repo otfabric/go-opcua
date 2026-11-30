@@ -38,6 +38,10 @@ import (
 // client cannot resolve or decode keeps its RawBody, as without the
 // option, and never fails the call.
 //
+// The JSON bodies of a server with the UA JSON mappings are decoded as well
+// (OPC 10000-6 §5.4.6 to §5.4.8); a response with one that cannot be decoded
+// is refused, as it is without the option.
+//
 // The first value of a new type costs a Browse of its encoding and a Read
 // and Browse per DataType it uses; the definitions are kept for the
 // lifetime of the client, by namespace URI. Without the option the client
@@ -274,6 +278,48 @@ func (c *Client) decodeResponse(ctx context.Context, v any, resolve bool) {
 	}
 }
 
+// resolvingKey marks the context of the requests of a resolution, which holds
+// the registry.
+type resolvingKey struct{}
+
+// jsonTypes returns the set for the DataType of a JSON body (OPC 10000-6
+// §5.4.2.16: the UaTypeId is the DataType, so there is no encoding to
+// browse), read from the server if the client has not resolved it yet. Unlike a
+// binary body, one it cannot decode cannot be kept: the response is refused.
+func (c *Client) jsonTypes(ctx context.Context, dataTypeID *ua.NodeID) *ua.DynamicTypes {
+	if ctx.Value(resolvingKey{}) != nil {
+		return nil
+	}
+	d := c.dynamic()
+	resolve := c.State() == Connected && !c.publishRecoveryInProgress()
+	if resolve {
+		d.mu.Lock()
+	} else if !d.mu.TryLock() {
+		return nil // as in decodeDynamic
+	}
+	defer d.mu.Unlock()
+	ns := c.Namespaces()
+	view := d.viewLocked(ns)
+	// Not an encoding: the prefix keeps the two apart.
+	key := "DataType " + dataTypeID.String()
+	if !resolve || view.Type(dataTypeID) != nil || d.unknown[key] {
+		return view
+	}
+	// The values of ctx are those of the request whose response is decoded.
+	rctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	defer context.AfterFunc(ctx, cancel)()
+	err := c.loadDataTypesLocked(rctx, d, ns, []*ua.NodeID{dataTypeID})
+	if err != nil {
+		c.cfg.logger.Debug("dynamic type decoding", "error", err)
+	}
+	var re *requestError
+	if view = d.viewLocked(ns); view.Type(dataTypeID) == nil && !errors.As(err, &re) {
+		d.unknown[key] = true
+	}
+	return view
+}
+
 // maxResolveRounds bounds the resolutions of one decoding: a decoded value
 // may hold ExtensionObjects of further types (a field of DataType
 // Structure), one resolution per level.
@@ -439,6 +485,7 @@ func collectExtensionObjects(v any, out []*ua.ExtensionObject) []*ua.ExtensionOb
 // DataTypeEncoding Node shall provide the inverse HasEncoding Reference to
 // its DataType" (OPC 10000-3 §5.8.3), and loads them. d.mu is held.
 func (c *Client) resolveEncodingsLocked(ctx context.Context, d *dynamicTypes, ns []string, encodings []*ua.NodeID) error {
+	ctx = context.WithValue(ctx, resolvingKey{}, true)
 	var dataTypes []*ua.NodeID
 	var firstErr error
 	for start := 0; start < len(encodings); start += resolveBatch {
@@ -530,6 +577,7 @@ type loaded struct {
 // loadDataTypesLocked reads the DataTypes ids and the DataTypes their
 // fields use, and adds them to the cache and the view. d.mu is held.
 func (c *Client) loadDataTypesLocked(ctx context.Context, d *dynamicTypes, ns []string, ids []*ua.NodeID) error {
+	ctx = context.WithValue(ctx, resolvingKey{}, true)
 	view := d.viewLocked(ns)
 	got := map[string]*loaded{}
 	var firstErr error

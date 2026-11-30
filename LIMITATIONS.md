@@ -27,9 +27,11 @@ behaviour you may notice, and the deviations of peers are in
   the DataTypeDefinition Attribute only: a server that describes its types
   with a DataTypeDictionary (OPC 10000-5 Annex D, the 1.03 mechanism) and not
   with the Attribute is not supported, and its structures stay
-  ExtensionObject bodies. A JSON-encoded body (the UA JSON transports) of a
-  type without a Go type is still a decoding error; binary bodies inside JSON
-  and XML are decoded.
+  ExtensionObject bodies. A JSON-encoded body (the UA JSON transports) is
+  decoded with the option only, and one that cannot be decoded refuses the
+  response, as it cannot be kept; the client sends the structures it decoded
+  as binary bodies (`UaEncoding` 1, OPC 10000-6 §5.4.2.16). An XML-encoded
+  body stays as it is; binary bodies inside JSON and XML are decoded.
 - An ExtensionObject without a Go type is kept as it is (TypeId, encoding and
   body) and written back unchanged in UA Binary; this is a property of the
   library, OPC 10000-6 does not ask for it. Its limits:
@@ -67,9 +69,9 @@ behaviour you may notice, and the deviations of peers are in
   AutomationComponentLogs keep their records in memory, and with `LogOptions.Store` also
   durably, written after the call that made them (docs/uafx.md#logs); it lists no
   GlobalDiscoveryServers; it configures the SecurityKeyServer of a
-  set, a remote one without RolePermissions, GroupProperties or a SecurityGroupFolder of a
-  SecurityGroup (AddSecurityGroup has no argument for them, OPC 10000-14 §8.5.2), and without a PushTargetFolder or PushTargetProperties of a
-  PubSubKeyPushTarget (docs/uafx.md#the-push-model-of-a-set), asks no GDS, resolves no AliasNames, generates no PubSub configuration
+  set, a remote one without RolePermissions and GroupProperties of a
+  SecurityGroup and PushTargetProperties of a PubSubKeyPushTarget (AddSecurityGroup and AddPushTarget have no argument for them,
+  OPC 10000-14 §8.5.2, §8.7.2), and in SecurityGroupFolders and PushTargetFolders the SKS has only (docs/uafx.md#the-push-model-of-a-set), asks no GDS, resolves no AliasNames, generates no PubSub configuration
   from the flows, and cannot adapt subscribers to the PublisherId of a
   matched PubSubConnection on AutomationComponents with
   CommandBundleRequired that subscribe to each other in a cycle (the
@@ -144,11 +146,10 @@ behaviour you may notice, and the deviations of peers are in
   ([docs/pubsub.md](docs/pubsub.md#distribution-and-fixed-layout)).
 - The KeyCredentials of brokers and of the SKS (`server.WithKeyCredentials`, Part 14
   §6.4.2.2, §6.2.5.4, Part 12 §8.6.5, v1.43.0) are those of the application, or with
-  `server.WithManagedKeyCredentials` those of the push model of Part 12 §8.6, without
-  GetEncryptingKey (§8.6.6): the secret of UpdateCredential is plain inside the
-  encrypted channel. There is no CredentialId Property, and a connection that is
-  open keeps its credentials after UpdateCredential and DeleteCredential. The queues
-  of Actions use those of their connection.
+  `server.WithManagedKeyCredentials` those of the push model of Part 12 §8.6. The
+  ephemeral key of GetEncryptingKey (§8.6.6) is in memory: a secret encrypted for it
+  before a restart is refused. There is no CredentialId Property, and a connection that is
+  open keeps its credentials after UpdateCredential and DeleteCredential.
 - The push model of the Security Key Service (Part 14 §8.6, §8.7,
   `security.KeyPusher`, `server.SKSKeyPusher`, v1.43.0): the previous key is not pushed: SetSecurityKeys (§9.1.3.3) has no argument for
   it. A target (`EnableSecurityKeyPush`) has one KeyRing per SecurityGroupId:
@@ -306,8 +307,8 @@ behaviour you may notice, and the deviations of peers are in
   cannot be changed. Browse and Read of the role Properties are limited to
   administrators only by the `RBACAccessController` (or an own
   `AccessController`), through the RolePermissions of the nodes, not by the
-  RoleSet itself (§4.4.1). CustomConfiguration is always FALSE: no vendor-specific
-  mapping. The RoleMapper is not called again when a role changes: an active
+  RoleSet itself (§4.4.1). There are no vendor-specific configuration options next
+  to the RoleMapper, with which CustomConfiguration is TRUE. The RoleMapper is not called again when a role changes: an active
   session keeps the RoleMapper roles of its last ActivateSession. Thumbprint
   rules use SHA-1 (Part 6 §3.1.1, the hash where no SecurityPolicy
   applies). Role and GroupId rules need JWT issued tokens and read the
@@ -485,7 +486,8 @@ behaviour you may notice, and the deviations of peers are in
   `Bad_InternalError` in its ConfigurationDataResult, also a library
   interpretation (Table 14 has no code for it). The ConformanceUnit "UAFX
   ConfigurationDataFolder VariableStorage" (OPC 10000-84 Table 6) is not
-  claimed. A version before v1.43.0 quarantines the `sv/` records, which
+  claimed: its Methods have tests of this repository only, and Variables
+  without a node of the server are not stored (docs/roadmap.md). A version before v1.43.0 quarantines the `sv/` records, which
   fences EstablishConnections on every AutomationComponent until they are
   discarded.
 - UAFX CloseConnections after `Connections.Close` returns the Method

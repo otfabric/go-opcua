@@ -731,6 +731,16 @@ type CodecOption func(*codecOptions)
 
 CodecOption configures [EncodeJSON](#func-encodejson), [DecodeJSON](#func-decodejson), [EncodeXML](#func-encodexml) and [DecodeXML](#func-decodexml).
 
+#### func WithDynamicTypes
+
+```go
+func WithDynamicTypes(types func(dataTypeID *NodeID) *DynamicTypes) CodecOption
+```
+
+WithDynamicTypes makes [DecodeJSON](#func-decodejson) decode the JSON body of an ExtensionObject of a DataType without a Go type (OPC 10000-6 §5.4.2.16), an error otherwise, with the set types returns for that DataType. The Value is a [\*DynamicStructure](#type-dynamicstructure) and the TypeId that of the Default Binary encoding. A DataType the set does not have as a Structure with a DefaultEncodingId, or for which types returns nil, stays an error. A binary body in the JSON (UaEncoding 1) whose UaTypeId is such a DataType gets the TypeId of its Default Binary encoding; it is not decoded.
+
+A field that the Compact form leaves out has its default value, but for a mandatory array, which is nil.
+
 #### func WithIndent
 
 ```go

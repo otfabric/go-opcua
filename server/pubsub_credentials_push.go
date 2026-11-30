@@ -4,10 +4,13 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"context"
+	"crypto"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/otfabric/go-opcua/id"
@@ -15,14 +18,15 @@ import (
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uamethod"
+	"github.com/otfabric/go-opcua/uapolicy"
 )
 
 // The push model of KeyCredentials (OPC 10000-12 §8.6).
 
 // WithManagedKeyCredentials is [WithKeyCredentials] with the Methods of the push
 // model (OPC 10000-12 §8.6): CreateCredential of the KeyCredentialConfiguration
-// folder (§8.6.3), and UpdateCredential (§8.6.7) and DeleteCredential (§8.6.8) of
-// each KeyCredential.
+// folder (§8.6.3), and GetEncryptingKey (§8.6.6), UpdateCredential (§8.6.7) and
+// DeleteCredential (§8.6.8) of each KeyCredential.
 //
 // They are for the SecurityAdmin role over an encrypted channel, else
 // Bad_UserAccessDenied and Bad_SecurityModeInsufficient, whatever the
@@ -35,10 +39,16 @@ import (
 //
 // A KeyCredential that CreateCredential added has no CredentialId and is not used
 // before UpdateCredential; one given to the option may have none either. The
-// secret is plain inside the encrypted channel: GetEncryptingKey (§8.6.6), which
-// is optional, is not served, and UpdateCredential with a SecurityPolicyUri is
-// Bad_SecurityPolicyRejected. The CredentialId and the secret are UTF-8 without
-// NUL, as the protocols need them.
+// CredentialId and the secret are UTF-8 without NUL, as the protocols need them.
+//
+// The secret of UpdateCredential is plain inside the encrypted channel, or
+// encrypted with the key of GetEncryptingKey: an RsaEncryptedSecret for an
+// application instance certificate of the server, or an EccEncryptedSecret for an
+// ephemeral key (OPC 10000-4 §7.40.2.4, §7.40.2.5). The SecurityPolicies are those
+// of [EnableSecurity]; the ECC ones need a trust list or a validator of client
+// certificates, by which the signing certificate of the secret is checked. The
+// server has the last ephemeral key of a KeyCredential in memory, for one
+// UpdateCredential.
 //
 // A connection that is open stays so after UpdateCredential and DeleteCredential,
 // also when its transport reconnects; it needs the new KeyCredential when the
@@ -69,7 +79,7 @@ func (m *pubsubModel) serveCredentials() error {
 		from uint32
 		to   []uint32
 	}{
-		{id.KeyCredentialConfigurationCreateCredential, []uint32{id.KeyCredentialConfigurationTypeUpdateCredential, id.KeyCredentialConfigurationTypeDeleteCredential}},
+		{id.KeyCredentialConfigurationCreateCredential, []uint32{id.KeyCredentialConfigurationTypeGetEncryptingKey, id.KeyCredentialConfigurationTypeUpdateCredential, id.KeyCredentialConfigurationTypeDeleteCredential}},
 		{id.AuditUpdateMethodEventType, []uint32{id.KeyCredentialAuditEventType, id.KeyCredentialUpdatedAuditEventType, id.KeyCredentialDeletedAuditEventType}},
 	} {
 		def, ok := DefaultNodePermissions[l.from]
@@ -102,16 +112,17 @@ func (m *pubsubModel) serveCredential(c *psComp, kc *credential) {
 	for _, x := range []struct {
 		m         *uamethod.Method
 		eventType uint32
-		h         func(context.Context, *credential, []*ua.Variant) ua.StatusCode
+		h         func(context.Context, *credential, []*ua.Variant) ([]*ua.Variant, ua.StatusCode)
 		redact    func([]*ua.Variant)
 	}{
+		{uamethod.KeyCredentialConfigurationTypeGetEncryptingKey, id.AuditUpdateMethodEventType, m.getEncryptingKey, func([]*ua.Variant) {}},
 		{uamethod.KeyCredentialConfigurationTypeUpdateCredential, id.KeyCredentialUpdatedAuditEventType, m.updateCredential,
 			func(args []*ua.Variant) { args[1] = ua.MustVariant(nil) }}, // CredentialSecret
 		{uamethod.KeyCredentialConfigurationTypeDeleteCredential, id.KeyCredentialDeletedAuditEventType, m.deleteCredential, func([]*ua.Variant) {}},
 	} {
 		m.s.addMethodRef(c.obj, x.m.ID)
 		m.registerCredentialMethod(c.obj.ID(), x.m.ID, x.m, x.eventType, kc, func(ctx context.Context, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-			return nil, x.h(ctx, kc, args)
+			return x.h(ctx, kc, args)
 		}, x.redact)
 		c.methods = append(c.methods, [2]*ua.NodeID{c.obj.ID(), x.m.NodeID(0)})
 	}
@@ -119,8 +130,8 @@ func (m *pubsubModel) serveCredential(c *psComp, kc *credential) {
 
 // registerCredentialMethod serves the Method nid of the Object object, with the
 // contract x, for the SecurityAdmin role and an encrypted channel. Each call
-// reports an audit event of eventType, with the ResourceUri of kc (OPC 10000-12
-// §8.5.8) if it is not nil. redact makes the valid arguments null that must not
+// reports an audit event of eventType, with the ResourceUri of kc if it is a
+// KeyCredentialAuditEventType (OPC 10000-12 §8.5.8). redact makes the valid arguments null that must not
 // be in the event.
 func (m *pubsubModel) registerCredentialMethod(object *ua.NodeID, nid uint32, x *uamethod.Method, eventType uint32, kc *credential,
 	h func(context.Context, []*ua.Variant) ([]*ua.Variant, ua.StatusCode), redact func([]*ua.Variant)) {
@@ -141,7 +152,7 @@ func (m *pubsubModel) registerCredentialMethod(object *ua.NodeID, nid uint32, x 
 		}
 		ev := s.methodAuditEvent(ctx, eventType, method, object, subject, args, out, sc)
 		ev.Message = ua.NewLocalizedTextWithLocale(x.Name+" of "+subject+failure(sc), "en")
-		if kc != nil {
+		if kc != nil && eventType != id.AuditUpdateMethodEventType {
 			ev.Fields["ResourceUri"] = ua.MustVariant(kc.ResourceURI)
 		}
 		s.emitAudit(ev)
@@ -162,7 +173,7 @@ func (m *pubsubModel) registerCredentialMethod(object *ua.NodeID, nid uint32, x 
 
 // credentialCaller checks the caller: "This Method shall be called from an
 // encrypted SecureChannel and from a Client that has access to the SecurityAdmin
-// Role" (OPC 10000-12 §8.6.3, §8.6.7, §8.6.8). A call without a Session, such as
+// Role" (OPC 10000-12 §8.6.3, §8.6.6 to §8.6.8). A call without a Session, such as
 // that of a PubSub Action, has neither.
 func credentialCaller(ctx context.Context) ua.StatusCode {
 	if sc := requireEncryption(ctx, sksCaller(ctx)); sc != ua.StatusOK {
@@ -242,66 +253,203 @@ func (m *pubsubModel) createCredential(ctx context.Context, args []*ua.Variant) 
 	return out.Pack(), ua.StatusOK
 }
 
+// validSecret reports whether a CredentialId or a secret can be used.
+func validSecret(v []byte) bool {
+	return len(v) > 0 && utf8.Valid(v) && bytes.IndexByte(v, 0) < 0
+}
+
+// credentialPolicies are the SecurityPolicies of encrypted secrets, the strongest
+// first: those of the endpoints. "Receivers shall validate the
+// SigningCertificate" of an EccEncryptedSecret (OPC 10000-6 §6.8.3): not without
+// a validator.
+func (s *serverConfig) credentialPolicies() []string {
+	var out []string
+	for _, sec := range s.enabledSec {
+		p := sec.secPolicy
+		if p == ua.SecurityPolicyURINone || slices.Contains(out, p) || uapolicy.IsECC(p) && s.clientCertificateValidator == nil {
+			continue
+		}
+		if _, _, ok := s.identityFor(p); ok {
+			out = append(out, p)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b string) int {
+		const mode = ua.MessageSecurityModeSignAndEncrypt
+		return cmp.Compare(uapolicy.SecurityLevel(b, mode), uapolicy.SecurityLevel(a, mode))
+	})
+	return out
+}
+
+// getEncryptingKey is GetEncryptingKey (OPC 10000-12 §8.6.6). The PublicKey is
+// that of StartRequest (§8.5.5): the DER encoded certificate for an RSA policy, an
+// ephemeral key for an ECC policy. Without a suitable RequestedSecurityPolicyUri
+// it is that of the channel, else the strongest one.
+//
+// The CredentialId is not compared with that of the KeyCredential: the
+// KeyCredentialService that has the public key gives a new one (§8.5.6), and the
+// server tells nobody the one it has.
+func (m *pubsubModel) getEncryptingKey(ctx context.Context, c *credential, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+	x := uamethod.KeyCredentialConfigurationTypeGetEncryptingKey
+	in, sc := unpackArguments[uamethod.KeyCredentialConfigurationTypeGetEncryptingKeyInput](ctx, x, args)
+	if sc != ua.StatusOK {
+		return nil, sc
+	}
+	if in.CredentialID != "" && !validSecret([]byte(in.CredentialID)) {
+		return nil, methodargs.OutOfRange(ctx, ua.StatusBadInvalidArgument, x, "CredentialId")
+	}
+	policies := m.s.cfg.credentialPolicies()
+	if len(policies) == 0 {
+		return nil, ua.StatusBadSecurityPolicyRejected
+	}
+	policy := policies[0]
+	caller, _ := MethodCallerFromContext(ctx)
+	for _, p := range []string{caller.SecurityPolicyURI, in.RequestedSecurityPolicyURI} {
+		if slices.Contains(policies, p) {
+			policy = p
+		}
+	}
+	k := m.s.cfg.keyCredentials
+	k.change.Lock()
+	defer k.change.Unlock()
+	if !slices.Contains(k.creds, c) {
+		return nil, ua.StatusBadNodeIDUnknown
+	}
+	out := uamethod.KeyCredentialConfigurationTypeGetEncryptingKeyOutput{RevisedSecurityPolicyURI: policy}
+	if uapolicy.IsECC(policy) {
+		out.PublicKey, sc = c.newKey(policy)
+	} else {
+		out.PublicKey, _, _ = m.s.cfg.identityFor(policy)
+	}
+	return out.Pack(), sc
+}
+
+// newKey makes the ephemeral key of a KeyCredential, in place of the one it had,
+// and returns its public key. k.change is held.
+func (c *credential) newKey(policy string) ([]byte, ua.StatusCode) {
+	key, err := uapolicy.NewEphemeralKey(policy)
+	if err != nil {
+		return nil, ua.StatusBadInternalError
+	}
+	c.key = key
+	return key.PublicKey(), ua.StatusOK
+}
+
+// decryptSecret returns the secret of UpdateCredential (OPC 10000-12 §8.6.7,
+// whose format is described in §8.5.6) and the argument that is not valid. Its
+// nonce is made by the sender and "not checked by the receiver" (OPC 10000-4
+// §7.40.2.4, §7.40.2.5). An ephemeral key is spent by the attempt. k.change is
+// held.
+func (m *pubsubModel) decryptSecret(c *credential, in *uamethod.KeyCredentialConfigurationTypeUpdateCredentialInput) ([]byte, ua.StatusCode, string) {
+	cfg, policy := m.s.cfg, in.SecurityPolicyURI
+	if !slices.Contains(cfg.credentialPolicies(), policy) {
+		return nil, ua.StatusBadSecurityPolicyRejected, ""
+	}
+	var secret *uapolicy.Secret
+	var err error
+	if uapolicy.IsECC(policy) {
+		if in.CertificateThumbprint != "" { // "this field is not specified"
+			return nil, ua.StatusBadInvalidArgument, "CertificateThumbprint"
+		}
+		key := c.key
+		c.key = nil
+		if key == nil || key.PolicyURI() != policy {
+			return nil, ua.StatusBadInvalidArgument, "CredentialSecret"
+		}
+		untrusted := false
+		secret, err = key.DecryptSecret(in.CredentialSecret, func(cert []byte) (crypto.PublicKey, error) {
+			pub, err := uapolicy.CertificatePublicKey(cert)
+			if err == nil {
+				err = cfg.checkClientCertificate(cert).err
+			}
+			untrusted = err != nil
+			return pub, err
+		})
+		if untrusted {
+			return nil, ua.StatusBadCertificateInvalid, ""
+		}
+	} else {
+		certs := cfg.identityCerts()
+		i := slices.IndexFunc(certs, func(x applicationIdentity) bool {
+			return strings.EqualFold(thumbprint(x.certificate), in.CertificateThumbprint)
+		})
+		if i < 0 {
+			return nil, ua.StatusBadCertificateInvalid, ""
+		}
+		secret, err = uapolicy.DecryptRSASecret(policy, certs[i].key, certs[i].certificate, in.CredentialSecret)
+	}
+	if err != nil {
+		return nil, ua.StatusBadInvalidArgument, "CredentialSecret"
+	}
+	return secret.Secret, ua.StatusOK, ""
+}
+
 // updateCredential is UpdateCredential (OPC 10000-12 §8.6.7).
-func (m *pubsubModel) updateCredential(ctx context.Context, c *credential, args []*ua.Variant) ua.StatusCode {
+func (m *pubsubModel) updateCredential(ctx context.Context, c *credential, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	x := uamethod.KeyCredentialConfigurationTypeUpdateCredential
 	in, sc := unpackArguments[uamethod.KeyCredentialConfigurationTypeUpdateCredentialInput](ctx, x, args)
 	if sc != ua.StatusOK {
-		return sc
-	}
-	if in.SecurityPolicyURI != "" {
-		return ua.StatusBadSecurityPolicyRejected
-	}
-	var bad []string
-	for name, v := range map[string][]byte{"CredentialId": []byte(in.CredentialID), "CredentialSecret": in.CredentialSecret} {
-		if len(v) == 0 || !utf8.Valid(v) || bytes.IndexByte(v, 0) >= 0 {
-			bad = append(bad, name)
-		}
-	}
-	if in.CertificateThumbprint != "" { // "Not specified if the secret is not encrypted."
-		bad = append(bad, "CertificateThumbprint")
-	}
-	if bad != nil {
-		return methodargs.OutOfRange(ctx, ua.StatusBadInvalidArgument, x, bad...)
+		return nil, sc
 	}
 	k := m.s.cfg.keyCredentials
 	k.change.Lock()
 	defer k.change.Unlock()
 	i := slices.Index(k.creds, c)
 	if i < 0 {
-		return ua.StatusBadNodeIDUnknown
+		return nil, ua.StatusBadNodeIDUnknown
+	}
+	var bad []string
+	secret := in.CredentialSecret
+	switch {
+	case in.SecurityPolicyURI != "":
+		var arg string
+		if secret, sc, arg = m.decryptSecret(c, in); arg != "" {
+			bad = append(bad, arg)
+		} else if sc != ua.StatusOK {
+			return nil, sc
+		}
+	case in.CertificateThumbprint != "": // "Not specified if the secret is not encrypted."
+		bad = append(bad, "CertificateThumbprint")
+	}
+	if !validSecret([]byte(in.CredentialID)) {
+		bad = append(bad, "CredentialId")
+	}
+	if sc == ua.StatusOK && !validSecret(secret) {
+		bad = append(bad, "CredentialSecret")
+	}
+	if bad != nil {
+		return nil, methodargs.OutOfRange(ctx, ua.StatusBadInvalidArgument, x, bad...)
 	}
 	if sc := k.saveCredentials(ctx, func(creds []KeyCredential) []KeyCredential {
-		creds[i].CredentialID, creds[i].Secret = in.CredentialID, string(in.CredentialSecret)
+		creds[i].CredentialID, creds[i].Secret = in.CredentialID, string(secret)
 		return creds
 	}); sc != ua.StatusOK {
-		return sc
+		return nil, sc
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	c.CredentialID, c.Secret = in.CredentialID, string(in.CredentialSecret)
-	return ua.StatusOK
+	c.CredentialID, c.Secret = in.CredentialID, string(secret)
+	return nil, ua.StatusOK
 }
 
 // deleteCredential is DeleteCredential (OPC 10000-12 §8.6.8).
-func (m *pubsubModel) deleteCredential(ctx context.Context, c *credential, _ []*ua.Variant) ua.StatusCode {
+func (m *pubsubModel) deleteCredential(ctx context.Context, c *credential, _ []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	k := m.s.cfg.keyCredentials
 	k.change.Lock()
 	defer k.change.Unlock()
 	i := slices.Index(k.creds, c)
 	if i < 0 {
-		return ua.StatusBadNodeIDUnknown
+		return nil, ua.StatusBadNodeIDUnknown
 	}
 	if sc := k.saveCredentials(ctx, func(creds []KeyCredential) []KeyCredential { return slices.Delete(creds, i, i+1) }); sc != ua.StatusOK {
-		return sc
+		return nil, sc
 	}
 	k.mu.Lock()
 	k.creds = slices.Delete(slices.Clone(k.creds), i, i+1)
-	c.Secret = ""
+	c.Secret, c.key = "", nil
 	k.mu.Unlock()
 	m.s.ps.mu.Lock()
 	defer m.s.ps.mu.Unlock()
 	m.drop(c.comp)
 	m.s.ChangeNotification(c.comp.obj.ID())
-	return ua.StatusOK
+	return nil, ua.StatusOK
 }

@@ -1152,13 +1152,23 @@ comes first, sets any credentials in the `transport.Config`.
   its Value is Bad_WaitingForInitialData. `KeyCredential.OnAttempt` tells the
   same without a server.
 - `server.WithManagedKeyCredentials(save, creds...)` serves the push model (Part
-  12 §8.6): CreateCredential of the folder and UpdateCredential and
+  12 §8.6): CreateCredential of the folder and GetEncryptingKey, UpdateCredential and
   DeleteCredential of each Object, for SecurityAdmin over an encrypted channel only,
   whatever the AccessController. `save` keeps the KeyCredentials before a change
   takes effect; a failure of it is the result of the call, and there is no change.
   No method changes the EndpointUrls of a KeyCredential: who may create one cannot
   have an existing secret sent elsewhere. The secret is plain inside the encrypted
-  channel: GetEncryptingKey, which is optional, is not served. The audit events
+  channel, or encrypted once more with the key of GetEncryptingKey (§8.6.6): an
+  RsaEncryptedSecret for a certificate of the server, or an EccEncryptedSecret for an
+  ephemeral key, which is for one UpdateCredential and gone after a restart (Part 4
+  §7.40.2.4, §7.40.2.5). The SecurityPolicies are those of the endpoints, the ECC ones
+  with a trust list or a validator of client certificates only, which validates the
+  signing certificate (Part 6 §6.8.3); another RequestedSecurityPolicyUri is revised,
+  to that of the channel if it can be, and another SecurityPolicyUri of
+  UpdateCredential is Bad_SecurityPolicyRejected. GetEncryptingKey does not compare its
+  CredentialId with that of the KeyCredential (library interpretation). CreateCredential
+  has no secret (§8.6.3). The client is `gds.Client.CreateKeyCredential`,
+  `GetEncryptingKey`, `UpdateKeyCredential` and `DeleteKeyCredential`. The audit events
   (§8.6.9, §8.6.10) do not have the secret, and the option needs an
   `EventAccessController` (the `RBACAccessController`), which keeps them from
   others than SecurityAdmin.
@@ -1180,9 +1190,15 @@ comes first, sets any credentials in the `transport.Config`.
 - A PubSubConnection without the two whose queues all have some is not opened
   itself (§6.4.2.2.1: anonymous authentication is assumed "unless authentication
   settings are provided on a subordinated WriterGroup or a DataSetWriter").
-- Refused are such a value of a DataSetWriter without a QueueName or
-  MetaDataQueueName, and of a WriterGroup with Action writers: the requests and
-  responses of Actions use the transport of the connection.
+- The requests of the Actions of a WriterGroup are received, and their responses
+  sent, with the credentials of the group; the queue of the responses is that of
+  the Requestor and has none configured (library interpretation). A request that
+  arrives on another transport of the connection is not for the group. The
+  ActionMetaData have those of the DataSetWriter for its MetaDataQueueName, and
+  the ActionResponder message and `CallAction` those of the connection.
+- Refused is such a value of a DataSetWriter without a QueueName or
+  MetaDataQueueName, for Actions without a MetaDataQueueName: their QueueName is
+  "Not used" (§6.2.11.2.3 Table 85).
 
 ## Datagram QoS
 
@@ -1271,9 +1287,8 @@ Versions before v1.43.0 ignored, and v1.43.0 refuses:
   DataSetReader of a type they do not know or without a decoded body, and
   MessageSettings of a ReaderGroup
   ([Other ExtensionObjects](#other-extensionobjects));
-- a ResourceUri or AuthenticationProfileUri, other than that of the connection,
-  of the queues of Actions, and one of a DataSetWriter without a queue
-  ([credentials](#credentials-of-a-broker));
+- a ResourceUri or AuthenticationProfileUri, other than that of its WriterGroup,
+  of a DataSetWriter without a queue ([credentials](#credentials-of-a-broker));
 - those of a PubSubConnection that are not for it;
 - a HeaderLayoutUri of Part 14 Annex A beside parameters that are not those of
   the layout;

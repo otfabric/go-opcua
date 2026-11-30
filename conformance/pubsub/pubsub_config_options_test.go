@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/gds"
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/testutil/conformkit"
 	"github.com/otfabric/go-opcua/pubsub"
@@ -76,7 +77,8 @@ func TestPubSub_KeyCredentials(t *testing.T) {
 }
 
 // TestPubSub_ManagedKeyCredentials: CreateCredential and DeleteCredential are
-// for the SecurityAdmin over an encrypted channel (OPC 10000-12 §8.6.3, §8.6.6).
+// for the SecurityAdmin over an encrypted channel (OPC 10000-12 §8.6.3, §8.6.8),
+// and so is GetEncryptingKey (§8.6.6), for a secret of UpdateCredential (§8.6.7).
 func TestPubSub_ManagedKeyCredentials(t *testing.T) {
 	parallel(t)
 	ctx := context.Background()
@@ -121,6 +123,10 @@ func TestPubSub_ManagedKeyCredentials(t *testing.T) {
 	creds := <-saved
 	require.Len(t, creds, 1)
 	require.Equal(t, psBrokerResource, creds[0].ResourceURI)
+	_, err = gds.New(client(ua.MessageSecurityModeSign, ua.UserTokenTypeUserName)).GetEncryptingKey(ctx, out.CredentialNodeID, "", "")
+	require.ErrorIs(t, err, ua.StatusBadSecurityModeInsufficient)
+	require.NoError(t, gds.New(admin).UpdateKeyCredential(ctx, out.CredentialNodeID, &gds.KeyCredentialUpdate{CredentialID: "line1", Secret: []byte("s3cret"), Encrypt: true}))
+	require.Equal(t, "s3cret", (<-saved)[0].Secret)
 	require.NoError(t, uamethod.CallKeyCredentialConfigurationTypeDeleteCredential(ctx, admin, out.CredentialNodeID, nil))
 	require.Empty(t, <-saved)
 }

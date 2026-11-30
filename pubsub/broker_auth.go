@@ -63,22 +63,16 @@ func queueAuth(settings ...*ua.ExtensionObject) brokerAuth {
 // checkQueueAuth checks the credentials of the queues of a WriterGroup with the
 // DataSetWriters writers, of a connection with the TransportSettings conn. Those
 // of a DataSetWriter are "to use for authenticating access to the specified
-// queue" (Part 14 §6.4.2.5.2), its QueueName or MetaDataQueueName. The requests
-// and responses of Actions use the connection: credentials for them are refused.
+// queue" (Part 14 §6.4.2.5.2), its QueueName, which is "Not used" for Actions
+// (§6.2.11.2.3 Table 85), or MetaDataQueueName.
 func checkQueueAuth(path string, conn *ua.ExtensionObject, g *ua.WriterGroupDataType, writers []*ua.DataSetWriterDataType, pds dataSets) error {
 	group := queueAuth(conn, g.TransportSettings)
-	own, action := group != (brokerAuth{}), false
 	for _, w := range writers {
-		a := queueAuth(conn, g.TransportSettings, w.TransportSettings)
-		own = own || a != (brokerAuth{})
-		action = action || w.DataSetName != "" && pds[w.DataSetName] == dataSetAction
 		ts, _ := eoValue(w.TransportSettings).(*ua.BrokerDataSetWriterTransportDataType)
-		if a != group && ts.QueueName == "" && ts.MetaDataQueueName == "" {
-			return configErr(fmt.Sprintf("%s: writer %q: TransportSettings", path, w.Name), "a ResourceUri or AuthenticationProfileUri without a QueueName or MetaDataQueueName")
+		action := w.DataSetName != "" && pds[w.DataSetName] == dataSetAction
+		if queueAuth(conn, g.TransportSettings, w.TransportSettings) != group && ts.MetaDataQueueName == "" && (action || ts.QueueName == "") {
+			return configErr(fmt.Sprintf("%s: writer %q: TransportSettings", path, w.Name), "a ResourceUri or AuthenticationProfileUri without a QueueName or MetaDataQueueName of its own")
 		}
-	}
-	if own && action {
-		return configErr(path+": TransportSettings", "credentials of the queues of Actions are not supported")
 	}
 	return nil
 }

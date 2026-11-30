@@ -437,9 +437,9 @@ func (p *PubSub) stopActions(c *connection) {
 }
 
 // actionTopics adds the subscriptions of the Actions of a connection to
-// want: the request queues of its running Action writer groups and the
-// response topics of its calls. p.mu is held.
-func (p *PubSub) actionTopics(c *connection, want map[string]byte) {
+// want: the request queues of its running Action writer groups with the
+// credentials auth, and for its own the response topics of its calls. p.mu is held.
+func (p *PubSub) actionTopics(c *connection, auth brokerAuth, want map[string]byte) {
 	add := func(topic string, qos byte) {
 		if !c.broker {
 			topic, qos = "", 0
@@ -449,7 +449,7 @@ func (p *PubSub) actionTopics(c *connection, want map[string]byte) {
 		}
 	}
 	for _, g := range c.wgs {
-		if g.cancel == nil {
+		if g.cancel == nil || g.auth != auth {
 			continue
 		}
 		for _, w := range g.writers {
@@ -464,6 +464,9 @@ func (p *PubSub) actionTopics(c *connection, want map[string]byte) {
 			}
 			break
 		}
+	}
+	if auth != (brokerAuth{}) {
+		return
 	}
 	for topic := range c.act.listen {
 		add(topic, 1)
@@ -535,10 +538,11 @@ type actionCallSnap struct {
 }
 
 // actionWriter returns the running Action writer of an Operational group of
-// a connection with a DataSetWriterId. p.mu is held.
-func actionWriter(c *connection, dswid uint16) *dataSetWriter {
+// a connection, with the credentials auth, with a DataSetWriterId: who may use
+// another queue may not use that of the group. p.mu is held.
+func actionWriter(c *connection, auth brokerAuth, dswid uint16) *dataSetWriter {
 	for _, g := range c.wgs {
-		if g.state != ua.PubSubStateOperational {
+		if g.state != ua.PubSubStateOperational || g.auth != auth {
 			continue
 		}
 		for _, w := range g.writers {
@@ -550,11 +554,13 @@ func actionWriter(c *connection, dswid uint16) *dataSetWriter {
 	return nil
 }
 
-func (p *PubSub) snapshotActions(c *connection) actionSnap {
+// snapshotActions is what there is for messages received with the credentials
+// auth: the calls use those of the connection. p.mu is held.
+func (p *PubSub) snapshotActions(c *connection, auth brokerAuth) actionSnap {
 	var s actionSnap
 	if c.hasPub {
 		for _, g := range c.wgs {
-			if g.state != ua.PubSubStateOperational {
+			if g.state != ua.PubSubStateOperational || g.auth != auth {
 				continue
 			}
 			for _, w := range g.writers {
@@ -564,15 +570,23 @@ func (p *PubSub) snapshotActions(c *connection) actionSnap {
 			}
 		}
 	}
+	if auth != (brokerAuth{}) {
+		return s
+	}
 	for _, call := range c.act.calls {
 		s.calls = append(s.calls, actionCallSnap{pub: call.pub, dswid: call.dswid, mode: call.mode, groupID: call.groupID, md: call.md})
 	}
 	return s
 }
 
-// receiveAction handles a received ActionRequest or ActionResponse.
+// receiveAction handles an ActionRequest or ActionResponse received on a
+// connection, or on rc, the transport of its queues with other credentials.
 // counted tells whether receive counted the message already.
-func (p *PubSub) receiveAction(c *connection, gen uint64, enc encoding, m *transport.Message, counted bool) {
+func (p *PubSub) receiveAction(c *connection, gen uint64, enc encoding, m *transport.Message, rc *addressReceiver, counted bool) {
+	auth, reasm := brokerAuth{}, c.reasm
+	if rc != nil {
+		auth, reasm = rc.auth, rc.reasm
+	}
 	p.lock()
 	if c.gen != gen {
 		p.unlock()
@@ -582,7 +596,7 @@ func (p *PubSub) receiveAction(c *connection, gen uint64, enc encoding, m *trans
 		c.ctr.NetworkMessagesReceived++
 		c.ctr.BytesReceived += uint64(len(m.Payload))
 	}
-	snap := p.snapshotActions(c)
+	snap := p.snapshotActions(c, auth)
 	ownPub, hasPub := c.pubID, c.hasPub
 	p.unlock()
 	if !hasPub && len(snap.calls) == 0 {
@@ -688,7 +702,7 @@ func (p *PubSub) receiveAction(c *connection, gen uint64, enc encoding, m *trans
 	if err == nil && nm.Chunk != nil {
 		// A chunk of a request or response (§7.2.4.4.4), verified on its
 		// own: the message is handled once its chunks are complete.
-		if nm, err = p.reassemble(c, gen, c.reasm, cd, nm, opts, time.Now()); nm == nil && err == nil {
+		if nm, err = p.reassemble(c, gen, reasm, cd, nm, opts, time.Now()); nm == nil && err == nil {
 			return
 		}
 	}
@@ -717,8 +731,8 @@ func (p *PubSub) receiveAction(c *connection, gen uint64, enc encoding, m *trans
 	}
 	got := securityOf(nm)
 	if nm.Action.Type == message.ActionRequest {
-		p.actionRequests(c, gen, enc, nm, m, got, keyGroup)
-	} else {
+		p.actionRequests(c, gen, enc, nm, m, auth, got, keyGroup)
+	} else if auth == (brokerAuth{}) {
 		p.actionResponses(c, gen, enc, nm, got, keyGroup)
 	}
 }
@@ -802,7 +816,7 @@ type actionSend struct {
 }
 
 // actionRequests handles a received ActionRequest NetworkMessage.
-func (p *PubSub) actionRequests(c *connection, gen uint64, enc encoding, nm *message.NetworkMessage, m *transport.Message, got ua.MessageSecurityMode, keyGroup string) {
+func (p *PubSub) actionRequests(c *connection, gen uint64, enc encoding, nm *message.NetworkMessage, m *transport.Message, auth brokerAuth, got ua.MessageSecurityMode, keyGroup string) {
 	now := time.Now()
 	var sends []*actionSend
 	p.lock()
@@ -819,7 +833,7 @@ func (p *PubSub) actionRequests(c *connection, gen uint64, enc encoding, nm *mes
 		if !dsm.Valid {
 			continue
 		}
-		w := actionWriter(c, dsm.DataSetWriterID)
+		w := actionWriter(c, auth, dsm.DataSetWriterID)
 		if w == nil || !securedFor(w.group.mode, w.group.cfg.SecurityGroupID, got, keyGroup) || !hasActionTarget(w.pds.action, dsm.ActionTargetID) {
 			c.ctr.ActionRequestsRejected++
 			if w != nil && !securedFor(w.group.mode, w.group.cfg.SecurityGroupID, got, keyGroup) {
@@ -1273,16 +1287,17 @@ func namedFields(values []*ua.Variant, md *ua.DataSetMetaDataType) []*message.Fi
 	return out
 }
 
-// actionTransport returns the transport to send an action message on: the
-// connection's, or one to another datagram address. p.mu is not held.
-func (p *PubSub) actionTransport(ctx context.Context, c *connection, gen uint64, dest string) (transport.Connection, error) {
+// actionTransport returns the transport to send an action message on: that of
+// the queues with the credentials auth, the connection's without, or one to
+// another datagram address. p.mu is not held.
+func (p *PubSub) actionTransport(ctx context.Context, c *connection, gen uint64, auth brokerAuth, dest string) (transport.Connection, error) {
 	p.lock()
-	if c.gen != gen || c.tc == nil {
+	tc := c.linkTC(auth)
+	if c.gen != gen || tc == nil {
 		p.unlock()
 		return nil, fmt.Errorf("pubsub: connection %q is not open: %w", c.name, ua.StatusBadNotConnected)
 	}
 	if dest == "" {
-		tc := c.tc
 		p.unlock()
 		return tc, nil
 	}
@@ -1297,7 +1312,7 @@ func (p *PubSub) actionTransport(ctx context.Context, c *connection, gen uint64,
 		return nil, err
 	}
 	cfg.URL, cfg.ListenAddress = dest, ""
-	tc, err := p.open(ctx, cfg)
+	tc, err = p.open(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -1379,7 +1394,12 @@ func (p *PubSub) sendAction(s *actionSend) error {
 	defer cancel()
 	var parts [][]byte
 	var size int
-	tc, err := p.actionTransport(ctx, s.c, s.gen, s.dest)
+	// The responses of a group go where its requests come from.
+	var auth brokerAuth
+	if s.g != nil {
+		auth = s.g.auth
+	}
+	tc, err := p.actionTransport(ctx, s.c, s.gen, auth, s.dest)
 	if err == nil && s.enc == encUADP && s.mode > ua.MessageSecurityModeNone {
 		// The receivers ignore a secured message whose MessageNonce
 		// sequence number is not newer than the last one they took
