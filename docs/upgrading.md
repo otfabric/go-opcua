@@ -1,0 +1,133 @@
+# Upgrading
+
+What to check before an upgrade, by what you run. [RELEASE.md](../RELEASE.md) has every
+change with the Part and clause it follows; this page has the changes that stop a
+working installation, and what to do about them.
+
+The library stays on v1. Corrections towards the specification and secure defaults are
+in minor releases, and most have no option to restore the behaviour before.
+
+## To v1.43.0
+
+### Checklist
+
+1. **Servers with CA-issued client certificates**: put the current CRL of every CA of the
+   chain in the trust list before the upgrade ([below](#certificates-and-revocation-lists)).
+2. **Servers with administrators**: give them their Roles, or set the RolePermissions
+   ([below](#roles-and-permissions)).
+3. **Clients of old servers** that offer Basic128Rsa15 or Basic256 alone: name the policy
+   with `opcua.AllowObsoleteSecurityPolicies` ([below](#security-policies-and-channels)).
+4. **opc.https**: enable Sign for each policy; change clients with a fixed SignAndEncrypt
+   ([below](#opchttps)).
+5. **Issued tokens (JWT)**: upgrade both sides together ([below](#users-and-sessions)).
+6. **PubSub**: run `pubsub.Validate` on every stored configuration before the upgrade
+   ([below](#pubsub-and-uafx)).
+7. **Handlers of a server** (Methods, AccessController, value functions): check that they can be
+   called concurrently ([below](#server-applications)).
+
+Test the upgrade with a copy of the configuration and of the trust lists: a server that
+refuses its stored PubSub configuration does not start, and a client without a Role
+gets `Bad_UserAccessDenied` from a Method that it could call before.
+
+### Certificates and revocation lists
+
+| Change | What to do |
+|---|---|
+| The server accepts a CA-issued client certificate only with a chain to a self-signed CA certificate and a current CRL of each CA. Else `Bad_SecurityChecksFailed` | Replace `server.WithClientCertificateTrustList(ca)` with `server.WithClientTrustList`, whose lists have the CRLs (TrustedCrls, IssuerCrls) and the intermediate CAs. Refresh them before their nextUpdate. `server.WithTrustListValidation` relaxes single checks |
+| A CRL whose thisUpdate is to come is not current | Keep the clocks together |
+| The client validates the server certificate again at each renewal of the channel, and closes the connection when it is refused | Add a new server certificate to the trust list of the clients before the server uses it |
+| ApplyChanges of push management and ResetToServerDefaults close the channels whose certificate the new list does not accept | Expect reconnections |
+| `gds.Enrollment.ClientOptions` applies the whole pulled trust list, revocation lists included | Check that the GDS publishes current CRLs |
+| The ApplicationUri of the peer has to be in its certificate (`Bad_CertificateUriInvalid`), and the certificate of CreateSession has to be that of the channel | Set `ApplicationURI` to the URI of the certificate, or leave it out: it is read from there |
+
+The details are in the security guide:
+[server](security.md#validating-client-certificates-server),
+[client](security.md#trust-list-with-revocation-client),
+[open connections](security.md#certificates-of-open-connections). A server whose clients
+have self-signed certificates in the trust list needs nothing.
+
+### Roles and permissions
+
+| Change | What to do |
+|---|---|
+| The server enforces the RolePermissions and DefaultRolePermissions of the nodes for every session, under every `AccessController`. A controller narrows the access; it does not widen it | Read [what to configure](security.md#rolepermissions-what-to-configure) |
+| PubSub configuration Methods need ConfigureAdmin, the Security Key Service SecurityKeyServerAdmin (push: SecurityKeyServerPush), push certificate management and the RoleSet SecurityAdmin; audit events are for SecurityAdmin | Assign the Roles with `server.WithRoleMapper` or `server.WithRoleManagement`. To keep the access of others, set the RolePermissions of the Methods with `Node.SetAttribute`, the defaults of a namespace with `Server.SetNamespaceDefaults`, or the calls of one Method with `Server.SetCallPrivilege` |
+| The server assigns Anonymous, AuthenticatedUser and TrustedApplication itself | A RoleMapper need not return them, and cannot take them away |
+| Imported NodeSets: a Variable with CurrentWrite and no UserAccessLevel is writable, UserAccessLevel only restricts, `Executable="false"` is applied | Check the Variables of your NodeSets ([access of imported nodes](security.md#access-of-imported-nodes)) |
+| Browse and BrowseNext leave out References to nodes the user may not browse; History has its own permissions (ReadHistory and others); events need ReceiveEvents on their EventType and SourceNode | Give the Roles these permissions where you set RolePermissions |
+| CreateMonitoredItems of a Variable that the user may not read succeeds and reports the bad status; access is checked at each sample | Read the status of the notifications |
+
+### Security policies and channels
+
+| Change | What to do |
+|---|---|
+| A client refuses Basic128Rsa15 and Basic256 (`errors.ErrObsoleteSecurityPolicy`) | `opcua.AllowObsoleteSecurityPolicies("Basic256")` for a server with nothing else, and `server.RegisterObsoleteSecurityPolicies` for such a discovery server; see [obsolete policies](security.md#obsolete-security-policies) |
+| A ServerNonce outside 32 to 128 bytes is `Bad_NonceInvalid` | Update the peer |
+| RSA certificates of opc.https servers with KeyUsage need KeyEncipherment | Issue the certificate again |
+
+### opc.https
+
+Its endpoints have the mode Sign, or None with policy None; SignAndEncrypt is not
+offered, TLS encrypts. A policy with SignAndEncrypt alone is left out, and `Start` fails
+when opc.https has no policy left: enable Sign for it. Clients with
+`SecurityMode(SignAndEncrypt)` or a saved endpoint select the endpoint again
+(`SecurityFromEndpoint`). `sks.EndpointDialer`, `sks.PushDialer` and `fxcm.RemoteSKS`,
+which need SignAndEncrypt, use opc.tcp or opc.wss.
+
+### Users and sessions
+
+| Change | What to do |
+|---|---|
+| An issued token under an RSA policy is sent as an RsaEncryptedSecret | Upgrade client and server together |
+| A password or an issued token in clear text is refused with the mode Sign | Offer a SecurityPolicy for the user token policy, or use SignAndEncrypt |
+| When an issued token expires, the session becomes anonymous, or is closed when its endpoint has no Anonymous token | Renew it: `opcua.AuthIssuedTokenSource` |
+| An anonymous session does not move to another channel with the mode Sign; TransferSubscriptions checks the application or the user | Use a user identity, or SignAndEncrypt. The client creates the subscriptions again otherwise |
+
+### Server applications
+
+| Change | What to do |
+|---|---|
+| The requests of different sessions are handled in parallel | Make handlers safe for concurrent calls. `Server.RegisterSerialMethod` serializes one Method, `server.WithParallelSessions(false)` all services |
+| `AccessController.CheckRead` is called for samples and Publish responses, outside of requests | Make it safe for concurrent calls, and fast |
+| Call checks the arguments: a wrong type is `Bad_InvalidArgument` with a result for each argument | Read InputArgumentResults |
+| A request without operations is `Bad_NothingToDo`; a Variable without a value is `Bad_NoValue` | Adapt clients that looked for other codes |
+| TranslateBrowsePathsToNodeIds compares the namespace of a TargetName | Give each element the namespace of the BrowseName |
+| `EmitBaseEvent` gives EventId, EventType, Time, ReceiveTime and Message a value; Severity is 1 to 1000 | None, unless you compared them |
+| Model change events are on for nodes with a NodeVersion | None |
+
+### Client applications
+
+| Change | What to do |
+|---|---|
+| One Publish request per subscription and one more are outstanding, at most `opcua.MaxPublishRequests` (10) | Lower it for a server with few requests |
+| An idle session is kept alive with a Read of the server state | None |
+| Requests are split by the OperationLimits of the server | None |
+
+### PubSub and UAFX
+
+Before the upgrade, run `pubsub.Validate` of the new version on every stored
+configuration and correct what it reports ([before an upgrade](pubsub.md#before-an-upgrade)):
+
+- QoS (DatagramQos, QosCategory), TransportSettings, MessageSettings and other objects that the
+  runtime does not execute are refused with `Bad_ConfigurationError`; they were ignored
+  ([TransportSettings](pubsub.md#transportsettings));
+- a RequestedDeliveryGuarantee NotSpecified on a broker transport is refused: set BestEffort;
+- duplicate WriterGroupIds and DataSetWriterIds of a PublisherId are refused, and data on
+  the discovery address 224.0.2.14;
+- a publisher or a server with an invalid configuration, one in its store included, does
+  not start.
+
+On the wire, sequence numbers start at 0, and field names of the JSON mapping and of UAFX
+structures in JSON and XML are those of the specification: upgrade JSON publishers and
+subscribers together.
+
+## To v1.35.0 and earlier
+
+| Version | What stops working | What to do |
+|---|---|---|
+| v1.35.0 | Sign-only channels of the NIST and Brainpool ECC policies derive other keys | Upgrade both sides, or `ECCSignLegacyKeyLength` |
+| v1.33.0 | A GetEndpoints answer that differs from the endpoints of the session | `opcua.DiscoveredEndpoints` with the right list, or `opcua.InsecureSkipDiscoveredEndpointsCheck` for a server known to differ |
+| v1.32.0 | Stricter server limits | Read the limits in the [server guide](server-guide.md#capacities) |
+| v1.29.0 | Clients and servers without security, clients without a trust list | `InsecureNoSecurity` where that is meant, `TrustedCertificates` elsewhere |
+| v1.6.0, v1.5.0 | See "Behaviour changes" in their release notes | |
+| v1.0.2, v1.0.1 | Exported names | The migration guides in their release notes |

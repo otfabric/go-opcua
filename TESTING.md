@@ -15,10 +15,19 @@ How to run each tier. How to work with the suites: [CONTRIBUTING.md](CONTRIBUTIN
 | Fuzz | `make fuzz` (`FUZZTIME`, default 10s; targets discovered) | none | yes, 10s per target, about 16 minutes in all |
 | Benchmarks | `make bench` | none | no |
 | Interop | `make interop`, `make interop-shard SHARD=n SHARDS=m` | Docker | Interop workflow |
+| Examples | `go test ./examples/...` | none | yes, `examples` job |
 | Cross-compile | `make cross` | none | no |
 | Generated code | `make check-gen` | none | yes, `gen-drift` job |
 
 `go test ./...` does not run the tiers behind the `integration` and `interop` build tags.
+
+## What the suites cover
+
+- **Chaos and parallelism tests** (Go client vs Go server in one process, no Docker; part of `go test ./...` with a short fault phase): `make chaos` runs them with a 30 s fault phase per scenario (`CHAOS_DURATION`, `CHAOS_SEED`, `CHAOS_LOG`). `chaos/` covers the unsecured state machines, `chaos/secure` the RSA, ECC and AEAD security policies (incl. bit flips, replayed, lost and reordered chunks), `chaos/datachange` DataChangeFilter and sampling, `chaos/reverse` reverse connect, `chaos/discovery` the LDS, registration and mDNS, `chaos/codec` the JSON / XML codecs and the shared NodeSet values, `chaos/certmgmt` push certificate management, `chaos/gdspull` the Global Discovery Server and the pull client, `chaos/pubsub` PubSub over lossy UDP and in-memory networks, Ethernet, MQTT 3.1.1 / 5.0 and AMQP 1.0 broker faults, key rotation and the SKS, chunks, discovery, Actions and diagnostics, and many runtimes on shared brokers, `chaos/uafx` the OPC UA FX inspection under connection faults and model changes and the connection Methods in parallel and under faults. Every randomized scenario logs its seed and the command that replays it; see [`chaos/doc.go`](chaos/doc.go).
+- **Fuzz tests**: `ua/fuzz_test.go`, `ua/codec_fuzz_test.go` (JSON and XML decoders), `uasc/fuzz_test.go`, `uacp/fuzz_test.go`, the WebSocket framing, messages and handshake (`internal/websocket`), JSON service messages (`uasc`), HTTPS request bodies, binary and JSON (`server`), the condition state machine and condition events (`server`, `opcua`), trust list updates and encodings (`server`, `gds`), certificates, signing requests, CRLs and PFX files (`uapolicy`), mDNS messages and discovery URLs (`internal/mdns`); PubSub: the UADP, JSON, chunk, discovery and Action decoders (`pubsub/uadp`, `pubsub/jsonmsg`), the runtime receive path and connection validation (`chaos/pubsub`), the MQTT and AMQP clients (`internal/mqtt`, `internal/amqp`) and the Ethernet frame, URL and BPF parsers (`pubsub/transport/eth`); OPC UA FX: `uafx.Inspect` against a hostile server, the UAFX structures and the EstablishConnections arguments (`uafx`) and the reader and namespace mapping of NodeSet documents (`internal/nodeset`).
+- **Conformance tests** (part of `go test ./...`): the go-opcua client against an in-process go-opcua server over a loopback secure channel, in `conformance/` and its packages `addrspace`, `subscription`, `session`, `security`, `transport`, `history`, `alarms`, `certmgmt`, `discovery`, `pubsub` and `eccext` (see [`conformance/doc.go`](conformance/doc.go)); `conformance/matrix_test.go` fails when an exported client method or a client or server option is exercised by none of them.
+- **PubSub end to end**: `conformance/pubsub/pubsub_*_test.go` run server-to-server PubSub configured by OPC UA clients through the PublishSubscribe methods, over UDP (plain, secured, chunked), MQTT 5.0, AMQP 1.0 and an in-memory Ethernet link, with discovery and diagnostics read through a client.
+- **Examples**: the Example functions of the packages are part of `go test ./...`; the programs of `examples/` and their smoke tests run in the `examples` job, with a test that the quick start of the README is the code of `examples/quickstart`.
 
 ## Environment variables
 

@@ -7,14 +7,13 @@ peer entry comes from the interop suite ([INTEROP.md](../INTEROP.md)): the
 test that found it skips with the reason or pins the behaviour, and the
 ledger row says `unsupported` with the same reason.
 
-Versions: the entries were checked against go-opcua v1.31.0 (2026-11-12; the
-interop suite last passed on main on 2026-11-07, after v1.31.0) and open62541
-1.5.10, Eclipse Milo 1.1.8, async-opcua 0.19.0, UA-.NETStandard 2.0.2,
-node-opcua 2.189.0 and opcua-asyncio (`asyncua`) 2.1.0, as packaged by
-opcua-interop v0.22.1, and have not been checked again since, except: v1.42.0
-(checked 2026-11-27) removed the entries on triggering links, which a
-recreated subscription now gets back, and on raw history deletes, which now
-exclude the end time as a raw read does.
+Versions: the peers are open62541 1.5.10, Eclipse Milo 1.1.8, async-opcua
+0.19.0, UA-.NETStandard 2.0.2, node-opcua 2.189.0 and opcua-asyncio
+(`asyncua`) 2.1.0, as packaged by opcua-interop v0.22.1. The interop suite runs
+against them for every pull request that changes code: a test that pins a
+deviation fails when the peer no longer has it, one that skips does not. The
+entries were last read one by one against go-opcua v1.31.0 (2026-11-12);
+v1.42.0 removed two of them, on triggering links and on raw history deletes.
 
 ## What go-opcua does not implement
 

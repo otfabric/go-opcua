@@ -65,14 +65,29 @@ func main() {
 ### With Security
 
 ```go
-c, _ := opcua.NewClient("opc.tcp://server:4840",
-    opcua.SecurityPolicy("Basic256Sha256"),
-    opcua.SecurityMode(ua.MessageSecurityModeSignAndEncrypt),
+endpoints, err := opcua.GetEndpoints(ctx, "opc.tcp://server:4840")
+if err != nil {
+    log.Fatal(err)
+}
+ep, err := opcua.SelectEndpoint(endpoints, "", ua.MessageSecurityModeSignAndEncrypt, cert)
+if err != nil {
+    log.Fatal(err)
+}
+c, err := opcua.NewClient("opc.tcp://server:4840",
+    opcua.SecurityFromEndpoint(ep, ua.UserTokenTypeUserName),
     opcua.Certificate(cert),
     opcua.PrivateKey(key),
+    opcua.TrustedCertificates(serverCert), // or TrustList, with revocation lists
     opcua.AuthUsername("user", "password"),
 )
 ```
+
+Four things make a secured connection: the endpoint (its policy, mode and server
+certificate), the certificate and key of the client, the certificates the client trusts,
+and a server that trusts the client. With `SecurityPolicy` and `SecurityMode` in place
+of `SecurityFromEndpoint`, `RemoteCertificate` gives the certificate of the server.
+`opcua.WithDefaultCertificate` creates the certificate of the client when there is none;
+the [quick start](../README.md#quick-start) has a complete program.
 
 The ECC policies (`ECC_nistP256`, `ECC_curve25519`, `ECC_brainpoolP256r1`,
 `ECC_curve448`, ...) take an ECC certificate with `PrivateKeySigner` or
@@ -81,10 +96,10 @@ The ECC policies (`ECC_nistP256`, `ECC_curve25519`, `ECC_brainpoolP256r1`,
 ### With Auto-Reconnection
 
 ```go
-c, _ := opcua.NewClient("opc.tcp://server:4840",
-    opcua.AutoReconnect(true),
-    opcua.ReconnectInterval(5 * time.Second),
-)
+c, err := opcua.NewClient("opc.tcp://server:4840", append(opts, // as above
+    opcua.AutoReconnect(true), // the default
+    opcua.ReconnectInterval(5*time.Second),
+)...)
 ```
 
 ### Endpoint Discovery
@@ -104,10 +119,11 @@ if err != nil {
 }
 
 // Connect with auto-configured security
-c, _ := opcua.NewClient(ep.EndpointURL,
+c, err := opcua.NewClient(ep.EndpointURL,
     opcua.SecurityFromEndpoint(ep, ua.UserTokenTypeAnonymous),
     opcua.Certificate(cert),
     opcua.PrivateKey(key),
+    opcua.TrustedCertificates(serverCert),
 )
 ```
 
@@ -1878,9 +1894,9 @@ needs a session with the SecurityAdmin role over SignAndEncrypt:
 
 ```go
 c, _ := opcua.NewClient(endpoint,
-    opcua.SecurityPolicy(ua.SecurityPolicyURIBasic256Sha256),
-    opcua.SecurityMode(ua.MessageSecurityModeSignAndEncrypt),
+    opcua.SecurityFromEndpoint(ep, ua.UserTokenTypeUserName), // SignAndEncrypt
     opcua.Certificate(cert), opcua.PrivateKey(key),
+    opcua.TrustedCertificates(serverCert),
     opcua.AuthUsername("secadmin", password),
 )
 _ = c.Connect(ctx)

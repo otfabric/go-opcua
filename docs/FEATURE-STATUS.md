@@ -1,6 +1,6 @@
 # Feature status
 
-What go-opcua implements and how each area is verified. Status: v1.29.1, interop ledger pinned to opcua-interop v0.22.1. The sources of truth are the service matrix in the [README](../README.md#service-support-matrix) and the ledger [interop/COVERAGE.md](../interop/COVERAGE.md); this page summarises them per area. What is out of scope or unverified is in [LIMITATIONS.md](../LIMITATIONS.md).
+What go-opcua implements and how each area is verified. Status: v1.43.0, interop ledger pinned to opcua-interop v0.22.1. The sources of truth are the service matrix in the [features](features.md#service-support-matrix) and the ledger [interop/COVERAGE.md](../interop/COVERAGE.md); this page summarises them per area. What is out of scope or unverified is in [LIMITATIONS.md](../LIMITATIONS.md).
 
 Nothing here is a conformance claim: no OPC Foundation certification has been attempted.
 
@@ -34,12 +34,12 @@ The columns count ledger capabilities against open62541 and Eclipse Milo, the tw
 | Node management | 5 | 5 | 2 | 0 |
 | PubSub | 35 | 30 | 29 | 5 |
 | Query | 2 | 0 | 0 | 2 |
-| Security | 63 | 58 | 58 | 4 |
+| Security | 63 | 58 | 59 | 3 |
 | Session | 4 | 3 | 3 | 0 |
 | Subscriptions | 28 | 22 | 15 | 0 |
 | Transport | 8 | 4 | 3 | 4 |
 | View | 2 | 2 | 2 | 0 |
-| **Total** | **251** | **180** | **199** | **25** |
+| **Total** | **251** | **180** | **200** | **24** |
 
 OPC UA FX (Part 81) is not in the ledger: go-opcua reads (`uafx.Inspect`) and serves (`uafx/fxserver`) its information model and establishes and closes connections with PubSub and ControlGroups, tested Go to Go only, since none of the pinned references of opcua-interop implements UAFX; the ConnectionManager (`uafx/fxcm`: validation, files, edit, and a `Manager` that establishes, enables, disables and removes the Connections of ConnectionConfigurationSets, unicast and multicast) is served on a server by `fxserver.EnableConnectionManager` with its sets, EditConnectionConfigurationSets, ProcessConnectionConfigurationSets, events and file (F.3). Persistence (design docs/design/uafx-persistent-connections.md, stages C3.1–C3.3, Go to Go only): persistent ConnectionEndpoints restored by the AutomationComponent after a restart (`ConnectionOptions.Store`), and a ConnectionManager that keeps its sets, endpoint records and run journal (`Options.Store`), re-proves its records after a restart, completes the work it owes through Process and Reconcile and keeps proven endpoints in place; crash-tested by killing a subprocess at each failure window of the journal ([docs/uafx.md](uafx.md#persistence-of-the-connectionmanager)).
 

@@ -566,13 +566,6 @@ Not done after that: priority on the wire (a
 PriorityMappingTable of OPC 10000-22 mapping PriorityLabels to DSCP or
 PCP).
 
-## Release housekeeping
-
-- v1.43.0: the section in RELEASE.md carries `**Status:** draft`, which docsync
-  (v0.6.1) accepts without a time limit and the Release workflow (otfabric/.github
-  v3.9.0) refuses to publish. The PR that finalizes the notes removes the line;
-  the version is then to be tagged within a day of its merge.
-
 ## Access control follow-up
 
 - The mandatory roles of a session (Part 3 §4.9.1, Part 18 §4.3), Anonymous,

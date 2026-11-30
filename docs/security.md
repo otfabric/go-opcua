@@ -11,7 +11,7 @@ OPC-UA security operates at the transport level using a two-phase key exchange:
 1. **Asymmetric handshake** — `OpenSecureChannel` signed with the RSA or ECC application certificate to establish trust and exchange nonces
 2. **Symmetric session** — message protection (AES-CBC with HMAC, or AES-GCM / ChaCha20-Poly1305 for the AEAD policies) with keys derived from the exchanged nonces
 
-The library handles this automatically. You configure certificates, policies, and authentication modes; the protocol layers do the rest.
+The library handles this automatically. You configure certificates, policies, and authentication modes; the protocol layers do the rest. What an upgrade from an earlier version needs is in [upgrading.md](upgrading.md).
 
 ---
 
@@ -93,11 +93,11 @@ Nothing about this shows in the API beyond the key type: pick the policy, supply
 ```go
 // Client: an ECDSA key instead of an RSA key.
 c, _ := opcua.NewClient(endpoint,
-    opcua.SecurityPolicy("ECC_nistP256"),
-    opcua.SecurityMode(ua.MessageSecurityModeSignAndEncrypt),
+    opcua.SecurityFromEndpoint(ep, ua.UserTokenTypeUserName), // an ECC_nistP256 endpoint
     opcua.CertificateFile("client-ecc.crt"),
     opcua.PrivateKeyFile("client-ecc.key"),   // PKCS #8 or SEC 1 ("EC PRIVATE KEY")
     opcua.AuthUsername("operator", "s3cret"), // protected with an EccEncryptedSecret
+    opcua.TrustedCertificates(ca),
 )
 ```
 
@@ -144,8 +144,7 @@ A P-256 certificate therefore serves three policies and an Ed25519 certificate o
 ```go
 // Client: Curve25519 with an Ed25519 certificate (PKCS #8 key file).
 c, err := opcua.NewClient("opc.tcp://server:4840",
-    opcua.SecurityPolicy("ECC_curve25519"),
-    opcua.SecurityMode(ua.MessageSecurityModeSignAndEncrypt),
+    opcua.SecurityFromEndpoint(ep, ua.UserTokenTypeAnonymous), // an ECC_curve25519 endpoint
     opcua.CertificateFile("client-ed25519-cert.pem"),
     opcua.PrivateKeyFile("client-ed25519-key.pem"),
     opcua.TrustedCertificates(ca),
@@ -815,10 +814,10 @@ No credentials required. Use when the secure channel provides sufficient trust.
 // Client
 c, _ := opcua.NewClient(endpoint,
     opcua.AuthAnonymous(),
-    opcua.SecurityPolicy("Basic256Sha256"),
-    opcua.SecurityMode(ua.MessageSecurityModeSignAndEncrypt),
+    opcua.SecurityFromEndpoint(ep, ua.UserTokenTypeAnonymous), // ep from SelectEndpoint
     opcua.Certificate(cert),
     opcua.PrivateKey(key),
+    opcua.TrustedCertificates(serverCA),
 )
 
 // Server
@@ -842,10 +841,10 @@ With an RSA policy a password of at most 64 bytes is in the legacy format (Part 
 // Client
 c, _ := opcua.NewClient(endpoint,
     opcua.AuthUsername("operator", "s3cret"),
-    opcua.SecurityPolicy("Basic256Sha256"),
-    opcua.SecurityMode(ua.MessageSecurityModeSignAndEncrypt),
+    opcua.SecurityFromEndpoint(ep, ua.UserTokenTypeUserName), // ep from SelectEndpoint
     opcua.Certificate(cert),
     opcua.PrivateKey(key),
+    opcua.TrustedCertificates(serverCA),
 )
 
 // Server
@@ -865,10 +864,10 @@ Client presents a certificate for authentication, separate from the secure chann
 // Client
 c, _ := opcua.NewClient(endpoint,
     opcua.AuthCertificate(clientCert),
-    opcua.SecurityPolicy("Basic256Sha256"),
-    opcua.SecurityMode(ua.MessageSecurityModeSignAndEncrypt),
+    opcua.SecurityFromEndpoint(ep, ua.UserTokenTypeCertificate), // ep from SelectEndpoint
     opcua.Certificate(cert),
     opcua.PrivateKey(key),
+    opcua.TrustedCertificates(serverCA),
 )
 
 // Server
@@ -922,13 +921,13 @@ s, err := server.New(
 
 ### Development (No Security)
 
-For local development and testing only:
+For local development and testing only: nothing is signed, nothing is encrypted, and
+neither side is authenticated.
 
 ```go
 // Client
-c, _ := opcua.NewClient("opc.tcp://localhost:4840",
-    opcua.SecurityPolicy("None"),
-    opcua.SecurityMode(ua.MessageSecurityModeNone),
+c, err := opcua.NewClient("opc.tcp://localhost:4840",
+    opcua.InsecureNoSecurity(),
     opcua.AuthAnonymous(),
 )
 
@@ -942,28 +941,48 @@ s, err := server.New(
 
 ### Internal Network (Signed)
 
-For trusted networks where you want tamper detection without encryption overhead:
+For trusted networks where you want tamper detection without encryption overhead.
+The client needs the certificate of the server, which `SecurityFromEndpoint` takes
+from the endpoint (`opcua.RemoteCertificate` gives it by hand), and a trust list that
+it ends in:
 
 ```go
-c, _ := opcua.NewClient(endpoint,
-    opcua.SecurityPolicy("Basic256Sha256"),
-    opcua.SecurityMode(ua.MessageSecurityModeSign),
+endpoints, err := opcua.GetEndpoints(ctx, endpoint)
+if err != nil {
+    return err
+}
+ep, err := opcua.SelectEndpoint(endpoints, "Basic256Sha256", ua.MessageSecurityModeSign, cert)
+if err != nil {
+    return err
+}
+c, err := opcua.NewClient(endpoint,
+    opcua.SecurityFromEndpoint(ep, ua.UserTokenTypeAnonymous),
     opcua.Certificate(cert),
     opcua.PrivateKey(key),
-    opcua.AuthAnonymous(),
+    opcua.TrustedCertificates(serverCert),
 )
 ```
 
 ### Production (Full Security)
 
-For production environments with encryption and authentication:
+For production environments with encryption and authentication: the strongest
+endpoint both sides have, a trust list with the revocation lists of its CAs, and a
+user:
 
 ```go
-c, _ := opcua.NewClient(endpoint,
-    opcua.SecurityPolicy("Aes256_Sha256_RsaPss"),
-    opcua.SecurityMode(ua.MessageSecurityModeSignAndEncrypt),
+endpoints, err := opcua.GetEndpoints(ctx, endpoint)
+if err != nil {
+    return err
+}
+ep, err := opcua.SelectEndpoint(endpoints, "", ua.MessageSecurityModeSignAndEncrypt, cert)
+if err != nil {
+    return err
+}
+c, err := opcua.NewClient(endpoint,
+    opcua.SecurityFromEndpoint(ep, ua.UserTokenTypeUserName),
     opcua.Certificate(cert),
     opcua.PrivateKey(key),
+    opcua.TrustList(trustList), // *ua.TrustListDataType: certificates and CRLs
     opcua.AuthUsername("operator", password),
 )
 ```
@@ -1338,9 +1357,8 @@ one, every server certificate is rejected.
 // Load the CA certificate that signed the server's certificate
 caCert, _ := loadX509Cert("server-ca.pem")
 
-c, _ := opcua.NewClient(endpoint,
-    opcua.SecurityPolicy("Basic256Sha256"),
-    opcua.SecurityMode(ua.MessageSecurityModeSignAndEncrypt),
+c, err := opcua.NewClient(endpoint,
+    opcua.SecurityFromEndpoint(ep, ua.UserTokenTypeAnonymous), // from SelectEndpoint
     opcua.Certificate(clientCert),
     opcua.PrivateKey(clientKey),
     opcua.TrustedCertificates(caCert),
@@ -1611,8 +1629,7 @@ For development and testing with self-signed certificates where you don't have t
 
 ```go
 c, _ := opcua.NewClient(endpoint,
-    opcua.SecurityPolicy("Basic256Sha256"),
-    opcua.SecurityMode(ua.MessageSecurityModeSignAndEncrypt),
+    opcua.SecurityFromEndpoint(ep, ua.UserTokenTypeAnonymous),
     opcua.Certificate(cert),
     opcua.PrivateKey(key),
     opcua.InsecureSkipVerify(),

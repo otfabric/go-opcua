@@ -1,5 +1,10 @@
 # Bucket B decisions (post–gap-closure waves)
 
+A record of the decisions made with opcua-interop v0.5.0 to v0.8.2. The versions and
+digests below are those of that time; the suite is now pinned to the release in
+[INTEROP.md](../INTEROP.md), and the current state is in [COVERAGE.md](COVERAGE.md) and
+[GAPS.md](GAPS.md).
+
 Counts from `go run ./internal/cmd/render-interop-coverage -summary`.
 
 ## Publication
@@ -8,7 +13,7 @@ opcua-interop **v0.8.2** published:
 https://github.com/otfabric/opcua-interop/releases/tag/v0.8.2
 (release run https://github.com/otfabric/opcua-interop/actions/runs/40055105259)
 
-Pinned digests (multi-arch indexes) in `harness_test.go` / CI:
+Digests (multi-arch indexes) of v0.8.2:
 
 | Image | Digest |
 |---|---|

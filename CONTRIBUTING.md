@@ -65,6 +65,12 @@ Generators under `cmd/`:
 | `cmd/capability` | `schema/ServerCapabilities.csv` | `ua/server_capabilities_gen.go` |
 | `cmd/permissions` | `schema/Opc.Ua.NodeIds.permissions.csv` | `server/default_permissions_gen.go` |
 | `cmd/service` | `schema/Opc.Ua.Types.bsd` | `ua/enums_gen.go`, `ua/extobjs_gen.go`, `ua/service_gen.go`, `ua/register_extobjs_gen.go` |
+| `cmd/uafx` | the UAFX NodeSets in `schema/` | `uafx/types_gen.go`, `codec_gen.go`, `enums_gen.go`, `structs_gen.go`, `schema_gen_test.go` |
+| `cmd/methods` | the NodeSets of `schema/manifest.json` | the Method contracts of `uamethod`, `gds/gdsmethod`, `di/dimethod` and `uafx/fxmethod` |
+
+`cmd/id` also writes `gds/gdsid`, `di/diid`, `uafx/fxdataid`, `uafx/fxacid` and
+`uafx/fxcmid`, and `internal/cmd/profiles`, last, writes `docs/profiles.md` and
+`server/server_profiles_gen.go`.
 
 All generators use the shared naming formatter at `internal/goname` for
 idiomatic Go identifier normalization. A generator that reads a NodeSet2
@@ -112,7 +118,7 @@ publication date and RequiredModels of each model that changed.
 
 ## Error handling
 
-Prefer sentinel errors from `errors/sentinel.go` and wrap with `%w` so callers can use `errors.Is` / `errors.As`. Avoid the deprecated `errors.New` in the `errors` package for new code.
+Prefer sentinel errors from `errors/sentinel.go` and wrap with `%w` so callers can use `errors.Is` / `errors.As`.
 
 ## Documentation
 
@@ -120,6 +126,7 @@ When you change **public API signatures** (function parameters, return types, or
 
 - **[API.md](API.md)** — keep function and type signatures in sync.
 - **docs/*.md** — update any examples or prose that show the old signature (e.g. [docs/architecture.md](docs/architecture.md) for handler types, [docs/server-guide.md](docs/server-guide.md) and [docs/client-guide.md](docs/client-guide.md) for usage).
-- **[README.md](README.md)** — if it references the changed API.
+- **[README.md](README.md)** — if it references the changed API. Its quick start is the code of `examples/quickstart`; a test compares them.
+- **Examples** — a new capability gets an Example function in the test files of its package (`internal/testutil/examplekit` has a secured server and client), or a program in `examples/`, and a line in [examples/README.md](examples/README.md). Examples are secure by default; one without security says so.
 
 Also keep doc comments on exported symbols in sync with behavior.

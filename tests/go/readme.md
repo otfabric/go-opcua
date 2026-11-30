@@ -1,1 +1,4 @@
-this package is for testing the otfabric/go-opcua client against the otfabric/go-opcua server
+# Self-integration tests
+
+The Go client against the Go server in one process: `make selfintegration` (build tag
+`integration`). See [TESTING.md](../../TESTING.md).
