@@ -21,7 +21,7 @@ Documentation, examples and tests. One error of the client is clearer; the libra
 
 ### Removed
 
-- The example programs `crypto` (`security` has it), `server/server.go` (a bare uacp listener) and `server_test` (a server with obsolete security policies).
+- Three example programs: `crypto`, which `security` and `ExampleClient_DetachSession` replace; `server_test`, a server with obsolete security policies, which `quickstart/server` and `server.ExampleEnableSecurity` replace; `server/server.go`, which accepted one connection without speaking OPC UA. No API is removed.
 
 ### Fixed
 

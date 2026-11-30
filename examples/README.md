@@ -35,10 +35,12 @@ documentation: `uafx/*`, `pubsub/publisher` and `pubsub/subscriber`.
 |---|---|
 | Secured client and server, from nothing | [`quickstart/client`](quickstart/client/main.go), [`quickstart/server`](quickstart/server/main.go), [`pki`](pki/main.go); `Example_secure` |
 | Endpoints of a server, choice of policy and mode, user name, user certificate | [`security`](security/security.go), [`endpoints`](endpoints/endpoints.go); `ExampleAuthUsername` |
+| Server with several policies, modes and kinds of users | `server.ExampleEnableSecurity` |
 | Trust list with CA certificates and revocation lists | `ExampleTrustList`, `server.ExampleWithClientTrustList` |
 | Issued tokens (JWT) | `ExampleAuthIssuedTokenSource` |
 | Discovery: FindServers, FindServersOnNetwork, LDS | [`discovery`](discovery/discovery.go); `server.ExampleWithLocalDiscoveryServer` |
 | Reconnection and connection states | [`reconnect`](reconnect/reconnect.go); `ExampleAutoReconnect` |
+| A session moves to another channel: DetachSession, Dial, ActivateSession | `ExampleClient_DetachSession` |
 | Reverse connect | `ExampleReverseConnectListener` |
 | OPC UA JSON over HTTPS and WebSocket | `server.ExampleEnableUAJSON` |
 | Retries, metrics, logging | [`metrics`](metrics/metrics.go); `ExampleWithMetrics` |
