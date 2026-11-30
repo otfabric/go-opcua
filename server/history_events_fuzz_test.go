@@ -49,6 +49,11 @@ func FuzzHistoryEventDetails(f *testing.F) {
 		EventData: []*ua.HistoryEventFieldList{{EventFields: []*ua.Variant{ua.MustVariant([]byte("x")), ua.MustVariant(ua.NewNumericNodeID(0, id.BaseEventType)),
 			ua.MustVariant(evAt(3)), ua.MustVariant(uint16(5)), ua.MustVariant(ua.NewLocalizedText("m")), ua.MustVariant(nil)}}}}))
 	f.Add(byte(1), enc(&ua.UpdateEventDetails{NodeID: notifier, PerformInsertReplace: ua.PerformUpdateTypeReplace, Filter: sel}))
+	// With the mandatory fields of the BaseEventType.
+	all := ua.NewEventFilter().Select("EventType", "Time", "ReceiveTime", "Message", "Severity").Build()
+	f.Add(byte(1), enc(&ua.UpdateEventDetails{NodeID: notifier, PerformInsertReplace: ua.PerformUpdateTypeUpdate, Filter: all,
+		EventData: []*ua.HistoryEventFieldList{{EventFields: []*ua.Variant{ua.MustVariant(ua.NewNumericNodeID(0, id.BaseEventType)),
+			ua.MustVariant(evAt(3)), ua.MustVariant(nil), ua.MustVariant(ua.NewLocalizedText("m")), ua.MustVariant(uint16(5))}}}}))
 	f.Add(byte(2), enc(&ua.DeleteEventDetails{NodeID: notifier, EventIDs: [][]byte{[]byte("e1"), nil}}))
 	f.Add(byte(0), []byte("garbage"))
 	f.Fuzz(func(t *testing.T, kind byte, b []byte) {
