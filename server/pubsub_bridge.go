@@ -125,7 +125,7 @@ func (u *PubSubConfigurationUpdate) RevertMoves() ([]PubSubComponentMove, error)
 	if u.undoSKS != nil {
 		sks = &u.sksBefore
 		commit = func() error {
-			if err := f.m.s.commitSKS(u.sks, u.undoSKS); err != nil {
+			if err := f.m.s.commitSKS(u.sks, sks, u.undoSKS); err != nil {
 				return fmt.Errorf("server: revert the SecurityGroups and push targets: %w", revertError(err))
 			}
 			return nil

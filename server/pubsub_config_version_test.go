@@ -432,6 +432,111 @@ func TestPubSubConfigurationVersionSKS(t *testing.T) {
 	kept(true)
 }
 
+// TestPubSubConfigurationVersionSKSClosed: the file keeps the SecurityGroups and
+// push targets of a closed SecurityKeyService, and the ConfigurationVersion is the
+// same one, "the time of the last configuration change" (OPC 10000-14 §9.1.3.2),
+// also after a restart.
+func TestPubSubConfigurationVersionSKSClosed(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st, ks := &gvStore{keeps: true}, newKeyService(t)
+	var targets memTargets
+	var s *cfgSKS
+	var c *opcua.Client
+	start := func() {
+		s = startCfgSKS(t, ks, pubsubsec.KeyPusherConfig{Store: targets}, server.WithPubSubStore(st))
+		c = connect(t, s.url, basic256Sha256, signAndEncrypt, "alice")
+	}
+	read := func() *ua.PubSubConfiguration2DataType {
+		cfg, err := remote.New(c).ReadConfiguration(ctx)
+		require.NoError(t, err)
+		return cfg
+	}
+	update := func(file *ua.PubSubConfiguration2DataType, refs ...*ua.PubSubConfigurationRefDataType) (u *server.PubSubConfigurationUpdate) {
+		t.Helper()
+		require.Equal(t, ua.StatusOK, s.bridge(t, func(ctx context.Context) (sc ua.StatusCode) {
+			u, sc = s.srv.UpdatePubSubConfiguration(ctx, file, true, refs)
+			return sc
+		}))
+		require.True(t, u.ChangesApplied, "%v", u.ReferenceResults)
+		return u
+	}
+	add := []*ua.PubSubConfigurationRefDataType{remote.Ref(refAdd, refSG, 0, 0, 0), remote.Ref(refAdd, refTarget, 0, 0, 0)}
+	file := sgFile(fileGroup("g"))
+	file.PubSubKeyPushTargets = []*ua.PubSubKeyPushTargetDataType{fileTarget("urn:a", "g")}
+	start()
+	update(file, add...)
+	want := read()
+	require.Len(t, want.SecurityGroups, 2)
+	require.Len(t, want.PubSubKeyPushTargets, 1)
+	// same: a Method of the service notes what changed before it returns.
+	same := func() {
+		t.Helper()
+		call(t, c, groupsID, nid(id.PublishSubscribeSecurityGroupsAddSecurityGroupFolder), "f")
+		require.Equal(t, want, read())
+	}
+	same()
+	s.sks.Close()
+	same()
+	targets = memTargets{{PushTarget: s.p.PushTargets()[0].PushTarget, SecurityGroups: []string{"g"}}}
+	require.NoError(t, s.srv.Close())
+	start()
+	same()
+
+	// What the application does after Close is not in the file.
+	s.sks.Close()
+	require.NoError(t, s.p.RemovePushTarget("urn:a"))
+	s.sks.Close()
+	same()
+	require.NoError(t, s.srv.Close())
+
+	// Close during a CloseAndUpdate that changes the service.
+	start()
+	cancel := ks.OnChange(func(pubsubsec.GroupEvent) { s.sks.Close() })
+	u := update(sgFile(fileGroup("h")), add[0])
+	cancel()
+	before := want
+	want = read()
+	require.Greater(t, want.ConfigurationVersion, before.ConfigurationVersion)
+	require.Len(t, want.SecurityGroups, 3)
+	same()
+	// Its Revert brings back what the file had.
+	require.NoError(t, u.Revert())
+	got := read()
+	require.Greater(t, got.ConfigurationVersion, want.ConfigurationVersion)
+	require.Equal(t, before.SecurityGroups, got.SecurityGroups)
+	want = got
+	same()
+}
+
+// TestPubSubConfigurationVersionSKSCloses: a SecurityKeyService that is closed
+// while CloseAndUpdate changes it keeps what the ConfigurationVersion is of.
+func TestPubSubConfigurationVersionSKSCloses(t *testing.T) {
+	t.Parallel()
+	for i := range 10 {
+		s := startCfgSKS(t, newKeyService(t), pubsubsec.KeyPusherConfig{})
+		c := connect(t, s.url, basic256Sha256, signAndEncrypt, "alice")
+		done := make(chan struct{})
+		var u *server.PubSubConfigurationUpdate
+		require.Equal(t, ua.StatusOK, s.bridge(t, func(ctx context.Context) (sc ua.StatusCode) {
+			go func() {
+				defer close(done)
+				time.Sleep(time.Duration(i) * 50 * time.Microsecond)
+				s.sks.Close()
+			}()
+			u, sc = s.srv.UpdatePubSubConfiguration(ctx, sgFile(fileGroup("g")), false, []*ua.PubSubConfigurationRefDataType{remote.Ref(refAdd, refSG, 0, 0, 0)})
+			return sc
+		}))
+		<-done
+		cfg, err := remote.New(c).ReadConfiguration(context.Background())
+		require.NoError(t, err)
+		require.Equal(t, u.ChangesApplied, len(cfg.SecurityGroups) == 2)
+		call(t, c, groupsID, nid(id.PublishSubscribeSecurityGroupsAddSecurityGroupFolder), "f")
+		require.Equal(t, cfg.ConfigurationVersion, configVersion(t, c))
+		require.NoError(t, s.srv.Close())
+	}
+}
+
 // TestPubSubConfigurationVersionStore: the ConfigurationVersion survives a
 // restart; a change the store refused has none.
 func TestPubSubConfigurationVersionStore(t *testing.T) {

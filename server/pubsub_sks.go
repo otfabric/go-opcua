@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
@@ -74,6 +75,8 @@ type SecurityKeyService struct {
 	ns     *NodeNameSpace
 	cancel func()
 	push   *pushTargets // nil without SKSKeyPusher
+
+	kept atomic.Pointer[sksContent] // of a closed service, see Close
 
 	mu      sync.Mutex
 	groups  map[string]*Node // SecurityGroupId -> SecurityGroup node
@@ -348,15 +351,46 @@ func (s *Server) sksOptions(opts []SKSOption) sksOptions {
 
 // Close detaches the server from the KeyService and the KeyPusher: groups
 // and push targets added or removed later no longer change the address
-// space, and CloseAndUpdate does not change them. The methods stay
+// space, and CloseAndUpdate does not change them. The PubSubConfiguration
+// file keeps those it has, with its ConfigurationVersion, "the time of the
+// last configuration change" (Part 14 §9.1.3.2). The methods stay
 // registered, and the KeyPusher stays open.
 func (h *SecurityKeyService) Close() {
-	h.srv.ps.sks.CompareAndSwap(h, nil)
 	if h.cancel != nil {
 		h.cancel()
 	}
 	if h.push != nil {
 		h.push.cancel()
+	}
+	if c := h.live(); h.kept.CompareAndSwap(nil, c) {
+		// A CloseAndUpdate that committed before this is in live, one that
+		// commits later stores its own (keep).
+		h.kept.CompareAndSwap(c, h.live())
+	}
+	h.srv.notePubSubSoon() // what changed before
+}
+
+// closed reports whether Close was called.
+func (h *SecurityKeyService) closed() bool { return h.kept.Load() != nil }
+
+// content is what the PubSubConfiguration file has of the service.
+func (h *SecurityKeyService) content() *sksContent {
+	if c := h.kept.Load(); c != nil {
+		return c
+	}
+	return h.live()
+}
+
+// live is content of the KeyService and the KeyPusher now.
+func (h *SecurityKeyService) live() *sksContent {
+	return &sksContent{groups: h.securityGroups(), targets: h.pushTargets()}
+}
+
+// keep makes c what a closed service keeps, after a CloseAndUpdate that began
+// before Close or the Revert of one.
+func (h *SecurityKeyService) keep(c *sksContent) {
+	if h.closed() {
+		h.kept.Store(c)
 	}
 }
 

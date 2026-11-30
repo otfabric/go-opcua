@@ -5721,6 +5721,8 @@ type SecurityKeyService struct {
 
 	// nil without SKSKeyPusher
 
+	// of a closed service, see Close
+
 	// SecurityGroupId -> SecurityGroup node
 	// escaped folder path -> SecurityGroupFolder node
 
@@ -5735,7 +5737,7 @@ SecurityKeyService is a KeyService published in the address space of a server by
 func (h *SecurityKeyService) Close()
 ```
 
-Close detaches the server from the KeyService and the KeyPusher: groups and push targets added or removed later no longer change the address space, and CloseAndUpdate does not change them. The methods stay registered, and the KeyPusher stays open.
+Close detaches the server from the KeyService and the KeyPusher: groups and push targets added or removed later no longer change the address space, and CloseAndUpdate does not change them. The PubSubConfiguration file keeps those it has, with its ConfigurationVersion, "the time of the last configuration change" (Part 14 §9.1.3.2). The methods stay registered, and the KeyPusher stays open.
 
 #### func (SecurityKeyService) KeyService
 
