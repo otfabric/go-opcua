@@ -96,12 +96,53 @@ func (s *Server) kindOf(nid *ua.NodeID) (kind dataTypeKind, union bool) {
 	return kindOther, false
 }
 
-// defaultBinaryEncoding returns the DataTypeEncoding of n with the
-// BrowseName 0:"Default Binary" (OPC 10000-3 §5.8.3: "Each concrete
-// Structured DataType shall point to at least one DataTypeEncoding Object
-// with the BrowseName "Default Binary" or "Default XML" having the
-// NamespaceIndex 0"), nil if it has none.
-func (s *Server) defaultBinaryEncoding(n *Node) *ua.NodeID {
+// The BrowseNames of the DataTypeEncoding Objects.
+const (
+	defaultBinary = "Default Binary"
+	defaultXML    = "Default XML"
+)
+
+// dataTypeEncodings are the HasEncoding References of the address space, for
+// the JSON messages (OPC 10000-6 §5.4.2.16).
+type dataTypeEncodings struct{ s *Server }
+
+// DataTypeOf is [ua.DataTypeEncodings].
+func (e dataTypeEncodings) DataTypeOf(encodingID *ua.NodeID) *ua.NodeID {
+	n := e.s.Node(encodingID)
+	if n == nil || n.NodeClass() != ua.NodeClassObject {
+		return nil
+	}
+	return encodedDataType(n)
+}
+
+// EncodingOf is [ua.DataTypeEncodings].
+func (e dataTypeEncodings) EncodingOf(dataTypeID *ua.NodeID, encodingMask byte) *ua.NodeID {
+	n := e.s.Node(dataTypeID)
+	if n == nil || n.NodeClass() != ua.NodeClassDataType {
+		return nil
+	}
+	if encodingMask == ua.ExtensionObjectXML {
+		return e.s.defaultEncoding(n, defaultXML)
+	}
+	return e.s.defaultEncoding(n, defaultBinary)
+}
+
+// encodedDataType returns the DataType of a DataTypeEncoding Object, the source of
+// its inverse HasEncoding Reference, nil if it has none.
+func encodedDataType(n *Node) *ua.NodeID {
+	for _, r := range n.refsSnapshot() {
+		if r != nil && !r.IsForward && standardID(r.ReferenceTypeID) == id.HasEncoding && r.NodeID != nil {
+			return r.NodeID.NodeID
+		}
+	}
+	return nil
+}
+
+// defaultEncoding returns the DataTypeEncoding of n with the BrowseName name of
+// namespace 0 (OPC 10000-3 §5.8.3: "Each concrete Structured DataType shall
+// point to at least one DataTypeEncoding Object with the BrowseName "Default
+// Binary" or "Default XML" having the NamespaceIndex 0"), nil if it has none.
+func (s *Server) defaultEncoding(n *Node, name string) *ua.NodeID {
 	n.mu.RLock()
 	var targets []*ua.NodeID
 	for _, r := range n.refs {
@@ -118,7 +159,7 @@ func (s *Server) defaultBinaryEncoding(n *Node) *ua.NodeID {
 		if enc == nil {
 			continue
 		}
-		if bn := enc.BrowseName(); bn != nil && bn.NamespaceIndex == 0 && bn.Name == "Default Binary" {
+		if bn := enc.BrowseName(); bn != nil && bn.NamespaceIndex == 0 && bn.Name == name {
 			return t
 		}
 	}
@@ -271,7 +312,7 @@ func (d *definitionImport) enumDefinition(def *nodeset.Definition) (*ua.Extensio
 func (d *definitionImport) structureDefinition(n *Node, nid *ua.NodeID, dt *nodeset.Node, super *ua.NodeID, union bool) (*ua.ExtensionObject, error) {
 	out := &ua.StructureDefinition{BaseDataType: super}
 	if !dt.IsAbstract {
-		out.DefaultEncodingID = d.s.defaultBinaryEncoding(n)
+		out.DefaultEncodingID = d.s.defaultEncoding(n, defaultBinary)
 	}
 
 	// The flags of Table F.13 over the inherited fields and the own ones.

@@ -11,6 +11,7 @@ import (
 	"github.com/otfabric/go-opcua/pubsub/message"
 	"github.com/otfabric/go-opcua/pubsub/transport"
 	"github.com/otfabric/go-opcua/pubsub/uadp"
+	"github.com/otfabric/go-opcua/ua"
 )
 
 // encoding is a message mapping.
@@ -64,11 +65,11 @@ type decodeOptions struct {
 	PublisherID     *message.PublisherID
 }
 
-func (o *decodeOptions) json(namespaces []string) *jsonmsg.DecodeOptions {
+func (o *decodeOptions) json(c jsonCodec) *jsonmsg.DecodeOptions {
 	if o == nil {
-		return &jsonmsg.DecodeOptions{NamespaceArray: namespaces}
+		return &jsonmsg.DecodeOptions{NamespaceArray: c.namespaces, Encodings: c.encodings}
 	}
-	return &jsonmsg.DecodeOptions{MetaData: o.MetaData, NamespaceArray: namespaces, DataSetWriterID: o.DataSetWriterID, PublisherID: o.PublisherID}
+	return &jsonmsg.DecodeOptions{MetaData: o.MetaData, NamespaceArray: c.namespaces, Encodings: c.encodings, DataSetWriterID: o.DataSetWriterID, PublisherID: o.PublisherID}
 }
 
 var errNoJSONMetaData = errors.New("pubsub: the UADP mapping announces DataSetMetaData with discovery messages")
@@ -130,13 +131,15 @@ func (uadpCodec) DecodeMetaData([]byte, *decodeOptions) (*jsonmsg.MetaDataMessag
 }
 
 // jsonCodec has the NamespaceArray of the NodeIds and QualifiedNames of the
-// runtime, whose JSON form has the namespace URIs (Part 6 §5.4.2.10, §5.4.2.14).
+// runtime, whose JSON form has the namespace URIs (Part 6 §5.4.2.10, §5.4.2.14),
+// and the encodings of its DataTypes (§5.4.2.16).
 type jsonCodec struct {
 	namespaces []string
+	encodings  ua.DataTypeEncodings
 }
 
 func (c jsonCodec) Encode(nm *message.NetworkMessage, opts *uadp.EncodeOptions) ([]byte, error) {
-	o := &jsonmsg.EncodeOptions{NamespaceArray: c.namespaces}
+	o := &jsonmsg.EncodeOptions{NamespaceArray: c.namespaces, Encodings: c.encodings}
 	if opts != nil {
 		o.MetaData = opts.MetaData
 	}
@@ -144,7 +147,7 @@ func (c jsonCodec) Encode(nm *message.NetworkMessage, opts *uadp.EncodeOptions) 
 }
 
 func (c jsonCodec) Decode(b []byte, opts *decodeOptions) (*message.NetworkMessage, error) {
-	nm, err := jsonmsg.Decode(b, opts.json(c.namespaces))
+	nm, err := jsonmsg.Decode(b, opts.json(c))
 	if err != nil {
 		return nil, err
 	}
@@ -173,17 +176,17 @@ func (jsonCodec) Overhead(*message.NetworkMessage, *uadp.EncodeOptions) (header,
 }
 
 func (c jsonCodec) EncodeMetaData(m *jsonmsg.MetaDataMessage) ([]byte, error) {
-	return jsonmsg.EncodeMetaData(m, &jsonmsg.EncodeOptions{NamespaceArray: c.namespaces})
+	return jsonmsg.EncodeMetaData(m, &jsonmsg.EncodeOptions{NamespaceArray: c.namespaces, Encodings: c.encodings})
 }
 
 func (c jsonCodec) DecodeMetaData(b []byte, opts *decodeOptions) (*jsonmsg.MetaDataMessage, error) {
-	return jsonmsg.DecodeMetaData(b, opts.json(c.namespaces))
+	return jsonmsg.DecodeMetaData(b, opts.json(c))
 }
 
 // defaultCodecs returns the codecs of the message mappings.
 func (p *PubSub) defaultCodecs(e encoding) codec {
 	if e == encJSON {
-		return jsonCodec{namespaces: p.namespaceArray()}
+		return jsonCodec{namespaces: p.namespaceArray(), encodings: p.dataTypeEncodings()}
 	}
 	return uadpCodec{namespaces: p.namespaceArray()}
 }

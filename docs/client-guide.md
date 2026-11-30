@@ -713,7 +713,9 @@ decodes a value on request. Over the UA JSON mappings of HTTPS and WebSockets
 the option also decodes the JSON bodies a server sends (OPC 10000-6 §5.4.2.16,
 §5.4.6 to §5.4.8), whose UaTypeId is the DataType; without it a response with a
 JSON body of a type without a Go type is refused (`Bad_DecodingError`), as it
-is with a DataType the client cannot resolve. A program that decodes JSON
+is with a DataType the client cannot resolve. A body in UA Binary or XML stays,
+with the DataType as TypeID if the client has not loaded it;
+`c.DecodeExtensionObjects` decodes a binary one. A program that decodes JSON
 itself gives `ua.DecodeJSON` the option `ua.WithDynamicTypes`. A
 DataTypeDictionary (the 1.03 mechanism) is not supported; see LIMITATIONS.md.
 

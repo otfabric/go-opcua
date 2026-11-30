@@ -21,7 +21,8 @@ import (
 // the TypeId that of the Default Binary encoding. A DataType the set does not have
 // as a Structure with a DefaultEncodingId, or for which types returns nil, stays an
 // error. A binary body in the JSON (UaEncoding 1) whose UaTypeId is such a DataType
-// gets the TypeId of its Default Binary encoding; it is not decoded.
+// gets the TypeId of its Default Binary encoding; it is not decoded. A Go type that
+// is registered with that encoding comes first.
 //
 // A field that the Compact form leaves out has its default value, but for a
 // mandatory array, which is nil.
@@ -43,9 +44,10 @@ func (d *jsonDecoder) dynamicType(dataTypeID *NodeID) (*DynamicTypes, *DynamicTy
 	if s == nil {
 		return nil, nil
 	}
-	t := s.Type(dataTypeID)
-	if t == nil || t.structure() == nil || nullNodeID(t.structure().DefaultEncodingID) {
-		return nil, nil
+	t := s.structureType(dataTypeID)
+	if t == nil {
+		// A peer that writes the encoding, which is never a DataType too.
+		t = s.TypeByEncoding(dataTypeID)
 	}
 	return s, t
 }

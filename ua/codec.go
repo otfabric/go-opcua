@@ -69,6 +69,7 @@ type codecOptions struct {
 	xmlRoot    string
 	xmlNoNS    bool
 	dynamic    func(*NodeID) *DynamicTypes
+	encodings  DataTypeEncodings
 }
 
 func newCodecOptions(opts []CodecOption) *codecOptions {

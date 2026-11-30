@@ -93,8 +93,8 @@ func (e *encoder) verboseMember(val json.RawMessage, md *ua.DataSetMetaDataType,
 	if f.BuiltInType == byte(ua.TypeIDExtensionObject) {
 		// "Structure using subtype of the DataType in the FieldMetaData" has
 		// its UaTypeId (Table 186).
-		ids := typeIDs(md, f, co)
-		return each(val, func(x json.RawMessage) json.RawMessage { return withoutTypeID(x, ids) })
+		id := typeID(md, f, co)
+		return each(val, func(x json.RawMessage) json.RawMessage { return withoutTypeID(x, id) })
 	}
 	if f.BuiltInType == byte(ua.TypeIDInt32) {
 		// "When an Enumeration is encoded in a Variant [...] the value is
@@ -125,42 +125,25 @@ func each(val json.RawMessage, f func(json.RawMessage) json.RawMessage) json.Raw
 	return b.Bytes()
 }
 
-// typeIDs returns the UaTypeIds of the Structure DataType of a field: its NodeId,
-// and the one of its encoding in the StructureDescription of md, which names the
-// body of a Go type without [ua.RegisterDataTypeInfo]. The NamespaceIndexes of md
-// are those of its own namespaces, if it has any.
-func typeIDs(md *ua.DataSetMetaDataType, f *ua.FieldMetaData, co []ua.CodecOption) [][]byte {
+// typeID returns the UaTypeId of the Structure DataType of a field, nil without one.
+// The NamespaceIndexes of md are those of its own namespaces, if it has any.
+func typeID(md *ua.DataSetMetaDataType, f *ua.FieldMetaData, co []ua.CodecOption) []byte {
 	if f.DataType == nil {
 		return nil
 	}
-	co = append(slices.Clone(co), ownNamespaces(md)...)
-	ids := make([][]byte, 0, 2)
-	add := func(n *ua.NodeID) {
-		if id, err := ua.EncodeJSON(n, co...); err == nil {
-			ids = append(ids, id)
-		}
-	}
-	add(f.DataType)
-	for _, d := range md.StructureDataTypes {
-		if d == nil || !f.DataType.Equal(d.DataTypeID) || d.StructureDefinition == nil {
-			continue
-		}
-		if enc := d.StructureDefinition.DefaultEncodingID; enc != nil && !enc.Equal(ua.NewTwoByteNodeID(0)) {
-			add(enc)
-		}
-	}
-	return ids
+	id, _ := ua.EncodeJSON(f.DataType, append(slices.Clone(co), ownNamespaces(md)...)...) // never fails for a NodeId
+	return id
 }
 
-// withoutTypeID is a structure without its UaTypeId if that is one of ids. The
-// fields of a body in another encoding stay (OPC 10000-6 §5.4.2.16 Table 40).
-func withoutTypeID(x json.RawMessage, ids [][]byte) json.RawMessage {
+// withoutTypeID is a structure without its UaTypeId if that is id. The fields of a
+// body in another encoding stay (OPC 10000-6 §5.4.2.16 Table 40).
+func withoutTypeID(x json.RawMessage, id []byte) json.RawMessage {
 	if kind(x) != '{' {
 		return x
 	}
 	ms, _ := objectMembers(x, math.MaxInt32)
 	t, ok := lookup(ms, "UaTypeId")
-	if !ok || !slices.ContainsFunc(ids, func(id []byte) bool { return bytes.Equal(t, id) }) {
+	if !ok || !bytes.Equal(t, id) {
 		return x
 	}
 	if _, encoded := lookup(ms, "UaEncoding"); encoded {

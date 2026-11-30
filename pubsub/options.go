@@ -133,6 +133,7 @@ type options struct {
 	inflateLimit    int
 	nonceForToken   bool
 	namespaces      func() []string
+	encodings       ua.DataTypeEncodings
 }
 
 // WithNonceSequencePerToken makes the receivers keep the last MessageNonce
@@ -173,6 +174,38 @@ func (p *PubSub) namespaceArray() (uris []string) {
 		p.protect("namespace array", func() { uris = p.opts.namespaces() })
 	}
 	return uris
+}
+
+// WithDataTypeEncodings sets the DataTypes of the encodings of the application and
+// back, for the ExtensionObjects in JSON messages, whose UaTypeId is the DataType
+// (Part 6 §5.4.2.16). The runtime knows those of Go types with a registered
+// DataTypeID and of the StructureDescriptions of the DataSetMetaData. The NodeIds
+// are those of the NamespaceArray ([WithNamespaceArray]), without which e is not
+// used. e is called while messages are encoded and decoded, and must not call the
+// runtime.
+func WithDataTypeEncodings(e ua.DataTypeEncodings) Option {
+	return func(o *options) { o.encodings = e }
+}
+
+// dataTypeEncodings are those of WithDataTypeEncodings, nil without any.
+func (p *PubSub) dataTypeEncodings() ua.DataTypeEncodings {
+	if p.opts.encodings == nil {
+		return nil
+	}
+	return protectedEncodings{p}
+}
+
+// protectedEncodings recovers from a panic of the application.
+type protectedEncodings struct{ p *PubSub }
+
+func (e protectedEncodings) DataTypeOf(encodingID *ua.NodeID) (n *ua.NodeID) {
+	e.p.protect("data type encodings", func() { n = e.p.opts.encodings.DataTypeOf(encodingID) })
+	return n
+}
+
+func (e protectedEncodings) EncodingOf(dataTypeID *ua.NodeID, encodingMask byte) (n *ua.NodeID) {
+	e.p.protect("data type encodings", func() { n = e.p.opts.encodings.EncodingOf(dataTypeID, encodingMask) })
+	return n
 }
 
 // WithDataSource sets the source of the values of PublishedDataItems.

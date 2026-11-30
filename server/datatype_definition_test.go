@@ -611,11 +611,54 @@ func TestDataTypeDefinition_Guards(t *testing.T) {
 	require.Equal(t, missing.String(), supertypeOf(dangling).String())
 	kind, _ := s.kindOf(missing)
 	require.Equal(t, kindOther, kind)
-	require.Nil(t, s.defaultBinaryEncoding(dangling))
+	require.Nil(t, s.defaultEncoding(dangling, defaultBinary))
 	require.Nil(t, attributeDefinition(nil))
 
 	d := &definitionImport{s: s, byID: map[string]*nodeset.Node{}, done: map[string]*ua.ExtensionObject{}}
 	eo, err := d.build(missing, &nodeset.Node{NodeID: missing.String()})
 	require.NoError(t, err)
 	require.Nil(t, eo)
+}
+
+// OPC 10000-6 §5.4.2.16 Table 40: the UaTypeId of a JSON message is the NodeId of
+// the DataType, of the HasEncoding References of the address space (OPC 10000-3
+// §5.8.3).
+func TestDataTypeEncodings(t *testing.T) {
+	s, ns, _ := importDefinitions(t, definitionDoc(
+		dataType(3001, "T", "i=22", `<Definition Name="1:T"><Field Name="A" DataType="Int32"/></Definition>`, 5001, "")+
+			dataType(3002, "U", "i=22", "", 0, "")+`
+  <UAObject NodeId="ns=1;i=5002" BrowseName="Default XML">
+    <DisplayName>Default XML</DisplayName>
+    <References>
+      <Reference ReferenceType="HasEncoding" IsForward="false">ns=1;i=3001</Reference>
+      <Reference ReferenceType="HasTypeDefinition">i=76</Reference>
+    </References>
+  </UAObject>`), 3)
+	n := func(i uint32) *ua.NodeID { return ua.NewNumericNodeID(ns, i) }
+	e := dataTypeEncodings{s}
+	for _, enc := range []uint32{5001, 5002} {
+		require.Equal(t, n(3001).String(), e.DataTypeOf(n(enc)).String())
+	}
+	require.Equal(t, n(5001).String(), e.EncodingOf(n(3001), ua.ExtensionObjectBinary).String())
+	require.Equal(t, n(5002).String(), e.EncodingOf(n(3001), ua.ExtensionObjectXML).String())
+	for _, i := range []uint32{3001, 3002, 9999} { // no encodings
+		require.Nil(t, e.DataTypeOf(n(i)))
+	}
+	require.Nil(t, e.DataTypeOf(ns0(id.ObjectsFolder)))
+	for _, i := range []uint32{5001, 3002, 9999} { // without encodings
+		require.Nil(t, e.EncodingOf(n(i), ua.ExtensionObjectBinary))
+		require.Nil(t, e.EncodingOf(n(i), ua.ExtensionObjectXML))
+	}
+
+	// In a response and a request.
+	uri := s.namespaceURIs()[ns]
+	eo := &ua.ExtensionObject{EncodingMask: ua.ExtensionObjectBinary, TypeID: &ua.ExpandedNodeID{NodeID: n(5001)}, Value: []byte{1, 0, 0, 0}}
+	b, err := s.encodeDirectResponse(&ua.ReadResponse{ResponseHeader: &ua.ResponseHeader{}, Results: []*ua.DataValue{DataValueFromValue(ua.MustVariant(eo))}}, true)
+	require.NoError(t, err)
+	const body = `,"UaEncoding":1,"UaBody":"AQAAAA=="`
+	require.Contains(t, string(b), `"UaTypeId":"nsu=`+uri+`;i=3001"`+body)
+	req, fault := s.decodeDirectRequest([]byte(`{"UaTypeId":"i=671","RequestHeader":{},"NodesToWrite":[{"NodeId":"i=1","AttributeId":13,"Value":{"UaType":22,"Value":{"UaTypeId":"nsu=`+uri+`;i=3001"`+body+`}}}]}`), true)
+	require.Nil(t, fault)
+	got := req.(*ua.WriteRequest).NodesToWrite[0].Value.Value.Value().(*ua.ExtensionObject)
+	require.Equal(t, n(5001).String(), got.TypeID.NodeID.String())
 }

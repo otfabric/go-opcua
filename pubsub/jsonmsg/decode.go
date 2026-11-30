@@ -374,7 +374,7 @@ func (d *decoder) payload(nm *message.NetworkMessage, dsm *message.DataSetMessag
 	if md != nil {
 		byName = d.fieldNames(md)
 	}
-	d.co = valueNamespaces(d.opts.NamespaceArray, md)
+	d.co = valueOptions(d.opts.NamespaceArray, d.opts.Encodings, md)
 	dsm.Fields = make([]*message.Field, 0, len(ms))
 	for i, m := range ms {
 		f := &message.Field{Index: uint16(i), Name: m.key}
@@ -530,13 +530,9 @@ func (d *decoder) rawValue(raw, dims json.RawMessage, md *ua.DataSetMetaDataType
 			value = each(raw, enumNumber)
 		}
 		if bt == byte(ua.TypeIDExtensionObject) {
-			// Structures without their UaTypeId: add the DataType, or the
-			// encoding a Go type is registered with.
-			for _, id := range typeIDs(md, fmd, d.co) {
+			// Structures without their UaTypeId.
+			if id := typeID(md, fmd, d.co); id != nil {
 				value = withTypeID(raw, id)
-				if v, err := d.typedValue(bt, value, dims); err == nil {
-					return v, nil
-				}
 			}
 		}
 		return d.typedValue(bt, value, dims)

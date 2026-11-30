@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"reflect"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/otfabric/go-opcua/id"
@@ -721,28 +722,31 @@ func (d *jsonDecoder) extensionObject(n *jsonNode) (*ExtensionObject, error) {
 				return nil, d.errorf("invalid base64 in ExtensionObject body")
 			}
 		}
-		if codecTypes.newByTypeID(typeID) == nil {
-			// "This is the NodeId of a DataType Node" (Table 40): the binary
-			// encoding has a NodeId of its own.
-			if _, t := d.dynamicType(typeID); t != nil {
-				typeID = t.structure().DefaultEncodingID
-			}
-		}
-		return binaryExtensionObject(typeID, raw)
+		return binaryExtensionObject(d.encodingOf(typeID, ExtensionObjectBinary), raw)
 	case 2:
 		s := ""
 		if !body.isNull() {
 			if s, err = d.text(body, "XmlElement"); err != nil {
 				return nil, err
 			}
+			// A ByteString (Table 40). Releases before v1.43.0 wrote the text, whose
+			// first character is none of base64.
+			if inPlace && !strings.HasPrefix(strings.TrimSpace(s), "<") {
+				raw, err := base64.StdEncoding.DecodeString(s)
+				if err != nil {
+					return nil, d.errorf("invalid base64 in ExtensionObject body")
+				}
+				s = string(raw)
+			}
 		}
+		typeID = d.encodingOf(typeID, ExtensionObjectXML)
 		x := XMLElement(s)
 		return &ExtensionObject{EncodingMask: ExtensionObjectXML, TypeID: &ExpandedNodeID{NodeID: typeID}, Value: &x}, nil
 	default:
 		return nil, d.errorf("invalid ExtensionObject encoding %d", encoding)
 	}
 
-	v := codecTypes.newByTypeID(typeID)
+	v := d.newByUaTypeID(typeID)
 	if v == nil {
 		s, t := d.dynamicType(typeID)
 		decimal := typeID.Equal(NewNumericNodeID(0, id.Decimal))
@@ -791,7 +795,11 @@ func binaryExtensionObject(typeID *NodeID, raw []byte) (*ExtensionObject, error)
 	if _, err := Decode(raw, v); err != nil {
 		if len(raw) == 0 {
 			// As ExtensionObject.Decode takes it.
-			return &ExtensionObject{EncodingMask: ExtensionObjectBinary, TypeID: &ExpandedNodeID{NodeID: typeID}, RawBody: raw}, nil
+			x := &ExtensionObject{EncodingMask: ExtensionObjectBinary, TypeID: ExtensionObjectTypeID(v), RawBody: raw}
+			if isNullExpandedNodeID(x.TypeID) { // a type without a binary encoding
+				x.TypeID = &ExpandedNodeID{NodeID: typeID}
+			}
+			return x, nil
 		}
 		// Like every error of the JSON and XML decoders this one wraps
 		// a StatusCode; the error of the binary decoder stays visible.

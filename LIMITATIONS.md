@@ -30,7 +30,8 @@ behaviour you may notice, and the deviations of peers are in
   ExtensionObject bodies. A JSON-encoded body (the UA JSON transports) is
   decoded with the option only, and one that cannot be decoded refuses the
   response, as it cannot be kept; the client sends the structures it decoded
-  as binary bodies (`UaEncoding` 1, OPC 10000-6 §5.4.2.16). An XML-encoded
+  as binary bodies (`UaEncoding` 1, OPC 10000-6 §5.4.2.16). The server refuses
+  a JSON-encoded body of a type without a Go type. An XML-encoded
   body stays as it is; binary bodies inside JSON and XML are decoded.
 - An ExtensionObject without a Go type is kept as it is (TypeId, encoding and
   body) and written back unchanged in UA Binary; this is a property of the
@@ -49,7 +50,11 @@ behaviour you may notice, and the deviations of peers are in
     OPC 10000-6 §5.1.11 makes null and empty the same.
   - A TypeId with a NamespaceUri that has no index becomes a String NodeId in
     JSON and XML (OPC 10000-6 §5.4.2.10); the 1.04 JSON form cannot be
-    decoded again then. JSON replaces invalid UTF-8 in an XML body.
+    decoded again then. The 1.04 form replaces invalid UTF-8 in an XML
+    body.
+  - The UaTypeId in JSON is the DataType (OPC 10000-6 §5.4.2.16). A TypeId whose
+    DataType is not known (`ua.WithDataTypeEncodings`) is written as it is, and
+    a UaTypeId whose encoding is not known becomes the TypeId.
   - An XML body goes into an XML document as the markup it is: text that is
     not well-formed makes the document invalid.
 - OPC UA FX (UAFX, OPC 10000-81): the information model, and

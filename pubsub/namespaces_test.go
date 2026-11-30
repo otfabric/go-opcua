@@ -11,6 +11,7 @@ import (
 
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/internal/testutil/mqttbroker"
+	"github.com/otfabric/go-opcua/pubsub/message"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -105,6 +106,55 @@ func TestNamespaceArrayPanic(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, p.namespaceArray())
 	require.Equal(t, uint64(1), p.panics.Load())
+}
+
+// testEncodings is the DataType and its encoding.
+type testEncodings [2]*ua.NodeID
+
+func (e testEncodings) DataTypeOf(n *ua.NodeID) *ua.NodeID {
+	if n.Equal(e[1]) {
+		return e[0]
+	}
+	panic("boom")
+}
+
+func (e testEncodings) EncodingOf(n *ua.NodeID, _ byte) *ua.NodeID {
+	if n.Equal(e[0]) {
+		return e[1]
+	}
+	panic("boom")
+}
+
+// WithDataTypeEncodings maps the UaTypeIds of JSON messages (OPC 10000-6 §5.4.2.16).
+// A panic of the application is counted, and the encoding not known.
+func TestDataTypeEncodings(t *testing.T) {
+	dt, enc := ua.NewNumericNodeID(1, 70301), ua.NewNumericNodeID(1, 70302)
+	p, err := New(nil, WithDataTypeEncodings(testEncodings{dt, enc}), WithNamespaceArray(func() []string { return []string{"http://opcfoundation.org/UA/", "urn:a"} }))
+	require.NoError(t, err)
+	c := p.defaultCodecs(encJSON)
+	for i, tc := range []struct {
+		typeID *ua.NodeID
+		doc    string
+	}{{enc, `"nsu=urn:a;i=70301"`}, {ua.NewNumericNodeID(1, 70303), `"nsu=urn:a;i=70303"`}} {
+		eo := &ua.ExtensionObject{EncodingMask: ua.ExtensionObjectBinary, TypeID: &ua.ExpandedNodeID{NodeID: tc.typeID}, Value: []byte{1}}
+		nm := &message.NetworkMessage{JSONMask: ua.JSONNetworkMessageContentMaskSingleDataSetMessage, Messages: []*message.DataSetMessage{{
+			JSONMask: ua.JSONDataSetMessageContentMaskFieldEncoding1 | ua.JSONDataSetMessageContentMaskFieldEncoding2,
+			Fields:   []*message.Field{{Name: "f", Value: &ua.DataValue{EncodingMask: ua.DataValueValue, Value: ua.MustVariant(eo)}}},
+		}}}
+		b, err := c.Encode(nm, nil)
+		require.NoError(t, err)
+		require.Contains(t, string(b), tc.doc)
+		for _, opts := range []*decodeOptions{nil, {}} {
+			got, err := c.Decode(b, opts)
+			require.NoError(t, err)
+			back := got.Messages[0].Fields[0].Value.Value.Value().(*ua.ExtensionObject)
+			require.Equal(t, tc.typeID.String(), back.TypeID.NodeID.String())
+		}
+		require.Equal(t, uint64(3*i), p.panics.Load())
+	}
+	p, err = New(nil)
+	require.NoError(t, err)
+	require.Nil(t, p.dataTypeEncodings())
 }
 
 // TestAnnouncedNamespaces: a Subscriber learns the Namespaces that the runtime

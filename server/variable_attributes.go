@@ -3,7 +3,6 @@
 package server
 
 import (
-	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -194,11 +193,8 @@ func (s *Server) structureDataType(eo *ua.ExtensionObject) *ua.NodeID {
 			if enc.NodeClass() == ua.NodeClassDataType {
 				return enc.ID() // as the JSON encoding has it (Part 6 §5.4.2.16)
 			}
-			for _, r := range enc.refsSnapshot() {
-				if r != nil && !r.IsForward && r.ReferenceTypeID != nil && r.ReferenceTypeID.Namespace() == 0 &&
-					r.ReferenceTypeID.IntID() == id.HasEncoding && r.NodeID != nil {
-					return r.NodeID.NodeID
-				}
+			if t := encodedDataType(enc); t != nil {
+				return t
 			}
 		}
 	}

@@ -107,7 +107,7 @@ func TestVerboseOwnNamespaces(t *testing.T) {
 	opaque := &ua.ExtensionObject{EncodingMask: ua.ExtensionObjectBinary, TypeID: &ua.ExpandedNodeID{NodeID: verbosePlainEnc}, Value: []byte{9, 0, 0, 0}}
 	described.Fields[0].ValueRank = -1
 	doc = encode(described, opaque)
-	require.JSONEq(t, `{"f":{"UaTypeId":"nsu=urn:types;i=70104","UaEncoding":1,"UaBody":"CQAAAA=="}}`, doc)
+	require.JSONEq(t, `{"f":{"UaTypeId":"nsu=urn:types;i=70103","UaEncoding":1,"UaBody":"CQAAAA=="}}`, doc)
 	got, err = decode(described, doc)
 	require.NoError(t, err)
 	require.Equal(t, &verbosePlain{X: 9}, got.(*ua.ExtensionObject).Value)
