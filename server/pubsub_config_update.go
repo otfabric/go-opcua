@@ -41,9 +41,10 @@ type configUpdate struct {
 	// fromFile is set when the SecurityKeyServices are checked.
 	fromFile bool
 
-	// authorize checks whether the caller may configure a PublishedDataSet, nil
-	// for anyone.
-	authorize func(*ua.PublishedDataSetDataType) ua.StatusCode
+	// authorize checks whether the caller may configure a PublishedDataSet, and
+	// authorizeReader a DataSetReader; nil for anyone.
+	authorize       func(*ua.PublishedDataSetDataType) ua.StatusCode
+	authorizeReader func(*ua.DataSetReaderDataType) ua.StatusCode
 
 	// sks stages the operations on SecurityGroups and push targets; nil
 	// when the server is no SKS.
@@ -252,6 +253,11 @@ func (u *configUpdate) apply(r *ua.PubSubConfigurationRefDataType) (ua.StatusCod
 		if e.lower != nil && e.exists() && e.lower() {
 			return ua.StatusBadConfigurationError, configPath{}, nil, nil
 		}
+		if e.may != nil {
+			if sc := e.may(); sc != ua.StatusOK {
+				return sc, configPath{}, nil, nil
+			}
+		}
 		if undo = e.modify(); undo == nil {
 			return ua.StatusBadNoMatch, configPath{}, nil, nil
 		}
@@ -271,6 +277,11 @@ func (u *configUpdate) apply(r *ua.PubSubConfigurationRefDataType) (ua.StatusCod
 		}
 		if e.lower != nil && e.lower() {
 			return ua.StatusBadConfigurationError, configPath{}, nil, nil
+		}
+		if e.may != nil {
+			if sc := e.may(); sc != ua.StatusOK {
+				return sc, configPath{}, nil, nil
+			}
 		}
 		undo, sc = e.add()
 		if sc != ua.StatusOK {
@@ -307,6 +318,9 @@ type element struct {
 	// lower reports a GroupVersion below that of the same WriterGroup before
 	// the update.
 	lower func() bool
+	// may checks the rights of the caller to what the element, added or
+	// modified, gives access to; nil for none.
+	may   func() ua.StatusCode
 	value func() *ua.PubSubConfigurationValueDataType
 	// commit records an added or matched parent.
 	commit func()
@@ -416,6 +430,37 @@ func (u *configUpdate) pdsElement(r *ua.PubSubConfigurationRefDataType) (*elemen
 	return e, ua.StatusOK
 }
 
+// mayPublish checks the rights of the caller to the PublishedDataSets of ws.
+func (u *configUpdate) mayPublish(ws []*ua.DataSetWriterDataType) ua.StatusCode {
+	if u.authorize == nil {
+		return ua.StatusOK
+	}
+	return checkWriters(u.authorize, u.cfg.PublishedDataSets, ws...)
+}
+
+// mayReach is mayPublish for a group or connection with ws, or rs, that is
+// modified: who gets the messages of the writers, or can send those of the
+// readers, is changed.
+func (u *configUpdate) mayReach(ws []*ua.DataSetWriterDataType, rs []*ua.DataSetReaderDataType) ua.StatusCode {
+	if u.authorizeReader != nil {
+		for _, r := range rs {
+			if sc := u.authorizeReader(r); sc != ua.StatusOK {
+				return sc
+			}
+		}
+	}
+	return u.mayPublish(ws)
+}
+
+// sameReach reports whether a and b, two versions of a connection, reach the
+// same peers with the same security.
+func sameReach(a, b *ua.PubSubConnectionDataType) bool {
+	key := func(c *ua.PubSubConnectionDataType) *ua.PubSubConnectionDataType {
+		return &ua.PubSubConnectionDataType{TransportProfileURI: c.TransportProfileURI, Address: c.Address, ConnectionProperties: c.ConnectionProperties}
+	}
+	return sameEncoding(key(a), key(b)) && sameTransportSettings(a.TransportSettings, b.TransportSettings)
+}
+
 // connMatches compares the connection parameters Part 14 §9.1.3.7.2 lists for
 // ElementMatch: TransportProfileUri, Address and TransportSettings, and the
 // ConnectionProperties the file has.
@@ -458,6 +503,21 @@ func (u *configUpdate) connElement(r *ua.PubSubConfigurationRefDataType) (*eleme
 	cp.WriterGroups, cp.ReaderGroups = nil, nil
 	e := &element{path: configPath{kind: pubsub.KindConnection}}
 	at := func() int { return findByName(u.cfg.Connections, cp.Name, nameOf) }
+	e.may = func() ua.StatusCode {
+		i := at()
+		if i < 0 || sameReach(u.cfg.Connections[i], &cp) {
+			return ua.StatusOK
+		}
+		var ws []*ua.DataSetWriterDataType
+		var rs []*ua.DataSetReaderDataType
+		for _, g := range u.cfg.Connections[i].WriterGroups {
+			ws = append(ws, g.DataSetWriters...)
+		}
+		for _, g := range u.cfg.Connections[i].ReaderGroups {
+			rs = append(rs, g.DataSetReaders...)
+		}
+		return u.mayReach(ws, rs)
+	}
 	var got *ua.PubSubConnectionDataType
 	e.exists = func() bool { return at() >= 0 }
 	e.add = func() (func(), ua.StatusCode) {
@@ -585,6 +645,28 @@ func readerGroupMatches(have, want *ua.ReaderGroupDataType) bool {
 	return sameEncoding(key(have), key(want)) && sameTransportSettings(have.TransportSettings, want.TransportSettings) && hasProperties(have.GroupProperties, want.GroupProperties)
 }
 
+// sameWriterGroupReach is sameReach for a WriterGroup.
+func sameWriterGroupReach(a, b *ua.WriterGroupDataType) bool {
+	key := func(g *ua.WriterGroupDataType) *ua.WriterGroupDataType {
+		return &ua.WriterGroupDataType{
+			SecurityMode: g.SecurityMode, SecurityGroupID: g.SecurityGroupID, SecurityKeyServices: g.SecurityKeyServices,
+			GroupProperties: g.GroupProperties,
+		}
+	}
+	return sameEncoding(key(a), key(b)) && sameTransportSettings(a.TransportSettings, b.TransportSettings)
+}
+
+// sameReaderGroupReach is sameReach for a ReaderGroup.
+func sameReaderGroupReach(a, b *ua.ReaderGroupDataType) bool {
+	key := func(g *ua.ReaderGroupDataType) *ua.ReaderGroupDataType {
+		return &ua.ReaderGroupDataType{
+			SecurityMode: g.SecurityMode, SecurityGroupID: g.SecurityGroupID, SecurityKeyServices: g.SecurityKeyServices,
+			GroupProperties: g.GroupProperties,
+		}
+	}
+	return sameEncoding(key(a), key(b)) && sameTransportSettings(a.TransportSettings, b.TransportSettings)
+}
+
 func (u *configUpdate) writerGroupElement(r *ua.PubSubConfigurationRefDataType) (*element, ua.StatusCode) {
 	inConn, c, sc := u.parentConn(r.ConnectionIndex)
 	if inConn == nil {
@@ -605,6 +687,13 @@ func (u *configUpdate) writerGroupElement(r *ua.PubSubConfigurationRefDataType) 
 	at := func() int { return findByName(c.WriterGroups, cp.Name, nameOf) }
 	if i := at(); i >= 0 {
 		e.oldServices = c.WriterGroups[i].SecurityKeyServices
+	}
+	e.may = func() ua.StatusCode {
+		i := at()
+		if i < 0 || sameWriterGroupReach(c.WriterGroups[i], &cp) {
+			return ua.StatusOK
+		}
+		return u.mayReach(c.WriterGroups[i].DataSetWriters, nil)
 	}
 	var got *ua.WriterGroupDataType
 	e.exists = func() bool { return groupNameTaken(c, cp.Name) }
@@ -694,6 +783,13 @@ func (u *configUpdate) readerGroupElement(r *ua.PubSubConfigurationRefDataType) 
 	at := func() int { return findByName(c.ReaderGroups, cp.Name, nameOf) }
 	if i := at(); i >= 0 {
 		e.oldServices = c.ReaderGroups[i].SecurityKeyServices
+	}
+	e.may = func() ua.StatusCode {
+		i := at()
+		if i < 0 || sameReaderGroupReach(c.ReaderGroups[i], &cp) {
+			return ua.StatusOK
+		}
+		return u.mayReach(nil, c.ReaderGroups[i].DataSetReaders)
 	}
 	var got *ua.ReaderGroupDataType
 	e.exists = func() bool { return groupNameTaken(c, cp.Name) }
@@ -803,6 +899,7 @@ func (u *configUpdate) writerElement(r *ua.PubSubConfigurationRefDataType) (*ele
 	nameOf := func(w *ua.DataSetWriterDataType) string { return w.Name }
 	cp := *in
 	e := &element{path: configPath{kind: pubsub.KindDataSetWriter}}
+	e.may = func() ua.StatusCode { return u.mayPublish([]*ua.DataSetWriterDataType{&cp}) }
 	at := func() int { return findByName(g.DataSetWriters, cp.Name, nameOf) }
 	e.exists = func() bool { return at() >= 0 }
 	e.add = func() (func(), ua.StatusCode) {

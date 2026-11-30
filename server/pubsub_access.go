@@ -254,6 +254,47 @@ func (m *pubsubModel) checkPublishedDataSet(ctx context.Context, d *ua.Published
 	return ua.StatusOK
 }
 
+// checkWriters checks with authorize the PublishedDataSets of sets that
+// DataSetWriters publish: a writer added to one that others configured gives its
+// messages, or the Actions it takes, to those whom its group reaches. One that
+// is not in sets is refused by the runtime.
+func checkWriters(authorize func(*ua.PublishedDataSetDataType) ua.StatusCode, sets []*ua.PublishedDataSetDataType, ws ...*ua.DataSetWriterDataType) ua.StatusCode {
+	for _, w := range ws {
+		if w == nil || w.DataSetName == "" {
+			continue
+		}
+		for _, d := range sets {
+			if d != nil && d.Name == w.DataSetName {
+				if st := authorize(d); st != ua.StatusOK {
+					return st
+				}
+			}
+		}
+	}
+	return ua.StatusOK
+}
+
+// checkGroupWriters authorizes the DataSetWriters that a client configures with
+// one of the Methods that add them: "The Session user does not have rights to
+// create the DataSetWriter" (Part 14 §9.1.6.4), as for an element of
+// CloseAndUpdate (§9.1.3.7.6).
+func (m *pubsubModel) checkGroupWriters(ctx context.Context, groups ...*ua.WriterGroupDataType) ua.StatusCode {
+	if _, client := m.callerSession(ctx); !client {
+		return ua.StatusOK
+	}
+	sets := m.rt.Configuration().PublishedDataSets
+	authorize := func(d *ua.PublishedDataSetDataType) ua.StatusCode { return m.checkPublishedDataSet(ctx, d) }
+	for _, g := range groups {
+		if g == nil {
+			continue
+		}
+		if st := checkWriters(authorize, sets, g.DataSetWriters...); st != ua.StatusOK {
+			return st
+		}
+	}
+	return ua.StatusOK
+}
+
 // checkPublishedEvents authorizes the PublishedEvents that sess configures: the
 // events of the notifier, as those of a Subscription, and of every EventType that
 // the filter lets through (Part 3 §8.55, ReceiveEvents). The server does not know the SourceNodes of the events

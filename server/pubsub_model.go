@@ -939,6 +939,9 @@ func (m *pubsubModel) addConnection(ctx context.Context, _ *ua.NodeID, args []*u
 	if st := m.checkConnectionTargets(ctx, in.Configuration); st != ua.StatusOK {
 		return nil, st
 	}
+	if st := m.checkGroupWriters(ctx, in.Configuration.WriterGroups...); st != ua.StatusOK {
+		return nil, st
+	}
 	cid, err := m.rt.AddConnection(in.Configuration)
 	if err != nil {
 		return nil, statusOf(err)
@@ -965,6 +968,9 @@ func (m *pubsubModel) addWriterGroup(conn pubsub.ComponentID) pubsubHandler {
 	return func(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 		in, st := unpackArguments[uamethod.PubSubConnectionTypeAddWriterGroupInput](ctx, uamethod.PubSubConnectionTypeAddWriterGroup, args)
 		if st != ua.StatusOK {
+			return nil, st
+		}
+		if st := m.checkGroupWriters(ctx, in.Configuration); st != ua.StatusOK {
 			return nil, st
 		}
 		cid, err := m.rt.AddWriterGroup(conn, in.Configuration)
@@ -1015,6 +1021,9 @@ func (m *pubsubModel) addWriter(group pubsub.ComponentID) pubsubHandler {
 	return func(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 		in, st := unpackArguments[uamethod.WriterGroupTypeAddDataSetWriterInput](ctx, uamethod.WriterGroupTypeAddDataSetWriter, args)
 		if st != ua.StatusOK {
+			return nil, st
+		}
+		if st := m.checkGroupWriters(ctx, &ua.WriterGroupDataType{DataSetWriters: []*ua.DataSetWriterDataType{in.Configuration}}); st != ua.StatusOK {
 			return nil, st
 		}
 		cid, err := m.rt.AddDataSetWriter(group, in.Configuration)

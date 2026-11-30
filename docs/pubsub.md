@@ -406,7 +406,17 @@ ActiveMQ Artemis.
   OfType, also within an And, narrows them), the RolePermissions of the audit
   EventTypes whichever the AccessController, and to call the Methods of a
   `PublishedActionMethod`. The SourceNodes of later events are not known then
-  and are not checked. The AccessRestrictions of the nodes apply to the channel
+  and are not checked. A DataSetWriter that a client adds (also with
+  AddDataSetWriter, AddWriterGroup or AddConnection) or modifies needs the same
+  rights to its PublishedDataSet, whoever configured that, as it gives the
+  messages, or the Actions it takes, to those its group reaches ("The Session
+  user does not have rights to create the DataSetWriter", §9.1.6.4). So does an
+  ElementModify that changes whom an element reaches, for all that it has:
+  SecurityMode, SecurityGroupId, SecurityKeyServices, TransportSettings or
+  GroupProperties of a WriterGroup or ReaderGroup, TransportProfileUri, Address,
+  TransportSettings or ConnectionProperties of a connection; for readers these
+  are the rights to their TargetVariables. Other changes, an ElementRemove,
+  Enable and Disable need none of them. The AccessRestrictions of the nodes apply to the channel
   of the client (`Bad_SecurityModeInsufficient`, Part 3 §8.56). A configuration
   made with the Go API is the operator's and is not checked.
 - the rights of a client are those it has when it configures. The configuration

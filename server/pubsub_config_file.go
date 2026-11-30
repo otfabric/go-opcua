@@ -416,6 +416,7 @@ func (f *configFile) applyLocked(ctx context.Context, file *ua.PubSubConfigurati
 	u := newConfigUpdate(file, old, f.defaultPublisherID(old.Connections), usedG, usedW)
 	u.fromFile = fromFile
 	u.authorize = func(d *ua.PublishedDataSetDataType) ua.StatusCode { return f.m.checkPublishedDataSet(ctx, d) }
+	u.authorizeReader = func(r *ua.DataSetReaderDataType) ua.StatusCode { return f.m.checkReaderTargets(ctx, r) }
 	u.sks = f.newSKSUpdate(ctx)
 	results := u.run(refs)
 	oldTop := f.m.s.pubsubTop()
