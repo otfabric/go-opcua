@@ -132,21 +132,18 @@ func (g *GDS) recordObject(app *Application) (*ua.ExtensionObject, ua.StatusCode
 	return eo, ua.StatusOK
 }
 
-// endpointIDsLocked gives every discovery URL a QueryServers record id:
-// the one it had in old, or a new one.
-func (g *GDS) endpointIDsLocked(meta *Meta, urls []string, old *Application) []uint32 {
-	ids := make([]uint32, len(urls))
-	for i, u := range urls {
-		if old != nil {
-			if j := slices.Index(old.Record.DiscoveryURLs, u); j >= 0 && j < len(old.EndpointIDs) {
-				ids[i] = old.EndpointIDs[j]
-				continue
-			}
-		}
-		ids[i] = meta.NextRecordID
+// assignRecordIDs gives a record that is created or updated the identifiers of
+// QueryApplications and, for every discovery URL, of QueryServers: "each time the
+// GDS creates or updates an application record it shall assign a monotonically
+// increasing identifier to the record" (OPC 10000-12 §6.5.10, §6.5.11).
+func (a *Application) assignRecordIDs(meta *Meta) {
+	a.RecordID = meta.NextRecordID
+	meta.NextRecordID++
+	a.EndpointIDs = make([]uint32, len(a.Record.DiscoveryURLs))
+	for i := range a.EndpointIDs {
+		a.EndpointIDs[i] = meta.NextRecordID
 		meta.NextRecordID++
 	}
-	return ids
 }
 
 // putApplicationLocked stores the application and the counters and makes
@@ -227,9 +224,8 @@ func (g *GDS) registerApplication(ctx context.Context, c *caller, args []*ua.Var
 	rec = cloneRecord(rec)
 	rec.ApplicationID = nil
 	meta := cloneMeta(g.meta)
-	app := &Application{ID: uuid.NewString(), RecordID: meta.NextRecordID, Record: rec}
-	meta.NextRecordID++
-	app.EndpointIDs = g.endpointIDsLocked(meta, rec.DiscoveryURLs, nil)
+	app := &Application{ID: uuid.NewString(), Record: rec}
+	app.assignRecordIDs(meta)
 	if sc := g.putApplicationLocked(ctx, app, meta); sc != ua.StatusOK {
 		return nil, sc
 	}
@@ -274,7 +270,7 @@ func (g *GDS) updateApplication(ctx context.Context, c *caller, args []*ua.Varia
 	app := cloneApplication(old)
 	app.Record = rec
 	meta := cloneMeta(g.meta)
-	app.EndpointIDs = g.endpointIDsLocked(meta, rec.DiscoveryURLs, old)
+	app.assignRecordIDs(meta)
 	if sc := g.putApplicationLocked(ctx, app, meta); sc != ua.StatusOK {
 		return nil, sc
 	}
@@ -379,7 +375,7 @@ func newQuery(ctx context.Context, m *uamethod.Method, name, uri, product, capsN
 		}
 		*x.p = p
 	}
-	if len(caps) > 1 && slices.ContainsFunc(caps, func(c string) bool { return strings.EqualFold(c, "NA") }) {
+	if len(caps) > 1 && hasNA(caps) {
 		bad = append(bad, capsName)
 	}
 	if bad != nil {
@@ -388,7 +384,17 @@ func newQuery(ctx context.Context, m *uamethod.Method, name, uri, product, capsN
 	return q, ua.StatusOK
 }
 
+// hasNA tells whether ServerCapabilities include NA (OPC 10000-12 Annex D).
+func hasNA(caps []string) bool {
+	return slices.ContainsFunc(caps, func(c string) bool { return strings.EqualFold(c, "NA") })
+}
+
+// match tells whether a query returns a record. The Methods "shall not return
+// records with a ServerCapabilities that includes NA" (§6.5.10, §6.5.11).
 func (q *query) match(r *gds.ApplicationRecord) bool {
+	if hasNA(r.ServerCapabilities) {
+		return false
+	}
 	name := ""
 	if len(r.ApplicationNames) > 0 && r.ApplicationNames[0] != nil {
 		name = r.ApplicationNames[0].Text

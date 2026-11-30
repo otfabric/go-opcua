@@ -321,7 +321,8 @@ func TestDirectory_QueryServers(t *testing.T) {
 	first := res.Servers[0].RecordID
 	require.Equal(t, []string{"opc.tcp://a:3", "opc.tcp://b:1"}, urls(&gds.ServerQuery{StartingRecordID: first}))
 
-	// A changed record keeps the record ids of the URLs it keeps.
+	// A changed record gets new record ids (Part 12 §6.5.11): a client that asks
+	// for what follows the last one it has sees the change.
 	recA, err := admin.FindApplications(ctx, "urn:test:a")
 	require.NoError(t, err)
 	recA[0].DiscoveryURLs = []string{"opc.tcp://a:3", "opc.tcp://a:4"}
@@ -329,8 +330,21 @@ func TestDirectory_QueryServers(t *testing.T) {
 	res2, err := anon.QueryServers(ctx, &gds.ServerQuery{ApplicationURI: "urn:test:a"})
 	require.NoError(t, err)
 	require.Len(t, res2.Servers, 2)
-	require.Equal(t, res.Servers[1].RecordID, res2.Servers[0].RecordID)
-	require.Greater(t, res2.Servers[1].RecordID, res.Servers[2].RecordID)
+	require.Greater(t, res2.Servers[0].RecordID, res.Servers[2].RecordID)
+	require.Greater(t, res2.Servers[1].RecordID, res2.Servers[0].RecordID)
+	require.Equal(t, []string{"opc.tcp://a:3", "opc.tcp://a:4"}, urls(&gds.ServerQuery{StartingRecordID: res.Servers[2].RecordID}))
+	apps, err := anon.QueryApplications(ctx, &gds.ApplicationQuery{StartingRecordID: res.Servers[2].RecordID})
+	require.NoError(t, err)
+	require.Equal(t, "urn:test:a", apps.Applications[len(apps.Applications)-1].ApplicationURI)
+
+	// A record with the capability NA is not returned (§6.5.10, §6.5.11).
+	recA[0].ServerCapabilities = []string{"NA"}
+	require.NoError(t, admin.UpdateApplication(ctx, recA[0]))
+	require.Equal(t, []string{"opc.tcp://b:1"}, urls(nil))
+	require.Empty(t, urls(&gds.ServerQuery{ServerCapabilities: []string{"NA"}}))
+	apps, err = anon.QueryApplications(ctx, &gds.ApplicationQuery{ApplicationURI: "urn:test:a"})
+	require.NoError(t, err)
+	require.Empty(t, apps.Applications)
 
 	_, err = anon.QueryServers(ctx, &gds.ServerQuery{ProductURI: "[z"})
 	require.ErrorIs(t, err, ua.StatusBadInvalidArgument)
