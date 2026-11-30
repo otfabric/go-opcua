@@ -194,9 +194,9 @@ func (s *Server) isAuditEventType(t *ua.NodeID) bool {
 }
 
 // accessFields returns what mayReceive reads of event, which the application
-// may use again.
-func (event *BaseEvent) accessFields() *BaseEvent {
-	return &BaseEvent{EventType: event.EventType, SourceNode: event.SourceNode, audit: event.audit}
+// may use again, with the values that the session was shown.
+func (event *BaseEvent) accessFields(values *auditValues) *BaseEvent {
+	return &BaseEvent{EventType: event.EventType, SourceNode: event.SourceNode, audit: event.audit, values: values}
 }
 
 // audited wraps the handler of a condition method with the contract m so

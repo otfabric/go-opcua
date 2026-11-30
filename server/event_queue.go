@@ -218,14 +218,17 @@ func (s *Subscription) dropEventQueue(item *MonitoredItem) {
 // takeEvents removes and returns the queued events of the subscription in
 // the order they were queued, at most limit of them unless unlimited. more
 // reports whether events are left (Part 4 §5.14.1.3 MoreNotifications). An
-// event that the session may not receive any more is left out; sent has those
-// it may.
+// event that the session may not receive any more is left out, and the values
+// that it may not see any more are; sent has those it may.
 func (s *Subscription) takeEvents(limit int, unlimited bool) (out []*ua.EventFieldList, sent []sentItem, more bool) {
 	taken, more := s.takeQueued(limit, unlimited)
 	for _, e := range taken {
 		if e.event != nil {
 			if !s.srv.srv.mayReceiveNow(e.item, e.event) {
 				continue
+			}
+			if !s.srv.srv.maySeeNow(e.item, e.event) {
+				e = e.withoutValues()
 			}
 			sent = append(sent, sentItem{item: e.item, event: e.event})
 		}

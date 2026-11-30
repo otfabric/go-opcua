@@ -58,6 +58,9 @@ import (
 // events, the event must contain the EventId of the inserted event" (Part
 // 11 §5.8.1): the Message of AuditHistoryEventUpdateEventType lists the
 // EventIds of the inserted events.
+//
+// Who may not read what was written gets no OldValue, NewValue, OldValues and
+// NewValues of these events (audit_values.go).
 
 // WithChangeAuditing sets whether a server with auditing on
 // ([WithAuditing]) reports the audit events of Write, HistoryUpdate,

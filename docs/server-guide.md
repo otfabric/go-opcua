@@ -338,6 +338,10 @@ the operation failed, ServerId, ClientAuditEntryId, ClientUserId) and its own
   ReferencesToDelete, the whole parameter of the call; Status is false when
   any item failed and the Message names the first failure.
 
+The old and new values of a Write or HistoryUpdate are `Bad_UserAccessDenied` for
+a session whose user may not read them (Part 4 §7.22.3, see
+[security.md](security.md)).
+
 A request the service refuses as a whole (a ServiceFault) reports one event of
 its type with Status false and the Server object as SourceNode.
 `server.WithChangeAuditing(false)` turns these events off while the security

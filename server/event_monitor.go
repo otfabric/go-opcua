@@ -3,6 +3,7 @@
 package server
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"sync"
@@ -138,6 +139,9 @@ type BaseEvent struct {
 	// receiveTime is the ReceiveTime of an event whose Fields have none;
 	// completeEvent sets it.
 	receiveTime time.Time
+	// values are those that the queued fields of an audit event have of a node
+	// (accessFields), nil for none.
+	values *auditValues
 }
 
 // fieldReceiveTime is the BrowseName of the ReceiveTime of BaseEventType.
@@ -533,9 +537,12 @@ func (s *Server) deliverToItem(item *MonitoredItem, event *BaseEvent, bypassWher
 	if emi == nil || item.Sub == nil || !s.mayReceiveNow(item, event) {
 		return
 	}
+	sess, _ := item.Sub.access()
+	values := s.auditValuesOf(event)
+	seen := s.seenBy(context.Background(), sess, event, values)
 	if !bypassWhere {
 		if emi.WhereClause != nil {
-			if !s.evalEventFilter(event, emi.WhereClause) {
+			if !s.evalEventFilter(seen, emi.WhereClause) {
 				return
 			}
 		} else if emi.OfTypeNodeID != nil && event.EventType != nil && !s.eventTypeMatches(event.EventType, emi.OfTypeNodeID) {
@@ -545,7 +552,7 @@ func (s *Server) deliverToItem(item *MonitoredItem, event *BaseEvent, bypassWher
 
 	item.Sub.queueEvent(item, &ua.EventFieldList{
 		ClientHandle: item.Req.RequestedParameters.ClientHandle,
-		EventFields:  s.selectEventFields(event, emi.SelectClauses),
-	}, refresh, event.accessFields())
+		EventFields:  s.selectEventFields(seen, emi.SelectClauses),
+	}, refresh, event.accessFields(values.shownFields(seen, emi.SelectClauses)))
 	s.MonitoredItemService.trigger(item)
 }

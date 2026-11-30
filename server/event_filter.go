@@ -315,9 +315,9 @@ func (s *Server) evalEventFilter(event eventView, where *ua.ContentFilter) bool 
 	return variantTVL(v) == tvlTrue
 }
 
-// selectEventFields applies SelectClauses to a BaseEvent, returning the event
+// selectEventFields applies SelectClauses to an event, returning the event
 // field values in order. Unknown fields resolve to null.
-func (s *Server) selectEventFields(event *BaseEvent, clauses []*ua.SimpleAttributeOperand) []*ua.Variant {
+func (s *Server) selectEventFields(event eventView, clauses []*ua.SimpleAttributeOperand) []*ua.Variant {
 	fields := make([]*ua.Variant, len(clauses))
 	for i, clause := range clauses {
 		fields[i] = s.selectField(event, clause)
@@ -365,6 +365,9 @@ func (s *Server) operandField(event eventView, op *ua.SimpleAttributeOperand) (*
 	case op.AttributeID == ua.AttributeIDValue, op.AttributeID == 0: // Value, of a PublishedEvents without it
 	default:
 		return null, ua.StatusOK
+	}
+	if r, ok := event.(*redactedEvent); ok && r.hides(op) {
+		return null, ua.StatusBadUserAccessDenied
 	}
 	v := event.eventField(op)
 	if op.IndexRange == "" || isNullVariant(v) {

@@ -468,7 +468,7 @@ func (s *AttributeService) readEventHistory(ctx context.Context, sc *uasc.Secure
 	stored := storedFields(s.srv.storageFilter(nodeID, n))
 	where := d.Filter.WhereClause
 	match := func(e *HistoricalEvent) bool {
-		if where != nil && len(where.Elements) > 0 && !s.srv.evalEventFilter(e, where) {
+		if where != nil && len(where.Elements) > 0 && !s.srv.evalEventFilter(s.srv.seenBy(ctx, sess, e, s.srv.auditValuesOf(e)), where) {
 			return false
 		}
 		return s.srv.mayReadEvent(ctx, s.srv.requestSecurity(sess, sc), sess, e.EventType(), e.sourceNode())
@@ -477,25 +477,30 @@ func (s *AttributeService) readEventHistory(ctx context.Context, sc *uasc.Secure
 	if isBad(st) {
 		return &ua.HistoryReadResult{StatusCode: st}
 	}
+	lists := s.srv.eventFieldLists(events, d.Filter.SelectClauses, stored, func(e eventView, x *auditValues) eventView {
+		return s.srv.seenBy(ctx, sess, e, x)
+	})
 	return &ua.HistoryReadResult{
 		StatusCode:        st,
 		ContinuationPoint: cp,
-		HistoryData:       ua.NewExtensionObject(&ua.HistoryEvent{Events: s.srv.eventFieldLists(events, d.Filter.SelectClauses, stored)}),
+		HistoryData:       ua.NewExtensionObject(&ua.HistoryEvent{Events: lists}),
 	}
 }
 
-// eventFieldLists returns the fields of the SelectClauses of events; one the
-// history does not store (stored) is Bad_NoData.
-func (s *Server) eventFieldLists(events []*HistoricalEvent, clauses []*ua.SimpleAttributeOperand, stored map[string]bool) []*ua.HistoryEventFieldList {
+// eventFieldLists returns the fields of the SelectClauses of events, as seen returns
+// them for their auditValues; one the history does not store (stored) is
+// Bad_NoData.
+func (s *Server) eventFieldLists(events []*HistoricalEvent, clauses []*ua.SimpleAttributeOperand, stored map[string]bool, seen func(eventView, *auditValues) eventView) []*ua.HistoryEventFieldList {
 	out := make([]*ua.HistoryEventFieldList, len(events))
 	for i, e := range events {
+		view := seen(e, s.auditValuesOf(e))
 		fields := make([]*ua.Variant, len(clauses))
 		for j, c := range clauses {
 			if stored != nil && c != nil && !stored[clauseKey(c)] {
 				fields[j] = ua.MustVariant(ua.StatusBadNoData)
 				continue
 			}
-			fields[j] = s.selectField(e, c)
+			fields[j] = s.selectField(view, c)
 		}
 		out[i] = &ua.HistoryEventFieldList{EventFields: fields}
 	}
@@ -636,7 +641,11 @@ func (s *Server) oldEvents(h HistoryProvider, d *ua.UpdateEventDetails, stored m
 	if !ok {
 		return nil
 	}
-	return s.eventFieldLists(old, d.Filter.SelectClauses, stored)
+	return s.eventFieldLists(old, d.Filter.SelectClauses, stored, func(e eventView, x *auditValues) eventView {
+		// Who gets them may read this history, not the node whose values an
+		// event in it has.
+		return x.redact(e)
+	})
 }
 
 // eventsByID returns the events of the history of node whose EventId has
