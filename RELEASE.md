@@ -28,6 +28,7 @@ Documentation, examples and tests. One error of the client is clearer; the libra
 - A client with message security and no server certificate fails in `Connect` with `errors.ErrNoCertificate` and the options that give it (`SecurityFromEndpoint`, `RemoteCertificate`); it was "no certificate found in DER blob", without a sentinel.
 - Documentation: connection snippets in docs/security.md and docs/client-guide.md that `NewClient` or `Connect` refuses (no opt-in for policy None, no server certificate or trust list); counts and versions in docs/FEATURE-STATUS.md and docs/interop-gaps.md; a README server whose Variable was not below the Objects folder.
 - `examples/read` did not wait between retries.
+- PubSub over UDP refuses a `MulticastTTL` above 255 at once. The BSDs and macOS took its low byte, 0 for 256.
 
 ### Tests
 

@@ -341,6 +341,9 @@ func TestOpenErrors(t *testing.T) {
 	}
 	_, err := Open(context.Background(), transport.Config{URL: "opc.udp://127.0.0.1:4840", Interface: "no-such-if0"})
 	require.Error(t, err)
+	// The BSDs took the low byte of it: 0, which does not leave the host.
+	_, err = Open(context.Background(), transport.Config{URL: "opc.udp://224.0.2.14:4840", MulticastTTL: 256})
+	require.ErrorContains(t, err, "MulticastTTL 256")
 	_, err = Open(context.Background(), transport.Config{URL: "opc.udp://127.0.0.1:4840", Interface: "192.0.2.77"})
 	require.Error(t, err)
 	_, err = Open(context.Background(), transport.Config{URL: "opc.udp://127.0.0.1:4840", ListenAddress: "127.0.0.1:x"})

@@ -45,6 +45,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net"
 	"net/netip"
 	"slices"
@@ -124,6 +125,10 @@ func Open(ctx context.Context, cfg transport.Config) (*Conn, error) {
 	c := &Conn{cfg: cfg, log: cfg.Logger, ttl: 1, loop: true}
 	if c.log == nil {
 		c.log = slog.New(slog.DiscardHandler)
+	}
+	// One byte on the wire, and of the socket option of some systems.
+	if cfg.MulticastTTL > math.MaxUint8 {
+		return nil, fmt.Errorf("pubsub/transport/udp: MulticastTTL %d is above %d", cfg.MulticastTTL, math.MaxUint8)
 	}
 	if cfg.MulticastTTL > 0 {
 		c.ttl = cfg.MulticastTTL
