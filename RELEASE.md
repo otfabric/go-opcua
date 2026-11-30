@@ -3,7 +3,7 @@
 ## v1.43.1
 
 **Status:** draft
-**Date:** 2026-11-30
+**Date:** 2026-12-01
 **Previous release:** v1.43.0
 
 Documentation, examples, tests, and small corrections.
