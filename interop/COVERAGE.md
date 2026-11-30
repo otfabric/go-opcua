@@ -104,12 +104,13 @@ Go↔Go tests never earn ✅.
 |---|:---:|:---:|:---:|:---:|---|
 | Server diagnostics: ServerDiagnosticsSummary counts the client's sessions; the client's session in SessionDiagnosticsArray where it is exposed (C→ = go-opcua client reads the peer; →S = peer client reads EnabledFlag and the session counts of go-opcua) | ✅ | N/A | ✅ | ✅ | C→O: `TestOpen62541Server_Diagnostics / coverage/diagnostics.server-summary/go-client-to-open62541-server`; O→S: `TestGoServer_Open62541Client_Diagnostics / coverage/diagnostics.server-summary/open62541-client-to-go-server`; M→S: `TestGoServer_MiloClient_Diagnostics / coverage/diagnostics.server-summary/milo-client-to-go-server` |
 | RequestHeader.ReturnDiagnostics: operation DiagnosticInfos returned for a failed Read and decoded against the string table, none without the mask (go-opcua client) | N/A | N/A | N/A | N/A | — |
+| SamplingIntervalDiagnosticsArray of the go-opcua server: a peer client reads the entry of the sampling interval another one monitors with (Part 5 §6.3.3, §12.8) | N/A | N/A | ⬜ | ⬜ | — |
 
 ## discovery
 
 | Capability | C→O | C→M | O→S | M→S | Evidence |
 |---|:---:|:---:|:---:|:---:|---|
-| GetEndpoints | ✅ | ✅ | ✅ | ✅ | C→O: `TestOpen62541Server_Connect`; C→M: `TestMiloServer_Connect`; O→S: `TestGoServer_Open62541Client_Endpoints`; M→S: `TestGoServer_MiloClient_Endpoints` |
+| GetEndpoints | ✅ | ✅ | ✅ | ✅ | C→O: `TestOpen62541Server_GetEndpoints`; C→M: `TestMiloServer_GetEndpoints`; O→S: `TestGoServer_Open62541Client_Endpoints`; M→S: `TestGoServer_MiloClient_Endpoints` |
 | FindServers | ✅ | ✅ | ✅ | ✅ | C→O: `TestOpen62541Server_FindServers`; C→M: `TestMiloServer_FindServers`; O→S: `TestGoServer_Open62541Client_FindServers`; M→S: `TestGoServer_MiloClient_FindServers` |
 | FindServersOnNetwork (records, capability filter, paging) | ✅ | N/A | ✅ | ✅ | C→O: `TestMulticast_GoAndPeers / coverage/discovery.find-servers-on-network/go-client-to-open62541-lds`; O→S: `TestMulticast_GoAndPeers / coverage/discovery.find-servers-on-network/open62541-client-to-go-lds`; M→S: `TestMulticast_GoAndPeers / coverage/discovery.find-servers-on-network/milo-client-to-go-lds` |
 | LDS registration: a server registers itself and unregisters on shutdown (C→ = go-opcua server → peer LDS; →S = peer server → go-opcua LDS) | ✅ | N/A | ✅ | ✅ | C→O: `TestOpen62541LDS_GoServerRegisters / coverage/discovery.lds-registration/go-server-to-open62541-lds`; O→S: `TestGoLDS_Open62541ServerRegisters / coverage/discovery.lds-registration/open62541-server-to-go-lds`; M→S: `TestGoLDS_MiloServerRegisters / coverage/discovery.lds-registration/milo-server-to-go-lds` |
@@ -169,6 +170,12 @@ Go↔Go tests never earn ✅.
 |---|:---:|:---:|:---:|:---:|---|
 | NodeSet2 import peer model | Deferred | Deferred | Deferred | Deferred | — |
 | ServerCapabilities of the go-opcua server: the limits, OperationLimits, ModellingRules and AggregateFunctions a peer client reads and browses (Part 5 §6.3.2, §6.3.11) | N/A | N/A | ✅ | ✅ | O→S: `TestGoServer_Open62541Client_Units / coverage/info.server-capabilities/open62541-client-to-go-server`; M→S: `TestGoServer_MiloClient_Units / coverage/info.server-capabilities/milo-client-to-go-server` |
+| The Views Object of the go-opcua server, the entry point for Views, browsed by a peer client (Part 5 §8.2.3) | N/A | N/A | ⬜ | ⬜ | — |
+| The Locations Object of the go-opcua server and a location of the application below it, browsed by a peer client (Part 5 §8.2.12) | N/A | N/A | ⬜ | ⬜ | — |
+| NamespaceMetadata of the go-opcua server: an Object with the Mandatory Properties for every namespace, the static NodeIds of namespace 0 and OPC 10000-100, browsed and read by a peer client (Part 5 §6.3.13, §6.3.14) | N/A | N/A | ⬜ | ⬜ | — |
+| Custom ObjectTypes, VariableTypes, ReferenceTypes, DataTypes and EventTypes of the go-opcua server: a peer client browses the HasSubtype References from the base types to them; not the Encoding Objects (Part 5 §8.2.6 to §8.2.10) | N/A | N/A | ⬜ | ⬜ | — |
+| EngineeringUnits of Variables of the go-opcua server: the Property browsed and its EUInformation, of UN/CEFACT and of another namespaceUri, decoded by a peer client (Part 8 §5.6.4) | N/A | N/A | ⬜ | ⬜ | — |
+| EstimatedReturnTime of the go-opcua server read by a peer client: the time while it is suspended, null while it is running (Part 5 §6.3.1) | N/A | N/A | ⬜ | ⬜ | — |
 
 ## method
 
@@ -225,6 +232,7 @@ Go↔Go tests never earn ✅.
 | DataSetReader MessageReceiveTimeout: the reader goes to Error when the publisher stops (C→ = go-opcua publishes, peer reader times out; →S = peer publishes, go-opcua reader times out and recovers) | ✅ | N/A | ✅ | N/A | C→O: `TestPubSubRuntime_ReceiveTimeout_Open62541Reader`; O→S: `TestPubSubRuntime_ReceiveTimeout_GoReader` |
 | PublishSubscribe information model methods: AddPublishedDataItems, AddConnection, AddWriterGroup / AddReaderGroup, AddDataSetReader, Enable / Disable, Remove* (C→ = go-opcua client (pubsub/remote) configures the peer; →S = peer client configures the go-opcua server) | ✅ | N/A | ✅ | N/A | C→O: `TestPubSubInfoModel_GoClient_Open62541`; O→S: `TestPubSubInfoModel_Open62541Client_GoServer` |
 | PublishSubscribe information model browse: connections, groups, writers, readers, published data sets, Status.State (C→ = go-opcua client browses the peer; →S = peer client browses go-opcua) | ✅ | N/A | ✅ | N/A | C→O: `TestPubSubInfoModel_GoClient_Open62541`; O→S: `TestPubSubInfoModel_Open62541Client_GoServer` |
+| UADP header layout for periodic data with fixed layout, without security: NetworkMessages of a go-opcua Publisher decoded and re-encoded byte for byte by the codec of the peer (C→), NetworkMessages the peer encodes received by go-opcua DataSetReaders (→S) (Part 14 Annex A.2.1) | ⬜ | N/A | ⬜ | N/A | — |
 
 ## query
 
@@ -299,6 +307,7 @@ Go↔Go tests never earn ✅.
 | ECC_curve448 / SecurityToken renewal under subscription (5 renewals) | ✅ | N/A | ✅ | N/A | C→O: `TestOpen62541Server_ECC_Renewal / coverage/security.ecc-curve448.renewal/go-client-to-open62541-server`; O→S: `TestGoServer_Open62541Client_ECC_Renewal / coverage/security.ecc-curve448.renewal/open62541-client-to-go-server` |
 | RolePermissions per Role of the Session: Read and Write refused to Anonymous, allowed to a user with the Operator Role (Part 3 §8.55) | N/A | N/A | ✅ | ✅ | O→S: `TestGoServer_Open62541Client_Units / coverage/security.role-permissions/open62541-client-to-go-server`; M→S: `TestGoServer_MiloClient_Units / coverage/security.role-permissions/milo-client-to-go-server` |
 | The default ApplicationInstanceCertificate of server.WithDefaultCertificate, accepted by a peer client from its trust list (Part 6 §6.2.2) | N/A | N/A | ⬜ | ⬜ | — |
+| The default ApplicationInstanceCertificate of opcua.WithDefaultCertificate, accepted by a peer server from its trust list (Part 6 §6.2.2) | ⬜ | ⬜ | N/A | N/A | — |
 
 ## session
 

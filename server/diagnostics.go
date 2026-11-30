@@ -1228,7 +1228,7 @@ func (d *serverDiagnostics) subscriptionDiagnosticsArray(sess *session) []*ua.Ex
 }
 
 // samplingIntervalDiagnosticsArray returns SamplingIntervalDiagnosticsArray
-// (Part 5 §12.14): one entry per sampling interval in use.
+// (Part 5 §6.3.3, §12.8): one entry per sampling interval in use.
 func (d *serverDiagnostics) samplingIntervalDiagnosticsArray() []*ua.ExtensionObject {
 	out := []*ua.ExtensionObject{}
 	if !d.enabled.Load() {

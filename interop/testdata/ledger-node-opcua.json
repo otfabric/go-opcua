@@ -37,7 +37,7 @@
       "capability": "discovery.endpoints",
       "direction": "go-client-to-node-opcua-server",
       "status": "verified",
-      "test": "TestNodeOpcuaServer_Connect",
+      "test": "TestNodeOpcuaServer_GetEndpoints",
       "fixture": "baseline"
     },
     {
@@ -3522,6 +3522,150 @@
       "capability": "nodemgmt.nodeid-types",
       "direction": "node-opcua-client-to-go-server",
       "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.views-folder",
+      "direction": "go-client-to-node-opcua-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.views-folder",
+      "direction": "node-opcua-client-to-go-server",
+      "status": "unverified",
+      "test": "TestGoServer_NodeOpcuaClient_Units",
+      "case": "coverage/info.views-folder/node-opcua-client-to-go-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.locations",
+      "direction": "go-client-to-node-opcua-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.locations",
+      "direction": "node-opcua-client-to-go-server",
+      "status": "unverified",
+      "test": "TestGoServer_NodeOpcuaClient_Units",
+      "case": "coverage/info.locations/node-opcua-client-to-go-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.namespace-metadata",
+      "direction": "go-client-to-node-opcua-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.namespace-metadata",
+      "direction": "node-opcua-client-to-go-server",
+      "status": "unverified",
+      "test": "TestGoServer_NodeOpcuaClient_Units",
+      "case": "coverage/info.namespace-metadata/node-opcua-client-to-go-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.custom-types",
+      "direction": "go-client-to-node-opcua-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.custom-types",
+      "direction": "node-opcua-client-to-go-server",
+      "status": "unverified",
+      "test": "TestGoServer_NodeOpcuaClient_Units",
+      "case": "coverage/info.custom-types/node-opcua-client-to-go-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.engineering-units",
+      "direction": "go-client-to-node-opcua-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.engineering-units",
+      "direction": "node-opcua-client-to-go-server",
+      "status": "unverified",
+      "test": "TestGoServer_NodeOpcuaClient_Units",
+      "case": "coverage/info.engineering-units/node-opcua-client-to-go-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.estimated-return-time",
+      "direction": "go-client-to-node-opcua-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.estimated-return-time",
+      "direction": "node-opcua-client-to-go-server",
+      "status": "unverified",
+      "test": "TestGoServer_NodeOpcuaClient_Units",
+      "case": "coverage/info.estimated-return-time/node-opcua-client-to-go-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "diagnostics.sampling-intervals",
+      "direction": "go-client-to-node-opcua-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "diagnostics.sampling-intervals",
+      "direction": "node-opcua-client-to-go-server",
+      "status": "unverified",
+      "test": "TestGoServer_NodeOpcuaClient_Units",
+      "case": "coverage/diagnostics.sampling-intervals/node-opcua-client-to-go-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.client.default-certificate",
+      "direction": "go-client-to-node-opcua-server",
+      "status": "unverified",
+      "test": "TestNodeOpcuaServer_ClientDefaultCertificate",
+      "case": "coverage/security.client.default-certificate/go-client-to-node-opcua-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.client.default-certificate",
+      "direction": "node-opcua-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.uadp.periodic-fixed",
+      "direction": "go-client-to-node-opcua-server",
+      "status": "unsupported",
+      "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "nextAction": "node-opcua 2.187.32 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.uadp.periodic-fixed",
+      "direction": "node-opcua-client-to-go-server",
+      "status": "unsupported",
+      "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "nextAction": "node-opcua 2.187.32 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
       "fixture": "baseline"
     }
   ]

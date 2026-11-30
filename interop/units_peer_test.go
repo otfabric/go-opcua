@@ -47,6 +47,9 @@ type unitPeer struct {
 	// asUser is run as unitsUser; nil passes --username on a channel without
 	// security.
 	asUser func(t *testing.T, endpoint, subcmd string, args ...string) adapterResult
+	// codec has the structures read with the codec operation: the read
+	// operation of the peer does not print their encoding.
+	codec bool
 }
 
 func (p unitPeer) runAsUser(t *testing.T, endpoint, subcmd string, args ...string) adapterResult {
@@ -536,22 +539,36 @@ func assertDefaultCertificate(t *testing.T, imageEnv, defaultImage, clientPKINam
 // TestGoServer_Open62541Client_Units: ConformanceUnits of the go-opcua server
 // with the open62541 client.
 func TestGoServer_Open62541Client_Units(t *testing.T) {
-	p := unitPeer{env: open62541Env, image: defaultOpen62541Image, run: runOpen62541ClientResult}
+	p := unitPeer{env: open62541Env, image: defaultOpen62541Image, run: runOpen62541ClientResult, codec: true}
 	t.Run("coverage/info.server-capabilities/open62541-client-to-go-server", p.assertServerCapabilities)
 	t.Run("coverage/session.parallel/open62541-client-to-go-server", p.assertParallelSessions)
 	t.Run("coverage/subscription.semantics-changed/open62541-client-to-go-server", p.assertSemanticsChanged)
 	t.Run("coverage/write.full-array-only/open62541-client-to-go-server", p.assertFullArrayOnly)
 	t.Run("coverage/subscription.server.publish-queue/open62541-client-to-go-server", p.assertPublishQueue)
 	t.Run("coverage/security.role-permissions/open62541-client-to-go-server", p.assertRolePermissions)
+	t.Run("coverage/info.views-folder/open62541-client-to-go-server", p.assertViewsFolder)
+	t.Run("coverage/info.locations/open62541-client-to-go-server", p.assertLocations)
+	t.Run("coverage/info.namespace-metadata/open62541-client-to-go-server", p.assertNamespaceMetadata)
+	t.Run("coverage/info.custom-types/open62541-client-to-go-server", p.assertCustomTypes)
+	t.Run("coverage/info.engineering-units/open62541-client-to-go-server", p.assertEngineeringUnits)
+	t.Run("coverage/info.estimated-return-time/open62541-client-to-go-server", p.assertEstimatedReturnTime)
+	t.Run("coverage/diagnostics.sampling-intervals/open62541-client-to-go-server", p.assertSamplingIntervals)
 }
 
 // TestGoServer_MiloClient_Units: ConformanceUnits of the go-opcua server with
 // the Eclipse Milo client.
 func TestGoServer_MiloClient_Units(t *testing.T) {
-	p := unitPeer{env: miloEnv, image: defaultMiloImage, run: runMiloClientResult}
+	p := unitPeer{env: miloEnv, image: defaultMiloImage, run: runMiloClientResult, codec: true}
 	t.Run("coverage/info.server-capabilities/milo-client-to-go-server", p.assertServerCapabilities)
 	t.Run("coverage/session.parallel/milo-client-to-go-server", p.assertParallelSessions)
 	t.Run("coverage/subscription.semantics-changed/milo-client-to-go-server", p.assertSemanticsChanged)
 	t.Run("coverage/write.full-array-only/milo-client-to-go-server", p.assertFullArrayOnly)
 	t.Run("coverage/security.role-permissions/milo-client-to-go-server", p.assertRolePermissions)
+	t.Run("coverage/info.views-folder/milo-client-to-go-server", p.assertViewsFolder)
+	t.Run("coverage/info.locations/milo-client-to-go-server", p.assertLocations)
+	t.Run("coverage/info.namespace-metadata/milo-client-to-go-server", p.assertNamespaceMetadata)
+	t.Run("coverage/info.custom-types/milo-client-to-go-server", p.assertCustomTypes)
+	t.Run("coverage/info.engineering-units/milo-client-to-go-server", p.assertEngineeringUnits)
+	t.Run("coverage/info.estimated-return-time/milo-client-to-go-server", p.assertEstimatedReturnTime)
+	t.Run("coverage/diagnostics.sampling-intervals/milo-client-to-go-server", p.assertSamplingIntervals)
 }

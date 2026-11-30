@@ -105,7 +105,7 @@ func testGDSPullPeerServer(t *testing.T, env, image, pki, dir string) {
 		ApplicationNames:   []*ua.LocalizedText{ua.NewLocalizedTextWithLocale("go-opcua interop", "en-US")},
 		ProductURI:         "urn:otfabric:go-opcua",
 		DiscoveryURLs:      []string{"opc.tcp://localhost:4851"},
-		ServerCapabilities: []string{"NA"},
+		ServerCapabilities: []string{"DA"},
 	}
 	var appID *ua.NodeID
 
@@ -130,11 +130,28 @@ func testGDSPullPeerServer(t *testing.T, env, image, pki, dir string) {
 		if got, err = p.GetApplication(ctx, appID); err != nil || got.ApplicationNames[0].Text != "go-opcua interop updated" {
 			t.Fatalf("GetApplication after UpdateApplication: %v %+v", err, got)
 		}
-		servers, err := p.QueryServers(ctx, &gds.ServerQuery{ApplicationURI: uri})
-		if err != nil {
-			t.Fatalf("QueryServers: %v", err)
+		// Part 12 §6.5.11: one ServerOnNetwork for each DiscoveryUrl of the
+		// applications that pass all the filters (Table 15).
+		for _, q := range []struct {
+			query gds.ServerQuery
+			found int
+		}{
+			{gds.ServerQuery{ApplicationURI: uri}, 1},
+			{gds.ServerQuery{ApplicationURI: uri, ServerCapabilities: []string{"DA"}}, 1},
+			{gds.ServerQuery{ApplicationURI: uri, ServerCapabilities: []string{"DA", "HD"}}, 0},
+			{gds.ServerQuery{ApplicationURI: uri, ProductURI: "urn:otfabric:none"}, 0},
+			{gds.ServerQuery{ApplicationURI: uri + ":none"}, 0},
+		} {
+			servers, err := p.QueryServers(ctx, &q.query)
+			if err != nil || len(servers.Servers) != q.found {
+				t.Fatalf("QueryServers %+v: %v %+v, want %d Servers", q.query, err, servers, q.found)
+			}
+			for _, s := range servers.Servers {
+				if s.ServerName != "go-opcua interop updated" || s.DiscoveryURL != rec.DiscoveryURLs[0] || !slices.Equal(s.ServerCapabilities, rec.ServerCapabilities) {
+					t.Errorf("QueryServers %+v: %+v", q.query, s)
+				}
+			}
 		}
-		t.Logf("QueryServers: %d servers", len(servers.Servers))
 		apps, err := p.QueryApplications(ctx, &gds.ApplicationQuery{ApplicationURI: uri})
 		if err != nil || len(apps.Applications) != 1 {
 			t.Fatalf("QueryApplications: %v %+v", err, apps)

@@ -1276,6 +1276,13 @@ func TestGoServer_AsyncOpcuaClient_Units(t *testing.T) {
 	t.Run("coverage/subscription.semantics-changed/async-opcua-client-to-go-server", p.assertSemanticsChanged)
 	t.Run("coverage/write.full-array-only/async-opcua-client-to-go-server", p.assertFullArrayOnly)
 	t.Run("coverage/security.role-permissions/async-opcua-client-to-go-server", p.assertRolePermissions)
+	t.Run("coverage/info.views-folder/async-opcua-client-to-go-server", p.assertViewsFolder)
+	t.Run("coverage/info.locations/async-opcua-client-to-go-server", p.assertLocations)
+	t.Run("coverage/info.namespace-metadata/async-opcua-client-to-go-server", p.assertNamespaceMetadata)
+	t.Run("coverage/info.custom-types/async-opcua-client-to-go-server", p.assertCustomTypes)
+	t.Run("coverage/info.engineering-units/async-opcua-client-to-go-server", p.assertEngineeringUnits)
+	t.Run("coverage/info.estimated-return-time/async-opcua-client-to-go-server", p.assertEstimatedReturnTime)
+	t.Run("coverage/diagnostics.sampling-intervals/async-opcua-client-to-go-server", p.assertSamplingIntervals)
 }
 
 // TestAsyncOpcuaServer_Units: ConformanceUnits of the go-opcua client with the
@@ -1289,5 +1296,14 @@ func TestAsyncOpcuaServer_Units(t *testing.T) {
 func TestAsyncOpcuaServer_GetEndpoints(t *testing.T) {
 	t.Run("coverage/discovery.get-endpoints/go-client-to-async-opcua-server", func(t *testing.T) {
 		assertGetEndpoints(t, startAsyncOpcuaSecureServer(t).endpoint, "async-opcua-server")
+	})
+}
+
+// TestAsyncOpcuaServer_ClientDefaultCertificate: the default certificate of the
+// go-opcua client with the secured async-opcua server.
+func TestAsyncOpcuaServer_ClientDefaultCertificate(t *testing.T) {
+	requireAsyncOpcuaImage(t)
+	t.Run("coverage/security.client.default-certificate/go-client-to-async-opcua-server", func(t *testing.T) {
+		assertClientDefaultCertificate(t, asyncOpcuaEnv, defaultAsyncOpcuaImage, "async-opcua-server")
 	})
 }

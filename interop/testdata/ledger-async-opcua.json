@@ -37,7 +37,7 @@
       "capability": "discovery.endpoints",
       "direction": "go-client-to-async-opcua-server",
       "status": "verified",
-      "test": "TestAsyncOpcuaServer_Connect",
+      "test": "TestAsyncOpcuaServer_GetEndpoints",
       "fixture": "baseline"
     },
     {
@@ -3513,6 +3513,150 @@
       "capability": "nodemgmt.nodeid-types",
       "direction": "async-opcua-client-to-go-server",
       "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.views-folder",
+      "direction": "go-client-to-async-opcua-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.views-folder",
+      "direction": "async-opcua-client-to-go-server",
+      "status": "unverified",
+      "test": "TestGoServer_AsyncOpcuaClient_Units",
+      "case": "coverage/info.views-folder/async-opcua-client-to-go-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.locations",
+      "direction": "go-client-to-async-opcua-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.locations",
+      "direction": "async-opcua-client-to-go-server",
+      "status": "unverified",
+      "test": "TestGoServer_AsyncOpcuaClient_Units",
+      "case": "coverage/info.locations/async-opcua-client-to-go-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.namespace-metadata",
+      "direction": "go-client-to-async-opcua-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.namespace-metadata",
+      "direction": "async-opcua-client-to-go-server",
+      "status": "unverified",
+      "test": "TestGoServer_AsyncOpcuaClient_Units",
+      "case": "coverage/info.namespace-metadata/async-opcua-client-to-go-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.custom-types",
+      "direction": "go-client-to-async-opcua-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.custom-types",
+      "direction": "async-opcua-client-to-go-server",
+      "status": "unverified",
+      "test": "TestGoServer_AsyncOpcuaClient_Units",
+      "case": "coverage/info.custom-types/async-opcua-client-to-go-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.engineering-units",
+      "direction": "go-client-to-async-opcua-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.engineering-units",
+      "direction": "async-opcua-client-to-go-server",
+      "status": "unverified",
+      "test": "TestGoServer_AsyncOpcuaClient_Units",
+      "case": "coverage/info.engineering-units/async-opcua-client-to-go-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.estimated-return-time",
+      "direction": "go-client-to-async-opcua-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.estimated-return-time",
+      "direction": "async-opcua-client-to-go-server",
+      "status": "unverified",
+      "test": "TestGoServer_AsyncOpcuaClient_Units",
+      "case": "coverage/info.estimated-return-time/async-opcua-client-to-go-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "diagnostics.sampling-intervals",
+      "direction": "go-client-to-async-opcua-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "diagnostics.sampling-intervals",
+      "direction": "async-opcua-client-to-go-server",
+      "status": "unverified",
+      "test": "TestGoServer_AsyncOpcuaClient_Units",
+      "case": "coverage/diagnostics.sampling-intervals/async-opcua-client-to-go-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.client.default-certificate",
+      "direction": "go-client-to-async-opcua-server",
+      "status": "unverified",
+      "test": "TestAsyncOpcuaServer_ClientDefaultCertificate",
+      "case": "coverage/security.client.default-certificate/go-client-to-async-opcua-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.client.default-certificate",
+      "direction": "async-opcua-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.uadp.periodic-fixed",
+      "direction": "go-client-to-async-opcua-server",
+      "status": "unsupported",
+      "test": "TestPubSub_AsyncOpcuaHasNoPubSub",
+      "nextAction": "async-opcua 0.19 has no PubSub (Part 14): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_AsyncOpcuaHasNoPubSub)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.uadp.periodic-fixed",
+      "direction": "async-opcua-client-to-go-server",
+      "status": "unsupported",
+      "test": "TestPubSub_AsyncOpcuaHasNoPubSub",
+      "nextAction": "async-opcua 0.19 has no PubSub (Part 14): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_AsyncOpcuaHasNoPubSub)",
       "fixture": "baseline"
     }
   ]

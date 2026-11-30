@@ -983,6 +983,13 @@ func TestGoServer_AsyncuaClient_Units(t *testing.T) {
 	t.Run("coverage/subscription.semantics-changed/asyncua-client-to-go-server", p.assertSemanticsChanged)
 	t.Run("coverage/write.full-array-only/asyncua-client-to-go-server", p.assertFullArrayOnly)
 	t.Run("coverage/security.role-permissions/asyncua-client-to-go-server", p.assertRolePermissions)
+	t.Run("coverage/info.views-folder/asyncua-client-to-go-server", p.assertViewsFolder)
+	t.Run("coverage/info.locations/asyncua-client-to-go-server", p.assertLocations)
+	t.Run("coverage/info.namespace-metadata/asyncua-client-to-go-server", p.assertNamespaceMetadata)
+	t.Run("coverage/info.custom-types/asyncua-client-to-go-server", p.assertCustomTypes)
+	t.Run("coverage/info.engineering-units/asyncua-client-to-go-server", p.assertEngineeringUnits)
+	t.Run("coverage/info.estimated-return-time/asyncua-client-to-go-server", p.assertEstimatedReturnTime)
+	t.Run("coverage/diagnostics.sampling-intervals/asyncua-client-to-go-server", p.assertSamplingIntervals)
 }
 
 // TestAsyncuaServer_Units: ConformanceUnits of the go-opcua client with the
@@ -996,5 +1003,14 @@ func TestAsyncuaServer_Units(t *testing.T) {
 func TestAsyncuaServer_GetEndpoints(t *testing.T) {
 	t.Run("coverage/discovery.get-endpoints/go-client-to-asyncua-server", func(t *testing.T) {
 		assertGetEndpoints(t, startAsyncuaSecureServer(t).endpoint, asyncuaServerPKI)
+	})
+}
+
+// TestAsyncuaServer_ClientDefaultCertificate: the default certificate of the
+// go-opcua client with the secured opcua-asyncio server.
+func TestAsyncuaServer_ClientDefaultCertificate(t *testing.T) {
+	requireAsyncuaImage(t)
+	t.Run("coverage/security.client.default-certificate/go-client-to-asyncua-server", func(t *testing.T) {
+		assertClientDefaultCertificate(t, asyncuaEnv, defaultAsyncuaImage, asyncuaServerPKI)
 	})
 }

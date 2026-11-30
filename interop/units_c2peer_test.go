@@ -8,7 +8,8 @@
 // discovery.watch-servers, session.client.keep-alive, read.structure,
 // subscription.client.structure, subscription.client.index-range,
 // subscription.client.multiple, subscription.client.get-monitored-items,
-// subscription.client.resend-data, nodemgmt.nodeid-types
+// subscription.client.resend-data, nodemgmt.nodeid-types,
+// security.client.default-certificate
 //
 // The tests of async-opcua, UA-.NETStandard, node-opcua and opcua-asyncio are
 // in their *_peer_test.go files.
@@ -454,6 +455,14 @@ func TestOpen62541Server_GetEndpoints(t *testing.T) {
 	})
 }
 
+// TestOpen62541Server_ClientDefaultCertificate: the default certificate of the
+// go-opcua client with the secured open62541 server.
+func TestOpen62541Server_ClientDefaultCertificate(t *testing.T) {
+	t.Run("coverage/security.client.default-certificate/go-client-to-open62541-server", func(t *testing.T) {
+		assertClientDefaultCertificate(t, open62541Env, defaultOpen62541Image, "open62541-server")
+	})
+}
+
 // TestMiloServer_Units: ConformanceUnits of the go-opcua client with the
 // Eclipse Milo server.
 func TestMiloServer_Units(t *testing.T) {
@@ -468,6 +477,14 @@ func TestMiloServer_Units(t *testing.T) {
 func TestMiloServer_GetEndpoints(t *testing.T) {
 	t.Run("coverage/discovery.get-endpoints/go-client-to-milo-server", func(t *testing.T) {
 		assertGetEndpoints(t, startMiloSecureServer(t).endpoint, "milo-server")
+	})
+}
+
+// TestMiloServer_ClientDefaultCertificate: the default certificate of the
+// go-opcua client with the secured Eclipse Milo server.
+func TestMiloServer_ClientDefaultCertificate(t *testing.T) {
+	t.Run("coverage/security.client.default-certificate/go-client-to-milo-server", func(t *testing.T) {
+		assertClientDefaultCertificate(t, miloEnv, defaultMiloImage, "milo-server")
 	})
 }
 
@@ -542,6 +559,68 @@ func TestOpen62541LDS_GoClientWatchesServers(t *testing.T) {
 		}
 		t.Fatal("the watch ended")
 	})
+}
+
+// assertClientDefaultCertificate: the certificate opcua.WithDefaultCertificate
+// creates is an ApplicationInstanceCertificate a peer server accepts from its
+// trust list, over Basic256Sha256 SignAndEncrypt (Part 6 §6.2.2, ConformanceUnit
+// Security Default ApplicationInstance Certificate). The test PKI has the
+// server as serverPKI.
+func assertClientDefaultCertificate(t *testing.T, imageEnv, defaultImage, serverPKI string) {
+	requireOptionalPeer(t, imageEnv, defaultImage)
+	dir := t.TempDir()
+	certFile, keyFile := filepath.Join(dir, "own", "cert.pem"), filepath.Join(dir, "private", "key.pem")
+	ca := loadCACert(t, filepath.Join(pkiDir(t), "ca", "ca.crt"))
+	newClient := func(endpoint string, opts ...opcua.Option) *opcua.Client {
+		t.Helper()
+		c, err := opcua.NewClient(endpoint, append(opts,
+			opcua.ApplicationURI("urn:otfabric:go-opcua:interop:default-client-certificate"),
+			opcua.WithDefaultCertificate(certFile, keyFile))...)
+		if err != nil {
+			t.Fatalf("NewClient: %v", err)
+		}
+		return c
+	}
+	// The first client creates the certificate.
+	newClient("opc.tcp://localhost:4840", opcua.InsecureNoSecurity())
+
+	connect := func(trusted string) (*opcua.Client, error) {
+		t.Helper()
+		h := startSecureAdapterServerTrusting(t, imageEnv, defaultImage, serverPKI, absFixtureDir(t), trusted)
+		eps, err := opcua.GetEndpoints(shortTestCtx(t), h.endpoint)
+		if err != nil {
+			t.Fatalf("GetEndpoints: %v", err)
+		}
+		i := slices.IndexFunc(eps, func(e *ua.EndpointDescription) bool {
+			return e.SecurityPolicyURI == ua.SecurityPolicyURIBasic256Sha256 && e.SecurityMode == ua.MessageSecurityModeSignAndEncrypt
+		})
+		if i < 0 {
+			t.Fatalf("no endpoint with Basic256Sha256 SignAndEncrypt: %+v", eps)
+		}
+		eps[i].EndpointURL = h.endpoint // the mapped port
+		c := newClient(h.endpoint, opcua.SecurityFromEndpoint(eps[i], ua.UserTokenTypeAnonymous), opcua.TrustedCertificates(ca))
+		cleanup.Register(t, func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = c.Close(ctx)
+		})
+		ctx, cancel := context.WithTimeout(context.Background(), dialTimeout)
+		defer cancel()
+		return c, c.Connect(ctx)
+	}
+	c, err := connect(certFile)
+	if err != nil {
+		t.Fatalf("Connect with the default certificate trusted: %v", err)
+	}
+	ctx, ns := findNS(t, c)
+	dv, err := c.ReadValue(ctx, ua.NewStringNodeID(ns, "Scalar.Int32"))
+	if err != nil || dv.Status != ua.StatusOK || dv.Value == nil {
+		t.Fatalf("read with the default certificate: %v %+v", err, dv)
+	}
+	// The test of the test: the CA of the test PKI did not issue it.
+	if _, err := connect(""); !isCertRejectionError(err) {
+		t.Errorf("Connect with the default certificate not trusted: %v, want a refusal of the certificate", err)
+	}
 }
 
 // TestGoServer_GoClient_Units runs the assertions of the go-opcua client
