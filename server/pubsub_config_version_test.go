@@ -5,6 +5,7 @@ package server_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"testing"
 	"time"
@@ -28,13 +29,19 @@ import (
 // Property of PublishSubscribe, which is the field of the file too.
 func configVersion(t *testing.T, c *opcua.Client) uint32 {
 	t.Helper()
-	ctx := context.Background()
-	v, err := c.Node(nid(id.PublishSubscribeConfigurationVersion)).Value(ctx)
+	v := shownVersion(t, c)
+	file, err := remote.New(c).ReadConfiguration(context.Background())
 	require.NoError(t, err)
-	file, err := remote.New(c).ReadConfiguration(ctx)
+	require.Equal(t, v, file.ConfigurationVersion)
+	return v
+}
+
+// shownVersion is that of the Property, which may change meanwhile.
+func shownVersion(t *testing.T, c *opcua.Client) uint32 {
+	t.Helper()
+	v, err := c.Node(nid(id.PublishSubscribeConfigurationVersion)).Value(context.Background())
 	require.NoError(t, err)
-	require.Equal(t, v.Value(), file.ConfigurationVersion)
-	return file.ConfigurationVersion
+	return v.Value().(uint32)
 }
 
 // TestPubSubConfigurationVersion: each change of the configuration has a new,
@@ -123,29 +130,305 @@ func TestPubSubConfigurationVersion(t *testing.T) {
 	require.Error(t, err)
 	same("a change the hook refused")
 	srv.SetPubSubConfigurationHook(nil)
+
+	// What the application changes directly (§6.2.12.4).
+	rt := srv.PubSub()
+	later := func(what string, err error) {
+		t.Helper()
+		require.NoError(t, err, what)
+		require.Eventually(t, func() bool { return shownVersion(t, c) > version }, 20*time.Second, 5*time.Millisecond, what)
+		changed(what)
+	}
+	_, err = rt.AddConnection(psConn("D", 5))
+	later("added", err)
+	cid, _ := rt.Lookup(pubsub.KindConnection, pubsub.Root, "D")
+	later("disabled", rt.Disable(cid))
+	later("enabled", rt.Enable(cid))
+	later("removed", rt.RemoveConnection(cid))
+	later("the runtime disabled", rt.Disable(pubsub.Root))
+	notified(version)
+	file, err = r.ReadConfiguration(ctx)
+	require.NoError(t, err)
+	require.False(t, file.Enabled)
+	// What was undone before it was noticed, or is the same, may have none.
+	time.Sleep(50 * time.Millisecond)
+	same("in the end")
+}
+
+// TestPubSubConfigurationVersionDirect: the ConfigurationVersion of a change that
+// the application makes directly is stored before it is shown; what cannot be
+// stored is stored later (Part 14 §9.1.2, Part 4 §7.43).
+func TestPubSubConfigurationVersionDirect(t *testing.T) {
+	t.Parallel()
+	unknown := fmt.Errorf("disk: %w", server.ErrPubSubOutcomeUnknown)
+	st := &gvStore{keeps: true}
+	srv := startGVServer(t, st)
+	c := testutil.NewTestClient(t, fmt.Sprintf("opc.tcp://localhost:%d", srv.Port()))
+	version := configVersion(t, c)
+	settled := func() {
+		t.Helper()
+		require.Eventually(t, func() bool { return shownVersion(t, c) > version }, 20*time.Second, 5*time.Millisecond)
+		version = configVersion(t, c)
+		cfg, v := st.stored()
+		require.Equal(t, version, v)
+		requireConfig(t, srv.PubSub().Configuration(), cfg)
+	}
+	for i, fail := range [][]error{nil, {errors.New("boom")}, {unknown}, {unknown, unknown, errors.New("still")}} {
+		st.failWith(fail...)
+		_, err := srv.PubSub().AddConnection(psConn(fmt.Sprint("C", i), uint16(i)))
+		require.NoError(t, err)
+		for tries := 1; tries <= len(fail); tries++ {
+			require.Eventually(t, func() bool { return st.tries.Load() >= int32(tries) }, 20*time.Second, time.Millisecond)
+			if v := shownVersion(t, c); st.tries.Load() == int32(tries) {
+				require.Equal(t, version, v)
+			}
+		}
+		settled()
+	}
+	// With the next change of the transaction, and with PersistPubSubConfiguration.
+	for i, then := range []func() error{
+		func() error { return srv.ChangePubSubConfiguration(addConn("T", 7)) },
+		func() error { return srv.PersistPubSubConfiguration(context.Background()) },
+	} {
+		st.failWith(errors.New("boom"))
+		_, err := srv.PubSub().AddConnection(psConn(fmt.Sprint("N", i), uint16(10+i)))
+		require.NoError(t, err)
+		require.Eventually(t, func() bool { return st.tries.Load() >= 1 }, 20*time.Second, time.Millisecond)
+		require.NoError(t, then())
+		require.Greater(t, configVersion(t, c), version)
+		settled()
+	}
+	// What was undone before it could be stored.
+	boom := errors.New("boom")
+	st.failWith(boom, boom, boom, boom, boom, boom)
+	cid, err := srv.PubSub().AddConnection(psConn("U", 9))
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return st.tries.Load() >= 1 }, 20*time.Second, time.Millisecond)
+	require.NoError(t, srv.PubSub().RemoveConnection(cid))
+	st.failWith()
+	require.Eventually(t, func() bool { return st.tries.Load() >= 1 }, 20*time.Second, time.Millisecond)
+	require.Equal(t, version, configVersion(t, c))
+	// A restart has the same version, and a closed server writes nothing.
+	require.NoError(t, srv.Close())
+	tries := st.tries.Load()
+	_, _ = srv.PubSub().AddConnection(psConn("closed", 8))
+	time.Sleep(50 * time.Millisecond)
+	require.Equal(t, tries, st.tries.Load())
+	srv = startGVServer(t, st)
+	require.Equal(t, version, configVersion(t, testutil.NewTestClient(t, fmt.Sprintf("opc.tcp://localhost:%d", srv.Port()))))
+}
+
+func addConn(name string, pub uint16) func(*pubsub.PubSub) error {
+	return func(rt *pubsub.PubSub) error {
+		_, err := rt.AddConnection(psConn(name, pub))
+		return err
+	}
+}
+
+// TestPubSubConfigurationVersionDirectExhausted: without a greater
+// ConfigurationVersion a direct change, which is made already, keeps the last one,
+// is stored, and has one of the rest after a restart (Part 4 §7.43).
+func TestPubSubConfigurationVersionDirectExhausted(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	backend := &fxstore.MemoryStore{}
+	p := startPSStore(t, backend, nil)
+	require.NoError(t, p.srv.ChangePubSubConfiguration(addConn("C", 1)))
+	p.setConfigVersion(t, lastVersion)
+	p = p.restart(t, backend, nil)
+	_, err := p.rt.AddConnection(psConn("D", 2))
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { _, ok := connNamed(p.stored(t), "D"); return ok }, 20*time.Second, 5*time.Millisecond)
+	require.NoError(t, p.srv.PersistPubSubConfiguration(ctx))
+	require.Equal(t, uint32(lastVersion), configVersion(t, testutil.NewTestClient(t, p.url)))
+	require.Equal(t, uint32(lastVersion), p.storedConfigVersion(t))
+	p = p.restart(t, backend, nil)
+	require.Equal(t, uint32(lastVersion+1), configVersion(t, testutil.NewTestClient(t, p.url)))
+	p = p.restart(t, backend, nil)
+	require.Equal(t, uint32(lastVersion+1), configVersion(t, testutil.NewTestClient(t, p.url)))
+}
+
+// TestPubSubConfigurationVersionMethods: the Methods of the Security Key Service
+// that change the SecurityGroups or push targets of the PubSubConfiguration file
+// have a new ConfigurationVersion (Part 14 §6.2.12.1, §6.2.12.4), stored before it
+// is shown, and none is begun without one; the others have not.
+func TestPubSubConfigurationVersionMethods(t *testing.T) {
+	st := &gvStore{keeps: true}
+	ks := newKeyService(t)
+	var targets memTargets
+	start := func() (*cfgSKS, *opcua.Client) {
+		s := startCfgSKS(t, ks, pubsubsec.KeyPusherConfig{Store: targets}, server.WithPubSubStore(st))
+		return s, connect(t, s.url, basic256Sha256, signAndEncrypt, "alice")
+	}
+	s, c := start()
+	version := configVersion(t, c)
+	node := func(res *ua.CallMethodResult, i int) *ua.NodeID { return res.OutputArguments[i].Value().(*ua.NodeID) }
+	ok := func(changes bool, want ua.StatusCode, obj, method *ua.NodeID, args ...any) *ua.CallMethodResult {
+		t.Helper()
+		res := call(t, c, obj, method, args...)
+		require.Equal(t, want, res.StatusCode)
+		if changes {
+			v := configVersion(t, c)
+			require.Greater(t, v, version)
+			version = v
+		}
+		time.Sleep(20 * time.Millisecond) // what is noticed in the background
+		require.Equal(t, version, configVersion(t, c))
+		_, stored := st.stored()
+		require.Equal(t, version, stored)
+		return res
+	}
+	group := func(name string) []any {
+		return []any{name, 1000.0, pubsubsec.PolicyURIAes128CTR, uint32(0), uint32(0)}
+	}
+	refused := func(obj, method *ua.NodeID, args ...any) {
+		t.Helper()
+		require.Equal(t, ua.StatusBadConfigurationError, call(t, c, obj, method, args...).StatusCode)
+	}
+	plant := node(ok(false, ua.StatusOK, groupsID, addFolderID, "plant"), 0)
+	g := node(ok(true, ua.StatusOK, plant, folderAddID, group("g")...), 1)
+	ok(false, ua.StatusGoodDataIgnored, plant, folderAddID, group("g")...)
+	ok(false, ua.StatusOK, g, invalidateID)
+	ok(false, ua.StatusOK, g, rotateID)
+	folder := node(ok(false, ua.StatusOK, pushRootID, addPushFolderID, "f"), 0)
+	target := node(ok(true, ua.StatusOK, folder, addTargetID, targetArgs("urn:a")...), 0)
+	ok(true, ua.StatusOK, target, connectID, []*ua.NodeID{g})
+	ok(false, ua.StatusOK, target, triggerID)
+
+	// A restart with the same SecurityGroups and push targets has the same version.
+	require.NoError(t, s.srv.Close())
+	for _, x := range s.p.PushTargets() {
+		targets = append(targets, pubsubsec.StoredTarget{PushTarget: x.PushTarget, SecurityGroups: x.SecurityGroups})
+	}
+	s, c = start()
+	require.Equal(t, version, configVersion(t, c))
+
+	// Exhausted.
+	require.NoError(t, s.srv.Close())
+	st.mu.Lock()
+	saved := *st.cfg
+	st.cfg = &saved
+	st.cfg.ConfigurationVersion = lastVersion
+	st.mu.Unlock()
+	s, c = start()
+	before := ks.SecurityGroups()
+	refused(groupsID, folderAddID, group("x")...)
+	refused(groupsID, folderRemoveID, g)
+	refused(groupsID, removeFolderID, plant)
+	refused(pushRootID, rootAddTarget, targetArgs("urn:x")...)
+	refused(folder, removeTargetID, target)
+	refused(pushRootID, rmPushFolderID, folder)
+	refused(target, connectID, []*ua.NodeID{g})
+	refused(target, disconnectID, []*ua.NodeID{g})
+	require.Equal(t, before, ks.SecurityGroups())
+	require.Len(t, s.p.PushTargets(), 1)
+	require.Equal(t, []string{"g"}, s.p.PushTargets()[0].SecurityGroups)
+	require.Equal(t, uint32(lastVersion), configVersion(t, c))
+	ok = func(_ bool, want ua.StatusCode, obj, method *ua.NodeID, args ...any) *ua.CallMethodResult {
+		res := call(t, c, obj, method, args...)
+		require.Equal(t, want, res.StatusCode)
+		return res
+	}
+	ok(false, ua.StatusOK, g, invalidateID)
+	require.NoError(t, s.srv.Close())
+	st.mu.Lock()
+	saved.ConfigurationVersion = version
+	st.mu.Unlock()
+
+	// The rest of the Methods, with a store that fails: the change stands, and has
+	// a version when that can be stored.
+	s, c = start()
+	require.Equal(t, version, configVersion(t, c))
+	fails := func(obj, method *ua.NodeID, args ...any) {
+		t.Helper()
+		st.failWith(errors.New("boom"))
+		ok(false, ua.StatusOK, obj, method, args...)
+		require.Eventually(t, func() bool { return shownVersion(t, c) > version }, 20*time.Second, 5*time.Millisecond)
+		require.GreaterOrEqual(t, st.tries.Load(), int32(2))
+		version = configVersion(t, c)
+		_, stored := st.stored()
+		require.Equal(t, version, stored)
+	}
+	fails(target, disconnectID, []*ua.NodeID{g})
+	fails(folder, removeTargetID, target)
+	fails(plant, folderRemoveID, g)
+
+	// The KeyService and the KeyPusher of the application.
+	for _, err := range []error{
+		ks.AddSecurityGroup(pubsubsec.SecurityGroupConfig{SecurityGroupID: "direct", SecurityPolicyURI: pubsubsec.PolicyURIAes128CTR, KeyLifetime: time.Hour}),
+		s.p.AddPushTarget(targets[0].PushTarget),
+	} {
+		require.NoError(t, err)
+	}
+	require.Eventually(t, func() bool { return shownVersion(t, c) > version }, 20*time.Second, 5*time.Millisecond)
+}
+
+// memTargets is a store of push targets that keeps those.
+type memTargets []pubsubsec.StoredTarget
+
+func (m memTargets) LoadPushTargets(context.Context) ([]pubsubsec.StoredTarget, [][]string, error) {
+	return m, nil, nil
+}
+
+func (memTargets) StorePushTargets(context.Context, []pubsubsec.StoredTarget, [][]string) error {
+	return nil
 }
 
 // TestPubSubConfigurationVersionSKS: a CloseAndUpdate of SecurityGroups only and
-// its Revert have a new ConfigurationVersion.
+// its Revert have a new ConfigurationVersion, which a restart keeps.
 func TestPubSubConfigurationVersionSKS(t *testing.T) {
-	s := startCfgSKS(t, newKeyService(t), pubsubsec.KeyPusherConfig{})
-	c := connect(t, s.url, basic256Sha256, signAndEncrypt, "alice")
-	version := configVersion(t, c)
-	var u *server.PubSubConfigurationUpdate
-	update := func(name string) ua.StatusCode {
-		return s.bridge(t, func(ctx context.Context) (sc ua.StatusCode) {
-			u, sc = s.srv.UpdatePubSubConfiguration(ctx, sgFile(fileGroup(name)), true, []*ua.PubSubConfigurationRefDataType{remote.Ref(refAdd, refSG, 0, 0, 0)})
-			return sc
-		})
+	st, ks := &gvStore{keeps: true}, newKeyService(t)
+	var targets memTargets
+	var s *cfgSKS
+	var c *opcua.Client
+	start := func() {
+		s = startCfgSKS(t, ks, pubsubsec.KeyPusherConfig{Store: targets}, server.WithPubSubStore(st))
+		c = connect(t, s.url, basic256Sha256, signAndEncrypt, "alice")
 	}
-	require.Equal(t, ua.StatusOK, update("g"))
-	v := configVersion(t, c)
-	require.Greater(t, v, version)
+	start()
+	version := configVersion(t, c)
+	// kept: the version is the one, also in the background and after a restart.
+	kept := func(restart bool) {
+		t.Helper()
+		version = configVersion(t, c)
+		time.Sleep(50 * time.Millisecond)
+		require.Equal(t, version, configVersion(t, c))
+		if !restart {
+			return
+		}
+		targets = nil
+		for _, x := range s.p.PushTargets() {
+			targets = append(targets, pubsubsec.StoredTarget{PushTarget: x.PushTarget, SecurityGroups: x.SecurityGroups})
+		}
+		require.NoError(t, s.srv.Close())
+		start()
+		require.Equal(t, version, configVersion(t, c))
+	}
+	var u *server.PubSubConfigurationUpdate
+	update := func(file *ua.PubSubConfiguration2DataType, refs ...*ua.PubSubConfigurationRefDataType) {
+		t.Helper()
+		require.Equal(t, ua.StatusOK, s.bridge(t, func(ctx context.Context) (sc ua.StatusCode) {
+			u, sc = s.srv.UpdatePubSubConfiguration(ctx, file, true, refs)
+			return sc
+		}))
+		require.True(t, u.ChangesApplied, "%v", u.ReferenceResults)
+		require.Greater(t, configVersion(t, c), version)
+	}
+	file := sgFile(fileGroup("g"), fileGroup("h"))
+	file.SecurityGroups[1].SecurityGroupFolder = []string{"plant"}
+	file.PubSubKeyPushTargets = []*ua.PubSubKeyPushTargetDataType{fileTarget("urn:a", "h", "g", "sg1")}
+	update(file, remote.Ref(refAdd, refSG, 0, 0, 0), remote.Ref(refAdd, refSG, 0, 0, 1), remote.Ref(refAdd, refTarget, 0, 0, 0))
+	kept(true)
+	file.SecurityGroups[0].KeyLifetime = 0
+	file.PubSubKeyPushTargets[0].SecurityGroups = []string{"g"}
+	update(file, remote.Ref(refModify, refSG, 0, 0, 0), remote.Ref(refModify, refTarget, 0, 0, 0), remote.Ref(refRemove, refSG, 0, 0, 1))
+	kept(false)
 	require.NoError(t, u.Revert())
-	version = configVersion(t, c)
-	require.Greater(t, version, v)
+	require.Greater(t, configVersion(t, c), version)
+	kept(false)
 	require.NoError(t, u.Revert())
 	require.Equal(t, version, configVersion(t, c), "reverted already")
+	kept(true)
 }
 
 // TestPubSubConfigurationVersionStore: the ConfigurationVersion survives a
@@ -311,7 +594,7 @@ func TestPubSubConfigurationVersionExhausted(t *testing.T) {
 		u, sc = p.srv.UpdatePubSubConfiguration(ctx, configuration2(pubsub.NewConfiguration(nil, psConn("U", 2))), true, []*ua.PubSubConfigurationRefDataType{remote.Ref(refAdd, refConn, 0, 0, 0)})
 		return sc
 	}))
-	require.True(t, u.ChangesApplied)
+	require.True(t, u.ChangesApplied, "%v", u.ReferenceResults)
 	require.Equal(t, uint32(lastVersion), configVersion(t, c))
 	require.ErrorIs(t, p.srv.CheckPubSubConfigurationChange(), server.ErrPubSubVersionExhausted)
 

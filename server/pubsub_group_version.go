@@ -42,7 +42,6 @@ const (
 func (s *Server) beginPubSubChange() func() {
 	ps := &s.ps
 	c := s.PubSub().BeginChange()
-	ps.change = c
 	return func() {
 		ps.owed = slices.DeleteFunc(ps.owed, func(settled func() bool) bool { return settled() })
 		publish := !ps.unsettled && !ps.broken && len(ps.owed) == 0 && ps.holds == 0 && ps.reserved == nil
@@ -51,7 +50,7 @@ func (s *Server) beginPubSubChange() func() {
 		if !holds {
 			ps.owed = nil // nothing waits for it
 		}
-		if ps.unsettled || len(ps.owed) > 0 || ps.settleSKS != nil {
+		if ps.unsettled || ps.unnoted || len(ps.owed) > 0 || ps.settleSKS != nil {
 			s.settlePubSubLater()
 		} else {
 			ps.wait = 0
@@ -186,15 +185,20 @@ func (s *Server) publishRestored(ctx context.Context) error {
 	ps := &s.ps
 	ps.txn.Lock()
 	defer ps.txn.Unlock()
-	if s.cfg.pubsubStore == nil || ps.started {
+	if ps.started {
 		return nil
 	}
 	defer s.beginPubSubChange()()
 	rt := s.PubSub()
 	rt.FillNamespaces() // they are part of what is stored
 	cfg := rt.Configuration()
+	digest := s.pubsubDigest(cfg, nil)
+	if s.cfg.pubsubStore == nil {
+		ps.started, ps.shown = true, digest
+		return nil
+	}
 	last := ps.storedVersion
-	if last == 0 || pubsubDigest(cfg, s.pubsubTop()) != ps.stored.digest {
+	if last == 0 || digest != ps.stored.digest {
 		version := max(versionTime(time.Now()), ps.version.Load())
 		switch {
 		case last == math.MaxUint32:
@@ -204,14 +208,14 @@ func (s *Server) publishRestored(ctx context.Context) error {
 		}
 		reserved := ps.reserved
 		ps.reserved, ps.started = nil, true
-		if err := s.storePubSubLocked(&PubSubChange{Context: ctx, Before: cfg, After: cfg, undo: true, version: version}); err != nil {
+		if err := s.storePubSubLocked(&PubSubChange{Context: ctx, Before: cfg, After: cfg, undo: true, version: version, digest: digest}); err != nil {
 			ps.reserved, ps.started = reserved, false
 			return err
 		}
 		last = version
 	}
 	ps.reserved, ps.started, ps.unsettled = nil, true, false
-	s.setPubSubVersion(last)
+	s.setPubSubVersion(last, digest)
 	return nil
 }
 
@@ -226,21 +230,19 @@ func (s *Server) undoPubSub(what string, cfg *ua.PubSubConfigurationDataType) {
 }
 
 // settlePubSubLocked makes the configuration of the runtime the one the store
-// holds, by writing it, after a change that the runtime undid and the store may
-// have: one that was not committed, or a write with an unknown outcome. Until that
-// succeeds the WriterGroups of the change do not publish: a restart could find the
-// change in the store, with its GroupVersion. The caller holds the PubSub
-// transaction.
+// holds, by writing it (writePubSubLocked), after a change that the runtime undid
+// and the store may have: one that was not committed, or a write with an unknown
+// outcome. Until that succeeds the WriterGroups of the change do not publish: a
+// restart could find the change in the store, with its GroupVersion. The caller
+// holds the PubSub transaction.
 func (s *Server) settlePubSubLocked(ctx context.Context) {
-	ctx, cancel := context.WithTimeout(ctx, settleTimeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
 	defer cancel()
-	cfg := s.PubSub().Configuration()
-	err := s.storePubSubLocked(&PubSubChange{Context: ctx, Before: cfg, After: cfg, undo: true, version: s.ps.version.Load()})
-	s.ps.unsettled = err != nil
+	_ = s.writePubSubLocked(ctx) // logged, and tried again
 }
 
-// settlePubSubLater tries after a while to end what holds WriterGroups back,
-// again and again until it succeeds. The caller holds the PubSub transaction.
+// settlePubSubLater tries after a while to settle what is not, again and again
+// until it succeeds. The caller holds the PubSub transaction.
 func (s *Server) settlePubSubLater() {
 	ps := &s.ps
 	if ps.closed.Load() {
@@ -250,11 +252,13 @@ func (s *Server) settlePubSubLater() {
 	t := time.AfterFunc(ps.wait, func() {
 		ps.txn.Lock()
 		defer ps.txn.Unlock()
+		ps.background.Lock()
+		defer ps.background.Unlock()
 		if ps.closed.Load() {
 			return
 		}
 		defer s.beginPubSubChange()()
-		if ps.unsettled {
+		if ps.unsettled || ps.unnoted {
 			s.settlePubSubLocked(context.Background())
 		}
 		if ps.settleSKS != nil && ps.settleSKS() == nil {

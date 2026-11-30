@@ -5,6 +5,7 @@ package server
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"math"
@@ -61,6 +62,7 @@ type PubSubConfigurationUpdate struct {
 	// SecurityGroups and push targets (nil: none).
 	topBefore, topAfter *pubsubTop
 	sks                 *sksUpdate
+	sksBefore           sksContent
 	undoSKS             func() error
 	created             map[pubsub.ComponentID]bool
 }
@@ -119,7 +121,9 @@ func (u *PubSubConfigurationUpdate) RevertMoves() ([]PubSubComponentMove, error)
 		return nil, fmt.Errorf("server: revert the PubSub configuration: %w", err)
 	}
 	var commit func() error
+	var sks *sksContent
 	if u.undoSKS != nil {
+		sks = &u.sksBefore
 		commit = func() error {
 			if err := f.m.s.commitSKS(u.sks, u.undoSKS); err != nil {
 				return fmt.Errorf("server: revert the SecurityGroups and push targets: %w", revertError(err))
@@ -127,10 +131,10 @@ func (u *PubSubConfigurationUpdate) RevertMoves() ([]PubSubComponentMove, error)
 			return nil
 		}
 	}
-	moved, err := f.restoreLocked(context.Background(), u.before, u.topBefore, commit)
+	moved, err := f.restoreLocked(context.Background(), u.before, u.topBefore, sks, commit)
 	if err != nil {
 		// The components are those before, maybe in another order.
-		if cur := f.m.rt.Configuration(); pubsubDigest(cur, u.topAfter) == pubsubDigest(u.after, u.topAfter) {
+		if cur := f.m.rt.Configuration(); pubsubDigest(cur, u.topAfter, sksContent{}) == pubsubDigest(u.after, u.topAfter, sksContent{}) {
 			u.after = cur
 		}
 		return nil, fmt.Errorf("server: revert the PubSub configuration: %w", err)
@@ -143,8 +147,8 @@ func (u *PubSubConfigurationUpdate) RevertMoves() ([]PubSubComponentMove, error)
 
 // restoreLocked brings the configuration back to what it was before an
 // update, as a change that is a Revert. commit, if not nil, brings back the
-// SecurityGroups and push targets.
-func (f *configFile) restoreLocked(ctx context.Context, before *ua.PubSubConfigurationDataType, top *pubsubTop, commit func() error) ([]PubSubComponentMove, error) {
+// SecurityGroups and push targets sks.
+func (f *configFile) restoreLocked(ctx context.Context, before *ua.PubSubConfigurationDataType, top *pubsubTop, sks *sksContent, commit func() error) ([]PubSubComponentMove, error) {
 	s := f.m.s
 	after, ids := f.m.rt.Configuration(), s.componentsByPath()
 	if err := reconcileTo(f.m.rt, before); err != nil {
@@ -152,7 +156,7 @@ func (f *configFile) restoreLocked(ctx context.Context, before *ua.PubSubConfigu
 		return nil, err
 	}
 	moved := movesBetween(ids, s.componentsByPath(), nil)
-	return moved, s.topChanged(top, &PubSubChange{Context: ctx, Before: after, Revert: true, top: commit != nil, commit: commit}, ids)
+	return moved, s.topChanged(top, &PubSubChange{Context: ctx, Before: after, Revert: true, top: commit != nil, sks: sks, commit: commit}, ids)
 }
 
 // topChanged makes top the top-level fields and runs the hook and the store
@@ -298,6 +302,10 @@ type PubSubChange struct {
 	undo bool
 	// version is the ConfigurationVersion the change gives the configuration.
 	version uint32
+	// digest identifies the configuration after, with the SecurityGroups and push
+	// targets that commit makes those of the server, sks if it does.
+	digest [sha256.Size]byte
+	sks    *sksContent
 	// commit makes the rest of the change after it was stored, all or nothing:
 	// an error undoes the change.
 	commit func() error
@@ -448,10 +456,11 @@ func (s *Server) pubsubChanged(h PubSubConfigurationHook, ch *PubSubChange) erro
 	if ch.version = s.ps.version.Load(); s.hasPubSubVersions() {
 		ch.version = nextPubSubVersion(ch.version) // there is one (checkPubSubVersion)
 	}
+	ch.digest = s.pubsubDigest(ch.After, ch.sks)
 	err := s.acceptChangeLocked(h, ch)
 	if err == nil {
-		s.setPubSubVersion(ch.version)
-		s.ps.unsettled, s.ps.broken = false, false
+		s.setPubSubVersion(ch.version, ch.digest)
+		s.ps.unsettled, s.ps.unnoted, s.ps.broken = false, false, false
 	}
 	return err
 }
@@ -522,8 +531,9 @@ func (s *Server) storeChangeLocked(h PubSubConfigurationHook, ch *PubSubChange) 
 			s.cfg.logger.Error("pubsub: the hook refused the undo of a change that was not stored or committed", "error", herr)
 		}
 	}
-	if ahead || errors.Is(err, ErrPubSubOutcomeUnknown) && s.ps.change.Holds() {
-		s.settlePubSubLocked(context.WithoutCancel(ch.Context))
+	if ahead || errors.Is(err, ErrPubSubOutcomeUnknown) {
+		s.ps.unsettled = true
+		s.settlePubSubLocked(ch.Context)
 	}
 	return err
 }

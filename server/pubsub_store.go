@@ -48,10 +48,10 @@ type PubSubConfigurationStore interface {
 	// configuration it held before, or refuse later writes until it does,
 	// so that a restarted server never starts with a change it did not
 	// apply. An error that wraps [ErrPubSubOutcomeUnknown] says that it may
-	// hold cfg: if the change is one of WriterGroups the server then stores
-	// the configuration before again, and these do not publish until it did.
-	// That of a change the Security Key Service refused after it was stored
-	// is stored again as well.
+	// hold cfg: the server then stores the configuration before again, until
+	// that succeeds, and the WriterGroups of the change do not publish until it
+	// did. That of a change the Security Key Service refused after it was
+	// stored is stored again as well.
 	// cfg leaves out the components with 0:NotPersisted TRUE and
 	// those a [PubSubComponentOwner] keeps; the store does not keep it. It has
 	// the PublishedDataSets, the Connections, Enabled, the
@@ -85,8 +85,10 @@ type PubSubConfigurationStore interface {
 // returns; a write that fails undoes the change and fails it with
 // Bad_InternalError, Bad_ConfigurationError for a NodeId the server has no
 // namespace of. A change made on the runtime directly
-// ([Server.PubSub]) is outside the transaction: it is written with the
-// next change made in it, or by [Server.PersistPubSubConfiguration].
+// ([Server.PubSub]) is outside the transaction: it is written soon after,
+// again and again if that fails, or by [Server.PersistPubSubConfiguration], and
+// has a ConfigurationVersion when it is. So are those of SecurityGroups and push
+// targets, which are not in the store and have a ConfigurationVersion that is.
 //
 // A restored WriterGroup, ReaderGroup or DataSetReader with a
 // SecurityMode above None gates its SecurityGroup in the runtime
@@ -153,7 +155,8 @@ func (s *Server) pubsubOwner() PubSubComponentOwner {
 // the store first when that has not happened yet. It does nothing without
 // a store, and returns ua.StatusBadNotSupported without PubSub. An error
 // changes nothing in the runtime: the store follows it with the next
-// write.
+// write, which the server tries for what it has not shown a
+// ConfigurationVersion of.
 func (s *Server) PersistPubSubConfiguration(ctx context.Context) error {
 	rt := s.PubSub()
 	if rt == nil {
@@ -168,10 +171,11 @@ func (s *Server) PersistPubSubConfiguration(ctx context.Context) error {
 		return err
 	}
 	defer s.beginPubSubChange()()
-	cfg := rt.Configuration()
-	err := s.storePubSubLocked(&PubSubChange{Context: ctx, Before: cfg, After: cfg, undo: true, version: s.ps.version.Load()})
-	if err == nil {
-		s.ps.unsettled, s.ps.broken = false, false
+	broken := s.ps.broken
+	s.ps.broken = false // it is the configuration then
+	err := s.writePubSubLocked(ctx)
+	if err != nil {
+		s.ps.broken = broken
 	}
 	return err
 }
@@ -294,7 +298,7 @@ func (s *Server) storePubSubLocked(ch *PubSubChange) error {
 	// Before Start the store keeps the last one that was shown.
 	now, version := pubsubStored{digest: s.ps.stored.digest}, s.ps.storedVersion
 	if s.hasPubSubVersions() {
-		now.digest, version = pubsubDigest(ch.After, top), ch.version
+		now.digest, version = ch.digest, ch.version
 	}
 	now.mark = s.PubSub().GroupVersionMark()
 	out.ConfigurationVersion = version

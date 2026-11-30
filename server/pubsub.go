@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"slices"
@@ -58,8 +59,12 @@ type pubsubState struct {
 	// the ConfigurationVersion; under txn.
 	stored        pubsubStored
 	storedVersion uint32
-	// change is the one in progress.
-	change *pubsub.Change
+	// shown identifies the configuration that version is of, from the start on;
+	// unnoted: it is not that of the runtime, and could not be stored. Under txn.
+	// noting: there is one to be noticed.
+	shown   [sha256.Size]byte
+	unnoted bool
+	noting  atomic.Bool
 	// unsettled: the store may hold a configuration that the runtime undid.
 	// broken: a change could not be undone. Under txn, as owed and wait.
 	// settling settles later, wait after the last time, until the server is
@@ -76,7 +81,10 @@ type pubsubState struct {
 	// runtime starts.
 	reserved map[[2]string]storedVersion
 	settling atomic.Pointer[time.Timer]
-	closed   atomic.Bool
+	// closed: nothing is written in the background any more, which holds
+	// background.
+	closed     atomic.Bool
+	background sync.Mutex
 
 	evMu   sync.Mutex
 	evSubs map[*pubsubEventSub]struct{}
@@ -138,7 +146,9 @@ func WithPubSubAuthorizer(a PubSubAuthorizer) Option {
 // server: a change made through them while a CloseAndUpdate (Part 14
 // §9.1.3.7.6) or [Server.UpdatePubSubConfiguration] runs can be lost to it,
 // or put back by it. Code that changes the configuration while clients may
-// update it makes the change through [Server.ChangePubSubConfiguration].
+// update it makes the change through [Server.ChangePubSubConfiguration]. The
+// server notices a change made through them soon after, and then gives the
+// configuration another ConfigurationVersion (§9.1.3.2).
 // Reading the runtime needs no transaction.
 func (s *Server) PubSub() *pubsub.PubSub {
 	if s.cfg.pubsub == nil {
@@ -198,6 +208,8 @@ func (s *Server) closePubSub() {
 		return
 	}
 	s.ps.closed.Store(true)
+	s.ps.background.Lock() // what is in progress
+	s.ps.background.Unlock()
 	if t := s.ps.settling.Load(); t != nil {
 		t.Stop()
 	}
