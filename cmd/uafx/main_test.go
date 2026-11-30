@@ -38,7 +38,7 @@ func TestStructInfo(t *testing.T) {
 	str := ref{uaURI, 12}
 	m := &model{types: map[ref]*dataType{}, byName: map[string]*dataType{}, order: []*dataType{
 		{ns: "ac", name: "BaseDataType1", kind: kStruct, abstract: true, goName: "Base"},
-		{ns: "ac", name: "ThingDataType", kind: kStruct, goName: "Thing", own: []*field{{name: "ServerUri", dt: str}, {name: "Name", dt: str}}},
+		{ns: "ac", id: 3, xml: 5, json: 6, name: "ThingDataType", kind: kStruct, goName: "Thing", own: []*field{{name: "ServerUri", dt: str}, {name: "Name", dt: str}}},
 		{ns: "ac", name: "ChoiceUnion", kind: kUnion, goName: "Choice", own: []*field{{name: "IdString", dt: str}}},
 		{ns: "ac", name: "KindEnum", kind: kEnum, goName: "Kind"},
 	}}
@@ -51,8 +51,8 @@ func TestStructInfo(t *testing.T) {
 import "github.com/otfabric/go-opcua/ua"
 
 func init() {
-	ua.RegisterDataTypeInfo(new(Thing), ua.DataTypeInfo{Name: "ThingDataType"})
-	ua.RegisterDataTypeInfo(new(Choice), ua.DataTypeInfo{Name: "ChoiceUnion", Union: true})
+	ua.RegisterDataTypeInfo(new(Thing), ua.DataTypeInfo{Name: "ThingDataType", NamespaceURI: "http://opcfoundation.org/UA/FX/AC/", DataTypeID: ua.NewNumericNodeID(0, 3), XMLEncodingID: ua.NewNumericNodeID(0, 5), JSONEncodingID: ua.NewNumericNodeID(0, 6)})
+	ua.RegisterDataTypeInfo(new(Choice), ua.DataTypeInfo{Name: "ChoiceUnion", NamespaceURI: "http://opcfoundation.org/UA/FX/AC/", Union: true})
 }
 `, string(src))
 

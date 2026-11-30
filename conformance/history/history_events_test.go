@@ -288,7 +288,7 @@ func TestHistoryEvents_Update(t *testing.T) {
 	row := func(name string, i int, sev uint16) *ua.HistoryEventFieldList {
 		return &ua.HistoryEventFieldList{EventFields: []*ua.Variant{
 			ua.MustVariant([]byte(name)), ua.MustVariant(base), ua.MustVariant(histAt(i)), ua.MustVariant(sev),
-			ua.MustVariant(nil), ua.MustVariant(nil),
+			ua.MustVariant(histAt(i)), ua.MustVariant(nil),
 		}}
 	}
 	all := func() []string {
@@ -363,7 +363,7 @@ func TestHistoryEvents_UpdateDiagnostics(t *testing.T) {
 	sel.SelectClauses = append(sel.SelectClauses, clause(ua.AttributeIDValue, "Nothing"), clause(ua.AttributeIDDisplayName, "Message"), clause(ua.AttributeIDValue, "EnabledState", "Id"))
 	row := func(name string, sev any) *ua.HistoryEventFieldList {
 		out := &ua.HistoryEventFieldList{}
-		for _, v := range []any{[]byte(name), ua.NewNumericNodeID(0, id.BaseEventType), histAt(5), sev, nil, nil, "secret", "secret", true} {
+		for _, v := range []any{[]byte(name), ua.NewNumericNodeID(0, id.BaseEventType), histAt(5), sev, histAt(5), nil, "secret", "secret", true} {
 			out.EventFields = append(out.EventFields, ua.MustVariant(v))
 		}
 		return out

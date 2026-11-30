@@ -376,7 +376,7 @@ func TestAuditHistoryEvents(t *testing.T) {
 	res := auditHistoryUpdateCall(t, svc, &ua.UpdateEventDetails{NodeID: obj.ID(), PerformInsertReplace: ua.PerformUpdateTypeInsert, Filter: filter,
 		EventData: []*ua.HistoryEventFieldList{{EventFields: []*ua.Variant{
 			ua.MustVariant(eventID), ua.MustVariant(ua.NewNumericNodeID(0, id.BaseEventType)), ua.MustVariant(time.Now()),
-			ua.MustVariant(ua.NewLocalizedText("inserted")), ua.MustVariant(nil), ua.MustVariant(nil),
+			ua.MustVariant(ua.NewLocalizedText("inserted")), ua.MustVariant(uint16(1)), ua.MustVariant(time.Now()),
 		}}}})
 	require.Equal(t, ua.StatusGoodEntryInserted, res[0].OperationResults[0])
 	e := audits(id.AuditHistoryEventUpdateEventType)[0]
@@ -392,7 +392,7 @@ func TestAuditHistoryEvents(t *testing.T) {
 		row := func(eventID []byte, text string) *ua.HistoryEventFieldList {
 			return &ua.HistoryEventFieldList{EventFields: []*ua.Variant{
 				ua.MustVariant(eventID), ua.MustVariant(ua.NewNumericNodeID(0, id.BaseEventType)), ua.MustVariant(time.Now()),
-				ua.MustVariant(ua.NewLocalizedText(text)), ua.MustVariant(nil), ua.MustVariant(nil),
+				ua.MustVariant(ua.NewLocalizedText(text)), ua.MustVariant(uint16(1)), ua.MustVariant(time.Now()),
 			}}
 		}
 		res = auditHistoryUpdateCall(t, svc, &ua.UpdateEventDetails{NodeID: obj.ID(), PerformInsertReplace: perform, Filter: filter,

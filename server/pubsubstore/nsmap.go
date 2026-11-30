@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/nsindex"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -66,24 +67,6 @@ var (
 // maxDepth bounds the nesting the walk follows.
 const maxDepth = 64
 
-// ownNamespaces reports whether rv is a structure with namespaces of its own:
-// "The array contains the namespaces used in the data that follows the
-// DataTypeSchemaHeader. The index used in NodeId and QualifiedNames identify an
-// element in this list" (Part 5 §12.31). "A Publisher should keep the namespaces
-// array in the DataSetMetaData unchanged even if the order of namespaces is
-// changed in the OPC UA Server" (Part 14 §6.2.3.2.2).
-func ownNamespaces(v any) bool {
-	switch x := v.(type) {
-	case ua.DataSetMetaDataType:
-		return len(x.Namespaces) > 0
-	case ua.DataTypeSchemaHeader:
-		return len(x.Namespaces) > 0
-	case ua.UABinaryFileDataType:
-		return len(x.Namespaces) > 0
-	}
-	return false
-}
-
 // remap rewrites, in place, the namespace index of every NodeId and
 // QualifiedName reachable from v: in structures, slices, ExtensionObjects and
 // Variants, but not in the body of an ExtensionObject that has no Go type, nor
@@ -125,7 +108,10 @@ func (r *nsMap) remap(v any) error {
 			}
 			return walk(rv.Elem(), depth+1)
 		case reflect.Struct:
-			if rv.Type() == timeType || rv.CanInterface() && ownNamespaces(rv.Interface()) {
+			// "A Publisher should keep the namespaces array in the DataSetMetaData
+			// unchanged even if the order of namespaces is changed in the OPC UA
+			// Server" (Part 14 §6.2.3.2.2).
+			if rv.Type() == timeType || rv.CanInterface() && nsindex.OwnNamespaces(rv.Interface()) {
 				return nil
 			}
 			t := rv.Type()

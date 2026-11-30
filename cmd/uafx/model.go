@@ -15,8 +15,10 @@ import (
 	"github.com/otfabric/go-opcua/internal/nodeset"
 )
 
-// The namespaces of the UAFX model, by the key the generated code uses.
-var namespaces = []struct{ key, uri, file string }{
+// namespace is a namespace of the UAFX model, with the key the generated code uses.
+type namespace struct{ key, uri, file string }
+
+var namespaces = []namespace{
 	{"data", "http://opcfoundation.org/UA/FX/Data/", "opc.ua.fx.data.nodeset2.xml"},
 	{"ac", "http://opcfoundation.org/UA/FX/AC/", "opc.ua.fx.ac.nodeset2.xml"},
 	{"cm", "http://opcfoundation.org/UA/FX/CM/", "opc.ua.fx.cm.nodeset2.xml"},
@@ -54,6 +56,8 @@ type dataType struct {
 	own      []*field
 	values   []value
 	binary   uint32 // the Default Binary encoding, 0 for none
+	xml      uint32 // the Default XML encoding
+	json     uint32 // the Default JSON encoding
 	optBits  int    // the number of optional fields (structures with optional fields)
 	cfg      typeConfig
 	goName   string
@@ -106,10 +110,11 @@ func load(dir string) (*model, error) {
 		for _, a := range doc.Aliases {
 			r.aliases[a.Alias] = strings.TrimSpace(a.NodeID)
 		}
-		binary := map[string]bool{}
+		encodings := map[string]string{}
 		for _, o := range doc.OfClass(nodeset.Object) {
-			if o.BrowseName == "Default Binary" {
-				binary[o.NodeID] = true
+			switch o.BrowseName {
+			case "Default Binary", "Default XML", "Default JSON":
+				encodings[o.NodeID] = o.BrowseName
 			}
 		}
 		for _, x := range doc.OfClass(nodeset.DataType) {
@@ -127,12 +132,19 @@ func load(dir string) (*model, error) {
 					if t.base, err = r.resolve(strings.TrimSpace(rf.Target)); err != nil {
 						return nil, err
 					}
-				case rf.Type == "HasEncoding" && binary[strings.TrimSpace(rf.Target)]:
+				case rf.Type == "HasEncoding" && encodings[strings.TrimSpace(rf.Target)] != "":
 					enc, err := r.resolve(strings.TrimSpace(rf.Target))
 					if err != nil {
 						return nil, err
 					}
-					t.binary = enc.id
+					switch encodings[strings.TrimSpace(rf.Target)] {
+					case "Default Binary":
+						t.binary = enc.id
+					case "Default XML":
+						t.xml = enc.id
+					default:
+						t.json = enc.id
+					}
 				}
 			}
 			d := x.Definition

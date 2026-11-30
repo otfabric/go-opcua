@@ -77,7 +77,7 @@ func (si *structInfo) isDefault(v reflect.Value) bool {
 			if isPresent(f) {
 				return false
 			}
-		} else if !isDefaultValue(f) {
+		} else if !si.isDefaultField(i, f) {
 			return false
 		}
 	}
