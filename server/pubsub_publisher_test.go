@@ -31,6 +31,18 @@ func TestServerDefaultPublisherID(t *testing.T) {
 	require.Zero(t, of("", nil, "opc.tcp://host:4840"), "the runtime creates it")
 }
 
+// The default PublisherId is that of the configured endpoints, whether the runtime
+// is created before or after Start has bound their ports.
+func TestServerDefaultPublisherIDBound(t *testing.T) {
+	t.Parallel()
+	s, err := New(EndPoint("localhost", 0), ApplicationURI("urn:a"), WithPubSub(nil))
+	require.NoError(t, err)
+	want := s.cfg.pubsubPublisherID()
+	require.NotZero(t, want)
+	s.applyBoundPort(4840)
+	require.Equal(t, want, s.PubSub().DefaultPublisherID("").Value())
+}
+
 // A connection that a client adds without a PublisherId gets the default one
 // (§9.1.3.2), as a String for the JSON message mapping.
 func TestAddedConnectionDefaultPublisherID(t *testing.T) {

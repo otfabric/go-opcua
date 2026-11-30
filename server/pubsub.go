@@ -34,6 +34,10 @@ type pubsubState struct {
 	rt   *pubsub.PubSub
 	err  error
 
+	// defaultPub is the default PublisherId, of the configuration the server
+	// is created with: Start changes the ports of the endpoints.
+	defaultPub uint64
+
 	// mu guards the information model below.
 	mu    sync.Mutex
 	model *pubsubModel
@@ -173,6 +177,14 @@ func (s *serverConfig) defaultPublisherID(ifs []net.Interface) uint64 {
 	return h.Sum64() | 1
 }
 
+// pubsubPublisherID is defaultPublisherID on this host, of a server with PubSub.
+func (s *serverConfig) pubsubPublisherID() uint64 {
+	if s.pubsub == nil {
+		return 0
+	}
+	return s.defaultPublisherID(netInterfaces())
+}
+
 // PubSub returns the PubSub runtime of the server, nil if the server was
 // created without [WithPubSub]. Components added to it, before or after
 // Start, appear in the information model.
@@ -192,7 +204,7 @@ func (s *Server) PubSub() *pubsub.PubSub {
 	s.ps.once.Do(func() {
 		opts := []pubsub.Option{
 			pubsub.WithLogger(s.cfg.logger),
-			pubsub.WithDefaultPublisherID(s.cfg.defaultPublisherID(netInterfaces())),
+			pubsub.WithDefaultPublisherID(s.ps.defaultPub),
 			pubsub.WithDataSource(serverDataSource{s}),
 			pubsub.WithTargetWriter(serverTargetWriter{s}),
 			pubsub.WithEventSource(serverEventSource{s}),
