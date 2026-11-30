@@ -91,7 +91,7 @@ func isTransactionDiagnostics(nid *ua.NodeID) bool {
 // checkRead refuses reads of the TransactionDiagnostics to all but
 // SecurityAdmin.
 func (m *pushManager) checkRead(sess *session, nid *ua.NodeID) ua.StatusCode {
-	if m == nil || !isTransactionDiagnostics(nid) || isSecurityAdmin(sess) {
+	if m == nil || !isTransactionDiagnostics(nid) || m.s.isSecurityAdmin(sess, nid) {
 		return ua.StatusOK
 	}
 	return ua.StatusBadUserAccessDenied

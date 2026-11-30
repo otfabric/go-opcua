@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/otfabric/go-opcua/id"
@@ -40,16 +41,48 @@ func hasRole(sess *session, roles ...ua.WellKnownRole) bool {
 	return false
 }
 
+// configuredRole reports whether one of the roles was given perm on the node
+// nid beyond what its NodeSet gives it: "Implementors can add additional Roles
+// that have privileges equivalent to the Roles specified", but Anonymous and
+// AuthenticatedUser "shall not be granted more access" (Part 6 §F.3), and a
+// TrustedApplication is no user either. The RolePermissions are those of the
+// node itself, which the application or an administrator set on purpose.
+func (s *Server) configuredRole(roles []*ua.NodeID, nid *ua.NodeID, perm ua.PermissionType) bool {
+	if s == nil {
+		return false
+	}
+	n := s.Node(nid)
+	if n == nil {
+		return false
+	}
+	n.mu.RLock()
+	own, least := n.rolePermissions, n.minPermissions
+	n.mu.RUnlock()
+	gives := func(perms []*ua.RolePermissionType, role *ua.NodeID) bool {
+		return slices.ContainsFunc(perms, func(rp *ua.RolePermissionType) bool {
+			return rp != nil && rp.Permissions&perm != 0 && rp.RoleID.Equal(role)
+		})
+	}
+	return slices.ContainsFunc(roles, func(role *ua.NodeID) bool {
+		if role == nil || role.Equal(ua.RoleAnonymous.NodeID()) || role.Equal(ua.RoleAuthenticatedUser.NodeID()) ||
+			role.Equal(ua.RoleTrustedApplication.NodeID()) {
+			return false
+		}
+		return gives(own, role) && !gives(least, role)
+	})
+}
+
 // isDiagnosticsAdmin reports whether the session may see the diagnostics of
 // other sessions and change EnabledFlag.
 func isDiagnosticsAdmin(sess *session) bool {
 	return hasRole(sess, ua.RoleSecurityAdmin, ua.RoleConfigureAdmin)
 }
 
-// isSecurityAdmin reports whether the session may see the security
-// diagnostics of other sessions.
-func isSecurityAdmin(sess *session) bool {
-	return hasRole(sess, ua.RoleSecurityAdmin)
+// isSecurityAdmin reports whether the session may see what the Read permission
+// of the node nid gives SecurityAdmin: the security diagnostics of other
+// sessions, the diagnostics of certificate management.
+func (s *Server) isSecurityAdmin(sess *session, nid *ua.NodeID) bool {
+	return hasRole(sess, ua.RoleSecurityAdmin) || s.configuredRole(sessionRoles(sess), nid, ua.PermissionTypeRead)
 }
 
 // diagnosticsNamespace returns the index of the diagnostics namespace, or -1
@@ -69,7 +102,7 @@ func (d *serverDiagnostics) checkSessionNode(sess *session, nid *ua.NodeID) ua.S
 		return ua.StatusOK
 	}
 	if nid.Type() == ua.NodeIDTypeString && strings.Contains(nid.StringID(), ".SessionSecurityDiagnostics") {
-		if isSecurityAdmin(sess) {
+		if d.s.isSecurityAdmin(sess, ua.NewNumericNodeID(0, id.ServerServerDiagnosticsSessionsDiagnosticsSummarySessionSecurityDiagnosticsArray)) {
 			return ua.StatusOK
 		}
 		return ua.StatusBadUserAccessDenied
@@ -88,7 +121,7 @@ func (d *serverDiagnostics) checkRead(sess *session, nid *ua.NodeID) ua.StatusCo
 	switch ns := int(nid.Namespace()); {
 	case ns == 0:
 		if nid.IntID() == id.ServerServerDiagnosticsSessionsDiagnosticsSummarySessionSecurityDiagnosticsArray && nid.Type() != ua.NodeIDTypeString {
-			if !isSecurityAdmin(sess) {
+			if !d.s.isSecurityAdmin(sess, nid) {
 				return ua.StatusBadUserAccessDenied
 			}
 		}
@@ -101,7 +134,8 @@ func (d *serverDiagnostics) checkRead(sess *session, nid *ua.NodeID) ua.StatusCo
 
 // checkWrite checks a Write of a diagnostics node.
 func (d *serverDiagnostics) checkWrite(sess *session, nid *ua.NodeID) ua.StatusCode {
-	if nid != nil && nid.Namespace() == 0 && nid.IntID() == id.ServerServerDiagnosticsEnabledFlag && !isDiagnosticsAdmin(sess) {
+	if nid != nil && nid.Namespace() == 0 && nid.IntID() == id.ServerServerDiagnosticsEnabledFlag && !isDiagnosticsAdmin(sess) &&
+		!d.s.configuredRole(sessionRoles(sess), nid, ua.PermissionTypeWrite) {
 		return ua.StatusBadUserAccessDenied
 	}
 	return ua.StatusOK

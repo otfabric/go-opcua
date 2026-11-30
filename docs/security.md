@@ -1252,7 +1252,7 @@ What needs a Role, with the NodeSets that the library ships:
 | GDS: certificate requests, revocation | CertificateAuthorityAdmin, or the application itself |
 | Node management on nodes with RolePermissions or in a namespace with default ones | a Role with AddNode, DeleteNode, AddReference, RemoveReference |
 
-An Authorizer (`PushManagement.Authorizer`, `RoleManagement.Authorizer`, `WithPubSubAuthorizer`, that of the KeyService) decides about the calls that the RolePermissions allow: it no longer suffices alone.
+An Authorizer (`PushManagement.Authorizer`, `RoleManagement.Authorizer`, `WithPubSubAuthorizer`, that of the KeyService) decides about the calls that the RolePermissions allow: it no longer suffices alone. Nor do the RolePermissions: a call that the Authorizer refuses is refused whatever Role the session has.
 
 To keep an intended access:
 
@@ -1268,8 +1268,42 @@ To keep an intended access:
    })
    ```
 
-2. Or let a node grant more: `Node.SetAttribute` of RolePermissions, for one node, or `Server.SetNamespaceDefaults` for the nodes of a namespace of the application, or of an imported NodeSet, that have none of their own: it takes the place of the defaults of the `Model`, which always apply otherwise. The RolePermissions of a node replace the default ones. Keep the entries of administrators.
+2. Or let a node grant more: `Node.SetAttribute` of RolePermissions, for one node, or `Server.SetNamespaceDefaults` for the nodes of a namespace of the application, or of an imported NodeSet, that have none of their own: it takes the place of the defaults of the `Model`, which always apply otherwise. The RolePermissions of a node replace the default ones. Keep the entries of administrators:
+
+   ```go
+   n := srv.Node(method)
+   av, err := n.Attribute(ua.AttributeIDRolePermissions)
+   if err != nil {
+       return err // the node has none, and needs none
+   }
+   perms := append([]*ua.ExtensionObject(nil), av.Value.Value.Value().([]*ua.ExtensionObject)...)
+   perms = append(perms, ua.NewExtensionObject(&ua.RolePermissionType{
+       RoleID:      commissioner, // a Role of the application, see AddRole, or of the RoleMapper
+       Permissions: ua.PermissionTypeBrowse | ua.PermissionTypeCall,
+   }))
+   return n.SetAttribute(ua.AttributeIDRolePermissions, server.DataValueFromValue(perms))
+   ```
+
+   Call needs the permission on the Object of the Method as well, when that has RolePermissions.
 3. For a privilege that is no Role, such as the ApplicationSelfAdmin of Part 12 §7.2, `Server.SetCallPrivilege` names a function that decides about the calls of one Method that its RolePermissions refuse. The GDS uses it.
+
+An application with an Authorizer of its own does both: the RoleMapper gives its users the Role, or the RolePermissions name the Role of the application, and the Authorizer goes on deciding. `ExampleWithRoleMapper`, `ExampleNode_SetAttribute_rolePermissions` and `ExampleServer_SetNamespaceDefaults` (`server/example_access_test.go`) are the code.
+
+**Roles of the application.** "Implementors can add additional Roles that have privileges equivalent to the Roles specified" (OPC 10000-6 §F.3); OPC 10000-14 §8.8 expects "different custom Roles ... for different SecurityGroups". Where the server itself asks for a well-known Role, this is how another one takes its place:
+
+| Function | The other Role |
+|---|---|
+| PubSub configuration, SKS administration, SetSecurityKeys | Call in the RolePermissions of the Methods; the Authorizer has to allow the caller |
+| GetSecurityKeys | Call in the RolePermissions of the SecurityGroup (`SecurityGroupConfig.RolePermissions`), and of its Object if that has any: access to the SKS gives the keys of no such group |
+| Push management, role management | Call in the RolePermissions of the Methods, and `PushManagement.Authorizer`, `RoleManagement.Authorizer`; without an Authorizer it is SecurityAdmin alone |
+| RequestServerStateChange, the KeyCredential Methods | Call in the RolePermissions of the Method, beyond those of the NodeSet |
+| SessionSecurityDiagnosticsArray and the security diagnostics of other sessions; TransactionDiagnostics | Read in the RolePermissions of the Variable |
+| EnabledFlag of the diagnostics | Write in its RolePermissions |
+| GDS administration | none: map the users to DiscoveryAdmin or CertificateAuthorityAdmin, as Call on a Method of the Directory is also what an application needs that manages itself |
+
+Anonymous, AuthenticatedUser and TrustedApplication never take the place of an administrator where the server itself asks for the Role, from RequestServerStateChange to EnabledFlag (§F.3: they "shall not be granted more access").
+
+**Removing RolePermissions.** An empty array removes those of a node (OPC 10000-3 §5.2.9) and the defaults of its namespace apply. What the NodeSet of the node requires stays: "the RolePermissions are the minimum requirements" (§F.3). Such a node needs both, and its AccessRestrictions stay whatever is written ("shall not have that restriction removed"). A node without RolePermissions in its NodeSet, in a namespace without defaults, is unconfigured again. After `RemoveRole`, a node that only the removed Role had RolePermissions for grants nobody anything, until new ones are written.
 
 To narrow the access, set RolePermissions or an `AccessController`. `NewRBACAccessController` is still the one for node management that needs explicit permissions.
 

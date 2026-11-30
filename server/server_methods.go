@@ -200,17 +200,19 @@ func (s *Server) setSubscriptionDurableMethod(ctx context.Context, _, _ *ua.Node
 // 5 §9.4). "The Client shall provide credentials with administrative
 // rights when invoking this Method on the Server": the session needs the
 // role ConfigureAdmin or SecurityAdmin, the roles the RolePermissions of
-// the Method in the NodeSet grant Call to (else Bad_UserAccessDenied). The
+// the Method in the NodeSet grant Call to, or one that was given their
+// privileges (configuredRole; else Bad_UserAccessDenied). The
 // application carries the change out (WithServerStateChange); without a
 // handler, and for a State that is no ServerState (Part 5 §12.6), the
 // server does not accept the requested state (Bad_InvalidState).
-func (s *Server) requestServerStateChangeMethod(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+func (s *Server) requestServerStateChangeMethod(ctx context.Context, _, method *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	in, sc := unpackArguments[uamethod.ServerTypeRequestServerStateChangeInput](ctx, uamethod.ServerTypeRequestServerStateChange, args)
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
 	caller, _ := MethodCallerFromContext(ctx)
-	if caller == nil || caller.SessionID == nil || !callerHasRole(caller, ua.RoleConfigureAdmin, ua.RoleSecurityAdmin) {
+	if caller == nil || caller.SessionID == nil ||
+		!callerHasRole(caller, ua.RoleConfigureAdmin, ua.RoleSecurityAdmin) && !s.configuredRole(caller.Roles, method, ua.PermissionTypeCall) {
 		return nil, ua.StatusBadUserAccessDenied
 	}
 	state := ua.ServerState(in.State)

@@ -134,6 +134,16 @@ func (g *GDS) rolePermissions(n *ua.NodeID) []*ua.RolePermissionType {
 	return out
 }
 
+// mayCall checks the RolePermissions that the Method mid has now, which apply
+// besides the checks of its handler, as the Call service does; an application
+// may call the self methods for itself without a role (SetCallPrivilege).
+func (g *GDS) mayCall(c *caller, mid uint32) ua.StatusCode {
+	if !selfMethods[mid] && !c.permits(g.rolePermissions(g.node(mid))) {
+		return ua.StatusBadUserAccessDenied
+	}
+	return ua.StatusOK
+}
+
 // permits reports whether RolePermissions let the caller call a method: it
 // has none, or one of the roles of the session has the Call permission. A
 // session without roles has the Anonymous role, as for the
