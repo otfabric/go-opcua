@@ -422,7 +422,7 @@ func (c *Client) registerChunks(ctx context.Context, req *ua.RegisterNodesReques
 			part := *req
 			part.RequestHeader = chunkHeader(req.RequestHeader)
 			part.NodesToRegister = req.NodesToRegister[lo:hi]
-			return send[ua.RegisterNodesResponse](ctx, c, &part)
+			return c.sendRegister(ctx, &part)
 		},
 		func(done *ua.RegisterNodesResponse) {
 			ctx, cancel := c.undoContext(ctx)
@@ -441,7 +441,7 @@ func (c *Client) unregisterChunks(ctx context.Context, req *ua.UnregisterNodesRe
 		part := *req
 		part.RequestHeader = chunkHeader(req.RequestHeader)
 		part.NodesToUnregister = req.NodesToUnregister[b[0]:b[1]]
-		res, err := send[ua.UnregisterNodesResponse](ctx, c, &part)
+		res, err := c.sendUnregister(ctx, &part)
 		if err != nil {
 			return nil, err
 		}

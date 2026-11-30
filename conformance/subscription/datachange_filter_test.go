@@ -647,6 +647,62 @@ func TestDataChange_ModifySamplingIntervalReleasesPostponedSample(t *testing.T) 
 	require.Equal(t, []any{int32(43)}, values(samples))
 }
 
+// TestDataChange_StringIndexRange: a MonitoredItem of the client with an
+// IndexRange on a String, the characters of a "Unicode character string",
+// reports the part only, and not a change outside of it (Part 4 §7.27, §7.28;
+// Part 3 §8.31).
+func TestDataChange_StringIndexRange(t *testing.T) {
+	c, f, ctx := setup(t)
+	item := func(handle uint32, rng string) *ua.MonitoredItemCreateRequest {
+		it := opcua.NewMonitoredItemCreateRequestWithDefaults(f.Text, ua.AttributeIDValue, handle)
+		it.ItemToMonitor.IndexRange = rng
+		it.RequestedParameters.QueueSize = 20
+		return it
+	}
+	sub, ch, err := c.NewSubscription().Interval(fastInterval).Start(ctx)
+	require.NoError(t, err)
+	defer func() { _ = sub.Cancel(ctx) }()
+	res, err := sub.Monitor(ctx, ua.TimestampsToReturnNeither, item(1, "2:4"), item(2, ""), item(3, "0"), item(4, "4:2"))
+	require.NoError(t, err)
+	require.Equal(t, []ua.StatusCode{ua.StatusOK, ua.StatusOK, ua.StatusOK, ua.StatusBadIndexRangeInvalid},
+		[]ua.StatusCode{res.Results[0].StatusCode, res.Results[1].StatusCode, res.Results[2].StatusCode, res.Results[3].StatusCode})
+
+	// One value after the other: the item of the whole String sees each of
+	// them, so that what the others have by then is all they get.
+	got := map[uint32][]any{}
+	write := func(text string) {
+		t.Helper()
+		st, err := c.WriteNodeValue(ctx, f.Text, text)
+		require.NoError(t, err)
+		require.Equal(t, ua.StatusOK, st)
+	}
+	await := func(text string, parts int) {
+		t.Helper()
+		eventually(t, func() bool {
+			for _, dc := range nextDataChanges(t, ch) {
+				require.Equal(t, ua.StatusOK, dc.DV.Status)
+				got[dc.Handle] = append(got[dc.Handle], dc.DV.Value.Value())
+			}
+			whole := got[2]
+			return len(whole) > 0 && whole[len(whole)-1] == text && len(got[1]) >= parts && len(got[3]) >= 1
+		}, text)
+	}
+	await("abcdefghij", 1)
+	write("abcdefghiX") // outside 2:4 and 0
+	await("abcdefghiX", 1)
+	write("abcäefghiX") // inside 2:4
+	await("abcäefghiX", 2)
+	write("abcäefgh") // outside, shorter
+	await("abcäefgh", 2)
+	write("abcä") // a part of 2:4
+	await("abcä", 3)
+	require.Equal(t, map[uint32][]any{
+		1: {"cde", "cäe", "cä"},
+		2: {"abcdefghij", "abcdefghiX", "abcäefghiX", "abcäefgh", "abcä"},
+		3: {"a"},
+	}, got)
+}
+
 // TestDataChange_IndexRange verifies monitoring a part of an array: only the
 // selected range is reported and a change outside it does not trigger.
 func TestDataChange_IndexRange(t *testing.T) {

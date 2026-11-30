@@ -416,6 +416,8 @@ func (cfg *Config) checkObsoletePolicies() error {
 
 // SkipNamespaceUpdate disables automatic namespace table update on connect
 // and reconnect. Use this when the server does not support namespace queries.
+// The monitored items of a subscription that is recreated in a new session then
+// keep their namespace indexes.
 // See https://github.com/otfabric/go-opcua/pull/512 for discussion.
 func SkipNamespaceUpdate() Option {
 	return func(cfg *Config) error {

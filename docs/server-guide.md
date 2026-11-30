@@ -751,6 +751,9 @@ for dynamic data. The node's BrowseName is in its own namespace and its
 DataType is the DataType of the value (a `float64` is a Double, an `int` an
 Int32, `nil` BaseDataType), with the matching ValueRank (Scalar, or the
 number of array dimensions). Set other attributes with `SetAttribute`.
+A Variable without a value (`NewNode` without a `ValueFunc`, a NodeSet without
+`<Value>`) has the Value status `Bad_NoValue` until one is written (OPC
+10000-4 Table 179).
 
 Use a `ValueFunc` for dynamic data:
 
@@ -1002,6 +1005,11 @@ shall be empty if the statusCode Severity is Bad"): a handler that has
 outputs to return with an error returns a status of Severity Uncertain. A
 nil list leaves that Property out; calling it again replaces the
 arguments.
+
+The last input arguments of a Method may be optional, as many as the Method
+has HasOptionalInputArgumentDescription References (OPC 10000-3 §5.7.3, for
+example in an imported NodeSet). A client may leave them out (OPC 10000-4
+§5.12.2.2), so the handler of such a Method checks `len(args)`.
 
 A handler names the arguments it refuses itself (the body of a Structure,
 a range) with `server.InvalidArguments(ctx, results)`: it returns

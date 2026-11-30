@@ -2836,7 +2836,7 @@ type MethodHandler func(ctx context.Context, objectID, methodID *ua.NodeID, args
 
 MethodHandler is the callback signature for server-side method implementations.
 
-Register handlers with [Server.RegisterMethod](#func-server-registermethod). The handler receives the object and method NodeIDs along with the input arguments, and returns output arguments and a status code.
+Register handlers with [Server.RegisterMethod](#func-server-registermethod). The handler receives the object and method NodeIDs along with the input arguments, and returns output arguments and a status code. The call service has checked args against the InputArguments Property of the Method; with optional input arguments (HasOptionalInputArgumentDescription References of the Method) the client may have left out the last ones (OPC 10000-4 §5.12.2.2), so check len(args).
 
 ### type MethodService
 

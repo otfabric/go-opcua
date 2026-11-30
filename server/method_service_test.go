@@ -241,3 +241,34 @@ func TestVariantMatchesArgumentWithoutDeclaration(t *testing.T) {
 	assert.True(t, variantMatchesArgument(nil, v, &ua.Argument{Name: "a", ValueRank: -1}))
 	assert.True(t, variantMatchesArgument(nil, nil, &ua.Argument{Name: "a", ValueRank: -1}))
 }
+
+// TestOptionalInputArguments: the arguments with a
+// HasOptionalInputArgumentDescription Reference of the Method, or one of a
+// subtype of it, are optional, other References do not count (OPC 10000-4
+// §5.12.2.2).
+func TestOptionalInputArguments(t *testing.T) {
+	srv := newTestServer()
+	ns, _ := addTestNamespace(srv)
+	require.Zero(t, optionalInputArguments(srv, ua.NewStringNodeID(ns.ID(), "absent")))
+
+	m := NewFolderNode(ua.NewStringNodeID(ns.ID(), "m"), "m")
+	m.SetNodeClass(ua.NodeClassMethod)
+	ns.AddNode(m)
+	sub := NewNode(ua.NewStringNodeID(ns.ID(), "HasSecret"), Attributes{
+		ua.AttributeIDNodeClass:  DataValueFromValue(uint32(ua.NodeClassReferenceType)),
+		ua.AttributeIDBrowseName: DataValueFromValue(attrs.BrowseName("HasSecret")),
+	}, nil, nil)
+	ns.AddNode(sub)
+	srv.Node(ua.NewNumericNodeID(0, id.HasOptionalInputArgumentDescription)).AddRef(sub, id.HasSubtype, true)
+	for i, typ := range []*ua.NodeID{
+		ua.NewNumericNodeID(0, id.HasArgumentDescription), ua.NewNumericNodeID(0, id.HasComponent),
+		ua.NewNumericNodeID(0, id.HasOptionalInputArgumentDescription), sub.ID(),
+	} {
+		v := ns.AddNewVariableStringNode(string(rune('A'+i)), int32(0))
+		m.AddReference(v, typ, true)
+	}
+	other := NewFolderNode(ua.NewStringNodeID(ns.ID(), "other"), "other")
+	ns.AddNode(other)
+	other.AddRef(m, id.HasOptionalInputArgumentDescription, true) // an inverse Reference of m
+	require.Equal(t, 2, optionalInputArguments(srv, m.ID()))
+}

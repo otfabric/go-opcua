@@ -311,10 +311,14 @@ func (as *NodeNameSpace) Attribute(id *ua.NodeID, attr ua.AttributeID) *ua.DataV
 	}
 
 	if err != nil {
+		st := ua.StatusBadAttributeIDInvalid
+		if err == error(ua.StatusBadNoValue) {
+			st = ua.StatusBadNoValue
+		}
 		return &ua.DataValue{
 			EncodingMask:    ua.DataValueServerTimestamp | ua.DataValueStatusCode,
 			ServerTimestamp: time.Now(),
-			Status:          ua.StatusBadAttributeIDInvalid,
+			Status:          st,
 		}
 	}
 	return a.Value

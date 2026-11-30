@@ -170,6 +170,14 @@ type Client struct {
 	subCreating    atomic.Int32
 	subCreatesLost atomic.Int32
 
+	// namespacesOf is the session the cached NamespaceArray was read in.
+	namespacesOf atomic.Pointer[Session]
+
+	// registered are the NodeIds RegisterNodes returned in place of others,
+	// by their text. Guarded by registeredMu.
+	registered   map[string]registeredNode
+	registeredMu sync.Mutex
+
 	// lastPublishResponse is when the last Publish response arrived (unix
 	// nanoseconds), see markSilentSubscriptions.
 	lastPublishResponse atomic.Int64
@@ -870,8 +878,7 @@ func (c *Client) monitor(ctx context.Context) {
 							if err != nil {
 								c.cfg.logger.Debug("monitor: recreate subscriptions failed", "error", err)
 								// The subscription stays registered so that the
-								// next recovery tries again; tell its consumer.
-								c.notifySubscriptionOfError(ctx, subID, err)
+								// next recovery tries again; its consumer knows.
 								continue
 							}
 							c.notifyRecoveryFromMonitor(recreatedEvent(subID, rec.recreatedDetail(subID), missing))
@@ -2568,6 +2575,12 @@ func (c *Client) sendTranslate(ctx context.Context, req *ua.TranslateBrowsePaths
 
 // RegisterNodes registers node ids for more efficient reads.
 //
+// "Registered NodeIds are only guaranteed to be valid within the current
+// Session" (Part 4 §5.9.5.1): the application registers the nodes again after
+// the client created a new one. The client does so for no request, but it
+// creates the monitored items of a subscription again with the NodeIds that
+// were registered.
+//
 // Part 4, Section 5.9.5.
 func (c *Client) RegisterNodes(ctx context.Context, req *ua.RegisterNodesRequest) (*ua.RegisterNodesResponse, error) {
 	stats.Client().Add("RegisterNodes", 1)
@@ -2576,7 +2589,7 @@ func (c *Client) RegisterNodes(ctx context.Context, req *ua.RegisterNodesRequest
 	if b := chunks(len(req.NodesToRegister), c.operationLimits(ctx, len(req.NodesToRegister)).registerNodes); len(b) > 1 {
 		return c.registerChunks(ctx, req, b)
 	}
-	return send[ua.RegisterNodesResponse](ctx, c, req)
+	return c.sendRegister(ctx, req)
 }
 
 // UnregisterNodes unregisters node ids previously registered with RegisterNodes.
@@ -2589,7 +2602,7 @@ func (c *Client) UnregisterNodes(ctx context.Context, req *ua.UnregisterNodesReq
 	if b := chunks(len(req.NodesToUnregister), c.operationLimits(ctx, len(req.NodesToUnregister)).registerNodes); len(b) > 1 {
 		return c.unregisterChunks(ctx, req, b)
 	}
-	return send[ua.UnregisterNodesResponse](ctx, c, req)
+	return c.sendUnregister(ctx, req)
 }
 
 // SetPublishingMode enables or disables publishing of notification messages
@@ -2895,11 +2908,13 @@ func (c *Client) FindNamespace(ctx context.Context, name string) (uint16, error)
 // UpdateNamespaces updates the list of cached namespaces from the server.
 func (c *Client) UpdateNamespaces(ctx context.Context) error {
 	stats.Client().Add("UpdateNamespaces", 1)
+	ctx, in := c.withSentIn(ctx)
 	ns, err := c.NamespaceArray(ctx)
 	if err != nil {
 		return err
 	}
 	c.setNamespaces(ns)
+	c.namespacesOf.Store(in.Load())
 	return nil
 }
 

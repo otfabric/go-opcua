@@ -128,6 +128,28 @@ func TestNotifySubscription_DataChange(t *testing.T) {
 	assert.Equal(t, uint32(12), msg.SubscriptionID)
 }
 
+// The consumer of a subscription that is not recreated, attempt after attempt,
+// has one error to read, not one for each.
+func TestNotifyNotRecreated(t *testing.T) {
+	t.Parallel()
+	sub, _ := newNotifyTestSub(4)
+	ch := make(chan *PublishNotificationData)
+	sub.Notifs = ch
+	for range 3 {
+		sub.notifyNotRecreated(context.Background(), assert.AnError)
+	}
+	require.ErrorIs(t, (<-ch).Error, assert.AnError)
+	require.Eventually(t, func() bool { return !sub.notRecreated.Load() }, 10*time.Second, time.Millisecond)
+	sub.notifyNotRecreated(context.Background(), assert.AnError)
+	require.ErrorIs(t, (<-ch).Error, assert.AnError)
+	require.Eventually(t, func() bool { return !sub.notRecreated.Load() }, 10*time.Second, time.Millisecond)
+	select {
+	case <-ch:
+		t.Fatal("one error for each attempt")
+	default:
+	}
+}
+
 func TestNotifySubscriptionOfError_KnownAndUnknown(t *testing.T) {
 	t.Parallel()
 	c := newNotifyTestClient(t)

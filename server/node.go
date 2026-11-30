@@ -367,6 +367,13 @@ func (n *Node) Attribute(id ua.AttributeID) (*AttrValue, error) {
 		if val := n.Value(); val != nil {
 			return NewAttrValue(val), nil
 		}
+		if n.NodeClass() == ua.NodeClassVariable {
+			// The Value is Mandatory for a Variable (Part 3 §5.6.2) and
+			// Optional for a VariableType (§5.6.5). Bad_NoValue "is also
+			// used if a Variable is created and no default value or no
+			// initial value is available" (Part 4 Table 179).
+			return nil, ua.StatusBadNoValue
+		}
 		return nil, ua.StatusBadAttributeIDInvalid
 	}
 	n.mu.RLock()
