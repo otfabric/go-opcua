@@ -120,7 +120,7 @@ type Config struct {
 	TLSConfig   *tls.Config
 	KeepAlive   time.Duration
 
-	// UDP settings: the TTL of multicast datagrams (default 1) and whether
+	// UDP settings: the TTL of multicast datagrams (default 1, at most 255) and whether
 	// this host receives its own multicast datagrams (default true).
 	// Ethernet uses MulticastLoopback for the frames this host sends.
 	MulticastTTL      int
