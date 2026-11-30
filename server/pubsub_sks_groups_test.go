@@ -15,6 +15,7 @@ import (
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/internal/testutil/testpki"
 	"github.com/otfabric/go-opcua/pubsub"
@@ -293,6 +294,7 @@ func TestSKS_SetSecurityKeysRuntime(t *testing.T) {
 		server.PrivateKey(pki.ServerKey),
 		server.EnableSecurity(basic256Sha256, signAndEncrypt),
 		server.EnableAuthMode(ua.UserTokenTypeAnonymous),
+		testutil.AdminRoles(),
 		server.WithPubSub(nil),
 	)
 	require.NoError(t, err)

@@ -41,6 +41,10 @@ type configUpdate struct {
 	// fromFile is set when the SecurityKeyServices are checked.
 	fromFile bool
 
+	// authorize checks whether the caller may configure a PublishedDataSet, nil
+	// for anyone.
+	authorize func(*ua.PublishedDataSetDataType) ua.StatusCode
+
 	// sks stages the operations on SecurityGroups and push targets; nil
 	// when the server is no SKS.
 	sks *sksUpdate
@@ -357,6 +361,11 @@ func (u *configUpdate) pdsElement(r *ua.PubSubConfigurationRefDataType) (*elemen
 	in, ok := fileElem(u.file.PublishedDataSets, r.ElementIndex)
 	if !ok {
 		return nil, ua.StatusBadInvalidArgument
+	}
+	if u.authorize != nil && r.ConfigurationMask&(ua.PubSubConfigurationRefMaskElementAdd|ua.PubSubConfigurationRefMaskElementModify) != 0 {
+		if sc := u.authorize(in); sc != ua.StatusOK {
+			return nil, sc
+		}
 	}
 	nameOf := func(d *ua.PublishedDataSetDataType) string { return d.Name }
 	cp := *in

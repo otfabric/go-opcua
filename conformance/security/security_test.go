@@ -834,7 +834,7 @@ func TestSecurity_UntrustedCertificateReported(t *testing.T) {
 	p := pki(t)
 	rec := &rejections{}
 	_, url := secureServer(t, server.WithClientTrustList(&ua.TrustListDataType{TrustedCertificates: [][]byte{p.CACert}, TrustedCrls: [][]byte{p.CACRL}}),
-		server.WithSessionObserver(rec), server.WithAuditing(true))
+		server.WithSessionObserver(rec), server.WithAuditing(true), testutil.AdminRoles())
 	ctx := context.Background()
 
 	// An anonymous watcher over None receives the audit events.

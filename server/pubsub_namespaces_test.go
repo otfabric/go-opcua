@@ -25,7 +25,7 @@ func TestPubSubNamespaceArray(t *testing.T) {
 	cleanup.Register(t, b.Close)
 	src := ua.NewStringNodeID(2, "source")
 	pds := pubsub.PublishedDataItems("pds", pubsub.Var("n", src, ua.TypeIDNodeID))
-	srv, _ := testutil.NewTestServer(t, server.WithPubSub(pubsub.NewConfiguration([]*ua.PublishedDataSetDataType{pds}, pubsub.AttachWriterGroups(
+	srv, _ := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(pubsub.NewConfiguration([]*ua.PublishedDataSetDataType{pds}, pubsub.AttachWriterGroups(
 		pubsub.MQTTConnection("pub", b.URL(), uint16(5), pubsub.MappingJSON),
 		pubsub.JSONWriterGroup("wg", 1, 10*time.Millisecond, "ns", pubsub.SetWriterQueue(pubsub.DataSetWriter("w", 1, "pds"), "ns", ""))))))
 	for ns := server.NewNodeNameSpace(srv, "urn:test:values"); ; ns = server.NewNodeNameSpace(srv, "urn:test:more") {

@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/internal/testutil/fxtest"
 	"github.com/otfabric/go-opcua/server"
@@ -116,7 +117,7 @@ func TestConnectionManagerLogStore(t *testing.T) {
 func TestLogStoreErrors(t *testing.T) {
 	t.Parallel()
 	mem := &fxstore.MemoryStore{}
-	srv := newServer(t, server.WithPubSub(nil))
+	srv := newServer(t, testutil.AdminRoles(), server.WithPubSub(nil))
 	ns, _, err := fxtest.PrepareConnections(srv)
 	require.NoError(t, err)
 	_, err = fxserver.EnableConnections(srv, ns, fxserver.ConnectionOptions{Store: mem, Log: &fxserver.LogOptions{Store: mem}})

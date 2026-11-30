@@ -37,6 +37,7 @@ import (
 
 	opcua "github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/pubsub/security"
 	"github.com/otfabric/go-opcua/pubsub/sks"
@@ -249,6 +250,8 @@ func startGoSKS(t *testing.T, ks *security.KeyService, rings *security.KeyRings)
 			return ua.StatusBadUserAccessDenied
 		}),
 		server.WithClientTrustList(testCATrustList(t)),
+		// SetSecurityKeys is for the SecurityKeyServerPush Role.
+		testutil.AdminRoles(),
 	)
 	if err != nil {
 		t.Fatalf("server.New: %v", err)

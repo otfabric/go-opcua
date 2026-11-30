@@ -12,6 +12,7 @@ import (
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/gds"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
@@ -29,6 +30,7 @@ func fakeServer(t *testing.T, sc map[uint32]handler, tl map[uint32]handler) *opc
 		server.EndPoint("localhost", 0),
 		server.Certificate(p.ServerCert),
 		server.PrivateKey(p.ServerKey),
+		testutil.AdminRoles(),
 		server.InsecureNoSecurity(),
 		server.EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSignAndEncrypt),
 		server.EnableAuthMode(ua.UserTokenTypeAnonymous),

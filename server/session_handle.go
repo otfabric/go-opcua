@@ -27,6 +27,14 @@ func (s *session) handle() *Session {
 	return &Session{s: s}
 }
 
+// internal returns the session of h, nil for a nil h.
+func (h *Session) internal() *session {
+	if h == nil {
+		return nil
+	}
+	return h.s
+}
+
 // ID returns the NodeId of the session (the SessionId of CreateSession).
 func (h *Session) ID() *ua.NodeID {
 	if h == nil {

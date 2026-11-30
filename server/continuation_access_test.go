@@ -87,14 +87,14 @@ func TestBrowseNext_SessionDiagnostics(t *testing.T) {
 		require.NoError(t, err)
 		return resp.(*ua.BrowseNextResponse).Results[0]
 	}
-	sess.setRoles([]*ua.NodeID{ua.RoleSecurityAdmin.NodeID()})
+	sess.setRoles([]*ua.NodeID{ua.RoleAnonymous.NodeID(), ua.RoleSecurityAdmin.NodeID()})
 	res := next()
 	require.Equal(t, ua.StatusGood, res.StatusCode)
 	require.Len(t, res.References, 2)
 	require.True(t, res.References[0].NodeID.NodeID.Equal(other))
 	require.NotEmpty(t, res.ContinuationPoint)
 
-	sess.setRoles([]*ua.NodeID{ua.RoleObserver.NodeID()})
+	sess.setRoles([]*ua.NodeID{ua.RoleAnonymous.NodeID(), ua.RoleObserver.NodeID()})
 	res = next()
 	require.Equal(t, ua.StatusGood, res.StatusCode)
 	require.Equal(t, []*ua.ReferenceDescription{ref(own), ref(own)}, res.References)

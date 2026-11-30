@@ -41,7 +41,6 @@ func (s *MethodService) Call(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 	results := make([]*ua.CallMethodResult, len(req.MethodsToCall))
 
 	sess := s.srv.sb.Session(req.RequestHeader.AuthenticationToken)
-	ac := s.srv.cfg.accessController
 
 	for i, m := range req.MethodsToCall {
 		m = s.srv.instanceMethod(m)
@@ -56,26 +55,13 @@ func (s *MethodService) Call(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 		}
 		if m.MethodID != nil {
 			var allowed ua.StatusCode
-			outside(ctx, func(ctx context.Context) { allowed = ac.CheckCall(ctx, sess.handle(), m.MethodID) })
+			outside(mctx, func(ctx context.Context) { allowed = s.srv.checkCall(ctx, sess, m.ObjectID, m.MethodID) })
+			if allowed == ua.StatusOK {
+				allowed = s.srv.callable(s.srv.requestSecurity(sess, sc), m.ObjectID, m.MethodID)
+			}
 			if allowed != ua.StatusOK {
 				results[i] = refuse(allowed)
 				continue
-			}
-			if node := s.srv.Node(m.MethodID); node != nil {
-				if st := s.srv.checkAccessRestrictions(sc, node); st != ua.StatusOK {
-					results[i] = refuse(st)
-					continue
-				}
-				if !node.mayExecute(ua.AttributeIDExecutable) {
-					// Part 4 §5.12.2.4, Table 61.
-					results[i] = refuse(ua.StatusBadNotExecutable)
-					continue
-				}
-				if !node.mayExecute(ua.AttributeIDUserExecutable) {
-					// What Read tells (Part 3 §5.7).
-					results[i] = refuse(ua.StatusBadUserAccessDenied)
-					continue
-				}
 			}
 			var st ua.StatusCode
 			if st, done = s.srv.guardCall(ctx, sess, m.ObjectID, m.MethodID); st != ua.StatusOK {

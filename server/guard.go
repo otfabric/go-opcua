@@ -16,10 +16,13 @@ import (
 // Bad_Locked (§7.5).
 //
 // The server consults its Guards, in the order they were added, for every
-// Variable value a client writes (the Write service and [Server.WriteValue])
-// and for every Method a client calls (the Call service). A Guard returns
+// Variable value a client writes (the Write service and [Server.WriteValue]),
+// with CheckWrite also for every node that the Node Management services add a
+// node or Reference to or remove one from, and for every Method a client calls
+// (the Call service). A Guard returns
 // [ua.StatusOK] to allow the change or the Bad StatusCode to reject it with.
-// The [Session] is that of the request (nil without one); ctx is that of the
+// The [Session] is that of the request (nil without one, as for the Method of a
+// PubSub Action); ctx is that of the
 // request, or of the Method call for [Server.WriteValue].
 //
 // A Guard is called on the goroutine of the request and must not block.
@@ -43,7 +46,8 @@ type SessionEndGuard interface {
 // is over, so that it knows which operations are active: OPC 10000-100 §7.2
 // rejects a lock request while operations are active that the lock would
 // prevent. The server calls WriteDone, with the arguments of CheckWrite,
-// at the end of the Write request or of [Server.WriteValue], and CallDone
+// at the end of the Write request, of the Node Management operation or of
+// [Server.WriteValue], and CallDone
 // when the Method returned; a Guard that allowed an operation another Guard
 // rejected is told right away. They must not block.
 type OperationGuard interface {

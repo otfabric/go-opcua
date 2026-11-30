@@ -64,12 +64,12 @@
 // (GDS.DiscoveryAdminRole, GDS.CertificateAuthorityAdminRole); a
 // server.WithRoleMapper gives them to sessions.
 //
-// The methods carry the RolePermissions of the GDS NodeSet, which the GDS
-// honours besides the rules above: a session none of whose roles has the
-// Call permission is refused, except for the methods an application calls
-// for itself (ApplicationSelfAdmin is a privilege, not a role). The
-// server.RBACAccessController applies the same RolePermissions before the
-// GDS sees a call and has no notion of the application itself: with it,
+// The methods carry the RolePermissions of the GDS NodeSet, which the server
+// and the GDS honour besides the rules above: a session none of whose roles has
+// the Call permission is refused, except for the methods an application calls
+// for itself (ApplicationSelfAdmin is a privilege, not a role, OPC 10000-12
+// §7.2; server.SetCallPrivilege). A server.RBACAccessController applies the
+// same RolePermissions and has no notion of the application itself: with it,
 // an application without a role cannot call those methods for itself.
 //
 // "The application itself" is a session whose channel certificate carries
@@ -103,7 +103,7 @@
 // StartNewKeyPairRequest), CertificateDeliveredAuditEventType
 // (FinishRequest, except while the request waits) and
 // CertificateRevokedAuditEventType, with the arguments but without the
-// password and the private key. A server.EventAccessController (the
-// RBACAccessController: ReceiveEvents for SecurityAdmin, by the NodeSet)
-// decides who receives them.
+// password and the private key. The
+// sessions that the RolePermissions of the event types give ReceiveEvents get
+// them: SecurityAdmin, by the NodeSet.
 package gdsserver

@@ -228,6 +228,7 @@ func (s *Server) nodesImportNodeSet(nodes *nodeset.Set) error {
 		var refs References = make([]*ua.ReferenceDescription, 0)
 
 		n := NewNode(nid, attrs, refs, nil)
+		n.rolePermissions = resolveRolePermissions(rt.RolePermissions, nid)
 		importPermissionFlags(n, rt)
 		ns, err := s.Namespace(int(nid.Namespace()))
 		if err != nil {
@@ -1004,9 +1005,13 @@ func (s *Server) refsImportNodeSet(nodes *nodeset.Set) error {
 // resolveRolePermissions returns the role permissions for a node.
 // It first tries the XML-provided permissions. If none are present and the
 // node is in namespace 0, it falls back to the generated defaults from the
-// OPC UA specification.
+// OPC UA specification. RolePermissions of Roles that are not known only grant
+// nobody anything.
 func resolveRolePermissions(rp []nodeset.RolePermission, nid *ua.NodeID) []*ua.RolePermissionType {
 	perms := importRoles(rp)
+	if len(perms) == 0 && len(rp) > 0 {
+		return noRole()
+	}
 
 	if len(perms) == 0 && nid.Namespace() == 0 {
 		if def, ok := DefaultNodePermissions[nid.IntID()]; ok {

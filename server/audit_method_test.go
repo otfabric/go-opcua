@@ -21,12 +21,28 @@ func serviceCall(t *testing.T, s *Server, obj, method *ua.NodeID, args ...any) *
 	for i, a := range args {
 		vs[i] = ua.MustVariant(a)
 	}
+	sess := s.sb.NewSession()
+	sess.roles = adminRoles()
 	resp, err := (&MethodService{srv: s}).Call(context.Background(), nil, &ua.CallRequest{
-		RequestHeader: &ua.RequestHeader{AuditEntryID: "entry"},
+		RequestHeader: &ua.RequestHeader{AuditEntryID: "entry", AuthenticationToken: sess.AuthTokenID},
 		MethodsToCall: []*ua.CallMethodRequest{{ObjectID: obj, MethodID: method, InputArguments: vs}},
 	}, 1)
 	require.NoError(t, err)
 	return resp.(*ua.CallResponse).Results[0]
+}
+
+// adminRoles are the Roles that the RolePermissions of namespace 0 grant the
+// administration (Part 6 Annex F.3).
+func adminRoles() []*ua.NodeID {
+	return []*ua.NodeID{ua.RoleAnonymous.NodeID(), ua.RoleConfigureAdmin.NodeID(), ua.RoleSecurityAdmin.NodeID(),
+		ua.RoleSecurityKeyServerAdmin.NodeID(), ua.RoleSecurityKeyServerPush.NodeID()}
+}
+
+// adminHeader is the RequestHeader of a new session with the adminRoles.
+func adminHeader(s *Server) *ua.RequestHeader {
+	sess := s.sb.NewSession()
+	sess.setRoles(adminRoles())
+	return &ua.RequestHeader{RequestHandle: 1, AuthenticationToken: sess.AuthTokenID}
 }
 
 // requireRefused checks the one audit event of type typ of a refused call.

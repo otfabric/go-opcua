@@ -497,7 +497,7 @@ func TestCertificates_GroupsAndStatusArguments(t *testing.T) {
 	_, err = self.GetCertificateStatus(ctx, unknown, nil, nil)
 	require.ErrorIs(t, err, ua.StatusBadUserAccessDenied)
 
-	c := e.dial(dialOpts{})
+	c := e.dial(dialOpts{user: userCAAdmin})
 	for _, m := range []uint32{gdsid.DirectoryGetCertificateGroups, gdsid.DirectoryGetCertificates, gdsid.DirectoryGetTrustList,
 		gdsid.DirectoryGetCertificateStatus, gdsid.DirectoryCheckRevocationStatus, gdsid.DirectoryRevokeCertificate,
 		gdsid.DirectoryGetApplication, gdsid.DirectoryFindApplications} {

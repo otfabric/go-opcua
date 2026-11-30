@@ -58,15 +58,19 @@ func historyAccessStatus(n *Node, write bool) ua.StatusCode {
 	return ua.StatusOK
 }
 
-// accessLevelByte returns an AccessLevel or UserAccessLevel attribute of n
-// and whether n has it as a Byte.
+// accessLevelByte returns an AccessLevel or UserAccessLevel attribute of n, 0 for
+// one that is not a Byte, and whether n has it. [Node.Access] grants nothing with
+// such a one either.
 func accessLevelByte(n *Node, attr ua.AttributeID) (byte, bool) {
 	a, err := n.Attribute(attr)
-	if err != nil || a == nil || a.Value == nil || a.Value.Value == nil {
+	if err != nil || a == nil || a.Value == nil {
 		return 0, false
 	}
-	b, ok := a.Value.Value.Value().(byte)
-	return b, ok
+	if a.Value.Value == nil {
+		return 0, true
+	}
+	b, _ := a.Value.Value.Value().(byte)
+	return b, true
 }
 
 // historyUpdateNodeID returns the NodeId of data HistoryUpdate details and the

@@ -14,6 +14,7 @@ import (
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -257,7 +258,7 @@ func TestBranchStreamCheck(t *testing.T) {
 func TestChaosAlarmBranches(t *testing.T) {
 	t.Parallel()
 	seed := seedFor(t)
-	e := newEnv(t, seed)
+	e := newEnv(t, seed, testutil.AdminRoles())
 	wd := newWatchdog(t)
 	srv := e.server()
 	srv.SetAuditing(true)

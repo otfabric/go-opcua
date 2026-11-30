@@ -5,6 +5,7 @@ package gds_test
 import (
 	"context"
 	"fmt"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -108,10 +109,17 @@ func TestConfigurationMethods(t *testing.T) {
 // what a misbehaving server could.
 func TestMisbehavingConfigurationServer(t *testing.T) {
 	p := pki(t)
+	var plain atomic.Bool
 	srv, err := server.New(
 		server.EndPoint("localhost", 0),
 		server.Certificate(p.ServerCert),
 		server.PrivateKey(p.ServerKey),
+		server.WithRoleMapper(func(ua.IdentityToken) []*ua.NodeID {
+			if plain.Load() {
+				return nil
+			}
+			return []*ua.NodeID{ua.RoleSecurityAdmin.NodeID()}
+		}),
 		server.EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSignAndEncrypt),
 		server.EnableAuthMode(ua.UserTokenTypeAnonymous),
 		server.WithPushManagement(server.PushManagement{TrustList: &ua.TrustListDataType{TrustedCertificates: [][]byte{p.ClientCert}}}),
@@ -135,7 +143,10 @@ func TestMisbehavingConfigurationServer(t *testing.T) {
 	require.ErrorContains(t, err, "same length")
 	_, err = g.CreateSelfSignedCertificate(ctx, &gds.SelfSignedCertificate{})
 	require.ErrorContains(t, err, "no certificate")
-	_, err = g.TransactionDiagnostics(ctx)
+	plain.Store(true)
+	pc, err := dial(t, fmt.Sprintf("opc.tcp://localhost:%d", srv.Port()), ua.MessageSecurityModeSignAndEncrypt, identity{p.ClientCert, p.ClientKey}, "", "")
+	require.NoError(t, err)
+	_, err = gds.New(pc).TransactionDiagnostics(ctx)
 	require.ErrorIs(t, err, ua.StatusBadUserAccessDenied)
 
 	reg(id.ServerConfigurationGetCertificates, out(nil, nil))

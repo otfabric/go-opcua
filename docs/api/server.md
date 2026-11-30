@@ -238,11 +238,13 @@ CheckRead is also asked for every data MonitoredItem: when it is created, when i
 
 CheckBrowse is asked for the Node of a Browse, BrowseNext, Query or TranslateBrowsePathsToNodeIds and for the target of each Reference that these return or follow: the References to a Node it denies are left out (Part 3 §8.55, Browse).
 
+The server checks the AccessRestrictions and the RolePermissions of the nodes, their own or the DefaultRolePermissions of the namespace, itself, whatever the controller: "If this Attribute is available for a Node, then Client access to the Node shall be limited to the Permissions granted by this Attribute and any AccessLevels or AccessRestrictions that are set" (Part 3 §5.2.9). An operation needs the RolePermissions, the AccessController and the \[Guard]s to allow it: a controller narrows the access and never grants what the RolePermissions refuse. A node without RolePermissions is up to the controller.
+
 The [Session](#type-session) parameter is the session of the request (nil without one): its SessionId, user identity and roles, for role-based or user-based access control.
 
 CheckRead and CheckWrite are asked for every Attribute, unless the controller is an [AttributeAccessController](#type-attributeaccesscontroller).
 
-Provide a custom implementation via [WithAccessController](#func-withaccesscontroller). The default is [DefaultAccessController](#type-defaultaccesscontroller) which allows all operations.
+Provide a custom implementation via [WithAccessController](#func-withaccesscontroller). The default is [DefaultAccessController](#type-defaultaccesscontroller), which adds no checks of its own.
 
 ### type AggregateConfigProvider
 
@@ -678,6 +680,14 @@ func (BaseSessionObserver) OnSessionActivated(SessionInfo)
 ```go
 func (BaseSessionObserver) OnSessionClosed(SessionInfo, SessionCloseReason)
 ```
+
+### type CallPrivilege
+
+```go
+type CallPrivilege func(ctx context.Context, caller *MethodCaller) bool
+```
+
+CallPrivilege reports whether the caller of a Method has a privilege to call it. It is called outside of other requests and concurrently.
 
 ### type CertificateAlarms
 
@@ -1382,7 +1392,7 @@ ConditionUpdate is a change of the state of a condition made by the application,
 type DefaultAccessController struct{}
 ```
 
-DefaultAccessController is a permissive access controller that allows all operations. It is used when no custom [AccessController](#type-accesscontroller) is configured.
+DefaultAccessController allows every operation that the RolePermissions and the AccessRestrictions of the nodes, the Attributes AccessLevel, WriteMask and Executable and the \[Guard]s allow. It is used when no custom [AccessController](#type-accesscontroller) is configured.
 
 #### func (DefaultAccessController) CheckBrowse
 
@@ -1546,7 +1556,7 @@ type EventAccessController interface {
 }
 ```
 
-EventAccessController is an [AccessController](#type-accesscontroller) that also decides which sessions receive the events of a type. The server asks it for audit events; without it every session that monitors the notifier receives them. An [EventSourceAccessController](#type-eventsourceaccesscontroller) decides about every event.
+EventAccessController is an [AccessController](#type-accesscontroller) that also decides which sessions receive the events of a type. The server asks it for the audit events that the RolePermissions give the session. An [EventSourceAccessController](#type-eventsourceaccesscontroller) decides about every event.
 
 ### type EventEmitter
 
@@ -1721,7 +1731,11 @@ type FileConfig struct {
 
 	// Authorize, if set, decides whether the caller may open the file with
 	// the mode, after the checks of the mode: ua.StatusOK allows it,
-	// another status is the result of Open.
+	// another status is the result of Open. It is asked again, with the
+	// caller and the mode of the handle, before each use of a handle of
+	// Open: the user identity of the session may have changed (Part 4
+	// §5.7.3.1). One it refuses then is the result of the call, and ends
+	// the handle; what was written with it and not kept yet is dropped.
 	Authorize func(ctx context.Context, caller *MethodCaller, mode ua.OpenFileMode) ua.StatusCode
 
 	// OnChange, if set, is called in a goroutine of its own after Open or
@@ -1975,7 +1989,7 @@ type Guard interface {
 
 A Guard vets the changes clients make to the address space, after the [AccessController](#type-accesscontroller) allowed them. Where the AccessController decides who may do what, a Guard decides what the state of the server allows at the time, such as the locks of the LockingServices of OPC 10000-100 §7, which reject the modifications of a locked element by other applications with Bad\_Locked (§7.5).
 
-The server consults its Guards, in the order they were added, for every Variable value a client writes (the Write service and [Server.WriteValue](#func-server-writevalue)) and for every Method a client calls (the Call service). A Guard returns [ua.StatusOK](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#StatusOK) to allow the change or the Bad StatusCode to reject it with. The [Session](#type-session) is that of the request (nil without one); ctx is that of the request, or of the Method call for [Server.WriteValue](#func-server-writevalue).
+The server consults its Guards, in the order they were added, for every Variable value a client writes (the Write service and [Server.WriteValue](#func-server-writevalue)), with CheckWrite also for every node that the Node Management services add a node or Reference to or remove one from, and for every Method a client calls (the Call service). A Guard returns [ua.StatusOK](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#StatusOK) to allow the change or the Bad StatusCode to reject it with. The [Session](#type-session) is that of the request (nil without one, as for the Method of a PubSub Action); ctx is that of the request, or of the Method call for [Server.WriteValue](#func-server-writevalue).
 
 A Guard is called on the goroutine of the request and must not block. A Guard that also implements [SessionEndGuard](#type-sessionendguard) learns when sessions end, one that implements [OperationGuard](#type-operationguard) when the operations it allowed are over.
 
@@ -2751,6 +2765,16 @@ func (m *MemoryFile) Size() (uint64, error)
 
 Size implements FileBackend.
 
+### type MethodAccessController
+
+```go
+type MethodAccessController interface {
+	CheckCallMethod(ctx context.Context, session *Session, objectID, methodID *ua.NodeID) ua.StatusCode
+}
+```
+
+MethodAccessController is an optional interface of an [AccessController](#type-accesscontroller) that is also asked for the Object or ObjectType of a Call, on which the permission Call counts, too (Part 3 §8.55). The server asks it once CheckCall allowed the Method: both have to allow the call. methodID is the Method after the InstanceDeclaration of a client's request was replaced by the Method of the Object (Part 4 §5.12.2.2).
+
 ### type MethodCaller
 
 ```go
@@ -3135,8 +3159,8 @@ Custom implementations can be registered with [Server.AddNamespace](#func-server
 ```go
 type NamespaceDefaults struct {
 	// RolePermissions are the DefaultRolePermissions. nil means the
-	// namespace has none, and the RBACAccessController allows a node
-	// without RolePermissions; a non-nil empty slice grants no role any
+	// namespace has none, and a node without RolePermissions is up to
+	// the AccessController; a non-nil empty slice grants no role any
 	// permission.
 	RolePermissions []*ua.RolePermissionType
 	// AccessRestrictions are the DefaultAccessRestrictions when
@@ -3178,6 +3202,11 @@ type Node struct {
 	// AccessRestrictions: those it has are the UANodeSet.xsd default,
 	// and the DefaultAccessRestrictions of its namespace apply
 	// (namespace_metadata.go). Set before the node is added.
+
+	// minPermissions and minRestrictions are the RolePermissions and the
+	// AccessRestrictions of the NodeSet that n comes from: "the minimum
+	// requirements", which remain when those of n are removed (Part 6 §F.3).
+	// Guarded by mu.
 
 	// sessionRoles marks a Property whose Value is a list of
 	// RolePermissions that Read reduces to the roles of the session
@@ -3360,7 +3389,7 @@ RemoveRef removes the reference of type refTypeID between n and the node targetI
 func (n *Node) SetAttribute(id ua.AttributeID, val *ua.DataValue) error
 ```
 
-SetAttribute sets an attribute of the node from server code. It does not apply the AccessLevel or WriteMask rules, which govern client access (the Write service and NodeNameSpace.SetAttribute check them).
+SetAttribute sets an attribute of the node from server code. It does not apply the AccessLevel or WriteMask rules, which govern client access (the Write service and NodeNameSpace.SetAttribute check them). AccessLevel and UserAccessLevel are a Byte and AccessRestrictions is a UInt16 (Part 3 §5.6.2, §5.2.11): another type is Bad\_TypeMismatch.
 
 #### func (Node) SetBrowseName
 
@@ -3780,7 +3809,7 @@ type OperationGuard interface {
 }
 ```
 
-OperationGuard is a [Guard](#type-guard) that is told when a write or call it allowed is over, so that it knows which operations are active: OPC 10000-100 §7.2 rejects a lock request while operations are active that the lock would prevent. The server calls WriteDone, with the arguments of CheckWrite, at the end of the Write request or of [Server.WriteValue](#func-server-writevalue), and CallDone when the Method returned; a Guard that allowed an operation another Guard rejected is told right away. They must not block.
+OperationGuard is a [Guard](#type-guard) that is told when a write or call it allowed is over, so that it knows which operations are active: OPC 10000-100 §7.2 rejects a lock request while operations are active that the lock would prevent. The server calls WriteDone, with the arguments of CheckWrite, at the end of the Write request, of the Node Management operation or of [Server.WriteValue](#func-server-writevalue), and CallDone when the Method returned; a Guard that allowed an operation another Guard rejected is told right away. They must not block.
 
 ### type OperationalLimits
 
@@ -3888,8 +3917,11 @@ func EnableNodeManagement() Option
 
 EnableNodeManagement lets clients change the address space with the AddNodes, AddReferences, DeleteNodes and DeleteReferences services. Each operation is authorized:
 
-  - An [AccessController](#type-accesscontroller) that implements [NodeManagementAccessController](#type-nodemanagementaccesscontroller) decides every operation ([RBACAccessController](#type-rbacaccesscontroller) does, from the AddNode, DeleteNode, AddReference and RemoveReference permissions). The RequestedNewNodeID of an AddNodesItem it is asked about is the one that the server assigned, where the client requested none.
+  - The RolePermissions of the nodes are checked under every AccessController: AddReference for the parent of AddNodes and the source node of AddReferences, RemoveReference for that of DeleteReferences, DeleteNode for the node of DeleteNodes, and AddNode of the DefaultRolePermissions of the namespace of a new node (Part 3 §8.55).
+  - An [AccessController](#type-accesscontroller) that implements [NodeManagementAccessController](#type-nodemanagementaccesscontroller) decides every operation ([RBACAccessController](#type-rbacaccesscontroller) does, from the AddNode, DeleteNode, AddReference and RemoveReference permissions). The RequestedNewNodeID of an AddNodesItem it is asked about is the one that the server assigned, where the client requested none. Nodes of namespace 0 also need these permissions, granted explicitly, under a NodeManagementAccessController that is no RBACAccessController.
   - Any other AccessController, the [DefaultAccessController](#type-defaultaccesscontroller) included, is asked CheckWrite for the node the operation changes: the parent of AddNodes, the node of DeleteNodes and the source node of AddReferences and DeleteReferences. Nodes of namespace 0 cannot be added or deleted and their references cannot be changed.
+
+The node at the other end of a Reference is authorized as well where that end changes (AddReferences, DeleteReferences with deleteBidirectional, DeleteNodes with deleteTargetReferences): by AddReference or RemoveReference, if the node has RolePermissions, and by CheckWrite under an AccessController that is no NodeManagementAccessController, outside of namespace 0. DeleteNodes leaves a Reference that the user may not remove and answers Uncertain\_ReferenceNotDeleted. The AccessRestrictions of all these nodes apply (Part 3 §8.56), and the \[Guard]s are asked CheckWrite for each.
 
 The diagnostics nodes of other sessions are never changed. A refused operation answers Bad\_UserAccessDenied (Part 4 §5.8.2 to §5.8.5).
 
@@ -4340,14 +4372,6 @@ func WithModelChangeEvents(enabled bool) Option
 
 WithModelChangeEvents sets whether the server maintains the NodeVersion Property of the nodes that have one and reports their changes in GeneralModelChangeEvents, and whether it reports SemanticChangeEvents and the SemanticsChanged bit of data change Notifications (Part 3 §9.32, §9.33, §5.6.2), and updates the ViewVersion Property of the Views that have one (§5.4). It is on by default. WithModelChangeEvents(false) restores the behaviour of v1.42 and earlier: no NodeVersion or ViewVersion changes, no GeneralModelChangeEvent, no SemanticChangeEvent and no SemanticsChanged bit. A server whose address space has no NodeVersion or ViewVersion Property and no Property with the SemanticChange bit behaves the same either way.
 
-#### func WithModelDefaultPermissions
-
-```go
-func WithModelDefaultPermissions(enabled bool) Option
-```
-
-WithModelDefaultPermissions sets whether the RolePermissions and the AccessRestrictions of the Model of an imported NodeSet become the DefaultRolePermissions and DefaultAccessRestrictions of its namespace (Part 6 §F.2, §F.3), which apply to its nodes without their own. It is on by default. WithModelDefaultPermissions(false) restores the behaviour of v1.42 and earlier, which ignored them; the defaults set with [Server.SetNamespaceDefaults](#func-server-setnamespacedefaults) apply either way.
-
 #### func WithMulticastDiscovery
 
 ```go
@@ -4419,7 +4443,7 @@ cfg may be nil for an empty, enabled runtime that clients configure. The runtime
 func WithPubSubAuthorizer(a PubSubAuthorizer) Option
 ```
 
-WithPubSubAuthorizer restricts the PubSub configuration methods. Without it every session the AccessController allows to call them (CheckCall) may call them, as with open62541; the RBACAccessController allows them to ConfigureAdmin only (the RolePermissions of AddConnection in the standard NodeSet, given to every configuration method).
+WithPubSubAuthorizer restricts the PubSub configuration methods. They have the RolePermissions of AddConnection in the standard NodeSet, which grant Call to ConfigureAdmin: a session needs that Role ([WithRoleMapper](#func-withrolemapper), [WithRoleManagement](#func-withrolemanagement)) and the AccessController (CheckCall) to allow the call. The authorizer decides about the calls that these allow.
 
 Whatever the authorizer, a session that configures a reader must be allowed to write its TargetVariables (CheckWrite and AccessLevel for the Value, CheckWrite and WriteMask for other Attributes), and one that adds published variables must be allowed to read them (CheckRead): Bad\_UserAccessDenied, Bad\_NotWritable otherwise. The runtime writes a target Attribute other than the Value only where its WriteMask allows it.
 
@@ -5036,9 +5060,9 @@ type RBACAccessController struct {
 
 RBACAccessController enforces OPC UA role-based access control by checking the node's RolePermissions against the session's assigned roles.
 
-For each operation, it looks up the target node, retrieves its rolePermissions, and verifies that at least one of the session's roles has the required permission. A node without RolePermissions is checked against the DefaultRolePermissions of its namespace (Part 3 §4.9.3, §5.2.9; see [Server.SetNamespaceDefaults](#func-server-setnamespacedefaults)). If neither is defined, the operation is allowed.
+For each operation, it looks up the target node, retrieves its rolePermissions, and verifies that at least one of the session's roles has the required permission. A node without RolePermissions is checked against the DefaultRolePermissions of its namespace (Part 3 §4.9.3, §5.2.9; see [Server.SetNamespaceDefaults](#func-server-setnamespacedefaults)). If neither is defined, the operation is allowed. The server checks the RolePermissions of the nodes of its address space under every [AccessController](#type-accesscontroller); an RBACAccessController also checks the changes of Nodes and References strictly ([RBACAccessController.CheckAddNodes](#func-rbacaccesscontroller-checkaddnodes)) and is an [EventAccessController](#type-eventaccesscontroller) and a [HistoryAccessController](#type-historyaccesscontroller).
 
-The Value needs the Read and Write permissions, the other Attributes those of [RBACAccessController.Attributes](#func-rbacaccesscontroller-attributes) and the history those of [RBACAccessController.History](#func-rbacaccesscontroller-history). A type that embeds an RBACAccessController is asked CheckRead and CheckWrite, which it may override, for all Attributes and the history; it has Attributes and History as its own with the methods of an [AttributeAccessController](#type-attributeaccesscontroller) and a [HistoryAccessController](#type-historyaccesscontroller).
+The Value needs the Read and Write permissions, the other Attributes those of [RBACAccessController.Attributes](#func-rbacaccesscontroller-attributes) and the history those of [RBACAccessController.History](#func-rbacaccesscontroller-history). A type that embeds an RBACAccessController is asked CheckRead and CheckWrite, which it may override, for all Attributes and the history, and the embedded one then has to allow the Attribute or the history as well. A type with the methods of an [AttributeAccessController](#type-attributeaccesscontroller) or a [HistoryAccessController](#type-historyaccesscontroller) of its own is asked those instead.
 
 #### func NewRBACAccessController
 
@@ -5084,6 +5108,14 @@ func (ac *RBACAccessController) CheckBrowse(ctx context.Context, sess *Session, 
 func (ac *RBACAccessController) CheckCall(ctx context.Context, sess *Session, nodeID *ua.NodeID) ua.StatusCode
 ```
 
+#### func (RBACAccessController) CheckCallMethod
+
+```go
+func (ac *RBACAccessController) CheckCallMethod(_ context.Context, sess *Session, objectID, methodID *ua.NodeID) ua.StatusCode
+```
+
+CheckCallMethod implements MethodAccessController: "The Client is allowed to call the Method if this bit is set on the Object or ObjectType Node passed in the Call request and the Method Instance associated with that Object or ObjectType" (Part 3 §8.55, Call).
+
 #### func (RBACAccessController) CheckDeleteNodes
 
 ```go
@@ -5112,7 +5144,7 @@ func (ac *RBACAccessController) CheckRead(ctx context.Context, sess *Session, no
 func (ac *RBACAccessController) CheckReceiveEvents(_ context.Context, sess *Session, eventType *ua.NodeID) ua.StatusCode
 ```
 
-CheckReceiveEvents grants the events of eventType to the sessions with the ReceiveEvents permission of the event type node.
+CheckReceiveEvents grants the audit events of eventType to the sessions with the ReceiveEvents permission of the event type node, and of the nearest supertype with RolePermissions of its own if it has none: "the ability to subscribe for Audit Events is restricted to appropriate users and/or applications" (Part 2 §4.14.1).
 
 #### func (RBACAccessController) CheckReceiveEventsFrom
 
@@ -5774,6 +5806,8 @@ type Server struct {
 	// refusedCalls are the reports of the audit events of refused calls and
 	// refusedObservers those of ObserveRefusedCalls,
 	// by the key of methods (AuditRefusedCalls).
+
+	// callPrivileges are those of SetCallPrivilege, by the key of methods.
 
 	// files are the FileObjects, whose handles end with their session.
 
@@ -6491,6 +6525,14 @@ func (s *Server) SetAuditing(enabled bool)
 
 SetAuditing turns the audit events on or off.
 
+#### func (Server) SetCallPrivilege
+
+```go
+func (s *Server) SetCallPrivilege(objectID, methodID *ua.NodeID, privileged CallPrivilege)
+```
+
+SetCallPrivilege makes privileged decide about the calls of the Method methodID of the Object objectID that the RolePermissions of the Method refuse: for "Privileges which are assigned to Sessions using mechanisms other than the well-known Roles", such as the ApplicationSelfAdmin of a CertificateManager (OPC 10000-12 §7.2), which RolePermissions cannot name. The RolePermissions of the Object, the AccessRestrictions, the [AccessController](#type-accesscontroller), an [RBACAccessController](#type-rbacaccesscontroller) included, and the \[Guard]s decide as without it. The UserExecutable Attribute does not tell of it. It holds until another handler of the Method is registered or privileged is nil; call it after registering the handler.
+
 #### func (Server) SetClientTrustList
 
 ```go
@@ -6537,7 +6579,7 @@ SetKeyCredential replaces the CredentialId and the secret of the KeyCredential o
 func (s *Server) SetNamespaceDefaults(namespaceURI string, d NamespaceDefaults) error
 ```
 
-SetNamespaceDefaults sets the default permissions of the namespace with the URI namespaceURI: the DefaultRolePermissions, DefaultUserRolePermissions and DefaultAccessRestrictions Properties of its NamespaceMetadata Object, which apply to the nodes of the namespace that have no RolePermissions or AccessRestrictions of their own (Part 3 §4.9.3, §5.2.9, §5.2.11). The RolePermissions take effect under the [RBACAccessController](#type-rbacaccesscontroller); the AccessRestrictions under every AccessController. A zero NamespaceDefaults removes the defaults. It replaces the defaults of an imported NodeSet Model. It returns an error when the server has no such namespace, and for the defaults of a MapNamespace, which every session may read and write.
+SetNamespaceDefaults sets the default permissions of the namespace with the URI namespaceURI: the DefaultRolePermissions, DefaultUserRolePermissions and DefaultAccessRestrictions Properties of its NamespaceMetadata Object, which apply to the nodes of the namespace that have no RolePermissions or AccessRestrictions of their own (Part 3 §4.9.3, §5.2.9, §5.2.11). Both take effect under every [AccessController](#type-accesscontroller). A zero NamespaceDefaults removes the defaults. It replaces the defaults of an imported NodeSet Model. It returns an error when the server has no such namespace, and for the defaults of one whose Nodes it cannot check: a MapNamespace, which every session may read and write, and a NameSpace whose Node does not return its Objects or Root.
 
 #### func (Server) SetPubSubComponentOwner
 

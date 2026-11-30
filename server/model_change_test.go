@@ -284,7 +284,7 @@ func TestSemanticChange(t *testing.T) {
 	ns.AddNode(plain)
 	v.AddRef(plain, id.HasProperty, true)
 	orphan := NewVariableNode(ua.NewStringNodeID(ns.ID(), "orphan"), "orphan", "a")
-	require.NoError(t, orphan.SetAttribute(ua.AttributeIDAccessLevel, DataValueFromValue(uint32(ua.AccessLevelTypeSemanticChange))))
+	require.NoError(t, orphan.SetAttribute(ua.AttributeIDAccessLevel, DataValueFromValue(byte(ua.AccessLevelTypeSemanticChange))))
 	ns.AddNode(orphan)
 	rec.take(t)
 

@@ -22,6 +22,8 @@ func watchFields(t *testing.T, s *Server, n *ua.NodeID, itemID uint32, fields ..
 	sub := NewSubscription()
 	sub.srv = s.SubscriptionService
 	sub.ID = itemID
+	sub.Session = s.sb.NewSession()
+	sub.Session.setRoles(adminRoles())
 	item := &MonitoredItem{ID: itemID, Sub: sub, Mode: ua.MonitoringModeReporting, isEvent: true,
 		Req: &ua.MonitoredItemCreateRequest{ItemToMonitor: &ua.ReadValueID{NodeID: n}, RequestedParameters: &ua.MonitoringParameters{}}}
 	svc := s.MonitoredItemService

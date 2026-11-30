@@ -15,6 +15,7 @@ import (
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/server"
@@ -862,7 +863,7 @@ func TestEnableConnectionsErrors(t *testing.T) {
 	_, err = fxserver.EnableConnections(srv, fxserver.Namespaces{}, fxserver.ConnectionOptions{})
 	require.ErrorIs(t, err, fxserver.ErrConnections, "no model")
 
-	srv = newServer(t, server.WithPubSub(nil))
+	srv = newServer(t, testutil.AdminRoles(), server.WithPubSub(nil))
 	ns, err = fxserver.AddModel(srv, fxserver.ModelAC)
 	require.NoError(t, err)
 	_, err = fxserver.EnableConnections(srv, ns, fxserver.ConnectionOptions{})

@@ -110,6 +110,12 @@ type Node struct {
 	// (namespace_metadata.go). Set before the node is added.
 	noDefaultPermissions bool
 	inheritRestrictions  bool
+	// minPermissions and minRestrictions are the RolePermissions and the
+	// AccessRestrictions of the NodeSet that n comes from: "the minimum
+	// requirements", which remain when those of n are removed (Part 6 §F.3).
+	// Guarded by mu.
+	minPermissions  []*ua.RolePermissionType
+	minRestrictions ua.AccessRestrictionType
 	// sessionRoles marks a Property whose Value is a list of
 	// RolePermissions that Read reduces to the roles of the session
 	// (DefaultUserRolePermissions, Part 3 §5.2.9). Set before the node
@@ -370,7 +376,9 @@ func (n *Node) Attribute(id ua.AttributeID) (*AttrValue, error) {
 
 // SetAttribute sets an attribute of the node from server code. It does not
 // apply the AccessLevel or WriteMask rules, which govern client access
-// (the Write service and NodeNameSpace.SetAttribute check them).
+// (the Write service and NodeNameSpace.SetAttribute check them). AccessLevel and
+// UserAccessLevel are a Byte and AccessRestrictions is a UInt16 (Part 3 §5.6.2,
+// §5.2.11): another type is Bad_TypeMismatch.
 func (n *Node) SetAttribute(id ua.AttributeID, val *ua.DataValue) error {
 	change, err := n.setAttribute(id, val)
 	if err == nil && change != nil {
@@ -471,6 +479,30 @@ func (n *Node) setAttribute(id ua.AttributeID, val *ua.DataValue) (*attributeCha
 		}
 		n.rolePermissions = perms
 		return nil, nil
+	case ua.AttributeIDAccessLevel, ua.AttributeIDUserAccessLevel:
+		// An AccessLevelType, which is a Byte (Part 3 §5.6.2, §8.57).
+		if val == nil || val.Value == nil {
+			return nil, ua.StatusBadTypeMismatch
+		}
+		if _, ok := val.Value.Value().(byte); !ok {
+			return nil, ua.StatusBadTypeMismatch
+		}
+		n.setAttr(id, val)
+		return change, nil
+	case ua.AttributeIDAccessRestrictions:
+		// An AccessRestrictionType, which is a UInt16 (Part 3 §5.2.11, §8.56). A
+		// null value is none: the default of the namespace applies.
+		if val != nil && val.Value != nil {
+			switch val.Value.Value().(type) {
+			case uint16:
+				n.inheritRestrictions = false
+			case nil:
+			default:
+				return nil, ua.StatusBadTypeMismatch
+			}
+		}
+		n.setAttr(id, val)
+		return change, nil
 	default:
 		n.setAttr(id, val)
 		return change, nil
@@ -694,6 +726,7 @@ func (n *Node) AddObject(o *Node) *Node {
 		// The type definition is the one of o.
 		defaultType: o.hasDefaultType(),
 	}
+	nn.copyAccess(o)
 	if n.attr == nil {
 		n.attr = Attributes{}
 	}
@@ -720,6 +753,7 @@ func (n *Node) AddVariable(o *Node) *Node {
 		// The value function is the one of o.
 		appVal: o.appVal,
 	}
+	nn.copyAccess(o)
 	if n.attr == nil {
 		n.attr = Attributes{}
 	}
@@ -732,6 +766,16 @@ func (n *Node) AddVariable(o *Node) *Node {
 	n.mu.Unlock()
 	n.reportModelChange(ua.ModelChangeStructureVerbMaskReferenceAdded, n)
 	return n.ns.AddNode(nn)
+}
+
+// copyAccess gives n, a copy of o that is not shared yet, the RolePermissions
+// and the ValueWriter of o, and the DefaultAccessRestrictions of the
+// namespace if o has those (Part 3 §5.2.9, §5.2.11).
+func (n *Node) copyAccess(o *Node) {
+	o.mu.RLock()
+	defer o.mu.RUnlock()
+	n.rolePermissions, n.writer, n.inheritRestrictions = o.rolePermissions, o.writer, o.inheritRestrictions
+	n.minPermissions, n.minRestrictions = o.minPermissions, o.minRestrictions
 }
 
 // hasDefaultType reports whether the type definition of n is that of

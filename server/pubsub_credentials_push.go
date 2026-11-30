@@ -89,6 +89,7 @@ func (m *pubsubModel) serveCredentials() error {
 			if def.AccessRestrictions != 0 {
 				n.setAttr(ua.AttributeIDAccessRestrictions, DataValueFromValue(uint16(def.AccessRestrictions)))
 			}
+			n.setMinimum()
 			n.mu.Unlock()
 		}
 	}
@@ -148,7 +149,7 @@ func (m *pubsubModel) registerCredentialMethod(object *ua.NodeID, nid uint32, x 
 	}
 	s.RegisterSerialMethod(object, method, func(ctx context.Context, object, method *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 		var out []*ua.Variant
-		sc := credentialCaller(ctx)
+		sc := s.credentialCaller(ctx, method)
 		if sc == ua.StatusOK {
 			out, sc = h(ctx, args)
 		}
@@ -162,13 +163,15 @@ func (m *pubsubModel) registerCredentialMethod(object *ua.NodeID, nid uint32, x 
 
 // credentialCaller checks the caller: "This Method shall be called from an
 // encrypted SecureChannel and from a Client that has access to the SecurityAdmin
-// Role" (OPC 10000-12 §8.6.3, §8.6.7, §8.6.8). A call without a Session, such as
+// Role" (OPC 10000-12 §8.6.3, §8.6.7, §8.6.8), or to a Role that was given its privileges
+// (configuredRole). A call without a Session, such as
 // that of a PubSub Action, has neither.
-func credentialCaller(ctx context.Context) ua.StatusCode {
+func (s *Server) credentialCaller(ctx context.Context, method *ua.NodeID) ua.StatusCode {
 	if sc := requireEncryption(ctx, sksCaller(ctx)); sc != ua.StatusOK {
 		return sc
 	}
-	if mc, _ := MethodCallerFromContext(ctx); mc.SessionID == nil || !callerHasRole(mc, ua.RoleSecurityAdmin) {
+	if mc, _ := MethodCallerFromContext(ctx); mc.SessionID == nil ||
+		!callerHasRole(mc, ua.RoleSecurityAdmin) && !s.configuredRole(mc.Roles, method, ua.PermissionTypeCall) {
 		return ua.StatusBadUserAccessDenied
 	}
 	return ua.StatusOK

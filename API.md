@@ -1821,8 +1821,7 @@ type NamespaceDefaults struct {
 DefaultUserRolePermissions and DefaultAccessRestrictions of the
 NamespaceMetadata Object of a namespace (Part 5 §6.3.13), which apply to its
 nodes without RolePermissions or AccessRestrictions of their own (Part 3
-§4.9.3, §5.2.9, §5.2.11): the RolePermissions under the
-`RBACAccessController`, the AccessRestrictions under every controller. A zero
+§4.9.3, §5.2.9, §5.2.11), under every controller. A zero
 value removes them; an unknown URI is an error. `AddNodeVersion` gives a node a
 NodeVersion Property, "0", so that the server reports its changes in
 GeneralModelChangeEvents (Part 3 §9.32.2). See the
@@ -1834,6 +1833,9 @@ GeneralModelChangeEvents (Part 3 §9.32.2). See the
 type MethodHandler func(ctx context.Context, objectID, methodID *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode)
 
 func (s *Server) RegisterMethod(objectID, methodID *ua.NodeID, handler MethodHandler)
+// a privilege that is no Role (Part 12 §7.2), for calls that the RolePermissions of the Method refuse
+func (s *Server) SetCallPrivilege(objectID, methodID *ua.NodeID, privileged CallPrivilege)
+type CallPrivilege func(ctx context.Context, caller *MethodCaller) bool
 func (s *Server) RegisterSerialMethod(objectID, methodID *ua.NodeID, handler MethodHandler) // one call at a time
 func (n *Node) SetMethodArguments(in, out []*ua.Argument) error
 func InvalidArguments(ctx context.Context, results []ua.StatusCode) ua.StatusCode // Bad_InvalidArgument with these inputArgumentResults
@@ -1992,7 +1994,6 @@ server publishes it with `SetServerState`. Without one every request is
 | `EnableNodeManagement()` | Serve AddNodes, AddReferences, DeleteNodes and DeleteReferences (off by default: `Bad_ServiceUnsupported`); every operation is authorized, see [AccessController](#accesscontroller) |
 | `WithModelChangeEvents(enabled bool)` | Maintain the NodeVersion of the nodes that have one and report their changes in GeneralModelChangeEvents, report SemanticChangeEvents and the SemanticsChanged bit (Part 3 §9.32, §9.33; default true); `false` restores v1.42 and earlier. See the [server guide](docs/server-guide.md#model-change-and-semantic-change-events) |
 | `WithNodeVersionOnAddNodes(enabled bool)` | Give every node AddNodes adds a NodeVersion Property, so that its changes are reported (default false) |
-| `WithModelDefaultPermissions(enabled bool)` | Apply the RolePermissions and AccessRestrictions of the Model of an imported NodeSet to its nodes without their own (Part 6 §F.2, §F.3; default true); `false` restores v1.42 and earlier |
 | `WithDurableSubscriptions(d DurableSubscriptions)` | Limits of SetSubscriptionDurable (OPC 10000-5 §9.3): the longest lifetime in hours (default 24) and the largest queue of an item of a durable subscription (default 10000); `Disabled` restores v1.42 and earlier. See [Methods of the Server Object](#methods-of-the-server-object) |
 | `WithServerStateChange(f ServerStateChangeFunc)` | The application's handler of RequestServerStateChange (OPC 10000-5 §9.4); without one every request is `Bad_InvalidState` |
 | `WithServerDiagnostics(enabled bool)` | Collect server diagnostics (`Server.ServerDiagnostics`, default true); see the [server guide](docs/server-guide.md#server-diagnostics) |
@@ -2238,11 +2239,14 @@ to deny. `CheckBrowse` is also asked for the target of each Reference that
 Browse, BrowseNext, Query and TranslateBrowsePathsToNodeIds return or follow:
 the References to a node it denies are left out (OPC 10000-3 §8.55).
 
+The server checks the AccessRestrictions and the RolePermissions of the nodes,
+or the DefaultRolePermissions of their namespace, under every controller
+(OPC 10000-3 §5.2.9): a controller narrows the access.
+
 A controller that also implements `AttributeAccessController` is asked for the
-Attributes other than the Value with their AttributeId. The
-`RBACAccessController` checks the permission of each Attribute (OPC 10000-3
-§8.55); `RBACAccessController.Attributes()` has these checks for a controller
-of the application.
+Attributes other than the Value with their AttributeId.
+`RBACAccessController.Attributes()` has the checks of the permission of each
+Attribute (OPC 10000-3 §8.55).
 
 ```go
 type AttributeAccessController interface {
@@ -2252,11 +2256,11 @@ type AttributeAccessController interface {
 ```
 
 ```go
-type DefaultAccessController struct{}  // allows all operations
+type DefaultAccessController struct{}  // adds no checks of its own
 ```
 
 With `EnableNodeManagement`, each operation of the Node Management services
-is authorized by an access controller that implements
+is authorized by the RolePermissions and by an access controller that implements
 `NodeManagementAccessController`:
 
 ```go
@@ -2579,9 +2583,9 @@ func WithChangeAuditing(enabled bool) Option
 func (s *Server) SetAuditing(enabled bool)
 func (s *Server) Auditing() bool
 // an audit event of the application (Part 5 §6.4.3), reported as ReportEvent
-// does, to the sessions an EventAccessController allows
+// does, to the sessions with ReceiveEvents that an EventAccessController allows
 func (s *Server) ReportAuditEvent(ctx context.Context, ev *BaseEvent, notifiers ...*ua.NodeID) bool
-type EventAccessController interface { // RBACAccessController: ReceiveEvents
+type EventAccessController interface { // narrows ReceiveEvents
     CheckReceiveEvents(ctx context.Context, session *Session, eventType *ua.NodeID) ua.StatusCode
 }
 

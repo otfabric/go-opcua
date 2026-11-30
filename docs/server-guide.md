@@ -69,9 +69,8 @@ subscription alone: a limit over all sessions is not a reservation for each.
 ServerCapabilities.ConformanceUnits (Optional) lists the evidenced units,
 mandatory or optional, that the configuration provides, as QualifiedNames of
 namespace 0. The optional ones that depend on it: Security ECC Policy (an
-enabled curve25519 or nistP256 policy with a certificate), Security Role
-Server Authorization (an `RBACAccessController`), Session Change User (users
-can log on) and Security – No Application Authentication (message security,
+enabled curve25519 or nistP256 policy with a certificate), Session Change User
+(users can log on) and Security – No Application Authentication (message security,
 users, no Anonymous and no client certificate validation).
 `WithConformanceUnits(units...)` replaces the list. The two options are
 independent; nothing is certified by the OPC Foundation.
@@ -230,7 +229,8 @@ RequestedLifetime and, for a certificate error, the CertificateErrorEventId
 of the certificate event; AuditActivateSessionEventType the user identity
 token without its password or issued token data (Part 5 §6.4.10) and, once
 activated, CurrentRoleIds. Like all audit events they go only to the sessions
-an `EventAccessController` allows (RBAC: ReceiveEvents for SecurityAdmin).
+that have ReceiveEvents of the event type (SecurityAdmin, by namespace 0) and
+an `EventAccessController` allows.
 Channels of opc.https and opcua+uajson are not opened or closed and have no
 SecureChannelId. OpenSecureChannel requests the server cannot decrypt or
 verify are not reported.
@@ -851,6 +851,11 @@ DeleteReferences; Part 4 §5.8) are optional and off by default: the server
 answers them with `Bad_ServiceUnsupported`. Turn them on with
 `server.EnableNodeManagement()`. Every operation is then authorized:
 
+- the RolePermissions of the nodes, or the DefaultRolePermissions of their
+  namespace, decide under every `AccessController` (Part 3 §8.55): AddNodes
+  needs AddReference of the parent and AddNode in the DefaultRolePermissions of
+  the namespace of the new node, the others DeleteNode, AddReference or
+  RemoveReference. A node without either is up to the controller;
 - an `AccessController` that implements `NodeManagementAccessController`
   (`CheckAddNodes`, `CheckDeleteNodes`, `CheckAddReferences`,
   `CheckDeleteReferences`) decides each operation; `RBACAccessController`
@@ -899,7 +904,7 @@ other end.
 
 A refused operation answers `Bad_UserAccessDenied`. With the
 `DefaultAccessController`, enabling node management lets every session
-change the application's namespaces.
+change the namespaces of the application that have no RolePermissions.
 
 ---
 
@@ -1119,7 +1124,10 @@ length (zero or less is `Bad_InvalidArgument`) and returns at most
 SetPosition past the end is the end; Read on a handle not opened for
 reading, and Write on one not opened for writing, are `Bad_InvalidState`.
 `FileConfig.Modes` narrows the modes, `MaxHandles` bounds the handles
-(`Bad_TooManyOperations`) and `Authorize` decides per caller and mode.
+(`Bad_TooManyOperations`) and `Authorize` decides per caller and mode. It
+decides at Open and again at each use of the handle, with the user identity
+and the Roles the session has then (Part 4 §5.7.3.1): a handle it refuses
+ends, and what was written with it and not kept yet is dropped.
 
 The backends: `MemoryFile` (a writer works on a copy that becomes the
 content when its handle closes, by Close or at the end of its session),
@@ -1563,10 +1571,9 @@ Respond, Shelving, Suppression, OutOfService, Silence, Reset; the target of
 the AlwaysGeneratesEvent reference of the Method), also for a call the Method
 or the Call service refuses, with ActionTimeStamp, Status, ServerId, ClientAuditEntryId (the
 request header's AuditEntryId), ClientUserId, MethodId, StatusCodeId,
-InputArguments and OutputArguments. An access controller that implements
-`EventAccessController` decides who receives them: the
-`RBACAccessController` requires the ReceiveEvents permission of the event
-type (namespace 0 grants it to SecurityAdmin, not to Anonymous). Who receives
+InputArguments and OutputArguments. The sessions with the ReceiveEvents permission of the event
+type receive them (namespace 0 grants it to SecurityAdmin, not to Anonymous);
+an `EventAccessController` may withhold more. Who receives
 the other events: [security.md](security.md#access-control-server).
 
 **Delays and re-alarming.** `OnDelay` holds an activation (ActiveState, a
@@ -1756,7 +1763,7 @@ if err := s.EnableAnnotations(nodeID); err != nil { // Bad_NodeClassInvalid for 
 - The raw values at a time with an Annotation carry the ExtraData bit (Part 4
   §7.38.1).
 - A node without the Property is `Bad_HistoryOperationUnsupported`; the HistoryWrite
-  and HistoryRead bits and the RBAC permissions of the node apply to the Property
+  and HistoryRead bits and the RolePermissions of the node apply to the Property
   too. The Historian keeps the Annotations of a node until `EnableNode` starts a
   new history; when its history is full an Annotation older than its oldest value
   is `Bad_OutOfRange`.
@@ -1810,8 +1817,8 @@ _ = s.EmitBaseEvent(pumpID, &server.BaseEvent{ /* ... */ })
   none repeats), `Good_NoData`, and service results `Bad_HistoryOperationInvalid`
   (fewer than two of NumValuesPerNode / StartTime / EndTime) and
   `Bad_EventFilterInvalid`. A session reads the events it may receive live: those
-  an `EventSourceAccessController` (the `RBACAccessController` is one) allows by
-  EventType and SourceNode, and audit events only with the `EventAccessController`.
+  with the ReceiveEvents permission of their EventType and SourceNode, which an
+  `EventSourceAccessController` or `EventAccessController` may narrow.
 - Updates match events by EventId (Part 11 §6.9.4, §6.9.7). Insert and Update need
   EventType and Time selected, Replace EventId; the WhereClause must be empty.
 - `RecordEvent(notifier, server.NewHistoricalEvent(ev))` seeds a history directly.
@@ -2403,8 +2410,8 @@ defer gd.Close() // before srv.Close; makes later calls fail with Bad_Shutdown
 | Certificate groups | DefaultApplicationGroup (`Config.CertificateTypes`; trust list: every CA), DefaultHttpsGroup (HttpsCertificateType, RSA or ECDSA P-256 / P-384 TLS certificates, when the GDS has such a CA; a request may leave out the ApplicationUri; trust list: those CAs), DefaultUserTokenGroup (issues nothing; trust list: what a CertificateAuthorityAdmin adds). A client gets the application group, a server all three |
 | Trust list | GetCertificateGroups, GetCertificates (the valid certificates of a group, of all groups of the application for a null CertificateGroupId, OPC 10000-12 §7.9.8), GetTrustList and the TrustList object of each group (the CA certificates and their CRLs, plus the certificates a CertificateAuthorityAdmin adds), GetCertificateStatus, RevokeCertificate, CheckRevocationStatus; `GDS.TrustList`, `GDS.GroupTrustList` |
 | Authorization | Directory queries are open; register / update / unregister need DiscoveryAdmin; certificate requests, revocation and the trust list need CertificateAuthorityAdmin over an encrypted channel, or the application itself (a certificate the GDS issued to it, or one `Config.SelfAdmin` accepts); the TrustList object needs SecurityAdmin to write |
-| RolePermissions | The methods carry the RolePermissions of the GDS NodeSet (Call for DiscoveryAdmin, CertificateAuthorityAdmin, ...); the GDS refuses a session none of whose roles may call a method, except an application calling the self-administration methods for itself. `server.RBACAccessController` applies them too, before the GDS, and so refuses self-administration by an application without a role |
-| Audit events | With `server.WithAuditing(true)`: ApplicationRegistrationChangedAuditEventType, CertificateRequestedAuditEventType, CertificateDeliveredAuditEventType and CertificateRevokedAuditEventType of the GDS NodeSet, on the Server object and the Directory, without passwords and private keys, and the TrustListUpdateRequestedAuditEventType and TrustListUpdatedAuditEventType of the TrustList objects; an `EventAccessController` filters them (RBAC: ReceiveEvents for SecurityAdmin) |
+| RolePermissions | The methods carry the RolePermissions of the GDS NodeSet (Call for DiscoveryAdmin, CertificateAuthorityAdmin, ...); the GDS refuses a session none of whose roles may call a method, except an application calling the self-administration methods for itself (`Server.SetCallPrivilege`). The server checks them before the GDS, under every `AccessController`; with the `RBACAccessController` it refuses self-administration by an application without a role |
+| Audit events | With `server.WithAuditing(true)`: ApplicationRegistrationChangedAuditEventType, CertificateRequestedAuditEventType, CertificateDeliveredAuditEventType and CertificateRevokedAuditEventType of the GDS NodeSet, on the Server object and the Directory, without passwords and private keys, and the TrustListUpdateRequestedAuditEventType and TrustListUpdatedAuditEventType of the TrustList objects; they go to the sessions with ReceiveEvents (SecurityAdmin) |
 | Persistence | `Config.Store` (`gdsserver.Store`): applications, requests, issuers with their keys and CRLs, the trust list additions; `NewMemoryStore` keeps them in memory, `NewFileStore(dir)` in a directory (one JSON file per record, written to a temporary file, synced and renamed; files 0600, directories 0700). A GDS attached again to the same Store continues with its state |
 
 The pull model is verified against the Global Discovery Server and the GDS
@@ -2491,7 +2498,7 @@ s, err := server.New(
 )
 ```
 
-The `DefaultAccessController` allows all operations.
+The `DefaultAccessController` adds no checks to those of the AccessRestrictions, the RolePermissions and the AccessLevel, WriteMask and Executable of the nodes, which the server makes under every controller ([security.md](security.md#rolepermissions-what-to-configure)).
 
 ### Namespace metadata and default permissions
 
@@ -2524,15 +2531,14 @@ the NoSubDataTypes bit (`Bad_TypeMismatch`).
 
 The defaults apply to the nodes of the namespace that have no
 RolePermissions or AccessRestrictions of their own (Part 3 §4.9.3,
-§5.2.9, §5.2.11): the `RBACAccessController` checks such a node against
-the DefaultRolePermissions, and every service checks it against the
-DefaultAccessRestrictions. They come from
+§5.2.9, §5.2.11): every service checks such a node against
+the DefaultRolePermissions and the DefaultAccessRestrictions, under every
+`AccessController`. They come from
 
 - the `RolePermissions` and `AccessRestrictions` of the `Model` of an
   imported NodeSet, "the default RolePermissions for all Nodes in the
   model" (Part 6 §F.2); a node with `HasNoPermissions="true"` is exempt
-  (§F.3); `server.WithModelDefaultPermissions(false)` ignores them, as
-  v1.42 and earlier did;
+  (§F.3);
 - `Server.SetNamespaceDefaults`, which replaces those of a Model; a zero
   `NamespaceDefaults` removes them.
 
@@ -2547,9 +2553,9 @@ err := srv.SetNamespaceDefaults("urn:example:plant", server.NamespaceDefaults{
 ```
 
 A namespace without defaults behaves as before: a node without
-RolePermissions is allowed. "The DefaultRolePermissions Property ...
-shall only be readable by administrators" (Part 3 §5.2.9): under the
-`RBACAccessController` only ConfigureAdmin and SecurityAdmin read it;
+RolePermissions is up to the `AccessController`. "The DefaultRolePermissions Property ...
+shall only be readable by administrators" (Part 3 §5.2.9): only
+ConfigureAdmin and SecurityAdmin read it;
 DefaultUserRolePermissions is reduced to the roles of the session. The
 NamespaceMetadata Objects the server creates are not subject to the
 defaults of their namespace. A node without its own RolePermissions or
@@ -2559,7 +2565,7 @@ the NamespaceMetadata Object. A node whose WriteMask has the RolePermissions
 bit has them all the same: RolePermissions is an empty array then, and
 UserRolePermissions the DefaultUserRolePermissions of the namespace (Part 3
 §5.2.9). `Node.SetAttribute` of RolePermissions, and a client's Write of it,
-set the RolePermissions of the node that the `RBACAccessController` applies;
+set the RolePermissions of the node that the server applies;
 an empty array removes them.
 
 ### Role management (RoleSet, OPC 10000-18)
@@ -2583,7 +2589,6 @@ srv, _ := server.New(
     server.EnableAuthMode(ua.UserTokenTypeUserName),
     server.WithUsernameValidator(checkPassword),
     server.WithClientTrustList(trustList), // Applications need trusted certificates
-    server.WithAccessController(server.NewRBACAccessController(nil)),
     server.WithRoleManagement(server.RoleManagement{}),
 )
 // The first administrator: the RoleSet Methods need SecurityAdmin.
@@ -2598,7 +2603,7 @@ maintainer, err := srv.RoleSet().AddRole("Maintainer", "") // in server.RolesNam
 | Defaults | §4.3: Anonymous has the rules Anonymous and AuthenticatedUser, AuthenticatedUser the rule AuthenticatedUser, TrustedApplication the rule TrustedApplication; these three cannot be changed (`Bad_RequestNotAllowed`; their NodeSet Objects have no Methods). The other roles start without Identities, and with ApplicationsExclude and EndpointsExclude TRUE |
 | Methods | AddRole, RemoveRole (§4.2.3); AddIdentity, RemoveIdentity, AddApplication, RemoveApplication, AddEndpoint, RemoveEndpoint (§4.4.5 to §4.4.10), with their results: `Bad_InvalidArgument`, `Bad_AlreadyExists`, `Bad_NotFound`, `Bad_NodeIdUnknown`, `Bad_RequestNotAllowed`, `Bad_NotSupported` (no more roles), `Bad_ResourceUnavailable` (more than `MaxEntries`, default 256, Identities, Applications or Endpoints of a role) |
 | Properties | Identities, Applications, ApplicationsExclude, Endpoints, EndpointsExclude and CustomConfiguration (FALSE) show the configuration (§4.4.1) and report a data change when it changes; ApplicationsExclude and EndpointsExclude are written with the Write service |
-| Access | An encrypted channel: SignAndEncrypt, or opc.https as docs/security.md says (`Bad_SecurityModeInsufficient`) and the SecurityAdmin role (`Bad_UserAccessDenied`), or what `RoleManagement.Authorizer` allows, for the Methods and the Writes. The RolePermissions of the NodeSet limit the Properties to SecurityAdmin under the `RBACAccessController`; an added role takes those of Observer |
+| Access | An encrypted channel: SignAndEncrypt, or opc.https as docs/security.md says (`Bad_SecurityModeInsufficient`) and the SecurityAdmin role (`Bad_UserAccessDenied`), or what `RoleManagement.Authorizer` allows, for the Methods and the Writes. The RolePermissions of the NodeSet limit the Objects of the Roles, their Properties and Methods to SecurityAdmin, also where an Authorizer allows more; an added role takes those of Observer |
 | Granting | At ActivateSession a session gets the roles of the `RoleMapper`, then every role whose Identities match its identity token and whose Applications and Endpoints allow its Client Certificate and Endpoint (§4.4.1), each role once, and Anonymous, AuthenticatedUser and TrustedApplication by its authentication. A change of a role is applied at once to the active sessions (§4.4.1); the `RoleMapper` is not called again for them |
 | Identity rules | UserName (the user name), Thumbprint (SHA-1 of the user certificate, upper-case hex), X509Subject (the subject or the issuer name of the user certificate, `CN="..."/O="..."` in the order of §4.4.3 Table 10), Application (the ApplicationUri of a trusted Client Certificate), Anonymous, AuthenticatedUser, TrustedApplication, Role and GroupId (the `roles` and `groups` claims of a JWT, prefixed with `iss/`, with `WithIssuedTokenPolicy(server.IssuedTokenTypeJWT, …)` only, `Bad_NotSupported` without). A rule of another form is `Bad_InvalidArgument`; an Anonymous rule for SecurityAdmin, ConfigureAdmin or SecurityKeyServerAdmin is `Bad_RequestNotAllowed` |
 | Applications and Endpoints | An include list grants the role only to those, an exclude list to all others; a role with Applications needs a signed channel and a Client Certificate the server validated (a trust list, a validator or push management). An Endpoint matches the endpointUrl of CreateSession and the SecurityPolicy and SecurityMode of the channel; fields left at their default are ignored (§4.4.2) |

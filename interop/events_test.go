@@ -527,11 +527,11 @@ func TestGoServer_CustomEventSubtype(t *testing.T) {
 	}
 	noMatchEvt := &server.BaseEvent{
 		EventID:    []byte("base-001"),
-		EventType:  ua.NewNumericNodeID(0, id.AuditEventType), // different type
+		EventType:  ua.NewNumericNodeID(0, id.SystemEventType), // different type
 		SourceNode: eventSourceID,
 		SourceName: "Events.Source",
 		Time:       time.Now(),
-		Message:    ua.NewLocalizedText("Audit event"),
+		Message:    ua.NewLocalizedText("System event"),
 		Severity:   100,
 	}
 	if err := srv.EmitBaseEvent(eventSourceID, noMatchEvt); err != nil {

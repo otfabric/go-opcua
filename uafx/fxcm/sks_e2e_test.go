@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/internal/testutil/fxtest"
 	"github.com/otfabric/go-opcua/internal/testutil/testpki"
@@ -60,6 +61,7 @@ func startSKSServer(t *testing.T, ks *security.KeyService, opts ...server.SKSOpt
 			}
 			return ua.StatusBadUserAccessDenied
 		}),
+		testutil.AdminRoles(),
 	)
 	require.NoError(t, err)
 	_, err = srv.EnableSecurityKeyService(ks, opts...)

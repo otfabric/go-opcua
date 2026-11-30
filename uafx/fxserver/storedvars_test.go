@@ -17,6 +17,7 @@ import (
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/fxtest"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
@@ -612,7 +613,7 @@ func TestStoredVariablesInstanceMethods(t *testing.T) {
 		}
 		return nss, idx, err
 	}
-	srv := newServer(t, server.WithPubSub(nil))
+	srv := newServer(t, testutil.AdminRoles(), server.WithPubSub(nil))
 	ns, _, err := taken(srv)
 	require.NoError(t, err)
 	_, err = fxserver.EnableConnections(srv, ns, fxserver.ConnectionOptions{Store: &fxstore.MemoryStore{}})

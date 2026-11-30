@@ -63,7 +63,7 @@ func TestPubSubConfigurationFile(t *testing.T) {
 	cfg := pubsub.NewConfiguration([]*ua.PublishedDataSetDataType{calcAction()},
 		pubsub.AttachWriterGroups(pubsub.UDPConnection("conn", pubsubUDPURL(t), uint16(4)),
 			pubsub.WriterGroup("wg", 2, time.Second, pubsub.DataSetWriter("w", 3, "Calc"))))
-	_, surl := testutil.NewTestServer(t, server.WithPubSub(cfg))
+	_, surl := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(cfg))
 	c := testutil.NewTestClient(t, surl)
 	c2 := testutil.NewTestClient(t, surl)
 	ctx := context.Background()
@@ -140,7 +140,7 @@ func TestPubSubConfigurationReserveIDs(t *testing.T) {
 	t.Parallel()
 	cfg := pubsub.NewConfiguration(nil, pubsub.AttachWriterGroups(pubsub.UDPConnection("conn", pubsubUDPURL(t), uint16(4)),
 		pubsub.WriterGroup("wg", 0x8000, time.Second)))
-	_, surl := testutil.NewTestServer(t, server.WithPubSub(cfg))
+	_, surl := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(cfg))
 	ctx := context.Background()
 	r1 := remote.New(testutil.NewTestClient(t, surl))
 	r2 := remote.New(testutil.NewTestClient(t, surl))
@@ -173,7 +173,7 @@ func updateResult(t *testing.T, r *remote.Client, cfg *ua.PubSubConfiguration2Da
 func TestPubSubConfigurationCloseAndUpdate(t *testing.T) {
 	t.Parallel()
 	url := pubsubUDPURL(t)
-	srv, surl := testutil.NewTestServer(t, server.WithPubSub(nil))
+	srv, surl := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(nil))
 	c := testutil.NewTestClient(t, surl)
 	r := remote.New(c)
 	rt := srv.PubSub()
@@ -291,7 +291,7 @@ func TestPubSubConfigurationCloseAndUpdate(t *testing.T) {
 // CloseAndUpdate.
 func TestPubSubConfigurationCloseAndUpdateErrors(t *testing.T) {
 	t.Parallel()
-	_, surl := testutil.NewTestServer(t, server.WithPubSub(nil), server.WithPubSubAuthorizer(func(_ context.Context, _ *server.MethodCaller, method string) ua.StatusCode {
+	_, surl := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(nil), server.WithPubSubAuthorizer(func(_ context.Context, _ *server.MethodCaller, method string) ua.StatusCode {
 		if method == "ReserveIds" {
 			return ua.StatusBadUserAccessDenied
 		}
@@ -349,7 +349,7 @@ func TestPubSubConfigurationCloseAndUpdateErrors(t *testing.T) {
 // fails.
 func TestPubSubConfigurationActionGroup(t *testing.T) {
 	t.Parallel()
-	srv, surl := testutil.NewTestServer(t, server.WithPubSub(nil))
+	srv, surl := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(nil))
 	r := remote.New(testutil.NewTestClient(t, surl))
 	conn := pubsub.UDPConnection("Responder", pubsubUDPURL(t), uint16(7))
 	conn.WriterGroups = []*ua.WriterGroupDataType{pubsub.WriterGroup("Actions", 1, 0, pubsub.DataSetWriter("W", 1, "Calc"), pubsub.DataSetWriter("X", 2, "Nope"))}

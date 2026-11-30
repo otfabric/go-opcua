@@ -64,12 +64,10 @@ func (f *FileObject) auditsCall(ctx context.Context, name string, args []*ua.Var
 		if !ok {
 			return true
 		}
-		x, sc := f.handle(ctx, h)
-		if sc != ua.StatusOK {
-			return true
-		}
-		defer x.mu.Unlock()
-		return x.mode&fileModeWrite != 0
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		x := f.handleLocked(ctx, h)
+		return x == nil || x.mode&fileModeWrite != 0
 	}
 	return true
 }

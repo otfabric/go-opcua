@@ -12,6 +12,7 @@ import (
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/internal/testutil/fxtest"
 	"github.com/otfabric/go-opcua/pubsub"
@@ -250,7 +251,7 @@ func TestLogFromNodeSet(t *testing.T) {
 // log that is taken, fail EnableConnections.
 func TestLogOptionsErrors(t *testing.T) {
 	t.Parallel()
-	srv := newServer(t, server.WithPubSub(nil))
+	srv := newServer(t, testutil.AdminRoles(), server.WithPubSub(nil))
 	ns, idx, err := fxtest.PrepareConnections(srv)
 	require.NoError(t, err)
 	_, err = fxserver.EnableConnections(srv, ns, fxserver.ConnectionOptions{Log: &fxserver.LogOptions{MinimumSeverity: 1001}})

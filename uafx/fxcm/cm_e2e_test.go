@@ -44,7 +44,7 @@ func newSecureAC(t *testing.T, name string) (*ac, *x509.Certificate) {
 	require.NoError(t, err)
 	var admin *ua.NodeID
 	roles := func(tok ua.IdentityToken) []*ua.NodeID {
-		out := server.DefaultRoleMapper(tok)
+		out := append(server.DefaultRoleMapper(tok), fxserver.ConfigureAdmin())
 		if u, ok := tok.(*ua.UserNameIdentityToken); ok && u.UserName == cmUser && admin != nil {
 			out = append(out, admin)
 		}
@@ -66,7 +66,8 @@ func newSecureAC(t *testing.T, name string) (*ac, *x509.Certificate) {
 }
 
 // cmServer is a server with the UAFX CM model and EnableConnectionManager
-// for m, and a client with the Role ConfigureAdmin (Part 3 §4.9.2).
+// for m, and a client with the Roles ConfigureAdmin and SecurityAdmin (Part 3
+// §4.9.2), the latter for the audit events.
 type cmServer struct {
 	srv *server.Server
 	ns  fxserver.Namespaces
@@ -89,7 +90,7 @@ func newCMServerWith(t *testing.T, opts fxserver.ConnectionManagerOptions, srvOp
 		server.EnableAuthMode(ua.UserTokenTypeAnonymous),
 		server.ApplicationURI("urn:go-opcua:fxcm:cmserver"),
 		server.WithRoleMapper(func(tok ua.IdentityToken) []*ua.NodeID {
-			return append(server.DefaultRoleMapper(tok), fxserver.ConfigureAdmin())
+			return append(server.DefaultRoleMapper(tok), fxserver.ConfigureAdmin(), ua.RoleSecurityAdmin.NodeID())
 		}),
 	}, srvOpts...)...)
 	require.NoError(t, err)

@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/internal/testutil/fxtest"
 	"github.com/otfabric/go-opcua/internal/testutil/testport"
@@ -92,7 +93,7 @@ func newControlFX(t *testing.T, opts fxserver.ConnectionOptions) *fx {
 	t.Helper()
 	h := &controlHooks{}
 	roles := func(tok ua.IdentityToken) []*ua.NodeID {
-		out := server.DefaultRoleMapper(tok)
+		out := append(server.DefaultRoleMapper(tok), fxserver.ConfigureAdmin(), ua.RoleSecurityAdmin.NodeID())
 		if r := h.admin.Load(); r != nil && !h.noAdmin.Load() {
 			out = append(out, r)
 		}
@@ -110,7 +111,7 @@ func newControlFX(t *testing.T, opts fxserver.ConnectionOptions) *fx {
 
 func newFXWith(t *testing.T, prepare func(*server.Server) (fxserver.Namespaces, uint16, error), opts fxserver.ConnectionOptions, srvOpts ...server.Option) *fx {
 	t.Helper()
-	srv := newServer(t, append([]server.Option{server.WithPubSub(nil)}, srvOpts...)...)
+	srv := newServer(t, append([]server.Option{testutil.AdminRoles(), server.WithPubSub(nil)}, srvOpts...)...)
 	ns, test, err := prepare(srv)
 	require.NoError(t, err)
 	f := &fx{srv: srv, ns: ns, test: test, udp: fmt.Sprintf("opc.udp://127.0.0.1:%d", testport.UDP(t))}

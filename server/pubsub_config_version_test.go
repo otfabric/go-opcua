@@ -44,7 +44,7 @@ func configVersion(t *testing.T, c *opcua.Client) uint32 {
 func TestPubSubConfigurationVersion(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	srv, url := testutil.NewTestServer(t, server.WithPubSub(nil))
+	srv, url := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(nil))
 	c := testutil.NewTestClient(t, url)
 	r := remote.New(c)
 

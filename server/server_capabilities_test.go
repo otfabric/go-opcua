@@ -153,11 +153,10 @@ func TestConformanceUnitsDefault(t *testing.T) {
 		certUnit   = "Security Default ApplicationInstance Certificate"
 		eccUnit    = "Security ECC Policy"
 		noAppAuth  = "Security – No Application Authentication"
-		roles      = "Security Role Server Authorization"
 		changeUser = "Session Change User"
 	)
 	// What a server with Anonymous users and an RSA certificate has not.
-	optional := []string{eccUnit, noAppAuth, roles, changeUser}
+	optional := []string{eccUnit, noAppAuth, changeUser}
 	full := []Option{tcp, secure, cert, EnableAuthMode(ua.UserTokenTypeAnonymous)}
 	for _, tc := range []struct {
 		name    string
@@ -178,22 +177,22 @@ func TestConformanceUnitsDefault(t *testing.T) {
 
 		// Users: without Anonymous the certificate of the client may be
 		// only for the messages.
-		{"Users", append([]Option{tcp, secure, cert}, anyUser...), []string{eccUnit, roles}},
-		{"UsersTrustList", append([]Option{tcp, secure, cert, WithClientCertificateTrustList(p.CACert)}, anyUser...), []string{eccUnit, noAppAuth, roles}},
-		{"UsersAndAnonymous", append(anyUser, full...), []string{eccUnit, noAppAuth, roles}},
+		{"Users", append([]Option{tcp, secure, cert}, anyUser...), []string{eccUnit}},
+		{"UsersTrustList", append([]Option{tcp, secure, cert, WithClientCertificateTrustList(p.CACert)}, anyUser...), []string{eccUnit, noAppAuth}},
+		{"UsersAndAnonymous", append(anyUser, full...), []string{eccUnit, noAppAuth}},
 		{"UsersWithoutValidator", []Option{tcp, secure, cert, EnableAuthMode(ua.UserTokenTypeUserName)}, optional},
 		{"UsersOnNone", append([]Option{tcp, InsecureNoSecurity(), cert}, anyUser...), append([]string{certUnit}, optional...)},
-		{"UsersOnNoneAllowed", append([]Option{tcp, InsecureNoSecurity(), cert, AllowUsernameOnNone()}, anyUser...), []string{certUnit, eccUnit, noAppAuth, roles}},
-		{"X509Users", []Option{tcp, secure, cert, EnableAuthMode(ua.UserTokenTypeCertificate), WithX509UserValidator(func([]byte) error { return nil })}, []string{eccUnit, roles}},
+		{"UsersOnNoneAllowed", append([]Option{tcp, InsecureNoSecurity(), cert, AllowUsernameOnNone()}, anyUser...), []string{certUnit, eccUnit, noAppAuth}},
+		{"X509Users", []Option{tcp, secure, cert, EnableAuthMode(ua.UserTokenTypeCertificate), WithX509UserValidator(func([]byte) error { return nil })}, []string{eccUnit}},
 		{"X509UsersWithoutValidator", []Option{tcp, secure, cert, EnableAuthMode(ua.UserTokenTypeCertificate)}, optional},
 		{"IssuedTokens", []Option{tcp, secure, cert, EnableAuthMode(ua.UserTokenTypeIssuedToken),
-			WithIssuedTokenValidator(func(*ua.IssuedIdentityToken) error { return nil })}, []string{eccUnit, roles}},
+			WithIssuedTokenValidator(func(*ua.IssuedIdentityToken) error { return nil })}, []string{eccUnit}},
 		{"IssuedTokensWithoutValidator", []Option{tcp, secure, cert, EnableAuthMode(ua.UserTokenTypeIssuedToken)}, optional},
 
 		{"Roles", append([]Option{WithAccessController(NewRBACAccessController(nil))}, full...), []string{eccUnit, noAppAuth, changeUser}},
-		{"P256", append(ecc(testpki.CurveP256, ua.SecurityPolicyURIECCNistP256), full...), []string{noAppAuth, roles, changeUser}},
-		{"P256ChaCha", append(ecc(testpki.CurveP256, ua.SecurityPolicyURIECCNistP256ChaChaPoly), full...), []string{noAppAuth, roles, changeUser}},
-		{"Curve25519", append(ecc(testpki.CurveEd25519, ua.SecurityPolicyURIECCCurve25519), full...), []string{noAppAuth, roles, changeUser}},
+		{"P256", append(ecc(testpki.CurveP256, ua.SecurityPolicyURIECCNistP256), full...), []string{noAppAuth, changeUser}},
+		{"P256ChaCha", append(ecc(testpki.CurveP256, ua.SecurityPolicyURIECCNistP256ChaChaPoly), full...), []string{noAppAuth, changeUser}},
+		{"Curve25519", append(ecc(testpki.CurveEd25519, ua.SecurityPolicyURIECCCurve25519), full...), []string{noAppAuth, changeUser}},
 		// [ECC-A] and [ECC-B] are not the policies of P-384, and a policy
 		// needs its certificate.
 		{"P384", append(ecc(testpki.CurveP384, ua.SecurityPolicyURIECCNistP384), full...), optional},

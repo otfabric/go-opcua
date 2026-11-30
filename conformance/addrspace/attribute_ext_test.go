@@ -154,8 +154,14 @@ func TestAttribute_ClassSpecificAttributes(t *testing.T) {
 	})
 
 	t.Run("RolePermissions", func(t *testing.T) {
-		// Standard nodes carry the role permissions of the standard nodeset.
-		dvs := readAttrs(t, c, ua.NewNumericNodeID(0, id.Server), ua.AttributeIDRolePermissions, ua.AttributeIDUserRolePermissions)
+		// Standard nodes carry the role permissions of the standard nodeset,
+		// which the ReadRolePermissions Permission reads (Part 3 §8.55).
+		rp := []ua.AttributeID{ua.AttributeIDRolePermissions, ua.AttributeIDUserRolePermissions}
+		dvs := readAttrs(t, c, ua.NewNumericNodeID(0, id.Server), rp...)
+		require.Equal(t, ua.StatusBadUserAccessDenied, dvs[0].Status)
+		require.Equal(t, ua.StatusOK, dvs[1].Status)
+		admin, _, _, _ := setupWith(t, nil, testutil.AdminRoles())
+		dvs = readAttrs(t, admin, ua.NewNumericNodeID(0, id.Server), rp...)
 		for _, dv := range dvs {
 			require.Equal(t, ua.StatusOK, dv.Status)
 			eos, ok := dv.Value.Value().([]*ua.ExtensionObject)

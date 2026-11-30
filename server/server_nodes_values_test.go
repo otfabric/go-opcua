@@ -152,3 +152,25 @@ func TestHasReference_IgnoresMalformedEntries(t *testing.T) {
 	n.AddRef(NewNode(target, nil, nil, nil), id.HasComponent, true)
 	require.True(t, hasReference(n, target, id.HasComponent, true))
 }
+
+// TestServerNodes_RolePermissions: every Node of namespace 0 has the
+// RolePermissions of the standard NodeSet, those the server builds itself among
+// them (Part 3 §5.2.9).
+func TestServerNodes_RolePermissions(t *testing.T) {
+	srv, err := New(EndPoint("localhost", 0), InsecureNoSecurity(), EnableAuthMode(ua.UserTokenTypeAnonymous))
+	require.NoError(t, err)
+	for nid, def := range DefaultNodePermissions {
+		n := srv.Node(ua.NewNumericNodeID(0, nid))
+		if n == nil {
+			continue
+		}
+		want, got := map[string]ua.PermissionType{}, map[string]ua.PermissionType{}
+		for _, rp := range def.RolePermissions {
+			want[rp.RoleID.String()] = rp.Permissions
+		}
+		for _, rp := range n.rolePermissions {
+			got[rp.RoleID.String()] = rp.Permissions
+		}
+		require.Equal(t, want, got, "i=%d", nid)
+	}
+}

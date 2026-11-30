@@ -56,7 +56,7 @@ func TestRolePermissionsAttribute(t *testing.T) {
 	require.Empty(t, perms)
 	st, _ = read(ua.AttributeIDUserRolePermissions)
 	require.Equal(t, ua.StatusBadAttributeIDInvalid, st, "the namespace has no DefaultUserRolePermissions")
-	def := &ua.RolePermissionType{RoleID: ua.RoleAnonymous.NodeID(), Permissions: ua.PermissionTypeBrowse}
+	def := &ua.RolePermissionType{RoleID: ua.RoleAnonymous.NodeID(), Permissions: ua.PermissionTypeBrowse | ua.PermissionTypeReadRolePermissions | ua.PermissionTypeWriteRolePermissions}
 	require.NoError(t, srv.SetNamespaceDefaults(ns.Name(), NamespaceDefaults{RolePermissions: []*ua.RolePermissionType{
 		def, {RoleID: ua.RoleOperator.NodeID(), Permissions: ua.PermissionTypeRead},
 	}}))
@@ -69,7 +69,7 @@ func TestRolePermissionsAttribute(t *testing.T) {
 	require.Equal(t, ua.StatusBadUserAccessDenied, canRead())
 
 	// Written by a client, invalid bits included.
-	own := &ua.RolePermissionType{RoleID: ua.RoleAnonymous.NodeID(), Permissions: ua.PermissionTypeBrowse | ua.PermissionTypeRead | 1<<31}
+	own := &ua.RolePermissionType{RoleID: ua.RoleAnonymous.NodeID(), Permissions: def.Permissions | ua.PermissionTypeRead | 1<<31}
 	write := func(dv *ua.DataValue) ua.StatusCode {
 		t.Helper()
 		resp, err := svc.Write(context.Background(), nil, &ua.WriteRequest{

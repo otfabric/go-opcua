@@ -104,7 +104,11 @@ type FileConfig struct {
 
 	// Authorize, if set, decides whether the caller may open the file with
 	// the mode, after the checks of the mode: ua.StatusOK allows it,
-	// another status is the result of Open.
+	// another status is the result of Open. It is asked again, with the
+	// caller and the mode of the handle, before each use of a handle of
+	// Open: the user identity of the session may have changed (Part 4
+	// §5.7.3.1). One it refuses then is the result of the call, and ends
+	// the handle; what was written with it and not kept yet is dropped.
 	Authorize func(ctx context.Context, caller *MethodCaller, mode ua.OpenFileMode) ua.StatusCode
 
 	// OnChange, if set, is called in a goroutine of its own after Open or
@@ -148,6 +152,8 @@ type fileHandle struct {
 	session *ua.NodeID
 	mode    ua.OpenFileMode
 	opening bool // the backend is opening the content
+	// authorized: Authorize decides every use, not only the Open.
+	authorized bool
 
 	mu      sync.Mutex
 	content FileContent
@@ -419,7 +425,7 @@ func (f *FileObject) Open(ctx context.Context, mode ua.OpenFileMode) (uint32, ua
 			return 0, sc
 		}
 	}
-	return f.openWith(c.SessionID, mode, func() (FileContent, error) { return f.cfg.Backend.Open(ctx, mode) })
+	return f.openWith(c.SessionID, mode, true, func() (FileContent, error) { return f.cfg.Backend.Open(ctx, mode) })
 }
 
 // OpenBytes opens a handle for reading on data, for an Open Method of a
@@ -431,7 +437,7 @@ func (f *FileObject) OpenBytes(ctx context.Context, data []byte) (uint32, ua.Sta
 	if !ok {
 		return 0, ua.StatusBadSessionIDInvalid
 	}
-	return f.openWith(c.SessionID, fileModeRead, func() (FileContent, error) {
+	return f.openWith(c.SessionID, fileModeRead, false, func() (FileContent, error) {
 		return &bytesContent{data: data, readOnly: true}, nil
 	})
 }
@@ -440,7 +446,7 @@ func (f *FileObject) OpenBytes(ctx context.Context, data []byte) (uint32, ua.Sta
 // already open, then the content. The handle is reserved while the backend
 // opens the content, so that a second writer is refused before the first
 // one erased the file.
-func (f *FileObject) openWith(sess *ua.NodeID, mode ua.OpenFileMode, open func() (FileContent, error)) (uint32, ua.StatusCode) {
+func (f *FileObject) openWith(sess *ua.NodeID, mode ua.OpenFileMode, authorized bool, open func() (FileContent, error)) (uint32, ua.StatusCode) {
 	f.mu.Lock()
 	f.pruneLocked()
 	for _, o := range f.handles {
@@ -471,7 +477,7 @@ func (f *FileObject) openWith(sess *ua.NodeID, mode ua.OpenFileMode, open func()
 		}
 	}
 	h := f.next
-	x := &fileHandle{session: sess, mode: mode, opening: true}
+	x := &fileHandle{session: sess, mode: mode, opening: true, authorized: authorized}
 	f.handles[h] = x
 	f.mu.Unlock()
 
@@ -513,15 +519,66 @@ func (f *FileObject) openWith(sess *ua.NodeID, mode ua.OpenFileMode, open func()
 // handle returns the handle h of the caller of ctx, locked: "Invalid file
 // handle in call" is Bad_InvalidArgument (OPC 10000-20 §4.2.3 to §4.2.7).
 func (f *FileObject) handle(ctx context.Context, h uint32) (*fileHandle, ua.StatusCode) {
-	c, ok := fileCaller(ctx)
+	if sc := f.reauthorize(ctx, h); sc != ua.StatusOK {
+		return nil, sc
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	x := f.handles[h]
-	if !ok || x == nil || x.opening || !x.session.Equal(c.SessionID) {
+	x := f.handleLocked(ctx, h)
+	if x == nil {
 		return nil, ua.StatusBadInvalidArgument
 	}
 	x.mu.Lock()
 	return x, ua.StatusOK
+}
+
+// handleLocked returns the handle h of the caller of ctx, nil when it has
+// none.
+func (f *FileObject) handleLocked(ctx context.Context, h uint32) *fileHandle {
+	c, ok := fileCaller(ctx)
+	x := f.handles[h]
+	if !ok || x == nil || x.opening || !x.session.Equal(c.SessionID) {
+		return nil
+	}
+	return x
+}
+
+// reauthorize asks Authorize whether the caller of ctx may still use its
+// handle h: the rights are those of the identity the session has now ("what
+// resources the Client has access to during this Session", Part 4
+// §5.7.3.2). A refused handle ends.
+func (f *FileObject) reauthorize(ctx context.Context, h uint32) ua.StatusCode {
+	a := f.cfg.Authorize
+	if a == nil {
+		return ua.StatusOK
+	}
+	f.mu.Lock()
+	x := f.handleLocked(ctx, h)
+	f.mu.Unlock()
+	if x == nil || !x.authorized {
+		return ua.StatusOK // the caller of reauthorize refuses an unknown one
+	}
+	c, _ := fileCaller(ctx)
+	sc := a(ctx, c, x.mode)
+	if sc == ua.StatusOK {
+		return sc
+	}
+	f.mu.Lock()
+	ended := f.handles[h] == x
+	if ended {
+		delete(f.handles, h)
+		f.open--
+	}
+	f.mu.Unlock()
+	if ended {
+		x.mu.Lock()
+		if d, ok := x.content.(fileDiscarder); ok {
+			d.discard()
+		}
+		x.mu.Unlock()
+		f.closeHandles([]*fileHandle{x})
+	}
+	return sc
 }
 
 // Close is the Close Method (OPC 10000-20 §4.2.3): "When a client closes a
@@ -537,11 +594,13 @@ func (f *FileObject) Close(ctx context.Context, h uint32) ua.StatusCode {
 // remove removes the handle h of the caller, after check (if not nil)
 // accepted it; the handle stays locked.
 func (f *FileObject) remove(ctx context.Context, h uint32, check func(*fileHandle) ua.StatusCode) (*fileHandle, ua.StatusCode) {
-	c, ok := fileCaller(ctx)
+	if sc := f.reauthorize(ctx, h); sc != ua.StatusOK {
+		return nil, sc
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	x := f.handles[h]
-	if !ok || x == nil || x.opening || !x.session.Equal(c.SessionID) {
+	x := f.handleLocked(ctx, h)
+	if x == nil {
 		return nil, ua.StatusBadInvalidArgument
 	}
 	x.mu.Lock()

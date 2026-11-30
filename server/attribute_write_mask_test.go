@@ -204,11 +204,12 @@ func TestWrite_NonValueAttributeTypeMismatch(t *testing.T) {
 
 	// The right types pass.
 	require.Equal(t, ua.StatusOK, f.write(t, f.v, ua.AttributeIDDataTypeDefinition, ua.NewExtensionObject(&ua.StructureDefinition{})))
-	require.Equal(t, ua.StatusOK, f.write(t, f.v, ua.AttributeIDRolePermissions, []*ua.ExtensionObject{ua.NewExtensionObject(&ua.RolePermissionType{})}))
 	require.Equal(t, ua.StatusOK, f.write(t, f.v, ua.AttributeIDAccessRestrictions, uint16(0)))
 	require.Equal(t, ua.StatusOK, f.write(t, f.v, ua.AttributeIDValueRank, int32(-1)))
 	require.Equal(t, ua.StatusOK, f.write(t, f.v, ua.AttributeIDDataType, ua.NewNumericNodeID(0, id.Int32)))
 	require.Equal(t, ua.StatusOK, f.write(t, f.v, ua.AttributeIDHistorizing, false))
+	// Last: the RolePermissions apply to the next Write.
+	require.Equal(t, ua.StatusOK, f.write(t, f.v, ua.AttributeIDRolePermissions, []*ua.ExtensionObject{ua.NewExtensionObject(&ua.RolePermissionType{})}))
 }
 
 // TestWrite_NodeIdAndNodeClassNeverWritable: this server cannot rename or

@@ -89,6 +89,7 @@ func (s *Server) restrictSKSMethods(methods []uint32) {
 		if len(n.rolePermissions) == 0 {
 			n.rolePermissions = perms
 		}
+		n.setMinimum()
 		n.mu.Unlock()
 	}
 }

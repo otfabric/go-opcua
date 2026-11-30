@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/fxtest"
 	"github.com/otfabric/go-opcua/pubsub/sks"
 	"github.com/otfabric/go-opcua/server"
@@ -24,7 +25,7 @@ import (
 // itself: uafx/fxcm TestSKSE2E).
 func TestConnectionsSecurityKeys(t *testing.T) {
 	t.Parallel()
-	srv := newServer(t, server.WithPubSub(nil))
+	srv := newServer(t, testutil.AdminRoles(), server.WithPubSub(nil))
 	ns, _, err := fxtest.PrepareConnections(srv)
 	require.NoError(t, err)
 	opts := fxserver.ConnectionOptions{Logger: slog.New(slog.DiscardHandler), SecurityKeys: &sks.PullerOptions{}}

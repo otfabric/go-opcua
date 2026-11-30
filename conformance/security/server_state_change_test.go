@@ -61,7 +61,7 @@ func TestSecurity_RequestServerStateChange(t *testing.T) {
 		Reason:              ua.NewLocalizedTextWithLocale("firmware update", "en"),
 	}
 	require.ErrorIs(t, anon.RequestServerStateChange(ctx, shutdown), ua.StatusBadUserAccessDenied)
-	require.ErrorIs(t, plain.RequestServerStateChange(ctx, shutdown), ua.StatusBadSecurityModeInsufficient)
+	require.ErrorIs(t, plain.RequestServerStateChange(ctx, shutdown), ua.StatusBadUserAccessDenied)
 	mu.Lock()
 	require.Empty(t, got, "refused before the application sees it")
 	mu.Unlock()

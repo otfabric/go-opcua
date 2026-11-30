@@ -21,7 +21,7 @@ func TestPubSubModel_ConnectionPropertiesRedactCredentials(t *testing.T) {
 		return &ua.KeyValuePair{Key: &ua.QualifiedName{Name: k}, Value: ua.MustVariant(v)}
 	}
 	conn.ConnectionProperties = []*ua.KeyValuePair{kv("username", "plant"), kv("password", "pw-1"), kv("Client-Secret", "s-2")}
-	srv, surl := testutil.NewTestServer(t, server.WithPubSub(pubsub.NewConfiguration(nil, conn)))
+	srv, surl := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(pubsub.NewConfiguration(nil, conn)))
 	c := testutil.NewTestClient(t, surl)
 	ctx := context.Background()
 
@@ -68,7 +68,7 @@ func (d *targetDenier) CheckRead(_ context.Context, s *server.Session, n *ua.Nod
 func TestPubSubConfig_TargetVariablesRespectAccessController(t *testing.T) {
 	t.Parallel()
 	ac := &targetDenier{}
-	srv, surl := testutil.NewTestServer(t, server.WithPubSub(nil), server.WithAccessController(ac))
+	srv, surl := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(nil), server.WithAccessController(ac))
 	ns := server.NewNodeNameSpace(srv, "test")
 	secret := ns.AddNewVariableStringNode("secret", int32(1))
 	ac.node = secret.ID()
@@ -133,9 +133,18 @@ func TestPubSubConfig_TargetVariablesRespectAccessController(t *testing.T) {
 	require.NoError(t, err)
 }
 
-func TestPubSubConfig_MethodsRestrictedUnderRBAC(t *testing.T) {
+func TestPubSubConfig_MethodsRestricted(t *testing.T) {
 	t.Parallel()
-	srv, surl := testutil.NewTestServer(t, server.WithPubSub(nil), server.WithAccessController(server.NewRBACAccessController(nil)))
+	for name, ac := range map[string]server.AccessController{
+		"default": server.DefaultAccessController{},
+		"rbac":    server.NewRBACAccessController(nil),
+	} {
+		t.Run(name, func(t *testing.T) { testPubSubConfigMethodsRestricted(t, ac) })
+	}
+}
+
+func testPubSubConfigMethodsRestricted(t *testing.T, ac server.AccessController) {
+	srv, surl := testutil.NewTestServer(t, server.WithPubSub(nil), server.WithAccessController(ac))
 	ns := server.NewNodeNameSpace(srv, "test")
 	v := ns.AddNewVariableStringNode("v", int32(1))
 	c := testutil.NewTestClient(t, surl)

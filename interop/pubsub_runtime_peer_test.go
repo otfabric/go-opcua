@@ -31,6 +31,7 @@ import (
 	"time"
 
 	opcua "github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/internal/testutil/testport"
 	"github.com/otfabric/go-opcua/pubsub"
@@ -72,6 +73,7 @@ func startGoPubSubServer(t *testing.T, o goPubSubOpts, configure func(p *pubsub.
 		server.InsecureNoSecurity(),
 		server.EnableAuthMode(ua.UserTokenTypeAnonymous),
 		server.WithPubSub(nil, o.pubsubOpts...),
+		testutil.AdminRoles(),
 	}
 	if o.secure {
 		opts = append(opts,

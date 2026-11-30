@@ -20,6 +20,7 @@ import (
 // lets callers on an encrypted channel remove connections.
 func TestPubSubConfigurationMethods(t *testing.T) {
 	_, url := newServer(t,
+		testutil.AdminRoles(),
 		server.WithPubSub(nil),
 		server.WithPubSubAuthorizer(func(_ context.Context, caller *server.MethodCaller, method string) ua.StatusCode {
 			if method == "RemoveConnection" && caller.SecurityMode != ua.MessageSecurityModeSignAndEncrypt {

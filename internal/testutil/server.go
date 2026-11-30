@@ -42,6 +42,18 @@ func NewTestServer(t *testing.T, opts ...server.Option) (*server.Server, string)
 	return srv, fmt.Sprintf("opc.tcp://localhost:%d", srv.Port())
 }
 
+// AdminRoles is the option of a server whose sessions are all administrators:
+// they have the Roles that the RolePermissions of namespace 0 grant the
+// administration (OPC 10000-6 Annex F.3).
+func AdminRoles() server.Option {
+	return server.WithRoleMapper(func(ua.IdentityToken) []*ua.NodeID {
+		return []*ua.NodeID{
+			ua.RoleConfigureAdmin.NodeID(), ua.RoleSecurityAdmin.NodeID(),
+			ua.RoleSecurityKeyServerAdmin.NodeID(), ua.RoleSecurityKeyServerPush.NodeID(),
+		}
+	})
+}
+
 // UserServer are the options of a server without security that takes every
 // user name and password. A subscription of a user can be transferred without
 // security, that of an anonymous client cannot (OPC 10000-4 §5.14.7.1).

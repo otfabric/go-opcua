@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -250,4 +251,67 @@ func trustCA(t *testing.T, g *gds.Client, certs ...[]byte) {
 	tl.TrustedCertificates = append(tl.TrustedCertificates, certs...)
 	_, err = g.WriteTrustList(context.Background(), tl)
 	require.NoError(t, err)
+}
+
+// methodPermissions gives the node i of the GDS model RolePermissions that grant
+// Call to the Roles.
+func (e *env) methodPermissions(i uint32, roles ...*ua.NodeID) {
+	e.t.Helper()
+	perms := []*ua.ExtensionObject{}
+	for _, r := range roles {
+		perms = append(perms, ua.NewExtensionObject(&ua.RolePermissionType{RoleID: r, Permissions: ua.PermissionTypeBrowse | ua.PermissionTypeCall}))
+	}
+	require.NoError(e.t, e.srv.Node(e.gds.node(i)).SetAttribute(ua.AttributeIDRolePermissions, server.DataValueFromValue(perms)))
+}
+
+// TestNativePermissionsAndSelfAdmin: what Config.SelfAdmin allows stands in for
+// the Call permission of the self Methods alone (Part 12 §7.2), not for that of
+// the Directory or of another Method, and the Call permission does not stand in
+// for what SelfAdmin refuses (Part 3 §4.9.3).
+func TestNativePermissionsAndSelfAdmin(t *testing.T) {
+	t.Parallel()
+	var allow atomic.Bool
+	allow.Store(true)
+	e := newEnv(t, Config{AutoApprove: true, SelfAdmin: func(*gds.ApplicationRecord, *x509.Certificate) bool { return allow.Load() }})
+	ctx := ctxT(t)
+	appID := e.registerClient()
+	self := e.anonymous()
+	anonymous := ua.RoleAnonymous.NodeID()
+	start := func() error {
+		_, err := self.StartNewKeyPairRequest(ctx, appID, nil)
+		return err
+	}
+	require.NoError(t, start())
+	_, err := self.RegisterApplication(ctx, record("urn:test:other", "opc.tcp://other.example:4840"))
+	require.ErrorIs(t, err, ua.StatusBadUserAccessDenied, "no self Method")
+	require.ErrorIs(t, self.RevokeCertificate(ctx, appID, []byte{1}), ua.StatusBadUserAccessDenied)
+
+	e.methodPermissions(gdsid.Directory, e.gds.CertificateAuthorityAdminRole())
+	require.ErrorIs(t, start(), ua.StatusBadUserAccessDenied, "the Directory")
+	e.methodPermissions(gdsid.Directory, anonymous)
+	require.NoError(t, start())
+
+	allow.Store(false)
+	e.methodPermissions(gdsid.DirectoryStartNewKeyPairRequest, anonymous)
+	require.ErrorIs(t, start(), ua.StatusBadUserAccessDenied, "SelfAdmin")
+	e.methodPermissions(gdsid.DirectoryRegisterApplication, anonymous)
+	_, err = self.RegisterApplication(ctx, record("urn:test:other", "opc.tcp://other.example:4840"))
+	require.ErrorIs(t, err, ua.StatusBadUserAccessDenied, "the Role of Part 12 §6.2")
+
+	plain := &caller{mc: &server.MethodCaller{}}
+	require.Equal(t, ua.StatusBadUserAccessDenied, e.gds.mayCall(plain, gdsid.DirectoryRevokeCertificate))
+	require.Equal(t, ua.StatusOK, e.gds.mayCall(plain, gdsid.DirectoryRegisterApplication), "as set above")
+	require.Equal(t, ua.StatusOK, e.gds.mayCall(plain, gdsid.DirectoryGetTrustList), "a self Method")
+
+	// RolePermissions that are set later count as those of the NodeSet, and
+	// removing them leaves the latter (Part 6 §F.3).
+	e.methodPermissions(gdsid.DirectoryGetApplication, e.gds.CertificateAuthorityAdminRole())
+	user := e.pull(dialOpts{user: userPlain})
+	_, err = user.GetApplication(ctx, appID)
+	require.ErrorIs(t, err, ua.StatusBadUserAccessDenied)
+	e.methodPermissions(gdsid.DirectoryGetApplication, ua.RoleAuthenticatedUser.NodeID())
+	_, err = user.GetApplication(ctx, appID)
+	require.NoError(t, err)
+	e.methodPermissions(gdsid.DirectoryRevokeCertificate)
+	require.ErrorIs(t, user.RevokeCertificate(ctx, appID, []byte{1}), ua.StatusBadUserAccessDenied)
 }

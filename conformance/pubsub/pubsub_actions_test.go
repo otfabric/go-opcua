@@ -53,7 +53,7 @@ func TestPubSub_ActionChunksServerResponder(t *testing.T) {
 	for _, g := range []*ua.WriterGroupDataType{none, sae} {
 		g.MaxNetworkMessageSize = 600
 	}
-	srv, _ := newServer(t, server.WithPubSub(pubsub.NewConfiguration([]*ua.PublishedDataSetDataType{pds},
+	srv, _ := newServer(t, testutil.AdminRoles(), server.WithPubSub(pubsub.NewConfiguration([]*ua.PublishedDataSetDataType{pds},
 		pubsub.AttachWriterGroups(pubsub.UDPConnection("Responder", respURL, uint16(1)), none, sae)),
 		pubsub.WithKeySource("sg", ring), pubsub.WithActionHandler("Blob", 1, psReverse)))
 	resp := srv.PubSub()
@@ -124,7 +124,7 @@ func TestPubSub_ActionChunksServerResponder(t *testing.T) {
 func TestPubSub_ActionMethodServerResponder(t *testing.T) {
 	parallel(t)
 	respURL, reqURL := psUDPURL(t), psUDPURL(t)
-	srv, _ := newServer(t, server.WithPubSub(nil))
+	srv, _ := newServer(t, testutil.AdminRoles(), server.WithPubSub(nil))
 	f := testutil.AddFixture(t, srv)
 	resp := srv.PubSub()
 	missing := ua.NewStringNodeID(f.NSIndex, "NoSuchMethod")
@@ -175,7 +175,7 @@ func TestPubSub_ActionMethodServerResponder(t *testing.T) {
 func TestPubSub_ActionConfigurationFile(t *testing.T) {
 	parallel(t)
 	respURL, reqURL := psUDPURL(t), psUDPURL(t)
-	srv, url := newServer(t, server.WithPubSub(nil))
+	srv, url := newServer(t, testutil.AdminRoles(), server.WithPubSub(nil))
 	f := testutil.AddFixture(t, srv)
 	ctx := context.Background()
 	r := remote.New(newClient(t, url))
@@ -225,7 +225,7 @@ func TestPubSub_ActionConfigurationFile(t *testing.T) {
 func TestPubSub_ActionDiscoveryServerBroker(t *testing.T) {
 	parallel(t)
 	b := psBroker(t)
-	srv, _ := newServer(t, server.WithPubSub(nil))
+	srv, _ := newServer(t, testutil.AdminRoles(), server.WithPubSub(nil))
 	f := testutil.AddFixture(t, srv)
 	resp := srv.PubSub()
 	_, err := resp.AddPublishedDataSet(pubsub.PublishedActionMethods("Square",

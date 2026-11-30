@@ -15,6 +15,7 @@ import (
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/internal/testutil/testpki"
 	"github.com/otfabric/go-opcua/pubsub"
+	"github.com/otfabric/go-opcua/pubsub/remote"
 	pubsubsec "github.com/otfabric/go-opcua/pubsub/security"
 	"github.com/otfabric/go-opcua/pubsub/sks"
 	"github.com/otfabric/go-opcua/server"
@@ -34,6 +35,7 @@ type guardsServer struct {
 	urls                map[string]string
 	signing, encryption *ua.NodeID // Variables with AccessRestrictions
 	readIt, writeIt     *ua.NodeID // Methods whose handlers read and write encryption
+	restricted          *ua.NodeID // an Object with EncryptionRequired and the Method readIt
 }
 
 // newGuardsServer starts a server on opc.tcp, opc.wss and opc.https with the
@@ -82,6 +84,14 @@ func newGuardsServer(t *testing.T) *guardsServer {
 	srv.RegisterMethod(nid(id.ObjectsFolder), g.readIt, func(ctx context.Context, _, _ *ua.NodeID, _ []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 		_, st := srv.ReadValue(ctx, g.encryption)
 		return nil, st
+	})
+	object := server.NewNode(ua.NewStringNodeID(ns.ID(), "object"), server.Attributes{
+		ua.AttributeIDNodeClass:  server.DataValueFromValue(uint32(ua.NodeClassObject)),
+		ua.AttributeIDBrowseName: server.DataValueFromValue(&ua.QualifiedName{NamespaceIndex: ns.ID(), Name: "object"}),
+	}, nil, nil)
+	g.restricted = add(ns.AddNode(object), ua.AccessRestrictionTypeEncryptionRequired)
+	srv.RegisterMethod(g.restricted, g.readIt, func(context.Context, *ua.NodeID, *ua.NodeID, []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		return nil, ua.StatusOK
 	})
 	srv.RegisterMethod(nid(id.ObjectsFolder), g.writeIt, func(ctx context.Context, _, _ *ua.NodeID, _ []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 		return nil, srv.WriteValue(ctx, g.encryption, ua.MustVariant(int32(4)))
@@ -202,6 +212,9 @@ func TestHTTPSGuards(t *testing.T) {
 			}
 			return st
 		}},
+		{"Call, EncryptionRequired of the Object", func(t *testing.T, c *opcua.Client, _ string) ua.StatusCode {
+			return call(t, c, g.restricted, g.readIt).StatusCode
+		}},
 		{"RoleSet AddRole", func(t *testing.T, c *opcua.Client, unique string) ua.StatusCode {
 			_, err := uamethod.CallRoleSetTypeAddRole(ctx, c, nid(id.ServerServerCapabilitiesRoleSet), nid(id.ServerServerCapabilitiesRoleSetAddRole), &uamethod.RoleSetTypeAddRoleInput{RoleName: unique})
 			return status(t, err)
@@ -214,6 +227,13 @@ func TestHTTPSGuards(t *testing.T) {
 		{"ServerConfiguration GetRejectedList", func(t *testing.T, c *opcua.Client, _ string) ua.StatusCode {
 			_, err := uamethod.CallServerConfigurationTypeGetRejectedList(ctx, c, nid(id.ServerConfiguration), nid(id.ServerConfigurationGetRejectedList))
 			return status(t, err)
+		}},
+		{"AddPublishedDataItems, EncryptionRequired of the Variable", func(t *testing.T, c *opcua.Client, unique string) ua.StatusCode {
+			res, err := remote.New(c).AddPublishedDataItems(ctx, unique, []string{"v"}, []ua.DataSetFieldFlags{0}, []*ua.PublishedVariableDataType{{PublishedVariable: g.encryption, AttributeID: ua.AttributeIDValue}})
+			if err != nil {
+				return status(t, err)
+			}
+			return res.AddResults[0]
 		}},
 		{"KeyCredential CreateCredential", func(t *testing.T, c *opcua.Client, unique string) ua.StatusCode {
 			_, err := create(c, unique)
@@ -263,6 +283,20 @@ func TestHTTPSGuards(t *testing.T) {
 			}
 			check(encrypted, tc.encrypted)
 			check(signed, tc.signed)
+
+			// The events of a SourceNode with EncryptionRequired.
+			messages := subscribeMessages(t, c, nid(id.Server))
+			emit := func(message string, source *ua.NodeID) {
+				require.NoError(t, g.srv.EmitBaseEvent(nid(id.Server), &server.BaseEvent{EventID: []byte(message), EventType: nid(id.BaseEventType),
+					SourceNode: source, Time: time.Now(), Message: ua.NewLocalizedText(message), Severity: 1}))
+			}
+			emit("restricted", g.restricted)
+			emit("end", nid(id.Server))
+			if got := messages("end"); tc.encrypted {
+				require.Equal(t, []string{"restricted"}, got)
+			} else {
+				require.Empty(t, got)
+			}
 		})
 	}
 

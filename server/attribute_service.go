@@ -514,10 +514,6 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 			status[i] = st
 			continue
 		}
-		if isEnabledFlag(n) {
-			status[i] = s.srv.diag.writeEnabledFlag(n)
-			continue
-		}
 
 		ns, err := s.srv.Namespace(int(n.NodeID.Namespace()))
 		if err != nil {
@@ -548,6 +544,10 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 					continue
 				}
 			}
+		}
+		if isEnabledFlag(n) {
+			status[i] = s.srv.diag.writeEnabledFlag(n)
+			continue
 		}
 		// A Value a ValueWriter takes is written by the writer after the loop.
 		var writer ValueWriter

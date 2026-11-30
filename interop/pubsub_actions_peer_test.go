@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/pubsub/remote"
@@ -48,6 +49,7 @@ func TestPubSubMQTT_Actions(t *testing.T) {
 		server.InsecureNoSecurity(),
 		server.EnableAuthMode(ua.UserTokenTypeAnonymous),
 		server.WithPubSub(nil),
+		testutil.AdminRoles(),
 	)
 	if err != nil {
 		t.Fatalf("server.New: %v", err)

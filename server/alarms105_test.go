@@ -304,7 +304,11 @@ func TestAuditEventsDirect(t *testing.T) {
 	sub := &Subscription{}
 	item := &MonitoredItem{Sub: sub}
 	require.True(t, s.mayReceive(item, &BaseEvent{}), "not an audit event")
-	require.True(t, s.mayReceive(item, ev), "no EventAccessController")
+	require.False(t, s.mayReceive(item, ev), "no session: the RolePermissions of the EventType")
+	sub.Session = s.sb.NewSession()
+	sub.Session.setRoles(adminRoles())
+	require.True(t, s.mayReceive(item, ev), "a SecurityAdmin, no EventAccessController")
+	sub.Session = nil
 	s.cfg.accessController = NewRBACAccessController(s)
 	require.False(t, s.mayReceive(item, ev), "no session")
 }

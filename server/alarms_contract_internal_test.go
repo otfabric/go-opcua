@@ -130,6 +130,7 @@ func TestAlarmMethodAudit(t *testing.T) {
 	}
 
 	sub, hdr := newItemTestSub(t, s, 1)
+	sub.Session.setRoles(adminRoles())
 	newEventItem(t, s, hdr, 1, 1000, true)
 	for _, m := range alarmContracts {
 		if m.ObjectType == "DialogConditionType" {

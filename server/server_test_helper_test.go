@@ -108,7 +108,7 @@ func addTestNamespace(s *Server) (*NodeNameSpace, *Node) {
 	n := ns.AddNewVariableStringNode("ro_bool", true)
 	_ = n.SetAttribute(ua.AttributeIDUserAccessLevel, &ua.DataValue{
 		EncodingMask: ua.DataValueValue,
-		Value:        ua.MustVariant(uint32(ua.AccessLevelTypeCurrentRead)),
+		Value:        ua.MustVariant(byte(ua.AccessLevelTypeCurrentRead)),
 	})
 	obj.AddRef(n, id.HasComponent, true)
 

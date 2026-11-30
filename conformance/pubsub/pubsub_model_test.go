@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/pubsub/remote"
 	"github.com/otfabric/go-opcua/server"
@@ -43,8 +44,8 @@ func psState(t *testing.T, r *remote.Client, n *ua.NodeID, want ua.PubSubState) 
 // PublishSubscribe itself propagate to the states of the components below;
 // the Remove methods remove them.
 func TestPubSub_InformationModelConfiguration(t *testing.T) {
-	pubSrv, pubURL := newServer(t, server.WithPubSub(nil))
-	subSrv, subURL := newServer(t, server.WithPubSub(nil))
+	pubSrv, pubURL := newServer(t, testutil.AdminRoles(), server.WithPubSub(nil))
+	subSrv, subURL := newServer(t, testutil.AdminRoles(), server.WithPubSub(nil))
 	pns := server.NewNodeNameSpace(pubSrv, "urn:pubsub:model:pub")
 	sns := server.NewNodeNameSpace(subSrv, "urn:pubsub:model:sub")
 	src1 := pns.AddNewVariableStringNode("speed", int32(120))

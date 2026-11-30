@@ -79,7 +79,7 @@ func TestAudit_HistoryUpdate(t *testing.T) {
 		}
 		srv.SetHistorian(h)
 		require.NoError(t, srv.EnableAnnotations(f.HistoryVar))
-	}, server.WithAuditing(true))
+	}, server.WithAuditing(true), testutil.AdminRoles())
 	ctx := context.Background()
 	values := watchHistoryAudit(t, c, id.AuditHistoryValueUpdateEventType,
 		"SourceName", "Status", "UpdatedNode", "PerformInsertReplace", "NewValues", "OldValues", "ParameterDataTypeId")

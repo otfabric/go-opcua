@@ -32,7 +32,7 @@ var bridgeMethod = ua.NewStringNodeID(0, "bridge-test")
 func newBridgeServer(t *testing.T, opts ...server.Option) *bridgeServer {
 	t.Helper()
 	b := &bridgeServer{}
-	b.srv, b.url = testutil.NewTestServer(t, opts...)
+	b.srv, b.url = testutil.NewTestServer(t, append([]server.Option{testutil.AdminRoles()}, opts...)...)
 	b.srv.RegisterMethod(nid(id.Server), bridgeMethod, func(ctx context.Context, _, _ *ua.NodeID, _ []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 		return nil, b.fn(ctx)
 	})
@@ -191,6 +191,20 @@ func TestPubSubBridgeAccess(t *testing.T) {
 		require.Equal(t, ua.StatusBadNotSupported, b.call(t, update(b)))
 		require.Equal(t, ua.StatusBadNotSupported, b.call(t, reserve(b)))
 	})
+	t.Run("session closed", func(t *testing.T) {
+		t.Parallel()
+		b := newBridgeServer(t, server.WithPubSub(nil))
+		var late context.Context
+		b.fn = func(ctx context.Context) ua.StatusCode {
+			late = ctx
+			return ua.StatusOK
+		}
+		c := testutil.NewTestClient(t, b.url)
+		require.Equal(t, ua.StatusOK, psCall(t, c, nid(id.Server), bridgeMethod).StatusCode)
+		require.NoError(t, c.Close(context.Background()))
+		require.Equal(t, ua.StatusBadSessionIDInvalid, update(b)(late))
+		require.Equal(t, ua.StatusBadSessionIDInvalid, reserve(b)(late))
+	})
 	t.Run("access controller", func(t *testing.T) {
 		t.Parallel()
 		b := newBridgeServer(t, server.WithPubSub(nil), server.WithAccessController(denyCall{deny: id.PublishSubscribePubSubConfigurationCloseAndUpdate}))
@@ -219,6 +233,64 @@ func TestPubSubBridgeAccess(t *testing.T) {
 		require.NoError(t, n.SetAttribute(ua.AttributeIDAccessRestrictions, server.DataValueFromValue(uint16(ua.AccessRestrictionTypeSigningRequired))))
 		require.Equal(t, ua.StatusBadSecurityModeInsufficient, b.call(t, update(b)))
 	})
+	t.Run("object and executable", func(t *testing.T) {
+		t.Parallel()
+		b := newBridgeServer(t, server.WithPubSub(nil))
+		n := b.srv.Node(nid(id.PublishSubscribePubSubConfiguration))
+		require.NotNil(t, n)
+		require.NoError(t, n.SetAttribute(ua.AttributeIDAccessRestrictions, server.DataValueFromValue(uint16(ua.AccessRestrictionTypeSigningRequired))))
+		require.Equal(t, ua.StatusBadSecurityModeInsufficient, b.call(t, reserve(b)))
+		require.NoError(t, n.SetAttribute(ua.AttributeIDAccessRestrictions, server.DataValueFromValue(uint16(0))))
+		require.Equal(t, ua.StatusOK, b.call(t, reserve(b)))
+		m := b.srv.Node(nid(id.PublishSubscribePubSubConfigurationCloseAndUpdate))
+		require.NoError(t, m.SetAttribute(ua.AttributeIDExecutable, server.DataValueFromValue(false)))
+		require.Equal(t, ua.StatusBadNotExecutable, b.call(t, update(b)))
+	})
+	t.Run("guard", func(t *testing.T) {
+		t.Parallel()
+		refuse := false
+		b := newBridgeServer(t, server.WithPubSub(nil), server.WithPubSubAuthorizer(func(context.Context, *server.MethodCaller, string) ua.StatusCode {
+			if refuse {
+				return ua.StatusBadUserAccessDenied
+			}
+			return ua.StatusOK
+		}))
+		g := &callGuard{method: nid(id.PublishSubscribePubSubConfigurationCloseAndUpdate), locked: true}
+		b.srv.AddGuard(g)
+		require.Equal(t, ua.StatusBadLocked, b.call(t, update(b)))
+		require.Zero(t, g.done)
+		g.locked = false
+		require.Equal(t, ua.StatusOK, b.call(t, update(b)))
+		refuse = true
+		require.Equal(t, ua.StatusBadUserAccessDenied, b.call(t, update(b)))
+		require.Equal(t, 2, g.done)
+	})
+}
+
+// callGuard is a Guard of one Method.
+type callGuard struct {
+	method *ua.NodeID
+	locked bool
+	done   int
+}
+
+func (g *callGuard) CheckWrite(context.Context, *server.Session, *ua.NodeID) ua.StatusCode {
+	return ua.StatusOK
+}
+
+func (g *callGuard) CheckCall(_ context.Context, _ *server.Session, _, m *ua.NodeID) ua.StatusCode {
+	if g.locked && m.Equal(g.method) {
+		return ua.StatusBadLocked
+	}
+	return ua.StatusOK
+}
+
+func (g *callGuard) WriteDone(context.Context, *server.Session, *ua.NodeID) {}
+
+func (g *callGuard) CallDone(_ context.Context, _ *server.Session, _, m *ua.NodeID) {
+	if m.Equal(g.method) {
+		g.done++
+	}
 }
 
 // TestPubSubConfigurationTransaction: an AddConnection Method call and a

@@ -58,7 +58,7 @@ func newChurn(t *testing.T) *churn {
 			pubsub.WriterGroup("basewg", 1, 10*time.Millisecond, pubsub.DataSetWriter("basew", 1, "base"))),
 		pubsub.ReaderGroup("baserg", r))
 	cfg := pubsub.NewConfiguration([]*ua.PublishedDataSetDataType{counterPDS("base")}, base)
-	c.srv, c.url = testutil.NewTestServer(t, server.WithPubSub(cfg,
+	c.srv, c.url = testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(cfg,
 		pubsub.WithDataSource(newCounterSource()), pubsub.WithDataSetHandler(c.handle), pubsub.WithRetryInterval(50*time.Millisecond)))
 	c.rt = c.srv.PubSub()
 	c.chk.waitGrowth(t, 5, "base")

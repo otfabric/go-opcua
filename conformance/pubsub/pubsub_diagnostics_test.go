@@ -14,6 +14,7 @@ import (
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/pubsub/remote"
 	"github.com/otfabric/go-opcua/server"
@@ -299,9 +300,9 @@ func psCheckDiagnostics(t *testing.T, srv *server.Server, c *opcua.Client) map[p
 func TestPubSub_DiagnosticsThroughClient(t *testing.T) {
 	parallel(t)
 	ringA, ringB := psRing(t, "sg"), psRing(t, "sg")
-	pubSrv, pubURL := newServer(t, server.WithPubSub(nil, pubsub.WithKeySource("sg", ringA)))
-	subSrv, subURL := newServer(t, server.WithPubSub(nil, pubsub.WithKeySource("sg", ringA)))
-	badSrv, badURL := newServer(t, server.WithPubSub(nil, pubsub.WithKeySource("sg", ringB), pubsub.WithDiagnosticsLevel(ua.DiagnosticsLevelDebug)))
+	pubSrv, pubURL := newServer(t, testutil.AdminRoles(), server.WithPubSub(nil, pubsub.WithKeySource("sg", ringA)))
+	subSrv, subURL := newServer(t, testutil.AdminRoles(), server.WithPubSub(nil, pubsub.WithKeySource("sg", ringA)))
+	badSrv, badURL := newServer(t, testutil.AdminRoles(), server.WithPubSub(nil, pubsub.WithKeySource("sg", ringB), pubsub.WithDiagnosticsLevel(ua.DiagnosticsLevelDebug)))
 	ns := server.NewNodeNameSpace(pubSrv, "urn:pubsub:diagnostics:pub")
 	pub, sub, bad := pubSrv.PubSub(), subSrv.PubSub(), badSrv.PubSub()
 	seg := psMemURL(t)

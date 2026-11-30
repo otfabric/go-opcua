@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/otfabric/go-opcua/id"
@@ -40,16 +41,48 @@ func hasRole(sess *session, roles ...ua.WellKnownRole) bool {
 	return false
 }
 
+// configuredRole reports whether one of the roles was given perm on the node
+// nid beyond what its NodeSet gives it: "Implementors can add additional Roles
+// that have privileges equivalent to the Roles specified", but Anonymous and
+// AuthenticatedUser "shall not be granted more access" (Part 6 §F.3), and a
+// TrustedApplication is no user either. The RolePermissions are those of the
+// node itself, which the application or an administrator set on purpose.
+func (s *Server) configuredRole(roles []*ua.NodeID, nid *ua.NodeID, perm ua.PermissionType) bool {
+	if s == nil {
+		return false
+	}
+	n := s.Node(nid)
+	if n == nil {
+		return false
+	}
+	n.mu.RLock()
+	own, least := n.rolePermissions, n.minPermissions
+	n.mu.RUnlock()
+	gives := func(perms []*ua.RolePermissionType, role *ua.NodeID) bool {
+		return slices.ContainsFunc(perms, func(rp *ua.RolePermissionType) bool {
+			return rp != nil && rp.Permissions&perm != 0 && rp.RoleID.Equal(role)
+		})
+	}
+	return slices.ContainsFunc(roles, func(role *ua.NodeID) bool {
+		if role == nil || role.Equal(ua.RoleAnonymous.NodeID()) || role.Equal(ua.RoleAuthenticatedUser.NodeID()) ||
+			role.Equal(ua.RoleTrustedApplication.NodeID()) {
+			return false
+		}
+		return gives(own, role) && !gives(least, role)
+	})
+}
+
 // isDiagnosticsAdmin reports whether the session may see the diagnostics of
 // other sessions and change EnabledFlag.
 func isDiagnosticsAdmin(sess *session) bool {
 	return hasRole(sess, ua.RoleSecurityAdmin, ua.RoleConfigureAdmin)
 }
 
-// isSecurityAdmin reports whether the session may see the security
-// diagnostics of other sessions.
-func isSecurityAdmin(sess *session) bool {
-	return hasRole(sess, ua.RoleSecurityAdmin)
+// isSecurityAdmin reports whether the session may see what the Read permission
+// of the node nid gives SecurityAdmin: the security diagnostics of other
+// sessions, the diagnostics of certificate management.
+func (s *Server) isSecurityAdmin(sess *session, nid *ua.NodeID) bool {
+	return hasRole(sess, ua.RoleSecurityAdmin) || s.configuredRole(sessionRoles(sess), nid, ua.PermissionTypeRead)
 }
 
 // diagnosticsNamespace returns the index of the diagnostics namespace, or -1
@@ -69,7 +102,7 @@ func (d *serverDiagnostics) checkSessionNode(sess *session, nid *ua.NodeID) ua.S
 		return ua.StatusOK
 	}
 	if nid.Type() == ua.NodeIDTypeString && strings.Contains(nid.StringID(), ".SessionSecurityDiagnostics") {
-		if isSecurityAdmin(sess) {
+		if d.s.isSecurityAdmin(sess, ua.NewNumericNodeID(0, id.ServerServerDiagnosticsSessionsDiagnosticsSummarySessionSecurityDiagnosticsArray)) {
 			return ua.StatusOK
 		}
 		return ua.StatusBadUserAccessDenied
@@ -88,7 +121,7 @@ func (d *serverDiagnostics) checkRead(sess *session, nid *ua.NodeID) ua.StatusCo
 	switch ns := int(nid.Namespace()); {
 	case ns == 0:
 		if nid.IntID() == id.ServerServerDiagnosticsSessionsDiagnosticsSummarySessionSecurityDiagnosticsArray && nid.Type() != ua.NodeIDTypeString {
-			if !isSecurityAdmin(sess) {
+			if !d.s.isSecurityAdmin(sess, nid) {
 				return ua.StatusBadUserAccessDenied
 			}
 		}
@@ -101,7 +134,8 @@ func (d *serverDiagnostics) checkRead(sess *session, nid *ua.NodeID) ua.StatusCo
 
 // checkWrite checks a Write of a diagnostics node.
 func (d *serverDiagnostics) checkWrite(sess *session, nid *ua.NodeID) ua.StatusCode {
-	if nid != nil && nid.Namespace() == 0 && nid.IntID() == id.ServerServerDiagnosticsEnabledFlag && !isDiagnosticsAdmin(sess) {
+	if nid != nil && nid.Namespace() == 0 && nid.IntID() == id.ServerServerDiagnosticsEnabledFlag && !isDiagnosticsAdmin(sess) &&
+		!d.s.configuredRole(sessionRoles(sess), nid, ua.PermissionTypeWrite) {
 		return ua.StatusBadUserAccessDenied
 	}
 	return ua.StatusOK
@@ -133,8 +167,8 @@ func (d *serverDiagnostics) writeEnabledFlag(wv *ua.WriteValue) ua.StatusCode {
 
 // attributeAccess returns what is asked for an Attribute other than the Value,
 // nil if CheckRead and CheckWrite are. An RBACAccessController that another
-// type embeds is not asked: that would pass by the CheckRead and CheckWrite of
-// that type.
+// type embeds is asked next to the CheckRead and CheckWrite of that type, which
+// it must not pass by; see embeddedRBAC.
 func (s *Server) attributeAccess(attr ua.AttributeID) AttributeAccessController {
 	if attr == ua.AttributeIDValue {
 		return nil
@@ -162,10 +196,19 @@ func (s *Server) checkReadAttribute(ctx context.Context, sess *session, nid *ua.
 	if st := s.push.checkRead(sess, nid); st != ua.StatusOK {
 		return st
 	}
+	if st := s.checkRolePermission(sess, nid, readPermission(attr)); st != ua.StatusOK {
+		return st
+	}
 	if ac := s.attributeAccess(attr); ac != nil {
 		return ac.CheckReadAttribute(ctx, sess.handle(), nid, attr)
 	}
-	return s.cfg.accessController.CheckRead(ctx, sess.handle(), nid)
+	if st := s.cfg.accessController.CheckRead(ctx, sess.handle(), nid); st != ua.StatusOK {
+		return st
+	}
+	if rbac := s.embeddedRBAC(); rbac != nil && attr != ua.AttributeIDValue {
+		return rbac.Attributes().CheckReadAttribute(ctx, sess.handle(), nid, attr)
+	}
+	return ua.StatusOK
 }
 
 // checkWrite is checkRead for writing a node. When it allows the write,
@@ -188,10 +231,19 @@ func (s *Server) mayWriteAttribute(ctx context.Context, sess *session, nid *ua.N
 	if st := s.diag.checkWrite(sess, nid); st != ua.StatusOK {
 		return st
 	}
+	if st := s.checkRolePermission(sess, nid, writePermission(attr)); st != ua.StatusOK {
+		return st
+	}
 	if ac := s.attributeAccess(attr); ac != nil {
 		return ac.CheckWriteAttribute(ctx, sess.handle(), nid, attr)
 	}
-	return s.cfg.accessController.CheckWrite(ctx, sess.handle(), nid)
+	if st := s.cfg.accessController.CheckWrite(ctx, sess.handle(), nid); st != ua.StatusOK {
+		return st
+	}
+	if rbac := s.embeddedRBAC(); rbac != nil && attr != ua.AttributeIDValue {
+		return rbac.Attributes().CheckWriteAttribute(ctx, sess.handle(), nid, attr)
+	}
+	return ua.StatusOK
 }
 
 // checkWriteNow is checkWrite for a change that is over when it returns.
@@ -199,6 +251,20 @@ func (s *Server) checkWriteNow(ctx context.Context, sess *session, nid *ua.NodeI
 	st, done := s.checkWrite(ctx, sess, nid)
 	done()
 	return st
+}
+
+// embeddedRBAC returns the RBACAccessController that the type of the
+// AccessController embeds, nil if there is none. Attributes other than the Value
+// and the history have their own permissions (Part 3 §8.55), which the CheckRead
+// and CheckWrite of that type do not know.
+func (s *Server) embeddedRBAC() *RBACAccessController {
+	if _, ok := s.cfg.accessController.(*RBACAccessController); ok {
+		return nil
+	}
+	if ac, ok := s.cfg.accessController.(interface{ rbac() *RBACAccessController }); ok {
+		return ac.rbac()
+	}
+	return nil
 }
 
 // historyAccess returns what is asked for the history of a node, nil if CheckRead
@@ -218,28 +284,50 @@ var historyUpdatePermissions = []ua.PermissionType{ua.PermissionTypeInsertHistor
 
 // mayReadHistory is checkRead for the history of a node.
 func (s *Server) mayReadHistory(ctx context.Context, sess *session, nid *ua.NodeID) ua.StatusCode {
-	ac := s.historyAccess()
-	if ac == nil {
-		return s.checkRead(ctx, sess, nid)
-	}
 	if st := s.diag.checkRead(sess, nid); st != ua.StatusOK {
 		return st
 	}
 	if st := s.push.checkRead(sess, nid); st != ua.StatusOK {
 		return st
 	}
-	return ac.CheckReadHistory(ctx, sess.handle(), nid)
+	if st := s.checkRolePermission(sess, nid, ua.PermissionTypeReadHistory); st != ua.StatusOK {
+		return st
+	}
+	if ac := s.historyAccess(); ac != nil {
+		return ac.CheckReadHistory(ctx, sess.handle(), nid)
+	}
+	if st := s.cfg.accessController.CheckRead(ctx, sess.handle(), nid); st != ua.StatusOK {
+		return st
+	}
+	if rbac := s.embeddedRBAC(); rbac != nil {
+		return rbac.History().CheckReadHistory(ctx, sess.handle(), nid)
+	}
+	return ua.StatusOK
 }
 
 // mayUpdateHistory is mayWriteAttribute for an update of the history of a node
 // that needs the permissions required.
 func (s *Server) mayUpdateHistory(ctx context.Context, sess *session, nid *ua.NodeID, required ua.PermissionType) ua.StatusCode {
-	ac := s.historyAccess()
-	if ac == nil {
-		return s.mayWriteAttribute(ctx, sess, nid, ua.AttributeIDValue)
-	}
 	if st := s.diag.checkWrite(sess, nid); st != ua.StatusOK {
 		return st
+	}
+	for _, p := range historyUpdatePermissions {
+		if required&p != 0 {
+			if st := s.checkRolePermission(sess, nid, p); st != ua.StatusOK {
+				return st
+			}
+		}
+	}
+	ac := s.historyAccess()
+	if ac == nil {
+		if st := s.cfg.accessController.CheckWrite(ctx, sess.handle(), nid); st != ua.StatusOK {
+			return st
+		}
+		rbac := s.embeddedRBAC()
+		if rbac == nil {
+			return ua.StatusOK
+		}
+		ac = rbac.History()
 	}
 	for _, p := range historyUpdatePermissions {
 		if required&p != 0 {
@@ -291,6 +379,9 @@ func (s *Server) checkBrowse(ctx context.Context, sess *session, nid *ua.NodeID)
 	// "The TransactionDiagnostics Object is only visible to Clients with
 	// access to the SecurityAdmin Role" (Part 12 §7.10.3).
 	if st := s.push.checkRead(sess, nid); st != ua.StatusOK {
+		return st
+	}
+	if st := s.checkRolePermission(sess, nid, ua.PermissionTypeBrowse); st != ua.StatusOK {
 		return st
 	}
 	return s.cfg.accessController.CheckBrowse(ctx, sess.handle(), nid)

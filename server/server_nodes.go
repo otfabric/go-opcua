@@ -13,10 +13,8 @@ import (
 // The Variables built here replace those of the standard NodeSet, which
 // declares them CurrentRead (no AccessLevel attribute, the UANodeSet.xsd
 // default): they are read-only for clients (Part 3 §5.6.2) under every
-// AccessController. They do not take over the generated RolePermissions of
-// the imported nodes: those grant Read to Anonymous, ConfigureAdmin and
-// SecurityAdmin only, and clients of every role read NamespaceArray and
-// ServerStatus when they connect.
+// AccessController. [New] gives them the RolePermissions of the standard
+// NodeSet, which grant Anonymous, a Role of every session, Browse and Read.
 
 func CurrentTimeNode() *Node {
 	return NewNode(

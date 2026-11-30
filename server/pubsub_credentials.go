@@ -267,15 +267,16 @@ func (m *pubsubModel) addCredential(kc *credential) {
 		return DataValueFromValue(*kc.status)
 	})
 	// ReceiveEvents is needed for the audit events, whose SourceNode is the
-	// Object (OPC 10000-3 §8.55).
+	// Object, and Call for its Methods (OPC 10000-3 §8.55).
 	read := ua.PermissionTypeBrowse | ua.PermissionTypeReadRolePermissions | ua.PermissionTypeRead
 	for _, nid := range c.nodes {
 		n := m.s.Node(nid)
 		n.mu.Lock()
 		n.rolePermissions = []*ua.RolePermissionType{
-			{RoleID: ua.RoleSecurityAdmin.NodeID(), Permissions: read | ua.PermissionTypeReceiveEvents},
+			{RoleID: ua.RoleSecurityAdmin.NodeID(), Permissions: read | ua.PermissionTypeReceiveEvents | ua.PermissionTypeCall},
 			{RoleID: ua.RoleConfigureAdmin.NodeID(), Permissions: read},
 		}
+		n.setMinimum()
 		n.mu.Unlock()
 	}
 	if k.save != nil {

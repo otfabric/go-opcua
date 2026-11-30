@@ -101,7 +101,7 @@ func newCMFX(t *testing.T, opts fxserver.ConnectionManagerOptions, srvOpts ...se
 	t.Helper()
 	noAdmin := &atomic.Bool{}
 	roles := func(tok ua.IdentityToken) []*ua.NodeID {
-		out := server.DefaultRoleMapper(tok)
+		out := append(server.DefaultRoleMapper(tok), ua.RoleSecurityAdmin.NodeID()) // audit events
 		if !noAdmin.Load() {
 			out = append(out, fxserver.ConfigureAdmin())
 		}

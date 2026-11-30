@@ -201,6 +201,36 @@ func TestNamespaceDefaultRolePermissions(t *testing.T) {
 	require.Equal(t, ua.StatusOK, ac.CheckRead(ctx, anon, plain.ID()))
 }
 
+// TestAccessAttributeTypes: the Attributes that restrict the access have their
+// DataType (Part 3 §5.2.11, §5.6.2).
+func TestAccessAttributeTypes(t *testing.T) {
+	s := newTestServer()
+	ns := NewNodeNameSpace(s, "urn:test:types")
+	n := ns.AddNewVariableStringNode("n", int32(1))
+	for _, v := range []any{uint32(3), int32(3), byte(3), "x", []uint16{3}} {
+		require.ErrorIs(t, n.SetAttribute(ua.AttributeIDAccessRestrictions, DataValueFromValue(v)), ua.StatusBadTypeMismatch, "%T", v)
+	}
+	for _, attr := range []ua.AttributeID{ua.AttributeIDAccessLevel, ua.AttributeIDUserAccessLevel} {
+		for _, v := range []any{uint32(3), int32(3), uint16(3), "x", []byte{3}} {
+			require.ErrorIs(t, n.SetAttribute(attr, DataValueFromValue(v)), ua.StatusBadTypeMismatch, "%T", v)
+		}
+		require.ErrorIs(t, n.SetAttribute(attr, nil), ua.StatusBadTypeMismatch)
+		require.ErrorIs(t, n.SetAttribute(attr, &ua.DataValue{}), ua.StatusBadTypeMismatch)
+		require.NoError(t, n.SetAttribute(attr, DataValueFromValue(byte(0x0f))))
+	}
+	require.Equal(t, ua.StatusOK, accessRestrictionsFor(channelsec.Message(ua.MessageSecurityModeNone), n))
+	require.Equal(t, ua.StatusOK, historyAccessStatus(n, false))
+	// Attributes that a node was created with grant nothing.
+	for _, dv := range []*ua.DataValue{DataValueFromValue(uint32(0xff)), {}} {
+		n.setAttr(ua.AttributeIDUserAccessLevel, dv)
+		require.Equal(t, ua.StatusBadUserAccessDenied, historyAccessStatus(n, false))
+		n.setAttr(ua.AttributeIDAccessLevel, dv)
+		require.Equal(t, ua.StatusBadNotReadable, historyAccessStatus(n, false))
+		require.Equal(t, ua.StatusBadNotWritable, historyAccessStatus(n, true))
+		n.setAttr(ua.AttributeIDAccessLevel, DataValueFromValue(byte(0x0f)))
+	}
+}
+
 func TestNamespaceDefaultAccessRestrictions(t *testing.T) {
 	s := newTestServer()
 	ns := NewNodeNameSpace(s, "urn:test:ar")
@@ -212,12 +242,14 @@ func TestNamespaceDefaultAccessRestrictions(t *testing.T) {
 	inherit.inheritRestrictions = true
 	ns.AddNode(inherit)
 	odd := ns.AddNewVariableStringNode("odd", int32(4))
-	require.NoError(t, odd.SetAttribute(ua.AttributeIDAccessRestrictions, DataValueFromValue("x")))
+	odd.setAttr(ua.AttributeIDAccessRestrictions, DataValueFromValue("x"))
 	none := ua.MessageSecurityModeNone
 
-	for _, n := range []*Node{plain, own, inherit, odd} {
+	for _, n := range []*Node{plain, own, inherit} {
 		require.Equal(t, ua.StatusOK, accessRestrictionsFor(channelsec.Message(none), n))
 	}
+	require.Equal(t, ua.StatusBadSecurityModeInsufficient, accessRestrictionsFor(channelsec.Message(none), odd), "no AccessRestrictionType")
+	require.Equal(t, ua.StatusBadSecurityModeInsufficient, new(Server).checkAccessRestrictionsForBrowse(nil, odd))
 	require.NoError(t, s.SetNamespaceDefaults("urn:test:ar", NamespaceDefaults{
 		AccessRestrictions:    ua.AccessRestrictionTypeSigningRequired | ua.AccessRestrictionTypeApplyRestrictionsToBrowse,
 		HasAccessRestrictions: true,
@@ -226,11 +258,77 @@ func TestNamespaceDefaultAccessRestrictions(t *testing.T) {
 	require.Equal(t, ua.StatusOK, accessRestrictionsFor(channelsec.Message(ua.MessageSecurityModeSign), plain))
 	require.Equal(t, ua.StatusBadSecurityModeInsufficient, accessRestrictionsFor(channelsec.Message(none), inherit))
 	require.Equal(t, ua.StatusOK, accessRestrictionsFor(channelsec.Message(none), own), "its own AccessRestrictions")
-	require.Equal(t, ua.StatusOK, accessRestrictionsFor(channelsec.Message(none), odd))
+	require.Equal(t, ua.StatusBadSecurityModeInsufficient, accessRestrictionsFor(channelsec.Message(none), odd))
 	require.Equal(t, ua.StatusBadSecurityModeInsufficient, new(Server).checkAccessRestrictionsForBrowse(nil, plain))
+	// A value that is set is its own; a null value is none.
+	require.NoError(t, inherit.SetAttribute(ua.AttributeIDAccessRestrictions, DataValueFromValue(uint16(0))))
+	require.Equal(t, ua.StatusOK, accessRestrictionsFor(channelsec.Message(none), inherit))
+	require.NoError(t, inherit.SetAttribute(ua.AttributeIDAccessRestrictions, &ua.DataValue{Value: ua.MustVariant(nil)}))
+	require.Equal(t, ua.StatusBadSecurityModeInsufficient, accessRestrictionsFor(channelsec.Message(none), inherit))
 	require.Equal(t, ua.StatusOK, new(Server).checkAccessRestrictionsForBrowse(nil, own))
 	// A node in no namespace has no defaults.
 	require.Equal(t, ua.StatusOK, accessRestrictionsFor(channelsec.Message(none), NewVariableNode(ua.NewStringNodeID(ns.ID(), "free"), "free", 1)))
+}
+
+// TestSetNamespaceDefaults_BlindNamespace: defaults that would not be
+// enforced are an error (Part 3 §4.9.3, §5.2.11).
+func TestSetNamespaceDefaults_BlindNamespace(t *testing.T) {
+	s := newTestServer()
+	d := NamespaceDefaults{HasAccessRestrictions: true, AccessRestrictions: ua.AccessRestrictionTypeSigningRequired}
+	ns := NewNodeNameSpace(s, "urn:test:seeing")
+	require.NoError(t, s.SetNamespaceDefaults("urn:test:seeing", d))
+	require.True(t, blindNamespace(blindNameSpace{ns}))
+	require.True(t, blindNamespace(&silentNameSpace{MapNamespace: NewMapNamespace(s, "urn:test:map")}))
+	require.False(t, blindNamespace(s.ns0()))
+	require.False(t, blindNamespace(NewNameSpace("urn:test:empty")), "no Objects to look for")
+
+	inner := NewNameSpace("urn:test:blind")
+	require.Positive(t, s.AddNamespace(blindNameSpace{inner}))
+	inner.addNode(NewFolderNode(ua.NewNumericNodeID(inner.ID(), id.ObjectsFolder), "Objects"))
+	require.ErrorContains(t, s.SetNamespaceDefaults("urn:test:blind", d), "urn:test:blind")
+	_, ok := s.NamespaceDefaults("urn:test:blind")
+	require.False(t, ok)
+	// No defaults are no error.
+	require.NoError(t, s.SetNamespaceDefaults("urn:test:blind", NamespaceDefaults{}))
+}
+
+// TestNodeCopies_Access: the copies of nodes the server and AddObject and
+// AddVariable make have the access of the node (Part 3 §5.2.9, §5.2.11).
+func TestNodeCopies_Access(t *testing.T) {
+	s := newTestServer()
+	const ns0 = "http://opcfoundation.org/UA/"
+	require.NoError(t, s.SetNamespaceDefaults(ns0, NamespaceDefaults{
+		HasAccessRestrictions: true, AccessRestrictions: ua.AccessRestrictionTypeEncryptionRequired}))
+	none := ua.MessageSecurityModeNone
+	before := s.Node(ua.NewNumericNodeID(0, id.PublishSubscribeAddConnection))
+	require.Equal(t, ua.StatusBadSecurityModeInsufficient, accessRestrictionsFor(channelsec.Message(none), before))
+	require.Equal(t, ua.StatusBadSecurityModeInsufficient, accessRestrictionsFor(channelsec.Message(none), s.ownNode(id.PublishSubscribeAddConnection)))
+
+	w := func(context.Context, *ValueWrite) ua.StatusCode { return ua.StatusBadUserAccessDenied }
+	perms := []*ua.RolePermissionType{{RoleID: ua.RoleOperator.NodeID(), Permissions: ua.PermissionTypeBrowse}}
+	for _, n := range []*Node{
+		{noDefaultPermissions: true}, {inheritRestrictions: true}, {sessionRoles: true}, {writer: w}, {rolePermissions: perms},
+	} {
+		n.id, n.attr = ua.NewNumericNodeID(0, 999999), before.cloneAttr()
+		s.ns0().AddNode(n)
+		cp := s.ownNode(999999)
+		require.NotSame(t, n, cp)
+		require.Equal(t, n.noDefaultPermissions, cp.noDefaultPermissions)
+		require.Equal(t, n.inheritRestrictions, cp.inheritRestrictions)
+		require.Equal(t, n.sessionRoles, cp.sessionRoles)
+		require.Equal(t, n.writer == nil, cp.writer == nil)
+		require.Equal(t, n.rolePermissions, cp.rolePermissions)
+	}
+
+	ns := NewNodeNameSpace(s, "urn:test:copies")
+	o := NewVariableNode(ua.NewStringNodeID(ns.ID(), "o"), "o", int32(1))
+	o.rolePermissions, o.writer, o.inheritRestrictions = perms, w, true
+	for _, cp := range []*Node{ns.Objects().AddVariable(o), ns.Objects().AddObject(o)} {
+		require.NotSame(t, o, cp)
+		require.Equal(t, perms, cp.rolePermissions)
+		require.NotNil(t, cp.writer)
+		require.True(t, cp.inheritRestrictions)
+	}
 }
 
 // modelNodeSet is a NodeSet with a Model that has default RolePermissions
@@ -299,21 +397,28 @@ func TestModelDefaultsFromImport(t *testing.T) {
 	require.Equal(t, ua.StatusOK, ac.CheckRead(ctx, anon, plain.ID()))
 }
 
-func TestModelDefaultsFromImportOff(t *testing.T) {
+// The defaults of a Model apply until the application sets its own.
+func TestModelDefaultsFromImportReplaced(t *testing.T) {
 	s := newTestServer()
-	require.NoError(t, WithModelDefaultPermissions(false)(s.cfg))
 	s.startNamespaceMetadata()
 	require.NoError(t, s.ImportNodeSetXML([]byte(modelNodeSet)))
 	_, ok := s.NamespaceDefaults("urn:test:model")
-	require.False(t, ok)
+	require.True(t, ok)
 	idx, _ := s.namespaceLookup("urn:test:model")
 	plain := s.Node(ua.NewNumericNodeID(idx, 1))
-	anon := (&session{roles: []*ua.NodeID{ua.RoleAnonymous.NodeID()}}).handle()
-	require.Equal(t, ua.StatusOK, NewRBACAccessController(s).CheckRead(context.Background(), anon, plain.ID()))
+	anon := &session{roles: []*ua.NodeID{ua.RoleAnonymous.NodeID()}}
+	require.Equal(t, ua.StatusBadUserAccessDenied, s.checkRead(context.Background(), anon, plain.ID()))
+	require.Equal(t, ua.StatusBadSecurityModeInsufficient, accessRestrictionsFor(channelsec.Message(ua.MessageSecurityModeNone), plain))
+	_, ok = metadataValue(t, s, "urn:test:model", "DefaultRolePermissions")
+	require.True(t, ok)
+
+	require.NoError(t, s.SetNamespaceDefaults("urn:test:model", NamespaceDefaults{}))
+	require.Equal(t, ua.StatusOK, s.checkRead(context.Background(), anon, plain.ID()))
 	require.Equal(t, ua.StatusOK, accessRestrictionsFor(channelsec.Message(ua.MessageSecurityModeNone), plain))
 	// The NamespaceMetadata is there all the same, without defaults.
-	_, ok = metadataValue(t, s, "urn:test:model", "DefaultRolePermissions")
-	require.False(t, ok)
+	v, ok := metadataValue(t, s, "urn:test:model", "DefaultRolePermissions")
+	require.True(t, ok)
+	require.Nil(t, v)
 }
 
 // A Model without defaults, and one whose role cannot be read, and a

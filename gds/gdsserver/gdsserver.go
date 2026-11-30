@@ -361,7 +361,6 @@ func (g *GDS) buildModel() error {
 		{gdsid.DirectoryCheckRevocationStatus, g.checkRevocationStatus},
 	} {
 		mid, h := m.id, m.h
-		perms := g.rolePermissions(g.node(mid))
 		g.srv.RegisterSerialMethod(dir, g.node(mid), func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 			if !g.enter() {
 				return nil, ua.StatusBadShutdown
@@ -371,18 +370,16 @@ func (g *GDS) buildModel() error {
 			if sc != ua.StatusOK {
 				return nil, sc
 			}
-			// The RolePermissions of the NodeSet apply besides the checks of
-			// the handler; an application may call the self methods for
-			// itself without a role.
-			var out []*ua.Variant
-			if !c.permits(perms) && !selfMethods[mid] {
-				sc = ua.StatusBadUserAccessDenied
-			} else {
+			out, sc := []*ua.Variant(nil), g.mayCall(c, mid)
+			if sc == ua.StatusOK {
 				out, sc = h(ctx, c, args)
 			}
 			g.audit(ctx, c, mid, args, out, sc)
 			return out, sc
 		})
+		if selfMethods[mid] {
+			g.srv.SetCallPrivilege(dir, g.node(mid), func(_ context.Context, mc *server.MethodCaller) bool { return g.isSelf(mc) })
+		}
 		if _, ok := auditMethods[mid]; ok {
 			g.srv.AuditRefusedCalls(dir, g.node(mid), func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant, sc ua.StatusCode) {
 				g.auditRefused(ctx, mid, args, sc)

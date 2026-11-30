@@ -4,7 +4,9 @@
 // with PubSub (UADP over UDP) and subscribes to it again, writing the
 // received value to a second variable. Clients see the configuration below
 // Objects/Server/PublishSubscribe and can change it with the PubSub methods
-// (see package pubsub/remote).
+// (see package pubsub/remote): the example gives every session the Role
+// ConfigureAdmin, which these need. A server in production gives it to its
+// administrators.
 //
 //	go run ./examples/pubsub/server -endpoint opc.tcp://localhost:4840
 package main
@@ -47,6 +49,9 @@ func main() {
 		server.InsecureNoSecurity(),
 		server.EnableAuthMode(ua.UserTokenTypeAnonymous),
 		server.WithPubSub(cfg),
+		server.WithRoleMapper(func(tok ua.IdentityToken) []*ua.NodeID {
+			return append(server.DefaultRoleMapper(tok), ua.RoleConfigureAdmin.NodeID())
+		}),
 	)
 	if err != nil {
 		log.Fatal(err)

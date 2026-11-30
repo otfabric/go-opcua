@@ -9,6 +9,7 @@ import (
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uasc"
 	"github.com/stretchr/testify/require"
 )
 
@@ -69,10 +70,14 @@ func TestEventAccess_ReceiveEvents(t *testing.T) {
 		"unknown nodes":       {f.node("nosuch"), f.node("nosuch"), 1},
 	} {
 		for _, audit := range []bool{false, true} {
+			want := c.want
+			if audit && f.srv.Node(c.eventType) == nil {
+				want = 0 // that of the AuditEventType
+			}
 			emit(c.eventType, c.source, audit)
 			evs, sent, _ := f.sub.takeEvents(0, true)
-			require.Len(t, evs, c.want, "%s audit=%v", name, audit)
-			require.Len(t, sent, c.want, name)
+			require.Len(t, evs, want, "%s audit=%v", name, audit)
+			require.Len(t, sent, want, name)
 		}
 	}
 
@@ -141,6 +146,95 @@ func TestEventAccess_Restrictions(t *testing.T) {
 	require.Empty(t, evs)
 }
 
+// scMode returns a channel with a security mode.
+func scMode(mode ua.MessageSecurityMode) *uasc.SecureChannel {
+	return uasc.NewCryptoChannel(&uasc.Config{SecurityMode: mode, SecurityPolicyURI: ua.SecurityPolicyURIBasic256Sha256})
+}
+
+// The AccessRestrictions of the EventType and of the SourceNode hold for the
+// events of every notifier, by the channel that the Session has at the time: when
+// the event occurs, is published and is sent again (Part 3 §8.55, §8.56; Part 2
+// §3.1.1).
+func TestEventAccess_TypeAndSourceRestrictions(t *testing.T) {
+	f, _, item := eventAccessFixture(t)
+	f.srv.cfg.accessController = DefaultAccessController{}
+	sess := f.sub.Session
+	over := func(mode ua.MessageSecurityMode) { sess.channel.Store(scMode(mode)) }
+	none, encrypted := ua.MessageSecurityModeNone, ua.MessageSecurityModeSignAndEncrypt
+	typ := f.ns.AddNode(NewNode(f.node("Type"), Attributes{ua.AttributeIDNodeClass: DataValueFromValue(uint32(ua.NodeClassObjectType))}, nil, nil))
+	source := f.ns.AddNode(NewNode(f.node("Source"), Attributes{ua.AttributeIDNodeClass: DataValueFromValue(uint32(ua.NodeClassObject))}, nil, nil))
+	restrict := func(n *Node, ar ua.AccessRestrictionType) {
+		t.Helper()
+		require.NoError(t, n.SetAttribute(ua.AttributeIDAccessRestrictions, DataValueFromValue(uint16(ar))))
+	}
+	emit := func(eventType, sourceNode *ua.NodeID) {
+		f.srv.deliverToItem(item, &BaseEvent{EventType: eventType, SourceNode: sourceNode}, false, false)
+	}
+	taken := func() int {
+		evs, _, _ := f.sub.takeEvents(0, true)
+		return len(evs)
+	}
+	receives := func(mode ua.MessageSecurityMode, eventType, sourceNode *ua.NodeID) bool {
+		over(mode)
+		emit(eventType, sourceNode)
+		return taken() == 1
+	}
+	base := ua.NewNumericNodeID(0, id.BaseEventType)
+	for _, n := range []*Node{typ, source} {
+		require.True(t, receives(none, typ.ID(), source.ID()))
+		restrict(n, ua.AccessRestrictionTypeEncryptionRequired)
+		require.False(t, receives(none, typ.ID(), source.ID()))
+		require.False(t, receives(ua.MessageSecurityModeSign, typ.ID(), source.ID()))
+		require.True(t, receives(encrypted, typ.ID(), source.ID()))
+		require.True(t, receives(none, base, nil), "a null SourceNode")
+		restrict(n, ua.AccessRestrictionTypeSigningRequired)
+		require.False(t, receives(none, typ.ID(), source.ID()))
+		require.True(t, receives(ua.MessageSecurityModeSign, typ.ID(), source.ID()))
+		require.NoError(t, n.SetAttribute(ua.AttributeIDAccessRestrictions, &ua.DataValue{Value: ua.MustVariant(nil)}))
+	}
+
+	// The defaults of the namespace, which those of a node replace.
+	require.NoError(t, f.srv.SetNamespaceDefaults(f.ns.Name(), NamespaceDefaults{
+		HasAccessRestrictions: true, AccessRestrictions: ua.AccessRestrictionTypeEncryptionRequired}))
+	require.False(t, receives(none, base, source.ID()))
+	require.False(t, receives(none, typ.ID(), nil))
+	require.True(t, receives(none, base, nil))
+	require.True(t, receives(encrypted, typ.ID(), source.ID()))
+	restrict(source, 0)
+	require.True(t, receives(none, base, source.ID()))
+
+	// A queued event, and a Session that is activated over another channel.
+	over(encrypted)
+	restrict(source, ua.AccessRestrictionTypeEncryptionRequired)
+	emit(base, source.ID())
+	over(none)
+	require.Zero(t, taken())
+	over(encrypted)
+	emit(base, source.ID())
+	require.Equal(t, 1, taken())
+	over(none)
+	restrict(source, 0)
+	emit(base, source.ID())
+	restrict(source, ua.AccessRestrictionTypeSigningRequired)
+	require.Zero(t, taken(), "restricted since it occurred")
+
+	// A message that is sent again.
+	for seq, change := range map[uint32]func(){
+		1: func() { over(none) },
+		2: func() { restrict(typ, ua.AccessRestrictionTypeEncryptionRequired); over(ua.MessageSecurityModeSign) },
+	} {
+		over(encrypted)
+		emit(typ.ID(), source.ID())
+		evs, sent, _ := f.sub.takeEvents(0, true)
+		require.Len(t, evs, 1)
+		f.sub.storeSentMessage(&ua.NotificationMessage{SequenceNumber: seq}, sent)
+		require.NotNil(t, f.sub.resendable(seq))
+		f.srv.diag.subCounters(f.sub.ID)
+		change()
+		require.Nil(t, f.sub.resendable(seq))
+	}
+}
+
 // sourceSwitch is an EventSourceAccessController only.
 type sourceSwitch struct {
 	DefaultAccessController
@@ -166,6 +260,9 @@ func TestEventAccess_Controllers(t *testing.T) {
 		evs, _, _ := f.sub.takeEvents(0, true)
 		return len(evs) == 1
 	}
+	require.False(t, receives(true), "the RolePermissions of an audit EventType")
+	f.sub.Session.setRoles(adminRoles())
+	require.True(t, receives(true))
 	ac.events.Store(uint32(ua.StatusBadUserAccessDenied))
 	require.True(t, receives(false))
 	require.False(t, receives(true))
@@ -190,5 +287,32 @@ func TestEventAccess_Controllers(t *testing.T) {
 	require.True(t, receives(false))
 	require.False(t, receives(true), "no session")
 	f.srv.cfg.accessController = nil
-	require.True(t, receives(true))
+	require.True(t, receives(false))
+	require.False(t, receives(true), "no session")
+}
+
+// TestEventAccess_UnauthenticatedChannel: TLS of opc.https counts for what is
+// delivered to a session that is activated on the channel (Part 6 §7.4.1).
+func TestEventAccess_UnauthenticatedChannel(t *testing.T) {
+	srv := newTestServer()
+	ns := NewNodeNameSpace(srv, "urn:test:unauthenticated")
+	sess, _ := httpsSession(t, srv)
+	source := ns.AddNewVariableStringNode("source", int32(1))
+	item := func(nid *ua.NodeID, attr ua.AttributeID) *MonitoredItem {
+		return &MonitoredItem{Sub: &Subscription{Session: sess}, Req: &ua.MonitoredItemCreateRequest{ItemToMonitor: &ua.ReadValueID{NodeID: nid, AttributeID: attr}}}
+	}
+	other := ua.NewNumericNodeID(0, id.Server)
+	require.NoError(t, source.SetAttribute(ua.AttributeIDAccessRestrictions, DataValueFromValue(uint16(ua.AccessRestrictionTypeEncryptionRequired))))
+	ev := func(nid *ua.NodeID) *BaseEvent {
+		return &BaseEvent{EventType: ua.NewNumericNodeID(0, id.BaseEventType), SourceNode: nid}
+	}
+	for _, activated := range []bool{true, false} {
+		sess.activated.Store(activated)
+		require.Equal(t, activated, srv.mayReceive(item(other, ua.AttributeIDEventNotifier), ev(source.ID())), "SourceNode")
+		require.Equal(t, activated, srv.mayReceive(item(source.ID(), ua.AttributeIDEventNotifier), ev(other)), "notifier")
+		require.True(t, srv.mayReceive(item(other, ua.AttributeIDEventNotifier), ev(other)))
+		for _, attr := range []ua.AttributeID{ua.AttributeIDValue, ua.AttributeIDEventNotifier} {
+			require.Equal(t, activated, srv.checkMonitorRead(context.Background(), sess.channel.Load(), sess, item(source.ID(), attr).Req.ItemToMonitor) == ua.StatusOK)
+		}
+	}
 }

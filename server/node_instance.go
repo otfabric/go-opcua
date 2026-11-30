@@ -179,6 +179,7 @@ func copyDeclaration(nid *ua.NodeID, decl *Node) *Node {
 	defer decl.mu.RUnlock()
 	n.rolePermissions = decl.rolePermissions
 	n.noDefaultPermissions, n.inheritRestrictions = decl.noDefaultPermissions, decl.inheritRestrictions
+	n.minPermissions, n.minRestrictions = decl.minPermissions, decl.minRestrictions
 	return n
 }
 

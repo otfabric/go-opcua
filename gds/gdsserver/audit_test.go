@@ -248,11 +248,13 @@ func TestAudit_RBAC(t *testing.T) {
 
 	// The session without the SecurityAdmin role got none of them: the
 	// next event it sees is one the server emits to everybody, of a type
-	// without RolePermissions.
+	// whose RolePermissions grant it to Anonymous.
 	ns := server.NewNodeNameSpace(e.srv, "urn:otfabric:test:marker")
 	marker := server.NewNode(ua.NewStringNodeID(ns.ID(), "MarkerEventType"), server.Attributes{
 		ua.AttributeIDNodeClass:  server.DataValueFromValue(uint32(ua.NodeClassObjectType)),
 		ua.AttributeIDBrowseName: server.DataValueFromValue(&ua.QualifiedName{NamespaceIndex: ns.ID(), Name: "MarkerEventType"}),
+		ua.AttributeIDRolePermissions: server.DataValueFromValue([]*ua.ExtensionObject{ua.NewExtensionObject(&ua.RolePermissionType{
+			RoleID: ua.RoleAnonymous.NodeID(), Permissions: ua.PermissionTypeReceiveEvents})}),
 	}, nil, nil)
 	ns.AddNode(marker)
 	e.srv.Node(ua.NewNumericNodeID(0, id.AuditUpdateMethodEventType)).AddRef(marker, server.RefType(id.HasSubtype), true)

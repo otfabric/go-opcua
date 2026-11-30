@@ -31,7 +31,7 @@ func udpURL(t *testing.T) string {
 // writes the published variable to its target variable.
 func TestRemoteConfiguration(t *testing.T) {
 	t.Parallel()
-	srv, url := testutil.NewTestServer(t, server.WithPubSub(nil))
+	srv, url := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(nil))
 	ns := server.NewNodeNameSpace(srv, "test")
 	src := ns.AddNewVariableStringNode("source", int32(7))
 	dst := ns.AddNewVariableStringNode("target", int32(0))
@@ -177,7 +177,7 @@ func TestRemoteConfiguration(t *testing.T) {
 // call, as open62541's AddConnection does.
 func TestRemoteAddConnectionNested(t *testing.T) {
 	t.Parallel()
-	srv, url := testutil.NewTestServer(t, server.WithPubSub(pubsub.NewConfiguration(
+	srv, url := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(pubsub.NewConfiguration(
 		[]*ua.PublishedDataSetDataType{pubsub.PublishedDataItems("pds", pubsub.Var("t", ua.NewNumericNodeID(0, id.ServerServerStatusCurrentTime), ua.TypeIDDateTime))})))
 	c := testutil.NewTestClient(t, url)
 	r := remote.New(c)
@@ -201,7 +201,7 @@ func TestRemoteAddConnectionNested(t *testing.T) {
 
 func TestRemoteErrors(t *testing.T) {
 	t.Parallel()
-	srv, url := testutil.NewTestServer(t, server.WithPubSub(nil))
+	srv, url := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(nil))
 	ns := server.NewNodeNameSpace(srv, "test")
 	v := ns.AddNewVariableStringNode("v", int32(1))
 	c := testutil.NewTestClient(t, url)
@@ -238,7 +238,7 @@ func TestRemoteErrors(t *testing.T) {
 // closed connection.
 func TestRemoteMalformedServer(t *testing.T) {
 	t.Parallel()
-	srv, url := testutil.NewTestServer(t)
+	srv, url := testutil.NewTestServer(t, testutil.AdminRoles())
 	ns := server.NewNodeNameSpace(srv, "malformed")
 	root, err := srv.Namespace(0)
 	require.NoError(t, err)
@@ -311,7 +311,7 @@ func TestRemoteMalformedServer(t *testing.T) {
 // output of another type or one too many is an error (OPC 10000-4 §5.12.2.2).
 func TestRemoteOutputs(t *testing.T) {
 	t.Parallel()
-	srv, url := testutil.NewTestServer(t)
+	srv, url := testutil.NewTestServer(t, testutil.AdminRoles())
 	ns := server.NewNodeNameSpace(srv, "outputs")
 	root, err := srv.Namespace(0)
 	require.NoError(t, err)
@@ -416,7 +416,7 @@ func TestRemoteOutputs(t *testing.T) {
 // are an error.
 func TestRemoteConfigFileOutputs(t *testing.T) {
 	t.Parallel()
-	srv, url := testutil.NewTestServer(t)
+	srv, url := testutil.NewTestServer(t, testutil.AdminRoles())
 	reg := func(m uint32, h server.MethodHandler) {
 		srv.RegisterMethod(remote.PubSubConfiguration, ua.NewNumericNodeID(0, m), h)
 	}

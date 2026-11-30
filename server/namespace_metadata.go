@@ -31,7 +31,7 @@ import (
 //
 // "If not specified, the value of DefaultRolePermissions Property from the
 // NamespaceMetadata Object associated with the Node shall be used instead"
-// (Part 3 §5.2.9, and §4.9.3 for the evaluation): the RBACAccessController
+// (Part 3 §5.2.9, and §4.9.3 for the evaluation): the server
 // checks a node without RolePermissions against the DefaultRolePermissions
 // of its namespace, and every service checks a node without
 // AccessRestrictions against the DefaultAccessRestrictions (§5.2.11). The
@@ -61,8 +61,7 @@ import (
 //     shall only be readable by administrators" (Part 3 §5.2.9): the server
 //     gives the DefaultRolePermissions Property it fills RolePermissions that
 //     let ConfigureAdmin and SecurityAdmin read it and the other well-known
-//     roles browse it. Under the DefaultAccessController every session reads
-//     it, as it reads every node.
+//     roles browse it.
 //   - DefaultUserRolePermissions holds the DefaultRolePermissions; Read and
 //     the monitored items reduce it to the roles of the session, as they do
 //     for UserRolePermissions (Part 3 §5.2.9, §5.2.10).
@@ -89,8 +88,8 @@ import (
 // NamespaceMetadata Object (Part 3 §5.2.9 to §5.2.11, Part 5 §6.3.13).
 type NamespaceDefaults struct {
 	// RolePermissions are the DefaultRolePermissions. nil means the
-	// namespace has none, and the RBACAccessController allows a node
-	// without RolePermissions; a non-nil empty slice grants no role any
+	// namespace has none, and a node without RolePermissions is up to
+	// the AccessController; a non-nil empty slice grants no role any
 	// permission.
 	RolePermissions []*ua.RolePermissionType
 	// AccessRestrictions are the DefaultAccessRestrictions when
@@ -151,31 +150,17 @@ type namespaceMeta struct {
 	versionMu sync.Mutex
 }
 
-// WithModelDefaultPermissions sets whether the RolePermissions and the
-// AccessRestrictions of the Model of an imported NodeSet become the
-// DefaultRolePermissions and DefaultAccessRestrictions of its namespace
-// (Part 6 §F.2, §F.3), which apply to its nodes without their own. It is on
-// by default. WithModelDefaultPermissions(false) restores the behaviour of
-// v1.42 and earlier, which ignored them; the defaults set with
-// [Server.SetNamespaceDefaults] apply either way.
-func WithModelDefaultPermissions(enabled bool) Option {
-	return func(s *serverConfig) error {
-		s.addrSpace.modelDefaultsOff = !enabled
-		return nil
-	}
-}
-
 // SetNamespaceDefaults sets the default permissions of the namespace with
 // the URI namespaceURI: the DefaultRolePermissions,
 // DefaultUserRolePermissions and DefaultAccessRestrictions Properties of its
 // NamespaceMetadata Object, which apply to the nodes of the namespace that
 // have no RolePermissions or AccessRestrictions of their own (Part 3
-// §4.9.3, §5.2.9, §5.2.11). The RolePermissions take effect under the
-// [RBACAccessController]; the AccessRestrictions under every
-// AccessController. A zero NamespaceDefaults removes the defaults. It
+// §4.9.3, §5.2.9, §5.2.11). Both take effect under every
+// [AccessController]. A zero NamespaceDefaults removes the defaults. It
 // replaces the defaults of an imported NodeSet Model. It returns an error
-// when the server has no such namespace, and for the defaults of a
-// MapNamespace, which every session may read and write.
+// when the server has no such namespace, and for the defaults of one whose
+// Nodes it cannot check: a MapNamespace, which every session may read and
+// write, and a NameSpace whose Node does not return its Objects or Root.
 func (s *Server) SetNamespaceDefaults(namespaceURI string, d NamespaceDefaults) error {
 	idx, ok := s.namespaceLookup(namespaceURI)
 	if !ok {
@@ -185,10 +170,25 @@ func (s *Server) SetNamespaceDefaults(namespaceURI string, d NamespaceDefaults) 
 		if _, ok := ns.(*MapNamespace); ok {
 			return fmt.Errorf("server: default permissions do not apply to the MapNamespace %q", namespaceURI)
 		}
+		if blindNamespace(ns) {
+			return fmt.Errorf("server: default permissions do not apply to the nodes of the namespace %q, which its Node does not return", namespaceURI)
+		}
 	}
 	s.setNamespaceDefaults(idx, d)
 	s.reevaluateItems(func(item *MonitoredItem) bool { return item.Req.ItemToMonitor.NodeID.Namespace() == idx })
 	return nil
+}
+
+// blindNamespace reports whether ns has an Objects or Root node of its own that
+// its Node does not return: the access to such Nodes is not checked against
+// the defaults.
+func blindNamespace(ns NameSpace) bool {
+	for _, n := range []*Node{ns.Objects(), ns.Root()} {
+		if n != nil && n.ID() != nil && n.ID().Namespace() == ns.ID() && ns.Node(n.ID()) == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // setNamespaceDefaults sets the defaults of the namespace idx.
@@ -249,53 +249,82 @@ func (s *Server) namespaceDefaults(idx uint16) *nsDefaults {
 }
 
 // effectiveRolePermissions returns the RolePermissions that decide the
-// access to n: its own or, when it has none, the DefaultRolePermissions of
-// its namespace (Part 3 §4.9.3). ok is false when there are neither.
-func (s *Server) effectiveRolePermissions(n *Node) (perms []*ua.RolePermissionType, ok bool) {
+// access to n, of which each has to grant it: its own or, when it has none,
+// the DefaultRolePermissions of its namespace (Part 3 §4.9.3). A node that has
+// none any more keeps those of its NodeSet as well, which are "the minimum
+// requirements" (Part 6 §F.3). There are none when it is empty.
+func (s *Server) effectiveRolePermissions(n *Node) (perms [][]*ua.RolePermissionType) {
 	n.mu.RLock()
-	perms, exempt := n.rolePermissions, n.noDefaultPermissions
+	own, least, exempt := n.rolePermissions, n.minPermissions, n.noDefaultPermissions
 	n.mu.RUnlock()
-	if len(perms) > 0 {
-		return perms, true
+	if len(own) > 0 {
+		return append(perms, own)
+	}
+	if len(least) > 0 {
+		perms = append(perms, least)
 	}
 	if exempt {
-		return nil, false
+		return perms
 	}
-	d := s.namespaceDefaults(n.ID().Namespace())
-	if d == nil || d.RolePermissions == nil {
-		return nil, false
+	if d := s.namespaceDefaults(n.ID().Namespace()); d != nil && d.RolePermissions != nil {
+		perms = append(perms, d.RolePermissions)
 	}
-	return d.RolePermissions, true
+	return perms
+}
+
+// setMinimum makes the RolePermissions and AccessRestrictions that n has the
+// minimum requirements of n (Part 6 §F.3): the permissions apply when those of
+// n are removed (Part 3 §5.2.9), and the restrictions always, since one "shall
+// not be removed". n is not shared yet, or n.mu is held.
+func (n *Node) setMinimum() {
+	n.minPermissions = n.rolePermissions
+	if dv := n.getAttr(ua.AttributeIDAccessRestrictions); dv != nil && dv.Value != nil {
+		ar, _ := dv.Value.Value().(uint16)
+		n.minRestrictions = ua.AccessRestrictionType(ar)
+	}
 }
 
 // effectiveAccessRestrictions returns the AccessRestrictions of n: its own
 // or, when it has none, the DefaultAccessRestrictions of its namespace
-// (Part 3 §5.2.11).
+// (Part 3 §5.2.11), with those of the NodeSet it comes from (setMinimum).
 func effectiveAccessRestrictions(n *Node) ua.AccessRestrictionType {
+	n.mu.RLock()
+	least := n.minRestrictions
+	n.mu.RUnlock()
+	return ownOrDefaultRestrictions(n) | least
+}
+
+// ownOrDefaultRestrictions returns the AccessRestrictions of n or, when it has
+// none, those of its namespace.
+func ownOrDefaultRestrictions(n *Node) ua.AccessRestrictionType {
 	n.mu.RLock()
 	av, err := n.attribute(ua.AttributeIDAccessRestrictions)
 	inherit := n.inheritRestrictions
 	n.mu.RUnlock()
-	own := err == nil && av != nil && av.Value != nil && av.Value.Value != nil
-	if own && !inherit {
-		r, _ := av.Value.Value.Value().(uint16)
+	own := err == nil && av != nil && av.Value != nil && av.Value.Value != nil && av.Value.Value.Value() != nil
+	if !own || inherit {
+		if d := n.server().namespaceDefaults(n.ID().Namespace()); d != nil && d.HasAccessRestrictions {
+			return d.AccessRestrictions
+		}
+	}
+	if !own {
+		return ua.AccessRestrictionTypeNone
+	}
+	if r, ok := av.Value.Value.Value().(uint16); ok {
 		return ua.AccessRestrictionType(r)
 	}
-	if d := n.server().namespaceDefaults(n.ID().Namespace()); d != nil && d.HasAccessRestrictions {
-		return d.AccessRestrictions
-	}
-	if own {
-		r, _ := av.Value.Value.Value().(uint16)
-		return ua.AccessRestrictionType(r)
-	}
-	return ua.AccessRestrictionTypeNone
+	// Not an AccessRestrictionType: what it restricts is not known, so all is.
+	return ua.AccessRestrictionTypeSigningRequired | ua.AccessRestrictionTypeEncryptionRequired |
+		ua.AccessRestrictionTypeSessionRequired | ua.AccessRestrictionTypeApplyRestrictionsToBrowse
 }
 
-// importPermissionFlags records on n, a node of a NodeSet, whether the
-// defaults of its namespace apply to it (Part 6 §F.3).
+// importPermissionFlags records on n, a node of a NodeSet with its
+// RolePermissions, whether the defaults of its namespace apply to it, and its
+// minimum requirements (Part 6 §F.3).
 func importPermissionFlags(n *Node, x *nodeset.Node) {
 	n.noDefaultPermissions = x.HasNoPermissions
 	n.inheritRestrictions = !x.HasAccessRestrictions
+	n.setMinimum()
 }
 
 // importRoles converts the RolePermissions of a NodeSet. The role is a
@@ -335,7 +364,7 @@ func (s *Server) importModels(models []nodeset.Model) {
 		if !ok {
 			continue
 		}
-		if !s.cfg.addrSpace.modelDefaultsOff && (len(m.RolePermissions) > 0 || m.HasAccessRestrictions) {
+		if len(m.RolePermissions) > 0 || m.HasAccessRestrictions {
 			d := NamespaceDefaults{AccessRestrictions: ua.AccessRestrictionType(m.AccessRestrictions), HasAccessRestrictions: m.HasAccessRestrictions}
 			if len(m.RolePermissions) > 0 {
 				d.RolePermissions = importRoles(m.RolePermissions)

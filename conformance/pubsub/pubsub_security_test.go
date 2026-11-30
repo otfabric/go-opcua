@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/internal/testutil/testpki"
 	"github.com/otfabric/go-opcua/pubsub"
@@ -180,6 +181,7 @@ func psSKS(t *testing.T, ks *security.KeyService, rings *security.KeyRings, opts
 			return errors.New("denied")
 		}),
 		server.WithPubSub(nil, opts...),
+		testutil.AdminRoles(),
 	)
 	require.NoError(t, err)
 	_, err = srv.EnableSecurityKeyService(ks)

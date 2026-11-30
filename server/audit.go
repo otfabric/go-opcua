@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/channelsec"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uamethod"
 )
@@ -27,11 +28,10 @@ import (
 // same function (Part 9 §5.10.1). The Server object's Auditing Property tells
 // whether auditing is on.
 //
-// Audit events carry the user and the arguments of the call: an
-// AccessController that implements [EventAccessController] (the
-// RBACAccessController does, with the ReceiveEvents permission of the event
-// type, which namespace 0 grants to SecurityAdmin only) decides which
-// sessions receive them.
+// Audit events carry the user and the arguments of the call: a session
+// receives those whose event type gives it the ReceiveEvents permission, which
+// namespace 0 grants to SecurityAdmin only (Part 3 §8.55). An AccessController
+// that implements [EventAccessController] may withhold more.
 
 // WithAuditing turns the audit events on or off (default off).
 func WithAuditing(enabled bool) Option {
@@ -62,9 +62,8 @@ func (s *Server) bindAuditing() {
 }
 
 // EventAccessController is an [AccessController] that also decides which
-// sessions receive the events of a type. The server asks it for audit
-// events; without it every session that monitors the notifier receives
-// them. An [EventSourceAccessController] decides about every event.
+// sessions receive the events of a type. The server asks it for the audit
+// events that the RolePermissions give the session. An [EventSourceAccessController] decides about every event.
 type EventAccessController interface {
 	CheckReceiveEvents(ctx context.Context, session *Session, eventType *ua.NodeID) ua.StatusCode
 }
@@ -81,10 +80,35 @@ type EventSourceAccessController interface {
 	CheckReceiveEventsFrom(ctx context.Context, session *Session, eventType, sourceNode *ua.NodeID) ua.StatusCode
 }
 
-// CheckReceiveEvents grants the events of eventType to the sessions with the
-// ReceiveEvents permission of the event type node.
+// CheckReceiveEvents grants the audit events of eventType to the sessions with the
+// ReceiveEvents permission of the event type node, and of the nearest supertype
+// with RolePermissions of its own if it has none: "the ability to subscribe for
+// Audit Events is restricted to appropriate users and/or applications" (Part 2
+// §4.14.1).
 func (ac *RBACAccessController) CheckReceiveEvents(_ context.Context, sess *Session, eventType *ua.NodeID) ua.StatusCode {
-	return ac.checkPermission(sess, eventType, ua.PermissionTypeReceiveEvents)
+	return ac.srv.checkReceiveAudit(sess.internal(), eventType)
+}
+
+// checkReceiveAudit checks the RolePermissions for an audit event of eventType.
+func (s *Server) checkReceiveAudit(sess *session, eventType *ua.NodeID) ua.StatusCode {
+	if st := s.checkRolePermission(sess, eventType, ua.PermissionTypeReceiveEvents); st != ua.StatusOK {
+		return st
+	}
+	t := eventType
+	for range maxTypeDepth {
+		n := s.Node(t)
+		if n == nil {
+			break
+		}
+		n.mu.RLock()
+		own := len(n.rolePermissions) > 0 || len(n.minPermissions) > 0
+		n.mu.RUnlock()
+		if own {
+			return s.checkRolePermission(sess, t, ua.PermissionTypeReceiveEvents)
+		}
+		t = supertypeOf(n)
+	}
+	return s.checkRolePermission(sess, ua.NewNumericNodeID(0, id.AuditEventType), ua.PermissionTypeReceiveEvents)
 }
 
 // CheckReceiveEventsFrom grants an event to the sessions with the
@@ -102,22 +126,71 @@ func (ac *RBACAccessController) CheckReceiveEventsFrom(_ context.Context, sess *
 
 // mayReceive reports whether the session of an event item may receive an
 // event: by the AccessController and, for the channel it uses, by the
-// AccessRestrictions of the notifier (Part 3 §8.56).
+// AccessRestrictions of the notifier, the EventType and the SourceNode.
 func (s *Server) mayReceive(item *MonitoredItem, event *BaseEvent) bool {
 	sess, sc := item.Sub.access()
-	if item.Req != nil && item.Req.ItemToMonitor != nil && s.checkNodeRestrictions(sc, item.Req.ItemToMonitor.NodeID) != ua.StatusOK {
+	ch := s.requestSecurity(sess, sc)
+	if item.Req != nil && item.Req.ItemToMonitor != nil && s.restrictionsOf(ch, item.Req.ItemToMonitor.NodeID) != ua.StatusOK {
 		return false
 	}
-	ctx := context.Background()
-	if eac, ok := s.cfg.accessController.(EventAccessController); ok && event.audit {
-		if sess == nil || eac.CheckReceiveEvents(ctx, sess.handle(), event.EventType) != ua.StatusOK {
+	return s.mayReceiveEvent(context.Background(), sess, ch, event.EventType, event.SourceNode, event.audit)
+}
+
+// mayReceiveEvent asks the AccessController whether sess may receive an event
+// of eventType and sourceNode; audit tells that it is an audit event, whatever
+// its type. The AccessRestrictions of both nodes apply to the channel of sess,
+// which has the security ch. This is a deliberate interpretation: the
+// permission ReceiveEvents is one of the nodes that the EventType and SourceNode
+// fields identify (Part 3 §8.55), the restrictions of a node apply to all its
+// permissions but Browse (§8.56), and "Operations can only be performed on a Node
+// if the Client has the necessary Permissions and has satisfied all of the
+// AccessRestrictions" (Part 2 §3.1.1). A null SourceNode restricts nothing.
+func (s *Server) mayReceiveEvent(ctx context.Context, sess *session, ch channelsec.Security, eventType, sourceNode *ua.NodeID, audit bool) bool {
+	for _, nid := range []*ua.NodeID{eventType, sourceNode} {
+		if n := s.Node(nid); n != nil && accessRestrictionsFor(ch, n) != ua.StatusOK {
 			return false
 		}
 	}
+	for _, nid := range []*ua.NodeID{eventType, sourceNode} {
+		if s.checkRolePermission(sess, nid, ua.PermissionTypeReceiveEvents) != ua.StatusOK {
+			return false
+		}
+	}
+	if audit || s.isAuditEventType(eventType) {
+		if s.checkReceiveAudit(sess, eventType) != ua.StatusOK {
+			return false
+		}
+		if eac, ok := s.cfg.accessController.(EventAccessController); ok {
+			if sess == nil || eac.CheckReceiveEvents(ctx, sess.handle(), eventType) != ua.StatusOK {
+				return false
+			}
+		}
+	}
 	if esac, ok := s.cfg.accessController.(EventSourceAccessController); ok {
-		return sess != nil && esac.CheckReceiveEventsFrom(ctx, sess.handle(), event.EventType, event.SourceNode) == ua.StatusOK
+		return sess != nil && esac.CheckReceiveEventsFrom(ctx, sess.handle(), eventType, sourceNode) == ua.StatusOK
 	}
 	return true
+}
+
+// isAuditEventType reports whether t is the AuditEventType or a subtype.
+func (s *Server) isAuditEventType(t *ua.NodeID) bool {
+	audit, base := ua.NewNumericNodeID(0, id.AuditEventType), ua.NewNumericNodeID(0, id.BaseEventType)
+	nid := t
+	for range maxTypeDepth {
+		switch {
+		case nid.Equal(audit):
+			return true
+		case nid.Equal(base):
+			return false
+		}
+		n := s.Node(nid)
+		if n == nil {
+			break
+		}
+		nid = supertypeOf(n)
+	}
+	// A type that does not have the inverse References.
+	return s.isSubtypeOf(t, audit)
 }
 
 // accessFields returns what mayReceive reads of event, which the application

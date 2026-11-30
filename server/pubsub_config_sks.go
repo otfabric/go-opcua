@@ -11,7 +11,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/otfabric/go-opcua/id"
-	"github.com/otfabric/go-opcua/internal/channelsec"
 	pubsubsec "github.com/otfabric/go-opcua/pubsub/security"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -61,8 +60,9 @@ func (f *configFile) newSKSUpdate(ctx context.Context) *sksUpdate {
 
 // authorizeSKS checks what a call of a Method of the SKS by the caller of ctx
 // would: the channel and the Authorizer of the KeyService ("may require
-// different user credentials", Part 14 §9.1.3.7.2), and the AccessController
-// and AccessRestrictions of the Method node.
+// different user credentials", Part 14 §9.1.3.7.2), and the AccessController,
+// the AccessRestrictions, the Executable Attributes and the Guards of the Method.
+// The Object is known for the Methods of the root folders.
 func (f *configFile) authorizeSKS(ctx context.Context, h *SecurityKeyService, op pubsubsec.Operation, gid string, method uint32) ua.StatusCode {
 	c := sksCaller(ctx)
 	if err := h.ks.Authorize(ctx, c, op, gid); err != nil {
@@ -73,10 +73,19 @@ func (f *configFile) authorizeSKS(ctx context.Context, h *SecurityKeyService, op
 		return ua.StatusBadSessionIDInvalid
 	}
 	mid := ua.NewNumericNodeID(0, method)
-	if sc := f.m.s.cfg.accessController.CheckCall(ctx, sess.handle(), mid); sc != ua.StatusOK {
+	var oid *ua.NodeID
+	switch method {
+	case id.PublishSubscribeSecurityGroupsAddSecurityGroup, id.PublishSubscribeSecurityGroupsRemoveSecurityGroup:
+		oid = ua.NewNumericNodeID(0, id.PublishSubscribeSecurityGroups)
+	case id.PublishSubscribeKeyPushTargetsAddPushTarget, id.PublishSubscribeKeyPushTargetsRemovePushTarget:
+		oid = ua.NewNumericNodeID(0, id.PublishSubscribeKeyPushTargets)
+	}
+	if sc := f.m.s.mayCall(ctx, sess, oid, mid); sc != ua.StatusOK || oid == nil {
 		return sc
 	}
-	return accessRestrictionsFor(channelsec.FromContext(ctx, c.SecurityMode), f.m.s.Node(mid))
+	sc, done := f.m.s.guardCall(ctx, sess, oid, mid)
+	done()
+	return sc
 }
 
 func (h *SecurityKeyService) newUpdate(authorize func(pubsubsec.Operation, string, uint32) ua.StatusCode) *sksUpdate {

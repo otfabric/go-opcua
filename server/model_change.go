@@ -67,15 +67,12 @@ import (
 // program or the NodeSet sets the bit: the server does not set it on
 // EngineeringUnits, EURange or any other Property.
 
-// addressSpaceConfig holds the options of model change and namespace
-// defaults. The zero value is the default.
+// addressSpaceConfig holds the options of model change. The zero value is the default.
 type addressSpaceConfig struct {
 	// modelChangeOff: WithModelChangeEvents(false).
 	modelChangeOff bool
 	// nodeVersionOnAdd: WithNodeVersionOnAddNodes(true).
 	nodeVersionOnAdd bool
-	// modelDefaultsOff: WithModelDefaultPermissions(false).
-	modelDefaultsOff bool
 }
 
 // WithModelChangeEvents sets whether the server maintains the NodeVersion

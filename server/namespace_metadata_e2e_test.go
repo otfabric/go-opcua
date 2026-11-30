@@ -131,18 +131,28 @@ const modelDefaultsDoc = `<?xml version="1.0" encoding="utf-8"?>
   </UAVariable>
 </UANodeSet>`
 
-// TestModelDefaultsRestoreOverTheWire: the RolePermissions and
-// AccessRestrictions of a NodeSet Model apply to its nodes (Part 6 §F.2,
-// §F.3); WithModelDefaultPermissions(false) restores the old behaviour.
-func TestModelDefaultsRestoreOverTheWire(t *testing.T) {
+// TestModelDefaultsOverTheWire: the RolePermissions and AccessRestrictions of a
+// NodeSet Model apply to its nodes (Part 6 §F.2, §F.3), unless the application
+// sets others, for the namespace or for the node.
+func TestModelDefaultsOverTheWire(t *testing.T) {
 	t.Parallel()
+	operator := server.WithRoleMapper(func(ua.IdentityToken) []*ua.NodeID { return []*ua.NodeID{ua.RoleOperator.NodeID()} })
 	for _, tc := range []struct {
 		name string
 		opts []server.Option
+		set  func(t *testing.T, srv *server.Server, n *server.Node)
 		want ua.StatusCode
 	}{
-		{"model defaults", nil, ua.StatusBadSecurityModeInsufficient},
-		{"restored", []server.Option{server.WithModelDefaultPermissions(false)}, ua.StatusOK},
+		{"model defaults", nil, nil, ua.StatusBadUserAccessDenied},
+		{"model defaults, granted", []server.Option{operator}, nil, ua.StatusBadSecurityModeInsufficient},
+		{"other defaults", nil, func(t *testing.T, srv *server.Server, _ *server.Node) {
+			require.NoError(t, srv.SetNamespaceDefaults("urn:e2e:model", server.NamespaceDefaults{RolePermissions: []*ua.RolePermissionType{
+				{RoleID: ua.RoleAnonymous.NodeID(), Permissions: ua.PermissionTypeBrowse | ua.PermissionTypeRead}}}))
+		}, ua.StatusOK},
+		{"of the node", nil, func(t *testing.T, _ *server.Server, n *server.Node) {
+			permit(t, n, ua.RoleAnonymous, ua.PermissionTypeBrowse|ua.PermissionTypeRead)
+			restrict(t, n, 0)
+		}, ua.StatusOK},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -165,6 +175,10 @@ func TestModelDefaultsRestoreOverTheWire(t *testing.T) {
 				if ns.Name() == "urn:e2e:model" {
 					idx = ua.NewNumericNodeID(uint16(i), 1)
 				}
+			}
+			if tc.set != nil {
+				require.Equal(t, ua.StatusBadUserAccessDenied, readWire(ctx, t, c, idx).Status)
+				tc.set(t, srv, srv.Node(idx))
 			}
 			require.Equal(t, tc.want, readWire(ctx, t, c, idx).Status)
 			// The NamespaceMetadata from the Model, either way.

@@ -15,6 +15,7 @@ import (
 	"github.com/otfabric/go-opcua/id"
 	iamqp "github.com/otfabric/go-opcua/internal/amqp"
 	imqtt "github.com/otfabric/go-opcua/internal/mqtt"
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/amqpbroker"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/internal/testutil/mqttbroker"
@@ -183,8 +184,8 @@ func TestPubSub_BrokerTransportsServerToServer(t *testing.T) {
 	ab := psAMQPBroker(t, amqpbroker.Options{OnMessage: wire.onMessage, OnOpen: wire.onOpen})
 	ring := psRing(t, "sg")
 
-	pubSrv, pubURL := newServer(t, server.WithPubSub(nil, pubsub.WithKeySource("sg", ring)))
-	subSrv, subURL := newServer(t, server.WithPubSub(nil, pubsub.WithKeySource("sg", ring)))
+	pubSrv, pubURL := newServer(t, testutil.AdminRoles(), server.WithPubSub(nil, pubsub.WithKeySource("sg", ring)))
+	subSrv, subURL := newServer(t, testutil.AdminRoles(), server.WithPubSub(nil, pubsub.WithKeySource("sg", ring)))
 	pubNS := server.NewNodeNameSpace(pubSrv, "urn:pubsub:brokers:pub")
 	subNS := server.NewNodeNameSpace(subSrv, "urn:pubsub:brokers:sub")
 	ctx := context.Background()
@@ -442,7 +443,7 @@ func TestPubSub_RemoteConnectionValidation(t *testing.T) {
 	mb := mqttbroker.New(mqttbroker.Options{DisableV5: true, OnConnect: wire.onConnect})
 	require.NoError(t, mb.Start())
 	cleanup.Register(t, mb.Close)
-	srv, url := newServer(t, server.WithPubSub(nil))
+	srv, url := newServer(t, testutil.AdminRoles(), server.WithPubSub(nil))
 	ns := server.NewNodeNameSpace(srv, "urn:pubsub:remote-validation")
 	c := newClient(t, url)
 	rc := remote.New(c)

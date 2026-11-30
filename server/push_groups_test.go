@@ -968,11 +968,14 @@ func TestPushTransactionDiagnostics(t *testing.T) {
 	plain := s.sb.NewSession()
 	admin := s.sb.NewSession()
 	admin.roles = []*ua.NodeID{ua.RoleSecurityAdmin.NodeID()}
-	for nid := uint32(id.ServerConfigurationTransactionDiagnostics); nid <= id.ServerConfigurationTransactionDiagnosticsErrors; nid++ {
+	object := ua.NewNumericNodeID(0, id.ServerConfigurationTransactionDiagnostics)
+	require.Equal(t, ua.StatusBadUserAccessDenied, s.checkRead(context.Background(), plain, object))
+	require.Equal(t, ua.StatusOK, s.checkBrowse(context.Background(), admin, object))
+	for nid := uint32(id.ServerConfigurationTransactionDiagnostics) + 1; nid <= id.ServerConfigurationTransactionDiagnosticsErrors; nid++ {
 		require.Equal(t, ua.StatusBadUserAccessDenied, s.checkRead(context.Background(), plain, ua.NewNumericNodeID(0, nid)))
 		require.Equal(t, ua.StatusOK, s.checkRead(context.Background(), admin, ua.NewNumericNodeID(0, nid)))
 	}
-	require.Equal(t, ua.StatusOK, s.checkRead(context.Background(), plain, ua.NewNumericNodeID(0, id.ServerConfiguration)))
+	require.Equal(t, ua.StatusOK, s.checkBrowse(context.Background(), plain, ua.NewNumericNodeID(0, id.ServerConfiguration)))
 	require.Equal(t, ua.StatusOK, s.checkRead(context.Background(), plain, ua.NewStringNodeID(0, "x")))
 	var none *pushManager
 	require.Equal(t, ua.StatusOK, none.checkRead(plain, ua.NewNumericNodeID(0, id.ServerConfigurationTransactionDiagnosticsResult)))

@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/internal/testutil/fxtest"
 	"github.com/otfabric/go-opcua/internal/testutil/testport"
@@ -97,6 +98,7 @@ func buildAC(t *testing.T, name string, opts fxserver.ConnectionOptions, extra s
 		server.EnableAuthMode(ua.UserTokenTypeAnonymous),
 		server.ApplicationURI(uri),
 		server.WithPubSub(nil),
+		testutil.AdminRoles(),
 	}, srvOpts...)...)
 	require.NoError(t, err)
 	if pre != nil {

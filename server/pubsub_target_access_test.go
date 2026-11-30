@@ -79,7 +79,11 @@ func TestPubSubReaderTargetsChecks(t *testing.T) {
 	// A target in a namespace that does not exist.
 	s.cfg.accessController = DefaultAccessController{}
 	require.Equal(t, ua.StatusOK, s.checkTargetWrite(ctx, nil, &ua.FieldTargetDataType{TargetNodeID: ua.NewStringNodeID(99, "x"), AttributeID: ua.AttributeIDDisplayName}))
-	require.Equal(t, ua.StatusBadNotWritable, s.checkTargetWrite(ctx, nil, &ua.FieldTargetDataType{TargetNodeID: ua.NewNumericNodeID(0, id.Server), AttributeID: ua.AttributeIDNodeID}))
+	admin := s.sb.NewSession()
+	admin.roles = []*ua.NodeID{ua.RoleConfigureAdmin.NodeID()}
+	server := &ua.FieldTargetDataType{TargetNodeID: ua.NewNumericNodeID(0, id.Server), AttributeID: ua.AttributeIDNodeID}
+	require.Equal(t, ua.StatusBadNotWritable, s.checkTargetWrite(ctx, admin, server))
+	require.Equal(t, ua.StatusBadUserAccessDenied, s.checkTargetWrite(ctx, nil, server))
 }
 
 // TestPubSubAttributePermissions: the permission of the Attribute decides about
@@ -132,4 +136,59 @@ func TestPubSubAttributePermissions(t *testing.T) {
 	require.Equal(t, ua.StatusBadUserAccessDenied, published(0))
 	require.Equal(t, ua.StatusOK, target(ua.AttributeIDDisplayName))
 	require.Equal(t, ua.StatusOK, published(ua.AttributeIDDisplayName))
+}
+
+// TestPubSubAccessRestrictions: the AccessRestrictions of a target and of a
+// published variable apply to the channel of the client that configures them (Part
+// 3 §8.56).
+func TestPubSubAccessRestrictions(t *testing.T) {
+	s := newTestServer()
+	ns := NewNodeNameSpace(s, "urn:restricted")
+	n := ns.AddNewVariableStringNode("n", int32(1))
+	require.NoError(t, n.SetAttribute(ua.AttributeIDAccessRestrictions, DataValueFromValue(uint16(ua.AccessRestrictionTypeEncryptionRequired))))
+	m := &pubsubModel{s: s}
+	check := func(mode ua.MessageSecurityMode, want ua.StatusCode) {
+		t.Helper()
+		ctx := context.WithValue(context.Background(), methodCallerKey{}, &MethodCaller{SessionID: ua.NewStringNodeID(1, "gone"), SecurityMode: mode})
+		require.Equal(t, want, s.checkTargetWrite(ctx, nil, &ua.FieldTargetDataType{TargetNodeID: n.ID()}))
+		require.Equal(t, want, m.checkPublishedRead(ctx, &ua.PublishedVariableDataType{PublishedVariable: n.ID()}))
+	}
+	check(ua.MessageSecurityModeNone, ua.StatusBadSecurityModeInsufficient)
+	check(ua.MessageSecurityModeSign, ua.StatusBadSecurityModeInsufficient)
+	check(ua.MessageSecurityModeSignAndEncrypt, ua.StatusOK)
+}
+
+// TestActionMethod_Constraints: the Executable and UserExecutable Attributes and
+// the Guards decide about the Method of an Action (Part 3 §5.7).
+func TestActionMethod_Constraints(t *testing.T) {
+	f := newMethodObjects(t)
+	f.srv.cfg.accessController = DefaultAccessController{}
+	act := func() ua.StatusCode {
+		_, st := f.srv.callActionMethod(context.Background(), f.a.ID(), f.m.ID(), nil)
+		return st
+	}
+	require.Equal(t, ua.StatusOK, act())
+	require.NoError(t, f.m.SetAttribute(ua.AttributeIDUserExecutable, DataValueFromValue(false)))
+	require.Equal(t, ua.StatusBadUserAccessDenied, act())
+	require.NoError(t, f.m.SetAttribute(ua.AttributeIDExecutable, DataValueFromValue(false)))
+	require.Equal(t, ua.StatusBadNotExecutable, act())
+	require.NoError(t, f.m.SetAttribute(ua.AttributeIDExecutable, DataValueFromValue(true)))
+	require.NoError(t, f.m.SetAttribute(ua.AttributeIDUserExecutable, DataValueFromValue(true)))
+	require.Equal(t, ua.StatusOK, act())
+	f.srv.AddGuard(lockedCalls{})
+	require.Equal(t, ua.StatusBadLocked, act())
+}
+
+// lockedCalls is a Guard that refuses every call.
+type lockedCalls struct{}
+
+func (lockedCalls) CheckWrite(context.Context, *Session, *ua.NodeID) ua.StatusCode {
+	return ua.StatusOK
+}
+
+func (lockedCalls) CheckCall(_ context.Context, s *Session, _, _ *ua.NodeID) ua.StatusCode {
+	if s != nil {
+		return ua.StatusOK
+	}
+	return ua.StatusBadLocked
 }

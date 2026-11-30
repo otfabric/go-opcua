@@ -402,14 +402,14 @@ func TestMonitoredItemAccess_Reevaluate(t *testing.T) {
 func TestMonitoredItemAccess_SessionRoles(t *testing.T) {
 	f, _ := accessFixture(t)
 	nid := newRolePermissionsNode(t, f.srv)
-	f.sub.Session.setRoles([]*ua.NodeID{ua.RoleAuthenticatedUser.NodeID()})
+	f.sub.Session.setRoles([]*ua.NodeID{ua.RoleAnonymous.NodeID(), ua.RoleAuthenticatedUser.NodeID()})
 	item := f.add(1, nid, func(mi *MonitoredItem) {
 		mi.Req.ItemToMonitor.AttributeID = ua.AttributeIDUserRolePermissions
 	})
 	f.svc.ChangeNotification(nid)
 	require.Len(t, f.queued(item), 1)
 
-	f.sub.Session.setRoles([]*ua.NodeID{ua.RoleOperator.NodeID()})
+	f.sub.Session.setRoles([]*ua.NodeID{ua.RoleAnonymous.NodeID()})
 	f.svc.reevaluate(ofSession(f.sub.Session))
 	require.Eventually(t, func() bool {
 		f.svc.Mu.Lock()
@@ -419,7 +419,7 @@ func TestMonitoredItemAccess_SessionRoles(t *testing.T) {
 	out, _ := f.svc.DrainQueuedNotifications(f.sub.ID, 0)
 	require.Len(t, out, 1)
 	for _, rp := range rolePermissionsOf(t, out[0].Value) {
-		require.True(t, rp.RoleID.Equal(ua.RoleOperator.NodeID()))
+		require.True(t, rp.RoleID.Equal(ua.RoleAnonymous.NodeID()))
 	}
 }
 
@@ -627,6 +627,7 @@ func TestAuditEvents_AccessRights(t *testing.T) {
 		mi.Req.ItemToMonitor.AttributeID = ua.AttributeIDEventNotifier
 	})
 	f.srv.eventItems.register(item.ID, &EventMonitoredItem{})
+	f.sub.Session.setRoles(adminRoles())
 	audit := &BaseEvent{EventType: ua.NewNumericNodeID(0, id.AuditEventType), audit: true}
 	emit := func() {
 		f.srv.deliverToItem(item, audit, false, false)

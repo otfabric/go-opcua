@@ -111,11 +111,11 @@ func WithPubSub(cfg *ua.PubSubConfigurationDataType, opts ...pubsub.Option) Opti
 // Bad status to answer it with.
 type PubSubAuthorizer func(ctx context.Context, caller *MethodCaller, method string) ua.StatusCode
 
-// WithPubSubAuthorizer restricts the PubSub configuration methods. Without
-// it every session the AccessController allows to call them (CheckCall) may
-// call them, as with open62541; the RBACAccessController allows them to
-// ConfigureAdmin only (the RolePermissions of AddConnection in the standard
-// NodeSet, given to every configuration method).
+// WithPubSubAuthorizer restricts the PubSub configuration methods. They have
+// the RolePermissions of AddConnection in the standard NodeSet, which grant
+// Call to ConfigureAdmin: a session needs that Role ([WithRoleMapper],
+// [WithRoleManagement]) and the AccessController (CheckCall) to allow the call.
+// The authorizer decides about the calls that these allow.
 //
 // Whatever the authorizer, a session that configures a reader must be
 // allowed to write its TargetVariables (CheckWrite and AccessLevel for the
@@ -166,8 +166,18 @@ func (s *Server) PubSub() *pubsub.PubSub {
 // a PublishedActionMethod, like the Call service does but without a
 // session: the request was authorized by the security of the writer group.
 // The handler finds no MethodCaller in its context;
-// pubsub.ActionInvocationFrom tells the request it serves.
+// pubsub.ActionInvocationFrom tells the request it serves. The Executable and
+// UserExecutable Attributes (Part 3 §5.7) and the Guards, which get no session,
+// decide about it as about any call.
 func (s *Server) callActionMethod(ctx context.Context, objectID, methodID *ua.NodeID, inputs []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+	if st := s.executable(s.calledMethods(objectID, methodID)); st != ua.StatusOK {
+		return nil, st
+	}
+	st, done := s.guardCall(ctx, nil, objectID, methodID)
+	defer done()
+	if st != ua.StatusOK {
+		return nil, st
+	}
 	res := (&MethodService{srv: s}).callMethod(ctx, &ua.CallMethodRequest{ObjectID: objectID, MethodID: methodID, InputArguments: inputs})
 	return res.OutputArguments, res.StatusCode
 }

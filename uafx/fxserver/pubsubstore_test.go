@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/internal/testutil/fxtest"
 	"github.com/otfabric/go-opcua/pubsub"
@@ -175,7 +176,7 @@ func TestPubSubStoreCoexistenceErrors(t *testing.T) {
 	require.Equal(t, []string{"Extra"}, conns)
 
 	// A store that does not load fails EnableConnections.
-	srv := newServer(t, server.WithPubSub(nil), server.WithPubSubStore(failingStore{}))
+	srv := newServer(t, testutil.AdminRoles(), server.WithPubSub(nil), server.WithPubSubStore(failingStore{}))
 	ns, _, err := fxtest.PrepareConnections(srv)
 	require.NoError(t, err)
 	_, err = fxserver.EnableConnections(srv, ns, fxserver.ConnectionOptions{Interval: time.Millisecond})

@@ -765,9 +765,10 @@ they are connected to ([pubsub.md](pubsub.md#push-model); Part 14 §8.6).
   `OpDisconnectSecurityGroup` for each SecurityGroup. The default Authorizer
   allows every user that is not anonymous; use
   `security.RequireRoles(ua.RoleSecurityKeyServerAdmin.NodeID())`, the Role
-  of §8.8, or an Authorizer of your own. With an `RBACAccessController` the
-  Methods also have the RolePermissions of AddPushTarget
-  (SecurityKeyServerAdmin) on every Object. The same holds for the Methods
+  of §8.8, or an Authorizer of your own. The
+  Methods have the RolePermissions of AddPushTarget
+  (SecurityKeyServerAdmin) on every Object, which the server checks before
+  the Authorizer. The same holds for the Methods
   of SecurityGroups and their folders (§8.4, §8.5; operations
   `OpAddSecurityGroup`, `OpRemoveSecurityGroup`,
   `OpConfigureSecurityGroupFolders`, `OpInvalidateKeys`,
@@ -1052,7 +1053,7 @@ type AccessController interface {
 
 ```go
 type RoleBasedAC struct {
-    server.DefaultAccessController // allows Read, Browse and Call
+    server.DefaultAccessController // adds no checks to Read, Browse and Call
     adminNodes map[string]bool
 }
 
@@ -1080,9 +1081,11 @@ s, err := server.New(
 
 `server.Session` is the session of the request, nil without one: `ID()`, `Identity()` (the user identity token as the client sent it), `Roles()` (see [the roles of a session](#the-roles-of-a-session)) and `ClientCertificate()`. It does not expose the AuthenticationToken or the nonces.
 
-The `DefaultAccessController` allows all operations. Override it to enforce your security model.
+The server checks an operation against the AccessRestrictions of the node (Part 3 §5.2.11), its RolePermissions (§5.2.9), the `AccessController`, the AccessLevel, WriteMask or Executable, and the Guards; all of them have to allow it. RolePermissions are those of the node or else the DefaultRolePermissions of its namespace (§4.9.3), and are enforced under every `AccessController`: "If this Attribute is available for a Node, then Client access to the Node shall be limited to the Permissions granted by this Attribute and any AccessLevels or AccessRestrictions that are set". A controller narrows the access; it never grants what the RolePermissions refuse. A node with neither is up to the controller. See [RolePermissions: what to configure](#rolepermissions-what-to-configure).
 
-Each Attribute has a permission (Part 3 §8.55), which the `RBACAccessController` checks in Read, Write, Query and the monitored items:
+The `DefaultAccessController` adds no checks of its own. Override it to enforce your security model.
+
+Each Attribute has a permission (Part 3 §8.55), which the server checks in Read, Write, Query and the monitored items:
 
 | Attribute | Read | Write |
 |---|---|---|
@@ -1091,7 +1094,9 @@ Each Attribute has a permission (Part 3 §8.55), which the `RBACAccessController
 | Historizing | Browse | WriteHistorizing |
 | others | Browse | WriteAttribute |
 
-An own `AccessController` is asked `CheckRead` and `CheckWrite` for every Attribute, unless it implements `AttributeAccessController` (`CheckReadAttribute`, `CheckWriteAttribute`), which is asked for the Attributes other than the Value; it can delegate to `RBACAccessController.Attributes()`. A type that embeds an `RBACAccessController` is an own one.
+An own `AccessController` is asked `CheckRead` and `CheckWrite` for every Attribute, unless it implements `AttributeAccessController` (`CheckReadAttribute`, `CheckWriteAttribute`), which is asked for the Attributes other than the Value; it can delegate to `RBACAccessController.Attributes()`. A type that embeds an `RBACAccessController` is an own one; the embedded controller has to allow the Attribute as well, as `RBACAccessController.Attributes()` does.
+
+A call needs the Call permission of the Object (or ObjectType) and of the Method (Part 3 §8.55), the AccessRestrictions of both and the Executable and UserExecutable of the Method. "Independent of the methodId parameter, the RolePermissions are always verified with the Method Node that is the target of a HasComponent from the Node defined by objectId" (Part 4 §5.12.2.2). `CheckCall` gets the Method only; an `AccessController` that implements `MethodAccessController` is asked `CheckCallMethod` with the Object as well, and both have to allow the call.
 
 The Browse permission is that "to see the references to and from the Node" (Part 3 §8.55): Browse, BrowseNext, TranslateBrowsePathsToNodeIds and Query neither return nor follow a Reference to a node that `CheckBrowse` denies, or whose AccessRestrictions with ApplyRestrictionsToBrowse (§8.56) the channel does not fulfil. `CheckBrowse` is called for each of these nodes. A path that leads through such a node is `Bad_NoMatch`; one that starts at it has the status of browsing it.
 
@@ -1104,11 +1109,13 @@ Data monitored items have the rights of the session and channel their subscripti
 
 Event monitored items deliver the events that the session may receive:
 
-- "A Client only receives an Event if this bit is set on the Node identified by the EventTypeId field and on the Node identified by the SourceNode field" (Part 3 §8.55, ReceiveEvents): the `RBACAccessController` checks both for every event. A node without RolePermissions, also by the defaults of its namespace, grants it, as does a SourceNode that is null or not in the address space. An `AccessController` of your own does this with `EventSourceAccessController` (`CheckReceiveEventsFrom`); without it every session receives every event, audit events excepted (`EventAccessController`).
+- "A Client only receives an Event if this bit is set on the Node identified by the EventTypeId field and on the Node identified by the SourceNode field" (Part 3 §8.55, ReceiveEvents): the server checks both for every event. A node without RolePermissions, also by the defaults of its namespace, grants it, as does a SourceNode that is null or not in the address space. An `AccessController` of your own withholds more with `EventSourceAccessController` (`CheckReceiveEventsFrom`), or of the audit events with `EventAccessController`.
+- The AccessRestrictions of the EventType and of the SourceNode, their own or the DefaultAccessRestrictions of their namespaces, apply to the events as those of the EventNotifier do, under every `AccessController`: an event is for the Sessions whose channel fulfils all three, when it occurs, when it is put into a Publish response, when Republish sends that again and in a HistoryRead. A null SourceNode, or one that is not in the address space, restricts nothing. This is a deliberate interpretation of Part 3 §8.55 and §8.56 with Part 2 §3.1.1: ReceiveEvents is a permission of the nodes that the EventType and SourceNode fields identify, the restrictions of a node apply to all its permissions but Browse, and "Operations can only be performed on a Node if the Client has the necessary Permissions and has satisfied all of the AccessRestrictions".
+- An audit event is one that the server reports as such or whose EventType is the AuditEventType or a subtype, also of another namespace. An `EventAccessController` is asked for each. A type without RolePermissions of its own also needs those of the nearest supertype that has some: "the ability to subscribe for Audit Events is restricted to appropriate users and/or applications" (Part 2 §4.14.1).
 - The AccessRestrictions of the notifier (§8.56) hold for its event items: CreateMonitoredItems answers `Bad_SecurityModeInsufficient`, and a notifier that gets them later delivers nothing over a channel that does not fulfil them.
 - Both are checked when the event occurs, when it goes into a Publish response, and when a message is sent again (Republish).
 
-The history of a node needs its own permissions (Part 3 §8.55), under the `RBACAccessController` and an `AccessController` with `HistoryAccessController`:
+The history of a node needs its own permissions (Part 3 §8.55), which the server checks; an `AccessController` with `HistoryAccessController` is asked for them too:
 
 | Operation | Permission |
 |---|---|
@@ -1118,11 +1125,11 @@ The history of a node needs its own permissions (Part 3 §8.55), under the `RBAC
 | HistoryUpdate: Update | InsertHistory and ModifyHistory |
 | HistoryUpdate: deletes | DeleteHistory |
 
-Any other controller is asked `CheckRead` for a HistoryRead and `CheckWrite` for a HistoryUpdate; one that embeds an `RBACAccessController` can return the checks of `RBACAccessController.History()`. The events of a HistoryRead are those that the session may receive live: ReceiveEvents on their EventType and SourceNode, or what the `EventSourceAccessController` says.
+Any other controller is asked `CheckRead` for a HistoryRead and `CheckWrite` for a HistoryUpdate; one that embeds an `RBACAccessController` also needs what `RBACAccessController.History()` says. The events of a HistoryRead are those that the session may receive live: ReceiveEvents on their EventType and SourceNode, or what the `EventSourceAccessController` says.
 
-UserAccessLevel, UserWriteMask and UserExecutable are read with what the session may do (Part 3 §5.6.2, §5.2.8, §5.7), in Read, monitored items and Query: what the node stores for every user, without the bits whose permission the session lacks. That holds for the `RBACAccessController` and for an `AccessController` that implements `AttributeAccessController` or `HistoryAccessController`, which is asked for each of them; any other controller is not, and every session reads what the node stores.
+UserAccessLevel, UserWriteMask and UserExecutable are read with what the session may do (Part 3 §5.6.2, §5.2.8, §5.7), in Read, monitored items and Query: what the node stores for every user, without the bits whose permission the RolePermissions do not give the session. The `RBACAccessController` and an `AccessController` that implements `AttributeAccessController` or `HistoryAccessController` are asked for each of them as well; any other controller is not. A `CallPrivilege` does not show in UserExecutable.
 
-Reading the UserRolePermissions Attribute of a node (with Read, a monitored item or Query) returns the entries of its RolePermissions for the roles of the session only (Part 3 §5.2.10); a request without a session has the Anonymous role, as for the `RBACAccessController`. RolePermissions lists every role.
+Reading the UserRolePermissions Attribute of a node (with Read, a monitored item or Query) returns the entries of its RolePermissions for the roles of the session only (Part 3 §5.2.10); a request without a session has the Anonymous role. RolePermissions lists every role.
 
 ### The roles of a session
 
@@ -1164,10 +1171,7 @@ ApplicationsExclude and EndpointsExclude. What it means for security:
   administrators through an encrypted channel" (§4.4.1). The Methods and
   the Writes check it themselves. Browse and Read of the Properties follow
   the RolePermissions (SecurityAdmin) and AccessRestrictions (signed and
-  encrypted) of the NodeSet: use the `RBACAccessController`, or an
-  `AccessController` of your own that keeps the Properties from other
-  users; the `DefaultAccessController` lets every session on an encrypted
-  channel read them.
+  encrypted) of the NodeSet.
 - An EndpointsExclude entry with SignAndEncrypt also excludes the opc.https
   endpoint of its policy, whose mode is Sign (Part 6 §7.4.1) and was
   SignAndEncrypt before v1.43.0.
@@ -1220,15 +1224,96 @@ Protected are the nodes for which the document does not tell who may write them,
 - the nodes of namespace 0, and nodes with a BrowseName of namespace 0 or of another model of the OPC Foundation (a namespace below `http://opcfoundation.org/UA/`): the declarations, status, capabilities and configuration of DI, UAFX and the others, and the Properties of Roles;
 - types and the nodes of type definitions. A Mandatory child that AddNodes makes of an InstanceDeclaration begins with its attributes and is closed too. So is a node with a parent that the server does not have, as that may be a type;
 - variables of SelectionListType, whose RestrictToList (OPC 10000-5 §7.18) the application enforces;
-- nodes with RolePermissions, of their own or the default ones of their Model, when the server has the `DefaultAccessController`, which does not enforce them.
+- nodes with RolePermissions, of their own or the default ones of their Model, when the server has the `DefaultAccessController`, or a type that embeds it: the application opens them.
 
 To open a protected node, set the attribute in the NodeSet (`UserAccessLevel="3"`) or with `Node.SetAttribute`, or take the writes with `Node.SetValueWriter`. The AccessController, AccessRestrictions and OperationGuards, such as the Locks of a ControlGroup, apply to every node.
 
-The `DefaultAccessController` lets every session write what the node allows. So does the `RBACAccessController` for a node without RolePermissions in a namespace without default ones. A server whose NodeSet has writable variables of the application needs an AccessController that restricts them, or `UserAccessLevel="1"`.
+The `DefaultAccessController` and the `RBACAccessController` let every session write what a node allows that has no RolePermissions, in a namespace without default ones. A server whose NodeSet has writable variables of the application needs an AccessController that restricts them, or `UserAccessLevel="1"`.
+
+### RolePermissions: what to configure
+
+From v1.43.0 the RolePermissions and DefaultRolePermissions limit every session, also under the `DefaultAccessController` and an `AccessController` of your own; there is no option to turn that off. Nodes of the application that have no RolePermissions, in a namespace without default ones, behave as before.
+
+Where they come from: the NodeSet of namespace 0 and the NodeSets of the OPC Foundation, NodeSets the application imports (and the default ones of their `Model`), `Node.SetAttribute(ua.AttributeIDRolePermissions, …)`, `Server.SetNamespaceDefaults`, and Writes of administrators.
+
+What needs a Role, with the NodeSets that the library ships:
+
+| Function | Role |
+|---|---|
+| PubSub configuration Methods and the PubSubConfiguration file, and the UAFX connections that configure PubSub for the client | ConfigureAdmin |
+| SKS: the Methods of SecurityGroups, PubSubKeyPushTargets and their folders | SecurityKeyServerAdmin |
+| SKS: SetSecurityKeys | SecurityKeyServerPush or SecurityKeyServerAdmin |
+| Push certificate management (ServerConfiguration, CertificateGroups, TrustLists) | SecurityAdmin |
+| RoleSet: the Roles, their Properties and Methods | SecurityAdmin |
+| KeyCredentials (`WithKeyCredentials`, `WithManagedKeyCredentials`): the nodes | SecurityAdmin, ConfigureAdmin |
+| KeyCredentials: the Methods | SecurityAdmin |
+| Receiving audit events | SecurityAdmin |
+| Reading the RolePermissions of a node, where it says who may; DefaultRolePermissions | SecurityAdmin, ConfigureAdmin |
+| GDS: certificate requests, revocation | CertificateAuthorityAdmin, or the application itself |
+| Node management on nodes with RolePermissions or in a namespace with default ones | a Role with AddNode, DeleteNode, AddReference, RemoveReference |
+
+An Authorizer (`PushManagement.Authorizer`, `RoleManagement.Authorizer`, `WithPubSubAuthorizer`, that of the KeyService) decides about the calls that the RolePermissions allow: it no longer suffices alone. Nor do the RolePermissions: a call that the Authorizer refuses is refused whatever Role the session has.
+
+To keep an intended access:
+
+1. Give the users the Role: `WithRoleMapper`, or `WithRoleManagement` and `Server.RoleSet().AddIdentity`. A `RoleMapper` adds to what it returned before:
+
+   ```go
+   server.WithRoleMapper(func(tok ua.IdentityToken) []*ua.NodeID {
+       roles := server.DefaultRoleMapper(tok)
+       if u, ok := tok.(*ua.UserNameIdentityToken); ok && isAdmin(u.UserName) {
+           roles = append(roles, ua.RoleConfigureAdmin.NodeID(), ua.RoleSecurityAdmin.NodeID())
+       }
+       return roles
+   })
+   ```
+
+2. Or let a node grant more: `Node.SetAttribute` of RolePermissions, for one node, or `Server.SetNamespaceDefaults` for the nodes of a namespace of the application, or of an imported NodeSet, that have none of their own: it takes the place of the defaults of the `Model`, which always apply otherwise. The RolePermissions of a node replace the default ones. Keep the entries of administrators:
+
+   ```go
+   n := srv.Node(method)
+   av, err := n.Attribute(ua.AttributeIDRolePermissions)
+   if err != nil {
+       return err // the node has none, and needs none
+   }
+   perms := append([]*ua.ExtensionObject(nil), av.Value.Value.Value().([]*ua.ExtensionObject)...)
+   perms = append(perms, ua.NewExtensionObject(&ua.RolePermissionType{
+       RoleID:      commissioner, // a Role of the application, see AddRole, or of the RoleMapper
+       Permissions: ua.PermissionTypeBrowse | ua.PermissionTypeCall,
+   }))
+   return n.SetAttribute(ua.AttributeIDRolePermissions, server.DataValueFromValue(perms))
+   ```
+
+   Call needs the permission on the Object of the Method as well, when that has RolePermissions.
+3. For a privilege that is no Role, such as the ApplicationSelfAdmin of Part 12 §7.2, `Server.SetCallPrivilege` names a function that decides about the calls of one Method that its RolePermissions refuse. The GDS uses it.
+
+An application with an Authorizer of its own does both: the RoleMapper gives its users the Role, or the RolePermissions name the Role of the application, and the Authorizer goes on deciding. `ExampleWithRoleMapper`, `ExampleNode_SetAttribute_rolePermissions` and `ExampleServer_SetNamespaceDefaults` (`server/example_access_test.go`) are the code.
+
+**Roles of the application.** "Implementors can add additional Roles that have privileges equivalent to the Roles specified" (OPC 10000-6 §F.3); OPC 10000-14 §8.8 expects "different custom Roles ... for different SecurityGroups". Where the server itself asks for a well-known Role, this is how another one takes its place:
+
+| Function | The other Role |
+|---|---|
+| PubSub configuration, SKS administration, SetSecurityKeys | Call in the RolePermissions of the Methods; the Authorizer has to allow the caller |
+| GetSecurityKeys | Call in the RolePermissions of the SecurityGroup (`SecurityGroupConfig.RolePermissions`), and of its Object if that has any: access to the SKS gives the keys of no such group |
+| Push management, role management | Call in the RolePermissions of the Methods, and `PushManagement.Authorizer`, `RoleManagement.Authorizer`; without an Authorizer it is SecurityAdmin alone |
+| RequestServerStateChange, the KeyCredential Methods | Call in the RolePermissions of the Method, beyond those of the NodeSet |
+| SessionSecurityDiagnosticsArray and the security diagnostics of other sessions; TransactionDiagnostics | Read in the RolePermissions of the Variable |
+| EnabledFlag of the diagnostics | Write in its RolePermissions |
+| GDS administration | none: map the users to DiscoveryAdmin or CertificateAuthorityAdmin, as Call on a Method of the Directory is also what an application needs that manages itself |
+
+Anonymous, AuthenticatedUser and TrustedApplication never take the place of an administrator where the server itself asks for the Role, from RequestServerStateChange to EnabledFlag (§F.3: they "shall not be granted more access").
+
+**Removing RolePermissions.** An empty array removes those of a node (OPC 10000-3 §5.2.9) and the defaults of its namespace apply. What the NodeSet of the node requires stays: "the RolePermissions are the minimum requirements" (§F.3). Such a node needs both, and its AccessRestrictions stay whatever is written ("shall not have that restriction removed"). A node without RolePermissions in its NodeSet, in a namespace without defaults, is unconfigured again. After `RemoveRole`, a node that only the removed Role had RolePermissions for grants nobody anything, until new ones are written.
+
+To narrow the access, set RolePermissions or an `AccessController`. `NewRBACAccessController` is still the one for node management that needs explicit permissions.
+
+Before upgrading, look for what the sessions of the deployment do in the table above, and for NodeSets with `RolePermissions`: a Client without the Role gets `Bad_UserAccessDenied`, does not see the References to nodes it may not browse, and does not receive the events.
 
 ### Node Management
 
-AddNodes, AddReferences, DeleteNodes and DeleteReferences are off unless the server is created with `server.EnableNodeManagement()` (`Bad_ServiceUnsupported` otherwise). When enabled, an AccessController that implements `NodeManagementAccessController` decides each operation (`RBACAccessController`: the DeleteNode, AddReference and RemoveReference permissions, granted explicitly; AddNodes needs AddNode in the DefaultRolePermissions of the namespace of the new node, and AddReference of the parent); any other controller is asked `CheckWrite` for the changed node, and namespace 0 cannot be changed. See the [server guide](server-guide.md#dynamic-node-management).
+AddNodes, AddReferences, DeleteNodes and DeleteReferences are off unless the server is created with `server.EnableNodeManagement()` (`Bad_ServiceUnsupported` otherwise). When enabled, the RolePermissions decide under every AccessController: AddReference of the parent and AddNode in the DefaultRolePermissions of the namespace of the new node for AddNodes, DeleteNode, AddReference and RemoveReference for the others (Part 3 §8.55). Then an AccessController that implements `NodeManagementAccessController` decides each operation (`RBACAccessController`: the DeleteNode, AddReference and RemoveReference permissions, granted explicitly; AddNodes needs AddNode in the DefaultRolePermissions of the namespace of the new node, and AddReference of the parent); any other controller is asked `CheckWrite` for the changed node, and namespace 0 cannot be changed. Namespace 0 needs these permissions under every `NodeManagementAccessController`. See the [server guide](server-guide.md#dynamic-node-management).
+
+The node at the other end of a Reference is authorized as well where that end changes: AddReferences, DeleteReferences with deleteBidirectional and DeleteNodes with deleteTargetReferences need AddReference or RemoveReference of it, if it has RolePermissions (Part 3 §8.55), and CheckWrite of it under an `AccessController` that is no `NodeManagementAccessController`, outside of namespace 0. DeleteNodes leaves a Reference that the user may not remove, and answers `Uncertain_ReferenceNotDeleted` (Part 4 §5.8.4). The AccessRestrictions of these nodes apply (Part 3 §8.56), and the Guards are asked CheckWrite for each, so that a locked element is not changed by other clients.
 
 ---
 

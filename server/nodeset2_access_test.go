@@ -246,6 +246,7 @@ func TestImportNodeSet_ProtectedNodes(t *testing.T) {
 		"pointer":  func(*Server) AccessController { return &DefaultAccessController{} },
 		"rbac":     func(s *Server) AccessController { return NewRBACAccessController(s) },
 		"embedded": func(*Server) AccessController { return struct{ DefaultAccessController }{} },
+		"own":      func(*Server) AccessController { return struct{ AccessController }{DefaultAccessController{}} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			srv := newTestServer()
@@ -260,7 +261,7 @@ func TestImportNodeSet_ProtectedNodes(t *testing.T) {
 			}
 			// RolePermissions that the controller enforces, or that it alone
 			// decides about.
-			check(t, srv, 30, name == "rbac" || name == "embedded")
+			check(t, srv, 30, name == "rbac" || name == "own")
 
 			// Another document that adds to the type.
 			require.NoError(t, srv.ImportNodeSetXML(accessNodeSet("urn:test:access", "",
