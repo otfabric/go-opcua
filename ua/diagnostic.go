@@ -11,8 +11,9 @@ import (
 // against the string table of its response (Part 4 §7.12): the members of a
 // DiagnosticInfo are indexes into ResponseHeader.StringTable.
 type Diagnostic struct {
-	// SymbolicID is the symbolic id of the status, e.g. "BadNodeIdUnknown",
-	// in the namespace NamespaceURI.
+	// SymbolicID identifies a vendor specific error or condition in the
+	// namespace NamespaceURI. A standard StatusCode has none, but some servers
+	// give its name, e.g. "BadNodeIdUnknown".
 	SymbolicID   string
 	NamespaceURI string
 	// LocalizedText is a human readable description in the locale Locale.

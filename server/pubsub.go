@@ -361,25 +361,9 @@ func (s *Server) writeTarget(t *ua.FieldTargetDataType, dv *ua.DataValue) ua.Sta
 	}
 	cp := *dv
 	if t.WriteIndexRange != "" {
-		// As by the Write service: "Bad_IndexRangeInvalid is only used for
-		// invalid syntax of the NumericRange. All other invalid requests with
-		// a valid syntax shall result in Bad_IndexRangeNoData" (Part 4 §7.27).
-		if _, err := ua.ParseNumericRanges(t.WriteIndexRange); err != nil {
-			return ua.StatusBadIndexRangeInvalid
-		}
-		if attr != ua.AttributeIDValue {
-			return ua.StatusBadWriteNotSupported // Part 4 §5.11.4.2
-		}
-		cur := ns.Attribute(t.TargetNodeID, ua.AttributeIDValue)
-		switch {
-		case cur != nil && cur.Status == ua.StatusBadNodeIDUnknown:
-			return cur.Status
-		case cur == nil || cur.Value == nil || isBad(cur.Status):
-			return ua.StatusBadIndexRangeNoData
-		}
-		merged, sc := ua.MergeVariantWrite(cur.Value, t.WriteIndexRange, cp.Value)
-		if sc != ua.StatusOK {
-			return sc
+		merged, st := mergeRange(ns, t.TargetNodeID, attr, t.WriteIndexRange, cp.Value)
+		if st != ua.StatusOK {
+			return st
 		}
 		cp.Value = merged
 	}

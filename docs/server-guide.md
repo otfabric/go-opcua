@@ -141,8 +141,8 @@ them (Part 4 §7.12, §7.32): for a failed service the `ServiceDiagnostics` of
 the header, for failed operations one `DiagnosticInfo` per operation in the
 `DiagnosticInfos` of the response (an empty array when every operation
 succeeded). The strings are in the `StringTable` of the header. A
-DiagnosticInfo carries what the mask asks for: the symbolic id of the status
-in `http://opcfoundation.org/UA/`, its description (locale `en`), as
+DiagnosticInfo carries what the mask asks for: the description of the status
+(locale `en`; a StatusCode has no SymbolicId, Part 4 §7.12), as
 AdditionalInfo the operation in terms of the request (NodeId and attribute,
 subscription or monitored item id, method and object), and for a failed
 method call the first failed input argument as inner status, with a
@@ -1792,6 +1792,18 @@ _ = s.EmitBaseEvent(pumpID, &server.BaseEvent{ /* ... */ })
   §5.4.2): its WhereClause selects the events stored, its SelectClauses the fields
   (EventId, EventType, SourceNode, Time and ReceiveTime always). Clients reading a field that is
   not stored get `Bad_NoData` for it. Without a filter whole events are stored.
+- A field of an `UpdateEventDetails` that the filter does not store or the EventType
+  does not declare is ignored: `Good_DataIgnored`, with the index and the name of the
+  field in the DiagnosticInfo of the event (Part 11 §6.9.4.2), as is a field of the
+  wrong type (`Bad_InvalidArgument`).
+- An Insert or Update needs the SelectClauses EventType, Time and every Mandatory
+  field of the EventTypes of its events and their supertypes, nested ones too, that is
+  configured to be stored (Part 11 §6.9.4.2, §6.9.4.4): those of the SelectClauses of
+  `EventHistoryOptions.Filter`, every field without a filter, and only those the
+  provider names where it implements `EventHistoryFields`. Else the result is
+  `Bad_ArgumentsMissing`, and nothing is written. The value may be null for the
+  default. EventId (generated), SourceNode and SourceName (recommended) may be left
+  out. A Replace needs the EventId and replaces the fields it gives (§6.9.4.3).
 - Reads follow Part 11 §6.5.2: the time range and its direction, `NumValuesPerNode`
   counting the events the WhereClause passes, session-bound continuation points that
   resume after the last event returned (events added meanwhile appear in later pages,

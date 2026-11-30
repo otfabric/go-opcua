@@ -130,7 +130,8 @@ func diagCases() []diagCase {
 
 // TestAddDiagnostics_Operations verifies the operation DiagnosticInfos of
 // every service: one per operation once one of them failed, the failed one
-// with its symbolic id and the operation in terms of the request.
+// with the description of its status, which has no symbolicId (Part 4 §7.12),
+// and the operation in terms of the request.
 func TestAddDiagnostics_Operations(t *testing.T) {
 	for _, tc := range diagCases() {
 		t.Run(tc.name, func(t *testing.T) {
@@ -142,8 +143,8 @@ func TestAddDiagnostics_Operations(t *testing.T) {
 			require.Nil(t, hdr.Diagnostic(infos[0]))
 			d := hdr.Diagnostic(infos[1])
 			require.NotNil(t, d)
-			require.NotEmpty(t, d.SymbolicID)
-			require.Equal(t, uaNamespaceURI, d.NamespaceURI)
+			require.Empty(t, d.SymbolicID)
+			require.Empty(t, d.NamespaceURI)
 			require.NotEmpty(t, d.LocalizedText)
 			require.Equal(t, "en", d.Locale)
 			require.Contains(t, d.AdditionalInfo, tc.info)
@@ -157,12 +158,12 @@ func TestAddDiagnostics_Operations(t *testing.T) {
 func TestAddDiagnostics_NoRequest(t *testing.T) {
 	for _, tc := range diagCases() {
 		t.Run(tc.name, func(t *testing.T) {
-			other := &ua.CloseSessionRequest{RequestHeader: &ua.RequestHeader{ReturnDiagnostics: ua.OperationLevelSymbolicID}}
+			other := &ua.CloseSessionRequest{RequestHeader: &ua.RequestHeader{ReturnDiagnostics: ua.OperationLevelLocalizedText}}
 			addDiagnostics(other, tc.resp)
 			infos := tc.infos()
 			require.Len(t, infos, 2)
 			d := tc.resp.Header().Diagnostic(infos[1])
-			require.NotEmpty(t, d.SymbolicID)
+			require.NotEmpty(t, d.LocalizedText)
 			require.Empty(t, d.AdditionalInfo)
 		})
 	}
@@ -184,6 +185,10 @@ func TestAddDiagnostics_Bits(t *testing.T) {
 	r = mk(ua.ServiceLevelAll) // service bits only: the service was good
 	require.Nil(t, r.ResponseHeader.ServiceDiagnostics)
 	require.Nil(t, r.DiagnosticInfos)
+
+	r = mk(ua.OperationLevelSymbolicID) // no symbolicId for a StatusCode (Part 4 §7.12)
+	require.Empty(t, r.DiagnosticInfos)
+	require.Nil(t, r.ResponseHeader.StringTable)
 
 	r = mk(ua.OperationLevelLocalizedText)
 	d := r.ResponseHeader.Diagnostic(r.DiagnosticInfos[0])
@@ -228,7 +233,8 @@ func TestAddDiagnostics_Service(t *testing.T) {
 		addDiagnostics(tc.req, resp)
 		d := resp.ResponseHeader.ServiceDiagnostic()
 		require.NotNil(t, d, tc.st.Error())
-		require.NotEmpty(t, d.SymbolicID)
+		require.Empty(t, d.SymbolicID)
+		require.NotEmpty(t, d.LocalizedText)
 		require.Contains(t, d.AdditionalInfo, tc.info)
 	}
 
@@ -266,10 +272,10 @@ func TestAddDiagnostics_Call(t *testing.T) {
 	addDiagnostics(req, resp)
 	require.Len(t, resp.DiagnosticInfos, 2)
 	d := resp.ResponseHeader.Diagnostic(resp.DiagnosticInfos[1])
-	require.Equal(t, "BadInvalidArgument", d.SymbolicID)
+	require.Equal(t, ua.StatusCodes[ua.StatusBadInvalidArgument].Text, d.LocalizedText)
 	require.Equal(t, ua.StatusBadTypeMismatch, d.InnerStatusCode)
 	require.NotNil(t, d.Inner)
-	require.Equal(t, "BadTypeMismatch", d.Inner.SymbolicID)
+	require.Equal(t, ua.StatusCodes[ua.StatusBadTypeMismatch].Text, d.Inner.LocalizedText)
 	require.Equal(t, "method ns=1;i=2 of object ns=1;i=1", d.AdditionalInfo)
 	require.Contains(t, d.String(), "inner")
 
@@ -277,7 +283,7 @@ func TestAddDiagnostics_Call(t *testing.T) {
 	args := resp.Results[1].InputArgumentDiagnosticInfos
 	require.Len(t, args, 3)
 	require.Nil(t, resp.ResponseHeader.Diagnostic(args[0]))
-	require.Equal(t, "BadOutOfRange", resp.ResponseHeader.Diagnostic(args[2]).SymbolicID)
+	require.Equal(t, ua.StatusCodes[ua.StatusBadOutOfRange].Text, resp.ResponseHeader.Diagnostic(args[2]).LocalizedText)
 	require.Equal(t, "input argument 2", resp.ResponseHeader.Diagnostic(args[2]).AdditionalInfo)
 
 	// The string table holds every string once.
@@ -296,14 +302,19 @@ func TestAddDiagnostics_Call(t *testing.T) {
 // TestDiagBuilder_Info verifies the corner cases of building a
 // DiagnosticInfo.
 func TestDiagBuilder_Info(t *testing.T) {
-	b := &diagBuilder{}
+	b := newDiagBuilder(nil)
 	require.Nil(t, b.info(diagLevelBits, ua.StatusOK, "x", 0), "nothing to tell about a good status")
 	require.Nil(t, b.info(0, ua.StatusBadInternalError, "x", 0), "no bits")
 	// An unknown status has no symbolic id or text, only the AdditionalInfo.
 	d := b.info(diagLevelBits, ua.StatusCode(0x80FF0000), "x", 0)
 	require.NotNil(t, d)
 	require.Equal(t, byte(ua.DiagnosticInfoAdditionalInfo), d.EncodingMask)
-	require.Nil(t, b.info(diagSymbolicID, ua.StatusCode(0x80FF0000), "", 0))
+	require.Nil(t, b.info(diagLocalizedText, ua.StatusCode(0x80FF0000), "", 0))
+	// A standard StatusCode has no symbolicId (Part 4 §7.12).
+	require.Nil(t, b.info(ua.ServiceLevelSymbolicID, ua.StatusBadInternalError, "", 0))
+	for st, desc := range ua.StatusCodes {
+		require.LessOrEqual(t, len(desc.Text), 256, "the maximum length of a localizedText: %v", st)
+	}
 	// Inner status without inner diagnostics.
 	d = b.info(diagInnerStatusCode, ua.StatusBadInvalidArgument, "", ua.StatusBadTypeMismatch)
 	require.Equal(t, byte(ua.DiagnosticInfoInnerStatusCode), d.EncodingMask)
@@ -312,6 +323,102 @@ func TestDiagBuilder_Info(t *testing.T) {
 	require.Equal(t, ua.StatusOK, dataValueStatus(nil))
 	require.Empty(t, subscriptionInfo(nil, 0))
 	require.Empty(t, subscriptionInfo(&ua.SetPublishingModeRequest{}, 3))
+}
+
+// TestAddDiagnostics_HistoryUpdate: the DiagnosticInfos of a HistoryUpdateResult
+// are those of its OperationResults, the ones that name fields first; those a
+// provider gives without a result are dropped.
+func TestAddDiagnostics_HistoryUpdate(t *testing.T) {
+	named := &ua.DiagnosticInfo{EncodingMask: ua.DiagnosticInfoLocalizedText}
+	resp := &ua.HistoryUpdateResponse{ResponseHeader: &ua.ResponseHeader{StringTable: []string{"Message"}}, Results: []*ua.HistoryUpdateResult{
+		{OperationResults: []ua.StatusCode{ua.StatusOK, ua.StatusGoodDataIgnored}, DiagnosticInfos: []*ua.DiagnosticInfo{nil, named, named}},
+		{OperationResults: []ua.StatusCode{ua.StatusBadNoEntryExists}},
+		{DiagnosticInfos: []*ua.DiagnosticInfo{named}},
+	}}
+	addDiagnostics(&ua.HistoryUpdateRequest{RequestHeader: &ua.RequestHeader{ReturnDiagnostics: ua.OperationLevelLocalizedText}}, resp)
+	h := resp.ResponseHeader
+	require.Equal(t, "Message", h.StringTable[0])
+	r := resp.Results[0].DiagnosticInfos
+	require.Len(t, r, 2)
+	require.Nil(t, h.Diagnostic(r[0]))
+	require.Equal(t, "Message", h.Diagnostic(r[1]).LocalizedText)
+	require.Equal(t, ua.StatusCodes[ua.StatusBadNoEntryExists].Text, h.Diagnostic(resp.Results[1].DiagnosticInfos[0]).LocalizedText)
+	require.Empty(t, resp.Results[2].DiagnosticInfos)
+}
+
+// TestFieldDiagnostics_Provider: a history provider has no string table; what it
+// gives beside it stays where the client asks for it, and its result is not changed.
+func TestFieldDiagnostics_Provider(t *testing.T) {
+	given := &ua.DiagnosticInfo{EncodingMask: ua.DiagnosticInfoSymbolicID | ua.DiagnosticInfoNamespaceURI | ua.DiagnosticInfoAdditionalInfo | ua.DiagnosticInfoInnerStatusCode,
+		SymbolicID: 7, AdditionalInfo: "archive 3", InnerStatusCode: ua.StatusBadOutOfMemory}
+	res := &ua.HistoryUpdateResult{OperationResults: []ua.StatusCode{ua.StatusBadInternalError, ua.StatusBadInternalError}, DiagnosticInfos: []*ua.DiagnosticInfo{nil, given, given}}
+	for mask, want := range map[uint32]*ua.DiagnosticInfo{
+		0:                           nil,
+		ua.ServiceLevelAll:          nil,
+		ua.OperationLevelSymbolicID: nil,
+		ua.OperationLevelAll:        {EncodingMask: ua.DiagnosticInfoAdditionalInfo | ua.DiagnosticInfoInnerStatusCode, AdditionalInfo: "archive 3", InnerStatusCode: ua.StatusBadOutOfMemory},
+	} {
+		got := fieldDiagnostics(newDiagBuilder(nil), mask, res, historyUpdateAudit{})
+		require.Equal(t, res.OperationResults, got.OperationResults)
+		if want == nil {
+			require.Empty(t, got.DiagnosticInfos, mask)
+			continue
+		}
+		require.Len(t, got.DiagnosticInfos, 2)
+		require.Zero(t, got.DiagnosticInfos[0].EncodingMask)
+		require.Equal(t, want, got.DiagnosticInfos[1])
+	}
+	require.Same(t, given, res.DiagnosticInfos[2])
+	require.Nil(t, fieldDiagnostics(newDiagBuilder(nil), ua.OperationLevelAll, nil, historyUpdateAudit{}))
+}
+
+// TestAddDiagnostics_Handler: the service- and vendor-specific DiagnosticInfos of a
+// Handler of an application stay, with the string table they refer to (Part 4 §7.12).
+func TestAddDiagnostics_Handler(t *testing.T) {
+	vendor := func(symbol int32) *ua.DiagnosticInfo {
+		return &ua.DiagnosticInfo{
+			EncodingMask: ua.DiagnosticInfoSymbolicID | ua.DiagnosticInfoNamespaceURI | ua.DiagnosticInfoLocale | ua.DiagnosticInfoLocalizedText |
+				ua.DiagnosticInfoAdditionalInfo | ua.DiagnosticInfoInnerStatusCode | ua.DiagnosticInfoInnerDiagnosticInfo,
+			SymbolicID: symbol, NamespaceURI: 1, Locale: 2, LocalizedText: 3, AdditionalInfo: "unit 4", InnerStatusCode: ua.StatusBadDeviceFailure,
+			InnerDiagnosticInfo: &ua.DiagnosticInfo{EncodingMask: ua.DiagnosticInfoSymbolicID, SymbolicID: 5},
+		}
+	}
+	// The table has a string twice: the indices stay.
+	table := []string{"Jam", "urn:vendor", "de", "Stau", "Jam", "Inner"}
+	req := &ua.ReadRequest{RequestHeader: &ua.RequestHeader{ReturnDiagnostics: ua.ReturnDiagnosticsAll}, NodesToRead: make([]*ua.ReadValueID, 3)}
+	resp := &ua.ReadResponse{
+		ResponseHeader: &ua.ResponseHeader{StringTable: table},
+		Results:        []*ua.DataValue{{Status: ua.StatusBadDeviceFailure}, {Status: ua.StatusBadNodeIDUnknown}, {}},
+		DiagnosticInfos: []*ua.DiagnosticInfo{
+			vendor(4), nil, vendor(0), vendor(0), // one too many
+		},
+	}
+	addDiagnostics(req, resp)
+	h := resp.ResponseHeader
+	require.Len(t, resp.DiagnosticInfos, 3)
+	for _, i := range []int{0, 2} {
+		d := h.Diagnostic(resp.DiagnosticInfos[i])
+		require.Equal(t, "Jam", d.SymbolicID)
+		require.Equal(t, "urn:vendor", d.NamespaceURI)
+		require.Equal(t, "de", d.Locale)
+		require.Equal(t, "Stau", d.LocalizedText)
+		require.Equal(t, "unit 4", d.AdditionalInfo)
+		require.Equal(t, "Inner", h.StringTable[resp.DiagnosticInfos[i].InnerDiagnosticInfo.SymbolicID])
+	}
+	d := h.Diagnostic(resp.DiagnosticInfos[1])
+	require.Empty(t, d.SymbolicID)
+	require.Equal(t, ua.StatusCodes[ua.StatusBadNodeIDUnknown].Text, d.LocalizedText)
+	require.Equal(t, []string{"Jam", "urn:vendor", "de", "Stau", "Jam", "Inner"}, table, "the table of the Handler is not changed")
+
+	// A fault.
+	fault := &ua.ServiceFault{ResponseHeader: &ua.ResponseHeader{ServiceResult: ua.StatusBadDeviceFailure, StringTable: table, ServiceDiagnostics: vendor(0)}}
+	addDiagnostics(req, fault)
+	require.Equal(t, "Jam", fault.ResponseHeader.Diagnostic(fault.ResponseHeader.ServiceDiagnostics).SymbolicID)
+	require.Equal(t, table, fault.ResponseHeader.StringTable)
+	// An empty one is none.
+	fault = &ua.ServiceFault{ResponseHeader: &ua.ResponseHeader{ServiceResult: ua.StatusBadDeviceFailure, ServiceDiagnostics: &ua.DiagnosticInfo{}}}
+	addDiagnostics(req, fault)
+	require.Equal(t, ua.StatusCodes[ua.StatusBadDeviceFailure].Text, fault.ResponseHeader.Diagnostic(fault.ResponseHeader.ServiceDiagnostics).LocalizedText)
 }
 
 // FuzzAddDiagnostics builds the diagnostics of a Call with arbitrary

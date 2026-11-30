@@ -574,31 +574,11 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 		}
 
 		if n.IndexRange != "" {
-			if _, err := ua.ParseNumericRanges(n.IndexRange); err != nil {
-				status[i] = ua.StatusBadIndexRangeInvalid
-				continue
+			var v *ua.Variant
+			if n.Value != nil {
+				v = n.Value.Value
 			}
-			// WriteFullArrayOnly (Part 3 §8.58): "A Server shall return a
-			// Bad_WriteNotSupported error if an indexRange is provided and
-			// writing of indexRange is not possible for the Node" (Part 4
-			// §5.11.4.2).
-			if n.AttributeID != ua.AttributeIDValue || node != nil && node.writeFullArrayOnly() {
-				status[i] = ua.StatusBadWriteNotSupported
-				continue
-			}
-			if n.Value == nil || n.Value.Value == nil {
-				status[i] = ua.StatusBadTypeMismatch
-				continue
-			}
-			cur := ns.Attribute(n.NodeID, ua.AttributeIDValue)
-			// The range is merged into the current value, so there has to be
-			// one. A value of Uncertain quality is a value: only a Bad status
-			// means there is nothing to merge into.
-			if cur == nil || cur.Value == nil || cur.Status&0x80000000 != 0 {
-				status[i] = ua.StatusBadIndexRangeNoData
-				continue
-			}
-			merged, st := ua.MergeVariantWrite(cur.Value, n.IndexRange, n.Value.Value)
+			merged, st := mergeRange(ns, n.NodeID, n.AttributeID, n.IndexRange, v)
 			if st != ua.StatusOK {
 				status[i] = st
 				continue
@@ -900,6 +880,7 @@ func (s *AttributeService) HistoryUpdate(ctx context.Context, sc *uasc.SecureCha
 	sess := s.srv.sb.Session(req.RequestHeader.AuthenticationToken)
 	historian, _ := s.srv.history()
 	results := make([]*ua.HistoryUpdateResult, len(req.HistoryUpdateDetails))
+	diags := newDiagBuilder(nil)
 	for i, detailEO := range req.HistoryUpdateDetails {
 		var a historyUpdateAudit
 		// The HistoryProvider may take as long as its store needs.
@@ -909,10 +890,15 @@ func (s *AttributeService) HistoryUpdate(ctx context.Context, sc *uasc.SecureCha
 		if s.srv.auditsChanges() {
 			s.srv.auditHistoryUpdate(sess, req.RequestHeader, historyDetails(detailEO), results[i], a)
 		}
+		results[i] = fieldDiagnostics(diags, req.RequestHeader.ReturnDiagnostics, results[i], a)
 	}
 
+	hdr := responseHeader(req.RequestHeader.RequestHandle, ua.StatusOK)
+	if len(diags.table) > 0 {
+		hdr.StringTable = diags.table
+	}
 	return &ua.HistoryUpdateResponse{
-		ResponseHeader:  responseHeader(req.RequestHeader.RequestHandle, ua.StatusOK),
+		ResponseHeader:  hdr,
 		Results:         results,
 		DiagnosticInfos: []*ua.DiagnosticInfo{},
 	}, nil

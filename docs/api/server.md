@@ -1568,6 +1568,19 @@ type EventHistoryDeleter interface {
 
 EventHistoryDeleter optionally supports HistoryUpdate DeleteEventDetails (Part 11 §6.9.7): it deletes the events with the EventIds, with one OperationResult per EventId (Bad\_NoData when no event has it).
 
+### type EventHistoryFields
+
+```go
+type EventHistoryFields interface {
+	// EventHistoryFields returns the fields stored of the events of eventType
+	// in the history of notifier, as the keys of HistoricalEvent.Fields; false
+	// for all that the filter selects.
+	EventHistoryFields(notifier, eventType *ua.NodeID) ([]string, bool)
+}
+```
+
+EventHistoryFields optionally tells which fields of the events of a type the provider stores, where it does not store every field that the HistoricalEventFilter of the notifier selects: "The HistoricalEventFilter Property can be used as a guideline for what Event fields the Historian is currently storing" (Part 11 §5.4.2). An UpdateEventDetails needs the Mandatory ones of them (Bad\_ArgumentsMissing), and the values of other fields are ignored (Good\_DataIgnored, §6.9.4.2).
+
 ### type EventHistoryOptions
 
 ```go
@@ -1626,8 +1639,8 @@ EventHistoryUpdater optionally supports HistoryUpdate UpdateEventDetails (Part 1
 Semantics, per event (OperationResults):
 
   - Insert: Bad\_EntryExists when an event with the EventId exists; else insert, Good\_EntryInserted
-  - Replace: Bad\_NoEntryExists when no event has the EventId; else replace the event, Good\_EntryReplaced
-  - Update: replace when an event has the EventId (Good\_EntryReplaced), else insert (Good\_EntryInserted)
+  - Replace: Bad\_NoEntryExists when no event has the EventId; else replace the fields given in the event, the others stay ("intended to replace fields in existing Event entries", §6.9.4.3), Good\_EntryReplaced
+  - Update: when an event has the EventId "the Event will be deleted and the new Event will be inserted (retaining the EventId)" (§6.9.4.4, Good\_EntryReplaced), else insert (Good\_EntryInserted)
 
 ### type EventMonitoredItem
 

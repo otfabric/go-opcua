@@ -786,10 +786,14 @@ func (c *Connections) RetryRestore(ctx context.Context, id string) error {
 	r := &epRecord{key: key, id: idn, body: body}
 	// The record's own reservations do not stand in its way.
 	delete(p.quar, id)
+	p.retrying = idn
 	comps := p.comps
 	p.mu.Unlock()
 	p.restoreVersions()
 	e, retry, err := c.restoreOne(r, comps)
+	p.mu.Lock()
+	p.retrying = nil
+	p.mu.Unlock()
 	if err != nil {
 		p.mu.Lock()
 		q.reason, q.retryable = err.Error(), retry
@@ -808,6 +812,8 @@ func (c *Connections) RetryRestore(ctx context.Context, id string) error {
 	cancel()
 	if o != fxstore.Committed {
 		p.quar[id] = q
+		// Of the state before it: the store may be settled meanwhile.
+		undo := p.undo(b)
 		p.mu.Unlock()
 		c.undoRestore(e)
 		p.mu.Lock()
@@ -815,8 +821,9 @@ func (c *Connections) RetryRestore(ctx context.Context, id string) error {
 			// The record goes back to quarantine once the outcome is
 			// known; until then the store is fenced.
 			rctx, cancel := context.WithTimeout(context.Background(), p.timeout)
-			p.requireLocked(rctx, p.undo(b), "uafx: RetryRestore: the outcome of the restored record is unknown; the store is fenced until it is settled", "record", id)
+			p.requireLocked(rctx, undo, "uafx: RetryRestore: the outcome of the restored record is unknown; the store is fenced until it is settled", "record", id)
 			cancel()
+			p.reload()
 		}
 		return fmt.Errorf("%w: the restored record was not committed: %w", ErrQuarantine, err)
 	}

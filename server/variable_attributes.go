@@ -123,6 +123,38 @@ func (n *Node) writeFullArrayOnly() bool {
 	return n.accessLevelEx()&uint32(ua.AccessLevelExTypeWriteFullArrayOnly) != 0
 }
 
+// mergeRange returns the Value of the Variable nodeID with v written into the
+// IndexRange rng, or why that cannot be written, for the Write service and for the
+// target variables of PubSub.
+func mergeRange(ns NameSpace, nodeID *ua.NodeID, attr ua.AttributeID, rng string, v *ua.Variant) (*ua.Variant, ua.StatusCode) {
+	// "Bad_IndexRangeInvalid is only used for invalid syntax of the NumericRange.
+	// All other invalid requests with a valid syntax shall result in
+	// Bad_IndexRangeNoData" (Part 4 §7.27).
+	if _, err := ua.ParseNumericRanges(rng); err != nil {
+		return nil, ua.StatusBadIndexRangeInvalid
+	}
+	// WriteFullArrayOnly (Part 3 §8.58): "A Server shall return a
+	// Bad_WriteNotSupported error if an indexRange is provided and writing of
+	// indexRange is not possible for the Node" (Part 4 §5.11.4.2).
+	if n := ns.Node(nodeID); attr != ua.AttributeIDValue || n != nil && n.writeFullArrayOnly() {
+		return nil, ua.StatusBadWriteNotSupported
+	}
+	if v == nil {
+		return nil, ua.StatusBadTypeMismatch
+	}
+	// The range is merged into the current value, so there has to be one. A value
+	// of Uncertain quality is a value: only a Bad status means there is nothing to
+	// merge into.
+	cur := ns.Attribute(nodeID, ua.AttributeIDValue)
+	switch {
+	case cur != nil && cur.Status == ua.StatusBadNodeIDUnknown:
+		return nil, cur.Status
+	case cur == nil || cur.Value == nil || isBad(cur.Status):
+		return nil, ua.StatusBadIndexRangeNoData
+	}
+	return ua.MergeVariantWrite(cur.Value, rng, v)
+}
+
 // refusesSubtype reports whether the Variable n sets the NoSubDataTypes bit
 // of its AccessLevelEx, "a Variable restricts the DataType to only what is
 // defined, that is no subtypes are allowed" (OPC 10000-3 §8.58), and v is of

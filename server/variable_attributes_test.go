@@ -136,3 +136,76 @@ func TestWrite_WriteFullArrayOnly(t *testing.T) {
 	require.Equal(t, ua.StatusOK, write(part.ID(), "1", []int32{9}))
 	require.Equal(t, []int32{1, 9, 3}, readAttrs(t, svc, part.ID(), ua.AttributeIDValue)[0].Value.Value())
 }
+
+// TestWriteRange_Parity: the Write service and a PubSub target variable have the same
+// result for an IndexRange, and a refused one leaves the value.
+func TestWriteRange_Parity(t *testing.T) {
+	srv := newTestServer()
+	ns, obj := addTestNamespace(srv)
+	svc := &AttributeService{srv: srv}
+	variable := func(name string, v any) *Node {
+		n := ns.AddNewVariableStringNode(name, v)
+		obj.AddRef(n, id.HasComponent, true)
+		return n
+	}
+	full, part, text := variable("full", nil), variable("part", nil), variable("text", nil)
+	require.NoError(t, full.SetAttribute(ua.AttributeIDAccessLevelEx, DataValueFromValue(uint32(ua.AccessLevelExTypeWriteFullArrayOnly))))
+	bad := variable("bad", nil)
+	missing := ua.NewStringNodeID(ns.ID(), "missing")
+	for _, tc := range []struct {
+		name string
+		node *ua.NodeID
+		attr ua.AttributeID
+		rng  string
+		v    any
+		want ua.StatusCode
+		now  any // the value after it, nil for the one before
+	}{
+		{"an element", part.ID(), ua.AttributeIDValue, "1", []int32{9}, ua.StatusOK, []int32{1, 9, 3}},
+		{"a range", part.ID(), ua.AttributeIDValue, "0:1", []int32{8, 9}, ua.StatusOK, []int32{8, 9, 3}},
+		{"the whole array of a full one", full.ID(), ua.AttributeIDValue, "", []int32{9}, ua.StatusOK, []int32{9}},
+		{"an element of a full one", full.ID(), ua.AttributeIDValue, "1", []int32{9}, ua.StatusBadWriteNotSupported, nil},
+		{"all elements of a full one", full.ID(), ua.AttributeIDValue, "0:2", []int32{7, 8, 9}, ua.StatusBadWriteNotSupported, nil},
+		{"syntax before WriteFullArrayOnly", full.ID(), ua.AttributeIDValue, "2:1", []int32{9}, ua.StatusBadIndexRangeInvalid, nil},
+		{"syntax", part.ID(), ua.AttributeIDValue, "x", []int32{9}, ua.StatusBadIndexRangeInvalid, nil},
+		{"outside", part.ID(), ua.AttributeIDValue, "3", []int32{9}, ua.StatusBadIndexRangeNoData, nil},
+		{"partly outside", part.ID(), ua.AttributeIDValue, "2:3", []int32{8, 9}, ua.StatusBadIndexRangeNoData, nil},
+		{"two dimensions", part.ID(), ua.AttributeIDValue, "0,0", []int32{9}, ua.StatusBadIndexRangeNoData, nil},
+		{"no value", part.ID(), ua.AttributeIDValue, "1", nil, ua.StatusBadTypeMismatch, nil},
+		{"another type", part.ID(), ua.AttributeIDValue, "1", []string{"x"}, ua.StatusBadTypeMismatch, nil},
+		{"another attribute", part.ID(), ua.AttributeIDDescription, "1", []int32{9}, ua.StatusBadWriteNotSupported, nil},
+		{"a scalar", text.ID(), ua.AttributeIDValue, "1", "x", ua.StatusOK, "axc"},
+		{"nothing to write into", bad.ID(), ua.AttributeIDValue, "1", []int32{9}, ua.StatusBadIndexRangeNoData, nil},
+		{"no node", missing, ua.AttributeIDValue, "1", []int32{9}, ua.StatusBadNodeIDUnknown, nil},
+	} {
+		for _, by := range []string{"Write", "target"} {
+			full.setValueLocked(DataValueFromValue([]int32{1, 2, 3}))
+			part.setValueLocked(DataValueFromValue([]int32{1, 2, 3}))
+			text.setValueLocked(DataValueFromValue("abc"))
+			bad.setValueLocked(&ua.DataValue{EncodingMask: ua.DataValueStatusCode, Status: ua.StatusBadNoData})
+			before := ns.Attribute(tc.node, ua.AttributeIDValue)
+			dv := &ua.DataValue{}
+			if tc.v != nil {
+				dv = DataValueFromValue(tc.v)
+			}
+			dv = &ua.DataValue{EncodingMask: ua.DataValueValue, Value: dv.Value}
+			var got ua.StatusCode
+			if by == "target" {
+				got = srv.writeTarget(&ua.FieldTargetDataType{TargetNodeID: tc.node, AttributeID: tc.attr, WriteIndexRange: tc.rng}, dv)
+			} else {
+				resp, err := svc.Write(context.Background(), nil, &ua.WriteRequest{RequestHeader: reqHeader(),
+					NodesToWrite: []*ua.WriteValue{{NodeID: tc.node, AttributeID: tc.attr, IndexRange: tc.rng, Value: dv}}}, 1)
+				require.NoError(t, err)
+				got = resp.(*ua.WriteResponse).Results[0]
+			}
+			require.Equal(t, tc.want, got, "%s: %s", by, tc.name)
+			after := ns.Attribute(tc.node, ua.AttributeIDValue)
+			if tc.now == nil {
+				require.Equal(t, before.Value, after.Value, "%s: %s", by, tc.name)
+				require.Equal(t, before.Status, after.Status)
+				continue
+			}
+			require.Equal(t, tc.now, after.Value.Value(), "%s: %s", by, tc.name)
+		}
+	}
+}
