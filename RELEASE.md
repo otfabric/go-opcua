@@ -1087,6 +1087,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - `TestQuarantineShared` (`uafx/fxserver`).
 - server: `TestHistoryUpdateEvents_MandatoryFields` (Insert, Replace and Update, own, inherited and nested fields, the filter and the provider). Changed as the clauses ask: `TestHistoryUpdateEvents`, `TestHistoryEventsProviders`, `TestAuditHistoryEvents` and `TestHistoryEvents_Update` (`conformance/history`) give the Mandatory fields or store fewer, and `TestHistoryUpdateEvents` expected that a Replace removes the fields it does not give; the fixture of the interop suite stores the fields of its events.
 - `TestAddDiagnostics_Handler` and `TestFieldDiagnostics_Provider` (`server`), `TestHistoryEvents_UpdateDiagnostics` (`conformance/history`, over the wire).
+- server: `TestWriteRange_Parity`, the results of an IndexRange by the Write service and by a PubSub target variable, which have one check now, and the value after a refused one.
 
 ---
 
