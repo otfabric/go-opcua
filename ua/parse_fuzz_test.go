@@ -7,7 +7,7 @@ import "testing"
 // FuzzParseExpandedNodeID: what parses has a text that parses to the same
 // node.
 func FuzzParseExpandedNodeID(f *testing.F) {
-	for _, s := range []string{"", "i=85", "ns=2;s=a;b", "nsu=urn:a;i=1", "nsu=urn:a%3Bb;s=x", "ns=65536;i=1", "ns=1;g=72962B91-FA75-4AE6-8D28-B404DC7DAF63", "ns=1;b=AQID", "s=", "ns=-1;i=1"} {
+	for _, s := range []string{"", "i=85", "ns=2;s=a;b", "nsu=urn:a;i=1", "nsu=urn:a%3Bb;s=x", "ns=65536;i=1", "ns=1;g=72962B91-FA75-4AE6-8D28-B404DC7DAF63", "ns=1;b=AQID", "s=", "ns=-1;i=1", "s=a;b", "ns=0;a;b", "a;b"} {
 		f.Add(s)
 	}
 	ns := []string{"http://opcfoundation.org/UA/", "urn:a", "urn:a;b"}

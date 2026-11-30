@@ -69,6 +69,9 @@ func TestParseExpandedNodeID(t *testing.T) {
 		{s: "ns=1;s=a", n: NewStringExpandedNodeID(1, "a")},
 		{s: "ns=1;a", n: NewStringExpandedNodeID(1, "a")},
 		{s: "ns=1;s=foo;bar;", n: NewStringExpandedNodeID(1, "foo;bar;")},
+		{s: "s=foo;bar;", n: NewStringExpandedNodeID(0, "foo;bar;")},
+		{s: "ns=0;foo;bar", n: NewStringExpandedNodeID(0, "foo;bar")},
+		{s: "foo;bar", err: fmt.Errorf("%w: foo;bar", errors.ErrInvalidNodeID)},
 
 		// from https://github.com/Azure-Samples/iot-edge-opc-plc
 		{s: "ns=5;s=Special_\"!§$%&/()=?`´\\\\+~*\\'#_-:.;,<>|@^°€µ{[]}", n: NewStringExpandedNodeID(5, "Special_\"!§$%&/()=?`´\\\\+~*\\'#_-:.;,<>|@^°€µ{[]}")},

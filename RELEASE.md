@@ -30,6 +30,7 @@ Documentation, examples, tests, and small corrections.
 - A client with message security and no server certificate fails in `Connect` with `errors.ErrNoCertificate` and the options that give it (`SecurityFromEndpoint`, `RemoteCertificate`); it was "no certificate found in DER blob", without a sentinel.
 - Documentation: connection snippets in docs/security.md and docs/client-guide.md that `NewClient` or `Connect` refuses (no opt-in for policy None, no server certificate or trust list); counts and versions in docs/FEATURE-STATUS.md and docs/interop-gaps.md; a README server whose Variable was not below the Objects folder.
 - `examples/read` did not wait between retries.
+- The text of a NodeId of namespace 0 with a semicolon in its String identifier (`s=a;b`, OPC 10000-6 §5.1.12) is parsed; `ParseNodeID` refused what `String` had written, in JSON too. A new fuzz target found it.
 - PubSub over UDP refuses a `MulticastTTL` above 255 at once. The BSDs and macOS took its low byte, 0 for 256.
 
 ### Tests

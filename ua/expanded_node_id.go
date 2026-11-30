@@ -190,14 +190,11 @@ func ParseExpandedNodeID(s string, ns []string) (*ExpandedNodeID, error) {
 		return NewTwoByteExpandedNodeID(0), nil
 	}
 
-	var nsval, idval string
-
-	p := strings.SplitN(s, ";", 2)
-	switch len(p) {
-	case 1:
-		nsval, idval = "ns=0", p[0]
-	case 2:
-		nsval, idval = p[0], p[1]
+	// The text of a String identifier is what follows "s=", whatever it has
+	// in it (Part 6 §5.1.12, Table 5), and namespace 0 has no prefix.
+	nsval, idval := "ns=0", s
+	if before, after, found := strings.Cut(s, ";"); found && !strings.HasPrefix(s, "s=") {
+		nsval, idval = before, after
 	}
 
 	// parse namespace
