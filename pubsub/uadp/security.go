@@ -92,15 +92,10 @@ func (s *encodeSecurity) writeHeader(b *ua.Buffer) {
 // included, of which bit 4 of the ExtendedFlags1 "shall be true" and "the actual
 // security settings for the NetworkMessage are indicated by the SecurityHeader"
 // (Part 14 §7.2.4.6.3, §7.2.4.6.12.1). The layout of the OPC Foundation .NET
-// stack has none.
+// stack has none. A chunk may come without the announcement it is a piece of.
 func plainSecurityHeader(nm *message.NetworkMessage) bool {
-	switch nm.Type {
-	case message.NetworkMessageDiscoveryResponse:
-		return nm.Discovery == nil || nm.Discovery.Layout != message.DiscoveryLayoutDotNet
-	case message.NetworkMessageDiscoveryRequest:
-		return nm.Request.Layout != message.DiscoveryLayoutDotNet
-	}
-	return false
+	return nm.Type == message.NetworkMessageDiscoveryResponse && (nm.Discovery == nil || nm.Discovery.Layout != message.DiscoveryLayoutDotNet) ||
+		nm.Type == message.NetworkMessageDiscoveryRequest && nm.Request.Layout != message.DiscoveryLayoutDotNet
 }
 
 // plainHeaderLength is the length of the security header without security.
