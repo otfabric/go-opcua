@@ -176,7 +176,7 @@ mandatory ones that no ModellingRule makes.
 |---|---|
 | DataTypeDefinition Attribute on every DataType, imported and ns=0 | done in v1.43.0 |
 | Client decoding of structures it has no Go type for, from DataTypeDefinition, per session and namespace URI | done in v1.43.0, opt in (`opcua.DynamicTypeDecoding`) |
-| Part 13 aggregates and AggregateFilter in monitored items | HistoryRead processed: every standard Aggregate (`server/aggregate`, v1.43.0), AnnotationCount over the Annotations of an `AnnotationHistoryProvider`, for the Historian and any raw-only provider, checked against every example of Annex A, long reads in pages (Part 11 §6.5.4.2); AggregateFilter of monitored items with the same calculation, at the publishing interval, AnnotationCount refused as historical only (v1.43.0); no ledger row (no peer of opcua-interop v0.22.0 reads processed history or aggregates monitored items) |
+| Part 13 aggregates and AggregateFilter in monitored items | HistoryRead processed: every standard Aggregate (`server/aggregate`, v1.43.0), AnnotationCount over the Annotations of an `AnnotationHistoryProvider`, for the Historian and any raw-only provider, checked against every example of Annex A, long reads in pages (Part 11 §6.5.4.2); AggregateFilter of monitored items with the same calculation, at the publishing interval, AnnotationCount refused as historical only (v1.43.0); no ledger row (no peer of opcua-interop v0.22.1 reads processed history or aggregates monitored items) |
 | Part 5 Methods: GetMonitoredItems, ResendData, SetSubscriptionDurable, RequestServerStateChange | done in v1.43.0 (Part 5 §9.1–§9.4), with typed client calls; durable subscriptions in memory only (LIMITATIONS.md); no ledger row (not tested against an independent stack) |
 | ModelChange and SemanticChange events | done in v1.43.0 |
 | NamespaceMetadata, DefaultRolePermissions | done in v1.43.0, with the ConfigurationVersion of the Constant Variables (Part 3 §8.58) |
@@ -394,13 +394,13 @@ with open62541 1.5.10 and UA-.NETStandard 2.0.1, both ways, in `pubsub.uadp.code
 case `group-header-group-version`). That it follows the layout is not: the publisher of
 the open62541 adapter sends the GroupVersion it is configured with and resets fixed
 layouts, its readers do not compare it, the .NET adapter has it in the codec only, and the
-other pinned peers of opcua-interop v0.22.0 have no PubSub or do not wire it. A peer whose
+other pinned peers of opcua-interop v0.22.1 have no PubSub or do not wire it. A peer whose
 publisher changes it with the layout, or whose reader refuses another one, is needed.
 
 Ledger rows (v1.43.0): the inventory cites rows of all five interop ledgers, not of
 `interop/coverage.json` only, which gives 19 evidenced units the rows of a capability that
 was verified already. 18 new capabilities cover 21 units more, with tests against the
-peers of opcua-interop v0.22.0 that can exercise them (`interop/units_peer_test.go`,
+peers of opcua-interop v0.22.1 that can exercise them (`interop/units_peer_test.go`,
 `interop/units_c2peer_test.go`). Their rows are `verified`, and the inventory
 cites them:
 
@@ -411,7 +411,7 @@ cites them:
   KeepAlive, Read Complex, Monitor Complex Value, Monitor by Index, Subscription Multiple
   and Publish Multiple, GetMonitoredItems, ResendData, NodeId IdTypes.
 
-Of the other evidenced units, these are what no adapter of v0.22.0 is known to exercise:
+Of the other evidenced units, these are what no adapter of v0.22.1 is known to exercise:
 
 - Server: no adapter reads an Attribute other than the Value (Atomicity, NonVolatile and
   Constant, the OptionSet and AddIn parts of the model), activates a Session again with
@@ -432,7 +432,7 @@ Of the other evidenced units, these are what no adapter of v0.22.0 is known to e
   send.
 
 Ledger rows of the units a peer can exercise (v1.43.0): 9 more capabilities, with tests
-against the peers of opcua-interop v0.22.0 (`interop/units_model_peer_test.go`,
+against the peers of opcua-interop v0.22.1 (`interop/units_model_peer_test.go`,
 `interop/units_c2peer_test.go`, `interop/pubsub_codec_peer_test.go`). Their rows are
 `verified`, and the inventory cites them:
 

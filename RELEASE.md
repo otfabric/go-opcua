@@ -249,7 +249,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 
 ### Changed
 
-- Interop: opcua-interop v0.22.0. Its adapters show the fields of the structures their stack decoded, its UA-.NETStandard client selects the UA JSON endpoints (`--transport-encoding json`), its UA-.NETStandard server shows the State of its PubSub components, and its node-opcua client checks the server certificate against its trust list.
+- Interop: opcua-interop v0.22.1, with node-opcua 2.189.0 (was 2.187.32). Its adapters show the fields of the structures their stack decoded, its UA-.NETStandard client selects the UA JSON endpoints (`--transport-encoding json`), its UA-.NETStandard server shows the State of its PubSub components, and its node-opcua client checks the server certificate against its trust list.
 - server: a HistoryRead `ReadProcessedDetails` reads `aggregateType[i]` for node `i` (Part 11 §6.5.4.2); it read the first Aggregate for every node.
 - uafx/fxcm: the ConnectionConfigurationSets are copied and stored without the former workaround for CommunicationLinks with a RawBody. The stored bytes are the same.
 - server: for a provider without `ProcessedHistoryReader` the server calculates the Aggregates from `ReadRaw`, over one ProcessingInterval beyond the request on each side, following the provider's continuation points.

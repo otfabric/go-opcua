@@ -10,8 +10,8 @@ ledger row says `unsupported` with the same reason.
 Versions: the entries were checked against go-opcua v1.31.0 (2026-11-12; the
 interop suite last passed on main on 2026-11-07, after v1.31.0) and open62541
 1.5.10, Eclipse Milo 1.1.8, async-opcua 0.19.0, UA-.NETStandard 2.0.2,
-node-opcua 2.187.32 and opcua-asyncio (`asyncua`) 2.1.0, as packaged by
-opcua-interop v0.22.0, and have not been checked again since, except: v1.42.0
+node-opcua 2.189.0 and opcua-asyncio (`asyncua`) 2.1.0, as packaged by
+opcua-interop v0.22.1, and have not been checked again since, except: v1.42.0
 (checked 2026-11-27) removed the entries on triggering links, which a
 recreated subscription now gets back, and on raw history deletes, which now
 exclude the end time as a raw read does.
@@ -101,7 +101,7 @@ The Global Discovery Server and GDS client (Opc.Ua.Gds.Server / .Gds.Client 2.0.
 - UnregisterApplication revokes the application's certificates, and CheckRevocationStatus reads the GDS CRL (`Bad_CertificateRevoked`). The ECC CA's CRL is well formed (1.5.378 named sha256WithRSAEncryption inside the TBSCertList).
 - The client reads a TrustList with the MethodIds of FileType (Part 4 §5.12.2.2), which the go-opcua server resolves since v1.22.0.
 
-### node-opcua 2.187.32
+### node-opcua 2.189.0
 
 - After a SecureChannel renewal the server answers a request under the token the request used. The go-opcua client copes; open62541's client stalls.
 - A Read with an IndexRange on a scalar returns `Good` (want `BadIndexRangeNoData`).

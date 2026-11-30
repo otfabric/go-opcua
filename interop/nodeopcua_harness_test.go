@@ -4,7 +4,7 @@
 
 // Harness for the node-opcua (TypeScript / Node.js,
 // https://github.com/node-opcua/node-opcua) adapter of opcua-interop, new in
-// opcua-interop v0.9.0 and pinned at v0.22.0 (node-opcua 2.187.32).
+// opcua-interop v0.9.0 and pinned at v0.22.1 (node-opcua 2.189.0).
 //
 //	NODE_OPCUA_IMAGE   Docker image of the node-opcua adapter (default: defaultNodeOpcuaImage)
 //
@@ -25,7 +25,7 @@
 //
 // node-opcua validates peer certificates against the trusted CA of the
 // adapter's PKI (<pki>/trusted/certs), so the node-opcua-server /
-// node-opcua-client identities of the opcua-interop v0.22.0 test PKI
+// node-opcua-client identities of the opcua-interop v0.22.1 test PKI
 // (certs/generate.sh, or certs/generate.sh --add-node-opcua for an existing
 // PKI) are all the secure tests need.
 package interop
