@@ -443,8 +443,19 @@ ListStoredVariables; SetConfigurationDataCmd of a persistent endpoint
 stores the Variables it writes; the values are `sv/` records of the Store,
 one Apply per change, applied again by `EnableConnections`; the client
 calls them with `uafx.SetStoredVariables`, `uafx.ClearStoredVariables` and
-`uafx.ListStoredVariables`. Not done: the ConformanceUnit "UAFX
-ConfigurationDataFolder VariableStorage" (Part 84 Table 6) is not claimed. A
+`uafx.ListStoredVariables`. The ConformanceUnit "UAFX
+ConfigurationDataFolder VariableStorage" (Part 84 Table 6: "Supports the
+SetStoredVariables, ClearStoredVariables, and ListStoredVariables Methods of
+ConfigurationDataFolderType"), optional in its Facet, is not claimed. No
+Method or result is missing for it; what is: a test against an independent
+AutomationComponent or ConnectionManager (the Methods have tests of this
+repository only), and Part 84 units in the inventory the ConformanceUnits
+Property is computed from (internal/profiles, OPC 10000-7 only; an
+application names them with `server.WithConformanceUnits`). It also depends on
+the application: a configuration Variable without a node of the server (a
+MapNamespace) is `Bad_NotSupported`, which Table 52 has for a non-volatile one
+only, and one with a ValueWriter needs `ConnectionOptions.ApplyStoredValue`
+for "shall apply the stored values ... after a power cycle" (§6.4.6.3). A
 record of a Variable that is gone stays until `Connections.Discard`, and
 `ConnectionOptions.ApplyStoredValue` takes the stored value of a Variable
 with a ValueWriter.

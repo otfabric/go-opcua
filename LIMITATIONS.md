@@ -480,7 +480,8 @@ behaviour you may notice, and the deviations of peers are in
   `Bad_InternalError` in its ConfigurationDataResult, also a library
   interpretation (Table 14 has no code for it). The ConformanceUnit "UAFX
   ConfigurationDataFolder VariableStorage" (OPC 10000-84 Table 6) is not
-  claimed. A version before v1.43.0 quarantines the `sv/` records, which
+  claimed: its Methods have tests of this repository only, and Variables
+  without a node of the server are not stored (docs/roadmap.md). A version before v1.43.0 quarantines the `sv/` records, which
   fences EstablishConnections on every AutomationComponent until they are
   discarded.
 - UAFX CloseConnections after `Connections.Close` returns the Method
