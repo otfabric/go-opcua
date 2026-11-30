@@ -225,6 +225,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server: `EventHistoryFields`, optionally implemented by an `EventHistoryProvider`: the fields it stores of the events of an EventType (OPC 10000-11 §5.4.2, §6.9.4.2).
 - ua: structures with a field of an abstract DataType or that allows subtypes in JSON and XML (OPC 10000-6 §5.1.7, §5.1.8): the option `subtypes` of the `opcua` tag makes a field of an interface, a pointer to a structure or a slice of those an ExtensionObject; `DataTypeInfo.NamespaceURI` gives the NodeIds of a type whose NamespaceIndex depends on the server, written as `nsu=` (§5.1.12).
 - uafx: the JSON and XML encodings decode the fields of an abstract DataType (`ConnectionConfigurationSetConf`, `AutomationComponentConfigurationConf`).
+- uafx/fxcm: `LocalSKS` applies the RolePermissions, GroupProperties and SecurityGroupFolder of the SecurityGroups of a set (OPC 10000-14 §6.2.12.2, §8.3.2; OPC 10000-81 E.5); they were `Bad_NotSupported`, and still are with `RemoteSKS`, whose AddSecurityGroup has no argument for them (§8.5.2), and with a `SecurityKeyServer` that does not implement `SecurityGroupOptions`. The RolePermissions only restrict who gets the keys.
 
 ### Changed
 

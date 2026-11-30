@@ -1398,10 +1398,15 @@ RemoveConnections run of a set tries again.
 
 - A SecurityGroup of the set needs a Name, a SecurityGroupId that is empty
   or the Name (OPC 10000-14 §6.2.12.2) and a KeyLifetime above 0
-  (`Bad_ConfigurationError`); one with RolePermissions, GroupProperties or
-  a SecurityGroupFolder is `Bad_NotSupported`: AddSecurityGroup (§8.5.2)
+  (`Bad_ConfigurationError`). With a LocalSKS its RolePermissions (who gets
+  the keys, next to the Authorizer, §8.3.2), GroupProperties and
+  SecurityGroupFolder (§6.2.12.2) are those of the group of the KeyService:
+  an internal SKS may "use any internal method" (Part 81 E.5). With a
+  RemoteSKS, and with a SecurityKeyServer that is no `SecurityGroupOptions`,
+  one that has any of them is `Bad_NotSupported`: AddSecurityGroup (§8.5.2)
   has no argument for the first two, and the folder needs the Methods of
-  §8.5.4.
+  §8.5.4. A group the KeyService has is taken if its RolePermissions and
+  GroupProperties are those of the set, or the set has none.
 - A RollbackOnError rollback and an establish that fails later keep the
   SecurityGroups: the next establish finds them, a RemoveConnections run
   removes them.
@@ -2484,8 +2489,8 @@ The test address space is `internal/testutil/fxtest`.
   What it cannot prove it reports and never closes; it does not take over
   an endpoint it did not record (no adoption of a lost record, Classify
   makes it Unresolved), and a set change is completed by Reconcile only.
-  It configures the SecurityKeyServer of a set without RolePermissions,
-  GroupProperties or a SecurityGroupFolder of a SecurityGroup and without a
+  It configures the SecurityKeyServer of a set, a remote one without RolePermissions,
+  GroupProperties or a SecurityGroupFolder of a SecurityGroup, and without a
   PushTargetFolder or PushTargetProperties of a PubSubKeyPushTarget
   ([The SecurityKeyServer of a set](#the-securitykeyserver-of-a-set)); a
   KeyService that is not persisted loses the groups at a restart of its

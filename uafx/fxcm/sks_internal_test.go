@@ -134,6 +134,80 @@ func TestLocalSKS(t *testing.T) {
 	require.NoError(t, l.RemoveSecurityGroup(ctx, uafx.SecurityKeyServerAddress{}, "g"))
 }
 
+// TestLocalSKSOptions: the RolePermissions, GroupProperties and SecurityGroupFolder of
+// a SecurityGroup (OPC 10000-14 §6.2.12.2) are those of the group of the KeyService;
+// the SKS Methods have no argument for them (§8.5.2).
+func TestLocalSKSOptions(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	l := &LocalSKS{KeyService: security.NewKeyService()}
+	at := uafx.SecurityKeyServerAddress{Address: "opc.tcp://sks"}
+	perms := func(role uint32) []*ua.RolePermissionType {
+		return []*ua.RolePermissionType{{RoleID: ua.NewNumericNodeID(0, role), Permissions: ua.PermissionTypeCall}}
+	}
+	props := func(v any) []*ua.KeyValuePair {
+		return []*ua.KeyValuePair{{Key: &ua.QualifiedName{Name: "k"}, Value: ua.MustVariant(v)}}
+	}
+	full := func(edit func(*ua.SecurityGroupDataType)) *ua.SecurityGroupDataType {
+		g := testGroup()
+		g.RolePermissions, g.GroupProperties, g.SecurityGroupFolder = perms(id.WellKnownRoleSecurityKeyServerAccess), props("v"), []string{"f"}
+		if edit != nil {
+			edit(g)
+		}
+		return g
+	}
+	created, err := l.AddSecurityGroup(ctx, at, full(nil))
+	require.NoError(t, err)
+	assert.True(t, created)
+	cfg, _ := l.KeyService.SecurityGroup("g")
+	assert.Equal(t, full(nil).RolePermissions, cfg.RolePermissions)
+	assert.Equal(t, full(nil).GroupProperties, cfg.GroupProperties)
+	assert.Equal(t, []string{"f"}, cfg.SecurityGroupFolder)
+	for name, tc := range map[string]struct {
+		edit func(*ua.SecurityGroupDataType)
+		want error
+	}{
+		"same":              {nil, nil},
+		"no RolePermission": {func(g *ua.SecurityGroupDataType) { g.RolePermissions = nil }, nil},
+		"no property":       {func(g *ua.SecurityGroupDataType) { g.GroupProperties = nil }, nil},
+		"other role":        {func(g *ua.SecurityGroupDataType) { g.RolePermissions = perms(id.WellKnownRoleObserver) }, ua.StatusBadNodeIDExists},
+		"other property":    {func(g *ua.SecurityGroupDataType) { g.GroupProperties = props("w") }, ua.StatusBadNodeIDExists},
+		"other folder":      {func(g *ua.SecurityGroupDataType) { g.SecurityGroupFolder = nil }, ua.StatusBadNodeIDExists},
+		"null permission":   {func(g *ua.SecurityGroupDataType) { g.RolePermissions = []*ua.RolePermissionType{nil} }, ErrConfig},
+		"no role":           {func(g *ua.SecurityGroupDataType) { g.RolePermissions = perms(0) }, ErrConfig},
+		"null property":     {func(g *ua.SecurityGroupDataType) { g.GroupProperties = []*ua.KeyValuePair{nil} }, ErrConfig},
+		"no key":            {func(g *ua.SecurityGroupDataType) { g.GroupProperties[0].Key.Name = "" }, ErrConfig},
+		"no folder name":    {func(g *ua.SecurityGroupDataType) { g.SecurityGroupFolder = []string{""} }, ErrConfig},
+	} {
+		created, err := l.AddSecurityGroup(ctx, at, full(tc.edit))
+		assert.False(t, created, name)
+		if tc.want == nil {
+			assert.NoError(t, err, name)
+		} else {
+			assert.ErrorIs(t, err, tc.want, name)
+		}
+	}
+
+	// A RemoteSKS and a SecurityKeyServer that does not say it takes them.
+	plain := struct{ SecurityKeyServer }{l}
+	for name, edit := range map[string]func(*ua.SecurityGroupDataType){
+		"RolePermissions":     func(g *ua.SecurityGroupDataType) { g.RolePermissions = full(nil).RolePermissions },
+		"GroupProperties":     func(g *ua.SecurityGroupDataType) { g.GroupProperties = full(nil).GroupProperties },
+		"SecurityGroupFolder": func(g *ua.SecurityGroupDataType) { g.SecurityGroupFolder = []string{"f"} },
+	} {
+		g := testGroup()
+		edit(g)
+		conf := &uafx.SecurityKeyServerAddressConf{Address: "opc.tcp://sks", SecurityGroups: []*ua.SecurityGroupDataType{g}}
+		for _, sks := range []SecurityKeyServer{&RemoteSKS{}, plain} {
+			m := &Manager{opts: Options{SecurityKeyServer: sks}}
+			assert.ErrorIs(t, m.checkSKS(conf), ua.StatusBadNotSupported, name)
+		}
+		_, err := (&RemoteSKS{}).AddSecurityGroup(ctx, at, g)
+		assert.ErrorIs(t, err, ua.StatusBadNotSupported, name)
+		assert.NoError(t, (&Manager{opts: Options{SecurityKeyServer: l}}).checkSKS(conf), name)
+	}
+}
+
 // TestFillSecurityKeyServices: only the secured groups and readers of a
 // SecurityGroup of the set that name no SKS get the SKS of the set (E.5;
 // OPC 10000-14 §6.2.5.4 Table 40).
