@@ -1290,7 +1290,14 @@ func TestGoServer_NodeOpcuaClient_Units(t *testing.T) {
 // node-opcua server (units_c2peer_test.go).
 func TestNodeOpcuaServer_Units(t *testing.T) {
 	h := startNodeOpcuaServer(t)
+	t.Run("coverage/discovery.find-servers-uri/go-client-to-node-opcua-server", func(t *testing.T) { assertFindServersURI(t, h.endpoint) })
+	t.Run("coverage/session.client.keep-alive/go-client-to-node-opcua-server", func(t *testing.T) { assertSessionKeepAlive(t, h.endpoint) })
+	t.Run("coverage/read.structure/go-client-to-node-opcua-server", func(t *testing.T) { assertReadStructure(t, h.endpoint) })
+	t.Run("coverage/subscription.client.structure/go-client-to-node-opcua-server", func(t *testing.T) { assertMonitorStructure(t, h.endpoint) })
+	t.Run("coverage/subscription.client.index-range/go-client-to-node-opcua-server", func(t *testing.T) { assertMonitorIndexRange(t, h.endpoint) })
 	t.Run("coverage/subscription.client.multiple/go-client-to-node-opcua-server", func(t *testing.T) { assertMultipleSubscriptions(t, h.endpoint) })
+	t.Run("coverage/subscription.client.get-monitored-items/go-client-to-node-opcua-server", func(t *testing.T) { assertGetMonitoredItems(t, h.endpoint) })
+	t.Run("coverage/subscription.client.resend-data/go-client-to-node-opcua-server", func(t *testing.T) { assertResendData(t, h.endpoint) })
 }
 
 // TestNodeOpcuaServer_GetEndpoints: GetEndpoints of the secured node-opcua server.

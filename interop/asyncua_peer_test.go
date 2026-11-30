@@ -982,6 +982,7 @@ func TestGoServer_AsyncuaClient_Units(t *testing.T) {
 	t.Run("coverage/session.parallel/asyncua-client-to-go-server", p.assertParallelSessions)
 	t.Run("coverage/subscription.semantics-changed/asyncua-client-to-go-server", p.assertSemanticsChanged)
 	t.Run("coverage/write.full-array-only/asyncua-client-to-go-server", p.assertFullArrayOnly)
+	t.Run("coverage/subscription.server.publish-queue/asyncua-client-to-go-server", p.assertPublishQueue)
 	t.Run("coverage/security.role-permissions/asyncua-client-to-go-server", p.assertRolePermissions)
 	t.Run("coverage/info.views-folder/asyncua-client-to-go-server", p.assertViewsFolder)
 	t.Run("coverage/info.locations/asyncua-client-to-go-server", p.assertLocations)
@@ -994,7 +995,29 @@ func TestGoServer_AsyncuaClient_Units(t *testing.T) {
 // opcua-asyncio server (units_c2peer_test.go).
 func TestAsyncuaServer_Units(t *testing.T) {
 	h := startAsyncuaServer(t)
+	t.Run("coverage/discovery.find-servers-uri/go-client-to-asyncua-server", func(t *testing.T) { assertFindServersURI(t, h.endpoint) })
+	t.Run("coverage/session.client.keep-alive/go-client-to-asyncua-server", func(t *testing.T) { assertSessionKeepAlive(t, h.endpoint) })
+	t.Run("coverage/read.structure/go-client-to-asyncua-server", func(t *testing.T) { assertReadStructure(t, h.endpoint) })
+	t.Run("coverage/subscription.client.structure/go-client-to-asyncua-server", func(t *testing.T) { assertMonitorStructure(t, h.endpoint) })
+	t.Run("coverage/subscription.client.index-range/go-client-to-asyncua-server", func(t *testing.T) { assertMonitorIndexRange(t, h.endpoint) })
 	t.Run("coverage/subscription.client.multiple/go-client-to-asyncua-server", func(t *testing.T) { assertMultipleSubscriptions(t, h.endpoint) })
+	t.Run("coverage/subscription.client.get-monitored-items/go-client-to-asyncua-server", func(t *testing.T) { assertGetMonitoredItems(t, h.endpoint) })
+	t.Run("coverage/subscription.client.resend-data/go-client-to-asyncua-server", func(t *testing.T) { assertResendData(t, h.endpoint) })
+}
+
+// TestAsyncuaServer_WatchServers: WatchServers at the opcua-asyncio server, which
+// takes registrations without a Local Discovery Server mode, reports a go-opcua
+// server that registers after the first FindServers response
+// (assertWatchServers, units_c2peer_test.go).
+func TestAsyncuaServer_WatchServers(t *testing.T) {
+	t.Run("coverage/discovery.watch-servers/go-client-to-asyncua-server", func(t *testing.T) {
+		h := startAsyncuaServer(t)
+		assertWatchServers(t, h.endpoint, "urn:otfabric:go-opcua:interop:watched-registrant",
+			server.ListenOn("127.0.0.1:0"),
+			server.EndPoint("localhost", 0),
+			server.WithDiscoveryRegistration(h.endpoint, server.RegisterInsecure()),
+		)
+	})
 }
 
 // TestAsyncuaServer_GetEndpoints: GetEndpoints of the secured opcua-asyncio server.

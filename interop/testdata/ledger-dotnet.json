@@ -2333,7 +2333,7 @@
       "direction": "dotnet-client-to-go-server",
       "status": "unverified",
       "reason": "adapter-command-missing",
-      "nextAction": "UA-.NETStandard 2.0.2 has a wss-uajson client (WssJsonTransportChannel.cs), but the opcua-interop dotnet adapter client selects UA Binary endpoints only (CONTAINER_CONTRACT §1); the adapter would need a transport-profile option",
+      "nextAction": "UA-.NETStandard 2.0.2 has a wss-uajson client (WssJsonTransportChannel.cs), but ClientSession.TransportProfileOf of the opcua-interop dotnet adapter maps opc.wss to Profiles.UaWssTransport only and SelectEndpointAsync skips the JSON endpoints (contract §9). The adapter needs a client option --transport-encoding binary|json that selects the endpoint whose TransportProfileUri is wss-uajson, declared as clientFeatures transport-wss-json; contract §9 and §13 with it",
       "fixture": "baseline"
     },
     {
@@ -2348,7 +2348,7 @@
       "direction": "dotnet-client-to-go-server",
       "status": "unverified",
       "reason": "adapter-command-missing",
-      "nextAction": "UA-.NETStandard 2.0.2 has a https-uajson client (HttpsTransportChannel.cs with application/opcua+uajson), but the opcua-interop dotnet adapter client selects UA Binary endpoints only (CONTAINER_CONTRACT §1); the adapter would need a transport-profile option",
+      "nextAction": "UA-.NETStandard 2.0.2 has a https-uajson client (HttpsTransportChannel.cs with application/opcua+uajson, which the go-opcua server takes), but ClientSession.TransportProfileOf of the opcua-interop dotnet adapter maps opc.https to Profiles.HttpsBinaryTransport only and SelectEndpointAsync skips the JSON endpoints (contract §9). The adapter needs a client option --transport-encoding binary|json that selects the endpoint whose TransportProfileUri is https-uajson, declared as clientFeatures transport-https-json; contract §9 and §13 with it",
       "fixture": "baseline"
     },
     {
@@ -2954,7 +2954,7 @@
       "direction": "go-client-to-dotnet-server",
       "status": "unverified",
       "reason": "adapter-command-missing",
-      "nextAction": "the opcua-interop dotnet adapter exposes no reader or writer state (no PublishSubscribe information model, contract §14.13), which the keep-alive and receive-timeout tests read",
+      "nextAction": "the runtime has a state machine per component (logged at OPCUA_INTEROP_LOG_LEVEL=Debug, contract §14.13) and PubSubServer.Application holds it, but the opcua-interop dotnet adapter exposes no reader or writer state. The adapter needs the state of every DataSetReader as a readable Variable, e.g. the Status/State (Part 14 §9.1.10) of the DataSetReaders below a PublishSubscribe Object as open62541 has, declared in print-capabilities pubsub; the tests of open62541 then apply",
       "fixture": "baseline"
     },
     {
@@ -2969,7 +2969,7 @@
       "direction": "go-client-to-dotnet-server",
       "status": "unverified",
       "reason": "adapter-command-missing",
-      "nextAction": "the opcua-interop dotnet adapter exposes no reader or writer state (no PublishSubscribe information model, contract §14.13), which the keep-alive and receive-timeout tests read",
+      "nextAction": "the runtime has a state machine per component (logged at OPCUA_INTEROP_LOG_LEVEL=Debug, contract §14.13) and PubSubServer.Application holds it, but the opcua-interop dotnet adapter exposes no reader or writer state. The adapter needs the state of every DataSetReader as a readable Variable, e.g. the Status/State (Part 14 §9.1.10) of the DataSetReaders below a PublishSubscribe Object as open62541 has, declared in print-capabilities pubsub; the tests of open62541 then apply",
       "fixture": "baseline"
     },
     {
@@ -3505,8 +3505,10 @@
       "capability": "nodemgmt.nodeid-types",
       "direction": "go-client-to-dotnet-server",
       "status": "unverified",
-      "reason": "test-missing",
-      "nextAction": "whether the adapter server keeps a requested Guid or Opaque NodeId is to be read first",
+      "test": "TestDotnetServer_Units",
+      "case": "coverage/nodemgmt.nodeid-types/go-client-to-dotnet-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed, unsupported with the recorded answer if the stack does not conform (its sources were not read)",
       "fixture": "baseline"
     },
     {

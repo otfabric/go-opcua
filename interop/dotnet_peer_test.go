@@ -781,6 +781,7 @@ func TestDotnetServer_Units(t *testing.T) {
 	t.Run("coverage/subscription.client.multiple/go-client-to-dotnet-server", func(t *testing.T) { assertMultipleSubscriptions(t, h.endpoint) })
 	t.Run("coverage/subscription.client.get-monitored-items/go-client-to-dotnet-server", func(t *testing.T) { assertGetMonitoredItems(t, h.endpoint) })
 	t.Run("coverage/subscription.client.resend-data/go-client-to-dotnet-server", func(t *testing.T) { assertResendData(t, h.endpoint) })
+	t.Run("coverage/nodemgmt.nodeid-types/go-client-to-dotnet-server", func(t *testing.T) { assertNodeIDTypes(t, h.endpoint) })
 }
 
 // TestDotnetServer_GetEndpoints: GetEndpoints of the secured UA-.NETStandard server.

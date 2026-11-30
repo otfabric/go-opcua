@@ -488,6 +488,62 @@ func TestMiloServer_ClientDefaultCertificate(t *testing.T) {
 	})
 }
 
+// assertWatchServers: WatchServers at the DiscoveryEndpoint endpoint reports the
+// go-opcua server uri that registers there after the first FindServers response
+// (Part 4 §5.5.2, ConformanceUnit Discovery Client Find Servers Dynamic). opts
+// are the addresses, identity and registration of that server.
+func assertWatchServers(t *testing.T, endpoint, uri string, opts ...server.Option) {
+	t.Helper()
+	srv, err := server.New(append(opts,
+		server.InsecureNoSecurity(),
+		server.EnableAuthMode(ua.UserTokenTypeAnonymous),
+		server.ApplicationURI(uri),
+		server.ServerName("go-opcua registrant"),
+	)...)
+	if err != nil {
+		t.Fatalf("server.New: %v", err)
+	}
+	cleanup.Register(t, func() { _ = srv.Close() })
+	uris := func(servers []*ua.ApplicationDescription) []string {
+		var out []string
+		for _, s := range servers {
+			out = append(out, s.ApplicationURI)
+		}
+		return out
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), discoveryWait)
+	defer cancel()
+	first := true
+	for change, err := range opcua.WatchServers(ctx, endpoint, 500*time.Millisecond) {
+		if err != nil {
+			if ctx.Err() != nil {
+				t.Fatalf("%v passed without the server in a change", discoveryWait)
+			}
+			t.Logf("FindServers: %v", err)
+			continue
+		}
+		if first {
+			first = false
+			if slices.Contains(uris(change.Servers), uri) {
+				t.Fatalf("the server is known before it registers: %v", uris(change.Servers))
+			}
+			if len(change.Servers) == 0 {
+				t.Fatal("the server does not list itself")
+			}
+			if err := srv.Start(context.Background()); err != nil {
+				t.Fatalf("server.Start: %v", err)
+			}
+			continue
+		}
+		if !slices.Equal(uris(change.New), []string{uri}) || !slices.Contains(uris(change.Servers), uri) {
+			t.Fatalf("new servers %v of %v, want %s", uris(change.New), uris(change.Servers), uri)
+		}
+		return
+	}
+	t.Fatal("the watch ended")
+}
+
 // TestOpen62541LDS_GoClientWatchesServers: WatchServers at the open62541 LDS
 // reports a go-opcua server that registers after the first FindServers
 // response (ConformanceUnit Discovery Client Find Servers Dynamic). The
@@ -501,63 +557,14 @@ func TestOpen62541LDS_GoClientWatchesServers(t *testing.T) {
 		}
 		lds := startSecureAdapterServerIn(t, open62541Env, defaultOpen62541Image, "open62541-server", fixtureDir, "--lds")
 
-		const uri = "urn:otfabric:opcua-interop:server:go-opcua" // the URI of the go-server certificate
-		register := func() {
-			srv, err := server.New(
-				server.ListenOn("0.0.0.0:0"),
-				server.EndPoint("host.docker.internal", 0),
-				server.Certificate(loadGoServerCert(t)),
-				server.PrivateKey(loadGoServerKey(t)),
-				server.InsecureNoSecurity(),
-				server.EnableAuthMode(ua.UserTokenTypeAnonymous),
-				server.ApplicationURI(uri),
-				server.ServerName("go-opcua registrant"),
-				server.WithDiscoveryRegistration(lds.endpoint),
-			)
-			if err != nil {
-				t.Fatalf("server.New: %v", err)
-			}
-			if err := srv.Start(context.Background()); err != nil {
-				t.Fatalf("server.Start: %v", err)
-			}
-			cleanup.Register(t, func() { _ = srv.Close() })
-		}
-		uris := func(servers []*ua.ApplicationDescription) []string {
-			var out []string
-			for _, s := range servers {
-				out = append(out, s.ApplicationURI)
-			}
-			return out
-		}
-
-		ctx, cancel := context.WithTimeout(context.Background(), discoveryWait)
-		defer cancel()
-		first := true
-		for change, err := range opcua.WatchServers(ctx, lds.endpoint, 500*time.Millisecond) {
-			if err != nil {
-				if ctx.Err() != nil {
-					t.Fatalf("%v passed without the server in a change", discoveryWait)
-				}
-				t.Logf("FindServers: %v", err)
-				continue
-			}
-			if first {
-				first = false
-				if slices.Contains(uris(change.Servers), uri) {
-					t.Fatalf("the server is known before it registers: %v", uris(change.Servers))
-				}
-				if len(change.Servers) == 0 {
-					t.Fatal("the LDS does not list itself")
-				}
-				register()
-				continue
-			}
-			if !slices.Equal(uris(change.New), []string{uri}) || !slices.Contains(uris(change.Servers), uri) {
-				t.Fatalf("new servers %v of %v, want %s", uris(change.New), uris(change.Servers), uri)
-			}
-			return
-		}
-		t.Fatal("the watch ended")
+		// The URI is that of the go-server certificate.
+		assertWatchServers(t, lds.endpoint, "urn:otfabric:opcua-interop:server:go-opcua",
+			server.ListenOn("0.0.0.0:0"),
+			server.EndPoint("host.docker.internal", 0),
+			server.Certificate(loadGoServerCert(t)),
+			server.PrivateKey(loadGoServerKey(t)),
+			server.WithDiscoveryRegistration(lds.endpoint),
+		)
 	})
 }
 

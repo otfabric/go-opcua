@@ -1275,6 +1275,7 @@ func TestGoServer_AsyncOpcuaClient_Units(t *testing.T) {
 	t.Run("coverage/session.parallel/async-opcua-client-to-go-server", p.assertParallelSessions)
 	t.Run("coverage/subscription.semantics-changed/async-opcua-client-to-go-server", p.assertSemanticsChanged)
 	t.Run("coverage/write.full-array-only/async-opcua-client-to-go-server", p.assertFullArrayOnly)
+	t.Run("coverage/subscription.server.publish-queue/async-opcua-client-to-go-server", p.assertPublishQueue)
 	t.Run("coverage/security.role-permissions/async-opcua-client-to-go-server", p.assertRolePermissions)
 	t.Run("coverage/info.views-folder/async-opcua-client-to-go-server", p.assertViewsFolder)
 	t.Run("coverage/info.locations/async-opcua-client-to-go-server", p.assertLocations)
@@ -1289,7 +1290,15 @@ func TestGoServer_AsyncOpcuaClient_Units(t *testing.T) {
 // async-opcua server (units_c2peer_test.go).
 func TestAsyncOpcuaServer_Units(t *testing.T) {
 	h := startAsyncOpcuaServer(t)
+	t.Run("coverage/discovery.find-servers-uri/go-client-to-async-opcua-server", func(t *testing.T) { assertFindServersURI(t, h.endpoint) })
+	t.Run("coverage/session.client.keep-alive/go-client-to-async-opcua-server", func(t *testing.T) { assertSessionKeepAlive(t, h.endpoint) })
+	t.Run("coverage/read.structure/go-client-to-async-opcua-server", func(t *testing.T) { assertReadStructure(t, h.endpoint) })
+	t.Run("coverage/subscription.client.structure/go-client-to-async-opcua-server", func(t *testing.T) { assertMonitorStructure(t, h.endpoint) })
+	t.Run("coverage/subscription.client.index-range/go-client-to-async-opcua-server", func(t *testing.T) { assertMonitorIndexRange(t, h.endpoint) })
 	t.Run("coverage/subscription.client.multiple/go-client-to-async-opcua-server", func(t *testing.T) { assertMultipleSubscriptions(t, h.endpoint) })
+	t.Run("coverage/subscription.client.get-monitored-items/go-client-to-async-opcua-server", func(t *testing.T) { assertGetMonitoredItems(t, h.endpoint) })
+	t.Run("coverage/subscription.client.resend-data/go-client-to-async-opcua-server", func(t *testing.T) { assertResendData(t, h.endpoint) })
+	t.Run("coverage/nodemgmt.nodeid-types/go-client-to-async-opcua-server", func(t *testing.T) { assertNodeIDTypes(t, h.endpoint) })
 }
 
 // TestAsyncOpcuaServer_GetEndpoints: GetEndpoints of the secured async-opcua server.

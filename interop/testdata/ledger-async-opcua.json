@@ -3330,8 +3330,10 @@
       "capability": "subscription.server.publish-queue",
       "direction": "async-opcua-client-to-go-server",
       "status": "unverified",
-      "reason": "peer-capability-unknown",
-      "nextAction": "how many Publish requests the client of the stack keeps outstanding for one subscription is not set by the adapter",
+      "test": "TestGoServer_AsyncOpcuaClient_Units",
+      "case": "coverage/subscription.server.publish-queue/async-opcua-client-to-go-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed, unsupported with the recorded answer if the stack does not conform (its sources were not read)",
       "fixture": "baseline"
     },
     {
@@ -3382,8 +3384,10 @@
       "capability": "discovery.find-servers-uri",
       "direction": "go-client-to-async-opcua-server",
       "status": "unverified",
-      "reason": "peer-capability-unknown",
-      "nextAction": "whether FindServers of the stack filters by serverUris",
+      "test": "TestAsyncOpcuaServer_Units",
+      "case": "coverage/discovery.find-servers-uri/go-client-to-async-opcua-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed, unsupported with the recorded answer if the stack does not conform (its sources were not read)",
       "fixture": "baseline"
     },
     {
@@ -3409,8 +3413,10 @@
       "capability": "session.client.keep-alive",
       "direction": "go-client-to-async-opcua-server",
       "status": "unverified",
-      "reason": "peer-capability-unknown",
-      "nextAction": "whether the server of the stack grants a session timeout of 10 s",
+      "test": "TestAsyncOpcuaServer_Units",
+      "case": "coverage/session.client.keep-alive/go-client-to-async-opcua-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed, unsupported with the recorded answer if the stack does not conform (its sources were not read)",
       "fixture": "baseline"
     },
     {
@@ -3423,8 +3429,10 @@
       "capability": "read.structure",
       "direction": "go-client-to-async-opcua-server",
       "status": "unverified",
-      "reason": "peer-capability-unknown",
-      "nextAction": "the value of the ServerStatus Variable itself (i=2256) of the adapter server",
+      "test": "TestAsyncOpcuaServer_Units",
+      "case": "coverage/read.structure/go-client-to-async-opcua-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed, unsupported with the recorded answer if the stack does not conform (its sources were not read)",
       "fixture": "baseline"
     },
     {
@@ -3437,8 +3445,10 @@
       "capability": "subscription.client.structure",
       "direction": "go-client-to-async-opcua-server",
       "status": "unverified",
-      "reason": "peer-capability-unknown",
-      "nextAction": "the value of the ServerStatus Variable itself (i=2256) of the adapter server",
+      "test": "TestAsyncOpcuaServer_Units",
+      "case": "coverage/subscription.client.structure/go-client-to-async-opcua-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed, unsupported with the recorded answer if the stack does not conform (its sources were not read)",
       "fixture": "baseline"
     },
     {
@@ -3451,8 +3461,10 @@
       "capability": "subscription.client.index-range",
       "direction": "go-client-to-async-opcua-server",
       "status": "unverified",
-      "reason": "peer-capability-unknown",
-      "nextAction": "whether the MonitoredItems of the server apply an IndexRange",
+      "test": "TestAsyncOpcuaServer_Units",
+      "case": "coverage/subscription.client.index-range/go-client-to-async-opcua-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed, unsupported with the recorded answer if the stack does not conform (its sources were not read)",
       "fixture": "baseline"
     },
     {
@@ -3479,8 +3491,10 @@
       "capability": "subscription.client.get-monitored-items",
       "direction": "go-client-to-async-opcua-server",
       "status": "unverified",
-      "reason": "peer-capability-unknown",
-      "nextAction": "whether the server of the stack implements GetMonitoredItems",
+      "test": "TestAsyncOpcuaServer_Units",
+      "case": "coverage/subscription.client.get-monitored-items/go-client-to-async-opcua-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed, unsupported with the recorded answer if the stack does not conform (its sources were not read)",
       "fixture": "baseline"
     },
     {
@@ -3493,8 +3507,10 @@
       "capability": "subscription.client.resend-data",
       "direction": "go-client-to-async-opcua-server",
       "status": "unverified",
-      "reason": "peer-capability-unknown",
-      "nextAction": "whether the server of the stack implements ResendData",
+      "test": "TestAsyncOpcuaServer_Units",
+      "case": "coverage/subscription.client.resend-data/go-client-to-async-opcua-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed, unsupported with the recorded answer if the stack does not conform (its sources were not read)",
       "fixture": "baseline"
     },
     {
@@ -3507,8 +3523,10 @@
       "capability": "nodemgmt.nodeid-types",
       "direction": "go-client-to-async-opcua-server",
       "status": "unverified",
-      "reason": "test-missing",
-      "nextAction": "whether the adapter server keeps a requested Guid or Opaque NodeId is to be read first",
+      "test": "TestAsyncOpcuaServer_Units",
+      "case": "coverage/nodemgmt.nodeid-types/go-client-to-async-opcua-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
