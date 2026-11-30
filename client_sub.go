@@ -963,7 +963,12 @@ func (c *Client) publish(ctx context.Context) error {
 		return err
 
 	case err != nil:
-		c.cfg.logger.Debug("publish: unexpected error, do we need to stop the publish loop?", "error", err)
+		// The loop pauses, and only a recovery resumes it: tell the
+		// subscribers if none follows.
+		c.cfg.logger.Debug("publish: unexpected error, pausing publish loop", "error", err)
+		if ctx.Err() == nil && c.State() == Connected && endsPublishing(err) {
+			c.notifyAllSubscriptionsOfError(ctx, err)
+		}
 		return err
 
 	default:
@@ -974,6 +979,22 @@ func (c *Client) publish(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+// endsPublishing reports whether err is the answer of the server to a Publish
+// request, a service fault or an HTTP status, that the connection monitor does
+// not recover from. It recovers from the loss of the connection, which is not
+// an answer.
+func endsPublishing(err error) bool {
+	if errors.Is(err, ua.StatusBadCommunicationError) {
+		return true
+	}
+	// The service fault is the code itself; the client wraps its own.
+	status, ok := err.(ua.StatusCode)
+	return ok && !slices.Contains([]ua.StatusCode{
+		ua.StatusBadSecureChannelIDInvalid, ua.StatusBadSecureChannelClosed,
+		ua.StatusBadSubscriptionIDInvalid, ua.StatusBadCertificateInvalid,
+	}, status)
 }
 
 // staleSessionError reports whether err is how a server answers a request of

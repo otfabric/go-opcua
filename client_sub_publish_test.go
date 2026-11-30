@@ -4,8 +4,10 @@ package opcua
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -226,4 +228,57 @@ func TestPublish_ErrorSwitch(t *testing.T) {
 		}
 		assert.Equal(t, uint32(2), sub.nextSeq)
 	})
+}
+
+// Regression: an error without a response paused the publish loop, and no
+// subscriber was told.
+func TestPublish_UnexpectedErrorIsNotified(t *testing.T) {
+	c, err := NewClient("opc.tcp://example.com:4840", InsecureNoSecurity())
+	require.NoError(t, err)
+	notifs := make(chan *PublishNotificationData, 1)
+	sub := &Subscription{Notifs: notifs, cancelled: make(chan struct{})}
+	c.subs[1] = sub
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var fail error
+	withPublishHook(t, func(context.Context, *Client) (*ua.PublishResponse, error) {
+		return nil, fail
+	})
+
+	for _, fail = range []error{
+		ua.StatusBadUserAccessDenied,
+		fmt.Errorf("%w: HTTP status 403", ua.StatusBadCommunicationError),
+	} {
+		// during a recovery, which resumes the loop, the error is no news
+		c.setState(ctx, Reconnecting)
+		require.ErrorIs(t, c.publish(ctx), fail)
+		c.setState(ctx, Connected)
+		require.Empty(t, notifs)
+
+		require.ErrorIs(t, c.publish(ctx), fail)
+		select {
+		case n := <-notifs:
+			require.ErrorIs(t, n.Error, fail)
+		case <-time.After(5 * time.Second):
+			t.Fatal("the subscriber was not told that publishing stopped")
+		}
+	}
+
+	// the connection monitor recovers from these
+	for _, fail = range []error{
+		syscall.EPIPE,
+		ua.StatusBadSecureChannelClosed,
+		ua.StatusBadSecureChannelIDInvalid,
+		ua.StatusBadSubscriptionIDInvalid,
+		fmt.Errorf("%w: of the client", ua.StatusBadDecodingError),
+	} {
+		require.ErrorIs(t, c.publish(ctx), fail)
+		require.Never(t, func() bool { return len(notifs) > 0 }, 20*time.Millisecond, 5*time.Millisecond, "%v", fail)
+	}
+
+	// a client that closes gives its requests up
+	cancel()
+	fail = ua.StatusBadUserAccessDenied
+	require.ErrorIs(t, c.publish(ctx), fail)
+	require.Empty(t, notifs)
 }

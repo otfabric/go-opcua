@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -240,8 +241,8 @@ func TestHTTPSBadResponses(t *testing.T) {
 			hj, _ := w.(http.Hijacker)
 			c, _, _ := hj.Hijack()
 			_ = c.Close()
-		case 5:
-			w.WriteHeader(http.StatusServiceUnavailable)
+		default:
+			w.WriteHeader(int(mode.Load()))
 		}
 	})
 	sc, errCh := newHTTPSTestChannel(t, peer)
@@ -263,11 +264,13 @@ func TestHTTPSBadResponses(t *testing.T) {
 	require.ErrorIs(t, err, io.EOF, "a response cut short is a lost connection")
 	require.ErrorIs(t, <-errCh, io.EOF)
 
-	mode.Store(5)
-	err = sc.SendRequest(ctx, &ua.ReadRequest{}, nil, h)
-	require.ErrorIs(t, err, io.EOF, "a server that is closing is a lost connection")
-	require.ErrorContains(t, err, "503")
-	require.ErrorIs(t, <-errCh, io.EOF)
+	for _, status := range []int32{http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout} {
+		mode.Store(status)
+		err = sc.SendRequest(ctx, &ua.ReadRequest{}, nil, h)
+		require.ErrorIs(t, err, io.EOF, "a server that cannot be reached is a lost connection")
+		require.ErrorContains(t, err, strconv.Itoa(int(status)))
+		require.ErrorIs(t, <-errCh, io.EOF)
+	}
 
 	// A request this library does not know cannot be sent.
 	require.ErrorIs(t, sc.SendRequest(ctx, &unknownRequest{}, nil, h), errors.ErrUnknownService)
