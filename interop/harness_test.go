@@ -1357,6 +1357,12 @@ func loadCACert(t *testing.T, caPath string) *x509.Certificate {
 // mutating the checked-in source tree.
 func startSecureAdapterServer(t *testing.T, imageEnvVar, defaultImage, adapterPKIName string) *serverHandle {
 	t.Helper()
+	return startSecureAdapterServerIn(t, imageEnvVar, defaultImage, adapterPKIName, absFixtureDir(t))
+}
+
+// absFixtureDir is the directory of the baseline fixture as an absolute path.
+func absFixtureDir(t *testing.T) string {
+	t.Helper()
 	fixtureDir := getEnvOr("OPCUA_INTEROP_FIXTURE_DIR", defaultFixtureDir)
 	if !strings.HasPrefix(fixtureDir, "/") {
 		cwd, err := os.Getwd()
@@ -1365,13 +1371,21 @@ func startSecureAdapterServer(t *testing.T, imageEnvVar, defaultImage, adapterPK
 		}
 		fixtureDir = cwd + "/" + fixtureDir
 	}
-	return startSecureAdapterServerIn(t, imageEnvVar, defaultImage, adapterPKIName, fixtureDir)
+	return fixtureDir
 }
 
 // startSecureAdapterServerIn is startSecureAdapterServer with the
 // baseline.json of fixtureDir (an absolute path) and serverArgs appended to
 // the `server` command line.
 func startSecureAdapterServerIn(t *testing.T, imageEnvVar, defaultImage, adapterPKIName, fixtureDir string, serverArgs ...string) *serverHandle {
+	t.Helper()
+	return startSecureAdapterServerTrusting(t, imageEnvVar, defaultImage, adapterPKIName, fixtureDir, "", serverArgs...)
+}
+
+// startSecureAdapterServerTrusting is startSecureAdapterServerIn with the
+// certificate file trusted, unless it is empty, in the trust list of the
+// server besides those of the test PKI.
+func startSecureAdapterServerTrusting(t *testing.T, imageEnvVar, defaultImage, adapterPKIName, fixtureDir, trusted string, serverArgs ...string) *serverHandle {
 	t.Helper()
 	requireOptionalPeer(t, imageEnvVar, defaultImage)
 
@@ -1393,6 +1407,15 @@ func startSecureAdapterServerIn(t *testing.T, imageEnvVar, defaultImage, adapter
 	runtimePKI := filepath.Join(containerScratchDir(t), "pki")
 	if err := copyDir(adapterPKI, runtimePKI); err != nil {
 		t.Fatalf("copy PKI to temp dir: %v", err)
+	}
+	if trusted != "" {
+		cert, err := os.ReadFile(trusted)
+		if err == nil {
+			err = os.WriteFile(filepath.Join(runtimePKI, "trusted", "certs", "trusted-by-test.crt"), cert, 0o644)
+		}
+		if err != nil {
+			t.Fatalf("trust list of the server: %v", err)
+		}
 	}
 	if err := shareWithContainers(runtimePKI); err != nil {
 		t.Fatalf("share PKI with the container: %v", err)

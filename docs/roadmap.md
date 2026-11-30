@@ -431,13 +431,26 @@ Of the other evidenced units, these are what no adapter of v0.20.0 is known to e
   Pre-Knowledge and the client's Atomicity and Full Array Only are what a client does not
   send.
 
-Not written, although a peer can browse or read the Nodes: the optional server units that
-are content of the address space only (Core Views Folder, Locations Object, Namespace
-Metadata, Custom Type System, Engineering Units, Estimated Return Time), and Fixed
-SamplingInterval; and Periodic Fixed Settings of the Publisher and the Subscriber, whose
-layout has to be compared byte by byte with what the adapter sends.
+Ledger rows of the units a peer can exercise (v1.43.0): 9 more capabilities, with tests
+against the peers of opcua-interop v0.20.0 (`interop/units_model_peer_test.go`,
+`interop/units_c2peer_test.go`, `interop/pubsub_codec_peer_test.go`). Their rows are
+`unverified` (`test-not-run`) until the Interop workflow has run them; the inventory cites
+them after that.
 
-Next slice: the units a peer can exercise, then adapter commands of opcua-interop for the others.
+- server, with all six peer clients: Core Views Folder, Locations Object, Namespace
+  Metadata, Engineering Units, Estimated Return Time, Fixed SamplingInterval, and the type
+  hierarchy of Custom Type System. No adapter follows HasEncoding, so its Encoding Objects
+  are not exercised.
+- client, with all six peer servers: Security Default ApplicationInstance Certificate.
+- Publisher and Subscriber, with the codecs of open62541 and UA-.NETStandard: Periodic
+  Fixed Settings without security, as bytes. The codecs have no keys, so the variants of
+  the layout for integrity and confidentiality are not exercised, and no pinned peer runs
+  the layout: the publisher of the open62541 adapter resets it.
+
+Two rows were wrong: `discovery.endpoints` of the Go client named tests that only connect,
+and the GDS test logged the result of QueryServers without asserting it.
+
+Next slice: adapter commands of opcua-interop for the units no peer exercises.
 
 ## Phase 6: UAFX Part 84
 

@@ -348,7 +348,7 @@
     {"role": "client", "unit": "Discovery Client Find Servers in GDS", "status": "evidenced",
      "tests": ["gds:TestPull_Methods", "gds/gdsserver:TestDirectory_QueryServers", "interop:TestDotnetGDSPull_GoClient_DotnetServer"],
      "ledger": ["gds.pull.directory|go-client-to-dotnet-server"],
-     "note": "gds.PullClient.QueryServers with its filters; the UA-.NETStandard GDS answers a filter by ApplicationUri, the Servers of its answer are not asserted."},
+     "note": "gds.PullClient.QueryServers with its filters; the Servers the UA-.NETStandard GDS answers filters by ApplicationUri, ProductUri and ServerCapabilities with are asserted (Part 12 §6.5.11 Table 15)."},
     {"role": "client", "unit": "Discovery Client Find Servers on Network", "status": "evidenced",
      "tests": [".:TestFindServersOnNetwork", "conformance/discovery:TestDiscovery_FindServersOnNetwork", "interop:TestMulticast_GoAndPeers"],
      "ledger": ["discovery.find-servers-on-network|go-client-to-open62541-server"],

@@ -6,7 +6,8 @@
 // NetworkMessages encoded by one stack and decoded by the other, without a
 // transport.
 // COVERAGE.md: pubsub / pubsub.uadp.codec, pubsub.json.codec,
-// pubsub.uadp.delta-frame, pubsub.uadp.keepalive-message
+// pubsub.uadp.delta-frame, pubsub.uadp.keepalive-message,
+// pubsub.uadp.periodic-fixed
 //
 // The adapter operations (opcua-interop docs/CONTAINER_CONTRACT.md §14.9):
 //
@@ -30,14 +31,18 @@ package interop
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net"
 	"os"
 	"testing"
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/pubsub/jsonmsg"
 	"github.com/otfabric/go-opcua/pubsub/message"
 	"github.com/otfabric/go-opcua/pubsub/security"
@@ -506,6 +511,230 @@ func TestPubSubCodec_Open62541UADPSecurityHeader_GoDecodes(t *testing.T) {
 	if !hdr.PublisherID.Equal(nm.PublisherID) {
 		t.Errorf("publisher id: go-opcua read %v, open62541 was given %v", hdr.PublisherID, nm.PublisherID)
 	}
+}
+
+// ---------------------------------------------------------------------------
+// Header layout for periodic data with fixed layout
+// ---------------------------------------------------------------------------
+
+// The layout UADP-Periodic-Fixed without security (Part 14 Annex A.2.1). The
+// codec has no keys, so its variants for integrity and confidentiality are not
+// exercised.
+const (
+	psFixedLayout       = "http://opcfoundation.org/UA/PubSub-Layouts/UADP-Periodic-Fixed"
+	psFixedGroupVersion = 0x11223344
+
+	// Tables A.2 and A.6.
+	psFixedMask = psMaskGroup | ua.UADPNetworkMessageContentMaskPublisherID |
+		ua.UADPNetworkMessageContentMaskGroupVersion | ua.UADPNetworkMessageContentMaskNetworkMessageNumber
+	psFixedDSMMask = ua.UADPDataSetMessageContentMaskStatus | ua.UADPDataSetMessageContentMaskSequenceNumber
+)
+
+// psFixedPublisherIDs are PublisherIds of the two types the layout has (Annex
+// A.2.1.4).
+var psFixedPublisherIDs = []any{uint16(0x0908), uint64(0x0908070605040302)}
+
+func psFixedDataSet() *ua.PublishedDataSetDataType {
+	return pubsub.PublishedDataItems("ds",
+		pubsub.Var("a", ua.NewStringNodeID(1, "a"), ua.TypeIDInt32), pubsub.Var("b", ua.NewStringNodeID(1, "b"), ua.TypeIDUint16))
+}
+
+// psFixedMeta is the DataSetMetaData of psFixedDataSet the codec needs.
+func psFixedMeta() *ua.DataSetMetaDataType {
+	return psMeta("ds", psFieldMeta("a", id.Int32, -1), psFieldMeta("b", id.UInt16, -1))
+}
+
+// psFixedMessage is a NetworkMessage of the layout with one DataSetMessage.
+func psFixedMessage(t *testing.T, pub any, number, sequence, dsmSequence uint16, a int32, b uint16) *message.NetworkMessage {
+	t.Helper()
+	pid, err := message.PublisherIDFromVariant(ua.MustVariant(pub))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := psKeyFrame(0, message.FieldEncodingRawData, psFields(a, b)...)
+	d.UADPMask, d.SequenceNumber = psFixedDSMMask, uint32(dsmSequence)
+	return &message.NetworkMessage{
+		UADPMask:    psFixedMask,
+		PublisherID: pid,
+		GroupHeader: message.GroupHeader{WriterGroupID: psWriterGroupID, GroupVersion: psFixedGroupVersion,
+			NetworkMessageNumber: number, SequenceNumber: sequence},
+		Messages: []*message.DataSetMessage{d},
+	}
+}
+
+// psGoPublishesPeriodicFixed: a go-opcua WriterGroup with the HeaderLayoutUri
+// publishes over UDP; the peer decodes its NetworkMessages to the message of
+// the layout and re-encodes them to the same bytes.
+func psGoPublishesPeriodicFixed(t *testing.T, p *psPeer) {
+	p.requireCodec(t)
+	for _, pub := range psFixedPublisherIDs {
+		t.Run(fmt.Sprintf("%T", pub), func(t *testing.T) {
+			l, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = l.Close() }()
+
+			ds, pds := pubsub.NewMemoryDataSource(), psFixedDataSet()
+			for name, v := range map[string]any{"a": int32(0x01020304), "b": uint16(0x0506)} {
+				if err := ds.Set(ua.NewStringNodeID(1, name), v); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// One DataSetMessage in each NetworkMessage, in the order of the
+			// DataSetWriterIds.
+			var ws []*ua.DataSetWriterDataType
+			for _, w := range []uint16{2, 1} {
+				dw := pubsub.DataSetWriter(fmt.Sprintf("w%d", w), w, "ds")
+				dw.DataSetFieldContentMask = ua.DataSetFieldContentMaskRawData
+				dw.MessageSettings = ua.NewExtensionObject(&ua.UADPDataSetWriterMessageDataType{DataSetMessageContentMask: psFixedDSMMask})
+				ws = append(ws, dw)
+			}
+			wg := pubsub.WriterGroup("wg", psWriterGroupID, 100*time.Millisecond, ws...)
+			wg.HeaderLayoutURI = psFixedLayout
+			wg.MessageSettings = ua.NewExtensionObject(&ua.UADPWriterGroupMessageDataType{GroupVersion: psFixedGroupVersion,
+				DataSetOrdering: ua.DataSetOrderingTypeAscendingWriterIDSingle, NetworkMessageContentMask: psFixedMask})
+			startRuntime(t, pubsub.NewConfiguration([]*ua.PublishedDataSetDataType{pds},
+				pubsub.AttachWriterGroups(pubsub.UDPConnection("pub", "opc.udp://"+l.LocalAddr().String(), pub), wg)),
+				pubsub.WithDataSource(ds), pubsub.WithDiscovery(pubsub.DiscoveryOptions{Disabled: true}))
+
+			// The header of Table A.1 before NetworkMessageNumber: version and
+			// flags, PublisherId, GroupFlags, WriterGroupId, GroupVersion.
+			at := 2 + binary.Size(pub) + 1 + 2 + 4
+			messages := map[uint16][]byte{}
+			if err := l.SetReadDeadline(time.Now().Add(20 * time.Second)); err != nil {
+				t.Fatal(err)
+			}
+			for len(messages) < 2 {
+				buf := make([]byte, 2048)
+				n, err := l.Read(buf)
+				if err != nil {
+					t.Fatalf("the NetworkMessages of the Publisher: %v (%d so far)", err, len(messages))
+				}
+				// NetworkMessageNumber, SequenceNumber; DataSetFlags1,
+				// SequenceNumber, Status; the two fields.
+				if n != at+4+5+6 {
+					t.Fatalf("a NetworkMessage of %d bytes: %x", n, buf[:n])
+				}
+				messages[binary.LittleEndian.Uint16(buf[at:])] = buf[:n]
+			}
+			meta := psFixedMeta()
+			for number := uint16(1); number <= 2; number++ {
+				b := messages[number]
+				if b == nil {
+					t.Fatalf("no NetworkMessageNumber %d: %v", number, messages)
+				}
+				want := psFixedMessage(t, pub, number, binary.LittleEndian.Uint16(b[at+2:]), binary.LittleEndian.Uint16(b[at+5:]), 0x01020304, 0x0506)
+				r := p.runCodec(t, "pubsub-uadp-decode", []byte(base64.StdEncoding.EncodeToString(b)), metaJSON(t, meta))
+				if r.NetworkMessage == nil || r.Reencoded == nil {
+					t.Fatalf("no description or re-encoding: %+v", r)
+				}
+				assertSameDesc(t, p.name+"'s decoding of the go-opcua message", describeUADP(t, want, psLookup(meta)), *r.NetworkMessage)
+				if re, _ := base64.StdEncoding.DecodeString(*r.Reencoded); !bytes.Equal(re, b) {
+					t.Errorf("%s re-encodes the message differently\n go-opcua %x\n %s %x", p.name, b, p.name, re)
+				}
+			}
+		})
+	}
+}
+
+// psGoSubscribesPeriodicFixed: the peer encodes NetworkMessages of the layout,
+// to the bytes of go-opcua; go-opcua DataSetReaders with the HeaderLayoutUri
+// receive them over UDP, each what is of its GroupVersion and
+// NetworkMessageNumber (Annex A.2.1.2).
+func psGoSubscribesPeriodicFixed(t *testing.T, p *psPeer) {
+	p.requireCodec(t)
+	for _, pub := range psFixedPublisherIDs {
+		t.Run(fmt.Sprintf("%T", pub), func(t *testing.T) {
+			meta := psFixedMeta()
+			md := psLookup(meta)
+			encode := func(nm *message.NetworkMessage) []byte {
+				t.Helper()
+				doc, err := json.Marshal(describeUADP(t, nm, md))
+				if err != nil {
+					t.Fatal(err)
+				}
+				r := p.runCodec(t, "pubsub-uadp-encode", doc, metaJSON(t, meta))
+				var b []byte // base64
+				if err := json.Unmarshal(r.Encoded, &b); err != nil {
+					t.Fatalf("encoded %s: %v", r.Encoded, err)
+				}
+				ours, err := uadp.Encode(nm, &uadp.EncodeOptions{MetaData: md})
+				if err != nil {
+					t.Fatalf("uadp.Encode: %v", err)
+				}
+				if !bytes.Equal(ours, b) {
+					t.Errorf("the encodings differ\n go-opcua %x\n %s %x", ours, p.name, b)
+				}
+				return b
+			}
+			other := psFixedMessage(t, pub, 1, 1, 1, 99, 99)
+			other.GroupHeader.GroupVersion++
+			messages := [][]byte{
+				encode(other),
+				encode(psFixedMessage(t, pub, 2, 2, 2, 200, 2)),
+				encode(psFixedMessage(t, pub, 1, 3, 3, 100, 1)),
+			}
+
+			var readers []*ua.DataSetReaderDataType
+			for number := uint16(1); number <= 2; number++ {
+				r := pubsub.DataSetReader(fmt.Sprintf("r%d", number), pub, psWriterGroupID, number, pubsub.DataSetMetaDataOf(psFixedDataSet()))
+				r.HeaderLayoutURI = psFixedLayout
+				r.DataSetFieldContentMask = ua.DataSetFieldContentMaskRawData
+				r.MessageSettings = ua.NewExtensionObject(&ua.UADPDataSetReaderMessageDataType{GroupVersion: psFixedGroupVersion, NetworkMessageNumber: number})
+				readers = append(readers, r)
+			}
+			rec := newPSDataSets()
+			port := psBindRuntimeUDP(t, psRuntimeSubscriber(t, func(url string) *ua.PubSubConfigurationDataType {
+				return pubsub.NewConfiguration(nil, pubsub.AttachReaderGroups(pubsub.UDPConnection("InteropSubscriber", url, nil), pubsub.ReaderGroup("rg", readers...)))
+			}, nil, pubsub.WithDataSetHandler(rec.handle), pubsub.WithDiscovery(pubsub.DiscoveryOptions{Disabled: true})))
+			snd, err := net.DialUDP("udp4", nil, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = snd.Close() }()
+			for _, b := range messages {
+				if _, err := snd.Write(b); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			got := map[string]string{}
+			deadline := time.After(psReceiveTimeout)
+			for len(got) < len(readers) {
+				select {
+				case <-rec.ch:
+				case <-deadline:
+					t.Fatalf("received %v", got)
+				}
+				rec.mu.Lock()
+				for _, d := range rec.got {
+					if !d.Complete || d.Field("a") == nil || d.Field("b") == nil {
+						t.Errorf("%s received the DataSet %+v", d.ReaderName, d)
+						continue
+					}
+					got[d.ReaderName] += fmt.Sprintf("%v,%v;", d.Field("a").Value.Value(), d.Field("b").Value.Value())
+				}
+				rec.got = nil
+				rec.mu.Unlock()
+			}
+			if got["r1"] != "100,1;" || got["r2"] != "200,2;" {
+				t.Errorf("the readers received %v, want r1 100,1 and r2 200,2", got)
+			}
+		})
+	}
+}
+
+// TestPubSubCodec_GoPublishesPeriodicFixed_Open62541Decodes: the layout
+// UADP-Periodic-Fixed of a go-opcua Publisher, decoded by open62541.
+func TestPubSubCodec_GoPublishesPeriodicFixed_Open62541Decodes(t *testing.T) {
+	psGoPublishesPeriodicFixed(t, psOpen62541)
+}
+
+// TestPubSubCodec_Open62541EncodesPeriodicFixed_GoSubscribes: the layout
+// UADP-Periodic-Fixed, encoded by open62541, of a go-opcua Subscriber.
+func TestPubSubCodec_Open62541EncodesPeriodicFixed_GoSubscribes(t *testing.T) {
+	psGoSubscribesPeriodicFixed(t, psOpen62541)
 }
 
 // ---------------------------------------------------------------------------

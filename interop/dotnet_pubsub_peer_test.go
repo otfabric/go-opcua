@@ -90,6 +90,18 @@ func TestPubSubCodec_DotnetEncodesUADP_GoDecodes(t *testing.T) {
 	psPeerEncodesUADP(t, psDotnet)
 }
 
+// TestPubSubCodec_GoPublishesPeriodicFixed_DotnetDecodes: the layout
+// UADP-Periodic-Fixed of a go-opcua Publisher, decoded by Opc.Ua.PubSub.
+func TestPubSubCodec_GoPublishesPeriodicFixed_DotnetDecodes(t *testing.T) {
+	psGoPublishesPeriodicFixed(t, psDotnet)
+}
+
+// TestPubSubCodec_DotnetEncodesPeriodicFixed_GoSubscribes: the layout
+// UADP-Periodic-Fixed, encoded by Opc.Ua.PubSub, of a go-opcua Subscriber.
+func TestPubSubCodec_DotnetEncodesPeriodicFixed_GoSubscribes(t *testing.T) {
+	psGoSubscribesPeriodicFixed(t, psDotnet)
+}
+
 // TestPubSubCodec_GoEncodesJSON_DotnetDecodes: go-opcua's JSON
 // NetworkMessages decoded by Opc.Ua.PubSub's JsonDecoder.
 func TestPubSubCodec_GoEncodesJSON_DotnetDecodes(t *testing.T) {

@@ -2583,6 +2583,89 @@
         "go-client-to-open62541-server",
         "go-client-to-milo-server"
       ]
+    },
+    {
+      "id": "info.views-folder",
+      "title": "The Views Object of the go-opcua server, the entry point for Views, browsed by a peer client (Part 5 §8.2.3)",
+      "profile": "information-model",
+      "applicableDirections": [
+        "open62541-client-to-go-server",
+        "milo-client-to-go-server"
+      ]
+    },
+    {
+      "id": "info.locations",
+      "title": "The Locations Object of the go-opcua server and a location of the application below it, browsed by a peer client (Part 5 §8.2.12)",
+      "profile": "information-model",
+      "applicableDirections": [
+        "open62541-client-to-go-server",
+        "milo-client-to-go-server"
+      ]
+    },
+    {
+      "id": "info.namespace-metadata",
+      "title": "NamespaceMetadata of the go-opcua server: an Object with the Mandatory Properties for every namespace, the static NodeIds of namespace 0 and OPC 10000-100, browsed and read by a peer client (Part 5 §6.3.13, §6.3.14)",
+      "profile": "information-model",
+      "applicableDirections": [
+        "open62541-client-to-go-server",
+        "milo-client-to-go-server"
+      ]
+    },
+    {
+      "id": "info.custom-types",
+      "title": "Custom ObjectTypes, VariableTypes, ReferenceTypes, DataTypes and EventTypes of the go-opcua server: a peer client browses the HasSubtype References from the base types to them; not the Encoding Objects (Part 5 §8.2.6 to §8.2.10)",
+      "profile": "information-model",
+      "applicableDirections": [
+        "open62541-client-to-go-server",
+        "milo-client-to-go-server"
+      ]
+    },
+    {
+      "id": "info.engineering-units",
+      "title": "EngineeringUnits of Variables of the go-opcua server: the Property browsed and its EUInformation, of UN/CEFACT and of another namespaceUri, decoded by a peer client (Part 8 §5.6.4)",
+      "profile": "information-model",
+      "applicableDirections": [
+        "open62541-client-to-go-server",
+        "milo-client-to-go-server"
+      ]
+    },
+    {
+      "id": "info.estimated-return-time",
+      "title": "EstimatedReturnTime of the go-opcua server read by a peer client: the time while it is suspended, null while it is running (Part 5 §6.3.1)",
+      "profile": "information-model",
+      "applicableDirections": [
+        "open62541-client-to-go-server",
+        "milo-client-to-go-server"
+      ]
+    },
+    {
+      "id": "diagnostics.sampling-intervals",
+      "title": "SamplingIntervalDiagnosticsArray of the go-opcua server: a peer client reads the entry of the sampling interval another one monitors with (Part 5 §6.3.3, §12.8)",
+      "profile": "diagnostics",
+      "applicableDirections": [
+        "open62541-client-to-go-server",
+        "milo-client-to-go-server"
+      ]
+    },
+    {
+      "id": "security.client.default-certificate",
+      "title": "The default ApplicationInstanceCertificate of opcua.WithDefaultCertificate, accepted by a peer server from its trust list (Part 6 §6.2.2)",
+      "profile": "security",
+      "applicableDirections": [
+        "go-client-to-open62541-server",
+        "go-client-to-milo-server"
+      ]
+    },
+    {
+      "id": "pubsub.uadp.periodic-fixed",
+      "title": "UADP header layout for periodic data with fixed layout, without security: NetworkMessages of a go-opcua Publisher decoded and re-encoded byte for byte by the codec of the peer (C→), NetworkMessages the peer encodes received by go-opcua DataSetReaders (→S) (Part 14 Annex A.2.1)",
+      "profile": "pubsub",
+      "applicableDirections": [
+        "go-client-to-open62541-server",
+        "go-client-to-milo-server",
+        "open62541-client-to-go-server",
+        "milo-client-to-go-server"
+      ]
     }
   ]
 }

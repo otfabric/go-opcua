@@ -760,6 +760,13 @@ func TestGoServer_DotnetClient_Units(t *testing.T) {
 	t.Run("coverage/write.full-array-only/dotnet-client-to-go-server", p.assertFullArrayOnly)
 	t.Run("coverage/subscription.server.publish-queue/dotnet-client-to-go-server", p.assertPublishQueue)
 	t.Run("coverage/security.role-permissions/dotnet-client-to-go-server", p.assertRolePermissions)
+	t.Run("coverage/info.views-folder/dotnet-client-to-go-server", p.assertViewsFolder)
+	t.Run("coverage/info.locations/dotnet-client-to-go-server", p.assertLocations)
+	t.Run("coverage/info.namespace-metadata/dotnet-client-to-go-server", p.assertNamespaceMetadata)
+	t.Run("coverage/info.custom-types/dotnet-client-to-go-server", p.assertCustomTypes)
+	t.Run("coverage/info.engineering-units/dotnet-client-to-go-server", p.assertEngineeringUnits)
+	t.Run("coverage/info.estimated-return-time/dotnet-client-to-go-server", p.assertEstimatedReturnTime)
+	t.Run("coverage/diagnostics.sampling-intervals/dotnet-client-to-go-server", p.assertSamplingIntervals)
 	t.Run("coverage/security.default-certificate/dotnet-client-to-go-server", func(t *testing.T) {
 		assertDefaultCertificate(t, dotnetEnv, defaultDotnetImage, "dotnet-client")
 	})
@@ -783,5 +790,14 @@ func TestDotnetServer_Units(t *testing.T) {
 func TestDotnetServer_GetEndpoints(t *testing.T) {
 	t.Run("coverage/discovery.get-endpoints/go-client-to-dotnet-server", func(t *testing.T) {
 		assertGetEndpoints(t, startDotnetSecureServer(t).endpoint, "dotnet-server")
+	})
+}
+
+// TestDotnetServer_ClientDefaultCertificate: the default certificate of the
+// go-opcua client with the secured UA-.NETStandard server.
+func TestDotnetServer_ClientDefaultCertificate(t *testing.T) {
+	requireDotnetImage(t)
+	t.Run("coverage/security.client.default-certificate/go-client-to-dotnet-server", func(t *testing.T) {
+		assertClientDefaultCertificate(t, dotnetEnv, defaultDotnetImage, "dotnet-server")
 	})
 }

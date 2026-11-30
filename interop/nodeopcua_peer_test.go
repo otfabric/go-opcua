@@ -1277,6 +1277,13 @@ func TestGoServer_NodeOpcuaClient_Units(t *testing.T) {
 	t.Run("coverage/write.full-array-only/node-opcua-client-to-go-server", p.assertFullArrayOnly)
 	t.Run("coverage/subscription.server.publish-queue/node-opcua-client-to-go-server", p.assertPublishQueue)
 	t.Run("coverage/security.role-permissions/node-opcua-client-to-go-server", p.assertRolePermissions)
+	t.Run("coverage/info.views-folder/node-opcua-client-to-go-server", p.assertViewsFolder)
+	t.Run("coverage/info.locations/node-opcua-client-to-go-server", p.assertLocations)
+	t.Run("coverage/info.namespace-metadata/node-opcua-client-to-go-server", p.assertNamespaceMetadata)
+	t.Run("coverage/info.custom-types/node-opcua-client-to-go-server", p.assertCustomTypes)
+	t.Run("coverage/info.engineering-units/node-opcua-client-to-go-server", p.assertEngineeringUnits)
+	t.Run("coverage/info.estimated-return-time/node-opcua-client-to-go-server", p.assertEstimatedReturnTime)
+	t.Run("coverage/diagnostics.sampling-intervals/node-opcua-client-to-go-server", p.assertSamplingIntervals)
 }
 
 // TestNodeOpcuaServer_Units: ConformanceUnits of the go-opcua client with the
@@ -1290,5 +1297,14 @@ func TestNodeOpcuaServer_Units(t *testing.T) {
 func TestNodeOpcuaServer_GetEndpoints(t *testing.T) {
 	t.Run("coverage/discovery.get-endpoints/go-client-to-node-opcua-server", func(t *testing.T) {
 		assertGetEndpoints(t, startNodeOpcuaSecureServer(t).endpoint, "node-opcua-server")
+	})
+}
+
+// TestNodeOpcuaServer_ClientDefaultCertificate: the default certificate of the
+// go-opcua client with the secured node-opcua server.
+func TestNodeOpcuaServer_ClientDefaultCertificate(t *testing.T) {
+	requireNodeOpcuaImage(t)
+	t.Run("coverage/security.client.default-certificate/go-client-to-node-opcua-server", func(t *testing.T) {
+		assertClientDefaultCertificate(t, nodeOpcuaEnv, defaultNodeOpcuaImage, "node-opcua-server")
 	})
 }
