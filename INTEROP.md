@@ -80,8 +80,11 @@ opcua-interop v0.20.0
                                            go-opcua client's diagnostics assertions in process
       units_peer_test.go                   ConformanceUnits of the server against every peer client:
                                            ServerCapabilities, parallel Sessions, SemanticsChanged,
-                                           WriteFullArrayOnly, the Publish queue, RolePermissions,
-                                           the default certificate
+                                           WriteFullArrayOnly, the Publish queue, RolePermissions
+      default_certificate_peer_test.go     the server's default certificate, trusted by the peer clients
+                                           as the only entry of their trust list, across a restart
+                                           (opn_recorder_test.go: the server of the test and the
+                                           thumbprint the peer sends; runs without Docker)
       units_c2peer_test.go                 ConformanceUnits of the client against every peer server:
                                            GetEndpoints, FindServers by URI and WatchServers,
                                            KeepAlive, structures, IndexRange of a MonitoredItem,

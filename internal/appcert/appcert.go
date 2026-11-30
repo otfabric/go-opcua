@@ -6,6 +6,7 @@
 package appcert
 
 import (
+	"bytes"
 	"cmp"
 	"crypto"
 	"crypto/rand"
@@ -94,7 +95,18 @@ func Load(c Config) ([]byte, crypto.Signer, error) {
 	if now := time.Now(); now.Before(cert.NotBefore) || now.After(cert.NotAfter) {
 		return nil, nil, fmt.Errorf("default certificate %s is valid from %s to %s only", c.CertFile, cert.NotBefore, cert.NotAfter)
 	}
-	if c.ApplicationURI != "" && !slices.ContainsFunc(cert.URIs, func(u *url.URL) bool { return u.String() == c.ApplicationURI }) {
+	// OPC 10000-4 §6.1.3 Table 100: "A Certificate with an invalid signature
+	// shall always be rejected", and "A self-signed Certificate is its own
+	// issuer". A peer refuses a damaged certificate.
+	if bytes.Equal(cert.RawSubject, cert.RawIssuer) && !uapolicy.IsSelfSigned(cert) {
+		return nil, nil, fmt.Errorf("default certificate %s: the signature of the self-signed certificate is not valid", c.CertFile)
+	}
+	// OPC 10000-6 §6.2.2 Table 50: the subjectAltName "shall have exactly one
+	// URI", the ApplicationUri.
+	if len(cert.URIs) != 1 {
+		return nil, nil, fmt.Errorf("default certificate %s has %d URIs in its subjectAltName, not one, the ApplicationUri", c.CertFile, len(cert.URIs))
+	}
+	if c.ApplicationURI != "" && cert.URIs[0].String() != c.ApplicationURI {
 		return nil, nil, fmt.Errorf("default certificate %s is not for the ApplicationUri %s", c.CertFile, c.ApplicationURI)
 	}
 	key, err := uapolicy.ParsePrivateKey(keyData)

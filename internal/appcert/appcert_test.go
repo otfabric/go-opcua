@@ -3,12 +3,14 @@
 package appcert
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
 	"math/big"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -144,6 +146,17 @@ func TestLoadRefused(t *testing.T) {
 	tmpl.NotBefore, tmpl.NotAfter = time.Now().Add(-48*time.Hour), time.Now().Add(-24*time.Hour)
 	expired, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
 	require.NoError(t, err)
+	tmpl.NotBefore, tmpl.NotAfter = time.Now().Add(24*time.Hour), time.Now().Add(48*time.Hour)
+	early, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
+	require.NoError(t, err)
+	tmpl.NotBefore, tmpl.URIs = time.Now().Add(-time.Hour), nil
+	noURI, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
+	require.NoError(t, err)
+	tmpl.URIs = []*url.URL{{Scheme: "urn", Opaque: "acme:pump"}, {Scheme: "urn", Opaque: "acme:valve"}}
+	twoURIs, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
+	require.NoError(t, err)
+	damaged := bytes.Clone(der)
+	damaged[len(damaged)-1] ^= 1 // in the signature
 	_, ed, err := ed25519.GenerateKey(rand.Reader)
 	require.NoError(t, err)
 	edDER, err := x509.MarshalPKCS8PrivateKey(ed)
@@ -162,6 +175,13 @@ func TestLoadRefused(t *testing.T) {
 		{"AnotherKey", otherDER, keyPEM, "private key does not belong"},
 		{"AnotherKeyType", der, edPEM, "private key does not belong"},
 		{"Expired", expired, keyPEM, "is valid from"},
+		{"NotYetValid", early, keyPEM, "is valid from"},
+		{"NoURI", noURI, keyPEM, "has 0 URIs"},
+		{"TwoURIs", twoURIs, keyPEM, "has 2 URIs"},
+		{"DamagedSignature", damaged, keyPEM, "signature of the self-signed certificate is not valid"},
+		{"TruncatedCertificate", der[:len(der)/2], keyPEM, "default certificate"},
+		{"TruncatedKey", der, keyPEM[:len(keyPEM)/2], "default certificate key"},
+		{"EmptyFiles", []byte{}, []byte{}, "default certificate"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := config(t.TempDir())
