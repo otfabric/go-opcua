@@ -503,6 +503,7 @@ func TestGoServer_MiloClient_Units(t *testing.T) {
 	t.Run("coverage/session.parallel/milo-client-to-go-server", p.assertParallelSessions)
 	t.Run("coverage/subscription.semantics-changed/milo-client-to-go-server", p.assertSemanticsChanged)
 	t.Run("coverage/write.full-array-only/milo-client-to-go-server", p.assertFullArrayOnly)
+	t.Run("coverage/subscription.server.publish-queue/milo-client-to-go-server", p.assertPublishQueue)
 	t.Run("coverage/security.role-permissions/milo-client-to-go-server", p.assertRolePermissions)
 	t.Run("coverage/info.views-folder/milo-client-to-go-server", p.assertViewsFolder)
 	t.Run("coverage/info.locations/milo-client-to-go-server", p.assertLocations)
