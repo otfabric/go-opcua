@@ -275,6 +275,10 @@ tag, and holds the structure itself:
 ```go
 type Shape interface{ isShape() } // an abstract DataType
 
+type Circle struct{ Radius float64 } // a subtype of it
+
+func (*Circle) isShape() {}
+
 type Drawing struct {
     Shapes []Shape `opcua:",subtypes"`
 }
