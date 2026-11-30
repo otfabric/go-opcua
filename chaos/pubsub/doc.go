@@ -23,7 +23,9 @@
 // unsecured and downgraded messages, rotation storms with a key lifetime of
 // a few publishing intervals, messages injected after their key left the
 // past keys, and an SKS (an OPC UA server, pulled with pubsub/sks) that is
-// stopped for less and for longer than its future keys last.
+// stopped for less and for longer than its future keys last. An SKS that
+// pushes its keys (keypush_test.go) is cut off from the publisher for less and
+// for longer than that.
 //
 // MQTT (mqtt_test.go): the broker is restarted, stopped for a while, forgets
 // its sessions, drops all connections, stops answering pings and refuses
