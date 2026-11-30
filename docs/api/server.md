@@ -1579,7 +1579,7 @@ type EventHistoryFields interface {
 }
 ```
 
-EventHistoryFields optionally tells which fields of the events of a type the provider stores, where it does not store every field that the HistoricalEventFilter of the notifier selects: "The HistoricalEventFilter Property can be used as a guideline for what Event fields the Historian is currently storing" (Part 11 §5.4.2). An UpdateEventDetails needs the Mandatory ones of them (Bad\_ArgumentsMissing), and the values of other fields are ignored (Good\_DataIgnored, §6.9.4.2).
+EventHistoryFields optionally tells which fields of the events of a type the provider stores, where it does not store every field that the HistoricalEventFilter of the notifier selects: "The HistoricalEventFilter Property can be used as a guideline for what Event fields the Historian is currently storing" (Part 11 §5.4.2). An UpdateEventDetails needs the Mandatory ones of them (Bad\_ArgumentsMissing), and the values of other fields are ignored (Good\_DataIgnored, §6.9.4.2). SourceNode and SourceName are needed only if the provider names them: §6.9.4.2 recommends them otherwise, whatever the filter selects.
 
 ### type EventHistoryOptions
 

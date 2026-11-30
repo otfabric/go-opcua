@@ -349,6 +349,8 @@ Without it a custom structure still round-trips through [EncodeJSON](#func-encod
 
 A field with the tag \`opcua:"Name,optional"\` or \`opcua:",optional"\` is an optional field (OPC 10000-6 §5.3.6, §5.4.7). It is absent when it is nil, or zero if its type has no nil; use a pointer, such as \*int32, to tell a present zero from an absent field. The tag and Union say nothing about the binary encoding, which the type has to implement itself ([BinaryEncoder](#type-binaryencoder)).
 
+A field with the option "subtypes", the last one of the tag, as in \`opcua:"Name,subtypes"\`, holds a structure of its DataType or of a subtype of it, which the encodings write as an ExtensionObject (OPC 10000-6 §5.1.7, §5.1.8). Its type is an interface, a pointer to a structure or a slice of those; the option has no effect on a field of another type. The structures it holds need a DataTypeID or a registration as an extension object; with a NamespaceURI they need not be registered. A decoder accepts the types that can be assigned to the field.
+
 The two registrations may come in either order and at any time, also while other goroutines encode and decode. A document can name the type by the NodeIds given here once the type is registered as an extension object as well; until then the decoders treat it as unknown.
 
 ### func RegisterEnumInfo
@@ -815,6 +817,12 @@ type DataTypeInfo struct {
 	// JSONEncodingID is the NodeId of the "Default JSON" encoding node. It
 	// is only accepted when decoding.
 	JSONEncodingID *NodeID
+
+	// NamespaceURI is the namespace of a type whose NamespaceIndex depends on
+	// the server. The NodeIds above are then those of that namespace, their
+	// NamespaceIndex does not count, and the encodings write the URI (nsu=,
+	// OPC 10000-6 §5.1.12).
+	NamespaceURI string
 
 	// Union is true for a union, of which at most one field is present
 	// (OPC 10000-6 §5.3.7, §5.4.8): the one that is not nil, or not zero if
