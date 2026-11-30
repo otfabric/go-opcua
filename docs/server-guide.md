@@ -2587,7 +2587,9 @@ UserRolePermissions (`Bad_AttributeIdInvalid`); the defaults are read from
 the NamespaceMetadata Object. A node whose WriteMask has the RolePermissions
 bit has them all the same: RolePermissions is an empty array then, and
 UserRolePermissions the DefaultUserRolePermissions of the namespace (Part 3
-§5.2.9). `Node.SetAttribute` of RolePermissions, and a client's Write of it,
+§5.2.9), less the Permissions that the NodeSet of the node does not grant the
+session, which apply as well (Part 6 §F.3): the Attribute "specifies the
+Permissions that apply to a Node" (Part 3 §5.2.10). `Node.SetAttribute` of RolePermissions, and a client's Write of it,
 set the RolePermissions of the node that the server applies;
 an empty array removes them.
 

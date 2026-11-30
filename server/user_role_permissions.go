@@ -49,6 +49,40 @@ func (s *Server) readsSessionRoles(nid *ua.NodeID, attr ua.AttributeID) bool {
 	return n.sessionRoles
 }
 
+// withinMinimum reduces the Permissions in dv, the UserRolePermissions of the node
+// nid for sess, to those that the minimum requirements of its NodeSet grant sess,
+// where they apply next to the defaults of the namespace
+// (effectiveRolePermissions): the Attribute "specifies the Permissions that apply
+// to a Node", and clients perform "a logical OR of Permissions for each Role in
+// the array" (Part 3 §5.2.10), which then is what the server grants. dv is not
+// modified.
+func (s *Server) withinMinimum(dv *ua.DataValue, sess *session, nid *ua.NodeID) *ua.DataValue {
+	n := s.Node(nid)
+	if n == nil {
+		return dv
+	}
+	eos, ok := dv.Value.Value().([]*ua.ExtensionObject)
+	perms := s.effectiveRolePermissions(n)
+	if !ok || len(perms) < 2 {
+		return dv
+	}
+	var least ua.PermissionType
+	roles := sessionRoles(sess)
+	for _, rp := range perms[0] {
+		if slices.ContainsFunc(roles, rp.RoleID.Equal) {
+			least |= rp.Permissions
+		}
+	}
+	cut := make([]*ua.ExtensionObject, len(eos))
+	for i, eo := range eos {
+		rp := eo.Value.(*ua.RolePermissionType)
+		cut[i] = ua.NewExtensionObject(&ua.RolePermissionType{RoleID: rp.RoleID, Permissions: rp.Permissions & least})
+	}
+	cp := *dv
+	cp.Value = ua.MustVariant(cut)
+	return &cp
+}
+
 // forSessionRoles reduces dv, the value of a UserRolePermissions Attribute
 // as a namespace returns it (the RolePermissions of the node), to the
 // entries for the roles granted to sess: the Attribute "specifies the

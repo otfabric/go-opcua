@@ -64,7 +64,7 @@ func (n *Node) overridableRolePermissions(attr ua.AttributeID) (*AttrValue, erro
 	eos := []*ua.ExtensionObject{}
 	if attr == ua.AttributeIDUserRolePermissions {
 		// Read and the monitored items reduce it to the roles of the
-		// session (forSessionRoles).
+		// session (forSessionRoles) and the NodeSet's (withinMinimum).
 		// Without defaults it is what the NodeSet requires (Part 6 §F.3).
 		perms := n.minPermissions
 		if d := n.server().namespaceDefaults(n.ID().Namespace()); !n.noDefaultPermissions && d != nil && d.RolePermissions != nil {

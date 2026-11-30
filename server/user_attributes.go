@@ -42,7 +42,11 @@ func (s *Server) forSession(ctx context.Context, sess *session, ns NameSpace, ni
 		v = stored && s.checkCallPermission(sess, nil, nid) == ua.StatusOK &&
 			(!s.tellsPermissions() || s.cfg.accessController.CheckCall(ctx, sess.handle(), nid) == ua.StatusOK)
 	default:
-		return forSessionRoles(dv, sess)
+		dv = forSessionRoles(dv, sess)
+		if attr == ua.AttributeIDUserRolePermissions {
+			dv = s.withinMinimum(dv, sess, nid)
+		}
+		return dv
 	}
 	cp := *dv
 	cp.Value = ua.MustVariant(v)

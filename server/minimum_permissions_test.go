@@ -233,3 +233,62 @@ func TestRemoveRole_ClosesNodes(t *testing.T) {
 		require.Equal(t, c.want, s.checkRolePermission(sess, c.n.ID(), ua.PermissionTypeRead))
 	}
 }
+
+// UserRolePermissions "specifies the Permissions that apply to a Node for all
+// Roles granted to current Session" and clients OR them (Part 3 §5.2.10): the OR
+// is what the server grants, also with the minimum of the NodeSet (Part 6 §F.3).
+func TestMinimumPermissions_UserRolePermissions(t *testing.T) {
+	s := newTestServer()
+	require.NoError(t, s.ImportNodeSetXML([]byte(minimumNodeSet)))
+	idx, _ := s.namespaceLookup("urn:test:min")
+	ns, err := s.Namespace(int(idx))
+	require.NoError(t, err)
+	minimum, plain := s.Node(ua.NewNumericNodeID(idx, 1)), s.Node(ua.NewNumericNodeID(idx, 2))
+	for _, n := range []*Node{minimum, plain} {
+		require.NoError(t, n.SetAttribute(ua.AttributeIDRolePermissions, noPermissions()))
+	}
+	all := ^ua.PermissionType(0)
+	require.NoError(t, s.SetNamespaceDefaults("urn:test:min", NamespaceDefaults{RolePermissions: []*ua.RolePermissionType{
+		{RoleID: ua.RoleAnonymous.NodeID(), Permissions: ua.PermissionTypeBrowse},
+		{RoleID: ua.RoleEngineer.NodeID(), Permissions: all},
+	}}))
+	anonymous, operator, engineer := ua.RoleAnonymous.NodeID(), ua.RoleOperator.NodeID(), ua.RoleEngineer.NodeID()
+	for _, c := range []struct {
+		roles          []*ua.NodeID
+		minimum, plain ua.PermissionType
+		entries        int
+	}{
+		{[]*ua.NodeID{anonymous}, 0, ua.PermissionTypeBrowse, 1},
+		{[]*ua.NodeID{engineer}, 0, all, 1},
+		{[]*ua.NodeID{operator}, 0, 0, 0},
+		{[]*ua.NodeID{anonymous, operator}, ua.PermissionTypeBrowse, ua.PermissionTypeBrowse, 1},
+		{[]*ua.NodeID{anonymous, operator, engineer}, 33, all, 2},
+	} {
+		sess := &session{roles: c.roles}
+		for n, want := range map[*Node]ua.PermissionType{minimum: c.minimum, plain: c.plain} {
+			dv := ns.Attribute(n.ID(), ua.AttributeIDUserRolePermissions)
+			rps := rolePermissionsOf(t, s.forSession(context.Background(), sess, ns, n.ID(), ua.AttributeIDUserRolePermissions, dv))
+			require.Len(t, rps, c.entries)
+			var or ua.PermissionType
+			for _, rp := range rps {
+				or |= rp.Permissions
+			}
+			require.Equal(t, want, or, c.roles)
+			for bit := ua.PermissionTypeBrowse; bit <= ua.PermissionTypeAddNode; bit <<= 1 {
+				require.Equal(t, or&bit != 0, s.checkRolePermission(sess, n.ID(), bit) == ua.StatusOK, "%v %v", c.roles, bit)
+			}
+		}
+	}
+	// RolePermissions of the node decide alone.
+	grantOnly(t, minimum, ua.RoleEngineer, ua.PermissionTypeCall)
+	rps := rolePermissionsOf(t, s.forSession(context.Background(), &session{roles: []*ua.NodeID{engineer}}, ns, minimum.ID(),
+		ua.AttributeIDUserRolePermissions, ns.Attribute(minimum.ID(), ua.AttributeIDUserRolePermissions)))
+	require.Len(t, rps, 1)
+	require.Equal(t, ua.PermissionTypeCall, rps[0].Permissions)
+	// Of a node that is not there, and no array.
+	dv := DataValueFromValue([]*ua.ExtensionObject{})
+	require.Same(t, dv, s.withinMinimum(dv, nil, ua.NewNumericNodeID(idx, 99)))
+	require.NoError(t, minimum.SetAttribute(ua.AttributeIDRolePermissions, noPermissions()))
+	scalar := DataValueFromValue("none")
+	require.Same(t, scalar, s.withinMinimum(scalar, nil, minimum.ID()))
+}
