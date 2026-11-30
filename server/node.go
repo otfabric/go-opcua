@@ -110,6 +110,12 @@ type Node struct {
 	// (namespace_metadata.go). Set before the node is added.
 	noDefaultPermissions bool
 	inheritRestrictions  bool
+	// minPermissions and minRestrictions are the RolePermissions and the
+	// AccessRestrictions of the NodeSet that n comes from: "the minimum
+	// requirements", which remain when those of n are removed (Part 6 §F.3).
+	// Guarded by mu.
+	minPermissions  []*ua.RolePermissionType
+	minRestrictions ua.AccessRestrictionType
 	// sessionRoles marks a Property whose Value is a list of
 	// RolePermissions that Read reduces to the roles of the session
 	// (DefaultUserRolePermissions, Part 3 §5.2.9). Set before the node
@@ -769,6 +775,7 @@ func (n *Node) copyAccess(o *Node) {
 	o.mu.RLock()
 	defer o.mu.RUnlock()
 	n.rolePermissions, n.writer, n.inheritRestrictions = o.rolePermissions, o.writer, o.inheritRestrictions
+	n.minPermissions, n.minRestrictions = o.minPermissions, o.minRestrictions
 }
 
 // hasDefaultType reports whether the type definition of n is that of

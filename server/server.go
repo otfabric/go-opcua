@@ -541,6 +541,7 @@ func New(opts ...Option) (*Server, error) {
 	for _, n := range standard {
 		// Those of the standard NodeSet (Part 3 §5.2.9).
 		n.rolePermissions = resolveRolePermissions(nil, n.ID())
+		n.setMinimum()
 		s.namespaces[0].AddNode(n)
 	}
 	if err := s.buildPushModel(); err != nil {

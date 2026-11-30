@@ -3190,6 +3190,11 @@ type Node struct {
 	// and the DefaultAccessRestrictions of its namespace apply
 	// (namespace_metadata.go). Set before the node is added.
 
+	// minPermissions and minRestrictions are the RolePermissions and the
+	// AccessRestrictions of the NodeSet that n comes from: "the minimum
+	// requirements", which remain when those of n are removed (Part 6 §F.3).
+	// Guarded by mu.
+
 	// sessionRoles marks a Property whose Value is a list of
 	// RolePermissions that Read reduces to the roles of the session
 	// (DefaultUserRolePermissions, Part 3 §5.2.9). Set before the node

@@ -847,6 +847,7 @@ func copyAccess(n, template *Node) {
 	template.mu.RLock()
 	perms := slices.Clone(template.rolePermissions)
 	ar := template.getAttr(ua.AttributeIDAccessRestrictions)
+	n.minPermissions, n.minRestrictions = template.minPermissions, template.minRestrictions
 	template.mu.RUnlock()
 	n.rolePermissions = perms
 	if ar != nil {
@@ -1044,6 +1045,18 @@ func (rs *RoleSet) removeRoleLocked(role *ua.NodeID) error {
 // (OPC 10000-18 §4.2.3).
 func (s *Server) deleteRolePermissions(role *ua.NodeID) {
 	other := func(rp *ua.RolePermissionType) bool { return rp == nil || !rp.RoleID.Equal(role) }
+	// A node that had no RolePermissions for another Role is not one without
+	// RolePermissions now: it stays closed.
+	kept := func(perms []*ua.RolePermissionType) []*ua.RolePermissionType {
+		if !slices.ContainsFunc(perms, func(rp *ua.RolePermissionType) bool { return !other(rp) }) {
+			return perms
+		}
+		left := slices.DeleteFunc(slices.Clone(perms), func(rp *ua.RolePermissionType) bool { return !other(rp) })
+		if len(left) == 0 {
+			return noRole()
+		}
+		return left
+	}
 	for _, ns := range s.Namespaces() {
 		nns, ok := ns.(*NodeNameSpace)
 		if !ok {
@@ -1054,17 +1067,7 @@ func (s *Server) deleteRolePermissions(role *ua.NodeID) {
 		nns.mu.RUnlock()
 		for _, n := range nodes {
 			n.mu.Lock()
-			if !slices.ContainsFunc(n.rolePermissions, func(rp *ua.RolePermissionType) bool { return !other(rp) }) {
-				n.mu.Unlock()
-				continue
-			}
-			var kept []*ua.RolePermissionType
-			for _, rp := range n.rolePermissions {
-				if other(rp) {
-					kept = append(kept, rp)
-				}
-			}
-			n.rolePermissions = kept
+			n.rolePermissions, n.minPermissions = kept(n.rolePermissions), kept(n.minPermissions)
 			n.mu.Unlock()
 		}
 	}

@@ -59,6 +59,7 @@ func (s *Server) restrictPubSubMethods() {
 				perms[i] = &rp
 			}
 			n.rolePermissions = perms
+			n.setMinimum()
 		}
 		n.mu.Unlock()
 	}

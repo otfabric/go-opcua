@@ -72,6 +72,8 @@ func (s *Server) ownNode(nid uint32) *Node {
 		// The copy has the access of the node (Part 3 §5.2.9, §5.2.11).
 		noDefaultPermissions: n.noDefaultPermissions,
 		inheritRestrictions:  n.inheritRestrictions,
+		minPermissions:       n.minPermissions,
+		minRestrictions:      n.minRestrictions,
 		sessionRoles:         n.sessionRoles,
 		writer:               n.writer,
 	}

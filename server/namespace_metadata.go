@@ -249,29 +249,54 @@ func (s *Server) namespaceDefaults(idx uint16) *nsDefaults {
 }
 
 // effectiveRolePermissions returns the RolePermissions that decide the
-// access to n: its own or, when it has none, the DefaultRolePermissions of
-// its namespace (Part 3 §4.9.3). ok is false when there are neither.
-func (s *Server) effectiveRolePermissions(n *Node) (perms []*ua.RolePermissionType, ok bool) {
+// access to n, of which each has to grant it: its own or, when it has none,
+// the DefaultRolePermissions of its namespace (Part 3 §4.9.3). A node that has
+// none any more keeps those of its NodeSet as well, which are "the minimum
+// requirements" (Part 6 §F.3). There are none when it is empty.
+func (s *Server) effectiveRolePermissions(n *Node) (perms [][]*ua.RolePermissionType) {
 	n.mu.RLock()
-	perms, exempt := n.rolePermissions, n.noDefaultPermissions
+	own, least, exempt := n.rolePermissions, n.minPermissions, n.noDefaultPermissions
 	n.mu.RUnlock()
-	if len(perms) > 0 {
-		return perms, true
+	if len(own) > 0 {
+		return append(perms, own)
+	}
+	if len(least) > 0 {
+		perms = append(perms, least)
 	}
 	if exempt {
-		return nil, false
+		return perms
 	}
-	d := s.namespaceDefaults(n.ID().Namespace())
-	if d == nil || d.RolePermissions == nil {
-		return nil, false
+	if d := s.namespaceDefaults(n.ID().Namespace()); d != nil && d.RolePermissions != nil {
+		perms = append(perms, d.RolePermissions)
 	}
-	return d.RolePermissions, true
+	return perms
+}
+
+// setMinimum makes the RolePermissions and AccessRestrictions that n has the
+// minimum requirements of n (Part 6 §F.3): the permissions apply when those of
+// n are removed (Part 3 §5.2.9), and the restrictions always, since one "shall
+// not be removed". n is not shared yet, or n.mu is held.
+func (n *Node) setMinimum() {
+	n.minPermissions = n.rolePermissions
+	if dv := n.getAttr(ua.AttributeIDAccessRestrictions); dv != nil && dv.Value != nil {
+		ar, _ := dv.Value.Value().(uint16)
+		n.minRestrictions = ua.AccessRestrictionType(ar)
+	}
 }
 
 // effectiveAccessRestrictions returns the AccessRestrictions of n: its own
 // or, when it has none, the DefaultAccessRestrictions of its namespace
-// (Part 3 §5.2.11).
+// (Part 3 §5.2.11), with those of the NodeSet it comes from (setMinimum).
 func effectiveAccessRestrictions(n *Node) ua.AccessRestrictionType {
+	n.mu.RLock()
+	least := n.minRestrictions
+	n.mu.RUnlock()
+	return ownOrDefaultRestrictions(n) | least
+}
+
+// ownOrDefaultRestrictions returns the AccessRestrictions of n or, when it has
+// none, those of its namespace.
+func ownOrDefaultRestrictions(n *Node) ua.AccessRestrictionType {
 	n.mu.RLock()
 	av, err := n.attribute(ua.AttributeIDAccessRestrictions)
 	inherit := n.inheritRestrictions
@@ -293,11 +318,13 @@ func effectiveAccessRestrictions(n *Node) ua.AccessRestrictionType {
 		ua.AccessRestrictionTypeSessionRequired | ua.AccessRestrictionTypeApplyRestrictionsToBrowse
 }
 
-// importPermissionFlags records on n, a node of a NodeSet, whether the
-// defaults of its namespace apply to it (Part 6 §F.3).
+// importPermissionFlags records on n, a node of a NodeSet with its
+// RolePermissions, whether the defaults of its namespace apply to it, and its
+// minimum requirements (Part 6 §F.3).
 func importPermissionFlags(n *Node, x *nodeset.Node) {
 	n.noDefaultPermissions = x.HasNoPermissions
 	n.inheritRestrictions = !x.HasAccessRestrictions
+	n.setMinimum()
 }
 
 // importRoles converts the RolePermissions of a NodeSet. The role is a

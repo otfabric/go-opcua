@@ -332,11 +332,12 @@ func (s *Server) checkRolePermission(sess *session, nodeID *ua.NodeID, required 
 	if n == nil {
 		return ua.StatusOK
 	}
-	perms, ok := s.effectiveRolePermissions(n)
-	if !ok || grants(sess, perms, required) {
-		return ua.StatusOK
+	for _, perms := range s.effectiveRolePermissions(n) {
+		if !grants(sess, perms, required) {
+			return ua.StatusBadUserAccessDenied
+		}
 	}
-	return ua.StatusBadUserAccessDenied
+	return ua.StatusOK
 }
 
 // readPermission returns the permission to read the Attribute attr (Part 3
@@ -480,7 +481,7 @@ func (ac *RBACAccessController) checkExplicitPermission(sess *Session, nodeID *u
 	if n == nil {
 		return ua.StatusOK
 	}
-	if _, ok := ac.srv.effectiveRolePermissions(n); !ok {
+	if len(ac.srv.effectiveRolePermissions(n)) == 0 {
 		return ua.StatusBadUserAccessDenied
 	}
 	return ac.checkPermission(sess, nodeID, required)

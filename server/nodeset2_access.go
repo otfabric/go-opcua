@@ -113,7 +113,7 @@ func (s *Server) protectedNode(n *Node, x *nodeset.Node) bool {
 		return true
 	}
 	if ac, ok := s.cfg.accessController.(interface{ isPermissive() bool }); ok && ac.isPermissive() {
-		if _, restricted := s.effectiveRolePermissions(n); restricted {
+		if len(s.effectiveRolePermissions(n)) > 0 {
 			return true
 		}
 	}

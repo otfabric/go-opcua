@@ -56,8 +56,7 @@ func (s *Server) hasRolePermissions(nid *ua.NodeID) bool {
 	if n == nil {
 		return false
 	}
-	_, ok := s.effectiveRolePermissions(n)
-	return ok
+	return len(s.effectiveRolePermissions(n)) > 0
 }
 
 // tellsPermissions reports whether the AccessController tells the permissions

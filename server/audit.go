@@ -101,7 +101,7 @@ func (s *Server) checkReceiveAudit(sess *session, eventType *ua.NodeID) ua.Statu
 			break
 		}
 		n.mu.RLock()
-		own := len(n.rolePermissions) > 0
+		own := len(n.rolePermissions) > 0 || len(n.minPermissions) > 0
 		n.mu.RUnlock()
 		if own {
 			return s.checkRolePermission(sess, t, ua.PermissionTypeReceiveEvents)

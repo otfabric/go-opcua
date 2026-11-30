@@ -276,6 +276,7 @@ func (m *pubsubModel) addCredential(kc *credential) {
 			{RoleID: ua.RoleSecurityAdmin.NodeID(), Permissions: read | ua.PermissionTypeReceiveEvents | ua.PermissionTypeCall},
 			{RoleID: ua.RoleConfigureAdmin.NodeID(), Permissions: read},
 		}
+		n.setMinimum()
 		n.mu.Unlock()
 	}
 	if k.save != nil {

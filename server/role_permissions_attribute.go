@@ -36,6 +36,12 @@ func parseRolePermissions(dv *ua.DataValue) ([]*ua.RolePermissionType, bool) {
 	return perms, true
 }
 
+// noRole are RolePermissions that grant no Role anything: not having any would
+// leave the node to the defaults of its namespace or to everybody.
+func noRole() []*ua.RolePermissionType {
+	return []*ua.RolePermissionType{{RoleID: ua.NewTwoByteNodeID(0)}}
+}
+
 // overridableRolePermissions returns the RolePermissions or
 // UserRolePermissions of a node without its own. A node whose WriteMask has
 // the RolePermissions bit has them all the same (Part 3 §5.2.9): "If the
@@ -59,11 +65,15 @@ func (n *Node) overridableRolePermissions(attr ua.AttributeID) (*AttrValue, erro
 	if attr == ua.AttributeIDUserRolePermissions {
 		// Read and the monitored items reduce it to the roles of the
 		// session (forSessionRoles).
-		d := n.server().namespaceDefaults(n.ID().Namespace())
-		if n.noDefaultPermissions || d == nil || d.RolePermissions == nil {
+		// Without defaults it is what the NodeSet requires (Part 6 §F.3).
+		perms := n.minPermissions
+		if d := n.server().namespaceDefaults(n.ID().Namespace()); !n.noDefaultPermissions && d != nil && d.RolePermissions != nil {
+			perms = d.RolePermissions
+		}
+		if perms == nil {
 			return nil, ua.StatusBadAttributeIDInvalid
 		}
-		for _, rp := range d.RolePermissions {
+		for _, rp := range perms {
 			eos = append(eos, ua.NewExtensionObject(rp))
 		}
 	}
