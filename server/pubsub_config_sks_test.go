@@ -549,6 +549,14 @@ func (h *revertHook) counts() [2]int {
 type memGroups struct {
 	mu   sync.Mutex
 	fail error
+	n    int
+}
+
+// writes counts the writes that did not fail.
+func (m *memGroups) writes() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.n
 }
 
 func (m *memGroups) set(err error) {
@@ -562,6 +570,9 @@ func (*memGroups) LoadSecurityGroups(context.Context) ([]pubsubsec.StoredGroup, 
 func (m *memGroups) StoreSecurityGroups(context.Context, []pubsubsec.StoredGroup) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.fail == nil {
+		m.n++
+	}
 	return m.fail
 }
 
@@ -592,14 +603,10 @@ func TestPubSubConfigurationSKS_Rollback(t *testing.T) {
 	require.True(t, updateResult(t, r, &ua.PubSubConfiguration2DataType{Connections: []*ua.PubSubConnectionDataType{pubsub.UDPConnection("base", url, uint16(1))}},
 		true, remote.Ref(refAdd, refConn, 0, 0, 0)).ChangesApplied)
 	require.Equal(t, [2]int{1, 0}, hook.counts())
-	var version uint32
 	stored := func() []byte {
 		t.Helper()
 		cfg, err := st.LoadPubSubConfiguration(ctx, []string{"http://opcfoundation.org/UA/"})
 		require.NoError(t, err)
-		// An update that was undone has used its ConfigurationVersion.
-		require.GreaterOrEqual(t, cfg.ConfigurationVersion, version)
-		version, cfg.ConfigurationVersion = cfg.ConfigurationVersion, 0
 		b, err := ua.Encode(cfg)
 		require.NoError(t, err)
 		return b
@@ -632,15 +639,14 @@ func TestPubSubConfigurationSKS_Rollback(t *testing.T) {
 	require.Empty(t, s.srv.PubSubDefaultSecurityKeyServices())
 	hook.refuse = nil
 
-	// The hook refuses the undo: the update is logged, the PubSub part of it
-	// stays as it is stored.
+	// The hook refuses the undo, which is logged: the update is not made.
 	groups.set(errors.New("disk full"))
 	hook.refuseRv = ua.StatusBadInvalidState
 	update(ua.StatusBadInternalError)
-	require.NotEqual(t, wantRuntime, runtime())
-	require.NotEqual(t, wantStored, stored())
+	require.Equal(t, wantRuntime, runtime())
+	require.Equal(t, wantStored, stored())
 	require.Empty(t, ks.SecurityGroups())
-	require.Len(t, s.srv.PubSubDefaultSecurityKeyServices(), 1)
+	require.Empty(t, s.srv.PubSubDefaultSecurityKeyServices())
 	hook.refuseRv = nil
 
 	// Only the SKS.

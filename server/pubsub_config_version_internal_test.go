@@ -12,21 +12,79 @@ import (
 	"github.com/otfabric/go-opcua/ua"
 )
 
-// TestRestartVersion: the version a restart has is that of the configuration, and
-// the next one where the restart brings back a part of it (Part 4 §7.43).
-func TestRestartVersion(t *testing.T) {
-	for _, tc := range []struct {
-		v     uint32
-		whole bool
-		want  uint32
-	}{{0, true, 0}, {0, false, 0}, {7, true, 7}, {7, false, 8}, {math.MaxUint32, true, math.MaxUint32}, {math.MaxUint32 - 1, false, math.MaxUint32}} {
-		got, err := restartVersion(tc.v, tc.whole)
-		require.NoError(t, err)
-		require.Equal(t, tc.want, got)
+// TestNextPubSubVersion: greater than the last one, whatever the clock.
+func TestNextPubSubVersion(t *testing.T) {
+	now := versionTime(time.Now())
+	require.InDelta(t, now, nextPubSubVersion(7), 60)
+	require.Equal(t, uint32(math.MaxUint32/2+1), nextPubSubVersion(math.MaxUint32/2))
+	require.Equal(t, uint32(math.MaxUint32), nextPubSubVersion(math.MaxUint32-1))
+}
+
+// TestPubSubState: the property of a stored configuration.
+func TestPubSubState(t *testing.T) {
+	want := pubsubStored{digest: [32]byte{1, 2, 3}, mark: 7}
+	other := &ua.KeyValuePair{Key: &ua.QualifiedName{NamespaceIndex: 1, Name: pubsubStateKey.Name}, Value: ua.MustVariant(true)}
+	got, err := decodePubSubState([]*ua.KeyValuePair{nil, {}, other, want.encode()})
+	require.NoError(t, err)
+	require.Equal(t, want, got)
+	got, err = decodePubSubState([]*ua.KeyValuePair{other})
+	require.NoError(t, err)
+	require.Zero(t, got)
+	b := want.encode().Value.Value().([]byte)
+	for _, v := range []*ua.Variant{nil, ua.MustVariant("x"), ua.MustVariant(b[:len(b)-1]), ua.MustVariant(append([]byte{2}, b[1:]...))} {
+		_, err := decodePubSubState([]*ua.KeyValuePair{{Key: &pubsubStateKey, Value: v}})
+		require.Error(t, err)
 	}
-	_, err := restartVersion(math.MaxUint32, false)
-	require.ErrorIs(t, err, ErrPubSubVersionExhausted)
-	require.ErrorIs(t, err, ua.StatusBadConfigurationError)
+	// It is no property of the configuration.
+	top := &pubsubTop{}
+	require.Same(t, top, top.merge(&ua.PubSubConfiguration2DataType{ConfigurationProperties: []*ua.KeyValuePair{want.encode()}}))
+}
+
+// TestPubSubDigest: the order of the components does not matter, the rest does.
+func TestPubSubDigest(t *testing.T) {
+	config := func(flip bool, name string, v uint32) *ua.PubSubConfigurationDataType {
+		two := []string{"a", "b"}
+		if flip {
+			two = []string{"b", "a"}
+		}
+		cfg := &ua.PubSubConfigurationDataType{Enabled: true}
+		for _, x := range two {
+			cfg.PublishedDataSets = append(cfg.PublishedDataSets, &ua.PublishedDataSetDataType{Name: x})
+			c := &ua.PubSubConnectionDataType{Name: x}
+			for _, y := range two {
+				w := &ua.WriterGroupDataType{Name: y, MessageSettings: ua.NewExtensionObject(&ua.UADPWriterGroupMessageDataType{GroupVersion: v})}
+				r := &ua.ReaderGroupDataType{Name: y}
+				for _, z := range two {
+					w.DataSetWriters = append(w.DataSetWriters, &ua.DataSetWriterDataType{Name: z + name})
+					r.DataSetReaders = append(r.DataSetReaders, &ua.DataSetReaderDataType{Name: z})
+				}
+				c.WriterGroups, c.ReaderGroups = append(c.WriterGroups, w), append(c.ReaderGroups, r)
+			}
+			cfg.Connections = append(cfg.Connections, c)
+		}
+		return cfg
+	}
+	a := config(false, "", 1)
+	want := pubsubDigest(a, &pubsubTop{})
+	require.Equal(t, config(false, "", 1), a, "it is not changed")
+	require.Equal(t, want, pubsubDigest(config(true, "", 1), &pubsubTop{}))
+	require.NotEqual(t, want, pubsubDigest(config(false, "x", 1), &pubsubTop{}))
+	require.NotEqual(t, want, pubsubDigest(config(false, "", 2), &pubsubTop{}))
+	require.NotEqual(t, want, pubsubDigest(a, &pubsubTop{props: []*ua.KeyValuePair{{Key: &ua.QualifiedName{Name: "k"}, Value: ua.MustVariant(true)}}}))
+	a.Enabled = false
+	require.NotEqual(t, want, pubsubDigest(a, &pubsubTop{}))
+}
+
+// FuzzPubSubState: the property of a store that was changed.
+func FuzzPubSubState(f *testing.F) {
+	f.Add([]byte(nil))
+	f.Add(pubsubStored{mark: 7}.encode().Value.Value().([]byte))
+	f.Fuzz(func(t *testing.T, b []byte) {
+		p, err := decodePubSubState([]*ua.KeyValuePair{{Key: &pubsubStateKey, Value: ua.MustVariant(b)}})
+		if err == nil {
+			require.Equal(t, b, p.encode().Value.Value())
+		}
+	})
 }
 
 func TestVersionTime(t *testing.T) {

@@ -226,6 +226,8 @@ type staged struct {
 	comps map[string]*compRecord
 	put   map[string]bool
 	del   map[string]bool
+	// undo: what is staged is of a change that undoes another one, or stands.
+	undo bool
 }
 
 func (p *persistence) begin() *staged {

@@ -376,9 +376,15 @@ GroupVersion (v1.43.0): it follows the layout of the WriterGroup (Part 14
 the PubSubConfiguration file, the announcements, the store and the UAFX records,
 and is published only once the store has it, with the layout it is of where the
 stored configuration does not tell it. A restart that ends with the layout that was
-published last keeps it, see "Distribution and fixed layout" of
+published last keeps it, and a WriterGroup that was removed and is added after a
+restart has a greater one, see "Distribution and fixed layout" of
 [pubsub.md](pubsub.md) and the PubSub configuration persistence of
 [server-guide.md](server-guide.md#pubsub-configuration-persistence).
+
+PubSub persistence (v1.43.0, §9.1.2): the initial configuration is stored before
+anything communicates, a ConfigurationVersion (§9.1.3.2) stays exact across a
+restart of an unchanged configuration, and one that is exhausted, or an SKS that does
+not store its part, leaves the original configuration, store and version.
 
 Next slice: ledger rows against independent peers for the units tested Go to
 Go only.

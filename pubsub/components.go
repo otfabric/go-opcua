@@ -421,6 +421,22 @@ func (p *PubSub) addPublishedDataSetLocked(in *ua.PublishedDataSetDataType) (Com
 	return d.id, nil
 }
 
+// FillNamespaces fills in the Namespaces of the DataSetMetaData of the
+// PublishedDataSets that have none ([WithNamespaceArray]) as Start does, for an
+// application that stores the configuration before it is published.
+func (p *PubSub) FillNamespaces() {
+	p.lock()
+	defer p.unlock()
+	p.fillAllNamespaces()
+}
+
+func (p *PubSub) fillAllNamespaces() {
+	uris := p.namespaceArray()
+	for _, d := range p.pdss {
+		p.fillNamespaces(d, uris)
+	}
+}
+
 // fillNamespaces gives the DataSetMetaData of a PublishedDataSet that has no
 // Namespaces those of the NamespaceArray uris, all of them, so that the
 // NodeIds in it keep their indexes: they "shall be populated with the necessary

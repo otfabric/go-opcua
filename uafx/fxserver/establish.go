@@ -187,7 +187,7 @@ type call struct {
 	// once the call succeeds (Part 81 Table 74), the persistent ones with
 	// their committed records (persist).
 	modified   []*endpoint
-	enabled    []pubsub.ComponentID // EnableCommunicationCmd
+	enabled    []string // paths, EnableCommunicationCmd
 	cleanupsOn []*endpoint
 	demandsOn  []*endpoint     // EnableCommunicationCmd made them demand
 	controlled []*controlGroup // EstablishControlCmd
@@ -288,7 +288,7 @@ func (x *call) run() ua.StatusCode {
 		x.res.Status = ua.StatusUncertain
 		return ua.StatusUncertain
 	}
-	if !x.validatePersistence() {
+	if !x.validatePersistence() || !x.checkVersions() {
 		x.res.Status = ua.StatusUncertain
 		return ua.StatusUncertain
 	}
@@ -327,6 +327,29 @@ func (x *call) letGo() {
 		x.release(true)
 		x.release = nil
 	}
+}
+
+// checkVersions checks before any command runs that the commands which change the
+// PubSub configuration, and their rollback, have a ConfigurationVersion (Part 14
+// §9.1.3.2).
+func (x *call) checkVersions() bool {
+	m := x.req.CommandMask & (uafx.SetCommunicationConfigurationCmd | uafx.EnableCommunicationCmd)
+	if m == 0 || x.c.srv.PubSub() == nil {
+		return true
+	}
+	err := x.c.srv.CheckPubSubConfigurationChange()
+	if err == nil {
+		return true
+	}
+	x.c.log.Warn("uafx: EstablishConnections: the PubSub configuration cannot be changed", "error", err)
+	if m&uafx.SetCommunicationConfigurationCmd != 0 {
+		x.res.CommunicationConfigurationResults[0].Result = badStatusOf(err)
+		return false
+	}
+	for _, el := range x.els {
+		el.res.EnableCommunicationResult = badStatusOf(err)
+	}
+	return false
 }
 
 // validatePersistence checks IsPersistent and the CleanupTimeout of the
@@ -373,7 +396,7 @@ func (x *call) validatePersistence() bool {
 // an endpoint undoes it.
 func (x *call) rollback() {
 	for i := len(x.enabled) - 1; i >= 0; i-- {
-		if err := x.c.change(func(rt *pubsub.PubSub) error { return rt.Disable(x.enabled[i]) }); err != nil {
+		if _, err := x.c.undoAt(x.enabled[i], (*pubsub.PubSub).Disable); err != nil {
 			x.c.log.Warn("uafx: rollback: disable", "component", x.enabled[i], "error", err)
 		}
 	}
@@ -1711,7 +1734,7 @@ func (x *call) enableOne(rt *pubsub.PubSub, e *endpoint) ua.StatusCode {
 				if err := x.c.change(func(rt *pubsub.PubSub) error { return rt.Enable(id) }); err != nil {
 					return pubsub.StatusCodeOf(err)
 				}
-				x.enabled = append(x.enabled, id)
+				x.enabled = append(x.enabled, pathOf(rt, id))
 			}
 			id = info.Parent
 		}
@@ -1889,7 +1912,7 @@ func (x *call) reenableMoved() {
 					c.log.Warn("uafx: EstablishConnections: enable a replaced component an endpoint demands", "component", id, "error", err)
 					break
 				}
-				x.enabled = append(x.enabled, id)
+				x.enabled = append(x.enabled, pathOf(rt, id))
 			}
 			id = info.Parent
 		}

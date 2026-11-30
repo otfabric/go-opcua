@@ -50,11 +50,14 @@ type pubsubState struct {
 	version atomic.Uint32
 	// sks is the service of EnableSecurityKeyService, until it is closed.
 	sks atomic.Pointer[SecurityKeyService]
-	// restored: the configuration of WithPubSubStore was restored; under
-	// txn.
-	restored bool
-	// stored is what the store of WithPubSubStore holds; under txn.
-	stored storedPubSub
+	// restored: the configuration of WithPubSubStore was restored, initialized:
+	// the store holds one, started: the runtime starts with it (publishRestored);
+	// under txn.
+	restored, initialized, started bool
+	// stored is what the store of WithPubSubStore holds, with storedVersion as
+	// the ConfigurationVersion; under txn.
+	stored        pubsubStored
+	storedVersion uint32
 	// change is the one in progress.
 	change *pubsub.Change
 	// unsettled: the store may hold a configuration that the runtime undid.
@@ -65,6 +68,8 @@ type pubsubState struct {
 	// owed tell whether the durable records of a hook are settled.
 	owed []func() bool
 	wait time.Duration
+	// settleSKS settles the stores of the Security Key Service, nil if they are.
+	settleSKS func() error
 	// holds counts those of HoldPubSubConfiguration.
 	holds int
 	// reserved are the GroupVersions of the restored WriterGroups, until the
@@ -182,7 +187,9 @@ func (s *Server) startPubSub(ctx context.Context) error {
 	if err := s.buildPubSubModel(); err != nil {
 		return err
 	}
-	s.publishRestored(ctx)
+	if err := s.publishRestored(ctx); err != nil {
+		return err
+	}
 	return rt.Start(ctx)
 }
 
