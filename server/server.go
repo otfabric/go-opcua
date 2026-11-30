@@ -481,6 +481,7 @@ func New(opts ...Option) (*Server, error) {
 
 	s.publishNamespaces()
 	s.disc = newDiscoveryManager(s)
+	s.ps.defaultPub = cfg.pubsubPublisherID()
 	s.registerAlarmMethods()
 	s.registerServerMethods()
 	if push != nil {
@@ -620,6 +621,7 @@ func newServerNoNS(opts ...Option) (*Server, error) {
 		},
 	}
 	s.disc = newDiscoveryManager(s)
+	s.ps.defaultPub = cfg.pubsubPublisherID()
 	s.registerAlarmMethods()
 	s.registerServerMethods()
 	s.auditing.Store(cfg.auditing)
