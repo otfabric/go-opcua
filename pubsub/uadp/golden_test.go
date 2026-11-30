@@ -171,7 +171,7 @@ func TestDiscoveryMetaData(t *testing.T) {
 	}
 	mdBytes, err := ua.Encode(md)
 	require.NoError(t, err)
-	want := append(h(t, "91 80 08 01 02 0500 0a00"), mdBytes...)
+	want := append(h(t, "91 90 08 01 00 00000000 00 02 0500 0a00"), mdBytes...)
 	want = append(want, 0, 0, 0, 0)
 
 	got, err := Encode(nm, nil)

@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/pubsub/message"
+	"github.com/otfabric/go-opcua/pubsub/security"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -71,7 +72,7 @@ func TestDiscoveryGoldenDotNet(t *testing.T) {
 	r := &message.DiscoveryRequest{ProbeType: message.ProbePublisherInformation, InformationType: message.InformationDataSetMetaData, DataSetWriterIDs: []uint16{10, 11}}
 	got, err = Encode(probeNM(r), nil)
 	require.NoError(t, err)
-	require.Equal(t, h(t, "91 80 04 01 01 02 02000000 0a00 0b00"), got)
+	require.Equal(t, h(t, "91 90 04 01 00 00000000 00 01 02 02000000 0a00 0b00"), got)
 	dr, err := Decode(got, nil)
 	require.NoError(t, err)
 	require.Equal(t, r, dr.Request)
@@ -84,6 +85,49 @@ func TestDiscoveryGoldenDotNet(t *testing.T) {
 	dr, err = Decode(got, nil)
 	require.NoError(t, err)
 	require.Equal(t, r, dr.Request)
+}
+
+// TestDiscoverySecurityHeader: bit 4 of the ExtendedFlags1 of an announcement
+// and a probe is true with and without security (Part 14 §7.2.4.6.3,
+// §7.2.4.6.12.1), and the security header tells which: without security it has
+// no flags, SecurityTokenId 0, NonceLength 0, and there is no signature. A
+// message without the header, as peers send it, is accepted.
+func TestDiscoverySecurityHeader(t *testing.T) {
+	probe := probeNM(&message.DiscoveryRequest{ProbeType: message.ProbeFindApplications})
+	ann := discoveryNM(&message.Discovery{Type: message.DiscoveryPublisherEndpoints, SequenceNumber: 2})
+	ks := zeroKeys(testPolicy{})
+	for _, tc := range []struct {
+		name                 string
+		nm                   *message.NetworkMessage
+		flags2, body, noHead string
+	}{
+		{"probe", probe, "04", "02", "91 80 04 01 02"},
+		{"announcement", ann, "08", "01 0200 00000000 00000000", "91 80 08 01 01 0200 00000000 00000000"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := Encode(tc.nm, nil)
+			require.NoError(t, err)
+			require.Equal(t, h(t, "91 90 "+tc.flags2+" 01 00 00000000 00 "+tc.body), got)
+			dec, err := Decode(got, nil)
+			require.NoError(t, err)
+			require.Equal(t, &message.SecurityHeader{}, dec.Security)
+
+			signed, err := Encode(tc.nm, &EncodeOptions{SecurityMode: ua.MessageSecurityModeSign, Keys: ks, NonceSequence: 1})
+			require.NoError(t, err)
+			require.Equal(t, h(t, "91 90 "+tc.flags2+" 01 01 01000000 08"), signed[:10])
+			require.Equal(t, h(t, tc.body), signed[18:len(signed)-32])
+
+			dec, err = Decode(h(t, tc.noHead), nil)
+			require.NoError(t, err)
+			require.Nil(t, dec.Security)
+
+			// Without security does not pass for secured.
+			_, err = Decode(got, &DecodeOptions{Security: func(*message.NetworkMessage) (ua.MessageSecurityMode, security.KeySource, error) {
+				return ua.MessageSecurityModeSign, ks, nil
+			}})
+			require.ErrorIs(t, err, ErrSecurityMode)
+		})
+	}
 }
 
 func TestDiscoveryAnnouncements(t *testing.T) {
@@ -131,7 +175,7 @@ func TestDiscoveryAnnouncements(t *testing.T) {
 				}
 				require.NoError(t, err)
 				if layout == message.DiscoveryLayoutSpec {
-					require.Equal(t, cat(h(t, "91 80 08 01"), []byte{byte(d.Type), 0x34, 0x12}, tc.spec), b)
+					require.Equal(t, cat(h(t, "91 90 08 01 00 00000000 00"), []byte{byte(d.Type), 0x34, 0x12}, tc.spec), b)
 				}
 				dec, err := Decode(b, nil)
 				require.NoError(t, err)
@@ -237,7 +281,7 @@ func TestDiscoveryProbes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			b, err := Encode(probeNM(tc.r), nil)
 			require.NoError(t, err)
-			require.Equal(t, cat(h(t, "91 80 04 01"), h(t, tc.spec)), b)
+			require.Equal(t, cat(h(t, "91 90 04 01 00 00000000 00"), h(t, tc.spec)), b)
 			dec, err := Decode(b, nil)
 			require.NoError(t, err)
 			require.Equal(t, tc.r, dec.Request)
@@ -298,7 +342,7 @@ func TestDiscoveryActionAnnouncements(t *testing.T) {
 			tc.d.SequenceNumber = 0x1234
 			b, err := Encode(discoveryNM(tc.d), nil)
 			require.NoError(t, err)
-			require.Equal(t, cat(h(t, "91 80 08 01"), []byte{byte(tc.d.Type), 0x34, 0x12}, tc.body), b)
+			require.Equal(t, cat(h(t, "91 90 08 01 00 00000000 00"), []byte{byte(tc.d.Type), 0x34, 0x12}, tc.body), b)
 			dec, err := Decode(b, nil)
 			require.NoError(t, err)
 			got := dec.Discovery

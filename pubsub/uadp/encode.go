@@ -84,11 +84,15 @@ func (e *encoder) encode() ([]byte, error) {
 	payloadHeader := nm.Type == message.NetworkMessageDataSet && e.has(ua.UADPNetworkMessageContentMaskPayloadHeader)
 
 	b := ua.NewBuffer(make([]byte, 0, 256))
-	if err := e.writeHeader(b, payloadHeader, e.sec != nil); err != nil {
+	plain := e.sec == nil && plainSecurityHeader(nm)
+	if err := e.writeHeader(b, payloadHeader, e.sec != nil || plain); err != nil {
 		return nil, err
 	}
-	if e.sec != nil {
+	switch {
+	case e.sec != nil:
 		e.sec.writeHeader(b)
+	case plain:
+		writePlainSecurityHeader(b)
 	}
 	if b.Error() != nil {
 		return nil, malformed("header: %v", b.Error())

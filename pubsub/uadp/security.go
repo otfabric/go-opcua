@@ -87,6 +87,35 @@ func (s *encodeSecurity) writeHeader(b *ua.Buffer) {
 	b.Write(s.nonce)
 }
 
+// plainSecurityHeader tells whether a NetworkMessage without security has a
+// security header all the same: a discovery announcement or probe, chunks of one
+// included, of which bit 4 of the ExtendedFlags1 "shall be true" and "the actual
+// security settings for the NetworkMessage are indicated by the SecurityHeader"
+// (Part 14 §7.2.4.6.3, §7.2.4.6.12.1). The layout of the OPC Foundation .NET
+// stack has none.
+func plainSecurityHeader(nm *message.NetworkMessage) bool {
+	switch nm.Type {
+	case message.NetworkMessageDiscoveryResponse:
+		return nm.Discovery == nil || nm.Discovery.Layout != message.DiscoveryLayoutDotNet
+	case message.NetworkMessageDiscoveryRequest:
+		return nm.Request.Layout != message.DiscoveryLayoutDotNet
+	}
+	return false
+}
+
+// plainHeaderLength is the length of the security header without security.
+const plainHeaderLength = 1 + 4 + 1
+
+// writePlainSecurityHeader writes the security header of a message that is
+// neither signed nor encrypted: no SecurityFlags, with which "the
+// SecurityTokenId shall be 0" and "the NonceLength shall be 0" (Part 14
+// §7.2.4.4.2 Table 154), no MessageNonce and no signature.
+func writePlainSecurityHeader(b *ua.Buffer) {
+	b.WriteUint8(0)
+	b.WriteUint32(0)
+	b.WriteUint8(0)
+}
+
 // protect encrypts msg[payloadStart:] if required and appends the signature
 // over msg.
 func (s *encodeSecurity) protect(msg []byte, payloadStart int) ([]byte, error) {

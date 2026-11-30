@@ -145,6 +145,9 @@ func EncodeChunks(nm *message.NetworkMessage, opts *EncodeOptions, maxSize int) 
 		return nil, err
 	} else {
 		overhead += sec
+		if sec > 0 && plainSecurityHeader(&base) {
+			overhead -= plainHeaderLength // in sec
+		}
 	}
 	size := maxSize - overhead
 	if size < 1 {

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"fmt"
 	"math/rand/v2"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -239,6 +240,48 @@ func TestChunkDiscovery(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, md.Name, dec.Discovery.MetaData.Name)
 	require.Equal(t, message.PublisherIDString, dec.PublisherID.Type)
+}
+
+// TestDiscoveryChunkSecurityHeader: every chunk of an announcement in the
+// spec layout has a security header (Part 14 §7.2.4.6.3), without security as
+// well, and is at most as long as asked; with security it has one only. Chunks
+// in the .NET layout have none without security.
+func TestDiscoveryChunkSecurityHeader(t *testing.T) {
+	md := &ua.DataSetMetaDataType{Name: strings.Repeat("n", 400), ConfigurationVersion: &ua.ConfigurationVersionDataType{MajorVersion: 1}}
+	d := &message.Discovery{Type: message.DiscoveryDataSetMetaData, SequenceNumber: 3, DataSetWriterID: 1, MetaData: md}
+	const size = 100
+	parts := func(layout message.DiscoveryLayout, opts *EncodeOptions) [][]byte {
+		t.Helper()
+		c := *d
+		c.Layout = layout
+		got, err := EncodeChunks(discoveryNM(&c), opts, size)
+		require.NoError(t, err)
+		require.Greater(t, len(got), 2)
+		for _, b := range got[:len(got)-1] {
+			require.Len(t, b, size)
+		}
+		return got
+	}
+
+	// UADPFlags, ExtendedFlags1 with the security bit, ExtendedFlags2 with the
+	// chunk bit, the PublisherId, the empty security header, then the chunk
+	// fields.
+	for _, b := range parts(message.DiscoveryLayoutSpec, nil) {
+		require.Equal(t, h(t, "91 90 09 01 00 00000000 00 0300"), b[:12])
+		nm, err := Decode(b, nil)
+		require.NoError(t, err)
+		require.Equal(t, &message.SecurityHeader{}, nm.Security)
+	}
+	for _, b := range parts(message.DiscoveryLayoutDotNet, nil) {
+		require.Equal(t, h(t, "91 80 09 01 0300"), b[:6])
+	}
+
+	ks := zeroKeys(testPolicy{})
+	for _, layout := range []message.DiscoveryLayout{message.DiscoveryLayoutSpec, message.DiscoveryLayoutDotNet} {
+		for _, b := range parts(layout, &EncodeOptions{SecurityMode: ua.MessageSecurityModeSign, Keys: ks, NonceSequence: 1}) {
+			require.Equal(t, h(t, "91 90 09 01 01 01000000 08"), b[:10])
+		}
+	}
 }
 
 func TestChunkEncodeErrors(t *testing.T) {

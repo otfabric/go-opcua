@@ -133,7 +133,7 @@ func TestDiscoverActionChunked(t *testing.T) {
 	for {
 		for _, b := range parts {
 			b = slices.Clone(b)
-			for i := len(b) - 60; i < len(b); i++ {
+			for i := max(len(b)-30, 0); i < len(b); i++ {
 				b[i] = 0x7f
 			}
 			bus.inject(url, "", b)

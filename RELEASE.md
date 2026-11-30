@@ -845,6 +845,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server (a specification fix, OPC 10000-4 §5.12.2.2): the `MethodHandler` of a Method with HasOptionalInputArgumentDescription References may get fewer arguments than the Method declares, as many of the last ones may be left out; it checks `len(args)` (see Fixed).
 - client (a specification fix, OPC 10000-5 §6.3.1): a Subscription with a MonitoredItem whose namespace URI the server no longer has is not recreated with it on another node. It reports an error that wraps `errors.ErrNamespaceNotFound` and `ua.StatusBadNodeIDUnknown`, as with an item the server refuses, and is tried again, until the server has the URI or the item is removed with `Unmonitor`. So it is for a literal of an event filter whose body has no Go type, when the array differs, and for nodes of namespace 1 of a server that has another ApplicationUri now. `Monitor` and `ModifyMonitoredItems` with an index the cached NamespaceArray does not have read it first.
 - server (a specification fix, OPC 10000-4 Table 179): the Value of a Variable without a value is `Bad_NoValue` in place of `Bad_AttributeIdInvalid` (see Fixed).
+- pubsub/uadp (a specification fix, OPC 10000-14 §7.2.4.6.3, §7.2.4.6.12.1): unsecured discovery probes and announcements in the spec layout, the chunks of an announcement included, have a SecurityHeader: the security bit of the ExtendedFlags1 "shall be true", and the header has neither SecurityFlags nor a SecurityTokenId, a nonce or a signature (6 bytes more, which the size of chunks accounts for). The layout of the OPC Foundation .NET stack (`message.DiscoveryLayoutDotNet`) is as before, and so is what is accepted, with and without the header.
 
 ### Fixed
 
@@ -1201,6 +1202,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - `TestSession_ServerShutdown` (`conformance/session`).
 - `TestNetworkBrowser`, `TestNetworkBrowserEvents` and `TestNewNetworkBrowser` (package `opcua`), `TestListenNames`, `TestDiscoveryURL` and `FuzzDiscoveryURL` (`internal/mdns`).
 - `TestDiscoverConnections`, `…DefaultAddress`, `…DotNet`, `…Pick`, `…Merge`, `…Flood`, `…TrafficReduction`, `…Repeats`, `…None`, `…Timeout`, `…Secured`, `…Others` and `…Errors` (`pubsub`); PubSubConnection announcements among the seeds of `FuzzDecode` (`pubsub/uadp`).
+- `TestDiscoverySecurityHeader` and `TestDiscoveryChunkSecurityHeader` (`pubsub/uadp`): the bytes of probes, announcements and chunks with and without security, in both layouts.
 
 ---
 

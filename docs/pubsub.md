@@ -1795,6 +1795,14 @@ Datagram connections (UDP) exchange discovery probes and announcements
 (Part 14 §7.2.4.6), in the spec layout or the one of the OPC Foundation .NET
 stack (`message.DiscoveryLayoutDotNet`).
 
+A probe and an announcement, the chunks of one included, have a SecurityHeader
+also without security: the security bit "shall be true" and "the actual security
+settings for the NetworkMessage are indicated by the SecurityHeader"
+(§7.2.4.6.3, §7.2.4.6.12.1). Without security its SecurityFlags, SecurityTokenId
+and NonceLength are 0 (§7.2.4.4.2 Table 154), and there is no signature. The .NET
+layout has none without security. Received messages without the header are
+accepted as unsecured ones.
+
 - **DiscoveryAddress.** That of the connection's
   `DatagramConnectionTransportDataType` or
   `DatagramConnectionTransport2DataType`. Without one a UDP connection has the
