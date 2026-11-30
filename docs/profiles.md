@@ -20,7 +20,8 @@ certified by the OPC Foundation.
   `6457fc7c4303ee0de64c7d2db3e75a212145aa132a2c268f1fb6054b6448e0a1`.
 - Evidence: `internal/profiles/inventory.json`. Tests are `dir:TestName`, dir relative
   to the module root; ledger rows are `capability|direction` rows of
-  `interop/coverage.json` verified against opcua-interop v0.20.0 (INTEROP.md).
+  `interop/coverage.json` and `interop/testdata/ledger-*.json` verified against
+  opcua-interop v0.20.0 (INTEROP.md).
 - Status: **evidenced**, the library does what the unit requires and the
   tests assert it; **partial**, a part is implemented or tested, the note
   says what is missing; **missing**, not implemented or not tested.

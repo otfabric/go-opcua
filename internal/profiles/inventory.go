@@ -52,8 +52,9 @@ type Entry struct {
 	// Tests are top-level test functions, "dir:TestName", dir relative
 	// to the module root ("." for the root package).
 	Tests []string `json:"tests,omitempty"`
-	// Ledger are rows of interop/coverage.json, "capability|direction",
-	// with status verified.
+	// Ledger are rows of the interop ledgers, interop/coverage.json and
+	// interop/testdata/ledger-*.json, "capability|direction", with status
+	// verified.
 	Ledger []string `json:"ledger,omitempty"`
 	// Docs are documents, "path" or "path#anchor", relative to the
 	// module root.

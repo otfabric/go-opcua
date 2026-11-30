@@ -303,6 +303,24 @@ func TestReadLedger(t *testing.T) {
 	require.ErrorContains(t, err, "bad.json")
 }
 
+const testPeerLedger = `{"interopVersion": "v9", "entries": [
+	{"capability": "read", "direction": "b-client-to-go-server", "status": "verified"},
+	{"capability": "write", "direction": "b-client-to-go-server", "status": "unverified"}]}`
+
+func TestReadLedgers(t *testing.T) {
+	l, err := ReadLedgers(testModule(t, nil))
+	require.NoError(t, err)
+	require.Equal(t, "v9", l.InteropVersion)
+	require.Equal(t, map[string]bool{"read|a-client-to-go-server": true, "read|b-client-to-go-server": true}, l.Verified)
+
+	_, err = ReadLedgers(testModule(t, map[string]*string{LedgerPath: nil}))
+	require.ErrorContains(t, err, "coverage.json")
+	_, err = ReadLedgers(testModule(t, map[string]*string{peerLedgers[2]: nil}))
+	require.ErrorContains(t, err, "ledger-dotnet.json")
+	_, err = ReadLedgers(testModule(t, map[string]*string{peerLedgers[1]: ptr(`{"interopVersion": "v8"}`)}))
+	require.EqualError(t, err, "profiles: interop/testdata/ledger-asyncua.json: opcua-interop v8, interop/coverage.json names v9")
+}
+
 func TestCheckEvidence(t *testing.T) {
 	root := writeFiles(t, map[string]string{
 		"pkg/a_test.go":    "package pkg\n\nfunc TestA(t *testing.T) {}\n\nfunc (s) TestMethod() {}\n",
@@ -360,6 +378,10 @@ func testModule(t *testing.T, change map[string]*string) string {
 			{"role": "server", "unit": "B", "status": "evidenced", "tests": ["pkg:TestA"], "ledger": ["read|a-client-to-go-server"], "docs": ["docs/guide.md#guide"], "note": "a|b"},
 			{"role": "server", "unit": "C", "status": "missing", "note": "n"}]}`,
 		LedgerPath:      testLedger,
+		peerLedgers[0]:  `{"interopVersion": "v9"}`,
+		peerLedgers[1]:  `{"interopVersion": "v9"}`,
+		peerLedgers[2]:  testPeerLedger,
+		peerLedgers[3]:  `{"interopVersion": "v9"}`,
 		"pkg/a_test.go": "package pkg\n\nfunc TestA(t *testing.T) {}\n",
 		"docs/guide.md": testDoc,
 	}
@@ -418,6 +440,8 @@ func TestGenerateErrors(t *testing.T) {
 		"bad inventory": {map[string]*string{InventoryPath: ptr("{")}, "inventory"},
 		"no entry":      {map[string]*string{InventoryPath: ptr(`{"targets": [{"uri": "urn:root", "role": "server"}]}`)}, `no server entry for "A"`},
 		"no ledger":     {map[string]*string{LedgerPath: nil}, "coverage.json"},
+		"no peer":       {map[string]*string{peerLedgers[3]: nil}, "ledger-node-opcua.json"},
+		"not verified":  {map[string]*string{LedgerPath: ptr(`{"interopVersion": "v9"}`)}, "read|a-client-to-go-server is no verified row of the interop ledgers"},
 		"renamed test":  {map[string]*string{"pkg/a_test.go": ptr("package pkg\n\nfunc TestRenamed(t *testing.T) {}\n")}, "no func TestA in pkg"},
 	} {
 		t.Run(name, func(t *testing.T) {
