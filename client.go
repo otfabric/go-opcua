@@ -290,6 +290,9 @@ func NewClient(endpoint string, opts ...Option) (*Client, error) {
 	if err := cfg.applyDefaultCertificate(); err != nil {
 		return nil, err
 	}
+	if err := cfg.applyIssuers(); err != nil {
+		return nil, err
+	}
 	if err := cfg.checkMessageSecurity(endpoint); err != nil {
 		return nil, err
 	}

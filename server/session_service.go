@@ -887,7 +887,8 @@ func (s *Server) faultPublishRequest(pr PubReq, fallback *uasc.SecureChannel, st
 
 // serverCertificate returns the application instance certificate the server
 // uses on the channel: with certificates of several key types it is the one
-// that fits the security policy of the channel.
+// that fits the security policy of the channel. Its issuers follow it with
+// IssuerCertificates.
 func (s *SessionService) serverCertificate(sc *uasc.SecureChannel) []byte {
 	if sc != nil {
 		if cert := sc.LocalCertificate(); len(cert) > 0 {
@@ -895,7 +896,7 @@ func (s *SessionService) serverCertificate(sc *uasc.SecureChannel) []byte {
 		}
 	}
 	cert, _ := s.srv.cfg.primaryIdentity()
-	return cert
+	return s.srv.cfg.withIssuers(cert)
 }
 
 // tokenSecurityPolicy returns the security policy that protects a user

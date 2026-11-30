@@ -10,6 +10,7 @@ import (
 	"sync"
 	"weak"
 
+	"github.com/otfabric/go-opcua/internal/trustlist"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -76,8 +77,9 @@ func newDiscoveredEndpoint(ep *ua.EndpointDescription) discoveredEndpoint {
 // same reports whether a and b are the same endpoint as the comparison sees
 // it: the same security policy, security mode, security level, transport
 // profile and user token policies (in any order), the same application URI
-// when both name their application, and the same certificate, compared as
-// bytes, when both carry one. The endpoint URL is not compared: the client
+// when both name their application, and the same certificate, without the
+// issuers that may follow it (Part 6 §6.2.6), when both carry one. The endpoint
+// URL is not compared: the client
 // may have reached the server under another name than the one the server
 // uses.
 func (a *discoveredEndpoint) same(b *discoveredEndpoint) bool {
@@ -87,7 +89,7 @@ func (a *discoveredEndpoint) same(b *discoveredEndpoint) bool {
 	if a.server && b.server && a.applicationURI != b.applicationURI {
 		return false
 	}
-	if len(a.certificate) > 0 && len(b.certificate) > 0 && !bytes.Equal(a.certificate, b.certificate) {
+	if len(a.certificate) > 0 && len(b.certificate) > 0 && !trustlist.SameCertificate(a.certificate, b.certificate) {
 		return false
 	}
 	return sameTokens(a.tokens, b.tokens) && sameTokens(b.tokens, a.tokens)

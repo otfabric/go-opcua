@@ -167,7 +167,7 @@ func (c *channelInstance) newMessage(srv interface{}, typeID uint16, requestID u
 		return &Message{
 			MessageHeader: &MessageHeader{
 				Header:                   NewHeader(MessageTypeOpenSecureChannel, ChunkTypeFinal, c.secureChannelID),
-				AsymmetricSecurityHeader: NewAsymmetricSecurityHeader(c.sc.cfg.SecurityPolicyURI, c.sc.cfg.Certificate, thumbprint),
+				AsymmetricSecurityHeader: NewAsymmetricSecurityHeader(c.sc.cfg.SecurityPolicyURI, c.senderCertificate(typeID, srv, thumbprint), thumbprint),
 				SequenceHeader:           NewSequenceHeader(sequenceNumber, requestID),
 			},
 			TypeID:  ua.NewFourByteExpandedNodeID(0, typeID),
@@ -279,6 +279,14 @@ func (c *channelInstance) signAndEncrypt(m *Message, b []byte) ([]byte, error) {
 		encryptedLength = ((len(b[headerLength:]) + c.algo.SignatureLength()) / plaintextBlockSize) * c.algo.BlockSize()
 	} else { // MessageSecurityModeSign
 		encryptedLength = len(b[headerLength:]) + c.algo.SignatureLength()
+	}
+
+	// "The Stack shall close the channel and report an error to the
+	// application if the SenderCertificate is too large for the buffer size
+	// supported by the transport layer" (Part 6 §6.7.2.3).
+	if isAsymmetric && c.sc.c != nil && int64(headerLength)+int64(encryptedLength) > int64(c.sc.c.SendBufSize()) {
+		return nil, fmt.Errorf("%w: an OpenSecureChannel message of %d bytes for chunks of %d, its SenderCertificate has %d",
+			errors.ErrMessageTooLarge, headerLength+encryptedLength, c.sc.c.SendBufSize(), len(m.SenderCertificate))
 	}
 
 	// Fix header size to account for signing / encryption. The MessageSize

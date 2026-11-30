@@ -229,7 +229,8 @@ func verifyLegacySignature(enc *uapolicy.EncryptionAlgorithm, cert, nonce, signa
 }
 
 // LocalCertificate returns the application instance certificate this side of
-// the channel uses. On a server with certificates of several key types it is
+// the channel uses, followed by the issuers it is sent with, if any (see
+// Config.Certificate). On a server with certificates of several key types it is
 // the one selected for the security policy of the channel.
 func (s *SecureChannel) LocalCertificate() []byte {
 	return s.cfg.Certificate

@@ -49,6 +49,16 @@ ErrPFXPassword reports a PKCS #12 file whose MAC does not verify or whose conten
 
 ## Functions
 
+### func CertificateChain
+
+```go
+func CertificateChain(certificate []byte, issuers []*x509.Certificate) ([]byte, error)
+```
+
+CertificateChain returns the leaf of certificate followed by its issuers among issuers, DER encoded: "Chains are stored in a ByteString by simply appending the DER encoded form of the Certificates. The first Certificate shall be the end Certificate followed by its issuer. If the root CA is sent as part of the chain, it is the last Certificate" (Part 6 §6.2.6).
+
+The issuer of a certificate is the first CA certificate of issuers with the name of its issuer and the key that signed it. The chain is partial when one is missing; without any, the result is the leaf. Validity periods are not checked: the receiver validates the chain.
+
 ### func CertificateHash
 
 ```go
