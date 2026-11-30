@@ -704,3 +704,37 @@ func TestClientHTTPSSessionCertificate(t *testing.T) {
 		})
 	}
 }
+
+// TestClientHTTPSTrustListDuringReconnect: a trust list that comes between the
+// checks of a new channel of opc.https and its use counts for that channel
+// (OPC 10000-4 §6.1.7), not only at the next check.
+func TestClientHTTPSTrustListDuringReconnect(t *testing.T) {
+	t.Parallel()
+	p := newRenewalPKI(t, 12*time.Hour, 12*time.Hour, time.Hour, 12*time.Hour)
+	ep, url := renewalHTTPS(t, p.server)
+	named := *ep
+	named.ServerCertificate = p.leaf(t, 12*time.Hour).Cert
+	c := connectCovClient(t, url, renewalClientOpts(t, &named, opcua.TLSConfig(testutil.TLS(t).ClientConfig()),
+		opcua.TrustList(p.list(t)), opcua.AutoReconnect(true))...)
+
+	checked, changing, release := c.TestingHoldInstall(io.EOF)
+	released := false
+	defer func() {
+		if !released {
+			release()
+		}
+	}()
+	require.Eventually(t, checked, recoveryTimeout, time.Millisecond)
+	set := make(chan error, 1)
+	go func() { set <- c.SetTrustList(p.list(t, p.server)) }()
+	require.Eventually(t, func() bool { return len(set) > 0 || changing() }, recoveryTimeout, time.Millisecond)
+	released = true
+	release()
+	require.NoError(t, <-set)
+	require.Eventually(t, func() bool { return c.Session() == nil }, recoveryTimeout, time.Millisecond)
+	require.Error(t, readCurrentTime(c))
+
+	require.NoError(t, c.SetTrustList(p.list(t)))
+	waitState(t, c, opcua.Connected)
+	require.NoError(t, readCurrentTime(c))
+}

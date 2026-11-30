@@ -236,6 +236,11 @@ func sentChannelCertificate(sc *uasc.SecureChannel, der []byte) bool {
 func (c *Client) checkSessionPeer(sc *uasc.SecureChannel, der []byte) error {
 	c.trustMu.RLock()
 	defer c.trustMu.RUnlock()
+	return c.checkSessionPeerLocked(sc, der)
+}
+
+// checkSessionPeerLocked is checkSessionPeer for a caller that holds trustMu.
+func (c *Client) checkSessionPeerLocked(sc *uasc.SecureChannel, der []byte) error {
 	verified, err := c.checkServerCertificate(der)
 	if err != nil {
 		return err
@@ -252,6 +257,11 @@ func (c *Client) checkSessionPeer(sc *uasc.SecureChannel, der []byte) error {
 func (c *Client) checkPeer(sc *uasc.SecureChannel) error {
 	c.trustMu.RLock()
 	defer c.trustMu.RUnlock()
+	return c.checkPeerLocked(sc)
+}
+
+// checkPeerLocked is checkPeer for a caller that holds trustMu.
+func (c *Client) checkPeerLocked(sc *uasc.SecureChannel) error {
 	verified, err := c.checkServerCertificate(c.cfg.sechan.RemoteCertificate)
 	if err != nil {
 		return err
@@ -278,16 +288,16 @@ func (c *Client) recheckPeer(der []byte) error {
 	return nil
 }
 
-// checkSession validates the server certificate of the session of the client
+// checkSessionLocked validates the server certificate of the session of the client
 // for sc, a new channel of opc.https that takes it over, unless it is the one
 // validated for the channel. The session does not go on when it is refused:
-// the client creates a new one.
-func (c *Client) checkSession(sc *uasc.SecureChannel) {
+// the client creates a new one. The caller holds trustMu.
+func (c *Client) checkSessionLocked(sc *uasc.SecureChannel) {
 	s := c.Session()
 	if s == nil || bytes.Equal(c.cfg.sechan.RemoteCertificate, s.serverCertificate) {
 		return
 	}
-	if err := c.checkSessionPeer(sc, s.serverCertificate); err != nil {
+	if err := c.checkSessionPeerLocked(sc, s.serverCertificate); err != nil {
 		c.cfg.logger.Warn("the server certificate of the session is no longer accepted", "error", err)
 		c.dropSession(s)
 	}

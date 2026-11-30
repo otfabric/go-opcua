@@ -3,6 +3,7 @@
 package opcua
 
 import (
+	"bytes"
 	"context"
 	"slices"
 	"sync/atomic"
@@ -57,6 +58,25 @@ func (c *Client) TestingSessionConfig() *uasc.SessionConfig {
 // secure channel had reported it.
 func (c *Client) TestingInjectChannelError(err error) {
 	c.secureChannelErrors() <- err
+}
+
+// TestingHoldInstall is TestingInjectChannelError that keeps the next channel
+// of opc.https, once its certificates are checked, from becoming that of the
+// client until release is called. checked reports whether it waits for that,
+// and changing whether a SetTrustList does.
+func (c *Client) TestingHoldInstall(err error) (checked, changing func() bool, release func()) {
+	old := c.peer.Load()
+	c.connMu.Lock()
+	c.sechanErr <- err
+	checked = func() bool { p := c.peer.Load(); return p != old && bytes.Equal(p.pc.Certificate, old.pc.Certificate) }
+	changing = func() bool {
+		if c.trustMu.TryRLock() {
+			c.trustMu.RUnlock()
+			return false
+		}
+		return true
+	}
+	return checked, changing, c.connMu.Unlock
 }
 
 // TestingSessionAuthToken returns the authentication token of the active

@@ -395,7 +395,8 @@ type Client struct {
 	// the client validated it (PeerCertificate).
 
 	// trustMu keeps SetTrustList from replacing the trust list between the
-	// check of a server certificate and the recording of its result.
+	// check of a server certificate and the recording of its result, and the
+	// channel of opc.https it is for becoming that of the client.
 
 	// sechanErr receives the errors of the current secure channel. Every
 	// secure channel gets its own channel (see Dial) so that an error of a

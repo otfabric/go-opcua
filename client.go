@@ -125,7 +125,8 @@ type Client struct {
 	// the client validated it (PeerCertificate).
 	peer atomic.Pointer[channelPeer]
 	// trustMu keeps SetTrustList from replacing the trust list between the
-	// check of a server certificate and the recording of its result.
+	// check of a server certificate and the recording of its result, and the
+	// channel of opc.https it is for becoming that of the client.
 	trustMu sync.RWMutex
 
 	// sechanErr receives the errors of the current secure channel. Every
@@ -1124,18 +1125,30 @@ func (c *Client) dialJSON() error {
 // useDirectChannel makes sc, a channel without UACP connection and secure
 // conversation, the channel of the client.
 func (c *Client) useDirectChannel(sc *uasc.SecureChannel, errCh chan error) error {
-	if err := c.checkPeer(sc); err != nil {
+	if err := c.installDirectChannel(sc, errCh); err != nil {
 		_ = sc.Close()
 		return err
 	}
-	c.checkSession(sc)
+	c.watchPeer(sc)
+	return nil
+}
+
+// installDirectChannel checks the server certificates of sc and makes it the
+// channel of the client. SetTrustList either changes the list before the
+// checks or finds sc to be the channel of the client.
+func (c *Client) installDirectChannel(sc *uasc.SecureChannel, errCh chan error) error {
+	c.trustMu.RLock()
+	defer c.trustMu.RUnlock()
+	if err := c.checkPeerLocked(sc); err != nil {
+		return err
+	}
+	c.checkSessionLocked(sc)
 	c.connMu.Lock()
 	c.conn = nil
 	c.activeEndpoint = c.endpointURL
 	c.sechanErr = errCh
 	c.connMu.Unlock()
 	c.setSecureChannel(sc)
-	c.watchPeer(sc)
 	return nil
 }
 

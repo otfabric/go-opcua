@@ -868,6 +868,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 
 ### Fixed
 
+- client: `SetTrustList` during a reconnect on opc.https or opc.wss with JSON counts for the new channel at once (OPC 10000-4 §6.1.7). A list set between the checks of the channel and its use was applied at the next check only, up to 45 minutes later with the default `Lifetime`.
 - pubsub (OPC 10000-14 §7.2.4.6.12.2): the MinInterval of the announcements of the application holds when the connection that sent them is removed, where another one, or the same one added again, announced at once; the record of the probes other connections received no longer keeps a removed connection.
 - server: a UserName or IssuedToken token of an ECC policy over opc.https failed with `Bad_IdentityTokenInvalid`, although the endpoint offers it: its EccEncryptedSecret (OPC 10000-4 §7.40.2.5) is verified with the client certificate of CreateSession, whose key the ClientSignature of ActivateSession proves (OPC 10000-6 §7.4.1), as the channel has none.
 - uafx/fxserver: what a restore or EstablishConnections undoes after the server refused a change (its hook or store) is found by its path: the refused change had put the components back under new ComponentIDs, and those added or enabled before stayed. The components that a call replaced are followed through a refused change too, without a hook or a store as well: those the endpoints demand are enabled again, and the References of the endpoints name them.
@@ -932,6 +933,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 
 ### Tests
 
+- `TestClientHTTPSTrustListDuringReconnect` (root package): a trust list set between the checks of a new opc.https channel and its use.
 - pubsub: `TestCyclicAnnouncements`, `TestCyclicAnnouncementContent`, `TestCyclicAnnouncementChanges`, `TestCyclicAnnouncementsDisabled`, `TestCyclicAnnouncementsShutdown`, `TestCyclicAnnouncementsSender`, `TestCyclicAnnouncementsNoChannel`, `TestCyclicAnnouncementsLimited`, `TestCyclicAnnouncementsLayout`, `TestCyclicAnnouncementClock`, `TestCyclicAnnouncementLongest` and `TestDiscoverConnectionsCyclic`, in the time of `testing/synctest`.
 - pubsub: `TestIDsUniqueForPublisher`, `TestAddedIDsUniqueForPublisher`, `TestApplicationAnnouncementIntervalRemoved`, `TestDiscoveryFunctionsCallRuntime`, `TestDiscoveryFunctionsProbed` and `TestDiscoveryFunctionsClose`. Configurations of other tests that used an id twice for a PublisherId have their own ids.
 - server: `TestPubSubConfigurationUniqueIDs`, `TestPubSubConfigurationReservedIDs` and `TestCheckReserved`.
