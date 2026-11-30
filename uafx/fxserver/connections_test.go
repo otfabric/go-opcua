@@ -270,6 +270,7 @@ func TestConnectionsLifecycle(t *testing.T) {
 	require.Equal(t, 2.5, f.value(t, gainID))
 	require.Equal(t, ua.StatusOK, res.ReserveCommunicationIDsResults[0].Result)
 	require.Equal(t, uint16(4840), res.ReserveCommunicationIDsResults[0].TransportSpecificInfo.Value())
+	require.Equal(t, f.srv.PubSub().DefaultPublisherID("").Value(), res.ReserveCommunicationIDsResults[0].DefaultPublisherID.Value())
 	require.True(t, res.CommunicationConfigurationResults[0].ChangesApplied)
 
 	// Data flows from Actual to Setpoint; the endpoint becomes Operational.

@@ -33,7 +33,9 @@ import (
 
 // PubSubIDReservation is what [Server.ReservePubSubIDs] reserved.
 type PubSubIDReservation struct {
-	// DefaultPublisherID is the PublisherId of the server.
+	// DefaultPublisherID is the default PublisherId of the server (Part 14
+	// §6.2.7.1), see pubsub.PubSub.DefaultPublisherID for that of the JSON
+	// message mapping.
 	DefaultPublisherID *ua.Variant
 	WriterGroupIDs     []uint16
 	DataSetWriterIDs   []uint16
@@ -556,7 +558,7 @@ func (s *Server) heldPubSubIDs(groups, writers map[uint16]bool) (refuse bool) {
 // ReservePubSubIDs reserves WriterGroupIds and DataSetWriterIds for the
 // session of the Method call in ctx, as the ReserveIds Method of
 // PublishSubscribe.PubSubConfiguration (Part 14 §9.1.3.7.5) does. The
-// transport profile does not matter: the server has one id space.
+// transport profile does not matter for them: the server has one id space.
 //
 // It returns Bad_NotSupported when the server has no PubSub information
 // model ([WithPubSub]) and Bad_SessionIDInvalid without a session.
@@ -566,7 +568,7 @@ func (s *Server) ReservePubSubIDs(ctx context.Context, writerGroups, dataSetWrit
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
-	return f.reserve(ctx, writerGroups, dataSetWriters)
+	return f.reserve(ctx, "", writerGroups, dataSetWriters)
 }
 
 // UpdatePubSubConfiguration applies cfg to the PubSub configuration of the

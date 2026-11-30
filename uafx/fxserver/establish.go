@@ -786,7 +786,7 @@ func (x *call) reserve() bool {
 		if sc != ua.StatusOK {
 			return false
 		}
-		out.DefaultPublisherID, out.WriterGroupIDs, out.DataSetWriterIDs = res.DefaultPublisherID, res.WriterGroupIDs, res.DataSetWriterIDs
+		out.DefaultPublisherID, out.WriterGroupIDs, out.DataSetWriterIDs = x.c.srv.PubSub().DefaultPublisherID(r.TransportProfileURI), res.WriterGroupIDs, res.DataSetWriterIDs
 		if r.RequestTransportSpecificInfo && r.TransportProfileURI == udpUADP {
 			out.TransportSpecificInfo = ua.MustVariant(x.c.opts.UDPPort)
 		}

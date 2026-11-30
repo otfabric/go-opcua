@@ -4,7 +4,6 @@ package server
 
 import (
 	"context"
-	"hash/fnv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -208,20 +207,6 @@ func (f *configFile) pruneLocked() {
 	}
 }
 
-// defaultPublisherID is the PublisherId ReserveIds returns and an added
-// connection without one gets: that of the first connection that has one,
-// else a UInt64 derived from the ApplicationUri of the server.
-func (f *configFile) defaultPublisherID(conns []*ua.PubSubConnectionDataType) *ua.Variant {
-	for _, c := range conns {
-		if c != nil && c.PublisherID != nil && c.PublisherID.Value() != nil {
-			return c.PublisherID
-		}
-	}
-	h := fnv.New64a()
-	h.Write([]byte(f.m.s.cfg.applicationURI))
-	return ua.MustVariant(h.Sum64() | 1)
-}
-
 // usedIDs returns the WriterGroupIds and DataSetWriterIds of a
 // configuration and of all reservations.
 func (f *configFile) usedIDsLocked(conns []*ua.PubSubConnectionDataType) (groups, writers map[uint16]bool) {
@@ -270,7 +255,7 @@ func (f *configFile) reserveIDs(ctx context.Context, _ *ua.NodeID, args []*ua.Va
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
-	r, sc := f.reserve(ctx, in.NumReqWriterGroupIDs, in.NumReqDataSetWriterIDs)
+	r, sc := f.reserve(ctx, in.TransportProfileURI, in.NumReqWriterGroupIDs, in.NumReqDataSetWriterIDs)
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
@@ -283,11 +268,12 @@ func (f *configFile) reserveIDs(ctx context.Context, _ *ua.NodeID, args []*ua.Va
 }
 
 // reserve reserves ng WriterGroupIds and nw DataSetWriterIds for the
-// session of ctx (Part 14 §9.1.3.7.5). It runs in the PubSub transaction:
+// session of ctx (Part 14 §9.1.3.7.5), and returns "the default PublisherId of the
+// Server for the requested TransportProfileUri". It runs in the PubSub transaction:
 // the ids it reserves are neither used nor reserved (§9.1.3.7.5), so it
 // must not read the configuration while a CloseAndUpdate assigns ids that
 // it has not applied yet. The lock order is ps.txn, then f.mu.
-func (f *configFile) reserve(ctx context.Context, ng, nw uint16) (*PubSubIDReservation, ua.StatusCode) {
+func (f *configFile) reserve(ctx context.Context, profile string, ng, nw uint16) (*PubSubIDReservation, ua.StatusCode) {
 	sess := sessionOf(ctx)
 	if sess == nil {
 		return nil, ua.StatusBadSessionIDInvalid
@@ -332,7 +318,7 @@ func (f *configFile) reserve(ctx context.Context, ng, nw uint16) (*PubSubIDReser
 		r.writers[x] = true
 	}
 	f.reserved[sess.String()] = r
-	return &PubSubIDReservation{DefaultPublisherID: f.defaultPublisherID(cfg.Connections), WriterGroupIDs: gs, DataSetWriterIDs: ws}, ua.StatusOK
+	return &PubSubIDReservation{DefaultPublisherID: f.m.rt.DefaultPublisherID(profile), WriterGroupIDs: gs, DataSetWriterIDs: ws}, ua.StatusOK
 }
 
 // releaseUsedLocked ends the reservations of the ids a configuration uses.
@@ -412,7 +398,7 @@ func (f *configFile) applyLocked(ctx context.Context, file *ua.PubSubConfigurati
 	usedG, usedW := f.usedIDsLocked(old.Connections)
 	f.mu.Unlock()
 	f.m.s.heldPubSubIDs(usedG, usedW)
-	u := newConfigUpdate(file, old, f.defaultPublisherID(old.Connections), usedG, usedW)
+	u := newConfigUpdate(file, old, f.m.rt.DefaultPublisherID, usedG, usedW)
 	u.fromFile = fromFile
 	u.authorize = func(d *ua.PublishedDataSetDataType) ua.StatusCode { return f.m.checkPublishedDataSet(ctx, d) }
 	u.authorizeReader = func(r *ua.DataSetReaderDataType) ua.StatusCode { return f.m.checkReaderTargets(ctx, r) }

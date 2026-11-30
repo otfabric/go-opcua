@@ -18,13 +18,16 @@ import (
 type probeAnswer struct {
 	key discoveryKey
 	// ids are the DataSetWriters the probe asked for, for the DataSetWriter
-	// configuration; groups and writers what it wants included.
+	// configuration, uris the TransportProfileUris of the PubSubConnections
+	// (empty: all); groups and writers what it wants included.
 	ids             []uint16
+	uris            []string
 	groups, writers bool
 	// g is the writer group whose security applies, nil: unsecured.
 	g *writerGroup
-	// tc returns where the announcement goes, build the announcement; nil if
-	// there is nothing to announce any more. They are called with p.mu held.
+	// tc returns where the announcement goes (one of the application: to its
+	// discovery domain), build the announcement; nil if there is nothing to
+	// announce any more. They are called with p.mu held.
 	tc    func() transport.Connection
 	build func(a *probeAnswer) *message.Discovery
 	// due is when a delayed announcement is sent.
@@ -42,43 +45,103 @@ func (a *probeAnswer) merge(b *probeAnswer) {
 			a.ids = append(a.ids, id)
 		}
 	}
+	if len(a.uris) > 0 && len(b.uris) > 0 {
+		for _, uri := range b.uris {
+			if !slices.Contains(a.uris, uri) {
+				a.uris = append(a.uris, uri)
+			}
+		}
+	} else {
+		a.uris = nil
+	}
 	a.groups = a.groups || b.groups
 	a.writers = a.writers || b.writers
 }
 
 // announce returns the announcement of an answer. p.mu is held.
 func (p *PubSub) announce(c *connection, a *probeAnswer) (announcement, bool) {
-	tc, d := a.tc(), a.build(a)
+	tc, d := a.channel(p, c), a.build(a)
 	if tc == nil || d == nil {
 		return announcement{}, false
 	}
 	d.Layout = a.key.layout
-	d.SequenceNumber = c.nextAnnouncement()
-	return announcement{g: a.g, tc: tc, nm: &message.NetworkMessage{
+	pub, seq := c.pubID, c.annSeq
+	var others []transport.Connection
+	if a.ofApplication() {
+		pub, seq = p.defaultPub, p.appSeq
+		others = p.channelsOn(a.key.dom, c)
+	}
+	d.SequenceNumber = uint16(seq.Add(1) - 1)
+	return announcement{g: a.g, tc: tc, others: others, nm: &message.NetworkMessage{
 		Type:        message.NetworkMessageDiscoveryResponse,
 		UADPMask:    ua.UADPNetworkMessageContentMaskPublisherID,
-		PublisherID: c.pubID,
+		PublisherID: pub,
 		Discovery:   d,
 	}}, true
 }
 
+// ofApplication tells whether an announcement is of the application and not of
+// one of its connections.
+func (a *probeAnswer) ofApplication() bool { return a.key.dom != discoveryDomain{} }
+
 // answer returns the announcement that answers a probe, or delays it as far as
 // the limiter wants. p.mu is held.
 func (p *PubSub) answer(c *connection, a *probeAnswer, now time.Time) (announcement, bool) {
-	if d := c.delayed[a.key]; d != nil {
-		d.merge(a)
-		return announcement{}, false
-	}
-	if !c.limiter.allow(a.key, now, &p.opts.discovery) {
-		a.due = now.Add(c.limiter.retry(a.key, now, &p.opts.discovery))
-		if c.delayed == nil {
-			c.delayed = map[discoveryKey]*probeAnswer{}
+	for _, x := range p.limiting(c, a.key) {
+		if d := x.delayed[a.key]; d != nil {
+			d.merge(a)
+			return announcement{}, false
 		}
-		c.delayed[a.key] = a
-		p.armAnswers(c, now)
+	}
+	if !p.allow(c, a.key, now) {
+		a.due = now.Add(p.retry(c, a.key, now))
+		p.delay(c, a, now)
 		return announcement{}, false
 	}
 	return p.announce(c, a)
+}
+
+// delay keeps an announcement that waits for the limiter. p.mu is held.
+func (p *PubSub) delay(c *connection, a *probeAnswer, now time.Time) {
+	if c.delayed == nil {
+		c.delayed = map[discoveryKey]*probeAnswer{}
+	}
+	c.delayed[a.key] = a
+	p.armAnswers(c, now)
+}
+
+// limiting are the connections whose limiters and delayed announcements an
+// announcement of c has to regard: for one of the application all. p.mu is held.
+func (p *PubSub) limiting(c *connection, k discoveryKey) []*connection {
+	if k.dom == (discoveryDomain{}) {
+		return []*connection{c}
+	}
+	return p.conns
+}
+
+// allow tells whether a connection may send an announcement now and records it.
+// p.mu is held.
+func (p *PubSub) allow(c *connection, k discoveryKey, now time.Time) bool {
+	o := &p.opts.discovery
+	for _, x := range p.limiting(c, k) {
+		if x != c && x.limiter.sentLately(k, now, o) {
+			return false
+		}
+	}
+	return c.limiter.allow(k, now, o)
+}
+
+// retry returns how long an announcement that is not allowed now has to wait.
+// p.mu is held.
+func (p *PubSub) retry(c *connection, k discoveryKey, now time.Time) time.Duration {
+	o := &p.opts.discovery
+	d := c.limiter.retry(k, now, o)
+	for _, x := range p.limiting(c, k) {
+		if x.limiter.sentLately(k, now, o) {
+			d = max(d, x.limiter.retry(k, now, o))
+		}
+	}
+	return d
 }
 
 // armAnswers arms the timer of the next delayed announcement. p.mu is held.
@@ -109,13 +172,13 @@ func (p *PubSub) answerTimer(c *connection, ref *timerRef) {
 		return
 	}
 	c.answers = nil
-	now, o := time.Now(), &p.opts.discovery
+	now := time.Now()
 	var out []announcement
 	for k, a := range c.delayed {
 		switch {
 		case a.due.After(now):
-		case !c.limiter.allow(k, now, o):
-			a.due = now.Add(c.limiter.retry(k, now, o))
+		case !p.allow(c, k, now):
+			a.due = now.Add(p.retry(c, k, now))
 		default:
 			delete(c.delayed, k)
 			if x, ok := p.announce(c, a); ok {

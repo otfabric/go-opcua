@@ -729,7 +729,8 @@ type ConnectionProbe struct {
 	// discovery channel is used.
 	Connection string
 	// PublisherID is the PublisherId of the Publisher: the default one of the
-	// application for the announcement of its PubSubConnections (§7.2.4.6.2).
+	// application, which the announcement of its PubSubConnections has
+	// (§7.2.4.6.2), or that of one of the PubSubConnections announced.
 	PublisherID any
 	// TransportProfileURIs selects the PubSubConnections; empty: all.
 	TransportProfileURIs []string
@@ -1406,6 +1407,14 @@ func WithDataTypeEncodings(e ua.DataTypeEncodings) Option
 
 WithDataTypeEncodings sets the DataTypes of the encodings of the application and back, for the ExtensionObjects in JSON messages, whose UaTypeId is the DataType (Part 6 §5.4.2.16). The runtime knows those of Go types with a registered DataTypeID and of the StructureDescriptions of the DataSetMetaData. The NodeIds are those of the NamespaceArray ([WithNamespaceArray](#func-withnamespacearray)), without which e is not used. e is called while messages are encoded and decoded, and must not call the runtime.
 
+#### func WithDefaultPublisherID
+
+```go
+func WithDefaultPublisherID(id uint64) Option
+```
+
+WithDefaultPublisherID sets the default PublisherId of the application (Part 14 §6.2.7.1): that of its ApplicationInformation, Publisher Endpoints and PubSubConnection announcements (§7.2.4.6.2). With 0 the runtime creates one: the first 6 bytes are the MAC address of a network interface, the others are random, and all are without a globally unique MAC address. It lasts as long as the runtime.
+
 #### func WithDiagnosticsLevel
 
 ```go
@@ -1529,6 +1538,10 @@ type PubSub struct {
 	// pending are the callbacks (events, handlers, target writes, event
 	// subscriptions) collected under mu; unlock runs them after releasing
 	// it, in order.
+
+	// defaultPub is the default PublisherId of the application, whose
+	// announcements appSeq numbers; probes are the probes for them that were
+	// received lately.
 
 	// versions are the GroupVersions of the groups that were removed.
 	// changes counts the changes in progress (BeginChange), undos those that
@@ -1702,6 +1715,14 @@ func (p *PubSub) DataSetWriterConfig(id ComponentID) (*ua.DataSetWriterDataType,
 ```
 
 DataSetWriterConfig returns the configuration of a DataSetWriter.
+
+#### func (PubSub) DefaultPublisherID
+
+```go
+func (p *PubSub) DefaultPublisherID(transportProfileURI string) *ua.Variant
+```
+
+DefaultPublisherID returns the default PublisherId of the application for a transport profile: a UInt64, and the same as a String for the JSON message mapping of a broker (Part 14 §6.2.7.1). See [WithDefaultPublisherID](#func-withdefaultpublisherid).
 
 #### func (PubSub) Diagnostics
 

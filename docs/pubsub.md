@@ -580,8 +580,13 @@ cfg, err := r.ReadConfiguration(ctx)
   their nodes.
 - **ReserveIds** returns WriterGroupIds and DataSetWriterIds that neither the
   configuration nor another reservation uses (at most 1024 per session),
-  and the default PublisherId: that of the first connection with one, else a
-  UInt64 derived from the ApplicationUri.
+  and the default PublisherId of the server (§9.1.3.2, §6.2.7.1), which the
+  DefaultDatagramPublisherId Property has: a UInt64, as a String for the JSON
+  message mapping. It is not that of a connection. Its first 6 bytes are the MAC
+  address of a network interface and the others the port of the server, as §6.2.7.1
+  recommends; without a globally unique MAC address, as in a container, or without
+  a fixed port it is derived from the ApplicationUri.
+  `pubsub.WithDefaultPublisherID` sets it.
 - `server.WithPubSubAuthorizer` gets the method names (Open, Read, Write,
   CloseAndUpdate, ReserveIds, ...).
 
@@ -1891,8 +1896,34 @@ accepted as unsecured ones.
   the runtime configures no component, opens no address and changes no security
   by it, and its readers do not use it, which no clause asks for. What the
   ConformanceUnit PubSub Parameters Discovery Extended asks for is the DataTypes
-  "for extended Discovery messages". A Publisher of this library announces the
-  PubSubConnection the probe arrived on, not all of the application.
+  "for extended Discovery messages". The PublisherID of the probe may be the default
+  PublisherId of the application, which the announcement has, or that of one of its
+  PubSubConnections, which "are known from the payload" (§7.2.4.6.2).
+- **Announcements of the application.** The OPC UA Application information,
+  Publisher endpoint and PubSubConnection announcements have the default PublisherId
+  of the application (§7.2.4.6.2) and its SequenceNumbers (Table 168). It is the one
+  set with `pubsub.WithDefaultPublisherID`, that of the server (see ReserveIds above),
+  or one the runtime creates, with the MAC address of a network interface (§6.2.7.1).
+  They answer a probe that names it, a PublisherId of one of the connections below,
+  or none, and a probe in the .NET layout; what is below the PubSubConnection has the
+  PublisherId of the connection. They are sent once for a probe, whichever of the
+  connections that share a discovery address receives it, and a delayed one by
+  another connection if its own stopped. They are never secured: a WriterGroup's keys
+  are not those of the application, and the messages and announcements of a
+  WriterGroup keep its security.
+
+  A PubSubConnection announcement has, of the "PubSubConnections configured in the OPC
+  UA Application" (§7.2.4.6.8) with a TransportProfileUri of the probe (Table 182),
+  those that run in the discovery domain it goes to: with the same transport,
+  discovery address and network interface, whatever their own address. An interface
+  that is not configured is that of the system, and not the same as a named one; two
+  notations of an interface (its name and its IP address) are different domains. This
+  is a security policy of the library and not conformance, as Table 182 has "all
+  PubSubConnections" returned without TransportProfileUris: nothing is told to
+  another network. It has no ReaderGroups, properties, keys, credentials or
+  SecurityKeyServices, and the SecurityMode and SecurityGroupId of each WriterGroup.
+  The .NET layout, which has one PubSubConnection, has an announcement of each.
+  Unsecured as it is, it is untrusted input: no Subscriber security depends on it.
 
 Set the options with `pubsub.WithDiscovery(pubsub.DiscoveryOptions{...})`;
 `Disabled` turns discovery off. Limits: probes are sent and expected

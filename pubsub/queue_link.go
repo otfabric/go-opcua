@@ -239,7 +239,7 @@ func (p *PubSub) runLink(ctx context.Context, c *connection, gen uint64, l *queu
 		}
 	}
 	defer func() { _ = tc.Close() }()
-	subs := p.newTopicSubs(c, tc, l.kick, func(m *transport.Message) { p.receiveOn(c, gen, m, false, &l.addressReceiver) })
+	subs := p.newTopicSubs(c, tc, l.kick, func(m *transport.Message) { p.receiveOn(c, gen, m, atAddress, &l.addressReceiver) })
 	defer subs.close()
 	expire := time.NewTicker(p.reassemblyTimeout())
 	defer expire.Stop()

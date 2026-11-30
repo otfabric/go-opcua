@@ -180,6 +180,12 @@ func (s *Server) buildPubSubModel() error {
 		n.val = func() *ua.DataValue { return dv }
 		n.mu.Unlock()
 	}
+	if n := s.ownNode(id.PublishSubscribeDefaultDatagramPublisherID); n != nil {
+		dv := DataValueFromValue(rt.DefaultPublisherID("").Value())
+		n.mu.Lock()
+		n.val = func() *ua.DataValue { return dv }
+		n.mu.Unlock()
+	}
 	m.setCapabilities()
 	m.bindRootDiagnostics()
 	s.restrictPubSubMethods()

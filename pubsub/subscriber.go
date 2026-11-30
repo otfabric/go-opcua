@@ -244,12 +244,12 @@ func (s *readerSnap) matches(nm *message.NetworkMessage, dsm *message.DataSetMes
 
 // receive handles a message received on a connection.
 func (p *PubSub) receive(c *connection, gen uint64, m *transport.Message) {
-	p.receiveOn(c, gen, m, false, nil)
+	p.receiveOn(c, gen, m, atAddress, nil)
 }
 
-// receiveOn handles a message received on a connection, std: on the default
+// receiveOn handles a message received on a connection, at its address or a
 // DiscoveryAddress, or at rc, the Address of its readers, nil for the others.
-func (p *PubSub) receiveOn(c *connection, gen uint64, m *transport.Message, std bool, rc *addressReceiver) {
+func (p *PubSub) receiveOn(c *connection, gen uint64, m *transport.Message, at receivePlace, rc *addressReceiver) {
 	var enc encoding
 	var encErr error
 	if isGzipped(m) {
@@ -307,7 +307,7 @@ func (p *PubSub) receiveOn(c *connection, gen uint64, m *transport.Message, std 
 	c.ctr.BytesReceived += uint64(len(m.Payload))
 	p.unlock()
 	if probe {
-		p.handleProbe(c, gen, m.Payload, std)
+		p.handleProbe(c, gen, m.Payload, at)
 		return
 	}
 	recv := m.Received
