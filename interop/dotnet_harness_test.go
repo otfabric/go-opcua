@@ -35,7 +35,7 @@ import (
 
 // defaultDotnetImage is the dotnet adapter of the opcua-interop release
 // named by interopVersion (multi-arch index digest; see harness_test.go).
-const defaultDotnetImage = "ghcr.io/otfabric/opcua-interop-dotnet@sha256:778fdc92782a0f231d3afc12dc4681b1ef8c70005f0d4d8b72155d82ed9b6fc6"
+const defaultDotnetImage = "ghcr.io/otfabric/opcua-interop-dotnet@sha256:a21c0b76fb57b48d2c7c21820efc6e646fb05f3e443dee698bc158b9c54f66a6"
 
 // dotnetEnv is the image env variable of the dotnet peer, see harness_test.go.
 const dotnetEnv = "DOTNET_IMAGE"

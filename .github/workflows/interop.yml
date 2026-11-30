@@ -72,15 +72,15 @@ jobs:
           # Digest-pinned opcua-interop v0.22.1 multi-arch indexes, the same as
           # the harness defaults:
           # https://github.com/otfabric/opcua-interop/releases/tag/v0.22.1
-          # Release run: https://github.com/otfabric/opcua-interop/actions/runs/46460079260
+          # Release run: https://github.com/otfabric/opcua-interop/actions/runs/46469983162
           # Set the *_IMAGE variables in the env to test local builds.
-          OPEN62541_IMAGE: ghcr.io/otfabric/opcua-interop-open62541@sha256:214edf1e0f8c04f1994695cc16ac1f52d330723d13c36e7c3356bdb4a3a61a0f
-          MILO_IMAGE: ghcr.io/otfabric/opcua-interop-milo@sha256:2744a6817ac1bb11107992c3a3fbec37aa6b9a6bf780567d0547c96603b5987c
-          ASYNC_OPCUA_IMAGE: ghcr.io/otfabric/opcua-interop-async-opcua@sha256:3eac53ab4a603b569b4744f1247305c3634d9b0ccb3993533d8ae984804e63e6
-          DOTNET_IMAGE: ghcr.io/otfabric/opcua-interop-dotnet@sha256:778fdc92782a0f231d3afc12dc4681b1ef8c70005f0d4d8b72155d82ed9b6fc6
-          NODE_OPCUA_IMAGE: ghcr.io/otfabric/opcua-interop-node-opcua@sha256:0e405b8375181663987ed3fca05af1176d7f7bce60da5e809a13e6279a64e782
-          ASYNCUA_IMAGE: ghcr.io/otfabric/opcua-interop-asyncua@sha256:c2a5275f5262186be540b977e2f526afac996a183c7348be969cea4cf2948c2a
-          DOTNET_GDS_IMAGE: ghcr.io/otfabric/opcua-interop-dotnet-gds@sha256:fa9630ebdf37db377082b36d018cc1378e65bf4aa7bd1cf026a91757b2382953
+          OPEN62541_IMAGE: ghcr.io/otfabric/opcua-interop-open62541@sha256:443050ba66e5066c5521a39f80e8984887e9ab636d36876b8d232322b40f7599
+          MILO_IMAGE: ghcr.io/otfabric/opcua-interop-milo@sha256:34793dc2dcf5388ab822a37b59b74a5023c62d8db7debbc1e70d4eac112b2755
+          ASYNC_OPCUA_IMAGE: ghcr.io/otfabric/opcua-interop-async-opcua@sha256:e59119bffe95f23107e3ad2c937a96e8647e1ab2bedd6a1b33dc17447522631c
+          DOTNET_IMAGE: ghcr.io/otfabric/opcua-interop-dotnet@sha256:a21c0b76fb57b48d2c7c21820efc6e646fb05f3e443dee698bc158b9c54f66a6
+          NODE_OPCUA_IMAGE: ghcr.io/otfabric/opcua-interop-node-opcua@sha256:f22b94ca12cbdf20de6fe234d60d3df3c4ed165233551dd08acd3fabcdd8f8ed
+          ASYNCUA_IMAGE: ghcr.io/otfabric/opcua-interop-asyncua@sha256:120a9d19d5ce2ad11e213071e65ad2ff4c0f6d3c629d9bf727f971fa6aba9b4d
+          DOTNET_GDS_IMAGE: ghcr.io/otfabric/opcua-interop-dotnet-gds@sha256:e5674dbf4f5476163dfefd2617ca019f92006fcfdaf338170f6b2c335062e9fd
           OPCUA_INTEROP_REQUIRE_CAPABILITIES: "1"
         run: |
           # Pull the adapter images once, up front, instead of inside the
@@ -137,7 +137,7 @@ jobs:
         working-directory: interop
         env:
           # Same digest as the shards (opcua-interop v0.22.1).
-          OPEN62541_IMAGE: ghcr.io/otfabric/opcua-interop-open62541@sha256:214edf1e0f8c04f1994695cc16ac1f52d330723d13c36e7c3356bdb4a3a61a0f
+          OPEN62541_IMAGE: ghcr.io/otfabric/opcua-interop-open62541@sha256:443050ba66e5066c5521a39f80e8984887e9ab636d36876b8d232322b40f7599
           OPCUA_INTEROP_REQUIRE_CAPABILITIES: "1"
           GO_OPCUA_ETH_REQUIRE: "1"
         run: |
