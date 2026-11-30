@@ -3248,11 +3248,9 @@
     {
       "capability": "info.server-capabilities",
       "direction": "asyncua-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_AsyncuaClient_Units",
       "case": "coverage/info.server-capabilities/asyncua-client-to-go-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3264,11 +3262,9 @@
     {
       "capability": "session.parallel",
       "direction": "asyncua-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_AsyncuaClient_Units",
       "case": "coverage/session.parallel/asyncua-client-to-go-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3280,11 +3276,9 @@
     {
       "capability": "subscription.semantics-changed",
       "direction": "asyncua-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_AsyncuaClient_Units",
       "case": "coverage/subscription.semantics-changed/asyncua-client-to-go-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3296,11 +3290,9 @@
     {
       "capability": "write.full-array-only",
       "direction": "asyncua-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_AsyncuaClient_Units",
       "case": "coverage/write.full-array-only/asyncua-client-to-go-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3326,11 +3318,9 @@
     {
       "capability": "security.role-permissions",
       "direction": "asyncua-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_AsyncuaClient_Units",
       "case": "coverage/security.role-permissions/asyncua-client-to-go-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3350,11 +3340,9 @@
     {
       "capability": "discovery.get-endpoints",
       "direction": "go-client-to-asyncua-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestAsyncuaServer_GetEndpoints",
       "case": "coverage/discovery.get-endpoints/go-client-to-asyncua-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3450,11 +3438,9 @@
     {
       "capability": "subscription.client.multiple",
       "direction": "go-client-to-asyncua-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestAsyncuaServer_Units",
       "case": "coverage/subscription.client.multiple/go-client-to-asyncua-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {

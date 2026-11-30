@@ -3273,11 +3273,9 @@
     {
       "capability": "info.server-capabilities",
       "direction": "async-opcua-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_AsyncOpcuaClient_Units",
       "case": "coverage/info.server-capabilities/async-opcua-client-to-go-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3289,11 +3287,9 @@
     {
       "capability": "session.parallel",
       "direction": "async-opcua-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_AsyncOpcuaClient_Units",
       "case": "coverage/session.parallel/async-opcua-client-to-go-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3305,11 +3301,9 @@
     {
       "capability": "subscription.semantics-changed",
       "direction": "async-opcua-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_AsyncOpcuaClient_Units",
       "case": "coverage/subscription.semantics-changed/async-opcua-client-to-go-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3321,11 +3315,9 @@
     {
       "capability": "write.full-array-only",
       "direction": "async-opcua-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_AsyncOpcuaClient_Units",
       "case": "coverage/write.full-array-only/async-opcua-client-to-go-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3351,11 +3343,9 @@
     {
       "capability": "security.role-permissions",
       "direction": "async-opcua-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_AsyncOpcuaClient_Units",
       "case": "coverage/security.role-permissions/async-opcua-client-to-go-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3375,11 +3365,9 @@
     {
       "capability": "discovery.get-endpoints",
       "direction": "go-client-to-async-opcua-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestAsyncOpcuaServer_GetEndpoints",
       "case": "coverage/discovery.get-endpoints/go-client-to-async-opcua-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3474,11 +3462,9 @@
     {
       "capability": "subscription.client.multiple",
       "direction": "go-client-to-async-opcua-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestAsyncOpcuaServer_Units",
       "case": "coverage/subscription.client.multiple/go-client-to-async-opcua-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {

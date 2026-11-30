@@ -401,9 +401,8 @@ Ledger rows (v1.43.0): the inventory cites rows of all five interop ledgers, not
 `interop/coverage.json` only, which gives 19 evidenced units the rows of a capability that
 was verified already. 18 new capabilities cover 21 units more, with tests against the
 peers of opcua-interop v0.20.0 that can exercise them (`interop/units_peer_test.go`,
-`interop/units_c2peer_test.go`). Their rows are `unverified` with the reason
-`test-not-run` until the tests have run against the pinned images; then they become
-`verified` and the inventory cites them:
+`interop/units_c2peer_test.go`). Their rows are `verified`, and the inventory
+cites them:
 
 - server: Server Capabilities 2, MaxMonitoredItemsQueueSize and Subscriptions, Session
   Multiple, SemanticChange Bit, Address Space Full Array Only, Subscription Publish Basic,
@@ -438,8 +437,7 @@ Metadata, Custom Type System, Engineering Units, Estimated Return Time), and Fix
 SamplingInterval; and Periodic Fixed Settings of the Publisher and the Subscriber, whose
 layout has to be compared byte by byte with what the adapter sends.
 
-Next slice: the Interop run of the new tests, then the units a peer can exercise, then
-adapter commands of opcua-interop for the others.
+Next slice: the units a peer can exercise, then adapter commands of opcua-interop for the others.
 
 ## Phase 6: UAFX Part 84
 

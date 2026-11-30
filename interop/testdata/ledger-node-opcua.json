@@ -3283,11 +3283,9 @@
     {
       "capability": "info.server-capabilities",
       "direction": "node-opcua-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_NodeOpcuaClient_Units",
       "case": "coverage/info.server-capabilities/node-opcua-client-to-go-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3299,11 +3297,9 @@
     {
       "capability": "session.parallel",
       "direction": "node-opcua-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_NodeOpcuaClient_Units",
       "case": "coverage/session.parallel/node-opcua-client-to-go-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3315,11 +3311,9 @@
     {
       "capability": "subscription.semantics-changed",
       "direction": "node-opcua-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_NodeOpcuaClient_Units",
       "case": "coverage/subscription.semantics-changed/node-opcua-client-to-go-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3331,11 +3325,9 @@
     {
       "capability": "write.full-array-only",
       "direction": "node-opcua-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_NodeOpcuaClient_Units",
       "case": "coverage/write.full-array-only/node-opcua-client-to-go-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3347,11 +3339,9 @@
     {
       "capability": "subscription.server.publish-queue",
       "direction": "node-opcua-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_NodeOpcuaClient_Units",
       "case": "coverage/subscription.server.publish-queue/node-opcua-client-to-go-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3363,11 +3353,9 @@
     {
       "capability": "security.role-permissions",
       "direction": "node-opcua-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_NodeOpcuaClient_Units",
       "case": "coverage/security.role-permissions/node-opcua-client-to-go-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3387,11 +3375,9 @@
     {
       "capability": "discovery.get-endpoints",
       "direction": "go-client-to-node-opcua-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestNodeOpcuaServer_GetEndpoints",
       "case": "coverage/discovery.get-endpoints/go-client-to-node-opcua-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3486,11 +3472,9 @@
     {
       "capability": "subscription.client.multiple",
       "direction": "go-client-to-node-opcua-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestNodeOpcuaServer_Units",
       "case": "coverage/subscription.client.multiple/go-client-to-node-opcua-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {

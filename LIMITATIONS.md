@@ -350,7 +350,8 @@ behaviour you may notice, and the deviations of peers are in
   NodeSet.
 - The Methods of the Server Object (GetMonitoredItems, ResendData,
   SetSubscriptionDurable, RequestServerStateChange) are tested against
-  go-opcua only.
+  go-opcua only, but for the calls of GetMonitoredItems and ResendData by the
+  client, which open62541 and UA-.NETStandard answer.
 - AccessLevelEx (`server`, OPC 10000-3 §8.58) has the bits 8 to 13 that an
   application or a NodeSet states. The server does not persist the Value of a
   Variable: that a NonVolatile one is persisted over a restart is the
