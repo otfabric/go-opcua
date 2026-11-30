@@ -38,6 +38,10 @@ type Config struct {
 	// the Certificate is too large for the buffer size supported by the
 	// transport layer.
 	// This field shall be null if the Message is not signed.
+	//
+	// The issuers of the certificate may follow it, in the order of Part 6
+	// §6.2.6 (uapolicy.CertificateChain). An OpenSecureChannel message
+	// carries as many of them as fit its chunk (§6.7.2.3).
 	Certificate []byte
 
 	// LocalKey is a RSA Private Key which will be used to encrypt the OpenSecureChannel

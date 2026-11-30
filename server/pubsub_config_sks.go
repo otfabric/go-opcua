@@ -52,7 +52,7 @@ type sksUpdate struct {
 // when the server is no Security Key Service.
 func (f *configFile) newSKSUpdate(ctx context.Context) *sksUpdate {
 	h := f.m.s.ps.sks.Load()
-	if h == nil {
+	if h == nil || h.closed() {
 		return nil
 	}
 	return h.newUpdate(func(op pubsubsec.Operation, gid string, method uint32) ua.StatusCode {

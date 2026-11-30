@@ -3942,6 +3942,18 @@ InsecureNoSecurity offers endpoints without message security: security policy No
 
 [Server.Start](#func-server-start) refuses a server that offers None without this option, and a server with no security configured at all (errors.ErrInsecureNotAllowed). A secure-only server still answers the discovery services, which the specification defines without security.
 
+#### func IssuerCertificates
+
+```go
+func IssuerCertificates(certs ...[]byte) Option
+```
+
+IssuerCertificates sends the issuers of an application instance certificate of the server after it, in GetEndpoints, OpenSecureChannel and CreateSession: "applications have the option of including a partial or complete chain whenever they pass a Certificate. This includes GetEndpoints, SecureChannel negotiation and during the CreateSession / ActivateSession handshake" (OPC 10000-6 §6.2.6). A client can then validate the certificate when its own lists have only one CA of the chain (OPC 10000-4 §6.1.3).
+
+Each argument is a DER encoded CA certificate, or several, in any order. For each of its certificates the server sends those of the chain that starts at it; a root CA is sent when it is given. OpenSecureChannel carries as many of them as fit its chunk (OPC 10000-6 §6.7.2.3). With [WithPushManagement](#func-withpushmanagement) the CA certificates of the trust list of the DefaultApplicationGroup are looked at after certs, which may be empty: the issuers of a certificate that UpdateCertificate brings "are already required to be in the associated TrustList" (OPC 10000-12 §7.10.5).
+
+Without this option, the default, only the certificate is sent. "All OPC UA applications shall accept partial or complete chains" (OPC 10000-6 §6.2.6), but not all do (docs/interop-gaps.md).
+
 #### func ListenHTTPSOn
 
 ```go
@@ -5709,6 +5721,11 @@ type SecurityKeyService struct {
 
 	// nil without SKSKeyPusher
 
+	// closing: Close was called. calls are the Methods that change the service
+	// and are in progress: the last one ends what Close began. Under life.
+
+	// of a closed service, see Close
+
 	// SecurityGroupId -> SecurityGroup node
 	// escaped folder path -> SecurityGroupFolder node
 
@@ -5723,7 +5740,7 @@ SecurityKeyService is a KeyService published in the address space of a server by
 func (h *SecurityKeyService) Close()
 ```
 
-Close detaches the server from the KeyService and the KeyPusher: groups and push targets added or removed later no longer change the address space, and CloseAndUpdate does not change them. The methods stay registered, and the KeyPusher stays open.
+Close detaches the server from the KeyService and the KeyPusher: groups and push targets added or removed later no longer change the address space, and CloseAndUpdate does not change them. The PubSubConfiguration file keeps those it has, with its ConfigurationVersion, "the time of the last configuration change" (Part 14 §9.1.3.2). The Methods that change SecurityGroups, push targets or their folders are Bad\_NotSupported from then on, and change nothing; those in progress end as before. GetSecurityKeys, GetSecurityGroup, InvalidateKeys, ForceKeyRotation and TriggerKeyUpdate go on, and the KeyPusher stays open.
 
 #### func (SecurityKeyService) KeyService
 

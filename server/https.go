@@ -119,9 +119,7 @@ func newVirtualChannels(s *Server, modes map[string]ua.MessageSecurityMode) *vir
 	for policy, mode := range modes {
 		cfg := &uasc.Config{SecurityPolicyURI: policy, SecurityMode: mode, Logger: s.cfg.logger}
 		if cert, key, ok := s.cfg.identityFor(policy); ok {
-			cfg.Certificate, cfg.LocalPrivateKey = cert, key
-		} else if policy == ua.SecurityPolicyURINone {
-			cfg.Certificate = s.cfg.certificate
+			cfg.Certificate, cfg.LocalPrivateKey = s.cfg.withIssuers(cert), key
 		}
 		sc := uasc.NewCryptoChannel(cfg)
 		w := newChannelWriter(sc, nil, s.cfg.logger, s.cfg.responseWriteTimeout, s.cfg.maxPendingResponses)

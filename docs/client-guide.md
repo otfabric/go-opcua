@@ -476,6 +476,7 @@ if _, err := c.Read(ctx, req); err != nil {
 | `SecurityMode(mode)` | Message security mode |
 | `Certificate(cert)` | Client certificate (DER bytes) |
 | `PrivateKey(key)` | Client private key (RSA) |
+| `IssuerCertificates(certs...)` | Sends the issuers of the client certificate after it ([security.md](security.md#sending-issuer-certificates)) |
 | `PrivateKeySigner(key)`, `PrivateKeyFile(path)` | Client private key of any supported type: RSA, ECDSA (NIST or Brainpool), Ed25519, Ed448 (a `crypto.Signer`, e.g. an HSM) |
 | `AuthAnonymous()` | Anonymous authentication |
 | `AuthUsername(user, pass)` | Username/password authentication |

@@ -440,7 +440,7 @@ func (f *configFile) applyLocked(ctx context.Context, file *ua.PubSubConfigurati
 			// Last, as only its undo is not the same as if it had not been: the
 			// keys of a SecurityGroup that was removed are gone.
 			commit = func() error {
-				sksErr = f.m.s.commitSKS(u.sks, func() (err error) {
+				sksErr = f.m.s.commitSKS(u.sks, sks, func() (err error) {
 					undoSKS, err = u.sks.commit()
 					return err
 				})
@@ -490,9 +490,13 @@ func (f *configFile) prepareLocked(u *configUpdate) error {
 
 // commitSKS commits a change of SecurityGroups and push targets. If it fails, the
 // stores of the Security Key Service may have it: they are written again until
-// they have what the service has. The caller holds the PubSub transaction.
-func (s *Server) commitSKS(x *sksUpdate, commit func() error) error {
+// they have what the service has. After it the file has content. The caller
+// holds the PubSub transaction.
+func (s *Server) commitSKS(x *sksUpdate, content *sksContent, commit func() error) error {
 	err := commit()
+	if err == nil {
+		x.h.keep(content)
+	}
 	s.ps.settleSKS = nil
 	if err != nil && x.settle() != nil {
 		s.ps.settleSKS = x.settle

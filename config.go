@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/errors"
+	"github.com/otfabric/go-opcua/internal/appcert"
 	"github.com/otfabric/go-opcua/internal/trustlist"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uacp"
@@ -109,6 +110,9 @@ type Config struct {
 	// reverse is set when the client waits for the server to connect
 	// (reverse connect) instead of connecting to it.
 	reverse *reverseConfig
+
+	// issuers are the certificates of IssuerCertificates.
+	issuers []*x509.Certificate
 
 	// tlsConfig is the TLS configuration of opc.wss and opc.https
 	// endpoints, httpClient the HTTP client of opc.https endpoints (nil:
@@ -610,6 +614,49 @@ func CertificateFile(filename string) Option {
 		}
 		return setCertificate(cert, cfg)
 	}
+}
+
+// IssuerCertificates sends the issuers of the client's application instance
+// certificate after it, in OpenSecureChannel and CreateSession: "applications
+// have the option of including a partial or complete chain whenever they pass
+// a Certificate" (OPC 10000-6 §6.2.6). A server can then validate the
+// certificate when its own lists have only one CA of the chain (OPC 10000-4
+// §6.1.3).
+//
+// Each argument is a DER encoded CA certificate, or several, in any order. The
+// client sends those of the chain that starts at its certificate; a root CA is
+// sent when it is given. OpenSecureChannel carries as many of them as fit its
+// chunk (OPC 10000-6 §6.7.2.3). NewClient fails when none of them issued the
+// certificate of the client. Without this option, the default, only the
+// certificate is sent. "All OPC UA applications shall accept partial or
+// complete chains" (§6.2.6), but not all do (docs/interop-gaps.md).
+func IssuerCertificates(certs ...[]byte) Option {
+	return func(cfg *Config) error {
+		issuers, err := appcert.ParseIssuers(certs)
+		if err != nil {
+			return fmt.Errorf("opcua: IssuerCertificates: %w", err)
+		}
+		cfg.issuers = append(cfg.issuers, issuers...)
+		return nil
+	}
+}
+
+// applyIssuers puts the certificates of IssuerCertificates after that of the
+// client. NewClient calls it after the options.
+func (cfg *Config) applyIssuers() error {
+	if len(cfg.issuers) == 0 {
+		return nil
+	}
+	leaf := cfg.sechan.Certificate
+	chain, err := uapolicy.CertificateChain(leaf, cfg.issuers)
+	if err != nil {
+		return fmt.Errorf("opcua: IssuerCertificates: the certificate of the client: %w", err)
+	}
+	if len(chain) == len(leaf) {
+		return fmt.Errorf("opcua: IssuerCertificates: %w: none of them issued the certificate of the client", errors.ErrInvalidCertificate)
+	}
+	cfg.sechan.Certificate = chain
+	return nil
 }
 
 func loadCertificate(filename string) ([]byte, error) {

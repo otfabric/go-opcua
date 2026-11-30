@@ -70,7 +70,7 @@ func (s *Server) sksContent() sksContent {
 	if h == nil {
 		return sksContent{}
 	}
-	return sksContent{groups: h.securityGroups(), targets: h.pushTargets()}
+	return *h.content()
 }
 
 // pubsubDigest is pubsubDigest of what the server has, sks (nil: that too) in place

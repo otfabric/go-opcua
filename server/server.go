@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/rsa"
 	"crypto/tls"
+	"crypto/x509"
 	stderrors "errors"
 	"fmt"
 	"log/slog"
@@ -210,6 +211,13 @@ type serverConfig struct {
 	// identities are the application instance certificates added with
 	// ApplicationIdentity, in the order they were given.
 	identities []applicationIdentity
+
+	// sendIssuers: IssuerCertificates was given, with issuers. trustIssuers
+	// returns the CA certificates of the trust list of the
+	// DefaultApplicationGroup, nil without push management.
+	sendIssuers  bool
+	issuers      []*x509.Certificate
+	trustIssuers func() []*x509.Certificate
 
 	endpoints  []string
 	listenAddr string // overrides endpoints[0] for TCP bind
@@ -425,6 +433,7 @@ func New(opts ...Option) (*Server, error) {
 			return nil, fmt.Errorf("server: WithPushManagement validates client certificates against its trust list; pass the trusted certificates in PushManagement.TrustList instead of WithClientTrustList, WithClientCertificateTrustList or WithClientCertificateValidator")
 		}
 		push = newPushManager(cfg.push, cfg)
+		cfg.trustIssuers = push.caCertificates
 		cfg.clientCheck, cfg.clientCertificateValidator = push.checkClient, push.validateClient
 		// X.509 user tokens are validated against the trust list of the
 		// DefaultUserTokenGroup, then by the validator of the application.
@@ -1129,6 +1138,7 @@ func (s *Server) serveConn(ctx context.Context, c *uacp.Conn) {
 	defer s.observeConnectionClosed(remote, opened)
 
 	cert, key := s.cfg.primaryIdentity()
+	cert = s.cfg.withIssuers(cert)
 	_ = s.cb.RegisterConn(ctx, c, cert, key)
 }
 

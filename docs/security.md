@@ -1266,6 +1266,51 @@ c, _ := opcua.NewClient(endpoint,
 | **Key usage** | Rejects certificates that declare `KeyUsage` without `DigitalSignature` (and, for RSA certificates, `KeyEncipherment` for SignAndEncrypt and opc.https, where it encrypts the secrets of user tokens) |
 | **ApplicationURI SAN** | When using `SecurityFromEndpoint`, URI SANs must match the endpoint `ApplicationDescription` |
 
+### Sending issuer certificates
+
+A peer validates a certificate back to a root CA (OPC 10000-4 §6.1.3). "These
+Certificates may be stored locally or they may be provided with the
+application Certificate". By default the client and the server send their
+application instance certificate alone. `opcua.IssuerCertificates` and
+`server.IssuerCertificates` send its issuers after it (OPC 10000-6 §6.2.6), in
+GetEndpoints, OpenSecureChannel and CreateSession:
+
+```go
+s, _ := server.New(
+    server.ApplicationIdentity(cert, key),
+    server.IssuerCertificates(intermediateCA), // and the root, if it is to be sent
+)
+c, _ := opcua.NewClient(url,
+    opcua.Certificate(clientCert), opcua.PrivateKey(clientKey),
+    opcua.IssuerCertificates(intermediateCA),
+)
+```
+
+- The certificates may be given in any order; those of the chain that starts at
+  the certificate are sent. A server with several certificates sends each with
+  its own issuers. `NewClient` fails when none of them issued its certificate.
+- Revocation lists are not sent: the peer needs a current one for every CA of
+  the chain.
+- An OpenSecureChannel message carries as many issuers as fit its chunk (OPC
+  10000-6 §6.7.2.3), GetEndpoints and CreateSession all of them.
+- Thumbprints are those of the certificate, and the session signatures are made
+  over it (OPC 10000-4 §6.1.8). A peer's signature over the chain as it was sent
+  is accepted for the policies without SecureChannelEnhancements, as the clause
+  has it.
+- With `WithPushManagement` the CA certificates of the trust list of the
+  DefaultApplicationGroup are used too, so a certificate of UpdateCertificate is
+  sent with its issuers, which "are already required to be in the associated
+  TrustList" (OPC 10000-12 §7.10.5). `server.IssuerCertificates()` without
+  arguments uses these alone. A change of the trust list changes what is sent on
+  new channels.
+- The TLS certificate of opc.https and opc.wss is another matter: its chain is
+  that of the `tls.Config`, or of UpdateCertificate for the DefaultHttpsGroup.
+
+Chains of peers are accepted without any option. "All OPC UA applications shall
+accept partial or complete chains" (OPC 10000-6 §6.2.6), but open62541 1.5.10 and
+async-opcua 0.19.0 clients do not connect to a server that sends them
+([interop-gaps.md](interop-gaps.md)).
+
 ### Trust List with Revocation (client)
 
 `opcua.TrustList` takes a whole `ua.TrustListDataType` (OPC 10000-12
@@ -1465,7 +1510,10 @@ TLS sessions that are resumed and the age of the session make no difference.
 The client validates the server certificate of an opc.https session, the one of the
 CreateSession response, at the rate of renewals too (75 % of `Lifetime`, by default
 every 45 minutes), at `SetTrustList`, and when it activates the session again. A
-refusal closes the connection, as that of a renewal does.
+refusal closes the connection, as that of a renewal does. The client resumes a TLS
+session only when the `TLSConfig` of the application has a `ClientSessionCache`.
+crypto/tls does not call `VerifyPeerCertificate` on a resumed connection: checks of
+the application's own on the TLS certificate belong in `VerifyConnection`.
 
 ### Skipping Validation (Development Only)
 
