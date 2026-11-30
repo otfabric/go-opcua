@@ -561,7 +561,7 @@ func validateConnection(path string, c *ua.PubSubConnectionDataType, pds dataSet
 	if hasPub && pub.Num == 0 && pub.Str == "" {
 		// "A zero UInteger and a Null or empty String are invalid
 		// PublisherIds" (Part 14 §6.2.7.1).
-		return configErr(path, "PublisherId: a zero UInteger or an empty String")
+		return configErr(path, "%s is invalid, a zero UInteger or an empty String: configure another one, or none for the default PublisherId", publisherText(pub))
 	}
 	switch c.TransportProfileURI {
 	case transport.ProfileUDPUADP, transport.ProfileMQTTUADP, transport.ProfileMQTTJSON, transport.ProfileEthUADP,
@@ -729,7 +729,7 @@ func validateWriterGroup(path, profile string, broker bool, pub *ua.Variant, wg 
 		}
 	}
 	names := map[string]bool{}
-	ids := map[uint16]bool{}
+	ids := map[uint16]string{}
 	for i, w := range wg.DataSetWriters {
 		wpath := fmt.Sprintf("%s: writer %d", path, i)
 		if w != nil {
@@ -741,11 +741,12 @@ func validateWriterGroup(path, profile string, broker bool, pub *ua.Variant, wg 
 		if names[w.Name] {
 			return configErr(wpath, "duplicate name")
 		}
-		if ids[w.DataSetWriterID] {
-			return configErr(wpath, "DataSetWriterId %d is used twice", w.DataSetWriterID)
+		if other, dup := ids[w.DataSetWriterID]; dup {
+			scope := publisherScopeOf(&ua.PubSubConnectionDataType{PublisherID: pub})
+			return duplicateID(wpath, "DataSetWriterId", w.DataSetWriterID, fmt.Sprintf("writer %q of the same writer group", other), scope.String())
 		}
 		names[w.Name] = true
-		ids[w.DataSetWriterID] = true
+		ids[w.DataSetWriterID] = w.Name
 	}
 	if actions {
 		return nil

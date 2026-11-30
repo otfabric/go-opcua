@@ -568,6 +568,9 @@ func New(opts ...Option) (*Server, error) {
 	s.sb.removed = s.sessionRemoved
 	s.sb.publishQueue = publishQueueSize(cfg.subscriptionsPerSessionLimit())
 
+	if cfg.pubsub != nil && s.PubSub() == nil {
+		return nil, fmt.Errorf("server: WithPubSub: %w", s.ps.err)
+	}
 	return s, nil
 }
 

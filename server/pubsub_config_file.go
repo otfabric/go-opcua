@@ -4,8 +4,8 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"maps"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -347,9 +347,9 @@ func (f *configFile) reservedElsewhere(ctx context.Context) (groups, writers map
 	return groups, writers
 }
 
-// checkReserved refuses WriterGroups with an id, their own or that of a
-// DataSetWriter, that another Session has reserved.
-func (m *pubsubModel) checkReserved(ctx context.Context, gs ...*ua.WriterGroupDataType) ua.StatusCode {
+// checkReserved refuses WriterGroups of a connection with an id, their own or that
+// of a DataSetWriter, that another Session has reserved.
+func (m *pubsubModel) checkReserved(ctx context.Context, conn string, gs ...*ua.WriterGroupDataType) ua.StatusCode {
 	if m.file == nil {
 		return ua.StatusOK
 	}
@@ -358,11 +358,33 @@ func (m *pubsubModel) checkReserved(ctx context.Context, gs ...*ua.WriterGroupDa
 		if g == nil {
 			continue
 		}
-		if groups[g.WriterGroupID] || slices.ContainsFunc(g.DataSetWriters, func(w *ua.DataSetWriterDataType) bool { return w != nil && writers[w.DataSetWriterID] }) {
-			return ua.StatusBadConfigurationError
+		if groups[g.WriterGroupID] {
+			return m.refused("a Method", reservedGroup(conn, g))
+		}
+		for _, w := range g.DataSetWriters {
+			if w != nil && writers[w.DataSetWriterID] {
+				return m.refused("a Method", reservedWriter(conn, g.Name, w))
+			}
 		}
 	}
 	return ua.StatusOK
+}
+
+func reservedGroup(conn string, g *ua.WriterGroupDataType) error {
+	return &pubsub.ConfigError{Path: fmt.Sprintf("connection %q: writer group %q", conn, g.Name),
+		Msg: fmt.Sprintf("WriterGroupId %d is reserved by another Session", g.WriterGroupID)}
+}
+
+func reservedWriter(conn, group string, w *ua.DataSetWriterDataType) error {
+	return &pubsub.ConfigError{Path: fmt.Sprintf("connection %q: writer group %q: writer %q", conn, group, w.Name),
+		Msg: fmt.Sprintf("DataSetWriterId %d is reserved by another Session", w.DataSetWriterID)}
+}
+
+// refused logs why a change of the configuration is refused, of which the caller
+// gets the StatusCode only.
+func (m *pubsubModel) refused(what string, err error) ua.StatusCode {
+	m.s.cfg.logger.Warn("pubsub: a change of the configuration was refused", "by", what, "error", err)
+	return statusOf(err)
 }
 
 // releaseUsed ends the reservations of the ids of the configuration: one "is only
@@ -455,6 +477,7 @@ func (f *configFile) applyLocked(ctx context.Context, file *ua.PubSubConfigurati
 	u.authorizeReader = func(r *ua.DataSetReaderDataType) ua.StatusCode { return f.m.checkReaderTargets(ctx, r) }
 	u.otherGroups, u.otherWriters = f.reservedElsewhere(ctx)
 	u.sks = f.newSKSUpdate(ctx)
+	u.report = func(err error) { f.m.refused("CloseAndUpdate", err) }
 	results := u.run(refs)
 	oldTop := f.m.s.pubsubTop()
 	top := oldTop.merge(file)

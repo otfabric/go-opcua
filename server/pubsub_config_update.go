@@ -59,6 +59,9 @@ type configUpdate struct {
 	// reserved (Part 14 §9.1.3.7.5).
 	otherGroups, otherWriters map[uint16]bool
 
+	// report takes the reason for which elements are refused.
+	report func(error)
+
 	// The connections and groups of the file that an operation added or
 	// matched, by their indices in the file.
 	conns map[uint16]*ua.PubSubConnectionDataType
@@ -80,7 +83,7 @@ type configUpdate struct {
 func newConfigUpdate(file *ua.PubSubConfiguration2DataType, cfg *ua.PubSubConfigurationDataType, pub func(string) *ua.Variant, usedGroups, usedWriters map[uint16]bool) *configUpdate {
 	return &configUpdate{
 		file: file, cfg: cloneConfig(cfg), before: cfg, defaultPublisherID: pub,
-		usedGroups: usedGroups, usedWriters: usedWriters,
+		usedGroups: usedGroups, usedWriters: usedWriters, report: func(error) {},
 		conns: map[uint16]*ua.PubSubConnectionDataType{},
 		wgs:   map[[2]uint16]*ua.WriterGroupDataType{},
 		rgs:   map[[2]uint16]*ua.ReaderGroupDataType{},
@@ -168,7 +171,16 @@ func (u *configUpdate) run(refs []*ua.PubSubConfigurationRefDataType) []ua.Statu
 	// update (a WriterGroup of Actions without a PublishingInterval its
 	// writers), so only the result is checked; while it is not valid the
 	// last operation is undone and fails.
-	for len(stack) > 0 && !u.valid() {
+	var last string
+	for len(stack) > 0 {
+		err := u.valid()
+		if err == nil {
+			break
+		}
+		if reason := err.Error(); reason != last {
+			u.report(err)
+			last = reason
+		}
 		d := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
 		d.undo()
@@ -192,11 +204,11 @@ func (u *configUpdate) run(refs []*ua.PubSubConfigurationRefDataType) []ua.Statu
 	return results
 }
 
-// valid reports whether the configuration of the update is valid. WriterGroupIds
+// valid tells why the configuration of the update is not valid. WriterGroupIds
 // and DataSetWriterIds are unique for a PublisherId (Part 14 §6.2.6.1, §6.2.4.1),
 // also when one connection has the default one in its configuration and another
 // one gets it (§6.2.7.1).
-func (u *configUpdate) valid() bool {
+func (u *configUpdate) valid() error {
 	cfg := *u.cfg
 	cfg.Connections = slices.Clone(cfg.Connections)
 	for i, c := range cfg.Connections {
@@ -206,7 +218,7 @@ func (u *configUpdate) valid() bool {
 			cfg.Connections[i] = &cp
 		}
 	}
-	return pubsub.Validate(&cfg) == nil
+	return pubsub.Validate(&cfg)
 }
 
 // apply applies one reference and returns how to undo it.
@@ -725,6 +737,7 @@ func (u *configUpdate) writerGroupElement(r *ua.PubSubConfigurationRefDataType) 
 	}
 	e.may = func() ua.StatusCode {
 		if u.otherGroups[cp.WriterGroupID] {
+			u.report(reservedGroup(c.Name, &cp))
 			return ua.StatusBadConfigurationError
 		}
 		i := at()
@@ -939,6 +952,7 @@ func (u *configUpdate) writerElement(r *ua.PubSubConfigurationRefDataType) (*ele
 	e := &element{path: configPath{kind: pubsub.KindDataSetWriter}}
 	e.may = func() ua.StatusCode {
 		if u.otherWriters[cp.DataSetWriterID] {
+			u.report(reservedWriter(c.Name, g.Name, &cp))
 			return ua.StatusBadConfigurationError
 		}
 		return u.mayPublish([]*ua.DataSetWriterDataType{&cp})

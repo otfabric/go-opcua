@@ -122,7 +122,7 @@ func (s *Server) unregisterMethod(objectID, methodID *ua.NodeID) {
 // when that fails.
 func (s *Server) BuildPubSubModel() error {
 	if s.PubSub() == nil {
-		return fmt.Errorf("server: pubsub: no runtime: %w", s.ps.err)
+		return errors.New("server: pubsub: no runtime: it needs WithPubSub")
 	}
 	if err := s.restorePubSub(); err != nil {
 		return err
@@ -960,12 +960,12 @@ func (m *pubsubModel) addConnection(ctx context.Context, _ *ua.NodeID, args []*u
 	if st := m.checkGroupWriters(ctx, in.Configuration.WriterGroups...); st != ua.StatusOK {
 		return nil, st
 	}
-	if st := m.checkReserved(ctx, in.Configuration.WriterGroups...); st != ua.StatusOK {
+	if st := m.checkReserved(ctx, in.Configuration.Name, in.Configuration.WriterGroups...); st != ua.StatusOK {
 		return nil, st
 	}
 	cid, err := m.rt.AddConnection(in.Configuration)
 	if err != nil {
-		return nil, statusOf(err)
+		return nil, m.refused("AddConnection", err)
 	}
 	out := uamethod.PublishSubscribeTypeAddConnectionOutput{ConnectionID: m.nodeOf(cid)}
 	return out.Pack(), ua.StatusOK
@@ -994,12 +994,13 @@ func (m *pubsubModel) addWriterGroup(conn pubsub.ComponentID) pubsubHandler {
 		if st := m.checkGroupWriters(ctx, in.Configuration); st != ua.StatusOK {
 			return nil, st
 		}
-		if st := m.checkReserved(ctx, in.Configuration); st != ua.StatusOK {
+		info, _ := m.rt.Component(conn)
+		if st := m.checkReserved(ctx, info.Name, in.Configuration); st != ua.StatusOK {
 			return nil, st
 		}
 		cid, err := m.rt.AddWriterGroup(conn, in.Configuration)
 		if err != nil {
-			return nil, statusOf(err)
+			return nil, m.refused("AddWriterGroup", err)
 		}
 		out := uamethod.PubSubConnectionTypeAddWriterGroupOutput{GroupID: m.nodeOf(cid)}
 		return out.Pack(), ua.StatusOK
@@ -1047,16 +1048,18 @@ func (m *pubsubModel) addWriter(group pubsub.ComponentID) pubsubHandler {
 		if st != ua.StatusOK {
 			return nil, st
 		}
-		g := &ua.WriterGroupDataType{DataSetWriters: []*ua.DataSetWriterDataType{in.Configuration}}
+		info, _ := m.rt.Component(group)
+		conn, _ := m.rt.Component(info.Parent)
+		g := &ua.WriterGroupDataType{Name: info.Name, DataSetWriters: []*ua.DataSetWriterDataType{in.Configuration}}
 		if st := m.checkGroupWriters(ctx, g); st != ua.StatusOK {
 			return nil, st
 		}
-		if st := m.checkReserved(ctx, g); st != ua.StatusOK {
+		if st := m.checkReserved(ctx, conn.Name, g); st != ua.StatusOK {
 			return nil, st
 		}
 		cid, err := m.rt.AddDataSetWriter(group, in.Configuration)
 		if err != nil {
-			return nil, statusOf(err)
+			return nil, m.refused("AddDataSetWriter", err)
 		}
 		out := uamethod.WriterGroupTypeAddDataSetWriterOutput{DataSetWriterNodeID: m.nodeOf(cid)}
 		return out.Pack(), ua.StatusOK

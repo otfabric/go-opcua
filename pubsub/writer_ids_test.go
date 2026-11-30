@@ -42,23 +42,25 @@ func TestIDsUniqueForPublisher(t *testing.T) {
 		}
 		return g
 	}
-	const groupUsed = `pubsub: connection "B": writer group "g2": WriterGroupId 1 is used by writer group "g" of connection "A": it is unique for a PublisherId`
-	const writerUsed = `pubsub: connection "B": writer group "g2": writer "b": DataSetWriterId 1 is used by writer "a" of writer group "g" of connection "A": it is unique for a PublisherId`
+	const groupUsed = `pubsub: connection "B": writer group "g2": WriterGroupId 1 is used by writer group "g" of connection "A": it is unique for the `
+	const writerUsed = `pubsub: connection "B": writer group "g2": writer "b": DataSetWriterId 1 is used by writer "a" of writer group "g" of connection "A": it is unique for the `
+	const def, def77, five = "default PublisherId", "default PublisherId UInt64 77", "PublisherId UInt16 5"
 	for name, tc := range map[string]struct {
 		a, b *ua.PubSubConnectionDataType
 		want string
-		// late: only the runtime knows the default PublisherId.
-		late bool
+		// pub is the PublisherId of the error of Validate, "" if only the
+		// runtime tells that it is one, and added that of the runtime.
+		pub, added string
 	}{
-		"groups":                   {a: mem("A", uint16(5), idGroup("g", 1)), b: mem("B", uint16(5), idGroup("g2", 1)), want: groupUsed},
-		"writers":                  {a: mem("A", uint16(5), idGroup("g", 1, 1)), b: mem("B", uint16(5), idGroup("g2", 2, 3, 1)), want: writerUsed},
-		"groups, default":          {a: mem("A", nil, idGroup("g", 1)), b: mem("B", nil, idGroup("g2", 1)), want: groupUsed},
-		"writers, default":         {a: mem("A", nil, idGroup("g", 1, 1)), b: mem("B", nil, idGroup("g2", 2, 3, 1)), want: writerUsed},
-		"groups, set and default":  {a: mem("A", uint64(77), idGroup("g", 1)), b: mem("B", nil, idGroup("g2", 1)), want: groupUsed, late: true},
-		"writers, set and default": {a: mem("A", uint64(77), idGroup("g", 1, 1)), b: mem("B", nil, idGroup("g2", 2, 3, 1)), want: writerUsed, late: true},
-		"transports":               {a: mem("A", uint16(5), idGroup("g", 1)), b: mqtt("B", uint16(5), MappingUADP, idGroup("g2", 1)), want: groupUsed},
-		"mappings":                 {a: mem("A", "p", idGroup("g", 1)), b: mqtt("B", "p", MappingJSON, jsonGroup("g2", 1, 1)), want: groupUsed},
-		"default of two brokers":   {a: mqtt("A", nil, MappingJSON, jsonGroup("g", 1, 1)), b: mqtt("B", nil, MappingJSON, jsonGroup("g2", 1, 2)), want: groupUsed},
+		"groups":                   {a: mem("A", uint16(5), idGroup("g", 1)), b: mem("B", uint16(5), idGroup("g2", 1)), want: groupUsed, pub: five, added: five},
+		"writers":                  {a: mem("A", uint16(5), idGroup("g", 1, 1)), b: mem("B", uint16(5), idGroup("g2", 2, 3, 1)), want: writerUsed, pub: five, added: five},
+		"groups, default":          {a: mem("A", nil, idGroup("g", 1)), b: mem("B", nil, idGroup("g2", 1)), want: groupUsed, pub: def, added: def77},
+		"writers, default":         {a: mem("A", nil, idGroup("g", 1, 1)), b: mem("B", nil, idGroup("g2", 2, 3, 1)), want: writerUsed, pub: def, added: def77},
+		"groups, set and default":  {a: mem("A", uint64(77), idGroup("g", 1)), b: mem("B", nil, idGroup("g2", 1)), want: groupUsed, added: def77},
+		"writers, set and default": {a: mem("A", uint64(77), idGroup("g", 1, 1)), b: mem("B", nil, idGroup("g2", 2, 3, 1)), want: writerUsed, added: def77},
+		"transports":               {a: mem("A", uint16(5), idGroup("g", 1)), b: mqtt("B", uint16(5), MappingUADP, idGroup("g2", 1)), want: groupUsed, pub: five, added: five},
+		"mappings":                 {a: mem("A", "p", idGroup("g", 1)), b: mqtt("B", "p", MappingJSON, jsonGroup("g2", 1, 1)), want: groupUsed, pub: "PublisherId String \"p\"", added: "PublisherId String \"p\""},
+		"default of two brokers":   {a: mqtt("A", nil, MappingJSON, jsonGroup("g", 1, 1)), b: mqtt("B", nil, MappingJSON, jsonGroup("g2", 1, 2)), want: groupUsed, pub: def, added: "default PublisherId String \"77\""},
 		"another PublisherId":      {a: mem("A", uint16(5), idGroup("g", 1, 1)), b: mem("B", uint16(6), idGroup("g2", 1, 1))},
 		"another DataType":         {a: mem("A", uint16(5), idGroup("g", 1, 1)), b: mem("B", uint32(5), idGroup("g2", 1, 1))},
 		"set and default":          {a: mem("A", uint16(5), idGroup("g", 1, 1)), b: mem("B", nil, idGroup("g2", 1, 1))},
@@ -78,13 +80,14 @@ func TestIDsUniqueForPublisher(t *testing.T) {
 			require.NoError(t, aerr, name)
 			continue
 		}
-		if tc.late {
+		if tc.pub == "" {
 			require.NoError(t, verr, name)
+			require.EqualError(t, nerr, tc.want+tc.added, name)
 		} else {
-			require.EqualError(t, verr, tc.want, name)
+			require.EqualError(t, verr, tc.want+tc.pub, name)
+			require.EqualError(t, nerr, tc.want+tc.pub, name)
 		}
-		require.EqualError(t, nerr, tc.want, name)
-		require.EqualError(t, aerr, tc.want, name)
+		require.EqualError(t, aerr, tc.want+tc.added, name)
 		require.ErrorIs(t, aerr, ua.StatusBadConfigurationError, name)
 		require.Equal(t, before, p.Configuration(), name)
 
@@ -104,10 +107,10 @@ func TestIDsUniqueForPublisher(t *testing.T) {
 		require.Empty(t, p.Configuration().Connections)
 		return err
 	}()} {
-		require.EqualError(t, err, `pubsub: connection "A": writer group "g2": writer "a": DataSetWriterId 1 is used by writer "a" of writer group "g" of connection "A": it is unique for a PublisherId`)
+		require.EqualError(t, err, `pubsub: connection "A": writer group "g2": writer "a": DataSetWriterId 1 is used by writer "a" of writer group "g" of connection "A": it is unique for the PublisherId UInt16 5`)
 	}
 	require.EqualError(t, Validate(NewConfiguration(nil, mem("A", uint16(5), idGroup("g", 1), idGroup("g2", 1)))),
-		`pubsub: connection "A": writer group "g2": WriterGroupId 1 is used by writer group "g" of connection "A": it is unique for a PublisherId`)
+		`pubsub: connection "A": writer group "g2": WriterGroupId 1 is used by writer group "g" of connection "A": it is unique for the PublisherId UInt16 5`)
 }
 
 // The same for a WriterGroup and a DataSetWriter that are added, which are not there
@@ -136,6 +139,10 @@ func TestAddedIDsUniqueForPublisher(t *testing.T) {
 	}
 	require.Empty(t, events)
 	require.Equal(t, before, p.Configuration())
+	_, err = p.AddWriterGroup(conn("C"), idGroup("g2", 2, 2, 2))
+	require.EqualError(t, err, `pubsub: connection "C": writer group "g2": writer "b": DataSetWriterId 2 is used by writer "a" of the same writer group: it is unique for the PublisherId UInt64 77`)
+	_, err = p.AddWriterGroup(conn("C"), idGroup("g2", 2, 1))
+	require.EqualError(t, err, `pubsub: connection "C": writer group "g2": writer "a": DataSetWriterId 1 is used by writer "a" of writer group "g" of connection "D": it is unique for the default PublisherId UInt64 77`)
 
 	g, err := p.AddWriterGroup(conn("B"), idGroup("g2", 2, 2))
 	require.NoError(t, err)
@@ -153,4 +160,77 @@ func TestAddedIDsUniqueForPublisher(t *testing.T) {
 	pub, err := p.PublisherID(conn("C"))
 	require.NoError(t, err)
 	require.Equal(t, p.DefaultPublisherID(transport.ProfileUDPUADP), pub)
+}
+
+// The six rows of the PublisherId and the ids of its groups and writers: not assigned
+// with WriterGroups is the default one, not assigned without them is none, and "A zero
+// UInteger and a Null or empty String are invalid PublisherIds" (Part 14 §6.2.7.1);
+// duplicates are refused for a PublisherId and taken for distinct ones.
+func TestPublisherIDDecisions(t *testing.T) {
+	t.Parallel()
+	conn := func(name string, pub any, gs ...*ua.WriterGroupDataType) *ua.PubSubConnectionDataType {
+		return AttachWriterGroups(memConnection(name, "mem://decide-"+name, pub), gs...)
+	}
+	sub := AttachReaderGroups(conn("A", nil), ReaderGroup("rg", DataSetReader("r", uint16(1), 1, 1, nil)))
+	invalid := func(id string) string {
+		return `pubsub: connection "A": PublisherId ` + id + ` is invalid, a zero UInteger or an empty String: configure another one, or none for the default PublisherId`
+	}
+	for name, tc := range map[string]struct {
+		conns []*ua.PubSubConnectionDataType
+		pub   any
+		want  string
+	}{
+		"publisher, not assigned":  {conns: []*ua.PubSubConnectionDataType{conn("A", nil, idGroup("g", 1, 1))}, pub: uint64(77)},
+		"subscriber, not assigned": {conns: []*ua.PubSubConnectionDataType{sub}},
+		"zero Byte":                {conns: []*ua.PubSubConnectionDataType{conn("A", byte(0))}, want: invalid("Byte 0")},
+		"zero UInt16":              {conns: []*ua.PubSubConnectionDataType{conn("A", uint16(0), idGroup("g", 1))}, want: invalid("UInt16 0")},
+		"zero UInt32":              {conns: []*ua.PubSubConnectionDataType{conn("A", uint32(0))}, want: invalid("UInt32 0")},
+		"zero UInt64":              {conns: []*ua.PubSubConnectionDataType{conn("A", uint64(0))}, want: invalid("UInt64 0")},
+		"empty String":             {conns: []*ua.PubSubConnectionDataType{conn("A", "")}, want: invalid(`String ""`)},
+		"duplicates": {conns: []*ua.PubSubConnectionDataType{conn("A", uint16(5), idGroup("g", 1, 1)), conn("B", uint16(5), idGroup("g", 1, 1))}, pub: uint16(5),
+			want: `pubsub: connection "B": writer group "g": WriterGroupId 1 is used by writer group "g" of connection "A": it is unique for the PublisherId UInt16 5`},
+		"distinct PublisherIds": {conns: []*ua.PubSubConnectionDataType{conn("A", uint16(5), idGroup("g", 1, 1)), conn("B", uint16(6), idGroup("g", 1, 1))}, pub: uint16(5)},
+	} {
+		cfg := NewConfiguration(nil, tc.conns...)
+		given, err := clone(cfg)
+		require.NoError(t, err)
+		before, err := ua.Encode(cfg)
+		require.NoError(t, err)
+		empty, err := New(nil, WithDefaultPublisherID(77))
+		require.NoError(t, err)
+		add := func() (err error) {
+			for _, c := range tc.conns {
+				if _, err = empty.AddConnection(c); err != nil {
+					break
+				}
+			}
+			return err
+		}
+		p, nerr := New(cfg, WithDefaultPublisherID(77))
+		for _, err := range []error{Validate(cfg), nerr, add()} {
+			if tc.want != "" {
+				require.EqualError(t, err, tc.want, name)
+				require.ErrorIs(t, err, ua.StatusBadConfigurationError, name)
+				continue
+			}
+			require.NoError(t, err, name)
+		}
+		// No id is replaced, in what was given or in the runtime.
+		after, err := ua.Encode(cfg)
+		require.NoError(t, err)
+		require.Equal(t, before, after, name)
+		if tc.want != "" {
+			continue
+		}
+		for _, p := range []*PubSub{p, empty} {
+			got := p.Configuration()
+			require.Equal(t, tc.pub, variantValue(got.Connections[0].PublisherID), name)
+			for i, c := range given.Connections {
+				for j, g := range c.WriterGroups {
+					require.Equal(t, g.WriterGroupID, got.Connections[i].WriterGroups[j].WriterGroupID, name)
+					require.Equal(t, g.DataSetWriters[0].DataSetWriterID, got.Connections[i].WriterGroups[j].DataSetWriters[0].DataSetWriterID, name)
+				}
+			}
+		}
+	}
 }

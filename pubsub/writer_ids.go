@@ -30,6 +30,28 @@ func publisherScopeOf(c *ua.PubSubConnectionDataType) publisherScope {
 	return publisherScope{json: isJSONProfile(c.TransportProfileURI), no: true}
 }
 
+// The PublisherId of an error, with the DataType: those of another one are others.
+func (s publisherScope) String() string {
+	if s.no {
+		return "default PublisherId"
+	}
+	return publisherText(s.id)
+}
+
+func publisherText(id message.PublisherID) string {
+	if id.Type == message.PublisherIDString {
+		return fmt.Sprintf("PublisherId String %q", id.Str)
+	}
+	return fmt.Sprintf("PublisherId %v %d", id.Type, id.Num)
+}
+
+func (p *PubSub) publisherText(id message.PublisherID) string {
+	if id == p.defaultPub || id == message.StringPublisherID(p.defaultPub.String()) {
+		return "default " + publisherText(id)
+	}
+	return publisherText(id)
+}
+
 type scopedID struct {
 	pub publisherScope
 	id  uint16
@@ -53,13 +75,13 @@ func (u *usedIDs) add(c *ua.PubSubConnectionDataType) error {
 		path := fmt.Sprintf("connection %q: writer group %q", c.Name, g.Name)
 		at := scopedID{pub, g.WriterGroupID}
 		if other, dup := u.groups[at]; dup {
-			return duplicateID(path, "WriterGroupId", g.WriterGroupID, other)
+			return duplicateID(path, "WriterGroupId", g.WriterGroupID, other, pub.String())
 		}
 		u.groups[at] = groupName(g.Name, c.Name)
 		for _, w := range g.DataSetWriters {
 			at := scopedID{pub, w.DataSetWriterID}
 			if other, dup := u.writers[at]; dup {
-				return duplicateID(fmt.Sprintf("%s: writer %q", path, w.Name), "DataSetWriterId", w.DataSetWriterID, other)
+				return duplicateID(fmt.Sprintf("%s: writer %q", path, w.Name), "DataSetWriterId", w.DataSetWriterID, other, pub.String())
 			}
 			u.writers[at] = writerName(w.Name, g.Name, c.Name)
 		}
@@ -75,8 +97,8 @@ func writerName(writer, group, conn string) string {
 	return fmt.Sprintf("writer %q of %s", writer, groupName(group, conn))
 }
 
-func duplicateID(path, kind string, id uint16, other string) error {
-	return configErr(path, "%s %d is used by %s: it is unique for a PublisherId", kind, id, other)
+func duplicateID(path, kind string, id uint16, other, pub string) error {
+	return configErr(path, "%s %d is used by %s: it is unique for the %s", kind, id, other, pub)
 }
 
 // checkIDs refuses a WriterGroup of a PublisherId whose WriterGroupId, or whose
@@ -89,7 +111,7 @@ func (p *PubSub) checkIDs(path string, pub message.PublisherID, in *ua.WriterGro
 		}
 		for _, g := range c.wgs {
 			if g.cfg.WriterGroupID == in.WriterGroupID {
-				return duplicateID(path, "WriterGroupId", in.WriterGroupID, groupName(g.name, c.name))
+				return duplicateID(path, "WriterGroupId", in.WriterGroupID, groupName(g.name, c.name), p.publisherText(pub))
 			}
 		}
 	}
@@ -110,7 +132,7 @@ func (p *PubSub) checkWriterID(path string, pub message.PublisherID, in *ua.Data
 		for _, g := range c.wgs {
 			for _, w := range g.writers {
 				if w.cfg.DataSetWriterID == in.DataSetWriterID {
-					return duplicateID(path, "DataSetWriterId", in.DataSetWriterID, writerName(w.name, g.name, c.name))
+					return duplicateID(path, "DataSetWriterId", in.DataSetWriterID, writerName(w.name, g.name, c.name), p.publisherText(pub))
 				}
 			}
 		}

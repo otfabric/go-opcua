@@ -94,6 +94,16 @@ A WriterGroupId "shall be unique across all WriterGroups for a PublisherId"
 connections without a PublisherId share the default one. PublisherIds of another
 DataType are others, as are the default ones of UADP and of the JSON message mapping.
 No clause excepts redundant Publishers or a data set published over two transports.
+The error names the PubSubConnection, the WriterGroup, the DataSetWriter, the id, what
+else has it and the PublisherId; no id is replaced by another one.
+
+| PublisherId of a PubSubConnection | Result |
+|---|---|
+| Not assigned, with WriterGroups | The default PublisherId (§6.2.7.1) |
+| Not assigned, without WriterGroups | Accepted, none is needed |
+| A zero UInteger, an empty String | Refused (§6.2.7.1) |
+| A WriterGroupId or DataSetWriterId twice for a PublisherId | Refused (§6.2.6.1, §6.2.4.1) |
+| The same ids for distinct PublisherIds | Accepted |
 
 `KeyFrameCount` on the writer sends delta frames between key frames,
 `KeepAliveTime` on the group sends keep-alive messages when nothing changes.
@@ -1411,36 +1421,79 @@ configuration reads `a type without a body`, whatever it was made from.
 A DataSetReader on a datagram connection needs no check for the QoS: those
 versions refused a `DatagramDataSetReaderTransportDataType` altogether.
 
+Part 14 says which configurations are not valid, not what a Publisher does that has
+one. That it does not start, rather than leave out the components concerned, is a
+policy of this library: two writers with one id cannot be told apart by a Subscriber,
+and which of them is right is not for the library to decide. Nothing is quarantined,
+renumbered or removed, and what is stored is not written.
+
 | Configuration | What happens | The configuration |
 |---|---|---|
 | `pubsub.New`, `server.WithPubSub(cfg)` | `New` returns the `*ConfigError` | `cfg` is not changed |
 | `server.WithPubSubStore` (since v1.43.0) | `Start` and `BuildPubSubModel` return it, and so does every change of the configuration; the server does not start | The store is not written |
+| CloseAndUpdate, `UpdatePubSubConfiguration`, AddConnection, AddWriterGroup, AddDataSetWriter | `Bad_ConfigurationError`, in CloseAndUpdate of elements in the ReferencesResults; the server logs the `*ConfigError` (Warn), which a StatusCode does not tell. The valid configuration communicates on | Neither the configuration nor the store changes; reservations of ReserveIds stay |
 | A persistent UAFX endpoint of a store of v1.42 | The server starts; the endpoint is not restored, its record is quarantined | The record stays, see [docs/uafx.md](uafx.md#qos) |
 
 Check before the upgrade, with the new version of the library, the
 configuration of the old one: the file or code it is made from, the
 PubSubConfiguration file of the running server, or what
 `srv.PubSub().Configuration()` returned (which has the components of the UAFX
-endpoints too):
+endpoints too). It needs no server and opens no connection:
 
 ```go
-if err := pubsub.Validate(cfg); err != nil {
-	var ce *pubsub.ConfigError
-	if errors.As(err, &ce) {
-		fmt.Println(ce.Path, ce.Msg)
+// defaultPublisherID is that of WithDefaultPublisherID, or what ReserveIds and the
+// DefaultDatagramPublisherId Property of the server have.
+func check(cfg *ua.PubSubConfigurationDataType, defaultPublisherID uint64) error {
+	if err := pubsub.Validate(cfg); err != nil { // a *pubsub.ConfigError: Path, Msg
+		return err
 	}
+	// What has the default PublisherId in one connection, and gets it in another.
+	ps, err := pubsub.New(cfg, pubsub.WithDefaultPublisherID(defaultPublisherID))
+	if err != nil {
+		return err
+	}
+	return ps.Close()
 }
 ```
 
+A PubSubConfiguration file is a `ua.UABinaryFileDataType` with a
+`ua.PubSubConfiguration2DataType` (§9.1.3.7.1), which `remote.Client.ReadConfiguration`
+also reads from a running server:
+
+```go
+var f ua.UABinaryFileDataType
+_, err := ua.Decode(b, &f) // b: the bytes of the file
+eo, _ := f.Body.Value().(*ua.ExtensionObject)
+cfg, _ := eo.Value.(*ua.PubSubConfiguration2DataType)
+err = check(&ua.PubSubConfigurationDataType{
+	PublishedDataSets: cfg.PublishedDataSets, Connections: cfg.Connections, Enabled: cfg.Enabled,
+}, defaultPublisherID)
+```
+
+Both are complete in the examples `Validate` and `Validate (File)` of package `pubsub`
+(`pubsub/example_validate_test.go`), for a configuration in Go and for a file.
+
 `Validate` reports the first violation: correct it and run it again. To
+correct a WriterGroupId or DataSetWriterId, give the component one that is free for
+its PublisherId, or its PubSubConnection another PublisherId, and change the
+DataSetReaders of the Subscribers at the same time. To
 correct a QoS, set the `QosCategory` to "" and the `DatagramQos` to null, which
 is how the messages were sent; to correct TransportSettings that were ignored,
 set them to null; or remove the component, in the running server
 of the old version (CloseAndUpdate with ElementModify, or RemoveGroup) or in
 the code.
 
-To correct a configuration in a store of `server/pubsubstore` after the
-upgrade, with the server stopped:
+The recovery of a server of `server.WithPubSubStore` that does not start: the
+error of `Start` names the component, and every further start fails with it and
+writes nothing. Correct the configuration in the store of `server/pubsubstore`, with
+the server stopped:
+
+1. Copy the directory of the store.
+2. Correct the configuration, as below.
+3. For a WriterGroup with another DataSetWriterId set its GroupVersion to 0: the
+   layout is another one (§6.3.1.1.2), and the server gives the WriterGroup a greater
+   version than any that was published. The other WriterGroups keep theirs.
+4. Start the server, then change the DataSetReaders of the Subscribers.
 
 ```go
 st, err := pubsubstore.OpenDir(ctx, dir, pubsubstore.Options{Owner: appURI})
@@ -1455,6 +1508,10 @@ err = pubsub.Validate(&ua.PubSubConfigurationDataType{
 err = st.StorePubSubConfiguration(ctx, cfg, namespaces)
 err = st.Close()
 ```
+
+It is complete in the example `Recovery` of package `pubsubstore`. A conflict with
+the default PublisherId, which `Validate` does not know, fails the start as well:
+use `check` above.
 
 To give the configuration up, move the directory of the store away (it is
 the backup as well): the server then starts with the configuration of

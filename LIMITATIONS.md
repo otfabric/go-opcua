@@ -600,6 +600,20 @@ behaviour you may notice, and the deviations of peers are in
   as the default ones of UADP (UInt64) and JSON (String), count as different. The ranges
   of these clauses for ids of external configuration tools (0x0001 to 0x7FFF) are not
   enforced: one from 0x8000 that no Session has reserved is accepted.
+- PubSub: a server with a configuration that is not valid, such as one with a
+  WriterGroupId twice for a PublisherId, does not start, also when its store has the
+  configuration. Part 14 does not say what a Publisher does
+  then: it is a policy of the library, which neither renumbers nor quarantines the
+  components concerned and does not write the store (docs/pubsub.md#before-an-upgrade).
+- PubSub: CloseAndUpdate checks the validity of the configuration, and so the ids, of
+  the whole update (an update may exchange the ids of two groups). While it is not
+  valid the last element is undone: elements after the one in conflict fail with it,
+  as the ReferencesResults tell, also if they have nothing to do with it. §9.1.3.7.6
+  does not say which elements a Server applies without RequireCompleteUpdate.
+- PubSub: the ids that a Session has reserved with ReserveIds (OPC 10000-14
+  §9.1.3.7.5) are not refused to the application of the server: an id it uses with
+  `Server.ChangePubSubConfiguration` or on the runtime ends the reservation, and the
+  Session gets `Bad_ConfigurationError` for it.
 - The default PublisherId that a PubSub runtime or a server without a globally
   unique MAC address, ApplicationUri or port creates differs after a restart;
   `pubsub.WithDefaultPublisherID` sets one.
