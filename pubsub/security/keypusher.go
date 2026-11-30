@@ -99,6 +99,7 @@ type KeyPusher struct {
 
 	mu        sync.Mutex
 	closed    bool
+	behind    bool // an update was refused: it may be in the store
 	targets   map[string]*pushTarget
 	folders   [][]string
 	listeners map[int]func(string)
