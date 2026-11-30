@@ -3420,11 +3420,9 @@
     {
       "capability": "read.structure",
       "direction": "go-client-to-async-opcua-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestAsyncOpcuaServer_Units",
       "case": "coverage/read.structure/go-client-to-async-opcua-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3436,11 +3434,9 @@
     {
       "capability": "subscription.client.structure",
       "direction": "go-client-to-async-opcua-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestAsyncOpcuaServer_Units",
       "case": "coverage/subscription.client.structure/go-client-to-async-opcua-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
