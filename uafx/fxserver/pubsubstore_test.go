@@ -491,56 +491,76 @@ func TestPubSubStoreRollbackFails(t *testing.T) {
 	require.Equal(t, ua.StatusOK, f.establish(t, enable).Status)
 }
 
-// TestPubSubStoreReenableFails: an endpoint demands the reader and the writer that
-// the update of another call replaces. Where the store refuses to enable one of
-// them again, the other one is, also under the ComponentID that the refused change
-// gave it, and a call that is rolled back leaves the endpoint with both.
+// TestPubSubStoreReenableFails: an endpoint demands the reader and the writer of a
+// connection that the update of another call replaces. What the store refuses to
+// enable again does not keep the rest from it, also under the ComponentIDs that the
+// refused change gave it, and a call that is rolled back leaves the endpoint with
+// what it had.
 func TestPubSubStoreReenableFails(t *testing.T) {
 	t.Parallel()
 	w := newWindowStore(t)
 	f := newFX(t, fxserver.ConnectionOptions{}, server.WithPubSubStore(w))
-	res := f.establish(t, f.fullRequest("P"))
+	config := func() *ua.PubSubConfiguration2DataType {
+		cfg := f.pubsubConfig(0)
+		cfg.Connections[0].ReaderGroups, cfg.Connections = cfg.Connections[1].ReaderGroups, cfg.Connections[:1]
+		return cfg
+	}
+	r := f.fullRequest("P")
+	r.ConnectionEndpointConfigurations[0].CommunicationLinks.DataSetReaderRef = ref(refReader, 0, 0, 0)
+	r.CommunicationConfigurations[0] = &uafx.PubSubCommunicationConfiguration{PubSubConfiguration: config(), ConfigurationReferences: []*ua.PubSubConfigurationRefDataType{
+		ref(refAdd|refPDS, 0, 0, 0), ref(refAdd|refConn, 0, 0, 0), ref(refAdd|refWG, 0, 0, 0), ref(refAdd|refRG, 0, 0, 0),
+		ref(refAdd|refWriter, 0, 0, 0), ref(refAdd|refReader, 0, 0, 0)}}
+	res := f.establish(t, r)
 	require.Equal(t, ua.StatusOK, res.Status)
 	ep := res.ConnectionEndpointConfigurationResults[0].ConnectionEndpointID
-	f.waitStatus(t, ep, uafx.ConnectionEndpointOperational)
-	enabled := func() (n int) {
+	// enabled counts what is of the reader and the writer, which the endpoint
+	// references, and tells whether the connection is.
+	enabled := func() (n int, conn bool) {
 		t.Helper()
-		for _, k := range []pubsub.ComponentKind{pubsub.KindDataSetReader, pubsub.KindDataSetWriter} {
-			for _, ci := range f.srv.PubSub().Components() {
-				if ci.Kind != k {
-					continue
-				}
-				if ci.Enabled {
-					n++
-				}
-				node, ok := f.srv.PubSubNodeID(ci.ID)
-				require.True(t, ok)
-				to := uint32(fxacid.ToDataSetReader)
-				if k == pubsub.KindDataSetWriter {
-					to = fxacid.ToDataSetWriter
-				}
-				require.Equal(t, []*ua.NodeID{node}, f.targets(t, ep, to))
+		for _, ci := range f.srv.PubSub().Components() {
+			var to uint32
+			switch ci.Kind {
+			case pubsub.KindConnection:
+				conn = ci.Enabled
+				continue
+			case pubsub.KindDataSetReader:
+				to = fxacid.ToDataSetReader
+			case pubsub.KindDataSetWriter:
+				to = fxacid.ToDataSetWriter
+			default:
+				continue
 			}
+			if ci.Enabled {
+				n++
+			}
+			node, ok := f.srv.PubSubNodeID(ci.ID)
+			require.True(t, ok)
+			require.Equal(t, []*ua.NodeID{node}, f.targets(t, ep, to))
 		}
-		return n
+		return n, conn
 	}
-	require.Equal(t, 2, enabled())
-	calls := 0
-	modify := func() ua.StatusCode {
-		calls++
+	for n, want := range []struct {
+		status ua.StatusCode
+		n      int
+		conn   bool
+	}{
+		{ua.StatusUncertain, 2, true}, // the update
+		{ua.StatusOK, 1, true},        // the reader or the writer
+		{ua.StatusOK, 2, true},        // the connection, for the first of them
+		{ua.StatusOK, 1, true},        // the other one
+		{ua.StatusOK, 2, true},
+	} {
+		w.fail(n, 1)
 		r := f.joinRequest(false, false)
-		r.ConnectionEndpointConfigurations[0].ConnectionEndpoint.Parameter.Name = fmt.Sprint("Q", calls)
-		r.CommunicationConfigurations[0].ConfigurationReferences = append(r.CommunicationConfigurations[0].ConfigurationReferences,
-			ref(ua.PubSubConfigurationRefMaskElementModify|refReader, 1, 0, 0))
-		return f.establish(t, r).Status
+		r.ConnectionEndpointConfigurations[0].ConnectionEndpoint.Parameter.Name = fmt.Sprint("Q", n)
+		cfg := config()
+		cfg.Connections[0].Enabled = false
+		r.CommunicationConfigurations[0] = &uafx.PubSubCommunicationConfiguration{PubSubConfiguration: cfg, ConfigurationReferences: []*ua.PubSubConfigurationRefDataType{
+			ref(ua.PubSubConfigurationRefMaskElementModify|refConn, 0, 0, 0), ref(ua.PubSubConfigurationRefMaskElementModify|refWriter, 0, 0, 0),
+			ref(ua.PubSubConfigurationRefMaskElementModify|refReader, 0, 0, 0)}}
+		require.Equal(t, want.status, f.establish(t, r).Status, n)
+		on, conn := enabled()
+		require.Equal(t, want.n, on, n)
+		require.Equal(t, want.conn, conn, n)
 	}
-	w.fail(0, 1)
-	require.NotEqual(t, ua.StatusOK, modify())
-	require.Equal(t, 2, enabled(), "rolled back")
-	w.fail(1, 1)
-	require.Equal(t, ua.StatusOK, modify())
-	require.Equal(t, 1, enabled(), "the first one is refused")
-	w.fail(0, 0)
-	require.Equal(t, ua.StatusOK, modify())
-	require.Equal(t, 2, enabled())
 }
