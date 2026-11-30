@@ -91,6 +91,10 @@ type connection struct {
 	// the timer of the next one.
 	delayed map[discoveryKey]*probeAnswer
 	answers *timerRef
+	// cyclic is the timer of the next cyclic announcement of the
+	// PubSubConnection, due when that is.
+	cyclic *timerRef
+	due    time.Time
 	// gzip compresses the JSON messages the connection sends
 	// (JsonCompression); gzipWarned is set once it was logged that the
 	// transport cannot carry the compressed content type.

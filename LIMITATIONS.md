@@ -585,6 +585,12 @@ behaviour you may notice, and the deviations of peers are in
   is a deliberate security policy, not conformance: the connections of another
   network are not told there. Interfaces are compared by their configured names
   (docs/pubsub.md#uadp-discovery).
+- PubSub DiscoveryAnnounceRate of a PubSubConnection (OPC 10000-14 §6.4.1.2.3): what
+  different rates in one discovery domain mean for the PubSubConnection announcement of
+  the application (§7.2.4.6.8) is not in Part 14. Each connection is announced
+  cyclically at its own rate, a library interpretation: a cyclic announcement can have
+  some of the connections only, and a Subscriber that wants all of them sends a probe
+  (docs/pubsub.md#uadp-discovery).
 - PubSub WriterGroups: the Topic of a DatagramWriterGroupTransport2DataType
   (OPC 10000-14 §6.4.1.3.8) is configured and announced only, as no field of a
   datagram has it; no default name is created (docs/pubsub.md#udp-addresses).

@@ -368,8 +368,8 @@ UDP addresses (v1.43.0): the default port, broadcast and the Address of a
 WriterGroup and of a DataSetReader, see "UDP addresses" and "Datagram QoS" of
 [pubsub.md](pubsub.md).
 
-Announcements (v1.43.0): those of changes and the cyclic DataSetWriter
-configuration, the probe of a reader once it receives messages, and the
+Announcements (v1.43.0): those of changes, the cyclic DataSetWriter
+configurations and PubSubConnections, the probe of a reader once it receives messages, and the
 PubSubConnections of a Publisher for a Subscriber that asks for them
 (`DiscoverConnections`), see "UADP discovery" of [pubsub.md](pubsub.md).
 

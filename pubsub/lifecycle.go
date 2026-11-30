@@ -144,6 +144,7 @@ func (p *PubSub) stopConnection(c *connection) {
 	c.stopLinks()
 	p.handOver(c)
 	c.dropAnswers()
+	c.stopCyclic()
 	p.stopActions(c)
 	close(c.subsCh)
 	c.subsCh, c.subscribed = nil, nil
@@ -263,6 +264,7 @@ func (p *PubSub) runConnection(ctx context.Context, c *connection, gen uint64, k
 	c.tc = tc
 	c.dtc = dtc
 	c.setDomains(tcfg.Interface, tcfg.URL)
+	p.armCyclic(c, time.Now())
 	p.wg.Add(1)
 	go p.watchReaderKeys(ctx, c, gen)
 	p.setState(&c.base, ua.PubSubStateOperational, nil)

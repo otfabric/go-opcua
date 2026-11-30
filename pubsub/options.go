@@ -326,14 +326,16 @@ func WithChunkReassembly(o uadp.ReassemblerOptions) Option {
 // DiscoveryOptions control the UADP discovery of datagram connections
 // (Part 14 §7.2.4.6): the probes a subscriber sends for DataSetMetaData it
 // does not have, and the announcements a publisher sends in answer to
-// probes. Zero fields select the defaults.
+// probes, of changes and, with a DiscoveryAnnounceRate in the configuration,
+// cyclically. Zero fields select the defaults.
 type DiscoveryOptions struct {
 	// Disabled turns discovery off: no probes are sent or answered and no
 	// announcements are sent, cyclically or of a change.
 	Disabled bool
 	// MinInterval is the least time between two announcements of the same
 	// kind and writer (default 500 ms, the minimum of Part 14
-	// §7.2.4.6.12.2): probes for it in between are ignored.
+	// §7.2.4.6.12.2): probes for it in between are answered when it has
+	// passed. The cyclic PubSubConnection announcements have it too.
 	MinInterval time.Duration
 	// Rate and Burst bound the announcements a connection sends in answer
 	// to probes, all kinds and writers together (default 20 per second,

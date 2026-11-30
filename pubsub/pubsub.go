@@ -57,10 +57,12 @@ type PubSub struct {
 	// removed, and callMu guards the calls of Application and Endpoints of the
 	// DiscoveryOptions.
 	defaultPub message.PublisherID
-	appSeq     *atomic.Uint32
-	probes     map[probeKey]*probeCopies
-	removed    *discoveryLimiter
-	callMu     sync.Mutex
+	// epoch is the start of the intervals of the cyclic announcements.
+	epoch   time.Time
+	appSeq  *atomic.Uint32
+	probes  map[probeKey]*probeCopies
+	removed *discoveryLimiter
+	callMu  sync.Mutex
 	// versions are the GroupVersions of the groups that were removed.
 	// changes counts the changes in progress (BeginChange), undos those that
 	// undo one; updating are the versions of the groups there were, and
@@ -126,6 +128,7 @@ func New(cfg *ua.PubSubConfigurationDataType, opts ...Option) (*PubSub, error) {
 		appSeq:     new(atomic.Uint32),
 		probes:     map[probeKey]*probeCopies{},
 		removed:    newDiscoveryLimiter(),
+		epoch:      time.Now(),
 	}
 	for _, o := range opts {
 		o(&p.opts)

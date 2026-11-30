@@ -74,6 +74,8 @@ type connectionWaiter struct {
 type connectionAnswer struct {
 	status ua.StatusCode
 	conns  []*ua.PubSubConnectionDataType
+	// bare tells that it may be a cyclic one.
+	bare bool
 }
 
 // covers tells whether the answer to a probe answers the call.
@@ -127,6 +129,12 @@ func detail(c *ua.PubSubConnectionDataType) int {
 	return n
 }
 
+// bare tells whether announced PubSubConnections have no WriterGroups: it may be
+// a cyclic announcement, of some of the PubSubConnections.
+func bare(conns []*ua.PubSubConnectionDataType) bool {
+	return !slices.ContainsFunc(conns, func(c *ua.PubSubConnectionDataType) bool { return detail(c) > 0 })
+}
+
 // satisfies tells whether PubSubConnections announced without a probe of this
 // call have all it asks for.
 func (w *connectionWaiter) satisfies(conns []*ua.PubSubConnectionDataType) bool {
@@ -143,7 +151,7 @@ func (w *connectionWaiter) satisfies(conns []*ua.PubSubConnectionDataType) bool 
 func (w *connectionWaiter) take(d *message.Discovery) bool {
 	a := connectionAnswer{status: d.StatusCode}
 	if isGood(d.StatusCode) {
-		a.conns = w.pick(d.Connections)
+		a.conns, a.bare = w.pick(d.Connections), bare(d.Connections)
 		if len(a.conns) == 0 {
 			// One with others only answers the probe of somebody else:
 			// "only PubSubConnection with matching TransportProfileUri
@@ -152,7 +160,7 @@ func (w *connectionWaiter) take(d *message.Discovery) bool {
 			w.none = w.none || none
 			return none
 		}
-		if !w.asked && !w.satisfies(a.conns) {
+		if !w.asked && (a.bare || !w.satisfies(a.conns)) {
 			return false
 		}
 	}
@@ -240,7 +248,9 @@ func (p *PubSub) deliverConnections(c *connection, gen uint64, waiters []*discov
 // subscriber sent it meanwhile, and repeated at an interval that doubles from
 // MinInterval to MaxProbeInterval (§7.2.4.6.12.2). The announcements of the
 // MinInterval after the first one are merged by the Name of the
-// PubSubConnection, as a Publisher may answer on several; 16 at most. Without
+// PubSubConnection, as a Publisher may answer on several; 16 at most. It is
+// twice the MinInterval if the first one has no WriterGroups, as a cyclic one, which
+// may not have all and does not take the place of a probe. Without
 // one the call fails with Bad_Timeout.
 //
 // The result is data from the network, with the security of the ConnectionProbe.
@@ -317,7 +327,13 @@ func (p *PubSub) DiscoverConnections(ctx context.Context, q ConnectionProbe) ([]
 			found = mergeConnections(found, a.conns)
 			if done == nil {
 				next.Stop()
-				end := time.NewTimer(o.MinInterval)
+				d := o.MinInterval
+				if a.bare {
+					// The answer comes a MinInterval of the Publisher after
+					// a cyclic announcement.
+					d *= 2
+				}
+				end := time.NewTimer(d)
 				defer end.Stop()
 				done = end.C
 			}

@@ -24,6 +24,10 @@ type probeAnswer struct {
 	ids             []uint16
 	uris            []string
 	groups, writers bool
+	// probed tells that a probe asked for the PubSubConnections, cyclic are
+	// those whose DiscoveryAnnounceRate is due.
+	probed bool
+	cyclic []ComponentID
 	// g is the writer group whose security applies, nil: unsecured.
 	g *writerGroup
 	// tc returns where the announcement goes (one of the application: to its
@@ -50,14 +54,23 @@ func (a *probeAnswer) merge(b *probeAnswer) {
 			a.ids = append(a.ids, id)
 		}
 	}
-	if len(a.uris) > 0 && len(b.uris) > 0 {
+	switch {
+	case !b.probed:
+	case !a.probed:
+		a.probed, a.uris = true, b.uris
+	case len(a.uris) > 0 && len(b.uris) > 0:
 		for _, uri := range b.uris {
 			if !slices.Contains(a.uris, uri) {
 				a.uris = append(a.uris, uri)
 			}
 		}
-	} else {
+	default:
 		a.uris = nil
+	}
+	for _, id := range b.cyclic {
+		if !slices.Contains(a.cyclic, id) {
+			a.cyclic = append(a.cyclic, id)
+		}
 	}
 	a.groups = a.groups || b.groups
 	a.writers = a.writers || b.writers

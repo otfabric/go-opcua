@@ -250,12 +250,7 @@ func (p *PubSub) applicationAnswersLocked(c *connection, req *message.DiscoveryR
 	if req.Layout == message.DiscoveryLayoutDotNet {
 		// The .NET layout has one PubSubConnection.
 		for _, x := range found {
-			add(req.InformationType, x, probeAnswer{build: func(*probeAnswer) *message.Discovery {
-				if channelOn(x, dom) == nil {
-					return nil
-				}
-				return announcedOf([]*connection{x}, false, false)
-			}})
+			add(req.InformationType, x, p.oneConnection(x, dom))
 		}
 		return out
 	}
@@ -270,30 +265,47 @@ func (p *PubSub) applicationAnswersLocked(c *connection, req *message.DiscoveryR
 			uris = append(uris, x.cfg.TransportProfileURI)
 		}
 	}
-	add(req.InformationType, nil, probeAnswer{uris: uris, groups: req.IncludeWriterGroups, writers: req.IncludeDataSetWriters, build: func(a *probeAnswer) *message.Discovery {
-		return announcedOf(p.announcedConnections(dom, a.uris), a.groups, a.writers)
-	}})
+	add(req.InformationType, nil, probeAnswer{probed: true, uris: uris, groups: req.IncludeWriterGroups, writers: req.IncludeDataSetWriters, build: p.connectionAnnouncement})
 	return out
 }
 
-// announcedConnections are the PubSubConnections of an announcement that goes to a
-// discovery domain: those of the domain with a TransportProfileUri of uris
+// announcedConnections are the PubSubConnections of an answer to a probe that goes to
+// a discovery domain: those of the domain with a TransportProfileUri of uris
 // (empty: all; Part 14 Table 182). p.mu is held.
 func (p *PubSub) announcedConnections(dom discoveryDomain, uris []string) []*connection {
-	return slices.DeleteFunc(p.connectionsOn(dom), func(c *connection) bool {
-		return len(uris) > 0 && !slices.Contains(uris, c.cfg.TransportProfileURI)
-	})
+	return slices.DeleteFunc(p.connectionsOn(dom), func(c *connection) bool { return !selects(uris, c) })
 }
 
-// announcedOf is the announcement of PubSubConnections, nil if there are none.
-// p.mu is held.
-func announcedOf(conns []*connection, groups, writers bool) *message.Discovery {
-	if len(conns) == 0 {
+func selects(uris []string, c *connection) bool {
+	return len(uris) == 0 || slices.Contains(uris, c.cfg.TransportProfileURI)
+}
+
+// connectionAnnouncement is the announcement of the PubSubConnections of a discovery
+// domain that a probe asked for and of those whose DiscoveryAnnounceRate is due, nil
+// if there are none. The "WriterGroup list shall be contained, if the
+// IncludeWriterGroups is true in the PubSubConnection information probe message"
+// (§7.2.4.6.8): only those of the probe have it. p.mu is held.
+func (p *PubSub) connectionAnnouncement(a *probeAnswer) *message.Discovery {
+	d := &message.Discovery{Type: message.DiscoveryPubSubConnection}
+	for _, c := range p.connectionsOn(a.key.dom) {
+		asked := a.probed && selects(a.uris, c)
+		if asked || slices.Contains(a.cyclic, c.id) {
+			d.Connections = append(d.Connections, connectionConfig(c, asked && a.groups, a.writers))
+		}
+	}
+	if len(d.Connections) == 0 {
 		return nil
 	}
-	d := &message.Discovery{Type: message.DiscoveryPubSubConnection}
-	for _, c := range conns {
-		d.Connections = append(d.Connections, connectionConfig(c, groups, writers))
-	}
 	return d
+}
+
+// oneConnection is the announcement of a PubSubConnection in the .NET layout, which
+// has one.
+func (p *PubSub) oneConnection(c *connection, dom discoveryDomain) probeAnswer {
+	return probeAnswer{build: func(*probeAnswer) *message.Discovery {
+		if channelOn(c, dom) == nil {
+			return nil
+		}
+		return &message.Discovery{Type: message.DiscoveryPubSubConnection, Connections: []*ua.PubSubConnectionDataType{connectionConfig(c, false, false)}}
+	}}
 }

@@ -1928,8 +1928,9 @@ accepted as unsecured ones.
 
   The probe follows the rules of those of the readers: a random delay, none while
   the probe of another subscriber that asks for as much is recent, and a doubling
-  interval. The announcements of the `MinInterval` after the first one (16 at
-  most) are merged by the Name of the PubSubConnection. ReaderGroups and
+  interval. The announcements of the `MinInterval` after the first one, or of twice
+  the `MinInterval` if that has no WriterGroups as a cyclic one (16 at
+  most), are merged by the Name of the PubSubConnection. ReaderGroups and
   properties, which §7.2.4.6.8 excludes, are removed. `SecurityMode` and
   `SecurityGroupID` set the least security an announcement needs; which keys one
   has is not in Part 14, and a Publisher of this library sends it unsecured. Chunks
@@ -1967,6 +1968,28 @@ accepted as unsecured ones.
   SecurityKeyServices, and the SecurityMode and SecurityGroupId of each WriterGroup.
   The .NET layout, which has one PubSubConnection, has an announcement of each.
   Unsecured as it is, it is untrusted input: no Subscriber security depends on it.
+- **Cyclic PubSubConnection announcements.** With a `DiscoveryAnnounceRate` in its
+  `DatagramConnectionTransport2DataType`, "the interval in seconds used for cyclic
+  sending of discovery announcement messages related to this connection"
+  (§6.4.1.2.3), a running PubSubConnection is announced at that interval where the
+  PubSubConnection announcements of the application go, as one of them and by a
+  connection of the discovery domain with a PublisherId: without WriterGroups and
+  what else is left out above. 0, the default, is none: "discovery announcement
+  messages are only sent as response to discovery probe messages". It ends when the
+  connection is disabled or removed, and `DiscoveryOptions.Disabled` turns it off.
+
+  Part 14 does not say what different rates in one discovery domain mean for the
+  announcement of the application. The interpretation of this library: each
+  connection is announced at its own rate ("related to this connection"), in no
+  announcement at the rate of another, and those that are due together are in one.
+  Their intervals start with the runtime, so that the same rates are due together
+  and a connection that is enabled or changed again and again is announced no more
+  often; the first announcement comes within an interval. An announcement can so have
+  some of the connections of the domain only, also one in the .NET layout, which has
+  one; a probe is answered with all. The rate limits above hold: within the `MinInterval`
+  of another PubSubConnection announcement of the domain one waits, and joins an
+  answer that waits. `DiscoverConnections` takes none without WriterGroups for the
+  answer to a probe it has not sent.
 
 Set the options with `pubsub.WithDiscovery(pubsub.DiscoveryOptions{...})`;
 `Disabled` turns discovery off. Limits: probes are sent and expected
