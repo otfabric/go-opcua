@@ -150,6 +150,12 @@ type Server struct {
 	// events (EnableEventHistory without a filter), keyed by NodeID.String().
 	histEventsAll sync.Map
 
+	// overTLS has the channelsec.Security of the virtual channels
+	// (newVirtualChannels) by their *uasc.SecureChannel, as long as they are
+	// open. Nothing else enters it: no header, no URL and no option of the
+	// application.
+	overTLS sync.Map
+
 	// rcMu guards the reverse connect targets. rcCtx is the context of the
 	// running server (nil before Start) and rcClosed is set by Close.
 	rcMu            sync.Mutex
@@ -1246,6 +1252,15 @@ func (s *Server) endpointDescription(url, profile string, sec security) *ua.Endp
 				authSecPolicy, tokenPolicyURI = p, p
 			}
 		}
+		// "The Server shall specify a SecurityPolicy for the
+		// UserTokenPolicy if the SecureChannel has a SecurityPolicy other
+		// than None and the MessageSecurityMode is not SIGNANDENCRYPT"
+		// (Part 4 §7.40.4): that of the endpoint, which a null one selects
+		// too (Table 189). §7.40.6 does not ask it for an issued token.
+		if auth.tokenType == ua.UserTokenTypeUserName && sec.secPolicy != ua.SecurityPolicyURINone &&
+			sec.secMode != ua.MessageSecurityModeSignAndEncrypt {
+			tokenPolicyURI = sec.secPolicy
+		}
 
 		// A certificate token on a None endpoint names a real
 		// SecurityPolicy, so the client proves with a UserTokenSignature
@@ -1318,8 +1333,9 @@ func (s *Server) endpointDescription(url, profile string, sec security) *ua.Endp
 //     is not SignAndEncrypt, TLS or not. Without such a policy the password
 //     stays in clear text inside TLS.
 //
-// opc.tcp is left as it is: a None endpoint there offers UserName only with
-// AllowUsernameOnNone, which asks for the clear text.
+// The None endpoints of opc.tcp are left as they are: they offer UserName only
+// with AllowUsernameOnNone, which asks for the clear text. The secured ones of
+// opc.tcp and opc.wss do not depend on TLS: see endpointDescription.
 func (s *Server) tokenPolicyOverTLS(profile, policy string, serverCert []byte) string {
 	if profile == ua.TransportProfileUATCP || ua.TransportProfileScheme(profile) == "" {
 		return ""

@@ -499,7 +499,8 @@ srv, err := server.New(
   lists what works there. A user name is accepted on the None endpoint because TLS
   protects it. The UserName token policies of opc.https, and of the opc.wss
   None endpoint, name an RSA security policy that encrypts the password when
-  one is enabled (docs/security.md, Part 6 §7.4.1).
+  one is enabled (docs/security.md, Part 6 §7.4.1). Those of opc.tcp and opc.wss
+  endpoints with the mode Sign name the policy of the endpoint (Part 4 §7.40.4).
 - **HTTPS requests.** All HTTPS requests to the server share one virtual secure
   channel per policy, selected by the `OPCUA-SecurityPolicy` header (None
   without it). The body is limited to the maximum message size (413), POST

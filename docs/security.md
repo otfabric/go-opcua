@@ -297,8 +297,16 @@ security level whose certificate the endpoint carries (Part 4 §7.41 allows RSA
 token encryption with SecurityMode None). Clients such as UA-.NETStandard do not
 send a password unencrypted on an endpoint that is not SignAndEncrypt, TLS or
 not. Without an enabled RSA policy the password goes in clear text inside TLS.
-A secured opc.wss endpoint leaves the policy to the secure channel, and
-opc.tcp is unchanged: `AllowUsernameOnNone` sends the password in clear text.
+The UserName policy of an opc.tcp or opc.wss endpoint with the mode Sign names the
+policy of the endpoint: "The Server shall specify a SecurityPolicy for the
+UserTokenPolicy if the SecureChannel has a SecurityPolicy other than None and the
+MessageSecurityMode is not SIGNANDENCRYPT" (Part 4 §7.40.4). With SignAndEncrypt it
+leaves the policy to the secure channel, which encrypts the password with the same
+policy. §7.40.6 does not ask it for an issued token: the IssuedToken policies of
+opc.tcp and opc.wss name none, with the same effect (Table 189). A PolicyId stands
+for one token type and one policy, named or not; a token without one has the policy
+of its channel. On a None endpoint of opc.tcp `AllowUsernameOnNone` sends the
+password in clear text.
 The IssuedToken policy of a secured opc.https endpoint names its policy too; on
 a None endpoint the token goes in clear text inside TLS.
 
