@@ -205,8 +205,9 @@ func TestPubSubConfigurationVersionDirect(t *testing.T) {
 	require.NoError(t, err)
 	require.Eventually(t, func() bool { return st.tries.Load() >= 1 }, 20*time.Second, time.Millisecond)
 	require.NoError(t, srv.PubSub().RemoveConnection(cid))
+	require.NoError(t, srv.ChangePubSubConfiguration(func(*pubsub.PubSub) error { return nil })) // after what is in progress
 	st.failWith()
-	require.Eventually(t, func() bool { return st.tries.Load() >= 1 }, 20*time.Second, time.Millisecond)
+	require.NoError(t, srv.PersistPubSubConfiguration(context.Background()))
 	require.Equal(t, version, configVersion(t, c))
 	// A restart has the same version, and a closed server writes nothing.
 	require.NoError(t, srv.Close())
