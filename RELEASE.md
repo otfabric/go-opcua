@@ -1,5 +1,35 @@
 # go-opcua Releases
 
+## v1.43.1
+
+**Status:** draft
+**Date:** 2026-11-30
+**Previous release:** v1.43.0
+
+Documentation and examples. The library is unchanged.
+
+### Added
+
+- [docs/upgrading.md](docs/upgrading.md): what to check before an upgrade, by what you run, for v1.43.0 and the earlier releases that changed defaults.
+- Testable Example functions in nine packages: connections with mutual trust, trust lists with revocation lists, user names and issued tokens, reads, writes, browsing, Methods, subscriptions, events and acknowledgement, history, structures, files, roles, reverse connect, UA JSON transports, PubSub with message security and MQTT, the Security Key Service, push certificate management.
+- `examples/quickstart` and `examples/pki`: the programs of the README and the certificates of all examples. [examples/README.md](examples/README.md) is an index by capability. The CI builds the example programs and runs their tests (job `examples`).
+
+### Changed
+
+- The example programs sign and encrypt by default, with the certificates of `examples/pki`; `-insecure` connects without security. Their flags are the same in every program. Those that have no security say so.
+- README: a quick start that is secure and is tested, with the capabilities, the evidence and the limits in short. Its lists are in [docs/features.md](docs/features.md), the comparison with other stacks in [docs/comparison.md](docs/comparison.md).
+
+### Removed
+
+- The example programs `crypto` (`security` has it), `server/server.go` (a bare uacp listener) and `server_test` (a server with obsolete security policies).
+
+### Fixed
+
+- Documentation: connection snippets in docs/security.md and docs/client-guide.md that `NewClient` or `Connect` refuses (no opt-in for policy None, no server certificate or trust list); counts and versions in docs/FEATURE-STATUS.md and docs/interop-gaps.md; a README server whose Variable was not below the Objects folder.
+- `examples/read` did not wait between retries.
+
+---
+
 ## v1.43.0
 
 **Date:** 2026-11-30
