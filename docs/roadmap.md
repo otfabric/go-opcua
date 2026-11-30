@@ -216,7 +216,9 @@ Properties of the roles (§4.4.1), with the roles granted at ActivateSession
 next to those of the RoleMapper and re-evaluated for the active sessions on
 every change; the client package `rolemgmt`; see docs/server-guide.md and
 docs/client-guide.md. Not done: persistence of the configuration (below),
-a CustomConfiguration, ledger rows against an independent stack.
+ledger rows against an independent stack. CustomConfiguration (§4.4.1, Optional)
+is TRUE with a RoleMapper; a role with vendor-specific options of its own is not
+required (Table 6).
 
 ## Phase 4: durable administration
 

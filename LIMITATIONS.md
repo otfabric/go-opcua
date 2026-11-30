@@ -299,8 +299,8 @@ behaviour you may notice, and the deviations of peers are in
   cannot be changed. Browse and Read of the role Properties are limited to
   administrators only by the `RBACAccessController` (or an own
   `AccessController`), through the RolePermissions of the nodes, not by the
-  RoleSet itself (§4.4.1). CustomConfiguration is always FALSE: no vendor-specific
-  mapping. The RoleMapper is not called again when a role changes: an active
+  RoleSet itself (§4.4.1). There are no vendor-specific configuration options next
+  to the RoleMapper, with which CustomConfiguration is TRUE. The RoleMapper is not called again when a role changes: an active
   session keeps the RoleMapper roles of its last ActivateSession. Thumbprint
   rules use SHA-1 (Part 6 §3.1.1, the hash where no SecurityPolicy
   applies). Role and GroupId rules need JWT issued tokens and read the

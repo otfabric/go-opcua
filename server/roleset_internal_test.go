@@ -122,6 +122,31 @@ func TestRoleSetDefaults(t *testing.T) {
 	require.Equal(t, false, s.Node(ns0(id.WellKnownRoleObserverCustomConfiguration)).Value().Value.Value())
 }
 
+// TestRoleSetCustomConfiguration: with a RoleMapper the assignment of the roles that
+// the server does not assign itself is vendor specific (Part 18 §4.4.1).
+func TestRoleSetCustomConfiguration(t *testing.T) {
+	t.Parallel()
+	for _, mapper := range []bool{false, true} {
+		var opts []Option
+		if mapper {
+			opts = append(opts, WithRoleMapper(DefaultRoleMapper))
+		}
+		s := newRoleSetTestServer(t, RoleManagement{}, opts...)
+		added, err := s.RoleSet().AddRole("Maintainer", "")
+		require.NoError(t, err)
+		custom := func(role *ua.NodeID) any {
+			return s.childNamed(s.Node(role), id.HasProperty, propCustomConfiguration).Value().Value.Value()
+		}
+		require.Equal(t, mapper, custom(ua.RoleObserver.NodeID()))
+		require.Equal(t, mapper, custom(added))
+		for _, role := range s.RoleSet().Roles() {
+			if n := s.childNamed(s.Node(role.NodeID), id.HasProperty, propCustomConfiguration); role.Fixed && n != nil {
+				require.Equal(t, false, n.Value().Value.Value(), role.BrowseName.Name)
+			}
+		}
+	}
+}
+
 func TestRoleSetIdentities(t *testing.T) {
 	t.Parallel()
 	s := newRoleSetTestServer(t, RoleManagement{MaxEntries: 2})
