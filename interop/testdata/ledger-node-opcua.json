@@ -3389,11 +3389,9 @@
     {
       "capability": "discovery.find-servers-uri",
       "direction": "go-client-to-node-opcua-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestNodeOpcuaServer_Units",
       "case": "coverage/discovery.find-servers-uri/go-client-to-node-opcua-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3418,11 +3416,9 @@
     {
       "capability": "session.client.keep-alive",
       "direction": "go-client-to-node-opcua-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestNodeOpcuaServer_Units",
       "case": "coverage/session.client.keep-alive/go-client-to-node-opcua-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3434,11 +3430,9 @@
     {
       "capability": "read.structure",
       "direction": "go-client-to-node-opcua-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestNodeOpcuaServer_Units",
       "case": "coverage/read.structure/go-client-to-node-opcua-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3450,11 +3444,9 @@
     {
       "capability": "subscription.client.structure",
       "direction": "go-client-to-node-opcua-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestNodeOpcuaServer_Units",
       "case": "coverage/subscription.client.structure/go-client-to-node-opcua-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3466,11 +3458,9 @@
     {
       "capability": "subscription.client.index-range",
       "direction": "go-client-to-node-opcua-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestNodeOpcuaServer_Units",
       "case": "coverage/subscription.client.index-range/go-client-to-node-opcua-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3496,11 +3486,9 @@
     {
       "capability": "subscription.client.get-monitored-items",
       "direction": "go-client-to-node-opcua-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestNodeOpcuaServer_Units",
       "case": "coverage/subscription.client.get-monitored-items/go-client-to-node-opcua-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3512,11 +3500,9 @@
     {
       "capability": "subscription.client.resend-data",
       "direction": "go-client-to-node-opcua-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestNodeOpcuaServer_Units",
       "case": "coverage/subscription.client.resend-data/go-client-to-node-opcua-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {

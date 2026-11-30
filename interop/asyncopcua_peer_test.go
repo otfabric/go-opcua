@@ -20,6 +20,7 @@ import (
 	"net"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -1290,11 +1291,19 @@ func TestGoServer_AsyncOpcuaClient_Units(t *testing.T) {
 // async-opcua server (units_c2peer_test.go).
 func TestAsyncOpcuaServer_Units(t *testing.T) {
 	h := startAsyncOpcuaServer(t)
+	// The CurrentTime in the ServerStatus of async-opcua 0.19.0 is of the start of
+	// the server, some milliseconds before the StartTime.
 	t.Run("coverage/discovery.find-servers-uri/go-client-to-async-opcua-server", func(t *testing.T) { assertFindServersURI(t, h.endpoint) })
 	t.Run("coverage/session.client.keep-alive/go-client-to-async-opcua-server", func(t *testing.T) { assertSessionKeepAlive(t, h.endpoint) })
-	t.Run("coverage/read.structure/go-client-to-async-opcua-server", func(t *testing.T) { assertReadStructure(t, h.endpoint) })
-	t.Run("coverage/subscription.client.structure/go-client-to-async-opcua-server", func(t *testing.T) { assertMonitorStructure(t, h.endpoint) })
-	t.Run("coverage/subscription.client.index-range/go-client-to-async-opcua-server", func(t *testing.T) { assertMonitorIndexRange(t, h.endpoint) })
+	t.Run("coverage/read.structure/go-client-to-async-opcua-server", func(t *testing.T) { readStructure(t, h.endpoint, time.Second) })
+	t.Run("coverage/subscription.client.structure/go-client-to-async-opcua-server", func(t *testing.T) { monitorStructure(t, h.endpoint, time.Second) })
+	t.Run("coverage/subscription.client.index-range/go-client-to-async-opcua-server", func(t *testing.T) {
+		monitorIndexRange(t, h.endpoint, func(t *testing.T, answer any) {
+			if v, ok := answer.([]int32); ok && slices.Equal(v, []int32{-1}) {
+				t.Skipf("async-opcua 0.19.0 deviation: a MonitoredItem applies the IndexRange to the elements it selected: 1:2 reports %v", v)
+			}
+		})
+	})
 	t.Run("coverage/subscription.client.multiple/go-client-to-async-opcua-server", func(t *testing.T) { assertMultipleSubscriptions(t, h.endpoint) })
 	t.Run("coverage/subscription.client.get-monitored-items/go-client-to-async-opcua-server", func(t *testing.T) { assertGetMonitoredItems(t, h.endpoint) })
 	t.Run("coverage/subscription.client.resend-data/go-client-to-async-opcua-server", func(t *testing.T) { assertResendData(t, h.endpoint) })

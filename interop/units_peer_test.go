@@ -368,6 +368,11 @@ func (p unitPeer) assertFullArrayOnly(t *testing.T) {
 // that keeps two of them, or more, outstanding (ConformanceUnit Subscription
 // Publish Basic), and answers them.
 func (p unitPeer) assertPublishQueue(t *testing.T) {
+	p.publishQueue(t, nil)
+}
+
+func (p unitPeer) publishQueue(t *testing.T, known peerAnswer) {
+	t.Helper()
 	requireAdapterOp(t, p.env, p.image, "subscribe")
 	endpoint, srv := startGoServerWithOptions(t)
 	ns := unitsNamespace(t, srv)
@@ -409,6 +414,7 @@ func (p unitPeer) assertPublishQueue(t *testing.T) {
 		t.Fatalf("subscribe: serviceResult=%s error=%s: %s", result.ServiceResult, result.Error, result.Results)
 	}
 	if queued < 2 {
+		known.check(t, queued)
 		t.Errorf("%d Publish requests of the peer were queued at most, want 2 or more", queued)
 	}
 	t.Logf("%d Publish requests queued at most", queued)

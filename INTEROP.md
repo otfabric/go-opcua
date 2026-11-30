@@ -536,6 +536,8 @@ What async-opcua 0.19 does not provide is `unsupported` in the ledger, declared 
 - No `EventQueueOverflowEventType` event when an event queue overflows (`event.queue-overflow` C→ is `unsupported`).
 - Under trigger `StatusValueTimestamp` a SourceTimestamp change is reported inside a deadband, and a percent-deadband change of exactly the deadband is reported (floating point); both are logged, not asserted, by `TestAsyncOpcuaServer_DataChangeFilter`.
 - A Write with a SourceTimestamp is accepted (as Milo does), logged by `TestAsyncOpcuaServer_WriteEncodingMask`.
+- The IndexRange of a MonitoredItem is applied twice: `1:2` of `[0 1 -1 …]` reports `[-1]` (`subscription.client.index-range` C→ is `unsupported`).
+- The CurrentTime in the ServerStatus Structure is of the start of the server and some milliseconds before its StartTime; the assertions of `read.structure` and `subscription.client.structure` leave it a second.
 - Certificates are trusted by exact match only (no CA chains): the v0.20.0 test PKI lists the go-opcua consumer certificate in the async-opcua server's trust list.
 - `MaxByteStringLength` is 65535, so `TestAsyncOpcuaServer_ChunkedSecureMessages` writes and reads three ByteStrings of that size in one request (the messages are still split into four chunks).
 
@@ -586,6 +588,7 @@ What opcua-asyncio does not provide is `unsupported` in the ledger and skipped o
 
 - TimestampsToReturn is ignored for Read and monitored items (both timestamps are always returned).
 - IndexRange is ignored on Read (a scalar answers `Good`, a subset returns the whole array).
+- IndexRange is ignored by a MonitoredItem too; GetMonitoredItems and ResendData answer `Bad_NothingToDo`; the client keeps one Publish request outstanding for a Subscription.
 - A Write with a SourceTimestamp is accepted (`Good`), as Milo, async-opcua and node-opcua do.
 - Write to an unknown node answers `Bad_UserAccessDenied`, Browse of an unknown node `Bad_NodeIdInvalid` (want `Bad_NodeIdUnknown`).
 - Browse ignores RequestedMaxReferencesPerNode, so there is no ContinuationPoint for BrowseNext or its release.

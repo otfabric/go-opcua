@@ -148,6 +148,7 @@
      "note": "User token policies, security policies and modes (None only by explicit opt-in), trusted CAs, the handling of unknown certificates and accepting any valid certificate are options."},
     {"role": "server", "unit": "Security Default ApplicationInstance Certificate", "status": "evidenced",
      "tests": ["server:TestDefaultCertificateCreated", "server:TestDefaultCertificateApplicationURI", "server:TestDefaultCertificateRefused", "server:TestDefaultCertificateRestart", "conformance/security:TestSecurity_DefaultCertificate"],
+     "ledger": ["security.default-certificate|open62541-client-to-go-server", "security.default-certificate|milo-client-to-go-server", "security.default-certificate|asyncua-client-to-go-server", "security.default-certificate|async-opcua-client-to-go-server", "security.default-certificate|dotnet-client-to-go-server"],
      "docs": ["docs/security.md#default-certificate"],
      "note": "WithDefaultCertificate creates a self-signed ApplicationInstanceCertificate of Part 6 §6.2.2 on the first start and reads it on the next ones; docs/security.md tells how to install it. The files are the application's choice, so a server without the option has none."},
     {"role": "server", "unit": "Security ECC Policy", "status": "evidenced",

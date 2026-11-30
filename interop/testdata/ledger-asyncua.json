@@ -3304,11 +3304,11 @@
     {
       "capability": "subscription.server.publish-queue",
       "direction": "asyncua-client-to-go-server",
-      "status": "unverified",
+      "status": "unsupported",
       "test": "TestGoServer_AsyncuaClient_Units",
       "case": "coverage/subscription.server.publish-queue/asyncua-client-to-go-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed, unsupported with the recorded answer if the stack does not conform (its sources were not read)",
+      "reason": "the asyncua 2.1.0 client has one Publish request outstanding for a Subscription, so the queue of the server does not get a second one",
+      "nextAction": "the case skips with the asyncua 2.1.0 deviation; promote the row to verified when a pinned asyncua release keeps more outstanding",
       "fixture": "baseline"
     },
     {
@@ -3334,11 +3334,9 @@
     {
       "capability": "security.default-certificate",
       "direction": "asyncua-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_AsyncuaClient_DefaultCertificate",
       "case": "coverage/security.default-certificate/asyncua-client-to-go-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3358,11 +3356,9 @@
     {
       "capability": "discovery.find-servers-uri",
       "direction": "go-client-to-asyncua-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestAsyncuaServer_Units",
       "case": "coverage/discovery.find-servers-uri/go-client-to-asyncua-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed, unsupported with the recorded answer if the stack does not conform (its sources were not read)",
       "fixture": "baseline"
     },
     {
@@ -3374,11 +3370,9 @@
     {
       "capability": "discovery.watch-servers",
       "direction": "go-client-to-asyncua-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestAsyncuaServer_WatchServers",
       "case": "coverage/discovery.watch-servers/go-client-to-asyncua-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3390,11 +3384,9 @@
     {
       "capability": "session.client.keep-alive",
       "direction": "go-client-to-asyncua-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestAsyncuaServer_Units",
       "case": "coverage/session.client.keep-alive/go-client-to-asyncua-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed, unsupported with the recorded answer if the stack does not conform (its sources were not read)",
       "fixture": "baseline"
     },
     {
@@ -3406,11 +3398,9 @@
     {
       "capability": "read.structure",
       "direction": "go-client-to-asyncua-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestAsyncuaServer_Units",
       "case": "coverage/read.structure/go-client-to-asyncua-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed, unsupported with the recorded answer if the stack does not conform (its sources were not read)",
       "fixture": "baseline"
     },
     {
@@ -3422,11 +3412,9 @@
     {
       "capability": "subscription.client.structure",
       "direction": "go-client-to-asyncua-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestAsyncuaServer_Units",
       "case": "coverage/subscription.client.structure/go-client-to-asyncua-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed, unsupported with the recorded answer if the stack does not conform (its sources were not read)",
       "fixture": "baseline"
     },
     {
@@ -3438,11 +3426,11 @@
     {
       "capability": "subscription.client.index-range",
       "direction": "go-client-to-asyncua-server",
-      "status": "unverified",
+      "status": "unsupported",
       "test": "TestAsyncuaServer_Units",
       "case": "coverage/subscription.client.index-range/go-client-to-asyncua-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed, unsupported with the recorded answer if the stack does not conform (its sources were not read)",
+      "reason": "a MonitoredItem ignores the IndexRange: 1:2 reported the whole array [0 1 -1 2147483647 -2147483648 -123456789]",
+      "nextAction": "the case skips with the asyncua 2.1.0 deviation; promote the row to verified when a pinned asyncua release fixes it",
       "fixture": "baseline"
     },
     {
@@ -3468,11 +3456,11 @@
     {
       "capability": "subscription.client.get-monitored-items",
       "direction": "go-client-to-asyncua-server",
-      "status": "unverified",
+      "status": "unsupported",
       "test": "TestAsyncuaServer_Units",
       "case": "coverage/subscription.client.get-monitored-items/go-client-to-asyncua-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed, unsupported with the recorded answer if the stack does not conform (its sources were not read)",
+      "reason": "Call of GetMonitoredItems of the Server Object answers BadNothingToDo: the Method has no implementation",
+      "nextAction": "the case skips with the asyncua 2.1.0 deviation; promote the row to verified when a pinned asyncua release implements it",
       "fixture": "baseline"
     },
     {
@@ -3484,11 +3472,11 @@
     {
       "capability": "subscription.client.resend-data",
       "direction": "go-client-to-asyncua-server",
-      "status": "unverified",
+      "status": "unsupported",
       "test": "TestAsyncuaServer_Units",
       "case": "coverage/subscription.client.resend-data/go-client-to-asyncua-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed, unsupported with the recorded answer if the stack does not conform (its sources were not read)",
+      "reason": "Call of ResendData of the Server Object answers BadNothingToDo: the Method has no implementation",
+      "nextAction": "the case skips with the asyncua 2.1.0 deviation; promote the row to verified when a pinned asyncua release implements it",
       "fixture": "baseline"
     },
     {

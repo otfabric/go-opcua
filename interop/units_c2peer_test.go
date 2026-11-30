@@ -181,8 +181,21 @@ func assertSessionKeepAlive(t *testing.T, endpoint string) {
 	}
 }
 
-// checkServerStatus checks a ServerStatusDataType of a running server.
-func checkServerStatus(t *testing.T, v *ua.Variant) {
+// peerAnswer is told of an answer that the specification does not have before the
+// test fails for it: it skips for exactly the answer that the ledger has for the
+// peer. nil has none.
+type peerAnswer func(t *testing.T, answer any)
+
+func (known peerAnswer) check(t *testing.T, answer any) {
+	t.Helper()
+	if known != nil {
+		known(t, answer)
+	}
+}
+
+// checkServerStatus checks a ServerStatusDataType of a running server, whose
+// CurrentTime may be the slack before its StartTime.
+func checkServerStatus(t *testing.T, v *ua.Variant, slack time.Duration) {
 	t.Helper()
 	if v == nil {
 		t.Fatal("no ServerStatus")
@@ -195,7 +208,7 @@ func checkServerStatus(t *testing.T, v *ua.Variant) {
 	if !ok {
 		t.Fatalf("ServerStatus is a %T (%v)", eo.Value, eo.TypeID)
 	}
-	if st.State != ua.ServerStateRunning || st.StartTime.IsZero() || st.CurrentTime.Before(st.StartTime) || st.BuildInfo == nil {
+	if st.State != ua.ServerStateRunning || st.StartTime.IsZero() || st.CurrentTime.Before(st.StartTime.Add(-slack)) || st.BuildInfo == nil {
 		t.Errorf("ServerStatus %+v", st)
 	}
 }
@@ -204,12 +217,17 @@ func checkServerStatus(t *testing.T, v *ua.Variant) {
 // nested BuildInfo (ConformanceUnit Attribute Client Read Complex).
 func assertReadStructure(t *testing.T, endpoint string) {
 	t.Helper()
+	readStructure(t, endpoint, 0)
+}
+
+func readStructure(t *testing.T, endpoint string, slack time.Duration) {
+	t.Helper()
 	c := dialClient(t, endpoint)
 	dv, err := c.ReadValue(shortTestCtx(t), ua.NewNumericNodeID(0, id.ServerServerStatus))
 	if err != nil || dv.Status != ua.StatusOK {
 		t.Fatalf("Read ServerStatus: %v %+v", err, dv)
 	}
-	checkServerStatus(t, dv.Value)
+	checkServerStatus(t, dv.Value, slack)
 }
 
 // monitorNode monitors the Value of node in a new subscription.
@@ -238,16 +256,26 @@ func monitorNode(t *testing.T, c *opcua.Client, node *ua.NodeID, indexRange stri
 // Monitor Client Complex Value).
 func assertMonitorStructure(t *testing.T, endpoint string) {
 	t.Helper()
+	monitorStructure(t, endpoint, 0)
+}
+
+func monitorStructure(t *testing.T, endpoint string, slack time.Duration) {
+	t.Helper()
 	c := dialClient(t, endpoint)
 	_, ch := monitorNode(t, c, ua.NewNumericNodeID(0, id.ServerServerStatus), "", 200*time.Millisecond)
 	dcn := collectDataChange(t, ch, 1, 20*time.Second)
-	checkServerStatus(t, dcn.MonitoredItems[0].Value.Value)
+	checkServerStatus(t, dcn.MonitoredItems[0].Value.Value, slack)
 }
 
 // assertMonitorIndexRange: a MonitoredItem with an IndexRange reports the
 // elements it selects, after a Write of the array too (ConformanceUnit Monitor
 // Client by Index; Part 4 §7.27).
 func assertMonitorIndexRange(t *testing.T, endpoint string) {
+	t.Helper()
+	monitorIndexRange(t, endpoint, nil)
+}
+
+func monitorIndexRange(t *testing.T, endpoint string, known peerAnswer) {
 	t.Helper()
 	c := dialClient(t, endpoint)
 	ctx, nsIdx := findNS(t, c)
@@ -261,6 +289,7 @@ func assertMonitorIndexRange(t *testing.T, endpoint string) {
 			t.Fatalf("notification without a value: %v", v.Status)
 		}
 		if got, ok := v.Value.Value().([]int32); !ok || !slices.Equal(got, want) {
+			known.check(t, v.Value.Value())
 			t.Fatalf("notification of [1:2]: %v, want %v", v.Value.Value(), want)
 		}
 	}
@@ -331,6 +360,11 @@ func assertMultipleSubscriptions(t *testing.T, endpoint string) {
 // handles of the items of a subscription (Part 5 §9.1).
 func assertGetMonitoredItems(t *testing.T, endpoint string) {
 	t.Helper()
+	getMonitoredItems(t, endpoint, nil)
+}
+
+func getMonitoredItems(t *testing.T, endpoint string, known peerAnswer) {
+	t.Helper()
 	c := dialClient(t, endpoint)
 	_, nsIdx := findNS(t, c)
 	ctx := shortTestCtx(t)
@@ -353,6 +387,7 @@ func assertGetMonitoredItems(t *testing.T, endpoint string) {
 	}
 	out, err := sub.GetMonitoredItems(ctx)
 	if err != nil {
+		known.check(t, err)
 		t.Fatalf("GetMonitoredItems: %v", err)
 	}
 	if len(out.ServerHandles) != 2 || len(out.ClientHandles) != 2 {
@@ -368,6 +403,11 @@ func assertGetMonitoredItems(t *testing.T, endpoint string) {
 // assertResendData: after ResendData the server sends the value of a
 // MonitoredItem again although it did not change (Part 5 §9.2).
 func assertResendData(t *testing.T, endpoint string) {
+	t.Helper()
+	resendData(t, endpoint, nil)
+}
+
+func resendData(t *testing.T, endpoint string, known peerAnswer) {
 	t.Helper()
 	c := dialClient(t, endpoint)
 	_, nsIdx := findNS(t, c)
@@ -388,6 +428,7 @@ func assertResendData(t *testing.T, endpoint string) {
 	case <-time.After(time.Second):
 	}
 	if err := sub.ResendData(shortTestCtx(t)); err != nil {
+		known.check(t, err)
 		t.Fatalf("ResendData: %v", err)
 	}
 	if v := value(); v != int32(-123456789) {

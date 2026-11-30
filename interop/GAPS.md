@@ -9,22 +9,13 @@ Pinned opcua-interop version: **v0.20.0**
 - `deferred`: 52
 - `not-applicable`: 94
 - `unsupported`: 285
-- `unverified`: 7
-- `verified`: 566
+- `verified`: 573
 
 ## Unverified by reason
 
-- `test-not-run`: 7
 
 ## Unverified rows
 
 | Capability | Dir | Reason | Next action |
 |---|:---:|---|---|
-| `read.structure` | C→M | `test-not-run` | runs on the next Interop workflow; verified once it passed |
-| `security.default-certificate` | M→S | `test-not-run` | runs on the next Interop workflow; verified once it passed |
-| `security.default-certificate` | O→S | `test-not-run` | runs on the next Interop workflow; verified once it passed |
-| `subscription.client.get-monitored-items` | C→M | `test-not-run` | runs on the next Interop workflow; verified once it passed |
-| `subscription.client.resend-data` | C→M | `test-not-run` | runs on the next Interop workflow; verified once it passed |
-| `subscription.client.structure` | C→M | `test-not-run` | runs on the next Interop workflow; verified once it passed |
-| `subscription.server.publish-queue` | M→S | `test-not-run` | runs on the next Interop workflow; verified once it passed |
 

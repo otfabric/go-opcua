@@ -982,7 +982,13 @@ func TestGoServer_AsyncuaClient_Units(t *testing.T) {
 	t.Run("coverage/session.parallel/asyncua-client-to-go-server", p.assertParallelSessions)
 	t.Run("coverage/subscription.semantics-changed/asyncua-client-to-go-server", p.assertSemanticsChanged)
 	t.Run("coverage/write.full-array-only/asyncua-client-to-go-server", p.assertFullArrayOnly)
-	t.Run("coverage/subscription.server.publish-queue/asyncua-client-to-go-server", p.assertPublishQueue)
+	t.Run("coverage/subscription.server.publish-queue/asyncua-client-to-go-server", func(t *testing.T) {
+		p.publishQueue(t, func(t *testing.T, answer any) {
+			if answer == uint32(1) {
+				asyncuaDeviation(t, "the client has one Publish request outstanding for a Subscription")
+			}
+		})
+	})
 	t.Run("coverage/security.role-permissions/asyncua-client-to-go-server", p.assertRolePermissions)
 	t.Run("coverage/info.views-folder/asyncua-client-to-go-server", p.assertViewsFolder)
 	t.Run("coverage/info.locations/asyncua-client-to-go-server", p.assertLocations)
@@ -999,10 +1005,31 @@ func TestAsyncuaServer_Units(t *testing.T) {
 	t.Run("coverage/session.client.keep-alive/go-client-to-asyncua-server", func(t *testing.T) { assertSessionKeepAlive(t, h.endpoint) })
 	t.Run("coverage/read.structure/go-client-to-asyncua-server", func(t *testing.T) { assertReadStructure(t, h.endpoint) })
 	t.Run("coverage/subscription.client.structure/go-client-to-asyncua-server", func(t *testing.T) { assertMonitorStructure(t, h.endpoint) })
-	t.Run("coverage/subscription.client.index-range/go-client-to-asyncua-server", func(t *testing.T) { assertMonitorIndexRange(t, h.endpoint) })
+	t.Run("coverage/subscription.client.index-range/go-client-to-asyncua-server", func(t *testing.T) {
+		monitorIndexRange(t, h.endpoint, func(t *testing.T, answer any) {
+			if v, ok := answer.([]int32); ok && len(v) == 6 {
+				asyncuaDeviation(t, "a MonitoredItem ignores the IndexRange: 1:2 reports the whole array %v", v)
+			}
+		})
+	})
 	t.Run("coverage/subscription.client.multiple/go-client-to-asyncua-server", func(t *testing.T) { assertMultipleSubscriptions(t, h.endpoint) })
-	t.Run("coverage/subscription.client.get-monitored-items/go-client-to-asyncua-server", func(t *testing.T) { assertGetMonitoredItems(t, h.endpoint) })
-	t.Run("coverage/subscription.client.resend-data/go-client-to-asyncua-server", func(t *testing.T) { assertResendData(t, h.endpoint) })
+	t.Run("coverage/subscription.client.get-monitored-items/go-client-to-asyncua-server", func(t *testing.T) {
+		getMonitoredItems(t, h.endpoint, noAsyncuaMethod("GetMonitoredItems"))
+	})
+	t.Run("coverage/subscription.client.resend-data/go-client-to-asyncua-server", func(t *testing.T) {
+		resendData(t, h.endpoint, noAsyncuaMethod("ResendData"))
+	})
+}
+
+// noAsyncuaMethod is the answer of a Method of the Server Object that asyncua
+// does not implement.
+func noAsyncuaMethod(name string) peerAnswer {
+	return func(t *testing.T, answer any) {
+		t.Helper()
+		if err, ok := answer.(error); ok && errors.Is(err, ua.StatusBadNothingToDo) {
+			asyncuaDeviation(t, "the Method %s of the Server Object has no implementation: %v", name, err)
+		}
+	}
 }
 
 // TestAsyncuaServer_WatchServers: WatchServers at the opcua-asyncio server, which
