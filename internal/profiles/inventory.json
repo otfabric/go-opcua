@@ -466,7 +466,7 @@
      "tests": [".:TestClientCancel", ".:TestRequestHandle", "server:TestCancel_AnswersCancelledPublishRequest"],
      "note": "Client.Cancel cancels the outstanding requests of the requestHandle of WithRequestHandle. No ledger row."},
     {"role": "client", "unit": "Session Client Detect Shutdown", "status": "evidenced",
-     "tests": [".:TestServerShutdownDisconnects", ".:TestServerShutdownWithoutReconnect", ".:TestServerStateOtherStates"],
+     "tests": ["conformance/session:TestSession_ServerShutdown", ".:TestServerShutdownDisconnects", ".:TestServerShutdownWithoutReconnect", ".:TestServerStateOtherStates"],
      "note": "Opt in (MonitorServerState): the State is read every interval; in Shutdown the client closes its Session and SecureChannel and reconnects with slow retry logic. No ledger row."},
     {"role": "client", "unit": "Session Client General Service Behaviour", "status": "evidenced",
      "tests": ["conformance:TestServiceFault_ReturnsError", ".:TestBatchHelpersCheckResultCount", ".:TestCloneRequest_KeepsRequestHeader"],

@@ -1191,6 +1191,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - `TestServerShutdownDisconnects`, `…WithoutReconnect`, `…CloseWhileWaiting` and `…WithPendingError`, `TestServerStateOtherStates`, `…HandlerCloses`, `…ReadLost`, `…StillShutDownUnknown`, `…OfLeftSession` and `…StepStops`, `TestReconnectPause`, `TestEstimatedReturnTimeShutdown`, `…Limit` and `…ConnectionLost`, `TestEstimatedReturnWait` (package `opcua`): the client and the state of the server.
 - `TestClientCancel` (opc.tcp, opc.https, opc.wss with UA JSON), `TestClientCancelNotConnected` and `TestRequestHandle` (package `opcua`).
 - `TestImpersonate`, `TestImpersonateReconnect`, `TestImpersonateNotAnswered`, `TestImpersonateResponses`, `TestImpersonateRenewal`, `TestImpersonateSourceFails`, `TestImpersonateConcurrent`, `TestImpersonateDuringActivation`, `TestImpersonateSessionLeft`, `TestImpersonateEphemeralKey`, `TestImpersonateErrors`, `TestUserTokenPolicyFor`, `TestCreateSessionForFails` and `TestActivateSessionNotSent` (package `opcua`), `TestECC_Impersonate` (`conformance/security`).
+- `TestSession_ServerShutdown` (`conformance/session`).
 - `TestNetworkBrowser`, `TestNetworkBrowserEvents` and `TestNewNetworkBrowser` (package `opcua`), `TestListenNames`, `TestDiscoveryURL` and `FuzzDiscoveryURL` (`internal/mdns`).
 
 ---
