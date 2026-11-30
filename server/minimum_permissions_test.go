@@ -146,6 +146,29 @@ func TestMinimumPermissions_NamespaceZero(t *testing.T) {
 	require.Equal(t, ua.StatusBadUserAccessDenied, s.checkRolePermission(&session{roles: []*ua.NodeID{ua.RoleAnonymous.NodeID()}}, m.ID(), ua.PermissionTypeCall))
 }
 
+// TestMinimumPermissions_NotWritable: no Client can change the RolePermissions of
+// a node of namespace 0, which the minimum requirements of the standard NodeSet
+// are of (Part 6 §F.3), or make them writable, unless the program sets a WriteMask
+// (Part 3 §5.2.7, §5.2.9).
+func TestMinimumPermissions_NotWritable(t *testing.T) {
+	s := newPushServer(t, PushManagement{}, WithPubSub(nil))
+	require.NotNil(t, s.PubSub())
+	require.NoError(t, s.buildPubSubModel())
+	ns, err := s.Namespace(0)
+	require.NoError(t, err)
+	nodes := 0
+	for i := range DefaultNodePermissions {
+		if s.Node(ns0(i)) == nil {
+			continue
+		}
+		nodes++
+		for _, attr := range []ua.AttributeID{ua.AttributeIDRolePermissions, ua.AttributeIDAccessRestrictions, ua.AttributeIDWriteMask} {
+			require.Equal(t, ua.StatusBadNotWritable, attributeWritable(ns, ns0(i), attr), "i=%d %s", i, attr)
+		}
+	}
+	require.Greater(t, nodes, 500)
+}
+
 // TestMinimumRestrictions: the AccessRestrictions of a NodeSet "are the minimum
 // required ... shall not have that restriction removed" (Part 6 §F.3), by a null
 // value, for which the default of the namespace applies (Part 3 §5.2.11), or
