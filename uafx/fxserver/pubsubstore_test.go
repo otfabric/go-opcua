@@ -563,4 +563,24 @@ func TestPubSubStoreReenableFails(t *testing.T) {
 		require.Equal(t, want.n, on, n)
 		require.Equal(t, want.conn, conn, n)
 	}
+	// The store refuses to enable what the call enables, and then its roll back.
+	interval := func() float64 {
+		return f.srv.PubSub().Configuration().Connections[0].WriterGroups[0].PublishingInterval
+	}
+	before := interval()
+	for n := 1; interval() == before; n++ {
+		require.Less(t, n, 10)
+		w.fail(n, 3)
+		r := f.fullRequest(fmt.Sprint("R", n))
+		r.ConnectionEndpointConfigurations[0].CommunicationLinks.DataSetReaderRef = ref(refReader, 0, 0, 0)
+		cfg := config()
+		cfg.Connections[0].Enabled = false
+		cfg.Connections[0].WriterGroups[0].PublishingInterval += float64(n)
+		r.CommunicationConfigurations[0] = &uafx.PubSubCommunicationConfiguration{PubSubConfiguration: cfg, ConfigurationReferences: []*ua.PubSubConfigurationRefDataType{
+			ref(ua.PubSubConfigurationRefMaskElementModify|refConn, 0, 0, 0), ref(ua.PubSubConfigurationRefMaskElementModify|refWG, 0, 0, 0),
+			ref(ua.PubSubConfigurationRefMaskElementModify|refWriter, 0, 0, 0), ref(ua.PubSubConfigurationRefMaskElementModify|refReader, 0, 0, 0)}}
+		require.Equal(t, ua.StatusUncertain, f.establish(t, r).Status)
+		w.fail(0, 0)
+		enabled()
+	}
 }

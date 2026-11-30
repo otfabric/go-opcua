@@ -207,8 +207,8 @@ func (s *Server) closePubSub() {
 	if s.cfg.pubsub == nil || s.ps.rt == nil {
 		return
 	}
+	s.ps.background.Lock() // what is in progress ends before
 	s.ps.closed.Store(true)
-	s.ps.background.Lock() // what is in progress
 	s.ps.background.Unlock()
 	if t := s.ps.settling.Load(); t != nil {
 		t.Stop()

@@ -113,9 +113,16 @@ behaviour you may notice, and the deviations of peers are in
   implements UAFX, so it is tested against go-opcua only (see [docs/uafx.md](docs/uafx.md#limits)).
 - Time-scheduled Ethernet (TSN) and AMQP over WebSockets.
 - The PubSubConfiguration file (Part 14 §9.1.3.7): CloseAndUpdate refuses
-  SubscribedDataSets (Bad_NotSupported). The ConfigurationVersion (§9.1.3.2, §9.1.3.7.6) does
-  not follow changes made on the runtime directly (`Server.PubSub()`) and the
-  Methods of the Security Key Service. A change of SecurityGroups or push targets is
+  SubscribedDataSets (Bad_NotSupported). The ConfigurationVersion (§9.1.3.2, §6.2.12.4)
+  follows a change made directly on the runtime (`Server.PubSub()`), the `KeyService` or
+  the `KeyPusher` soon after it, when the store has it: a client may read the new
+  configuration with the version before, and a crash may lose the change. A
+  direct change is not refused when the versions are exhausted: it keeps the last one until
+  a restart, and the same is true of one that the store refuses as not valid, until it is. A
+  Method of the Security Key Service stands when the store of the PubSub configuration
+  cannot be written: the version follows when it can. SecurityGroups that an application
+  adds after `Start` give the configuration another version at each start. A change of
+  SecurityGroups or push targets by CloseAndUpdate is
   written to the store of the PubSub configuration and then to those of the SKS
   (`pubsub/sksstore`): a crash between the two leaves the first one only, and a write
   of the SKS that fails is settled in the background, when a restart may still have
@@ -173,8 +180,7 @@ behaviour you may notice, and the deviations of peers are in
   readers; not the SecurityGroups and PubSubKeyPushTargets
   (`pubsub/sksstore` keeps those), their keys, and not the ID reservations of ReserveIds, which end with their
   session (§9.1.3.7.5). A change made on the runtime directly
-  (`Server.PubSub()`) is written with the next change made through the
-  server, or by `Server.PersistPubSubConfiguration`. A component another
+  (`Server.PubSub()`) is written soon after it. A component another
   mechanism adds below a component a UAFX EstablishConnections call created
   is persisted by neither store (docs/uafx.md). A restored secured group
   gates its SecurityGroup until a newer key is current, so a SecurityGroup
