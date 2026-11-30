@@ -240,6 +240,8 @@ func TestHTTPSBadResponses(t *testing.T) {
 			hj, _ := w.(http.Hijacker)
 			c, _, _ := hj.Hijack()
 			_ = c.Close()
+		case 5:
+			w.WriteHeader(http.StatusServiceUnavailable)
 		}
 	})
 	sc, errCh := newHTTPSTestChannel(t, peer)
@@ -259,6 +261,12 @@ func TestHTTPSBadResponses(t *testing.T) {
 	mode.Store(4)
 	err := sc.SendRequest(ctx, &ua.ReadRequest{}, nil, h)
 	require.ErrorIs(t, err, io.EOF, "a response cut short is a lost connection")
+	require.ErrorIs(t, <-errCh, io.EOF)
+
+	mode.Store(5)
+	err = sc.SendRequest(ctx, &ua.ReadRequest{}, nil, h)
+	require.ErrorIs(t, err, io.EOF, "a server that is closing is a lost connection")
+	require.ErrorContains(t, err, "503")
 	require.ErrorIs(t, <-errCh, io.EOF)
 
 	// A request this library does not know cannot be sent.

@@ -495,7 +495,16 @@ func (s *SecureChannel) postHTTPS(ctx context.Context, body []byte) ([]byte, err
 	if err != nil {
 		return nil, &lostError{err}
 	}
-	if resp.StatusCode != http.StatusOK {
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusServiceUnavailable:
+		// The server is closing, or it took the connection of this request
+		// for closed (RFC 9110 §15.6.4: "unable to handle the request").
+		// Nothing has answered a Publish request, so it is a lost
+		// connection, as it is for a WebSocket: the publish loop waits for
+		// a recovery.
+		return nil, &lostError{fmt.Errorf("HTTP status %s", resp.Status)}
+	default:
 		return nil, fmt.Errorf("%w: HTTP status %s", ua.StatusBadCommunicationError, resp.Status)
 	}
 	if len(b) > MaxHTTPSMessageSize {
