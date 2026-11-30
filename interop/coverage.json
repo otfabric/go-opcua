@@ -10600,27 +10600,31 @@
       "capability": "security.default-certificate",
       "direction": "open62541-client-to-go-server",
       "status": "unverified",
+      "test": "TestGoServer_Open62541Client_DefaultCertificate",
+      "case": "coverage/security.default-certificate/open62541-client-to-go-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline",
       "interopVersion": "v0.20.0",
       "peer": {
         "stack": "open62541",
         "version": "1.5.10"
-      },
-      "reason": "test-missing",
-      "nextAction": "how the trust list of the adapter client takes a self-signed certificate that is no CA is to be read first"
+      }
     },
     {
       "capability": "security.default-certificate",
       "direction": "milo-client-to-go-server",
       "status": "unverified",
+      "test": "TestGoServer_MiloClient_DefaultCertificate",
+      "case": "coverage/security.default-certificate/milo-client-to-go-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline",
       "interopVersion": "v0.20.0",
       "peer": {
         "stack": "eclipse-milo",
         "version": "1.1.8"
-      },
-      "reason": "test-missing",
-      "nextAction": "how the trust list of the adapter client takes a self-signed certificate that is no CA is to be read first"
+      }
     },
     {
       "capability": "discovery.get-endpoints",

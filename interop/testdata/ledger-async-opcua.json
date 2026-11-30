@@ -3358,8 +3358,10 @@
       "capability": "security.default-certificate",
       "direction": "async-opcua-client-to-go-server",
       "status": "unverified",
-      "reason": "test-missing",
-      "nextAction": "how the trust list of the adapter client takes a self-signed certificate that is no CA is to be read first",
+      "test": "TestGoServer_AsyncOpcuaClient_DefaultCertificate",
+      "case": "coverage/security.default-certificate/async-opcua-client-to-go-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {

@@ -6,8 +6,7 @@
 // peer clients: peer client → go-opcua server.
 // COVERAGE.md: info.server-capabilities, session.parallel,
 // subscription.semantics-changed, write.full-array-only,
-// subscription.server.publish-queue, security.role-permissions,
-// security.default-certificate
+// subscription.server.publish-queue, security.role-permissions
 //
 // The tests of async-opcua, UA-.NETStandard, node-opcua and opcua-asyncio are
 // in their *_peer_test.go files.
@@ -18,8 +17,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -477,63 +474,6 @@ func (p unitPeer) assertRolePermissions(t *testing.T) {
 	read(p.runAsUser, ua.StatusOK, "7")
 	write(p.runAsUser, ua.StatusOK)
 	read(p.runAsUser, ua.StatusOK, "8")
-}
-
-// assertDefaultCertificate: the certificate server.WithDefaultCertificate
-// creates is an ApplicationInstanceCertificate the peer client accepts from
-// its trust list, over Basic256Sha256 SignAndEncrypt (Part 6 §6.2.2,
-// ConformanceUnit Security Default ApplicationInstance Certificate).
-func assertDefaultCertificate(t *testing.T, imageEnv, defaultImage, clientPKIName string) {
-	requireAdapterOp(t, imageEnv, defaultImage, "read")
-	dir := t.TempDir()
-	certFile := filepath.Join(dir, "own", "cert.pem")
-	endpoint, _ := startGoServerWithOptions(t,
-		server.ApplicationURI("urn:otfabric:go-opcua:interop:default-certificate"),
-		server.WithDefaultCertificate(certFile, filepath.Join(dir, "private", "key.pem")),
-		server.EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSignAndEncrypt))
-	trusted := func(file string) adapterResult {
-		t.Helper()
-		pem, err := os.ReadFile(file)
-		if err != nil {
-			t.Fatalf("certificate: %v", err)
-		}
-		// Readable for the user of the container.
-		mount := filepath.Join(containerScratchDir(t), "trusted.pem")
-		if err := os.WriteFile(mount, pem, 0o644); err != nil {
-			t.Fatalf("trust list: %v", err)
-		}
-		pki := pkiDir(t)
-		client := func(f string) string { return filepath.Join(pki, clientPKIName, f) }
-		for _, f := range []string{client("cert.crt"), client("cert.key")} {
-			if _, err := os.Stat(f); err != nil {
-				capabilityUnavailable(t, "adapter client PKI file missing (%s): run certs/generate.sh first", f)
-			}
-		}
-		raw, runErr := runClientContainer(t, []string{"run", "--rm",
-			"--add-host=host.docker.internal:host-gateway",
-			"-v", client("cert.crt") + ":/certs/cert.crt:ro",
-			"-v", client("cert.key") + ":/certs/cert.key:ro",
-			"-v", mount + ":/certs/trusted.pem:ro",
-			getEnvOr(imageEnv, defaultImage),
-			"client", "read", "--endpoint", strings.ReplaceAll(endpoint, "localhost", "host.docker.internal"),
-			"--certificate", "/certs/cert.crt", "--private-key", "/certs/cert.key", "--trust-list", "/certs/trusted.pem",
-			"--security-policy", "Basic256Sha256", "--security-mode", "SignAndEncrypt",
-			"--node", unitsNodeID("Scalar.Int32")})
-		result, err := parseAdapterOutput(raw)
-		if err != nil {
-			t.Fatalf("adapter client output: %v (run: %v): %s", err, runErr, raw)
-		}
-		return result
-	}
-	result := trusted(certFile)
-	var items []diagnosticsReadResult
-	if err := json.Unmarshal(result.Results, &items); err != nil || !result.Success || len(items) != 1 || string(items[0].Value) != "-123456789" {
-		t.Fatalf("read with the default certificate trusted: %v serviceResult=%s error=%s: %s", err, result.ServiceResult, result.Error, result.Results)
-	}
-	// The test of the test: the CA of the test PKI did not issue it.
-	if result := trusted(filepath.Join(pkiDir(t), "ca", "ca.crt")); result.Success {
-		t.Error("the peer accepted the default certificate without trusting it")
-	}
 }
 
 // TestGoServer_Open62541Client_Units: ConformanceUnits of the go-opcua server

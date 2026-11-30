@@ -15,7 +15,7 @@ Pinned opcua-interop version: **v0.20.0**
 ## Unverified by reason
 
 - `peer-capability-unknown`: 5
-- `test-missing`: 2
+- `test-not-run`: 2
 
 ## Unverified rows
 
@@ -26,6 +26,6 @@ Pinned opcua-interop version: **v0.20.0**
 | `subscription.client.resend-data` | C→M | `peer-capability-unknown` | whether the server of the stack implements ResendData |
 | `subscription.client.structure` | C→M | `peer-capability-unknown` | the value of the ServerStatus Variable itself (i=2256) of the adapter server |
 | `subscription.server.publish-queue` | M→S | `peer-capability-unknown` | how many Publish requests the client of the stack keeps outstanding for one subscription is not set by the adapter |
-| `security.default-certificate` | M→S | `test-missing` | how the trust list of the adapter client takes a self-signed certificate that is no CA is to be read first |
-| `security.default-certificate` | O→S | `test-missing` | how the trust list of the adapter client takes a self-signed certificate that is no CA is to be read first |
+| `security.default-certificate` | M→S | `test-not-run` | runs on the next Interop workflow; verified once it passed |
+| `security.default-certificate` | O→S | `test-not-run` | runs on the next Interop workflow; verified once it passed |
 

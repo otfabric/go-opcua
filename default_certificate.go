@@ -41,10 +41,10 @@ type defaultCertificate struct {
 // When the files exist, NewClient reads them: a PEM or DER certificate and a
 // key that uapolicy.ParsePrivateKey reads. It fails when only one of them
 // exists, when the key does not belong to the certificate, when the
-// certificate is not valid now (its validity period, OPC 10000-4 §6.1.3 Table
-// 100) or when its URI is not the ApplicationUri of the ApplicationURI option
-// (OPC 10000-6 §6.2.2); it does not replace them. Delete both to have new
-// ones created.
+// certificate is not valid now or its self-signature is not valid (OPC
+// 10000-4 §6.1.3 Table 100), or when it does not have exactly one URI, which
+// is the ApplicationUri of the ApplicationURI option (OPC 10000-6 §6.2.2); it
+// does not replace them. Delete both to have new ones created.
 //
 // A client configured with a certificate or key ([Certificate],
 // [CertificateFile], [PrivateKey], [PrivateKeySigner], [PrivateKeyFile])

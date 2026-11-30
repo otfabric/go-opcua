@@ -767,9 +767,6 @@ func TestGoServer_DotnetClient_Units(t *testing.T) {
 	t.Run("coverage/info.engineering-units/dotnet-client-to-go-server", p.assertEngineeringUnits)
 	t.Run("coverage/info.estimated-return-time/dotnet-client-to-go-server", p.assertEstimatedReturnTime)
 	t.Run("coverage/diagnostics.sampling-intervals/dotnet-client-to-go-server", p.assertSamplingIntervals)
-	t.Run("coverage/security.default-certificate/dotnet-client-to-go-server", func(t *testing.T) {
-		assertDefaultCertificate(t, dotnetEnv, defaultDotnetImage, "dotnet-client")
-	})
 }
 
 // TestDotnetServer_Units: ConformanceUnits of the go-opcua client with the

@@ -2478,7 +2478,7 @@
     },
     {
       "id": "security.default-certificate",
-      "title": "The default ApplicationInstanceCertificate of server.WithDefaultCertificate, accepted by a peer client from its trust list (Part 6 §6.2.2)",
+      "title": "The default ApplicationInstanceCertificate of server.WithDefaultCertificate (Part 6 §6.2.2): a peer client that trusts it alone reads over SignAndEncrypt before and after a restart, and refuses the server when it trusts another one",
       "profile": "security",
       "applicableDirections": [
         "open62541-client-to-go-server",

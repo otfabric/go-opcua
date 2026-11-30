@@ -3369,7 +3369,7 @@
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
       "reason": "test-missing",
-      "nextAction": "how the trust list of the adapter client takes a self-signed certificate that is no CA is to be read first",
+      "nextAction": "the node-opcua client adapter of v0.20.0 passes the endpoint's certificate as serverCertificate, which node-opcua does not check against the trust list, so --trust-list refuses no server; the adapter has to check it (OPCUACertificateManager.checkCertificate), then assertDefaultCertificate applies",
       "fixture": "baseline"
     },
     {

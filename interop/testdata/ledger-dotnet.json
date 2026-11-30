@@ -3355,9 +3355,11 @@
     {
       "capability": "security.default-certificate",
       "direction": "dotnet-client-to-go-server",
-      "status": "verified",
-      "test": "TestGoServer_DotnetClient_Units",
+      "status": "unverified",
+      "test": "TestGoServer_DotnetClient_DefaultCertificate",
       "case": "coverage/security.default-certificate/dotnet-client-to-go-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {

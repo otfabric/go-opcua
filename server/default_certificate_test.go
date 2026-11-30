@@ -3,6 +3,7 @@
 package server
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -11,6 +12,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -164,6 +166,12 @@ func TestDefaultCertificateRefused(t *testing.T) {
 	expired, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
 	require.NoError(t, err)
 
+	tmpl.NotBefore, tmpl.NotAfter = time.Now().Add(24*time.Hour), time.Now().Add(48*time.Hour)
+	early, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
+	require.NoError(t, err)
+	damaged := bytes.Clone(readCert(t, goodCert).Raw)
+	damaged[len(damaged)-1] ^= 1 // in the signature
+
 	for _, tc := range []struct {
 		name      string
 		cert, key []byte // nil: no file
@@ -175,6 +183,10 @@ func TestDefaultCertificateRefused(t *testing.T) {
 		{"NoKey", certPEM, []byte("garbage"), "default certificate key"},
 		{"AnotherKey", otherPEM, keyPEM, "private key does not belong"},
 		{"Expired", expired, keyPEM, "is valid from"},
+		{"NotYetValid", early, keyPEM, "is valid from"},
+		{"DamagedSignature", damaged, keyPEM, "signature of the self-signed certificate is not valid"},
+		{"TruncatedCertificate", certPEM[:len(certPEM)/2], keyPEM, "default certificate"},
+		{"TruncatedKey", certPEM, keyPEM[:len(keyPEM)/2], "default certificate key"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg, certFile, keyFile := defaultCertConfig(t, t.TempDir())
@@ -188,6 +200,13 @@ func TestDefaultCertificateRefused(t *testing.T) {
 				}
 			}
 			require.ErrorContains(t, cfg.applyDefaultCertificate(), tc.err)
+			// New fails, again and again, and neither file is replaced,
+			// removed or created.
+			for range 2 {
+				_, err := New(InsecureNoSecurity(), EndPoint("localhost", 0), WithDefaultCertificate(certFile, keyFile))
+				require.ErrorContains(t, err, tc.err)
+			}
+			requireFiles(t, map[string][]byte{certFile: tc.cert, keyFile: tc.key})
 		})
 	}
 
@@ -197,6 +216,91 @@ func TestDefaultCertificateRefused(t *testing.T) {
 	require.NoError(t, os.WriteFile(certFile, readCert(t, goodCert).Raw, 0o600))
 	require.NoError(t, os.WriteFile(keyFile, keyPEM, 0o600))
 	require.NoError(t, cfg.applyDefaultCertificate())
+}
+
+// requireFiles requires the files of want with that content; nil: no file.
+func requireFiles(t *testing.T, want map[string][]byte) {
+	t.Helper()
+	for path, data := range want {
+		if data == nil {
+			require.NoFileExists(t, path)
+			continue
+		}
+		got, err := os.ReadFile(path)
+		require.NoError(t, err)
+		require.Equal(t, data, got, path)
+	}
+}
+
+// startWithDefaultCertificate starts a server with the default certificate in
+// certFile and keyFile and returns the certificate of its secured endpoint.
+func startWithDefaultCertificate(t *testing.T, certFile, keyFile string) (*Server, []byte) {
+	t.Helper()
+	s := startedServer(t, ServerName("Pump"), WithDefaultCertificate(certFile, keyFile),
+		EnableSecurity(ua.SecurityPolicyURIBasic256Sha256, ua.MessageSecurityModeSignAndEncrypt))
+	for _, ep := range s.Endpoints() {
+		if ep.SecurityMode == ua.MessageSecurityModeSignAndEncrypt {
+			require.Equal(t, readCert(t, certFile).URIs[0].String(), ep.Server.ApplicationURI)
+			return s, ep.ServerCertificate
+		}
+	}
+	require.Fail(t, "no secured endpoint")
+	return nil, nil
+}
+
+// TestDefaultCertificateRestart: every start of a server presents the
+// certificate of the first one and leaves the files alone; without them, it is
+// a server with another identity.
+func TestDefaultCertificateRestart(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	certFile, keyFile := filepath.Join(dir, "own", "cert.pem"), filepath.Join(dir, "own", "private", "key.pem")
+	s, first := startWithDefaultCertificate(t, certFile, keyFile)
+	require.Equal(t, readCert(t, certFile).Raw, first)
+	files := map[string][]byte{}
+	for _, path := range []string{certFile, keyFile} {
+		data, err := os.ReadFile(path)
+		require.NoError(t, err)
+		files[path] = data
+	}
+	for range 2 {
+		require.NoError(t, s.Close())
+		var cert []byte
+		s, cert = startWithDefaultCertificate(t, certFile, keyFile)
+		require.Equal(t, uapolicy.Thumbprint(first), uapolicy.Thumbprint(cert))
+		requireFiles(t, files)
+	}
+	require.NoError(t, s.Close())
+	require.NoError(t, os.Remove(certFile))
+	require.NoError(t, os.Remove(keyFile))
+	_, cert := startWithDefaultCertificate(t, certFile, keyFile)
+	require.NotEqual(t, first, cert)
+}
+
+// TestDefaultCertificateConcurrent: servers of one process that start at the
+// same time have the same certificate.
+func TestDefaultCertificateConcurrent(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	certFile, keyFile := filepath.Join(dir, "own", "cert.pem"), filepath.Join(dir, "own", "private", "key.pem")
+	certs := make([][]byte, 4)
+	errs := make([]error, len(certs))
+	var wg sync.WaitGroup
+	for i := range certs {
+		wg.Go(func() {
+			s, err := New(InsecureNoSecurity(), EndPoint("localhost", 0), WithDefaultCertificate(certFile, keyFile))
+			if err == nil {
+				certs[i], _ = s.cfg.primaryIdentity()
+			}
+			errs[i] = err
+		})
+	}
+	wg.Wait()
+	want := readCert(t, certFile).Raw
+	for i, cert := range certs {
+		require.NoError(t, errs[i])
+		require.Equal(t, want, cert)
+	}
 }
 
 // TestDefaultCertificateNotWritten: a file that cannot be written fails
