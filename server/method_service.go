@@ -18,7 +18,10 @@ import (
 //
 // Register handlers with [Server.RegisterMethod]. The handler receives the
 // object and method NodeIDs along with the input arguments, and returns
-// output arguments and a status code.
+// output arguments and a status code. The call service has checked args against
+// the InputArguments Property of the Method; with optional input arguments
+// (HasOptionalInputArgumentDescription References of the Method) the client may
+// have left out the last ones (OPC 10000-4 §5.12.2.2), so check len(args).
 type MethodHandler func(ctx context.Context, objectID, methodID *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode)
 
 // MethodService implements the Method Service Set.
@@ -252,7 +255,9 @@ func hasComponent(n *Node, target *ua.NodeID) bool {
 // level result is Bad_InvalidArgument"; an argument of the wrong type makes
 // the result Bad_InvalidArgument ("if at least one input argument broke a
 // constraint (e.g. wrong data type ...)"), with one inputArgumentResult per
-// input argument, Bad_TypeMismatch (Table 62) for each wrong one.
+// input argument, Bad_TypeMismatch (Table 62) for each wrong one. "Fewer
+// arguments than the total number of input arguments defined may be passed by
+// the Client when optional input arguments are defined" (§5.12.2.2).
 func validateMethodInputs(srv *Server, methodID *ua.NodeID, inputs []*ua.Variant) *ua.CallMethodResult {
 	expected := declaredInputArguments(srv, methodID)
 	// No InputArguments property: treat as zero-argument method.
@@ -262,7 +267,7 @@ func validateMethodInputs(srv *Server, methodID *ua.NodeID, inputs []*ua.Variant
 		}
 		return nil
 	}
-	if len(inputs) < len(expected) {
+	if missing := len(expected) - len(inputs); missing > 0 && missing > optionalInputArguments(srv, methodID) {
 		return &ua.CallMethodResult{StatusCode: ua.StatusBadArgumentsMissing}
 	}
 	if len(inputs) > len(expected) {
@@ -271,8 +276,8 @@ func validateMethodInputs(srv *Server, methodID *ua.NodeID, inputs []*ua.Variant
 
 	results := make([]ua.StatusCode, len(inputs))
 	mismatch := false
-	for i, arg := range expected {
-		if !variantMatchesArgument(srv, inputs[i], arg) {
+	for i, in := range inputs {
+		if !variantMatchesArgument(srv, in, expected[i]) {
 			results[i] = ua.StatusBadTypeMismatch
 			mismatch = true
 		} else {
@@ -286,6 +291,24 @@ func validateMethodInputs(srv *Server, methodID *ua.NodeID, inputs []*ua.Variant
 		}
 	}
 	return nil
+}
+
+// optionalInputArguments returns how many of the input arguments of a Method
+// are optional, those with a HasOptionalInputArgumentDescription Reference (OPC
+// 10000-4 §5.12.2.2). They "shall always follow any non-optional input
+// arguments in the InputArguments array" (OPC 10000-3 §5.7.3).
+func optionalInputArguments(srv *Server, methodID *ua.NodeID) int {
+	m := srv.Node(methodID)
+	if m == nil {
+		return 0
+	}
+	n := 0
+	for _, r := range m.refsSnapshot() {
+		if r != nil && r.IsForward && srv.isSubtypeOf(r.ReferenceTypeID, ua.NewNumericNodeID(0, id.HasOptionalInputArgumentDescription)) {
+			n++
+		}
+	}
+	return n
 }
 
 // declaredInputArguments reads the InputArguments property of a method node.

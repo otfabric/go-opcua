@@ -1003,6 +1003,11 @@ outputs to return with an error returns a status of Severity Uncertain. A
 nil list leaves that Property out; calling it again replaces the
 arguments.
 
+The last input arguments of a Method may be optional, as many as the Method
+has HasOptionalInputArgumentDescription References (OPC 10000-3 §5.7.3, for
+example in an imported NodeSet). A client may leave them out (OPC 10000-4
+§5.12.2.2), so the handler of such a Method checks `len(args)`.
+
 A handler names the arguments it refuses itself (the body of a Structure,
 a range) with `server.InvalidArguments(ctx, results)`: it returns
 `Bad_InvalidArgument` and makes `results`, one StatusCode per input

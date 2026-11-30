@@ -49,6 +49,8 @@ var evidencedServerProfiles = []serverProfile{
 // evidencedServerUnits are the ConformanceUnits of OPC 10000-7, mandatory or
 // optional, the inventory evidences for a server.
 var evidencedServerUnits = []string{
+	"Address Space AddIn DefaultInstanceBrowsename",
+	"Address Space AddIn Reference",
 	"Address Space Atomicity",
 	"Address Space Base",
 	"Address Space Full Array Only",
@@ -58,9 +60,14 @@ var evidencedServerUnits = []string{
 	"Attribute Write Values",
 	"Base Info Core Structure 2",
 	"Base Info Core Views Folder",
+	"Base Info Custom Type System",
 	"Base Info Diagnostics",
+	"Base Info Engineering Units",
 	"Base Info Estimated Return Time",
 	"Base Info Fixed SamplingInterval",
+	"Base Info Locations Object",
+	"Base Info Namespace Metadata",
+	"Base Info OptionSet",
 	"Base Info SemanticChange Bit",
 	"Base Info Server Capabilities 2",
 	"Base Info Server Capabilities MaxMonitoredItemsQueueSize",
