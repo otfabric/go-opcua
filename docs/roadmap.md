@@ -336,7 +336,7 @@ Required).
 
 Client default certificate (v1.43.0): `WithDefaultCertificate` (Security
 Default ApplicationInstance Certificate). All 48 mandatory units of Standard
-UA Client 2025 are evidenced, 32 of its optional ones. A client has no
+UA Client 2025 are evidenced, 41 of its optional ones. A client has no
 ServerProfileArray, so nothing is announced on the wire; nothing is certified
 by the OPC Foundation.
 
