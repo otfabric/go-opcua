@@ -847,14 +847,18 @@ func TestGroupVersionUnknownOutcome(t *testing.T) {
 			st.mu.Lock()
 			require.Equal(t, uint32(10), versionIn(configuration1(st.cfg)))
 			st.mu.Unlock()
-			// A change of what does not publish is not settled at once.
-			st.failWith(unknown)
-			require.ErrorIs(t, srv.ChangePubSubConfiguration(func(rt *pubsub.PubSub) error {
-				_, err := rt.AddConnection(psConn("X", 9))
-				return err
-			}), server.ErrPubSubOutcomeUnknown)
-			require.Equal(t, int32(1), st.tries.Load())
-			w.resumes(t)
+			// A change of what does not publish is settled too.
+			for tries, fail := range map[int32][]error{2: {unknown}, 3: {unknown, errors.New("still")}} {
+				st.failWith(fail...)
+				require.ErrorIs(t, srv.ChangePubSubConfiguration(func(rt *pubsub.PubSub) error {
+					_, err := rt.AddConnection(psConn("X", 9))
+					return err
+				}), server.ErrPubSubOutcomeUnknown)
+				w.resumes(t)
+				require.Eventually(t, func() bool { return st.tries.Load() == tries }, 10*time.Second, 5*time.Millisecond)
+				cfg, _ := st.stored()
+				requireConfig(t, srv.PubSub().Configuration(), cfg)
+			}
 		})
 	}
 }

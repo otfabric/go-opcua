@@ -447,8 +447,8 @@ func (k *keyRecorder) set(key string, fault storetest.Fault) []string {
 // TestPubSubStoreFailedCommit: a CloseAndUpdate whose write fails on any
 // of its keys, not committed, lost or landed with an unknown outcome, is
 // Bad_InternalError and leaves the runtime and the store as they were; an
-// unknown outcome fences the store, and Settle (or the next change)
-// resolves it.
+// unknown outcome fences the store, which is settled at once and else later, or
+// by the next change.
 func TestPubSubStoreFailedCommit(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -481,11 +481,9 @@ func TestPubSubStoreFailedCommit(t *testing.T) {
 				_, err := r.UpdateConfiguration(ctx, file, refs, true)
 				require.ErrorIs(t, err, ua.StatusBadInternalError)
 				requireConfig(t, before, p.rt.Configuration(), "the runtime is unchanged")
-				require.Equal(t, fault != storetest.FailNotCommitted, p.st.Status().Fenced)
+				require.False(t, fault == storetest.FailNotCommitted && p.st.Status().Fenced)
 				k.set("", 0)
-				ok, err := p.st.Settle(ctx)
-				require.NoError(t, err)
-				require.True(t, ok)
+				require.Eventually(t, func() bool { return !p.st.Status().Fenced }, 10*time.Second, 5*time.Millisecond)
 				requireConfig(t, before, p.stored(t), "the store holds the configuration before")
 				// A restart brings back the configuration before.
 				p = p.restart(t, k, nil)
@@ -494,21 +492,23 @@ func TestPubSubStoreFailedCommit(t *testing.T) {
 		}
 	}
 
-	// An unknown outcome is settled by the next change.
+	// An unknown outcome is settled, at once or by the next change.
 	f := storetest.NewFaulty(&fxstore.MemoryStore{})
 	p = startPSStore(t, f, nil)
 	r = remote.New(testutil.NewTestClient(t, p.url))
-	f.FailApply(storetest.FailApplied)
-	_, err = r.AddConnection(ctx, psConn("X", 1))
-	require.ErrorIs(t, err, ua.StatusBadInternalError)
-	_, ok := p.rt.Lookup(pubsub.KindConnection, pubsub.Root, "X")
-	require.False(t, ok)
-	require.True(t, p.st.Status().Fenced)
+	for _, faults := range [][]storetest.Fault{{storetest.FailApplied}, {storetest.FailApplied, storetest.FailLost}} {
+		f.FailApply(faults...)
+		_, err = r.AddConnection(ctx, psConn("X", 1))
+		require.ErrorIs(t, err, ua.StatusBadInternalError)
+		_, ok := p.rt.Lookup(pubsub.KindConnection, pubsub.Root, "X")
+		require.False(t, ok)
+		require.Equal(t, len(faults) > 1, p.st.Status().Fenced)
+	}
 	_, err = r.AddConnection(ctx, psConn("Y", 2))
 	require.NoError(t, err)
 	require.False(t, p.st.Status().Fenced)
 	requireConfig(t, p.rt.Configuration(), p.stored(t))
-	_, ok = connNamed(p.stored(t), "X")
+	_, ok := connNamed(p.stored(t), "X")
 	require.False(t, ok)
 
 	// A Disable of PublishSubscribe the store refuses is undone.
@@ -517,14 +517,15 @@ func TestPubSubStoreFailedCommit(t *testing.T) {
 	require.True(t, p.rt.Configuration().Enabled)
 
 	// PersistPubSubConfiguration reports a failure and changes nothing.
-	_, err = p.rt.AddConnection(psConn("Z", 3))
-	require.NoError(t, err)
+	p.srv.SetPubSubComponentOwner(&owner{names: []string{"Y"}})
+	before := p.rt.Configuration()
 	f.FailApply(storetest.FailNotCommitted)
 	require.ErrorIs(t, p.srv.PersistPubSubConfiguration(ctx), ua.StatusBadInternalError)
-	_, ok = p.rt.Lookup(pubsub.KindConnection, pubsub.Root, "Z")
-	require.True(t, ok)
+	requireConfig(t, before, p.rt.Configuration())
+	requireConfig(t, before, p.stored(t))
 	require.NoError(t, p.srv.PersistPubSubConfiguration(ctx))
-	requireConfig(t, p.rt.Configuration(), p.stored(t))
+	requireConfig(t, before, p.rt.Configuration())
+	require.Empty(t, p.stored(t).Connections)
 }
 
 // TestPubSubStoreHook: a change the hook refuses is not written; when the

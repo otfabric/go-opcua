@@ -94,9 +94,14 @@ func (s *Server) restrictSKSMethods(methods []uint32) {
 }
 
 // method registers the handler of a Method that changes an Object of the
-// service. None of these Methods has a key among its arguments.
+// service, after which the PubSub configuration has another ConfigurationVersion
+// if it changed. None of these Methods has a key among its arguments.
 func (h *SecurityKeyService) method(n *Node, method uint32, f MethodHandler) {
-	h.srv.RegisterAuditedMethod(n.ID(), ua.NewNumericNodeID(0, method), f, nil)
+	h.srv.RegisterAuditedMethod(n.ID(), ua.NewNumericNodeID(0, method), func(ctx context.Context, obj, mid *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		out, st := f(ctx, obj, mid, args)
+		h.srv.notePubSub(ctx)
+		return out, st
+	}, nil)
 }
 
 func (h *SecurityKeyService) addPushFolderMethods(n *Node) {
@@ -128,6 +133,7 @@ func (h *SecurityKeyService) pushChanged(applicationURI string) {
 	}
 	if changed {
 		h.srv.touchConfigFile()
+		h.srv.notePubSubSoon()
 	}
 }
 
@@ -355,6 +361,9 @@ func (h *SecurityKeyService) addPushTarget(ctx context.Context, folder, _ *ua.No
 		RetryInterval:     retry,
 		Folder:            path,
 	}
+	if st := h.checkVersion(); st != ua.StatusOK {
+		return nil, st
+	}
 	status := ua.StatusOK
 	if err := h.push.p.AddPushTarget(t); err != nil {
 		var bad *pubsubsec.PushTargetError
@@ -396,6 +405,9 @@ func (h *SecurityKeyService) removePushTarget(ctx context.Context, folder, _ *ua
 	// "remove a PubSubKeyPushTarget from the PushTargetFolder"
 	if path, ok := h.folderOf(folder); !ok || !slices.Equal(path, at) {
 		return nil, ua.StatusBadNodeIDUnknown
+	}
+	if st := h.checkVersion(); st != ua.StatusOK {
+		return nil, st
 	}
 	return nil, pushStatus(h.push.p.RemovePushTarget(uri))
 }
@@ -455,6 +467,9 @@ func (h *SecurityKeyService) removePushTargetFolder(ctx context.Context, folder,
 	if !ok || !found || len(path) != len(parent)+1 || !slices.Equal(path[:len(parent)], parent) {
 		return nil, ua.StatusBadNodeIDUnknown
 	}
+	if st := h.checkVersion(); st != ua.StatusOK {
+		return nil, st
+	}
 	return nil, pushStatus(h.push.p.RemoveFolder(path...))
 }
 
@@ -496,6 +511,9 @@ func (h *SecurityKeyService) connectSecurityGroups(ctx context.Context, target, 
 		return nil, st
 	}
 	uri, groups, results, st := h.groupCall(ctx, c, pubsubsec.OpConnectSecurityGroup, target, in.SecurityGroupIDs)
+	if st == ua.StatusOK {
+		st = h.checkVersion()
+	}
 	if st != ua.StatusOK {
 		return nil, st
 	}
@@ -520,6 +538,9 @@ func (h *SecurityKeyService) disconnectSecurityGroups(ctx context.Context, targe
 		return nil, st
 	}
 	uri, groups, results, st := h.groupCall(ctx, c, pubsubsec.OpDisconnectSecurityGroup, target, in.SecurityGroupIDs)
+	if st == ua.StatusOK {
+		st = h.checkVersion()
+	}
 	if st != ua.StatusOK {
 		return nil, st
 	}

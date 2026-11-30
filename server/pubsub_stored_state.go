@@ -58,11 +58,41 @@ func decodePubSubState(props []*ua.KeyValuePair) (p pubsubStored, _ error) {
 	return p, nil
 }
 
+// sksContent are the SecurityGroups and push targets that the PubSubConfiguration
+// file shows.
+type sksContent struct {
+	groups  []*ua.SecurityGroupDataType
+	targets []*ua.PubSubKeyPushTargetDataType
+}
+
+func (s *Server) sksContent() sksContent {
+	h := s.ps.sks.Load()
+	if h == nil {
+		return sksContent{}
+	}
+	return sksContent{groups: h.securityGroups(), targets: h.pushTargets()}
+}
+
+// pubsubDigest is pubsubDigest of what the server has, sks (nil: that too) in place
+// of the SecurityGroups and push targets.
+func (s *Server) pubsubDigest(cfg *ua.PubSubConfigurationDataType, sks *sksContent) [sha256.Size]byte {
+	if sks != nil {
+		return pubsubDigest(cfg, s.pubsubTop(), *sks)
+	}
+	return pubsubDigest(cfg, s.pubsubTop(), s.sksContent())
+}
+
 // pubsubDigest identifies the configuration cfg of the runtime with the top-level
-// fields top, whatever the order of the components: a change that is undone, or
-// a component owner that restores, adds them in another one.
-func pubsubDigest(cfg *ua.PubSubConfigurationDataType, top *pubsubTop) [sha256.Size]byte {
+// fields top, and sks, whatever the order of the components: a change that is
+// undone, or a component owner that restores, adds them in another one.
+func pubsubDigest(cfg *ua.PubSubConfigurationDataType, top *pubsubTop, sks sksContent) [sha256.Size]byte {
 	out := &ua.PubSubConfiguration2DataType{Enabled: cfg.Enabled}
+	out.SecurityGroups = sortedBy(sks.groups, func(g *ua.SecurityGroupDataType) string { return g.Name })
+	for _, t := range sortedBy(sks.targets, func(t *ua.PubSubKeyPushTargetDataType) string { return t.ApplicationURI }) {
+		tt := *t
+		tt.SecurityGroups = slices.Sorted(slices.Values(t.SecurityGroups))
+		out.PubSubKeyPushTargets = append(out.PubSubKeyPushTargets, &tt)
+	}
 	out.PublishedDataSets = sortedBy(cfg.PublishedDataSets, func(d *ua.PublishedDataSetDataType) string { return d.Name })
 	for _, c := range sortedBy(cfg.Connections, func(c *ua.PubSubConnectionDataType) string { return c.Name }) {
 		cc := *c

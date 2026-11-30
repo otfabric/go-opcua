@@ -164,6 +164,33 @@ func TestPubSubSettleClosed(t *testing.T) {
 	require.Nil(t, st.cfg)
 }
 
+// What is started is not published again, and what could not be undone is not
+// taken for a change.
+func TestPubSubNoteBroken(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st := &fakeStore{}
+	s := versionedServer(t, versionedConfig("opc.udp://127.0.0.1:4855", 10, 1), st)
+	require.NoError(t, s.startPubSub(ctx))
+	require.NoError(t, s.publishRestored(ctx))
+	s.ps.txn.Lock()
+	s.ps.broken = true
+	shown := s.ps.shown
+	s.ps.txn.Unlock()
+	_, err := s.PubSub().AddConnection(pubsub.UDPConnection("other", "opc.udp://127.0.0.1:4856", uint16(6)))
+	require.NoError(t, err)
+	s.notePubSub(ctx)
+	s.ps.txn.Lock()
+	require.NoError(t, s.writePubSubLocked(ctx))
+	require.Equal(t, shown, s.ps.shown)
+	s.ps.txn.Unlock()
+	require.NoError(t, s.PersistPubSubConfiguration(ctx))
+	s.ps.txn.Lock()
+	defer s.ps.txn.Unlock()
+	require.NotEqual(t, shown, s.ps.shown)
+	require.False(t, s.ps.broken)
+}
+
 // The GroupVersion of MessageSettings that have none.
 func TestGroupVersionOf(t *testing.T) {
 	t.Parallel()

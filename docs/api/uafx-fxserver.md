@@ -420,6 +420,9 @@ type Connections struct {
 	// DataSetWriter of an endpoint; CloseConnections with Remove removes
 	// them once nothing uses them (Part 81 §6.2.5.2). Guarded by mu.
 
+	// moves are the components the update of the call in progress replaced, with
+	// what they are now. Guarded by mu.
+
 	// health serializes refreshHealth, so that an older state of the
 	// endpoints does not overwrite a newer one. It is taken before mu and
 	// not held while the server is notified.

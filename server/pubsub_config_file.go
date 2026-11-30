@@ -168,9 +168,8 @@ func (f *configFile) content() ([]byte, error) {
 	// Left out, not redacted: a null value in a file that is written deletes
 	// the key, and a key it does not have stays.
 	body.ConfigurationProperties = shownProperties(body.ConfigurationProperties)
-	if h := f.m.s.ps.sks.Load(); h != nil {
-		body.SecurityGroups, body.PubSubKeyPushTargets = h.securityGroups(), h.pushTargets()
-	}
+	sks := f.m.s.sksContent()
+	body.SecurityGroups, body.PubSubKeyPushTargets = sks.groups, sks.targets
 	return ua.Encode(&ua.UABinaryFileDataType{
 		Namespaces: uris,
 		Body:       ua.MustVariant(ua.NewExtensionObject(body)),
@@ -427,6 +426,8 @@ func (f *configFile) applyLocked(ctx context.Context, file *ua.PubSubConfigurati
 	var moved []PubSubComponentMove
 	var commit, undoSKS func() error
 	var sksErr error
+	var sks *sksContent
+	sksBefore := f.m.s.sksContent()
 	if applied {
 		if err := f.prepareLocked(u); err != nil {
 			return nil, statusOf(err)
@@ -435,6 +436,7 @@ func (f *configFile) applyLocked(ctx context.Context, file *ua.PubSubConfigurati
 			if err := u.sks.check(); err != nil {
 				return nil, pubsubsec.StatusCode(err)
 			}
+			sks = u.sks.content()
 			// Last, as only its undo is not the same as if it had not been: the
 			// keys of a SecurityGroup that was removed are gone.
 			commit = func() error {
@@ -452,7 +454,7 @@ func (f *configFile) applyLocked(ctx context.Context, file *ua.PubSubConfigurati
 			return nil, statusOf(err)
 		}
 		moved = movesBetween(ids, f.m.s.componentsByPath(), u.removed)
-		if err := f.m.s.topChanged(top, &PubSubChange{Context: ctx, Before: old, Moved: moved, top: commit != nil, applied: true, commit: commit}, ids); err != nil {
+		if err := f.m.s.topChanged(top, &PubSubChange{Context: ctx, Before: old, Moved: moved, top: commit != nil, applied: true, sks: sks, commit: commit}, ids); err != nil {
 			if sksErr != nil {
 				return nil, pubsubsec.StatusCode(sksErr)
 			}
@@ -472,7 +474,7 @@ func (f *configFile) applyLocked(ctx context.Context, file *ua.PubSubConfigurati
 	if applied {
 		r.ConfigurationValues, r.created, r.Moved = u.values, created, moved
 		r.before, r.after = old, f.m.rt.Configuration()
-		r.topBefore, r.topAfter, r.sks, r.undoSKS = oldTop, top, u.sks, undoSKS
+		r.topBefore, r.topAfter, r.sks, r.sksBefore, r.undoSKS = oldTop, top, u.sks, sksBefore, undoSKS
 	}
 	return r, ua.StatusOK
 }

@@ -3,6 +3,8 @@
 package server
 
 import (
+	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"math"
@@ -16,13 +18,16 @@ import (
 // configuration change" (OPC 10000-14 §9.1.3.2) as a VersionTime, "the time in
 // seconds since the year 2000" (OPC 10000-4 §7.43). "The ConfigurationVersion is
 // updated to the current time after successful execution of CloseAndUpdate" (Part
-// 14 §9.1.3.7.6), and here after each change in the PubSub transaction. A change
-// made on the runtime directly (Server.PubSub) and the Methods of the Security
-// Key Service do not update it.
+// 14 §9.1.3.7.6), and here after each change in the PubSub transaction. It is "the
+// time of the last change" (§6.2.12.4) of the PubSubConfiguration2DataType, which
+// has SecurityGroups and push targets (§6.2.12.1): the Methods of the Security Key
+// Service update it before they return, and a change made on the runtime
+// (Server.PubSub), the KeyService or the KeyPusher directly is noticed soon after
+// (notePubSub).
 //
 // With a store (WithPubSubStore) the version is durable before it is shown, with
-// the digest of the configuration it is of, that of the components the store does
-// not have included: "If a Variable is initialized with a VersionTime value, the
+// the digest of the configuration it is of, that of what the store does not
+// have included: "If a Variable is initialized with a VersionTime value, the
 // value shall be either loaded from persisted configuration or time
 // synchronization shall be available" (Part 4 §7.43). What is changed before
 // Start, as by the restore of a PubSubComponentOwner, has no version of its own:
@@ -86,16 +91,82 @@ func (s *Server) UndoPubSubConfiguration(fn func(rt *pubsub.PubSub) error, then 
 	return s.changePubSub(fn, then, true)
 }
 
-// setPubSubVersion makes v the ConfigurationVersion and notifies the monitored
-// items of its Property.
-func (s *Server) setPubSubVersion(v uint32) {
+// setPubSubVersion makes v the ConfigurationVersion, that of the configuration
+// with the digest shown, and notifies the monitored items of its Property. The
+// caller holds the PubSub transaction.
+func (s *Server) setPubSubVersion(v uint32, shown [sha256.Size]byte) {
 	s.ps.version.Store(v)
+	s.ps.shown = shown
 	s.ps.mu.Lock()
 	m := s.ps.model
 	s.ps.mu.Unlock()
 	if m != nil && m.file != nil {
 		go m.file.changed()
 	}
+}
+
+// writePubSubLocked makes the configuration of the runtime the one that the store
+// holds. If it is not the one the ConfigurationVersion is of, it has the next one,
+// which is shown when it is stored; with none left it keeps the last one, as it was
+// not refused before. One that could not be undone is not taken for a change. The
+// caller holds the PubSub transaction and has begun a change.
+func (s *Server) writePubSubLocked(ctx context.Context) error {
+	ps := &s.ps
+	cfg := s.PubSub().Configuration()
+	ch := &PubSubChange{Context: ctx, Before: cfg, After: cfg, undo: true, version: ps.version.Load(), digest: ps.shown}
+	if digest := s.pubsubDigest(cfg, nil); ps.started && !ps.broken && digest != ps.shown {
+		if err := s.checkPubSubVersion(lastPubSubVersion); err != nil {
+			s.cfg.logger.Warn("pubsub: the configuration changed and keeps its version", "error", err)
+		} else {
+			ch.version, ch.digest = nextPubSubVersion(ch.version), digest
+		}
+	}
+	if s.cfg.pubsubStore != nil {
+		if err := s.storePubSubLocked(ch); err != nil {
+			ps.unsettled = ps.unsettled || errors.Is(err, ErrPubSubOutcomeUnknown)
+			ps.unnoted = ch.digest != ps.shown
+			return err
+		}
+	}
+	ps.unsettled, ps.unnoted = false, false
+	if ch.digest != ps.shown {
+		s.setPubSubVersion(ch.version, ch.digest)
+		s.touchConfigFile()
+	}
+	return nil
+}
+
+// notePubSub gives the configuration a ConfigurationVersion if it changed outside
+// of the PubSub transaction, with the Methods of the Security Key Service or by the
+// application. If that cannot be stored it is tried again later, and the version
+// is not shown before.
+func (s *Server) notePubSub(ctx context.Context) {
+	rt := s.PubSub()
+	if rt == nil {
+		return
+	}
+	ps := &s.ps
+	ps.txn.Lock()
+	defer ps.txn.Unlock()
+	ps.background.Lock()
+	defer ps.background.Unlock()
+	if ps.closed.Load() || !ps.started || ps.broken || s.pubsubDigest(rt.Configuration(), nil) == ps.shown {
+		return
+	}
+	defer s.beginPubSubChange()()
+	s.settlePubSubLocked(ctx)
+}
+
+// notePubSubSoon is notePubSub in the background, once for the changes until it
+// runs.
+func (s *Server) notePubSubSoon() {
+	if s.cfg.pubsub == nil || s.ps.noting.Swap(true) {
+		return
+	}
+	go func() {
+		s.ps.noting.Store(false)
+		s.notePubSub(context.Background())
+	}()
 }
 
 // versionTime is t as a VersionTime, which is never 0.

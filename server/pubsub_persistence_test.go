@@ -315,20 +315,22 @@ var errDisk = errors.New("disk full")
 // if it refuses it after the rest was stored (OPC 10000-14 §9.1.2, §9.1.3.7.6).
 func TestPubSubConfigurationSKS_Commit(t *testing.T) {
 	x := newSKSPersistence(t)
-	same := x.state(t)
 	// Refused before anything changes.
-	ids, tries := x.srv.PubSub().Components(), x.st.tries.Load()
+	ids, before := x.srv.PubSub().Components(), x.srv.PubSub().Configuration()
 	server.SetPubSubBeforeReconcile(x.srv, func() {
 		_ = x.ks.AddSecurityGroup(pubsubsec.SecurityGroupConfig{SecurityGroupID: "g", SecurityPolicyURI: pubsubsec.PolicyURIAes256CTR, KeyLifetime: time.Hour})
 	})
 	_, sc := x.update(t)
 	require.NotEqual(t, ua.StatusOK, sc)
 	server.SetPubSubBeforeReconcile(x.srv, nil)
-	require.NoError(t, x.ks.RemoveSecurityGroup("g"))
-	same()
 	require.Equal(t, ids, x.srv.PubSub().Components())
-	require.Equal(t, tries, x.st.tries.Load())
 	require.Zero(t, x.hook.counts())
+	// The SecurityGroup of the application is a change, and that it goes another one.
+	require.NoError(t, x.ks.RemoveSecurityGroup("g"))
+	require.NoError(t, x.srv.PersistPubSubConfiguration(context.Background()))
+	requireConfig(t, before, x.srv.PubSub().Configuration())
+	require.Equal(t, uint32(10), gvOf(t, x.srv.PubSub()))
+	same, tries := x.state(t), x.st.tries.Load()
 
 	// Refused when it is committed: the store has the configuration before again.
 	x.groups.set(errDisk)

@@ -3,6 +3,8 @@
 package fxserver
 
 import (
+	"slices"
+
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
@@ -135,6 +137,12 @@ func (c *Connections) followMoved(moved map[pubsub.ComponentID]pubsub.ComponentI
 			c.created[cur] = true
 		}
 	}
+	for i := range c.moves {
+		if cur, ok := moved[c.moves[i].To]; ok {
+			c.moves[i].To = cur
+			c.moves[i].ToNode, _ = c.srv.PubSubNodeID(cur)
+		}
+	}
 	for _, e := range c.endpoints {
 		for i, it := range e.pending {
 			if cur, ok := moved[it.group]; ok {
@@ -182,6 +190,29 @@ func (c *Connections) undoAt(path string, fn func(rt *pubsub.PubSub, id pubsub.C
 		return fn(rt, id)
 	})
 	return id, err
+}
+
+// refusable is called before a change of the configuration that does not go
+// through change; the function it returns follows the components when the change
+// was refused, which brings some back under new ComponentIDs.
+func (c *Connections) refusable() (refused func()) {
+	rt := c.srv.PubSub()
+	before, links := runtimePaths(rt), c.links()
+	return func() { c.follow(before, runtimePaths(rt), links) }
+}
+
+// setMoves makes moves those of the call in progress.
+func (c *Connections) setMoves(moves []server.PubSubComponentMove) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.moves = moves
+}
+
+// moved returns the components the update of the call in progress replaced.
+func (c *Connections) moved() []server.PubSubComponentMove {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.moves)
 }
 
 // pathOf returns the path of the component id.
