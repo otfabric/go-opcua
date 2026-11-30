@@ -99,6 +99,13 @@ func TestSubscriberConnectionPublishes(t *testing.T) {
 		}
 	}
 
+	// Modified by an element without one it keeps it.
+	modified := update(refModify | refConn)
+	require.Equal(t, ua.StatusOK, modified.ReferenceResults[0])
+	require.Equal(t, uint64(77), rt.Configuration().Connections[0].PublisherID.Value())
+	require.True(t, modified.ChangesApplied)
+	require.NoError(t, modified.Revert())
+
 	// Back to the configuration before, without a PublisherId.
 	require.NoError(t, u.Revert())
 	require.Equal(t, before, rt.Configuration())
