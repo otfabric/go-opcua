@@ -12,6 +12,12 @@
 // connect Motion over PubSub. The other Methods of Part 81 answer
 // Bad_MethodInvalid.
 //
+// The endpoint has no security, and every session has the Role ConfigureAdmin
+// (Part 3 §4.9.2), which the Methods need: everyone who reaches the port can
+// change the connections. That is for a test on one machine. A server in
+// production has a certificate, trusts its clients, and gives the Role to its
+// administrators (docs/security.md).
+//
 // Usage:
 //
 //	go run ./examples/uafx/server -port 4855
@@ -70,6 +76,7 @@ func main() {
 		log.Fatal(err)
 	}
 	defer a.close()
+	log.Print("WARNING: no security, every session is an administrator: for a test only")
 	log.Printf("UAFX server on opc.tcp://%s:%d", *host, a.srv.Port())
 
 	tick := time.NewTicker(*interval)
@@ -108,8 +115,7 @@ func newApp(host string, port int) (*app, error) {
 		// The connections configure PubSub through the PubSub information
 		// model (Part 14 §9.1.3, CloseAndUpdate §9.1.3.7.6).
 		server.WithPubSub(nil),
-		// Which needs the Role ConfigureAdmin. A server in production gives
-		// it to its administrators.
+		// Which needs the Role ConfigureAdmin: here every session has it.
 		server.WithRoleMapper(func(tok ua.IdentityToken) []*ua.NodeID {
 			return append(server.DefaultRoleMapper(tok), ua.RoleConfigureAdmin.NodeID())
 		}),

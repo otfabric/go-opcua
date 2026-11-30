@@ -6,41 +6,30 @@
 //
 // Usage:
 //
-//	go run monitor.go -endpoint opc.tcp://localhost:4840 -node "ns=2;s=Temperature"
+//	go run ./examples/monitor -node "ns=2;s=Temperature"
 package main
 
 import (
 	"context"
 	"flag"
 	"log"
-	"log/slog"
 	"os"
 	"os/signal"
 	"sync"
 	"time"
 
 	"github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/examples/internal/setup"
 	"github.com/otfabric/go-opcua/monitor"
-	"github.com/otfabric/go-opcua/ua"
 )
 
 func main() {
 	var (
-		endpoint = flag.String("endpoint", "opc.tcp://localhost:4840", "OPC UA Endpoint URL")
-		policy   = flag.String("policy", "", "Security policy: None, Basic256Sha256, Aes128_Sha256_RsaOaep, Aes256_Sha256_RsaPss. Default: auto")
-		mode     = flag.String("mode", "", "Security mode: None, Sign, SignAndEncrypt. Default: auto")
-		certFile = flag.String("cert", "", "Path to cert.pem. Required for security mode/policy != None")
-		keyFile  = flag.String("key", "", "Path to private key.pem. Required for security mode/policy != None")
 		nodeID   = flag.String("node", "", "node id to subscribe to")
 		interval = flag.Duration("interval", opcua.DefaultSubscriptionInterval, "subscription interval")
 	)
-	var debugMode bool
-	flag.BoolVar(&debugMode, "debug", false, "enable debug logging")
-
+	conn := setup.ClientFlags(flag.CommandLine)
 	flag.Parse()
-	if debugMode {
-		slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug})))
-	}
 
 	// log.SetFlags(0)
 
@@ -56,37 +45,7 @@ func main() {
 		cancel()
 	}()
 
-	endpoints, err := opcua.GetEndpoints(ctx, *endpoint)
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	ep, err := ua.SelectEndpoint(endpoints, *policy, ua.MessageSecurityModeFromString(*mode))
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	log.Print("*", ep.SecurityPolicyURI, ep.SecurityMode)
-
-	opts := []opcua.Option{
-		opcua.SecurityPolicy(*policy),
-		opcua.SecurityModeString(*mode),
-		opcua.CertificateFile(*certFile),
-		opcua.PrivateKeyFile(*keyFile),
-		opcua.AuthAnonymous(),
-		opcua.SecurityFromEndpoint(ep, ua.UserTokenTypeAnonymous),
-	}
-
-	if ep.SecurityMode == ua.MessageSecurityModeNone {
-		opts = append(opts, opcua.InsecureNoSecurity())
-	}
-	c, err := opcua.NewClient(ep.EndpointURL, opts...)
-	if err != nil {
-		log.Fatal(err)
-	}
-	if err := c.Connect(ctx); err != nil {
-		log.Fatal(err)
-	}
+	c := conn.MustConnect(ctx)
 
 	defer func() { _ = c.Close(ctx) }()
 

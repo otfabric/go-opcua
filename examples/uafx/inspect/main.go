@@ -6,6 +6,9 @@
 // ConnectionEndpoints, the ConnectionManager, and the deviations from
 // Part 81 the address space shows.
 //
+// It connects without security, as examples/uafx/server has none; examples/security
+// shows a secured connection.
+//
 // Usage:
 //
 //	go run ./examples/uafx/server &

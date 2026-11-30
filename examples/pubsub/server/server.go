@@ -3,12 +3,16 @@
 // Command server runs an OPC UA server that publishes one of its variables
 // with PubSub (UADP over UDP) and subscribes to it again, writing the
 // received value to a second variable. Clients see the configuration below
-// Objects/Server/PublishSubscribe and can change it with the PubSub methods
-// (see package pubsub/remote): the example gives every session the Role
-// ConfigureAdmin, which these need. A server in production gives it to its
-// administrators.
+// Objects/Server/PublishSubscribe. To change it with the PubSub Methods (package
+// pubsub/remote) a session needs the Role ConfigureAdmin, which a server gives to
+// its administrators with server.WithRoleMapper or server.WithRoleManagement.
 //
-//	go run ./examples/pubsub/server -endpoint opc.tcp://localhost:4840
+// The messages are neither signed nor encrypted: whoever is on the network reads
+// and forges them. ExampleSecure of package pubsub has the security of Part 14
+// (docs/pubsub.md), with keys of the application or of a Security Key Service.
+//
+//	go run ./examples/pki
+//	go run ./examples/pubsub/server
 package main
 
 import (
@@ -19,6 +23,7 @@ import (
 	"os/signal"
 	"time"
 
+	"github.com/otfabric/go-opcua/examples/internal/setup"
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/server"
@@ -26,7 +31,7 @@ import (
 )
 
 func main() {
-	port := flag.Int("port", 4840, "OPC UA port")
+	flags := setup.ServerFlags(flag.CommandLine)
 	url := flag.String("pubsub", "opc.udp://224.0.0.22:4841", "PubSub UDP address")
 	flag.Parse()
 
@@ -44,15 +49,7 @@ func main() {
 		pubsub.SetTargetVariables(pubsub.DataSetReader("Plant", uint16(1), 1, 1, md), pubsub.Target(received))))
 	cfg := pubsub.NewConfiguration([]*ua.PublishedDataSetDataType{pds}, conn)
 
-	srv, err := server.New(
-		server.EndPoint("localhost", *port),
-		server.InsecureNoSecurity(),
-		server.EnableAuthMode(ua.UserTokenTypeAnonymous),
-		server.WithPubSub(cfg),
-		server.WithRoleMapper(func(tok ua.IdentityToken) []*ua.NodeID {
-			return append(server.DefaultRoleMapper(tok), ua.RoleConfigureAdmin.NodeID())
-		}),
-	)
+	srv, err := flags.New(server.WithPubSub(cfg))
 	if err != nil {
 		log.Fatal(err)
 	}

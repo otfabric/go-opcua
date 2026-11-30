@@ -37,6 +37,9 @@ coverage-gate.out
 /release/
 coverage.out
 
+# Certificates and keys of examples/pki
+/pki/
+
 # Output of a bare `go build`, anchored so it can never hide a source folder
 /cmd/attrid/attrid
 /cmd/capability/capability
@@ -46,7 +49,6 @@ coverage.out
 /cmd/status/status
 /examples/accesslevel/accesslevel
 /examples/browse/browse
-/examples/crypto/crypto
 /examples/datetime/datetime
 /examples/discovery/discovery
 /examples/endpoints/endpoints
@@ -57,20 +59,21 @@ coverage.out
 /examples/metrics/metrics
 /examples/monitor/monitor
 /examples/node-summary/node-summary
+/examples/pki/pki
 /examples/pubsub/publisher/publisher
 /examples/pubsub/server/server
 /examples/pubsub/subscriber/subscriber
+/examples/quickstart/client/client
+/examples/quickstart/server/server
 /examples/read/read
 /examples/readmulti/readmulti
 /examples/reconnect/reconnect
 /examples/regread/regread
 /examples/security/security
-/examples/server/server
 /examples/server/NodeSet2_server/NodeSet2_server
 /examples/server/map_server/map_server
 /examples/server/method_server/method_server
 /examples/server/node_server/node_server
-/examples/server_test/server_test
 /examples/serverstatus/serverstatus
 /examples/subscribe/subscribe
 /examples/translate/translate

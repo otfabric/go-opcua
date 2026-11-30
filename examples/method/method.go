@@ -8,46 +8,35 @@
 //
 // Usage:
 //
-//	go run method.go -endpoint opc.tcp://localhost:4840
+//	go run ./examples/method
 package main
 
 import (
 	"context"
 	"flag"
 	"log"
-	"log/slog"
-	"os"
 
-	"github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/examples/internal/setup"
 	"github.com/otfabric/go-opcua/ua"
 )
 
 func main() {
-	var (
-		endpoint = flag.String("endpoint", "opc.tcp://localhost:4840", "OPC UA Endpoint URL")
-	)
-	var debugMode bool
-	flag.BoolVar(&debugMode, "debug", false, "enable debug logging")
-
+	conn := setup.ClientFlags(flag.CommandLine)
 	flag.Parse()
-	if debugMode {
-		slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug})))
-	}
 	log.SetFlags(0)
 
 	ctx := context.Background()
 
-	c, err := opcua.NewClient(*endpoint, opcua.InsecureNoSecurity())
+	c := conn.MustConnect(ctx)
+	defer func() { _ = c.Close(ctx) }()
+
+	// The index of a namespace differs between servers: its URI does not.
+	ns, err := c.FindNamespace(ctx, "http://example.com/method-server")
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err := c.Connect(ctx); err != nil {
-		log.Fatal(err)
-	}
-	defer func() { _ = c.Close(ctx) }()
-
-	objectID := ua.NewStringNodeID(2, "main")
-	methodID := ua.NewStringNodeID(2, "even")
+	objectID := ua.NewStringNodeID(ns, "Calculator")
+	methodID := ua.NewStringNodeID(ns, "square")
 	in := int64(12)
 
 	// MethodArguments reports a method's declared input/output arguments, which
@@ -73,7 +62,7 @@ func main() {
 	if result.StatusCode != ua.StatusOK {
 		log.Fatalf("CallMethod status: %v", result.StatusCode)
 	}
-	log.Printf("CallMethod: %d is even: %v", in, result.OutputArguments[0].Value())
+	log.Printf("CallMethod: square(%d) = %v", in, result.OutputArguments[0].Value())
 
 	// Low-level: for full control, build a CallMethodRequest and call Call.
 	req := &ua.CallMethodRequest{
@@ -90,5 +79,5 @@ func main() {
 		log.Fatalf("got status %v want %v", got, want)
 	}
 	out := resp.OutputArguments[0].Value()
-	log.Printf("Call: %d is even: %v", in, out)
+	log.Printf("Call: square(%d) = %v", in, out)
 }

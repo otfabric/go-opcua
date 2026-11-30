@@ -3,6 +3,10 @@
 // Command publisher publishes a counter and a sine wave as UADP
 // NetworkMessages over UDP (multicast by default), without an OPC UA server.
 //
+// The messages are neither signed nor encrypted: whoever is on the network reads
+// and forges them. ExampleSecure of package pubsub has the security of Part 14
+// (docs/pubsub.md), with keys of the application or of a Security Key Service.
+//
 //	go run ./examples/pubsub/publisher -url opc.udp://224.0.0.22:4840
 //
 // The subscriber example (or open62541's tutorial_pubsub_subscribe with

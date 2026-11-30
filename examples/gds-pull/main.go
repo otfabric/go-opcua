@@ -14,6 +14,10 @@
 //  3. the enrolled server, started with Enrollment.ServerOptions, and a
 //     client enrolled the same way that connects to it.
 //
+// A GDS in production has the key of its CA in an HSM or a file that only it
+// reads, approves the requests itself, and validates its administrators against
+// a directory of users.
+//
 // Usage:
 //
 //	go run ./examples/gds-pull
@@ -41,19 +45,21 @@ import (
 	"github.com/otfabric/go-opcua/ua"
 )
 
-const (
-	adminUser = "admin"
-	adminPass = "admin-pw"
-)
+const adminUser = "admin"
+
+// adminPass is a password of this run.
+var adminPass = rand.Text()
 
 func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 
-	gdsURL, stop := startGDS(ctx)
+	gdsCert, gdsKey := selfSigned("urn:example:gds-pull:gds", "localhost")
+	adminCert, adminKey := selfSigned("urn:example:gds-pull:admin", "localhost")
+	gdsURL, stop := startGDS(ctx, gdsCert, gdsKey, adminCert)
 	defer stop()
 
-	admin, closeAdmin := connectAdmin(ctx, gdsURL)
+	admin, closeAdmin := connectAdmin(ctx, gdsURL, adminCert, adminKey, gdsCert)
 	defer closeAdmin()
 
 	// Enroll a server: the GDS registers it, generates its key and issues
@@ -121,16 +127,15 @@ func main() {
 	log.Printf("the enrolled client is connected to the enrolled server")
 }
 
-// startGDS starts a server with a GDS on port 4850.
-func startGDS(ctx context.Context) (string, func()) {
-	cert, key := selfSigned("urn:example:gds-pull:gds", "localhost")
+// startGDS starts a server with a GDS on port 4850. The GDS trusts the client of
+// the administrator.
+func startGDS(ctx context.Context, cert []byte, key crypto.Signer, adminCert []byte) (string, func()) {
 	var g atomic.Pointer[gdsserver.GDS]
 	srv, err := server.New(
 		server.EndPoint("localhost", 4850),
 		server.ApplicationIdentity(cert, key),
-		server.InsecureNoSecurity(),
+		server.WithClientCertificateTrustList(adminCert),
 		server.EnableSecurity(ua.SecurityPolicyURIECCNistP256, ua.MessageSecurityModeSignAndEncrypt),
-		server.EnableAuthMode(ua.UserTokenTypeAnonymous),
 		server.EnableAuthMode(ua.UserTokenTypeUserName),
 		server.WithUsernameValidator(func(user, pass string) error {
 			if user == adminUser && pass == adminPass {
@@ -168,13 +173,16 @@ func startGDS(ctx context.Context) (string, func()) {
 
 // connectAdmin connects to the GDS as the administrator, over
 // SignAndEncrypt as the GDS requires for certificate requests.
-func connectAdmin(ctx context.Context, gdsURL string) (*gds.PullClient, func()) {
-	cert, key := selfSigned("urn:example:gds-pull:admin", "localhost")
+func connectAdmin(ctx context.Context, gdsURL string, cert []byte, key crypto.Signer, gdsCert []byte) (*gds.PullClient, func()) {
+	trusted, err := x509.ParseCertificate(gdsCert)
+	if err != nil {
+		log.Fatal(err)
+	}
 	c, err := dial(ctx, gdsURL, ua.UserTokenTypeUserName,
 		opcua.Certificate(cert),
 		opcua.PrivateKeySigner(key),
 		opcua.AuthUsername(adminUser, adminPass),
-		opcua.InsecureSkipVerify(), // the example does not validate the self-signed GDS certificate
+		opcua.TrustedCertificates(trusted),
 	)
 	if err != nil {
 		log.Fatalf("connect to the GDS: %v", err)

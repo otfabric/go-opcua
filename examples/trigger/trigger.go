@@ -5,36 +5,24 @@ package main
 import (
 	"context"
 	"flag"
-	"fmt"
 	"log"
-	"log/slog"
-	"os"
 	"time"
 
 	"github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/examples/internal/setup"
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
 )
 
 func main() {
 	var (
-		endpoint      = flag.String("endpoint", "opc.tcp://localhost:4840", "OPC UA Endpoint URL")
-		policy        = flag.String("policy", "", "Security policy: None, Basic256Sha256, Aes128_Sha256_RsaOaep, Aes256_Sha256_RsaPss. Default: auto")
-		mode          = flag.String("mode", "", "Security mode: None, Sign, SignAndEncrypt. Default: auto")
-		certFile      = flag.String("cert", "", "Path to cert.pem. Required for security mode/policy != None")
-		keyFile       = flag.String("key", "", "Path to private key.pem. Required for security mode/policy != None")
 		triggerNodeID = flag.String("trigger", "", "node id to trigger with")
 		reportNodeID  = flag.String("report", "", "node id value to report on trigger")
 		filter        = flag.String("filter", "timestamp", "DataFilter: status, value, timestamp.")
 		interval      = flag.Duration("interval", opcua.DefaultSubscriptionInterval, "subscription interval")
 	)
-	var debugMode bool
-	flag.BoolVar(&debugMode, "debug", false, "enable debug logging")
-
+	conn := setup.ClientFlags(flag.CommandLine)
 	flag.Parse()
-	if debugMode {
-		slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug})))
-	}
 	log.SetFlags(0)
 
 	// add an arbitrary timeout to demonstrate how to stop a subscription
@@ -43,36 +31,7 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), d)
 	defer cancel()
 
-	endpoints, err := opcua.GetEndpoints(ctx, *endpoint)
-	if err != nil {
-		log.Fatal(err)
-	}
-	ep, err := ua.SelectEndpoint(endpoints, *policy, ua.MessageSecurityModeFromString(*mode))
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	fmt.Println("*", ep.SecurityPolicyURI, ep.SecurityMode)
-
-	opts := []opcua.Option{
-		opcua.SecurityPolicy(*policy),
-		opcua.SecurityModeString(*mode),
-		opcua.CertificateFile(*certFile),
-		opcua.PrivateKeyFile(*keyFile),
-		opcua.AuthAnonymous(),
-		opcua.SecurityFromEndpoint(ep, ua.UserTokenTypeAnonymous),
-	}
-
-	if ep.SecurityMode == ua.MessageSecurityModeNone {
-		opts = append(opts, opcua.InsecureNoSecurity())
-	}
-	c, err := opcua.NewClient(ep.EndpointURL, opts...)
-	if err != nil {
-		log.Fatal(err)
-	}
-	if err := c.Connect(ctx); err != nil {
-		log.Fatal(err)
-	}
+	c := conn.MustConnect(ctx)
 	defer func() { _ = c.Close(ctx) }()
 
 	notifyCh := make(chan *opcua.PublishNotificationData)

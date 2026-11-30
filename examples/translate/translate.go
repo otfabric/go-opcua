@@ -13,10 +13,10 @@
 // Usage:
 //
 //	# Resolve from the Objects folder using -path and -namespace
-//	go run translate.go -endpoint opc.tcp://localhost:4840 -path "Server.ServerStatus" -namespace 0
+//	go run ./examples/translate -path "Server.ServerStatus" -namespace 0
 //
 //	# Resolve a namespace-qualified path (per-segment "ns:name")
-//	go run translate.go -endpoint opc.tcp://localhost:4840 -qualified "0:Server.0:ServerStatus"
+//	go run ./examples/translate -qualified "0:Server.0:ServerStatus"
 package main
 
 import (
@@ -24,41 +24,27 @@ import (
 	"flag"
 	"fmt"
 	"log"
-	"log/slog"
 	"math"
-	"os"
 
-	"github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/examples/internal/setup"
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
 )
 
 func main() {
-	endpoint := flag.String("endpoint", "opc.tcp://localhost:4840", "OPC UA Endpoint URL")
 	nodePath := flag.String("path", "Server.ServerStatus", "dot-separated browse-name path from the Objects folder")
 	ns := flag.Int("namespace", 0, "namespace index applied to every segment of -path")
 	qualified := flag.String("qualified", "", "namespace-qualified path, per-segment \"ns:name\" (e.g. 0:Server.0:ServerStatus)")
-	var debugMode bool
-	flag.BoolVar(&debugMode, "debug", false, "enable debug logging")
-
+	conn := setup.ClientFlags(flag.CommandLine)
 	flag.Parse()
 	if *ns < 0 || *ns > math.MaxUint16 {
 		log.Fatalf("-namespace %d is not a namespace index (0..65535)", *ns)
-	}
-	if debugMode {
-		slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	}
 	log.SetFlags(0)
 
 	ctx := context.Background()
 
-	c, err := opcua.NewClient(*endpoint, opcua.InsecureNoSecurity())
-	if err != nil {
-		log.Fatal(err)
-	}
-	if err := c.Connect(ctx); err != nil {
-		log.Fatal(err)
-	}
+	c := conn.MustConnect(ctx)
 	defer func() { _ = c.Close(ctx) }()
 
 	// If a qualified path was supplied, resolve it with NodeFromQualifiedPath,

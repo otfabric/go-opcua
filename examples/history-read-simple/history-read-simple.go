@@ -11,40 +11,33 @@
 //
 // Usage:
 //
-//	go run history-read-simple.go -endpoint opc.tcp://localhost:4840 -node "ns=2;s=Temperature"
-//	go run history-read-simple.go -endpoint opc.tcp://localhost:4840 -node "ns=2;s=Temperature" \
+//	go run ./examples/history-read-simple -node "ns=2;s=Temperature"
+//	go run ./examples/history-read-simple -node "ns=2;s=Temperature" \
 //	    -start 2026-01-01T00:00:00Z -end 2026-02-01T00:00:00Z
-//	go run history-read-simple.go -endpoint opc.tcp://localhost:4840 -node "i=2253" -events -limit 20
+//	go run ./examples/history-read-simple -node "i=2253" -events -limit 20
 package main
 
 import (
 	"context"
 	"flag"
 	"log"
-	"log/slog"
-	"os"
 	"time"
 
 	"github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/examples/internal/setup"
 	"github.com/otfabric/go-opcua/ua"
 )
 
 func main() {
 	var (
-		endpoint = flag.String("endpoint", "opc.tcp://localhost:4840", "OPC UA Endpoint URL")
 		nodeID   = flag.String("node", "", "NodeID to read history for")
 		startStr = flag.String("start", "", "range start (RFC3339, default: 24h ago)")
 		endStr   = flag.String("end", "", "range end (RFC3339, default: now)")
 		events   = flag.Bool("events", false, "read the event history of a notifier instead of values")
 		limit    = flag.Int("limit", 0, "stop after this many values or events (0: all)")
 	)
-	var debugMode bool
-	flag.BoolVar(&debugMode, "debug", false, "enable debug logging")
-
+	conn := setup.ClientFlags(flag.CommandLine)
 	flag.Parse()
-	if debugMode {
-		slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug})))
-	}
 	log.SetFlags(0)
 
 	start := time.Now().Add(-24 * time.Hour)
@@ -66,13 +59,7 @@ func main() {
 
 	ctx := context.Background()
 
-	c, err := opcua.NewClient(*endpoint, opcua.InsecureNoSecurity())
-	if err != nil {
-		log.Fatal(err)
-	}
-	if err := c.Connect(ctx); err != nil {
-		log.Fatal(err)
-	}
+	c := conn.MustConnect(ctx)
 	defer func() { _ = c.Close(ctx) }()
 
 	id, err := ua.ParseNodeID(*nodeID)

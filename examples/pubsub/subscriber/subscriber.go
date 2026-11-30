@@ -3,6 +3,10 @@
 // Command subscriber receives the DataSets of the publisher example (UADP
 // over UDP) and prints them.
 //
+// The messages are neither signed nor encrypted: whoever is on the network reads
+// and forges them. ExampleSecure of package pubsub has the security of Part 14
+// (docs/pubsub.md), with keys of the application or of a Security Key Service.
+//
 //	go run ./examples/pubsub/subscriber -url opc.udp://224.0.0.22:4840
 package main
 

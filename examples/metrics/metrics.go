@@ -10,7 +10,7 @@
 //
 // Usage:
 //
-//	go run metrics.go -endpoint opc.tcp://localhost:4840 -node "ns=0;i=2258"
+//	go run ./examples/metrics -node "ns=0;i=2258"
 package main
 
 import (
@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/examples/internal/setup"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -47,9 +48,9 @@ func (logMetrics) OnTimeout(service string, d time.Duration) {
 
 func main() {
 	var (
-		endpoint = flag.String("endpoint", "opc.tcp://localhost:4840", "OPC UA Endpoint URL")
-		nodeID   = flag.String("node", "ns=0;i=2258", "NodeID to read (default: Server CurrentTime)")
+		nodeID = flag.String("node", "ns=0;i=2258", "NodeID to read (default: Server CurrentTime)")
 	)
+	conn := setup.ClientFlags(flag.CommandLine)
 	flag.Parse()
 	log.SetFlags(0)
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo})))
@@ -58,17 +59,10 @@ func main() {
 
 	// WithMetrics attaches instrumentation; WithRetryPolicy retries failed
 	// requests with exponential back-off (base 100ms, cap 10s, up to 5 attempts).
-	c, err := opcua.NewClient(*endpoint,
-		opcua.InsecureNoSecurity(),
+	c := conn.MustConnect(ctx,
 		opcua.WithMetrics(logMetrics{}),
 		opcua.WithRetryPolicy(opcua.ExponentialBackoff(100*time.Millisecond, 10*time.Second, 5)),
 	)
-	if err != nil {
-		log.Fatal(err)
-	}
-	if err := c.Connect(ctx); err != nil {
-		log.Fatal(err)
-	}
 	defer func() { _ = c.Close(ctx) }()
 
 	id, err := ua.ParseNodeID(*nodeID)

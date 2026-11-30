@@ -8,43 +8,29 @@
 //
 // Usage:
 //
-//	go run node-summary.go -endpoint opc.tcp://localhost:4840 -node "ns=0;i=2258"
+//	go run ./examples/node-summary -node "ns=0;i=2258"
 package main
 
 import (
 	"context"
 	"flag"
 	"log"
-	"log/slog"
-	"os"
 
-	"github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/examples/internal/setup"
 	"github.com/otfabric/go-opcua/ua"
 )
 
 func main() {
 	var (
-		endpoint = flag.String("endpoint", "opc.tcp://localhost:4840", "OPC UA Endpoint URL")
-		nodeID   = flag.String("node", "ns=0;i=2258", "NodeID to summarize (default: Server CurrentTime)")
+		nodeID = flag.String("node", "ns=0;i=2258", "NodeID to summarize (default: Server CurrentTime)")
 	)
-	var debugMode bool
-	flag.BoolVar(&debugMode, "debug", false, "enable debug logging")
-
+	conn := setup.ClientFlags(flag.CommandLine)
 	flag.Parse()
-	if debugMode {
-		slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug})))
-	}
 	log.SetFlags(0)
 
 	ctx := context.Background()
 
-	c, err := opcua.NewClient(*endpoint, opcua.InsecureNoSecurity())
-	if err != nil {
-		log.Fatal(err)
-	}
-	if err := c.Connect(ctx); err != nil {
-		log.Fatal(err)
-	}
+	c := conn.MustConnect(ctx)
 	defer func() { _ = c.Close(ctx) }()
 
 	id, err := ua.ParseNodeID(*nodeID)

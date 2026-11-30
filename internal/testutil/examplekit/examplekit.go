@@ -58,7 +58,7 @@ func NewManaged(opts ...server.Option) *Plant {
 	ns := server.NewNodeNameSpace(srv, NamespaceURI)
 	boiler := server.NewFolderNode(ua.NewStringNodeID(ns.ID(), "Boiler"), "Boiler")
 	ns.AddNode(boiler)
-	ns.Objects().AddRef(boiler, id.HasComponent, true)
+	srv.Node(ua.NewNumericNodeID(0, id.ObjectsFolder)).AddRef(boiler, id.Organizes, true)
 	pl := &Plant{Server: srv, NS: ns, Boiler: boiler}
 	pl.Variable("Temperature", 21.5)
 	pl.Variable("Setpoint", 60.0)

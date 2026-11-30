@@ -6,7 +6,7 @@
 //
 // Usage:
 //
-//	go run discovery.go -endpoint opc.tcp://localhost:4840
+//	go run ./examples/discovery -endpoint opc.tcp://localhost:4840
 package main
 
 import (

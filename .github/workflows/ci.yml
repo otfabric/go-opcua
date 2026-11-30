@@ -224,6 +224,22 @@ jobs:
       - name: Per-package coverage gate
         run: make coverage-pkg-check
 
+  # The example programs build, and their smoke tests pass: the shared workflow
+  # leaves examples/ out of its test jobs. The quick start of the README is the
+  # code of examples/quickstart.
+  examples:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26'
+      - name: Build
+        run: go build ./examples/...
+      - name: Test
+        run: go test -count=1 -race -timeout=5m ./examples/...
+
   gen-drift:
     runs-on: ubuntu-latest
     steps:

@@ -9,9 +9,13 @@
 //
 // The ConnectionManager connects to the AutomationComponents of the sets
 // without security and anonymously, as the AutomationComponent of
-// examples/uafx/server accepts. This example grants the Role ConfigureAdmin
-// (Part 3 §4.9.2), which the Methods need, to every session: a real server
-// grants it to its administrators only.
+// examples/uafx/server accepts.
+//
+// The endpoint has no security, and every session has the Role ConfigureAdmin
+// (Part 3 §4.9.2), which the Methods need: everyone who reaches the port can
+// change the connections. That is for a test on one machine. A server in
+// production has a certificate, trusts its clients, and gives the Role to its
+// administrators (docs/security.md).
 //
 // Usage:
 //
@@ -65,6 +69,7 @@ func main() {
 	if err := a.srv.Start(ctx); err != nil {
 		log.Fatal(err)
 	}
+	log.Print("WARNING: no security, every session is an administrator: for a test only")
 	log.Printf("UAFX ConnectionManager on opc.tcp://%s:%d", *host, a.srv.Port())
 	<-ctx.Done()
 }

@@ -1,139 +1,39 @@
 // SPDX-License-Identifier: MIT
-//
-// This example program shows how to create a simple OPC UA server with data backed by a map.
-// This allows you to easily create a server with a simple data model that can be updated from
-// other parts of your application.  This example also shows how to monitor the data for changes
-// and how to trigger change notifications to clients when the data changes.
 
+// Example map_server is a server whose data is a Go map: a simple data model that
+// other parts of the application update. It also shows how to be told of the
+// writes of clients, and how to tell the subscriptions that the data changed.
+//
+//	go run ./examples/pki
+//	go run ./examples/server/map_server
 package main
 
 import (
 	"context"
-	"crypto/rsa"
-	"crypto/tls"
 	"flag"
 	"log"
-	"log/slog"
 	"os"
 	"os/signal"
 	"time"
 
+	"github.com/otfabric/go-opcua/examples/internal/setup"
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 )
 
-var (
-	endpoint = flag.String("endpoint", "0.0.0.0", "OPC UA Endpoint URL")
-	port     = flag.Int("port", 4840, "OPC UA Endpoint port")
-	certfile = flag.String("cert", "cert.pem", "Path to certificate file")
-	keyfile  = flag.String("key", "key.pem", "Path to PEM Private Key file")
-	gencert  = flag.Bool("gen-cert", false, "Generate a new certificate")
-)
-
 func main() {
+	flags := setup.ServerFlags(flag.CommandLine)
 	flag.Parse()
 	log.SetFlags(0)
 
-	var opts []server.Option
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
 
-	// Set your security options.
-	opts = append(opts,
-		server.InsecureNoSecurity(),
-		/*
-			These security modes are not implemented yet.
-			server.EnableSecurity("Basic128Rsa15", ua.MessageSecurityModeSign),
-			server.EnableSecurity("Basic128Rsa15", ua.MessageSecurityModeSignAndEncrypt),
-			server.EnableSecurity("Basic256", ua.MessageSecurityModeSign),
-			server.EnableSecurity("Basic256", ua.MessageSecurityModeSignAndEncrypt),
-			server.EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSignAndEncrypt),
-			server.EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSign),
-			server.EnableSecurity("Aes128_Sha256_RsaOaep", ua.MessageSecurityModeSign),
-			server.EnableSecurity("Aes128_Sha256_RsaOaep", ua.MessageSecurityModeSignAndEncrypt),
-			server.EnableSecurity("Aes256_Sha256_RsaPss", ua.MessageSecurityModeSign),
-			server.EnableSecurity("Aes256_Sha256_RsaPss", ua.MessageSecurityModeSignAndEncrypt),
-		*/
-	)
-
-	// Set your user authentication options.
-	opts = append(opts,
-		server.EnableAuthMode(ua.UserTokenTypeAnonymous),
-		/*
-			Username and X.509 user logins each need a validator; without
-			one the server rejects every token of that type:
-			server.EnableAuthMode(ua.UserTokenTypeUserName),
-			server.WithUsernameValidator(func(user, password string) error { ... }),
-			server.EnableAuthMode(ua.UserTokenTypeCertificate),
-			server.WithX509UserValidator(func(certDER []byte) error { ... }),
-		*/
-		//		server.EnableAuthWithoutEncryption(), // Dangerous and not recommended, shown for illustration only
-	)
-
-	// Here we're automatically adding the hostname and localhost to the endpoint list.
-	// Some clients are picky about the endpoint matching the connection url, so be sure to add any addresses/hostnames that
-	// clients will use to connect to the server.
-	//
-	// be sure the hostname(s) also match the certificate the server is going to use.
-	hostname, err := os.Hostname()
-	if err != nil {
-		log.Fatalf("Error getting host name %v", err)
-	}
-
-	opts = append(opts,
-		server.EndPoint(*endpoint, *port),
-		server.EndPoint("localhost", *port),
-		server.EndPoint(hostname, *port),
-	)
-
-	opts = append(opts,
-		server.SetLogger(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))),
-	)
-
-	// Here is an example of certificate generation.  This is not necessary if you already have a certificate.
-	if *gencert {
-		// it is important that the certificate is generated with the correct hostname/IP address URIs
-		// or the clients may not accept the certificate.
-		endpoints := []string{
-			"localhost",
-			hostname,
-			*endpoint,
-		}
-
-		c, k, err := GenerateCert(endpoints, 4096, time.Minute*60*24*365*10)
-		if err != nil {
-			log.Fatalf("problem creating cert: %v", err)
-		}
-		err = os.WriteFile(*certfile, c, 0o644)
-		if err != nil {
-			log.Fatalf("problem writing cert: %v", err)
-		}
-		err = os.WriteFile(*keyfile, k, 0o600)
-		if err != nil {
-			log.Fatalf("problem writing key: %v", err)
-		}
-
-	}
-
-	var cert []byte
-	if *gencert || (*certfile != "" && *keyfile != "") {
-		log.Printf("Loading cert/key from %s/%s", *certfile, *keyfile)
-		c, err := tls.LoadX509KeyPair(*certfile, *keyfile)
-		if err != nil {
-			log.Printf("Failed to load certificate: %s", err)
-		} else {
-			pk, ok := c.PrivateKey.(*rsa.PrivateKey)
-			if !ok {
-				log.Fatalf("Invalid private key")
-			}
-			cert = c.Certificate[0]
-			opts = append(opts, server.PrivateKey(pk), server.Certificate(cert))
-		}
-	}
-
-	// Now that all the options are set, create the server.
+	// The flags give the endpoints, the certificates and the users (examples/internal/setup).
 	// When the server is created, it will automatically create namespace 0 and populate it with
 	// the core opc ua nodes.
-	s, err := server.New(append([]server.Option{server.InsecureNoSecurity()}, opts...)...)
+	s, err := flags.New()
 	if err != nil {
 		log.Fatalf("Error creating server: %s", err)
 	}
@@ -196,8 +96,7 @@ func main() {
 
 	// add the namespaces to the server. If you want them to show up in a browse, you'll
 	// also have to add a reference to them (probably from the object node).
-	rootNs, _ := s.Namespace(0)
-	rootObjNode := rootNs.Objects()
+	rootObjNode := s.Node(ua.NewNumericNodeID(0, id.ObjectsFolder))
 
 	// then we add the namespace to the server and add a reference to it from the object node.
 	// the object node of the map namespace is a virtual node that contains all the "nodes" for each
@@ -207,17 +106,12 @@ func main() {
 
 	// Start the server
 	// Note that you can add namespaces before or after starting the server.
-	if err := s.Start(context.Background()); err != nil {
+	if err := s.Start(ctx); err != nil {
 		log.Fatalf("Error starting server, exiting: %s", err)
 	}
 	defer func() { _ = s.Close() }()
 
-	// catch ctrl-c and gracefully shutdown the server.
-	sigch := make(chan os.Signal, 1)
-	signal.Notify(sigch, os.Interrupt)
-	defer signal.Stop(sigch)
-	log.Printf("Press CTRL-C to exit")
-
-	<-sigch
+	log.Print("listening on ", s.URLs(), ", press CTRL-C to exit")
+	<-ctx.Done()
 	log.Printf("Shutting down the server...")
 }

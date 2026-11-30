@@ -5,8 +5,8 @@
 //
 // Usage:
 //
-//	go run browse.go -endpoint opc.tcp://localhost:4840
-//	go run browse.go -endpoint opc.tcp://localhost:4840 -depth 5
+//	go run ./examples/browse
+//	go run ./examples/browse -depth 5
 package main
 
 import (
@@ -14,12 +14,12 @@ import (
 	"encoding/csv"
 	"flag"
 	"log"
-	"log/slog"
 	"os"
 	"strconv"
 	"strings"
 
 	"github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/examples/internal/setup"
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -171,27 +171,15 @@ func browseWithWalkLimit(ctx context.Context, c *opcua.Client, root *opcua.Node,
 }
 
 func main() {
-	endpoint := flag.String("endpoint", "opc.tcp://localhost:4840", "OPC UA Endpoint URL")
 	nodeID := flag.String("node", "i=84", "node id for the root node") // i=84 is the standard root node
 	depth := flag.Int("depth", 10, "maximum walk depth (0 = root only)")
-	var debugMode bool
-	flag.BoolVar(&debugMode, "debug", false, "enable debug logging")
-
+	conn := setup.ClientFlags(flag.CommandLine)
 	flag.Parse()
-	if debugMode {
-		slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug})))
-	}
 	log.SetFlags(0)
 
 	ctx := context.Background()
 
-	c, err := opcua.NewClient(*endpoint, opcua.InsecureNoSecurity())
-	if err != nil {
-		log.Fatal(err)
-	}
-	if err := c.Connect(ctx); err != nil {
-		log.Fatal(err)
-	}
+	c := conn.MustConnect(ctx)
 	defer func() { _ = c.Close(ctx) }()
 
 	id, err := ua.ParseNodeID(*nodeID)
