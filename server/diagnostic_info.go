@@ -4,6 +4,7 @@ package server
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -27,6 +28,10 @@ import (
 // standard StatusCodes", "The symbolicId shall not contain StatusCodes. If the
 // localizedText contains a translation for the description of a StatusCode,
 // the symbolicId is -1" (§7.12).
+//
+// A service- or vendor-specific one stays: the fields of an event of HistoryUpdate
+// (fieldDiagnostics), and the DiagnosticInfos and the string table that a Handler of
+// [Server.RegisterHandler] sets, which are not replaced.
 
 // uaNamespaceURI is the namespace of OPC UA.
 const uaNamespaceURI = "http://opcfoundation.org/UA/"
@@ -52,9 +57,11 @@ type diagBuilder struct {
 // newDiagBuilder returns the builder of a response that has the string table
 // table.
 func newDiagBuilder(table []string) *diagBuilder {
-	b := &diagBuilder{}
-	for _, s := range table {
-		b.str(s)
+	b := &diagBuilder{table: slices.Clone(table), index: make(map[string]int32, len(table))}
+	for i, s := range table {
+		if _, ok := b.index[s]; !ok {
+			b.index[s] = int32(i)
+		}
 	}
 	return b
 }
@@ -63,9 +70,6 @@ func newDiagBuilder(table []string) *diagBuilder {
 func (b *diagBuilder) str(s string) int32 {
 	if i, ok := b.index[s]; ok {
 		return i
-	}
-	if b.index == nil {
-		b.index = map[string]int32{}
 	}
 	i := int32(len(b.table))
 	b.table = append(b.table, s)
@@ -157,10 +161,37 @@ func appendWord(s, word string, limit int) string {
 	return word
 }
 
-// fieldDiagnostics sets the DiagnosticInfos of the events of a HistoryUpdate
-// that name fields, as the ReturnDiagnostics mask of the request asks.
-func fieldDiagnostics(b *diagBuilder, mask uint32, res *ua.HistoryUpdateResult, a historyUpdateAudit) {
+// fieldDiagnostics returns the HistoryUpdateResult res, of a history provider,
+// with the DiagnosticInfos of the events that name fields, as the ReturnDiagnostics mask of the request asks. Of those
+// that the history provider gave, which has no string table, the AdditionalInfo
+// and the InnerStatusCode stay where they are asked for.
+func fieldDiagnostics(b *diagBuilder, mask uint32, res *ua.HistoryUpdateResult, a historyUpdateAudit) *ua.HistoryUpdateResult {
+	if res == nil {
+		return nil
+	}
 	bits := (mask >> diagOperationShift) & diagLevelBits
+	var given []*ua.DiagnosticInfo
+	for i, d := range res.DiagnosticInfos {
+		if d == nil || bits == 0 {
+			continue
+		}
+		g := &ua.DiagnosticInfo{}
+		if bits&diagAdditionalInfo != 0 && d.Has(ua.DiagnosticInfoAdditionalInfo) {
+			g.AdditionalInfo = d.AdditionalInfo
+			g.EncodingMask |= ua.DiagnosticInfoAdditionalInfo
+		}
+		if bits&diagInnerStatusCode != 0 && d.Has(ua.DiagnosticInfoInnerStatusCode) {
+			g.InnerStatusCode = d.InnerStatusCode
+			g.EncodingMask |= ua.DiagnosticInfoInnerStatusCode
+		}
+		if g.EncodingMask != 0 && i < len(res.OperationResults) {
+			if given == nil {
+				given = emptyDiagnostics(len(res.OperationResults))
+			}
+			given[i] = g
+		}
+	}
+	res = &ua.HistoryUpdateResult{StatusCode: res.StatusCode, OperationResults: res.OperationResults, DiagnosticInfos: given}
 	for i, clauses := range a.fields {
 		d := b.fields(bits, clauses, a.fieldNames)
 		if d == nil {
@@ -171,6 +202,7 @@ func fieldDiagnostics(b *diagBuilder, mask uint32, res *ua.HistoryUpdateResult, 
 		}
 		res.DiagnosticInfos[i] = d
 	}
+	return res
 }
 
 // emptyDiagnostics returns the DiagnosticInfos of n operations without
@@ -191,16 +223,17 @@ type opDiag struct {
 }
 
 // ops returns the DiagnosticInfos of n operations: empty if none of them
-// has diagnostics, otherwise one per operation (Part 4 §7.12).
-func (b *diagBuilder) ops(bits uint32, n int, op func(i int) opDiag) []*ua.DiagnosticInfo {
+// has diagnostics, otherwise one per operation (Part 4 §7.12). Those of given
+// with something to tell stay.
+func (b *diagBuilder) ops(given []*ua.DiagnosticInfo, bits uint32, n int, op func(i int) opDiag) []*ua.DiagnosticInfo {
 	var out []*ua.DiagnosticInfo
 	for i := 0; i < n; i++ {
 		o := op(i)
-		if o.status&0xC0000000 == 0 && o.inner == 0 {
-			continue // Good: nothing to diagnose
+		d, _ := at(given, i)
+		if (d == nil || d.EncodingMask == 0) && (o.status&0xC0000000 != 0 || o.inner != 0) {
+			d = b.info(bits, o.status, o.info, o.inner)
 		}
-		d := b.info(bits, o.status, o.info, o.inner)
-		if d == nil {
+		if d == nil || d.EncodingMask == 0 {
 			continue
 		}
 		if out == nil {
@@ -231,7 +264,7 @@ func addDiagnostics(req ua.Request, resp ua.Response) {
 	b := newDiagBuilder(rh.StringTable)
 	svc := hdr.ReturnDiagnostics & diagLevelBits
 	op := (hdr.ReturnDiagnostics >> diagOperationShift) & diagLevelBits
-	if svc != 0 && rh.ServiceResult != ua.StatusOK {
+	if svc != 0 && rh.ServiceResult != ua.StatusOK && (rh.ServiceDiagnostics == nil || rh.ServiceDiagnostics.EncodingMask == 0) {
 		if d := b.info(svc, rh.ServiceResult, serviceInfo(req, rh.ServiceResult), 0); d != nil {
 			rh.ServiceDiagnostics = d
 		}
@@ -314,7 +347,7 @@ func operationDiagnostics(b *diagBuilder, bits uint32, req ua.Request, resp ua.R
 	switch r := resp.(type) {
 	case *ua.ReadResponse:
 		q, _ := req.(*ua.ReadRequest)
-		r.DiagnosticInfos = b.ops(bits, len(r.Results), func(i int) opDiag {
+		r.DiagnosticInfos = b.ops(r.DiagnosticInfos, bits, len(r.Results), func(i int) opDiag {
 			o := opDiag{status: dataValueStatus(r.Results[i])}
 			if q != nil {
 				if n, ok := at(q.NodesToRead, i); ok && n != nil {
@@ -325,7 +358,7 @@ func operationDiagnostics(b *diagBuilder, bits uint32, req ua.Request, resp ua.R
 		})
 	case *ua.WriteResponse:
 		q, _ := req.(*ua.WriteRequest)
-		r.DiagnosticInfos = b.ops(bits, len(r.Results), func(i int) opDiag {
+		r.DiagnosticInfos = b.ops(r.DiagnosticInfos, bits, len(r.Results), func(i int) opDiag {
 			o := opDiag{status: r.Results[i]}
 			if q != nil {
 				if n, ok := at(q.NodesToWrite, i); ok && n != nil {
@@ -336,7 +369,7 @@ func operationDiagnostics(b *diagBuilder, bits uint32, req ua.Request, resp ua.R
 		})
 	case *ua.HistoryReadResponse:
 		q, _ := req.(*ua.HistoryReadRequest)
-		r.DiagnosticInfos = b.ops(bits, len(r.Results), func(i int) opDiag {
+		r.DiagnosticInfos = b.ops(r.DiagnosticInfos, bits, len(r.Results), func(i int) opDiag {
 			o := opDiag{}
 			if res := r.Results[i]; res != nil {
 				o.status = res.StatusCode
@@ -349,30 +382,20 @@ func operationDiagnostics(b *diagBuilder, bits uint32, req ua.Request, resp ua.R
 			return o
 		})
 	case *ua.HistoryUpdateResponse:
-		r.DiagnosticInfos = b.ops(bits, len(r.Results), func(i int) opDiag {
+		r.DiagnosticInfos = b.ops(r.DiagnosticInfos, bits, len(r.Results), func(i int) opDiag {
 			res := r.Results[i]
 			if res == nil {
 				return opDiag{}
 			}
-			ops := b.ops(bits, len(res.OperationResults), func(j int) opDiag {
+			// The fields that an event names (fieldDiagnostics) stay.
+			res.DiagnosticInfos = b.ops(res.DiagnosticInfos, bits, len(res.OperationResults), func(j int) opDiag {
 				return opDiag{status: res.OperationResults[j]}
 			})
-			// The fields an event names (fieldDiagnostics) come first.
-			for j, d := range res.DiagnosticInfos {
-				if d == nil || d.EncodingMask == 0 || j >= len(res.OperationResults) {
-					continue
-				}
-				if len(ops) == 0 {
-					ops = emptyDiagnostics(len(res.OperationResults))
-				}
-				ops[j] = d
-			}
-			res.DiagnosticInfos = ops
 			return opDiag{status: res.StatusCode}
 		})
 	case *ua.CallResponse:
 		q, _ := req.(*ua.CallRequest)
-		r.DiagnosticInfos = b.ops(bits, len(r.Results), func(i int) opDiag {
+		r.DiagnosticInfos = b.ops(r.DiagnosticInfos, bits, len(r.Results), func(i int) opDiag {
 			res := r.Results[i]
 			if res == nil {
 				return opDiag{}
@@ -390,14 +413,14 @@ func operationDiagnostics(b *diagBuilder, bits uint32, req ua.Request, resp ua.R
 				}
 			}
 			args := res.InputArgumentResults
-			res.InputArgumentDiagnosticInfos = b.ops(bits, len(args), func(j int) opDiag {
+			res.InputArgumentDiagnosticInfos = b.ops(res.InputArgumentDiagnosticInfos, bits, len(args), func(j int) opDiag {
 				return opDiag{status: args[j], info: fmt.Sprintf("input argument %d", j)}
 			})
 			return o
 		})
 	case *ua.BrowseResponse:
 		q, _ := req.(*ua.BrowseRequest)
-		r.DiagnosticInfos = b.ops(bits, len(r.Results), func(i int) opDiag {
+		r.DiagnosticInfos = b.ops(r.DiagnosticInfos, bits, len(r.Results), func(i int) opDiag {
 			o := opDiag{}
 			if res := r.Results[i]; res != nil {
 				o.status = res.StatusCode
@@ -410,7 +433,7 @@ func operationDiagnostics(b *diagBuilder, bits uint32, req ua.Request, resp ua.R
 			return o
 		})
 	case *ua.BrowseNextResponse:
-		r.DiagnosticInfos = b.ops(bits, len(r.Results), func(i int) opDiag {
+		r.DiagnosticInfos = b.ops(r.DiagnosticInfos, bits, len(r.Results), func(i int) opDiag {
 			if res := r.Results[i]; res != nil {
 				return opDiag{status: res.StatusCode, info: fmt.Sprintf("continuation point %d", i)}
 			}
@@ -418,7 +441,7 @@ func operationDiagnostics(b *diagBuilder, bits uint32, req ua.Request, resp ua.R
 		})
 	case *ua.TranslateBrowsePathsToNodeIDsResponse:
 		q, _ := req.(*ua.TranslateBrowsePathsToNodeIDsRequest)
-		r.DiagnosticInfos = b.ops(bits, len(r.Results), func(i int) opDiag {
+		r.DiagnosticInfos = b.ops(r.DiagnosticInfos, bits, len(r.Results), func(i int) opDiag {
 			o := opDiag{}
 			if res := r.Results[i]; res != nil {
 				o.status = res.StatusCode
@@ -432,7 +455,7 @@ func operationDiagnostics(b *diagBuilder, bits uint32, req ua.Request, resp ua.R
 		})
 	case *ua.AddNodesResponse:
 		q, _ := req.(*ua.AddNodesRequest)
-		r.DiagnosticInfos = b.ops(bits, len(r.Results), func(i int) opDiag {
+		r.DiagnosticInfos = b.ops(r.DiagnosticInfos, bits, len(r.Results), func(i int) opDiag {
 			o := opDiag{}
 			if res := r.Results[i]; res != nil {
 				o.status = res.StatusCode
@@ -446,7 +469,7 @@ func operationDiagnostics(b *diagBuilder, bits uint32, req ua.Request, resp ua.R
 		})
 	case *ua.AddReferencesResponse:
 		q, _ := req.(*ua.AddReferencesRequest)
-		r.DiagnosticInfos = b.ops(bits, len(r.Results), func(i int) opDiag {
+		r.DiagnosticInfos = b.ops(r.DiagnosticInfos, bits, len(r.Results), func(i int) opDiag {
 			o := opDiag{status: r.Results[i]}
 			if q != nil {
 				if n, ok := at(q.ReferencesToAdd, i); ok && n != nil {
@@ -457,7 +480,7 @@ func operationDiagnostics(b *diagBuilder, bits uint32, req ua.Request, resp ua.R
 		})
 	case *ua.DeleteNodesResponse:
 		q, _ := req.(*ua.DeleteNodesRequest)
-		r.DiagnosticInfos = b.ops(bits, len(r.Results), func(i int) opDiag {
+		r.DiagnosticInfos = b.ops(r.DiagnosticInfos, bits, len(r.Results), func(i int) opDiag {
 			o := opDiag{status: r.Results[i]}
 			if q != nil {
 				if n, ok := at(q.NodesToDelete, i); ok && n != nil {
@@ -468,7 +491,7 @@ func operationDiagnostics(b *diagBuilder, bits uint32, req ua.Request, resp ua.R
 		})
 	case *ua.DeleteReferencesResponse:
 		q, _ := req.(*ua.DeleteReferencesRequest)
-		r.DiagnosticInfos = b.ops(bits, len(r.Results), func(i int) opDiag {
+		r.DiagnosticInfos = b.ops(r.DiagnosticInfos, bits, len(r.Results), func(i int) opDiag {
 			o := opDiag{status: r.Results[i]}
 			if q != nil {
 				if n, ok := at(q.ReferencesToDelete, i); ok && n != nil {
@@ -479,7 +502,7 @@ func operationDiagnostics(b *diagBuilder, bits uint32, req ua.Request, resp ua.R
 		})
 	case *ua.CreateMonitoredItemsResponse:
 		q, _ := req.(*ua.CreateMonitoredItemsRequest)
-		r.DiagnosticInfos = b.ops(bits, len(r.Results), func(i int) opDiag {
+		r.DiagnosticInfos = b.ops(r.DiagnosticInfos, bits, len(r.Results), func(i int) opDiag {
 			o := opDiag{}
 			if res := r.Results[i]; res != nil {
 				o.status = res.StatusCode
@@ -493,7 +516,7 @@ func operationDiagnostics(b *diagBuilder, bits uint32, req ua.Request, resp ua.R
 		})
 	case *ua.ModifyMonitoredItemsResponse:
 		q, _ := req.(*ua.ModifyMonitoredItemsRequest)
-		r.DiagnosticInfos = b.ops(bits, len(r.Results), func(i int) opDiag {
+		r.DiagnosticInfos = b.ops(r.DiagnosticInfos, bits, len(r.Results), func(i int) opDiag {
 			o := opDiag{}
 			if res := r.Results[i]; res != nil {
 				o.status = res.StatusCode
@@ -507,7 +530,7 @@ func operationDiagnostics(b *diagBuilder, bits uint32, req ua.Request, resp ua.R
 		})
 	case *ua.SetMonitoringModeResponse:
 		q, _ := req.(*ua.SetMonitoringModeRequest)
-		r.DiagnosticInfos = b.ops(bits, len(r.Results), func(i int) opDiag {
+		r.DiagnosticInfos = b.ops(r.DiagnosticInfos, bits, len(r.Results), func(i int) opDiag {
 			o := opDiag{status: r.Results[i]}
 			if q != nil {
 				if n, ok := at(q.MonitoredItemIDs, i); ok {
@@ -518,7 +541,7 @@ func operationDiagnostics(b *diagBuilder, bits uint32, req ua.Request, resp ua.R
 		})
 	case *ua.DeleteMonitoredItemsResponse:
 		q, _ := req.(*ua.DeleteMonitoredItemsRequest)
-		r.DiagnosticInfos = b.ops(bits, len(r.Results), func(i int) opDiag {
+		r.DiagnosticInfos = b.ops(r.DiagnosticInfos, bits, len(r.Results), func(i int) opDiag {
 			o := opDiag{status: r.Results[i]}
 			if q != nil {
 				if n, ok := at(q.MonitoredItemIDs, i); ok {
@@ -539,15 +562,15 @@ func operationDiagnostics(b *diagBuilder, bits uint32, req ua.Request, resp ua.R
 		if q != nil {
 			add, remove = q.LinksToAdd, q.LinksToRemove
 		}
-		r.AddDiagnosticInfos = b.ops(bits, len(r.AddResults), func(i int) opDiag {
+		r.AddDiagnosticInfos = b.ops(r.AddDiagnosticInfos, bits, len(r.AddResults), func(i int) opDiag {
 			return opDiag{status: r.AddResults[i], info: link(add, i)}
 		})
-		r.RemoveDiagnosticInfos = b.ops(bits, len(r.RemoveResults), func(i int) opDiag {
+		r.RemoveDiagnosticInfos = b.ops(r.RemoveDiagnosticInfos, bits, len(r.RemoveResults), func(i int) opDiag {
 			return opDiag{status: r.RemoveResults[i], info: link(remove, i)}
 		})
 	case *ua.SetPublishingModeResponse:
 		q, _ := req.(*ua.SetPublishingModeRequest)
-		r.DiagnosticInfos = b.ops(bits, len(r.Results), func(i int) opDiag {
+		r.DiagnosticInfos = b.ops(r.DiagnosticInfos, bits, len(r.Results), func(i int) opDiag {
 			return opDiag{status: r.Results[i], info: subscriptionInfo(q, i)}
 		})
 	case *ua.DeleteSubscriptionsResponse:
@@ -556,7 +579,7 @@ func operationDiagnostics(b *diagBuilder, bits uint32, req ua.Request, resp ua.R
 		if q != nil {
 			ids = q.SubscriptionIDs
 		}
-		r.DiagnosticInfos = b.ops(bits, len(r.Results), func(i int) opDiag {
+		r.DiagnosticInfos = b.ops(r.DiagnosticInfos, bits, len(r.Results), func(i int) opDiag {
 			o := opDiag{status: r.Results[i]}
 			if n, ok := at(ids, i); ok {
 				o.info = fmt.Sprintf("subscription %d", n)
@@ -569,7 +592,7 @@ func operationDiagnostics(b *diagBuilder, bits uint32, req ua.Request, resp ua.R
 		if q != nil {
 			ids = q.SubscriptionIDs
 		}
-		r.DiagnosticInfos = b.ops(bits, len(r.Results), func(i int) opDiag {
+		r.DiagnosticInfos = b.ops(r.DiagnosticInfos, bits, len(r.Results), func(i int) opDiag {
 			o := opDiag{}
 			if res := r.Results[i]; res != nil {
 				o.status = res.StatusCode

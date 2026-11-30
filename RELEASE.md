@@ -814,6 +814,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server: `SetHistorian` panicked with a nil Reference, or one without its target, among the References of the AggregateFunctions folder.
 - server, HistoryUpdate of events: the DiagnosticInfos of the `operationResults` name the fields that are ignored (`Good_DataIgnored`) or of the wrong type (`Bad_InvalidArgument`), "The symbolicId contains the index of each ignored field separated with a space and the localizedText contains the symbolic names of the ignored fields" (OPC 10000-11 §6.9.4.2), as far as they fit into 32 and 256 characters (OPC 10000-4 §7.12). The other operations that fail have their description. With the bits of the ReturnDiagnostics mask only.
 - uafx/fxserver: `Connections.RetryRestore` restores a quarantined ConnectionEndpoint that shares a PubSub component with another quarantined one: the paths and identifiers the other one reserves for the same component refused it (`Bad_ResourceUnavailable`), and the other one in the same way. They stay reserved for every other change.
+- server: the DiagnosticInfos, the ServiceDiagnostics and the string table that a Handler of `RegisterHandler` sets, such as vendor-specific symbolicIds (OPC 10000-4 §7.12), stay; they were replaced by those of the StatusCodes, and a string that the table had twice moved the indices. Of the DiagnosticInfos that a history provider gives in a `HistoryUpdateResult`, which has no string table, the AdditionalInfo and the InnerStatusCode are sent, and only where the client asks for them.
 
 ### Tests
 
@@ -1080,11 +1081,12 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server: `TestHistoryAggregateFunctionsMalformed`.
 - server: the ranges in `TestPubSubCov_ReadPublished` and `TestPubSubCov_WriteTarget`, which asserted `Bad_IndexRangeInvalid`.
 - server: the event updates in `TestAuditHistoryEvents`, the delete at times in `TestAuditHistoryUpdate`, `TestAuditOldEventsUnavailable`.
-- `TestAddDiagnostics_Bits` and `TestDiagBuilder_Info` (`server`): no SymbolicId for a StatusCode, and no description longer than a localizedText may be. Changed as the clause asks: `TestAddDiagnostics_*` and `TestDiagnostics_ReturnDiagnostics` (`conformance`), which expected the name of the StatusCode as SymbolicId.
+- `TestAddDiagnostics_Bits` and `TestDiagBuilder_Info` (`server`): no SymbolicId for a StatusCode, and no description longer than a localizedText may be. Changed as the clause asks: `TestAddDiagnostics_*`, `TestDiagnostics_ReturnDiagnostics` and `TestDiagnostics_NoSecretsInDiagnostics` (`conformance`), which expected the name of the StatusCode as SymbolicId.
 - server: the diagnostics in `TestHistoryUpdateEvents`, `TestAddDiagnostics_HistoryUpdate`.
 - server: WriteFullArrayOnly in `TestPubSubCov_WriteTarget`.
 - `TestQuarantineShared` (`uafx/fxserver`).
 - server: `TestHistoryUpdateEvents_MandatoryFields` (Insert, Replace and Update, own, inherited and nested fields, the filter and the provider). Changed as the clauses ask: `TestHistoryUpdateEvents`, `TestHistoryEventsProviders`, `TestAuditHistoryEvents` and `TestHistoryEvents_Update` (`conformance/history`) give the Mandatory fields or store fewer, and `TestHistoryUpdateEvents` expected that a Replace removes the fields it does not give; the fixture of the interop suite stores the fields of its events.
+- `TestAddDiagnostics_Handler` and `TestFieldDiagnostics_Provider` (`server`), `TestHistoryEvents_UpdateDiagnostics` (`conformance/history`, over the wire).
 
 ---
 

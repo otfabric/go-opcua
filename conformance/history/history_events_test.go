@@ -346,6 +346,67 @@ func TestHistoryEvents_Update(t *testing.T) {
 	})
 }
 
+// TestHistoryEvents_UpdateDiagnostics: the DiagnosticInfos of an event name the
+// fields that are ignored or invalid (Part 11 §6.9.4.2), as the client asks for
+// them, and have nothing that the client did not send.
+func TestHistoryEvents_UpdateDiagnostics(t *testing.T) {
+	_, f, _, url := eventHistorySetup(t, 1)
+	ctx := context.Background()
+	clause := func(attr ua.AttributeID, path ...string) *ua.SimpleAttributeOperand {
+		c := &ua.SimpleAttributeOperand{TypeDefinitionID: ua.NewNumericNodeID(0, id.BaseEventType), AttributeID: attr}
+		for _, p := range path {
+			c.BrowsePath = append(c.BrowsePath, &ua.QualifiedName{Name: p})
+		}
+		return c
+	}
+	sel := ua.NewEventFilter().Select("EventId", "EventType", "Time", "Severity", "ReceiveTime", "Message").Build()
+	sel.SelectClauses = append(sel.SelectClauses, clause(ua.AttributeIDValue, "Nothing"), clause(ua.AttributeIDDisplayName, "Message"), clause(ua.AttributeIDValue, "EnabledState", "Id"))
+	row := func(name string, sev any) *ua.HistoryEventFieldList {
+		out := &ua.HistoryEventFieldList{}
+		for _, v := range []any{[]byte(name), ua.NewNumericNodeID(0, id.BaseEventType), histAt(5), sev, nil, nil, "secret", "secret", true} {
+			out.EventFields = append(out.EventFields, ua.MustVariant(v))
+		}
+		return out
+	}
+	update := func(mask uint32, name string) (*ua.ResponseHeader, *ua.HistoryUpdateResult) {
+		c := newClient(t, url, opcua.ReturnDiagnostics(mask))
+		resp, err := c.HistoryUpdateEvents(ctx, &ua.UpdateEventDetails{NodeID: f.EventObject, PerformInsertReplace: ua.PerformUpdateTypeInsert, Filter: sel,
+			EventData: []*ua.HistoryEventFieldList{row(name, uint16(1)), row("e0", uint16(1)), row("x", "secret")}})
+		require.NoError(t, err)
+		r := resp.Results[0]
+		require.Equal(t, ua.StatusOK, r.StatusCode)
+		require.Equal(t, []ua.StatusCode{ua.StatusGoodDataIgnored, ua.StatusBadEntryExists, ua.StatusBadInvalidArgument}, r.OperationResults)
+		return resp.ResponseHeader, r
+	}
+	h, r := update(ua.ReturnDiagnosticsAll, "d1")
+	require.Len(t, r.DiagnosticInfos, 3)
+	d := h.Diagnostic(r.DiagnosticInfos[0])
+	require.Equal(t, "6 7 8", d.SymbolicID)
+	require.Equal(t, "Nothing Message EnabledState/Id", d.LocalizedText)
+	require.Empty(t, d.NamespaceURI)
+	require.Empty(t, d.AdditionalInfo)
+	d = h.Diagnostic(r.DiagnosticInfos[1])
+	require.Empty(t, d.SymbolicID, "a StatusCode has none (Part 4 §7.12)")
+	require.Equal(t, ua.StatusCodes[ua.StatusBadEntryExists].Text, d.LocalizedText)
+	d = h.Diagnostic(r.DiagnosticInfos[2])
+	require.Equal(t, "3", d.SymbolicID)
+	require.Equal(t, "Severity", d.LocalizedText)
+	require.NotContains(t, strings.Join(h.StringTable, " "), "secret", "no values")
+
+	h, r = update(ua.OperationLevelSymbolicID, "d2")
+	require.Equal(t, "6 7 8", h.Diagnostic(r.DiagnosticInfos[0]).SymbolicID)
+	require.Empty(t, h.Diagnostic(r.DiagnosticInfos[0]).LocalizedText)
+	require.Nil(t, h.Diagnostic(r.DiagnosticInfos[1]))
+	h, r = update(ua.OperationLevelLocalizedText, "d3")
+	require.Empty(t, h.Diagnostic(r.DiagnosticInfos[0]).SymbolicID)
+	require.Equal(t, "Severity", h.Diagnostic(r.DiagnosticInfos[2]).LocalizedText)
+	for i, mask := range []uint32{0, ua.ServiceLevelAll} {
+		h, r = update(mask, fmt.Sprint("d4", i))
+		require.Empty(t, r.DiagnosticInfos)
+		require.Empty(t, h.StringTable)
+	}
+}
+
 func TestHistoryEvents_ReadOnlyNotifier(t *testing.T) {
 	c, f, _, _ := setupWith(t, func(srv *server.Server, f *testutil.Fixture) {
 		h := server.NewHistorian()
