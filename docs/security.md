@@ -1510,7 +1510,10 @@ TLS sessions that are resumed and the age of the session make no difference.
 The client validates the server certificate of an opc.https session, the one of the
 CreateSession response, at the rate of renewals too (75 % of `Lifetime`, by default
 every 45 minutes), at `SetTrustList`, and when it activates the session again. A
-refusal closes the connection, as that of a renewal does.
+refusal closes the connection, as that of a renewal does. The client resumes a TLS
+session only when the `TLSConfig` of the application has a `ClientSessionCache`.
+crypto/tls does not call `VerifyPeerCertificate` on a resumed connection: checks of
+the application's own on the TLS certificate belong in `VerifyConnection`.
 
 ### Skipping Validation (Development Only)
 
