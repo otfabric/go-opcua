@@ -129,7 +129,7 @@ func newVirtualChannels(s *Server, modes map[string]ua.MessageSecurityMode) *vir
 		w.deliver = c.deliver
 		w.waiting = c.isWaiting
 		v.channels[policy] = c
-		overTLS.Store(sc, channelsec.Security{
+		s.overTLS.Store(sc, channelsec.Security{
 			Mode: mode, TransportConfidentiality: true, TransportIntegrity: true,
 			ApplicationAuthenticated: policy != ua.SecurityPolicyURINone,
 			EncryptionEnabled:        s.cfg.securityEnabled(policy, ua.MessageSecurityModeSignAndEncrypt),
@@ -167,7 +167,7 @@ func (v *virtualChannels) close() {
 	v.cancel()
 	for _, c := range v.channels {
 		v.srv.cb.removeWriter(c.sc)
-		overTLS.Delete(c.sc)
+		v.srv.overTLS.Delete(c.sc)
 		c.w.close()
 		<-c.w.exited
 	}

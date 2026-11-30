@@ -46,7 +46,7 @@ func (s *MethodService) Call(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 	for i, m := range req.MethodsToCall {
 		m = s.srv.instanceMethod(m)
 		done := noDone
-		mctx := withMethodCaller(ctx, sess, sc)
+		mctx := s.srv.withMethodCaller(ctx, sess, sc)
 		if caller, ok := MethodCallerFromContext(mctx); ok && req.RequestHeader != nil {
 			caller.AuditEntryID = req.RequestHeader.AuditEntryID
 			caller.SpanContext = spanContextOf(req.RequestHeader)
@@ -62,7 +62,7 @@ func (s *MethodService) Call(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 				continue
 			}
 			if node := s.srv.Node(m.MethodID); node != nil {
-				if st := checkAccessRestrictions(sc, node); st != ua.StatusOK {
+				if st := s.srv.checkAccessRestrictions(sc, node); st != ua.StatusOK {
 					results[i] = refuse(st)
 					continue
 				}

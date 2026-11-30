@@ -203,7 +203,7 @@ func TestConditionRefresh_SamplingItem(t *testing.T) {
 	f.mode(f.event, ua.MonitoringModeSampling)
 	f.link(f.data, f.event)
 	sess, _ := f.sub.sessionChannel()
-	ctx := withMethodCaller(context.Background(), sess, nil)
+	ctx := new(Server).withMethodCaller(context.Background(), sess, nil)
 	require.Equal(t, ua.StatusOK, f.srv.conditionRefresh(ctx, f.sub.ID, 0, false))
 	require.Empty(t, f.events())
 	f.set(f.node, int32(1))

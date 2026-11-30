@@ -46,7 +46,7 @@ func TestFileAudit(t *testing.T) {
 	f, err := s.AddFile(ua.NewNumericNodeID(0, id.ObjectsFolder), obj, &ua.QualifiedName{NamespaceIndex: ns.ID(), Name: "File"}, auditFile())
 	require.NoError(t, err)
 	sess := s.sb.NewSession()
-	ctx := withMethodCaller(context.Background(), sess, nil)
+	ctx := new(Server).withMethodCaller(context.Background(), sess, nil)
 	method := func(name string) *ua.NodeID { return childPropertyID(obj, name) }
 	call := func(name string, args ...any) *ua.CallMethodResult {
 		vs := make([]*ua.Variant, len(args))

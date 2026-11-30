@@ -78,7 +78,7 @@ func (s *AttributeService) Read(ctx context.Context, sc *uasc.SecureChannel, r u
 		}
 
 		if node := ns.Node(n.NodeID); node != nil {
-			if st := checkAccessRestrictions(sc, node); st != ua.StatusOK {
+			if st := s.srv.checkAccessRestrictions(sc, node); st != ua.StatusOK {
 				results[i] = &ua.DataValue{
 					EncodingMask: ua.DataValueStatusCode,
 					Status:       st,
@@ -538,7 +538,7 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 		// ValueWriter takes is checked the same way.
 		node := ns.Node(n.NodeID)
 		if node != nil {
-			if st := checkAccessRestrictions(sc, node); st != ua.StatusOK {
+			if st := s.srv.checkAccessRestrictions(sc, node); st != ua.StatusOK {
 				status[i] = st
 				continue
 			}

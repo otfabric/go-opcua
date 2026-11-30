@@ -18,13 +18,13 @@ func TestMethodCallerFromContext(t *testing.T) {
 	_, ok := MethodCallerFromContext(context.Background())
 	require.False(t, ok)
 
-	c, ok := MethodCallerFromContext(withMethodCaller(context.Background(), nil, nil))
+	c, ok := MethodCallerFromContext(new(Server).withMethodCaller(context.Background(), nil, nil))
 	require.True(t, ok)
 	require.Equal(t, ua.MessageSecurityModeNone, c.SecurityMode)
 	require.Nil(t, c.SessionID)
 
 	sess := &session{ID: ua.NewNumericNodeID(1, 5), identityToken: &ua.AnonymousIdentityToken{}, roles: []*ua.NodeID{ua.RoleAnonymous.NodeID()}}
-	c, ok = MethodCallerFromContext(withMethodCaller(context.Background(), sess, nil))
+	c, ok = MethodCallerFromContext(new(Server).withMethodCaller(context.Background(), sess, nil))
 	require.True(t, ok)
 	require.Equal(t, sess.ID, c.SessionID)
 	require.Equal(t, sess.identityToken, c.Identity)

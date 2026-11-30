@@ -60,7 +60,7 @@ func MethodCallerFromContext(ctx context.Context) (*MethodCaller, bool) {
 
 // withMethodCaller returns ctx carrying the MethodCaller of a call made by
 // sess over sc.
-func withMethodCaller(ctx context.Context, sess *session, sc *uasc.SecureChannel) context.Context {
+func (s *Server) withMethodCaller(ctx context.Context, sess *session, sc *uasc.SecureChannel) context.Context {
 	c := &MethodCaller{SecurityMode: ua.MessageSecurityModeNone}
 	if sc != nil {
 		c.SecurityMode = sc.SecurityMode()
@@ -78,7 +78,7 @@ func withMethodCaller(ctx context.Context, sess *session, sc *uasc.SecureChannel
 		}
 		sess.diag.mu.Unlock()
 	}
-	return context.WithValue(channelsec.NewContext(ctx, securityOf(sc)), methodCallerKey{}, c)
+	return context.WithValue(channelsec.NewContext(ctx, s.securityOf(sc)), methodCallerKey{}, c)
 }
 
 // spanContextName is the name of the AdditionalHeader parameter that

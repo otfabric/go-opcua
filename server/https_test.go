@@ -320,12 +320,12 @@ func TestSecurityOf(t *testing.T) {
 	}
 	require.Len(t, v.channels, len(want))
 	for policy, sec := range want {
-		require.Equal(t, sec, securityOf(v.channels[policy].sc), policy)
+		require.Equal(t, sec, s.securityOf(v.channels[policy].sc), policy)
 		require.Equal(t, policy == a, sec.Encrypted(), policy)
 	}
 	v.close()
 	for policy, sec := range want {
-		require.Equal(t, channelsec.Message(sec.Mode), securityOf(v.channels[policy].sc), policy)
+		require.Equal(t, channelsec.Message(sec.Mode), s.securityOf(v.channels[policy].sc), policy)
 	}
-	require.Equal(t, channelsec.Message(none), securityOf(nil))
+	require.Equal(t, channelsec.Message(none), s.securityOf(nil))
 }

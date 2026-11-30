@@ -227,8 +227,8 @@ func TestNamespaceDefaultAccessRestrictions(t *testing.T) {
 	require.Equal(t, ua.StatusBadSecurityModeInsufficient, accessRestrictionsFor(channelsec.Message(none), inherit))
 	require.Equal(t, ua.StatusOK, accessRestrictionsFor(channelsec.Message(none), own), "its own AccessRestrictions")
 	require.Equal(t, ua.StatusOK, accessRestrictionsFor(channelsec.Message(none), odd))
-	require.Equal(t, ua.StatusBadSecurityModeInsufficient, checkAccessRestrictionsForBrowse(nil, plain))
-	require.Equal(t, ua.StatusOK, checkAccessRestrictionsForBrowse(nil, own))
+	require.Equal(t, ua.StatusBadSecurityModeInsufficient, new(Server).checkAccessRestrictionsForBrowse(nil, plain))
+	require.Equal(t, ua.StatusOK, new(Server).checkAccessRestrictionsForBrowse(nil, own))
 	// A node in no namespace has no defaults.
 	require.Equal(t, ua.StatusOK, accessRestrictionsFor(channelsec.Message(none), NewVariableNode(ua.NewStringNodeID(ns.ID(), "free"), "free", 1)))
 }

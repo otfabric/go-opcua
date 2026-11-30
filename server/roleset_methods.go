@@ -31,7 +31,7 @@ func (rs *RoleSet) authorizeSession(ctx context.Context, sess *session, method s
 	if sess == nil {
 		return ua.StatusBadUserAccessDenied
 	}
-	ctx = withMethodCaller(ctx, sess, sess.channel.Load())
+	ctx = rs.s.withMethodCaller(ctx, sess, sess.channel.Load())
 	c, _ := MethodCallerFromContext(ctx)
 	return rs.authorize(ctx, c, method)
 }

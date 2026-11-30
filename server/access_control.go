@@ -113,8 +113,8 @@ func WithAccessController(ac AccessController) Option {
 //   - SigningRequired (1): the channel must use at least MessageSecurityModeSign.
 //   - EncryptionRequired (2): the channel must encrypt all messages (Part 3 §8.56).
 //   - SessionRequired (4): a session must be active (currently always true for us).
-func checkAccessRestrictions(sc *uasc.SecureChannel, n *Node) ua.StatusCode {
-	return accessRestrictionsFor(securityOf(sc), n)
+func (s *Server) checkAccessRestrictions(sc *uasc.SecureChannel, n *Node) ua.StatusCode {
+	return accessRestrictionsFor(s.securityOf(sc), n)
 }
 
 // accessRestrictionsFor is checkAccessRestrictions for a channel with the
@@ -147,11 +147,11 @@ func restrictionsMet(ar ua.AccessRestrictionType, ch channelsec.Security) ua.Sta
 // enforces restrictions when the ApplyRestrictionsToBrowse bit (8) is set.
 // Per OPC UA Part 3 §5.2.11, access restrictions do not apply to Browse
 // operations unless this bit is present.
-func checkAccessRestrictionsForBrowse(sc *uasc.SecureChannel, n *Node) ua.StatusCode {
+func (s *Server) checkAccessRestrictionsForBrowse(sc *uasc.SecureChannel, n *Node) ua.StatusCode {
 	if effectiveAccessRestrictions(n)&ua.AccessRestrictionTypeApplyRestrictionsToBrowse == 0 {
 		return ua.StatusOK
 	}
-	return checkAccessRestrictions(sc, n)
+	return s.checkAccessRestrictions(sc, n)
 }
 
 // RoleMapper resolves the roles for the identity token of a session, for
@@ -351,7 +351,7 @@ func (s *Server) checkMonitorRead(ctx context.Context, sc *uasc.SecureChannel, s
 // checkNodeRestrictions is checkAccessRestrictions of the node nid.
 func (s *Server) checkNodeRestrictions(sc *uasc.SecureChannel, nid *ua.NodeID) ua.StatusCode {
 	if n := s.Node(nid); n != nil {
-		return checkAccessRestrictions(sc, n)
+		return s.checkAccessRestrictions(sc, n)
 	}
 	return ua.StatusOK
 }
