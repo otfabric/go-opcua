@@ -121,7 +121,11 @@ func startGoServerWithEventHistory(t *testing.T) *goEventHistory {
 	})
 
 	s.SetHistorian(g.hist)
-	if err := s.EnableEventHistory(g.notifier, server.EventHistoryOptions{Writable: true}); err != nil {
+	// The fields of the events of §17.1. An insert needs the mandatory ones that
+	// are configured to be stored (Part 11 §6.9.4.2); the peers do not give a
+	// ReceiveTime.
+	stored := ua.NewEventFilter().Select("EventId", "EventType", "SourceNode", "SourceName", "Time", "Message", "Severity").Build()
+	if err := s.EnableEventHistory(g.notifier, server.EventHistoryOptions{Writable: true, Filter: stored}); err != nil {
 		t.Fatalf("EnableEventHistory: %v", err)
 	}
 	g.reset()

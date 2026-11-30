@@ -222,6 +222,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - ua: `Buffer.KeepForeignTypes` and `ExtensionObject.DecodeForeign`, which leave the ExtensionObjects of other namespaces in a message encoded until their TypeIds are mapped to the NamespaceIndexes here (OPC 10000-14 §6.2.3.2.2).
 - pubsub/uadp: `NamespaceArray` of `EncodeOptions` and `DecodeOptions`, the namespaces of the NamespaceIndexes of the fields, which are mapped from and to the Namespaces of the DataSetMetaData (OPC 10000-14 §6.2.3.2.2).
 - server: `Historian` deletes modified values: a DeleteRawModified with `isDeleteModified` removes the modifications whose values are in the time domain, as ReadModified returns them, and no raw value; `Bad_NoData` when there is none (OPC 10000-11 §6.9.5.3). It was `Bad_HistoryOperationUnsupported`.
+- server: `EventHistoryFields`, optionally implemented by an `EventHistoryProvider`: the fields it stores of the events of an EventType (OPC 10000-11 §5.4.2, §6.9.4.2).
 
 ### Changed
 
@@ -762,6 +763,9 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server (a specification fix, OPC 10000-4 §7.12, "There are no symbolicIds provided for standard StatusCodes", "The symbolicId shall not contain StatusCodes", "The namespaceUri shall not be the standard OPC UA namespace"): the DiagnosticInfos of a response have no SymbolicId and no NamespaceUri; they had the name of the StatusCode in the namespace of OPC UA. A request that asks for symbolic ids only gets no DiagnosticInfos. The description of the StatusCode stays in the LocalizedText.
 - server, HistoryUpdate of events (a specification fix, OPC 10000-11 §6.9.4.2, "If the selectClause specifies fields which are not valid for the EventType or cannot be saved by the Historian then the related operationResults entry shall indicate Good_DataIgnored", §6.9.4.3): a field that the EventType of the event and its supertypes do not declare, a ConditionId of an event that is no Condition and an Attribute other than the Value of a Variable are ignored, with `Good_DataIgnored`; they were stored. It is `Good_DataIgnored` for a null value too. A Replace without EventType is checked against the EventType of the stored event.
 - server, PubSub (a specification fix, OPC 10000-3 §8.58, WriteFullArrayOnly "Indicates if Write of IndexRange is supported", with OPC 10000-4 §5.11.4.2): a target variable with a WriteIndexRange whose Variable sets WriteFullArrayOnly is not written, `Bad_WriteNotSupported`, as by the Write service; the range was merged.
+- server, HistoryUpdate of events (a specification fix, OPC 10000-11 §6.9.4.2, "The selectClause shall include all mandatory fields that are configured to be stored for the EventType. If the selectClause does not include a mandatory field then the statusCode shall indicate Bad_ArgumentsMissing", §6.9.4.4): an Insert or an Update without a Mandatory field of the EventType of one of its events, its own, inherited or nested, is refused with `Bad_ArgumentsMissing` and nothing is written. The fields that are stored are those of the SelectClauses of `EventHistoryOptions.Filter`, without it all of them, for BaseEventType ReceiveTime, Message and Severity beside EventType and Time. EventId, which the server generates, and SourceNode and SourceName, which §6.9.4.2 recommends, may be left out; a null value is the default. Clients that insert fewer fields need them in the SelectClauses, or the server a filter that stores fewer.
+- server, HistoryUpdate of events (a specification fix, OPC 10000-11 §6.9.4.2, "If any errors occur while processing individual fields then the related operationResults entry shall indicate Bad_InvalidArgument", §6.9.4.3): a value whose DataType or ValueRank is not the one that the EventType declares for the field is `Bad_InvalidArgument`, for every field; it was for EventId, EventType, SourceNode, Time, ReceiveTime and Severity.
+- server, `Historian` (a specification fix, OPC 10000-11 §6.9.4.3, "intended to replace fields in existing Event entries"): a Replace of an event keeps the stored fields that it does not give; they were removed, as they are by an Update ("the Event will be deleted and the new Event will be inserted (retaining the EventId)", §6.9.4.4).
 
 ### Fixed
 
@@ -1080,6 +1084,7 @@ Phase 2 of docs/roadmap.md, the items of phase 3, the persistence items of phase
 - server: the diagnostics in `TestHistoryUpdateEvents`, `TestAddDiagnostics_HistoryUpdate`.
 - server: WriteFullArrayOnly in `TestPubSubCov_WriteTarget`.
 - `TestQuarantineShared` (`uafx/fxserver`).
+- server: `TestHistoryUpdateEvents_MandatoryFields` (Insert, Replace and Update, own, inherited and nested fields, the filter and the provider). Changed as the clauses ask: `TestHistoryUpdateEvents`, `TestHistoryEventsProviders`, `TestAuditHistoryEvents` and `TestHistoryEvents_Update` (`conformance/history`) give the Mandatory fields or store fewer, and `TestHistoryUpdateEvents` expected that a Replace removes the fields it does not give; the fixture of the interop suite stores the fields of its events.
 
 ---
 

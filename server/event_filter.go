@@ -3,6 +3,8 @@
 package server
 
 import (
+	"slices"
+
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -128,18 +130,86 @@ func (s *Server) eventDeclaration(typ *ua.NodeID, path []*ua.QualifiedName) *Nod
 // Reference with the BrowseName name leads to from n.
 func (s *Server) declaredChild(n *Node, name *ua.QualifiedName) *Node {
 	for _, r := range n.refsSnapshot() {
-		if r == nil || !r.IsForward || r.BrowseName == nil || name == nil || *r.BrowseName != *name || r.NodeID == nil {
+		if r == nil || r.BrowseName == nil || name == nil || *r.BrowseName != *name {
 			continue
 		}
-		c := s.Node(r.NodeID.NodeID)
-		if c == nil || c.NodeClass() != ua.NodeClassObject && c.NodeClass() != ua.NodeClassVariable {
-			continue
-		}
-		if s.isSubtypeOf(r.ReferenceTypeID, ua.NewNumericNodeID(0, id.HierarchicalReferences)) {
+		if c := s.childOf(r); c != nil {
 			return c
 		}
 	}
 	return nil
+}
+
+// childOf returns the Object or Variable the forward hierarchical Reference r
+// leads to, nil for another Reference.
+func (s *Server) childOf(r *ua.ReferenceDescription) *Node {
+	if !r.IsForward || r.NodeID == nil {
+		return nil
+	}
+	c := s.Node(r.NodeID.NodeID)
+	if c == nil || c.NodeClass() != ua.NodeClassObject && c.NodeClass() != ua.NodeClassVariable ||
+		!s.isSubtypeOf(r.ReferenceTypeID, ua.NewNumericNodeID(0, id.HierarchicalReferences)) {
+		return nil
+	}
+	return c
+}
+
+// mandatoryEventFields returns the BrowsePaths of the Variables that the
+// EventType typ and its supertypes declare with the ModellingRule Mandatory, all
+// the way down, in the order they are found. The declaration of the subtype, which
+// may override the one of a supertype, decides (Part 3 §6.3.3).
+func (s *Server) mandatoryEventFields(typ *ua.NodeID) [][]*ua.QualifiedName {
+	w := &fieldWalk{s: s, mandatory: map[string]bool{"": true}}
+	base := ua.NewNumericNodeID(0, id.BaseEventType)
+	for i := 0; typ != nil && i < maxTypeDepth; i++ {
+		w.walk(s.Node(typ), nil, "")
+		if typ.Equal(base) {
+			break
+		}
+		if typ = s.superType(typ); typ == nil {
+			typ = base // a type of another namespace that is no subtype of it
+		}
+	}
+	return w.fields
+}
+
+// fieldWalk collects the Mandatory Variables below the types of a hierarchy.
+type fieldWalk struct {
+	s         *Server
+	mandatory map[string]bool // by path
+	on        []*Node         // the nodes of the path, each once
+	fields    [][]*ua.QualifiedName
+}
+
+func (w *fieldWalk) walk(n *Node, path []*ua.QualifiedName, key string) {
+	if n == nil || slices.Contains(w.on, n) {
+		return
+	}
+	w.on = append(w.on, n)
+	defer func() { w.on = w.on[:len(w.on)-1] }()
+	for _, r := range n.refsSnapshot() {
+		if r == nil || r.BrowseName == nil {
+			continue
+		}
+		c := w.s.childOf(r)
+		if c == nil {
+			continue
+		}
+		p := append(slices.Clip(path), r.BrowseName)
+		k := key + "/" + r.BrowseName.String()
+		must, seen := w.mandatory[k]
+		if !seen {
+			rule := modellingRule(c)
+			must = rule != nil && standardID(rule) == id.ModellingRuleMandatory
+			w.mandatory[k] = must
+			if must && c.NodeClass() == ua.NodeClassVariable {
+				w.fields = append(w.fields, p)
+			}
+		}
+		if must {
+			w.walk(c, p, k)
+		}
+	}
 }
 
 // fieldType returns the built-in type of the DataType of the Variable n, and

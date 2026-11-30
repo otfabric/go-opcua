@@ -438,8 +438,9 @@ func TestHistoryEventsProviders(t *testing.T) {
 	s, svc, h, src := eventHistoryServer(t)
 	sel := ua.NewEventFilter().Select("EventId", "EventType", "Time").Build()
 	read := &ua.ReadEventDetails{StartTime: evAt(0), EndTime: evAt(1), Filter: sel}
-	ins := &ua.UpdateEventDetails{NodeID: src.ID(), PerformInsertReplace: ua.PerformUpdateTypeInsert, Filter: sel,
-		EventData: []*ua.HistoryEventFieldList{{EventFields: []*ua.Variant{ua.MustVariant([]byte("x")), ua.MustVariant(ua.NewNumericNodeID(0, id.BaseEventType)), ua.MustVariant(evAt(0))}}}}
+	ins := &ua.UpdateEventDetails{NodeID: src.ID(), PerformInsertReplace: ua.PerformUpdateTypeInsert, Filter: ua.NewEventFilter().Select("EventId", "EventType", "Time", "ReceiveTime", "Message", "Severity").Build(),
+		EventData: []*ua.HistoryEventFieldList{{EventFields: []*ua.Variant{ua.MustVariant([]byte("x")), ua.MustVariant(ua.NewNumericNodeID(0, id.BaseEventType)), ua.MustVariant(evAt(0)),
+			ua.MustVariant(nil), ua.MustVariant(nil), ua.MustVariant(nil)}}}}
 	del := &ua.DeleteEventDetails{NodeID: src.ID(), EventIDs: [][]byte{[]byte("x")}}
 
 	s.SetHistorian(dataOnlyProvider{})
@@ -473,9 +474,11 @@ func TestHistoryUpdateEvents(t *testing.T) {
 		emitAt(s, src.ID(), fmt.Sprintf("e%d", i), i, nil)
 	}
 	base := ua.NewNumericNodeID(0, id.BaseEventType)
-	sel := ua.NewEventFilter().Select("EventId", "EventType", "Time", "Severity").Build()
+	// The mandatory fields of the BaseEventType (Part 11 §6.9.4.2).
+	sel := ua.NewEventFilter().Select("EventId", "EventType", "Time", "Severity", "ReceiveTime", "Message").Build()
 	row := func(eventID any, typ any, tm any, sev any) *ua.HistoryEventFieldList {
-		return &ua.HistoryEventFieldList{EventFields: []*ua.Variant{ua.MustVariant(eventID), ua.MustVariant(typ), ua.MustVariant(tm), ua.MustVariant(sev)}}
+		return &ua.HistoryEventFieldList{EventFields: []*ua.Variant{ua.MustVariant(eventID), ua.MustVariant(typ), ua.MustVariant(tm), ua.MustVariant(sev),
+			ua.MustVariant(nil), ua.MustVariant(nil)}}
 	}
 	upd := func(perform ua.PerformUpdateType, f *ua.EventFilter, rows ...*ua.HistoryEventFieldList) *ua.UpdateEventDetails {
 		return &ua.UpdateEventDetails{NodeID: src.ID(), PerformInsertReplace: perform, Filter: f, EventData: rows}
@@ -509,6 +512,8 @@ func TestHistoryUpdateEvents(t *testing.T) {
 	})
 
 	t.Run("source node", func(t *testing.T) {
+		require.NoError(t, s.EnableEventHistory(src.ID(), EventHistoryOptions{Writable: true, Filter: ua.NewEventFilter().Select("SourceNode").Build()}))
+		defer func() { require.NoError(t, s.EnableEventHistory(src.ID(), EventHistoryOptions{Writable: true})) }()
 		f := ua.NewEventFilter().Select("EventType", "Time", "SourceNode").Build()
 		r := historyUpdate(t, svc, upd(ua.PerformUpdateTypeInsert, f,
 			&ua.HistoryEventFieldList{EventFields: []*ua.Variant{ua.MustVariant(base), ua.MustVariant(evAt(20)), ua.MustVariant(src.ID())}},
@@ -528,7 +533,9 @@ func TestHistoryUpdateEvents(t *testing.T) {
 		require.Equal(t, []ua.StatusCode{ua.StatusGoodEntryReplaced, ua.StatusBadNoEntryExists, ua.StatusBadNoEntryExists}, r.OperationResults)
 		events, _, _ := h.ReadEvents(src.ID(), evAt(1), evAt(1), 0, nil, nil)
 		require.Equal(t, uint16(777), events[0].field("Severity"))
-		require.Nil(t, events[0].field("Message"), "the replacement has the fields given")
+		require.Equal(t, "e1", string(events[0].EventID()))
+		require.Equal(t, evAt(1), events[0].Time())
+		require.NotNil(t, events[0].field("Message"), "a Replace replaces the fields given (Part 11 §6.9.4.3)")
 	})
 
 	t.Run("update", func(t *testing.T) {
@@ -537,6 +544,8 @@ func TestHistoryUpdateEvents(t *testing.T) {
 			row([]byte("u1"), base, evAt(30), uint16(9)),
 		))[0]
 		require.Equal(t, []ua.StatusCode{ua.StatusGoodEntryReplaced, ua.StatusGoodEntryInserted}, r.OperationResults)
+		events, _, _ := h.ReadEvents(src.ID(), evAt(2), evAt(2), 0, nil, nil)
+		require.Nil(t, events[0].field("SourceName"), "an Update replaces the event (Part 11 §6.9.4.4)")
 	})
 
 	t.Run("details errors", func(t *testing.T) {
@@ -608,6 +617,10 @@ func TestHistoryUpdateEvents(t *testing.T) {
 			}
 			return c
 		}
+		require.NoError(t, s.EnableEventHistory(src.ID(), EventHistoryOptions{Writable: true,
+			Filter: ua.NewEventFilter().Select("Severity").SelectConditionID().
+				SelectOperand(clause(id.ConditionType, ua.AttributeIDValue, "EnabledState", "Id")).Build()}))
+		defer func() { require.NoError(t, s.EnableEventHistory(src.ID(), EventHistoryOptions{Writable: true})) }()
 		f := &ua.EventFilter{SelectClauses: []*ua.SimpleAttributeOperand{
 			clause(id.BaseEventType, ua.AttributeIDValue, "EventType"),
 			clause(id.BaseEventType, ua.AttributeIDValue, "Time"),

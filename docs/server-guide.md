@@ -1792,6 +1792,14 @@ _ = s.EmitBaseEvent(pumpID, &server.BaseEvent{ /* ... */ })
   does not declare is ignored: `Good_DataIgnored`, with the index and the name of the
   field in the DiagnosticInfo of the event (Part 11 §6.9.4.2), as is a field of the
   wrong type (`Bad_InvalidArgument`).
+- An Insert or Update needs the SelectClauses EventType, Time and every Mandatory
+  field of the EventTypes of its events and their supertypes, nested ones too, that is
+  configured to be stored (Part 11 §6.9.4.2, §6.9.4.4): those of the SelectClauses of
+  `EventHistoryOptions.Filter`, every field without a filter, and only those the
+  provider names where it implements `EventHistoryFields`. Else the result is
+  `Bad_ArgumentsMissing`, and nothing is written. The value may be null for the
+  default. EventId (generated), SourceNode and SourceName (recommended) may be left
+  out. A Replace needs the EventId and replaces the fields it gives (§6.9.4.3).
 - Reads follow Part 11 §6.5.2: the time range and its direction, `NumValuesPerNode`
   counting the events the WhereClause passes, session-bound continuation points that
   resume after the last event returned (events added meanwhile appear in later pages,

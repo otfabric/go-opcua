@@ -283,10 +283,12 @@ func TestHistoryEvents_Update(t *testing.T) {
 	ctx := context.Background()
 	node := f.EventObject
 	base := ua.NewNumericNodeID(0, id.BaseEventType)
-	sel := ua.NewEventFilter().Select("EventId", "EventType", "Time", "Severity").Build()
+	// The mandatory fields of the BaseEventType (Part 11 §6.9.4.2).
+	sel := ua.NewEventFilter().Select("EventId", "EventType", "Time", "Severity", "ReceiveTime", "Message").Build()
 	row := func(name string, i int, sev uint16) *ua.HistoryEventFieldList {
 		return &ua.HistoryEventFieldList{EventFields: []*ua.Variant{
 			ua.MustVariant([]byte(name)), ua.MustVariant(base), ua.MustVariant(histAt(i)), ua.MustVariant(sev),
+			ua.MustVariant(nil), ua.MustVariant(nil),
 		}}
 	}
 	all := func() []string {

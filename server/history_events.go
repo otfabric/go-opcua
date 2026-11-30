@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"maps"
 	"math"
 	"slices"
 	"time"
@@ -120,10 +121,14 @@ func (e *HistoricalEvent) eventField(clause *ua.SimpleAttributeOperand) *ua.Vari
 
 func (e *HistoricalEvent) eventTypeID() *ua.NodeID { return e.EventType() }
 
-// replacing returns e as the replacement of old: the EventId, EventType and
-// Time e does not give are those of old.
-func (e *HistoricalEvent) replacing(old *HistoricalEvent) *HistoricalEvent {
-	f := make(map[string]*ua.Variant, len(e.Fields)+3)
+// replacing returns e as the replacement of old. A Replace replaces the fields
+// that e gives (Part 11 §6.9.4.3); an Update replaces the event (§6.9.4.4), with
+// the EventId, EventType and Time of old that e does not give.
+func (e *HistoricalEvent) replacing(old *HistoricalEvent, perform ua.PerformUpdateType) *HistoricalEvent {
+	f := make(map[string]*ua.Variant, len(e.Fields)+len(old.Fields))
+	if perform == ua.PerformUpdateTypeReplace {
+		maps.Copy(f, old.Fields)
+	}
 	for k, v := range e.Fields {
 		f[k] = v
 	}
@@ -517,8 +522,9 @@ func (s *Server) mayReadEvent(ctx context.Context, sess *session, eventType, sou
 // The details are checked as a whole (StatusCode): PerformInsertReplace
 // Delete is Bad_InvalidArgument (§6.9.4.1); the filter needs SelectClauses
 // and no WhereClause (Bad_EventFilterInvalid) and no IndexRange
-// (Bad_IndexRangeInvalid); Insert and Update need EventType and Time
-// selected, Replace EventId (Bad_ArgumentsMissing, §6.9.4.2, §6.9.4.3).
+// (Bad_IndexRangeInvalid); Insert and Update need EventType, Time and the
+// mandatory fields of the EventTypes that are stored, Replace EventId
+// (Bad_ArgumentsMissing, §6.9.4.2 to §6.9.4.4).
 // Each event then has its OperationResult: Bad_InvalidArgument for a field
 // list of the wrong length or a field of the wrong type,
 // Bad_TypeDefinitionInvalid for an unknown EventType,
@@ -551,7 +557,6 @@ func (s *AttributeService) updateEventHistory(ctx context.Context, sc *uasc.Secu
 		return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadEventFilterInvalid}
 	}
 	keys := make([]string, len(f.SelectClauses))
-	selected := map[string]bool{}
 	for i, c := range f.SelectClauses {
 		if c == nil {
 			return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadEventFilterInvalid}
@@ -560,26 +565,24 @@ func (s *AttributeService) updateEventHistory(ctx context.Context, sc *uasc.Secu
 			return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadIndexRangeInvalid}
 		}
 		keys[i] = clauseKey(c)
-		selected[keys[i]] = true
 	}
-	if perform == ua.PerformUpdateTypeReplace && !selected["EventId"] ||
-		perform != ua.PerformUpdateTypeReplace && (!selected["EventType"] || !selected["Time"]) {
+	filter := s.srv.storageFilter(d.NodeID, n)
+	stored := storedFields(filter)
+	types := s.srv.updatedEventTypes(h, d, keys)
+	if s.srv.missesEventField(h, d, types, filter) {
 		return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadArgumentsMissing}
 	}
-
-	stored := storedFields(s.srv.storageFilter(d.NodeID, n))
 	ops := make([]ua.StatusCode, len(d.EventData))
 	fields := make([][]int, len(d.EventData))
 	var events []*HistoricalEvent
 	var index []int
-	types := s.srv.updatedEventTypes(h, d, keys)
 	for i, efl := range d.EventData {
 		if efl == nil || len(efl.EventFields) != len(keys) {
 			ops[i] = ua.StatusBadInvalidArgument
 			continue
 		}
-		ignored := s.srv.ignoredFields(f.SelectClauses, keys, types[i], stored)
-		ev, invalid, st := s.srv.historicalEventOf(keys, efl.EventFields, perform, ignored)
+		ignored := s.srv.ignoredFields(f.SelectClauses, keys, types[i], providedFields(h, d.NodeID, types[i], stored))
+		ev, invalid, st := s.srv.historicalEventOf(f.SelectClauses, keys, types[i], efl.EventFields, perform, ignored)
 		if st != ua.StatusOK {
 			ops[i], fields[i] = st, invalid
 			continue
@@ -695,7 +698,7 @@ func (s *Server) updatedEventTypes(h HistoryProvider, d *ua.UpdateEventDetails, 
 	}
 	// The history is read only for a field that not every event has.
 	base := ua.NewNumericNodeID(0, id.BaseEventType)
-	if len(replaced) == 0 || len(s.ignoredFields(d.Filter.SelectClauses, keys, base, nil)) == 0 {
+	if _, byType := h.(EventHistoryFields); len(replaced) == 0 || !byType && len(s.ignoredFields(d.Filter.SelectClauses, keys, base, nil)) == 0 {
 		return types
 	}
 	events, _ := s.eventsByID(h, d.NodeID, func(id string) bool { return replaced[id] != nil })
@@ -705,6 +708,72 @@ func (s *Server) updatedEventTypes(h HistoryProvider, d *ua.UpdateEventDetails, 
 		}
 	}
 	return types
+}
+
+// missesEventField reports whether the SelectClauses of d leave out a field they
+// need (Bad_ArgumentsMissing). Those of an Insert and an Update need EventType and
+// Time and "shall include all mandatory fields that are configured to be stored for
+// the EventType" (Part 11 §6.9.4.2, §6.9.4.4), of each event. Not the EventId,
+// which the server generates, nor SourceNode and SourceName, which §6.9.4.2
+// recommends only. Those of a Replace need the EventId (§6.9.4.3). filter selects
+// what is stored, nil for every field.
+func (s *Server) missesEventField(h HistoryProvider, d *ua.UpdateEventDetails, types []*ua.NodeID, filter *ua.EventFilter) bool {
+	has := func(path ...*ua.QualifiedName) bool {
+		return slices.ContainsFunc(d.Filter.SelectClauses, func(c *ua.SimpleAttributeOperand) bool {
+			return c.AttributeID == ua.AttributeIDValue && slices.EqualFunc(c.BrowsePath, path, func(a, b *ua.QualifiedName) bool {
+				return a != nil && *a == *b
+			})
+		})
+	}
+	if d.PerformInsertReplace == ua.PerformUpdateTypeReplace {
+		return !has(&ua.QualifiedName{Name: "EventId"})
+	}
+	if !has(&ua.QualifiedName{Name: "EventType"}) || !has(&ua.QualifiedName{Name: "Time"}) {
+		return true
+	}
+	var configured map[string]bool
+	if filter != nil {
+		configured = map[string]bool{}
+		for _, c := range filter.SelectClauses {
+			if c != nil {
+				configured[clauseKey(c)] = true
+			}
+		}
+	}
+	done := map[string]bool{}
+	for _, typ := range types {
+		if typ == nil || done[typ.String()] || !s.isKnownEventType(typ) {
+			continue
+		}
+		done[typ.String()] = true
+		stored := providedFields(h, d.NodeID, typ, configured)
+		for _, path := range s.mandatoryEventFields(typ) {
+			switch key := eventFieldPath(path); {
+			case key == "EventId", key == "SourceNode", key == "SourceName", stored != nil && !stored[key]:
+			case !has(path...):
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// providedFields returns the fields of stored, nil for every field, that the
+// provider h stores of the events of type typ.
+func providedFields(h HistoryProvider, notifier, typ *ua.NodeID, stored map[string]bool) map[string]bool {
+	p, ok := h.(EventHistoryFields)
+	if !ok || typ == nil {
+		return stored
+	}
+	fields, ok := p.EventHistoryFields(notifier, typ)
+	if !ok {
+		return stored
+	}
+	out := make(map[string]bool, len(fields))
+	for _, f := range fields {
+		out[f] = stored == nil || stored[f]
+	}
+	return out
 }
 
 // ignoredFields returns the SelectClauses of UpdateEventDetails whose values
@@ -740,7 +809,7 @@ func (s *Server) declaresField(typ *ua.NodeID, key string, path []*ua.QualifiedN
 // historicalEventOf builds the event of one HistoryEventFieldList of
 // UpdateEventDetails (see updateEventHistory), without the ignored fields.
 // invalid are the fields of the wrong type of Bad_InvalidArgument.
-func (s *Server) historicalEventOf(keys []string, values []*ua.Variant, perform ua.PerformUpdateType, ignored []int) (ev *HistoricalEvent, invalid []int, st ua.StatusCode) {
+func (s *Server) historicalEventOf(clauses []*ua.SimpleAttributeOperand, keys []string, typ *ua.NodeID, values []*ua.Variant, perform ua.PerformUpdateType, ignored []int) (ev *HistoricalEvent, invalid []int, st ua.StatusCode) {
 	f := make(map[string]*ua.Variant, len(keys)+3)
 	st = ua.StatusOK
 	for i, k := range keys {
@@ -749,7 +818,7 @@ func (s *Server) historicalEventOf(keys []string, values []*ua.Variant, perform 
 			// A null field: the history picks the default (§6.9.4.2).
 			continue
 		}
-		valid := true
+		var valid bool
 		switch k {
 		case "EventId":
 			b, ok := v.Value().([]byte)
@@ -768,6 +837,8 @@ func (s *Server) historicalEventOf(keys []string, values []*ua.Variant, perform 
 			_, valid = v.Value().(time.Time)
 		case "Severity":
 			_, valid = v.Value().(uint16)
+		default:
+			valid = s.fieldTakes(typ, clauses[i].BrowsePath, v)
 		}
 		if !valid {
 			invalid = append(invalid, i)
@@ -802,6 +873,17 @@ func (s *Server) historicalEventOf(keys []string, values []*ua.Variant, perform 
 		f["ReceiveTime"] = ua.MustVariant(now)
 	}
 	return ev, nil, ua.StatusOK
+}
+
+// fieldTakes reports whether v has the DataType and the ValueRank that typ declares
+// for the field; true where the address space does not tell.
+func (s *Server) fieldTakes(typ *ua.NodeID, path []*ua.QualifiedName, v *ua.Variant) bool {
+	n := s.eventDeclaration(typ, path)
+	if n == nil || n.NodeClass() != ua.NodeClassVariable {
+		return true
+	}
+	takes, known := s.takesType(n.ownDataType(), v)
+	return !known || takes && n.takesRank(dimensionsOf(v))
 }
 
 // deleteEventHistory serves DeleteEventDetails (Part 11 §6.9.7).

@@ -371,12 +371,12 @@ func TestAuditHistoryEvents(t *testing.T) {
 	// The history of the Server object, which keeps the audit events too.
 	obj := s.Node(ua.NewNumericNodeID(0, id.Server))
 	require.NoError(t, s.EnableEventHistory(obj.ID(), EventHistoryOptions{Writable: true}))
-	filter := ua.NewEventFilter().Select("EventId", "EventType", "Time", "Message").Build()
+	filter := ua.NewEventFilter().Select("EventId", "EventType", "Time", "Message", "Severity", "ReceiveTime").Build()
 	eventID := []byte{1, 2, 3}
 	res := auditHistoryUpdateCall(t, svc, &ua.UpdateEventDetails{NodeID: obj.ID(), PerformInsertReplace: ua.PerformUpdateTypeInsert, Filter: filter,
 		EventData: []*ua.HistoryEventFieldList{{EventFields: []*ua.Variant{
 			ua.MustVariant(eventID), ua.MustVariant(ua.NewNumericNodeID(0, id.BaseEventType)), ua.MustVariant(time.Now()),
-			ua.MustVariant(ua.NewLocalizedText("inserted")),
+			ua.MustVariant(ua.NewLocalizedText("inserted")), ua.MustVariant(nil), ua.MustVariant(nil),
 		}}}})
 	require.Equal(t, ua.StatusGoodEntryInserted, res[0].OperationResults[0])
 	e := audits(id.AuditHistoryEventUpdateEventType)[0]
@@ -392,7 +392,7 @@ func TestAuditHistoryEvents(t *testing.T) {
 		row := func(eventID []byte, text string) *ua.HistoryEventFieldList {
 			return &ua.HistoryEventFieldList{EventFields: []*ua.Variant{
 				ua.MustVariant(eventID), ua.MustVariant(ua.NewNumericNodeID(0, id.BaseEventType)), ua.MustVariant(time.Now()),
-				ua.MustVariant(ua.NewLocalizedText(text)),
+				ua.MustVariant(ua.NewLocalizedText(text)), ua.MustVariant(nil), ua.MustVariant(nil),
 			}}
 		}
 		res = auditHistoryUpdateCall(t, svc, &ua.UpdateEventDetails{NodeID: obj.ID(), PerformInsertReplace: perform, Filter: filter,
@@ -402,7 +402,7 @@ func TestAuditHistoryEvents(t *testing.T) {
 		old := fieldOf(e, "OldValues").([]*ua.ExtensionObject)
 		require.Len(t, old, 1)
 		fields := old[0].Value.(*ua.HistoryEventFieldList).EventFields
-		require.Len(t, fields, 4)
+		require.Len(t, fields, 6)
 		require.Equal(t, eventID, fields[0].Value())
 		require.Equal(t, texts[i], fields[3].Value().(*ua.LocalizedText).Text)
 		_, err := ua.Encode(ua.MustVariant(old))

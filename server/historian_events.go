@@ -306,7 +306,7 @@ func (h *Historian) UpdateEvents(notifier *ua.NodeID, perform ua.PerformUpdateTy
 		case idx >= 0:
 			old := eh.events[idx].ev
 			eh.events = append(eh.events[:idx], eh.events[idx+1:]...)
-			h.insertEventLocked(eh, ev.replacing(old))
+			h.insertEventLocked(eh, ev.replacing(old, perform))
 			ops[i] = ua.StatusGoodEntryReplaced
 		case h.insertEventLocked(eh, ev):
 			ops[i] = ua.StatusGoodEntryInserted
