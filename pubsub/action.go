@@ -401,9 +401,9 @@ type actionState struct {
 	// connection's, in the order they were opened.
 	senders map[string]transport.Connection
 	order   []string
-	// waiters are the DiscoverAction calls; reasm reassembles chunked
-	// ActionMetaData announcements for them.
-	waiters map[*actionWaiter]struct{}
+	// waiters are the DiscoverAction and DiscoverConnections calls; reasm
+	// reassembles chunked announcements for them.
+	waiters map[*discoveryWaiter]struct{}
 	reasm   *uadp.Reassembler
 }
 
@@ -414,7 +414,7 @@ func (s *actionState) init() {
 		s.calls = map[callKey]*actionCall{}
 		s.listen = map[string]int{}
 		s.senders = map[string]transport.Connection{}
-		s.waiters = map[*actionWaiter]struct{}{}
+		s.waiters = map[*discoveryWaiter]struct{}{}
 	}
 }
 

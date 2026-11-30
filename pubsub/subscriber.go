@@ -282,7 +282,7 @@ func (p *PubSub) receiveOn(c *connection, gen uint64, m *transport.Message, std 
 		p.receiveAction(c, gen, enc, m, rc, false)
 		return
 	}
-	if rc == nil && encErr == nil && !probe && isActionMetaData(enc, m) && p.receiveActionMetaData(c, gen, enc, m) {
+	if rc == nil && encErr == nil && !probe && isAnnouncement(enc, m) && p.receiveAnnouncement(c, gen, enc, m) {
 		return
 	}
 	p.lock()
