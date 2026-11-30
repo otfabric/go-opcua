@@ -423,6 +423,20 @@ ActiveMQ Artemis.
   is the server's then: what it publishes and writes does not change with the
   Roles of that client or the end of its session. Remove or disable a component
   to stop it.
+- so it is for `PublishedEvents`: the events of a SourceNode or an EventType that
+  is added later, or that gets RolePermissions or AccessRestrictions later, are
+  published as the filter selects them. Nothing in OPC 10000-14 names an identity
+  that the events could be checked for. ReceiveEvents is a permission of "a
+  Client" (OPC 10000-3 §8.55), AccessRestrictions are about its SecureChannel
+  (§8.56), and neither the runtime nor the Subscribers have a Session; "for a
+  group of applications that use a shared SymmetricKey, all of the applications
+  in the group have the same rights" (OPC 10000-2 §4.5.3.2), and "The Permissions
+  on a SecurityGroup Object" decide who they are (OPC 10000-14 §5.4.5.2).
+  PublishedEventsDataType (§6.2.3.8.4) has no field for the user who configured
+  it, and the configuration, which is persisted (§9.1.2), is the latest whoever
+  wrote its parts. A filter with an OfType of few EventTypes, a WriterGroup with
+  a SecurityGroup of its own, and a review of the PublishedEvents when EventTypes
+  or the rights to them change are what limits them.
 - the Method of a `PublishedActionMethod` is called without a session: its
   Executable and UserExecutable Attributes (Part 3 §5.7) and the Guards, which
   get no session, decide about each request. The AccessController does not; who

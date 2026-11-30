@@ -112,6 +112,10 @@ behaviour you may notice, and the deviations of peers are in
   EstablishConnections), and Parts 82 to 84 are not implemented. None of the pinned references of opcua-interop
   implements UAFX, so it is tested against go-opcua only (see [docs/uafx.md](docs/uafx.md#limits)).
 - Time-scheduled Ethernet (TSN) and AMQP over WebSockets.
+- What PubSub publishes is authorized when a client configures it, for that
+  client, and not again for each message: the events of EventTypes and
+  SourceNodes that are added or restricted later are published
+  ([docs/pubsub.md](docs/pubsub.md#in-the-server)).
 - The PubSubConfiguration file (Part 14 §9.1.3.7): CloseAndUpdate refuses
   SubscribedDataSets (Bad_NotSupported). The ConfigurationVersion (§9.1.3.2, §9.1.3.7.6) does
   not follow changes made on the runtime directly (`Server.PubSub()`) and the
