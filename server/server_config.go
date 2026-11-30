@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/errors"
+	"github.com/otfabric/go-opcua/internal/appcert"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uapolicy"
 	"github.com/otfabric/go-opcua/uasc"
@@ -87,6 +88,55 @@ func ApplicationIdentity(cert []byte, key crypto.Signer) Option {
 	}
 }
 
+// IssuerCertificates sends the issuers of an application instance certificate
+// of the server after it, in GetEndpoints, OpenSecureChannel and CreateSession:
+// "applications have the option of including a partial or complete chain
+// whenever they pass a Certificate. This includes GetEndpoints, SecureChannel
+// negotiation and during the CreateSession / ActivateSession handshake" (OPC
+// 10000-6 §6.2.6). A client can then validate the certificate when its own
+// lists have only one CA of the chain (OPC 10000-4 §6.1.3).
+//
+// Each argument is a DER encoded CA certificate, or several, in any order. For
+// each of its certificates the server sends those of the chain that starts at
+// it; a root CA is sent when it is given. OpenSecureChannel carries as many of
+// them as fit its chunk (OPC 10000-6 §6.7.2.3). With [WithPushManagement] the
+// CA certificates of the trust list of the DefaultApplicationGroup are looked
+// at after certs, which may be empty: the issuers of a certificate that
+// UpdateCertificate brings "are already required to be in the associated
+// TrustList" (OPC 10000-12 §7.10.5).
+//
+// Without this option, the default, only the certificate is sent. "All OPC UA
+// applications shall accept partial or complete chains" (OPC 10000-6 §6.2.6),
+// but not all do (docs/interop-gaps.md).
+func IssuerCertificates(certs ...[]byte) Option {
+	return func(s *serverConfig) error {
+		issuers, err := appcert.ParseIssuers(certs)
+		if err != nil {
+			return fmt.Errorf("server: IssuerCertificates: %w", err)
+		}
+		s.sendIssuers = true
+		s.issuers = append(s.issuers, issuers...)
+		return nil
+	}
+}
+
+// withIssuers returns cert, an application instance certificate of the server,
+// as it is sent: followed by its issuers with IssuerCertificates.
+func (s *serverConfig) withIssuers(cert []byte) []byte {
+	if !s.sendIssuers {
+		return cert
+	}
+	issuers := s.issuers
+	if s.trustIssuers != nil {
+		issuers = slices.Concat(issuers, s.trustIssuers())
+	}
+	chain, err := uapolicy.CertificateChain(cert, issuers)
+	if err != nil {
+		return cert // none
+	}
+	return chain
+}
+
 // applicationIdentity is an application instance certificate with its key.
 type applicationIdentity struct {
 	certificate []byte
@@ -137,12 +187,12 @@ func (s *serverConfig) primaryIdentity() ([]byte, *rsa.PrivateKey) {
 }
 
 // certificateFor returns the certificate an endpoint with the security policy
-// advertises.
+// advertises, as it is sent.
 func (s *serverConfig) certificateFor(policyURI string) []byte {
 	if cert, _, ok := s.identityFor(policyURI); ok {
-		return cert
+		return s.withIssuers(cert)
 	}
-	return s.certificate
+	return s.withIssuers(s.certificate)
 }
 
 // securityEnabled reports whether the security policy is enabled with mode.
@@ -170,7 +220,7 @@ func (s *serverConfig) localIdentity(policyURI string) ([]byte, crypto.Signer, e
 	if !ok {
 		return nil, nil, fmt.Errorf("server: no application instance certificate for security policy %q", policyURI)
 	}
-	return cert, key, nil
+	return s.withIssuers(cert), key, nil
 }
 
 // EndPoint adds an advertised endpoint to the server based on the host name

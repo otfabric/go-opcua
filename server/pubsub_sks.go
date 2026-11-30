@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
@@ -74,6 +75,13 @@ type SecurityKeyService struct {
 	ns     *NodeNameSpace
 	cancel func()
 	push   *pushTargets // nil without SKSKeyPusher
+
+	// closing: Close was called. calls are the Methods that change the service
+	// and are in progress: the last one ends what Close began. Under life.
+	life    sync.Mutex
+	closing bool
+	calls   int
+	kept    atomic.Pointer[sksContent] // of a closed service, see Close
 
 	mu      sync.Mutex
 	groups  map[string]*Node // SecurityGroupId -> SecurityGroup node
@@ -168,8 +176,8 @@ func (s *Server) EnableSecurityKeyService(ks *pubsubsec.KeyService, opts ...SKSO
 	s.RegisterSerialMethod(pubSub, ua.NewNumericNodeID(0, id.PublishSubscribeGetSecurityKeys), h.getSecurityKeys)
 	s.RegisterSerialMethod(pubSub, ua.NewNumericNodeID(0, id.PublishSubscribeGetSecurityGroup), h.getSecurityGroup)
 	s.restrictSKSMethods(securityGroupMethods)
-	h.method(root, id.PublishSubscribeSecurityGroupsAddSecurityGroup, h.addSecurityGroup)
-	h.method(root, id.PublishSubscribeSecurityGroupsRemoveSecurityGroup, h.removeSecurityGroup)
+	h.change(root, id.PublishSubscribeSecurityGroupsAddSecurityGroup, h.addSecurityGroup)
+	h.change(root, id.PublishSubscribeSecurityGroupsRemoveSecurityGroup, h.removeSecurityGroup)
 	h.addFolderMethods(root)
 	// "The Property shall be provided at the root SecurityGroupFolder. The
 	// default SecurityPolicyUri is the first array element" (§8.5.1).
@@ -348,15 +356,86 @@ func (s *Server) sksOptions(opts []SKSOption) sksOptions {
 
 // Close detaches the server from the KeyService and the KeyPusher: groups
 // and push targets added or removed later no longer change the address
-// space, and CloseAndUpdate does not change them. The methods stay
-// registered, and the KeyPusher stays open.
+// space, and CloseAndUpdate does not change them. The PubSubConfiguration
+// file keeps those it has, with its ConfigurationVersion, "the time of the
+// last configuration change" (Part 14 §9.1.3.2). The Methods that change
+// SecurityGroups, push targets or their folders are Bad_NotSupported from then
+// on, and change nothing; those in progress end as before. GetSecurityKeys,
+// GetSecurityGroup, InvalidateKeys, ForceKeyRotation and TriggerKeyUpdate go on,
+// and the KeyPusher stays open.
 func (h *SecurityKeyService) Close() {
-	h.srv.ps.sks.CompareAndSwap(h, nil)
+	h.life.Lock()
+	idle := !h.closing && h.calls == 0
+	h.closing = true
+	h.life.Unlock()
+	if idle {
+		h.detach()
+	}
+}
+
+// begin begins a call that changes the service, false if it is closed.
+func (h *SecurityKeyService) begin() bool {
+	h.life.Lock()
+	defer h.life.Unlock()
+	if h.closing {
+		return false
+	}
+	h.calls++
+	return true
+}
+
+// end ends a call that began.
+func (h *SecurityKeyService) end() {
+	h.life.Lock()
+	h.calls--
+	last := h.closing && h.calls == 0
+	h.life.Unlock()
+	if last {
+		h.detach()
+	}
+}
+
+// closed reports whether Close was called.
+func (h *SecurityKeyService) closed() bool {
+	h.life.Lock()
+	defer h.life.Unlock()
+	return h.closing
+}
+
+// detach ends what Close says, once no Method changes the service.
+func (h *SecurityKeyService) detach() {
 	if h.cancel != nil {
 		h.cancel()
 	}
 	if h.push != nil {
 		h.push.cancel()
+	}
+	c := h.live()
+	h.kept.Store(c)
+	// A CloseAndUpdate that committed before this is in live, one that commits
+	// later stores its own (keep).
+	h.kept.CompareAndSwap(c, h.live())
+	h.srv.notePubSubSoon() // what changed before
+}
+
+// content is what the PubSubConfiguration file has of the service.
+func (h *SecurityKeyService) content() *sksContent {
+	if c := h.kept.Load(); c != nil {
+		return c
+	}
+	return h.live()
+}
+
+// live is content of the KeyService and the KeyPusher now.
+func (h *SecurityKeyService) live() *sksContent {
+	return &sksContent{groups: h.securityGroups(), targets: h.pushTargets()}
+}
+
+// keep makes c what a closed service keeps, after a CloseAndUpdate that began
+// before Close or the Revert of one.
+func (h *SecurityKeyService) keep(c *sksContent) {
+	if h.kept.Load() != nil {
+		h.kept.Store(c)
 	}
 }
 
@@ -559,7 +638,7 @@ func (h *SecurityKeyService) addSecurityGroup(ctx context.Context, folder, _ *ua
 		status = ua.StatusGoodDataIgnored
 	}
 	nid, ok := h.SecurityGroupNodeID(name)
-	if !ok { // removed concurrently, or the server was detached
+	if !ok { // removed meanwhile
 		return nil, ua.StatusBadInternalError
 	}
 	out := uamethod.SecurityGroupFolderTypeAddSecurityGroupOutput{SecurityGroupID: name, SecurityGroupNodeID: nid}

@@ -249,13 +249,15 @@ func TestPubSubConfigurationSKS(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, cfg.PubSubKeyPushTargets)
 
-	// A server that is detached from the SKS does not change it.
+	// A server that is detached from the SKS does not change it, and the file
+	// keeps what it has.
 	s.sks.Close()
 	res = updateResult(t, r, sgFile(fileGroup("x")), false, remote.Ref(refAdd, refSG, 0, 0, 0))
 	require.Equal(t, []ua.StatusCode{ua.StatusBadNotSupported}, res.Results)
-	cfg, err = r.ReadConfiguration(ctx)
+	closed, err := r.ReadConfiguration(ctx)
 	require.NoError(t, err)
-	require.Empty(t, cfg.SecurityGroups)
+	require.Len(t, closed.SecurityGroups, 3)
+	require.Equal(t, cfg, closed)
 }
 
 // withoutEmpty has nil for an empty slice.

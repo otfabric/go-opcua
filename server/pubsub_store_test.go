@@ -10,6 +10,7 @@ import (
 	"hash/crc32"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -160,6 +161,19 @@ func psURL(name string) string {
 	return fmt.Sprintf("opc.udp://239.0.0.1:%d", 5000+crc32.ChecksumIEEE([]byte(name))%10000)
 }
 
+// refusingStore writes nothing while refuse is set.
+type refusingStore struct {
+	fxstore.Store
+	refuse atomic.Bool
+}
+
+func (r *refusingStore) Apply(ctx context.Context, b fxstore.Batch) error {
+	if r.refuse.Load() {
+		return fxstore.ErrNotCommitted
+	}
+	return r.Store.Apply(ctx, b)
+}
+
 // TestPubSubStoreRestart: every change through each entry point (the
 // Methods of Part 14 §9.1.3, CloseAndUpdate §9.1.3.7.6,
 // UpdatePubSubConfiguration and Revert, ChangePubSubConfiguration, and a
@@ -169,7 +183,7 @@ func psURL(name string) string {
 func TestPubSubStoreRestart(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	backend := &fxstore.MemoryStore{}
+	backend := &refusingStore{Store: &fxstore.MemoryStore{}}
 	uris := []string{"urn:app"}
 	p := startPSStore(t, backend, uris)
 	// After a restart urn:app is namespace 3, not 2.
@@ -255,11 +269,17 @@ func TestPubSubStoreRestart(t *testing.T) {
 	_, ok = p.rt.Lookup(pubsub.KindConnection, pubsub.Root, "U")
 	require.False(t, ok)
 
-	// A change on the runtime is stored by PersistPubSubConfiguration.
+	// A change on the runtime is stored by PersistPubSubConfiguration, where the
+	// server could not write it itself before.
+	backend.refuse.Store(true)
 	_, err = p.rt.AddConnection(psConn("Direct", 4))
 	require.NoError(t, err)
 	_, ok = connNamed(p.stored(t), "Direct")
 	require.False(t, ok, "outside the transaction")
+	require.Error(t, p.srv.PersistPubSubConfiguration(ctx))
+	_, ok = connNamed(p.stored(t), "Direct")
+	require.False(t, ok, "refused")
+	backend.refuse.Store(false)
 	require.NoError(t, p.srv.PersistPubSubConfiguration(ctx))
 	check("PersistPubSubConfiguration")
 	_, ok = p.rt.Lookup(pubsub.KindConnection, pubsub.Root, "Direct")
@@ -483,7 +503,11 @@ func TestPubSubStoreFailedCommit(t *testing.T) {
 				requireConfig(t, before, p.rt.Configuration(), "the runtime is unchanged")
 				require.False(t, fault == storetest.FailNotCommitted && p.st.Status().Fenced)
 				k.set("", 0)
-				require.Eventually(t, func() bool { return !p.st.Status().Fenced }, 10*time.Second, 5*time.Millisecond)
+				// The outcome is found first, then the configuration before is
+				// written again if the store has the other.
+				require.Eventually(t, func() bool {
+					return !p.st.Status().Fenced && bytes.Equal(encodedConfig(t, before), encodedConfig(t, p.stored(t)))
+				}, 10*time.Second, 5*time.Millisecond)
 				requireConfig(t, before, p.stored(t), "the store holds the configuration before")
 				// A restart brings back the configuration before.
 				p = p.restart(t, k, nil)

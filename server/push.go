@@ -853,7 +853,7 @@ func (m *pushManager) checkDeletesLocked(certs []*pendingCert) ua.StatusCode {
 		case groupApplication:
 			primary, _ := m.s.cfg.primaryIdentity()
 			inUse = string(primary) == string(p.old) || slices.ContainsFunc(m.s.Endpoints(), func(ep *ua.EndpointDescription) bool {
-				return string(ep.ServerCertificate) == string(p.old)
+				return trustlist.SameCertificate(ep.ServerCertificate, p.old)
 			})
 		case groupHTTPS:
 			inUse = len(m.s.cfg.https.endpoints) > 0 || len(m.s.cfg.wss.endpoints) > 0
@@ -938,6 +938,8 @@ func (m *pushManager) applyLocked(ctx context.Context) ua.StatusCode {
 	m.reportCerts(report, before)
 	if appCerts {
 		m.s.initEndpoints()
+	} else {
+		m.updateIssuersLocked(tx.trust)
 	}
 	m.recheckLocked(tx.trust)
 	m.endDiagnostics(ua.StatusOK)
@@ -952,6 +954,21 @@ func (m *pushManager) putTrustLocked(trust map[groupKind]*trustList, now time.Ti
 		m.groups[k].trust.Store(tl)
 		m.groups[k].lastUpdate.Store(now.UnixNano())
 	}
+}
+
+// updateIssuersLocked has the endpoints advertise the issuers of the new trust
+// list of the DefaultApplicationGroup (IssuerCertificates).
+func (m *pushManager) updateIssuersLocked(trust map[groupKind]*trustList) {
+	if trust[groupApplication] != nil && m.s.cfg.sendIssuers {
+		m.s.initEndpoints()
+	}
+}
+
+// caCertificates returns the CA certificates of the trust list of the
+// DefaultApplicationGroup.
+func (m *pushManager) caCertificates() []*x509.Certificate {
+	l := m.groups[groupApplication].trust.Load().list
+	return slices.DeleteFunc(slices.Concat(l.Issuers(), l.Trusted()), func(c *x509.Certificate) bool { return !isCACertificate(c) })
 }
 
 // setTrust replaces the trust list of a group for the application, as a
@@ -974,6 +991,7 @@ func (m *pushManager) setTrust(ctx context.Context, g *certGroup, d *ua.TrustLis
 		return sc
 	}
 	m.putTrustLocked(trust, now)
+	m.updateIssuersLocked(trust)
 	m.recheckLocked(trust)
 	m.evaluateAlarms()
 	go m.changed()

@@ -399,6 +399,7 @@ This creates a server with:
 | `Certificate(cert)` | DER-encoded X.509 certificate |
 | `PrivateKey(key)` | RSA private key |
 | `ApplicationIdentity(cert, key)` | An application instance certificate per key type (RSA, ECDSA on NIST or Brainpool curves, Ed25519, Ed448) for the ECC policies |
+| `IssuerCertificates(certs...)` | Sends the issuers of the application instance certificates after them ([security.md](security.md#sending-issuer-certificates)) |
 | `ServerName(name)` | Human-readable name |
 | `ManufacturerName(name)` | Manufacturer metadata |
 | `ProductName(name)` | Product metadata |

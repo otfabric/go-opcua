@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"crypto/x509"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/otfabric/go-opcua/errors"
@@ -124,4 +125,39 @@ func (b *ed448Builder) collect(chain []*x509.Certificate, out *[][]*x509.Certifi
 // own issuer" (Part 4 §6.1.3). It need not be a CA.
 func IsSelfSigned(c *x509.Certificate) bool {
 	return bytes.Equal(c.RawSubject, c.RawIssuer) && checkCertificateSignature(c, c) == nil
+}
+
+// CertificateChain returns the leaf of certificate followed by its issuers
+// among issuers, DER encoded: "Chains are stored in a ByteString by simply
+// appending the DER encoded form of the Certificates. The first Certificate
+// shall be the end Certificate followed by its issuer. If the root CA is sent
+// as part of the chain, it is the last Certificate" (Part 6 §6.2.6).
+//
+// The issuer of a certificate is the first CA certificate of issuers with the
+// name of its issuer and the key that signed it. The chain is partial when one
+// is missing; without any, the result is the leaf. Validity periods are not
+// checked: the receiver validates the chain.
+func CertificateChain(certificate []byte, issuers []*x509.Certificate) ([]byte, error) {
+	leaf, err := LeafCertificate(certificate)
+	if err != nil {
+		return nil, err
+	}
+	chain := []*x509.Certificate{leaf}
+	out := bytes.Clone(leaf.Raw)
+	for c := leaf; len(chain) < maxChainLength && !IsSelfSigned(c); {
+		i := slices.IndexFunc(issuers, func(p *x509.Certificate) bool { return p != nil && !inChain(chain, p) && hasIssued(p, c) })
+		if i < 0 {
+			break
+		}
+		c = issuers[i]
+		chain, out = append(chain, c), append(out, c.Raw...)
+	}
+	return out, nil
+}
+
+// hasIssued reports whether parent is a CA certificate with the name and the
+// key of the issuer of c.
+func hasIssued(parent, c *x509.Certificate) bool {
+	return parent.BasicConstraintsValid && parent.IsCA && bytes.Equal(c.RawIssuer, parent.RawSubject) &&
+		checkCertificateSignature(c, parent) == nil
 }

@@ -981,6 +981,7 @@ All option functions return `Option` and are passed to `NewClient`:
 | `Certificate(cert []byte)` | Client application certificate (DER) |
 | `CertificateFile(filename string)` | Load client application certificate from file |
 | `PrivateKey(key *rsa.PrivateKey)` | RSA private key for the client certificate |
+| `IssuerCertificates(certs ...[]byte)` | Send the issuers of the client certificate after it, in OpenSecureChannel and CreateSession (OPC 10000-6 §6.2.6) |
 | `PrivateKeySigner(key crypto.Signer)` | Private key for the client certificate of any supported type: `*rsa.PrivateKey`, or an ECDSA (NIST or Brainpool), Ed25519 or Ed448 key (any `crypto.Signer`, e.g. an HSM) for the ECC policies |
 | `PrivateKeyFile(filename string)` | Load an RSA, ECDSA (NIST or Brainpool), Ed25519 or Ed448 private key from a PEM or DER file (PKCS #1, PKCS #8, SEC 1) |
 | `AuthAnonymous()` | Use anonymous identity token (default) |
@@ -1957,6 +1958,7 @@ server publishes it with `SetServerState`. Without one every request is
 | `Certificate(cert []byte)` | Server certificate (DER) |
 | `PrivateKey(key *rsa.PrivateKey)` | Server private key (RSA) |
 | `ApplicationIdentity(cert []byte, key crypto.Signer)` | Add an application instance certificate with its key; repeat per key type (RSA, ECDSA P-256 / P-384 / brainpoolP256r1 / brainpoolP384r1, Ed25519, Ed448). The server uses, and each endpoint advertises, the certificate that fits the security policy |
+| `IssuerCertificates(certs ...[]byte)` | Send the issuers of the application instance certificates after them, in GetEndpoints, OpenSecureChannel and CreateSession (OPC 10000-6 §6.2.6) |
 | `EnableSecurity(policy string, mode ua.MessageSecurityMode)` | Enable a security policy/mode combination (returns error for unsupported or duplicate). An ECC policy needs a matching `ApplicationIdentity` |
 | `EnableAuthMode(tokenType ua.UserTokenType)` | Enable an authentication token type (returns error for duplicate). `UserName`, `Certificate` and `IssuedToken` also need their validator: without it every token of that type is rejected and `New` logs a warning |
 | `InsecureNoSecurity()` | Offer security policy None; `Start` refuses None without it (INSECURE) |

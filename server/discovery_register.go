@@ -570,6 +570,7 @@ func (s *Server) registrationChannelConfig(ctx context.Context, rc *registration
 	secured.SecurityMode = best.SecurityMode
 	// The certificate that fits the policy of the endpoint.
 	secured.Certificate, secured.LocalPrivateKey, _ = s.cfg.identityFor(best.SecurityPolicyURI)
+	secured.Certificate = s.cfg.withIssuers(secured.Certificate)
 	secured.RemoteCertificate = best.ServerCertificate
 	secured.Thumbprint = uapolicy.Thumbprint(best.ServerCertificate)
 	return &secured, nil

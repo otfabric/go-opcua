@@ -271,6 +271,20 @@ func NewCA(curve, cn string) (*Identity, error) {
 	return issue(tmpl, key, nil, nil)
 }
 
+// Issue creates a certificate for key: an application instance certificate, or
+// a CA certificate with ca. A nil issuer makes it self-signed.
+func Issue(key crypto.Signer, cn, appURI string, ca bool, issuer *Identity) (*Identity, error) {
+	tmpl := CertTemplate(cn, appURI)
+	if ca {
+		tmpl.IsCA = true
+		tmpl.KeyUsage = x509.KeyUsageCertSign | x509.KeyUsageCRLSign
+	}
+	if issuer == nil {
+		return issue(tmpl, key, nil, nil)
+	}
+	return issue(tmpl, key, issuer.X509, issuer.Key)
+}
+
 // NewCRL creates a revocation list of a CA that revokes the certificates,
 // current from an hour ago for a day unless change says otherwise.
 func NewCRL(ca *x509.Certificate, key crypto.Signer, change func(*x509.RevocationList), revoked ...*x509.Certificate) ([]byte, error) {

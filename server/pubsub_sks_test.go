@@ -453,7 +453,7 @@ func TestSKS_AddRemoveSecurityGroup(t *testing.T) {
 	_, ok = s.sks.SecurityGroupNodeID("late")
 	require.False(t, ok)
 	res = call(t, alice, groupsID, addGroupID, "late2", 1000.0, pubsubsec.PolicyURIAes128CTR, uint32(0), uint32(0))
-	require.Equal(t, ua.StatusBadInternalError, res.StatusCode)
+	require.Equal(t, ua.StatusBadNotSupported, res.StatusCode)
 	_, ok = s.sks.SecurityGroupFolderNodeID("nope")
 	require.False(t, ok)
 

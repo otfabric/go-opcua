@@ -1793,6 +1793,8 @@ type Config struct {
 	// reverse is set when the client waits for the server to connect
 	// (reverse connect) instead of connecting to it.
 
+	// issuers are the certificates of IssuerCertificates.
+
 	// tlsConfig is the TLS configuration of opc.wss and opc.https
 	// endpoints, httpClient the HTTP client of opc.https endpoints (nil:
 	// one is made from tlsConfig).
@@ -2467,6 +2469,16 @@ func InsecureSkipVerify() Option
 InsecureSkipVerify disables server certificate validation. When set, the client still parses the server certificate to extract the public key (required for signing and encryption), but does not verify the trust chain, expiration, or application URI.
 
 This is INSECURE and should only be used for development and testing.
+
+#### func IssuerCertificates
+
+```go
+func IssuerCertificates(certs ...[]byte) Option
+```
+
+IssuerCertificates sends the issuers of the client's application instance certificate after it, in OpenSecureChannel and CreateSession: "applications have the option of including a partial or complete chain whenever they pass a Certificate" (OPC 10000-6 §6.2.6). A server can then validate the certificate when its own lists have only one CA of the chain (OPC 10000-4 §6.1.3).
+
+Each argument is a DER encoded CA certificate, or several, in any order. The client sends those of the chain that starts at its certificate; a root CA is sent when it is given. OpenSecureChannel carries as many of them as fit its chunk (OPC 10000-6 §6.7.2.3). NewClient fails when none of them issued the certificate of the client. Without this option, the default, only the certificate is sent. "All OPC UA applications shall accept partial or complete chains" (§6.2.6), but not all do (docs/interop-gaps.md).
 
 #### func Lifetime
 

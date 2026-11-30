@@ -46,14 +46,15 @@ func (s *SecureChannel) beginServerRenewal(m *MessageChunk) (*channelInstance, e
 	}
 
 	// A renewal must stay on the channel, policy and application instance
-	// certificate it was opened with.
+	// certificate it was opened with. The issuers that may follow the
+	// certificate (Part 6 §6.7.2.3) are not part of it.
 	if m.SecureChannelID != active.secureChannelID {
 		return nil, ua.StatusBadSecureChannelIDInvalid
 	}
 	if m.SecurityPolicyURI != s.cfg.SecurityPolicyURI {
 		return nil, ua.StatusBadSecurityPolicyRejected
 	}
-	if m.SecurityPolicyURI != ua.SecurityPolicyURINone && !bytes.Equal(m.SenderCertificate, s.cfg.RemoteCertificate) {
+	if m.SecurityPolicyURI != ua.SecurityPolicyURINone && !bytes.Equal(leafDER(m.SenderCertificate), leafDER(s.cfg.RemoteCertificate)) {
 		return nil, ua.StatusBadSecurityChecksFailed
 	}
 

@@ -65,8 +65,8 @@ func (h *SecurityKeyService) enablePush(p *pubsubsec.KeyPusher) {
 	h.mu.Lock()
 	h.push = &pushTargets{p: p, root: root, folders: []*pushFolder{{node: root}}, targets: make(map[string]*pushTargetNode)}
 	h.mu.Unlock()
-	h.method(root, id.PublishSubscribeKeyPushTargetsAddPushTarget, h.addPushTarget)
-	h.method(root, id.PublishSubscribeKeyPushTargetsRemovePushTarget, h.removePushTarget)
+	h.change(root, id.PublishSubscribeKeyPushTargetsAddPushTarget, h.addPushTarget)
+	h.change(root, id.PublishSubscribeKeyPushTargetsRemovePushTarget, h.removePushTarget)
 	h.addPushFolderMethods(root)
 	h.push.cancel = p.OnChange(h.pushChanged)
 	h.pushChanged("")
@@ -96,7 +96,8 @@ func (s *Server) restrictSKSMethods(methods []uint32) {
 
 // method registers the handler of a Method that changes an Object of the
 // service, after which the PubSub configuration has another ConfigurationVersion
-// if it changed. None of these Methods has a key among its arguments.
+// if it changed. None of these Methods has a key among its arguments. A Method of
+// the keys alone works on a closed service too; see change.
 func (h *SecurityKeyService) method(n *Node, method uint32, f MethodHandler) {
 	h.srv.RegisterAuditedMethod(n.ID(), ua.NewNumericNodeID(0, method), func(ctx context.Context, obj, mid *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 		out, st := f(ctx, obj, mid, args)
@@ -105,11 +106,25 @@ func (h *SecurityKeyService) method(n *Node, method uint32, f MethodHandler) {
 	}, nil)
 }
 
+// change is method for a Method that changes the SecurityGroups, the push targets
+// or their folders. On a closed service it changes nothing and is
+// Bad_NotSupported, "the Method is not supported for the Object instance" (OPC
+// 10000-4 §5.12.2.4 Table 61): what it changes no longer is in the address space.
+func (h *SecurityKeyService) change(n *Node, method uint32, f MethodHandler) {
+	h.method(n, method, func(ctx context.Context, obj, mid *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		if !h.begin() {
+			return nil, ua.StatusBadNotSupported
+		}
+		defer h.end()
+		return f(ctx, obj, mid, args)
+	})
+}
+
 func (h *SecurityKeyService) addPushFolderMethods(n *Node) {
-	h.method(n, id.PubSubKeyPushTargetFolderTypeAddPushTarget, h.addPushTarget)
-	h.method(n, id.PubSubKeyPushTargetFolderTypeRemovePushTarget, h.removePushTarget)
-	h.method(n, id.PubSubKeyPushTargetFolderTypeAddPushTargetFolder, h.addPushTargetFolder)
-	h.method(n, id.PubSubKeyPushTargetFolderTypeRemovePushTargetFolder, h.removePushTargetFolder)
+	h.change(n, id.PubSubKeyPushTargetFolderTypeAddPushTarget, h.addPushTarget)
+	h.change(n, id.PubSubKeyPushTargetFolderTypeRemovePushTarget, h.removePushTarget)
+	h.change(n, id.PubSubKeyPushTargetFolderTypeAddPushTargetFolder, h.addPushTargetFolder)
+	h.change(n, id.PubSubKeyPushTargetFolderTypeRemovePushTargetFolder, h.removePushTargetFolder)
 	methods := []uint32{id.PubSubKeyPushTargetFolderTypeAddPushTargetFolder, id.PubSubKeyPushTargetFolderTypeRemovePushTargetFolder}
 	if n != h.push.root { // which has those two of its own
 		methods = append(methods, id.PubSubKeyPushTargetFolderTypeAddPushTarget, id.PubSubKeyPushTargetFolderTypeRemovePushTarget)
@@ -227,12 +242,14 @@ func (h *SecurityKeyService) addPushTargetLocked(st *pubsubsec.PushTargetState) 
 				return DataValueFromValue(at(s))
 			}))
 		}
-		for m, f := range map[uint32]MethodHandler{
-			id.PubSubKeyPushTargetTypeConnectSecurityGroups:    h.connectSecurityGroups,
-			id.PubSubKeyPushTargetTypeDisconnectSecurityGroups: h.disconnectSecurityGroups,
-			id.PubSubKeyPushTargetTypeTriggerKeyUpdate:         h.triggerKeyUpdate,
+		h.change(t.node, id.PubSubKeyPushTargetTypeConnectSecurityGroups, h.connectSecurityGroups)
+		h.change(t.node, id.PubSubKeyPushTargetTypeDisconnectSecurityGroups, h.disconnectSecurityGroups)
+		h.method(t.node, id.PubSubKeyPushTargetTypeTriggerKeyUpdate, h.triggerKeyUpdate)
+		for _, m := range []uint32{
+			id.PubSubKeyPushTargetTypeConnectSecurityGroups,
+			id.PubSubKeyPushTargetTypeDisconnectSecurityGroups,
+			id.PubSubKeyPushTargetTypeTriggerKeyUpdate,
 		} {
-			h.method(t.node, m, f)
 			h.srv.addMethodRef(t.node, m)
 		}
 		linkChild(h.pushFolderLocked(st.Folder), t.node, id.HasComponent)
@@ -382,7 +399,7 @@ func (h *SecurityKeyService) addPushTarget(ctx context.Context, folder, _ *ua.No
 	h.mu.Lock()
 	n := h.push.targets[t.ApplicationURI]
 	h.mu.Unlock()
-	if n == nil { // removed concurrently, or the server was detached
+	if n == nil { // removed meanwhile
 		return nil, ua.StatusBadInternalError
 	}
 	out := uamethod.PubSubKeyPushTargetFolderTypeAddPushTargetOutput{PushTargetID: n.node.ID()}
@@ -446,7 +463,7 @@ func (h *SecurityKeyService) addPushTargetFolder(ctx context.Context, folder, _ 
 	h.mu.Lock()
 	n := h.pushFolderLocked(path)
 	h.mu.Unlock()
-	if n == nil { // removed concurrently, or the server was detached
+	if n == nil { // removed meanwhile
 		return nil, ua.StatusBadInternalError
 	}
 	out := uamethod.PubSubKeyPushTargetFolderTypeAddPushTargetFolderOutput{PushTargetFolderNodeID: n.ID()}
