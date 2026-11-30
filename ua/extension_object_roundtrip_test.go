@@ -272,9 +272,9 @@ func TestExtensionObject_JSONXMLRoundTrip(t *testing.T) {
 		{wire: rtWire(rtUnknown, 1, []byte{1, 2}), jsonDoc: `{"UaTypeId":"ns=7;i=4294967280","UaEncoding":1,"UaBody":"AQI="}`,
 			xmlDoc: `<ExtensionObject><TypeId><Identifier>ns=7;i=4294967280</Identifier></TypeId><Body><ByteString>AQI=</ByteString></Body></ExtensionObject>`},
 		// A known type, an empty body that is none of its type.
-		{wire: rtWire(rtKnown, 1, []byte{}), jsonDoc: `{"UaTypeId":"i=321","UaEncoding":1,"UaBody":""}`,
+		{wire: rtWire(rtKnown, 1, []byte{}), jsonDoc: `{"UaTypeId":"i=319","UaEncoding":1,"UaBody":""}`,
 			xmlDoc: `<ExtensionObject><TypeId><Identifier>i=321</Identifier></TypeId><Body><ByteString></ByteString></Body></ExtensionObject>`},
-		{wire: rtWire(rtUnknown, 2, []byte("<a>1</a>")), jsonDoc: `{"UaTypeId":"ns=7;i=4294967280","UaEncoding":2,"UaBody":"<a>1</a>"}`,
+		{wire: rtWire(rtUnknown, 2, []byte("<a>1</a>")), jsonDoc: `{"UaTypeId":"ns=7;i=4294967280","UaEncoding":2,"UaBody":"PGE+MTwvYT4="}`,
 			xmlDoc: `<ExtensionObject><TypeId><Identifier>ns=7;i=4294967280</Identifier></TypeId><Body><a>1</a></Body></ExtensionObject>`},
 		// An empty Body is no body in XML.
 		{wire: rtWire(rtUnknown, 2, []byte{}), xml: rtWire(rtUnknown, 0, nil), jsonDoc: `{"UaTypeId":"ns=7;i=4294967280","UaEncoding":2,"UaBody":""}`,

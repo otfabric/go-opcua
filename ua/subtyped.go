@@ -234,7 +234,11 @@ func (d *jsonDecoder) subtyped(n *jsonNode, dst reflect.Value) error {
 	if err != nil {
 		return err
 	}
-	if !assignSubtype(dst, d.o.newByExpandedID(id)) {
+	v := d.o.newByExpandedID(id)
+	if n := id.localID(); v == nil && n != nil {
+		v = d.newByUaTypeID(n)
+	}
+	if !assignSubtype(dst, v) {
 		return d.errorf("%s is not a subtype of %s", d.o.formatExpandedNodeID(id), dst.Type())
 	}
 	if body == nil {

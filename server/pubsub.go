@@ -153,6 +153,7 @@ func (s *Server) PubSub() *pubsub.PubSub {
 			pubsub.WithEventHandler(s.onPubSubEvent),
 			pubsub.WithActionMethodCaller(s.callActionMethod),
 			pubsub.WithNamespaceArray(s.namespaceURIs),
+			pubsub.WithDataTypeEncodings(dataTypeEncodings{s}),
 		}
 		if k := s.cfg.keyCredentials; k != nil {
 			opts = append(opts, pubsub.WithKeyCredentials(s.KeyCredentials))

@@ -1369,6 +1369,14 @@ func WithDataSource(ds DataSource) Option
 
 WithDataSource sets the source of the values of PublishedDataItems.
 
+#### func WithDataTypeEncodings
+
+```go
+func WithDataTypeEncodings(e ua.DataTypeEncodings) Option
+```
+
+WithDataTypeEncodings sets the DataTypes of the encodings of the application and back, for the ExtensionObjects in JSON messages, whose UaTypeId is the DataType (Part 6 §5.4.2.16). The runtime knows those of Go types with a registered DataTypeID and of the StructureDescriptions of the DataSetMetaData. The NodeIds are those of the NamespaceArray ([WithNamespaceArray](#func-withnamespacearray)), without which e is not used. e is called while messages are encoded and decoded, and must not call the runtime.
+
 #### func WithDiagnosticsLevel
 
 ```go

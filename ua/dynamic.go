@@ -153,6 +153,16 @@ func (s *DynamicTypes) Type(dataTypeID *NodeID) *DynamicType {
 	return s.types[dataTypeID.String()]
 }
 
+// structureType returns the Structure dataTypeID with a DefaultEncodingId, nil if
+// the set has none.
+func (s *DynamicTypes) structureType(dataTypeID *NodeID) *DynamicType {
+	t := s.Type(dataTypeID)
+	if t == nil || t.structure() == nil || nullNodeID(t.structure().DefaultEncodingID) {
+		return nil
+	}
+	return t
+}
+
 // TypeByEncoding returns the Structure whose DefaultEncodingId is
 // encodingID, nil if the set has none.
 func (s *DynamicTypes) TypeByEncoding(encodingID *NodeID) *DynamicType {
@@ -179,7 +189,9 @@ func (s *DynamicTypes) New(dataTypeID *NodeID) (*DynamicStructure, error) {
 // decoder kept in RawBody because no Go type is registered for its TypeId
 // (the JSON and XML decoders keep a binary body as a []byte Value), with
 // the Structure of the set whose DefaultEncodingId is the TypeId, and sets
-// Value to the [*DynamicStructure]. It does nothing for an ExtensionObject
+// Value to the [*DynamicStructure]. The TypeId is the DataType if eo is from
+// a JSON message whose DataType was not known (OPC 10000-6 §5.4.2.16); it gets
+// the DefaultEncodingId. It does nothing for an ExtensionObject
 // that has a Value. An ExtensionObject of a type the set does not have, or
 // whose body does not match the definition, is left as it is and the
 // error says why: StatusBadDataTypeIDUnknown or StatusBadDecodingError.
@@ -190,7 +202,10 @@ func (s *DynamicTypes) DecodeExtensionObject(eo *ExtensionObject) error {
 	}
 	var t *DynamicType
 	if n := eo.TypeID.localID(); n != nil {
-		t = s.TypeByEncoding(n)
+		if t = s.TypeByEncoding(n); t == nil {
+			// From JSON, whose UaTypeId is the DataType (§5.4.2.16).
+			t = s.structureType(n)
+		}
 	}
 	if t == nil {
 		return fmt.Errorf("ua: no DataType for encoding %s: %w", eo.TypeID.NodeID, StatusBadDataTypeIDUnknown)
@@ -207,6 +222,9 @@ func (s *DynamicTypes) DecodeExtensionObject(eo *ExtensionObject) error {
 	if n != len(body) {
 		// The definition does not describe the body.
 		return fmt.Errorf("ua: %d of the %d bytes of the body of %s decoded: %w", n, len(body), eo.TypeID.NodeID, StatusBadDecodingError)
+	}
+	if x := v.encodingID(); !x.NodeID.Equal(eo.TypeID.localID()) {
+		eo.TypeID = x
 	}
 	eo.Value = v
 	eo.RawBody = nil

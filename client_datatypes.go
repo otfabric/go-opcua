@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
@@ -67,6 +68,15 @@ type dynamicTypes struct {
 	// unknown are the encodings that the server could not resolve in
 	// this namespace table, not asked for again.
 	unknown map[string]bool
+	// current is the view for the JSON messages that are encoded, without mu:
+	// a resolution holds it while it sends requests.
+	current atomic.Pointer[dynamicView]
+}
+
+// dynamicView is the view of a namespace table.
+type dynamicView struct {
+	ns   []string
+	view *ua.DynamicTypes
 }
 
 // opcUANamespace is the URI of namespace 0 (OPC 10000-6 §5.1.12; "0 is
@@ -203,6 +213,7 @@ func (d *dynamicTypes) viewLocked(ns []string) *ua.DynamicTypes {
 	}
 	d.ns, d.view = append([]string(nil), ns...), view
 	d.unknown = map[string]bool{}
+	d.current.Store(&dynamicView{d.ns, view})
 	return view
 }
 
@@ -278,6 +289,37 @@ func (c *Client) decodeResponse(ctx context.Context, v any, resolve bool) {
 	}
 }
 
+// jsonEncodings are the encodings of the DataTypes resolved so far, for the JSON
+// messages (OPC 10000-6 §5.4.2.16).
+type jsonEncodings struct{ c *Client }
+
+func (e jsonEncodings) view() *ua.DynamicTypes {
+	v := e.c.dynamic().current.Load()
+	if v == nil || !equalStrings(v.ns, e.c.Namespaces()) {
+		return ua.NewDynamicTypes()
+	}
+	return v.view
+}
+
+// DataTypeOf is [ua.DataTypeEncodings].
+func (e jsonEncodings) DataTypeOf(encodingID *ua.NodeID) *ua.NodeID {
+	if t := e.view().TypeByEncoding(encodingID); t != nil {
+		return t.DataTypeID
+	}
+	return nil
+}
+
+// EncodingOf is [ua.DataTypeEncodings].
+func (e jsonEncodings) EncodingOf(dataTypeID *ua.NodeID, encodingMask byte) *ua.NodeID {
+	if t := e.view().Type(dataTypeID); t != nil && encodingMask == ua.ExtensionObjectBinary {
+		if sd, ok := t.Definition.(*ua.StructureDefinition); ok {
+			// "shall be the Default Binary encoding" (OPC 10000-3 §8.48).
+			return sd.DefaultEncodingID
+		}
+	}
+	return nil
+}
+
 // resolvingKey marks the context of the requests of a resolution, which holds
 // the registry.
 type resolvingKey struct{}
@@ -302,7 +344,7 @@ func (c *Client) jsonTypes(ctx context.Context, dataTypeID *ua.NodeID) *ua.Dynam
 	view := d.viewLocked(ns)
 	// Not an encoding: the prefix keeps the two apart.
 	key := "DataType " + dataTypeID.String()
-	if !resolve || view.Type(dataTypeID) != nil || d.unknown[key] {
+	if !resolve || view.Type(dataTypeID) != nil || view.TypeByEncoding(dataTypeID) != nil || d.unknown[key] {
 		return view
 	}
 	// The values of ctx are those of the request whose response is decoded.
@@ -515,6 +557,9 @@ func (c *Client) resolveEncodingsLocked(ctx context.Context, d *dynamicTypes, ns
 					}
 				}
 			}
+			if target == nil && c.jsonChannel() {
+				target = e // the UaTypeId of a JSON message is the DataType (OPC 10000-6 §5.4.2.16)
+			}
 			if target == nil {
 				d.unknown[e.String()] = true
 				if firstErr == nil {
@@ -537,11 +582,17 @@ func (c *Client) resolveEncodingsLocked(ctx context.Context, d *dynamicTypes, ns
 	// An encoding whose DataType could not be loaded is not asked again.
 	view := d.viewLocked(ns)
 	for _, e := range encodings {
-		if view.TypeByEncoding(e) == nil {
+		if view.TypeByEncoding(e) == nil && view.Type(e) == nil {
 			d.unknown[e.String()] = true
 		}
 	}
 	return firstErr
+}
+
+// jsonChannel reports whether the messages are JSON.
+func (c *Client) jsonChannel() bool {
+	sc := c.SecureChannel()
+	return sc != nil && sc.IsJSON()
 }
 
 // requestError is a request of the resolution that failed: its DataTypes

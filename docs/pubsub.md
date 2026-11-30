@@ -1500,8 +1500,11 @@ concrete DataType, with and without RawData (§7.2.5.4.2). The NodeIds of a
 DataSetMetaData with `Namespaces` are of these namespaces (§6.2.3.2.2), and are
 compared by URI with the NamespaceArray of `EncodeOptions` and `DecodeOptions`.
 A Go type without
-`ua.RegisterDataTypeInfo` is the DataType whose StructureDescription has its
-encoding as DefaultEncodingId. A subscriber needs the
+`ua.RegisterDataTypeInfo`, or a value without a Go type, is the DataType whose
+StructureDescription has its encoding as DefaultEncodingId, else that of
+`pubsub.WithDataTypeEncodings`, which with `server.WithPubSub` has the
+HasEncoding References of the server: the UaTypeId is a DataType (Part 6
+§5.4.2.16). A subscriber needs the
 DataSetMetaData, configured or from the metadata queue. Until that comes, a
 DataSetReader with a MetaDataQueueName does not deliver DataSetMessages with
 such fields (`VersionMismatches`; §6.2.9.4); one without queue and

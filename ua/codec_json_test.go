@@ -136,7 +136,7 @@ func TestJSONEncodeForms(t *testing.T) {
 			legacy:  `{"TypeId":{"Id":15375},"Body":{"Low":1,"High":2}}`,
 			nonRev:  `{"Low":1,"High":2}`},
 		{name: "ExtensionObject XML body", v: &ExtensionObject{EncodingMask: ExtensionObjectXML, TypeID: NewFourByteExpandedNodeID(2, 1234), Value: &xml},
-			compact: `{"UaTypeId":"ns=2;i=1234","UaEncoding":2,"UaBody":"<a/>"}`,
+			compact: `{"UaTypeId":"ns=2;i=1234","UaEncoding":2,"UaBody":"PGEvPg=="}`,
 			legacy:  `{"TypeId":{"Id":1234,"Namespace":2},"Encoding":2,"Body":"<a/>"}`,
 			nonRev:  `{"TypeId":{"Id":1234,"Namespace":2},"Encoding":2,"Body":"<a/>"}`},
 		{name: "ExtensionObject binary body", v: &ExtensionObject{EncodingMask: ExtensionObjectBinary, TypeID: NewFourByteExpandedNodeID(2, 1234), Value: []byte{1, 2, 3}},

@@ -151,6 +151,12 @@ type Config struct {
 	// response is decoded.
 	JSONTypes func(ctx context.Context, dataTypeID *ua.NodeID) *ua.DynamicTypes
 
+	// JSONEncodings, when set on a client SecureChannel, maps the DataTypes
+	// and encodings of the ExtensionObjects without a Go type in JSON messages
+	// (see [ua.WithDataTypeEncodings]). It is called while requests are
+	// encoded and must not send any.
+	JSONEncodings ua.DataTypeEncodings
+
 	// OpenSecureChannelHook, when set on a server SecureChannel, is called
 	// for every OpenSecureChannel request the channel handled, issue or
 	// renewal, with the status it was answered with: StatusOK once the

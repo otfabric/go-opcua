@@ -1736,6 +1736,10 @@ const (
 )
 ```
 
+The `UaTypeId` of an ExtensionObject is a DataType (Part 6 §5.4.2.16), its TypeID
+a DataTypeEncoding: `DataTypeEncodings` has the `DataTypeOf` and the `EncodingOf`
+the types without a registered `DataTypeID`.
+
 `DecodeJSON` accepts Compact, Verbose and the 1.04 reversible form without
 being told which one it is given.
 
@@ -1744,6 +1748,7 @@ type CodecOption func(*codecOptions)
 
 func WithJSONForm(f JSONForm) CodecOption        // form written by EncodeJSON
 func WithNamespaceArray(uris []string) CodecOption // write/read namespace URIs instead of indexes
+func WithDataTypeEncodings(e DataTypeEncodings) CodecOption // JSON UaTypeId of types without a Go type
 func WithServerArray(uris []string) CodecOption    // same for the ServerIndex of an ExpandedNodeId
 func WithIndent(indent string) CodecOption         // pretty-print
 func WithMaxDepth(n int) CodecOption               // nesting limit, default DefaultCodecMaxDepth (100)
@@ -4407,6 +4412,9 @@ func NewHTTPSJSONChannel(endpoint string, httpClient *http.Client, cfg *Config, 
 func NewWebSocketJSONChannel(endpoint string, dialer *uacp.Dialer, cfg *Config, errCh chan<- error) (*SecureChannel, error)
 func EncodeServiceMessageJSON(v any, namespaces []string) ([]byte, error) // UaTypeId (the DataType) + fields
 func DecodeServiceMessageJSON(b []byte, namespaces []string) (any, error) // compact, verbose or 1.04 form
+type JSONCodec struct { Namespaces []string; Encodings ua.DataTypeEncodings }
+func (c *JSONCodec) Encode(v any) ([]byte, error)
+func (c *JSONCodec) Decode(b []byte) (any, error)
 func (s *SecureChannel) IsJSON() bool
 func (s *SecureChannel) IsWebSocketJSON() bool
 func (s *SecureChannel) SetNamespaces(ns []string)
