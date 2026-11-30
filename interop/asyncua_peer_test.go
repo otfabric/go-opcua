@@ -972,3 +972,29 @@ func TestGoServer_AsyncuaClient_Diagnostics(t *testing.T) {
 		assertGoServerDiagnosticsFromPeer(t, asyncuaEnv, defaultAsyncuaImage, runAsyncuaClientResult)
 	})
 }
+
+// TestGoServer_AsyncuaClient_Units: ConformanceUnits of the go-opcua server with
+// the opcua-asyncio client (units_peer_test.go).
+func TestGoServer_AsyncuaClient_Units(t *testing.T) {
+	requireAsyncuaImage(t)
+	p := unitPeer{env: asyncuaEnv, image: defaultAsyncuaImage, run: runAsyncuaClientResult}
+	t.Run("coverage/info.server-capabilities/asyncua-client-to-go-server", p.assertServerCapabilities)
+	t.Run("coverage/session.parallel/asyncua-client-to-go-server", p.assertParallelSessions)
+	t.Run("coverage/subscription.semantics-changed/asyncua-client-to-go-server", p.assertSemanticsChanged)
+	t.Run("coverage/write.full-array-only/asyncua-client-to-go-server", p.assertFullArrayOnly)
+	t.Run("coverage/security.role-permissions/asyncua-client-to-go-server", p.assertRolePermissions)
+}
+
+// TestAsyncuaServer_Units: ConformanceUnits of the go-opcua client with the
+// opcua-asyncio server (units_c2peer_test.go).
+func TestAsyncuaServer_Units(t *testing.T) {
+	h := startAsyncuaServer(t)
+	t.Run("coverage/subscription.client.multiple/go-client-to-asyncua-server", func(t *testing.T) { assertMultipleSubscriptions(t, h.endpoint) })
+}
+
+// TestAsyncuaServer_GetEndpoints: GetEndpoints of the secured opcua-asyncio server.
+func TestAsyncuaServer_GetEndpoints(t *testing.T) {
+	t.Run("coverage/discovery.get-endpoints/go-client-to-asyncua-server", func(t *testing.T) {
+		assertGetEndpoints(t, startAsyncuaSecureServer(t).endpoint, asyncuaServerPKI)
+	})
+}

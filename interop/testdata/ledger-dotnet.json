@@ -3261,6 +3261,289 @@
       "test": "TestDotnetGDSPull_DotnetClient_GoServer",
       "case": "coverage/gds.pull.revocation/dotnet-client-to-go-server",
       "fixture": "baseline"
+    },
+    {
+      "capability": "info.server-capabilities",
+      "direction": "go-client-to-dotnet-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.server-capabilities",
+      "direction": "dotnet-client-to-go-server",
+      "status": "unverified",
+      "test": "TestGoServer_DotnetClient_Units",
+      "case": "coverage/info.server-capabilities/dotnet-client-to-go-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "session.parallel",
+      "direction": "go-client-to-dotnet-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "session.parallel",
+      "direction": "dotnet-client-to-go-server",
+      "status": "unverified",
+      "test": "TestGoServer_DotnetClient_Units",
+      "case": "coverage/session.parallel/dotnet-client-to-go-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.semantics-changed",
+      "direction": "go-client-to-dotnet-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.semantics-changed",
+      "direction": "dotnet-client-to-go-server",
+      "status": "unverified",
+      "test": "TestGoServer_DotnetClient_Units",
+      "case": "coverage/subscription.semantics-changed/dotnet-client-to-go-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "write.full-array-only",
+      "direction": "go-client-to-dotnet-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "write.full-array-only",
+      "direction": "dotnet-client-to-go-server",
+      "status": "unverified",
+      "test": "TestGoServer_DotnetClient_Units",
+      "case": "coverage/write.full-array-only/dotnet-client-to-go-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.server.publish-queue",
+      "direction": "go-client-to-dotnet-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.server.publish-queue",
+      "direction": "dotnet-client-to-go-server",
+      "status": "unverified",
+      "test": "TestGoServer_DotnetClient_Units",
+      "case": "coverage/subscription.server.publish-queue/dotnet-client-to-go-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.role-permissions",
+      "direction": "go-client-to-dotnet-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.role-permissions",
+      "direction": "dotnet-client-to-go-server",
+      "status": "unverified",
+      "test": "TestGoServer_DotnetClient_Units",
+      "case": "coverage/security.role-permissions/dotnet-client-to-go-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.default-certificate",
+      "direction": "go-client-to-dotnet-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.default-certificate",
+      "direction": "dotnet-client-to-go-server",
+      "status": "unverified",
+      "test": "TestGoServer_DotnetClient_Units",
+      "case": "coverage/security.default-certificate/dotnet-client-to-go-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "discovery.get-endpoints",
+      "direction": "go-client-to-dotnet-server",
+      "status": "unverified",
+      "test": "TestDotnetServer_GetEndpoints",
+      "case": "coverage/discovery.get-endpoints/go-client-to-dotnet-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "discovery.get-endpoints",
+      "direction": "dotnet-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "discovery.find-servers-uri",
+      "direction": "go-client-to-dotnet-server",
+      "status": "unverified",
+      "test": "TestDotnetServer_Units",
+      "case": "coverage/discovery.find-servers-uri/go-client-to-dotnet-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "discovery.find-servers-uri",
+      "direction": "dotnet-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "discovery.watch-servers",
+      "direction": "go-client-to-dotnet-server",
+      "status": "unsupported",
+      "nextAction": "The UA-.NETStandard server of the adapter is no Local Discovery Server: it refuses FindServersOnNetwork, RegisterServer and RegisterServer2 with a service fault (pinned by TestDotnetServer_DiscoveryServerUnsupported); the OPC Foundation LDS is a separate product",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "discovery.watch-servers",
+      "direction": "dotnet-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "session.client.keep-alive",
+      "direction": "go-client-to-dotnet-server",
+      "status": "unverified",
+      "test": "TestDotnetServer_Units",
+      "case": "coverage/session.client.keep-alive/go-client-to-dotnet-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "session.client.keep-alive",
+      "direction": "dotnet-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "read.structure",
+      "direction": "go-client-to-dotnet-server",
+      "status": "unverified",
+      "test": "TestDotnetServer_Units",
+      "case": "coverage/read.structure/go-client-to-dotnet-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "read.structure",
+      "direction": "dotnet-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.client.structure",
+      "direction": "go-client-to-dotnet-server",
+      "status": "unverified",
+      "test": "TestDotnetServer_Units",
+      "case": "coverage/subscription.client.structure/go-client-to-dotnet-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.client.structure",
+      "direction": "dotnet-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.client.index-range",
+      "direction": "go-client-to-dotnet-server",
+      "status": "unverified",
+      "test": "TestDotnetServer_Units",
+      "case": "coverage/subscription.client.index-range/go-client-to-dotnet-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.client.index-range",
+      "direction": "dotnet-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.client.multiple",
+      "direction": "go-client-to-dotnet-server",
+      "status": "unverified",
+      "test": "TestDotnetServer_Units",
+      "case": "coverage/subscription.client.multiple/go-client-to-dotnet-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.client.multiple",
+      "direction": "dotnet-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.client.get-monitored-items",
+      "direction": "go-client-to-dotnet-server",
+      "status": "unverified",
+      "test": "TestDotnetServer_Units",
+      "case": "coverage/subscription.client.get-monitored-items/go-client-to-dotnet-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.client.get-monitored-items",
+      "direction": "dotnet-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.client.resend-data",
+      "direction": "go-client-to-dotnet-server",
+      "status": "unverified",
+      "test": "TestDotnetServer_Units",
+      "case": "coverage/subscription.client.resend-data/go-client-to-dotnet-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.client.resend-data",
+      "direction": "dotnet-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "nodemgmt.nodeid-types",
+      "direction": "go-client-to-dotnet-server",
+      "status": "unverified",
+      "reason": "test-missing",
+      "nextAction": "whether the adapter server keeps a requested Guid or Opaque NodeId is to be read first",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "nodemgmt.nodeid-types",
+      "direction": "dotnet-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
     }
   ]
 }

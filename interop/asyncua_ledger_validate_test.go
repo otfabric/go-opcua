@@ -29,6 +29,7 @@ var asyncuaDirectionConst = map[string]string{
 // (as in TestCoverageManifestValid).
 var asyncuaUnverifiedReasons = map[string]bool{
 	"test-missing":            true,
+	"test-not-run":            true,
 	"adapter-command-missing": true,
 	"adapter-unreleased":      true,
 	"adapter-fixture-missing": true,

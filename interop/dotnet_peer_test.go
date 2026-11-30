@@ -742,3 +742,46 @@ func TestGoServer_DotnetClient_Diagnostics(t *testing.T) {
 		assertGoServerDiagnosticsFromPeer(t, dotnetEnv, defaultDotnetImage, runDotnetClientResult)
 	})
 }
+
+// TestGoServer_DotnetClient_Units: ConformanceUnits of the go-opcua server with
+// the UA-.NETStandard client (units_peer_test.go).
+func TestGoServer_DotnetClient_Units(t *testing.T) {
+	requireDotnetImage(t)
+	p := unitPeer{env: dotnetEnv, image: defaultDotnetImage, run: runDotnetClientResult,
+		// The stack sends no password over a channel without security.
+		asUser: func(t *testing.T, endpoint, subcmd string, args ...string) adapterResult {
+			t.Helper()
+			return runSecureAdapterClientResult(t, dotnetEnv, defaultDotnetImage, "dotnet-client", endpoint, subcmd, "Basic256Sha256", "SignAndEncrypt",
+				append([]string{"--username", unitsUser, "--password", unitsPassword}, args...)...)
+		}}
+	t.Run("coverage/info.server-capabilities/dotnet-client-to-go-server", p.assertServerCapabilities)
+	t.Run("coverage/session.parallel/dotnet-client-to-go-server", p.assertParallelSessions)
+	t.Run("coverage/subscription.semantics-changed/dotnet-client-to-go-server", p.assertSemanticsChanged)
+	t.Run("coverage/write.full-array-only/dotnet-client-to-go-server", p.assertFullArrayOnly)
+	t.Run("coverage/subscription.server.publish-queue/dotnet-client-to-go-server", p.assertPublishQueue)
+	t.Run("coverage/security.role-permissions/dotnet-client-to-go-server", p.assertRolePermissions)
+	t.Run("coverage/security.default-certificate/dotnet-client-to-go-server", func(t *testing.T) {
+		assertDefaultCertificate(t, dotnetEnv, defaultDotnetImage, "dotnet-client")
+	})
+}
+
+// TestDotnetServer_Units: ConformanceUnits of the go-opcua client with the
+// UA-.NETStandard server (units_c2peer_test.go).
+func TestDotnetServer_Units(t *testing.T) {
+	h := startDotnetServer(t)
+	t.Run("coverage/discovery.find-servers-uri/go-client-to-dotnet-server", func(t *testing.T) { assertFindServersURI(t, h.endpoint) })
+	t.Run("coverage/session.client.keep-alive/go-client-to-dotnet-server", func(t *testing.T) { assertSessionKeepAlive(t, h.endpoint) })
+	t.Run("coverage/read.structure/go-client-to-dotnet-server", func(t *testing.T) { assertReadStructure(t, h.endpoint) })
+	t.Run("coverage/subscription.client.structure/go-client-to-dotnet-server", func(t *testing.T) { assertMonitorStructure(t, h.endpoint) })
+	t.Run("coverage/subscription.client.index-range/go-client-to-dotnet-server", func(t *testing.T) { assertMonitorIndexRange(t, h.endpoint) })
+	t.Run("coverage/subscription.client.multiple/go-client-to-dotnet-server", func(t *testing.T) { assertMultipleSubscriptions(t, h.endpoint) })
+	t.Run("coverage/subscription.client.get-monitored-items/go-client-to-dotnet-server", func(t *testing.T) { assertGetMonitoredItems(t, h.endpoint) })
+	t.Run("coverage/subscription.client.resend-data/go-client-to-dotnet-server", func(t *testing.T) { assertResendData(t, h.endpoint) })
+}
+
+// TestDotnetServer_GetEndpoints: GetEndpoints of the secured UA-.NETStandard server.
+func TestDotnetServer_GetEndpoints(t *testing.T) {
+	t.Run("coverage/discovery.get-endpoints/go-client-to-dotnet-server", func(t *testing.T) {
+		assertGetEndpoints(t, startDotnetSecureServer(t).endpoint, "dotnet-server")
+	})
+}
