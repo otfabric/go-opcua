@@ -1031,6 +1031,11 @@ for msg := range notifyCh {
 }
 ```
 
+A notification with an `Error` can be about a Publish request the server refused
+(`Bad_UserAccessDenied`, an HTTP status). Publishing has stopped then until the
+client recovers its connection or session; a lost connection is recovered
+without such an `Error` (see [With Auto-Reconnection](#with-auto-reconnection)).
+
 Builder options:
 - `Interval(d)` — Publishing interval (how often the server sends notifications to the client)
 - `SamplingInterval(d)` — Requested sampling interval for monitored items (how often the server samples each node). Independent of publishing interval. If not set, server uses fastest practical rate.

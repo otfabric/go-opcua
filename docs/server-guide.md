@@ -823,7 +823,8 @@ writers to return.
 The server serves its sessions in parallel: "a long running operation shall not
 block another Session" (ConformanceUnit Session Multiple, OPC 10000-7). Every
 request runs on a goroutine of its own. The requests of one session still run
-one after the other, in the order they arrived. The server does its own work
+one after the other, in the order they arrived: a Publish request that arrives
+during a long Method call of its session waits for it. The server does its own work
 (the address space, sessions, subscriptions) one request at a time and lets the
 requests of other sessions go on while a request waits for the application:
 

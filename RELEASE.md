@@ -6,7 +6,7 @@
 **Date:** 2026-11-30
 **Previous release:** v1.43.0
 
-Documentation, examples, tests, and three small corrections.
+Documentation, examples, tests, and small corrections.
 
 ### Added
 
