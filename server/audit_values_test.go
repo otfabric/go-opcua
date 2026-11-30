@@ -172,7 +172,8 @@ func TestAuditValues_Panic(t *testing.T) {
 	ac := &accessSwitch{}
 	ac.panics.Store(true)
 	s.cfg.accessController = ac
-	values := s.auditValuesOf(auditWriteEvent(ua.NewNumericNodeID(0, id.Server), ua.AttributeIDValue))
+	ns, _ := addTestNamespace(s)
+	values := s.auditValuesOf(auditWriteEvent(ua.NewStringNodeID(ns.ID(), "rw_int32"), ua.AttributeIDValue))
 	require.NotNil(t, values)
 	require.False(t, s.maySee(context.Background(), nil, values))
 	require.True(t, s.maySee(context.Background(), nil, nil))

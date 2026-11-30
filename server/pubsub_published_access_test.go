@@ -17,7 +17,9 @@ import (
 // (OPC 10000-14 §9.1.3.7.6).
 func TestCheckPublishedDataSet(t *testing.T) {
 	s := newTestServer()
-	m := &pubsubModel{s: s}
+	rt, err := pubsub.New(pubsub.NewConfiguration(nil))
+	require.NoError(t, err)
+	m := &pubsubModel{s: s, rt: rt}
 	ctx := context.Background()
 	gone := context.WithValue(ctx, methodCallerKey{}, &MethodCaller{SessionID: ua.NewStringNodeID(1, "gone"), SecurityMode: ua.MessageSecurityModeNone})
 	s.cfg.accessController = noReads{}
@@ -25,6 +27,8 @@ func TestCheckPublishedDataSet(t *testing.T) {
 	require.Equal(t, ua.StatusOK, m.checkPublishedDataSet(ctx, items), "the application decides")
 	require.Equal(t, ua.StatusBadUserAccessDenied, m.checkPublishedDataSet(gone, items))
 	require.Equal(t, ua.StatusOK, m.checkPublishedDataSet(gone, &ua.PublishedDataSetDataType{}))
+	require.Equal(t, ua.StatusOK, m.checkGroupWriters(ctx, &ua.WriterGroupDataType{}), "the application decides")
+	require.Equal(t, ua.StatusOK, m.checkGroupWriters(gone, nil, &ua.WriterGroupDataType{DataSetWriters: []*ua.DataSetWriterDataType{nil, {}}}))
 	require.Equal(t, ua.StatusOK, m.checkPublishedDataSet(gone, pubsub.PublishedActions("a", nil, nil)))
 	require.Equal(t, ua.StatusOK, m.checkPublishedDataSet(gone, pubsub.PublishedActionMethods("a", nil, nil, nil, []*ua.ActionMethodDataType{nil, {}})))
 
