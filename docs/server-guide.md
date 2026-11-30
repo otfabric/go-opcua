@@ -2523,8 +2523,7 @@ the DefaultRolePermissions and the DefaultAccessRestrictions, under every
 - the `RolePermissions` and `AccessRestrictions` of the `Model` of an
   imported NodeSet, "the default RolePermissions for all Nodes in the
   model" (Part 6 §F.2); a node with `HasNoPermissions="true"` is exempt
-  (§F.3); `server.WithModelDefaultPermissions(false)` ignores them, as
-  v1.42 and earlier did;
+  (§F.3);
 - `Server.SetNamespaceDefaults`, which replaces those of a Model; a zero
   `NamespaceDefaults` removes them.
 

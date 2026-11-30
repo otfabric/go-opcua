@@ -127,8 +127,7 @@ func TestNodeMgmt_NodeVersion(t *testing.T) {
 	c, f, _, _ := setupWith(t, nil,
 		server.EnableNodeManagement(),
 		server.WithNodeVersionOnAddNodes(true),
-		server.WithModelChangeEvents(true),
-		server.WithModelDefaultPermissions(true))
+		server.WithModelChangeEvents(true))
 	ctx := context.Background()
 	newID := ua.NewStringNodeID(f.NSIndex, "Versioned")
 	addResp, err := c.AddNodes(ctx, &ua.AddNodesRequest{NodesToAdd: []*ua.AddNodesItem{{

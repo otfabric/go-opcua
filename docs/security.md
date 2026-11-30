@@ -1268,7 +1268,7 @@ To keep an intended access:
    })
    ```
 
-2. Or let a node grant more: `Node.SetAttribute` of RolePermissions, for one node, or `Server.SetNamespaceDefaults` for the nodes of a namespace of the application that have none of their own. The RolePermissions of a node replace the default ones. Keep the entries of administrators.
+2. Or let a node grant more: `Node.SetAttribute` of RolePermissions, for one node, or `Server.SetNamespaceDefaults` for the nodes of a namespace of the application, or of an imported NodeSet, that have none of their own: it takes the place of the defaults of the `Model`, which always apply otherwise. The RolePermissions of a node replace the default ones. Keep the entries of administrators.
 3. For a privilege that is no Role, such as the ApplicationSelfAdmin of Part 12 §7.2, `Server.SetCallPrivilege` names a function that decides about the calls of one Method that its RolePermissions refuse. The GDS uses it.
 
 To narrow the access, set RolePermissions or an `AccessController`. `NewRBACAccessController` is still the one for node management that needs explicit permissions.

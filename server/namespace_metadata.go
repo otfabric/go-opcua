@@ -150,20 +150,6 @@ type namespaceMeta struct {
 	versionMu sync.Mutex
 }
 
-// WithModelDefaultPermissions sets whether the RolePermissions and the
-// AccessRestrictions of the Model of an imported NodeSet become the
-// DefaultRolePermissions and DefaultAccessRestrictions of its namespace
-// (Part 6 §F.2, §F.3), which apply to its nodes without their own. It is on
-// by default. WithModelDefaultPermissions(false) restores the behaviour of
-// v1.42 and earlier, which ignored them; the defaults set with
-// [Server.SetNamespaceDefaults] apply either way.
-func WithModelDefaultPermissions(enabled bool) Option {
-	return func(s *serverConfig) error {
-		s.addrSpace.modelDefaultsOff = !enabled
-		return nil
-	}
-}
-
 // SetNamespaceDefaults sets the default permissions of the namespace with
 // the URI namespaceURI: the DefaultRolePermissions,
 // DefaultUserRolePermissions and DefaultAccessRestrictions Properties of its
@@ -351,7 +337,7 @@ func (s *Server) importModels(models []nodeset.Model) {
 		if !ok {
 			continue
 		}
-		if !s.cfg.addrSpace.modelDefaultsOff && (len(m.RolePermissions) > 0 || m.HasAccessRestrictions) {
+		if len(m.RolePermissions) > 0 || m.HasAccessRestrictions {
 			d := NamespaceDefaults{AccessRestrictions: ua.AccessRestrictionType(m.AccessRestrictions), HasAccessRestrictions: m.HasAccessRestrictions}
 			if len(m.RolePermissions) > 0 {
 				d.RolePermissions = importRoles(m.RolePermissions)

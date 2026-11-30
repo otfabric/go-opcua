@@ -397,21 +397,28 @@ func TestModelDefaultsFromImport(t *testing.T) {
 	require.Equal(t, ua.StatusOK, ac.CheckRead(ctx, anon, plain.ID()))
 }
 
-func TestModelDefaultsFromImportOff(t *testing.T) {
+// The defaults of a Model apply until the application sets its own.
+func TestModelDefaultsFromImportReplaced(t *testing.T) {
 	s := newTestServer()
-	require.NoError(t, WithModelDefaultPermissions(false)(s.cfg))
 	s.startNamespaceMetadata()
 	require.NoError(t, s.ImportNodeSetXML([]byte(modelNodeSet)))
 	_, ok := s.NamespaceDefaults("urn:test:model")
-	require.False(t, ok)
+	require.True(t, ok)
 	idx, _ := s.namespaceLookup("urn:test:model")
 	plain := s.Node(ua.NewNumericNodeID(idx, 1))
-	anon := (&session{roles: []*ua.NodeID{ua.RoleAnonymous.NodeID()}}).handle()
-	require.Equal(t, ua.StatusOK, NewRBACAccessController(s).CheckRead(context.Background(), anon, plain.ID()))
+	anon := &session{roles: []*ua.NodeID{ua.RoleAnonymous.NodeID()}}
+	require.Equal(t, ua.StatusBadUserAccessDenied, s.checkRead(context.Background(), anon, plain.ID()))
+	require.Equal(t, ua.StatusBadSecurityModeInsufficient, accessRestrictionsFor(channelsec.Message(ua.MessageSecurityModeNone), plain))
+	_, ok = metadataValue(t, s, "urn:test:model", "DefaultRolePermissions")
+	require.True(t, ok)
+
+	require.NoError(t, s.SetNamespaceDefaults("urn:test:model", NamespaceDefaults{}))
+	require.Equal(t, ua.StatusOK, s.checkRead(context.Background(), anon, plain.ID()))
 	require.Equal(t, ua.StatusOK, accessRestrictionsFor(channelsec.Message(ua.MessageSecurityModeNone), plain))
 	// The NamespaceMetadata is there all the same, without defaults.
-	_, ok = metadataValue(t, s, "urn:test:model", "DefaultRolePermissions")
-	require.False(t, ok)
+	v, ok := metadataValue(t, s, "urn:test:model", "DefaultRolePermissions")
+	require.True(t, ok)
+	require.Nil(t, v)
 }
 
 // A Model without defaults, and one whose role cannot be read, and a

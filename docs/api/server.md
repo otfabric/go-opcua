@@ -4354,14 +4354,6 @@ func WithModelChangeEvents(enabled bool) Option
 
 WithModelChangeEvents sets whether the server maintains the NodeVersion Property of the nodes that have one and reports their changes in GeneralModelChangeEvents, and whether it reports SemanticChangeEvents and the SemanticsChanged bit of data change Notifications (Part 3 §9.32, §9.33, §5.6.2), and updates the ViewVersion Property of the Views that have one (§5.4). It is on by default. WithModelChangeEvents(false) restores the behaviour of v1.42 and earlier: no NodeVersion or ViewVersion changes, no GeneralModelChangeEvent, no SemanticChangeEvent and no SemanticsChanged bit. A server whose address space has no NodeVersion or ViewVersion Property and no Property with the SemanticChange bit behaves the same either way.
 
-#### func WithModelDefaultPermissions
-
-```go
-func WithModelDefaultPermissions(enabled bool) Option
-```
-
-WithModelDefaultPermissions sets whether the RolePermissions and the AccessRestrictions of the Model of an imported NodeSet become the DefaultRolePermissions and DefaultAccessRestrictions of its namespace (Part 6 §F.2, §F.3), which apply to its nodes without their own. It is on by default. WithModelDefaultPermissions(false) restores the behaviour of v1.42 and earlier, which ignored them; the defaults set with [Server.SetNamespaceDefaults](#func-server-setnamespacedefaults) apply either way.
-
 #### func WithMulticastDiscovery
 
 ```go
