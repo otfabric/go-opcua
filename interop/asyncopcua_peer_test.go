@@ -1271,7 +1271,7 @@ func TestGoServer_AsyncOpcuaClient_Diagnostics(t *testing.T) {
 // the async-opcua client (units_peer_test.go).
 func TestGoServer_AsyncOpcuaClient_Units(t *testing.T) {
 	requireAsyncOpcuaImage(t)
-	p := unitPeer{env: asyncOpcuaEnv, image: defaultAsyncOpcuaImage, run: runAsyncOpcuaClientResult}
+	p := unitPeer{env: asyncOpcuaEnv, image: defaultAsyncOpcuaImage, run: runAsyncOpcuaClientResult, noFields: true}
 	t.Run("coverage/info.server-capabilities/async-opcua-client-to-go-server", p.assertServerCapabilities)
 	t.Run("coverage/session.parallel/async-opcua-client-to-go-server", p.assertParallelSessions)
 	t.Run("coverage/subscription.semantics-changed/async-opcua-client-to-go-server", p.assertSemanticsChanged)

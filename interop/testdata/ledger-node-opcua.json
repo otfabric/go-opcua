@@ -1,5 +1,5 @@
 {
-  "interopVersion": "v0.20.0",
+  "interopVersion": "v0.22.0",
   "peer": {
     "stack": "node-opcua",
     "version": "2.187.32"
@@ -2296,56 +2296,56 @@
       "capability": "transport.wss",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
-      "nextAction": "node-opcua 2.187.32 serves and dials opc.tcp only: node-opcua-client-browser (opc.ws / opc.wss) is a scaffold without a transport and there is no HTTPS binding; opcua-interop node-opcua v0.20.0 accepts opc.tcp endpoints only",
+      "nextAction": "node-opcua 2.187.32 serves and dials opc.tcp only: node-opcua-client-browser (opc.ws / opc.wss) is a scaffold without a transport and there is no HTTPS binding; opcua-interop node-opcua v0.22.0 accepts opc.tcp endpoints only",
       "fixture": "baseline"
     },
     {
       "capability": "transport.wss",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "node-opcua 2.187.32 serves and dials opc.tcp only: node-opcua-client-browser (opc.ws / opc.wss) is a scaffold without a transport and there is no HTTPS binding; opcua-interop node-opcua v0.20.0 accepts opc.tcp endpoints only",
+      "nextAction": "node-opcua 2.187.32 serves and dials opc.tcp only: node-opcua-client-browser (opc.ws / opc.wss) is a scaffold without a transport and there is no HTTPS binding; opcua-interop node-opcua v0.22.0 accepts opc.tcp endpoints only",
       "fixture": "baseline"
     },
     {
       "capability": "transport.https",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
-      "nextAction": "node-opcua 2.187.32 serves and dials opc.tcp only: node-opcua-client-browser (opc.ws / opc.wss) is a scaffold without a transport and there is no HTTPS binding; opcua-interop node-opcua v0.20.0 accepts opc.tcp endpoints only",
+      "nextAction": "node-opcua 2.187.32 serves and dials opc.tcp only: node-opcua-client-browser (opc.ws / opc.wss) is a scaffold without a transport and there is no HTTPS binding; opcua-interop node-opcua v0.22.0 accepts opc.tcp endpoints only",
       "fixture": "baseline"
     },
     {
       "capability": "transport.https",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "node-opcua 2.187.32 serves and dials opc.tcp only: node-opcua-client-browser (opc.ws / opc.wss) is a scaffold without a transport and there is no HTTPS binding; opcua-interop node-opcua v0.20.0 accepts opc.tcp endpoints only",
+      "nextAction": "node-opcua 2.187.32 serves and dials opc.tcp only: node-opcua-client-browser (opc.ws / opc.wss) is a scaffold without a transport and there is no HTTPS binding; opcua-interop node-opcua v0.22.0 accepts opc.tcp endpoints only",
       "fixture": "baseline"
     },
     {
       "capability": "transport.wss-uajson",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
-      "nextAction": "node-opcua 2.187.32 serves and dials opc.tcp only (the https-uajson and wss-uajson profile URIs are commented out in server_engine.ts); opcua-interop node-opcua v0.20.0 accepts opc.tcp endpoints only",
+      "nextAction": "node-opcua 2.187.32 serves and dials opc.tcp only (the https-uajson and wss-uajson profile URIs are commented out in server_engine.ts); opcua-interop node-opcua v0.22.0 accepts opc.tcp endpoints only",
       "fixture": "baseline"
     },
     {
       "capability": "transport.wss-uajson",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "node-opcua 2.187.32 serves and dials opc.tcp only (the https-uajson and wss-uajson profile URIs are commented out in server_engine.ts); opcua-interop node-opcua v0.20.0 accepts opc.tcp endpoints only",
+      "nextAction": "node-opcua 2.187.32 serves and dials opc.tcp only (the https-uajson and wss-uajson profile URIs are commented out in server_engine.ts); opcua-interop node-opcua v0.22.0 accepts opc.tcp endpoints only",
       "fixture": "baseline"
     },
     {
       "capability": "transport.https-uajson",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
-      "nextAction": "node-opcua 2.187.32 serves and dials opc.tcp only (the https-uajson and wss-uajson profile URIs are commented out in server_engine.ts); opcua-interop node-opcua v0.20.0 accepts opc.tcp endpoints only",
+      "nextAction": "node-opcua 2.187.32 serves and dials opc.tcp only (the https-uajson and wss-uajson profile URIs are commented out in server_engine.ts); opcua-interop node-opcua v0.22.0 accepts opc.tcp endpoints only",
       "fixture": "baseline"
     },
     {
       "capability": "transport.https-uajson",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "node-opcua 2.187.32 serves and dials opc.tcp only (the https-uajson and wss-uajson profile URIs are commented out in server_engine.ts); opcua-interop node-opcua v0.20.0 accepts opc.tcp endpoints only",
+      "nextAction": "node-opcua 2.187.32 serves and dials opc.tcp only (the https-uajson and wss-uajson profile URIs are commented out in server_engine.ts); opcua-interop node-opcua v0.22.0 accepts opc.tcp endpoints only",
       "fixture": "baseline"
     },
     {
@@ -3368,8 +3368,10 @@
       "capability": "security.default-certificate",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
-      "reason": "test-missing",
-      "nextAction": "the node-opcua client adapter of v0.20.0 passes the endpoint's certificate as serverCertificate, which node-opcua does not check against the trust list, so --trust-list refuses no server; the adapter has to check it (OPCUACertificateManager.checkCertificate), then assertDefaultCertificate applies",
+      "test": "TestGoServer_NodeOpcuaClient_DefaultCertificate",
+      "case": "coverage/security.default-certificate/node-opcua-client-to-go-server",
+      "reason": "test-not-run",
+      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {

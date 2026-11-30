@@ -25,7 +25,7 @@
 // async-opcua 0.19 trusts peer certificates by exact certificate only (no CA
 // chain validation in its CertificateStore), so the adapter server trusts the
 // certificates listed in <pki>/trusted/certs — the test PKI of opcua-interop
-// v0.20.0 lists the consumer certificate there for the async-opcua-server
+// v0.22.0 lists the consumer certificate there for the async-opcua-server
 // identity. The adapter client validates the server certificate against
 // --trust-list itself (exact match or CA-signed). The secure tests need the
 // async-opcua-server / async-opcua-client identities of that PKI.

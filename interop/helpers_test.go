@@ -192,6 +192,9 @@ type adapterCaps struct {
 		Policy string `json:"policy"`
 		Mode   string `json:"mode"`
 	} `json:"securityProfiles"`
+	PubSub struct {
+		ComponentStatus bool `json:"componentStatus"`
+	} `json:"pubsub"`
 }
 
 var (
@@ -353,6 +356,18 @@ func requireAdapterFeature(t *testing.T, imageEnv, defaultImage, list, feature s
 func requireAdapterClientFeature(t *testing.T, imageEnv, defaultImage, feature string) {
 	t.Helper()
 	requireAdapterFeature(t, imageEnv, defaultImage, "clientFeatures", feature)
+}
+
+// requireComponentStatus gates on pubsub.componentStatus (contract §14.11): the
+// State of the running PubSub components is in the address space of the adapter.
+func requireComponentStatus(t *testing.T, imageEnv, defaultImage string) {
+	t.Helper()
+	caps, image := imageCapabilities(t, imageEnv, defaultImage)
+	requirePinnedVersion(t, imageEnv, caps, image)
+	if !caps.PubSub.ComponentStatus {
+		capabilityUnavailable(t, "adapter %s (version %s) has no pubsub.componentStatus; need opcua-interop %s",
+			image, caps.Adapter.Version, interopVersion)
+	}
 }
 
 // requireServerFeature gates on serverFeatures entries.

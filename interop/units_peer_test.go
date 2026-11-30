@@ -44,9 +44,12 @@ type unitPeer struct {
 	// asUser is run as unitsUser; nil passes --username on a channel without
 	// security.
 	asUser func(t *testing.T, endpoint, subcmd string, args ...string) adapterResult
-	// codec has the structures read with the codec operation: the read
-	// operation of the peer does not print their encoding.
+	// codec has the structures read with the codec operation, which prints
+	// the encoding the stack of the peer makes of the Variant it decoded.
 	codec bool
+	// noFields: the adapter prints the encoding of a structure only and not
+	// the fields the peer decoded (clientFeatures structured-values).
+	noFields bool
 }
 
 func (p unitPeer) runAsUser(t *testing.T, endpoint, subcmd string, args ...string) adapterResult {

@@ -319,6 +319,115 @@ func TestPubSubRuntime_ReceiveTimeout_DotnetPublisher(t *testing.T) {
 	waitState(t, "go-opcua reader after the publisher resumed", ua.PubSubStateOperational, 10*time.Second, state)
 }
 
+// psDotnetStatusReader starts the dotnet subscriber with MessageReceiveTimeout
+// 1 s and a go-opcua server whose PubSub add configures it once its reader is
+// in Error: without any DataSetMessage the time passes too (contract §14.13).
+// It returns both and the state of the reader (pubsub.componentStatus).
+func psDotnetStatusReader(t *testing.T, c psLiveCase, add func(p *pubsub.PubSub, ns uint16, url string)) (sub *pubsubServer, pub *goPubSubServer, state func() ua.PubSubState) {
+	t.Helper()
+	psDotnet.requireServer(t)
+	requireComponentStatus(t, psDotnet.env, psDotnet.image)
+	port := freeUDPPort(t)
+	cfg := psSubscriberConfig(c, psProfileUDP, fmt.Sprintf("opc.udp://0.0.0.0:%d", port), nil, false)
+	psReaderOf(cfg)["MessageReceiveTimeout"] = 1000
+	sub = startPubSubServer(t, pubsubServerOpts{peer: psDotnet, config: cfg, udpPorts: []int{port}})
+	state = func() ua.PubSubState { return adapterReaderState(t, sub.endpoint) }
+	waitState(t, "dotnet reader before any message", ua.PubSubStateError, 10*time.Second, state)
+	pub = startGoPubSubServer(t, goPubSubOpts{}, func(p *pubsub.PubSub, ns uint16) {
+		add(p, ns, fmt.Sprintf("opc.udp://127.0.0.1:%d", sub.udpPort(t, port)))
+	})
+	return sub, pub, state
+}
+
+// TestPubSubRuntime_KeepAlive_GoPublishes_DotnetSubscribes: a go-opcua
+// WriterGroup without data sends keep-alive messages every 200 ms. The dotnet
+// reader (MessageReceiveTimeout 1 s) is in Error before the first, Operational
+// with them, well beyond its MessageReceiveTimeout, and in Error without them
+// until they come again (Part 14 §6.2.9.6: keep-alive messages reset the
+// period, and the Error lasts until the next DataSetMessage).
+func TestPubSubRuntime_KeepAlive_GoPublishes_DotnetSubscribes(t *testing.T) {
+	var wgID pubsub.ComponentID
+	_, pub, state := psDotnetStatusReader(t, psLiveCase{name: "keepalive", vars: psVars}, func(p *pubsub.PubSub, _ uint16, url string) {
+		wg := pubsub.WriterGroup("InteropWriterGroup", psWriterGroupID, 100*time.Millisecond, pubsub.DataSetWriter("InteropWriter", psWriterID, ""))
+		wg.KeepAliveTime = 200
+		conn := mustOK[pubsub.ComponentID](t)(p.AddConnection(pubsub.AttachWriterGroups(
+			pubsub.UDPConnection("InteropPublisher", url, uint16(psPubID)), wg)))
+		var ok bool
+		if wgID, ok = p.Lookup(pubsub.KindWriterGroup, conn, "InteropWriterGroup"); !ok {
+			t.Fatal("no writer group")
+		}
+	})
+	ps := pub.srv.PubSub()
+	counters := func() pubsub.Counters { return mustOK[pubsub.Status](t)(ps.Status(wgID)).Counters }
+	waitState(t, "dotnet reader receiving keep-alive messages", ua.PubSubStateOperational, 10*time.Second, state)
+
+	// Twenty keep-alive messages, about four times the MessageReceiveTimeout.
+	before := counters().KeepAlivesSent
+	deadline := time.Now().Add(20 * time.Second)
+	for counters().KeepAlivesSent < before+20 {
+		if time.Now().After(deadline) {
+			t.Fatalf("the go-opcua WriterGroup sent %d keep-alive messages in 20 s, want 20", counters().KeepAlivesSent-before)
+		}
+		if got := state(); got != ua.PubSubStateOperational {
+			t.Fatalf("dotnet reader receiving keep-alive messages: %v, want Operational", got)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	if n := counters().DataSetMessagesSent; n != 0 {
+		t.Fatalf("the go-opcua WriterGroup sent %d data messages, want only keep-alive messages", n)
+	}
+
+	if err := ps.Disable(wgID); err != nil {
+		t.Fatalf("Disable the WriterGroup: %v", err)
+	}
+	waitState(t, "dotnet reader without keep-alive messages", ua.PubSubStateError, 10*time.Second, state)
+	if err := ps.Enable(wgID); err != nil {
+		t.Fatalf("Enable the WriterGroup: %v", err)
+	}
+	waitState(t, "dotnet reader receiving keep-alive messages again", ua.PubSubStateOperational, 10*time.Second, state)
+	if n := counters().DataSetMessagesSent; n != 0 {
+		t.Errorf("the go-opcua WriterGroup sent %d data messages, want only keep-alive messages", n)
+	}
+}
+
+// TestPubSubRuntime_ReceiveTimeout_DotnetReader: the dotnet reader
+// (MessageReceiveTimeout 1 s) is Operational while the go-opcua runtime
+// publishes, in Error once the go-opcua WriterGroup is disabled, and
+// Operational with the next DataSetMessage (Part 14 §6.2.9.6; the reader of
+// open62541 stays in Error).
+func TestPubSubRuntime_ReceiveTimeout_DotnetReader(t *testing.T) {
+	c := psLiveCase{name: "timeout", vars: psVars}
+	var wgID pubsub.ComponentID
+	sub, pub, state := psDotnetStatusReader(t, c, func(p *pubsub.PubSub, ns uint16, url string) {
+		mustOK[pubsub.ComponentID](t)(p.AddPublishedDataSet(psRuntimeDataSet(c.vars, ns, 0)))
+		conn := mustOK[pubsub.ComponentID](t)(p.AddConnection(pubsub.AttachWriterGroups(
+			pubsub.UDPConnection("InteropPublisher", url, uint16(psPubID)),
+			pubsub.WriterGroup("InteropWriterGroup", psWriterGroupID, 100*time.Millisecond, pubsub.DataSetWriter("InteropWriter", psWriterID, "InteropDataSet")))))
+		var ok bool
+		if wgID, ok = p.Lookup(pubsub.KindWriterGroup, conn, "InteropWriterGroup"); !ok {
+			t.Fatal("no writer group")
+		}
+	})
+	received := func() {
+		t.Helper()
+		values := psValues(c.vars, psFresh())
+		writePubSubVars(t, pub.endpoint, c.vars, values)
+		waitPubSubVars(t, sub.endpoint, c.vars, values, psReceiveTimeout)
+		waitState(t, "dotnet reader while data arrives", ua.PubSubStateOperational, 5*time.Second, state)
+	}
+	received()
+
+	ps := pub.srv.PubSub()
+	if err := ps.Disable(wgID); err != nil {
+		t.Fatalf("Disable the WriterGroup: %v", err)
+	}
+	waitState(t, "dotnet reader after the publisher stopped", ua.PubSubStateError, 10*time.Second, state)
+	if err := ps.Enable(wgID); err != nil {
+		t.Fatalf("Enable the WriterGroup: %v", err)
+	}
+	received()
+}
+
 // ---------------------------------------------------------------------------
 // Chunked NetworkMessages (Part 14 §7.2.4.4.4)
 // ---------------------------------------------------------------------------

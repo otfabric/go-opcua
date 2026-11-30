@@ -333,20 +333,18 @@ Each ledger row is one capability in one direction (go-opcua client → peer
 server, or peer client → go-opcua server), checked by a test. `unsupported`
 rows record what the peer (or its adapter) lacks or where it deviates from the
 specification; the test pins that behaviour or skips with the reason.
-`unverified` rows carry the reason they are still open: a capability of the peer
-that is not known, or an adapter command
-that opcua-interop does not have yet (a node-opcua GDS pull client, reader
-state of the UA-.NETStandard PubSub adapter, the UA JSON transport profiles
-in the UA-.NETStandard adapter client; see
+`unverified` rows carry the reason they are still open: a test that has not run
+against the pinned images yet (`test-not-run`), or an adapter command
+that opcua-interop does not have yet (a node-opcua GDS pull client; see
 [`interop/GAPS.md`](interop/GAPS.md)).
 
 | Peer | Ledger | Verified | Unverified | Unsupported | Deferred | Not applicable |
 |---|---|---:|---:|---:|---:|---:|
-| open62541 and Eclipse Milo | [`interop/coverage.json`](interop/COVERAGE.md) | 566 | 7 | 285 | 52 | 94 |
-| async-opcua | [`ledger-async-opcua.json`](interop/testdata/ledger-async-opcua.json) | 187 | 10 | 234 | 24 | 47 |
-| UA-.NETStandard | [`ledger-dotnet.json`](interop/testdata/ledger-dotnet.json) | 287 | 5 | 135 | 28 | 47 |
-| node-opcua | [`ledger-node-opcua.json`](interop/testdata/ledger-node-opcua.json) | 194 | 12 | 227 | 22 | 47 |
-| asyncua | [`ledger-asyncua.json`](interop/testdata/ledger-asyncua.json) | 161 | 12 | 254 | 28 | 47 |
+| open62541 and Eclipse Milo | [`interop/coverage.json`](interop/COVERAGE.md) | 573 | 0 | 285 | 52 | 94 |
+| async-opcua | [`ledger-async-opcua.json`](interop/testdata/ledger-async-opcua.json) | 194 | 2 | 235 | 24 | 47 |
+| UA-.NETStandard | [`ledger-dotnet.json`](interop/testdata/ledger-dotnet.json) | 288 | 4 | 135 | 28 | 47 |
+| node-opcua | [`ledger-node-opcua.json`](interop/testdata/ledger-node-opcua.json) | 201 | 5 | 227 | 22 | 47 |
+| asyncua | [`ledger-asyncua.json`](interop/testdata/ledger-asyncua.json) | 167 | 2 | 258 | 28 | 47 |
 
 Interop with these stacks found and fixed go-opcua defects that a Go-to-Go
 test cannot show, among them the RSA-OAEP-SHA256 block size (UA-.NETStandard),
@@ -560,7 +558,7 @@ go-opcua is continuously interoperability-tested in all applicable client/server
 - **Unit tests**: `make test-norace` (`go test -count=1 ./...`), `make test` (same with `-race`).
 - **Coverage**: `make coverage` writes `coverage.out` for the library packages of `COVER_PKGS` (90% gate); CI passes the same `COVER_PKGS` list as `coverpkg` to the shared workflow so Codecov matches. `make cover` opens the report.
 - **Integration tests** (tag-gated, not in `go test ./...`): `make integration` (Go client vs FreeOpcUa Python server; needs `make install-py-opcua`), `make selfintegration` (Go client vs in-process Go server).
-- **Interop tests** (tag-gated): `make interop` — `go test -tags=interop ./interop/...` against the digest-pinned [opcua-interop](https://github.com/otfabric/opcua-interop) v0.20.0 adapter containers of all six peers (`OPEN62541_IMAGE`, `MILO_IMAGE`, `ASYNC_OPCUA_IMAGE`, `DOTNET_IMAGE`, `NODE_OPCUA_IMAGE`, `ASYNCUA_IMAGE` override them); the UA-.NETStandard GDS adapter (`DOTNET_GDS_IMAGE`) is opt-in. `go test ./interop/` checks the ledgers without Docker. See [INTEROP.md](INTEROP.md).
+- **Interop tests** (tag-gated): `make interop` — `go test -tags=interop ./interop/...` against the digest-pinned [opcua-interop](https://github.com/otfabric/opcua-interop) v0.22.0 adapter containers of all six peers (`OPEN62541_IMAGE`, `MILO_IMAGE`, `ASYNC_OPCUA_IMAGE`, `DOTNET_IMAGE`, `NODE_OPCUA_IMAGE`, `ASYNCUA_IMAGE` override them); the UA-.NETStandard GDS adapter (`DOTNET_GDS_IMAGE`) is opt-in. `go test ./interop/` checks the ledgers without Docker. See [INTEROP.md](INTEROP.md).
 - **Chaos and parallelism tests** (Go client vs Go server in one process, no Docker; part of `go test ./...` with a short fault phase): `make chaos` runs them with a 30 s fault phase per scenario (`CHAOS_DURATION`, `CHAOS_SEED`, `CHAOS_LOG`). `chaos/` covers the unsecured state machines, `chaos/secure` the RSA, ECC and AEAD security policies (incl. bit flips, replayed, lost and reordered chunks), `chaos/datachange` DataChangeFilter and sampling, `chaos/reverse` reverse connect, `chaos/discovery` the LDS, registration and mDNS, `chaos/codec` the JSON / XML codecs and the shared NodeSet values, `chaos/certmgmt` push certificate management, `chaos/gdspull` the Global Discovery Server and the pull client, `chaos/pubsub` PubSub over lossy UDP and in-memory networks, Ethernet, MQTT 3.1.1 / 5.0 and AMQP 1.0 broker faults, key rotation and the SKS, chunks, discovery, Actions and diagnostics, and many runtimes on shared brokers, `chaos/uafx` the OPC UA FX inspection under connection faults and model changes and the connection Methods in parallel and under faults. Every randomized scenario logs its seed and the command that replays it; see [`chaos/doc.go`](chaos/doc.go).
 - **Fuzz tests**: `ua/fuzz_test.go`, `ua/codec_fuzz_test.go` (JSON and XML decoders), `uasc/fuzz_test.go`, `uacp/fuzz_test.go`, the WebSocket framing, messages and handshake (`internal/websocket`), JSON service messages (`uasc`), HTTPS request bodies, binary and JSON (`server`), the condition state machine and condition events (`server`, `opcua`), trust list updates and encodings (`server`, `gds`), certificates, signing requests, CRLs and PFX files (`uapolicy`), mDNS messages and discovery URLs (`internal/mdns`); PubSub: the UADP, JSON, chunk, discovery and Action decoders (`pubsub/uadp`, `pubsub/jsonmsg`), the runtime receive path and connection validation (`chaos/pubsub`), the MQTT and AMQP clients (`internal/mqtt`, `internal/amqp`) and the Ethernet frame, URL and BPF parsers (`pubsub/transport/eth`); OPC UA FX: `uafx.Inspect` against a hostile server, the UAFX structures and the EstablishConnections arguments (`uafx`) and the reader and namespace mapping of NodeSet documents (`internal/nodeset`).
 - **Conformance tests** (part of `go test ./...`): the go-opcua client against an in-process go-opcua server over a loopback secure channel, in `conformance/` and its packages `addrspace`, `subscription`, `session`, `security`, `transport`, `history`, `alarms`, `certmgmt`, `discovery`, `pubsub` and `eccext` (see [`conformance/doc.go`](conformance/doc.go)); `conformance/matrix_test.go` fails when an exported client method or a client or server option is exercised by none of them.

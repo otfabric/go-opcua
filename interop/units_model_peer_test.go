@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -205,9 +206,76 @@ func (p unitPeer) read(t *testing.T, endpoint string, nodes ...*ua.NodeID) []jso
 	return values
 }
 
+// structureOf is what a Structure is to be in the results of an adapter
+// (opcua-interop CONTAINER_CONTRACT §7.1): its DataType and, by the names of
+// the specification, its fields.
+type structureOf[T any] struct {
+	dataType uint32
+	fields   func(*T) map[string]any
+}
+
+// euInformation: Part 8 §5.6.4.3.
+var euInformation = structureOf[ua.EUInformation]{id.EUInformation, func(s *ua.EUInformation) map[string]any {
+	return map[string]any{
+		"NamespaceUri": s.NamespaceURI,
+		"UnitId":       s.UnitID,
+		"DisplayName":  structureText(s.DisplayName),
+		"Description":  structureText(s.Description),
+	}
+}}
+
+// samplingIntervalDiagnostics: Part 5 §12.8.
+var samplingIntervalDiagnostics = structureOf[ua.SamplingIntervalDiagnosticsDataType]{id.SamplingIntervalDiagnosticsDataType,
+	func(s *ua.SamplingIntervalDiagnosticsDataType) map[string]any {
+		return map[string]any{
+			"SamplingInterval":           s.SamplingInterval,
+			"MonitoredItemCount":         s.MonitoredItemCount,
+			"MaxMonitoredItemCount":      s.MaxMonitoredItemCount,
+			"DisabledMonitoredItemCount": s.DisabledMonitoredItemCount,
+		}
+	}}
+
+// structureText is a LocalizedText as the adapters print it.
+func structureText(l *ua.LocalizedText) map[string]any {
+	if l == nil {
+		l = &ua.LocalizedText{}
+	}
+	return map[string]any{"locale": l.Locale, "text": l.Text}
+}
+
+// peerStructure is a Structure as the peer decoded it.
+type peerStructure struct {
+	DataType string         `json:"dataType"`
+	Fields   map[string]any `json:"fields"`
+}
+
+// check: the peer decoded the Structure s, with every field of its DataType
+// and no other.
+func (o structureOf[T]) check(t *testing.T, what string, got *peerStructure, s *T) {
+	t.Helper()
+	if got == nil {
+		t.Fatalf("%s: the peer declares structured-values and has no structure of it", what)
+	}
+	if n, err := ua.ParseNodeID(got.DataType); err != nil || !n.Equal(ns0(o.dataType)) {
+		t.Errorf("%s: the peer decoded the DataType %q (%v), want i=%d", what, got.DataType, err, o.dataType)
+	}
+	text, err := json.Marshal(o.fields(s))
+	var want map[string]any
+	if err == nil {
+		err = json.Unmarshal(text, &want)
+	}
+	if err != nil {
+		t.Fatalf("%s: %v", what, err)
+	}
+	if !reflect.DeepEqual(got.Fields, want) {
+		t.Errorf("%s: the peer decoded %v, want %v", what, got.Fields, want)
+	}
+}
+
 // readStructures returns the Structure, or the array of them, that is the
-// Value of a node, decoded from the encoding the peer has of it.
-func readStructures[T any](t *testing.T, p unitPeer, endpoint string, node *ua.NodeID) []*T {
+// Value of a node, decoded from the encoding the peer has of it. They are also
+// what the peer decoded, unless it prints no fields (noFields).
+func readStructures[T any](t *testing.T, p unitPeer, endpoint string, node *ua.NodeID, of structureOf[T]) []*T {
 	t.Helper()
 	op := "read"
 	if p.codec {
@@ -222,6 +290,31 @@ func readStructures[T any](t *testing.T, p unitPeer, endpoint string, node *ua.N
 	// The success of codec is that of the JSON document, not of the Read.
 	if err := json.Unmarshal(result.Results, &items); err != nil || len(items) != 1 || !statusCodeIs(items[0].StatusCode, ua.StatusOK) {
 		t.Fatalf("%s %s: %v serviceResult=%s error=%s: %s", op, node, err, result.ServiceResult, result.Error, result.Results)
+	}
+	var bodies []struct {
+		Encoding  string         `json:"encoding"`
+		Body      string         `json:"body"`
+		Structure *peerStructure `json:"structure"`
+	}
+	raw := items[0].Value
+	if !strings.HasPrefix(strings.TrimSpace(string(raw)), "[") {
+		raw = slices.Concat(json.RawMessage("["), raw, json.RawMessage("]"))
+	}
+	if err := json.Unmarshal(raw, &bodies); err != nil {
+		t.Fatalf("%s %s: %v: %s", op, node, err, items[0].Value)
+	}
+	check := func(out []*T) []*T {
+		t.Helper()
+		if p.noFields {
+			return out
+		}
+		if len(bodies) != len(out) {
+			t.Fatalf("%s %s: %d Structures in the value, %d in its encoding: %s", op, node, len(bodies), len(out), result.Results)
+		}
+		for i, s := range out {
+			of.check(t, fmt.Sprintf("%s %s [%d]", op, node, i), bodies[i].Structure, s)
+		}
+		return out
 	}
 	var out []*T
 	if p.codec {
@@ -241,19 +334,7 @@ func readStructures[T any](t *testing.T, p unitPeer, endpoint string, node *ua.N
 		if !ok {
 			t.Fatalf("codec %s: %T is not of the type %T: %s", node, v.Value(), out, result.Results)
 		}
-		return out
-	}
-	type encoded struct {
-		Encoding string `json:"encoding"`
-		Body     string `json:"body"`
-	}
-	var bodies []encoded
-	raw := items[0].Value
-	if !strings.HasPrefix(strings.TrimSpace(string(raw)), "[") {
-		raw = slices.Concat(json.RawMessage("["), raw, json.RawMessage("]"))
-	}
-	if err := json.Unmarshal(raw, &bodies); err != nil {
-		t.Fatalf("read %s: %v: %s", node, err, items[0].Value)
+		return check(out)
 	}
 	for _, b := range bodies {
 		body, err := base64.StdEncoding.DecodeString(b.Body)
@@ -266,15 +347,23 @@ func readStructures[T any](t *testing.T, p unitPeer, endpoint string, node *ua.N
 		}
 		out = append(out, s)
 	}
-	return out
+	return check(out)
 }
 
-// requireStructures gates on the operation readStructures uses.
+// requireStructures gates on the operation readStructures uses and, but for a
+// peer with noFields, on the fields of a Structure in its results.
 func (p unitPeer) requireStructures(t *testing.T) {
 	t.Helper()
 	requireAdapterOp(t, p.env, p.image, "read")
 	if p.codec {
 		requireAdapterOp(t, p.env, p.image, "codec")
+	}
+	if !p.noFields {
+		requireAdapterClientFeature(t, p.env, p.image, "structured-values")
+		return
+	}
+	if caps, _ := imageCapabilities(t, p.env, p.image); slices.Contains(caps.ClientFeatures, "structured-values") {
+		t.Fatal("the adapter declares structured-values: this test is to assert the fields it prints")
 	}
 }
 
@@ -497,7 +586,7 @@ func (p unitPeer) assertEngineeringUnits(t *testing.T) {
 		{rate.ID(), prop.ID(), own},
 	} {
 		assertRef(t, p.browse(t, endpoint, tc.variable), id.HasProperty, tc.property, &ua.QualifiedName{Name: "EngineeringUnits"}, "Variable")
-		got := readStructures[ua.EUInformation](t, p, endpoint, tc.property)
+		got := readStructures(t, p, endpoint, tc.property, euInformation)
 		if len(got) != 1 || got[0].DisplayName == nil || got[0].Description == nil {
 			t.Fatalf("EngineeringUnits of %s: %+v", tc.variable, got)
 		}
@@ -602,7 +691,7 @@ func (p unitPeer) assertSamplingIntervals(t *testing.T) {
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
-	all := readStructures[ua.SamplingIntervalDiagnosticsDataType](t, p, endpoint, ns0(id.ServerServerDiagnosticsSamplingIntervalDiagnosticsArray))
+	all := readStructures(t, p, endpoint, ns0(id.ServerServerDiagnosticsSamplingIntervalDiagnosticsArray), samplingIntervalDiagnostics)
 	d := entry(all)
 	if d == nil {
 		t.Fatalf("no entry of %v ms in %+v", interval, all)

@@ -7,12 +7,8 @@
 // peer clients: peer client → go-opcua server.
 // COVERAGE.md: security.default-certificate
 //
-// The tests of async-opcua, UA-.NETStandard and opcua-asyncio are in their
-// *_peer_test.go files.
-//
-// The node-opcua client is not here: its adapter (opcua-interop v0.20.0) gives
-// node-opcua the certificate of the endpoint as the server certificate, which
-// the stack then does not check against its trust list.
+// The tests of async-opcua, UA-.NETStandard, node-opcua and opcua-asyncio are in
+// their *_peer_test.go files.
 
 package interop
 

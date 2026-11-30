@@ -1315,3 +1315,12 @@ func TestNodeOpcuaServer_ClientDefaultCertificate(t *testing.T) {
 		assertClientDefaultCertificate(t, nodeOpcuaEnv, defaultNodeOpcuaImage, "node-opcua-server")
 	})
 }
+
+// TestGoServer_NodeOpcuaClient_DefaultCertificate: the default certificate of the
+// go-opcua server with the node-opcua client (default_certificate_peer_test.go).
+func TestGoServer_NodeOpcuaClient_DefaultCertificate(t *testing.T) {
+	requireNodeOpcuaImage(t)
+	t.Run("coverage/security.default-certificate/node-opcua-client-to-go-server", func(t *testing.T) {
+		assertDefaultCertificate(t, nodeOpcuaEnv, defaultNodeOpcuaImage, "node-opcua-client")
+	})
+}

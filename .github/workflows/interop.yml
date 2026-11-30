@@ -32,7 +32,7 @@ jobs:
       # opcua-interop release the suite and interop/coverage.json are written
       # against (interopVersion in interop/harness_test.go). Keep in step
       # with the image digests below.
-      OPCUA_INTEROP_REF: v0.20.0
+      OPCUA_INTEROP_REF: v0.22.0
 
     steps:
       - uses: actions/checkout@v7
@@ -69,9 +69,9 @@ jobs:
 
       - name: Run interop matrix
         env:
-          # Digest-pinned opcua-interop v0.20.0 multi-arch indexes, the same as
+          # Digest-pinned opcua-interop v0.22.0 multi-arch indexes, the same as
           # the harness defaults:
-          # https://github.com/otfabric/opcua-interop/releases/tag/v0.20.0
+          # https://github.com/otfabric/opcua-interop/releases/tag/v0.22.0
           # Release run: https://github.com/otfabric/opcua-interop/actions/runs/40237547159
           # Set the *_IMAGE variables in the env to test local builds.
           OPEN62541_IMAGE: ghcr.io/otfabric/opcua-interop-open62541@sha256:84a05cb272e3ebb0dda64474c4f85737f6d6851187f894cd5b9b4a617ad36967
@@ -136,7 +136,7 @@ jobs:
       - name: Run the Ethernet tests as root
         working-directory: interop
         env:
-          # Same digest as the shards (opcua-interop v0.20.0).
+          # Same digest as the shards (opcua-interop v0.22.0).
           OPEN62541_IMAGE: ghcr.io/otfabric/opcua-interop-open62541@sha256:84a05cb272e3ebb0dda64474c4f85737f6d6851187f894cd5b9b4a617ad36967
           OPCUA_INTEROP_REQUIRE_CAPABILITIES: "1"
           GO_OPCUA_ETH_REQUIRE: "1"
