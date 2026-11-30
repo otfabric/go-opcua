@@ -6,11 +6,13 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
 	"runtime/debug"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/otfabric/go-opcua/pubsub/message"
 	"github.com/otfabric/go-opcua/pubsub/security"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -49,6 +51,12 @@ type PubSub struct {
 	pdss    []*publishedDataSet
 	comps   map[ComponentID]component
 	seqs    sequenceRecords
+	// defaultPub is the default PublisherId of the application, whose
+	// announcements appSeq numbers; probes are the probes for them that were
+	// received lately.
+	defaultPub message.PublisherID
+	appSeq     *atomic.Uint32
+	probes     map[probeKey]*probeCopies
 	// versions are the GroupVersions of the groups that were removed.
 	// changes counts the changes in progress (BeginChange), undos those that
 	// undo one; updating are the versions of the groups there were, and
@@ -111,6 +119,8 @@ func New(cfg *ua.PubSubConfigurationDataType, opts ...Option) (*PubSub, error) {
 	p := &PubSub{
 		comps:      map[ComponentID]component{},
 		keySources: map[string]security.KeySource{},
+		appSeq:     new(atomic.Uint32),
+		probes:     map[probeKey]*probeCopies{},
 	}
 	for _, o := range opts {
 		o(&p.opts)
@@ -131,6 +141,8 @@ func New(cfg *ua.PubSubConfigurationDataType, opts ...Option) (*PubSub, error) {
 	}
 	p.opts.discovery = p.opts.discovery.normalized()
 	p.opts.actions = p.opts.actions.normalized()
+	ifs, _ := net.Interfaces()
+	p.defaultPub = message.NewPublisherID(message.PublisherIDUInt64, defaultPublisherID(p.opts.defaultPublisherID, ifs))
 	for k, v := range p.opts.keySources {
 		p.keySources[k] = v
 	}

@@ -140,14 +140,25 @@ func TestPubSubConfigurationReserveIDs(t *testing.T) {
 	t.Parallel()
 	cfg := pubsub.NewConfiguration(nil, pubsub.AttachWriterGroups(pubsub.UDPConnection("conn", pubsubUDPURL(t), uint16(4)),
 		pubsub.WriterGroup("wg", 0x8000, time.Second)))
-	_, surl := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(cfg))
+	_, surl := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(cfg, pubsub.WithDefaultPublisherID(77)))
 	ctx := context.Background()
-	r1 := remote.New(testutil.NewTestClient(t, surl))
+	c1 := testutil.NewTestClient(t, surl)
+	r1 := remote.New(c1)
 	r2 := remote.New(testutil.NewTestClient(t, surl))
 
 	a, err := r1.ReserveIDs(ctx, transport.ProfileUDPUADP, 2, 3)
 	require.NoError(t, err)
-	require.Equal(t, uint16(4), a.DefaultPublisherID.Value())
+	// "The DefaultDatagramPublisherId [...] is also used when the PublishedId is
+	// automatically assigned by the PubSub application or returned in ReserveIds"
+	// (§9.1.3.2), whatever that of the connections.
+	require.Equal(t, uint64(77), a.DefaultPublisherID.Value())
+	v, err := c1.Node(ua.NewNumericNodeID(0, id.PublishSubscribeDefaultDatagramPublisherID)).Value(ctx)
+	require.NoError(t, err)
+	require.Equal(t, uint64(77), v.Value())
+	// §6.2.7.1: a String for the JSON message mapping.
+	j, err := r1.ReserveIDs(ctx, transport.ProfileMQTTJSON, 0, 0)
+	require.NoError(t, err)
+	require.Equal(t, "77", j.DefaultPublisherID.Value())
 	require.Equal(t, []uint16{0x8001, 0x8002}, a.WriterGroupIDs)
 	require.Equal(t, []uint16{0x8000, 0x8001, 0x8002}, a.DataSetWriterIDs)
 	b, err := r2.ReserveIDs(ctx, transport.ProfileUDPUADP, 1, 1)

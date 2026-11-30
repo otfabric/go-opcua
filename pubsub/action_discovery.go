@@ -354,6 +354,13 @@ type discoveryWaiter struct {
 	conns   *connectionWaiter
 }
 
+// mayBe tells whether an announcement with a PublisherId may be what the call waits
+// for: that of PubSubConnections has the default PublisherId of the application,
+// see announcesPublisher.
+func (w *discoveryWaiter) mayBe(pub message.PublisherID) bool {
+	return w.conns != nil || samePublisher(pub, w.pub, encUADP)
+}
+
 // probedPublisher checks the PublisherId and the security of a discovery call.
 func probedPublisher(what string, id any, m ua.MessageSecurityMode, groupID string) (message.PublisherID, ua.MessageSecurityMode, error) {
 	pv, err := PublisherIDVariant(id)
@@ -589,12 +596,7 @@ func (p *PubSub) receiveAnnouncement(c *connection, gen uint64, enc encoding, m 
 	var tried []string
 	opts := &decodeOptions{}
 	opts.Accept = func(h *message.NetworkMessage) bool {
-		for _, w := range waiters {
-			if samePublisher(h.PublisherID, w.pub, enc) {
-				return true
-			}
-		}
-		return false
+		return slices.ContainsFunc(waiters, func(w *discoveryWaiter) bool { return w.mayBe(h.PublisherID) })
 	}
 	// The least security a waiter for the Publisher requires, verified with
 	// the keys of the secured ones in turn.
@@ -602,7 +604,7 @@ func (p *PubSub) receiveAnnouncement(c *connection, gen uint64, enc encoding, m 
 		mode := ua.MessageSecurityModeInvalid
 		var ks security.KeySource
 		for _, w := range waiters {
-			if !samePublisher(h.PublisherID, w.pub, enc) {
+			if !w.mayBe(h.PublisherID) {
 				continue
 			}
 			if mode == ua.MessageSecurityModeInvalid || w.mode < mode {
@@ -651,7 +653,8 @@ func (p *PubSub) receiveAnnouncement(c *connection, gen uint64, enc encoding, m 
 	if d != nil && d.Type == message.DiscoveryPubSubConnection {
 		return p.deliverConnections(c, gen, waiters, nm, securityOf(nm), keyGroup) && !chunk
 	}
-	if d == nil || d.Type != message.DiscoveryActionMetaData {
+	if d == nil || d.Type != message.DiscoveryActionMetaData ||
+		!slices.ContainsFunc(waiters, func(w *discoveryWaiter) bool { return samePublisher(nm.PublisherID, w.pub, enc) }) {
 		return false
 	}
 	p.deliverActionMetaData(c, gen, enc, waiters, &ActionMetaData{Responder: nm.PublisherID, DataSetWriterID: d.DataSetWriterID,

@@ -221,7 +221,7 @@ func (p *PubSub) openReceiver(ctx context.Context, c *connection, gen uint64, rc
 	if err != nil {
 		return nil, err
 	}
-	unsub, err := tc.Subscribe(ctx, "", 0, func(m *transport.Message) { p.receiveOn(c, gen, m, false, rc) })
+	unsub, err := tc.Subscribe(ctx, "", 0, func(m *transport.Message) { p.receiveOn(c, gen, m, atAddress, rc) })
 	if err != nil {
 		_ = tc.Close()
 		return nil, err

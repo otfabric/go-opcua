@@ -84,7 +84,7 @@ func FuzzPubSubConfigUpdate(f *testing.F) {
 			})
 			refBytes = refBytes[5:]
 		}
-		u := newConfigUpdate(cfg, fuzzBaseConfig(), ua.MustVariant(uint16(9)), map[uint16]bool{}, map[uint16]bool{})
+		u := newConfigUpdate(cfg, fuzzBaseConfig(), func(string) *ua.Variant { return ua.MustVariant(uint16(9)) }, map[uint16]bool{}, map[uint16]bool{})
 		ks := pubsubsec.NewKeyService()
 		p, err := pubsubsec.NewKeyPusher(ks, pubsubsec.KeyPusherConfig{Dial: func(context.Context, pubsubsec.PushTarget) (pubsubsec.PushSession, error) {
 			return nil, ua.StatusBadServerNotConnected

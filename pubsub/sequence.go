@@ -134,6 +134,16 @@ func (c *connection) announcementKey() sequenceKey {
 	return k
 }
 
+// announcementSequence returns the sequence number of the announcements of a new
+// connection: that of the application if it has the default PublisherId. p.mu is
+// held.
+func (p *PubSub) announcementSequence(c *connection) *atomic.Uint32 {
+	if c.hasPub && samePublisher(c.pubID, p.defaultPub, encUADP) {
+		return p.appSeq
+	}
+	return p.seqs.takeAnnouncements(c, p.conns)
+}
+
 // keepAnnouncements keeps the sequence number of the announcements of a
 // PublisherId whose last connection is removed. The connection is not in conns.
 func (s *sequenceRecords) keepAnnouncements(c *connection, conns []*connection) {

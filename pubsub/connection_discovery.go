@@ -36,7 +36,8 @@ type ConnectionProbe struct {
 	// discovery channel is used.
 	Connection string
 	// PublisherID is the PublisherId of the Publisher: the default one of the
-	// application for the announcement of its PubSubConnections (§7.2.4.6.2).
+	// application, which the announcement of its PubSubConnections has
+	// (§7.2.4.6.2), or that of one of the PubSubConnections announced.
 	PublisherID any
 	// TransportProfileURIs selects the PubSubConnections; empty: all.
 	TransportProfileURIs []string
@@ -195,6 +196,17 @@ func (p *PubSub) connectionProbeSeen(c *connection, nm *message.NetworkMessage, 
 	}
 }
 
+// announcesPublisher tells whether a PubSubConnection announcement is of the
+// application with a PublisherId: its default one, which the announcement has
+// (§7.2.4.6.2), or that of one of the PubSubConnections, which "are known from
+// the payload of the PubSubConnection configuration announcement messages".
+func announcesPublisher(nm *message.NetworkMessage, pub message.PublisherID) bool {
+	return samePublisher(nm.PublisherID, pub, encUADP) || slices.ContainsFunc(nm.Discovery.Connections, func(c *ua.PubSubConnectionDataType) bool {
+		id, ok, err := publisherIDOf(c.PublisherID)
+		return ok && err == nil && samePublisher(id, pub, encUADP)
+	})
+}
+
 // deliverConnections hands a PubSubConnection announcement to the calls it
 // satisfies the security of. It reports whether one waits for its Publisher.
 func (p *PubSub) deliverConnections(c *connection, gen uint64, waiters []*discoveryWaiter, nm *message.NetworkMessage, got ua.MessageSecurityMode, keyGroup string) bool {
@@ -202,7 +214,7 @@ func (p *PubSub) deliverConnections(c *connection, gen uint64, waiters []*discov
 	defer p.unlock()
 	ours, taken := false, false
 	for _, w := range waiters {
-		if w.conns == nil || !samePublisher(nm.PublisherID, w.pub, encUADP) {
+		if w.conns == nil || !announcesPublisher(nm, w.pub) {
 			continue
 		}
 		ours = true

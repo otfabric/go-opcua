@@ -112,28 +112,29 @@ type KeySourceLookup func(securityGroupID string) security.KeySource
 type Option func(*options)
 
 type options struct {
-	logger          *slog.Logger
-	dataSource      DataSource
-	eventSource     EventSource
-	targetWriter    TargetWriter
-	dataSetHandlers []DataSetHandler
-	eventHandlers   []func(Event)
-	keySources      map[string]security.KeySource
-	keyLookups      []KeySourceLookup
-	transportConfig []func(conn *ua.PubSubConnectionDataType, cfg *transport.Config)
-	keyCredentials  []func(resourceURI string) []KeyCredential
-	retryInterval   time.Duration
-	codecs          func(encoding) codec
-	diagLevel       ua.DiagnosticsLevel
-	reassembly      *uadp.ReassemblerOptions
-	discovery       DiscoveryOptions
-	actions         ActionOptions
-	actionHandlers  map[actionKey]ActionHandler
-	methodCaller    ActionMethodCaller
-	inflateLimit    int
-	nonceForToken   bool
-	namespaces      func() []string
-	encodings       ua.DataTypeEncodings
+	logger             *slog.Logger
+	dataSource         DataSource
+	eventSource        EventSource
+	targetWriter       TargetWriter
+	dataSetHandlers    []DataSetHandler
+	eventHandlers      []func(Event)
+	keySources         map[string]security.KeySource
+	keyLookups         []KeySourceLookup
+	transportConfig    []func(conn *ua.PubSubConnectionDataType, cfg *transport.Config)
+	keyCredentials     []func(resourceURI string) []KeyCredential
+	retryInterval      time.Duration
+	codecs             func(encoding) codec
+	diagLevel          ua.DiagnosticsLevel
+	reassembly         *uadp.ReassemblerOptions
+	discovery          DiscoveryOptions
+	defaultPublisherID uint64
+	actions            ActionOptions
+	actionHandlers     map[actionKey]ActionHandler
+	methodCaller       ActionMethodCaller
+	inflateLimit       int
+	nonceForToken      bool
+	namespaces         func() []string
+	encodings          ua.DataTypeEncodings
 }
 
 // WithNonceSequencePerToken makes the receivers keep the last MessageNonce
@@ -356,6 +357,16 @@ type DiscoveryOptions struct {
 	// without it they are answered with the state of the runtime.
 	Application  func() *ua.ApplicationDescription
 	Capabilities []string
+}
+
+// WithDefaultPublisherID sets the default PublisherId of the application (Part
+// 14 §6.2.7.1): that of its ApplicationInformation, Publisher Endpoints and
+// PubSubConnection announcements (§7.2.4.6.2). With 0 the runtime creates one:
+// the first 6 bytes are the MAC address of a network interface, the others are
+// random, and all are without a globally unique MAC address. It lasts as long as
+// the runtime.
+func WithDefaultPublisherID(id uint64) Option {
+	return func(opts *options) { opts.defaultPublisherID = id }
 }
 
 // WithDiscovery sets the options of the UADP discovery.

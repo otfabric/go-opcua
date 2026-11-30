@@ -32,7 +32,8 @@ import (
 // ActionMetaData of an Action writer and the ActionResponder configuration
 // go to the DiscoveryAddress too, where Requestors listen
 // (action_discovery.go). Answers are
-// secured like the messages of the writer group they describe.
+// secured like the messages of the writer group they describe; those of the
+// application are not, see discovery_domain.go.
 //
 // The traffic reduction of §7.2.4.6.12.2 bounds what probes can make a
 // publisher send: the same announcement at most every MinInterval, all
@@ -93,6 +94,10 @@ type discoveryKey struct {
 	id     uint16
 	layout message.DiscoveryLayout
 	std    bool
+	// dom is the discovery domain of an announcement of the application,
+	// conn its PubSubConnection in the .NET layout, which carries one.
+	dom  discoveryDomain
+	conn ComponentID
 }
 
 // defaultDiscoveryURL is the "default DiscoveryAddress" of UDP, the IANA
@@ -152,7 +157,7 @@ func newDiscoveryLimiter() *discoveryLimiter {
 func (l *discoveryLimiter) allow(k discoveryKey, now time.Time, o *DiscoveryOptions) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if t, ok := l.last[k]; ok && now.Sub(t) < o.MinInterval && now.Sub(t) > -o.MinInterval {
+	if l.early(k, now, o) {
 		return false
 	}
 	if l.at.IsZero() || now.Before(l.at) {
@@ -177,6 +182,19 @@ func (l *discoveryLimiter) allow(k discoveryKey, now time.Time, o *DiscoveryOpti
 	}
 	l.last[k] = now
 	return true
+}
+
+// sentLately tells whether an announcement was sent less than MinInterval ago.
+func (l *discoveryLimiter) sentLately(k discoveryKey, now time.Time, o *DiscoveryOptions) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.early(k, now, o)
+}
+
+// early is sentLately with l.mu held.
+func (l *discoveryLimiter) early(k discoveryKey, now time.Time, o *DiscoveryOptions) bool {
+	t, ok := l.last[k]
+	return ok && now.Sub(t) < o.MinInterval && now.Sub(t) > -o.MinInterval
 }
 
 // listensForProbes tells whether a connection subscribes to its own
@@ -293,11 +311,11 @@ func (p *PubSub) openDiscovery(ctx context.Context, c *connection, gen uint64, t
 	if listen {
 		unsub, err := dtc.Subscribe(ctx, "", 0, func(m *transport.Message) {
 			if !std {
-				p.receive(c, gen, m)
+				p.receiveOn(c, gen, m, atDiscovery, nil)
 			} else if t, _, err := uadp.PeekType(m.Payload); err == nil && t != message.NetworkMessageDataSet {
 				// "It shall only be used for OPC UA discovery
 				// purposes" (Part 14 §7.3.2.1).
-				p.receiveOn(c, gen, m, true, nil)
+				p.receiveOn(c, gen, m, atDefault, nil)
 			}
 		})
 		if err != nil {
@@ -322,11 +340,14 @@ type announcement struct {
 	// g is the writer group whose security applies, nil: unsecured.
 	g  *writerGroup
 	tc transport.Connection
+	// others are the channels that take it if tc does not, that of a
+	// connection that stopped meanwhile.
+	others []transport.Connection
 }
 
 // handleProbe answers a discovery probe received on a connection.
-// std: on the default DiscoveryAddress.
-func (p *PubSub) handleProbe(c *connection, gen uint64, payload []byte, std bool) {
+// std: on the default DiscoveryAddress, disc: on the configured one.
+func (p *PubSub) handleProbe(c *connection, gen uint64, payload []byte, at receivePlace) {
 	o := &p.opts.discovery
 	p.lock()
 	if c.gen != gen {
@@ -368,13 +389,20 @@ func (p *PubSub) handleProbe(c *connection, gen uint64, payload []byte, std bool
 		return
 	}
 	p.markProbeSeen(c, nm, now)
-	// A probe in the spec layout names the publisher it is for; the .NET
-	// stack puts the PublisherId of the subscriber there instead.
-	forUs := !o.Disabled && c.hasPub &&
-		(req.Layout == message.DiscoveryLayoutDotNet || nm.UADPMask&ua.UADPNetworkMessageContentMaskPublisherID == 0 || samePublisher(nm.PublisherID, c.pubID, encUADP))
 	var answers []announcement
-	if forUs {
-		answers = p.answersLocked(c, req, now, std)
+	if !o.Disabled && c.hasPub {
+		// A probe in the spec layout names the publisher it is for; the .NET
+		// stack puts the PublisherId of the subscriber there instead.
+		named := req.Layout != message.DiscoveryLayoutDotNet && nm.UADPMask&ua.UADPNetworkMessageContentMaskPublisherID != 0
+		forConn := !named || samePublisher(nm.PublisherID, c.pubID, encUADP)
+		std := at == atDefault
+		if dom, ok := p.answerDomain(c, std); ok && ofApplication(req) &&
+			(forConn || p.isApplication(nm.PublisherID, dom)) && p.newProbe(dom, payload, probeSource{c, at}, now) {
+			answers = p.applicationAnswersLocked(c, req, now, dom)
+		}
+		if forConn {
+			answers = append(answers, p.answersLocked(c, req, now, std)...)
+		}
 	}
 	if len(answers) == 0 {
 		c.ctr.DiscoveryRequestsIgnored++
@@ -417,10 +445,10 @@ func (p *PubSub) markProbeSeen(c *connection, nm *message.NetworkMessage, now ti
 	}
 }
 
-// answersLocked builds the announcements that answer a probe, as far as the
-// limiter allows; the others are delayed. p.mu is held.
+// answersLocked builds the announcements of a connection, which have its
+// PublisherId, that answer a probe, as far as the limiter allows; the others are
+// delayed. p.mu is held.
 func (p *PubSub) answersLocked(c *connection, req *message.DiscoveryRequest, now time.Time, std bool) []announcement {
-	o := &p.opts.discovery
 	disc := func() transport.Connection {
 		if std {
 			return c.dtc
@@ -437,12 +465,6 @@ func (p *PubSub) answersLocked(c *connection, req *message.DiscoveryRequest, now
 			out = append(out, x)
 		}
 	}
-	if req.ProbeType == message.ProbeFindApplications {
-		add(0, 0, probeAnswer{build: func(*probeAnswer) *message.Discovery {
-			return &message.Discovery{Type: message.DiscoveryApplicationInformation, Application: p.applicationInformation(time.Now())}
-		}})
-		return out
-	}
 	if req.ProbeType != message.ProbePublisherInformation {
 		return nil
 	}
@@ -450,15 +472,6 @@ func (p *PubSub) answersLocked(c *connection, req *message.DiscoveryRequest, now
 		return len(req.DataSetWriterIDs) == 0 || slices.Contains(req.DataSetWriterIDs, id)
 	}
 	switch req.InformationType {
-	case message.InformationPublisherEndpoints:
-		add(req.InformationType, 0, probeAnswer{build: func(*probeAnswer) *message.Discovery {
-			d := &message.Discovery{Type: message.DiscoveryPublisherEndpoints, StatusCode: ua.StatusBadNotSupported}
-			if o.Endpoints != nil {
-				d.StatusCode = ua.StatusBadInternalError
-				p.protect("DiscoveryOptions.Endpoints", func() { d.Endpoints, d.StatusCode = o.Endpoints(), ua.StatusGood })
-			}
-			return d
-		}})
 	case message.InformationDataSetMetaData:
 		for _, g := range c.wgs {
 			for _, w := range g.writers {
@@ -495,29 +508,11 @@ func (p *PubSub) answersLocked(c *connection, req *message.DiscoveryRequest, now
 				add(req.InformationType, g.cfg.WriterGroupID, groupAnswer(g, nil, req.IncludeDataSetWriters))
 			}
 		}
+	case message.InformationPublisherEndpoints:
+		// Of the application.
 	case message.InformationPubSubConnections:
-		if found := p.announcedConnections(c, std, req.TransportProfileURIs); len(found) > 0 {
-			// Those of the probe that are in use: a delayed answer has as
-			// many at most, whatever the probes name.
-			var uris []string
-			if len(req.TransportProfileURIs) > 0 {
-				for _, x := range found {
-					uris = append(uris, x.cfg.TransportProfileURI)
-				}
-			}
-			add(req.InformationType, 0, probeAnswer{uris: uris, groups: req.IncludeWriterGroups, writers: req.IncludeDataSetWriters, build: func(a *probeAnswer) *message.Discovery {
-				var conns []*ua.PubSubConnectionDataType
-				for _, x := range p.announcedConnections(c, std, a.uris) {
-					conns = append(conns, connectionConfig(x, a.groups, a.writers))
-				}
-				if len(conns) == 0 {
-					return nil
-				}
-				return &message.Discovery{Type: message.DiscoveryPubSubConnection, Connections: conns}
-			}})
-		}
 		if len(req.TransportProfileURIs) > 0 && !slices.Contains(req.TransportProfileURIs, c.cfg.TransportProfileURI) {
-			return out
+			return nil
 		}
 		if actionResponderConfig(c) != nil && req.Layout == message.DiscoveryLayoutSpec {
 			// info 6: the key of the ActionResponder announcement.
@@ -527,41 +522,6 @@ func (p *PubSub) answersLocked(c *connection, req *message.DiscoveryRequest, now
 		}
 	}
 	return out
-}
-
-// announcedConnections are the PubSubConnections of an announcement of c that
-// goes to its discovery channel or, with std, to the default DiscoveryAddress:
-// it "contains an array of PubSubConnections configured in the OPC UA
-// Application" (§7.2.4.6.8), of which those with a TransportProfileUri of uris
-// (empty: all; Table 182) that run and have that discovery address, so that
-// nothing of another network is sent there. p.mu is held.
-func (p *PubSub) announcedConnections(c *connection, std bool, uris []string) []*connection {
-	addr := discoveryAddressOf(c)
-	if !std && c.shared && (c.disc.std || c.disc.url == "") {
-		addr = discoveryAddress{c.url, c.iface}
-	}
-	var out []*connection
-	for _, x := range p.conns {
-		on := x == c || x.cancel != nil && !x.broker && (x.disc.url != "" && discoveryAddressOf(x) == addr ||
-			x.shared && (x.disc.std || x.disc.url == "") && addr == discoveryAddress{x.url, x.iface})
-		if on && (len(uris) == 0 || slices.Contains(uris, x.cfg.TransportProfileURI)) {
-			out = append(out, x)
-		}
-	}
-	return out
-}
-
-// discoveryAddress is an address with discovery messages and the network
-// interface it is of.
-type discoveryAddress struct{ url, iface string }
-
-// discoveryAddressOf is the DiscoveryAddress of a connection, the configured or
-// the default one.
-func discoveryAddressOf(c *connection) discoveryAddress {
-	if c.disc.iface != "" {
-		return discoveryAddress{c.disc.url, c.disc.iface}
-	}
-	return discoveryAddress{c.disc.url, c.iface}
 }
 
 // answering tells whether the writer group announces its configuration: not
@@ -757,15 +717,24 @@ func (p *PubSub) sendAnnouncement(ctx context.Context, a announcement, maxSize i
 		p.log.Warn("pubsub: discovery announcement failed", "type", a.nm.Discovery.Type, "error", err)
 		return 0, false
 	}
-	for _, b := range parts {
-		if err := a.tc.Send(ctx, b, transport.PublishOptions{}); err != nil {
-			return 0, false
-		}
+	sent := sendParts(ctx, a.tc, parts)
+	for _, tc := range a.others {
+		sent = sent || sendParts(ctx, tc, parts)
 	}
-	if len(parts) > 1 {
+	if sent && len(parts) > 1 {
 		return uint64(len(parts)), true
 	}
-	return 0, true
+	return 0, sent
+}
+
+// sendParts sends a message or its chunks.
+func sendParts(ctx context.Context, tc transport.Connection, parts [][]byte) bool {
+	for _, b := range parts {
+		if err := tc.Send(ctx, b, transport.PublishOptions{}); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 // probing is what a reader asks the Publisher for (Part 14 §7.2.4.6.12): timer

@@ -50,7 +50,9 @@ type configUpdate struct {
 	// when the server is no SKS.
 	sks *sksUpdate
 
-	defaultPublisherID *ua.Variant
+	// defaultPublisherID returns the PublisherId an added connection without
+	// one gets (Part 14 §6.2.7.1), by its TransportProfileUri.
+	defaultPublisherID func(profile string) *ua.Variant
 	usedGroups         map[uint16]bool
 	usedWriters        map[uint16]bool
 
@@ -72,7 +74,7 @@ type configUpdate struct {
 	removed []configPath
 }
 
-func newConfigUpdate(file *ua.PubSubConfiguration2DataType, cfg *ua.PubSubConfigurationDataType, pub *ua.Variant, usedGroups, usedWriters map[uint16]bool) *configUpdate {
+func newConfigUpdate(file *ua.PubSubConfiguration2DataType, cfg *ua.PubSubConfigurationDataType, pub func(string) *ua.Variant, usedGroups, usedWriters map[uint16]bool) *configUpdate {
 	return &configUpdate{
 		file: file, cfg: cloneConfig(cfg), before: cfg, defaultPublisherID: pub,
 		usedGroups: usedGroups, usedWriters: usedWriters,
@@ -528,7 +530,7 @@ func (u *configUpdate) connElement(r *ua.PubSubConfigurationRefDataType) (*eleme
 			return nil, ua.StatusBadBrowseNameDuplicated
 		}
 		if cp.PublisherID == nil || cp.PublisherID.Value() == nil {
-			cp.PublisherID = u.defaultPublisherID
+			cp.PublisherID = u.defaultPublisherID(cp.TransportProfileURI)
 		}
 		got = &cp
 		return appendTo(&u.cfg.Connections, got), ua.StatusOK
