@@ -20,9 +20,10 @@ import (
 
 type handler = func(args []*ua.Variant) ([]*ua.Variant, ua.StatusCode)
 
-// fakeServer serves the ServerConfiguration methods with the given
-// handlers, which answer what a misbehaving server could.
-func fakeServer(t *testing.T, sc map[uint32]handler, tl map[uint32]handler) *opcua.Client {
+// fakeServer serves the ServerConfiguration methods, and those of the
+// KeyCredentialConfiguration folder, with the given handlers, which answer what a
+// misbehaving server could.
+func fakeServer(t *testing.T, sc map[uint32]handler, tl map[uint32]handler, kc ...map[uint32]handler) *opcua.Client {
 	t.Helper()
 	p := pki(t)
 	srv, err := server.New(
@@ -44,6 +45,9 @@ func fakeServer(t *testing.T, sc map[uint32]handler, tl map[uint32]handler) *opc
 	}
 	reg(id.ServerConfiguration, sc)
 	reg(id.ServerConfigurationCertificateGroupsDefaultApplicationGroupTrustList, tl)
+	for _, hs := range kc {
+		reg(id.KeyCredentialConfiguration, hs)
+	}
 	require.NoError(t, srv.Start(context.Background()))
 	cleanup.Register(t, func() { _ = srv.Close() })
 	c, err := dial(t, fmt.Sprintf("opc.tcp://localhost:%d", srv.Port()), ua.MessageSecurityModeSignAndEncrypt, identity{p.ClientCert, p.ClientKey}, "", "")

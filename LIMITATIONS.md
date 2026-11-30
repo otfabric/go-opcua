@@ -137,9 +137,9 @@ behaviour you may notice, and the deviations of peers are in
   ([docs/pubsub.md](docs/pubsub.md#distribution-and-fixed-layout)).
 - The KeyCredentials of brokers and of the SKS (`server.WithKeyCredentials`, Part 14
   §6.4.2.2, §6.2.5.4, Part 12 §8.6.5, v1.43.0) are those of the application, or with
-  `server.WithManagedKeyCredentials` those of the push model of Part 12 §8.6, without
-  GetEncryptingKey (§8.6.6): the secret of UpdateCredential is plain inside the
-  encrypted channel. There is no CredentialId Property, and a connection that is
+  `server.WithManagedKeyCredentials` those of the push model of Part 12 §8.6. The
+  ephemeral key of GetEncryptingKey (§8.6.6) is in memory: a secret encrypted for it
+  before a restart is refused. There is no CredentialId Property, and a connection that is
   open keeps its credentials after UpdateCredential and DeleteCredential. The queues
   of Actions use those of their connection.
 - The push model of the Security Key Service (Part 14 §8.6, §8.7,

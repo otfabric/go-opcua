@@ -1821,6 +1821,19 @@ _, _ = g.UpdateCertificate(ctx, &gds.CertificateUpdate{
 })
 ```
 
+The KeyCredentials a server uses for brokers and authorization services (Part 12
+§8.6) are in its KeyCredentialConfiguration folder:
+
+```go
+cred, _ := g.CreateKeyCredential(ctx, "broker", "urn:plant:broker",
+    pubsub.ProfileMQTTUserName, []string{"mqtts://broker.example.com"})
+_ = g.UpdateKeyCredential(ctx, cred, &gds.KeyCredentialUpdate{
+    CredentialID: "line1", Secret: secret,
+    Encrypt: true, // with the key of GetEncryptingKey, in addition to the channel
+})
+_ = g.DeleteKeyCredential(ctx, cred)
+```
+
 A method that fails returns a `*gds.Error` with the method name and the
 status (`errors.Is(err, ua.StatusBadUserAccessDenied)`). The methods are found
 by BrowseName under the ServerConfiguration object, so servers with other

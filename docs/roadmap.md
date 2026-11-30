@@ -478,8 +478,8 @@ the server (`server.WithKeyCredentials`, OPC 10000-14 §6.4.2.2, OPC 10000-12
 §8.6.5), also that of an SKS with a user name (§6.2.5.4,
 `sks.EndpointDialer.KeyCredentials`), and those of single queues (§6.4.2.3 to
 §6.4.2.6). The push model of KeyCredentials (OPC 10000-12 §8.6) is
-`server.WithManagedKeyCredentials`. Not done: GetEncryptingKey (§8.6.6), and
-credentials of the queues of Actions.
+`server.WithManagedKeyCredentials`, with GetEncryptingKey (§8.6.6) and encrypted
+secrets (§8.6.7). Not done: credentials of the queues of Actions.
 
 Follow-up: investigate starting a server with only the affected PubSub
 components in the Error state. Part 14 §5.4.6.4 prohibits the communication
