@@ -487,6 +487,7 @@ if _, err := c.Read(ctx, req); err != nil {
 | `ReconnectInterval(d)` | Time between reconnect attempts |
 | `SessionTimeout(d)` | Session timeout duration |
 | `SessionKeepAlive(d)` | Idle time after which the client sends a keep-alive Read (default: half the revised session timeout; `0` turns it off), see [Session keep-alive](#session-keep-alive) |
+| `MonitorServerState(d, handler)` | Read the ServerStatus every `d`, report state changes and disconnect from a server that shuts down, see [Server state](#server-state) |
 | `ApplicationURI(uri)` | Application URI (auto-read from cert if provided) |
 | `WithDefaultCertificate(certFile, keyFile)` | Certificate and key from these files, created on the first start ([security.md](security.md#default-certificate)) |
 | `ApplicationName(name)` | Application name |
@@ -1596,6 +1597,40 @@ c, _ := opcua.NewClient(endpoint,
 Neither clause says when a client sends such a request or what it does when
 one fails; half the revised timeout and the handling of a failure are this
 client's design.
+
+### Server state
+
+`MonitorServerState(interval, handler)`, off by default, has a connected
+client read the ServerStatus (`i=2256`) every interval (0: 5 s) and tell the
+application when its State changes:
+
+```go
+c, _ := opcua.NewClient(endpoint,
+    opcua.MonitorServerState(5*time.Second, func(ev opcua.ServerStateEvent) {
+        log.Printf("server state %v: %v", ev.Status.State, ev.Status.ShutdownReason)
+    }),
+)
+```
+
+In the state Shutdown the client disconnects ("This ServerState is intended
+as an indication to Clients connected to the Server to orderly disconnect
+from the Server before the Server completes the shut down", Part 5 §12.6):
+when the handler returns it goes to `Disconnected` and closes its session and
+its secure channel.
+
+- Without `AutoReconnect` it goes to `Closed`.
+- With `AutoReconnect` it waits for SecondsTillShutdown (five minutes at
+  most, the `ReconnectInterval` at least) and reconnects with a new session,
+  to which it has its subscriptions transferred, or in which it creates them
+  again. The wait between the attempts doubles, up to 30 s ("slow retry
+  logic", Part 5 §6.3.1), until it is connected again; a server it finds
+  still in Shutdown it leaves again, without going to `Connected`.
+- In every other state, Failed included, it stays connected; the handler is
+  told. "The recovery procedure from this situation is vendor-specific"
+  (Part 5 §12.6).
+- The handler runs in the connection monitor, one call at a time, and may
+  call `Close`. A read without a response is a lost connection, as a
+  keep-alive is.
 
 ### Session Transfer
 

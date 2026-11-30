@@ -80,6 +80,12 @@ const DefaultReadMultiChunkSize = 32
 DefaultReadMultiChunkSize is the default max items per Read request when using ReadMulti, to stay under typical server MaxNodesPerRead limits.
 
 ```go
+const DefaultServerStateInterval = 5 * time.Second
+```
+
+DefaultServerStateInterval is the interval of [MonitorServerState](#func-monitorserverstate)(0, h).
+
+```go
 const DefaultWatchInterval = time.Second
 ```
 
@@ -480,6 +486,10 @@ type Client struct {
 	// the endpoint given to SecurityFromEndpoint); CreateSession compares it
 	// with the endpoints of its response. Nil when the client does not know
 	// the list or InsecureSkipDiscoveredEndpointsCheck is set.
+
+	// serverStates are the states of the server read for the connection
+	// monitor (MonitorServerState). serverState is the last one it saw and
+	// pause what holds back its reconnect; only the monitor uses these two.
 
 	// refetched is set while the client uses security information it fetched
 	// again after a security failure and no CreateSession has verified; it
@@ -1820,6 +1830,9 @@ type Config struct {
 	// keepAlive is the SessionKeepAlive interval (0: half the revised
 	// session timeout), and keepAliveOff is set by SessionKeepAlive(0).
 
+	// serverStateInterval is the MonitorServerState interval, 0 without the
+	// option, and serverStateFunc its handler.
+
 	// applicationURI is the URI of the ApplicationURI option, and
 	// defaultCert the files of WithDefaultCertificate.
 
@@ -2529,6 +2542,20 @@ MaxPublishRequests sets the largest number of Publish requests the client keeps 
 
 The client supplies "a sufficient number of Publish requests to the Server so that Notifications can be sent whenever a publish timer expires" (the ConformanceUnit Subscription Client Basic of OPC 10000-7; Subscription Client Publish Multiple: "Send multiple Publish Service requests to assure that the Server is always able to send Notifications"). It keeps one Publish request per Subscription outstanding, and one more for the response on its way back ("the Client may wish to pipeline Publish requests", OPC 10000-4 §5.14.5.1), but no more than n. A server that answers Bad\_TooManyPublishRequests gets fewer for the rest of the session: "it shall not issue another Publish request before one of its outstanding Publish requests is returned from the Server" (§5.14.5.1). MaxPublishRequests(1) keeps one Publish request outstanding, whatever the number of Subscriptions.
 
+#### func MonitorServerState
+
+```go
+func MonitorServerState(interval time.Duration, h func(ServerStateEvent)) Option
+```
+
+MonitorServerState has a connected client read the ServerStatus (i=2256) every interval, from Connect to Close, and act on its State. An interval of 0 is DefaultServerStateInterval, a negative one is an error. Without the option the client does not act on the state of the server.
+
+The handler h, which may be nil, is called when the state differs from the one read before, at first from Running. The connection monitor runs it, and waits for it: it may call [Client.Close](#func-client-close).
+
+A client that reads the state Shutdown disconnects once the handler returns: "This ServerState is intended as an indication to Clients connected to the Server to orderly disconnect from the Server before the Server completes the shut down" (OPC 10000-5 §12.6). It goes to Disconnected, closes its session and its secure channel and, without [AutoReconnect](#func-autoreconnect), goes to Closed. With AutoReconnect it reconnects after SecondsTillShutdown (five minutes at most, the [ReconnectInterval](#func-reconnectinterval) at least), then less and less often, up to every 30 s ("slow retry logic", OPC 10000-5 §6.3.1), with a new session to which it has its subscriptions transferred or in which it creates them again. A server that still is in Shutdown then is left again.
+
+In any other state, Failed included, the client stays connected: the handler tells the application. A read that gets no response within the [RequestTimeout](#func-requesttimeout), or Bad\_SessionClosed, is handled as a lost connection, as that of [SessionKeepAlive](#func-sessionkeepalive).
+
 #### func OnUntrustedCertificate
 
 ```go
@@ -3015,6 +3042,18 @@ func ReverseServerURI(uri string) ReverseConnectOption
 ReverseServerURI makes the client accept a reverse connection only from the server that announces uri as its ServerUri, which is the server's ApplicationUri.
 
 It is required to tell servers apart when several of them connect to the same listener (see [ReverseConnectListener](#func-reverseconnectlistener)) and recommended otherwise. Note that the announcement alone proves nothing: see [ReverseConnect](#func-reverseconnect).
+
+### type ServerStateEvent
+
+```go
+type ServerStateEvent struct {
+	// Status is the ServerStatus. SecondsTillShutdown and ShutdownReason
+	// are relevant in the state Shutdown only (Part 5 §12.10).
+	Status *ua.ServerStatusDataType
+}
+```
+
+ServerStateEvent is a state of the server a client with [MonitorServerState](#func-monitorserverstate) read.
 
 ### type ServersChange
 

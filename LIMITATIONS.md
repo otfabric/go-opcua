@@ -251,10 +251,12 @@ behaviour you may notice, and the deviations of peers are in
 - The client session keep-alive (`SessionKeepAlive`) runs only for a client
   that `Connect` connected, not for a session set up with `Dial`,
   `CreateSession` and `ActivateSession`, and it does not act on the value of
-  the ServerStatus State it reads (a server in Shutdown or Failed is not
-  treated differently; OPC 10000-4 §6.7 has the State read to monitor the
-  connection and names no reaction to its value); see
+  the ServerStatus State it reads; `MonitorServerState`, for such a client
+  too, does. See
   [docs/client-guide.md](docs/client-guide.md#session-keep-alive).
+- `MonitorServerState` is opt in, reads the ServerStatus (it creates no
+  Subscription for it) and disconnects in the state Shutdown only. The client
+  does not act on the ServiceLevel of a server (OPC 10000-4 §6.6.2.4.2).
 - Issued tokens that expire (`AuthIssuedTokenSource`): the renewal, as the
   session keep-alive, runs only for a client that `Connect` connected. After a
   server refused a token that an ECC policy protects and returned no ephemeral

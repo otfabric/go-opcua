@@ -272,6 +272,13 @@ type Client struct {
 	// the list or InsecureSkipDiscoveredEndpointsCheck is set.
 	discoveredEndpoints atomic.Pointer[endpointList]
 
+	// serverStates are the states of the server read for the connection
+	// monitor (MonitorServerState). serverState is the last one it saw and
+	// pause what holds back its reconnect; only the monitor uses these two.
+	serverStates chan serverStateRead
+	serverState  ua.ServerState
+	pause        reconnectPause
+
 	// refetched is set while the client uses security information it fetched
 	// again after a security failure and no CreateSession has verified; it
 	// came over a channel without security, where anything can have changed
@@ -320,6 +327,7 @@ func NewClient(endpoint string, opts ...Option) (*Client, error) {
 		mcancel:      mcancel,
 		monitorDone:  make(chan struct{}),
 		subRecoverCh: make(chan struct{}, 1),
+		serverStates: make(chan serverStateRead),
 		sechanErr:    make(chan error, 1),
 		gaps:         make(map[uint32]*subscriptionGap),
 		subs:         make(map[uint32]*Subscription),
@@ -362,6 +370,7 @@ type reconnectAction uint8
 const (
 	none reconnectAction = iota // no reconnection action
 
+	leaveServer           // close the session of a server that shuts down
 	createSecureChannel   // recreate secure channel action
 	restoreSession        // ask the server to repair session
 	recreateSession       // ask the client to repair session
@@ -477,9 +486,10 @@ func (c *Client) monitor(ctx context.Context) {
 			c.setSecureChannel(nil)
 		}
 	}()
-	// The session keep-alive and the renewal of the issued token stop
-	// first, before the monitor is done.
+	// The session keep-alive, the reads of the server state and the renewal
+	// of the issued token stop first, before the monitor is done.
 	defer c.startKeepAlive(ctx)()
+	defer c.startServerStateReads(ctx)()
 	defer c.startTokenRenewal(ctx)()
 
 	// retryBroken fires when subscriptions that could not be recreated are
@@ -522,6 +532,9 @@ func (c *Client) monitor(ctx context.Context) {
 				armRetry()
 			}
 
+		case r := <-c.serverStates:
+			c.serverStateChanged(ctx, r)
+
 		case <-c.subRecoverCh:
 			c.recoverBrokenSubscriptions(ctx)
 			armRetry()
@@ -554,12 +567,19 @@ func (c *Client) monitor(ctx context.Context) {
 
 			if !c.cfg.sechan.AutoReconnect {
 				c.cfg.logger.Debug("monitor: auto-reconnect disabled")
+				if errors.Is(err, errServerShutdown) {
+					c.leaveServerForGood(ctx)
+				}
 				return
 			}
 
 			c.cfg.logger.Debug("monitor: auto-reconnecting")
 
 			switch {
+			case errors.Is(err, errServerShutdown):
+				// the server shuts down
+				action = leaveServer
+
 			case errors.Is(err, io.EOF):
 				// the connection has been closed
 				action = createSecureChannel
@@ -612,6 +632,11 @@ func (c *Client) monitor(ctx context.Context) {
 					case none:
 						// no action needed
 
+					case leaveServer:
+						c.cfg.logger.Debug("monitor: action: leaveServer")
+						c.leaveServer(ctx, false)
+						action = createSecureChannel
+
 					case createSecureChannel:
 						c.cfg.logger.Debug("monitor: action: createSecureChannel")
 
@@ -635,6 +660,11 @@ func (c *Client) monitor(ctx context.Context) {
 
 						c.setStateFromMonitor(ctx, Reconnecting)
 
+						// Not while the server shuts down.
+						if !c.waitPause(ctx) {
+							return
+						}
+
 						c.cfg.logger.Debug("monitor: trying to recreate secure channel")
 						for {
 							if refetch {
@@ -645,7 +675,7 @@ func (c *Client) monitor(ctx context.Context) {
 								select {
 								case <-ctx.Done():
 									return
-								case <-time.After(c.cfg.sechan.ReconnectInterval):
+								case <-time.After(c.retryInterval()):
 									c.cfg.logger.Debug("monitor: trying to recreate secure channel")
 									continue
 								}
@@ -775,6 +805,12 @@ func (c *Client) monitor(ctx context.Context) {
 						}
 						c.cfg.logger.Debug("monitor: session recreated")
 
+						if c.stillShutDown(ctx) {
+							c.cfg.logger.Debug("monitor: the server still shuts down")
+							action = leaveServer
+							continue
+						}
+
 						c.cfg.logger.Debug("monitor: trying to update namespaces")
 						if !c.cfg.skipNamespaceUpdate {
 							if err := c.UpdateNamespaces(ctx); err != nil {
@@ -902,6 +938,7 @@ func (c *Client) monitor(ctx context.Context) {
 							continue
 						}
 
+						c.pause = reconnectPause{}
 						c.setStateFromMonitor(ctx, Connected)
 						action = none
 
@@ -1152,7 +1189,7 @@ func (c *Client) retryReconnect(ctx context.Context) reconnectAction {
 func (c *Client) waitReconnectInterval(ctx context.Context) {
 	select {
 	case <-ctx.Done():
-	case <-time.After(c.cfg.sechan.ReconnectInterval):
+	case <-time.After(c.retryInterval()):
 	}
 }
 

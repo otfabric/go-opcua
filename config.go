@@ -140,6 +140,11 @@ type Config struct {
 	keepAlive    time.Duration
 	keepAliveOff bool
 
+	// serverStateInterval is the MonitorServerState interval, 0 without the
+	// option, and serverStateFunc its handler.
+	serverStateInterval time.Duration
+	serverStateFunc     func(ServerStateEvent)
+
 	// applicationURI is the URI of the ApplicationURI option, and
 	// defaultCert the files of WithDefaultCertificate.
 	applicationURI string
