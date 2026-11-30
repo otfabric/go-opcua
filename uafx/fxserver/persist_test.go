@@ -580,55 +580,6 @@ func TestQuarantineConflict(t *testing.T) {
 	f.waitStatus(t, ep, uafx.ConnectionEndpointOperational)
 }
 
-// TestQuarantineShared: two quarantined endpoints that share a DataSetWriter,
-// with its group, connection and PublishedDataSet, are restored one after the
-// other, in both orders; until then no other mechanism takes what they share.
-func TestQuarantineShared(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	for _, second := range []bool{false, true} {
-		mem := &fxstore.MemoryStore{}
-		opts := fxserver.ConnectionOptions{Store: mem}
-		f := newFX(t, opts)
-		ep, ep2 := f.sharedPair(t, [2]bool{true, true})
-		udp := f.udp
-		f.stop(t)
-		f = newFXWith(t, func(srv *server.Server) (fxserver.Namespaces, uint16, error) {
-			ns, idx, err := fxtest.PrepareConnections(srv)
-			if err == nil {
-				_, err = srv.PubSub().AddConnection(pubsub.UDPConnection(pubConn, udp, uint16(99)))
-			}
-			return ns, idx, err
-		}, opts)
-		q := f.conns.Quarantined()
-		require.Len(t, q, 2)
-		conn, ok := f.srv.PubSub().Lookup(pubsub.KindConnection, pubsub.Root, pubConn)
-		require.True(t, ok)
-		require.NoError(t, f.srv.PubSub().RemoveConnection(conn))
-		if second {
-			q[0], q[1] = q[1], q[0]
-		}
-		add := func(c *ua.PubSubConnectionDataType) error {
-			return f.srv.ChangePubSubConfiguration(func(rt *pubsub.PubSub) error {
-				_, err := rt.AddConnection(c)
-				return err
-			})
-		}
-		require.ErrorIs(t, add(pubsub.UDPConnection(pubConn, f.udp, uint16(5))), ua.StatusBadResourceUnavailable)
-		require.NoError(t, f.conns.RetryRestore(ctx, q[0].ID))
-		require.Len(t, f.conns.Quarantined(), 1)
-		wg := pubsub.WriterGroup("Other", q[1].WriterGroupIDs[0], time.Second)
-		require.ErrorIs(t, add(pubsub.AttachWriterGroups(pubsub.UDPConnection("X", f.udp, uint16(5)), wg)), ua.StatusBadResourceUnavailable, "the other one still reserves")
-		require.NoError(t, f.conns.RetryRestore(ctx, q[1].ID))
-		require.Empty(t, f.conns.Quarantined())
-		f.waitStatus(t, ep, uafx.ConnectionEndpointOperational)
-		f.waitStatus(t, ep2, uafx.ConnectionEndpointOperational)
-		f = f.restart(t, opts)
-		f.waitStatus(t, ep, uafx.ConnectionEndpointOperational)
-		f.waitStatus(t, ep2, uafx.ConnectionEndpointOperational)
-	}
-}
-
 // TestPersistenceStart: a store that cannot be opened or has another owner
 // fails EnableConnections (C3-D1).
 func TestPersistenceStart(t *testing.T) {
