@@ -120,7 +120,7 @@ func (e *encoder) str(s string) {
 func (e *encoder) uint(n uint64) { e.buf.WriteString(strconv.FormatUint(n, 10)) }
 
 func (e *encoder) value(v interface{}, co ...ua.CodecOption) error {
-	b, err := ua.EncodeJSON(v, append(valueNamespaces(e.opts.NamespaceArray, nil), co...)...)
+	b, err := ua.EncodeJSON(v, append(valueOptions(e.opts.NamespaceArray, e.opts.Encodings, nil), co...)...)
 	if err != nil {
 		return fmt.Errorf("pubsub/jsonmsg: %w", err)
 	}
@@ -312,7 +312,7 @@ func (e *encoder) payload(m *message.DataSetMessage) error {
 	if e.nm.Action == nil {
 		md = e.metaData(m)
 	}
-	co := valueNamespaces(e.opts.NamespaceArray, md)
+	co := valueOptions(e.opts.NamespaceArray, e.opts.Encodings, md)
 	if verbose(m.JSONMask) {
 		co = append(co, ua.WithJSONForm(ua.JSONVerbose))
 	} else {

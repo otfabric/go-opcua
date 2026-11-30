@@ -375,7 +375,7 @@ trusted like the server. The other operations go by the mode.
 | Nodes with SigningRequired | Part 3 §8.56 | a SecureChannel that digitally signs all messages | yes, with the mode Sign ²; no with the policy None |
 | ServerConfiguration, its CertificateGroups and TrustLists: all Methods, reading a TrustList included | Part 12 §7.4, §7.10.5, §7.10.10; this library for the others | encrypted channel | yes ¹ |
 | RoleSet and Role Methods, Writes of ApplicationsExclude and EndpointsExclude | Part 18 §4.4.1, §4.2.2, §4.4.5 to §4.4.10 | encrypted channel | yes ¹ |
-| KeyCredential CreateCredential, UpdateCredential, DeleteCredential | Part 12 §8.6.3, §8.6.7, §8.6.8 | encrypted SecureChannel | yes ¹ |
+| KeyCredential CreateCredential, GetEncryptingKey, UpdateCredential, DeleteCredential | Part 12 §8.6.3, §8.6.6 to §8.6.8 | encrypted SecureChannel | yes ¹ |
 | GetSecurityKeys | Part 14 §8.3.2 | encryption | yes ¹ |
 | SetSecurityKeys | Part 14 §9.1.3.3 | encryption | yes ¹; not where the SecurityKeyServices of the configuration name the SKS, as the caller is identified by the certificate of its channel |
 | GetSecurityGroup | none in Part 14 §8.3.3; this library | encryption | yes ¹ |
@@ -676,7 +676,8 @@ configuration of the server to disk (Part 14 §9.1.2):
   PubSubKeyPushTargets are not in the records, nor are the KeyCredentials of
   `server.WithKeyCredentials`, which keep a password out of the configuration.
   With `server.WithManagedKeyCredentials` a SecurityAdmin sets them over an
-  encrypted channel (OPC 10000-12 §8.6); the `save` function of the application
+  encrypted channel (OPC 10000-12 §8.6), with a key of the server for the secret
+  itself if it likes (GetEncryptingKey, §8.6.6); the `save` function of the application
   gets the secrets and protects them where it keeps them
   ([pubsub.md](pubsub.md#credentials-of-a-broker)).
 - **Files.** `pubsubstore.OpenDir` creates its directory 0700 and its files

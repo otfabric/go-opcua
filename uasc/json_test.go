@@ -165,6 +165,115 @@ func TestHTTPSJSONRoundTrip(t *testing.T) {
 	require.Empty(t, errCh)
 }
 
+// JSONTypes decodes the JSON bodies of DataTypes without a Go type.
+func TestHTTPSJSONTypes(t *testing.T) {
+	const doc = `{"UaTypeId":"i=634","ResponseHeader":{},"Results":[{"UaType":22,"Value":{"UaTypeId":"nsu=urn:one;i=10","X":7}}]}`
+	peer := newRawHTTPSPeer(t, func(w http.ResponseWriter, _ *http.Request, _ []byte) { _, _ = io.WriteString(w, doc) })
+	dataType, encoding := ua.NewNumericNodeID(1, 10), ua.NewNumericNodeID(1, 11)
+	types := ua.NewDynamicTypes()
+	require.NoError(t, types.Add(&ua.DynamicType{DataTypeID: dataType, Definition: &ua.StructureDefinition{
+		DefaultEncodingID: encoding,
+		Fields:            []*ua.StructureField{{Name: "X", DataType: ua.NewNumericNodeID(0, 6), ValueRank: -1}},
+	}}))
+	read := func(ctx context.Context, jsonTypes func(context.Context, *ua.NodeID) *ua.DynamicTypes) error {
+		cfg := noneConfig()
+		cfg.JSONTypes = jsonTypes
+		sc, err := NewHTTPSJSONChannel(peer.endpoint(), peer.Client(), cfg, make(chan error, 1))
+		require.NoError(t, err)
+		defer func() { _ = sc.Close() }()
+		sc.SetNamespaces(testNamespaces)
+		return sc.SendRequest(ctx, &ua.ReadRequest{}, nil, func(r ua.Response) error {
+			eo := r.(*ua.ReadResponse).Results[0].Value.Value().(*ua.ExtensionObject)
+			require.True(t, encoding.Equal(eo.TypeID.NodeID))
+			body, ok := ua.UndecodedBody(eo)
+			require.True(t, ok)
+			require.Equal(t, []byte{7, 0, 0, 0}, body)
+			return nil
+		})
+	}
+	err := read(context.Background(), func(ctx context.Context, n *ua.NodeID) *ua.DynamicTypes {
+		require.NoError(t, ctx.Err())
+		require.True(t, dataType.Equal(n))
+		return types
+	})
+	require.NoError(t, err)
+	err = read(context.Background(), nil)
+	require.ErrorIs(t, err, ua.StatusBadDecodingError)
+
+	// The request ends while the types are resolved.
+	ctx, cancel := context.WithCancel(context.Background())
+	err = read(ctx, func(rctx context.Context, _ *ua.NodeID) *ua.DynamicTypes {
+		cancel()
+		<-rctx.Done()
+		return nil
+	})
+	require.ErrorIs(t, err, context.Canceled)
+}
+
+// jsonEncodings is one DataType and its encoding.
+type jsonEncodings [2]*ua.NodeID
+
+func (e jsonEncodings) DataTypeOf(n *ua.NodeID) *ua.NodeID {
+	if n.Equal(e[1]) {
+		return e[0]
+	}
+	return nil
+}
+
+func (e jsonEncodings) EncodingOf(n *ua.NodeID, _ byte) *ua.NodeID {
+	if n.Equal(e[0]) {
+		return e[1]
+	}
+	return nil
+}
+
+// JSONCodec and JSONEncodings: the UaTypeId of an ExtensionObject without a Go type
+// is its DataType (Part 6 §5.4.2.16 Table 40), in requests and responses.
+func TestJSONEncodings(t *testing.T) {
+	dataType, encoding := ua.NewNumericNodeID(1, 10), ua.NewNumericNodeID(1, 11)
+	const ids, body = `"UaTypeId":"nsu=urn:one;i=10"`, `,"UaEncoding":1,"UaBody":"Bw=="`
+	value := func() *ua.DataValue {
+		return &ua.DataValue{EncodingMask: ua.DataValueValue, Value: ua.MustVariant(&ua.ExtensionObject{
+			EncodingMask: ua.ExtensionObjectBinary, TypeID: &ua.ExpandedNodeID{NodeID: encoding}, Value: []byte{7}})}
+	}
+	req := &ua.WriteRequest{NodesToWrite: []*ua.WriteValue{{NodeID: ua.NewNumericNodeID(1, 1), AttributeID: ua.AttributeIDValue, Value: value()}}}
+	e := jsonEncodings{dataType, encoding}
+	codec := &JSONCodec{Namespaces: testNamespaces, Encodings: e}
+	b, err := codec.Encode(req)
+	require.NoError(t, err)
+	require.Contains(t, string(b), ids+body)
+	v, err := codec.Decode(b)
+	require.NoError(t, err)
+	require.Equal(t, encoding.String(), v.(*ua.WriteRequest).NodesToWrite[0].Value.Value.Value().(*ua.ExtensionObject).TypeID.NodeID.String())
+
+	// Without the encodings the TypeId stays.
+	b, err = EncodeServiceMessageJSON(req, testNamespaces)
+	require.NoError(t, err)
+	require.Contains(t, string(b), `"nsu=urn:one;i=11"`+body)
+
+	var sent []byte
+	peer := newRawHTTPSPeer(t, func(w http.ResponseWriter, _ *http.Request, b []byte) {
+		sent = b
+		_, _ = io.WriteString(w, `{"UaTypeId":"i=634","ResponseHeader":{},"Results":[{"UaType":22,"Value":{`+ids+body+`}}]}`)
+	})
+	for _, want := range []*ua.NodeID{encoding, dataType} {
+		cfg := noneConfig()
+		if want == encoding {
+			cfg.JSONEncodings = e
+		}
+		sc, err := NewHTTPSJSONChannel(peer.endpoint(), peer.Client(), cfg, make(chan error, 1))
+		require.NoError(t, err)
+		sc.SetNamespaces(testNamespaces)
+		require.NoError(t, sc.SendRequest(context.Background(), &ua.WriteRequest{NodesToWrite: req.NodesToWrite}, nil, func(r ua.Response) error {
+			eo := r.(*ua.ReadResponse).Results[0].Value.Value().(*ua.ExtensionObject)
+			require.Equal(t, want.String(), eo.TypeID.NodeID.String())
+			return nil
+		}))
+		require.Equal(t, want == encoding, strings.Contains(string(sent), ids+body))
+		require.NoError(t, sc.Close())
+	}
+}
+
 func TestSetNamespacesOnSecureConversation(t *testing.T) {
 	sc := &SecureChannel{}
 	sc.SetNamespaces(testNamespaces) // no effect, no panic

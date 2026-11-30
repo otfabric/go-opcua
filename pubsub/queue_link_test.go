@@ -4,7 +4,9 @@ package pubsub
 
 import (
 	"context"
+	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -60,8 +62,8 @@ func TestQueueAuth(t *testing.T) {
 }
 
 // TestQueueCredentialsConfig: credentials of a DataSetWriter without a queue of
-// its own, and those of the queues of Actions, are refused at every way into the
-// runtime.
+// its own are refused at every way into the runtime; the QueueName of the writer of
+// Actions is not used (Part 14 §6.2.11.2.3 Table 85).
 func TestQueueCredentialsConfig(t *testing.T) {
 	t.Parallel()
 	c := authConnection("conn", "")
@@ -91,8 +93,10 @@ func TestQueueCredentialsConfig(t *testing.T) {
 	g := JSONWriterGroup("wg", 1, 0, "q", DataSetWriter("a", 1, "act"))
 	g.TransportSettings = groupQueue("q", "other")
 	b := AttachWriterGroups(MQTTConnection("c", "mqtts://broker", uint16(1), MappingJSON), g)
-	require.ErrorContains(t, Validate(NewConfiguration([]*ua.PublishedDataSetDataType{action}, b)), "queues of Actions")
-	g.TransportSettings = groupQueue("q", "")
+	require.NoError(t, Validate(NewConfiguration([]*ua.PublishedDataSetDataType{action}, b)))
+	g.DataSetWriters[0].TransportSettings = writerQueue("a", "", "own")
+	require.ErrorAs(t, Validate(NewConfiguration([]*ua.PublishedDataSetDataType{action}, b)), &ce)
+	g.DataSetWriters[0].TransportSettings = writerQueue("", "a/meta", "own")
 	require.NoError(t, Validate(NewConfiguration([]*ua.PublishedDataSetDataType{action}, b)))
 }
 
@@ -210,9 +214,11 @@ func (b *authBroker) publishers(queue string) []string {
 
 func (b *authBroker) credentials() Option {
 	return WithKeyCredentials(func(res string) []KeyCredential {
+		// The broker calls its hooks, which lock b.mu, with the lock URL takes.
+		url := b.URL()
 		b.mu.Lock()
 		defer b.mu.Unlock()
-		return []KeyCredential{{ResourceURI: res, ProfileURI: ProfileMQTTUserName, EndpointURLs: []string{b.URL()}, CredentialID: res, Secret: b.secrets[res]}}
+		return []KeyCredential{{ResourceURI: res, ProfileURI: ProfileMQTTUserName, EndpointURLs: []string{url}, CredentialID: res, Secret: b.secrets[res]}}
 	})
 }
 
@@ -365,6 +371,8 @@ func TestUnused(t *testing.T) {
 		w.TransportSettings = writerQueue(queue, meta, res)
 		return w
 	}
+	action := writer("", "m", "w")
+	action.DataSetName = "act"
 	withConn := group("g")
 	withConn.TransportSettings = ua.NewExtensionObject(&ua.BrokerConnectionTransportDataType{ResourceURI: "c"})
 	for name, tc := range map[string]struct {
@@ -380,8 +388,10 @@ func TestUnused(t *testing.T) {
 		"writer":              {group("", writer("w", "", "w")), true},
 		"metadata of writer":  {group("", writer("", "m", "w")), false},
 		"metadata, own group": {group("g", writer("", "m", "w")), true},
+		"action":              {group("", action), false},
+		"action, own group":   {group("g", action), true},
 	} {
-		p, err := New(NewConfiguration(nil, tc.c))
+		p, err := New(NewConfiguration([]*ua.PublishedDataSetDataType{PublishedActions("act", nil, nil, ActionTargetOf(1, "t"))}, tc.c))
 		require.NoError(t, err, name)
 		require.Equal(t, tc.want, p.conns[0].unused(), name)
 	}
@@ -411,6 +421,85 @@ func TestQueueCredentialsClose(t *testing.T) {
 	require.NoError(t, p.Start(context.Background()))
 	eventuallyState(t, p, KindDataSetReader, "r", ua.PubSubStateError)
 	require.NoError(t, p.Close())
+}
+
+// TestQueueCredentialsActions: the requests of the Actions of a WriterGroup with a
+// ResourceUri are received, and the responses sent, with its KeyCredential, and the
+// ActionMetaData of a DataSetWriter with its own (Part 14 §6.4.2.3.2, §6.4.2.5.2,
+// §6.2.11.2.3). A request to another queue is none of the group.
+func TestQueueCredentialsActions(t *testing.T) {
+	t.Parallel()
+	for _, m := range []MessageMapping{MappingJSON, MappingUADP} {
+		t.Run(fmt.Sprint(m), func(t *testing.T) {
+			t.Parallel()
+			b := newAuthBroker(t)
+			const queue, meta = "q/action-request/1/Actions", "meta"
+			b.set("w", "w", queue)
+			connection := func(name, res string, id uint16) *ua.PubSubConnectionDataType {
+				c := b.connection(name, res)
+				c.PublisherID = ua.MustVariant(id)
+				if m == MappingUADP {
+					c.TransportProfileURI = MQTTConnection(name, b.URL(), id, m).TransportProfileURI
+				}
+				return c
+			}
+			cfg, _ := brokerActionPair(connection("Responder", "conn", 1), nil, m, queue)
+			conn := cfg.Connections[0]
+			g := conn.WriterGroups[0]
+			g.TransportSettings = groupQueue(queue, "wg")
+			g.DataSetWriters[0].TransportSettings = writerQueue("", meta, "w")
+			// A queue the Responder receives from with other credentials.
+			r := DataSetReader("r", uint16(9), 0, 9, nil)
+			r.TransportSettings = readerQueue("other", "", "conn")
+			AttachReaderGroups(conn, ReaderGroup("rg", r))
+			var calls atomic.Int32
+			opts := []Option{b.credentials(), WithActionHandler("Calc", 1, func(ctx context.Context, in []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+				calls.Add(1)
+				return addHandler(ctx, in)
+			})}
+			resp := startReal(t, cfg, opts...)
+			// Not Operational before it hears requests.
+			eventuallyState(t, resp, KindWriterGroup, "Actions", ua.PubSubStatePreOperational)
+			b.set("w", "w")
+			req := startReal(t, NewConfiguration(nil, connection("Requestor", "r", 2)), b.credentials())
+			tg := calcTarget()
+			tg.RequestAddress, tg.MetaDataAddress, tg.ResponseAddress = queue, meta, "response"
+			// The writer takes requests once the transport of its own queue is open.
+			eventuallyState(t, resp, KindDataSetWriter, "CalcWriter", ua.PubSubStateOperational)
+			e2eCall(t, resp, req, tg)
+			require.Equal(t, []string{"wg"}, b.publishers("response"))
+			require.Equal(t, []string{"r"}, b.publishers(queue))
+			require.Eventually(t, func() bool { return len(b.publishers(meta)) > 0 }, 10*time.Second, 2*time.Millisecond)
+			require.Equal(t, []string{"w"}, b.publishers(meta))
+			_, err := req.DiscoverAction(context.Background(), tg)
+			require.NoError(t, err)
+
+			n := calls.Load()
+			tg.RequestAddress, tg.Timeout = "other", 100*time.Millisecond
+			tg.RequestMetaData = MetaData("CalcRequest", Field{Name: "A", Type: ua.TypeIDInt32}, Field{Name: "B", Type: ua.TypeIDInt32})
+			rejected := func() uint64 {
+				return actCounters(resp, mustID(t, resp, KindConnection, Root, "Responder")).ActionRequestsRejected
+			}
+			before := rejected()
+			_, err = req.CallAction(context.Background(), tg, int32s(1, 2))
+			require.ErrorIs(t, err, ErrActionTimeout)
+			require.Equal(t, n, calls.Load())
+			require.Greater(t, rejected(), before)
+			// The writer is that of its queue only.
+			resp.lock()
+			c := resp.conns[0]
+			require.NotNil(t, actionWriter(c, brokerAuth{resource: "wg"}, 100))
+			require.Nil(t, actionWriter(c, brokerAuth{resource: "w"}, 100))
+			require.Nil(t, actionWriter(c, brokerAuth{resource: "wg"}, 101))
+			gen := c.gen
+			resp.unlock()
+			_, err = resp.actionTransport(context.Background(), c, gen, brokerAuth{resource: "closed"}, "")
+			require.ErrorIs(t, err, ua.StatusBadNotConnected)
+			// A response to the queue of the Responder is for nobody.
+			resp.receiveAction(c, gen, encJSON, &transport.Message{Topic: queue, Payload: []byte(`{"MessageId":"z","MessageType":"ua-action-response","PublisherId":"1","Messages":[{"DataSetWriterId":100,"ActionTargetId":1,"RequestId":1,"ActionState":0,"Payload":{}}]}`)},
+				&addressReceiver{auth: brokerAuth{resource: "wg"}}, false)
+		})
+	}
 }
 
 // failingConn fails to send once n messages are sent, and to subscribe.

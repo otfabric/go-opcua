@@ -103,9 +103,7 @@ const (
 func DecodeServiceMessageJSON(b []byte, namespaces []string) (any, error)
 ```
 
-DecodeServiceMessageJSON decodes a JSON message (Part 6 §5.4.9) into the service request or response it holds. It accepts the compact and verbose forms of OPC UA 1.05 and the form of 1.04. namespaces is the NamespaceArray the namespace URIs of NodeIds are looked up in. The errors wrap ua.StatusBadDecodingError, or ua.StatusBadServiceUnsupported for a message that is not a service request or response.
-
-The compact form leaves out the fields that have their default value, and a decoded message has no value for them: a structure or a NodeId that was left out is nil. The message is therefore completed the way the UA Binary decoder fills in every field, by passing it through UA Binary, so that the services see the same message whatever the encoding.
+DecodeServiceMessageJSON decodes a message as [JSONCodec.Decode](#func-jsoncodec-decode) does.
 
 ### func DecryptUserSecret
 
@@ -145,7 +143,7 @@ EncodeServiceMessage encodes a service request or response as the body of an HTT
 func EncodeServiceMessageJSON(v any, namespaces []string) ([]byte, error)
 ```
 
-EncodeServiceMessageJSON encodes a service request or response as a JSON message (Part 6 §5.4.9) in the compact form. With namespaces, the NamespaceArray of the server, the NodeIds of namespaces other than 0 are written with their namespace URI (Part 6 §5.4.2.10).
+EncodeServiceMessageJSON encodes a message as [JSONCodec.Encode](#func-jsoncodec-encode) does.
 
 ### func HTTPSPolicySupported
 
@@ -374,6 +372,21 @@ type Config struct {
 	// the channel is not checked here.
 	RenewalCertificateValidator func(certDER []byte) error
 
+	// JSONTypes, when set on a client SecureChannel, returns the DataTypes to
+	// decode the JSON body of an ExtensionObject of the DataType dataTypeID
+	// with, which has no registered Go type (see [ua.WithDynamicTypes]): the
+	// UA JSON message mappings of opc.https and opc.wss. Without it, and when
+	// it returns nil, such a response is refused, as its body cannot be kept.
+	// It may send requests on the channel; ctx ends with the request whose
+	// response is decoded.
+	JSONTypes func(ctx context.Context, dataTypeID *ua.NodeID) *ua.DynamicTypes
+
+	// JSONEncodings, when set on a client SecureChannel, maps the DataTypes
+	// and encodings of the ExtensionObjects without a Go type in JSON messages
+	// (see [ua.WithDataTypeEncodings]). It is called while requests are
+	// encoded and must not send any.
+	JSONEncodings ua.DataTypeEncodings
+
 	// OpenSecureChannelHook, when set on a server SecureChannel, is called
 	// for every OpenSecureChannel request the channel handled, issue or
 	// renewal, with the status it was answered with: StatusOK once the
@@ -443,6 +456,40 @@ func (h *Header) String() string
 ```
 
 String returns Header in string.
+
+### type JSONCodec
+
+```go
+type JSONCodec struct {
+	// Namespaces is the NamespaceArray of the server: NodeIds of namespaces other
+	// than 0 have their namespace URI (Part 6 §5.4.2.10).
+	Namespaces []string
+	// Encodings maps the DataTypes and encodings of the ExtensionObjects without
+	// a Go type (see [ua.WithDataTypeEncodings]); nil: those of Go types only.
+	Encodings ua.DataTypeEncodings
+
+}
+```
+
+JSONCodec encodes and decodes JSON messages (Part 6 §5.4.9).
+
+#### func (JSONCodec) Decode
+
+```go
+func (c *JSONCodec) Decode(b []byte) (any, error)
+```
+
+Decode decodes a JSON message (Part 6 §5.4.9) into the service request or response it holds. It accepts the compact and verbose forms of OPC UA 1.05 and the form of 1.04. namespaces is the NamespaceArray the namespace URIs of NodeIds are looked up in. The errors wrap ua.StatusBadDecodingError, or ua.StatusBadServiceUnsupported for a message that is not a service request or response.
+
+The compact form leaves out the fields that have their default value, and a decoded message has no value for them: a structure or a NodeId that was left out is nil. The message is therefore completed the way the UA Binary decoder fills in every field, by passing it through UA Binary, so that the services see the same message whatever the encoding.
+
+#### func (JSONCodec) Encode
+
+```go
+func (c *JSONCodec) Encode(v any) ([]byte, error)
+```
+
+Encode encodes a service request or response as a JSON message (Part 6 §5.4.9) in the compact form.
 
 ### type Message
 

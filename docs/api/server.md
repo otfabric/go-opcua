@@ -4259,11 +4259,13 @@ WithLocaleIDs sets the LocaleIdArray of the ServerCapabilities (OPC 10000-5 §6.
 func WithManagedKeyCredentials(save func(ctx context.Context, creds []KeyCredential) error, creds ...KeyCredential) Option
 ```
 
-WithManagedKeyCredentials is [WithKeyCredentials](#func-withkeycredentials) with the Methods of the push model (OPC 10000-12 §8.6): CreateCredential of the KeyCredentialConfiguration folder (§8.6.3), and UpdateCredential (§8.6.7) and DeleteCredential (§8.6.8) of each KeyCredential.
+WithManagedKeyCredentials is [WithKeyCredentials](#func-withkeycredentials) with the Methods of the push model (OPC 10000-12 §8.6): CreateCredential of the KeyCredentialConfiguration folder (§8.6.3), and GetEncryptingKey (§8.6.6), UpdateCredential (§8.6.7) and DeleteCredential (§8.6.8) of each KeyCredential.
 
 They are for the SecurityAdmin role over an encrypted channel, else Bad\_UserAccessDenied and Bad\_SecurityModeInsufficient, whatever the AccessController. save is called with all KeyCredentials, their secrets included, before a change takes effect, one call at a time; it keeps them, as the server has them in memory only, and the application gives them to the option again when it restarts. For an error of save there is no change and the result is its StatusCode, Bad\_InternalError without one; the server does not log it. save does not call [Server.SetKeyCredential](#func-server-setkeycredential).
 
-A KeyCredential that CreateCredential added has no CredentialId and is not used before UpdateCredential; one given to the option may have none either. The secret is plain inside the encrypted channel: GetEncryptingKey (§8.6.6), which is optional, is not served, and UpdateCredential with a SecurityPolicyUri is Bad\_SecurityPolicyRejected. The CredentialId and the secret are UTF-8 without NUL, as the protocols need them.
+A KeyCredential that CreateCredential added has no CredentialId and is not used before UpdateCredential; one given to the option may have none either. The CredentialId and the secret are UTF-8 without NUL, as the protocols need them.
+
+The secret of UpdateCredential is plain inside the encrypted channel, or encrypted with the key of GetEncryptingKey: an RsaEncryptedSecret for an application instance certificate of the server, or an EccEncryptedSecret for an ephemeral key (OPC 10000-4 §7.40.2.4, §7.40.2.5). The SecurityPolicies are those of [EnableSecurity](#func-enablesecurity); the ECC ones need a trust list or a validator of client certificates, by which the signing certificate of the secret is checked. The server has the last ephemeral key of a KeyCredential in memory, for one UpdateCredential.
 
 A connection that is open stays so after UpdateCredential and DeleteCredential, also when its transport reconnects; it needs the new KeyCredential when the PubSubConnection is opened the next time.
 

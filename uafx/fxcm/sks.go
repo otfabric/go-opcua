@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/nodeids"
 	"github.com/otfabric/go-opcua/pubsub/security"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx"
@@ -60,7 +61,8 @@ type SecurityKeyServer interface {
 // GroupProperties and the SecurityGroupFolder of a SecurityGroup (OPC 10000-14
 // §6.2.12.2), for which the AddSecurityGroup Method has no argument (§8.5.2). A
 // Manager refuses a set whose SecurityGroups have any of them otherwise
-// (Bad_NotSupported).
+// (Bad_NotSupported), but for the SecurityGroupFolder with a RemoteSKS, which
+// takes one the SKS has.
 type SecurityGroupOptions interface {
 	TakesSecurityGroupOptions() bool
 }
@@ -126,6 +128,10 @@ func (l *LocalSKS) RemoveSecurityGroup(_ context.Context, _ uafx.SecurityKeyServ
 // PublishSubscribe.SecurityGroups, GetSecurityGroup of PublishSubscribe
 // (OPC 10000-14 §8.5.2, §8.5.3, §8.3.3), one session per operation. The
 // identity of the Dialer must be allowed to configure the SKS.
+// A SecurityGroup or push target with a folder is added to that folder, which the
+// SKS must have: folders are not added, as RemoveSecurityGroupFolder and
+// RemovePushTargetFolder remove one with all that others added to it (§8.5.5,
+// §8.7.5).
 type RemoteSKS struct {
 	Dialer Dialer
 }
@@ -158,7 +164,7 @@ func (r *RemoteSKS) AddSecurityGroup(ctx context.Context, sks uafx.SecurityKeySe
 	if err != nil {
 		return false, err
 	}
-	if err := checkPlain(g); err != nil {
+	if err := checkPlain(g, true); err != nil {
 		return false, err
 	}
 	s, err := r.dial(ctx, sks)
@@ -166,6 +172,10 @@ func (r *RemoteSKS) AddSecurityGroup(ctx context.Context, sks uafx.SecurityKeySe
 		return false, err
 	}
 	defer func() { _ = s.Close(context.WithoutCancel(ctx)) }()
+	folder, err := folderNode(ctx, s, id.PublishSubscribeSecurityGroups, g.SecurityGroupFolder)
+	if err != nil {
+		return false, err
+	}
 	in := uamethod.SecurityGroupFolderTypeAddSecurityGroupInput{
 		SecurityGroupName: cfg.SecurityGroupID,
 		KeyLifetime:       g.KeyLifetime,
@@ -173,12 +183,19 @@ func (r *RemoteSKS) AddSecurityGroup(ctx context.Context, sks uafx.SecurityKeySe
 		MaxFutureKeyCount: cfg.MaxFutureKeyCount,
 		MaxPastKeyCount:   cfg.MaxPastKeyCount,
 	}
-	res, err := callSKS(ctx, s, id.PublishSubscribeSecurityGroups, id.PublishSubscribeSecurityGroupsAddSecurityGroup, in.Pack())
+	res, err := callFolder(ctx, s, folder, id.PublishSubscribeSecurityGroups, id.PublishSubscribeSecurityGroupsAddSecurityGroup, id.SecurityGroupFolderTypeAddSecurityGroup, in.Pack())
 	switch {
 	case err != nil:
 		return false, fmt.Errorf("fxcm: AddSecurityGroup %q: %w", cfg.SecurityGroupID, err)
 	case res.StatusCode == ua.StatusGoodDataIgnored:
-		return false, nil
+		if len(g.SecurityGroupFolder) == 0 {
+			return false, nil
+		}
+		var out uamethod.SecurityGroupFolderTypeAddSecurityGroupOutput
+		if out.Unpack(res.OutputArguments) != nil || out.SecurityGroupNodeID == nil {
+			return false, fmt.Errorf("fxcm: AddSecurityGroup %q: %w", cfg.SecurityGroupID, ua.StatusBadUnexpectedError)
+		}
+		return false, inFolder(ctx, s, out.SecurityGroupNodeID, folder)
 	case bad(res.StatusCode):
 		return false, fmt.Errorf("fxcm: AddSecurityGroup %q: %w", cfg.SecurityGroupID, res.StatusCode)
 	}
@@ -196,8 +213,12 @@ func (r *RemoteSKS) RemoveSecurityGroup(ctx context.Context, sks uafx.SecurityKe
 	if err != nil || nid == nil {
 		return err
 	}
+	folder, err := parentNode(ctx, s, nid)
+	if err != nil {
+		return err
+	}
 	remove := uamethod.SecurityGroupFolderTypeRemoveSecurityGroupInput{SecurityGroupNodeID: nid}
-	res, err := callSKS(ctx, s, id.PublishSubscribeSecurityGroups, id.PublishSubscribeSecurityGroupsRemoveSecurityGroup, remove.Pack())
+	res, err := callFolder(ctx, s, folder, id.PublishSubscribeSecurityGroups, id.PublishSubscribeSecurityGroupsRemoveSecurityGroup, id.SecurityGroupFolderTypeRemoveSecurityGroup, remove.Pack())
 	switch {
 	case err != nil:
 		return fmt.Errorf("fxcm: RemoveSecurityGroup %q: %w", securityGroupID, err)
@@ -229,6 +250,81 @@ func groupNode(ctx context.Context, s Session, securityGroupID string) (*ua.Node
 	return out.SecurityGroupNodeID, nil
 }
 
+// browseSKS returns the References of a node of an SKS, all of them, with the
+// local TargetNodes.
+func browseSKS(ctx context.Context, s Session, n *ua.NodeID, dir ua.BrowseDirection, refType uint32) ([]*ua.ReferenceDescription, error) {
+	res, err := s.Browse(ctx, &ua.BrowseRequest{NodesToBrowse: []*ua.BrowseDescription{{
+		NodeID: n, BrowseDirection: dir, ReferenceTypeID: ua.NewNumericNodeID(0, refType), IncludeSubtypes: true,
+		NodeClassMask: uint32(ua.NodeClassObject), ResultMask: uint32(ua.BrowseResultMaskBrowseName | ua.BrowseResultMaskReferenceTypeID),
+	}}})
+	switch {
+	case err != nil:
+	case len(res.Results) != 1 || res.Results[0] == nil:
+		err = ua.StatusBadUnexpectedError
+	case bad(res.Results[0].StatusCode):
+		err = res.Results[0].StatusCode
+	case len(res.Results[0].ContinuationPoint) > 0:
+		// Not all of them: what is looked for may be among the others.
+		err = ua.StatusBadTooManyMatches
+	}
+	if err != nil {
+		return nil, fmt.Errorf("fxcm: Browse of %s of the SKS: %w", n, err)
+	}
+	return slices.DeleteFunc(res.Results[0].References, func(r *ua.ReferenceDescription) bool {
+		return nodeids.Target(r) == nil || r.BrowseName == nil
+	}), nil
+}
+
+// folderNode is the NodeId of the folder with the path below the root folder of
+// SecurityGroups or push targets, which organize their folders (OPC 10000-14
+// §8.5.1, §8.7.1).
+func folderNode(ctx context.Context, s Session, root uint32, path []string) (*ua.NodeID, error) {
+	n := ua.NewNumericNodeID(0, root)
+	for _, name := range path {
+		refs, err := browseSKS(ctx, s, n, ua.BrowseDirectionForward, id.Organizes)
+		if err != nil {
+			return nil, err
+		}
+		i := slices.IndexFunc(refs, func(r *ua.ReferenceDescription) bool { return r.BrowseName.Name == name })
+		if i < 0 {
+			return nil, fmt.Errorf("fxcm: the SKS has no folder %q: %w", path, ua.StatusBadNotFound)
+		}
+		n = nodeids.Target(refs[i])
+	}
+	return n, nil
+}
+
+// parentNode is the folder of a SecurityGroup or push target, which "is referenced
+// only from one folder" (OPC 10000-14 §8.5.1, §8.7.1), nil when the SKS does not
+// say.
+func parentNode(ctx context.Context, s Session, n *ua.NodeID) (*ua.NodeID, error) {
+	refs, err := browseSKS(ctx, s, n, ua.BrowseDirectionInverse, id.HasComponent)
+	if err != nil || len(refs) == 0 {
+		return nil, err
+	}
+	return nodeids.Target(refs[0]), nil
+}
+
+// inFolder is an error if the SecurityGroup or push target n, which the SKS had
+// before, is not in the folder. Library interpretation: the folder is one of the
+// parameters that have to match (OPC 10000-14 §8.5.2, §8.7.2).
+func inFolder(ctx context.Context, s Session, n, folder *ua.NodeID) error {
+	have, err := parentNode(ctx, s, n)
+	if err == nil && !folder.Equal(have) {
+		err = fmt.Errorf("fxcm: %s is in another folder of the SKS: %w", n, ua.StatusBadNodeIDExists)
+	}
+	return err
+}
+
+// callFolder calls a Method of a folder, nil for the root folder, which has the
+// Method rootMethod; the others have typeMethod of their type.
+func callFolder(ctx context.Context, s Session, folder *ua.NodeID, root, rootMethod, typeMethod uint32, in []*ua.Variant) (*ua.CallMethodResult, error) {
+	if folder == nil || folder.Equal(ua.NewNumericNodeID(0, root)) {
+		return callSKS(ctx, s, root, rootMethod, in)
+	}
+	return s.Call(ctx, &ua.CallMethodRequest{ObjectID: folder, MethodID: ua.NewNumericNodeID(0, typeMethod), InputArguments: in})
+}
+
 // orBad is st, or Bad_UnexpectedError for a Good result without the
 // output a Method has.
 func orBad(st ua.StatusCode) ua.StatusCode {
@@ -256,6 +352,9 @@ func groupConfig(g *ua.SecurityGroupDataType) (security.SecurityGroupConfig, err
 	}, nil
 }
 
+// noKey tells whether a property has no key.
+func noKey(p *ua.KeyValuePair) bool { return p == nil || p.Key == nil || p.Key.Name == "" }
+
 // groupID is the SecurityGroupId of g: its Name when it has none (OPC
 // 10000-14 §6.2.12.2: "The SecurityGroupId shall match the Name field").
 func groupID(g *ua.SecurityGroupDataType) string {
@@ -282,19 +381,19 @@ func checkGroup(g *ua.SecurityGroupDataType) error {
 		return p == nil || p.RoleID == nil || p.RoleID.Equal(ua.NewTwoByteNodeID(0))
 	}):
 		return configError(ua.StatusBadConfigurationError, "RolePermissions of the SecurityGroup %q without a RoleId", g.Name)
-	case slices.ContainsFunc(g.GroupProperties, func(p *ua.KeyValuePair) bool { return p == nil || p.Key == nil || p.Key.Name == "" }):
+	case slices.ContainsFunc(g.GroupProperties, noKey):
 		return configError(ua.StatusBadConfigurationError, "a property of the SecurityGroup %q without a key", g.Name)
 	}
 	return nil
 }
 
-// checkPlain refuses a SecurityGroup that needs SecurityGroupOptions. Library
-// interpretation: AddSecurityGroup has no argument for RolePermissions and
-// GroupProperties (OPC 10000-14 §8.5.2), and a SecurityGroupFolder needs the folder
-// Methods of §8.5.4; a SecurityGroup with any of them is Bad_NotSupported rather
-// than added without them.
-func checkPlain(g *ua.SecurityGroupDataType) error {
-	if len(g.RolePermissions) > 0 || len(g.GroupProperties) > 0 || len(g.SecurityGroupFolder) > 0 {
+// checkPlain refuses a SecurityGroup that needs SecurityGroupOptions, folders
+// tells whether a SecurityGroupFolder does not. Library interpretation:
+// AddSecurityGroup has no argument for RolePermissions and GroupProperties (OPC
+// 10000-14 §8.5.2); a SecurityGroup with any of them is Bad_NotSupported rather than
+// added without them.
+func checkPlain(g *ua.SecurityGroupDataType, folders bool) error {
+	if len(g.RolePermissions) > 0 || len(g.GroupProperties) > 0 || len(g.SecurityGroupFolder) > 0 && !folders {
 		return configError(ua.StatusBadNotSupported, "the SecurityGroup %q has RolePermissions, GroupProperties or a SecurityGroupFolder", g.Name)
 	}
 	return nil
@@ -476,18 +575,20 @@ func (m *Manager) checkSKS(conf *uafx.SecurityKeyServerAddressConf) error {
 	case len(conf.PubSubKeyPushTargets) > 0:
 		return configError(ua.StatusBadNotSupported, "PubSubKeyPushTargets without UsePushModel")
 	}
+	_, remote := m.opts.SecurityKeyServer.(*RemoteSKS)
 	for _, g := range conf.SecurityGroups {
 		if err := checkGroup(g); err != nil {
 			return err
 		}
 		if !takesGroupOptions(m.opts.SecurityKeyServer) {
-			if err := checkPlain(g); err != nil {
+			if err := checkPlain(g, remote); err != nil {
 				return err
 			}
 		}
 	}
+	_, local := m.opts.SecurityKeyServer.(*LocalSKS)
 	for _, t := range conf.PubSubKeyPushTargets {
-		if err := checkTarget(t); err != nil {
+		if err := checkTarget(t, local || remote, local); err != nil {
 			return err
 		}
 	}

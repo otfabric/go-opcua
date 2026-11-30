@@ -204,7 +204,7 @@ func (p *PubSub) actionAnnouncementsLocked(g *writerGroup, ws []*dataSetWriter, 
 		if w.brokerTS == nil || w.brokerTS.MetaDataQueueName == "" {
 			continue
 		}
-		a := actionAnnouncement{g: g, w: w, tc: c.tc, topic: w.brokerTS.MetaDataQueueName}
+		a := actionAnnouncement{g: g, w: w, tc: w.tc(), topic: w.brokerTS.MetaDataQueueName}
 		m := actionMetaDataOf(w, c.pubID)
 		if g.enc == encJSON {
 			b, err := jsonmsg.EncodeActionMetaData(&jsonmsg.ActionMetaDataMessage{PublisherID: c.pubID, DataSetWriterID: m.DataSetWriterID,

@@ -183,7 +183,7 @@ func TestRemoteSKSPushResults(t *testing.T) {
 	}
 	// A Browse without a result.
 	s := &pushSession{browse: func(*ua.BrowseRequest) (*ua.BrowseResponse, error) { return &ua.BrowseResponse{}, nil }}
-	_, err = targetNode(ctx, s, "urn:t")
+	_, _, err = targetNode(ctx, s, "urn:t")
 	assert.ErrorIs(t, err, ua.StatusBadUnexpectedError)
 }
 
@@ -225,6 +225,48 @@ func TestLocalSKSPush(t *testing.T) {
 		_, _, err := l.AddPushTarget(ctx, at, x)
 		assert.ErrorIs(t, err, ua.StatusBadNodeIDExists, name)
 	}
+	// The PushTargetFolder and PushTargetProperties (§6.2.12.3).
+	full := func(folder string, v string) *ua.PubSubKeyPushTargetDataType {
+		x := testPushTarget()
+		x.ApplicationURI, x.SecurityGroups, x.PushTargetFolder = "urn:full", nil, []string{folder}
+		if v != "" {
+			x.PushTargetProperties = []*ua.KeyValuePair{{Key: &ua.QualifiedName{Name: "k"}, Value: ua.MustVariant(v)}}
+		}
+		return x
+	}
+	for i, x := range []*ua.PubSubKeyPushTargetDataType{full("f", "v"), full("f", "v"), full("f", "")} {
+		created, _, err = l.AddPushTarget(ctx, at, x)
+		require.NoError(t, err)
+		assert.Equal(t, i == 0, created)
+	}
+	st, _ := kp.PushTarget("urn:full")
+	assert.Equal(t, []string{"f"}, st.Folder)
+	assert.Equal(t, full("f", "v").PushTargetProperties, st.Properties)
+	for _, x := range []*ua.PubSubKeyPushTargetDataType{full("g", "v"), full("f", "w")} {
+		_, _, err = l.AddPushTarget(ctx, at, x)
+		assert.ErrorIs(t, err, ua.StatusBadNodeIDExists)
+	}
+	for _, tc := range []struct {
+		sks              SecurityKeyServer
+		folder, property bool
+	}{{l, true, true}, {&RemoteSKS{}, true, false}, {struct{ SecurityKeyPushServer }{l}, false, false}} {
+		m := &Manager{opts: Options{SecurityKeyServer: tc.sks}}
+		for i, ok := range []bool{tc.folder, tc.property} {
+			x := testPushTarget()
+			if i == 0 {
+				x.PushTargetFolder = []string{"f"}
+			} else {
+				x.PushTargetProperties = full("f", "v").PushTargetProperties
+			}
+			err := m.checkSKS(&uafx.SecurityKeyServerAddressConf{UsePushModel: true, PubSubKeyPushTargets: []*ua.PubSubKeyPushTargetDataType{x}})
+			if ok {
+				assert.NoError(t, err)
+			} else {
+				assert.ErrorIs(t, err, ua.StatusBadNotSupported)
+			}
+		}
+	}
+	require.NoError(t, l.RemovePushTarget(ctx, at, "urn:full"))
 	x := testPushTarget()
 	x.ApplicationURI, x.SecurityPolicyURI = "urn:u", ua.SecurityPolicyURINone
 	_, _, err = l.AddPushTarget(ctx, at, x)

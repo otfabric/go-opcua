@@ -61,7 +61,8 @@ type DataTypeInfo struct {
 // Without it a custom structure still round-trips through [EncodeJSON] and
 // [EncodeXML]: fields are named after the Go fields (or their `opcua:"Name"`
 // struct tag) and the body is identified by the NodeId passed to
-// RegisterExtensionObject. Registering the DataType NodeId is what makes the
+// RegisterExtensionObject, in JSON by its DataType if [WithDataTypeEncodings]
+// knows it. Registering the DataType NodeId is what makes the
 // documents portable to other stacks.
 //
 // A field with the tag `opcua:"Name,optional"` or `opcua:",optional"` is an

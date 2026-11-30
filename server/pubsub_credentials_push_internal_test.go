@@ -3,6 +3,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -18,13 +20,16 @@ import (
 	"github.com/otfabric/go-opcua/internal/methodargs"
 	"github.com/otfabric/go-opcua/internal/mqtt"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
+	"github.com/otfabric/go-opcua/internal/testutil/testpki"
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uapolicy"
 )
 
 var (
 	credentialFolder = n0(id.KeyCredentialConfiguration)
 	createCredential = n0(id.KeyCredentialConfigurationCreateCredential)
+	getEncryptingKey = n0(id.KeyCredentialConfigurationTypeGetEncryptingKey)
 	updateCredential = n0(id.KeyCredentialConfigurationTypeUpdateCredential)
 	deleteCredential = n0(id.KeyCredentialConfigurationTypeDeleteCredential)
 )
@@ -132,7 +137,10 @@ func TestManagedCredentials_Arguments(t *testing.T) {
 		_, sc, bad := credentialCall(t, ctx, s, obj, updateCredential, args...)
 		return sc, bad
 	}
+	// No endpoint has a SecurityPolicy.
 	sc, _ = update("u", []byte("s"), "", ua.SecurityPolicyURIBasic256Sha256)
+	require.Equal(t, ua.StatusBadSecurityPolicyRejected, sc)
+	_, sc, _ = credentialCall(t, ctx, s, obj, getEncryptingKey, "", "")
 	require.Equal(t, ua.StatusBadSecurityPolicyRejected, sc)
 	sc, _ = update("u", "s", "", "")
 	require.Equal(t, ua.StatusBadInvalidArgument, sc)
@@ -182,6 +190,140 @@ func TestManagedCredentials_Arguments(t *testing.T) {
 	require.NotContains(t, slices.Collect(maps.Keys(s.methods)), methodKey(obj, updateCredential))
 }
 
+// TestManagedCredentials_Encrypted: GetEncryptingKey (OPC 10000-12 §8.6.6) and the
+// encrypted secrets of UpdateCredential (§8.6.7, §8.5.6).
+func TestManagedCredentials_Encrypted(t *testing.T) {
+	t.Parallel()
+	const (
+		rsaPolicy, aes = ua.SecurityPolicyURIBasic256Sha256, ua.SecurityPolicyURIAes256Sha256RsaPss
+		p256, p384     = ua.SecurityPolicyURIECCNistP256, ua.SecurityPolicyURIECCNistP384
+	)
+	p, err := testpki.Get()
+	require.NoError(t, err)
+	client, stranger := p.ECC.Client[testpki.CurveP256], p.ECC.Stranger
+	var saveErr error
+	opts := []Option{EndPoint("localhost", 0), Certificate(p.ServerCert), PrivateKey(p.ServerKey),
+		ApplicationIdentity(p.ECC.Server[testpki.CurveP256].Cert, p.ECC.Server[testpki.CurveP256].Key),
+		EnableSecurity(rsaPolicy, ua.MessageSecurityModeSign), EnableSecurity(rsaPolicy, ua.MessageSecurityModeSignAndEncrypt),
+		EnableSecurity(aes, ua.MessageSecurityModeSignAndEncrypt), EnableSecurity(p256, ua.MessageSecurityModeSignAndEncrypt),
+		EnableSecurity(p384, ua.MessageSecurityModeSignAndEncrypt),
+		WithPubSub(nil), WithAccessController(NewRBACAccessController(nil)),
+		WithManagedKeyCredentials(func(context.Context, []KeyCredential) error { return saveErr },
+			KeyCredential{Name: "c", KeyCredential: pubsub.KeyCredential{ResourceURI: "urn:r", ProfileURI: "urn:p", EndpointURLs: []string{"mqtts://b"}}})}
+	newServer := func(more ...Option) (*Server, *credential, context.Context) {
+		s, err := New(append(slices.Clone(opts), more...)...)
+		require.NoError(t, err)
+		cleanup.Register(t, func() { _ = s.Close() })
+		require.NoError(t, s.BuildPubSubModel())
+		ctx, _ := adminCtx(s)
+		return s, s.cfg.keyCredentials.creds[0], ctx
+	}
+	s, c, ctx := newServer(WithClientTrustList(&ua.TrustListDataType{TrustedCertificates: [][]byte{client.Cert}}))
+	obj := c.comp.obj.ID()
+	key := func(requested string) (string, []byte) {
+		t.Helper()
+		out, sc, _ := credentialCall(t, ctx, s, obj, getEncryptingKey, "", requested)
+		require.Equal(t, ua.StatusOK, sc)
+		return out[1].Value().(string), out[0].Value().([]byte)
+	}
+	// nistP384 has no certificate; the strongest one is the default, the one of
+	// the channel comes before it, and that of the caller before both.
+	policy, _ := key("")
+	require.Equal(t, p256, policy)
+	mc, _ := MethodCallerFromContext(ctx)
+	mc.SecurityPolicyURI = rsaPolicy
+	for _, requested := range []string{"", p384, ua.SecurityPolicyURINone, "x"} {
+		policy, pub := key(requested)
+		require.Equal(t, rsaPolicy, policy)
+		require.Equal(t, p.ServerCert, pub)
+	}
+	policy, _ = key(aes)
+	require.Equal(t, aes, policy)
+	_, sc, bad := credentialCall(t, ctx, s, obj, getEncryptingKey, "\xff", "")
+	require.Equal(t, ua.StatusBadInvalidArgument, sc)
+	require.Equal(t, []int{0}, bad)
+	_, sc, _ = credentialCall(t, ctx, s, obj, getEncryptingKey, int32(1), "")
+	require.Equal(t, ua.StatusBadInvalidArgument, sc)
+
+	nonce := bytes.Repeat([]byte{1}, 32)
+	update := func(secret []byte, thumb, policy string) (ua.StatusCode, []int) {
+		_, sc, bad := credentialCall(t, ctx, s, obj, updateCredential, "u", secret, thumb, policy)
+		return sc, bad
+	}
+	refused := func(want ua.StatusCode, args []int, secret []byte, thumb, policy string) {
+		t.Helper()
+		sc, bad := update(secret, thumb, policy)
+		require.Equal(t, want, sc)
+		require.Equal(t, args, bad)
+		require.NotEqual(t, "no", s.KeyCredentials("urn:r")[0].Secret)
+	}
+	rsaSecret := func(policy, secret string) []byte {
+		data, err := uapolicy.EncryptRSASecret(policy, p.ServerCert, nonce, []byte(secret), time.Now())
+		require.NoError(t, err)
+		return data
+	}
+	thumb := strings.ToUpper(thumbprint(p.ServerCert))
+	sc, _ = update(rsaSecret(aes, "s1"), thumb, aes)
+	require.Equal(t, ua.StatusOK, sc)
+	require.Equal(t, "s1", s.KeyCredentials("urn:r")[0].Secret)
+	for _, th := range []string{"", thumbprint(p.ClientCert)} {
+		refused(ua.StatusBadCertificateInvalid, nil, rsaSecret(aes, "no"), th, aes)
+	}
+	refused(ua.StatusBadInvalidArgument, []int{1}, rsaSecret(aes, "no"), thumb, rsaPolicy)
+	refused(ua.StatusBadInvalidArgument, []int{1}, rsaSecret(aes, "no"), thumbprint(p.ECC.Server[testpki.CurveP256].Cert), aes)
+	refused(ua.StatusBadInvalidArgument, []int{1}, []byte("no"), thumb, aes)
+	refused(ua.StatusBadInvalidArgument, []int{1}, rsaSecret(aes, "no\x00"), thumb, aes)
+	for _, pol := range []string{p384, ua.SecurityPolicyURINone, ua.SecurityPolicyURIBasic256, "x"} {
+		refused(ua.StatusBadSecurityPolicyRejected, nil, []byte("no"), thumb, pol)
+	}
+
+	eccSecret := func(by *testpki.Identity, pub []byte, secret string) []byte {
+		data, err := uapolicy.EncryptSecret(p256, by.Key, by.Cert, pub, nonce, []byte(secret), time.Now())
+		require.NoError(t, err)
+		return data
+	}
+	_, old := key(p256)
+	_, pub := key(p256)
+	data := eccSecret(client, pub, "s2")
+	refused(ua.StatusBadInvalidArgument, []int{2}, data, thumb, p256)
+	sc, _ = update(data, "", p256)
+	require.Equal(t, ua.StatusOK, sc)
+	require.Equal(t, "s2", s.KeyCredentials("urn:r")[0].Secret)
+	refused(ua.StatusBadInvalidArgument, []int{1}, data, "", p256) // one secret for a key
+	key(p256)
+	refused(ua.StatusBadInvalidArgument, []int{1}, eccSecret(client, old, "no"), "", p256)
+	_, pub = key(p256)
+	refused(ua.StatusBadCertificateInvalid, nil, eccSecret(stranger, pub, "no"), "", p256)
+	_, pub = key(p256)
+	noCert := *client
+	noCert.Cert = nil
+	refused(ua.StatusBadCertificateInvalid, nil, eccSecret(&noCert, pub, "no"), "", p256)
+	c.key, err = uapolicy.NewEphemeralKey(p384) // of another policy
+	require.NoError(t, err)
+	refused(ua.StatusBadInvalidArgument, []int{1}, data, "", p256)
+	_, sc = c.newKey(rsaPolicy)
+	require.Equal(t, ua.StatusBadInternalError, sc)
+
+	s.mu.Lock()
+	get := s.methods[methodKey(obj, getEncryptingKey)]
+	s.mu.Unlock()
+	key(p256)
+	_, sc, _ = credentialCall(t, ctx, s, obj, deleteCredential)
+	require.Equal(t, ua.StatusOK, sc)
+	require.Nil(t, c.key)
+	_, sc = get(ctx, obj, getEncryptingKey, []*ua.Variant{ua.MustVariant(""), ua.MustVariant("")})
+	require.Equal(t, ua.StatusBadNodeIDUnknown, sc)
+
+	// Nobody to validate the signing certificate of an ECC secret.
+	s, c, ctx = newServer()
+	obj = c.comp.obj.ID()
+	policy, _ = key(p256)
+	require.Equal(t, aes, policy)
+	refused(ua.StatusBadSecurityPolicyRejected, nil, data, "", p256)
+	saveErr = errors.New("disk")
+	refused(ua.StatusBadInternalError, nil, rsaSecret(aes, "no"), thumb, aes)
+}
+
 // TestManagedCredentials_Caller: the handlers refuse who is not SecurityAdmin, a
 // channel that is not encrypted and a call without a Session, whatever the
 // AccessController.
@@ -205,6 +347,8 @@ func TestManagedCredentials_Caller(t *testing.T) {
 		_, sc, _ = credentialCall(t, ctx, s, obj, updateCredential, "u", []byte("s"), "", "")
 		require.Equal(t, want, sc)
 		_, sc, _ = credentialCall(t, ctx, s, obj, deleteCredential)
+		require.Equal(t, want, sc)
+		_, sc, _ = credentialCall(t, ctx, s, obj, getEncryptingKey, "u", "")
 		require.Equal(t, want, sc)
 	}
 	require.Equal(t, "s3cret", s.KeyCredentials("urn:r")[0].Secret)
@@ -261,6 +405,12 @@ func TestManagedCredentials_Audit(t *testing.T) {
 			require.Nil(t, v.Value())
 		}
 	}
+
+	_, sc, _ = credentialCall(t, ctx, s, obj, getEncryptingKey, "plant", "")
+	require.Equal(t, ua.StatusBadSecurityPolicyRejected, sc)
+	evs = audits(id.AuditUpdateMethodEventType)
+	require.Equal(t, "GetEncryptingKey of c", strings.SplitN(auditMessage(evs[0]), ":", 2)[0][:21])
+	require.Nil(t, fieldOf(evs[0], "ResourceUri"))
 
 	_, sc, _ = credentialCall(t, ctx, s, obj, deleteCredential)
 	require.Equal(t, ua.StatusOK, sc)

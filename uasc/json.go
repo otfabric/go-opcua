@@ -58,18 +58,38 @@ const (
 	webSocketIdleTimeout = 30 * time.Second
 )
 
-// EncodeServiceMessageJSON encodes a service request or response as a JSON
-// message (Part 6 §5.4.9) in the compact form. With namespaces, the
-// NamespaceArray of the server, the NodeIds of namespaces other than 0 are
-// written with their namespace URI (Part 6 §5.4.2.10).
+// JSONCodec encodes and decodes JSON messages (Part 6 §5.4.9).
+type JSONCodec struct {
+	// Namespaces is the NamespaceArray of the server: NodeIds of namespaces other
+	// than 0 have their namespace URI (Part 6 §5.4.2.10).
+	Namespaces []string
+	// Encodings maps the DataTypes and encodings of the ExtensionObjects without
+	// a Go type (see [ua.WithDataTypeEncodings]); nil: those of Go types only.
+	Encodings ua.DataTypeEncodings
+
+	types func(*ua.NodeID) *ua.DynamicTypes
+}
+
+// EncodeServiceMessageJSON encodes a message as [JSONCodec.Encode] does.
 func EncodeServiceMessageJSON(v any, namespaces []string) ([]byte, error) {
+	return (&JSONCodec{Namespaces: namespaces}).Encode(v)
+}
+
+// Encode encodes a service request or response as a JSON message (Part 6
+// §5.4.9) in the compact form.
+func (c *JSONCodec) Encode(v any) ([]byte, error) {
 	if ua.ServiceTypeID(v) == 0 {
 		return nil, fmt.Errorf("%w: %T", errors.ErrUnknownService, v)
 	}
-	return ua.EncodeJSON(ua.NewExtensionObject(v), ua.WithNamespaceArray(namespaces))
+	return ua.EncodeJSON(ua.NewExtensionObject(v), ua.WithNamespaceArray(c.Namespaces), ua.WithDataTypeEncodings(c.Encodings))
 }
 
-// DecodeServiceMessageJSON decodes a JSON message (Part 6 §5.4.9) into the
+// DecodeServiceMessageJSON decodes a message as [JSONCodec.Decode] does.
+func DecodeServiceMessageJSON(b []byte, namespaces []string) (any, error) {
+	return (&JSONCodec{Namespaces: namespaces}).Decode(b)
+}
+
+// Decode decodes a JSON message (Part 6 §5.4.9) into the
 // service request or response it holds. It accepts the compact and verbose
 // forms of OPC UA 1.05 and the form of 1.04. namespaces is the NamespaceArray
 // the namespace URIs of NodeIds are looked up in. The errors wrap
@@ -81,9 +101,9 @@ func EncodeServiceMessageJSON(v any, namespaces []string) ([]byte, error) {
 // left out is nil. The message is therefore completed the way the UA Binary
 // decoder fills in every field, by passing it through UA Binary, so that the
 // services see the same message whatever the encoding.
-func DecodeServiceMessageJSON(b []byte, namespaces []string) (any, error) {
+func (c *JSONCodec) Decode(b []byte) (any, error) {
 	var x *ua.ExtensionObject
-	if err := ua.DecodeJSON(b, &x, ua.WithNamespaceArray(namespaces)); err != nil {
+	if err := ua.DecodeJSON(b, &x, ua.WithNamespaceArray(c.Namespaces), ua.WithDataTypeEncodings(c.Encodings), ua.WithDynamicTypes(c.types)); err != nil {
 		return nil, err
 	}
 	if x == nil || x.Value == nil {

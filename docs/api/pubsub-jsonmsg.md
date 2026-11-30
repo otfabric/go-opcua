@@ -269,6 +269,8 @@ type DecodeOptions struct {
 	// NamespaceArray is the array the NamespaceIndexes of the decoded
 	// values are of, as in [EncodeOptions].
 	NamespaceArray []string
+	// Encodings is that of [EncodeOptions].
+	Encodings ua.DataTypeEncodings
 
 	// DataSetWriterID is used for DataSetMessages that carry no
 	// DataSetWriterId (the subscriber knows the writer from the topic).
@@ -297,6 +299,11 @@ type EncodeOptions struct {
 	// Namespaces of the DataSetMetaData, if it has any. The indexes in a
 	// DataSetMetaData with Namespaces are always of these.
 	NamespaceArray []string
+	// Encodings maps the DataTypes and encodings of the ExtensionObjects
+	// without a Go type (see [ua.WithDataTypeEncodings]), after the
+	// StructureDescriptions of the DataSetMetaData. It is used with a
+	// NamespaceArray, whose NamespaceIndexes its NodeIds have.
+	Encodings ua.DataTypeEncodings
 	// MetaData, if set, supplies the field names of fields whose Name is
 	// empty (by their Index) and the types of the Verbose encoding.
 	MetaData message.MetaDataLookup

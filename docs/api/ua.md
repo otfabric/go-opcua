@@ -345,7 +345,7 @@ func RegisterDataTypeInfo(v interface{}, info DataTypeInfo)
 
 RegisterDataTypeInfo attaches JSON/XML metadata to a structure type that is (or will be) registered with [RegisterExtensionObject](#func-registerextensionobject). v is a pointer to the structure, exactly as passed to RegisterExtensionObject.
 
-Without it a custom structure still round-trips through [EncodeJSON](#func-encodejson) and [EncodeXML](#func-encodexml): fields are named after the Go fields (or their \`opcua:"Name"\` struct tag) and the body is identified by the NodeId passed to RegisterExtensionObject. Registering the DataType NodeId is what makes the documents portable to other stacks.
+Without it a custom structure still round-trips through [EncodeJSON](#func-encodejson) and [EncodeXML](#func-encodexml): fields are named after the Go fields (or their \`opcua:"Name"\` struct tag) and the body is identified by the NodeId passed to RegisterExtensionObject, in JSON by its DataType if [WithDataTypeEncodings](#func-withdatatypeencodings) knows it. Registering the DataType NodeId is what makes the documents portable to other stacks.
 
 A field with the tag \`opcua:"Name,optional"\` or \`opcua:",optional"\` is an optional field (OPC 10000-6 §5.3.6, §5.4.7). It is absent when it is nil, or zero if its type has no nil; use a pointer, such as \*int32, to tell a present zero from an absent field. The tag and Union say nothing about the binary encoding, which the type has to implement itself ([BinaryEncoder](#type-binaryencoder)).
 
@@ -731,6 +731,24 @@ type CodecOption func(*codecOptions)
 
 CodecOption configures [EncodeJSON](#func-encodejson), [DecodeJSON](#func-decodejson), [EncodeXML](#func-encodexml) and [DecodeXML](#func-decodexml).
 
+#### func WithDataTypeEncodings
+
+```go
+func WithDataTypeEncodings(e DataTypeEncodings) CodecOption
+```
+
+WithDataTypeEncodings lets [EncodeJSON](#func-encodejson) and [DecodeJSON](#func-decodejson) map the TypeID of an ExtensionObject to the DataType that is its UaTypeId in JSON, and back, for the types no Go type with a DataTypeID is registered for (see [RegisterDataTypeInfo](#func-registerdatatypeinfo)). A TypeID that e does not know stays what it is.
+
+#### func WithDynamicTypes
+
+```go
+func WithDynamicTypes(types func(dataTypeID *NodeID) *DynamicTypes) CodecOption
+```
+
+WithDynamicTypes makes [DecodeJSON](#func-decodejson) decode the JSON body of an ExtensionObject of a DataType without a Go type (OPC 10000-6 §5.4.2.16), an error otherwise, with the set types returns for that DataType. The Value is a [\*DynamicStructure](#type-dynamicstructure) and the TypeId that of the Default Binary encoding. A DataType the set does not have as a Structure with a DefaultEncodingId, or for which types returns nil, stays an error. A binary body in the JSON (UaEncoding 1) whose UaTypeId is such a DataType gets the TypeId of its Default Binary encoding; it is not decoded. A Go type that is registered with that encoding comes first.
+
+A field that the Compact form leaves out has its default value, but for a mandatory array, which is nil.
+
 #### func WithIndent
 
 ```go
@@ -796,6 +814,22 @@ func WithoutXMLNamespace() CodecOption
 ```
 
 WithoutXMLNamespace makes [EncodeXML](#func-encodexml) omit the xmlns declaration of [http://opcfoundation.org/UA/2008/02/Types.xsd](http://opcfoundation.org/UA/2008/02/Types.xsd) on the outermost element, for documents that are embedded in an element which already declares it.
+
+### type DataTypeEncodings
+
+```go
+type DataTypeEncodings interface {
+	// DataTypeOf returns the DataType of a DataTypeEncoding Node, nil if it
+	// is none that is known.
+	DataTypeOf(encodingID *NodeID) *NodeID
+	// EncodingOf returns the "Default Binary" DataTypeEncoding Node of a
+	// DataType, or its "Default XML" one for [ExtensionObjectXML]; nil if it
+	// is none that is known.
+	EncodingOf(dataTypeID *NodeID, encodingMask byte) *NodeID
+}
+```
+
+DataTypeEncodings are the HasEncoding References of an address space (OPC 10000-3 §5.8.3), from a DataType to its DataTypeEncoding Nodes. The NodeIds are those of the values that are encoded or decoded.
 
 ### type DataTypeInfo
 
@@ -1107,7 +1141,7 @@ Add adds the DataType t to the set, or replaces the DataType with its NodeId. A 
 func (s *DynamicTypes) DecodeExtensionObject(eo *ExtensionObject) error
 ```
 
-DecodeExtensionObject decodes the binary body of eo, which the binary decoder kept in RawBody because no Go type is registered for its TypeId (the JSON and XML decoders keep a binary body as a \[]byte Value), with the Structure of the set whose DefaultEncodingId is the TypeId, and sets Value to the [\*DynamicStructure](#type-dynamicstructure). It does nothing for an ExtensionObject that has a Value. An ExtensionObject of a type the set does not have, or whose body does not match the definition, is left as it is and the error says why: StatusBadDataTypeIDUnknown or StatusBadDecodingError.
+DecodeExtensionObject decodes the binary body of eo, which the binary decoder kept in RawBody because no Go type is registered for its TypeId (the JSON and XML decoders keep a binary body as a \[]byte Value), with the Structure of the set whose DefaultEncodingId is the TypeId, and sets Value to the [\*DynamicStructure](#type-dynamicstructure). The TypeId is the DataType if eo is from a JSON message whose DataType was not known (OPC 10000-6 §5.4.2.16); it gets the DefaultEncodingId. It does nothing for an ExtensionObject that has a Value. An ExtensionObject of a type the set does not have, or whose body does not match the definition, is left as it is and the error says why: StatusBadDataTypeIDUnknown or StatusBadDecodingError.
 
 #### func (DynamicTypes) New
 

@@ -273,13 +273,13 @@ func (p *PubSub) receiveOn(c *connection, gen uint64, m *transport.Message, std 
 	}
 	reasm := c.reasm
 	if rc != nil {
-		if encErr == nil && (probe || isActionMessage(enc, m)) {
+		if encErr == nil && (probe || rc.auth == (brokerAuth{}) && isActionMessage(enc, m)) {
 			return // for the Address of a connection
 		}
 		reasm = rc.reasm
 	}
 	if encErr == nil && !probe && isActionMessage(enc, m) {
-		p.receiveAction(c, gen, enc, m, false)
+		p.receiveAction(c, gen, enc, m, rc, false)
 		return
 	}
 	if rc == nil && encErr == nil && !probe && isActionMetaData(enc, m) && p.receiveActionMetaData(c, gen, enc, m) {
@@ -491,8 +491,8 @@ func (p *PubSub) receiveOn(c *connection, gen uint64, m *transport.Message, std 
 		// An action message isActionMessage did not recognise: a JSON
 		// MessageType beyond the bytes it looks at or escaped, or an
 		// MQTT 5.0 message type that says otherwise.
-		if rc == nil {
-			p.receiveAction(c, gen, enc, m, true)
+		if rc == nil || rc.auth != (brokerAuth{}) {
+			p.receiveAction(c, gen, enc, m, rc, true)
 		}
 		return
 	}

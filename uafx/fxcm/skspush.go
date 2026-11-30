@@ -85,12 +85,12 @@ func (m *Manager) keyPushServer() SecurityKeyPushServer {
 
 // checkTarget checks a PubSubKeyPushTarget of a set: an ApplicationUri and
 // an EndpointUrl, at least three keys (OPC 10000-14 §6.2.12.3: "The minimum
-// setting for this is three"), a RetryInterval the SKS can take. Library
-// interpretation: AddPushTarget has no argument for the
-// PushTargetProperties (§8.7.2), and a PushTargetFolder needs the folder
-// Methods of §8.7.4; a target with any of them is Bad_NotSupported rather
-// than added without them.
-func checkTarget(t *ua.PubSubKeyPushTargetDataType) error {
+// setting for this is three"), a RetryInterval the SKS can take, and no folder or
+// property without a name. Library interpretation: AddPushTarget has no argument
+// for the PushTargetProperties (§8.7.2); a target with them, or with a
+// PushTargetFolder, for a SecurityKeyServer that does not take them (folders,
+// properties) is Bad_NotSupported rather than added without them.
+func checkTarget(t *ua.PubSubKeyPushTargetDataType, folders, properties bool) error {
 	switch {
 	case t == nil || t.ApplicationURI == "" || t.EndpointURL == "":
 		return configError(ua.StatusBadConfigurationError, "a PubSubKeyPushTarget without an ApplicationUri or EndpointUrl")
@@ -98,7 +98,11 @@ func checkTarget(t *ua.PubSubKeyPushTargetDataType) error {
 		return configError(ua.StatusBadConfigurationError, "the RequestedKeyCount %d of the PubSubKeyPushTarget %q (OPC 10000-14 §6.2.12.3)", t.RequestedKeyCount, t.ApplicationURI)
 	case math.IsNaN(t.RetryInterval) || t.RetryInterval <= 0 || t.RetryInterval > float64(math.MaxInt64/int64(time.Millisecond)):
 		return configError(ua.StatusBadConfigurationError, "the RetryInterval %v of the PubSubKeyPushTarget %q", t.RetryInterval, t.ApplicationURI)
-	case len(t.PushTargetFolder) > 0, len(t.PushTargetProperties) > 0:
+	case slices.Contains(t.PushTargetFolder, ""):
+		return configError(ua.StatusBadConfigurationError, "a PushTargetFolder of the PubSubKeyPushTarget %q without a name", t.ApplicationURI)
+	case slices.ContainsFunc(t.PushTargetProperties, noKey):
+		return configError(ua.StatusBadConfigurationError, "a property of the PubSubKeyPushTarget %q without a key", t.ApplicationURI)
+	case len(t.PushTargetFolder) > 0 && !folders, len(t.PushTargetProperties) > 0 && !properties:
 		return configError(ua.StatusBadNotSupported, "the PubSubKeyPushTarget %q has a PushTargetFolder or PushTargetProperties", t.ApplicationURI)
 	}
 	return nil
@@ -113,12 +117,15 @@ func userToken(t *ua.PubSubKeyPushTargetDataType) *ua.UserTokenPolicy {
 	return t.UserTokenType
 }
 
-// AddPushTarget implements SecurityKeyPushServer.
+// AddPushTarget implements SecurityKeyPushServer. The PushTargetFolder and the
+// PushTargetProperties are those of the target of the KeyPusher (Part 81 E.5: an
+// internal SKS "might use any internal method"); one it has is that of t if it has
+// the parameters, the folder and, where t has any, the properties of t.
 func (l *LocalSKS) AddPushTarget(_ context.Context, _ uafx.SecurityKeyServerAddress, t *ua.PubSubKeyPushTargetDataType) (created bool, connected []string, err error) {
 	if l.KeyPusher == nil {
 		return false, nil, errNoPush
 	}
-	if err := checkTarget(t); err != nil {
+	if err := checkTarget(t, true, true); err != nil {
 		return false, nil, err
 	}
 	want := security.PushTarget{
@@ -128,6 +135,8 @@ func (l *LocalSKS) AddPushTarget(_ context.Context, _ uafx.SecurityKeyServerAddr
 		UserTokenType:     userToken(t),
 		RequestedKeyCount: t.RequestedKeyCount,
 		RetryInterval:     time.Duration(t.RetryInterval * float64(time.Millisecond)),
+		Folder:            t.PushTargetFolder,
+		Properties:        t.PushTargetProperties,
 	}
 	err = l.KeyPusher.AddPushTarget(want)
 	created = err == nil
@@ -151,7 +160,8 @@ func (l *LocalSKS) AddPushTarget(_ context.Context, _ uafx.SecurityKeyServerAddr
 func sameTarget(a, b security.PushTarget) bool {
 	return a.EndpointURL == b.EndpointURL && a.SecurityPolicyURI == b.SecurityPolicyURI &&
 		*a.UserTokenType == *b.UserTokenType && a.RequestedKeyCount == b.RequestedKeyCount &&
-		a.RetryInterval == b.RetryInterval && slices.Equal(a.Folder, b.Folder)
+		a.RetryInterval == b.RetryInterval && slices.Equal(a.Folder, b.Folder) &&
+		(len(b.Properties) == 0 || sameElements(a.Properties, b.Properties))
 }
 
 // DisconnectSecurityGroups implements SecurityKeyPushServer.
@@ -180,10 +190,10 @@ func (l *LocalSKS) RemovePushTarget(_ context.Context, _ uafx.SecurityKeyServerA
 }
 
 // AddPushTarget implements SecurityKeyPushServer: AddPushTarget of
-// PublishSubscribe.KeyPushTargets and ConnectSecurityGroups of the target,
+// PublishSubscribe.KeyPushTargets, or of the PushTargetFolder in it, and ConnectSecurityGroups of the target,
 // in one session.
 func (r *RemoteSKS) AddPushTarget(ctx context.Context, sks uafx.SecurityKeyServerAddress, t *ua.PubSubKeyPushTargetDataType) (created bool, connected []string, err error) {
-	if err := checkTarget(t); err != nil {
+	if err := checkTarget(t, true, false); err != nil {
 		return false, nil, err
 	}
 	s, err := r.dial(ctx, sks)
@@ -191,6 +201,10 @@ func (r *RemoteSKS) AddPushTarget(ctx context.Context, sks uafx.SecurityKeyServe
 		return false, nil, err
 	}
 	defer func() { _ = s.Close(context.WithoutCancel(ctx)) }()
+	folder, err := folderNode(ctx, s, id.PublishSubscribeKeyPushTargets, t.PushTargetFolder)
+	if err != nil {
+		return false, nil, err
+	}
 	in := uamethod.PubSubKeyPushTargetFolderTypeAddPushTargetInput{
 		ApplicationURI:    t.ApplicationURI,
 		EndpointURL:       t.EndpointURL,
@@ -199,7 +213,7 @@ func (r *RemoteSKS) AddPushTarget(ctx context.Context, sks uafx.SecurityKeyServe
 		RequestedKeyCount: t.RequestedKeyCount,
 		RetryInterval:     t.RetryInterval,
 	}
-	res, err := callSKS(ctx, s, id.PublishSubscribeKeyPushTargets, id.PublishSubscribeKeyPushTargetsAddPushTarget, in.Pack())
+	res, err := callFolder(ctx, s, folder, id.PublishSubscribeKeyPushTargets, id.PublishSubscribeKeyPushTargetsAddPushTarget, id.PubSubKeyPushTargetFolderTypeAddPushTarget, in.Pack())
 	if err != nil {
 		return false, nil, fmt.Errorf("fxcm: AddPushTarget %q: %w", t.ApplicationURI, err)
 	}
@@ -211,6 +225,11 @@ func (r *RemoteSKS) AddPushTarget(ctx context.Context, sks uafx.SecurityKeyServe
 	var out uamethod.PubSubKeyPushTargetFolderTypeAddPushTargetOutput
 	if out.Unpack(res.OutputArguments) != nil || out.PushTargetID == nil {
 		return created, nil, fmt.Errorf("fxcm: AddPushTarget %q: %w", t.ApplicationURI, ua.StatusBadUnexpectedError)
+	}
+	if !created && len(t.PushTargetFolder) > 0 {
+		if err := inFolder(ctx, s, out.PushTargetID, folder); err != nil {
+			return false, nil, err
+		}
 	}
 	var nodes []*ua.NodeID
 	for _, g := range t.SecurityGroups {
@@ -260,32 +279,35 @@ func groupResults(res *ua.CallMethodResult, out interface{ Unpack([]*ua.Variant)
 
 // targetNode is the NodeId of the push target with the ApplicationUri, nil
 // when the SKS has none: "The ApplicationUri is used as name of the
-// resulting PubSubKeyPushTarget object" (OPC 10000-14 §8.7.2). The targets
-// the Manager adds have no PushTargetFolder (checkTarget).
-func targetNode(ctx context.Context, s Session, applicationURI string) (*ua.NodeID, error) {
-	res, err := s.Browse(ctx, &ua.BrowseRequest{NodesToBrowse: []*ua.BrowseDescription{{
-		NodeID: ua.NewNumericNodeID(0, id.PublishSubscribeKeyPushTargets), BrowseDirection: ua.BrowseDirectionForward,
-		ReferenceTypeID: ua.NewNumericNodeID(0, id.HierarchicalReferences), IncludeSubtypes: true,
-		NodeClassMask: uint32(ua.NodeClassObject), ResultMask: uint32(ua.BrowseResultMaskBrowseName),
-	}}})
-	switch {
-	case err != nil:
-		return nil, fmt.Errorf("fxcm: Browse of KeyPushTargets: %w", err)
-	case len(res.Results) != 1 || res.Results[0] == nil:
-		return nil, fmt.Errorf("fxcm: Browse of KeyPushTargets: %w", ua.StatusBadUnexpectedError)
-	case bad(res.Results[0].StatusCode):
-		return nil, fmt.Errorf("fxcm: Browse of KeyPushTargets: %w", res.Results[0].StatusCode)
-	}
-	for _, ref := range res.Results[0].References {
-		if n := nodeids.Target(ref); n != nil && ref.BrowseName != nil && ref.BrowseName.Name == applicationURI {
-			return n, nil
+// resulting PubSubKeyPushTarget object" (OPC 10000-14 §8.7.2). It is in
+// KeyPushTargets or one of its folders, which organize others (§8.7.1). Two with
+// the name are an error: one may not be the Manager's.
+func targetNode(ctx context.Context, s Session, applicationURI string) (target, folder *ua.NodeID, err error) {
+	organizes := ua.NewNumericNodeID(0, id.Organizes)
+	folders := []*ua.NodeID{ua.NewNumericNodeID(0, id.PublishSubscribeKeyPushTargets)}
+	for i := 0; i < len(folders); i++ {
+		refs, err := browseSKS(ctx, s, folders[i], ua.BrowseDirectionForward, id.HierarchicalReferences)
+		if i > 0 && errors.Is(err, ua.StatusBadNodeIDUnknown) {
+			continue // removed meanwhile
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, ref := range refs {
+			switch n := nodeids.Target(ref); {
+			case organizes.Equal(ref.ReferenceTypeID):
+				if !slices.ContainsFunc(folders, n.Equal) {
+					folders = append(folders, n)
+				}
+			case ref.BrowseName.Name != applicationURI:
+			case target != nil:
+				return nil, nil, fmt.Errorf("fxcm: the SKS has two PubSubKeyPushTargets %q: %w", applicationURI, ua.StatusBadTooManyMatches)
+			default:
+				target, folder = n, folders[i]
+			}
 		}
 	}
-	if len(res.Results[0].ContinuationPoint) > 0 {
-		// Not all of them: the target may be among the others.
-		return nil, fmt.Errorf("fxcm: Browse of KeyPushTargets: %w", ua.StatusBadTooManyMatches)
-	}
-	return nil, nil
+	return target, folder, nil
 }
 
 // DisconnectSecurityGroups implements SecurityKeyPushServer.
@@ -295,7 +317,7 @@ func (r *RemoteSKS) DisconnectSecurityGroups(ctx context.Context, sks uafx.Secur
 		return err
 	}
 	defer func() { _ = s.Close(context.WithoutCancel(ctx)) }()
-	target, err := targetNode(ctx, s, applicationURI)
+	target, _, err := targetNode(ctx, s, applicationURI)
 	if err != nil || target == nil {
 		return err
 	}
@@ -337,12 +359,12 @@ func (r *RemoteSKS) RemovePushTarget(ctx context.Context, sks uafx.SecurityKeySe
 		return err
 	}
 	defer func() { _ = s.Close(context.WithoutCancel(ctx)) }()
-	target, err := targetNode(ctx, s, applicationURI)
+	target, folder, err := targetNode(ctx, s, applicationURI)
 	if err != nil || target == nil {
 		return err
 	}
 	in := uamethod.PubSubKeyPushTargetFolderTypeRemovePushTargetInput{PushTargetID: target}
-	res, err := callSKS(ctx, s, id.PublishSubscribeKeyPushTargets, id.PublishSubscribeKeyPushTargetsRemovePushTarget, in.Pack())
+	res, err := callFolder(ctx, s, folder, id.PublishSubscribeKeyPushTargets, id.PublishSubscribeKeyPushTargetsRemovePushTarget, id.PubSubKeyPushTargetFolderTypeRemovePushTarget, in.Pack())
 	switch {
 	case err != nil:
 		return fmt.Errorf("fxcm: RemovePushTarget %q: %w", applicationURI, err)

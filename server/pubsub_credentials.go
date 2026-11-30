@@ -17,6 +17,7 @@ import (
 	"github.com/otfabric/go-opcua/internal/mqtt"
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uapolicy"
 )
 
 // KeyCredential is a KeyCredential of a server with the Name of its
@@ -47,6 +48,8 @@ type credential struct {
 	comp   *psComp
 	// statusNode is the ServiceStatus Property.
 	statusNode *ua.NodeID
+	// key is the last ephemeral key of GetEncryptingKey, guarded by change.
+	key *uapolicy.EphemeralKey
 }
 
 // WithKeyCredentials sets the KeyCredentials of the server for the brokers of

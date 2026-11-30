@@ -646,7 +646,7 @@ LocalSKS is a SecurityKeyServer of a KeyService in the process of the Connection
 func (l *LocalSKS) AddPushTarget(_ context.Context, _ uafx.SecurityKeyServerAddress, t *ua.PubSubKeyPushTargetDataType) (created bool, connected []string, err error)
 ```
 
-AddPushTarget implements SecurityKeyPushServer.
+AddPushTarget implements SecurityKeyPushServer. The PushTargetFolder and the PushTargetProperties are those of the target of the KeyPusher (Part 81 E.5: an internal SKS "might use any internal method"); one it has is that of t if it has the parameters, the folder and, where t has any, the properties of t.
 
 #### func (LocalSKS) AddSecurityGroup
 
@@ -1342,7 +1342,7 @@ type RemoteSKS struct {
 }
 ```
 
-RemoteSKS is a SecurityKeyServer reached with Dialer, always with SecurityMode SignAndEncrypt (§9.3), the SecurityPolicyUri and the ServerUri of the set: AddSecurityGroup and RemoveSecurityGroup of PublishSubscribe.SecurityGroups, GetSecurityGroup of PublishSubscribe (OPC 10000-14 §8.5.2, §8.5.3, §8.3.3), one session per operation. The identity of the Dialer must be allowed to configure the SKS.
+RemoteSKS is a SecurityKeyServer reached with Dialer, always with SecurityMode SignAndEncrypt (§9.3), the SecurityPolicyUri and the ServerUri of the set: AddSecurityGroup and RemoveSecurityGroup of PublishSubscribe.SecurityGroups, GetSecurityGroup of PublishSubscribe (OPC 10000-14 §8.5.2, §8.5.3, §8.3.3), one session per operation. The identity of the Dialer must be allowed to configure the SKS. A SecurityGroup or push target with a folder is added to that folder, which the SKS must have: folders are not added, as RemoveSecurityGroupFolder and RemovePushTargetFolder remove one with all that others added to it (§8.5.5, §8.7.5).
 
 #### func (RemoteSKS) AddPushTarget
 
@@ -1350,7 +1350,7 @@ RemoteSKS is a SecurityKeyServer reached with Dialer, always with SecurityMode S
 func (r *RemoteSKS) AddPushTarget(ctx context.Context, sks uafx.SecurityKeyServerAddress, t *ua.PubSubKeyPushTargetDataType) (created bool, connected []string, err error)
 ```
 
-AddPushTarget implements SecurityKeyPushServer: AddPushTarget of PublishSubscribe.KeyPushTargets and ConnectSecurityGroups of the target, in one session.
+AddPushTarget implements SecurityKeyPushServer: AddPushTarget of PublishSubscribe.KeyPushTargets, or of the PushTargetFolder in it, and ConnectSecurityGroups of the target, in one session.
 
 #### func (RemoteSKS) AddSecurityGroup
 
@@ -1553,7 +1553,7 @@ type SecurityGroupOptions interface {
 }
 ```
 
-SecurityGroupOptions is optionally implemented by a SecurityKeyServer. If it reports true, its AddSecurityGroup applies the RolePermissions, the GroupProperties and the SecurityGroupFolder of a SecurityGroup (OPC 10000-14 §6.2.12.2), for which the AddSecurityGroup Method has no argument (§8.5.2). A Manager refuses a set whose SecurityGroups have any of them otherwise (Bad\_NotSupported).
+SecurityGroupOptions is optionally implemented by a SecurityKeyServer. If it reports true, its AddSecurityGroup applies the RolePermissions, the GroupProperties and the SecurityGroupFolder of a SecurityGroup (OPC 10000-14 §6.2.12.2), for which the AddSecurityGroup Method has no argument (§8.5.2). A Manager refuses a set whose SecurityGroups have any of them otherwise (Bad\_NotSupported), but for the SecurityGroupFolder with a RemoteSKS, which takes one the SKS has.
 
 ### type SecurityGroupRecord
 

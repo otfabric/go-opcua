@@ -526,6 +526,9 @@ func (e *jsonEncoder) extensionObject(x *ExtensionObject) error {
 	if wireID == nil {
 		wireID = new(ExpandedNodeID)
 	}
+	if !e.legacy() { // 1.04 identifies the body by its encoding node
+		wireID = e.o.dataTypeOf(wireID)
+	}
 
 	// Bodies that are not JSON: an XML element or an opaque binary blob.
 	if ok {
@@ -541,6 +544,9 @@ func (e *jsonEncoder) extensionObject(x *ExtensionObject) error {
 		b, err := body.Encode()
 		if err != nil {
 			return err
+		}
+		if !e.legacy() {
+			wireID = &ExpandedNodeID{NodeID: body.Type.DataTypeID}
 		}
 		o := e.object()
 		typeID(o, wireID)
@@ -586,9 +592,14 @@ func (e *jsonEncoder) extensionObject(x *ExtensionObject) error {
 // of an ExtensionObject whose body is not a JSON structure.
 func (o *jsonObj) encodedBody(encKey, bodyKey string, body []byte, isXML bool) {
 	e := o.e
+	// "A ByteString containing an UA Binary or UA XML encoded Structure" (Table
+	// 40); the XML body of 1.04 is the text.
 	marker, text := "1", ""
 	if isXML {
-		marker, text = "2", string(body)
+		marker = "2"
+	}
+	if isXML && e.legacy() {
+		text = string(body)
 	} else {
 		text = base64.StdEncoding.EncodeToString(body)
 	}

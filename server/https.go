@@ -497,6 +497,12 @@ func (h *httpsServer) handle(ctx context.Context, policy string, body []byte, is
 	return h.vc.serve(ctx, policy, req)
 }
 
+// jsonCodec is the codec of the JSON messages, with the DataTypes and encodings
+// of the address space.
+func (s *Server) jsonCodec() *uasc.JSONCodec {
+	return &uasc.JSONCodec{Namespaces: s.namespaceURIs(), Encodings: dataTypeEncodings{s}}
+}
+
 // decodeDirectRequest decodes the request of a transport without secure
 // conversation, in UA Binary or as a JSON message. A body that is not a
 // request is answered with the ServiceFault it returns instead.
@@ -506,7 +512,7 @@ func (s *Server) decodeDirectRequest(body []byte, isJSON bool) (ua.Request, ua.R
 		err error
 	)
 	if isJSON {
-		v, err = uasc.DecodeServiceMessageJSON(body, s.namespaceURIs())
+		v, err = s.jsonCodec().Decode(body)
 	} else {
 		_, v, err = ua.DecodeService(body)
 	}
@@ -555,7 +561,7 @@ func jsonRequestHandle(body []byte) uint32 {
 func (s *Server) encodeDirectResponse(resp ua.Response, isJSON bool) ([]byte, error) {
 	encode := func(v ua.Response) ([]byte, error) {
 		if isJSON {
-			return uasc.EncodeServiceMessageJSON(v, s.namespaceURIs())
+			return s.jsonCodec().Encode(v)
 		}
 		return uasc.EncodeServiceMessage(v)
 	}

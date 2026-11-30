@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
@@ -38,6 +39,10 @@ import (
 // client cannot resolve or decode keeps its RawBody, as without the
 // option, and never fails the call.
 //
+// The JSON bodies of a server with the UA JSON mappings are decoded as well
+// (OPC 10000-6 §5.4.6 to §5.4.8); a response with one that cannot be decoded
+// is refused, as it is without the option.
+//
 // The first value of a new type costs a Browse of its encoding and a Read
 // and Browse per DataType it uses; the definitions are kept for the
 // lifetime of the client, by namespace URI. Without the option the client
@@ -63,6 +68,15 @@ type dynamicTypes struct {
 	// unknown are the encodings that the server could not resolve in
 	// this namespace table, not asked for again.
 	unknown map[string]bool
+	// current is the view for the JSON messages that are encoded, without mu:
+	// a resolution holds it while it sends requests.
+	current atomic.Pointer[dynamicView]
+}
+
+// dynamicView is the view of a namespace table.
+type dynamicView struct {
+	ns   []string
+	view *ua.DynamicTypes
 }
 
 // opcUANamespace is the URI of namespace 0 (OPC 10000-6 §5.1.12; "0 is
@@ -199,6 +213,7 @@ func (d *dynamicTypes) viewLocked(ns []string) *ua.DynamicTypes {
 	}
 	d.ns, d.view = append([]string(nil), ns...), view
 	d.unknown = map[string]bool{}
+	d.current.Store(&dynamicView{d.ns, view})
 	return view
 }
 
@@ -272,6 +287,79 @@ func (c *Client) decodeResponse(ctx context.Context, v any, resolve bool) {
 	if err := c.decodeDynamic(ctx, v, resolve); err != nil {
 		c.cfg.logger.Debug("dynamic type decoding", "error", err)
 	}
+}
+
+// jsonEncodings are the encodings of the DataTypes resolved so far, for the JSON
+// messages (OPC 10000-6 §5.4.2.16).
+type jsonEncodings struct{ c *Client }
+
+func (e jsonEncodings) view() *ua.DynamicTypes {
+	v := e.c.dynamic().current.Load()
+	if v == nil || !equalStrings(v.ns, e.c.Namespaces()) {
+		return ua.NewDynamicTypes()
+	}
+	return v.view
+}
+
+// DataTypeOf is [ua.DataTypeEncodings].
+func (e jsonEncodings) DataTypeOf(encodingID *ua.NodeID) *ua.NodeID {
+	if t := e.view().TypeByEncoding(encodingID); t != nil {
+		return t.DataTypeID
+	}
+	return nil
+}
+
+// EncodingOf is [ua.DataTypeEncodings].
+func (e jsonEncodings) EncodingOf(dataTypeID *ua.NodeID, encodingMask byte) *ua.NodeID {
+	if t := e.view().Type(dataTypeID); t != nil && encodingMask == ua.ExtensionObjectBinary {
+		if sd, ok := t.Definition.(*ua.StructureDefinition); ok {
+			// "shall be the Default Binary encoding" (OPC 10000-3 §8.48).
+			return sd.DefaultEncodingID
+		}
+	}
+	return nil
+}
+
+// resolvingKey marks the context of the requests of a resolution, which holds
+// the registry.
+type resolvingKey struct{}
+
+// jsonTypes returns the set for the DataType of a JSON body (OPC 10000-6
+// §5.4.2.16: the UaTypeId is the DataType, so there is no encoding to
+// browse), read from the server if the client has not resolved it yet. Unlike a
+// binary body, one it cannot decode cannot be kept: the response is refused.
+func (c *Client) jsonTypes(ctx context.Context, dataTypeID *ua.NodeID) *ua.DynamicTypes {
+	if ctx.Value(resolvingKey{}) != nil {
+		return nil
+	}
+	d := c.dynamic()
+	resolve := c.State() == Connected && !c.publishRecoveryInProgress()
+	if resolve {
+		d.mu.Lock()
+	} else if !d.mu.TryLock() {
+		return nil // as in decodeDynamic
+	}
+	defer d.mu.Unlock()
+	ns := c.Namespaces()
+	view := d.viewLocked(ns)
+	// Not an encoding: the prefix keeps the two apart.
+	key := "DataType " + dataTypeID.String()
+	if !resolve || view.Type(dataTypeID) != nil || view.TypeByEncoding(dataTypeID) != nil || d.unknown[key] {
+		return view
+	}
+	// The values of ctx are those of the request whose response is decoded.
+	rctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	defer context.AfterFunc(ctx, cancel)()
+	err := c.loadDataTypesLocked(rctx, d, ns, []*ua.NodeID{dataTypeID})
+	if err != nil {
+		c.cfg.logger.Debug("dynamic type decoding", "error", err)
+	}
+	var re *requestError
+	if view = d.viewLocked(ns); view.Type(dataTypeID) == nil && !errors.As(err, &re) {
+		d.unknown[key] = true
+	}
+	return view
 }
 
 // maxResolveRounds bounds the resolutions of one decoding: a decoded value
@@ -439,6 +527,7 @@ func collectExtensionObjects(v any, out []*ua.ExtensionObject) []*ua.ExtensionOb
 // DataTypeEncoding Node shall provide the inverse HasEncoding Reference to
 // its DataType" (OPC 10000-3 §5.8.3), and loads them. d.mu is held.
 func (c *Client) resolveEncodingsLocked(ctx context.Context, d *dynamicTypes, ns []string, encodings []*ua.NodeID) error {
+	ctx = context.WithValue(ctx, resolvingKey{}, true)
 	var dataTypes []*ua.NodeID
 	var firstErr error
 	for start := 0; start < len(encodings); start += resolveBatch {
@@ -468,6 +557,9 @@ func (c *Client) resolveEncodingsLocked(ctx context.Context, d *dynamicTypes, ns
 					}
 				}
 			}
+			if target == nil && c.jsonChannel() {
+				target = e // the UaTypeId of a JSON message is the DataType (OPC 10000-6 §5.4.2.16)
+			}
 			if target == nil {
 				d.unknown[e.String()] = true
 				if firstErr == nil {
@@ -490,11 +582,17 @@ func (c *Client) resolveEncodingsLocked(ctx context.Context, d *dynamicTypes, ns
 	// An encoding whose DataType could not be loaded is not asked again.
 	view := d.viewLocked(ns)
 	for _, e := range encodings {
-		if view.TypeByEncoding(e) == nil {
+		if view.TypeByEncoding(e) == nil && view.Type(e) == nil {
 			d.unknown[e.String()] = true
 		}
 	}
 	return firstErr
+}
+
+// jsonChannel reports whether the messages are JSON.
+func (c *Client) jsonChannel() bool {
+	sc := c.SecureChannel()
+	return sc != nil && sc.IsJSON()
 }
 
 // requestError is a request of the resolution that failed: its DataTypes
@@ -530,6 +628,7 @@ type loaded struct {
 // loadDataTypesLocked reads the DataTypes ids and the DataTypes their
 // fields use, and adds them to the cache and the view. d.mu is held.
 func (c *Client) loadDataTypesLocked(ctx context.Context, d *dynamicTypes, ns []string, ids []*ua.NodeID) error {
+	ctx = context.WithValue(ctx, resolvingKey{}, true)
 	view := d.viewLocked(ns)
 	got := map[string]*loaded{}
 	var firstErr error

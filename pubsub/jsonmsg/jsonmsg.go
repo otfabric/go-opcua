@@ -99,6 +99,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/nsindex"
 	"github.com/otfabric/go-opcua/pubsub/message"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -161,6 +162,11 @@ type EncodeOptions struct {
 	// Namespaces of the DataSetMetaData, if it has any. The indexes in a
 	// DataSetMetaData with Namespaces are always of these.
 	NamespaceArray []string
+	// Encodings maps the DataTypes and encodings of the ExtensionObjects
+	// without a Go type (see [ua.WithDataTypeEncodings]), after the
+	// StructureDescriptions of the DataSetMetaData. It is used with a
+	// NamespaceArray, whose NamespaceIndexes its NodeIds have.
+	Encodings ua.DataTypeEncodings
 	// MetaData, if set, supplies the field names of fields whose Name is
 	// empty (by their Index) and the types of the Verbose encoding.
 	MetaData message.MetaDataLookup
@@ -178,6 +184,8 @@ type DecodeOptions struct {
 	// NamespaceArray is the array the NamespaceIndexes of the decoded
 	// values are of, as in [EncodeOptions].
 	NamespaceArray []string
+	// Encodings is that of [EncodeOptions].
+	Encodings ua.DataTypeEncodings
 
 	// DataSetWriterID is used for DataSetMessages that carry no
 	// DataSetWriterId (the subscriber knows the writer from the topic).
@@ -220,19 +228,87 @@ func (o *DecodeOptions) codecOptions() []ua.CodecOption {
 	if o == nil {
 		return nil
 	}
-	return valueNamespaces(o.NamespaceArray, nil)
+	return valueOptions(o.NamespaceArray, o.Encodings, nil)
 }
 
-// valueNamespaces are the namespaces of the values of a DataSetMessage: those
-// of the array of the application, or of its DataSetMetaData without one. "The
+// valueOptions are the namespaces and encodings of the values of a DataSetMessage:
+// those of the application, or of its DataSetMetaData without a NamespaceArray. "The
 // Subscriber must map namespace indices in received messages if the data is
 // processed in the context of an OPC UA Server information model" (Part 14
 // §6.2.3.2.2).
-func valueNamespaces(array []string, md *ua.DataSetMetaDataType) []ua.CodecOption {
-	if len(array) == 0 {
-		return ownNamespaces(md)
+func valueOptions(array []string, enc ua.DataTypeEncodings, md *ua.DataSetMetaDataType) []ua.CodecOption {
+	co := ownNamespaces(md)
+	if len(array) > 0 {
+		co = []ua.CodecOption{ua.WithNamespaceArray(array)}
 	}
-	return []ua.CodecOption{ua.WithNamespaceArray(array)}
+	if len(array) == 0 {
+		enc = nil
+	}
+	if md != nil && len(md.StructureDataTypes) > 0 {
+		e := &encodings{types: md.StructureDataTypes, next: enc}
+		if len(array) > 0 && len(md.Namespaces) > 0 {
+			e.ns = nsindex.New(nsindex.Table(md.Namespaces), array)
+		}
+		enc = e
+	}
+	return append(co, ua.WithDataTypeEncodings(enc))
+}
+
+// encodings are the Default Binary encodings in the StructureDescriptions of a
+// DataSetMetaData ("shall be the Default Binary encoding", OPC 10000-3 §8.48), for
+// the UaTypeIds of the Structures without a Go type (OPC 10000-6 §5.4.2.16).
+type encodings struct {
+	types []*ua.StructureDescription
+	// ns maps the NamespaceIndexes of types to those of the values, nil if they
+	// are the same.
+	ns *nsindex.Map
+	// next are those of the types that are not in types, nil without any.
+	next ua.DataTypeEncodings
+}
+
+// find returns the NodeId to of the type with the NodeId from.
+func (e *encodings) find(n *ua.NodeID, from, to func(*ua.StructureDescription) *ua.NodeID) *ua.NodeID {
+	local := func(n *ua.NodeID) *ua.NodeID {
+		if e.ns == nil {
+			return n
+		}
+		return e.ns.NodeID(n)
+	}
+	for _, d := range e.types {
+		if d == nil || d.StructureDefinition == nil || !n.Equal(local(from(d))) {
+			continue
+		}
+		if x := to(d); x != nil && !x.Equal(ua.NewTwoByteNodeID(0)) {
+			return local(x)
+		}
+	}
+	return nil
+}
+
+func dataTypeIDOf(d *ua.StructureDescription) *ua.NodeID { return d.DataTypeID }
+func encodingIDOf(d *ua.StructureDescription) *ua.NodeID {
+	return d.StructureDefinition.DefaultEncodingID
+}
+
+// DataTypeOf is [ua.DataTypeEncodings].
+func (e *encodings) DataTypeOf(encodingID *ua.NodeID) *ua.NodeID {
+	n := e.find(encodingID, encodingIDOf, dataTypeIDOf)
+	if n == nil && e.next != nil {
+		n = e.next.DataTypeOf(encodingID)
+	}
+	return n
+}
+
+// EncodingOf is [ua.DataTypeEncodings].
+func (e *encodings) EncodingOf(dataTypeID *ua.NodeID, encodingMask byte) *ua.NodeID {
+	var n *ua.NodeID
+	if encodingMask == ua.ExtensionObjectBinary {
+		n = e.find(dataTypeID, dataTypeIDOf, encodingIDOf)
+	}
+	if n == nil && e.next != nil {
+		n = e.next.EncodingOf(dataTypeID, encodingMask)
+	}
+	return n
 }
 
 // ownNamespaces are the namespaces of a DataSetMetaData: "The first entry in

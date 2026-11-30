@@ -78,7 +78,7 @@ How the built-in types look in the two 1.05 forms:
 | StatusCode | `{"Code":2150891520}`, plus `"Symbol":"BadNodeIdUnknown"` in Verbose; `{}` for Good |
 | Variant | `{"UaType":6,"Value":[1,2,3,4],"Dimensions":[2,2]}` - a matrix is a flat array plus dimensions |
 | DataValue | the Variant members plus `Status`, `SourceTimestamp`, `SourcePicoseconds`, `ServerTimestamp`, `ServerPicoseconds` |
-| ExtensionObject | the structure's fields plus `"UaTypeId"` (the **DataType** NodeId); a body that is not JSON is `{"UaTypeId":..,"UaEncoding":1,"UaBody":"<base64>"}` (2 = XML) |
+| ExtensionObject | the structure's fields plus `"UaTypeId"` (the **DataType** NodeId); a body that is not JSON is `{"UaTypeId":..,"UaEncoding":1,"UaBody":"<base64>"}` (1 = UA Binary, 2 = UA XML) |
 | Enumeration | number (Compact) or `"Running_0"` (Verbose; a value without a name is `"77"`, in a Variant it is a number) |
 | OptionSet | the number, one of 64 bits a decimal string |
 | Structure | object with the field names of the specification (`"NodeId"`, not the Go `NodeID`) |
@@ -118,7 +118,14 @@ Things worth knowing:
   `[]byte` / `*ua.XMLElement` and written back unchanged; a client with
   `opcua.DynamicTypeDecoding` decodes such a binary body with the
   DataTypeDefinition of the server, and a `*ua.DynamicStructure` is written
-  as a binary body. The `RawBody` the binary decoder keeps is written like a
+  as a binary body. The `UaTypeId` of these is the DataType too (§5.4.2.16
+  Table 40), the `TypeID` of the ExtensionObject the encoding, as in UA Binary
+  and XML: `ua.WithDataTypeEncodings` maps the one to the other for the types
+  without a registered `DataTypeID`. The client has those of the types it
+  loaded, the server those of its address space, PubSub those of the
+  DataSetMetaData and of `pubsub.WithDataTypeEncodings`. What none of them knows
+  stays as it is, and the decoders take the encoding as `UaTypeId`, and the text
+  of an XML body, which releases before v1.43.0 wrote. The `RawBody` the binary decoder keeps is written like a
   `[]byte` Value. An object with a TypeId and no body is `null`: `UaTypeId`
   alone is a structure with default values.
 - **Masks.** `DataValue` and `DiagnosticInfo` members are written according
@@ -211,7 +218,8 @@ _ = ua.DecodeJSON(doc, &id, opts...)                        // ns=2;i=7
 
 A structure registered with `ua.RegisterExtensionObject` works without further
 setup: fields are named after the Go fields (or their `opcua:"Name"` tag) and
-the body is identified by the NodeId it was registered with.
+the body is identified by the NodeId it was registered with, which in JSON
+only go-opcua understands (see `ua.WithDataTypeEncodings` above).
 
 For documents other stacks should understand, tell the codecs the DataType
 and encoding NodeIds, which JSON and XML use instead of the binary encoding

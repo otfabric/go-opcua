@@ -36,6 +36,8 @@ import (
 // sessions are evaluated again (§4.4.1: "the Role assignment to active
 // Session shall be re-evaluated and applied"); the roles of the RoleMapper
 // are those of the last activation, as the RoleMapper is not called again.
+// CustomConfiguration is TRUE with a RoleMapper, whose assignment of roles is
+// vendor specific (§4.4.1), but for the three roles the server assigns itself.
 //
 // Without WithRoleManagement the RoleSet grants no roles, the Methods are not
 // served (Bad_MethodInvalid) and the Properties have the values of the
@@ -459,8 +461,10 @@ func (rs *RoleSet) propertyValue(r *managedRole, name string) ValueFunc {
 	case propEndpointsExclude:
 		return read(func() any { return r.epExclude })
 	case propCustomConfiguration:
-		// The standard configuration of §4.4.1, not a vendor specific one.
-		return static(false)
+		// A RoleMapper is a vendor specific "assignment of the Role to Sessions":
+		// without TRUE a role without Identities "cannot be granted to any
+		// Session" (§4.4.1). The server alone assigns the fixed ones (§4.3).
+		return static(rs.s.cfg.roleMapper != nil && !r.fixed)
 	}
 	return nil
 }
