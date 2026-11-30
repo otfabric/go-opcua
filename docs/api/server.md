@@ -636,6 +636,9 @@ type BaseEvent struct {
 	// receiveTime is the ReceiveTime of an event whose Fields have none;
 	// completeEvent sets it.
 
+	// values are those that the queued fields of an audit event have of a node
+	// (accessFields), nil for none.
+
 }
 ```
 
