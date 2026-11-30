@@ -25,10 +25,10 @@ func TestHandlerArguments(t *testing.T) {
 	e := newEnv(t, Config{})
 	g := e.gds
 	ctx := ctxT(t)
-	c := &caller{mc: &server.MethodCaller{
+	c := newCaller(ctx, &server.MethodCaller{
 		SecurityMode: ua.MessageSecurityModeSignAndEncrypt,
 		Roles:        []*ua.NodeID{ua.RoleAuthenticatedUser.NodeID(), g.DiscoveryAdminRole(), g.CertificateAuthorityAdminRole()},
-	}}
+	})
 	type handler = func(context.Context, *caller, []*ua.Variant) ([]*ua.Variant, ua.StatusCode)
 	for _, tc := range []struct {
 		name string

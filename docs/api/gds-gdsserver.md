@@ -26,11 +26,11 @@ Part 12 §6.2 and §7.2 define who may call what, which the GDS enforces:
   - UpdateApplication and UnregisterApplication need DiscoveryAdmin or the application itself.
   - GetApplication needs an authenticated user, an administrator or the application itself.
   - FindApplications, QueryApplications and QueryServers are open to every session.
-  - StartSigningRequest, StartNewKeyPairRequest and FinishRequest need the CertificateAuthorityAdmin role or the application itself over a SignAndEncrypt channel.
+  - StartSigningRequest, StartNewKeyPairRequest and FinishRequest need the CertificateAuthorityAdmin role or the application itself over an encrypted channel.
   - RevokeCertificate needs CertificateAuthorityAdmin.
   - GetCertificateGroups, GetCertificates, GetTrustList and GetCertificateStatus need CertificateAuthorityAdmin or the application itself.
   - CheckRevocationStatus is open to every session on a signed channel.
-  - The TrustLists may be read by CertificateAuthorityAdmin, SecurityAdmin and the registered applications, and changed by CertificateAuthorityAdmin over SignAndEncrypt.
+  - The TrustLists may be read by CertificateAuthorityAdmin, SecurityAdmin and the registered applications, and changed by CertificateAuthorityAdmin over an encrypted channel.
 
 Every method except FindApplications, GetApplication, QueryApplications and QueryServers needs a signed channel. The roles DiscoveryAdmin and CertificateAuthorityAdmin are nodes of the GDS namespace (GDS.DiscoveryAdminRole, GDS.CertificateAuthorityAdminRole); a server.WithRoleMapper gives them to sessions.
 

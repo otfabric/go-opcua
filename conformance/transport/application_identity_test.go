@@ -10,6 +10,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -30,7 +31,7 @@ import (
 const identityPolicy = ua.SecurityPolicyURIBasic256Sha256
 
 // httpsMode is the mode of the sessions of identityPolicy over opc.https.
-const httpsMode = ua.MessageSecurityModeSignAndEncrypt
+const httpsMode = ua.MessageSecurityModeSign
 
 // app is an application with its certificate and key.
 type app struct {
@@ -315,4 +316,218 @@ func TestApplicationIdentity_AuthorizationChanges(t *testing.T) {
 		return errors.Is(err, ua.StatusBadSessionIDInvalid)
 	}, "the session is closed")
 	require.ErrorIs(t, s.activate(sc, anonymous()), ua.StatusBadSessionIDInvalid)
+}
+
+// TestApplicationIdentity_RoleEndpoints: the Endpoints of a role, with
+// EndpointsExclude FALSE and TRUE (Part 18 §4.4.1), are compared with the
+// Endpoint of a session on opc.https, whose mode is Sign (Part 6 §7.4.1), when it
+// is activated and when it is activated again for another user, and on opc.tcp
+// with the Endpoint of its channel.
+func TestApplicationIdentity_RoleEndpoints(t *testing.T) {
+	sign, encrypt, invalid := ua.MessageSecurityModeSign, ua.MessageSecurityModeSignAndEncrypt, ua.MessageSecurityModeInvalid
+	f, srv, urls := transportServer(t, secureServerOpts(t,
+		server.EnableAuthMode(ua.UserTokenTypeUserName), server.WithUsernameValidator(userValidator),
+		server.WithRoleManagement(server.RoleManagement{}),
+		server.WithRoleMapper(func(ua.IdentityToken) []*ua.NodeID { return nil }),
+		server.WithAccessController(server.NewRBACAccessController(nil)))...)
+	role := ua.RoleOperator.NodeID()
+	onlyFor(t, srv, f.Int32, ua.RoleOperator)
+	require.NoError(t, srv.RoleSet().AddIdentity(role, &ua.IdentityMappingRuleType{CriteriaType: ua.IdentityCriteriaTypeUserName, Criteria: "alice"}))
+
+	a := clientApp(t)
+	https, tcp := urls[ua.TransportProfileHTTPS], urls[ua.TransportProfileUATCP]
+	for _, tc := range []struct {
+		name    string
+		entry   *ua.EndpointType
+		include [3]bool // opc.https, opc.tcp Sign, opc.tcp SignAndEncrypt are granted
+		exclude [3]bool
+	}{
+		{"opc.https Sign", &ua.EndpointType{EndpointURL: https, SecurityMode: sign, SecurityPolicyURI: identityPolicy},
+			[3]bool{true, false, false}, [3]bool{false, true, true}},
+		{"opc.https SignAndEncrypt", &ua.EndpointType{EndpointURL: https, SecurityMode: encrypt, SecurityPolicyURI: identityPolicy},
+			[3]bool{false, false, false}, [3]bool{false, true, true}},
+		{"opc.https", &ua.EndpointType{EndpointURL: https, SecurityMode: invalid},
+			[3]bool{true, false, false}, [3]bool{false, true, true}},
+		{"opc.tcp Sign", &ua.EndpointType{EndpointURL: tcp, SecurityMode: sign},
+			[3]bool{false, true, false}, [3]bool{true, false, true}},
+		{"opc.tcp SignAndEncrypt", &ua.EndpointType{EndpointURL: tcp, SecurityMode: encrypt},
+			[3]bool{false, false, true}, [3]bool{true, true, false}},
+	} {
+		for _, exclude := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/exclude=%v", tc.name, exclude), func(t *testing.T) {
+				require.NoError(t, srv.RoleSet().SetEndpointsExclude(role, exclude))
+				require.NoError(t, srv.RoleSet().AddEndpoint(role, tc.entry))
+				defer func() { require.NoError(t, srv.RoleSet().RemoveEndpoint(role, tc.entry)) }()
+				want := tc.include
+				if exclude {
+					want = tc.exclude
+				}
+				for i, x := range []struct {
+					url  string
+					mode ua.MessageSecurityMode
+				}{{https, httpsMode}, {tcp, sign}, {tcp, encrypt}} {
+					sc := identityClient(t, x.url, x.mode, a).SecureChannel()
+					s := &rawSession{t: t, a: a}
+					require.NoError(t, s.create(sc, x.url, a.cert))
+					read := func(want bool, msg string) {
+						t.Helper()
+						status, err := s.read(sc, f.Int32)
+						require.NoError(t, err)
+						st := ua.StatusBadUserAccessDenied
+						if want {
+							st = ua.StatusOK
+						}
+						require.Equal(t, st, status, "%s %s: %s", x.url, x.mode, msg)
+					}
+					alice := func() {
+						t.Helper()
+						password, alg, err := sc.EncryptUserPassword(identityPolicy, "wonderland", s.server, s.nonce)
+						require.NoError(t, err)
+						require.NoError(t, s.activate(sc, &ua.UserNameIdentityToken{PolicyID: "username_basic256sha256", UserName: "alice", Password: password, EncryptionAlgorithm: alg}))
+					}
+					alice()
+					read(want[i], "activated for alice")
+					require.NoError(t, s.activate(sc, anonymous()))
+					read(false, "another user")
+					alice()
+					read(want[i], "alice again")
+				}
+			})
+		}
+	}
+}
+
+// TestUserNameTokenPolicy: "The Server shall specify a SecurityPolicy for the
+// UserTokenPolicy if the SecureChannel has a SecurityPolicy other than None and
+// the MessageSecurityMode is not SIGNANDENCRYPT" (Part 4 §7.40.4): opc.tcp,
+// opc.wss and opc.https endpoints with the mode Sign name their own policy. A
+// PolicyId stands for one token type and one policy, "unique across the
+// UserTokenPolicies assigned by the Server" (§7.41), in all that the server lists
+// and accepts.
+func TestUserNameTokenPolicy(t *testing.T) {
+	const ecc = ua.SecurityPolicyURIECCNistP256
+	p := pki(t)
+	none, sign, encrypt := ua.MessageSecurityModeNone, ua.MessageSecurityModeSign, ua.MessageSecurityModeSignAndEncrypt
+	own := p.ECC.Server[testpki.CurveP256]
+	f, _, urls := transportServer(t, secureServerOpts(t,
+		server.ApplicationIdentity(own.Cert, own.Key),
+		server.EnableSecurity(ecc, sign), server.EnableSecurity(ecc, encrypt),
+		server.EnableAuthMode(ua.UserTokenTypeUserName), server.WithUsernameValidator(userValidator), server.AllowUsernameOnNone(),
+		server.EnableAuthMode(ua.UserTokenTypeCertificate), server.WithX509UserValidator(func([]byte) error { return nil }),
+		server.EnableAuthMode(ua.UserTokenTypeIssuedToken), server.WithIssuedTokenValidator(func(*ua.IssuedIdentityToken) error { return nil }))...)
+	ctx := context.Background()
+
+	type meaning struct {
+		typ    ua.UserTokenType
+		policy string
+	}
+	ids := map[string]meaning{}
+	for profile, url := range urls {
+		eps, err := opcua.GetEndpoints(ctx, url, tlsClient(t))
+		require.NoError(t, err)
+		created := &ua.CreateSessionResponse{}
+		sc := identityClient(t, url, none, clientApp(t)).SecureChannel()
+		require.NoError(t, sc.SendRequest(ctx, &ua.CreateSessionRequest{EndpointURL: url, ClientNonce: make([]byte, 32), RequestedSessionTimeout: 60000,
+			ClientDescription: &ua.ApplicationDescription{ApplicationURI: testpki.ClientAppURI}}, nil, func(r ua.Response) error {
+			created, _ = r.(*ua.CreateSessionResponse)
+			return nil
+		}))
+		for i, ep := range eps {
+			name := fmt.Sprintf("%s %s %s", ep.EndpointURL, shortPolicy(ep.SecurityPolicyURI), ep.SecurityMode)
+			require.Equal(t, ep.UserIdentityTokens, created.ServerEndpoints[i].UserIdentityTokens, name)
+			inEndpoint := map[string]bool{}
+			for _, tok := range ep.UserIdentityTokens {
+				require.False(t, inEndpoint[tok.PolicyID], "%s: %s", name, tok.PolicyID)
+				inEndpoint[tok.PolicyID] = true
+				m := meaning{tok.TokenType, tok.SecurityPolicyURI}
+				if m.policy == "" && tok.TokenType != ua.UserTokenTypeAnonymous {
+					m.policy = ep.SecurityPolicyURI // "is used if this value is null" (§7.41)
+				}
+				if old, ok := ids[tok.PolicyID]; ok {
+					require.Equal(t, old, m, "%s: %s", name, tok.PolicyID)
+				}
+				ids[tok.PolicyID] = m
+				if ep.SecurityPolicyURI == ua.SecurityPolicyURINone || ep.TransportProfileURI != profile {
+					continue
+				}
+				switch {
+				case tok.TokenType == ua.UserTokenTypeUserName && ep.SecurityMode == sign,
+					tok.TokenType == ua.UserTokenTypeIssuedToken && profile == ua.TransportProfileHTTPS:
+					require.Equal(t, ep.SecurityPolicyURI, tok.SecurityPolicyURI, name)
+				default:
+					require.Empty(t, tok.SecurityPolicyURI, "%s: %s", name, tok.PolicyID)
+				}
+			}
+		}
+	}
+
+	for _, profile := range []string{ua.TransportProfileUATCP, ua.TransportProfileWSS} {
+		for _, policy := range []string{ua.SecurityPolicyURIBasic256Sha256, ua.SecurityPolicyURIAes256Sha256RsaPss, ecc} {
+			for _, mode := range secureModes {
+				t.Run(fmt.Sprintf("%s/%s/%s", ua.TransportProfileScheme(profile), shortPolicy(policy), mode), func(t *testing.T) {
+					ep := endpointForTLS(t, urls[profile], policy, mode)
+					dial := func(opts ...opcua.Option) error {
+						base := []opcua.Option{tlsClient(t), opcua.SecurityFromEndpoint(ep, ua.UserTokenTypeUserName)}
+						if policy == ecc {
+							app := p.ECC.Client[testpki.CurveP256]
+							cert, err := x509.ParseCertificate(own.Cert)
+							require.NoError(t, err)
+							base = append(base, opcua.Certificate(app.Cert), opcua.PrivateKeySigner(app.Key), opcua.TrustedCertificates(cert))
+						} else {
+							base = append(base, opcua.Certificate(p.ClientCert), opcua.PrivateKey(p.ClientKey), opcua.TrustedCertificates(p.ServerCertX509))
+						}
+						c, err := dialClient(t, urls[profile], append(base, opts...)...)
+						if err != nil {
+							return err
+						}
+						_, err = c.ReadValue(ctx, f.Int32)
+						return err
+					}
+					require.NoError(t, dial(opcua.AuthUsername("alice", "wonderland")))
+					require.ErrorIs(t, dial(opcua.AuthUsername("alice", "wrong")), ua.StatusBadUserAccessDenied)
+				})
+			}
+		}
+	}
+}
+
+// TestUserNameTokenPolicy_PolicyID: a UserName token that names no UserTokenPolicy
+// has the policy of the channel (Part 4 §7.41), and one with the PolicyId of
+// another opc.tcp endpoint is taken as one that names none.
+func TestUserNameTokenPolicy_PolicyID(t *testing.T) {
+	p := pki(t)
+	none, sign, encrypt := ua.MessageSecurityModeNone, ua.MessageSecurityModeSign, ua.MessageSecurityModeSignAndEncrypt
+	own := p.ECC.Server[testpki.CurveP256]
+	_, url := newServer(t, secureServerOpts(t,
+		server.ApplicationIdentity(own.Cert, own.Key),
+		server.EnableSecurity(ua.SecurityPolicyURIECCNistP256, sign), server.EnableSecurity(ua.SecurityPolicyURIECCNistP256, encrypt),
+		server.EnableAuthMode(ua.UserTokenTypeUserName), server.WithUsernameValidator(userValidator), server.AllowUsernameOnNone())...)
+	ids := []string{"", "username_none", "username_basic256sha256", "username_aes256_sha256_rsapss", "username_ecc_nistp256"}
+	for _, mode := range secureModes {
+		for _, policyID := range ids {
+			a := clientApp(t)
+			sc := identityClient(t, url, mode, a).SecureChannel()
+			s := &rawSession{t: t, a: a}
+			require.NoError(t, s.create(sc, url, a.cert))
+			for _, policy := range []string{"", identityPolicy} {
+				password, alg, err := sc.EncryptUserPassword(policy, "wonderland", s.server, s.nonce)
+				require.NoError(t, err)
+				require.NotEmpty(t, alg)
+				require.NoError(t, s.activate(sc, &ua.UserNameIdentityToken{PolicyID: policyID, UserName: "alice", Password: password, EncryptionAlgorithm: alg}),
+					"%s %q", mode, policyID)
+			}
+			require.ErrorIs(t, s.activate(sc, &ua.UserNameIdentityToken{PolicyID: policyID, UserName: "alice", Password: []byte("wonderland")}),
+				ua.StatusBadIdentityTokenInvalid, "clear text, %s %q", mode, policyID)
+		}
+	}
+	// AllowUsernameOnNone: clear text, as the endpoint says.
+	ep := endpointFor(t, url, ua.SecurityPolicyURINone, none)
+	requireUserTokenPolicy(t, ep, "")
+	newClient(t, url, opcua.SecurityFromEndpoint(ep, ua.UserTokenTypeUserName), opcua.AuthUsername("alice", "wonderland"))
+	sc := identityClient(t, url, none, clientApp(t)).SecureChannel()
+	for _, policyID := range ids {
+		s := &rawSession{t: t}
+		require.NoError(t, s.create(sc, url, nil))
+		require.NoError(t, s.activate(sc, &ua.UserNameIdentityToken{PolicyID: policyID, UserName: "alice", Password: []byte("wonderland")}), "%q", policyID)
+	}
 }

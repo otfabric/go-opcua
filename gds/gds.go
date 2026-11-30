@@ -11,8 +11,8 @@
 // It works with any server that implements the ServerConfiguration object
 // (Part 12 §7.10.3): this module's server with server.WithPushManagement,
 // open62541 built with UA_ENABLE_GDS_PUSHMANAGEMENT, UA-.NETStandard and
-// node-opcua. Part 12 requires a session with the SecurityAdmin role over a
-// SignAndEncrypt channel; servers refuse the methods otherwise.
+// node-opcua. Part 12 requires a session with the SecurityAdmin role over
+// an encrypted channel; servers refuse the methods otherwise.
 //
 // Beyond the methods of Part 12 1.04 it calls GetCertificates,
 // CreateSelfSignedCertificate, DeleteCertificate and ResetToServerDefaults

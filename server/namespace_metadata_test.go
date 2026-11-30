@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/channelsec"
 	"github.com/otfabric/go-opcua/internal/nodeset"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/stretchr/testify/require"
@@ -215,21 +216,21 @@ func TestNamespaceDefaultAccessRestrictions(t *testing.T) {
 	none := ua.MessageSecurityModeNone
 
 	for _, n := range []*Node{plain, own, inherit, odd} {
-		require.Equal(t, ua.StatusOK, accessRestrictionsFor(none, n))
+		require.Equal(t, ua.StatusOK, accessRestrictionsFor(channelsec.Message(none), n))
 	}
 	require.NoError(t, s.SetNamespaceDefaults("urn:test:ar", NamespaceDefaults{
 		AccessRestrictions:    ua.AccessRestrictionTypeSigningRequired | ua.AccessRestrictionTypeApplyRestrictionsToBrowse,
 		HasAccessRestrictions: true,
 	}))
-	require.Equal(t, ua.StatusBadSecurityModeInsufficient, accessRestrictionsFor(none, plain))
-	require.Equal(t, ua.StatusOK, accessRestrictionsFor(ua.MessageSecurityModeSign, plain))
-	require.Equal(t, ua.StatusBadSecurityModeInsufficient, accessRestrictionsFor(none, inherit))
-	require.Equal(t, ua.StatusOK, accessRestrictionsFor(none, own), "its own AccessRestrictions")
-	require.Equal(t, ua.StatusOK, accessRestrictionsFor(none, odd))
-	require.Equal(t, ua.StatusBadSecurityModeInsufficient, checkAccessRestrictionsForBrowse(nil, plain))
-	require.Equal(t, ua.StatusOK, checkAccessRestrictionsForBrowse(nil, own))
+	require.Equal(t, ua.StatusBadSecurityModeInsufficient, accessRestrictionsFor(channelsec.Message(none), plain))
+	require.Equal(t, ua.StatusOK, accessRestrictionsFor(channelsec.Message(ua.MessageSecurityModeSign), plain))
+	require.Equal(t, ua.StatusBadSecurityModeInsufficient, accessRestrictionsFor(channelsec.Message(none), inherit))
+	require.Equal(t, ua.StatusOK, accessRestrictionsFor(channelsec.Message(none), own), "its own AccessRestrictions")
+	require.Equal(t, ua.StatusOK, accessRestrictionsFor(channelsec.Message(none), odd))
+	require.Equal(t, ua.StatusBadSecurityModeInsufficient, new(Server).checkAccessRestrictionsForBrowse(nil, plain))
+	require.Equal(t, ua.StatusOK, new(Server).checkAccessRestrictionsForBrowse(nil, own))
 	// A node in no namespace has no defaults.
-	require.Equal(t, ua.StatusOK, accessRestrictionsFor(none, NewVariableNode(ua.NewStringNodeID(ns.ID(), "free"), "free", 1)))
+	require.Equal(t, ua.StatusOK, accessRestrictionsFor(channelsec.Message(none), NewVariableNode(ua.NewStringNodeID(ns.ID(), "free"), "free", 1)))
 }
 
 // modelNodeSet is a NodeSet with a Model that has default RolePermissions
@@ -287,8 +288,8 @@ func TestModelDefaultsFromImport(t *testing.T) {
 	anon := (&session{roles: []*ua.NodeID{ua.RoleAnonymous.NodeID()}}).handle()
 	require.Equal(t, ua.StatusBadUserAccessDenied, ac.CheckRead(ctx, anon, plain.ID()))
 	require.Equal(t, ua.StatusOK, ac.CheckRead(ctx, anon, exempt.ID()), "HasNoPermissions")
-	require.Equal(t, ua.StatusBadSecurityModeInsufficient, accessRestrictionsFor(ua.MessageSecurityModeNone, plain))
-	require.Equal(t, ua.StatusOK, accessRestrictionsFor(ua.MessageSecurityModeNone, exempt), "AccessRestrictions of its own")
+	require.Equal(t, ua.StatusBadSecurityModeInsufficient, accessRestrictionsFor(channelsec.Message(ua.MessageSecurityModeNone), plain))
+	require.Equal(t, ua.StatusOK, accessRestrictionsFor(channelsec.Message(ua.MessageSecurityModeNone), exempt), "AccessRestrictions of its own")
 
 	// SetNamespaceDefaults takes their place, also for a later import.
 	require.NoError(t, s.SetNamespaceDefaults("urn:test:model", NamespaceDefaults{HasAccessRestrictions: true}))
@@ -309,7 +310,7 @@ func TestModelDefaultsFromImportOff(t *testing.T) {
 	plain := s.Node(ua.NewNumericNodeID(idx, 1))
 	anon := (&session{roles: []*ua.NodeID{ua.RoleAnonymous.NodeID()}}).handle()
 	require.Equal(t, ua.StatusOK, NewRBACAccessController(s).CheckRead(context.Background(), anon, plain.ID()))
-	require.Equal(t, ua.StatusOK, accessRestrictionsFor(ua.MessageSecurityModeNone, plain))
+	require.Equal(t, ua.StatusOK, accessRestrictionsFor(channelsec.Message(ua.MessageSecurityModeNone), plain))
 	// The NamespaceMetadata is there all the same, without defaults.
 	_, ok = metadataValue(t, s, "urn:test:model", "DefaultRolePermissions")
 	require.False(t, ok)
@@ -389,7 +390,7 @@ func TestNamespaceDefaultsConcurrent(t *testing.T) {
 		defer wg.Done()
 		for i := 0; i < 50; i++ {
 			_ = ac.CheckRead(context.Background(), anon, n.ID())
-			_ = accessRestrictionsFor(ua.MessageSecurityModeNone, n)
+			_ = accessRestrictionsFor(channelsec.Message(ua.MessageSecurityModeNone), n)
 			_, _ = s.NamespaceDefaults("urn:test:race")
 		}
 	}()

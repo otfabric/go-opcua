@@ -299,6 +299,7 @@ func NewClient(endpoint string, opts ...Option) (*Client, error) {
 	// Propagate logger to sub-components.
 	cfg.dialer.Logger = cfg.logger
 	cfg.sechan.Logger = cfg.logger
+	cfg.certValidator.https = uasc.IsHTTPSEndpoint(endpoint)
 
 	mctx, mcancel := context.WithCancel(context.Background())
 	c := Client{

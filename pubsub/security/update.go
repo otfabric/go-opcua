@@ -63,8 +63,8 @@ func (p *KeyPusher) CheckPushTarget(t PushTarget) error {
 
 // UpdateConfiguration makes u, all or nothing, in one write of each store:
 // the SecurityGroups first, which are written back when the push targets are
-// refused; the error has both when that is refused too, and the next change
-// stores them.
+// refused; the error has both when that is refused too. After an error of a
+// store SettleUpdate, or the next change, stores them.
 // p is a KeyPusher of ks, which u needs to change push targets; a KeyPusher
 // other than p follows as it follows RemoveSecurityGroup.
 //
@@ -77,31 +77,82 @@ func (p *KeyPusher) CheckPushTarget(t PushTarget) error {
 // and the folders that were made for a push target stay. It returns ErrConfigurationChanged, and changes nothing, when what u changed
 // was changed again.
 func (ks *KeyService) UpdateConfiguration(p *KeyPusher, u ConfigurationUpdate) (undo func() error, err error) {
-	if p != nil && p.ks != ks {
-		return nil, fmt.Errorf("pubsub/security: the KeyPusher is of another KeyService: %w", ua.StatusBadInvalidArgument)
+	p, ch, unlock, err := ks.planUpdate(p, u)
+	if err != nil {
+		return nil, err
 	}
-	if p == nil && len(u.RemoveTargets)+len(u.AddTargets)+len(u.ModifyTargets) > 0 {
-		return nil, fmt.Errorf("pubsub/security: push targets without a KeyPusher: %w", ua.StatusBadNotSupported)
-	}
-	unlock := ks.lockWith(p)
-	if p != nil && p.closed {
-		if len(u.RemoveTargets)+len(u.AddTargets)+len(u.ModifyTargets) > 0 {
-			unlock()
-			return nil, ErrPusherClosed
-		}
-		p = nil // it has no part in the change of SecurityGroups any more
-	}
-	ch, err := ks.planLocked(p, u)
-	var done *madeChange
-	if err == nil {
-		done, err = ks.commitLocked(p, ch)
-	}
+	done, err := ks.commitLocked(p, ch)
 	unlock()
 	if err != nil {
 		return nil, err
 	}
 	ks.tell(p, ch, done)
 	return func() error { return ks.undoUpdate(p, ch, done) }, nil
+}
+
+// CheckUpdate returns the error UpdateConfiguration has for u before it makes
+// and stores it, and changes nothing: a caller that makes u as a part of more
+// prepares it with this.
+func (ks *KeyService) CheckUpdate(p *KeyPusher, u ConfigurationUpdate) error {
+	_, _, unlock, err := ks.planUpdate(p, u)
+	if err == nil {
+		unlock()
+	}
+	return err
+}
+
+// SettleUpdate writes the SecurityGroups and the push targets of p, nil for
+// none, to their stores again after an UpdateConfiguration, or the undo of one,
+// that a store refused: which of both it holds then may not be known. It does
+// nothing when all were written since.
+func (ks *KeyService) SettleUpdate(p *KeyPusher) error {
+	defer ks.lockWith(p)()
+	if ks.behind {
+		if err := ks.writeLocked(); err != nil {
+			return err
+		}
+	}
+	if p != nil && p.behind {
+		if err := p.storeLocked(p.folders, nil); err != nil {
+			return err
+		}
+		p.behind = false
+	}
+	return nil
+}
+
+// writeLocked writes the SecurityGroups to the store.
+func (ks *KeyService) writeLocked() error {
+	err := ks.store.StoreSecurityGroups(context.Background(), ks.storedLocked())
+	if ks.behind = err != nil; ks.behind {
+		return storeFailure(err)
+	}
+	return nil
+}
+
+// planUpdate plans u with the KeyPusher p, nil if it has no part in it, and
+// returns with both locked unless it fails.
+func (ks *KeyService) planUpdate(p *KeyPusher, u ConfigurationUpdate) (_ *KeyPusher, _ *change, unlock func(), _ error) {
+	if p != nil && p.ks != ks {
+		return nil, nil, nil, fmt.Errorf("pubsub/security: the KeyPusher is of another KeyService: %w", ua.StatusBadInvalidArgument)
+	}
+	if p == nil && len(u.RemoveTargets)+len(u.AddTargets)+len(u.ModifyTargets) > 0 {
+		return nil, nil, nil, fmt.Errorf("pubsub/security: push targets without a KeyPusher: %w", ua.StatusBadNotSupported)
+	}
+	unlock = ks.lockWith(p)
+	if p != nil && p.closed {
+		if len(u.RemoveTargets)+len(u.AddTargets)+len(u.ModifyTargets) > 0 {
+			unlock()
+			return nil, nil, nil, ErrPusherClosed
+		}
+		p = nil // it has no part in the change of SecurityGroups any more
+	}
+	ch, err := ks.planLocked(p, u)
+	if err != nil {
+		unlock()
+		return nil, nil, nil, err
+	}
+	return p, ch, unlock, nil
 }
 
 // lockWith locks p, unless it is nil, and ks, in this order.
@@ -313,10 +364,7 @@ func (ks *KeyService) commitLocked(p *KeyPusher, ch *change) (*madeChange, error
 		if !write {
 			return nil
 		}
-		if err := ks.store.StoreSecurityGroups(context.Background(), ks.storedLocked()); err != nil {
-			return storeFailure(err)
-		}
-		return nil
+		return ks.writeLocked()
 	}
 	if err := store(); err != nil {
 		ks.groups = old
@@ -341,13 +389,14 @@ func (ks *KeyService) commitLocked(p *KeyPusher, ch *change) (*madeChange, error
 			}
 		}
 	}); err != nil {
+		p.behind = true
 		ks.groups = old
 		if rerr := store(); rerr != nil {
 			err = errors.Join(err, fmt.Errorf("pubsub/security: storing the SecurityGroups again: %w", rerr))
 		}
 		return nil, err
 	}
-	p.folders = folders
+	p.folders, p.behind = folders, false
 	for uri, t := range ch.targets {
 		p.putTargetLocked(uri, t, ch.push[uri])
 	}

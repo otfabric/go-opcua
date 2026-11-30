@@ -183,9 +183,15 @@ func TestUAJSONEndpoints(t *testing.T) {
 		}, false, 1},
 		{"both", []Option{
 			InsecureNoSecurity(),
+			EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSign),
 			EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSignAndEncrypt),
 			PrivateKey(pki.ServerKey), Certificate(pki.ServerCert),
 		}, true, 2},
+		{"none and SignAndEncrypt only", []Option{
+			InsecureNoSecurity(),
+			EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSignAndEncrypt),
+			PrivateKey(pki.ServerKey), Certificate(pki.ServerCert),
+		}, true, 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

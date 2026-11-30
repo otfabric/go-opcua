@@ -435,7 +435,7 @@ func (s *Server) eventHistoryNode(ctx context.Context, sc *uasc.SecureChannel, s
 	if st := s.checkHistory(ctx, sess, nodeID, required); st != ua.StatusOK {
 		return nil, st
 	}
-	if st := checkAccessRestrictions(sc, n); st != ua.StatusOK {
+	if st := s.checkAccessRestrictions(sc, n); st != ua.StatusOK {
 		return nil, st
 	}
 	write := required != ua.PermissionTypeReadHistory

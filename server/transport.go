@@ -81,9 +81,15 @@ func ListenWebSocketOn(addr string) Option {
 // HTTP POST; there is no secure conversation, TLS protects the messages and
 // the security policy only decides how the session nonces are signed. It
 // offers each enabled security policy that does not need a secure
-// conversation (see uasc.HTTPSPolicySupported) with the modes enabled for
-// it. The server listens on the first HTTPS endpoint unless ListenHTTPSOn
-// says otherwise; port 0 picks a free port. The TLS certificate is set with
+// conversation (see uasc.HTTPSPolicySupported) with the mode Sign, if Sign is
+// enabled for it, and None with the mode None (Part 6 §7.4.1). A policy that is
+// enabled with SignAndEncrypt alone is left out, with a warning in the log, and
+// Start fails when no policy is left; that is the policy of this library, not a
+// requirement of OPC UA. Operations that need an encrypted channel accept a
+// session here whose policy has SignAndEncrypt enabled too, because TLS
+// encrypts; those that need the mode SignAndEncrypt do not. The
+// server listens on the first HTTPS endpoint unless ListenHTTPSOn says
+// otherwise; port 0 picks a free port. The TLS certificate is set with
 // TLSConfig.
 func HTTPSEndPoint(host string, port int) Option {
 	return func(s *serverConfig) error {
@@ -166,6 +172,15 @@ func (s *Server) listenTransports(ctx context.Context) error {
 	if len(s.cfg.wss.endpoints) == 0 && len(s.cfg.https.endpoints) == 0 {
 		return nil
 	}
+	httpsAddr, err := s.cfg.https.bindAddr()
+	if err != nil {
+		return err
+	}
+	if httpsAddr != "" {
+		if err := s.checkHTTPSModes(httpsAddr); err != nil {
+			return err
+		}
+	}
 	var cfg *tls.Config
 	if m := s.push; m != nil && m.https.Load() != nil {
 		// The certificate of the DefaultHttpsGroup, which ApplyChanges can
@@ -179,7 +194,6 @@ func (s *Server) listenTransports(ctx context.Context) error {
 			cfg.MinVersion = tls.VersionTLS12
 		}
 	} else {
-		var err error
 		if cfg, err = s.cfg.transportTLS(); err != nil {
 			return err
 		}
@@ -198,11 +212,8 @@ func (s *Server) listenTransports(ctx context.Context) error {
 			s.wj = newWSSJSONServer(s)
 		}
 	}
-	if addr, err := s.cfg.https.bindAddr(); err != nil {
-		s.closeTransports()
-		return err
-	} else if addr != "" {
-		if s.hs, err = newHTTPSServer(ctx, s, addr, cfg); err != nil {
+	if httpsAddr != "" {
+		if s.hs, err = newHTTPSServer(ctx, s, httpsAddr, cfg); err != nil {
 			s.closeTransports()
 			return err
 		}

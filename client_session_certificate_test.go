@@ -43,7 +43,7 @@ func TestCreateSessionServerCertificate(t *testing.T) {
 	own := named{p.ServerCert, p.ServerKey}
 	chain := named{slices.Concat(p.ServerCert, p.CACert), p.ServerKey}
 	other := named{p.IssuedCert, p.IssuedKey}
-	const httpsMode = ua.MessageSecurityModeSignAndEncrypt
+	const httpsMode = ua.MessageSecurityModeSign
 	tls := opcua.TLSConfig(testutil.TLS(t).ClientConfig())
 	skip := opcua.InsecureSkipVerify()
 

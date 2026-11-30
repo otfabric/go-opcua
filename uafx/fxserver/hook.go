@@ -60,6 +60,7 @@ func (p *persistence) PubSubConfigurationChanged(ch *server.PubSubChange) (err e
 		return nil
 	}
 	s := p.begin()
+	s.undo = ch.Revert
 	s.refresh()
 	b, err := s.batch()
 	if err != nil {

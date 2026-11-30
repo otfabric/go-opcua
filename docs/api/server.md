@@ -163,7 +163,7 @@ ErrPubSubOutcomeUnknown is wrapped by an error of a [PubSubConfigurationStore](#
 var ErrPubSubVersionExhausted = errors.New("server: no ConfigurationVersion of the PubSub configuration is left")
 ```
 
-ErrPubSubVersionExhausted reports a change of the PubSub configuration whose ConfigurationVersion is the last one of the UInt32 VersionTime: there is no greater one (Part 4 §7.43). It comes with ua.StatusBadConfigurationError, and the change is not made.
+ErrPubSubVersionExhausted reports a change of the PubSub configuration that has no ConfigurationVersion: "the new value shall be greater than the previous value" (Part 4 §7.43), and the UInt32 VersionTime is at its end. The last 65536 are kept for changes that bring an earlier configuration back. It comes with ua.StatusBadConfigurationError, and nothing was changed.
 
 ## Functions
 
@@ -2757,7 +2757,8 @@ Size implements FileBackend.
 type MethodCaller struct {
 	// SessionID is the NodeId of the session; nil without a session.
 	SessionID *ua.NodeID
-	// SecurityPolicyURI and SecurityMode are those of the secure channel.
+	// SecurityPolicyURI and SecurityMode are those of the secure channel. The
+	// mode of opc.https is Sign (Part 6 §7.4.1), though TLS encrypts.
 	SecurityPolicyURI string
 	SecurityMode      ua.MessageSecurityMode
 	// Identity is the user identity token of the session, without the
@@ -3929,7 +3930,7 @@ host is a host name or an IP address. An IPv6 literal is bracketed in the endpoi
 func HTTPSEndPoint(host string, port int) Option
 ```
 
-HTTPSEndPoint adds an opc.https endpoint at host and port: UA Binary over HTTPS (Part 6 §7.4, transport profile https-uabinary). Every request is an HTTP POST; there is no secure conversation, TLS protects the messages and the security policy only decides how the session nonces are signed. It offers each enabled security policy that does not need a secure conversation (see uasc.HTTPSPolicySupported) with the modes enabled for it. The server listens on the first HTTPS endpoint unless ListenHTTPSOn says otherwise; port 0 picks a free port. The TLS certificate is set with TLSConfig.
+HTTPSEndPoint adds an opc.https endpoint at host and port: UA Binary over HTTPS (Part 6 §7.4, transport profile https-uabinary). Every request is an HTTP POST; there is no secure conversation, TLS protects the messages and the security policy only decides how the session nonces are signed. It offers each enabled security policy that does not need a secure conversation (see uasc.HTTPSPolicySupported) with the mode Sign, if Sign is enabled for it, and None with the mode None (Part 6 §7.4.1). A policy that is enabled with SignAndEncrypt alone is left out, with a warning in the log, and Start fails when no policy is left; that is the policy of this library, not a requirement of OPC UA. Operations that need an encrypted channel accept a session here whose policy has SignAndEncrypt enabled too, because TLS encrypts; those that need the mode SignAndEncrypt do not. The server listens on the first HTTPS endpoint unless ListenHTTPSOn says otherwise; port 0 picks a free port. The TLS certificate is set with TLSConfig.
 
 #### func InsecureNoSecurity
 
@@ -4223,7 +4224,7 @@ func WithManagedKeyCredentials(save func(ctx context.Context, creds []KeyCredent
 
 WithManagedKeyCredentials is [WithKeyCredentials](#func-withkeycredentials) with the Methods of the push model (OPC 10000-12 §8.6): CreateCredential of the KeyCredentialConfiguration folder (§8.6.3), and UpdateCredential (§8.6.7) and DeleteCredential (§8.6.8) of each KeyCredential.
 
-They are for the SecurityAdmin role over a SignAndEncrypt channel, else Bad\_UserAccessDenied and Bad\_SecurityModeInsufficient, whatever the AccessController. save is called with all KeyCredentials, their secrets included, before a change takes effect, one call at a time; it keeps them, as the server has them in memory only, and the application gives them to the option again when it restarts. For an error of save there is no change and the result is its StatusCode, Bad\_InternalError without one; the server does not log it. save does not call [Server.SetKeyCredential](#func-server-setkeycredential).
+They are for the SecurityAdmin role over an encrypted channel, else Bad\_UserAccessDenied and Bad\_SecurityModeInsufficient, whatever the AccessController. save is called with all KeyCredentials, their secrets included, before a change takes effect, one call at a time; it keeps them, as the server has them in memory only, and the application gives them to the option again when it restarts. For an error of save there is no change and the result is its StatusCode, Bad\_InternalError without one; the server does not log it. save does not call [Server.SetKeyCredential](#func-server-setkeycredential).
 
 A KeyCredential that CreateCredential added has no CredentialId and is not used before UpdateCredential; one given to the option may have none either. The secret is plain inside the encrypted channel: GetEncryptingKey (§8.6.6), which is optional, is not served, and UpdateCredential with a SecurityPolicyUri is Bad\_SecurityPolicyRejected. The CredentialId and the secret are UTF-8 without NUL, as the protocols need them.
 
@@ -4446,7 +4447,9 @@ Each needs an ApplicationUri, the ApplicationType Server (pull) or Client (push)
 func WithPubSubStore(st PubSubConfigurationStore) Option
 ```
 
-WithPubSubStore persists the PubSub configuration of [WithPubSub](#func-withpubsub) in st (OPC 10000-14 §9.1.2). Once st holds a configuration it is the configuration of the server: the server restores it before it builds the PubSub information model ([Server.BuildPubSubModel](#func-server-buildpubsubmodel) or Start, or the first [Server.ChangePubSubConfiguration](#func-server-changepubsubconfiguration) before them), in place of the configuration given to WithPubSub, which is the configuration of an empty store only. A store that cannot be loaded, or a configuration that is not valid, fails the restore: BuildPubSubModel and Start return the error and the server does not start (fail closed). Register the namespaces the configuration uses before.
+WithPubSubStore persists the PubSub configuration of [WithPubSub](#func-withpubsub) in st (OPC 10000-14 §9.1.2). Once st holds a configuration it is the configuration of the server: the server restores it before it builds the PubSub information model ([Server.BuildPubSubModel](#func-server-buildpubsubmodel) or Start, or the first [Server.ChangePubSubConfiguration](#func-server-changepubsubconfiguration) before them), in place of the configuration given to WithPubSub, which is the configuration of a store that never held one only. A store that cannot be loaded, or a configuration that is not valid, fails the restore: BuildPubSubModel and Start return the error, the server does not start (fail closed) and does not write the store. Register the namespaces the configuration uses before.
+
+What the runtime publishes is stored before: Start stores the configuration given to WithPubSub in a store that never held one, and one that is not the stored one with a greater ConfigurationVersion. If that fails, Start returns the error and the server does not start; the next Start does it. An unchanged configuration is not written, and keeps its ConfigurationVersion and GroupVersions.
 
 Every change of the configuration made in the PubSub transaction is written in one call of st before the Method or function that made it returns; a write that fails undoes the change and fails it with Bad\_InternalError, Bad\_ConfigurationError for a NodeId the server has no namespace of. A change made on the runtime directly ([Server.PubSub](#func-server-pubsub)) is outside the transaction: it is written with the next change made in it, or by [Server.PersistPubSubConfiguration](#func-server-persistpubsubconfiguration).
 
@@ -4677,7 +4680,12 @@ type PubSubChange struct {
 	// applied: the change is a CloseAndUpdate, which updates the
 	// ConfigurationVersion also when it changed nothing.
 
+	// undo: the change is of UndoPubSubConfiguration.
+
 	// version is the ConfigurationVersion the change gives the configuration.
+
+	// commit makes the rest of the change after it was stored, all or nothing:
+	// an error undoes the change.
 
 	// owe takes what Unsettled is called with.
 
@@ -4762,7 +4770,8 @@ PubSubConfigurationRestorer is a [PubSubConfigurationHook](#type-pubsubconfigura
 type PubSubConfigurationStore interface {
 	// LoadPubSubConfiguration returns the stored configuration with its
 	// NodeIds in the namespaces of namespaces, the NamespaceArray of the
-	// server, or nil when the store holds no configuration. An error, a
+	// server, or nil when the store never held one: an empty configuration
+	// that was stored is not nil, and is restored as it is. An error, a
 	// NodeId in a namespace the server does not have included, fails the
 	// restore: the server does not start with a configuration other than
 	// the latest one. A store may return what it can load beside the error,
@@ -4782,11 +4791,15 @@ type PubSubConfigurationStore interface {
 	// apply. An error that wraps [ErrPubSubOutcomeUnknown] says that it may
 	// hold cfg: if the change is one of WriterGroups the server then stores
 	// the configuration before again, and these do not publish until it did.
+	// That of a change the Security Key Service refused after it was stored
+	// is stored again as well.
 	// cfg leaves out the components with 0:NotPersisted TRUE and
 	// those a [PubSubComponentOwner] keeps; the store does not keep it. It has
 	// the PublishedDataSets, the Connections, Enabled, the
 	// DefaultSecurityKeyServices, the ConfigurationProperties and the
-	// ConfigurationVersion.
+	// ConfigurationVersion. The ConfigurationProperties and the
+	// GroupProperties have properties of the server, with names that begin
+	// with "go-opcua." in namespace 0, which a store keeps as the others.
 	StorePubSubConfiguration(ctx context.Context, cfg *ua.PubSubConfiguration2DataType, namespaces []string) error
 }
 ```
@@ -4915,7 +4928,7 @@ type PushManagement struct {
 	// Authorizer decides who may call the certificate management methods
 	// (nil: sessions with the SecurityAdmin role, Part 12 §7.2). Whatever it
 	// decides, the methods are refused on channels that are not
-	// SignAndEncrypt.
+	// encrypted.
 	Authorizer PushAuthorizer
 
 	// Store, if set, persists what ApplyChanges and ResetToServerDefaults
@@ -5800,6 +5813,11 @@ type Server struct {
 	// histEventsAll marks the notifiers whose event history stores whole
 	// events (EnableEventHistory without a filter), keyed by NodeID.String().
 
+	// overTLS has the channelsec.Security of the virtual channels
+	// (newVirtualChannels) by their *uasc.SecureChannel, as long as they are
+	// open. Nothing else enters it: no header, no URL and no option of the
+	// application.
+
 	// rcMu guards the reverse connect targets. rcCtx is the context of the
 	// running server (nil before Start) and rcClosed is set by Close.
 
@@ -6000,6 +6018,14 @@ func (s *Server) ChangePubSubConfigurationThen(fn func(rt *pubsub.PubSub) error,
 
 ChangePubSubConfigurationThen is [Server.ChangePubSubConfiguration](#func-server-changepubsubconfiguration) with then, which it calls with the runtime and the result in the same transaction once the change is complete: after the [PubSubConfigurationHook](#type-pubsubconfigurationhook), and, when the hook refused the change, after the runtime was reconciled back to the configuration before it. then sees the runtime as the change left it, before any other change of the configuration; it is not called when fn is not (no PubSub). Like fn, it must not call the functions and Methods that change the configuration.
 
+#### func (Server) CheckPubSubConfigurationChange
+
+```go
+func (s *Server) CheckPubSubConfigurationChange() error
+```
+
+CheckPubSubConfigurationChange reports whether the PubSub configuration can be changed, in several steps and back again, for a caller that must know before it begins: the error wraps ErrPubSubVersionExhausted and ua.StatusBadConfigurationError. It is ua.StatusBadNotSupported without PubSub.
+
 #### func (Server) Close
 
 ```go
@@ -6078,7 +6104,7 @@ func (s *Server) EnableSecurityKeyPush(rings *pubsubsec.KeyRings, opts ...SKSOpt
 
 EnableSecurityKeyPush makes the server a target of SetSecurityKeys (Part 14 §9.1.3.3, PublishSubscribe.SetSecurityKeys i=17364): an SKS pushes the keys of a SecurityGroup to the KeyRing registered in rings under its SecurityGroupId. Arguments: SecurityGroupId String, SecurityPolicyUri String, CurrentTokenId IntegerId, CurrentKey ByteString, FutureKeys ByteString\[], TimeToNextKey Duration, KeyLifetime Duration.
 
-The method only runs over a SignAndEncrypt secure channel and for callers the SKSAuthorizer allows. Unknown groups are Bad\_NotFound, a policy other than the ring's Bad\_SecurityPolicyRejected and keys of the wrong length Bad\_SecurityChecksFailed (as open62541). Call it before Start.
+The method only runs over an encrypted channel (§9.1.3.3) and for callers the SKSAuthorizer allows. Unknown groups are Bad\_NotFound, a policy other than the ring's Bad\_SecurityPolicyRejected and keys of the wrong length Bad\_SecurityChecksFailed (as open62541). Call it before Start.
 
 "The OPC UA Client calling this Method shall be the SKS application with the ApplicationUri that matches the ApplicationUri in the SecurityKeyServices parameter of the WriterGroup, ReaderGroup or DataSetReader objects using the SecurityGroupId" (§9.1.3.3): on a server with a PubSub runtime ([WithPubSub](#func-withpubsub)), or with the option [SKSConfiguration](#func-sksconfiguration), the client certificate of the secure channel must be for the ApplicationUri of an element of the SecurityKeyServices of a WriterGroup, ReaderGroup or DataSetReader of the configuration that secures messages with the SecurityGroupId (a DataSetReader without SecurityKeyServices has those of its ReaderGroup, §6.2.9.11, and a group without has the DefaultSecurityKeyServices of the server, §6.2.12.4), else the call is Bad\_UserAccessDenied: also when the configuration has no such object, or none of them names an SKS. Without either there is no configuration to compare with, and the Authorizer alone decides.
 
@@ -6103,7 +6129,7 @@ Every SecurityGroup of ks gets a SecurityGroupType node below PublishSubscribe.S
 
 AddSecurityGroup adjusts a MaxPastKeyCount + MaxFutureKeyCount above 65534 (see pubsubsec.SecurityGroupConfig) and a KeyLifetime below 100 ms or above 292 years to the limit, and takes a KeyLifetime of 0 as 1 hour, a MaxFutureKeyCount of 0 as 2 and a null or empty SecurityPolicyUri as that of PubSub-Aes256-CTR, the first of the SupportedSecurityPolicyUris of PublishSubscribe.SecurityGroups (§8.5.1).
 
-GetSecurityKeys and GetSecurityGroup only run over a SignAndEncrypt secure channel, the other methods, which carry no keys, over a Sign channel too ("at least a signed communication channel", §8.4.2, §8.4.3, §8.5.2, §8.5.3; Bad\_SecurityModeInsufficient); all of them only for callers the Authorizer of ks allows (Bad\_UserAccessDenied). Call it once, before Start.
+GetSecurityKeys and GetSecurityGroup only run over an encrypted channel (§8.3.2), the other methods, which carry no keys, over a Sign channel too ("at least a signed communication channel", §8.4.2, §8.4.3, §8.5.2, §8.5.3; Bad\_SecurityModeInsufficient); all of them only for callers the Authorizer of ks allows (Bad\_UserAccessDenied). Call it once, before Start.
 
 With the option [SKSKeyPusher](#func-skskeypusher) it implements the push model too: the Methods AddPushTarget, RemovePushTarget, AddPushTargetFolder and RemovePushTargetFolder of PublishSubscribe.KeyPushTargets (i=25440) and of every folder below it, and a PubSubKeyPushTargetType node per push target with its Properties, ConnectSecurityGroups, DisconnectSecurityGroups and TriggerKeyUpdate, and a HasPushedSecurityGroup reference to every SecurityGroup connected to it. These Methods also run over a Sign channel (§8.6.3 to §8.7.3).
 
@@ -6584,6 +6610,14 @@ func (s *Server) URLs() []string
 URLs returns opc endpoint that the server is listening on.
 
 The opc.tcp endpoints come first, then the opc.wss and the opc.https ones.
+
+#### func (Server) UndoPubSubConfiguration
+
+```go
+func (s *Server) UndoPubSubConfiguration(fn func(rt *pubsub.PubSub) error, then func(rt *pubsub.PubSub, err error)) error
+```
+
+UndoPubSubConfiguration is [Server.ChangePubSubConfigurationThen](#func-server-changepubsubconfigurationthen) for fn that undoes a change made before, whose caller failed later: it is made also when the ConfigurationVersions and GroupVersions of other changes are exhausted (ErrPubSubVersionExhausted, [pubsub.PubSub.BeginUndo](https://pkg.go.dev/github.com/otfabric/go-opcua/pubsub#PubSub.BeginUndo)).
 
 #### func (Server) UpdatePubSubConfiguration
 

@@ -24,6 +24,9 @@ func SetPubSubUpdateBefore(u *PubSubConfigurationUpdate, before *ua.PubSubConfig
 	u.before = before
 }
 
+// SetPubSubVersion sets the ConfigurationVersion of the PubSub configuration.
+func SetPubSubVersion(s *Server, v uint32) { s.ps.version.Store(v) }
+
 // SetTrustClock makes now the clock of the validation of certificates against
 // the trust lists of push management of s, which has not been started.
 func SetTrustClock(s *Server, now func() time.Time) { s.push.trustNow = now }

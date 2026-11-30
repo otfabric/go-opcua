@@ -36,7 +36,7 @@ func (s *Server) checkDataHistory(ctx context.Context, sc *uasc.SecureChannel, s
 	if n == nil {
 		return ua.StatusOK
 	}
-	if st := checkAccessRestrictions(sc, n); st != ua.StatusOK {
+	if st := s.checkAccessRestrictions(sc, n); st != ua.StatusOK {
 		return st
 	}
 	return historyAccessStatus(n, required != ua.PermissionTypeReadHistory)

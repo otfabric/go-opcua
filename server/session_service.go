@@ -546,6 +546,9 @@ func (s *SessionService) checkChannelSecurity(sc *uasc.SecureChannel) ua.StatusC
 		return ua.StatusOK
 	}
 	policy, mode := sc.SecurityPolicyURI(), sc.SecurityMode()
+	if s.srv.isVirtualChannel(sc) {
+		return ua.StatusOK // created for the enabled policies only (httpsModes)
+	}
 	policyKnown := false
 	for _, sec := range s.srv.cfg.enabledSec {
 		if sec.secPolicy != policy {
@@ -898,11 +901,15 @@ func (s *SessionService) serverCertificate(sc *uasc.SecureChannel) []byte {
 // tokenSecurityPolicy returns the security policy that protects a user
 // identity token with the PolicyId policyID: the SecurityPolicyUri of the
 // UserTokenPolicy if it names one, the policy of the SecureChannel if it
-// does not (Part 4 §7.41). Only the UserName and IssuedToken policies of opc.https
-// and opc.wss endpoints name one (see Server.tokenPolicyOverTLS).
+// does not (Part 4 §7.41). The UserName policies of opc.tcp and opc.wss endpoints
+// with the mode Sign name that of the channel, which needs no search; the others
+// are those of opc.https and of None endpoints (see Server.tokenPolicyOverTLS).
 func (s *SessionService) tokenSecurityPolicy(sc *uasc.SecureChannel, policyID string) string {
 	if policyID != "" {
 		for _, ep := range s.srv.Endpoints() {
+			if ep.SecurityMode == ua.MessageSecurityModeSign && !tlsOnly(ep.TransportProfileURI) {
+				continue
+			}
 			for _, utp := range ep.UserIdentityTokens {
 				if utp != nil && utp.PolicyID == policyID && utp.SecurityPolicyURI != "" {
 					return utp.SecurityPolicyURI
@@ -915,8 +922,8 @@ func (s *SessionService) tokenSecurityPolicy(sc *uasc.SecureChannel, policyID st
 
 // userTokenPolicy returns the security policy of a channel, which protects
 // its user identity tokens unless their UserTokenPolicy names another one
-// (see tokenSecurityPolicy). ECC policies are never named by a
-// UserTokenPolicy of this server.
+// (see tokenSecurityPolicy). An ECC policy is named by the UserName and
+// IssuedToken policies of endpoints with that policy alone.
 func (s *SessionService) userTokenPolicy(sc *uasc.SecureChannel) string {
 	if sc == nil {
 		return ua.SecurityPolicyURINone
@@ -1008,6 +1015,11 @@ func (s *SessionService) decryptEccSecret(sc *uasc.SecureChannel, sess *session,
 		return nil, ua.StatusBadIdentityTokenInvalid
 	}
 	clientCert := sc.RemoteCertificate()
+	if s.srv.isVirtualChannel(sc) {
+		// The channel has none: the one of CreateSession, whose key the
+		// ClientSignature of this ActivateSession proved (Part 6 §7.4.1).
+		clientCert = sess.remoteCertificate
+	}
 	if len(clientCert) == 0 {
 		return nil, ua.StatusBadIdentityTokenInvalid
 	}

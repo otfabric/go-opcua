@@ -106,15 +106,16 @@ func (t *pubsubTop) fill(cfg *ua.PubSubConfiguration2DataType) {
 // is merged with the existing ConfigurationProperties. If a key is provided
 // with a value, the key is either inserted or it replaces the value of an
 // existing key. If a key is provided with a null value, the key is deleted if
-// it exists" (Part 14 §9.1.3.7.6).
+// it exists" (Part 14 §9.1.3.7.6). The property the server adds to a stored
+// configuration is not one of them.
 func (t *pubsubTop) merge(file *ua.PubSubConfiguration2DataType) *pubsubTop {
 	n := &pubsubTop{services: t.services, props: slices.Clone(t.props)}
 	if services := withoutNil(file.DefaultSecurityKeyServices); len(services) > 0 {
 		n.services = services
 	}
 	for _, kv := range withoutNil(file.ConfigurationProperties) {
-		if kv.Key == nil || kv.Key.Name == "" {
-			continue // no key is provided
+		if kv.Key == nil || kv.Key.Name == "" || isPubSubState(kv) {
+			continue // no key is provided, or that of the store
 		}
 		i := slices.IndexFunc(n.props, func(p *ua.KeyValuePair) bool { return sameEncoding(p.Key, kv.Key) })
 		null := kv.Value == nil || kv.Value.Value() == nil

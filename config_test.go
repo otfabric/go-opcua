@@ -1234,6 +1234,7 @@ func TestValidateServerCertificate_KeyUsage(t *testing.T) {
 		name         string
 		der          []byte
 		securityMode ua.MessageSecurityMode
+		https        bool
 		wantErr      string
 	}{
 		{
@@ -1258,6 +1259,20 @@ func TestValidateServerCertificate_KeyUsage(t *testing.T) {
 			wantErr:      "key usage",
 		},
 		{
+			name:         "full usage passes opc.https",
+			der:          makeCert(x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment),
+			securityMode: ua.MessageSecurityModeSign,
+			https:        true,
+		},
+		{
+			// It encrypts the secrets of the user tokens (Part 6 §7.4.1).
+			name:         "missing KeyEncipherment fails opc.https",
+			der:          makeCert(x509.KeyUsageDigitalSignature),
+			securityMode: ua.MessageSecurityModeSign,
+			https:        true,
+			wantErr:      "key usage",
+		},
+		{
 			name:         "missing DigitalSignature fails Sign",
 			der:          makeCert(x509.KeyUsageKeyEncipherment),
 			securityMode: ua.MessageSecurityModeSign,
@@ -1267,7 +1282,9 @@ func TestValidateServerCertificate_KeyUsage(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := trustedConfig().validateServerCertificate(tt.der, tt.securityMode)
+			cfg := trustedConfig()
+			cfg.certValidator.https = tt.https
+			err := cfg.validateServerCertificate(tt.der, tt.securityMode)
 			if tt.wantErr != "" {
 				require.Error(t, err)
 				require.Contains(t, err.Error(), tt.wantErr)
@@ -1275,6 +1292,12 @@ func TestValidateServerCertificate_KeyUsage(t *testing.T) {
 				require.NoError(t, err)
 			}
 		})
+	}
+	for url, https := range map[string]bool{"opc.https://localhost": true, "opc.tcp://localhost:4840": false, "opc.wss://localhost": false} {
+		c, err := NewClient(url, InsecureNoSecurity())
+		require.NoError(t, err)
+		require.Equal(t, https, c.cfg.certValidator.https, url)
+		require.NoError(t, c.Close(context.Background()))
 	}
 }
 

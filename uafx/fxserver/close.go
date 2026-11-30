@@ -84,6 +84,9 @@ func (c *Connections) closeOne(ctx context.Context, n *ua.NodeID, remove bool, s
 				}
 			}
 		}
+		if sc := c.checkClose(e); sc != ua.StatusOK {
+			return sc
+		}
 		c.mu.Lock()
 		persistent := e.persistent
 		c.mu.Unlock()
@@ -106,6 +109,23 @@ func (c *Connections) closeOne(ctx context.Context, n *ua.NodeID, remove bool, s
 		return ua.StatusBadNodeIDUnknown
 	}
 	return ua.StatusBadInvalidArgument
+}
+
+// checkClose checks before anything changes that what the close of e changes of
+// the PubSub configuration has a ConfigurationVersion (Part 14 §9.1.3.2): an e
+// without components changes none.
+func (c *Connections) checkClose(e *endpoint) ua.StatusCode {
+	c.mu.Lock()
+	none := e.reader == nil && e.writer == nil && len(e.pending) == 0
+	c.mu.Unlock()
+	if none {
+		return ua.StatusOK
+	}
+	if err := c.srv.CheckPubSubConfigurationChange(); err != nil {
+		c.log.Warn("uafx: CloseConnections: the PubSub configuration cannot be changed", "endpoint", e.id, "error", err)
+		return badStatusOf(err)
+	}
+	return ua.StatusOK
 }
 
 // closeEndpoint disables the DataSetReader and DataSetWriter of e that no

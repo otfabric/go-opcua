@@ -155,7 +155,7 @@ func (s *Server) browseAccess(ctx context.Context, sc *uasc.SecureChannel, sess 
 		return st
 	}
 	if n := s.Node(node); n != nil {
-		return checkAccessRestrictionsForBrowse(sc, n)
+		return s.checkAccessRestrictionsForBrowse(sc, n)
 	}
 	return ua.StatusOK
 }

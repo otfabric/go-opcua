@@ -155,33 +155,33 @@ func TestCheckAccessRestrictions(t *testing.T) {
 
 	t.Run("no restrictions allows nil channel", func(t *testing.T) {
 		n := nodeWithRestriction(ua.AccessRestrictionTypeNone)
-		assert.Equal(t, ua.StatusOK, checkAccessRestrictions(nil, n))
+		assert.Equal(t, ua.StatusOK, new(Server).checkAccessRestrictions(nil, n))
 	})
 
 	t.Run("signing required denies nil channel", func(t *testing.T) {
 		n := nodeWithRestriction(ua.AccessRestrictionTypeSigningRequired)
-		assert.Equal(t, ua.StatusBadSecurityModeInsufficient, checkAccessRestrictions(nil, n))
+		assert.Equal(t, ua.StatusBadSecurityModeInsufficient, new(Server).checkAccessRestrictions(nil, n))
 	})
 
 	t.Run("encryption required denies nil channel", func(t *testing.T) {
 		n := nodeWithRestriction(ua.AccessRestrictionTypeEncryptionRequired)
-		assert.Equal(t, ua.StatusBadSecurityModeInsufficient, checkAccessRestrictions(nil, n))
+		assert.Equal(t, ua.StatusBadSecurityModeInsufficient, new(Server).checkAccessRestrictions(nil, n))
 	})
 
 	t.Run("no attribute means no restriction", func(t *testing.T) {
 		nid := ua.NewNumericNodeID(0, 9999)
 		n := NewNode(nid, Attributes{}, nil, nil)
-		assert.Equal(t, ua.StatusOK, checkAccessRestrictions(nil, n))
+		assert.Equal(t, ua.StatusOK, new(Server).checkAccessRestrictions(nil, n))
 	})
 
 	t.Run("browse check skips without ApplyRestrictionsToBrowse", func(t *testing.T) {
 		n := nodeWithRestriction(ua.AccessRestrictionTypeSigningRequired)
-		assert.Equal(t, ua.StatusOK, checkAccessRestrictionsForBrowse(nil, n))
+		assert.Equal(t, ua.StatusOK, new(Server).checkAccessRestrictionsForBrowse(nil, n))
 	})
 
 	t.Run("browse check enforces with ApplyRestrictionsToBrowse", func(t *testing.T) {
 		n := nodeWithRestriction(ua.AccessRestrictionTypeSigningRequired | ua.AccessRestrictionTypeApplyRestrictionsToBrowse)
-		assert.Equal(t, ua.StatusBadSecurityModeInsufficient, checkAccessRestrictionsForBrowse(nil, n))
+		assert.Equal(t, ua.StatusBadSecurityModeInsufficient, new(Server).checkAccessRestrictionsForBrowse(nil, n))
 	})
 }
 

@@ -108,7 +108,10 @@ func TestSecureChannelCrypto_SecretsOfTokens(t *testing.T) {
 		{"Sign", b256, ua.MessageSecurityModeSign, false, "", false, nil},
 		{"Sign, RSA", b256, ua.MessageSecurityModeSign, false, ua.SecurityPolicyURIAes256Sha256RsaPss, false, nil},
 		{"Sign, None", b256, ua.MessageSecurityModeSign, false, none, false, errors.ErrInvalidSecurityConfig},
-		{"Sign over TLS, None", b256, ua.MessageSecurityModeSign, true, none, true, nil},
+		{"None over TLS, None", none, ua.MessageSecurityModeNone, true, none, true, nil},
+		{"Sign over TLS", b256, ua.MessageSecurityModeSign, true, "", false, nil},
+		{"Sign over TLS, RSA", b256, ua.MessageSecurityModeSign, true, ua.SecurityPolicyURIAes256Sha256RsaPss, false, nil},
+		{"Sign over TLS, None", b256, ua.MessageSecurityModeSign, true, none, false, errors.ErrInvalidSecurityConfig},
 		{"SignAndEncrypt", b256, ua.MessageSecurityModeSignAndEncrypt, false, "", false, nil},
 		{"SignAndEncrypt, None", b256, ua.MessageSecurityModeSignAndEncrypt, false, none, true, nil},
 	} {

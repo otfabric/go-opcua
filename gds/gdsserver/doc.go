@@ -47,8 +47,8 @@
 //   - FindApplications, QueryApplications and QueryServers are open to
 //     every session.
 //   - StartSigningRequest, StartNewKeyPairRequest and FinishRequest need
-//     the CertificateAuthorityAdmin role or the application itself over a
-//     SignAndEncrypt channel.
+//     the CertificateAuthorityAdmin role or the application itself over an
+//     encrypted channel.
 //   - RevokeCertificate needs CertificateAuthorityAdmin.
 //   - GetCertificateGroups, GetCertificates, GetTrustList and
 //     GetCertificateStatus need CertificateAuthorityAdmin or the
@@ -56,7 +56,7 @@
 //   - CheckRevocationStatus is open to every session on a signed channel.
 //   - The TrustLists may be read by CertificateAuthorityAdmin,
 //     SecurityAdmin and the registered applications, and changed by
-//     CertificateAuthorityAdmin over SignAndEncrypt.
+//     CertificateAuthorityAdmin over an encrypted channel.
 //
 // Every method except FindApplications, GetApplication, QueryApplications
 // and QueryServers needs a signed channel. The roles DiscoveryAdmin and

@@ -89,6 +89,12 @@ const DefaultJSONDecompressionLimit = 16 << 20
 
 DefaultJSONDecompressionLimit is the largest JSON NetworkMessage a subscriber decompresses from a gzip compressed message by default (see [WithJSONDecompressionLimit](#func-withjsondecompressionlimit)).
 
+```go
+const LastGroupVersion = math.MaxUint32 - 256
+```
+
+LastGroupVersion is the greatest GroupVersion a change of the layout of a WriterGroup gets. The UInt32 VersionTimes above it are kept for the changes that bring an earlier configuration back ([PubSub.BeginUndo](#func-pubsub-beginundo)): these get a greater version too, and must not fail for want of one. A WriterGroup whose GroupVersion was not used may be configured with one of them.
+
 ## Variables
 
 ```go
@@ -107,7 +113,7 @@ ErrClosed is returned by operations on a closed runtime.
 var ErrGroupVersionExhausted = errors.New("pubsub: no GroupVersion is left")
 ```
 
-ErrGroupVersionExhausted reports a change of the layout of a WriterGroup whose GroupVersion is the last one of the UInt32 VersionTime: there is no greater one (Part 4 §7.43). It comes with ua.StatusBadConfigurationError.
+ErrGroupVersionExhausted reports a change of the layout of a WriterGroup that has no greater GroupVersion (Part 4 §7.43): it is LastGroupVersion or above, or that of a change that brings an earlier configuration back is the last one of the UInt32 VersionTime. It comes with ua.StatusBadConfigurationError, and the change is not made.
 
 ```go
 var ErrGroupVersionLower = errors.New("pubsub: the GroupVersion is lower than that of the WriterGroup")
@@ -1582,7 +1588,7 @@ BeginChange begins a change of the configuration, which is made with the other m
 func (p *PubSub) BeginUndo() *Change
 ```
 
-BeginUndo is [PubSub.BeginChange](#func-pubsub-beginchange) of a change that brings back an earlier configuration: a lower GroupVersion that this gives a WriterGroup is replaced by the one the group has, if its layout stays, or by a greater one.
+BeginUndo is [PubSub.BeginChange](#func-pubsub-beginchange) of a change that brings back an earlier configuration: a lower GroupVersion that this gives a WriterGroup is replaced by the one the group has, if its layout stays, or by a greater one, which may be above LastGroupVersion.
 
 #### func (PubSub) CallAction
 
@@ -1593,6 +1599,14 @@ func (p *PubSub) CallAction(ctx context.Context, t ActionTarget, inputs []*ua.Va
 CallAction calls an Action target of a Responder (the Requestor of Part 14 §6.2.11.2 in 1.05): it sends the request with the inputs on the connection t.Connection and waits for the Done response, which it acknowledges. It returns the result of the Action; an error is returned when the call could not be made or completed: an invalid target, a connection that is not running, ErrActionTimeout (Bad\_Timeout) when no Done response came in time, the error of ctx, or Bad\_NotConnected when the connection stopped meanwhile.
 
 The connection must be running: CallAction waits until its transport is open and subscribed to the response address, within the timeout.
+
+#### func (PubSub) CheckGroupVersions
+
+```go
+func (p *PubSub) CheckGroupVersions(cfg *ua.PubSubConfigurationDataType) error
+```
+
+CheckGroupVersions reports whether the WriterGroups of the runtime can have the GroupVersions of cfg, a valid configuration: the error is the one a change to cfg would have (ErrGroupVersionExhausted). It changes nothing, so that a change that cannot be made is not begun.
 
 #### func (PubSub) Close
 
@@ -1684,6 +1698,14 @@ func (p *PubSub) Enable(id ComponentID) error
 
 Enable enables a component (or, with Root, the runtime). Like the Enable method of the PubSubStatusType it fails with Bad\_InvalidState if the component is not Disabled.
 
+#### func (PubSub) FillNamespaces
+
+```go
+func (p *PubSub) FillNamespaces()
+```
+
+FillNamespaces fills in the Namespaces of the DataSetMetaData of the PublishedDataSets that have none ([WithNamespaceArray](#func-withnamespacearray)) as Start does, for an application that stores the configuration before it is published.
+
 #### func (PubSub) GateSecurityGroup
 
 ```go
@@ -1707,6 +1729,14 @@ func (p *PubSub) GroupVersion(id ComponentID) (uint32, error)
 ```
 
 GroupVersion returns the GroupVersion of a WriterGroup, 0 if it has none: that before a change that is in progress.
+
+#### func (PubSub) GroupVersionMark
+
+```go
+func (p *PubSub) GroupVersionMark() uint32
+```
+
+GroupVersionMark returns a GroupVersion no WriterGroup of the runtime had a greater one than, those that were removed included, for a store that does not keep the removed ones. Those above LastGroupVersion do not count.
 
 #### func (PubSub) KeySource
 
@@ -1813,6 +1843,14 @@ func (p *PubSub) ResetDiagnostics(id ComponentID) error
 ```
 
 ResetDiagnostics sets the counters of the diagnostics object of a component (or, with Root, of the runtime) back to 0 (the Reset method, Part 14 §9.1.11.3). It does not reset the counters of the children, nor the [Counters](#type-counters) of [PubSub.Status](#func-pubsub-status).
+
+#### func (PubSub) RestoreGroupVersionMark
+
+```go
+func (p *PubSub) RestoreGroupVersionMark(v uint32)
+```
+
+RestoreGroupVersionMark tells the runtime the GroupVersionMark of an earlier run. A WriterGroup the runtime does not know gets a greater GroupVersion, unless it is configured with one: it may have been removed in that run, and subscribers may know its versions (Part 4 §7.43: "the new value shall be greater than the previous value").
 
 #### func (PubSub) RestoreGroupVersions
 

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/channelsec"
 	"github.com/otfabric/go-opcua/internal/methodargs"
 	pubsubsec "github.com/otfabric/go-opcua/pubsub/security"
 	"github.com/otfabric/go-opcua/server/attrs"
@@ -120,8 +121,8 @@ type SecurityKeyService struct {
 // PubSub-Aes256-CTR, the first of the SupportedSecurityPolicyUris of
 // PublishSubscribe.SecurityGroups (§8.5.1).
 //
-// GetSecurityKeys and GetSecurityGroup only run over a SignAndEncrypt secure
-// channel, the other methods, which carry no keys, over a Sign channel too
+// GetSecurityKeys and GetSecurityGroup only run over an encrypted
+// channel (§8.3.2), the other methods, which carry no keys, over a Sign channel too
 // ("at least a signed communication channel", §8.4.2, §8.4.3, §8.5.2,
 // §8.5.3; Bad_SecurityModeInsufficient); all of them only for callers the
 // Authorizer of ks allows (Bad_UserAccessDenied). Call it once, before
@@ -204,7 +205,7 @@ func (s *Server) EnableSecurityKeyService(ks *pubsubsec.KeyService, opts ...SKSO
 // String, CurrentTokenId IntegerId, CurrentKey ByteString, FutureKeys
 // ByteString[], TimeToNextKey Duration, KeyLifetime Duration.
 //
-// The method only runs over a SignAndEncrypt secure channel and for
+// The method only runs over an encrypted channel (§9.1.3.3) and for
 // callers the SKSAuthorizer allows. Unknown groups are Bad_NotFound, a
 // policy other than the ring's Bad_SecurityPolicyRejected and keys of the
 // wrong length Bad_SecurityChecksFailed (as open62541). Call it before
@@ -411,8 +412,8 @@ func sksCaller(ctx context.Context) *pubsubsec.Caller {
 
 // requireEncryption rejects calls over channels that are not encrypted
 // before anything else is looked at.
-func requireEncryption(c *pubsubsec.Caller) ua.StatusCode {
-	if c == nil || c.SecurityMode != ua.MessageSecurityModeSignAndEncrypt {
+func requireEncryption(ctx context.Context, c *pubsubsec.Caller) ua.StatusCode {
+	if c == nil || !channelsec.Encrypted(ctx, c.SecurityMode) {
 		return ua.StatusBadSecurityModeInsufficient
 	}
 	return ua.StatusOK
@@ -420,7 +421,7 @@ func requireEncryption(c *pubsubsec.Caller) ua.StatusCode {
 
 func (h *SecurityKeyService) getSecurityKeys(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	c := sksCaller(ctx)
-	if st := requireEncryption(c); st != ua.StatusOK {
+	if st := requireEncryption(ctx, c); st != ua.StatusOK {
 		return nil, st
 	}
 	in, sc := unpackArguments[uamethod.PubSubKeyServiceTypeGetSecurityKeysInput](ctx, uamethod.PubSubKeyServiceTypeGetSecurityKeys, args)
@@ -450,7 +451,7 @@ func (h *SecurityKeyService) getSecurityKeys(ctx context.Context, _, _ *ua.NodeI
 
 func (h *SecurityKeyService) getSecurityGroup(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	c := sksCaller(ctx)
-	if st := requireEncryption(c); st != ua.StatusOK {
+	if st := requireEncryption(ctx, c); st != ua.StatusOK {
 		return nil, st
 	}
 	in, sc := unpackArguments[uamethod.PubSubKeyServiceTypeGetSecurityGroupInput](ctx, uamethod.PubSubKeyServiceTypeGetSecurityGroup, args)
@@ -604,7 +605,7 @@ func (h *SecurityKeyService) removeSecurityGroup(ctx context.Context, _, _ *ua.N
 
 func setSecurityKeys(ctx context.Context, rings *pubsubsec.KeyRings, o *sksOptions, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	c := sksCaller(ctx)
-	if st := requireEncryption(c); st != ua.StatusOK {
+	if st := requireEncryption(ctx, c); st != ua.StatusOK {
 		return nil, st
 	}
 	in, sc := unpackArguments[uamethod.PublishSubscribeTypeSetSecurityKeysInput](ctx, uamethod.PublishSubscribeTypeSetSecurityKeys, args)

@@ -888,7 +888,19 @@ Each component has one store that restores it:
   and the next change writes it).
 - A store write that fails fails the change of the call that needs it, as
   any change of the server's configuration (`Bad_InternalError`); what a
-  call adds is not written to the server's store while the call runs.
+  call adds is not written to the server's store while the call runs, only
+  that the configuration and its ConfigurationVersion changed.
+
+An EstablishConnections or CloseConnections that changes the PubSub configuration
+needs a ConfigurationVersion for each change and for its roll back (Part 14 §9.1.3.2).
+Where there are none the call changes nothing: its results are
+`Bad_ConfigurationError`, and the Connections that are there go on
+([pubsub.md](pubsub.md#the-pubsubconfiguration-file)). A GroupVersion that is not there
+fails the change that needs it, and the roll back has those kept for it. With `WithPubSubStore` the changes
+of the components of the endpoints write the ConfigurationVersion to the server's
+store too, so a write of it that fails rolls the call back. The GroupVersions of the
+WriterGroups of the endpoints are covered after their removal only with
+`WithPubSubStore`, which has the greatest one ever given out.
 
 The GroupVersion of a WriterGroup (Part 14 §6.3.1.1.2), with the layout it is of,
 is in the record of its component, or in the server's store if it is the

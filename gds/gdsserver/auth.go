@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"slices"
 
+	"github.com/otfabric/go-opcua/internal/channelsec"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uapolicy"
@@ -16,6 +17,8 @@ import (
 // caller is the session that calls a method of the GDS.
 type caller struct {
 	mc *server.MethodCaller
+	// encrypted: the channel is encrypted (Part 12 §7.9.3).
+	encrypted bool
 	// cert is the application instance certificate of the channel, nil
 	// on a channel without security.
 	cert *x509.Certificate
@@ -24,13 +27,17 @@ type caller struct {
 	auditGroup, auditType *ua.NodeID
 }
 
+func newCaller(ctx context.Context, mc *server.MethodCaller) *caller {
+	return &caller{mc: mc, encrypted: channelsec.Encrypted(ctx, mc.SecurityMode)}
+}
+
 // identify returns the caller of a method: a session is required.
 func (g *GDS) identify(ctx context.Context) (*caller, ua.StatusCode) {
 	mc, ok := server.MethodCallerFromContext(ctx)
 	if !ok || mc.SessionID == nil {
 		return nil, ua.StatusBadUserAccessDenied
 	}
-	c := &caller{mc: mc}
+	c := newCaller(ctx, mc)
 	if len(mc.ClientCertificate) > 0 {
 		if certs, err := uapolicy.ParseCertificates(mc.ClientCertificate); err == nil && len(certs) > 0 {
 			c.cert = certs[0]
@@ -44,18 +51,15 @@ func (c *caller) hasRole(role *ua.NodeID) bool {
 	return slices.ContainsFunc(c.mc.Roles, func(r *ua.NodeID) bool { return r.Equal(role) })
 }
 
-// signed reports a channel that signs (Sign or SignAndEncrypt);
-// encrypted one that also encrypts.
+// signed reports a channel that signs (Sign or SignAndEncrypt).
 func (c *caller) signed() bool {
 	return c.mc.SecurityMode == ua.MessageSecurityModeSign || c.mc.SecurityMode == ua.MessageSecurityModeSignAndEncrypt
 }
 
-func (c *caller) encrypted() bool { return c.mc.SecurityMode == ua.MessageSecurityModeSignAndEncrypt }
-
 // channelCheck returns Bad_SecurityModeInsufficient for a channel that does
 // not sign, or does not encrypt when encrypt is set.
 func (c *caller) channelCheck(encrypt bool) ua.StatusCode {
-	if encrypt && !c.encrypted() || !c.signed() {
+	if encrypt && !c.encrypted || !c.signed() {
 		return ua.StatusBadSecurityModeInsufficient
 	}
 	return ua.StatusOK
@@ -127,8 +131,8 @@ func (g *GDS) authorizeAppLocked(c *caller, appID string, admin bool) (*Applicat
 // application with a certificate of the GDS; changing it the
 // CertificateAuthorityAdmin role. The channel must sign; changes need an
 // encrypted one.
-func (g *GDS) authorizeTrustList(_ context.Context, mc *server.MethodCaller, _ string, write bool) ua.StatusCode {
-	c := &caller{mc: mc}
+func (g *GDS) authorizeTrustList(ctx context.Context, mc *server.MethodCaller, _ string, write bool) ua.StatusCode {
+	c := newCaller(ctx, mc)
 	if sc := c.channelCheck(write); sc != ua.StatusOK {
 		return sc
 	}

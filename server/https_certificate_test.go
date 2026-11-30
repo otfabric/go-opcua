@@ -107,7 +107,7 @@ func TestHTTPSCertificates(t *testing.T) {
 				server.EndPoint("localhost", 0), server.HTTPSEndPoint("localhost", 0),
 				server.TLSConfig(tlsState.config(t)), server.InsecureNoSecurity(),
 				server.ApplicationIdentity(own.Cert, own.Key),
-				server.EnableSecurity(ua.SecurityPolicyURIECCNistP256, ua.MessageSecurityModeSignAndEncrypt),
+				server.EnableSecurity(ua.SecurityPolicyURIECCNistP256, ua.MessageSecurityModeSign),
 				server.EnableAuthMode(ua.UserTokenTypeAnonymous),
 				server.WithClientTrustList(list), server.WithSessionObserver(&obs))
 			require.NoError(t, err)

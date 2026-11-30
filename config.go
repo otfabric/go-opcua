@@ -34,6 +34,7 @@ type serverCertValidator struct {
 	trustedCerts         *x509.CertPool
 	trustedCertsList     []*x509.Certificate
 	serverApplicationURI string // expected URI SAN from the server's ApplicationDescription
+	https                bool   // the endpoint is one of opc.https
 
 	// trustList is the list of TrustList and Client.SetTrustList, nil
 	// without one; trustListOptions are those of TrustListValidation.
@@ -1193,7 +1194,8 @@ func TrustedCertificates(certs ...*x509.Certificate) Option {
 //   - Trust chain (the certificates given to TrustedCertificates and the
 //     trust list, with its revocation lists)
 //   - Expiration / not-yet-valid
-//   - Key usage (DigitalSignature; KeyEncipherment also for SignAndEncrypt)
+//   - Key usage (DigitalSignature; KeyEncipherment also for SignAndEncrypt and
+//     opc.https)
 //   - ApplicationURI binding: the certificate's URI SAN must match the
 //     ApplicationURI advertised by the server (when known via SecurityFromEndpoint)
 //
@@ -1248,7 +1250,8 @@ func (cfg *Config) validateServerCertificate(der []byte, securityMode ua.Message
 		// OpenSecureChannel messages and user token secrets. An ECC key
 		// cannot encipher anything: the ECC policies agree on keys with
 		// ephemeral keys and use the certificate for signatures only.
-		if _, isRSA := cert.PublicKey.(*rsa.PublicKey); isRSA && securityMode == ua.MessageSecurityModeSignAndEncrypt {
+		// Over opc.https, whose mode is Sign, it encrypts the latter.
+		if _, isRSA := cert.PublicKey.(*rsa.PublicKey); isRSA && (securityMode == ua.MessageSecurityModeSignAndEncrypt || cfg.certValidator.https) {
 			required |= x509.KeyUsageKeyEncipherment
 		}
 		if cert.KeyUsage&required != required {

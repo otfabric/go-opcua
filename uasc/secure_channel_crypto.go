@@ -136,13 +136,13 @@ func (s *SecureChannel) EncryptIssuedToken(policyURI string, tokenData, cert, no
 	return uapolicy.EncryptRSASecret(policyURI, cert, nonce, tokenData, s.timeNow())
 }
 
-// checkClearSecret refuses a secret in clear text (token policy None) over a
-// channel that does not encrypt it: "Security Policy - Other, SIGN, Security
-// Policy - None: Invalid configuration shall be rejected" (Part 4 §7.40.4,
-// Table 189). Over a direct transport TLS encrypts it.
+// checkClearSecret refuses a secret in clear text (token policy None) with the
+// mode Sign: "Security Policy - Other, SIGN, Security Policy - None: Invalid
+// configuration shall be rejected" (Part 4 §7.40.4, Table 189), over opc.https
+// too, whose mode is Sign (Part 6 §7.4.1).
 func (s *SecureChannel) checkClearSecret() error {
-	if s.cfg.SecurityMode == ua.MessageSecurityModeSign && s.direct == nil {
-		return fmt.Errorf("%w: the user token policy is None on a channel with mode Sign, which does not encrypt the secret", errors.ErrInvalidSecurityConfig)
+	if s.cfg.SecurityMode == ua.MessageSecurityModeSign {
+		return fmt.Errorf("%w: the user token policy is None on a channel with mode Sign (OPC 10000-4 §7.40.4, Table 189)", errors.ErrInvalidSecurityConfig)
 	}
 	return nil
 }

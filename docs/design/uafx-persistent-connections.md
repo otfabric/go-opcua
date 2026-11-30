@@ -363,8 +363,9 @@ persistent endpoints:
 1. **Validate before any mutation**: everything v1.39.1 checks, plus PC-1 and
    PC-2 (C3-D2), C3-D4 (IsPersistent TRUE with a CleanupTimeout that is zero,
    positive, NaN or infinite: Bad_InvalidArgument in the
-   ConnectionEndpointResult), and the persistence needs of shared components
-   (§4.9). A failure here changes nothing, in memory or in the store.
+   ConnectionEndpointResult), the persistence needs of shared components
+   (§4.9), and the ConfigurationVersions the call and its roll back need (Part 14
+   §9.1.3.2). A failure here changes nothing, in memory or in the store.
 2. **Stage** in memory, in the command order of §6.2.4.3.1: create the endpoint
    nodes, establish control, write ConfigurationData, apply the PubSub
    configuration with the components disabled, reserve the ids. Nothing

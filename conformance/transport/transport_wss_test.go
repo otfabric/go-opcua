@@ -170,7 +170,7 @@ func TestTransportWSS_UsernameOnNone(t *testing.T) {
 
 	none := endpointForTLS(t, wss, ua.SecurityPolicyURINone, ua.MessageSecurityModeNone)
 	requireUserTokenPolicy(t, none, ua.SecurityPolicyURIAes256Sha256RsaPss)
-	requireUserTokenPolicy(t, endpointForTLS(t, wss, ua.SecurityPolicyURIBasic256Sha256, ua.MessageSecurityModeSign), "")
+	requireUserTokenPolicy(t, endpointForTLS(t, wss, ua.SecurityPolicyURIBasic256Sha256, ua.MessageSecurityModeSign), ua.SecurityPolicyURIBasic256Sha256)
 
 	c := newClient(t, wss, tlsClient(t), opcua.SecurityFromEndpoint(none, ua.UserTokenTypeUserName), opcua.AuthUsername("alice", "wonderland"))
 	exerciseSession(t, c, f, "wss-None-username")

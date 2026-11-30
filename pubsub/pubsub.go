@@ -293,10 +293,7 @@ func (p *PubSub) Start(ctx context.Context) error {
 		p.running = false
 		p.reconcileLocked()
 	}
-	uris := p.namespaceArray()
-	for _, d := range p.pdss {
-		p.fillNamespaces(d, uris)
-	}
+	p.fillAllNamespaces()
 	p.ctx, p.cancel = context.WithCancel(ctx)
 	p.running = true
 	runCtx := p.ctx

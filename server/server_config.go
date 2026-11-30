@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -142,6 +143,11 @@ func (s *serverConfig) certificateFor(policyURI string) []byte {
 		return cert
 	}
 	return s.certificate
+}
+
+// securityEnabled reports whether the security policy is enabled with mode.
+func (s *serverConfig) securityEnabled(policy string, mode ua.MessageSecurityMode) bool {
+	return slices.Contains(s.enabledSec, security{secPolicy: policy, secMode: mode})
 }
 
 // localIdentity selects the certificate and key for a new SecureChannel. It

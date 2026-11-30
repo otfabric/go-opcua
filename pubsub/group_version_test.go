@@ -87,7 +87,7 @@ func TestGroupVersionNext(t *testing.T) {
 	var r groupVersions
 	next := func(now uint32, l groupLayout, configured uint32) uint32 {
 		t.Helper()
-		v, err := r.next(now, l, configured)
+		v, err := r.next(now, l, configured, 0, LastGroupVersion)
 		require.NoError(t, err)
 		return v
 	}
@@ -105,7 +105,7 @@ func TestGroupVersionNext(t *testing.T) {
 	require.Equal(t, uint32(201), next(200, a, 0), "a layout that comes back")
 	require.Equal(t, uint32(150), next(200, c, 150), "a lower one that was not used")
 	r.use(math.MaxUint32, c)
-	_, err := r.next(200, a, 0)
+	_, err := r.next(200, a, 0, 0, math.MaxUint32)
 	require.ErrorIs(t, err, ErrGroupVersionExhausted)
 	require.Equal(t, uint32(math.MaxUint32), next(200, c, 0))
 	require.Equal(t, uint32(100), next(200, a, 100), "used for this layout")
@@ -115,9 +115,119 @@ func TestGroupVersionNext(t *testing.T) {
 		r.use(1000+i, b)
 	}
 	require.Len(t, r.used, maxUsedVersions)
-	_, err = r.next(200, a, 150)
+	_, err = r.next(200, a, 150, 0, LastGroupVersion)
 	require.ErrorIs(t, err, ErrGroupVersionExhausted)
 	require.Equal(t, uint32(math.MaxUint32), versionTime(time.Unix(1<<40, 0)))
+}
+
+// The last versions are kept for the changes that bring an earlier
+// configuration back.
+func TestGroupVersionReserve(t *testing.T) {
+	t.Parallel()
+	a, b := groupLayout{1}, groupLayout{2}
+	const last = uint32(LastGroupVersion)
+	var r groupVersions
+	next := func(l groupLayout, configured, limit uint32) uint32 {
+		t.Helper()
+		v, err := r.next(math.MaxUint32, l, configured, 0, limit)
+		require.NoError(t, err)
+		return v
+	}
+	none := func(l groupLayout, configured, limit uint32) {
+		t.Helper()
+		_, err := r.next(math.MaxUint32, l, configured, 0, limit)
+		require.ErrorIs(t, err, ErrGroupVersionExhausted)
+	}
+	require.Equal(t, last, next(a, 0, last), "the time is later")
+	require.Equal(t, last+1, next(a, last+1, last), "configured, and nothing was used")
+	r.use(last-1, a)
+	none(b, last+1, last)
+	require.Equal(t, last+1, next(b, last+1, math.MaxUint32))
+	require.Equal(t, last, next(b, 0, last))
+	require.Equal(t, last, next(b, last, last))
+	r.use(last, b)
+	none(a, 0, last)
+	require.Equal(t, last, next(b, 0, last), "the layout stays")
+	require.Equal(t, uint32(math.MaxUint32), next(a, 0, math.MaxUint32), "an undo, at the time")
+	r.use(last+1, a)
+	require.Equal(t, last+1, next(a, last+1, last), "used for the layout")
+	none(b, 0, last)
+	r.use(math.MaxUint32, b)
+	none(a, 0, math.MaxUint32)
+}
+
+// A group that is not known gets a version above the floor, which the reserved
+// versions are no part of.
+func TestGroupVersionFloor(t *testing.T) {
+	t.Parallel()
+	var r groupVersions
+	v, err := r.next(100, groupLayout{1}, 0, 500, LastGroupVersion)
+	require.NoError(t, err)
+	require.Equal(t, uint32(501), v)
+	v, err = r.next(1000, groupLayout{1}, 0, 500, LastGroupVersion)
+	require.NoError(t, err)
+	require.Equal(t, uint32(1000), v)
+	r.use(10, groupLayout{1})
+	v, err = r.next(5, groupLayout{2}, 0, 500, LastGroupVersion)
+	require.NoError(t, err)
+	require.Equal(t, uint32(11), v, "its own are known")
+	v, err = r.next(5, groupLayout{2}, 7, 500, LastGroupVersion)
+	require.NoError(t, err)
+	require.Equal(t, uint32(7), v, "a configured one")
+
+	const high = uint32(LastGroupVersion - 10)
+	p, _ := vRuntime(t, vGroup(high, 1), false)
+	require.Equal(t, high, p.GroupVersionMark())
+	conn := p.Configuration().Connections[0]
+	cid := mustID(t, p, KindConnection, Root, "pub")
+	require.NoError(t, p.RemoveWriterGroup(wgID(t, p)))
+	require.Equal(t, high, p.GroupVersionMark(), "it was removed")
+	again, _ := vRuntime(t, vGroup(0), true)
+	again.RestoreGroupVersionMark(high)
+	require.Equal(t, high, again.GroupVersionMark())
+	require.NoError(t, again.RemoveConnection(mustID(t, again, KindConnection, Root, "pub")))
+	conn.WriterGroups = []*ua.WriterGroupDataType{vGroup(0, 1, 2)}
+	_, err = again.AddConnection(conn)
+	require.NoError(t, err)
+	require.Equal(t, high+1, again.Configuration().Connections[0].WriterGroups[0].MessageSettings.Value.(*ua.UADPWriterGroupMessageDataType).GroupVersion)
+	require.Equal(t, high+1, again.GroupVersionMark(), "it may be published next")
+	// One of the reserved versions counts for its group only.
+	_, err = p.AddWriterGroup(cid, vGroup(math.MaxUint32, 1, 2))
+	require.ErrorIs(t, err, ErrGroupVersionExhausted, "its versions leave none to undo the change")
+	fresh := vGroup(math.MaxUint32, 1, 2)
+	fresh.Name, fresh.WriterGroupID = "fresh", 99
+	_, err = p.AddWriterGroup(cid, fresh)
+	require.NoError(t, err)
+	require.Equal(t, high, p.GroupVersionMark())
+	p.RestoreGroupVersionMark(math.MaxUint32)
+	require.Equal(t, high, p.GroupVersionMark())
+}
+
+// What a change would fail with is known before it begins.
+func TestCheckGroupVersions(t *testing.T) {
+	t.Parallel()
+	p, _ := vRuntime(t, vGroup(LastGroupVersion, 1), false)
+	require.Equal(t, uint32(LastGroupVersion), vOf(t, p))
+	with := func(gs ...*ua.WriterGroupDataType) *ua.PubSubConfigurationDataType {
+		cfg, err := clone(p.Configuration())
+		require.NoError(t, err)
+		cfg.Connections[0].WriterGroups = gs
+		return cfg
+	}
+	fresh := vGroup(math.MaxUint32, 1)
+	fresh.Name, fresh.WriterGroupID = "fresh", 99
+	require.NoError(t, p.CheckGroupVersions(with(vGroup(LastGroupVersion, 1), fresh)))
+	require.NoError(t, p.CheckGroupVersions(with(vGroup(0, 1))))
+	require.NoError(t, p.CheckGroupVersions(with()))
+	for _, g := range []*ua.WriterGroupDataType{vGroup(0, 1, 2), vGroup(LastGroupVersion, 1, 2), vGroup(math.MaxUint32, 1)} {
+		err := p.CheckGroupVersions(with(g))
+		require.ErrorIs(t, err, ErrGroupVersionExhausted)
+		require.ErrorIs(t, err, ua.StatusBadConfigurationError)
+		c := p.BeginUndo()
+		require.NoError(t, p.CheckGroupVersions(with(g)), "an undo")
+		c.End(true)
+	}
+	require.Equal(t, uint32(LastGroupVersion), vOf(t, p))
 }
 
 // What the layout is made of.
@@ -180,11 +290,12 @@ func TestGroupVersionRecords(t *testing.T) {
 	require.Same(t, r, s.take([]versionKey{key(5), key(1)}))
 	require.Empty(t, s.records)
 	for i := range maxSequenceRecords + 10 {
-		s.keep([]versionKey{key(i)}, &groupVersions{last: 1})
+		s.keep([]versionKey{key(i)}, &groupVersions{last: 1, highest: 1})
 	}
 	require.Len(t, s.records, maxSequenceRecords)
 	require.Zero(t, s.take([]versionKey{key(0)}).last, "the oldest goes first")
 	require.NotZero(t, s.take([]versionKey{key(10)}).last)
+	require.Equal(t, uint32(1), s.floor, "they are part of the floor")
 }
 
 // The GroupVersion of a group follows its layout: it is in the GroupHeader, the
@@ -418,7 +529,7 @@ func TestChangeUndone(t *testing.T) {
 		},
 		func() {
 			require.NoError(t, p.RemoveWriterGroup(wgID(t, p)))
-			_, err := p.AddWriterGroup(cid, vGroup(math.MaxUint32, 1, 2))
+			_, err := p.AddWriterGroup(cid, vGroup(LastGroupVersion, 1, 2))
 			require.NoError(t, err)
 			u := p.BeginUndo()
 			require.NoError(t, p.RemoveWriterGroup(wgID(t, p)))
@@ -800,7 +911,7 @@ func TestRestoreGroupVersionsLayout(t *testing.T) {
 		conn := p.Configuration().Connections[0]
 		require.NoError(t, p.RemoveConnection(mustID(t, p, KindConnection, Root, "pub")))
 		stored := *conn
-		stored.WriterGroups = []*ua.WriterGroupDataType{WithGroupLayout(vGroup(math.MaxUint32-9, 1), c.layout)}
+		stored.WriterGroups = []*ua.WriterGroupDataType{WithGroupLayout(vGroup(LastGroupVersion-9, 1), c.layout)}
 		p.RestoreGroupVersions(NewConfiguration(p.Configuration().PublishedDataSets, &stored))
 		conn.WriterGroups[0] = vGroup(0, 1)
 		_, err = p.AddConnection(conn)
@@ -810,9 +921,9 @@ func TestRestoreGroupVersionsLayout(t *testing.T) {
 		}
 		require.NoError(t, p.Start(context.Background()))
 		if c.same {
-			require.Equal(t, uint32(math.MaxUint32-9), vOf(t, p), name)
+			require.Equal(t, uint32(LastGroupVersion-9), vOf(t, p), name)
 		} else {
-			require.Equal(t, uint32(math.MaxUint32-8), vOf(t, p), name)
+			require.Equal(t, uint32(LastGroupVersion-8), vOf(t, p), name)
 		}
 		require.NoError(t, p.Close())
 	}

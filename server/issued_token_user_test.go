@@ -117,7 +117,7 @@ func TestIssuedTokenMovesSession(t *testing.T) {
 
 	// The audit events and the diagnostics name the owner.
 	require.Equal(t, "urn:as#alice", historyUser(sess))
-	cctx := withMethodCaller(ctx, sess, scB)
+	cctx := new(Server).withMethodCaller(ctx, sess, scB)
 	require.Equal(t, "urn:as#alice", clientUserID(cctx))
 	srv.diag.activated(scB, sess, &ua.ActivateSessionRequest{})
 	require.Equal(t, "urn:as#alice", sess.diag.userID)

@@ -1437,7 +1437,7 @@ Package `rolemgmt` configures the roles of a server through its RoleSet
 Object (OPC 10000-18 §4.3): AddRole and RemoveRole (§4.2.2, §4.2.3), the
 Properties of a role (§4.4.1) and its Methods AddIdentity, RemoveIdentity,
 AddApplication, RemoveApplication, AddEndpoint and RemoveEndpoint (§4.4.5
-to §4.4.10). The server requires a SignAndEncrypt channel and a user with
+to §4.4.10). The server requires an encrypted channel and a user with
 administrator rights such as the SecurityAdmin role.
 
 ```go

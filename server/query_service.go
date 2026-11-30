@@ -266,7 +266,7 @@ func (q *queryScope) readStatus(srv *Server, id *ua.NodeID, attr ua.AttributeID)
 		return st
 	}
 	if n := srv.Node(id); n != nil {
-		if st := checkAccessRestrictions(q.sc, n); st != ua.StatusOK {
+		if st := srv.checkAccessRestrictions(q.sc, n); st != ua.StatusOK {
 			return st
 		}
 	}

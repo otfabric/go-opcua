@@ -24,7 +24,7 @@ import (
 // folder (§8.6.3), and UpdateCredential (§8.6.7) and DeleteCredential (§8.6.8) of
 // each KeyCredential.
 //
-// They are for the SecurityAdmin role over a SignAndEncrypt channel, else
+// They are for the SecurityAdmin role over an encrypted channel, else
 // Bad_UserAccessDenied and Bad_SecurityModeInsufficient, whatever the
 // AccessController. save is called with all KeyCredentials, their secrets
 // included, before a change takes effect, one call at a time; it keeps them, as
@@ -165,7 +165,7 @@ func (m *pubsubModel) registerCredentialMethod(object *ua.NodeID, nid uint32, x 
 // Role" (OPC 10000-12 §8.6.3, §8.6.7, §8.6.8). A call without a Session, such as
 // that of a PubSub Action, has neither.
 func credentialCaller(ctx context.Context) ua.StatusCode {
-	if sc := requireEncryption(sksCaller(ctx)); sc != ua.StatusOK {
+	if sc := requireEncryption(ctx, sksCaller(ctx)); sc != ua.StatusOK {
 		return sc
 	}
 	if mc, _ := MethodCallerFromContext(ctx); mc.SessionID == nil || !callerHasRole(mc, ua.RoleSecurityAdmin) {

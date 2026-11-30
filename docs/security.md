@@ -277,7 +277,12 @@ Over opc.wss the secure conversation runs inside TLS as over opc.tcp, with
 every policy and mode. Over opc.https there is no secure conversation: TLS is
 the only protection of the messages, and the security policy of the endpoint
 (sent in the `OPCUA-SecurityPolicy` header) only selects how the client and
-server nonces are signed in CreateSession / ActivateSession. `ECC_nistP256_AesGcm`
+server nonces are signed in CreateSession / ActivateSession. "The SecurityMode is
+set to Sign unless the SecurityPolicy is None; in this case the SecurityMode shall
+be set to None" (Part 6 §7.4.1): so it is for the endpoints and the sessions of
+opc.https. Which policies are offered there, and which operations work, is in
+[opc.https and the security mode](#opchttps-and-the-security-mode).
+`ECC_nistP256_AesGcm`
 and `ECC_nistP256_ChaChaPoly` are not offered over HTTPS: their
 SecureChannelEnhancements bind the session signatures to a secure channel
 thumbprint that HTTPS does not have (`uasc.HTTPSPolicySupported`). A None endpoint over HTTPS
@@ -292,10 +297,24 @@ security level whose certificate the endpoint carries (Part 4 §7.41 allows RSA
 token encryption with SecurityMode None). Clients such as UA-.NETStandard do not
 send a password unencrypted on an endpoint that is not SignAndEncrypt, TLS or
 not. Without an enabled RSA policy the password goes in clear text inside TLS.
-A secured opc.wss endpoint leaves the policy to the secure channel, and
-opc.tcp is unchanged: `AllowUsernameOnNone` sends the password in clear text.
+The UserName policy of an opc.tcp or opc.wss endpoint with the mode Sign names the
+policy of the endpoint: "The Server shall specify a SecurityPolicy for the
+UserTokenPolicy if the SecureChannel has a SecurityPolicy other than None and the
+MessageSecurityMode is not SIGNANDENCRYPT" (Part 4 §7.40.4). With SignAndEncrypt it
+leaves the policy to the secure channel, which encrypts the password with the same
+policy. §7.40.6 does not ask it for an issued token: the IssuedToken policies of
+opc.tcp and opc.wss name none, with the same effect (Table 189). A PolicyId stands
+for one token type and one policy, named or not; a token without one has the policy
+of its channel. On a None endpoint of opc.tcp `AllowUsernameOnNone` sends the
+password in clear text.
 The IssuedToken policy of a secured opc.https endpoint names its policy too; on
 a None endpoint the token goes in clear text inside TLS.
+
+With the mode Sign a secret is never in clear text ("Invalid configuration shall
+be rejected", Part 4 §7.40.4 Table 189): the client refuses a UserName or
+IssuedToken policy whose SecurityPolicy is None (`errors.ErrInvalidSecurityConfig`)
+and takes the policy of the endpoint for one that names none; the server rejects
+the token with `Bad_IdentityTokenInvalid`.
 
 X.509 user token policies of None endpoints (opc.https, opc.wss, or opc.tcp
 with `AllowUsernameOnNone`) always name a security policy: the enabled RSA
@@ -319,6 +338,74 @@ the RequestHeader (at least 32 random bytes, Part 6 §7.4.1); go-opcua does not
 use the HTTP `Authorization: Bearer` header. A server that offers JSON on a
 TLS listener that does not require client certificates should therefore
 require user authentication.
+
+#### opc.https and the security mode
+
+The security mode of OPC UA and what TLS does are two things: the mode of
+opc.https is Sign, or None, and TLS encrypts the messages and protects their
+integrity (Part 2 §4.5.2.4 names both for HTTPS). Neither is taken for the other: no
+session on opc.https has the mode SignAndEncrypt.
+
+The server offers a policy on opc.https if its mode there is enabled. That is the
+policy of this library, not a requirement of OPC UA: a policy that was enabled with
+SignAndEncrypt alone does not become one with Sign.
+
+| Modes enabled for the policy (`EnableSecurity`) | On opc.https |
+|---|---|
+| None (the policy None) | None |
+| Sign | Sign |
+| Sign and SignAndEncrypt | Sign |
+| SignAndEncrypt alone | not offered; a warning in the log names the policy |
+| nothing is left for opc.https | `Start` fails with `errors.ErrInvalidSecurityConfig`, which names the endpoints and what to configure |
+
+Add `EnableSecurity(policy, ua.MessageSecurityModeSign)` for the policies opc.https
+is to have. That enables Sign for them on opc.tcp and opc.wss too; to have
+SignAndEncrypt alone, use opc.tcp or opc.wss instead of opc.https.
+
+Operations that the specification wants over an encrypted channel, whatever encrypts
+it, accept a session on opc.https if its policy is not None and SignAndEncrypt is
+enabled for that policy too. The server knows it from the listener that ends TLS in
+its own process; a header or a URL says nothing about it. A reverse proxy that ends
+TLS and opens its own TLS connection to the server sees the messages: it has to be
+trusted like the server. The other operations go by the mode.
+
+| Operation | Clause | Requirement | Over opc.https |
+|---|---|---|---|
+| Read, Write, Browse, Call, MonitoredItems and events of Nodes with EncryptionRequired | Part 3 §8.56 | a SecureChannel that encrypts all messages | yes ¹ |
+| Nodes with SigningRequired | Part 3 §8.56 | a SecureChannel that digitally signs all messages | yes, with the mode Sign ²; no with the policy None |
+| ServerConfiguration, its CertificateGroups and TrustLists: all Methods, reading a TrustList included | Part 12 §7.4, §7.10.5, §7.10.10; this library for the others | encrypted channel | yes ¹ |
+| RoleSet and Role Methods, Writes of ApplicationsExclude and EndpointsExclude | Part 18 §4.4.1, §4.2.2, §4.4.5 to §4.4.10 | encrypted channel | yes ¹ |
+| KeyCredential CreateCredential, UpdateCredential, DeleteCredential | Part 12 §8.6.3, §8.6.7, §8.6.8 | encrypted SecureChannel | yes ¹ |
+| GetSecurityKeys | Part 14 §8.3.2 | encryption | yes ¹ |
+| SetSecurityKeys | Part 14 §9.1.3.3 | encryption | yes ¹; not where the SecurityKeyServices of the configuration name the SKS, as the caller is identified by the certificate of its channel |
+| GetSecurityGroup | none in Part 14 §8.3.3; this library | encryption | yes ¹ |
+| SecurityGroups, folders and push targets of an SKS | Part 14 §8.4.2, §8.4.3, §8.5.2, §8.5.3, §8.6.3, §8.7.2 | signed channel | yes, with the mode Sign |
+| GDS: StartSigningRequest, StartNewKeyPairRequest, FinishRequest | Part 12 §7.9.3 to §7.9.5 | encrypted SecureChannel | yes ¹, for CertificateAuthorityAdmin; not as ApplicationSelfAdmin, which needs the certificate of the channel |
+| GDS: Writes of the TrustLists | Part 12 §7.8.2.2 asks for an authenticated channel; this library | encrypted channel | yes ¹ |
+| GDS: the other Methods that need a secured channel | Part 12 §6.5.6 to §6.5.8, §7.9.6 to §7.9.11 | authenticated SecureChannel | yes, with the mode Sign |
+| RegisterServer, RegisterServer2 of a discovery server | Part 4 §5.5.5, §5.5.6; this library | an application certificate of the channel | no |
+| Keys pulled from an SKS (`sks.EndpointDialer`) | Part 14 §6.2.5.4 Table 40 | SignAndEncrypt | no: opc.tcp or opc.wss |
+| Keys pushed by an SKS (`sks.PushDialer`) | Part 14 §8.6.1 | SignAndEncrypt | no: opc.tcp or opc.wss |
+| A ConnectionManager and its SKS (`fxcm.RemoteSKS`) | Part 81 §9.3 | SignAndEncrypt | no: opc.tcp or opc.wss |
+
+¹ With a policy other than None that has Sign and SignAndEncrypt enabled. With None,
+and with a policy that has Sign alone, `Bad_SecurityModeInsufficient`, as on opc.tcp
+and opc.wss with the mode Sign.
+
+² A deliberate interpretation for this transport, not an unambiguous requirement.
+Part 3 §8.56 asks for "a SecureChannel which digitally signs all messages", and Part 4
+§7.20 says of the mode Sign "All messages are signed but not encrypted", which is the
+mode Part 6 §7.4.1 gives opc.https. But there the SecurityPolicy "only affects the algorithms
+used for signing the Nonces during the CreateSession / ActivateSession handshake": the
+messages after it have no signature of OPC UA, and TLS protects their integrity. This library goes by the
+mode: the application of the session proved its key, and no message can be changed on
+the way. It does not extend to the policy None, where no application is
+authenticated.
+
+The channel of opc.https is one of all clients with its policy, and it authenticates
+none of them: that is what ActivateSession does. Every service but those of the
+Discovery and Session Service Sets needs an activated session on its channel, and
+for a Method call without one TLS does not count as encryption.
 
 ## Message Security Modes
 
@@ -495,10 +582,11 @@ issuer certificates complete chains, every CA needs a current CRL
 listed by GetRejectedList.
 
 - **Who may manage it.** The methods are refused on channels that are not
-  SignAndEncrypt (`Bad_SecurityModeInsufficient`) and to sessions without the
+  [encrypted](#opchttps-and-the-security-mode) (`Bad_SecurityModeInsufficient`,
+  Part 12 §7.4) and to sessions without the
   SecurityAdmin role (`Bad_UserAccessDenied`, Part 12 §7.2); grant the role
   with `WithRoleMapper` to an authenticated user only. `PushManagement.Authorizer`
-  replaces the role check, not the SignAndEncrypt one.
+  replaces the role check, not that of the channel.
 - **The first trust list** must trust the manager's certificate (or its CA,
   with its CRL), or nobody can connect securely to change it.
 - **Every trust list needs the CRLs of its CAs.** One that is pushed without
@@ -1060,7 +1148,8 @@ roles at run time with the RoleSet and Role Methods of OPC 10000-18
 RemoveApplication, AddEndpoint, RemoveEndpoint) and the Writes of
 ApplicationsExclude and EndpointsExclude. What it means for security:
 
-- Every change needs a SignAndEncrypt channel and the SecurityAdmin role,
+- Every change needs an [encrypted channel](#opchttps-and-the-security-mode)
+  and the SecurityAdmin role,
   or what `RoleManagement.Authorizer` allows; seed the first administrator
   with `Server.RoleSet().AddIdentity` (or the `RoleMapper`), as the
   RoleSet starts without one.
@@ -1079,6 +1168,9 @@ ApplicationsExclude and EndpointsExclude. What it means for security:
   `AccessController` of your own that keeps the Properties from other
   users; the `DefaultAccessController` lets every session on an encrypted
   channel read them.
+- An EndpointsExclude entry with SignAndEncrypt also excludes the opc.https
+  endpoint of its policy, whose mode is Sign (Part 6 §7.4.1) and was
+  SignAndEncrypt before v1.43.0.
 - Application rules and Applications use the ApplicationUri of the Client
   Certificate, and only of one the server validated
   (`WithClientTrustList`, `WithClientCertificateTrustList`,
@@ -1170,7 +1262,7 @@ c, _ := opcua.NewClient(endpoint,
 |-------|-------------|
 | **Trust chain** | Certificate must chain to a trusted root (the certificates given to `TrustedCertificates`); no revocation list is checked, see below |
 | **Expiration** | Rejects expired or not-yet-valid certificates |
-| **Key usage** | Rejects certificates that declare `KeyUsage` without `DigitalSignature` (and, for RSA certificates, `KeyEncipherment` for SignAndEncrypt) |
+| **Key usage** | Rejects certificates that declare `KeyUsage` without `DigitalSignature` (and, for RSA certificates, `KeyEncipherment` for SignAndEncrypt and opc.https, where it encrypts the secrets of user tokens) |
 | **ApplicationURI SAN** | When using `SecurityFromEndpoint`, URI SANs must match the endpoint `ApplicationDescription` |
 
 ### Trust List with Revocation (client)

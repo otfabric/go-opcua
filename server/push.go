@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/channelsec"
 	"github.com/otfabric/go-opcua/internal/trustlist"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uapolicy"
@@ -88,7 +89,7 @@ type PushManagement struct {
 	// Authorizer decides who may call the certificate management methods
 	// (nil: sessions with the SecurityAdmin role, Part 12 §7.2). Whatever it
 	// decides, the methods are refused on channels that are not
-	// SignAndEncrypt.
+	// encrypted.
 	Authorizer PushAuthorizer
 
 	// Store, if set, persists what ApplyChanges and ResetToServerDefaults
@@ -646,7 +647,7 @@ func (m *pushManager) rejectedList() [][]byte {
 }
 
 // authorize checks the caller of a certificate management method: a
-// session on a SignAndEncrypt channel (Bad_SecurityModeInsufficient
+// session on "an encrypted channel" (Part 12 §7.4; Bad_SecurityModeInsufficient
 // otherwise) with the SecurityAdmin role or what the Authorizer allows
 // (Bad_UserAccessDenied otherwise).
 func (m *pushManager) authorize(ctx context.Context, method string) (*MethodCaller, ua.StatusCode) {
@@ -654,7 +655,7 @@ func (m *pushManager) authorize(ctx context.Context, method string) (*MethodCall
 	if !ok || c.SessionID == nil {
 		return nil, ua.StatusBadUserAccessDenied
 	}
-	if c.SecurityMode != ua.MessageSecurityModeSignAndEncrypt {
+	if !channelsec.Encrypted(ctx, c.SecurityMode) {
 		return nil, ua.StatusBadSecurityModeInsufficient
 	}
 	if a := m.cfg.Authorizer; a != nil {

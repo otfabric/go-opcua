@@ -425,8 +425,26 @@ func (f *configFile) applyLocked(ctx context.Context, file *ua.PubSubConfigurati
 		f.beforeReconcile()
 	}
 	var moved []PubSubComponentMove
-	var undoSKS func() error
+	var commit, undoSKS func() error
+	var sksErr error
 	if applied {
+		if err := f.prepareLocked(u); err != nil {
+			return nil, statusOf(err)
+		}
+		if u.sks != nil && u.sks.changed {
+			if err := u.sks.check(); err != nil {
+				return nil, pubsubsec.StatusCode(err)
+			}
+			// Last, as only its undo is not the same as if it had not been: the
+			// keys of a SecurityGroup that was removed are gone.
+			commit = func() error {
+				sksErr = f.m.s.commitSKS(u.sks, func() (err error) {
+					undoSKS, err = u.sks.commit()
+					return err
+				})
+				return sksErr
+			}
+		}
 		ids := f.m.s.componentsByPath()
 		if err := reconcilePubSubRecord(f.m.rt, u.cfg, func(id pubsub.ComponentID) { created[id] = true }); err != nil {
 			f.m.s.cfg.logger.Warn("pubsub: CloseAndUpdate failed, restoring the configuration", "error", err)
@@ -434,20 +452,11 @@ func (f *configFile) applyLocked(ctx context.Context, file *ua.PubSubConfigurati
 			return nil, statusOf(err)
 		}
 		moved = movesBetween(ids, f.m.s.componentsByPath(), u.removed)
-		if err := f.m.s.topChanged(top, &PubSubChange{Context: ctx, Before: old, Moved: moved, top: u.sks != nil && u.sks.changed, applied: true}, ids); err != nil {
-			return nil, statusOf(err)
-		}
-		// Last, as only its undo is not the same as if it had not been: the
-		// keys of a SecurityGroup that was removed are gone.
-		if u.sks != nil && u.sks.changed {
-			var err error
-			if undoSKS, err = u.sks.commit(); err != nil {
-				f.m.s.cfg.logger.Warn("pubsub: CloseAndUpdate of SecurityGroups and push targets failed, restoring the configuration", "error", err)
-				if _, rerr := f.restoreLocked(ctx, old, oldTop, false); rerr != nil {
-					f.m.s.cfg.logger.Error("pubsub: restoring the configuration failed", "error", rerr)
-				}
-				return nil, pubsubsec.StatusCode(err)
+		if err := f.m.s.topChanged(top, &PubSubChange{Context: ctx, Before: old, Moved: moved, top: commit != nil, applied: true, commit: commit}, ids); err != nil {
+			if sksErr != nil {
+				return nil, pubsubsec.StatusCode(sksErr)
 			}
+			return nil, statusOf(err)
 		}
 		f.mu.Lock()
 		f.releaseUsedLocked(u.cfg.Connections)
@@ -463,9 +472,30 @@ func (f *configFile) applyLocked(ctx context.Context, file *ua.PubSubConfigurati
 	if applied {
 		r.ConfigurationValues, r.created, r.Moved = u.values, created, moved
 		r.before, r.after = old, f.m.rt.Configuration()
-		r.topBefore, r.topAfter, r.undoSKS = oldTop, top, undoSKS
+		r.topBefore, r.topAfter, r.sks, r.undoSKS = oldTop, top, u.sks, undoSKS
 	}
 	return r, ua.StatusOK
+}
+
+// prepareLocked reports whether the configuration and the GroupVersions of the
+// update u can have their versions, before anything is changed.
+func (f *configFile) prepareLocked(u *configUpdate) error {
+	if err := f.m.s.checkPubSubVersion(lastPubSubVersion); err != nil {
+		return err
+	}
+	return f.m.rt.CheckGroupVersions(u.cfg)
+}
+
+// commitSKS commits a change of SecurityGroups and push targets. If it fails, the
+// stores of the Security Key Service may have it: they are written again until
+// they have what the service has. The caller holds the PubSub transaction.
+func (s *Server) commitSKS(x *sksUpdate, commit func() error) error {
+	err := commit()
+	s.ps.settleSKS = nil
+	if err != nil && x.settle() != nil {
+		s.ps.settleSKS = x.settle
+	}
+	return err
 }
 
 // decodeConfigFile decodes what a client wrote.

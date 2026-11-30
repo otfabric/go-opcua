@@ -115,7 +115,26 @@ behaviour you may notice, and the deviations of peers are in
 - The PubSubConfiguration file (Part 14 §9.1.3.7): CloseAndUpdate refuses
   SubscribedDataSets (Bad_NotSupported). The ConfigurationVersion (§9.1.3.2, §9.1.3.7.6) does
   not follow changes made on the runtime directly (`Server.PubSub()`) and the
-  Methods of the Security Key Service.
+  Methods of the Security Key Service. A change of SecurityGroups or push targets is
+  written to the store of the PubSub configuration and then to those of the SKS
+  (`pubsub/sksstore`): a crash between the two leaves the first one only, and a write
+  of the SKS that fails is settled in the background, when a restart may still have
+  what was refused.
+- A server with `server.WithPubSub` and without `server.WithPubSubStore` is explicitly
+  non-persistent and does not meet "The latest configuration shall be persisted by the
+  OPC UA Server and shall be available after a restart" (Part 14 §9.1.2). Its
+  ConfigurationVersion and generated GroupVersions start with the current time and are
+  not known to be greater than those before a restart (Part 4 §7.43 asks for time
+  synchronization then). See the persistence section of
+  [docs/server-guide.md](docs/server-guide.md#pubsub-configuration-persistence).
+- A GroupVersion (Part 14 §6.3.1.1.2) is not given out for two layouts, across
+  restarts with `server.WithPubSubStore` only, and not for a version that is
+  configured for a group that was removed before a restart, one after
+  `pubsub.LastGroupVersion`, or a WriterGroup that takes the PublisherId and
+  WriterGroupId of another one removed before a restart. After a crash or an undo a
+  group may have a greater GroupVersion than its layout needs, which subscribers with
+  the one before do not take until they have it
+  ([docs/pubsub.md](docs/pubsub.md#distribution-and-fixed-layout)).
 - The KeyCredentials of brokers and of the SKS (`server.WithKeyCredentials`, Part 14
   §6.4.2.2, §6.2.5.4, Part 12 §8.6.5, v1.43.0) are those of the application, or with
   `server.WithManagedKeyCredentials` those of the push model of Part 12 §8.6, without
@@ -379,6 +398,15 @@ behaviour you may notice, and the deviations of peers are in
   certificate changed by ApplyChanges does not make open channels renegotiate
   (OPC 10000-12 §7.10.9); a validator of `WithClientCertificateValidator` is asked again at
   renewals and these checks only.
+- opc.https (`server`, OPC 10000-6 §7.4.1): the SecurityMode is Sign, or None, so a
+  policy that is enabled with SignAndEncrypt alone is not offered there, and the
+  connections whose clause names SignAndEncrypt (keys pulled from and pushed by a
+  Security Key Server, OPC 10000-14 §6.2.5.4 and §8.6.1; the SKS of UAFX, OPC
+  10000-81 §9.3) use opc.tcp or opc.wss. Operations that need an encrypted channel
+  work with a policy that has Sign and SignAndEncrypt enabled (docs/security.md).
+  A session there has no certificate of its channel: no registration with a
+  discovery server, no ApplicationSelfAdmin of a GDS, and no SetSecurityKeys where
+  the configuration names the SKS.
 - Profiles of OPC 10000-7: the server claims the Micro Embedded Device 2025
   Server Profile, whose mandatory ConformanceUnits are all evidenced in
   [docs/profiles.md](docs/profiles.md), in its default ServerProfileArray. It
