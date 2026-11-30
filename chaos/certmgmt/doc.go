@@ -27,6 +27,12 @@
 // untrusted and revoked certificates and long-lived clients keep reading.
 // The certificate alarms are evaluated every few milliseconds meanwhile.
 //
+// Trust lists that the application replaces (Server.SetClientTrustList,
+// Client.SetTrustList) revoke a peer and accept it again while the clients
+// read, subscribe and reconnect and their connections are dropped
+// (trust_test.go): the revoked peer is out, gets nothing and comes back with
+// its subscriptions; the others do not notice.
+//
 // # Invariants
 //
 //   - every channel and session is validated against one trust list that an
