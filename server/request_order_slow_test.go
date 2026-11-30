@@ -31,15 +31,21 @@ func (g *gate) wait() {
 	}
 }
 
-// gateAccess and gateHistory are application code that waits at a gate.
+// gateAccess and gateHistory are application code that waits at a gate. Those of
+// CheckRead are for the Nodes "read" and "access": the publishing cycles of the
+// Subscriptions check the Nodes of their MonitoredItems at any time.
 type gateAccess struct {
 	DefaultAccessController
 	read, call, monitor *gate
 }
 
-func (a gateAccess) CheckRead(context.Context, *Session, *ua.NodeID) ua.StatusCode {
-	a.read.wait()
-	a.monitor.wait()
+func (a gateAccess) CheckRead(_ context.Context, _ *Session, nid *ua.NodeID) ua.StatusCode {
+	switch nid.StringID() {
+	case "read":
+		a.read.wait()
+	case "access":
+		a.monitor.wait()
+	}
 	return ua.StatusOK
 }
 
@@ -95,10 +101,12 @@ func TestSessionMultipleSlowCallbacks(t *testing.T) {
 		return DataValueFromValue(int32(1))
 	}))
 	shared := ns.AddNewVariableStringNode("shared", int32(0))
+	read := ns.AddNewVariableStringNode("read", int32(0))
+	access := ns.AddNewVariableStringNode("access", int32(0))
 	hist := ns.AddNewVariableStringNode("hist", int32(0))
 	require.NoError(t, hist.SetAttribute(ua.AttributeIDAccessLevel,
 		DataValueFromValue(byte(ua.AccessLevelTypeCurrentRead|ua.AccessLevelTypeHistoryRead|ua.AccessLevelTypeHistoryWrite))))
-	for _, n := range []*Node{slow, typed, monitored, shared, hist} {
+	for _, n := range []*Node{slow, typed, monitored, shared, read, access, hist} {
 		obj.AddRef(n, id.HasComponent, true)
 	}
 	srv.SetHistorian(gateHistory{Historian: NewHistorian(), read: gates["history"], update: gates["historyUpdate"]})
@@ -135,7 +143,7 @@ func TestSessionMultipleSlowCallbacks(t *testing.T) {
 	}{
 		{"value", func() error { return readAttr(slow, ua.AttributeIDValue) }},
 		{"dataType", func() error { return readAttr(typed, ua.AttributeIDDataType) }},
-		{"read", func() error { return readAttr(shared, ua.AttributeIDValue) }},
+		{"read", func() error { return readAttr(read, ua.AttributeIDValue) }},
 		{"call", func() error {
 			_, err := first.Call(ctx, &ua.CallMethodRequest{ObjectID: obj.ID(), MethodID: ua.NewStringNodeID(ns.ID(), "missing")})
 			return err
@@ -155,7 +163,7 @@ func TestSessionMultipleSlowCallbacks(t *testing.T) {
 			srv.ChangeNotification(monitored.ID())
 			return nil
 		}},
-		{"monitorAccess", func() error { return monitor(shared) }},
+		{"monitorAccess", func() error { return monitor(access) }},
 		{"user", func() error {
 			c, err := opcua.NewClient(ss.url, opcua.InsecureNoSecurity(), opcua.AutoReconnect(false),
 				opcua.AuthUsername("alice", "secret"), opcua.AuthPolicyID("username_none"))
