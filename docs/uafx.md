@@ -1414,11 +1414,21 @@ RemoveConnections run of a set tries again.
   the keys, next to the Authorizer, §8.3.2), GroupProperties and
   SecurityGroupFolder (§6.2.12.2) are those of the group of the KeyService:
   an internal SKS may "use any internal method" (Part 81 E.5). With a
-  RemoteSKS, and with a SecurityKeyServer that is no `SecurityGroupOptions`,
-  one that has any of them is `Bad_NotSupported`: AddSecurityGroup (§8.5.2)
-  has no argument for the first two, and the folder needs the Methods of
-  §8.5.4. A group the KeyService has is taken if its RolePermissions and
+  RemoteSKS, one that has either of the first two is `Bad_NotSupported`:
+  AddSecurityGroup (§8.5.2) has no argument for them. With a
+  SecurityKeyServer that is no `SecurityGroupOptions` one that has any of the
+  three is. A group the KeyService has is taken if its RolePermissions and
   GroupProperties are those of the set, or the set has none.
+- With a RemoteSKS the group is added to its SecurityGroupFolder, which the SKS
+  must have: the Manager adds no folder (§8.5.4, Optional in Table 216).
+  RemoveSecurityGroupFolder removes "recursively all contained" SecurityGroups
+  (§8.5.5) and has no argument that keeps those others added meanwhile, so a
+  folder could not be removed again safely, and one left behind would have no
+  owner. A folder the SKS does not have is ExternalSksProcessingError with
+  `Bad_NotFound`; a group the SKS has in another folder is `Bad_NodeIdExists`,
+  for which the Manager compares the folders. RemoveSecurityGroup is called on
+  the folder that references the group ("referenced only from one folder",
+  §8.5.1), or on SecurityGroups if the SKS does not say.
 - A RollbackOnError rollback and an establish that fails later keep the
   SecurityGroups: the next establish finds them, a RemoveConnections run
   removes them.
@@ -1481,9 +1491,13 @@ Library interpretations of the push model:
   SKS does not have is ExternalSksProcessingError.
 - A target needs an ApplicationUri, an EndpointUrl, a RequestedKeyCount of
   at least 3 (§6.2.12.3) and a RetryInterval above 0
-  (`Bad_ConfigurationError`). A PushTargetFolder or PushTargetProperties
-  are `Bad_NotSupported`: the folder needs the Methods of §8.7.4, and
-  AddPushTarget has no argument for the properties.
+  (`Bad_ConfigurationError`). With a LocalSKS the PushTargetFolder and the
+  PushTargetProperties are those of the target of the KeyPusher, which keeps
+  the folders. With a RemoteSKS the target is added to its PushTargetFolder,
+  which the SKS must have, as with a SecurityGroupFolder (RemovePushTargetFolder,
+  §8.7.5, removes all in it too), and PushTargetProperties are
+  `Bad_NotSupported`: AddPushTarget has no argument for them. Another
+  `SecurityKeyPushServer` gets neither (`Bad_NotSupported`).
 - PubSubKeyPushTargets with UsePushModel FALSE ("If FALSE, use the SKS pull
   model") are ConnectionConfigurationSetInvalid with `Bad_NotSupported`:
   the targets are not left out silently.
@@ -1494,7 +1508,8 @@ Library interpretations of the push model:
   there (Table 40, ApplicationType CLIENT) or the AutomationComponent has
   DefaultSecurityKeyServices (§6.2.12.4).
 - `RemoteSKS` finds a target to disconnect or remove by its BrowseName in
-  PublishSubscribe.KeyPushTargets ("The ApplicationUri is used as name of
+  PublishSubscribe.KeyPushTargets and its folders; two with the name are an
+  error (`Bad_TooManyMatches`), as one may be of others ("The ApplicationUri is used as name of
   the resulting PubSubKeyPushTarget object", §8.7.2).
 
 ### Persistence of the ConnectionManager
@@ -2502,8 +2517,8 @@ The test address space is `internal/testutil/fxtest`.
   an endpoint it did not record (no adoption of a lost record, Classify
   makes it Unresolved), and a set change is completed by Reconcile only.
   It configures the SecurityKeyServer of a set, a remote one without RolePermissions,
-  GroupProperties or a SecurityGroupFolder of a SecurityGroup, and without a
-  PushTargetFolder or PushTargetProperties of a PubSubKeyPushTarget
+  GroupProperties of a SecurityGroup and the PushTargetProperties of a
+  PubSubKeyPushTarget, and in folders the SKS has
   ([The SecurityKeyServer of a set](#the-securitykeyserver-of-a-set)); a
   KeyService that is not persisted loses the groups at a restart of its
   process, which the Manager adds again only at the next establish, which then

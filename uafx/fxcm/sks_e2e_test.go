@@ -552,3 +552,32 @@ func TestRemoteSKS(t *testing.T) {
 	_, err = r.AddSecurityGroup(ctx, wrong, group())
 	assert.True(t, errors.Is(err, fxcm.ErrSKSConnection) && errors.Is(err, ua.StatusBadServerURIInvalid), "%v", err)
 }
+
+// TestRemoteSKSFolder: a SecurityGroup with a SecurityGroupFolder is in that folder
+// of the SKS (OPC 10000-14 §6.2.12.2, §8.5.1), which the Manager neither adds nor
+// removes, and so is a SecurityGroup of others in it.
+func TestRemoteSKSFolder(t *testing.T) {
+	t.Parallel()
+	ks := security.NewKeyService()
+	s := startSKSServer(t, ks)
+	r := remoteSKS(t)
+	ctx := context.Background()
+	at := uafx.SecurityKeyServerAddress{Address: s.url, SecurityPolicyURI: ua.SecurityPolicyURIBasic256Sha256, ServerURI: testpki.ServerAppURI}
+	g := group()
+	g.SecurityGroupFolder = []string{"f"}
+	_, err := r.AddSecurityGroup(ctx, at, g)
+	require.ErrorIs(t, err, ua.StatusBadNotFound)
+	require.NoError(t, ks.AddSecurityGroup(security.SecurityGroupConfig{SecurityGroupID: "others", SecurityPolicyURI: security.PolicyURIAes128CTR, KeyLifetime: time.Minute, MaxFutureKeyCount: 1, SecurityGroupFolder: []string{"f"}}))
+	for i, want := range []bool{true, false} {
+		created, err := r.AddSecurityGroup(ctx, at, g)
+		require.NoError(t, err)
+		assert.Equal(t, want, created, i)
+	}
+	cfg, _ := ks.SecurityGroup(sksGroup)
+	assert.Equal(t, []string{"f"}, cfg.SecurityGroupFolder)
+	require.NoError(t, r.RemoveSecurityGroup(ctx, at, sksGroup))
+	_, ok := ks.SecurityGroup(sksGroup)
+	assert.False(t, ok)
+	_, ok = ks.SecurityGroup("others")
+	assert.True(t, ok)
+}
