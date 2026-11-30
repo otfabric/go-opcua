@@ -179,7 +179,7 @@ func TestRecoversTransportConfigPanic(t *testing.T) {
 	c := p.comps[id].(*connection)
 	gen := c.gen
 	p.unlock()
-	_, err = p.actionTransport(context.Background(), c, gen, "mem://other")
+	_, err = p.actionTransport(context.Background(), c, gen, brokerAuth{}, "mem://other")
 	require.ErrorIs(t, err, errTransportConfig)
 }
 

@@ -1183,9 +1183,15 @@ comes first, sets any credentials in the `transport.Config`.
 - A PubSubConnection without the two whose queues all have some is not opened
   itself (§6.4.2.2.1: anonymous authentication is assumed "unless authentication
   settings are provided on a subordinated WriterGroup or a DataSetWriter").
-- Refused are such a value of a DataSetWriter without a QueueName or
-  MetaDataQueueName, and of a WriterGroup with Action writers: the requests and
-  responses of Actions use the transport of the connection.
+- The requests of the Actions of a WriterGroup are received, and their responses
+  sent, with the credentials of the group; the queue of the responses is that of
+  the Requestor and has none configured (library interpretation). A request that
+  arrives on another transport of the connection is not for the group. The
+  ActionMetaData have those of the DataSetWriter for its MetaDataQueueName, and
+  the ActionResponder message and `CallAction` those of the connection.
+- Refused is such a value of a DataSetWriter without a QueueName or
+  MetaDataQueueName, for Actions without a MetaDataQueueName: their QueueName is
+  "Not used" (§6.2.11.2.3 Table 85).
 
 ## Datagram QoS
 
@@ -1274,9 +1280,8 @@ Versions before v1.43.0 ignored, and v1.43.0 refuses:
   DataSetReader of a type they do not know or without a decoded body, and
   MessageSettings of a ReaderGroup
   ([Other ExtensionObjects](#other-extensionobjects));
-- a ResourceUri or AuthenticationProfileUri, other than that of the connection,
-  of the queues of Actions, and one of a DataSetWriter without a queue
-  ([credentials](#credentials-of-a-broker));
+- a ResourceUri or AuthenticationProfileUri, other than that of its WriterGroup,
+  of a DataSetWriter without a queue ([credentials](#credentials-of-a-broker));
 - those of a PubSubConnection that are not for it;
 - a HeaderLayoutUri of Part 14 Annex A beside parameters that are not those of
   the layout;

@@ -140,8 +140,7 @@ behaviour you may notice, and the deviations of peers are in
   `server.WithManagedKeyCredentials` those of the push model of Part 12 §8.6. The
   ephemeral key of GetEncryptingKey (§8.6.6) is in memory: a secret encrypted for it
   before a restart is refused. There is no CredentialId Property, and a connection that is
-  open keeps its credentials after UpdateCredential and DeleteCredential. The queues
-  of Actions use those of their connection.
+  open keeps its credentials after UpdateCredential and DeleteCredential.
 - The push model of the Security Key Service (Part 14 §8.6, §8.7,
   `security.KeyPusher`, `server.SKSKeyPusher`, v1.43.0): the previous key is not pushed: SetSecurityKeys (§9.1.3.3) has no argument for
   it. A target (`EnableSecurityKeyPush`) has one KeyRing per SecurityGroupId:

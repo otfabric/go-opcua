@@ -79,9 +79,7 @@ func (p *PubSub) wantTopics(c *connection, auth brokerAuth) map[string]byte {
 	if p.listensForProbes(c) {
 		want[""] = 0
 	}
-	if auth == (brokerAuth{}) {
-		p.actionTopics(c, want)
-	}
+	p.actionTopics(c, auth, want)
 	for _, g := range c.rgs {
 		for _, r := range g.readers {
 			if !r.running || r.auth != auth {
@@ -458,7 +456,7 @@ func (p *PubSub) reconcileWriterGroup(g *writerGroup, parentOp bool) {
 	p.announceActions(g, actions)
 }
 
-// actionQueueReady tells whether the connection of a writer group with
+// actionQueueReady tells whether the transport of a writer group with
 // Action writers is subscribed to where their requests arrive: the
 // QueueName of the group on a broker, the connection address on a datagram
 // transport. A group without Action writers is always ready. p.mu is held.
@@ -473,6 +471,9 @@ func (p *PubSub) actionQueueReady(g *writerGroup) bool {
 			return false
 		}
 		topic = g.brokerTS.QueueName
+	}
+	if l := c.links[g.auth]; l != nil {
+		return l.subscribed[topic]
 	}
 	return c.subscribed[topic]
 }

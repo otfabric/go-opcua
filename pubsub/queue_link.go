@@ -24,6 +24,8 @@ type queueLink struct {
 	tc     transport.Connection
 	kick   chan struct{}
 	topics map[string]byte
+	// subscribed are the subscriptions that are in place.
+	subscribed map[string]bool
 	// ready is closed once the first subscriptions are in place, or the link
 	// ended.
 	ready chan struct{}
@@ -79,8 +81,9 @@ func (c *connection) unused() bool {
 	for _, g := range c.wgs {
 		plain := g.auth == none && len(g.writers) == 0
 		for _, w := range g.writers {
-			// The messages of a writer without a QueueName use that of the group.
-			plain = plain || w.auth == none || g.auth == none && w.brokerTS.QueueName == ""
+			// The messages of a writer without a QueueName use that of the group,
+			// and so do those of an Action.
+			plain = plain || w.auth == none || g.auth == none && (w.isAction() || w.brokerTS.QueueName == "")
 		}
 		if plain {
 			return false
@@ -245,6 +248,16 @@ func (p *PubSub) runLink(ctx context.Context, c *connection, gen uint64, l *queu
 		want := maps.Clone(l.topics)
 		p.unlock()
 		subs.sync(ctx, want)
+		p.lock()
+		if ctx.Err() == nil {
+			l.subscribed = make(map[string]bool, len(subs.subs))
+			for topic := range subs.subs {
+				l.subscribed[topic] = true
+			}
+			// Responder groups wait for their request queue.
+			p.reconcileLocked()
+		}
+		p.unlock()
 		if first {
 			close(l.ready)
 		}
