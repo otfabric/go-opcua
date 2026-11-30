@@ -1801,9 +1801,25 @@ _ = s.EmitBaseEvent(pumpID, &server.BaseEvent{ /* ... */ })
   configured to be stored (Part 11 §6.9.4.2, §6.9.4.4): those of the SelectClauses of
   `EventHistoryOptions.Filter`, every field without a filter, and only those the
   provider names where it implements `EventHistoryFields`. Else the result is
-  `Bad_ArgumentsMissing`, and nothing is written. The value may be null for the
-  default. EventId (generated), SourceNode and SourceName (recommended) may be left
-  out. A Replace needs the EventId and replaces the fields it gives (§6.9.4.3).
+  `Bad_ArgumentsMissing`, and nothing is written. EventId (generated) may be left out, as
+  may SourceNode and SourceName, which §6.9.4.2 recommends: a filter that selects them
+  tells that they are stored, "a guideline" (§5.4.2), and only a provider that names them
+  with `EventHistoryFields` makes them mandatory for storage. A Replace needs the EventId
+  and replaces the fields it gives (§6.9.4.3).
+- A null value of an Insert or Update is the suitable default of the field, of an optional
+  one too, where a clause gives one: the EventId is generated (Part 11 §6.9.4.2),
+  SourceNode is null ("not specific to a Node", Part 5 §6.4.2), SourceName the DisplayName
+  of the SourceNode, Message the BrowseName of the SourceNode or of the notifier (also
+  §6.4.2), ConditionName, BranchId and InputNode as Part 9 tells (§5.5.2, §5.8.2). Every
+  other field, also EventType, Time, ReceiveTime and Severity, has none, as one of the
+  server's own would mislead about an archived event: `Bad_InvalidArgument` with the field in the DiagnosticInfo (§6.9.4.2). A ReceiveTime
+  that is left out, where the filter does not select it, reads null.
+- A SourceNode that is not in the AddressSpace is `Bad_SourceNodeIdInvalid`, as is a type
+  (ObjectType, VariableType, ReferenceType, DataType) that is not the target of a
+  HasEventSource Reference, but for the events of an AuditEventType, whose SourceNode is
+  the Node that was changed. The References to event sources "are not required to be
+  present" (Part 3 §7.17), so every Object, View, Variable and Method is accepted. A null
+  NodeId is a null value.
 - Reads follow Part 11 §6.5.2: the time range and its direction, `NumValuesPerNode`
   counting the events the WhereClause passes, session-bound continuation points that
   resume after the last event returned (events added meanwhile appear in later pages,

@@ -559,9 +559,9 @@ func (e *jsonEncoder) extensionObject(x *ExtensionObject) error {
 		info = codecTypes.structInfo(rv.Type())
 		switch {
 		case e.legacy() && info.jsonID != nil:
-			id = &ExpandedNodeID{NodeID: info.jsonID} // 1.04 identifies the body by its encoding node
+			id = info.expandedTypeID(info.jsonID) // 1.04 identifies the body by its encoding node
 		case info.dataTypeID != nil:
-			id = &ExpandedNodeID{NodeID: info.dataTypeID}
+			id = info.expandedTypeID(info.dataTypeID)
 		}
 	}
 
@@ -878,14 +878,14 @@ func (e *jsonEncoder) structure(v reflect.Value, head func(*jsonObj)) error {
 		f := v.Field(i)
 		if bit, ok := info.optional[i]; ok {
 			// Table 47
-			if mask&(1<<bit) == 0 || e.omitsDefaults() && isDefaultPresent(f) {
+			if mask&(1<<bit) == 0 || e.omitsDefaults() && !info.subtypes[i] && isDefaultPresent(f) {
 				continue
 			}
-		} else if e.omitsDefaults() && isDefaultValue(f) || e.isLegacyGood(f) {
+		} else if e.omitsDefaults() && info.isDefaultField(i, f) || e.isLegacyGood(f) {
 			continue
 		}
 		o.key(name)
-		if err := e.value(f); err != nil {
+		if err := e.field(info, i, f); err != nil {
 			return err
 		}
 	}
@@ -909,7 +909,7 @@ func (e *jsonEncoder) union(o *jsonObj, info *structInfo, v reflect.Value) error
 		e.int(int64(idx) + 1)
 	}
 	o.key(info.fields[idx])
-	return e.value(v.Field(idx))
+	return e.field(info, idx, v.Field(idx))
 }
 
 // isDefaultValue reports whether v holds the default value of its type, which

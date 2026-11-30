@@ -528,12 +528,11 @@ func (s *Server) mayReadEvent(ctx context.Context, sess *session, eventType, sou
 // Each event then has its OperationResult: Bad_InvalidArgument for a field
 // list of the wrong length or a field of the wrong type,
 // Bad_TypeDefinitionInvalid for an unknown EventType,
-// Bad_SourceNodeIdInvalid for an unknown SourceNode, Good_DataIgnored when a
+// Bad_SourceNodeIdInvalid for a SourceNode that is no event source, Good_DataIgnored when a
 // SelectClause is no field of the EventType or the HistoricalEventFilter does
 // not store it. The DiagnosticInfos name the fields that are ignored or invalid.
 // Events matched by EventId; Insert and Update give an event without one a
-// new EventId, and null EventType and Time default to BaseEventType and the
-// current time.
+// new EventId, and a null field a suitable default or Bad_InvalidArgument.
 //
 // a gets the EventIds of the events the provider inserted (Part 11 §5.8.1)
 // and, when the server audits, the events before the update (§5.8.2).
@@ -583,6 +582,12 @@ func (s *AttributeService) updateEventHistory(ctx context.Context, sc *uasc.Secu
 		}
 		ignored := s.srv.ignoredFields(f.SelectClauses, keys, types[i], providedFields(h, d.NodeID, types[i], stored))
 		ev, invalid, st := s.srv.historicalEventOf(f.SelectClauses, keys, types[i], efl.EventFields, perform, ignored)
+		if st == ua.StatusOK && perform != ua.PerformUpdateTypeReplace {
+			invalid = s.srv.defaultFields(ev.Fields, d.NodeID, types[i], f.SelectClauses, keys, ignored)
+			if len(invalid) > 0 {
+				st = ua.StatusBadInvalidArgument
+			}
+		}
 		if st != ua.StatusOK {
 			ops[i], fields[i] = st, invalid
 			continue
@@ -667,7 +672,7 @@ func (s *Server) eventsByID(h HistoryProvider, node *ua.NodeID, has func(string)
 
 // updatedEventTypes returns the EventType of each event of d, nil where it is
 // not known: the one of the event, or the one of the event it replaces, which
-// keeps it. An event without one gets the BaseEventType.
+// keeps it.
 func (s *Server) updatedEventTypes(h HistoryProvider, d *ua.UpdateEventDetails, keys []string) []*ua.NodeID {
 	types := make([]*ua.NodeID, len(d.EventData))
 	replaced := map[string][]int{}
@@ -692,8 +697,6 @@ func (s *Server) updatedEventTypes(h HistoryProvider, d *ua.UpdateEventDetails, 
 		}
 		if d.PerformInsertReplace == ua.PerformUpdateTypeReplace {
 			replaced[eventID] = append(replaced[eventID], i)
-		} else {
-			types[i] = ua.NewNumericNodeID(0, id.BaseEventType)
 		}
 	}
 	// The history is read only for a field that not every event has.
@@ -714,15 +717,14 @@ func (s *Server) updatedEventTypes(h HistoryProvider, d *ua.UpdateEventDetails, 
 // need (Bad_ArgumentsMissing). Those of an Insert and an Update need EventType and
 // Time and "shall include all mandatory fields that are configured to be stored for
 // the EventType" (Part 11 §6.9.4.2, §6.9.4.4), of each event. Not the EventId,
-// which the server generates, nor SourceNode and SourceName, which §6.9.4.2
-// recommends only. Those of a Replace need the EventId (§6.9.4.3). filter selects
-// what is stored, nil for every field.
+// which the server generates. SourceNode and SourceName, which §6.9.4.2 recommends,
+// are needed where the provider names them ([EventHistoryFields]); a filter that
+// selects them tells that they are stored, "a guideline" (§5.4.2). Those of a Replace
+// need the EventId (§6.9.4.3). filter selects what is stored, nil for every field.
 func (s *Server) missesEventField(h HistoryProvider, d *ua.UpdateEventDetails, types []*ua.NodeID, filter *ua.EventFilter) bool {
 	has := func(path ...*ua.QualifiedName) bool {
 		return slices.ContainsFunc(d.Filter.SelectClauses, func(c *ua.SimpleAttributeOperand) bool {
-			return c.AttributeID == ua.AttributeIDValue && slices.EqualFunc(c.BrowsePath, path, func(a, b *ua.QualifiedName) bool {
-				return a != nil && *a == *b
-			})
+			return c.AttributeID == ua.AttributeIDValue && samePath(c.BrowsePath, path)
 		})
 	}
 	if d.PerformInsertReplace == ua.PerformUpdateTypeReplace {
@@ -731,6 +733,20 @@ func (s *Server) missesEventField(h HistoryProvider, d *ua.UpdateEventDetails, t
 	if !has(&ua.QualifiedName{Name: "EventType"}) || !has(&ua.QualifiedName{Name: "Time"}) {
 		return true
 	}
+	for _, paths := range s.neededEventFields(h, d, types, filter) {
+		for _, path := range paths {
+			if !has(path...) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// neededEventFields returns the BrowsePaths of the fields that an Insert or Update of
+// events of types needs (see missesEventField), by EventType, for those the server
+// knows.
+func (s *Server) neededEventFields(h HistoryProvider, d *ua.UpdateEventDetails, types []*ua.NodeID, filter *ua.EventFilter) map[string][][]*ua.QualifiedName {
 	var configured map[string]bool
 	if filter != nil {
 		configured = map[string]bool{}
@@ -740,22 +756,141 @@ func (s *Server) missesEventField(h HistoryProvider, d *ua.UpdateEventDetails, t
 			}
 		}
 	}
-	done := map[string]bool{}
+	out := map[string][][]*ua.QualifiedName{}
 	for _, typ := range types {
-		if typ == nil || done[typ.String()] || !s.isKnownEventType(typ) {
+		if typ == nil || out[typ.String()] != nil || !s.isKnownEventType(typ) {
 			continue
 		}
-		done[typ.String()] = true
 		stored := providedFields(h, d.NodeID, typ, configured)
+		declared := declaresFields(h, d.NodeID, typ)
+		paths := [][]*ua.QualifiedName{}
 		for _, path := range s.mandatoryEventFields(typ) {
 			switch key := eventFieldPath(path); {
-			case key == "EventId", key == "SourceNode", key == "SourceName", stored != nil && !stored[key]:
-			case !has(path...):
-				return true
+			case key == "EventId", stored != nil && !stored[key]:
+			case !declared && (key == "SourceNode" || key == "SourceName"):
+			default:
+				paths = append(paths, path)
 			}
 		}
+		out[typ.String()] = paths
 	}
-	return false
+	return out
+}
+
+// defaultFields sets the fields of f that the values of an Insert or Update give as
+// null: "A Client can instruct the Server to choose a suitable default value for a
+// field by specifying a value of null" (Part 11 §6.9.4.2). It returns the clauses of
+// the fields without one, Bad_InvalidArgument. The ignored fields need none, the
+// EventId has its own already ("A Server shall automatically generate an EventId").
+func (s *Server) defaultFields(f map[string]*ua.Variant, notifier, typ *ua.NodeID, clauses []*ua.SimpleAttributeOperand, keys []string, ignored []int) (invalid []int) {
+	for i, key := range keys {
+		if slices.Contains(ignored, i) || !isNullField(f[key]) && (key != "Message" || !emptyText(f[key])) {
+			continue
+		}
+		delete(f, key)
+		v, ok := s.defaultField(f, notifier, typ, clauses[i].BrowsePath)
+		if v != nil {
+			f[key] = v
+		}
+		if !ok {
+			invalid = append(invalid, i)
+		}
+	}
+	return invalid
+}
+
+// defaultField returns the suitable default of the field path, nil for NULL; false
+// for none. Only what a clause gives is a default: a Time, Severity or EventType of
+// the server's own would mislead about an archived event.
+func (s *Server) defaultField(f map[string]*ua.Variant, notifier, typ *ua.NodeID, path []*ua.QualifiedName) (v *ua.Variant, ok bool) {
+	for _, q := range path {
+		if q.NamespaceIndex != 0 {
+			return nil, false
+		}
+	}
+	name := func(nodes ...*ua.NodeID) string {
+		for _, nid := range nodes {
+			if n := s.Node(nid); n != nil && n.BrowseName() != nil && n.BrowseName().Name != "" {
+				return n.BrowseName().Name
+			}
+		}
+		return ""
+	}
+	switch eventFieldPath(path) {
+	case "SourceNode":
+		// "If the Event is not specific to a Node the NodeId is set to null" (Part
+		// 5 §6.4.2).
+		return nil, true
+	case "SourceName":
+		// "This could be the string-part of the DisplayName of the Event source
+		// using the default locale of the server, if the Event is specific to a
+		// Node" (Part 5 §6.4.2).
+		if n := s.Node(nodeIDOperand(f["SourceNode"])); n != nil && n.DisplayName() != nil && n.DisplayName().Text != "" {
+			return ua.MustVariant(n.DisplayName().Text), true
+		}
+	case "Message":
+		// "if the Server does not have a description, it shall return the string
+		// part of the BrowseName of the Node associated with the Event" (Part 5
+		// §6.4.2).
+		if t := name(nodeIDOperand(f["SourceNode"]), notifier); t != "" {
+			return ua.MustVariant(ua.NewLocalizedText(t)), true
+		}
+	case "ConditionName":
+		// "the Server shall supply the name element of the BrowseName of the
+		// ConditionType" (Part 9 §5.5.2).
+		if t := name(typ); t != "" {
+			return ua.MustVariant(t), true
+		}
+	case "BranchId", "InputNode":
+		// "BranchId is NULL for all Event Notifications that relate to the current
+		// state" (Part 9 §5.5.2); "If this Variable is not in the AddressSpace, a
+		// NULL NodeId shall be provided" (Part 9 §5.8.2).
+		return ua.MustVariant(ua.NewTwoByteNodeID(0)), true
+	}
+	return nil, false
+}
+
+// isEventSource reports whether an event of type typ can have the SourceNode nid, a
+// node of the AddressSpace: an Object, View, Variable or Method. The References to
+// event sources "are not required to be present for a Server to generate an Event
+// from its source" (Part 3 §7.17) and do not tell. A type is no event source (§7.15:
+// "instances of ObjectTypes or VariableTypes may generate and Methods"), unless
+// HasEventSource leads to it ("a Node of any NodeClass", §7.17) or the event is an
+// audit event, whose SourceNode is the Node that was changed (Part 5 §6.4.3 ff.).
+func (s *Server) isEventSource(nid, typ *ua.NodeID) bool {
+	n := s.Node(nid)
+	if n == nil {
+		return false
+	}
+	switch n.NodeClass() {
+	case ua.NodeClassObject, ua.NodeClassView, ua.NodeClassVariable, ua.NodeClassMethod:
+		return true
+	default:
+		return typ == nil || s.isSubtypeOf(typ, ua.NewNumericNodeID(0, id.AuditEventType)) || len(s.notifiersOf(n)) > 0
+	}
+}
+
+// emptyText reports whether v is a LocalizedText without text; "A null string is not
+// a valid value" of a Message (Part 5 §6.4.2).
+func emptyText(v *ua.Variant) bool {
+	lt, ok := v.Value().(*ua.LocalizedText)
+	return ok && (lt == nil || lt.Text == "")
+}
+
+// samePath reports whether the BrowsePaths a and b are the same.
+func samePath(a, b []*ua.QualifiedName) bool {
+	return slices.EqualFunc(a, b, func(a, b *ua.QualifiedName) bool { return a != nil && b != nil && *a == *b })
+}
+
+// declaresFields reports whether the provider h names the fields that it stores of
+// the events of type typ.
+func declaresFields(h HistoryProvider, notifier, typ *ua.NodeID) bool {
+	p, ok := h.(EventHistoryFields)
+	if !ok {
+		return false
+	}
+	_, ok = p.EventHistoryFields(notifier, typ)
+	return ok
 }
 
 // providedFields returns the fields of stored, nil for every field, that the
@@ -815,7 +950,7 @@ func (s *Server) historicalEventOf(clauses []*ua.SimpleAttributeOperand, keys []
 	for i, k := range keys {
 		v := values[i]
 		if v == nil || v.Value() == nil || slices.Contains(ignored, i) {
-			// A null field: the history picks the default (§6.9.4.2).
+			// A null field has its default (§6.9.4.2), see defaultFields.
 			continue
 		}
 		var valid bool
@@ -830,7 +965,10 @@ func (s *Server) historicalEventOf(clauses []*ua.SimpleAttributeOperand, keys []
 			}
 		case "SourceNode":
 			n, ok := v.Value().(*ua.NodeID)
-			if valid = ok; ok && s.Node(n) == nil && st == ua.StatusOK {
+			if valid = ok; ok && isNullNodeID(n) {
+				continue // "not specific to a Node" (Part 5 §6.4.2)
+			}
+			if ok && !s.isEventSource(n, typ) && st == ua.StatusOK {
 				st = ua.StatusBadSourceNodeIDInvalid
 			}
 		case "Time", "ReceiveTime":
@@ -859,18 +997,8 @@ func (s *Server) historicalEventOf(clauses []*ua.SimpleAttributeOperand, keys []
 		}
 		return ev, nil, ua.StatusOK
 	}
-	now := time.Now()
 	if f["EventId"] == nil {
 		f["EventId"] = ua.MustVariant(newEventID())
-	}
-	if f["EventType"] == nil {
-		f["EventType"] = ua.MustVariant(ua.NewNumericNodeID(0, id.BaseEventType))
-	}
-	if f["Time"] == nil {
-		f["Time"] = ua.MustVariant(now)
-	}
-	if f["ReceiveTime"] == nil {
-		f["ReceiveTime"] = ua.MustVariant(now)
 	}
 	return ev, nil, ua.StatusOK
 }

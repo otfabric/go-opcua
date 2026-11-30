@@ -168,7 +168,7 @@ func fillRequired(v reflect.Value) {
 	}
 	for i := 0; i < v.NumField(); i++ {
 		f := v.Field(i)
-		if _, optional := info.optional[i]; optional || !f.CanSet() {
+		if _, optional := info.optional[i]; optional || info.subtypes[i] || !f.CanSet() {
 			continue
 		}
 		switch kindOf(f.Type()) {
@@ -1017,7 +1017,7 @@ func (d *jsonDecoder) structure(n *jsonNode, dst reflect.Value) error {
 			}
 			return d.errorf("%s.%s is not in the EncodingMask", info.name, key)
 		}
-		if err := d.value(&n.arr[i], dst.Field(idx)); err != nil {
+		if err := d.field(info, idx, &n.arr[i], dst.Field(idx)); err != nil {
 			return fmt.Errorf("%s.%s: %w", info.name, key, err)
 		}
 		if optional {
@@ -1029,7 +1029,7 @@ func (d *jsonDecoder) structure(n *jsonNode, dst reflect.Value) error {
 	for idx, bit := range info.optional {
 		// A present field that is left out or NULL has the default value
 		// (Table 47).
-		if mask&(1<<bit) != 0 && !ensurePresent(dst.Field(idx)) {
+		if mask&(1<<bit) != 0 && !info.ensurePresentField(idx, dst.Field(idx)) {
 			return d.errorf("unsupported type %s", dst.Field(idx).Type())
 		}
 	}
@@ -1083,14 +1083,14 @@ func (d *jsonDecoder) union(n *jsonNode, info *structInfo, dst reflect.Value) er
 			return d.errorf("%s is not the only field of the union %s", key, info.name)
 		}
 		found = idx
-		if err := d.value(&n.arr[i], dst.Field(idx)); err != nil {
+		if err := d.field(info, idx, &n.arr[i], dst.Field(idx)); err != nil {
 			return fmt.Errorf("%s.%s: %w", info.name, key, err)
 		}
 	}
 	if found < 0 {
 		found = int(sw) - 1 // left out with its default value, if any
 	}
-	if found >= 0 && !ensurePresent(dst.Field(found)) {
+	if found >= 0 && !info.ensurePresentField(found, dst.Field(found)) {
 		return d.errorf("unsupported type %s", dst.Field(found).Type())
 	}
 	return nil

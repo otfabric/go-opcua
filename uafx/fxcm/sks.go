@@ -3,6 +3,7 @@
 package fxcm
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -54,6 +55,16 @@ type SecurityKeyServer interface {
 	RemoveSecurityGroup(ctx context.Context, sks uafx.SecurityKeyServerAddress, securityGroupID string) error
 }
 
+// SecurityGroupOptions is optionally implemented by a SecurityKeyServer. If it
+// reports true, its AddSecurityGroup applies the RolePermissions, the
+// GroupProperties and the SecurityGroupFolder of a SecurityGroup (OPC 10000-14
+// §6.2.12.2), for which the AddSecurityGroup Method has no argument (§8.5.2). A
+// Manager refuses a set whose SecurityGroups have any of them otherwise
+// (Bad_NotSupported).
+type SecurityGroupOptions interface {
+	TakesSecurityGroupOptions() bool
+}
+
 // SecurityGroupRecord is a SecurityGroup a Manager added to an SKS, which
 // it removes when no set lists it any more.
 type SecurityGroupRecord struct {
@@ -76,7 +87,15 @@ type LocalSKS struct {
 	KeyPusher *security.KeyPusher
 }
 
-// AddSecurityGroup implements SecurityKeyServer.
+// TakesSecurityGroupOptions implements SecurityGroupOptions: "An SKS that is
+// internal ... may not implement the AddSecurityGroup and AddPushTarget Methods.
+// Instead, it might use any internal method" (Part 81 E.5).
+func (l *LocalSKS) TakesSecurityGroupOptions() bool { return true }
+
+// AddSecurityGroup implements SecurityKeyServer. The RolePermissions restrict who
+// gets the keys, next to the Authorizer of the KeyService (OPC 10000-14 §8.3.2). A
+// SecurityGroup that the KeyService has is the one of g if it has the parameters and,
+// where g has any, the RolePermissions and GroupProperties of g.
 func (l *LocalSKS) AddSecurityGroup(_ context.Context, _ uafx.SecurityKeyServerAddress, g *ua.SecurityGroupDataType) (bool, error) {
 	cfg, err := groupConfig(g)
 	if err != nil {
@@ -137,6 +156,9 @@ func callSKS(ctx context.Context, s Session, object, method uint32, in []*ua.Var
 func (r *RemoteSKS) AddSecurityGroup(ctx context.Context, sks uafx.SecurityKeyServerAddress, g *ua.SecurityGroupDataType) (bool, error) {
 	cfg, err := groupConfig(g)
 	if err != nil {
+		return false, err
+	}
+	if err := checkPlain(g); err != nil {
 		return false, err
 	}
 	s, err := r.dial(ctx, sks)
@@ -227,6 +249,10 @@ func groupConfig(g *ua.SecurityGroupDataType) (security.SecurityGroupConfig, err
 		KeyLifetime:       time.Duration(g.KeyLifetime * float64(time.Millisecond)),
 		MaxFutureKeyCount: g.MaxFutureKeyCount,
 		MaxPastKeyCount:   g.MaxPastKeyCount,
+
+		SecurityGroupFolder: g.SecurityGroupFolder,
+		RolePermissions:     g.RolePermissions,
+		GroupProperties:     g.GroupProperties,
 	}, nil
 }
 
@@ -241,10 +267,7 @@ func groupID(g *ua.SecurityGroupDataType) string {
 
 // checkGroup checks a SecurityGroup of a set: a Name, a SecurityGroupId
 // that is empty or the Name (OPC 10000-14 §6.2.12.2), a KeyLifetime the SKS
-// can take. Library interpretation: AddSecurityGroup has no argument for
-// RolePermissions and GroupProperties (§8.5.2), and a SecurityGroupFolder
-// needs the folder Methods of §8.5.4; a SecurityGroup with any of them is
-// Bad_NotSupported rather than added without them.
+// can take, and no folder, role or property without a name.
 func checkGroup(g *ua.SecurityGroupDataType) error {
 	switch {
 	case g == nil || g.Name == "":
@@ -253,18 +276,54 @@ func checkGroup(g *ua.SecurityGroupDataType) error {
 		return configError(ua.StatusBadConfigurationError, "the SecurityGroupId %q of the SecurityGroup %q is not its Name (OPC 10000-14 §6.2.12.2)", g.SecurityGroupID, g.Name)
 	case math.IsNaN(g.KeyLifetime) || g.KeyLifetime <= 0 || g.KeyLifetime > float64(math.MaxInt64/int64(time.Millisecond)):
 		return configError(ua.StatusBadConfigurationError, "the KeyLifetime %v of the SecurityGroup %q", g.KeyLifetime, g.Name)
-	case len(g.RolePermissions) > 0, len(g.GroupProperties) > 0, len(g.SecurityGroupFolder) > 0:
+	case slices.Contains(g.SecurityGroupFolder, ""):
+		return configError(ua.StatusBadConfigurationError, "a SecurityGroupFolder of the SecurityGroup %q without a name", g.Name)
+	case slices.ContainsFunc(g.RolePermissions, func(p *ua.RolePermissionType) bool {
+		return p == nil || p.RoleID == nil || p.RoleID.Equal(ua.NewTwoByteNodeID(0))
+	}):
+		return configError(ua.StatusBadConfigurationError, "RolePermissions of the SecurityGroup %q without a RoleId", g.Name)
+	case slices.ContainsFunc(g.GroupProperties, func(p *ua.KeyValuePair) bool { return p == nil || p.Key == nil || p.Key.Name == "" }):
+		return configError(ua.StatusBadConfigurationError, "a property of the SecurityGroup %q without a key", g.Name)
+	}
+	return nil
+}
+
+// checkPlain refuses a SecurityGroup that needs SecurityGroupOptions. Library
+// interpretation: AddSecurityGroup has no argument for RolePermissions and
+// GroupProperties (OPC 10000-14 §8.5.2), and a SecurityGroupFolder needs the folder
+// Methods of §8.5.4; a SecurityGroup with any of them is Bad_NotSupported rather
+// than added without them.
+func checkPlain(g *ua.SecurityGroupDataType) error {
+	if len(g.RolePermissions) > 0 || len(g.GroupProperties) > 0 || len(g.SecurityGroupFolder) > 0 {
 		return configError(ua.StatusBadNotSupported, "the SecurityGroup %q has RolePermissions, GroupProperties or a SecurityGroupFolder", g.Name)
 	}
 	return nil
 }
 
+// takesGroupOptions reports whether sks implements SecurityGroupOptions.
+func takesGroupOptions(sks SecurityKeyServer) bool {
+	o, ok := sks.(SecurityGroupOptions)
+	return ok && o.TakesSecurityGroupOptions()
+}
+
 // sameGroup reports whether a has the parameters of b (OPC 10000-14
-// §8.5.2).
+// §8.5.2), and the RolePermissions and GroupProperties if b has any.
 func sameGroup(a, b security.SecurityGroupConfig) bool {
 	return a.SecurityPolicyURI == b.SecurityPolicyURI && a.KeyLifetime == b.KeyLifetime &&
 		a.MaxFutureKeyCount == b.MaxFutureKeyCount && a.MaxPastKeyCount == b.MaxPastKeyCount &&
-		slices.Equal(a.SecurityGroupFolder, b.SecurityGroupFolder)
+		slices.Equal(a.SecurityGroupFolder, b.SecurityGroupFolder) &&
+		(len(b.RolePermissions) == 0 || sameElements(a.RolePermissions, b.RolePermissions)) &&
+		(len(b.GroupProperties) == 0 || sameElements(a.GroupProperties, b.GroupProperties))
+}
+
+// sameElements reports whether a and b, which the KeyService takes, have the same
+// elements.
+func sameElements[T any](a, b []*T) bool {
+	return slices.EqualFunc(a, b, func(x, y *T) bool {
+		ex, err := ua.Encode(x)
+		ey, err2 := ua.Encode(y)
+		return err == nil && err2 == nil && bytes.Equal(ex, ey)
+	})
 }
 
 // sksAddress is the SecurityKeyServerAddress of the current values of the
@@ -420,6 +479,11 @@ func (m *Manager) checkSKS(conf *uafx.SecurityKeyServerAddressConf) error {
 	for _, g := range conf.SecurityGroups {
 		if err := checkGroup(g); err != nil {
 			return err
+		}
+		if !takesGroupOptions(m.opts.SecurityKeyServer) {
+			if err := checkPlain(g); err != nil {
+				return err
+			}
 		}
 	}
 	for _, t := range conf.PubSubKeyPushTargets {

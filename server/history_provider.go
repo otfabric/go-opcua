@@ -146,7 +146,9 @@ type EventHistoryUpdater interface {
 // Property can be used as a guideline for what Event fields the Historian is
 // currently storing" (Part 11 §5.4.2). An UpdateEventDetails needs the Mandatory
 // ones of them (Bad_ArgumentsMissing), and the values of other fields are ignored
-// (Good_DataIgnored, §6.9.4.2).
+// (Good_DataIgnored, §6.9.4.2). SourceNode and SourceName are needed only if the
+// provider names them: §6.9.4.2 recommends them otherwise, whatever the filter
+// selects.
 type EventHistoryFields interface {
 	// EventHistoryFields returns the fields stored of the events of eventType
 	// in the history of notifier, as the keys of HistoricalEvent.Fields; false

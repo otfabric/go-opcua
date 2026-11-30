@@ -268,6 +268,37 @@ func init() {
 - This is about JSON and XML: the type implements the binary encoding itself
   (`ua.BinaryEncoder`, `ua.BinaryDecoder`).
 
+A field whose DataType is an abstract Structure, or that allows subtypes, is an
+ExtensionObject (§5.1.7, §5.1.8). It has the option `subtypes`, the last one of the
+tag, and holds the structure itself:
+
+```go
+type Shape interface{ isShape() } // an abstract DataType
+
+type Circle struct{ Radius float64 } // a subtype of it
+
+func (*Circle) isShape() {}
+
+type Drawing struct {
+    Shapes []Shape `opcua:",subtypes"`
+}
+
+func init() {
+    ua.RegisterDataTypeInfo(new(Circle), ua.DataTypeInfo{
+        NamespaceURI: "urn:shapes",                // of the NodeIds below
+        DataTypeID:   ua.NewNumericNodeID(0, 3001), // "nsu=urn:shapes;i=3001"
+    })
+}
+```
+
+- `NamespaceURI` is for a type whose NamespaceIndex depends on the server: the NodeIds
+  are written with the URI (§5.1.12) and read by URI or, with
+  `ua.WithNamespaceArray`, by index. Such a type needs no registration as an
+  extension object to be a value of these fields.
+- A decoder accepts the types that can be assigned to the field; nil is the null
+  ExtensionObject, which as the value of a present optional field or of a union is
+  an error. A field with one concrete type also takes the structure without a TypeId.
+
 The names of an Enumeration, which the JSON Verbose form and XML
 write for its values (§5.3.3, §5.4.4.2), come from `ua.RegisterEnumInfo`; those
 of `ua` and `uafx` are registered:

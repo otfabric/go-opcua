@@ -25,12 +25,16 @@ func TestFieldNames(t *testing.T) {
 		rt := reflect.TypeOf(s.value).Elem()
 		require.Equal(t, len(s.fields), rt.NumField(), s.name)
 		for i, f := range s.fields {
-			name, optional := strings.CutSuffix(rt.Field(i).Tag.Get("opcua"), ",optional")
+			name, subtypes := strings.CutSuffix(rt.Field(i).Tag.Get("opcua"), ",subtypes")
+			name, optional := strings.CutSuffix(name, ",optional")
 			if name == "" {
 				name = rt.Field(i).Name
 			}
 			require.Equal(t, f.name, name, s.name)
 			require.Equal(t, f.optional, optional, "%s.%s", s.name, name)
+			// The fields of an abstract DataType of namespace 0 have
+			// *ua.ExtensionObject, which needs no option.
+			require.Equal(t, f.eo && !strings.HasSuffix(rt.Field(i).Type.String(), "*ua.ExtensionObject"), subtypes, "%s.%s", s.name, name)
 		}
 	}
 	require.Len(t, structures, n)
@@ -52,28 +56,6 @@ func TestJSONFieldNames(t *testing.T) {
 	require.Contains(t, string(x), "<ServerAddressDataType")
 }
 
-// decodable reports whether t holds no field of an abstract DataType, which the
-// JSON and XML decoders cannot know the subtype of.
-func decodable(t reflect.Type) bool {
-	switch t.Kind() {
-	case reflect.Pointer, reflect.Slice:
-		return decodable(t.Elem())
-	case reflect.Interface:
-		return false
-	case reflect.Struct:
-		if t.PkgPath() != reflect.TypeOf(FxVersion{}).PkgPath() {
-			return true // of package ua
-		}
-		for i := range t.NumField() {
-			if !decodable(t.Field(i).Type) {
-				return false
-			}
-		}
-	default:
-	}
-	return true
-}
-
 // TestStructuresJSONXML: the generated structures keep their values in the JSON
 // and XML encodings: which optional fields are present and the field of a union
 // as well (OPC 10000-6 §5.3.6, §5.3.7, §5.4.7, §5.4.8).
@@ -81,7 +63,7 @@ func TestStructuresJSONXML(t *testing.T) {
 	schema := schemaOf()
 	n := 0
 	for _, g := range generatedSchema {
-		if g.value == nil || !decodable(reflect.TypeOf(g.value)) {
+		if g.value == nil {
 			continue
 		}
 		n++
@@ -112,7 +94,7 @@ func TestStructuresJSONXML(t *testing.T) {
 			}
 		}
 	}
-	require.Equal(t, 46, n) // of 48
+	require.Equal(t, 48, n)
 }
 
 func TestUnionJSON(t *testing.T) {

@@ -654,7 +654,7 @@ AddPushTarget implements SecurityKeyPushServer.
 func (l *LocalSKS) AddSecurityGroup(_ context.Context, _ uafx.SecurityKeyServerAddress, g *ua.SecurityGroupDataType) (bool, error)
 ```
 
-AddSecurityGroup implements SecurityKeyServer.
+AddSecurityGroup implements SecurityKeyServer. The RolePermissions restrict who gets the keys, next to the Authorizer of the KeyService (OPC 10000-14 §8.3.2). A SecurityGroup that the KeyService has is the one of g if it has the parameters and, where g has any, the RolePermissions and GroupProperties of g.
 
 #### func (LocalSKS) DisconnectSecurityGroups
 
@@ -679,6 +679,14 @@ func (l *LocalSKS) RemoveSecurityGroup(_ context.Context, _ uafx.SecurityKeyServ
 ```
 
 RemoveSecurityGroup implements SecurityKeyServer.
+
+#### func (LocalSKS) TakesSecurityGroupOptions
+
+```go
+func (l *LocalSKS) TakesSecurityGroupOptions() bool
+```
+
+TakesSecurityGroupOptions implements SecurityGroupOptions: "An SKS that is internal ... may not implement the AddSecurityGroup and AddPushTarget Methods. Instead, it might use any internal method" (Part 81 E.5).
 
 ### type LockOwner
 
@@ -1536,6 +1544,16 @@ The verdicts of Scan.
 ```go
 func (v ScanVerdict) String() string
 ```
+
+### type SecurityGroupOptions
+
+```go
+type SecurityGroupOptions interface {
+	TakesSecurityGroupOptions() bool
+}
+```
+
+SecurityGroupOptions is optionally implemented by a SecurityKeyServer. If it reports true, its AddSecurityGroup applies the RolePermissions, the GroupProperties and the SecurityGroupFolder of a SecurityGroup (OPC 10000-14 §6.2.12.2), for which the AddSecurityGroup Method has no argument (§8.5.2). A Manager refuses a set whose SecurityGroups have any of them otherwise (Bad\_NotSupported).
 
 ### type SecurityGroupRecord
 
