@@ -656,6 +656,15 @@ func (p *PubSub) addConnectionLocked(in *ua.PubSubConnectionDataType) (Component
 			return 0, duplicateAddress(path+": Address", other)
 		}
 	}
+	if err := newUsedIDs().add(in); err != nil {
+		return 0, err
+	}
+	pub, hasPub := p.publisherOf(in)
+	for _, g := range in.WriterGroups {
+		if err := p.checkIDs(fmt.Sprintf("%s: writer group %q", path, g.Name), pub, g); err != nil {
+			return 0, err
+		}
+	}
 	cfg, err := clone(in)
 	if err != nil {
 		return 0, configErr(path, "%v", err)
@@ -663,10 +672,11 @@ func (p *PubSub) addConnectionLocked(in *ua.PubSubConnectionDataType) (Component
 	wgs, rgs := cfg.WriterGroups, cfg.ReaderGroups
 	cfg.WriterGroups, cfg.ReaderGroups = nil, nil
 	c := &connection{
-		base: base{id: p.newID(), kind: KindConnection, name: cfg.Name, parent: Root, enabled: cfg.Enabled, state: ua.PubSubStateDisabled},
-		cfg:  cfg,
+		base:   base{id: p.newID(), kind: KindConnection, name: cfg.Name, parent: Root, enabled: cfg.Enabled, state: ua.PubSubStateDisabled},
+		cfg:    cfg,
+		pubID:  pub,
+		hasPub: hasPub,
 	}
-	c.pubID, c.hasPub = p.publisherOf(cfg)
 	c.url, c.iface, _ = connectionURL(cfg)
 	c.broker = isBroker(cfg.TransportProfileURI, c.url)
 	c.disc, _ = datagramDiscoveryOf("", eoValue(cfg.TransportSettings))
@@ -724,6 +734,7 @@ func (p *PubSub) removeConnectionLocked(c *connection) {
 			break
 		}
 	}
+	p.removed.keep(c.limiter, time.Now(), &p.opts.discovery)
 	if c.annSeq != p.appSeq {
 		p.seqs.keepAnnouncements(c, p.conns)
 	}
@@ -781,9 +792,9 @@ func (p *PubSub) addWriterGroupLocked(c *connection, in *ua.WriterGroupDataType)
 		if g.name == in.Name {
 			return 0, fmt.Errorf("pubsub: %s: duplicate name: %w", path, ua.StatusBadBrowseNameDuplicated)
 		}
-		if g.cfg.WriterGroupID == in.WriterGroupID {
-			return 0, configErr(path, "WriterGroupId %d is used by writer group %q", in.WriterGroupID, g.name)
-		}
+	}
+	if err := p.checkIDs(path, c.pubID, in); err != nil {
+		return 0, err
 	}
 	cfg, err := clone(in)
 	if err != nil {
@@ -932,9 +943,9 @@ func (p *PubSub) addWriterLocked(g *writerGroup, in *ua.DataSetWriterDataType) (
 		if w.name == in.Name {
 			return 0, fmt.Errorf("pubsub: %s: duplicate name: %w", path, ua.StatusBadBrowseNameDuplicated)
 		}
-		if w.cfg.DataSetWriterID == in.DataSetWriterID {
-			return 0, configErr(path, "DataSetWriterId %d is used by writer %q", in.DataSetWriterID, w.name)
-		}
+	}
+	if err := p.checkWriterID(path, g.conn.pubID, in); err != nil {
+		return 0, err
 	}
 	action := in.DataSetName != "" && p.pdsNames()[in.DataSetName] == dataSetAction
 	switch {

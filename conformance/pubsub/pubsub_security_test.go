@@ -99,14 +99,14 @@ func TestPubSub_MessageSecurity(t *testing.T) {
 		pds := pubsub.PublishedDataItems(c.group, pubsub.Var("n", ua.NewStringNodeID(1, c.group), ua.TypeIDInt32))
 		pdss = append(pdss, pds)
 		gid := uint16(i + 1)
-		pubsub.AttachWriterGroups(pubConn, pubsub.Secure(pubsub.WriterGroup(c.group, gid, psInterval, pubsub.DataSetWriter("w", 1, c.group)), c.mode, c.group))
-		pubsub.AttachReaderGroups(subConn, pubsub.Secure(pubsub.ReaderGroup(c.group, pubsub.DataSetReader(c.group, uint16(9), gid, 1, pubsub.DataSetMetaDataOf(pds))), c.mode, c.group))
+		pubsub.AttachWriterGroups(pubConn, pubsub.Secure(pubsub.WriterGroup(c.group, gid, psInterval, pubsub.DataSetWriter("w", gid, c.group)), c.mode, c.group))
+		pubsub.AttachReaderGroups(subConn, pubsub.Secure(pubsub.ReaderGroup(c.group, pubsub.DataSetReader(c.group, uint16(9), gid, gid, pubsub.DataSetMetaDataOf(pds))), c.mode, c.group))
 	}
 	// A SignAndEncrypt reader of the Sign group, and a reader with keys of
 	// another KeyService.
 	pubsub.AttachReaderGroups(subConn,
 		pubsub.Secure(pubsub.ReaderGroup("downgrade", pubsub.DataSetReader("downgrade", uint16(9), 1, 1, nil)), ua.MessageSecurityModeSignAndEncrypt, "sign128"),
-		pubsub.Secure(pubsub.ReaderGroup("otherkeys", pubsub.DataSetReader("otherkeys", uint16(9), 4, 1, nil)), ua.MessageSecurityModeSignAndEncrypt, "other"))
+		pubsub.Secure(pubsub.ReaderGroup("otherkeys", pubsub.DataSetReader("otherkeys", uint16(9), 4, 4, nil)), ua.MessageSecurityModeSignAndEncrypt, "other"))
 	subOpts = append(subOpts, pubsub.WithKeySource("other", psKeySource(t, psKeyService(t, security.PolicyURIAes256CTR, time.Hour, "enc256"), "enc256")))
 
 	rec := newPSRecorder()

@@ -470,6 +470,7 @@ func TestGroupVersionExhaustedUpdate(t *testing.T) {
 	np := gvWriter(1)
 	np.DataSetWriterProperties = []*ua.KeyValuePair{{Key: &ua.QualifiedName{Name: "NotPersisted"}, Value: ua.MustVariant(true)}}
 	g := gvGroup(math.MaxUint32)
+	g.WriterGroupID, np.DataSetWriterID = 8, 8
 	g.DataSetWriters = []*ua.DataSetWriterDataType{np}
 	conn := gvConn(psURL("np"), g)
 	conn.Name = "NP"

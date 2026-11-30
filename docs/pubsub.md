@@ -86,6 +86,15 @@ the Publisher functionality". `ps.PublisherID(id)` returns that of a connection.
 zero UInteger and a Null or empty String are invalid PublisherIds": the zero and the
 empty String are refused, the null is not configured.
 
+A WriterGroupId "shall be unique across all WriterGroups for a PublisherId"
+(§6.2.6.1) and a DataSetWriterId "across all DataSetWriters for a PublisherId"
+(§6.2.4.1): one that another group or writer of the PublisherId has is refused
+(`Bad_ConfigurationError`), also of another WriterGroup or another connection, by
+`Validate`, `New`, the Add methods, the Methods of a server and CloseAndUpdate. The
+connections without a PublisherId share the default one. PublisherIds of another
+DataType are others, as are the default ones of UADP and of the JSON message mapping.
+No clause excepts redundant Publishers or a data set published over two transports.
+
 `KeyFrameCount` on the writer sends delta frames between key frames,
 `KeepAliveTime` on the group sends keep-alive messages when nothing changes.
 
@@ -582,7 +591,8 @@ cfg, err := r.ReadConfiguration(ctx)
   ElementRemove removes it with its children (and a published data set with
   its writers). Each element gets a result (Bad_BrowseNameDuplicated,
   Bad_NoMatch, Bad_NotFound for a missing parent, Bad_InvalidArgument,
-  Bad_ConfigurationError when the result would not be valid). With
+  Bad_ConfigurationError when the result would not be valid, or for an id that
+  another Session has reserved). With
   RequireCompleteUpdate nothing is applied unless all are. The runtime then
   changes only the components that differ: the others keep running.
   CloseAndUpdate runs in one transaction with the Methods that change the
@@ -608,7 +618,11 @@ cfg, err := r.ReadConfiguration(ctx)
   address of a network interface and the others the port of the server, as §6.2.7.1
   recommends; without a globally unique MAC address, as in a container, or without
   a fixed port it is derived from the ApplicationUri.
-  `pubsub.WithDefaultPublisherID` sets it.
+  `pubsub.WithDefaultPublisherID` sets it. "The reserved IDs can only be used for
+  configuration modifications through the same Session" (§9.1.3.7.5): a new id that
+  another Session has reserved is `Bad_ConfigurationError` in CloseAndUpdate and in
+  AddConnection, AddWriterGroup and AddDataSetWriter; no clause names a StatusCode.
+  A reservation ends when the id is used in the configuration or the Session is closed.
 - `server.WithPubSubAuthorizer` gets the method names (Open, Read, Write,
   CloseAndUpdate, ReserveIds, ...).
 
@@ -1373,7 +1387,11 @@ Versions before v1.43.0 ignored, and v1.43.0 refuses:
 - a second UDP connection with the Address of another one, such as a publishing
   and a receiving connection of one multicast group: put their WriterGroups and
   ReaderGroups into one connection ([UDP addresses](#udp-addresses));
-- a PublisherId that is a zero UInteger or an empty String.
+- a PublisherId that is a zero UInteger or an empty String;
+- a WriterGroupId or DataSetWriterId that another WriterGroup or DataSetWriter of
+  the same PublisherId has, such as the DataSetWriterId 1 in each WriterGroup, or the
+  same ids on two connections without a PublisherId: give each its own, and change
+  the DataSetReaders with them.
 
 They sent, and v1.43.0 does not send, the messages of a WriterGroup without an
 Address on a connection to `opc.udp://localhost:port`: it is in the Error state
@@ -1451,8 +1469,8 @@ CPU and the network are the limit.
 | Capacity | Limit |
 |----------|-------|
 | PubSubConnections of a runtime | no limit |
-| WriterGroups, ReaderGroups | no limit; a WriterGroupId is 1 to 65535 |
-| DataSetWriters of a WriterGroup | the DataSetWriterIds, unique in the group (UInt16) |
+| WriterGroups, ReaderGroups | no limit; a WriterGroupId is 1 to 65535, unique for a PublisherId |
+| DataSetWriters of a WriterGroup | the DataSetWriterIds, unique for a PublisherId (UInt16) |
 | NetworkMessages per PublishingInterval | no limit; NetworkMessageNumber counts to 65535 |
 | NetworkMessage size, UDP | `MaxNetworkMessageSize` of the group, at most 65507 bytes over IPv4 and 65527 bytes over IPv6 (also the size if 0) |
 | DataSetMessages of a UADP NetworkMessage | 255 with PayloadHeader, those above go to further NetworkMessages; 1 with `AscendingWriterIdSingle`, with PromotedFields, and without PayloadHeader if the ordering is `Undefined` and the writers have no static position |
@@ -1931,7 +1949,9 @@ accepted as unsecured ones.
   or none, and a probe in the .NET layout; what is below the PubSubConnection has the
   PublisherId of the connection. They are sent once for a probe, whichever of the
   connections that share a discovery address receives it, and a delayed one by
-  another connection if its own stopped. They are never secured: a WriterGroup's keys
+  another connection if its own stopped; the MinInterval lasts when the connection
+  that sent them is removed. `DiscoveryOptions.Endpoints` and `Application` are called
+  one at a time, not under the lock of the runtime; `Close` waits for them. They are never secured: a WriterGroup's keys
   are not those of the application, and the messages and announcements of a
   WriterGroup keep its security.
 

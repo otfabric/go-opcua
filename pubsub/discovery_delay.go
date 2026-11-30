@@ -5,6 +5,7 @@ package pubsub
 import (
 	"context"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/otfabric/go-opcua/pubsub/message"
@@ -30,6 +31,10 @@ type probeAnswer struct {
 	// announce any more. They are called with p.mu held.
 	tc    func() transport.Connection
 	build func(a *probeAnswer) *message.Discovery
+	// call completes the announcement with what a function of the application
+	// returns, nil: it is complete. It is called before the announcement is
+	// sent, without p.mu, as the function may call the runtime.
+	call func(d *message.Discovery)
 	// due is when a delayed announcement is sent.
 	due time.Time
 }
@@ -71,14 +76,19 @@ func (p *PubSub) announce(c *connection, a *probeAnswer) (announcement, bool) {
 		pub, seq = p.defaultPub, p.appSeq
 		others = p.channelsOn(a.key.dom, c)
 	}
-	d.SequenceNumber = uint16(seq.Add(1) - 1)
-	return announcement{g: a.g, tc: tc, others: others, nm: &message.NetworkMessage{
+	if a.call == nil {
+		d.SequenceNumber = nextAnnouncement(seq)
+	}
+	return announcement{g: a.g, tc: tc, others: others, call: a.call, seq: seq, nm: &message.NetworkMessage{
 		Type:        message.NetworkMessageDiscoveryResponse,
 		UADPMask:    ua.UADPNetworkMessageContentMaskPublisherID,
 		PublisherID: pub,
 		Discovery:   d,
 	}}, true
 }
+
+// nextAnnouncement is the next SequenceNumber of announcements.
+func nextAnnouncement(seq *atomic.Uint32) uint16 { return uint16(seq.Add(1) - 1) }
 
 // ofApplication tells whether an announcement is of the application and not of
 // one of its connections.
@@ -128,6 +138,9 @@ func (p *PubSub) allow(c *connection, k discoveryKey, now time.Time) bool {
 			return false
 		}
 	}
+	if p.removed.sentLately(k, now, o) {
+		return false
+	}
 	return c.limiter.allow(k, now, o)
 }
 
@@ -141,7 +154,7 @@ func (p *PubSub) retry(c *connection, k discoveryKey, now time.Time) time.Durati
 			d = max(d, x.limiter.retry(k, now, o))
 		}
 	}
-	return d
+	return max(d, p.removed.left(k, now, o))
 }
 
 // armAnswers arms the timer of the next delayed announcement. p.mu is held.
@@ -203,10 +216,15 @@ func (c *connection) dropAnswers() {
 	}
 }
 
-// sendAnnouncements sends announcements and counts them.
+// sendAnnouncements sends announcements and counts them: those that are not
+// complete after the others, which do not wait for the application.
 func (p *PubSub) sendAnnouncements(ctx context.Context, c *connection, gen uint64, as []announcement) {
 	var sent, chunks uint64
+	slices.SortStableFunc(as, func(a, b announcement) int { return a.rank() - b.rank() })
 	for _, a := range as {
+		if a.call != nil {
+			p.complete(a)
+		}
 		if n, ok := p.sendAnnouncement(ctx, a, discoveryMaxSize(c, a.tc)); ok {
 			sent++
 			chunks += n
@@ -220,6 +238,23 @@ func (p *PubSub) sendAnnouncements(ctx context.Context, c *connection, gen uint6
 	}
 }
 
+// rank orders the announcements that are sent together.
+func (a *announcement) rank() int {
+	if a.call != nil {
+		return 1
+	}
+	return 0
+}
+
+// complete calls the function of the application for an announcement, one at a
+// time, and numbers the announcement, which is sent next.
+func (p *PubSub) complete(a announcement) {
+	p.callMu.Lock()
+	defer p.callMu.Unlock()
+	a.call(a.nm.Discovery)
+	a.nm.Discovery.SequenceNumber = nextAnnouncement(a.seq)
+}
+
 // retry returns how long an announcement that is not allowed now has to wait.
 func (l *discoveryLimiter) retry(k discoveryKey, now time.Time, o *DiscoveryOptions) time.Duration {
 	l.mu.Lock()
@@ -228,8 +263,20 @@ func (l *discoveryLimiter) retry(k discoveryKey, now time.Time, o *DiscoveryOpti
 	if l.tokens < 1 {
 		d = time.Duration((1 - l.tokens) / o.Rate * float64(time.Second))
 	}
-	if t, ok := l.last[k]; ok {
-		d = max(d, min(t.Add(o.MinInterval).Sub(now), o.MinInterval))
+	return max(d, l.leftLocked(k, now, o), time.Millisecond)
+}
+
+// left returns what is left of the MinInterval of an announcement.
+func (l *discoveryLimiter) left(k discoveryKey, now time.Time, o *DiscoveryOptions) time.Duration {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.leftLocked(k, now, o)
+}
+
+func (l *discoveryLimiter) leftLocked(k discoveryKey, now time.Time, o *DiscoveryOptions) time.Duration {
+	t, ok := l.last[k]
+	if !ok {
+		return 0
 	}
-	return max(d, time.Millisecond)
+	return min(t.Add(o.MinInterval).Sub(now), o.MinInterval)
 }

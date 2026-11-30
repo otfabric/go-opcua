@@ -348,6 +348,10 @@ type DiscoveryOptions struct {
 	// spec's (default) or that of the OPC Foundation .NET stack. Probes
 	// are answered in the layout they came in.
 	Layout message.DiscoveryLayout
+	// Endpoints and Application are called one at a time while a probe is
+	// answered, not under the lock of the runtime, on goroutines that
+	// [PubSub.Close] waits for: they must not call Close.
+	//
 	// Endpoints returns the server endpoints of the publisher for
 	// PublisherEndpoints probes; without it they are answered with
 	// Bad_NotSupported.

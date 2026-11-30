@@ -461,9 +461,20 @@ func (s *Server) pubsubChanged(h PubSubConfigurationHook, ch *PubSubChange) erro
 	err := s.acceptChangeLocked(h, ch)
 	if err == nil {
 		s.setPubSubVersion(ch.version, ch.digest)
+		s.releasePubSubIDs(ch.After.Connections)
 		s.ps.unsettled, s.ps.unnoted, s.ps.broken = false, false, false
 	}
 	return err
+}
+
+// releasePubSubIDs ends the reservations of the ids of conns.
+func (s *Server) releasePubSubIDs(conns []*ua.PubSubConnectionDataType) {
+	s.ps.mu.Lock()
+	m := s.ps.model
+	s.ps.mu.Unlock()
+	if m != nil && m.file != nil {
+		m.file.releaseUsed(conns)
+	}
 }
 
 // acceptChangeLocked is pubsubChanged for a configuration that changed.

@@ -588,9 +588,12 @@ behaviour you may notice, and the deviations of peers are in
 - PubSub WriterGroups: the Topic of a DatagramWriterGroupTransport2DataType
   (OPC 10000-14 §6.4.1.3.8) is configured and announced only, as no field of a
   datagram has it; no default name is created (docs/pubsub.md#udp-addresses).
-- PubSub: that a WriterGroupId and a DataSetWriterId are unique for a PublisherId
-  (OPC 10000-14 §6.2.6.1, §6.2.4.1) is checked within a connection and a WriterGroup,
-  not among the connections that share a PublisherId, such as the default one.
+- PubSub: WriterGroupIds and DataSetWriterIds are unique for a PublisherId
+  (OPC 10000-14 §6.2.6.1, §6.2.4.1) within one runtime; other runtimes and processes
+  with that PublisherId are not known to it. PublisherIds of different DataTypes, such
+  as the default ones of UADP (UInt64) and JSON (String), count as different. The ranges
+  of these clauses for ids of external configuration tools (0x0001 to 0x7FFF) are not
+  enforced: one from 0x8000 that no Session has reserved is accepted.
 - The default PublisherId that a PubSub runtime or a server without a globally
   unique MAC address, ApplicationUri or port creates differs after a restart;
   `pubsub.WithDefaultPublisherID` sets one.

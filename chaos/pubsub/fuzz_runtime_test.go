@@ -60,10 +60,10 @@ func fuzzSeeds(tb testing.TB) [][]byte {
 	})
 	wg1 := pubsub.WriterGroup("wg1", 1, 20*time.Millisecond, pubsub.DataSetWriter("w1", 1, "big0"))
 	wg1.MaxNetworkMessageSize = 600
-	wraw := pubsub.DataSetWriter("w1", 1, "raw")
+	wraw := pubsub.DataSetWriter("w1", 2, "raw")
 	wraw.DataSetFieldContentMask = ua.DataSetFieldContentMaskRawData
 	wg2 := pubsub.WriterGroup("wg2", 2, 20*time.Millisecond, wraw)
-	wg4 := pubsub.Secure(pubsub.WriterGroup("wg4", 4, 20*time.Millisecond, pubsub.DataSetWriter("w1", 1, "big1")), ua.MessageSecurityModeSignAndEncrypt, "sg")
+	wg4 := pubsub.Secure(pubsub.WriterGroup("wg4", 4, 20*time.Millisecond, pubsub.DataSetWriter("w1", 4, "big1")), ua.MessageSecurityModeSignAndEncrypt, "sg")
 	wg4.MaxNetworkMessageSize = 600
 	pub, err := pubsub.New(pubsub.NewConfiguration([]*ua.PublishedDataSetDataType{counterPDS("big0"), counterPDS("big1"), fuzzRaw()},
 		pubsub.AttachWriterGroups(pubsub.UDPConnection("pub", seg.url, uint16(7)), wg1, wg2, wg4)),
@@ -121,7 +121,7 @@ func FuzzRuntimeReceive(f *testing.F) {
 	f.Add([]byte{})
 
 	seg := mnet.segment("chaosmem://fuzz-runtime")
-	rraw := pubsub.DataSetReader("raw", uint16(7), 2, 1, pubsub.DataSetMetaDataOf(fuzzRaw()))
+	rraw := pubsub.DataSetReader("raw", uint16(7), 2, 2, pubsub.DataSetMetaDataOf(fuzzRaw()))
 	rraw.DataSetFieldContentMask = ua.DataSetFieldContentMaskRawData
 	conn := pubsub.AttachReaderGroups(pubsub.AttachWriterGroups(pubsub.UDPConnection("fz", seg.url, uint16(9)),
 		pubsub.WriterGroup("own", 9, time.Hour, pubsub.DataSetWriter("w", 1, "own"))),
@@ -130,7 +130,7 @@ func FuzzRuntimeReceive(f *testing.F) {
 			rraw,
 			pubsub.DataSetReader("nomd", uint16(7), 3, 1, nil),
 			pubsub.DataSetReader("any", nil, 0, 0, nil)),
-		pubsub.Secure(pubsub.ReaderGroup("rgs", pubsub.DataSetReader("big1", uint16(7), 4, 1, pubsub.DataSetMetaDataOf(counterPDS("big1")))),
+		pubsub.Secure(pubsub.ReaderGroup("rgs", pubsub.DataSetReader("big1", uint16(7), 4, 4, pubsub.DataSetMetaDataOf(counterPDS("big1")))),
 			ua.MessageSecurityModeSignAndEncrypt, "sg"))
 	rt, err := pubsub.New(pubsub.NewConfiguration([]*ua.PublishedDataSetDataType{counterPDS("own")}, conn),
 		pubsub.WithDataSource(newCounterSource()), pubsub.WithKeySource("sg", fuzzRing(f)),

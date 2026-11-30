@@ -323,6 +323,7 @@ func Validate(cfg *ua.PubSubConfigurationDataType) error {
 	}
 	connNames := map[string]bool{}
 	udpAddrs := map[string]string{}
+	ids := newUsedIDs()
 	for i, c := range cfg.Connections {
 		path := fmt.Sprintf("connection %d", i)
 		if c != nil {
@@ -347,6 +348,9 @@ func Validate(cfg *ua.PubSubConfigurationDataType) error {
 				return duplicateAddress(path, other)
 			}
 			udpAddrs[a] = c.Name
+		}
+		if err := ids.add(c); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -607,7 +611,6 @@ func validateConnection(path string, c *ua.PubSubConnectionDataType, pds dataSet
 		return err
 	}
 	wgNames := map[string]bool{}
-	wgIDs := map[uint16]bool{}
 	for i, wg := range c.WriterGroups {
 		wpath := fmt.Sprintf("%s: writer group %d", path, i)
 		if wg != nil {
@@ -625,11 +628,7 @@ func validateConnection(path string, c *ua.PubSubConnectionDataType, pds dataSet
 		if wgNames[wg.Name] {
 			return configErr(wpath, "duplicate name")
 		}
-		if wgIDs[wg.WriterGroupID] {
-			return configErr(wpath, "WriterGroupId %d is used twice", wg.WriterGroupID)
-		}
 		wgNames[wg.Name] = true
-		wgIDs[wg.WriterGroupID] = true
 	}
 	rgNames := map[string]bool{}
 	for i, rg := range c.ReaderGroups {

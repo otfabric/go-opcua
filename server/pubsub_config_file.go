@@ -4,6 +4,8 @@ package server
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -321,7 +323,56 @@ func (f *configFile) reserve(ctx context.Context, profile string, ng, nw uint16)
 	return &PubSubIDReservation{DefaultPublisherID: f.m.rt.DefaultPublisherID(profile), WriterGroupIDs: gs, DataSetWriterIDs: ws}, ua.StatusOK
 }
 
-// releaseUsedLocked ends the reservations of the ids a configuration uses.
+// reservedElsewhere returns the ids that other Sessions than the one of ctx have
+// reserved: "The reserved IDs can only be used for configuration modifications
+// through the same Session" (Part 14 §9.1.3.7.5). An id of the configuration is
+// not reserved any more. The caller holds the PubSub transaction.
+func (f *configFile) reservedElsewhere(ctx context.Context) (groups, writers map[uint16]bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pruneLocked()
+	if len(f.reserved) == 0 {
+		return nil, nil
+	}
+	f.releaseUsedLocked(f.m.rt.Configuration().Connections)
+	groups, writers = map[uint16]bool{}, map[uint16]bool{}
+	sess := sessionOf(ctx)
+	for _, r := range f.reserved {
+		if r.session.Equal(sess) {
+			continue
+		}
+		maps.Copy(groups, r.groups)
+		maps.Copy(writers, r.writers)
+	}
+	return groups, writers
+}
+
+// checkReserved refuses WriterGroups with an id, their own or that of a
+// DataSetWriter, that another Session has reserved.
+func (m *pubsubModel) checkReserved(ctx context.Context, gs ...*ua.WriterGroupDataType) ua.StatusCode {
+	if m.file == nil {
+		return ua.StatusOK
+	}
+	groups, writers := m.file.reservedElsewhere(ctx)
+	for _, g := range gs {
+		if g == nil {
+			continue
+		}
+		if groups[g.WriterGroupID] || slices.ContainsFunc(g.DataSetWriters, func(w *ua.DataSetWriterDataType) bool { return w != nil && writers[w.DataSetWriterID] }) {
+			return ua.StatusBadConfigurationError
+		}
+	}
+	return ua.StatusOK
+}
+
+// releaseUsed ends the reservations of the ids of the configuration: one "is only
+// valid until the ID is used in the configuration" (Part 14 §9.1.3.7.5).
+func (f *configFile) releaseUsed(conns []*ua.PubSubConnectionDataType) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.releaseUsedLocked(conns)
+}
+
 func (f *configFile) releaseUsedLocked(conns []*ua.PubSubConnectionDataType) {
 	for _, c := range conns {
 		for _, g := range c.WriterGroups {
@@ -402,6 +453,7 @@ func (f *configFile) applyLocked(ctx context.Context, file *ua.PubSubConfigurati
 	u.fromFile = fromFile
 	u.authorize = func(d *ua.PublishedDataSetDataType) ua.StatusCode { return f.m.checkPublishedDataSet(ctx, d) }
 	u.authorizeReader = func(r *ua.DataSetReaderDataType) ua.StatusCode { return f.m.checkReaderTargets(ctx, r) }
+	u.otherGroups, u.otherWriters = f.reservedElsewhere(ctx)
 	u.sks = f.newSKSUpdate(ctx)
 	results := u.run(refs)
 	oldTop := f.m.s.pubsubTop()
@@ -448,9 +500,6 @@ func (f *configFile) applyLocked(ctx context.Context, file *ua.PubSubConfigurati
 			}
 			return nil, statusOf(err)
 		}
-		f.mu.Lock()
-		f.releaseUsedLocked(u.cfg.Connections)
-		f.mu.Unlock()
 		f.modified.Store(time.Now().UnixNano())
 		go f.changed()
 	}

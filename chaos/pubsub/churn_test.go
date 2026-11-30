@@ -178,13 +178,13 @@ func (c *churn) apiWorker(rng *rand.Rand, stop <-chan struct{}) {
 				op = "AddWriterGroup"
 				if x, ok := pick(rng, c.churnComponents(pubsub.KindConnection)); ok {
 					_, err := rt.AddWriterGroup(x.ID, pubsub.WriterGroup(fmt.Sprintf("g%d", n), uint16(10+rng.Intn(4)), time.Duration(5+rng.Intn(20))*time.Millisecond,
-						pubsub.DataSetWriter(fmt.Sprintf("w%d", rng.Intn(3)), uint16(1+rng.Intn(3)), fmt.Sprintf("p%d", rng.Intn(4)))))
+						pubsub.DataSetWriter(fmt.Sprintf("w%d", rng.Intn(3)), uint16(1+rng.Intn(30)), fmt.Sprintf("p%d", rng.Intn(4)))))
 					return err
 				}
 			case 4:
 				op = "AddDataSetWriter"
 				if x, ok := pick(rng, c.churnComponents(pubsub.KindWriterGroup)); ok {
-					_, err := rt.AddDataSetWriter(x.ID, pubsub.DataSetWriter(fmt.Sprintf("w%d", n), uint16(1+rng.Intn(4)), fmt.Sprintf("p%d", rng.Intn(4))))
+					_, err := rt.AddDataSetWriter(x.ID, pubsub.DataSetWriter(fmt.Sprintf("w%d", n), uint16(1+rng.Intn(30)), fmt.Sprintf("p%d", rng.Intn(4))))
 					return err
 				}
 			case 5:
@@ -272,7 +272,7 @@ func (c *churn) remoteWorker(rng *rand.Rand, cl *opcua.Client, w int, stop <-cha
 			switch rng.Intn(9) {
 			case 0:
 				op = "remote AddConnection"
-				cfg := pubsub.AttachWriterGroups(pubsub.UDPConnection(fmt.Sprintf("rc%d-%d", w, n), udpURL(c.ports[rng.Intn(len(c.ports))]), uint16(200+n)),
+				cfg := pubsub.AttachWriterGroups(pubsub.UDPConnection(fmt.Sprintf("rc%d-%d", w, n), udpURL(c.ports[rng.Intn(len(c.ports))]), uint16(200+10*w+n)),
 					pubsub.WriterGroup("wg", 1, 20*time.Millisecond))
 				_, err := r.AddConnection(ctx, cfg)
 				return err
@@ -316,7 +316,7 @@ func (c *churn) remoteWorker(rng *rand.Rand, cl *opcua.Client, w int, stop <-cha
 				if err != nil {
 					return err
 				}
-				_, err = r.AddDataSetWriter(ctx, g, pubsub.DataSetWriter("w", 1, fmt.Sprintf("rp%d", rng.Intn(3))))
+				_, err = r.AddDataSetWriter(ctx, g, pubsub.DataSetWriter("w", uint16(100+rng.Intn(100)), fmt.Sprintf("rp%d", rng.Intn(3))))
 				return err
 			case 4:
 				op = "remote AddReaderGroup/AddDataSetReader"

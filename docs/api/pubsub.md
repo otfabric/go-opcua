@@ -1091,6 +1091,10 @@ type DiscoveryOptions struct {
 	// spec's (default) or that of the OPC Foundation .NET stack. Probes
 	// are answered in the layout they came in.
 	Layout message.DiscoveryLayout
+	// Endpoints and Application are called one at a time while a probe is
+	// answered, not under the lock of the runtime, on goroutines that
+	// [PubSub.Close] waits for: they must not call Close.
+	//
 	// Endpoints returns the server endpoints of the publisher for
 	// PublisherEndpoints probes; without it they are answered with
 	// Bad_NotSupported.
@@ -1542,7 +1546,9 @@ type PubSub struct {
 
 	// defaultPub is the default PublisherId of the application, whose
 	// announcements appSeq numbers; probes are the probes for them that were
-	// received lately.
+	// received lately, removed has the announcements of connections that were
+	// removed, and callMu guards the calls of Application and Endpoints of the
+	// DiscoveryOptions.
 
 	// versions are the GroupVersions of the groups that were removed.
 	// changes counts the changes in progress (BeginChange), undos those that

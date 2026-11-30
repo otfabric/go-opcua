@@ -235,7 +235,7 @@ func TestDataSetClassFilter(t *testing.T) {
 	group := func(name string, id uint16, c *ua.GUID, mask ua.UADPNetworkMessageContentMask) (*ua.PublishedDataSetDataType, *ua.WriterGroupDataType) {
 		pds := PublishedDataItems(name, Var("a", nodeA, ua.TypeIDInt32))
 		pds.DataSetMetaData.DataSetClassID = c
-		wg := WriterGroup(name, id, 10*time.Millisecond, DataSetWriter(name, 1, name))
+		wg := WriterGroup(name, id, 10*time.Millisecond, DataSetWriter(name, id, name))
 		uadpGroup(wg).NetworkMessageContentMask |= mask
 		return pds, wg
 	}
@@ -244,7 +244,7 @@ func TestDataSetClassFilter(t *testing.T) {
 	p3, g3 := group("unsaid", 3, class(1), 0)
 	newRuntime(t, NewConfiguration([]*ua.PublishedDataSetDataType{p1, p2, p3}, AttachWriterGroups(memConnection("pub", url, uint16(1)), g1, g2, g3)), WithDataSource(ds))
 	reader := func(name string, c *ua.GUID) *ua.DataSetReaderDataType {
-		r := DataSetReader(name, uint16(1), 0, 1, DataSetMetaDataOf(p1))
+		r := DataSetReader(name, uint16(1), 0, 0, DataSetMetaDataOf(p1))
 		r.MessageSettings = ua.NewExtensionObject(&ua.UADPDataSetReaderMessageDataType{DataSetClassID: c})
 		return r
 	}

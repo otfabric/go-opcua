@@ -55,6 +55,9 @@ type configUpdate struct {
 	defaultPublisherID func(profile string) *ua.Variant
 	usedGroups         map[uint16]bool
 	usedWriters        map[uint16]bool
+	// otherGroups and otherWriters are the ids that other Sessions have
+	// reserved (Part 14 §9.1.3.7.5).
+	otherGroups, otherWriters map[uint16]bool
 
 	// The connections and groups of the file that an operation added or
 	// matched, by their indices in the file.
@@ -165,7 +168,7 @@ func (u *configUpdate) run(refs []*ua.PubSubConfigurationRefDataType) []ua.Statu
 	// update (a WriterGroup of Actions without a PublishingInterval its
 	// writers), so only the result is checked; while it is not valid the
 	// last operation is undone and fails.
-	for len(stack) > 0 && pubsub.Validate(u.cfg) != nil {
+	for len(stack) > 0 && !u.valid() {
 		d := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
 		d.undo()
@@ -187,6 +190,23 @@ func (u *configUpdate) run(refs []*ua.PubSubConfigurationRefDataType) []ua.Statu
 	}
 	u.changed = len(stack) > 0 || u.sks != nil && u.sks.changed
 	return results
+}
+
+// valid reports whether the configuration of the update is valid. WriterGroupIds
+// and DataSetWriterIds are unique for a PublisherId (Part 14 §6.2.6.1, §6.2.4.1),
+// also when one connection has the default one in its configuration and another
+// one gets it (§6.2.7.1).
+func (u *configUpdate) valid() bool {
+	cfg := *u.cfg
+	cfg.Connections = slices.Clone(cfg.Connections)
+	for i, c := range cfg.Connections {
+		if nullPublisherID(c.PublisherID) {
+			cp := *c
+			cp.PublisherID = u.defaultPublisherID(c.TransportProfileURI)
+			cfg.Connections[i] = &cp
+		}
+	}
+	return pubsub.Validate(&cfg) == nil
 }
 
 // apply applies one reference and returns how to undo it.
@@ -704,6 +724,9 @@ func (u *configUpdate) writerGroupElement(r *ua.PubSubConfigurationRefDataType) 
 		e.oldServices = c.WriterGroups[i].SecurityKeyServices
 	}
 	e.may = func() ua.StatusCode {
+		if u.otherGroups[cp.WriterGroupID] {
+			return ua.StatusBadConfigurationError
+		}
 		i := at()
 		if i < 0 || sameWriterGroupReach(c.WriterGroups[i], &cp) {
 			return ua.StatusOK
@@ -914,7 +937,12 @@ func (u *configUpdate) writerElement(r *ua.PubSubConfigurationRefDataType) (*ele
 	nameOf := func(w *ua.DataSetWriterDataType) string { return w.Name }
 	cp := *in
 	e := &element{path: configPath{kind: pubsub.KindDataSetWriter}}
-	e.may = func() ua.StatusCode { return u.mayPublish([]*ua.DataSetWriterDataType{&cp}) }
+	e.may = func() ua.StatusCode {
+		if u.otherWriters[cp.DataSetWriterID] {
+			return ua.StatusBadConfigurationError
+		}
+		return u.mayPublish([]*ua.DataSetWriterDataType{&cp})
+	}
 	at := func() int { return findByName(g.DataSetWriters, cp.Name, nameOf) }
 	e.exists = func() bool { return at() >= 0 }
 	e.add = func() (func(), ua.StatusCode) {

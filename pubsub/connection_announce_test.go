@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -363,11 +365,11 @@ func TestProbeCopies(t *testing.T) {
 	require.NoError(t, err)
 	p.lock()
 	defer p.unlock()
-	a, b := &connection{}, &connection{}
+	a, b := &connection{base: base{id: 1}}, &connection{base: base{id: 2}}
 	dom, now := discoveryDomain{"x", ""}, time.Unix(1000, 0)
 	is := func(want bool, c *connection, at receivePlace, now time.Time) {
 		t.Helper()
-		require.Equal(t, want, p.newProbe(dom, []byte("probe"), probeSource{c, at}, now))
+		require.Equal(t, want, p.newProbe(dom, []byte("probe"), probeSource{c.id, at}, now))
 	}
 	is(true, a, atAddress, now)
 	is(false, b, atAddress, now)
@@ -377,8 +379,8 @@ func TestProbeCopies(t *testing.T) {
 	is(true, a, atAddress, now)
 	is(true, b, atAddress, now.Add(p.opts.discovery.MinInterval))
 	is(true, a, atAddress, now.Add(-time.Hour)) // the clock was set back
-	require.True(t, p.newProbe(discoveryDomain{"y", ""}, []byte("probe"), probeSource{b, atAddress}, now))
-	require.True(t, p.newProbe(dom, []byte("other"), probeSource{b, atAddress}, now))
+	require.True(t, p.newProbe(discoveryDomain{"y", ""}, []byte("probe"), probeSource{b.id, atAddress}, now))
+	require.True(t, p.newProbe(dom, []byte("other"), probeSource{b.id, atAddress}, now))
 
 	// Those received first by a connection that stops are no copies.
 	is(true, a, atAddress, now)
@@ -387,21 +389,21 @@ func TestProbeCopies(t *testing.T) {
 
 	// They are bounded: old ones go, or all.
 	for i := range 3 * maxProbeCopies {
-		require.True(t, p.newProbe(dom, fmt.Append(nil, i), probeSource{a, atAddress}, now))
+		require.True(t, p.newProbe(dom, fmt.Append(nil, i), probeSource{a.id, atAddress}, now))
 		require.LessOrEqual(t, len(p.probes), maxProbeCopies)
 	}
-	require.True(t, p.newProbe(dom, []byte("late"), probeSource{a, atAddress}, now.Add(time.Hour)))
+	require.True(t, p.newProbe(dom, []byte("late"), probeSource{a.id, atAddress}, now.Add(time.Hour)))
 	require.LessOrEqual(t, len(p.probes), maxProbeCopies)
 	for i := range maxProbeCopies {
-		p.newProbe(dom, fmt.Append(nil, i), probeSource{a, atAddress}, now)
+		p.newProbe(dom, fmt.Append(nil, i), probeSource{a.id, atAddress}, now)
 	}
 	for _, c := range p.probes {
 		c.at = now
 	}
 	for len(p.probes) < maxProbeCopies {
-		p.newProbe(dom, fmt.Append(nil, len(p.probes), "more"), probeSource{a, atAddress}, now)
+		p.newProbe(dom, fmt.Append(nil, len(p.probes), "more"), probeSource{a.id, atAddress}, now)
 	}
-	p.newProbe(dom, []byte("later"), probeSource{a, atAddress}, now.Add(time.Hour))
+	p.newProbe(dom, []byte("later"), probeSource{a.id, atAddress}, now.Add(time.Hour))
 	require.Len(t, p.probes, 1)
 }
 
@@ -659,4 +661,154 @@ func TestDiscoverApplicationConnections(t *testing.T) {
 		Connections: []*ua.PubSubConnectionDataType{{}, {PublisherID: ua.MustVariant(true)}, {PublisherID: ua.MustVariant(uint16(5))}}}}
 	require.True(t, announcesPublisher(nm, message.NewPublisherID(message.PublisherIDUInt16, 5)))
 	require.False(t, announcesPublisher(nm, message.PublisherID{}))
+}
+
+// The MinInterval of an announcement of the application lasts when the connection
+// that sent it is removed (§7.2.4.6.12.2).
+func TestApplicationAnnouncementIntervalRemoved(t *testing.T) {
+	t.Parallel()
+	url := memURL(t)
+	p := twoConnections(t, url, WithDiscovery(DiscoveryOptions{MinInterval: time.Hour}))
+	p.lock()
+	a, b := p.conns[0], p.conns[1]
+	dom := a.addr
+	sent := time.Now().Add(-time.Minute)
+	require.Len(t, p.applicationAnswersLocked(a, applicationProbes[0], sent, dom), 1)
+	require.Len(t, p.answersLocked(a, metaProbe(), sent, false), 1)
+	p.unlock()
+	require.NoError(t, p.RemoveConnection(a.id))
+
+	p.lock()
+	defer p.unlock()
+	require.Len(t, p.removed.last, 1, "only those of the application")
+	now := time.Now()
+	require.Empty(t, p.applicationAnswersLocked(b, applicationProbes[0], now, dom))
+	require.Len(t, b.delayed, 1)
+	for _, x := range b.delayed {
+		require.WithinDuration(t, sent.Add(time.Hour), x.due, time.Millisecond)
+	}
+	require.Len(t, p.applicationAnswersLocked(b, applicationProbes[1], now, dom), 1, "another one")
+	b.dropAnswers()
+	require.Len(t, p.applicationAnswersLocked(b, applicationProbes[0], sent.Add(time.Hour), dom), 1)
+
+	// What is over is forgotten, and the later of two counts.
+	o := &p.opts.discovery
+	k := func(id uint16) discoveryKey { return discoveryKey{id: id, dom: dom} }
+	from := newDiscoveryLimiter()
+	from.last[k(1)], from.last[k(2)], from.last[k(3)] = sent, now, now.Add(-time.Hour)
+	p.removed.last = map[discoveryKey]time.Time{k(0): now.Add(-time.Hour), k(1): now, k(2): sent}
+	p.removed.keep(from, now, o)
+	require.Equal(t, map[discoveryKey]time.Time{k(1): now, k(2): now}, p.removed.last)
+}
+
+func metaProbe() *message.DiscoveryRequest {
+	return &message.DiscoveryRequest{ProbeType: message.ProbePublisherInformation, InformationType: message.InformationDataSetMetaData}
+}
+
+// Application and Endpoints may call the runtime and are called one at a time, when
+// the announcement is sent, which is numbered then.
+func TestDiscoveryFunctionsCallRuntime(t *testing.T) {
+	t.Parallel()
+	url := memURL(t)
+	var p *PubSub
+	var running, calls atomic.Int32
+	entered, leave := make(chan struct{}, 8), make(chan struct{})
+	call := func() {
+		if running.Add(1) > 1 {
+			t.Error("two calls at a time")
+		}
+		defer running.Add(-1)
+		_ = p.Configuration()
+		entered <- struct{}{}
+		<-leave
+		calls.Add(1)
+	}
+	p = twoConnections(t, url, WithDefaultPublisherID(77), WithDiscovery(DiscoveryOptions{
+		MinInterval: time.Hour,
+		Application: func() *ua.ApplicationDescription {
+			call()
+			return &ua.ApplicationDescription{ApplicationURI: "urn:a"}
+		},
+		Endpoints: func() []*ua.EndpointDescription {
+			call()
+			return []*ua.EndpointDescription{{EndpointURL: "opc.tcp://a"}}
+		},
+	}))
+	p.lock()
+	a, b := p.conns[0], p.conns[1]
+	now := time.Now()
+	as := []announcement{}
+	for _, r := range []int{0, 2} {
+		as = append(as, p.applicationAnswersLocked(a, applicationProbes[r], now, a.addr)...)
+	}
+	bs := p.applicationAnswersLocked(b, applicationProbes[1], now, b.addr)
+	agen, bgen := a.gen, b.gen
+	p.unlock()
+	require.Len(t, as, 2)
+	require.Len(t, bs, 1)
+	var wg sync.WaitGroup
+	wg.Go(func() { p.sendAnnouncements(context.Background(), a, agen, as) })
+	<-entered
+	// The one that needs no call does not wait.
+	require.Equal(t, [][]string{{"a", "b"}}, connNames(announcements(t, url)))
+	wg.Go(func() { p.sendAnnouncements(context.Background(), b, bgen, bs) })
+	close(leave)
+	wg.Wait()
+	require.Equal(t, int32(2), calls.Load())
+	got := map[uint16]bool{}
+	for _, nm := range sentAnnouncements(t, url, nil) {
+		got[nm.Discovery.SequenceNumber] = true
+	}
+	require.Equal(t, map[uint16]bool{0: true, 1: true, 2: true}, got)
+}
+
+// A probe that the application answers is answered by a function that asks the
+// runtime.
+func TestDiscoveryFunctionsProbed(t *testing.T) {
+	t.Parallel()
+	url := memURL(t)
+	var p atomic.Pointer[PubSub]
+	uri := func() string { return p.Load().Configuration().Connections[0].Name }
+	rt := twoConnections(t, url, WithDiscovery(DiscoveryOptions{
+		Application: func() *ua.ApplicationDescription { return &ua.ApplicationDescription{ApplicationURI: uri()} },
+		Endpoints:   func() []*ua.EndpointDescription { return []*ua.EndpointDescription{{EndpointURL: uri()}} },
+	}))
+	p.Store(rt)
+	for _, r := range applicationProbes[:2] {
+		bus.inject(url, "", probeBytes(t, r, 5))
+	}
+	within(t, func() {
+		for len(announcements(t, url)) < 2 {
+			time.Sleep(time.Millisecond)
+		}
+	})
+	require.Equal(t, "a", announced(t, url, message.DiscoveryApplicationInformation)[0].Application.Description.ApplicationURI)
+	require.Equal(t, "a", announced(t, url, message.DiscoveryPublisherEndpoints)[0].Endpoints[0].EndpointURL)
+}
+
+// Close waits for a function that is called.
+func TestDiscoveryFunctionsClose(t *testing.T) {
+	t.Parallel()
+	url := memURL(t)
+	entered, leave := make(chan struct{}), make(chan struct{})
+	var left atomic.Bool
+	p := twoConnections(t, url, WithDiscovery(DiscoveryOptions{MinInterval: time.Hour, Application: func() *ua.ApplicationDescription {
+		close(entered)
+		<-leave
+		left.Store(true)
+		return nil
+	}}))
+	bus.inject(url, "", probeBytes(t, applicationProbes[0], 5))
+	<-entered
+	closed := make(chan struct{})
+	go func() {
+		defer close(closed)
+		_ = p.Close()
+		if !left.Load() {
+			t.Error("Close does not wait")
+		}
+	}()
+	require.Eventually(t, func() bool { return !p.Running() }, 5*time.Second, time.Millisecond)
+	close(leave)
+	<-closed
 }

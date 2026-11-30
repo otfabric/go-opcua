@@ -152,9 +152,10 @@ const (
 // maxProbeCopies bounds the probes that are known to have been received.
 const maxProbeCopies = 256
 
-// probeSource is where a probe was received.
+// probeSource is where a probe was received. It has the id of the connection,
+// which may be removed before the record of the probe is.
 type probeSource struct {
-	c  *connection
+	c  ComponentID
 	at receivePlace
 }
 
@@ -167,7 +168,7 @@ type probeKey struct {
 // probeCopies are the copies of a probe that was received at first: by c.
 type probeCopies struct {
 	at time.Time
-	c  *connection
+	c  ComponentID
 	by map[probeSource]bool
 }
 
@@ -203,7 +204,7 @@ func (p *PubSub) newProbe(dom discoveryDomain, payload []byte, src probeSource, 
 // answers the probes that it received first. p.mu is held.
 func (p *PubSub) handOver(c *connection) {
 	for k, x := range p.probes {
-		if x.c == c {
+		if x.c == c.id {
 			delete(p.probes, k)
 		}
 	}
@@ -223,7 +224,6 @@ func (p *PubSub) handOver(c *connection) {
 // a probe received on a connection of a discovery domain, as far as the limiter
 // allows; the others are delayed. p.mu is held.
 func (p *PubSub) applicationAnswersLocked(c *connection, req *message.DiscoveryRequest, now time.Time, dom discoveryDomain) []announcement {
-	o := &p.opts.discovery
 	var out []announcement
 	add := func(info message.InformationType, conn *connection, a probeAnswer) {
 		a.key = discoveryKey{info: info, layout: req.Layout, dom: dom}
@@ -236,19 +236,14 @@ func (p *PubSub) applicationAnswersLocked(c *connection, req *message.DiscoveryR
 	}
 	if req.ProbeType == message.ProbeFindApplications {
 		add(0, nil, probeAnswer{build: func(*probeAnswer) *message.Discovery {
-			return &message.Discovery{Type: message.DiscoveryApplicationInformation, Application: p.applicationInformation(time.Now())}
-		}})
+			return &message.Discovery{Type: message.DiscoveryApplicationInformation, Application: p.applicationStatus(time.Now())}
+		}, call: p.describeApplication})
 		return out
 	}
 	if req.InformationType == message.InformationPublisherEndpoints {
 		add(req.InformationType, nil, probeAnswer{build: func(*probeAnswer) *message.Discovery {
-			d := &message.Discovery{Type: message.DiscoveryPublisherEndpoints, StatusCode: ua.StatusBadNotSupported}
-			if o.Endpoints != nil {
-				d.StatusCode = ua.StatusBadInternalError
-				p.protect("DiscoveryOptions.Endpoints", func() { d.Endpoints, d.StatusCode = o.Endpoints(), ua.StatusGood })
-			}
-			return d
-		}})
+			return &message.Discovery{Type: message.DiscoveryPublisherEndpoints, StatusCode: ua.StatusBadNotSupported}
+		}, call: p.describeEndpoints})
 		return out
 	}
 	found := p.announcedConnections(dom, req.TransportProfileURIs)

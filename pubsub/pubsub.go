@@ -53,10 +53,14 @@ type PubSub struct {
 	seqs    sequenceRecords
 	// defaultPub is the default PublisherId of the application, whose
 	// announcements appSeq numbers; probes are the probes for them that were
-	// received lately.
+	// received lately, removed has the announcements of connections that were
+	// removed, and callMu guards the calls of Application and Endpoints of the
+	// DiscoveryOptions.
 	defaultPub message.PublisherID
 	appSeq     *atomic.Uint32
 	probes     map[probeKey]*probeCopies
+	removed    *discoveryLimiter
+	callMu     sync.Mutex
 	// versions are the GroupVersions of the groups that were removed.
 	// changes counts the changes in progress (BeginChange), undos those that
 	// undo one; updating are the versions of the groups there were, and
@@ -121,6 +125,7 @@ func New(cfg *ua.PubSubConfigurationDataType, opts ...Option) (*PubSub, error) {
 		keySources: map[string]security.KeySource{},
 		appSeq:     new(atomic.Uint32),
 		probes:     map[probeKey]*probeCopies{},
+		removed:    newDiscoveryLimiter(),
 	}
 	for _, o := range opts {
 		o(&p.opts)
