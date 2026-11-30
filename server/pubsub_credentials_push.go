@@ -58,8 +58,9 @@ import (
 // report an AuditUpdateMethodEventType, KeyCredentialUpdatedAuditEventType
 // (§8.6.9) or KeyCredentialDeletedAuditEventType (§8.6.10) event without the
 // secret. They are for "Clients which are authorized to view such information":
-// the option needs an AccessController that is an [EventAccessController], which
-// the [RBACAccessController] is.
+// the RolePermissions of the EventTypes keep them from others than SecurityAdmin,
+// with any AccessController; one that is an [EventAccessController] may withhold
+// more.
 func WithManagedKeyCredentials(save func(ctx context.Context, creds []KeyCredential) error, creds ...KeyCredential) Option {
 	return func(c *serverConfig) error {
 		if save == nil {

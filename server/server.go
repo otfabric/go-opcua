@@ -419,13 +419,6 @@ func New(opts ...Option) (*Server, error) {
 	if cfg.keyCredentials != nil && cfg.pubsub == nil {
 		return nil, stderrors.New("server: WithKeyCredentials or WithManagedKeyCredentials needs WithPubSub")
 	}
-	if k := cfg.keyCredentials; k != nil && k.save != nil {
-		if _, ok := cfg.accessController.(EventAccessController); !ok {
-			// "Servers shall only report these Events to Clients which are
-			// authorized to view such information" (Part 12 §8.6.9).
-			return nil, stderrors.New("server: WithManagedKeyCredentials needs an AccessController that is an EventAccessController")
-		}
-	}
 	if cfg.roleSetStore != nil && cfg.roleMgmt == nil {
 		return nil, stderrors.New("server: WithRoleSetStore needs WithRoleManagement")
 	}

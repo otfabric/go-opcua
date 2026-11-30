@@ -1216,9 +1216,9 @@ comes first, sets any credentials in the `transport.Config`.
   CredentialId with that of the KeyCredential (library interpretation). CreateCredential
   has no secret (§8.6.3). The client is `gds.Client.CreateKeyCredential`,
   `GetEncryptingKey`, `UpdateKeyCredential` and `DeleteKeyCredential`. The audit events
-  (§8.6.9, §8.6.10) do not have the secret, and the option needs an
-  `EventAccessController` (the `RBACAccessController` is one); the
-  RolePermissions of the event types keep them from others than SecurityAdmin.
+  (§8.6.9, §8.6.10) do not have the secret; the RolePermissions of the event types
+  keep them from others than SecurityAdmin, with any AccessController, and an
+  `EventAccessController` may withhold more.
 - A PubSubConnection with one of the two is in the Error state, and nothing is
   opened, while neither the hook nor a KeyCredential gives credentials: no Username, no `username`
   connection property and no TLS client certificate (§6.4.2.2.2). It tries again

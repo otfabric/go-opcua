@@ -434,10 +434,11 @@ behaviour you may notice, and the deviations of peers are in
   callbacks (`WithServerProfiles` and `WithConformanceUnits` set the two
   lists). Nothing is certified by the OPC Foundation.
 
-  Of the Part 14 Profiles UDP UADP Periodic Fixed 2022 all 14 mandatory
+  Of the Part 14 Profiles UDP UADP Periodic Fixed 2022 13 of 14 mandatory
   ConformanceUnits of the Publisher are evidenced, and 13 of 15 of the
-  Subscriber, the other two are partial: a Topic of a DataSetReader is
-  refused; a reader does not use the PubSubConnection announcements.
+  Subscriber, the others are partial: a QosCategory or DatagramQos is refused
+  on both sides, a Topic of a DataSetReader too; a reader does not use the
+  PubSubConnection announcements.
 
 ## Verification
 

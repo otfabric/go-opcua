@@ -348,9 +348,9 @@ the list), see [server-guide.md](server-guide.md).
 
 PubSub inventory (v1.43.0): the Publisher and the Subscriber UDP UADP Periodic
 Fixed 2022 Profile of Part 14, which the pinned export contains, are targets
-of the inventory, with the roles publisher and subscriber. All 14 mandatory
-units of the Publisher and 13 of 15 of the Subscriber are evidenced, the other
-two are partial, so the Subscriber Profile is not. A server does not list them: its
+of the inventory, with the roles publisher and subscriber. 13 of 14
+mandatory units of the Publisher and 13 of 15 of the Subscriber are evidenced,
+the others are partial, so neither Profile is. A server does not list them: its
 ServerProfileArray and ConformanceUnits hold the units of the Server category.
 
 Fixed layout (v1.43.0): the DataSetOrderings, several DataSetMessages without

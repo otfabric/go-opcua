@@ -80,9 +80,22 @@ func watchCredentialAudit(t *testing.T, c *opcua.Client) <-chan []*ua.Variant {
 // TestManagedKeyCredentials: a SecurityAdmin gives a server the KeyCredential of
 // a broker over an encrypted channel (OPC 10000-12 §8.6): the ServiceStatus tells
 // whether it is the right one, and the audit events are for the SecurityAdmin
-// only. The secret is in no log, event or node.
+// only, also without an EventAccessController. The secret is in no log, event or
+// node.
 func TestManagedKeyCredentials(t *testing.T) {
 	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		ctrl server.AccessController
+	}{{"RBAC", server.NewRBACAccessController(nil)}, {"default", server.DefaultAccessController{}}} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			testManagedKeyCredentials(t, tc.ctrl)
+		})
+	}
+}
+
+func testManagedKeyCredentials(t *testing.T, ctrl server.AccessController) {
 	ctx := context.Background()
 	b := mqttbroker.New(mqttbroker.Options{Users: map[string]string{"plant": "g00d-s3cret"}})
 	require.NoError(t, b.Start())
@@ -110,7 +123,7 @@ func TestManagedKeyCredentials(t *testing.T) {
 			}
 			return roles
 		}),
-		server.WithAccessController(server.NewRBACAccessController(nil)), server.WithAuditing(true),
+		server.WithAccessController(ctrl), server.WithAuditing(true),
 		server.WithSlogLogger(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))),
 		server.WithPubSub(pubsub.NewConfiguration(nil, conn), pubsub.WithRetryInterval(20*time.Millisecond)),
 		server.WithManagedKeyCredentials(func(_ context.Context, creds []server.KeyCredential) error {
@@ -197,22 +210,19 @@ func TestManagedKeyCredentials(t *testing.T) {
 }
 
 // TestManagedKeyCredentialsErrors: the option needs a way to keep the
-// KeyCredentials and an AccessController that keeps the audit events from others.
+// KeyCredentials, and the configuration of WithPubSub.
 func TestManagedKeyCredentialsErrors(t *testing.T) {
 	t.Parallel()
 	save := func(context.Context, []server.KeyCredential) error { return nil }
-	rbac := server.WithAccessController(server.NewRBACAccessController(nil))
 	_, err := server.New(server.WithManagedKeyCredentials(nil))
 	require.ErrorContains(t, err, "no save function")
 	bad := brokerCredential("c")
 	_, err = server.New(server.WithManagedKeyCredentials(save, bad))
 	require.ErrorContains(t, err, "EndpointUrls")
-	_, err = server.New(server.EndPoint("localhost", 0), server.WithPubSub(nil), server.WithManagedKeyCredentials(save))
-	require.ErrorContains(t, err, "EventAccessController")
-	_, err = server.New(server.EndPoint("localhost", 0), rbac, server.WithManagedKeyCredentials(save))
+	_, err = server.New(server.EndPoint("localhost", 0), server.WithManagedKeyCredentials(save))
 	require.ErrorContains(t, err, "needs WithPubSub")
 	created := brokerCredential("c", "mqtts://broker")
 	created.CredentialID, created.Secret = "", "" // by CreateCredential
-	_, err = server.New(server.EndPoint("localhost", 0), rbac, server.WithPubSub(nil), server.WithManagedKeyCredentials(save, created))
+	_, err = server.New(server.EndPoint("localhost", 0), server.WithPubSub(nil), server.WithManagedKeyCredentials(save, created))
 	require.NoError(t, err)
 }

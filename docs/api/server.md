@@ -4281,7 +4281,7 @@ The secret of UpdateCredential is plain inside the encrypted channel, or encrypt
 
 A connection that is open stays so after UpdateCredential and DeleteCredential, also when its transport reconnects; it needs the new KeyCredential when the PubSubConnection is opened the next time.
 
-With auditing on ([WithAuditing](#func-withauditing)) the calls, those that are refused included, report an AuditUpdateMethodEventType, KeyCredentialUpdatedAuditEventType (§8.6.9) or KeyCredentialDeletedAuditEventType (§8.6.10) event without the secret. They are for "Clients which are authorized to view such information": the option needs an AccessController that is an [EventAccessController](#type-eventaccesscontroller), which the [RBACAccessController](#type-rbacaccesscontroller) is.
+With auditing on ([WithAuditing](#func-withauditing)) the calls, those that are refused included, report an AuditUpdateMethodEventType, KeyCredentialUpdatedAuditEventType (§8.6.9) or KeyCredentialDeletedAuditEventType (§8.6.10) event without the secret. They are for "Clients which are authorized to view such information": the RolePermissions of the EventTypes keep them from others than SecurityAdmin, with any AccessController; one that is an [EventAccessController](#type-eventaccesscontroller) may withhold more.
 
 #### func WithMaxBrowseContinuationPoints
 
