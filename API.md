@@ -2272,9 +2272,10 @@ type NodeManagementAccessController interface {
 }
 ```
 
-`RBACAccessController` implements it with the AddNode (on the parent),
-DeleteNode, AddReference and RemoveReference (on the source node) permissions,
-which must be granted explicitly: a node without RolePermissions, in a namespace
+`RBACAccessController` implements it with the AddNode (in the
+DefaultRolePermissions of the namespace of the new node), DeleteNode,
+AddReference (on the parent of AddNodes and on the source node) and
+RemoveReference (on the source node) permissions, which must be granted explicitly: a node without RolePermissions, in a namespace
 without DefaultRolePermissions, refuses node management. Any other controller, `DefaultAccessController` included, is asked
 `CheckWrite` for the node an operation changes (the parent of AddNodes, the
 node of DeleteNodes, the source node of the reference services), and nodes of
