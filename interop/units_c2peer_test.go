@@ -571,7 +571,7 @@ func assertClientDefaultCertificate(t *testing.T, imageEnv, defaultImage, server
 	dir := t.TempDir()
 	certFile, keyFile := filepath.Join(dir, "own", "cert.pem"), filepath.Join(dir, "private", "key.pem")
 	ca := loadCACert(t, filepath.Join(pkiDir(t), "ca", "ca.crt"))
-	newClient := func(endpoint string, opts ...opcua.Option) *opcua.Client {
+	newClient := func(t *testing.T, endpoint string, opts ...opcua.Option) *opcua.Client {
 		t.Helper()
 		c, err := opcua.NewClient(endpoint, append(opts,
 			opcua.ApplicationURI("urn:otfabric:go-opcua:interop:default-client-certificate"),
@@ -582,9 +582,10 @@ func assertClientDefaultCertificate(t *testing.T, imageEnv, defaultImage, server
 		return c
 	}
 	// The first client creates the certificate.
-	newClient("opc.tcp://localhost:4840", opcua.InsecureNoSecurity())
+	newClient(t, "opc.tcp://localhost:4840", opcua.InsecureNoSecurity())
 
-	connect := func(trusted string) (*opcua.Client, error) {
+	// In a subtest each: a container has the name of its test.
+	connect := func(t *testing.T, trusted string) (*opcua.Client, error) {
 		t.Helper()
 		h := startSecureAdapterServerTrusting(t, imageEnv, defaultImage, serverPKI, absFixtureDir(t), trusted)
 		eps, err := opcua.GetEndpoints(shortTestCtx(t), h.endpoint)
@@ -598,7 +599,7 @@ func assertClientDefaultCertificate(t *testing.T, imageEnv, defaultImage, server
 			t.Fatalf("no endpoint with Basic256Sha256 SignAndEncrypt: %+v", eps)
 		}
 		eps[i].EndpointURL = h.endpoint // the mapped port
-		c := newClient(h.endpoint, opcua.SecurityFromEndpoint(eps[i], ua.UserTokenTypeAnonymous), opcua.TrustedCertificates(ca))
+		c := newClient(t, h.endpoint, opcua.SecurityFromEndpoint(eps[i], ua.UserTokenTypeAnonymous), opcua.TrustedCertificates(ca))
 		cleanup.Register(t, func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
@@ -608,19 +609,23 @@ func assertClientDefaultCertificate(t *testing.T, imageEnv, defaultImage, server
 		defer cancel()
 		return c, c.Connect(ctx)
 	}
-	c, err := connect(certFile)
-	if err != nil {
-		t.Fatalf("Connect with the default certificate trusted: %v", err)
-	}
-	ctx, ns := findNS(t, c)
-	dv, err := c.ReadValue(ctx, ua.NewStringNodeID(ns, "Scalar.Int32"))
-	if err != nil || dv.Status != ua.StatusOK || dv.Value == nil {
-		t.Fatalf("read with the default certificate: %v %+v", err, dv)
-	}
+	t.Run("trusted", func(t *testing.T) {
+		c, err := connect(t, certFile)
+		if err != nil {
+			t.Fatalf("Connect with the default certificate trusted: %v", err)
+		}
+		ctx, ns := findNS(t, c)
+		dv, err := c.ReadValue(ctx, ua.NewStringNodeID(ns, "Scalar.Int32"))
+		if err != nil || dv.Status != ua.StatusOK || dv.Value == nil {
+			t.Fatalf("read with the default certificate: %v %+v", err, dv)
+		}
+	})
 	// The test of the test: the CA of the test PKI did not issue it.
-	if _, err := connect(""); !isCertRejectionError(err) {
-		t.Errorf("Connect with the default certificate not trusted: %v, want a refusal of the certificate", err)
-	}
+	t.Run("not trusted", func(t *testing.T) {
+		if _, err := connect(t, ""); !isCertRejectionError(err) {
+			t.Errorf("Connect with the default certificate not trusted: %v, want a refusal of the certificate", err)
+		}
+	})
 }
 
 // TestGoServer_GoClient_Units runs the assertions of the go-opcua client
