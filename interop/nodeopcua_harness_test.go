@@ -49,7 +49,7 @@ import (
 // client against the go server, for subtests a shared test builds.
 const dirNodeOpcuaClientToGoServer = "node-opcua-client-to-go-server"
 
-const defaultNodeOpcuaImage = "ghcr.io/otfabric/opcua-interop-node-opcua@sha256:f3922c3681fb8ac9052e12b489762c551cf19b51fa4b03d2c64dc0fa1dccf9fc"
+const defaultNodeOpcuaImage = "ghcr.io/otfabric/opcua-interop-node-opcua@sha256:0e405b8375181663987ed3fca05af1176d7f7bce60da5e809a13e6279a64e782"
 
 // requireNodeOpcuaImage skips (or fails with
 // OPCUA_INTEROP_REQUIRE_CAPABILITIES=1 when NODE_OPCUA_IMAGE is set) when

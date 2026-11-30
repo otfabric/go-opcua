@@ -44,7 +44,7 @@ const (
 	dotnetGDSEnv = "DOTNET_GDS_IMAGE"
 	// defaultDotnetGDSImage is the dotnet-gds adapter of opcua-interop
 	// v0.22.0, by digest; an opt-in peer until it moves to the pinned peers.
-	defaultDotnetGDSImage = "ghcr.io/otfabric/opcua-interop-dotnet-gds@sha256:e7d43c97ec301faeddbe4d55e20e8c0afe0f5e4de15f521d6e2fbc173a8bff54"
+	defaultDotnetGDSImage = "ghcr.io/otfabric/opcua-interop-dotnet-gds@sha256:fa9630ebdf37db377082b36d018cc1378e65bf4aa7bd1cf026a91757b2382953"
 
 	// The GDS administrator of the fixture (opcua-interop
 	// fixtures/gds/fixture.json) and of the go GDS.
