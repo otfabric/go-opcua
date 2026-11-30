@@ -57,6 +57,7 @@ func newConnEnv(t *testing.T, opts ...server.Option) *connEnv {
 	}, append([]server.Option{
 		server.ApplicationURI(testpki.ServerAppURI),
 		server.WithPubSub(nil),
+		testutil.AdminRoles(), // EstablishConnections configures the PubSub of the server
 	}, opts...)...)
 	return e
 }
