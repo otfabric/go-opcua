@@ -274,9 +274,11 @@ type Client struct {
 
 	// serverStates are the states of the server read for the connection
 	// monitor (MonitorServerState). serverState is the last one it saw and
-	// pause what holds back its reconnect; only the monitor uses these two.
+	// returnAt when the server is expected back (WaitForEstimatedReturnTime),
+	// pause what holds back its reconnect; only the monitor uses these.
 	serverStates chan serverStateRead
 	serverState  ua.ServerState
+	returnAt     time.Time
 	pause        reconnectPause
 
 	// refetched is set while the client uses security information it fetched
@@ -575,6 +577,7 @@ func (c *Client) monitor(ctx context.Context) {
 
 			c.cfg.logger.Debug("monitor: auto-reconnecting")
 
+			c.pauseUntilReturn()
 			switch {
 			case errors.Is(err, errServerShutdown):
 				// the server shuts down
@@ -660,7 +663,8 @@ func (c *Client) monitor(ctx context.Context) {
 
 						c.setStateFromMonitor(ctx, Reconnecting)
 
-						// Not while the server shuts down.
+						// Not while the server shuts down, nor before it is
+						// expected back.
 						if !c.waitPause(ctx) {
 							return
 						}
@@ -938,7 +942,7 @@ func (c *Client) monitor(ctx context.Context) {
 							continue
 						}
 
-						c.pause = reconnectPause{}
+						c.pause, c.returnAt = reconnectPause{}, time.Time{}
 						c.setStateFromMonitor(ctx, Connected)
 						action = none
 

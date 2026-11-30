@@ -34,7 +34,7 @@ certified by the OPC Foundation.
 | Profile | Role | Mandatory evidenced / partial / missing | Optional evidenced / partial / missing | Claimed |
 |---|---|---|---|---|
 | Micro Embedded Device 2025 Server Profile | server | 30 / 0 / 0 | 21 / 2 / 9 | yes |
-| Standard UA Client 2025 Profile | client | 48 / 0 / 0 | 37 / 1 / 17 | yes |
+| Standard UA Client 2025 Profile | client | 48 / 0 / 0 | 38 / 1 / 16 | yes |
 | Publisher UDP UADP Periodic Fixed 2022 Profile | publisher | 13 / 1 / 0 | 7 / 0 / 0 | no |
 | Subscriber UDP UADP Periodic Fixed 2022 Profile | subscriber | 13 / 2 / 0 | 3 / 0 / 0 | no |
 
@@ -208,7 +208,7 @@ Every mandatory ConformanceUnit is evidenced.
 | Attribute Client Write String by Index | optional | evidenced | `conformance/addrspace:TestAttribute_StringIndexRange` | An IndexRange Write into a String; tested against go-opcua only. |
 | Base Data Client ResendData Method | optional | evidenced | `conformance/subscription:TestServerMethods_ResendData`<br>`.:TestClientServerMethods` | Client.ResendData and Subscription.ResendData; tested against go-opcua only (LIMITATIONS.md). |
 | Base Info Client Currency | optional | missing |  | No CurrencyUnit support. |
-| Base Info Client Estimated Return Time | optional | missing |  | The reconnect logic waits ReconnectInterval and does not read the EstimatedReturnTime of the Server Object; that needs it read while the Session lasts, and an option to wait for it. |
+| Base Info Client Estimated Return Time | optional | evidenced | `.:TestEstimatedReturnTimeShutdown`<br>`.:TestEstimatedReturnTimeConnectionLost`<br>`.:TestEstimatedReturnTimeLimit`<br>`.:TestEstimatedReturnWait` | Opt in (WaitForEstimatedReturnTime): the Property is read with the ServerStatus, and the reconnect waits for it, up to a limit of the application. No ledger row. |
 | Base Info Client GetMonitoredItems Method | optional | evidenced | `conformance/subscription:TestServerMethods_GetMonitoredItems`<br>`.:TestClientServerMethods` | Client.GetMonitoredItems and Subscription.GetMonitoredItems; the client's own recovery uses TransferSubscriptions instead. Tested against go-opcua only. |
 | Base Info Client Remote Nodes | optional | missing |  | Nodes on another Server (ExpandedNodeId with a ServerIndex) are returned but not followed. |
 | Base Info Client Selection List | optional | missing |  | No SelectionListType support. |

@@ -38,8 +38,10 @@ func shutdownEvent(seconds uint32) ServerStateEvent {
 // then less and less often.
 func TestReconnectPause(t *testing.T) {
 	t.Parallel()
-	var p reconnectPause
-	require.False(t, p.active())
+	c, err := NewClient("opc.tcp://example.com:4840", InsecureNoSecurity(), ReconnectInterval(time.Minute))
+	require.NoError(t, err)
+	require.False(t, c.pause.active())
+	require.Equal(t, time.Minute, c.retryInterval())
 
 	for _, tc := range []struct {
 		name           string
@@ -51,29 +53,55 @@ func TestReconnectPause(t *testing.T) {
 		{"until the server has shut down", 60, 5 * time.Second, time.Minute},
 		{"bounded", 1 << 31, time.Second, maxShutdownWait},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var p reconnectPause
-			start := time.Now()
-			p.shutdown(shutdownEvent(tc.seconds), tc.interval)
-			require.True(t, p.active())
-			require.WithinDuration(t, start.Add(tc.want), p.until, 5*time.Second)
-			require.False(t, p.until.Before(start.Add(tc.want)))
-		})
+		c.cfg.sechan.ReconnectInterval = tc.interval
+		start := time.Now()
+		c.startPause(shutdownEvent(tc.seconds).shutdownWait())
+		require.True(t, c.pause.active(), tc.name)
+		require.WithinDuration(t, start.Add(tc.want), c.pause.until, 5*time.Second, tc.name)
+		require.False(t, c.pause.until.Before(start.Add(tc.want)), tc.name)
 	}
 
-	p.shutdown(shutdownEvent(0), 10*time.Second)
-	require.Equal(t, 20*time.Second, p.next())
-	require.Equal(t, maxFullDelay, p.next())
-	require.Equal(t, maxFullDelay, p.next())
+	c.cfg.sechan.ReconnectInterval = 10 * time.Second
+	c.startPause(0)
+	require.Equal(t, 20*time.Second, c.retryInterval())
+	require.Equal(t, maxFullDelay, c.retryInterval())
+	require.Equal(t, maxFullDelay, c.retryInterval())
 
-	p.shutdown(shutdownEvent(0), time.Hour)
-	require.Equal(t, time.Hour, p.next(), "never below the reconnect interval")
+	c.cfg.sechan.ReconnectInterval = time.Hour
+	c.startPause(0)
+	require.Equal(t, time.Hour, c.retryInterval(), "never below the reconnect interval")
+}
 
-	c, err := NewClient("opc.tcp://example.com:4840", InsecureNoSecurity(), ReconnectInterval(time.Minute))
+// TestEstimatedReturnWait: the time to wait is counted from the CurrentTime
+// of the server and limited.
+func TestEstimatedReturnWait(t *testing.T) {
+	t.Parallel()
+	_, err := ApplyConfig(WaitForEstimatedReturnTime(0))
+	require.ErrorContains(t, err, "WaitForEstimatedReturnTime: limit 0s is not positive")
+
+	cfg, err := ApplyConfig(MonitorServerState(time.Minute, nil), WaitForEstimatedReturnTime(time.Hour))
 	require.NoError(t, err)
-	require.Equal(t, time.Minute, c.retryInterval())
-	c.pause.delay = 2 * time.Minute
-	require.Equal(t, 2*time.Minute, c.retryInterval())
+	require.Equal(t, time.Minute, cfg.serverStateInterval)
+	cfg, err = ApplyConfig(WaitForEstimatedReturnTime(time.Hour))
+	require.NoError(t, err)
+	require.Equal(t, DefaultServerStateInterval, cfg.serverStateInterval)
+
+	clock := time.Date(2001, 2, 3, 4, 5, 6, 0, time.UTC)
+	ev := ServerStateEvent{Status: &ua.ServerStatusDataType{CurrentTime: clock}}
+	require.Zero(t, cfg.returnWait(ev), "null")
+	ev.EstimatedReturnTime = clock.Add(time.Minute)
+	require.Equal(t, time.Minute, cfg.returnWait(ev))
+	ev.EstimatedReturnTime = clock.Add(2 * time.Hour)
+	require.Equal(t, time.Hour, cfg.returnWait(ev), "the limit")
+	ev.EstimatedReturnTime = clock.Add(-time.Hour)
+	require.Negative(t, cfg.returnWait(ev), "in the past")
+	ev.Status.CurrentTime = time.Time{}
+	ev.EstimatedReturnTime = time.Now().Add(time.Minute)
+	require.InDelta(t, time.Minute, cfg.returnWait(ev), float64(30*time.Second), "a server that tells no time")
+
+	cfg, err = ApplyConfig()
+	require.NoError(t, err)
+	require.Zero(t, cfg.returnWait(ev), "off by default")
 }
 
 func TestStructureOf(t *testing.T) {

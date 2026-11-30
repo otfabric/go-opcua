@@ -145,6 +145,10 @@ type Config struct {
 	serverStateInterval time.Duration
 	serverStateFunc     func(ServerStateEvent)
 
+	// returnTimeLimit is the limit of WaitForEstimatedReturnTime, 0 without
+	// the option.
+	returnTimeLimit time.Duration
+
 	// applicationURI is the URI of the ApplicationURI option, and
 	// defaultCert the files of WithDefaultCertificate.
 	applicationURI string

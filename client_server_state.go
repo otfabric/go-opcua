@@ -45,10 +45,15 @@ type ServerStateEvent struct {
 	// Status is the ServerStatus. SecondsTillShutdown and ShutdownReason
 	// are relevant in the state Shutdown only (Part 5 §12.10).
 	Status *ua.ServerStatusDataType
+	// EstimatedReturnTime "indicates the time at which the Server is
+	// expected to have a ServerStatus.State of RUNNING_0" (Part 5 §6.3.1),
+	// by the clock of the server (Status.CurrentTime); zero when the server
+	// does not tell.
+	EstimatedReturnTime time.Time
 }
 
 // MonitorServerState has a connected client read the ServerStatus (i=2256)
-// every interval, from Connect to Close, and act on its State. An interval of
+// and the EstimatedReturnTime (i=12885) every interval, from Connect to Close, and act on its State. An interval of
 // 0 is [DefaultServerStateInterval], a negative one is an error. Without the
 // option the client does not act on the state of the server.
 //
@@ -81,6 +86,38 @@ func MonitorServerState(interval time.Duration, h func(ServerStateEvent)) Option
 			interval = DefaultServerStateInterval
 		}
 		cfg.serverStateInterval, cfg.serverStateFunc = interval, h
+		return nil
+	}
+}
+
+// WaitForEstimatedReturnTime makes the reconnect of a client wait for the
+// EstimatedReturnTime of the server: "A Client that observes a shutdown or a
+// ServiceLevel of 0 should either wait until after this time to attempt to
+// reconnect to this Server or enter into slow retry logic" (OPC 10000-5
+// §6.3.1). It includes [MonitorServerState], with
+// [DefaultServerStateInterval] unless that option sets another one, and needs
+// [AutoReconnect].
+//
+// A client that leaves a server in the state Shutdown, or loses the
+// connection to a server whose EstimatedReturnTime it has read and which is
+// still to come, attempts to reconnect after that time, but after limit at
+// the latest, then less and less often as with MonitorServerState. The client
+// counts the time to wait from the CurrentTime of the server, whose clock may
+// differ from its own. A server that still is in Shutdown may have extended
+// the time, and is left until the new one.
+//
+// Without an EstimatedReturnTime, a null one or one in the past, the client
+// reconnects as it does without the option. A limit that is not positive is
+// an error.
+func WaitForEstimatedReturnTime(limit time.Duration) Option {
+	return func(cfg *Config) error {
+		if limit <= 0 {
+			return fmt.Errorf("opcua: WaitForEstimatedReturnTime: limit %v is not positive", limit)
+		}
+		cfg.returnTimeLimit = limit
+		if cfg.serverStateInterval == 0 {
+			cfg.serverStateInterval = DefaultServerStateInterval
+		}
 		return nil
 	}
 }
@@ -152,6 +189,8 @@ func (c *Client) readServerState(ctx context.Context) (ServerStateEvent, error) 
 		TimestampsToReturn: ua.TimestampsToReturnNeither,
 		NodesToRead: []*ua.ReadValueID{
 			{NodeID: ua.NewNumericNodeID(0, id.ServerServerStatus), AttributeID: ua.AttributeIDValue},
+			// optional (Part 5 §6.3.1)
+			{NodeID: ua.NewNumericNodeID(0, id.ServerEstimatedReturnTime), AttributeID: ua.AttributeIDValue},
 		},
 	}
 	var res *ua.ReadResponse
@@ -165,7 +204,11 @@ func (c *Client) readServerState(ctx context.Context) (ServerStateEvent, error) 
 	if !ok {
 		return ServerStateEvent{}, fmt.Errorf("%w: no ServerStatus", ua.StatusBadUnknownResponse)
 	}
-	return ServerStateEvent{Status: status}, nil
+	ev := ServerStateEvent{Status: status}
+	if dv := res.Results[1]; dv != nil && dv.Status == ua.StatusOK && dv.Value != nil {
+		ev.EstimatedReturnTime, _ = dv.Value.Value().(time.Time)
+	}
+	return ev, nil
 }
 
 // structureOf returns the structure of type T a Good dv has.
@@ -194,10 +237,14 @@ func (c *Client) serverStateChanged(ctx context.Context, r serverStateRead) {
 		c.serverState = state
 		c.notifyServerState(r.event)
 	}
+	c.returnAt = time.Time{}
+	if wait := c.cfg.returnWait(r.event); wait > 0 {
+		c.returnAt = time.Now().Add(wait)
+	}
 	if state != ua.ServerStateShutdown || ctx.Err() != nil {
 		return
 	}
-	c.pause.shutdown(r.event, c.cfg.sechan.ReconnectInterval)
+	c.startPause(r.event.shutdownWait())
 	select {
 	case c.secureChannelErrors() <- errServerShutdown:
 	default:
@@ -260,33 +307,59 @@ func (c *Client) stillShutDown(ctx context.Context) bool {
 	if ev.Status.State != ua.ServerStateShutdown {
 		return false
 	}
-	c.pause.extend(ev)
+	c.pause.extend(max(ev.shutdownWait(), c.cfg.returnWait(ev)))
 	return true
 }
 
-// reconnectPause holds back the reconnect to a server that shuts down.
+// shutdownWait is the time until a server with the state ev has shut down.
+func (ev ServerStateEvent) shutdownWait() time.Duration {
+	return min(time.Duration(ev.Status.SecondsTillShutdown)*time.Second, maxShutdownWait)
+}
+
+// returnWait is the time until a server with the state ev is expected back,
+// 0 when that is not known or WaitForEstimatedReturnTime is not set.
+func (cfg *Config) returnWait(ev ServerStateEvent) time.Duration {
+	if ev.EstimatedReturnTime.IsZero() {
+		return 0
+	}
+	now := ev.Status.CurrentTime
+	if now.IsZero() {
+		now = time.Now()
+	}
+	return min(ev.EstimatedReturnTime.Sub(now), cfg.returnTimeLimit)
+}
+
+// startPause starts the pause before the reconnect to a server that is not
+// back before wait, nor before the return time the client knows.
+func (c *Client) startPause(wait time.Duration) {
+	c.pause.delay = max(c.cfg.sechan.ReconnectInterval, minSlowRetry)
+	c.pause.extend(max(wait, time.Until(c.returnAt)))
+}
+
+// pauseUntilReturn starts the pause after the loss of the connection to a
+// server that is expected back later.
+func (c *Client) pauseUntilReturn() {
+	if !c.pause.active() && time.Until(c.returnAt) > 0 {
+		c.startPause(0)
+	}
+}
+
+// reconnectPause holds back the reconnect to a server that shuts down or is
+// expected back later.
 type reconnectPause struct {
 	// until is when the client may connect again, delay what it waits
-	// between attempts; 0: the ReconnectInterval, the server does not shut
-	// down.
+	// between attempts; 0: the ReconnectInterval, no pause.
 	until time.Time
 	delay time.Duration
 }
 
-// active reports whether the server was seen to shut down.
+// active reports whether the reconnect is held back.
 func (p *reconnectPause) active() bool { return p.delay > 0 }
 
-// shutdown starts the pause of a server with the state ev.
-func (p *reconnectPause) shutdown(ev ServerStateEvent, interval time.Duration) {
-	p.delay = max(interval, minSlowRetry)
-	p.extend(ev)
-}
-
-// extend moves the end of the pause for a server with the state ev: it is
-// not before the server has shut down, nor before the next attempt.
-func (p *reconnectPause) extend(ev ServerStateEvent) {
-	left := min(time.Duration(ev.Status.SecondsTillShutdown)*time.Second, maxShutdownWait)
-	p.until = time.Now().Add(max(left, p.next()))
+// extend moves the end of the pause to the end of wait, and not before the
+// next attempt.
+func (p *reconnectPause) extend(wait time.Duration) {
+	p.until = time.Now().Add(max(wait, p.next()))
 }
 
 // next returns the wait before the next attempt and makes the one after it

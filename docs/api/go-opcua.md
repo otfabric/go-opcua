@@ -489,7 +489,8 @@ type Client struct {
 
 	// serverStates are the states of the server read for the connection
 	// monitor (MonitorServerState). serverState is the last one it saw and
-	// pause what holds back its reconnect; only the monitor uses these two.
+	// returnAt when the server is expected back (WaitForEstimatedReturnTime),
+	// pause what holds back its reconnect; only the monitor uses these.
 
 	// refetched is set while the client uses security information it fetched
 	// again after a security failure and no CreateSession has verified; it
@@ -1833,6 +1834,9 @@ type Config struct {
 	// serverStateInterval is the MonitorServerState interval, 0 without the
 	// option, and serverStateFunc its handler.
 
+	// returnTimeLimit is the limit of WaitForEstimatedReturnTime, 0 without
+	// the option.
+
 	// applicationURI is the URI of the ApplicationURI option, and
 	// defaultCert the files of WithDefaultCertificate.
 
@@ -2548,7 +2552,7 @@ The client supplies "a sufficient number of Publish requests to the Server so th
 func MonitorServerState(interval time.Duration, h func(ServerStateEvent)) Option
 ```
 
-MonitorServerState has a connected client read the ServerStatus (i=2256) every interval, from Connect to Close, and act on its State. An interval of 0 is DefaultServerStateInterval, a negative one is an error. Without the option the client does not act on the state of the server.
+MonitorServerState has a connected client read the ServerStatus (i=2256) and the EstimatedReturnTime (i=12885) every interval, from Connect to Close, and act on its State. An interval of 0 is DefaultServerStateInterval, a negative one is an error. Without the option the client does not act on the state of the server.
 
 The handler h, which may be nil, is called when the state differs from the one read before, at first from Running. The connection monitor runs it, and waits for it: it may call [Client.Close](#func-client-close).
 
@@ -2833,6 +2837,18 @@ TrustedCertificates adds the CA or self-signed certificates a server certificate
 
 Use this to trust self-signed server certificates or private CAs without disabling all validation via InsecureSkipVerify. Parse certificates with Brainpool or Ed448 keys, which crypto/x509 rejects, with uapolicy.ParseCertificate.
 
+#### func WaitForEstimatedReturnTime
+
+```go
+func WaitForEstimatedReturnTime(limit time.Duration) Option
+```
+
+WaitForEstimatedReturnTime makes the reconnect of a client wait for the EstimatedReturnTime of the server: "A Client that observes a shutdown or a ServiceLevel of 0 should either wait until after this time to attempt to reconnect to this Server or enter into slow retry logic" (OPC 10000-5 §6.3.1). It includes [MonitorServerState](#func-monitorserverstate), with DefaultServerStateInterval unless that option sets another one, and needs [AutoReconnect](#func-autoreconnect).
+
+A client that leaves a server in the state Shutdown, or loses the connection to a server whose EstimatedReturnTime it has read and which is still to come, attempts to reconnect after that time, but after limit at the latest, then less and less often as with MonitorServerState. The client counts the time to wait from the CurrentTime of the server, whose clock may differ from its own. A server that still is in Shutdown may have extended the time, and is left until the new one.
+
+Without an EstimatedReturnTime, a null one or one in the past, the client reconnects as it does without the option. A limit that is not positive is an error.
+
 #### func WithConnStateChan
 
 ```go
@@ -3050,6 +3066,11 @@ type ServerStateEvent struct {
 	// Status is the ServerStatus. SecondsTillShutdown and ShutdownReason
 	// are relevant in the state Shutdown only (Part 5 §12.10).
 	Status *ua.ServerStatusDataType
+	// EstimatedReturnTime "indicates the time at which the Server is
+	// expected to have a ServerStatus.State of RUNNING_0" (Part 5 §6.3.1),
+	// by the clock of the server (Status.CurrentTime); zero when the server
+	// does not tell.
+	EstimatedReturnTime time.Time
 }
 ```
 

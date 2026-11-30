@@ -4,6 +4,8 @@ package opcua_test
 
 import (
 	"context"
+	"io"
+	"net"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -216,4 +218,85 @@ func TestServerStateStillShutDownUnknown(t *testing.T) {
 	c := connectCovClient(t, url, append(rec.options(), opcua.MonitorServerState(10*time.Millisecond, states.add))...)
 	rec.waitRecovered(t, c)
 	states.wait(t, ua.ServerStateShutdown)
+}
+
+// openings records when connections to a server were opened.
+type openings struct {
+	server.BaseSessionObserver
+	mu    sync.Mutex
+	times []time.Time
+}
+
+func (o *openings) OnConnectionOpened(net.Addr) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.times = append(o.times, time.Now())
+}
+
+// second waits for the second connection and returns when it was opened.
+func (o *openings) second(t *testing.T) time.Time {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		o.mu.Lock()
+		defer o.mu.Unlock()
+		return len(o.times) >= 2
+	}, recoveryTimeout, 5*time.Millisecond)
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.times[1]
+}
+
+// TestEstimatedReturnTimeShutdown: a client that leaves a server that shuts
+// down does not connect before its EstimatedReturnTime (Part 5 §6.3.1).
+func TestEstimatedReturnTimeShutdown(t *testing.T) {
+	t.Parallel()
+	opened := &openings{}
+	srv, url := newScriptedServer(t, nil, server.WithSessionObserver(opened))
+	rec, states := &recorder{}, &stateEvents{}
+	c := connectCovClient(t, url, append(rec.options(),
+		opcua.WaitForEstimatedReturnTime(time.Minute), opcua.MonitorServerState(10*time.Millisecond, states.add))...)
+
+	back := time.Now().Add(1500 * time.Millisecond)
+	srv.SetServerState(server.ServerStateChange{State: ua.ServerStateShutdown, EstimatedReturnTime: back})
+	ev := states.wait(t, ua.ServerStateShutdown)
+	require.WithinDuration(t, back, ev[0].EstimatedReturnTime, time.Millisecond)
+	require.Eventually(t, func() bool { return c.State() == opcua.Reconnecting }, recoveryTimeout, 5*time.Millisecond)
+	srv.SetServerState(server.ServerStateChange{State: ua.ServerStateRunning})
+	require.False(t, opened.second(t).Before(back.Add(-time.Millisecond)))
+	rec.waitRecovered(t, c)
+}
+
+// TestEstimatedReturnTimeLimit: the limit bounds the wait.
+func TestEstimatedReturnTimeLimit(t *testing.T) {
+	t.Parallel()
+	srv, url := newScriptedServer(t, nil)
+	rec := &recorder{}
+	c := connectCovClient(t, url, append(rec.options(),
+		opcua.WaitForEstimatedReturnTime(50*time.Millisecond), opcua.MonitorServerState(10*time.Millisecond, nil))...)
+	srv.SetServerState(server.ServerStateChange{State: ua.ServerStateShutdown, EstimatedReturnTime: time.Now().Add(time.Hour)})
+	require.Eventually(t, func() bool { return c.State() == opcua.Reconnecting }, recoveryTimeout, 5*time.Millisecond)
+	srv.SetServerState(server.ServerStateChange{State: ua.ServerStateRunning})
+	rec.waitRecovered(t, c)
+}
+
+// TestEstimatedReturnTimeConnectionLost: the connection to a server that is
+// expected back later is lost: the client waits for that time too.
+func TestEstimatedReturnTimeConnectionLost(t *testing.T) {
+	t.Parallel()
+	opened := &openings{}
+	srv, url := newScriptedServer(t, nil, server.WithSessionObserver(opened))
+	rec, states := &recorder{}, &stateEvents{}
+	c := connectCovClient(t, url, append(rec.options(),
+		opcua.WaitForEstimatedReturnTime(time.Minute), opcua.MonitorServerState(10*time.Millisecond, states.add))...)
+
+	back := time.Now().Add(1500 * time.Millisecond)
+	srv.SetServerState(server.ServerStateChange{State: ua.ServerStateSuspended, EstimatedReturnTime: back})
+	states.wait(t, ua.ServerStateSuspended)
+	require.Equal(t, opcua.Connected, c.State())
+	// Once the handler has returned the monitor keeps the time before it
+	// takes the error.
+	c.TestingInjectChannelError(io.EOF)
+	require.False(t, opened.second(t).Before(back.Add(-time.Millisecond)))
+	rec.waitRecovered(t, c)
+	require.Equal(t, opcua.Connected, c.State())
 }

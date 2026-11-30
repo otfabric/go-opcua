@@ -488,6 +488,7 @@ if _, err := c.Read(ctx, req); err != nil {
 | `SessionTimeout(d)` | Session timeout duration |
 | `SessionKeepAlive(d)` | Idle time after which the client sends a keep-alive Read (default: half the revised session timeout; `0` turns it off), see [Session keep-alive](#session-keep-alive) |
 | `MonitorServerState(d, handler)` | Read the ServerStatus every `d`, report state changes and disconnect from a server that shuts down, see [Server state](#server-state) |
+| `WaitForEstimatedReturnTime(limit)` | Reconnect after the EstimatedReturnTime of the server, see [Server state](#server-state) |
 | `ApplicationURI(uri)` | Application URI (auto-read from cert if provided) |
 | `WithDefaultCertificate(certFile, keyFile)` | Certificate and key from these files, created on the first start ([security.md](security.md#default-certificate)) |
 | `ApplicationName(name)` | Application name |
@@ -1628,6 +1629,14 @@ its secure channel.
 - In every other state, Failed included, it stays connected; the handler is
   told. "The recovery procedure from this situation is vendor-specific"
   (Part 5 §12.6).
+- `WaitForEstimatedReturnTime(limit)`, off by default as well, makes the
+  reconnect wait for the EstimatedReturnTime of the server (`i=12885`, Part 5
+  §6.3.1), but no longer than the limit: after the client has left a server
+  in Shutdown, and after a connection to a server that had announced such a
+  time is lost. It counts the time from the CurrentTime of the server. It
+  includes `MonitorServerState`, every 5 s unless that option is given. A
+  server still in Shutdown then, whose time was extended, is left until the
+  new one. Without a time, or after it, the client retries as above.
 - The handler runs in the connection monitor, one call at a time, and may
   call `Close`. A read without a response is a lost connection, as a
   keep-alive is.
