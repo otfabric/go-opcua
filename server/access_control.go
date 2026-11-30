@@ -132,7 +132,11 @@ func accessRestrictionsFor(ch channelsec.Security, n *Node) ua.StatusCode {
 // restrictionsMet checks the AccessRestrictions ar against a channel with the
 // security ch: EncryptionRequired needs "a SecureChannel which encrypts all
 // messages", SigningRequired one "which digitally signs all messages" (Part 3
-// §8.56), which the mode tells.
+// §8.56). The mode tells the latter ("SIGN: All messages are signed but not
+// encrypted", Part 4 §7.20). Over opc.https that is an interpretation: its mode is Sign
+// (Part 6 §7.4.1), but only the session handshake is signed, and TLS protects the
+// integrity of the messages. The policy None, with the mode None, does not count
+// as signed there.
 func restrictionsMet(ar ua.AccessRestrictionType, ch channelsec.Security) ua.StatusCode {
 	if ar&ua.AccessRestrictionTypeEncryptionRequired != 0 && !ch.Encrypted() {
 		return ua.StatusBadSecurityModeInsufficient

@@ -63,7 +63,7 @@ func TestSKSHandlersUnpack(t *testing.T) {
 			signed := &MethodCaller{SessionID: ua.NewNumericNodeID(1, 1), SecurityMode: ua.MessageSecurityModeSign}
 			ctx = context.WithValue(context.Background(), methodCallerKey{}, signed)
 			require.Equal(t, ua.StatusBadSecurityModeInsufficient, call(args))
-			https := channelsec.Security{Mode: signed.SecurityMode, TransportConfidentiality: true, ApplicationAuthenticated: true}
+			https := channelsec.Security{Mode: signed.SecurityMode, TransportConfidentiality: true, ApplicationAuthenticationRequired: true}
 			ctx = channelsec.NewContext(ctx, https)
 			require.Equal(t, ua.StatusBadSecurityModeInsufficient, call(args))
 			https.EncryptionEnabled = true

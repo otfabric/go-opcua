@@ -319,7 +319,7 @@ func TestAuthorize(t *testing.T) {
 	require.Equal(t, "Operation(?)", Operation(0).String())
 
 	// TLS of opc.https encrypts; its mode is Sign (Part 6 §7.4.1).
-	https := channelsec.Security{Mode: ua.MessageSecurityModeSign, TransportConfidentiality: true, ApplicationAuthenticated: true, EncryptionEnabled: true}
+	https := channelsec.Security{Mode: ua.MessageSecurityModeSign, TransportConfidentiality: true, ApplicationAuthenticationRequired: true, EncryptionEnabled: true}
 	require.NoError(t, Authorize(channelsec.NewContext(ctx, https), AllowAll, signOnly, OpGetSecurityKeys, "sg"))
 	https.EncryptionEnabled = false
 	require.ErrorIs(t, Authorize(channelsec.NewContext(ctx, https), AllowAll, signOnly, OpGetSecurityKeys, "sg"), ua.StatusBadSecurityModeInsufficient)

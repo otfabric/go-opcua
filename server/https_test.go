@@ -315,8 +315,8 @@ func TestSecurityOf(t *testing.T) {
 	v := newVirtualChannels(s, s.httpsModes())
 	want := map[string]channelsec.Security{
 		ua.SecurityPolicyURINone: {Mode: none, TransportConfidentiality: true, TransportIntegrity: true},
-		a:                        {Mode: sign, TransportConfidentiality: true, TransportIntegrity: true, ApplicationAuthenticated: true, EncryptionEnabled: true},
-		b:                        {Mode: sign, TransportConfidentiality: true, TransportIntegrity: true, ApplicationAuthenticated: true},
+		a:                        {Mode: sign, TransportConfidentiality: true, TransportIntegrity: true, ApplicationAuthenticationRequired: true, EncryptionEnabled: true},
+		b:                        {Mode: sign, TransportConfidentiality: true, TransportIntegrity: true, ApplicationAuthenticationRequired: true},
 	}
 	require.Len(t, v.channels, len(want))
 	for policy, sec := range want {
@@ -328,4 +328,79 @@ func TestSecurityOf(t *testing.T) {
 		require.Equal(t, channelsec.Message(sec.Mode), s.securityOf(v.channels[policy].sc), policy)
 	}
 	require.Equal(t, channelsec.Message(none), s.securityOf(nil))
+}
+
+// TestRequestSecurity: the channel of opc.https is one of all clients with its
+// policy. What it requires of them does not authenticate any of them: without an
+// activated session bound to it, TLS does not count (Part 6 §7.4.1).
+func TestRequestSecurity(t *testing.T) {
+	const policy = ua.SecurityPolicyURIBasic256Sha256
+	s := newTestServer()
+	s.cfg.enabledSec = []security{{policy, ua.MessageSecurityModeSign}, {policy, ua.MessageSecurityModeSignAndEncrypt}}
+	v := newVirtualChannels(s, s.httpsModes())
+	cleanup.Register(t, v.close)
+	sc := v.channels[policy].sc
+	require.True(t, s.securityOf(sc).ApplicationAuthenticationRequired)
+
+	sess := &session{}
+	requireEncrypted := func(sess *session, want bool, what string) {
+		t.Helper()
+		require.Equal(t, want, s.requestSecurity(sess, sc).Encrypted(), what)
+		ctx := s.withMethodCaller(context.Background(), sess, sc)
+		require.Equal(t, want, channelsec.Encrypted(ctx, sc.SecurityMode()), what)
+		n := NewNode(ua.NewNumericNodeID(1, 1), nil, nil, nil)
+		require.NoError(t, n.SetAttribute(ua.AttributeIDAccessRestrictions, DataValueFromValue(uint16(ua.AccessRestrictionTypeEncryptionRequired))))
+		require.Equal(t, want, accessRestrictionsFor(channelsec.FromContext(ctx, sc.SecurityMode()), n) == ua.StatusOK, what)
+	}
+	requireEncrypted(nil, false, "no session")
+	sess.channel.Store(sc)
+	requireEncrypted(sess, false, "not activated")
+	sess.activated.Store(true)
+	requireEncrypted(sess, true, "activated")
+	sess.channel.Store(uasc.NewCryptoChannel(&uasc.Config{SecurityPolicyURI: policy, SecurityMode: ua.MessageSecurityModeSign}))
+	requireEncrypted(sess, false, "activated on another channel")
+}
+
+// TestCheckSessionOfServices: every service but those of the Discovery and the
+// Session Service Set needs a session that is activated, on the channel of the
+// request: whatever is decided by the security of a channel is decided for an
+// authenticated client.
+func TestCheckSessionOfServices(t *testing.T) {
+	s := newTestServer()
+	s.initHandlers()
+	sc := uasc.NewCryptoChannel(&uasc.Config{SecurityPolicyURI: ua.SecurityPolicyURINone, SecurityMode: ua.MessageSecurityModeNone})
+	other := uasc.NewCryptoChannel(&uasc.Config{SecurityPolicyURI: ua.SecurityPolicyURINone, SecurityMode: ua.MessageSecurityModeNone})
+	sess := s.sb.NewSession()
+	sess.channel.Store(sc)
+	without := map[uint16]bool{}
+	for _, r := range []ua.Request{&ua.FindServersRequest{}, &ua.FindServersOnNetworkRequest{}, &ua.GetEndpointsRequest{}, &ua.RegisterServerRequest{},
+		&ua.RegisterServer2Request{}, &ua.CreateSessionRequest{}, &ua.ActivateSessionRequest{}, &ua.CloseSessionRequest{}} {
+		without[ua.ServiceTypeID(r)] = true
+	}
+	checked := 0
+	for typeID := range s.handlers {
+		b, err := ua.NewFourByteExpandedNodeID(0, typeID).Encode()
+		require.NoError(t, err)
+		_, v, err := ua.DecodeService(append(b, make([]byte, 512)...))
+		require.NoError(t, err, typeID)
+		req, ok := v.(ua.Request)
+		require.True(t, ok, "%T", v)
+		if without[typeID] {
+			continue
+		}
+		checked++
+		requireStatus := func(sc *uasc.SecureChannel, want ua.StatusCode) {
+			t.Helper()
+			_, st := s.checkSession(sc, req)
+			require.Equal(t, want, st, "%T", req)
+		}
+		requireStatus(sc, ua.StatusBadSessionIDInvalid)
+		req.Header().AuthenticationToken = sess.AuthTokenID
+		sess.activated.Store(false)
+		requireStatus(sc, ua.StatusBadSessionNotActivated)
+		sess.activated.Store(true)
+		requireStatus(other, ua.StatusBadSecureChannelIDInvalid)
+		requireStatus(sc, ua.StatusOK)
+	}
+	require.Greater(t, checked, 20)
 }

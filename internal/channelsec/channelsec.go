@@ -21,10 +21,12 @@ type Security struct {
 	// §4.5.2.4). Only the listener that terminates TLS in this process
 	// sets them.
 	TransportConfidentiality, TransportIntegrity bool
-	// ApplicationAuthenticated: the client application proves the key of its
-	// certificate, when the SecureChannel is opened or, over opc.https, in
-	// the CreateSession / ActivateSession handshake (OPC 10000-6 §7.4.1).
-	ApplicationAuthenticated bool
+	// ApplicationAuthenticationRequired: no session is activated on the channel
+	// before the client application proved the key of its certificate, when
+	// the SecureChannel is opened or, over opc.https, in the CreateSession /
+	// ActivateSession handshake (OPC 10000-6 §7.4.1). It is what the channel
+	// requires and no proof that it happened: that is the activated session.
+	ApplicationAuthenticationRequired bool
 	// EncryptionEnabled: SignAndEncrypt is enabled for the SecurityPolicy.
 	EncryptionEnabled bool
 }
@@ -33,20 +35,22 @@ type Security struct {
 // protects.
 func Message(mode ua.MessageSecurityMode) Security {
 	return Security{
-		Mode:                     mode,
-		ApplicationAuthenticated: mode == ua.MessageSecurityModeSign || mode == ua.MessageSecurityModeSignAndEncrypt,
-		EncryptionEnabled:        mode == ua.MessageSecurityModeSignAndEncrypt,
+		Mode:                              mode,
+		ApplicationAuthenticationRequired: mode == ua.MessageSecurityModeSign || mode == ua.MessageSecurityModeSignAndEncrypt,
+		EncryptionEnabled:                 mode == ua.MessageSecurityModeSignAndEncrypt,
 	}
 }
 
 // Encrypted reports whether the channel is an encrypted one, for the operations
 // that need "an encrypted channel", whatever encrypts it: the
-// MessageSecurityMode SignAndEncrypt, or TLS of a channel whose client
-// application is authenticated and whose SecurityPolicy has SignAndEncrypt
-// enabled. It is not a check of the MessageSecurityMode, nor of signatures.
+// MessageSecurityMode SignAndEncrypt, or TLS of a channel that requires the
+// authentication of the client application and whose SecurityPolicy has
+// SignAndEncrypt enabled. It is not a check of the MessageSecurityMode, nor of
+// signatures, and it authenticates no one: it is for a request of an activated
+// session of the channel.
 func (s Security) Encrypted() bool {
 	return s.Mode == ua.MessageSecurityModeSignAndEncrypt ||
-		s.TransportConfidentiality && s.ApplicationAuthenticated && s.EncryptionEnabled
+		s.TransportConfidentiality && s.ApplicationAuthenticationRequired && s.EncryptionEnabled
 }
 
 type contextKey struct{}

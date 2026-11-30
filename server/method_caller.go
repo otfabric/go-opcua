@@ -78,7 +78,7 @@ func (s *Server) withMethodCaller(ctx context.Context, sess *session, sc *uasc.S
 		}
 		sess.diag.mu.Unlock()
 	}
-	return context.WithValue(channelsec.NewContext(ctx, s.securityOf(sc)), methodCallerKey{}, c)
+	return context.WithValue(channelsec.NewContext(ctx, s.requestSecurity(sess, sc)), methodCallerKey{}, c)
 }
 
 // spanContextName is the name of the AdditionalHeader parameter that

@@ -372,7 +372,7 @@ trusted like the server. The other operations go by the mode.
 | Operation | Clause | Requirement | Over opc.https |
 |---|---|---|---|
 | Read, Write, Browse, Call, MonitoredItems and events of Nodes with EncryptionRequired | Part 3 §8.56 | a SecureChannel that encrypts all messages | yes ¹ |
-| Nodes with SigningRequired | Part 3 §8.56 | a SecureChannel that digitally signs all messages | yes, with the mode Sign |
+| Nodes with SigningRequired | Part 3 §8.56 | a SecureChannel that digitally signs all messages | yes, with the mode Sign ²; no with the policy None |
 | ServerConfiguration, its CertificateGroups and TrustLists: all Methods, reading a TrustList included | Part 12 §7.4, §7.10.5, §7.10.10; this library for the others | encrypted channel | yes ¹ |
 | RoleSet and Role Methods, Writes of ApplicationsExclude and EndpointsExclude | Part 18 §4.4.1, §4.2.2, §4.4.5 to §4.4.10 | encrypted channel | yes ¹ |
 | KeyCredential CreateCredential, UpdateCredential, DeleteCredential | Part 12 §8.6.3, §8.6.7, §8.6.8 | encrypted SecureChannel | yes ¹ |
@@ -391,6 +391,21 @@ trusted like the server. The other operations go by the mode.
 ¹ With a policy other than None that has Sign and SignAndEncrypt enabled. With None,
 and with a policy that has Sign alone, `Bad_SecurityModeInsufficient`, as on opc.tcp
 and opc.wss with the mode Sign.
+
+² A deliberate interpretation for this transport, not an unambiguous requirement.
+Part 3 §8.56 asks for "a SecureChannel which digitally signs all messages", and Part 4
+§7.20 says of the mode Sign "All messages are signed but not encrypted", which is the
+mode Part 6 §7.4.1 gives opc.https. But there the SecurityPolicy "only affects the algorithms
+used for signing the Nonces during the CreateSession / ActivateSession handshake": the
+messages after it have no signature of OPC UA, and TLS protects their integrity. This library goes by the
+mode: the application of the session proved its key, and no message can be changed on
+the way. It does not extend to the policy None, where no application is
+authenticated.
+
+The channel of opc.https is one of all clients with its policy, and it authenticates
+none of them: that is what ActivateSession does. Every service but those of the
+Discovery and Session Service Sets needs an activated session on its channel, and
+for a Method call without one TLS does not count as encryption.
 
 ## Message Security Modes
 

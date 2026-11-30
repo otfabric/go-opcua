@@ -131,8 +131,8 @@ func newVirtualChannels(s *Server, modes map[string]ua.MessageSecurityMode) *vir
 		v.channels[policy] = c
 		s.overTLS.Store(sc, channelsec.Security{
 			Mode: mode, TransportConfidentiality: true, TransportIntegrity: true,
-			ApplicationAuthenticated: policy != ua.SecurityPolicyURINone,
-			EncryptionEnabled:        s.cfg.securityEnabled(policy, ua.MessageSecurityModeSignAndEncrypt),
+			ApplicationAuthenticationRequired: policy != ua.SecurityPolicyURINone,
+			EncryptionEnabled:                 s.cfg.securityEnabled(policy, ua.MessageSecurityModeSignAndEncrypt),
 		})
 		s.cb.addWriter(sc, w)
 		go w.run()

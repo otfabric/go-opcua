@@ -19,7 +19,7 @@ const (
 
 func TestEncrypted(t *testing.T) {
 	t.Parallel()
-	https := Security{Mode: sign, TransportConfidentiality: true, TransportIntegrity: true, ApplicationAuthenticated: true, EncryptionEnabled: true}
+	https := Security{Mode: sign, TransportConfidentiality: true, TransportIntegrity: true, ApplicationAuthenticationRequired: true, EncryptionEnabled: true}
 	with := func(change func(*Security)) Security {
 		s := https
 		change(&s)
@@ -35,8 +35,8 @@ func TestEncrypted(t *testing.T) {
 		"SignAndEncrypt":           {Message(encrypt), true},
 		"https":                    {https, true},
 		"no TLS":                   {with(func(s *Security) { s.TransportConfidentiality = false }), false},
-		"integrity only":           {Security{Mode: sign, TransportIntegrity: true, ApplicationAuthenticated: true, EncryptionEnabled: true}, false},
-		"no application":           {with(func(s *Security) { s.Mode, s.ApplicationAuthenticated = none, false }), false},
+		"integrity only":           {Security{Mode: sign, TransportIntegrity: true, ApplicationAuthenticationRequired: true, EncryptionEnabled: true}, false},
+		"no application":           {with(func(s *Security) { s.Mode, s.ApplicationAuthenticationRequired = none, false }), false},
 		"SignAndEncrypt disabled":  {with(func(s *Security) { s.EncryptionEnabled = false }), false},
 		"integrity does not count": {with(func(s *Security) { s.TransportIntegrity = false }), true},
 	} {
@@ -46,7 +46,7 @@ func TestEncrypted(t *testing.T) {
 
 func TestFromContext(t *testing.T) {
 	t.Parallel()
-	https := Security{Mode: sign, TransportConfidentiality: true, TransportIntegrity: true, ApplicationAuthenticated: true, EncryptionEnabled: true}
+	https := Security{Mode: sign, TransportConfidentiality: true, TransportIntegrity: true, ApplicationAuthenticationRequired: true, EncryptionEnabled: true}
 	ctx := NewContext(context.Background(), https)
 	require.Equal(t, https, FromContext(ctx, sign))
 	require.True(t, Encrypted(ctx, sign))
