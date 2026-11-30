@@ -5,6 +5,7 @@ package fxserver_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"slices"
 	"sync"
@@ -21,6 +22,7 @@ import (
 	"github.com/otfabric/go-opcua/server/pubsubstore"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx"
+	"github.com/otfabric/go-opcua/uafx/fxacid"
 	"github.com/otfabric/go-opcua/uafx/fxserver"
 	"github.com/otfabric/go-opcua/uafx/fxstore"
 	"github.com/otfabric/go-opcua/uafx/fxstore/storetest"
@@ -487,4 +489,58 @@ func TestPubSubStoreRollbackFails(t *testing.T) {
 	w.fail(0, 0)
 	require.NoError(t, fxserver.UndoAt(f.conns, "nothing", func(*pubsub.PubSub, pubsub.ComponentID) error { return errLoad }))
 	require.Equal(t, ua.StatusOK, f.establish(t, enable).Status)
+}
+
+// TestPubSubStoreReenableFails: an endpoint demands the reader and the writer that
+// the update of another call replaces. Where the store refuses to enable one of
+// them again, the other one is, also under the ComponentID that the refused change
+// gave it, and a call that is rolled back leaves the endpoint with both.
+func TestPubSubStoreReenableFails(t *testing.T) {
+	t.Parallel()
+	w := newWindowStore(t)
+	f := newFX(t, fxserver.ConnectionOptions{}, server.WithPubSubStore(w))
+	res := f.establish(t, f.fullRequest("P"))
+	require.Equal(t, ua.StatusOK, res.Status)
+	ep := res.ConnectionEndpointConfigurationResults[0].ConnectionEndpointID
+	f.waitStatus(t, ep, uafx.ConnectionEndpointOperational)
+	enabled := func() (n int) {
+		t.Helper()
+		for _, k := range []pubsub.ComponentKind{pubsub.KindDataSetReader, pubsub.KindDataSetWriter} {
+			for _, ci := range f.srv.PubSub().Components() {
+				if ci.Kind != k {
+					continue
+				}
+				if ci.Enabled {
+					n++
+				}
+				node, ok := f.srv.PubSubNodeID(ci.ID)
+				require.True(t, ok)
+				to := uint32(fxacid.ToDataSetReader)
+				if k == pubsub.KindDataSetWriter {
+					to = fxacid.ToDataSetWriter
+				}
+				require.Equal(t, []*ua.NodeID{node}, f.targets(t, ep, to))
+			}
+		}
+		return n
+	}
+	require.Equal(t, 2, enabled())
+	calls := 0
+	modify := func() ua.StatusCode {
+		calls++
+		r := f.joinRequest(false, false)
+		r.ConnectionEndpointConfigurations[0].ConnectionEndpoint.Parameter.Name = fmt.Sprint("Q", calls)
+		r.CommunicationConfigurations[0].ConfigurationReferences = append(r.CommunicationConfigurations[0].ConfigurationReferences,
+			ref(ua.PubSubConfigurationRefMaskElementModify|refReader, 1, 0, 0))
+		return f.establish(t, r).Status
+	}
+	w.fail(0, 1)
+	require.NotEqual(t, ua.StatusOK, modify())
+	require.Equal(t, 2, enabled(), "rolled back")
+	w.fail(1, 1)
+	require.Equal(t, ua.StatusOK, modify())
+	require.Equal(t, 1, enabled(), "the first one is refused")
+	w.fail(0, 0)
+	require.Equal(t, ua.StatusOK, modify())
+	require.Equal(t, 2, enabled())
 }
