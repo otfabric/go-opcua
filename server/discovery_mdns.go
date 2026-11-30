@@ -19,7 +19,7 @@ import (
 const (
 	// opcuaServiceType is the DNS-SD service type of OPC UA servers that
 	// speak opc.tcp (Part 12 Annex C).
-	opcuaServiceType = "_opcua-tcp._tcp"
+	opcuaServiceType = mdns.ServiceOPCUATCP
 
 	defaultMaxServersOnNetwork = 1024
 
@@ -145,19 +145,11 @@ func (d *discoveryManager) startMulticast() error {
 			return fmt.Errorf("server: multicast discovery: %w", err)
 		}
 	} else {
-		opts := mdns.ListenOptions{DisableIPv6: mc.ipv4Only}
-		for _, name := range mc.interfaces {
-			ifi, err := net.InterfaceByName(name)
-			if err != nil {
-				return fmt.Errorf("server: multicast discovery: interface %q: %w", name, err)
-			}
-			opts.Interfaces = append(opts.Interfaces, *ifi)
-		}
 		var (
 			skipped []error
 			err     error
 		)
-		if conns, skipped, err = mdns.Listen(opts); err != nil {
+		if conns, skipped, err = mdns.ListenNames(mc.interfaces, mc.ipv4Only); err != nil {
 			return fmt.Errorf("server: multicast discovery: %w", err)
 		}
 		for _, e := range skipped {
@@ -227,26 +219,10 @@ func hostLabel(host string) string {
 	if i := strings.IndexByte(host, '.'); i >= 0 {
 		host = host[:i]
 	}
-	if len(host) > maxInstanceLabel || !validHostName(host) {
+	if len(host) > maxInstanceLabel || !mdns.ValidHostName(host) {
 		return ""
 	}
 	return host
-}
-
-// validHostName reports whether s only has the characters of a DNS host name.
-func validHostName(s string) bool {
-	if s == "" || len(s) > 253 {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		switch {
-		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-', c == '_', c == '.':
-		default:
-			return false
-		}
-	}
-	return !strings.HasPrefix(s, ".") && !strings.Contains(s, "..")
 }
 
 // instanceName builds the mDNS service instance name "<name>-<host>" the way
@@ -379,46 +355,13 @@ func (d *discoveryManager) onNetworkEvent(e mdns.Event) {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	discoveryURL, caps, ok := discoveredServer(e.Instance)
+	discoveryURL, caps, ok := mdns.DiscoveryURL(e.Instance)
 	if !ok {
 		d.srv.cfg.logger.Debug("multicast discovery: ignored an announcement that is not a usable OPC UA server",
 			"instance", e.Instance.Name, "host", e.Instance.Host)
 		return
 	}
 	d.putRecordLocked(e.Instance.Name, "", discoveryURL, caps)
-}
-
-// discoveredServer turns a DNS-SD instance into a discovery URL and a list
-// of capabilities. Everything in the instance comes from the network, so it
-// is checked before it is handed to clients.
-func discoveredServer(in mdns.Instance) (discoveryURL string, caps []string, ok bool) {
-	host := strings.TrimSuffix(in.Host, ".")
-	if in.Port == 0 || !validHostName(host) || !utf8.ValidString(in.Name) || in.Name == "" {
-		return "", nil, false
-	}
-	path := ""
-	for _, kv := range in.Text {
-		key, value, _ := strings.Cut(kv, "=")
-		if !utf8.ValidString(value) || strings.ContainsFunc(value, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
-			continue
-		}
-		switch strings.ToLower(key) {
-		case "path":
-			if len(value) > 1 { // "/" stands for no path
-				path = value
-				if !strings.HasPrefix(path, "/") {
-					path = "/" + path
-				}
-			}
-		case "caps":
-			for _, c := range strings.Split(value, ",") {
-				if c = strings.TrimSpace(c); c != "" {
-					caps = append(caps, c)
-				}
-			}
-		}
-	}
-	return "opc.tcp://" + net.JoinHostPort(host, strconv.Itoa(int(in.Port))) + path, caps, true
 }
 
 // announce publishes the mDNS records of a registered server: one service
@@ -546,7 +489,7 @@ func (d *discoveryManager) withdrawInstance(node *mdns.Node, instance, owner str
 // own machine. An IP address has no mapping.
 func srvTarget(host, self string) (target string, local bool) {
 	switch {
-	case host == "" || net.ParseIP(host) != nil || !validHostName(host):
+	case host == "" || net.ParseIP(host) != nil || !mdns.ValidHostName(host):
 		return "", false
 	case strings.EqualFold(host, "localhost"):
 		return self + "." + mdns.Domain, true
@@ -580,7 +523,7 @@ func (d *discoveryManager) findServersOnNetwork(req *ua.FindServersOnNetworkRequ
 	defer d.mu.Unlock()
 	var out []*ua.ServerOnNetwork
 	for _, r := range d.records {
-		if r.rec.RecordID < req.StartingRecordID || !hasCapabilities(r.rec.ServerCapabilities, req.ServerCapabilityFilter) {
+		if r.rec.RecordID < req.StartingRecordID || !mdns.HasCapabilities(r.rec.ServerCapabilities, req.ServerCapabilityFilter) {
 			continue
 		}
 		if req.MaxRecordsToReturn != 0 && uint32(len(out)) >= req.MaxRecordsToReturn {
@@ -591,15 +534,4 @@ func (d *discoveryManager) findServersOnNetwork(req *ua.FindServersOnNetworkRequ
 		out = append(out, &cp)
 	}
 	return d.resetAt, out
-}
-
-// hasCapabilities reports whether a server has every capability of the
-// filter. The comparison ignores case.
-func hasCapabilities(have, filter []string) bool {
-	for _, want := range filter {
-		if !slices.ContainsFunc(have, func(c string) bool { return strings.EqualFold(c, want) }) {
-			return false
-		}
-	}
-	return true
 }

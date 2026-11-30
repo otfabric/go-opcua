@@ -34,7 +34,7 @@ certified by the OPC Foundation.
 | Profile | Role | Mandatory evidenced / partial / missing | Optional evidenced / partial / missing | Claimed |
 |---|---|---|---|---|
 | Micro Embedded Device 2025 Server Profile | server | 30 / 0 / 0 | 21 / 2 / 9 | yes |
-| Standard UA Client 2025 Profile | client | 48 / 0 / 0 | 40 / 0 / 15 | yes |
+| Standard UA Client 2025 Profile | client | 48 / 0 / 0 | 41 / 0 / 14 | yes |
 | Publisher UDP UADP Periodic Fixed 2022 Profile | publisher | 13 / 1 / 0 | 7 / 0 / 0 | no |
 | Subscriber UDP UADP Periodic Fixed 2022 Profile | subscriber | 13 / 2 / 0 | 3 / 0 / 0 | no |
 
@@ -215,7 +215,7 @@ Every mandatory ConformanceUnit is evidenced.
 | Base Services Client Diagnostics | optional | evidenced | `conformance:TestDiagnostics_ReturnDiagnostics`<br>`.:TestPrepareDiagnostics`<br>`.:TestServiceError` | The ReturnDiagnostics option or the request header mask, with the DiagnosticInfos resolved; tested against go-opcua only. |
 | Discovery Client Find Applications in GDS | optional | evidenced | `gds:TestPull_Methods`<br>`gds/gdsserver:TestDirectory_QueryApplications`<br>`interop:TestDotnetGDSPull_GoClient_DotnetServer` | gds.PullClient.QueryApplications with filters; the interop test against the UA-.NETStandard GDS has no coverage.json row. |
 | Discovery Client Find Servers on Network using LDS-ME | optional | evidenced | `conformance/discovery:TestDiscovery_FindServersOnNetwork`<br>`interop:TestMulticast_GoAndPeers`<br>ledger `discovery.find-servers-on-network\|go-client-to-open62541-server` | FindServersOnNetwork against the open62541 LDS-ME. |
-| Discovery Client Find Servers on Network using mDNS | optional | missing |  | internal/mdns serves the server's LDS-ME only; the client has no mDNS browser. |
+| Discovery Client Find Servers on Network using mDNS | optional | evidenced | `.:TestNetworkBrowser`<br>`.:TestNetworkBrowserEvents`<br>`internal/mdns:TestDiscoveryURL` | NewNetworkBrowser keeps the table of the servers announced with mDNS (opc.tcp, opc.wss), with a filter on the capabilities; tested on an in-memory network. No ledger row. |
 | Discovery Client Find Servers with URI | optional | evidenced | `conformance/discovery:TestDiscovery_FindServersFilters` | FindServersWithFilter with serverUris; tested against go-opcua only. |
 | Method Client Call Complex | optional | evidenced | `conformance:TestCustomTypes_Method_RoundTrip`<br>`.:TestDynamicTypeDecoding_Call` | Structured input and output arguments; tested against go-opcua only. |
 | Method Client Call with Optional Arguments | optional | evidenced | `conformance/addrspace:TestMethod_OptionalArguments` | Client.CallMethod and Call send the arguments they are given, fewer than the InputArguments when the last are left out, and the References of the Method tell which are optional (Part 4 §5.12.2.2); tested against go-opcua only. |

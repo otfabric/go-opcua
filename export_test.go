@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/mdns"
 	"github.com/otfabric/go-opcua/internal/receipt"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uasc"
@@ -294,3 +295,11 @@ func (c *Client) TestingRenewToken() bool {
 	s := c.Session()
 	return c.renewToken(context.Background(), s, s.renewal.Load())
 }
+
+// TestingNewNetworkBrowser is NewNetworkBrowser on a network of the test.
+func TestingNewNetworkBrowser(conns []mdns.PacketConn, skipped []error, cfg NetworkBrowserConfig) (*NetworkBrowser, error) {
+	return newNetworkBrowser(conns, skipped, cfg)
+}
+
+// TestingEvent hands the browser an event.
+func (b *NetworkBrowser) TestingEvent(e mdns.Event) { b.onEvent(e) }

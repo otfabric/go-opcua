@@ -865,6 +865,10 @@ func WithMetrics(m ClientMetrics) Option
 ```go
 func FindServers(ctx context.Context, endpoint string, opts ...Option) ([]*ua.ApplicationDescription, error)
 func FindServersOnNetwork(ctx context.Context, endpoint string, opts ...Option) ([]*ua.ServerOnNetwork, error)
+
+func NewNetworkBrowser(cfg NetworkBrowserConfig) (*NetworkBrowser, error) // mDNS, without a discovery server (Part 12 §4.3.4)
+func (b *NetworkBrowser) Servers(capabilities ...string) []*ua.ServerOnNetwork
+func (b *NetworkBrowser) Close() error
 func GetEndpoints(ctx context.Context, endpoint string, opts ...Option) ([]*ua.EndpointDescription, error)
 
 const DiscoveryPort = 4840

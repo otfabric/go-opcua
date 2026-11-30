@@ -8,7 +8,7 @@
 
 | Service Set | Client Methods | Status |
 |-------------|---------------|--------|
-| **Discovery** | `GetEndpoints`, `FindServers`, `FindServersWithFilter`, `FindServersOnNetwork`, `FindServersOnNetworkWithFilter`, `RegisterServer`, `RegisterServer2`, `DiscoverServers`, `WatchServers`, `WatchEndpoints` | Fully implemented |
+| **Discovery** | `GetEndpoints`, `FindServers`, `FindServersWithFilter`, `FindServersOnNetwork`, `FindServersOnNetworkWithFilter`, `RegisterServer`, `RegisterServer2`, `DiscoverServers`, `WatchServers`, `WatchEndpoints`, `NewNetworkBrowser` | Fully implemented |
 | **Session** | Automatic via `Connect` / `Close`; `Cancel`, `Impersonate` | Fully implemented |
 | **Attribute** | `Read`, `ReadValue`, `Write`, `WriteValue` | Fully implemented (`IndexRange`, `TimestampsToReturn`) |
 | **Attribute (History)** | `HistoryReadRawModified`, `HistoryReadProcessed`, `HistoryReadAtTime`, `HistoryReadEvent`, `HistoryReleaseContinuationPoints`, `HistoryUpdateData`, `HistoryUpdateEvents`, `HistoryDeleteRawModified`, `HistoryDeleteAtTime`, `HistoryDeleteEvents`; Annotations: `HistoryReadAnnotations`, `HistoryUpdateStructureData`, `ReadAnnotations`, `UpdateAnnotations` | Fully implemented (server-dependent; go-opcua default `*Historian` covers raw/modified/at-time/processed and events + update/delete) |
@@ -346,6 +346,28 @@ A discovered server is connected to through one of its discovery URLs:
 `GetEndpoints` there, then `NewClient` with the chosen endpoint. The URL of a
 server found with mDNS carries a `.local` host name, which the client machine
 must be able to resolve.
+
+**Without a discovery server.** A client that has no LDS with the multicast
+extension to ask finds the servers that announce themselves with mDNS itself
+(Part 12 §4.3.4, Annex C):
+
+```go
+b, err := opcua.NewNetworkBrowser(opcua.NetworkBrowserConfig{Interfaces: []string{"eth0"}})
+if err != nil {
+    log.Fatal(err)
+}
+defer b.Close()
+time.Sleep(time.Second)
+for _, s := range b.Servers("DA") { // every capability given; none for all servers
+    fmt.Println(s.ServerName, s.DiscoveryURL, s.ServerCapabilities)
+}
+```
+
+`Servers` returns the table as it is at that time: opc.tcp and opc.wss
+DiscoveryUrls, at most `MaxServers` (1024). Nothing browses the network unless
+an application creates a browser. The limits of the server's mDNS apply
+(UDP port 5353, the local network segment, no authentication: see
+[security.md](security.md#multicast-discovery-mdns)).
 
 **Registering a server.** `RegisterServer` and `RegisterServer2` register a
 server with the discovery server, renew its registration and

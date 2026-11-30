@@ -74,6 +74,12 @@ const DefaultMaxPublishRequests = 10
 DefaultMaxPublishRequests is the default of [MaxPublishRequests](#func-maxpublishrequests).
 
 ```go
+const DefaultMaxServersOnNetwork = 1024
+```
+
+DefaultMaxServersOnNetwork is the number of servers a [NetworkBrowser](#type-networkbrowser) keeps by default.
+
+```go
 const DefaultReadMultiChunkSize = 32
 ```
 
@@ -2041,6 +2047,67 @@ type IssuedTokenSource func(ctx context.Context) (tokenData []byte, expires time
 IssuedTokenSource returns a token of an Authorization Service, as that issued it (for a JWT the bytes of its text), and the time it expires; the zero time for a token the client is not to renew.
 
 The client calls it from a goroutine of its own, one call at a time. ctx ends when the client no longer waits for the result; a source that returns later holds up the next call. It may return a token it returned before.
+
+### type NetworkBrowser
+
+```go
+type NetworkBrowser struct {
+
+	// servers is the table, in the order of the RecordIDs. The elements are
+	// not changed: a changed server is a new element.
+
+}
+```
+
+NetworkBrowser finds the OPC UA servers that announce themselves with mDNS on the local network, for a client without a Local Discovery Server with the MulticastExtension to ask ([FindServersOnNetwork](#func-findserversonnetwork)): "These Clients can support an mDNS Responder which understands how OPC UA concepts are mapped to mDNS messages and maintains the same table of Servers as maintained by the LDS-ME" (Part 12 §4.3.4).
+
+Anyone on the network can announce anything: a discovery URL found here is a hint, and the security of the connection is that of its certificates.
+
+#### func NewNetworkBrowser
+
+```go
+func NewNetworkBrowser(cfg NetworkBrowserConfig) (*NetworkBrowser, error)
+```
+
+NewNetworkBrowser starts to browse the local network. It uses UDP port 5353, which it shares with a system responder such as Avahi or Bonjour, and needs no system service. The application closes the browser.
+
+#### func (NetworkBrowser) Close
+
+```go
+func (b *NetworkBrowser) Close() error
+```
+
+Close stops the browser and closes its sockets. It is safe to call more than once.
+
+#### func (NetworkBrowser) Servers
+
+```go
+func (b *NetworkBrowser) Servers(capabilities ...string) []*ua.ServerOnNetwork
+```
+
+Servers returns the servers found so far that have every one of the capabilities (Part 12 Annex D, e.g. "DA"), in the order they were found. A server is usually found within a second, and gone when it says so or its records expire.
+
+ServerName is the name of the mDNS service instance. A server with a DiscoveryUrl for opc.tcp and one for opc.wss is there twice.
+
+### type NetworkBrowserConfig
+
+```go
+type NetworkBrowserConfig struct {
+	// Interfaces restricts mDNS to the network interfaces with these names,
+	// e.g. "eth0". By default every interface that is up and multicast
+	// capable is used, except loopback and point-to-point interfaces.
+	Interfaces []string
+	// IPv4Only keeps mDNS off IPv6 (ff02::fb).
+	IPv4Only bool
+	// MaxServers bounds the table (0: DefaultMaxServersOnNetwork). Servers
+	// announced beyond it are ignored until others disappear.
+	MaxServers int
+	// Logger receives diagnostics. Nil disables logging.
+	Logger *slog.Logger
+}
+```
+
+NetworkBrowserConfig configures a [NetworkBrowser](#type-networkbrowser). The zero value is valid.
 
 ### type Node
 

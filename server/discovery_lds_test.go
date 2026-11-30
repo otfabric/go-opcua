@@ -901,7 +901,7 @@ func TestMulticast_Helpers(t *testing.T) {
 	}
 
 	// What the network announces is checked before it is handed to clients.
-	url, caps, ok := discoveredServer(mdns.Instance{Name: "A", Host: "a.local.", Port: 4840,
+	url, caps, ok := mdns.DiscoveryURL(mdns.Instance{Name: "A", Host: "a.local.", Port: 4840,
 		Text: []string{"path=/x", "caps=DA", "caps\x00=evil", "path=\x01bad", "caps=\xff"}})
 	require.True(t, ok)
 	require.Equal(t, "opc.tcp://a.local:4840/x", url)
@@ -913,10 +913,10 @@ func TestMulticast_Helpers(t *testing.T) {
 		{Name: "", Host: "a.local.", Port: 1},
 		{Name: "\xff", Host: "a.local.", Port: 1},
 	} {
-		_, _, ok := discoveredServer(bad)
+		_, _, ok := mdns.DiscoveryURL(bad)
 		require.False(t, ok, "%+v", bad)
 	}
 
-	require.True(t, hasCapabilities([]string{"DA"}, nil))
-	require.False(t, hasCapabilities(nil, []string{"DA"}))
+	require.True(t, mdns.HasCapabilities([]string{"DA"}, nil))
+	require.False(t, mdns.HasCapabilities(nil, []string{"DA"}))
 }
