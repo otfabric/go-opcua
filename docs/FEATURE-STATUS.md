@@ -20,26 +20,26 @@ The columns count ledger capabilities against open62541 and Eclipse Milo, the tw
 | Area | Capabilities | Client verified | Server verified | Not verified |
 |---|---:|---:|---:|---:|
 | Alarms and conditions | 11 | 2 | 11 | 0 |
-| Attribute services | 15 | 15 | 15 | 0 |
+| Attribute services | 17 | 15 | 15 | 2 |
 | Browse | 7 | 7 | 7 | 0 |
 | Certificate management (GDS) | 16 | 5 | 16 | 0 |
 | Custom types | 2 | 0 | 0 | 2 |
 | Diagnostics | 2 | 1 | 1 | 1 |
-| Discovery | 8 | 6 | 8 | 0 |
+| Discovery | 11 | 6 | 8 | 3 |
 | Encoding | 6 | 5 | 6 | 0 |
 | Events | 9 | 7 | 5 | 1 |
 | History | 12 | 2 | 7 | 5 |
-| Information model | 1 | 0 | 0 | 1 |
+| Information model | 2 | 0 | 0 | 2 |
 | Method | 2 | 2 | 2 | 0 |
-| Node management | 4 | 4 | 2 | 0 |
+| Node management | 5 | 4 | 2 | 1 |
 | PubSub | 34 | 29 | 28 | 5 |
 | Query | 2 | 0 | 0 | 2 |
-| Security | 60 | 57 | 57 | 3 |
-| Session | 2 | 2 | 2 | 0 |
-| Subscriptions | 21 | 17 | 13 | 0 |
+| Security | 62 | 57 | 57 | 5 |
+| Session | 4 | 2 | 2 | 2 |
+| Subscriptions | 28 | 17 | 13 | 7 |
 | Transport | 8 | 4 | 3 | 4 |
 | View | 2 | 2 | 2 | 0 |
-| **Total** | **224** | **167** | **185** | **24** |
+| **Total** | **242** | **167** | **185** | **42** |
 
 OPC UA FX (Part 81) is not in the ledger: go-opcua reads (`uafx.Inspect`) and serves (`uafx/fxserver`) its information model and establishes and closes connections with PubSub and ControlGroups, tested Go to Go only, since none of the pinned references of opcua-interop implements UAFX; the ConnectionManager (`uafx/fxcm`: validation, files, edit, and a `Manager` that establishes, enables, disables and removes the Connections of ConnectionConfigurationSets, unicast and multicast) is served on a server by `fxserver.EnableConnectionManager` with its sets, EditConnectionConfigurationSets, ProcessConnectionConfigurationSets, events and file (F.3). Persistence (design docs/design/uafx-persistent-connections.md, stages C3.1–C3.3, Go to Go only): persistent ConnectionEndpoints restored by the AutomationComponent after a restart (`ConnectionOptions.Store`), and a ConnectionManager that keeps its sets, endpoint records and run journal (`Options.Store`), re-proves its records after a restart, completes the work it owes through Process and Reconcile and keeps proven endpoints in place; crash-tested by killing a subprocess at each failure window of the journal ([docs/uafx.md](uafx.md#persistence-of-the-connectionmanager)).
 
