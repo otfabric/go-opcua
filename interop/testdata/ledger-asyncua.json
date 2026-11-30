@@ -3499,11 +3499,9 @@
     {
       "capability": "info.views-folder",
       "direction": "asyncua-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_AsyncuaClient_Units",
       "case": "coverage/info.views-folder/asyncua-client-to-go-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3515,11 +3513,9 @@
     {
       "capability": "info.locations",
       "direction": "asyncua-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_AsyncuaClient_Units",
       "case": "coverage/info.locations/asyncua-client-to-go-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3531,11 +3527,9 @@
     {
       "capability": "info.namespace-metadata",
       "direction": "asyncua-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_AsyncuaClient_Units",
       "case": "coverage/info.namespace-metadata/asyncua-client-to-go-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3547,11 +3541,9 @@
     {
       "capability": "info.custom-types",
       "direction": "asyncua-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_AsyncuaClient_Units",
       "case": "coverage/info.custom-types/asyncua-client-to-go-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3564,10 +3556,8 @@
       "capability": "info.engineering-units",
       "direction": "asyncua-client-to-go-server",
       "status": "unverified",
-      "test": "TestGoServer_AsyncuaClient_Units",
-      "case": "coverage/info.engineering-units/asyncua-client-to-go-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
+      "reason": "adapter-command-missing",
+      "nextAction": "the read of the asyncua adapter prints a structure asyncua decoded with typeId i=0 and an empty body (extension_object_json), so its fields cannot be checked; the adapter has to print the encoded body",
       "fixture": "baseline"
     },
     {
@@ -3579,11 +3569,9 @@
     {
       "capability": "info.estimated-return-time",
       "direction": "asyncua-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_AsyncuaClient_Units",
       "case": "coverage/info.estimated-return-time/asyncua-client-to-go-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3596,20 +3584,16 @@
       "capability": "diagnostics.sampling-intervals",
       "direction": "asyncua-client-to-go-server",
       "status": "unverified",
-      "test": "TestGoServer_AsyncuaClient_Units",
-      "case": "coverage/diagnostics.sampling-intervals/asyncua-client-to-go-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
+      "reason": "adapter-command-missing",
+      "nextAction": "the read of the asyncua adapter prints a structure asyncua decoded with typeId i=0 and an empty body (extension_object_json), so its fields cannot be checked; the adapter has to print the encoded body",
       "fixture": "baseline"
     },
     {
       "capability": "security.client.default-certificate",
       "direction": "go-client-to-asyncua-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestAsyncuaServer_ClientDefaultCertificate",
       "case": "coverage/security.client.default-certificate/go-client-to-asyncua-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {

@@ -434,10 +434,11 @@ Of the other evidenced units, these are what no adapter of v0.20.0 is known to e
 Ledger rows of the units a peer can exercise (v1.43.0): 9 more capabilities, with tests
 against the peers of opcua-interop v0.20.0 (`interop/units_model_peer_test.go`,
 `interop/units_c2peer_test.go`, `interop/pubsub_codec_peer_test.go`). Their rows are
-`unverified` (`test-not-run`) until the Interop workflow has run them; the inventory cites
-them after that.
+`verified`, and the inventory cites them:
 
-- server, with all six peer clients: Core Views Folder, Locations Object, Namespace
+- server, with all six peer clients (asyncua without Engineering Units and Fixed
+  SamplingInterval: its adapter prints no body of a structure asyncua decoded): Core Views
+  Folder, Locations Object, Namespace
   Metadata, Engineering Units, Estimated Return Time, Fixed SamplingInterval, and the type
   hierarchy of Custom Type System. No adapter follows HasEncoding, so its Encoding Objects
   are not exercised.

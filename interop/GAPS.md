@@ -9,14 +9,13 @@ Pinned opcua-interop version: **v0.20.0**
 - `deferred`: 52
 - `not-applicable`: 94
 - `unsupported`: 285
-- `unverified`: 25
-- `verified`: 548
+- `unverified`: 7
+- `verified`: 566
 
 ## Unverified by reason
 
 - `peer-capability-unknown`: 5
 - `test-missing`: 2
-- `test-not-run`: 18
 
 ## Unverified rows
 
@@ -29,22 +28,4 @@ Pinned opcua-interop version: **v0.20.0**
 | `subscription.server.publish-queue` | M→S | `peer-capability-unknown` | how many Publish requests the client of the stack keeps outstanding for one subscription is not set by the adapter |
 | `security.default-certificate` | M→S | `test-missing` | how the trust list of the adapter client takes a self-signed certificate that is no CA is to be read first |
 | `security.default-certificate` | O→S | `test-missing` | how the trust list of the adapter client takes a self-signed certificate that is no CA is to be read first |
-| `diagnostics.sampling-intervals` | M→S | `test-not-run` | runs on the next Interop workflow; verified once it passed |
-| `diagnostics.sampling-intervals` | O→S | `test-not-run` | runs on the next Interop workflow; verified once it passed |
-| `info.custom-types` | M→S | `test-not-run` | runs on the next Interop workflow; verified once it passed |
-| `info.custom-types` | O→S | `test-not-run` | runs on the next Interop workflow; verified once it passed |
-| `info.engineering-units` | M→S | `test-not-run` | runs on the next Interop workflow; verified once it passed |
-| `info.engineering-units` | O→S | `test-not-run` | runs on the next Interop workflow; verified once it passed |
-| `info.estimated-return-time` | M→S | `test-not-run` | runs on the next Interop workflow; verified once it passed |
-| `info.estimated-return-time` | O→S | `test-not-run` | runs on the next Interop workflow; verified once it passed |
-| `info.locations` | M→S | `test-not-run` | runs on the next Interop workflow; verified once it passed |
-| `info.locations` | O→S | `test-not-run` | runs on the next Interop workflow; verified once it passed |
-| `info.namespace-metadata` | M→S | `test-not-run` | runs on the next Interop workflow; verified once it passed |
-| `info.namespace-metadata` | O→S | `test-not-run` | runs on the next Interop workflow; verified once it passed |
-| `info.views-folder` | M→S | `test-not-run` | runs on the next Interop workflow; verified once it passed |
-| `info.views-folder` | O→S | `test-not-run` | runs on the next Interop workflow; verified once it passed |
-| `pubsub.uadp.periodic-fixed` | C→O | `test-not-run` | runs on the next Interop workflow; verified once it passed |
-| `pubsub.uadp.periodic-fixed` | O→S | `test-not-run` | runs on the next Interop workflow; verified once it passed |
-| `security.client.default-certificate` | C→M | `test-not-run` | runs on the next Interop workflow; verified once it passed |
-| `security.client.default-certificate` | C→O | `test-not-run` | runs on the next Interop workflow; verified once it passed |
 

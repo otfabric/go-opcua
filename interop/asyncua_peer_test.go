@@ -987,9 +987,7 @@ func TestGoServer_AsyncuaClient_Units(t *testing.T) {
 	t.Run("coverage/info.locations/asyncua-client-to-go-server", p.assertLocations)
 	t.Run("coverage/info.namespace-metadata/asyncua-client-to-go-server", p.assertNamespaceMetadata)
 	t.Run("coverage/info.custom-types/asyncua-client-to-go-server", p.assertCustomTypes)
-	t.Run("coverage/info.engineering-units/asyncua-client-to-go-server", p.assertEngineeringUnits)
 	t.Run("coverage/info.estimated-return-time/asyncua-client-to-go-server", p.assertEstimatedReturnTime)
-	t.Run("coverage/diagnostics.sampling-intervals/asyncua-client-to-go-server", p.assertSamplingIntervals)
 }
 
 // TestAsyncuaServer_Units: ConformanceUnits of the go-opcua client with the

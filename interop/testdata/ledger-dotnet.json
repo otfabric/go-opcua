@@ -3522,11 +3522,9 @@
     {
       "capability": "info.views-folder",
       "direction": "dotnet-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_DotnetClient_Units",
       "case": "coverage/info.views-folder/dotnet-client-to-go-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3538,11 +3536,9 @@
     {
       "capability": "info.locations",
       "direction": "dotnet-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_DotnetClient_Units",
       "case": "coverage/info.locations/dotnet-client-to-go-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3554,11 +3550,9 @@
     {
       "capability": "info.namespace-metadata",
       "direction": "dotnet-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_DotnetClient_Units",
       "case": "coverage/info.namespace-metadata/dotnet-client-to-go-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3570,11 +3564,9 @@
     {
       "capability": "info.custom-types",
       "direction": "dotnet-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_DotnetClient_Units",
       "case": "coverage/info.custom-types/dotnet-client-to-go-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3586,11 +3578,9 @@
     {
       "capability": "info.engineering-units",
       "direction": "dotnet-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_DotnetClient_Units",
       "case": "coverage/info.engineering-units/dotnet-client-to-go-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3602,11 +3592,9 @@
     {
       "capability": "info.estimated-return-time",
       "direction": "dotnet-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_DotnetClient_Units",
       "case": "coverage/info.estimated-return-time/dotnet-client-to-go-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3618,21 +3606,17 @@
     {
       "capability": "diagnostics.sampling-intervals",
       "direction": "dotnet-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_DotnetClient_Units",
       "case": "coverage/diagnostics.sampling-intervals/dotnet-client-to-go-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
       "capability": "security.client.default-certificate",
       "direction": "go-client-to-dotnet-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestDotnetServer_ClientDefaultCertificate",
       "case": "coverage/security.client.default-certificate/go-client-to-dotnet-server",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
@@ -3644,21 +3628,17 @@
     {
       "capability": "pubsub.uadp.periodic-fixed",
       "direction": "go-client-to-dotnet-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestPubSubCodec_GoPublishesPeriodicFixed_DotnetDecodes",
       "case": "*",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.periodic-fixed",
       "direction": "dotnet-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestPubSubCodec_DotnetEncodesPeriodicFixed_GoSubscribes",
       "case": "*",
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed",
       "fixture": "baseline"
     }
   ]

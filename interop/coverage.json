@@ -11029,7 +11029,7 @@
     {
       "capability": "info.views-folder",
       "direction": "open62541-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_Open62541Client_Units",
       "case": "coverage/info.views-folder/open62541-client-to-go-server",
       "fixture": "baseline",
@@ -11037,14 +11037,12 @@
       "peer": {
         "stack": "open62541",
         "version": "1.5.10"
-      },
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed"
+      }
     },
     {
       "capability": "info.views-folder",
       "direction": "milo-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_MiloClient_Units",
       "case": "coverage/info.views-folder/milo-client-to-go-server",
       "fixture": "baseline",
@@ -11052,9 +11050,7 @@
       "peer": {
         "stack": "eclipse-milo",
         "version": "1.1.8"
-      },
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed"
+      }
     },
     {
       "capability": "info.locations",
@@ -11069,7 +11065,7 @@
     {
       "capability": "info.locations",
       "direction": "open62541-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_Open62541Client_Units",
       "case": "coverage/info.locations/open62541-client-to-go-server",
       "fixture": "baseline",
@@ -11077,14 +11073,12 @@
       "peer": {
         "stack": "open62541",
         "version": "1.5.10"
-      },
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed"
+      }
     },
     {
       "capability": "info.locations",
       "direction": "milo-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_MiloClient_Units",
       "case": "coverage/info.locations/milo-client-to-go-server",
       "fixture": "baseline",
@@ -11092,9 +11086,7 @@
       "peer": {
         "stack": "eclipse-milo",
         "version": "1.1.8"
-      },
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed"
+      }
     },
     {
       "capability": "info.namespace-metadata",
@@ -11109,7 +11101,7 @@
     {
       "capability": "info.namespace-metadata",
       "direction": "open62541-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_Open62541Client_Units",
       "case": "coverage/info.namespace-metadata/open62541-client-to-go-server",
       "fixture": "baseline",
@@ -11117,14 +11109,12 @@
       "peer": {
         "stack": "open62541",
         "version": "1.5.10"
-      },
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed"
+      }
     },
     {
       "capability": "info.namespace-metadata",
       "direction": "milo-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_MiloClient_Units",
       "case": "coverage/info.namespace-metadata/milo-client-to-go-server",
       "fixture": "baseline",
@@ -11132,9 +11122,7 @@
       "peer": {
         "stack": "eclipse-milo",
         "version": "1.1.8"
-      },
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed"
+      }
     },
     {
       "capability": "info.custom-types",
@@ -11149,7 +11137,7 @@
     {
       "capability": "info.custom-types",
       "direction": "open62541-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_Open62541Client_Units",
       "case": "coverage/info.custom-types/open62541-client-to-go-server",
       "fixture": "baseline",
@@ -11157,14 +11145,12 @@
       "peer": {
         "stack": "open62541",
         "version": "1.5.10"
-      },
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed"
+      }
     },
     {
       "capability": "info.custom-types",
       "direction": "milo-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_MiloClient_Units",
       "case": "coverage/info.custom-types/milo-client-to-go-server",
       "fixture": "baseline",
@@ -11172,9 +11158,7 @@
       "peer": {
         "stack": "eclipse-milo",
         "version": "1.1.8"
-      },
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed"
+      }
     },
     {
       "capability": "info.engineering-units",
@@ -11189,7 +11173,7 @@
     {
       "capability": "info.engineering-units",
       "direction": "open62541-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_Open62541Client_Units",
       "case": "coverage/info.engineering-units/open62541-client-to-go-server",
       "fixture": "baseline",
@@ -11197,14 +11181,12 @@
       "peer": {
         "stack": "open62541",
         "version": "1.5.10"
-      },
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed"
+      }
     },
     {
       "capability": "info.engineering-units",
       "direction": "milo-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_MiloClient_Units",
       "case": "coverage/info.engineering-units/milo-client-to-go-server",
       "fixture": "baseline",
@@ -11212,9 +11194,7 @@
       "peer": {
         "stack": "eclipse-milo",
         "version": "1.1.8"
-      },
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed"
+      }
     },
     {
       "capability": "info.estimated-return-time",
@@ -11229,7 +11209,7 @@
     {
       "capability": "info.estimated-return-time",
       "direction": "open62541-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_Open62541Client_Units",
       "case": "coverage/info.estimated-return-time/open62541-client-to-go-server",
       "fixture": "baseline",
@@ -11237,14 +11217,12 @@
       "peer": {
         "stack": "open62541",
         "version": "1.5.10"
-      },
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed"
+      }
     },
     {
       "capability": "info.estimated-return-time",
       "direction": "milo-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_MiloClient_Units",
       "case": "coverage/info.estimated-return-time/milo-client-to-go-server",
       "fixture": "baseline",
@@ -11252,9 +11230,7 @@
       "peer": {
         "stack": "eclipse-milo",
         "version": "1.1.8"
-      },
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed"
+      }
     },
     {
       "capability": "diagnostics.sampling-intervals",
@@ -11269,7 +11245,7 @@
     {
       "capability": "diagnostics.sampling-intervals",
       "direction": "open62541-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_Open62541Client_Units",
       "case": "coverage/diagnostics.sampling-intervals/open62541-client-to-go-server",
       "fixture": "baseline",
@@ -11277,14 +11253,12 @@
       "peer": {
         "stack": "open62541",
         "version": "1.5.10"
-      },
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed"
+      }
     },
     {
       "capability": "diagnostics.sampling-intervals",
       "direction": "milo-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_MiloClient_Units",
       "case": "coverage/diagnostics.sampling-intervals/milo-client-to-go-server",
       "fixture": "baseline",
@@ -11292,14 +11266,12 @@
       "peer": {
         "stack": "eclipse-milo",
         "version": "1.1.8"
-      },
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed"
+      }
     },
     {
       "capability": "security.client.default-certificate",
       "direction": "go-client-to-open62541-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestOpen62541Server_ClientDefaultCertificate",
       "case": "coverage/security.client.default-certificate/go-client-to-open62541-server",
       "fixture": "baseline",
@@ -11307,14 +11279,12 @@
       "peer": {
         "stack": "open62541",
         "version": "1.5.10"
-      },
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed"
+      }
     },
     {
       "capability": "security.client.default-certificate",
       "direction": "go-client-to-milo-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestMiloServer_ClientDefaultCertificate",
       "case": "coverage/security.client.default-certificate/go-client-to-milo-server",
       "fixture": "baseline",
@@ -11322,9 +11292,7 @@
       "peer": {
         "stack": "eclipse-milo",
         "version": "1.1.8"
-      },
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed"
+      }
     },
     {
       "capability": "security.client.default-certificate",
@@ -11339,7 +11307,7 @@
     {
       "capability": "pubsub.uadp.periodic-fixed",
       "direction": "go-client-to-open62541-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestPubSubCodec_GoPublishesPeriodicFixed_Open62541Decodes",
       "case": "*",
       "fixture": "baseline",
@@ -11347,9 +11315,7 @@
       "peer": {
         "stack": "open62541",
         "version": "1.5.10"
-      },
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed"
+      }
     },
     {
       "capability": "pubsub.uadp.periodic-fixed",
@@ -11367,7 +11333,7 @@
     {
       "capability": "pubsub.uadp.periodic-fixed",
       "direction": "open62541-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestPubSubCodec_Open62541EncodesPeriodicFixed_GoSubscribes",
       "case": "*",
       "fixture": "baseline",
@@ -11375,9 +11341,7 @@
       "peer": {
         "stack": "open62541",
         "version": "1.5.10"
-      },
-      "reason": "test-not-run",
-      "nextAction": "runs on the next Interop workflow; verified once it passed"
+      }
     },
     {
       "capability": "pubsub.uadp.periodic-fixed",
