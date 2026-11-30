@@ -17,6 +17,7 @@ import (
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/internal/testutil/testpki"
+	"github.com/otfabric/go-opcua/pubsub/remote"
 	pubsubsec "github.com/otfabric/go-opcua/pubsub/security"
 	"github.com/otfabric/go-opcua/pubsub/sks"
 	"github.com/otfabric/go-opcua/server"
@@ -374,18 +375,141 @@ func TestSKSPush_GoAPI(t *testing.T) {
 	require.NoError(t, p.AddPushTarget(tgt))
 	require.Equal(t, uint16(9), prop(t, alice, a, "RequestedKeyCount"))
 
-	// Close detaches the model, and leaves the KeyPusher open.
-	s.sks.Close()
-	require.NoError(t, p.RemovePushTarget("urn:a"))
-	require.NotNil(t, s.srv.Node(a))
-	require.Equal(t, ua.StatusBadNodeIDUnknown, call(t, alice, fid, removeTargetID, a).StatusCode)
-	res := call(t, alice, a, connectID, []*ua.NodeID{sg})
-	require.Equal(t, []ua.StatusCode{ua.StatusBadNodeIDUnknown}, results(t, res), "a SecurityGroup that is gone")
+	// What was added is removed before the Method returns.
+	cancelP := p.OnChange(func(uri string) {
+		if uri == "urn:z" {
+			_ = p.RemovePushTarget(uri)
+		}
+		_ = p.RemoveFolder("z")
+	})
 	require.Equal(t, ua.StatusBadInternalError, call(t, alice, pushRootID, addTargetID, targetArgs("urn:z")...).StatusCode)
 	require.Equal(t, ua.StatusBadInternalError, call(t, alice, pushRootID, addPushFolderID, "z").StatusCode)
+	cancelP()
+	cancelG := ks.OnChange(func(ev pubsubsec.GroupEvent) {
+		if ev.Added {
+			_ = ks.RemoveSecurityGroup(ev.Config.SecurityGroupID)
+		}
+	})
+	require.Equal(t, ua.StatusBadInternalError, call(t, alice, groupsID, addGroupID, "z", 1000.0, pubsubsec.PolicyURIAes128CTR, uint32(0), uint32(0)).StatusCode)
+	cancelG()
+
 	require.NoError(t, p.Close())
 	require.Equal(t, ua.StatusBadInvalidState, call(t, alice, pushRootID, addTargetID, targetArgs("urn:y")...).StatusCode)
 	require.Equal(t, ua.StatusBadInvalidState, call(t, alice, pushRootID, addPushFolderID, "y").StatusCode)
+}
+
+// TestSKSClosed: on a closed SecurityKeyService the Methods that change it are
+// Bad_NotSupported (OPC 10000-4 §5.12.2.4 Table 61), for every caller, and change
+// nothing; those of the keys go on.
+func TestSKSClosed(t *testing.T) {
+	ks := newKeyService(t)
+	p, err := pubsubsec.NewKeyPusher(ks, pubsubsec.KeyPusherConfig{Dial: noDial})
+	require.NoError(t, err)
+	cleanup.Register(t, func() { _ = p.Close() })
+	s := startSKSServer(t, ks, []server.Option{server.WithPubSub(nil)}, []server.SKSOption{server.SKSKeyPusher(p)})
+	alice := connect(t, s.url, basic256Sha256, signAndEncrypt, "alice")
+	groupArgs := func(name string) []any {
+		return []any{name, 1000.0, pubsubsec.PolicyURIAes128CTR, uint32(0), uint32(0)}
+	}
+	made := func(obj, method *ua.NodeID, out int, args ...any) *ua.NodeID {
+		t.Helper()
+		res := call(t, alice, obj, method, args...)
+		require.Equal(t, ua.StatusOK, res.StatusCode)
+		return res.OutputArguments[out].Value().(*ua.NodeID)
+	}
+	folder := made(groupsID, addFolderID, 0, "f")
+	sg := made(folder, folderAddID, 1, groupArgs("g")...)
+	other, _ := s.sks.SecurityGroupNodeID("sg1")
+	pushFolder := made(pushRootID, addPushFolderID, 0, "pf")
+	target := addTarget(t, alice, pushFolder, "urn:a")
+	require.Equal(t, ua.StatusOK, call(t, alice, target, connectID, []*ua.NodeID{sg}).StatusCode)
+
+	// state is what the Methods change, in the services and in the address space.
+	state := func() any {
+		cfg, err := remote.New(alice).ReadConfiguration(context.Background())
+		require.NoError(t, err)
+		type tgt struct {
+			uri    string
+			groups []string
+		}
+		var ts []tgt
+		for _, x := range p.PushTargets() {
+			ts = append(ts, tgt{x.ApplicationURI, x.SecurityGroups})
+		}
+		nodes := [][]string{
+			refs(t, alice, groupsID, id.Organizes, ua.BrowseDirectionForward), refs(t, alice, groupsID, id.HasComponent, ua.BrowseDirectionForward),
+			refs(t, alice, folder, id.HasComponent, ua.BrowseDirectionForward), refs(t, alice, folder, id.Organizes, ua.BrowseDirectionForward),
+			refs(t, alice, pushRootID, id.Organizes, ua.BrowseDirectionForward), refs(t, alice, pushRootID, id.HasComponent, ua.BrowseDirectionForward),
+			refs(t, alice, pushFolder, id.HasComponent, ua.BrowseDirectionForward), refs(t, alice, pushFolder, id.Organizes, ua.BrowseDirectionForward),
+			refs(t, alice, target, id.HasPushedSecurityGroup, ua.BrowseDirectionForward),
+		}
+		return []any{cfg, ks.SecurityGroups(), ts, p.Folders(), nodes}
+	}
+	s.sks.Close()
+	before := state()
+	bob := connect(t, s.url, basic256Sha256, signAndEncrypt, "bob")
+	for name, m := range map[string]struct {
+		obj, method *ua.NodeID
+		args        []any
+	}{
+		"AddSecurityGroup":                          {groupsID, addGroupID, groupArgs("x")},
+		"AddSecurityGroup, exists":                  {groupsID, addGroupID, groupArgs("g")},
+		"AddSecurityGroup of a folder":              {folder, folderAddID, groupArgs("x")},
+		"RemoveSecurityGroup":                       {groupsID, removeGroupID, []any{other}},
+		"RemoveSecurityGroup of a folder":           {folder, folderRemoveID, []any{sg}},
+		"AddSecurityGroupFolder":                    {groupsID, addFolderID, []any{"x"}},
+		"AddSecurityGroupFolder of a folder":        {folder, addFolderID, []any{"x"}},
+		"RemoveSecurityGroupFolder":                 {groupsID, removeFolderID, []any{folder}},
+		"AddPushTarget":                             {pushRootID, rootAddTarget, targetArgs("urn:x")},
+		"AddPushTarget, exists":                     {pushFolder, addTargetID, targetArgs("urn:a")},
+		"RemovePushTarget":                          {pushRootID, rootRemove, []any{target}},
+		"RemovePushTarget of a folder":              {pushFolder, removeTargetID, []any{target}},
+		"AddPushTargetFolder":                       {pushRootID, addPushFolderID, []any{"x"}},
+		"AddPushTargetFolder of a folder":           {pushFolder, addPushFolderID, []any{"x"}},
+		"RemovePushTargetFolder":                    {pushRootID, rmPushFolderID, []any{pushFolder}},
+		"ConnectSecurityGroups":                     {target, connectID, []any{[]*ua.NodeID{other}}},
+		"DisconnectSecurityGroups":                  {target, disconnectID, []any{[]*ua.NodeID{sg}}},
+		"AddSecurityGroup, an argument not allowed": {groupsID, addGroupID, groupArgs("")},
+	} {
+		require.Equal(t, ua.StatusBadNotSupported, call(t, alice, m.obj, m.method, m.args...).StatusCode, name)
+		require.NotEqual(t, ua.StatusOK, call(t, bob, m.obj, m.method, m.args...).StatusCode, name)
+		require.Equal(t, before, state(), name)
+	}
+
+	first := func() uint32 {
+		k, err := ks.GetSecurityKeys("g", 0, 1)
+		require.NoError(t, err)
+		return k.FirstTokenID
+	}
+	token := first()
+	for _, m := range []*ua.NodeID{invalidateID, rotateID} {
+		require.Equal(t, ua.StatusOK, call(t, alice, sg, m).StatusCode)
+		require.Greater(t, first(), token)
+		token = first()
+	}
+	require.Equal(t, ua.StatusOK, call(t, alice, target, triggerID).StatusCode)
+	require.Equal(t, ua.StatusOK, call(t, alice, pubSubID, getGroupID, "g").StatusCode)
+	require.Equal(t, ua.StatusOK, call(t, alice, pubSubID, getKeysID, "g", uint32(0), uint32(1)).StatusCode)
+}
+
+// TestSKSCloseDuringMethod: a Method that began before Close ends as it would
+// have, with its node and in the file, and Close ends with it.
+func TestSKSCloseDuringMethod(t *testing.T) {
+	ks := newKeyService(t)
+	var s *sksServer
+	ks.OnChange(func(pubsubsec.GroupEvent) { s.sks.Close() })
+	s = startSKSServer(t, ks, []server.Option{server.WithPubSub(nil)}, nil)
+	alice := connect(t, s.url, basic256Sha256, signAndEncrypt, "alice")
+	res := call(t, alice, groupsID, addGroupID, "g", 1000.0, pubsubsec.PolicyURIAes128CTR, uint32(0), uint32(0))
+	require.Equal(t, ua.StatusOK, res.StatusCode)
+	require.NotNil(t, s.srv.Node(res.OutputArguments[1].Value().(*ua.NodeID)))
+	cfg, err := remote.New(alice).ReadConfiguration(context.Background())
+	require.NoError(t, err)
+	require.Len(t, cfg.SecurityGroups, 2)
+	require.Equal(t, ua.StatusBadNotSupported, call(t, alice, groupsID, removeGroupID, res.OutputArguments[1].Value()).StatusCode)
+	require.NoError(t, ks.AddSecurityGroup(pubsubsec.SecurityGroupConfig{SecurityGroupID: "late", SecurityPolicyURI: pubsubsec.PolicyURIAes128CTR, KeyLifetime: time.Second}))
+	_, ok := s.sks.SecurityGroupNodeID("late")
+	require.False(t, ok, "detached")
 }
 
 func TestSKSKeyPusher_OtherKeyService(t *testing.T) {

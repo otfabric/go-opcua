@@ -5721,6 +5721,9 @@ type SecurityKeyService struct {
 
 	// nil without SKSKeyPusher
 
+	// closing: Close was called. calls are the Methods that change the service
+	// and are in progress: the last one ends what Close began. Under life.
+
 	// of a closed service, see Close
 
 	// SecurityGroupId -> SecurityGroup node
@@ -5737,7 +5740,7 @@ SecurityKeyService is a KeyService published in the address space of a server by
 func (h *SecurityKeyService) Close()
 ```
 
-Close detaches the server from the KeyService and the KeyPusher: groups and push targets added or removed later no longer change the address space, and CloseAndUpdate does not change them. The PubSubConfiguration file keeps those it has, with its ConfigurationVersion, "the time of the last configuration change" (Part 14 §9.1.3.2). The methods stay registered, and the KeyPusher stays open.
+Close detaches the server from the KeyService and the KeyPusher: groups and push targets added or removed later no longer change the address space, and CloseAndUpdate does not change them. The PubSubConfiguration file keeps those it has, with its ConfigurationVersion, "the time of the last configuration change" (Part 14 §9.1.3.2). The Methods that change SecurityGroups, push targets or their folders are Bad\_NotSupported from then on, and change nothing; those in progress end as before. GetSecurityKeys, GetSecurityGroup, InvalidateKeys, ForceKeyRotation and TriggerKeyUpdate go on, and the KeyPusher stays open.
 
 #### func (SecurityKeyService) KeyService
 

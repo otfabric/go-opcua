@@ -35,10 +35,10 @@ var securityGroupMethods = []uint32{
 // addFolderMethods serves the Methods of SecurityGroupFolderType (Part 14
 // §8.5.1) on a folder.
 func (h *SecurityKeyService) addFolderMethods(n *Node) {
-	h.method(n, id.SecurityGroupFolderTypeAddSecurityGroup, h.addSecurityGroup)
-	h.method(n, id.SecurityGroupFolderTypeRemoveSecurityGroup, h.removeSecurityGroup)
-	h.method(n, id.SecurityGroupFolderTypeAddSecurityGroupFolder, h.addSecurityGroupFolder)
-	h.method(n, id.SecurityGroupFolderTypeRemoveSecurityGroupFolder, h.removeSecurityGroupFolder)
+	h.change(n, id.SecurityGroupFolderTypeAddSecurityGroup, h.addSecurityGroup)
+	h.change(n, id.SecurityGroupFolderTypeRemoveSecurityGroup, h.removeSecurityGroup)
+	h.change(n, id.SecurityGroupFolderTypeAddSecurityGroupFolder, h.addSecurityGroupFolder)
+	h.change(n, id.SecurityGroupFolderTypeRemoveSecurityGroupFolder, h.removeSecurityGroupFolder)
 	methods := []uint32{id.SecurityGroupFolderTypeAddSecurityGroupFolder, id.SecurityGroupFolderTypeRemoveSecurityGroupFolder}
 	if n != h.folders[""] { // which has those two of its own
 		methods = append(methods, id.SecurityGroupFolderTypeAddSecurityGroup, id.SecurityGroupFolderTypeRemoveSecurityGroup)

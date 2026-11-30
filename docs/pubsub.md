@@ -583,7 +583,10 @@ res, err := r.UpdateConfiguration(ctx, &ua.PubSubConfiguration2DataType{
 ```
 
 `SecurityKeyService.Close` detaches the server from both: the references are
-Bad_NotSupported again, and the file and its ConfigurationVersion stay as they are.
+Bad_NotSupported again, as the Methods that change SecurityGroups, push targets or
+their folders are (OPC 10000-4 §5.12.2.4), and the file and its
+ConfigurationVersion stay as they are. GetSecurityKeys, GetSecurityGroup,
+InvalidateKeys, ForceKeyRotation and TriggerKeyUpdate go on.
 
 - **Names.** The key of a SecurityGroup is its Name, or its SecurityGroupId
   where the Name is empty (both, different: Bad_InvalidArgument), that of a
