@@ -77,6 +77,7 @@ func newGuardsServer(t *testing.T) *guardsServer {
 	}
 	g.signing = add(ns.AddNewVariableStringNode("signing", int32(1)), ua.AccessRestrictionTypeSigningRequired)
 	g.encryption = add(ns.AddNewVariableStringNode("encryption", int32(2)), ua.AccessRestrictionTypeEncryptionRequired)
+	srv.SetHistorian(server.NewHistorian())
 	g.readIt, g.writeIt = ua.NewStringNodeID(ns.ID(), "readIt"), ua.NewStringNodeID(ns.ID(), "writeIt")
 	srv.RegisterMethod(nid(id.ObjectsFolder), g.readIt, func(ctx context.Context, _, _ *ua.NodeID, _ []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 		_, st := srv.ReadValue(ctx, g.encryption)
@@ -188,6 +189,18 @@ func TestHTTPSGuards(t *testing.T) {
 		}},
 		{"Server.WriteValue of a Method, EncryptionRequired", func(t *testing.T, c *opcua.Client, _ string) ua.StatusCode {
 			return call(t, c, nid(id.ObjectsFolder), g.writeIt).StatusCode
+		}},
+		{"HistoryRead of events, EncryptionRequired", func(t *testing.T, c *opcua.Client, _ string) ua.StatusCode {
+			res, err := c.HistoryReadEvent(ctx, []*ua.HistoryReadValueID{{NodeID: g.encryption, DataEncoding: &ua.QualifiedName{}}}, &ua.ReadEventDetails{
+				NumValuesPerNode: 1, EndTime: time.Now(), Filter: &ua.EventFilter{
+					SelectClauses: []*ua.SimpleAttributeOperand{{TypeDefinitionID: nid(id.BaseEventType), BrowsePath: []*ua.QualifiedName{{Name: "EventId"}}, AttributeID: ua.AttributeIDValue}},
+					WhereClause:   &ua.ContentFilter{}}})
+			require.NoError(t, err)
+			st := res.Results[0].StatusCode
+			if st == ua.StatusBadHistoryOperationUnsupported {
+				return ua.StatusOK // the next check: it has no events
+			}
+			return st
 		}},
 		{"RoleSet AddRole", func(t *testing.T, c *opcua.Client, unique string) ua.StatusCode {
 			_, err := uamethod.CallRoleSetTypeAddRole(ctx, c, nid(id.ServerServerCapabilitiesRoleSet), nid(id.ServerServerCapabilitiesRoleSetAddRole), &uamethod.RoleSetTypeAddRoleInput{RoleName: unique})
