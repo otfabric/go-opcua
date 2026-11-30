@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -341,14 +342,97 @@ func (p *PubSub) sendActionAnnouncements(ctx context.Context, c *connection, gen
 	}
 }
 
-// actionWaiter is a DiscoverAction waiting for the ActionMetaData of a
-// writer of a Responder.
-type actionWaiter struct {
+// discoveryWaiter is a call waiting for an announcement: of the ActionMetaData
+// of a writer of a Responder (DiscoverAction: ch, dswid) or of the
+// PubSubConnections of a Publisher (DiscoverConnections: conns).
+type discoveryWaiter struct {
 	pub     message.PublisherID
-	dswid   uint16
 	mode    ua.MessageSecurityMode
 	groupID string
+	dswid   uint16
 	ch      chan *ActionMetaData
+	conns   *connectionWaiter
+}
+
+// probedPublisher checks the PublisherId and the security of a discovery call.
+func probedPublisher(what string, id any, m ua.MessageSecurityMode, groupID string) (message.PublisherID, ua.MessageSecurityMode, error) {
+	pv, err := PublisherIDVariant(id)
+	if err != nil {
+		return message.PublisherID{}, 0, fmt.Errorf("pubsub: %s: %w: %w", what, err, ua.StatusBadInvalidArgument)
+	}
+	pub, ok, _ := publisherIDOf(pv)
+	if !ok {
+		return pub, 0, fmt.Errorf("pubsub: %s needs a PublisherId: %w", what, ua.StatusBadInvalidArgument)
+	}
+	mode := securityMode(m)
+	if mode > ua.MessageSecurityModeSignAndEncrypt || (mode > ua.MessageSecurityModeNone && groupID == "") {
+		return pub, 0, fmt.Errorf("pubsub: %s: SecurityMode %v needs a SecurityGroupId: %w", what, m, ua.StatusBadInvalidArgument)
+	}
+	return pub, mode, nil
+}
+
+// runningConnection returns the running connection of that name. p.mu is held.
+func (p *PubSub) runningConnection(name string) (*connection, error) {
+	if p.closed {
+		return nil, ErrClosed
+	}
+	var c *connection
+	for _, x := range p.conns {
+		if x.name == name {
+			c = x
+		}
+	}
+	switch {
+	case c == nil:
+		return nil, fmt.Errorf("pubsub: no connection %q: %w", name, ua.StatusBadNotFound)
+	case c.cancel == nil || c.tc == nil:
+		return nil, fmt.Errorf("pubsub: connection %q is not running: %w", name, ua.StatusBadInvalidState)
+	}
+	return c, nil
+}
+
+// addWaiter registers a waiter, which listens on a topic of the connection ("":
+// its address) if subscribe. The returned function removes it. p.mu is held.
+func (p *PubSub) addWaiter(c *connection, w *discoveryWaiter, topic string, subscribe bool) func() {
+	c.act.init()
+	c.act.waiters[w] = struct{}{}
+	if subscribe {
+		c.act.listen[topic]++
+		p.updateTopics(c)
+	}
+	gen := c.gen
+	return func() {
+		p.lock()
+		defer p.unlock()
+		if c.gen != gen {
+			return
+		}
+		delete(c.act.waiters, w)
+		if len(c.act.waiters) == 0 {
+			c.act.reasm = nil
+		}
+		if subscribe {
+			if c.act.listen[topic]--; c.act.listen[topic] <= 0 {
+				delete(c.act.listen, topic)
+			}
+			p.updateTopics(c)
+		}
+	}
+}
+
+// discoveryError is the error of a discovery call that ended with err; missing
+// says what did not arrive.
+func (p *PubSub) discoveryError(ctx context.Context, err error, missing string) error {
+	if p.isClosed() {
+		return ErrClosed
+	}
+	if ctx.Err() != nil && !errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return ctx.Err()
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("pubsub: %s: %w", missing, ua.StatusBadTimeout)
+	}
+	return err
 }
 
 // DiscoverAction returns the ActionMetaData of the Action writer of a
@@ -362,17 +446,12 @@ type actionWaiter struct {
 // ActionOptions.DefaultTimeout) and fails with Bad_Timeout. Apply the
 // result to the target for [PubSub.CallAction].
 func (p *PubSub) DiscoverAction(ctx context.Context, t ActionTarget) (*ActionMetaData, error) {
-	pv, err := PublisherIDVariant(t.PublisherID)
+	responder, mode, err := probedPublisher("ActionTarget", t.PublisherID, t.SecurityMode, t.SecurityGroupID)
 	if err != nil {
-		return nil, fmt.Errorf("pubsub: ActionTarget: %w: %w", err, ua.StatusBadInvalidArgument)
+		return nil, err
 	}
-	responder, ok, _ := publisherIDOf(pv)
-	if !ok || t.DataSetWriterID == 0 {
-		return nil, fmt.Errorf("pubsub: ActionTarget needs the PublisherId and DataSetWriterId of the Responder: %w", ua.StatusBadInvalidArgument)
-	}
-	mode := securityMode(t.SecurityMode)
-	if mode > ua.MessageSecurityModeSignAndEncrypt || (mode > ua.MessageSecurityModeNone && t.SecurityGroupID == "") {
-		return nil, fmt.Errorf("pubsub: ActionTarget: SecurityMode %v needs a SecurityGroupId: %w", t.SecurityMode, ua.StatusBadInvalidArgument)
+	if t.DataSetWriterID == 0 {
+		return nil, fmt.Errorf("pubsub: ActionTarget needs the DataSetWriterId of the Responder: %w", ua.StatusBadInvalidArgument)
 	}
 	timeout := t.Timeout
 	if timeout <= 0 {
@@ -383,24 +462,11 @@ func (p *PubSub) DiscoverAction(ctx context.Context, t ActionTarget) (*ActionMet
 	}
 
 	p.lock()
-	if p.closed {
-		p.unlock()
-		return nil, ErrClosed
-	}
-	var c *connection
-	for _, x := range p.conns {
-		if x.name == t.Connection {
-			c = x
-		}
-	}
+	c, setupErr := p.runningConnection(t.Connection)
 	listen := ""
 	var probeOn transport.Connection
-	var setupErr error
 	switch {
-	case c == nil:
-		setupErr = fmt.Errorf("pubsub: no connection %q: %w", t.Connection, ua.StatusBadNotFound)
-	case c.cancel == nil || c.tc == nil:
-		setupErr = fmt.Errorf("pubsub: connection %q is not running: %w", c.name, ua.StatusBadInvalidState)
+	case setupErr != nil:
 	case c.broker:
 		listen = t.MetaDataAddress
 		if listen == "" {
@@ -418,47 +484,17 @@ func (p *PubSub) DiscoverAction(ctx context.Context, t ActionTarget) (*ActionMet
 		p.unlock()
 		return nil, setupErr
 	}
-	wt := &actionWaiter{pub: responder, dswid: t.DataSetWriterID, mode: mode, groupID: t.SecurityGroupID, ch: make(chan *ActionMetaData, 1)}
-	c.act.init()
-	c.act.waiters[wt] = struct{}{}
+	wt := &discoveryWaiter{pub: responder, dswid: t.DataSetWriterID, mode: mode, groupID: t.SecurityGroupID, ch: make(chan *ActionMetaData, 1)}
 	subscribe := c.broker || probeOn == c.tc
-	if subscribe {
-		c.act.listen[listen]++
-		p.updateTopics(c)
-	}
+	remove := p.addWaiter(c, wt, listen, subscribe)
 	gen, seq := c.gen, c.topicsSeq
 	p.unlock()
-	defer func() {
-		p.lock()
-		defer p.unlock()
-		if c.gen != gen {
-			return
-		}
-		delete(c.act.waiters, wt)
-		if len(c.act.waiters) == 0 {
-			c.act.reasm = nil
-		}
-		if subscribe {
-			if c.act.listen[listen]--; c.act.listen[listen] <= 0 {
-				delete(c.act.listen, listen)
-			}
-			p.updateTopics(c)
-		}
-	}()
+	defer remove()
 
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	fail := func(err error) (*ActionMetaData, error) {
-		if p.isClosed() {
-			return nil, ErrClosed
-		}
-		if ctx.Err() != nil && !errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return nil, ctx.Err()
-		}
-		if errors.Is(err, context.DeadlineExceeded) {
-			return nil, fmt.Errorf("pubsub: no ActionMetaData of writer %d of %v: %w", t.DataSetWriterID, responder, ua.StatusBadTimeout)
-		}
-		return nil, err
+		return nil, p.discoveryError(ctx, err, fmt.Sprintf("no ActionMetaData of writer %d of %v", t.DataSetWriterID, responder))
 	}
 	if subscribe {
 		if err := p.waitSubscribed(cctx, c, gen, seq, listen); err != nil {
@@ -512,10 +548,10 @@ func (p *PubSub) DiscoverAction(ctx context.Context, t ActionTarget) (*ActionMet
 	}
 }
 
-// isActionMetaData tells whether a message may be an ActionMetaData
-// message: a JSON "ua-action-metadata" message or a UADP discovery
+// isAnnouncement tells whether a message may be one that a discoveryWaiter
+// waits for: a JSON "ua-action-metadata" message or a UADP discovery
 // announcement (whose type may be encrypted).
-func isActionMetaData(enc encoding, m *transport.Message) bool {
+func isAnnouncement(enc encoding, m *transport.Message) bool {
 	if enc == encJSON {
 		return bytes.Contains(m.Payload, []byte(`"`+jsonmsg.MessageTypeActionMetaData+`"`))
 	}
@@ -523,17 +559,18 @@ func isActionMetaData(enc encoding, m *transport.Message) bool {
 	return err == nil && t == message.NetworkMessageDiscoveryResponse
 }
 
-// receiveActionMetaData hands an ActionMetaData message to the
-// DiscoverAction calls waiting for it. It reports whether the message was
+// receiveAnnouncement hands an ActionMetaData message to the DiscoverAction
+// calls waiting for it, and a PubSubConnection announcement to the
+// DiscoverConnections calls. It reports whether the message was
 // one: the others (and every chunk, which a reader may be reassembling)
 // take the regular path.
-func (p *PubSub) receiveActionMetaData(c *connection, gen uint64, enc encoding, m *transport.Message) bool {
+func (p *PubSub) receiveAnnouncement(c *connection, gen uint64, enc encoding, m *transport.Message) bool {
 	p.lock()
 	if c.gen != gen || len(c.act.waiters) == 0 {
 		p.unlock()
 		return false
 	}
-	waiters := make([]*actionWaiter, 0, len(c.act.waiters))
+	waiters := make([]*discoveryWaiter, 0, len(c.act.waiters))
 	for w := range c.act.waiters {
 		waiters = append(waiters, w)
 	}
@@ -549,6 +586,7 @@ func (p *PubSub) receiveActionMetaData(c *connection, gen uint64, enc encoding, 
 		return true
 	}
 	var keyGroup string
+	var tried []string
 	opts := &decodeOptions{}
 	opts.Accept = func(h *message.NetworkMessage) bool {
 		for _, w := range waiters {
@@ -558,8 +596,8 @@ func (p *PubSub) receiveActionMetaData(c *connection, gen uint64, enc encoding, 
 		}
 		return false
 	}
-	// The least security a waiter for the Responder requires, verified
-	// with the keys of the first secured one.
+	// The least security a waiter for the Publisher requires, verified with
+	// the keys of the secured ones in turn.
 	opts.Security = func(h *message.NetworkMessage) (ua.MessageSecurityMode, security.KeySource, error) {
 		mode := ua.MessageSecurityModeInvalid
 		var ks security.KeySource
@@ -570,7 +608,7 @@ func (p *PubSub) receiveActionMetaData(c *connection, gen uint64, enc encoding, 
 			if mode == ua.MessageSecurityModeInvalid || w.mode < mode {
 				mode = w.mode
 			}
-			if w.mode > ua.MessageSecurityModeNone && ks == nil {
+			if w.mode > ua.MessageSecurityModeNone && ks == nil && !slices.Contains(tried, w.groupID) {
 				ks, keyGroup = p.source(w.groupID), w.groupID
 			}
 		}
@@ -578,6 +616,10 @@ func (p *PubSub) receiveActionMetaData(c *connection, gen uint64, enc encoding, 
 	}
 	cd := p.codecs(encUADP)
 	nm, err := cd.Decode(m.Payload, opts)
+	for isSecurityError(err) && keyGroup != "" {
+		tried, keyGroup = append(tried, keyGroup), ""
+		nm, err = cd.Decode(m.Payload, opts)
+	}
 	if err != nil {
 		return false
 	}
@@ -606,6 +648,9 @@ func (p *PubSub) receiveActionMetaData(c *connection, gen uint64, enc encoding, 
 		}
 	}
 	d := nm.Discovery
+	if d != nil && d.Type == message.DiscoveryPubSubConnection {
+		return p.deliverConnections(c, gen, waiters, nm, securityOf(nm), keyGroup) && !chunk
+	}
 	if d == nil || d.Type != message.DiscoveryActionMetaData {
 		return false
 	}
@@ -616,7 +661,7 @@ func (p *PubSub) receiveActionMetaData(c *connection, gen uint64, enc encoding, 
 
 // deliverActionMetaData hands an ActionMetaData to the waiters of its
 // writer whose security it satisfies.
-func (p *PubSub) deliverActionMetaData(c *connection, gen uint64, enc encoding, waiters []*actionWaiter, m *ActionMetaData, got ua.MessageSecurityMode, keyGroup string) {
+func (p *PubSub) deliverActionMetaData(c *connection, gen uint64, enc encoding, waiters []*discoveryWaiter, m *ActionMetaData, got ua.MessageSecurityMode, keyGroup string) {
 	// The sends do not block. They are made under the lock so that a
 	// waiter that reads the counters once it has the ActionMetaData sees
 	// this one counted.

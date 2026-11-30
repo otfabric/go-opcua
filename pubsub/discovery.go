@@ -386,7 +386,8 @@ func (p *PubSub) handleProbe(c *connection, gen uint64, payload []byte, std bool
 }
 
 // markProbeSeen notes a probe for the DataSetMetaData or the DataSetWriter
-// configuration of the readers of a connection: they wait for its announcement instead of probing themselves
+// configuration of the readers of a connection, or for the PubSubConnections a
+// call waits for: they wait for its announcement instead of probing themselves
 // (§7.2.4.6.12.2). A reader's own probe, which comes back on a shared
 // address, does not count. p.mu is held.
 func (p *PubSub) markProbeSeen(c *connection, nm *message.NetworkMessage, now time.Time) {
@@ -395,6 +396,10 @@ func (p *PubSub) markProbeSeen(c *connection, nm *message.NetworkMessage, now ti
 		return
 	}
 	hasPub := req.Layout == message.DiscoveryLayoutSpec && nm.UADPMask&ua.UADPNetworkMessageContentMaskPublisherID != 0
+	if req.InformationType == message.InformationPubSubConnections {
+		p.connectionProbeSeen(c, nm, hasPub, now)
+		return
+	}
 	for _, g := range c.rgs {
 		for _, r := range g.readers {
 			if !r.running || !r.hasPub || (hasPub && !samePublisher(nm.PublisherID, r.pub, encUADP)) {

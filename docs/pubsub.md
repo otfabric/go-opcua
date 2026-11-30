@@ -234,8 +234,8 @@ tries again at the `WithRetryInterval`.
 
 A connection with the unicast address of another host as the destination is an
 extension, which other stacks have as well: §7.3.2.3 has `localhost` there and
-the destination in the WriterGroup only. The Address and Topic of a DataSetReader
-are refused.
+the destination in the WriterGroup only. The Topic of a DataSetReader is
+refused.
 
 The Address of a UDP connection, the URL and the NetworkInterface, is unique among
 the connections of a configuration (§7.3.2.1): a second connection to the same
@@ -1309,7 +1309,9 @@ receives from is a `*ConfigError`. A socket receives what is sent to the multica
 group it joined, not to other groups of its port that the host has joined
 (`IP_MULTICAST_ALL` and `IPV6_MULTICAST_ALL` are 0 on Linux). A Topic
 (§6.4.1.6.4) is refused: it is "the unique name of the data stream from the
-Publisher", and no field of a NetworkMessage in a datagram has it.
+Publisher", no field of a NetworkMessage in a datagram has it (§7.3.2), and the
+clause does not say how else a reader selects by it. A reader that ignored it
+would take the messages of other data streams.
 
 Two `QosCategory` values are the same when they are equal after the ASCII
 letters of the scheme and the host of the URI are lower-cased (RFC 3986 §3.1,
@@ -1859,6 +1861,30 @@ stack (`message.DiscoveryLayoutDotNet`).
   have the next GroupVersion. Announcements are taken with the security the reader
   requires of its messages; they have no replay protection, which Part 14
   §7.2.4.4.3.2 has for DataSetMessages.
+- **PubSubConnections.** `DiscoverConnections` asks a Publisher for its
+  PubSubConnections, filtered by TransportProfileUri, and with their WriterGroups
+  and DataSetWriters if wanted (§7.2.4.6.12.4 Table 182), and returns the
+  `PubSubConnectionDataType`s it announces (§7.2.4.6.8):
+
+  ```go
+  conns, err := subscriber.DiscoverConnections(ctx, pubsub.ConnectionProbe{
+      Connection: "sub", PublisherID: uint16(5), IncludeWriterGroups: true,
+  })
+  ```
+
+  The probe follows the rules of those of the readers: a random delay, none while
+  the probe of another subscriber that asks for as much is recent, and a doubling
+  interval. The announcements of the `MinInterval` after the first one (16 at
+  most) are merged by the Name of the PubSubConnection. ReaderGroups and
+  properties, which §7.2.4.6.8 excludes, are removed. `SecurityMode` and
+  `SecurityGroupID` set the least security an announcement needs; which keys one
+  has is not in Part 14, and a Publisher of this library sends it unsecured. Chunks
+  have the limits of `WithChunkReassembly`. The result is data from the network:
+  the runtime configures no component, opens no address and changes no security
+  by it, and its readers do not use it, which no clause asks for. What the
+  ConformanceUnit PubSub Parameters Discovery Extended asks for is the DataTypes
+  "for extended Discovery messages". A Publisher of this library announces the
+  PubSubConnection the probe arrived on, not all of the application.
 
 Set the options with `pubsub.WithDiscovery(pubsub.DiscoveryOptions{...})`;
 `Disabled` turns discovery off. Limits: probes are sent and expected

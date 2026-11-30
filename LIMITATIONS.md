@@ -435,10 +435,9 @@ behaviour you may notice, and the deviations of peers are in
   lists). Nothing is certified by the OPC Foundation.
 
   Of the Part 14 Profiles UDP UADP Periodic Fixed 2022 13 of 14 mandatory
-  ConformanceUnits of the Publisher are evidenced, and 13 of 15 of the
+  ConformanceUnits of the Publisher are evidenced, and 14 of 15 of the
   Subscriber, the others are partial: a QosCategory or DatagramQos is refused
-  on both sides, a Topic of a DataSetReader too; a reader does not use the
-  PubSubConnection announcements.
+  on both sides, a Topic of a DataSetReader too.
 
 ## Verification
 
@@ -569,6 +568,11 @@ behaviour you may notice, and the deviations of peers are in
   Responder look up names (docs/pubsub.md#actions).
 - PubSub DataSetReaders: a Topic in a DatagramDataSetReaderTransportDataType
   (OPC 10000-14 §6.4.1.6.4) is refused, as no field of a datagram has it.
+- PubSub discovery of PubSubConnections (`DiscoverConnections`): UADP on a
+  datagram connection only; what is announced is returned, not applied, and a
+  reader uses none of it. The PubSubConnection announcement of a Publisher
+  carries the connection the probe arrived on, not all of the application, and
+  is not secured (docs/pubsub.md#uadp-discovery).
 - A server whose PubSub configuration has a datagram QoS, or TransportSettings
   the runtime does not execute, does not start
   (`server.WithPubSub`, `server.WithPubSubStore`), although Part 14 prohibits

@@ -721,6 +721,35 @@ func (e *ConfigError) Unwrap() error
 
 Unwrap returns ua.StatusBadConfigurationError.
 
+### type ConnectionProbe
+
+```go
+type ConnectionProbe struct {
+	// Connection is the name of the connection of this runtime whose
+	// discovery channel is used.
+	Connection string
+	// PublisherID is the PublisherId of the Publisher: the default one of the
+	// application for the announcement of its PubSubConnections (§7.2.4.6.2).
+	PublisherID any
+	// TransportProfileURIs selects the PubSubConnections; empty: all.
+	TransportProfileURIs []string
+	// IncludeWriterGroups asks for the WriterGroups, IncludeDataSetWriters for
+	// their DataSetWriters too. The latter "is ignored if IncludeWriterGroups
+	// is false".
+	IncludeWriterGroups   bool
+	IncludeDataSetWriters bool
+	// SecurityMode is the least security an announcement needs, with the keys
+	// of SecurityGroupID. The zero value takes unsecured ones.
+	SecurityMode    ua.MessageSecurityMode
+	SecurityGroupID string
+	// Timeout is how long to wait, by default until the deadline of the
+	// context or 10 seconds.
+	Timeout time.Duration
+}
+```
+
+ConnectionProbe is what [PubSub.DiscoverConnections](#func-pubsub-discoverconnections) asks a Publisher for (Part 14 §7.2.4.6.12.4, Table 182).
+
 ### type Counters
 
 ```go
@@ -1697,6 +1726,18 @@ func (p *PubSub) DiscoverAction(ctx context.Context, t ActionTarget) (*ActionMet
 ```
 
 DiscoverAction returns the ActionMetaData of the Action writer of a Responder addressed by t (Connection, PublisherID, DataSetWriterID and, for UADP, SecurityMode and SecurityGroupID). On a broker it is read from the retained message on t.MetaDataAddress (see [ActionMetaDataTopic](#func-actionmetadatatopic)); on a datagram transport it is probed for on the discovery channel of the connection (its DiscoveryAddress, shared connection address or the default DiscoveryAddress of UDP), where the Responder answers. It waits up to t.Timeout (or the deadline of ctx, or ActionOptions.DefaultTimeout) and fails with Bad\_Timeout. Apply the result to the target for [PubSub.CallAction](#func-pubsub-callaction).
+
+#### func (PubSub) DiscoverConnections
+
+```go
+func (p *PubSub) DiscoverConnections(ctx context.Context, q ConnectionProbe) ([]*ua.PubSubConnectionDataType, error)
+```
+
+DiscoverConnections asks a Publisher for its PubSubConnections on the discovery channel of a UADP datagram connection (its DiscoveryAddress, a shared connection address or the default DiscoveryAddress of UDP) and returns those it announces (Part 14 §7.2.4.6.8): without ReaderGroups and properties, and with the WriterGroups and DataSetWriters only if asked for. It returns none, without an error, if an announcement without PubSubConnections was all that came.
+
+The probe is sent after a random delay of 100 to 500 ms unless another subscriber sent it meanwhile, and repeated at an interval that doubles from MinInterval to MaxProbeInterval (§7.2.4.6.12.2). The announcements of the MinInterval after the first one are merged by the Name of the PubSubConnection, as a Publisher may answer on several; 16 at most. Without one the call fails with Bad\_Timeout.
+
+The result is data from the network, with the security of the ConnectionProbe. The runtime applies nothing of it: no component is configured, no address opened and no security changed. Check it before its use in a configuration.
 
 #### func (PubSub) Enable
 

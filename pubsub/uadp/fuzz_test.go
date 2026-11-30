@@ -26,12 +26,14 @@ func FuzzDecode(f *testing.F) {
 	f.Add(h(f, "01 01 0100 06 01000000 01 0100 06 02000000 01 0100 06 03000000"))
 	f.Add([]byte{0x41, 0x02, 0x01, 0x00, 0x02, 0x00, 0x05, 0x00, 0x03, 0x00, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00})
 	f.Add([]byte{0x91, 0x80, 0x08, 0x01, 0x02, 0x05, 0x00, 0x0a, 0x00})
-	// ActionMetaData and ActionResponder announcements.
+	// ActionMetaData, ActionResponder and PubSubConnection announcements.
 	for _, d := range []*message.Discovery{
 		{Type: message.DiscoveryActionMetaData, DataSetWriterID: 100, ActionTargets: []*ua.ActionTargetDataType{{ActionTargetID: 1, Name: "Add"}},
 			RequestMetaData: &ua.DataSetMetaDataType{Name: "Calc"}, MetaData: &ua.DataSetMetaDataType{Name: "Calc"},
 			ActionMethods: []*ua.ActionMethodDataType{{ObjectID: ua.NewStringNodeID(1, "o"), MethodID: ua.NewStringNodeID(1, "m")}}},
 		{Type: message.DiscoveryActionResponder, Connections: []*ua.PubSubConnectionDataType{{Name: "c", WriterGroups: []*ua.WriterGroupDataType{{Name: "g"}}}}},
+		{Type: message.DiscoveryPubSubConnection, Connections: []*ua.PubSubConnectionDataType{{Name: "c", WriterGroups: []*ua.WriterGroupDataType{{Name: "g", DataSetWriters: []*ua.DataSetWriterDataType{{Name: "w"}}}}}}},
+		{Type: message.DiscoveryPubSubConnection, Layout: message.DiscoveryLayoutDotNet, Connections: []*ua.PubSubConnectionDataType{{Name: "c"}}},
 	} {
 		b, err := Encode(discoveryNM(d), nil)
 		if err != nil {
