@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/reqhandle"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -284,7 +285,8 @@ func (c *Client) decodeResponse(ctx context.Context, v any, resolve bool) {
 	if !c.cfg.dynamicTypes {
 		return
 	}
-	if err := c.decodeDynamic(ctx, v, resolve); err != nil {
+	// Cancel is for the request of the response, not for those of its types.
+	if err := c.decodeDynamic(reqhandle.Without(ctx), v, resolve); err != nil {
 		c.cfg.logger.Debug("dynamic type decoding", "error", err)
 	}
 }

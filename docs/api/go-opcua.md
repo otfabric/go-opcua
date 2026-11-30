@@ -74,10 +74,22 @@ const DefaultMaxPublishRequests = 10
 DefaultMaxPublishRequests is the default of [MaxPublishRequests](#func-maxpublishrequests).
 
 ```go
+const DefaultMaxServersOnNetwork = 1024
+```
+
+DefaultMaxServersOnNetwork is the number of servers a [NetworkBrowser](#type-networkbrowser) keeps by default.
+
+```go
 const DefaultReadMultiChunkSize = 32
 ```
 
 DefaultReadMultiChunkSize is the default max items per Read request when using ReadMulti, to stay under typical server MaxNodesPerRead limits.
+
+```go
+const DefaultServerStateInterval = 5 * time.Second
+```
+
+DefaultServerStateInterval is the interval of [MonitorServerState](#func-monitorserverstate)(0, h).
 
 ```go
 const DefaultWatchInterval = time.Second
@@ -262,6 +274,14 @@ func WithAuditEntryID(ctx context.Context, auditEntryID string) context.Context
 ```
 
 WithAuditEntryID returns a context whose requests carry auditEntryID as the AuditEntryId of their RequestHeader (Part 4 §7.32), unless the request sets one itself. A server reports it as the ClientAuditEntryId of the audit events of the request.
+
+### func WithRequestHandle
+
+```go
+func WithRequestHandle(ctx context.Context) (context.Context, uint32)
+```
+
+WithRequestHandle returns a context whose requests have a requestHandle of their own, and that handle: "This Client defined handle can be used to cancel the request" (OPC 10000-4 §7.32), see [Client.Cancel](#func-client-cancel). No other request of the process has it. Every request sent with the context, or one made from it, has the same handle; make a context for each group of requests to cancel together.
 
 ### func WithSpanContext
 
@@ -470,6 +490,15 @@ type Client struct {
 	// list of cached atomicNamespaces on the server
 	// []string
 
+	// userMu guards resumeUser, and Session.user of the client's session
+	// against the loss of that session (setUser, dropSession).
+
+	// resumeUser is the identity that Impersonate gave the session the
+	// client has lost; a recovery creates the next session with it.
+
+	// renewTokens is closed when Impersonate brings the first
+	// IssuedTokenSource: the token renewal waits for it.
+
 	// monitorOnce ensures only one connection monitor is running
 
 	// opLimits are the OperationLimits of the server, read in the session
@@ -480,6 +509,11 @@ type Client struct {
 	// the endpoint given to SecurityFromEndpoint); CreateSession compares it
 	// with the endpoints of its response. Nil when the client does not know
 	// the list or InsecureSkipDiscoveredEndpointsCheck is set.
+
+	// serverStates are the states of the server read for the connection
+	// monitor (MonitorServerState). serverState is the last one it saw and
+	// returnAt when the server is expected back (WaitForEstimatedReturnTime),
+	// pause what holds back its reconnect; only the monitor uses these.
 
 	// refetched is set while the client uses security information it fetched
 	// again after a security failure and no CreateSession has verified; it
@@ -614,6 +648,16 @@ CallMethod calls a method on a server object.
 This is a convenience wrapper around [Client.Call](#func-client-call) that automatically wraps the variadic args into [ua.Variant](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#Variant) values. For full control over the request, use [Client.Call](#func-client-call) directly.
 
 objectID is the NodeID of the object that owns the method. methodID is the NodeID of the method to call.
+
+#### func (Client) Cancel
+
+```go
+func (c *Client) Cancel(ctx context.Context, requestHandle uint32) (cancelCount uint32, err error)
+```
+
+Cancel asks the server to cancel the outstanding requests of the session with the handle requestHandle (OPC 10000-4 §5.7.5), from [WithRequestHandle](#func-withrequesthandle), and returns how many it cancelled. A request that is cancelled fails with ua.StatusBadRequestCancelledByClient, for which the client does not retry it ([RetryPolicy](#type-retrypolicy)). A request the server has answered already, or that it has not received, is not cancelled, and a server need not be able to cancel every request: a count of 0 is no error.
+
+The end of the context of a request is something else: it ends the wait for the response, and the server goes on. To cancel a request whose context may end, call Cancel with another context.
 
 #### func (Client) Close
 
@@ -933,6 +977,22 @@ func (c *Client) HistoryUpdateStructureData(ctx context.Context, details ...*ua.
 ```
 
 HistoryUpdateStructureData sends a HistoryUpdate with UpdateStructureDataDetails (Part 11 §6.9.3): it inserts, replaces, updates or removes structured history, such as the Annotations of a node.
+
+#### func (Client) Impersonate
+
+```go
+func (c *Client) Impersonate(ctx context.Context, auth ...Option) error
+```
+
+Impersonate changes the identity of the user of the client's session with an ActivateSession (Part 4 §5.7.3.1). The session, its subscriptions and the secure channel stay. The options are those that set the identity of a [NewClient](#func-newclient): [AuthAnonymous](#func-authanonymous), [AuthUsername](#func-authusername), [AuthCertificate](#func-authcertificate) with [AuthPrivateKey](#func-authprivatekey) or [AuthPrivateKeySigner](#func-authprivatekeysigner), [AuthIssuedToken](#func-authissuedtoken), [AuthIssuedTokenSource](#func-authissuedtokensource) and [AuthPolicyID](#func-authpolicyid). Other options are an error.
+
+The UserTokenPolicy is the first one for the kind of identity among the endpoints of the CreateSession response that have the security policy and mode of the secure channel, as with [SecurityFromEndpoint](#func-securityfromendpoint), or the one named by AuthPolicyID. Impersonate fails with Bad\_IdentityTokenRejected, without a request, when the server offers none.
+
+The new identity is the one the client activates from then on: for a reconnect, also one that has to create a new session, and for the renewal of its issued token. A session that the application creates itself has the identity of its own configuration.
+
+When the server refuses the new identity, the error is its StatusCode and the session keeps the one it has. When there is no usable response, because the connection was lost, ctx ended or the request timed out, the client does not know which of the two the session has: it handles the connection as lost and goes back, in the reconnect, to the identity it had. Impersonate returns the error in that case too. Without [AutoReconnect](#func-autoreconnect) the client is closed then, and one without [Client.Connect](#func-client-connect) has to close the session itself.
+
+A server may interrupt the subscriptions of the session, and evaluates the permissions of the monitored items again (Part 4 §5.7.3.1).
 
 #### func (Client) LoadDataTypes
 
@@ -1820,6 +1880,12 @@ type Config struct {
 	// keepAlive is the SessionKeepAlive interval (0: half the revised
 	// session timeout), and keepAliveOff is set by SessionKeepAlive(0).
 
+	// serverStateInterval is the MonitorServerState interval, 0 without the
+	// option, and serverStateFunc its handler.
+
+	// returnTimeLimit is the limit of WaitForEstimatedReturnTime, 0 without
+	// the option.
+
 	// applicationURI is the URI of the ApplicationURI option, and
 	// defaultCert the files of WithDefaultCertificate.
 
@@ -1981,6 +2047,67 @@ type IssuedTokenSource func(ctx context.Context) (tokenData []byte, expires time
 IssuedTokenSource returns a token of an Authorization Service, as that issued it (for a JWT the bytes of its text), and the time it expires; the zero time for a token the client is not to renew.
 
 The client calls it from a goroutine of its own, one call at a time. ctx ends when the client no longer waits for the result; a source that returns later holds up the next call. It may return a token it returned before.
+
+### type NetworkBrowser
+
+```go
+type NetworkBrowser struct {
+
+	// servers is the table, in the order of the RecordIDs. The elements are
+	// not changed: a changed server is a new element.
+
+}
+```
+
+NetworkBrowser finds the OPC UA servers that announce themselves with mDNS on the local network, for a client without a Local Discovery Server with the MulticastExtension to ask ([FindServersOnNetwork](#func-findserversonnetwork)): "These Clients can support an mDNS Responder which understands how OPC UA concepts are mapped to mDNS messages and maintains the same table of Servers as maintained by the LDS-ME" (Part 12 §4.3.4).
+
+Anyone on the network can announce anything: a discovery URL found here is a hint, and the security of the connection is that of its certificates.
+
+#### func NewNetworkBrowser
+
+```go
+func NewNetworkBrowser(cfg NetworkBrowserConfig) (*NetworkBrowser, error)
+```
+
+NewNetworkBrowser starts to browse the local network. It uses UDP port 5353, which it shares with a system responder such as Avahi or Bonjour, and needs no system service. The application closes the browser.
+
+#### func (NetworkBrowser) Close
+
+```go
+func (b *NetworkBrowser) Close() error
+```
+
+Close stops the browser and closes its sockets. It is safe to call more than once.
+
+#### func (NetworkBrowser) Servers
+
+```go
+func (b *NetworkBrowser) Servers(capabilities ...string) []*ua.ServerOnNetwork
+```
+
+Servers returns the servers found so far that have every one of the capabilities (Part 12 Annex D, e.g. "DA"), in the order they were found. A server is usually found within a second, and gone when it says so or its records expire.
+
+ServerName is the name of the mDNS service instance. A server with a DiscoveryUrl for opc.tcp and one for opc.wss is there twice.
+
+### type NetworkBrowserConfig
+
+```go
+type NetworkBrowserConfig struct {
+	// Interfaces restricts mDNS to the network interfaces with these names,
+	// e.g. "eth0". By default every interface that is up and multicast
+	// capable is used, except loopback and point-to-point interfaces.
+	Interfaces []string
+	// IPv4Only keeps mDNS off IPv6 (ff02::fb).
+	IPv4Only bool
+	// MaxServers bounds the table (0: DefaultMaxServersOnNetwork). Servers
+	// announced beyond it are ignored until others disappear.
+	MaxServers int
+	// Logger receives diagnostics. Nil disables logging.
+	Logger *slog.Logger
+}
+```
+
+NetworkBrowserConfig configures a [NetworkBrowser](#type-networkbrowser). The zero value is valid.
 
 ### type Node
 
@@ -2529,6 +2656,20 @@ MaxPublishRequests sets the largest number of Publish requests the client keeps 
 
 The client supplies "a sufficient number of Publish requests to the Server so that Notifications can be sent whenever a publish timer expires" (the ConformanceUnit Subscription Client Basic of OPC 10000-7; Subscription Client Publish Multiple: "Send multiple Publish Service requests to assure that the Server is always able to send Notifications"). It keeps one Publish request per Subscription outstanding, and one more for the response on its way back ("the Client may wish to pipeline Publish requests", OPC 10000-4 §5.14.5.1), but no more than n. A server that answers Bad\_TooManyPublishRequests gets fewer for the rest of the session: "it shall not issue another Publish request before one of its outstanding Publish requests is returned from the Server" (§5.14.5.1). MaxPublishRequests(1) keeps one Publish request outstanding, whatever the number of Subscriptions.
 
+#### func MonitorServerState
+
+```go
+func MonitorServerState(interval time.Duration, h func(ServerStateEvent)) Option
+```
+
+MonitorServerState has a connected client read the ServerStatus (i=2256) and the EstimatedReturnTime (i=12885) every interval, from Connect to Close, and act on its State. An interval of 0 is DefaultServerStateInterval, a negative one is an error. Without the option the client does not act on the state of the server.
+
+The handler h, which may be nil, is called when the state differs from the one read before, at first from Running. The connection monitor runs it, and waits for it: it may call [Client.Close](#func-client-close).
+
+A client that reads the state Shutdown disconnects once the handler returns: "This ServerState is intended as an indication to Clients connected to the Server to orderly disconnect from the Server before the Server completes the shut down" (OPC 10000-5 §12.6). It goes to Disconnected, closes its session and its secure channel and, without [AutoReconnect](#func-autoreconnect), goes to Closed. With AutoReconnect it reconnects after SecondsTillShutdown (five minutes at most, the [ReconnectInterval](#func-reconnectinterval) at least), then less and less often, up to every 30 s ("slow retry logic", OPC 10000-5 §6.3.1), with a new session to which it has its subscriptions transferred or in which it creates them again. A server that still is in Shutdown then is left again.
+
+In any other state, Failed included, the client stays connected: the handler tells the application. A read that gets no response within the [RequestTimeout](#func-requesttimeout), or Bad\_SessionClosed, is handled as a lost connection, as that of [SessionKeepAlive](#func-sessionkeepalive).
+
 #### func OnUntrustedCertificate
 
 ```go
@@ -2806,6 +2947,18 @@ TrustedCertificates adds the CA or self-signed certificates a server certificate
 
 Use this to trust self-signed server certificates or private CAs without disabling all validation via InsecureSkipVerify. Parse certificates with Brainpool or Ed448 keys, which crypto/x509 rejects, with uapolicy.ParseCertificate.
 
+#### func WaitForEstimatedReturnTime
+
+```go
+func WaitForEstimatedReturnTime(limit time.Duration) Option
+```
+
+WaitForEstimatedReturnTime makes the reconnect of a client wait for the EstimatedReturnTime of the server: "A Client that observes a shutdown or a ServiceLevel of 0 should either wait until after this time to attempt to reconnect to this Server or enter into slow retry logic" (OPC 10000-5 §6.3.1). It includes [MonitorServerState](#func-monitorserverstate), with DefaultServerStateInterval unless that option sets another one, and needs [AutoReconnect](#func-autoreconnect).
+
+A client that leaves a server in the state Shutdown, or loses the connection to a server whose EstimatedReturnTime it has read and which is still to come, attempts to reconnect after that time, but after limit at the latest, then less and less often as with MonitorServerState. The client counts the time to wait from the CurrentTime of the server, whose clock may differ from its own. A server that still is in Shutdown may have extended the time, and is left until the new one.
+
+Without an EstimatedReturnTime, a null one or one in the past, the client reconnects as it does without the option. A limit that is not positive is an error.
+
 #### func WithConnStateChan
 
 ```go
@@ -3016,6 +3169,23 @@ ReverseServerURI makes the client accept a reverse connection only from the serv
 
 It is required to tell servers apart when several of them connect to the same listener (see [ReverseConnectListener](#func-reverseconnectlistener)) and recommended otherwise. Note that the announcement alone proves nothing: see [ReverseConnect](#func-reverseconnect).
 
+### type ServerStateEvent
+
+```go
+type ServerStateEvent struct {
+	// Status is the ServerStatus. SecondsTillShutdown and ShutdownReason
+	// are relevant in the state Shutdown only (Part 5 §12.10).
+	Status *ua.ServerStatusDataType
+	// EstimatedReturnTime "indicates the time at which the Server is
+	// expected to have a ServerStatus.State of RUNNING_0" (Part 5 §6.3.1),
+	// by the clock of the server (Status.CurrentTime); zero when the server
+	// does not tell.
+	EstimatedReturnTime time.Time
+}
+```
+
+ServerStateEvent is a state of the server a client with [MonitorServerState](#func-monitorserverstate) read.
+
 ### type ServersChange
 
 ```go
@@ -3086,9 +3256,14 @@ type Session struct {
 
 	// revisedTimeout is the actual maximum time that a Session shall remain open without activity.
 
+	// ephemeralKeyPolicy is the security policy of serverEphemeralKey.
+
 	// tokenSource is where the tokens of the session come from, nil without
 	// an IssuedTokenSource. renewal is the token the session was activated
 	// with and when to ask for the next one.
+
+	// user is the identity that Impersonate gave the session, nil for the
+	// one it was created with (cfg, tokenSource).
 
 }
 ```

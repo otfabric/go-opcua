@@ -172,6 +172,9 @@ Errors: [ERRORS.md](ERRORS.md). Observability: [OBSERVABILITY.md](OBSERVABILITY.
 func (c *Client) CreateSession(ctx context.Context, cfg *uasc.SessionConfig) (*Session, error)
 func (c *Client) ActivateSession(ctx context.Context, s *Session) error
 func (c *Client) CloseSession(ctx context.Context) error
+func WithRequestHandle(ctx context.Context) (context.Context, uint32) // a requestHandle for the requests sent with the context
+func (c *Client) Cancel(ctx context.Context, requestHandle uint32) (cancelCount uint32, err error) // Part 4 §5.7.5
+func (c *Client) Impersonate(ctx context.Context, auth ...Option) error // another user of the session, Part 4 §5.7.3.1
 func (c *Client) DetachSession(ctx context.Context) (*Session, error)
 func (c *Client) Session() *Session
 func (c *Client) SecureChannel() *uasc.SecureChannel
@@ -862,6 +865,10 @@ func WithMetrics(m ClientMetrics) Option
 ```go
 func FindServers(ctx context.Context, endpoint string, opts ...Option) ([]*ua.ApplicationDescription, error)
 func FindServersOnNetwork(ctx context.Context, endpoint string, opts ...Option) ([]*ua.ServerOnNetwork, error)
+
+func NewNetworkBrowser(cfg NetworkBrowserConfig) (*NetworkBrowser, error) // mDNS, without a discovery server (Part 12 §4.3.4)
+func (b *NetworkBrowser) Servers(capabilities ...string) []*ua.ServerOnNetwork
+func (b *NetworkBrowser) Close() error
 func GetEndpoints(ctx context.Context, endpoint string, opts ...Option) ([]*ua.EndpointDescription, error)
 
 const DiscoveryPort = 4840
@@ -977,6 +984,8 @@ All option functions return `Option` and are passed to `NewClient`:
 | `SessionTimeout(d time.Duration)` | Session timeout |
 | `MaxPublishRequests(n int)` | Largest number of Publish requests the client keeps outstanding (default `DefaultMaxPublishRequests`, 10): one per Subscription and one more, fewer after `Bad_TooManyPublishRequests` in the session (Part 4 §5.14.5.1); `MaxPublishRequests(1)` keeps one; below 1 is an error |
 | `SessionKeepAlive(d time.Duration)` | Idle time after which a connected client reads the State of the ServerStatus (`i=2259`) to keep its session open (Part 4 §5.7.2.1, §6.7). Default: half the revised session timeout; an interval at or above it is replaced by half of it; `0` turns it off; negative is an error. A keep-alive without response within the `RequestTimeout`, or answered with `Bad_SessionClosed`, is handled as a lost connection (`Disconnected`, then recovery with `AutoReconnect`); see [docs/client-guide.md](docs/client-guide.md#session-keep-alive) |
+| `MonitorServerState(interval time.Duration, h func(ServerStateEvent))` | A connected client reads the ServerStatus (`i=2256`) every interval (0: `DefaultServerStateInterval`, 5 s), calls h when the State changes and disconnects from a server in Shutdown (OPC 10000-5 §12.6), with `AutoReconnect` to come back with slow retry logic (§6.3.1). Off by default; see [docs/client-guide.md](docs/client-guide.md#server-state) |
+| `WaitForEstimatedReturnTime(limit time.Duration)` | The reconnect waits for the EstimatedReturnTime of the server (`i=12885`, OPC 10000-5 §6.3.1), `limit` at most (not positive is an error); includes `MonitorServerState`. Off by default; see [docs/client-guide.md](docs/client-guide.md#server-state) |
 | `SkipNamespaceUpdate()` | Skip automatic namespace table update on connect |
 | `Certificate(cert []byte)` | Client application certificate (DER) |
 | `CertificateFile(filename string)` | Load client application certificate from file |

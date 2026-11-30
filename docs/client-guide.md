@@ -8,8 +8,8 @@
 
 | Service Set | Client Methods | Status |
 |-------------|---------------|--------|
-| **Discovery** | `GetEndpoints`, `FindServers`, `FindServersWithFilter`, `FindServersOnNetwork`, `FindServersOnNetworkWithFilter`, `RegisterServer`, `RegisterServer2`, `DiscoverServers`, `WatchServers`, `WatchEndpoints` | Fully implemented |
-| **Session** | Automatic via `Connect` / `Close` | Fully implemented |
+| **Discovery** | `GetEndpoints`, `FindServers`, `FindServersWithFilter`, `FindServersOnNetwork`, `FindServersOnNetworkWithFilter`, `RegisterServer`, `RegisterServer2`, `DiscoverServers`, `WatchServers`, `WatchEndpoints`, `NewNetworkBrowser` | Fully implemented |
+| **Session** | Automatic via `Connect` / `Close`; `Cancel`, `Impersonate` | Fully implemented |
 | **Attribute** | `Read`, `ReadValue`, `Write`, `WriteValue` | Fully implemented (`IndexRange`, `TimestampsToReturn`) |
 | **Attribute (History)** | `HistoryReadRawModified`, `HistoryReadProcessed`, `HistoryReadAtTime`, `HistoryReadEvent`, `HistoryReleaseContinuationPoints`, `HistoryUpdateData`, `HistoryUpdateEvents`, `HistoryDeleteRawModified`, `HistoryDeleteAtTime`, `HistoryDeleteEvents`; Annotations: `HistoryReadAnnotations`, `HistoryUpdateStructureData`, `ReadAnnotations`, `UpdateAnnotations` | Fully implemented (server-dependent; go-opcua default `*Historian` covers raw/modified/at-time/processed and events + update/delete) |
 | **Browse** | `Browse`, `BrowseNext` | Fully implemented (`ResultMask`, continuation release) |
@@ -347,6 +347,28 @@ A discovered server is connected to through one of its discovery URLs:
 server found with mDNS carries a `.local` host name, which the client machine
 must be able to resolve.
 
+**Without a discovery server.** A client that has no LDS with the multicast
+extension to ask finds the servers that announce themselves with mDNS itself
+(Part 12 §4.3.4, Annex C):
+
+```go
+b, err := opcua.NewNetworkBrowser(opcua.NetworkBrowserConfig{Interfaces: []string{"eth0"}})
+if err != nil {
+    log.Fatal(err)
+}
+defer b.Close()
+time.Sleep(time.Second)
+for _, s := range b.Servers("DA") { // every capability given; none for all servers
+    fmt.Println(s.ServerName, s.DiscoveryURL, s.ServerCapabilities)
+}
+```
+
+`Servers` returns the table as it is at that time: opc.tcp and opc.wss
+DiscoveryUrls, at most `MaxServers` (1024). Nothing browses the network unless
+an application creates a browser. The limits of the server's mDNS apply
+(UDP port 5353, the local network segment, no authentication: see
+[security.md](security.md#multicast-discovery-mdns)).
+
 **Registering a server.** `RegisterServer` and `RegisterServer2` register a
 server with the discovery server, renew its registration and
 (`IsOnline: false`) remove it:
@@ -487,6 +509,8 @@ if _, err := c.Read(ctx, req); err != nil {
 | `ReconnectInterval(d)` | Time between reconnect attempts |
 | `SessionTimeout(d)` | Session timeout duration |
 | `SessionKeepAlive(d)` | Idle time after which the client sends a keep-alive Read (default: half the revised session timeout; `0` turns it off), see [Session keep-alive](#session-keep-alive) |
+| `MonitorServerState(d, handler)` | Read the ServerStatus every `d`, report state changes and disconnect from a server that shuts down, see [Server state](#server-state) |
+| `WaitForEstimatedReturnTime(limit)` | Reconnect after the EstimatedReturnTime of the server, see [Server state](#server-state) |
 | `ApplicationURI(uri)` | Application URI (auto-read from cert if provided) |
 | `WithDefaultCertificate(certFile, keyFile)` | Certificate and key from these files, created on the first start ([security.md](security.md#default-certificate)) |
 | `ApplicationName(name)` | Application name |
@@ -1596,6 +1620,103 @@ c, _ := opcua.NewClient(endpoint,
 Neither clause says when a client sends such a request or what it does when
 one fails; half the revised timeout and the handling of a failure are this
 client's design.
+
+### Server state
+
+`MonitorServerState(interval, handler)`, off by default, has a connected
+client read the ServerStatus (`i=2256`) every interval (0: 5 s) and tell the
+application when its State changes:
+
+```go
+c, _ := opcua.NewClient(endpoint,
+    opcua.MonitorServerState(5*time.Second, func(ev opcua.ServerStateEvent) {
+        log.Printf("server state %v: %v", ev.Status.State, ev.Status.ShutdownReason)
+    }),
+)
+```
+
+In the state Shutdown the client disconnects ("This ServerState is intended
+as an indication to Clients connected to the Server to orderly disconnect
+from the Server before the Server completes the shut down", Part 5 §12.6):
+when the handler returns it goes to `Disconnected` and closes its session and
+its secure channel.
+
+- Without `AutoReconnect` it goes to `Closed`.
+- With `AutoReconnect` it waits for SecondsTillShutdown (five minutes at
+  most, the `ReconnectInterval` at least) and reconnects with a new session,
+  to which it has its subscriptions transferred, or in which it creates them
+  again. The wait between the attempts doubles, up to 30 s ("slow retry
+  logic", Part 5 §6.3.1), until it is connected again; a server it finds
+  still in Shutdown it leaves again, without going to `Connected`.
+- In every other state, Failed included, it stays connected; the handler is
+  told. "The recovery procedure from this situation is vendor-specific"
+  (Part 5 §12.6).
+- `WaitForEstimatedReturnTime(limit)`, off by default as well, makes the
+  reconnect wait for the EstimatedReturnTime of the server (`i=12885`, Part 5
+  §6.3.1), but no longer than the limit: after the client has left a server
+  in Shutdown, and after a connection to a server that had announced such a
+  time is lost. It counts the time from the CurrentTime of the server. It
+  includes `MonitorServerState`, every 5 s unless that option is given. A
+  server still in Shutdown then, whose time was extended, is left until the
+  new one. Without a time, or after it, the client retries as above.
+- The handler runs in the connection monitor, one call at a time, and may
+  call `Close`. A read without a response is a lost connection, as a
+  keep-alive is.
+
+### Cancelling a request
+
+The end of the context of a call ends the wait for its response only: the
+server goes on with the request. `Cancel` asks the server to cancel it, by
+its requestHandle (Part 4 §5.7.5):
+
+```go
+readCtx, handle := opcua.WithRequestHandle(ctx)
+go func() { values, err = c.ReadHistory(readCtx, nodeID, start, end, 0) }()
+// ...
+n, err := c.Cancel(ctx, handle) // the number of requests the server cancelled
+```
+
+Every request sent with the context, or one made from it, has the handle, and
+all of them that are outstanding are cancelled; no other request has it. A
+request that is cancelled fails with `ua.StatusBadRequestCancelledByClient`
+and is not retried by the `RetryPolicy`. A server need not be able to cancel
+every request (a go-opcua server cancels Publish requests only, as it answers
+every other request before it reads the next one of the session): a count of
+0 is no error.
+
+### Changing the user
+
+`Impersonate` gives the session another user identity (ActivateSession, Part 4
+§5.7.3.1). The session, its subscriptions and the secure channel stay:
+
+```go
+err := c.Impersonate(ctx, opcua.AuthUsername("bob", password))
+```
+
+It takes the options that set the identity of `NewClient` (`AuthAnonymous`,
+`AuthUsername`, `AuthCertificate` with its key, `AuthIssuedToken`,
+`AuthIssuedTokenSource`, `AuthPolicyID`) and no other. The UserTokenPolicy
+comes from the endpoints of the CreateSession response that have the security
+of the channel; without one for that kind of identity the call fails with
+`ua.StatusBadIdentityTokenRejected`. Passwords and tokens are protected and
+certificates sign as they do at `Connect`, with the same checks.
+
+- A reconnect activates the new identity, in a new session too, and the token
+  of an `AuthIssuedTokenSource` is renewed. A client does not fall back to the
+  identity it was configured with. A session the application creates with
+  `CreateSession` has the identity of its own configuration.
+- When the server refuses the new identity, the call returns its StatusCode
+  and the session keeps the one it has.
+- Without a response the client cannot tell which identity the session has. It
+  handles the connection as lost and the reconnect activates the one the
+  session had; a client without `AutoReconnect` closes. The call returns the
+  error. This includes the end of its context while it waits.
+- A server evaluates the permissions of the monitored items again and may
+  interrupt subscriptions. Whether it lets a session change its user at all is
+  up to it (`ua.StatusBadIdentityChangeNotSupported`).
+- A password or a token that an ECC policy protects needs an ephemeral key of
+  the server. A session without one is first activated once more as it is, to
+  get the key (Part 6 §6.8.2).
 
 ### Session Transfer
 

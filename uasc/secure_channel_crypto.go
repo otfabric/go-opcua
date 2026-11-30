@@ -151,6 +151,11 @@ func (s *SecureChannel) checkClearSecret() error {
 // The security policy for the SecureChannel is used if policyURI value is null or empty
 // https://reference.opcfoundation.org/Core/Part4/v105/docs/7.41
 func (s *SecureChannel) NewUserTokenSignature(policyURI string, cert, nonce []byte) ([]byte, string, error) {
+	return s.userTokenSignature(s.cfg.userKey(), policyURI, cert, nonce)
+}
+
+// userTokenSignature is NewUserTokenSignature with the private key key.
+func (s *SecureChannel) userTokenSignature(key crypto.PrivateKey, policyURI string, cert, nonce []byte) ([]byte, string, error) {
 	if policyURI == "" {
 		policyURI = s.cfg.SecurityPolicyURI
 	}
@@ -167,7 +172,7 @@ func (s *SecureChannel) NewUserTokenSignature(policyURI string, cert, nonce []by
 	}
 
 	// Only the user's key is needed to sign.
-	enc, err := uapolicy.AsymmetricKeys(policyURI, s.cfg.userKey(), nil)
+	enc, err := uapolicy.AsymmetricKeys(policyURI, key, nil)
 	if err != nil {
 		return nil, "", err
 	}

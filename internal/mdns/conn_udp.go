@@ -21,6 +21,7 @@ var (
 var (
 	netInterfaces      = net.Interfaces
 	interfaceAddrs     = (*net.Interface).Addrs
+	interfaceByName    = net.InterfaceByName
 	listenMulticastUDP = net.ListenMulticastUDP
 )
 

@@ -20,6 +20,7 @@ import (
 
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/internal/receipt"
+	"github.com/otfabric/go-opcua/internal/reqhandle"
 	"github.com/otfabric/go-opcua/internal/unreachable"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uapolicy"
@@ -355,6 +356,7 @@ func (s *SecureChannel) sendDirect(ctx context.Context, req ua.Request, authToke
 	if _, err := s.setRequestHeader(req, reqID, authToken, timeout); err != nil {
 		return err
 	}
+	req.Header().RequestHandle = reqhandle.Of(ctx, reqID)
 	body, err := s.direct.encode(ctx, s.cfg, req)
 	if err != nil {
 		return err
@@ -450,10 +452,11 @@ func (s *SecureChannel) exchange(ctx context.Context, reqID uint32, body []byte,
 	if !ok {
 		return nil, fmt.Errorf("%w: %T is not a response", ua.StatusBadUnknownResponse, v)
 	}
-	if hdr := r.Header(); s.direct.ws != nil && hdr != nil && hdr.RequestHandle != reqID && hdr.RequestHandle != 0 {
+	handle := reqhandle.Of(ctx, reqID)
+	if hdr := r.Header(); s.direct.ws != nil && hdr != nil && hdr.RequestHandle != handle && hdr.RequestHandle != 0 {
 		// A WebSocket carries one request at a time, so this is a
 		// server that answered some other request.
-		return nil, fmt.Errorf("%w: response to request %d, sent %d", ua.StatusBadUnknownResponse, hdr.RequestHandle, reqID)
+		return nil, fmt.Errorf("%w: response to request %d, sent %d", ua.StatusBadUnknownResponse, hdr.RequestHandle, handle)
 	}
 	s.cfg.Logger.Debug("direct recv", "request_id", reqID, "type", fmt.Sprintf("%T", r), "bytes", len(b))
 	msg := &MessageBody{RequestID: reqID, body: r}

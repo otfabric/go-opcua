@@ -1792,6 +1792,9 @@ from what others announce. mDNS has no authentication:
   forward and looping compression pointers, and is fuzzed. Packets from
   sources that are not on the local link of the receiving interface are
   dropped (RFC 6762 §11).
+- **Client.** `opcua.NewNetworkBrowser` reads the same announcements. It
+  announces nothing, its table is bounded (`MaxServers`), and a discovery URL in
+  it is a hint as well.
 - **Port.** mDNS uses UDP 5353, shared with Avahi/Bonjour if they run.
 
 ## Connection and Message Limits

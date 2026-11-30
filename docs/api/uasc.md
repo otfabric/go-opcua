@@ -961,6 +961,14 @@ NewSessionUserTokenSignature creates the UserTokenSignature of an ActivateSessio
 
 policyURI is the security policy of the UserTokenPolicy ("" selects the policy of the channel). The other arguments are those of NewActivateSessionSignature.
 
+#### func (SecureChannel) NewSessionUserTokenSignatureWithKey
+
+```go
+func (s *SecureChannel) NewSessionUserTokenSignatureWithKey(key crypto.Signer, policyURI string, serverCertificate, serverNonce, clientNonce []byte) ([]byte, string, error)
+```
+
+NewSessionUserTokenSignatureWithKey is NewSessionUserTokenSignature with key, the private key of a user certificate that is not the one of the configuration of the channel.
+
 #### func (SecureChannel) NewUserTokenSignature
 
 ```go

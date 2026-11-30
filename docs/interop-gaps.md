@@ -74,7 +74,7 @@ on the side of the application that talks to the peer.
 - No EventQueueOverflowEventType; the oldest events are dropped silently. Size event queues generously.
 - A Write with a SourceTimestamp is accepted (`Good`).
 - Under `StatusValueTimestamp`, a timestamp change inside a deadband is reported; a percent deadband without EURange answers `BadDeadbandFilterInvalid` where go-opcua returns `BadMonitoredItemFilterUnsupported`. Treat both as "filter refused".
-- Over SecurityPolicy None, ActivateSession carries a null ServerNonce (open62541 rejects that, go-opcua accepts it).
+- Over SecurityPolicy None, ActivateSession carries a null ServerNonce (open62541 rejects that; go-opcua accepts it where no user token is protected with it).
 - Certificates are trusted by exact match only, no CA chains: put the go-opcua leaf certificate into its trust store.
 - MaxByteStringLength is 65535.
 - JSON is the 1.04 `{"Type":..,"Body":..}` form (go-opcua reads it with `ua.WithJSONForm`); no ECC, LDS, mDNS or PubSub.

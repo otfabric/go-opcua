@@ -19,6 +19,7 @@ import (
 
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/internal/receipt"
+	"github.com/otfabric/go-opcua/internal/reqhandle"
 	"github.com/otfabric/go-opcua/internal/trustlist"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uacp"
@@ -1108,7 +1109,7 @@ func (s *SecureChannel) open(ctx context.Context, instance *channelInstance, req
 	}
 
 	opening.requestedAt = time.Now()
-	return s.sendRequestWithTimeout(ctx, req, reqID, opening, nil, s.cfg.RequestTimeout, func(v ua.Response) error {
+	return s.sendRequestWithTimeout(reqhandle.Without(ctx), req, reqID, opening, nil, s.cfg.RequestTimeout, func(v ua.Response) error {
 		s.cfg.Logger.Debug("handling OpenSecureChannelResponse")
 		resp, ok := v.(*ua.OpenSecureChannelResponse)
 		if !ok {
@@ -1668,6 +1669,7 @@ func (s *SecureChannel) sendAsyncWithTimeout(
 	if err != nil {
 		return fail(err)
 	}
+	req.Header().RequestHandle = reqhandle.Of(ctx, reqID)
 
 	// A request the server cannot take is not sent: the client aborts it
 	// with Bad_RequestTooLarge (Part 6 §7.1.2.4).
