@@ -497,10 +497,9 @@ behaviour you may notice, and the deviations of peers are in
   Structure without a registered Go type in the PubSub configuration of a set
   (OPC 10000-81 §6.16.3.2), as it is not decoded.
 - UAFX structures in JSON and XML (`ua.EncodeJSON`, `ua.EncodeXML`): a field whose
-  DataType is abstract or that allows subtypes is written as the structure, without
-  the TypeId of an ExtensionObject (OPC 10000-6 §5.1.7), which depends on the
-  namespaces of the server; one of an abstract DataType is not decoded
-  (`ConnectionConfigurationSetConf`, `AutomationComponentConfigurationConf`).
+  DataType is abstract or that allows subtypes is decoded from a JSON or XML body
+  only, not from an ExtensionObject with a binary body or, in JSON, one in XML
+  (OPC 10000-6 §5.3.1.16, §5.4.2.16), and only as a structure of package `uafx`.
 - PubSub NamespaceIndexes (Part 14 §6.2.3.2.2) are mapped by URI with
   `pubsub.WithNamespaceArray`, in UADP messages where the DataSetMetaData has
   Namespaces. Those in the body of a Structure without a registered Go type are

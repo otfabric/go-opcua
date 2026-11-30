@@ -176,7 +176,7 @@ type ConnectionEndpointConfiguration struct {
 	ConfigurationData             []*NodeIDValuePair
 	// CommunicationLinks is nil when the call has no
 	// SetCommunicationConfigurationCmd.
-	CommunicationLinks *PubSubCommunicationLinkConfiguration
+	CommunicationLinks *PubSubCommunicationLinkConfiguration `opcua:",subtypes"`
 }
 
 // ConnectionEndpointConfigurationResult is the ConnectionEndpointConfigurationResultDataType of Part 81 §10.15.
@@ -318,7 +318,7 @@ func (*PubSubReserveCommunicationIDsResult) isReserveCommunicationIDsResult() {}
 // union of Part 81 §10.16: the parameters of a ConnectionEndpoint to create,
 // or the NodeId of an existing one. Exactly one field is set.
 type ConnectionEndpointDefinition struct {
-	Parameter *PubSubConnectionEndpointParameter
+	Parameter *PubSubConnectionEndpointParameter `opcua:",subtypes"`
 	Node      *ua.NodeID
 }
 
@@ -722,7 +722,7 @@ type AutomationComponentConfigurationConf struct {
 	AutomationComponentNodeModify    bool
 	CommandBundleRequired            bool
 	AssetVerification                []*AssetVerificationConf
-	CommunicationModelConfig         CommunicationModelConfiguration
+	CommunicationModelConfig         CommunicationModelConfiguration `opcua:",subtypes"`
 	AutomationComponentProperties    []*ua.KeyValuePair
 	ServerAddressIndex               int32
 }
@@ -819,7 +819,7 @@ type ConnectionConfigurationSetConf struct {
 	BrowseName                           string
 	ConnectionConfigurationSetFolder     []string
 	Connections                          []*ConnectionConfigurationConf
-	CommunicationFlows                   []CommunicationFlowConfigurationConf
+	CommunicationFlows                   []CommunicationFlowConfigurationConf `opcua:",subtypes"`
 	ServerAddresses                      []*ServerAddressConf
 	AutomationComponentConfigurations    []*AutomationComponentConfigurationConf
 	RollbackOnError                      bool

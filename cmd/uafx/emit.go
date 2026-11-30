@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"fmt"
 	"go/format"
+	"slices"
 	"strings"
 
 	"github.com/otfabric/go-opcua/internal/goname"
@@ -229,7 +230,7 @@ func (e *emitter) structType(t *dataType) {
 		} else if f.optional {
 			e.p("\t// %s is optional.", fieldName(f))
 		}
-		e.p("%s %s%s", fieldName(f), e.goType(f, f.optional || t.kind == kUnion), tag(f))
+		e.p("%s %s%s", fieldName(f), e.goType(f, f.optional || t.kind == kUnion), tag(f, e.fx(f) != nil && e.isEO(f)))
 	}
 	e.p("}\n")
 	for s := t.super; s != nil; s = s.super {
@@ -241,8 +242,9 @@ func (e *emitter) structType(t *dataType) {
 }
 
 // tag is the struct tag of a field whose name in the NodeSet, which the JSON and
-// XML encodings have (Part 6 §5.3.5, §5.4.6), is not that of the Go field.
-func tag(f *field) string {
+// XML encodings have (Part 6 §5.3.5, §5.4.6), is not that of the Go field, or that is
+// optional or takes subtypes of its DataType.
+func tag(f *field, subtypes bool) string {
 	t := ""
 	if f.name != fieldName(f) {
 		t = f.name
@@ -250,29 +252,46 @@ func tag(f *field) string {
 	if f.optional {
 		t += ",optional"
 	}
+	if subtypes {
+		t += ",subtypes"
+	}
 	if t == "" {
 		return ""
 	}
 	return fmt.Sprintf(" `opcua:%q`", t)
 }
 
-// structInfo registers the names of the structures, and which of them are
-// unions, with package ua, which has
-// their fields from the Go types. Their NodeIds depend on the server.
+// structInfo registers the names and the NodeIds of the structures, and which of
+// them are unions, with package ua, which has their fields from the Go types. The
+// NamespaceIndexes of the NodeIds depend on the server.
 func (e *emitter) structInfo() {
 	e.p("%spackage uafx\n", header)
 	e.p("import \"github.com/otfabric/go-opcua/ua\"\n")
 	e.p("func init() {")
 	for _, t := range e.m.order {
 		if (t.kind == kStruct || t.kind == kUnion) && !t.abstract {
-			union := ""
-			if t.kind == kUnion {
-				union = ", Union: true"
+			s := ""
+			id := func(field string, id uint32) {
+				if id != 0 {
+					s += fmt.Sprintf(", %s: ua.NewNumericNodeID(0, %d)", field, id)
+				}
 			}
-			e.p("ua.RegisterDataTypeInfo(new(%s), ua.DataTypeInfo{Name: %q%s})", t.goName, t.name, union)
+			id("DataTypeID", t.id)
+			id("XMLEncodingID", t.xml)
+			id("JSONEncodingID", t.json)
+			if t.kind == kUnion {
+				s += ", Union: true"
+			}
+			e.p("ua.RegisterDataTypeInfo(new(%s), ua.DataTypeInfo{Name: %q, NamespaceURI: %q%s})", t.goName, t.name, namespaceURI(t.ns), s)
 		}
 	}
 	e.p("}")
+}
+
+// namespaceURI is the URI of a UAFX namespace.
+func namespaceURI(key string) string {
+	i := slices.IndexFunc(namespaces, func(n namespace) bool { return n.key == key })
+	return namespaces[i].uri
 }
 
 // enumInfo registers the enumerations and OptionSets with package ua.

@@ -340,9 +340,9 @@ func (e *xmlEncoder) extensionObject(x *xmlElem, p *ExtensionObject) error {
 		info := codecTypes.structInfo(rv.Type())
 		switch {
 		case info.xmlID != nil:
-			id = &ExpandedNodeID{NodeID: info.xmlID}
+			id = info.expandedTypeID(info.xmlID)
 		case info.dataTypeID != nil:
-			id = &ExpandedNodeID{NodeID: info.dataTypeID}
+			id = info.expandedTypeID(info.dataTypeID)
 		}
 		name = info.name
 	} else {
@@ -469,7 +469,7 @@ func (e *xmlEncoder) structure(x *xmlElem, v reflect.Value) error {
 		if isNullValue(f) {
 			continue
 		}
-		if err := e.content(x.add(name), f); err != nil {
+		if err := e.field(x.add(name), info, i, f); err != nil {
 			return err
 		}
 	}
@@ -487,7 +487,7 @@ func (e *xmlEncoder) union(x *xmlElem, info *structInfo, v reflect.Value) error 
 	if idx < 0 {
 		return nil
 	}
-	return e.content(x.add(info.fields[idx]), v.Field(idx))
+	return e.field(x.add(info.fields[idx]), info, idx, v.Field(idx))
 }
 
 // isNullValue reports whether a structure field holds a null: a nil pointer,

@@ -42,6 +42,12 @@ type DataTypeInfo struct {
 	// is only accepted when decoding.
 	JSONEncodingID *NodeID
 
+	// NamespaceURI is the namespace of a type whose NamespaceIndex depends on
+	// the server. The NodeIds above are then those of that namespace, their
+	// NamespaceIndex does not count, and the encodings write the URI (nsu=,
+	// OPC 10000-6 §5.1.12).
+	NamespaceURI string
+
 	// Union is true for a union, of which at most one field is present
 	// (OPC 10000-6 §5.3.7, §5.4.8): the one that is not nil, or not zero if
 	// its type has no nil. A union without one is NULL.
@@ -63,6 +69,15 @@ type DataTypeInfo struct {
 // zero if its type has no nil; use a pointer, such as *int32, to tell a present
 // zero from an absent field. The tag and Union say nothing about the binary
 // encoding, which the type has to implement itself ([BinaryEncoder]).
+//
+// A field with the option "subtypes", the last one of the tag, as in
+// `opcua:"Name,subtypes"`, holds a structure of its DataType or of a subtype of
+// it, which the encodings write as an ExtensionObject (OPC 10000-6 §5.1.7,
+// §5.1.8). Its type is an interface, a pointer to a structure or a slice of
+// those; the option has no effect on a field of another type. The structures it
+// holds need a DataTypeID or a registration as an extension object; with a
+// NamespaceURI they need not be registered. A decoder accepts the types that
+// can be assigned to the field.
 //
 // The two registrations may come in either order and at any time, also while
 // other goroutines encode and decode. A document can name the type by the
@@ -96,11 +111,19 @@ func RegisterDataTypeInfo(v interface{}, info DataTypeInfo) {
 	if info.JSONEncodingID != nil {
 		next.jsonID = info.JSONEncodingID
 	}
+	if info.NamespaceURI != "" {
+		next.namespaceURI = info.NamespaceURI
+	}
 	next.union = next.union || info.Union
 	codecTypes.byType[t] = next
 	for k, si := range codecTypes.byID {
 		if si == cur {
 			codecTypes.byID[k] = next
+		}
+	}
+	for k, si := range codecTypes.byURI {
+		if si == cur {
+			codecTypes.byURI[k] = next
 		}
 	}
 	for k, si := range codecTypes.byName {
@@ -112,7 +135,11 @@ func RegisterDataTypeInfo(v interface{}, info DataTypeInfo) {
 		codecTypes.byName[info.Name] = next
 	}
 	for _, id := range []*NodeID{info.DataTypeID, info.XMLEncodingID, info.JSONEncodingID} {
-		if id != nil {
+		switch {
+		case id == nil:
+		case next.namespaceURI != "":
+			codecTypes.byURI[typeURI(next.namespaceURI, id)] = next
+		default:
 			codecTypes.byID[id.String()] = next
 		}
 	}
@@ -169,6 +196,10 @@ type structInfo struct {
 	// object registry has a binary encoding id for them.
 	generated bool
 
+	// namespaceURI is the namespace of the NodeIds, empty if they are those
+	// of the server.
+	namespaceURI string
+
 	dataTypeID *NodeID
 	binaryID   *NodeID
 	xmlID      *NodeID
@@ -179,6 +210,8 @@ type structInfo struct {
 
 	optional map[int]int // index of an optional field -> bit of the EncodingMask
 	union    bool
+
+	subtypes map[int]bool // the fields that are ExtensionObjects; see subtyped.go
 }
 
 type enumValue struct {
@@ -209,6 +242,7 @@ type typeInfoRegistry struct {
 	mu     sync.RWMutex
 	byType map[reflect.Type]*structInfo
 	byID   map[string]*structInfo // DataType and every encoding NodeId
+	byURI  map[string]*structInfo // as byID, of a namespace; see typeURI
 	byName map[string]*structInfo
 	enums  map[reflect.Type]*enumInfo
 
@@ -224,6 +258,7 @@ type typeInfoRegistry struct {
 var codecTypes = &typeInfoRegistry{
 	byType: map[reflect.Type]*structInfo{},
 	byID:   map[string]*structInfo{},
+	byURI:  map[string]*structInfo{},
 	byName: map[string]*structInfo{},
 	enums:  map[reflect.Type]*enumInfo{},
 }
@@ -269,7 +304,14 @@ func (r *typeInfoRegistry) structInfo(t reflect.Type) *structInfo {
 	for i := 0; i < t.NumField(); i++ {
 		f := t.Field(i)
 		name := f.Name
-		tag, optional := parseFieldTag(f.Tag.Get("opcua"))
+		tag, subtypes := strings.CutSuffix(f.Tag.Get("opcua"), subtypesTag)
+		tag, optional := parseFieldTag(tag)
+		if subtypes && f.IsExported() && holdsSubtypes(f.Type) {
+			if si.subtypes == nil {
+				si.subtypes = map[int]bool{}
+			}
+			si.subtypes[i] = true
+		}
 		if tag != "" {
 			name = tag
 		}

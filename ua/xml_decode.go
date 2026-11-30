@@ -680,7 +680,7 @@ func (d *xmlDecoder) structure(n *xmlNode, dst reflect.Value) error {
 			}
 			return d.errorf(n, "%s.%s is not in the EncodingMask", info.name, kid.name)
 		}
-		if err := d.value(kid, dst.Field(idx)); err != nil {
+		if err := d.field(info, idx, kid, dst.Field(idx)); err != nil {
 			return fmt.Errorf("%s.%s: %w", info.name, kid.name, err)
 		}
 		if optional {
@@ -690,7 +690,7 @@ func (d *xmlDecoder) structure(n *xmlNode, dst reflect.Value) error {
 	for idx, bit := range info.optional {
 		// "Any field can be omitted from the XML" (Part 6 §5.3.6), a present
 		// one then has the default value.
-		if mask&(1<<bit) != 0 && !ensurePresent(dst.Field(idx)) {
+		if mask&(1<<bit) != 0 && !info.ensurePresentField(idx, dst.Field(idx)) {
 			return d.errorf(n, "unsupported type %s", dst.Field(idx).Type())
 		}
 	}
@@ -746,11 +746,11 @@ func (d *xmlDecoder) union(n *xmlNode, info *structInfo, dst reflect.Value) erro
 	}
 	f := dst.Field(sw - 1)
 	if len(kids) == 1 {
-		if err := d.value(kids[0], f); err != nil {
+		if err := d.field(info, sw-1, kids[0], f); err != nil {
 			return fmt.Errorf("%s.%s: %w", info.name, kids[0].name, err)
 		}
 	}
-	if !ensurePresent(f) {
+	if !info.ensurePresentField(sw-1, f) {
 		return d.errorf(n, "unsupported type %s", f.Type())
 	}
 	return nil

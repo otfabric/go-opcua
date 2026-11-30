@@ -166,7 +166,7 @@ func (*Circle) isShape() {}
 type ChoiceUnion struct {
 	Count *uint32
 	Nodes []*ua.NodeID
-	Shape Shape
+	Shape Shape `+"`opcua:\",subtypes\"`"+`
 	Other *ua.NodeID
 }
 
@@ -182,7 +182,7 @@ type Options struct {
 	// Choice is optional.
 	Choice *ChoiceUnion `+tagged+`
 	// Shapes is optional.
-	Shapes []Shape `+tagged+`
+	Shapes []Shape `+"`opcua:\",optional,subtypes\"`"+`
 	// Circle is optional.
 	Circle *Circle `+tagged+`
 }
