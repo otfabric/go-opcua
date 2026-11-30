@@ -572,6 +572,10 @@ func (s *AttributeService) updateEventHistory(ctx context.Context, sc *uasc.Secu
 	if s.srv.missesEventField(h, d, types, filter) {
 		return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadArgumentsMissing}
 	}
+	var needed map[string][][]*ua.QualifiedName
+	if perform != ua.PerformUpdateTypeReplace {
+		needed = s.srv.neededEventFields(h, d, types, filter)
+	}
 	ops := make([]ua.StatusCode, len(d.EventData))
 	fields := make([][]int, len(d.EventData))
 	var events []*HistoricalEvent
@@ -583,6 +587,12 @@ func (s *AttributeService) updateEventHistory(ctx context.Context, sc *uasc.Secu
 		}
 		ignored := s.srv.ignoredFields(f.SelectClauses, keys, types[i], providedFields(h, d.NodeID, types[i], stored))
 		ev, invalid, st := s.srv.historicalEventOf(f.SelectClauses, keys, types[i], efl.EventFields, perform, ignored)
+		if st == ua.StatusOK && perform != ua.PerformUpdateTypeReplace {
+			invalid = s.srv.defaultFields(ev.Fields, d.NodeID, types[i], f.SelectClauses, needed[types[i].String()])
+			if len(invalid) > 0 {
+				st = ua.StatusBadInvalidArgument
+			}
+		}
 		if st != ua.StatusOK {
 			ops[i], fields[i] = st, invalid
 			continue
@@ -720,9 +730,7 @@ func (s *Server) updatedEventTypes(h HistoryProvider, d *ua.UpdateEventDetails, 
 func (s *Server) missesEventField(h HistoryProvider, d *ua.UpdateEventDetails, types []*ua.NodeID, filter *ua.EventFilter) bool {
 	has := func(path ...*ua.QualifiedName) bool {
 		return slices.ContainsFunc(d.Filter.SelectClauses, func(c *ua.SimpleAttributeOperand) bool {
-			return c.AttributeID == ua.AttributeIDValue && slices.EqualFunc(c.BrowsePath, path, func(a, b *ua.QualifiedName) bool {
-				return a != nil && *a == *b
-			})
+			return c.AttributeID == ua.AttributeIDValue && samePath(c.BrowsePath, path)
 		})
 	}
 	if d.PerformInsertReplace == ua.PerformUpdateTypeReplace {
@@ -731,6 +739,20 @@ func (s *Server) missesEventField(h HistoryProvider, d *ua.UpdateEventDetails, t
 	if !has(&ua.QualifiedName{Name: "EventType"}) || !has(&ua.QualifiedName{Name: "Time"}) {
 		return true
 	}
+	for _, paths := range s.neededEventFields(h, d, types, filter) {
+		for _, path := range paths {
+			if !has(path...) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// neededEventFields returns the BrowsePaths of the fields that an Insert or Update of
+// events of types needs (see missesEventField), by EventType, for those the server
+// knows.
+func (s *Server) neededEventFields(h HistoryProvider, d *ua.UpdateEventDetails, types []*ua.NodeID, filter *ua.EventFilter) map[string][][]*ua.QualifiedName {
 	var configured map[string]bool
 	if filter != nil {
 		configured = map[string]bool{}
@@ -740,22 +762,101 @@ func (s *Server) missesEventField(h HistoryProvider, d *ua.UpdateEventDetails, t
 			}
 		}
 	}
-	done := map[string]bool{}
+	out := map[string][][]*ua.QualifiedName{}
 	for _, typ := range types {
-		if typ == nil || done[typ.String()] || !s.isKnownEventType(typ) {
+		if typ == nil || out[typ.String()] != nil || !s.isKnownEventType(typ) {
 			continue
 		}
-		done[typ.String()] = true
 		stored := providedFields(h, d.NodeID, typ, configured)
+		paths := [][]*ua.QualifiedName{}
 		for _, path := range s.mandatoryEventFields(typ) {
 			switch key := eventFieldPath(path); {
 			case key == "EventId", key == "SourceNode", key == "SourceName", stored != nil && !stored[key]:
-			case !has(path...):
-				return true
+			default:
+				paths = append(paths, path)
 			}
 		}
+		out[typ.String()] = paths
 	}
-	return false
+	return out
+}
+
+// defaultFields sets the fields of f that the values of an Insert or Update give as
+// null: "A Client can instruct the Server to choose a suitable default value for a
+// field by specifying a value of null" (Part 11 §6.9.4.2). It returns the clauses of
+// the needed fields without one, Bad_InvalidArgument. The defaults are those of the
+// events that the server reports; EventType, Time and ReceiveTime have theirs already.
+func (s *Server) defaultFields(f map[string]*ua.Variant, notifier, typ *ua.NodeID, clauses []*ua.SimpleAttributeOperand, needed [][]*ua.QualifiedName) (invalid []int) {
+	for i, c := range clauses {
+		if c.AttributeID != ua.AttributeIDValue || !slices.ContainsFunc(needed, func(p []*ua.QualifiedName) bool { return samePath(c.BrowsePath, p) }) {
+			continue
+		}
+		key := clauseKey(c)
+		if !isNullField(f[key]) && (key != "Message" || !emptyText(f[key])) {
+			continue
+		}
+		delete(f, key)
+		if v := s.defaultField(f, notifier, typ, c.BrowsePath); v != nil {
+			f[key] = v
+		} else {
+			invalid = append(invalid, i)
+		}
+	}
+	return invalid
+}
+
+// defaultField returns the suitable default of the field path, nil for none.
+func (s *Server) defaultField(f map[string]*ua.Variant, notifier, typ *ua.NodeID, path []*ua.QualifiedName) *ua.Variant {
+	for _, q := range path {
+		if q.NamespaceIndex != 0 {
+			return nil
+		}
+	}
+	name := func(nodes ...*ua.NodeID) string {
+		for _, nid := range nodes {
+			if n := s.Node(nid); n != nil && n.BrowseName() != nil && n.BrowseName().Name != "" {
+				return n.BrowseName().Name
+			}
+		}
+		return ""
+	}
+	switch eventFieldPath(path) {
+	case "Message":
+		// "if the Server does not have a description, it shall return the string
+		// part of the BrowseName of the Node associated with the Event" (Part 5
+		// §6.4.2).
+		if t := name(nodeIDOperand(f["SourceNode"]), notifier); t != "" {
+			return ua.MustVariant(ua.NewLocalizedText(t))
+		}
+	case "Severity":
+		// "Values will range from 1 to 1 000, with 1 being the lowest severity"
+		// (Part 5 §6.4.2).
+		return ua.MustVariant(uint16(1))
+	case "ConditionName":
+		// "the Server shall supply the name element of the BrowseName of the
+		// ConditionType" (Part 9 §5.5.2).
+		if t := name(typ); t != "" {
+			return ua.MustVariant(t)
+		}
+	case "BranchId", "InputNode":
+		// "BranchId is NULL for all Event Notifications that relate to the current
+		// state" (Part 9 §5.5.2); "If this Variable is not in the AddressSpace, a
+		// NULL NodeId shall be provided" (Part 9 §5.8.2).
+		return ua.MustVariant(ua.NewTwoByteNodeID(0))
+	}
+	return nil
+}
+
+// emptyText reports whether v is a LocalizedText without text; "A null string is not
+// a valid value" of a Message (Part 5 §6.4.2).
+func emptyText(v *ua.Variant) bool {
+	lt, ok := v.Value().(*ua.LocalizedText)
+	return ok && (lt == nil || lt.Text == "")
+}
+
+// samePath reports whether the BrowsePaths a and b are the same.
+func samePath(a, b []*ua.QualifiedName) bool {
+	return slices.EqualFunc(a, b, func(a, b *ua.QualifiedName) bool { return a != nil && b != nil && *a == *b })
 }
 
 // providedFields returns the fields of stored, nil for every field, that the

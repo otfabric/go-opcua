@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"fmt"
 	"testing"
 
@@ -231,6 +232,91 @@ func TestHistoryUpdateEvents_MandatoryFields(t *testing.T) {
 		require.Equal(t, "s", got.field("Part/Serial"))
 		require.Equal(t, uint16(5), got.field("Severity"))
 		require.Nil(t, got.field("Own"))
+	})
+
+	t.Run("defaults of null values", func(t *testing.T) {
+		do := func(perform ua.PerformUpdateType, typ *ua.NodeID, f *ua.EventFilter, values ...any) (*ua.HistoryUpdateResult, *ua.ResponseHeader) {
+			l := &ua.HistoryEventFieldList{}
+			for _, v := range append([]any{[]byte("def"), typ, evAt(9)}, values...) {
+				l.EventFields = append(l.EventFields, ua.MustVariant(v))
+			}
+			req := &ua.HistoryUpdateRequest{RequestHeader: reqHeader(), HistoryUpdateDetails: []*ua.ExtensionObject{ua.NewExtensionObject(
+				&ua.UpdateEventDetails{NodeID: src.ID(), PerformInsertReplace: perform, Filter: f, EventData: []*ua.HistoryEventFieldList{l}})}}
+			req.RequestHeader.ReturnDiagnostics = ua.OperationLevelAll
+			resp, err := svc.HistoryUpdate(context.Background(), nil, req, 1)
+			require.NoError(t, err)
+			addDiagnostics(req, resp)
+			hr := resp.(*ua.HistoryUpdateResponse)
+			return hr.Results[0], hr.ResponseHeader
+		}
+		stored := func() *HistoricalEvent {
+			var got *HistoricalEvent
+			for _, ev := range allEvents(t, h, src) {
+				if string(ev.EventID()) == "def" {
+					require.Nil(t, got, "one event")
+					got = ev
+				}
+			}
+			require.NotNil(t, got)
+			return got
+		}
+		head := [][]string{p("EventId"), p("EventType"), p("Time")}
+		f := filter(append(head[:3:3], p("SourceNode"), p("SourceName"), p("ReceiveTime"), p("Message"), p("Severity"))...)
+		for _, perform := range []ua.PerformUpdateType{ua.PerformUpdateTypeInsert, ua.PerformUpdateTypeUpdate} {
+			r, _ := do(perform, base, f, nil, nil, nil, nil, nil)
+			want := ua.StatusGoodEntryInserted
+			if perform == ua.PerformUpdateTypeUpdate {
+				want = ua.StatusGoodEntryReplaced
+			}
+			require.Equal(t, []ua.StatusCode{want}, r.OperationResults)
+			ev := stored()
+			require.Equal(t, uint16(1), ev.field("Severity"))
+			require.Equal(t, "Source", ev.field("Message").(*ua.LocalizedText).Text, "the BrowseName of the notifier")
+			require.NotNil(t, ev.field("ReceiveTime"))
+			require.Nil(t, ev.field("SourceNode"))
+			require.Nil(t, ev.field("SourceName"))
+		}
+		// The source of the event; an empty text is no Message.
+		r, _ := do(ua.PerformUpdateTypeUpdate, base, f, at("Part").ID(), "x", nil, ua.NewLocalizedText(""), nil)
+		require.Equal(t, []ua.StatusCode{ua.StatusGoodEntryReplaced}, r.OperationResults)
+		require.Equal(t, "Part", stored().field("Message").(*ua.LocalizedText).Text)
+		// Values that are given stay; a Replace keeps what it does not give.
+		r, _ = do(ua.PerformUpdateTypeUpdate, base, f, nil, nil, nil, ua.NewLocalizedText("text"), uint16(7))
+		require.Equal(t, []ua.StatusCode{ua.StatusGoodEntryReplaced}, r.OperationResults)
+		r, _ = do(ua.PerformUpdateTypeReplace, base, f, nil, nil, nil, nil, nil)
+		require.Equal(t, []ua.StatusCode{ua.StatusGoodEntryReplaced}, r.OperationResults)
+		require.Equal(t, "text", stored().field("Message").(*ua.LocalizedText).Text)
+		require.Equal(t, uint16(7), stored().field("Severity"))
+
+		// A field without a suitable default, also one of a name that has one.
+		f = filter(append(head[:3:3], p("ReceiveTime"), p("Message"), p("Severity"), p("Part", "Serial"), p("Count"))...)
+		for _, perform := range []ua.PerformUpdateType{ua.PerformUpdateTypeInsert, ua.PerformUpdateTypeUpdate} {
+			before := len(allEvents(t, h, src))
+			r, hdr := do(perform, e.machine.ID(), f, nil, nil, nil, nil, nil)
+			require.Equal(t, ua.StatusOK, r.StatusCode)
+			require.Equal(t, []ua.StatusCode{ua.StatusBadInvalidArgument}, r.OperationResults)
+			d := hdr.Diagnostic(r.DiagnosticInfos[0])
+			require.Equal(t, "6 7", d.SymbolicID)
+			require.Equal(t, "Part/Serial Count", d.LocalizedText)
+			require.Len(t, allEvents(t, h, src), before)
+		}
+		require.Nil(t, s.defaultField(nil, src.ID(), base, []*ua.QualifiedName{{NamespaceIndex: 1, Name: "Severity"}}))
+		require.Nil(t, s.defaultField(nil, ua.NewStringNodeID(9, "x"), base, []*ua.QualifiedName{{Name: "Message"}}))
+		require.Nil(t, s.defaultField(nil, src.ID(), ua.NewStringNodeID(9, "x"), []*ua.QualifiedName{{Name: "ConditionName"}}))
+
+		// The fields of a Condition.
+		defer enable(nil)
+		enable(&ua.EventFilter{SelectClauses: []*ua.SimpleAttributeOperand{clause("ConditionName"), clause("BranchId"), clause("InputNode"), clause("Retain")}})
+		f = filter(append(head[:3:3], p("ConditionName"), p("BranchId"), p("InputNode"), p("Retain"))...)
+		alarm := ua.NewNumericNodeID(0, id.AlarmConditionType)
+		r, hdr := do(ua.PerformUpdateTypeUpdate, alarm, f, nil, nil, nil, nil)
+		require.Equal(t, []ua.StatusCode{ua.StatusBadInvalidArgument}, r.OperationResults)
+		require.Equal(t, "6", hdr.Diagnostic(r.DiagnosticInfos[0]).SymbolicID)
+		r, _ = do(ua.PerformUpdateTypeUpdate, alarm, f, nil, nil, nil, true)
+		require.Equal(t, []ua.StatusCode{ua.StatusGoodEntryReplaced}, r.OperationResults)
+		require.Equal(t, "AlarmConditionType", stored().field("ConditionName"))
+		require.True(t, stored().field("BranchId").(*ua.NodeID).Equal(ua.NewTwoByteNodeID(0)))
+		require.True(t, stored().field("InputNode").(*ua.NodeID).Equal(ua.NewTwoByteNodeID(0)))
 	})
 
 	t.Run("an EventId is generated", func(t *testing.T) {

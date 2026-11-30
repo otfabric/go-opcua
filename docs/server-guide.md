@@ -1797,8 +1797,11 @@ _ = s.EmitBaseEvent(pumpID, &server.BaseEvent{ /* ... */ })
   configured to be stored (Part 11 §6.9.4.2, §6.9.4.4): those of the SelectClauses of
   `EventHistoryOptions.Filter`, every field without a filter, and only those the
   provider names where it implements `EventHistoryFields`. Else the result is
-  `Bad_ArgumentsMissing`, and nothing is written. The value may be null for the
-  default. EventId (generated), SourceNode and SourceName (recommended) may be left
+  `Bad_ArgumentsMissing`, and nothing is written. A null value is
+  the default where there is a suitable one: Message the BrowseName of the SourceNode or
+  of the notifier, Severity 1, ReceiveTime and Time now, ConditionName, BranchId and
+  InputNode as Part 9 tells; else `Bad_InvalidArgument` with the field in the
+  DiagnosticInfo. EventId (generated), SourceNode and SourceName (recommended) may be left
   out. A Replace needs the EventId and replaces the fields it gives (§6.9.4.3).
 - Reads follow Part 11 §6.5.2: the time range and its direction, `NumValuesPerNode`
   counting the events the WhereClause passes, session-bound continuation points that
