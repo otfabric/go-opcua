@@ -1076,7 +1076,8 @@ type DiscoveryOptions struct {
 	Disabled bool
 	// MinInterval is the least time between two announcements of the same
 	// kind and writer (default 500 ms, the minimum of Part 14
-	// §7.2.4.6.12.2): probes for it in between are ignored.
+	// §7.2.4.6.12.2): probes for it in between are answered when it has
+	// passed. The cyclic PubSubConnection announcements have it too.
 	MinInterval time.Duration
 	// Rate and Burst bound the announcements a connection sends in answer
 	// to probes, all kinds and writers together (default 20 per second,
@@ -1107,7 +1108,7 @@ type DiscoveryOptions struct {
 }
 ```
 
-DiscoveryOptions control the UADP discovery of datagram connections (Part 14 §7.2.4.6): the probes a subscriber sends for DataSetMetaData it does not have, and the announcements a publisher sends in answer to probes. Zero fields select the defaults.
+DiscoveryOptions control the UADP discovery of datagram connections (Part 14 §7.2.4.6): the probes a subscriber sends for DataSetMetaData it does not have, and the announcements a publisher sends in answer to probes, of changes and, with a DiscoveryAnnounceRate in the configuration, cyclically. Zero fields select the defaults.
 
 ### type Event
 
@@ -1550,6 +1551,8 @@ type PubSub struct {
 	// removed, and callMu guards the calls of Application and Endpoints of the
 	// DiscoveryOptions.
 
+	// epoch is the start of the intervals of the cyclic announcements.
+
 	// versions are the GroupVersions of the groups that were removed.
 	// changes counts the changes in progress (BeginChange), undos those that
 	// undo one; updating are the versions of the groups there were, and
@@ -1763,7 +1766,7 @@ func (p *PubSub) DiscoverConnections(ctx context.Context, q ConnectionProbe) ([]
 
 DiscoverConnections asks a Publisher for its PubSubConnections on the discovery channel of a UADP datagram connection (its DiscoveryAddress, a shared connection address or the default DiscoveryAddress of UDP) and returns those it announces (Part 14 §7.2.4.6.8): without ReaderGroups and properties, and with the WriterGroups and DataSetWriters only if asked for. It returns none, without an error, if an announcement without PubSubConnections was all that came.
 
-The probe is sent after a random delay of 100 to 500 ms unless another subscriber sent it meanwhile, and repeated at an interval that doubles from MinInterval to MaxProbeInterval (§7.2.4.6.12.2). The announcements of the MinInterval after the first one are merged by the Name of the PubSubConnection, as a Publisher may answer on several; 16 at most. Without one the call fails with Bad\_Timeout.
+The probe is sent after a random delay of 100 to 500 ms unless another subscriber sent it meanwhile, and repeated at an interval that doubles from MinInterval to MaxProbeInterval (§7.2.4.6.12.2). The announcements of the MinInterval after the first one are merged by the Name of the PubSubConnection, as a Publisher may answer on several; 16 at most. It is twice the MinInterval if the first one has no WriterGroups, as a cyclic one, which may not have all and does not take the place of a probe. Without one the call fails with Bad\_Timeout.
 
 The result is data from the network, with the security of the ConnectionProbe. The runtime applies nothing of it: no component is configured, no address opened and no security changed. Check it before its use in a configuration.
 

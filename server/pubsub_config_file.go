@@ -477,7 +477,7 @@ func (f *configFile) applyLocked(ctx context.Context, file *ua.PubSubConfigurati
 	u.authorizeReader = func(r *ua.DataSetReaderDataType) ua.StatusCode { return f.m.checkReaderTargets(ctx, r) }
 	u.otherGroups, u.otherWriters = f.reservedElsewhere(ctx)
 	u.sks = f.newSKSUpdate(ctx)
-	u.report = func(err error) { f.m.refused("CloseAndUpdate", err) }
+	u.m = f.m
 	results := u.run(refs)
 	oldTop := f.m.s.pubsubTop()
 	top := oldTop.merge(file)

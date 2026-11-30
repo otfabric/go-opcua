@@ -59,8 +59,8 @@ type configUpdate struct {
 	// reserved (Part 14 §9.1.3.7.5).
 	otherGroups, otherWriters map[uint16]bool
 
-	// report takes the reason for which elements are refused.
-	report func(error)
+	// m logs why elements are refused, nil without a server.
+	m *pubsubModel
 
 	// The connections and groups of the file that an operation added or
 	// matched, by their indices in the file.
@@ -83,7 +83,7 @@ type configUpdate struct {
 func newConfigUpdate(file *ua.PubSubConfiguration2DataType, cfg *ua.PubSubConfigurationDataType, pub func(string) *ua.Variant, usedGroups, usedWriters map[uint16]bool) *configUpdate {
 	return &configUpdate{
 		file: file, cfg: cloneConfig(cfg), before: cfg, defaultPublisherID: pub,
-		usedGroups: usedGroups, usedWriters: usedWriters, report: func(error) {},
+		usedGroups: usedGroups, usedWriters: usedWriters,
 		conns: map[uint16]*ua.PubSubConnectionDataType{},
 		wgs:   map[[2]uint16]*ua.WriterGroupDataType{},
 		rgs:   map[[2]uint16]*ua.ReaderGroupDataType{},
@@ -178,7 +178,7 @@ func (u *configUpdate) run(refs []*ua.PubSubConfigurationRefDataType) []ua.Statu
 			break
 		}
 		if reason := err.Error(); reason != last {
-			u.report(err)
+			u.refused(err)
 			last = reason
 		}
 		d := stack[len(stack)-1]
@@ -202,6 +202,12 @@ func (u *configUpdate) run(refs []*ua.PubSubConfigurationRefDataType) []ua.Statu
 	}
 	u.changed = len(stack) > 0 || u.sks != nil && u.sks.changed
 	return results
+}
+
+func (u *configUpdate) refused(err error) {
+	if u.m != nil {
+		_ = u.m.refused("CloseAndUpdate", err)
+	}
 }
 
 // valid tells why the configuration of the update is not valid. WriterGroupIds
@@ -737,7 +743,7 @@ func (u *configUpdate) writerGroupElement(r *ua.PubSubConfigurationRefDataType) 
 	}
 	e.may = func() ua.StatusCode {
 		if u.otherGroups[cp.WriterGroupID] {
-			u.report(reservedGroup(c.Name, &cp))
+			u.refused(reservedGroup(c.Name, &cp))
 			return ua.StatusBadConfigurationError
 		}
 		i := at()
@@ -952,7 +958,7 @@ func (u *configUpdate) writerElement(r *ua.PubSubConfigurationRefDataType) (*ele
 	e := &element{path: configPath{kind: pubsub.KindDataSetWriter}}
 	e.may = func() ua.StatusCode {
 		if u.otherWriters[cp.DataSetWriterID] {
-			u.report(reservedWriter(c.Name, g.Name, &cp))
+			u.refused(reservedWriter(c.Name, g.Name, &cp))
 			return ua.StatusBadConfigurationError
 		}
 		return u.mayPublish([]*ua.DataSetWriterDataType{&cp})
