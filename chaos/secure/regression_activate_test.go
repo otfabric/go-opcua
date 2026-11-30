@@ -31,7 +31,8 @@ func TestRegressionActivateSessionLost(t *testing.T) {
 
 	var mu sync.Mutex
 	var lose testutil.Direction
-	var opened, done bool
+	var channel string // the SecureChannelId of the new channel
+	var done bool
 	var on atomic.Bool
 	mangle := func(d testutil.Direction) func(m []byte) [][]byte {
 		return func(m []byte) [][]byte {
@@ -41,9 +42,10 @@ func TestRegressionActivateSessionLost(t *testing.T) {
 			mu.Lock()
 			defer mu.Unlock()
 			switch {
-			case string(m[:3]) == "OPN":
-				opened = true
-			case string(m[:3]) == "MSG" && opened && !done && d == lose:
+			case string(m[:3]) == "OPN" && d == testutil.ServerToClient:
+				channel = string(m[8:12])
+			// A message of the connection before may be late.
+			case string(m[:3]) == "MSG" && string(m[8:12]) == channel && !done && d == lose:
 				done = true
 				e.proxy.DropAll()
 				return nil
@@ -74,7 +76,7 @@ func TestRegressionActivateSessionLost(t *testing.T) {
 				session := c.Session().SessionID().String()
 
 				mu.Lock()
-				lose, opened, done = d, false, false
+				lose, channel, done = d, "", false
 				mu.Unlock()
 				on.Store(true)
 				e.proxy.DropAll()
