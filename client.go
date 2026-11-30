@@ -1029,6 +1029,11 @@ func (c *Client) Dial(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// The request to open the channel is encrypted for this certificate.
+	if c.cfg.sechan.SecurityMode != ua.MessageSecurityModeNone && len(c.cfg.sechan.RemoteCertificate) == 0 {
+		_ = conn.Close()
+		return fmt.Errorf("%w: the server certificate is unknown, see SecurityFromEndpoint and RemoteCertificate", errors.ErrNoCertificate)
+	}
 
 	c.connMu.Lock()
 	c.conn = conn

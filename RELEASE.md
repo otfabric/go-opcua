@@ -6,7 +6,7 @@
 **Date:** 2026-11-30
 **Previous release:** v1.43.0
 
-Documentation and examples. The library is unchanged.
+Documentation, examples and tests. One error of the client is clearer; the library is otherwise unchanged.
 
 ### Added
 
@@ -25,8 +25,13 @@ Documentation and examples. The library is unchanged.
 
 ### Fixed
 
+- A client with message security and no server certificate fails in `Connect` with `errors.ErrNoCertificate` and the options that give it (`SecurityFromEndpoint`, `RemoteCertificate`); it was "no certificate found in DER blob", without a sentinel.
 - Documentation: connection snippets in docs/security.md and docs/client-guide.md that `NewClient` or `Connect` refuses (no opt-in for policy None, no server certificate or trust list); counts and versions in docs/FEATURE-STATUS.md and docs/interop-gaps.md; a README server whose Variable was not below the Objects folder.
 - `examples/read` did not wait between retries.
+
+### Tests
+
+- Fuzz targets for texts of ExpandedNodeIds and Variants, certificate subject names (gds, server), peer certificates against a trust list, and file reads: 112 targets.
 
 ---
 
