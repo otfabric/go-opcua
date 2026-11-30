@@ -1307,3 +1307,12 @@ func TestAsyncOpcuaServer_ClientDefaultCertificate(t *testing.T) {
 		assertClientDefaultCertificate(t, asyncOpcuaEnv, defaultAsyncOpcuaImage, "async-opcua-server")
 	})
 }
+
+// TestGoServer_AsyncOpcuaClient_DefaultCertificate: the default certificate of the
+// go-opcua server with the async-opcua client (default_certificate_peer_test.go).
+func TestGoServer_AsyncOpcuaClient_DefaultCertificate(t *testing.T) {
+	requireAsyncOpcuaImage(t)
+	t.Run("coverage/security.default-certificate/async-opcua-client-to-go-server", func(t *testing.T) {
+		assertDefaultCertificate(t, asyncOpcuaEnv, defaultAsyncOpcuaImage, "async-opcua-client")
+	})
+}

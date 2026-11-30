@@ -798,3 +798,12 @@ func TestDotnetServer_ClientDefaultCertificate(t *testing.T) {
 		assertClientDefaultCertificate(t, dotnetEnv, defaultDotnetImage, "dotnet-server")
 	})
 }
+
+// TestGoServer_DotnetClient_DefaultCertificate: the default certificate of the
+// go-opcua server with the UA-.NETStandard client (default_certificate_peer_test.go).
+func TestGoServer_DotnetClient_DefaultCertificate(t *testing.T) {
+	requireDotnetImage(t)
+	t.Run("coverage/security.default-certificate/dotnet-client-to-go-server", func(t *testing.T) {
+		assertDefaultCertificate(t, dotnetEnv, defaultDotnetImage, "dotnet-client")
+	})
+}

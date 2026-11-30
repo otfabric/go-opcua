@@ -7,6 +7,9 @@
 // peer clients: peer client → go-opcua server.
 // COVERAGE.md: security.default-certificate
 //
+// The tests of async-opcua, UA-.NETStandard and opcua-asyncio are in their
+// *_peer_test.go files.
+//
 // The node-opcua client is not here: its adapter (opcua-interop v0.20.0) gives
 // node-opcua the certificate of the endpoint as the server certificate, which
 // the stack then does not check against its trust list.
@@ -134,22 +137,6 @@ func runTrustingClient(t *testing.T, imageEnv, defaultImage, identity, trustList
 	return result
 }
 
-// TestGoServer_AsyncuaClient_DefaultCertificate: with the opcua-asyncio client.
-func TestGoServer_AsyncuaClient_DefaultCertificate(t *testing.T) {
-	requireAsyncuaImage(t)
-	t.Run("coverage/security.default-certificate/asyncua-client-to-go-server", func(t *testing.T) {
-		assertDefaultCertificate(t, asyncuaEnv, defaultAsyncuaImage, asyncuaClientPKI)
-	})
-}
-
-// TestGoServer_AsyncOpcuaClient_DefaultCertificate: with the async-opcua client.
-func TestGoServer_AsyncOpcuaClient_DefaultCertificate(t *testing.T) {
-	requireAsyncOpcuaImage(t)
-	t.Run("coverage/security.default-certificate/async-opcua-client-to-go-server", func(t *testing.T) {
-		assertDefaultCertificate(t, asyncOpcuaEnv, defaultAsyncOpcuaImage, "async-opcua-client")
-	})
-}
-
 // TestGoServer_Open62541Client_DefaultCertificate: with the open62541 client.
 func TestGoServer_Open62541Client_DefaultCertificate(t *testing.T) {
 	t.Run("coverage/security.default-certificate/open62541-client-to-go-server", func(t *testing.T) {
@@ -161,13 +148,5 @@ func TestGoServer_Open62541Client_DefaultCertificate(t *testing.T) {
 func TestGoServer_MiloClient_DefaultCertificate(t *testing.T) {
 	t.Run("coverage/security.default-certificate/milo-client-to-go-server", func(t *testing.T) {
 		assertDefaultCertificate(t, miloEnv, defaultMiloImage, miloClientPKI)
-	})
-}
-
-// TestGoServer_DotnetClient_DefaultCertificate: with the UA-.NETStandard client.
-func TestGoServer_DotnetClient_DefaultCertificate(t *testing.T) {
-	requireDotnetImage(t)
-	t.Run("coverage/security.default-certificate/dotnet-client-to-go-server", func(t *testing.T) {
-		assertDefaultCertificate(t, dotnetEnv, defaultDotnetImage, "dotnet-client")
 	})
 }
