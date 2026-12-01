@@ -411,7 +411,8 @@ func TestDiscoverConnectionsCyclic(t *testing.T) {
 			sub := cyclicRuntime(t, []*ua.PubSubConnectionDataType{memConnection("sub", url, nil)})
 			defer func() { require.NoError(t, sub.Close()) }()
 			out := discoverConns(t, sub, ConnectionProbe{Connection: "sub", PublisherID: uint16(5)})
-			sleep(600 * time.Millisecond)
+			// The first probe comes before 500 ms, the second not before 600 ms.
+			sleep(550 * time.Millisecond)
 			require.Len(t, connProbes(url), 1)
 			bus.inject(url, "", announcedPayload(t, &message.Discovery{Connections: []*ua.PubSubConnectionDataType{{Name: "a"}}}, nil))
 			sleep(510 * time.Millisecond)
