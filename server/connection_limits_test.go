@@ -105,6 +105,62 @@ func TestMaxConnections(t *testing.T) {
 	}
 }
 
+// TestRefuseBusy: a client that is refused gets to read why while it sends, and the
+// refused connections do not stay: the client closes them, the server stops, or there
+// are too many of them.
+func TestRefuseBusy(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	l, err := uacp.Listen(ctx, "opc.tcp://127.0.0.1:0", nil)
+	require.NoError(t, err)
+	cleanup.Register(t, func() { _ = l.Close() })
+	pair := func() (client, srv *uacp.Conn) {
+		accepted := make(chan *uacp.Conn, 1)
+		go func() {
+			c, _ := l.Accept(ctx)
+			accepted <- c
+		}()
+		client, err := uacp.Dial(ctx, "opc.tcp://"+l.Addr().String())
+		require.NoError(t, err)
+		cleanup.Register(t, func() { _ = client.Close() })
+		require.NoError(t, client.SetDeadline(time.Now().Add(30*time.Second)))
+		srv = <-accepted
+		require.NotNil(t, srv)
+		return client, srv
+	}
+	cb := newChannelBroker(silentLogger(), "opc.tcp://localhost:1", nil)
+	refuse := func(ctx context.Context, conn *uacp.Conn) <-chan struct{} {
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			cb.refuseBusy(ctx, conn)
+		}()
+		return done
+	}
+
+	client, srv := pair()
+	require.NoError(t, client.Send("OPNF", &ua.ReadRequest{RequestHeader: &ua.RequestHeader{}}))
+	done := refuse(ctx, srv)
+	_, err = client.Receive()
+	require.ErrorIs(t, err, ua.StatusBadTCPServerTooBusy)
+	_ = client.Close()
+	<-done
+
+	client, srv = pair()
+	stopped, stop := context.WithCancel(ctx)
+	stop()
+	<-refuse(stopped, srv)
+	_, err = client.Receive()
+	require.Error(t, err)
+
+	cb.refusing.Store(maxRefusing)
+	client, srv = pair()
+	cb.refuseBusy(ctx, srv)
+	_, err = client.Receive()
+	require.ErrorIs(t, err, ua.StatusBadTCPServerTooBusy)
+	require.Equal(t, int32(maxRefusing), cb.refusing.Load())
+}
+
 // stateConn is a connection that tells when it is closed.
 type stateConn struct {
 	net.Conn

@@ -3,11 +3,14 @@
 package server
 
 import (
+	"context"
 	"net"
 	"net/http"
 	"sync"
 	"time"
 
+	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uacp"
 	"github.com/otfabric/go-opcua/uasc"
 )
 
@@ -77,6 +80,33 @@ func (c *channelBroker) makeRoomLocked(assigned map[*uasc.SecureChannel]bool) (*
 	delete(c.s, victimID)
 	c.logger.Warn("closing the oldest unused channel without a session: too many channels", "secure_channel_id", victimID, "max_connections", c.maxChannels)
 	return victim, true
+}
+
+const (
+	// refusedTimeout is how long a refused connection stays for the client to read
+	// why, and maxRefusing how many do at the same time.
+	refusedTimeout = time.Second
+	maxRefusing    = 64
+)
+
+// refuseBusy refuses conn with Bad_TcpServerTooBusy. The client can be about to send
+// what opens the channel: closing a connection that has received something nobody read
+// resets it, and the client may not get the Error message then. So what comes is read,
+// and thrown away, until the client has closed the connection or the time is over.
+func (c *channelBroker) refuseBusy(ctx context.Context, conn *uacp.Conn) {
+	defer func() { _ = conn.Close() }()
+	_ = conn.SetDeadline(time.Now().Add(refusedTimeout))
+	conn.SendError(ua.StatusBadTCPServerTooBusy)
+	defer c.refusing.Add(-1)
+	if c.refusing.Add(1) > maxRefusing {
+		return
+	}
+	defer context.AfterFunc(ctx, func() { _ = conn.Close() })()
+	for {
+		if _, err := conn.Receive(); err != nil {
+			return
+		}
+	}
 }
 
 // used notes that the channel of w is used now.

@@ -331,6 +331,21 @@ func TestDispatcher_ConnectionErrorReachesAllRequests(t *testing.T) {
 	require.Zero(t, p.handlerCount())
 }
 
+// TestDispatcher_RefusedBeforeOpen has the server refuse the connection before the
+// client has sent a request: the one that opens the channel gets the status code of the
+// Error message, not io.EOF, and the client waits for nothing.
+func TestDispatcher_RefusedBeforeOpen(t *testing.T) {
+	p := newCovPair(t, covNone, covOpts{noServe: true, noOpen: true})
+	p.serverConn.SendError(ua.StatusBadTCPServerTooBusy)
+	p.client.startDispatcher.Do(func() { go p.client.dispatcher() })
+	select {
+	case <-p.client.disconnected:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the channel has not ended")
+	}
+	require.ErrorIs(t, p.client.Open(context.Background()), ua.StatusBadTCPServerTooBusy)
+}
+
 // TestDispatcher_ServiceFaults covers responses with a bad service result:
 // the caller gets the status code (and its handler the response); only the
 // ones that mean the channel or session has to be recreated reach the

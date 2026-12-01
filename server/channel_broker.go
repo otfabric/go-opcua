@@ -12,6 +12,7 @@ import (
 	"maps"
 	mrand "math/rand"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/otfabric/go-opcua/ua"
@@ -94,6 +95,9 @@ type channelBroker struct {
 	// assigned returns those that have a session.
 	maxChannels int
 	assigned    func() map[*uasc.SecureChannel]bool
+
+	// refusing is how many refused connections wait for their client to read why.
+	refusing atomic.Int32
 
 	// onRequest is called with the header of every request as it arrives,
 	// before it waits for the request handler (session activity).
@@ -246,8 +250,7 @@ func (c *channelBroker) RegisterConn(ctx context.Context, conn *uacp.Conn, local
 	if !room {
 		c.mu.Unlock()
 		c.logger.Warn("connection refused: too many channels", "remote_addr", conn.RemoteAddr(), "max_connections", c.maxChannels)
-		conn.SendError(ua.StatusBadTCPServerTooBusy)
-		_ = conn.Close()
+		c.refuseBusy(ctx, conn)
 		return ua.StatusBadTCPServerTooBusy
 	}
 	if victim != nil {
