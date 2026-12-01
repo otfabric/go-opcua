@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,7 +24,20 @@ func silentBroker(t *testing.T, n int, subscribed func(net.Conn)) string {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	cleanup.Register(t, func() { _ = l.Close() })
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	var conns []net.Conn
+	cleanup.Register(t, func() {
+		_ = l.Close()
+		mu.Lock()
+		for _, conn := range conns {
+			// What the client wrote is not drained: that takes long with
+			// the small buffer.
+			_ = conn.Close()
+		}
+		mu.Unlock()
+		wg.Wait()
+	})
 	serve := func(conn net.Conn) {
 		defer func() { _ = conn.Close() }()
 		_ = conn.(*net.TCPConn).SetReadBuffer(4096)
@@ -48,15 +62,18 @@ func silentBroker(t *testing.T, n int, subscribed func(net.Conn)) string {
 			}
 		}
 	}
-	go func() {
+	wg.Go(func() {
 		for {
 			conn, err := l.Accept()
 			if err != nil {
 				return
 			}
-			go serve(conn)
+			mu.Lock()
+			conns = append(conns, conn)
+			mu.Unlock()
+			wg.Go(func() { serve(conn) })
 		}
-	}()
+	})
 	return "mqtt://" + l.Addr().String()
 }
 
