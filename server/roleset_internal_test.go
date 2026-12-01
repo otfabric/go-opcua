@@ -722,7 +722,8 @@ func TestRoleSetAuthorize(t *testing.T) {
 		Roles: []*ua.NodeID{ua.RoleConfigureAdmin.NodeID()}}, "AddRole"))
 	require.Equal(t, ua.StatusOK, rs.authorize(ctx, &MethodCaller{SessionID: sid, SecurityMode: enc,
 		Roles: []*ua.NodeID{ua.RoleSecurityAdmin.NodeID()}}, "AddRole"))
-	require.Equal(t, ua.StatusBadUserAccessDenied, rs.authorizeSession(ctx, nil, "ApplicationsExclude"))
+	_, st := rs.authorizeSession(ctx, nil, "ApplicationsExclude")
+	require.Equal(t, ua.StatusBadUserAccessDenied, st)
 
 	var asked []string
 	a := newRoleSetTestServer(t, RoleManagement{Authorizer: func(_ context.Context, c *MethodCaller, method string) ua.StatusCode {
@@ -859,4 +860,36 @@ func nodeStrings(xs []*ua.NodeID) []string {
 		out[i] = x.String()
 	}
 	return out
+}
+
+// A change of the RoleSet is made by a session that is open and has the rights at
+// the time, whatever was authorized before.
+func TestRoleSetChangeNow(t *testing.T) {
+	t.Parallel()
+	admin, obs := ua.RoleSecurityAdmin.NodeID(), ua.RoleObserver.NodeID()
+	open := newRoleSetTestServer(t, RoleManagement{})
+	asked := newRoleSetTestServer(t, RoleManagement{Authorizer: func(context.Context, *MethodCaller, string) ua.StatusCode { return ua.StatusOK }})
+	for name, s := range map[string]*Server{"role": open, "authorizer": asked} {
+		rs := s.RoleSet()
+		ctx, sess := pushCallerCtx(s, ua.MessageSecurityModeSignAndEncrypt, admin)
+		c, _ := MethodCallerFromContext(ctx)
+		by := &roleCaller{sess: sess, roles: c.Roles}
+		require.NoError(t, rs.addIdentity(by, obs, userRule("a")), name)
+		sess.setRoles([]*ua.NodeID{obs})
+		require.Equal(t, ua.StatusBadUserAccessDenied, rs.addIdentity(by, obs, userRule("b")), name)
+		_, err := rs.addRole(by, "R", "")
+		require.Equal(t, ua.StatusBadUserAccessDenied, err, name)
+		require.Equal(t, ua.StatusBadUserAccessDenied, rs.removeRole(by, obs), name)
+		sess.setRoles([]*ua.NodeID{admin})
+		require.NoError(t, rs.addIdentity(by, obs, userRule("b")), name)
+
+		// The Roles by the rules, not yet given to the session.
+		sess.roleFacts, sess.mappedRoles = &roleFacts{}, nil
+		require.Equal(t, ua.StatusBadUserAccessDenied, rs.setEndpointsExclude(by, obs, true), name)
+		sess.roleFacts = nil
+		require.NoError(t, s.sb.Close(sess.AuthTokenID))
+		require.Equal(t, ua.StatusBadSessionClosed, rs.setApplicationsExclude(by, obs, true), name)
+		require.Equal(t, ua.StatusBadSessionClosed, rs.removeIdentity(&roleCaller{}, obs, userRule("a")), name)
+		require.NoError(t, rs.RemoveIdentity(obs, userRule("a")), name)
+	}
 }

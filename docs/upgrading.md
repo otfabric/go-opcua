@@ -12,6 +12,7 @@ in minor releases, and most have no option to restore the behaviour before.
 | Change | What to do |
 |---|---|
 | An audit event in an event history keeps its EventType, SourceNode and AttributeId when it is replaced | A provider of your own that implements `EventHistoryUpdater` keeps these fields of an event with `Audit` |
+| A Method call whose session lost a Role or was closed while the `AccessController` was asked is refused, and the controller and the Guards can be asked more than once for a call | None, unless they count calls |
 
 ## To v1.44.0
 

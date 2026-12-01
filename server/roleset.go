@@ -192,8 +192,8 @@ type RoleSet struct {
 	authorizer func(ctx context.Context, caller *MethodCaller, method string) ua.StatusCode
 
 	// opMu serializes the changes, which add and delete nodes; mu guards
-	// roles, which the Properties read. opMu is taken before mu, and
-	// before the rolesMu of a session no lock of the RoleSet is held.
+	// roles, which the Properties read. opMu is taken before the rolesMu of
+	// a session and that before mu.
 	opMu  sync.Mutex
 	mu    sync.RWMutex
 	roles []*managedRole
@@ -480,12 +480,12 @@ func orEmpty(xs []string) []string {
 // EndpointsExclude, "configured with the Write Service" (§4.4.1); nil for
 // the other Properties, which the Methods configure.
 func (rs *RoleSet) propertyWriter(r *managedRole, name string) ValueWriter {
-	var set func(*ua.NodeID, bool) error
+	var set func(*roleCaller, *ua.NodeID, bool) error
 	switch name {
 	case propApplicationsExclude:
-		set = rs.SetApplicationsExclude
+		set = rs.setApplicationsExclude
 	case propEndpointsExclude:
-		set = rs.SetEndpointsExclude
+		set = rs.setEndpointsExclude
 	default:
 		return nil
 	}
@@ -494,7 +494,8 @@ func (rs *RoleSet) propertyWriter(r *managedRole, name string) ValueWriter {
 		if w.Session != nil {
 			sess = w.Session.s
 		}
-		if st := rs.authorizeSession(ctx, sess, name); st != ua.StatusOK {
+		by, st := rs.authorizeSession(ctx, sess, name)
+		if st != ua.StatusOK {
 			return st
 		}
 		if w.Value == nil || w.Value.Value == nil {
@@ -504,7 +505,7 @@ func (rs *RoleSet) propertyWriter(r *managedRole, name string) ValueWriter {
 		if !ok {
 			return ua.StatusBadTypeMismatch
 		}
-		return roleStatus(set(r.id, b))
+		return roleStatus(set(by, r.id, b))
 	}
 }
 
@@ -541,14 +542,18 @@ func (rs *RoleSet) mutableLocked(id *ua.NodeID) (*managedRole, error) {
 	return r, nil
 }
 
-// update changes the role id with f and reports the change. f changes a
+// update changes the role id with f, for by (nil: the application), and reports
+// the change. f changes a
 // copy of the role under opMu; the copy is written to the store of
 // WithRoleSetStore and then becomes the role under mu, so that a change the
 // store refused changes nothing.
-func (rs *RoleSet) update(id *ua.NodeID, f func(r *managedRole) error) error {
+func (rs *RoleSet) update(by *roleCaller, id *ua.NodeID, f func(r *managedRole) error) error {
 	rs.opMu.Lock()
 	restored, err := rs.restoreLocked()
 	var r *managedRole
+	if err == nil {
+		err = rs.mayChangeLocked(by)
+	}
 	if err == nil {
 		r, err = rs.mutableLocked(id)
 	}
@@ -578,11 +583,15 @@ func (rs *RoleSet) update(id *ua.NodeID, f func(r *managedRole) error) error {
 // AddIdentity adds the identity mapping rule to the role (OPC 10000-18
 // §4.4.5).
 func (rs *RoleSet) AddIdentity(role *ua.NodeID, rule *ua.IdentityMappingRuleType) error {
+	return rs.addIdentity(nil, role, rule)
+}
+
+func (rs *RoleSet) addIdentity(by *roleCaller, role *ua.NodeID, rule *ua.IdentityMappingRuleType) error {
 	if err := rs.checkRule(rule); err != nil {
 		return err
 	}
 	c := *rule
-	return rs.update(role, func(r *managedRole) error {
+	return rs.update(by, role, func(r *managedRole) error {
 		if r.admin && c.CriteriaType == ua.IdentityCriteriaTypeAnonymous {
 			return ua.StatusBadRequestNotAllowed
 		}
@@ -600,7 +609,11 @@ func (rs *RoleSet) AddIdentity(role *ua.NodeID, rule *ua.IdentityMappingRuleType
 // RemoveIdentity removes the identity mapping rule from the role (OPC
 // 10000-18 §4.4.6).
 func (rs *RoleSet) RemoveIdentity(role *ua.NodeID, rule *ua.IdentityMappingRuleType) error {
-	return rs.update(role, func(r *managedRole) error {
+	return rs.removeIdentity(nil, role, rule)
+}
+
+func (rs *RoleSet) removeIdentity(by *roleCaller, role *ua.NodeID, rule *ua.IdentityMappingRuleType) error {
+	return rs.update(by, role, func(r *managedRole) error {
 		i := slices.IndexFunc(r.identities, func(x *ua.IdentityMappingRuleType) bool { return sameRule(x, rule) })
 		if i < 0 {
 			return ua.StatusBadNotFound
@@ -613,10 +626,14 @@ func (rs *RoleSet) RemoveIdentity(role *ua.NodeID, rule *ua.IdentityMappingRuleT
 // AddApplication adds the ApplicationUri to the Applications of the role
 // (OPC 10000-18 §4.4.7).
 func (rs *RoleSet) AddApplication(role *ua.NodeID, applicationURI string) error {
+	return rs.addApplication(nil, role, applicationURI)
+}
+
+func (rs *RoleSet) addApplication(by *roleCaller, role *ua.NodeID, applicationURI string) error {
 	if !validURI(applicationURI) {
 		return ua.StatusBadInvalidArgument
 	}
-	return rs.update(role, func(r *managedRole) error {
+	return rs.update(by, role, func(r *managedRole) error {
 		if slices.Contains(r.applications, applicationURI) {
 			return ua.StatusBadAlreadyExists
 		}
@@ -631,7 +648,11 @@ func (rs *RoleSet) AddApplication(role *ua.NodeID, applicationURI string) error 
 // RemoveApplication removes the ApplicationUri from the Applications of the
 // role (OPC 10000-18 §4.4.8).
 func (rs *RoleSet) RemoveApplication(role *ua.NodeID, applicationURI string) error {
-	return rs.update(role, func(r *managedRole) error {
+	return rs.removeApplication(nil, role, applicationURI)
+}
+
+func (rs *RoleSet) removeApplication(by *roleCaller, role *ua.NodeID, applicationURI string) error {
+	return rs.update(by, role, func(r *managedRole) error {
 		i := slices.Index(r.applications, applicationURI)
 		if i < 0 {
 			return ua.StatusBadNotFound
@@ -644,11 +665,15 @@ func (rs *RoleSet) RemoveApplication(role *ua.NodeID, applicationURI string) err
 // AddEndpoint adds the Endpoint to the Endpoints of the role (OPC 10000-18
 // §4.4.9).
 func (rs *RoleSet) AddEndpoint(role *ua.NodeID, ep *ua.EndpointType) error {
+	return rs.addEndpoint(nil, role, ep)
+}
+
+func (rs *RoleSet) addEndpoint(by *roleCaller, role *ua.NodeID, ep *ua.EndpointType) error {
 	if !validEndpoint(ep) {
 		return ua.StatusBadInvalidArgument
 	}
 	c := *ep
-	return rs.update(role, func(r *managedRole) error {
+	return rs.update(by, role, func(r *managedRole) error {
 		if slices.ContainsFunc(r.endpoints, func(x *ua.EndpointType) bool { return sameEndpoint(x, &c) }) {
 			return ua.StatusBadAlreadyExists
 		}
@@ -663,7 +688,11 @@ func (rs *RoleSet) AddEndpoint(role *ua.NodeID, ep *ua.EndpointType) error {
 // RemoveEndpoint removes the Endpoint from the Endpoints of the role (OPC
 // 10000-18 §4.4.10).
 func (rs *RoleSet) RemoveEndpoint(role *ua.NodeID, ep *ua.EndpointType) error {
-	return rs.update(role, func(r *managedRole) error {
+	return rs.removeEndpoint(nil, role, ep)
+}
+
+func (rs *RoleSet) removeEndpoint(by *roleCaller, role *ua.NodeID, ep *ua.EndpointType) error {
+	return rs.update(by, role, func(r *managedRole) error {
 		i := slices.IndexFunc(r.endpoints, func(x *ua.EndpointType) bool { return sameEndpoint(x, ep) })
 		if i < 0 {
 			return ua.StatusBadNotFound
@@ -676,7 +705,11 @@ func (rs *RoleSet) RemoveEndpoint(role *ua.NodeID, ep *ua.EndpointType) error {
 // SetApplicationsExclude sets ApplicationsExclude of the role: whether the
 // Applications are an exclude list (OPC 10000-18 §4.4.1).
 func (rs *RoleSet) SetApplicationsExclude(role *ua.NodeID, exclude bool) error {
-	return rs.update(role, func(r *managedRole) error {
+	return rs.setApplicationsExclude(nil, role, exclude)
+}
+
+func (rs *RoleSet) setApplicationsExclude(by *roleCaller, role *ua.NodeID, exclude bool) error {
+	return rs.update(by, role, func(r *managedRole) error {
 		r.appsExclude = exclude
 		return nil
 	})
@@ -685,7 +718,11 @@ func (rs *RoleSet) SetApplicationsExclude(role *ua.NodeID, exclude bool) error {
 // SetEndpointsExclude sets EndpointsExclude of the role: whether the
 // Endpoints are an exclude list (OPC 10000-18 §4.4.1).
 func (rs *RoleSet) SetEndpointsExclude(role *ua.NodeID, exclude bool) error {
-	return rs.update(role, func(r *managedRole) error {
+	return rs.setEndpointsExclude(nil, role, exclude)
+}
+
+func (rs *RoleSet) setEndpointsExclude(by *roleCaller, role *ua.NodeID, exclude bool) error {
+	return rs.update(by, role, func(r *managedRole) error {
 		r.epExclude = exclude
 		return nil
 	})
@@ -695,12 +732,19 @@ func (rs *RoleSet) SetEndpointsExclude(role *ua.NodeID, exclude bool) error {
 // returns the NodeId of its Object (OPC 10000-18 §4.2.2). An empty
 // namespaceURI is [RolesNamespaceURI].
 func (rs *RoleSet) AddRole(name, namespaceURI string) (*ua.NodeID, error) {
+	return rs.addRole(nil, name, namespaceURI)
+}
+
+func (rs *RoleSet) addRole(by *roleCaller, name, namespaceURI string) (*ua.NodeID, error) {
 	if !validRoleName(name) {
 		return nil, ua.StatusBadInvalidArgument
 	}
 	rs.opMu.Lock()
 	restored, err := rs.restoreLocked()
 	var nid *ua.NodeID
+	if err == nil {
+		err = rs.mayChangeLocked(by)
+	}
 	if err == nil {
 		nid, err = rs.addRoleLocked(name, namespaceURI)
 	}
@@ -994,8 +1038,15 @@ func (rs *RoleSet) addRoleNodes(r *managedRole) {
 // RemoveRole removes the role from the RoleSet (OPC 10000-18 §4.2.3) with
 // its nodes and its RolePermissions.
 func (rs *RoleSet) RemoveRole(role *ua.NodeID) error {
+	return rs.removeRole(nil, role)
+}
+
+func (rs *RoleSet) removeRole(by *roleCaller, role *ua.NodeID) error {
 	rs.opMu.Lock()
 	restored, err := rs.restoreLocked()
+	if err == nil {
+		err = rs.mayChangeLocked(by)
+	}
 	if err == nil {
 		err = rs.removeRoleLocked(role)
 	}

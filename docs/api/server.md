@@ -2806,8 +2806,8 @@ type MethodCaller struct {
 	Identity ua.IdentityToken
 	// userID is the ClientUserId of the session for audit events.
 
-	// Roles are the role NodeIds granted to the session (see
-	// [Session.Roles]), Anonymous among them for every session.
+	// Roles are the role NodeIds granted to the session when the call was
+	// allowed (see [Session.Roles]), Anonymous among them for every session.
 	Roles []*ua.NodeID
 	// AuditEntryID is the AuditEntryId of the request header (Part 4
 	// §7.32), which audit events report as ClientAuditEntryId.
@@ -5602,8 +5602,8 @@ So the Anonymous role is no proof that a session is anonymous; its permissions a
 type RoleSet struct {
 
 	// opMu serializes the changes, which add and delete nodes; mu guards
-	// roles, which the Properties read. opMu is taken before mu, and
-	// before the rolesMu of a session no lock of the RoleSet is held.
+	// roles, which the Properties read. opMu is taken before the rolesMu of
+	// a session and that before mu.
 
 	// ns is the namespace of the roles AddRole adds, nil before the first.
 

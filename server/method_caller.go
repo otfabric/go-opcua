@@ -26,8 +26,8 @@ type MethodCaller struct {
 	Identity ua.IdentityToken
 	// userID is the ClientUserId of the session for audit events.
 	userID string
-	// Roles are the role NodeIds granted to the session (see
-	// [Session.Roles]), Anonymous among them for every session.
+	// Roles are the role NodeIds granted to the session when the call was
+	// allowed (see [Session.Roles]), Anonymous among them for every session.
 	Roles []*ua.NodeID
 	// AuditEntryID is the AuditEntryId of the request header (Part 4
 	// §7.32), which audit events report as ClientAuditEntryId.

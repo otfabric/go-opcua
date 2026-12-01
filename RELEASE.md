@@ -11,6 +11,7 @@ The rights of a server's clients are those of the time of the operation. Check [
 ### Changed
 
 - An audit event in an event history keeps its EventType, SourceNode and AttributeId in a HistoryUpdate Replace or Update, and `server.HistoricalEvent.Audit` is set for every event of an AuditEventType.
+- A Method is called with the Roles that the session has once the call is allowed: the AccessController and the Guards are asked again when the Roles changed meanwhile, and the call of a session that was closed is Bad_SessionClosed. The RoleSet checks its caller with the configuration it changes.
 
 ---
 
