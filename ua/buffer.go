@@ -26,6 +26,8 @@ type Buffer struct {
 	// DiagnosticInfo and ExtensionObject values while decoding or
 	// encoding; see [MaxBinaryNestingDepth].
 	depth int
+	// left is the budget of the message while decoding; see decodeBudget.
+	left *int
 }
 
 func NewBuffer(b []byte) *Buffer {
@@ -191,12 +193,12 @@ func (b *Buffer) ReadStruct(r interface{}) {
 	var err error
 	switch x := r.(type) {
 	case depthDecoder:
-		n, err = x.decodeDepth(b.buf[b.pos:], b.depth)
+		n, err = x.decodeDepth(b.buf[b.pos:], b.depth, b.budget())
 	case BinaryDecoder:
 		n, err = x.Decode(b.buf[b.pos:])
 	default:
 		val := reflect.ValueOf(r)
-		n, err = decode(b.buf[b.pos:], val, val.Type().String(), b.depth)
+		n, err = decode(b.buf[b.pos:], val, val.Type().String(), b.depth, b.budget())
 	}
 	if err != nil {
 		b.err = err

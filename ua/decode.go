@@ -32,12 +32,13 @@ type BinaryDecoder interface {
 
 func Decode(b []byte, v interface{}) (int, error) {
 	val := reflect.ValueOf(v)
-	return decode(b, val, val.Type().String(), 0)
+	return decode(b, val, val.Type().String(), 0, decodeBudget(len(b)))
 }
 
 // decode reads val from b. depth is the nesting depth of the enclosing
-// value (see [MaxBinaryNestingDepth]).
-func decode(b []byte, val reflect.Value, name string, depth int) (n int, err error) {
+// value (see [MaxBinaryNestingDepth]), left the budget of the message (see
+// decodeBudget).
+func decode(b []byte, val reflect.Value, name string, depth int, left *int) (n int, err error) {
 	slog.Debug("decode", "name", name, "type", val.Type(), "kind", val.Type().Kind(), "bytes", len(b))
 	if slog.Default().Enabled(context.Background(), slog.LevelDebug) {
 		defer func() {
@@ -49,7 +50,7 @@ func decode(b []byte, val reflect.Value, name string, depth int) (n int, err err
 	switch {
 	case isBinaryDecoder(val):
 		if v, ok := val.Interface().(depthDecoder); ok {
-			return v.decodeDepth(b, depth)
+			return v.decodeDepth(b, depth, left)
 		}
 		v := val.Interface().(BinaryDecoder)
 		return v.Decode(b)
@@ -83,13 +84,13 @@ func decode(b []byte, val reflect.Value, name string, depth int) (n int, err err
 		case reflect.String:
 			val.SetString(buf.ReadString())
 		case reflect.Slice:
-			return decodeSlice(b, val, name, depth)
+			return decodeSlice(b, val, name, depth, left)
 		case reflect.Array:
-			return decodeArray(b, val, name, depth)
+			return decodeArray(b, val, name, depth, left)
 		case reflect.Pointer:
-			return decode(b, val.Elem(), name, depth)
+			return decode(b, val.Elem(), name, depth, left)
 		case reflect.Struct:
-			return decodeStruct(b, val, name, depth)
+			return decodeStruct(b, val, name, depth, left)
 		default:
 			return 0, fmt.Errorf("%w: %s", errors.ErrUnsupportedType, val.Type())
 		}
@@ -97,7 +98,7 @@ func decode(b []byte, val reflect.Value, name string, depth int) (n int, err err
 	return buf.Pos(), buf.Error()
 }
 
-func decodeStruct(b []byte, val reflect.Value, name string, depth int) (int, error) {
+func decodeStruct(b []byte, val reflect.Value, name string, depth int, left *int) (int, error) {
 	pos := 0
 	valt := val.Type()
 	for i := 0; i < val.NumField(); i++ {
@@ -112,7 +113,7 @@ func decodeStruct(b []byte, val reflect.Value, name string, depth int) (int, err
 			// fmt.Printf("decode: %s has type %v and has new value %#v\n", fname, f.Type(), f.Interface())
 		}
 
-		n, err := decode(b[pos:], f, fname, depth)
+		n, err := decode(b[pos:], f, fname, depth, left)
 		if err != nil {
 			return pos, err
 		}
@@ -121,7 +122,7 @@ func decodeStruct(b []byte, val reflect.Value, name string, depth int) (int, err
 	return pos, nil
 }
 
-func decodeSlice(b []byte, val reflect.Value, name string, depth int) (int, error) {
+func decodeSlice(b []byte, val reflect.Value, name string, depth int, left *int) (int, error) {
 	buf := NewBuffer(b)
 	n := buf.ReadUint32()
 	if buf.Error() != nil {
@@ -154,11 +155,16 @@ func decodeSlice(b []byte, val reflect.Value, name string, depth int) (int, erro
 	// input - unless it is a structure without fields, of which a sane
 	// number is accepted - so four bytes of input cannot ask for gigabytes.
 	limit := len(b) - pos
-	if n > uint32(limit) && emptyStruct(elemType) {
-		limit = MaxVariantArrayLength
+	size := decodedSize(elemType)
+	if emptyStruct(elemType) {
+		limit = max(limit, MaxVariantArrayLength)
+		size = emptyElementMemory
 	}
 	if n > uint32(limit) {
 		return pos, fmt.Errorf("%w: %d elements, %d bytes of input", errors.ErrArrayTooLarge, n, len(b)-pos)
+	}
+	if err := takeMemory(left, int(n), size); err != nil {
+		return pos, err
 	}
 	// a is a slice of []*Foo
 	a := reflect.MakeSlice(val.Type(), int(n), int(n))
@@ -171,7 +177,7 @@ func decodeSlice(b []byte, val reflect.Value, name string, depth int) (int, erro
 		}
 
 		ename := fmt.Sprintf("%s[%d]", name, i)
-		m, err := decode(b[pos:], a.Index(i), ename, depth)
+		m, err := decode(b[pos:], a.Index(i), ename, depth, left)
 		if err != nil {
 			return pos, err
 		}
@@ -203,7 +209,7 @@ func emptyStructDepth(t reflect.Type, depth int) bool {
 	return true
 }
 
-func decodeArray(b []byte, val reflect.Value, name string, depth int) (int, error) {
+func decodeArray(b []byte, val reflect.Value, name string, depth int, left *int) (int, error) {
 	buf := NewBuffer(b)
 	n := buf.ReadUint32()
 	if buf.Error() != nil {
@@ -246,7 +252,7 @@ func decodeArray(b []byte, val reflect.Value, name string, depth int) (int, erro
 		}
 
 		ename := fmt.Sprintf("%s[%d]", name, i)
-		m, err := decode(b[pos:], a.Index(i), ename, depth)
+		m, err := decode(b[pos:], a.Index(i), ename, depth, left)
 		if err != nil {
 			return pos, err
 		}

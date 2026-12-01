@@ -343,6 +343,15 @@ DiagnosticInfo and ExtensionObject values nested inside each other
 (`ua.MaxBinaryNestingDepth`, 100 levels, fixed): decoding or encoding a deeper
 value fails with `StatusBadEncodingLimitsExceeded`.
 
+It bounds the memory of a message by its length too: the elements of arrays, the
+values above and the slices of matrices take at most 16 bytes of memory for each
+byte of the message and 16 MiB more, and the binary bodies in a JSON or XML
+document together what is allowed for the document. What a message has in a few
+bytes each, as null Variants or DataValues with a Boolean alone, is within it up
+to some 100000 values. Elements that have no encoding, those of a Structure
+without fields, count 256 bytes. A message beyond it fails with
+`StatusBadEncodingLimitsExceeded`. These are limits of this library.
+
 Every error wraps a `ua.StatusCode` (`StatusBadDecodingError`,
 `StatusBadEncodingLimitsExceeded`, `StatusBadEncodingError`) for `errors.Is`.
 `FuzzDecodeJSON` and `FuzzDecodeXML` in `ua/codec_fuzz_test.go` fuzz both.

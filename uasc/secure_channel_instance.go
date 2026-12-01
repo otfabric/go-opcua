@@ -41,6 +41,10 @@ type channelInstance struct {
 	seqStarted   bool
 	maxBodySize  uint32
 
+	// openBytes is the length of the encrypted OpenSecureChannel chunks that
+	// were received in the exchange. Only the receiver uses it.
+	openBytes int
+
 	// expiry retires the token; expired is set once a client token has
 	// outlived its grace period. Both are guarded by
 	// SecureChannel.instancesMu.
@@ -325,6 +329,11 @@ func (c *channelInstance) signAndEncrypt(m *Message, b []byte) ([]byte, error) {
 // A message has some six: its body, and a signature of up to 512 bytes.
 const maxOpenBlocks = 32
 
+// maxOpenMessageBlocks is the number of blocks of all the encrypted chunks of
+// an OpenSecureChannel exchange, whatever message they say they are of: 16
+// chunks that are filled by the SenderCertificate have some four each.
+const maxOpenMessageBlocks = 64
+
 func (c *channelInstance) verifyAndDecrypt(m *MessageChunk, r []byte) ([]byte, error) {
 	// OPC UA Part 6 §6.7.4: OPN messages (isAsymmetric) are always encrypted and
 	// signed even in Sign mode, to protect the client nonce. The SecurityMode field
@@ -364,8 +373,12 @@ func (c *channelInstance) verifyAndDecrypt(m *MessageChunk, r []byte) ([]byte, e
 	if encrypted {
 		// Anybody can encrypt an OpenSecureChannel request to the
 		// certificate: what one costs is bounded before it is decrypted.
-		if isAsymmetric && len(b)-headerLength > maxOpenBlocks*c.algo.SignatureLength() {
-			return nil, ua.StatusBadSecurityChecksFailed
+		if isAsymmetric {
+			n := len(b) - headerLength
+			c.openBytes += n
+			if n > maxOpenBlocks*c.algo.SignatureLength() || c.openBytes > maxOpenMessageBlocks*c.algo.SignatureLength() {
+				return nil, ua.StatusBadSecurityChecksFailed
+			}
 		}
 		p, err := c.algo.Decrypt(b[headerLength:])
 		if err != nil {

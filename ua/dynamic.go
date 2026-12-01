@@ -204,7 +204,7 @@ func (s *DynamicTypes) New(dataTypeID *NodeID) (*DynamicStructure, error) {
 // error says why: StatusBadDataTypeIDUnknown or StatusBadDecodingError.
 //
 // The fields of the Structures that a body holds are bounded by its length and
-// 2^20 more; the error is StatusBadEncodingLimitsExceeded beyond. Structures
+// 2^20 more, 16 bytes of memory of its other values counting as a field; the error is StatusBadEncodingLimitsExceeded beyond. Structures
 // that are nested deeper than MaxBinaryNestingDepth are refused as well, but
 // for those in ExtensionObjects, which stay undecoded. These are limits of
 // this library.
@@ -230,7 +230,8 @@ func init() {
 }
 
 // maxDynamicFields is how many fields of Structures may be decoded beyond the
-// bytes of the input, against definitions with fields that take no bytes.
+// bytes of the input, against definitions with fields that take no bytes. It is
+// the same for the memory of other values (see decodeBudget).
 const maxDynamicFields = 1 << 20
 
 // dynDecoder decodes bodies with the set s.
@@ -760,7 +761,7 @@ func (dec *dynDecoder) decodeField(f *StructureField, allowSubTypes bool, b []by
 	// dimension has a length <= 0, then no values are encoded" (OPC
 	// 10000-6 §5.2.5, Table 28).
 	var dims []int32
-	pos, err := decode(b, reflect.ValueOf(&dims), "Dimensions", depth)
+	pos, err := decode(b, reflect.ValueOf(&dims), "Dimensions", depth, dec.left)
 	if err != nil {
 		return nil, pos, err
 	}
@@ -814,6 +815,12 @@ func (dec *dynDecoder) decodeValues(c fieldCodec, n int, b []byte, depth int) (a
 	} else if err := dec.take(n); err != nil {
 		return nil, 0, err
 	}
+	if c.kind != codecDynamic {
+		// Structures of the set count for themselves.
+		if err := takeMemory(dec.left, n, decodedSize(c.valueType())); err != nil {
+			return nil, 0, err
+		}
+	}
 	out := reflect.MakeSlice(reflect.SliceOf(c.valueType()), n, n)
 	pos := 0
 	for i := range n {
@@ -840,7 +847,7 @@ func (dec *dynDecoder) decodeValue(c fieldCodec, b []byte, depth int) (any, int,
 		if t.Kind() == reflect.Pointer {
 			v.Set(reflect.New(t.Elem()))
 		}
-		n, err := decode(b, v, t.String(), depth)
+		n, err := decode(b, v, t.String(), depth, dec.left)
 		if err != nil {
 			return nil, n, err
 		}
@@ -856,7 +863,7 @@ func (dec *dynDecoder) decodeValue(c fieldCodec, b []byte, depth int) (any, int,
 		return v.Interface(), n, nil
 	default: // codecGo, codecOptionSet
 		v := reflect.New(c.goType.Elem())
-		n, err := decode(b, v, c.goType.String(), depth)
+		n, err := decode(b, v, c.goType.String(), depth, dec.left)
 		if err != nil {
 			return nil, n, err
 		}

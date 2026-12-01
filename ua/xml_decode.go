@@ -41,7 +41,7 @@ func DecodeXML(data []byte, v interface{}, opts ...CodecOption) error {
 	if err != nil {
 		return err
 	}
-	d := &xmlDecoder{o: o}
+	d := &xmlDecoder{o: o, bodies: decodeBudget(len(data))}
 	return decodeTop(rv, func(dst reflect.Value) error { return d.value(root, dst) })
 }
 
@@ -144,6 +144,8 @@ func parseXML(data []byte, maxDepth int) (*xmlNode, error) {
 
 type xmlDecoder struct {
 	o *codecOptions
+	// bodies is the budget of the binary bodies of the document. See decodeBudget.
+	bodies *int
 }
 
 func (d *xmlDecoder) errorf(n *xmlNode, format string, args ...interface{}) error {
@@ -437,7 +439,7 @@ func (d *xmlDecoder) extensionObject(n *xmlNode) (*ExtensionObject, error) {
 		if err != nil {
 			return nil, d.errorf(content, "invalid base64 in ExtensionObject body")
 		}
-		return binaryExtensionObject(typeID.NodeID, raw)
+		return binaryExtensionObject(typeID.NodeID, raw, d.bodies)
 	}
 	v := codecTypes.newByTypeID(typeID.NodeID)
 	if v == nil {

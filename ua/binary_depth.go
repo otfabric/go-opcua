@@ -15,9 +15,10 @@ import "fmt"
 const MaxBinaryNestingDepth = DefaultCodecMaxDepth
 
 // depthDecoder is implemented by the types that may nest; decodeDepth
-// decodes with depth enclosing nesting levels already open.
+// decodes with depth enclosing nesting levels already open and left of the
+// budget of the message (see decodeBudget).
 type depthDecoder interface {
-	decodeDepth(b []byte, depth int) (int, error)
+	decodeDepth(b []byte, depth int, left *int) (int, error)
 }
 
 // depthEncoder is the encoding counterpart of depthDecoder.

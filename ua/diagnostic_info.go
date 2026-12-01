@@ -29,11 +29,11 @@ type DiagnosticInfo struct {
 }
 
 func (d *DiagnosticInfo) Decode(b []byte) (int, error) {
-	return d.decodeDepth(b, 0)
+	return d.decodeDepth(b, 0, decodeBudget(len(b)))
 }
 
-func (d *DiagnosticInfo) decodeDepth(b []byte, depth int) (int, error) {
-	buf, err := nestedBuffer(b, depth)
+func (d *DiagnosticInfo) decodeDepth(b []byte, depth int, left *int) (int, error) {
+	buf, err := decodeBuffer(b, depth, left, diagnosticInfoMemory)
 	if err != nil {
 		return 0, err
 	}

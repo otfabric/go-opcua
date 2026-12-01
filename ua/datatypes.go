@@ -35,11 +35,15 @@ type DataValue struct {
 }
 
 func (d *DataValue) Decode(b []byte) (int, error) {
-	return d.decodeDepth(b, 0)
+	return d.decodeDepth(b, 0, decodeBudget(len(b)))
 }
 
-func (d *DataValue) decodeDepth(b []byte, depth int) (int, error) {
-	buf, err := nestedBuffer(b, depth)
+func (d *DataValue) decodeDepth(b []byte, depth int, left *int) (int, error) {
+	size := dataValueMemory
+	if len(b) > 0 && b[0]&DataValueValue == 0 {
+		size += variantMemory // the null Value, which is not decoded
+	}
+	buf, err := decodeBuffer(b, depth, left, size)
 	if err != nil {
 		return 0, err
 	}

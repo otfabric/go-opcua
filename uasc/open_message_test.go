@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha1"
+	"encoding/binary"
 	"testing"
 	"time"
 
@@ -295,4 +296,63 @@ func TestServerOPN_BlocksBounded(t *testing.T) {
 	start = time.Now()
 	decrypts(maxOpenBlocks + 1)
 	require.Less(t, time.Since(start), most)
+}
+
+// The encrypted chunks of an OpenSecureChannel exchange are bounded together,
+// whatever message they are of.
+func TestServerOPN_BlocksOfAllChunksBounded(t *testing.T) {
+	pki, err := testpki.Get()
+	require.NoError(t, err)
+	opn := covSideOPN{uri: covRSA.uri, mode: covRSA.mode, cert: pki.ClientCert, key: pki.ClientKey, remote: &pki.ServerKey.PublicKey, channelID: 7}
+	for _, chunkType := range []byte{ChunkTypeIntermediate, ChunkTypeError} {
+		t.Run("opening/"+string(chunkType), func(t *testing.T) {
+			p := newCovPair(t, covRSA, covOpts{noOpen: true})
+			for range maxOpenMessageBlocks / 4 {
+				opn.req = issue(covRSA.mode)
+				opn.req.ClientNonce = make([]byte, 1500) // seven blocks
+				_, err := p.clientConn.Write(p.sideOPN(t, opn, chunkType))
+				require.NoError(t, err)
+			}
+			p.waitSrvErr(t, ua.StatusBadSecurityChecksFailed)
+		})
+		t.Run("renewal/"+string(chunkType), func(t *testing.T) {
+			p := newCovPair(t, covRSA, covOpts{})
+			for range maxOpenMessageBlocks / 4 {
+				opn.req = issue(covRSA.mode)
+				opn.req.ClientNonce = make([]byte, 1500) // seven blocks
+				_, err := p.clientConn.Write(p.sideOPN(t, opn, chunkType))
+				require.NoError(t, err)
+			}
+			p.waitSrvErr(t, ua.StatusBadSecurityChecksFailed)
+		})
+	}
+	t.Run("answered", func(t *testing.T) {
+		p := newCovPair(t, covRSA, covOpts{})
+		for range maxOpenMessageBlocks / 4 {
+			require.NoError(t, p.client.Renew(context.Background()))
+		}
+		p.read(t, 1)
+	})
+}
+
+// What a message would take to decode is bounded by its length; the channel
+// goes on.
+func TestReceive_DecodeBudget(t *testing.T) {
+	p := newCovPair(t, covNone, covOpts{})
+	call := &ua.CallRequest{RequestHeader: covReqHeader(5), MethodsToCall: []*ua.CallMethodRequest{{}}}
+	body := covEncodeService(t, call)
+	const n = 1 << 20 // null Variants
+	body = binary.LittleEndian.AppendUint32(body[:len(body)-4], n)
+	body = append(body, make([]byte, n)...)
+	channelID, tokenID := token(p.client)
+	for len(body) > 0 {
+		part, typ := body[:min(len(body), 32_000)], byte(ChunkTypeIntermediate)
+		if body = body[len(part):]; len(body) == 0 {
+			typ = ChunkTypeFinal
+		}
+		_, err := p.clientConn.Write(covRawChunk("MSG", typ, channelID, tokenID, uint32(len(body)+1), 5, part))
+		require.NoError(t, err)
+	}
+	require.EqualValues(t, 5, p.waitSrvErr(t, ua.StatusBadEncodingLimitsExceeded).RequestID)
+	p.read(t, 1)
 }

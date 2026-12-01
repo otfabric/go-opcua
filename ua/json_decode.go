@@ -38,7 +38,7 @@ func DecodeJSON(data []byte, v interface{}, opts ...CodecOption) error {
 	if err != nil {
 		return err
 	}
-	d := &jsonDecoder{o: o, elements: max(minElementBudget, elementBudgetFactor*int64(len(data)))}
+	d := &jsonDecoder{o: o, elements: max(minElementBudget, elementBudgetFactor*int64(len(data))), bodies: decodeBudget(len(data))}
 	return decodeTop(rv, func(dst reflect.Value) error { return d.value(root, dst) })
 }
 
@@ -74,6 +74,8 @@ type jsonDecoder struct {
 	// elements is what is left for the elements of arrays, in bytes of
 	// memory. See takeElements.
 	elements int64
+	// bodies is the budget of the binary bodies of the document. See decodeBudget.
+	bodies *int
 }
 
 // The Compact form leaves out the fields with a default value, so that "{}" is
@@ -88,7 +90,12 @@ const (
 
 // takeElements accounts for an array of n elements of type t.
 func (d *jsonDecoder) takeElements(t reflect.Type, n int) error {
-	d.elements -= int64(n) * int64(valueSize(t))
+	return d.takeMemory(n, valueSize(t))
+}
+
+// takeMemory accounts for n values of size bytes.
+func (d *jsonDecoder) takeMemory(n, size int) error {
+	d.elements -= int64(n) * int64(size)
 	if d.elements < 0 {
 		return codecError(StatusBadEncodingLimitsExceeded, "json", "", "too many array elements for the size of the document")
 	}
@@ -782,7 +789,7 @@ func (d *jsonDecoder) extensionObject(n *jsonNode) (*ExtensionObject, error) {
 				return nil, d.errorf("invalid base64 in ExtensionObject body")
 			}
 		}
-		return binaryExtensionObject(d.encodingOf(typeID, ExtensionObjectBinary), raw)
+		return binaryExtensionObject(d.encodingOf(typeID, ExtensionObjectBinary), raw, d.bodies)
 	case 2:
 		s := ""
 		if !body.isNull() {
@@ -845,14 +852,15 @@ func (d *jsonDecoder) extensionObject(n *jsonNode) (*ExtensionObject, error) {
 
 // binaryExtensionObject builds the ExtensionObject for a body that is given
 // in the binary encoding, which is how JSON and XML carry opaque bodies.
-func binaryExtensionObject(typeID *NodeID, raw []byte) (*ExtensionObject, error) {
+func binaryExtensionObject(typeID *NodeID, raw []byte, left *int) (*ExtensionObject, error) {
 	v := codecTypes.newByTypeID(typeID)
 	if v == nil {
 		// Unknown type: keep the encoded body as it is. ExtensionObject
 		// writes a []byte body back unchanged in every encoding.
 		return &ExtensionObject{EncodingMask: ExtensionObjectBinary, TypeID: &ExpandedNodeID{NodeID: typeID}, Value: raw}, nil
 	}
-	if _, err := Decode(raw, v); err != nil {
+	val := reflect.ValueOf(v)
+	if _, err := decode(raw, val, val.Type().String(), 0, left); err != nil {
 		if len(raw) == 0 {
 			// As ExtensionObject.Decode takes it.
 			x := &ExtensionObject{EncodingMask: ExtensionObjectBinary, TypeID: ExtensionObjectTypeID(v), RawBody: raw}
@@ -928,6 +936,9 @@ func (d *jsonDecoder) variantOf(typeNode, value, dimsNode *jsonNode) (*Variant, 
 			if err := d.value(&value.arr[i], vals.Index(i)); err != nil {
 				return nil, err
 			}
+		}
+		if err := d.takeMemory(splitSlices(dims, vals.Len()), splitMemory); err != nil {
+			return nil, err
 		}
 		m, err := newArrayVariant(typ, vals, dims)
 		if err != nil {

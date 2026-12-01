@@ -78,6 +78,21 @@ func TestDynamicTypes_FieldLimit(t *testing.T) {
 	require.ErrorIs(t, s.decodeWithin(eo(0xff, 0xff, 0, 0), new(int)), StatusBadDecodingError)
 }
 
+// TestDynamicTypes_MemoryLimit: the memory of the values of a body counts too.
+func TestDynamicTypes_MemoryLimit(t *testing.T) {
+	const n = 1 << 20
+	for _, dt := range []uint32{id.LocalizedText, id.DataValue} {
+		s := NewDynamicTypes()
+		require.NoError(t, s.Add(dynStructure(600, StructureTypeStructure, dynField("A", ns0(dt), 1))))
+		eo := func(n int) *ExtensionObject {
+			return &ExtensionObject{EncodingMask: ExtensionObjectBinary, TypeID: &ExpandedNodeID{NodeID: dynID(601)},
+				RawBody: append([]byte{byte(n), byte(n >> 8), byte(n >> 16), 0}, make([]byte, n)...)}
+		}
+		require.ErrorIs(t, s.DecodeExtensionObject(eo(n)), StatusBadEncodingLimitsExceeded)
+		require.NoError(t, s.DecodeExtensionObject(eo(100_000)))
+	}
+}
+
 // TestDynamicTypes_NestedExtensionObjects: ExtensionObjects in the fields of
 // Structures count as a level, and the deepest ones stay undecoded.
 func TestDynamicTypes_NestedExtensionObjects(t *testing.T) {

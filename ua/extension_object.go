@@ -85,11 +85,11 @@ func NewExtensionObject(value interface{}) *ExtensionObject {
 }
 
 func (e *ExtensionObject) Decode(b []byte) (int, error) {
-	return e.decodeDepth(b, 0)
+	return e.decodeDepth(b, 0, decodeBudget(len(b)))
 }
 
-func (e *ExtensionObject) decodeDepth(b []byte, depth int) (int, error) {
-	buf, err := nestedBuffer(b, depth)
+func (e *ExtensionObject) decodeDepth(b []byte, depth int, left *int) (int, error) {
+	buf, err := decodeBuffer(b, depth, left, extensionObjectMemory)
 	if err != nil {
 		return 0, err
 	}
@@ -138,8 +138,11 @@ func (e *ExtensionObject) decodeDepth(b []byte, depth int) (int, error) {
 		return buf.Pos(), nil
 	}
 
+	if err := takeMemory(left, 1, decodedSize(reflect.TypeOf(v))); err != nil {
+		return buf.Pos(), err
+	}
 	body := NewBuffer(raw)
-	body.depth = buf.depth
+	body.depth, body.left = buf.depth, left
 	body.ReadStruct(v)
 	switch {
 	case body.Error() == nil:

@@ -174,11 +174,11 @@ func (m *Variant) unwrapped() *Variant {
 
 // Decode implements the codec interface.
 func (m *Variant) Decode(b []byte) (int, error) {
-	return m.decodeDepth(b, 0)
+	return m.decodeDepth(b, 0, decodeBudget(len(b)))
 }
 
-func (m *Variant) decodeDepth(b []byte, depth int) (int, error) {
-	buf, err := nestedBuffer(b, depth)
+func (m *Variant) decodeDepth(b []byte, depth int, left *int) (int, error) {
+	buf, err := decodeBuffer(b, depth, left, variantMemory)
 	if err != nil {
 		return 0, err
 	}
@@ -227,6 +227,11 @@ func (m *Variant) decodeDepth(b []byte, depth int) (int, error) {
 	// is allocated.
 	if n > buf.Len() {
 		return buf.Pos(), io.ErrUnexpectedEOF
+	}
+	if n > 0 {
+		if err := takeMemory(left, n, decodedSize(typ)); err != nil {
+			return buf.Pos(), err
+		}
 	}
 
 	// get the type for the slice
@@ -305,6 +310,9 @@ func (m *Variant) decodeDepth(b []byte, depth int) (int, error) {
 	}
 
 	// handle multi-dimensional arrays
+	if err := takeMemory(left, splitSlices(m.arrayDimensions, vals.Len()), splitMemory); err != nil {
+		return buf.Pos(), err
+	}
 	// convert dimensions to []int to avoid lots of type casts
 	dims := make([]int, len(m.arrayDimensions))
 	for i := range m.arrayDimensions {

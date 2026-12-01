@@ -7,6 +7,13 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.45.0
+
+| Change | What to do |
+|---|---|
+| UA Binary messages whose values take more memory than 16 bytes for each byte and 16 MiB more are `Bad_EncodingLimitsExceeded` ([encodings.md](encodings.md#limits-and-hostile-input)) | Nothing, unless a message has hundreds of thousands of values of one or two bytes: read or write fewer at once |
+| The encrypted chunks of an OpenSecureChannel exchange have at most 64 blocks of the key together | Nothing: a message has some six |
+
 ## To v1.44.0
 
 No configuration has to change for most installations. The release has stricter limits on

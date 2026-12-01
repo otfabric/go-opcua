@@ -1,5 +1,20 @@
 # go-opcua Releases
 
+## v1.45.0
+
+**Status:** draft
+**Date:** 2026-12-01
+**Previous release:** v1.44.0
+
+Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
+
+### Changed
+
+- UA Binary: the memory of the values of a message is bounded by its length, 16 bytes for each byte and 16 MiB more; a message beyond it is `Bad_EncodingLimitsExceeded`. Messages with a value in a few bytes are within it up to some 100000 values. The binary bodies in a JSON or XML document, the matrices of a JSON document and the arrays of dynamic Structures count too, and elements of a Structure without fields count 256 bytes ([docs/encodings.md](docs/encodings.md#limits-and-hostile-input)).
+- The encrypted chunks of an OpenSecureChannel exchange have at most 64 blocks of the key together.
+
+---
+
 ## v1.44.0
 
 **Date:** 2026-12-01

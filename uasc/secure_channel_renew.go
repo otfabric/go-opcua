@@ -60,6 +60,10 @@ func (s *SecureChannel) beginServerRenewal(m *MessageChunk) (*channelInstance, e
 
 	renewing := newChannelInstance(s)
 	renewing.secureChannelID = active.secureChannelID
+	// The chunks of a renewal count together, until it is answered.
+	if opening := s.opening(); opening != active {
+		renewing.openBytes = opening.openBytes
+	}
 	return renewing, nil
 }
 
