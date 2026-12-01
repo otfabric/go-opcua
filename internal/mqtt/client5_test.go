@@ -229,8 +229,10 @@ func TestV5BrokerLimits(t *testing.T) {
 	_, err := c.Subscribe(bg, "lim", 2, in.handle)
 	require.NoError(t, err)
 
-	// Maximum QoS 1: QoS 2 is downgraded.
-	require.NoError(t, c.Publish(bg, "lim", []byte("q2"), 2, false))
+	// Maximum QoS 1: QoS 2 is refused.
+	require.ErrorIs(t, c.Publish(bg, "lim", []byte("q2"), 2, false), mqtt.ErrNotSupported)
+	require.Equal(t, byte(1), c.MaximumQoS())
+	require.NoError(t, c.Publish(bg, "lim", []byte("q1"), 1, false))
 	require.Equal(t, byte(1), in.next(t).QoS)
 	// Retain Available 0.
 	require.ErrorIs(t, c.Publish(bg, "lim", []byte("r"), 1, true), mqtt.ErrNotSupported)
@@ -244,16 +246,19 @@ func TestV5BrokerLimits(t *testing.T) {
 	_, err = c.Subscribe(bg, "lim/#", 1, in.handle)
 	require.ErrorIs(t, err, mqtt.ErrNotSupported)
 
-	// Queued while disconnected: downgraded or refused on the next connection.
+	// Queued while disconnected: refused on the next connection.
 	b.Stop()
 	require.Eventually(t, func() bool { return !c.IsConnected() }, 5*time.Second, time.Millisecond)
 	q2 := make(chan error, 1)
+	q1 := make(chan error, 1)
 	ret := make(chan error, 1)
-	go func() { q2 <- c.Publish(bg, "lim", []byte("queued"), 2, false) }()
+	go func() { q2 <- c.Publish(bg, "lim", []byte("not sent"), 2, false) }()
+	go func() { q1 <- c.Publish(bg, "lim", []byte("queued"), 1, false) }()
 	go func() { ret <- c.Publish(bg, "lim", []byte("queued"), 1, true) }()
-	require.Eventually(t, func() bool { return mqtt.InflightCount(c) == 2 }, 5*time.Second, time.Millisecond)
+	require.Eventually(t, func() bool { return mqtt.InflightCount(c) == 3 }, 5*time.Second, time.Millisecond)
 	require.NoError(t, b.Start())
-	require.NoError(t, <-q2)
+	require.ErrorIs(t, <-q2, mqtt.ErrNotSupported)
+	require.NoError(t, <-q1)
 	require.ErrorIs(t, <-ret, mqtt.ErrNotSupported)
 	m := in.next(t)
 	for string(m.Payload) != "queued" {
@@ -265,22 +270,104 @@ func TestV5BrokerLimits(t *testing.T) {
 	require.Equal(t, byte(1), m.QoS)
 }
 
-func TestV5MaximumQoS0Queued(t *testing.T) {
+// TestV5MaximumQoS: a message of a QoS above the Maximum QoS of the broker is an
+// error, and not sent with a lower one, also one that waits for a connection.
+func TestV5MaximumQoS(t *testing.T) {
 	seen := make(chan *mqtt.Publish, 10)
 	b := startBroker(t, mqttbroker.Options{MaximumQoS: mqtt.Ptr(byte(0)), OnPublish: func(_ string, p *mqtt.Publish) { seen <- p }})
 	c := dial5(t, mqtt.Options{Server: b.URL(), ClientID: "c"})
-	require.NoError(t, c.Publish(bg, "z", []byte("now"), 1, false)) // sent at QoS 0
-	require.Equal(t, byte(0), (<-seen).QoS)
+	require.Equal(t, byte(0), c.MaximumQoS())
+	require.ErrorIs(t, c.Publish(bg, "z", []byte("now"), 1, false), mqtt.ErrNotSupported)
 	b.Stop()
 	require.Eventually(t, func() bool { return !c.IsConnected() }, 5*time.Second, time.Millisecond)
+	require.Equal(t, byte(0), c.MaximumQoS())
 	done := make(chan error, 1)
 	go func() { done <- c.Publish(bg, "z", []byte("later"), 1, false) }()
 	require.Eventually(t, func() bool { return mqtt.InflightCount(c) == 1 }, 5*time.Second, time.Millisecond)
 	require.NoError(t, b.Start())
-	require.NoError(t, <-done)
+	require.ErrorIs(t, <-done, mqtt.ErrNotSupported)
+
+	b.Stop()
+	b.SetMaximumQoS(1)
+	require.NoError(t, b.Start())
+	require.Eventually(t, func() bool { return c.MaximumQoS() == 1 }, 5*time.Second, time.Millisecond)
+	require.NoError(t, c.Publish(bg, "z", []byte("last"), 1, false))
 	p := <-seen
-	require.Equal(t, "later", string(p.Payload))
-	require.Equal(t, byte(0), p.QoS)
+	require.Equal(t, "last", string(p.Payload), "nothing else was sent")
+	require.Equal(t, byte(1), p.QoS)
+}
+
+// TestV5MaximumQoSResend: a message that was sent is not sent again above the
+// Maximum QoS of the next connection ([MQTT-3.2.2-11]).
+func TestV5MaximumQoSResend(t *testing.T) {
+	var b *mqttbroker.Broker
+	seen := make(chan byte, 10)
+	b = startBroker(t, mqttbroker.Options{OnPublish: func(_ string, p *mqtt.Publish) {
+		seen <- p.QoS
+		b.DropConnections()
+	}})
+	c := dial5(t, mqtt.Options{Server: b.URL(), ClientID: "c", PersistentSession: true, MinReconnectDelay: 100 * time.Millisecond})
+	done := make(chan error, 1)
+	go func() { done <- c.Publish(bg, "z", []byte("once"), 2, false) }()
+	require.Equal(t, byte(2), <-seen)
+	b.Stop()
+	b.SetMaximumQoS(1)
+	require.NoError(t, b.Start())
+	require.ErrorIs(t, <-done, mqtt.ErrNotSupported)
+	require.Eventually(t, c.IsConnected, 5*time.Second, time.Millisecond)
+}
+
+// TestGrantedQoS: the QoS the broker granted a subscription is known, also after
+// it ended, until a broker grants more.
+func TestGrantedQoS(t *testing.T) {
+	for _, v := range []byte{mqtt.Version311, mqtt.Version5} {
+		t.Run(map[byte]string{4: "3.1.1", 5: "5.0"}[v], func(t *testing.T) {
+			b := startBroker(t, mqttbroker.Options{MaximumQoS: mqtt.Ptr(byte(0))})
+			c := dial(t, mqtt.Options{Server: b.URL(), ClientID: "c", ProtocolVersion: v, PersistentSession: true})
+			in := newInbox()
+			restart := func(q byte) {
+				b.Stop()
+				require.Eventually(t, func() bool { return !c.IsConnected() }, 5*time.Second, time.Millisecond)
+				b.SetMaximumQoS(q)
+				require.NoError(t, b.Start())
+				require.Eventually(t, c.IsConnected, 5*time.Second, time.Millisecond)
+			}
+			subscribe := func(topic string, q byte) *mqtt.Subscription {
+				s, err := c.Subscribe(bg, topic, q, in.handle)
+				require.NoError(t, err)
+				return s
+			}
+			kept := subscribe("kept", 2)
+			ended := subscribe("ended", 2)
+			require.NoError(t, ended.Unsubscribe(bg))
+			subscribe("zero", 0)
+			require.Equal(t, byte(0), c.GrantedQoS("kept"))
+			require.Equal(t, byte(0), c.GrantedQoS("ended"))
+			require.Equal(t, byte(2), c.GrantedQoS("zero"))
+			mqtt.NoteStaleGrant(c, "zero", 2, 1)
+			require.Equal(t, byte(2), c.GrantedQoS("zero"))
+			// Nothing new: no higher one was asked for.
+			s := subscribe("ended", 0)
+			require.Equal(t, byte(0), c.GrantedQoS("ended"))
+			require.NoError(t, s.Unsubscribe(bg))
+
+			// The session goes on, with its subscriptions.
+			restart(2)
+			require.Equal(t, byte(0), c.GrantedQoS("kept"))
+			require.Equal(t, byte(2), c.GrantedQoS("ended"))
+			subscribe("kept", 2)
+			require.Equal(t, byte(2), c.GrantedQoS("kept"))
+			require.NoError(t, kept.Unsubscribe(bg))
+
+			// A new session: subscribed again.
+			b.Stop()
+			require.Eventually(t, func() bool { return !c.IsConnected() }, 5*time.Second, time.Millisecond)
+			b.Reset()
+			b.SetMaximumQoS(1)
+			require.NoError(t, b.Start())
+			require.Eventually(t, func() bool { return c.GrantedQoS("kept") == 1 }, 5*time.Second, time.Millisecond)
+		})
+	}
 }
 
 func TestV5ReasonErrors(t *testing.T) {

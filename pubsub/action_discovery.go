@@ -310,7 +310,7 @@ func (p *PubSub) sendActionAnnouncements(ctx context.Context, c *connection, gen
 				continue
 			}
 			parts[0] = b
-			opts = transport.PublishOptions{Topic: a.topic, QoS: 1, Retain: true, ContentType: ct, MessageType: transport.MessageTypeMetaData}
+			opts = transport.PublishOptions{Topic: a.topic, QoS: metaDataQoS(a.tc), Retain: true, ContentType: ct, MessageType: transport.MessageTypeMetaData}
 		}
 		ok := true
 		for _, b := range parts {

@@ -139,7 +139,10 @@ type Conn struct {
 	closed bool
 }
 
-var _ transport.Connection = (*Conn)(nil)
+var (
+	_ transport.Connection = (*Conn)(nil)
+	_ transport.QoSLimiter = (*Conn)(nil)
+)
 
 // ParseVersion maps a value of the MqttVersion connection property to the
 // protocol version of the client ("": 3.1.1).
@@ -328,7 +331,8 @@ func mapErr(err error) error {
 
 // Send publishes payload to opts.Topic. QoS 1 waits for the broker's
 // acknowledgement and QoS 2 for the end of the exactly once exchange (and,
-// while reconnecting, for the connection).
+// while reconnecting, for the connection). A QoS above the Maximum QoS of an
+// MQTT 5.0 broker is an error: the message is not sent with a lower one.
 func (c *Conn) Send(ctx context.Context, payload []byte, opts transport.PublishOptions) error {
 	if opts.Topic == "" {
 		return errors.New("pubsub/transport/mqtt: Send needs a topic (queue name)")
@@ -390,6 +394,15 @@ func (c *Conn) Subscribe(ctx context.Context, topic string, qos byte, h transpor
 
 // MaxMessageSize is the largest payload Send accepts.
 func (c *Conn) MaxMessageSize() int { return c.maxSize }
+
+// MaximumQoS is the Maximum QoS of an MQTT 5.0 broker (§3.2.2.3.4), that of the
+// last connection while the connection is re-established, and 2 for a broker that
+// named none. It implements [transport.QoSLimiter].
+func (c *Conn) MaximumQoS() byte { return c.client.MaximumQoS() }
+
+// GrantedQoS is the QoS the broker granted the subscription of topic if that is
+// lower than the one requested, else 2. It implements [transport.QoSLimiter].
+func (c *Conn) GrantedQoS(topic string) byte { return c.client.GrantedQoS(topic) }
 
 // Connected reports whether the connection to the broker is up right now.
 func (c *Conn) Connected() bool { return c.client.IsConnected() }

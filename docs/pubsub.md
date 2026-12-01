@@ -209,6 +209,16 @@ refused for a writer group and a reader (§6.4.2.3.4, §6.4.2.6.4); for a writer
 it is the guarantee of its group, which only a writer with a `QueueName` can
 override (§6.4.2.5.4).
 
+A guarantee that the broker does not have is never lowered: the WriterGroup,
+DataSetWriter or DataSetReader is in the Error state with `Bad_NotSupported`
+(§6.4.2.3.4, §6.4.2.5.4, §6.4.2.6.4) while the Maximum QoS of an MQTT 5.0 broker is
+below the QoS it needs, or the broker granted the subscription of a reader a lower
+one, also with MQTT 3.1.1. A WriterGroup with Actions needs QoS 1 for the
+subscription of its queue (Table 85). The components are checked again after each
+retry interval (`WithRetryInterval`) and run once a new connection has the
+guarantee. With MQTT 3.1.1 a broker names no Maximum QoS for the messages it
+receives. Metadata is sent with QoS 1, or 0 to a broker that has no other.
+
 The connection speaks MQTT 3.1.1 unless asked otherwise (Part 14 §7.3.4.4,
 `0:MqttVersion` of Table 201):
 

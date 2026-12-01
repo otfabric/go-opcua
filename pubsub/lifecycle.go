@@ -336,12 +336,16 @@ func (p *PubSub) runConnection(ctx context.Context, c *connection, gen uint64, k
 	// chunks the ticker releases them.
 	expire := time.NewTicker(p.reassemblyTimeout())
 	defer expire.Stop()
+	limits, stop := p.limitTicker(tc)
+	defer stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-kick:
 			sync()
+		case <-limits:
+			p.checkLimits(ctx)
 		case now := <-expire.C:
 			if n := c.reasm.Expire(now); n > 0 {
 				p.lock()
@@ -371,11 +375,12 @@ type topicSubs struct {
 	kick   chan struct{}
 	handle transport.Handler
 	subs   map[string]func() error
+	qos    map[string]byte
 	retry  *time.Timer
 }
 
 func (p *PubSub) newTopicSubs(c *connection, tc transport.Connection, kick chan struct{}, handle transport.Handler) *topicSubs {
-	return &topicSubs{p: p, c: c, tc: tc, kick: kick, handle: handle, subs: map[string]func() error{}}
+	return &topicSubs{p: p, c: c, tc: tc, kick: kick, handle: handle, subs: map[string]func() error{}, qos: map[string]byte{}}
 }
 
 func (s *topicSubs) close() {
@@ -397,10 +402,22 @@ func (s *topicSubs) sync(ctx context.Context, want map[string]byte) bool {
 	}
 	failed := false
 	for topic, qos := range want {
-		if _, ok := s.subs[topic]; ok {
+		last, ok := s.subs[topic]
+		if ok && s.qos[topic] >= qos {
 			continue
 		}
-		cancel, err := s.tc.Subscribe(ctx, topic, qos, s.handle)
+		handle := s.handle
+		if ok {
+			// A reader that needs a higher QoS.
+			if limiter(s.tc) == nil {
+				_ = last()
+				delete(s.subs, topic)
+				last = nil
+			} else {
+				handle = func(*transport.Message) {}
+			}
+		}
+		cancel, err := s.tc.Subscribe(ctx, topic, qos, handle)
 		if err != nil {
 			if ctx.Err() != nil {
 				return false
@@ -413,6 +430,10 @@ func (s *topicSubs) sync(ctx context.Context, want map[string]byte) bool {
 			continue
 		}
 		s.subs[topic] = cancel
+		if last != nil {
+			s.subs[topic] = func() error { return errors.Join(last(), cancel()) }
+		}
+		s.qos[topic] = qos
 	}
 	if failed && s.retry == nil {
 		s.retry = time.AfterFunc(s.p.opts.retryInterval, func() { signal(s.kick) })
@@ -433,6 +454,7 @@ func (p *PubSub) reassemblyTimeout() time.Duration {
 
 // reconcileWriterGroup runs or stops a writer group and its writers.
 func (p *PubSub) reconcileWriterGroup(g *writerGroup, parentOp bool) {
+	guarantee := g.guaranteeError()
 	switch {
 	case !g.enabled:
 		p.stopWriterGroup(g)
@@ -443,9 +465,9 @@ func (p *PubSub) reconcileWriterGroup(g *writerGroup, parentOp bool) {
 	case groupAddressError(g) != nil:
 		p.stopWriterGroup(g)
 		p.setState(&g.base, ua.PubSubStateError, groupAddressError(g))
-	case g.guaranteeError() != nil:
+	case guarantee != nil:
 		p.stopWriterGroup(g)
-		p.setState(&g.base, ua.PubSubStateError, g.guaranteeError())
+		p.setState(&g.base, ua.PubSubStateError, guarantee)
 	default:
 		if g.cancel == nil {
 			p.startWriterGroup(g)
@@ -602,6 +624,7 @@ func (p *PubSub) open(ctx context.Context, cfg openConfig) (transport.Connection
 
 // reconcileWriter runs or stops a DataSetWriter.
 func (p *PubSub) reconcileWriter(w *dataSetWriter, parentOp bool) {
+	guarantee := w.guaranteeError()
 	switch {
 	case !w.enabled:
 		p.stopWriter(w)
@@ -612,9 +635,9 @@ func (p *PubSub) reconcileWriter(w *dataSetWriter, parentOp bool) {
 	case w.cfg.DataSetName != "" && (w.pds == nil || p.comps[w.pds.id] == nil):
 		p.stopWriter(w)
 		p.setState(&w.base, ua.PubSubStateError, notFound(KindPublishedDataSet, 0))
-	case w.guaranteeError() != nil:
+	case guarantee != nil:
 		p.stopWriter(w)
-		p.setState(&w.base, ua.PubSubStateError, w.guaranteeError())
+		p.setState(&w.base, ua.PubSubStateError, guarantee)
 	default:
 		switch open, err := w.group.conn.linkState(w.auth); {
 		case err != nil:
@@ -731,6 +754,7 @@ func (p *PubSub) reconcileReaderGroup(g *readerGroup, parentOp bool) {
 // its state (PreOperational until the first message, Operational, Error
 // after a MessageReceiveTimeout).
 func (p *PubSub) reconcileReader(r *dataSetReader, parentOp bool) {
+	guarantee := r.guaranteeError()
 	switch {
 	case !r.enabled:
 		p.stopReader(r, true)
@@ -738,9 +762,9 @@ func (p *PubSub) reconcileReader(r *dataSetReader, parentOp bool) {
 	case !parentOp:
 		p.stopReader(r, true)
 		p.setState(&r.base, ua.PubSubStatePaused, nil)
-	case r.guaranteeError() != nil:
+	case guarantee != nil:
 		p.stopReader(r, true)
-		p.setState(&r.base, ua.PubSubStateError, r.guaranteeError())
+		p.setState(&r.base, ua.PubSubStateError, guarantee)
 	case r.receiveError() != nil:
 		p.stopReader(r, true)
 		p.setState(&r.base, ua.PubSubStateError, r.receiveError())

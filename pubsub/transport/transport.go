@@ -197,6 +197,21 @@ type Config struct {
 	Logger *slog.Logger
 }
 
+// QoSLimiter is implemented by a Connection to a broker that may not provide
+// every QoS. The PubSub components that need a higher one are in the Error state
+// (Part 14 §6.4.2.3.4, §6.4.2.5.4 and §6.4.2.6.4). The methods must not block.
+//
+// A second Subscribe of a topic with a higher QoS raises that of the
+// subscription such a Connection has.
+type QoSLimiter interface {
+	// MaximumQoS is the highest QoS of the messages the broker takes, 2 if it
+	// named none.
+	MaximumQoS() byte
+	// GrantedQoS is the highest QoS the broker grants a subscription of topic,
+	// 2 until it granted a lower one than requested.
+	GrantedQoS(topic string) byte
+}
+
 // Errors shared by the transports.
 var (
 	// ErrClosed is returned by the methods of a closed Connection.

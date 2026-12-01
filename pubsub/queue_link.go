@@ -243,6 +243,8 @@ func (p *PubSub) runLink(ctx context.Context, c *connection, gen uint64, l *queu
 	defer subs.close()
 	expire := time.NewTicker(p.reassemblyTimeout())
 	defer expire.Stop()
+	limits, stop := p.limitTicker(tc)
+	defer stop()
 	for first := true; ; first = false {
 		p.lock()
 		want := maps.Clone(l.topics)
@@ -267,6 +269,8 @@ func (p *PubSub) runLink(ctx context.Context, c *connection, gen uint64, l *queu
 				return
 			case <-l.kick:
 				wait = false
+			case <-limits:
+				p.checkLimits(ctx)
 			case now := <-expire.C:
 				n := l.reasm.Expire(now)
 				p.lock()

@@ -216,6 +216,30 @@ func rawConn(tc transport.Connection) transport.Connection {
 	return tc
 }
 
+// limiter is the QoSLimiter of a transport, nil if it has none.
+func limiter(tc transport.Connection) transport.QoSLimiter {
+	s, ok := tc.(*safeConn)
+	if !ok {
+		return nil
+	}
+	if _, ok := s.tc.(transport.QoSLimiter); !ok {
+		return nil
+	}
+	return s
+}
+
+// MaximumQoS is 0 if that of the transport panics.
+func (s *safeConn) MaximumQoS() (q byte) {
+	s.p.protect("transport", func() { q = s.tc.(transport.QoSLimiter).MaximumQoS() })
+	return q
+}
+
+// GrantedQoS is 0 if that of the transport panics.
+func (s *safeConn) GrantedQoS(topic string) (q byte) {
+	s.p.protect("transport", func() { q = s.tc.(transport.QoSLimiter).GrantedQoS(topic) })
+	return q
+}
+
 // openTransport opens a transport.
 func (p *PubSub) openTransport(ctx context.Context, cfg transport.Config) (transport.Connection, error) {
 	s := &safeConn{p: p}

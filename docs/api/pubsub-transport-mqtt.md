@@ -141,6 +141,14 @@ func (c *Conn) Connected() bool
 
 Connected reports whether the connection to the broker is up right now.
 
+#### func (Conn) GrantedQoS
+
+```go
+func (c *Conn) GrantedQoS(topic string) byte
+```
+
+GrantedQoS is the QoS the broker granted the subscription of topic if that is lower than the one requested, else 2. It implements [transport.QoSLimiter](https://pkg.go.dev/github.com/otfabric/go-opcua/pubsub/transport#QoSLimiter).
+
 #### func (Conn) MaxMessageSize
 
 ```go
@@ -149,13 +157,21 @@ func (c *Conn) MaxMessageSize() int
 
 MaxMessageSize is the largest payload Send accepts.
 
+#### func (Conn) MaximumQoS
+
+```go
+func (c *Conn) MaximumQoS() byte
+```
+
+MaximumQoS is the Maximum QoS of an MQTT 5.0 broker (§3.2.2.3.4), that of the last connection while the connection is re-established, and 2 for a broker that named none. It implements [transport.QoSLimiter](https://pkg.go.dev/github.com/otfabric/go-opcua/pubsub/transport#QoSLimiter).
+
 #### func (Conn) Send
 
 ```go
 func (c *Conn) Send(ctx context.Context, payload []byte, opts transport.PublishOptions) error
 ```
 
-Send publishes payload to opts.Topic. QoS 1 waits for the broker's acknowledgement and QoS 2 for the end of the exactly once exchange (and, while reconnecting, for the connection).
+Send publishes payload to opts.Topic. QoS 1 waits for the broker's acknowledgement and QoS 2 for the end of the exactly once exchange (and, while reconnecting, for the connection). A QoS above the Maximum QoS of an MQTT 5.0 broker is an error: the message is not sent with a lower one.
 
 #### func (Conn) Subscribe
 

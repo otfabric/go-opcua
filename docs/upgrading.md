@@ -7,6 +7,13 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.46.0
+
+| Change | What to do |
+|---|---|
+| PubSub over MQTT: a WriterGroup, DataSetWriter or DataSetReader whose RequestedDeliveryGuarantee needs a higher QoS than the broker has is in the Error state, where its messages were sent or received with the lower QoS | Use a broker with the QoS (some cloud brokers have no QoS 2), or ask for the guarantee it has |
+| `transport.Connection.Send` of the MQTT transport fails for a QoS above the Maximum QoS of the broker | The same |
+
 ## To v1.45.0
 
 | Change | What to do |

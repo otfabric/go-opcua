@@ -246,6 +246,13 @@ func (b *Broker) Stop() {
 	b.clientsWG.Wait()
 }
 
+// SetMaximumQoS sets the Maximum QoS of a broker that is stopped.
+func (b *Broker) SetMaximumQoS(q byte) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.maxQoS = q
+}
+
 // Restart stops and starts the broker.
 func (b *Broker) Restart() error {
 	b.Stop()

@@ -11,3 +11,8 @@ func InflightCount(c *Client) int {
 	defer c.mu.Unlock()
 	return len(c.inflight)
 }
+
+// NoteStaleGrant is the grant of a QoS on a connection before that of c.
+func NoteStaleGrant(c *Client, filter string, requested, granted byte) {
+	c.noteGrant(&link{}, TopicFilter{Filter: filter, QoS: requested}, granted)
+}

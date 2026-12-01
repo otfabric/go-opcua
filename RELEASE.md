@@ -1,5 +1,36 @@
 # go-opcua Releases
 
+## v1.46.0
+
+**Status:** draft
+**Date:** 2026-12-01
+**Previous release:** v1.45.0
+
+Check [docs/upgrading.md](docs/upgrading.md#to-v1460) before the upgrade.
+
+### Added
+
+- `transport.QoSLimiter`: the QoS that a broker has, for transports of your own; the MQTT
+  transport implements it (`Conn.MaximumQoS`, `Conn.GrantedQoS`).
+
+### Changed
+
+- PubSub over MQTT never lowers a delivery guarantee. A WriterGroup, DataSetWriter or
+  DataSetReader is in the Error state with `Bad_NotSupported` while the broker does not have
+  the QoS of its RequestedDeliveryGuarantee, as the Maximum QoS of an MQTT 5.0 broker or the
+  QoS granted to a subscription says: "If the selected delivery guarantee cannot be applied,
+  the WriterGroup shall set the state to Error" (OPC 10000-14 §6.4.2.3.4; §6.4.2.5.4 and
+  §6.4.2.6.4 for the others). It runs again once the broker has it.
+- The MQTT transport fails a Send above the Maximum QoS of the broker, and does not send a
+  message again above that of a new connection (MQTT 5.0 §3.2.2.3.4).
+
+### Fixed
+
+- A DataSetReader that needs a higher QoS than the reader that already subscribed to its
+  queue raises the QoS of the subscription.
+
+---
+
 ## v1.45.0
 
 **Date:** 2026-12-01

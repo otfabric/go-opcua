@@ -1411,7 +1411,7 @@ func (e *encoder) sendMetaData(ctx context.Context, w *dataSetWriter, tc transpo
 		e.fail(err, true)
 		return
 	}
-	opts := transport.PublishOptions{Topic: w.brokerTS.MetaDataQueueName, QoS: 1, Retain: true,
+	opts := transport.PublishOptions{Topic: w.brokerTS.MetaDataQueueName, QoS: metaDataQoS(tc), Retain: true,
 		ContentType: ct, MessageType: transport.MessageTypeMetaData, Properties: messageProperties(g, w)}
 	if e.send(ctx, tc, b, opts) {
 		e.st.meta[w] = true

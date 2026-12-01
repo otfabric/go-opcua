@@ -81,8 +81,8 @@ var (
 	// broker refuses to remove the subscription.
 	ErrUnsubscribeRefused = errors.New("mqtt: unsubscribe refused by the broker")
 	// ErrNotSupported is returned when the broker announced (MQTT 5.0
-	// CONNACK) that it does not support what is asked: retained messages,
-	// wildcard subscriptions or a packet of that size.
+	// CONNACK) that it does not support what is asked: a QoS above its Maximum
+	// QoS, retained messages, wildcard subscriptions or a packet of that size.
 	ErrNotSupported = errors.New("mqtt: not supported by the broker")
 	// ErrNoPacketID is returned when nearly every packet identifier is
 	// taken by publications, subscriptions or unsubscriptions the broker
@@ -317,7 +317,12 @@ type Client struct {
 	acks      map[uint16]chan Packet
 	subs      map[string]*subEntry
 	nextSubID uint64
-	qos2      map[uint16]bool // received QoS 2 packet ids awaiting PUBREL
+	// maxQoS is the Maximum QoS of the broker, of the last connection while
+	// there is none; granted are the filters the broker granted a lower QoS
+	// than asked for on it.
+	maxQoS  byte
+	granted map[string]byte
+	qos2    map[uint16]bool // received QoS 2 packet ids awaiting PUBREL
 
 	lastSent atomic.Int64 // unix nanos
 	lastRecv atomic.Int64
@@ -392,6 +397,8 @@ func newClient(opts Options) (*Client, error) {
 		inflight:    map[uint16]*pending{},
 		acks:        map[uint16]chan Packet{},
 		subs:        map[string]*subEntry{},
+		maxQoS:      2,
+		granted:     map[string]byte{},
 		qos2:        map[uint16]bool{},
 	}
 	port := "1883"
@@ -763,6 +770,13 @@ func (c *Client) attach(l *link, sessionPresent bool) bool {
 		return false
 	}
 	c.conn = l
+	c.maxQoS = l.maxQoS
+	for filter := range c.granted {
+		// A session that goes on has its subscriptions as they were granted.
+		if !sessionPresent || c.subs[filter] == nil {
+			delete(c.granted, filter)
+		}
+	}
 	c.connGen++
 	gen := c.connGen
 	now := time.Now().UnixNano()
@@ -785,28 +799,18 @@ func (c *Client) attach(l *link, sessionPresent bool) bool {
 	}
 	sort.Slice(all, func(i, j int) bool { return all[i].seq < all[j].seq })
 	var resend []resent
-	var qos0 []*Publish
 	c.queue = c.queue[:0]
 	for _, p := range all {
 		p.sent = false
-		if !p.written && p.pkt.QoS > l.maxQoS {
-			// Queued while disconnected, for a broker with a lower
-			// Maximum QoS (§3.2.2.3.4).
-			if l.maxQoS == 0 {
-				cp := *p.pkt
-				cp.QoS, cp.PacketID = 0, 0
-				qos0 = append(qos0, &cp)
-				c.complete(p, nil)
-				continue
-			}
-			p.pkt.QoS = l.maxQoS
-		}
 		switch {
 		case p.rel && !sessionPresent:
 			// The broker had the message (PUBREC) and has no session to
 			// release it from: it is delivered.
 			c.complete(p, nil)
-		case !p.rel && !p.written && c.refuse(l, p.pkt) != nil:
+		case !p.rel && (!p.written || p.pkt.QoS > l.maxQoS) && c.refuse(l, p.pkt) != nil:
+			// Queued while disconnected, or sent to a broker that had a higher
+			// Maximum QoS: it must not be sent again above that of the new
+			// connection (MQTT 5.0 §3.2.2.3.4).
 			c.complete(p, c.refuse(l, p.pkt))
 		case l.quota > 0:
 			l.quota--
@@ -836,9 +840,6 @@ func (c *Client) attach(l *link, sessionPresent bool) bool {
 	}
 	for _, r := range resend {
 		c.retransmit(l, r.p, r.dup)
-	}
-	for _, p := range qos0 {
-		_ = c.write(l, p)
 	}
 	return true
 }
@@ -890,6 +891,10 @@ func (c *Client) filterFor(l *link, tf TopicFilter) TopicFilter {
 // refuse returns why a publication cannot be sent on l: what the MQTT 5.0
 // broker announced it does not support.
 func (c *Client) refuse(l *link, p *Publish) error {
+	if p.QoS > l.maxQoS {
+		// Not sent with the Maximum QoS: the caller asked for the guarantee.
+		return fmt.Errorf("%w: QoS %d (Maximum QoS %d)", ErrNotSupported, p.QoS, l.maxQoS)
+	}
 	if p.Retain && l.noRetain {
 		return fmt.Errorf("%w: retained messages (Retain Available 0)", ErrNotSupported)
 	}
@@ -960,7 +965,9 @@ func (c *Client) resubscribe(l *link, gen uint64, filters []TopicFilter, id uint
 				return
 			}
 			for i, rc := range s.ReturnCodes {
-				if rc >= SubackFailure && i < len(filters) {
+				if i < len(filters) && rc < SubackFailure {
+					c.noteGrant(l, filters[i], rc)
+				} else if i < len(filters) {
 					c.log.Warn("mqtt: broker refused subscription after reconnect", "filter", filters[i].Filter,
 						"reason", ReasonText(rc), "retry_in", delay)
 					refused = append(refused, filters[i].Filter)
@@ -1546,10 +1553,6 @@ func (c *Client) PublishWith(ctx context.Context, topic string, payload []byte, 
 			c.mu.Unlock()
 			return err
 		}
-		if pkt.QoS > l.maxQoS {
-			c.log.Debug("mqtt: QoS above the broker's Maximum QoS, downgraded", "qos", pkt.QoS, "maximum", l.maxQoS)
-			pkt.QoS = l.maxQoS
-		}
 	}
 	if pkt.QoS == 0 {
 		c.mu.Unlock()
@@ -1707,6 +1710,8 @@ func (c *Client) SubscribeWith(ctx context.Context, filter string, opts Subscrib
 				return nil, reasonErr(ErrSubscriptionRefused, filter, rc, &s.Props)
 			}
 			return nil, fmt.Errorf("%w: %q", ErrSubscriptionRefused, filter)
+		} else {
+			c.noteGrant(l, tf, rc)
 		}
 		return sub, nil
 	case <-ctx.Done():
@@ -1716,6 +1721,45 @@ func (c *Client) SubscribeWith(ctx context.Context, filter string, opts Subscrib
 	case <-c.done:
 		return nil, ErrClosed
 	}
+}
+
+// noteGrant records the QoS the broker granted a subscription on l, which may be
+// lower than the one requested (MQTT 5.0 §3.9.3).
+func (c *Client) noteGrant(l *link, tf TopicFilter, granted byte) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.conn != l {
+		// Subscribed again on the next connection.
+		return
+	}
+	last, lower := c.granted[tf.Filter]
+	switch {
+	case granted < tf.QoS:
+		c.granted[tf.Filter] = granted
+		c.log.Warn("mqtt: the broker granted a lower QoS than requested", "filter", tf.Filter, "requested", tf.QoS, "granted", granted)
+	case lower && tf.QoS > last:
+		delete(c.granted, tf.Filter)
+	}
+}
+
+// MaximumQoS is the Maximum QoS of the broker, of the last connection while the
+// client reconnects. It is 2 for a broker that named none.
+func (c *Client) MaximumQoS() byte {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.maxQoS
+}
+
+// GrantedQoS is the highest QoS the broker gives a subscription of filter on the
+// current connection: 2 until it granted a lower one than requested, which stays
+// known when the subscription ends.
+func (c *Client) GrantedQoS(filter string) byte {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if q, ok := c.granted[filter]; ok {
+		return q
+	}
+	return 2
 }
 
 func (c *Client) dropAck(id uint16) {
