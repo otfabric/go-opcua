@@ -220,10 +220,10 @@ func (s *Server) publishRestored(ctx context.Context) error {
 }
 
 // undoPubSub brings the runtime back to the configuration cfg, the one what
-// says. If that fails, the WriterGroups the change was of do not
+// says, with the top-level fields top. If that fails, the WriterGroups the change was of do not
 // publish until another one stands. The caller holds the PubSub transaction.
-func (s *Server) undoPubSub(what string, cfg *ua.PubSubConfigurationDataType) {
-	if err := reconcileTo(s.PubSub(), cfg); err != nil {
+func (s *Server) undoPubSub(what string, cfg *ua.PubSubConfigurationDataType, top *pubsubTop) {
+	if err := s.withKeyServices(top, func() error { return reconcileTo(s.PubSub(), cfg) }); err != nil {
 		s.ps.broken = true
 		s.cfg.logger.Error("pubsub: restoring the configuration "+what+" failed", "error", err)
 	}

@@ -409,6 +409,8 @@ func Validate(cfg *ua.PubSubConfigurationDataType) error
 
 Validate checks a PubSub configuration and returns the first problem as a [\*ConfigError](#type-configerror). A configuration that passes can still fail at run time, for example when its transport cannot be opened.
 
+It refuses a SecurityGroupId that WriterGroups, ReaderGroups or DataSetReaders use with the SecurityKeyServices of different Security Key Services, whatever KeySources the runtime has: a safeguard of this implementation, which has the keys of a SecurityGroup by the SecurityGroupId alone, and no rule of Part 14, whose "unique key for a SecurityGroup" has the ApplicationUri of the SKS too (§6.2.5.4). Objects that name the same SKS, or none, share a SecurityGroup. The DefaultSecurityKeyServices are not part of cfg ([WithDefaultSecurityKeyServices](#func-withdefaultsecuritykeyservices)).
+
 ### func WithGroupLayout
 
 ```go
@@ -1420,6 +1422,14 @@ func WithDefaultPublisherID(id uint64) Option
 ```
 
 WithDefaultPublisherID sets the default PublisherId of the application (Part 14 §6.2.7.1): that of its ApplicationInformation, Publisher Endpoints and PubSubConnection announcements (§7.2.4.6.2), and of the PubSubConnections with WriterGroups that have no PublisherId, in whose configuration it then is. With 0 the runtime creates one: the first 6 bytes are the MAC address of a network interface, the others are random, and all are without a globally unique MAC address. It lasts as long as the runtime.
+
+#### func WithDefaultSecurityKeyServices
+
+```go
+func WithDefaultSecurityKeyServices(f func() []*ua.EndpointDescription) Option
+```
+
+WithDefaultSecurityKeyServices sets the DefaultSecurityKeyServices of the configuration (Part 14 §6.2.12.4), those of the groups and DataSetReaders that have none, for the check that one SecurityGroupId has one Security Key Service (see [Validate](#func-validate)). f is called with the locks of the runtime held: it must not call the runtime. The server sets it to its own; an sks.Puller on a runtime without a server has PullerOptions.DefaultSecurityKeyServices, which should be the same.
 
 #### func WithDiagnosticsLevel
 

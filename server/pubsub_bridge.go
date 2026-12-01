@@ -151,8 +151,8 @@ func (u *PubSubConfigurationUpdate) RevertMoves() ([]PubSubComponentMove, error)
 func (f *configFile) restoreLocked(ctx context.Context, before *ua.PubSubConfigurationDataType, top *pubsubTop, sks *sksContent, commit func() error) ([]PubSubComponentMove, error) {
 	s := f.m.s
 	after, ids := f.m.rt.Configuration(), s.componentsByPath()
-	if err := reconcileTo(f.m.rt, before); err != nil {
-		s.undoPubSub("that a Revert could not replace", after)
+	if err := s.withKeyServices(top, func() error { return reconcileTo(f.m.rt, before) }); err != nil {
+		s.undoPubSub("that a Revert could not replace", after, s.pubsubTop())
 		return nil, err
 	}
 	moved := movesBetween(ids, s.componentsByPath(), nil)
@@ -494,10 +494,18 @@ func (s *Server) acceptChangeLocked(h PubSubConfigurationHook, ch *PubSubChange)
 	return err
 }
 
+// topBefore are the top-level fields before the change ch.
+func (s *Server) topBefore(ch *PubSubChange) *pubsubTop {
+	if ch.topBefore != nil {
+		return ch.topBefore
+	}
+	return s.pubsubTop()
+}
+
 // undoChangeLocked brings the runtime back to the configuration before the
 // change ch, which the hook h did not accept.
 func (s *Server) undoChangeLocked(what string, h PubSubConfigurationHook, ch *PubSubChange) {
-	s.undoPubSub("before a change "+what, ch.Before)
+	s.undoPubSub("before a change "+what, ch.Before, s.topBefore(ch))
 	if r, ok := h.(PubSubConfigurationRestorer); ok && ch.ids != nil {
 		if moved := movesBetween(ch.ids, s.componentsByPath(), nil); len(moved) > 0 {
 			r.PubSubConfigurationRestored(ch, moved)
@@ -531,7 +539,7 @@ func (s *Server) storeChangeLocked(h PubSubConfigurationHook, ch *PubSubChange) 
 	if h != nil {
 		ids = s.componentsByPath()
 	}
-	s.undoPubSub("before a change that was not stored or committed", ch.Before)
+	s.undoPubSub("before a change that was not stored or committed", ch.Before, s.topBefore(ch))
 	if ch.topBefore != nil {
 		s.ps.top.Store(ch.topBefore)
 	}

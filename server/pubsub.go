@@ -55,6 +55,9 @@ type pubsubState struct {
 	owner atomic.Pointer[pubsubOwnerBox]
 	// top are the top-level fields of the configuration, replaced in txn.
 	top atomic.Pointer[pubsubTop]
+	// coming are those of the configuration the runtime is brought to
+	// (withKeyServices), nil for top.
+	coming atomic.Pointer[pubsubTop]
 	// version is the ConfigurationVersion of the configuration, 0 before there
 	// is one, written in txn.
 	version atomic.Uint32
@@ -218,7 +221,8 @@ func (s *Server) PubSub() *pubsub.PubSub {
 		if k := s.cfg.keyCredentials; k != nil {
 			opts = append(opts, pubsub.WithKeyCredentials(s.KeyCredentials))
 		}
-		s.ps.rt, s.ps.err = pubsub.New(s.cfg.pubsub.cfg, append(opts, s.cfg.pubsub.opts...)...)
+		s.ps.rt, s.ps.err = pubsub.New(s.cfg.pubsub.cfg, append(append(opts, s.cfg.pubsub.opts...),
+			pubsub.WithDefaultSecurityKeyServices(s.checkedKeyServices))...)
 	})
 	return s.ps.rt
 }

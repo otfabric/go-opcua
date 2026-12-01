@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/keyservices"
 	"github.com/otfabric/go-opcua/pubsub/jsonmsg"
 	"github.com/otfabric/go-opcua/pubsub/message"
 	"github.com/otfabric/go-opcua/pubsub/transport"
@@ -679,6 +680,9 @@ func (p *PubSub) addConnectionLocked(in *ua.PubSubConnectionDataType) (Component
 			return 0, err
 		}
 	}
+	if err := p.checkKeyServicesLocked(func(d []*ua.EndpointDescription) []keyservices.Use { return keyservices.Connection(in, d) }); err != nil {
+		return 0, err
+	}
 	cfg, err := clone(in)
 	if err != nil {
 		return 0, configErr(path, "%v", err)
@@ -811,6 +815,11 @@ func (p *PubSub) addWriterGroupLocked(c *connection, in *ua.WriterGroupDataType)
 		}
 	}
 	if err := p.checkIDs(path, c.pubID, in); err != nil {
+		return 0, err
+	}
+	if err := p.checkKeyServicesLocked(func(d []*ua.EndpointDescription) []keyservices.Use {
+		return keyservices.WriterGroup(c.name, in, d)
+	}); err != nil {
 		return 0, err
 	}
 	cfg, err := clone(in)
@@ -1104,6 +1113,11 @@ func (p *PubSub) addReaderGroupLocked(c *connection, in *ua.ReaderGroupDataType)
 			return 0, fmt.Errorf("pubsub: %s: duplicate name: %w", path, ua.StatusBadBrowseNameDuplicated)
 		}
 	}
+	if err := p.checkKeyServicesLocked(func(d []*ua.EndpointDescription) []keyservices.Use {
+		return keyservices.ReaderGroup(c.name, in, d)
+	}); err != nil {
+		return 0, err
+	}
 	cfg, err := clone(in)
 	if err != nil {
 		return 0, configErr(path, "%v", err)
@@ -1225,6 +1239,11 @@ func (p *PubSub) addReaderLocked(g *readerGroup, in *ua.DataSetReaderDataType) (
 		if ts, _ := eoValue(in.TransportSettings).(*ua.BrokerDataSetReaderTransportDataType); ts == nil || ts.QueueName == "" {
 			return 0, configErr(path, "a reader on a broker connection needs a BrokerDataSetReaderTransportDataType with a QueueName")
 		}
+	}
+	if err := p.checkKeyServicesLocked(func(d []*ua.EndpointDescription) []keyservices.Use {
+		return keyservices.Reader(g.conn.name, g.cfg, in, d)
+	}); err != nil {
+		return 0, err
 	}
 	cfg, err := clone(in)
 	if err != nil {

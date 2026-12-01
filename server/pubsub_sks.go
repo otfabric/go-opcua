@@ -15,6 +15,7 @@ import (
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/channelsec"
+	"github.com/otfabric/go-opcua/internal/keyservices"
 	"github.com/otfabric/go-opcua/internal/methodargs"
 	pubsubsec "github.com/otfabric/go-opcua/pubsub/security"
 	"github.com/otfabric/go-opcua/server/attrs"
@@ -35,6 +36,7 @@ type sksOptions struct {
 	pusher     *pubsubsec.KeyPusher
 	config     func() *ua.PubSubConfigurationDataType
 	defaults   func() []*ua.EndpointDescription // of config; nil: none
+	pushed     *keyPushes                       // of EnableSecurityKeyPush
 }
 
 // SKSNamespace selects the namespace the SecurityGroup and
@@ -232,7 +234,11 @@ func (s *Server) EnableSecurityKeyService(ks *pubsubsec.KeyService, opts ...SKSO
 // SecurityKeyServices has those of its ReaderGroup, §6.2.9.11, and a group
 // without has the DefaultSecurityKeyServices of the server, §6.2.12.4), else the
 // call is Bad_UserAccessDenied: also when the configuration has no such
-// object, or none of them names an SKS. Without either there is no
+// object, or none of them names an SKS. Where they name several Security Key Services,
+// which a runtime refuses (pubsub.Validate), it is Bad_UserAccessDenied too: the
+// keys of one never replace those of another. When the configuration names another
+// SKS than the one that pushed the keys of a KeyRing, the first push of the new one
+// replaces all of them. Without either there is no
 // configuration to compare with, and the Authorizer alone decides.
 //
 // It creates no nodes, but the namespace DefaultSKSNamespaceURI if the server
@@ -246,6 +252,7 @@ func (s *Server) EnableSecurityKeyPush(rings *pubsubsec.KeyRings, opts ...SKSOpt
 	if o.config == nil && s.cfg.pubsub != nil {
 		o.config, o.defaults = s.pubsubConfiguration, s.PubSubDefaultSecurityKeyServices
 	}
+	o.pushed = &keyPushes{}
 	method := ua.NewNumericNodeID(0, id.PublishSubscribeSetSecurityKeys)
 	s.RegisterAuditedMethod(ua.NewNumericNodeID(0, id.PublishSubscribe), method,
 		func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
@@ -270,68 +277,44 @@ func (s *Server) pubsubConfiguration() *ua.PubSubConfigurationDataType {
 	return rt.Configuration()
 }
 
-// securityKeyServers returns the ApplicationUris of the SecurityKeyServices
-// of the WriterGroups, ReaderGroups and DataSetReaders of cfg that secure
-// messages with the SecurityGroup gid, those of defaults where there are none
-// (§6.2.12.4). "The main key for the identification
-// of the SKS is the ApplicationUri" (Part 14 §6.2.5.4): the rest of an
-// element, such as its ApplicationType, is not looked at.
+// securityKeyServers returns the ApplicationUris of the Security Key Service of the WriterGroups, ReaderGroups and DataSetReaders of cfg that
+// secure messages with the SecurityGroup gid, whose SecurityKeyServices are defaults
+// where there are none (§6.2.12.4). "The main key for the identification of the SKS
+// is the ApplicationUri" (Part 14 §6.2.5.4): the rest of an element, such as its
+// ApplicationType, is not looked at. It returns none where they name several
+// Security Key Services, which a configuration that was checked does not
+// (pubsub.Validate): the keys of one must not replace those of another.
 func securityKeyServers(cfg *ua.PubSubConfigurationDataType, defaults []*ua.EndpointDescription, gid string) []string {
+	uses := slices.DeleteFunc(keyservices.Uses(cfg, defaults), func(u keyservices.Use) bool { return u.SecurityGroupID != gid })
+	if keyservices.Check(uses) != nil {
+		return nil
+	}
 	var uris []string
-	add := func(mode ua.MessageSecurityMode, group string, services []*ua.EndpointDescription) {
-		if len(services) == 0 {
-			services = defaults
-		}
-		if group != gid || mode != ua.MessageSecurityModeSign && mode != ua.MessageSecurityModeSignAndEncrypt {
-			return
-		}
-		for _, ep := range services {
+	for _, u := range uses {
+		for _, ep := range u.Services {
 			if ep != nil && ep.Server != nil && ep.Server.ApplicationURI != "" {
 				uris = append(uris, ep.Server.ApplicationURI)
-			}
-		}
-	}
-	for _, c := range cfg.Connections {
-		if c == nil {
-			continue
-		}
-		for _, wg := range c.WriterGroups {
-			if wg != nil {
-				add(wg.SecurityMode, wg.SecurityGroupID, wg.SecurityKeyServices)
-			}
-		}
-		for _, rg := range c.ReaderGroups {
-			if rg == nil {
-				continue
-			}
-			add(rg.SecurityMode, rg.SecurityGroupID, rg.SecurityKeyServices)
-			for _, r := range rg.DataSetReaders {
-				if r == nil {
-					continue
-				}
-				services := r.SecurityKeyServices
-				if len(services) == 0 {
-					services = rg.SecurityKeyServices
-				}
-				add(r.SecurityMode, r.SecurityGroupID, services)
 			}
 		}
 	}
 	return uris
 }
 
-// isSecurityKeyServer reports whether the caller is the SKS application of a
-// SecurityGroup of cfg (Part 14 §9.1.3.3). Its ApplicationUri is the one of
-// its certificate, whose key the secure channel proved, and which
-// CreateSession compared with its ApplicationDescription.
-func isSecurityKeyServer(ctx context.Context, cfg *ua.PubSubConfigurationDataType, defaults []*ua.EndpointDescription, gid string) bool {
+// securityKeyServer returns which of the Security Key Servers of a SecurityGroup of
+// the configuration the caller is, "" for none (Part 14 §9.1.3.3). Its
+// ApplicationUri is the one of its certificate, whose key the secure channel proved,
+// and which CreateSession compared with its ApplicationDescription.
+func securityKeyServer(ctx context.Context, servers []string) string {
 	mc, ok := MethodCallerFromContext(ctx)
-	if !ok || cfg == nil {
-		return false
+	if !ok {
+		return ""
 	}
-	return slices.ContainsFunc(securityKeyServers(cfg, defaults, gid), func(uri string) bool {
-		return certificateHasURI(mc.ClientCertificate, uri)
-	})
+	for _, uri := range servers {
+		if certificateHasURI(mc.ClientCertificate, uri) {
+			return uri
+		}
+	}
+	return ""
 }
 
 func (s *Server) sksOptions(opts []SKSOption) sksOptions {
@@ -716,12 +699,15 @@ func setSecurityKeys(ctx context.Context, rings *pubsubsec.KeyRings, o *sksOptio
 	if err := pubsubsec.Authorize(ctx, o.authorizer, c, pubsubsec.OpSetSecurityKeys, gid); err != nil {
 		return nil, pubsubsec.StatusCode(err)
 	}
+	var servers []string
+	var caller string
 	if o.config != nil {
 		var defaults []*ua.EndpointDescription
 		if o.defaults != nil {
 			defaults = o.defaults()
 		}
-		if !isSecurityKeyServer(ctx, o.config(), defaults, gid) {
+		servers = securityKeyServers(o.config(), defaults, gid)
+		if caller = securityKeyServer(ctx, servers); caller == "" {
 			return nil, ua.StatusBadUserAccessDenied
 		}
 	}
@@ -741,10 +727,45 @@ func setSecurityKeys(ctx context.Context, rings *pubsubsec.KeyRings, o *sksOptio
 		return nil, methodargs.OutOfRange(ctx, ua.StatusBadInvalidArgument, uamethod.PublishSubscribeTypeSetSecurityKeys, bad...)
 	}
 	keys := append([][]byte{current}, future...)
-	if err := ring.SetKeys(uri, tokenID, keys, ttnkD, lifeD); err != nil {
+	err := o.pushed.set(ring, servers, caller, func(f setKeys) error { return f(uri, tokenID, keys, ttnkD, lifeD) })
+	if err != nil {
 		return nil, pubsubsec.StatusCode(err)
 	}
 	return nil, ua.StatusOK
+}
+
+// setKeys is KeyRing.SetKeys or ReplaceKeys.
+type setKeys func(policyURI string, firstTokenID uint32, keys [][]byte, timeToNextKey, keyLifetime time.Duration) error
+
+// keyPushes remember which Security Key Server pushed the keys of a KeyRing last.
+type keyPushes struct {
+	mu   sync.Mutex
+	last map[*pubsubsec.KeyRing]string
+}
+
+// set gives ring the keys that caller pushes, one of servers, those of the SKS of the
+// SecurityGroup: as the continuation of the list it has, if that is of the same SKS
+// ("each Server in the redundant set", Part 14 §6.2.5.4), else in its place. The token
+// ids of two SKSs have nothing to do with one another, so that one known from the
+// first continues nothing (§9.1.3.3 replaces a list whose CurrentTokenId is unknown).
+// Without servers there is no configuration to tell.
+func (p *keyPushes) set(ring *pubsubsec.KeyRing, servers []string, caller string, push func(setKeys) error) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var f setKeys = ring.SetKeys
+	if last, ok := p.last[ring]; ok && caller != "" && !slices.Contains(servers, last) {
+		f = ring.ReplaceKeys
+	}
+	if err := push(f); err != nil {
+		return err
+	}
+	if caller != "" {
+		if p.last == nil {
+			p.last = map[*pubsubsec.KeyRing]string{}
+		}
+		p.last[ring] = caller
+	}
+	return nil
 }
 
 // durationMS returns d in milliseconds, the unit of Duration.

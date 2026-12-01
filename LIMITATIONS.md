@@ -161,10 +161,14 @@ behaviour you may notice, and the deviations of peers are in
   open keeps its credentials after UpdateCredential and DeleteCredential.
 - The push model of the Security Key Service (Part 14 §8.6, §8.7,
   `security.KeyPusher`, `server.SKSKeyPusher`, v1.43.0): the previous key is not pushed: SetSecurityKeys (§9.1.3.3) has no argument for
-  it. A target (`EnableSecurityKeyPush`) has one KeyRing per SecurityGroupId:
-  objects that name different SKS for the same SecurityGroupId share it, and
-  each of those SKS may set its keys. Tested go-opcua to
+  it. Tested go-opcua to
   go-opcua only (see [docs/pubsub.md](docs/pubsub.md#push-model)).
+- The keys of a SecurityGroup are by its SecurityGroupId alone, not by SecurityGroupId
+  and SKS ApplicationUri, "the unique key for a SecurityGroup in a PubSub application"
+  (Part 14 §6.2.5.4). A configuration whose objects name different Security Key Services
+  for one SecurityGroupId, which Part 14 allows, is refused; objects that name the same
+  one share the SecurityGroup
+  ([docs/pubsub.md](docs/pubsub.md#one-sks-for-a-securitygroupid)).
 - The SecurityGroups and push targets of a Security Key Service live in memory
   unless `security.OpenKeyService` and `KeyPusherConfig.Store` persist them
   (`pubsub/sksstore`, v1.43.0). The store has no keys: the groups have new

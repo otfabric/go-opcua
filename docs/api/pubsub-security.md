@@ -534,6 +534,14 @@ func (r *KeyRing) Policy() Policy
 
 Policy is the security policy of the SecurityGroup.
 
+#### func (KeyRing) ReplaceKeys
+
+```go
+func (r *KeyRing) ReplaceKeys(policyURI string, firstTokenID uint32, keys [][]byte, timeToNextKey, keyLifetime time.Duration) error
+```
+
+ReplaceKeys is SetKeys that discards the existing list, whether or not the ring holds firstTokenID: for the keys of another SKS, whose token ids have nothing to do with those before. Keys that are refused leave the ring as it is.
+
 #### func (KeyRing) SecurityGroupID
 
 ```go

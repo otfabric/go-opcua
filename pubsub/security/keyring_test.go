@@ -309,3 +309,17 @@ func TestKeyRingWithoutLifetime(t *testing.T) {
 		}
 	}
 }
+
+// TestKeyRingReplaceKeys: the keys of another SKS continue no list, also when the
+// token ids are the same.
+func TestKeyRingReplaceKeys(t *testing.T) {
+	p := Aes128CTR()
+	r := NewKeyRing("sg", p)
+	require.NoError(t, r.SetKeys(p.URI(), 10, testKeys(p, 3), time.Second, time.Second))
+	require.ErrorIs(t, r.ReplaceKeys("urn:other", 11, testKeys(p, 1), time.Second, time.Second), ErrPolicyMismatch)
+	require.Equal(t, []uint32{10, 11, 12}, r.TokenIDs())
+	require.NoError(t, r.ReplaceKeys(p.URI(), 11, testKeys(p, 1), time.Second, time.Second))
+	require.Equal(t, []uint32{11}, r.TokenIDs())
+	require.NoError(t, r.SetKeys(p.URI(), 11, testKeys(p, 2), time.Second, time.Second))
+	require.Equal(t, []uint32{11, 12}, r.TokenIDs())
+}

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/internal/keyservices"
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -42,7 +43,8 @@ type PullerOptions struct {
 	// value when the first fetch began.
 	Source Config
 	// OnError, if set, is called with the error of a first fetch that
-	// failed on every SKS of a SecurityGroup (before the retry) and,
+	// failed on every SKS of a SecurityGroup (before the retry), with that of a
+	// SecurityGroup whose SecurityKeyServices name several SKSs (once) and,
 	// through Source.OnError when that is not set, with the errors of
 	// the background refreshes. It must not block.
 	OnError func(securityGroupID string, err error)
@@ -60,7 +62,9 @@ type PullerOptions struct {
 // with vendor-specific logic); until then the groups have no keys, which
 // leaves them without secured messages (§5.4.5.3: PreOperational). When
 // the configuration no longer has the SecurityGroupId, the Puller removes
-// its KeySource from the runtime and closes it. A KeySource it set stays
+// its KeySource from the runtime and closes it. It pulls nothing for a
+// SecurityGroupId whose objects name different SKSs (pubsub.Validate): the runtime
+// refuses such a configuration, unless its DefaultSecurityKeyServices are others. A KeySource it set stays
 // with the SKS it was started on while the group is configured; until it is
 // set, a change of the SKSs begins the first fetch again, and a KeySource that
 // the application sets ends it. The Puller replaces and removes no KeySource
@@ -73,6 +77,8 @@ type Puller struct {
 	closed  bool
 	sources map[string]*KeySource
 	pending map[string]*pullFetch
+	// conflicts are the SecurityGroups whose conflict OnError has.
+	conflicts map[string]bool
 
 	wg   sync.WaitGroup
 	stop chan struct{}
@@ -98,7 +104,7 @@ func NewPuller(rt *pubsub.PubSub, opts PullerOptions) (*Puller, error) {
 	if opts.Source.MaxRetry < opts.Source.MinRetry {
 		opts.Source.MaxRetry = max(DefaultMaxRetry, opts.Source.MinRetry)
 	}
-	p := &Puller{rt: rt, opts: opts, sources: map[string]*KeySource{}, pending: map[string]*pullFetch{},
+	p := &Puller{rt: rt, opts: opts, sources: map[string]*KeySource{}, pending: map[string]*pullFetch{}, conflicts: map[string]bool{},
 		stop: make(chan struct{}), done: make(chan struct{})}
 	p.Sync()
 	go p.run()
@@ -140,9 +146,15 @@ func (p *Puller) wanted() map[string]*pullGroup {
 func (p *Puller) Sync() {
 	want := p.wanted()
 	var drop []*KeySource
+	var refused []string
 	p.mu.Lock()
 	defer func() {
 		p.mu.Unlock()
+		if p.opts.OnError != nil {
+			for _, g := range refused {
+				p.opts.OnError(g, want[g].conflict)
+			}
+		}
 		for _, ks := range drop {
 			_ = ks.Close()
 		}
@@ -157,6 +169,11 @@ func (p *Puller) Sync() {
 			drop = append(drop, ks)
 		}
 	}
+	for g := range p.conflicts {
+		if pg := want[g]; pg == nil || pg.conflict == nil {
+			delete(p.conflicts, g)
+		}
+	}
 	for g, f := range p.pending {
 		if !f.group.sameServices(want[g]) || p.rt.KeySource(g) != nil {
 			delete(p.pending, g)
@@ -165,6 +182,13 @@ func (p *Puller) Sync() {
 	}
 	for g, pg := range want {
 		if p.sources[g] != nil || p.pending[g] != nil || p.rt.KeySource(g) != nil {
+			continue
+		}
+		if pg.conflict != nil {
+			if !p.conflicts[g] {
+				p.conflicts[g] = true
+				refused = append(refused, g)
+			}
 			continue
 		}
 		ctx, cancel := context.WithCancel(context.Background())
@@ -286,11 +310,14 @@ func (p *Puller) Close() error {
 type pullGroup struct {
 	endpoints []*ua.EndpointDescription
 	retry     time.Duration
+	// conflict: the configuration names several SKSs, which a runtime whose
+	// DefaultSecurityKeyServices are those of the Puller refuses. Nothing is pulled.
+	conflict error
 }
 
 // sameServices reports whether the SKSs of o, nil for no pull, are those of pg.
 func (pg *pullGroup) sameServices(o *pullGroup) bool {
-	return o != nil && reflect.DeepEqual(pg.endpoints, o.endpoints)
+	return o != nil && o.conflict == nil && reflect.DeepEqual(pg.endpoints, o.endpoints)
 }
 
 // pullGroups returns, by SecurityGroupId, the SKS endpoints of the pull
@@ -304,26 +331,22 @@ func pullGroups(cfg *ua.PubSubConfigurationDataType, defaults []*ua.EndpointDesc
 	if cfg == nil {
 		return out
 	}
+	uses := map[string][]keyservices.Use{}
 	for _, c := range cfg.Connections {
 		if c == nil {
 			continue
 		}
 		retry := pullRetryInterval(c.ConnectionProperties)
-		add := func(mode ua.MessageSecurityMode, g string, eps []*ua.EndpointDescription) {
-			if g == "" || mode != ua.MessageSecurityModeSign && mode != ua.MessageSecurityModeSignAndEncrypt {
-				return
-			}
-			if len(eps) == 0 {
-				eps = defaults
-			}
-			for _, ep := range eps {
+		for _, u := range keyservices.Connection(c, defaults) {
+			uses[u.SecurityGroupID] = append(uses[u.SecurityGroupID], u)
+			for _, ep := range u.Services {
 				if ep == nil || ep.Server == nil || ep.Server.ApplicationType != ua.ApplicationTypeServer {
 					continue
 				}
-				pg := out[g]
+				pg := out[u.SecurityGroupID]
 				if pg == nil {
 					pg = &pullGroup{}
-					out[g] = pg
+					out[u.SecurityGroupID] = pg
 				}
 				if retry > 0 && (pg.retry == 0 || retry < pg.retry) {
 					pg.retry = retry
@@ -333,26 +356,10 @@ func pullGroups(cfg *ua.PubSubConfigurationDataType, defaults []*ua.EndpointDesc
 				}
 			}
 		}
-		for _, wg := range c.WriterGroups {
-			if wg != nil {
-				add(wg.SecurityMode, wg.SecurityGroupID, wg.SecurityKeyServices)
-			}
-		}
-		for _, rg := range c.ReaderGroups {
-			if rg == nil {
-				continue
-			}
-			add(rg.SecurityMode, rg.SecurityGroupID, rg.SecurityKeyServices)
-			for _, r := range rg.DataSetReaders {
-				if r == nil {
-					continue
-				}
-				eps := r.SecurityKeyServices
-				if len(eps) == 0 {
-					eps = rg.SecurityKeyServices
-				}
-				add(r.SecurityMode, r.SecurityGroupID, eps)
-			}
+	}
+	for g, pg := range out {
+		if c := keyservices.Check(uses[g]); c != nil {
+			pg.conflict = &pubsub.ConfigError{Path: c.Second.Path(), Msg: c.Error()}
 		}
 	}
 	return out

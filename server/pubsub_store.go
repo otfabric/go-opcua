@@ -212,6 +212,10 @@ func (s *Server) restorePubSubLocked() error {
 		if err := pubsub.Validate(cfg); err != nil {
 			return fmt.Errorf("server: pubsub: the stored configuration: %w", err)
 		}
+		top := (&pubsubTop{}).merge(stored)
+		if err := checkKeyServiceUses(cfg, top.services); err != nil {
+			return fmt.Errorf("server: pubsub: the stored configuration: %w", err)
+		}
 		state, err := decodePubSubState(stored.ConfigurationProperties)
 		if err != nil {
 			return fmt.Errorf("server: pubsub: the stored configuration: %w", err)
@@ -234,14 +238,14 @@ func (s *Server) restorePubSubLocked() error {
 		c := rt.BeginChange()
 		defer c.End(false)
 		before := rt.Configuration()
-		if err := reconcileTo(rt, cfg); err != nil {
+		if err := s.withKeyServices(top, func() error { return reconcileTo(rt, cfg) }); err != nil {
 			if rerr := reconcileTo(rt, before); rerr != nil {
 				s.cfg.logger.Error("pubsub: restoring the configuration before the restore failed", "error", rerr)
 			}
 			return fmt.Errorf("server: pubsub: restore the stored configuration: %w", err)
 		}
 		gateRestored(rt, cfg)
-		s.ps.top.Store((&pubsubTop{}).merge(stored))
+		s.ps.top.Store(top)
 		s.ps.version.Store(stored.ConfigurationVersion)
 		s.ps.reserved = versions
 		s.ps.initialized, s.ps.stored, s.ps.storedVersion = true, state, stored.ConfigurationVersion

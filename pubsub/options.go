@@ -120,6 +120,7 @@ type options struct {
 	eventHandlers      []func(Event)
 	keySources         map[string]security.KeySource
 	keyLookups         []KeySourceLookup
+	defaultKeyServices func() []*ua.EndpointDescription
 	transportConfig    []func(conn *ua.PubSubConnectionDataType, cfg *transport.Config)
 	keyCredentials     []func(resourceURI string) []KeyCredential
 	retryInterval      time.Duration
@@ -259,6 +260,16 @@ func WithKeySource(securityGroupID string, ks security.KeySource) Option {
 		}
 		o.keySources[securityGroupID] = ks
 	}
+}
+
+// WithDefaultSecurityKeyServices sets the DefaultSecurityKeyServices of the
+// configuration (Part 14 §6.2.12.4), those of the groups and DataSetReaders that have
+// none, for the check that one SecurityGroupId has one Security Key Service (see
+// [Validate]). f is called with the locks of the runtime held: it must not call the
+// runtime. The server sets it to its own; an sks.Puller on a runtime without a server has
+// PullerOptions.DefaultSecurityKeyServices, which should be the same.
+func WithDefaultSecurityKeyServices(f func() []*ua.EndpointDescription) Option {
+	return func(o *options) { o.defaultKeyServices = f }
 }
 
 // WithKeySourceLookup adds a lookup for the keys of SecurityGroups that were

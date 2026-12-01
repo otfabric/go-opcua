@@ -84,5 +84,5 @@ func TestSKSGroupRestrictions(t *testing.T) {
 func TestSKSCallerWithoutConfiguration(t *testing.T) {
 	h, _ := newPushModel(t)
 	require.Nil(t, h.srv.pubsubConfiguration())
-	require.False(t, isSecurityKeyServer(context.Background(), &ua.PubSubConfigurationDataType{}, nil, "g"))
+	require.Empty(t, securityKeyServer(context.Background(), []string{"urn:sks"}))
 }
