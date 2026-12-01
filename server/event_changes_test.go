@@ -82,6 +82,11 @@ func TestEventChanges_Browse(t *testing.T) {
 	emit([]*ua.ExtensionObject{nil, modelChangeOf(nil), ua.NewExtensionObject(&ua.Argument{}), {Value: (*ua.ModelChangeStructureDataType)(nil)}, {Value: (*ua.SemanticChangeStructureDataType)(nil)}})
 	require.Equal(t, [][]string{{}}, take())
 
+	e := modelChangeEvent(nil, nil, false)
+	e.Fields["Changes"] = nil
+	f.srv.emitEvent(ua.NewNumericNodeID(0, id.Server), e, false)
+	require.Equal(t, [][]string{{}}, take(), "a null field")
+
 	// A node that the update deleted has the rights it had.
 	gone := f.srv.Node(closed)
 	require.Equal(t, ua.StatusOK, f.ns.DeleteNode(closed))
