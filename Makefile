@@ -8,6 +8,9 @@ export GOWORK := off
 
 # docsync release of docs-check (DOC-008).
 DOCSYNC_VERSION := v0.6.1
+# The version that the release workflow pins (gorelease-version of
+# go-package-release.yml): move it with that workflow.
+GORELEASE_VERSION := v0.0.0-20261014143641-f0251eb4aa3e
 
 # Library packages measured by `make coverage`: every package of LIB_PKGS (below)
 # with statements outside generated code, and some with generated code only. Both
@@ -194,6 +197,19 @@ bench: ## Benchmarks
 e2e: selfintegration ## Alias of selfintegration: Go client against the in-process Go server
 
 check: fmt lint lint-ci vuln verify coverage docs-check ## Run lint + vet + vuln + unit/race/interop + coverage + docs
+
+# The exported API against the last release, as the release workflow checks it
+# before it tags (ADR-0017). The version is that of the first notes of
+# RELEASE.md, or the next minor when those are of the last release. gorelease
+# counts main packages and the values of exported constants too; it needs the
+# tags, and a checkout without changes.
+.PHONY: api-check
+api-check: ## Check that the exported API is compatible with the last release
+	@base=$$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD) || exit 1; \
+	version=$$(awk '/^## v[0-9]/ {print $$2; exit}' RELEASE.md); \
+	if [ "$$version" = "$$base" ]; then version=$$(echo "$$base" | awk -F. '{print $$1 "." $$2+1 ".0"}'); fi; \
+	echo "Checking $$version against $$base"; \
+	go run golang.org/x/exp/cmd/gorelease@$(GORELEASE_VERSION) -base="$$base" -version="$$version"
 
 # The documents against the code (DOC-008): docsync, as docs-check.yml runs it.
 docs-check: ## Check that the documents agree with the code (docsync)

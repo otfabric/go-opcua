@@ -240,6 +240,21 @@ jobs:
       - name: Test
         run: go test -count=1 -race -timeout=5m ./examples/...
 
+  # The compatibility gate of the release workflow, on pull requests: without
+  # it v1.44.0 was refused after its merge.
+  api-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26'
+      - name: Exported API against the last release
+        run: make api-check
+
   gen-drift:
     runs-on: ubuntu-latest
     steps:
