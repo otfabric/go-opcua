@@ -90,6 +90,11 @@ type channelBroker struct {
 	// means every channel uses the certificate passed to RegisterConn.
 	localIdentity func(securityPolicyURI string) ([]byte, crypto.Signer, error)
 
+	// maxChannels is how many channels the broker keeps (0: no limit), and
+	// assigned returns those that have a session.
+	maxChannels int
+	assigned    func() map[*uasc.SecureChannel]bool
+
 	// onRequest is called with the header of every request as it arrives,
 	// before it waits for the request handler (session activity).
 	onRequest func(sc *uasc.SecureChannel, hdr *ua.RequestHeader)
@@ -227,11 +232,26 @@ func (c *channelBroker) RegisterConn(ctx context.Context, conn *uacp.Conn, local
 
 	w = newChannelWriter(sc, conn, c.logger, c.writeTimeout, c.maxPending)
 
+	var assigned map[*uasc.SecureChannel]bool
+	if c.assigned != nil {
+		assigned = c.assigned()
+	}
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
 		_ = conn.Close()
 		return io.EOF
+	}
+	victim, room := c.makeRoomLocked(assigned)
+	if !room {
+		c.mu.Unlock()
+		c.logger.Warn("connection refused: too many channels", "remote_addr", conn.RemoteAddr(), "max_connections", c.maxChannels)
+		conn.SendError(ua.StatusBadTCPServerTooBusy)
+		_ = conn.Close()
+		return ua.StatusBadTCPServerTooBusy
+	}
+	if victim != nil {
+		victim.close()
 	}
 	c.s[secureChannelID] = sc
 	c.writers[sc] = w
@@ -366,6 +386,7 @@ func (c *channelBroker) receive(ctx context.Context, sc *uasc.SecureChannel, w *
 			continue
 		}
 
+		w.touch()
 		if c.onRequest != nil {
 			if hdr := msg.Request().Header(); hdr != nil {
 				c.onRequest(sc, hdr)

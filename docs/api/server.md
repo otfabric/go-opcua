@@ -4312,6 +4312,18 @@ WithMaxBrowseContinuationPoints sets how many Browse continuation points one ses
 
 The default is 10. Zero or a negative value selects the default.
 
+#### func WithMaxConnections
+
+```go
+func WithMaxConnections(n int) Option
+```
+
+WithMaxConnections limits the connections the server keeps, of each of three kinds: the SecureChannels of opc.tcp, opc.wss and reverse connections together, the connections of opc.https, and those of opcua+uajson.
+
+At the limit a new connection takes the place of the one that has been unused longest and is not needed: "To protect against misbehaving Clients and denial of service attacks, the Server shall close the oldest unused SecureChannel that has no Session assigned before reaching the maximum number of supported SecureChannels" (OPC 10000-4 §5.6.2.1); on opc.https and opcua+uajson a connection without a request. Without one the new connection is refused, on opc.tcp and opc.wss with Bad\_TcpServerTooBusy.
+
+The default is 1000. Zero or a negative value selects the default. A limit below that of the sessions (WithMaxSessions) keeps clients out that could have one.
+
 #### func WithMaxMonitoredItems
 
 ```go

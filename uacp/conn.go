@@ -225,7 +225,10 @@ type Listener struct {
 	closeOnce sync.Once
 
 	mu      sync.Mutex
-	pending map[*net.TCPConn]struct{} // connections in handshake
+	pending map[*net.TCPConn]time.Time // connections in handshake, and since when
+
+	// maxPending is how many connections may be in the handshake.
+	maxPending int
 
 	// openTimeout is how long a handshaken connection may stay silent
 	// before its first OPN message; zero is serverHandshakeTimeout. Tests
@@ -288,7 +291,9 @@ func listen(ctx context.Context, hostport, endpoint string, ack *Acknowledge) (*
 		endpoint: endpoint,
 		ready:    make(chan acceptResult),
 		closed:   make(chan struct{}),
-		pending:  make(map[*net.TCPConn]struct{}),
+		pending:  make(map[*net.TCPConn]time.Time),
+
+		maxPending: maxHandshakes,
 	}, nil
 }
 
@@ -349,10 +354,34 @@ func (l *Listener) acceptLoop() {
 		}
 
 		l.mu.Lock()
-		l.pending[c] = struct{}{}
+		if len(l.pending) >= l.maxPending {
+			l.dropOldestLocked()
+		}
+		l.pending[c] = time.Now()
 		l.mu.Unlock()
 		go l.handshake(c)
 	}
+}
+
+// maxHandshakes is how many connections of a listener may be in the handshake
+// at the same time. A peer does it in no time, and one that does not makes room
+// for others.
+const maxHandshakes = 256
+
+// errTooManyHandshakes is the error of a connection that dropOldestLocked closed.
+var errTooManyHandshakes = stderrors.New("uacp: connection closed in the handshake: too many of them")
+
+// dropOldestLocked closes the connection that has been in the handshake
+// longest. The caller holds l.mu.
+func (l *Listener) dropOldestLocked() {
+	var oldest *net.TCPConn
+	for c, since := range l.pending {
+		if oldest == nil || since.Before(l.pending[oldest]) {
+			oldest = c
+		}
+	}
+	delete(l.pending, oldest)
+	_ = oldest.Close()
 }
 
 // handshake performs the server side of the HEL/ACK exchange on c and
@@ -387,8 +416,13 @@ func (l *Listener) handshake(c *net.TCPConn) {
 	}
 
 	l.mu.Lock()
+	_, pending := l.pending[c]
 	delete(l.pending, c)
 	l.mu.Unlock()
+	if err != nil && err != errHandedOver && !pending {
+		// Not net.ErrClosed, which is for the listener.
+		err = errTooManyHandshakes
+	}
 
 	if err == errHandedOver {
 		return

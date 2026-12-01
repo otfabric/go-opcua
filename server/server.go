@@ -273,6 +273,9 @@ type serverConfig struct {
 	responseWriteTimeout time.Duration
 	maxPendingResponses  int
 
+	// maxConnections is the limit of WithMaxConnections.
+	maxConnections int
+
 	// maxSessions, maxSubscriptions and maxSubscriptionsPerSession are the
 	// limits of session_limits.go. Zero selects the default.
 	maxSessions                int
@@ -939,6 +942,7 @@ func (s *Server) Start(ctx context.Context) error {
 	}
 	s.cb.localIdentity = s.cfg.localIdentity
 	s.cb.onRequest = func(sc *uasc.SecureChannel, hdr *ua.RequestHeader) { s.sb.touchToken(hdr.AuthenticationToken, sc) }
+	s.cb.maxChannels, s.cb.assigned = s.cfg.connectionLimit(), s.sb.assignedChannels
 	s.cb.channelOpened = s.channelOpened
 	s.cb.channelClosed = s.channelClosed
 	s.cb.writeTimeout = s.cfg.responseWriteTimeout

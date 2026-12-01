@@ -590,7 +590,9 @@ type Listener struct {
 	// so that a peer which connects but does not (or only slowly) send its
 	// HEL cannot keep other peers from being accepted.
 
-	// connections in handshake
+	// connections in handshake, and since when
+
+	// maxPending is how many connections may be in the handshake.
 
 	// openTimeout is how long a handshaken connection may stay silent
 	// before its first OPN message; zero is serverHandshakeTimeout. Tests

@@ -69,6 +69,27 @@ func TestSession_Limits(t *testing.T) {
 	}, "a session place after Close")
 }
 
+// TestSession_MaxConnections: a server with a Session on each SecureChannel it may
+// have refuses another one, until one is closed.
+func TestSession_MaxConnections(t *testing.T) {
+	_, url := newServer(t, server.WithMaxConnections(2))
+	ctx := context.Background()
+	c1, c2 := newClient(t, url), newClient(t, url)
+	_, err := dialClient(t, url)
+	require.ErrorIs(t, err, ua.StatusBadTCPServerTooBusy)
+	_, err = c1.Node(ua.NewNumericNodeID(0, id.ServerServerStatusState)).Value(ctx)
+	require.NoError(t, err)
+
+	require.NoError(t, c2.Close(ctx))
+	eventually(t, func() bool {
+		c, err := dialClient(t, url)
+		if err != nil {
+			return false
+		}
+		return c.Close(ctx) == nil
+	}, "a new connection once one is closed")
+}
+
 // TestSession_LimitReclaimsAbandoned: a client that loses its connection
 // leaves its session behind until the session times out. A full server
 // closes the session whose secure channel is gone to make room for a new

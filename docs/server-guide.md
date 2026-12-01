@@ -433,8 +433,8 @@ application that changes a default documents its own value.
 
 | Capacity | Default | Option | Published as |
 |---|---|---|---|
-| SecureChannels | not limited by the server: one per accepted connection, bounded by the file descriptors and memory of the process; 8 in use per reverse connect target | `ReverseConnectMaxConnections` | |
-| Requests of one SecureChannel in flight | 256; with that many the server reads no further request of the channel until one is answered (a queued Publish request does not count). On `opc.https` and `opcua+uajson`, whose clients share a channel, 256 of one Session, and of the requests without a Session of one network address | | |
+| SecureChannels | 1000, one per connection of `opc.tcp` and `opc.wss`, as many connections of `opc.https`, and of `opcua+uajson` (docs/security.md); 8 in use per reverse connect target | `WithMaxConnections`, `ReverseConnectMaxConnections` | |
+| Requests of one SecureChannel in flight | 256; with that many the server reads no further request of the channel until one is answered (a queued Publish request does not count). On `opc.https` and `opcua+uajson`, whose clients share a channel, 256 of one Session, and of the requests without an activated Session of one network address; as many again wait, and more are refused with `Bad_ResourceUnavailable` | | |
 | Request message | 2 MiB (`uacp.DefaultServerACK.MaxMessageSize`), receive buffer 65535 bytes, 512 chunks | `uacp.DefaultServerACK` | MaxStringLength, MaxByteStringLength |
 | Variant array | 65535 elements over all dimensions (`ua.MaxVariantArrayLength`) | `ua.MaxVariantArrayLength` | MaxArrayLength |
 | Sessions | 100 | `WithMaxSessions` | MaxSessions |

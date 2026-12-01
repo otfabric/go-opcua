@@ -41,12 +41,12 @@ type wssJSONServer struct {
 
 	mu     sync.Mutex
 	closed bool
-	conns  map[uacp.MessageConn]struct{}
+	conns  map[uacp.MessageConn]*wssJSONConn
 	wg     sync.WaitGroup // connections being served
 }
 
 func newWSSJSONServer(s *Server) *wssJSONServer {
-	return &wssJSONServer{srv: s, conns: make(map[uacp.MessageConn]struct{})}
+	return &wssJSONServer{srv: s, conns: make(map[uacp.MessageConn]*wssJSONConn)}
 }
 
 // start creates the virtual channel. It is called before the first
@@ -60,7 +60,7 @@ func (w *wssJSONServer) close() {
 	w.mu.Lock()
 	w.closed = true
 	conns := w.conns
-	w.conns = make(map[uacp.MessageConn]struct{})
+	w.conns = make(map[uacp.MessageConn]*wssJSONConn)
 	w.mu.Unlock()
 	if w.vc != nil {
 		w.vc.stop()
@@ -75,16 +75,42 @@ func (w *wssJSONServer) close() {
 }
 
 // add registers a connection being served; it reports false once the server
-// is closing.
-func (w *wssJSONServer) add(c uacp.MessageConn) bool {
+// is closing, or when it has as many connections as it keeps and each has a
+// request in flight. Otherwise the one without for the longest time goes.
+func (w *wssJSONServer) add(cc *wssJSONConn) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.closed {
 		return false
 	}
-	w.conns[c] = struct{}{}
+	if n := w.srv.cfg.connectionLimit(); len(w.conns) >= n {
+		victim := w.unusedLocked()
+		w.srv.cfg.logger.Warn("wss json: too many connections", "max_connections", n, "refused", victim == nil)
+		if victim == nil {
+			return false
+		}
+		delete(w.conns, victim.c)
+		// Not here: closing a WebSocket sends a message.
+		go func() { _ = victim.c.Close() }()
+	}
+	w.conns[cc.c] = cc
 	w.wg.Add(1)
 	return true
+}
+
+// unusedLocked returns the connection without a request in flight for the
+// longest time, nil if there is none. The caller holds w.mu.
+func (w *wssJSONServer) unusedLocked() *wssJSONConn {
+	var oldest *wssJSONConn
+	var since time.Time
+	for _, cc := range w.conns {
+		cc.mu.Lock()
+		if cc.inFlight == 0 && (oldest == nil || cc.idleSince.Before(since)) {
+			oldest, since = cc, cc.idleSince
+		}
+		cc.mu.Unlock()
+	}
+	return oldest
 }
 
 func (w *wssJSONServer) remove(c uacp.MessageConn) {
@@ -104,8 +130,9 @@ type wssJSONConn struct {
 
 	// mu guards inFlight and the read deadline that depends on it: a
 	// connection is only idle without a request in flight.
-	mu       sync.Mutex
-	inFlight int
+	mu        sync.Mutex
+	inFlight  int
+	idleSince time.Time
 
 	// wmu serialises the responses with their write deadlines.
 	wmu sync.Mutex
@@ -125,6 +152,7 @@ func (cc *wssJSONConn) end() {
 	defer cc.mu.Unlock()
 	cc.inFlight--
 	if cc.inFlight == 0 {
+		cc.idleSince = time.Now()
 		_ = cc.c.SetReadDeadline(time.Now().Add(wssJSONIdleTimeout))
 	}
 }
@@ -132,7 +160,8 @@ func (cc *wssJSONConn) end() {
 // serve serves the requests of one connection until it closes. It runs in a
 // goroutine of the listener.
 func (w *wssJSONServer) serve(c uacp.MessageConn) {
-	if !w.add(c) {
+	cc := &wssJSONConn{c: c, slots: make(chan struct{}, wssJSONMaxInFlight), idleSince: time.Now()}
+	if !w.add(cc) {
 		_ = c.Close()
 		return
 	}
@@ -155,7 +184,6 @@ func (w *wssJSONServer) serve(c uacp.MessageConn) {
 		}
 	}()
 
-	cc := &wssJSONConn{c: c, slots: make(chan struct{}, wssJSONMaxInFlight)}
 	_ = c.SetReadDeadline(time.Now().Add(wssJSONIdleTimeout))
 	for {
 		// A message larger than the limit closes the connection with

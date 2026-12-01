@@ -1,5 +1,30 @@
 # go-opcua Releases
 
+## v1.45.0
+
+**Status:** draft
+**Date:** 2026-12-01
+**Previous release:** v1.44.0
+
+Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
+
+### Added
+
+- `server.WithMaxConnections`: the SecureChannels, and the connections of opc.https and of opcua+uajson, that a server keeps (1000).
+
+### Changed
+
+- At the limit of its connections a server closes the oldest unused SecureChannel that has no Session (OPC 10000-4 §5.6.2.1), or the connection of opc.https or opcua+uajson that has had no request for the longest time; without one it refuses the new connection, with `Bad_TcpServerTooBusy` on opc.tcp and opc.wss. A listener has at most 256 connections in the handshake.
+- opc.https and opcua+uajson: the requests of Sessions and the others have shares of their own of what may be in flight, and bounded backlogs (`Bad_ResourceUnavailable` beyond); the requests that are read and decoded at the same time are bounded too (HTTP status 503). A request never gets the id of one that the server has not answered yet.
+- A Session is kept alive by the requests on its own channel only, and by an ActivateSession that succeeds; 10 in a row that fail close it.
+- A CreateSession whose client certificate is refused closes no Session to make room.
+
+### Fixed
+
+- opc.https: the answer to a request that is refused has a write timeout too.
+
+---
+
 ## v1.44.0
 
 **Date:** 2026-12-01

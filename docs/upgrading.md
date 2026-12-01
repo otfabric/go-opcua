@@ -7,6 +7,14 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.45.0
+
+| Change | What to do |
+|---|---|
+| A server has at most 1000 SecureChannels, and as many connections of opc.https and of opcua+uajson. At the limit the oldest unused SecureChannel without a Session is closed | Raise `server.WithMaxConnections` above what your clients need, together with `WithMaxSessions` |
+| opc.https and opcua+uajson: requests beyond the backlog of their Session or network address are refused with `Bad_ResourceUnavailable`, or the HTTP status 503 | Clients behind one proxy share the share of its address until their Sessions are activated: raise `WithMaxPendingResponses` for many of them |
+| A Session is closed after 10 ActivateSession requests in a row that fail | A client with another password creates a new Session; its subscriptions are transferred |
+
 ## To v1.44.0
 
 No configuration has to change for most installations. The release has stricter limits on
