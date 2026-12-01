@@ -11,6 +11,7 @@ Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
 ### Added
 
 - `opcua.VerifyServerHostName`: the server certificate has to name the host of the endpoint URL (OPC 10000-4 §6.1.3).
+- `server.Server.UpdateValue`: a Method writes a part of a value with the rights of its caller, without undoing the write of another part.
 - `Subscription.ID`: the id of a subscription, which may be read while it is recreated.
 
 ### Changed
@@ -29,6 +30,7 @@ Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
 - UAFX: the monitor of `fxcm.Manager` polls every server by itself, so that one that does not answer does not delay the others.
 - UAFX: an operation of `fxcm.Manager` that waits for the session another one dials ends with its own context, and dials itself when the dial failed only because the other one ended.
 - UAFX: the client functions find the Methods and LogObjects of a server that pages its Browse results.
+- Writes of elements of one array, by Write with an IndexRange and by the SetConfigurationDataCmd of EstablishConnections, do not undo each other.
 - A session whose server certificate the client refuses is closed on the server.
 - A server certificate that is refused, or seen in a CreateSession, on a channel that was replaced meanwhile does not count for the channel that replaced it.
 

@@ -247,7 +247,7 @@ EstablishConnections runs the commands of its CommandMask in the order of
 | ReserveCommunicationIdsCmd | Reserves WriterGroupIds and DataSetWriterIds as ReserveIds does (Part 14 §9.1.3.7.5); the TransportSpecificInfo of UDP-UADP is `ConnectionOptions.UDPPort` |
 | CreateConnectionEndpointCmd | Creates a PubSubConnectionEndpoint in the ConnectionEndpoints folder of the FunctionalEntity, or takes the preconfigured one of that name when it is not in use (§6.2.4.3.5, Table 12) |
 | EstablishControlCmd | See [ControlGroups](#controlgroups) |
-| SetConfigurationDataCmd | Writes the ConfigurationData Variables with the rights of the caller (`server.WriteValue`) |
+| SetConfigurationDataCmd | Writes the ConfigurationData Variables with the rights of the caller (`server.UpdateValue`): an element of an array into the value the Variable has then |
 | ReassignControlCmd | See [ControlGroups](#controlgroups) |
 | SetCommunicationConfigurationCmd | Applies the PubSub configuration as CloseAndUpdate does (Part 14 §9.1.3.7.6) and links each endpoint to its DataSetReader and DataSetWriter, after checking that they exist, that their DataSets carry the Variables of the endpoint and that the PublisherCapabilities and SubscriberCapabilities allow the QoS of its WriterGroup and DataSetReader ([QoS](#qos)) |
 | EnableCommunicationCmd | Enables the DataSetReaders and DataSetWriters of the endpoints and their groups and connections |

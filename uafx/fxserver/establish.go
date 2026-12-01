@@ -1185,23 +1185,8 @@ func (x *call) configureOne(el *element, p *uafx.NodeIDValuePair, vars map[strin
 	if !vars[n.String()] {
 		return ua.StatusBadInvalidArgument
 	}
-	cur := x.c.value(n)
-	v := p.Value
-	if len(p.Key.ArrayIndex) > 0 {
-		if _, sc := arrayElement(cur, p.Key.ArrayIndex); sc != ua.StatusOK {
-			return ua.StatusBadInvalidArgument
-		}
-		arr := reflect.ValueOf(val(cur))
-		cp := reflect.MakeSlice(arr.Type(), arr.Len(), arr.Len())
-		reflect.Copy(cp, arr)
-		ev := reflect.ValueOf(val(v))
-		if !ev.IsValid() || ev.Type() != arr.Type().Elem() {
-			return ua.StatusBadTypeMismatch
-		}
-		cp.Index(int(p.Key.ArrayIndex[0])).Set(ev)
-		v = ua.MustVariant(cp.Interface())
-	} else if cur != nil && val(cur) != nil && (v == nil || reflect.TypeOf(val(v)) != reflect.TypeOf(val(cur))) {
-		return ua.StatusBadTypeMismatch
+	if _, sc := configured(x.c.value(n), p); sc != ua.StatusOK {
+		return sc
 	}
 	// The command acts as the ConnectionEndpoint, which may own the Locks
 	// of a ControlGroup (Part 81 §6.5.2); a Lock that rejects the write is
@@ -1213,7 +1198,15 @@ func (x *call) configureOne(el *element, p *uafx.NodeIDValuePair, vars map[strin
 			return ua.StatusBadUserAccessDenied
 		}
 	}
-	switch sc := x.c.srv.WriteValue(actingAs(x.ctx, el.ep), n, v); sc {
+	refused := ua.StatusOK
+	sc := x.c.srv.UpdateValue(actingAs(x.ctx, el.ep), n, func(cur *ua.Variant) (v *ua.Variant, _ ua.StatusCode) {
+		v, refused = configured(cur, p)
+		return v, refused
+	})
+	if refused != ua.StatusOK {
+		return refused
+	}
+	switch sc {
 	case ua.StatusOK:
 		return ua.StatusOK
 	case ua.StatusBadNotWritable, ua.StatusBadUserAccessDenied, ua.StatusBadSecurityModeInsufficient, ua.StatusBadLocked:
@@ -1223,6 +1216,30 @@ func (x *call) configureOne(el *element, p *uafx.NodeIDValuePair, vars map[strin
 	default:
 		return ua.StatusBadConfigurationError
 	}
+}
+
+// configured returns the value of the Variable of p, which has cur, with the
+// value of p: an element of it for an ArrayIndex.
+func configured(cur *ua.Variant, p *uafx.NodeIDValuePair) (*ua.Variant, ua.StatusCode) {
+	v := p.Value
+	if len(p.Key.ArrayIndex) == 0 {
+		if val(cur) != nil && reflect.TypeOf(val(v)) != reflect.TypeOf(val(cur)) {
+			return nil, ua.StatusBadTypeMismatch
+		}
+		return v, ua.StatusOK
+	}
+	if _, sc := arrayElement(cur, p.Key.ArrayIndex); sc != ua.StatusOK {
+		return nil, ua.StatusBadInvalidArgument
+	}
+	arr := reflect.ValueOf(val(cur))
+	cp := reflect.MakeSlice(arr.Type(), arr.Len(), arr.Len())
+	reflect.Copy(cp, arr)
+	ev := reflect.ValueOf(val(v))
+	if !ev.IsValid() || ev.Type() != arr.Type().Elem() {
+		return nil, ua.StatusBadTypeMismatch
+	}
+	cp.Index(int(p.Key.ArrayIndex[0])).Set(ev)
+	return ua.MustVariant(cp.Interface()), ua.StatusOK
 }
 
 // --- SetCommunicationConfigurationCmd ------------------------------------
