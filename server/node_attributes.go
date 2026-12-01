@@ -167,8 +167,9 @@ func nodeAttributes(item *ua.AddNodesItem) ([]nodeAttribute, bool) {
 // newNode returns the Node of an AddNodesItem, with the Attributes that it
 // specifies. For the others of a Variable "the Server shall use the default
 // values from the TypeDefinitionNode" typ (Part 4 §5.8.2.2), where the
-// VariableType has them, otherwise defaults of its own.
-func newNode(nid *ua.NodeID, item *ua.AddNodesItem, typ *Node, attributes []nodeAttribute) *Node {
+// VariableType has them, otherwise defaults of its own. initialOf returns the Value of
+// typ that it may begin with.
+func newNode(nid *ua.NodeID, item *ua.AddNodesItem, typ *Node, attributes []nodeAttribute, initialOf func(*Node) ValueFunc) *Node {
 	name := item.BrowseName.Name
 	var initial any
 	for _, a := range attributes {
@@ -178,7 +179,7 @@ func newNode(nid *ua.NodeID, item *ua.AddNodesItem, typ *Node, attributes []node
 	}
 	var n *Node
 	if item.NodeClass == ua.NodeClassVariable {
-		if v := initialValue(typ); initial == nil && v != nil {
+		if v := initialOf(typ); initial == nil && v != nil {
 			initial = v().Value
 		}
 		n = NewVariableNode(nid, name, initial)

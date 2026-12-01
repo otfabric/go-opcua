@@ -60,7 +60,9 @@ type NodeManagementService struct {
 //
 // The TypeDefinitionNode of a node that AddNodes adds has to be one that the user
 // may browse, as the node gets its Attributes and hierarchy
-// (Bad_TypeDefinitionInvalid).
+// (Bad_TypeDefinitionInvalid). Its Variables begin with the Values of their
+// VariableType and InstanceDeclarations that the user may read, with null
+// otherwise.
 //
 // The diagnostics nodes of sessions are never changed. A refused
 // operation answers Bad_UserAccessDenied (Part 4 §5.8.2 to §5.8.5).
@@ -368,7 +370,7 @@ func (s *NodeManagementService) AddNodes(ctx context.Context, sc *uasc.SecureCha
 			continue
 		}
 		if s.srv.seesReference(ctx, sc, sess, item.TypeDefinition) {
-			results[i] = s.addNode(item, mc)
+			results[i] = s.addNode(item, mc, s.srv.readableValues(ctx, sc, sess))
 		} else {
 			// The Node would have the initial Attributes and the hierarchy of
 			// the type (Part 3 §6.4.2), which the user may not see: "This
@@ -454,7 +456,9 @@ func (s *NodeManagementService) hasChild(parent *Node, typ *ua.NodeID, name *ua.
 	return false
 }
 
-func (s *NodeManagementService) addNode(item *ua.AddNodesItem, mc *modelChanges) *ua.AddNodesResult {
+// addNode adds the Node of item. initialOf returns the Value of a type or
+// InstanceDeclaration that a new Node begins with.
+func (s *NodeManagementService) addNode(item *ua.AddNodesItem, mc *modelChanges, initialOf func(*Node) ValueFunc) *ua.AddNodesResult {
 	refused := func(st ua.StatusCode) *ua.AddNodesResult { return &ua.AddNodesResult{StatusCode: st} }
 	nid := item.RequestedNewNodeID.NodeID
 	ns, err := s.srv.Namespace(int(nid.Namespace()))
@@ -486,7 +490,7 @@ func (s *NodeManagementService) addNode(item *ua.AddNodesItem, mc *modelChanges)
 		}
 	}
 
-	n := newNode(nid, item, typ, attributes)
+	n := newNode(nid, item, typ, attributes, initialOf)
 	if isNodeNS {
 		// The NodeVersion "does not apply to Properties" (Part 3 §5.6.2),
 		// which "are not allowed to have Properties" (§4.5.2).
@@ -502,7 +506,7 @@ func (s *NodeManagementService) addNode(item *ua.AddNodesItem, mc *modelChanges)
 
 	if typ != nil {
 		mc.addRef(n, typ, ua.NewNumericNodeID(0, id.HasTypeDefinition))
-		s.srv.addInstances(n, nns, children, mc)
+		s.srv.addInstances(n, nns, children, mc, initialOf)
 	}
 	mc.addRef(parent, n, item.ReferenceTypeID)
 

@@ -445,3 +445,94 @@ func (deleteOnly) CheckBrowse(context.Context, *Session, *ua.NodeID) ua.StatusCo
 	return ua.StatusOK
 }
 func (deleteOnly) CheckCall(context.Context, *Session, *ua.NodeID) ua.StatusCode { return ua.StatusOK }
+
+// TestAddNodes_ReadableValues: a Node begins with the Value of its VariableType or
+// InstanceDeclaration where the user may read it there (Part 3 §8.55, Read).
+func TestAddNodes_ReadableValues(t *testing.T) {
+	for name, tc := range map[string]struct {
+		set  func(f *endsFixture, n *Node)
+		kept bool
+	}{
+		"readable": {set: func(f *endsFixture, n *Node) {
+			grantOnly(f.t, n, ua.RoleOperator, ua.PermissionTypeBrowse|ua.PermissionTypeRead)
+		}, kept: true},
+		"open":             {set: func(*endsFixture, *Node) {}, kept: true},
+		"role permissions": {set: func(f *endsFixture, n *Node) { grantOnly(f.t, n, ua.RoleOperator, ua.PermissionTypeBrowse) }},
+		"restrictions":     {set: func(f *endsFixture, n *Node) { f.restrict(n, ua.AccessRestrictionTypeSigningRequired) }},
+		"access controller": {set: func(f *endsFixture, n *Node) {
+			f.srv.cfg.accessController = unreadable{n.ID()}
+		}},
+		"access level": {set: func(f *endsFixture, n *Node) {
+			require.NoError(f.t, n.SetAttribute(ua.AttributeIDUserAccessLevel, DataValueFromValue(byte(ua.AccessLevelTypeCurrentWrite))))
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newEndsFixture(t)
+			nodes := &instanceFixture{addNodesFixture: &addNodesFixture{srv: f.srv, ns: f.mine.ns.(*NodeNameSpace)}}
+			ns0 := func(i uint32) *Node { return f.srv.Node(ua.NewNumericNodeID(0, i)) }
+			add := func(name string, class ua.NodeClass, typ *Node, attributes any) *Node {
+				t.Helper()
+				nid := ua.NewStringNodeID(f.mine.ID().Namespace(), name)
+				item := &ua.AddNodesItem{ParentNodeID: ua.NewExpandedNodeID(f.mine.ID(), "", 0), ReferenceTypeID: ua.NewNumericNodeID(0, id.HasComponent),
+					RequestedNewNodeID: ua.NewExpandedNodeID(nid, "", 0), BrowseName: &ua.QualifiedName{NamespaceIndex: nid.Namespace(), Name: name},
+					NodeClass: class, TypeDefinition: ua.NewExpandedNodeID(typ.ID(), "", 0)}
+				if attributes != nil {
+					item.NodeAttributes = ua.NewExtensionObject(attributes)
+				}
+				resp, err := f.svc.AddNodes(context.Background(), nil, &ua.AddNodesRequest{RequestHeader: f.hdr, NodesToAdd: []*ua.AddNodesItem{item}}, 1)
+				require.NoError(t, err)
+				require.Equal(t, ua.StatusOK, resp.(*ua.AddNodesResponse).Results[0].StatusCode)
+				return f.srv.Node(nid)
+			}
+			want := func(n *Node) {
+				t.Helper()
+				if tc.kept {
+					require.Equal(t, int32(7), nodes.read(t, n, ua.AttributeIDValue))
+				} else {
+					require.Nil(t, nodes.read(t, n, ua.AttributeIDValue))
+				}
+			}
+
+			// The Value of a VariableType.
+			vt := NewVariableNode(ua.NewStringNodeID(f.mine.ID().Namespace(), "VT"), "VT", int32(7))
+			vt.SetNodeClass(ua.NodeClassVariableType)
+			nodes.ns.AddNode(vt)
+			ns0(id.BaseDataVariableType).AddRef(vt, id.HasSubtype, true)
+			tc.set(f, vt)
+			want(add("variable", ua.NodeClassVariable, vt, nil))
+			// The Value of the item is the one of the user.
+			own := add("own", ua.NodeClassVariable, vt, &ua.VariableAttributes{SpecifiedAttributes: uint32(ua.NodeAttributesMaskValue), Value: ua.MustVariant(int32(3))})
+			require.Equal(t, int32(3), nodes.read(t, own, ua.AttributeIDValue))
+
+			// The Value of an InstanceDeclaration, also below another one.
+			ot := nodes.objectType("OT", ns0(id.BaseObjectType))
+			top := nodes.declare(ot, ns0(id.FolderType), "OT/Top", "Top", ua.NodeClassObject, id.HasComponent, id.ModellingRuleMandatory)
+			value := nodes.declare(top, ns0(id.BaseDataVariableType), "OT/Top/Value", "Value", ua.NodeClassVariable, id.HasComponent, id.ModellingRuleMandatory)
+			tc.set(f, value)
+			children, _ := nodes.children(add("object", ua.NodeClassObject, ot, nil))
+			children, _ = nodes.children(children["Top"])
+			// The copy has the rights of the InstanceDeclaration.
+			want(children["Value"])
+		})
+	}
+}
+
+// unreadable refuses the Value of one Node.
+type unreadable struct{ nid *ua.NodeID }
+
+func (u unreadable) CheckRead(_ context.Context, _ *Session, nid *ua.NodeID) ua.StatusCode {
+	if u.nid.Equal(nid) {
+		return ua.StatusBadUserAccessDenied
+	}
+	return ua.StatusOK
+}
+
+func (unreadable) CheckWrite(context.Context, *Session, *ua.NodeID) ua.StatusCode { return ua.StatusOK }
+
+func (unreadable) CheckBrowse(context.Context, *Session, *ua.NodeID) ua.StatusCode {
+	return ua.StatusOK
+}
+
+func (unreadable) CheckCall(context.Context, *Session, *ua.NodeID) ua.StatusCode {
+	return ua.StatusOK
+}

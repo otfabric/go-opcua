@@ -892,7 +892,9 @@ A Node of any NodeClass is added with the NodeAttributes it specifies (Part 4
 §7.24) and the defaults for the others, for a Variable those of its VariableType,
 below its parent by a ReferenceType of any namespace and with its TypeDefinition. A
 VariableType of a NodeSet has the IsAbstract, DataType, ValueRank, ArrayDimensions and
-Value that the NodeSet gives it (Part 3 §5.6.5). Attributes that do not belong to the NodeClass are `Bad_NodeAttributesInvalid`, a
+Value that the NodeSet gives it (Part 3 §5.6.5). A Variable begins with the Value of
+its VariableType or InstanceDeclaration only if the user may read it there, with null
+otherwise. Attributes that do not belong to the NodeClass are `Bad_NodeAttributesInvalid`, a
 ReferenceType that is abstract or not hierarchical `Bad_ReferenceNotAllowed`, no
 parent `Bad_ParentNodeIdInvalid`, a BrowseName that the parent has already by this
 ReferenceType `Bad_BrowseNameDuplicated`, and a TypeDefinition that is missing for

@@ -78,7 +78,7 @@ func TestApplyVariableAttributes(t *testing.T) {
 			AccessLevel: 1, UserAccessLevel: 1, WriteMask: 2, UserWriteMask: 4})}
 	attributes, ok := nodeAttributes(item)
 	require.True(t, ok)
-	n := newNode(ua.NewStringNodeID(1, "v"), item, newTestServer().Node(ua.NewNumericNodeID(0, id.BaseDataVariableType)), attributes)
+	n := newNode(ua.NewStringNodeID(1, "v"), item, newTestServer().Node(ua.NewNumericNodeID(0, id.BaseDataVariableType)), attributes, initialValue)
 	for attr, want := range map[ua.AttributeID]any{
 		ua.AttributeIDValueRank:       int32(1),
 		ua.AttributeIDAccessLevel:     byte(1),
