@@ -24,7 +24,7 @@ func TestCA_KeyTypes(t *testing.T) {
 		c, err := loadCA(rec)
 		require.NoError(t, err, name)
 		rec.Revoked = append(rec.Revoked, &RevokedCertificate{SerialNumber: big.NewInt(42).Bytes(), RevokedAt: now})
-		require.NoError(t, c.makeCRL(now, time.Hour), name)
+		require.NoError(t, c.makeCRL(now, time.Hour, false), name)
 		crl, err := x509.ParseRevocationList(rec.CRL)
 		require.NoError(t, err, name)
 		require.Equal(t, c.cert.RawSubject, crl.RawIssuer)

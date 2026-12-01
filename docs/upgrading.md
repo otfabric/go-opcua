@@ -15,6 +15,7 @@ in minor releases, and most have no option to restore the behaviour before.
 | GDS: an application whose ApplicationUri is not in its normal form (the scheme in lower case, no spaces or other characters that a URI escapes) gets no certificate; the log names those of the store | Unregister it, which revokes its certificates, and register it with the normal form. Earlier versions read the store as before |
 | GDS: the revocation of a certificate ends the open requests of the application | The application, with another certificate, or an administrator makes the requests again |
 | GDS: a query of a large directory without MaxRecordsToReturn, or with a long pattern, may end with `Bad_QueryTooComplex` | QueryApplications with MaxRecordsToReturn, then StartingRecordId with the NextRecordId; a shorter pattern |
+| GDS: the stored `Issuer` has new fields (`History`, `ScheduledCRL`, `Listed` of its revoked certificates) | A `Store` of your own keeps them (a JSON or gob encoding of the struct does). Stores of earlier versions are read: expired certificates on a CRL stay until the next scheduled one. Earlier versions read the store and drop the new fields when they write an issuer: they then know only the revoked certificates on the CRL, and those that left it have expired. Keep a copy of the store for a downgrade |
 | `gds.DecodePrivateKey` refuses an encrypted PEM key of more than 2000000 PBKDF2 iterations | Encrypt the key with fewer: OpenSSL has 2048, this module 100000 |
 
 ## To v1.44.0

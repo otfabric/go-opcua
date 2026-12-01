@@ -57,6 +57,7 @@ const (
 	DefaultMaxRequests         = 8
 	DefaultMaxApplications     = 10_000
 	DefaultMaxCertificates     = 64
+	DefaultRevocationRetention = 10 * 365 * 24 * time.Hour
 )
 ```
 
@@ -160,6 +161,12 @@ type Config struct {
 	CALifetime          time.Duration
 	CertificateLifetime time.Duration
 	CRLLifetime         time.Duration
+
+	// RevocationRetention is how long after it has expired the GDS knows that a
+	// certificate is revoked (default 10 years), of the last 100000 of a CA that
+	// expired. Their CRL lists them until it was on a regularly scheduled one
+	// after they expired (RFC 5280 §3.3).
+	RevocationRetention time.Duration
 
 	// RSAKeySize is the size of the RSA keys of StartNewKeyPairRequest
 	// (default 2048). A generated RSA CA has 3072 bits.
@@ -460,8 +467,15 @@ type Issuer struct {
 	CRL []byte
 	// CRLNumber is the number of the current CRL.
 	CRLNumber uint64
-	// Revoked are the certificates the CA revoked.
+	// Revoked are the certificates the CA revoked that its CRL lists.
 	Revoked []*RevokedCertificate
+	// History are the revoked certificates that the CRL lists no longer. They
+	// stay revoked; Config.RevocationRetention tells how long they are kept.
+	History []*RevokedCertificate
+	// ScheduledCRL is when the last regularly scheduled CRL was signed (the
+	// first CRL of a CA starts the schedule). The CRL that a revocation makes
+	// is not one.
+	ScheduledCRL time.Time
 }
 ```
 
@@ -662,10 +676,12 @@ type RevokedCertificate struct {
 	// SerialNumber is the serial number (big-endian, unsigned).
 	SerialNumber []byte
 	RevokedAt    time.Time
-	// NotAfter is when the certificate expires, zero if it is not known.
-	// The CRLs do not list it any longer once one that was signed after that
-	// has (RFC 5280 §3.3).
+	// NotAfter is when the certificate expires, zero if it is not known: the
+	// CRLs always list it then.
 	NotAfter time.Time
+	// Listed tells that a regularly scheduled CRL that was signed after
+	// NotAfter listed it: the next CRL does not (RFC 5280 §3.3).
+	Listed bool
 }
 ```
 

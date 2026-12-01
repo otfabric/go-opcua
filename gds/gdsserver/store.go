@@ -171,8 +171,15 @@ type Issuer struct {
 	CRL []byte
 	// CRLNumber is the number of the current CRL.
 	CRLNumber uint64
-	// Revoked are the certificates the CA revoked.
+	// Revoked are the certificates the CA revoked that its CRL lists.
 	Revoked []*RevokedCertificate
+	// History are the revoked certificates that the CRL lists no longer. They
+	// stay revoked; Config.RevocationRetention tells how long they are kept.
+	History []*RevokedCertificate
+	// ScheduledCRL is when the last regularly scheduled CRL was signed (the
+	// first CRL of a CA starts the schedule). The CRL that a revocation makes
+	// is not one.
+	ScheduledCRL time.Time
 }
 
 // RevokedCertificate is an entry of a CRL.
@@ -180,10 +187,12 @@ type RevokedCertificate struct {
 	// SerialNumber is the serial number (big-endian, unsigned).
 	SerialNumber []byte
 	RevokedAt    time.Time
-	// NotAfter is when the certificate expires, zero if it is not known.
-	// The CRLs do not list it any longer once one that was signed after that
-	// has (RFC 5280 §3.3).
+	// NotAfter is when the certificate expires, zero if it is not known: the
+	// CRLs always list it then.
 	NotAfter time.Time
+	// Listed tells that a regularly scheduled CRL that was signed after
+	// NotAfter listed it: the next CRL does not (RFC 5280 §3.3).
+	Listed bool
 }
 
 // Meta holds the counters of the directory and the certificates and CRLs
@@ -369,13 +378,19 @@ func cloneIssuer(i *Issuer) *Issuer {
 	out.Certificate = slices.Clone(i.Certificate)
 	out.PrivateKey = slices.Clone(i.PrivateKey)
 	out.CRL = slices.Clone(i.CRL)
-	out.Revoked = make([]*RevokedCertificate, len(i.Revoked))
-	for k, r := range i.Revoked {
+	out.Revoked = cloneRevoked(i.Revoked)
+	out.History = cloneRevoked(i.History)
+	return &out
+}
+
+func cloneRevoked(rs []*RevokedCertificate) []*RevokedCertificate {
+	out := make([]*RevokedCertificate, len(rs))
+	for k, r := range rs {
 		x := *r
 		x.SerialNumber = slices.Clone(r.SerialNumber)
-		out.Revoked[k] = &x
+		out[k] = &x
 	}
-	return &out
+	return out
 }
 
 func cloneTrustList(d *ua.TrustListDataType) *ua.TrustListDataType {

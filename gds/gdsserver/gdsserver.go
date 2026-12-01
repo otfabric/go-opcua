@@ -31,6 +31,7 @@ const (
 	DefaultMaxRequests         = 8
 	DefaultMaxApplications     = 10_000
 	DefaultMaxCertificates     = 64
+	DefaultRevocationRetention = 10 * 365 * 24 * time.Hour
 	defaultCARSABits           = 3072
 	defaultRSABits             = 2048
 )
@@ -83,6 +84,12 @@ type Config struct {
 	CALifetime          time.Duration
 	CertificateLifetime time.Duration
 	CRLLifetime         time.Duration
+
+	// RevocationRetention is how long after it has expired the GDS knows that a
+	// certificate is revoked (default 10 years), of the last 100000 of a CA that
+	// expired. Their CRL lists them until it was on a regularly scheduled one
+	// after they expired (RFC 5280 §3.3).
+	RevocationRetention time.Duration
 
 	// RSAKeySize is the size of the RSA keys of StartNewKeyPairRequest
 	// (default 2048). A generated RSA CA has 3072 bits.
@@ -259,6 +266,9 @@ func (g *GDS) setDefaults() {
 	if c.CRLLifetime <= 0 {
 		c.CRLLifetime = DefaultCRLLifetime
 	}
+	if c.RevocationRetention <= 0 {
+		c.RevocationRetention = DefaultRevocationRetention
+	}
 	if c.RSAKeySize < 2048 {
 		c.RSAKeySize = defaultRSABits
 	}
@@ -315,9 +325,9 @@ func (g *GDS) load(ctx context.Context) error {
 			continue
 		}
 		rec := cloneIssuer(i)
-		rec.CRL, rec.CRLNumber, rec.Revoked = nil, 0, nil
+		rec.CRL, rec.CRLNumber, rec.Revoked, rec.History, rec.ScheduledCRL = nil, 0, nil, nil, time.Time{}
 		if old := stored[i.Name]; old != nil && bytes.Equal(old.Certificate, i.Certificate) {
-			rec.CRL, rec.CRLNumber, rec.Revoked = old.CRL, old.CRLNumber, old.Revoked
+			rec.CRL, rec.CRLNumber, rec.Revoked, rec.History, rec.ScheduledCRL = old.CRL, old.CRLNumber, old.Revoked, old.History, old.ScheduledCRL
 		}
 		stored[i.Name] = rec
 	}
@@ -337,13 +347,14 @@ func (g *GDS) load(ctx context.Context) error {
 			return fmt.Errorf("%w: %w", errAttach, err)
 		}
 		if c.crl == nil || !bytes.Equal(c.crl.RawIssuer, c.cert.RawSubject) {
-			if err := c.makeCRL(g.now(), g.cfg.CRLLifetime); err != nil {
+			if err := c.makeCRL(g.now(), g.cfg.CRLLifetime, false); err != nil {
 				return fmt.Errorf("%w: the CRL of the %s CA: %w", errAttach, name, err)
 			}
 		}
 		if err := g.store.PutIssuer(ctx, rec); err != nil {
 			return fmt.Errorf("%w: store: %w", errAttach, err)
 		}
+		c.index()
 		g.cas[name] = c
 	}
 	return nil
@@ -587,7 +598,8 @@ func (g *GDS) groupTrustListLocked(gr *group) *ua.TrustListDataType {
 	return tl
 }
 
-// refreshCRLsLocked renews the CRLs with less than half of CRLLifetime left.
+// refreshCRLsLocked renews the CRLs that are due: with less than half of
+// CRLLifetime left, for example.
 func (g *GDS) refreshCRLsLocked() {
 	if g.closed {
 		return
@@ -596,10 +608,11 @@ func (g *GDS) refreshCRLsLocked() {
 	changed := false
 	for _, name := range g.caNamesLocked() {
 		c := g.cas[name]
-		if c.crl != nil && now.Before(c.crl.NextUpdate.Add(-g.cfg.CRLLifetime/2)) {
+		due, scheduled := c.due(now, g.cfg.CRLLifetime)
+		if !due {
 			continue
 		}
-		if err := g.renewCRLLocked(c); err != nil {
+		if err := g.newCRLLocked(context.Background(), c, scheduled); err != nil {
 			g.log.Warn("gds: renewing the CRL failed", "issuer", name, "error", err)
 			continue
 		}
@@ -610,16 +623,23 @@ func (g *GDS) refreshCRLsLocked() {
 	}
 }
 
-// renewCRLLocked signs a new CRL of the CA and stores it.
-func (g *GDS) renewCRLLocked(c *ca) error {
-	old, oldNumber, oldRevoked, oldCRL := c.rec.CRL, c.rec.CRLNumber, c.rec.Revoked, c.crl
-	if err := c.makeCRL(g.now(), g.cfg.CRLLifetime); err != nil {
+// newCRLLocked signs a new CRL of the CA, with more revoked certificates, and
+// stores it.
+func (g *GDS) newCRLLocked(ctx context.Context, c *ca, scheduled bool, add ...*RevokedCertificate) error {
+	oldRec, oldCRL := c.rec, c.crl
+	c.rec = cloneIssuer(oldRec)
+	c.rec.Revoked = append(c.rec.Revoked, add...)
+	now := g.now()
+	err := c.makeCRL(now, g.cfg.CRLLifetime, scheduled)
+	if err == nil {
+		c.forget(now.Add(-g.cfg.RevocationRetention), maxHistory)
+		err = g.store.PutIssuer(ctx, c.rec)
+	}
+	if err != nil {
+		c.rec, c.crl = oldRec, oldCRL
 		return err
 	}
-	if err := g.store.PutIssuer(context.Background(), c.rec); err != nil {
-		c.rec.CRL, c.rec.CRLNumber, c.rec.Revoked, c.crl = old, oldNumber, oldRevoked, oldCRL
-		return err
-	}
+	c.index()
 	return nil
 }
 

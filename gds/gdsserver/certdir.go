@@ -482,24 +482,13 @@ func (g *GDS) revokeLocked(ctx context.Context, ics ...*IssuedCertificate) ua.St
 	}
 	for name, certs := range byCA {
 		c := g.cas[name]
-		oldRec, oldCRL := c.rec, c.crl
-		c.rec = cloneIssuer(oldRec)
-		for _, cert := range certs {
-			c.rec.Revoked = append(c.rec.Revoked, &RevokedCertificate{SerialNumber: cert.SerialNumber.Bytes(),
-				RevokedAt: g.now().UTC(), NotAfter: cert.NotAfter})
+		add := make([]*RevokedCertificate, len(certs))
+		for i, cert := range certs {
+			add[i] = &RevokedCertificate{SerialNumber: cert.SerialNumber.Bytes(), RevokedAt: g.now().UTC(), NotAfter: cert.NotAfter}
 		}
-		if err := c.makeCRL(g.now(), g.cfg.CRLLifetime); err != nil {
-			c.rec, c.crl = oldRec, oldCRL
-			g.log.Warn("gds: signing the CRL failed", "error", err)
+		if err := g.newCRLLocked(ctx, c, false, add...); err != nil {
+			g.log.Warn("gds: a new CRL failed", "issuer", name, "error", err)
 			return ua.StatusBadInternalError
-		}
-		if err := g.store.PutIssuer(ctx, c.rec); err != nil {
-			c.rec, c.crl = oldRec, oldCRL
-			g.log.Warn("gds: storing the CRL failed", "error", err)
-			return ua.StatusBadInternalError
-		}
-		for _, cert := range certs {
-			c.revoked[serialKey(cert.SerialNumber)] = true
 		}
 		g.trustChanged()
 	}

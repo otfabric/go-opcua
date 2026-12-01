@@ -11,6 +11,7 @@ Safeguards of certificate management. Check [docs/upgrading.md](docs/upgrading.m
 ### Added
 
 - `gdsserver.PendingRequest.SubjectName` and `CertificateRequest`: what an administrator compares with the record of the application before `GDS.ApproveRequest`. The GDS does not compare them.
+- `gdsserver.Issuer.History` and `ScheduledCRL`, `RevokedCertificate.Listed`, `Config.RevocationRetention` (`DefaultRevocationRetention`, 10 years).
 
 ### Changed
 
@@ -18,6 +19,7 @@ Safeguards of certificate management. Check [docs/upgrading.md](docs/upgrading.m
 - GDS: RegisterApplication, and UpdateApplication with another ApplicationUri, refuse an ApplicationUri that is not in the form that a certificate of it has (`URN:a`, which is `urn:a`), and one that a record has written in another way (`Bad_EntryExists`). A stored record with such a URI is found, read, updated and unregistered, but gets no certificate (`Bad_RequestNotAllowed`).
 - GDS: RevokeCertificate ends the open requests of the application, and FinishRequest checks the rights of its caller, and the request, when the certificate is issued too.
 - GDS: QueryApplications and QueryServers do not hold up other calls, and have a bound of work and of the size of the result ([server guide](docs/server-guide.md#global-discovery-server-pull-model)): a page with its NextRecordId, or `Bad_QueryTooComplex`.
+- GDS: a revoked certificate that has expired leaves the CRL once a regularly scheduled CRL that was signed after its expiry listed it (RFC 5280 §3.3). The CRL that a revocation makes is not one, and does not delay the next. What the CRL lists no longer stays revoked in a record of its own, after a restart too, and is listed again when the clock was set back.
 - `gds.DecodePrivateKey` refuses an encrypted PEM key of more than 2000000 PBKDF2 iterations (10000000 before).
 
 ---
