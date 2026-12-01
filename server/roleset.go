@@ -69,6 +69,10 @@ import (
 //   - The defaults of §4.3 apply as written: the Identities of Anonymous
 //     are Anonymous and AuthenticatedUser, so every session has the role
 //     Anonymous, an authenticated one AuthenticatedUser as well.
+//   - The last rule of SecurityAdmin can be removed, as any other can: a role may
+//     also come from the RoleMapper, and an identity that must not have it any
+//     more is removed at once. The application gives the role to another one with
+//     [Server.RoleSet], which needs no Session.
 //   - RemoveRole deletes the RolePermissions of the role from every node
 //     and from the DefaultRolePermissions of every namespace (§4.2.3).
 //   - An Anonymous rule is refused (Bad_RequestNotAllowed) for SecurityAdmin,
