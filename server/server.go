@@ -28,6 +28,7 @@ import (
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uacp"
 	"github.com/otfabric/go-opcua/uapolicy"
+	"github.com/otfabric/go-opcua/uasc"
 )
 
 const defaultListenAddr = "opc.tcp://localhost:0"
@@ -937,7 +938,7 @@ func (s *Server) Start(ctx context.Context) error {
 		s.cb.endpointURL = s.url
 	}
 	s.cb.localIdentity = s.cfg.localIdentity
-	s.cb.onRequest = func(id uint32, hdr *ua.RequestHeader) { s.sb.touchTokenOn(hdr.AuthenticationToken, id) }
+	s.cb.onRequest = func(sc *uasc.SecureChannel, hdr *ua.RequestHeader) { s.sb.touchToken(hdr.AuthenticationToken, sc) }
 	s.cb.channelOpened = s.channelOpened
 	s.cb.channelClosed = s.channelClosed
 	s.cb.writeTimeout = s.cfg.responseWriteTimeout

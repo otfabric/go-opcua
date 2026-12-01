@@ -92,7 +92,7 @@ type channelBroker struct {
 
 	// onRequest is called with the header of every request as it arrives,
 	// before it waits for the request handler (session activity).
-	onRequest func(secureChannelID uint32, hdr *ua.RequestHeader)
+	onRequest func(sc *uasc.SecureChannel, hdr *ua.RequestHeader)
 
 	// channelOpened is told about every OpenSecureChannel request of a
 	// channel, its result and that of the validation of the client
@@ -368,7 +368,7 @@ func (c *channelBroker) receive(ctx context.Context, sc *uasc.SecureChannel, w *
 
 		if c.onRequest != nil {
 			if hdr := msg.Request().Header(); hdr != nil {
-				c.onRequest(secureChannelID, hdr)
+				c.onRequest(sc, hdr)
 			}
 		}
 

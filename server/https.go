@@ -288,7 +288,7 @@ func (v *virtualChannels) serve(ctx context.Context, policy, remote string, req 
 		return &ua.ServiceFault{ResponseHeader: responseHeader(requestHandle(req), ua.StatusBadSecurityPolicyRejected)}
 	}
 	if hdr := req.Header(); hdr != nil {
-		v.srv.sb.touchToken(hdr.AuthenticationToken)
+		v.srv.sb.touchToken(hdr.AuthenticationToken, c.sc)
 	}
 
 	// A select between a ready send and a done context picks either, so an

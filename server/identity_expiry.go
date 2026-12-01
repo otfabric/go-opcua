@@ -177,14 +177,19 @@ func (s *Server) makeAnonymous(sess *session, now time.Time) (ok bool) {
 	return true
 }
 
-// closeExpired closes a session that cannot stay as an anonymous one. Its
-// subscriptions are kept, as those of a session that timed out: the user may
-// transfer them with a new token.
+// closeExpired closes a session that cannot stay as an anonymous one.
 func (s *Server) closeExpired(sess *session) {
+	s.closeKeepingSubscriptions(sess, "the user identity token of the session expired")
+}
+
+// closeKeepingSubscriptions closes a session. Its subscriptions are kept, as
+// those of a session that timed out: the user may transfer them with a new
+// token.
+func (s *Server) closeKeepingSubscriptions(sess *session, reason string) {
 	if s.sb.closeID(sess.ID) == nil {
 		return
 	}
-	s.cfg.logger.Info("the user identity token of a session expired: the session is closed", "session_id", sess.ID)
+	s.cfg.logger.Warn("session closed", "reason", reason, "session_id", sess.ID)
 	if ss := s.SubscriptionService; ss != nil {
 		ss.releasePublishRequests(sess, ua.StatusBadSessionClosed)
 	}
