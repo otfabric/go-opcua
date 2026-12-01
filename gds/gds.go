@@ -12,7 +12,8 @@
 // (Part 12 §7.10.3): this module's server with server.WithPushManagement,
 // open62541 built with UA_ENABLE_GDS_PUSHMANAGEMENT, UA-.NETStandard and
 // node-opcua. Part 12 requires a session with the SecurityAdmin role over
-// an encrypted channel; servers refuse the methods otherwise.
+// an encrypted channel; servers refuse the methods otherwise, and a Client does
+// not call the ones whose clause asks for an encrypted channel (ErrNotEncrypted).
 //
 // Beyond the methods of Part 12 1.04 it calls GetCertificates,
 // CreateSelfSignedCertificate, DeleteCertificate and ResetToServerDefaults
@@ -164,6 +165,9 @@ func (g *Client) method(ctx context.Context, obj *ua.NodeID, name string, fallba
 }
 
 func (g *Client) call(ctx context.Context, obj *ua.NodeID, name string, fallback uint32, outputs int, args ...*ua.Variant) ([]*ua.Variant, error) {
+	if err := mayCall(g.c, name); err != nil {
+		return nil, err
+	}
 	m, err := g.method(ctx, obj, name, fallback)
 	if err != nil {
 		return nil, err

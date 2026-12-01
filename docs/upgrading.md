@@ -7,6 +7,12 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.45.0
+
+| Change | What to do |
+|---|---|
+| `gds.PullClient` (StartSigningRequest, StartNewKeyPairRequest, FinishRequest, Enroll) and `gds.Client` (UpdateCertificate, CreateSigningRequest, the KeyCredentials) fail with `gds.ErrNotEncrypted` on a channel with the mode None or Sign, before anything is sent; also without a key or password, and with a key or secret that is encrypted itself | Connect to an endpoint with SignAndEncrypt, or over opc.https with a security policy. opc.wss with the mode None or Sign, and UA JSON with the policy None, are not encrypted channels. A certificate of a server that offers no such endpoint is installed on the machine |
+
 ## To v1.44.0
 
 No configuration has to change for most installations. The release has stricter limits on
