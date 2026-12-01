@@ -5,10 +5,8 @@ package gdsserver
 import (
 	"context"
 	"fmt"
-	"runtime"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -142,21 +140,22 @@ func TestQuery_Concurrent(t *testing.T) {
 		"QueryApplications": func() error { _, err := query.QueryApplications(ctx, nil); return err },
 		"QueryServers":      func() error { _, err := query.QueryServers(ctx, nil); return err },
 	} {
-		done := make(chan error, 1)
+		// The query waits in its handler.
+		entered, leave := make(chan struct{}), make(chan struct{})
 		e.gds.mu.Lock()
-		go func() { done <- call() }()
-		// The query is in its handler, where it waits for the lock of the GDS.
-		ok := false
-		for deadline := time.Now().Add(30 * time.Second); !ok && time.Now().Before(deadline); time.Sleep(time.Millisecond) {
-			buf := make([]byte, 4<<20)
-			ok = strings.Contains(string(buf[:runtime.Stack(buf, true)]), fmt.Sprintf("gdsserver.(*GDS).enter(%p", e.gds))
-		}
-		var res *ua.CallMethodResult
-		if ok {
-			res, err = other.Call(ctx, &ua.CallMethodRequest{ObjectID: obj, MethodID: m, InputArguments: []*ua.Variant{ua.MustVariant(uint32(1))}})
+		e.gds.entered = func() {
+			close(entered)
+			<-leave
 		}
 		e.gds.mu.Unlock()
-		require.True(t, ok, name)
+		done := make(chan error, 1)
+		go func() { done <- call() }()
+		<-entered
+		e.gds.mu.Lock()
+		e.gds.entered = nil
+		e.gds.mu.Unlock()
+		res, err := other.Call(ctx, &ua.CallMethodRequest{ObjectID: obj, MethodID: m, InputArguments: []*ua.Variant{ua.MustVariant(uint32(1))}})
+		close(leave)
 		require.NoError(t, err, name)
 		require.Equal(t, ua.StatusBadNothingToDo, res.StatusCode, name)
 		require.NoError(t, <-done, name)

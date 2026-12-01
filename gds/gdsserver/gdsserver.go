@@ -162,6 +162,7 @@ type GDS struct {
 	meta    *Meta
 	closed  bool           // Close was called
 	calls   sync.WaitGroup // the method calls in progress
+	entered func()         // runs in a method call that begins, for the tests
 }
 
 // group is a certificate group of the Directory (Part 12 §7.8.3).
@@ -493,11 +494,16 @@ func (g *GDS) buildModel() error {
 // enter counts a method call in, unless the GDS is closed.
 func (g *GDS) enter() bool {
 	g.mu.Lock()
-	defer g.mu.Unlock()
 	if g.closed {
+		g.mu.Unlock()
 		return false
 	}
 	g.calls.Add(1)
+	entered := g.entered
+	g.mu.Unlock()
+	if entered != nil {
+		entered()
+	}
 	return true
 }
 
