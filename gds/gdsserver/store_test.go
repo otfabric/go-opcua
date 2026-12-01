@@ -189,6 +189,14 @@ func TestAttach_Errors(t *testing.T) {
 	}
 
 	p := pkiOf(t)
+	// A revocation that no CRL can have.
+	iss, err := newCA("NistP256", "CA", time.Now(), time.Hour, 0)
+	require.NoError(t, err)
+	iss.Revoked = []*RevokedCertificate{{SerialNumber: []byte{1}, RevokedAt: time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)}}
+	m := NewMemoryStore()
+	require.NoError(t, m.PutIssuer(ctxT(t), iss))
+	_, err = Attach(newSrv(), Config{Store: m, CertificateTypes: []*ua.NodeID{p256Type}})
+	require.ErrorContains(t, err, "the CRL of the NistP256 CA")
 	_, err = Attach(newSrv(), Config{CertificateTypes: []*ua.NodeID{gds.RsaSha256ApplicationCertificateType},
 		Issuers: []*Issuer{{Name: "RSA", Certificate: p.CACert, PrivateKey: []byte("junk")}}})
 	require.Error(t, err)
