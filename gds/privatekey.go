@@ -28,8 +28,13 @@ const (
 	PrivateKeyFormatPFX = "PFX"
 )
 
-// pbkdf2Iterations is the iteration count EncodePrivateKey uses.
-const pbkdf2Iterations = 100_000
+// pbkdf2Iterations is the iteration count EncodePrivateKey uses, and
+// maxPBKDF2Iterations the largest that DecodePrivateKey does: the key comes from
+// a peer, which chooses the count.
+const (
+	pbkdf2Iterations    = 100_000
+	maxPBKDF2Iterations = 2_000_000
+)
 
 var (
 	oidPBES2         = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 5, 13}
@@ -131,7 +136,7 @@ func EncodePrivateKey(format string, key crypto.Signer, password string) ([]byte
 // DecodePrivateKey decodes the private key FinishRequest returned for a
 // StartNewKeyPairRequest: format PEM (PKCS #8, PKCS #1 or SEC 1, or an
 // "ENCRYPTED PRIVATE KEY" with PBES2, PBKDF2 and AES-CBC, decrypted with
-// the password) or PFX (PKCS #12 protected with the password, see
+// the password, of at most 2000000 iterations) or PFX (PKCS #12 protected with the password, see
 // uapolicy.ParsePFX; its certificates are ignored).
 func DecodePrivateKey(format string, data []byte, password string) (crypto.Signer, error) {
 	if strings.EqualFold(format, PrivateKeyFormatPFX) {
@@ -168,7 +173,7 @@ func decryptPKCS8(b []byte, password string) ([]byte, error) {
 		return nil, fmt.Errorf("%w: not PBKDF2", errPrivateKey)
 	}
 	var kdf pbkdf2Params
-	if rest, err := asn1.Unmarshal(params.KeyDerivationFunc.Parameters.FullBytes, &kdf); err != nil || len(rest) > 0 || kdf.IterationCount <= 0 || kdf.IterationCount > 10_000_000 {
+	if rest, err := asn1.Unmarshal(params.KeyDerivationFunc.Parameters.FullBytes, &kdf); err != nil || len(rest) > 0 || kdf.IterationCount <= 0 || kdf.IterationCount > maxPBKDF2Iterations {
 		return nil, fmt.Errorf("%w: invalid PBKDF2 parameters", errPrivateKey)
 	}
 	var prf func() hash.Hash

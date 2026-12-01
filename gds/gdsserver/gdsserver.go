@@ -138,6 +138,8 @@ type GDS struct {
 	// DefaultApplicationGroup, the DefaultHttpsGroup and the
 	// DefaultUserTokenGroup.
 	groups []*group
+	// queryWork is the work of a query: maxQueryWork.
+	queryWork int
 
 	mu      sync.Mutex
 	apps    map[string]*Application
@@ -196,6 +198,8 @@ func Attach(srv *server.Server, cfg Config) (*GDS, error) {
 		reqs:    map[string]*Request{},
 		issuing: map[string]bool{},
 		cas:     map[string]*ca{},
+
+		queryWork: maxQueryWork,
 	}
 	if g.store == nil {
 		g.store = NewMemoryStore()
@@ -340,6 +344,13 @@ func (g *GDS) load(ctx context.Context) error {
 	return nil
 }
 
+// concurrentMethods are the Methods that change nothing and may take longer: the
+// requests of the other sessions do not wait for them.
+var concurrentMethods = map[uint32]bool{
+	gdsid.DirectoryQueryApplications: true,
+	gdsid.DirectoryQueryServers:      true,
+}
+
 // buildModel serves the methods and properties of the Directory object.
 func (g *GDS) buildModel() error {
 	dir := g.node(gdsid.Directory)
@@ -370,7 +381,11 @@ func (g *GDS) buildModel() error {
 		{gdsid.DirectoryCheckRevocationStatus, g.checkRevocationStatus},
 	} {
 		mid, h := m.id, m.h
-		g.srv.RegisterSerialMethod(dir, g.node(mid), func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		register := g.srv.RegisterSerialMethod
+		if concurrentMethods[mid] {
+			register = g.srv.RegisterMethod
+		}
+		register(dir, g.node(mid), func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 			if !g.enter() {
 				return nil, ua.StatusBadShutdown
 			}

@@ -3,6 +3,7 @@
 package gdsserver
 
 import (
+	"bytes"
 	"context"
 	"crypto/x509"
 	"errors"
@@ -223,14 +224,14 @@ func testRestart(t *testing.T, store Store) {
 	ctx := ctxT(t)
 	appID := e.registerClient()
 	self := e.anonymous()
-	reqID, err := self.StartNewKeyPairRequest(ctx, appID, nil)
-	require.NoError(t, err)
 	reqID2, err := self.StartNewKeyPairRequest(ctx, appID, nil)
 	require.NoError(t, err)
 	require.NoError(t, e.gds.ApproveRequest(ctx, e.gds.RequestID(reqID2), true))
 	res2, err := self.FinishRequest(ctx, appID, reqID2)
 	require.NoError(t, err)
 	require.NoError(t, e.caAdmin().RevokeCertificate(ctx, appID, res2.Certificate))
+	reqID, err := self.StartNewKeyPairRequest(ctx, appID, nil)
+	require.NoError(t, err)
 	push := gds.New(e.dial(dialOpts{user: userCAAdmin}))
 	push.TrustList = e.gds.node(gdsid.DirectoryCertificateGroupsDefaultApplicationGroupTrustList)
 	stored, err := push.ReadTrustList(ctx, ua.TrustListMasksAll)
@@ -494,6 +495,92 @@ func TestRequestGoneWhileIssuing(t *testing.T) {
 	_, err = e.anonymous().FinishRequest(ctx, appID, reqID)
 	armed.Store(false)
 	require.ErrorIs(t, err, ua.StatusBadInvalidArgument)
+}
+
+// TestRevokedWhileIssuing: a caller whose certificate is revoked while its
+// request is being issued gets no certificate, and the request is not completed.
+func TestRevokedWhileIssuing(t *testing.T) {
+	t.Parallel()
+	var e *env
+	var rid string
+	var armed atomic.Bool
+	var cert []byte
+	e = newEnv(t, Config{AutoApprove: true, Now: func() time.Time {
+		// issue reads the time without the lock.
+		if armed.Load() && e.gds.mu.TryLock() {
+			if e.gds.issuing[rid] {
+				armed.Store(false)
+				for id, app := range e.gds.apps {
+					app = cloneApplication(app)
+					for _, ic := range app.Certificates {
+						ic.Revoked = bytes.Equal(ic.Certificate, cert)
+					}
+					e.gds.apps[id] = app
+				}
+			}
+			e.gds.mu.Unlock()
+		}
+		return time.Now()
+	}})
+	ctx := ctxT(t)
+	appID := e.registerClient()
+	ca := e.caAdmin()
+	key := newKey(t, testpki.CurveP256)
+	first, err := ca.StartSigningRequest(ctx, appID, nil, nil, csrFor(t, key, testClientURI))
+	require.NoError(t, err)
+	res, err := ca.FinishRequest(ctx, appID, first)
+	require.NoError(t, err)
+	cert = res.Certificate
+	self := e.pull(dialOpts{cert: cert, key: key})
+	reqID, err := self.StartNewKeyPairRequest(ctx, appID, nil)
+	require.NoError(t, err)
+	rid = e.gds.RequestID(reqID)
+	armed.Store(true)
+	_, err = self.FinishRequest(ctx, appID, reqID)
+	require.ErrorIs(t, err, ua.StatusBadUserAccessDenied)
+	require.False(t, armed.Load())
+	e.gds.mu.Lock()
+	defer e.gds.mu.Unlock()
+	require.Len(t, e.gds.apps[e.gds.guidOf(appID)].Certificates, 1)
+	require.Empty(t, e.gds.issuing)
+}
+
+// TestRevocationEndsRequests: the open requests of an application end with the
+// revocation of one of its certificates, approved ones too; those of another
+// application do not.
+func TestRevocationEndsRequests(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, Config{AutoApprove: true})
+	ctx := ctxT(t)
+	appID := e.registerClient()
+	other, err := e.admin().RegisterApplication(ctx, record("urn:test:other"))
+	require.NoError(t, err)
+	ca := e.caAdmin()
+	start := func(app *ua.NodeID) *ua.NodeID {
+		t.Helper()
+		rid, err := ca.StartNewKeyPairRequest(ctx, app, nil)
+		require.NoError(t, err)
+		return rid
+	}
+	res, err := ca.FinishRequest(ctx, appID, start(appID))
+	require.NoError(t, err)
+	open, kept := start(appID), start(other)
+
+	failOn(e.store, "DeleteRequest")
+	require.ErrorIs(t, ca.RevokeCertificate(ctx, appID, res.Certificate), ua.StatusBadInternalError)
+	failOn(e.store)
+	status, _, err := ca.CheckRevocationStatus(ctx, res.Certificate)
+	require.NoError(t, err)
+	require.Equal(t, ua.StatusOK, status, "nothing was revoked, the call can be repeated")
+
+	require.NoError(t, ca.RevokeCertificate(ctx, appID, res.Certificate))
+	_, err = ca.FinishRequest(ctx, appID, open)
+	require.ErrorIs(t, err, ua.StatusBadInvalidArgument)
+	_, err = ca.FinishRequest(ctx, other, kept)
+	require.NoError(t, err)
+	// A new request of the application is possible.
+	_, err = ca.FinishRequest(ctx, appID, start(appID))
+	require.NoError(t, err)
 }
 
 // TestClose: a closed GDS answers Bad_ShutDown and writes nothing.

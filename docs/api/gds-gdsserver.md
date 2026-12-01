@@ -294,6 +294,8 @@ type GDS struct {
 	// DefaultApplicationGroup, the DefaultHttpsGroup and the
 	// DefaultUserTokenGroup.
 
+	// queryWork is the work of a query: maxQueryWork.
+
 	// ApplicationURI → ID
 
 	// requests FinishRequest is issuing

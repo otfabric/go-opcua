@@ -14,7 +14,10 @@ import (
 // which QueryApplications and QueryServers filter: % matches any string,
 // _ any character, [list] and [^list] a character of a list or range, and
 // \ escapes the next character. A nil pattern matches everything.
-type likePattern struct{ re *regexp.Regexp }
+type likePattern struct {
+	re   *regexp.Regexp
+	size int // the bytes of the pattern
+}
 
 var errLike = errors.New("gdsserver: invalid pattern")
 
@@ -72,7 +75,7 @@ func compileLike(pattern string) (*likePattern, error) {
 	if err != nil {
 		return nil, errLike
 	}
-	return &likePattern{re: re}, nil
+	return &likePattern{re: re, size: len(pattern)}, nil
 }
 
 func (p *likePattern) match(s string) bool { return p == nil || p.re.MatchString(s) }

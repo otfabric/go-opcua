@@ -295,7 +295,8 @@ func (g *GDS) startNewKeyPairRequest(ctx context.Context, c *caller, args []*ua.
 // encrypted channel. It issues the certificate of an approved request and
 // removes the request: Bad_NothingToDo while the request waits for
 // approval, Bad_RequestNotAllowed when it was rejected and
-// Bad_InvalidArgument for an unknown or completed request.
+// Bad_InvalidArgument for an unknown or completed request. The rights of the
+// caller, and the request, are those when the certificate is issued.
 func (g *GDS) finishRequest(ctx context.Context, c *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	if sc := c.channelCheck(true); sc != ua.StatusOK {
 		return nil, sc
@@ -345,9 +346,12 @@ func (g *GDS) finishRequest(ctx context.Context, c *caller, args []*ua.Variant) 
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
-	app = g.apps[app.ID]
-	if app == nil || g.reqs[rid] == nil {
-		// Unregistered or expired meanwhile.
+	if app, sc = g.authorizeAppLocked(c, g.guidOf(in.ApplicationID), g.isCAAdmin(c)); sc != ua.StatusOK {
+		// Unregistered meanwhile, or the certificate of the caller was revoked.
+		return nil, sc
+	}
+	if g.reqs[rid] == nil {
+		// Expired or dropped meanwhile.
 		return nil, outOfRange(ctx, gdsmethod.CertificateDirectoryTypeFinishRequest, "RequestId")
 	}
 	app = cloneApplication(app)
@@ -511,7 +515,8 @@ func (g *GDS) unexpiredLocked(app *Application) []*IssuedCertificate {
 
 // revokeCertificate is RevokeCertificate (OPC 10000-12 §7.9.6): the
 // CertificateAuthorityAdmin role. The certificate must be one the GDS
-// issued to the application.
+// issued to the application, whose open requests end: the application that
+// has another certificate, or an administrator, makes new ones.
 func (g *GDS) revokeCertificate(ctx context.Context, c *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	if sc := c.channelCheck(false); sc != ua.StatusOK {
 		return nil, sc
@@ -536,6 +541,9 @@ func (g *GDS) revokeCertificate(ctx context.Context, c *caller, args []*ua.Varia
 	}
 	if app.Certificates[i].Revoked {
 		return nil, ua.StatusOK
+	}
+	if sc := g.dropRequestsLocked(ctx, app.ID); sc != ua.StatusOK {
+		return nil, sc
 	}
 	if sc := g.revokeLocked(ctx, app.Certificates[i]); sc != ua.StatusOK {
 		return nil, sc

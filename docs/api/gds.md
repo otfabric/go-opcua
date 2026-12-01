@@ -111,7 +111,7 @@ ApplicationRecordEncodingID returns the NodeId of the binary encoding of the App
 func DecodePrivateKey(format string, data []byte, password string) (crypto.Signer, error)
 ```
 
-DecodePrivateKey decodes the private key FinishRequest returned for a StartNewKeyPairRequest: format PEM (PKCS #8, PKCS #1 or SEC 1, or an "ENCRYPTED PRIVATE KEY" with PBES2, PBKDF2 and AES-CBC, decrypted with the password) or PFX (PKCS #12 protected with the password, see uapolicy.ParsePFX; its certificates are ignored).
+DecodePrivateKey decodes the private key FinishRequest returned for a StartNewKeyPairRequest: format PEM (PKCS #8, PKCS #1 or SEC 1, or an "ENCRYPTED PRIVATE KEY" with PBES2, PBKDF2 and AES-CBC, decrypted with the password, of at most 2000000 iterations) or PFX (PKCS #12 protected with the password, see uapolicy.ParsePFX; its certificates are ignored).
 
 ### func DecodeTrustList
 

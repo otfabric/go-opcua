@@ -3,11 +3,13 @@
 package gdsserver
 
 import (
+	"cmp"
 	"context"
 	"net/url"
 	"slices"
 	"sort"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -355,17 +357,28 @@ func (g *GDS) getApplication(ctx context.Context, c *caller, args []*ua.Variant)
 	return out.Pack(), ua.StatusOK
 }
 
+// Bounds of a call of QueryApplications or QueryServers.
+const (
+	// maxQueryWork bounds what the patterns are compared with: the sum of
+	// the length of the pattern times that of the text.
+	maxQueryWork = 64 << 20
+	// maxQueryBytes bounds the texts of the records in the result.
+	maxQueryBytes = 8 << 20
+)
+
 // query is the filter of QueryApplications and QueryServers.
 type query struct {
 	name, uri, product *likePattern
 	caps               []string
+	// work and bytes are what is left of maxQueryWork and maxQueryBytes.
+	work, bytes int
 }
 
 // newQuery returns the filter of a call of m, whose last argument, capsName,
 // is caps. A pattern or a list of capabilities that is not valid is
 // Bad_InvalidArgument.
 func newQuery(ctx context.Context, m *uamethod.Method, name, uri, product, capsName string, caps []string) (*query, ua.StatusCode) {
-	q := &query{caps: caps}
+	q := &query{caps: caps, bytes: maxQueryBytes}
 	var bad []string
 	for _, x := range []struct {
 		p         **likePattern
@@ -401,6 +414,26 @@ func hasNA(caps []string) bool {
 	return slices.ContainsFunc(caps, func(c string) bool { return strings.EqualFold(c, "NA") })
 }
 
+// like matches a pattern, and takes the work from that of the query.
+func (q *query) like(p *likePattern, s string) bool {
+	if p == nil {
+		return true
+	}
+	q.work -= p.size * (len(s) + 1)
+	return q.work >= 0 && p.match(s)
+}
+
+// take takes the size of texts from that of the result.
+func (q *query) take(texts ...string) {
+	for _, s := range texts {
+		q.bytes -= len(s)
+	}
+}
+
+// exceeded tells whether the query has no work or size left: it has no result
+// then, or ends before the record.
+func (q *query) exceeded() bool { return q.work < 0 || q.bytes < 0 }
+
 // match tells whether a query returns a record. The Methods "shall not return
 // records with a ServerCapabilities that includes NA" (§6.5.10, §6.5.11).
 func (q *query) match(r *gds.ApplicationRecord) bool {
@@ -411,7 +444,7 @@ func (q *query) match(r *gds.ApplicationRecord) bool {
 	if len(r.ApplicationNames) > 0 && r.ApplicationNames[0] != nil {
 		name = r.ApplicationNames[0].Text
 	}
-	if !q.name.match(name) || !q.uri.match(r.ApplicationURI) || !q.product.match(r.ProductURI) {
+	if !q.like(q.name, name) || !q.like(q.uri, r.ApplicationURI) || !q.like(q.product, r.ProductURI) {
 		return false
 	}
 	for _, c := range q.caps {
@@ -422,17 +455,23 @@ func (q *query) match(r *gds.ApplicationRecord) bool {
 	return true
 }
 
-func (g *GDS) appsByRecordIDLocked() []*Application {
+// snapshot returns the applications and the time of the last reset of the
+// counters, for a query that does not hold up other calls: an Application does
+// not change, it is replaced.
+func (g *GDS) snapshot() ([]*Application, time.Time) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
 	out := make([]*Application, 0, len(g.apps))
 	for _, a := range g.apps {
 		out = append(out, a)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].RecordID < out[j].RecordID })
-	return out
+	return out, g.meta.CounterResetTime
 }
 
 // queryApplications is QueryApplications (OPC 10000-12 §6.5.10): any
-// client.
+// client. A call has a bound of work and size (maxQueryWork, maxQueryBytes): one
+// with MaxRecordsToReturn gets the records up to it, and the NextRecordId to go
+// on with; one without, which would take them for all, Bad_QueryTooComplex.
 func (g *GDS) queryApplications(ctx context.Context, _ *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	var in gdsmethod.DirectoryTypeQueryApplicationsInput
 	if sc := methodargs.Unpack(ctx, gdsmethod.DirectoryTypeQueryApplications, args, &in); sc != ua.StatusOK {
@@ -446,22 +485,39 @@ func (g *GDS) queryApplications(ctx context.Context, _ *caller, args []*ua.Varia
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
-	g.mu.Lock()
-	defer g.mu.Unlock()
+	q.work = g.queryWork
+	apps, reset := g.snapshot()
+	sort.Slice(apps, func(i, j int) bool { return apps[i].RecordID < apps[j].RecordID })
 	descs := []*ua.ApplicationDescription{}
-	var next, last uint32
-	for _, a := range g.appsByRecordIDLocked() {
-		if a.RecordID <= start || !q.match(a.Record) {
+	var next, last, seen uint32
+	for _, a := range apps {
+		if a.RecordID <= start {
 			continue
 		}
+		match := q.match(a.Record)
 		t := a.Record.ApplicationType
 		if appType == 1 && t == ua.ApplicationTypeClient ||
 			appType == 2 && t != ua.ApplicationTypeClient && t != ua.ApplicationTypeClientAndServer {
-			continue
+			match = false
 		}
-		if maxRecords != 0 && uint32(len(descs)) >= maxRecords {
-			next = last
+		if match {
+			if maxRecords != 0 && uint32(len(descs)) >= maxRecords {
+				next = last
+				break
+			}
+			q.take(a.Record.ApplicationURI, a.Record.ProductURI, a.Record.ApplicationNames[0].Text)
+			q.take(a.Record.DiscoveryURLs...)
+		}
+		if q.exceeded() {
+			if maxRecords == 0 || seen == 0 {
+				return nil, ua.StatusBadQueryTooComplex
+			}
+			next = seen
 			break
+		}
+		seen = a.RecordID
+		if !match {
+			continue
 		}
 		last = a.RecordID
 		descs = append(descs, &ua.ApplicationDescription{
@@ -472,12 +528,13 @@ func (g *GDS) queryApplications(ctx context.Context, _ *caller, args []*ua.Varia
 			DiscoveryURLs:   slices.Clone(a.Record.DiscoveryURLs),
 		})
 	}
-	out := gdsmethod.DirectoryTypeQueryApplicationsOutput{LastCounterResetTime: g.meta.CounterResetTime, NextRecordID: next, Applications: descs}
+	out := gdsmethod.DirectoryTypeQueryApplicationsOutput{LastCounterResetTime: reset, NextRecordID: next, Applications: descs}
 	return out.Pack(), ua.StatusOK
 }
 
 // queryServers is QueryServers (OPC 10000-12 §6.5.11): any client. Every
-// discovery URL of a server is one record.
+// discovery URL of a server is one record. A call that exceeds its bound of work
+// or size is Bad_QueryTooComplex: the result has no place for a part of them.
 func (g *GDS) queryServers(ctx context.Context, _ *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	var in gdsmethod.DirectoryTypeQueryServersInput
 	if sc := methodargs.Unpack(ctx, gdsmethod.DirectoryTypeQueryServers, args, &in); sc != ua.StatusOK {
@@ -488,30 +545,52 @@ func (g *GDS) queryServers(ctx context.Context, _ *caller, args []*ua.Variant) (
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	// An empty array, not the null array, when no server matches.
-	recs := []*ua.ServerOnNetwork{}
-	for _, a := range g.apps {
-		if a.Record.ApplicationType == ua.ApplicationTypeClient || !q.match(a.Record) {
+	q.work = g.queryWork
+	apps, reset := g.snapshot()
+	type endpoint struct {
+		app *Application
+		i   int
+	}
+	var found []endpoint
+	for _, a := range apps {
+		if a.Record.ApplicationType == ua.ApplicationTypeClient || !slices.ContainsFunc(a.EndpointIDs, func(id uint32) bool { return id > start }) {
+			continue
+		}
+		match := q.match(a.Record)
+		if q.exceeded() {
+			return nil, ua.StatusBadQueryTooComplex
+		}
+		if !match {
 			continue
 		}
 		for i, u := range a.Record.DiscoveryURLs {
 			if strings.HasPrefix(u, "rcp+") || i >= len(a.EndpointIDs) || a.EndpointIDs[i] <= start {
 				continue
 			}
-			recs = append(recs, &ua.ServerOnNetwork{
-				RecordID:           a.EndpointIDs[i],
-				ServerName:         a.Record.ApplicationNames[0].Text,
-				DiscoveryURL:       u,
-				ServerCapabilities: slices.Clone(a.Record.ServerCapabilities),
-			})
+			found = append(found, endpoint{a, i})
 		}
 	}
-	sort.Slice(recs, func(i, j int) bool { return recs[i].RecordID < recs[j].RecordID })
-	if maxRecords != 0 && uint32(len(recs)) > maxRecords {
-		recs = recs[:maxRecords]
+	id := func(e endpoint) uint32 { return e.app.EndpointIDs[e.i] }
+	slices.SortFunc(found, func(a, b endpoint) int { return cmp.Compare(id(a), id(b)) })
+	if maxRecords != 0 && uint32(len(found)) > maxRecords {
+		found = found[:maxRecords]
 	}
-	out := gdsmethod.DirectoryTypeQueryServersOutput{LastCounterResetTime: g.meta.CounterResetTime, Servers: recs}
+	// An empty array, not the null array, when no server matches.
+	recs := make([]*ua.ServerOnNetwork, 0, len(found))
+	for _, e := range found {
+		r := e.app.Record
+		q.take(r.ApplicationNames[0].Text, r.DiscoveryURLs[e.i])
+		q.take(r.ServerCapabilities...)
+		if q.exceeded() {
+			return nil, ua.StatusBadQueryTooComplex
+		}
+		recs = append(recs, &ua.ServerOnNetwork{
+			RecordID:           id(e),
+			ServerName:         r.ApplicationNames[0].Text,
+			DiscoveryURL:       r.DiscoveryURLs[e.i],
+			ServerCapabilities: slices.Clone(r.ServerCapabilities),
+		})
+	}
+	out := gdsmethod.DirectoryTypeQueryServersOutput{LastCounterResetTime: reset, Servers: recs}
 	return out.Pack(), ua.StatusOK
 }
