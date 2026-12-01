@@ -270,9 +270,7 @@ func (m *pushManager) removeCertificate(ctx context.Context, c *MethodCaller, g 
 	}
 	cert := parsed[i]
 	*certs = slices.Delete(*certs, i, i+1)
-	*crls = slices.DeleteFunc(*crls, func(der []byte) bool {
-		return bytes.Equal(crlIssuer(der), cert.RawSubject)
-	})
+	*crls = withoutCRLsOf(*crls, cert, slices.Concat(d.TrustedCertificates, d.IssuerCertificates))
 	tl, sc := newTrustList(d, m.cfg.MaxTrustListSize)
 	if sc != ua.StatusOK {
 		return nil, sc

@@ -980,11 +980,15 @@ func (m *pushManager) setTrust(ctx context.Context, g *certGroup, d *ua.TrustLis
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.tx != nil {
+	if m.otherTxLocked(nil) {
 		return ua.StatusBadTransactionPending
 	}
 	if m.openLocked(g) {
 		return ua.StatusBadInvalidState
+	}
+	if m.tx != nil { // of a session that has ended
+		m.tx = nil
+		m.endDiagnostics(ua.StatusBadSessionClosed)
 	}
 	trust, now := map[groupKind]*trustList{g.kind: tl}, time.Now()
 	if sc := m.storeLocked(ctx, trust, nil, false, now); sc != ua.StatusOK {
@@ -998,9 +1002,9 @@ func (m *pushManager) setTrust(ctx context.Context, g *certGroup, d *ua.TrustLis
 	return ua.StatusOK
 }
 
-// recheckLocked re-evaluates the certificates of the open channels and
-// sessions against the trust lists that changed (recheckChannels,
-// recheckSessions). A caller whose own certificate is not accepted any longer
+// recheckLocked re-evaluates the certificates of the open channels, sessions
+// and TLS connections against the trust lists that changed (recheckChannels,
+// recheckSessions, recheckTLS). A caller whose own certificate is not accepted any longer
 // gets the response first: "Note that some Clients may not be able to
 // reconnect because they are no longer trusted" (Part 12 §7.10.9).
 func (m *pushManager) recheckLocked(trust map[groupKind]*trustList) {
@@ -1010,6 +1014,9 @@ func (m *pushManager) recheckLocked(trust map[groupKind]*trustList) {
 	}
 	if app {
 		m.s.recheckChannels()
+	}
+	if trust[groupHTTPS] != nil && m.cfg.HTTPSClientCertificates != HTTPSClientCertificatesIgnore {
+		m.s.cb.spawn(m.s.recheckTLS)
 	}
 	if app || user {
 		m.s.cb.spawn(func() { m.s.recheckSessions(app, user) })

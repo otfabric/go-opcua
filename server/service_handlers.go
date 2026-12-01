@@ -19,7 +19,12 @@ import (
 // for cancellation and timeouts; handlers should use it for downstream calls where applicable.
 type Handler func(ctx context.Context, sc *uasc.SecureChannel, req ua.Request, reqID uint32) (ua.Response, error)
 
+// initHandlers makes the services and registers their handlers, once: a server that
+// is started again keeps them.
 func (s *Server) initHandlers() {
+	if s.view != nil {
+		return
+	}
 	// s.registerHandlerFunc(id.ServiceFaultEncodingDefaultBinary, handleServiceFault)
 
 	discovery := &DiscoveryService{s}

@@ -172,6 +172,8 @@ type discoveryManager struct {
 
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
+
+	files semaphoreLooks
 }
 
 func newDiscoveryManager(s *Server) *discoveryManager {
@@ -180,6 +182,7 @@ func newDiscoveryManager(s *Server) *discoveryManager {
 		now:     time.Now,
 		servers: map[string]*registration{},
 		byName:  map[string]*networkRecord{},
+		files:   semaphoreLooks{stat: os.Stat, timeout: 2 * time.Second, slots: make(chan struct{}, maxFileLooks)},
 	}
 }
 
@@ -282,7 +285,7 @@ func (d *discoveryManager) cleanup(now time.Time) {
 	}
 	d.mu.Unlock()
 	for _, r := range withFile {
-		missing[r] = !fileExists(r.server.SemaphoreFilePath)
+		missing[r] = d.files.look(r.server.SemaphoreFilePath) == fileMissing
 	}
 
 	d.annMu.Lock()
@@ -312,9 +315,54 @@ func (d *discoveryManager) cleanup(now time.Time) {
 	}
 }
 
-func fileExists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
+// maxFileLooks is how many semaphore files are looked at at the same time.
+const maxFileLooks = 8
+
+// semaphoreLooks looks whether semaphore files exist. The paths are those of the
+// registrants, and a file system that does not answer holds up nothing but the
+// look at it.
+type semaphoreLooks struct {
+	stat    func(string) (os.FileInfo, error)
+	timeout time.Duration
+	slots   chan struct{}
+}
+
+type fileLook int
+
+const (
+	fileThere fileLook = iota
+	fileMissing
+	fileUnknown // no answer in time
+)
+
+// look looks whether the file exists. One on another host (a UNC path) counts as
+// missing: looking at it would connect to a host that the registrant chooses.
+func (f *semaphoreLooks) look(path string) fileLook {
+	if len(path) > 1 && strings.ContainsRune(`\/`, rune(path[0])) && strings.ContainsRune(`\/`, rune(path[1])) {
+		return fileMissing
+	}
+	select {
+	case f.slots <- struct{}{}:
+	default:
+		return fileUnknown // all of them wait
+	}
+	found := make(chan fileLook, 1)
+	go func() {
+		defer func() { <-f.slots }()
+		if _, err := f.stat(path); err != nil {
+			found <- fileMissing
+			return
+		}
+		found <- fileThere
+	}()
+	t := time.NewTimer(f.timeout)
+	defer t.Stop()
+	select {
+	case st := <-found:
+		return st
+	case <-t.C:
+		return fileUnknown
+	}
 }
 
 func (d *discoveryManager) removeLocked(uri string) {
@@ -425,7 +473,7 @@ func (d *discoveryManager) register(sc *uasc.SecureChannel, rs *ua.RegisteredSer
 	if registrationSize(rs, mdnsCfg) > maxRegistrationSize {
 		return ua.StatusBadRequestTooLarge, results
 	}
-	if rs.SemaphoreFilePath != "" && !fileExists(rs.SemaphoreFilePath) {
+	if rs.SemaphoreFilePath != "" && d.files.look(rs.SemaphoreFilePath) != fileThere {
 		return ua.StatusBadSemaphoreFileMissing, results
 	}
 

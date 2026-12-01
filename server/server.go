@@ -25,6 +25,7 @@ import (
 	"github.com/otfabric/go-opcua/internal/nodeset"
 	"github.com/otfabric/go-opcua/internal/schema"
 	"github.com/otfabric/go-opcua/internal/trustlist"
+	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uacp"
 	"github.com/otfabric/go-opcua/uapolicy"
@@ -68,6 +69,9 @@ type Server struct {
 
 	mu     sync.Mutex
 	status *ua.ServerStatusDataType
+
+	// running is set from Start to Close; guarded by mu.
+	running bool
 	// shutdownAt is when a shutdown SetServerState announced takes place,
 	// from which Status counts SecondsTillShutdown down; zero for none.
 	// estimatedReturnTime is the EstimatedReturnTime Property of the
@@ -161,11 +165,13 @@ type Server struct {
 	overTLS sync.Map
 
 	// rcMu guards the reverse connect targets. rcCtx is the context of the
-	// running server (nil before Start) and rcClosed is set by Close.
+	// running server (nil when none runs) and rcClosed is set by Close. rcAdded of
+	// the configured targets are added.
 	rcMu            sync.Mutex
 	reverseConnects []*ReverseConnect
 	rcCtx           context.Context
 	rcClosed        bool
+	rcAdded         int
 	// remoteServers are the URIs of the server table after that of this
 	// server (serverIndex).
 	remoteServersMu sync.Mutex
@@ -879,8 +885,24 @@ func rewriteOPCURLPort(raw string, port int) string {
 // Start initializes and starts a Server listening on addr
 // If s was not initialized with NewServer(), addr defaults
 // to localhost:0 to let the OS select a random port.
+//
+// Start while the server runs fails with ua.StatusBadInvalidState. A Start that
+// failed may be repeated, and a server that was closed may be started again: it
+// listens on the same ports, with the address space it had and without the Sessions
+// and the Subscriptions. A server with PubSub ([WithPubSub]) cannot: its runtime ends
+// with Close.
 func (s *Server) Start(ctx context.Context) error {
 	var err error
+
+	s.mu.Lock()
+	running := s.running
+	s.mu.Unlock()
+	if running {
+		return fmt.Errorf("opcua: cannot start server: it runs: %w", ua.StatusBadInvalidState)
+	}
+	if s.ps.closed.Load() {
+		return fmt.Errorf("opcua: cannot start server: %w", pubsub.ErrClosed)
+	}
 
 	if len(s.cfg.endpoints) == 0 {
 		return fmt.Errorf("opcua: cannot start server: no endpoints defined")
@@ -895,6 +917,10 @@ func (s *Server) Start(ctx context.Context) error {
 		if err := rs.restore(); err != nil {
 			return err
 		}
+	}
+
+	if err := s.addReverseConnects(); err != nil {
+		return err
 	}
 
 	// An ECC endpoint without an ECC certificate cannot work, and unlike an
@@ -939,10 +965,12 @@ func (s *Server) Start(ctx context.Context) error {
 		s.cb = newServerChannelBroker(s.cfg, s.url)
 	} else {
 		s.cb.endpointURL = s.url
+		s.cb.reopen()
 	}
 	s.cb.localIdentity = s.cfg.localIdentity
 	s.cb.onRequest = func(sc *uasc.SecureChannel, hdr *ua.RequestHeader) { s.sb.touchToken(hdr.AuthenticationToken, sc) }
 	s.cb.maxChannels, s.cb.assigned = s.cfg.connectionLimit(), s.sb.assignedChannels
+	s.cb.checkTLSPeer = func(c *uacp.Conn) error { return s.push.checkTLSPeer(c.PeerCertificates()) }
 	s.cb.channelOpened = s.channelOpened
 	s.cb.channelClosed = s.channelClosed
 	s.cb.writeTimeout = s.cfg.responseWriteTimeout
@@ -976,13 +1004,21 @@ func (s *Server) Start(ctx context.Context) error {
 
 	if err := s.startPubSub(mctx); err != nil {
 		cancel()
+		s.disc.stop()
+		if s.push != nil && s.push.alarms != nil {
+			s.push.alarms.stop()
+		}
 		_ = s.l.Close()
 		s.closeTransports()
 		s.setServerState(ua.ServerStateFailed)
 		return err
 	}
 
-	return s.startReverseConnects(mctx)
+	s.startReverseConnects(mctx)
+	s.mu.Lock()
+	s.running = true
+	s.mu.Unlock()
+	return nil
 }
 
 func (s *Server) setServerState(state ua.ServerState) {
@@ -996,7 +1032,9 @@ func (s *Server) setServerState(state ua.ServerState) {
 // requests still being handled and of the ValueWriters still running, and
 // waits for the ValueWriters.
 func (s *Server) Close() error {
-	s.setServerState(ua.ServerStateShutdown)
+	s.mu.Lock()
+	s.status.State, s.running = ua.ServerStateShutdown, false
+	s.mu.Unlock()
 
 	// Leave the discovery servers and the network first, while the server
 	// can still be reached: unregister (IsOnline false) and say goodbye on

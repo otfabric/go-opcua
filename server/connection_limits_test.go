@@ -187,7 +187,7 @@ func (c *stateConn) isClosed() bool {
 // TestHTTPConns: at the limit a new connection takes the place of the one that
 // has been without a request longest, and is closed without one.
 func TestHTTPConns(t *testing.T) {
-	h := &httpConns{max: 3, conns: make(map[net.Conn]httpConn)}
+	h := newHTTPConns(3, nil)
 	a, b, c, d, e := newStateConn(), newStateConn(), newStateConn(), newStateConn(), newStateConn()
 	for i, conn := range []*stateConn{a, b, c} {
 		h.state(conn, http.StateNew)

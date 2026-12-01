@@ -454,6 +454,8 @@ type httpsServer struct {
 	readers  int            // the sum of reading
 	served   chan struct{}  // closed when Serve has returned
 
+	conns *httpConns
+
 	// readTimeout bounds reading the body of a request.
 	readTimeout time.Duration
 }
@@ -472,6 +474,7 @@ func newHTTPSServer(ctx context.Context, s *Server, addr string, tlsConfig *tls.
 		served: make(chan struct{}),
 
 		readTimeout: httpsReadTimeout,
+		conns:       newHTTPConns(s.cfg.connectionLimit(), s.push.checkTLSPeer),
 	}
 	h.hs = &http.Server{
 		Handler:           h,
@@ -479,7 +482,7 @@ func newHTTPSServer(ctx context.Context, s *Server, addr string, tlsConfig *tls.
 		ReadHeaderTimeout: httpsReadTimeout,
 		IdleTimeout:       httpsIdleTimeout,
 		MaxHeaderBytes:    httpsMaxHeaderBytes,
-		ConnState:         (&httpConns{max: s.cfg.connectionLimit(), conns: make(map[net.Conn]httpConn)}).state,
+		ConnState:         h.conns.state,
 		ErrorLog:          slog.NewLogLogger(s.cfg.logger.Handler(), slog.LevelDebug),
 	}
 	return h, nil
@@ -662,6 +665,12 @@ func (h *httpsServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Retry-After", "1")
 		}
 		http.Error(w, http.StatusText(status), status)
+		return
+	}
+	// The trust list may have changed since the handshake.
+	if r.TLS != nil && h.srv.push.checkTLSPeer(r.TLS.PeerCertificates) != nil {
+		w.Header().Set("Connection", "close")
+		http.Error(w, "the TLS client certificate is not trusted", http.StatusForbidden)
 		return
 	}
 	// The response of a Publish request may take a while: the request has

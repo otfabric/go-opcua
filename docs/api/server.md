@@ -5854,6 +5854,8 @@ type Server struct {
 	// publishFaulted, when set, is told about every queued Publish request
 	// the server answers with a ServiceFault (tests).
 
+	// running is set from Start to Close; guarded by mu.
+
 	// shutdownAt is when a shutdown SetServerState announced takes place,
 	// from which Status counts SecondsTillShutdown down; zero for none.
 	// estimatedReturnTime is the EstimatedReturnTime Property of the
@@ -5923,7 +5925,8 @@ type Server struct {
 	// application.
 
 	// rcMu guards the reverse connect targets. rcCtx is the context of the
-	// running server (nil before Start) and rcClosed is set by Close.
+	// running server (nil when none runs) and rcClosed is set by Close. rcAdded of
+	// the configured targets are added.
 
 	// remoteServers are the URIs of the server table after that of this
 	// server (serverIndex).
@@ -6714,6 +6717,8 @@ func (s *Server) Start(ctx context.Context) error
 ```
 
 Start initializes and starts a Server listening on addr If s was not initialized with NewServer(), addr defaults to localhost:0 to let the OS select a random port.
+
+Start while the server runs fails with ua.StatusBadInvalidState. A Start that failed may be repeated, and a server that was closed may be started again: it listens on the same ports, with the address space it had and without the Sessions and the Subscriptions. A server with PubSub ([WithPubSub](#func-withpubsub)) cannot: its runtime ends with Close.
 
 #### func (Server) Status
 

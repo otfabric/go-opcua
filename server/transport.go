@@ -222,11 +222,18 @@ func (s *Server) listenTransports(ctx context.Context) error {
 		s.wl.AllowOrigins(s.cfg.wssOrigins...)
 		s.cfg.wss.applyPort(s.wl.Addr())
 		if s.wssJSONEnabled() {
-			s.wj = newWSSJSONServer(s)
+			wj := newWSSJSONServer(s)
+			s.mu.Lock() // for recheckTLS
+			s.wj = wj
+			s.mu.Unlock()
 		}
 	}
 	if httpsAddr != "" {
-		if s.hs, err = newHTTPSServer(ctx, s, httpsAddr, cfg); err != nil {
+		hs, err := newHTTPSServer(ctx, s, httpsAddr, cfg)
+		s.mu.Lock() // for recheckTLS
+		s.hs = hs
+		s.mu.Unlock()
+		if err != nil {
 			s.closeTransports()
 			return err
 		}

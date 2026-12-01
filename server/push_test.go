@@ -924,7 +924,6 @@ func TestPushHelpers(t *testing.T) {
 	require.True(t, isNullNodeID(nil))
 	require.True(t, isNullNodeID(ua.NewNumericNodeID(0, 0)))
 	require.False(t, isNullNodeID(ua.NewStringNodeID(0, "")))
-	require.Nil(t, crlIssuer([]byte{1}))
 }
 
 func mustECDSA(t *testing.T, c elliptic.Curve) *ecdsa.PrivateKey {
@@ -1034,4 +1033,77 @@ func TestPushModel(t *testing.T) {
 	out, sc := pushCall(t, s, ctx, scObj, mRejected)
 	require.Equal(t, ua.StatusOK, sc)
 	require.Equal(t, [][]byte{}, out[0].Value())
+}
+
+// TestSetGroupTrustList_endedSession: the transaction of a session that has ended
+// does not keep the application from replacing a trust list.
+func TestSetGroupTrustList_endedSession(t *testing.T) {
+	t.Parallel()
+	p := pushPKI(t)
+	s := newPushServer(t, PushManagement{})
+	ctx, _ := adminCtx(s)
+	_, sc := tlCall(t, s, ctx, mAdd, p.StrangerCert, true)
+	require.Equal(t, ua.StatusOK, sc)
+	list := &ua.TrustListDataType{TrustedCertificates: [][]byte{p.UserCert}}
+	require.Equal(t, ua.StatusBadTransactionPending, s.SetGroupTrustList(ctx, defaultGroup, list))
+	s.push.mu.Lock()
+	s.push.tx.session = ua.NewNumericNodeID(1, 4711) // ended while the transaction was made
+	s.push.mu.Unlock()
+	require.NoError(t, s.SetGroupTrustList(ctx, defaultGroup, list))
+	require.Equal(t, [][]byte{p.UserCert}, s.TrustList().TrustedCertificates)
+	require.Nil(t, s.push.tx)
+	require.Equal(t, ua.StatusBadSessionClosed, s.push.diag.result)
+}
+
+// TestRemoveCertificate_revocationLists: with a CA go its own revocation lists,
+// not those of another CA of the same name, nor those that a renewed certificate
+// of the CA verifies (OPC 10000-12 §7.8.2.7).
+func TestRemoveCertificate_revocationLists(t *testing.T) {
+	t.Parallel()
+	ca := func(key crypto.Signer) *testpki.Identity {
+		i, err := testpki.Issue(key, "ca", "", true, nil)
+		require.NoError(t, err)
+		return i
+	}
+	key := func() crypto.Signer {
+		k, err := testpki.NewKey(testpki.CurveP256)
+		require.NoError(t, err)
+		return k
+	}
+	a, b := ca(key()), ca(key())
+	renewed := ca(a.Key)
+	crlA, crlB := testCRL(t, a.X509, a.Key), testCRL(t, b.X509, b.Key)
+
+	for name, server := range map[string]func(*ua.TrustListDataType) (*Server, func() *ua.TrustListDataType){
+		"push": func(d *ua.TrustListDataType) (*Server, func() *ua.TrustListDataType) {
+			s := newPushServer(t, PushManagement{TrustList: d, ApplyImmediately: true})
+			return s, s.TrustList
+		},
+		"ServeTrustList": func(d *ua.TrustListDataType) (*Server, func() *ua.TrustListDataType) {
+			store := &tlStore{tl: d}
+			s, _ := newTrustListServer(t, TrustListConfig{Load: store.load, Update: store.update})
+			return s, store.load
+		},
+	} {
+		for what, tc := range map[string]struct {
+			other, crl []byte
+			crls       [][]byte
+		}{
+			"name":    {b.Cert, crlB, [][]byte{crlA, crlB}},
+			"renewed": {renewed.Cert, crlA, [][]byte{crlA}},
+		} {
+			t.Run(name+"/"+what, func(t *testing.T) {
+				s, list := server(&ua.TrustListDataType{TrustedCertificates: [][]byte{a.Cert, tc.other}, TrustedCrls: tc.crls})
+				ctx, _ := adminCtx(s)
+				_, sc := tlCall(t, s, ctx, mRemove, gdsThumb(a.Cert), true)
+				require.Equal(t, ua.StatusOK, sc)
+				require.Equal(t, [][]byte{tc.other}, list().TrustedCertificates)
+				require.Equal(t, [][]byte{tc.crl}, list().TrustedCrls)
+				_, sc = tlCall(t, s, ctx, mRemove, gdsThumb(tc.other), true)
+				require.Equal(t, ua.StatusOK, sc)
+				require.Empty(t, list().TrustedCrls)
+			})
+		}
+	}
+	require.Equal(t, [][]byte{{1}, crlB}, withoutCRLsOf([][]byte{{1}, crlB}, a.X509, nil))
 }

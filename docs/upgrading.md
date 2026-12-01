@@ -35,6 +35,9 @@ in minor releases, and most have no option to restore the behaviour before.
 | A server has at most 1000 SecureChannels, and as many connections of opc.https and of opcua+uajson. At the limit the oldest unused SecureChannel without a Session is closed | Raise `server.WithMaxConnections` above what your clients need, together with `WithMaxSessions` |
 | opc.https and opcua+uajson: requests beyond the backlog of their Session or network address are refused with `Bad_ResourceUnavailable`, or the HTTP status 503 | Clients behind one proxy share the share of its address until their Sessions are activated: raise `WithMaxPendingResponses` for many of them |
 | A Session is closed after 10 ActivateSession requests in a row that fail | A client with another password creates a new Session; its subscriptions are transferred |
+| Connections with a TLS client certificate that a changed trust list of the DefaultHttpsGroup does not accept are closed | Nothing: a client with a new certificate connects again |
+| A semaphore file of a registered server on another host (UNC path) counts as missing | Give the discovery server a path on its own host |
+| `Server.Start` of a server that runs, or of a closed one with PubSub, is an error | Make a new Server |
 
 ## To v1.44.0
 

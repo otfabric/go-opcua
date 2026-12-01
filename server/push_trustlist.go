@@ -186,6 +186,23 @@ func (tl *trustList) needs(ca *x509.Certificate) bool {
 	})
 }
 
+// withoutCRLsOf returns the CRLs but those of the CA whose certificate removed
+// is: its key signed them ("all CRLs for that CA shall be removed as well", OPC
+// 10000-12 §7.8.2.7). The CRLs of another CA of the same name stay, and those that
+// one of the certificates left verifies, such as a renewed one of the CA.
+func withoutCRLsOf(crls [][]byte, removed *x509.Certificate, left [][]byte) [][]byte {
+	return slices.DeleteFunc(crls, func(der []byte) bool {
+		crl, err := uapolicy.ParseRevocationList(der)
+		if err != nil || !bytes.Equal(crl.RawIssuer, removed.RawSubject) || uapolicy.CheckRevocationListSignature(crl, removed) != nil {
+			return false
+		}
+		return !slices.ContainsFunc(left, func(der []byte) bool {
+			c, err := uapolicy.ParseCertificate(der)
+			return err == nil && uapolicy.CheckRevocationListSignature(crl, c) == nil
+		})
+	})
+}
+
 // issuedBy reports whether ca issued c, or may have: a signature that cannot be
 // checked is not held against it.
 func issuedBy(c, ca *x509.Certificate) bool {
@@ -221,13 +238,4 @@ func (tl *trustList) verify(cert *x509.Certificate, untrusted bool) certCheck {
 	}
 	c.suppressed = append(c.suppressed, fmt.Errorf("%w: %w", sc, err))
 	return c
-}
-
-// crlIssuer returns the RawIssuer of a DER CRL, nil if it does not parse.
-func crlIssuer(der []byte) []byte {
-	crl, err := uapolicy.ParseRevocationList(der)
-	if err != nil {
-		return nil
-	}
-	return crl.RawIssuer
 }

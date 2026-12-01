@@ -494,6 +494,7 @@ func TestPongWriteDeadline(t *testing.T) {
 	a, b := net.Pipe()
 	defer func() { _ = a.Close(); _ = b.Close() }()
 	c = newConn(a, bufio.NewReader(a), false, "", 0)
+	require.Nil(t, c.PeerCertificates(), "no TLS")
 	read := make(chan error, 1)
 	go func() {
 		_, err := c.Read(make([]byte, 1))

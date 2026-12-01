@@ -646,8 +646,11 @@ listed by GetRejectedList.
   X.509 user identity tokens (before a `WithX509UserValidator` is asked), and
   the DefaultHttpsGroup one TLS client certificates of the opc.https / opc.wss
   endpoints when `HTTPSClientCertificates` asks for them, on every connection,
-  resumed ones included. The HTTPS group certificate is the TLS certificate; it
-  is swapped at ApplyChanges without a restart.
+  resumed ones included, and again when the list changes: the connections it no
+  longer accepts are closed once their requests are answered (at most 5 seconds),
+  and an opc.https request on one of them gets the HTTP status 403. The HTTPS
+  group certificate is the TLS certificate; it is swapped at ApplyChanges without
+  a restart.
 - **PFX private keys** carry no password in Part 12: the server asks
   `PushManagement.PFXPassword`. A wrong password is `Bad_NotSupported`, as any
   PrivateKey that is not valid (Part 12 §7.10.5); a key that is not the one of
@@ -1788,7 +1791,11 @@ registration together at most 16 KiB, `Bad_RequestTooLarge`), and a semaphore fi
 path, whose **existence the discovery server checks** on its own file system
 with the rights of the server process. A registrant can thus probe whether a
 path exists. This is how the specification defines the mechanism; do not run
-a discovery server with insecure registration where that matters.
+a discovery server with insecure registration where that matters. A path on
+another host (UNC) counts as missing: the server connects to no host that a
+registrant chooses. A file system that does not answer within 2 seconds holds up
+nothing else: at most 8 files are looked at at the same time, and a file that
+cannot be looked at neither admits nor removes a registration.
 
 `FindServers`, `FindServersOnNetwork` and `GetEndpoints` are answered without
 security and without a session, as the specification requires: what a

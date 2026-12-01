@@ -317,6 +317,14 @@ func (c *Conn) MaxMessageSize() uint32
 
 MaxMessageSize returns the largest message body this side accepts, in bytes. Zero means no limit.
 
+#### func (Conn) PeerCertificates
+
+```go
+func (c *Conn) PeerCertificates() []*x509.Certificate
+```
+
+PeerCertificates returns the certificates the peer presented for the TLS of opc.wss, its own first; none if it presented none, and on opc.tcp.
+
 #### func (Conn) PeerMaxChunkCount
 
 ```go

@@ -927,3 +927,57 @@ func TestMulticast_Helpers(t *testing.T) {
 	require.True(t, mdns.HasCapabilities([]string{"DA"}, nil))
 	require.False(t, mdns.HasCapabilities(nil, []string{"DA"}))
 }
+
+// TestSemaphoreLooks: a semaphore file on another host counts as missing, and one
+// whose file system does not answer holds up nothing.
+func TestSemaphoreLooks(t *testing.T) {
+	t.Parallel()
+	hang, looked := make(chan struct{}), make(chan string, 8)
+	f := &semaphoreLooks{slots: make(chan struct{}, 2), stat: func(path string) (os.FileInfo, error) {
+		looked <- path
+		switch path {
+		case "hangs":
+			<-hang
+			fallthrough
+		case "missing":
+			return nil, os.ErrNotExist
+		}
+		return nil, nil
+	}}
+	for _, path := range []string{`\\host\share\file`, "//host/share/file", `\/host\share`} {
+		require.Equal(t, fileMissing, f.look(path))
+	}
+	require.Empty(t, looked)
+	f.timeout = time.Hour
+	require.Equal(t, fileThere, f.look("/there"))
+	require.Equal(t, fileMissing, f.look("missing"))
+	require.Eventually(t, func() bool { return len(f.slots) == 0 }, 5*time.Second, time.Millisecond)
+	f.timeout = 0
+	require.Equal(t, fileUnknown, f.look("hangs"))
+	require.Equal(t, fileUnknown, f.look("hangs"))
+	f.timeout = time.Hour
+	require.Equal(t, fileUnknown, f.look("/there"), "both wait")
+	close(hang)
+	require.Eventually(t, func() bool { return len(f.slots) == 0 }, 5*time.Second, time.Millisecond)
+	require.Equal(t, fileThere, f.look("/there"))
+}
+
+// TestLDS_SemaphoreUnknown: a server whose semaphore file cannot be looked at keeps
+// its registration, and does not get one.
+func TestLDS_SemaphoreUnknown(t *testing.T) {
+	t.Parallel()
+	s := discoveryServer(t, WithLocalDiscoveryServer(LDSAllowInsecureRegistration()))
+	clock := useFakeClock(s)
+	rs := regServer("urn:test:semaphore")
+	rs.SemaphoreFilePath = filepath.Join(t.TempDir(), "online")
+	require.NoError(t, os.WriteFile(rs.SemaphoreFilePath, nil, 0o600))
+	status, _ := s.disc.register(nil, rs, nil)
+	require.Equal(t, ua.StatusOK, status)
+	for range maxFileLooks { // all of them wait
+		s.disc.files.slots <- struct{}{}
+	}
+	s.disc.cleanup(clock.Now())
+	require.Equal(t, []string{"urn:test:semaphore"}, registeredURIs(s))
+	status, _ = s.disc.register(nil, rs, nil)
+	require.Equal(t, ua.StatusBadSemaphoreFileMissing, status)
+}

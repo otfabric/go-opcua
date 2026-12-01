@@ -28,6 +28,8 @@ import (
 	"bytes"
 	"crypto/rand"
 	"crypto/sha1" //nolint:gosec // mandated by RFC 6455 §4.2.2 for Sec-WebSocket-Accept
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
@@ -490,4 +492,14 @@ func acceptKey(key string) string {
 	h.Write([]byte(key))
 	h.Write([]byte("258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
 	return base64.StdEncoding.EncodeToString(h.Sum(nil))
+}
+
+// PeerCertificates returns the certificates the peer presented for TLS, the
+// peer's own first; none if it presented none or the connection has no TLS.
+func (c *Conn) PeerCertificates() []*x509.Certificate {
+	tc, ok := c.nc.(*tls.Conn)
+	if !ok {
+		return nil
+	}
+	return tc.ConnectionState().PeerCertificates
 }

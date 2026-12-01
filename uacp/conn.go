@@ -5,6 +5,7 @@ package uacp
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	stderrors "errors"
 	"fmt"
 	"io"
@@ -588,6 +589,15 @@ func (c *Conn) SetReadDeadline(t time.Time) error { return c.nc.SetReadDeadline(
 func (c *Conn) IsWebSocket() bool {
 	_, ok := c.nc.(*websocket.Conn)
 	return ok
+}
+
+// PeerCertificates returns the certificates the peer presented for the TLS of
+// opc.wss, its own first; none if it presented none, and on opc.tcp.
+func (c *Conn) PeerCertificates() []*x509.Certificate {
+	if ws, ok := c.nc.(*websocket.Conn); ok {
+		return ws.PeerCertificates()
+	}
+	return nil
 }
 
 // SetWriteDeadline sets the write deadline of the transport.

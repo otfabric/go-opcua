@@ -1172,7 +1172,9 @@ func TestPushBrainpoolEd448CRLs(t *testing.T) {
 			require.Equal(t, ua.StatusOK, sc)
 			m.groups[groupApplication].trust.Store(tl)
 			require.Equal(t, ua.StatusBadCertificateRevoked, m.validateClient(leaf.Cert))
-			require.Equal(t, ca.X509.RawSubject, crlIssuer(crl))
+			parsed, err := uapolicy.ParseRevocationList(crl)
+			require.NoError(t, err)
+			require.Equal(t, ca.X509.RawSubject, parsed.RawIssuer)
 
 			// A CRL signed by another key of the same name is not used.
 			fake, err := testpki.NewCA(curve, "ca "+curve)

@@ -4,6 +4,8 @@ package server
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"net"
 	"net/http"
 	"sync"
@@ -112,23 +114,32 @@ func (c *channelBroker) refuseBusy(ctx context.Context, conn *uacp.Conn) {
 // used notes that the channel of w is used now.
 func (w *channelWriter) touch() { w.used.Store(int64(time.Since(monoEpoch))) }
 
-// httpConns bounds the connections of an HTTP server.
+// httpConns keeps the connections of an HTTP server: it bounds them, and closes
+// those whose TLS client certificate is not accepted any longer.
 type httpConns struct {
-	max int
+	max   int
+	check func([]*x509.Certificate) error
 
 	mu    sync.Mutex
 	conns map[net.Conn]httpConn
 }
 
 type httpConn struct {
-	active bool // has a request
-	since  time.Time
+	shaken  bool // the TLS handshake is done
+	active  bool // has a request
+	refused bool // is closed after its request
+	since   time.Time
+}
+
+func newHTTPConns(limit int, check func([]*x509.Certificate) error) *httpConns {
+	return &httpConns{max: limit, check: check, conns: make(map[net.Conn]httpConn)}
 }
 
 // state is the ConnState hook of the HTTP server.
 func (h *httpConns) state(c net.Conn, state http.ConnState) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	hc, known := h.conns[c]
 	switch state {
 	case http.StateNew:
 		if len(h.conns) >= h.max {
@@ -136,21 +147,77 @@ func (h *httpConns) state(c net.Conn, state http.ConnState) {
 			if victim == nil {
 				victim = c
 			}
-			delete(h.conns, victim)
-			// Not here: closing a TLS connection sends a message.
-			go func() { _ = victim.Close() }()
+			h.closeLocked(victim)
 			if victim == c {
-				return
+				break
 			}
 		}
 		h.conns[c] = httpConn{since: time.Now()}
 	case http.StateActive, http.StateIdle:
-		if _, ok := h.conns[c]; ok {
-			h.conns[c] = httpConn{active: state == http.StateActive, since: time.Now()}
+		if !known {
+			break
 		}
+		if hc.refused && state == http.StateIdle {
+			h.closeLocked(c)
+			break
+		}
+		h.conns[c] = httpConn{shaken: true, active: state == http.StateActive, refused: hc.refused, since: time.Now()}
 	default: // closed, or no longer of the HTTP server
 		delete(h.conns, c)
 	}
+}
+
+// recheck validates the TLS client certificates again and closes the connections
+// that are not accepted any longer, those with a request once it is answered or
+// refusedDrainTimeout has passed.
+func (h *httpConns) recheck() {
+	h.mu.Lock()
+	conns := make([]*tls.Conn, 0, len(h.conns))
+	for c, hc := range h.conns {
+		if tc, ok := c.(*tls.Conn); ok && hc.shaken { // without, its state is not known
+			conns = append(conns, tc)
+		}
+	}
+	h.mu.Unlock()
+	for _, c := range conns {
+		if h.check(c.ConnectionState().PeerCertificates) != nil {
+			h.refuse(c)
+		}
+	}
+}
+
+// refuse closes c, after its request if it has one.
+func (h *httpConns) refuse(c net.Conn) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	hc, known := h.conns[c]
+	switch {
+	case !known:
+	case hc.active:
+		hc.refused = true
+		h.conns[c] = hc
+		time.AfterFunc(refusedDrainTimeout, func() { h.close(c) })
+	default:
+		h.closeLocked(c)
+	}
+}
+
+func (h *httpConns) close(c net.Conn) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if _, known := h.conns[c]; known {
+		h.closeLocked(c)
+	}
+}
+
+// closeLocked closes c without the closing message of TLS, for which it would
+// have to wait. The caller holds h.mu.
+func (h *httpConns) closeLocked(c net.Conn) {
+	delete(h.conns, c)
+	if tc, ok := c.(*tls.Conn); ok {
+		c = tc.NetConn()
+	}
+	_ = c.Close()
 }
 
 // unusedLocked returns the connection without a request for the longest time,

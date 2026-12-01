@@ -4,6 +4,9 @@ package server
 
 import (
 	"context"
+	"crypto/x509"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -133,17 +136,58 @@ type wssJSONConn struct {
 	mu        sync.Mutex
 	inFlight  int
 	idleSince time.Time
+	refused   bool // is closed after its requests
 
 	// wmu serialises the responses with their write deadlines.
 	wmu sync.Mutex
 }
 
-// begin counts a request in flight.
-func (cc *wssJSONConn) begin() {
+// begin counts a request in flight. It reports false if the connection takes
+// none any more.
+func (cc *wssJSONConn) begin() bool {
 	cc.mu.Lock()
 	defer cc.mu.Unlock()
+	if cc.refused {
+		return false
+	}
 	cc.inFlight++
 	_ = cc.c.SetReadDeadline(time.Time{})
+	return true
+}
+
+// refuse ends the connection once the requests in flight are answered, or
+// refusedDrainTimeout has passed. Its reads end then.
+func (cc *wssJSONConn) refuse() {
+	cc.mu.Lock()
+	defer cc.mu.Unlock()
+	cc.refused = true
+	end := time.Now()
+	if cc.inFlight > 0 {
+		end = end.Add(refusedDrainTimeout)
+	}
+	_ = cc.c.SetReadDeadline(end)
+}
+
+// checkPeer validates the TLS client certificate of the connection.
+func (w *wssJSONServer) checkPeer(c uacp.MessageConn) error {
+	if tc, ok := c.(interface{ PeerCertificates() []*x509.Certificate }); ok {
+		return w.srv.push.checkTLSPeer(tc.PeerCertificates())
+	}
+	return nil
+}
+
+// recheck refuses the connections whose TLS client certificate is not accepted
+// any longer.
+func (w *wssJSONServer) recheck() {
+	w.mu.Lock()
+	conns := slices.Collect(maps.Values(w.conns))
+	w.mu.Unlock()
+	for _, cc := range conns {
+		if err := w.checkPeer(cc.c); err != nil {
+			w.srv.cfg.logger.Warn("the trust list no longer accepts the TLS client certificate, closing the connection", "remote_addr", cc.c.RemoteAddr(), "error", err)
+			cc.refuse()
+		}
+	}
 }
 
 // end counts a request done; the connection is idle without any.
@@ -151,6 +195,10 @@ func (cc *wssJSONConn) end() {
 	cc.mu.Lock()
 	defer cc.mu.Unlock()
 	cc.inFlight--
+	if cc.inFlight == 0 && cc.refused {
+		_ = cc.c.SetReadDeadline(time.Now())
+		return
+	}
 	if cc.inFlight == 0 {
 		cc.idleSince = time.Now()
 		_ = cc.c.SetReadDeadline(time.Now().Add(wssJSONIdleTimeout))
@@ -185,6 +233,11 @@ func (w *wssJSONServer) serve(c uacp.MessageConn) {
 	}()
 
 	_ = c.SetReadDeadline(time.Now().Add(wssJSONIdleTimeout))
+	// The trust list may have changed since the handshake.
+	if err := w.checkPeer(c); err != nil {
+		w.srv.cfg.logger.Warn("the trust list no longer accepts the TLS client certificate", "remote_addr", remote, "error", err)
+		return
+	}
 	for {
 		// A message larger than the limit closes the connection with
 		// status 1009 (Part 6 §7.5.2).
@@ -198,7 +251,10 @@ func (w *wssJSONServer) serve(c uacp.MessageConn) {
 		case <-ctx.Done():
 			return
 		}
-		cc.begin()
+		if !cc.begin() {
+			<-cc.slots
+			continue // until the requests before it are answered
+		}
 		requests.Add(1)
 		go func() {
 			defer requests.Done()

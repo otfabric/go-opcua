@@ -99,6 +99,9 @@ type channelBroker struct {
 	// refusing is how many refused connections wait for their client to read why.
 	refusing atomic.Int32
 
+	// checkTLSPeer validates the TLS client certificate of a connection.
+	checkTLSPeer func(*uacp.Conn) error
+
 	// onRequest is called with the header of every request as it arrives,
 	// before it waits for the request handler (session activity).
 	onRequest func(sc *uasc.SecureChannel, hdr *ua.RequestHeader)
@@ -266,6 +269,13 @@ func (c *channelBroker) RegisterConn(ctx context.Context, conn *uacp.Conn, local
 
 	go w.run()
 
+	// The trust list may have changed since the handshake.
+	if c.checkTLSPeer != nil {
+		if err := c.checkTLSPeer(conn); err != nil {
+			c.logger.Warn("the trust list no longer accepts the TLS client certificate", "remote_addr", conn.RemoteAddr(), "error", err)
+			w.close()
+		}
+	}
 	c.receive(ctx, sc, w, secureChannelID)
 
 	sc.ReleaseTokens()
@@ -476,6 +486,22 @@ func (c *channelBroker) refuseChannel(id uint32, sc *uasc.SecureChannel, reason 
 	}()
 }
 
+// recheckTLS closes the channels on opc.wss whose TLS client certificate is not
+// accepted any longer, as recheckChannels does.
+func (c *channelBroker) recheckTLS() {
+	c.mu.Lock()
+	channels := make(map[uint32]*channelWriter, len(c.s))
+	for id, sc := range c.s {
+		channels[id] = c.writers[sc]
+	}
+	c.mu.Unlock()
+	for id, w := range channels {
+		if err := c.checkTLSPeer(w.conn); err != nil {
+			c.refuseChannel(id, w.sc, err)
+		}
+	}
+}
+
 // spawn runs f on a goroutine that Close waits for.
 func (c *channelBroker) spawn(f func()) {
 	c.mu.Lock()
@@ -590,6 +616,13 @@ func (c *channelBroker) Close(ctx context.Context) error {
 	}
 
 	return err
+}
+
+// reopen accepts connections again, for a server that is started again.
+func (c *channelBroker) reopen() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.closed = false
 }
 
 func (c *channelBroker) ReadMessage(ctx context.Context) (inbound, bool) {

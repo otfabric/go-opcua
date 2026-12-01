@@ -8,6 +8,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rsa"
 	"crypto/tls"
+	"crypto/x509"
 	"slices"
 
 	"github.com/otfabric/go-opcua/ua"
@@ -107,11 +108,7 @@ func (m *pushManager) tlsConfig(base *tls.Config) *tls.Config {
 	cfg.VerifyPeerCertificate = nil
 	next := cfg.VerifyConnection
 	cfg.VerifyConnection = func(cs tls.ConnectionState) error {
-		raw := make([][]byte, len(cs.PeerCertificates))
-		for i, c := range cs.PeerCertificates {
-			raw[i] = c.Raw
-		}
-		if err := m.verifyTLSClient(raw); err != nil {
+		if err := m.checkTLSPeer(cs.PeerCertificates); err != nil {
 			return err
 		}
 		if next != nil {
@@ -120,6 +117,36 @@ func (m *pushManager) tlsConfig(base *tls.Config) *tls.Config {
 		return nil
 	}
 	return cfg
+}
+
+// checkTLSPeer validates the certificates that the client of a TLS connection
+// presented, if it has to be a trusted one.
+func (m *pushManager) checkTLSPeer(certs []*x509.Certificate) error {
+	if m == nil || m.cfg.HTTPSClientCertificates == HTTPSClientCertificatesIgnore {
+		return nil
+	}
+	raw := make([][]byte, len(certs))
+	for i, c := range certs {
+		raw[i] = c.Raw
+	}
+	return m.verifyTLSClient(raw)
+}
+
+// recheckTLS closes the TLS connections whose client certificate a changed trust
+// list of the DefaultHttpsGroup does not accept: the handshake validated it with
+// the list before. One that is being made is not missed: opc.wss validates it again
+// once the server knows it, opc.https with each request.
+func (s *Server) recheckTLS() {
+	s.mu.Lock()
+	hs, wj := s.hs, s.wj
+	s.mu.Unlock()
+	if hs != nil {
+		hs.conns.recheck()
+	}
+	if wj != nil {
+		wj.recheck()
+	}
+	s.cb.recheckTLS()
 }
 
 // verifyTLSClient validates the TLS client certificate chain against the

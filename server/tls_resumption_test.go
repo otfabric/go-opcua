@@ -178,11 +178,8 @@ func TestTLSResumptionServer(t *testing.T) {
 						require.NoError(t, renewalRead(c), name)
 					})
 					set(d)
-					if what != "TLS client" || scheme == "opc.https" {
-						// The session, or on opc.wss the channel of the
-						// application, ends.
-						require.Eventually(t, func() bool { return renewalRead(c) != nil }, 30*time.Second, 10*time.Millisecond, name)
-					}
+					// The session, or on opc.wss the channel, ends.
+					require.Eventually(t, func() bool { return renewalRead(c) != nil }, 30*time.Second, 10*time.Millisecond, name)
 					attempt := func() { c, err = x.connect(t, url, app, as, nil) }
 					switch what {
 					case "Application":

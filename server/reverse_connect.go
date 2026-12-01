@@ -465,14 +465,7 @@ func (s *Server) forgetReverseConnect(rc *ReverseConnect) {
 
 // startReverseConnects activates the configured targets and those added
 // before Start. ctx is the context of the running server.
-func (s *Server) startReverseConnects(ctx context.Context) error {
-	for _, spec := range s.cfg.reverseConnects {
-		if _, err := s.AddReverseConnect(spec.clientURL, spec.opts...); err != nil {
-			return err
-		}
-	}
-	s.cfg.reverseConnects = nil
-
+func (s *Server) startReverseConnects(ctx context.Context) {
 	s.rcMu.Lock()
 	s.rcCtx = ctx
 	targets := append([]*ReverseConnect(nil), s.reverseConnects...)
@@ -480,13 +473,30 @@ func (s *Server) startReverseConnects(ctx context.Context) error {
 	for _, rc := range targets {
 		rc.start(ctx)
 	}
+}
+
+// addReverseConnects adds the targets of the configuration, before the server
+// serves: it does not start with one that is not valid. Those added by a Start that
+// failed stay.
+func (s *Server) addReverseConnects() error {
+	s.rcMu.Lock()
+	s.rcClosed = false
+	s.rcMu.Unlock()
+	for s.rcAdded < len(s.cfg.reverseConnects) {
+		spec := s.cfg.reverseConnects[s.rcAdded]
+		if _, err := s.AddReverseConnect(spec.clientURL, spec.opts...); err != nil {
+			return err
+		}
+		s.rcAdded++
+	}
 	return nil
 }
 
-// closeReverseConnects stops all targets. No target can be added afterwards.
+// closeReverseConnects stops all targets. No target can be added until the server is
+// started again.
 func (s *Server) closeReverseConnects() {
 	s.rcMu.Lock()
-	s.rcClosed = true
+	s.rcClosed, s.rcCtx, s.rcAdded = true, nil, 0
 	targets := s.reverseConnects
 	s.reverseConnects = nil
 	s.rcMu.Unlock()

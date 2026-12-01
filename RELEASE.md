@@ -14,6 +14,7 @@ Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
 - `gdsserver.PendingRequest.SubjectName` and `CertificateRequest`: what an administrator compares with the record of the application before `GDS.ApproveRequest`. The GDS does not compare them.
 - `gdsserver.Issuer.History` and `ScheduledCRL`, `RevokedCertificate.Listed`, `Config.RevocationRetention` (`DefaultRevocationRetention`, 10 years).
 - `server.WithMaxConnections`: the SecureChannels, and the connections of opc.https and of opcua+uajson, that a server keeps (1000).
+- `uacp.Conn.PeerCertificates`: the certificates of the TLS peer of an opc.wss connection.
 
 ### Changed
 
@@ -45,6 +46,9 @@ Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
 - opc.https and opcua+uajson: the requests of Sessions and the others have shares of their own of what may be in flight, and bounded backlogs (`Bad_ResourceUnavailable` beyond); the requests that are read and decoded at the same time are bounded too (HTTP status 503). A request never gets the id of one that the server has not answered yet.
 - A Session is kept alive by the requests on its own channel only, and by an ActivateSession that succeeds; 10 in a row that fail close it.
 - A CreateSession whose client certificate is refused closes no Session to make room.
+- A change of the trust list of the DefaultHttpsGroup applies to the open connections of opc.https, opc.wss and opcua+uajson too (OPC 10000-12 §7.10.9).
+- The semaphore file of a registered server is looked for on the host of the discovery server only, with a bound on the time.
+- `Server.Start` fails with `Bad_InvalidState` while the server runs, and before it listens for a reverse connect target that is not valid and for a closed server with PubSub.
 
 ### Fixed
 
@@ -53,6 +57,9 @@ Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
 - A request or response whose context ends between its chunks is aborted on the wire (OPC 10000-6 §6.7.3), and the SecureChannel goes on.
 - The first chunk of a message with sequence number 0 is part of it.
 - opc.https: the answer to a request that is refused has a write timeout too.
+- RemoveCertificate keeps the CRLs of another CA of the same name, and those that a renewed certificate of the CA verifies (OPC 10000-12 §7.8.2.7).
+- `SetGroupTrustList` is not refused for the transaction of a Session that has ended.
+- A server that is started again after Close serves clients again. A Start that fails for PubSub stops discovery and the certificate alarms.
 
 ---
 

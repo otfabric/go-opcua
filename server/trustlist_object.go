@@ -3,7 +3,6 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"crypto/x509"
 	"encoding/hex"
@@ -433,9 +432,7 @@ func (t *TrustListObject) removeCertificate(ctx context.Context, c *MethodCaller
 	cert, err := uapolicy.ParseCertificate((*certs)[i])
 	*certs = slices.Delete(*certs, i, i+1)
 	if err == nil {
-		*crls = slices.DeleteFunc(*crls, func(der []byte) bool {
-			return bytes.Equal(crlIssuer(der), cert.RawSubject)
-		})
+		*crls = withoutCRLsOf(*crls, cert, slices.Concat(d.TrustedCertificates, d.IssuerCertificates))
 	}
 	return nil, t.updateLocked(ctx, c, d, func(tl *trustList) ua.StatusCode {
 		if err == nil && tl.needs(cert) {
