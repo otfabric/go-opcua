@@ -211,9 +211,10 @@ func TestApplicationAnnouncements(t *testing.T) {
 	p := twoConnections(t, url, WithDefaultPublisherID(77), WithDiscovery(DiscoveryOptions{MinInterval: time.Hour}))
 	send := func(pub uint64) {
 		for _, r := range applicationProbes {
+			// One after the other: each connection answers on its own.
 			bus.inject(url, "", probeBytes(t, r, pub))
+			require.Eventually(t, func() bool { return bus.settled(url) }, 5*time.Second, time.Millisecond)
 		}
-		require.Eventually(t, func() bool { return bus.settled(url) }, 5*time.Second, time.Millisecond)
 	}
 	check := func(n int) {
 		t.Helper()
