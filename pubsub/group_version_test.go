@@ -41,6 +41,8 @@ func vRuntime(t *testing.T, g *ua.WriterGroupDataType, stopped bool, opts ...Opt
 	t.Helper()
 	url := memURL(t)
 	ds, pds := e2eData(t)
+	// The layouts of two runtimes are the same whenever they are made.
+	pds.DataSetMetaData.ConfigurationVersion = &ua.ConfigurationVersionDataType{MajorVersion: 1, MinorVersion: 1}
 	cfg := NewConfiguration([]*ua.PublishedDataSetDataType{pds}, AttachWriterGroups(memConnection("pub", url, uint16(5)), g))
 	opts = append(opts, WithDataSource(ds))
 	if !stopped {

@@ -313,6 +313,7 @@ type GDS struct {
 
 	// Close was called
 	// the method calls in progress
+	// runs in a method call that begins, for the tests
 
 }
 ```
