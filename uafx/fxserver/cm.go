@@ -426,6 +426,7 @@ func (c *ConnectionManager) editHandler(ctx context.Context, object, method *ua.
 	if mc != nil {
 		sess = mc.SessionID
 	}
+	named := c.setNodes(sets)
 	results := make([]ua.StatusCode, len(sets))
 	for i, n := range sets {
 		results[i] = c.editSet(ctx, n, action, sess)
@@ -436,7 +437,7 @@ func (c *ConnectionManager) editHandler(ctx context.Context, object, method *ua.
 	out := res.Pack()
 	st := methodStatus(results)
 	c.auditCall(ctx, method, args, out, st)
-	c.logMethod(ctx, cmEditTag, action.String(), sets, results, st)
+	c.logMethod(ctx, cmEditTag, action.String(), named, results, st)
 	return out, st
 }
 
@@ -537,6 +538,7 @@ func (c *ConnectionManager) processHandler(ctx context.Context, object, method *
 		c.logMethod(ctx, cmProcessTag, action.String(), nil, nil, ua.StatusBadNotSupported)
 		return nil, ua.StatusBadNotSupported
 	}
+	named := c.setNodes(sets)
 	results := make([]ua.StatusCode, len(sets))
 	var keys []fxcm.SetKey
 	var at []int
@@ -566,7 +568,7 @@ func (c *ConnectionManager) processHandler(ctx context.Context, object, method *
 	out := res.Pack()
 	status := methodStatus(results)
 	c.auditCall(ctx, method, args, out, status)
-	c.logMethod(ctx, cmProcessTag, action.String(), sets, results, status)
+	c.logMethod(ctx, cmProcessTag, action.String(), named, results, status)
 	return out, status
 }
 

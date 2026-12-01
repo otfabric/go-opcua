@@ -51,7 +51,13 @@ func (c *ConnectionManager) addLog() error {
 // (§6.7.2: "LogRecords for all calls"). The StatusCodeId of the call or the
 // set is AdditionalData (§8.4), with the ErrorCode of BaseLogEventType (OPC
 // 10000-26 §6.3) when it is not Good.
-func (c *ConnectionManager) logMethod(ctx context.Context, tag, action string, sets []*ua.NodeID, results []ua.StatusCode, sc ua.StatusCode) {
+//
+// Library interpretation: the sets are those this ConnectionManager has, each
+// recorded once for each result of it, and the elements that name none are one
+// record with SourceNode the ConnectionManager, so that the records of a call
+// are no more than its sets whatever it names. named are the sets as they were
+// before the call (setNodes), nil for an element that is none.
+func (c *ConnectionManager) logMethod(ctx context.Context, tag, action string, named []*ua.NodeID, results []ua.StatusCode, sc ua.StatusCode) {
 	l := c.records
 	if l == nil {
 		return
@@ -80,9 +86,33 @@ func (c *ConnectionManager) logMethod(ctx context.Context, tag, action string, s
 		add(c.id, "", sc)
 		return
 	}
-	for i, n := range sets {
-		add(n, fmt.Sprintf(" of %v", n), results[i])
+	type outcome struct {
+		set string
+		sc  ua.StatusCode
 	}
+	seen := map[outcome]bool{}
+	for i, n := range named {
+		src, what, o := n, fmt.Sprintf(" of %v", n), outcome{n.String(), results[i]}
+		if n == nil {
+			src, what, o = c.id, " of no ConnectionConfigurationSet", outcome{}
+		}
+		if !seen[o] {
+			seen[o] = true
+			add(src, what, results[i])
+		}
+	}
+}
+
+// setNodes returns the NodeIds of the sets nodes name, nil for a node that is
+// no set of the ConnectionManager.
+func (c *ConnectionManager) setNodes(nodes []*ua.NodeID) []*ua.NodeID {
+	out := make([]*ua.NodeID, len(nodes))
+	for i, n := range nodes {
+		if s, _ := c.lookupSet(n); s != nil {
+			out[i] = s.id
+		}
+	}
+	return out
 }
 
 // logRefusedEdit records a call of EditConnectionConfigurationSets that the
@@ -115,11 +145,9 @@ func (c *ConnectionManager) logRefusedProcess(ctx context.Context, _, _ *ua.Node
 func (c *ConnectionManager) logRefused(ctx context.Context, tag, action string, sets []*ua.NodeID, sc ua.StatusCode) {
 	var known []*ua.NodeID
 	var results []ua.StatusCode
-	seen := map[*cmSet]bool{}
-	for _, n := range sets {
-		if s, _ := c.lookupSet(n); s != nil && !seen[s] {
-			seen[s] = true
-			known, results = append(known, s.id), append(results, sc)
+	for _, n := range c.setNodes(sets) {
+		if n != nil {
+			known, results = append(known, n), append(results, sc)
 		}
 	}
 	c.logMethod(ctx, tag, action, known, results, sc)
