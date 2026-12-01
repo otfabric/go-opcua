@@ -632,6 +632,10 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 	}
 	if len(jobs) > 0 {
 		if reply := answerLater(ctx); reply != nil {
+			for i := range jobs {
+				nid := jobs[i].write.NodeID
+				jobs[i].check = func(ctx context.Context) ua.StatusCode { return s.srv.mayStillWrite(ctx, sc, sess, nid) }
+			}
 			answeredLater = true
 			s.srv.runValueWriters(ctx, sess, req.RequestHeader, jobs, status, func(results []ua.StatusCode) {
 				finish()

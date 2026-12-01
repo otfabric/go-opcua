@@ -814,7 +814,9 @@ A StatusCode or timestamps in the DataValue, which the server refuses for a
 value it stores (`Bad_WriteNotSupported`, Part 4 §5.11.4), are the writer's
 to take or refuse: some clients (asyncua) send a Good StatusCode with every
 write. AccessLevel, UserAccessLevel, AccessRestrictions and the
-`AccessController` are applied before the writer is called.
+`AccessController` are applied before the writer is called, and once more when
+the Write waited for an earlier one of its session: its user, and the session
+(`Bad_SessionClosed`), are those of the time.
 
 Writers run off the goroutine that handles the request, so a
 slow writer holds up only the Write request it serves; that request keeps its

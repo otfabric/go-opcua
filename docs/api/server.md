@@ -3455,7 +3455,7 @@ SetValueFunc makes the node serve its Value attribute from f, whatever its acces
 func (n *Node) SetValueWriter(fn ValueWriter)
 ```
 
-SetValueWriter sets the writer that takes clients' Writes of the Value of this Variable (nil: the server stores a written value, the default). The AccessLevel, UserAccessLevel, AccessRestrictions and the AccessController are applied before the writer is called, as for a stored value.
+SetValueWriter sets the writer that takes clients' Writes of the Value of this Variable (nil: the server stores a written value, the default). The AccessLevel, UserAccessLevel, AccessRestrictions and the AccessController are applied before the writer is called, as for a stored value, and once more when the Write waited for an earlier one of its session: it is Bad\_SessionClosed once the session ended.
 
 #### func (Node) Value
 

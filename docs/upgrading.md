@@ -13,6 +13,7 @@ in minor releases, and most have no option to restore the behaviour before.
 |---|---|
 | An audit event in an event history keeps its EventType, SourceNode and AttributeId when it is replaced | A provider of your own that implements `EventHistoryUpdater` keeps these fields of an event with `Audit` |
 | A Method call whose session lost a Role or was closed while the `AccessController` was asked is refused, and the controller and the Guards can be asked more than once for a call | None, unless they count calls |
+| A Write that waits for a `ValueWriter` is refused when its session ended or lost the right to write the Variable, and the `AccessController` is asked for it again | None |
 
 ## To v1.44.0
 
