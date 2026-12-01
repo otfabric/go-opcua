@@ -153,6 +153,9 @@ func (g *GDS) startSigningRequest(ctx context.Context, c *caller, args []*ua.Var
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
+	if !isNormal(app.Record.ApplicationURI) {
+		return nil, ua.StatusBadRequestNotAllowed
+	}
 	csr, err := parseCSR(der)
 	if err != nil || !ct.accepts(csr.PublicKey) {
 		return nil, outOfRange(ctx, gdsmethod.CertificateDirectoryTypeStartSigningRequest, "CertificateRequest")
@@ -238,6 +241,9 @@ func (g *GDS) startNewKeyPairRequest(ctx context.Context, c *caller, args []*ua.
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
+	if !isNormal(app.Record.ApplicationURI) {
+		return nil, ua.StatusBadRequestNotAllowed
+	}
 	switch {
 	case format == "" || strings.EqualFold(format, gds.PrivateKeyFormatPEM):
 		format = gds.PrivateKeyFormatPEM
@@ -294,8 +300,10 @@ func (g *GDS) startNewKeyPairRequest(ctx context.Context, c *caller, args []*ua.
 // CertificateAuthorityAdmin role or the application itself, over an
 // encrypted channel. It issues the certificate of an approved request and
 // removes the request: Bad_NothingToDo while the request waits for
-// approval, Bad_RequestNotAllowed when it was rejected and
-// Bad_InvalidArgument for an unknown or completed request.
+// approval, Bad_RequestNotAllowed when it was rejected (or is of a record that
+// gets no certificate, see isNormal) and
+// Bad_InvalidArgument for an unknown or completed request. The rights of the
+// caller, and the request, are those when the certificate is issued.
 func (g *GDS) finishRequest(ctx context.Context, c *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	if sc := c.channelCheck(true); sc != ua.StatusOK {
 		return nil, sc
@@ -323,7 +331,7 @@ func (g *GDS) finishRequest(ctx context.Context, c *caller, args []*ua.Variant) 
 		sc = outOfRange(ctx, gdsmethod.CertificateDirectoryTypeFinishRequest, "RequestId")
 	case req.State == RequestPending || g.issuing[rid]:
 		sc = ua.StatusBadNothingToDo
-	case req.State == RequestRejected:
+	case req.State == RequestRejected || !isNormal(app.Record.ApplicationURI):
 		sc = ua.StatusBadRequestNotAllowed
 	}
 	if sc != ua.StatusOK {
@@ -345,9 +353,12 @@ func (g *GDS) finishRequest(ctx context.Context, c *caller, args []*ua.Variant) 
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
-	app = g.apps[app.ID]
-	if app == nil || g.reqs[rid] == nil {
-		// Unregistered or expired meanwhile.
+	if app, sc = g.authorizeAppLocked(c, g.guidOf(in.ApplicationID), g.isCAAdmin(c)); sc != ua.StatusOK {
+		// Unregistered meanwhile, or the certificate of the caller was revoked.
+		return nil, sc
+	}
+	if g.reqs[rid] == nil {
+		// Expired or dropped meanwhile.
 		return nil, outOfRange(ctx, gdsmethod.CertificateDirectoryTypeFinishRequest, "RequestId")
 	}
 	app = cloneApplication(app)
@@ -471,24 +482,13 @@ func (g *GDS) revokeLocked(ctx context.Context, ics ...*IssuedCertificate) ua.St
 	}
 	for name, certs := range byCA {
 		c := g.cas[name]
-		oldRec, oldCRL := c.rec, c.crl
-		c.rec = cloneIssuer(oldRec)
-		for _, cert := range certs {
-			c.rec.Revoked = append(c.rec.Revoked, &RevokedCertificate{SerialNumber: cert.SerialNumber.Bytes(),
-				RevokedAt: g.now().UTC(), NotAfter: cert.NotAfter})
+		add := make([]*RevokedCertificate, len(certs))
+		for i, cert := range certs {
+			add[i] = &RevokedCertificate{SerialNumber: cert.SerialNumber.Bytes(), RevokedAt: g.now().UTC(), NotAfter: cert.NotAfter}
 		}
-		if err := c.makeCRL(g.now(), g.cfg.CRLLifetime); err != nil {
-			c.rec, c.crl = oldRec, oldCRL
-			g.log.Warn("gds: signing the CRL failed", "error", err)
+		if err := g.newCRLLocked(ctx, c, false, add...); err != nil {
+			g.log.Warn("gds: a new CRL failed", "issuer", name, "error", err)
 			return ua.StatusBadInternalError
-		}
-		if err := g.store.PutIssuer(ctx, c.rec); err != nil {
-			c.rec, c.crl = oldRec, oldCRL
-			g.log.Warn("gds: storing the CRL failed", "error", err)
-			return ua.StatusBadInternalError
-		}
-		for _, cert := range certs {
-			c.revoked[serialKey(cert.SerialNumber)] = true
 		}
 		g.trustChanged()
 	}
@@ -511,7 +511,8 @@ func (g *GDS) unexpiredLocked(app *Application) []*IssuedCertificate {
 
 // revokeCertificate is RevokeCertificate (OPC 10000-12 §7.9.6): the
 // CertificateAuthorityAdmin role. The certificate must be one the GDS
-// issued to the application.
+// issued to the application, whose open requests end: the application that
+// has another certificate, or an administrator, makes new ones.
 func (g *GDS) revokeCertificate(ctx context.Context, c *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	if sc := c.channelCheck(false); sc != ua.StatusOK {
 		return nil, sc
@@ -536,6 +537,9 @@ func (g *GDS) revokeCertificate(ctx context.Context, c *caller, args []*ua.Varia
 	}
 	if app.Certificates[i].Revoked {
 		return nil, ua.StatusOK
+	}
+	if sc := g.dropRequestsLocked(ctx, app.ID); sc != ua.StatusOK {
+		return nil, sc
 	}
 	if sc := g.revokeLocked(ctx, app.Certificates[i]); sc != ua.StatusOK {
 		return nil, sc
@@ -758,6 +762,15 @@ type PendingRequest struct {
 	// DomainNames are the host names and IP addresses the certificate
 	// gets (Request.DomainNames).
 	DomainNames []string
+	// SubjectName is the subject of the certificate: the one
+	// StartNewKeyPairRequest names, or that of the CertificateRequest
+	// (RFC 2253); empty when the request has none, and the certificate gets the
+	// first name of the application. The GDS does not compare it with the
+	// record of the application: whoever approves the request does.
+	SubjectName string
+	// CertificateRequest is the PKCS #10 request (DER) of a
+	// StartSigningRequest.
+	CertificateRequest []byte
 }
 
 // Requests returns the open certificate requests, oldest first.
@@ -774,6 +787,14 @@ func (g *GDS) Requests() []*PendingRequest {
 			Created:          r.Created,
 			NewKeyPair:       len(r.CertificateRequest) == 0,
 			DomainNames:      slices.Clone(r.DomainNames),
+			SubjectName:      r.SubjectName,
+
+			CertificateRequest: slices.Clone(r.CertificateRequest),
+		}
+		if !p.NewKeyPair {
+			if csr, err := parseCSR(r.CertificateRequest); err == nil {
+				p.SubjectName = csr.Subject.String()
+			}
 		}
 		if a := g.apps[r.ApplicationID]; a != nil {
 			p.ApplicationURI = a.Record.ApplicationURI

@@ -3,9 +3,12 @@
 package gdsserver
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/x509"
 	"errors"
+	"math/big"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -18,6 +21,7 @@ import (
 	"github.com/otfabric/go-opcua/internal/testutil/testpki"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uapolicy"
 )
 
 var errStore = errors.New("store down")
@@ -223,14 +227,14 @@ func testRestart(t *testing.T, store Store) {
 	ctx := ctxT(t)
 	appID := e.registerClient()
 	self := e.anonymous()
-	reqID, err := self.StartNewKeyPairRequest(ctx, appID, nil)
-	require.NoError(t, err)
 	reqID2, err := self.StartNewKeyPairRequest(ctx, appID, nil)
 	require.NoError(t, err)
 	require.NoError(t, e.gds.ApproveRequest(ctx, e.gds.RequestID(reqID2), true))
 	res2, err := self.FinishRequest(ctx, appID, reqID2)
 	require.NoError(t, err)
 	require.NoError(t, e.caAdmin().RevokeCertificate(ctx, appID, res2.Certificate))
+	reqID, err := self.StartNewKeyPairRequest(ctx, appID, nil)
+	require.NoError(t, err)
 	push := gds.New(e.dial(dialOpts{user: userCAAdmin}))
 	push.TrustList = e.gds.node(gdsid.DirectoryCertificateGroupsDefaultApplicationGroupTrustList)
 	stored, err := push.ReadTrustList(ctx, ua.TrustListMasksAll)
@@ -267,7 +271,7 @@ func testRestart(t *testing.T, store Store) {
 }
 
 // TestIssuers: an issuer of the Config replaces the stored one; the stored
-// revocations are kept only for the same certificate.
+// revocations are kept only for the same key.
 func TestIssuers(t *testing.T) {
 	t.Parallel()
 	p := pkiOf(t)
@@ -303,6 +307,127 @@ func TestIssuers(t *testing.T) {
 	update, err := e.anonymous().GetCertificateStatus(ctx, appID, nil, nil)
 	require.NoError(t, err)
 	require.True(t, update)
+}
+
+// TestIssuers_Replaced: the revocations and the CRL number of a CA go by its
+// key: they go on with a renewed certificate, and when a key is used again.
+func TestIssuers_Replaced(t *testing.T) {
+	t.Parallel()
+	for name, store := range map[string]func(*testing.T) Store{
+		"memory": func(*testing.T) Store { return NewMemoryStore() },
+		"file":   func(t *testing.T) Store { s, _ := newFileStore(t); return s },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			testIssuersReplaced(t, store(t))
+		})
+	}
+}
+
+func testIssuersReplaced(t *testing.T, store Store) {
+	now := time.Now()
+	newIssuer := func(cn string) *Issuer {
+		iss, err := newCA("NistP256", cn, now, 1000*time.Hour, 0)
+		require.NoError(t, err)
+		return iss
+	}
+	a, b := newIssuer("CA A"), newIssuer("CA B")
+	aKey, err := uapolicy.ParsePrivateKey(a.PrivateKey)
+	require.NoError(t, err)
+	old, err := uapolicy.ParseCertificate(a.Certificate)
+	require.NoError(t, err)
+	tmpl := *old
+	tmpl.SerialNumber = big.NewInt(4711)
+	tmpl.NotAfter = now.Add(2000 * time.Hour)
+	der, err := uapolicy.CreateCertificate(rand.Reader, &tmpl, &tmpl, aKey.Public(), aKey)
+	require.NoError(t, err)
+	renewed := &Issuer{Name: "NistP256", Certificate: der, PrivateKey: a.PrivateKey}
+
+	e := newEnv(t, Config{Store: store, Issuers: []*Issuer{a}, AutoApprove: true})
+	appID := e.registerClient()
+	revoked := e.issueOne(appID)
+	e.revoke(revoked)
+	number := func() uint64 {
+		e.gds.mu.Lock()
+		defer e.gds.mu.Unlock()
+		c := e.gds.cas["NistP256"]
+		require.Equal(t, c.rec.CRLNumber, c.crl.Number.Uint64())
+		return c.rec.CRLNumber
+	}
+	use := func(iss ...*Issuer) {
+		t.Helper()
+		e.cfg.Issuers = iss
+		e.restart()
+	}
+	status := func(want ua.StatusCode) {
+		t.Helper()
+		sc, _, err := e.anonymous().CheckRevocationStatus(ctxT(t), revoked)
+		require.NoError(t, err)
+		require.Equal(t, want, sc)
+	}
+	require.Equal(t, uint64(2), number())
+	use(a)
+	require.Equal(t, uint64(2), number(), "the same CRL")
+
+	// A renewed certificate of the same key.
+	use(renewed)
+	require.Equal(t, uint64(3), number())
+	require.True(t, e.onCRL(revoked))
+	status(ua.StatusBadCertificateRevoked)
+
+	// Another key, with a CRL of its own; the CA before is not in the trust list.
+	use(nil, b)
+	require.Equal(t, uint64(1), number())
+	require.False(t, e.onCRL(revoked))
+	status(ua.StatusBadCertificateUntrusted)
+	require.Equal(t, [][]byte{b.Certificate}, e.gds.TrustList().TrustedCertificates)
+	st, err := store.Load(ctxT(t))
+	require.NoError(t, err)
+	require.Len(t, st.Issuers, 2)
+	for _, iss := range st.Issuers {
+		require.Equal(t, iss.Name == "NistP256", len(iss.PrivateKey) > 0, iss.Name)
+	}
+	bCert := e.issueOne(appID)
+	e.revoke(bCert)
+	require.Equal(t, uint64(2), number())
+
+	// The first key again, with the certificate it had at last, and the other.
+	// The last one of a name counts.
+	use(b, renewed)
+	require.Equal(t, uint64(3), number())
+	require.True(t, e.onCRL(revoked))
+	use(b)
+	require.Equal(t, uint64(2), number())
+	require.True(t, e.onCRL(bCert))
+	use(a)
+	require.Equal(t, uint64(4), number(), "another certificate: a new CRL")
+	require.True(t, e.onCRL(revoked))
+	use(a, b, a)
+	require.Equal(t, uint64(4), number())
+
+	if m, ok := store.(*MemoryStore); ok {
+		failOn(m, "PutIssuer")
+		_, err := e.tryAttach(b)
+		require.ErrorContains(t, err, "store")
+		failOn(m)
+	}
+
+	// A stored certificate that cannot be read.
+	bad := cloneIssuer(a)
+	bad.Certificate = []byte("no certificate")
+	require.NoError(t, store.PutIssuer(ctxT(t), bad))
+	use(b)
+	require.Equal(t, uint64(2), number())
+}
+
+// tryAttach attaches a GDS with the issuer and the Store to another server.
+func (e *env) tryAttach(iss *Issuer) (*GDS, error) {
+	e.t.Helper()
+	srv, err := server.New(server.EndPoint("localhost", 0), server.InsecureNoSecurity(), server.EnableAuthMode(ua.UserTokenTypeAnonymous))
+	require.NoError(e.t, err)
+	cfg := e.cfg
+	cfg.Issuers = []*Issuer{iss}
+	return Attach(srv, cfg)
 }
 
 func mustKey(t *testing.T, k any) []byte {
@@ -494,6 +619,92 @@ func TestRequestGoneWhileIssuing(t *testing.T) {
 	_, err = e.anonymous().FinishRequest(ctx, appID, reqID)
 	armed.Store(false)
 	require.ErrorIs(t, err, ua.StatusBadInvalidArgument)
+}
+
+// TestRevokedWhileIssuing: a caller whose certificate is revoked while its
+// request is being issued gets no certificate, and the request is not completed.
+func TestRevokedWhileIssuing(t *testing.T) {
+	t.Parallel()
+	var e *env
+	var rid string
+	var armed atomic.Bool
+	var cert []byte
+	e = newEnv(t, Config{AutoApprove: true, Now: func() time.Time {
+		// issue reads the time without the lock.
+		if armed.Load() && e.gds.mu.TryLock() {
+			if e.gds.issuing[rid] {
+				armed.Store(false)
+				for id, app := range e.gds.apps {
+					app = cloneApplication(app)
+					for _, ic := range app.Certificates {
+						ic.Revoked = bytes.Equal(ic.Certificate, cert)
+					}
+					e.gds.apps[id] = app
+				}
+			}
+			e.gds.mu.Unlock()
+		}
+		return time.Now()
+	}})
+	ctx := ctxT(t)
+	appID := e.registerClient()
+	ca := e.caAdmin()
+	key := newKey(t, testpki.CurveP256)
+	first, err := ca.StartSigningRequest(ctx, appID, nil, nil, csrFor(t, key, testClientURI))
+	require.NoError(t, err)
+	res, err := ca.FinishRequest(ctx, appID, first)
+	require.NoError(t, err)
+	cert = res.Certificate
+	self := e.pull(dialOpts{cert: cert, key: key})
+	reqID, err := self.StartNewKeyPairRequest(ctx, appID, nil)
+	require.NoError(t, err)
+	rid = e.gds.RequestID(reqID)
+	armed.Store(true)
+	_, err = self.FinishRequest(ctx, appID, reqID)
+	require.ErrorIs(t, err, ua.StatusBadUserAccessDenied)
+	require.False(t, armed.Load())
+	e.gds.mu.Lock()
+	defer e.gds.mu.Unlock()
+	require.Len(t, e.gds.apps[e.gds.guidOf(appID)].Certificates, 1)
+	require.Empty(t, e.gds.issuing)
+}
+
+// TestRevocationEndsRequests: the open requests of an application end with the
+// revocation of one of its certificates, approved ones too; those of another
+// application do not.
+func TestRevocationEndsRequests(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, Config{AutoApprove: true})
+	ctx := ctxT(t)
+	appID := e.registerClient()
+	other, err := e.admin().RegisterApplication(ctx, record("urn:test:other"))
+	require.NoError(t, err)
+	ca := e.caAdmin()
+	start := func(app *ua.NodeID) *ua.NodeID {
+		t.Helper()
+		rid, err := ca.StartNewKeyPairRequest(ctx, app, nil)
+		require.NoError(t, err)
+		return rid
+	}
+	res, err := ca.FinishRequest(ctx, appID, start(appID))
+	require.NoError(t, err)
+	open, kept := start(appID), start(other)
+
+	failOn(e.store, "DeleteRequest")
+	require.ErrorIs(t, ca.RevokeCertificate(ctx, appID, res.Certificate), ua.StatusBadInternalError)
+	failOn(e.store)
+	status, _, err := ca.CheckRevocationStatus(ctx, res.Certificate)
+	require.NoError(t, err)
+	require.Equal(t, ua.StatusOK, status, "nothing was revoked, the call can be repeated")
+
+	require.NoError(t, ca.RevokeCertificate(ctx, appID, res.Certificate))
+	_, err = ca.FinishRequest(ctx, appID, open)
+	require.ErrorIs(t, err, ua.StatusBadInvalidArgument)
+	_, err = ca.FinishRequest(ctx, other, kept)
+	require.NoError(t, err)
+	// A new request of the application is possible.
+	_, err = ca.FinishRequest(ctx, appID, start(appID))
+	require.NoError(t, err)
 }
 
 // TestClose: a closed GDS answers Bad_ShutDown and writes nothing.

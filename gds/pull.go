@@ -79,6 +79,9 @@ func (p *PullClient) DefaultApplicationGroup(ctx context.Context) (*ua.NodeID, e
 }
 
 func (p *PullClient) call(ctx context.Context, name string, method uint32, outputs int, args ...*ua.Variant) ([]*ua.Variant, error) {
+	if err := mayCall(p.c, name); err != nil {
+		return nil, err
+	}
 	ns, err := p.Namespace(ctx)
 	if err != nil {
 		return nil, err
@@ -327,6 +330,9 @@ func present[T any](name string, xs []*T) ([]*T, error) {
 // DefaultApplicationGroup of the GDS) and type (nil: the first type of the
 // group). It returns the RequestId for FinishRequest.
 func (p *PullClient) StartSigningRequest(ctx context.Context, applicationID, group, certificateType *ua.NodeID, csr []byte) (*ua.NodeID, error) {
+	if err := mayCall(p.c, "StartSigningRequest"); err != nil {
+		return nil, err
+	}
 	if group == nil {
 		var err error
 		if group, err = p.DefaultApplicationGroup(ctx); err != nil {
@@ -379,6 +385,9 @@ type NewKeyPairRequest struct {
 // certificate for the application (OPC 10000-12 §7.9.4). It returns the
 // RequestId for FinishRequest.
 func (p *PullClient) StartNewKeyPairRequest(ctx context.Context, applicationID *ua.NodeID, r *NewKeyPairRequest) (*ua.NodeID, error) {
+	if err := mayCall(p.c, "StartNewKeyPairRequest"); err != nil {
+		return nil, err
+	}
 	if r == nil {
 		r = &NewKeyPairRequest{}
 	}
@@ -685,6 +694,10 @@ type EnrollRequest struct {
 // finds or registers the application, asks for a certificate, waits until
 // the GDS issues it and reads the trust list of the group.
 func (p *PullClient) Enroll(ctx context.Context, r *EnrollRequest) (*Enrollment, error) {
+	// Nothing is registered if the certificate cannot be asked for.
+	if err := mayCall(p.c, "FinishRequest"); err != nil {
+		return nil, err
+	}
 	appID := r.ApplicationID
 	if appID == nil {
 		if r.Record == nil {

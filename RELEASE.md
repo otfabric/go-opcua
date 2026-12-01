@@ -11,6 +11,8 @@ Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
 ### Added
 
 - `Subscription.ID`: the id of a subscription, which may be read while it is recreated.
+- `gdsserver.PendingRequest.SubjectName` and `CertificateRequest`: what an administrator compares with the record of the application before `GDS.ApproveRequest`. The GDS does not compare them.
+- `gdsserver.Issuer.History` and `ScheduledCRL`, `RevokedCertificate.Listed`, `Config.RevocationRetention` (`DefaultRevocationRetention`, 10 years).
 
 ### Changed
 
@@ -31,6 +33,13 @@ Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
 - DeleteNodes authorizes the deletion of the NodeVersion Property of a node as that of the node, and deletes neither if one is refused.
 - A Role that AddRole adds never has the NodeId of a Role that was removed, which permissions may be configured for: after a RemoveRole, and in a RoleSet restored from its store, the NodeId ends with a UUID.
 - The Changes of ModelChangeEvents and SemanticChangeEvents are those of the nodes that the session may browse, also in a HistoryRead; an event without others is not sent.
+- `gds.PullClient` does not call StartSigningRequest, StartNewKeyPairRequest and FinishRequest, and `gds.Client` not UpdateCertificate, CreateSigningRequest and the Methods of the KeyCredentials, on a channel that is not encrypted (OPC 10000-12 §7.9.3 to §7.9.5, §7.10.5, §7.10.10, §8.6.3, §8.6.6 to §8.6.8), whatever the arguments. `gds.ErrNotEncrypted` names the way out, and is `Bad_SecurityModeInsufficient`, the status of servers for such a call. There is no option to turn it off.
+- GDS: RegisterApplication, and UpdateApplication with another ApplicationUri, refuse an ApplicationUri that is not in the form that a certificate of it has (`URN:a`, which is `urn:a`), and one that a record has written in another way (`Bad_EntryExists`). A stored record with such a URI is found, read, updated and unregistered, but gets no certificate (`Bad_RequestNotAllowed`).
+- GDS: RevokeCertificate ends the open requests of the application, and FinishRequest checks the rights of its caller, and the request, when the certificate is issued too.
+- GDS: QueryApplications and QueryServers do not hold up other calls, and have a bound of work and of the size of the result ([server guide](docs/server-guide.md#global-discovery-server-pull-model)): a page with its NextRecordId, or `Bad_QueryTooComplex`.
+- GDS: a revoked certificate that has expired leaves the CRL once a regularly scheduled CRL that was signed after its expiry listed it (RFC 5280 §3.3). The CRL that a revocation makes is not one, and does not delay the next. What the CRL lists no longer stays revoked in a record of its own, after a restart too, and is listed again when the clock was set back. An expiry that a record of an earlier version does not have is completed from the certificates of the registered applications.
+- GDS: a CA of `Config.Issuers` with the key of the stored one, as that of a renewed certificate, keeps its revocations and goes on with its CRL number. The revocations of a CA that one with another key replaces stay in the Store and go on when the key is configured again.
+- `gds.DecodePrivateKey` refuses an encrypted PEM key of more than 2000000 PBKDF2 iterations (10000000 before).
 
 ### Fixed
 

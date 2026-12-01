@@ -8,7 +8,7 @@ import "github.com/otfabric/go-opcua/gds"
 
 Package gds manages the certificates of an OPC UA server by the push model of OPC UA Part 12 §7: a client with the SecurityAdmin role reads and writes the trust list of the server (the TrustList file of a certificate group, Part 12 §7.8.2), asks the server for a certificate signing request (CreateSigningRequest), installs the certificate a CA issued for it (UpdateCertificate), reads the certificates the server rejected (GetRejectedList) and makes the changes take effect (ApplyChanges).
 
-It works with any server that implements the ServerConfiguration object (Part 12 §7.10.3): this module's server with server.WithPushManagement, open62541 built with UA\_ENABLE\_GDS\_PUSHMANAGEMENT, UA-.NETStandard and node-opcua. Part 12 requires a session with the SecurityAdmin role over an encrypted channel; servers refuse the methods otherwise.
+It works with any server that implements the ServerConfiguration object (Part 12 §7.10.3): this module's server with server.WithPushManagement, open62541 built with UA\_ENABLE\_GDS\_PUSHMANAGEMENT, UA-.NETStandard and node-opcua. Part 12 requires a session with the SecurityAdmin role over an encrypted channel; servers refuse the methods otherwise, and a Client does not call the ones whose clause asks for an encrypted channel (ErrNotEncrypted).
 
 Beyond the methods of Part 12 1.04 it calls GetCertificates, CreateSelfSignedCertificate, DeleteCertificate and ResetToServerDefaults (Part 12 1.05 §7.10) and reads the TransactionDiagnostics. CertificateGroups lists the certificate groups of a server, the default ones and those of the application; their trust lists, like those of the DefaultHttpsGroup and the DefaultUserTokenGroup, are reached with WithTrustList. A private key for UpdateCertificate may be PEM or PFX (uapolicy.EncodePFX).
 
@@ -75,6 +75,15 @@ var (
 Certificate types of application instance certificates (Part 12 §7.8.4).
 
 ```go
+var ErrNotEncrypted = fmt.Errorf("gds: the SecureChannel is not encrypted, connect to a SignAndEncrypt endpoint, or over opc.https with a security policy: %w",
+	ua.StatusBadSecurityModeInsufficient)
+```
+
+ErrNotEncrypted is the error of the Methods that "shall be called from an encrypted SecureChannel" (OPC 10000-12), on a channel that is not: the Method was not called. It wraps ua.StatusBadSecurityModeInsufficient, the status a server has for such a call.
+
+They are StartSigningRequest (§7.9.3), StartNewKeyPairRequest (§7.9.4) and FinishRequest (§7.9.5) of a PullClient, and Enroll, which calls them; UpdateCertificate (§7.10.5), CreateSigningRequest (§7.10.10) and those of the KeyCredentials (§8.6.3, §8.6.6 to §8.6.8) of a Client. An encrypted channel is one with the mode SignAndEncrypt, or one of opc.https, which TLS encrypts, with a SecurityPolicy other than None. A key or secret that is encrypted itself, such as a PEM or PFX with a password, is no substitute.
+
+```go
 var HTTPSCertificateType = ua.NewNumericNodeID(0, id.HTTPSCertificateType)
 ```
 
@@ -102,7 +111,7 @@ ApplicationRecordEncodingID returns the NodeId of the binary encoding of the App
 func DecodePrivateKey(format string, data []byte, password string) (crypto.Signer, error)
 ```
 
-DecodePrivateKey decodes the private key FinishRequest returned for a StartNewKeyPairRequest: format PEM (PKCS #8, PKCS #1 or SEC 1, or an "ENCRYPTED PRIVATE KEY" with PBES2, PBKDF2 and AES-CBC, decrypted with the password) or PFX (PKCS #12 protected with the password, see uapolicy.ParsePFX; its certificates are ignored).
+DecodePrivateKey decodes the private key FinishRequest returned for a StartNewKeyPairRequest: format PEM (PKCS #8, PKCS #1 or SEC 1, or an "ENCRYPTED PRIVATE KEY" with PBES2, PBKDF2 and AES-CBC, decrypted with the password, of at most 2000000 iterations) or PFX (PKCS #12 protected with the password, see uapolicy.ParsePFX; its certificates are ignored).
 
 ### func DecodeTrustList
 

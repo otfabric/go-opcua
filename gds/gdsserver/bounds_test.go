@@ -143,7 +143,7 @@ func TestCA_ExpiredEntries(t *testing.T) {
 		{SerialNumber: big.NewInt(3).Bytes(), RevokedAt: now}, // of an older version
 	}
 	for i, want := range []int{3, 3, 2, 2} {
-		require.NoError(t, c.makeCRL(now.Add(time.Duration(2*i)*time.Hour), time.Hour))
+		require.NoError(t, c.makeCRL(now.Add(time.Duration(2*i)*time.Hour), time.Hour, true))
 		require.Len(t, c.crl.RevokedCertificateEntries, want, "%d", i)
 		require.Len(t, rec.Revoked, want, "%d", i)
 	}
@@ -158,10 +158,10 @@ func TestCA_RevokedAfterExpiry(t *testing.T) {
 	require.NoError(t, err)
 	c, err := loadCA(rec)
 	require.NoError(t, err)
-	require.NoError(t, c.makeCRL(now, time.Hour))
+	require.NoError(t, c.makeCRL(now, time.Hour, false))
 	rec.Revoked = []*RevokedCertificate{{SerialNumber: big.NewInt(1).Bytes(), RevokedAt: now, NotAfter: now.Add(-time.Hour)}}
 	for i, want := range []int{1, 0} {
-		require.NoError(t, c.makeCRL(now.Add(time.Duration(i+1)*time.Hour), time.Hour))
+		require.NoError(t, c.makeCRL(now.Add(time.Duration(i+1)*time.Hour), time.Hour, true))
 		require.Len(t, c.crl.RevokedCertificateEntries, want, "%d", i)
 		require.Len(t, rec.Revoked, want, "%d", i)
 	}

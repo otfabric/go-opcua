@@ -2008,6 +2008,12 @@ _ = g.UpdateKeyCredential(ctx, cred, &gds.KeyCredentialUpdate{
 _ = g.DeleteKeyCredential(ctx, cred)
 ```
 
+UpdateCertificate, CreateSigningRequest and the Methods of the KeyCredentials need an
+encrypted channel (Part 12 §7.10.5, §7.10.10, §8.6.3, §8.6.6 to §8.6.8): SignAndEncrypt, or
+opc.https with a security policy. On another one they fail with `gds.ErrNotEncrypted`, and
+nothing is sent. A key with a password or an encrypted secret is no substitute. This
+library's server refuses such calls too.
+
 A method that fails returns a `*gds.Error` with the method name and the
 status (`errors.Is(err, ua.StatusBadUserAccessDenied)`). The methods are found
 by BrowseName under the ServerConfiguration object, so servers with other
@@ -2070,6 +2076,9 @@ reached ([security guide](security.md#certificates-of-open-connections)).
 
 Registering needs the DiscoveryAdmin role and a certificate request the
 CertificateAuthorityAdmin role, or a session of the application itself.
+StartSigningRequest, StartNewKeyPairRequest and FinishRequest need an encrypted channel
+(Part 12 §7.9.3 to §7.9.5); on another one they and `Enroll` fail with
+`gds.ErrNotEncrypted` before anything is sent.
 `WaitForCertificate` polls FinishRequest (`DefaultPollInterval`) while the
 request waits for approval. See [examples/gds-pull](../examples/gds-pull/main.go).
 The outputs are checked against the contracts of `gds/gdsmethod`: more

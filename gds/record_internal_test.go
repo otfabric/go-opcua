@@ -16,6 +16,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -190,13 +191,20 @@ func TestPrivateKeyCodec(t *testing.T) {
 	iv := make([]byte, 16)
 	for name, b := range map[string][]byte{
 		"iterations": mk(pbkdf2Params{Salt: []byte{1}, IterationCount: 0}, iv, make([]byte, 16)),
+		"too many":   mk(pbkdf2Params{Salt: []byte{1}, IterationCount: maxPBKDF2Iterations + 1}, iv, make([]byte, 16)),
 		"iv":         mk(pbkdf2Params{Salt: []byte{1}, IterationCount: 1}, []byte{1}, make([]byte, 16)),
 		"data":       mk(pbkdf2Params{Salt: []byte{1}, IterationCount: 1}, iv, make([]byte, 15)),
 		"padding":    mk(pbkdf2Params{Salt: []byte{1}, IterationCount: 1}, iv, make([]byte, 16)),
 	} {
 		_, err := DecodePrivateKey(PrivateKeyFormatPEM, b, "pw")
 		require.Error(t, err, name)
+		if strings.Contains("iterations, too many", name) {
+			require.ErrorContains(t, err, "PBKDF2 parameters", name)
+		}
 	}
+	// The largest count is within the bound.
+	_, err = DecodePrivateKey(PrivateKeyFormatPEM, mk(pbkdf2Params{Salt: []byte{1}, IterationCount: maxPBKDF2Iterations}, []byte{1}, make([]byte, 16)), "pw")
+	require.ErrorContains(t, err, "IV")
 }
 
 func mustMarshal(t *testing.T, v any) []byte {

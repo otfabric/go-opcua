@@ -380,6 +380,7 @@ trusted like the server. The other operations go by the mode.
 | GetSecurityGroup | none in Part 14 §8.3.3; this library | encryption | yes ¹ |
 | SecurityGroups, folders and push targets of an SKS | Part 14 §8.4.2, §8.4.3, §8.5.2, §8.5.3, §8.6.3, §8.7.2 | signed channel | yes, with the mode Sign |
 | GDS: StartSigningRequest, StartNewKeyPairRequest, FinishRequest | Part 12 §7.9.3 to §7.9.5 | encrypted SecureChannel | yes ¹, for CertificateAuthorityAdmin; not as ApplicationSelfAdmin, which needs the certificate of the channel |
+| `gds.PullClient` and `gds.Client`: calls of the Methods that need an encrypted channel | Part 12 §7.9.3 to §7.9.5, §7.10.5, §7.10.10, §8.6.3, §8.6.6 to §8.6.8 | encrypted SecureChannel; `gds.ErrNotEncrypted` before anything is sent | yes, with a policy other than None: whether it has SignAndEncrypt enabled is the check of the server |
 | GDS: Writes of the TrustLists | Part 12 §7.8.2.2 asks for an authenticated channel; this library | encrypted channel | yes ¹ |
 | GDS: the other Methods that need a secured channel | Part 12 §6.5.6 to §6.5.8, §7.9.6 to §7.9.11 | authenticated SecureChannel | yes, with the mode Sign |
 | RegisterServer, RegisterServer2 of a discovery server | Part 4 §5.5.5, §5.5.6; this library | an application certificate of the channel | no |

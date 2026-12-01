@@ -57,6 +57,7 @@ const (
 	DefaultMaxRequests         = 8
 	DefaultMaxApplications     = 10_000
 	DefaultMaxCertificates     = 64
+	DefaultRevocationRetention = 10 * 365 * 24 * time.Hour
 )
 ```
 
@@ -140,9 +141,12 @@ type Config struct {
 	// them: Issuer.Name selects the key type ("RSA", "NistP256",
 	// "NistP384", "Curve25519", "Curve448"), Certificate and PrivateKey
 	// are required, the rest is ignored. An issuer given here replaces the
-	// one of the Store, whose revocations it keeps only if it is the same
-	// certificate. A CA the GDS needs and neither Issuers nor the Store
-	// have is generated and stored.
+	// one of the Store. With the same key, as that of a renewed certificate, it
+	// keeps the revocations and goes on with the CRL number. With another key
+	// it has none, and those of the replaced one stay in the Store, under a
+	// name of their own, for when the key is configured again: the trust list
+	// has the CAs in use only. A CA the GDS needs and neither Issuers nor the
+	// Store have is generated and stored.
 	Issuers []*Issuer
 
 	// CAName is the common name of the CAs the GDS generates, followed by
@@ -160,6 +164,12 @@ type Config struct {
 	CALifetime          time.Duration
 	CertificateLifetime time.Duration
 	CRLLifetime         time.Duration
+
+	// RevocationRetention is how long after it has expired the GDS knows that a
+	// certificate is revoked (default 10 years), of the last 100000 of a CA that
+	// expired. Their CRL lists them until it was on a regularly scheduled one
+	// after they expired (RFC 5280 §3.3).
+	RevocationRetention time.Duration
 
 	// RSAKeySize is the size of the RSA keys of StartNewKeyPairRequest
 	// (default 2048). A generated RSA CA has 3072 bits.
@@ -294,12 +304,16 @@ type GDS struct {
 	// DefaultApplicationGroup, the DefaultHttpsGroup and the
 	// DefaultUserTokenGroup.
 
+	// queryWork is the work of a query: maxQueryWork.
+
 	// ApplicationURI → ID
+	// ID → normal form of an ApplicationURI that is not
 
 	// requests FinishRequest is issuing
 
 	// Close was called
 	// the method calls in progress
+	// runs in a method call that begins, for the tests
 
 }
 ```
@@ -447,7 +461,10 @@ IssuedCertificate is a certificate the GDS issued.
 ```go
 type Issuer struct {
 	// Name is the key type of the CA: "RSA", "NistP256", "NistP384",
-	// "BrainpoolP256r1", "BrainpoolP384r1", "Curve25519" or "Curve448".
+	// "BrainpoolP256r1", "BrainpoolP384r1", "Curve25519" or "Curve448". The
+	// record of a CA that Config.Issuers replaced by one with another key has a
+	// name of its own ("RSA-retired-" and the key, 32 hexadecimal digits), and
+	// no PrivateKey.
 	Name string
 	// Certificate is the CA certificate (DER).
 	Certificate []byte
@@ -457,8 +474,15 @@ type Issuer struct {
 	CRL []byte
 	// CRLNumber is the number of the current CRL.
 	CRLNumber uint64
-	// Revoked are the certificates the CA revoked.
+	// Revoked are the certificates the CA revoked that its CRL lists.
 	Revoked []*RevokedCertificate
+	// History are the revoked certificates that the CRL lists no longer. They
+	// stay revoked; Config.RevocationRetention tells how long they are kept.
+	History []*RevokedCertificate
+	// ScheduledCRL is when the last regularly scheduled CRL was signed (the
+	// first CRL of a CA starts the schedule). The CRL that a revocation makes
+	// is not one.
+	ScheduledCRL time.Time
 }
 ```
 
@@ -577,6 +601,15 @@ type PendingRequest struct {
 	// DomainNames are the host names and IP addresses the certificate
 	// gets (Request.DomainNames).
 	DomainNames []string
+	// SubjectName is the subject of the certificate: the one
+	// StartNewKeyPairRequest names, or that of the CertificateRequest
+	// (RFC 2253); empty when the request has none, and the certificate gets the
+	// first name of the application. The GDS does not compare it with the
+	// record of the application: whoever approves the request does.
+	SubjectName string
+	// CertificateRequest is the PKCS #10 request (DER) of a
+	// StartSigningRequest.
+	CertificateRequest []byte
 }
 ```
 
@@ -650,10 +683,12 @@ type RevokedCertificate struct {
 	// SerialNumber is the serial number (big-endian, unsigned).
 	SerialNumber []byte
 	RevokedAt    time.Time
-	// NotAfter is when the certificate expires, zero if it is not known.
-	// The CRLs do not list it any longer once one that was signed after that
-	// has (RFC 5280 §3.3).
+	// NotAfter is when the certificate expires, zero if it is not known: the
+	// CRLs always list it then.
 	NotAfter time.Time
+	// Listed tells that a regularly scheduled CRL that was signed after
+	// NotAfter listed it: the next CRL does not (RFC 5280 §3.3).
+	Listed bool
 }
 ```
 

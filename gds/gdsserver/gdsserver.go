@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -31,6 +32,7 @@ const (
 	DefaultMaxRequests         = 8
 	DefaultMaxApplications     = 10_000
 	DefaultMaxCertificates     = 64
+	DefaultRevocationRetention = 10 * 365 * 24 * time.Hour
 	defaultCARSABits           = 3072
 	defaultRSABits             = 2048
 )
@@ -63,9 +65,12 @@ type Config struct {
 	// them: Issuer.Name selects the key type ("RSA", "NistP256",
 	// "NistP384", "Curve25519", "Curve448"), Certificate and PrivateKey
 	// are required, the rest is ignored. An issuer given here replaces the
-	// one of the Store, whose revocations it keeps only if it is the same
-	// certificate. A CA the GDS needs and neither Issuers nor the Store
-	// have is generated and stored.
+	// one of the Store. With the same key, as that of a renewed certificate, it
+	// keeps the revocations and goes on with the CRL number. With another key
+	// it has none, and those of the replaced one stay in the Store, under a
+	// name of their own, for when the key is configured again: the trust list
+	// has the CAs in use only. A CA the GDS needs and neither Issuers nor the
+	// Store have is generated and stored.
 	Issuers []*Issuer
 
 	// CAName is the common name of the CAs the GDS generates, followed by
@@ -83,6 +88,12 @@ type Config struct {
 	CALifetime          time.Duration
 	CertificateLifetime time.Duration
 	CRLLifetime         time.Duration
+
+	// RevocationRetention is how long after it has expired the GDS knows that a
+	// certificate is revoked (default 10 years), of the last 100000 of a CA that
+	// expired. Their CRL lists them until it was on a regularly scheduled one
+	// after they expired (RFC 5280 §3.3).
+	RevocationRetention time.Duration
 
 	// RSAKeySize is the size of the RSA keys of StartNewKeyPairRequest
 	// (default 2048). A generated RSA CA has 3072 bits.
@@ -138,16 +149,20 @@ type GDS struct {
 	// DefaultApplicationGroup, the DefaultHttpsGroup and the
 	// DefaultUserTokenGroup.
 	groups []*group
+	// queryWork is the work of a query: maxQueryWork.
+	queryWork int
 
 	mu      sync.Mutex
 	apps    map[string]*Application
 	byURI   map[string]string // ApplicationURI → ID
+	legacy  map[string]string // ID → normal form of an ApplicationURI that is not
 	reqs    map[string]*Request
 	issuing map[string]bool // requests FinishRequest is issuing
 	cas     map[string]*ca
 	meta    *Meta
 	closed  bool           // Close was called
 	calls   sync.WaitGroup // the method calls in progress
+	entered func()         // runs in a method call that begins, for the tests
 }
 
 // group is a certificate group of the Directory (Part 12 §7.8.3).
@@ -193,9 +208,12 @@ func Attach(srv *server.Server, cfg Config) (*GDS, error) {
 		log:     cfg.Logger,
 		apps:    map[string]*Application{},
 		byURI:   map[string]string{},
+		legacy:  map[string]string{},
 		reqs:    map[string]*Request{},
 		issuing: map[string]bool{},
 		cas:     map[string]*ca{},
+
+		queryWork: maxQueryWork,
 	}
 	if g.store == nil {
 		g.store = NewMemoryStore()
@@ -253,6 +271,9 @@ func (g *GDS) setDefaults() {
 	if c.CRLLifetime <= 0 {
 		c.CRLLifetime = DefaultCRLLifetime
 	}
+	if c.RevocationRetention <= 0 {
+		c.RevocationRetention = DefaultRevocationRetention
+	}
 	if c.RSAKeySize < 2048 {
 		c.RSAKeySize = defaultRSABits
 	}
@@ -280,8 +301,11 @@ func (g *GDS) load(ctx context.Context) error {
 		if a == nil || a.Record == nil || a.ID == "" {
 			continue
 		}
-		g.apps[a.ID] = a
-		g.byURI[a.Record.ApplicationURI] = a.ID
+		g.indexLocked(a)
+		if !isNormal(a.Record.ApplicationURI) {
+			g.log.Warn("gds: an application whose ApplicationUri is not in its normal form gets no certificate: unregister it",
+				"application_uri", a.Record.ApplicationURI, "application_id", a.ID)
+		}
 	}
 	for _, r := range st.Requests {
 		if r != nil && r.ID != "" {
@@ -301,23 +325,33 @@ func (g *GDS) load(ctx context.Context) error {
 			stored[i.Name] = i
 		}
 	}
+	use, replaced := maps.Clone(stored), map[string]*Issuer{}
 	for _, i := range g.cfg.Issuers {
 		if i == nil {
 			continue
 		}
-		rec := cloneIssuer(i)
-		rec.CRL, rec.CRLNumber, rec.Revoked = nil, 0, nil
-		if old := stored[i.Name]; old != nil && bytes.Equal(old.Certificate, i.Certificate) {
-			rec.CRL, rec.CRLNumber, rec.Revoked = old.CRL, old.CRLNumber, old.Revoked
+		rec := &Issuer{Name: i.Name, Certificate: slices.Clone(i.Certificate), PrivateKey: slices.Clone(i.PrivateKey)}
+		key, old := issuerKey(i), stored[i.Name]
+		delete(replaced, i.Name)
+		switch {
+		case old == nil:
+		case key != "" && key == issuerKey(old):
+			rec.carry(old)
+		default:
+			replaced[i.Name] = old
+			// The key may have been used before.
+			if past := stored[retiredName(i.Name, key)]; past != nil {
+				rec.carry(past)
+			}
 		}
-		stored[i.Name] = rec
+		use[i.Name] = rec
 	}
 	for _, t := range g.types {
 		name := certTypes[t].issuer
 		if g.cas[name] != nil {
 			continue
 		}
-		rec := stored[name]
+		rec := use[name]
 		if rec == nil {
 			if rec, err = newCA(name, g.cfg.CAName+" "+name, g.now(), g.cfg.CALifetime, defaultCARSABits); err != nil {
 				return fmt.Errorf("%w: create the %s CA: %w", errAttach, name, err)
@@ -327,17 +361,45 @@ func (g *GDS) load(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("%w: %w", errAttach, err)
 		}
+		c.complete(g.apps)
 		if c.crl == nil || !bytes.Equal(c.crl.RawIssuer, c.cert.RawSubject) {
-			if err := c.makeCRL(g.now(), g.cfg.CRLLifetime); err != nil {
+			if err := c.makeCRL(g.now(), g.cfg.CRLLifetime, false); err != nil {
 				return fmt.Errorf("%w: the CRL of the %s CA: %w", errAttach, name, err)
+			}
+		}
+		if old := replaced[name]; old != nil {
+			if err := g.retire(ctx, old); err != nil {
+				return fmt.Errorf("%w: store: %w", errAttach, err)
 			}
 		}
 		if err := g.store.PutIssuer(ctx, rec); err != nil {
 			return fmt.Errorf("%w: store: %w", errAttach, err)
 		}
+		c.index()
 		g.cas[name] = c
 	}
 	return nil
+}
+
+// retire stores the revocations and the CRL number of a CA that another one
+// replaces under a name of their own, without the private key: they go on when a
+// later configuration has the key again.
+func (g *GDS) retire(ctx context.Context, old *Issuer) error {
+	key := issuerKey(old)
+	if key == "" {
+		g.log.Warn("gds: the certificate of a replaced issuer cannot be read", "issuer", old.Name)
+		return nil
+	}
+	old = cloneIssuer(old)
+	old.Name, old.PrivateKey = retiredName(old.Name, key), nil
+	return g.store.PutIssuer(ctx, old)
+}
+
+// concurrentMethods are the Methods that change nothing and may take longer: the
+// requests of the other sessions do not wait for them.
+var concurrentMethods = map[uint32]bool{
+	gdsid.DirectoryQueryApplications: true,
+	gdsid.DirectoryQueryServers:      true,
 }
 
 // buildModel serves the methods and properties of the Directory object.
@@ -370,7 +432,11 @@ func (g *GDS) buildModel() error {
 		{gdsid.DirectoryCheckRevocationStatus, g.checkRevocationStatus},
 	} {
 		mid, h := m.id, m.h
-		g.srv.RegisterSerialMethod(dir, g.node(mid), func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		register := g.srv.RegisterSerialMethod
+		if concurrentMethods[mid] {
+			register = g.srv.RegisterMethod
+		}
+		register(dir, g.node(mid), func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 			if !g.enter() {
 				return nil, ua.StatusBadShutdown
 			}
@@ -428,11 +494,16 @@ func (g *GDS) buildModel() error {
 // enter counts a method call in, unless the GDS is closed.
 func (g *GDS) enter() bool {
 	g.mu.Lock()
-	defer g.mu.Unlock()
 	if g.closed {
+		g.mu.Unlock()
 		return false
 	}
 	g.calls.Add(1)
+	entered := g.entered
+	g.mu.Unlock()
+	if entered != nil {
+		entered()
+	}
 	return true
 }
 
@@ -567,7 +638,8 @@ func (g *GDS) groupTrustListLocked(gr *group) *ua.TrustListDataType {
 	return tl
 }
 
-// refreshCRLsLocked renews the CRLs with less than half of CRLLifetime left.
+// refreshCRLsLocked renews the CRLs that are due: with less than half of
+// CRLLifetime left, for example.
 func (g *GDS) refreshCRLsLocked() {
 	if g.closed {
 		return
@@ -576,10 +648,11 @@ func (g *GDS) refreshCRLsLocked() {
 	changed := false
 	for _, name := range g.caNamesLocked() {
 		c := g.cas[name]
-		if c.crl != nil && now.Before(c.crl.NextUpdate.Add(-g.cfg.CRLLifetime/2)) {
+		due, scheduled := c.due(now, g.cfg.CRLLifetime)
+		if !due {
 			continue
 		}
-		if err := g.renewCRLLocked(c); err != nil {
+		if err := g.newCRLLocked(context.Background(), c, scheduled); err != nil {
 			g.log.Warn("gds: renewing the CRL failed", "issuer", name, "error", err)
 			continue
 		}
@@ -590,16 +663,23 @@ func (g *GDS) refreshCRLsLocked() {
 	}
 }
 
-// renewCRLLocked signs a new CRL of the CA and stores it.
-func (g *GDS) renewCRLLocked(c *ca) error {
-	old, oldNumber, oldRevoked, oldCRL := c.rec.CRL, c.rec.CRLNumber, c.rec.Revoked, c.crl
-	if err := c.makeCRL(g.now(), g.cfg.CRLLifetime); err != nil {
+// newCRLLocked signs a new CRL of the CA, with more revoked certificates, and
+// stores it.
+func (g *GDS) newCRLLocked(ctx context.Context, c *ca, scheduled bool, add ...*RevokedCertificate) error {
+	oldRec, oldCRL := c.rec, c.crl
+	c.rec = cloneIssuer(oldRec)
+	c.rec.Revoked = append(c.rec.Revoked, add...)
+	now := g.now()
+	err := c.makeCRL(now, g.cfg.CRLLifetime, scheduled)
+	if err == nil {
+		c.forget(now.Add(-g.cfg.RevocationRetention), maxHistory)
+		err = g.store.PutIssuer(ctx, c.rec)
+	}
+	if err != nil {
+		c.rec, c.crl = oldRec, oldCRL
 		return err
 	}
-	if err := g.store.PutIssuer(context.Background(), c.rec); err != nil {
-		c.rec.CRL, c.rec.CRLNumber, c.rec.Revoked, c.crl = old, oldNumber, oldRevoked, oldCRL
-		return err
-	}
+	c.index()
 	return nil
 }
 

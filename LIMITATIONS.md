@@ -382,7 +382,7 @@ behaviour you may notice, and the deviations of peers are in
   Publish, the value function of a Variable that is written, queried or
   monitored with a deadband, the methods of an application's `NameSpace` other than
   reading a Value, and the SessionObserver. The Methods of this module (push
-  management, GDS, PubSub, RoleSet, files, alarms, UAFX) are serial Methods:
+  management, GDS but its queries, PubSub, RoleSet, files, alarms, UAFX) are serial Methods:
   a slow store or the generation of a key in one of them holds up every
   session.
 - CreateSelfSignedCertificate of push management (OPC 10000-12 §7.10.6): a

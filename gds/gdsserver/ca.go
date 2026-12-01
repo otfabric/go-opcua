@@ -11,14 +11,17 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha1" //nolint:gosec // the key identifier of RFC 5280 §4.2.1.2 method 1 is SHA-1
+	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/asn1"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"math/big"
 	"net"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -159,6 +162,8 @@ type ca struct {
 	key     crypto.Signer
 	revoked map[string]bool // the serial numbers (hex) it revoked
 	crl     *x509.RevocationList
+	// historyEnd is the last NotAfter of rec.History.
+	historyEnd time.Time
 }
 
 // keyID returns the key identifier of RFC 5280 §4.2.1.2 method 1: the SHA-1
@@ -233,16 +238,80 @@ func loadCA(rec *Issuer) (*ca, error) {
 	if !cert.IsCA || cert.KeyUsage&x509.KeyUsageCertSign == 0 || cert.KeyUsage&x509.KeyUsageCRLSign == 0 || len(cert.SubjectKeyId) == 0 {
 		return nil, fmt.Errorf("gdsserver: issuer %s: not a CA certificate with keyCertSign, cRLSign and a subject key identifier", rec.Name)
 	}
-	c := &ca{rec: rec, cert: cert, key: key, revoked: map[string]bool{}}
-	for _, r := range rec.Revoked {
-		c.revoked[serialKey(new(big.Int).SetBytes(r.SerialNumber))] = true
-	}
+	c := &ca{rec: rec, cert: cert, key: key}
+	c.index()
 	if len(rec.CRL) > 0 {
 		if crl, err := uapolicy.ParseRevocationList(rec.CRL); err == nil {
 			c.crl = crl
 		}
 	}
 	return c, nil
+}
+
+// issuerKey identifies the key of a CA; "" if its certificate cannot be read.
+func issuerKey(i *Issuer) string {
+	cert, err := uapolicy.ParseCertificate(i.Certificate)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(cert.RawSubjectPublicKeyInfo)
+	return hex.EncodeToString(sum[:16])
+}
+
+// retiredName is the Issuer.Name of the record of a CA that was replaced.
+func retiredName(name, key string) string { return name + "-retired-" + key }
+
+// carry takes over what a record of the same key knows of the CRLs; a CRL goes
+// on with the same certificate only.
+func (i *Issuer) carry(old *Issuer) {
+	old = cloneIssuer(old)
+	i.CRLNumber, i.Revoked, i.History, i.ScheduledCRL = old.CRLNumber, old.Revoked, old.History, old.ScheduledCRL
+	if bytes.Equal(old.Certificate, i.Certificate) {
+		i.CRL = old.CRL
+	}
+}
+
+// index prepares what is looked up of rec.Revoked and rec.History.
+func (c *ca) index() {
+	c.revoked, c.historyEnd = make(map[string]bool, len(c.rec.Revoked)+len(c.rec.History)), time.Time{}
+	for _, r := range c.rec.Revoked {
+		c.revoked[r.key()] = true
+	}
+	for _, r := range c.rec.History {
+		c.revoked[r.key()] = true
+		if r.NotAfter.After(c.historyEnd) {
+			c.historyEnd = r.NotAfter
+		}
+	}
+}
+
+// complete adds the NotAfter to the revocations that an earlier version made
+// without it, of the certificates that the applications have.
+func (c *ca) complete(apps map[string]*Application) {
+	unknown := map[string]*RevokedCertificate{}
+	for _, r := range c.rec.Revoked {
+		if r.NotAfter.IsZero() {
+			unknown[r.key()] = r
+		}
+	}
+	for _, a := range apps {
+		for _, ic := range a.Certificates {
+			if len(unknown) == 0 {
+				return
+			}
+			if cert, err := uapolicy.ParseCertificate(ic.Certificate); err == nil {
+				if r := unknown[serialKey(cert.SerialNumber)]; r != nil && c.issues(cert) {
+					r.NotAfter = cert.NotAfter
+					delete(unknown, r.key())
+				}
+			}
+		}
+	}
+}
+
+// key is the serialKey of the certificate.
+func (r *RevokedCertificate) key() string {
+	return serialKey(new(big.Int).SetBytes(r.SerialNumber))
 }
 
 func serialKey(n *big.Int) string { return n.Text(16) }
@@ -287,6 +356,9 @@ func (c *ca) issue(l *leaf) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
+		if u.String() != l.uri {
+			return nil, fmt.Errorf("gdsserver: the ApplicationUri %q is not in its normal form", l.uri)
+		}
 		uris = []*url.URL{u}
 	}
 	usage := x509.KeyUsageDigitalSignature | x509.KeyUsageContentCommitment
@@ -319,29 +391,40 @@ func (c *ca) issue(l *leaf) ([]byte, error) {
 // whose thisUpdate is to come is not current (RFC 5280 §5.1.2.4).
 const crlBackdate = 5 * time.Minute
 
-// makeCRL signs a new CRL of the revoked certificates and forgets those that
-// the last one listed after they had expired: "An entry MUST NOT be removed
+// makeCRL signs a new CRL of the revoked certificates, and moves those that
+// the CRLs have to list no longer to the history: "An entry MUST NOT be removed
 // from the CRL until it appears on one regularly scheduled CRL issued beyond the
-// revoked certificate's validity period" (RFC 5280 §3.3).
-func (c *ca) makeCRL(now time.Time, validity time.Duration) error {
+// revoked certificate's validity period" (RFC 5280 §3.3). scheduled tells such a
+// CRL from one that is made because of a revocation, or because the last one
+// cannot be used. A certificate in the history whose validity period has not
+// ended, as the clock was set back, is listed again. The caller calls index.
+func (c *ca) makeCRL(now time.Time, validity time.Duration, scheduled bool) error {
+	// A CRL has whole seconds, as NotAfter.
+	thisUpdate := now.Add(-crlBackdate).UTC().Truncate(time.Second)
 	tmpl := &x509.RevocationList{
 		Number:     new(big.Int).SetUint64(c.rec.CRLNumber + 1),
-		ThisUpdate: now.Add(-crlBackdate),
+		ThisUpdate: thisUpdate,
 		NextUpdate: now.Add(validity),
 	}
-	listed := map[string]bool{}
-	if c.crl != nil {
-		for _, e := range c.crl.RevokedCertificateEntries {
-			listed[serialKey(e.SerialNumber)] = true
+	expired := func(r *RevokedCertificate) bool { return !r.NotAfter.IsZero() && thisUpdate.After(r.NotAfter) }
+	var listed, history []*RevokedCertificate
+	for _, r := range cloneRevoked(c.rec.Revoked) {
+		if r.Listed && expired(r) {
+			history = append(history, r)
+			continue
 		}
+		r.Listed = expired(r) && scheduled
+		listed = append(listed, r)
 	}
-	kept := make([]*RevokedCertificate, 0, len(c.rec.Revoked))
-	for _, r := range c.rec.Revoked {
-		if r.NotAfter.IsZero() || !listed[serialKey(new(big.Int).SetBytes(r.SerialNumber))] || !c.crl.ThisUpdate.After(r.NotAfter) {
-			kept = append(kept, r)
+	for _, r := range cloneRevoked(c.rec.History) {
+		if expired(r) {
+			history = append(history, r)
+			continue
 		}
+		r.Listed = false
+		listed = append(listed, r)
 	}
-	for _, r := range kept {
+	for _, r := range listed {
 		tmpl.RevokedCertificateEntries = append(tmpl.RevokedCertificateEntries, x509.RevocationListEntry{
 			SerialNumber:   new(big.Int).SetBytes(r.SerialNumber),
 			RevocationTime: r.RevokedAt,
@@ -357,9 +440,47 @@ func (c *ca) makeCRL(now time.Time, validity time.Duration) error {
 	}
 	c.rec.CRL = der
 	c.rec.CRLNumber++
-	c.rec.Revoked = kept
+	c.rec.Revoked, c.rec.History = listed, history
+	if scheduled || c.rec.ScheduledCRL.IsZero() {
+		c.rec.ScheduledCRL = now.UTC()
+	}
 	c.crl = crl
 	return nil
+}
+
+// due tells whether the CA needs a new CRL, and whether it is a regularly
+// scheduled one: half of the lifetime of a CRL after the last one, whatever was
+// revoked meanwhile. The others are needed when there is no CRL that can be used,
+// or the clock was set back: a CRL is not valid yet, or a certificate that has
+// left the CRL is.
+func (c *ca) due(now time.Time, lifetime time.Duration) (due, scheduled bool) {
+	if c.crl == nil {
+		return true, false
+	}
+	if last := c.rec.ScheduledCRL; !last.IsZero() {
+		since := now.Sub(last)
+		scheduled = since >= lifetime/2 || since < -crlBackdate
+	}
+	if scheduled || !now.Before(c.crl.NextUpdate.Add(-lifetime/2)) {
+		return true, true
+	}
+	return now.Before(c.crl.ThisUpdate) ||
+		!c.historyEnd.IsZero() && !now.Add(-crlBackdate).Truncate(time.Second).After(c.historyEnd), false
+}
+
+// maxHistory bounds the history of a CA: the certificates that expired first
+// are forgotten first.
+const maxHistory = 100_000
+
+// forget removes from the history the certificates that expired before the time
+// and those beyond limit.
+func (c *ca) forget(before time.Time, limit int) {
+	h := slices.DeleteFunc(slices.Clone(c.rec.History), func(r *RevokedCertificate) bool { return r.NotAfter.Before(before) })
+	if len(h) > limit {
+		slices.SortStableFunc(h, func(a, b *RevokedCertificate) int { return a.NotAfter.Compare(b.NotAfter) })
+		h = slices.Delete(h, 0, len(h)-limit)
+	}
+	c.rec.History = h
 }
 
 // parseSubjectName parses a SubjectName of Part 12 §7.9.4: X.500 name

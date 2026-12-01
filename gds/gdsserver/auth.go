@@ -75,7 +75,7 @@ func (g *GDS) isCAAdmin(c *caller) bool        { return c.hasRole(g.CertificateA
 // certificate the GDS issued to the application and did not revoke, or one
 // that Config.SelfAdmin accepts.
 func (g *GDS) selfLocked(c *caller, app *Application) bool {
-	if c.cert == nil || app == nil || !c.signed() {
+	if c.cert == nil || app == nil || !c.signed() || !isNormal(app.Record.ApplicationURI) {
 		return false
 	}
 	if !slices.Contains(certURIs(c.cert), app.Record.ApplicationURI) {

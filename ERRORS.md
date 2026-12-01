@@ -200,7 +200,8 @@ Definitions live in [`errors/sentinel.go`](errors/sentinel.go). Match with `erro
 Further API errors: package
 `server` the condition errors (`ErrConditionRemoved`, `ErrConditionNotAlarm`,
 `ErrConditionUnsupport`, `ErrConditionSeverity`, `ErrBranchUnknown`, `ErrTooManyBranches`), package
-`gds/gdsserver` `ErrClosed` and `ErrUnknownRequest`.
+`gds/gdsserver` `ErrClosed` and `ErrUnknownRequest`; `gds.ErrNotEncrypted` (a Method that
+needs an encrypted channel was not called; `errors.Is` with `Bad_SecurityModeInsufficient`).
 
 Errors that carry a wire status unwrap to it, so `errors.Is(err, ua.StatusBad…)`
 matches them: `*opcua.ServiceError` (a refused request with the
