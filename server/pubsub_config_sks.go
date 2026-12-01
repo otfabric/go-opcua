@@ -33,8 +33,8 @@ const (
 type sksUpdate struct {
 	h *SecurityKeyService
 	// authorize checks an operation on a SecurityGroup as a call of the
-	// Method (its NodeId) that makes it would.
-	authorize func(op pubsubsec.Operation, securityGroupID string, method uint32) ua.StatusCode
+	// Method (its NodeId) of the Object that makes it would.
+	authorize func(op pubsubsec.Operation, securityGroupID string, object *ua.NodeID, method uint32) ua.StatusCode
 
 	// The SecurityGroups and push targets after the operations staged, and
 	// the folders of both before.
@@ -54,17 +54,17 @@ func (f *configFile) newSKSUpdate(ctx context.Context) *sksUpdate {
 	if h == nil || h.closed() {
 		return nil
 	}
-	return h.newUpdate(func(op pubsubsec.Operation, gid string, method uint32) ua.StatusCode {
-		return f.authorizeSKS(ctx, h, op, gid, method)
+	return h.newUpdate(func(op pubsubsec.Operation, gid string, object *ua.NodeID, method uint32) ua.StatusCode {
+		return f.authorizeSKS(ctx, h, op, gid, object, method)
 	})
 }
 
-// authorizeSKS checks what a call of a Method of the SKS by the caller of ctx
-// would: the channel and the Authorizer of the KeyService ("may require
+// authorizeSKS checks what a call of a Method of an Object of the SKS by the caller
+// of ctx would: the channel and the Authorizer of the KeyService ("may require
 // different user credentials", Part 14 §9.1.3.7.2), and the AccessController,
-// the AccessRestrictions, the Executable Attributes and the Guards of the Method.
-// The Object is known for the Methods of the root folders.
-func (f *configFile) authorizeSKS(ctx context.Context, h *SecurityKeyService, op pubsubsec.Operation, gid string, method uint32) ua.StatusCode {
+// the RolePermissions and AccessRestrictions of the Object and of the Method, its
+// Executable Attributes and the Guards.
+func (f *configFile) authorizeSKS(ctx context.Context, h *SecurityKeyService, op pubsubsec.Operation, gid string, object *ua.NodeID, method uint32) ua.StatusCode {
 	c := sksCaller(ctx)
 	if err := h.ks.Authorize(ctx, c, op, gid); err != nil {
 		return pubsubsec.StatusCode(err)
@@ -74,22 +74,67 @@ func (f *configFile) authorizeSKS(ctx context.Context, h *SecurityKeyService, op
 		return ua.StatusBadSessionIDInvalid
 	}
 	mid := ua.NewNumericNodeID(0, method)
-	var oid *ua.NodeID
-	switch method {
-	case id.PublishSubscribeSecurityGroupsAddSecurityGroup, id.PublishSubscribeSecurityGroupsRemoveSecurityGroup:
-		oid = ua.NewNumericNodeID(0, id.PublishSubscribeSecurityGroups)
-	case id.PublishSubscribeKeyPushTargetsAddPushTarget, id.PublishSubscribeKeyPushTargetsRemovePushTarget:
-		oid = ua.NewNumericNodeID(0, id.PublishSubscribeKeyPushTargets)
-	}
-	if sc := f.m.s.mayCall(ctx, sess, oid, mid); sc != ua.StatusOK || oid == nil {
+	if sc := f.m.s.mayCall(ctx, sess, object, mid); sc != ua.StatusOK {
 		return sc
 	}
-	sc, done := f.m.s.guardCall(ctx, sess, oid, mid)
+	sc, done := f.m.s.guardCall(ctx, sess, object, mid)
 	done()
 	return sc
 }
 
-func (h *SecurityKeyService) newUpdate(authorize func(pubsubsec.Operation, string, uint32) ua.StatusCode) *sksUpdate {
+// folderObject returns the Object of a SecurityGroupFolder. One that does not exist
+// yet is below the last of its path that does, the root folder at the end, where
+// AddSecurityGroupFolder is called to make it.
+func (h *SecurityKeyService) folderObject(path []string) *ua.NodeID {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	at := h.folders[""]
+	for i := range path {
+		n := h.folders[folderKey(path[:i+1])]
+		if n == nil {
+			break
+		}
+		at = n
+	}
+	return at.ID()
+}
+
+// groupObject returns the Object of a SecurityGroup, that of its folder for one
+// that does not exist yet.
+func (h *SecurityKeyService) groupObject(securityGroupID string, folder []string) *ua.NodeID {
+	if n, ok := h.SecurityGroupNodeID(securityGroupID); ok {
+		return n
+	}
+	return h.folderObject(folder)
+}
+
+// pushFolderObject is folderObject for a folder of push targets.
+func (h *SecurityKeyService) pushFolderObject(path []string) *ua.NodeID {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	at := h.push.root
+	for i := range path {
+		n := h.pushFolderLocked(path[:i+1])
+		if n == nil {
+			break
+		}
+		at = n
+	}
+	return at.ID()
+}
+
+// targetObject is groupObject for a push target.
+func (h *SecurityKeyService) targetObject(uri string, folder []string) *ua.NodeID {
+	h.mu.Lock()
+	t := h.push.targets[uri]
+	h.mu.Unlock()
+	if t != nil {
+		return t.node.ID()
+	}
+	return h.pushFolderObject(folder)
+}
+
+func (h *SecurityKeyService) newUpdate(authorize func(pubsubsec.Operation, string, *ua.NodeID, uint32) ua.StatusCode) *sksUpdate {
 	x := &sksUpdate{
 		h: h, authorize: authorize,
 		groups: map[string]pubsubsec.SecurityGroupConfig{}, targets: map[string]pubsubsec.StoredTarget{},
@@ -151,8 +196,8 @@ func all(checks ...func() ua.StatusCode) ua.StatusCode {
 }
 
 // may is authorize as a check of all.
-func (x *sksUpdate) may(op pubsubsec.Operation, gid string, method uint32) func() ua.StatusCode {
-	return func() ua.StatusCode { return x.authorize(op, gid, method) }
+func (x *sksUpdate) may(op pubsubsec.Operation, gid string, object *ua.NodeID, method uint32) func() ua.StatusCode {
+	return func() ua.StatusCode { return x.authorize(op, gid, object, method) }
 }
 
 // inRoot returns the Method of the root folder, or the one of the type for a
@@ -179,12 +224,12 @@ func checkFolderPath(path []string) ua.StatusCode {
 
 // mayMakeFolders checks the authorization for the folders of a path that do
 // not exist.
-func (x *sksUpdate) mayMakeFolders(have map[string]bool, path []string, op pubsubsec.Operation, method uint32) func() ua.StatusCode {
+func (x *sksUpdate) mayMakeFolders(have map[string]bool, path []string, op pubsubsec.Operation, object *ua.NodeID, method uint32) func() ua.StatusCode {
 	return func() ua.StatusCode {
 		if have[folderKey(path)] {
 			return ua.StatusOK
 		}
-		return x.authorize(op, "", method)
+		return x.authorize(op, "", object, method)
 	}
 }
 
@@ -222,7 +267,7 @@ func (x *sksUpdate) securityGroup(file *ua.PubSubConfiguration2DataType, r *ua.P
 		name = in.SecurityGroupID
 	}
 	have, exists := x.groups[name]
-	mayRemove := x.may(pubsubsec.OpRemoveSecurityGroup, name, inRoot(have.SecurityGroupFolder,
+	mayRemove := x.may(pubsubsec.OpRemoveSecurityGroup, name, x.h.folderObject(have.SecurityGroupFolder), inRoot(have.SecurityGroupFolder,
 		id.PublishSubscribeSecurityGroupsRemoveSecurityGroup, id.SecurityGroupFolderTypeRemoveSecurityGroup))
 	if op == ua.PubSubConfigurationRefMaskElementRemove {
 		if sc := mayRemove(); sc != ua.StatusOK {
@@ -244,10 +289,11 @@ func (x *sksUpdate) securityGroup(file *ua.PubSubConfiguration2DataType, r *ua.P
 	if add && name == "" {
 		name = uniqueName("SecurityGroup", func(n string) bool { _, taken := x.groups[n]; return taken })
 	}
+	folder := x.h.folderObject(in.SecurityGroupFolder)
 	mayAdd := []func() ua.StatusCode{
-		x.may(pubsubsec.OpAddSecurityGroup, name, inRoot(in.SecurityGroupFolder,
+		x.may(pubsubsec.OpAddSecurityGroup, name, folder, inRoot(in.SecurityGroupFolder,
 			id.PublishSubscribeSecurityGroupsAddSecurityGroup, id.SecurityGroupFolderTypeAddSecurityGroup)),
-		x.mayMakeFolders(x.folders, in.SecurityGroupFolder, pubsubsec.OpConfigureSecurityGroupFolders, id.SecurityGroupFolderTypeAddSecurityGroupFolder),
+		x.mayMakeFolders(x.folders, in.SecurityGroupFolder, pubsubsec.OpConfigureSecurityGroupFolders, folder, id.SecurityGroupFolderTypeAddSecurityGroupFolder),
 	}
 	if !add {
 		mayAdd = append([]func() ua.StatusCode{mayRemove}, mayAdd...)
@@ -271,7 +317,7 @@ func (x *sksUpdate) securityGroup(file *ua.PubSubConfiguration2DataType, r *ua.P
 		if cfg.SecurityPolicyURI != have.SecurityPolicyURI || cfg.KeyLifetime != have.KeyLifetime {
 			// "all existing keys of the SecurityGroup are invalidated"
 			// (§6.2.12.2)
-			if sc := x.authorize(pubsubsec.OpInvalidateKeys, name, id.SecurityGroupTypeInvalidateKeys); sc != ua.StatusOK {
+			if sc := x.authorize(pubsubsec.OpInvalidateKeys, name, x.h.groupObject(name, have.SecurityGroupFolder), id.SecurityGroupTypeInvalidateKeys); sc != ua.StatusOK {
 				return fail(sc)
 			}
 		}
@@ -337,7 +383,7 @@ func (x *sksUpdate) pushTarget(file *ua.PubSubConfiguration2DataType, r *ua.PubS
 	}
 	uri := in.ApplicationURI
 	have, exists := x.targets[uri]
-	mayRemove := x.may(pubsubsec.OpConfigurePushTargets, "", inRoot(have.Folder,
+	mayRemove := x.may(pubsubsec.OpConfigurePushTargets, "", x.h.pushFolderObject(have.Folder), inRoot(have.Folder,
 		id.PublishSubscribeKeyPushTargetsRemovePushTarget, id.PubSubKeyPushTargetFolderTypeRemovePushTarget))
 	if op == ua.PubSubConfigurationRefMaskElementRemove {
 		if sc := mayRemove(); sc != ua.StatusOK {
@@ -352,21 +398,27 @@ func (x *sksUpdate) pushTarget(file *ua.PubSubConfiguration2DataType, r *ua.PubS
 		return sksResult(pathPushTarget, uri, op)
 	}
 	add := op == ua.PubSubConfigurationRefMaskElementAdd
+	folder := x.h.pushFolderObject(in.PushTargetFolder)
+	at := in.PushTargetFolder
+	if exists {
+		at = have.Folder
+	}
+	target := x.h.targetObject(uri, at)
 	checks := []func() ua.StatusCode{
 		func() ua.StatusCode { return checkFolderPath(in.PushTargetFolder) },
-		x.may(pubsubsec.OpConfigurePushTargets, "", inRoot(in.PushTargetFolder,
+		x.may(pubsubsec.OpConfigurePushTargets, "", folder, inRoot(in.PushTargetFolder,
 			id.PublishSubscribeKeyPushTargetsAddPushTarget, id.PubSubKeyPushTargetFolderTypeAddPushTarget)),
-		x.mayMakeFolders(x.pushFolders, in.PushTargetFolder, pubsubsec.OpConfigurePushTargets, id.PubSubKeyPushTargetFolderTypeAddPushTargetFolder),
+		x.mayMakeFolders(x.pushFolders, in.PushTargetFolder, pubsubsec.OpConfigurePushTargets, folder, id.PubSubKeyPushTargetFolderTypeAddPushTargetFolder),
 	}
 	if !add {
 		checks = append(checks, mayRemove)
 	}
 	for _, g := range in.SecurityGroups {
-		checks = append(checks, x.may(pubsubsec.OpConnectSecurityGroup, g, id.PubSubKeyPushTargetTypeConnectSecurityGroups))
+		checks = append(checks, x.may(pubsubsec.OpConnectSecurityGroup, g, target, id.PubSubKeyPushTargetTypeConnectSecurityGroups))
 	}
 	for _, g := range have.SecurityGroups {
 		if !add && !slices.Contains(in.SecurityGroups, g) {
-			checks = append(checks, x.may(pubsubsec.OpDisconnectSecurityGroup, g, id.PubSubKeyPushTargetTypeDisconnectSecurityGroups))
+			checks = append(checks, x.may(pubsubsec.OpDisconnectSecurityGroup, g, target, id.PubSubKeyPushTargetTypeDisconnectSecurityGroups))
 		}
 	}
 	if sc := all(checks...); sc != ua.StatusOK {

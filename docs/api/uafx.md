@@ -310,7 +310,7 @@ DecodeEstablishConnectionsResult decodes the output arguments of EstablishConnec
 func EstablishConnections(ctx context.Context, c *opcua.Client, ac *ua.NodeID, req *EstablishConnectionsRequest) (*EstablishConnectionsResult, error)
 ```
 
-EstablishConnections calls the EstablishConnections Method of the AutomationComponent ac (Part 81 §6.2.4). It resolves the index of the UAFX Data namespace from the NamespaceArray of the server. A call the server aborted returns a result with Status Uncertain and the per-command results that tell what failed (§6.2.4.3.11); a Bad status of the call (Table 9) is an error.
+EstablishConnections calls the EstablishConnections Method of the AutomationComponent ac (Part 81 §6.2.4). It resolves the index of the UAFX Data namespace from the NamespaceArray of the server. A call the server aborted returns a result with Status Uncertain and the per-command results that tell what failed (§6.2.4.3.11); a Bad status of the call (Table 9) is an error. A request with a credential, such as the password of a broker in a PubSubConfiguration, is sent over an encrypted channel only (uamethod.ErrNotEncrypted).
 
 ### type Finding
 

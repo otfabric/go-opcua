@@ -164,6 +164,17 @@ func (r *KeyRing) Policy() Policy { return r.policy }
 // replaced" (Part 14 §8.3.2; §9.1.3.3 for the CurrentTokenId): the keys of
 // an SKS that invalidated the earlier ones (§8.4.2) are such a list.
 func (r *KeyRing) SetKeys(policyURI string, firstTokenID uint32, keys [][]byte, timeToNextKey, keyLifetime time.Duration) error {
+	return r.setKeys(policyURI, firstTokenID, keys, timeToNextKey, keyLifetime, false)
+}
+
+// ReplaceKeys is SetKeys that discards the existing list, whether or not the ring
+// holds firstTokenID: for the keys of another SKS, whose token ids have nothing to do
+// with those before. Keys that are refused leave the ring as it is.
+func (r *KeyRing) ReplaceKeys(policyURI string, firstTokenID uint32, keys [][]byte, timeToNextKey, keyLifetime time.Duration) error {
+	return r.setKeys(policyURI, firstTokenID, keys, timeToNextKey, keyLifetime, true)
+}
+
+func (r *KeyRing) setKeys(policyURI string, firstTokenID uint32, keys [][]byte, timeToNextKey, keyLifetime time.Duration, replace bool) error {
 	if policyURI != r.policy.URI() {
 		return fmt.Errorf("%w: got %q, want %q", ErrPolicyMismatch, policyURI, r.policy.URI())
 	}
@@ -192,7 +203,7 @@ func (r *KeyRing) SetKeys(policyURI string, firstTokenID uint32, keys [][]byte, 
 	// Keep the keys before the new current key if the ring has it; else the
 	// list is replaced.
 	var past []ringEntry
-	if j := r.indexLocked(firstTokenID); j >= 0 {
+	if j := r.indexLocked(firstTokenID); j >= 0 && !replace {
 		past = r.entries[:j]
 	}
 	newIDs := make(map[uint32]bool, len(fresh))

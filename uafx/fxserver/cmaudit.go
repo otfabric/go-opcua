@@ -41,10 +41,12 @@ const (
 // The arguments are all in the event. EstablishConnections passes the
 // CommandMask, the AssetVerifications, the ConnectionEndpointConfigurations,
 // the ReserveCommunicationIds and the CommunicationConfigurations (§6.2.4.2),
-// CloseConnections the NodeIds of the endpoints and Remove (§6.2.5.1): no
-// argument is for a key, a password or a private key, and the keys of a
+// CloseConnections the NodeIds of the endpoints and Remove (§6.2.5.1): the keys of a
 // SecurityGroup are in no argument (the AutomationComponent pulls them from
-// the SKS). OPC 10000-5 §6.4.37 has no exception for an argument.
+// the SKS). OPC 10000-5 §6.4.37 has no exception for an argument; the credentials in
+// the properties of a PubSubConfiguration, such as the password of a broker, are null
+// in it nevertheless (Event.InputArguments): whoever may read audit events need not
+// have them.
 func (c *ConnectionManager) auditClientCall(e fxcm.Event, set *ua.NodeID) {
 	if !c.srv.Auditing() {
 		return

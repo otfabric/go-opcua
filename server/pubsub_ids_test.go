@@ -31,10 +31,10 @@ func TestPubSubConfigurationUniqueIDs(t *testing.T) {
 	conn := func(name string, pub any, gs ...*ua.WriterGroupDataType) *ua.PubSubConnectionDataType {
 		return pubsub.AttachWriterGroups(pubsub.UDPConnection(name, psURL("ids-"+t.Name()+name), pub), gs...)
 	}
-	srv, url := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(pubsub.NewConfiguration(nil,
+	srv, url := testutil.NewTestServer(t, testutil.AdminRoles(), testutil.Encrypted(), server.WithPubSub(pubsub.NewConfiguration(nil,
 		conn("A", uint64(77), idsGroup("g", 1, 1)), conn("B", nil), conn("C", uint16(5), idsGroup("g", 1, 1), idsGroup("h", 2, 2))),
 		pubsub.WithDefaultPublisherID(77)))
-	r := remote.New(testutil.NewTestClient(t, url))
+	r := remote.New(testutil.NewEncryptedClient(t, url))
 	addGroup := func(ws ...uint16) []*ua.PubSubConfigurationRefDataType {
 		refs := []*ua.PubSubConfigurationRefDataType{remote.Ref(refAdd, refWG, 0, 0, 0)}
 		for i := range ws {
@@ -95,10 +95,10 @@ func TestPubSubConfigurationReservedIDs(t *testing.T) {
 	conn := func(gs ...*ua.WriterGroupDataType) *ua.PubSubConnectionDataType {
 		return pubsub.AttachWriterGroups(pubsub.UDPConnection("C", udp, uint16(5)), gs...)
 	}
-	srv, url := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(pubsub.NewConfiguration(nil, conn(idsGroup("g", 1, 1)))))
+	srv, url := testutil.NewTestServer(t, testutil.AdminRoles(), testutil.Encrypted(), server.WithPubSub(pubsub.NewConfiguration(nil, conn(idsGroup("g", 1, 1)))))
 	rt := srv.PubSub()
-	cl := testutil.NewTestClient(t, url)
-	mine, other := remote.New(cl), remote.New(testutil.NewTestClient(t, url))
+	cl := testutil.NewEncryptedClient(t, url)
+	mine, other := remote.New(cl), remote.New(testutil.NewEncryptedClient(t, url))
 	ids, err := mine.ReserveIDs(ctx, transport.ProfileUDPUADP, 3, 2)
 	require.NoError(t, err)
 	gs, ws := ids.WriterGroupIDs, ids.DataSetWriterIDs

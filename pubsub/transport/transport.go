@@ -22,6 +22,8 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/otfabric/go-opcua/internal/credentials"
 )
 
 // Transport profile URIs of Part 14 / Part 7.
@@ -261,5 +263,5 @@ func Scheme(url string) (string, error) {
 			return url[:i], nil
 		}
 	}
-	return "", fmt.Errorf("pubsub/transport: %q has no scheme", url)
+	return "", fmt.Errorf("pubsub/transport: %q has no scheme", credentials.URL(url))
 }

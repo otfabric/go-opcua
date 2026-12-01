@@ -6,11 +6,13 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/pubsub"
@@ -469,4 +471,133 @@ func TestPubSubUpdateMoved(t *testing.T) {
 	g3, _ := group()
 	require.NotEqual(t, g2, g3)
 	require.Empty(t, u.Moved, "a component added under a removed path is not the removed one")
+}
+
+// changeStore is a PubSubConfigurationStore that asks f.
+type changeStore struct{ f func() error }
+
+func (changeStore) LoadPubSubConfiguration(context.Context, []string) (*ua.PubSubConfiguration2DataType, error) {
+	return nil, nil
+}
+
+func (s changeStore) StorePubSubConfiguration(context.Context, *ua.PubSubConfiguration2DataType, []string) error {
+	return s.f()
+}
+
+// TestPubSubRefusedChangeDelivers: a change that the hook or the store refuses
+// delivers nothing to the targets of the readers it adds, although the messages
+// came while it was in progress: by the Methods, CloseAndUpdate,
+// UpdatePubSubConfiguration and ChangePubSubConfiguration. Accepted, it does.
+func TestPubSubRefusedChangeDelivers(t *testing.T) {
+	url := pubsubUDPURL(t)
+	var received atomic.Int64
+	// Messages come while it is in progress: the old reader of the connection
+	// takes several.
+	messages := func() error {
+		was := received.Load()
+		for end := time.Now().Add(20 * time.Second); received.Load() < was+3; time.Sleep(time.Millisecond) {
+			if time.Now().After(end) {
+				return errors.New("no messages")
+			}
+		}
+		return nil
+	}
+	var hook, store atomic.Pointer[ua.StatusCode]
+	outcome := func(p *atomic.Pointer[ua.StatusCode]) error {
+		sc := p.Load()
+		if sc == nil {
+			return nil
+		}
+		if err := messages(); err != nil {
+			return err
+		}
+		if *sc != ua.StatusOK {
+			return *sc
+		}
+		return nil
+	}
+	st := changeStore{f: func() error { return outcome(&store) }}
+	var srv *server.Server
+	srv, surl := testutil.NewTestServer(t, testutil.AdminRoles(), testutil.Encrypted(), server.WithPubSubStore(st),
+		server.WithPubSub(nil, pubsub.WithDataSetHandler(func(d *pubsub.ReceivedDataSet) {
+			if d.ReaderName == "old" {
+				received.Add(1)
+			}
+		})))
+	srv.SetPubSubConfigurationHook(funcHook{f: func(*server.PubSubChange) error { return outcome(&hook) }})
+	ns := server.NewNodeNameSpace(srv, "test")
+	src := ns.AddNewVariableStringNode("src", int32(7))
+	md := pubsub.MetaData("m", pubsub.Field{Name: "v", Type: ua.TypeIDInt32})
+	var conn *ua.NodeID
+	r := remote.New(testutil.NewEncryptedClient(t, surl))
+	ctx := context.Background()
+	_, err := r.AddConnection(ctx, pubsub.UDPConnection("pub", url, uint16(1)))
+	require.NoError(t, err)
+	require.NoError(t, srv.ChangePubSubConfiguration(func(rt *pubsub.PubSub) error {
+		if _, err := rt.AddPublishedDataSet(pubsub.PublishedDataItems("pds", pubsub.PublishedField{Field: pubsub.Field{Name: "v", Type: ua.TypeIDInt32}, NodeID: src.ID()})); err != nil {
+			return err
+		}
+		c, _ := rt.Lookup(pubsub.KindConnection, pubsub.Root, "pub")
+		_, err := rt.AddWriterGroup(c, pubsub.WriterGroup("wg", 1, 5*time.Millisecond, pubsub.DataSetWriter("w", 1, "pds")))
+		return err
+	}))
+	conn, err = r.AddConnection(ctx, pubsub.AttachReaderGroups(pubsub.UDPConnection("sub", url, nil), pubsub.ReaderGroup("rg", pubsub.DataSetReader("old", uint16(1), 1, 1, md))))
+	require.NoError(t, err)
+	require.NoError(t, messages())
+
+	for _, tc := range []struct {
+		name   string
+		change func(g *ua.ReaderGroupDataType) ua.StatusCode
+	}{
+		{"AddReaderGroup", func(g *ua.ReaderGroupDataType) ua.StatusCode {
+			return psCall(t, testutil.NewEncryptedClient(t, surl), conn, nid(id.PubSubConnectionTypeAddReaderGroup), eoArg(g)).StatusCode
+		}},
+		{"CloseAndUpdate", func(g *ua.ReaderGroupDataType) ua.StatusCode {
+			cfg := &ua.PubSubConfiguration2DataType{Connections: []*ua.PubSubConnectionDataType{pubsub.AttachReaderGroups(pubsub.UDPConnection("sub", url, nil), g)}}
+			res, err := r.UpdateConfiguration(ctx, cfg, []*ua.PubSubConfigurationRefDataType{
+				remote.Ref(refAdd|ua.PubSubConfigurationRefMaskReferenceReaderGroup, 0, 0, 0, 0),
+				remote.Ref(refAdd|ua.PubSubConfigurationRefMaskReferenceReader, 0, 0, 0, 0)}, true)
+			if err != nil {
+				var sc ua.StatusCode
+				require.ErrorAs(t, err, &sc)
+				return sc
+			}
+			if !res.ChangesApplied {
+				return ua.StatusBadInternalError
+			}
+			return ua.StatusOK
+		}},
+		{"ChangePubSubConfiguration", func(g *ua.ReaderGroupDataType) ua.StatusCode {
+			err := srv.ChangePubSubConfiguration(func(rt *pubsub.PubSub) error {
+				c, _ := rt.Lookup(pubsub.KindConnection, pubsub.Root, "sub")
+				_, err := rt.AddReaderGroup(c, g)
+				return err
+			})
+			if err == nil {
+				return ua.StatusOK
+			}
+			return ua.StatusBadInternalError
+		}},
+	} {
+		for _, by := range []struct {
+			name string
+			p    *atomic.Pointer[ua.StatusCode]
+		}{{"hook", &hook}, {"store", &store}} {
+			t.Run(tc.name+" refused by the "+by.name, func(t *testing.T) {
+				name := tc.name + by.name
+				target := ns.AddNewVariableStringNode(name, int32(0))
+				g := pubsub.ReaderGroup(name, pubsub.SetTargetVariables(pubsub.DataSetReader(name, uint16(1), 1, 1, md), pubsub.Target(target.ID())))
+				refuse, accept := ua.StatusBadInternalError, ua.StatusOK
+				by.p.Store(&refuse)
+				require.NotEqual(t, ua.StatusOK, tc.change(g))
+				by.p.Store(nil)
+				require.NoError(t, messages())
+				require.Equal(t, int32(0), target.Value().Value.Value())
+				by.p.Store(&accept)
+				require.Equal(t, ua.StatusOK, tc.change(g))
+				by.p.Store(nil)
+				require.Eventually(t, func() bool { return target.Value().Value.Value() == int32(7) }, 20*time.Second, time.Millisecond)
+			})
+		}
+	}
 }

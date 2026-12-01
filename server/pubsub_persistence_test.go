@@ -60,7 +60,7 @@ func TestPubSubInitialPersistence(t *testing.T) {
 			v := gvOf(t, p.rt)
 			require.Equal(t, v, versionIn(p.stored(t)))
 			requireConfig(t, p.rt.Configuration(), p.stored(t))
-			version := configVersion(t, testutil.NewTestClient(t, p.url))
+			version := configVersion(t, testutil.NewEncryptedClient(t, p.url))
 			require.Equal(t, version, p.storedConfigVersion(t))
 			w.wait(t, v, 1)
 
@@ -74,7 +74,7 @@ func TestPubSubInitialPersistence(t *testing.T) {
 			p.start(t)
 			require.Equal(t, n+opened, f.Applies())
 			require.Equal(t, v, gvOf(t, p.rt))
-			require.Equal(t, version, configVersion(t, testutil.NewTestClient(t, p.url)))
+			require.Equal(t, version, configVersion(t, testutil.NewEncryptedClient(t, p.url)))
 			w.resumes(t)
 			w.oneLayout(t)
 		})

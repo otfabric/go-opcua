@@ -77,6 +77,7 @@ import (
 	"time"
 
 	iamqp "github.com/otfabric/go-opcua/internal/amqp"
+	"github.com/otfabric/go-opcua/internal/credentials"
 	"github.com/otfabric/go-opcua/pubsub/transport"
 )
 
@@ -169,7 +170,7 @@ func Open(ctx context.Context, cfg transport.Config) (*Conn, error) {
 	}
 	client, err := iamqp.Dial(ctx, opts)
 	if err != nil {
-		return nil, fmt.Errorf("pubsub/transport/amqp: connect %s: %w", cfg.URL, err)
+		return nil, fmt.Errorf("pubsub/transport/amqp: connect %s: %w", credentials.URL(cfg.URL), err)
 	}
 	c.client = client
 	return c, nil

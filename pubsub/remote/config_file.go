@@ -50,7 +50,8 @@ func (r *Client) configFile() *filetransfer.Object {
 const maxConfigFile = 16 << 20
 
 // ReadConfiguration reads the PubSubConfiguration file: the configuration of
-// the server. A file of more than 16 MiB is an error.
+// the server. A file of more than 16 MiB is an error. A server may ask for an
+// encrypted channel, as that of this module does (Bad_SecurityModeInsufficient).
 func (r *Client) ReadConfiguration(ctx context.Context) (*ua.PubSubConfiguration2DataType, error) {
 	b, err := r.configFile().ReadAll(ctx, maxConfigFile)
 	if err != nil {
@@ -114,8 +115,13 @@ type UpdateResult struct {
 // UpdateConfiguration writes cfg to the PubSubConfiguration file and applies
 // the element operations of refs with CloseAndUpdate (Part 14
 // §9.1.3.7.6). With requireComplete the server applies the changes only if
-// it can apply all of them.
+// it can apply all of them. A server may ask for an encrypted channel, as that of
+// this module does (Bad_SecurityModeInsufficient). A cfg with a credential is written to no
+// server without one (uamethod.ErrNotEncrypted).
 func (r *Client) UpdateConfiguration(ctx context.Context, cfg *ua.PubSubConfiguration2DataType, refs []*ua.PubSubConfigurationRefDataType, requireComplete bool) (*UpdateResult, error) {
+	if err := mayBeSent(r.c, "UpdateConfiguration", cfg); err != nil {
+		return nil, err
+	}
 	ns, err := r.c.NamespaceArray(ctx)
 	if err != nil {
 		return nil, err

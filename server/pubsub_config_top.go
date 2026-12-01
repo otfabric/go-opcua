@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/otfabric/go-opcua/internal/keyservices"
+	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -96,6 +98,33 @@ func WithPubSubConfigurationProperties(props ...*ua.KeyValuePair) Option {
 		c.pubsubTop.props = (&pubsubTop{}).merge(&ua.PubSubConfiguration2DataType{ConfigurationProperties: props}).props
 		return nil
 	}
+}
+
+// checkKeyServiceUses refuses a configuration that uses a SecurityGroupId with
+// several Security Key Services (pubsub.Validate), with the
+// DefaultSecurityKeyServices defaults of what has none.
+func checkKeyServiceUses(cfg *ua.PubSubConfigurationDataType, defaults []*ua.EndpointDescription) error {
+	if c := keyservices.Check(keyservices.Uses(cfg, defaults)); c != nil {
+		return &pubsub.ConfigError{Path: c.Second.Path(), Msg: c.Error()}
+	}
+	return nil
+}
+
+// withKeyServices runs f, which brings the runtime to a configuration with the
+// top-level fields t: the runtime checks it with their DefaultSecurityKeyServices. The
+// caller holds the PubSub transaction.
+func (s *Server) withKeyServices(t *pubsubTop, f func() error) error {
+	s.ps.coming.Store(t)
+	defer s.ps.coming.Store(nil)
+	return f()
+}
+
+// checkedKeyServices are the DefaultSecurityKeyServices the runtime checks with.
+func (s *Server) checkedKeyServices() []*ua.EndpointDescription {
+	if t := s.ps.coming.Load(); t != nil {
+		return t.services
+	}
+	return s.pubsubTop().services
 }
 
 // fill sets the top-level fields of cfg.

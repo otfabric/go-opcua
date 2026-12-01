@@ -311,3 +311,72 @@ func TestSKS_SetSecurityKeysRuntime(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, ua.StatusOK, pushTo(t, c, "g"))
 }
+
+// TestSKS_GroupChangedDuringCall: GetSecurityKeys gives the keys of the
+// SecurityGroup that the decision was about (OPC 10000-14 §8.3.2). One that is
+// replaced, modified or removed while the Authorizer decides gives none, on no
+// channel.
+func TestSKS_GroupChangedDuringCall(t *testing.T) {
+	open := pubsubsec.SecurityGroupConfig{SecurityGroupID: "g", SecurityPolicyURI: pubsubsec.PolicyURIAes128CTR, KeyLifetime: time.Hour}
+	strict := open
+	strict.RolePermissions = []*ua.RolePermissionType{{RoleID: ua.RoleObserver.NodeID(), Permissions: ua.PermissionTypeCall}}
+	var ks *pubsubsec.KeyService
+	var meanwhile atomic.Pointer[func() error]
+	nothing := func() error { return nil }
+	meanwhile.Store(&nothing)
+	ks = newKeyService(t, pubsubsec.WithAuthorizer(func(_ context.Context, _ *pubsubsec.Caller, op pubsubsec.Operation, _ string) error {
+		if op != pubsubsec.OpGetSecurityKeys {
+			return nil
+		}
+		return (*meanwhile.Load())()
+	}))
+	replaced := func(cfg pubsubsec.SecurityGroupConfig) func() error {
+		return func() error {
+			if err := ks.RemoveSecurityGroup("g"); err != nil {
+				return err
+			}
+			return ks.AddSecurityGroup(cfg)
+		}
+	}
+	g := newGuardsServerWith(t, ks)
+	for _, ch := range []struct {
+		name, profile, policy string
+		mode                  ua.MessageSecurityMode
+		encrypted             bool
+	}{
+		{"None", ua.TransportProfileUATCP, ua.SecurityPolicyURINone, ua.MessageSecurityModeNone, false},
+		{"Sign", ua.TransportProfileUATCP, guardsFull, ua.MessageSecurityModeSign, false},
+		{"SignAndEncrypt", ua.TransportProfileUATCP, guardsFull, signAndEncrypt, true},
+		{"HTTPS", ua.TransportProfileHTTPS, guardsFull, ua.MessageSecurityModeSign, true},
+	} {
+		t.Run(ch.name, func(t *testing.T) {
+			c := g.client(t, ch.profile, ch.policy, ch.mode)
+			for _, tc := range []struct {
+				name string
+				do   func() error
+				want ua.StatusCode
+			}{
+				{"as it is", nothing, ua.StatusOK},
+				{"replaced by a stricter one", replaced(strict), ua.StatusBadUserAccessDenied},
+				{"replaced by the same", replaced(open), ua.StatusBadUserAccessDenied},
+				{"modified", func() error {
+					_, err := ks.UpdateConfiguration(nil, pubsubsec.ConfigurationUpdate{ModifyGroups: []pubsubsec.SecurityGroupConfig{strict}})
+					return err
+				}, ua.StatusBadUserAccessDenied},
+				{"removed", func() error { return ks.RemoveSecurityGroup("g") }, ua.StatusBadNotFound},
+			} {
+				meanwhile.Store(&nothing)
+				_ = ks.RemoveSecurityGroup("g")
+				require.NoError(t, ks.AddSecurityGroup(open))
+				meanwhile.Store(&tc.do)
+				want := tc.want
+				if !ch.encrypted {
+					want = ua.StatusBadSecurityModeInsufficient
+				}
+				res := callRaw(t, c, pubSubID, getKeysID, ua.MustVariant("g"), ua.MustVariant(uint32(0)), ua.MustVariant(uint32(0)))
+				require.Equal(t, want, res.StatusCode, tc.name)
+				require.Equal(t, want == ua.StatusOK, len(res.OutputArguments) > 0, tc.name)
+			}
+		})
+	}
+}

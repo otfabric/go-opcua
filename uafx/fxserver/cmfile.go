@@ -7,8 +7,10 @@ import (
 	"math"
 	"reflect"
 	"strings"
+	"sync"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/credentials"
 	"github.com/otfabric/go-opcua/internal/methodargs"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
@@ -30,6 +32,97 @@ import (
 type cmFile struct {
 	id   *ua.NodeID
 	file *server.FileObject
+
+	mu       sync.Mutex
+	sessions map[string]*cmFileSession
+}
+
+// cmFileSession is what the handles of a Session have seen, until the last one is
+// closed.
+type cmFileSession struct {
+	open, secrets int  // handles, and those with credentials to read
+	plain         bool // something was written over a channel that is not encrypted
+}
+
+// cmFileContent is the content of a handle.
+type cmFileContent struct {
+	server.FileContent
+	once  sync.Once
+	close func()
+}
+
+func (c *cmFileContent) Close() error {
+	c.once.Do(c.close)
+	return c.FileContent.Close()
+}
+
+// cmFileBackend opens the file: a handle with credentials to read, such as the password
+// of a broker, over an encrypted channel only. Without it a writer could read
+// null values and write them back. It is a policy of this library, as for the
+// PubSubConfiguration file; a file without credentials may be read over any channel.
+type cmFileBackend struct {
+	*server.SnapshotFile
+	f *cmFile
+}
+
+func (b *cmFileBackend) Open(ctx context.Context, mode ua.OpenFileMode) (server.FileContent, error) {
+	c, err := b.SnapshotFile.Open(ctx, mode)
+	if err != nil {
+		return nil, err
+	}
+	secret := 0
+	if n, _ := c.Size(); n > 0 {
+		data := make([]byte, n)
+		_, _ = c.ReadAt(data, 0) // in memory
+		if sets, err := fxcm.DecodeFile(data); err != nil || credentials.In(sets) {
+			secret = 1
+		}
+	}
+	if secret > 0 && !channelEncrypted(ctx) {
+		_ = c.Close()
+		return nil, ua.StatusBadSecurityModeInsufficient
+	}
+	session := sessionOf(ctx)
+	b.f.mu.Lock()
+	defer b.f.mu.Unlock()
+	s := b.f.sessions[session]
+	if s == nil {
+		s = &cmFileSession{}
+		b.f.sessions[session] = s
+	}
+	s.open++
+	s.secrets += secret
+	return &cmFileContent{FileContent: c, close: func() {
+		b.f.mu.Lock()
+		defer b.f.mu.Unlock()
+		s.open--
+		s.secrets -= secret
+		if s.open == 0 {
+			delete(b.f.sessions, session)
+		}
+	}}, nil
+}
+
+func sessionOf(ctx context.Context) string {
+	mc, _ := server.MethodCallerFromContext(ctx)
+	if mc == nil {
+		return ""
+	}
+	return mc.SessionID.String()
+}
+
+// session returns the state of the Session of ctx, the zero one without a handle.
+// With plain, over a channel that is not encrypted, it remembers that something was
+// written there.
+func (f *cmFile) session(ctx context.Context, plain bool) cmFileSession {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	s := f.sessions[sessionOf(ctx)]
+	if s == nil {
+		return cmFileSession{}
+	}
+	s.plain = s.plain || plain
+	return *s
 }
 
 // cmFileModes are the modes of Open: "Only Read (0x01) and Write with
@@ -52,14 +145,15 @@ func (c *ConnectionManager) addFile() (*cmFile, error) {
 		return nil, err
 	}
 	c.srv.Node(c.id).AddRef(obj, server.RefTypeIDHasComponent, true)
+	f := &cmFile{id: obj.ID(), sessions: map[string]*cmFileSession{}}
 	file, err := c.srv.NewFile(server.FileConfig{
-		Backend: &server.SnapshotFile{
+		Backend: &cmFileBackend{f: f, SnapshotFile: &server.SnapshotFile{
 			Content: func(ctx context.Context) ([]byte, error) {
 				return c.fileContent(c.authorize(ctx, CMRequest{Operation: CMFileWrite}) == ua.StatusOK)
 			},
 			MaxSize:      maxFileSize,
 			SizeExceeded: ua.StatusBadOutOfRange,
-		},
+		}},
 		Writable: true,
 		Modes:    cmFileModes,
 		// No bound on a Read beyond its length.
@@ -76,7 +170,7 @@ func (c *ConnectionManager) addFile() (*cmFile, error) {
 	if err != nil {
 		return nil, err
 	}
-	f := &cmFile{id: obj.ID(), file: file}
+	f.file = file
 	props := []struct {
 		name string
 		dt   uint32
@@ -147,6 +241,7 @@ func (c *ConnectionManager) fileContent(secrets bool) ([]byte, error) {
 			conf := cfg.Conf()
 			if !secrets {
 				clearProperties(reflect.ValueOf(conf))
+				credentials.Clear(conf) // the password of a URL
 			}
 			sets = append(sets, conf)
 		}
@@ -189,6 +284,17 @@ func clearProperties(v reflect.Value) {
 func (f *cmFile) method(name string) func(ctx context.Context, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	h := f.file.Method(name)
 	return func(ctx context.Context, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		if !channelEncrypted(ctx) {
+			// The Session may have another channel since Open.
+			switch name {
+			case "Read":
+				if f.session(ctx, false).secrets > 0 {
+					return nil, ua.StatusBadSecurityModeInsufficient
+				}
+			case "Write":
+				f.session(ctx, true)
+			}
+		}
 		return h(ctx, f.id, nil, args)
 	}
 }
@@ -208,6 +314,7 @@ func (f *cmFile) closeAndUpdate(c *ConnectionManager) func(ctx context.Context, 
 		for _, b := range in.Operations {
 			ops = append(ops, uafx.ConnectionConfigurationSetOperation(b))
 		}
+		plain := f.session(ctx, false).plain || !channelEncrypted(ctx)
 		data, sc := f.file.CloseAndTake(ctx, in.FileHandle, nil)
 		if sc != ua.StatusGood {
 			return nil, sc
@@ -221,6 +328,9 @@ func (f *cmFile) closeAndUpdate(c *ConnectionManager) func(ctx context.Context, 
 		sets, err := fxcm.DecodeFile(data)
 		if err != nil {
 			return nil, ua.StatusBadTypeMismatch
+		}
+		if plain && credentials.In(sets) {
+			return nil, ua.StatusBadSecurityModeInsufficient
 		}
 		if len(sets) == 0 {
 			return nil, ua.StatusBadNothingToDo

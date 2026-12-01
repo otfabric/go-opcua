@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/credentials"
 	"github.com/otfabric/go-opcua/pubsub/message"
 	"github.com/otfabric/go-opcua/pubsub/security"
 	"github.com/otfabric/go-opcua/pubsub/transport"
@@ -312,9 +313,9 @@ func (p *PubSub) openDiscovery(ctx context.Context, c *connection, gen uint64, t
 		case std:
 			// Not configured: without it the connection works as
 			// configured.
-			p.log.Debug("pubsub: default discovery address failed", "connection", c.name, "address", url, "error", err)
+			p.log.Debug("pubsub: default discovery address failed", "connection", c.name, "address", credentials.URL(url), "error", err)
 		default:
-			p.log.Warn("pubsub: discovery address failed", "connection", c.name, "address", url, "error", err)
+			p.log.Warn("pubsub: discovery address failed", "connection", c.name, "address", credentials.URL(url), "error", err)
 			p.lock()
 			if c.gen == gen {
 				c.err = err
@@ -339,7 +340,7 @@ func (p *PubSub) openDiscovery(ctx context.Context, c *connection, gen uint64, t
 			if std {
 				level = slog.LevelDebug
 			}
-			p.log.Log(ctx, level, "pubsub: discovery address subscribe failed", "connection", c.name, "address", url, "error", err)
+			p.log.Log(ctx, level, "pubsub: discovery address subscribe failed", "connection", c.name, "address", credentials.URL(url), "error", err)
 		} else {
 			stop = func() {
 				_ = unsub()
@@ -701,6 +702,7 @@ func connectionConfig(c *connection, groups, writers bool) *ua.PubSubConnectionD
 			cfg.WriterGroups = append(cfg.WriterGroups, publicGroup(g, ids, writers))
 		}
 	}
+	credentials.Clear(cfg) // such as the password in the URL of a broker
 	return cfg
 }
 

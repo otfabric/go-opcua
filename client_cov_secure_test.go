@@ -76,6 +76,7 @@ func TestClientCovSecureUserTokens(t *testing.T) {
 		c := connectCovClient(t, url, secureCovOpts(p, ep, ua.UserTokenTypeUserName, opcua.AuthUsername("user", "secret"))...)
 		require.Equal(t, ua.SecurityPolicyURIBasic256Sha256, c.SecurityPolicy())
 		require.Equal(t, ua.MessageSecurityModeSignAndEncrypt, c.SecurityMode())
+		require.True(t, c.ChannelEncrypted())
 		_, err := c.ServerStatus(ctx)
 		require.NoError(t, err)
 

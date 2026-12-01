@@ -235,6 +235,11 @@ func TestOptionsErrors(t *testing.T) {
 		_, err := amqp.Dial(bg, amqp.Options{Server: s})
 		require.Error(t, err, s)
 	}
+	for _, s := range []string{"http://u:hunter2@x", "amqp://u:hunter2@", "amqp://u:hunter2@[::1", "amqp://u:hunter2%zz@h"} {
+		_, err := amqp.Dial(bg, amqp.Options{Server: s})
+		require.ErrorContains(t, err, "://u@", s)
+		require.NotContains(t, err.Error(), "hunter2")
+	}
 	_, err := amqp.Dial(bg, amqp.Options{Server: "amqp://h", SASLMechanism: "SCRAM-SHA-1"})
 	require.ErrorContains(t, err, "SASL")
 	// Nothing listens: Dial gives up when ctx ends.

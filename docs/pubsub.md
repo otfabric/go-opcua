@@ -515,8 +515,12 @@ ActiveMQ Artemis.
 - `ConnectionProperties`, `GroupProperties`, `DataSetWriterProperties` and
   `DataSetReaderProperties` show a property whose name contains `password` or
   `secret` with a null value (the MQTT and AMQP broker password); the runtime
-  keeps the real value. The PubSubConfiguration file returns the full
-  configuration, to ConfigureAdmin (RolePermissions).
+  keeps the real value. The PubSubConfiguration file has the full
+  configuration, and is read and written on an encrypted channel only
+  ([below](#the-pubsubconfiguration-file)). The other way round, a Method with such a
+  property and a value is `Bad_SecurityModeInsufficient` on a channel that is not
+  encrypted, and the client functions of this module do not send it there
+  ([inline credentials](security.md#inline-credentials)).
 
 By default the configuration lives in memory: what clients change with these
 Methods or the PubSubConfiguration file is gone after a restart. Such a server is
@@ -534,7 +538,11 @@ store has the change calls `PubSubChange.Unsettled`: the WriterGroups of the
 change do not publish until the store is known to have it, so that a restart
 does not go back behind a GroupVersion that was published. One that changes the
 configuration in several calls and stores it at the end holds the WriterGroups of
-its changes meanwhile (`server.HoldPubSubConfiguration`).
+its changes meanwhile (`server.HoldPubSubConfiguration`). The DataSetReaders that a
+change adds, or puts in place of one it changes, wait with them: they are
+PreOperational and deliver nothing until the change stands, so that one that the
+hook, the store or the Security Key Service refuses has no effect on their targets.
+The WriterGroups held back execute no Action requests either.
 
 An element of CloseAndUpdate, or of `UpdatePubSubConfiguration`, with a WriterGroup whose GroupVersion
 is lower than that of the group with its name or WriterGroupId is
@@ -619,6 +627,18 @@ cfg, err := r.ReadConfiguration(ctx)
   Open; a writer is exclusive (Bad_NotWritable / Bad_NotReadable otherwise).
   Handles belong to their session and end with it. Close discards what was
   written.
+- Open in each mode, Read, Write and CloseAndUpdate need an **encrypted channel**
+  ([what that is](security.md#encrypted-channels)): `Bad_SecurityModeInsufficient`
+  otherwise, with no option to allow it. The file has the properties of the
+  components as they are, the password of a broker among them, so that what is
+  read can be written back; they "may contain information that should not be
+  visible outside the configuration tools and PubSub applications" (§6.2.2). The
+  requirement is the security policy of this library: §9.1.3.7.1 defines the
+  access through FileType and has none. It is checked in each call, so that a
+  handle of an encrypted channel is of no use on another. Close, GetPosition,
+  SetPosition and ReserveIds have no secrets and go without it. The
+  RolePermissions of the Methods and `server.WithPubSubAuthorizer` apply as well.
+  Credentials are better not in the file at all ([below](#credentials-of-a-broker)).
 - **CloseAndUpdate** applies the referenced elements of the file:
   removals first, then parents before children. ElementAdd adds the element
   without its children (they need their own references), assigns a name, a
@@ -662,7 +682,8 @@ cfg, err := r.ReadConfiguration(ctx)
   AddConnection, AddWriterGroup and AddDataSetWriter; no clause names a StatusCode.
   A reservation ends when the id is used in the configuration or the Session is closed.
 - `server.WithPubSubAuthorizer` gets the method names (Open, Read, Write,
-  CloseAndUpdate, ReserveIds, ...).
+  CloseAndUpdate, ReserveIds, ...), but is not asked for Close: a session can
+  release its handle when its rights are gone.
 
 SecurityKeyServices of the file need an ApplicationUri, the ApplicationType
 SERVER or CLIENT and the SecurityMode SignAndEncrypt (§6.2.5.4 Table 40):
@@ -745,7 +766,11 @@ InvalidateKeys, ForceKeyRotation and TriggerKeyUpdate go on.
   per element (§9.1.3.7.2): each needs what the Methods that make the change
   need, next to what CloseAndUpdate needs. That is the channel (Sign at
   least, or Bad_SecurityModeInsufficient), the Authorizer of the KeyService
-  and the AccessController for the Method:
+  and, for the Method and its Object, the AccessController, the RolePermissions, the
+  AccessRestrictions and the Guards. The Object is the folder of the SecurityGroup or
+  push target, the last of its path that exists for a new one, or the SecurityGroup or
+  push target itself for InvalidateKeys, ConnectSecurityGroups and
+  DisconnectSecurityGroups:
 
   | Element | Operations |
   |---|---|
@@ -1040,9 +1065,55 @@ group.SecurityKeyServices = []*ua.EndpointDescription{{ // §6.2.5.4 Table 40, C
   its ReaderGroup (§6.2.9.11). One match is enough: the elements may be
   redundant SKS.
 - A configuration without an object that uses the SecurityGroupId, or whose
-  objects name no SKS, lets no caller set its keys.
+  objects name no SKS, lets no caller set its keys. Nor does one whose objects name
+  several SKSs, which a runtime refuses ([One SKS for a SecurityGroupId](#one-sks-for-a-securitygroupid)).
+- When the configuration names another SKS than the one whose keys a KeyRing has, the
+  first push of the new one replaces them all (`KeyRing.ReplaceKeys`): its token ids
+  have nothing to do with the earlier ones.
 - "The main key for the identification of the SKS is the ApplicationUri"
   (§6.2.5.4): the ApplicationType and the other fields are not compared.
+
+### One SKS for a SecurityGroupId
+
+"The combination of SecurityGroupId and SKS ApplicationUri is the unique key for a
+SecurityGroup in a PubSub application" (Part 14 §6.2.5.4): the same SecurityGroupId of
+two SKSs is two SecurityGroups. This implementation has the keys of a SecurityGroup by
+its SecurityGroupId alone (KeySources, KeyRings, SetSecurityKeys), so it cannot
+keep those two apart, and would let the keys of one replace those of the other. It
+therefore refuses a configuration that has both. That is a safeguard of this
+implementation, not a rule of Part 14.
+
+What refers to the same SKS shares the SecurityGroup: any number of WriterGroups,
+ReaderGroups and DataSetReaders, on any connections. The SecurityKeyServices compared are
+the effective ones: those of the object, for a DataSetReader without any those of its
+ReaderGroup, and without those the DefaultSecurityKeyServices (§6.2.12.4). They are compared
+by the ApplicationUri, "the main key for the identification of the SKS", not by their
+bytes:
+
+| SecurityKeyServices of two objects with one SecurityGroupId | |
+|---|---|
+| The same ApplicationUris, in any order, with other discovery URLs, security policies or ApplicationTypes (pull and push) | shared |
+| One inherits (from its ReaderGroup or the default), the other names the same | shared |
+| One has none at all, also no default | shared: it names no SKS |
+| Other ApplicationUris | refused |
+| A redundant set and only some of it | refused: "each Server in the redundant set shall have one entry in the array" (§6.2.5.4), so they are two sets |
+| Elements without an ApplicationUri | shared if their URLs are the same. Refused otherwise, also beside one that has an ApplicationUri: whether it is the same SKS cannot be known |
+
+A local KeySource (`pubsub.WithKeySource`) does not change the result: neither is it a
+second SKS, nor does it allow two.
+
+The check is at every way into the configuration, before anything changes:
+`pubsub.Validate`, `pubsub.New` and the changes of a runtime (`pubsub.ErrConfig`),
+`server.New`, the configuration Methods (`Bad_ConfigurationError`), CloseAndUpdate
+(`Bad_ConfigurationError` for the element, or for the Method when its
+DefaultSecurityKeyServices make the conflict), UAFX EstablishConnections, and what
+is restored: a server of `server.WithPubSubStore` does not start
+([recovery](#before-an-upgrade)), and the record of a persistent UAFX
+endpoint is quarantined. To resolve it, give both
+objects the same SecurityKeyServices, or one of them another SecurityGroupId.
+`pubsub.WithDefaultSecurityKeyServices` is the default for a runtime without a server. An
+`sks.Puller` whose own `DefaultSecurityKeyServices` make a conflict pulls nothing for the
+SecurityGroup and reports it to `OnError`.
 
 ### Push model
 
@@ -1476,6 +1547,10 @@ configuration reads `a type without a body`, whatever it was made from.
 A DataSetReader on a datagram connection needs no check for the QoS: those
 versions refused a `DatagramDataSetReaderTransportDataType` altogether.
 
+Versions before v1.45.0 took a SecurityGroupId with the SecurityKeyServices of different
+Security Key Services, which Part 14 allows and v1.45.0 refuses as a safeguard
+([One SKS for a SecurityGroupId](#one-sks-for-a-securitygroupid)).
+
 Part 14 says which configurations are not valid, not what a Publisher does that has
 one. That it does not start, rather than leave out the components concerned, is a
 policy of this library: two writers with one id cannot be told apart by a Subscriber,
@@ -1486,7 +1561,7 @@ renumbered or removed, and what is stored is not written.
 |---|---|---|
 | `pubsub.New`, `server.WithPubSub(cfg)` | `New` returns the `*ConfigError` | `cfg` is not changed |
 | `server.WithPubSubStore` (since v1.43.0) | `Start` and `BuildPubSubModel` return it, and so does every change of the configuration; the server does not start | The store is not written |
-| CloseAndUpdate, `UpdatePubSubConfiguration`, AddConnection, AddWriterGroup, AddDataSetWriter | `Bad_ConfigurationError`, in CloseAndUpdate of elements in the ReferencesResults; the server logs the `*ConfigError` (Warn), which a StatusCode does not tell. The valid configuration communicates on | Neither the configuration nor the store changes; reservations of ReserveIds stay |
+| CloseAndUpdate, `UpdatePubSubConfiguration`, AddConnection, AddWriterGroup, AddDataSetWriter, AddReaderGroup, AddDataSetReader | `Bad_ConfigurationError`, in CloseAndUpdate of elements in the ReferencesResults; the server logs the `*ConfigError` (Warn), which a StatusCode does not tell. The valid configuration communicates on | Neither the configuration nor the store changes; reservations of ReserveIds stay |
 | A persistent UAFX endpoint of a store of v1.42 | The server starts; the endpoint is not restored, its record is quarantined | The record stays, see [docs/uafx.md](uafx.md#qos) |
 
 Check before the upgrade, with the new version of the library, the
@@ -1513,7 +1588,7 @@ func check(cfg *ua.PubSubConfigurationDataType, defaultPublisherID uint64) error
 
 A PubSubConfiguration file is a `ua.UABinaryFileDataType` with a
 `ua.PubSubConfiguration2DataType` (§9.1.3.7.1), which `remote.Client.ReadConfiguration`
-also reads from a running server:
+also reads from a running server, over an encrypted channel:
 
 ```go
 var f ua.UABinaryFileDataType
@@ -1566,7 +1641,10 @@ err = st.Close()
 
 It is complete in the example `Recovery` of package `pubsubstore`. A conflict with
 the default PublisherId, which `Validate` does not know, fails the start as well:
-use `check` above.
+use `check` above. So does one with the DefaultSecurityKeyServices of the
+configuration (`cfg.DefaultSecurityKeyServices`): for the check, give them to the groups that
+have no SecurityKeyServices
+([One SKS for a SecurityGroupId](#one-sks-for-a-securitygroupid)).
 
 To give the configuration up, move the directory of the store away (it is
 the backup as well): the server then starts with the configuration of
@@ -1882,8 +1960,9 @@ On the wire and in a server:
 A change in several steps, or one that may have to be undone, goes between
 `BeginChange` (`BeginUndo` to bring back an earlier configuration) and
 `Change.End`. The WriterGroups it adds and those whose DataSetWriters it changes
-neither publish nor are announced meanwhile, the others go on;
-`End(true)` lets them publish with the GroupVersion of the end,
+neither publish nor are announced nor execute Action requests meanwhile, and the
+DataSetReaders it adds stay PreOperational and deliver nothing; the others go on.
+`End(true)` lets them publish with the GroupVersion of the end, and receive;
 `StandingConfiguration` is the configuration before. Every PubSub transaction of
 a server is one. A runtime without a server has no store: an application that
 stores the configuration stores `Configuration`, GroupVersions included, after a

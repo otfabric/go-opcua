@@ -905,13 +905,14 @@ type fxAudit struct {
 	code    ua.StatusCode
 	outputs int
 	removed string
+	inputs  []*ua.Variant
 }
 
 // watchAudit subscribes the client of f to the audit events of the Server
 // object.
 func watchAudit(t *testing.T, f *fx) <-chan fxAudit {
 	t.Helper()
-	b := ua.NewEventFilter().SelectPaths("EventType", "SourceNode", "Status", "StatusCodeId", "OutputArguments", "RemovedEndpoint")
+	b := ua.NewEventFilter().SelectPaths("EventType", "SourceNode", "Status", "StatusCodeId", "OutputArguments", "RemovedEndpoint", "InputArguments")
 	b.Where(&ua.ContentFilterElement{
 		FilterOperator: ua.FilterOperatorOfType,
 		FilterOperands: []*ua.ExtensionObject{ua.NewExtensionObject(&ua.LiteralOperand{Value: ua.MustVariant(ua.NewNumericNodeID(0, id.AuditEventType))})},
@@ -950,6 +951,7 @@ func watchAudit(t *testing.T, f *fx) <-chan fxAudit {
 					a.outputs = len(vs)
 				}
 				a.removed, _ = fl[5].Value().(string)
+				a.inputs, _ = fl[6].Value().([]*ua.Variant)
 				select {
 				case out <- a:
 				default:

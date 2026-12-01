@@ -63,6 +63,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/credentials"
 	imqtt "github.com/otfabric/go-opcua/internal/mqtt"
 	"github.com/otfabric/go-opcua/pubsub/transport"
 )
@@ -260,7 +261,7 @@ func Open(ctx context.Context, cfg transport.Config) (*Conn, error) {
 	}
 	client, err := imqtt.Dial(ctx, opts)
 	if err != nil {
-		return nil, fmt.Errorf("pubsub/transport/mqtt: connect %s: %w", cfg.URL, err)
+		return nil, fmt.Errorf("pubsub/transport/mqtt: connect %s: %w", credentials.URL(cfg.URL), err)
 	}
 	c.client = client
 	return c, nil

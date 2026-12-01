@@ -744,6 +744,9 @@ func (p *PubSub) reconcileReader(r *dataSetReader, parentOp bool) {
 	case r.receiveError() != nil:
 		p.stopReader(r, true)
 		p.setState(&r.base, ua.PubSubStateError, r.receiveError())
+	case r.held:
+		// A change that is refused delivers nothing (Change).
+		p.setState(&r.base, ua.PubSubStatePreOperational, nil)
 	default:
 		if !r.running {
 			p.startReader(r)

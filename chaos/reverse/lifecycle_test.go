@@ -265,6 +265,10 @@ func lifecycleRound(t *testing.T, wd *chaoskit.Watchdog, l *uacp.ReverseListener
 		t.Fatalf("start server: %v", err)
 	}
 	sleepRand(rng, 60*time.Millisecond, 200*time.Millisecond)
+	if round >= 2 && connects.OK() == 0 {
+		// A slow machine: this server stays until a client had the time.
+		chaoskit.Eventually(chaoskit.SettleLimit, func() bool { return connects.OK() > 0 })
+	}
 	closing.Store(true)
 	start := time.Now()
 	_ = wd.Do("Server.Close", srv.Close)

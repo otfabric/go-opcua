@@ -10,6 +10,7 @@ import (
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/credentials"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx/fxacid"
 	"github.com/otfabric/go-opcua/uafx/fxdataid"
@@ -39,7 +40,9 @@ var _ methodClient = (*opcua.Client)(nil)
 // Data namespace from the NamespaceArray of the server. A call the server
 // aborted returns a result with Status Uncertain and the per-command results
 // that tell what failed (§6.2.4.3.11); a Bad status of the call (Table 9) is
-// an error.
+// an error. A request with a credential, such as the password of a broker in a
+// PubSubConfiguration, is sent over an encrypted channel only
+// (uamethod.ErrNotEncrypted).
 func EstablishConnections(ctx context.Context, c *opcua.Client, ac *ua.NodeID, req *EstablishConnectionsRequest) (*EstablishConnectionsResult, error) {
 	return establishConnections(ctx, c, ac, req)
 }
@@ -47,6 +50,9 @@ func EstablishConnections(ctx context.Context, c *opcua.Client, ac *ua.NodeID, r
 func establishConnections(ctx context.Context, c methodClient, ac *ua.NodeID, req *EstablishConnectionsRequest) (*EstablishConnectionsResult, error) {
 	if req == nil {
 		return nil, fmt.Errorf("%w: no request", ErrCall)
+	}
+	if err := credentials.Send(c, "EstablishConnections", req); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrCall, err)
 	}
 	data, method, err := resolveMethod(ctx, c, ac, "EstablishConnections")
 	if err != nil {

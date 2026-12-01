@@ -115,7 +115,7 @@ func ffServer(t *testing.T, dir string, log *refusals) (*server.Server, *pubsubs
 	t.Helper()
 	st := openDir(t, dir)
 	srv, err := server.New(server.EndPoint("localhost", 0), server.InsecureNoSecurity(),
-		server.EnableAuthMode(ua.UserTokenTypeAnonymous), testutil.AdminRoles(), log.option(),
+		server.EnableAuthMode(ua.UserTokenTypeAnonymous), testutil.AdminRoles(), testutil.Encrypted(), log.option(),
 		server.WithPubSub(nil, pubsub.WithDefaultPublisherID(77)), server.WithPubSubStore(st))
 	require.NoError(t, err)
 	cleanup.Register(t, func() { _ = srv.Close() })
@@ -227,7 +227,7 @@ func TestPubSubFailFastConfigured(t *testing.T) {
 					_, err := rt.AddConnection(ffConn("Z", uint16(99), gvGroup(17)))
 					return err
 				}))
-				return srv, st, remote.New(testutil.NewTestClient(t, srvURL(srv))), dir, log
+				return srv, st, remote.New(testutil.NewEncryptedClient(t, srvURL(srv))), dir, log
 			}
 
 			srv, _, r, dir, log := start()
@@ -315,7 +315,7 @@ func TestPubSubFailFastMethods(t *testing.T) {
 	}
 	cid, conn := node(pubsub.KindConnection, pubsub.Root, "A")
 	_, group := node(pubsub.KindWriterGroup, cid, "h")
-	mine, other := remote.New(testutil.NewTestClient(t, srvURL(srv))), remote.New(testutil.NewTestClient(t, srvURL(srv)))
+	mine, other := remote.New(testutil.NewEncryptedClient(t, srvURL(srv))), remote.New(testutil.NewEncryptedClient(t, srvURL(srv)))
 	ids, err := mine.ReserveIDs(ctx, transport.ProfileUDPUADP, 1, 1)
 	require.NoError(t, err)
 	require.Equal(t, []uint16{0x8000}, ids.WriterGroupIDs)
@@ -364,7 +364,7 @@ func TestPubSubFailFastReserved(t *testing.T) {
 		_, err := rt.AddConnection(ffConn("A", uint16(5), idsGroup("g", 1, 1)))
 		return err
 	}))
-	mine, other := remote.New(testutil.NewTestClient(t, srvURL(srv))), remote.New(testutil.NewTestClient(t, srvURL(srv)))
+	mine, other := remote.New(testutil.NewEncryptedClient(t, srvURL(srv))), remote.New(testutil.NewEncryptedClient(t, srvURL(srv)))
 	ids, err := mine.ReserveIDs(ctx, transport.ProfileUDPUADP, 1, 1)
 	require.NoError(t, err)
 	group, writer := ids.WriterGroupIDs[0], ids.DataSetWriterIDs[0]

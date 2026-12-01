@@ -16,6 +16,7 @@ import (
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uamethod"
 )
 
 // The functions here let a Method of a companion specification configure
@@ -151,8 +152,8 @@ func (u *PubSubConfigurationUpdate) RevertMoves() ([]PubSubComponentMove, error)
 func (f *configFile) restoreLocked(ctx context.Context, before *ua.PubSubConfigurationDataType, top *pubsubTop, sks *sksContent, commit func() error) ([]PubSubComponentMove, error) {
 	s := f.m.s
 	after, ids := f.m.rt.Configuration(), s.componentsByPath()
-	if err := reconcileTo(f.m.rt, before); err != nil {
-		s.undoPubSub("that a Revert could not replace", after)
+	if err := s.withKeyServices(top, func() error { return reconcileTo(f.m.rt, before) }); err != nil {
+		s.undoPubSub("that a Revert could not replace", after, s.pubsubTop())
 		return nil, err
 	}
 	moved := movesBetween(ids, s.componentsByPath(), nil)
@@ -494,10 +495,18 @@ func (s *Server) acceptChangeLocked(h PubSubConfigurationHook, ch *PubSubChange)
 	return err
 }
 
+// topBefore are the top-level fields before the change ch.
+func (s *Server) topBefore(ch *PubSubChange) *pubsubTop {
+	if ch.topBefore != nil {
+		return ch.topBefore
+	}
+	return s.pubsubTop()
+}
+
 // undoChangeLocked brings the runtime back to the configuration before the
 // change ch, which the hook h did not accept.
 func (s *Server) undoChangeLocked(what string, h PubSubConfigurationHook, ch *PubSubChange) {
-	s.undoPubSub("before a change "+what, ch.Before)
+	s.undoPubSub("before a change "+what, ch.Before, s.topBefore(ch))
 	if r, ok := h.(PubSubConfigurationRestorer); ok && ch.ids != nil {
 		if moved := movesBetween(ch.ids, s.componentsByPath(), nil); len(moved) > 0 {
 			r.PubSubConfigurationRestored(ch, moved)
@@ -531,7 +540,7 @@ func (s *Server) storeChangeLocked(h PubSubConfigurationHook, ch *PubSubChange) 
 	if h != nil {
 		ids = s.componentsByPath()
 	}
-	s.undoPubSub("before a change that was not stored or committed", ch.Before)
+	s.undoPubSub("before a change that was not stored or committed", ch.Before, s.topBefore(ch))
 	if ch.topBefore != nil {
 		s.ps.top.Store(ch.topBefore)
 	}
@@ -667,20 +676,61 @@ func (m *pubsubModel) mayConfigure(ctx context.Context, oid *ua.NodeID, method u
 // outside a Method call with a session, Bad_NodeIDUnknown for a component
 // without a node.
 func (s *Server) CheckPubSubEnable(ctx context.Context, comp pubsub.ComponentID) ua.StatusCode {
+	return s.checkPubSub(ctx, comp, func(c *psComp) (*Node, *uamethod.Method) { return c.status, uamethod.PubSubStatusTypeEnable })
+}
+
+// CheckPubSubDisable is [Server.CheckPubSubEnable] for the Disable Method of the Status
+// Object of the component comp (OPC 10000-14 §9.1.10.3), for a Method that disables
+// components, such as CloseConnections (OPC 10000-81 §6.2.5).
+func (s *Server) CheckPubSubDisable(ctx context.Context, comp pubsub.ComponentID) ua.StatusCode {
+	return s.checkPubSub(ctx, comp, func(c *psComp) (*Node, *uamethod.Method) { return c.status, uamethod.PubSubStatusTypeDisable })
+}
+
+// CheckPubSubRemove is [Server.CheckPubSubEnable] for the Method that removes the
+// component comp: RemoveConnection, RemoveGroup, RemoveDataSetWriter,
+// RemoveDataSetReader or RemovePublishedDataSet (OPC 10000-14 §9.1.3.5, §9.1.5.5,
+// §9.1.6.5, §9.1.6.11, §9.1.4.5.6), of the Object that has the component.
+func (s *Server) CheckPubSubRemove(ctx context.Context, comp pubsub.ComponentID) ua.StatusCode {
+	return s.checkPubSub(ctx, comp, func(c *psComp) (*Node, *uamethod.Method) {
+		switch c.kind {
+		case pubsub.KindConnection:
+			return c.parent, uamethod.PublishSubscribeTypeRemoveConnection
+		case pubsub.KindWriterGroup, pubsub.KindReaderGroup:
+			return c.parent, uamethod.PubSubConnectionTypeRemoveGroup
+		case pubsub.KindDataSetWriter:
+			return c.parent, uamethod.WriterGroupTypeRemoveDataSetWriter
+		case pubsub.KindDataSetReader:
+			return c.parent, uamethod.ReaderGroupTypeRemoveDataSetReader
+		default:
+			return c.parent, uamethod.DataSetFolderTypeRemovePublishedDataSet
+		}
+	})
+}
+
+// checkPubSub makes, for the caller of ctx, the checks of a call of the Method of
+// comp that find returns with its Object.
+func (s *Server) checkPubSub(ctx context.Context, comp pubsub.ComponentID, find func(*psComp) (*Node, *uamethod.Method)) ua.StatusCode {
 	s.ps.mu.Lock()
 	m := s.ps.model
-	var c *psComp
+	var obj *Node
+	var x *uamethod.Method
 	if m != nil {
-		c = m.comps[comp]
+		if c := m.comps[comp]; c != nil {
+			obj, x = find(c)
+		}
 	}
 	s.ps.mu.Unlock()
 	if m == nil {
 		return ua.StatusBadNotSupported
 	}
-	if c == nil || c.status == nil {
+	if obj == nil {
 		return ua.StatusBadNodeIDUnknown
 	}
-	done, sc := m.mayConfigure(ctx, c.status.ID(), id.PubSubStatusTypeEnable, "Enable")
+	method := x.ID
+	if x == uamethod.PublishSubscribeTypeRemoveConnection {
+		method = id.PublishSubscribeRemoveConnection // the Object has a Method of its own
+	}
+	done, sc := m.mayConfigure(ctx, obj.ID(), method, x.Name)
 	done()
 	return sc
 }

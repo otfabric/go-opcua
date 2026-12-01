@@ -49,66 +49,185 @@ func (c *Connections) closeCall(ctx context.Context, ac *automationComponent, ar
 	for _, fe := range c.functionalEntities(ac) {
 		scope[fe.String()] = true
 	}
+	// The checks of all elements come before the first change. Table 24 has a result
+	// per element: those that are refused do not hold back the others.
 	results := make([]ua.StatusCode, len(nodes))
-	status := ua.StatusOK
+	found := make([]*endpoint, len(nodes))
+	closing := map[*endpoint]bool{}
 	for i, n := range nodes {
-		results[i] = c.closeOne(ctx, n, remove, scope)
+		if found[i], results[i] = c.closeable(n, scope); found[i] != nil {
+			closing[found[i]] = true
+		}
+	}
+	for i, e := range found {
+		if e != nil {
+			results[i] = c.mayClose(ctx, e, remove, closing)
+		}
+	}
+	status := ua.StatusOK
+	changed := false
+	for i, n := range nodes {
+		if results[i] == ua.StatusOK {
+			// Once more: the element before may be the same endpoint.
+			if found[i], results[i] = c.closeable(n, scope); found[i] != nil {
+				changed = true
+				results[i] = c.closeOne(found[i], remove)
+			}
+		}
 		if results[i] != ua.StatusOK {
 			status = ua.StatusUncertain
 		}
 	}
-	c.refreshAll()
-	c.persistServerPubSub(ctx)
+	if changed {
+		c.refreshAll()
+		c.persistServerPubSub(ctx)
+	}
 	out := fxmethod.AutomationComponentTypeCloseConnectionsOutput{Results: results}
 	return out.Pack(), status
 }
 
-func (c *Connections) closeOne(ctx context.Context, n *ua.NodeID, remove bool, scope map[string]bool) ua.StatusCode {
+// closeable returns the endpoint n that a CloseConnections of the AutomationComponent
+// with the FunctionalEntities scope closes, or nil and the result (Part 81 Table 24).
+func (c *Connections) closeable(n *ua.NodeID, scope map[string]bool) (*endpoint, ua.StatusCode) {
 	if isNull(n) {
-		return ua.StatusBadNodeIDInvalid
+		return nil, ua.StatusBadNodeIDInvalid
 	}
 	if c.node(n) == nil {
-		return ua.StatusBadNodeIDUnknown
+		return nil, ua.StatusBadNodeIDUnknown
 	}
 	c.mu.Lock()
 	e := c.endpoints[n.String()]
 	c.mu.Unlock()
 	switch {
 	case e != nil && scope[e.fe.String()]:
-		if remove {
-			// Remove releases the ControlGroups e controls (§6.2.5.2):
-			// the ControlAuthorizer decides, before anything changes.
-			for _, g := range c.endpointGroups(e) {
-				if sc := c.authorize(ctx, ControlRequest{Operation: ControlCloseRemove, Group: g, Endpoint: e.id}); sc != ua.StatusOK {
-					return sc
-				}
-			}
-		}
-		if sc := c.checkClose(e); sc != ua.StatusOK {
-			return sc
-		}
-		c.mu.Lock()
-		persistent := e.persistent
-		c.mu.Unlock()
-		if persistent && c.pers != nil {
-			return c.closePersistent(e, remove)
-		}
-		c.mu.Lock()
-		demanded := e.demand
-		c.mu.Unlock()
-		sc := c.closeEndpoint(e, remove)
-		if demanded && !remove && sc == ua.StatusOK {
-			// Disabled: a modification (Part 81 Table 74); the
-			// persistent ones get it with their records
-			// (disablePersistent).
-			c.touch(e, time.Now())
-		}
-		return sc
+		return e, ua.StatusOK
 	case e != nil || c.isA(n, fxacid.ConnectionEndpointType):
 		// A ConnectionEndpoint of another AutomationComponent.
-		return ua.StatusBadNodeIDUnknown
+		return nil, ua.StatusBadNodeIDUnknown
 	}
-	return ua.StatusBadInvalidArgument
+	return nil, ua.StatusBadInvalidArgument
+}
+
+// mayClose makes the checks of the close of e by the caller of ctx, with the
+// endpoints closing in the same call, before anything changes.
+func (c *Connections) mayClose(ctx context.Context, e *endpoint, remove bool, closing map[*endpoint]bool) ua.StatusCode {
+	if remove {
+		// Remove releases the ControlGroups e controls (§6.2.5.2):
+		// the ControlAuthorizer decides.
+		for _, g := range c.endpointGroups(e) {
+			if sc := c.authorize(ctx, ControlRequest{Operation: ControlCloseRemove, Group: g, Endpoint: e.id}); sc != ua.StatusOK {
+				return sc
+			}
+		}
+	}
+	if sc := c.mayChangePubSub(ctx, e, remove, closing); sc != ua.StatusOK {
+		return sc
+	}
+	return c.checkClose(e)
+}
+
+// mayChangePubSub checks that the caller of ctx may disable and remove the components
+// that the close of e disables and removes, as the Disable and Remove Methods of Part
+// 14 would (server.Server.CheckPubSubDisable, CheckPubSubRemove). It is the policy of
+// this library: Part 81 §6.2.5.1 recommends a Role for the Method and says nothing of
+// Part 14. What the server closes by itself, such as an endpoint whose CleanupTimeout
+// expired, an aborted call or a removal it completes after a restart, has no caller and
+// does not come here.
+//
+// The endpoints closing in the same call count as closed. Groups, PubSubConnections and
+// PublishedDataSets that go once nothing uses them need the rights also when something
+// still does.
+func (c *Connections) mayChangePubSub(ctx context.Context, e *endpoint, remove bool, closing map[*endpoint]bool) ua.StatusCode {
+	rt := c.srv.PubSub()
+	var removed []pubsub.ComponentID
+	c.mu.Lock()
+	links := []struct {
+		n      *ua.NodeID
+		reader bool
+	}{{e.reader, true}, {e.writer, false}}
+	var pending []pruneItem
+	if remove {
+		pending = slices.Clone(e.pending)
+	}
+	c.mu.Unlock()
+	for _, x := range links {
+		cid, ok := c.componentOf(x.n)
+		if !ok {
+			continue
+		}
+		stays, demanded, own := c.usage(x.n, closing)
+		if demanded {
+			continue
+		}
+		if sc := c.srv.CheckPubSubDisable(ctx, cid); sc != ua.StatusOK {
+			return sc
+		}
+		if remove && own && !stays {
+			removed = append(removed, cid)
+			pending = append(pending, c.related(cid, x.reader))
+		}
+	}
+	for _, it := range pending {
+		pds, _ := rt.Lookup(pubsub.KindPublishedDataSet, pubsub.Root, it.pds)
+		for _, cid := range []pubsub.ComponentID{it.group, it.conn, pds} {
+			c.mu.Lock()
+			created := cid != 0 && c.created[cid]
+			c.mu.Unlock()
+			if _, err := rt.Component(cid); created && err == nil {
+				removed = append(removed, cid)
+			}
+		}
+	}
+	for _, cid := range removed {
+		if sc := c.srv.CheckPubSubRemove(ctx, cid); sc != ua.StatusOK {
+			return sc
+		}
+	}
+	return ua.StatusOK
+}
+
+// usage reports of the DataSetReader or DataSetWriter n whether an endpoint other than
+// those closing references it (stays) or demands it enabled (demanded), and whether one
+// of the closing ones that reference it owns it (own), which the last of them has then
+// (handOver).
+func (c *Connections) usage(n *ua.NodeID, closing map[*endpoint]bool) (stays, demanded, own bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, o := range c.endpoints {
+		reader, writer := o.reader != nil && o.reader.Equal(n), o.writer != nil && o.writer.Equal(n)
+		switch {
+		case !reader && !writer:
+		case closing[o]:
+			own = own || reader && o.ownReader || writer && o.ownWriter
+		default:
+			stays = true
+			demanded = demanded || o.demand
+		}
+	}
+	return stays, demanded, own
+}
+
+// closeOne closes e after its checks (mayClose).
+func (c *Connections) closeOne(e *endpoint, remove bool) ua.StatusCode {
+	// The elements before it may have taken the last version.
+	if sc := c.checkClose(e); sc != ua.StatusOK {
+		return sc
+	}
+	c.mu.Lock()
+	persistent := e.persistent
+	demanded := e.demand
+	c.mu.Unlock()
+	if persistent && c.pers != nil {
+		return c.closePersistent(e, remove)
+	}
+	sc := c.closeEndpoint(e, remove)
+	if demanded && !remove && sc == ua.StatusOK {
+		// Disabled: a modification (Part 81 Table 74); the
+		// persistent ones get it with their records
+		// (disablePersistent).
+		c.touch(e, time.Now())
+	}
+	return sc
 }
 
 // checkClose checks before anything changes that what the close of e changes of

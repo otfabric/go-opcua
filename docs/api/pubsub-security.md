@@ -534,6 +534,14 @@ func (r *KeyRing) Policy() Policy
 
 Policy is the security policy of the SecurityGroup.
 
+#### func (KeyRing) ReplaceKeys
+
+```go
+func (r *KeyRing) ReplaceKeys(policyURI string, firstTokenID uint32, keys [][]byte, timeToNextKey, keyLifetime time.Duration) error
+```
+
+ReplaceKeys is SetKeys that discards the existing list, whether or not the ring holds firstTokenID: for the keys of another SKS, whose token ids have nothing to do with those before. Keys that are refused leave the ring as it is.
+
 #### func (KeyRing) SecurityGroupID
 
 ```go
@@ -663,7 +671,15 @@ AddSecurityGroup creates a SecurityGroup with a current key (token id 1) and Max
 func (ks *KeyService) Authorize(ctx context.Context, c *Caller, op Operation, securityGroupID string) error
 ```
 
-Authorize checks a call of a remote caller with the KeyService's Authorizer, see the package function Authorize, and OpGetSecurityKeys with the RolePermissions of the SecurityGroup as well: "If the user used to call this Method does not have the Call Permission set for the RolePermissions parameter for the related SecurityGroupType Object, the Server shall return Bad\_UserAccessDenied" (Part 14 §8.3.2).
+Authorize checks a call of a remote caller with the KeyService's Authorizer, see the package function Authorize, and OpGetSecurityKeys with the RolePermissions of the SecurityGroup as well: "If the user used to call this Method does not have the Call Permission set for the RolePermissions parameter for the related SecurityGroupType Object, the Server shall return Bad\_UserAccessDenied" (Part 14 §8.3.2). OpGetSecurityKeys of an unknown group is Bad\_NotFound. The decision is about the group as it is at the call: to read keys with it, use AuthorizedSecurityKeys.
+
+#### func (KeyService) AuthorizedSecurityKeys
+
+```go
+func (ks *KeyService) AuthorizedSecurityKeys(ctx context.Context, c *Caller, securityGroupID string, startingTokenID, requestedKeyCount uint32) (*SecurityKeys, error)
+```
+
+AuthorizedSecurityKeys returns the keys of GetSecurityKeys to a remote caller that Authorize allows OpGetSecurityKeys: the decision and the keys are of one and the same group. The Authorizer is asked without a lock; a group that was removed, added again or modified meanwhile is Bad\_UserAccessDenied, since the decision was about another one.
 
 #### func (KeyService) CheckUpdate
 
@@ -701,7 +717,7 @@ GetSecurityKeys returns keys of a SecurityGroup with the semantics of Part 14 §
   - requestedKeyCount is the number of keys after the first; the SKS returns at most the keys it has: a count above MaxFutureKeyCount returns all keys from the first one.
   - FirstTokenID is the token id of the first key returned, TimeToNextKey the time until the current key changes, KeyLifetime the group's.
 
-It does not authorize the caller, see Authorize. An unknown group is Bad\_NotFound.
+It does not authorize the caller, see AuthorizedSecurityKeys. An unknown group is Bad\_NotFound.
 
 #### func (KeyService) InvalidateKeys
 

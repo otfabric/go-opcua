@@ -22,7 +22,7 @@ func TestPubSubConfigurationSKSInternal(t *testing.T) {
 	// A caller whose session is gone.
 	f := &configFile{m: &pubsubModel{s: h.srv}}
 	require.Equal(t, ua.StatusBadSessionIDInvalid, f.authorizeSKS(pushCaller(ua.MessageSecurityModeSignAndEncrypt), h,
-		pubsubsec.OpAddSecurityGroup, "g", id.PublishSubscribeSecurityGroupsAddSecurityGroup))
+		pubsubsec.OpAddSecurityGroup, "g", ua.NewNumericNodeID(0, id.PublishSubscribeSecurityGroups), id.PublishSubscribeSecurityGroupsAddSecurityGroup))
 
 	// Objects that were removed meanwhile.
 	null := ua.NewTwoByteNodeID(0)
@@ -87,14 +87,14 @@ func TestAuthorizeSKS_Nodes(t *testing.T) {
 	ctx := context.WithValue(context.Background(), methodCallerKey{}, &MethodCaller{SessionID: sess.ID,
 		SecurityMode: ua.MessageSecurityModeSignAndEncrypt, Identity: &ua.UserNameIdentityToken{UserName: "admin"},
 		Roles: []*ua.NodeID{ua.RoleSecurityAdmin.NodeID(), ua.RoleConfigureAdmin.NodeID()}})
-	allowed := func(op pubsubsec.Operation, method uint32) ua.StatusCode {
-		return f.authorizeSKS(ctx, h, op, "g", method)
+	allowed := func(op pubsubsec.Operation, object *ua.NodeID, method uint32) ua.StatusCode {
+		return f.authorizeSKS(ctx, h, op, "g", object, method)
 	}
 	add := func() ua.StatusCode {
-		return allowed(pubsubsec.OpAddSecurityGroup, id.PublishSubscribeSecurityGroupsAddSecurityGroup)
+		return allowed(pubsubsec.OpAddSecurityGroup, h.folderObject(nil), id.PublishSubscribeSecurityGroupsAddSecurityGroup)
 	}
 	push := func() ua.StatusCode {
-		return allowed(pubsubsec.OpConfigurePushTargets, id.PublishSubscribeKeyPushTargetsAddPushTarget)
+		return allowed(pubsubsec.OpConfigurePushTargets, h.pushFolderObject(nil), id.PublishSubscribeKeyPushTargetsAddPushTarget)
 	}
 	require.Equal(t, ua.StatusOK, add())
 	require.Equal(t, ua.StatusOK, push())
@@ -117,8 +117,7 @@ func TestAuthorizeSKS_Nodes(t *testing.T) {
 	require.NoError(t, m.SetAttribute(ua.AttributeIDExecutable, DataValueFromValue(true)))
 	s.AddGuard(sessionCalls{})
 	require.Equal(t, ua.StatusBadLocked, add())
-	// The Object of the Method of a type is not known.
-	require.Equal(t, ua.StatusOK, allowed(pubsubsec.OpAddSecurityGroup, id.SecurityGroupFolderTypeAddSecurityGroup))
+	require.Equal(t, ua.StatusBadLocked, allowed(pubsubsec.OpAddSecurityGroup, h.folderObject([]string{"new"}), id.SecurityGroupFolderTypeAddSecurityGroup))
 }
 
 // objectDenier denies the calls on one Object.

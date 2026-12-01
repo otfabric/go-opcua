@@ -62,7 +62,7 @@ Push sends the current and all future keys of a SecurityGroup of a local KeyServ
 func SetSecurityKeys(ctx context.Context, c *opcua.Client, securityGroupID string, keys *Result) error
 ```
 
-SetSecurityKeys calls PublishSubscribe.SetSecurityKeys (i=17364) on the Publisher or Subscriber c is connected to, pushing keys for a SecurityGroup: keys.Keys\[0] is the current key with token id keys.FirstTokenID, the rest are future keys.
+SetSecurityKeys calls PublishSubscribe.SetSecurityKeys (i=17364) on the Publisher or Subscriber c is connected to, pushing keys for a SecurityGroup: keys.Keys\[0] is the current key with token id keys.FirstTokenID, the rest are future keys. Over a channel that is not encrypted (§9.1.3.3) nothing is sent (uamethod.ErrNotEncrypted).
 
 ## Types
 
@@ -240,11 +240,13 @@ Ring is the KeyRing the keys are kept in.
 
 ```go
 type Puller struct {
-	// contains filtered or unexported fields
+
+	// conflicts are the SecurityGroups whose conflict OnError has.
+
 }
 ```
 
-Puller supplies the keys of the secured groups of a PubSub runtime that pull them from an SKS (Part 14 §5.4.5.3, Figure 11): for every SecurityGroupId of a WriterGroup, ReaderGroup or DataSetReader with SecurityMode Sign or SignAndEncrypt whose SecurityKeyServices name an SKS with ApplicationType SERVER (the pull model, §6.2.5.4 Table 40), and whose keys the runtime has from no other source, it starts a KeySource on the first SKS that answers and sets it in the runtime (PubSub.SetKeySource). A first fetch that fails on every SKS is tried again with backoff (OPC 10000-81 E.5: the AutomationComponent retries with vendor-specific logic); until then the groups have no keys, which leaves them without secured messages (§5.4.5.3: PreOperational). When the configuration no longer has the SecurityGroupId, the Puller removes its KeySource from the runtime and closes it. A KeySource it set stays with the SKS it was started on while the group is configured; until it is set, a change of the SKSs begins the first fetch again, and a KeySource that the application sets ends it. The Puller replaces and removes no KeySource but its own.
+Puller supplies the keys of the secured groups of a PubSub runtime that pull them from an SKS (Part 14 §5.4.5.3, Figure 11): for every SecurityGroupId of a WriterGroup, ReaderGroup or DataSetReader with SecurityMode Sign or SignAndEncrypt whose SecurityKeyServices name an SKS with ApplicationType SERVER (the pull model, §6.2.5.4 Table 40), and whose keys the runtime has from no other source, it starts a KeySource on the first SKS that answers and sets it in the runtime (PubSub.SetKeySource). A first fetch that fails on every SKS is tried again with backoff (OPC 10000-81 E.5: the AutomationComponent retries with vendor-specific logic); until then the groups have no keys, which leaves them without secured messages (§5.4.5.3: PreOperational). When the configuration no longer has the SecurityGroupId, the Puller removes its KeySource from the runtime and closes it. It pulls nothing for a SecurityGroupId whose objects name different SKSs (pubsub.Validate): the runtime refuses such a configuration, unless its DefaultSecurityKeyServices are others. A KeySource it set stays with the SKS it was started on while the group is configured; until it is set, a change of the SKSs begins the first fetch again, and a KeySource that the application sets ends it. The Puller replaces and removes no KeySource but its own.
 
 #### func NewPuller
 
@@ -302,7 +304,8 @@ type PullerOptions struct {
 	// value when the first fetch began.
 	Source Config
 	// OnError, if set, is called with the error of a first fetch that
-	// failed on every SKS of a SecurityGroup (before the retry) and,
+	// failed on every SKS of a SecurityGroup (before the retry), with that of a
+	// SecurityGroup whose SecurityKeyServices name several SKSs (once) and,
 	// through Source.OnError when that is not set, with the errors of
 	// the background refreshes. It must not block.
 	OnError func(securityGroupID string, err error)

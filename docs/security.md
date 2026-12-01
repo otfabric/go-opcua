@@ -361,9 +361,11 @@ Add `EnableSecurity(policy, ua.MessageSecurityModeSign)` for the policies opc.ht
 is to have. That enables Sign for them on opc.tcp and opc.wss too; to have
 SignAndEncrypt alone, use opc.tcp or opc.wss instead of opc.https.
 
-Operations that the specification wants over an encrypted channel, whatever encrypts
-it, accept a session on opc.https if its policy is not None and SignAndEncrypt is
-enabled for that policy too. The server knows it from the listener that ends TLS in
+### Encrypted channels
+
+Operations that need an encrypted channel, whatever encrypts it, accept SignAndEncrypt
+on opc.tcp and opc.wss. They accept a session on opc.https if its policy is not None and
+SignAndEncrypt is enabled for that policy too. The server knows it from the listener that ends TLS in
 its own process; a header or a URL says nothing about it. A reverse proxy that ends
 TLS and opens its own TLS connection to the server sees the messages: it has to be
 trusted like the server. The other operations go by the mode.
@@ -377,6 +379,10 @@ trusted like the server. The other operations go by the mode.
 | KeyCredential CreateCredential, GetEncryptingKey, UpdateCredential, DeleteCredential | Part 12 §8.6.3, §8.6.6 to §8.6.8 | encrypted SecureChannel | yes ¹ |
 | GetSecurityKeys | Part 14 §8.3.2 | encryption | yes ¹ |
 | SetSecurityKeys | Part 14 §9.1.3.3 | encryption | yes ¹; not where the SecurityKeyServices of the configuration name the SKS, as the caller is identified by the certificate of its channel |
+| PubSubConfiguration file: Open in each mode, Read, Write, CloseAndUpdate | none in Part 14 §9.1.3.7; this library | encryption | yes ¹ |
+| PubSub configuration Methods (AddConnection, AddWriterGroup, AddReaderGroup, AddDataSetWriter, AddDataSetReader and the others), when an argument has an [inline credential](#inline-credentials) | none in Part 14 §9.1; this library | encryption; without a credential any channel | yes ¹ |
+| UAFX EstablishConnections, when its arguments have an inline credential | none in Part 81 §6.2.4; this library | encryption; without a credential any channel | yes ¹ |
+| UAFX ConnectionManagerConfiguration file, with an inline credential in what is read or written | none in Part 81 F.3; this library | encryption; without a credential any channel | yes ¹ |
 | GetSecurityGroup | none in Part 14 §8.3.3; this library | encryption | yes ¹ |
 | SecurityGroups, folders and push targets of an SKS | Part 14 §8.4.2, §8.4.3, §8.5.2, §8.5.3, §8.6.3, §8.7.2 | signed channel | yes, with the mode Sign |
 | GDS: StartSigningRequest, StartNewKeyPairRequest, FinishRequest | Part 12 §7.9.3 to §7.9.5 | encrypted SecureChannel | yes ¹, for CertificateAuthorityAdmin; not as ApplicationSelfAdmin, which needs the certificate of the channel |
@@ -663,6 +669,73 @@ listed by GetRejectedList.
 - **Alarms.** `PushManagement.Alarms` raises CertificateExpired before a group
   certificate expires and TrustListOutOfDate when a trust list has not been
   updated for `TrustListUpdateFrequency`.
+
+### Inline credentials
+
+The password of a broker may be in the properties of a PubSub configuration. It is better
+kept out of it ([credentials of a broker](pubsub.md#credentials-of-a-broker)); where it is
+in it, it goes over encrypted channels only, and into no event, log or error.
+
+What counts as a credential, at any depth of the arguments of a Method or the structures of
+a file:
+
+- a KeyValuePair whose key contains `password` or `secret`, in upper or lower case, and
+  that has a value that is not null. A user name alone is none, and neither is the null
+  value that the Variables show for a password;
+- a NetworkAddressUrlDataType whose URL has a password in its user information (no
+  transport of this module uses one);
+- a body of an ExtensionObject that the library has no structure for, or of an encoding it
+  does not read, that has the text `password` or `secret` in it.
+
+The properties of a FieldMetaData are none: a Publisher sends them to everybody. OPC UA
+names no Property for a credential, so one under another key, or in a Variable value, is
+not recognised.
+
+- **Server.** A request with one over a channel that is not [encrypted](#encrypted-channels)
+  is `Bad_SecurityModeInsufficient`, and nothing is changed: the PubSub configuration
+  Methods, UAFX EstablishConnections, and the ConnectionManagerConfiguration file. For the
+  latter the channels of all calls of the Session count while it has a handle: what was
+  written over another channel is not applied. The same configuration without a credential
+  works over any channel. The PubSubConfiguration file needs encryption
+  [in any case](#pubsub-configuration-file), as do the KeyCredential Methods and
+  SetSecurityKeys, whose clauses ask for it.
+- **Client.** A refusal of the server comes after the password was on the wire. So the
+  functions of this module refuse before anything is encoded, with
+  `uamethod.ErrNotEncrypted` (`Bad_SecurityModeInsufficient`): `uamethod` (the Call
+  functions and `Method.Call`; UpdateCredential and SetSecurityKeys always), `remote.Client`,
+  `sks.SetSecurityKeys`, `uafx.EstablishConnections` and the runs of a `fxcm.Manager`. They
+  ask the client: `opcua.Client.ChannelEncrypted`. A type that wraps a client, and a
+  `fxcm.Session` of another Dialer, needs that method (`fxcm.EncryptedSession`); without it
+  the channel counts as not encrypted. `opcua.Client.Call` sends what it is given.
+- **Events and logs.** Audit events of Methods, also of refused calls, and the Events of a
+  `fxcm.Observer` have null values for them, and URLs without the password. Arguments that
+  cannot be decoded and may have one are null.
+
+All of it is a policy of this library for the configuration Methods and files: Part 14
+§9.1 and Part 81 §6.2.4 do not ask for encryption.
+
+### PubSub configuration file
+
+The PubSubConfiguration file of a server (Part 14 §9.1.3.7) has the configuration as
+the runtime has it. The inline credentials of a broker, such as the `password` of the
+ConnectionProperties, are in it in clear, as a client that reads the file, changes it and
+writes it back would lose them otherwise.
+
+- **Channel.** Open in each mode, Read, Write and CloseAndUpdate need an [encrypted
+  channel](#encrypted-channels), else `Bad_SecurityModeInsufficient`; nothing turns
+  that off. It is a policy of this library: Part 14 §9.1.3.7.1 defines the access through
+  FileType and does not ask for it. Each call is checked, not Open alone.
+- **Rights.** The RolePermissions of the Methods and `server.WithPubSubAuthorizer` decide
+  who reads and writes, and a handle is of the session that opened it. Encryption does not
+  replace them: to exclude users from reading, set the RolePermissions of Open and Read, or
+  refuse them in the Authorizer.
+- **Close.** A session can close its handle whatever its channel and whatever the Authorizer
+  says now, and its end releases its handles and its reserved ids.
+- **Preferred: no inline credentials.** The ResourceUri of the transport settings lets the
+  transport "look up a configured key from the corresponding
+  KeyCredentialConfigurationType instance" (Part 14 §6.4.2.2.1): `server.WithKeyCredentials`
+  and `server.WithManagedKeyCredentials`. The file then has the ResourceUri alone
+  ([pubsub.md](pubsub.md#credentials-of-a-broker)).
 
 ### PubSub configuration store
 
@@ -1269,7 +1342,7 @@ What needs a Role, with the NodeSets that the library ships:
 
 | Function | Role |
 |---|---|
-| PubSub configuration Methods and the PubSubConfiguration file, and the UAFX connections that configure PubSub for the client | ConfigureAdmin |
+| PubSub configuration Methods and changes through the PubSubConfiguration file, and the UAFX connections that configure PubSub for the client | ConfigureAdmin |
 | SKS: the Methods of SecurityGroups, PubSubKeyPushTargets and their folders | SecurityKeyServerAdmin |
 | SKS: SetSecurityKeys | SecurityKeyServerPush or SecurityKeyServerAdmin |
 | Push certificate management (ServerConfiguration, CertificateGroups, TrustLists) | SecurityAdmin |
@@ -1324,7 +1397,7 @@ An application with an Authorizer of its own does both: the RoleMapper gives its
 | Function | The other Role |
 |---|---|
 | PubSub configuration, SKS administration, SetSecurityKeys | Call in the RolePermissions of the Methods; the Authorizer has to allow the caller |
-| GetSecurityKeys | Call in the RolePermissions of the SecurityGroup (`SecurityGroupConfig.RolePermissions`), and of its Object if that has any: access to the SKS gives the keys of no such group |
+| GetSecurityKeys | Call in the RolePermissions of the SecurityGroup (`SecurityGroupConfig.RolePermissions`), and of its Object if that has any: access to the SKS gives the keys of no such group. The decision is about the SecurityGroup whose keys are handed out: one that is removed, replaced or modified while the Authorizer decides gives none (`KeyService.AuthorizedSecurityKeys`) |
 | Push management, role management | Call in the RolePermissions of the Methods, and `PushManagement.Authorizer`, `RoleManagement.Authorizer`; without an Authorizer it is SecurityAdmin alone |
 | RequestServerStateChange, the KeyCredential Methods | Call in the RolePermissions of the Method, beyond those of the NodeSet |
 | SessionSecurityDiagnosticsArray and the security diagnostics of other sessions; TransactionDiagnostics | Read in the RolePermissions of the Variable |

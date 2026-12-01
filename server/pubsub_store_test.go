@@ -56,7 +56,7 @@ func newPSStore(t *testing.T, backend fxstore.Store, uris []string, opts ...serv
 	require.NoError(t, err)
 	cleanup.Register(t, func() { _ = st.Close() })
 	all := append([]server.Option{server.EndPoint("localhost", 0), server.InsecureNoSecurity(),
-		server.EnableAuthMode(ua.UserTokenTypeAnonymous), testutil.AdminRoles(), server.WithPubSub(nil), server.WithPubSubStore(st)}, opts...)
+		server.EnableAuthMode(ua.UserTokenTypeAnonymous), testutil.AdminRoles(), testutil.Encrypted(), server.WithPubSub(nil), server.WithPubSubStore(st)}, opts...)
 	srv, err := server.New(all...)
 	require.NoError(t, err)
 	for _, u := range uris {
@@ -81,7 +81,7 @@ func (p *psStoreServer) start(t *testing.T) {
 func (p *psStoreServer) call(t *testing.T, fn func(ctx context.Context) ua.StatusCode) ua.StatusCode {
 	t.Helper()
 	p.fn = fn
-	return psCall(t, testutil.NewTestClient(t, p.url), nid(id.Server), psStoreBridge).StatusCode
+	return psCall(t, testutil.NewEncryptedClient(t, p.url), nid(id.Server), psStoreBridge).StatusCode
 }
 
 func (p *psStoreServer) uris() []string {
@@ -211,7 +211,7 @@ func TestPubSubStoreRestart(t *testing.T) {
 	}
 
 	// A Method.
-	r := remote.New(testutil.NewTestClient(t, p.url))
+	r := remote.New(testutil.NewEncryptedClient(t, p.url))
 	conn, err := r.AddConnection(ctx, psConn("M", 1))
 	require.NoError(t, err)
 	_, err = r.AddWriterGroup(ctx, conn, pubsub.WriterGroup("G", 1, time.Second))
@@ -229,7 +229,7 @@ func TestPubSubStoreRestart(t *testing.T) {
 	pds := pubsub.PublishedDataItems("Data", pubsub.Var("x", ua.NewStringNodeID(appNS(), "x"), ua.TypeIDDouble))
 	c2 := psConn("F", 2)
 	c2.WriterGroups = []*ua.WriterGroupDataType{pubsub.WriterGroup("FG", 2, time.Second, pubsub.DataSetWriter("FW", 2, "Data"))}
-	r = remote.New(testutil.NewTestClient(t, p.url))
+	r = remote.New(testutil.NewEncryptedClient(t, p.url))
 	res, err := r.UpdateConfiguration(ctx, &ua.PubSubConfiguration2DataType{PublishedDataSets: []*ua.PublishedDataSetDataType{pds}, Connections: []*ua.PubSubConnectionDataType{c2}},
 		[]*ua.PubSubConfigurationRefDataType{remote.Ref(refAdd, refPDS, 0, 0, 0), remote.Ref(refAdd, refConn, 0, 0, 0), remote.Ref(refAdd, refWG, 0, 0, 0),
 			remote.Ref(refAdd, ua.PubSubConfigurationRefMaskReferenceWriter, 0, 0, 0)}, true)
@@ -286,7 +286,7 @@ func TestPubSubStoreRestart(t *testing.T) {
 	require.True(t, ok)
 
 	// RemoveConnection and Disable of PublishSubscribe.
-	r = remote.New(testutil.NewTestClient(t, p.url))
+	r = remote.New(testutil.NewEncryptedClient(t, p.url))
 	conns, err := r.Connections(ctx)
 	require.NoError(t, err)
 	for _, c := range conns {
@@ -483,7 +483,7 @@ func TestPubSubStoreFailedCommit(t *testing.T) {
 			_, err := rt.AddConnection(psConn("A", 1))
 			return err
 		}))
-		return p, k, remote.New(testutil.NewTestClient(t, p.url)), p.rt.Configuration()
+		return p, k, remote.New(testutil.NewEncryptedClient(t, p.url)), p.rt.Configuration()
 	}
 	// The keys of the update.
 	p, k, r, _ := setup(t)
@@ -519,7 +519,7 @@ func TestPubSubStoreFailedCommit(t *testing.T) {
 	// An unknown outcome is settled, at once or by the next change.
 	f := storetest.NewFaulty(&fxstore.MemoryStore{})
 	p = startPSStore(t, f, nil)
-	r = remote.New(testutil.NewTestClient(t, p.url))
+	r = remote.New(testutil.NewEncryptedClient(t, p.url))
 	for _, faults := range [][]storetest.Fault{{storetest.FailApplied}, {storetest.FailApplied, storetest.FailLost}} {
 		f.FailApply(faults...)
 		_, err = r.AddConnection(ctx, psConn("X", 1))
@@ -584,7 +584,7 @@ func TestPubSubStoreHook(t *testing.T) {
 	old, ok := p.rt.Lookup(pubsub.KindConnection, pubsub.Root, "A")
 	require.True(t, ok)
 	f.FailApply(storetest.FailNotCommitted)
-	r := remote.New(testutil.NewTestClient(t, p.url))
+	r := remote.New(testutil.NewEncryptedClient(t, p.url))
 	m := psConn("A", 9)
 	_, err = r.UpdateConfiguration(ctx, &ua.PubSubConfiguration2DataType{Connections: []*ua.PubSubConnectionDataType{m}},
 		[]*ua.PubSubConfigurationRefDataType{remote.Ref(refModify, refConn, 0, 0, 0)}, true)
@@ -825,7 +825,7 @@ func TestPubSubStoreNamespaceIndex(t *testing.T) {
 	before := p.rt.Configuration()
 	bad := psConn("B", 2)
 	bad.ConnectionProperties = []*ua.KeyValuePair{{Key: &ua.QualifiedName{Name: "Node"}, Value: ua.MustVariant(ua.NewNumericNodeID(99, 1))}}
-	_, err := remote.New(testutil.NewTestClient(t, p.url)).AddConnection(context.Background(), bad)
+	_, err := remote.New(testutil.NewEncryptedClient(t, p.url)).AddConnection(context.Background(), bad)
 	require.ErrorIs(t, err, ua.StatusBadConfigurationError)
 	requireConfig(t, before, p.rt.Configuration())
 	p = p.restart(t, backend, nil)
@@ -836,7 +836,7 @@ func TestPubSubStoreNamespaceIndex(t *testing.T) {
 // without a store and is Bad_NotSupported without PubSub.
 func TestPubSubStoreWithoutStore(t *testing.T) {
 	t.Parallel()
-	srv, _ := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(nil))
+	srv, _ := testutil.NewTestServer(t, testutil.AdminRoles(), testutil.Encrypted(), server.WithPubSub(nil))
 	require.NoError(t, srv.PersistPubSubConfiguration(context.Background()))
 	plain, _ := testutil.NewTestServer(t)
 	require.ErrorIs(t, plain.PersistPubSubConfiguration(context.Background()), ua.StatusBadNotSupported)
@@ -853,7 +853,7 @@ func TestPubSubStoreConcurrent(t *testing.T) {
 	p := startPSStore(t, backend, nil)
 	var wg sync.WaitGroup
 	for i := range 3 {
-		r := remote.New(testutil.NewTestClient(t, p.url))
+		r := remote.New(testutil.NewEncryptedClient(t, p.url))
 		wg.Go(func() {
 			for j := range 5 {
 				name := fmt.Sprintf("M%d-%d", i, j)
@@ -871,7 +871,7 @@ func TestPubSubStoreConcurrent(t *testing.T) {
 		})
 	}
 	for i := range 2 {
-		r := remote.New(testutil.NewTestClient(t, p.url))
+		r := remote.New(testutil.NewEncryptedClient(t, p.url))
 		wg.Go(func() {
 			for j := range 5 {
 				file := &ua.PubSubConfiguration2DataType{Connections: []*ua.PubSubConnectionDataType{psConn(fmt.Sprintf("F%d-%d", i, j), uint16(100+10*i+j))}}
@@ -914,11 +914,11 @@ func TestPubSubStoreConcurrent(t *testing.T) {
 // PubSubConfigurationHook refuses is undone, without a store too.
 func TestPubSubHookRefusesRootDisable(t *testing.T) {
 	t.Parallel()
-	srv, url := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(nil))
+	srv, url := testutil.NewTestServer(t, testutil.AdminRoles(), testutil.Encrypted(), server.WithPubSub(nil))
 	h := &recordingHook{}
 	srv.SetPubSubConfigurationHook(h)
 	h.set(ua.StatusBadInvalidState, false)
-	r := remote.New(testutil.NewTestClient(t, url))
+	r := remote.New(testutil.NewEncryptedClient(t, url))
 	require.ErrorIs(t, r.Disable(context.Background(), nid(id.PublishSubscribe)), ua.StatusBadInvalidState)
 	require.True(t, srv.PubSub().Configuration().Enabled)
 }

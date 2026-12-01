@@ -428,6 +428,11 @@ func New(opts ...Option) (*Server, error) {
 	if len(cfg.pubsubTop.services)+len(cfg.pubsubTop.props) > 0 && cfg.pubsub == nil {
 		return nil, stderrors.New("server: WithPubSubDefaultSecurityKeyServices and WithPubSubConfigurationProperties need WithPubSub")
 	}
+	if cfg.pubsub != nil {
+		if err := checkKeyServiceUses(cfg.pubsub.cfg, cfg.pubsubTop.services); err != nil {
+			return nil, fmt.Errorf("server: WithPubSub with WithPubSubDefaultSecurityKeyServices: %w", err)
+		}
+	}
 	if cfg.keyCredentials != nil && cfg.pubsub == nil {
 		return nil, stderrors.New("server: WithKeyCredentials or WithManagedKeyCredentials needs WithPubSub")
 	}

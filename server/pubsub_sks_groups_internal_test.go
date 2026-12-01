@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	pubsubsec "github.com/otfabric/go-opcua/pubsub/security"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -84,5 +85,44 @@ func TestSKSGroupRestrictions(t *testing.T) {
 func TestSKSCallerWithoutConfiguration(t *testing.T) {
 	h, _ := newPushModel(t)
 	require.Nil(t, h.srv.pubsubConfiguration())
-	require.False(t, isSecurityKeyServer(context.Background(), &ua.PubSubConfigurationDataType{}, nil, "g"))
+	require.Empty(t, securityKeyServer(context.Background(), []string{"urn:sks"}))
+}
+
+// TestSKSGetSecurityKeys_Object: the RolePermissions of the Object of the
+// SecurityGroup are those at the end of the call (OPC 10000-14 §8.3.2), also
+// where the Authorizer sees them change or the Object go.
+func TestSKSGetSecurityKeys_Object(t *testing.T) {
+	var h *SecurityKeyService
+	meanwhile := func() {}
+	ks := pubsubsec.NewKeyService(pubsubsec.WithAuthorizer(func(context.Context, *pubsubsec.Caller, pubsubsec.Operation, string) error {
+		meanwhile()
+		return nil
+	}))
+	srv, err := New(EndPoint("localhost", 0))
+	require.NoError(t, err)
+	cleanup.Register(t, func() { _ = srv.Close() })
+	h, err = srv.EnableSecurityKeyService(ks)
+	require.NoError(t, err)
+	require.NoError(t, ks.AddSecurityGroup(pubsubsec.SecurityGroupConfig{SecurityGroupID: "g", SecurityPolicyURI: pubsubsec.PolicyURIAes128CTR, KeyLifetime: time.Hour}))
+	get := func() ua.StatusCode {
+		out, sc := h.getSecurityKeys(pushCaller(ua.MessageSecurityModeSignAndEncrypt), nil, nil,
+			[]*ua.Variant{ua.MustVariant("g"), ua.MustVariant(uint32(0)), ua.MustVariant(uint32(0))})
+		require.Equal(t, sc == ua.StatusOK, out != nil)
+		return sc
+	}
+	require.Equal(t, ua.StatusOK, get())
+	nid, ok := h.SecurityGroupNodeID("g")
+	require.True(t, ok)
+	restrict := func(role *ua.NodeID) {
+		require.NoError(t, srv.Node(nid).SetAttribute(ua.AttributeIDRolePermissions, &ua.DataValue{Value: ua.MustVariant([]*ua.ExtensionObject{
+			ua.NewExtensionObject(&ua.RolePermissionType{RoleID: role, Permissions: ua.PermissionTypeCall}),
+		})}))
+	}
+	meanwhile = func() { restrict(ua.RoleSecurityAdmin.NodeID()) }
+	require.Equal(t, ua.StatusBadUserAccessDenied, get(), "stricter meanwhile")
+	meanwhile = func() { restrict(ua.RoleAnonymous.NodeID()) }
+	require.Equal(t, ua.StatusBadUserAccessDenied, get(), "stricter before")
+	meanwhile = func() { h.removeGroupNode("g") }
+	require.NoError(t, srv.Node(nid).SetAttribute(ua.AttributeIDRolePermissions, &ua.DataValue{Value: ua.MustVariant([]*ua.ExtensionObject{})}))
+	require.Equal(t, ua.StatusBadNotFound, get(), "removed meanwhile")
 }

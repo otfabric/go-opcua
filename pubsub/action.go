@@ -543,10 +543,11 @@ type actionCallSnap struct {
 
 // actionWriter returns the running Action writer of an Operational group of
 // a connection, with the credentials auth, with a DataSetWriterId: who may use
-// another queue may not use that of the group. p.mu is held.
+// another queue may not use that of the group. A group that a change holds back
+// has none. p.mu is held.
 func actionWriter(c *connection, auth brokerAuth, dswid uint16) *dataSetWriter {
 	for _, g := range c.wgs {
-		if g.state != ua.PubSubStateOperational || g.auth != auth {
+		if g.state != ua.PubSubStateOperational || g.held || g.auth != auth {
 			continue
 		}
 		for _, w := range g.writers {
@@ -564,7 +565,7 @@ func (p *PubSub) snapshotActions(c *connection, auth brokerAuth) actionSnap {
 	var s actionSnap
 	if c.hasPub {
 		for _, g := range c.wgs {
-			if g.state != ua.PubSubStateOperational || g.auth != auth {
+			if g.state != ua.PubSubStateOperational || g.held || g.auth != auth {
 				continue
 			}
 			for _, w := range g.writers {

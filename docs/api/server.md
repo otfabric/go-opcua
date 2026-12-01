@@ -4503,7 +4503,7 @@ cfg may be nil for an empty, enabled runtime that clients configure. The runtime
 func WithPubSubAuthorizer(a PubSubAuthorizer) Option
 ```
 
-WithPubSubAuthorizer restricts the PubSub configuration methods. They have the RolePermissions of AddConnection in the standard NodeSet, which grant Call to ConfigureAdmin: a session needs that Role ([WithRoleMapper](#func-withrolemapper), [WithRoleManagement](#func-withrolemanagement)) and the AccessController (CheckCall) to allow the call. The authorizer decides about the calls that these allow.
+WithPubSubAuthorizer restricts the PubSub configuration methods. They have the RolePermissions of AddConnection in the standard NodeSet, which grant Call to ConfigureAdmin: a session needs that Role ([WithRoleMapper](#func-withrolemapper), [WithRoleManagement](#func-withrolemanagement)) and the AccessController (CheckCall) to allow the call. The authorizer decides about the calls that these allow, but for Close of the PubSubConfiguration file, which releases a handle of the session. Open, Read, Write and CloseAndUpdate of that file need an encrypted channel, too.
 
 Whatever the authorizer, a session that configures a reader must be allowed to write its TargetVariables (CheckWrite and AccessLevel for the Value, CheckWrite and WriteMask for other Attributes), and one that adds published variables must be allowed to read them (CheckRead): Bad\_UserAccessDenied, Bad\_NotWritable otherwise. The runtime writes a target Attribute other than the Value only where its WriteMask allows it.
 
@@ -4790,7 +4790,7 @@ PubSubChange is a change of the PubSub configuration a [PubSubConfigurationHook]
 func (ch *PubSubChange) Unsettled(settled func() bool)
 ```
 
-Unsettled is for a [PubSubConfigurationHook](#type-pubsubconfigurationhook) that accepts the change and does not know whether its durable records have it, or owes them: the WriterGroups of the change do not publish until settled, which the server calls in the PubSub transaction, returns true. A restart then never finds a GroupVersion below one that was published (Part 14 §6.3.1.1.2, Part 4 §7.43).
+Unsettled is for a [PubSubConfigurationHook](#type-pubsubconfigurationhook) that accepts the change and does not know whether its durable records have it, or owes them: the WriterGroups of the change do not publish, and its DataSetReaders do not receive, until settled, which the server calls in the PubSub transaction, returns true. A restart then never finds a GroupVersion below one that was published (Part 14 §6.3.1.1.2, Part 4 §7.43).
 
 ### type PubSubComponentMove
 
@@ -6135,6 +6135,14 @@ func (s *Server) CheckPubSubConfigurationChange() error
 
 CheckPubSubConfigurationChange reports whether the PubSub configuration can be changed, in several steps and back again, for a caller that must know before it begins: the error wraps ErrPubSubVersionExhausted and ua.StatusBadConfigurationError. It is ua.StatusBadNotSupported without PubSub.
 
+#### func (Server) CheckPubSubDisable
+
+```go
+func (s *Server) CheckPubSubDisable(ctx context.Context, comp pubsub.ComponentID) ua.StatusCode
+```
+
+CheckPubSubDisable is [Server.CheckPubSubEnable](#func-server-checkpubsubenable) for the Disable Method of the Status Object of the component comp (OPC 10000-14 §9.1.10.3), for a Method that disables components, such as CloseConnections (OPC 10000-81 §6.2.5).
+
 #### func (Server) CheckPubSubEnable
 
 ```go
@@ -6144,6 +6152,14 @@ func (s *Server) CheckPubSubEnable(ctx context.Context, comp pubsub.ComponentID)
 CheckPubSubEnable makes, for the caller of the Method call in ctx, the checks of a call of the Enable Method of the Status Object of the component comp (OPC 10000-14 §9.1.10): the AccessController, the RolePermissions and AccessRestrictions, the Guards and the [PubSubAuthorizer](#type-pubsubauthorizer). It lets a Method of a companion specification that enables components, such as EstablishConnections (OPC 10000-81 §6.2.4.3.10), do so with the rights of its caller.
 
 It returns Good or the status of the refused call: Bad\_SessionIDInvalid outside a Method call with a session, Bad\_NodeIDUnknown for a component without a node.
+
+#### func (Server) CheckPubSubRemove
+
+```go
+func (s *Server) CheckPubSubRemove(ctx context.Context, comp pubsub.ComponentID) ua.StatusCode
+```
+
+CheckPubSubRemove is [Server.CheckPubSubEnable](#func-server-checkpubsubenable) for the Method that removes the component comp: RemoveConnection, RemoveGroup, RemoveDataSetWriter, RemoveDataSetReader or RemovePublishedDataSet (OPC 10000-14 §9.1.3.5, §9.1.5.5, §9.1.6.5, §9.1.6.11, §9.1.4.5.6), of the Object that has the component.
 
 #### func (Server) CheckWriteValue
 
@@ -6233,7 +6249,7 @@ EnableSecurityKeyPush makes the server a target of SetSecurityKeys (Part 14 §9.
 
 The method only runs over an encrypted channel (§9.1.3.3) and for callers the SKSAuthorizer allows. Unknown groups are Bad\_NotFound, a policy other than the ring's Bad\_SecurityPolicyRejected and keys of the wrong length Bad\_SecurityChecksFailed (as open62541). Call it before Start.
 
-"The OPC UA Client calling this Method shall be the SKS application with the ApplicationUri that matches the ApplicationUri in the SecurityKeyServices parameter of the WriterGroup, ReaderGroup or DataSetReader objects using the SecurityGroupId" (§9.1.3.3): on a server with a PubSub runtime ([WithPubSub](#func-withpubsub)), or with the option [SKSConfiguration](#func-sksconfiguration), the client certificate of the secure channel must be for the ApplicationUri of an element of the SecurityKeyServices of a WriterGroup, ReaderGroup or DataSetReader of the configuration that secures messages with the SecurityGroupId (a DataSetReader without SecurityKeyServices has those of its ReaderGroup, §6.2.9.11, and a group without has the DefaultSecurityKeyServices of the server, §6.2.12.4), else the call is Bad\_UserAccessDenied: also when the configuration has no such object, or none of them names an SKS. Without either there is no configuration to compare with, and the Authorizer alone decides.
+"The OPC UA Client calling this Method shall be the SKS application with the ApplicationUri that matches the ApplicationUri in the SecurityKeyServices parameter of the WriterGroup, ReaderGroup or DataSetReader objects using the SecurityGroupId" (§9.1.3.3): on a server with a PubSub runtime ([WithPubSub](#func-withpubsub)), or with the option [SKSConfiguration](#func-sksconfiguration), the client certificate of the secure channel must be for the ApplicationUri of an element of the SecurityKeyServices of a WriterGroup, ReaderGroup or DataSetReader of the configuration that secures messages with the SecurityGroupId (a DataSetReader without SecurityKeyServices has those of its ReaderGroup, §6.2.9.11, and a group without has the DefaultSecurityKeyServices of the server, §6.2.12.4), else the call is Bad\_UserAccessDenied: also when the configuration has no such object, or none of them names an SKS. Where they name several Security Key Services, which a runtime refuses (pubsub.Validate), it is Bad\_UserAccessDenied too: the keys of one never replace those of another. When the configuration names another SKS than the one that pushed the keys of a KeyRing, the first push of the new one replaces all of them. Without either there is no configuration to compare with, and the Authorizer alone decides.
 
 It creates no nodes, but the namespace DefaultSKSNamespaceURI if the server does not have it, as EnableSecurityKeyService does, whose index the indexes of the namespaces added later follow. With SKSNamespace it creates none.
 
@@ -6314,7 +6330,7 @@ HTTPSCertificate returns the certificate of the DefaultHttpsGroup, the TLS certi
 func (s *Server) HoldPubSubConfiguration() (release func(settled func() bool), err error)
 ```
 
-HoldPubSubConfiguration keeps the WriterGroups that changes add, or whose DataSetWriters they change, from publishing until release is called, for a change of several steps whose durable records are written at its end: the GroupVersions of the steps between are not used, and that of the end is durable before it is published. With a settled function they publish once it returns true, as with [PubSubChange.Unsettled](#func-pubsubchange-unsettled). The other WriterGroups go on. It restores the configuration of [WithPubSubStore](#func-withpubsubstore) first, and returns the error of that; ua.StatusBadNotSupported without PubSub. release must be called outside of the PubSub transaction.
+HoldPubSubConfiguration keeps the WriterGroups that changes add, or whose DataSetWriters they change, from publishing, and the DataSetReaders they add from receiving, until release is called, for a change of several steps whose durable records are written at its end: the GroupVersions of the steps between are not used, and that of the end is durable before it is published. With a settled function they publish once it returns true, as with [PubSubChange.Unsettled](#func-pubsubchange-unsettled). The other components go on. It restores the configuration of [WithPubSubStore](#func-withpubsubstore) first, and returns the error of that; ua.StatusBadNotSupported without PubSub. release must be called outside of the PubSub transaction.
 
 #### func (Server) ImportNodeSetXML
 

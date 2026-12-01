@@ -74,7 +74,7 @@ func testTransportSettingsRejected(t *testing.T, backend *fxstore.MemoryStore) {
 	ctx := context.Background()
 	f := startFlow(t, backend)
 	rt := f.srv.PubSub()
-	r := remote.New(testutil.NewTestClient(t, f.url))
+	r := remote.New(testutil.NewEncryptedClient(t, f.url))
 	ids, err := r.ReserveIDs(ctx, transport.ProfileUDPUADP, 1, 1)
 	require.NoError(t, err)
 	components, before := rt.Components(), rt.Configuration()
@@ -235,7 +235,7 @@ func testTransportSettingsRejected(t *testing.T, backend *fxstore.MemoryStore) {
 	_, err = r.AddConnection(ctx, bad)
 	require.Error(t, err)
 	unchanged("malformed body")
-	r = remote.New(testutil.NewTestClient(t, f.url))
+	r = remote.New(testutil.NewEncryptedClient(t, f.url))
 	_, err = r.UpdateConfiguration(ctx, &ua.PubSubConfiguration2DataType{Connections: []*ua.PubSubConnectionDataType{bad}},
 		[]*ua.PubSubConfigurationRefDataType{remote.Ref(refAdd, refConn, 0, 0, 0)}, true)
 	require.Error(t, err)
@@ -248,7 +248,7 @@ func testTransportSettingsRejected(t *testing.T, backend *fxstore.MemoryStore) {
 		require.Greater(t, d.SequenceNumber, last)
 		last = d.SequenceNumber
 	}
-	other, err := remote.New(testutil.NewTestClient(t, f.url)).ReserveIDs(ctx, transport.ProfileUDPUADP, 1, 1)
+	other, err := remote.New(testutil.NewEncryptedClient(t, f.url)).ReserveIDs(ctx, transport.ProfileUDPUADP, 1, 1)
 	require.NoError(t, err)
 	require.NotEqual(t, ids.WriterGroupIDs, other.WriterGroupIDs)
 	require.NotEqual(t, ids.DataSetWriterIDs, other.DataSetWriterIDs)

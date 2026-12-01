@@ -394,6 +394,8 @@ func TestWithoutSecretProperties(t *testing.T) {
 		{ua.NewExtensionObject(&ua.WriterGroupDataType{GroupProperties: []*ua.KeyValuePair{pair("password", "x")}}), true},
 		{ua.NewExtensionObject(&ua.WriterGroupDataType{Name: "g"}), false},
 		{&ua.ExtensionObject{RawBody: []byte{1}}, true},
+		{ua.NewExtensionObject(&ua.PubSubConnectionDataType{Address: ua.NewExtensionObject(&ua.NetworkAddressURLDataType{URL: "mqtt://u:p@b"})}), true},
+		{ua.NewExtensionObject(&ua.PubSubConnectionDataType{Address: ua.NewExtensionObject(&ua.NetworkAddressURLDataType{URL: "mqtt://b"})}), false},
 		{&ua.ExtensionObject{}, false},
 	} {
 		got := withoutSecretProperties([]*ua.Variant{ua.MustVariant(tc.v)})

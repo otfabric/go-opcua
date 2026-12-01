@@ -17,6 +17,9 @@ Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
 - `uacp.Conn.PeerCertificates`: the certificates of the TLS peer of an opc.wss connection.
 - `opcua.VerifyServerHostName`: the server certificate has to name the host of the endpoint URL (OPC 10000-4 §6.1.3).
 - `server.Server.UpdateValue`: a Method writes a part of a value with the rights of its caller, without undoing the write of another part.
+- `server.Server.CheckPubSubDisable` and `CheckPubSubRemove`.
+- `opcua.Client.ChannelEncrypted`, `uamethod.ErrNotEncrypted` and `fxcm.EncryptedSession`.
+- `security.KeyRing.ReplaceKeys`, `security.KeyService.AuthorizedSecurityKeys` and `pubsub.WithDefaultSecurityKeyServices`.
 
 ### Changed
 
@@ -57,6 +60,10 @@ Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
 - UAFX: the ConnectionManagerLog has one record for each set a call names and its result, and one for all the elements that are no set, instead of one for every element.
 - UAFX: the GetRecords Method of an AutomationComponentLog and of the ConnectionManagerLog is for the Roles SecurityAdmin, ConfigureAdmin and ConnectionAdmin (OPC 10000-26 §5.11), unless the application gives it RolePermissions.
 - UAFX: for a ServerAddress or SecurityKeyServer without a ServerUri the sessions of `fxcm.ClientDialer` go to the host of the Address, whatever host GetEndpoints names, and over a secured channel the certificate of the server has to be for it (`Bad_CertificateHostNameInvalid`). Its `Options`, `opcua.InsecureNoSecurity` among them, no longer make the channel less secure than the SecurityMode of the ServerAddress asks for.
+- The PubSubConfiguration file needs an encrypted channel for Open in each mode, Read, Write and CloseAndUpdate (`Bad_SecurityModeInsufficient` otherwise): the inline credentials of a broker are in it in clear, so that a round trip keeps them. opc.https counts where it does for the other operations that need encryption. The channel of each call counts, not that of Open. This is a policy of the library: Part 14 §9.1.3.7.1 defines the access through FileType and does not ask for it. There is no option to turn it off. RolePermissions and `WithPubSubAuthorizer` apply as before, but the Authorizer is not asked for Close, so that a handle can be released when the rights are gone.
+- A PubSub configuration whose objects name different Security Key Services for the same SecurityGroupId is refused: `pubsub.Validate`, `pubsub.New` and every change of a runtime, the configuration Methods and CloseAndUpdate (`Bad_ConfigurationError`), UAFX EstablishConnections, and a stored configuration, with which a server does not start. Objects that name the same one share the SecurityGroup as before: redundant sets in any order, inherited and default SecurityKeyServices count ([docs/pubsub.md](docs/pubsub.md#one-sks-for-a-securitygroupid)). It is a safeguard of this implementation, which has keys by SecurityGroupId alone; Part 14 §6.2.5.4 tells SecurityGroups apart by SecurityGroupId and SKS ApplicationUri.
+- [Inline credentials](docs/security.md#inline-credentials) of a PubSub configuration, such as the password of a broker, need an encrypted channel: the PubSub configuration Methods, UAFX EstablishConnections and the ConnectionManagerConfiguration file answer `Bad_SecurityModeInsufficient` otherwise; without a credential they work over any channel as before. The client functions (`uamethod`, `remote.Client`, `sks.SetSecurityKeys`, `uafx.EstablishConnections`, `fxcm.Manager`) refuse before they send anything (`uamethod.ErrNotEncrypted`), with UpdateCredential and SetSecurityKeys too. A `uamethod.Caller` or `fxcm.Session` without the method `ChannelEncrypted` counts as not encrypted.
+- UAFX CloseConnections needs, for the PubSub components it disables or removes, the rights of their Disable and Remove Methods, and checks them, and the ControlAuthorizer, for all endpoints of the call before it changes anything ([docs/uafx.md](docs/uafx.md#rights-of-closeconnections)). It is a policy of the library, not a rule of Part 81. The CleanupTimeout, aborted calls and the recovery after a restart need none.
 
 ### Fixed
 
@@ -72,6 +79,12 @@ Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
 - UAFX: an operation of `fxcm.Manager` that waits for the session another one dials ends with its own context, and dials itself when the dial failed only because the other one ended.
 - UAFX: the client functions find the Methods and LogObjects of a server that pages its Browse results.
 - Writes of elements of one array, by Write with an IndexRange and by the SetConfigurationDataCmd of EstablishConnections, do not undo each other.
+- SetSecurityKeys: the keys of one Security Key Service no longer mix with or replace those of another for the same SecurityGroupId. When the configuration names another one, its first push replaces the whole list.
+- GetSecurityKeys: the decision and the keys are of the same SecurityGroup. One that is removed, replaced or modified while the Authorizer decides gives no keys (`Bad_UserAccessDenied`, `Bad_NotFound`), and an unknown SecurityGroup is `Bad_NotFound` in `KeyService.Authorize` too.
+- CloseAndUpdate: the elements for SecurityGroups and push targets need what a call of their Method on its Object does, in folders below the root folder as well: its RolePermissions, AccessRestrictions, AccessController and Guards.
+- A change of the PubSub configuration that is refused and undone delivers nothing to the targets of the DataSetReaders it added, and its Responders execute no Action requests: they wait until the change stands, as its WriterGroups do.
+- Inline credentials are null in the audit events of the UAFX Methods, of the calls of a ConnectionManager and in the Events of an `fxcm.Observer`, at any depth in those of the PubSub Methods, also of refused calls. The password in the URL of a broker is not in errors, logs, the Variable Url and discovery announcements.
+- `GetEndpoints`, `FindServers`, `FindServersOnNetwork` and `DiscoverServers` with one slice of options may be called at the same time: they wrote to its spare capacity.
 
 ---
 

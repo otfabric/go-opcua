@@ -175,10 +175,10 @@ func TestPubSub_ActionMethodServerResponder(t *testing.T) {
 func TestPubSub_ActionConfigurationFile(t *testing.T) {
 	parallel(t)
 	respURL, reqURL := psUDPURL(t), psUDPURL(t)
-	srv, url := newServer(t, testutil.AdminRoles(), server.WithPubSub(nil))
+	srv, url := newServer(t, testutil.AdminRoles(), testutil.Encrypted(), server.WithPubSub(nil))
 	f := testutil.AddFixture(t, srv)
 	ctx := context.Background()
-	r := remote.New(newClient(t, url))
+	r := remote.New(testutil.NewEncryptedClient(t, url))
 
 	ids, err := r.ReserveIDs(ctx, transport.ProfileUDPUADP, 1, 1)
 	require.NoError(t, err)

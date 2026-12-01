@@ -256,7 +256,10 @@ The PubSub commands and the writes run with the session of the caller, as
 the PubSubConfiguration Methods and the Write service would for that
 session: the `AccessController`, the AccessRestrictions of the Method
 nodes, the `PubSubAuthorizer` and the access levels apply; the server has
-no privileged path. EnableCommunicationCmd needs, for each component that is
+no privileged path. A request with an [inline credential](security.md#inline-credentials),
+such as the password of a broker, is `Bad_SecurityModeInsufficient` on a channel that is not
+encrypted; the `uafx` client and the `fxcm` Manager do not send it there. That is a policy of
+this library. EnableCommunicationCmd needs, for each component that is
 not enabled yet, the rights of its Enable Method. A refused write is
 `Bad_UserAccessDenied`.
 
@@ -416,7 +419,38 @@ earliest.
 A server that audits reports an AuditUpdateMethodResultEventType event for
 each call of EstablishConnections and CloseConnections (§6.2.4.2, §6.2.5.1, §8.4), with the
 AutomationComponent as its SourceNode and the SourceName `Attribute/Call`
-(OPC 10000-5 §6.4.27).
+(OPC 10000-5 §6.4.27). [Inline credentials](security.md#inline-credentials) in the
+InputArguments are null.
+
+### Rights of CloseConnections
+
+CloseConnections changes PubSub with the rights of its caller, as the Methods of OPC
+10000-14 §9.1 would. For each endpoint the caller needs, before anything changes:
+
+- for the DataSetReader and DataSetWriter of the endpoint, the rights of the Disable Method
+  of their Status, unless another endpoint keeps them enabled;
+- with Remove, the rights of the Methods that remove what EstablishConnections calls
+  created and the endpoint owns: RemoveDataSetReader, RemoveDataSetWriter, and RemoveGroup,
+  RemoveConnection and RemovePublishedDataSet for what goes once nothing uses it, also
+  when something still does. What the endpoint does not own is not removed, whatever the
+  rights;
+- with Remove, the decision of the `ControlAuthorizer` for each ControlGroup it controls.
+
+These are the AccessController, the RolePermissions (ConfigureAdmin, with the NodeSet of
+the library) and AccessRestrictions, the OperationGuards and the `PubSubAuthorizer`
+(`server.Server.CheckPubSubDisable`, `CheckPubSubRemove`), beside those of the Method
+itself. A refused endpoint has `Bad_UserAccessDenied`, or the status of the check, as its
+result, and nothing of it changes: its components, its record in the Store, its
+reservations and its ControlGroups. The checks of all endpoints of a call come before the
+first change; a refused one does not hold back the others. An endpoint without PubSub
+components needs none of these rights.
+
+What the server closes by itself has no caller and needs none: an endpoint whose
+CleanupTimeout expired, an aborted EstablishConnections, and a removal it completes after a
+restart.
+
+This is the policy of this library and no rule of Part 81: §6.2.5.1 recommends the Role
+ConnectionAdmin for the Method and says nothing of the rights of Part 14.
 
 ### Verification
 
@@ -501,10 +535,13 @@ but not for others. EstablishConnections and CloseConnections themselves,
 which §6.2.4.1 and §6.2.5.1 also recommend restricting to ConnectionAdmin,
 stay with the `AccessController` and RolePermissions, as in v1.37.0: the
 Methods of the NodeSet have no RolePermissions of their own, so a client
-without ConnectionAdmin can create, close and remove
-ConnectionEndpoints that control no ControlGroups. What they configure in
-PubSub needs the Role ConfigureAdmin, as if the client called the PubSub
-Methods (RolePermissions, from v1.43.0): the RoleMapper gives it. A deployment
+without ConnectionAdmin can call them for
+ConnectionEndpoints that control no ControlGroups. What they configure,
+disable and remove in
+PubSub needs the Role ConfigureAdmin, or what the RolePermissions and the
+`PubSubAuthorizer` have instead, as if the client called the PubSub
+Methods (from v1.43.0 what is configured, from v1.45.0 what is closed, see
+[below](#rights-of-closeconnections)): the RoleMapper gives it. A deployment
 that restricts connections further sets RolePermissions on the Methods or
 `server.WithAccessController`.
 
@@ -1240,6 +1277,14 @@ the call counters of §6.7.2. Every request of a run carries the AuditEntryId
 `fxcm:<set>:run:<n>`, every EstablishConnections and CloseConnections call
 its own, `fxcm:<set>:run:<n>:call:<n>` (§6.7.3.2; [Audit events of the
 calls](#audit-events-of-the-calls)).
+
+The Manager sends a configuration with an [inline
+credential](security.md#inline-credentials) over an encrypted channel only. A `Session` tells
+it with `ChannelEncrypted` (`EncryptedSession`, which those of `ClientDialer` are); with
+another one, and over a channel that is not encrypted, the endpoints fail with
+`Bad_SecurityModeInsufficient` before anything is stored or sent. The records of a
+Store keep what was sent in clear: protect them as the
+configuration itself.
 
 | Action | What the run does |
 |---|---|
@@ -2183,10 +2228,12 @@ CommandMask, the AssetVerifications, the ConnectionEndpointConfigurations,
 the ReserveCommunicationIds and the CommunicationConfigurations (§6.2.4.2),
 CloseConnections the NodeIds of the endpoints and Remove (§6.2.5.1). The keys
 of a SecurityGroup are in no call of the Manager: the AutomationComponents
-pull them from the SKS. What the application puts in the values of the
-ConfigurationData or in the properties of the PubSub configuration is in the
-events, as it is in those of the AutomationComponent (§6.2.4.2): OPC 10000-5
-§6.4.27 and §6.4.37 have no exception for an argument. An
+pull them from the SKS. The [inline credentials](security.md#inline-credentials) of
+the PubSub configuration, such as the password of a broker, are null in the events, as
+they are in those of the AutomationComponent (§6.2.4.2) and in the `Event.InputArguments`
+of an Observer: OPC 10000-5 §6.4.27 and §6.4.37 have no exception for an argument, but
+who may read audit events need not have them. The other values of the ConfigurationData
+and of the properties are in the events. An
 `EventAccessController` decides which sessions receive audit events. The
 AddSecurityGroup and RemoveSecurityGroup calls to the SKS (no keys in their
 arguments) carry the AuditEntryId of the run and have no event here.
@@ -2231,6 +2278,12 @@ authorized to modify the configuration"), so a right revoked after Open
 is `Bad_UserAccessDenied`; the handle is closed and nothing changes. It
 returns ChangesApplied (Table F.39), a result per operation and the
 ConnectionConfigurationSet Objects. A file holds at most 16 MiB.
+
+With an [inline credential](security.md#inline-credentials) in the sets, the file needs an
+encrypted channel, else `Bad_SecurityModeInsufficient`: Open for reading and Read for a
+caller that gets the values, and CloseAndUpdate, when one of the Session's Writes or
+CloseAndUpdate itself came over another channel. Without one any channel will do. It is a
+policy of this library.
 
 - RequireCompleteUpdate FALSE: the operations that fail are dropped, the
   others applied. ChangesApplied is TRUE when one or more were applied,

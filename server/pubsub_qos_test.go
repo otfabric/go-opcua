@@ -79,7 +79,7 @@ func startFlow(t *testing.T, backend *fxstore.MemoryStore) *flowServer {
 		p := startPSStore(t, backend, nil, opt)
 		f.srv, f.url, f.call = p.srv, p.url, p.call
 	} else {
-		b := newBridgeServer(t, opt)
+		b := newBridgeServer(t, opt, testutil.Encrypted())
 		f.srv, f.url, f.call = b.srv, b.url, b.call
 	}
 	url := pubsubUDPURL(t)
@@ -120,7 +120,7 @@ func testPubSubQosRejected(t *testing.T, backend *fxstore.MemoryStore) {
 	ctx := context.Background()
 	f := startFlow(t, backend)
 	rt := f.srv.PubSub()
-	r := remote.New(testutil.NewTestClient(t, f.url))
+	r := remote.New(testutil.NewEncryptedClient(t, f.url))
 	ids, err := r.ReserveIDs(ctx, transport.ProfileUDPUADP, 1, 1)
 	require.NoError(t, err)
 	components, before := rt.Components(), encodedConfig(t, rt.Configuration())
@@ -285,7 +285,7 @@ func testPubSubQosRejected(t *testing.T, backend *fxstore.MemoryStore) {
 
 	// The ids are still reserved: another session gets others, and this one
 	// can use them.
-	other, err := remote.New(testutil.NewTestClient(t, f.url)).ReserveIDs(ctx, transport.ProfileUDPUADP, 1, 1)
+	other, err := remote.New(testutil.NewEncryptedClient(t, f.url)).ReserveIDs(ctx, transport.ProfileUDPUADP, 1, 1)
 	require.NoError(t, err)
 	require.NotEqual(t, ids.WriterGroupIDs, other.WriterGroupIDs)
 	require.NotEqual(t, ids.DataSetWriterIDs, other.DataSetWriterIDs)

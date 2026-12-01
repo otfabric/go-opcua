@@ -13,8 +13,10 @@ import (
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
+	"github.com/otfabric/go-opcua/internal/testutil/skscases"
 	"github.com/otfabric/go-opcua/internal/testutil/testpki"
 	"github.com/otfabric/go-opcua/pubsub"
+	"github.com/otfabric/go-opcua/pubsub/remote"
 	"github.com/otfabric/go-opcua/pubsub/security"
 	"github.com/otfabric/go-opcua/pubsub/sks"
 	"github.com/otfabric/go-opcua/server"
@@ -380,4 +382,37 @@ func TestPubSub_SecurityKeyPushPublisher(t *testing.T) {
 	st, err = sub.Status(psComponent(t, sub, pubsub.KindConnection, "sub"))
 	require.NoError(t, err)
 	require.Zero(t, st.Counters.DecodeErrors, "last error: %v", st.LastError)
+}
+
+// TestPubSub_SecurityKeyServices: the groups and DataSetReaders of several
+// connections share a SecurityGroup of one Security Key Service ("The combination of
+// SecurityGroupId and SKS ApplicationUri is the unique key for a SecurityGroup in a
+// PubSub application", OPC 10000-14 §6.2.5.4). What this library refuses beyond the
+// specification is one SecurityGroupId under two of them, whose keys it cannot keep
+// apart.
+func TestPubSub_SecurityKeyServices(t *testing.T) {
+	parallel(t)
+	ctx := context.Background()
+	srv, url := newServer(t, testutil.AdminRoles(), testutil.Encrypted(), server.WithPubSub(nil))
+	r := remote.New(testutil.NewEncryptedClient(t, url))
+	conn := func(i uint16, uri string) *ua.PubSubConnectionDataType {
+		secure := func(g *ua.ReaderGroupDataType) *ua.ReaderGroupDataType {
+			g.SecurityMode, g.SecurityGroupID = ua.MessageSecurityModeSignAndEncrypt, "line"
+			g.SecurityKeyServices = []*ua.EndpointDescription{skscases.Pull(uri)}
+			return g
+		}
+		w := pubsub.Secure(pubsub.WriterGroup("w", i, time.Hour), ua.MessageSecurityModeSignAndEncrypt, "line")
+		w.SecurityKeyServices = []*ua.EndpointDescription{skscases.Pull(uri)}
+		c := pubsub.AttachWriterGroups(pubsub.UDPConnection(fmt.Sprint("c", i), "opc.udp://127.0.0.1:0", i), w)
+		return pubsub.AttachReaderGroups(c, secure(pubsub.ReaderGroup("r1")), secure(pubsub.ReaderGroup("r2")))
+	}
+	for i := range uint16(2) {
+		_, err := r.AddConnection(ctx, conn(i+1, "urn:sks"))
+		require.NoError(t, err)
+	}
+	before := srv.PubSub().Configuration()
+	require.Len(t, before.Connections, 2)
+	_, err := r.AddConnection(ctx, conn(3, "urn:sks:other"))
+	require.ErrorIs(t, err, ua.StatusBadConfigurationError)
+	require.Equal(t, before, srv.PubSub().Configuration())
 }

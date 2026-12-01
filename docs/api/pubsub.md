@@ -409,6 +409,8 @@ func Validate(cfg *ua.PubSubConfigurationDataType) error
 
 Validate checks a PubSub configuration and returns the first problem as a [\*ConfigError](#type-configerror). A configuration that passes can still fail at run time, for example when its transport cannot be opened.
 
+It refuses a SecurityGroupId that WriterGroups, ReaderGroups or DataSetReaders use with the SecurityKeyServices of different Security Key Services, whatever KeySources the runtime has: a safeguard of this implementation, which has the keys of a SecurityGroup by the SecurityGroupId alone, and no rule of Part 14, whose "unique key for a SecurityGroup" has the ApplicationUri of the SKS too (§6.2.5.4). Objects that name the same SKS, or none, share a SecurityGroup. The DefaultSecurityKeyServices are not part of cfg ([WithDefaultSecurityKeyServices](#func-withdefaultsecuritykeyservices)).
+
 ### func WithGroupLayout
 
 ```go
@@ -613,7 +615,7 @@ type Change struct {
 }
 ```
 
-Change is a change of the configuration that is in progress. While there is one, the WriterGroups it adds and those whose DataSetWriters it changes do not publish and are not announced, and what it changes does not use their GroupVersions: a change that is undone before it ends leaves them as they were. The other components go on.
+Change is a change of the configuration that is in progress. While there is one, the WriterGroups it adds and those whose DataSetWriters it changes do not publish, are not announced and execute no Action requests, and what it changes does not use their GroupVersions: a change that is undone before it ends leaves them as they were. The DataSetReaders it adds, also in place of those it changes, stay PreOperational and do not subscribe: one that is undone delivers nothing to their targets. The other components go on.
 
 A Change is for one that changes its configuration in several steps, or that may have to undo it, as the server does that stores it first.
 
@@ -623,7 +625,7 @@ A Change is for one that changes its configuration in several steps, or that may
 func (c *Change) End(publish bool)
 ```
 
-End ends the change. With publish the WriterGroups it held back publish, with the GroupVersion they have now. Without, they stay held back until a later change ends with publish: the caller does not know yet whether the configuration is the one that stands. End does nothing the second time.
+End ends the change. With publish the WriterGroups it held back publish, with the GroupVersion they have now, and the DataSetReaders it held back subscribe. Without, they stay held back until a later change ends with publish: the caller does not know yet whether the configuration is the one that stands. End does nothing the second time.
 
 #### func (Change) Holds
 
@@ -631,7 +633,7 @@ End ends the change. With publish the WriterGroups it held back publish, with th
 func (c *Change) Holds() bool
 ```
 
-Holds reports whether WriterGroups are held back, by this change or one before it that ended without publishing.
+Holds reports whether WriterGroups or DataSetReaders are held back, by this change or one before it that ended without publishing.
 
 ### type ComponentID
 
@@ -1420,6 +1422,14 @@ func WithDefaultPublisherID(id uint64) Option
 ```
 
 WithDefaultPublisherID sets the default PublisherId of the application (Part 14 §6.2.7.1): that of its ApplicationInformation, Publisher Endpoints and PubSubConnection announcements (§7.2.4.6.2), and of the PubSubConnections with WriterGroups that have no PublisherId, in whose configuration it then is. With 0 the runtime creates one: the first 6 bytes are the MAC address of a network interface, the others are random, and all are without a globally unique MAC address. It lasts as long as the runtime.
+
+#### func WithDefaultSecurityKeyServices
+
+```go
+func WithDefaultSecurityKeyServices(f func() []*ua.EndpointDescription) Option
+```
+
+WithDefaultSecurityKeyServices sets the DefaultSecurityKeyServices of the configuration (Part 14 §6.2.12.4), those of the groups and DataSetReaders that have none, for the check that one SecurityGroupId has one Security Key Service (see [Validate](#func-validate)). f is called with the locks of the runtime held: it must not call the runtime. The server sets it to its own; an sks.Puller on a runtime without a server has PullerOptions.DefaultSecurityKeyServices, which should be the same.
 
 #### func WithDiagnosticsLevel
 

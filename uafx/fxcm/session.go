@@ -87,6 +87,16 @@ type IdentifiedSession interface {
 	ServerIdentity() ServerIdentity
 }
 
+// EncryptedSession is a Session that knows whether its channel is encrypted
+// (opcua.Client.ChannelEncrypted). The sessions of ClientDialer are. The Manager sends
+// a configuration with a credential, such as the password of a broker, over such a
+// Session only, and only while it is: with another Session the connections fail with
+// Bad_SecurityModeInsufficient before anything is sent.
+type EncryptedSession interface {
+	Session
+	ChannelEncrypted() bool
+}
+
 // ClientDialer is the default Dialer: GetEndpoints on the Address, the
 // endpoint opcua.SelectEndpoint selects for the SecurityMode and
 // SecurityPolicyUri (§13.2.1), a check of the ServerUri against the
@@ -250,6 +260,9 @@ func (s *clientSession) TranslateBrowsePaths(ctx context.Context, req *ua.Transl
 func (s *clientSession) Call(ctx context.Context, req *ua.CallMethodRequest) (*ua.CallMethodResult, error) {
 	return s.c.Call(ctx, req)
 }
+
+// ChannelEncrypted implements EncryptedSession.
+func (s *clientSession) ChannelEncrypted() bool { return s.c.ChannelEncrypted() }
 
 func (s *clientSession) Close(ctx context.Context) error { return s.c.Close(ctx) }
 

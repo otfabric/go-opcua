@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -37,7 +38,7 @@ func TestChaosPubSubConfigurationFile(t *testing.T) {
 	wd := newWatchdog(t)
 	udp := func() string { return fmt.Sprintf("opc.udp://127.0.0.1:%d", testport.UDP(t)) }
 	action := pubsub.PublishedActions("Calc", []pubsub.Field{{Name: "A", Type: ua.TypeIDInt32}}, nil, pubsub.ActionTargetOf(1, "Run"))
-	srv, surl := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(pubsub.NewConfiguration([]*ua.PublishedDataSetDataType{action},
+	srv, surl := testutil.NewTestServer(t, testutil.AdminRoles(), testutil.Encrypted(), server.WithPubSub(pubsub.NewConfiguration([]*ua.PublishedDataSetDataType{action},
 		pubsub.AttachWriterGroups(pubsub.UDPConnection("Base", udp(), uint16(1)),
 			pubsub.WriterGroup("Actions", 1, 100*time.Millisecond, pubsub.DataSetWriter("CalcWriter", 1, "Calc"))))))
 	rt := srv.PubSub()
@@ -57,6 +58,7 @@ func TestChaosPubSubConfigurationFile(t *testing.T) {
 	deadline := time.Now().Add(chaosDuration(t))
 	const workers = 5
 	var sink errSink
+	secure := testutil.EncryptedClient(t, surl)
 	var wg sync.WaitGroup
 	var applied, refused atomic.Int64
 	for g := range workers {
@@ -68,7 +70,7 @@ func TestChaosPubSubConfigurationFile(t *testing.T) {
 				err := wd.do("configuration file", func() error {
 					ctx, cancel := opCtx()
 					defer cancel()
-					c, err := opcua.NewClient(surl, opcua.InsecureNoSecurity(), opcua.AutoReconnect(false))
+					c, err := opcua.NewClient(surl, append(slices.Clone(secure), opcua.AutoReconnect(false))...)
 					if err != nil {
 						return err
 					}
@@ -161,7 +163,7 @@ func TestChaosPubSubConfigurationFile(t *testing.T) {
 	t.Logf("updates applied %d, refused %d", applied.Load(), refused.Load())
 
 	// After the storm a valid update applies, whatever the workers did.
-	fr := remote.New(testutil.NewTestClient(t, surl))
+	fr := remote.New(testutil.NewEncryptedClient(t, surl))
 	fc := pubsub.UDPConnection("Final", connURL, uint16(99))
 	fc.WriterGroups = []*ua.WriterGroupDataType{pubsub.WriterGroup("FinalGroup", 0, 100*time.Millisecond)}
 	ures, err := fr.UpdateConfiguration(context.Background(), &ua.PubSubConfiguration2DataType{Connections: []*ua.PubSubConnectionDataType{fc}},
@@ -179,14 +181,14 @@ func TestChaosPubSubConfigurationFile(t *testing.T) {
 	// The runtime took only valid configurations, and the file shows it.
 	final := rt.Configuration()
 	require.NoError(t, pubsub.Validate(final))
-	got, err := remote.New(testutil.NewTestClient(t, surl)).ReadConfiguration(context.Background())
+	got, err := remote.New(testutil.NewEncryptedClient(t, surl)).ReadConfiguration(context.Background())
 	require.NoError(t, err)
 	require.Len(t, got.Connections, len(final.Connections))
 	require.Len(t, got.PublishedDataSets, len(final.PublishedDataSets))
 
 	// All sessions are closed: their handles are freed, so a writer gets
 	// exclusive access.
-	c := testutil.NewTestClient(t, surl)
+	c := testutil.NewEncryptedClient(t, surl)
 	res, err := c.Call(context.Background(), &ua.CallMethodRequest{ObjectID: remote.PubSubConfiguration,
 		MethodID:       ua.NewNumericNodeID(0, id.PublishSubscribePubSubConfigurationOpen),
 		InputArguments: []*ua.Variant{ua.MustVariant(byte(0x06))}})

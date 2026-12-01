@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/channelsec"
+	"github.com/otfabric/go-opcua/internal/credentials"
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
@@ -20,6 +22,7 @@ import (
 	"github.com/otfabric/go-opcua/uafx/fxacid"
 	"github.com/otfabric/go-opcua/uafx/fxdataid"
 	"github.com/otfabric/go-opcua/uafx/fxstore"
+	"github.com/otfabric/go-opcua/uafx/internal/fxredact"
 )
 
 // endpointCommands are the commands that work on
@@ -47,6 +50,12 @@ func (c *Connections) establish(ctx context.Context, ac *automationComponent, ar
 	if err != nil {
 		c.log.Debug("uafx: EstablishConnections arguments", "error", err)
 		return nil, server.ArgumentStatus(ctx, err)
+	}
+	if credentials.In(req) && !channelEncrypted(ctx) {
+		// The password of a broker, for example. Part 81 Table 9 has no such
+		// result; it is a policy of this library, as for the configuration
+		// Methods of Part 14.
+		return nil, ua.StatusBadSecurityModeInsufficient
 	}
 	if sc := c.checkArguments(ctx, req); sc != ua.StatusOK {
 		return nil, sc
@@ -84,6 +93,13 @@ func (c *Connections) establish(ctx context.Context, ac *automationComponent, ar
 	}
 	c.refreshAll()
 	return out, status
+}
+
+// channelEncrypted reports whether the Method call of ctx came over an encrypted
+// channel.
+func channelEncrypted(ctx context.Context) bool {
+	mc, ok := server.MethodCallerFromContext(ctx)
+	return ok && channelsec.Encrypted(ctx, mc.SecurityMode)
 }
 
 // The positions of the input arguments of EstablishConnections (Part 81
@@ -1839,7 +1855,7 @@ func (c *Connections) inputsTaken(e *endpoint) bool {
 
 // auditCall reports an AuditUpdateMethodResultEventType event for a call of
 // EstablishConnections or CloseConnections when the server audits (Part 81
-// §6.2.4.2, §6.2.5.1, §8.4).
+// §6.2.4.2, §6.2.5.1, §8.4), without the credentials of its arguments.
 func (c *Connections) auditCall(ctx context.Context, ac *automationComponent, method *ua.NodeID, args, out []*ua.Variant, sc ua.StatusCode) {
 	if !c.srv.Auditing() {
 		return
@@ -1864,7 +1880,7 @@ func (c *Connections) auditCall(ctx context.Context, ac *automationComponent, me
 	fields := map[string]*ua.Variant{
 		"Status":          ua.MustVariant(ok),
 		"MethodId":        ua.MustVariant(method),
-		"InputArguments":  ua.MustVariant(variants(args)),
+		"InputArguments":  ua.MustVariant(variants(fxredact.Establish(args, c.ns.Data))),
 		"OutputArguments": ua.MustVariant(variants(out)),
 		"StatusCodeId":    ua.MustVariant(sc),
 	}

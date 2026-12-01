@@ -55,6 +55,9 @@ type pubsubState struct {
 	owner atomic.Pointer[pubsubOwnerBox]
 	// top are the top-level fields of the configuration, replaced in txn.
 	top atomic.Pointer[pubsubTop]
+	// coming are those of the configuration the runtime is brought to
+	// (withKeyServices), nil for top.
+	coming atomic.Pointer[pubsubTop]
 	// version is the ConfigurationVersion of the configuration, 0 before there
 	// is one, written in txn.
 	version atomic.Uint32
@@ -132,7 +135,9 @@ type PubSubAuthorizer func(ctx context.Context, caller *MethodCaller, method str
 // the RolePermissions of AddConnection in the standard NodeSet, which grant
 // Call to ConfigureAdmin: a session needs that Role ([WithRoleMapper],
 // [WithRoleManagement]) and the AccessController (CheckCall) to allow the call.
-// The authorizer decides about the calls that these allow.
+// The authorizer decides about the calls that these allow, but for Close of the
+// PubSubConfiguration file, which releases a handle of the session. Open, Read,
+// Write and CloseAndUpdate of that file need an encrypted channel, too.
 //
 // Whatever the authorizer, a session that configures a reader must be
 // allowed to write its TargetVariables (CheckWrite and AccessLevel for the
@@ -216,7 +221,8 @@ func (s *Server) PubSub() *pubsub.PubSub {
 		if k := s.cfg.keyCredentials; k != nil {
 			opts = append(opts, pubsub.WithKeyCredentials(s.KeyCredentials))
 		}
-		s.ps.rt, s.ps.err = pubsub.New(s.cfg.pubsub.cfg, append(opts, s.cfg.pubsub.opts...)...)
+		s.ps.rt, s.ps.err = pubsub.New(s.cfg.pubsub.cfg, append(append(opts, s.cfg.pubsub.opts...),
+			pubsub.WithDefaultSecurityKeyServices(s.checkedKeyServices))...)
 	})
 	return s.ps.rt
 }

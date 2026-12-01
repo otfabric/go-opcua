@@ -7,9 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/credentials"
 	"github.com/otfabric/go-opcua/internal/methodargs"
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/pubsub/transport"
@@ -423,10 +423,7 @@ func redactProperties(props []*ua.KeyValuePair) []*ua.KeyValuePair {
 	return out
 }
 
-func isSecretProperty(name string) bool {
-	n := strings.ToLower(name)
-	return strings.Contains(n, "password") || strings.Contains(n, "secret")
-}
+func isSecretProperty(name string) bool { return credentials.Key(name) }
 
 func eo(v any) *ua.ExtensionObject {
 	if v == nil {
@@ -569,7 +566,7 @@ func (m *pubsubModel) addConnectionNodes(c *psComp, info pubsub.ComponentInfo) e
 		url, iface = a.URL, a.NetworkInterface
 	}
 	m.variable(c, addr, id.HasComponent, "NetworkInterface", id.String, -1, static(iface))
-	m.variable(c, addr, id.HasComponent, "Url", id.String, -1, static(url))
+	m.variable(c, addr, id.HasComponent, "Url", id.String, -1, static(credentials.URL(url)))
 	m.status(c)
 	m.diagnostics(c)
 	cid := info.ID
@@ -891,19 +888,42 @@ func (m *pubsubModel) pruneMirror(c *psComp, mw *pubsub.MirrorWrite) {
 // pubsubHandler is the body of a configuration Method of the Object obj.
 type pubsubHandler = func(ctx context.Context, obj *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode)
 
-// method wraps a configuration method: authorisation, then the call. A call
-// without a Session, such as that of a PubSub Action, has no rights to what it
-// configures.
+// method wraps a configuration method: authorisation, then the call.
 func (m *pubsubModel) method(name string, f pubsubHandler) MethodHandler {
-	return func(ctx context.Context, obj, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-		caller, ok := MethodCallerFromContext(ctx)
-		if !ok || caller.SessionID == nil {
-			return nil, ua.StatusBadUserAccessDenied
-		}
+	return m.sessionOnly(func(ctx context.Context, obj *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 		if a := m.s.cfg.pubsubAuth; a != nil {
+			caller, _ := MethodCallerFromContext(ctx)
 			if sc := a(ctx, caller, name); sc != ua.StatusOK {
 				return nil, sc
 			}
+		}
+		if sc := credentialsMayCome(ctx, args); sc != ua.StatusOK {
+			return nil, sc
+		}
+		return f(ctx, obj, args)
+	})
+}
+
+// credentialsMayCome refuses arguments with a credential, such as the password of a
+// broker (credentials.In), on a channel that is not encrypted: "The operation is not
+// permitted over the current secure channel". It is a policy of this library, as is
+// that of the PubSubConfiguration file (encryptedOnly): Part 14 does not ask for it, but
+// the Methods without one, whose clauses leave the channel open, work on any.
+func credentialsMayCome(ctx context.Context, args []*ua.Variant) ua.StatusCode {
+	if !credentials.In(args) {
+		return ua.StatusOK
+	}
+	return requireEncryption(ctx, sksCaller(ctx))
+}
+
+// sessionOnly wraps a configuration method without the authorisation of the
+// application: Close, which releases a handle of the Session itself. A call
+// without a Session, such as that of a PubSub Action, has no rights to what it
+// configures.
+func (m *pubsubModel) sessionOnly(f pubsubHandler) MethodHandler {
+	return func(ctx context.Context, obj, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		if caller, ok := MethodCallerFromContext(ctx); !ok || caller.SessionID == nil {
+			return nil, ua.StatusBadUserAccessDenied
 		}
 		return f(ctx, obj, args)
 	}

@@ -17,12 +17,14 @@ import (
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/di/diid"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/credentials"
 	"github.com/otfabric/go-opcua/internal/nodeids"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx"
 	"github.com/otfabric/go-opcua/uafx/fxacid"
 	"github.com/otfabric/go-opcua/uafx/fxdataid"
 	"github.com/otfabric/go-opcua/uafx/fxmethod"
+	"github.com/otfabric/go-opcua/uafx/internal/fxredact"
 )
 
 // run is the work of one Run.
@@ -1595,6 +1597,10 @@ func ambiguousStatus(st ua.StatusCode) bool {
 // unknown (design §5.4). Otherwise err is a Bad status of the call (Table
 // 9), and res the result of a call that returned Good or Uncertain.
 func (x *run) call(ctx context.Context, a *acRun, req *uafx.EstablishConnectionsRequest) (res *uafx.EstablishConnectionsResult, err error, unknown bool) {
+	// Before anything is encoded, stored or sent.
+	if err := credentials.Send(a.t.sess, "EstablishConnections of "+a.t.addr.Address, req); err != nil {
+		return nil, failure(uafx.FxErrorConnectionConfigurationSetInvalid, ua.StatusBadSecurityModeInsufficient, "%v", err), false
+	}
 	args, err := uafx.EncodeEstablishConnectionsRequest(req, a.data)
 	if err != nil {
 		return nil, failure(uafx.FxErrorConnectionConfigurationSetInvalid, ua.StatusBadEncodingError, "%v", err), false
@@ -1626,7 +1632,7 @@ func (x *run) call(ctx context.Context, a *acRun, req *uafx.EstablishConnections
 	cctx, cancel := context.WithTimeout(ctx, x.m.opts.CallTimeout)
 	defer cancel()
 	cctx, trace := x.traced(cctx)
-	cctx, ev := x.audited(cctx, a.t, "EstablishConnections", a.node, a.establish, args)
+	cctx, ev := x.audited(cctx, a.t, "EstablishConnections", a.node, a.establish, fxredact.Establish(args, a.data))
 	ev.Connections, ev.CommandMask, ev.Trace = callConnections(a, req), req.CommandMask, trace
 	x.m.counters.establish.Add(1)
 	out, err := a.t.sess.Call(cctx, &ua.CallMethodRequest{ObjectID: a.node, MethodID: a.establish, InputArguments: args})

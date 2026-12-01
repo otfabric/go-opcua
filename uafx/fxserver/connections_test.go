@@ -111,7 +111,7 @@ func newControlFX(t *testing.T, opts fxserver.ConnectionOptions) *fx {
 
 func newFXWith(t *testing.T, prepare func(*server.Server) (fxserver.Namespaces, uint16, error), opts fxserver.ConnectionOptions, srvOpts ...server.Option) *fx {
 	t.Helper()
-	srv := newServer(t, append([]server.Option{testutil.AdminRoles(), server.WithPubSub(nil)}, srvOpts...)...)
+	srv := newServer(t, append([]server.Option{testutil.AdminRoles(), testutil.EncryptedAs(appURI), server.WithPubSub(nil)}, srvOpts...)...)
 	ns, test, err := prepare(srv)
 	require.NoError(t, err)
 	f := &fx{srv: srv, ns: ns, test: test, udp: fmt.Sprintf("opc.udp://127.0.0.1:%d", testport.UDP(t))}

@@ -635,3 +635,46 @@ func TestPullerPendingKeySourceSet(t *testing.T) {
 		require.Same(t, own, rt.KeySource("sg"))
 	}
 }
+
+// TestPullerConflict: a Puller pulls nothing for a SecurityGroupId whose objects name
+// different SKSs with its DefaultSecurityKeyServices, reports it once, and begins when
+// they name one.
+func TestPullerConflict(t *testing.T) {
+	ks := newKeyService(t, time.Hour, 1)
+	s := startSKS(t, ks)
+	other := pullEndpoint(s.url)
+	other.Server.ApplicationURI = "urn:other"
+	group := func(name string, id uint16, services ...*ua.EndpointDescription) *ua.WriterGroupDataType {
+		g := pubsub.Secure(pubsub.WriterGroup(name, id, time.Hour), encrypt, "sg")
+		g.SecurityKeyServices = services
+		return g
+	}
+	rt, err := pubsub.New(pubsub.NewConfiguration(nil, pubsub.AttachWriterGroups(pubsub.UDPConnection("C", "opc.udp://127.0.0.1:4840", uint16(1)),
+		group("explicit", 1, pullEndpoint(s.url)), group("default", 2))))
+	require.NoError(t, err)
+	cleanup.Register(t, func() { _ = rt.Close() })
+	errs := make(chan error, 16)
+	var defaults atomic.Pointer[ua.EndpointDescription]
+	defaults.Store(other)
+	p, err := NewPuller(rt, PullerOptions{Dial: testDialer(t).Dial, Interval: time.Hour,
+		DefaultSecurityKeyServices: func() []*ua.EndpointDescription { return []*ua.EndpointDescription{defaults.Load()} },
+		OnError:                    func(_ string, err error) { errs <- err }})
+	require.NoError(t, err)
+	cleanup.Register(t, func() { _ = p.Close() })
+	var ce *pubsub.ConfigError
+	require.ErrorAs(t, <-errs, &ce)
+	require.Contains(t, ce.Msg, "urn:other")
+	p.Sync()
+	require.Empty(t, errs)
+	require.Nil(t, rt.KeySource("sg"))
+
+	defaults.Store(pullEndpoint(s.url))
+	p.Sync()
+	require.Eventually(t, func() bool { return rt.KeySource("sg") != nil }, 20*time.Second, time.Millisecond)
+	// The KeySource stays: it is not replaced by one of another SKS.
+	have := rt.KeySource("sg")
+	defaults.Store(other)
+	p.Sync()
+	require.Same(t, have, rt.KeySource("sg"))
+	require.Empty(t, errs)
+}

@@ -38,6 +38,8 @@ type configUpdate struct {
 	// before is the configuration before the update.
 	before *ua.PubSubConfigurationDataType
 
+	// services are the DefaultSecurityKeyServices after the update.
+	services []*ua.EndpointDescription
 	// fromFile is set when the SecurityKeyServices are checked.
 	fromFile bool
 
@@ -224,7 +226,10 @@ func (u *configUpdate) valid() error {
 			cfg.Connections[i] = &cp
 		}
 	}
-	return pubsub.Validate(&cfg)
+	if err := pubsub.Validate(&cfg); err != nil {
+		return err
+	}
+	return checkKeyServiceUses(&cfg, u.services)
 }
 
 // apply applies one reference and returns how to undo it.

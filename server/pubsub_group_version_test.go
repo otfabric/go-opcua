@@ -219,7 +219,7 @@ func TestGroupVersionEverywhere(t *testing.T) {
 	p := startPSStore(t, backend, nil)
 	w := newWire(t)
 	gvSetUp(t, p.srv, w.url, gvGroup(0, 1))
-	c := testutil.NewTestClient(t, p.url)
+	c := testutil.NewEncryptedClient(t, p.url)
 	r := remote.New(c)
 	check := func(ids ...uint16) uint32 {
 		t.Helper()
@@ -293,7 +293,7 @@ func TestGroupVersionEverywhere(t *testing.T) {
 
 	p = p.restart(t, backend, nil)
 	require.Equal(t, v4, gvOf(t, p.rt))
-	c = testutil.NewTestClient(t, p.url)
+	c = testutil.NewEncryptedClient(t, p.url)
 	r = remote.New(c)
 	require.Equal(t, v4, check(1, 2))
 	// The first change after it is greater.
@@ -317,7 +317,7 @@ func TestGroupVersionUpdate(t *testing.T) {
 	w := newWire(t)
 	gvSetUp(t, p.srv, w.url, gvGroup(10, 1))
 	w.wait(t, 10, 1)
-	r := remote.New(testutil.NewTestClient(t, p.url))
+	r := remote.New(testutil.NewEncryptedClient(t, p.url))
 	update := func(conn *ua.PubSubConnectionDataType, refs ...*ua.PubSubConfigurationRefDataType) []ua.StatusCode {
 		t.Helper()
 		res, err := r.UpdateConfiguration(ctx, configuration2(pubsub.NewConfiguration(nil, conn)), refs, true)
@@ -390,7 +390,7 @@ func TestGroupVersionRefused(t *testing.T) {
 	w := newWire(t)
 	gvSetUp(t, p.srv, w.url, gvGroup(10, 1))
 	w.wait(t, 10, 1)
-	c := testutil.NewTestClient(t, p.url)
+	c := testutil.NewEncryptedClient(t, p.url)
 	r := remote.New(c)
 	raise := func(rt *pubsub.PubSub) error {
 		conn, g := gvIDs(rt)
@@ -455,7 +455,7 @@ func TestGroupVersionExhaustedUpdate(t *testing.T) {
 	w := newWire(t)
 	gvSetUp(t, p.srv, w.url, gvGroup(math.MaxUint32, 1))
 	before := p.rt.Configuration()
-	r := remote.New(testutil.NewTestClient(t, p.url))
+	r := remote.New(testutil.NewEncryptedClient(t, p.url))
 	for _, op := range []ua.PubSubConfigurationRefMask{refAdd, refRemove} {
 		_, err := r.UpdateConfiguration(ctx, configuration2(pubsub.NewConfiguration(nil, gvConn(w.url, gvGroup(0, 2, 1)))),
 			[]*ua.PubSubConfigurationRefDataType{remote.Ref(op, refWriter, 0, 0, uint16(op/refRemove))}, true)
@@ -788,7 +788,7 @@ func (s *gvStore) failWith(errs ...error) {
 
 func startGVServer(t *testing.T, st server.PubSubConfigurationStore, opts ...server.Option) *server.Server {
 	t.Helper()
-	opts = append([]server.Option{server.EndPoint("localhost", 0), server.InsecureNoSecurity(),
+	opts = append([]server.Option{server.EndPoint("localhost", 0), server.InsecureNoSecurity(), testutil.Encrypted(),
 		server.EnableAuthMode(ua.UserTokenTypeAnonymous), server.WithPubSub(nil)}, opts...)
 	if st != nil {
 		opts = append(opts, server.WithPubSubStore(st))

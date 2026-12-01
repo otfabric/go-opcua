@@ -7,6 +7,7 @@ import (
 	"reflect"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/credentials"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -150,11 +151,11 @@ func withoutArguments(args []*ua.Variant) []*ua.Variant {
 }
 
 // withoutSecretProperties returns args with a null value for each that has a
-// KeyValuePair whose key names a secret (isSecretProperty), or a structure
+// KeyValuePair whose key names a secret (isSecretProperty), a URL with a password, or a structure
 // the server cannot look into.
 func withoutSecretProperties(args []*ua.Variant) []*ua.Variant {
 	for i, a := range args {
-		if hasSecretProperty(reflect.ValueOf(a)) {
+		if hasSecretProperty(reflect.ValueOf(a)) || credentials.In(a) {
 			args[i] = ua.MustVariant(nil)
 		}
 	}

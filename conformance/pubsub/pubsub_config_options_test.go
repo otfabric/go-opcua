@@ -34,13 +34,13 @@ func psKeyCredential() server.KeyCredential {
 // (OPC 10000-14 §6.2.12.4).
 func TestPubSub_ConfigurationTopOptions(t *testing.T) {
 	parallel(t)
-	_, url := newServer(t, testutil.AdminRoles(), server.WithPubSub(nil),
+	_, url := newServer(t, testutil.AdminRoles(), testutil.Encrypted(), server.WithPubSub(nil),
 		server.WithPubSubDefaultSecurityKeyServices(&ua.EndpointDescription{
 			Server:       &ua.ApplicationDescription{ApplicationURI: "urn:sks", ApplicationType: ua.ApplicationTypeServer},
 			SecurityMode: ua.MessageSecurityModeSignAndEncrypt,
 		}),
 		server.WithPubSubConfigurationProperties(&ua.KeyValuePair{Key: &ua.QualifiedName{Name: "line"}, Value: ua.MustVariant("7")}))
-	file, err := remote.New(newClient(t, url)).ReadConfiguration(context.Background())
+	file, err := remote.New(testutil.NewEncryptedClient(t, url)).ReadConfiguration(context.Background())
 	require.NoError(t, err)
 	require.Len(t, file.DefaultSecurityKeyServices, 1)
 	require.Equal(t, "urn:sks", file.DefaultSecurityKeyServices[0].Server.ApplicationURI)
@@ -53,7 +53,7 @@ func TestPubSub_ConfigurationTopOptions(t *testing.T) {
 func TestPubSub_KeyCredentials(t *testing.T) {
 	parallel(t)
 	ctx := context.Background()
-	_, url := newServer(t, testutil.AdminRoles(), server.WithPubSub(nil), server.WithKeyCredentials(psKeyCredential()))
+	_, url := newServer(t, testutil.AdminRoles(), testutil.Encrypted(), server.WithPubSub(nil), server.WithKeyCredentials(psKeyCredential()))
 	c := newClient(t, url)
 	objs, err := c.Node(ua.NewNumericNodeID(0, id.KeyCredentialConfiguration)).ReferencedNodes(ctx, id.HasComponent, ua.BrowseDirectionForward, ua.NodeClassObject, true)
 	require.NoError(t, err)

@@ -14,6 +14,14 @@ The Methods of FileType and FileDirectoryType (OPC 10000-20 §4.2, §4.3) are th
 
 The contracts of Methods of another namespace are generated into a package of that namespace (gds/gdsmethod for the GDS DirectoryType and CertificateDirectoryType, OPC 10000-12 §6.5 and §7.9, and uafx/fxmethod for the UAFX AutomationComponent and ConnectionManager, OPC 10000-81) with [NewMethod](#func-newmethod), [Method.PackArguments](#func-method-packarguments) and [Method.UnpackArguments](#func-method-unpackarguments); a DataType of that namespace, or of another one, is named by its namespace URI ([Argument](#type-argument)), and [Method.ArgumentsIn](#func-method-argumentsin) and [Method.ArgumentsFor](#func-method-argumentsfor) give the Argument structures with the namespace indexes of a server.
 
+## Variables
+
+```go
+var ErrNotEncrypted = credentials.ErrNotEncrypted
+```
+
+ErrNotEncrypted is the error of a call whose arguments must not be sent over a channel that is not encrypted: it was not made. It wraps ua.StatusBadSecurityModeInsufficient, the status a server has for such a call, which comes too late for what was sent. The arguments are those with a credential of a PubSub configuration (a property whose name contains "password" or "secret" and that has a value, or an address whose URL has a password), and all of SetSecurityKeys (OPC 10000-14 §9.1.3.3) and UpdateCredential (OPC 10000-12 §8.6.7). The channel is encrypted when the client says so: \*opcua.Client has the method ChannelEncrypted() bool, and a Caller that wraps one needs it too.
+
 ## Functions
 
 ### func StatusOf
@@ -218,6 +226,8 @@ func (m *Method) Call(ctx context.Context, c Caller, obj, method *ua.NodeID, in 
 ```
 
 Call calls m on the Object obj with the input arguments in, and returns the output arguments as the server sent them (the generated Call functions unpack them). method is the NodeId of the Method to call; nil calls the declaration of namespace 0, which the server maps to the Method of obj: "the methodId is either the NodeId of the Method that is a component of the Object instance or the NodeId of the Method in the ObjectType that defines the Method" (Part 4 §5.12.2.2 in 1.05.06). A Bad result is a \*CallError.
+
+Arguments with a credential are not sent over a channel that is not encrypted, or of a c that does not tell (ErrNotEncrypted).
 
 #### func (Method) InputArguments
 

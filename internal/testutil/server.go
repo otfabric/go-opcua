@@ -5,14 +5,18 @@ package testutil
 
 import (
 	"context"
+	"crypto/rsa"
+	"crypto/x509"
 	"fmt"
 	"net"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
+	"github.com/otfabric/go-opcua/internal/testutil/testpki"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uacp"
@@ -52,6 +56,77 @@ func AdminRoles() server.Option {
 			ua.RoleSecurityKeyServerAdmin.NodeID(), ua.RoleSecurityKeyServerPush.NodeID(),
 		}
 	})
+}
+
+// Encrypted is the option of a server that has an encrypted endpoint beside the
+// one of [NewTestServer], for the Methods that need an encrypted channel. The
+// server has the ApplicationUri of [testpki].
+func Encrypted() server.Option { return EncryptedAs(testpki.ServerAppURI) }
+
+// serverCerts are the certificates of EncryptedAs, by ApplicationUri.
+var serverCerts sync.Map
+
+type serverCert struct {
+	cert []byte
+	key  *rsa.PrivateKey
+}
+
+// EncryptedAs is Encrypted of a server with the ApplicationUri uri.
+func EncryptedAs(uri string) server.Option {
+	v, ok := serverCerts.Load(uri)
+	if !ok {
+		cert, key, err := testpki.SelfSigned("test server", uri)
+		if err != nil {
+			panic(fmt.Sprintf("testutil: test PKI: %v", err))
+		}
+		v, _ = serverCerts.LoadOrStore(uri, serverCert{cert, key})
+	}
+	c := v.(serverCert)
+	return join(server.Certificate(c.cert), server.PrivateKey(c.key),
+		server.EnableSecurity(ua.SecurityPolicyURIBasic256Sha256, ua.MessageSecurityModeSignAndEncrypt))
+}
+
+// join makes one option of opts.
+func join[O ~func(*C) error, C any](opts ...O) O {
+	return func(c *C) error {
+		for _, o := range opts {
+			if err := o(c); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+}
+
+// NewEncryptedClient is NewTestClient on the encrypted endpoint of a server with
+// [Encrypted].
+func NewEncryptedClient(t *testing.T, url string) *opcua.Client {
+	t.Helper()
+	return NewTestClientWithACK(t, url, defaultACK(), EncryptedClient(t, url)...)
+}
+
+// EncryptedClient are the options of a client on the encrypted endpoint of a
+// server with [Encrypted].
+func EncryptedClient(t *testing.T, url string) []opcua.Option {
+	t.Helper()
+	p, err := testpki.Get()
+	if err != nil {
+		t.Fatalf("testutil: test PKI: %v", err)
+	}
+	eps, err := opcua.GetEndpoints(context.Background(), url)
+	if err != nil {
+		t.Fatalf("testutil: get endpoints: %v", err)
+	}
+	ep, err := opcua.SelectEndpoint(eps, ua.SecurityPolicyURIBasic256Sha256, ua.MessageSecurityModeSignAndEncrypt, p.ClientCert)
+	if err != nil {
+		t.Fatalf("testutil: no encrypted endpoint: %v", err)
+	}
+	srv, err := x509.ParseCertificate(ep.ServerCertificate)
+	if err != nil {
+		t.Fatalf("testutil: server certificate: %v", err)
+	}
+	return []opcua.Option{opcua.SecurityFromEndpoint(ep, ua.UserTokenTypeAnonymous),
+		opcua.Certificate(p.ClientCert), opcua.PrivateKey(p.ClientKey), opcua.TrustedCertificates(srv)}
 }
 
 // UserServer are the options of a server without security that takes every

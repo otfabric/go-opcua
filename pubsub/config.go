@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/keyservices"
 	"github.com/otfabric/go-opcua/pubsub/message"
 	"github.com/otfabric/go-opcua/pubsub/transport"
 	"github.com/otfabric/go-opcua/pubsub/transport/eth"
@@ -303,6 +304,14 @@ func securityMode(m ua.MessageSecurityMode) ua.MessageSecurityMode {
 // Validate checks a PubSub configuration and returns the first problem as a
 // [*ConfigError]. A configuration that passes can still fail at run time,
 // for example when its transport cannot be opened.
+//
+// It refuses a SecurityGroupId that WriterGroups, ReaderGroups or DataSetReaders use
+// with the SecurityKeyServices of different Security Key Services, whatever
+// KeySources the runtime has: a safeguard of this implementation, which has the keys of
+// a SecurityGroup by the SecurityGroupId alone, and no rule of Part 14, whose "unique
+// key for a SecurityGroup" has the ApplicationUri of the SKS too (§6.2.5.4). Objects
+// that name the same SKS, or none, share a SecurityGroup. The
+// DefaultSecurityKeyServices are not part of cfg ([WithDefaultSecurityKeyServices]).
 func Validate(cfg *ua.PubSubConfigurationDataType) error {
 	if cfg == nil {
 		return configErr("", "nil configuration")
@@ -353,7 +362,45 @@ func Validate(cfg *ua.PubSubConfigurationDataType) error {
 			return err
 		}
 	}
+	return checkKeyServices(keyservices.Uses(cfg, nil))
+}
+
+// checkKeyServices refuses a SecurityGroupId that is used with several Security Key
+// Services. Part 14 allows that ("The combination of SecurityGroupId and SKS
+// ApplicationUri is the unique key for a SecurityGroup in a PubSub application",
+// §6.2.5.4): it is a safeguard of this implementation, which has the keys of a
+// SecurityGroup by the SecurityGroupId alone, so that those of one SKS never pass
+// for those of another.
+func checkKeyServices(uses []keyservices.Use) error {
+	if c := keyservices.Check(uses); c != nil {
+		return configErr(c.Second.Path(), "%s", c.Error())
+	}
 	return nil
+}
+
+// checkKeyServicesLocked is checkKeyServices of the runtime with added. p.mu is held.
+func (p *PubSub) checkKeyServicesLocked(added func(defaults []*ua.EndpointDescription) []keyservices.Use) error {
+	var defaults []*ua.EndpointDescription
+	if f := p.opts.defaultKeyServices; f != nil {
+		p.protect("WithDefaultSecurityKeyServices", func() { defaults = f() })
+	}
+	more := added(defaults)
+	if len(more) == 0 {
+		return nil
+	}
+	var uses []keyservices.Use
+	for _, c := range p.conns {
+		for _, g := range c.wgs {
+			uses = append(uses, keyservices.WriterGroup(c.name, g.cfg, defaults)...)
+		}
+		for _, g := range c.rgs {
+			uses = append(uses, keyservices.ReaderGroup(c.name, g.cfg, defaults)...)
+			for _, r := range g.readers {
+				uses = append(uses, keyservices.Reader(c.name, g.cfg, r.cfg, defaults)...)
+			}
+		}
+	}
+	return checkKeyServices(append(uses, more...))
 }
 
 // udpAddressOf identifies the Address of a UDP connection, whatever the notation
