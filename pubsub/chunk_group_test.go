@@ -305,6 +305,11 @@ func TestKeysOfEveryActionWriter(t *testing.T) {
 	resp := startReal(t, cfg, opts...)
 	waitRunning(t, resp, "Responder")
 	waitResponder(t, resp)
+	require.Eventually(t, func() bool {
+		resp.lock()
+		defer resp.unlock()
+		return len(resp.snapshotActions(resp.conns[0], resp.conns[0].wgs[0].auth).writers) == 2
+	}, 5*time.Second, time.Millisecond, "the writers of both groups run")
 	request := func(g string) []byte {
 		// Without a DataSetWriterId: it is for any writer.
 		parts, err := resp.encodeAction(&actionSend{ctx: context.Background(), enc: encUADP, mode: ua.MessageSecurityModeSign, groupID: g,
