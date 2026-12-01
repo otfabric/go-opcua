@@ -11,6 +11,8 @@ in minor releases, and most have no option to restore the behaviour before.
 
 | Change | What to do |
 |---|---|
+| A client that reconnects takes a new server certificate only when it is for the ApplicationUri it knows and the host of the endpoint URL, and for a trusted server. With `InsecureSkipVerify` it takes none ([security guide](security.md#certificates-of-open-connections)) | Issue server certificates with the ApplicationUri and every name or address clients use. After a change of the ApplicationUri or the name, and with `InsecureSkipVerify`, create a new `Client` |
+| `Node.References` and `Client.BrowseAll` fail for more than 1048576 references | Use `Node.BrowseAll` |
 | UA Binary messages whose values take more memory than 16 bytes for each byte and 16 MiB more are `Bad_EncodingLimitsExceeded` ([encodings.md](encodings.md#limits-and-hostile-input)) | Nothing, unless a message has hundreds of thousands of values of one or two bytes: read or write fewer at once |
 | The encrypted chunks of an OpenSecureChannel exchange have at most 64 blocks of the key together | Nothing: a message has some six |
 | Nonces of an RSA SecurityPolicy have exactly its SecureChannelNonceLength: 16 bytes with Basic128Rsa15, 32 with the others, otherwise `Bad_NonceInvalid` | Nothing with conformant peers; correct one that sends another length |

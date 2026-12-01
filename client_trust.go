@@ -175,12 +175,17 @@ func (c *Client) SetTrustList(tl *ua.TrustListDataType) error {
 // is no longer accepted.
 func (c *Client) closeRefused(sc *uasc.SecureChannel, err error) {
 	c.cfg.logger.Warn("the server certificate is no longer accepted, closing the connection", "error", err)
-	errs := c.secureChannelErrors()
+	// Not the errors of the channel of the client now: a reconnect may have
+	// replaced sc.
+	p := c.peer.Load()
 	_ = sc.Close()
+	if p == nil || p.sc != sc {
+		return
+	}
 	// Closing a channel reports no error; this one makes the monitor
 	// reconnect. One that is pending already does too.
 	select {
-	case errs <- err:
+	case p.errs <- err:
 	default:
 	}
 }
@@ -236,17 +241,16 @@ func sentChannelCertificate(sc *uasc.SecureChannel, der []byte) bool {
 func (c *Client) checkSessionPeer(sc *uasc.SecureChannel, der []byte) error {
 	c.trustMu.RLock()
 	defer c.trustMu.RUnlock()
-	return c.checkSessionPeerLocked(sc, der)
-}
-
-// checkSessionPeerLocked is checkSessionPeer for a caller that holds trustMu.
-func (c *Client) checkSessionPeerLocked(sc *uasc.SecureChannel, der []byte) error {
 	verified, err := c.checkServerCertificate(der)
-	if err != nil {
+	if err != nil || !sc.IsHTTPS() {
 		return err
 	}
-	if sc.IsHTTPS() {
-		c.peer.Store(&channelPeer{sc: sc, pc: c.peerCertificate(der, verified)})
+	// Not on a channel that is no longer the one of the client: what it has
+	// recorded is of the channel that replaced it.
+	for p := c.peer.Load(); p != nil && p.sc == sc; p = c.peer.Load() {
+		if c.peer.CompareAndSwap(p, &channelPeer{sc: sc, errs: p.errs, pc: c.peerCertificate(der, verified)}) {
+			break
+		}
 	}
 	return nil
 }
@@ -254,12 +258,12 @@ func (c *Client) checkSessionPeerLocked(sc *uasc.SecureChannel, der []byte) erro
 // checkPeerLocked validates the server certificate of sc, a channel being opened,
 // and records it. SetTrustList either changes the list before the check or
 // finds the recorded certificate. The caller holds trustMu.
-func (c *Client) checkPeerLocked(sc *uasc.SecureChannel) error {
+func (c *Client) checkPeerLocked(sc *uasc.SecureChannel, errs chan error) error {
 	verified, err := c.checkServerCertificate(c.cfg.sechan.RemoteCertificate)
 	if err != nil {
 		return err
 	}
-	c.recordPeer(sc, verified)
+	c.recordPeer(sc, errs, verified)
 	return nil
 }
 
@@ -276,7 +280,7 @@ func (c *Client) recheckPeer(der []byte) error {
 	// The trust list may have lost, or gained, a certificate an
 	// UntrustedCertificateHandler accepts.
 	if p := c.peer.Load(); p != nil && bytes.Equal(p.pc.Certificate, der) && p.pc.Verified != verified {
-		c.peer.CompareAndSwap(p, &channelPeer{sc: p.sc, pc: c.peerCertificate(der, verified)})
+		c.peer.CompareAndSwap(p, &channelPeer{sc: p.sc, errs: p.errs, pc: c.peerCertificate(der, verified)})
 	}
 	return nil
 }
@@ -285,15 +289,18 @@ func (c *Client) recheckPeer(der []byte) error {
 // for sc, a new channel of opc.https that takes it over, unless it is the one
 // validated for the channel. The session does not go on when it is refused:
 // the client creates a new one. The caller holds trustMu.
-func (c *Client) checkSessionLocked(sc *uasc.SecureChannel) {
+func (c *Client) checkSessionLocked(sc *uasc.SecureChannel, errs chan error) {
 	s := c.Session()
 	if s == nil || bytes.Equal(c.cfg.sechan.RemoteCertificate, s.serverCertificate) {
 		return
 	}
-	if err := c.checkSessionPeerLocked(sc, s.serverCertificate); err != nil {
+	verified, err := c.checkServerCertificate(s.serverCertificate)
+	if err != nil {
 		c.cfg.logger.Warn("the server certificate of the session is no longer accepted", "error", err)
 		c.dropSession(s)
+		return
 	}
+	c.peer.Store(&channelPeer{sc: sc, errs: errs, pc: c.peerCertificate(s.serverCertificate, verified)})
 }
 
 // untrustedCertificateError is the error of validateServerCertificate for a
@@ -387,50 +394,133 @@ func isSecurityFailure(err error) bool {
 }
 
 // refetchAfter reports whether the client fetches the certificate of the
-// server again after err. A client that does not validate certificates
-// (InsecureSkipVerify) authenticates its server by the one it was given, if
-// at all, and takes another only when the server says it has one, or when the
-// one it took then does not work.
+// server again after err. A client that validates no certificate
+// (InsecureSkipVerify) authenticates its server by the certificate it was
+// given, if at all, and has nothing to accept another one by.
 func (c *Client) refetchAfter(err error) bool {
-	if c.cfg.certValidator.insecureSkipVerify && !c.refetched {
-		return errors.Is(err, ua.StatusBadCertificateInvalid)
-	}
-	return isSecurityFailure(err)
+	return !c.cfg.certValidator.insecureSkipVerify && isSecurityFailure(err)
+}
+
+// securityInfo is what a client connects to its server with.
+type securityInfo struct {
+	certificate []byte
+	thumbprint  []byte
+	endpoints   *endpointList // nil without a list to compare
 }
 
 // refetchServerCertificate does what OPC 10000-4 §6.7 asks of a client that
 // cannot re-establish a connection: "In case of security failures, the Client
 // shall use the GetEndpoints Service to fetch the most up to date security
 // information from the Server". The next connection uses the certificate of
-// the endpoint with the security of this client, if there is one, and
-// validates it as any other. The caller has closed the SecureChannel that
-// used the last one.
+// the endpoint with the security of this client, if there is one that is a
+// candidate (checkCandidate), and validates it as any other. Only a CreateSession
+// that succeeds makes it the one the client keeps (keepCandidate). The caller
+// has closed the SecureChannel that used the last one.
 func (c *Client) refetchServerCertificate(ctx context.Context) {
+	c.dropCandidate()
 	eps, err := c.refetchEndpoints(ctx)
 	if err != nil {
 		c.cfg.logger.Debug("fetching the endpoints after a security failure failed", "error", err)
 		return
 	}
-	c.refetched = true
-	c.useRefetchedEndpoints(eps)
-	c.useRefetchedCertificate(eps)
+	c.useRefetched(eps)
 }
 
-// useRefetchedCertificate makes the certificate of the endpoint of eps with
-// the security of this client the one the next connection uses.
-func (c *Client) useRefetchedCertificate(eps []*ua.EndpointDescription) {
-	for _, ep := range eps {
-		if ep.SecurityPolicyURI == c.cfg.sechan.SecurityPolicyURI && ep.SecurityMode == c.cfg.sechan.SecurityMode && len(ep.ServerCertificate) > 0 {
-			// A certificate changed on the way may be none at all.
-			if _, err := uapolicy.ParseCertificate(ep.ServerCertificate); err != nil {
-				c.cfg.logger.Debug("the server certificate fetched after a security failure is malformed", "error", err)
-				return
-			}
-			c.cfg.sechan.RemoteCertificate = ep.ServerCertificate
-			c.cfg.sechan.Thumbprint = uapolicy.Thumbprint(ep.ServerCertificate)
-			return
-		}
+// useRefetched makes eps, and the certificate of the one with the security of
+// this client, what the next connection uses, as a candidate. Anything can
+// have changed them on the way: they came over a channel without security.
+func (c *Client) useRefetched(eps []*ua.EndpointDescription) {
+	sechan := c.cfg.sechan
+	trusted := &securityInfo{certificate: sechan.RemoteCertificate, thumbprint: sechan.Thumbprint, endpoints: c.discoveredEndpoints.Load()}
+	if sechan.SecurityMode == ua.MessageSecurityModeNone {
+		// Nothing authenticates the server, and no certificate is used.
+		c.trusted = trusted
+		c.useRefetchedEndpoints(eps)
+		return
 	}
+	i := slices.IndexFunc(eps, func(ep *ua.EndpointDescription) bool {
+		return ep != nil && ep.SecurityPolicyURI == sechan.SecurityPolicyURI && ep.SecurityMode == sechan.SecurityMode && len(ep.ServerCertificate) > 0
+	})
+	if i < 0 {
+		c.cfg.logger.Debug("no endpoint fetched after a security failure has the security of the client")
+		return
+	}
+	der := eps[i].ServerCertificate
+	if err := c.checkCandidate(der); err != nil {
+		c.cfg.logger.Warn("refusing the server certificate fetched after a security failure", "error", err)
+		return
+	}
+	c.trusted = trusted
+	c.useRefetchedEndpoints(eps)
+	sechan.RemoteCertificate, sechan.Thumbprint = der, uapolicy.Thumbprint(der)
+}
+
+// checkCandidate reports why the client does not connect with der, a server
+// certificate from GetEndpoints without security. It has to be for the
+// application the client knows, by its configuration or by a connection that
+// was authenticated, and for the host of the endpoint, and to pass the
+// validation of every connection. A certificate that is only not trusted is
+// left to the handler the connection asks (OnUntrustedCertificate).
+func (c *Client) checkCandidate(der []byte) error {
+	if c.cfg.certValidator.applicationURI() == "" {
+		return fmt.Errorf("the ApplicationUri of the server is unknown, see SecurityFromEndpoint: %w", ua.StatusBadCertificateURIInvalid)
+	}
+	c.trustMu.RLock()
+	defer c.trustMu.RUnlock()
+	var untrusted *untrustedCertificateError
+	if err := c.cfg.validateServerCertificate(der, c.cfg.sechan.SecurityMode); err != nil && !errors.As(err, &untrusted) {
+		return err
+	}
+	endpoint := c.endpoint()
+	if leaf, err := uapolicy.LeafCertificate(der); err != nil || !hasHostName(leaf, endpoint) {
+		return fmt.Errorf("the certificate is not for the host of %s: %w", endpoint, ua.StatusBadCertificateHostNameInvalid)
+	}
+	return nil
+}
+
+// dropCandidate goes back to what the client connected with before it took a
+// candidate that no CreateSession verified.
+func (c *Client) dropCandidate() {
+	t := c.trusted
+	if t == nil {
+		return
+	}
+	c.trusted = nil
+	c.cfg.sechan.RemoteCertificate, c.cfg.sechan.Thumbprint = t.certificate, t.thumbprint
+	c.discoveredEndpoints.Store(t.endpoints)
+}
+
+// keepCandidate keeps the candidate: a CreateSession verified it.
+func (c *Client) keepCandidate() { c.trusted = nil }
+
+// recordApplication records the application of the server certificate der,
+// which the client validated and the server proved to own the key of, unless
+// the client already knows it. A certificate names one ApplicationUri (OPC
+// 10000-6 §6.2.2); one with several tells none.
+func (c *Client) recordApplication(der []byte) {
+	v := &c.cfg.certValidator
+	if v.insecureSkipVerify || c.cfg.sechan.SecurityMode == ua.MessageSecurityModeNone || v.applicationURI() != "" {
+		return
+	}
+	leaf, err := uapolicy.LeafCertificate(der)
+	if err != nil || len(leaf.URIs) != 1 {
+		return
+	}
+	uri := leaf.URIs[0].String()
+	v.provenURI.CompareAndSwap(nil, &uri)
+}
+
+// applicationURI is the ApplicationUri server certificates have to be for:
+// the one of the configuration or else the one a server has proved to be,
+// empty while the client knows none.
+func (v *serverCertValidator) applicationURI() string {
+	if v.serverApplicationURI != "" {
+		return v.serverApplicationURI
+	}
+	if uri := v.provenURI.Load(); uri != nil {
+		return *uri
+	}
+	return ""
 }
 
 // checkServerCertificate validates a server certificate, and asks the

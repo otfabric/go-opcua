@@ -77,6 +77,9 @@ type Subscription struct {
 	// reconnect failed. The next recovery then recreates it instead of
 	// trying to transfer and republish it. Guarded by Client.subMux.
 	needsRecreate bool
+	// recreated is when the subscription, which had ended on the server, was
+	// recreated last. Guarded by the subMux of the client.
+	recreated time.Time
 
 	// notRecreated is set while the consumer is told that a recreation
 	// failed, see notifyNotRecreated.
@@ -235,6 +238,11 @@ type PublishNotificationData struct {
 	Error          error
 	Value          ua.Notification
 }
+
+// ID returns the id the server knows the subscription by now. It changes when
+// the subscription is recreated; unlike the field SubscriptionID, ID may be
+// read at any time.
+func (s *Subscription) ID() uint32 { return s.id() }
 
 // id returns the current subscription id.
 func (s *Subscription) id() uint32 {

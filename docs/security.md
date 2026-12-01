@@ -1033,7 +1033,7 @@ The two lists differ when an endpoint of one has no endpoint in the other with
 
 The order of the lists does not matter, nor does an endpoint that occurs more than once (for example under two URLs). So a list in another order is the same; a missing endpoint, an extra endpoint, or an endpoint with another security mode, policy, level or certificate is a difference. Part 4 §5.7.2 recommends that servers return only the application URI, endpoint URL, security mode and policy, user token policies, transport profile and security level in the CreateSession response, and names these as the parameters the client verifies. The certificate goes beyond them; a server that follows the recommendation leaves it out of the response, and it is then not compared.
 
-The list applies to every CreateSession of the client, also those of a reconnect. When the client fetches the endpoints again after the server certificate changed (with `AutoReconnect`), it compares the following CreateSession with that new list. A server whose endpoints changed since the client discovered them is refused until the client is created again from a new `GetEndpoints`.
+The list applies to every CreateSession of the client, also those of a reconnect. When the client fetches the endpoints again after the server certificate changed (with `AutoReconnect`, see [Certificates of Open Connections](#certificates-of-open-connections)), it compares the following CreateSession with that new list. A server whose endpoints changed since the client discovered them is refused until the client is created again from a new `GetEndpoints`.
 
 A go-opcua server answers `GetEndpoints` (Part 4 §5.5.4) and CreateSession (§5.7.2) with the same endpoints for the same URL: those whose URL is the one the client named, with the scheme and the host compared without regard to letter case, one trailing slash ignored and the path compared as it is, or all its endpoints when none has that URL. So a client that names the server with another letter case for the host, or with a trailing slash, gets the same list from both services, also from a server with opc.wss or opc.https endpoints next to opc.tcp.
 
@@ -1570,14 +1570,28 @@ certificate, reconnects every `ReconnectInterval`. "In case of security
 failures, the Client shall use the GetEndpoints Service to fetch the most up
 to date security information from the Server" (§6.7): before each attempt it
 reads the endpoints and takes the certificate of the one with its
-SecurityPolicy and SecurityMode, which a new connection validates in full, as
-the first one. So the client recovers when the server installs a certificate
-it accepts, or when `SetTrustList` gives it a list that accepts the present
-one; until then every attempt fails. With `InsecureSkipVerify` a client takes
-another certificate only when the server answers `Bad_CertificateInvalid`,
-which it does for an OpenSecureChannel made for a certificate it no longer
-has. A client whose own certificate was replaced or revoked needs a new
-`Client` with the new one.
+SecurityPolicy and SecurityMode, as a candidate, when
+
+- it names the ApplicationUri the client knows: that of `SecurityFromEndpoint`,
+  or else the one of the certificate the server proved to own in the first
+  session, if that names one only (OPC 10000-6 §6.2.2). The answer to
+  GetEndpoints, which comes without security, never tells it;
+- it names the host of the endpoint URL; and
+- it passes the validation of every connection: trust, validity, revocation
+  and usage.
+
+A certificate that does not is refused, with a warning in the log. The client
+connects with the candidate, which validates it again and lets the server
+prove that it has the key, but goes back to the certificate and the endpoint
+list it had until a CreateSession succeeds. So the client recovers when the
+server installs a certificate it accepts, or when `SetTrustList` gives it a
+list that accepts the present one; until then every attempt fails. A client
+pinned to one certificate trusts only that (`TrustedCertificates` or
+`TrustList` without its CA): no other passes the validation. A client with
+`InsecureSkipVerify` has nothing to accept another certificate by and keeps
+the one it was given. A client whose own certificate was replaced or revoked
+needs a new `Client` with the new one, and so does one whose server has
+another ApplicationUri or host name now.
 
 **Operating a trust list with revocation.** The library does not fetch trust
 lists in the background and does not excuse a missing or expired revocation

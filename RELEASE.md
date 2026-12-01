@@ -8,8 +8,15 @@
 
 Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
 
+### Added
+
+- `Subscription.ID`: the id of a subscription, which may be read while it is recreated.
+
 ### Changed
 
+- A client with AutoReconnect takes a new server certificate from GetEndpoints only when it is for the application it knows, from its configuration or from its first session, and for the host of the endpoint. It keeps the last certificate and endpoint list until a session with the new one is created. With `InsecureSkipVerify` it keeps the certificate it was given.
+- `Node.References` and `Client.BrowseAll` return at most 1048576 references (`Bad_ResponseTooLarge` beyond, `Node.BrowseAll` streams more); a server may return 1000 results without a reference in a row.
+- The client slows down when the server answers every Publish request with a fault, recreates a subscription that ends again at most once per `ReconnectInterval`, and asks for at most 10000 missed notification messages in one recovery.
 - UA Binary: the memory of the values of a message is bounded by its length, 16 bytes for each byte and 16 MiB more; a message beyond it is `Bad_EncodingLimitsExceeded`. Messages with a value in a few bytes are within it up to some 100000 values. The binary bodies in a JSON or XML document, the matrices of a JSON document and the arrays of dynamic Structures count too, and elements of a Structure without fields count 256 bytes ([docs/encodings.md](docs/encodings.md#limits-and-hostile-input)).
 - The encrypted chunks of an OpenSecureChannel exchange have at most 64 blocks of the key together.
 - The nonces of an OpenSecureChannel exchange with an RSA policy have its SecureChannelNonceLength (OPC 10000-4 §5.6.2.2, OPC 10000-6 §6.7.4), otherwise `Bad_NonceInvalid`. A client refuses a renewal that is answered for another SecureChannel (`Bad_SecureChannelIdInvalid`).
@@ -19,6 +26,8 @@ Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
 
 ### Fixed
 
+- A session whose server certificate the client refuses is closed on the server.
+- A server certificate that is refused, or seen in a CreateSession, on a channel that was replaced meanwhile does not count for the channel that replaced it.
 - A request or response whose context ends between its chunks is aborted on the wire (OPC 10000-6 §6.7.3), and the SecureChannel goes on.
 - The first chunk of a message with sequence number 0 is part of it.
 
