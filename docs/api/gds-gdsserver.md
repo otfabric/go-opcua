@@ -141,9 +141,12 @@ type Config struct {
 	// them: Issuer.Name selects the key type ("RSA", "NistP256",
 	// "NistP384", "Curve25519", "Curve448"), Certificate and PrivateKey
 	// are required, the rest is ignored. An issuer given here replaces the
-	// one of the Store, whose revocations it keeps only if it is the same
-	// certificate. A CA the GDS needs and neither Issuers nor the Store
-	// have is generated and stored.
+	// one of the Store. With the same key, as that of a renewed certificate, it
+	// keeps the revocations and goes on with the CRL number. With another key
+	// it has none, and those of the replaced one stay in the Store, under a
+	// name of their own, for when the key is configured again: the trust list
+	// has the CAs in use only. A CA the GDS needs and neither Issuers nor the
+	// Store have is generated and stored.
 	Issuers []*Issuer
 
 	// CAName is the common name of the CAs the GDS generates, followed by
@@ -457,7 +460,10 @@ IssuedCertificate is a certificate the GDS issued.
 ```go
 type Issuer struct {
 	// Name is the key type of the CA: "RSA", "NistP256", "NistP384",
-	// "BrainpoolP256r1", "BrainpoolP384r1", "Curve25519" or "Curve448".
+	// "BrainpoolP256r1", "BrainpoolP384r1", "Curve25519" or "Curve448". The
+	// record of a CA that Config.Issuers replaced by one with another key has a
+	// name of its own ("RSA-retired-" and the key, 32 hexadecimal digits), and
+	// no PrivateKey.
 	Name string
 	// Certificate is the CA certificate (DER).
 	Certificate []byte

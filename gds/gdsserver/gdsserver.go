@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -64,9 +65,12 @@ type Config struct {
 	// them: Issuer.Name selects the key type ("RSA", "NistP256",
 	// "NistP384", "Curve25519", "Curve448"), Certificate and PrivateKey
 	// are required, the rest is ignored. An issuer given here replaces the
-	// one of the Store, whose revocations it keeps only if it is the same
-	// certificate. A CA the GDS needs and neither Issuers nor the Store
-	// have is generated and stored.
+	// one of the Store. With the same key, as that of a renewed certificate, it
+	// keeps the revocations and goes on with the CRL number. With another key
+	// it has none, and those of the replaced one stay in the Store, under a
+	// name of their own, for when the key is configured again: the trust list
+	// has the CAs in use only. A CA the GDS needs and neither Issuers nor the
+	// Store have is generated and stored.
 	Issuers []*Issuer
 
 	// CAName is the common name of the CAs the GDS generates, followed by
@@ -320,23 +324,33 @@ func (g *GDS) load(ctx context.Context) error {
 			stored[i.Name] = i
 		}
 	}
+	use, replaced := maps.Clone(stored), map[string]*Issuer{}
 	for _, i := range g.cfg.Issuers {
 		if i == nil {
 			continue
 		}
-		rec := cloneIssuer(i)
-		rec.CRL, rec.CRLNumber, rec.Revoked, rec.History, rec.ScheduledCRL = nil, 0, nil, nil, time.Time{}
-		if old := stored[i.Name]; old != nil && bytes.Equal(old.Certificate, i.Certificate) {
-			rec.CRL, rec.CRLNumber, rec.Revoked, rec.History, rec.ScheduledCRL = old.CRL, old.CRLNumber, old.Revoked, old.History, old.ScheduledCRL
+		rec := &Issuer{Name: i.Name, Certificate: slices.Clone(i.Certificate), PrivateKey: slices.Clone(i.PrivateKey)}
+		key, old := issuerKey(i), stored[i.Name]
+		delete(replaced, i.Name)
+		switch {
+		case old == nil:
+		case key != "" && key == issuerKey(old):
+			rec.carry(old)
+		default:
+			replaced[i.Name] = old
+			// The key may have been used before.
+			if past := stored[retiredName(i.Name, key)]; past != nil {
+				rec.carry(past)
+			}
 		}
-		stored[i.Name] = rec
+		use[i.Name] = rec
 	}
 	for _, t := range g.types {
 		name := certTypes[t].issuer
 		if g.cas[name] != nil {
 			continue
 		}
-		rec := stored[name]
+		rec := use[name]
 		if rec == nil {
 			if rec, err = newCA(name, g.cfg.CAName+" "+name, g.now(), g.cfg.CALifetime, defaultCARSABits); err != nil {
 				return fmt.Errorf("%w: create the %s CA: %w", errAttach, name, err)
@@ -352,6 +366,11 @@ func (g *GDS) load(ctx context.Context) error {
 				return fmt.Errorf("%w: the CRL of the %s CA: %w", errAttach, name, err)
 			}
 		}
+		if old := replaced[name]; old != nil {
+			if err := g.retire(ctx, old); err != nil {
+				return fmt.Errorf("%w: store: %w", errAttach, err)
+			}
+		}
 		if err := g.store.PutIssuer(ctx, rec); err != nil {
 			return fmt.Errorf("%w: store: %w", errAttach, err)
 		}
@@ -359,6 +378,20 @@ func (g *GDS) load(ctx context.Context) error {
 		g.cas[name] = c
 	}
 	return nil
+}
+
+// retire stores the revocations and the CRL number of a CA that another one
+// replaces under a name of their own, without the private key: they go on when a
+// later configuration has the key again.
+func (g *GDS) retire(ctx context.Context, old *Issuer) error {
+	key := issuerKey(old)
+	if key == "" {
+		g.log.Warn("gds: the certificate of a replaced issuer cannot be read", "issuer", old.Name)
+		return nil
+	}
+	old = cloneIssuer(old)
+	old.Name, old.PrivateKey = retiredName(old.Name, key), nil
+	return g.store.PutIssuer(ctx, old)
 }
 
 // concurrentMethods are the Methods that change nothing and may take longer: the

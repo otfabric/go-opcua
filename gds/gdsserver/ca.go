@@ -11,9 +11,11 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha1" //nolint:gosec // the key identifier of RFC 5280 §4.2.1.2 method 1 is SHA-1
+	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/asn1"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"math/big"
@@ -244,6 +246,29 @@ func loadCA(rec *Issuer) (*ca, error) {
 		}
 	}
 	return c, nil
+}
+
+// issuerKey identifies the key of a CA; "" if its certificate cannot be read.
+func issuerKey(i *Issuer) string {
+	cert, err := uapolicy.ParseCertificate(i.Certificate)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(cert.RawSubjectPublicKeyInfo)
+	return hex.EncodeToString(sum[:16])
+}
+
+// retiredName is the Issuer.Name of the record of a CA that was replaced.
+func retiredName(name, key string) string { return name + "-retired-" + key }
+
+// carry takes over what a record of the same key knows of the CRLs; a CRL goes
+// on with the same certificate only.
+func (i *Issuer) carry(old *Issuer) {
+	old = cloneIssuer(old)
+	i.CRLNumber, i.Revoked, i.History, i.ScheduledCRL = old.CRLNumber, old.Revoked, old.History, old.ScheduledCRL
+	if bytes.Equal(old.Certificate, i.Certificate) {
+		i.CRL = old.CRL
+	}
 }
 
 // index prepares what is looked up of rec.Revoked and rec.History.

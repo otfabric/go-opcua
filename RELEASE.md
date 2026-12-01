@@ -20,6 +20,7 @@ Safeguards of certificate management. Check [docs/upgrading.md](docs/upgrading.m
 - GDS: RevokeCertificate ends the open requests of the application, and FinishRequest checks the rights of its caller, and the request, when the certificate is issued too.
 - GDS: QueryApplications and QueryServers do not hold up other calls, and have a bound of work and of the size of the result ([server guide](docs/server-guide.md#global-discovery-server-pull-model)): a page with its NextRecordId, or `Bad_QueryTooComplex`.
 - GDS: a revoked certificate that has expired leaves the CRL once a regularly scheduled CRL that was signed after its expiry listed it (RFC 5280 §3.3). The CRL that a revocation makes is not one, and does not delay the next. What the CRL lists no longer stays revoked in a record of its own, after a restart too, and is listed again when the clock was set back. An expiry that a record of an earlier version does not have is completed from the certificates of the registered applications.
+- GDS: a CA of `Config.Issuers` with the key of the stored one, as that of a renewed certificate, keeps its revocations and goes on with its CRL number. The revocations of a CA that one with another key replaces stay in the Store and go on when the key is configured again.
 - `gds.DecodePrivateKey` refuses an encrypted PEM key of more than 2000000 PBKDF2 iterations (10000000 before).
 
 ---

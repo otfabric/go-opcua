@@ -161,7 +161,10 @@ type Request struct {
 // Issuer is a certificate authority of the GDS.
 type Issuer struct {
 	// Name is the key type of the CA: "RSA", "NistP256", "NistP384",
-	// "BrainpoolP256r1", "BrainpoolP384r1", "Curve25519" or "Curve448".
+	// "BrainpoolP256r1", "BrainpoolP384r1", "Curve25519" or "Curve448". The
+	// record of a CA that Config.Issuers replaced by one with another key has a
+	// name of its own ("RSA-retired-" and the key, 32 hexadecimal digits), and
+	// no PrivateKey.
 	Name string
 	// Certificate is the CA certificate (DER).
 	Certificate []byte

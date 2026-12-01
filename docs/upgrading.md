@@ -16,6 +16,7 @@ in minor releases, and most have no option to restore the behaviour before.
 | GDS: the revocation of a certificate ends the open requests of the application | The application, with another certificate, or an administrator makes the requests again |
 | GDS: a query of a large directory without MaxRecordsToReturn, or with a long pattern, may end with `Bad_QueryTooComplex` | QueryApplications with MaxRecordsToReturn, then StartingRecordId with the NextRecordId; a shorter pattern |
 | GDS: the stored `Issuer` has new fields (`History`, `ScheduledCRL`, `Listed` of its revoked certificates) | A `Store` of your own keeps them (a JSON or gob encoding of the struct does). Stores of earlier versions are read: expired certificates on a CRL stay until the next scheduled one. Earlier versions read the store and drop the new fields when they write an issuer: they then know only the revoked certificates on the CRL, and those that left it have expired. Keep a copy of the store for a downgrade |
+| GDS: a `Store` gets the records of replaced CAs, `Issuer.Name` with `-retired-` and 32 hexadecimal digits, without a private key | A `Store` of your own accepts such names. Earlier versions ignore the records |
 | `gds.DecodePrivateKey` refuses an encrypted PEM key of more than 2000000 PBKDF2 iterations | Encrypt the key with fewer: OpenSSL has 2048, this module 100000 |
 
 ## To v1.44.0
