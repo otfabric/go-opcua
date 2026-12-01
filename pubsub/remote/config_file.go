@@ -116,8 +116,12 @@ type UpdateResult struct {
 // the element operations of refs with CloseAndUpdate (Part 14
 // §9.1.3.7.6). With requireComplete the server applies the changes only if
 // it can apply all of them. A server may ask for an encrypted channel, as that of
-// this module does (Bad_SecurityModeInsufficient).
+// this module does (Bad_SecurityModeInsufficient). A cfg with a credential is written to no
+// server without one (uamethod.ErrNotEncrypted).
 func (r *Client) UpdateConfiguration(ctx context.Context, cfg *ua.PubSubConfiguration2DataType, refs []*ua.PubSubConfigurationRefDataType, requireComplete bool) (*UpdateResult, error) {
+	if err := mayBeSent(r.c, "UpdateConfiguration", cfg); err != nil {
+		return nil, err
+	}
 	ns, err := r.c.NamespaceArray(ctx)
 	if err != nil {
 		return nil, err

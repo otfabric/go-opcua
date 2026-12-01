@@ -51,6 +51,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/credentials"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -777,6 +778,31 @@ func (e *CallError) Error() string { return fmt.Sprintf("uamethod: %s: %v", e.Me
 // holds.
 func (e *CallError) Unwrap() error { return e.Status }
 
+// ErrNotEncrypted is the error of a call whose arguments must not be sent over a channel
+// that is not encrypted: it was not made. It wraps
+// ua.StatusBadSecurityModeInsufficient, the status a server has for such a call, which
+// comes too late for what was sent. The arguments are those with a credential of a
+// PubSub configuration (a property whose name contains "password" or "secret" and that
+// has a value, or an address whose URL has a password), and all of SetSecurityKeys
+// (OPC 10000-14 §9.1.3.3) and UpdateCredential (OPC 10000-12 §8.6.7). The channel is encrypted when the client says so:
+// *opcua.Client has the method ChannelEncrypted() bool, and a Caller that wraps one needs
+// it too.
+var ErrNotEncrypted = credentials.ErrNotEncrypted
+
+// encryptedMethods are the Methods with a key or secret as an argument whose clause
+// asks for an encrypted channel.
+var encryptedMethods = map[string]bool{
+	"PublishSubscribeType.SetSecurityKeys":            true, // OPC 10000-14 §9.1.3.3
+	"KeyCredentialConfigurationType.UpdateCredential": true, // OPC 10000-12 §8.6.7
+}
+
+func (m *Method) mayBeSent(c Caller, in []*ua.Variant) error {
+	if m.Namespace == "" && encryptedMethods[m.String()] {
+		return credentials.Encrypted(c, m.String())
+	}
+	return credentials.Send(c, m.String(), in)
+}
+
 // Call calls m on the Object obj with the input arguments in, and returns
 // the output arguments as the server sent them (the generated Call
 // functions unpack them). method is the NodeId of the Method to call; nil
@@ -785,7 +811,13 @@ func (e *CallError) Unwrap() error { return e.Status }
 // component of the Object instance or the NodeId of the Method in the
 // ObjectType that defines the Method" (Part 4 §5.12.2.2 in 1.05.06). A Bad
 // result is a *CallError.
+//
+// Arguments with a credential are not sent over a channel that is not encrypted, or of
+// a c that does not tell (ErrNotEncrypted).
 func (m *Method) Call(ctx context.Context, c Caller, obj, method *ua.NodeID, in []*ua.Variant) ([]*ua.Variant, error) {
+	if err := m.mayBeSent(c, in); err != nil {
+		return nil, fmt.Errorf("uamethod: %w", err)
+	}
 	if method == nil {
 		if m.Namespace != "" {
 			return nil, fmt.Errorf("uamethod: %s: the NodeId of the Method is required outside namespace 0", m)

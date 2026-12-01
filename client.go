@@ -30,7 +30,7 @@ import (
 
 // FindServers returns the servers known to a server or discovery server.
 func FindServers(ctx context.Context, endpoint string, opts ...Option) ([]*ua.ApplicationDescription, error) {
-	opts = append(opts, AutoReconnect(false), discoveryNoSecurity())
+	opts = append(slices.Clip(opts), AutoReconnect(false), discoveryNoSecurity())
 	c, err := NewClient(endpoint, opts...)
 	if err != nil {
 		return nil, err
@@ -48,7 +48,7 @@ func FindServers(ctx context.Context, endpoint string, opts ...Option) ([]*ua.Ap
 
 // FindServersOnNetwork returns the servers known to a server or discovery server. Unlike FindServers, this service is only implemented by discovery servers.
 func FindServersOnNetwork(ctx context.Context, endpoint string, opts ...Option) ([]*ua.ServerOnNetwork, error) {
-	opts = append(opts, AutoReconnect(false), discoveryNoSecurity())
+	opts = append(slices.Clip(opts), AutoReconnect(false), discoveryNoSecurity())
 	c, err := NewClient(endpoint, opts...)
 	if err != nil {
 		return nil, err
@@ -70,7 +70,7 @@ func FindServersOnNetwork(ctx context.Context, endpoint string, opts ...Option) 
 // endpoints compares the whole list with the endpoints of its CreateSession
 // response (see [DiscoveredEndpoints]).
 func GetEndpoints(ctx context.Context, endpoint string, opts ...Option) ([]*ua.EndpointDescription, error) {
-	opts = append(opts, AutoReconnect(false), discoveryNoSecurity())
+	opts = append(slices.Clip(opts), AutoReconnect(false), discoveryNoSecurity())
 	c, err := NewClient(endpoint, opts...)
 	if err != nil {
 		return nil, err
@@ -3503,6 +3503,23 @@ func (c *Client) SecurityPolicy() string {
 // SecurityMode returns the message security mode of the active secure channel.
 func (c *Client) SecurityMode() ua.MessageSecurityMode {
 	return c.cfg.sechan.SecurityMode
+}
+
+// ChannelEncrypted reports whether the messages of the active secure channel are
+// encrypted, for what is not to be sent over another one: its mode is SignAndEncrypt,
+// or it is one of opc.https, which TLS encrypts, with a SecurityPolicy other than
+// None (a server may ask for more: that the policy has SignAndEncrypt enabled). It is
+// false without a channel. The calls of this module that carry credentials ask it
+// before they send them (uamethod.ErrNotEncrypted).
+func (c *Client) ChannelEncrypted() bool {
+	sc := c.SecureChannel()
+	switch {
+	case sc == nil:
+		return false
+	case sc.IsHTTPS():
+		return sc.SecurityPolicyURI() != ua.SecurityPolicyURINone
+	}
+	return sc.SecurityMode() == ua.MessageSecurityModeSignAndEncrypt
 }
 
 // NamespaceURI returns the namespace URI for the given namespace index.

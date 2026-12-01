@@ -4,6 +4,7 @@ package server_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync/atomic"
 	"testing"
@@ -149,6 +150,25 @@ func status(t *testing.T, err error) ua.StatusCode {
 	return st
 }
 
+// callRaw is a call of c that is sent whatever its arguments are.
+func callRaw(t *testing.T, c *opcua.Client, obj, method *ua.NodeID, in ...*ua.Variant) *ua.CallMethodResult {
+	t.Helper()
+	res, err := c.Call(context.Background(), &ua.CallMethodRequest{ObjectID: obj, MethodID: method, InputArguments: in})
+	require.NoError(t, err)
+	return res
+}
+
+func removeComponent(rt *pubsub.PubSub, i pubsub.ComponentInfo) error {
+	switch i.Kind {
+	case pubsub.KindWriterGroup, pubsub.KindReaderGroup:
+		return rt.RemoveGroup(i.ID)
+	case pubsub.KindDataSetWriter:
+		return rt.RemoveDataSetWriter(i.ID)
+	default:
+		return rt.RemoveDataSetReader(i.ID)
+	}
+}
+
 // cfgFileOps opens the PubSubConfiguration file, makes the call do with the handle
 // and closes it. Where Open is refused, so is do, whatever the handle.
 func cfgFileOps(t *testing.T, c *opcua.Client, mode byte, do func(h uint32) ua.StatusCode) ua.StatusCode {
@@ -253,8 +273,9 @@ func TestHTTPSGuards(t *testing.T) {
 			return status(t, err)
 		}},
 		{"KeyCredential UpdateCredential", func(t *testing.T, c *opcua.Client, _ string) ua.StatusCode {
-			return status(t, uamethod.CallKeyCredentialConfigurationTypeUpdateCredential(ctx, c, credential.CredentialNodeID, nil,
-				&uamethod.KeyCredentialConfigurationTypeUpdateCredentialInput{CredentialID: "plant", CredentialSecret: []byte("secret")}))
+			// Not the Call function, which asks for the channel itself.
+			in := &uamethod.KeyCredentialConfigurationTypeUpdateCredentialInput{CredentialID: "plant", CredentialSecret: []byte("secret")}
+			return callRaw(t, c, credential.CredentialNodeID, uamethod.KeyCredentialConfigurationTypeUpdateCredential.NodeID(0), in.Pack()...).StatusCode
 		}},
 		{"PubSubConfiguration Open for Read, Read", func(t *testing.T, c *opcua.Client, _ string) ua.StatusCode {
 			return cfgFileOps(t, c, 0x01, func(h uint32) ua.StatusCode {
@@ -281,6 +302,94 @@ func TestHTTPSGuards(t *testing.T) {
 		{"GetSecurityGroup", func(t *testing.T, c *opcua.Client, _ string) ua.StatusCode {
 			return call(t, c, pubSubID, getGroupID, "sg1").StatusCode
 		}},
+	}
+	addConnection := func(mutate func(*ua.PubSubConnectionDataType)) func(*testing.T, *opcua.Client, string) ua.StatusCode {
+		return func(t *testing.T, c *opcua.Client, unique string) ua.StatusCode {
+			conn := pubsub.AttachReaderGroups(pubsub.AttachWriterGroups(pubsub.UDPConnection(unique, pubsubUDPURL(t), uint16(9)),
+				pubsub.WriterGroup("w", 1, time.Hour)), pubsub.ReaderGroup("r", pubsub.DataSetReader("rd", uint16(1), 1, 1, nil)))
+			mutate(conn)
+			in := uamethod.PublishSubscribeTypeAddConnectionInput{Configuration: conn}
+			res := callRaw(t, c, pubSubID, nid(id.PublishSubscribeAddConnection), in.Pack()...)
+			if res.StatusCode == ua.StatusOK {
+				rm := uamethod.PublishSubscribeTypeRemoveConnectionInput{ConnectionID: res.OutputArguments[0].Value().(*ua.NodeID)}
+				require.Equal(t, ua.StatusOK, callRaw(t, c, pubSubID, nid(id.PublishSubscribeRemoveConnection), rm.Pack()...).StatusCode)
+			}
+			return res.StatusCode
+		}
+	}
+	password := []*ua.KeyValuePair{kvPair("username", "u"), kvPair("Password", "hunter2")}
+	// A connection for the groups, and a group of each kind.
+	var parent, writers, readers *ua.NodeID
+	{
+		r := remote.New(g.client(t, ua.TransportProfileUATCP, guardsFull, signAndEncrypt))
+		parent, err = r.AddConnection(ctx, pubsub.UDPConnection("parent", pubsubUDPURL(t), uint16(8)))
+		require.NoError(t, err)
+		writers, err = r.AddWriterGroup(ctx, parent, pubsub.WriterGroup("writers", 100, time.Hour))
+		require.NoError(t, err)
+		readers, err = r.AddReaderGroup(ctx, parent, pubsub.ReaderGroup("readers"))
+		require.NoError(t, err)
+	}
+	add := func(obj *ua.NodeID, m *uamethod.Method, in interface{ Pack() []*ua.Variant }) func(*testing.T, *opcua.Client, string) ua.StatusCode {
+		return func(t *testing.T, c *opcua.Client, _ string) ua.StatusCode {
+			res := callRaw(t, c, obj, m.NodeID(0), in.Pack()...)
+			if res.StatusCode == ua.StatusOK {
+				require.NoError(t, g.srv.ChangePubSubConfiguration(func(rt *pubsub.PubSub) error {
+					for _, i := range rt.Components() {
+						if i.Name == "added" {
+							return removeComponent(rt, i)
+						}
+					}
+					return errors.New("not added")
+				}))
+			}
+			return res.StatusCode
+		}
+	}
+	wg, rg := func(props []*ua.KeyValuePair) *uamethod.PubSubConnectionTypeAddWriterGroupInput {
+		x := pubsub.WriterGroup("added", 101, time.Hour)
+		x.GroupProperties = props
+		return &uamethod.PubSubConnectionTypeAddWriterGroupInput{Configuration: x}
+	}, func(props []*ua.KeyValuePair) *uamethod.PubSubConnectionTypeAddReaderGroupInput {
+		x := pubsub.ReaderGroup("added")
+		x.GroupProperties = props
+		return &uamethod.PubSubConnectionTypeAddReaderGroupInput{Configuration: x}
+	}
+	dw, dr := func(props []*ua.KeyValuePair) *uamethod.WriterGroupTypeAddDataSetWriterInput {
+		x := pubsub.DataSetWriter("added", 102, "")
+		x.DataSetWriterProperties = props
+		return &uamethod.WriterGroupTypeAddDataSetWriterInput{Configuration: x}
+	}, func(props []*ua.KeyValuePair) *uamethod.ReaderGroupTypeAddDataSetReaderInput {
+		x := pubsub.DataSetReader("added", uint16(1), 1, 1, nil)
+		x.DataSetReaderProperties = props
+		return &uamethod.ReaderGroupTypeAddDataSetReaderInput{Configuration: x}
+	}
+	encrypted = append(encrypted, []operation{
+		{"AddConnection, password", addConnection(func(c *ua.PubSubConnectionDataType) { c.ConnectionProperties = password })},
+		{"AddConnection, password of a writer group", addConnection(func(c *ua.PubSubConnectionDataType) { c.WriterGroups[0].GroupProperties = password })},
+		{"AddConnection, password of a reader", addConnection(func(c *ua.PubSubConnectionDataType) {
+			c.ReaderGroups[0].DataSetReaders[0].DataSetReaderProperties = password
+		})},
+		{"AddConnection, nested in a property", addConnection(func(c *ua.PubSubConnectionDataType) {
+			c.ConnectionProperties = []*ua.KeyValuePair{kvPair("auth", ua.NewExtensionObject(password[1]))}
+		})},
+		{"AddConnection, a body without a structure", addConnection(func(c *ua.PubSubConnectionDataType) {
+			c.ConnectionProperties = []*ua.KeyValuePair{kvPair("auth", &ua.ExtensionObject{EncodingMask: ua.ExtensionObjectBinary,
+				TypeID: ua.NewFourByteExpandedNodeID(1, 4711), Value: []byte("\x08\x00\x00\x00password")})}
+		})},
+		{"AddWriterGroup, password", add(parent, uamethod.PubSubConnectionTypeAddWriterGroup, wg(password))},
+		{"AddReaderGroup, password", add(parent, uamethod.PubSubConnectionTypeAddReaderGroup, rg(password))},
+		{"AddDataSetWriter, password", add(writers, uamethod.WriterGroupTypeAddDataSetWriter, dw(password))},
+		{"AddDataSetReader, password", add(readers, uamethod.ReaderGroupTypeAddDataSetReader, dr(password))},
+	}...)
+	// Without a credential they work on any channel, with the null value too that
+	// the Variables show for one.
+	none1 := []*ua.KeyValuePair{kvPair("username", "u"), kvPair("password", nil)}
+	open := []operation{
+		{"AddConnection", addConnection(func(c *ua.PubSubConnectionDataType) { c.ConnectionProperties = none1 })},
+		{"AddWriterGroup", add(parent, uamethod.PubSubConnectionTypeAddWriterGroup, wg(none1))},
+		{"AddReaderGroup", add(parent, uamethod.PubSubConnectionTypeAddReaderGroup, rg(none1))},
+		{"AddDataSetWriter", add(writers, uamethod.WriterGroupTypeAddDataSetWriter, dw(none1))},
+		{"AddDataSetReader", add(readers, uamethod.ReaderGroupTypeAddDataSetReader, dr(none1))},
 	}
 	signed := []operation{
 		{"Read, SigningRequired", read(g.signing)},
@@ -315,6 +424,9 @@ func TestHTTPSGuards(t *testing.T) {
 			}
 			check(encrypted, tc.encrypted)
 			check(signed, tc.signed)
+			check(open, true)
+			// The client does not know that the policy has Sign alone.
+			require.Equal(t, tc.encrypted || tc.profile == ua.TransportProfileHTTPS && tc.policy == guardsSign, c.ChannelEncrypted())
 
 			// The events of a SourceNode with EncryptionRequired.
 			messages := subscribeMessages(t, c, nid(id.Server))

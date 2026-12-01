@@ -16,6 +16,7 @@ import (
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/credentials"
 	"github.com/otfabric/go-opcua/pubsub/security"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uamethod"
@@ -80,7 +81,8 @@ func parseResult(out []*ua.Variant) (*Result, error) {
 // SetSecurityKeys calls PublishSubscribe.SetSecurityKeys (i=17364) on the
 // Publisher or Subscriber c is connected to, pushing keys for a
 // SecurityGroup: keys.Keys[0] is the current key with token id
-// keys.FirstTokenID, the rest are future keys.
+// keys.FirstTokenID, the rest are future keys. Over a channel that is not encrypted
+// (§9.1.3.3) nothing is sent (uamethod.ErrNotEncrypted).
 func SetSecurityKeys(ctx context.Context, c *opcua.Client, securityGroupID string, keys *Result) error {
 	if keys == nil || len(keys.Keys) == 0 {
 		return errors.New("pubsub/sks: SetSecurityKeys: no keys")
@@ -97,6 +99,9 @@ func SetSecurityKeys(ctx context.Context, c *opcua.Client, securityGroupID strin
 		FutureKeys:        future,
 		TimeToNextKey:     durationMS(keys.TimeToNextKey),
 		KeyLifetime:       durationMS(keys.KeyLifetime),
+	}
+	if err := credentials.Encrypted(c, "SetSecurityKeys"); err != nil {
+		return fmt.Errorf("pubsub/sks: %w", err)
 	}
 	res, err := c.Call(ctx, &ua.CallMethodRequest{ObjectID: publishSubscribe, MethodID: setSecurityKeys, InputArguments: in.Pack()})
 	if err != nil {

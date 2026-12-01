@@ -20,6 +20,7 @@ import (
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/credentials"
 	"github.com/otfabric/go-opcua/internal/nodeids"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uamethod"
@@ -34,7 +35,10 @@ var (
 	PublishedDataSets = ua.NewNumericNodeID(0, id.PublishSubscribePublishedDataSets)
 )
 
-// Client calls the PubSub configuration methods of a server.
+// Client calls the PubSub configuration methods of a server. A configuration with a
+// credential, such as the password of a broker in its ConnectionProperties, is sent
+// over an encrypted channel only: else the call fails with uamethod.ErrNotEncrypted before
+// anything is sent.
 type Client struct {
 	c *opcua.Client
 
@@ -91,7 +95,20 @@ func (e *Error) Error() string { return fmt.Sprintf("remote: %s: %v", e.Method, 
 // Unwrap returns the status, so errors.Is(err, ua.StatusBadXxx) holds.
 func (e *Error) Unwrap() error { return e.Status }
 
+// mayBeSent checks that v has no credential, such as the password of a broker, or that
+// the channel of c is encrypted. The server refuses it too
+// (Bad_SecurityModeInsufficient), but then it has been sent.
+func mayBeSent(c *opcua.Client, name string, v any) error {
+	if err := credentials.Send(c, name, v); err != nil {
+		return fmt.Errorf("remote: %w", err)
+	}
+	return nil
+}
+
 func (r *Client) call(ctx context.Context, obj *ua.NodeID, name string, fallback uint32, outputs int, args ...*ua.Variant) ([]*ua.Variant, error) {
+	if err := mayBeSent(r.c, name, args); err != nil {
+		return nil, err
+	}
 	m, err := r.method(ctx, obj, name, fallback)
 	if err != nil {
 		return nil, err

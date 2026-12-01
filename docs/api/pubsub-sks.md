@@ -62,7 +62,7 @@ Push sends the current and all future keys of a SecurityGroup of a local KeyServ
 func SetSecurityKeys(ctx context.Context, c *opcua.Client, securityGroupID string, keys *Result) error
 ```
 
-SetSecurityKeys calls PublishSubscribe.SetSecurityKeys (i=17364) on the Publisher or Subscriber c is connected to, pushing keys for a SecurityGroup: keys.Keys\[0] is the current key with token id keys.FirstTokenID, the rest are future keys.
+SetSecurityKeys calls PublishSubscribe.SetSecurityKeys (i=17364) on the Publisher or Subscriber c is connected to, pushing keys for a SecurityGroup: keys.Keys\[0] is the current key with token id keys.FirstTokenID, the rest are future keys. Over a channel that is not encrypted (§9.1.3.3) nothing is sent (uamethod.ErrNotEncrypted).
 
 ## Types
 

@@ -139,6 +139,9 @@ func TestTLSAndCredentials(t *testing.T) {
 	require.ErrorAs(t, err, &ce)
 	_, err = Open(bg, transport.Config{URL: b.URL(), Properties: map[string]string{"keep-alive": "x"}})
 	require.Error(t, err)
+	_, err = Open(bg, transport.Config{URL: "mqtt://u:hunter2@["})
+	require.ErrorContains(t, err, "connect mqtt://u@[:")
+	require.NotContains(t, err.Error(), "hunter2")
 }
 
 func TestLimitsAndClose(t *testing.T) {

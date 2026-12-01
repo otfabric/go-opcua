@@ -4,12 +4,14 @@ package fxserver_test
 
 import (
 	"context"
+	"fmt"
 	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
@@ -110,10 +112,11 @@ func TestStoredVariablesWriteAccess(t *testing.T) {
 }
 
 // TestConnectionManagerFileProperties: who may not write the file reads it
-// without the values of the properties that the Variables leave out.
+// without the values of the properties that the Variables leave out. Who may write it
+// reads it over an encrypted channel.
 func TestConnectionManagerFileProperties(t *testing.T) {
 	t.Parallel()
-	f := newCMFX(t, fxserver.ConnectionManagerOptions{File: true})
+	f := newCMFX(t, fxserver.ConnectionManagerOptions{File: true}, testutil.EncryptedAs(appURI))
 	c := cmConf("Secured")
 	c.SecurityKeyServer = sksConf()
 	props := func() []*ua.KeyValuePair {
@@ -137,6 +140,7 @@ func TestConnectionManagerFileProperties(t *testing.T) {
 	c.Connections[0].Endpoint1.EndpointProperties = props()
 	c.Connections[0].Endpoint2.EndpointProperties = props()
 	f.addSet(t, c)
+	require.Equal(t, ua.StatusBadSecurityModeInsufficient, f.file(t, f.c, "Open", uint8(0x01)).StatusCode)
 	var data []byte
 	read := func(cl *opcua.Client) *uafx.ConnectionConfigurationSetConf {
 		t.Helper()
@@ -169,7 +173,7 @@ func TestConnectionManagerFileProperties(t *testing.T) {
 	for _, tc := range []struct {
 		c    *opcua.Client
 		want any
-	}{{f.c, "hunter2"}, {f.client(t, "urn:test:plain", false), nil}} {
+	}{{testutil.NewEncryptedClient(t, fmt.Sprintf("opc.tcp://localhost:%d", f.srv.Port())), "hunter2"}, {f.client(t, "urn:test:plain", false), nil}} {
 		c := read(tc.c)
 		s := c.SecurityKeyServer
 		ac, flow := c.AutomationComponentConfigurations[0], c.CommunicationFlows[0].(*uafx.PubSubCommunicationFlowConfigurationConf)

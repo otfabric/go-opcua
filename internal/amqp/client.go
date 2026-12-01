@@ -40,6 +40,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/credentials"
 	"github.com/otfabric/go-opcua/internal/goid"
 )
 
@@ -419,7 +420,7 @@ func Dial(ctx context.Context, opts Options) (*Client, error) {
 func newClient(opts Options) (*Client, error) {
 	u, err := url.Parse(opts.Server)
 	if err != nil {
-		return nil, fmt.Errorf("amqp: server %q: %w", opts.Server, err)
+		return nil, fmt.Errorf("amqp: server %q: %w", credentials.URL(opts.Server), credentials.URLError(err))
 	}
 	c := &Client{
 		opts:        opts,
@@ -437,10 +438,10 @@ func newClient(opts Options) (*Client, error) {
 	case "amqps":
 		c.tls, port = true, "5671"
 	default:
-		return nil, fmt.Errorf("amqp: unsupported scheme %q in %q", u.Scheme, opts.Server)
+		return nil, fmt.Errorf("amqp: unsupported scheme %q in %q", u.Scheme, credentials.URL(opts.Server))
 	}
 	if u.Hostname() == "" {
-		return nil, fmt.Errorf("amqp: no host in %q", opts.Server)
+		return nil, fmt.Errorf("amqp: no host in %q", credentials.URL(opts.Server))
 	}
 	if u.Port() != "" {
 		port = u.Port()

@@ -89,6 +89,15 @@ func TestPubSubInformationModel(t *testing.T) {
 	v, err := c.Node(addr["Url"].NodeID.NodeID).Value(ctx)
 	require.NoError(t, err)
 	require.Equal(t, url, v.Value())
+	withPassword := pubsub.UDPConnection("withPassword", url, uint16(5))
+	withPassword.Address = ua.NewExtensionObject(&ua.NetworkAddressURLDataType{URL: "opc.udp://u:hunter2@127.0.0.1:4840"})
+	withPassword.Enabled = false
+	_, err = srv.PubSub().AddConnection(withPassword)
+	require.NoError(t, err)
+	shown := browseNames(t, c, browseNames(t, c, nid(id.PublishSubscribe))["withPassword"].NodeID.NodeID)
+	v, err = c.Node(browseNames(t, c, shown["Address"].NodeID.NodeID)["Url"].NodeID.NodeID).Value(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "opc.udp://u@127.0.0.1:4840", v.Value())
 
 	wg := browseNames(t, c, cn["wg"].NodeID.NodeID)
 	for _, name := range []string{"WriterGroupId", "PublishingInterval", "KeepAliveTime", "SecurityMode", "MessageSettings", "w", "AddDataSetWriter", "RemoveDataSetWriter", "Status"} {

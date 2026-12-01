@@ -485,7 +485,7 @@ func TestContracts(t *testing.T) {
 	require.Equal(t, ua.NewNumericNodeID(0, id.Byte), uamethod.FileTypeOpen.InputArguments()[0].DataType)
 }
 
-// caller is a fake server of one Method.
+// caller is a fake server of one Method, on an encrypted channel.
 type caller struct {
 	req *ua.CallMethodRequest
 	res *ua.CallMethodResult
@@ -496,6 +496,8 @@ func (c *caller) Call(_ context.Context, req *ua.CallMethodRequest) (*ua.CallMet
 	c.req = req
 	return c.res, c.err
 }
+
+func (c *caller) ChannelEncrypted() bool { return true }
 
 func TestCall(t *testing.T) {
 	ctx := context.Background()
@@ -765,4 +767,73 @@ func TestStatusOf(t *testing.T) {
 	// An output argument keeps its own status, for a client.
 	var out uamethod.FileTypeOpenOutput
 	require.Equal(t, ua.StatusBadTypeMismatch, uamethod.StatusOf(out.Unpack([]*ua.Variant{ua.MustVariant("x")})))
+}
+
+// channel is a caller that knows its channel.
+type channel struct {
+	caller
+	encrypted bool
+}
+
+func (c *channel) ChannelEncrypted() bool { return c.encrypted }
+
+// silent is a caller that does not.
+type silent struct{ uamethod.Caller }
+
+// TestCallNotEncrypted: what carries a key or a credential is sent over an encrypted
+// channel only.
+func TestCallNotEncrypted(t *testing.T) {
+	ctx := context.Background()
+	obj := ua.NewNumericNodeID(1, 5)
+	props := func(v any) []*ua.KeyValuePair {
+		return []*ua.KeyValuePair{{Key: &ua.QualifiedName{Name: "password"}, Value: ua.MustVariant(v)}}
+	}
+	connection := func(v any) func(uamethod.Caller) error {
+		return func(c uamethod.Caller) error {
+			_, err := uamethod.PublishSubscribeTypeAddConnection.Call(ctx, c, obj, nil,
+				(&uamethod.PublishSubscribeTypeAddConnectionInput{Configuration: &ua.PubSubConnectionDataType{Name: "x", ConnectionProperties: props(v)}}).Pack())
+			return err
+		}
+	}
+	for name, tc := range map[string]struct {
+		call func(c uamethod.Caller) error
+		any  bool // over any channel
+	}{
+		"SetSecurityKeys": {func(c uamethod.Caller) error {
+			return uamethod.CallPublishSubscribeTypeSetSecurityKeys(ctx, c, obj, nil, nil)
+		}, false},
+		"UpdateCredential": {func(c uamethod.Caller) error {
+			return uamethod.CallKeyCredentialConfigurationTypeUpdateCredential(ctx, c, obj, nil, nil)
+		}, false},
+		"AddConnection, password":   {connection("hunter2"), false},
+		"AddConnection, null value": {connection(nil), true},
+		"Open": {func(c uamethod.Caller) error {
+			return uamethod.CallFileTypeClose(ctx, c, obj, nil, nil)
+		}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, encrypted := range []bool{false, true} {
+				c := &channel{caller: caller{res: &ua.CallMethodResult{}}, encrypted: encrypted}
+				err := tc.call(c)
+				if encrypted || tc.any {
+					require.NoError(t, err)
+					require.NotNil(t, c.req)
+					continue
+				}
+				require.Nil(t, c.req, "nothing sent")
+				require.ErrorIs(t, err, uamethod.ErrNotEncrypted)
+				require.ErrorIs(t, err, ua.StatusBadSecurityModeInsufficient)
+				require.NotContains(t, err.Error(), "hunter2")
+			}
+			c := &caller{res: &ua.CallMethodResult{}}
+			err := tc.call(silent{c})
+			if tc.any {
+				require.NoError(t, err)
+				return
+			}
+			require.Nil(t, c.req)
+			require.ErrorIs(t, err, uamethod.ErrNotEncrypted)
+			require.ErrorContains(t, err, "ChannelEncrypted")
+		})
+	}
 }

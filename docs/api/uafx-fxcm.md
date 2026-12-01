@@ -402,6 +402,17 @@ func (s *EditSlot) Start(cur *Config, owner LockOwner) (*Edit, error)
 
 Start is StartEditing (§6.7.4): the set goes into edit with the Lock given to owner and a working copy of cur. When owner already holds the Lock, nothing changes and Start returns the Edit in progress. Another owner's edit is ua.StatusBadInvalidState (Table 82).
 
+### type EncryptedSession
+
+```go
+type EncryptedSession interface {
+	Session
+	ChannelEncrypted() bool
+}
+```
+
+EncryptedSession is a Session that knows whether its channel is encrypted (opcua.Client.ChannelEncrypted). The sessions of ClientDialer are. The Manager sends a configuration with a credential, such as the password of a broker, over such a Session only, and only while it is: with another Session the connections fail with Bad\_SecurityModeInsufficient before anything is sent.
+
 ### type EndpointRecord
 
 ```go
@@ -498,7 +509,8 @@ type Event struct {
 	// an EventCall, with their namespaceUri and serverIndex 0 (OPC 10000-5
 	// §6.4.37).
 	ObjectID, MethodID *ua.ExpandedNodeID
-	// InputArguments are what an EventCall passed and OutputArguments what
+	// InputArguments are what an EventCall passed, with null values for credentials
+	// such as the password of a broker, and OutputArguments what
 	// it returned, nil without a response, in the namespaces of the server
 	// (Namespaces). An Observer must not change them.
 	InputArguments, OutputArguments []*ua.Variant

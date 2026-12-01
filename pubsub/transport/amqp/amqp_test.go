@@ -263,6 +263,9 @@ func TestOpenFails(t *testing.T) {
 	_, err := Open(bg, transport.Config{URL: b.URL(), Username: "u", Password: "wrong"})
 	var ce *iamqp.ConnectError
 	require.ErrorAs(t, err, &ce)
+	_, err = Open(bg, transport.Config{URL: "amqp://u:hunter2@["})
+	require.ErrorContains(t, err, "connect amqp://u@[:")
+	require.NotContains(t, err.Error(), "hunter2")
 	c := open(t, transport.Config{URL: b.URL(), Properties: map[string]string{"username": "u", "password": "p"}})
 	require.True(t, c.Connected())
 }

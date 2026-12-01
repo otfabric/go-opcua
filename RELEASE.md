@@ -12,13 +12,17 @@ Safeguards of the PubSub configuration. Check [docs/upgrading.md](docs/upgrading
 
 - The PubSubConfiguration file needs an encrypted channel for Open in each mode, Read, Write and CloseAndUpdate (`Bad_SecurityModeInsufficient` otherwise): the inline credentials of a broker are in it in clear, so that a round trip keeps them. opc.https counts where it does for the other operations that need encryption. The channel of each call counts, not that of Open. This is a policy of the library: Part 14 §9.1.3.7.1 defines the access through FileType and does not ask for it. There is no option to turn it off. RolePermissions and `WithPubSubAuthorizer` apply as before, but the Authorizer is not asked for Close, so that a handle can be released when the rights are gone.
 - A PubSub configuration whose objects name different Security Key Services for the same SecurityGroupId is refused: `pubsub.Validate`, `pubsub.New` and every change of a runtime, the configuration Methods and CloseAndUpdate (`Bad_ConfigurationError`), UAFX EstablishConnections, and a stored configuration, with which a server does not start. Objects that name the same one share the SecurityGroup as before: redundant sets in any order, inherited and default SecurityKeyServices count ([docs/pubsub.md](docs/pubsub.md#one-sks-for-a-securitygroupid)). It is a safeguard of this implementation, which has keys by SecurityGroupId alone; Part 14 §6.2.5.4 tells SecurityGroups apart by SecurityGroupId and SKS ApplicationUri.
+- [Inline credentials](docs/security.md#inline-credentials) of a PubSub configuration, such as the password of a broker, need an encrypted channel: the PubSub configuration Methods, UAFX EstablishConnections and the ConnectionManagerConfiguration file answer `Bad_SecurityModeInsufficient` otherwise; without a credential they work over any channel as before. The client functions (`uamethod`, `remote.Client`, `sks.SetSecurityKeys`, `uafx.EstablishConnections`, `fxcm.Manager`) refuse before they send anything (`uamethod.ErrNotEncrypted`), with UpdateCredential and SetSecurityKeys too. A `uamethod.Caller` or `fxcm.Session` without the method `ChannelEncrypted` counts as not encrypted.
 
 ### Fixed
 
 - SetSecurityKeys: the keys of one Security Key Service no longer mix with or replace those of another for the same SecurityGroupId. When the configuration names another one, its first push replaces the whole list.
+- Inline credentials are null in the audit events of the UAFX Methods, of the calls of a ConnectionManager and in the Events of an `fxcm.Observer`, at any depth in those of the PubSub Methods, also of refused calls. The password in the URL of a broker is not in errors, logs, the Variable Url and discovery announcements.
+- `GetEndpoints`, `FindServers`, `FindServersOnNetwork` and `DiscoverServers` with one slice of options may be called at the same time: they wrote to its spare capacity.
 
 ### Added
 
+- `opcua.Client.ChannelEncrypted`, `uamethod.ErrNotEncrypted` and `fxcm.EncryptedSession`.
 - `security.KeyRing.ReplaceKeys` and `pubsub.WithDefaultSecurityKeyServices`.
 
 ---

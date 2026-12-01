@@ -41,4 +41,6 @@ func TestRegistry(t *testing.T) {
 	require.Equal(t, "opc.udp", s)
 	_, err = Scheme(":x")
 	require.Error(t, err)
+	_, err = Scheme("://u:hunter2@h")
+	require.EqualError(t, err, `pubsub/transport: "://u@h" has no scheme`)
 }

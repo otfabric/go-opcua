@@ -3,6 +3,7 @@
 package fxserver
 
 import (
+	"context"
 	"maps"
 	"strings"
 	"time"
@@ -63,6 +64,22 @@ func SetRetryCleanup(c *Connections, d time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.retryCleanup = d
+}
+
+// CMFileMethod returns the handler of the Method name of the
+// ConnectionManagerConfiguration of c.
+func CMFileMethod(c *ConnectionManager, name string) func(context.Context, []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+	if name == "CloseAndUpdate" {
+		return c.file.closeAndUpdate(c)
+	}
+	return c.file.method(name)
+}
+
+// CMFileSessions returns the number of Sessions with a handle of the file of c.
+func CMFileSessions(c *ConnectionManager) int {
+	c.file.mu.Lock()
+	defer c.file.mu.Unlock()
+	return len(c.file.sessions)
 }
 
 // SetLockClock replaces the clock of the Locks of the ControlGroups.

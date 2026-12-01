@@ -451,6 +451,7 @@ func TestClientSecurityAccessors(t *testing.T) {
 
 	require.Equal(t, ua.SecurityPolicyURINone, c.SecurityPolicy())
 	require.Equal(t, ua.MessageSecurityModeNone, c.SecurityMode())
+	require.False(t, c.ChannelEncrypted(), "no channel")
 }
 
 func TestClientWriteAttribute(t *testing.T) {

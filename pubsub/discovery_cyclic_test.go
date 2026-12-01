@@ -101,6 +101,9 @@ func TestCyclicAnnouncementContent(t *testing.T) {
 		ds, pds := e2eData(t)
 		c := rated("a", url, 4)
 		c.ConnectionProperties = []*ua.KeyValuePair{{Key: &ua.QualifiedName{Name: "secret"}, Value: ua.MustVariant("secret-value")}}
+		addr := c.Address.Value.(*ua.NetworkAddressURLDataType)
+		shown := strings.Replace(addr.URL, "://", "://u@", 1)
+		addr.URL = strings.Replace(addr.URL, "://", "://u:secret@", 1)
 		g := WriterGroup("wg", 1, time.Hour, DataSetWriter("w", 1, "pds"))
 		g.GroupProperties = c.ConnectionProperties
 		g.SecurityKeyServices = []*ua.EndpointDescription{{EndpointURL: "opc.tcp://sks"}}
@@ -119,6 +122,8 @@ func TestCyclicAnnouncementContent(t *testing.T) {
 		require.Empty(t, x.WriterGroups)
 		require.Empty(t, x.ReaderGroups)
 		require.Empty(t, x.ConnectionProperties)
+		require.Equal(t, shown, x.Address.Value.(*ua.NetworkAddressURLDataType).URL)
+		require.Contains(t, p.Configuration().Connections[0].Address.Value.(*ua.NetworkAddressURLDataType).URL, "u:secret@")
 		for _, s := range bus.sentTo(url) {
 			require.NotContains(t, string(s.Payload), "secret")
 			require.NotContains(t, string(s.Payload), "sks")

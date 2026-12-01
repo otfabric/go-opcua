@@ -159,6 +159,10 @@ behaviour you may notice, and the deviations of peers are in
   ephemeral key of GetEncryptingKey (§8.6.6) is in memory: a secret encrypted for it
   before a restart is refused. There is no CredentialId Property, and a connection that is
   open keeps its credentials after UpdateCredential and DeleteCredential.
+- Inline credentials of a PubSub configuration are known by the name of their property
+  and the form of a URL ([docs/security.md](docs/security.md#inline-credentials), v1.45.0):
+  OPC UA has no Property for them. Others, such as those in a Variable value, are not
+  recognised. The stores of the PubSub configuration and of UAFX keep them in clear.
 - The push model of the Security Key Service (Part 14 §8.6, §8.7,
   `security.KeyPusher`, `server.SKSKeyPusher`, v1.43.0): the previous key is not pushed: SetSecurityKeys (§9.1.3.3) has no argument for
   it. Tested go-opcua to

@@ -517,7 +517,10 @@ ActiveMQ Artemis.
   `secret` with a null value (the MQTT and AMQP broker password); the runtime
   keeps the real value. The PubSubConfiguration file has the full
   configuration, and is read and written on an encrypted channel only
-  ([below](#the-pubsubconfiguration-file)).
+  ([below](#the-pubsubconfiguration-file)). The other way round, a Method with such a
+  property and a value is `Bad_SecurityModeInsufficient` on a channel that is not
+  encrypted, and the client functions of this module do not send it there
+  ([inline credentials](security.md#inline-credentials)).
 
 By default the configuration lives in memory: what clients change with these
 Methods or the PubSubConfiguration file is gone after a restart. Such a server is

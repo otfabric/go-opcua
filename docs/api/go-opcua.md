@@ -663,6 +663,14 @@ Cancel asks the server to cancel the outstanding requests of the session with th
 
 The end of the context of a request is something else: it ends the wait for the response, and the server goes on. To cancel a request whose context may end, call Cancel with another context.
 
+#### func (Client) ChannelEncrypted
+
+```go
+func (c *Client) ChannelEncrypted() bool
+```
+
+ChannelEncrypted reports whether the messages of the active secure channel are encrypted, for what is not to be sent over another one: its mode is SignAndEncrypt, or it is one of opc.https, which TLS encrypts, with a SecurityPolicy other than None (a server may ask for more: that the policy has SignAndEncrypt enabled). It is false without a channel. The calls of this module that carry credentials ask it before they send them (uamethod.ErrNotEncrypted).
+
 #### func (Client) Close
 
 ```go

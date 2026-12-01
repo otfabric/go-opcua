@@ -172,7 +172,8 @@ type Event struct {
 	// an EventCall, with their namespaceUri and serverIndex 0 (OPC 10000-5
 	// §6.4.37).
 	ObjectID, MethodID *ua.ExpandedNodeID
-	// InputArguments are what an EventCall passed and OutputArguments what
+	// InputArguments are what an EventCall passed, with null values for credentials
+	// such as the password of a broker, and OutputArguments what
 	// it returned, nil without a response, in the namespaces of the server
 	// (Namespaces). An Observer must not change them.
 	InputArguments, OutputArguments []*ua.Variant

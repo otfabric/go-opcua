@@ -183,6 +183,14 @@ func TestPushAndSetSecurityKeys(t *testing.T) {
 	cctx, cancel := context.WithCancel(ctx)
 	cancel()
 	require.Error(t, SetSecurityKeys(cctx, c, "sg", r))
+
+	// Without an encrypted channel nothing is sent: the client is not connected.
+	plain, err := opcua.NewClient(s.url, opcua.InsecureNoSecurity())
+	require.NoError(t, err)
+	err = SetSecurityKeys(ctx, plain, "sg", r)
+	require.ErrorIs(t, err, uamethod.ErrNotEncrypted)
+	require.ErrorIs(t, err, ua.StatusBadSecurityModeInsufficient)
+	require.ErrorIs(t, Push(ctx, ks, plain, "sg"), uamethod.ErrNotEncrypted)
 }
 
 // TestKeySourceRefresh pulls keys with a short KeyLifetime and checks that

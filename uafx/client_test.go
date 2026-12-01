@@ -13,6 +13,7 @@ import (
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx/fxacid"
 	"github.com/otfabric/go-opcua/uafx/fxdataid"
+	"github.com/otfabric/go-opcua/uamethod"
 )
 
 // fakeMethods answers the calls of the client API.
@@ -75,6 +76,38 @@ func TestClientEstablish(t *testing.T) {
 	assert.ErrorIs(t, err, ErrCall)
 	_, err = establishConnections(ctx, f, fakeAC, &EstablishConnectionsRequest{ConnectionEndpointConfigurations: []*ConnectionEndpointConfiguration{nil}})
 	assert.ErrorIs(t, err, ErrCodec)
+}
+
+// encryptedFake is fakeMethods that knows its channel.
+type encryptedFake struct {
+	*fakeMethods
+	encrypted bool
+}
+
+func (f encryptedFake) ChannelEncrypted() bool { return f.encrypted }
+
+// TestClientEstablishCredentials: a password is sent over an encrypted channel only, and
+// refused before the server is asked anything.
+func TestClientEstablishCredentials(t *testing.T) {
+	ctx := context.Background()
+	req := &EstablishConnectionsRequest{CommunicationConfigurations: []*PubSubCommunicationConfiguration{{
+		PubSubConfiguration: &ua.PubSubConfiguration2DataType{Connections: []*ua.PubSubConnectionDataType{{
+			ConnectionProperties: []*ua.KeyValuePair{{Key: &ua.QualifiedName{Name: "password"}, Value: ua.MustVariant("hunter2")}}}}},
+	}}}
+	f := newFake("EstablishConnections")
+	out, err := EncodeEstablishConnectionsResult(fullResult(), testData)
+	require.NoError(t, err)
+	f.call = &ua.CallMethodResult{OutputArguments: wire(t, out)}
+	for _, c := range []methodClient{f, encryptedFake{f, false}} {
+		_, err := establishConnections(ctx, c, fakeAC, req)
+		require.ErrorIs(t, err, ErrCall)
+		require.ErrorIs(t, err, uamethod.ErrNotEncrypted)
+		require.NotContains(t, err.Error(), "hunter2")
+		require.Nil(t, f.req)
+	}
+	_, err = establishConnections(ctx, encryptedFake{f, true}, fakeAC, req)
+	require.NoError(t, err)
+	require.NotNil(t, f.req)
 }
 
 func TestClientClose(t *testing.T) {

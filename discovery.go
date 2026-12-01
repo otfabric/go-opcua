@@ -6,6 +6,7 @@ import (
 	"context"
 	stderrors "errors"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -133,7 +134,7 @@ type DiscoveryResult struct {
 // discovery server without the multicast extension is not an error.
 func DiscoverServers(ctx context.Context, host string, opts ...Option) (*DiscoveryResult, error) {
 	endpoint := DiscoveryURL(host)
-	opts = append(opts, AutoReconnect(false), discoveryNoSecurity())
+	opts = append(slices.Clip(opts), AutoReconnect(false), discoveryNoSecurity())
 	c, err := NewClient(endpoint, opts...)
 	if err != nil {
 		return nil, err

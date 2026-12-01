@@ -390,6 +390,11 @@ func TestDialErrors(t *testing.T) {
 		_, err := mqtt.Dial(bg, mqtt.Options{Server: s})
 		require.Error(t, err, s)
 	}
+	for _, s := range []string{"http://u:hunter2@x", "mqtt://u:hunter2@", "mqtt://u:hunter2@[::1", "mqtt://u:hunter2%zz@h"} {
+		_, err := mqtt.Dial(bg, mqtt.Options{Server: s})
+		require.ErrorContains(t, err, "://u@", s)
+		require.NotContains(t, err.Error(), "hunter2")
+	}
 	_, err := mqtt.Dial(bg, mqtt.Options{Server: "mqtt://127.0.0.1:1", PersistentSession: true})
 	require.Error(t, err)
 	// Fields with a two-byte length: refused before any dial.
