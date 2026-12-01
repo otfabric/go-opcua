@@ -178,7 +178,7 @@ PublishedDataSets lists the published data sets of the server.
 func (r *Client) ReadConfiguration(ctx context.Context) (*ua.PubSubConfiguration2DataType, error)
 ```
 
-ReadConfiguration reads the PubSubConfiguration file: the configuration of the server. A file of more than 16 MiB is an error.
+ReadConfiguration reads the PubSubConfiguration file: the configuration of the server. A file of more than 16 MiB is an error. A server may ask for an encrypted channel, as that of this module does (Bad\_SecurityModeInsufficient).
 
 #### func (Client) ReaderGroups
 
@@ -250,7 +250,7 @@ State reads the Status.State of a component (nil: PublishSubscribe).
 func (r *Client) UpdateConfiguration(ctx context.Context, cfg *ua.PubSubConfiguration2DataType, refs []*ua.PubSubConfigurationRefDataType, requireComplete bool) (*UpdateResult, error)
 ```
 
-UpdateConfiguration writes cfg to the PubSubConfiguration file and applies the element operations of refs with CloseAndUpdate (Part 14 §9.1.3.7.6). With requireComplete the server applies the changes only if it can apply all of them.
+UpdateConfiguration writes cfg to the PubSubConfiguration file and applies the element operations of refs with CloseAndUpdate (Part 14 §9.1.3.7.6). With requireComplete the server applies the changes only if it can apply all of them. A server may ask for an encrypted channel, as that of this module does (Bad\_SecurityModeInsufficient).
 
 #### func (Client) WriterGroups
 

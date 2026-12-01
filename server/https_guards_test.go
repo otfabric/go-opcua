@@ -149,6 +149,19 @@ func status(t *testing.T, err error) ua.StatusCode {
 	return st
 }
 
+// cfgFileOps opens the PubSubConfiguration file, makes the call do with the handle
+// and closes it. Where Open is refused, so is do, whatever the handle.
+func cfgFileOps(t *testing.T, c *opcua.Client, mode byte, do func(h uint32) ua.StatusCode) ua.StatusCode {
+	t.Helper()
+	h, opened := openCfg(t, c, mode)
+	sc := do(h)
+	require.Equal(t, opened.Error(), sc.Error())
+	if opened == ua.StatusOK {
+		require.Equal(t, ua.StatusOK, closeCfg(t, c, h))
+	}
+	return sc
+}
+
 // TestHTTPSGuards: an operation that needs an encrypted channel (Part 3 §8.56,
 // Part 12 §7.4 and §8.6.3, Part 14 §8.3.2 and §9.1.3.3, Part 18 §4.4.1) works
 // over opc.https with a policy that SignAndEncrypt is enabled for, and is
@@ -242,6 +255,25 @@ func TestHTTPSGuards(t *testing.T) {
 		{"KeyCredential UpdateCredential", func(t *testing.T, c *opcua.Client, _ string) ua.StatusCode {
 			return status(t, uamethod.CallKeyCredentialConfigurationTypeUpdateCredential(ctx, c, credential.CredentialNodeID, nil,
 				&uamethod.KeyCredentialConfigurationTypeUpdateCredentialInput{CredentialID: "plant", CredentialSecret: []byte("secret")}))
+		}},
+		{"PubSubConfiguration Open for Read, Read", func(t *testing.T, c *opcua.Client, _ string) ua.StatusCode {
+			return cfgFileOps(t, c, 0x01, func(h uint32) ua.StatusCode {
+				return cfgFileCall(t, c, id.PublishSubscribePubSubConfigurationRead, ua.MustVariant(h), ua.MustVariant(int32(10))).StatusCode
+			})
+		}},
+		{"PubSubConfiguration Open for Read and Write, Write", func(t *testing.T, c *opcua.Client, _ string) ua.StatusCode {
+			return cfgFileOps(t, c, 0x03, func(h uint32) ua.StatusCode {
+				return cfgFileCall(t, c, id.PublishSubscribePubSubConfigurationWrite, ua.MustVariant(h), ua.MustVariant([]byte{1})).StatusCode
+			})
+		}},
+		{"PubSubConfiguration Open for Write, CloseAndUpdate", func(t *testing.T, c *opcua.Client, _ string) ua.StatusCode {
+			return cfgFileOps(t, c, 0x06, func(h uint32) ua.StatusCode {
+				sc := cfgFileCall(t, c, id.PublishSubscribePubSubConfigurationCloseAndUpdate, ua.MustVariant(h), ua.MustVariant(false), ua.MustVariant([]*ua.ExtensionObject{})).StatusCode
+				if sc == ua.StatusBadTypeMismatch {
+					return ua.StatusOK // the next check: the file is empty
+				}
+				return sc
+			})
 		}},
 		{"GetSecurityKeys", func(t *testing.T, c *opcua.Client, _ string) ua.StatusCode {
 			return call(t, c, pubSubID, getKeysID, "sg1", uint32(0), uint32(0)).StatusCode

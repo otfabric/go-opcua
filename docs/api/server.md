@@ -4483,7 +4483,7 @@ cfg may be nil for an empty, enabled runtime that clients configure. The runtime
 func WithPubSubAuthorizer(a PubSubAuthorizer) Option
 ```
 
-WithPubSubAuthorizer restricts the PubSub configuration methods. They have the RolePermissions of AddConnection in the standard NodeSet, which grant Call to ConfigureAdmin: a session needs that Role ([WithRoleMapper](#func-withrolemapper), [WithRoleManagement](#func-withrolemanagement)) and the AccessController (CheckCall) to allow the call. The authorizer decides about the calls that these allow.
+WithPubSubAuthorizer restricts the PubSub configuration methods. They have the RolePermissions of AddConnection in the standard NodeSet, which grant Call to ConfigureAdmin: a session needs that Role ([WithRoleMapper](#func-withrolemapper), [WithRoleManagement](#func-withrolemanagement)) and the AccessController (CheckCall) to allow the call. The authorizer decides about the calls that these allow, but for Close of the PubSubConfiguration file, which releases a handle of the session. Open, Read, Write and CloseAndUpdate of that file need an encrypted channel, too.
 
 Whatever the authorizer, a session that configures a reader must be allowed to write its TargetVariables (CheckWrite and AccessLevel for the Value, CheckWrite and WriteMask for other Attributes), and one that adds published variables must be allowed to read them (CheckRead): Bad\_UserAccessDenied, Bad\_NotWritable otherwise. The runtime writes a target Attribute other than the Value only where its WriteMask allows it.
 

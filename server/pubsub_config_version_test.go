@@ -51,8 +51,8 @@ func shownVersion(t *testing.T, c *opcua.Client) uint32 {
 func TestPubSubConfigurationVersion(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	srv, url := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(nil))
-	c := testutil.NewTestClient(t, url)
+	srv, url := testutil.NewTestServer(t, testutil.AdminRoles(), testutil.Encrypted(), server.WithPubSub(nil))
+	c := testutil.NewEncryptedClient(t, url)
 	r := remote.New(c)
 
 	version := configVersion(t, c)
@@ -163,7 +163,7 @@ func TestPubSubConfigurationVersionDirect(t *testing.T) {
 	unknown := fmt.Errorf("disk: %w", server.ErrPubSubOutcomeUnknown)
 	st := &gvStore{keeps: true}
 	srv := startGVServer(t, st)
-	c := testutil.NewTestClient(t, fmt.Sprintf("opc.tcp://localhost:%d", srv.Port()))
+	c := testutil.NewEncryptedClient(t, fmt.Sprintf("opc.tcp://localhost:%d", srv.Port()))
 	version := configVersion(t, c)
 	settled := func() {
 		t.Helper()
@@ -216,7 +216,7 @@ func TestPubSubConfigurationVersionDirect(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	require.Equal(t, tries, st.tries.Load())
 	srv = startGVServer(t, st)
-	require.Equal(t, version, configVersion(t, testutil.NewTestClient(t, fmt.Sprintf("opc.tcp://localhost:%d", srv.Port()))))
+	require.Equal(t, version, configVersion(t, testutil.NewEncryptedClient(t, fmt.Sprintf("opc.tcp://localhost:%d", srv.Port()))))
 }
 
 func addConn(name string, pub uint16) func(*pubsub.PubSub) error {
@@ -241,12 +241,12 @@ func TestPubSubConfigurationVersionDirectExhausted(t *testing.T) {
 	require.NoError(t, err)
 	require.Eventually(t, func() bool { _, ok := connNamed(p.stored(t), "D"); return ok }, 20*time.Second, 5*time.Millisecond)
 	require.NoError(t, p.srv.PersistPubSubConfiguration(ctx))
-	require.Equal(t, uint32(lastVersion), configVersion(t, testutil.NewTestClient(t, p.url)))
+	require.Equal(t, uint32(lastVersion), configVersion(t, testutil.NewEncryptedClient(t, p.url)))
 	require.Equal(t, uint32(lastVersion), p.storedConfigVersion(t))
 	p = p.restart(t, backend, nil)
-	require.Equal(t, uint32(lastVersion+1), configVersion(t, testutil.NewTestClient(t, p.url)))
+	require.Equal(t, uint32(lastVersion+1), configVersion(t, testutil.NewEncryptedClient(t, p.url)))
 	p = p.restart(t, backend, nil)
-	require.Equal(t, uint32(lastVersion+1), configVersion(t, testutil.NewTestClient(t, p.url)))
+	require.Equal(t, uint32(lastVersion+1), configVersion(t, testutil.NewEncryptedClient(t, p.url)))
 }
 
 // TestPubSubConfigurationVersionMethods: the Methods of the Security Key Service
@@ -544,7 +544,7 @@ func TestPubSubConfigurationVersionStore(t *testing.T) {
 	ctx := context.Background()
 	backend := storetest.NewFaulty(&fxstore.MemoryStore{})
 	p := startPSStore(t, backend, nil)
-	c := testutil.NewTestClient(t, p.url)
+	c := testutil.NewEncryptedClient(t, p.url)
 	_, err := remote.New(c).AddConnection(ctx, psConn("M", 1))
 	require.NoError(t, err)
 	version := configVersion(t, c)
@@ -576,13 +576,13 @@ func TestPubSubConfigurationVersionStore(t *testing.T) {
 	require.NoError(t, p.srv.PersistPubSubConfiguration(ctx))
 	require.Equal(t, version, stored())
 	p = p.restart(t, backend, nil)
-	c = testutil.NewTestClient(t, p.url)
+	c = testutil.NewEncryptedClient(t, p.url)
 	require.Greater(t, configVersion(t, c), version)
 	version = configVersion(t, c)
 	require.Equal(t, version, stored())
 	// Without it a restart changes nothing.
 	p = p.restart(t, backend, nil)
-	c = testutil.NewTestClient(t, p.url)
+	c = testutil.NewEncryptedClient(t, p.url)
 	require.Equal(t, version, configVersion(t, c))
 	require.Equal(t, version, stored())
 	// The application has it again before Start: a restart changes nothing.
@@ -597,7 +597,7 @@ func TestPubSubConfigurationVersionStore(t *testing.T) {
 		return err
 	}))
 	p.start(t)
-	c = testutil.NewTestClient(t, p.url)
+	c = testutil.NewEncryptedClient(t, p.url)
 	require.Equal(t, version, configVersion(t, c))
 	require.Equal(t, version, stored())
 	// Gone again: the stored version is that of the whole configuration.
@@ -613,7 +613,7 @@ func TestPubSubConfigurationVersionStore(t *testing.T) {
 	future := version + 1_000_000
 	p.setConfigVersion(t, future)
 	p = p.restart(t, backend, nil)
-	c = testutil.NewTestClient(t, p.url)
+	c = testutil.NewEncryptedClient(t, p.url)
 	require.Equal(t, future, configVersion(t, c))
 	_, err = remote.New(c).AddConnection(ctx, psConn("N", 2))
 	require.NoError(t, err)
@@ -630,7 +630,7 @@ func TestPubSubConfigurationVersionOwner(t *testing.T) {
 	backend := &fxstore.MemoryStore{}
 	p := startPSStore(t, backend, nil)
 	p.srv.SetPubSubComponentOwner(&owner{names: []string{"Owned"}})
-	c := testutil.NewTestClient(t, p.url)
+	c := testutil.NewEncryptedClient(t, p.url)
 	_, err := remote.New(c).AddConnection(ctx, psConn("M", 1))
 	require.NoError(t, err)
 	_, err = remote.New(c).AddConnection(ctx, psConn("Owned", 2))
@@ -655,7 +655,7 @@ func TestPubSubConfigurationVersionOwner(t *testing.T) {
 			require.Equal(t, future, p.storedConfigVersion(t), "not before Start")
 		}
 		p.start(t)
-		c = testutil.NewTestClient(t, p.url)
+		c = testutil.NewEncryptedClient(t, p.url)
 	}
 	restart(true)
 	require.Equal(t, future, configVersion(t, c), "nothing changed")
@@ -690,7 +690,7 @@ func TestPubSubConfigurationVersionExhausted(t *testing.T) {
 	require.NoError(t, p.srv.PersistPubSubConfiguration(ctx))
 	p.setConfigVersion(t, lastVersion-1)
 	p = p.restart(t, backend, nil)
-	c := testutil.NewTestClient(t, p.url)
+	c := testutil.NewEncryptedClient(t, p.url)
 	r := remote.New(c)
 	before := p.rt.Configuration()
 
@@ -734,7 +734,7 @@ func TestPubSubConfigurationVersionExhausted(t *testing.T) {
 	}
 	all()
 	p = p.restart(t, backend, nil)
-	c = testutil.NewTestClient(t, p.url)
+	c = testutil.NewEncryptedClient(t, p.url)
 	r = remote.New(c)
 	requireConfig(t, after, p.rt.Configuration())
 	require.Equal(t, uint32(lastVersion), configVersion(t, c))
@@ -755,7 +755,7 @@ func TestPubSubConfigurationVersionExhausted(t *testing.T) {
 	p.srv.SetPubSubConfigurationHook(nil)
 	p.setConfigVersion(t, math.MaxUint32)
 	p = p.restart(t, backend, nil)
-	c = testutil.NewTestClient(t, p.url)
+	c = testutil.NewEncryptedClient(t, p.url)
 	r = remote.New(c)
 	version = math.MaxUint32
 	all()
@@ -784,7 +784,7 @@ func TestPubSubConfigurationVersionRevert(t *testing.T) {
 	for _, last := range []uint32{lastVersion - 1, math.MaxUint32 - 2} {
 		p.setConfigVersion(t, last)
 		p = p.restart(t, backend, nil)
-		c := testutil.NewTestClient(t, p.url)
+		c := testutil.NewEncryptedClient(t, p.url)
 		before := p.rt.Configuration()
 		var u *server.PubSubConfigurationUpdate
 		sc := p.call(t, func(ctx context.Context) (sc ua.StatusCode) {

@@ -132,7 +132,9 @@ type PubSubAuthorizer func(ctx context.Context, caller *MethodCaller, method str
 // the RolePermissions of AddConnection in the standard NodeSet, which grant
 // Call to ConfigureAdmin: a session needs that Role ([WithRoleMapper],
 // [WithRoleManagement]) and the AccessController (CheckCall) to allow the call.
-// The authorizer decides about the calls that these allow.
+// The authorizer decides about the calls that these allow, but for Close of the
+// PubSubConfiguration file, which releases a handle of the session. Open, Read,
+// Write and CloseAndUpdate of that file need an encrypted channel, too.
 //
 // Whatever the authorizer, a session that configures a reader must be
 // allowed to write its TargetVariables (CheckWrite and AccessLevel for the

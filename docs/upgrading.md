@@ -7,6 +7,13 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.45.0
+
+| Change | What to do |
+|---|---|
+| Open, Read, Write and CloseAndUpdate of the PubSubConfiguration file need an encrypted channel (`Bad_SecurityModeInsufficient` otherwise), and so do `remote.Client.ReadConfiguration` and `UpdateConfiguration`. There is no option to allow the modes None and Sign | Connect configuration tools with SignAndEncrypt, or over opc.https with a policy that has Sign and SignAndEncrypt enabled ([security guide](security.md#pubsub-configuration-file)) |
+| `server.WithPubSubAuthorizer` is not asked for Close of that file | Nothing, unless the application counts the calls |
+
 ## To v1.44.0
 
 No configuration has to change for most installations. The release has stricter limits on

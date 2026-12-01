@@ -891,19 +891,27 @@ func (m *pubsubModel) pruneMirror(c *psComp, mw *pubsub.MirrorWrite) {
 // pubsubHandler is the body of a configuration Method of the Object obj.
 type pubsubHandler = func(ctx context.Context, obj *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode)
 
-// method wraps a configuration method: authorisation, then the call. A call
-// without a Session, such as that of a PubSub Action, has no rights to what it
-// configures.
+// method wraps a configuration method: authorisation, then the call.
 func (m *pubsubModel) method(name string, f pubsubHandler) MethodHandler {
-	return func(ctx context.Context, obj, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-		caller, ok := MethodCallerFromContext(ctx)
-		if !ok || caller.SessionID == nil {
-			return nil, ua.StatusBadUserAccessDenied
-		}
+	return m.sessionOnly(func(ctx context.Context, obj *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 		if a := m.s.cfg.pubsubAuth; a != nil {
+			caller, _ := MethodCallerFromContext(ctx)
 			if sc := a(ctx, caller, name); sc != ua.StatusOK {
 				return nil, sc
 			}
+		}
+		return f(ctx, obj, args)
+	})
+}
+
+// sessionOnly wraps a configuration method without the authorisation of the
+// application: Close, which releases a handle of the Session itself. A call
+// without a Session, such as that of a PubSub Action, has no rights to what it
+// configures.
+func (m *pubsubModel) sessionOnly(f pubsubHandler) MethodHandler {
+	return func(ctx context.Context, obj, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		if caller, ok := MethodCallerFromContext(ctx); !ok || caller.SessionID == nil {
+			return nil, ua.StatusBadUserAccessDenied
 		}
 		return f(ctx, obj, args)
 	}

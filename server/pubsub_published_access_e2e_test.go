@@ -109,10 +109,19 @@ func TestPublishedDataSetAccessE2E(t *testing.T) {
 	require.Equal(t, []ua.StatusCode{ok, ok}, updateResult(t, bob, file, false, refs(refAdd, 2)...).Results)
 	require.Equal(t, []ua.StatusCode{ok, ok}, updateResult(t, bob, file, false, refs(refRemove, 2)...).Results)
 	low := ua.StatusBadSecurityModeInsufficient
-	signed := remote.New(f.secured(t, ua.MessageSecurityModeSign, "bob"))
+	// The file itself needs an encrypted channel; a Method of the application
+	// that makes the update does not.
+	_, err := remote.New(f.secured(t, ua.MessageSecurityModeSign, "bob")).UpdateConfiguration(context.Background(), file, refs(refAdd, 1), false)
+	require.ErrorIs(t, err, low)
+	signed := f.secured(t, ua.MessageSecurityModeSign, "bob")
 	for i, r := range refs(refAdd, 2) {
-		res, err := signed.UpdateConfiguration(context.Background(), file, []*ua.PubSubConfigurationRefDataType{r}, false)
-		require.NoError(t, err)
-		require.Equal(t, []ua.StatusCode{low}, res.Results, i)
+		f.srv.RegisterMethod(nid(id.Server), psStoreBridge, func(ctx context.Context, _, _ *ua.NodeID, _ []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+			res, sc := f.srv.UpdatePubSubConfiguration(ctx, file, false, []*ua.PubSubConfigurationRefDataType{r})
+			if sc != ua.StatusOK {
+				return nil, sc
+			}
+			return nil, res.ReferenceResults[0]
+		})
+		require.Equal(t, low, psCall(t, signed, nid(id.Server), psStoreBridge).StatusCode, i)
 	}
 }

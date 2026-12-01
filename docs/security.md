@@ -361,9 +361,11 @@ Add `EnableSecurity(policy, ua.MessageSecurityModeSign)` for the policies opc.ht
 is to have. That enables Sign for them on opc.tcp and opc.wss too; to have
 SignAndEncrypt alone, use opc.tcp or opc.wss instead of opc.https.
 
-Operations that the specification wants over an encrypted channel, whatever encrypts
-it, accept a session on opc.https if its policy is not None and SignAndEncrypt is
-enabled for that policy too. The server knows it from the listener that ends TLS in
+### Encrypted channels
+
+Operations that need an encrypted channel, whatever encrypts it, accept SignAndEncrypt
+on opc.tcp and opc.wss. They accept a session on opc.https if its policy is not None and
+SignAndEncrypt is enabled for that policy too. The server knows it from the listener that ends TLS in
 its own process; a header or a URL says nothing about it. A reverse proxy that ends
 TLS and opens its own TLS connection to the server sees the messages: it has to be
 trusted like the server. The other operations go by the mode.
@@ -377,6 +379,7 @@ trusted like the server. The other operations go by the mode.
 | KeyCredential CreateCredential, GetEncryptingKey, UpdateCredential, DeleteCredential | Part 12 §8.6.3, §8.6.6 to §8.6.8 | encrypted SecureChannel | yes ¹ |
 | GetSecurityKeys | Part 14 §8.3.2 | encryption | yes ¹ |
 | SetSecurityKeys | Part 14 §9.1.3.3 | encryption | yes ¹; not where the SecurityKeyServices of the configuration name the SKS, as the caller is identified by the certificate of its channel |
+| PubSubConfiguration file: Open in each mode, Read, Write, CloseAndUpdate | none in Part 14 §9.1.3.7; this library | encryption | yes ¹ |
 | GetSecurityGroup | none in Part 14 §8.3.3; this library | encryption | yes ¹ |
 | SecurityGroups, folders and push targets of an SKS | Part 14 §8.4.2, §8.4.3, §8.5.2, §8.5.3, §8.6.3, §8.7.2 | signed channel | yes, with the mode Sign |
 | GDS: StartSigningRequest, StartNewKeyPairRequest, FinishRequest | Part 12 §7.9.3 to §7.9.5 | encrypted SecureChannel | yes ¹, for CertificateAuthorityAdmin; not as ApplicationSelfAdmin, which needs the certificate of the channel |
@@ -659,6 +662,29 @@ listed by GetRejectedList.
 - **Alarms.** `PushManagement.Alarms` raises CertificateExpired before a group
   certificate expires and TrustListOutOfDate when a trust list has not been
   updated for `TrustListUpdateFrequency`.
+
+### PubSub configuration file
+
+The PubSubConfiguration file of a server (Part 14 §9.1.3.7) has the configuration as
+the runtime has it. The inline credentials of a broker, such as the `password` of the
+ConnectionProperties, are in it in clear, as a client that reads the file, changes it and
+writes it back would lose them otherwise.
+
+- **Channel.** Open in each mode, Read, Write and CloseAndUpdate need an [encrypted
+  channel](#encrypted-channels), else `Bad_SecurityModeInsufficient`; nothing turns
+  that off. It is a policy of this library: Part 14 §9.1.3.7.1 defines the access through
+  FileType and does not ask for it. Each call is checked, not Open alone.
+- **Rights.** The RolePermissions of the Methods and `server.WithPubSubAuthorizer` decide
+  who reads and writes, and a handle is of the session that opened it. Encryption does not
+  replace them: to exclude users from reading, set the RolePermissions of Open and Read, or
+  refuse them in the Authorizer.
+- **Close.** A session can close its handle whatever its channel and whatever the Authorizer
+  says now, and its end releases its handles and its reserved ids.
+- **Preferred: no inline credentials.** The ResourceUri of the transport settings lets the
+  transport "look up a configured key from the corresponding
+  KeyCredentialConfigurationType instance" (Part 14 §6.4.2.2.1): `server.WithKeyCredentials`
+  and `server.WithManagedKeyCredentials`. The file then has the ResourceUri alone
+  ([pubsub.md](pubsub.md#credentials-of-a-broker)).
 
 ### PubSub configuration store
 

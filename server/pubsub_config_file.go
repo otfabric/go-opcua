@@ -138,12 +138,39 @@ func (m *pubsubModel) buildConfigFile() {
 	} {
 		s.addMethodRef(obj, x.method)
 		mid := ua.NewNumericNodeID(0, x.method)
+		h := m.method(x.name, x.h)
+		switch x.name {
+		case "Open", "Read", "Write", "CloseAndUpdate":
+			h = m.method(x.name, encryptedOnly(x.h))
+		case "Close":
+			h = m.sessionOnly(x.h)
+		}
 		switch x.name {
 		case "ReserveIds", "CloseAndUpdate":
-			s.RegisterAuditedMethod(obj.ID(), mid, m.method(x.name, x.h), withoutSecretProperties)
+			s.RegisterAuditedMethod(obj.ID(), mid, h, withoutSecretProperties)
 		default:
-			f.file.RegisterFileMethod(obj.ID(), mid, x.name, m.method(x.name, x.h))
+			f.file.RegisterFileMethod(obj.ID(), mid, x.name, h)
 		}
+	}
+}
+
+// encryptedOnly wraps a Method of the file that the secrets of the configuration
+// pass through, or that leads to one: Read returns them and Write takes them,
+// Open gives the handle of both, so that a client learns it before it sends any,
+// and CloseAndUpdate applies what was written. The properties of the components,
+// such as the password of a broker, are in the file in clear: they "may contain
+// information that should not be visible outside the configuration tools and
+// PubSub applications" (Part 14 §6.2.2). That the channel has to be encrypted
+// (channelsec.Security.Encrypted) is the policy of this library: §9.1.3.7.1
+// defines the access through FileType and has no such requirement. It is checked
+// in each call: the Session may have another channel since Open. Close,
+// GetPosition, SetPosition and ReserveIds have no secrets.
+func encryptedOnly(f pubsubHandler) pubsubHandler {
+	return func(ctx context.Context, obj *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		if sc := requireEncryption(ctx, sksCaller(ctx)); sc != ua.StatusOK {
+			return nil, sc
+		}
+		return f(ctx, obj, args)
 	}
 }
 

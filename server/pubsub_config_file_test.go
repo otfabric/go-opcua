@@ -63,9 +63,9 @@ func TestPubSubConfigurationFile(t *testing.T) {
 	cfg := pubsub.NewConfiguration([]*ua.PublishedDataSetDataType{calcAction()},
 		pubsub.AttachWriterGroups(pubsub.UDPConnection("conn", pubsubUDPURL(t), uint16(4)),
 			pubsub.WriterGroup("wg", 2, time.Second, pubsub.DataSetWriter("w", 3, "Calc"))))
-	_, surl := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(cfg))
-	c := testutil.NewTestClient(t, surl)
-	c2 := testutil.NewTestClient(t, surl)
+	_, surl := testutil.NewTestServer(t, testutil.AdminRoles(), testutil.Encrypted(), server.WithPubSub(cfg))
+	c := testutil.NewEncryptedClient(t, surl)
+	c2 := testutil.NewEncryptedClient(t, surl)
 	ctx := context.Background()
 
 	got, err := remote.New(c).ReadConfiguration(ctx)
@@ -140,11 +140,11 @@ func TestPubSubConfigurationReserveIDs(t *testing.T) {
 	t.Parallel()
 	cfg := pubsub.NewConfiguration(nil, pubsub.AttachWriterGroups(pubsub.UDPConnection("conn", pubsubUDPURL(t), uint16(4)),
 		pubsub.WriterGroup("wg", 0x8000, time.Second)))
-	_, surl := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(cfg, pubsub.WithDefaultPublisherID(77)))
+	_, surl := testutil.NewTestServer(t, testutil.AdminRoles(), testutil.Encrypted(), server.WithPubSub(cfg, pubsub.WithDefaultPublisherID(77)))
 	ctx := context.Background()
-	c1 := testutil.NewTestClient(t, surl)
+	c1 := testutil.NewEncryptedClient(t, surl)
 	r1 := remote.New(c1)
-	r2 := remote.New(testutil.NewTestClient(t, surl))
+	r2 := remote.New(testutil.NewEncryptedClient(t, surl))
 
 	a, err := r1.ReserveIDs(ctx, transport.ProfileUDPUADP, 2, 3)
 	require.NoError(t, err)
@@ -184,8 +184,8 @@ func updateResult(t *testing.T, r *remote.Client, cfg *ua.PubSubConfiguration2Da
 func TestPubSubConfigurationCloseAndUpdate(t *testing.T) {
 	t.Parallel()
 	url := pubsubUDPURL(t)
-	srv, surl := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(nil))
-	c := testutil.NewTestClient(t, surl)
+	srv, surl := testutil.NewTestServer(t, testutil.AdminRoles(), testutil.Encrypted(), server.WithPubSub(nil))
+	c := testutil.NewEncryptedClient(t, surl)
 	r := remote.New(c)
 	rt := srv.PubSub()
 
@@ -302,13 +302,13 @@ func TestPubSubConfigurationCloseAndUpdate(t *testing.T) {
 // CloseAndUpdate.
 func TestPubSubConfigurationCloseAndUpdateErrors(t *testing.T) {
 	t.Parallel()
-	_, surl := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(nil), server.WithPubSubAuthorizer(func(_ context.Context, _ *server.MethodCaller, method string) ua.StatusCode {
+	_, surl := testutil.NewTestServer(t, testutil.AdminRoles(), testutil.Encrypted(), server.WithPubSub(nil), server.WithPubSubAuthorizer(func(_ context.Context, _ *server.MethodCaller, method string) ua.StatusCode {
 		if method == "ReserveIds" {
 			return ua.StatusBadUserAccessDenied
 		}
 		return ua.StatusOK
 	}))
-	c := testutil.NewTestClient(t, surl)
+	c := testutil.NewEncryptedClient(t, surl)
 	ctx := context.Background()
 	refs := ua.MustVariant([]*ua.ExtensionObject{ua.NewExtensionObject(remote.Ref(refAdd, refPDS, 0, 0, 0))})
 
@@ -360,8 +360,8 @@ func TestPubSubConfigurationCloseAndUpdateErrors(t *testing.T) {
 // fails.
 func TestPubSubConfigurationActionGroup(t *testing.T) {
 	t.Parallel()
-	srv, surl := testutil.NewTestServer(t, testutil.AdminRoles(), server.WithPubSub(nil))
-	r := remote.New(testutil.NewTestClient(t, surl))
+	srv, surl := testutil.NewTestServer(t, testutil.AdminRoles(), testutil.Encrypted(), server.WithPubSub(nil))
+	r := remote.New(testutil.NewEncryptedClient(t, surl))
 	conn := pubsub.UDPConnection("Responder", pubsubUDPURL(t), uint16(7))
 	conn.WriterGroups = []*ua.WriterGroupDataType{pubsub.WriterGroup("Actions", 1, 0, pubsub.DataSetWriter("W", 1, "Calc"), pubsub.DataSetWriter("X", 2, "Nope"))}
 	file := &ua.PubSubConfiguration2DataType{PublishedDataSets: []*ua.PublishedDataSetDataType{calcAction()}, Connections: []*ua.PubSubConnectionDataType{conn}}
@@ -382,4 +382,50 @@ func TestPubSubConfigurationActionGroup(t *testing.T) {
 	require.True(t, res.ChangesApplied)
 	_, ok = srv.PubSub().Lookup(pubsub.KindWriterGroup, cid, "Actions")
 	require.True(t, ok)
+}
+
+// TestPubSubConfigurationFileEncryption: the PubSubConfiguration file needs an
+// encrypted channel for Open in each mode, Read, Write and CloseAndUpdate, by the
+// policy of the library (OPC 10000-14 §9.1.3.7.1 has no such requirement), and the
+// password of a broker survives a round trip on one.
+func TestPubSubConfigurationFileEncryption(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	conn := pubsub.MQTTConnection("broker", "mqtts://broker.example.com:8883", uint16(1), pubsub.MappingUADP)
+	conn.Enabled = false
+	conn.ConnectionProperties = []*ua.KeyValuePair{{Key: &ua.QualifiedName{Name: "password"}, Value: ua.MustVariant("hunter2")}}
+	s := startSKSServer(t, newKeyService(t), []server.Option{server.WithPubSub(pubsub.NewConfiguration(nil, conn))}, nil)
+	low := ua.StatusBadSecurityModeInsufficient
+	for _, mode := range []ua.MessageSecurityMode{ua.MessageSecurityModeNone, ua.MessageSecurityModeSign} {
+		policy := basic256Sha256
+		if mode == ua.MessageSecurityModeNone {
+			policy = ua.SecurityPolicyURINone
+		}
+		c := connect(t, s.url, policy, mode, "alice")
+		for _, m := range []byte{0x01, 0x03, 0x06} {
+			_, sc := openCfg(t, c, m)
+			require.Equal(t, low, sc, "%s, mode %#x", mode, m)
+		}
+		_, err := remote.New(c).ReadConfiguration(ctx)
+		require.ErrorIs(t, err, low)
+		_, err = remote.New(c).UpdateConfiguration(ctx, &ua.PubSubConfiguration2DataType{}, []*ua.PubSubConfigurationRefDataType{remote.Ref(refAdd, refConn, 0, 0, 0)}, false)
+		require.ErrorIs(t, err, low)
+		_, err = remote.New(c).ReserveIDs(ctx, transport.ProfileUDPUADP, 1, 0)
+		require.NoError(t, err, "no secrets")
+	}
+	// The RolePermissions of the Methods decide, too, whatever the channel.
+	_, err := remote.New(connect(t, s.url, basic256Sha256, signAndEncrypt, "bob")).UpdateConfiguration(ctx, &ua.PubSubConfiguration2DataType{},
+		[]*ua.PubSubConfigurationRefDataType{remote.Ref(refAdd, refConn, 0, 0, 0)}, false)
+	require.ErrorIs(t, err, ua.StatusBadUserAccessDenied)
+
+	r := remote.New(connect(t, s.url, basic256Sha256, signAndEncrypt, "alice"))
+	file, err := r.ReadConfiguration(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "hunter2", file.Connections[0].ConnectionProperties[0].Value.Value())
+	res := updateResult(t, r, file, true, remote.Ref(refModify, refConn, 0, 0, 0))
+	require.Equal(t, []ua.StatusCode{ua.StatusOK}, res.Results)
+	file, err = r.ReadConfiguration(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "hunter2", file.Connections[0].ConnectionProperties[0].Value.Value())
+	require.Equal(t, "hunter2", s.srv.PubSub().Configuration().Connections[0].ConnectionProperties[0].Value.Value())
 }

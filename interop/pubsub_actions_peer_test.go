@@ -22,7 +22,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/pubsub"
@@ -50,6 +49,7 @@ func TestPubSubMQTT_Actions(t *testing.T) {
 		server.EnableAuthMode(ua.UserTokenTypeAnonymous),
 		server.WithPubSub(nil),
 		testutil.AdminRoles(),
+		testutil.Encrypted(),
 	)
 	if err != nil {
 		t.Fatalf("server.New: %v", err)
@@ -59,15 +59,8 @@ func TestPubSubMQTT_Actions(t *testing.T) {
 	}
 	cleanup.Register(t, func() { _ = srv.Close() })
 	ctx := context.Background()
-	c, err := opcua.NewClient(fmt.Sprintf("opc.tcp://127.0.0.1:%d", port), opcua.InsecureNoSecurity(), opcua.AutoReconnect(false))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := c.Connect(ctx); err != nil {
-		t.Fatalf("connect: %v", err)
-	}
-	cleanup.Register(t, func() { _ = c.Close(context.Background()) })
-	r := remote.New(c)
+	// The configuration file needs an encrypted channel.
+	r := remote.New(testutil.NewEncryptedClient(t, fmt.Sprintf("opc.tcp://127.0.0.1:%d", port)))
 
 	n := psFresh()
 	for i, m := range []pubsub.MessageMapping{pubsub.MappingUADP, pubsub.MappingJSON} {

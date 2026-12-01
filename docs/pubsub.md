@@ -515,8 +515,9 @@ ActiveMQ Artemis.
 - `ConnectionProperties`, `GroupProperties`, `DataSetWriterProperties` and
   `DataSetReaderProperties` show a property whose name contains `password` or
   `secret` with a null value (the MQTT and AMQP broker password); the runtime
-  keeps the real value. The PubSubConfiguration file returns the full
-  configuration, to ConfigureAdmin (RolePermissions).
+  keeps the real value. The PubSubConfiguration file has the full
+  configuration, and is read and written on an encrypted channel only
+  ([below](#the-pubsubconfiguration-file)).
 
 By default the configuration lives in memory: what clients change with these
 Methods or the PubSubConfiguration file is gone after a restart. Such a server is
@@ -619,6 +620,18 @@ cfg, err := r.ReadConfiguration(ctx)
   Open; a writer is exclusive (Bad_NotWritable / Bad_NotReadable otherwise).
   Handles belong to their session and end with it. Close discards what was
   written.
+- Open in each mode, Read, Write and CloseAndUpdate need an **encrypted channel**
+  ([what that is](security.md#encrypted-channels)): `Bad_SecurityModeInsufficient`
+  otherwise, with no option to allow it. The file has the properties of the
+  components as they are, the password of a broker among them, so that what is
+  read can be written back; they "may contain information that should not be
+  visible outside the configuration tools and PubSub applications" (§6.2.2). The
+  requirement is the security policy of this library: §9.1.3.7.1 defines the
+  access through FileType and has none. It is checked in each call, so that a
+  handle of an encrypted channel is of no use on another. Close, GetPosition,
+  SetPosition and ReserveIds have no secrets and go without it. The
+  RolePermissions of the Methods and `server.WithPubSubAuthorizer` apply as well.
+  Credentials are better not in the file at all ([below](#credentials-of-a-broker)).
 - **CloseAndUpdate** applies the referenced elements of the file:
   removals first, then parents before children. ElementAdd adds the element
   without its children (they need their own references), assigns a name, a
@@ -662,7 +675,8 @@ cfg, err := r.ReadConfiguration(ctx)
   AddConnection, AddWriterGroup and AddDataSetWriter; no clause names a StatusCode.
   A reservation ends when the id is used in the configuration or the Session is closed.
 - `server.WithPubSubAuthorizer` gets the method names (Open, Read, Write,
-  CloseAndUpdate, ReserveIds, ...).
+  CloseAndUpdate, ReserveIds, ...), but is not asked for Close: a session can
+  release its handle when its rights are gone.
 
 SecurityKeyServices of the file need an ApplicationUri, the ApplicationType
 SERVER or CLIENT and the SecurityMode SignAndEncrypt (§6.2.5.4 Table 40):
@@ -1513,7 +1527,7 @@ func check(cfg *ua.PubSubConfigurationDataType, defaultPublisherID uint64) error
 
 A PubSubConfiguration file is a `ua.UABinaryFileDataType` with a
 `ua.PubSubConfiguration2DataType` (§9.1.3.7.1), which `remote.Client.ReadConfiguration`
-also reads from a running server:
+also reads from a running server, over an encrypted channel:
 
 ```go
 var f ua.UABinaryFileDataType

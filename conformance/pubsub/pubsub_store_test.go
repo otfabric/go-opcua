@@ -41,8 +41,8 @@ func TestPubSub_ConfigurationStoreRestart(t *testing.T) {
 	st := open()
 	srv, url := conformkit.NewServerPrepared(t, func(srv *server.Server) {
 		x = server.NewNodeNameSpace(srv, "urn:pubsub:store:app").AddNewVariableStringNode("x", 1.5)
-	}, testutil.AdminRoles(), server.WithPubSub(nil), server.WithPubSubStore(st))
-	r := remote.New(newClient(t, url))
+	}, testutil.AdminRoles(), testutil.Encrypted(), server.WithPubSub(nil), server.WithPubSubStore(st))
+	r := remote.New(testutil.NewEncryptedClient(t, url))
 
 	res, err := r.AddPublishedDataItems(ctx, "pds", []string{"x"}, nil, []*ua.PublishedVariableDataType{
 		{PublishedVariable: x.ID(), AttributeID: ua.AttributeIDValue},
@@ -76,9 +76,9 @@ func TestPubSub_ConfigurationStoreRestart(t *testing.T) {
 		server.NewNodeNameSpace(srv, "urn:pubsub:store:other")
 		ns2 = server.NewNodeNameSpace(srv, "urn:pubsub:store:app")
 		ns2.AddNewVariableStringNode("x", 2.5)
-	}, testutil.AdminRoles(), server.WithPubSub(nil), server.WithPubSubStore(st))
+	}, testutil.AdminRoles(), testutil.Encrypted(), server.WithPubSub(nil), server.WithPubSubStore(st))
 	require.NotEqual(t, x.ID().Namespace(), ns2.ID())
-	r2 := remote.New(newClient(t, url2))
+	r2 := remote.New(testutil.NewEncryptedClient(t, url2))
 	require.Equal(t, []string{"conn", "file"}, psNames(t, func() ([]remote.Component, error) { return r2.Connections(ctx) }))
 	require.Equal(t, []string{"pds"}, psNames(t, func() ([]remote.Component, error) { return r2.PublishedDataSets(ctx) }))
 	conns, err := r2.Connections(ctx)

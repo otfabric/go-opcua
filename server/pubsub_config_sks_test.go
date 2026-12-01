@@ -100,8 +100,18 @@ func (s *cfgSKS) remote(t *testing.T, mode ua.MessageSecurityMode, user string) 
 // bridge runs fn in a Method call of alice.
 func (s *cfgSKS) bridge(t *testing.T, fn func(ctx context.Context) ua.StatusCode) ua.StatusCode {
 	t.Helper()
+	return s.bridgeAs(t, signAndEncrypt, "alice", fn)
+}
+
+// bridgeAs runs fn in a Method call of user over a channel of mode.
+func (s *cfgSKS) bridgeAs(t *testing.T, mode ua.MessageSecurityMode, user string, fn func(ctx context.Context) ua.StatusCode) ua.StatusCode {
+	t.Helper()
 	s.fn.Store(&fn)
-	return psCall(t, connect(t, s.url, basic256Sha256, signAndEncrypt, "alice"), nid(id.Server), psStoreBridge).StatusCode
+	policy := basic256Sha256
+	if mode == ua.MessageSecurityModeNone {
+		policy = ua.SecurityPolicyURINone
+	}
+	return psCall(t, connect(t, s.url, policy, mode, user), nid(id.Server), psStoreBridge).StatusCode
 }
 
 func fileGroup(name string) *ua.SecurityGroupDataType {
@@ -427,7 +437,7 @@ func TestPubSubConfigurationSKS_Authorization(t *testing.T) {
 		SecurityPolicyURI: basic256Sha256, RequestedKeyCount: 3, RetryInterval: time.Minute, Folder: []string{"have"}}))
 	_, err := s.p.ConnectSecurityGroup("urn:have", "sg1")
 	require.NoError(t, err)
-	r := s.remote(t, ua.MessageSecurityModeSign, "alice")
+	r := s.remote(t, signAndEncrypt, "alice")
 
 	group := func(name, policy string, folder ...string) *ua.PubSubConfiguration2DataType {
 		g := fileGroup(name)
@@ -519,9 +529,16 @@ func TestPubSubConfigurationSKS_Authorization(t *testing.T) {
 	cfg := group("n", aes128)
 	cfg.PubSubKeyPushTargets = []*ua.PubSubKeyPushTargetDataType{fileTarget("urn:n")}
 	both := []*ua.PubSubConfigurationRefDataType{remote.Ref(refAdd, refSG, 0, 0, 0), remote.Ref(refAdd, refTarget, 0, 0, 0)}
-	res := updateResult(t, s.remote(t, ua.MessageSecurityModeNone, "alice"), cfg, false, both...)
-	require.Equal(t, []ua.StatusCode{ua.StatusBadSecurityModeInsufficient, ua.StatusBadSecurityModeInsufficient}, res.Results)
-	res = updateResult(t, s.remote(t, signAndEncrypt, ""), cfg, false, both...)
+	// Without a channel that is encrypted there is no file at all: a Method of
+	// the application that makes the update is such a call.
+	require.Equal(t, ua.StatusOK, s.bridgeAs(t, ua.MessageSecurityModeNone, "alice", func(ctx context.Context) ua.StatusCode {
+		res, sc := s.srv.UpdatePubSubConfiguration(ctx, cfg, false, both)
+		if sc != ua.StatusOK || !slices.Equal(res.ReferenceResults, []ua.StatusCode{ua.StatusBadSecurityModeInsufficient, ua.StatusBadSecurityModeInsufficient}) {
+			return ua.StatusBadUnexpectedError
+		}
+		return ua.StatusOK
+	}))
+	res := updateResult(t, s.remote(t, signAndEncrypt, ""), cfg, false, both...)
 	require.Equal(t, []ua.StatusCode{ua.StatusBadUserAccessDenied, ua.StatusBadUserAccessDenied}, res.Results)
 	res = updateResult(t, r, cfg, false, both...)
 	require.Equal(t, []ua.StatusCode{ua.StatusOK, ua.StatusOK}, res.Results)

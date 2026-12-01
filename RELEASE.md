@@ -1,5 +1,19 @@
 # go-opcua Releases
 
+## v1.45.0
+
+**Status:** draft
+**Date:** 2026-12-01
+**Previous release:** v1.44.0
+
+Safeguards of the PubSub configuration. Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
+
+### Changed
+
+- The PubSubConfiguration file needs an encrypted channel for Open in each mode, Read, Write and CloseAndUpdate (`Bad_SecurityModeInsufficient` otherwise): the inline credentials of a broker are in it in clear, so that a round trip keeps them. opc.https counts where it does for the other operations that need encryption. The channel of each call counts, not that of Open. This is a policy of the library: Part 14 §9.1.3.7.1 defines the access through FileType and does not ask for it. There is no option to turn it off. RolePermissions and `WithPubSubAuthorizer` apply as before, but the Authorizer is not asked for Close, so that a handle can be released when the rights are gone.
+
+---
+
 ## v1.44.0
 
 **Date:** 2026-12-01

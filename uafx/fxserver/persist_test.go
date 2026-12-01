@@ -99,7 +99,7 @@ func (f *fx) reserve(t *testing.T) (*remote.ReservedIDs, ua.StatusCode) {
 // first Bad status.
 func (f *fx) update(t *testing.T, cfg *ua.PubSubConfiguration2DataType, refs ...*ua.PubSubConfigurationRefDataType) ua.StatusCode {
 	t.Helper()
-	res, err := remote.New(f.c).UpdateConfiguration(context.Background(), cfg, refs, false)
+	res, err := remote.New(testutil.NewEncryptedClient(t, fmt.Sprintf("opc.tcp://localhost:%d", f.srv.Port()))).UpdateConfiguration(context.Background(), cfg, refs, false)
 	if sc := statusOf(t, err); sc != ua.StatusOK {
 		return sc
 	}
