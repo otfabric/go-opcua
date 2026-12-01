@@ -7,6 +7,7 @@ import (
 	"context"
 	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/stretchr/testify/assert"
@@ -151,4 +152,85 @@ func TestSessionClientApplicationURI(t *testing.T) {
 	assert.Empty(t, s.handle().ClientApplicationURI())
 	s.diag.client = &ua.ApplicationDescription{ApplicationURI: "urn:client"}
 	assert.Equal(t, "urn:client", s.handle().ClientApplicationURI())
+}
+
+// guardedHistorian records which operations of g are not over when it is called.
+type guardedHistorian struct {
+	*Historian
+	g      *testGuard
+	active []int
+}
+
+func (h *guardedHistorian) called() { h.active = append(h.active, len(h.g.asked)-len(h.g.done)) }
+
+func (h *guardedHistorian) UpdateData(n *ua.NodeID, p ua.PerformUpdateType, v []*ua.DataValue) *ua.HistoryUpdateResult {
+	h.called()
+	return h.Historian.UpdateData(n, p, v)
+}
+
+func (h *guardedHistorian) UpdateAnnotations(n *ua.NodeID, p ua.PerformUpdateType, v []*ua.DataValue) *ua.HistoryUpdateResult {
+	h.called()
+	return h.Historian.UpdateAnnotations(n, p, v)
+}
+
+func (h *guardedHistorian) DeleteRawModified(n *ua.NodeID, m bool, from, to time.Time) *ua.HistoryUpdateResult {
+	h.called()
+	return h.Historian.DeleteRawModified(n, m, from, to)
+}
+
+func (h *guardedHistorian) DeleteAtTime(*ua.NodeID, []time.Time) *ua.HistoryUpdateResult {
+	h.called()
+	panic("history")
+}
+
+func (h *guardedHistorian) UpdateEvents(n *ua.NodeID, p ua.PerformUpdateType, ev []*HistoricalEvent) *ua.HistoryUpdateResult {
+	h.called()
+	return h.Historian.UpdateEvents(n, p, ev)
+}
+
+func (h *guardedHistorian) DeleteEvents(n *ua.NodeID, ids [][]byte) *ua.HistoryUpdateResult {
+	h.called()
+	return h.Historian.DeleteEvents(n, ids)
+}
+
+// The OperationGuards learn that a HistoryUpdate is over once the HistoryProvider
+// returned, however it did.
+func TestGuards_HistoryUpdate(t *testing.T) {
+	s, svc, h, v := annotationServer(t)
+	src := NewFolderNode(ua.NewStringNodeID(v.ID().Namespace(), "Pump"), "Pump")
+	s.Namespaces()[v.ID().Namespace()].(*NodeNameSpace).AddNode(src)
+	h.EnableEvents(src.ID(), 0)
+	require.NoError(t, s.EnableEventHistory(src.ID(), EventHistoryOptions{Writable: true}))
+	g := &testGuard{}
+	gh := &guardedHistorian{Historian: h, g: g}
+	s.SetHistorian(gh)
+	s.AddGuard(g)
+	filter := ua.NewEventFilter().Select("EventId").Build()
+	for name, tc := range map[string]struct {
+		details any
+		active  int
+	}{
+		"data":       {&ua.UpdateDataDetails{NodeID: v.ID(), PerformInsertReplace: ua.PerformUpdateTypeInsert, UpdateValues: []*ua.DataValue{sample(annAt(9), 1.0)}}, 1},
+		"annotation": {&ua.UpdateStructureDataDetails{NodeID: annotationProp(t, s, v).ID(), PerformInsertReplace: ua.PerformUpdateTypeInsert, UpdateValues: []*ua.DataValue{annValue(1, "a")}}, 2},
+		"raw":        {&ua.DeleteRawModifiedDetails{NodeID: v.ID(), StartTime: annAt(0), EndTime: annAt(1)}, 1},
+		"event": {&ua.UpdateEventDetails{NodeID: src.ID(), PerformInsertReplace: ua.PerformUpdateTypeReplace, Filter: filter,
+			EventData: []*ua.HistoryEventFieldList{{EventFields: []*ua.Variant{ua.MustVariant([]byte("x"))}}}}, 1},
+		"delete": {&ua.DeleteEventDetails{NodeID: src.ID(), EventIDs: [][]byte{[]byte("x")}}, 1},
+	} {
+		g.asked, g.done, gh.active = nil, nil, nil
+		historyUpdate(t, svc, tc.details)
+		require.Equal(t, []int{tc.active}, gh.active, name)
+		require.Len(t, g.done, tc.active, name)
+	}
+	g.asked, g.done, gh.active = nil, nil, nil
+	at := &ua.DeleteAtTimeDetails{NodeID: v.ID(), ReqTimes: []time.Time{annAt(1)}}
+	require.Panics(t, func() { historyUpdate(t, svc, at) })
+	require.Equal(t, []int{1}, gh.active)
+	require.Len(t, g.done, 1)
+
+	g.deny = map[string]ua.StatusCode{v.ID().String(): ua.StatusBadLocked}
+	gh.active, g.done = nil, nil
+	require.Equal(t, ua.StatusBadLocked, historyUpdate(t, svc, at)[0].StatusCode)
+	require.Empty(t, gh.active)
+	require.Empty(t, g.done)
 }

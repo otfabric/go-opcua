@@ -18,7 +18,7 @@ import (
 // The server consults its Guards, in the order they were added, for every
 // Variable value a client writes (the Write service and [Server.WriteValue]),
 // with CheckWrite also for every node that the Node Management services add a
-// node or Reference to or remove one from, and for every Method a client calls
+// node or Reference to or remove one from and whose history a client updates, and for every Method a client calls
 // (the Call service). A Guard returns
 // [ua.StatusOK] to allow the change or the Bad StatusCode to reject it with.
 // The [Session] is that of the request (nil without one, as for the Method of a
@@ -46,8 +46,9 @@ type SessionEndGuard interface {
 // is over, so that it knows which operations are active: OPC 10000-100 §7.2
 // rejects a lock request while operations are active that the lock would
 // prevent. The server calls WriteDone, with the arguments of CheckWrite,
-// at the end of the Write request, of the Node Management operation or of
-// [Server.WriteValue], and CallDone
+// at the end of the Write request, of the Node Management operation, of
+// [Server.WriteValue] or of the HistoryUpdate operation, once the HistoryProvider
+// returned, and CallDone
 // when the Method returned; a Guard that allowed an operation another Guard
 // rejected is told right away. They must not block.
 type OperationGuard interface {
@@ -82,6 +83,19 @@ func (s *Server) guardList() []Guard {
 
 // noDone is the done of an operation no OperationGuard follows.
 func noDone() {}
+
+// operationsOver collects what tells the OperationGuards that the parts of an
+// operation are over.
+type operationsOver struct{ dones []func() }
+
+func (o *operationsOver) add(done func()) { o.dones = append(o.dones, done) }
+
+// done tells the OperationGuards.
+func (o *operationsOver) done() {
+	for _, done := range o.dones {
+		done()
+	}
+}
 
 // guardWrite returns the first rejection of a write of nid by a Guard, or
 // Good and done, which tells the OperationGuards the write is over.

@@ -443,7 +443,7 @@ func checkReadEventDetails(d *ua.ReadEventDetails) ua.StatusCode {
 // HistoricalEventNode whose history the session may read or, with another
 // permission than ReadHistory required, change. The status of a refusal is the result of the
 // operation.
-func (s *Server) eventHistoryNode(ctx context.Context, sc *uasc.SecureChannel, sess *session, nodeID *ua.NodeID, required ua.PermissionType) (*Node, ua.StatusCode) {
+func (s *Server) eventHistoryNode(ctx context.Context, sc *uasc.SecureChannel, sess *session, nodeID *ua.NodeID, required ua.PermissionType, over *operationsOver) (*Node, ua.StatusCode) {
 	if nodeID == nil {
 		return nil, ua.StatusBadNodeIDInvalid
 	}
@@ -451,7 +451,7 @@ func (s *Server) eventHistoryNode(ctx context.Context, sc *uasc.SecureChannel, s
 	if n == nil {
 		return nil, ua.StatusBadNodeIDUnknown
 	}
-	if st := s.checkHistory(ctx, sess, nodeID, required); st != ua.StatusOK {
+	if st := s.checkHistory(ctx, sess, nodeID, required, over); st != ua.StatusOK {
 		return nil, st
 	}
 	if st := s.checkAccessRestrictions(sc, n); st != ua.StatusOK {
@@ -498,7 +498,7 @@ const maxHistoryRangeBytes = 16 << 20
 // (Part 11 §5.4.1). TimestampsToReturn applies to fields of type DataValue
 // only (Part 11 §6.5.2.2); the history holds none, so it is ignored.
 func (s *AttributeService) readEventHistory(ctx context.Context, sc *uasc.SecureChannel, sess *session, p EventHistoryProvider, release func(cp []byte), d *ua.ReadEventDetails, nodeID *ua.NodeID, nodes int, continuationPoint []byte) *ua.HistoryReadResult {
-	n, st := s.srv.eventHistoryNode(ctx, sc, sess, nodeID, ua.PermissionTypeReadHistory)
+	n, st := s.srv.eventHistoryNode(ctx, sc, sess, nodeID, ua.PermissionTypeReadHistory, nil)
 	if st != ua.StatusOK {
 		return &ua.HistoryReadResult{StatusCode: st}
 	}
@@ -596,12 +596,12 @@ func (s *Server) mayReadEvent(ctx context.Context, ch channelsec.Security, sess 
 //
 // a gets the EventIds of the events the provider inserted (Part 11 §5.8.1)
 // and, when the server audits, the events before the update (§5.8.2).
-func (s *AttributeService) updateEventHistory(ctx context.Context, sc *uasc.SecureChannel, sess *session, h HistoryProvider, d *ua.UpdateEventDetails, a *historyUpdateAudit) *ua.HistoryUpdateResult {
+func (s *AttributeService) updateEventHistory(ctx context.Context, sc *uasc.SecureChannel, sess *session, h HistoryProvider, d *ua.UpdateEventDetails, a *historyUpdateAudit, over *operationsOver) *ua.HistoryUpdateResult {
 	up, ok := h.(EventHistoryUpdater)
 	if !ok {
 		return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}
 	}
-	n, st := s.srv.eventHistoryNode(ctx, sc, sess, d.NodeID, historyUpdatePermission(d.PerformInsertReplace))
+	n, st := s.srv.eventHistoryNode(ctx, sc, sess, d.NodeID, historyUpdatePermission(d.PerformInsertReplace), over)
 	if st != ua.StatusOK {
 		return &ua.HistoryUpdateResult{StatusCode: st}
 	}
@@ -1079,12 +1079,12 @@ func (s *Server) fieldTakes(typ *ua.NodeID, path []*ua.QualifiedName, v *ua.Vari
 }
 
 // deleteEventHistory serves DeleteEventDetails (Part 11 §6.9.7).
-func (s *AttributeService) deleteEventHistory(ctx context.Context, sc *uasc.SecureChannel, sess *session, h HistoryProvider, d *ua.DeleteEventDetails) *ua.HistoryUpdateResult {
+func (s *AttributeService) deleteEventHistory(ctx context.Context, sc *uasc.SecureChannel, sess *session, h HistoryProvider, d *ua.DeleteEventDetails, over *operationsOver) *ua.HistoryUpdateResult {
 	del, ok := h.(EventHistoryDeleter)
 	if !ok {
 		return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}
 	}
-	if _, st := s.srv.eventHistoryNode(ctx, sc, sess, d.NodeID, ua.PermissionTypeDeleteHistory); st != ua.StatusOK {
+	if _, st := s.srv.eventHistoryNode(ctx, sc, sess, d.NodeID, ua.PermissionTypeDeleteHistory, over); st != ua.StatusOK {
 		return &ua.HistoryUpdateResult{StatusCode: st}
 	}
 	res := del.DeleteEvents(d.NodeID, d.EventIDs)

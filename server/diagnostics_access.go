@@ -349,8 +349,9 @@ func (s *Server) mayUpdateHistory(ctx context.Context, sess *session, nid *ua.No
 }
 
 // checkHistory authorizes a read (required is ReadHistory) or an update of the
-// history of a node, which is over when the caller returns.
-func (s *Server) checkHistory(ctx context.Context, sess *session, nid *ua.NodeID, required ua.PermissionType) ua.StatusCode {
+// history of a node. over gets what tells the OperationGuards that an update is
+// over; a read, which they are not asked about, needs none.
+func (s *Server) checkHistory(ctx context.Context, sess *session, nid *ua.NodeID, required ua.PermissionType, over *operationsOver) ua.StatusCode {
 	if required == ua.PermissionTypeReadHistory {
 		return s.mayReadHistory(ctx, sess, nid)
 	}
@@ -358,7 +359,7 @@ func (s *Server) checkHistory(ctx context.Context, sess *session, nid *ua.NodeID
 		return st
 	}
 	st, done := s.guardWrite(ctx, sess, nid)
-	done()
+	over.add(done)
 	return st
 }
 

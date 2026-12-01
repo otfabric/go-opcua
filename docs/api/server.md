@@ -1998,7 +1998,7 @@ type Guard interface {
 
 A Guard vets the changes clients make to the address space, after the [AccessController](#type-accesscontroller) allowed them. Where the AccessController decides who may do what, a Guard decides what the state of the server allows at the time, such as the locks of the LockingServices of OPC 10000-100 §7, which reject the modifications of a locked element by other applications with Bad\_Locked (§7.5).
 
-The server consults its Guards, in the order they were added, for every Variable value a client writes (the Write service and [Server.WriteValue](#func-server-writevalue)), with CheckWrite also for every node that the Node Management services add a node or Reference to or remove one from, and for every Method a client calls (the Call service). A Guard returns [ua.StatusOK](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#StatusOK) to allow the change or the Bad StatusCode to reject it with. The [Session](#type-session) is that of the request (nil without one, as for the Method of a PubSub Action); ctx is that of the request, or of the Method call for [Server.WriteValue](#func-server-writevalue).
+The server consults its Guards, in the order they were added, for every Variable value a client writes (the Write service and [Server.WriteValue](#func-server-writevalue)), with CheckWrite also for every node that the Node Management services add a node or Reference to or remove one from and whose history a client updates, and for every Method a client calls (the Call service). A Guard returns [ua.StatusOK](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#StatusOK) to allow the change or the Bad StatusCode to reject it with. The [Session](#type-session) is that of the request (nil without one, as for the Method of a PubSub Action); ctx is that of the request, or of the Method call for [Server.WriteValue](#func-server-writevalue).
 
 A Guard is called on the goroutine of the request and must not block. A Guard that also implements [SessionEndGuard](#type-sessionendguard) learns when sessions end, one that implements [OperationGuard](#type-operationguard) when the operations it allowed are over.
 
@@ -3825,7 +3825,7 @@ type OperationGuard interface {
 }
 ```
 
-OperationGuard is a [Guard](#type-guard) that is told when a write or call it allowed is over, so that it knows which operations are active: OPC 10000-100 §7.2 rejects a lock request while operations are active that the lock would prevent. The server calls WriteDone, with the arguments of CheckWrite, at the end of the Write request, of the Node Management operation or of [Server.WriteValue](#func-server-writevalue), and CallDone when the Method returned; a Guard that allowed an operation another Guard rejected is told right away. They must not block.
+OperationGuard is a [Guard](#type-guard) that is told when a write or call it allowed is over, so that it knows which operations are active: OPC 10000-100 §7.2 rejects a lock request while operations are active that the lock would prevent. The server calls WriteDone, with the arguments of CheckWrite, at the end of the Write request, of the Node Management operation, of [Server.WriteValue](#func-server-writevalue) or of the HistoryUpdate operation, once the HistoryProvider returned, and CallDone when the Method returned; a Guard that allowed an operation another Guard rejected is told right away. They must not block.
 
 ### type OperationalLimits
 
