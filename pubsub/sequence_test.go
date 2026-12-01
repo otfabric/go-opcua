@@ -138,6 +138,19 @@ func sentSequences(t *testing.T, url string, ring *security.KeyRing) []sequence 
 	return out
 }
 
+// waitSequences waits for the first DataSetMessage: the messages before it can be
+// announcements, which have none.
+func waitSequences(t *testing.T, url string, ring *security.KeyRing) []sequence {
+	t.Helper()
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
+		if out := sentSequences(t, url, ring); len(out) > 0 {
+			return out
+		}
+	}
+	require.FailNow(t, "no DataSetMessage", url)
+	return nil
+}
+
 // publishCycles is the lock of the publish cycles of the group "wg".
 func publishCycles(t *testing.T, p *PubSub) *chanMutex {
 	t.Helper()
@@ -240,7 +253,7 @@ func TestNonceSequenceOfTheKey(t *testing.T) {
 	Secure(wg, ua.MessageSecurityModeSign, "sg")
 	p := newRuntime(t, NewConfiguration([]*ua.PublishedDataSetDataType{pds},
 		AttachWriterGroups(memConnection("pub", url, uint16(5)), wg)), WithDataSource(ds), WithKeySource("sg", ring))
-	require.Eventually(t, func() bool { return len(bus.sentTo(url)) > 3 }, 5*time.Second, time.Millisecond)
+	waitSequences(t, url, ring)
 	conn := mustID(t, p, KindConnection, Root, "pub")
 	cfg, err := p.ConnectionConfig(conn)
 	require.NoError(t, err)
@@ -250,8 +263,7 @@ func TestNonceSequenceOfTheKey(t *testing.T) {
 	cfg.Address = ua.NewExtensionObject(&ua.NetworkAddressURLDataType{URL: url + "-moved"})
 	_, err = p.AddConnection(cfg)
 	require.NoError(t, err)
-	require.Eventually(t, func() bool { return len(bus.sentTo(url+"-moved")) > 0 }, 5*time.Second, time.Millisecond)
-	after := sentSequences(t, url+"-moved", ring)
+	after := waitSequences(t, url+"-moved", ring)
 	require.Greater(t, after[0].nonce, before[len(before)-1].nonce)
 	require.Zero(t, after[0].network, "its own")
 
