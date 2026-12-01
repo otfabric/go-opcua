@@ -1,5 +1,30 @@
 # go-opcua Releases
 
+## v1.45.0
+
+**Status:** draft
+**Date:** 2026-12-01
+**Previous release:** v1.44.0
+
+Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
+
+### Added
+
+- `Subscription.ID`: the id of a subscription, which may be read while it is recreated.
+
+### Changed
+
+- A client with AutoReconnect takes a new server certificate from GetEndpoints only when it is for the application it knows, from its configuration or from its first session, and for the host of the endpoint. It keeps the last certificate and endpoint list until a session with the new one is created. With `InsecureSkipVerify` it keeps the certificate it was given.
+- `Node.References` and `Client.BrowseAll` return at most 1048576 references (`Bad_ResponseTooLarge` beyond, `Node.BrowseAll` streams more); a server may return 1000 results without a reference in a row.
+- The client slows down when the server answers every Publish request with a fault, recreates a subscription that ends again at most once per `ReconnectInterval`, and asks for at most 10000 missed notification messages in one recovery.
+
+### Fixed
+
+- A session whose server certificate the client refuses is closed on the server.
+- A server certificate that is refused, or seen in a CreateSession, on a channel that was replaced meanwhile does not count for the channel that replaced it.
+
+---
+
 ## v1.44.0
 
 **Date:** 2026-12-01

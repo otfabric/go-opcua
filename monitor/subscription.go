@@ -216,8 +216,8 @@ func (s *Subscription) pump(ctx context.Context, notifyCh chan<- *DataChangeMess
 				continue
 			}
 
-			if msg.SubscriptionID != s.sub.SubscriptionID {
-				s.sendError(fmt.Errorf("%w: message sub id %v does not match sub id %v", errors.ErrInvalidSubscriptionID, msg.SubscriptionID, s.sub.SubscriptionID))
+			if id := s.sub.ID(); msg.SubscriptionID != id {
+				s.sendError(fmt.Errorf("%w: message sub id %v does not match sub id %v", errors.ErrInvalidSubscriptionID, msg.SubscriptionID, id))
 				continue
 			}
 
@@ -293,7 +293,7 @@ func (s *Subscription) Subscribed() int {
 
 // SubscriptionID returns the underlying subscription id.
 func (s *Subscription) SubscriptionID() uint32 {
-	return s.sub.SubscriptionID
+	return s.sub.ID()
 }
 
 // Delivered returns the number of DataChangeMessages delivered.
