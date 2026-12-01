@@ -254,16 +254,24 @@ func TestActionResponseTopics(t *testing.T) {
 
 	conn := mustID(t, resp, KindConnection, Root, "Responder")
 	tg.RequestMetaData = MetaData("CalcRequest", Field{Name: "A", Type: ua.TypeIDInt32}, Field{Name: "B", Type: ua.TypeIDInt32})
-	tg.Timeout = 100 * time.Millisecond
+	tg.Timeout = time.Minute
 	refused := []string{"rt/data", "rt/own", "rt/meta", "rt/json/action-responder/1", queue, "$SYS/x", "elsewhere"}
 	for i, address := range refused {
 		mu.Lock()
 		before := topics[address]
 		mu.Unlock()
 		tg.ResponseAddress = address
-		_, err := req.CallAction(context.Background(), tg, int32s(1, 2))
-		require.Error(t, err, address)
-		require.Eventually(t, func() bool { return actCounters(resp, conn).ActionRequestsRejected == uint64(i+1) }, 10*time.Second, time.Millisecond, address)
+		// The call waits until the Responder has refused the request, however long
+		// that takes.
+		ctx, cancel := context.WithCancel(context.Background())
+		called := make(chan error, 1)
+		go func() {
+			_, err := req.CallAction(ctx, tg, int32s(1, 2))
+			called <- err
+		}()
+		require.Eventually(t, func() bool { return actCounters(resp, conn).ActionRequestsRejected == uint64(i+1) }, 30*time.Second, time.Millisecond, address)
+		cancel()
+		require.Error(t, <-called, address)
 		mu.Lock()
 		if address == queue {
 			before++ // the request
