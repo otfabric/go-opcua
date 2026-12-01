@@ -3,6 +3,8 @@
 package server
 
 import (
+	"math"
+
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -14,6 +16,10 @@ const (
 	defaultMaxMonitoredItemsPerSubscription        = 10_000
 	defaultEventQueueSize                   uint32 = 1000
 	maxEventQueueSize                       uint32 = 10_000
+	// maxQueuedEventFields is how many event fields the queue of one event
+	// item holds: a QueueSize is revised to as many events of its
+	// SelectClauses, those that fill the default QueueSize at least.
+	maxQueuedEventFields = 1 << 20
 )
 
 // WithMaxMonitoredItems sets how many monitored items the server keeps at a
@@ -120,6 +126,23 @@ func (c itemCounts) full(cfg *serverConfig) bool {
 	return c.total >= cfg.monitoredItemLimit() ||
 		c.session >= cfg.monitoredItemsPerSessionLimit() ||
 		c.subscription >= cfg.monitoredItemsPerSubscriptionLimit()
+}
+
+// eventQueueLimit returns the largest QueueSize of an event item with the
+// number of SelectClauses given.
+func eventQueueLimit(clauses int) uint32 {
+	return uint32(maxQueuedEventFields / max(clauses, 1))
+}
+
+// eventQueueLimit is the largest QueueSize of an event item of sub, whose
+// queues are larger if sub is durable and the application made them so
+// (DurableSubscriptions.MaxQueueSize).
+func (s *serverConfig) eventQueueLimit(sub *Subscription, clauses int) uint32 {
+	limit := eventQueueLimit(clauses)
+	if factor := s.durable.maxQueueSize() / maxEventQueueSize; factor > 1 && sub.durable.Load() {
+		limit = uint32(min(uint64(limit)*uint64(factor), math.MaxUint32))
+	}
+	return limit
 }
 
 // reviseEventQueueSize revises the QueueSize of an event item. Zero selects

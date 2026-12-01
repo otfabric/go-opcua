@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uasc"
 	"github.com/stretchr/testify/require"
 )
 
@@ -65,4 +66,25 @@ func TestChannelBroker_RecheckClosed(t *testing.T) {
 	cb := newChannelBroker(silentLogger(), "opc.tcp://localhost:1", nil)
 	require.NoError(t, cb.Close(context.Background()))
 	cb.recheckChannels(func([]byte) certCheck { return certCheck{err: errors.New("not asked")} }, nil)
+}
+
+// The certificates are validated without the lock of the broker; a channel
+// that ends meanwhile is left alone.
+func TestChannelBroker_RecheckUnlocked(t *testing.T) {
+	cb := newChannelBroker(silentLogger(), "opc.tcp://localhost:1", nil)
+	sc := uasc.NewCryptoChannel(&uasc.Config{RemoteCertificate: []byte{1}})
+	w := newChannelWriter(sc, nil, silentLogger(), 0, 0)
+	cb.s[1], cb.writers[sc] = sc, w
+	var audited []string
+	cb.recheckChannels(func([]byte) certCheck {
+		cb.mu.Lock()
+		defer cb.mu.Unlock()
+		delete(cb.s, 1)
+		return certCheck{err: errors.New("not accepted")}
+	}, func(_ []byte, check certCheck) []byte {
+		audited = append(audited, check.err.Error())
+		return nil
+	})
+	require.Equal(t, []string{"not accepted"}, audited)
+	require.False(t, w.refused.Load())
 }

@@ -99,6 +99,9 @@ func (g *GDS) addRequestLocked(ctx context.Context, req *Request) (*ua.NodeID, u
 	if n >= g.cfg.MaxRequests {
 		return nil, ua.StatusBadTooManyOperations
 	}
+	if app := g.apps[req.ApplicationID]; app != nil && n+len(g.unexpiredLocked(app)) >= g.cfg.MaxCertificates {
+		return nil, ua.StatusBadTooManyOperations
+	}
 	req.ID = uuid.NewString()
 	req.Created = g.now()
 	if g.cfg.AutoApprove {
@@ -348,7 +351,7 @@ func (g *GDS) finishRequest(ctx context.Context, c *caller, args []*ua.Variant) 
 		return nil, outOfRange(ctx, gdsmethod.CertificateDirectoryTypeFinishRequest, "RequestId")
 	}
 	app = cloneApplication(app)
-	app.Certificates = append(app.Certificates, &IssuedCertificate{CertificateType: req.CertificateType, Certificate: certDER,
+	app.Certificates = append(g.unexpiredLocked(app), &IssuedCertificate{CertificateType: req.CertificateType, Certificate: certDER,
 		CertificateGroup: req.CertificateGroup})
 	if sc := g.putApplicationLocked(ctx, app, nil); sc != ua.StatusOK {
 		return nil, sc
@@ -444,23 +447,36 @@ func (g *GDS) issue(rec *gds.ApplicationRecord, req *Request) (certDER, keyData 
 	return certDER, keyData, issuer, ua.StatusOK
 }
 
-// revokeLocked revokes an issued certificate: its CA lists it in a new CRL.
-func (g *GDS) revokeLocked(ctx context.Context, ic *IssuedCertificate) ua.StatusCode {
-	cert, err := uapolicy.ParseCertificate(ic.Certificate)
-	if err != nil {
-		return ua.StatusBadCertificateInvalid
-	}
-	for _, name := range g.caNamesLocked() {
-		c := g.cas[name]
-		if !c.issues(cert) {
+// revokeLocked revokes issued certificates: their CAs list them, each in one
+// new CRL.
+func (g *GDS) revokeLocked(ctx context.Context, ics ...*IssuedCertificate) ua.StatusCode {
+	byCA := make(map[string][]*x509.Certificate)
+	for _, ic := range ics {
+		if ic.Revoked {
 			continue
 		}
-		if c.isRevoked(cert) {
-			return ua.StatusOK
+		cert, err := uapolicy.ParseCertificate(ic.Certificate)
+		if err != nil {
+			return ua.StatusBadCertificateInvalid
 		}
+		// Of a CA the GDS no longer has: nothing to revoke with.
+		for _, name := range g.caNamesLocked() {
+			if c := g.cas[name]; c.issues(cert) {
+				if !c.isRevoked(cert) {
+					byCA[name] = append(byCA[name], cert)
+				}
+				break
+			}
+		}
+	}
+	for name, certs := range byCA {
+		c := g.cas[name]
 		oldRec, oldCRL := c.rec, c.crl
 		c.rec = cloneIssuer(oldRec)
-		c.rec.Revoked = append(c.rec.Revoked, &RevokedCertificate{SerialNumber: cert.SerialNumber.Bytes(), RevokedAt: g.now().UTC()})
+		for _, cert := range certs {
+			c.rec.Revoked = append(c.rec.Revoked, &RevokedCertificate{SerialNumber: cert.SerialNumber.Bytes(),
+				RevokedAt: g.now().UTC(), NotAfter: cert.NotAfter})
+		}
 		if err := c.makeCRL(g.now(), g.cfg.CRLLifetime); err != nil {
 			c.rec, c.crl = oldRec, oldCRL
 			g.log.Warn("gds: signing the CRL failed", "error", err)
@@ -471,12 +487,26 @@ func (g *GDS) revokeLocked(ctx context.Context, ic *IssuedCertificate) ua.Status
 			g.log.Warn("gds: storing the CRL failed", "error", err)
 			return ua.StatusBadInternalError
 		}
-		c.revoked[serialKey(cert.SerialNumber)] = true
+		for _, cert := range certs {
+			c.revoked[serialKey(cert.SerialNumber)] = true
+		}
 		g.trustChanged()
-		return ua.StatusOK
 	}
-	// A CA the GDS no longer has: nothing to revoke with.
 	return ua.StatusOK
+}
+
+// unexpiredLocked returns the certificates issued to an application that have
+// not expired.
+func (g *GDS) unexpiredLocked(app *Application) []*IssuedCertificate {
+	now := g.now()
+	out := make([]*IssuedCertificate, 0, len(app.Certificates))
+	for _, ic := range app.Certificates {
+		if cert, err := uapolicy.ParseCertificate(ic.Certificate); err == nil && now.After(cert.NotAfter) {
+			continue
+		}
+		out = append(out, ic)
+	}
+	return out
 }
 
 // revokeCertificate is RevokeCertificate (OPC 10000-12 §7.9.6): the

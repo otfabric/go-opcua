@@ -1,23 +1,46 @@
 # go-opcua Releases
 
-## v1.43.1
+## v1.44.0
 
-**Status:** draft
 **Date:** 2026-12-01
 **Previous release:** v1.43.0
 
-Documentation, examples, tests, and small corrections.
+Documentation, examples and tests; stricter limits on what peers send, and corrections that tighten access. Upgrading is recommended to everybody.
 
 ### Added
 
-- [docs/upgrading.md](docs/upgrading.md): what to check before an upgrade, by what you run, for v1.43.0 and the earlier releases that changed defaults.
+- [docs/upgrading.md](docs/upgrading.md): what to check before an upgrade, by what you run, for v1.44.0, v1.43.0 and the earlier releases that changed defaults.
 - Testable Example functions in nine packages: connections with mutual trust, trust lists with revocation lists, user names and issued tokens, reads, writes, browsing, Methods, subscriptions, events and acknowledgement, history, structures, files, roles, reverse connect, UA JSON transports, PubSub with message security and MQTT, the Security Key Service, push certificate management.
 - `examples/quickstart` and `examples/pki`: the programs of the README and the certificates of all examples. [examples/README.md](examples/README.md) is an index by capability. The CI builds the example programs and runs their tests (job `examples`).
+- `server.WebSocketOrigins` and `uacp.Listener.AllowOrigins`: the web pages of other hosts that may open a WebSocket.
+- `gdsserver.Config.MaxCertificates` (`DefaultMaxCertificates`, 64): the certificates of an application that have not expired. `RevokedCertificate.NotAfter`.
+- `server.Server.CheckPubSubEnable` and `CheckWriteValue`: what a caller may do, for code that acts for it.
+- `uadp.Reassembler.AddOfGroup`, `uadp.RawDataTypes` (`NewRawDataTypes`, `Forget`) and `DecodeOptions.RawDataTypes`, and `pubsub.PubSub.ReplaceKeySource`.
+- `uacp.Conn.IsWebSocket` and `uasc.SecureChannel.IsWebSocket`.
+- `jsonmsg.MetaDataIndexes` (`NewMetaDataIndexes`, `Forget`) and `DecodeOptions.Indexes`: the indexes of a DataSetMetaData, kept for its messages. `security.StoredGroup.Instance` and `StoredTarget.Instances`.
+- `server.HistoricalEvent.Audit`: the event was an audit event, for providers of event history.
 
 ### Changed
 
 - The example programs sign and encrypt by default, with the certificates of `examples/pki`; `-insecure` connects without security. Their flags are the same in every program. Those that have no security say so.
 - README: a quick start that is secure and is tested, with the capabilities, the evidence and the limits in short. Its lists are in [docs/features.md](docs/features.md), the comparison with other stacks in [docs/comparison.md](docs/comparison.md).
+- A server refuses a WebSocket that a browser opens for a page of another host, unless `WebSocketOrigins` lists it. Clients that send no `Origin` are not affected.
+- The UAFX Methods act with the rights of their caller: EstablishConnections enables what the caller may enable and stores Variables it may write, an endpoint owns the PubSub components its call created, and the file of the ConnectionManager has no secrets for callers that may not write it, and null values for the properties of the sets.
+- EventFilters have at most 1024 SelectClauses and 4096 operands, also in a HistoryUpdate; their evaluation and Like patterns are bounded, per item and for the items of a session together. The QueueSize of an event item is at most 2^20 fields, and the queues of a subscription and of a session have a budget beyond which they overflow. A NotificationMessage has about 1 MiB, or what the client accepts; the rest follows with MoreNotifications, and an event field its client cannot take is Bad_ResponseTooLarge. ConditionRefresh does not hold up other Methods.
+- HistoryRead at times, of annotations and of events is paged per node and per request; its times, fields and filter steps are bounded, and a continued event read returns at most the values of its own NumValuesPerNode.
+- Certificate validation: at most 16 presented and 128 verified certificates, RSA keys up to 16384 bits, no SHA-1 or MD5 signatures in chains with Ed448.
+- Dynamic decoding bounds fields and nesting; a client bounds the DataTypes it keeps.
+- Shelving Methods need the rights of the ShelvingState and its Method too (the AccessController is asked for that pair), and so do the Methods PubSub Actions call. Endpoints of role rules match the transport.
+- Comments have up to 64 KiB. Audit events of failed operations are bounded; AuditRefusedCalls and ObserveRefusedCalls get at most 64 arguments of 4096 bytes, larger ones as null.
+- DeleteNodes and `NodeNameSpace.DeleteNode` unregister Method handlers. The history of a deleted Variable is Bad_NodeIdUnknown with a Historian, and is not that of a Node a client adds with its NodeId; nodes that only a HistoryProvider knows have the defaults of their namespace, and NodeManagement does not change the diagnostics nodes of sessions. FileDirectory adds no entry with the NodeId of another node, and the file of a UAFX ConnectionManager has 32 handles.
+- CloseSession of a session that ended is Bad_SessionIdInvalid. A NaN publishing interval is revised.
+- The PubSub Methods of a server need a Session; the DefaultSecurityKeyServices, and nodes that do not exist yet, are covered by the access checks. The Variables of a mirrored DataSet follow its DataSetMetaData.
+- PubSub over UDP binds the receiving socket of a multicast address to its group, not on Windows.
+- MQTT drops messages with too many User Properties, waits after protocol errors and bounds the time to close (2 s). AMQP checks credit and session window, limits the frame size and waits after short connections.
+- `security.NewKeyPusher` fails when a connection of a removed SecurityGroup cannot be removed from its Store. A Puller follows a change of the SecurityKeyServices during its first fetch, and leaves a KeySource of the application alone.
+- A server refuses a Hello with a ReceiveBufferSize below 1024 bytes (OPC 10000-6 §7.1.2.3). A DataSetMetaData from the network has at most 65535 fields, 4096 Structures, Enumerations and simple DataTypes each, 1024 namespaces, and 4 MiB of DataTypes and namespaces ([docs/pubsub.md](docs/pubsub.md)).
+- Discovery and GDS: bounds on the size of a registration and on the certificates of an application; a CRL leaves out certificates that have expired (RFC 5280 §3.3); a change of the ApplicationUri drops the open requests of an application.
+- A server that registers with an LDS-ME is listed under the URL it registered, whatever another host announces with mDNS; host names are compared completely. A certificate that expired before it was revoked is on one CRL.
 
 ### Removed
 
@@ -32,6 +55,20 @@ Documentation, examples, tests, and small corrections.
 - `examples/read` did not wait between retries.
 - The text of a NodeId of namespace 0 with a semicolon in its String identifier (`s=a;b`, OPC 10000-6 §5.1.12) is parsed; `ParseNodeID` refused what `String` had written, in JSON too. A new fuzz target found it.
 - PubSub over UDP refuses a `MulticastTTL` above 255 at once. The BSDs and macOS took its low byte, 0 for 256.
+- Secure conversation: messages have the chunks of one type and one sender; bounds of partial messages and of the tokens kept; a SecurityMode counts once the certificate is accepted; a server that gives a token no lifetime gets the one that was asked for.
+- A client uses a new channel once it has accepted the server certificate, also while it reconnects, and creates a new session on a server that has another certificate than the session.
+- A client on an opc.https or opc.wss connection that does not read its responses, or sends part of a request, holds up no other client.
+- Client: bounds of acknowledgements that wait or that a server refuses and of errors reported at once; a PubSubConfiguration file of a server is read up to 16 MiB.
+- Client and server: the scalar accessors of a Variant return the zero value for arrays and nil Variants; a NodeClass that is an array is refused.
+- Server: a panic while an event is delivered does not affect the other items. A NotificationMessage goes to the session whose rights were checked. A Publish request of a session that lost its last subscription is answered. HTTPS and opcua+uajson sessions use the application certificate in use when they are created.
+- Server: the value function of a Variable may use its node while a client writes the Value.
+- A client closes its channel within 5 seconds, also when the server does not read.
+- JSON documents: the memory of the elements in arrays is bounded by the size of the document, and few are decoded at the same time; a request whose HTTP client has gone is not decoded or handled.
+- A request that cannot be sent within the RequestTimeout ends the connection, also one with a longer timeout of its own, such as Publish.
+- `AcceptReverse` waits for another pending connection of the server when one is refused.
+- PubSub: secured chunks, MessageNonces and their records are kept per SecurityGroup and key; the offsets of a DataSet and its absent fields are bounded; RawData DataTypes and the indexes of JSON messages are resolved once per DataSetMetaData; a RawData field of a DataType without content is refused; MessageNonce numbers and the records of Action requests of a PublisherId go on when the Address of a connection changes; responses to Action requests are sent beside receiving, with at most 256 per connection waiting.
+- Security Key Service: a push checks its connection after it read the keys, and the store of push targets forgets removed SecurityGroups; a push target is connected again only to the SecurityGroup it was connected to, not to one added later with the same id. Stores of `sksstore` have schema 2: schema 1 is read, earlier versions of the library refuse schema 2.
+- UAFX ConnectionManager: an endpoint without CreationTime is checked by its ConnectionManager before it is closed or enabled; a Browse result that is not complete proves no absence; records are checked before they are written. A run and the Monitor follow a changed NamespaceArray of a running system; where the evidence about an endpoint cannot be read, or the server shows another ApplicationUri (with a Store), the step sends nothing and fails with Bad_InvalidState. A CleanupTimeout that is not a number is refused. PubSub components with a '/' in their names have records of their own; those of earlier versions are moved when the store is opened.
 
 ### Tests
 

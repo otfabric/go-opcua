@@ -425,6 +425,9 @@ type Client struct {
 	// pendingAcks contains the pending subscription acknowledgements
 	// for all active subscriptions.
 
+	// ackRetries counts how often an acknowledgement the server refused was
+	// tried again. Guarded by subMux.
+
 	// subCreating counts the CreateSubscription requests of Subscribe whose
 	// subscription is not registered yet, and subCreatesLost those requests
 	// that failed without telling whether the server created the

@@ -20,6 +20,7 @@ type EventMonitoredItem struct {
 	SelectClauses []*ua.SimpleAttributeOperand
 	OfTypeNodeID  *ua.NodeID        // nil means accept all event types
 	WhereClause   *ua.ContentFilter // nil means no additional filtering
+	like          likePatterns      // those of WhereClause
 }
 
 // eventItemRegistry tracks event-monitored-items and their filters.
@@ -214,13 +215,13 @@ func isNullField(v *ua.Variant) bool { return v == nil || v.Value() == nil }
 // event (Part 9 §5.5.2).
 func resolveEventClause(event *BaseEvent, clause *ua.SimpleAttributeOperand) *ua.Variant {
 	if clause == nil {
-		return ua.MustVariant(nil)
+		return nullField
 	}
 	if len(clause.BrowsePath) == 0 && clause.AttributeID == ua.AttributeIDNodeID {
 		if event.conditionID != nil {
 			return ua.MustVariant(event.conditionID)
 		}
-		return ua.MustVariant(nil)
+		return nullField
 	}
 	return resolveBaseEventField(event, eventFieldPath(clause.BrowsePath))
 }
@@ -268,7 +269,7 @@ func resolveBaseEventField(event *BaseEvent, name string) *ua.Variant {
 				return v
 			}
 		}
-		return ua.MustVariant(nil)
+		return nullField
 	}
 }
 
@@ -338,10 +339,7 @@ func (s *Server) EmitBaseEvent(nodeID *ua.NodeID, event *BaseEvent) error {
 		return nil
 	}
 	event = s.completeEvent(nodeID, event)
-	s.emitEvent(nodeID, event, false)
-	for _, view := range s.viewsOfNotifiers([]*ua.NodeID{nodeID}) {
-		s.emitEvent(view, event, false)
-	}
+	s.emitAt(append([]*ua.NodeID{nodeID}, s.viewsOfNotifiers([]*ua.NodeID{nodeID})...), event)
 	return nil
 }
 
@@ -373,9 +371,7 @@ func (s *Server) ReportEvent(ev *BaseEvent, notifiers ...*ua.NodeID) {
 	// The node of a Message that is unset: the first notifier named, the
 	// Server Object without one.
 	e := s.completeEvent(targets[min(1, len(targets)-1)], ev)
-	for _, n := range targets {
-		s.emitEvent(n, e, true)
-	}
+	s.emitAt(targets, e)
 }
 
 // notifierChain returns the Server Object, notifiers and the nodes above
@@ -498,7 +494,20 @@ func (s *Server) makeEventNotifier(nodeID *ua.NodeID) {
 // deliverToItem).
 func (s *Server) emitEvent(nodeID *ua.NodeID, event *BaseEvent, wait bool) {
 	_ = wait
-	event = s.completeEvent(nodeID, event)
+	s.emitAt([]*ua.NodeID{nodeID}, s.completeEvent(nodeID, event))
+}
+
+// emitAt is emitEvent for an event that is complete, at each of nodes.
+func (s *Server) emitAt(nodes []*ua.NodeID, event *BaseEvent) {
+	budget := &filterBudget{}
+	for _, n := range nodes {
+		s.emitWithin(n, event, budget)
+	}
+}
+
+// emitWithin is emitEvent for an event that is complete, with the budget of the
+// filters.
+func (s *Server) emitWithin(nodeID *ua.NodeID, event *BaseEvent, budget *filterBudget) {
 	// PublishedEvents of the PubSub runtime see the event too.
 	s.forwardPubSubEvent(nodeID, event)
 	// So does the event history of a HistoricalEventNode (Part 11 §5.4).
@@ -521,7 +530,7 @@ func (s *Server) emitEvent(nodeID *ua.NodeID, event *BaseEvent, wait bool) {
 	s.MonitoredItemService.Mu.Unlock()
 
 	for _, item := range targets {
-		s.deliverToItem(item, event, false, false)
+		s.deliverToItem(item, event, false, false, budget)
 	}
 }
 
@@ -531,8 +540,14 @@ func (s *Server) emitEvent(nodeID *ua.NodeID, event *BaseEvent, wait bool) {
 // §5.5.7). The queue is bounded by the QueueSize of the item (Part 4
 // §5.13.1.5), so queueing never blocks. refresh marks the events of a
 // ConditionRefresh: the client asked for all of them at once, so they may
-// exceed QueueSize up to maxEventQueueSize.
-func (s *Server) deliverToItem(item *MonitoredItem, event *BaseEvent, bypassWhere, refresh bool) {
+// exceed QueueSize up to maxEventQueueSize. budget has the steps the filter may
+// take. A panic is logged and drops the event for this item.
+func (s *Server) deliverToItem(item *MonitoredItem, event *BaseEvent, bypassWhere, refresh bool, budget *filterBudget) {
+	defer func() {
+		if r := recover(); r != nil {
+			logPanic(s.cfg.logger, "delivering an event", r, "item_id", item.ID)
+		}
+	}()
 	emi := s.eventItems.get(item.ID)
 	if emi == nil || item.Sub == nil || !s.mayReceiveNow(item, event) {
 		return
@@ -540,9 +555,14 @@ func (s *Server) deliverToItem(item *MonitoredItem, event *BaseEvent, bypassWher
 	sess, _ := item.Sub.access()
 	values := s.auditValuesOf(event)
 	seen := s.seenBy(context.Background(), sess, event, values)
+	left := budget.of(sess)
 	if !bypassWhere {
 		if emi.WhereClause != nil {
-			if !s.evalEventFilter(seen, emi.WhereClause) {
+			pass, ok := s.passes(seen, emi.WhereClause, &emi.like, left)
+			if !ok {
+				item.Sub.loseEvent(item)
+			}
+			if !pass {
 				return
 			}
 		} else if emi.OfTypeNodeID != nil && event.EventType != nil && !s.eventTypeMatches(event.EventType, emi.OfTypeNodeID) {
@@ -550,9 +570,14 @@ func (s *Server) deliverToItem(item *MonitoredItem, event *BaseEvent, bypassWher
 		}
 	}
 
+	fields, ok := s.selectWithin(seen, emi.SelectClauses, left)
+	if !ok {
+		item.Sub.loseEvent(item)
+		return
+	}
 	item.Sub.queueEvent(item, &ua.EventFieldList{
 		ClientHandle: item.Req.RequestedParameters.ClientHandle,
-		EventFields:  s.selectEventFields(seen, emi.SelectClauses),
+		EventFields:  fields,
 	}, refresh, event.accessFields(values.shownFields(seen, emi.SelectClauses)))
 	s.MonitoredItemService.trigger(item)
 }

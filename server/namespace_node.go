@@ -3,6 +3,7 @@
 package server
 
 import (
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -114,6 +115,7 @@ func NewNameSpace(name string) *NodeNameSpace {
 // (Part 3 §9.32; see [WithModelChangeEvents]).
 func (as *NodeNameSpace) AddNode(n *Node) *Node {
 	as.addNode(n)
+	as.srv.historyNodeAdded(n.ID())
 	as.srv.constantAdded(n)
 	if mc := as.srv.modelChanges(); mc != nil {
 		mc.noteAdded(n)
@@ -157,13 +159,23 @@ func (as *NodeNameSpace) addNode(n *Node) *Node {
 // they have a NodeVersion Property (see [WithModelChangeEvents]).
 func (as *NodeNameSpace) DeleteNode(nid *ua.NodeID) ua.StatusCode {
 	mc := as.srv.modelChanges()
+	var keys []string
+	if as.srv != nil {
+		keys = as.srv.methodKeysOf(as.Node(nid))
+	}
 	st := as.deleteNode(nid, mc)
+	if st == ua.StatusGood && as.srv != nil {
+		as.srv.unregisterMethodsOf(nid, keys)
+	}
 	mc.flush()
 	return st
 }
 
 // deleteNode is DeleteNode; it notes the changes in mc.
 func (as *NodeNameSpace) deleteNode(nid *ua.NodeID, mc *modelChanges) ua.StatusCode {
+	if as.Node(nid) != nil {
+		as.srv.historyNodeDeleted(nid)
+	}
 	as.mu.Lock()
 	k := nid.String()
 	n, ok := as.m[k]
@@ -174,7 +186,7 @@ func (as *NodeNameSpace) deleteNode(nid *ua.NodeID, mc *modelChanges) ua.StatusC
 	delete(as.m, k)
 
 	// Remove from slice.
-	for i, node := range as.nodes {
+	for i, node := range slices.Backward(as.nodes) {
 		if node == n {
 			as.nodes = append(as.nodes[:i], as.nodes[i+1:]...)
 			break
@@ -387,6 +399,7 @@ func (as *NodeNameSpace) Browse(bd *ua.BrowseDescription) *ua.BrowseResult {
 	nodeRefs := n.allRefs()
 	refs := make([]*ua.ReferenceDescription, 0, len(nodeRefs))
 	sym := symmetricTypes{srv: as.srv}
+	filter := refFilter{srv: as.srv, desc: bd}
 
 	for _, r := range nodeRefs {
 		// we can't have nils in these or the encoder will fail.
@@ -404,7 +417,7 @@ func (as *NodeNameSpace) Browse(bd *ua.BrowseDescription) *ua.BrowseResult {
 		}
 
 		// see if this is a ref the client was interested in.
-		if !suitableRef(as.srv, bd, r) {
+		if !filter.suitable(r) {
 			continue
 		}
 

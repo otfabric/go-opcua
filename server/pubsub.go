@@ -229,8 +229,10 @@ func (s *Server) PubSub() *pubsub.PubSub {
 // UserExecutable Attributes (Part 3 §5.7) and the Guards, which get no session,
 // decide about it as about any call.
 func (s *Server) callActionMethod(ctx context.Context, objectID, methodID *ua.NodeID, inputs []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-	if st := s.executable(s.calledMethods(objectID, methodID)); st != ua.StatusOK {
-		return nil, st
+	for _, c := range s.callsOf(objectID, methodID) {
+		if st := s.executable(s.calledMethods(c.objectID, c.methodID)); st != ua.StatusOK {
+			return nil, st
+		}
 	}
 	st, done := s.guardCall(ctx, nil, objectID, methodID)
 	defer done()
@@ -469,6 +471,7 @@ func (w serverTargetWriter) WriteMirror(_ context.Context, m *pubsub.MirrorWrite
 type pubsubEventSub struct {
 	events  *ua.PublishedEventsDataType
 	deliver func([]*ua.Variant)
+	like    likePatterns // those of the Filter
 }
 
 // serverEventSource delivers the events emitted with EmitBaseEvent.
@@ -508,9 +511,20 @@ func (s *Server) forwardPubSubEvent(nodeID *ua.NodeID, event *BaseEvent) {
 	}
 	s.ps.evMu.Unlock()
 	for _, sub := range subs {
-		if f := sub.events.Filter; f != nil && len(f.Elements) > 0 && !s.evalEventFilter(event, f) {
-			continue
-		}
-		sub.deliver(s.selectEventFields(event, sub.events.SelectedFields))
+		s.deliverPubSubEvent(sub, event)
 	}
+}
+
+// deliverPubSubEvent hands event to sub if it passes the filter. A panic is
+// logged and drops the event for this one.
+func (s *Server) deliverPubSubEvent(sub *pubsubEventSub, event *BaseEvent) {
+	defer func() {
+		if r := recover(); r != nil {
+			logPanic(s.cfg.logger, "delivering an event to a PublishedEvents", r)
+		}
+	}()
+	if f := sub.events.Filter; f != nil && len(f.Elements) > 0 && !s.evalEventFilter(event, f, &sub.like) {
+		return
+	}
+	sub.deliver(s.selectEventFields(event, sub.events.SelectedFields))
 }

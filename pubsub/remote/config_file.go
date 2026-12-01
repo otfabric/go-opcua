@@ -45,10 +45,14 @@ func (r *Client) configFile() *filetransfer.Object {
 	return o
 }
 
+// maxConfigFile bounds the PubSubConfiguration file read from a server, the size
+// of which is the word of the server.
+const maxConfigFile = 16 << 20
+
 // ReadConfiguration reads the PubSubConfiguration file: the configuration of
-// the server.
+// the server. A file of more than 16 MiB is an error.
 func (r *Client) ReadConfiguration(ctx context.Context) (*ua.PubSubConfiguration2DataType, error) {
-	b, err := r.configFile().ReadAll(ctx, 0)
+	b, err := r.configFile().ReadAll(ctx, maxConfigFile)
 	if err != nil {
 		return nil, err
 	}

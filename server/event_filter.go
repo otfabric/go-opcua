@@ -9,15 +9,26 @@ import (
 	"github.com/otfabric/go-opcua/ua"
 )
 
+// maxSelectClauses is the largest number of SelectClauses of an EventFilter. A
+// larger one is refused with Bad_EventFilterInvalid. The limit is one of this
+// server.
+const maxSelectClauses = 1024
+
+// largeEventFilter reports whether ef has more SelectClauses, or a WhereClause
+// with more elements or operands, than an EventFilter may have.
+func largeEventFilter(ef *ua.EventFilter) bool {
+	return len(ef.SelectClauses) > maxSelectClauses || tooLarge(ef.WhereClause)
+}
+
 // validateEventFilter validates an EventFilter for CreateMonitoredItems and
 // ModifyMonitoredItems (Part 4 §7.22.3). It returns the state of the item, the
 // EventFilterResult and Bad_EventFilterInvalid for a filter that is refused: one
 // without a valid select clause ("At least one valid clause shall be
-// specified"), or with more elements than maxFilterElements. A filter with an
+// specified"), or one that is too large (largeEventFilter). A filter with an
 // error in another select clause, whose field is null, or in the WhereClause,
 // whose element is NULL, is accepted.
 func (s *Server) validateEventFilter(ef *ua.EventFilter) (*EventMonitoredItem, *ua.EventFilterResult, ua.StatusCode) {
-	if ef == nil || len(ef.SelectClauses) == 0 || ef.WhereClause != nil && len(ef.WhereClause.Elements) > maxFilterElements {
+	if ef == nil || len(ef.SelectClauses) == 0 || largeEventFilter(ef) {
 		return nil, nil, ua.StatusBadEventFilterInvalid
 	}
 	emi := &EventMonitoredItem{SelectClauses: make([]*ua.SimpleAttributeOperand, len(ef.SelectClauses))}
@@ -305,14 +316,15 @@ func (s *Server) whereOperandStatus(operand any) ua.StatusCode {
 // evalEventFilter reports whether an event passes a WhereClause: "A ContentFilter
 // which evaluates to NULL after all elements are evaluated is evaluated as FALSE"
 // (Part 4 §7.7.3).
-func (s *Server) evalEventFilter(event eventView, where *ua.ContentFilter) bool {
+//
+// like, which may be nil, keeps the patterns of the filter for other events.
+func (s *Server) evalEventFilter(event eventView, where *ua.ContentFilter, like *likePatterns) bool {
 	if where == nil || len(where.Elements) == 0 {
 		return true
 	}
-	ev := newFilterEvaluator(s, where)
-	ev.event = event
-	v, _ := ev.evalElement(0)
-	return variantTVL(v) == tvlTrue
+	left := maxFilterSteps
+	pass, _ := s.passes(event, where, like, &left)
+	return pass
 }
 
 // selectEventFields applies SelectClauses to an event, returning the event
@@ -347,27 +359,29 @@ func (s *Server) whereField(event eventView, op *ua.SimpleAttributeOperand) *ua.
 	return v
 }
 
+// nullField is the field of an event that does not have it.
+var nullField = ua.MustVariant(nil)
+
 // operandField returns the field of event that a SimpleAttributeOperand selects.
 // The typeDefinitionId "restricts the operand to instances of the
 // TypeDefinitionNode or one of its subtypes. ... if the typeDefinitionId is
 // BaseEventType the Server shall evaluate the browsePath without considering"
 // it (Part 4 §7.7.4.5).
 func (s *Server) operandField(event eventView, op *ua.SimpleAttributeOperand) (*ua.Variant, ua.StatusCode) {
-	null := ua.MustVariant(nil)
 	if op == nil {
-		return null, ua.StatusOK
+		return nullField, ua.StatusOK
 	}
 	if t := op.TypeDefinitionID; !isNullNodeID(t) && !s.eventTypeMatches(event.eventTypeID(), t) {
-		return null, ua.StatusOK
+		return nullField, ua.StatusOK
 	}
 	switch {
 	case op.AttributeID == ua.AttributeIDNodeID && len(op.BrowsePath) == 0: // the ConditionId
 	case op.AttributeID == ua.AttributeIDValue, op.AttributeID == 0: // Value, of a PublishedEvents without it
 	default:
-		return null, ua.StatusOK
+		return nullField, ua.StatusOK
 	}
 	if r, ok := event.(*redactedEvent); ok && r.hides(op) {
-		return null, ua.StatusBadUserAccessDenied
+		return nullField, ua.StatusBadUserAccessDenied
 	}
 	v := event.eventField(op)
 	if op.IndexRange == "" || isNullVariant(v) {

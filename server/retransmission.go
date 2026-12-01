@@ -144,6 +144,7 @@ func (s *Subscription) retransmissionLocked() *retransmissionQueue {
 func (s *Subscription) moveLocked(sess *session) {
 	msgs := s.retransmissionLocked().take(s)
 	s.Session = sess
+	s.moves++
 	s.retransmissionLocked().merge(msgs)
 }
 

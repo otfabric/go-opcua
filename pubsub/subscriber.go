@@ -351,8 +351,9 @@ func (p *PubSub) receiveOn(c *connection, gen uint64, m *transport.Message, at r
 	// beside others, with the first error.
 	var failed []*readerSnap
 	var failure error
-	opts := &decodeOptions{}
+	opts := &decodeOptions{Indexes: c.indexes}
 	opts.DecodeOptions = uadp.DecodeOptions{
+		RawDataTypes: c.rawTypes,
 		Accept: func(h *message.NetworkMessage) bool {
 			head, hdr, cur = h, hdr[:0], cur[:0]
 			for i := range snap {
@@ -389,9 +390,9 @@ func (p *PubSub) receiveOn(c *connection, gen uint64, m *transport.Message, at r
 		},
 		MetaData: func(pub message.PublisherID, wgid, dswid uint16) *ua.DataSetMetaDataType {
 			if enc == encUADP {
-				return p.lookupMetaData(cur, enc, pub, wgid, dswid)
+				return p.lookupMetaData(cur, enc, pub, wgid, dswid, securityOf(head), keyGroup)
 			}
-			return p.lookupMetaData(snap, enc, pub, wgid, dswid)
+			return p.lookupMetaData(snap, enc, pub, wgid, dswid, ua.MessageSecurityModeNone, "")
 		},
 		Layout: func(*message.NetworkMessage) []uadp.MessagePosition {
 			var ps []uadp.MessagePosition
@@ -513,7 +514,7 @@ func (p *PubSub) receiveOn(c *connection, gen uint64, m *transport.Message, at r
 		p.requestKeys(nm, keyGroup)
 	}
 	if nm.Chunk != nil {
-		if nm, err = p.reassemble(c, gen, reasm, cd, nm, opts, recv); nm == nil {
+		if nm, err = p.reassemble(c, gen, reasm, cd, nm, keyGroup, opts, recv); nm == nil {
 			if err != nil {
 				p.decodeFailed(c, gen, snap, hdr, err)
 			}
@@ -562,6 +563,7 @@ func (p *PubSub) receiveOn(c *connection, gen uint64, m *transport.Message, at r
 	}
 	p.countReceived(hdr, got, keyGroup)
 	p.refuseVersion(hdr, nm, enc, got, keyGroup)
+	spare := maxAbsentFields
 	for j, dsm := range nm.Messages {
 		if dsm == nil {
 			continue // MessageError
@@ -578,7 +580,7 @@ func (p *PubSub) receiveOn(c *connection, gen uint64, m *transport.Message, at r
 			if !s.matches(nm, dsm, enc, m.Topic) || !s.version(nm, enc) || !s.secured(got, keyGroup) || !s.r.active() {
 				continue
 			}
-			p.processDSM(s.r, nm, dsm, enc, recv)
+			p.processDSM(s.r, nm, dsm, enc, recv, &spare)
 		}
 	}
 }
@@ -660,10 +662,10 @@ func (p *PubSub) versionMismatch(r *dataSetReader, v ua.ConfigurationVersionData
 
 // reassemble adds a received chunk to the reassembly of its connection
 // (Part 14 §7.2.4.4.4) and, with the last chunk of a message, decodes the
-// message. It returns nil while the message is incomplete or if the chunk
+// message. keyGroup is the SecurityGroup whose keys verified the chunk. It returns nil while the message is incomplete or if the chunk
 // was discarded; err is the decoding error of a complete message.
-func (p *PubSub) reassemble(c *connection, gen uint64, reasm *uadp.Reassembler, cd codec, chunk *message.NetworkMessage, opts *decodeOptions, recv time.Time) (*message.NetworkMessage, error) {
-	payload := p.addChunk(c, gen, reasm, chunk, recv)
+func (p *PubSub) reassemble(c *connection, gen uint64, reasm *uadp.Reassembler, cd codec, chunk *message.NetworkMessage, keyGroup string, opts *decodeOptions, recv time.Time) (*message.NetworkMessage, error) {
+	payload := p.addChunk(c, gen, reasm, chunk, keyGroup, recv)
 	if payload == nil {
 		return nil, nil
 	}
@@ -681,8 +683,8 @@ func (p *PubSub) reassemble(c *connection, gen uint64, reasm *uadp.Reassembler, 
 
 // addChunk adds a chunk to the reassembly and counts it. It returns the
 // payload of the message the chunk completes.
-func (p *PubSub) addChunk(c *connection, gen uint64, reasm *uadp.Reassembler, chunk *message.NetworkMessage, recv time.Time) []byte {
-	payload, dropped, err := reasm.Add(chunk, recv)
+func (p *PubSub) addChunk(c *connection, gen uint64, reasm *uadp.Reassembler, chunk *message.NetworkMessage, keyGroup string, recv time.Time) []byte {
+	payload, dropped, err := reasm.AddOfGroup(chunk, keyGroup, recv)
 	discarded := uint64(dropped)
 	if err != nil {
 		discarded++
@@ -778,8 +780,11 @@ func (p *PubSub) decodeFailed(c *connection, gen uint64, snap []readerSnap, hdr 
 }
 
 // lookupMetaData returns the DataSetMetaData of the reader that takes the
-// messages of a writer. Without a PayloadHeader the writer id is 0.
-func (p *PubSub) lookupMetaData(snap []readerSnap, enc encoding, pub message.PublisherID, wgid, dswid uint16) *ua.DataSetMetaDataType {
+// messages of a writer. Without a PayloadHeader the writer id is 0. got and
+// keyGroup are the security of the message: of readers with the same filter, a
+// secured one that takes it comes first, whose DataSetMetaData is of its
+// SecurityGroup.
+func (p *PubSub) lookupMetaData(snap []readerSnap, enc encoding, pub message.PublisherID, wgid, dswid uint16, got ua.MessageSecurityMode, keyGroup string) *ua.DataSetMetaDataType {
 	p.lock()
 	defer p.unlock()
 	// The reader with the most specific filter: an unfiltered reader may
@@ -817,6 +822,10 @@ func (p *PubSub) lookupMetaData(snap []readerSnap, enc encoding, pub message.Pub
 		if s.dswid != 0 {
 			score++
 		}
+		score *= 2
+		if s.mode > ua.MessageSecurityModeNone && s.secured(got, keyGroup) {
+			score++
+		}
 		if score > bestScore {
 			best, bestScore = s.r.md, score
 		}
@@ -830,17 +839,53 @@ func (p *PubSub) lookupMetaData(snap []readerSnap, enc encoding, pub message.Pub
 // indices are UInt16 (jsonmsg.DefaultMaxFields).
 const maxNetworkMetaDataFields = jsonmsg.DefaultMaxFields
 
-// checkNetworkMetaData refuses a DataSetMetaData received from the network
-// that describes more fields than a DataSetMessage can carry.
+// The limits of a DataSetMetaData received from the network beside its fields, of
+// this library: the DataTypes of a kind (Structures, Enumerations and simple
+// DataTypes) and the namespaces it describes, the length of the URI of a namespace,
+// and the length of all these in the binary encoding.
+const (
+	maxNetworkMetaDataTypes      = 4096
+	maxNetworkMetaDataNamespaces = 1024
+	maxNetworkNamespaceURI       = 1024
+	maxNetworkMetaDataSchema     = 4 << 20
+)
+
+// checkNetworkMetaData refuses a DataSetMetaData received from the network that
+// describes more fields than a DataSetMessage can carry, or too many DataTypes or
+// namespaces.
 func checkNetworkMetaData(md *ua.DataSetMetaDataType) error {
-	if md != nil && len(md.Fields) > maxNetworkMetaDataFields {
-		return fmt.Errorf("%w: DataSetMetaData of %d fields, at most %d are accepted", errMetaDataTooLarge, len(md.Fields), maxNetworkMetaDataFields)
+	if md == nil {
+		return nil
+	}
+	for _, x := range []struct {
+		what      string
+		have, max int
+	}{
+		{"fields", len(md.Fields), maxNetworkMetaDataFields},
+		{"Structures", len(md.StructureDataTypes), maxNetworkMetaDataTypes},
+		{"Enumerations", len(md.EnumDataTypes), maxNetworkMetaDataTypes},
+		{"simple DataTypes", len(md.SimpleDataTypes), maxNetworkMetaDataTypes},
+		{"namespaces", len(md.Namespaces), maxNetworkMetaDataNamespaces},
+	} {
+		if x.have > x.max {
+			return fmt.Errorf("%w: DataSetMetaData of %d %s, at most %d are accepted", errMetaDataTooLarge, x.have, x.what, x.max)
+		}
+	}
+	for _, uri := range md.Namespaces {
+		if len(uri) > maxNetworkNamespaceURI {
+			return fmt.Errorf("%w: namespace URI of %d bytes, at most %d are accepted", errMetaDataTooLarge, len(uri), maxNetworkNamespaceURI)
+		}
+	}
+	b, err := ua.Encode(&ua.DataTypeSchemaHeader{Namespaces: md.Namespaces, StructureDataTypes: md.StructureDataTypes,
+		EnumDataTypes: md.EnumDataTypes, SimpleDataTypes: md.SimpleDataTypes})
+	if err != nil || len(b) > maxNetworkMetaDataSchema {
+		return fmt.Errorf("%w: DataTypes and namespaces of %d bytes, at most %d are accepted (%v)", errMetaDataTooLarge, len(b), maxNetworkMetaDataSchema, err)
 	}
 	return nil
 }
 
 // errMetaDataTooLarge is the decode error of a DataSetMetaData with more
-// fields than maxNetworkMetaDataFields.
+// fields, DataTypes or namespaces than it accepts.
 var errMetaDataTooLarge = errors.New("pubsub: DataSetMetaData too large")
 
 // applyMetaData updates the readers of a connection that take the messages
@@ -882,6 +927,7 @@ func (p *PubSub) applyMetaData(c *connection, gen uint64, enc encoding, pub mess
 			if err != nil {
 				continue
 			}
+			c.forget(r.md)
 			r.md = cp
 			// The fields of earlier frames follow the old metadata; the
 			// sequence numbers of the writers go on, and a late or
@@ -1002,10 +1048,44 @@ func minorMismatch(md *ua.DataSetMetaDataType, dsm *message.DataSetMessage) bool
 		dsm.MetaDataVersion.MinorVersion != md.ConfigurationVersion.MinorVersion
 }
 
+const (
+	// maxAbsentFields bounds the fields of the DataSets of one NetworkMessage
+	// that its DataSetMessages do not carry: a DataSet has every field of its
+	// DataSetMetaData. DataSetMessages beyond it are not delivered.
+	maxAbsentFields = 1 << 20
+	// maxReaderFields bounds the fields that the streams of a reader keep.
+	maxReaderFields = 1 << 20
+)
+
+// boundFields forgets the fields of the streams that were heard least recently,
+// not those of st, until the streams of the reader keep no more than
+// maxReaderFields. Their delta frames have no key frame then.
+func (r *dataSetReader) boundFields(st *stream) {
+	if len(r.streams)*len(st.fields) <= maxReaderFields {
+		return
+	}
+	n, others := 0, make([]*stream, 0, len(r.streams))
+	for _, s := range r.streams {
+		n += len(s.fields)
+		if s != st && len(s.fields) > 0 {
+			others = append(others, s)
+		}
+	}
+	slices.SortFunc(others, func(a, b *stream) int { return a.seen.Compare(b.seen) })
+	for _, s := range others {
+		if n <= maxReaderFields {
+			return
+		}
+		n -= len(s.fields)
+		s.fields, s.key = nil, false
+	}
+}
+
 // processDSM handles a DataSetMessage for a reader: sequence and version
-// checks, state, merging of delta frames, delivery and target writes. p.mu is
-// held.
-func (p *PubSub) processDSM(r *dataSetReader, nm *message.NetworkMessage, dsm *message.DataSetMessage, enc encoding, recv time.Time) {
+// checks, state, merging of delta frames, delivery and target writes. spare is
+// how many fields that the messages do not carry the DataSets of nm may still
+// have. p.mu is held.
+func (p *PubSub) processDSM(r *dataSetReader, nm *message.NetworkMessage, dsm *message.DataSetMessage, enc encoding, recv time.Time, spare *int) {
 	if enc == encUADP && !dsm.Valid {
 		return
 	}
@@ -1147,6 +1227,13 @@ func (p *PubSub) processDSM(r *dataSetReader, nm *message.NetworkMessage, dsm *m
 		r.ctr.DecodeErrors++
 		p.count(&r.base, CounterFailedDataSetMessages, 1)
 	}
+	if absent := n - len(msgFields); absent > *spare {
+		r.ctr.DecodeErrors++
+		p.count(&r.base, CounterFailedDataSetMessages, 1)
+		return
+	} else if absent > 0 {
+		*spare -= absent
+	}
 	r.diag.lastStatus = dsm.Status
 	if hasSeq(dsm, enc) {
 		r.diag.lastSeq = uint16(dsm.SequenceNumber)
@@ -1155,13 +1242,17 @@ func (p *PubSub) processDSM(r *dataSetReader, nm *message.NetworkMessage, dsm *m
 	complete := true
 	switch dsm.Type {
 	case message.DataSetMessageKeyFrame:
-		st.fields = make([]*ua.DataValue, n)
+		// Nothing else has the slice.
+		clear(st.fields)
+		st.fields = slices.Grow(st.fields[:0], n)[:n]
 		st.key = true
+		r.boundFields(st)
 	case message.DataSetMessageDeltaFrame:
 		for len(st.fields) < n {
 			st.fields = append(st.fields, nil)
 		}
 		complete = st.key
+		r.boundFields(st)
 	case message.DataSetMessageEvent, message.DataSetMessageKeepAlive,
 		message.DataSetMessageActionRequest, message.DataSetMessageActionResponse:
 		// Action messages are handled by receiveAction.
@@ -1223,7 +1314,7 @@ func (p *PubSub) processDSM(r *dataSetReader, nm *message.NetworkMessage, dsm *m
 	}
 
 	if hs := p.opts.dataSetHandlers; len(hs) > 0 {
-		p.process(r, func() {
+		p.process(r, n, func() {
 			for _, h := range hs {
 				h(ds)
 			}
@@ -1234,7 +1325,7 @@ func (p *PubSub) processDSM(r *dataSetReader, nm *message.NetworkMessage, dsm *m
 		if mw, ok := p.opts.targetWriter.(MirrorWriter); ok {
 			m := &MirrorWrite{Reader: r.id, ReaderName: r.name, Mirror: r.mirror, MetaData: r.md, Fields: ds.Fields, Changed: ds.Changed}
 			ctx := p.ctx
-			p.process(r, func() {
+			p.process(r, n, func() {
 				if err := mw.WriteMirror(ctx, m); err != nil {
 					p.targetErrors(r, []error{err})
 				}
@@ -1380,7 +1471,7 @@ func (p *PubSub) writeTargets(r *dataSetReader, ds *ReceivedDataSet) {
 		writes = append(writes, TargetWrite{Reader: r.id, Target: t, Value: dv})
 	}
 	if f := p.writesOf(r, writes); f != nil {
-		p.process(r, f)
+		p.process(r, len(writes), f)
 	}
 }
 

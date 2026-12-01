@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -439,4 +440,92 @@ func TestPubSubRevertConcurrent(t *testing.T) {
 	}
 	_, ok := rt.Lookup(pubsub.KindConnection, pubsub.Root, "A")
 	require.False(t, ok, "the update is reverted")
+}
+
+// TestUpdatePubSubConfigurationCreated: the DataSetWriters and DataSetReaders an
+// update adds are the update's, with their group or connection or to a group
+// that exists; those that were there are not.
+func TestUpdatePubSubConfigurationCreated(t *testing.T) {
+	b := newBridgeServer(t, server.WithPubSub(nil))
+	rt := b.srv.PubSub()
+	md := pubsub.MetaData("m", pubsub.Field{Name: "x", Type: ua.TypeIDDouble})
+	config := func(names ...string) *ua.PubSubConfiguration2DataType {
+		c := bridgeConfig("A")
+		c.PublishedDataSets = []*ua.PublishedDataSetDataType{pubsub.PublishedDataItems("P", pubsub.Var("x", ua.NewNumericNodeID(0, 2258), ua.TypeIDDouble))}
+		wg, rg := pubsub.WriterGroup("WG", 5, time.Second), pubsub.ReaderGroup("RG")
+		for i, n := range names {
+			wg.DataSetWriters = append(wg.DataSetWriters, pubsub.DataSetWriter("W"+n, uint16(i+1), "P"))
+			rg.DataSetReaders = append(rg.DataSetReaders, pubsub.DataSetReader("R"+n, uint16(9), 1, uint16(i+1), md))
+		}
+		c.Connections[0].WriterGroups = []*ua.WriterGroupDataType{wg}
+		c.Connections[0].ReaderGroups = []*ua.ReaderGroupDataType{rg}
+		return c
+	}
+	update := func(c *ua.PubSubConfiguration2DataType, refs ...*ua.PubSubConfigurationRefDataType) (u *server.PubSubConfigurationUpdate) {
+		t.Helper()
+		require.Equal(t, ua.StatusOK, b.call(t, func(ctx context.Context) ua.StatusCode {
+			var sc ua.StatusCode
+			u, sc = b.srv.UpdatePubSubConfiguration(ctx, c, true, refs)
+			return sc
+		}))
+		require.True(t, u.ChangesApplied, "%v", u.ReferenceResults)
+		return u
+	}
+	elements := func(n string) (w, r pubsub.ComponentID) {
+		t.Helper()
+		conn, ok := rt.Lookup(pubsub.KindConnection, pubsub.Root, "A")
+		require.True(t, ok)
+		wg, _ := rt.Lookup(pubsub.KindWriterGroup, conn, "WG")
+		rg, _ := rt.Lookup(pubsub.KindReaderGroup, conn, "RG")
+		w, ok = rt.Lookup(pubsub.KindDataSetWriter, wg, "W"+n)
+		require.True(t, ok)
+		r, ok = rt.Lookup(pubsub.KindDataSetReader, rg, "R"+n)
+		require.True(t, ok)
+		return w, r
+	}
+	const (
+		refPDS    = ua.PubSubConfigurationRefMaskReferencePubDataset
+		refRG     = ua.PubSubConfigurationRefMaskReferenceReaderGroup
+		refWriter = ua.PubSubConfigurationRefMaskReferenceWriter
+		refReader = ua.PubSubConfigurationRefMaskReferenceReader
+	)
+	u := update(config("1"), &ua.PubSubConfigurationRefDataType{ConfigurationMask: refAdd | refPDS},
+		&ua.PubSubConfigurationRefDataType{ConfigurationMask: refAdd | refConn}, &ua.PubSubConfigurationRefDataType{ConfigurationMask: refAdd | refWG},
+		&ua.PubSubConfigurationRefDataType{ConfigurationMask: refAdd | refRG}, &ua.PubSubConfigurationRefDataType{ConfigurationMask: refAdd | refWriter},
+		&ua.PubSubConfigurationRefDataType{ConfigurationMask: refAdd | refReader})
+	w1, r1 := elements("1")
+	require.True(t, u.Created(w1))
+	require.True(t, u.Created(r1))
+
+	u = update(config("1", "2"),
+		&ua.PubSubConfigurationRefDataType{ConfigurationMask: refAdd | refWriter, ElementIndex: 1},
+		&ua.PubSubConfigurationRefDataType{ConfigurationMask: refAdd | refReader, ElementIndex: 1})
+	w2, r2 := elements("2")
+	require.True(t, u.Created(w2))
+	require.True(t, u.Created(r2))
+	require.False(t, u.Created(w1))
+	require.False(t, u.Created(r1))
+}
+
+// TestCheckPubSubEnable: the checks of the Enable Method, for the caller.
+func TestCheckPubSubEnable(t *testing.T) {
+	var deny atomic.Bool
+	b := newBridgeServer(t, server.WithPubSub(nil), server.WithPubSubAuthorizer(func(context.Context, *server.MethodCaller, string) ua.StatusCode {
+		if deny.Load() {
+			return ua.StatusBadUserAccessDenied
+		}
+		return ua.StatusOK
+	}))
+	cid, err := b.srv.PubSub().AddConnection(pubsub.UDPConnection("C", psURL("C"), uint16(8)))
+	require.NoError(t, err)
+	enable := func(id pubsub.ComponentID) ua.StatusCode {
+		return b.call(t, func(ctx context.Context) ua.StatusCode { return b.srv.CheckPubSubEnable(ctx, id) })
+	}
+	require.Equal(t, ua.StatusOK, enable(cid))
+	require.Equal(t, ua.StatusBadNodeIDUnknown, enable(1<<30))
+	require.Equal(t, ua.StatusBadSessionIDInvalid, b.srv.CheckPubSubEnable(context.Background(), cid))
+	deny.Store(true)
+	require.Equal(t, ua.StatusBadUserAccessDenied, enable(cid))
+	plain := newBridgeServer(t)
+	require.Equal(t, ua.StatusBadNotSupported, plain.call(t, func(ctx context.Context) ua.StatusCode { return plain.srv.CheckPubSubEnable(ctx, cid) }))
 }

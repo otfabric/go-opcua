@@ -514,13 +514,12 @@ func (s *SubscriptionService) endPublishRequests(sess *session) {
 	}
 }
 
-// deleteSessionSubscriptions deletes the subscriptions of the session with
-// the given authentication token.
-func (s *SubscriptionService) deleteSessionSubscriptions(authToken *ua.NodeID) {
+// deleteSessionSubscriptions deletes the subscriptions of the session.
+func (s *SubscriptionService) deleteSessionSubscriptions(sess *session) {
 	s.Mu.Lock()
 	var toDelete []uint32
 	for id, sub := range s.Subs {
-		if own, _ := sub.sessionChannel(); own != nil && own.AuthTokenID.Equal(authToken) {
+		if own, _ := sub.sessionChannel(); own == sess {
 			toDelete = append(toDelete, id)
 		}
 	}
@@ -565,7 +564,8 @@ func (s *SubscriptionService) Republish(ctx context.Context, sc *uasc.SecureChan
 
 	// Part 4 §5.14.6: a subscription of another session is
 	// Bad_SubscriptionIdInvalid.
-	if !ok || !sub.ownedBy(s.srv.session(req.RequestHeader)) {
+	sess := s.srv.session(req.RequestHeader)
+	if !ok || !sub.ownedBy(sess) {
 		return &ua.RepublishResponse{
 			ResponseHeader: responseHeader(req.RequestHeader.RequestHandle, ua.StatusBadSubscriptionIDInvalid),
 		}, nil
@@ -576,8 +576,9 @@ func (s *SubscriptionService) Republish(ctx context.Context, sc *uasc.SecureChan
 	// A message with something the session may not receive any more is not
 	// available to it.
 	var msg *ua.NotificationMessage
+	moves := sub.moveCount()
 	s.srv.outsideAccess(ctx, func(context.Context) { msg = sub.resendable(req.RetransmitSequenceNumber) })
-	if msg == nil {
+	if msg == nil || !sub.ownedBy(sess) || !sub.stays(sess, moves) {
 		return &ua.RepublishResponse{
 			ResponseHeader: responseHeader(req.RequestHeader.RequestHandle, ua.StatusBadMessageNotAvailable),
 		}, nil
@@ -776,13 +777,13 @@ func (s *SubscriptionService) DeleteSubscriptions(ctx context.Context, sc *uasc.
 	for i := range req.SubscriptionIDs {
 
 		subid := req.SubscriptionIDs[i]
-		s.srv.cfg.logger.Info("subscription deleted by client", "sub_id", subid)
 		// Part 4 §5.14.8.4, Table 178.
 		sub, ok := s.Subs[subid]
 		if !ok || !sub.ownedBy(session) {
 			results[i] = ua.StatusBadSubscriptionIDInvalid
 			continue
 		}
+		s.srv.cfg.logger.Info("subscription deleted by client", "sub_id", subid)
 		removed[subid] = s.removeNeedsLock(subid)
 		results[i] = ua.StatusOK
 	}
@@ -867,6 +868,8 @@ type Subscription struct {
 	Priority                   uint8
 	Channel                    *uasc.SecureChannel
 	SequenceID                 uint32
+	// moves counts the calls of moveLocked.
+	moves uint32
 	// seq is SequenceID for the goroutines other than run, which alone
 	// changes SequenceID (TransferSubscriptions reads it).
 	seq atomic.Uint32
@@ -900,6 +903,10 @@ type Subscription struct {
 	evSeq       uint64
 	looseEvents []queuedEvent
 	evItems     map[*MonitoredItem]struct{} // the items with queued events
+	// evWeight is what the queued events take of the budgets, evAccount the
+	// counter of the session they take it from (event_budget.go).
+	evWeight  int64
+	evAccount *atomic.Int64
 
 	// durable is set by SetSubscriptionDurable (subscription_durable.go):
 	// the subscription has the lifetime and queue sizes of a durable
@@ -922,7 +929,7 @@ const (
 // reviseSubscriptionParams clamps publishing interval / keepalive / lifetime
 // and enforces RevisedLifetimeCount >= 3 × RevisedMaxKeepAliveCount.
 func reviseSubscriptionParams(pi float64, lifetime, keepalive uint32) (float64, uint32, uint32) {
-	if pi < minPublishingIntervalMS {
+	if math.IsNaN(pi) || pi < minPublishingIntervalMS {
 		pi = minPublishingIntervalMS
 	}
 	if pi > maxPublishingIntervalMS {
@@ -1127,6 +1134,29 @@ func (s *Subscription) follow(sess *session) *session {
 	return sess
 }
 
+// stays reports whether the subscription is in sess and has not moved since
+// moves was read.
+func (s *Subscription) stays(sess *session, moves uint32) bool {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	return s.moves == moves && (s.Session == sess || s.Session == nil)
+}
+
+// moveCount is the number of times the subscription moved to another session.
+func (s *Subscription) moveCount() uint32 {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	return s.moves
+}
+
+// giveBack queues pubreq, which the subscription took from the queue of sess
+// before it left that session, again. If the session has no subscription any
+// more nothing else would answer it.
+func (s *Subscription) giveBack(sess *session, pubreq PubReq) {
+	s.srv.srv.queuePublishRequest(sess, pubreq)
+	s.srv.endPublishRequests(sess)
+}
+
 // usable reports whether the subscription can answer pubreq, which it took
 // from the queue of sess.
 func (s *Subscription) usable(sess *session, pubreq PubReq) bool {
@@ -1140,7 +1170,7 @@ func (s *Subscription) usable(sess *session, pubreq PubReq) bool {
 	}
 	if s.follow(sess) != sess {
 		// The subscription left the session, which has others.
-		s.srv.srv.queuePublishRequest(sess, pubreq)
+		s.giveBack(sess, pubreq)
 		return false
 	}
 	return true
@@ -1391,6 +1421,9 @@ func (s *Subscription) run() {
 			finalItems           []*ua.MonitoredItemNotification
 			moreData, moreEvents bool
 		)
+		// The access rights of the items are those of the session the
+		// subscription is in: the message goes there.
+		moves := s.moveCount()
 		var again *ua.NotificationMessage
 		if unsent != nil {
 			// The session may be another one than the message was made for,
@@ -1408,7 +1441,8 @@ func (s *Subscription) run() {
 			maxNotif := s.MaxNotificationsPerPublish
 			s.Mu.Unlock()
 			var from []*MonitoredItem
-			finalItems, from, moreData = s.srv.srv.MonitoredItemService.drainReadable(s.ID, maxNotif)
+			limits := s.messageLimits(sess, pubreq.replyChannel(ch))
+			finalItems, from, moreData = s.srv.srv.MonitoredItemService.drainReadable(s.ID, maxNotif, limits)
 			sent := sentValues(finalItems, from)
 
 			// MaxNotificationsPerPublish bounds data and event
@@ -1416,10 +1450,12 @@ func (s *Subscription) run() {
 			// notifications go first.
 			var events []*ua.EventFieldList
 			var sentEvents []sentItem
-			if maxNotif == 0 {
-				events, sentEvents, moreEvents = s.takeEvents(0, true)
-			} else if left := intOfUint32(maxNotif) - len(finalItems); left > 0 {
-				events, sentEvents, moreEvents = s.takeEvents(left, false)
+			left := math.MaxInt
+			if maxNotif != 0 {
+				left = intOfUint32(maxNotif) - len(finalItems)
+			}
+			if left > 0 && !moreData {
+				events, sentEvents, moreEvents = s.takeEvents(left, limits, notificationsSize(finalItems))
 			} else {
 				moreEvents = s.pendingEvents()
 			}
@@ -1464,6 +1500,14 @@ func (s *Subscription) run() {
 				NotificationData: eo,
 			}
 			s.storeSentMessage(&msg, append(sent, sentEvents...))
+		}
+
+		if !s.stays(sess, moves) {
+			// The session it went to gets the message, if it may receive
+			// what it has.
+			s.giveBack(sess, pubreq)
+			unsent = &msg
+			continue
 		}
 
 		s.enter(publishNormal)

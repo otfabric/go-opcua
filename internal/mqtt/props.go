@@ -123,7 +123,8 @@ func ReasonText(code byte) string {
 // or broker spend memory and time on thousands of tiny properties.
 const (
 	// MaxUserProperties is the largest number of User Properties a packet
-	// may carry.
+	// may carry. A PUBLISH with more is dropped: the broker forwards the User
+	// Properties of its publisher (§3.3.2.3.7).
 	MaxUserProperties = 1024
 	// MaxSubscriptionIDs is the largest number of Subscription Identifiers
 	// a PUBLISH may carry (one per matching subscription).
@@ -544,12 +545,16 @@ func (r *reader) props(pt byte) Properties {
 		case propRetainAvailable:
 			p.RetainAvailable = flag(id, 1)
 		case propUser:
-			if len(p.User) >= MaxUserProperties {
+			if len(p.User) >= MaxUserProperties && pt != TypePublish {
 				pr.err = protoErr("more than %d user properties", MaxUserProperties)
 				break
 			}
 			k := pr.str()
 			v := pr.str()
+			if len(p.User) >= MaxUserProperties {
+				r.tooManyUser = true
+				break
+			}
 			p.User = append(p.User, UserProperty{Key: k, Value: v})
 		case propMaximumPacketSize:
 			p.MaximumPacketSize = u32(id, true)

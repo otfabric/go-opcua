@@ -264,8 +264,7 @@ func (s *Server) emitViewEvent(view *ua.NodeID, ev *BaseEvent) {
 	}
 	ev.SourceNode, ev.SourceName = view, n.BrowseName().Name
 	ev = s.completeEvent(view, ev)
-	s.emitEvent(view, ev, false)
-	s.emitEvent(ua.NewNumericNodeID(0, id.Server), ev, false)
+	s.emitAt([]*ua.NodeID{view, ua.NewNumericNodeID(0, id.Server)}, ev)
 }
 
 // bumpViewVersion gives the ViewVersion Property of view, if it has one, its

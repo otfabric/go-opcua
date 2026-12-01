@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -248,7 +249,8 @@ type ReverseListenerConfig struct {
 	Filter func(*ReverseHello) error
 
 	// HelloTimeout is how long an accepted connection may take to deliver
-	// its ReverseHello message. Defaults to DefaultReverseHelloTimeout.
+	// its ReverseHello message, and later a server to answer the client's
+	// Hello (at most half of what is left of the client's wait). Defaults to DefaultReverseHelloTimeout.
 	HelloTimeout time.Duration
 
 	// MaxHandshakes is the number of accepted connections that may be
@@ -745,6 +747,17 @@ func (d *Dialer) AcceptReverse(ctx context.Context, l *ReverseListener, endpoint
 	return d.AcceptReverseSince(ctx, l, endpoint, match, l.Rejected())
 }
 
+// handshakeContext bounds the HEL/ACK handshake on one connection by the
+// HelloTimeout and by half of what is left of the wait: anybody can announce
+// itself, and a connection that then stays silent must not use it up.
+func (l *ReverseListener) handshakeContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	wait := l.cfg.HelloTimeout
+	if end, ok := ctx.Deadline(); ok {
+		wait = min(wait, time.Until(end)/2)
+	}
+	return context.WithTimeout(ctx, wait)
+}
+
 // AcceptReverseSince is AcceptReverse for a caller that started waiting
 // before it called it; rejected is the listener's Rejected count at that
 // moment (see ReverseListener.AcceptSince).
@@ -781,7 +794,9 @@ func (d *Dialer) AcceptReverseSince(ctx context.Context, l *ReverseListener, end
 			url = endpoint
 		}
 		conn.logDebug("starting HEL/ACK handshake on reverse connection", "conn_id", conn.id, "server_uri", rhe.ServerURI, "endpoint", url)
-		err = conn.Handshake(ctx, url)
+		hctx, cancel := l.handshakeContext(ctx)
+		err = conn.Handshake(hctx, url)
+		cancel()
 		if err == nil {
 			return conn, rhe, nil
 		}
@@ -792,9 +807,17 @@ func (d *Dialer) AcceptReverseSince(ctx context.Context, l *ReverseListener, end
 		// the waiting. Anything else is a connection that broke, typically
 		// one that had been pending for a while: wait for the server to
 		// connect again.
+		// So does the Error of one connection if another one is pending.
 		var uerr *Error
-		if ctx.Err() != nil || errors.As(err, &uerr) {
+		if ctx.Err() != nil || (errors.As(err, &uerr) && !l.hasPending(match)) {
 			return nil, nil, err
 		}
 	}
+}
+
+// hasPending reports whether a connection that match accepts is pending.
+func (l *ReverseListener) hasPending(match func(*ReverseHello) error) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.ContainsFunc(l.pending, func(q *reverseConn) bool { return match == nil || match(q.rhe) == nil })
 }

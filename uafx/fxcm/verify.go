@@ -105,7 +105,8 @@ type actual struct {
 // RelatedEndpoint as Properties in the AC namespace; the References
 // ToDataSetReader, ToDataSetWriter and Controls). A Variable the endpoint
 // does not have is an error: a configuration that cannot be read is not a
-// configuration that matches.
+// configuration that matches. A CleanupTimeout that is not a number is
+// errNotNumber.
 func readActual(ctx context.Context, t *target, n *ua.NodeID) (*actual, error) {
 	acNS, err := t.acNamespace()
 	if err != nil {
@@ -124,6 +125,9 @@ func readActual(ctx context.Context, t *target, n *ua.NodeID) (*actual, error) {
 	}
 	if sc := res.Results[0].StatusCode; sc != ua.StatusOK {
 		return nil, sc
+	}
+	if err := complete(res.Results[0], n); err != nil {
+		return nil, err
 	}
 	refs := res.Results[0].References
 	a := &actual{}
@@ -186,6 +190,9 @@ func readActual(ctx context.Context, t *target, n *ua.NodeID) (*actual, error) {
 	ct, ok3 := dvValue(rr.Results[4]).(float64)
 	if !ok || !ok4 || !ok1 && dvValue(rr.Results[1]) != nil || !ok2 && dvValue(rr.Results[2]) != nil || !ok3 {
 		return nil, fmt.Errorf("fxcm: the parameter of the endpoint %v has values of other types", n)
+	}
+	if math.IsNaN(ct) {
+		return nil, fmt.Errorf("%w: %v", errNotNumber, n)
 	}
 	p.CleanupTimeout = ct
 	for _, x := range ins {
@@ -333,7 +340,7 @@ func (m *Manager) proveRecord(ctx context.Context, t *target, rec *record) proof
 	}
 	act, err := readActual(ctx, t, obs.NodeID)
 	if err != nil {
-		return proof{class: Unverified, err: err}
+		return unread(pr, err)
 	}
 	pr.param, pr.read = act.param, true
 	unresolved := func(why string) proof {
@@ -359,6 +366,20 @@ func (m *Manager) proveRecord(ctx context.Context, t *target, rec *record) proof
 	}
 	pr.class = KnownOwned
 	return pr
+}
+
+// errNotNumber reports a CleanupTimeout that was read and is not a number.
+var errNotNumber = errors.New("fxcm: the CleanupTimeout of the endpoint is not a number")
+
+// unread is the proof pr of an endpoint whose configuration was not read for
+// err: it is tried again, but for a value that no record has (errNotNumber),
+// which Settle decides.
+func unread(pr proof, err error) proof {
+	if errors.Is(err, errNotNumber) {
+		pr.class, pr.why = Unresolved, err.Error()
+		return pr
+	}
+	return proof{class: Unverified, err: err}
 }
 
 // intentName is a Name of an unended establish intent.
@@ -415,7 +436,7 @@ func (m *Manager) proveIntentName(ctx context.Context, t *target, cfg *Config, g
 	var act *actual
 	if len(found) == 1 {
 		if act, err = readActual(ctx, t, found[0].NodeID); err != nil {
-			return proof{class: Unverified, err: err}
+			return unread(proof{node: found[0].NodeID}, err)
 		}
 		lr.RelatedEndpointOurs = related != nil && act.related != nil && sameRelated(act.related, related)
 	}
@@ -529,7 +550,7 @@ func proveReleased(ctx context.Context, t *target, r *record) proof {
 	}
 	act, err := readActual(ctx, t, want)
 	if err != nil {
-		return proof{class: Unverified, err: err}
+		return unread(proof{node: want}, err)
 	}
 	st, err := commStateOf(ctx, t, want)
 	switch {
@@ -697,11 +718,13 @@ type verdict struct {
 
 // work is what the verification of one server has to do for one set.
 type work struct {
-	s       *set
-	cfg     *Config
-	gen     uint64
-	recs    map[string]*record
-	intents map[string]*callRecord
+	s   *set
+	cfg *Config
+	gen uint64
+	// recs are the records of s as they were collected, orig the records
+	// they are of.
+	recs, orig map[string]*record
+	intents    map[string]*callRecord
 	// absent are the targets of close and enable intents (by intent key
 	// and index) that no record of the set holds and that the server
 	// shows no node at: nothing is left there for the call to change.
@@ -731,7 +754,7 @@ func (m *Manager) collect(addr ServerAddress, owner *set) (ws []*work, busy bool
 		if owner != nil && s != owner {
 			continue
 		}
-		w := &work{s: s, recs: map[string]*record{}, intents: map[string]*callRecord{}}
+		w := &work{s: s, recs: map[string]*record{}, orig: map[string]*record{}, intents: map[string]*callRecord{}}
 		ks := keyString(s.cfg.key)
 		for k, c := range l.calls {
 			if keyString(SetKey{Folder: c.Folder, Name: c.SetName}) == ks && !active[RunID(c.Run)] && c.sameAddress(addr) {
@@ -750,7 +773,8 @@ func (m *Manager) collect(addr ServerAddress, owner *set) (ws []*work, busy bool
 			// owner proves nothing about the call (decision C3-D13).
 			in := heldBy(r, w.intents)
 			if r.Class == Unverified || in != nil && (r.Class == Unresolved || in.c.Kind != callEstablish) {
-				w.recs[rk] = r
+				cp := *r
+				w.recs[rk], w.orig[rk] = &cp, r
 			}
 		}
 		s.mu.Unlock()
@@ -831,7 +855,7 @@ func (m *Manager) verifyServer(ctx context.Context, addr ServerAddress, owner *s
 		var vs []verdict
 		for _, rk := range slices.Sorted(maps.Keys(w.recs)) {
 			r := w.recs[rk]
-			v := verdict{rk: rk, rec: r}
+			v := verdict{rk: rk, rec: w.orig[rk]}
 			in := heldBy(r, w.intents)
 			switch {
 			case in != nil && in.c.Kind != callEstablish:
@@ -907,11 +931,12 @@ func (m *Manager) applyVerdicts(w *work, t *target, vs []verdict, owner *set) er
 			continue
 		}
 		next := v.rec.proven(v, t, s.cfg)
-		val, err := encodeRecord(storedOf(next))
+		nk := epKeyOf(s.cfg.key, next)
+		val, err := p.encodeOutcome(nk, next)
 		if err != nil {
 			continue
 		}
-		if nk := epKeyOf(s.cfg.key, next); !bytes.Equal(st[nk], val) {
+		if !bytes.Equal(st[nk], val) {
 			b.Puts[nk] = val
 		}
 		cs = append(cs, change{v: v, next: next})

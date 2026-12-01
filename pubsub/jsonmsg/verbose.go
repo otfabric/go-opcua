@@ -93,7 +93,7 @@ func (e *encoder) verboseMember(val json.RawMessage, md *ua.DataSetMetaDataType,
 	if f.BuiltInType == byte(ua.TypeIDExtensionObject) {
 		// "Structure using subtype of the DataType in the FieldMetaData" has
 		// its UaTypeId (Table 186).
-		id := typeID(md, f, co)
+		id := typeID(f, co, ownNamespaces(md))
 		return each(val, func(x json.RawMessage) json.RawMessage { return withoutTypeID(x, id) })
 	}
 	if f.BuiltInType == byte(ua.TypeIDInt32) {
@@ -126,12 +126,13 @@ func each(val json.RawMessage, f func(json.RawMessage) json.RawMessage) json.Raw
 }
 
 // typeID returns the UaTypeId of the Structure DataType of a field, nil without one.
-// The NamespaceIndexes of md are those of its own namespaces, if it has any.
-func typeID(md *ua.DataSetMetaDataType, f *ua.FieldMetaData, co []ua.CodecOption) []byte {
+// Its NamespaceIndexes are those of own, the namespaces of the DataSetMetaData, if it
+// has any.
+func typeID(f *ua.FieldMetaData, co, own []ua.CodecOption) []byte {
 	if f.DataType == nil {
 		return nil
 	}
-	id, _ := ua.EncodeJSON(f.DataType, append(slices.Clone(co), ownNamespaces(md)...)...) // never fails for a NodeId
+	id, _ := ua.EncodeJSON(f.DataType, append(slices.Clone(co), own...)...) // never fails for a NodeId
 	return id
 }
 
@@ -155,15 +156,16 @@ func withoutTypeID(x json.RawMessage, id []byte) json.RawMessage {
 // withTypeID is a structure, or the structures of an array, with the UaTypeId id
 // where they have none. {} in an array is the default value of an
 // ExtensionObject (OPC 10000-6 §5.4.2.16), the one of a scalar field the
-// structure of the DataType.
-func withTypeID(x json.RawMessage, id []byte) json.RawMessage {
+// structure of the DataType. The UaTypeIds are taken from room; a structure that
+// makes it negative stays as it is.
+func withTypeID(x json.RawMessage, id []byte, room *int) json.RawMessage {
 	if kind(x) == '[' {
-		return each(x, func(x json.RawMessage) json.RawMessage { return structureWithTypeID(x, id, false) })
+		return each(x, func(x json.RawMessage) json.RawMessage { return structureWithTypeID(x, id, false, room) })
 	}
-	return structureWithTypeID(x, id, true)
+	return structureWithTypeID(x, id, true, room)
 }
 
-func structureWithTypeID(x json.RawMessage, id []byte, scalar bool) json.RawMessage {
+func structureWithTypeID(x json.RawMessage, id []byte, scalar bool, room *int) json.RawMessage {
 	if kind(x) != '{' {
 		return x
 	}
@@ -172,6 +174,9 @@ func structureWithTypeID(x json.RawMessage, id []byte, scalar bool) json.RawMess
 		return x
 	}
 	if _, ok := lookup(ms, "UaTypeId"); ok || legacyStructure(ms) {
+		return x
+	}
+	if *room -= len(id); *room < 0 {
 		return x
 	}
 	out := append([]byte(`{"UaTypeId":`), id...)

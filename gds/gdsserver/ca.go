@@ -319,14 +319,29 @@ func (c *ca) issue(l *leaf) ([]byte, error) {
 // whose thisUpdate is to come is not current (RFC 5280 §5.1.2.4).
 const crlBackdate = 5 * time.Minute
 
-// makeCRL signs a new CRL of the revoked certificates.
+// makeCRL signs a new CRL of the revoked certificates and forgets those that
+// the last one listed after they had expired: "An entry MUST NOT be removed
+// from the CRL until it appears on one regularly scheduled CRL issued beyond the
+// revoked certificate's validity period" (RFC 5280 §3.3).
 func (c *ca) makeCRL(now time.Time, validity time.Duration) error {
 	tmpl := &x509.RevocationList{
 		Number:     new(big.Int).SetUint64(c.rec.CRLNumber + 1),
 		ThisUpdate: now.Add(-crlBackdate),
 		NextUpdate: now.Add(validity),
 	}
+	listed := map[string]bool{}
+	if c.crl != nil {
+		for _, e := range c.crl.RevokedCertificateEntries {
+			listed[serialKey(e.SerialNumber)] = true
+		}
+	}
+	kept := make([]*RevokedCertificate, 0, len(c.rec.Revoked))
 	for _, r := range c.rec.Revoked {
+		if r.NotAfter.IsZero() || !listed[serialKey(new(big.Int).SetBytes(r.SerialNumber))] || !c.crl.ThisUpdate.After(r.NotAfter) {
+			kept = append(kept, r)
+		}
+	}
+	for _, r := range kept {
 		tmpl.RevokedCertificateEntries = append(tmpl.RevokedCertificateEntries, x509.RevocationListEntry{
 			SerialNumber:   new(big.Int).SetBytes(r.SerialNumber),
 			RevocationTime: r.RevokedAt,
@@ -342,6 +357,7 @@ func (c *ca) makeCRL(now time.Time, validity time.Duration) error {
 	}
 	c.rec.CRL = der
 	c.rec.CRLNumber++
+	c.rec.Revoked = kept
 	c.crl = crl
 	return nil
 }

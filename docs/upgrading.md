@@ -7,6 +7,22 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.44.0
+
+No configuration has to change for most installations. The release has stricter limits on
+what peers send ([security guide](security.md)), and these changes:
+
+| Change | What to do |
+|---|---|
+| A server refuses a WebSocket that a browser opens for a page of another host. Clients that send no `Origin` are not affected | List the hosts of your web applications with `server.WebSocketOrigins` |
+| A server refuses a Hello with a ReceiveBufferSize below 1024 bytes; certificate chains with Ed448 have no SHA-1 or MD5 signatures; RSA keys have at most 16384 bits | Replace such certificates |
+| Event filters, event queues, history reads and notifications have limits; a NotificationMessage has about 1 MiB | Nothing: results that are cut short follow with continuation points or MoreNotifications. Filters with more than 1024 SelectClauses are refused |
+| The UAFX Methods and the Methods that PubSub Actions call act with the rights of their caller; the Shelving Methods need the rights of the ShelvingState too | Give the Roles the permissions of the nodes they act on |
+| The history of a node that was deleted and added again by a client is not readable | Call `EnableNode` of the Historian again |
+| PubSub: a RawData field of a DataType without content is refused, and DataSetMetaData from the network has limits ([pubsub.md](pubsub.md)) | Use another DataType or field encoding for such a field; split larger DataSets |
+| Stores of `sksstore` have schema 2 | Keep a copy of the directory for a downgrade: earlier versions refuse schema 2 |
+| A UAFX ConnectionManager with a Store sends nothing to a system that shows another ApplicationUri than the record has (`Bad_InvalidState`) | Give a replaced system the ApplicationUri of the one before, or establish its connections again |
+
 ## To v1.43.0
 
 ### Checklist

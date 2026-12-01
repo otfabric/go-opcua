@@ -71,7 +71,8 @@ const (
 // qualifiedID is a remote NodeId with the URI of its namespace instead of
 // its index (§6.1). ID is the identifier in the NodeId string form without
 // a namespace ("i=5", "s=fe"); an index outside the NamespaceArray it was
-// qualified with keeps it ("ns=9;i=5") and an empty NamespaceURI.
+// qualified with, or one whose URI is empty, keeps it ("ns=9;i=5") and an
+// empty NamespaceURI.
 type qualifiedID struct {
 	NamespaceURI string
 	ID           string
@@ -83,7 +84,7 @@ func qualify(n *ua.NodeID, nsa []string) *qualifiedID {
 		return nil
 	}
 	idx := int(n.Namespace())
-	if idx >= len(nsa) {
+	if idx >= len(nsa) || idx > 0 && nsa[idx] == "" {
 		return &qualifiedID{ID: n.String()}
 	}
 	c := *n
@@ -106,15 +107,16 @@ func unqualify(q *qualifiedID, nsa []string) (*ua.NodeID, error) {
 		return nil, nil
 	}
 	if q.NamespaceURI == "" {
-		return ua.ParseNodeID(q.ID)
+		if strings.HasPrefix(q.ID, "ns=") {
+			return ua.ParseNodeID(q.ID)
+		}
+		return ua.ParseNodeID("ns=0;" + q.ID)
 	}
 	idx := slices.Index(nsa, q.NamespaceURI)
 	if idx < 0 || idx > math.MaxUint16 {
 		return nil, fmt.Errorf("%w: the namespace %q is not in the NamespaceArray", errRecord, q.NamespaceURI)
 	}
-	if idx == 0 {
-		return ua.ParseNodeID(q.ID)
-	}
+	// With the namespace for index 0 too: an identifier can have a ';'.
 	return ua.ParseNodeID("ns=" + strconv.Itoa(idx) + ";" + q.ID)
 }
 

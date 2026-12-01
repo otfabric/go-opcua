@@ -492,7 +492,7 @@ func (s *Server) securityAuditEvent(typ uint32, source, msg string, st ua.Status
 
 // emitAudit reports an audit event of the server to its Server object.
 func (s *Server) emitAudit(ev *BaseEvent) {
-	s.emitEvent(ua.NewNumericNodeID(0, id.Server), ev, true)
+	s.emitEvent(ua.NewNumericNodeID(0, id.Server), boundedAudit(ev), true)
 }
 
 // observeRejected tells the session observer about a refused request.

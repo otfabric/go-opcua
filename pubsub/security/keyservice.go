@@ -117,6 +117,7 @@ type sksGroup struct {
 	entries  []sksKey // past keys, current key, future keys
 	cur      int
 	curStart time.Time // when the current key became current
+	instance string    // StoredGroup.Instance
 }
 
 type sksKey struct {
@@ -216,6 +217,7 @@ func (ks *KeyService) AddSecurityGroup(cfg SecurityGroupConfig) error {
 	if err != nil {
 		return err
 	}
+	g.instance = ks.newInstance()
 	ks.mu.Lock()
 	if _, ok := ks.groups[cfg.SecurityGroupID]; ok {
 		ks.mu.Unlock()

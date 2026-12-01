@@ -201,7 +201,7 @@ The Brainpool policies are `ECC_nistP256` / `ECC_nistP384` on another curve, `Si
 - `uapolicy.CreateCertificate` makes certificates with these keys or signed by them (other keys go to `x509.CreateCertificate`); `uapolicy.MarshalPrivateKey` writes any key as PKCS #8. `uapolicy.ParsePrivateKey` reads Brainpool keys in PKCS #8 and SEC 1 and Ed448 keys in PKCS #8, as OpenSSL writes them.
 - `uapolicy.CreateCertificateRequest` / `ParseCertificateRequest` / `CheckCertificateRequestSignature` make and check PKCS #10 requests for these keys (CreateSigningRequest of the push model), and `uapolicy.ParseRevocationList` / `CheckRevocationListSignature` read CRLs signed by such CAs (trust lists).
 - `uapolicy.ParsePFX` / `EncodePFX` read and write PKCS #12 (PFX) files with any of these keys: PBES2 (PBKDF2, AES-CBC), the PKCS #12 PBEs (3DES, RC2) and the SHA-1 / SHA-2 MAC, or PBMAC1, in DER or BER (indefinite lengths and constructed OCTET STRINGs, as Java keytool and older tools write them). RC4 and the public-key integrity and privacy modes are refused on purpose: RC4 is broken and the public-key modes are not used by OPC UA tools; they are not gaps. Reading a file is bounded: at most 1 MiB, 10 000 000 iterations per key derivation, a PBMAC1 key length of at most the block size of its HMAC, and 20 000 000 for the work of all key derivations together, where a derivation counts its iterations times the blocks of hash output it derives.
-- `uapolicy.VerifyCertificate` verifies a chain. Without Ed448 signatures that is `crypto/x509`, Brainpool keys included. A chain in which a certificate is signed with Ed448 is built by the library against the trusted certificates only (`TrustedCertificates`, `WithClientCertificateTrustList`; not the system roots, which carry no Ed448 keys), with this subset of RFC 5280 §6.1: validity period; no unknown critical extension; every issuer a CA by basicConstraints, with keyCertSign if it has a key usage, and within its path length; issuer and subject names equal byte for byte; authority and subject key identifiers equal where both are present; at most 8 certificates. The search for a path verifies each signature once per certificate and issuer key, at most 100 signatures in all (the bound `crypto/x509` applies), and looks at no more than 10000 issuer candidates; duplicate intermediates are ignored. A chain that needs more is refused. A CA with name constraints is refused on such a path and policy constraints are not evaluated: keep such CAs out of chains with Ed448 signatures.
+- `uapolicy.VerifyCertificate` verifies a chain. Without Ed448 signatures that is `crypto/x509`, Brainpool keys included. A chain in which a certificate is signed with Ed448 is built by the library against the trusted certificates only (`TrustedCertificates`, `WithClientCertificateTrustList`; not the system roots, which carry no Ed448 keys), with this subset of RFC 5280 §6.1: validity period; no unknown critical extension; every issuer a CA by basicConstraints, with keyCertSign if it has a key usage, and within its path length; issuer and subject names equal byte for byte; authority and subject key identifiers equal where both are present; at most 8 certificates. The search for a path verifies each signature once per certificate and issuer key, at most 100 signatures in all (the bound `crypto/x509` applies), and looks at no more than 10000 issuer candidates; duplicate intermediates are ignored. A chain that needs more is refused. A CA with name constraints is refused on such a path, and so is a certificate signature with SHA-1 or MD5 (`crypto/x509` accepts none either); policy constraints are not evaluated: keep such CAs out of chains with Ed448 signatures. The chains without Ed448 signatures are those of `crypto/x509`, whatever other certificates come with them.
 
 The parsers are fuzzed (`uapolicy/x509_fuzz_test.go`).
 
@@ -705,10 +705,14 @@ and push targets of a Security Key Service to disk:
 - **Secrets.** The records have no keys and no identities: the configuration
   of the SecurityGroups, their last SecurityTokenId, and the ApplicationUri,
   EndpointUrl, SecurityPolicyUri, UserTokenType, periods and SecurityGroups
-  of the push targets. The keys are made again at every start. The
+  of the push targets, with the instances of those. The keys are made again at every start. The
   GroupProperties and PushTargetProperties are stored as they were given.
 - **Roles.** The RolePermissions of a SecurityGroup are restored with the URIs
   of their namespaces (`sksstore.Options.Namespaces`) or not at all.
+- **Instances.** A push target is connected again to the SecurityGroups it was
+  connected to, not to one that was added later with the id of one of them.
+  Records of v1.43.0 have no instances: those SecurityGroups are the same until
+  they are added again.
 - **Files.** `sksstore.OpenDir` creates its directory 0700 and its files 0600
   (`fxstore.FileStore`), refuses a directory the group or others may write,
   and holds an exclusive lock on it. Who can write it decides which servers
@@ -1706,8 +1710,10 @@ not have before.
   replaces the older one. `Filter` admits only known ServerUris. Refused
   peers are told that they were refused, not why.
 - A connection that was announced and then goes silent is only discovered
-  when a client tries to use it. The client then waits for the server to
-  connect again, within its `DialTimeout`.
+  when a client tries to use it. The client gives it at most the `HelloTimeout`
+  and half of what is left of its `DialTimeout` to answer the Hello, and then
+  takes another one or waits for the server to connect again, within its
+  `DialTimeout`.
 
 **The server connects out.** `WithReverseConnect` targets are configuration:
 the server sends its ApplicationUri and endpoint URL to whatever answers at
@@ -1761,7 +1767,8 @@ a discovery server that is reachable by more than the machines you control.
 | `LDSMaxRegisteredServers(n)` | Bounds the table (default 1024) | Limits what a registrant can make the server hold |
 
 Other things a discovery server takes from a registrant: the discovery URLs
-(returned to clients verbatim; at most 16 per server), and a semaphore file
+(returned to clients verbatim; at most 16 per server; all strings of a
+registration together at most 16 KiB, `Bad_RequestTooLarge`), and a semaphore file
 path, whose **existence the discovery server checks** on its own file system
 with the rights of the server process. A registrant can thus probe whether a
 path exists. This is how the specification defines the mechanism; do not run
@@ -1818,10 +1825,13 @@ from what others announce. mDNS has no authentication:
 
 Before a secure channel is open, and on a channel without security, a peer is not authenticated. These bounds are fixed and apply to client and server alike:
 
-- **Opening a channel.** A connection accepted by a server's listener has 10 s for the HEL/ACK handshake and then 10 s more to send its OpenSecureChannel request; a connection that does neither is closed.
-- **Partial messages.** A channel collects the chunks of at most 16 messages at a time, holding together at most twice the largest message it accepts (`MaxMessageSize`, or `MaxChunkCount` chunks of the receive buffer when `MaxMessageSize` is 0). A peer that goes over either loses the connection (`Bad_TcpMessageTooLarge`, Part 6 §7.1.5). `MaxChunkCount` and `MaxMessageSize` still bound each message.
+- **Opening a channel.** A connection accepted by a server's listener has 10 s for the HEL/ACK handshake and then 10 s more to send its OpenSecureChannel request, to its final chunk; a connection that does neither is closed.
+- **OpenSecureChannel messages.** At most 16 chunks, all secured with the same policy and the same sender certificate; with encryption, at most 32 blocks of the key per chunk. A server channel keeps the 3 newest SecurityTokens.
+- **Partial messages.** A channel collects the chunks of at most 16 messages at a time, holding together at most twice the largest message it accepts (`MaxMessageSize`, or `MaxChunkCount` chunks of the receive buffer when `MaxMessageSize` is 0); a chunk counts 256 bytes more than its body. A peer that goes over either loses the connection (`Bad_TcpMessageTooLarge`, Part 6 §7.1.5). `MaxChunkCount` and `MaxMessageSize` still bound each message.
 - **Nesting.** UA Binary values nest Variant, DataValue, DiagnosticInfo and ExtensionObject at most 100 levels deep (`ua.MaxBinaryNestingDepth`), as the JSON and XML codecs do; deeper values fail with `Bad_EncodingLimitsExceeded`.
 - **Lengths.** The length of a String, ByteString or ExtensionObject body is compared with the bytes that follow it, as an unsigned number, before the value is read, so a 32-bit build takes the same lengths as a 64-bit one. A Variant array has at most `ua.MaxVariantArrayLength` elements and never more than bytes follow its length (every element takes at least one byte); it is refused before it is allocated, and its decoding stops at the first element or dimension that does not decode.
+- **Requests in flight.** A server takes 256 requests of a channel at a time (`WithMaxPendingResponses`). The clients of `opc.https` and `opcua+uajson` share a channel: there it is 256 of each Session, and of the requests without a Session of each network address.
+- **HTTPS.** 10 s for the headers of a request and 10 s for its body, of a request that is refused too.
 - **Padding.** The padding sizes of a decrypted chunk are checked against its length; a chunk that does not hold them fails with `Bad_SecurityChecksFailed`.
 
 ## Sessions and SecureChannels (Server)
@@ -1896,6 +1906,14 @@ The values in force are published in ServerCapabilities (`OperationLimits`, `Max
 
 - Continuation points (Browse, QueryFirst, HistoryRead) belong to the session that created them: another session gets `Bad_ContinuationPointInvalid`. The session may have another user, other roles or another channel by then: BrowseNext, QueryNext and HistoryRead check the access rights again, and QueryNext reads the values of its QueryDataSets. They stay until the client reads on or releases them or the session ends (Part 4 §7.9); there is no expiry. A session that holds the maximum (10 of Browse, 5 of QueryFirst, 100 of HistoryRead) and needs another loses its oldest of earlier requests. One request gets no more than the maximum: the remaining nodes of a Browse or HistoryRead are `Bad_NoContinuationPoints`, which an operation that is continued (BrowseNext, QueryNext) never is.
 - The event queue of an event monitored item holds its revised QueueSize (default 1000 for QueueSize 0, at most 10000). On overflow an `EventQueueOverflowEventType` event marks the loss (Part 4 §5.13.1.5): with DiscardOldest the oldest event is dropped and the overflow event heads the queue, otherwise the new event is dropped.
+- That QueueSize is at most 2^20 divided by the number of SelectClauses: the fields an event item queues are bounded, not only its events. A panic of the server's code while an event is delivered to an item is logged and does not end the process.
+- The event queues of a subscription hold at most 2^21 fields together, those of the subscriptions of a session 2^22; 64 bytes of a large field count as one more field. Beyond that a queue overflows as a full one does. The queues of a durable subscription are larger in the ratio of `DurableSubscriptions.MaxQueueSize` to 10000. These are limits of this library.
+- The notifications of one NotificationMessage have about 1 MiB together, less for a client that takes smaller responses (the MaxMessageSize and MaxChunkCount of its Hello, the MaxResponseMessageSize of its CreateSession); the rest follows with MoreNotifications. The largest fields of an event that its client cannot take (2 MiB for one that does not say) are `Bad_ResponseTooLarge`.
+- An EventFilter has at most 1024 SelectClauses (`Bad_EventFilterInvalid` beyond) and its WhereClause at most 256 elements with 4096 operands in all (`Bad_ContentFilterInvalid`). The evaluation of the WhereClause for one event takes at most 2^19 steps, where a step is an element, a compared value or a part of a Like pattern or text; the operators beyond are NULL. The WhereClauses and SelectClauses of the items of one session take at most 2^21 steps for one event, a field one and the IndexRange of a clause as many as its value has bytes; an item left without has an `EventQueueOverflowEventType` event in the place of the event. These are limits of this library.
+- HistoryRead at times (ReadAtTimeDetails, ReadAnnotationDataDetails) returns at most 10000 times and about 1 MiB of values per node and response, HistoryRead of events at most 131072 event fields, and processed reads 10000 intervals; for all nodes of one request together about 131072 times or intervals, 16 MiB of values, 2^20 event fields or 16 MiB of event fields with an IndexRange (those beyond them are `Bad_ResponseTooLarge`) and 2^28 steps of the whereClause (a node that needs more is `Bad_TooManyOperations`), of which each node has an equal share and at least one result; the rest follows with a continuation point (Part 11 §6.3: a server "can return fewer results").
+- The Comment of a condition Method has at most 64 KiB, the LocaleId included (`Bad_InvalidArgument`, `Bad_OutOfRange` for the argument). This is a limit of this library.
+- The audit event of an operation that failed has at most 64 of the arguments of a Call, with null for each of more than 4 KiB, null for a field of more than 64 KiB and for a SourceNode longer than any NodeId may be, and a Message of at most 4 KiB; the functions of `AuditRefusedCalls` and `ObserveRefusedCalls` get the same arguments. These are limits of this library.
+- A certificate that a peer presents has at most 16 certificates, itself included, and RSA keys of at most 16384 bits: checked before any signature, by the client and the server (`Bad_CertificateInvalid`). These are limits of this library; the certificates of the trust list are not limited.
 - A Publish response carries at most MaxNotificationsPerPublish data and event notifications together, with `MoreNotifications` when more remain.
 - Republish and the SubscriptionAcknowledgements of Publish only reach the subscriptions of the calling session (`Bad_SubscriptionIdInvalid` otherwise).
 - ContentFilters (Query) and EventFilter WhereClauses have at most 256 elements (`Bad_ContentFilterInvalid` / `Bad_EventFilterInvalid`); an element shared by several operands is evaluated once.

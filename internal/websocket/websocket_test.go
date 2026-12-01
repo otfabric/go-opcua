@@ -407,6 +407,10 @@ func TestAcceptFailures(t *testing.T) {
 		{"version", strings.Replace(good, "Version: 13", "Version: 8", 1), "426"},
 		{"key", strings.Replace(good, "AQIDBAUGBwgJCgsMDQ4PEA==", "short", 1), "400"},
 		{"subprotocol", strings.Replace(good, "opcua+uacp", "chat", 1), "400"},
+		{"origin", strings.Replace(good, "Host: h\r\n", "Host: h\r\nOrigin: https://other\r\n", 1), "403"},
+		{"origin null", strings.Replace(good, "Host: h\r\n", "Host: h\r\nOrigin: null\r\n", 1), "403"},
+		{"origin not a URL", strings.Replace(good, "Host: h\r\n", "Host: h\r\nOrigin: ://\r\n", 1), "403"},
+		{"origins", strings.Replace(good, "Host: h\r\n", "Host: h\r\nOrigin: https://h\r\nOrigin: https://h\r\n", 1), "403"},
 		{"huge", "GET / HTTP/1.1\r\nX: " + strings.Repeat("a", 2*maxHandshakeSize) + "\r\n\r\n", "400"},
 	}
 	for _, tt := range tests {
@@ -425,6 +429,90 @@ func TestAcceptFailures(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "", c.Subprotocol())
 	require.NotContains(t, string(mc.written()), "Sec-WebSocket-Protocol")
+}
+
+func TestAcceptOrigin(t *testing.T) {
+	for _, tt := range []struct {
+		origin  string
+		origins []string
+	}{
+		{"https://h:8443", nil},
+		{"https://H", nil},
+		{"https://hmi.example.com", []string{"https://other", "https://HMI.example.com"}},
+		{"null", []string{"*"}},
+	} {
+		req := "GET / HTTP/1.1\r\nHost: h:4843\r\nOrigin: " + tt.origin + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: AQIDBAUGBwgJCgsMDQ4PEA==\r\n\r\n"
+		_, _, err := Accept(&memConn{r: strings.NewReader(req)}, ServerOptions{Origins: tt.origins})
+		require.NoError(t, err, tt.origin)
+	}
+}
+
+// deadlineConn records the write deadlines.
+type deadlineConn struct {
+	memConn
+	deadlines []time.Time
+}
+
+func (c *deadlineConn) SetWriteDeadline(t time.Time) error {
+	c.deadlines = append(c.deadlines, t)
+	return nil
+}
+
+func TestControlWriteDeadline(t *testing.T) {
+	// The answer to a ping has a deadline of its own, after which the one of
+	// the user of the Conn holds again.
+	ping := frame(0x89, []byte("p"), []byte{1, 2, 3, 4})
+	dc := &deadlineConn{memConn: memConn{r: bytes.NewReader(ping)}}
+	c := newConn(dc, bufio.NewReader(dc), false, "", 0)
+	user := time.Now().Add(-time.Hour)
+	require.NoError(t, c.SetWriteDeadline(user))
+	_, err := c.Read(make([]byte, 1))
+	require.ErrorIs(t, err, io.EOF)
+	require.Len(t, dc.deadlines, 3)
+	require.True(t, dc.deadlines[1].After(time.Now()))
+	require.Equal(t, user, dc.deadlines[2])
+	require.NotEmpty(t, dc.written(), "the pong")
+}
+
+// TestPongWriteDeadline: a peer whose receive path is full has longer to take a
+// pong than a Close frame.
+func TestPongWriteDeadline(t *testing.T) {
+	var in []byte
+	in = append(in, frame(0x80|opPing, []byte("p"), key)...)
+	in = append(in, frame(0x80|opClose, nil, key)...)
+	dc := &deadlineConn{memConn: memConn{r: bytes.NewReader(in)}}
+	c := newConn(dc, bufio.NewReader(dc), false, "", 0)
+	start := time.Now()
+	_, err := c.Read(make([]byte, 1))
+	require.ErrorIs(t, err, io.EOF)
+	require.Len(t, dc.deadlines, 4)
+	require.GreaterOrEqual(t, dc.deadlines[0].Sub(start), 10*time.Second)
+	require.GreaterOrEqual(t, dc.deadlines[2].Sub(start), time.Second)
+	require.Less(t, dc.deadlines[2].Sub(start), 10*time.Second)
+
+	// The peer reads again before the deadline.
+	a, b := net.Pipe()
+	defer func() { _ = a.Close(); _ = b.Close() }()
+	c = newConn(a, bufio.NewReader(a), false, "", 0)
+	read := make(chan error, 1)
+	go func() {
+		_, err := c.Read(make([]byte, 1))
+		read <- err
+	}()
+	_, err = b.Write(frame(0x80|opPing, []byte("p"), key))
+	require.NoError(t, err)
+	select {
+	case err := <-read:
+		t.Fatal("the connection ended:", err)
+	case <-time.After(1200 * time.Millisecond):
+	}
+	pong := make([]byte, 3)
+	_, err = io.ReadFull(b, pong)
+	require.NoError(t, err)
+	require.Equal(t, []byte{0x80 | opPong, 1, 'p'}, pong)
+	_, err = b.Write(frame(0x80|opBinary, []byte("x"), key))
+	require.NoError(t, err)
+	require.NoError(t, <-read)
 }
 
 type failWriter struct{ memConn }

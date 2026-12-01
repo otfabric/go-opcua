@@ -330,6 +330,25 @@ func (n *Node) Value() *ua.DataValue {
 	return val()
 }
 
+// applicationValue is the Value of a node whose value function is the
+// application's, nil for another. The function may be slow or use the node itself:
+// it is not called with mu held.
+func (n *Node) applicationValue() *ua.DataValue {
+	if !n.appValue() {
+		return nil
+	}
+	return n.Value()
+}
+
+// currentLocked is the Value of the node, app (applicationValue) if its value
+// function is the application's. mu must be held.
+func (n *Node) currentLocked(app *ua.DataValue) *ua.DataValue {
+	if n.val == nil || n.appVal {
+		return app
+	}
+	return n.val()
+}
+
 func (n *Node) attribute(id ua.AttributeID) (*AttrValue, error) {
 	switch id {
 	case ua.AttributeIDRolePermissions, ua.AttributeIDUserRolePermissions:
@@ -447,9 +466,13 @@ func (n *Node) renameRefsTo(to *ua.NodeID, name *ua.QualifiedName) {
 // setAttribute is SetAttribute without the model and semantic change
 // reports, which it returns for the caller to make once mu is released.
 func (n *Node) setAttribute(id ua.AttributeID, val *ua.DataValue) (*attributeChange, error) {
+	var app *ua.DataValue
+	if id == ua.AttributeIDValue {
+		app = n.applicationValue()
+	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	change := n.attributeChange(id, val)
+	change := n.attributeChange(id, val, app)
 	switch id {
 	case ua.AttributeIDValue:
 		// AccessLevel and UserAccessLevel say how clients may access the
@@ -460,11 +483,7 @@ func (n *Node) setAttribute(id ua.AttributeID, val *ua.DataValue) (*attributeCha
 		// Validate the data type if the node has a DataType attribute and
 		// both old and new values carry a typed variant.
 		if val != nil && val.Value != nil {
-			var cur *ua.DataValue
-			if n.val != nil {
-				cur = n.val()
-			}
-			if cur != nil && cur.Value != nil {
+			if cur := n.currentLocked(app); cur != nil && cur.Value != nil {
 				oldVal := cur.Value.Value()
 				newVal := val.Value.Value()
 				if oldVal != nil && newVal != nil {
@@ -518,8 +537,9 @@ func (n *Node) setAttribute(id ua.AttributeID, val *ua.DataValue) (*attributeCha
 
 // setOtherValue sets the Value to one of another type (takesOtherValue).
 func (n *Node) setOtherValue(val *ua.DataValue) {
+	app := n.applicationValue()
 	n.mu.Lock()
-	change := n.attributeChange(ua.AttributeIDValue, val)
+	change := n.attributeChange(ua.AttributeIDValue, val, app)
 	n.setValueLocked(val)
 	n.mu.Unlock()
 	if change != nil {
@@ -1046,6 +1066,17 @@ func (n *Node) removeRefEnd(targetID *ua.ExpandedNodeID, refTypeID *ua.NodeID, f
 		return true
 	}
 	return false
+}
+
+// removeRefsTo removes the references of n, which has no NodeVersion, to the
+// nodes of its server with the NodeIds targets (NodeID.String).
+func (n *Node) removeRefsTo(targets map[string]bool) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.refs = slices.DeleteFunc(n.refs, func(r *ua.ReferenceDescription) bool {
+		return r.NodeID.ServerIndex == 0 && targets[r.NodeID.NodeID.String()]
+	})
+	n.invalidateTypeDef()
 }
 
 // lookup returns the node id of the server of n's namespace, nil if n is

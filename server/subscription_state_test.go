@@ -174,6 +174,7 @@ func TestSubscriptionState_LateTransfer(t *testing.T) {
 		begin := time.Now()
 		f.at(begin, 150)
 		old, sess := f.sub.Session, f.srv.sb.NewSession()
+		f.other()
 		f.sub.Mu.Lock()
 		f.sub.moveLocked(sess)
 		f.sub.Mu.Unlock()

@@ -431,6 +431,9 @@ func TestReceive_ChunkLimits(t *testing.T) {
 		p.sendRaw(t, reqID, ChunkTypeIntermediate, 100, ChunkTypeFinal, 100)
 		p.read(t, 2)
 		p.requireNoSrvErr(t, reqID)
+		p.server.chunksMu.Lock()
+		require.Zero(t, p.server.chunksTotal)
+		p.server.chunksMu.Unlock()
 	})
 	t.Run("message size", func(t *testing.T) {
 		ack := *uacp.DefaultServerACK
@@ -459,6 +462,7 @@ func TestReceive_ChunkLimits(t *testing.T) {
 		require.Empty(t, p.server.chunks, "nothing buffered")
 		require.Empty(t, p.server.chunkBytes)
 		require.Empty(t, p.server.chunksAborted, "the final chunk ended the refused message")
+		require.Zero(t, p.server.chunksTotal)
 		p.server.chunksMu.Unlock()
 	})
 	t.Run("no limits", func(t *testing.T) {
@@ -577,9 +581,18 @@ type covSideOPN struct {
 	remote    crypto.PublicKey
 	channelID uint32
 	req       *ua.OpenSecureChannelRequest
+	// thumbprint is the ReceiverCertificateThumbprint, if not nil.
+	thumbprint []byte
 }
 
 func (p *covPair) sendSideOPN(t *testing.T, o covSideOPN) {
+	t.Helper()
+	_, err := p.clientConn.Write(p.sideOPN(t, o, ChunkTypeFinal))
+	require.NoError(t, err)
+}
+
+// sideOPN is o as one chunk of type chunkType.
+func (p *covPair) sideOPN(t *testing.T, o covSideOPN, chunkType byte) []byte {
 	t.Helper()
 	inst := &channelInstance{
 		sc:              &SecureChannel{cfg: &Config{SecurityPolicyURI: o.uri, SecurityMode: o.mode, Certificate: o.cert, Logger: testLogger}},
@@ -600,12 +613,15 @@ func (p *covPair) sendSideOPN(t *testing.T, o covSideOPN) {
 	}
 	o.req.RequestHeader = covReqHeader(77)
 	m := inst.newMessage(o.req, id.OpenSecureChannelRequestEncodingDefaultBinary, 77)
+	m.ChunkType = chunkType
+	if o.thumbprint != nil {
+		m.ReceiverCertificateThumbprint = o.thumbprint
+	}
 	b, err := m.Encode()
 	require.NoError(t, err)
 	b, err = inst.signAndEncrypt(m, b)
 	require.NoError(t, err)
-	_, err = p.clientConn.Write(b)
-	require.NoError(t, err)
+	return b
 }
 
 // TestServerOPN_Refused sends an open server channel OpenSecureChannel
@@ -883,6 +899,11 @@ func TestClientOpen_Responses(t *testing.T) {
 				return covServerOPN(t, covNone, good(3_600_000, nil), false)
 			},
 		},
+		{
+			name:  "no lifetime",
+			pol:   covNone,
+			reply: func(t *testing.T) []byte { return covServerOPN(t, covNone, good(0, nil), false) },
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -908,6 +929,23 @@ func TestClientOpen_Responses(t *testing.T) {
 			require.Equal(t, 60*time.Second, act.revisedLifetime, "the client keeps to the lifetime it asked for")
 		})
 	}
+}
+
+// TestClientOpen_NoLifetime: neither the client nor the server gives the token
+// a lifetime.
+func TestClientOpen_NoLifetime(t *testing.T) {
+	p := newCovPair(t, covNone, covOpts{noOpen: true, noServe: true, tweakClient: func(c *Config) { c.Lifetime = 0 }})
+	opened := make(chan error, 1)
+	go func() { opened <- p.client.Open(context.Background()) }()
+	_, err := p.serverConn.Receive() // the request
+	require.NoError(t, err)
+	_, err = p.serverConn.Write(covServerOPN(t, covNone, &ua.OpenSecureChannelResponse{
+		ResponseHeader: covRespHeader(ua.StatusOK),
+		SecurityToken:  &ua.ChannelSecurityToken{ChannelID: 7, TokenID: 3, CreatedAt: time.Now()},
+	}, false))
+	require.NoError(t, err)
+	require.NoError(t, result(t, opened))
+	require.Equal(t, unstatedLifetime, p.client.activeInstanceOrNil().revisedLifetime)
 }
 
 // noTypeID cannot be encoded: it has a body and no TypeID.

@@ -63,9 +63,9 @@ func (s *SecureChannel) beginServerRenewal(m *MessageChunk) (*channelInstance, e
 	return renewing, nil
 }
 
-// acceptSecurityMode applies the security mode of an OpenSecureChannel
+// acceptSecurityMode checks the security mode of an OpenSecureChannel
 // request. The initial request sets the mode of the channel, one of the
-// enumeration; a renewal must repeat it. Others are refused with
+// enumeration, once its certificate is accepted; a renewal must repeat it. Others are refused with
 // BadSecurityModeRejected.
 func (s *SecureChannel) acceptSecurityMode(requested ua.MessageSecurityMode) error {
 	if s.activeInstanceOrNil() != nil {
@@ -76,7 +76,6 @@ func (s *SecureChannel) acceptSecurityMode(requested ua.MessageSecurityMode) err
 	}
 	switch requested {
 	case ua.MessageSecurityModeNone, ua.MessageSecurityModeSign, ua.MessageSecurityModeSignAndEncrypt:
-		s.cfg.SecurityMode = requested
 		return nil
 	default:
 		return ua.StatusBadSecurityModeRejected
@@ -114,6 +113,25 @@ func (s *SecureChannel) removeInstanceNeedsLock(instance *channelInstance) {
 		}
 	}
 	s.instances[instance.secureChannelID] = kept
+}
+
+// maxServerTokens is the number of SecurityTokens a server channel accepts at
+// a time: the active one, the one it replaced, and one more for a client that
+// renews twice in a row.
+const maxServerTokens = 3
+
+// retireServerTokens drops the oldest SecurityTokens of a server channel above
+// maxServerTokens. instancesMu must be held.
+func (s *SecureChannel) retireServerTokens(channelID uint32) {
+	instances := s.instances[channelID]
+	for len(instances) > maxServerTokens {
+		if t := instances[0].expiry; t != nil {
+			t.Stop()
+		}
+		instances[0] = nil
+		instances = instances[1:]
+	}
+	s.instances[channelID] = instances
 }
 
 // scheduleServerTokenExpiry retires a server-issued SecurityToken once its

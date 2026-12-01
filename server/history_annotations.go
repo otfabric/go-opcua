@@ -346,8 +346,8 @@ func (s *Server) oldAnnotations(p AnnotationHistoryProvider, nodeID *ua.NodeID, 
 }
 
 // readAnnotations serves ReadAnnotationDataDetails (Part 11 §6.5.6): the
-// Annotations of a node at the reqTimes, in their order.
-func (s *AttributeService) readAnnotations(ctx context.Context, sc *uasc.SecureChannel, sess *session, h HistoryProvider, d *ua.ReadAnnotationDataDetails, nodeID *ua.NodeID) (*ua.HistoryReadResult, error) {
+// Annotations of a node at times, in their order.
+func (s *AttributeService) readAnnotations(ctx context.Context, sc *uasc.SecureChannel, sess *session, h HistoryProvider, times []time.Time, nodeID *ua.NodeID) (*ua.HistoryReadResult, error) {
 	p, ok := h.(AnnotationHistoryProvider)
 	if !ok {
 		return &ua.HistoryReadResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}, nil
@@ -356,7 +356,7 @@ func (s *AttributeService) readAnnotations(ctx context.Context, sc *uasc.SecureC
 	if st != ua.StatusOK {
 		return &ua.HistoryReadResult{StatusCode: st}, nil
 	}
-	return p.ReadAnnotations(target, d.ReqTimes)
+	return p.ReadAnnotations(target, times)
 }
 
 // readAnnotationRange reads the Annotations of nodeID from from to to,

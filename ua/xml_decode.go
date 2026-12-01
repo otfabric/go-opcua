@@ -3,7 +3,6 @@
 package ua
 
 import (
-	"bytes"
 	"encoding/base64"
 	"encoding/xml"
 	"fmt"
@@ -71,7 +70,9 @@ func parseXML(data []byte, maxDepth int) (*xmlNode, error) {
 	fail := func(off int64, format string, args ...interface{}) error {
 		return fmt.Errorf("ua: xml: offset %d: %s: %w", off, fmt.Sprintf(format, args...), StatusBadDecodingError)
 	}
-	dec := xml.NewDecoder(bytes.NewReader(data))
+	// The inner texts of the elements are parts of one string.
+	text := string(data)
+	dec := xml.NewDecoder(strings.NewReader(text))
 	dec.Strict = true
 	// No charset conversion and no external entities: anything but UTF-8
 	// and the predefined entities is an error.
@@ -126,7 +127,7 @@ func parseXML(data []byte, maxDepth int) (*xmlNode, error) {
 				f.node.text = f.text.String()
 			}
 			if prev >= f.start && prev <= int64(len(data)) {
-				f.node.inner = string(data[f.start:prev])
+				f.node.inner = text[f.start:prev]
 			}
 		case xml.CharData:
 			if len(stack) > 0 {

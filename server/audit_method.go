@@ -19,7 +19,8 @@ import (
 // RefusedCallReport reports the audit event of a call that the Call service
 // refused with status before the handler of the Method ran. args are the
 // arguments of the client, whose number and types may be wrong: a Method
-// with a secret argument must not report any of them by its position.
+// with a secret argument must not report any of them by its position. There
+// are at most 64 of them, and one of more than 4096 bytes is null.
 type RefusedCallReport func(ctx context.Context, objectID, methodID *ua.NodeID, args []*ua.Variant, status ua.StatusCode)
 
 // AuditRefusedCalls makes report report, with auditing on ([WithAuditing]),
@@ -103,11 +104,15 @@ func (s *Server) refuseCall(ctx context.Context, m *ua.CallMethodRequest, res *u
 	s.mu.Lock()
 	audit, observe := s.refusedCalls[key], s.refusedObservers[key]
 	s.mu.Unlock()
+	if audit == nil && observe == nil {
+		return res
+	}
+	args := boundedArguments(m.InputArguments)
 	if audit != nil && s.auditing.Load() {
-		audit(ctx, m.ObjectID, m.MethodID, m.InputArguments, res.StatusCode)
+		audit(ctx, m.ObjectID, m.MethodID, args, res.StatusCode)
 	}
 	if mc, ok := MethodCallerFromContext(ctx); observe != nil && ok && mc.SessionID != nil {
-		observe(ctx, m.ObjectID, m.MethodID, m.InputArguments, res.StatusCode)
+		observe(ctx, m.ObjectID, m.MethodID, args, res.StatusCode)
 	}
 	return res
 }

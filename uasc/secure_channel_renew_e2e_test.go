@@ -4,6 +4,7 @@ package uasc
 
 import (
 	"context"
+	"net"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -282,13 +283,14 @@ func TestVerify_Tokens(t *testing.T) {
 // OpenSecureChannel response: no token is issued.
 func TestOPN_ResponseNotSent(t *testing.T) {
 	p := newCovPair(t, covNone, covOpts{noOpen: true})
-	require.NoError(t, p.serverConn.SetWriteDeadline(time.Now().Add(-time.Second)))
+	// The connection is gone when the response is made.
 	ctx, cancel := context.WithCancel(context.Background())
+	p.server.time = func() time.Time { _ = p.serverConn.Close(); return time.Now() }
 	opened := make(chan error, 1)
 	go func() { opened <- p.client.Open(ctx) }()
-	p.waitSrvErr(t, nil)
+	p.waitSrvErr(t, net.ErrClosed)
 	cancel()
-	require.ErrorIs(t, result(t, opened), context.Canceled)
+	require.Error(t, result(t, opened))
 	c, _ := token(p.server)
 	require.Zero(t, c)
 }

@@ -21,20 +21,27 @@ type processing struct {
 	// clock is the time base, that of the publisher (§6.3.1.1.1).
 	clock func() int64
 	queue []processItem
-	timer *timerRef
+	// fields is how many fields the items of queue have.
+	fields int
+	timer  *timerRef
 	// running tells that a goroutine processes what is due, in the order it
 	// was received.
 	running bool
 }
 
 type processItem struct {
-	due int64
-	f   func()
+	due    int64
+	f      func()
+	fields int
 }
 
 // maxProcessing bounds what waits for the ProcessingOffset of a reader: with
 // more it is processed at once, on the goroutine that received it.
 const maxProcessing = 1024
+
+// maxProcessingFields bounds the fields of the DataSets that wait, in the same
+// way.
+const maxProcessingFields = 1 << 22
 
 // newProcessing returns the timing of a reader, nil if it is not configured:
 // without a PublishingInterval, with a ProcessingOffset that is negative ("the
@@ -64,16 +71,17 @@ func (s *processing) due(now int64) int64 {
 	return now
 }
 
-// process runs f, which processes a DataSet of a reader: after the lock is
-// released or at its ProcessingOffset. p.mu is held.
-func (p *PubSub) process(r *dataSetReader, f func()) {
+// process runs f, which processes a DataSet of a reader with a number of fields:
+// after the lock is released or at its ProcessingOffset. p.mu is held.
+func (p *PubSub) process(r *dataSetReader, fields int, f func()) {
 	s := r.proc
 	if s == nil {
 		p.later(f)
 		return
 	}
-	s.queue = append(s.queue, processItem{due: s.due(s.clock()), f: f})
-	if len(s.queue) >= maxProcessing {
+	s.queue = append(s.queue, processItem{due: s.due(s.clock()), f: f, fields: fields})
+	s.fields += fields
+	if len(s.queue) >= maxProcessing || s.fields >= maxProcessingFields {
 		for _, it := range s.queue {
 			p.later(it.f)
 		}
@@ -129,6 +137,7 @@ func (p *PubSub) processingTimer(r *dataSetReader, ref *timerRef) {
 	defer p.wg.Done()
 	for len(s.queue) > 0 && s.isDue(s.queue[0].due) {
 		f := s.queue[0].f
+		s.fields -= s.queue[0].fields
 		s.queue = s.queue[1:]
 		p.unlock()
 		p.protect("callback", f)
@@ -157,7 +166,7 @@ func (p *PubSub) stopProcessingTimer(r *dataSetReader) {
 // p.mu is held.
 func (p *PubSub) dropProcessing(r *dataSetReader) {
 	if r.proc != nil {
-		r.proc.queue = nil
+		r.proc.queue, r.proc.fields = nil, 0
 		p.stopProcessingTimer(r)
 	}
 }

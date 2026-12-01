@@ -256,14 +256,14 @@ func TestSessionService_CloseSession_ReleasesHistoryCP(t *testing.T) {
 	svc := &SessionService{srv: srv}
 	sc := scNone()
 
-	// sessionBroker.Close is currently tolerant of unknown tokens (returns nil).
+	// A session that the server does not have.
 	_, err := svc.CloseSession(context.Background(), sc, &ua.CloseSessionRequest{
 		RequestHeader: &ua.RequestHeader{
 			RequestHandle:       1,
 			AuthenticationToken: ua.NewNumericNodeID(0, 1),
 		},
 	}, 1)
-	require.NoError(t, err)
+	require.ErrorIs(t, err, ua.StatusBadSessionIDInvalid)
 
 	createResp, err := svc.CreateSession(context.Background(), sc, &ua.CreateSessionRequest{
 		RequestHeader:           reqHeader(),

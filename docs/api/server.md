@@ -86,6 +86,9 @@ const (
 
 	// maxDiscoveryURLs bounds the discovery URLs of one registration.
 
+	// maxRegistrationSize bounds the strings of one registration together:
+	// FindServers returns the registrations of all servers.
+
 )
 ```
 
@@ -1662,6 +1665,8 @@ type EventMonitoredItem struct {
 	SelectClauses []*ua.SimpleAttributeOperand
 	OfTypeNodeID  *ua.NodeID        // nil means accept all event types
 	WhereClause   *ua.ContentFilter // nil means no additional filtering
+	// those of WhereClause
+
 }
 ```
 
@@ -2052,6 +2057,8 @@ type Historian struct {
 	// §5.1.2), keyed by NodeID.String(), in the order of their
 	// SourceTimestamp; created by the first insert.
 
+	// deleted are the nodes with a store whose Node was deleted.
+
 }
 ```
 
@@ -2173,7 +2180,7 @@ func (h *Historian) ReadEvents(notifier *ua.NodeID, startTime, endTime time.Time
 
 ReadEvents implements EventHistoryProvider.
 
-The range (Part 11 §6.5.2.2): with startTime before endTime the events from startTime (inclusive) to endTime (exclusive), oldest first; with startTime after endTime the events from startTime (inclusive) back to endTime (exclusive), newest first; with equal times the events of that Time. With only startTime the events from startTime on, oldest first; with only endTime the events up to endTime (inclusive), newest first.
+The range (Part 11 §6.5.2.2): with startTime before endTime the events from startTime (inclusive) to endTime (exclusive), oldest first; with startTime after endTime the events from startTime (inclusive) back to endTime (exclusive), newest first; with equal times the events of that Time. With only startTime the events from startTime on, oldest first; with only endTime the events up to endTime (inclusive), newest first. A continued read returns at most the numValues of the first one, and no more than its own.
 
 #### func (Historian) ReadModified
 
@@ -2299,6 +2306,10 @@ UpdateEvents implements EventHistoryUpdater. A replaced event takes the fields g
 ```go
 type HistoricalEvent struct {
 	Fields map[string]*ua.Variant
+	// Audit is set for an event that was reported as an audit event
+	// ([Server.ReportAuditEvent]), whatever its EventType: who may read it
+	// depends on that. A provider stores it with the Fields.
+	Audit bool
 }
 ```
 
@@ -3928,7 +3939,7 @@ The node at the other end of a Reference is authorized as well where that end ch
 
 The TypeDefinitionNode of a node that AddNodes adds has to be one that the user may browse, as the node gets its Attributes and hierarchy (Bad\_TypeDefinitionInvalid).
 
-The diagnostics nodes of other sessions are never changed. A refused operation answers Bad\_UserAccessDenied (Part 4 §5.8.2 to §5.8.5).
+The diagnostics nodes of sessions are never changed. A refused operation answers Bad\_UserAccessDenied (Part 4 §5.8.2 to §5.8.5).
 
 #### func EnableSecurity
 
@@ -4072,6 +4083,14 @@ func WebSocketEndPoint(host string, port int) Option
 ```
 
 WebSocketEndPoint adds an opc.wss endpoint at host and port: OPC UA Secure Conversation and UA Binary over a TLS secured WebSocket with the sub-protocol opcua+uacp (Part 6 §7.5, transport profile wss-uasc-uabinary). The server listens for WebSocket connections on the first one, next to the opc.tcp listener, unless ListenWebSocketOn says otherwise. Port 0 picks a free port. All the security policies and modes enabled on the server are offered, as on opc.tcp. The TLS certificate is set with TLSConfig.
+
+#### func WebSocketOrigins
+
+```go
+func WebSocketOrigins(origins ...string) Option
+```
+
+WebSocketOrigins sets the origins of web pages that may open a WebSocket to the opc.wss endpoints, such as "[https://hmi.example.com](https://hmi.example.com)", next to the pages of the host the connection is made to, on any port; "\*" is every origin. A browser sends the Origin of the page (RFC 6455 §10.2) and other pages are refused; a client that sends no Origin, which is any other than a browser, is not affected.
 
 #### func WithAccessController
 
@@ -4332,6 +4351,8 @@ func WithMaxPendingResponses(n int) Option
 WithMaxPendingResponses sets how many requests of one secure channel may be in flight, that is received but not yet answered on the wire, at a time.
 
 When a client has n requests in flight the server stops reading further requests from that client until responses have been written. This bounds the memory one client can occupy with queued responses and applies TCP back pressure to a client that sends requests faster than it reads the answers; it never drops a request. Publish requests that are waiting for a notification do not count.
+
+The clients of opc.https and of opcua+uajson share one SecureChannel each per SecurityPolicy (Part 6 §7.4.1). There the bound is that of each Session, and of the requests without a Session of each network address; the channel has 16 times as many.
 
 The default is 256. Zero or a negative value selects the default.
 
@@ -4884,7 +4905,7 @@ PubSubConfigurationUpdate is the result of [Server.UpdatePubSubConfiguration](#f
 func (u *PubSubConfigurationUpdate) Created(id pubsub.ComponentID) bool
 ```
 
-Created reports whether the update added the component id to the PubSub runtime: a PubSubConnection, WriterGroup, ReaderGroup or PublishedDataSet its own reconciliation created, not one it found there (one an ElementMatch matched, or one that had the Name already). It is recorded as the update applies the configuration, from the ids the runtime returned, so a component another client adds meanwhile is never the update's. A component the update replaced because its parameters changed (ElementModify) counts as created.
+Created reports whether the update added the component id to the PubSub runtime: a PubSubConnection, WriterGroup, ReaderGroup, DataSetWriter, DataSetReader or PublishedDataSet its own reconciliation created, not one it found there (one an ElementMatch matched, or one that had the Name already). It is recorded as the update applies the configuration, from the ids the runtime returned, so a component another client adds meanwhile is never the update's. A component the update replaced because its parameters changed (ElementModify) counts as created.
 
 #### func (PubSubConfigurationUpdate) Revert
 
@@ -5220,7 +5241,7 @@ type References []*ua.ReferenceDescription
 type RefusedCallReport func(ctx context.Context, objectID, methodID *ua.NodeID, args []*ua.Variant, status ua.StatusCode)
 ```
 
-RefusedCallReport reports the audit event of a call that the Call service refused with status before the handler of the Method ran. args are the arguments of the client, whose number and types may be wrong: a Method with a secret argument must not report any of them by its position.
+RefusedCallReport reports the audit event of a call that the Call service refused with status before the handler of the Method ran. args are the arguments of the client, whose number and types may be wrong: a Method with a secret argument must not report any of them by its position. There are at most 64 of them, and one of more than 4096 bytes is null.
 
 ### type RegistrationEvent
 
@@ -6088,6 +6109,24 @@ func (s *Server) CheckPubSubConfigurationChange() error
 ```
 
 CheckPubSubConfigurationChange reports whether the PubSub configuration can be changed, in several steps and back again, for a caller that must know before it begins: the error wraps ErrPubSubVersionExhausted and ua.StatusBadConfigurationError. It is ua.StatusBadNotSupported without PubSub.
+
+#### func (Server) CheckPubSubEnable
+
+```go
+func (s *Server) CheckPubSubEnable(ctx context.Context, comp pubsub.ComponentID) ua.StatusCode
+```
+
+CheckPubSubEnable makes, for the caller of the Method call in ctx, the checks of a call of the Enable Method of the Status Object of the component comp (OPC 10000-14 §9.1.10): the AccessController, the RolePermissions and AccessRestrictions, the Guards and the [PubSubAuthorizer](#type-pubsubauthorizer). It lets a Method of a companion specification that enables components, such as EstablishConnections (OPC 10000-81 §6.2.4.3.10), do so with the rights of its caller.
+
+It returns Good or the status of the refused call: Bad\_SessionIDInvalid outside a Method call with a session, Bad\_NodeIDUnknown for a component without a node.
+
+#### func (Server) CheckWriteValue
+
+```go
+func (s *Server) CheckWriteValue(ctx context.Context, nodeID *ua.NodeID) ua.StatusCode
+```
+
+CheckWriteValue makes the checks of [Server.WriteValue](#func-server-writevalue) without a value: it returns Good if the session of the Method call in ctx may write the Value of the Variable nodeID. It lets a Method of a companion specification that acts on the value of a Variable in another way, such as ClearStoredVariables (OPC 10000-81 §6.4.6.4), do so with the rights of its caller.
 
 #### func (Server) Close
 
@@ -7068,6 +7107,8 @@ type Subscription struct {
 	Priority                   uint8
 	Channel                    *uasc.SecureChannel
 	SequenceID                 uint32
+	// moves counts the calls of moveLocked.
+
 	// seq is SequenceID for the goroutines other than run, which alone
 	// changes SequenceID (TransferSubscriptions reads it).
 
@@ -7093,6 +7134,8 @@ type Subscription struct {
 	// (MonitoredItem.events) and looseEvents; see event_queue.go.
 
 	// the items with queued events
+	// evWeight is what the queued events take of the budgets, evAccount the
+	// counter of the session they take it from (event_budget.go).
 
 	// durable is set by SetSubscriptionDurable (subscription_durable.go):
 	// the subscription has the lifetime and queue sizes of a durable

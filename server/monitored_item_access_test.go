@@ -522,7 +522,7 @@ func TestRepublish_AccessRights(t *testing.T) {
 		return resp.Header().ServiceResult
 	}
 	publish := func(seq uint32) {
-		out, from, _ := f.svc.drainReadable(f.sub.ID, 0)
+		out, from, _ := f.svc.drainReadable(f.sub.ID, 0, messageLimits{})
 		require.Len(t, out, 1)
 		f.sub.storeSentMessage(&ua.NotificationMessage{SequenceNumber: seq}, sentValues(out, from))
 	}
@@ -630,11 +630,11 @@ func TestAuditEvents_AccessRights(t *testing.T) {
 	f.sub.Session.setRoles(adminRoles())
 	audit := &BaseEvent{EventType: ua.NewNumericNodeID(0, id.AuditEventType), audit: true}
 	emit := func() {
-		f.srv.deliverToItem(item, audit, false, false)
-		f.srv.deliverToItem(item, &BaseEvent{EventType: ua.NewNumericNodeID(0, id.BaseEventType)}, false, false)
+		f.srv.deliverToItem(item, audit, false, false, &filterBudget{})
+		f.srv.deliverToItem(item, &BaseEvent{EventType: ua.NewNumericNodeID(0, id.BaseEventType)}, false, false, &filterBudget{})
 	}
 	emit()
-	evs, sent, more := f.sub.takeEvents(0, true)
+	evs, sent, more := f.sub.takeAll()
 	require.Len(t, evs, 2)
 	require.Len(t, sent, 2)
 	require.False(t, more)
@@ -644,7 +644,7 @@ func TestAuditEvents_AccessRights(t *testing.T) {
 
 	emit()
 	ac.events.Store(uint32(ua.StatusBadUserAccessDenied))
-	evs, sent, _ = f.sub.takeEvents(0, true)
+	evs, sent, _ = f.sub.takeAll()
 	require.Len(t, evs, 1)
 	require.Len(t, sent, 1)
 	require.False(t, sent[0].event.audit)

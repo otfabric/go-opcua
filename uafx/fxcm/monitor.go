@@ -53,19 +53,22 @@ func (m *Manager) monitorSet(ctx context.Context, s *set) {
 	}
 	runs := s.runs
 	var recs []*record
+	read := map[*record]*record{} // the records as they are read
 	for _, r := range s.records {
 		if r.Class.MayClose() && r.NodeID != nil {
 			recs = append(recs, r)
+			cp := *r
+			read[r] = &cp
 		}
 	}
 	s.mu.Unlock()
 	gone := false
 	for _, r := range recs {
-		read := m.readStatus
+		status := m.readStatus
 		if m.statusOf != nil {
-			read = m.statusOf
+			status = m.statusOf
 		}
-		st, ok, err := read(ctx, r)
+		st, ok, err := status(ctx, read[r])
 		if err != nil {
 			continue // not reachable: keep the last Status
 		}
@@ -131,15 +134,21 @@ func (m *Manager) readStatus(ctx context.Context, r *record) (st uafx.Connection
 	if err != nil {
 		return 0, false, err
 	}
-	refs, err := t.children(cctx, r.NodeID)
+	n := r.NodeID
+	if len(r.nsa) > 0 {
+		// Where the endpoint is now, when the NamespaceArray changed.
+		if n, err = current(qualify(n, r.nsa), t); err != nil {
+			return 0, false, err
+		}
+	}
+	refs, err := t.children(cctx, n)
 	if err != nil {
 		if StatusOf(err) == ua.StatusBadNodeIDUnknown {
 			return 0, false, nil
 		}
 		return 0, false, err
 	}
-	n := child(refs, acNS, "Status")
-	if n == nil {
+	if n = child(refs, acNS, "Status"); n == nil {
 		return 0, false, nil
 	}
 	res, err := sess.Read(cctx, &ua.ReadRequest{NodesToRead: []*ua.ReadValueID{{NodeID: n, AttributeID: ua.AttributeIDValue}}})

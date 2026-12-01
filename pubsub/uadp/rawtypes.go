@@ -6,10 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/mdcache"
 	"github.com/otfabric/go-opcua/internal/nsindex"
+	"github.com/otfabric/go-opcua/internal/typereg"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -42,12 +46,21 @@ func CheckRawData(md *ua.DataSetMetaDataType) error {
 	return nil
 }
 
-// rawTypes resolves the DataTypes of the fields of a DataSetMetaData. It lives
-// for one DataSetMessage.
+// rawTypes resolves the DataTypes of the fields of a DataSetMetaData, each once.
+// It is safe for concurrent use.
 type rawTypes struct {
-	md    *ua.DataSetMetaDataType
-	types map[string]*rawType // by DataType NodeId; nil while it is resolved
-	defs  map[string]*ua.StructureDefinition
+	md *ua.DataSetMetaDataType
+
+	mu       sync.Mutex
+	resolved map[int]resolvedField
+	types    map[string]*rawType // by DataType NodeId; nil while it is resolved
+	// The descriptions of md by DataType NodeId: the Structures, and the
+	// first Enumeration, OptionSet and simple DataType of each.
+	indexed bool
+	defs    map[string]*ua.StructureDefinition
+	enums   map[string]*ua.EnumDescription
+	options map[string]uint32
+	simple  map[string]*ua.SimpleTypeDescription
 	// ns maps the NamespaceIndexes of md to those here, by which the types
 	// are registered; nil if they are the same.
 	ns *nsindex.Map
@@ -57,6 +70,48 @@ type rawTypes struct {
 
 func newRawTypes(md *ua.DataSetMetaDataType, ns *nsindex.Map) *rawTypes {
 	return &rawTypes{md: md, ns: ns}
+}
+
+type resolvedField struct {
+	f   *rawField
+	err error
+}
+
+// RawDataTypes keeps what the DataTypes of the DataSetMetaData of RawData fields
+// are resolved to, for DecodeOptions.RawDataTypes. It knows the DataSetMetaData
+// by its address, and keeps it until [RawDataTypes.Forget] or until it makes room
+// for others: those that are kept have a bounded number of fields, namespaces and
+// DataTypes together. It is safe for concurrent use.
+type RawDataTypes struct {
+	types *mdcache.Cache[*typesOf]
+}
+
+type typesOf struct {
+	namespaces []string
+	generation uint64
+	rt         *rawTypes
+}
+
+// NewRawDataTypes returns an empty RawDataTypes.
+func NewRawDataTypes() *RawDataTypes {
+	return &RawDataTypes{types: mdcache.New[*typesOf](mdcache.DefaultLimit)}
+}
+
+// Forget drops what is kept of a DataSetMetaData.
+func (t *RawDataTypes) Forget(md *ua.DataSetMetaDataType) { t.types.Forget(md) }
+
+// of returns the types of md for a receiver with the given namespaces and the
+// Go types registered now.
+func (t *RawDataTypes) of(md *ua.DataSetMetaDataType, namespaces []string) *rawTypes {
+	if md == nil {
+		return newRawTypes(nil, nil)
+	}
+	generation := typereg.Generation.Load()
+	return t.types.Get(md,
+		func(x *typesOf) bool { return x.generation == generation && slices.Equal(x.namespaces, namespaces) },
+		func() *typesOf {
+			return &typesOf{namespaces: slices.Clone(namespaces), generation: generation, rt: newRawTypes(md, receivedNamespaces(md, namespaces))}
+		}).rt
 }
 
 // rawType is the DataType of a field or of the elements of an array.
@@ -216,7 +271,22 @@ func (rt *rawTypes) field(i int) (*rawField, error) {
 	if i < 0 || i >= len(rt.md.Fields) || rt.md.Fields[i] == nil {
 		return nil, malformed("RawData field %d is not in the DataSetMetaData", i)
 	}
-	f := rt.md.Fields[i]
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	r, ok := rt.resolved[i]
+	if !ok {
+		r.f, r.err = rt.resolve(rt.md.Fields[i])
+		if rt.resolved == nil {
+			rt.resolved = map[int]resolvedField{}
+		}
+		rt.resolved[i] = r
+	}
+	return r.f, r.err
+}
+
+// resolve returns the field f of the DataSetMetaData. rt.mu is held, as for
+// what it calls.
+func (rt *rawTypes) resolve(f *ua.FieldMetaData) (*rawField, error) {
 	builtIn := ua.TypeID(f.BuiltInType)
 	if n := ns0ID(f.DataType); builtIn == ua.TypeIDNull && n <= uint32(ua.TypeIDDiagnosticInfo) {
 		builtIn = ua.TypeID(n)
@@ -245,6 +315,10 @@ func (rt *rawTypes) field(i int) (*rawField, error) {
 
 // newRawField returns a field of type typ.
 func newRawField(name string, typ *rawType, rank int32, dims []uint32, maxLen uint32) (*rawField, error) {
+	if typ.size == 0 {
+		// Nothing on the wire would bound how many there are.
+		return nil, unsupported("RawData field %q without content", name)
+	}
 	rf := &rawField{typ: typ}
 	switch {
 	case len(dims) > 0:
@@ -316,7 +390,8 @@ func (rt *rawTypes) structure(dt *ua.NodeID) (*rawType, error) {
 
 func (rt *rawTypes) newStructure(dt *ua.NodeID, key string) (*rawType, error) {
 	t := &rawType{id: ua.TypeIDExtensionObject, size: -1}
-	if n, ok := rt.optionSet(dt); ok {
+	rt.index()
+	if n := rt.options[key]; n > 0 {
 		t.goType = reflect.TypeOf(ua.OptionSet{})
 		bs := builtInRawType(ua.TypeIDByteString)
 		f := &rawField{typ: bs, maxLen: n, exact: true}
@@ -325,7 +400,7 @@ func (rt *rawTypes) newStructure(dt *ua.NodeID, key string) (*rawType, error) {
 		t.size = 2 * f.size
 		return t, nil
 	}
-	def := rt.definition(key)
+	def := rt.defs[key]
 	t.goType = rt.goType(dt, def)
 	t.typeID = rt.typeID(t.goType)
 	if def == nil || len(def.Fields) == 0 {
@@ -421,10 +496,6 @@ func (rt *rawTypes) structureField(sf *ua.StructureField) (*rawField, error) {
 	if err != nil {
 		return nil, err
 	}
-	if typ.size == 0 {
-		// Nothing on the wire would bound how many there are.
-		return nil, unsupported("RawData structure field %q without content", sf.Name)
-	}
 	rf, err := newRawField(sf.Name, typ, sf.ValueRank, sf.ArrayDimensions, sf.MaxStringLength)
 	if err != nil {
 		return nil, err
@@ -449,15 +520,13 @@ func (rt *rawTypes) fieldType(dt *ua.NodeID) (*rawType, error) {
 			return builtInRawType(t), nil
 		}
 	}
-	for _, d := range rt.md.EnumDataTypes {
-		if d != nil && sameNodeID(d.DataTypeID, dt) && ua.TypeID(d.BuiltInType) != ua.TypeIDExtensionObject {
-			return describedType(dt, ua.TypeID(d.BuiltInType), ua.TypeIDInt32)
-		}
+	rt.index()
+	key := dt.String()
+	if d := rt.enums[key]; d != nil {
+		return describedType(dt, ua.TypeID(d.BuiltInType), ua.TypeIDInt32)
 	}
-	for _, d := range rt.md.SimpleDataTypes {
-		if d != nil && sameNodeID(d.DataTypeID, dt) {
-			return describedType(dt, ua.TypeID(d.BuiltInType), ua.TypeIDNull)
-		}
+	if d := rt.simple[key]; d != nil {
+		return describedType(dt, ua.TypeID(d.BuiltInType), ua.TypeIDNull)
 	}
 	return rt.structure(dt)
 }
@@ -474,41 +543,58 @@ func describedType(dt *ua.NodeID, t, def ua.TypeID) (*rawType, error) {
 	return builtInRawType(t), nil
 }
 
-func sameNodeID(a, b *ua.NodeID) bool { return a != nil && a.Equal(b) }
-
-// definition returns the StructureDefinition of the DataType with the NodeId
-// key, nil if the DataSetMetaData has none.
-func (rt *rawTypes) definition(key string) *ua.StructureDefinition {
-	if rt.defs == nil {
-		rt.defs = make(map[string]*ua.StructureDefinition, len(rt.md.StructureDataTypes))
-		for _, d := range rt.md.StructureDataTypes {
-			if d != nil && d.DataTypeID != nil && d.StructureDefinition != nil {
-				rt.defs[d.DataTypeID.String()] = d.StructureDefinition
-			}
+// index builds the maps of the descriptions of the DataSetMetaData.
+func (rt *rawTypes) index() {
+	if rt.indexed {
+		return
+	}
+	rt.indexed = true
+	rt.defs = make(map[string]*ua.StructureDefinition, len(rt.md.StructureDataTypes))
+	for _, d := range rt.md.StructureDataTypes {
+		if d != nil && d.DataTypeID != nil && d.StructureDefinition != nil {
+			rt.defs[d.DataTypeID.String()] = d.StructureDefinition
 		}
 	}
-	return rt.defs[key]
-}
-
-// optionSet returns the length of the ByteStrings of the subtype dt of the
-// OptionSet Structure: "The length of the two ByteStrings in the OptionSet
-// Structure is defined by highest bit number in the OptionSet definition".
-func (rt *rawTypes) optionSet(dt *ua.NodeID) (uint32, bool) {
+	rt.enums = make(map[string]*ua.EnumDescription, len(rt.md.EnumDataTypes))
+	rt.options = map[string]uint32{}
 	for _, d := range rt.md.EnumDataTypes {
-		if d == nil || !sameNodeID(d.DataTypeID, dt) || ua.TypeID(d.BuiltInType) != ua.TypeIDExtensionObject || d.EnumDefinition == nil {
+		if d == nil || d.DataTypeID == nil {
 			continue
 		}
-		highest := int64(-1)
-		for _, f := range d.EnumDefinition.Fields {
-			if f != nil {
-				highest = max(highest, f.Value)
+		key := d.DataTypeID.String()
+		if ua.TypeID(d.BuiltInType) != ua.TypeIDExtensionObject {
+			if rt.enums[key] == nil {
+				rt.enums[key] = d
 			}
-		}
-		if highest >= 0 && highest < 8*maxRawSize {
-			return uint32(highest/8) + 1, true
+		} else if n, ok := optionSetLength(d); ok && rt.options[key] == 0 {
+			rt.options[key] = n
 		}
 	}
-	return 0, false
+	rt.simple = make(map[string]*ua.SimpleTypeDescription, len(rt.md.SimpleDataTypes))
+	for _, d := range rt.md.SimpleDataTypes {
+		if d != nil && d.DataTypeID != nil && rt.simple[d.DataTypeID.String()] == nil {
+			rt.simple[d.DataTypeID.String()] = d
+		}
+	}
+}
+
+// optionSetLength returns the length of the ByteStrings of a subtype of the
+// OptionSet Structure: "The length of the two ByteStrings in the OptionSet
+// Structure is defined by highest bit number in the OptionSet definition".
+func optionSetLength(d *ua.EnumDescription) (uint32, bool) {
+	if d.EnumDefinition == nil {
+		return 0, false
+	}
+	highest := int64(-1)
+	for _, f := range d.EnumDefinition.Fields {
+		if f != nil {
+			highest = max(highest, f.Value)
+		}
+	}
+	if highest < 0 || highest >= 8*maxRawSize {
+		return 0, false
+	}
+	return uint32(highest/8) + 1, true
 }
 
 var binaryEncoder = reflect.TypeFor[interface{ Encode() ([]byte, error) }]()

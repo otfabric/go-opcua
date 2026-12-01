@@ -320,6 +320,11 @@ func (c *channelInstance) signAndEncrypt(m *Message, b []byte) ([]byte, error) {
 	return append(b[:headerLength], p...), nil
 }
 
+// maxOpenBlocks is the number of blocks of an encrypted OpenSecureChannel
+// chunk. A block is as long as the signature of the key that decrypts it.
+// A message has some six: its body, and a signature of up to 512 bytes.
+const maxOpenBlocks = 32
+
 func (c *channelInstance) verifyAndDecrypt(m *MessageChunk, r []byte) ([]byte, error) {
 	// OPC UA Part 6 §6.7.4: OPN messages (isAsymmetric) are always encrypted and
 	// signed even in Sign mode, to protect the client nonce. The SecurityMode field
@@ -357,6 +362,11 @@ func (c *channelInstance) verifyAndDecrypt(m *MessageChunk, r []byte) ([]byte, e
 	copy(b, r)
 
 	if encrypted {
+		// Anybody can encrypt an OpenSecureChannel request to the
+		// certificate: what one costs is bounded before it is decrypted.
+		if isAsymmetric && len(b)-headerLength > maxOpenBlocks*c.algo.SignatureLength() {
+			return nil, ua.StatusBadSecurityChecksFailed
+		}
 		p, err := c.algo.Decrypt(b[headerLength:])
 		if err != nil {
 			return nil, ua.StatusBadSecurityChecksFailed

@@ -241,6 +241,9 @@ func parentOf(ctx context.Context, t *target, n *ua.NodeID, ref uint32) (*ua.Nod
 	if sc := res.Results[0].StatusCode; sc != ua.StatusOK {
 		return nil, sc
 	}
+	if err := complete(res.Results[0], n); err != nil {
+		return nil, err
+	}
 	var out *ua.NodeID
 	for _, r := range res.Results[0].References {
 		parent := nodeids.Target(r)

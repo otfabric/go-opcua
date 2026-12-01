@@ -232,10 +232,10 @@ func sampleBaseEvent(severity uint16) *BaseEvent {
 func TestEvalEventFilter_NilAndEmpty(t *testing.T) {
 	srv := newTestServer()
 	ev := sampleBaseEvent(100)
-	if !srv.evalEventFilter(ev, nil) {
+	if !srv.evalEventFilter(ev, nil, nil) {
 		t.Fatal("nil clause should pass")
 	}
-	if !srv.evalEventFilter(ev, &ua.ContentFilter{}) {
+	if !srv.evalEventFilter(ev, &ua.ContentFilter{}, nil) {
 		t.Fatal("empty clause should pass")
 	}
 }
@@ -344,7 +344,7 @@ func TestEvalEventFilter_Operators(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := srv.evalEventFilter(ev, tc.clause); got != tc.wantPass {
+			if got := srv.evalEventFilter(ev, tc.clause, nil); got != tc.wantPass {
 				t.Fatalf("pass=%v, want %v", got, tc.wantPass)
 			}
 		})
@@ -358,14 +358,14 @@ func TestEvalEventFilter_CycleAndBadIndex(t *testing.T) {
 	clause := &ua.ContentFilter{Elements: []*ua.ContentFilterElement{
 		cfe(ua.FilterOperatorEquals, elemOp(0), lit(ua.MustVariant(int32(1)))),
 	}}
-	if srv.evalEventFilter(ev, clause) {
+	if srv.evalEventFilter(ev, clause, nil) {
 		t.Fatal("cyclic filter should reject")
 	}
 	// Out-of-range element index → NULL → FALSE.
 	clause = &ua.ContentFilter{Elements: []*ua.ContentFilterElement{
 		cfe(ua.FilterOperatorNot, elemOp(99)),
 	}}
-	if srv.evalEventFilter(ev, clause) {
+	if srv.evalEventFilter(ev, clause, nil) {
 		t.Fatal("bad index should reject")
 	}
 }

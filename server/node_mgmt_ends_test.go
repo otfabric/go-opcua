@@ -291,6 +291,27 @@ func TestNodeManagement_OtherEndDiagnostics(t *testing.T) {
 	require.Equal(t, want, resp.(*ua.AddReferencesResponse).Results[0])
 }
 
+// TestNodeManagement_SessionDiagnostics: the diagnostics nodes of a session are
+// the server's.
+func TestNodeManagement_SessionDiagnostics(t *testing.T) {
+	f := newEndsFixture(t)
+	dns := NewNodeNameSpace(f.srv, "urn:test:diagnostics")
+	f.srv.diag.nsIndex.Store(int32(dns.ID()))
+	nid := ua.NewStringNodeID(dns.ID(), "Session_1")
+	n := dns.AddNode(NewNode(nid, Attributes{ua.AttributeIDNodeClass: DataValueFromValue(uint32(ua.NodeClassObject))}, nil, nil))
+	denied := ua.StatusBadUserAccessDenied
+	require.Equal(t, denied, f.del(n))
+	require.Equal(t, denied, f.addNode(n))
+	require.NotNil(t, f.srv.Node(nid))
+	st, done := f.svc.checkEnd(context.Background(), nil, nil, nid)
+	done()
+	require.Equal(t, denied, st)
+	resp, err := f.svc.AddReferences(context.Background(), nil, &ua.AddReferencesRequest{RequestHeader: f.hdr, ReferencesToAdd: []*ua.AddReferencesItem{{
+		SourceNodeID: f.mine.ID(), ReferenceTypeID: f.typ, IsForward: true, TargetNodeID: ua.NewExpandedNodeID(nid, "", 0)}}}, 1)
+	require.NoError(t, err)
+	require.Equal(t, denied, resp.(*ua.AddReferencesResponse).Results[0])
+}
+
 // TestDeleteReference_Invalid: an item without what it has to name (Part 4
 // §5.8.5.4).
 func TestDeleteReference_Invalid(t *testing.T) {

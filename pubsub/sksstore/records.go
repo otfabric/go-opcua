@@ -20,8 +20,15 @@ import (
 // encode is ua.Encode, replaced by the tests to inject a failure.
 var encode = ua.Encode
 
-// recordFormat is the format byte of the records.
-const recordFormat = 1
+// recordFormat is the format byte of the records. Those of recordFormat1 do not
+// have the last field of groupBody and targetBody.
+const (
+	recordFormat  = 2
+	recordFormat1 = 1
+)
+
+// null is the binary encoding of a String or an array without value.
+var null = []byte{0xff, 0xff, 0xff, 0xff}
 
 // Record keys.
 const (
@@ -45,10 +52,12 @@ type groupBody struct {
 	Namespaces          []string
 	RolePermissions     []*ua.RolePermissionType
 	GroupProperties     []*ua.KeyValuePair
+	Instance            string
 }
 
 // targetBody is the record of a push target. RetryInterval is nanoseconds;
-// Namespaces as in groupBody.
+// Namespaces as in groupBody. Instances are those of SecurityGroups, in their
+// order.
 type targetBody struct {
 	ApplicationURI    string
 	EndpointURL       string
@@ -60,6 +69,7 @@ type targetBody struct {
 	SecurityGroups    []string
 	Namespaces        []string
 	Properties        []*ua.KeyValuePair
+	Instances         []string
 }
 
 // foldersBody is the record of the folders of push targets.
@@ -95,13 +105,21 @@ func put(m map[string][]byte, k string, body any) error {
 	return nil
 }
 
-// get decodes a record into body, exactly. The record is untrusted: the
-// bytes of a file.
-func get(k string, b []byte, body any) error {
-	if len(b) < 1 || b[0] != recordFormat {
+// get decodes a record into body, exactly; missing is the field that one of
+// recordFormat1 does not have. The record is untrusted: the bytes of a file.
+func get(k string, b []byte, body any, missing []byte) error {
+	if len(b) < 1 {
 		return corrupt(k)
 	}
-	if n, err := ua.Decode(b[1:], body); err != nil || n != len(b)-1 {
+	v := b[1:]
+	switch b[0] {
+	case recordFormat:
+	case recordFormat1:
+		v = slices.Concat(v, missing)
+	default:
+		return corrupt(k)
+	}
+	if n, err := ua.Decode(v, body); err != nil || n != len(v) {
 		return corrupt(k)
 	}
 	return nil
@@ -166,6 +184,7 @@ func groupRecords(groups []security.StoredGroup, namespaces []string) (map[strin
 			MaxFutureKeyCount: c.MaxFutureKeyCount, MaxPastKeyCount: c.MaxPastKeyCount, SecurityGroupFolder: c.SecurityGroupFolder,
 			LastTokenID: g.LastTokenID, Since: g.Since.UnixNano(),
 			Namespaces: ns, RolePermissions: c.RolePermissions, GroupProperties: c.GroupProperties,
+			Instance: g.Instance,
 		}); err != nil {
 			return nil, err
 		}
@@ -181,10 +200,15 @@ func targetRecords(targets []security.StoredTarget, folders [][]string, namespac
 		if err != nil {
 			return nil, err
 		}
+		var instances []string
+		for _, id := range t.SecurityGroups {
+			instances = append(instances, t.Instances[id])
+		}
 		if err := put(m, k, &targetBody{
 			ApplicationURI: t.ApplicationURI, EndpointURL: t.EndpointURL, SecurityPolicyURI: t.SecurityPolicyURI,
 			UserTokenType: t.UserTokenType, RequestedKeyCount: t.RequestedKeyCount, RetryInterval: int64(t.RetryInterval),
 			Folder: t.Folder, SecurityGroups: t.SecurityGroups, Namespaces: ns, Properties: t.Properties,
+			Instances: instances,
 		}); err != nil {
 			return nil, err
 		}
@@ -217,7 +241,7 @@ func decodeState(recs map[string][]byte, namespaces []string) (state, error) {
 		switch {
 		case isGroup(k):
 			var x groupBody
-			if err := get(k, b, &x); err != nil {
+			if err := get(k, b, &x, null); err != nil {
 				return state{}, err
 			}
 			if key(groupPrefix, x.SecurityGroupID) != k || x.LastTokenID == 0 {
@@ -233,15 +257,23 @@ func decodeState(recs map[string][]byte, namespaces []string) (state, error) {
 					MaxFutureKeyCount: x.MaxFutureKeyCount, MaxPastKeyCount: x.MaxPastKeyCount, SecurityGroupFolder: x.SecurityGroupFolder,
 					RolePermissions: perms, GroupProperties: props,
 				},
-				LastTokenID: x.LastTokenID, Since: time.Unix(0, x.Since).UTC(),
+				LastTokenID: x.LastTokenID, Since: time.Unix(0, x.Since).UTC(), Instance: x.Instance,
 			})
 		case strings.HasPrefix(k, targetPrefix):
 			var x targetBody
-			if err := get(k, b, &x); err != nil {
+			if err := get(k, b, &x, null); err != nil {
 				return state{}, err
 			}
-			if key(targetPrefix, x.ApplicationURI) != k {
+			if key(targetPrefix, x.ApplicationURI) != k || x.Instances != nil && len(x.Instances) != len(x.SecurityGroups) {
 				return state{}, corrupt(k)
+			}
+			// Those of recordFormat1 are of SecurityGroups without instances.
+			instances := make(map[string]string, len(x.SecurityGroups))
+			for i, id := range x.SecurityGroups {
+				instances[id] = ""
+				if x.Instances != nil {
+					instances[id] = x.Instances[i]
+				}
 			}
 			_, props, err := restored(k, x.Namespaces, namespaces, nil, x.Properties)
 			if err != nil {
@@ -253,11 +285,11 @@ func decodeState(recs map[string][]byte, namespaces []string) (state, error) {
 					UserTokenType: x.UserTokenType, RequestedKeyCount: x.RequestedKeyCount, RetryInterval: time.Duration(x.RetryInterval),
 					Folder: x.Folder, Properties: props,
 				},
-				SecurityGroups: x.SecurityGroups,
+				SecurityGroups: x.SecurityGroups, Instances: instances,
 			})
 		case k == foldersKey:
 			var x foldersBody
-			if err := get(k, b, &x); err != nil {
+			if err := get(k, b, &x, nil); err != nil {
 				return state{}, err
 			}
 			for _, f := range x.Folders {

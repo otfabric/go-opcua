@@ -12,12 +12,12 @@ import (
 	"github.com/otfabric/go-opcua/errors"
 )
 
-// maxChains bounds the number of chains VerifyCertificateChains returns for
-// a chain with Ed448 signatures.
+// maxChains bounds the number of chains with Ed448 signatures that
+// VerifyCertificateChains returns.
 const maxChains = 16
 
-// VerifyCertificateChains verifies certs like VerifyCertificate and returns
-// the verified chains, each running from certs[0] to a trust anchor. Every
+// VerifyCertificateChains verifies certs like VerifyCertificate, any number of
+// them, and returns the verified chains, each running from certs[0] to a trust anchor. Every
 // certificate in a chain is linked to the next one by a verified signature,
 // so a check that has to follow the certification path, such as the
 // revocation of the issuers (Part 4 §6.1.3), can use them.
@@ -31,11 +31,28 @@ func VerifyCertificateChainsAt(certs []*x509.Certificate, roots *x509.CertPool, 
 	if len(certs) == 0 || certs[0] == nil {
 		return nil, fmt.Errorf("%w: no certificate", errors.ErrInvalidCertificate)
 	}
-	for _, c := range certs {
-		if hasEd448Signature(c) {
-			return ed448Chains(certs[0], certs[1:], anchors, now)
+	if hasLargeKey(certs[0]) {
+		return nil, errLargeKey
+	}
+	certs = slices.DeleteFunc(slices.Clone(certs), hasLargeKey)
+	chains, err := x509Chains(certs, roots, now)
+	if !slices.ContainsFunc(certs, hasEd448Signature) {
+		return chains, err
+	}
+	extended, extErr := ed448Chains(certs[0], certs[1:], anchors, now)
+	if err != nil {
+		return extended, extErr
+	}
+	for _, ch := range extended {
+		if len(ch) > 1 { // a certificate that is an anchor is one of chains
+			chains = append(chains, ch)
 		}
 	}
+	return chains, nil
+}
+
+// x509Chains returns the chains crypto/x509 verifies.
+func x509Chains(certs []*x509.Certificate, roots *x509.CertPool, now time.Time) ([][]*x509.Certificate, error) {
 	intermediates := x509.NewCertPool()
 	for _, c := range certs[1:] {
 		intermediates.AddCert(c)
@@ -51,7 +68,8 @@ func VerifyCertificateChainsAt(certs []*x509.Certificate, roots *x509.CertPool, 
 	})
 }
 
-// ed448Chains returns the chains verifyEd448Chain accepts.
+// ed448Chains returns the chains with an Ed448 signature, and that of a
+// certificate that is an anchor.
 func ed448Chains(leaf *x509.Certificate, intermediates, anchors []*x509.Certificate, now time.Time) ([][]*x509.Certificate, error) {
 	if err := checkCertificateValidity(leaf, now); err != nil {
 		return nil, err
@@ -61,12 +79,7 @@ func ed448Chains(leaf *x509.Certificate, intermediates, anchors []*x509.Certific
 			return [][]*x509.Certificate{{leaf}}, nil
 		}
 	}
-	b := &ed448Builder{
-		intermediates: dedupCertificates(intermediates),
-		anchors:       anchors,
-		now:           now,
-		sigs:          make(map[sigEdge]error),
-	}
+	b := newEd448Builder(intermediates, anchors, now)
 	var chains [][]*x509.Certificate
 	err := b.collect([]*x509.Certificate{leaf}, &chains)
 	if len(chains) > 0 {
@@ -87,7 +100,7 @@ func (b *ed448Builder) collect(chain []*x509.Certificate, out *[][]*x509.Certifi
 		if a == nil || len(*out) >= maxChains {
 			continue
 		}
-		e := b.checkIssuer(chain, a)
+		e := b.checkAnchor(chain, a)
 		if e == nil {
 			*out = append(*out, append(chain[:len(chain):len(chain)], a))
 			continue

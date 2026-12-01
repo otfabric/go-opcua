@@ -199,7 +199,7 @@ func TestEventMonitorCov_EvalNullResults(t *testing.T) {
 		cfe(ua.FilterOperatorNot, elemOp(1)), cfe(ua.FilterOperatorGreaterThan, sev, gone),
 	}}
 	require.Equal(t, tvlNull, eval(ev, where.Elements...))
-	require.False(t, s.evalEventFilter(ev, where))
+	require.False(t, s.evalEventFilter(ev, where, nil))
 }
 
 func TestEventMonitorCov_EventTypeMatches(t *testing.T) {
@@ -261,7 +261,7 @@ func TestEventMonitorCov_EmitSkipsAndDrops(t *testing.T) {
 
 	// A BaseEventType event: only the item without OfType gets it.
 	require.NoError(t, srv.EmitBaseEvent(nodeID, sampleBaseEvent(1)))
-	evs, _, _ := sub.takeEvents(0, true)
+	evs, _, _ := sub.takeAll()
 	require.Len(t, evs, 1)
 	require.Equal(t, uint32(6), evs[0].ClientHandle)
 
@@ -270,7 +270,7 @@ func TestEventMonitorCov_EmitSkipsAndDrops(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		require.NoError(t, srv.EmitBaseEvent(nodeID, sampleBaseEvent(uint16(10+i))))
 	}
-	evs, _, _ = sub.takeEvents(0, true)
+	evs, _, _ = sub.takeAll()
 	require.Len(t, evs, 3, "two events and the overflow event")
 	require.Equal(t, uint16(13), evs[1].EventFields[0].Value())
 	require.Equal(t, uint16(14), evs[2].EventFields[0].Value())

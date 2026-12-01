@@ -564,6 +564,7 @@ application that changes a default documents its own value.
 | Requests in flight | not limited by the client; each waits up to the request timeout (10 s) | `RequestTimeout` |
 | Message size | 65535-byte buffers; a message up to the server's MaxMessageSize and MaxChunkCount, or 2 MiB and 512 chunks when the server sets none | `Dialer` (`uacp.Acknowledge`) |
 | Variant array | 65535 elements over all dimensions (`ua.MaxVariantArrayLength`) | |
+| Acknowledgements | at most 4096 wait for the next Publish request, the newest (a limit of this client) | - |
 | Operations per request | the OperationLimits of the server (OPC 10000-5 §6.3.11): every service they apply to splits a larger request, see [operation limits](#operation-limits); `Call` sends one Method; `Client.Send` sends the request as it is; `ReadMulti` sends at most 32 nodes per Read | `ReadMultiWithChunkSize` |
 | Browse continuation points | not limited by the client; `BrowseAll` and `Node.BrowseAll` follow one continuation point per node until it is used up, within the server's MaxBrowseContinuationPoints | |
 | History continuation points | not limited by the client; `ReadHistoryAll` follows one and releases it when the iteration stops early | |
@@ -732,6 +733,12 @@ Browse per DataType it uses, in batches of 10) and keeps it by namespace
 URI, so the same types serve a reconnect to a server whose namespace table
 changed. A type registered in Go comes first; a value the client cannot
 decode keeps its `RawBody` and the call does not fail.
+
+The structures of one value have at most 2^20 fields more than it has bytes,
+and are decoded through at most 32 levels of Variants; the rest stays
+undecoded. The client keeps at most 10000 DataTypes and resolves no others
+then, and remembers at most 10000 encodings the server does not know. These
+are limits of this library.
 
 To send a value, load its DataType and fill a new structure; it encodes
 itself:

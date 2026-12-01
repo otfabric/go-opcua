@@ -221,7 +221,7 @@ func (c *Client) deliverRepublished(ctx context.Context, g *subscriptionGap, msg
 	}
 	g.sub.lastSeq = msg.SequenceNumber
 	g.sub.nextSeq = msg.SequenceNumber + 1
-	c.pendingAcks = append(c.pendingAcks, &ua.SubscriptionAcknowledgement{SubscriptionID: g.id, SequenceNumber: msg.SequenceNumber})
+	c.addAcksNeedsSubMuxLock(&ua.SubscriptionAcknowledgement{SubscriptionID: g.id, SequenceNumber: msg.SequenceNumber})
 	c.subMux.Unlock()
 	c.notifySubscription(ctx, g.sub, msg)
 	c.cfg.logger.Debug("publish: republished missing notification message", "sub_id", g.id, "seq_num", msg.SequenceNumber)

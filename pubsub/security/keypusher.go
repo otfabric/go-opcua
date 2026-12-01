@@ -56,8 +56,8 @@ type KeyPusherConfig struct {
 	// Store, if set, has the push targets, their folders and the
 	// SecurityGroups connected to them: NewKeyPusher adds them, and every
 	// change is made when it is durable (Bad_InternalError when the store
-	// refuses it). A SecurityGroup that the KeyService no longer has is not
-	// connected. The keys of the connected ones are pushed at once. Use a
+	// refuses it). A SecurityGroup that the KeyService no longer has is
+	// disconnected. The keys of the connected ones are pushed at once. Use a
 	// KeyService of OpenKeyService.
 	Store PushTargetStore
 	// OnError, if set, is called with the error of every failed push, and of
@@ -99,7 +99,7 @@ type KeyPusher struct {
 
 	mu        sync.Mutex
 	closed    bool
-	behind    bool // an update was refused: it may be in the store
+	behind    bool // the store refused an update or a removed SecurityGroup, and may not have the targets
 	targets   map[string]*pushTarget
 	folders   [][]string
 	listeners map[int]func(string)
@@ -115,18 +115,20 @@ type pushTarget struct {
 	lastErr  time.Time
 }
 
-// pushGroup is a SecurityGroup connected to a target. gen counts the pushes
-// asked for: the end of a push sets the time of the next one unless another
-// was asked for meanwhile.
+// pushGroup is a SecurityGroup, the one with the instance, connected to a target.
+// gen counts the pushes asked for: the end of a push sets the time of the next one
+// unless another was asked for meanwhile.
 type pushGroup struct {
-	due time.Time
-	gen uint64
+	instance string
+	due      time.Time
+	gen      uint64
 }
 
 // NewKeyPusher returns a KeyPusher for the SecurityGroups of ks, without
 // push targets but those of the Store of cfg. A SecurityGroup that is removed
 // from ks is disconnected from its targets. Close ends it. It fails when the
-// Store cannot be loaded or holds a push target AddPushTarget refuses.
+// Store cannot be loaded, holds a push target AddPushTarget refuses, or holds
+// a SecurityGroup that ks does not have and cannot be written.
 func NewKeyPusher(ks *KeyService, cfg KeyPusherConfig) (*KeyPusher, error) {
 	if ks == nil {
 		return nil, errors.New("pubsub/security: KeyPusher needs a KeyService")
@@ -148,7 +150,10 @@ func NewKeyPusher(ks *KeyService, cfg KeyPusherConfig) (*KeyPusher, error) {
 	p.ctx, p.cancel = context.WithCancel(context.Background())
 	p.detach = []func(){
 		ks.OnChange(func(ev GroupEvent) {
-			if !ev.Added && ev.by != p {
+			switch {
+			case ev.Added:
+				p.groupAdded(ev.Config.SecurityGroupID)
+			case ev.by != p:
 				p.groupRemoved(ev.Config.SecurityGroupID)
 			}
 		}),
@@ -398,6 +403,16 @@ func (p *KeyPusher) PushTarget(applicationURI string) (PushTargetState, bool) {
 	return t.state(), true
 }
 
+// stored returns what the store keeps of t.
+func (t *pushTarget) stored() *StoredTarget {
+	s := t.state()
+	out := &StoredTarget{PushTarget: s.PushTarget, SecurityGroups: s.SecurityGroups, Instances: map[string]string{}}
+	for id, g := range t.groups {
+		out.Instances[id] = g.instance
+	}
+	return out
+}
+
 func (t *pushTarget) state() PushTargetState {
 	s := PushTargetState{PushTarget: t.cfg.clone(), LastPushExecutionTime: t.lastPush, LastPushErrorTime: t.lastErr}
 	for g := range t.groups {
@@ -414,10 +429,12 @@ func (t *pushTarget) state() PushTargetState {
 func (p *KeyPusher) ConnectSecurityGroup(applicationURI, securityGroupID string) (replaced bool, err error) {
 	p.mu.Lock()
 	t, err := p.targetLocked(applicationURI)
+	var instance string
 	if err == nil {
 		// Under p.mu: the removal of a group takes it after this, and
 		// disconnects the group.
-		if _, ok := p.ks.SecurityGroup(securityGroupID); !ok {
+		var ok bool
+		if instance, ok = p.ks.instanceOf(securityGroupID); !ok {
 			err = fmt.Errorf("pubsub/security: SecurityGroup %q: %w", securityGroupID, ua.StatusBadNotFound)
 		}
 	}
@@ -429,11 +446,12 @@ func (p *KeyPusher) ConnectSecurityGroup(applicationURI, securityGroupID string)
 	if !replaced {
 		if err := p.storeLocked(p.folders, func(m map[string]*StoredTarget) {
 			m[applicationURI].SecurityGroups = append(m[applicationURI].SecurityGroups, securityGroupID)
+			m[applicationURI].Instances[securityGroupID] = instance
 		}); err != nil {
 			p.mu.Unlock()
 			return false, err
 		}
-		g = &pushGroup{}
+		g = &pushGroup{instance: instance}
 		t.groups[securityGroupID] = g
 	}
 	p.askLocked(t, g)
@@ -466,7 +484,7 @@ func (p *KeyPusher) DisconnectSecurityGroup(applicationURI, securityGroupID stri
 	t, err := p.targetLocked(applicationURI)
 	if err == nil && t.groups[securityGroupID] != nil {
 		if err = p.storeLocked(p.folders, func(m map[string]*StoredTarget) {
-			m[applicationURI].disconnect(securityGroupID)
+			m[applicationURI].disconnect(func(id string) bool { return id == securityGroupID })
 		}); err == nil {
 			delete(t.groups, securityGroupID)
 		}
@@ -510,13 +528,33 @@ func (p *KeyPusher) groupRemoved(securityGroupID string) {
 	if len(changed) > 0 {
 		// A store that fails keeps the connection until the next change.
 		err = p.storeLocked(p.folders, nil)
+		p.behind = err != nil
 	}
 	p.mu.Unlock()
-	if err != nil && p.cfg.OnError != nil {
-		p.cfg.OnError("", securityGroupID, err)
-	}
+	p.storeRefused(securityGroupID, err)
 	for _, uri := range changed {
 		p.notify(uri)
+	}
+}
+
+// groupAdded writes the store again if it may not have the targets: one that
+// has a connection of a SecurityGroup with the same id, which was removed,
+// would connect the new one at the next start.
+func (p *KeyPusher) groupAdded(securityGroupID string) {
+	var err error
+	p.mu.Lock()
+	if p.behind {
+		err = p.storeLocked(p.folders, nil)
+		p.behind = err != nil
+	}
+	p.mu.Unlock()
+	p.storeRefused(securityGroupID, err)
+}
+
+// storeRefused reports the error of the store, nil for none.
+func (p *KeyPusher) storeRefused(securityGroupID string, err error) {
+	if err != nil && p.cfg.OnError != nil {
+		p.cfg.OnError("", securityGroupID, err)
 	}
 }
 
@@ -564,7 +602,7 @@ func (p *KeyPusher) schedule(t *pushTarget) (due []duePush, wait time.Duration) 
 	for id, g := range t.groups {
 		d := g.due.Sub(now)
 		if d <= 0 {
-			due = append(due, duePush{id: id, gen: g.gen})
+			due = append(due, duePush{id: id, gen: g.gen, group: g})
 		} else if wait == 0 || d < wait {
 			wait = d
 		}
@@ -575,8 +613,9 @@ func (p *KeyPusher) schedule(t *pushTarget) (due []duePush, wait time.Duration) 
 
 // duePush is a push of a SecurityGroup that is due.
 type duePush struct {
-	id  string
-	gen uint64
+	id    string
+	gen   uint64
+	group *pushGroup
 }
 
 // round opens a session with t and pushes the groups that are due.
@@ -589,39 +628,46 @@ func (p *KeyPusher) round(ctx context.Context, t *pushTarget, due []duePush) {
 		return
 	}
 	for _, d := range due {
-		if !p.connected(ctx, t, d.id) {
-			continue
+		if done, err := p.push(ctx, s, t, d); done {
+			p.pushed(ctx, t, d.id, err, d)
 		}
-		p.pushed(ctx, t, d.id, p.push(ctx, s, t, d.id), d)
 	}
 	cctx, cancelClose := context.WithTimeout(context.WithoutCancel(ctx), pushCloseTimeout)
 	defer cancelClose()
 	_ = s.Close(cctx)
 }
 
-// connected reports whether a SecurityGroup is still connected to t.
-func (p *KeyPusher) connected(ctx context.Context, t *pushTarget, securityGroupID string) bool {
+// connected reports whether the SecurityGroup of d is still connected to t,
+// without having been disconnected meanwhile.
+func (p *KeyPusher) connected(ctx context.Context, t *pushTarget, d duePush) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	_, ok := t.groups[securityGroupID]
-	return ok && ctx.Err() == nil
+	return t.groups[d.id] == d.group && ctx.Err() == nil
 }
 
-// push makes one SetSecurityKeys call. The keys are read just before it, so
-// that their TimeToNextKey holds.
-func (p *KeyPusher) push(ctx context.Context, s PushSession, t *pushTarget, securityGroupID string) error {
-	keys, err := p.ks.GetSecurityKeys(securityGroupID, 0, uint32(t.cfg.RequestedKeyCount)-1)
-	if err != nil {
-		return err
+// push makes one SetSecurityKeys call, and reports done=false without one if
+// the SecurityGroup was disconnected meanwhile. The keys are read just before
+// it, so that their TimeToNextKey holds, and before it is seen whether the
+// SecurityGroup is connected, so that keys made after it was disconnected are
+// not pushed.
+func (p *KeyPusher) push(ctx context.Context, s PushSession, t *pushTarget, d duePush) (done bool, err error) {
+	keys, err := p.ks.GetSecurityKeys(d.id, 0, uint32(t.cfg.RequestedKeyCount)-1)
+	if keys != nil {
+		defer func() {
+			for _, k := range keys.Keys {
+				clear(k)
+			}
+		}()
 	}
-	defer func() {
-		for _, k := range keys.Keys {
-			clear(k)
-		}
-	}()
+	if !p.connected(ctx, t, d) {
+		return false, nil
+	}
+	if err != nil {
+		return true, err
+	}
 	ctx, cancel := context.WithTimeout(ctx, p.cfg.Timeout)
 	defer cancel()
-	return s.SetSecurityKeys(ctx, securityGroupID, keys)
+	return true, s.SetSecurityKeys(ctx, d.id, keys)
 }
 
 // pushed notes the end of the pushes done to t, with err, and schedules the

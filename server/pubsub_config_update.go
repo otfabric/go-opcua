@@ -503,6 +503,30 @@ func (u *configUpdate) mayReach(ws []*ua.DataSetWriterDataType, rs []*ua.DataSet
 	return u.mayPublish(ws)
 }
 
+// defaultKeyServed returns the DataSetWriters and DataSetReaders whose keys are
+// those of the DefaultSecurityKeyServices: they, or their group, secure messages
+// and have no SecurityKeyServices (Part 14 §6.2.12.4).
+func (u *configUpdate) defaultKeyServed() (ws []*ua.DataSetWriterDataType, rs []*ua.DataSetReaderDataType) {
+	served := func(mode ua.MessageSecurityMode, services []*ua.EndpointDescription) bool {
+		return (mode == ua.MessageSecurityModeSign || mode == ua.MessageSecurityModeSignAndEncrypt) && len(services) == 0
+	}
+	for _, c := range u.cfg.Connections {
+		for _, g := range c.WriterGroups {
+			if served(g.SecurityMode, g.SecurityKeyServices) {
+				ws = append(ws, g.DataSetWriters...)
+			}
+		}
+		for _, g := range c.ReaderGroups {
+			for _, r := range g.DataSetReaders {
+				if served(g.SecurityMode, g.SecurityKeyServices) || len(g.SecurityKeyServices) == 0 && served(r.SecurityMode, r.SecurityKeyServices) {
+					rs = append(rs, r)
+				}
+			}
+		}
+	}
+	return ws, rs
+}
+
 // sameReach reports whether a and b, two versions of a connection, reach the
 // same peers with the same security.
 func sameReach(a, b *ua.PubSubConnectionDataType) bool {

@@ -718,12 +718,12 @@ func TestDynamicTypes_CodecOf(t *testing.T) {
 	require.Equal(t, codecGo, c.kind)
 
 	// minSize of each kind, and of a Structure that contains itself.
-	require.Equal(t, 8, s.minSize(fieldCodec{kind: codecOptionSet}, 0))
-	require.Equal(t, 4, s.minSize(fieldCodec{kind: codecDynamic, dyn: s.Type(dynID(dtTypeA))}, 0))
+	require.Equal(t, 8, s.minSize(fieldCodec{kind: codecOptionSet}))
+	require.Equal(t, 4, s.minSize(fieldCodec{kind: codecDynamic, dyn: s.Type(dynID(dtTypeA))}))
 	self := dynStructure(410, StructureTypeStructure, dynField("Self", dynID(410), -1), dynField("X", dynID(999), -1))
 	require.NoError(t, s.Add(self))
-	require.Equal(t, 0, s.minSize(fieldCodec{kind: codecDynamic, dyn: self}, 0))
-	require.Equal(t, 0, s.minSize(fieldCodec{kind: codecGo, goType: reflect.TypeOf(new(struct{}))}, 0))
+	require.Equal(t, 0, s.minSize(fieldCodec{kind: codecDynamic, dyn: self}))
+	require.Equal(t, 0, s.minSize(fieldCodec{kind: codecGo, goType: reflect.TypeOf(new(struct{}))}))
 }
 
 func TestDynamicTypes_Errors(t *testing.T) {

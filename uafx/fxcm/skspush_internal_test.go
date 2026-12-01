@@ -302,13 +302,13 @@ func TestPushNeeds(t *testing.T) {
 	conf.SecurityKeyServer = &uafx.SecurityKeyServerAddressConf{Address: "opc.tcp://sks", ServerURI: "urn:sks", UsePushModel: true, PubSubKeyPushTargets: []*ua.PubSubKeyPushTargetDataType{nil, testPushTarget()}}
 	r := PushTargetRecord{Address: "opc.tcp://sks", ServerURI: "urn:sks", ApplicationURI: "urn:t"}
 	cfgs := []*Config{{conf: named("t")}, {conf: conf}}
-	groups, used := needs(cfgs, r)
+	groups, used := needs(cfgs, false, r)
 	assert.True(t, used)
 	assert.Equal(t, []string{"g", "h"}, groups)
-	_, used = needs(cfgs, PushTargetRecord{Address: "opc.tcp://sks", ServerURI: "urn:sks", ApplicationURI: "urn:u"})
+	_, used = needs(cfgs, false, PushTargetRecord{Address: "opc.tcp://sks", ServerURI: "urn:sks", ApplicationURI: "urn:u"})
 	assert.False(t, used)
 	conf.SecurityKeyServer.UsePushModel = false
-	_, used = needs(cfgs, r)
+	_, used = needs(cfgs, false, r)
 	assert.False(t, used)
 }
 

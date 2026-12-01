@@ -275,7 +275,8 @@ func (e *encoder) encodeAction(b *ua.Buffer, m *message.DataSetMessage, ns *nsin
 // decodeAction decodes the body of an ActionRequest or ActionResponse
 // DataSetMessage. A RawData message carries either no field or all fields
 // of its DataSetMetaData.
-func decodeAction(b *ua.Buffer, m *message.DataSetMessage, md *ua.DataSetMetaDataType, ns *nsindex.Map) error {
+func decodeAction(b *ua.Buffer, m *message.DataSetMessage, rt *rawTypes) error {
+	md := rt.md
 	if m.FieldEncoding == message.FieldEncodingDataValue {
 		return malformed("the fields of an %v are Variant or RawData, not DataValue", m.Type)
 	}
@@ -304,7 +305,6 @@ func decodeAction(b *ua.Buffer, m *message.DataSetMessage, md *ua.DataSetMetaDat
 			return malformed("RawData %v with %d fields, the DataSetMetaData has %d", m.Type, n, len(md.Fields))
 		}
 	}
-	rt := newRawTypes(md, ns)
 	m.Fields = make([]*message.Field, n)
 	for i := range m.Fields {
 		var dv *ua.DataValue

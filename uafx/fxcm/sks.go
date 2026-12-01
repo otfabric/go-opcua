@@ -449,18 +449,19 @@ func (m *Manager) sksOf(c *Config) *uafx.SecurityKeyServerAddressConf {
 }
 
 // sksAt returns the SecurityKeyServer of the set c if it is the SKS with
-// the Address and ServerUri, nil otherwise.
-func sksAt(c *Config, address, serverURI string) *uafx.SecurityKeyServerAddressConf {
+// the Address and ServerUri, nil otherwise. A LocalSKS (local) is the SKS of
+// every set, whatever its address.
+func sksAt(c *Config, local bool, address, serverURI string) *uafx.SecurityKeyServerAddressConf {
 	s := c.conf.SecurityKeyServer
-	if nullSKS(s) || s.Address != address || s.ServerURI != serverURI {
+	if nullSKS(s) || !local && (s.Address != address || s.ServerURI != serverURI) {
 		return nil
 	}
 	return s
 }
 
 // lists reports whether the set c has the SecurityGroup r on its SKS.
-func lists(c *Config, r SecurityGroupRecord) bool {
-	s := sksAt(c, r.Address, r.ServerURI)
+func lists(c *Config, local bool, r SecurityGroupRecord) bool {
+	s := sksAt(c, local, r.Address, r.ServerURI)
 	return s != nil && slices.ContainsFunc(s.SecurityGroups, func(g *ua.SecurityGroupDataType) bool { return g != nil && groupID(g) == r.SecurityGroupID })
 }
 
@@ -650,6 +651,7 @@ func (x *run) removeSKS(ctx context.Context) {
 		}
 		s.mu.Unlock()
 	}
+	_, local := x.m.opts.SecurityKeyServer.(*LocalSKS)
 	// A failure fails the run and leaves the record.
 	done := func(what, address, name string, err error) {
 		if err != nil {
@@ -660,12 +662,12 @@ func (x *run) removeSKS(ctx context.Context) {
 		x.m.log.Debug("fxcm: removed from the SKS: "+what, "set", x.r.key.String(), "run", x.r.id, "sks", address, "name", name)
 	}
 	for _, r := range targets {
-		if need, used := needs(cfgs, r); !used || len(minus(r.SecurityGroups, need)) > 0 {
+		if need, used := needs(cfgs, local, r); !used || len(minus(r.SecurityGroups, need)) > 0 {
 			done("PubSubKeyPushTarget", r.Address, r.ApplicationURI, x.m.removeTarget(ctx, r, need, used))
 		}
 	}
 	for _, r := range owned {
-		if slices.ContainsFunc(cfgs, func(c *Config) bool { return lists(c, r) }) {
+		if slices.ContainsFunc(cfgs, func(c *Config) bool { return lists(c, local, r) }) {
 			continue
 		}
 		at := uafx.SecurityKeyServerAddress{Address: r.Address, SecurityPolicyURI: r.SecurityPolicyURI, ServerURI: r.ServerURI}

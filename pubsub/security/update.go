@@ -208,8 +208,7 @@ func (p *KeyPusher) storedTargetLocked(uri string) *StoredTarget {
 	if !ok {
 		return nil
 	}
-	s := t.state()
-	return &StoredTarget{PushTarget: s.PushTarget, SecurityGroups: s.SecurityGroups}
+	return t.stored()
 }
 
 func (ks *KeyService) planLocked(p *KeyPusher, u ConfigurationUpdate) (*change, error) {
@@ -235,6 +234,7 @@ func (ks *KeyService) planLocked(p *KeyPusher, u ConfigurationUpdate) (*change, 
 		if err != nil {
 			return nil, err
 		}
+		g.instance = ks.newInstance()
 		_, ch.replaced[id] = ch.groups[id]
 		ch.groups[id] = g
 	}
@@ -279,6 +279,10 @@ func (ks *KeyService) planLocked(p *KeyPusher, u ConfigurationUpdate) (*change, 
 		n := &StoredTarget{PushTarget: newPushTarget(&t.PushTarget).cfg, SecurityGroups: slices.Clone(t.SecurityGroups)}
 		slices.Sort(n.SecurityGroups)
 		n.SecurityGroups = slices.Compact(n.SecurityGroups)
+		n.Instances = map[string]string{}
+		for _, id := range n.SecurityGroups {
+			n.Instances[id] = group(id).instance
+		}
 		ch.targets[t.ApplicationURI], ch.push[t.ApplicationURI] = n, true
 		return nil
 	}
@@ -310,7 +314,7 @@ func (p *KeyPusher) disconnectLocked(ch *change, gone func(id string) bool) {
 		}
 		t := p.storedTargetLocked(uri)
 		n := len(t.SecurityGroups)
-		if t.SecurityGroups = slices.DeleteFunc(t.SecurityGroups, gone); len(t.SecurityGroups) != n {
+		if t.disconnect(gone); len(t.SecurityGroups) != n {
 			ch.targets[uri] = t
 		}
 	}
@@ -328,7 +332,11 @@ func (ks *KeyService) modifiedLocked(g *sksGroup, cfg SecurityGroupConfig, now t
 	last := g.entries[len(g.entries)-1].id
 	if cfg.SecurityPolicyURI != g.cfg.SecurityPolicyURI || cfg.KeyLifetime != g.cfg.KeyLifetime {
 		n, err := ks.newGroup(cfg, NextTokenID(last), now)
-		return n, err == nil, err
+		if err != nil {
+			return nil, false, err
+		}
+		n.instance = g.instance
+		return n, true, nil
 	}
 	n := *g
 	n.cfg = cloneConfig(cfg)
@@ -404,7 +412,7 @@ func (ks *KeyService) commitLocked(p *KeyPusher, ch *change) (*madeChange, error
 }
 
 func (t *StoredTarget) clone() *StoredTarget {
-	return &StoredTarget{PushTarget: t.PushTarget.clone(), SecurityGroups: slices.Clone(t.SecurityGroups)}
+	return &StoredTarget{PushTarget: t.PushTarget.clone(), SecurityGroups: slices.Clone(t.SecurityGroups), Instances: maps.Clone(t.Instances)}
 }
 
 // putTargetLocked makes d the target with an ApplicationUri (nil: none) and
@@ -432,10 +440,20 @@ func (p *KeyPusher) putTargetLocked(uri string, d *StoredTarget, push bool) {
 			g = &pushGroup{}
 			t.groups[id] = g
 		}
+		g.instance = d.Instances[id]
 		if push || !had {
 			p.askLocked(t, g)
 		}
 	}
+}
+
+func (t *pushTarget) connectedToAny(ids map[string]bool) bool {
+	for id, ok := range ids {
+		if ok && t.groups[id] != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // same reports whether t and o have the same configuration.
@@ -523,19 +541,20 @@ func (ks *KeyService) planUndoLocked(p *KeyPusher, ch *change, done *madeChange)
 			if err != nil {
 				return nil, err
 			}
+			n.instance = before.instance
 			// Pushed to all its targets, one that was connected to the group
 			// that was added for it as well.
 			back.groups[id], back.replaced[id], back.rekeyed[id] = n, cur != nil, true
 		}
 	}
 	// A SecurityGroup that was removed otherwise meanwhile stays so.
-	gone := func(id string) bool {
-		g, ok := back.groups[id]
-		if !ok {
-			g = ks.groups[id]
+	group := func(id string) *sksGroup {
+		if g, ok := back.groups[id]; ok {
+			return g
 		}
-		return g == nil
+		return ks.groups[id]
 	}
+	gone := func(id string) bool { return group(id) == nil }
 	for uri, after := range ch.targets {
 		before, cur := done.targets[uri], p.storedTargetLocked(uri)
 		if (cur == nil) != (after == nil) || cur != nil && (!cur.same(&after.PushTarget) || !slices.Equal(cur.SecurityGroups, after.SecurityGroups)) {
@@ -543,12 +562,26 @@ func (ks *KeyService) planUndoLocked(p *KeyPusher, ch *change, done *madeChange)
 		}
 		if before != nil {
 			before = before.clone()
-			before.SecurityGroups = slices.DeleteFunc(before.SecurityGroups, gone)
+			before.disconnect(gone)
 		}
 		back.targets[uri] = before
 	}
 	if p != nil && !p.closed {
 		p.disconnectLocked(back, gone)
+		for uri, t := range p.targets {
+			if _, ok := back.targets[uri]; !ok && t.connectedToAny(back.replaced) {
+				back.targets[uri] = t.stored()
+			}
+		}
+	}
+	// The SecurityGroups they are connected to are those of the undo.
+	for _, t := range back.targets {
+		if t == nil {
+			continue
+		}
+		for _, id := range t.SecurityGroups {
+			t.Instances[id] = group(id).instance
+		}
 	}
 	return back, nil
 }

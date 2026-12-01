@@ -256,7 +256,9 @@ The PubSub commands and the writes run with the session of the caller, as
 the PubSubConfiguration Methods and the Write service would for that
 session: the `AccessController`, the AccessRestrictions of the Method
 nodes, the `PubSubAuthorizer` and the access levels apply; the server has
-no privileged path. A refused write is `Bad_UserAccessDenied`.
+no privileged path. EnableCommunicationCmd needs, for each component that is
+not enabled yet, the rights of its Enable Method. A refused write is
+`Bad_UserAccessDenied`.
 
 When a command fails the call is aborted (§6.2.4.3.11): it returns
 Uncertain, the failed elements have their Bad code, the commands that did
@@ -672,6 +674,9 @@ and mapped to the server's at load, also inside the PubSub structures (design
 Status then follows the readers and writers (§6.6.3). Every record ends
 the start accounted for: restored, completed (a RemovePending record,
 which needs no NodeId), or quarantined.
+A component record of v1.43.0 or earlier whose names have a `/` or a
+`%` is written under the key it has now, with the records that reference it,
+when the store is opened.
 
 **Quarantine** (design §4.7, C3-D10). A record that fails is neither
 restored nor deleted. `Quarantined` lists them (`QuarantinedEndpoint`:
@@ -798,7 +803,9 @@ SetStoredVariables, ClearStoredVariables and ListStoredVariables
 (§6.4.6.2: all three; the instance's own are served, the missing ones
 added with the Arguments of the ConfigurationDataFolderType). A Method
 covers the configuration Variables of its FunctionalEntity and its
-SubFunctionalEntities:
+SubFunctionalEntities. A Variable the caller may not write is stored and
+cleared as little as it is written: its result is the status of the refused
+write (library interpretation: what is stored is written at the next start):
 
 - SetStoredVariables (§6.4.6.3) stores the current values of its
   Variables in one Apply. Per Variable: `Bad_InvalidArgument` when it is
@@ -1718,10 +1725,18 @@ not list, an endpoint record of no set, an intent of no run of its set, a
 set change of no set-change run, a key outside the record layout — is
 reported in `StoreStatus().Failed`, kept, and blocks what it could be
 about: its set (`Recovery.Blocked`, the set in Error, every operation on
-it but a close refused), or every set when it names none
+it refused, a close included), or every set when it names none
 (`StoreStatus().BlockedAll`). Counters that do not decode or are below a
 record make the store read-only (`StoreStatus().ReadOnly`): every write is
 refused.
+What is written is checked first (library interpretation): an intent that a
+load would refuse is not written and its call is not sent; an endpoint record
+that it would refuse for what was read from the endpoint or its server is
+written `Unresolved`, without its parameter and the identity of the server;
+when that is not enough, nothing of the step is written, as when the write
+fails. A NodeId in a namespace whose URI is empty is kept with its index. A
+CleanupTimeout that is not a number is refused in a configuration; one that an
+endpoint has makes its record `Unresolved` when it is verified.
 
 **Restart** (design §6.4, decision C3-D9). `New` loads the sets with their
 Versions and every endpoint record as `Unverified`: whatever class it was
@@ -1896,6 +1911,13 @@ that session was dialed by an earlier run and the read fails (the server
 restarted while it was idle), the read is made once more on a new session
 before anything is sent. A call is never repeated (C3-D13).
 
+**Namespaces.** The NodeIds of the records of a set are those of the
+NamespaceArray they were made with. The first session of a run on a server maps
+those of the endpoints it may close to the NamespaceArray read there, by
+namespace URI, and the Monitor reads a Status where the endpoint is now. A
+record that cannot be mapped (a namespace that is gone, that has no URI, or two
+records that would be one) becomes Unverified and nothing is sent for it.
+
 **Incarnation before every change** (§6.5, §6.6.2 Table 74). Before the
 close-first or the adoption of an establish, and before a
 CloseConnections or EnableCommunicationCmd of a recorded endpoint, the
@@ -1907,8 +1929,16 @@ endpoint under the same Name and NodeId): the record becomes Unresolved;
 evidence that cannot be read makes it Unverified. Either way the endpoint
 is not closed, adopted or enabled, by that step, a rollback
 (RollbackOnError TRUE) or a later run, until it is proven or settled, and
-its Connection fails with `Bad_InvalidState`. An endpoint that is gone is
-closed as before (nothing is changed there). Not being adoptable is not a
+its Connection fails with `Bad_InvalidState`. A record without a CreationTime
+is decided by the ConnectionManagerApplicationUri, and that of a preconfigured
+endpoint, with a CreationTime or not, by its RelatedEndpoint too. When these
+cannot be read (or the identity of the server, for a record without a
+CreationTime) the step sends nothing and fails with `Bad_InvalidState`; the
+record keeps its class, and a close of it is pending. With a Store the server
+must also show the ApplicationUri the record was made with, authenticated when
+it was then (library interpretation; the certificate may have been renewed): a
+record of another server becomes Unresolved. An endpoint that
+is gone is closed as before (nothing is changed there). Not being adoptable is not a
 reason to close: only a proven endpoint whose configuration differs is
 closed and created again.
 
@@ -1984,7 +2014,13 @@ NodeIds of its own.
   read-only, changed with the configuration of the set. No clause restricts
   who reads them, so (library interpretation) the properties of a
   SecurityGroup and of a push target are shown with their keys and null
-  values: what they hold is vendor-specific and may be a secret.
+  values: what they hold is vendor-specific and may be a secret. The file
+  ConnectionManagerConfiguration has the values for a caller that may write it;
+  another caller reads every property array of the sets (SksProperties,
+  ServerProperties, ConnectionProperties, EndpointProperties and the others,
+  those of a PubSubConfiguration included) with its keys and null values. The
+  Properties of a FieldMetaData describe the field of a DataSet and are not
+  left out.
 - A MessageSecurityMode is shown as an Int32 (Part 6 §5.2.4).
 - A NodeIdentifier is shown as the PortableNodeIdentifier the NodeSet
   gives the Variable (CM DataType 3012): its namespace indexes are mapped
@@ -2160,7 +2196,8 @@ the authorizer (F.3.2); other modes are `Bad_InvalidArgument`. There is
 one writer, and no reader beside it: an Open for writing beside another
 handle is `Bad_NotWritable`, an Open for reading beside the writer
 `Bad_NotReadable` (OPC 10000-20 §4.2.2; `Bad_InvalidState` before
-v1.43.0). Handles belong to their session
+v1.43.0). At most 32 handles are open at once, the next Open is
+`Bad_TooManyOperations`. Handles belong to their session
 (OPC 10000-20 §4.2.1): they go when it ends, so a writer that went away
 does not block the next. CloseAndUpdate (F.3.3, Tables F.39 to
 F.41) closes the written file and applies its sets, one operation per Body

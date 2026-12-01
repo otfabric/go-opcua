@@ -714,6 +714,9 @@ type SecureChannel struct {
 	// it for every OpenSecureChannel message it receives, solicited or
 	// not: both go through opening() and setOpening().
 
+	// opener is nil before the first chunk of a server channel. Only the
+	// receive loop uses it.
+
 	// errorCh receive dispatcher errors
 
 	// required for the server channel
@@ -884,6 +887,14 @@ func (s *SecureChannel) IsJSON() bool
 ```
 
 IsJSON reports whether the channel sends its messages in the JSON encoding (NewHTTPSJSONChannel, NewWebSocketJSONChannel).
+
+#### func (SecureChannel) IsWebSocket
+
+```go
+func (s *SecureChannel) IsWebSocket() bool
+```
+
+IsWebSocket reports whether the connection of the channel is a WebSocket (opc.wss with opcua+uacp).
 
 #### func (SecureChannel) IsWebSocketJSON
 

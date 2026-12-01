@@ -91,13 +91,30 @@ func (s *Server) newRoleFacts(sc *uasc.SecureChannel, sess *session, identity ua
 			f.appURI = c.URIs[0].String()
 		}
 	}
+	// The URL is the client's, the transport that of the channel.
 	key := endpointURLKey(sess.obs.snapshot().EndpointURL)
 	for _, ep := range s.Endpoints() {
-		if endpointURLKey(ep.EndpointURL) == key && ep.SecurityPolicyURI == policy && ep.SecurityMode == mode {
+		if endpointURLKey(ep.EndpointURL) == key && ep.SecurityPolicyURI == policy && ep.SecurityMode == mode &&
+			s.channelHas(sc, ep.TransportProfileURI) {
 			f.endpoints = append(f.endpoints, ep)
 		}
 	}
 	return f
+}
+
+// channelHas reports whether profile is the transport of sc. The encodings of
+// opc.https share their channels.
+func (s *Server) channelHas(sc *uasc.SecureChannel, profile string) bool {
+	switch profile {
+	case ua.TransportProfileHTTPS, ua.TransportProfileHTTPSJSON:
+		return s.hs != nil && s.hs.vc.has(sc)
+	case ua.TransportProfileWSSJSON:
+		return s.wj != nil && s.wj.vc.has(sc)
+	}
+	if s.isVirtualChannel(sc) {
+		return false
+	}
+	return (sc != nil && sc.IsWebSocket()) == (profile == ua.TransportProfileWSS)
 }
 
 // trustedClient reports whether the session was authenticated with a trusted

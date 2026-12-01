@@ -10,6 +10,7 @@ import (
 
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/dynlimit"
 )
 
 // This file decodes and encodes, in the OPC UA Binary DataEncoding, the
@@ -34,6 +35,10 @@ type DynamicTypes struct {
 	mu        sync.RWMutex
 	types     map[string]*DynamicType // by DataType NodeId
 	encodings map[string]*DynamicType // by DefaultEncodingId
+	// sizes are the results of minSize, and changes how often Add changed
+	// the set.
+	sizes   map[*DynamicType]int
+	changes int
 }
 
 // NewDynamicTypes returns an empty set.
@@ -110,6 +115,8 @@ func (s *DynamicTypes) Add(t *DynamicType) error {
 		}
 	}
 	s.types[key] = t
+	s.sizes = nil
+	s.changes++
 	if sd := t.structure(); sd != nil && !nullNodeID(sd.DefaultEncodingID) {
 		s.encodings[sd.DefaultEncodingID.String()] = t
 	}
@@ -195,7 +202,56 @@ func (s *DynamicTypes) New(dataTypeID *NodeID) (*DynamicStructure, error) {
 // that has a Value. An ExtensionObject of a type the set does not have, or
 // whose body does not match the definition, is left as it is and the
 // error says why: StatusBadDataTypeIDUnknown or StatusBadDecodingError.
+//
+// The fields of the Structures that a body holds are bounded by its length and
+// 2^20 more; the error is StatusBadEncodingLimitsExceeded beyond. Structures
+// that are nested deeper than MaxBinaryNestingDepth are refused as well, but
+// for those in ExtensionObjects, which stay undecoded. These are limits of
+// this library.
 func (s *DynamicTypes) DecodeExtensionObject(eo *ExtensionObject) error {
+	left := maxDynamicFields
+	return s.decodeWithin(eo, &left)
+}
+
+// decodeWithin is DecodeExtensionObject with left, the fields that may be
+// decoded beyond those that the length of the body allows.
+func (s *DynamicTypes) decodeWithin(eo *ExtensionObject, left *int) error {
+	if body, ok := UndecodedBody(eo); ok {
+		*left += len(body)
+	}
+	return (&dynDecoder{s: s, left: left}).extensionObject(eo, 1)
+}
+
+func init() {
+	dynlimit.Fields = maxDynamicFields
+	dynlimit.Decode = func(types, eo any, left *int) error {
+		return types.(*DynamicTypes).decodeWithin(eo.(*ExtensionObject), left)
+	}
+}
+
+// maxDynamicFields is how many fields of Structures may be decoded beyond the
+// bytes of the input, against definitions with fields that take no bytes.
+const maxDynamicFields = 1 << 20
+
+// dynDecoder decodes bodies with the set s.
+type dynDecoder struct {
+	s    *DynamicTypes
+	left *int
+}
+
+// take counts n fields.
+func (dec *dynDecoder) take(n int) error {
+	if *dec.left < n {
+		*dec.left = 0
+		return fmt.Errorf("ua: binary: too many fields for the length of the input: %w", StatusBadEncodingLimitsExceeded)
+	}
+	*dec.left -= n
+	return nil
+}
+
+// extensionObject decodes the body of eo, a Structure at depth.
+func (dec *dynDecoder) extensionObject(eo *ExtensionObject, depth int) error {
+	s := dec.s
 	body, ok := UndecodedBody(eo)
 	if !ok {
 		return nil
@@ -210,7 +266,7 @@ func (s *DynamicTypes) DecodeExtensionObject(eo *ExtensionObject) error {
 	if t == nil {
 		return fmt.Errorf("ua: no DataType for encoding %s: %w", eo.TypeID.NodeID, StatusBadDataTypeIDUnknown)
 	}
-	v, n, err := s.decodeStructure(t, body, 1)
+	v, n, err := dec.decodeStructure(t, body, depth)
 	if err != nil {
 		var sc StatusCode
 		if !errors.As(err, &sc) {
@@ -513,10 +569,10 @@ var (
 	extensionObjectType  = reflect.TypeOf(new(ExtensionObject))
 )
 
-// minSize returns the fewest bytes a value of the codec takes, which bounds
-// the length of an array the input can hold. depth stops a definition that
-// contains itself.
-func (s *DynamicTypes) minSize(c fieldCodec, depth int) int {
+// minSize returns the fewest bytes a value of the codec takes, or fewer, which
+// bounds the length of an array the input can hold. What a definition that
+// contains itself repeats counts nothing.
+func (s *DynamicTypes) minSize(c fieldCodec) int {
 	switch c.kind {
 	case codecBuiltIn:
 		return builtInMinSize[c.builtIn]
@@ -529,25 +585,54 @@ func (s *DynamicTypes) minSize(c fieldCodec, depth int) int {
 		return 1
 	case codecDynamic:
 	}
-	sd := c.dyn.structure()
+	s.mu.RLock()
+	n, ok := s.sizes[c.dyn]
+	changes := s.changes
+	s.mu.RUnlock()
+	if ok {
+		return n
+	}
+	sizes := map[*DynamicType]int{}
+	n = s.structureMinSize(c.dyn, sizes)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.changes == changes {
+		if s.sizes == nil {
+			s.sizes = map[*DynamicType]int{}
+		}
+		s.sizes[c.dyn] = n
+	}
+	return n
+}
+
+// structureMinSize is minSize of the Structure t. sizes holds those of the
+// other Structures looked at: each is looked at once.
+func (s *DynamicTypes) structureMinSize(t *DynamicType, sizes map[*DynamicType]int) int {
+	sd := t.structure()
 	if sd.StructureType != StructureTypeStructure && sd.StructureType != StructureTypeStructureWithSubtypedValues {
 		return 4 // the EncodingMask or the SwitchField
 	}
-	if depth > 8 {
-		return 0
+	if n, ok := sizes[t]; ok {
+		return n
 	}
+	sizes[t] = 0
 	n := 0
 	for _, f := range sd.Fields {
-		if f.ValueRank != valueRankScalar {
-			n += 4
-			continue
+		size := 4 // the length of an array
+		if f.ValueRank == valueRankScalar {
+			fc, err := s.codecOf(f.DataType, subtyped(sd) && f.IsOptional)
+			switch {
+			case err != nil:
+				size = 0
+			case fc.kind == codecDynamic:
+				size = s.structureMinSize(fc.dyn, sizes)
+			default:
+				size = s.minSize(fc)
+			}
 		}
-		fc, err := s.codecOf(f.DataType, subtyped(sd) && f.IsOptional)
-		if err != nil {
-			continue
-		}
-		n += s.minSize(fc, depth+1)
+		n = min(n+size, math.MaxInt32)
 	}
+	sizes[t] = n
 	return n
 }
 
@@ -567,12 +652,15 @@ var builtInMinSize = map[TypeID]int{
 // decodeStructure decodes a value of the Structure t from b and returns it
 // with the number of bytes it took. depth is the nesting level of the
 // value (see MaxBinaryNestingDepth).
-func (s *DynamicTypes) decodeStructure(t *DynamicType, b []byte, depth int) (*DynamicStructure, int, error) {
+func (dec *dynDecoder) decodeStructure(t *DynamicType, b []byte, depth int) (*DynamicStructure, int, error) {
 	if depth > MaxBinaryNestingDepth {
 		return nil, 0, fmt.Errorf("ua: binary: nesting exceeds %d levels: %w", MaxBinaryNestingDepth, StatusBadEncodingLimitsExceeded)
 	}
 	sd := t.structure()
-	d := &DynamicStructure{Type: t, Fields: make([]any, len(sd.Fields)), types: s}
+	if err := dec.take(1 + len(sd.Fields)); err != nil {
+		return nil, 0, err
+	}
+	d := &DynamicStructure{Type: t, Fields: make([]any, len(sd.Fields)), types: dec.s}
 	pos := 0
 	readUint32 := func() (uint32, error) {
 		if len(b)-pos < 4 {
@@ -584,7 +672,7 @@ func (s *DynamicTypes) decodeStructure(t *DynamicType, b []byte, depth int) (*Dy
 	}
 	field := func(i int) error {
 		f := sd.Fields[i]
-		v, n, err := s.decodeField(f, subtyped(sd) && f.IsOptional, b[pos:], depth)
+		v, n, err := dec.decodeField(f, subtyped(sd) && f.IsOptional, b[pos:], depth)
 		if err != nil {
 			return fmt.Errorf("ua: %s.%s: %w", t.Name, f.Name, err)
 		}
@@ -650,20 +738,20 @@ func (s *DynamicTypes) decodeStructure(t *DynamicType, b []byte, depth int) (*Dy
 }
 
 // decodeField decodes the value of the field f from b.
-func (s *DynamicTypes) decodeField(f *StructureField, allowSubTypes bool, b []byte, depth int) (any, int, error) {
-	c, err := s.codecOf(f.DataType, allowSubTypes)
+func (dec *dynDecoder) decodeField(f *StructureField, allowSubTypes bool, b []byte, depth int) (any, int, error) {
+	c, err := dec.s.codecOf(f.DataType, allowSubTypes)
 	if err != nil {
 		return nil, 0, err
 	}
 	switch f.ValueRank {
 	case valueRankScalar:
-		return s.decodeValue(c, b, depth)
+		return dec.decodeValue(c, b, depth)
 	case 1:
 		n, pos, err := readLength(b)
 		if err != nil || n < 0 {
 			return nil, pos, err // a null array
 		}
-		v, m, err := s.decodeValues(c, int(n), b[pos:], depth)
+		v, m, err := dec.decodeValues(c, int(n), b[pos:], depth)
 		return v, pos + m, err
 	}
 	// "When a multi-dimensional Array is a field of a Structure ... it
@@ -684,17 +772,17 @@ func (s *DynamicTypes) decodeField(f *StructureField, allowSubTypes bool, b []by
 		return nil, pos, fmt.Errorf("%d dimensions for ValueRank %d: %w", len(dims), f.ValueRank, StatusBadDecodingError)
 	}
 	total := int64(1)
-	for _, d := range dims {
-		if d <= 0 {
+	for _, n := range dims {
+		if n <= 0 {
 			total = 0
 			break
 		}
-		total *= int64(d)
+		total *= int64(n)
 		if total > math.MaxInt32 {
 			return nil, pos, fmt.Errorf("%w: a matrix of %v", errors.ErrArrayTooLarge, dims)
 		}
 	}
-	v, m, err := s.decodeValues(c, int(total), b[pos:], depth)
+	v, m, err := dec.decodeValues(c, int(total), b[pos:], depth)
 	if err != nil {
 		return nil, pos + m, err
 	}
@@ -716,18 +804,20 @@ func readLength(b []byte) (int32, int, error) {
 // decodeValues decodes n values of the codec into a slice. The length is
 // the sender's claim: it is checked against the input before the slice is
 // allocated, every value taking at least minSize bytes.
-func (s *DynamicTypes) decodeValues(c fieldCodec, n int, b []byte, depth int) (any, int, error) {
-	if min := s.minSize(c, 0); min > 0 {
+func (dec *dynDecoder) decodeValues(c fieldCodec, n int, b []byte, depth int) (any, int, error) {
+	if min := dec.s.minSize(c); min > 0 {
 		if n > len(b)/min {
 			return nil, 0, fmt.Errorf("%w: %d elements, %d bytes of input", errors.ErrArrayTooLarge, n, len(b))
 		}
 	} else if n > MaxVariantArrayLength {
 		return nil, 0, fmt.Errorf("%w: %d elements", errors.ErrArrayTooLarge, n)
+	} else if err := dec.take(n); err != nil {
+		return nil, 0, err
 	}
 	out := reflect.MakeSlice(reflect.SliceOf(c.valueType()), n, n)
 	pos := 0
 	for i := range n {
-		v, m, err := s.decodeValue(c, b[pos:], depth)
+		v, m, err := dec.decodeValue(c, b[pos:], depth)
 		if err != nil {
 			return nil, pos, err
 		}
@@ -740,10 +830,10 @@ func (s *DynamicTypes) decodeValues(c fieldCodec, n int, b []byte, depth int) (a
 }
 
 // decodeValue decodes one value of the codec from b.
-func (s *DynamicTypes) decodeValue(c fieldCodec, b []byte, depth int) (any, int, error) {
+func (dec *dynDecoder) decodeValue(c fieldCodec, b []byte, depth int) (any, int, error) {
 	switch c.kind {
 	case codecDynamic:
-		return s.decodeStructure(c.dyn, b, depth+1)
+		return dec.decodeStructure(c.dyn, b, depth+1)
 	case codecBuiltIn:
 		t := variantTypeIDToType[c.builtIn]
 		v := reflect.New(t).Elem()
@@ -759,7 +849,7 @@ func (s *DynamicTypes) decodeValue(c fieldCodec, b []byte, depth int) (any, int,
 			// stays undecoded keeps its body as a []byte Value, as the
 			// JSON and XML decoders keep it: the documented value of
 			// such a field.
-			if s.DecodeExtensionObject(eo) != nil && eo.Value == nil && eo.RawBody != nil {
+			if dec.extensionObject(eo, depth+1) != nil && eo.Value == nil && eo.RawBody != nil {
 				eo.Value, eo.RawBody = eo.RawBody, nil
 			}
 		}

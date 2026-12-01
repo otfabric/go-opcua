@@ -492,6 +492,20 @@ func (e *TooLargeError) Error() string {
 
 func (e *TooLargeError) Unwrap() error { return ErrTooLarge }
 
+// UserPropertiesError is the error of a PUBLISH with more than
+// [MaxUserProperties] User Properties, which has been read: the stream is still
+// usable. It wraps ErrProtocol and has what acknowledges the PUBLISH.
+type UserPropertiesError struct {
+	QoS      byte
+	PacketID uint16 // 0 with QoS 0
+}
+
+func (e *UserPropertiesError) Error() string {
+	return fmt.Sprintf("%v: PUBLISH with more than %d user properties", ErrProtocol, MaxUserProperties)
+}
+
+func (e *UserPropertiesError) Unwrap() error { return ErrProtocol }
+
 // skip discards the body of a packet above the limit, reading the packet
 // identifier of a PUBLISH with QoS 1 or 2 on the way (§3.3.2).
 func skip(r *bufio.Reader, h byte, n, max int) error {
@@ -572,6 +586,8 @@ func readVarint(r io.ByteReader) (int, error) {
 type reader struct {
 	b   []byte
 	err error
+	// tooManyUser is set for a PUBLISH with more than MaxUserProperties.
+	tooManyUser bool
 }
 
 func (r *reader) u8() byte {
@@ -734,6 +750,9 @@ func DecodeVersion(header byte, body []byte, version byte) (Packet, error) {
 		}
 		if r.err == nil && !ValidTopicName(pub.Topic) && (!v5 || pub.Topic != "" || pub.Props.TopicAlias == nil) {
 			return nil, protoErr("invalid topic name %q", pub.Topic)
+		}
+		if r.err == nil && r.tooManyUser {
+			return nil, &UserPropertiesError{QoS: pub.QoS, PacketID: pub.PacketID}
 		}
 		pub.Payload = r.b
 		r.b = nil

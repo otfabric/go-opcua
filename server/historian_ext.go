@@ -300,26 +300,33 @@ func (h *Historian) DeleteAtTime(nodeID *ua.NodeID, reqTimes []time.Time) *ua.Hi
 		return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}
 	}
 
+	// The times, true once an entry was deleted.
+	found := make(map[timeKey]bool, len(reqTimes))
+	for _, ts := range reqTimes {
+		found[keyOfTime(ts)] = false
+	}
+	at := func(s *ua.DataValue) bool {
+		k := keyOfTime(s.SourceTimestamp)
+		_, deleted := found[k]
+		if deleted {
+			found[k] = true
+		}
+		return deleted
+	}
+	if mods := h.modifications[nodeKey]; mods != nil {
+		h.modifications[nodeKey] = slices.DeleteFunc(mods, func(m historyModification) bool { return at(m.value) })
+	}
+	for _, stored := range []*nodeHistory{nh, h.annotations[nodeKey]} {
+		if stored != nil {
+			stored.samples = slices.DeleteFunc(stored.samples, at)
+		}
+	}
 	ops := make([]ua.StatusCode, len(reqTimes))
 	for i, ts := range reqTimes {
-		at := func(s *ua.DataValue) bool { return s.SourceTimestamp.Equal(ts) }
-		mods := h.modifications[nodeKey]
-		left := slices.DeleteFunc(mods, func(m historyModification) bool { return at(m.value) })
-		found := len(left) < len(mods)
-		if found {
-			h.modifications[nodeKey] = left
-		}
-		for _, stored := range []*nodeHistory{nh, h.annotations[nodeKey]} {
-			if stored == nil {
-				continue
-			}
-			n := len(stored.samples)
-			stored.samples = slices.DeleteFunc(stored.samples, at)
-			found = found || len(stored.samples) < n
-		}
-		ops[i] = ua.StatusOK
-		if !found {
-			ops[i] = ua.StatusBadNoEntryExists
+		ops[i] = ua.StatusBadNoEntryExists
+		if k := keyOfTime(ts); found[k] {
+			// A time given again has no entry any more.
+			ops[i], found[k] = ua.StatusOK, false
 		}
 	}
 	return &ua.HistoryUpdateResult{StatusCode: ua.StatusOK, OperationResults: ops}
@@ -391,6 +398,14 @@ func (h *Historian) aggregateConfigLocked(nodeID *ua.NodeID) aggregate.Config {
 	}
 	return aggregate.DefaultConfig()
 }
+
+// timeKey is an instant as the key of a map.
+type timeKey struct {
+	sec  int64
+	nsec int
+}
+
+func keyOfTime(t time.Time) timeKey { return timeKey{t.Unix(), t.Nanosecond()} }
 
 func findSampleIndex(samples []*ua.DataValue, ts time.Time) int {
 	for i, s := range samples {

@@ -138,6 +138,12 @@ func (p *peer) handshake(open *amqp.Open) {
 // dialPeer connects a client to p, which runs the handshake.
 func dialPeer(t *testing.T, p *peer, opts amqp.Options) *amqp.Client {
 	t.Helper()
+	return dialPeerOpen(t, p, opts, nil)
+}
+
+// dialPeerOpen is dialPeer with the open frame of p.
+func dialPeerOpen(t *testing.T, p *peer, opts amqp.Options, open *amqp.Open) *amqp.Client {
+	t.Helper()
 	opts.Server = p.url()
 	if opts.MinReconnectDelay == 0 {
 		opts.MinReconnectDelay = time.Millisecond
@@ -154,7 +160,7 @@ func dialPeer(t *testing.T, p *peer, opts amqp.Options) *amqp.Client {
 		c, err := amqp.Dial(ctx, opts)
 		ch <- res{c, err}
 	}()
-	p.handshake(nil)
+	p.handshake(open)
 	r := <-ch
 	require.NoError(t, r.err)
 	cleanup.Register(t, func() { _ = r.c.Close() })

@@ -121,6 +121,12 @@ type networkRecord struct {
 	// for, selfOwner for the server itself and empty for a server that was
 	// discovered with mDNS.
 	owner string
+	// found and foundCaps are the discovery URL and the capabilities found with
+	// mDNS. silent tells that the registered server owner announces the name
+	// itself, with these.
+	found     string
+	foundCaps []string
+	silent    bool
 }
 
 const selfOwner = "\x00self"
@@ -225,6 +231,19 @@ func hostLabel(host string) string {
 	return host
 }
 
+// sameServerURL reports whether a discovery URL found with mDNS is of the port
+// port of the host with the SRV target target.
+func sameServerURL(found, target string, port uint16) bool {
+	host, p, _ := splitDiscoveryURL(found)
+	return p == port && host != "" && strings.EqualFold(strings.TrimSuffix(host, "."), strings.TrimSuffix(target, "."))
+}
+
+// announcedByItself reports whether the server uri, with the SRV target and the
+// port given, announces the name of the row itself.
+func (r *networkRecord) announcedByItself(uri, target string, port uint16) bool {
+	return (r.owner == "" || r.silent && r.owner == uri) && sameServerURL(r.found, target, port)
+}
+
 // instanceName builds the mDNS service instance name "<name>-<host>" the way
 // open62541 does: the host part gives way if both do not fit the 63 bytes of
 // a DNS label.
@@ -271,6 +290,9 @@ func txtRecord(path string, caps []string) []string {
 func (d *discoveryManager) putRecordLocked(name, owner, discoveryURL string, caps []string) {
 	key := strings.ToLower(name)
 	if r := d.byName[key]; r != nil {
+		if owner == "" && (r.owner == "" || r.silent) {
+			r.found, r.foundCaps = discoveryURL, slices.Clone(caps)
+		}
 		// A discovered server cannot take over a row the discovery server
 		// itself vouches for.
 		if r.owner != "" && owner == "" {
@@ -287,6 +309,9 @@ func (d *discoveryManager) putRecordLocked(name, owner, discoveryURL string, cap
 		DiscoveryURL:       discoveryURL,
 		ServerCapabilities: slices.Clone(caps),
 	}}
+	if owner == "" {
+		r.found, r.foundCaps = discoveryURL, r.rec.ServerCapabilities
+	}
 	d.nextID++
 	if d.nextID == 0 {
 		// The counter wrapped around: clients must start over.
@@ -297,12 +322,18 @@ func (d *discoveryManager) putRecordLocked(name, owner, discoveryURL string, cap
 }
 
 // dropRecordLocked removes the row of an instance if it belongs to owner. It
-// reports whether it did.
+// reports whether it did. A row that owner announces itself is that of a
+// discovered server again.
 func (d *discoveryManager) dropRecordLocked(name, owner string) bool {
 	key := strings.ToLower(name)
 	r := d.byName[key]
 	if r == nil || r.owner != owner {
 		return false
+	}
+	if r.silent {
+		r.owner, r.silent = "", false
+		r.rec.DiscoveryURL, r.rec.ServerCapabilities = r.found, r.foundCaps
+		return true
 	}
 	delete(d.byName, key)
 	if i := slices.Index(d.records, r); i >= 0 {
@@ -346,6 +377,14 @@ func (d *discoveryManager) onNetworkEvent(e mdns.Event) {
 		d.annMu.Lock()
 		defer d.annMu.Unlock()
 		d.mu.Lock()
+		if r := d.byName[strings.ToLower(e.Instance.Name)]; r != nil && r.silent {
+			// The registered server does not announce the name any more.
+			reg := d.servers[r.owner]
+			r.found, r.foundCaps, r.silent = "", nil, false
+			d.mu.Unlock()
+			d.announce(reg, reg)
+			return
+		}
 		dropped := d.dropRecordLocked(e.Instance.Name, "")
 		d.mu.Unlock()
 		if dropped {
@@ -380,6 +419,10 @@ func (d *discoveryManager) announce(old, r *registration) {
 	if len(caps) == 0 {
 		caps = []string{"NA"}
 	}
+	var before map[string]string
+	if old != nil {
+		before = old.announced
+	}
 	announced := map[string]string{}
 	skipped := map[string]bool{}
 	for _, raw := range r.server.DiscoveryURLs {
@@ -404,8 +447,18 @@ func (d *discoveryManager) announce(old, r *registration) {
 
 		d.mu.Lock()
 		row := d.byName[strings.ToLower(instance)]
-		taken := row != nil && row.owner != uri
-		selfAnnounced := taken && row.owner == ""
+		selfAnnounced := row != nil && row.announcedByItself(uri, target, port)
+		foreign := row != nil && row.owner == "" && !selfAnnounced
+		taken := row != nil && row.owner != uri && row.owner != ""
+		if selfAnnounced {
+			// A second responder for the same records would only be in its
+			// way. The URL is the one that it registered.
+			d.putRecordLocked(instance, uri, raw, caps)
+			row.silent = true
+			announced[instance] = ""
+		} else if row != nil && row.silent && row.owner == uri {
+			row.silent = false
+		}
 		if taken {
 			// Remembered so that the name is taken over when it becomes
 			// free (handOver). annMu keeps the row from going away
@@ -414,8 +467,6 @@ func (d *discoveryManager) announce(old, r *registration) {
 		}
 		d.mu.Unlock()
 		if selfAnnounced {
-			// The server announces itself under this name: a second
-			// responder for the same records would only be in its way.
 			continue
 		}
 		if taken {
@@ -423,8 +474,14 @@ func (d *discoveryManager) announce(old, r *registration) {
 				"server_uri", uri, "instance", instance)
 			continue
 		}
+		if foreign {
+			// An announcement is not authenticated; it does not hide the
+			// server that registered.
+			d.srv.cfg.logger.Warn("the instance name of a registered server was announced by another host with mDNS",
+				"server_uri", uri, "instance", instance)
+		}
 		// A renewal that changes nothing is not announced again.
-		if old == nil || old.announced[instance] != signature {
+		if before[instance] != signature {
 			if err := node.Register(svc); err != nil {
 				d.srv.cfg.logger.Warn("registered server not announced with mDNS", "server_uri", uri, "error", err)
 				continue
@@ -441,11 +498,9 @@ func (d *discoveryManager) announce(old, r *registration) {
 	r.skipped = skipped
 	current := d.servers[uri] == r
 	d.mu.Unlock()
-	if old != nil {
-		for instance := range old.announced {
-			if _, keep := announced[instance]; !keep {
-				d.withdrawInstance(node, instance, uri)
-			}
+	for instance := range before {
+		if _, keep := announced[instance]; !keep {
+			d.withdrawInstance(node, instance, uri)
 		}
 	}
 	if !current {

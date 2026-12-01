@@ -293,8 +293,10 @@ type serverConfig struct {
 	logger *slog.Logger
 
 	// wss and https are the WebSocket and HTTPS transports (transport.go).
-	wss   transportConfig
-	https transportConfig
+	wss transportConfig
+	// wssOrigins are those of WebSocketOrigins.
+	wssOrigins []string
+	https      transportConfig
 	// tlsConfig is the TLS configuration of both; nil means the RSA
 	// application instance certificate is the TLS certificate.
 	tlsConfig *tls.Config
@@ -1172,6 +1174,11 @@ func (s *Server) monitorConnections(ctx context.Context) {
 // happen here is waiting for a client, so the response is only queued on
 // the channel's writer.
 func (s *Server) handleRequest(ctx context.Context, in inbound) {
+	if in.w.waiting != nil && !in.w.waiting(in.reqID) {
+		// The HTTP request ended before its turn came.
+		in.w.park(in.reqID)
+		return
+	}
 	l := &later{srv: s, sc: in.sc, w: in.w, reqID: in.reqID}
 	rctx := context.WithValue(context.WithValue(ctx, secureChannelIDKey{}, in.secureChannelID), laterKey{}, l)
 	resp := s.serve(rctx, in.sc, in.reqID, in.req)
@@ -1182,7 +1189,7 @@ func (s *Server) handleRequest(ctx context.Context, in inbound) {
 			return
 		}
 		// answered later (Publish): the request is no longer in flight
-		in.w.release()
+		in.w.park(in.reqID)
 		return
 	}
 	if err := in.w.send(in.reqID, resp); err != nil {

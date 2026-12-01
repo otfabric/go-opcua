@@ -84,9 +84,21 @@ func TestUaTypeID(t *testing.T) {
 	}
 
 	// The DataSetMetaData has the Default Binary encoding only.
-	e := &encodings{types: []*ua.StructureDescription{description(2)}}
+	typed := func(types ...*ua.StructureDescription) *encodings {
+		return &encodings{x: newMetaDataIndex(&ua.DataSetMetaDataType{StructureDataTypes: types}, nil)}
+	}
+	e := typed(description(2))
 	require.Nil(t, e.EncodingOf(node(1), ua.ExtensionObjectXML))
 	require.Equal(t, node(2), e.EncodingOf(node(1), ua.ExtensionObjectBinary))
+
+	// The first description of a type that names the other NodeId.
+	e = typed(nil, &ua.StructureDescription{}, &ua.StructureDescription{StructureDefinition: &ua.StructureDefinition{}},
+		&ua.StructureDescription{DataTypeID: node(1), StructureDefinition: &ua.StructureDefinition{DefaultEncodingID: ua.NewTwoByteNodeID(0)}},
+		description(2), description(2))
+	require.Equal(t, node(2), e.EncodingOf(node(1), ua.ExtensionObjectBinary))
+	require.Equal(t, node(1), e.DataTypeOf(node(2)))
+	require.Nil(t, e.DataTypeOf(node(3)))
+	require.Nil(t, e.DataTypeOf(nil))
 
 	// The fields of an Action.
 	nm := actionRequest()

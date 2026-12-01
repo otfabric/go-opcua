@@ -3,8 +3,10 @@
 package transport
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
+	"net/http"
 	"net/url"
 	"strings"
 	"testing"
@@ -285,6 +287,32 @@ func awaitState(t *testing.T, states <-chan opcua.ConnState, want opcua.ConnStat
 			t.Fatalf("client did not reach state %s", want)
 		}
 	}
+}
+
+// TestTransportWSS_Origins opens WebSockets as a browser does, with the origin of
+// a page (RFC 6455 §10.2).
+func TestTransportWSS_Origins(t *testing.T) {
+	_, _, urls := transportServer(t, server.WebSocketOrigins("https://hmi.example.com"))
+	wss := urls[ua.TransportProfileWSS]
+	status := func(origin string) int {
+		c, err := tls.Dial("tcp", hostPort(t, wss), testutil.TLS(t).ClientConfig())
+		require.NoError(t, err)
+		defer func() { _ = c.Close() }()
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "https://"+hostPort(t, wss)+"/", nil)
+		require.NoError(t, err)
+		for k, v := range map[string]string{"Upgrade": "websocket", "Connection": "Upgrade", "Sec-WebSocket-Version": "13",
+			"Sec-WebSocket-Key": "AQIDBAUGBwgJCgsMDQ4PEA==", "Sec-WebSocket-Protocol": uacp.WebSocketSubprotocol, "Origin": origin} {
+			req.Header.Set(k, v)
+		}
+		require.NoError(t, req.Write(c))
+		resp, err := http.ReadResponse(bufio.NewReader(c), req)
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+	require.Equal(t, http.StatusForbidden, status("https://other.example.com"))
+	require.Equal(t, http.StatusSwitchingProtocols, status("https://hmi.example.com"))
+	require.Equal(t, http.StatusSwitchingProtocols, status("https://localhost"))
 }
 
 // TestTransportWSS_ServerStartErrors checks the configuration errors of the

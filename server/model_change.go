@@ -378,8 +378,9 @@ type attributeChange struct {
 }
 
 // attributeChange returns the change that setting id to val makes, nil if
-// none is reported. mu must be held.
-func (n *Node) attributeChange(id ua.AttributeID, val *ua.DataValue) *attributeChange {
+// none is reported. app is the applicationValue of the node if id is its Value. mu
+// must be held.
+func (n *Node) attributeChange(id ua.AttributeID, val, app *ua.DataValue) *attributeChange {
 	switch id {
 	case ua.AttributeIDValue:
 		semantic := hasAccessBit(n.getAttr(ua.AttributeIDAccessLevel), ua.AccessLevelTypeSemanticChange)
@@ -387,11 +388,7 @@ func (n *Node) attributeChange(id ua.AttributeID, val *ua.DataValue) *attributeC
 		if !semantic && !constant {
 			return nil
 		}
-		var cur *ua.DataValue
-		if n.val != nil {
-			cur = n.val()
-		}
-		if sameValue(cur, val) {
+		if sameValue(n.currentLocked(app), val) {
 			return nil
 		}
 		return &attributeChange{n: n, semantic: semantic, constant: constant}

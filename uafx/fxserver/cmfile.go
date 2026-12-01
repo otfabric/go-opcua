@@ -5,6 +5,8 @@ package fxserver
 import (
 	"context"
 	"math"
+	"reflect"
+	"strings"
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/methodargs"
@@ -38,6 +40,10 @@ var cmFileModes = []ua.OpenFileMode{ua.OpenFileModeRead, ua.OpenFileModeWrite | 
 // file holds configuration, not bulk data).
 const maxFileSize = 16 << 20
 
+// maxFileHandles is how many handles of the file are open at once, as for the
+// other files of the server; an Open beyond them is Bad_TooManyOperations.
+const maxFileHandles = 32
+
 func (c *ConnectionManager) addFile() (*cmFile, error) {
 	cmNS := c.ns.CM
 	b := c.builder(&c.nodes)
@@ -48,15 +54,17 @@ func (c *ConnectionManager) addFile() (*cmFile, error) {
 	c.srv.Node(c.id).AddRef(obj, server.RefTypeIDHasComponent, true)
 	file, err := c.srv.NewFile(server.FileConfig{
 		Backend: &server.SnapshotFile{
-			Content:      func(context.Context) ([]byte, error) { return c.fileContent() },
+			Content: func(ctx context.Context) ([]byte, error) {
+				return c.fileContent(c.authorize(ctx, CMRequest{Operation: CMFileWrite}) == ua.StatusOK)
+			},
 			MaxSize:      maxFileSize,
 			SizeExceeded: ua.StatusBadOutOfRange,
 		},
 		Writable: true,
 		Modes:    cmFileModes,
-		// No bound on a Read beyond its length, and on the handles.
+		// No bound on a Read beyond its length.
 		MaxByteStringLength: math.MaxInt32,
-		MaxHandles:          math.MaxInt,
+		MaxHandles:          maxFileHandles,
 		// A writer needs the CMAuthorizer (F.3.2).
 		Authorize: func(ctx context.Context, _ *server.MethodCaller, mode ua.OpenFileMode) ua.StatusCode {
 			if mode&ua.OpenFileModeWrite == 0 {
@@ -75,10 +83,7 @@ func (c *ConnectionManager) addFile() (*cmFile, error) {
 		get  func() any
 	}{
 		{"Size", id.UInt64, func() any {
-			b, err := c.fileContent()
-			if err != nil {
-				return uint64(0)
-			}
+			b, _ := c.fileContent(true) // 0 for one that has no encoding
 			return uint64(len(b))
 		}},
 		{"Writable", id.Boolean, func() any { return true }},
@@ -130,15 +135,53 @@ func (c *ConnectionManager) addFile() (*cmFile, error) {
 	return f, nil
 }
 
-// fileContent is the content of the file: the sets of the Manager (F.2).
-func (c *ConnectionManager) fileContent() ([]byte, error) {
+// fileContent is the content of the file: the sets of the Manager (F.2). Without
+// secrets the properties of the sets and of their members have null values, as
+// those of the SecurityGroups and push targets have in the Variables
+// (securityGroups); only a caller that may write the file, which replaces them,
+// gets the values (library interpretation).
+func (c *ConnectionManager) fileContent(secrets bool) ([]byte, error) {
 	var sets []*uafx.ConnectionConfigurationSetConf
 	for _, k := range c.m.Keys() {
 		if cfg, ok := c.m.Config(k); ok {
-			sets = append(sets, cfg.Conf())
+			conf := cfg.Conf()
+			if !secrets {
+				clearProperties(reflect.ValueOf(conf))
+			}
+			sets = append(sets, conf)
 		}
 	}
 	return fxcm.EncodeFile(sets)
+}
+
+// clearProperties replaces the values of the property arrays in v, those named
+// "...Properties" (keysOf). The Properties of a FieldMetaData describe
+// the field of a DataSet and stay.
+func clearProperties(v reflect.Value) {
+	switch v.Kind() {
+	case reflect.Pointer, reflect.Interface:
+		clearProperties(v.Elem())
+	case reflect.Slice:
+		for i := range v.Len() {
+			clearProperties(v.Index(i))
+		}
+	case reflect.Struct:
+		for i := range v.NumField() {
+			f := v.Field(i)
+			if !f.CanSet() {
+				continue
+			}
+			name := v.Type().Field(i).Name
+			if props, ok := f.Interface().([]*ua.KeyValuePair); ok {
+				if name != "Properties" && strings.HasSuffix(name, "Properties") {
+					f.Set(reflect.ValueOf(keysOf(props)))
+				}
+				continue
+			}
+			clearProperties(f)
+		}
+	default:
+	}
 }
 
 // method returns a Method of FileType of the file (OPC 10000-20 §4.2.2 to

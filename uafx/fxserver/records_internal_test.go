@@ -3,6 +3,7 @@
 package fxserver
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -123,6 +124,12 @@ func TestRecordKeys(t *testing.T) {
 	require.Empty(t, acOfKey("nokey"))
 	require.NotEqual(t, hashKey("ab", "c"), hashKey("a", "bc"), "parts are length-prefixed")
 	require.Equal(t, "Connection/C/G", componentPath(pubsub.KindConnection, "C", "G"))
+	require.NotEqual(t, componentPath(pubsub.KindReaderGroup, "Line/Cell", "1"), componentPath(pubsub.KindReaderGroup, "Line", "Cell/1"))
+	require.NotEqual(t, componentPath(pubsub.KindReaderGroup, "Line%2FCell", "1"), componentPath(pubsub.KindReaderGroup, "Line/Cell", "1"))
+	path := componentPath(pubsub.KindReaderGroup, "Line/Cell", "100%")
+	require.True(t, hasPath([]string{path}, path))
+	require.True(t, hasPath([]string{"ReaderGroup/Line/Cell/100%"}, path), "of a record of an earlier version")
+	require.False(t, hasPath([]string{"ReaderGroup/Line/Cell"}, path))
 }
 
 // TestRemap: every NodeId of a PubSub configuration, nested in
@@ -358,4 +365,82 @@ func TestLoadStoredCorrupt(t *testing.T) {
 	p := &persistence{vars: map[string]*storedVar{}}
 	p.loadStoredLocked("sv/x", []byte{recordFormat}, nil)
 	require.Empty(t, p.vars)
+}
+
+// TestRekeyed: the records of a version that did not escape the names of a
+// path are written under their keys, with those that reference them.
+func TestRekeyed(t *testing.T) {
+	t.Parallel()
+	key := func(path string) string { return "pc/" + componentKey(path) }
+	comp := func(refs []string, names ...string) []byte {
+		v, err := encodeComponent(&compRecord{Kind: uint8(pubsub.KindReaderGroup), Path: names, Refs: refs})
+		require.NoError(t, err)
+		return v
+	}
+	endpoint := func(keys, paths []string, reader, writer string) []byte {
+		v, err := encodeEndpoint(&epIdentity{Name: "E", Components: keys, Paths: paths}, &epBody{Reader: reader, Writer: writer})
+		require.NoError(t, err)
+		return v
+	}
+	quar := func(v []byte) []byte {
+		b, err := ua.Encode(&qRecord{Key: "ep/y", Reason: "r", Retryable: true, Value: v})
+		require.NoError(t, err)
+		return appendPart(nil, b)
+	}
+	const (
+		plain   = "ReaderGroup/Line/G"
+		slash   = "ReaderGroup/Line/Cell/G"     // of a version that did not escape
+		slashed = "ReaderGroup/Line%2FCell/G"   // its path, and that of percent in that version
+		percent = "ReaderGroup/Line%252FCell/G" // the path of percent
+		merged  = "ReaderGroup/M/%25"
+		old     = "ReaderGroup/M/%"
+		broken  = "ReaderGroup/B/%"
+		junked  = "ReaderGroup/B/%25"
+	)
+	noBody := func(k, p string) []byte {
+		ib, err := ua.Encode(&epIdentity{Name: "E", Components: []string{k}, Paths: []string{p}})
+		require.NoError(t, err)
+		return append(appendPart([]byte{recordFormat}, ib), 1, 2)
+	}
+	st := map[string][]byte{
+		key(plain):   comp(nil, "Line", "G"),
+		key(slash):   comp([]string{"ep/x"}, "Line/Cell", "G"),
+		key(slashed): comp([]string{"ep/z"}, "Line%2FCell", "G"),
+		key(old):     comp([]string{"ep/1", "ep/2"}, "M", "%"),
+		key(merged):  comp([]string{"ep/2", "ep/3"}, "M", "%"),
+		key(broken):  comp([]string{"ep/4"}, "B", "%"),
+		key(junked):  {1},
+		"pc/other":   comp(nil, "Not", "its key"),
+		"pc/junk":    {0},
+		"ep/x":       endpoint([]string{key(plain), key(slash)}, []string{plain, slash}, key(slash), key(plain)),
+		"ep/z":       endpoint([]string{key(slashed)}, nil, "", key(slashed)),
+		"ep/plain":   endpoint([]string{key(plain)}, []string{plain}, key(plain), ""),
+		"ep/body":    noBody(key(slash), slash),
+		"ep/junk":    {0},
+		"q/y":        quar(endpoint([]string{key(old)}, []string{old}, key(old), "")),
+		"q/plain":    quar(endpoint([]string{key(plain)}, []string{plain}, key(plain), "")),
+		"q/junk":     {0},
+	}
+	b := rekeyed(st)
+	want := map[string][]byte{
+		key(slashed): comp([]string{"ep/x"}, "Line/Cell", "G"),
+		key(percent): comp([]string{"ep/z"}, "Line%2FCell", "G"),
+		key(merged):  comp([]string{"ep/2", "ep/3", "ep/1"}, "M", "%"),
+		key(junked):  comp([]string{"ep/4"}, "B", "%"),
+		"ep/x":       endpoint([]string{key(plain), key(slashed)}, []string{plain, slashed}, key(slashed), key(plain)),
+		"ep/z":       endpoint([]string{key(percent)}, nil, "", key(percent)),
+		"ep/body":    noBody(key(slashed), slashed),
+		"q/y":        quar(endpoint([]string{key(merged)}, []string{merged}, key(merged), "")),
+	}
+	require.Equal(t, want, b.Puts)
+	gone := []string{key(slash), key(old), key(broken)}
+	slices.Sort(gone)
+	require.Equal(t, gone, b.Deletes)
+	for k, v := range b.Puts {
+		st[k] = v
+	}
+	for _, k := range b.Deletes {
+		delete(st, k)
+	}
+	require.True(t, rekeyed(st).Empty(), "once")
 }

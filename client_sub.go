@@ -1024,8 +1024,26 @@ func (c *Client) restorePendingAcks(acks []*ua.SubscriptionAcknowledgement) {
 		return
 	}
 	c.subMux.Lock()
-	c.pendingAcks = append(acks, c.pendingAcks...)
-	c.subMux.Unlock()
+	defer c.subMux.Unlock()
+	collected := c.pendingAcks
+	c.pendingAcks = acks
+	c.addAcksNeedsSubMuxLock(collected...)
+}
+
+// maxPendingAcks is how many acknowledgements wait for the next Publish request.
+const maxPendingAcks = 4096
+
+// addAcksNeedsSubMuxLock adds acknowledgements to the pending ones. Of more
+// than maxPendingAcks the oldest are dropped: the server keeps the messages of
+// these until it needs the room, as those of a client that does not acknowledge.
+func (c *Client) addAcksNeedsSubMuxLock(acks ...*ua.SubscriptionAcknowledgement) {
+	c.pendingAcks = append(c.pendingAcks, acks...)
+	if n := len(c.pendingAcks) - maxPendingAcks; n > 0 {
+		for _, ack := range c.pendingAcks[:n] {
+			delete(c.ackRetries, ack)
+		}
+		c.pendingAcks = c.pendingAcks[n:] // a request can still have the array
+	}
 }
 
 // subscriptionEnded reports whether a notification message carries a
@@ -1146,14 +1164,20 @@ func (c *Client) recoverBrokenSubscriptions(ctx context.Context) {
 	}
 }
 
+// maxAckRetries is how often an acknowledgement the server refused is sent again.
+const maxAckRetries = 3
+
 // handleAcksNeedsSubMuxLock handles the results of the acknowledgements sent
 // with a Publish request: "The size and order of the list matches the size
 // and order of the subscriptionAcknowledgements request parameter" (OPC
 // 10000-4 §5.14.5.2). An acknowledgement to try again goes back to the
-// pending ones.
+// pending ones, at most maxAckRetries times.
 func (c *Client) handleAcksNeedsSubMuxLock(sent []*ua.SubscriptionAcknowledgement, res []ua.StatusCode) {
 	if len(sent) != len(res) {
 		c.cfg.logger.Debug("publish: ACK result count mismatch", "got", len(res), "want", len(sent))
+		for _, ack := range sent {
+			delete(c.ackRetries, ack)
+		}
 		return
 	}
 
@@ -1170,12 +1194,21 @@ func (c *Client) handleAcksNeedsSubMuxLock(sent []*ua.SubscriptionAcknowledgemen
 		case ua.StatusBadSequenceNumberUnknown:
 			c.cfg.logger.Debug("publish: notification not on server anymore", "sub_id", ack.SubscriptionID, "seq_num", ack.SequenceNumber, "error", err)
 		default:
-			// otherwise, we try to ack again
+			// otherwise, we try to ack again, but not without end: a
+			// server that refuses them all would make every request
+			// larger than the one before
+			if c.ackRetries[ack] >= maxAckRetries {
+				c.cfg.logger.Debug("publish: giving up on ACK", "sub_id", ack.SubscriptionID, "seq_num", ack.SequenceNumber, "error", err)
+				break
+			}
+			c.ackRetries[ack]++
 			notAcked = append(notAcked, ack)
 			c.cfg.logger.Debug("publish: retrying ACK", "sub_id", ack.SubscriptionID, "seq_num", ack.SequenceNumber, "error", err)
+			continue
 		}
+		delete(c.ackRetries, ack)
 	}
-	c.pendingAcks = append(c.pendingAcks, notAcked...)
+	c.addAcksNeedsSubMuxLock(notAcked...)
 	c.cfg.logger.Debug("publish: not acked", "not_acked", notAcked)
 }
 
@@ -1201,7 +1234,7 @@ func (c *Client) handleNotificationNeedsSubMuxLock(sub *Subscription, res *ua.Pu
 
 	sub.lastSeq = res.NotificationMessage.SequenceNumber
 	sub.nextSeq = sub.lastSeq + 1
-	c.pendingAcks = append(c.pendingAcks, &ua.SubscriptionAcknowledgement{
+	c.addAcksNeedsSubMuxLock(&ua.SubscriptionAcknowledgement{
 		SubscriptionID: res.SubscriptionID,
 		SequenceNumber: res.NotificationMessage.SequenceNumber,
 	})

@@ -219,7 +219,9 @@ func TestSKSLocalE2E(t *testing.T) {
 	m := newManager(t, fxcm.Options{SecurityKeyServer: &fxcm.LocalSKS{KeyService: ks}})
 	one, err := m.Add(securedConf(t, "One", a, b, s.url))
 	require.NoError(t, err)
-	two, err := m.Add(securedConf(t, "Two", c, d, s.url))
+	confTwo := securedConf(t, "Two", c, d, s.url)
+	confTwo.SecurityKeyServer.Address += "/" // not used by a LocalSKS
+	two, err := m.Add(confTwo)
 	require.NoError(t, err)
 
 	res := process(t, m, uafx.ActionEstablishConnectionsEnabled, one.Key())

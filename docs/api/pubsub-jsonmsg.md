@@ -271,6 +271,10 @@ type DecodeOptions struct {
 	NamespaceArray []string
 	// Encodings is that of [EncodeOptions].
 	Encodings ua.DataTypeEncodings
+	// Indexes, if set, keeps the indexes of the DataSetMetaData for the next
+	// message: without it they are built for each message. It knows the
+	// DataSetMetaData by its address, which is not changed then.
+	Indexes *MetaDataIndexes
 
 	// DataSetWriterID is used for DataSetMessages that carry no
 	// DataSetWriterId (the subscriber knows the writer from the topic).
@@ -315,6 +319,32 @@ type EncodeOptions struct {
 ```
 
 EncodeOptions control the encoders.
+
+### type MetaDataIndexes
+
+```go
+type MetaDataIndexes struct {
+	// contains filtered or unexported fields
+}
+```
+
+MetaDataIndexes keeps the indexes of the fields, namespaces and DataTypes of the DataSetMetaData that messages are decoded with, for DecodeOptions.Indexes. It knows the DataSetMetaData by its address, and keeps it until [MetaDataIndexes.Forget](#func-metadataindexes-forget) or until it makes room for others: those that are kept have a bounded number of fields, namespaces and DataTypes together. It is safe for concurrent use.
+
+#### func NewMetaDataIndexes
+
+```go
+func NewMetaDataIndexes() *MetaDataIndexes
+```
+
+NewMetaDataIndexes returns an empty MetaDataIndexes.
+
+#### func (MetaDataIndexes) Forget
+
+```go
+func (x *MetaDataIndexes) Forget(md *ua.DataSetMetaDataType)
+```
+
+Forget drops what is kept of a DataSetMetaData.
 
 ### type MetaDataMessage
 

@@ -70,9 +70,12 @@ const DefaultMaxFrameSize = 16 << 20
 // maxControlPayload is the limit of a control frame payload (RFC 6455 §5.5).
 const maxControlPayload = 125
 
-// closeWriteTimeout bounds the write of the Close frame when the connection
-// is closed.
-const closeWriteTimeout = time.Second
+// closeWriteTimeout bounds the write of a Close frame, pongWriteTimeout that of
+// a Pong frame: the peer goes on to read after it.
+const (
+	closeWriteTimeout = time.Second
+	pongWriteTimeout  = 10 * time.Second
+)
 
 var (
 	// ErrProtocol is returned for a frame that violates RFC 6455.
@@ -112,6 +115,9 @@ type Conn struct {
 	text      bool    // the current message is a text message
 	readErr   error   // sticky: the stream ended or broke
 	peerClose int     // status code of the peer's Close frame
+
+	dlmu          sync.Mutex
+	writeDeadline time.Time // under dlmu: the one set by the user of the Conn
 
 	wmu       sync.Mutex // serialises frames on the wire
 	closeSent bool       // under wmu
@@ -266,7 +272,7 @@ func (c *Conn) control(op byte, fin bool, length int64) error {
 
 	switch op {
 	case opPing:
-		if err := c.writeFrame(opPong, payload); err != nil {
+		if err := c.writeControl(opPong, payload, pongWriteTimeout); err != nil {
 			return err
 		}
 		return nil
@@ -366,7 +372,22 @@ func (c *Conn) Write(p []byte) (int, error) {
 func (c *Conn) writeClose(code int) error {
 	var b [2]byte
 	binary.BigEndian.PutUint16(b[:], uint16(code))
-	return c.writeFrame(opClose, b[:])
+	return c.writeControl(opClose, b[:], closeWriteTimeout)
+}
+
+// writeControl sends a control frame. It is the answer of the reader to a frame
+// of the peer and has a deadline of its own: the peer need not read, and the
+// deadline of the last data frame can have passed.
+func (c *Conn) writeControl(op byte, payload []byte, timeout time.Duration) error {
+	c.wmu.Lock()
+	defer c.wmu.Unlock()
+	_ = c.nc.SetWriteDeadline(time.Now().Add(timeout))
+	defer func() {
+		c.dlmu.Lock()
+		defer c.dlmu.Unlock()
+		_ = c.nc.SetWriteDeadline(c.writeDeadline)
+	}()
+	return c.writeFrameLocked(op, payload)
 }
 
 // writeFrame sends one frame with the FIN bit set. After a Close frame
@@ -445,13 +466,23 @@ func (c *Conn) LocalAddr() net.Addr { return c.nc.LocalAddr() }
 func (c *Conn) RemoteAddr() net.Addr { return c.nc.RemoteAddr() }
 
 // SetDeadline sets the read and write deadlines of the underlying connection.
-func (c *Conn) SetDeadline(t time.Time) error { return c.nc.SetDeadline(t) }
+func (c *Conn) SetDeadline(t time.Time) error {
+	c.dlmu.Lock()
+	defer c.dlmu.Unlock()
+	c.writeDeadline = t
+	return c.nc.SetDeadline(t)
+}
 
 // SetReadDeadline sets the read deadline of the underlying connection.
 func (c *Conn) SetReadDeadline(t time.Time) error { return c.nc.SetReadDeadline(t) }
 
 // SetWriteDeadline sets the write deadline of the underlying connection.
-func (c *Conn) SetWriteDeadline(t time.Time) error { return c.nc.SetWriteDeadline(t) }
+func (c *Conn) SetWriteDeadline(t time.Time) error {
+	c.dlmu.Lock()
+	defer c.dlmu.Unlock()
+	c.writeDeadline = t
+	return c.nc.SetWriteDeadline(t)
+}
 
 // acceptKey is the Sec-WebSocket-Accept value for key (RFC 6455 §4.2.2).
 func acceptKey(key string) string {

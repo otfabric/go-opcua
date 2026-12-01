@@ -112,13 +112,15 @@ func (c *JSONCodec) Decode(b []byte) (any, error) {
 	if ua.ServiceTypeID(x.Value) == 0 {
 		return nil, fmt.Errorf("%w: %T is not a service message", ua.StatusBadServiceUnsupported, x.Value)
 	}
+	name := fmt.Sprintf("%T", x.Value)
 	bin, err := EncodeServiceMessage(x.Value)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %T: %v", ua.StatusBadDecodingError, x.Value, err)
+	x = nil // not needed next to the completed message
+	var v any
+	if err == nil {
+		_, v, err = ua.DecodeService(bin)
 	}
-	_, v, err := ua.DecodeService(bin)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %T: %v", ua.StatusBadDecodingError, x.Value, err)
+		return nil, fmt.Errorf("%w: %s: %v", ua.StatusBadDecodingError, name, err)
 	}
 	return v, nil
 }

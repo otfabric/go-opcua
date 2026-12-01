@@ -35,6 +35,14 @@ func TestWriteValue(t *testing.T) {
 		return b.call(t, func(ctx context.Context) ua.StatusCode { return b.srv.WriteValue(ctx, n, ua.MustVariant(v)) })
 	}
 
+	check := func(n *ua.NodeID) ua.StatusCode {
+		return b.call(t, func(ctx context.Context) ua.StatusCode { return b.srv.CheckWriteValue(ctx, n) })
+	}
+	require.Equal(t, ua.StatusOK, check(rw.ID()))
+	require.Equal(t, 1.0, rw.Value().Value.Value())
+	require.Equal(t, ua.StatusBadNotWritable, check(ro.ID()))
+	require.Equal(t, ua.StatusBadNodeIDUnknown, check(ua.NewStringNodeID(ns.ID(), "nosuch")))
+
 	require.Equal(t, ua.StatusOK, write(rw.ID(), 2.0))
 	require.Equal(t, 2.0, rw.Value().Value.Value())
 	require.Equal(t, ua.StatusBadTypeMismatch, write(rw.ID(), "2"))
@@ -58,6 +66,7 @@ func TestWriteValue(t *testing.T) {
 	n := dns.AddNewVariableStringNode("rw", 1.0)
 	require.NoError(t, n.SetAttribute(ua.AttributeIDAccessLevel, server.DataValueFromValue(rwLevel)))
 	require.Equal(t, ua.StatusBadUserAccessDenied, d.call(t, func(ctx context.Context) ua.StatusCode { return d.srv.WriteValue(ctx, n.ID(), ua.MustVariant(2.0)) }))
+	require.Equal(t, ua.StatusBadUserAccessDenied, d.call(t, func(ctx context.Context) ua.StatusCode { return d.srv.CheckWriteValue(ctx, n.ID()) }))
 }
 
 // denyRead is an AccessController that denies every Read outside

@@ -10,6 +10,13 @@ import (
 	"net/netip"
 )
 
+// canBindGroup: a socket cannot be bound to a multicast group.
+const canBindGroup = false
+
+func listenGroup(netip.AddrPort, *net.Interface, func(uintptr) error) (net.PacketConn, error) {
+	return nil, errors.ErrUnsupported
+}
+
 // On other systems unicast works; multicast and shared ports do not.
 
 var errUnsupported = errors.New("not supported on this system")

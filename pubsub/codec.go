@@ -63,13 +63,15 @@ type decodeOptions struct {
 	uadp.DecodeOptions
 	DataSetWriterID uint16
 	PublisherID     *message.PublisherID
+	// Indexes are those of the DataSetMetaData for the JSON decoder.
+	Indexes *jsonmsg.MetaDataIndexes
 }
 
 func (o *decodeOptions) json(c jsonCodec) *jsonmsg.DecodeOptions {
 	if o == nil {
 		return &jsonmsg.DecodeOptions{NamespaceArray: c.namespaces, Encodings: c.encodings}
 	}
-	return &jsonmsg.DecodeOptions{MetaData: o.MetaData, NamespaceArray: c.namespaces, Encodings: c.encodings, DataSetWriterID: o.DataSetWriterID, PublisherID: o.PublisherID}
+	return &jsonmsg.DecodeOptions{MetaData: o.MetaData, NamespaceArray: c.namespaces, Encodings: c.encodings, DataSetWriterID: o.DataSetWriterID, PublisherID: o.PublisherID, Indexes: o.Indexes}
 }
 
 var errNoJSONMetaData = errors.New("pubsub: the UADP mapping announces DataSetMetaData with discovery messages")

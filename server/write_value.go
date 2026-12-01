@@ -28,15 +28,9 @@ func (s *Server) WriteValue(ctx context.Context, nodeID *ua.NodeID, value *ua.Va
 	if st != ua.StatusOK {
 		return st
 	}
-	st, done := s.checkWrite(ctx, sess, nodeID)
+	st, done := s.checkWriteOf(ctx, caller, sess, node, nodeID)
 	defer done()
 	if st != ua.StatusOK {
-		return st
-	}
-	if st := accessRestrictionsFor(channelsec.FromContext(ctx, caller.SecurityMode), node); st != ua.StatusOK {
-		return st
-	}
-	if st := node.AccessStatus(ua.AccessLevelTypeCurrentWrite); st != ua.StatusOK {
 		return st
 	}
 	value, ok := s.writableValue(node, value)
@@ -48,6 +42,34 @@ func (s *Server) WriteValue(ctx context.Context, nodeID *ua.NodeID, value *ua.Va
 		return s.callValueWriter(ctx, valueWriteJob{writer: w, write: &ValueWrite{Session: sess.handle(), NodeID: nodeID, Value: dv}})
 	}
 	return ns.SetAttribute(nodeID, ua.AttributeIDValue, stampWritten(dv, time.Now()))
+}
+
+// CheckWriteValue makes the checks of [Server.WriteValue] without a value: it
+// returns Good if the session of the Method call in ctx may write the Value of
+// the Variable nodeID. It lets a Method of a companion specification that acts
+// on the value of a Variable in another way, such as ClearStoredVariables (OPC
+// 10000-81 §6.4.6.4), do so with the rights of its caller.
+func (s *Server) CheckWriteValue(ctx context.Context, nodeID *ua.NodeID) ua.StatusCode {
+	caller, sess, _, node, st := s.callerNode(ctx, nodeID)
+	if st != ua.StatusOK {
+		return st
+	}
+	st, done := s.checkWriteOf(ctx, caller, sess, node, nodeID)
+	done()
+	return st
+}
+
+// checkWriteOf makes the checks of WriteValue that do not need the value. done
+// tells the OperationGuards that the write is over.
+func (s *Server) checkWriteOf(ctx context.Context, caller *MethodCaller, sess *session, node *Node, nodeID *ua.NodeID) (st ua.StatusCode, done func()) {
+	st, done = s.checkWrite(ctx, sess, nodeID)
+	if st != ua.StatusOK {
+		return st, done
+	}
+	if st := accessRestrictionsFor(channelsec.FromContext(ctx, caller.SecurityMode), node); st != ua.StatusOK {
+		return st, done
+	}
+	return node.AccessStatus(ua.AccessLevelTypeCurrentWrite), done
 }
 
 // ReadValue reads the Value of the Variable nodeID for the session of the

@@ -26,6 +26,9 @@ type session struct {
 	// bound signatures of ActivateSession cover it.
 	clientNonce       []byte
 	remoteCertificate []byte
+	// signer has the application instance certificate and key of a session
+	// on a virtual channel (SessionService.signer), nil for another one.
+	signer *uasc.SecureChannel
 	// clientTrusted: the server's ClientCertificateValidator or trust list
 	// accepted remoteCertificate in CreateSession. False without one, as
 	// nothing has been validated then.
@@ -38,6 +41,9 @@ type session struct {
 	// CreateSession, which matches the client certificate unless the channel
 	// has no security.
 	applicationURI string
+	// maxResponse is the MaxResponseMessageSize of CreateSession, 0 for no
+	// limit (notification_limits.go).
+	maxResponse uint32
 
 	// ecdhKey is the ephemeral key handed to the client for the next user
 	// identity token that is protected with an ECC security policy
@@ -83,6 +89,10 @@ type session struct {
 
 	// writes orders the Writes of the session that a ValueWriter takes.
 	writes writeQueue
+
+	// eventWeight is what the queued events of the subscriptions of the
+	// session take of its budget (event_budget.go).
+	eventWeight atomic.Int64
 
 	// retransmission holds the NotificationMessages sent to the session
 	// (retransmission.go).

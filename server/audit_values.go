@@ -83,7 +83,7 @@ func (s *Server) maySee(ctx context.Context, sess *session, x *auditValues) (ok 
 	// Not the AccessLevel: what nobody reads is no matter of the user's rights.
 	n := s.Node(x.node)
 	if x.history {
-		return s.mayReadHistory(ctx, sess, x.node) == ua.StatusOK &&
+		return s.mayReadHistory(ctx, sess, x.node) == ua.StatusOK && !s.historyOfDeleted(x.node) &&
 			(n == nil || historyAccessStatus(n, false) != ua.StatusBadUserAccessDenied)
 	}
 	for _, attr := range x.attrs {

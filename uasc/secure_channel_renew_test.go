@@ -61,10 +61,10 @@ func TestAcceptSecurityMode(t *testing.T) {
 		return s
 	}
 
-	t.Run("initial open sets the mode", func(t *testing.T) {
+	t.Run("initial open leaves the mode until the certificate is accepted", func(t *testing.T) {
 		s := newChannel()
 		require.NoError(t, s.acceptSecurityMode(ua.MessageSecurityModeSignAndEncrypt))
-		require.Equal(t, ua.MessageSecurityModeSignAndEncrypt, s.cfg.SecurityMode)
+		require.Equal(t, ua.MessageSecurityModeInvalid, s.cfg.SecurityMode)
 	})
 
 	t.Run("initial open with a mode outside the enumeration", func(t *testing.T) {
@@ -85,6 +85,7 @@ func TestAcceptSecurityMode(t *testing.T) {
 			} {
 				s := newChannel()
 				require.NoError(t, s.acceptSecurityMode(opened))
+				s.cfg.SecurityMode = opened
 				s.activeInstance = newChannelInstance(s) // the channel is open now
 
 				err := s.acceptSecurityMode(requested)

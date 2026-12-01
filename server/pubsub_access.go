@@ -19,6 +19,7 @@ import (
 var pubsubConfigMethods = []uint32{
 	id.PubSubStatusTypeEnable,
 	id.PubSubStatusTypeDisable,
+	id.PubSubDiagnosticsTypeReset,
 	id.DataSetFolderTypeAddPublishedDataItems,
 	id.DataSetFolderTypeAddPublishedDataItemsTemplate,
 	id.DataSetFolderTypeRemovePublishedDataSet,
@@ -113,8 +114,9 @@ func (m *pubsubModel) checkGroupTargets(ctx context.Context, groups ...*ua.Reade
 // Write service. The Value needs CheckWrite of the AccessController and the
 // CurrentWrite bit of AccessLevel / UserAccessLevel (Part 3 §5.6.2); any other
 // Attribute needs its own permission (Part 3 §8.55, AttributeAccessController)
-// and its WriteMask / UserWriteMask bit (Part 3 §5.2.7, §5.2.8). A target that does not exist is left to the runtime,
-// whose writes then fail with Bad_NodeIdUnknown.
+// and its WriteMask / UserWriteMask bit (Part 3 §5.2.7, §5.2.8). A target that does not exist is checked with the
+// defaults of its namespace; until it exists the writes of the runtime fail with
+// Bad_NodeIdUnknown.
 func (m *pubsubModel) checkReaderTargets(ctx context.Context, readers ...*ua.DataSetReaderDataType) ua.StatusCode {
 	sess, client := m.callerSession(ctx)
 	if !client {
@@ -155,7 +157,7 @@ func (s *Server) checkTargetWrite(ctx context.Context, sess *session, t *ua.Fiel
 	}
 	n := s.Node(t.TargetNodeID)
 	if n == nil {
-		return ua.StatusOK
+		return s.checkAbsentNode(ctx, sess, t.TargetNodeID, writePermission(attr))
 	}
 	if attr == ua.AttributeIDValue {
 		return n.AccessStatus(ua.AccessLevelTypeCurrentWrite)
@@ -196,10 +198,41 @@ func (m *pubsubModel) checkPublishedRead(ctx context.Context, v *ua.PublishedVar
 	if !client || v == nil || v.PublishedVariable == nil {
 		return ua.StatusOK
 	}
-	if st := m.s.checkReadAttribute(ctx, sess, v.PublishedVariable, attributeOrValue(v.AttributeID)); st != ua.StatusOK {
+	attr := attributeOrValue(v.AttributeID)
+	if st := m.s.checkReadAttribute(ctx, sess, v.PublishedVariable, attr); st != ua.StatusOK {
+		return st
+	}
+	if st := m.s.checkAbsentNode(ctx, sess, v.PublishedVariable, readPermission(attr)); st != ua.StatusOK {
 		return st
 	}
 	return m.s.checkCallerRestrictions(ctx, v.PublishedVariable)
+}
+
+// checkAbsentNode authorizes the later access to a node that does not exist: the
+// DefaultRolePermissions and DefaultAccessRestrictions of its namespace apply to
+// the node once it exists (Part 3 §4.9.3, §5.2.11), unless it has its own, which
+// are not known. One that exists is authorized as by the services.
+func (s *Server) checkAbsentNode(ctx context.Context, sess *session, nid *ua.NodeID, required ua.PermissionType) ua.StatusCode {
+	if nid == nil {
+		return ua.StatusOK
+	}
+	d := s.namespaceDefaults(nid.Namespace())
+	if d == nil || s.Node(nid) != nil {
+		return ua.StatusOK
+	}
+	// A namespace of the application may have nodes that are no Node.
+	if ns, err := s.Namespace(int(nid.Namespace())); err == nil {
+		if dv := ns.Attribute(nid, ua.AttributeIDNodeID); dv != nil && !isBad(dv.Status) {
+			return ua.StatusOK
+		}
+	}
+	if d.RolePermissions != nil && !grants(sess, d.RolePermissions, required) {
+		return ua.StatusBadUserAccessDenied
+	}
+	if d.HasAccessRestrictions {
+		return restrictionsMet(d.AccessRestrictions, callerSecurity(ctx))
+	}
+	return ua.StatusOK
 }
 
 // checkCallerRestrictions checks the AccessRestrictions of the node nid (Part 3
@@ -248,6 +281,11 @@ func (m *pubsubModel) checkPublishedDataSet(ctx context.Context, d *ua.Published
 			}
 			if st := m.s.mayCall(ctx, sess, a.ObjectID, a.MethodID); st != ua.StatusOK {
 				return st
+			}
+			for _, nid := range []*ua.NodeID{a.ObjectID, a.MethodID} {
+				if st := m.s.checkAbsentNode(ctx, sess, nid, ua.PermissionTypeCall); st != ua.StatusOK {
+					return st
+				}
 			}
 		}
 	}

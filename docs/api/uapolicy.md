@@ -341,9 +341,11 @@ func VerifyCertificate(certs []*x509.Certificate, roots *x509.CertPool, anchors 
 
 VerifyCertificate verifies a certificate chain as an OPC UA application does (Part 4 §6.1.3): certs\[0] is the certificate to verify, the others are candidate intermediates. Certificates are parsed with ParseCertificate.
 
-roots are the trust anchors for (\*x509.Certificate).Verify, which verifies every chain without Ed448 signatures, those with Brainpool keys included. crypto/x509 cannot verify an Ed448 signature: a chain in which a certificate is signed with Ed448 is verified against anchors instead, which should hold the same certificates as roots (system roots aside, which never carry Ed448 keys), with these rules of RFC 5280 §6.1: every certificate is valid at the current time and has no unknown critical extension; every issuer is a CA (basicConstraints) whose key usage, if present, includes keyCertSign and whose path length constraint holds; names chain issuer to subject and key identifiers match where both are present. A CA with name constraints is not accepted on that path. A certificate that is itself a trust anchor is trusted.
+roots are the trust anchors for (\*x509.Certificate).Verify, which verifies every chain without Ed448 signatures, those with Brainpool keys included. crypto/x509 cannot verify an Ed448 signature: a chain in which a certificate is signed with Ed448 is verified against anchors instead, which should hold the same certificates as roots (system roots aside, which never carry Ed448 keys), with these rules of RFC 5280 §6.1: every certificate is valid at the current time and has no unknown critical extension; every issuer is a CA (basicConstraints) whose key usage, if present, includes keyCertSign and whose path length constraint holds; names chain issuer to subject and key identifiers match where both are present. A CA with name constraints is not accepted on that path, and neither is a signature with SHA-1 or MD5, as in crypto/x509. A certificate that is itself a trust anchor is trusted.
 
 Any extended key usage is accepted.
+
+At most 128 certificates are accepted, and no signature is verified with an RSA key of more than 16384 bits that is not the one of a trust anchor. These are limits of this library.
 
 ### func VerifyCertificateChains
 
@@ -351,7 +353,7 @@ Any extended key usage is accepted.
 func VerifyCertificateChains(certs []*x509.Certificate, roots *x509.CertPool, anchors []*x509.Certificate) ([][]*x509.Certificate, error)
 ```
 
-VerifyCertificateChains verifies certs like VerifyCertificate and returns the verified chains, each running from certs\[0] to a trust anchor. Every certificate in a chain is linked to the next one by a verified signature, so a check that has to follow the certification path, such as the revocation of the issuers (Part 4 §6.1.3), can use them.
+VerifyCertificateChains verifies certs like VerifyCertificate, any number of them, and returns the verified chains, each running from certs\[0] to a trust anchor. Every certificate in a chain is linked to the next one by a verified signature, so a check that has to follow the certification path, such as the revocation of the issuers (Part 4 §6.1.3), can use them.
 
 ### func VerifyCertificateChainsAt
 

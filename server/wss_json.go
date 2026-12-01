@@ -188,11 +188,12 @@ func (w *wssJSONServer) handle(ctx context.Context, cc *wssJSONConn, body []byte
 			logPanic(w.srv.cfg.logger, "serving an opcua+uajson request", p)
 		}
 	}()
-	req, resp := w.srv.decodeDirectRequest(body, true)
+	req, resp := w.srv.decodeDirectRequest(ctx, body, true)
 	if req != nil {
-		if resp = w.vc.serve(ctx, ua.SecurityPolicyURINone, req); resp == nil {
-			return // the connection or the server ended
-		}
+		resp = w.vc.serve(ctx, ua.SecurityPolicyURINone, cc.c.RemoteAddr().String(), req)
+	}
+	if resp == nil {
+		return // the connection or the server ended
 	}
 	b, err := w.srv.encodeDirectResponse(resp, true)
 	if err != nil {

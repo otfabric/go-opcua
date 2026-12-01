@@ -212,7 +212,12 @@ func TestConditionBranchesDirect(t *testing.T) {
 	}
 	_, err = c.CreateBranch()
 	require.ErrorIs(t, err, ErrTooManyBranches)
+
+	// A ConditionRefresh reports the condition and its retained branches,
+	// none of a condition that is gone (OPC 10000-9 §5.5.2, §5.5.7).
+	require.Len(t, c.retainedEvents(), 1+maxConditionBranches)
 	require.NoError(t, s.RemoveCondition(c.NodeID()))
+	require.Empty(t, c.retainedEvents())
 	_, err = c.CreateBranch()
 	require.ErrorIs(t, err, ErrConditionRemoved)
 	require.ErrorIs(t, c.DeleteBranch(bid), ErrBranchUnknown)

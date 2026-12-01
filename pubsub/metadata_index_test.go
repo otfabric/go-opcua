@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -63,7 +64,7 @@ func TestJSONFieldNamesAreLookedUp(t *testing.T) {
 
 	process := func() {
 		p.lock()
-		p.processDSM(r, nm, dsm, encJSON, time.Now())
+		p.processDSM(r, nm, dsm, encJSON, time.Now(), new(maxAbsentFields))
 		p.unlock()
 	}
 	process()
@@ -95,7 +96,7 @@ func TestJSONFieldNamesAreLookedUp(t *testing.T) {
 	small := &message.DataSetMessage{DataSetWriterID: 1, Type: message.DataSetMessageKeyFrame, Valid: true,
 		Fields: []*message.Field{{Name: "f2", Value: int32Value(2)}, {Name: "f0", Value: int32Value(0)}}}
 	p.lock()
-	p.processDSM(r, nm, small, encJSON, time.Now())
+	p.processDSM(r, nm, small, encJSON, time.Now(), new(maxAbsentFields))
 	p.unlock()
 	require.EqualValues(t, 2, compared.Load())
 	require.Len(t, r.names, 3)
@@ -200,4 +201,84 @@ func TestNetworkMetaDataFieldCountIsBounded(t *testing.T) {
 		}
 	}
 	require.NoError(t, checkNetworkMetaData(nil))
+
+	types := make([]*ua.StructureDescription, maxNetworkMetaDataTypes+1)
+	require.NoError(t, checkNetworkMetaData(&ua.DataSetMetaDataType{StructureDataTypes: types[1:]}))
+	require.ErrorIs(t, checkNetworkMetaData(&ua.DataSetMetaDataType{StructureDataTypes: types}), errMetaDataTooLarge)
+	enums, simple := make([]*ua.EnumDescription, maxNetworkMetaDataTypes+1), make([]*ua.SimpleTypeDescription, maxNetworkMetaDataTypes+1)
+	for i := range enums {
+		enums[i] = &ua.EnumDescription{DataTypeID: ua.NewNumericNodeID(1, uint32(i)), EnumDefinition: &ua.EnumDefinition{}}
+		simple[i] = &ua.SimpleTypeDescription{DataTypeID: ua.NewNumericNodeID(1, uint32(i))}
+	}
+	uris := make([]string, maxNetworkMetaDataNamespaces+1)
+	for i := range uris {
+		uris[i] = fmt.Sprint("urn:", i)
+	}
+	uris[1] = strings.Repeat("u", maxNetworkNamespaceURI)
+	require.NoError(t, checkNetworkMetaData(&ua.DataSetMetaDataType{EnumDataTypes: enums[1:], SimpleDataTypes: simple[1:], Namespaces: uris[1:]}))
+	long := func(n int) *ua.StructureDescription {
+		return &ua.StructureDescription{Name: &ua.QualifiedName{Name: strings.Repeat("n", n)}}
+	}
+	require.NoError(t, checkNetworkMetaData(&ua.DataSetMetaDataType{StructureDataTypes: []*ua.StructureDescription{long(maxNetworkMetaDataSchema - 100)}}))
+	for _, md := range []*ua.DataSetMetaDataType{
+		{EnumDataTypes: enums},
+		{SimpleDataTypes: simple},
+		{Namespaces: uris},
+		{Namespaces: []string{strings.Repeat("u", maxNetworkNamespaceURI+1)}},
+		{StructureDataTypes: []*ua.StructureDescription{long(maxNetworkMetaDataSchema)}},
+	} {
+		require.ErrorIs(t, checkNetworkMetaData(md), errMetaDataTooLarge)
+	}
+}
+
+// TestMetaDataIndexesOfReaders: the connection keeps what the messages of a
+// reader are decoded with. It does not run in parallel: it measures allocations.
+func TestMetaDataIndexesOfReaders(t *testing.T) {
+	dt := func(i int) *ua.NodeID { return ua.NewStringNodeID(1, fmt.Sprintf("%0500d", i)) }
+	md := &ua.DataSetMetaDataType{Name: "ds", Fields: []*ua.FieldMetaData{
+		{Name: "f", BuiltInType: byte(ua.TypeIDExtensionObject), DataType: dt(0), ValueRank: -1}}}
+	for i := range maxNetworkMetaDataTypes {
+		md.StructureDataTypes = append(md.StructureDataTypes, &ua.StructureDescription{DataTypeID: dt(i),
+			StructureDefinition: &ua.StructureDefinition{DefaultEncodingID: ua.NewNumericNodeID(1, uint32(i+1))}})
+	}
+	rec := &recorder{}
+	p := startReal(t, NewConfiguration(nil, AttachReaderGroups(memConnection("sub", memURL(t), nil),
+		ReaderGroup("rg", DataSetReader("r", uint16(7), 1, 1, md)))), WithDataSetHandler(rec.handler))
+	cid := mustID(t, p, KindConnection, Root, "sub")
+	waitState(t, p, mustID(t, p, KindDataSetReader, mustID(t, p, KindReaderGroup, cid, "rg"), "r"), ua.PubSubStatePreOperational)
+	p.lock()
+	c, gen := p.conns[0], p.conns[0].gen
+	p.unlock()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	const messages = 200
+	for i := range messages {
+		p.receive(c, gen, &transport.Message{Payload: fmt.Appendf(nil, `{"MessageId":"m","MessageType":"ua-data","PublisherId":"7","Messages":[`+
+			`{"DataSetWriterId":1,"SequenceNumber":%d,"Payload":{"f":{"UaEncoding":1,"UaBody":"AQ=="}}}]}`, i+1)})
+	}
+	runtime.ReadMemStats(&after)
+	require.Len(t, rec.dataSets(), messages)
+	require.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(32<<20)) // an index takes 3 MB
+	require.NoError(t, p.RemoveConnection(cid))
+}
+
+// TestActionMetaDataIsBounded: an ActionMetaData with a DataSetMetaData that is too
+// large is not delivered.
+func TestActionMetaDataIsBounded(t *testing.T) {
+	t.Parallel()
+	c := requestConnection("c", "u", 1)
+	md := &ua.DataSetMetaDataType{Name: "x"}
+	require.Nil(t, ownMetaData(nil))
+	require.NotSame(t, md, ownMetaData(md))
+	require.Equal(t, md, ownMetaData(md))
+
+	p, err := New(nil)
+	require.NoError(t, err)
+	m := &ActionMetaData{DataSetWriterID: 1}
+	w := &discoveryWaiter{dswid: 1, ch: make(chan *ActionMetaData, 1)}
+	p.deliverActionMetaData(c, 0, encUADP, []*discoveryWaiter{w}, m, ua.MessageSecurityModeNone, "")
+	require.Same(t, m, <-w.ch)
+	m.Response = &ua.DataSetMetaDataType{Namespaces: make([]string, maxNetworkMetaDataNamespaces+1)}
+	p.deliverActionMetaData(c, 0, encUADP, []*discoveryWaiter{w}, m, ua.MessageSecurityModeNone, "")
+	require.Empty(t, w.ch)
 }

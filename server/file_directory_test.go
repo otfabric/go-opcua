@@ -584,3 +584,45 @@ func TestOSDirectory(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, uint64(7), af.Property("Size")().Value.Value())
 }
+
+// TestFileDirectoryNodeIDs: a directory or file whose nodes another one or the
+// application has is not added.
+func TestFileDirectoryNodeIDs(t *testing.T) {
+	s := newFileServer(t)
+	ctx, _ := fileSession(s)
+	ns, objects := fileNS(t, s)
+	md := NewMemoryDirectory()
+	require.NoError(t, md.WriteFile("a", []byte("1")))
+	require.NoError(t, md.WriteFile("a.Size", nil))
+	require.NoError(t, md.Mkdir("b.Open"))
+	root := ua.NewStringNodeID(ns.ID(), "fs")
+	s.addObjectNode(ns, s.Node(objects), ua.NewStringNodeID(ns.ID(), "fs/own"), &ua.QualifiedName{Name: "own"}, id.FolderType, id.Organizes)
+	s.addObjectNode(ns, s.Node(objects), ua.NewStringNodeID(ns.ID(), "fs/x.Size"), &ua.QualifiedName{Name: "x"}, id.FolderType, id.Organizes)
+	d, err := s.AddFileDirectory(objects, root, &ua.QualifiedName{Name: "FileSystem"}, FileDirectoryConfig{Backend: md, File: FileConfig{Writable: true}})
+	require.NoError(t, err)
+	aID, _, ok := d.Lookup("a")
+	require.True(t, ok)
+	_, _, ok = d.Lookup("a.Size")
+	require.False(t, ok, "left out")
+	open := s.Node(childPropertyID(aID, "Open"))
+	require.NotNil(t, open)
+
+	for _, name := range []string{"a.Open", "a.Open.InputArguments", "a.Open.OutputArguments", "a.Delete", "a.Size", "a.MimeType", "b", "own", "x"} {
+		for _, m := range []string{"CreateFile", "CreateDirectory"} {
+			args := []any{name}
+			if m == "CreateFile" {
+				args = append(args, false)
+			}
+			_, sc := methodCall(t, s, ctx, root, m, args...)
+			require.Equal(t, ua.StatusBadInvalidArgument, sc, "%s %s", m, name)
+		}
+		_, sc := methodCall(t, s, ctx, root, "MoveOrCopy", aID, root, true, name)
+		require.Equal(t, ua.StatusBadInvalidArgument, sc, "MoveOrCopy %s", name)
+	}
+	require.Same(t, open, s.Node(childPropertyID(aID, "Open")))
+
+	for _, name := range []string{"a.txt", "a.Open.txt", "c.Open", ".a", "a."} {
+		_, sc := methodCall(t, s, ctx, root, "CreateFile", name, false)
+		require.Equal(t, ua.StatusOK, sc, name)
+	}
+}

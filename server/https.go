@@ -14,6 +14,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -60,13 +61,101 @@ type virtualChannel struct {
 	sc *uasc.SecureChannel
 	w  *channelWriter
 
+	// perClient is how many requests of one client may be in flight.
+	perClient int
+
 	mu      sync.Mutex
 	waiting map[uint32]chan ua.Response // by request id
+	shares  map[string]*clientShare     // by client, see clientOf
+	held    map[uint32]*clientShare     // by the request id that holds a slot
+}
+
+// virtualChannelClients is how many clients of a virtual channel may have all
+// the requests in flight that each of them may have (WithMaxPendingResponses),
+// before others wait for them.
+const virtualChannelClients = 16
+
+// clientShare bounds the requests one client of a virtual channel has in
+// flight: the channel is shared by all of them.
+type clientShare struct {
+	client string
+	slots  chan struct{}
+	users  int // requests that wait for a slot or hold one; guarded by virtualChannel.mu
+}
+
+func newVirtualChannel(sc *uasc.SecureChannel, logger *slog.Logger, timeout time.Duration, maxPending int) *virtualChannel {
+	if maxPending <= 0 {
+		maxPending = defaultMaxPendingResponses
+	}
+	c := &virtualChannel{
+		sc:        sc,
+		w:         newChannelWriter(sc, nil, logger, timeout, maxPending*virtualChannelClients),
+		perClient: maxPending,
+		waiting:   make(map[uint32]chan ua.Response),
+		shares:    make(map[string]*clientShare),
+		held:      make(map[uint32]*clientShare),
+	}
+	c.w.deliver = c.deliver
+	c.w.waiting = c.isWaiting
+	c.w.parked = c.releaseShare
+	return c
+}
+
+// acquire takes an in-flight slot for request reqID of client, of those of the
+// client first and then of those of the channel. It reports false if ctx or
+// the channel ended first.
+func (c *virtualChannel) acquire(ctx context.Context, client string, reqID uint32) bool {
+	c.mu.Lock()
+	sh := c.shares[client]
+	if sh == nil {
+		sh = &clientShare{client: client, slots: make(chan struct{}, c.perClient)}
+		c.shares[client] = sh
+	}
+	sh.users++
+	c.mu.Unlock()
+	select {
+	case sh.slots <- struct{}{}:
+	case <-ctx.Done():
+		c.mu.Lock()
+		c.unuse(sh)
+		c.mu.Unlock()
+		return false
+	}
+	c.mu.Lock()
+	c.held[reqID] = sh
+	c.mu.Unlock()
+	if !c.w.acquire(ctx) {
+		c.releaseShare(reqID)
+		return false
+	}
+	return true
+}
+
+// unuse drops a share that no request uses. The caller holds c.mu.
+func (c *virtualChannel) unuse(sh *clientShare) {
+	if sh.users--; sh.users == 0 {
+		delete(c.shares, sh.client)
+	}
+}
+
+// releaseShare returns the slot of its client that request reqID holds, if it
+// holds one.
+func (c *virtualChannel) releaseShare(reqID uint32) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	sh := c.held[reqID]
+	if sh == nil {
+		return
+	}
+	delete(c.held, reqID)
+	<-sh.slots
+	c.unuse(sh)
 }
 
 // deliver hands resp to the request reqID if it still waits for it. It never
 // blocks; the response of a request whose client has gone is dropped.
 func (c *virtualChannel) deliver(reqID uint32, resp ua.Response) {
+	c.releaseShare(reqID)
 	c.mu.Lock()
 	ch := c.waiting[reqID]
 	delete(c.waiting, reqID)
@@ -117,25 +206,28 @@ func newVirtualChannels(s *Server, modes map[string]ua.MessageSecurityMode) *vir
 	v := &virtualChannels{srv: s, channels: make(map[string]*virtualChannel)}
 	v.ctx, v.cancel = context.WithCancel(context.Background())
 	for policy, mode := range modes {
-		cfg := &uasc.Config{SecurityPolicyURI: policy, SecurityMode: mode, Logger: s.cfg.logger}
-		if cert, key, ok := s.cfg.identityFor(policy); ok {
-			cfg.Certificate, cfg.LocalPrivateKey = s.cfg.withIssuers(cert), key
-		}
-		sc := uasc.NewCryptoChannel(cfg)
-		w := newChannelWriter(sc, nil, s.cfg.logger, s.cfg.responseWriteTimeout, s.cfg.maxPendingResponses)
-		c := &virtualChannel{sc: sc, w: w, waiting: make(map[uint32]chan ua.Response)}
-		w.deliver = c.deliver
-		w.waiting = c.isWaiting
+		sc := uasc.NewCryptoChannel(s.cfg.virtualConfig(policy, mode))
+		c := newVirtualChannel(sc, s.cfg.logger, s.cfg.responseWriteTimeout, s.cfg.maxPendingResponses)
 		v.channels[policy] = c
 		s.overTLS.Store(sc, channelsec.Security{
 			Mode: mode, TransportConfidentiality: true, TransportIntegrity: true,
 			ApplicationAuthenticationRequired: policy != ua.SecurityPolicyURINone,
 			EncryptionEnabled:                 s.cfg.securityEnabled(policy, ua.MessageSecurityModeSignAndEncrypt),
 		})
-		s.cb.addWriter(sc, w)
-		go w.run()
+		s.cb.addWriter(sc, c.w)
+		go c.w.run()
 	}
 	return v
+}
+
+// virtualConfig is the configuration of a channel without secure conversation,
+// with the application instance certificate in use now.
+func (s *serverConfig) virtualConfig(policy string, mode ua.MessageSecurityMode) *uasc.Config {
+	cfg := &uasc.Config{SecurityPolicyURI: policy, SecurityMode: mode, Logger: s.logger}
+	if cert, key, ok := s.identityFor(policy); ok {
+		cfg.Certificate, cfg.LocalPrivateKey = s.withIssuers(cert), key
+	}
+	return cfg
 }
 
 // has reports whether sc is one of the virtual channels.
@@ -171,9 +263,22 @@ func (v *virtualChannels) close() {
 	}
 }
 
-// serve has req served on the virtual channel of policy and returns its
-// response, or nil if ctx or the channels ended first.
-func (v *virtualChannels) serve(ctx context.Context, policy string, req ua.Request) ua.Response {
+// clientOf returns what the requests in flight of a client are counted by: the
+// session, or the address of a client without one.
+func (v *virtualChannels) clientOf(req ua.Request, remote string) string {
+	if hdr := req.Header(); hdr != nil && hdr.AuthenticationToken != nil && v.srv.sb.peek(hdr.AuthenticationToken) != nil {
+		return "session " + hdr.AuthenticationToken.String()
+	}
+	if host, _, err := net.SplitHostPort(remote); err == nil {
+		remote = host
+	}
+	return "address " + remote
+}
+
+// serve has req of the client at address remote served on the virtual channel
+// of policy and returns its response, or nil if ctx or the channels ended
+// first.
+func (v *virtualChannels) serve(ctx context.Context, policy, remote string, req ua.Request) ua.Response {
 	if policy == "" {
 		// Without the header the server assumes None (Part 6 §7.4.1).
 		policy = ua.SecurityPolicyURINone
@@ -191,14 +296,15 @@ func (v *virtualChannels) serve(ctx context.Context, policy string, req ua.Reque
 	if ctx.Err() != nil || v.ctx.Err() != nil {
 		return nil
 	}
-	// Take an in-flight slot like a request on a secure conversation; it
-	// is released when the response has been handed over.
-	if !c.w.acquire(ctx) {
-		return nil
-	}
 	reqID := v.nextID.Add(1)
 	if reqID == 0 {
 		reqID = v.nextID.Add(1)
+	}
+	// Take an in-flight slot like a request on a secure conversation; it
+	// is released when the response has been handed over, also when the
+	// client has gone: until then the request occupies the server.
+	if !c.acquire(ctx, v.clientOf(req, remote), reqID) {
+		return nil
 	}
 	resp := c.wait(reqID)
 	defer c.forget(reqID)
@@ -206,9 +312,11 @@ func (v *virtualChannels) serve(ctx context.Context, policy string, req ua.Reque
 	select {
 	case v.srv.cb.msgChan <- inbound{reqID: reqID, req: req, sc: c.sc, w: c.w}:
 	case <-ctx.Done():
+		c.releaseShare(reqID)
 		c.w.release()
 		return nil
 	case <-v.ctx.Done():
+		c.releaseShare(reqID)
 		c.w.release()
 		return nil
 	}
@@ -236,6 +344,9 @@ type httpsServer struct {
 	closed   bool
 	handlers sync.WaitGroup // requests being served
 	served   chan struct{}  // closed when Serve has returned
+
+	// readTimeout bounds reading the body of a request.
+	readTimeout time.Duration
 }
 
 // newHTTPSServer listens on addr and prepares the virtual channels. Serving
@@ -250,6 +361,8 @@ func newHTTPSServer(ctx context.Context, s *Server, addr string, tlsConfig *tls.
 		srv:    s,
 		ln:     ln,
 		served: make(chan struct{}),
+
+		readTimeout: httpsReadTimeout,
 	}
 	h.hs = &http.Server{
 		Handler:           h,
@@ -376,6 +489,11 @@ func (h *httpsServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
+	// net/http reads what is left of the body of a request that is refused
+	// here, so the bound applies from the start.
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Now().Add(h.readTimeout))
+
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
 		http.Error(w, "OPC UA requests are HTTP POST requests", http.StatusMethodNotAllowed)
@@ -400,8 +518,6 @@ func (h *httpsServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rc := http.NewResponseController(w)
-	_ = rc.SetReadDeadline(time.Now().Add(httpsReadTimeout))
 	body, status := readHTTPSBody(w, r, isJSON)
 	if status != http.StatusOK {
 		http.Error(w, http.StatusText(status), status)
@@ -412,7 +528,7 @@ func (h *httpsServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// slow body (net/http would cancel the request).
 	_ = rc.SetReadDeadline(time.Time{})
 
-	resp := h.handle(r.Context(), r.Header.Get(uasc.HTTPSSecurityPolicyHeader), body, isJSON)
+	resp := h.handle(r.Context(), r.Header.Get(uasc.HTTPSSecurityPolicyHeader), r.RemoteAddr, body, isJSON)
 	if resp == nil {
 		// The client went away, or the server is closing.
 		w.WriteHeader(http.StatusServiceUnavailable)
@@ -487,12 +603,12 @@ func requestHandleOf(resp ua.Response) uint32 {
 
 // handle decodes a request, has it served and returns its response, or nil
 // if ctx or the server ended first.
-func (h *httpsServer) handle(ctx context.Context, policy string, body []byte, isJSON bool) ua.Response {
-	req, fault := h.srv.decodeDirectRequest(body, isJSON)
-	if fault != nil {
+func (h *httpsServer) handle(ctx context.Context, policy, remote string, body []byte, isJSON bool) ua.Response {
+	req, fault := h.srv.decodeDirectRequest(ctx, body, isJSON)
+	if req == nil {
 		return fault
 	}
-	return h.vc.serve(ctx, policy, req)
+	return h.vc.serve(ctx, policy, remote, req)
 }
 
 // jsonCodec is the codec of the JSON messages, with the DataTypes and encodings
@@ -501,16 +617,31 @@ func (s *Server) jsonCodec() *uasc.JSONCodec {
 	return &uasc.JSONCodec{Namespaces: s.namespaceURIs(), Encodings: dataTypeEncodings{s}}
 }
 
+// jsonDecodes holds a token for each JSON request being decoded. A JSON document
+// takes many times its size in memory while it is decoded.
+var jsonDecodes = make(chan struct{}, max(2, runtime.GOMAXPROCS(0)))
+
 // decodeDirectRequest decodes the request of a transport without secure
 // conversation, in UA Binary or as a JSON message. A body that is not a
 // request is answered with the ServiceFault it returns instead.
-func (s *Server) decodeDirectRequest(body []byte, isJSON bool) (ua.Request, ua.Response) {
+// It returns neither if ctx ended first.
+func (s *Server) decodeDirectRequest(ctx context.Context, body []byte, isJSON bool) (ua.Request, ua.Response) {
 	var (
 		v   any
 		err error
 	)
 	if isJSON {
-		v, err = s.jsonCodec().Decode(body)
+		// Decoding only computes: more at the same time would take more
+		// memory and no less time.
+		select {
+		case jsonDecodes <- struct{}{}:
+		case <-ctx.Done():
+			return nil, nil
+		}
+		v, err = func() (any, error) {
+			defer func() { <-jsonDecodes }()
+			return s.jsonCodec().Decode(body)
+		}()
 	} else {
 		_, v, err = ua.DecodeService(body)
 	}

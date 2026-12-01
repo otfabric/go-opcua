@@ -3,6 +3,7 @@
 package fxcm_test
 
 import (
+	"math"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -231,6 +232,9 @@ func TestLostEstablishReproofE2E(t *testing.T) {
 		}, fxcm.Unresolved},
 		{"configuration changed", func(t *testing.T, b *ac, _ *hookDialer) {
 			setProperty(t, b, ownEndpoint(t, b), "CleanupTimeout", 7.0)
+		}, fxcm.Unresolved},
+		{"not a number", func(t *testing.T, b *ac, _ *hookDialer) {
+			setProperty(t, b, ownEndpoint(t, b), "CleanupTimeout", math.NaN())
 		}, fxcm.Unresolved},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

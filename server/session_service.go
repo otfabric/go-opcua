@@ -120,6 +120,7 @@ func (s *SessionService) CreateSession(ctx context.Context, sc *uasc.SecureChann
 	}
 	sess.remoteCertificate = clientCert
 	sess.applicationURI = clientApplicationURI(req)
+	sess.maxResponse = req.MaxResponseMessageSize
 
 	// Validate the client's application certificate against the server's
 	// configured trust store (Part 4 §5.7.2.2, §6.1.3). Skip validation when
@@ -142,7 +143,13 @@ func (s *SessionService) CreateSession(ctx context.Context, sc *uasc.SecureChann
 		}
 	}
 
-	sig, alg, err := sc.NewCreateSessionSignature(req.ClientCertificate, req.ClientNonce, nonce)
+	if s.srv.isVirtualChannel(sc) {
+		if cfg := s.srv.cfg.virtualConfig(sc.SecurityPolicyURI(), sc.SecurityMode()); cfg.LocalPrivateKey != nil {
+			sess.signer = uasc.NewCryptoChannel(cfg)
+		}
+	}
+	signer := s.signer(sc, sess)
+	sig, alg, err := signer.NewCreateSessionSignature(req.ClientCertificate, req.ClientNonce, nonce)
 	if err != nil {
 		s.srv.cfg.logger.Warn("error creating session signature")
 		_ = s.srv.sb.Close(sess.AuthTokenID)
@@ -151,7 +158,7 @@ func (s *SessionService) CreateSession(ctx context.Context, sc *uasc.SecureChann
 
 	// The endpoints of the URL the client used, as GetEndpoints returns
 	// them for that URL (Part 4 §5.7.2, serverEndpoints).
-	matchingEndpoints := endpointsForURL(s.srv.endpoints, req.EndpointURL)
+	matchingEndpoints := endpointsForURL(s.srv.Endpoints(), req.EndpointURL)
 
 	hdr := responseHeader(req.RequestHeader.RequestHandle, ua.StatusOK)
 	if st := s.issueEphemeralKey(sc, sess, req.RequestHeader, hdr, true); st != ua.StatusOK {
@@ -171,7 +178,7 @@ func (s *SessionService) CreateSession(ctx context.Context, sc *uasc.SecureChann
 			Signature: sig,
 			Algorithm: alg,
 		},
-		ServerCertificate: s.serverCertificate(sc),
+		ServerCertificate: s.serverCertificate(signer),
 		ServerNonce:       nonce,
 		ServerEndpoints:   matchingEndpoints,
 	}
@@ -235,7 +242,7 @@ func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureCha
 	if req.ClientSignature != nil {
 		clientSignature = req.ClientSignature.Signature
 	}
-	err = sc.VerifyActivateSessionSignature(sess.remoteCertificate, sess.serverNonce, sess.clientNonce, clientSignature)
+	err = s.signer(sc, sess).VerifyActivateSessionSignature(sess.remoteCertificate, sess.serverNonce, sess.clientNonce, clientSignature)
 	if err != nil {
 		s.srv.cfg.logger.Warn("error verifying session signature", "error", err)
 		return nil, ua.StatusBadSecurityChecksFailed
@@ -503,7 +510,8 @@ func (s *SessionService) validateX509UserToken(
 			// serverNonce (Table 102), or the channel bound data (Table 101)
 			// if the policies of the channel and of the token have
 			// SecureChannelEnhancements.
-			sigErr := sc.VerifySessionUserTokenSignature(policyURI, tok.CertificateData, s.serverCertificate(sc), sess.serverNonce, sess.clientNonce, req.UserTokenSignature.Signature)
+			signer := s.signer(sc, sess)
+			sigErr := signer.VerifySessionUserTokenSignature(policyURI, tok.CertificateData, s.serverCertificate(signer), sess.serverNonce, sess.clientNonce, req.UserTokenSignature.Signature)
 			if sigErr != nil {
 				s.srv.cfg.logger.Warn("ActivateSession X.509 user token: signature verification failed", "error", sigErr)
 				return ua.StatusBadUserSignatureInvalid
@@ -607,9 +615,9 @@ func (s *SessionService) decryptUserPassword(sc *uasc.SecureChannel, sess *sessi
 		return tok.Password, ua.StatusOK
 	}
 	if uapolicy.IsRSASecret(tok.Password) {
-		return s.decryptRSASecret(sc, policyURI, tok.Password, serverNonce)
+		return s.decryptRSASecret(s.signer(sc, sess), policyURI, tok.Password, serverNonce)
 	}
-	_, key, ok := s.secretIdentity(sc, policyURI)
+	_, key, ok := s.secretIdentity(s.signer(sc, sess), policyURI)
 	if !ok {
 		return nil, ua.StatusBadIdentityTokenInvalid
 	}
@@ -662,7 +670,7 @@ func (s *SessionService) decryptIssuedToken(sc *uasc.SecureChannel, sess *sessio
 	if policyURI == ua.SecurityPolicyURINone {
 		return tok.TokenData, ua.StatusOK
 	}
-	return s.decryptRSASecret(sc, policyURI, tok.TokenData, serverNonce)
+	return s.decryptRSASecret(s.signer(sc, sess), policyURI, tok.TokenData, serverNonce)
 }
 
 // decryptRSASecret returns the secret of a user identity token that is
@@ -710,26 +718,27 @@ func (s *SessionService) CloseSession(ctx context.Context, sc *uasc.SecureChanne
 	}
 
 	authToken := req.RequestHeader.AuthenticationToken
+	sess := s.srv.sb.peek(authToken)
+	if sess == nil {
+		return nil, ua.StatusBadSessionIDInvalid
+	}
 	// Only the channel the session is associated with may close it.
-	if sess := s.srv.sb.peek(authToken); sess != nil && !sess.boundTo(sc) {
+	if !sess.boundTo(sc) {
 		return nil, ua.StatusBadSecureChannelIDInvalid
 	}
 	// The Publish requests queued for the session will not be answered by
 	// a subscription any more: answer them now (Part 4 §5.7.4).
-	if ss := s.srv.SubscriptionService; ss != nil && authToken != nil {
-		ss.releasePublishRequests(s.srv.sb.peek(authToken), ua.StatusBadSessionClosed)
+	if ss := s.srv.SubscriptionService; ss != nil {
+		ss.releasePublishRequests(sess, ua.StatusBadSessionClosed)
 	}
 
-	err = s.srv.sb.Close(authToken)
-	if err != nil {
-		return nil, ua.StatusBadSessionIDInvalid
-	}
+	_ = s.srv.sb.Close(authToken)
 
 	// Per Part 4 §5.7.4, if DeleteSubscriptions is true the server should
 	// delete all subscriptions associated with the session.
 	if req.DeleteSubscriptions {
 		if ss := s.srv.SubscriptionService; ss != nil {
-			ss.deleteSessionSubscriptions(req.RequestHeader.AuthenticationToken)
+			ss.deleteSessionSubscriptions(sess)
 		}
 	}
 
@@ -885,6 +894,16 @@ func (s *Server) faultPublishRequest(pr PubReq, fallback *uasc.SecureChannel, st
 	_ = s.sendPublishResponse(pr.replyChannel(fallback), pr.ID, &ua.ServiceFault{ResponseHeader: h})
 }
 
+// signer returns the channel that signs and decrypts for the session on sc.
+// A virtual channel stays for as long as the server runs, so a session on one
+// has the certificate and the key that the endpoints had at CreateSession.
+func (s *SessionService) signer(sc *uasc.SecureChannel, sess *session) *uasc.SecureChannel {
+	if sess.signer != nil && sess.signer.SecurityPolicyURI() == sc.SecurityPolicyURI() && s.srv.isVirtualChannel(sc) {
+		return sess.signer
+	}
+	return sc
+}
+
 // serverCertificate returns the application instance certificate the server
 // uses on the channel: with certificates of several key types it is the one
 // that fits the security policy of the channel. Its issuers follow it with
@@ -977,7 +996,7 @@ func (s *SessionService) issueEphemeralKey(sc *uasc.SecureChannel, sess *session
 		return ua.StatusBadInternalError
 	}
 	public := key.PublicKey()
-	signature, err := sc.NewEphemeralKeySignature(policyURI, public)
+	signature, err := s.signer(sc, sess).NewEphemeralKeySignature(policyURI, public)
 	if err != nil {
 		s.srv.cfg.logger.Warn("cannot sign the ephemeral key", "policy", policyURI, "error", err)
 		return ua.StatusBadInternalError

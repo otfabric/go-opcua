@@ -735,6 +735,9 @@ func recordKey(name string, typ uint16, data string) string {
 	return fmt.Sprintf("%s|%d|%s", canonicalName(name), typ, asciiLower(data))
 }
 
+// maxHeld is the number of known answers of one record key that are compared.
+const maxHeld = 8
+
 // handlePacket processes one received datagram. It must be called with the
 // mutex held. Malformed packets are dropped.
 func (n *Node) handlePacket(now time.Time, conn int, data []byte, src netip.AddrPort) {
@@ -788,9 +791,19 @@ func (n *Node) handleQuery(now time.Time, conn int, q *Message, src netip.AddrPo
 	}
 	// Known-answer suppression (§7.1): a record the querier already holds
 	// with at least half of its lifetime left is not sent again.
+	held := map[string][]*Record{}
+	for i := range q.Answers {
+		a := &q.Answers[i]
+		k := recordKey(a.Name, a.Type, dataKey(*a))
+		// Records of the same key and more than one value: the querier's
+		// are few, and more only cost it an answer it has.
+		if len(held[k]) < maxHeld {
+			held[k] = append(held[k], a)
+		}
+	}
 	known := func(r Record) bool {
-		for i := range q.Answers {
-			if a := &q.Answers[i]; a.TTL >= r.TTL/2 && sameRecord(a, &r) {
+		for _, a := range held[recordKey(r.Name, r.Type, dataKey(r))] {
+			if a.TTL >= r.TTL/2 && sameRecord(a, &r) {
 				return true
 			}
 		}
@@ -803,13 +816,41 @@ func (n *Node) handleQuery(now time.Time, conn int, q *Message, src netip.AddrPo
 		keys = append(keys, k)
 	}
 	slices.Sort(keys)
+	// The services by the names that can be asked for: the number of questions
+	// is the choice of the querier, that of services can be large.
+	byName := map[string][]string{serviceEnumeration: keys}
+	index := func(name, k string) {
+		if l := byName[name]; len(l) == 0 || l[len(l)-1] != k {
+			byName[name] = append(l, k)
+		}
+	}
+	for _, k := range keys {
+		s := &n.services[k].svc
+		index(canonicalName(typeFQDN(s.Type)), k)
+		index(k, k)
+		index(canonicalName(s.Host), k)
+	}
+	type asked struct {
+		name string
+		typ  uint16
+	}
+	done := map[asked]bool{}
 
 	for _, question := range q.Questions {
 		if question.Class != ClassIN && question.Class != ClassANY {
 			continue
 		}
 		qname := canonicalName(question.Name)
-		for _, k := range keys {
+		switch question.Type {
+		case TypePTR, TypeSRV, TypeTXT, TypeA, TypeAAAA, TypeANY:
+		default:
+			continue
+		}
+		if done[asked{qname, question.Type}] {
+			continue
+		}
+		done[asked{qname, question.Type}] = true
+		for _, k := range byName[qname] {
 			ls := n.services[k]
 			ptr, srv, txt, addrs := n.records(ls, conn, false)
 			addAddrs := func(dst *[]Record) {

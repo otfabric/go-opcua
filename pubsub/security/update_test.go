@@ -119,7 +119,14 @@ func (r *updateRig) same() {
 func (r *updateRig) state() ([]SecurityGroupConfig, []StoredTarget, [][]string) {
 	var targets []StoredTarget
 	for _, s := range r.p.PushTargets() {
-		targets = append(targets, StoredTarget{PushTarget: s.PushTarget, SecurityGroups: s.SecurityGroups})
+		x := StoredTarget{PushTarget: s.PushTarget, SecurityGroups: s.SecurityGroups, Instances: map[string]string{}}
+		for _, id := range s.SecurityGroups {
+			instance, ok := r.ks.instanceOf(id)
+			require.True(r, ok)
+			require.NotEmpty(r, instance)
+			x.Instances[id] = instance
+		}
+		targets = append(targets, x)
 	}
 	return r.ks.SecurityGroups(), targets, append([][]string(nil), r.p.Folders()...)
 }

@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/netip"
 	"testing"
 	"time"
 
@@ -171,4 +172,60 @@ func TestMulticastZoneSelectsInterface(t *testing.T) {
 	require.NotNil(t, c.ifi)
 	require.Equal(t, ifs[1], c.ifi.Name)
 	require.True(t, c.group)
+}
+
+// testUnicastToGroup: a connection of a group does not receive what is sent to
+// an address of the host with the port of the group, and receives its group.
+func testUnicastToGroup(t *testing.T, group, host string, v6 bool) {
+	url, ifName, cols := multicastSetup(t, group, v6)
+	if !canBindGroup {
+		t.Skip("a socket cannot be bound to a group on this system")
+	}
+	_, port, err := ParseURL(url)
+	require.NoError(t, err)
+	conn, err := net.Dial("udp", net.JoinHostPort(host, fmt.Sprint(port)))
+	require.NoError(t, err)
+	cleanup.Register(t, func() { _ = conn.Close() })
+	for range 3 { // the error of an unreachable port is that of the next Write
+		_, _ = conn.Write([]byte("unicast"))
+	}
+	for _, c := range cols {
+		require.False(t, c.wait(t, 1, 300*time.Millisecond))
+	}
+	require.NoError(t, open(t, transport.Config{URL: url, Interface: ifName}).Send(context.Background(), []byte("group"), transport.PublishOptions{}))
+	for _, c := range cols {
+		require.True(t, c.wait(t, 1, 5*time.Second))
+		require.Equal(t, "group", string(c.get(c.count()-1).Payload))
+	}
+}
+
+func TestMulticastIgnoresUnicast(t *testing.T) {
+	testUnicastToGroup(t, "239.255.42.96", "127.0.0.1", false)
+}
+
+func TestMulticastIgnoresUnicastIPv6(t *testing.T) {
+	if c, err := net.ListenPacket("udp6", "[::1]:0"); err != nil {
+		t.Skipf("no IPv6: %v", err)
+	} else {
+		_ = c.Close()
+	}
+	testUnicastToGroup(t, "[ff15::4296]", "::1", true)
+}
+
+// TestMulticastLinkLocal: a group of link-local scope, with and without an
+// interface.
+func TestMulticastLinkLocal(t *testing.T) {
+	ifs := candidateInterfaces(true)
+	if len(ifs) < 2 || !canBindGroup {
+		t.Skip("no IPv6 interface")
+	}
+	c := open(t, transport.Config{URL: fmt.Sprintf("opc.udp://[ff02::4295]:%d", freePort(t)), Interface: ifs[1]})
+	require.True(t, c.bind.Addr().IsMulticast())
+	_, err := c.Subscribe(context.Background(), "", 0, func(*transport.Message) {})
+	require.NoError(t, err)
+
+	c = open(t, transport.Config{URL: fmt.Sprintf("opc.udp://[ff02::4295]:%d", freePort(t))})
+	require.Equal(t, netip.IPv6Unspecified(), c.bind.Addr())
+	require.Equal(t, netip.IPv4Unspecified(), wildcard(false))
+	require.True(t, bindsGroup(netip.MustParseAddr("224.0.0.251"), nil))
 }

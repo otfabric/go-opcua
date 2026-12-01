@@ -574,13 +574,16 @@ type alarmManager struct {
 	conds      map[string]*Condition // by ConditionId
 	shelving   map[string]*Condition // by ShelvingState NodeId
 	refreshing map[uint32]bool       // subscriptions with a ConditionRefresh running
-	closed     bool
-	groups     groupState
-	metrics    metricsState
+	// callTargets are the calls that others stand for, by methodKey: the
+	// rights of both decide.
+	callTargets map[string]callTarget
+	closed      bool
+	groups      groupState
+	metrics     metricsState
 }
 
 func newAlarmManager() *alarmManager {
-	return &alarmManager{conds: map[string]*Condition{}, shelving: map[string]*Condition{}, refreshing: map[uint32]bool{},
+	return &alarmManager{conds: map[string]*Condition{}, shelving: map[string]*Condition{}, refreshing: map[uint32]bool{}, callTargets: map[string]callTarget{},
 		groups: groupState{groups: map[string]*AlarmGroup{}}, metrics: metricsState{byID: map[string]*AlarmMetrics{}}}
 }
 
@@ -794,6 +797,9 @@ func (s *Server) RemoveCondition(conditionID *ua.NodeID) error {
 	delete(s.alarms.conds, conditionID.String())
 	if c.shelvingID != nil {
 		delete(s.alarms.shelving, c.shelvingID.String())
+	}
+	for _, m := range c.methods {
+		delete(s.alarms.callTargets, methodKey(m[0], m[1]))
 	}
 	s.alarms.mu.Unlock()
 	for _, m := range c.methods {
@@ -1293,9 +1299,7 @@ func (c *Condition) targets() []*ua.NodeID { return c.srv.notifierChain(c.notifi
 // deliver hands an event of the condition to the event items of its
 // notifiers. emitMu must be held, mu not.
 func (c *Condition) deliver(ev *BaseEvent) {
-	for _, t := range c.targets() {
-		c.srv.emitEvent(t, ev, true)
-	}
+	c.srv.emitAt(c.targets(), c.srv.completeEvent(c.id, ev))
 }
 
 // notifyChanges reports the new values of the condition's variables to data

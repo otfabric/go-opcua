@@ -11,7 +11,6 @@ import (
 	"math"
 	"reflect"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
@@ -69,8 +68,8 @@ type PubSubConfigurationUpdate struct {
 }
 
 // Created reports whether the update added the component id to the PubSub
-// runtime: a PubSubConnection, WriterGroup, ReaderGroup or
-// PublishedDataSet its own reconciliation created, not one it found there
+// runtime: a PubSubConnection, WriterGroup, ReaderGroup, DataSetWriter,
+// DataSetReader or PublishedDataSet its own reconciliation created, not one it found there
 // (one an ElementMatch matched, or one that had the Name already). It is
 // recorded as the update applies the configuration, from the ids the
 // runtime returned, so a component another client adds meanwhile is never
@@ -363,9 +362,9 @@ func (s *Server) restorerOnly(h PubSubConfigurationHook, ids map[string]componen
 }
 
 // componentPathKey is the key of componentsByPath for a kind and the names
-// from the PubSubConnection (or the PublishedDataSet) down.
+// from the PubSubConnection (or the PublishedDataSet) down, whatever is in them.
 func componentPathKey(kind pubsub.ComponentKind, names []string) string {
-	return fmt.Sprint(kind) + "\x00" + strings.Join(names, "\x00")
+	return fmt.Sprintf("%v%q", kind, names)
 }
 
 // movesBetween returns the components at the same path in before and after
@@ -620,27 +619,68 @@ func (s *Server) pubsubBridge(ctx context.Context, method uint32, name string) (
 		return nil, noDone, ua.StatusBadNotSupported
 	}
 	f = m.file
-	caller, ok := MethodCallerFromContext(ctx)
-	if !ok || caller.SessionID == nil {
-		return nil, noDone, ua.StatusBadSessionIDInvalid
-	}
-	sess, _ := f.m.callerSession(ctx)
-	if sess == nil {
-		return nil, noDone, ua.StatusBadSessionIDInvalid
-	}
-	oid, mid := ua.NewNumericNodeID(0, id.PublishSubscribePubSubConfiguration), ua.NewNumericNodeID(0, method)
-	if sc := s.mayCall(ctx, sess, oid, mid); sc != ua.StatusOK {
-		return nil, noDone, sc
-	}
-	sc, done = s.guardCall(ctx, sess, oid, mid)
+	done, sc = m.mayConfigure(ctx, ua.NewNumericNodeID(0, id.PublishSubscribePubSubConfiguration), method, name)
 	if sc != ua.StatusOK {
 		return nil, noDone, sc
 	}
-	if a := s.cfg.pubsubAuth; a != nil {
+	return f, done, ua.StatusOK
+}
+
+// mayConfigure makes the checks that a call of the Method method (BrowseName
+// name) of the Object oid by the caller of ctx passes. done tells the
+// OperationGuards that the call is over.
+func (m *pubsubModel) mayConfigure(ctx context.Context, oid *ua.NodeID, method uint32, name string) (done func(), sc ua.StatusCode) {
+	caller, ok := MethodCallerFromContext(ctx)
+	if !ok || caller.SessionID == nil {
+		return noDone, ua.StatusBadSessionIDInvalid
+	}
+	sess, _ := m.callerSession(ctx)
+	if sess == nil {
+		return noDone, ua.StatusBadSessionIDInvalid
+	}
+	mid := ua.NewNumericNodeID(0, method)
+	if sc := m.s.mayCall(ctx, sess, oid, mid); sc != ua.StatusOK {
+		return noDone, sc
+	}
+	sc, done = m.s.guardCall(ctx, sess, oid, mid)
+	if sc != ua.StatusOK {
+		return noDone, sc
+	}
+	if a := m.s.cfg.pubsubAuth; a != nil {
 		if sc := a(ctx, caller, name); sc != ua.StatusOK {
 			done()
-			return nil, noDone, sc
+			return noDone, sc
 		}
 	}
-	return f, done, ua.StatusOK
+	return done, ua.StatusOK
+}
+
+// CheckPubSubEnable makes, for the caller of the Method call in ctx, the checks
+// of a call of the Enable Method of the Status Object of the component comp
+// (OPC 10000-14 §9.1.10): the AccessController, the RolePermissions and
+// AccessRestrictions, the Guards and the [PubSubAuthorizer]. It lets a Method
+// of a companion specification that enables components, such as
+// EstablishConnections (OPC 10000-81 §6.2.4.3.10), do so with the rights of its
+// caller.
+//
+// It returns Good or the status of the refused call: Bad_SessionIDInvalid
+// outside a Method call with a session, Bad_NodeIDUnknown for a component
+// without a node.
+func (s *Server) CheckPubSubEnable(ctx context.Context, comp pubsub.ComponentID) ua.StatusCode {
+	s.ps.mu.Lock()
+	m := s.ps.model
+	var c *psComp
+	if m != nil {
+		c = m.comps[comp]
+	}
+	s.ps.mu.Unlock()
+	if m == nil {
+		return ua.StatusBadNotSupported
+	}
+	if c == nil || c.status == nil {
+		return ua.StatusBadNodeIDUnknown
+	}
+	done, sc := m.mayConfigure(ctx, c.status.ID(), id.PubSubStatusTypeEnable, "Enable")
+	done()
+	return sc
 }

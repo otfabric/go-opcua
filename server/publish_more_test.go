@@ -186,11 +186,22 @@ func TestSubscription_Wake(t *testing.T) {
 	require.Same(t, sess, s.follow(sess))
 }
 
+// other adds a subscription to the session of that of f.
+func (f *stateFixture) other() *Subscription {
+	s := NewSubscription()
+	s.srv, s.ID, s.Session, s.running = f.svc, 99, f.sub.Session, true
+	f.svc.Mu.Lock()
+	defer f.svc.Mu.Unlock()
+	f.svc.Subs[s.ID] = s
+	return s
+}
+
 // TestPublish_MoreNotificationsTransferred: a request of the session that the
 // subscription left stays there.
 func TestPublish_MoreNotificationsTransferred(t *testing.T) {
 	runMore(t, func(f *stateFixture, r *recordedChannel, begin time.Time) {
 		from, to := f.sub.Session, f.srv.sb.NewSession()
+		f.other() // which has nothing to send
 		f.emit(2)
 		f.publish(from, 1)
 		f.at(begin, 110)
@@ -199,7 +210,7 @@ func TestPublish_MoreNotificationsTransferred(t *testing.T) {
 		f.sub.moveLocked(to)
 		f.sub.Mu.Unlock()
 		f.publish(from, 2)
-		f.require(r, 2, -1, false, "the session has no subscription")
+		f.require(r, 2, -1, false, "the session has no subscription that answers it")
 		require.Len(t, from.PublishRequests, 1)
 		f.publish(to, 3)
 		f.require(r, 3, 1, false, "the new session")

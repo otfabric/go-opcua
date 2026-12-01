@@ -4,6 +4,7 @@ package opcua
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"sync/atomic"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/dynlimit"
 	"github.com/otfabric/go-opcua/internal/reqhandle"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -67,8 +69,8 @@ type dynamicTypes struct {
 	ns   []string
 	view *ua.DynamicTypes
 	// unknown are the encodings that the server could not resolve in
-	// this namespace table, not asked for again.
-	unknown map[string]bool
+	// this namespace table, hashed (isUnknown), not asked for again.
+	unknown map[[sha256.Size]byte]bool
 	// current is the view for the JSON messages that are encoded, without mu:
 	// a resolution holds it while it sends requests.
 	current atomic.Pointer[dynamicView]
@@ -194,7 +196,7 @@ func (t *cachedType) dynamicType(ns []string) (*ua.DynamicType, bool) {
 // types returns the registry of the client, created on first use.
 func (c *Client) dynamic() *dynamicTypes {
 	c.dynOnce.Do(func() {
-		c.dyn = &dynamicTypes{cache: map[uriNodeID]*cachedType{}, unknown: map[string]bool{}}
+		c.dyn = &dynamicTypes{cache: map[uriNodeID]*cachedType{}, unknown: map[[sha256.Size]byte]bool{}}
 	})
 	return c.dyn
 }
@@ -213,10 +215,28 @@ func (d *dynamicTypes) viewLocked(ns []string) *ua.DynamicTypes {
 		}
 	}
 	d.ns, d.view = append([]string(nil), ns...), view
-	d.unknown = map[string]bool{}
+	clear(d.unknown)
 	d.current.Store(&dynamicView{d.ns, view})
 	return view
 }
+
+// maxUnknownEncodings bounds the encodings kept as unknown: they are forgotten
+// when there are more. maxCachedTypes bounds the DataTypes kept: no others are
+// resolved when there are as many. These are limits of this library.
+const (
+	maxUnknownEncodings = 10000
+	maxCachedTypes      = 10000
+)
+
+// markUnknown keeps key as an encoding that the server could not resolve.
+func (d *dynamicTypes) markUnknown(key string) {
+	if len(d.unknown) >= maxUnknownEncodings {
+		clear(d.unknown)
+	}
+	d.unknown[sha256.Sum256([]byte(key))] = true
+}
+
+func (d *dynamicTypes) isUnknown(key string) bool { return d.unknown[sha256.Sum256([]byte(key))] }
 
 func equalStrings(a, b []string) bool {
 	if len(a) != len(b) {
@@ -346,7 +366,7 @@ func (c *Client) jsonTypes(ctx context.Context, dataTypeID *ua.NodeID) *ua.Dynam
 	view := d.viewLocked(ns)
 	// Not an encoding: the prefix keeps the two apart.
 	key := "DataType " + dataTypeID.String()
-	if !resolve || view.Type(dataTypeID) != nil || view.TypeByEncoding(dataTypeID) != nil || d.unknown[key] {
+	if !resolve || view.Type(dataTypeID) != nil || view.TypeByEncoding(dataTypeID) != nil || d.isUnknown(key) {
 		return view
 	}
 	// The values of ctx are those of the request whose response is decoded.
@@ -359,7 +379,7 @@ func (c *Client) jsonTypes(ctx context.Context, dataTypeID *ua.NodeID) *ua.Dynam
 	}
 	var re *requestError
 	if view = d.viewLocked(ns); view.Type(dataTypeID) == nil && !errors.As(err, &re) {
-		d.unknown[key] = true
+		d.markUnknown(key)
 	}
 	return view
 }
@@ -368,6 +388,11 @@ func (c *Client) jsonTypes(ctx context.Context, dataTypeID *ua.NodeID) *ua.Dynam
 // may hold ExtensionObjects of further types (a field of DataType
 // Structure), one resolution per level.
 const maxResolveRounds = 8
+
+// maxDecodePasses bounds the passes of one decoding, one per level of
+// ExtensionObjects in the Variants of decoded values and one per resolution.
+// What is nested deeper stays undecoded. The limit is one of this library.
+const maxDecodePasses = 32
 
 // errDynamicBusy is the error of a decoding without resolution while a
 // resolution is in progress.
@@ -378,12 +403,16 @@ var errDynamicBusy = fmt.Errorf("opcua: DataTypes are being resolved: %w", ua.St
 func (c *Client) decodeDynamic(ctx context.Context, v any, resolve bool) error {
 	d := c.dynamic()
 	var firstErr error
-	// A pass without a resolution decodes at least one value, so the
-	// passes end: only the resolutions are counted.
-	for rounds := 0; ; {
+	left := dynlimit.Fields
+	// A pass without a resolution decodes at least one value, of those that a
+	// decoded one holds.
+	for rounds, passes := 0, 0; ; passes++ {
 		eos := collectExtensionObjects(v, nil)
 		if len(eos) == 0 {
 			return firstErr
+		}
+		if passes == maxDecodePasses {
+			return fmt.Errorf("opcua: ExtensionObjects nested in more than %d levels of values: %w", maxDecodePasses, ua.StatusBadEncodingLimitsExceeded)
 		}
 		if resolve {
 			d.mu.Lock()
@@ -399,13 +428,13 @@ func (c *Client) decodeDynamic(ctx context.Context, v any, resolve bool) error {
 		seen := map[string]bool{}
 		decoded := 0
 		for _, eo := range eos {
-			err := view.DecodeExtensionObject(eo)
+			err := dynlimit.Decode(view, eo, &left)
 			switch {
 			case err == nil:
 				decoded++
 			case errors.Is(err, ua.StatusBadDataTypeIDUnknown) && view.TypeByEncoding(eo.TypeID.NodeID) == nil:
 				key := eo.TypeID.NodeID.String()
-				if resolve && !d.unknown[key] && !seen[key] {
+				if resolve && !d.isUnknown(key) && !seen[key] {
 					seen[key] = true
 					missing = append(missing, eo.TypeID.NodeID)
 				} else if firstErr == nil {
@@ -563,7 +592,7 @@ func (c *Client) resolveEncodingsLocked(ctx context.Context, d *dynamicTypes, ns
 				target = e // the UaTypeId of a JSON message is the DataType (OPC 10000-6 §5.4.2.16)
 			}
 			if target == nil {
-				d.unknown[e.String()] = true
+				d.markUnknown(e.String())
 				if firstErr == nil {
 					firstErr = fmt.Errorf("opcua: the server has no DataType for the encoding %s: %w", e, ua.StatusBadDataTypeIDUnknown)
 				}
@@ -585,7 +614,7 @@ func (c *Client) resolveEncodingsLocked(ctx context.Context, d *dynamicTypes, ns
 	view := d.viewLocked(ns)
 	for _, e := range encodings {
 		if view.TypeByEncoding(e) == nil && view.Type(e) == nil {
-			d.unknown[e.String()] = true
+			d.markUnknown(e.String())
 		}
 	}
 	return firstErr
@@ -645,6 +674,9 @@ func (c *Client) loadDataTypesLocked(ctx context.Context, d *dynamicTypes, ns []
 			queue = queue[1:]
 			if n == nil || got[n.String()] != nil || knownDataType(view, n) {
 				continue
+			}
+			if len(d.cache) >= maxCachedTypes {
+				return fmt.Errorf("opcua: %d DataTypes are resolved, no others are: %w", len(d.cache), ua.StatusBadTooManyOperations)
 			}
 			got[n.String()] = &loaded{id: n}
 			batch = append(batch, n)

@@ -9,11 +9,15 @@ package trustlist
 
 import (
 	"bytes"
+	"crypto/rsa"
 	"crypto/x509"
 	"errors"
 	"fmt"
 	"slices"
 	"time"
+
+	"golang.org/x/crypto/cryptobyte"
+	cbasn1 "golang.org/x/crypto/cryptobyte/asn1"
 
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uapolicy"
@@ -178,6 +182,47 @@ func ServiceStatus(sc ua.StatusCode) ua.StatusCode {
 	}
 }
 
+// Limits of the certificates a peer presents, which are checked before any of
+// their signatures is. They are limits of this library.
+const (
+	// maxPresented bounds the certificates: the one of the peer and its
+	// issuers.
+	maxPresented = 16
+	// maxPresentedRSABits bounds the RSA keys.
+	maxPresentedRSABits = 16384
+)
+
+// ParsePeer parses the certificate a peer presents, which may be followed by
+// its issuers (Part 6 §6.2.6), and checks its limits: at most 16
+// certificates, and RSA keys of at most 16384 bits. The result is not empty.
+// The error carries the StatusCode of the step Certificate Structure (Part 4
+// §6.1.3 Table 100).
+func ParsePeer(der []byte) ([]*x509.Certificate, error) {
+	rest, n := cryptobyte.String(der), 0
+	for !rest.Empty() {
+		var elem cryptobyte.String
+		if !rest.ReadASN1Element(&elem, cbasn1.SEQUENCE) {
+			return nil, fmt.Errorf("%w: malformed certificate", ua.StatusBadCertificateInvalid)
+		}
+		if n++; n > maxPresented {
+			return nil, fmt.Errorf("%w: more than %d certificates presented", ua.StatusBadCertificateInvalid, maxPresented)
+		}
+	}
+	if n == 0 {
+		return nil, fmt.Errorf("%w: no certificate presented", ua.StatusBadCertificateInvalid)
+	}
+	certs, err := uapolicy.ParseCertificates(der)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ua.StatusBadCertificateInvalid, err)
+	}
+	for _, c := range certs {
+		if k, ok := c.PublicKey.(*rsa.PublicKey); ok && k.N.BitLen() > maxPresentedRSABits {
+			return nil, fmt.Errorf("%w: RSA key of %d bits presented, more than %d", ua.StatusBadCertificateInvalid, k.N.BitLen(), maxPresentedRSABits)
+		}
+	}
+	return certs, nil
+}
+
 // VerifyPeer validates a peer certificate (chain) with the steps of Part 4
 // §6.1.3 Table 100 that need the lists:
 //
@@ -191,7 +236,7 @@ func ServiceStatus(sc ua.StatusCode) ua.StatusCode {
 //
 // It reports whether the certificate is trusted. The error carries the
 // StatusCode of the failed step. With several chains one that passes
-// suffices.
+// suffices. Certificates of a peer come from ParsePeer.
 func (l *List) VerifyPeer(certs []*x509.Certificate, o Options) (bool, error) {
 	if o.Now.IsZero() {
 		o.Now = time.Now()

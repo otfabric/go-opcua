@@ -23,6 +23,8 @@ type queuedEvent struct {
 	// it is taken for a Publish response (takeEvents). item is its item.
 	event *BaseEvent
 	item  *MonitoredItem
+	// weight is what the event takes of the budgets (event_budget.go).
+	weight int64
 }
 
 // eventMode is what the MonitoringMode of an event item (Part 4 §7.23) makes
@@ -56,9 +58,16 @@ func (item *MonitoredItem) setEventMode(mode eventMode) {
 	defer sub.evMu.Unlock()
 	item.evMode = mode
 	if mode == eventsDiscarded {
-		item.events, item.evTriggered = nil, false
-		delete(sub.evItems, item)
+		item.discardEventsLocked()
 	}
+}
+
+// discardEventsLocked discards the queued events of item. Sub.evMu must be
+// held.
+func (item *MonitoredItem) discardEventsLocked() {
+	item.removeLocked(0, len(item.events))
+	item.evTriggered = false
+	delete(item.Sub.evItems, item)
 }
 
 // reportableLocked reports whether the queued events of item are for the
@@ -80,73 +89,115 @@ func (item *MonitoredItem) setEventQueue(size uint32, discardOldest bool) {
 	item.evQueueSize = size
 	item.evDiscardOldest = discardOldest
 	if n := len(item.events) - int(size); n > 0 {
-		item.events = slices.Delete(item.events, 0, n)
+		item.removeLocked(0, n)
 	}
 }
 
 // queueEvent queues the event ef for item, applying the QueueSize and
-// DiscardOldest of the item (Part 4 §5.13.1.5). When the queue is full an
+// DiscardOldest of the item (Part 4 §5.13.1.5). When the queue is full, or the
+// queues of the subscription or session are (event_budget.go), an
 // EventQueueOverflowEventType event marks the place where events were lost:
 // with DiscardOldest the oldest event is discarded and the overflow event
 // heads the queue; otherwise the new event is discarded and the overflow
 // event ends the queue. A queue holds at most one overflow event, so it
 // never has more than QueueSize+1 entries. extra raises the bound to
-// maxEventQueueSize (the events of a ConditionRefresh). event tells who may
+// maxEventQueueSize (the events of a ConditionRefresh), or as many as have
+// maxQueuedEventFields. event tells who may
 // receive it, see queuedEvent. An item in the mode DISABLED queues nothing.
 func (s *Subscription) queueEvent(item *MonitoredItem, ef *ua.EventFieldList, extra bool, event *BaseEvent) {
+	e := queuedEvent{ef: ef, event: event, item: item, weight: eventWeight(ef)}
+	sess, _ := s.sessionChannel()
 	s.evMu.Lock()
 	defer s.evMu.Unlock()
 	if item.evMode == eventsDiscarded {
 		return
 	}
-	s.evSeq++
-	e := queuedEvent{seq: s.evSeq, ef: ef, event: event, item: item}
+	s.accountLocked(sess)
+	e.seq = s.nextEventLocked(item)
 
 	size := int(item.evQueueSize)
 	if size <= 0 {
 		size = int(defaultEventQueueSize)
 	}
 	if extra {
-		size = max(size, int(maxEventQueueSize))
+		size = max(size, int(min(maxEventQueueSize, eventQueueLimit(len(ef.EventFields)))))
 	}
+	marked := item.markerLocked()
+	live := len(item.events)
+	if marked {
+		live--
+	}
+	add := func() {
+		item.events = append(item.events, e)
+		s.chargeLocked(e.weight)
+	}
+	if live < size && s.hasRoomLocked(e.weight) {
+		add()
+		return
+	}
+	lost := e.seq
+	if item.evDiscardOldest {
+		// Discard the oldest real events; the overflow event takes their
+		// place at the head of the queue.
+		first := 0
+		if live > 0 && item.events[0].overflow {
+			first = 1
+		}
+		for ; live > 0 && (live >= size || !s.hasRoomLocked(e.weight)); live-- {
+			lost = min(lost, item.events[first].seq)
+			item.removeLocked(first, 1)
+		}
+		if s.hasRoomLocked(e.weight) {
+			add()
+		}
+	}
+	if !marked {
+		s.overflowLocked(item, lost)
+	}
+}
+
+// nextEventLocked returns the number of a new event of item, which has queued
+// events from now on. s.evMu must be held.
+func (s *Subscription) nextEventLocked(item *MonitoredItem) uint64 {
+	s.evSeq++
 	if s.evItems == nil {
 		s.evItems = make(map[*MonitoredItem]struct{})
 	}
 	s.evItems[item] = struct{}{}
-	q := item.events
-	live := len(q)
-	hasMarker := false
-	for _, x := range q {
-		if x.overflow {
-			hasMarker = true
-			live--
-		}
-	}
-	if live < size {
-		item.events = append(q, e)
-		return
-	}
+	return s.evSeq
+}
+
+// markerLocked reports whether the queue of item has an overflow event.
+// Sub.evMu must be held.
+func (item *MonitoredItem) markerLocked() bool {
+	return slices.ContainsFunc(item.events, func(e queuedEvent) bool { return e.overflow })
+}
+
+// overflowLocked puts the overflow event into the queue of item: at its head
+// with DiscardOldest, else at its end. s.evMu must be held.
+func (s *Subscription) overflowLocked(item *MonitoredItem, seq uint64) {
+	e := queuedEvent{seq: seq, ef: s.overflowEvent(item), overflow: true}
+	e.weight = eventWeight(e.ef)
+	at := len(item.events)
 	if item.evDiscardOldest {
-		// Discard the oldest real event; the overflow event takes its place
-		// at the head of the queue.
-		first := 0
-		if len(q) > 0 && q[0].overflow {
-			first = 1
-		}
-		dropped := q[first]
-		q = slices.Delete(q, first, first+1)
-		q = append(q, e)
-		if !hasMarker {
-			q = slices.Insert(q, 0, queuedEvent{seq: dropped.seq, ef: s.overflowEvent(item), overflow: true})
-		}
-		item.events = q
+		at = 0
+	}
+	item.events = slices.Insert(item.events, at, e)
+	s.chargeLocked(e.weight)
+}
+
+// loseEvent marks the place of an event that was not selected for item.
+func (s *Subscription) loseEvent(item *MonitoredItem) {
+	s.evMu.Lock()
+	defer s.evMu.Unlock()
+	if item.evMode == eventsDiscarded || item.markerLocked() {
 		return
 	}
-	// Keep the queue, discard the new event; the overflow event ends the
-	// queue.
-	if !hasMarker {
-		item.events = append(q, queuedEvent{seq: e.seq, ef: s.overflowEvent(item), overflow: true})
+	seq := s.nextEventLocked(item)
+	if item.evDiscardOldest && len(item.events) > 0 {
+		seq = item.events[0].seq
 	}
+	s.overflowLocked(item, seq)
 }
 
 // overflowEvent builds the EventQueueOverflowEventType event of item with
@@ -207,21 +258,22 @@ func (s *Subscription) pendingEvents() bool {
 }
 
 // dropEventQueue discards the queued events of item, which is being
-// deleted.
+// deleted, and those that follow.
 func (s *Subscription) dropEventQueue(item *MonitoredItem) {
 	s.evMu.Lock()
 	defer s.evMu.Unlock()
-	item.events = nil
-	delete(s.evItems, item)
+	item.evMode = eventsDiscarded
+	item.discardEventsLocked()
 }
 
 // takeEvents removes and returns the queued events of the subscription in
-// the order they were queued, at most limit of them unless unlimited. more
+// the order they were queued, at most limit of them and as many as l has room
+// for beside used bytes. more
 // reports whether events are left (Part 4 §5.14.1.3 MoreNotifications). An
 // event that the session may not receive any more is left out, and the values
 // that it may not see any more are; sent has those it may.
-func (s *Subscription) takeEvents(limit int, unlimited bool) (out []*ua.EventFieldList, sent []sentItem, more bool) {
-	taken, more := s.takeQueued(limit, unlimited)
+func (s *Subscription) takeEvents(limit int, l messageLimits, used int) (out []*ua.EventFieldList, sent []sentItem, more bool) {
+	taken, more := s.takeQueued(limit, l, used)
 	for _, e := range taken {
 		if e.event != nil {
 			if !s.srv.srv.mayReceiveNow(e.item, e.event) {
@@ -232,13 +284,13 @@ func (s *Subscription) takeEvents(limit int, unlimited bool) (out []*ua.EventFie
 			}
 			sent = append(sent, sentItem{item: e.item, event: e.event})
 		}
-		out = append(out, e.ef)
+		out = append(out, l.fit(e.ef))
 	}
 	return out, sent, more
 }
 
 // takeQueued takes the events of takeEvents from the queues.
-func (s *Subscription) takeQueued(limit int, unlimited bool) (out []queuedEvent, more bool) {
+func (s *Subscription) takeQueued(limit int, l messageLimits, used int) (out []queuedEvent, more bool) {
 	s.evMu.Lock()
 	defer s.evMu.Unlock()
 
@@ -270,18 +322,17 @@ func (s *Subscription) takeQueued(limit int, unlimited bool) (out []queuedEvent,
 		}
 		return 0
 	})
-	n := len(all)
-	if !unlimited && n > limit {
-		n = limit
-		more = true
-	}
+	n := min(len(all), limit)
 	// The events of one queue are in seq order, so the first n of all are
 	// a prefix of every queue.
 	taken := make(map[*[]queuedEvent]int)
-	out = make([]queuedEvent, 0, n)
 	for _, r := range all[:n] {
-		q := *r.queue
-		out = append(out, q[taken[r.queue]])
+		e := (*r.queue)[taken[r.queue]]
+		if used = l.add(used, eventSize(e.ef)); used < 0 {
+			break
+		}
+		s.chargeLocked(-e.weight)
+		out = append(out, e)
 		taken[r.queue]++
 	}
 	for q, k := range taken {
@@ -297,5 +348,5 @@ func (s *Subscription) takeQueued(limit int, unlimited bool) (out []queuedEvent,
 			delete(s.evItems, it)
 		}
 	}
-	return out, more
+	return out, len(out) < len(all)
 }

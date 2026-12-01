@@ -51,6 +51,9 @@ type PubSub struct {
 	pdss    []*publishedDataSet
 	comps   map[ComponentID]component
 	seqs    sequenceRecords
+	// requestRecords are the MessageNonces of the ActionRequests that
+	// connections which were removed received.
+	requestRecords requestRecords
 	// defaultPub is the default PublisherId of the application, whose
 	// announcements appSeq numbers; probes are the probes for them that were
 	// received lately, removed has the announcements of connections that were
@@ -78,7 +81,7 @@ type PubSub struct {
 	// actNonces the secured action requests, which actMu sends in the
 	// order of their nonces.
 	reqSeq    uint16
-	actNonces nonceCounter
+	actNonces requestNonces
 	actMu     chanMutex
 	// actSeq numbers the chunked action messages (their
 	// MessageSequenceNumber).
@@ -427,6 +430,26 @@ func (p *PubSub) Running() bool {
 // the future keys it saw from the old source.
 func (p *PubSub) SetKeySource(securityGroupID string, ks security.KeySource) {
 	p.ksMu.Lock()
+	defer p.ksMu.Unlock()
+	p.setKeySourceLocked(securityGroupID, ks)
+}
+
+// ReplaceKeySource is SetKeySource if the KeySource set for the SecurityGroup
+// is before (nil: none is set), and reports whether it was: what supplies keys
+// replaces or removes its own KeySource with it, and not one that was set
+// meanwhile. before is compared with ==. The KeySourceLookups are not asked.
+func (p *PubSub) ReplaceKeySource(securityGroupID string, before, ks security.KeySource) bool {
+	p.ksMu.Lock()
+	defer p.ksMu.Unlock()
+	if p.keySources[securityGroupID] != before {
+		return false
+	}
+	p.setKeySourceLocked(securityGroupID, ks)
+	return true
+}
+
+// setKeySourceLocked does what SetKeySource does, under ksMu.
+func (p *PubSub) setKeySourceLocked(securityGroupID string, ks security.KeySource) {
 	if ks == nil {
 		delete(p.keySources, securityGroupID)
 	} else {
@@ -439,7 +462,6 @@ func (p *PubSub) SetKeySource(securityGroupID string, ks security.KeySource) {
 		// old generation).
 		g.rebase()
 	}
-	p.ksMu.Unlock()
 }
 
 // KeySource returns the keys of a SecurityGroup, nil if none are known. The

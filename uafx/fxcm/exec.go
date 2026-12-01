@@ -50,6 +50,8 @@ type run struct {
 	// newGroups are the SecurityGroups the run added to the SKS of the set
 	// before the scan (configureSKS).
 	newGroups map[string]bool
+	// remapped are the servers whose records are mapped (remap), under s.mu.
+	remapped map[ServerAddress]bool
 
 	mu      sync.Mutex
 	stopped bool
@@ -413,7 +415,71 @@ func (x *run) openTarget(ctx context.Context, addr ServerAddress) (*target, erro
 		x.m.pool.drop(ctx, addr, sess)
 		return nil, err
 	}
+	x.remap(t)
 	return t, nil
+}
+
+// remap maps the NodeIds of the closable records of the set on the server of t
+// to the indexes its NamespaceArray has now, once in a run: the server may
+// have started again with another one. Records that cannot be
+// mapped, and all of them when two would have one key, stay as they are, and
+// incarnation does not prove them.
+func (x *run) remap(t *target) {
+	x.s.mu.Lock()
+	defer x.s.mu.Unlock()
+	if x.remapped[t.addr] {
+		return
+	}
+	if x.remapped == nil {
+		x.remapped = map[ServerAddress]bool{}
+	}
+	x.remapped[t.addr] = true
+	moved := map[*record]nodesOf{}
+	next := make(map[string]*record, len(x.s.records))
+	for k, r := range x.s.records {
+		if r.addr == t.addr && r.Class.MayClose() && r.stale(t) {
+			if n, ok := r.nodesOn(t); ok {
+				moved[r] = n
+				k = recordKey(r.addr, n.fe, r.Name)
+			}
+		}
+		if next[k] != nil {
+			return
+		}
+		next[k] = r
+	}
+	for r, n := range moved {
+		r.FunctionalEntity, r.NodeID, r.acNode, r.nsa = n.fe, n.node, n.ac, t.nsa
+	}
+	x.s.records = next
+}
+
+// stale reports whether the NodeIds of r are of another NamespaceArray than
+// that of t. The caller holds the lock of the set of r.
+func (r *record) stale(t *target) bool {
+	return len(r.nsa) > 0 && !slices.Equal(r.nsa, t.nsa)
+}
+
+// nodesOf are the NodeIds of a record.
+type nodesOf struct{ fe, node, ac *ua.NodeID }
+
+// nodesOn returns the NodeIds of r on the server of t; not ok when one is of a
+// namespace it does not have.
+func (r *record) nodesOn(t *target) (n nodesOf, ok bool) {
+	for _, x := range []struct {
+		from *ua.NodeID
+		to   **ua.NodeID
+	}{{r.FunctionalEntity, &n.fe}, {r.NodeID, &n.node}, {r.acNode, &n.ac}} {
+		q := qualify(x.from, r.nsa)
+		if q != nil && q.NamespaceURI == "" {
+			return nodesOf{}, false // a namespace without a URI
+		}
+		var err error
+		if *x.to, err = current(q, t); err != nil {
+			return nodesOf{}, false
+		}
+	}
+	return n, true
 }
 
 // setup opens the session of a, resolves the AutomationComponent, its
@@ -483,6 +549,9 @@ func methodsOf(ctx context.Context, t *target, ac *ua.NodeID) (establish, closeM
 	}
 	if len(res.Results) != 1 || res.Results[0] == nil || res.Results[0].StatusCode != ua.StatusOK {
 		return nil, nil, 0, failure(uafx.FxErrorResolvingPathsError, ua.StatusBadNodeIDUnknown, "the AutomationComponent %v cannot be browsed", ac)
+	}
+	if err := complete(res.Results[0], ac); err != nil {
+		return nil, nil, 0, failure(uafx.FxErrorResolvingPathsError, ua.StatusBadTooManyMatches, "%v", err)
 	}
 	establish = child(res.Results[0].References, acNS, "EstablishConnections")
 	closeM = child(res.Results[0].References, acNS, "CloseConnections")
@@ -701,26 +770,40 @@ func observeName(ctx context.Context, t *target, fe *ua.NodeID, name string, our
 // endpoints it creates (§6.6.2); it is in use when its RelatedEndpoint
 // names another end than ours (Table 12).
 func observeEndpoint(ctx context.Context, t *target, n *ua.NodeID, acNS uint16, ours *uafx.RelatedEndpoint) (Observed, error) {
-	o := Observed{NodeID: n}
+	o, _, err := readEndpoint(ctx, t, n, acNS, ours)
+	return o, err
+}
+
+// readEndpoint is observeEndpoint; unread when one of the Properties that the
+// endpoint has could not be read.
+func readEndpoint(ctx context.Context, t *target, n *ua.NodeID, acNS uint16, ours *uafx.RelatedEndpoint) (o Observed, unread bool, err error) {
+	o = Observed{NodeID: n}
 	props, err := t.children(ctx, n)
 	if err != nil {
-		return o, err
+		return o, false, err
 	}
+	var has [3]bool
 	names := []string{"ConnectionManagerApplicationUri", "IsPreconfigured", "RelatedEndpoint"}
 	read := &ua.ReadRequest{TimestampsToReturn: ua.TimestampsToReturnNeither}
-	for _, nm := range names {
+	for i, nm := range names {
 		c := child(props, acNS, nm)
-		if c == nil {
+		if has[i] = c != nil; c == nil {
 			c = ua.NewNumericNodeID(0, 0)
 		}
 		read.NodesToRead = append(read.NodesToRead, &ua.ReadValueID{NodeID: c, AttributeID: ua.AttributeIDValue})
 	}
 	res, err := t.sess.Read(ctx, read)
 	if err != nil {
-		return o, err
+		return o, false, err
 	}
 	if len(res.Results) != len(names) {
-		return o, fmt.Errorf("fxcm: Read: %d results", len(res.Results))
+		return o, false, fmt.Errorf("fxcm: Read: %d results", len(res.Results))
+	}
+	for i, dv := range res.Results {
+		// A RelatedEndpoint the session cannot decode comes with its body.
+		if has[i] && (dv == nil || bad(dv.Status) && (i != 2 || dv.Status != ua.StatusBadDataTypeIDUnknown)) {
+			unread = true
+		}
 	}
 	if s, ok := dvValue(res.Results[0]).(string); ok && s != "" {
 		o.CMApplicationURI = &s
@@ -733,8 +816,9 @@ func observeEndpoint(ctx context.Context, t *target, n *ua.NodeID, acNS uint16, 
 	if eo := dvStructure(res.Results[2]); eo != nil {
 		rel := relatedOf(t, eo)
 		o.InUse = rel != nil && !nullRelated(rel) && !sameRelated(rel, ours)
+		unread = unread || rel == nil
 	}
-	return o, nil
+	return o, unread, nil
 }
 
 // relatedOf decodes the RelatedEndpoint value eo read from t, a structure
@@ -789,9 +873,10 @@ func (x *run) scan(ctx context.Context, a *acRun) {
 		x.s.mu.Lock()
 		rec := x.s.records[k]
 		var recCopy *EndpointRecord
+		stale := false
 		if rec != nil {
 			c := rec.EndpointRecord
-			recCopy = &c
+			recCopy, stale = &c, rec.stale(a.t)
 		}
 		x.s.mu.Unlock()
 		if recCopy != nil && (recCopy.Class == Unverified || recCopy.Class == Unresolved && x.heldName(a.addr, recCopy.Name)) {
@@ -803,6 +888,12 @@ func (x *run) scan(ctx context.Context, a *acRun) {
 			x.mu.Lock()
 			x.res.Unresolved = append(x.res.Unresolved, *recCopy)
 			x.mu.Unlock()
+			x.fail(ep, Failure{FxError: uafx.FxErrorCreateConnectionEndpointError, Status: ua.StatusBadInvalidState})
+			continue
+		}
+		if stale {
+			// Not the record of this FunctionalEntity (remap).
+			x.hold(rec, k, a, Unverified, staleRecord)
 			x.fail(ep, Failure{FxError: uafx.FxErrorCreateConnectionEndpointError, Status: ua.StatusBadInvalidState})
 			continue
 		}
@@ -872,22 +963,41 @@ func (x *run) heldName(addr ServerAddress, name string) bool {
 // AC keeps after a close.
 func (r *record) IsPreconfiguredClass() bool { return r.Class == TakenPreconfigured }
 
-// remember records an endpoint of ep with class, as the run found or
-// made it.
 // incarnation re-proves, before a state-changing step, that the endpoint
 // of rec on t is the one rec was made with (§6.5, §6.6.2 Table 74): its
 // Diagnostics CreationTime is the recorded one and its
 // ConnectionManagerApplicationUri not another's. It returns 0 when it is,
 // or when the endpoint is gone (a close of it changes nothing); Unresolved
 // when it is another, Unverified when that cannot be read now. A record
-// without a CreationTime is not checked here: the scan and the re-proof
-// decide it by its ConnectionManagerApplicationUri.
+// without a CreationTime is decided by the ConnectionManagerApplicationUri,
+// and one of a preconfigured endpoint by its RelatedEndpoint too, with a
+// CreationTime or not: another ConnectionManager that took the endpoint set its
+// own, and the endpoint is not a new one. Where these cannot be read the
+// verdict is the class the record has: it keeps it (hold), and the step fails.
 func (x *run) incarnation(ctx context.Context, t *target, rec *record) (Ownership, string) {
-	x.s.mu.Lock()
-	created, n := rec.created, rec.NodeID
-	x.s.mu.Unlock()
-	if created.IsZero() || n == nil || t == nil {
+	if t == nil {
 		return 0, ""
+	}
+	x.s.mu.Lock()
+	created, n, class, param, server, stale := rec.created, rec.NodeID, rec.Class, rec.param, rec.server, rec.stale(t)
+	x.s.mu.Unlock()
+	if n == nil {
+		return 0, ""
+	}
+	if stale {
+		return Unverified, staleRecord
+	}
+	if ok, why := sameIdentity(server, t.evidenceNow()); why != "" {
+		switch {
+		case !ok:
+			return Unresolved, why
+		case created.IsZero():
+			return class, why
+		}
+		return Unverified, why
+	}
+	if created.IsZero() {
+		return x.unmarked(ctx, t, n, class, param)
 	}
 	cm, cmOK, now, err := endpointEvidence(ctx, t, n)
 	switch {
@@ -901,6 +1011,57 @@ func (x *run) incarnation(ctx context.Context, t *target, rec *record) (Ownershi
 		return Unresolved, "it is another incarnation: its CreationTime is not the recorded one"
 	case cmOK && cm != x.m.opts.ApplicationURI:
 		return Unresolved, "its ConnectionManagerApplicationUri is another"
+	case class == TakenPreconfigured:
+		return x.unmarked(ctx, t, n, class, param)
+	}
+	return 0, ""
+}
+
+// staleRecord is why a record is not proven: its NodeIds could not be mapped
+// (remap).
+const staleRecord = "its NodeIds are of another NamespaceArray"
+
+// sameIdentity compares the identity cur of the server of a session with the
+// identity rec a record was made with, before a change: the same
+// ApplicationUri, authenticated when the record's was. The certificate may have
+// been renewed since; a load compares it (sameServer). ok with a why: the
+// session shows no such identity. A record without an identity has none to
+// compare.
+func sameIdentity(rec, cur serverEvidence) (ok bool, why string) {
+	switch {
+	case rec.ApplicationURI == "":
+		return true, ""
+	case cur.ApplicationURI == "":
+		return true, "the session shows no identity of its server"
+	case cur.ApplicationURI != rec.ApplicationURI:
+		return false, fmt.Sprintf("the server is %q, the record's %q", cur.ApplicationURI, rec.ApplicationURI)
+	case rec.Source == identityAuthenticated && cur.Source != identityAuthenticated:
+		return true, "the record was made over an authenticated channel, the session is not authenticated"
+	}
+	return true, ""
+}
+
+// unmarked is the part of incarnation that needs no CreationTime, for a record
+// of class of the endpoint n, with the parameter param.
+func (x *run) unmarked(ctx context.Context, t *target, n *ua.NodeID, class Ownership, param storedParam) (Ownership, string) {
+	ours, _ := param.related()
+	var o Observed
+	unread := false
+	acNS, err := t.acNamespace()
+	if err == nil {
+		o, unread, err = readEndpoint(ctx, t, n, acNS, ours)
+	}
+	switch {
+	case errors.Is(err, ua.StatusBadNodeIDUnknown):
+		return 0, ""
+	case err != nil:
+		return class, fmt.Sprintf("its evidence was not read: %v", err)
+	case o.CMApplicationURI != nil && *o.CMApplicationURI != x.m.opts.ApplicationURI:
+		return Unresolved, "its ConnectionManagerApplicationUri is another"
+	case class == TakenPreconfigured && param.Set && o.InUse:
+		return Unresolved, "its RelatedEndpoint is another"
+	case unread:
+		return class, "its evidence was not read"
 	}
 	return 0, ""
 }
@@ -908,23 +1069,34 @@ func (x *run) incarnation(ctx context.Context, t *target, rec *record) (Ownershi
 // hold sets the record rec, of map key rk, to class (Unresolved or
 // Unverified) after incarnation, reports it and has the step of a write
 // it: it is never closed, adopted or changed until it is proven or
-// settled.
+// settled. With another class, the one it has, the record stays as it is:
+// only this step does not touch it.
 func (x *run) hold(rec *record, rk string, a *acRun, class Ownership, why string) {
 	x.s.mu.Lock()
 	if x.s.records[rk] != rec {
 		x.s.mu.Unlock()
 		return
 	}
-	rec.Class, rec.ClosePending = class, false
+	if !class.MayClose() {
+		if class == Unverified {
+			rec.stored = rec.Class // what a load verifies
+		}
+		rec.Class, rec.ClosePending = class, false
+	}
 	cp := rec.EndpointRecord
 	x.s.mu.Unlock()
+	x.m.log.Warn("fxcm: an endpoint is not proven to be the one recorded: it is not touched", "set", x.r.key.String(), "run", x.r.id, "endpoint", cp.Name, "node", cp.NodeID, "class", class, "why", why)
+	if class.MayClose() {
+		return
+	}
 	x.touchAC(a, rk, rec)
-	x.m.log.Warn("fxcm: an endpoint is not the one recorded: it is not touched", "set", x.r.key.String(), "run", x.r.id, "endpoint", cp.Name, "node", cp.NodeID, "class", class, "why", why)
 	x.mu.Lock()
 	x.res.Unresolved = append(x.res.Unresolved, cp)
 	x.mu.Unlock()
 }
 
+// remember records an endpoint of ep with class, as the run found or
+// made it.
 func (x *run) remember(a *acRun, ep *epRun, n *ua.NodeID, class Ownership) {
 	rec := &record{EndpointRecord: EndpointRecord{
 		Set: x.r.key, Endpoint: ep.ref(), ServerURI: a.addr.ServerURI, FunctionalEntity: ep.fe, Name: ep.e.conf.Name,
@@ -2412,25 +2584,7 @@ func sameVariant(a, b *ua.Variant) bool {
 // that was not closed. A closed record of a removed endpoint is forgotten; a
 // record that was not closed gets ClosePending.
 func (x *run) closeRecords(ctx context.Context, recs []*record, remove bool) map[*record]error {
-	type group struct {
-		addr ServerAddress
-		ac   *ua.NodeID
-		recs []*record
-	}
-	var groups []*group
-	for _, r := range recs {
-		var g *group
-		for _, o := range groups {
-			if o.addr == r.addr && o.ac.Equal(r.acNode) {
-				g = o
-			}
-		}
-		if g == nil {
-			g = &group{addr: r.addr, ac: r.acNode}
-			groups = append(groups, g)
-		}
-		g.recs = append(g.recs, r)
-	}
+	groups := groupsByAC(recs)
 	errs := map[*record]error{}
 	closedGone := map[*record]bool{}
 	// unknown are the records whose close has an unknown outcome: their
@@ -2438,7 +2592,8 @@ func (x *run) closeRecords(ctx context.Context, recs []*record, remove bool) map
 	// (decision C3-D13), so that no later step closes them again.
 	unknown := map[*record]bool{}
 	// held are the records incarnation did not prove: not sent, and held
-	// as Unresolved or Unverified instead of ClosePending.
+	// as Unresolved or Unverified instead of ClosePending, or not, when the
+	// verdict is the class they have.
 	held := map[*record]heldRecord{}
 	var intents []string
 	recsTouched := touched{}
@@ -2459,7 +2614,7 @@ func (x *run) closeRecords(ctx context.Context, recs []*record, remove bool) map
 				}
 				return
 			}
-			results, k, notSent, err := x.closeOn(ctx, g.addr, g.ac, g.recs, remove)
+			results, k, notSent, err := x.closeOn(ctx, g.addr, g.recs, remove)
 			mu.Lock()
 			defer mu.Unlock()
 			if k != "" {
@@ -2469,7 +2624,7 @@ func (x *run) closeRecords(ctx context.Context, recs []*record, remove bool) map
 			for i, r := range g.recs {
 				if h, ok := notSent[i]; ok {
 					held[r] = h
-					errs[r] = failure(uafx.FxErrorCloseConnectionError, ua.StatusBadInvalidState, "%v is not the endpoint recorded: %s", r.NodeID, h.why)
+					errs[r] = failure(uafx.FxErrorCloseConnectionError, ua.StatusBadInvalidState, "%v is not proven to be the endpoint recorded: %s", r.NodeID, h.why)
 					continue
 				}
 				if retained && (err != nil || ambiguousStatus(results[i])) {
@@ -2499,7 +2654,10 @@ func (x *run) closeRecords(ctx context.Context, recs []*record, remove bool) map
 		if h, ok := held[r]; ok {
 			x.s.mu.Unlock()
 			x.hold(r, k, nil, h.class, h.why)
-			continue
+			if !h.class.MayClose() {
+				continue
+			}
+			x.s.mu.Lock()
 		}
 		if errs[r] != nil {
 			if cur != nil {
@@ -2532,11 +2690,33 @@ type heldRecord struct {
 	why   string
 }
 
-// closeOn calls CloseConnections on the AutomationComponent ac of addr for
-// the records of recs whose endpoints are proven to be the ones recorded
+// acGroup are the records of one AutomationComponent.
+type acGroup struct {
+	addr ServerAddress
+	ac   string // its qualified NodeId, whatever the NamespaceArray of its records
+	recs []*record
+}
+
+// groupsByAC returns recs by their AutomationComponents.
+func groupsByAC(recs []*record) []*acGroup {
+	var groups []*acGroup
+	for _, r := range recs {
+		ac := qualify(r.acNode, r.nsa).String()
+		i := slices.IndexFunc(groups, func(g *acGroup) bool { return g.addr == r.addr && g.ac == ac })
+		if i < 0 {
+			i = len(groups)
+			groups = append(groups, &acGroup{addr: r.addr, ac: ac})
+		}
+		groups[i].recs = append(groups[i].recs, r)
+	}
+	return groups
+}
+
+// closeOn calls CloseConnections on the AutomationComponent of addr of the
+// records of recs for those whose endpoints are proven to be the ones recorded
 // (incarnation); the others are in held, by index, and not sent. The
 // results are by index of recs.
-func (x *run) closeOn(ctx context.Context, addr ServerAddress, ac *ua.NodeID, recs []*record, remove bool) ([]ua.StatusCode, string, map[int]heldRecord, error) {
+func (x *run) closeOn(ctx context.Context, addr ServerAddress, recs []*record, remove bool) ([]ua.StatusCode, string, map[int]heldRecord, error) {
 	t, err := x.openTarget(ctx, addr)
 	if err != nil {
 		f := failureOf(err, uafx.FxErrorCloseConnectionError)
@@ -2558,7 +2738,7 @@ func (x *run) closeOn(ctx context.Context, addr ServerAddress, ac *ua.NodeID, re
 	if len(send) == 0 {
 		return make([]ua.StatusCode, len(recs)), "", held, nil
 	}
-	results, k, err := x.closeSent(ctx, t, ac, recs, send, remove)
+	results, k, err := x.closeSent(ctx, t, recs[send[0]].acNode, recs, send, remove)
 	return results, k, held, err
 }
 
@@ -2813,25 +2993,7 @@ func (x *run) enableRun(ctx context.Context) {
 		x.res.Unresolved = append(x.res.Unresolved, r.EndpointRecord)
 	}
 	x.mu.Unlock()
-	type group struct {
-		addr ServerAddress
-		ac   *ua.NodeID
-		recs []*record
-	}
-	var groups []*group
-	for _, r := range recs {
-		var g *group
-		for _, o := range groups {
-			if o.addr == r.addr && o.ac.Equal(r.acNode) {
-				g = o
-			}
-		}
-		if g == nil {
-			g = &group{addr: r.addr, ac: r.acNode}
-			groups = append(groups, g)
-		}
-		g.recs = append(g.recs, r)
-	}
+	groups := groupsByAC(recs)
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, x.m.opts.Parallelism)
 	for _, g := range groups {
@@ -2840,13 +3002,13 @@ func (x *run) enableRun(ctx context.Context) {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			x.enableOn(ctx, g.addr, g.ac, g.recs)
+			x.enableOn(ctx, g.addr, g.recs)
 		}()
 	}
 	wg.Wait()
 }
 
-func (x *run) enableOn(ctx context.Context, addr ServerAddress, ac *ua.NodeID, recs []*record) {
+func (x *run) enableOn(ctx context.Context, addr ServerAddress, recs []*record) {
 	failAll := func(f Failure) {
 		for _, r := range recs {
 			if ep := x.epOf(r.Endpoint); ep != nil {
@@ -2865,12 +3027,8 @@ func (x *run) enableOn(ctx context.Context, addr ServerAddress, ac *ua.NodeID, r
 		failAll(failureOf(err, uafx.FxErrorTargetServerConnectionError))
 		return
 	}
-	a := &acRun{addr: addr, node: ac, t: t}
+	a := &acRun{addr: addr, t: t}
 	x.identify(ctx, a.t)
-	if err := x.methods(ctx, a); err != nil {
-		failAll(failureOf(err, uafx.FxErrorEnableCommunicationError))
-		return
-	}
 	defer x.syncStep(a)
 	// Only the endpoints proven to be the ones recorded are enabled
 	// (incarnation, §6.5); the others are held and not sent.
@@ -2890,6 +3048,11 @@ func (x *run) enableOn(ctx context.Context, addr ServerAddress, ac *ua.NodeID, r
 		}
 	}
 	if recs = sent; len(recs) == 0 {
+		return
+	}
+	a.node = recs[0].acNode
+	if err := x.methods(ctx, a); err != nil {
+		failAll(failureOf(err, uafx.FxErrorEnableCommunicationError))
 		return
 	}
 	req := &uafx.EstablishConnectionsRequest{CommandMask: uafx.EnableCommunicationCmd}

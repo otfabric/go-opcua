@@ -48,6 +48,9 @@ func TestPubSubConfigMethodsHaveRolePermissions(t *testing.T) {
 		n.mu.RUnlock()
 		require.NotZero(t, got, "i=%d", mid)
 	}
+	for _, mid := range []uint32{id.PubSubDiagnosticsTypeReset, id.PubSubConnectionTypeAddReaderGroup} {
+		require.Equal(t, ua.StatusBadUserAccessDenied, s.checkRolePermission(nil, ua.NewNumericNodeID(0, mid), ua.PermissionTypeCall), "i=%d", mid)
+	}
 	// Methods that have RolePermissions keep theirs.
 	open := s.ownNode(id.PublishSubscribePubSubConfigurationOpen)
 	require.NotNil(t, open)
@@ -191,4 +194,38 @@ func (lockedCalls) CheckCall(_ context.Context, s *Session, _, _ *ua.NodeID) ua.
 		return ua.StatusOK
 	}
 	return ua.StatusBadLocked
+}
+
+// noNodes is a namespace whose nodes are no Node.
+type noNodes struct{ *NodeNameSpace }
+
+func (noNodes) Node(*ua.NodeID) *Node { return nil }
+
+// TestCheckAbsentNode: the defaults of a namespace are those of nodes that do not
+// exist, the AccessRestrictions those of the channel of the call.
+func TestCheckAbsentNode(t *testing.T) {
+	s := newTestServer()
+	ns := NewNodeNameSpace(s, "urn:absent")
+	n := NewVariableNode(ua.NewStringNodeID(ns.ID(), "there"), "there", int32(1))
+	ns.AddNode(n)
+	later := ua.NewStringNodeID(ns.ID(), "later")
+	call := func(mode ua.MessageSecurityMode) context.Context {
+		return context.WithValue(context.Background(), methodCallerKey{}, &MethodCaller{SessionID: ua.NewStringNodeID(1, "x"), SecurityMode: mode})
+	}
+	check := func(nid *ua.NodeID, mode ua.MessageSecurityMode) ua.StatusCode {
+		return s.checkAbsentNode(call(mode), nil, nid, ua.PermissionTypeRead)
+	}
+	require.Equal(t, ua.StatusOK, check(later, ua.MessageSecurityModeNone))
+	require.NoError(t, s.SetNamespaceDefaults("urn:absent", NamespaceDefaults{AccessRestrictions: ua.AccessRestrictionTypeEncryptionRequired, HasAccessRestrictions: true}))
+	require.Equal(t, ua.StatusBadSecurityModeInsufficient, check(later, ua.MessageSecurityModeSign))
+	require.Equal(t, ua.StatusOK, check(later, ua.MessageSecurityModeSignAndEncrypt))
+	require.NoError(t, s.SetNamespaceDefaults("urn:absent", NamespaceDefaults{RolePermissions: []*ua.RolePermissionType{}}))
+	require.Equal(t, ua.StatusBadUserAccessDenied, check(later, ua.MessageSecurityModeNone))
+	require.Equal(t, ua.StatusOK, check(n.ID(), ua.MessageSecurityModeNone))
+	require.Equal(t, ua.StatusOK, check(nil, ua.MessageSecurityModeNone))
+	s.mu.Lock()
+	s.namespaces[ns.ID()] = noNodes{ns}
+	s.mu.Unlock()
+	require.Equal(t, ua.StatusBadUserAccessDenied, check(later, ua.MessageSecurityModeNone))
+	require.Equal(t, ua.StatusOK, check(n.ID(), ua.MessageSecurityModeNone), "a node that is no Node")
 }

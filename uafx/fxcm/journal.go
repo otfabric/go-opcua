@@ -213,10 +213,6 @@ func (x *run) intend(c *callRecord) (string, error) {
 	if err := p.checkBlocked(x.r.key); err != nil {
 		return "", errNoIntent(err)
 	}
-	v, err := encodeRecord(c)
-	if err != nil {
-		return "", errNoIntent(err)
-	}
 	x.crashPoint("call.before-intent")
 	k, err := func() (string, error) {
 		unlock := p.lockJournal(x.s)
@@ -232,6 +228,10 @@ func (x *run) intend(c *callRecord) (string, error) {
 		k := callStoreKey(x.r.id, x.j.n)
 		planned := x.j.phase == phasePlanned
 		x.mu.Unlock()
+		v, err := p.encodeIntent(k, c)
+		if err != nil {
+			return "", errNoIntent(err)
+		}
 		b := fxstore.Batch{Puts: map[string][]byte{k: v}}
 		if planned {
 			// The first intent: the run is executing from this write on.
@@ -461,6 +461,7 @@ func (x *run) sync(keys []string, recs touched, end bool) {
 		}
 	}
 	var claimed []*record
+	var invalid error
 	for _, rk := range slices.Sorted(maps.Keys(recs)) {
 		k := recs[rk]
 		rec := x.s.records[rk]
@@ -470,8 +471,10 @@ func (x *run) sync(keys []string, recs touched, end bool) {
 			}
 			continue
 		}
-		v, err := encodeRecord(storedOf(rec))
+		v, err := p.encodeOutcome(k, rec)
 		if err != nil {
+			// Nothing is written: without the record the intents show the calls.
+			invalid = err
 			continue
 		}
 		if !bytes.Equal(st[k], v) {
@@ -492,7 +495,10 @@ func (x *run) sync(keys []string, recs touched, end bool) {
 			b.Puts[runStoreKey(x.r.id)] = v
 		}
 	}
-	o, err := p.apply(b, 0)
+	o, err := fxstore.NotCommitted, invalid
+	if invalid == nil {
+		o, err = p.apply(b, 0)
+	}
 	if o == fxstore.Committed {
 		x.mu.Lock()
 		x.j.intents = slices.DeleteFunc(x.j.intents, func(k string) bool { return slices.Contains(keys, k) })

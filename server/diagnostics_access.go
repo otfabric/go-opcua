@@ -141,6 +141,15 @@ func (d *serverDiagnostics) checkWrite(sess *session, nid *ua.NodeID) ua.StatusC
 	return ua.StatusOK
 }
 
+// checkNodeManagement checks a node management operation that changes the node
+// nid: the nodes of the diagnostics namespace are the server's.
+func (d *serverDiagnostics) checkNodeManagement(sess *session, nid *ua.NodeID) ua.StatusCode {
+	if d != nil && int(nid.Namespace()) == d.diagnosticsNamespace() {
+		return ua.StatusBadUserAccessDenied
+	}
+	return d.checkWrite(sess, nid)
+}
+
 // isEnabledFlag reports whether a Write targets the Value of EnabledFlag.
 func isEnabledFlag(wv *ua.WriteValue) bool {
 	return wv != nil && wv.NodeID != nil && wv.NodeID.Namespace() == 0 &&

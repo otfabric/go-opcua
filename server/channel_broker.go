@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	mrand "math/rand"
 	"sync"
 	"time"
@@ -397,7 +398,8 @@ const refusedDrainTimeout = 5 * time.Second
 // the Error message (Part 6 §7.1.5) first.
 //
 // A channel that is being opened with the list before is not missed: it is
-// registered, with its certificate, before the validator is asked.
+// registered, with its certificate, before the validator is asked. The
+// certificates are validated without the lock of the broker.
 //
 // audit is told the result of each validation.
 func (c *channelBroker) recheckChannels(validate func([]byte) certCheck, audit func(cert []byte, check certCheck) []byte) {
@@ -412,31 +414,42 @@ func (c *channelBroker) recheckChannels(validate func([]byte) certCheck, audit f
 		}
 	}()
 	c.mu.Lock()
-	defer c.mu.Unlock()
+	channels := maps.Clone(c.s)
 	if c.closed {
-		return
+		channels = nil
 	}
-	for id, sc := range c.s {
+	c.mu.Unlock()
+	for id, sc := range channels {
 		cert := sc.RemoteCertificate()
 		if len(cert) == 0 {
 			continue
 		}
 		check := validate(cert)
 		results = append(results, result{cert, check})
-		if check.err == nil {
-			continue
+		if check.err != nil {
+			c.refuseChannel(id, sc, check.err)
 		}
-		c.logger.Warn("the trust list no longer accepts the client certificate, closing the secure channel", "secure_channel_id", id, "error", check.err)
-		w := c.writers[sc]
-		w.refused.Store(true)
-		c.wg.Add(1)
-		go func() {
-			defer c.wg.Done()
-			w.drain(refusedDrainTimeout)
-			_ = sc.Close()
-			w.close()
-		}()
 	}
+}
+
+// refuseChannel closes a channel whose client certificate is not accepted,
+// unless it has ended.
+func (c *channelBroker) refuseChannel(id uint32, sc *uasc.SecureChannel, reason error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed || c.s[id] != sc {
+		return
+	}
+	c.logger.Warn("the trust list no longer accepts the client certificate, closing the secure channel", "secure_channel_id", id, "error", reason)
+	w := c.writers[sc]
+	w.refused.Store(true)
+	c.wg.Add(1)
+	go func() {
+		defer c.wg.Done()
+		w.drain(refusedDrainTimeout)
+		_ = sc.Close()
+		w.close()
+	}()
 }
 
 // spawn runs f on a goroutine that Close waits for.
@@ -523,9 +536,12 @@ func (c *channelBroker) Close(ctx context.Context) error {
 	}
 	c.mu.Unlock()
 	// Closing writes to the connection, so do it without holding the lock.
+	// One that does not take it must not hold up the others.
+	var closing sync.WaitGroup
 	for _, s := range channels {
-		_ = s.Close()
+		closing.Go(func() { _ = s.Close() })
 	}
+	closing.Wait()
 
 	// Wait for all goroutines to finish or context to expire.
 	done := make(chan struct{})

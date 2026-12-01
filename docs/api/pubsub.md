@@ -1545,6 +1545,9 @@ type PubSub struct {
 	// subscriptions) collected under mu; unlock runs them after releasing
 	// it, in order.
 
+	// requestRecords are the MessageNonces of the ActionRequests that
+	// connections which were removed received.
+
 	// defaultPub is the default PublisherId of the application, whose
 	// announcements appSeq numbers; probes are the probes for them that were
 	// received lately, removed has the announcements of connections that were
@@ -1923,6 +1926,14 @@ func (p *PubSub) RemoveWriterGroup(id ComponentID) error
 ```
 
 RemoveWriterGroup removes a WriterGroup with its DataSetWriters.
+
+#### func (PubSub) ReplaceKeySource
+
+```go
+func (p *PubSub) ReplaceKeySource(securityGroupID string, before, ks security.KeySource) bool
+```
+
+ReplaceKeySource is SetKeySource if the KeySource set for the SecurityGroup is before (nil: none is set), and reports whether it was: what supplies keys replaces or removes its own KeySource with it, and not one that was set meanwhile. before is compared with ==. The KeySourceLookups are not asked.
 
 #### func (PubSub) ResetDiagnostics
 

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -423,6 +424,45 @@ func TestKeyPusher_DisconnectInRound(t *testing.T) {
 	require.True(t, replaced, "Good_EntryReplaced: the push is triggered again")
 	close(gateSet)
 	r.awaitPushes(3, 1)
+}
+
+// TestKeyPusher_DisconnectBeforeKeyRead: keys made after a group was
+// disconnected are not pushed, also when the round reads them then.
+func TestKeyPusher_DisconnectBeforeKeyRead(t *testing.T) {
+	clk := fakeclock.New(pushStart)
+	var armed atomic.Bool
+	reached, gate := make(chan struct{}), make(chan struct{})
+	ks := NewKeyService(WithClock(func() time.Time {
+		if armed.CompareAndSwap(true, false) {
+			reached <- struct{}{}
+			<-gate
+		}
+		return clk.Now()
+	}))
+	require.NoError(t, ks.AddSecurityGroup(storeGroup("sg", 2)))
+	require.NoError(t, ks.AddSecurityGroup(storeGroup("other", 2)))
+	net := &fakePushNet{clk: clk, onDial: func(context.Context) error { armed.Store(true); return nil }}
+	p, err := NewKeyPusher(ks, KeyPusherConfig{Dial: net.dial})
+	require.NoError(t, err)
+	cleanup.Register(t, func() { _ = p.Close() })
+	require.NoError(t, p.AddPushTarget(pushTestTarget("urn:t")))
+	_, err = p.ConnectSecurityGroup("urn:t", "sg")
+	require.NoError(t, err)
+	<-reached
+	net.mu.Lock()
+	net.onDial = nil
+	net.mu.Unlock()
+	require.NoError(t, p.DisconnectSecurityGroup("urn:t", "sg"))
+	require.NoError(t, ks.InvalidateKeys("sg"))
+	close(gate)
+	_, err = p.ConnectSecurityGroup("urn:t", "other")
+	require.NoError(t, err)
+	for end := time.Now().Add(20 * time.Second); len(net.pushes()) == 0; time.Sleep(time.Millisecond) {
+		require.False(t, time.Now().After(end), "a push")
+	}
+	got := net.pushes()
+	require.Len(t, got, 1)
+	require.Equal(t, "other", got[0].group)
 }
 
 // TestKeyPusher_Trigger: TriggerKeyUpdate pushes all groups of the target

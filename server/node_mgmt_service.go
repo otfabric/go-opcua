@@ -62,7 +62,7 @@ type NodeManagementService struct {
 // may browse, as the node gets its Attributes and hierarchy
 // (Bad_TypeDefinitionInvalid).
 //
-// The diagnostics nodes of other sessions are never changed. A refused
+// The diagnostics nodes of sessions are never changed. A refused
 // operation answers Bad_UserAccessDenied (Part 4 §5.8.2 to §5.8.5).
 func EnableNodeManagement() Option {
 	return func(s *serverConfig) error {
@@ -114,7 +114,7 @@ func (s *NodeManagementService) checkNodeManagement(ctx context.Context, sc *uas
 			continue
 		}
 		changed = append(changed, nid)
-		if st := s.srv.diag.checkWrite(sess, nid); st != ua.StatusOK {
+		if st := s.srv.diag.checkNodeManagement(sess, nid); st != ua.StatusOK {
 			return st, noDone
 		}
 	}
@@ -806,7 +806,7 @@ func (s *NodeManagementService) deleteItem(ctx context.Context, sc *uasc.SecureC
 // checkEnd authorizes the removal of a Reference from a node to one that is
 // deleted.
 func (s *NodeManagementService) checkEnd(ctx context.Context, sc *uasc.SecureChannel, sess *session, nid *ua.NodeID) (ua.StatusCode, func()) {
-	if st := s.srv.diag.checkWrite(sess, nid); st != ua.StatusOK {
+	if st := s.srv.diag.checkNodeManagement(sess, nid); st != ua.StatusOK {
 		return st, noDone
 	}
 	if st := s.mayChangeEnd(ctx, sess, nid, ua.PermissionTypeRemoveReference); st != ua.StatusOK {
@@ -833,8 +833,18 @@ func (s *NodeManagementService) deleteInstances(ctx context.Context, sc *uasc.Se
 
 // deleteNode deletes the node nid, n (nil if unknown), of the namespace ns
 // and notes the change in mc. A NodeVersion Property that n has, which
-// WithNodeVersionOnAddNodes may have given it, is deleted with it.
+// WithNodeVersionOnAddNodes may have given it, is deleted with it, and so are
+// the handlers of its Methods, or of it as a Method (unregisterMethodsOf).
 func (s *NodeManagementService) deleteNode(ns NameSpace, n *Node, nid *ua.NodeID, mc *modelChanges) ua.StatusCode {
+	keys := s.srv.methodKeysOf(n)
+	st := s.deleteNamespaceNode(ns, n, nid, mc)
+	if st == ua.StatusGood {
+		s.srv.unregisterMethodsOf(nid, keys)
+	}
+	return st
+}
+
+func (s *NodeManagementService) deleteNamespaceNode(ns NameSpace, n *Node, nid *ua.NodeID, mc *modelChanges) ua.StatusCode {
 	nns, ok := ns.(*NodeNameSpace)
 	if !ok {
 		return ns.DeleteNode(nid)

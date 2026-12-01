@@ -48,7 +48,7 @@ func Decode(b []byte, opts *DecodeOptions) (*message.NetworkMessage, error) {
 	if !json.Valid(b) {
 		return nil, errorf("invalid JSON")
 	}
-	d := &decoder{opts: opts, co: opts.codecOptions()}
+	d := &decoder{opts: opts, co: opts.codecOptions(), room: max(minTypeIDs, typeIDFactor*len(b))}
 	nm := &message.NetworkMessage{Type: message.NetworkMessageDataSet}
 	if opts.PublisherID != nil {
 		nm.PublisherID = *opts.PublisherID
@@ -93,47 +93,43 @@ func Decode(b []byte, opts *DecodeOptions) (*message.NetworkMessage, error) {
 type decoder struct {
 	opts *DecodeOptions
 	co   []ua.CodecOption
+	// own are the namespaces of the DataSetMetaData of co.
+	own []ua.CodecOption
 	// action is the DataSetMessage type of the messages of an action
 	// NetworkMessage, 0 for a ua-data message.
 	action message.DataSetMessageType
-	// names are the indexes of the field names of the DataSetMetaData the
-	// DataSetMessages of the message were matched to, built once per
-	// DataSetMetaData and message (see fieldNames); indexed is the number
-	// of fields they cover.
-	names   map[*ua.DataSetMetaDataType]map[string]int
-	indexed int
+	// indexes are opts.Indexes or those of this message.
+	indexes *MetaDataIndexes
+	// room are the bytes that the UaTypeIds of Structures without one may
+	// still take.
+	room int
 	// untyped is set when a field is typed by its JSON form for want of
 	// DataSetMetaData.
 	untyped bool
 }
 
-// maxIndexedFields bounds the fields the indexes of one message cover
-// together: a MetaData lookup that returns another DataSetMetaData for
-// every DataSetMessage does not make them hold all of them.
+// maxIndexedFields bounds the DataSetMetaData whose indexes one message keeps: a
+// MetaData lookup that returns another DataSetMetaData for every DataSetMessage
+// does not make them hold all of them.
 const maxIndexedFields = 16 * DefaultMaxFields
 
-// fieldNames returns the position of every field name of md, the last
-// field of a name where several have it. The DataSetMessages of a
-// NetworkMessage share it: it is built once for each DataSetMetaData the
-// MetaData lookup returns, as long as the indexes cover at most
-// maxIndexedFields fields; beyond that the indexes built so far are
-// dropped.
-func (d *decoder) fieldNames(md *ua.DataSetMetaDataType) map[string]int {
-	if byName, ok := d.names[md]; ok {
-		return byName
-	}
-	byName := make(map[string]int, len(md.Fields))
-	for i, f := range md.Fields {
-		if f != nil {
-			byName[f.Name] = i
+// The UaTypeIds of the Structures without one are added before they are decoded:
+// they take typeIDFactor times as much memory as the message, or minTypeIDs bytes.
+// These are limits of this library.
+const (
+	typeIDFactor = 32
+	minTypeIDs   = 16 << 20
+)
+
+// index returns the index of the DataSetMetaData md, which the DataSetMessages of
+// a NetworkMessage share.
+func (d *decoder) index(md *ua.DataSetMetaDataType) *metaDataIndex {
+	if d.indexes == nil {
+		if d.indexes = d.opts.Indexes; d.indexes == nil {
+			d.indexes = newMetaDataIndexes(maxIndexedFields)
 		}
 	}
-	if d.names == nil || d.indexed+len(md.Fields) > maxIndexedFields {
-		d.names, d.indexed = map[*ua.DataSetMetaDataType]map[string]int{}, 0
-	}
-	d.names[md] = byName
-	d.indexed += len(md.Fields)
-	return byName
+	return d.indexes.of(md, d.opts.NamespaceArray)
 }
 
 func (d *decoder) networkMessage(nm *message.NetworkMessage, ms []member) error {
@@ -370,11 +366,12 @@ func (d *decoder) payload(nm *message.NetworkMessage, dsm *message.DataSetMessag
 		}
 		md = d.opts.MetaData(p, 0, dsm.DataSetWriterID)
 	}
+	index := d.index(md)
 	var byName map[string]int
 	if md != nil {
-		byName = d.fieldNames(md)
+		byName = index.names()
 	}
-	d.co = valueOptions(d.opts.NamespaceArray, d.opts.Encodings, md)
+	d.co, d.own = index.options(d.opts.Encodings), index.own
 	dsm.Fields = make([]*message.Field, 0, len(ms))
 	for i, m := range ms {
 		f := &message.Field{Index: uint16(i), Name: m.key}
@@ -531,8 +528,11 @@ func (d *decoder) rawValue(raw, dims json.RawMessage, md *ua.DataSetMetaDataType
 		}
 		if bt == byte(ua.TypeIDExtensionObject) {
 			// Structures without their UaTypeId.
-			if id := typeID(md, fmd, d.co); id != nil {
-				value = withTypeID(raw, id)
+			if id := typeID(fmd, d.co, d.own); id != nil {
+				d.room -= len(id)
+				if value = withTypeID(raw, id, &d.room); d.room < 0 {
+					return nil, errorf("the UaTypeIds of the Structures are more than %d times as long as the message", typeIDFactor)
+				}
 			}
 		}
 		return d.typedValue(bt, value, dims)

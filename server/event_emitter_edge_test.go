@@ -176,7 +176,7 @@ func TestEventEmitter_FullChannelDropsEvent(t *testing.T) {
 			EventFields: []*ua.Variant{ua.MustVariant(int32(i))},
 		}))
 	}
-	evs, _, _ := sub.takeEvents(0, true)
+	evs, _, _ := sub.takeAll()
 	require.Len(t, evs, 101)
 	assert.Equal(t, int32(50), evs[1].EventFields[0].Value())
 	assert.Equal(t, int32(149), evs[100].EventFields[0].Value())

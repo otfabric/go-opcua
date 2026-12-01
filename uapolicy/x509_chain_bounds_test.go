@@ -34,7 +34,7 @@ func TestVerifyEd448Chain_Bounded(t *testing.T) {
 		b := &ed448Builder{intermediates: dedupCertificates(certs[1:]), anchors: anchors, now: time.Now(), sigs: map[sigEdge]error{}}
 		require.Len(t, b.intermediates, 20)
 		start := time.Now()
-		err := b.build(certs[:1])
+		err := b.collect(certs[:1], new([][]*x509.Certificate))
 		require.ErrorIs(t, err, errors.ErrInvalidCertificate)
 		require.Less(t, time.Since(start), 10*time.Second)
 		require.LessOrEqual(t, b.sigChecks, 21, "one signature check per certificate and key")
@@ -65,7 +65,7 @@ func TestVerifyEd448Chain_Bounded(t *testing.T) {
 			}
 		}
 		b := &ed448Builder{intermediates: dedupCertificates(certs[1:]), anchors: anchors, now: time.Now(), sigs: map[sigEdge]error{}}
-		err := b.build(certs[:1])
+		err := b.collect(certs[:1], new([][]*x509.Certificate))
 		require.ErrorIs(t, err, errChainWork)
 		require.Equal(t, maxChainSignatureChecks+1, b.sigChecks, "stopped at the limit")
 		require.ErrorIs(t, VerifyCertificate(certs, poolOf(anchors...), anchors), errors.ErrInvalidCertificate)

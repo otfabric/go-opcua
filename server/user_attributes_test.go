@@ -304,7 +304,7 @@ func TestHistoryReadEvents_ReceiveEvents(t *testing.T) {
 	grant(eventType, all)
 	require.Equal(t, []string{"open", "type", "source", "none"}, read())
 
-	require.False(t, s.mayReadEvent(context.Background(), channelsec.Message(ua.MessageSecurityModeNone), nil, base.ID(), src.ID()), "no session")
+	require.False(t, s.mayReadEvent(context.Background(), channelsec.Message(ua.MessageSecurityModeNone), nil, eventOfType(base.ID(), src.ID())), "no session")
 	require.Nil(t, (&HistoricalEvent{}).sourceNode())
 }
 

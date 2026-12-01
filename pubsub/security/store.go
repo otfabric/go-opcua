@@ -7,8 +7,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -24,6 +27,10 @@ type StoredGroup struct {
 	// if no keys are requested" (Part 14 §8.3.2).
 	LastTokenID uint32
 	Since       time.Time
+	// Instance tells the SecurityGroup from others with its id, before and
+	// after it: AddSecurityGroup makes one. It is empty for a group of a
+	// store without instances.
+	Instance string
 }
 
 // SecurityGroupStore keeps the SecurityGroups of a KeyService over a restart
@@ -43,10 +50,16 @@ type SecurityGroupStore interface {
 type StoredTarget struct {
 	PushTarget
 	SecurityGroups []string
+	// Instances are the StoredGroup.Instance of the SecurityGroups, by
+	// SecurityGroupId: a KeyPusher connects the target to these only. A store
+	// that does not keep them returns nil, and the target is connected to the
+	// SecurityGroups with the ids.
+	Instances map[string]string
 }
 
-func (t *StoredTarget) disconnect(securityGroupID string) {
-	t.SecurityGroups = slices.DeleteFunc(t.SecurityGroups, func(g string) bool { return g == securityGroupID })
+func (t *StoredTarget) disconnect(gone func(securityGroupID string) bool) {
+	t.SecurityGroups = slices.DeleteFunc(t.SecurityGroups, gone)
+	maps.DeleteFunc(t.Instances, func(id, _ string) bool { return gone(id) })
 }
 
 // PushTargetStore keeps the push targets of a KeyPusher and their folders
@@ -106,6 +119,7 @@ func OpenKeyService(ctx context.Context, st SecurityGroupStore, opts ...Option) 
 		if err != nil {
 			return nil, fmt.Errorf("pubsub/security: the stored SecurityGroup %q: %w", s.Config.SecurityGroupID, err)
 		}
+		g.instance = s.Instance
 		ks.groups[g.cfg.SecurityGroupID] = g
 	}
 	ks.store = st
@@ -125,12 +139,33 @@ func (ks *KeyService) storedLocked() []StoredGroup {
 			Config:      cloneConfig(g.cfg),
 			LastTokenID: g.entries[len(g.entries)-1].id,
 			Since:       g.curStart,
+			Instance:    g.instance,
 		})
 	}
 	slices.SortFunc(out, func(a, b StoredGroup) int {
 		return cmp.Compare(a.Config.SecurityGroupID, b.Config.SecurityGroupID)
 	})
 	return out
+}
+
+// newInstance returns the instance of a new SecurityGroup, "" without a store that
+// keeps it.
+func (ks *KeyService) newInstance() string {
+	if ks.store == nil {
+		return ""
+	}
+	return uuid.NewString()
+}
+
+// instanceOf returns the instance of a SecurityGroup.
+func (ks *KeyService) instanceOf(securityGroupID string) (instance string, ok bool) {
+	ks.mu.Lock()
+	defer ks.mu.Unlock()
+	g, ok := ks.groups[securityGroupID]
+	if !ok {
+		return "", false
+	}
+	return g.instance, true
 }
 
 // putLocked makes g the group with the id (nil: none), in the store first.
@@ -172,6 +207,7 @@ func (p *KeyPusher) restore() error {
 		}
 		p.folders = withFolders(p.folders, f)
 	}
+	stale := false
 	for _, s := range targets {
 		if err := s.check(p.cfg.UserTokenTypes); err != nil {
 			return fmt.Errorf("pubsub/security: the stored push target %q: %w", s.ApplicationURI, err)
@@ -181,13 +217,21 @@ func (p *KeyPusher) restore() error {
 		}
 		t := newPushTarget(&s.PushTarget)
 		for _, g := range s.SecurityGroups {
-			// One that the KeyService does not have was removed.
-			if _, ok := p.ks.SecurityGroup(g); ok {
-				t.groups[g] = &pushGroup{due: p.ks.now()}
+			// One that the KeyService does not have was removed, also if
+			// another one with its id was added.
+			if instance, ok := p.ks.instanceOf(g); ok && (s.Instances == nil || s.Instances[g] == instance) {
+				t.groups[g] = &pushGroup{instance: instance, due: p.ks.now()}
+			} else {
+				stale = true
 			}
 		}
 		p.folders = withFolders(p.folders, t.cfg.Folder)
 		p.targets[s.ApplicationURI] = t
+	}
+	if stale { // not connected again when one with its id is added
+		if err := p.storeLocked(p.folders, nil); err != nil {
+			return err
+		}
 	}
 	for _, t := range p.targets {
 		p.startLocked(t)
@@ -203,8 +247,7 @@ func (p *KeyPusher) storeLocked(folders [][]string, change func(targets map[stri
 	}
 	m := make(map[string]*StoredTarget, len(p.targets))
 	for uri, t := range p.targets {
-		s := t.state()
-		m[uri] = &StoredTarget{PushTarget: s.PushTarget, SecurityGroups: s.SecurityGroups}
+		m[uri] = t.stored()
 	}
 	if change != nil {
 		change(m)

@@ -56,6 +56,7 @@ const (
 	DefaultRequestLifetime     = 24 * time.Hour
 	DefaultMaxRequests         = 8
 	DefaultMaxApplications     = 10_000
+	DefaultMaxCertificates     = 64
 )
 ```
 
@@ -177,6 +178,11 @@ type Config struct {
 	// 8), MaxApplications the registered applications (default 10000).
 	MaxRequests     int
 	MaxApplications int
+	// MaxCertificates bounds the certificates of one application that have
+	// not expired, revoked or not, with its open requests (default 64).
+	// StartSigningRequest and StartNewKeyPairRequest beyond it are refused
+	// with Bad_TooManyOperations.
+	MaxCertificates int
 
 	// SelfAdmin decides whether the application whose record is given may
 	// manage itself (the ApplicationSelfAdmin privilege of Part 12 §6.2)
@@ -644,6 +650,10 @@ type RevokedCertificate struct {
 	// SerialNumber is the serial number (big-endian, unsigned).
 	SerialNumber []byte
 	RevokedAt    time.Time
+	// NotAfter is when the certificate expires, zero if it is not known.
+	// The CRLs do not list it any longer once one that was signed after that
+	// has (RFC 5280 §3.3).
+	NotAfter time.Time
 }
 ```
 

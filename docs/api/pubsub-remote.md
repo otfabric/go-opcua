@@ -178,7 +178,7 @@ PublishedDataSets lists the published data sets of the server.
 func (r *Client) ReadConfiguration(ctx context.Context) (*ua.PubSubConfiguration2DataType, error)
 ```
 
-ReadConfiguration reads the PubSubConfiguration file: the configuration of the server.
+ReadConfiguration reads the PubSubConfiguration file: the configuration of the server. A file of more than 16 MiB is an error.
 
 #### func (Client) ReaderGroups
 

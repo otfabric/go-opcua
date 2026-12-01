@@ -204,28 +204,32 @@ func (item *MonitoredItem) enqueue(n *ua.MonitoredItemNotification) {
 // The notifications of an item whose access rights are gone are replaced by
 // one that tells so; the AccessController is asked.
 func (s *MonitoredItemService) DrainQueuedNotifications(subID uint32, max uint32) (out []*ua.MonitoredItemNotification, more bool) {
-	out, _, more = s.drainReadable(subID, max)
+	out, _, more = s.drainReadable(subID, max, messageLimits{})
 	return out, more
 }
 
 // drainReadable is DrainQueuedNotifications that also returns the items of
-// the notifications: from[i] is that of out[i].
-func (s *MonitoredItemService) drainReadable(subID uint32, max uint32) (out []*ua.MonitoredItemNotification, from []*MonitoredItem, more bool) {
-	out, from, more = s.drain(subID, max)
+// the notifications, as many as l has room for: from[i] is the item of out[i].
+func (s *MonitoredItemService) drainReadable(subID uint32, max uint32, l messageLimits) (out []*ua.MonitoredItemNotification, from []*MonitoredItem, more bool) {
+	out, from, more = s.drain(subID, max, l)
 	out, from = s.withoutDenied(out, from)
 	return out, from, more
 }
 
 // drain takes the notifications of drainReadable from the queues.
-func (s *MonitoredItemService) drain(subID uint32, max uint32) (out []*ua.MonitoredItemNotification, from []*MonitoredItem, more bool) {
+func (s *MonitoredItemService) drain(subID uint32, max uint32, l messageLimits) (out []*ua.MonitoredItemNotification, from []*MonitoredItem, more bool) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 	items := s.Subs[subID]
 	limit := intOfUint32(max)
 	unlimited := max == 0
+	used := 0
 	drain := func(item *MonitoredItem) bool {
 		for len(item.queue) > 0 {
 			if !unlimited && len(out) >= limit {
+				return false
+			}
+			if used = l.add(used, notificationSize(item.queue[0])); used < 0 {
 				return false
 			}
 			out, from = append(out, item.queue[0]), append(from, item)
@@ -724,6 +728,8 @@ func (s *MonitoredItemService) createItems(req *ua.CreateMonitoredItemsRequest, 
 			}
 			s.SubService.srv.eventItems.register(item.ID, emi)
 			filterResult = efr
+			qsize = min(qsize, s.SubService.srv.cfg.eventQueueLimit(sub, len(emi.SelectClauses)))
+			item.queueSize, item.evQueueSize = qsize, qsize
 		} else if agg != nil {
 			filterResult = agg.filterResult()
 			s.aggItems.Add(1)
@@ -908,6 +914,7 @@ func (s *MonitoredItemService) modifyItems(req *ua.ModifyMonitoredItemsRequest, 
 		revisedSampling := float64(mi.samplingInterval) / float64(time.Millisecond)
 		filterResult := ua.NewExtensionObject(nil)
 		sample := false
+		var queueLimit uint32
 		if item.RequestedParameters != nil && mi.isEvent {
 			emi, efr, st := s.parseEventFilter(item.RequestedParameters.Filter)
 			if st != ua.StatusOK {
@@ -919,6 +926,7 @@ func (s *MonitoredItemService) modifyItems(req *ua.ModifyMonitoredItemsRequest, 
 			}
 			s.SubService.srv.eventItems.register(mi.ID, emi)
 			filterResult = efr
+			queueLimit = s.SubService.srv.cfg.eventQueueLimit(mi.Sub, len(emi.SelectClauses))
 		}
 		if item.RequestedParameters != nil && !mi.isEvent {
 			pubInterval, _, _ := mi.Sub.timing()
@@ -964,6 +972,7 @@ func (s *MonitoredItemService) modifyItems(req *ua.ModifyMonitoredItemsRequest, 
 			mi.discardOldest = item.RequestedParameters.DiscardOldest
 			mi.queueSize = s.SubService.srv.cfg.reviseItemQueueSize(mi.Sub, item.RequestedParameters.QueueSize, mi.isEvent)
 			if mi.isEvent {
+				mi.queueSize = min(mi.queueSize, queueLimit)
 				mi.setEventQueue(mi.queueSize, mi.discardOldest)
 			}
 			if len(mi.queue) > int(mi.queueSize) {

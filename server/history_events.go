@@ -37,6 +37,10 @@ import (
 // Providers treat a HistoricalEvent as immutable.
 type HistoricalEvent struct {
 	Fields map[string]*ua.Variant
+	// Audit is set for an event that was reported as an audit event
+	// ([Server.ReportAuditEvent]), whatever its EventType: who may read it
+	// depends on that. A provider stores it with the Fields.
+	Audit bool
 }
 
 // historicalConditionIDKey is the key of the ConditionId in
@@ -69,7 +73,7 @@ func NewHistoricalEvent(ev *BaseEvent) *HistoricalEvent {
 	if ev.conditionID != nil {
 		f[historicalConditionIDKey] = ua.MustVariant(ev.conditionID)
 	}
-	return &HistoricalEvent{Fields: f}
+	return &HistoricalEvent{Fields: f, Audit: ev.audit}
 }
 
 // field returns the value of a field, nil if the event has none.
@@ -112,12 +116,12 @@ func (e *HistoricalEvent) sourceNode() *ua.NodeID {
 
 func (e *HistoricalEvent) eventField(clause *ua.SimpleAttributeOperand) *ua.Variant {
 	if clause == nil {
-		return ua.MustVariant(nil)
+		return nullField
 	}
 	if v := e.Fields[clauseKey(clause)]; v != nil {
 		return v
 	}
-	return ua.MustVariant(nil)
+	return nullField
 }
 
 func (e *HistoricalEvent) eventTypeID() *ua.NodeID { return e.EventType() }
@@ -138,7 +142,13 @@ func (e *HistoricalEvent) replacing(old *HistoricalEvent, perform ua.PerformUpda
 			f[name] = v
 		}
 	}
-	return &HistoricalEvent{Fields: f}
+	if old.Audit {
+		// Who may read an audit event does not change.
+		for _, name := range []string{"EventType", "SourceNode"} {
+			f[name] = old.Fields[name]
+		}
+	}
+	return &HistoricalEvent{Fields: f, Audit: old.Audit}
 }
 
 // clauseKey is the HistoricalEvent.Fields key a SelectClause refers to.
@@ -355,7 +365,7 @@ func (s *Server) recordEventHistory(notifier *ua.NodeID, event *BaseEvent) {
 		return
 	}
 	filter := s.storageFilter(notifier, n)
-	if filter != nil && filter.WhereClause != nil && len(filter.WhereClause.Elements) > 0 && !s.evalEventFilter(event, filter.WhereClause) {
+	if filter != nil && filter.WhereClause != nil && len(filter.WhereClause.Elements) > 0 && !s.evalEventFilter(event, filter.WhereClause, nil) {
 		return
 	}
 	he := NewHistoricalEvent(event)
@@ -409,13 +419,13 @@ func timeDomainGiven(numValues uint32, start, end time.Time) bool {
 // checkReadEventDetails checks the parameters of a ReadEventDetails that
 // hold for every node of the request (Part 11 §6.5.2.1 Table 29): at least
 // two of NumValuesPerNode, StartTime and EndTime, and a Filter with at least
-// one SelectClause. The answers are service results (Part 4 §5.11.3 Table
+// one SelectClause that is not too large. The answers are service results (Part 4 §5.11.3 Table
 // 51).
 func checkReadEventDetails(d *ua.ReadEventDetails) ua.StatusCode {
 	if !timeDomainGiven(d.NumValuesPerNode, d.StartTime, d.EndTime) {
 		return ua.StatusBadHistoryOperationInvalid
 	}
-	if d.Filter == nil || len(d.Filter.SelectClauses) == 0 {
+	if d.Filter == nil || len(d.Filter.SelectClauses) == 0 || largeEventFilter(d.Filter) {
 		return ua.StatusBadEventFilterInvalid
 	}
 	return ua.StatusOK
@@ -439,6 +449,9 @@ func (s *Server) eventHistoryNode(ctx context.Context, sc *uasc.SecureChannel, s
 	if st := s.checkAccessRestrictions(sc, n); st != ua.StatusOK {
 		return nil, st
 	}
+	if s.historyOfDeleted(nodeID) {
+		return nil, ua.StatusBadHistoryOperationUnsupported // checkDataHistory
+	}
 	write := required != ua.PermissionTypeReadHistory
 	bits := eventNotifierOf(n)
 	switch {
@@ -453,31 +466,64 @@ func (s *Server) eventHistoryNode(ctx context.Context, sc *uasc.SecureChannel, s
 	return n, ua.StatusOK
 }
 
-// readEventHistory serves ReadEventDetails (Part 11 §6.5.2) for one node:
+// maxHistoryEventFields is how many fields the events of a node have in one
+// response of a HistoryRead; the events beyond them follow with a continuation
+// point: the Server "can return fewer results" than asked for (Part 11 §6.3).
+const maxHistoryEventFields = 1 << 17
+
+// maxHistoryFilterSteps is how many steps (maxFilterSteps) the WhereClause of a
+// HistoryRead takes for the events of all its nodes, of which each has an equal
+// share: a node that needs more is Bad_TooManyOperations. It is a limit of this
+// library.
+const maxHistoryFilterSteps = 1 << 28
+
+// maxHistoryRangeBytes is about how many bytes the fields with an IndexRange
+// have in one response of a HistoryRead of events. It is a limit of this
+// library.
+const maxHistoryRangeBytes = 16 << 20
+
+// readEventHistory serves ReadEventDetails (Part 11 §6.5.2) for one of nodes nodes:
 // the events of the provider that pass the WhereClause of the filter (and
 // that the session may receive), with the fields of its
 // SelectClauses. A field the HistoricalEventFilter does not store is
 // Bad_NoData (Part 11 §6.5.2.2); a field the event does not have is null
 // (Part 11 §5.4.1). TimestampsToReturn applies to fields of type DataValue
 // only (Part 11 §6.5.2.2); the history holds none, so it is ignored.
-func (s *AttributeService) readEventHistory(ctx context.Context, sc *uasc.SecureChannel, sess *session, p EventHistoryProvider, d *ua.ReadEventDetails, nodeID *ua.NodeID, continuationPoint []byte) *ua.HistoryReadResult {
+func (s *AttributeService) readEventHistory(ctx context.Context, sc *uasc.SecureChannel, sess *session, p EventHistoryProvider, release func(cp []byte), d *ua.ReadEventDetails, nodeID *ua.NodeID, nodes int, continuationPoint []byte) *ua.HistoryReadResult {
 	n, st := s.srv.eventHistoryNode(ctx, sc, sess, nodeID, ua.PermissionTypeReadHistory)
 	if st != ua.StatusOK {
 		return &ua.HistoryReadResult{StatusCode: st}
 	}
 	stored := storedFields(s.srv.storageFilter(nodeID, n))
-	where := d.Filter.WhereClause
+	where, like := d.Filter.WhereClause, &likePatterns{}
+	left, enough := nodeShare(maxHistoryFilterSteps, maxHistoryFilterSteps, nodes), true
 	match := func(e *HistoricalEvent) bool {
-		if where != nil && len(where.Elements) > 0 && !s.srv.evalEventFilter(s.srv.seenBy(ctx, sess, e, s.srv.auditValuesOf(e)), where) {
-			return false
+		if where != nil && len(where.Elements) > 0 {
+			if !enough {
+				return false
+			}
+			var pass bool
+			if pass, enough = s.srv.passes(s.srv.seenBy(ctx, sess, e, s.srv.auditValuesOf(e)), where, like, &left); !pass || !enough {
+				return false
+			}
 		}
-		return s.srv.mayReadEvent(ctx, s.srv.requestSecurity(sess, sc), sess, e.EventType(), e.sourceNode())
+		return s.srv.mayReadEvent(ctx, s.srv.requestSecurity(sess, sc), sess, e)
 	}
-	events, cp, st := p.ReadEvents(nodeID, d.StartTime, d.EndTime, d.NumValuesPerNode, match, continuationPoint)
+	numValues := uint32(max(1, nodeShare(maxHistoryEventFields, maxRequestEventFields, nodes)/len(d.Filter.SelectClauses)))
+	if d.NumValuesPerNode > 0 {
+		numValues = min(numValues, d.NumValuesPerNode)
+	}
+	events, cp, st := p.ReadEvents(nodeID, d.StartTime, d.EndTime, numValues, match, continuationPoint)
 	if isBad(st) {
 		return &ua.HistoryReadResult{StatusCode: st}
 	}
-	lists := s.srv.eventFieldLists(events, d.Filter.SelectClauses, stored, func(e eventView, x *auditValues) eventView {
+	if !enough {
+		if len(cp) > 0 {
+			release(cp)
+		}
+		return &ua.HistoryReadResult{StatusCode: ua.StatusBadTooManyOperations}
+	}
+	lists := s.srv.eventFieldLists(events, d.Filter.SelectClauses, stored, nodeShare(maxHistoryRangeBytes, maxHistoryRangeBytes, nodes), func(e eventView, x *auditValues) eventView {
 		return s.srv.seenBy(ctx, sess, e, x)
 	})
 	return &ua.HistoryReadResult{
@@ -489,8 +535,9 @@ func (s *AttributeService) readEventHistory(ctx context.Context, sc *uasc.Secure
 
 // eventFieldLists returns the fields of the SelectClauses of events, as seen returns
 // them for their auditValues; one the history does not store (stored) is
-// Bad_NoData.
-func (s *Server) eventFieldLists(events []*HistoricalEvent, clauses []*ua.SimpleAttributeOperand, stored map[string]bool, seen func(eventView, *auditValues) eventView) []*ua.HistoryEventFieldList {
+// Bad_NoData. Those with an IndexRange are copies: once they have rangeBytes
+// together the others are Bad_ResponseTooLarge.
+func (s *Server) eventFieldLists(events []*HistoricalEvent, clauses []*ua.SimpleAttributeOperand, stored map[string]bool, rangeBytes int, seen func(eventView, *auditValues) eventView) []*ua.HistoryEventFieldList {
 	out := make([]*ua.HistoryEventFieldList, len(events))
 	for i, e := range events {
 		view := seen(e, s.auditValuesOf(e))
@@ -500,19 +547,26 @@ func (s *Server) eventFieldLists(events []*HistoricalEvent, clauses []*ua.Simple
 				fields[j] = ua.MustVariant(ua.StatusBadNoData)
 				continue
 			}
+			ranged := c != nil && c.IndexRange != ""
+			if ranged && rangeBytes <= 0 {
+				fields[j] = ua.MustVariant(ua.StatusBadResponseTooLarge)
+				continue
+			}
 			fields[j] = s.selectField(view, c)
+			if ranged {
+				rangeBytes -= variantSize(fields[j])
+			}
 		}
 		out[i] = &ua.HistoryEventFieldList{EventFields: fields}
 	}
 	return out
 }
 
-// mayReadEvent reports whether the session may read an event of eventType and
-// sourceNode (nil: of no Node) from the history: those that it may receive
-// live (mayReceive): "A Client only receives an Event if this bit is set" on the
-// Nodes of both (Part 3 §8.55).
-func (s *Server) mayReadEvent(ctx context.Context, ch channelsec.Security, sess *session, eventType, sourceNode *ua.NodeID) bool {
-	return s.mayReceiveEvent(ctx, sess, ch, eventType, sourceNode, false)
+// mayReadEvent reports whether the session may read the event from the history:
+// one that it may receive live (mayReceive). "A Client only receives an Event if
+// this bit is set" on the Nodes of its EventType and SourceNode (Part 3 §8.55).
+func (s *Server) mayReadEvent(ctx context.Context, ch channelsec.Security, sess *session, e *HistoricalEvent) bool {
+	return s.mayReceiveEvent(ctx, sess, ch, e.EventType(), e.sourceNode(), e.Audit)
 }
 
 // updateEventHistory serves UpdateEventDetails (Part 11 §6.9.4).
@@ -550,7 +604,7 @@ func (s *AttributeService) updateEventHistory(ctx context.Context, sc *uasc.Secu
 		return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadInvalidArgument}
 	}
 	f := d.Filter
-	if f == nil || len(f.SelectClauses) == 0 || f.WhereClause != nil && len(f.WhereClause.Elements) > 0 {
+	if f == nil || len(f.SelectClauses) == 0 || largeEventFilter(f) || f.WhereClause != nil && len(f.WhereClause.Elements) > 0 {
 		return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadEventFilterInvalid}
 	}
 	keys := make([]string, len(f.SelectClauses))
@@ -641,7 +695,7 @@ func (s *Server) oldEvents(h HistoryProvider, d *ua.UpdateEventDetails, stored m
 	if !ok {
 		return nil
 	}
-	return s.eventFieldLists(old, d.Filter.SelectClauses, stored, func(e eventView, x *auditValues) eventView {
+	return s.eventFieldLists(old, d.Filter.SelectClauses, stored, maxHistoryRangeBytes, func(e eventView, x *auditValues) eventView {
 		// Who gets them may read this history, not the node whose values an
 		// event in it has.
 		return x.redact(e)

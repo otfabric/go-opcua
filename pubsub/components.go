@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/otfabric/go-opcua/pubsub/jsonmsg"
 	"github.com/otfabric/go-opcua/pubsub/message"
 	"github.com/otfabric/go-opcua/pubsub/transport"
 	"github.com/otfabric/go-opcua/pubsub/uadp"
@@ -75,12 +76,18 @@ type connection struct {
 	// reasm reassembles the chunked NetworkMessages the connection
 	// receives; annSeq numbers the announcements of its PublisherId and limiter
 	// bounds those sent in answer to probes.
-	reasm  *uadp.Reassembler
-	annSeq *atomic.Uint32
+	reasm *uadp.Reassembler
+	// rawTypes are the DataTypes of the DataSetMetaData of the readers, Action
+	// writers and calls, indexes what their JSON messages are decoded with.
+	rawTypes *uadp.RawDataTypes
+	indexes  *jsonmsg.MetaDataIndexes
+	annSeq   *atomic.Uint32
 	// nonces are the MessageNonce sequence numbers of the secured
-	// messages the connection received (see nonceTracker).
-	nonces  *nonceTracker
-	limiter *discoveryLimiter
+	// messages the connection received, requests those of the
+	// ActionRequests (see nonceTracker).
+	nonces   *nonceTracker
+	requests *nonceTracker
+	limiter  *discoveryLimiter
 	// links are the transports of the queues with credentials of their own;
 	// idle is set when the transport of the connection has no use.
 	links map[brokerAuth]*queueLink
@@ -182,11 +189,14 @@ type writerGroup struct {
 	keysErr error
 
 	seqs *groupSequences
+	// nonces are the MessageNonces of the group, which those of the same
+	// nonceSequenceKey share.
+	nonces *nonceCounter
 }
 
 // nextNonce is the sequence number of the next secured message of the
 // group under the token of its keys (Part 14 §7.2.4.4.3.2).
-func (g *writerGroup) nextNonce(tokenID uint32) uint32 { return g.seqs.nonces.next(tokenID) }
+func (g *writerGroup) nextNonce(tokenID uint32) uint32 { return g.nonces.next(tokenID) }
 
 func (g *writerGroup) config() *ua.WriterGroupDataType {
 	out, _ := clone(g.cfg)
@@ -689,7 +699,9 @@ func (p *PubSub) addConnectionLocked(in *ua.PubSubConnectionDataType) (Component
 		c.disc.url, c.disc.std = defaultDiscoveryURL, true
 	}
 	c.reasm = uadp.NewReassembler(p.opts.reassembly)
-	c.nonces = newNonceTracker()
+	c.rawTypes, c.indexes = uadp.NewRawDataTypes(), jsonmsg.NewMetaDataIndexes()
+	c.nonces = newNonceTracker(p.ungatedSource)
+	c.requests = p.requestRecords.take(c, p.conns, p.ungatedSource)
 	c.limiter = newDiscoveryLimiter()
 	c.gzip = jsonCompressed(cfg)
 	c.annSeq = p.announcementSequence(c)
@@ -739,6 +751,7 @@ func (p *PubSub) removeConnectionLocked(c *connection) {
 		}
 	}
 	p.removed.keep(c.limiter, time.Now(), &p.opts.discovery)
+	p.requestRecords.keep(c)
 	if c.annSeq != p.appSeq {
 		p.seqs.keepAnnouncements(c, p.conns)
 	}
@@ -818,6 +831,7 @@ func (p *PubSub) addWriterGroupLocked(c *connection, in *ua.WriterGroupDataType)
 		building:  true,
 	}
 	g.seqs = p.seqs.takeGroup(g)
+	g.nonces = p.seqs.takeNonces(g, p.conns)
 	g.versions = p.versions.take(g.versionKeys())
 	switch ms := eoValue(cfg.MessageSettings).(type) {
 	case *ua.UADPWriterGroupMessageDataType:
@@ -889,6 +903,7 @@ func (p *PubSub) removeWriterGroupLocked(g *writerGroup) {
 			break
 		}
 	}
+	p.seqs.keepNonces(g, p.conns)
 	delete(p.comps, g.id)
 	g.state = ua.PubSubStateDisabled
 	p.emit(Event{Type: EventRemoved, Component: g.info()})
@@ -1030,6 +1045,9 @@ func (p *PubSub) removeWriterLocked(w *dataSetWriter) {
 	p.stopWriter(w)
 	p.seqs.keepWriter(w)
 	g := w.group
+	if w.pds != nil && w.pds.action != nil {
+		g.conn.forget(w.pds.action.RequestDataSetMetaData)
+	}
 	p.writerChanged(g, w.cfg.DataSetWriterID)
 	for i, x := range g.writers {
 		if x == w {
@@ -1270,9 +1288,16 @@ func (p *PubSub) RemoveDataSetReader(id ComponentID) error {
 	return nil
 }
 
+// forget drops what is kept of a DataSetMetaData that is not used any more.
+func (c *connection) forget(md *ua.DataSetMetaDataType) {
+	c.rawTypes.Forget(md)
+	c.indexes.Forget(md)
+}
+
 func (p *PubSub) removeReaderLocked(r *dataSetReader) {
 	p.stopReader(r, false)
 	g := r.group
+	g.conn.forget(r.md)
 	for i, x := range g.readers {
 		if x == r {
 			g.readers = append(g.readers[:i], g.readers[i+1:]...)

@@ -359,7 +359,7 @@ func TestDeliverToItemQueuesWithoutBlocking(t *testing.T) {
 
 	// Nobody reads the channel: the events go to the queue of the item.
 	for sev := uint16(1); sev <= 3; sev++ {
-		s.deliverToItem(item, &BaseEvent{Severity: sev}, false, false)
+		s.deliverToItem(item, &BaseEvent{Severity: sev}, false, false, &filterBudget{})
 	}
 	sub.evMu.Lock()
 	defer sub.evMu.Unlock()
@@ -370,5 +370,5 @@ func TestDeliverToItemQueuesWithoutBlocking(t *testing.T) {
 	require.Equal(t, uint16(3), item.events[2].ef.EventFields[0].Value())
 
 	// An item that is not registered gets nothing.
-	s.deliverToItem(&MonitoredItem{ID: 2, Sub: sub}, &BaseEvent{}, false, true)
+	s.deliverToItem(&MonitoredItem{ID: 2, Sub: sub}, &BaseEvent{}, false, true, &filterBudget{})
 }

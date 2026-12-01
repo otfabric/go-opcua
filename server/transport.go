@@ -67,6 +67,18 @@ func WebSocketEndPoint(host string, port int) Option {
 	}
 }
 
+// WebSocketOrigins sets the origins of web pages that may open a WebSocket to the
+// opc.wss endpoints, such as "https://hmi.example.com", next to the pages of the
+// host the connection is made to, on any port; "*" is every origin. A browser sends the Origin
+// of the page (RFC 6455 §10.2) and other pages are refused; a client that sends
+// no Origin, which is any other than a browser, is not affected.
+func WebSocketOrigins(origins ...string) Option {
+	return func(s *serverConfig) error {
+		s.wssOrigins = append([]string(nil), origins...)
+		return nil
+	}
+}
+
 // ListenWebSocketOn sets the TCP address the WebSocket transport binds to
 // (e.g. "0.0.0.0:4843"), as ListenOn does for opc.tcp.
 func ListenWebSocketOn(addr string) Option {
@@ -207,6 +219,7 @@ func (s *Server) listenTransports(ctx context.Context) error {
 		if s.wl, err = uacp.ListenWebSocket(ctx, uacp.SchemeWebSocket+"://"+addr, cfg, nil); err != nil {
 			return err
 		}
+		s.wl.AllowOrigins(s.cfg.wssOrigins...)
 		s.cfg.wss.applyPort(s.wl.Addr())
 		if s.wssJSONEnabled() {
 			s.wj = newWSSJSONServer(s)

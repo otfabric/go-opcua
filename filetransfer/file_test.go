@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -229,7 +230,7 @@ func TestObjectFunc(t *testing.T) {
 	fc.calls = nil
 	require.NoError(t, o.WriteAll(ctx, make([]byte, filetransfer.DefaultChunk+1)))
 	require.Equal(t, []string{"Open", "Write", "Write", "Close"}, fc.calls)
-	o.Chunk = 1 << 40
+	o.Chunk = math.MaxInt
 	fc.calls = nil
 	_, err = o.ReadAll(ctx, 0)
 	require.NoError(t, err)

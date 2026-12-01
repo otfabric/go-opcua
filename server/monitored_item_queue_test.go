@@ -3,6 +3,7 @@
 package server
 
 import (
+	"math"
 	"testing"
 
 	"github.com/otfabric/go-opcua/ua"
@@ -70,6 +71,9 @@ func TestReviseSubscriptionParams(t *testing.T) {
 	require.Equal(t, minPublishingIntervalMS, pi)
 	require.Equal(t, uint32(10), ka)
 	require.GreaterOrEqual(t, life, ka*3)
+
+	pi, _, _ = reviseSubscriptionParams(math.NaN(), 10, 10)
+	require.Equal(t, minPublishingIntervalMS, pi)
 
 	pi, life, ka = reviseSubscriptionParams(50, 5, 5)
 	require.Equal(t, 50.0, pi)

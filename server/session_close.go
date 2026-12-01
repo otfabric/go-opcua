@@ -26,7 +26,7 @@ func (s *Server) CloseSession(sessionID *ua.NodeID) error {
 	s.cfg.logger.Info("session closed by the application", "session_id", sess.ID)
 	if ss := s.SubscriptionService; ss != nil {
 		ss.releasePublishRequests(sess, ua.StatusBadSessionClosed)
-		ss.deleteSessionSubscriptions(sess.AuthTokenID)
+		ss.deleteSessionSubscriptions(sess)
 	}
 	if s.sb.removed != nil {
 		s.sb.removed(sess, SessionClosedByServer)

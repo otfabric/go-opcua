@@ -229,6 +229,59 @@ func TestSequenceOfOthers(t *testing.T) {
 	require.Equal(t, uint32(9), s.take((&dataSetWriter{group: &other, cfg: w.cfg}).sequenceKey()).seq)
 }
 
+// TestNonceSequenceOfTheKey: the MessageNonces of a group go on at another
+// address, whoever counts them there.
+func TestNonceSequenceOfTheKey(t *testing.T) {
+	t.Parallel()
+	url := memURL(t)
+	ring := testRing(t)
+	ds, pds := e2eData(t)
+	wg := sequenceGroup()
+	Secure(wg, ua.MessageSecurityModeSign, "sg")
+	p := newRuntime(t, NewConfiguration([]*ua.PublishedDataSetDataType{pds},
+		AttachWriterGroups(memConnection("pub", url, uint16(5)), wg)), WithDataSource(ds), WithKeySource("sg", ring))
+	require.Eventually(t, func() bool { return len(bus.sentTo(url)) > 3 }, 5*time.Second, time.Millisecond)
+	conn := mustID(t, p, KindConnection, Root, "pub")
+	cfg, err := p.ConnectionConfig(conn)
+	require.NoError(t, err)
+	require.NoError(t, p.RemoveConnection(conn))
+	before := sentSequences(t, url, ring)
+	cfg.Name = "moved"
+	cfg.Address = ua.NewExtensionObject(&ua.NetworkAddressURLDataType{URL: url + "-moved"})
+	_, err = p.AddConnection(cfg)
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return len(bus.sentTo(url+"-moved")) > 0 }, 5*time.Second, time.Millisecond)
+	after := sentSequences(t, url+"-moved", ring)
+	require.Greater(t, after[0].nonce, before[len(before)-1].nonce)
+	require.Zero(t, after[0].network, "its own")
+
+	// Groups at the same time share them; the last one that is removed keeps
+	// them.
+	var s sequenceRecords
+	group := func(url string) (*connection, *writerGroup) {
+		c := &connection{url: url, pubID: message.PublisherID{Type: message.PublisherIDUInt16, Num: 1}}
+		g := &writerGroup{conn: c, cfg: &ua.WriterGroupDataType{WriterGroupID: 7, SecurityGroupID: "sg"}}
+		c.wgs = []*writerGroup{g}
+		return c, g
+	}
+	ca, a := group("a")
+	cb, b := group("b")
+	a.nonces = s.takeNonces(a, nil)
+	b.nonces = s.takeNonces(b, []*connection{{}, ca})
+	require.Same(t, a.nonces, b.nonces)
+	s.keepNonces(a, []*connection{cb})
+	require.Empty(t, s.records)
+	s.keepNonces(b, nil)
+	require.Len(t, s.records, 1)
+	_, c := group("c")
+	require.Same(t, a.nonces, s.takeNonces(c, nil))
+	require.Empty(t, s.records)
+	c.cfg.SecurityGroupID = ""
+	c.nonces = s.takeNonces(c, nil)
+	s.keepNonces(c, nil)
+	require.Empty(t, s.records, "an unsecured one has none")
+}
+
 // "The SequenceNumber starts at 0 and shall be incremented by exactly one"
 // (Part 14 §7.2.3): that of the NetworkMessages, the DataSetMessages of both
 // mappings, the announcements (§7.2.4.6.3) and the chunked Action messages

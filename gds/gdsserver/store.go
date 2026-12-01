@@ -180,6 +180,10 @@ type RevokedCertificate struct {
 	// SerialNumber is the serial number (big-endian, unsigned).
 	SerialNumber []byte
 	RevokedAt    time.Time
+	// NotAfter is when the certificate expires, zero if it is not known.
+	// The CRLs do not list it any longer once one that was signed after that
+	// has (RFC 5280 §3.3).
+	NotAfter time.Time
 }
 
 // Meta holds the counters of the directory and the certificates and CRLs

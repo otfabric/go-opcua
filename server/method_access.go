@@ -4,15 +4,45 @@ package server
 
 import (
 	"context"
+	"strings"
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/channelsec"
 	"github.com/otfabric/go-opcua/ua"
 )
 
+// callTarget is a Method of an Object.
+type callTarget struct{ objectID, methodID *ua.NodeID }
+
+// callsOf returns the call of methodID on objectID and the one that it stands
+// for, if any: a Method of the ShelvingState of a condition, which clients call
+// on the condition as well.
+func (s *Server) callsOf(objectID, methodID *ua.NodeID) []callTarget {
+	calls := []callTarget{{objectID, methodID}}
+	if objectID == nil || methodID == nil {
+		return calls
+	}
+	s.alarms.mu.Lock()
+	defer s.alarms.mu.Unlock()
+	if t, ok := s.alarms.callTargets[methodKey(objectID, methodID)]; ok {
+		calls = append(calls, t)
+	}
+	return calls
+}
+
 // checkCall checks the RolePermissions and asks the AccessController for a call
 // of the Method methodID on objectID by sess.
 func (s *Server) checkCall(ctx context.Context, sess *session, objectID, methodID *ua.NodeID) ua.StatusCode {
+	for _, c := range s.callsOf(objectID, methodID) {
+		if st := s.checkOneCall(ctx, sess, c.objectID, c.methodID); st != ua.StatusOK {
+			return st
+		}
+	}
+	return ua.StatusOK
+}
+
+// checkOneCall is checkCall without the call that the call stands for.
+func (s *Server) checkOneCall(ctx context.Context, sess *session, objectID, methodID *ua.NodeID) ua.StatusCode {
 	if st := s.checkCallPermission(sess, objectID, methodID); st != ua.StatusOK {
 		if st = s.checkCallPrivilege(ctx, sess, objectID, methodID); st != ua.StatusOK {
 			return st
@@ -40,6 +70,58 @@ func (s *Server) checkCallPermission(sess *session, objectID, methodID *ua.NodeI
 		}
 	}
 	return ua.StatusOK
+}
+
+// methodKeysOf returns the keys of the handlers that are called with the access
+// rights of the Method n of an Object (calledMethods) while the Method of the type
+// of the Object is named: nil for another node.
+func (s *Server) methodKeysOf(n *Node) []string {
+	if n == nil || n.NodeClass() != ua.NodeClassMethod {
+		return nil
+	}
+	var keys []string
+	for _, r := range n.allRefs() {
+		if r == nil || r.IsForward || standardID(r.ReferenceTypeID) != id.HasComponent || r.NodeID == nil {
+			continue
+		}
+		obj := s.Node(r.NodeID.NodeID)
+		if obj == nil {
+			continue
+		}
+		t := nodeTypeDefinition(obj)
+		for range maxTypeDepth {
+			typ := s.Node(t)
+			if typ == nil {
+				break
+			}
+			for _, c := range typ.refsSnapshot() {
+				if c == nil || !c.IsForward || standardID(c.ReferenceTypeID) != id.HasComponent || c.NodeID == nil {
+					continue
+				}
+				if decl := s.Node(c.NodeID.NodeID); decl != nil && *decl.BrowseName() == *n.BrowseName() {
+					keys = append(keys, methodKey(obj.ID(), decl.ID()))
+				}
+			}
+			t = s.superType(t)
+		}
+	}
+	return keys
+}
+
+// unregisterMethodsOf unregisters the handlers of a deleted node: those of the
+// Methods of an Object or of a Method, and keys, its methodKeysOf.
+func (s *Server) unregisterMethodsOf(nid *ua.NodeID, keys []string) {
+	gone := nid.String()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k := range s.methods {
+		if strings.HasPrefix(k, gone+"\x00") || strings.HasSuffix(k, "\x00"+gone) {
+			keys = append(keys, k)
+		}
+	}
+	for _, k := range keys {
+		s.unregisterKeyLocked(k)
+	}
 }
 
 // CallPrivilege reports whether the caller of a Method has a privilege to call
@@ -103,6 +185,16 @@ func (s *Server) mayCall(ctx context.Context, sess *session, objectID, methodID 
 //
 // What does not exist is left to the service, which refuses the call.
 func (s *Server) callable(ch channelsec.Security, objectID, methodID *ua.NodeID) ua.StatusCode {
+	for _, c := range s.callsOf(objectID, methodID) {
+		if st := s.oneCallable(ch, c.objectID, c.methodID); st != ua.StatusOK {
+			return st
+		}
+	}
+	return ua.StatusOK
+}
+
+// oneCallable is callable without the call that the call stands for.
+func (s *Server) oneCallable(ch channelsec.Security, objectID, methodID *ua.NodeID) ua.StatusCode {
 	if o := s.Node(objectID); o != nil {
 		if st := accessRestrictionsFor(ch, o); st != ua.StatusOK {
 			return st

@@ -87,19 +87,21 @@ func (h *Historian) UpdateAnnotations(nodeID *ua.NodeID, perform ua.PerformUpdat
 // is Bad_HistoryOperationUnsupported.
 func (h *Historian) ReadAnnotations(nodeID *ua.NodeID, reqTimes []time.Time) (*ua.HistoryReadResult, error) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	key := nodeID.String()
 	if _, ok := h.stores[key]; !ok {
+		h.mu.Unlock()
 		return &ua.HistoryReadResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}, nil
 	}
-	var stored []*ua.DataValue
-	if ah := h.annotations[key]; ah != nil {
-		stored = ah.samples
+	stored := h.annotationsOfLocked(key)
+	h.mu.Unlock()
+	at := make(map[timeKey]*ua.DataValue, len(stored))
+	for _, dv := range stored {
+		at[keyOfTime(dv.SourceTimestamp)] = dv
 	}
 	out := make([]*ua.DataValue, len(reqTimes))
 	for i, ts := range reqTimes {
-		if idx := findSampleIndex(stored, ts); idx >= 0 {
-			out[i] = cloneDataValue(stored[idx])
+		if dv := at[keyOfTime(ts)]; dv != nil {
+			out[i] = cloneDataValue(dv)
 			continue
 		}
 		out[i] = &ua.DataValue{

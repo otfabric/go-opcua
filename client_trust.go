@@ -251,16 +251,9 @@ func (c *Client) checkSessionPeerLocked(sc *uasc.SecureChannel, der []byte) erro
 	return nil
 }
 
-// checkPeer validates the server certificate of sc, a channel being opened,
+// checkPeerLocked validates the server certificate of sc, a channel being opened,
 // and records it. SetTrustList either changes the list before the check or
-// finds the recorded certificate.
-func (c *Client) checkPeer(sc *uasc.SecureChannel) error {
-	c.trustMu.RLock()
-	defer c.trustMu.RUnlock()
-	return c.checkPeerLocked(sc)
-}
-
-// checkPeerLocked is checkPeer for a caller that holds trustMu.
+// finds the recorded certificate. The caller holds trustMu.
 func (c *Client) checkPeerLocked(sc *uasc.SecureChannel) error {
 	verified, err := c.checkServerCertificate(c.cfg.sechan.RemoteCertificate)
 	if err != nil {

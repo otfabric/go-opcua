@@ -34,7 +34,7 @@ func TestReceive_PartialMessagesBounded(t *testing.T) {
 		p.read(t, 2) // read in order after the chunks: all were collected
 		p.server.chunksMu.Lock()
 		require.Len(t, p.server.chunks, maxOpenMessages)
-		require.EqualValues(t, maxOpenMessages*100, p.server.chunksTotal)
+		require.EqualValues(t, maxOpenMessages*(100+chunkOverhead), p.server.chunksTotal)
 		p.server.chunksMu.Unlock()
 		p.requireNoSrvErr(t, 0)
 	})

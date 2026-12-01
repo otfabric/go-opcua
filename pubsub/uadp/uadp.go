@@ -185,6 +185,11 @@ type DecodeOptions struct {
 	// the only DataSetMessage of a NetworkMessage and for action messages,
 	// Decode fails.
 	MessageError func(i int, dataSetWriterID uint16, err error)
+	// RawDataTypes, if set, keeps what the DataTypes of the DataSetMetaData
+	// of MetaData and Layout are resolved to for the next calls, which must
+	// not change them then. Without it they are resolved for each
+	// NetworkMessage.
+	RawDataTypes *RawDataTypes
 }
 
 // Encode encodes a NetworkMessage.

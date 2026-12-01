@@ -5,6 +5,7 @@ package sks
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"sort"
 	"sync"
@@ -60,7 +61,10 @@ type PullerOptions struct {
 // leaves them without secured messages (§5.4.5.3: PreOperational). When
 // the configuration no longer has the SecurityGroupId, the Puller removes
 // its KeySource from the runtime and closes it. A KeySource it set stays
-// with the SKS it was started on while the group is configured.
+// with the SKS it was started on while the group is configured; until it is
+// set, a change of the SKSs begins the first fetch again, and a KeySource that
+// the application sets ends it. The Puller replaces and removes no KeySource
+// but its own.
 type Puller struct {
 	rt   *pubsub.PubSub
 	opts PullerOptions
@@ -68,7 +72,7 @@ type Puller struct {
 	mu      sync.Mutex
 	closed  bool
 	sources map[string]*KeySource
-	pending map[string]context.CancelFunc
+	pending map[string]*pullFetch
 
 	wg   sync.WaitGroup
 	stop chan struct{}
@@ -94,7 +98,7 @@ func NewPuller(rt *pubsub.PubSub, opts PullerOptions) (*Puller, error) {
 	if opts.Source.MaxRetry < opts.Source.MinRetry {
 		opts.Source.MaxRetry = max(DefaultMaxRetry, opts.Source.MinRetry)
 	}
-	p := &Puller{rt: rt, opts: opts, sources: map[string]*KeySource{}, pending: map[string]context.CancelFunc{},
+	p := &Puller{rt: rt, opts: opts, sources: map[string]*KeySource{}, pending: map[string]*pullFetch{},
 		stop: make(chan struct{}), done: make(chan struct{})}
 	p.Sync()
 	go p.run()
@@ -115,15 +119,26 @@ func (p *Puller) run() {
 	}
 }
 
-// Sync reads the configuration of the runtime now: it starts the fetches
-// of the SecurityGroups that need keys and drops the KeySources of those
-// that are gone.
-func (p *Puller) Sync() {
+// pullFetch is a first fetch in progress.
+type pullFetch struct {
+	group  *pullGroup
+	cancel context.CancelFunc
+}
+
+// wanted returns what the configuration of the runtime calls for now.
+func (p *Puller) wanted() map[string]*pullGroup {
 	var defaults []*ua.EndpointDescription
 	if f := p.opts.DefaultSecurityKeyServices; f != nil {
 		defaults = f()
 	}
-	want := pullGroups(p.rt.Configuration(), defaults)
+	return pullGroups(p.rt.Configuration(), defaults)
+}
+
+// Sync reads the configuration of the runtime now: it starts the fetches
+// of the SecurityGroups that need keys and drops the KeySources of those
+// that are gone.
+func (p *Puller) Sync() {
+	want := p.wanted()
 	var drop []*KeySource
 	p.mu.Lock()
 	defer func() {
@@ -138,14 +153,14 @@ func (p *Puller) Sync() {
 	for g, ks := range p.sources {
 		if _, ok := want[g]; !ok {
 			delete(p.sources, g)
-			p.rt.SetKeySource(g, nil)
+			p.rt.ReplaceKeySource(g, ks, nil)
 			drop = append(drop, ks)
 		}
 	}
-	for g, cancel := range p.pending {
-		if _, ok := want[g]; !ok {
+	for g, f := range p.pending {
+		if !f.group.sameServices(want[g]) || p.rt.KeySource(g) != nil {
 			delete(p.pending, g)
-			cancel()
+			f.cancel()
 		}
 	}
 	for g, pg := range want {
@@ -153,7 +168,7 @@ func (p *Puller) Sync() {
 			continue
 		}
 		ctx, cancel := context.WithCancel(context.Background())
-		p.pending[g] = cancel
+		p.pending[g] = &pullFetch{group: pg, cancel: cancel}
 		p.wg.Add(1)
 		go p.fetch(ctx, g, pg)
 	}
@@ -177,7 +192,7 @@ func (p *Puller) fetch(ctx context.Context, g string, pg *pullGroup) {
 			}
 			ks, err := NewKeySource(ctx, cfg)
 			if err == nil {
-				p.install(ctx, g, ks)
+				p.install(ctx, g, pg, ks)
 				return
 			}
 			errs = append(errs, err)
@@ -202,19 +217,28 @@ func (p *Puller) fetch(ctx context.Context, g string, pg *pullGroup) {
 	}
 }
 
-// install sets ks as the KeySource of g, unless the fetch was cancelled
-// meanwhile.
-func (p *Puller) install(ctx context.Context, g string, ks *KeySource) {
+// install sets ks as the KeySource of g, unless the fetch was cancelled, the
+// configuration names other SKSs than pg has, or the runtime has another
+// KeySource meanwhile.
+func (p *Puller) install(ctx context.Context, g string, pg *pullGroup, ks *KeySource) {
+	same := pg.sameServices(p.wanted()[g])
 	p.mu.Lock()
 	if p.closed || ctx.Err() != nil {
 		p.mu.Unlock()
 		_ = ks.Close()
 		return
 	}
+	p.pending[g].cancel()
 	delete(p.pending, g)
-	p.sources[g] = ks
-	p.rt.SetKeySource(g, ks)
+	set := same && p.rt.KeySource(g) == nil && p.rt.ReplaceKeySource(g, nil, ks)
+	if set {
+		p.sources[g] = ks
+	}
 	p.mu.Unlock()
+	if !set {
+		_ = ks.Close()
+		p.Sync()
+	}
 }
 
 // SecurityGroups returns the SecurityGroupIds the Puller supplies keys
@@ -238,14 +262,14 @@ func (p *Puller) Close() error {
 		<-p.done
 		p.mu.Lock()
 		p.closed = true
-		for _, cancel := range p.pending {
-			cancel()
+		for _, f := range p.pending {
+			f.cancel()
 		}
 		p.pending = nil
 		sources := p.sources
 		p.sources = nil
-		for g := range sources {
-			p.rt.SetKeySource(g, nil)
+		for g, ks := range sources {
+			p.rt.ReplaceKeySource(g, ks, nil)
 		}
 		p.mu.Unlock()
 		p.wg.Wait()
@@ -262,6 +286,11 @@ func (p *Puller) Close() error {
 type pullGroup struct {
 	endpoints []*ua.EndpointDescription
 	retry     time.Duration
+}
+
+// sameServices reports whether the SKSs of o, nil for no pull, are those of pg.
+func (pg *pullGroup) sameServices(o *pullGroup) bool {
+	return o != nil && reflect.DeepEqual(pg.endpoints, o.endpoints)
 }
 
 // pullGroups returns, by SecurityGroupId, the SKS endpoints of the pull

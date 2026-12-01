@@ -901,3 +901,31 @@ func nextEvent(t *testing.T, ch <-chan []*ua.Variant, typ *ua.NodeID) []*ua.Vari
 
 // key is the SetKey of the set of f.
 func (f *cmFX) key() fxcm.SetKey { return fxcm.SetKey{Folder: []string{"Plant"}, Name: "Line1"} }
+
+// TestConnectionManagerFileHandles: the handles that are open at once are
+// bounded.
+func TestConnectionManagerFileHandles(t *testing.T) {
+	t.Parallel()
+	f := newCMFX(t, fxserver.ConnectionManagerOptions{File: true})
+	call := func(name string, arg any) ([]*ua.Variant, ua.StatusCode) {
+		t.Helper()
+		res, err := f.c.Call(context.Background(), &ua.CallMethodRequest{
+			ObjectID: ua.NewStringNodeID(f.ns.CM, "cm.File"), MethodID: ua.NewStringNodeID(f.ns.CM, "cm.File."+name),
+			InputArguments: []*ua.Variant{ua.MustVariant(arg)},
+		})
+		require.NoError(t, err)
+		return res.OutputArguments, res.StatusCode
+	}
+	var h uint32
+	for range 32 {
+		out, sc := call("Open", uint8(0x01))
+		require.Equal(t, ua.StatusOK, sc)
+		h = out[0].Value().(uint32)
+	}
+	_, sc := call("Open", uint8(0x01))
+	require.Equal(t, ua.StatusBadTooManyOperations, sc)
+	_, sc = call("Close", h)
+	require.Equal(t, ua.StatusOK, sc)
+	_, sc = call("Open", uint8(0x01))
+	require.Equal(t, ua.StatusOK, sc)
+}

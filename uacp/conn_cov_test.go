@@ -399,9 +399,15 @@ func TestListener_AcceptErrorsAreReported(t *testing.T) {
 	require.NoError(t, <-dialed)
 }
 
-// TestListener_AckDoesNotFit: a client that offers a receive buffer too small
-// for the Acknowledge fails the handshake and is told so.
-func TestListener_AckDoesNotFit(t *testing.T) {
+// TestListener_ReceiveBufferTooSmall: a client that offers a receive buffer below
+// the minimum of Part 6 §7.1.2.3 fails the handshake and is told so.
+func TestListener_ReceiveBufferTooSmall(t *testing.T) {
+	for _, size := range []uint32{16, 28, minReceiveBufSize - 1} {
+		testReceiveBufferTooSmall(t, size)
+	}
+}
+
+func testReceiveBufferTooSmall(t *testing.T, size uint32) {
 	ln, err := Listen(context.Background(), "opc.tcp://127.0.0.1:0", nil)
 	require.NoError(t, err)
 	defer func() { _ = ln.Close() }()
@@ -409,7 +415,7 @@ func TestListener_AckDoesNotFit(t *testing.T) {
 	raw, err := net.Dial("tcp", ln.Addr().String())
 	require.NoError(t, err)
 	defer func() { _ = raw.Close() }()
-	hel, err := (&Hello{ReceiveBufSize: 16, SendBufSize: 8192, EndpointURL: "opc.tcp://" + ln.Addr().String()}).Encode()
+	hel, err := (&Hello{ReceiveBufSize: size, SendBufSize: 8192, EndpointURL: "opc.tcp://" + ln.Addr().String()}).Encode()
 	require.NoError(t, err)
 	_, err = raw.Write(frame("HELF", hel))
 	require.NoError(t, err)
@@ -418,7 +424,6 @@ func TestListener_AckDoesNotFit(t *testing.T) {
 	defer cancel()
 	_, err = ln.Accept(ctx)
 	require.ErrorIs(t, err, errors.ErrMessageTooLarge)
-	// The Error message, unlike the Acknowledge, fits in 16 bytes.
 	require.Equal(t, ua.StatusBadTCPInternalError, readError(t, raw))
 	requireClosed(t, raw)
 }

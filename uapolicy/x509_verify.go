@@ -4,15 +4,17 @@ package uapolicy
 
 import (
 	"bytes"
+	"crypto/rsa"
 	"crypto/x509"
 	"encoding/asn1"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/otfabric/go-opcua/errors"
 )
 
-// maxChainLength bounds the chains verifyEd448Chain builds: leaf,
+// maxChainLength bounds the chains ed448Builder builds: leaf,
 // intermediates and trust anchor.
 const maxChainLength = 8
 
@@ -32,57 +34,24 @@ var oidExtensionNameConstraints = asn1.ObjectIdentifier{2, 5, 29, 30}
 // extension; every issuer is a CA (basicConstraints) whose key usage, if
 // present, includes keyCertSign and whose path length constraint holds; names
 // chain issuer to subject and key identifiers match where both are present.
-// A CA with name constraints is not accepted on that path. A certificate that
+// A CA with name constraints is not accepted on that path, and neither is a
+// signature with SHA-1 or MD5, as in crypto/x509. A certificate that
 // is itself a trust anchor is trusted.
 //
 // Any extended key usage is accepted.
+//
+// At most 128 certificates are accepted, and no signature is verified with an
+// RSA key of more than 16384 bits that is not the one of a trust anchor. These
+// are limits of this library.
 func VerifyCertificate(certs []*x509.Certificate, roots *x509.CertPool, anchors []*x509.Certificate) error {
-	if len(certs) == 0 || certs[0] == nil {
-		return fmt.Errorf("%w: no certificate", errors.ErrInvalidCertificate)
+	if len(certs) > maxCertificates {
+		return fmt.Errorf("%w: %d certificates, more than %d", errors.ErrInvalidCertificate, len(certs), maxCertificates)
 	}
-	ed448Signed := false
-	for _, c := range certs {
-		if hasEd448Signature(c) {
-			ed448Signed = true
-		}
-	}
-	if ed448Signed {
-		return verifyEd448Chain(certs[0], certs[1:], anchors, time.Now())
-	}
-	intermediates := x509.NewCertPool()
-	for _, c := range certs[1:] {
-		intermediates.AddCert(c)
-	}
-	if roots == nil {
-		roots = x509.NewCertPool() // never the system roots by accident
-	}
-	_, err := certs[0].Verify(x509.VerifyOptions{
-		Roots:         roots,
-		Intermediates: intermediates,
-		KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageAny},
-	})
+	_, err := VerifyCertificateChains(certs, roots, anchors)
 	return err
 }
 
-func verifyEd448Chain(leaf *x509.Certificate, intermediates, anchors []*x509.Certificate, now time.Time) error {
-	if err := checkCertificateValidity(leaf, now); err != nil {
-		return err
-	}
-	for _, a := range anchors {
-		if a != nil && a.Equal(leaf) {
-			return nil
-		}
-	}
-	b := &ed448Builder{
-		intermediates: dedupCertificates(intermediates),
-		anchors:       anchors,
-		now:           now,
-		sigs:          make(map[sigEdge]error),
-	}
-	return b.build([]*x509.Certificate{leaf})
-}
-
-// Bounds of the work verifyEd448Chain does for one certificate. Like
+// Bounds of the work ed448Builder does for one certificate. Like
 // crypto/x509, which stops after 100 signature checks, they keep a set of
 // certificates that issue each other from turning the search for a path
 // into a combinatorial one.
@@ -92,6 +61,24 @@ const (
 	// maxChainCandidates bounds the issuer candidates looked at.
 	maxChainCandidates = 10000
 )
+
+// Bounds of the certificates themselves.
+const (
+	// maxCertificates bounds the certificates of VerifyCertificate.
+	maxCertificates = 128
+	// maxRSABits bounds the RSA keys.
+	maxRSABits = 16384
+)
+
+// hasLargeKey reports whether the key of c is an RSA key of more than
+// maxRSABits.
+func hasLargeKey(c *x509.Certificate) bool {
+	k, ok := c.PublicKey.(*rsa.PublicKey)
+	return ok && k.N.BitLen() > maxRSABits
+}
+
+// errLargeKey reports such a key.
+var errLargeKey = fmt.Errorf("%w: RSA key of more than %d bits", errors.ErrInvalidCertificate, maxRSABits)
 
 // errChainWork reports a search for a chain that went over its bounds.
 var errChainWork = fmt.Errorf("%w: too many candidate certificates to build a chain", errors.ErrInvalidCertificate)
@@ -116,6 +103,15 @@ type sigEdge struct {
 	key  string // raw SubjectPublicKeyInfo of the issuer
 }
 
+func newEd448Builder(intermediates, anchors []*x509.Certificate, now time.Time) *ed448Builder {
+	return &ed448Builder{
+		intermediates: dedupCertificates(intermediates),
+		anchors:       anchors,
+		now:           now,
+		sigs:          make(map[sigEdge]error),
+	}
+}
+
 // dedupCertificates returns certs without nil entries and duplicates.
 func dedupCertificates(certs []*x509.Certificate) []*x509.Certificate {
 	out := make([]*x509.Certificate, 0, len(certs))
@@ -133,48 +129,13 @@ func dedupCertificates(certs []*x509.Certificate) []*x509.Certificate {
 	return out
 }
 
-// build extends chain, which runs from the leaf to the certificate whose
-// issuer is searched, to a trust anchor.
-func (b *ed448Builder) build(chain []*x509.Certificate) error {
-	c := chain[len(chain)-1]
-	err := fmt.Errorf("%w: certificate %q: %w", errors.ErrInvalidCertificate, c.Subject.String(), x509.UnknownAuthorityError{Cert: c})
-	if len(chain) >= maxChainLength {
-		return fmt.Errorf("%w: certificate chain is too long", errors.ErrInvalidCertificate)
+// checkAnchor is checkIssuer for a trust anchor, which completes the chain.
+// One without an Ed448 signature is for crypto/x509 to verify.
+func (b *ed448Builder) checkAnchor(chain []*x509.Certificate, anchor *x509.Certificate) error {
+	if !slices.ContainsFunc(chain, hasEd448Signature) {
+		return errNotIssuer
 	}
-	for _, a := range b.anchors {
-		if a == nil {
-			continue
-		}
-		e := b.checkIssuer(chain, a)
-		if e == nil {
-			return nil
-		}
-		if e == errChainWork {
-			return e
-		}
-		if e != errNotIssuer {
-			err = e
-		}
-	}
-	for _, ic := range b.intermediates {
-		if inChain(chain, ic) {
-			continue
-		}
-		e := b.checkIssuer(chain, ic)
-		if e == nil {
-			e = b.build(append(chain[:len(chain):len(chain)], ic))
-			if e == nil {
-				return nil
-			}
-		}
-		if e == errChainWork {
-			return e
-		}
-		if e != errNotIssuer {
-			err = e
-		}
-	}
-	return err
+	return b.checkIssuer(chain, anchor)
 }
 
 // checkIssuer is the package's checkIssuer within the bounds of the
@@ -197,10 +158,20 @@ func (b *ed448Builder) checkIssuer(chain []*x509.Certificate, parent *x509.Certi
 		if b.sigChecks > maxChainSignatureChecks {
 			return errChainWork
 		}
-		err := checkCertificateSignature(c, parent)
+		err := checkChainSignature(c, parent)
 		b.sigs[edge] = err
 		return err
 	})
+}
+
+// checkChainSignature verifies that parent signed c. A signature other than
+// Ed448 is verified as crypto/x509 verifies those of a chain, which accepts
+// none made with SHA-1 or MD5.
+func checkChainSignature(c, parent *x509.Certificate) error {
+	if hasEd448Signature(c) {
+		return checkCertificateSignature(c, parent)
+	}
+	return c.CheckSignatureFrom(parent)
 }
 
 func inChain(chain []*x509.Certificate, c *x509.Certificate) bool {
@@ -228,20 +199,19 @@ func checkIssuer(chain []*x509.Certificate, parent *x509.Certificate, now time.T
 	if err := checkCertificateValidity(parent, now); err != nil {
 		return err
 	}
-	name := parent.Subject.String()
 	if !parent.BasicConstraintsValid || !parent.IsCA {
-		return fmt.Errorf("%w: issuer %q is not a CA", errors.ErrInvalidCertificate, name)
+		return fmt.Errorf("%w: issuer %q is not a CA", errors.ErrInvalidCertificate, parent.Subject)
 	}
 	if parent.KeyUsage != 0 && parent.KeyUsage&x509.KeyUsageCertSign == 0 {
-		return fmt.Errorf("%w: issuer %q may not sign certificates", errors.ErrInvalidCertificate, name)
+		return fmt.Errorf("%w: issuer %q may not sign certificates", errors.ErrInvalidCertificate, parent.Subject)
 	}
 	// The intermediates below parent: the chain without its leaf.
 	if parent.MaxPathLen >= 0 && len(chain)-1 > parent.MaxPathLen {
-		return fmt.Errorf("%w: path length constraint of %q exceeded", errors.ErrInvalidCertificate, name)
+		return fmt.Errorf("%w: path length constraint of %q exceeded", errors.ErrInvalidCertificate, parent.Subject)
 	}
 	for _, ext := range parent.Extensions {
 		if ext.Id.Equal(oidExtensionNameConstraints) {
-			return fmt.Errorf("%w: name constraints of %q are not supported for Ed448 chains", errors.ErrInvalidCertificate, name)
+			return fmt.Errorf("%w: name constraints of %q are not supported for Ed448 chains", errors.ErrInvalidCertificate, parent.Subject)
 		}
 	}
 	return checkSig(c, parent)

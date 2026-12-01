@@ -273,10 +273,8 @@ func (st *conditionState) eventArgs() []*ua.Variant {
 
 // deliverAudit reports an audit event to the notifiers of the condition.
 func (c *Condition) deliverAudit(ev *BaseEvent) {
-	ev = c.srv.completeEvent(c.id, ev)
-	for _, t := range c.targets() {
-		c.srv.emitEvent(t, ev, true)
-	}
+	ev = c.srv.completeEvent(c.id, boundedAudit(ev))
+	c.srv.emitAt(c.targets(), ev)
 }
 
 // auditEvent builds the audit event of type auditType of a call of the
@@ -291,6 +289,9 @@ func (c *Condition) auditEvent(ctx context.Context, m *uamethod.Method, auditTyp
 			return args[i]
 		}
 		return ua.MustVariant(nil)
+	}
+	if isBad(sc) {
+		args = boundedArguments(args)
 	}
 	// The fields of the subtypes (Part 9 §5.10).
 	switch auditType {

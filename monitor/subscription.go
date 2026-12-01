@@ -107,6 +107,7 @@ type Subscription struct {
 	mu               sync.RWMutex
 	handles          map[uint32]*ua.NodeID
 	itemLookup       map[uint32]Item
+	errHandlers      atomic.Int32 // calls of the ErrHandler running
 }
 
 // NewNodeMonitor creates a new NodeMonitor.
@@ -144,7 +145,9 @@ func newSubscription(ctx context.Context, m *NodeMonitor, params *opcua.Subscrip
 	return s, nil
 }
 
-// SetErrorHandler sets an optional callback for async errors.
+// SetErrorHandler sets an optional callback for async errors. Each error is
+// handled in a goroutine of its own; an error of a subscription that has 64 of
+// them running is dropped.
 func (m *NodeMonitor) SetErrorHandler(cb ErrHandler) {
 	m.errHandlerCB = cb
 }
@@ -179,10 +182,23 @@ func (m *NodeMonitor) ChanSubscribe(ctx context.Context, params *opcua.Subscript
 	return sub, nil
 }
 
+// maxErrHandlers is how many calls of the ErrHandler a subscription has running.
+const maxErrHandlers = 64
+
 func (s *Subscription) sendError(err error) {
-	if err != nil && s.monitor.errHandlerCB != nil {
-		go s.monitor.errHandlerCB(s.monitor.client, s, err)
+	if err == nil || s.monitor.errHandlerCB == nil {
+		return
 	}
+	// A server decides how many errors there are: they must not pile up
+	// behind a handler that is slower.
+	if s.errHandlers.Add(1) > maxErrHandlers {
+		s.errHandlers.Add(-1)
+		return
+	}
+	go func() {
+		defer s.errHandlers.Add(-1)
+		s.monitor.errHandlerCB(s.monitor.client, s, err)
+	}()
 }
 
 // internal func to read from internal channel and write to client provided channel.

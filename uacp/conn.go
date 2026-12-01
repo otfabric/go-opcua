@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/errors"
+	"github.com/otfabric/go-opcua/internal/websocket"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -239,6 +240,9 @@ type Listener struct {
 	// jsonHandler serves the WebSocket connections with the sub-protocol
 	// opcua+uajson (ServeWebSocketJSON).
 	jsonHandler atomic.Pointer[func(MessageConn)]
+
+	// allowedOrigins are those of AllowOrigins.
+	allowedOrigins atomic.Pointer[[]string]
 }
 
 // acceptResult is the outcome of accepting one connection.
@@ -414,7 +418,7 @@ func (l *Listener) handshake(c *net.TCPConn) {
 }
 
 // armOpenDeadline sets a read deadline of d from now that lasts until the
-// first OPN message is received, unless one was received already.
+// first OPN message is received in full, unless one was received already.
 func (c *Conn) armOpenDeadline(d time.Duration) {
 	c.openMu.Lock()
 	defer c.openMu.Unlock()
@@ -425,10 +429,10 @@ func (c *Conn) armOpenDeadline(d time.Duration) {
 	_ = c.nc.SetReadDeadline(time.Now().Add(d))
 }
 
-// sawMessage notes a received message of type typ: the first OPN message
-// clears the deadline armOpenDeadline set.
-func (c *Conn) sawMessage(typ string) {
-	if typ != "OPN" {
+// sawMessage notes a received chunk of a message of type typ: the final chunk
+// of the first OPN message clears the deadline armOpenDeadline set.
+func (c *Conn) sawMessage(typ string, chunk byte) {
+	if typ != "OPN" || chunk != ChunkTypeFinal {
 		return
 	}
 	c.openMu.Lock()
@@ -545,6 +549,12 @@ func (c *Conn) SetDeadline(t time.Time) error { return c.nc.SetDeadline(t) }
 
 // SetReadDeadline sets the read deadline of the transport.
 func (c *Conn) SetReadDeadline(t time.Time) error { return c.nc.SetReadDeadline(t) }
+
+// IsWebSocket reports whether the transport is a WebSocket (opc.wss).
+func (c *Conn) IsWebSocket() bool {
+	_, ok := c.nc.(*websocket.Conn)
+	return ok
+}
 
 // SetWriteDeadline sets the write deadline of the transport.
 func (c *Conn) SetWriteDeadline(t time.Time) error { return c.nc.SetWriteDeadline(t) }
@@ -740,6 +750,11 @@ func handshakeError(ctx context.Context, err error) error {
 	return err
 }
 
+// minReceiveBufSize is the smallest ReceiveBufferSize of a Hello: "Shall be at
+// least 1024 bytes if the sender intends to use an ECC SecurityPolicy. Shall be at
+// least 8192 bytes otherwise" (Part 6 §7.1.2.3). The policy is not known yet.
+const minReceiveBufSize = 1024
+
 func (c *Conn) srvhandshake(endpoint string) error {
 	b, err := c.Receive()
 	if err != nil {
@@ -759,6 +774,11 @@ func (c *Conn) srvhandshake(endpoint string) error {
 		if !endpointMatch(hel.EndpointURL, endpoint) {
 			c.SendError(ua.StatusBadTCPEndpointURLInvalid)
 			return fmt.Errorf("%w: %s", errors.ErrInvalidEndpoint, hel.EndpointURL)
+		}
+
+		if hel.ReceiveBufSize > 0 && hel.ReceiveBufSize < minReceiveBufSize {
+			c.SendError(ua.StatusBadTCPInternalError)
+			return fmt.Errorf("%w: the client receives chunks of at most %d bytes", errors.ErrMessageTooLarge, hel.ReceiveBufSize)
 		}
 
 		// Negotiate buffer sizes to the smaller of what each side supports, so
@@ -872,7 +892,7 @@ func (c *Conn) Receive() ([]byte, error) {
 	}
 
 	c.logDebug("received message", "conn_id", c.id, "msg_type", string(h.MessageType), "chunk_type", string(h.ChunkType), "size", h.MessageSize)
-	c.sawMessage(h.MessageType)
+	c.sawMessage(h.MessageType, h.ChunkType)
 
 	if h.MessageType == "ERR" {
 		errf := new(Error)

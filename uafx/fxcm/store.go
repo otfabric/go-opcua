@@ -803,6 +803,39 @@ func storedOf(rec *record) *epStored {
 	}
 }
 
+// encodeEndpoint encodes the record rec of key k as it is stored, if a load
+// would take it (epStored.check). The caller holds p.mu.
+func (p *persistence) encodeEndpoint(k string, rec *record) ([]byte, error) {
+	e := storedOf(rec)
+	if err := e.check(k, countersRecord{Generation: p.gen, RunID: p.m.runs.Load()}); err != nil {
+		return nil, err
+	}
+	return encodeRecord(e)
+}
+
+// encodeIntent encodes the intent c of key k, if a load would take it
+// (callRecord.check). The caller holds p.mu.
+func (p *persistence) encodeIntent(k string, c *callRecord) ([]byte, error) {
+	if err := c.check(k, countersRecord{Generation: p.gen, RunID: p.m.runs.Load()}); err != nil {
+		return nil, err
+	}
+	return encodeRecord(c)
+}
+
+// encodeOutcome is encodeEndpoint of a record that a run or a verification
+// changed. One that a load would refuse is Unresolved and has no parameter and
+// no server identity: nothing is proven with it, and Settle decides it. The
+// caller holds the lock of its set and p.mu.
+func (p *persistence) encodeOutcome(k string, rec *record) ([]byte, error) {
+	v, err := p.encodeEndpoint(k, rec)
+	if err == nil {
+		return v, nil
+	}
+	p.m.log.Warn("fxcm: the record of an endpoint is not valid; it is Unresolved", "set", rec.Set.String(), "endpoint", rec.Name, "error", err)
+	rec.Class, rec.param, rec.server = Unresolved, storedParam{}, serverEvidence{}
+	return p.encodeEndpoint(k, rec)
+}
+
 // epKeyOf is the store key of the record rec of the set key.
 func epKeyOf(key SetKey, rec *record) string {
 	return epStoreKey(key, rec.addr, qualify(rec.FunctionalEntity, rec.nsa), rec.Name)
@@ -1509,6 +1542,8 @@ func (p *persistence) switchSets(cs []setChange, runs []RunID) ([]uint64, [][]by
 // with the completion of the intents of runs that are not active whose
 // places the verdict decides the last (design §6.3). The caller holds s.mu.
 func (p *persistence) settleRecord(s *set, rec *record, v Verdict) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	var b fxstore.Batch
 	k := epKeyOf(s.cfg.key, rec)
 	l := decodeState(p.d.State())
@@ -1528,7 +1563,7 @@ func (p *persistence) settleRecord(s *set, rec *record, v Verdict) error {
 	if v == SettleOwned {
 		cp := *rec
 		cp.Class = KnownOwned
-		val, err := encodeRecord(storedOf(&cp))
+		val, err := p.encodeEndpoint(k, &cp)
 		if err != nil {
 			return storeError(fxstore.NotCommitted, err)
 		}
@@ -1536,7 +1571,7 @@ func (p *persistence) settleRecord(s *set, rec *record, v Verdict) error {
 	} else if _, ok := p.d.State()[k]; ok {
 		b.Deletes = append(b.Deletes, k)
 	}
-	if o, err := p.write(b, 0); o != fxstore.Committed {
+	if o, err := p.apply(b, 0); o != fxstore.Committed {
 		return storeError(o, err)
 	}
 	return nil

@@ -10,6 +10,7 @@ import (
 
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/typereg"
 )
 
 // eotypes contains all known extension objects.
@@ -22,6 +23,7 @@ func RegisterExtensionObject(typeID *NodeID, v interface{}) {
 		panic("Extension object " + err.Error())
 	}
 	codecTypes.extensionObjectRegistered(reflect.TypeOf(v))
+	typereg.Generation.Add(1)
 }
 
 // These flags define the value type of an ExtensionObject.

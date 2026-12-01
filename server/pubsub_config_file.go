@@ -482,6 +482,11 @@ func (f *configFile) applyLocked(ctx context.Context, file *ua.PubSubConfigurati
 	oldTop := f.m.s.pubsubTop()
 	top := oldTop.merge(file)
 	applied := (u.changed || top != oldTop) && (!require || !u.failed)
+	if applied && !sameKeyServices(top.services, oldTop.services) {
+		if sc := u.mayReach(u.defaultKeyServed()); sc != ua.StatusOK {
+			return nil, sc
+		}
+	}
 	created := map[pubsub.ComponentID]bool{}
 	if f.beforeReconcile != nil {
 		f.beforeReconcile()

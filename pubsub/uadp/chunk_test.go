@@ -519,6 +519,19 @@ func TestReassemblerKeys(t *testing.T) {
 		require.NoError(t, err)
 	}
 	require.Equal(t, len(variants), r.Stats().Pending, "every variant is a message of its own")
+	// The SecurityGroup tells apart secured chunks only.
+	of := func(group string, sec *message.SecurityHeader) {
+		m, c := *base, *base.Chunk
+		m.Chunk, m.Security = &c, sec
+		m.Messages = []*message.DataSetMessage{{DataSetWriterID: 2}}
+		_, _, _ = r.AddOfGroup(&m, group, now)
+	}
+	of("A", &message.SecurityHeader{Signed: true})
+	require.Equal(t, len(variants)+1, r.Stats().Pending)
+	of("B", &message.SecurityHeader{Signed: true})
+	require.Equal(t, len(variants)+2, r.Stats().Pending)
+	of("A", nil)
+	require.Equal(t, len(variants)+2, r.Stats().Pending)
 	r.Reset()
 	require.Zero(t, r.Stats().Pending)
 	require.Zero(t, r.Stats().PendingBytes)

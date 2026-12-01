@@ -158,6 +158,10 @@ type SecureChannel struct {
 	openingMu         sync.Mutex
 	openingInstanceMu sync.Mutex
 
+	// opener is nil before the first chunk of a server channel. Only the
+	// receive loop uses it.
+	opener *channelOpener
+
 	// errorCh receive dispatcher errors
 	errch chan<- error
 
@@ -313,6 +317,10 @@ func (s *SecureChannel) RemoteAddr() net.Addr {
 	}
 	return s.c.RemoteAddr()
 }
+
+// IsWebSocket reports whether the connection of the channel is a WebSocket
+// (opc.wss with opcua+uacp).
+func (s *SecureChannel) IsWebSocket() bool { return s.c != nil && s.c.IsWebSocket() }
 
 // SecurityMode returns the message security mode configured for this channel.
 func (s *SecureChannel) SecurityMode() ua.MessageSecurityMode {
@@ -569,6 +577,12 @@ func (s *SecureChannel) Receive(ctx context.Context) *MessageBody {
 				continue
 			}
 
+			// The chunks of a message have its type. Those of two types
+			// are secured with different keys.
+			if open := s.chunks[reqID]; len(open) > 0 && open[0].MessageType != hdr.MessageType {
+				return s.refuseMessage(fmt.Sprintf("%s chunk in a %s message", hdr.MessageType, open[0].MessageType))
+			}
+
 			switch hdr.ChunkType {
 			case 'A':
 				s.dropChunks(reqID)
@@ -598,25 +612,28 @@ func (s *SecureChannel) Receive(ctx context.Context) *MessageBody {
 				if _, open := s.chunks[reqID]; !open && len(s.chunks) >= maxOpenMessages {
 					return s.partialOverflow(fmt.Sprintf("more than %d partial messages", maxOpenMessages))
 				}
-				s.chunks[reqID] = append(s.chunks[reqID], chunk)
+				if hdr.MessageType == "OPN" && len(s.chunks[reqID]) >= maxOpenChunks {
+					return s.partialOverflow(fmt.Sprintf("more than %d chunks in an OpenSecureChannel message", maxOpenChunks))
+				}
+				s.chunks[reqID] = append(s.chunks[reqID], chunk.retained())
+				if s.chunkBytes == nil {
+					s.chunkBytes = make(map[uint32]int)
+				}
+				total := s.chunkBytes[reqID] + len(chunk.Data)
+				s.chunkBytes[reqID] = total
+				s.chunksTotal += int64(len(chunk.Data)) + chunkOverhead
 				if n, limit := len(s.chunks[reqID]), s.c.MaxChunkCount(); limit > 0 && int64(n) > int64(limit) {
 					s.abortChunks(reqID)
 					s.chunksMu.Unlock()
 					msg.Err = fmt.Errorf("%w: %d > %d", errors.ErrTooManyChunks, n, limit)
 					return msg
 				}
-				if s.chunkBytes == nil {
-					s.chunkBytes = make(map[uint32]int)
-				}
-				total := s.chunkBytes[reqID] + len(chunk.Data)
 				if limit := s.c.MaxMessageSize(); limit > 0 && int64(total) > int64(limit) {
 					s.abortChunks(reqID)
 					s.chunksMu.Unlock()
 					msg.Err = fmt.Errorf("%w: more than %d bytes", errors.ErrMessageTooLarge, limit)
 					return msg
 				}
-				s.chunkBytes[reqID] = total
-				s.chunksTotal += int64(len(chunk.Data))
 				if limit := s.partialBytesLimit(); limit > 0 && s.chunksTotal > limit {
 					return s.partialOverflow(fmt.Sprintf("more than %d bytes in partial messages", limit))
 				}
@@ -655,6 +672,14 @@ func (s *SecureChannel) Receive(ctx context.Context) *MessageBody {
 			}
 
 			msg.body = body
+
+			// An OPN message carries OpenSecureChannel (Part 6 §6.7.4):
+			// its sender is not known before it is answered. The other
+			// services travel in MSG messages.
+			if reason := s.misplaced(hdr.MessageType, body); reason != "" {
+				s.chunksMu.Lock()
+				return s.refuseMessage(reason)
+			}
 
 			// Only server channels should process incoming
 			// OpenSecureChannelRequests. A client receiving one is a
@@ -815,6 +840,16 @@ func (s *SecureChannel) readChunk() (*MessageChunk, error) {
 		// The security policy decides how the sequence numbers of the
 		// channel run. A renewal continues the numbering of the channel.
 		if !renewal {
+			// Every chunk that opens the channel is from one sender: the
+			// body of the message is not to come from another one than the
+			// certificate that is validated for it.
+			if first := s.opener; first == nil {
+				s.opener = &channelOpener{policy: m.SecurityPolicyURI, certificate: bytes.Clone(m.SenderCertificate)}
+			} else if first.policy != m.SecurityPolicyURI || !bytes.Equal(first.certificate, m.SenderCertificate) {
+				s.c.SendError(ua.StatusBadSecurityChecksFailed)
+				_ = s.c.Close()
+				return nil, fmt.Errorf("sechan: the channel is opened with another policy or certificate than it was begun with: %w", ua.StatusBadSecurityChecksFailed)
+			}
 			s.cfg.SecurityPolicyURI = m.SecurityPolicyURI
 			opening.zeroBasedSeq = !uapolicy.LegacySequenceNumbers(m.SecurityPolicyURI)
 			opening.seqStarted = false
@@ -880,6 +915,14 @@ func (s *SecureChannel) readChunk() (*MessageChunk, error) {
 			return nil, ua.StatusBadCertificateInvalid
 		}
 		return nil, err
+	}
+
+	// A message that was signed for another receiver is not for this one,
+	// also where the policy does not encrypt it.
+	if s.kind == server && m.AsymmetricSecurityHeader != nil && s.cfg.SecurityPolicyURI != ua.SecurityPolicyURINone &&
+		len(m.ReceiverCertificateThumbprint) > 0 && !bytes.Equal(m.ReceiverCertificateThumbprint, uapolicy.Thumbprint(s.cfg.Certificate)) {
+		s.c.SendError(ua.StatusBadCertificateInvalid)
+		return nil, ua.StatusBadCertificateInvalid
 	}
 
 	n, err := m.SequenceHeader.Decode(m.Data)
@@ -1127,9 +1170,14 @@ func (s *SecureChannel) handleOpenSecureChannelResponse(resp *ua.OpenSecureChann
 	instance.createdAt = resp.SecurityToken.CreatedAt
 	instance.revisedLifetime = time.Millisecond * time.Duration(resp.SecurityToken.RevisedLifetime)
 
-	// allow the client to specify a lifetime that is smaller
-	if int64(s.cfg.Lifetime) < int64(instance.revisedLifetime/time.Millisecond) {
-		instance.revisedLifetime = time.Millisecond * time.Duration(s.cfg.Lifetime)
+	// allow the client to specify a lifetime that is smaller, and a server
+	// not to say one: a token without lifetime would be renewed at once
+	requested := time.Millisecond * time.Duration(s.cfg.Lifetime)
+	if requested != 0 && (instance.revisedLifetime == 0 || requested < instance.revisedLifetime) {
+		instance.revisedLifetime = requested
+	}
+	if instance.revisedLifetime == 0 {
+		instance.revisedLifetime = unstatedLifetime
 	}
 
 	// For an ECC policy this validates the server's ephemeral public key and
@@ -1208,7 +1256,7 @@ func (s *SecureChannel) handleOpenSecureChannelRequest(reqID uint32, svc ua.Requ
 	// only on the initial open, before the channel is in use.
 	if err := s.acceptSecurityMode(req.SecurityMode); err != nil {
 		s.cfg.Logger.Warn("OpenSecureChannel with another security mode than that of the channel, or an invalid one, refused",
-			"channel_id", s.c.ID(), "mode", s.cfg.SecurityMode, "requested", req.SecurityMode)
+			"channel_id", s.c.ID(), "requested", req.SecurityMode)
 		s.c.SendError(ua.StatusBadSecurityModeRejected)
 		return err
 	}
@@ -1219,7 +1267,7 @@ func (s *SecureChannel) handleOpenSecureChannelRequest(reqID uint32, svc ua.Requ
 	// be executed every time the SecurityToken is renewed for a
 	// SecureChannel" (Part 4 §6.1.7).
 	if s.cfg.ClientCertificateValidator != nil &&
-		s.cfg.SecurityMode != ua.MessageSecurityModeNone &&
+		req.SecurityMode != ua.MessageSecurityModeNone &&
 		len(s.cfg.RemoteCertificate) > 0 {
 		if verr := s.cfg.ClientCertificateValidator(s.cfg.RemoteCertificate); verr != nil {
 			sc := ua.StatusBadCertificateUntrusted
@@ -1246,6 +1294,11 @@ func (s *SecureChannel) handleOpenSecureChannelRequest(reqID uint32, svc ua.Requ
 			_ = s.c.Close()
 			return sc
 		}
+	}
+
+	// The mode counts from here on, with the certificate that was accepted.
+	if s.activeInstanceOrNil() == nil {
+		s.cfg.SecurityMode = req.SecurityMode
 	}
 
 	// I had to do the encryption setup in the chunk decoding logic because you have to
@@ -1333,7 +1386,10 @@ func (s *SecureChannel) handleOpenSecureChannelRequest(reqID uint32, svc ua.Requ
 		ServerNonce: nonce,
 	}
 
-	ctx := context.Background() // TODO(fs): thread request context from Receive path
+	// The outgoing token is locked: a client that does not read must not
+	// hold it.
+	ctx, cancel := context.WithTimeout(context.Background(), openResponseTimeout) // TODO(fs): thread request context from Receive path
+	defer cancel()
 	if err := s.sendResponseWithContext(ctx, instance, reqID, resp); err != nil {
 		return err
 	}
@@ -1357,6 +1413,7 @@ func (s *SecureChannel) handleOpenSecureChannelRequest(reqID uint32, svc ua.Requ
 		instance,
 	)
 	s.activeInstance = instance
+	s.retireServerTokens(instance.secureChannelID)
 	s.scheduleServerTokenExpiry(instance)
 	s.instancesMu.Unlock()
 
@@ -1391,8 +1448,16 @@ func renewalDelay(instance *channelInstance, now time.Time) time.Duration {
 	return max(when, 0)
 }
 
+// unstatedLifetime is the lifetime of a token for which neither the client nor
+// the server gave one. OPC UA has no default; it is that of this library.
+const unstatedLifetime = time.Hour
+
+// minRenewalDelay is the shortest time after which a token is renewed, whatever
+// lifetime the server gives it.
+const minRenewalDelay = 50 * time.Millisecond
+
 func (s *SecureChannel) scheduleRenewal(instance *channelInstance) {
-	when := renewalDelay(instance, time.Now())
+	when := max(renewalDelay(instance, time.Now()), minRenewalDelay)
 
 	s.cfg.Logger.Debug("security token refresh scheduled", "channel_id", s.c.ID(), "refresh_at", time.Now().UTC().Add(when).Format(time.RFC3339), "timeout", when, "secure_channel_id", instance.secureChannelID, "token_id", instance.securityTokenID)
 
@@ -1681,6 +1746,11 @@ func (s *SecureChannel) sendAsyncWithTimeout(
 		return fail(err)
 	}
 
+	// A request that waits long for its response, such as Publish, is sent
+	// in the time of any other one.
+	if s.cfg.RequestTimeout > 0 {
+		timeout = min(timeout, s.cfg.RequestTimeout)
+	}
 	for i, chunk := range chunks {
 		select {
 		case <-ctx.Done():
@@ -1704,7 +1774,10 @@ func (s *SecureChannel) sendAsyncWithTimeout(
 			// A failed write may still have put (part of) the chunk on
 			// the wire: its number is used up. Giving it back would make
 			// the next chunk reuse it, which an AEAD policy cannot open.
+			// The peer takes nothing after the part that is missing: the
+			// connection ends, and the requests that wait to be sent with it.
 			seq, seqStarted = instance.sequenceNumber, instance.seqStarted
+			_ = s.c.Close()
 			return fail(err)
 		}
 		_ = s.c.SetWriteDeadline(time.Time{})
@@ -1942,6 +2015,9 @@ func (s *SecureChannel) close() error {
 	// progress holds the gate until the server answers or the request times
 	// out; closing must not wait for that, so the request is skipped then.
 	if s.sendGate.TryRLock() {
+		// A server that does not read can hold a request that is sent.
+		stop := time.AfterFunc(closeErrorTimeout, func() { _ = s.c.Close() })
+		defer stop.Stop()
 		if active, err := s.getActiveChannelInstance(); err == nil {
 			_, _ = s.sendAsyncWithTimeout(context.Background(), &ua.CloseSecureChannelRequest{}, s.nextRequestID(), active, nil, false, s.cfg.RequestTimeout)
 		}
@@ -1952,9 +2028,19 @@ func (s *SecureChannel) close() error {
 }
 
 // closeErrorTimeout bounds the write of the Error message a server channel
-// sends when it is closed. A server channel's RequestTimeout is usually zero,
+// sends when it is closed, and of the CloseSecureChannel request of a client. A server channel's RequestTimeout is usually zero,
 // so it cannot be used for this.
 const closeErrorTimeout = 5 * time.Second
+
+// openResponseTimeout bounds the write of an OpenSecureChannel response.
+const openResponseTimeout = 10 * time.Second
+
+// channelOpener is what the first chunk of the message that opens a server
+// channel says of its sender.
+type channelOpener struct {
+	policy      string
+	certificate []byte
+}
 
 // sendCloseError tells the client of an open server channel that the channel
 // is being closed. It is best-effort: the connection may be dead already. The
@@ -1965,6 +2051,8 @@ func (s *SecureChannel) sendCloseError() {
 	if err != nil {
 		return
 	}
+	// Also ends the write of a response that holds the lock.
+	_ = s.c.SetWriteDeadline(time.Now().Add(closeErrorTimeout))
 	active.Lock()
 	defer active.Unlock()
 	_ = s.c.SetWriteDeadline(time.Now().Add(closeErrorTimeout))
@@ -1979,8 +2067,6 @@ func (s *SecureChannel) timeNow() time.Time {
 	return time.Now()
 }
 
-// dropChunks forgets the chunks collected for reqID. The caller holds
-// chunksMu.
 // failHandlers hands msg to every request waiting for a response and
 // forgets them.
 func (s *SecureChannel) failHandlers(msg *MessageBody) {
@@ -1999,8 +2085,10 @@ func (s *SecureChannel) failHandlers(msg *MessageBody) {
 	}
 }
 
+// dropChunks forgets the chunks collected for reqID. The caller holds
+// chunksMu.
 func (s *SecureChannel) dropChunks(reqID uint32) {
-	s.chunksTotal -= int64(s.chunkBytes[reqID])
+	s.chunksTotal -= int64(s.chunkBytes[reqID]) + int64(len(s.chunks[reqID]))*chunkOverhead
 	delete(s.chunks, reqID)
 	delete(s.chunkBytes, reqID)
 }
@@ -2010,7 +2098,51 @@ func (s *SecureChannel) dropChunks(reqID uint32) {
 // one after the other; a few interleaved messages are accepted.
 const maxOpenMessages = 16
 
-// partialBytesLimit returns the number of body bytes the partial messages
+// maxOpenChunks is the number of chunks of an OpenSecureChannel message that
+// may be collected. One is enough for every body and "The SenderCertificate,
+// including any chains, shall be small enough to fit into a single
+// MessageChunk and leave room for at least one byte of body information"
+// (Part 6 §6.7.2.3), so a message has more than one only with a certificate
+// chain that fills its chunks.
+const maxOpenChunks = 16
+
+// chunkOverhead is what a collected chunk counts for besides its body, so
+// that empty chunks are bounded too.
+const chunkOverhead = 256
+
+// retained returns what is kept of the chunk of a partial message: a copy, so
+// that the buffer it was received in, with its certificates, is not kept.
+func (m *MessageChunk) retained() *MessageChunk {
+	return &MessageChunk{
+		MessageHeader: &MessageHeader{Header: m.Header, SequenceHeader: m.SequenceHeader},
+		Data:          bytes.Clone(m.Data),
+	}
+}
+
+// misplaced says why body may not travel to a server in a message of type
+// messageType; it is empty if it may.
+func (s *SecureChannel) misplaced(messageType string, body any) string {
+	_, opens := body.(*ua.OpenSecureChannelRequest)
+	if s.kind != server || opens == (messageType == "OPN") {
+		return ""
+	}
+	return fmt.Sprintf("%T in a %s message", body, messageType)
+}
+
+// refuseMessage drops every partial message, closes the connection and returns
+// the channel-level error for a message that is not one of the channel. The
+// caller holds chunksMu, which refuseMessage releases.
+func (s *SecureChannel) refuseMessage(reason string) *MessageBody {
+	clear(s.chunks)
+	clear(s.chunkBytes)
+	s.chunksTotal = 0
+	s.chunksMu.Unlock()
+	s.cfg.Logger.Warn("closing connection: message refused", "channel_id", s.c.ID(), "reason", reason)
+	_ = s.c.Close()
+	return &MessageBody{Err: fmt.Errorf("%w: %s", ua.StatusBadTCPMessageTypeInvalid, reason)}
+}
+
+// partialBytesLimit returns the number of bytes the partial messages
 // of the channel may hold together: twice the largest message the channel
 // accepts (MaxMessageSize, or MaxChunkCount chunks of the receive buffer
 // size when MaxMessageSize is unlimited). Zero means no limit.

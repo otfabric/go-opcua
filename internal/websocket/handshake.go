@@ -155,6 +155,11 @@ type ServerOptions struct {
 	// MaxFrameSize limits the payload of a received frame;
 	// DefaultMaxFrameSize if zero.
 	MaxFrameSize int64
+	// Origins are the origins of web pages that may connect, such as
+	// "https://hmi.example.com", next to those of the host the request is
+	// for, on any port; "*" is every origin. A browser sends the Origin of the page (RFC
+	// 6455 §10.2); a client that is no browser need not send one.
+	Origins []string
 }
 
 // Accept reads the opening handshake of a client from nc and answers it
@@ -183,6 +188,10 @@ func Accept(nc net.Conn, opts ServerOptions) (*Conn, *http.Request, error) {
 		reject(nc, http.StatusUpgradeRequired, "Sec-WebSocket-Version: 13\r\n")
 		return nil, nil, fmt.Errorf("%w: unsupported version %q", ErrHandshake, req.Header.Get("Sec-WebSocket-Version"))
 	}
+	if !originAllowed(req, opts.Origins) {
+		reject(nc, http.StatusForbidden, "")
+		return nil, nil, fmt.Errorf("%w: origin %q", ErrHandshake, req.Header.Get("Origin"))
+	}
 	key := req.Header.Get("Sec-WebSocket-Key")
 	if k, err := base64.StdEncoding.DecodeString(key); err != nil || len(k) != 16 {
 		reject(nc, http.StatusBadRequest, "")
@@ -207,6 +216,27 @@ func Accept(nc net.Conn, opts ServerOptions) (*Conn, *http.Request, error) {
 	}
 	unlimit()
 	return newConn(nc, br, false, proto, opts.MaxFrameSize), req, nil
+}
+
+// originAllowed reports whether the page a request is made from, if any, may
+// connect.
+func originAllowed(req *http.Request, allowed []string) bool {
+	origins := req.Header.Values("Origin")
+	if len(origins) == 0 {
+		return true
+	}
+	for _, a := range allowed {
+		if a == "*" || len(origins) == 1 && strings.EqualFold(a, origins[0]) {
+			return true
+		}
+	}
+	u, err := url.Parse(origins[0])
+	if err != nil || len(origins) > 1 || u.Hostname() == "" {
+		return false
+	}
+	// The page of an application is often served on another port.
+	host := url.URL{Host: req.Host}
+	return strings.EqualFold(u.Hostname(), host.Hostname())
 }
 
 // reject answers a handshake request with an HTTP error.

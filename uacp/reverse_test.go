@@ -941,6 +941,42 @@ func TestAcceptReverseReportsServerError(t *testing.T) {
 	require.ErrorIs(t, err, ua.StatusBadTCPEndpointURLInvalid)
 }
 
+// An Error message of one connection does not end the wait while another one
+// is pending.
+func TestAcceptReversePendingAfterError(t *testing.T) {
+	l, addr := testReverseListener(t, nil)
+	good := announce(t, addr, "urn:server", "opc.tcp://server:4840")
+	pending := func(n int) {
+		waitFor(t, func() bool {
+			l.mu.Lock()
+			defer l.mu.Unlock()
+			return len(l.pending) == n
+		}, "announced")
+	}
+	pending(1)
+	bad := announce(t, addr, "urn:other", "opc.tcp://other:4840") // the latest is taken first
+	pending(2)
+	go func() {
+		var hdr [hdrlen]byte
+		if _, err := io.ReadFull(bad, hdr[:]); err == nil {
+			sendError(bad, ua.StatusBadTCPEndpointURLInvalid)
+		}
+	}()
+	type result struct {
+		conn *Conn
+		err  error
+	}
+	resCh := make(chan result, 1)
+	go func() {
+		conn, _, err := (&Dialer{Dialer: &net.Dialer{Timeout: testWait}}).AcceptReverse(context.Background(), l, "", nil)
+		resCh <- result{conn, err}
+	}()
+	require.Equal(t, "opc.tcp://server:4840", serverHello(t, good))
+	res := <-resCh
+	require.NoError(t, res.err)
+	_ = res.conn.Close()
+}
+
 // pipeListener is a net.Listener whose connections are not TCP connections.
 type pipeListener struct {
 	conns  chan net.Conn
@@ -1018,4 +1054,43 @@ func FuzzReverseHelloRead(f *testing.F) {
 			t.Fatalf("limit not enforced: %d/%d", len(rhe.ServerURI), len(rhe.EndpointURL))
 		}
 	})
+}
+
+// A connection that announces itself and then stays silent does not use up the
+// wait of the client: the next one is taken.
+func TestAcceptReverseSkipsSilentConnection(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		hello, total time.Duration
+	}{
+		{"HelloTimeout", 100 * time.Millisecond, 0},
+		{"half of the wait", 0, 2 * time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l, addr := testReverseListener(t, &ReverseListenerConfig{HelloTimeout: tc.hello})
+			type result struct {
+				conn *Conn
+				err  error
+			}
+			resCh := make(chan result, 1)
+			silent := announce(t, addr, "urn:server", "opc.tcp://server:4840")
+			waitFor(t, func() bool {
+				l.mu.Lock()
+				defer l.mu.Unlock()
+				return len(l.pending) == 1
+			}, "announced")
+			go func() {
+				conn, _, err := (&Dialer{Dialer: &net.Dialer{Timeout: tc.total}}).AcceptReverse(context.Background(), l, "", nil)
+				resCh <- result{conn, err}
+			}()
+			_ = silent.SetReadDeadline(time.Now().Add(testWait))
+			_, err := io.Copy(io.Discard, silent) // the Hello, and the end
+			require.NoError(t, err)
+			good := announce(t, addr, "urn:server", "opc.tcp://server:4840")
+			require.Equal(t, "opc.tcp://server:4840", serverHello(t, good))
+			res := <-resCh
+			require.NoError(t, res.err)
+			_ = res.conn.Close()
+		})
+	}
 }

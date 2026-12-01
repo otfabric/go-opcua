@@ -82,6 +82,7 @@ Packages are tiered by intended audience and stability commitment:
 | `internal/trustlist/` | Validation of a certificate against a TrustListDataType, revocation lists included, for the client and the server (application and user certificates) |
 | `internal/nodeids/` | The NodeId of an ExpandedNodeId on the connected server, none for another server or an unknown namespace, for the client packages |
 | `internal/methodargs/` | The arguments of the Methods the library serves, checked against their generated contracts (`uamethod`, `gds/gdsmethod`, `uafx/fxmethod`, `di/dimethod`): null values, inputArgumentResults; for `server/`, `gds/gdsserver/` and `uafx/fxserver/` |
+| `internal/mdcache/` | A bounded cache of what is derived from a DataSetMetaData, for `pubsub/uadp` and `pubsub/jsonmsg` |
 | `internal/websocket/` | RFC 6455 framing, messages and handshake of the `opc.wss` transport |
 | `internal/mqtt/`, `internal/amqp/`, `internal/mdns/` | MQTT 3.1.1 / 5.0 and AMQP 1.0 clients of the PubSub transports; the mDNS responder of multicast discovery |
 | `internal/cmd/schemamanifest/` | Pins, downloads and verifies the schema inputs (`schema/manifest.json`) |

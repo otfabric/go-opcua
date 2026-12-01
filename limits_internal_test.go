@@ -24,6 +24,10 @@ func TestNodeClassOf(t *testing.T) {
 		_, err := nodeClassOf(ua.MustVariant(v))
 		require.Error(t, err, "%v", v)
 	}
+	for _, v := range []*ua.Variant{nil, ua.MustVariant([]int32{}), ua.MustVariant([]int32(nil)), ua.MustVariant([]int32{1}), ua.MustVariant("x")} {
+		_, err := nodeClassOf(v)
+		require.Error(t, err, "%v", v)
+	}
 }
 
 // TestClampMillis: the secure channel lifetime is a UInt32 of milliseconds

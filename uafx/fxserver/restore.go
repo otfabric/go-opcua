@@ -138,6 +138,15 @@ type qRecord struct {
 	Value     []byte
 }
 
+func decodeQuarantined(v []byte) (*qRecord, error) {
+	q := new(qRecord)
+	part, rest, err := readPart(v)
+	if err == nil && len(rest) == 0 {
+		err = decodeExact(part, q)
+	}
+	return q, err
+}
+
 // openPersistence opens the store of the connections and decodes its
 // records, before any node is created: the NodeIds of the records stay
 // reserved until the restore (restoreAll) has run.
@@ -162,6 +171,11 @@ func (c *Connections) openPersistence() error {
 	}
 	p := &persistence{c: c, d: d, strict: c.opts.StrictNotPersisted, timeout: timeout,
 		quar: map[string]*quarantined{}, nodes: map[string]bool{}}
+	if b := rekeyed(d.State()); !b.Empty() {
+		if o, err := d.Apply(ctx, b); o != fxstore.Committed {
+			c.log.Warn("uafx: the component records of an earlier version are not written under their keys; the next start does it", "error", err)
+		}
+	}
 	cur := c.namespaces()
 	for k, v := range d.State() {
 		switch {
@@ -187,11 +201,7 @@ func (c *Connections) openPersistence() error {
 				p.quar[k] = &quarantined{key: k, value: v, component: true, reason: "the component record does not decode: " + err.Error()}
 			}
 		case strings.HasPrefix(k, "q/"):
-			q := new(qRecord)
-			part, rest, err := readPart(v)
-			if err == nil && len(rest) == 0 {
-				err = decodeExact(part, q)
-			}
+			q, err := decodeQuarantined(v)
 			if err != nil {
 				p.quar[k] = &quarantined{key: k, value: v, reason: "the quarantine record does not decode: " + err.Error(), acHash: "*"}
 				continue
@@ -219,6 +229,107 @@ func (c *Connections) openPersistence() error {
 	p.reload()
 	c.pers = p
 	return nil
+}
+
+// movedKey is the key and the path of a component record that rekeyed moves.
+type movedKey struct{ key, path string }
+
+// rekeyed returns the batch that writes the component records of a version
+// that did not escape the names of a path (componentPath) under the keys they
+// have now, with the endpoint records, the quarantined ones included, that
+// reference them. A record that is under its key already stays, with the
+// references of both; one that does not decode is replaced.
+func rekeyed(st map[string][]byte) fxstore.Batch {
+	moved, comps := map[string]movedKey{}, map[string]*compRecord{}
+	for k, v := range st {
+		if !strings.HasPrefix(k, "pc/") {
+			continue
+		}
+		cr, err := decodeComponent(v)
+		if err != nil {
+			continue // quarantined by openPersistence
+		}
+		path := componentPath(pubsub.ComponentKind(cr.Kind), cr.Path...)
+		to := "pc/" + componentKey(path)
+		old := strings.Join(append([]string{pubsub.ComponentKind(cr.Kind).String()}, cr.Path...), "/")
+		if k != to && k == "pc/"+componentKey(old) {
+			moved[k], comps[k] = movedKey{key: to, path: path}, cr
+		}
+	}
+	for k, to := range moved {
+		cr, err := decodeComponent(st[to.key])
+		if _, moves := moved[to.key]; err != nil || moves {
+			continue // no record, or not that of the component
+		}
+		for _, ref := range comps[k].Refs {
+			if !slices.Contains(cr.Refs, ref) {
+				cr.Refs = append(cr.Refs, ref)
+			}
+		}
+		comps[k] = cr
+	}
+	b := fxstore.Batch{Puts: map[string][]byte{}}
+	for k, to := range moved {
+		b.Puts[to.key], _ = encodeComponent(comps[k]) // as it was decoded
+	}
+	for _, k := range sortedKeys(moved) {
+		if b.Puts[k] == nil {
+			b.Deletes = append(b.Deletes, k)
+		}
+	}
+	for k, v := range st {
+		switch {
+		case strings.HasPrefix(k, "ep/"):
+			if out := rekeyEndpoint(v, moved); out != nil {
+				b.Puts[k] = out
+			}
+		case strings.HasPrefix(k, "q/"):
+			q, err := decodeQuarantined(v)
+			if err != nil {
+				continue // quarantined by openPersistence
+			}
+			if q.Value = rekeyEndpoint(q.Value, moved); q.Value != nil {
+				enc, _ := ua.Encode(q) // as it was decoded
+				b.Puts[k] = appendPart(nil, enc)
+			}
+		}
+	}
+	return b
+}
+
+// rekeyEndpoint returns the endpoint record v with the keys moved of its
+// components, nil when it references none of them.
+func rekeyEndpoint(v []byte, moved map[string]movedKey) []byte {
+	idn, rest, err := decodeIdentity(v)
+	if err != nil {
+		return nil
+	}
+	found := false
+	for i, k := range idn.Components {
+		if to, ok := moved[k]; ok {
+			found = true
+			idn.Components[i] = to.key
+			if i < len(idn.Paths) {
+				idn.Paths[i] = to.path
+			}
+		}
+	}
+	if !found {
+		return nil
+	}
+	_, body, err := decodeEndpoint(v)
+	if err != nil {
+		// Its identity decodes: the body stays as it is.
+		ib, _ := ua.Encode(idn) // as it was decoded
+		return append(appendPart([]byte{recordFormat}, ib), rest...)
+	}
+	for _, k := range []*string{&body.Reader, &body.Writer} {
+		if to, ok := moved[*k]; ok {
+			*k = to.key
+		}
+	}
+	out, _ := encodeEndpoint(idn, body) // as it was decoded
+	return out
 }
 
 func errText(err error) string {

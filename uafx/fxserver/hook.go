@@ -220,8 +220,8 @@ func (p *persistence) checkAdditionsLocked(add []added) ua.StatusCode {
 			if q.id == nil {
 				continue
 			}
-			path := slices.Contains(q.id.Paths, a.path)
-			if path && slices.Contains(own, a.path) {
+			path := hasPath(q.id.Paths, a.path)
+			if path && hasPath(own, a.path) {
 				continue
 			}
 			if path || a.group != 0 && slices.Contains(q.id.WriterGroupIDs, a.group) || a.writer != 0 && slices.Contains(q.id.DataSetWriterIDs, a.writer) {

@@ -486,6 +486,9 @@ func checkCertificateSignature(cert, parent *x509.Certificate) error {
 		}
 		return nil
 	}
+	if hasLargeKey(parent) {
+		return errLargeKey
+	}
 	return parent.CheckSignature(cert.SignatureAlgorithm, cert.RawTBSCertificate, cert.Signature)
 }
 

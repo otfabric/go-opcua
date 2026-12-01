@@ -188,13 +188,30 @@ func ListenWebSocket(ctx context.Context, endpoint string, tlsConfig *tls.Config
 		if l.jsonHandler.Load() != nil {
 			protocols = append(protocols, WebSocketJSONSubprotocol)
 		}
-		ws, _, err := websocket.Accept(tc, websocket.ServerOptions{Subprotocols: protocols})
+		ws, _, err := websocket.Accept(tc, websocket.ServerOptions{Subprotocols: protocols, Origins: l.origins()})
 		if err != nil {
 			return nil, fmt.Errorf("uacp: WebSocket upgrade: %w", err)
 		}
 		return ws, nil
 	}
 	return l, nil
+}
+
+// AllowOrigins sets the origins of web pages that may open a WebSocket, such as
+// "https://hmi.example.com", next to those of the host the connection is made
+// to, on any port; "*" is every origin. A browser sends the Origin of the page (RFC 6455
+// §10.2) and other pages are refused; a client without Origin is not affected.
+// Call it before the first Accept; it has no effect on an opc.tcp listener.
+func (l *Listener) AllowOrigins(origins ...string) {
+	o := append([]string(nil), origins...)
+	l.allowedOrigins.Store(&o)
+}
+
+func (l *Listener) origins() []string {
+	if o := l.allowedOrigins.Load(); o != nil {
+		return *o
+	}
+	return nil
 }
 
 // ServeWebSocketJSON makes a WebSocket listener accept the sub-protocol

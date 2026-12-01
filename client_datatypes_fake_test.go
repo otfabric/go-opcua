@@ -268,7 +268,7 @@ func TestDynamicTypes_Faults(t *testing.T) {
 	bad := &ua.ExtensionObject{TypeID: &ua.ExpandedNodeID{NodeID: ns2(106)}, EncodingMask: ua.ExtensionObjectBinary, RawBody: []byte{1}}
 	require.ErrorIs(t, c.DecodeExtensionObjects(ctx, bad), ua.StatusBadInvalidArgument)
 	c.dynamic().mu.Lock()
-	require.True(t, c.dynamic().unknown[ns2(106).String()])
+	require.True(t, c.dynamic().isUnknown(ns2(106).String()))
 	c.dynamic().mu.Unlock()
 
 	eo := func() *ua.ExtensionObject {

@@ -467,12 +467,12 @@ func TestPullerClose(t *testing.T) {
 	assert.Nil(t, rt.KeySource("sg"))
 
 	// install after the fetch was cancelled.
-	p2 := &Puller{rt: rt, sources: map[string]*KeySource{}, pending: map[string]context.CancelFunc{}}
+	p2 := &Puller{rt: rt, sources: map[string]*KeySource{}, pending: map[string]*pullFetch{}}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	src, err := NewKeySource(context.Background(), Config{SecurityGroupID: "sg", Dial: func(ctx context.Context) (*opcua.Client, error) { return d.Dial(ctx, pullEndpoint(s.url)) }})
 	require.NoError(t, err)
-	p2.install(ctx, "sg", src)
+	p2.install(ctx, "sg", &pullGroup{}, src)
 	assert.Nil(t, rt.KeySource("sg"))
 	assert.Empty(t, p2.SecurityGroups())
 	close(release)
@@ -517,4 +517,121 @@ func TestPullerDefaults(t *testing.T) {
 	assert.Empty(t, p.SecurityGroups())
 	require.NoError(t, p.Close())
 	require.NoError(t, p.Close(), "twice")
+}
+
+// blockedPuller is a Puller of the group "sg" whose Dial of the first SKS
+// waits for release, and tells of every Dial.
+func blockedPuller(t *testing.T, rt *pubsub.PubSub, first string, opts PullerOptions) (p *Puller, dialed chan string, release func()) {
+	t.Helper()
+	gate := make(chan struct{})
+	dialed, release = make(chan string, 64), sync.OnceFunc(func() { close(gate) })
+	d := testDialer(t)
+	opts.Interval = time.Hour
+	opts.Dial = func(ctx context.Context, ep *ua.EndpointDescription) (*opcua.Client, error) {
+		dialed <- ep.Server.DiscoveryURLs[0]
+		if ep.Server.DiscoveryURLs[0] == first {
+			<-gate // also when ctx ends
+		}
+		return d.Dial(context.WithoutCancel(ctx), ep)
+	}
+	p, err := NewPuller(rt, opts)
+	require.NoError(t, err)
+	cleanup.Register(t, func() { release(); _ = p.Close() })
+	return p, dialed, release
+}
+
+// rawKeys are the keys of a KeySource as an SKS has them.
+func rawKeys(t *testing.T, src security.KeySource) []byte {
+	t.Helper()
+	require.NotNil(t, src)
+	k, err := src.CurrentKeys()
+	require.NoError(t, err)
+	return append(append(append([]byte{}, k.SigningKey...), k.EncryptingKey...), k.KeyNonce...)
+}
+
+// TestPullerPendingServicesChanged: the keys are those of the SKS the
+// configuration names when they are set: a first fetch that is not done begins
+// again with the changed ones, whether the Puller has read the configuration
+// meanwhile or not.
+func TestPullerPendingServicesChanged(t *testing.T) {
+	for _, read := range []bool{true, false} {
+		ksA, ksB := newKeyService(t, time.Hour, 1), newKeyService(t, time.Hour, 1)
+		a, b := startSKS(t, ksA), startSKS(t, ksB)
+		wg := pubsub.WriterGroup("WG", 1, time.Hour)
+		wg.SecurityMode, wg.SecurityGroupID = encrypt, "sg"
+		rt, err := pubsub.New(pubsub.NewConfiguration(nil, pubsub.AttachWriterGroups(pubsub.UDPConnection("C", "opc.udp://127.0.0.1:4840", uint16(1)), wg)))
+		require.NoError(t, err)
+		cleanup.Register(t, func() { _ = rt.Close() })
+		var defaults atomic.Pointer[[]*ua.EndpointDescription]
+		defaults.Store(&[]*ua.EndpointDescription{pullEndpoint(a.url)})
+		p, dialed, release := blockedPuller(t, rt, a.url, PullerOptions{
+			DefaultSecurityKeyServices: func() []*ua.EndpointDescription { return *defaults.Load() },
+		})
+		require.Equal(t, a.url, <-dialed)
+		p.Sync() // the same: goes on
+		require.Empty(t, dialed)
+		defaults.Store(&[]*ua.EndpointDescription{pullEndpoint(b.url)})
+		if read {
+			p.Sync()
+			require.Eventually(t, func() bool { return len(dialed) > 0 }, 20*time.Second, time.Millisecond)
+			require.Equal(t, b.url, <-dialed)
+			require.Eventually(t, func() bool { return len(p.SecurityGroups()) == 1 }, 20*time.Second, time.Millisecond)
+		}
+		release()
+		require.Eventually(t, func() bool { return len(p.SecurityGroups()) == 1 }, 20*time.Second, time.Millisecond)
+		want, err := ksB.GetSecurityKeys("sg", 0, 0)
+		require.NoError(t, err)
+		require.Equal(t, want.Keys[0], rawKeys(t, rt.KeySource("sg")))
+		require.NoError(t, p.Close())
+		require.Nil(t, rt.KeySource("sg"))
+	}
+}
+
+// TestPullerPendingKeySourceSet: a KeySource that the application sets stays,
+// during the first fetch and after it, when the Puller reads the configuration
+// and when it ends.
+func TestPullerPendingKeySourceSet(t *testing.T) {
+	ks := newKeyService(t, time.Hour, 1)
+	s := startSKS(t, ks)
+	own := security.NewKeyRing("sg", security.Aes128CTR())
+	for _, read := range []bool{true, false} {
+		cfg := securedConfig(pullEndpoint(s.url))
+		cfg.Connections[0].ReaderGroups = nil
+		rt, err := pubsub.New(cfg)
+		require.NoError(t, err)
+		cleanup.Register(t, func() { _ = rt.Close() })
+		p, dialed, release := blockedPuller(t, rt, s.url, PullerOptions{})
+		<-dialed
+		rt.SetKeySource("sg", own)
+		if read {
+			p.Sync()
+		}
+		release()
+		require.Eventually(t, func() bool {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			return len(p.pending) == 0
+		}, 20*time.Second, time.Millisecond)
+		require.NoError(t, p.Close())
+		require.Empty(t, p.SecurityGroups())
+		require.Same(t, own, rt.KeySource("sg"))
+
+		// Set over that of the Puller.
+		rt.SetKeySource("sg", nil)
+		p, err = NewPuller(rt, PullerOptions{Dial: testDialer(t).Dial, Interval: time.Hour})
+		require.NoError(t, err)
+		require.Eventually(t, func() bool { return len(p.SecurityGroups()) == 1 }, 20*time.Second, time.Millisecond)
+		rt.SetKeySource("sg", own)
+		if read {
+			for _, c := range rt.Components() {
+				if c.Kind == pubsub.KindConnection {
+					require.NoError(t, rt.RemoveConnection(c.ID))
+				}
+			}
+			p.Sync()
+			require.Empty(t, p.SecurityGroups())
+		}
+		require.NoError(t, p.Close())
+		require.Same(t, own, rt.KeySource("sg"))
+	}
 }

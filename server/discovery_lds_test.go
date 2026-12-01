@@ -145,6 +145,12 @@ func TestLDS_RegistrationValidation(t *testing.T) {
 		{"no discovery urls", mod(func(r *ua.RegisteredServer) { r.DiscoveryURLs = nil }), ua.StatusBadDiscoveryURLMissing},
 		{"empty discovery url", mod(func(r *ua.RegisteredServer) { r.DiscoveryURLs = []string{"opc.tcp://a:1", ""} }), ua.StatusBadDiscoveryURLMissing},
 		{"too many discovery urls", mod(func(r *ua.RegisteredServer) { r.DiscoveryURLs = manyURLs }), ua.StatusBadTooManyOperations},
+		{"large product uri", mod(func(r *ua.RegisteredServer) { r.ProductURI = strings.Repeat("x", maxRegistrationSize) }), ua.StatusBadRequestTooLarge},
+		{"many names", mod(func(r *ua.RegisteredServer) {
+			for range maxRegistrationSize / 8 {
+				r.ServerNames = append(r.ServerNames, &ua.LocalizedText{})
+			}
+		}), ua.StatusBadRequestTooLarge},
 		{"semaphore file missing", mod(func(r *ua.RegisteredServer) { r.SemaphoreFilePath = filepath.Join(t.TempDir(), "nope") }), ua.StatusBadSemaphoreFileMissing},
 		{"unregister unknown", mod(func(r *ua.RegisteredServer) { r.IsOnline = false }), ua.StatusBadNothingToDo},
 	} {
@@ -718,9 +724,10 @@ func TestMulticast_DiscoversServersOnNetwork(t *testing.T) {
 	rs.DiscoveryURLs = []string{"opc.tcp://cell3:4841/robot2"}
 	status, _ := s.disc.register(nil, rs, nil)
 	require.Equal(t, ua.StatusOK, status)
-	require.Equal(t, "opc.tcp://cell3.local:4841/robot2", s.ServersOnNetwork()[1].DiscoveryURL, "still the discovered record")
+	require.Equal(t, "opc.tcp://cell3:4841/robot2", s.ServersOnNetwork()[1].DiscoveryURL, "the URL is the one registered")
 	status, _ = s.disc.register(nil, &ua.RegisteredServer{ServerURI: "urn:test:robot"}, nil)
 	require.Equal(t, ua.StatusOK, status)
+	require.Equal(t, "opc.tcp://cell3.local:4841/robot2", s.ServersOnNetwork()[1].DiscoveryURL, "the discovered record again")
 	require.True(t, has("Robot-cell3")())
 
 	// The returned records are copies.

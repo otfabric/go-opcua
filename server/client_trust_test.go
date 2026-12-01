@@ -3,6 +3,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/ecdsa"
@@ -64,6 +65,9 @@ func TestClientTrustListOptions(t *testing.T) {
 	require.NoError(t, s.cfg.clientCertificateValidator(p.IssuedCert), "the list stays")
 	require.NoError(t, s.cfg.clientCertificateValidator(nil), "no certificate")
 	require.Equal(t, ua.StatusBadCertificateInvalid, s.cfg.clientCertificateValidator([]byte{1}))
+	long := slices.Concat(p.IssuedCert, bytes.Repeat(p.CACert, 16))
+	require.Equal(t, ua.StatusBadCertificateInvalid, s.cfg.clientCertificateValidator(long), "more certificates than a peer may present")
+	require.NoError(t, s.cfg.clientCertificateValidator(long[:len(long)-len(p.CACert)]))
 	require.NoError(t, s.SetClientTrustList(caList(p, false)))
 	require.Equal(t, ua.StatusBadCertificateRevocationUnknown, s.cfg.clientCertificateValidator(p.IssuedCert))
 

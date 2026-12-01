@@ -409,6 +409,7 @@ This creates a server with:
 | `ApplicationURI(uri)` | ApplicationUri of a server without a certificate (otherwise taken from the certificate) |
 | `WithReverseConnect(clientURL, opts...)` | Connect to a listening client ([reverse connect](#reverse-connect)) |
 | `WebSocketEndPoint(host, port)`, `ListenWebSocketOn(addr)` | An `opc.wss` endpoint and its bind address ([HTTPS and WebSocket endpoints](#https-and-websocket-endpoints)) |
+| `WebSocketOrigins(origins...)` | Web pages of other hosts that may open a WebSocket |
 | `HTTPSEndPoint(host, port)`, `ListenHTTPSOn(addr)` | An `opc.https` endpoint and its bind address |
 | `TLSConfig(cfg)` | TLS certificate of the `opc.wss` / `opc.https` listeners |
 | `EnableUAJSON()` | The UA JSON mappings https-uajson and wss-uajson on those listeners ([UA JSON](#ua-json-https-uajson-wss-uajson)) |
@@ -433,7 +434,7 @@ application that changes a default documents its own value.
 | Capacity | Default | Option | Published as |
 |---|---|---|---|
 | SecureChannels | not limited by the server: one per accepted connection, bounded by the file descriptors and memory of the process; 8 in use per reverse connect target | `ReverseConnectMaxConnections` | |
-| Requests of one SecureChannel in flight | 256; with that many the server reads no further request of the channel until one is answered (a queued Publish request does not count) | | |
+| Requests of one SecureChannel in flight | 256; with that many the server reads no further request of the channel until one is answered (a queued Publish request does not count). On `opc.https` and `opcua+uajson`, whose clients share a channel, 256 of one Session, and of the requests without a Session of one network address | | |
 | Request message | 2 MiB (`uacp.DefaultServerACK.MaxMessageSize`), receive buffer 65535 bytes, 512 chunks | `uacp.DefaultServerACK` | MaxStringLength, MaxByteStringLength |
 | Variant array | 65535 elements over all dimensions (`ua.MaxVariantArrayLength`) | `ua.MaxVariantArrayLength` | MaxArrayLength |
 | Sessions | 100 | `WithMaxSessions` | MaxSessions |
@@ -492,6 +493,10 @@ srv, err := server.New(
   application instance certificate (Part 6 §7.5.3). Without it the RSA
   application certificate serves TLS. TLS 1.2 is the minimum. Set
   `ClientAuth` / `ClientCAs` to require client TLS certificates.
+- **Browsers.** A browser sends the origin of the page that opens a WebSocket
+  (RFC 6455 §10.2). Pages of the host the connection is made to are accepted, on
+  any port; `WebSocketOrigins` lists others. A client that sends no `Origin`,
+  which is any other than a browser, is not affected.
 - **Endpoints.** Every endpoint description carries its
   `TransportProfileUri`. opc.wss offers all enabled policies and modes, as
   opc.tcp does. opc.https offers each enabled policy that needs no secure
@@ -1169,8 +1174,10 @@ directory does not Organize `Bad_NotFound`; a file with an open handle, or
 a directory with one below it, cannot be deleted, moved or copied
 (`Bad_InvalidState`). A name that is empty, `.`, `..` or has `/`, `\` or
 NUL, a target that is not a directory of the file system and a directory
-moved into itself are `Bad_InvalidArgument` (library interpretation:
-Part 20 names no code for them). The children have string NodeIds
+moved into itself are `Bad_InvalidArgument`, as is a name whose nodes would
+have the NodeIds of others: `a.Open` next to a file `a`, whose Method Open has
+that NodeId (library interpretation: Part 20 names no code for them). Such a
+name that the backend has is left out, with a warning. The children have string NodeIds
 `<root>/<path>`, so a moved object gets a new NodeId, which MoveOrCopy
 returns (§4.3.6 allows it).
 
@@ -1495,7 +1502,7 @@ Clients call the standard methods through the Call service, so the
 | Enable / Disable | §5.5.4, §5.5.5 | Bad_ConditionAlreadyEnabled / Bad_ConditionAlreadyDisabled |
 | AddComment | §5.5.6 | Bad_EventIdUnknown, Bad_ConditionDisabled, Bad_InvalidArgument (a NULL Comment, with Bad_OutOfRange in its inputArgumentResult; an empty text with a locale resets the Comment) |
 | Acknowledge / Confirm | §5.7.3, §5.7.4 | Bad_EventIdUnknown (EventId not one of the condition's recent events), Bad_ConditionBranchAlreadyAcked / Bad_ConditionBranchAlreadyConfirmed, Bad_ConditionDisabled |
-| TimedShelve / OneShotShelve / Unshelve (and `*2`) | §5.8.17.2 to §5.8.17.7 | Bad_ConditionAlreadyShelved, Bad_ConditionNotShelved, Bad_ShelvingTimeOutOfRange; the ObjectId is the ShelvingState or the ConditionId |
+| TimedShelve / OneShotShelve / Unshelve (and `*2`) | §5.8.17.2 to §5.8.17.7 | Bad_ConditionAlreadyShelved, Bad_ConditionNotShelved, Bad_ShelvingTimeOutOfRange; the ObjectId is the ShelvingState or the ConditionId; the rights of the ShelvingState and of its Method decide in either case, with those of the nodes that the call names |
 | Suppress / Unsuppress (and `*2`) | §5.8.8 to §5.8.11 | Bad_ConditionDisabled; only with `Suppressible` |
 | RemoveFromService / PlaceInService (and `*2`) | §5.8.12 to §5.8.15 | Bad_ConditionDisabled; only with `Serviceable` |
 | Silence | §5.8.7 | Bad_ConditionDisabled; only with `Silenceable` |
@@ -1655,6 +1662,13 @@ Clients then call HistoryRead / HistoryUpdate against the provider. Default `*Hi
 supports raw, modified, at-time, and processed reads with the Part 13 Aggregates (see
 below), plus UpdateData and raw/at-time deletes. Continuation points belong to a session
 (at most 100). Without `SetHistorian`, HistoryRead reports unsupported / non-historized.
+The history of a Variable whose Node was deleted is `Bad_NodeIdUnknown` with the
+`Historian`, until the application adds a Node with its NodeId again (`AddNode`) or calls
+`EnableNode` (`EnableEvents` for the event history); one that a client adds with AddNodes
+has no history (`Bad_HistoryOperationUnsupported`). A `Historian` that is set after a Node
+was deleted (`SetHistorian`) does not know that it was: do not give it stores of such
+nodes. A provider of your own decides about nodes that the address space does not hold, within the DefaultRolePermissions and
+DefaultAccessRestrictions of their namespace.
 
 | Read | `*Historian` (Part 11) |
 |---|---|
@@ -1854,6 +1868,9 @@ _ = s.EmitBaseEvent(pumpID, &server.BaseEvent{ /* ... */ })
 - `RecordEvent(notifier, server.NewHistoricalEvent(ev))` seeds a history directly.
 - Your own store implements `EventHistoryProvider` (and optionally
   `EventHistoryUpdater` / `EventHistoryDeleter`) on the value given to `SetHistorian`.
+  It stores the `Audit` mark of a `HistoricalEvent` with its Fields: an event reported
+  with `ReportAuditEvent` is read by the sessions that receive audit events, and an
+  update changes neither its EventType nor its SourceNode.
 - The HistoryServerCapabilities report what the provider implements.
 - ReadEventDetails2 with ReadModified and ReadEventDetailsSorted answer
   `Bad_HistoryOperationUnsupported`; history updates are audited ([change audit
@@ -2230,9 +2247,11 @@ Combined with `WithLocalDiscoveryServer` this is an LDS-ME: every registered
 server is announced as well, one instance per discovery URL with a host name,
 under its `MdnsServerName` and capabilities (or its first server name and
 `NA` when it registered without an mDNS configuration). A registered server
-that already announces itself under the same name is not announced a second
-time, so a server should either register with an LDS-ME or run its own
-multicast discovery, not both under different names.
+that already announces itself under the same name, with the host and the port
+of its discovery URL, is not announced a second time, so a server should either
+register with an LDS-ME or run its own multicast discovery, not both under
+different names. FindServersOnNetwork returns the URL such a server registered,
+for as long as the registration lasts.
 
 The mDNS implementation is part of the library (`internal/mdns`): no Avahi,
 Bonjour or other dependency is needed, and it shares UDP port 5353 with a
@@ -2303,7 +2322,7 @@ srv, _ := server.New(
 | AddCertificate, RemoveCertificate | AddCertificate adds one trusted certificate, validated as CloseAndUpdate does; `Bad_CertificateInvalid` with IsTrustedCertificate FALSE ("issuer Certificates cannot be added with this Method", Part 12 §7.8.2.6) and for a CA certificate, which is written with its CRLs; a self-signed certificate with the cA flag and an ApplicationUri is an application instance certificate (Part 6 §6.2.2). RemoveCertificate is `Bad_CertificateChainIncomplete` for a CA certificate that another certificate of the list needs (§7.8.2.7). Both are `Bad_TransactionPending` while a transaction is in progress, also one of the session itself, and `Bad_InvalidState` while the TrustList is open |
 | Transactions | Open of a TrustList for writing starts the transaction of the session, also without a CloseAndUpdate, and is `Bad_TransactionPending` during that of another session (Part 12 §7.8.2.2). AddCertificate, RemoveCertificate, CloseAndUpdate and UpdateCertificate collect their changes in a transaction of the calling session (Part 12 §7.10.2); they take effect at ApplyChanges, CancelChanges drops them, another session gets `Bad_TransactionPending` for a change and `Bad_SessionIdInvalid` for ApplyChanges and CancelChanges (§7.10.9, §7.10.11). Without an active transaction ApplyChanges and CancelChanges are `Bad_NothingToDo`, and ApplyChanges is `Bad_InvalidState` while a TrustList is open for writing: nothing is applied, and it can be called again once the TrustList is closed (§7.10.9). The end of the session cancels its transaction at once and discards the pending changes (§7.10.2, §7.10.9), with the handles of its TrustList files and what they hold without CloseAndUpdate. ApplyChanges validates an application instance certificate again when the trust list of its group changed after UpdateCertificate (the status is that of UpdateCertificate, with the certificate in the TransactionDiagnostics). An ApplyChanges that fails (such a certificate, one to delete that is in use, a `Store` that cannot write) applies nothing and discards the transaction: "If any errors are found then all changes are discarded" (§7.10.2). `ApplyImmediately` applies every change when its method returns |
 | UpdateCertificate | Replaces the certificate of its group and type: an application instance certificate (RSA, ECDSA on NIST and Brainpool curves, Ed25519, Ed448) or the HTTPS certificate of the DefaultHttpsGroup. The key is the one of the last CreateSigningRequest or CreateSelfSignedCertificate, the current key, or a `PEM` or `PFX` (PKCS #12, password from `PFXPassword`; a wrong one is `Bad_NotSupported`) private key. An application instance certificate, of a group of the application too, must carry the server's ApplicationUri and is validated with the trust list of its group, that of the transaction if it has one (Part 12 §7.10.5, Part 4 §6.1.3): its issuers must be in the list (`Bad_CertificateChainIncomplete`), the certificate or one of them, a self-signed certificate itself, must be trusted (`Bad_CertificateUntrusted`) and none revoked (`Bad_CertificateRevoked`, `Bad_CertificateIssuerRevoked`); the errors that may be suppressed, the validity period among them, are ignored and the IssuerCertificates argument is not looked at. Add the CA to the trust list first. A certificate of another type must be valid now and issued by one of the issuer certificates when they are given |
-| After ApplyChanges | New channels and the endpoints use the new certificate, new TLS handshakes the new HTTPS certificate; channels and connections already open keep theirs and keep working. A channel whose client certificate the new application trust list does not accept is closed once its requests, ApplyChanges among them, are answered (Part 12 §7.10.9; ResetToServerDefaults does the same); its session can be activated again on a channel that is accepted. A session whose X.509 user certificate a changed user trust list does not accept is closed with its subscriptions, and so is one of opc.https or opcua+uajson whose application certificate is not accepted |
+| After ApplyChanges | New channels, the sessions that opc.https and opcua+uajson create and the endpoints use the new certificate, new TLS handshakes the new HTTPS certificate; channels, connections and such sessions already open keep theirs and keep working. A channel whose client certificate the new application trust list does not accept is closed once its requests, ApplyChanges among them, are answered (Part 12 §7.10.9; ResetToServerDefaults does the same); its session can be activated again on a channel that is accepted. A session whose X.509 user certificate a changed user trust list does not accept is closed with its subscriptions, and so is one of opc.https or opcua+uajson whose application certificate is not accepted |
 | CreateSigningRequest | PKCS #10 for the current key or, with `regeneratePrivateKey`, a new key of the certificate type: RSA (2048, 3072 or 4096 bits), ECDSA P-256 / P-384, brainpoolP256r1 / brainpoolP384r1, Ed25519 or Ed448 (nonce of at least 32 bytes) |
 | CreateSelfSignedCertificate | A new key and a self-signed certificate for a group and type that has none (Part 12 §7.10.6); it takes effect at ApplyChanges. `Bad_InvalidState` for one that has a certificate, counting the transaction: DeleteCertificate in the same transaction empties it, and the two replace the certificate. At least one DNS name or IP address; the subject defaults to the name and manufacturer of the server for an application instance certificate and is required for the others, for an HttpsCertificateType with one of the names as its common name (`Bad_InvalidArgument`). The validity period begins one day ago and is LifetimeInDays long, so a certificate of 365 days ends in 364; at least 2 days, less (0 among them, which is no default) is `Bad_NotSupported` (library interpretation, LIMITATIONS.md). The ApplicationUri is a SAN. `Bad_OutOfRange` for a key size, `Bad_NotSupported` for another parameter the server cannot make a certificate for |
 | DeleteCertificate | Removes the certificate of a group and type at ApplyChanges (Part 12 1.05 §7.10); `Bad_InvalidState` if there is none, counting the transaction. ApplyChanges refuses (`Bad_InvalidState`, in the TransactionDiagnostics, and discards the transaction) to delete the certificate the endpoints advertise, or the HTTPS certificate while there are opc.https / opc.wss endpoints. A deleted type stays in CertificateTypes: CreateSigningRequest with a new key, UpdateCertificate or CreateSelfSignedCertificate fill it again, also in the same transaction. A `CertificateDeleteStore` persists deletions |
@@ -2435,7 +2454,7 @@ defer gd.Close() // before srv.Close; makes later calls fail with Bad_Shutdown
 | Topic | Behaviour |
 |-------|-----------|
 | Directory | FindApplications, RegisterApplication, UpdateApplication, UnregisterApplication (revokes the application's certificates), GetApplication, QueryApplications, QueryServers; records are validated (URIs, names, at most 32 discovery URLs and capabilities); a query pattern of more than 4096 bytes or not UTF-8 is `Bad_InvalidArgument` before it is compiled |
-| Certificate requests | StartSigningRequest (a CSR of any key type — RSA, NIST and Brainpool ECDSA, Ed25519, Ed448 — whose URI must be the application's), StartNewKeyPairRequest (the GDS generates the key; PEM, encrypted with a password, or PFX with the certificate and its issuer), FinishRequest; the host names of the certificate are fixed when the request is made (those StartNewKeyPairRequest names, or the hosts of the application's discovery URLs at that time; no wildcards) and shown in `GDS.Requests`; a request waits for `GDS.ApproveRequest` (`GDS.Requests` lists them) unless `Config.AutoApprove`; at most `MaxRequests` open requests per application |
+| Certificate requests | StartSigningRequest (a CSR of any key type — RSA, NIST and Brainpool ECDSA, Ed25519, Ed448 — whose URI must be the application's), StartNewKeyPairRequest (the GDS generates the key; PEM, encrypted with a password, or PFX with the certificate and its issuer), FinishRequest; the host names of the certificate are fixed when the request is made (those StartNewKeyPairRequest names, or the hosts of the application's discovery URLs at that time; no wildcards) and shown in `GDS.Requests`; a request waits for `GDS.ApproveRequest` (`GDS.Requests` lists them) unless `Config.AutoApprove`; at most `MaxRequests` open requests per application, and with the certificates that have not expired at most `MaxCertificates` (64); a change of the ApplicationUri drops the requests |
 | CA | One issuer per key type (RSA, NistP256, NistP384, BrainpoolP256r1, BrainpoolP384r1, Curve25519, Curve448), generated or given in `Config.Issuers` (a trust list with one that another CA issued needs that CA and its CRL, which a CertificateAuthorityAdmin adds); DNS names and IP addresses from the discovery URLs or DomainNames; the CRL is re-signed on every revocation and, when a trust list is read, with less than half of `CRLLifetime` left. Applications have to read it again before its NextUpdate |
 | Certificate groups | DefaultApplicationGroup (`Config.CertificateTypes`; trust list: every CA), DefaultHttpsGroup (HttpsCertificateType, RSA or ECDSA P-256 / P-384 TLS certificates, when the GDS has such a CA; a request may leave out the ApplicationUri; trust list: those CAs), DefaultUserTokenGroup (issues nothing; trust list: what a CertificateAuthorityAdmin adds). A client gets the application group, a server all three |
 | Trust list | GetCertificateGroups, GetCertificates (the valid certificates of a group, of all groups of the application for a null CertificateGroupId, OPC 10000-12 §7.9.8), GetTrustList and the TrustList object of each group (the CA certificates and their CRLs, plus the certificates a CertificateAuthorityAdmin adds), GetCertificateStatus, RevokeCertificate, CheckRevocationStatus; `GDS.TrustList`, `GDS.GroupTrustList` |
@@ -2641,7 +2660,7 @@ maintainer, err := srv.RoleSet().AddRole("Maintainer", "") // in server.RolesNam
 | Access | An encrypted channel: SignAndEncrypt, or opc.https as docs/security.md says (`Bad_SecurityModeInsufficient`) and the SecurityAdmin role (`Bad_UserAccessDenied`), or what `RoleManagement.Authorizer` allows, for the Methods and the Writes. The RolePermissions of the NodeSet limit the Objects of the Roles, their Properties and Methods to SecurityAdmin, also where an Authorizer allows more; an added role takes those of Observer |
 | Granting | At ActivateSession a session gets the roles of the `RoleMapper`, then every role whose Identities match its identity token and whose Applications and Endpoints allow its Client Certificate and Endpoint (§4.4.1), each role once, and Anonymous, AuthenticatedUser and TrustedApplication by its authentication. A change of a role is applied at once to the active sessions (§4.4.1); the `RoleMapper` is not called again for them |
 | Identity rules | UserName (the user name), Thumbprint (SHA-1 of the user certificate, upper-case hex), X509Subject (the subject or the issuer name of the user certificate, `CN="..."/O="..."` in the order of §4.4.3 Table 10), Application (the ApplicationUri of a trusted Client Certificate), Anonymous, AuthenticatedUser, TrustedApplication, Role and GroupId (the `roles` and `groups` claims of a JWT, prefixed with `iss/`, with `WithIssuedTokenPolicy(server.IssuedTokenTypeJWT, …)` only, `Bad_NotSupported` without). A rule of another form is `Bad_InvalidArgument`; an Anonymous rule for SecurityAdmin, ConfigureAdmin or SecurityKeyServerAdmin is `Bad_RequestNotAllowed` |
-| Applications and Endpoints | An include list grants the role only to those, an exclude list to all others; a role with Applications needs a signed channel and a Client Certificate the server validated (a trust list, a validator or push management). An Endpoint matches the endpointUrl of CreateSession and the SecurityPolicy and SecurityMode of the channel; fields left at their default are ignored (§4.4.2) |
+| Applications and Endpoints | An include list grants the role only to those, an exclude list to all others; a role with Applications needs a signed channel and a Client Certificate the server validated (a trust list, a validator or push management). An Endpoint matches the endpointUrl of CreateSession and the SecurityPolicy, the SecurityMode and the transport (with or without a secure conversation) of the channel; fields left at their default are ignored (§4.4.2) |
 | RemoveRole | Removes the role's nodes, its RolePermissions on every node and in the DefaultRolePermissions of every namespace (§4.2.3), and the role from the sessions. Roles of namespace 0 are not removable (`Bad_RequestNotAllowed`) |
 | Audit | With auditing on, a change by a Role Method reports a RoleMappingRuleChangedAuditEventType event (§4.5); AddRole, RemoveRole and refused calls an AuditUpdateMethodEventType event |
 | Persistence | None by default: the configuration starts from the defaults with each `New` and is lost when the process ends. `WithRoleSetStore` with `rolestore.OpenDir` keeps it in a directory, one atomic write per change, restored at `Start` (see below) |

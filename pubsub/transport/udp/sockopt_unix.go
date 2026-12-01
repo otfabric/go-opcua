@@ -7,8 +7,46 @@ package udp
 import (
 	"net"
 	"net/netip"
+	"os"
 	"syscall"
 )
+
+// canBindGroup: a socket can be bound to a multicast group.
+const canBindGroup = true
+
+// listenGroup opens a socket bound to the group and port ap, with the options
+// of options: it receives what is sent to the group only.
+func listenGroup(ap netip.AddrPort, ifi *net.Interface, options func(fd uintptr) error) (net.PacketConn, error) {
+	if ap.Addr().Is4() {
+		return bindSocket(syscall.AF_INET, &syscall.SockaddrInet4{Port: int(ap.Port()), Addr: ap.Addr().As4()}, options)
+	}
+	sa := &syscall.SockaddrInet6{Port: int(ap.Port()), Addr: ap.Addr().As16()}
+	if ifi != nil {
+		sa.ZoneId = uint32(ifi.Index)
+	}
+	return bindSocket(syscall.AF_INET6, sa, options)
+}
+
+func bindSocket(family int, sa syscall.Sockaddr, options func(fd uintptr) error) (net.PacketConn, error) {
+	syscall.ForkLock.RLock()
+	fd, err := syscall.Socket(family, syscall.SOCK_DGRAM, 0)
+	if err == nil {
+		syscall.CloseOnExec(fd)
+	}
+	syscall.ForkLock.RUnlock()
+	if err != nil {
+		return nil, os.NewSyscallError("socket", err)
+	}
+	f := os.NewFile(uintptr(fd), "udp")
+	defer func() { _ = f.Close() }() // FilePacketConn duplicates it
+	if err := options(uintptr(fd)); err != nil {
+		return nil, err
+	}
+	if err := syscall.Bind(fd, sa); err != nil {
+		return nil, os.NewSyscallError("bind", err)
+	}
+	return net.FilePacketConn(f)
+}
 
 func boolInt(b bool) int {
 	if b {

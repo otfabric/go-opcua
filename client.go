@@ -164,6 +164,10 @@ type Client struct {
 	// for all active subscriptions.
 	pendingAcks []*ua.SubscriptionAcknowledgement
 
+	// ackRetries counts how often an acknowledgement the server refused was
+	// tried again. Guarded by subMux.
+	ackRetries map[*ua.SubscriptionAcknowledgement]int
+
 	// subCreating counts the CreateSubscription requests of Subscribe whose
 	// subscription is not registered yet, and subCreatesLost those requests
 	// that failed without telling whether the server created the
@@ -348,6 +352,7 @@ func NewClient(endpoint string, opts ...Option) (*Client, error) {
 		gaps:         make(map[uint32]*subscriptionGap),
 		subs:         make(map[uint32]*Subscription),
 		pendingAcks:  make([]*ua.SubscriptionAcknowledgement, 0),
+		ackRetries:   make(map[*ua.SubscriptionAcknowledgement]int),
 		pausech:      make(chan struct{}, 2),
 		resumech:     make(chan struct{}, 2),
 		stateCh:      cfg.stateCh,
@@ -715,6 +720,14 @@ func (c *Client) monitor(ctx context.Context) {
 							action = recreateSession
 							continue
 						}
+						// What activates a session is for the certificate
+						// the server had when it created it. A server that
+						// has another one now gets a new session.
+						if sc := c.SecureChannel(); sc != nil && !sentChannelCertificate(sc, s.serverCertificate) {
+							c.cfg.logger.Debug("monitor: the server has another certificate than the session")
+							action = recreateSession
+							continue
+						}
 
 						// A token source that fails says nothing about the
 						// session.
@@ -1053,20 +1066,30 @@ func (c *Client) Dial(ctx context.Context) error {
 		_ = conn.Close()
 		return err
 	}
-	c.connMu.Lock()
-	c.sechanErr = errCh
-	c.connMu.Unlock()
-	c.setSecureChannel(sc)
-
-	// Validate the server certificate configured via SecurityFromEndpoint
-	// or RemoteCertificate before proceeding.
-	if err := c.checkPeer(sc); err != nil {
+	if err := c.installChannel(sc, errCh); err != nil {
 		_ = sc.Close()
 		_ = conn.Close()
 		c.setSecureChannel(nil)
 		return err
 	}
+	return nil
+}
 
+// installChannel validates the server certificate configured with
+// SecurityFromEndpoint or RemoteCertificate and makes sc the channel of the
+// client. No request is sent on a channel whose server is not accepted: a
+// client that reconnects still has its session. SetTrustList either changes the
+// list before the check or finds sc to be the channel of the client.
+func (c *Client) installChannel(sc *uasc.SecureChannel, errCh chan error) error {
+	c.trustMu.RLock()
+	defer c.trustMu.RUnlock()
+	if err := c.checkPeerLocked(sc); err != nil {
+		return err
+	}
+	c.connMu.Lock()
+	c.sechanErr = errCh
+	c.connMu.Unlock()
+	c.setSecureChannel(sc)
 	return nil
 }
 
@@ -2014,6 +2037,11 @@ func (c *Client) sendActivateSession(ctx context.Context, s *Session, act activa
 	sc := c.SecureChannel()
 	if sc == nil {
 		return activationNotSent, ua.StatusBadServerNotConnected
+	}
+	// The secret of the identity is protected for the certificate the server
+	// had when it created the session.
+	if !sentChannelCertificate(sc, s.serverCertificate) {
+		return activationNotSent, fmt.Errorf("%w: the server has another certificate than the session", ua.StatusBadSecurityChecksFailed)
 	}
 	if err := checkTokenNonce(sc, cfg, s.serverNonce); err != nil {
 		return activationNotSent, err

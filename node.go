@@ -198,10 +198,13 @@ func (n *Node) NodeClass(ctx context.Context) (ua.NodeClass, error) {
 }
 
 // nodeClassOf returns the NodeClass in v. The attribute is an Int32
-// enumeration (Part 3 §5.2.1, Part 6 §5.2.4); a server value that does not
-// fit is refused rather than truncated into another node class.
+// enumeration (Part 3 §5.2.1, Part 6 §5.2.4); a server value that is no
+// integer or does not fit is refused rather than made another node class.
 func nodeClassOf(v *ua.Variant) (ua.NodeClass, error) {
 	n := v.Int()
+	if t := v.Type(); v.IsArray() || t != ua.TypeIDInt32 && t != ua.TypeIDInt64 {
+		return 0, fmt.Errorf("opcua: unexpected NodeClass type %T", v.Value())
+	}
 	if n < 0 || n > math.MaxUint32 {
 		return 0, fmt.Errorf("opcua: NodeClass %d out of range", n)
 	}

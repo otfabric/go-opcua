@@ -5,7 +5,6 @@ package fxcm
 import (
 	"bytes"
 	"context"
-	"slices"
 
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx"
@@ -258,21 +257,7 @@ func (x *run) keepInPlace(ctx context.Context, eps []*epRun) {
 // enableRecords sends EnableCommunicationCmd for recs, one call per
 // AutomationComponent (enableOn).
 func (x *run) enableRecords(ctx context.Context, recs []*record) {
-	type group struct {
-		addr ServerAddress
-		ac   *ua.NodeID
-		recs []*record
-	}
-	var groups []*group
-	for _, r := range recs {
-		i := slices.IndexFunc(groups, func(g *group) bool { return g.addr == r.addr && g.ac.Equal(r.acNode) })
-		if i < 0 {
-			groups = append(groups, &group{addr: r.addr, ac: r.acNode})
-			i = len(groups) - 1
-		}
-		groups[i].recs = append(groups[i].recs, r)
-	}
-	for _, g := range groups {
-		x.enableOn(ctx, g.addr, g.ac, g.recs)
+	for _, g := range groupsByAC(recs) {
+		x.enableOn(ctx, g.addr, g.recs)
 	}
 }

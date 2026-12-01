@@ -12,6 +12,7 @@ import (
 	"hash/crc32"
 	"math"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -282,9 +283,25 @@ func acOfKey(k string) string {
 	return ""
 }
 
-// componentPath is the path of a component: its kind and names.
+// componentPath is the path of a component: its kind and names, escaped so that
+// no two components have the same one.
 func componentPath(kind pubsub.ComponentKind, names ...string) string {
-	return kind.String() + "/" + strings.Join(names, "/")
+	path := kind.String()
+	for _, n := range names {
+		path += "/" + pathEscaper.Replace(n)
+	}
+	return path
+}
+
+var (
+	pathEscaper   = strings.NewReplacer("%", "%25", "/", "%2F")
+	pathUnescaper = strings.NewReplacer("%25", "%", "%2F", "/")
+)
+
+// hasPath reports whether paths, of a record, has path. The paths of a record
+// written before they were escaped are compared as they are.
+func hasPath(paths []string, path string) bool {
+	return slices.Contains(paths, path) || slices.Contains(paths, pathUnescaper.Replace(path))
 }
 
 func componentKey(path string) string { return hashKey(path) }

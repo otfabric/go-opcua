@@ -54,7 +54,7 @@ func (f *triggerFixture) link(from, to *MonitoredItem) {
 // events returns the messages of the events a Publish response takes.
 func (f *triggerFixture) events() []string {
 	out := []string{}
-	evs, _, _ := f.sub.takeEvents(0, true)
+	evs, _, _ := f.sub.takeAll()
 	for _, ef := range evs {
 		out = append(out, eventMsg(ef))
 	}
@@ -82,7 +82,7 @@ func TestTriggering_EventItemInSampling(t *testing.T) {
 	// What is queued until the Publish response goes with it, at most the
 	// limit of a response at a time.
 	emitN(f.srv, 1, 2)
-	evs, _, more := f.sub.takeEvents(2, false)
+	evs, _, more := f.sub.takeEvents(2, messageLimits{}, 0)
 	require.Len(t, evs, 2)
 	require.True(t, more)
 	f.svc.endTriggers(f.sub.ID)
@@ -98,7 +98,7 @@ func TestTriggering_EventItemInSampling(t *testing.T) {
 	// An event without an item is pending whatever the modes.
 	f.sub.queueLooseEvent(&ua.EventFieldList{})
 	require.True(t, f.sub.pendingEvents())
-	evs, _, _ = f.sub.takeEvents(0, true)
+	evs, _, _ = f.sub.takeAll()
 	require.Len(t, evs, 1)
 
 	// A trigger without anything to report ends with the publishing cycle.

@@ -264,7 +264,7 @@ func TestSelectField(t *testing.T) {
 
 	// "The Server shall use a null value if any error occurs" in a WhereClause.
 	where := func(el ...*ua.ContentFilterElement) bool {
-		return e.s.evalEventFilter(ev, &ua.ContentFilter{Elements: el})
+		return e.s.evalEventFilter(ev, &ua.ContentFilter{Elements: el}, nil)
 	}
 	field := func(c *ua.SimpleAttributeOperand) *ua.ExtensionObject { return ua.NewExtensionObject(c) }
 	require.True(t, where(cfe(ua.FilterOperatorIsNull, field(ranged(e.clause(machine, "Counts"), "3")))))

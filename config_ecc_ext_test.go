@@ -3,6 +3,7 @@
 package opcua
 
 import (
+	"bytes"
 	"crypto/x509"
 	"encoding/pem"
 	"os"
@@ -77,6 +78,10 @@ func TestValidateServerCertificate_ExtendedKeys(t *testing.T) {
 				chain := append(append([]byte(nil), issued.Cert...), ca.Cert...)
 				require.Error(t, trust(stranger.X509).validateServerCertificate(chain, mode))
 			}
+
+			// More certificates than a peer may present.
+			long := append(append([]byte(nil), issued.Cert...), bytes.Repeat(ca.Cert, 16)...)
+			require.ErrorIs(t, trust(ca.X509).validateServerCertificate(long, modes[0]), ua.StatusBadCertificateInvalid)
 
 			// The ApplicationURI binding.
 			c := trust(server.X509)

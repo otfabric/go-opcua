@@ -144,7 +144,7 @@ ChanSubscribe creates a new channel-based subscription and an optional list of n
 func (m *NodeMonitor) SetErrorHandler(cb ErrHandler)
 ```
 
-SetErrorHandler sets an optional callback for async errors.
+SetErrorHandler sets an optional callback for async errors. Each error is handled in a goroutine of its own; an error of a subscription that has 64 of them running is dropped.
 
 #### func (NodeMonitor) Subscribe
 
@@ -171,7 +171,9 @@ Request is a struct to manage a request to monitor a node or modify a monitored 
 
 ```go
 type Subscription struct {
-	// contains filtered or unexported fields
+
+	// calls of the ErrHandler running
+
 }
 ```
 

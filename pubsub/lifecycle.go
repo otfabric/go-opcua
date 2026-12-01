@@ -7,6 +7,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -208,6 +209,33 @@ func (p *PubSub) connectionConfig(c *connection, url, iface string) (openConfig,
 	return cfg, nil
 }
 
+// teardownTimeout bounds what ends with a transport: the unsubscriptions and the
+// calls that wait for the broker.
+const teardownTimeout = 2 * time.Second
+
+// closeWith returns the function that closes tc. Once ctx ended tc is closed after
+// teardownTimeout whatever still uses it, which ends its calls.
+func (p *PubSub) closeWith(ctx context.Context, tc transport.Connection) func() {
+	closeTC := sync.OnceFunc(func() { _ = tc.Close() })
+	ended := make(chan struct{})
+	p.wg.Add(1)
+	go func() {
+		defer p.wg.Done()
+		<-ctx.Done()
+		t := time.NewTimer(teardownTimeout)
+		defer t.Stop()
+		select {
+		case <-ended:
+		case <-t.C:
+			closeTC()
+		}
+	}()
+	return func() {
+		close(ended)
+		closeTC()
+	}
+}
+
 // runConnection opens the transport of a connection, retrying while it
 // fails, and then keeps its subscriptions in line with the running readers
 // until ctx ends.
@@ -252,7 +280,7 @@ func (p *PubSub) runConnection(ctx context.Context, c *connection, gen uint64, k
 		case <-t.C:
 		}
 	}
-	defer func() { _ = tc.Close() }()
+	defer p.closeWith(ctx, tc)()
 	dtc, stopDiscovery := p.openDiscovery(ctx, c, gen, tcfg.Config)
 	defer stopDiscovery()
 

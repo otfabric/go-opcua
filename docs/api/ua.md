@@ -1111,6 +1111,8 @@ type DynamicTypes struct {
 
 	// by DataType NodeId
 	// by DefaultEncodingId
+	// sizes are the results of minSize, and changes how often Add changed
+	// the set.
 
 }
 ```
@@ -1142,6 +1144,8 @@ func (s *DynamicTypes) DecodeExtensionObject(eo *ExtensionObject) error
 ```
 
 DecodeExtensionObject decodes the binary body of eo, which the binary decoder kept in RawBody because no Go type is registered for its TypeId (the JSON and XML decoders keep a binary body as a \[]byte Value), with the Structure of the set whose DefaultEncodingId is the TypeId, and sets Value to the [\*DynamicStructure](#type-dynamicstructure). The TypeId is the DataType if eo is from a JSON message whose DataType was not known (OPC 10000-6 §5.4.2.16); it gets the DefaultEncodingId. It does nothing for an ExtensionObject that has a Value. An ExtensionObject of a type the set does not have, or whose body does not match the definition, is left as it is and the error says why: StatusBadDataTypeIDUnknown or StatusBadDecodingError.
+
+The fields of the Structures that a body holds are bounded by its length and 2^20 more; the error is StatusBadEncodingLimitsExceeded beyond. Structures that are nested deeper than MaxBinaryNestingDepth are refused as well, but for those in ExtensionObjects, which stay undecoded. These are limits of this library.
 
 #### func (DynamicTypes) New
 
@@ -2281,6 +2285,8 @@ Encode implements the codec interface.
 func (m *Variant) EncodingMask() byte
 ```
 
+EncodingMask returns the encoding mask; that of a nil Variant is the one of a null Variant.
+
 #### func (Variant) ExpandedNodeID
 
 ```go
@@ -2401,7 +2407,7 @@ Uint returns the uint value if the type is one of the uint types.
 func (m *Variant) Value() interface{}
 ```
 
-Value returns the value.
+Value returns the value, nil for a nil Variant, as a DataValue without a value has it.
 
 #### func (Variant) Variant
 

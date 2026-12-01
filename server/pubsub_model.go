@@ -43,6 +43,7 @@ type psComp struct {
 	id      pubsub.ComponentID
 	kind    pubsub.ComponentKind
 	obj     *Node
+	status  *Node // the Status object
 	parent  *Node
 	refType uint32
 	nodes   []*ua.NodeID
@@ -54,7 +55,12 @@ type psComp struct {
 	sds       *Node   // SubscribedDataSet of a reader
 	mirror    *Node
 	mvars     map[string]*Node
+	mirrored  *ua.DataSetMetaDataType // the DataSetMetaData of mvars
 }
+
+// maxMirrorVariables is the number of Variables a mirrored DataSet has at most
+// beside those of the fields it is received with. It is a limit of this library.
+const maxMirrorVariables = 1<<16 - 1
 
 // ownNode replaces a namespace 0 node by a copy of it that this server may
 // change, so that changes do not reach nodes shared with other servers.
@@ -104,11 +110,16 @@ func (s *Server) addMethodRef(obj *Node, method uint32) {
 
 func (s *Server) unregisterMethod(objectID, methodID *ua.NodeID) {
 	s.mu.Lock()
-	delete(s.methods, methodKey(objectID, methodID))
-	delete(s.refusedCalls, methodKey(objectID, methodID))
-	delete(s.refusedObservers, methodKey(objectID, methodID))
-	delete(s.callPrivileges, methodKey(objectID, methodID))
+	s.unregisterKeyLocked(methodKey(objectID, methodID))
 	s.mu.Unlock()
+}
+
+// unregisterKeyLocked unregisters the handler of a methodKey. s.mu must be held.
+func (s *Server) unregisterKeyLocked(key string) {
+	delete(s.methods, key)
+	delete(s.refusedCalls, key)
+	delete(s.refusedObservers, key)
+	delete(s.callPrivileges, key)
 }
 
 // BuildPubSubModel publishes the PubSub runtime in the address space now,
@@ -439,6 +450,7 @@ func (m *pubsubModel) prop(c *psComp, parent *Node, name string, dataType uint32
 // Disable methods.
 func (m *pubsubModel) status(c *psComp) {
 	st := m.object(c, c.obj, id.HasComponent, "Status", 0, id.PubSubStatusType)
+	c.status = st
 	m.variable(c, st, id.HasComponent, "State", id.PubSubState, -1, m.stateValue(c.id))
 	m.serve(c, st, uamethod.PubSubStatusTypeEnable, m.setEnabled(c.id, true))
 	m.serve(c, st, uamethod.PubSubStatusTypeDisable, m.setEnabled(c.id, false))
@@ -799,6 +811,10 @@ func (s *Server) writeMirror(mw *pubsub.MirrorWrite) error {
 		c.mirror = m.object(c, c.sds, id.HasComponent, mw.Mirror.ParentNodeName, m.ns.ID(), id.BaseObjectType)
 		c.mvars = map[string]*Node{}
 	}
+	if c.mirrored != mw.MetaData || len(c.mvars) > maxMirrorVariables {
+		m.pruneMirror(c, mw)
+		c.mirrored = mw.MetaData
+	}
 	type write struct {
 		n  *Node
 		dv *ua.DataValue
@@ -809,10 +825,7 @@ func (s *Server) writeMirror(mw *pubsub.MirrorWrite) error {
 			continue
 		}
 		f := mw.Fields[i]
-		name := f.Name
-		if name == "" {
-			name = fmt.Sprintf("Field%d", i)
-		}
+		name := mirrorName(f.Name, i)
 		n := c.mvars[name]
 		if n == nil {
 			dt, vr := uint32(id.BaseDataType), int32(-1)
@@ -835,14 +848,59 @@ func (s *Server) writeMirror(mw *pubsub.MirrorWrite) error {
 	return nil
 }
 
+// mirrorName is the name of the Variable of the i-th field of a mirrored DataSet.
+func mirrorName(field string, i int) string {
+	if field == "" {
+		return fmt.Sprintf("Field%d", i)
+	}
+	return field
+}
+
+// pruneMirror deletes the Variables of the mirror of c for fields that mw does
+// not have, neither in its DataSetMetaData nor in its DataSet.
+func (m *pubsubModel) pruneMirror(c *psComp, mw *pubsub.MirrorWrite) {
+	keep := make(map[string]bool, len(mw.Fields))
+	for i, f := range mw.Fields {
+		keep[mirrorName(f.Name, i)] = true
+	}
+	if mw.MetaData != nil {
+		for i, f := range mw.MetaData.Fields {
+			keep[mirrorName(f.Name, i)] = true
+		}
+	}
+	gone := map[string]bool{}
+	for name, n := range c.mvars {
+		if !keep[name] {
+			gone[n.ID().String()] = true
+			delete(c.mvars, name)
+		}
+	}
+	if len(gone) == 0 {
+		return
+	}
+	c.mirror.removeRefsTo(gone)
+	// The last one first: it is among the last of the namespace.
+	for _, nid := range slices.Backward(c.nodes) {
+		if gone[nid.String()] {
+			_ = m.ns.DeleteNode(nid)
+		}
+	}
+	c.nodes = slices.DeleteFunc(c.nodes, func(nid *ua.NodeID) bool { return gone[nid.String()] })
+}
+
 // pubsubHandler is the body of a configuration Method of the Object obj.
 type pubsubHandler = func(ctx context.Context, obj *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode)
 
-// method wraps a configuration method: authorisation, then the call.
+// method wraps a configuration method: authorisation, then the call. A call
+// without a Session, such as that of a PubSub Action, has no rights to what it
+// configures.
 func (m *pubsubModel) method(name string, f pubsubHandler) MethodHandler {
 	return func(ctx context.Context, obj, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		caller, ok := MethodCallerFromContext(ctx)
+		if !ok || caller.SessionID == nil {
+			return nil, ua.StatusBadUserAccessDenied
+		}
 		if a := m.s.cfg.pubsubAuth; a != nil {
-			caller, _ := MethodCallerFromContext(ctx)
 			if sc := a(ctx, caller, name); sc != ua.StatusOK {
 				return nil, sc
 			}

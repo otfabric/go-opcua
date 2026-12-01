@@ -133,7 +133,7 @@ func TestReaderKeysExpired(t *testing.T) {
 	sub.lock()
 	gen := c.gen
 	sub.processDSM(c.rgs[0].readers[0], &message.NetworkMessage{Type: message.NetworkMessageDataSet},
-		&message.DataSetMessage{DataSetWriterID: 1, Type: message.DataSetMessageKeepAlive, Valid: true}, encUADP, time.Now())
+		&message.DataSetMessage{DataSetWriterID: 1, Type: message.DataSetMessageKeepAlive, Valid: true}, encUADP, time.Now(), new(maxAbsentFields))
 	st2 := c.rgs[0].readers[0].state
 	sub.unlock()
 	require.Equal(t, ua.PubSubStateOperational, st2)
@@ -181,7 +181,7 @@ func TestNonceTrackerKeepsExpiredToken(t *testing.T) {
 	t.Parallel()
 	var clock atomic.Int64
 	ring, end := expiringRing(t, &clock)
-	tr := newNonceTracker()
+	tr := newNonceTracker(nil)
 	key := nonceKey{kind: nonceDataSet, token: 3}
 	now := time.Unix(1000, 0)
 	require.True(t, tr.accept(key, ring, 5, 0, now))

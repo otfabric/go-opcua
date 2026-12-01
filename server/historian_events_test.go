@@ -380,3 +380,23 @@ func TestHistorianEvents_Concurrent(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+// TestHistorianEvents_ContinuationCount: a continued read returns no more
+// events than it asks for, and than the first one did.
+func TestHistorianEvents_ContinuationCount(t *testing.T) {
+	h, n := eventHistorian(t, 10)
+	read := func(count uint32, cp []byte) ([]*HistoricalEvent, []byte) {
+		t.Helper()
+		events, next, st := h.ReadEvents(n, evAt(0), evAt(100), count, nil, cp)
+		require.Equal(t, ua.StatusOK, st)
+		return events, next
+	}
+	events, cp := read(4, nil)
+	require.Len(t, events, 4)
+	events, cp = read(1, cp)
+	require.Len(t, events, 1)
+	events, cp = read(0, cp)
+	require.Len(t, events, 1)
+	events, _ = read(9, cp)
+	require.Len(t, events, 1)
+}

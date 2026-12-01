@@ -45,13 +45,22 @@ func TestNonceCounterResetsOnTokenChange(t *testing.T) {
 	require.Equal(t, uint32(3), n.next(7))
 	require.Equal(t, uint32(1), n.next(8), "a new SecurityTokenId starts the sequence at 1")
 	require.Equal(t, uint32(2), n.next(8))
+	require.Equal(t, uint32(4), n.next(7), "a token that is used again goes on")
+	require.Equal(t, uint32(3), n.next(8))
+	for tok := uint32(100); tok < 100+maxNonceTokens-1; tok++ {
+		require.Equal(t, uint32(1), n.next(tok))
+	}
+	require.Len(t, n.tokens, maxNonceTokens)
+	require.Equal(t, uint32(4), n.next(8), "used after 7")
+	require.Equal(t, uint32(1), n.next(7))
+	require.Len(t, n.tokens, maxNonceTokens)
 
 	// Through the encoder: the MessageNonce of a writer group's messages
 	// counts per token of the keys they are secured with.
 	var clock atomic.Int64
 	clock.Store(time.Unix(1000, 0).UnixNano())
 	ring := rotatingRing(t, &clock, time.Minute)
-	g := &writerGroup{seqs: &groupSequences{}}
+	g := &writerGroup{nonces: &nonceCounter{}}
 	opts := &uadp.EncodeOptions{SecurityMode: ua.MessageSecurityModeSign, Keys: ring, NextNonceSequenceForToken: g.nextNonce}
 	nm := msg(message.DataSetMessageKeyFrame, 1, 1)
 	nonceOf := func() (uint32, uint32) {
@@ -87,7 +96,7 @@ func TestNonceTrackerSequenceRules(t *testing.T) {
 	var clock atomic.Int64
 	clock.Store(time.Unix(1000, 0).UnixNano())
 	ring := rotatingRing(t, &clock, time.Minute)
-	tr := newNonceTracker()
+	tr := newNonceTracker(nil)
 	now := time.Unix(1000, 0)
 	k := nonceKey{kind: nonceDataSet, sender: "7", token: 1, group: "sg"}
 
@@ -137,11 +146,14 @@ func TestNonceTrackerSequenceRules(t *testing.T) {
 	}
 
 	// The records are bounded.
-	tr2 := newNonceTracker()
+	tr2 := newNonceTracker(nil)
 	for i := range maxNonceRecords + 10 {
 		require.True(t, tr2.accept(nonceKey{kind: nonceDataSet, corr: string(rune(i)), token: 3}, ring, 1, 0, now.Add(time.Duration(i))))
 	}
 	require.Equal(t, maxNonceRecords, tr2.len())
+	require.Len(t, tr2.senders, maxNonceRecords)
+	require.True(t, tr2.accept(nonceKey{kind: nonceDataSet, corr: string(rune(9)), token: 3}, ring, 1, 0, now), "the first records made room")
+	require.False(t, tr2.accept(nonceKey{kind: nonceDataSet, corr: string(rune(100)), token: 3}, ring, 1, 0, now))
 
 	// A nil tracker, and messages of other policies, are not checked.
 	var nilTracker *nonceTracker

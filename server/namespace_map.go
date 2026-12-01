@@ -177,8 +177,9 @@ func (ns *MapNamespace) Browse(bd *ua.BrowseDescription) *ua.BrowseResult {
 		return &ua.BrowseResult{StatusCode: ua.StatusBadNodeIDUnknown}
 	}
 	refs := make([]*ua.ReferenceDescription, 0, len(all))
+	filter := refFilter{srv: ns.srv, desc: bd}
 	for _, r := range all {
-		if suitableRef(ns.srv, bd, r) {
+		if filter.suitable(r) {
 			refs = append(refs, applyBrowseResultMask(r, bd.ResultMask))
 		}
 	}

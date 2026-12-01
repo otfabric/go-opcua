@@ -5,7 +5,6 @@ package uadp
 import (
 	"fmt"
 
-	"github.com/otfabric/go-opcua/internal/nsindex"
 	"github.com/otfabric/go-opcua/pubsub/message"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -15,6 +14,8 @@ type decoder struct {
 	// decoded values (ByteStrings, Guids) may alias it.
 	b    []byte
 	opts *DecodeOptions
+	// types are opts.RawDataTypes or those of this message.
+	types *RawDataTypes
 	// pos is the position of the DataSetMessage that is decoded, nil
 	// unless the receiver gave the positions (DecodeOptions.Layout).
 	pos *MessagePosition
@@ -349,18 +350,24 @@ func (d *decoder) decodeDataSetMessage(nm *message.NetworkMessage, m *message.Da
 	if m.FieldEncoding == message.FieldEncodingRawData || d.opts.MetaData != nil || d.pos != nil {
 		md = d.metaData(nm, m)
 	}
-	ns := receivedNamespaces(md, d.opts.NamespaceArray)
+	if d.types == nil {
+		if d.types = d.opts.RawDataTypes; d.types == nil {
+			d.types = NewRawDataTypes()
+		}
+	}
+	rt := d.types.of(md, d.opts.NamespaceArray)
+	ns := rt.ns
 	if ns != nil {
 		b.KeepForeignTypes()
 	}
 	var err error
 	switch m.Type {
 	case message.DataSetMessageKeyFrame, message.DataSetMessageEvent:
-		err = decodeKeyFrame(b, m, md, ns)
+		err = decodeKeyFrame(b, m, rt)
 	case message.DataSetMessageDeltaFrame:
-		err = decodeDeltaFrame(b, m, md, ns)
+		err = decodeDeltaFrame(b, m, rt)
 	case message.DataSetMessageActionRequest, message.DataSetMessageActionResponse:
-		err = decodeAction(b, m, md, ns)
+		err = decodeAction(b, m, rt)
 	default: // keep-alive: no payload
 	}
 	if err == nil {
@@ -379,7 +386,8 @@ func (d *decoder) decodeDataSetMessage(nm *message.NetworkMessage, m *message.Da
 	return nil
 }
 
-func decodeKeyFrame(b *ua.Buffer, m *message.DataSetMessage, md *ua.DataSetMetaDataType, ns *nsindex.Map) error {
+func decodeKeyFrame(b *ua.Buffer, m *message.DataSetMessage, rt *rawTypes) error {
+	md := rt.md
 	if m.FieldEncoding == message.FieldEncodingRawData {
 		// No FieldCount: the fields are those of the DataSetMetaData.
 		// Nothing after the header is a heartbeat.
@@ -389,14 +397,13 @@ func decodeKeyFrame(b *ua.Buffer, m *message.DataSetMessage, md *ua.DataSetMetaD
 		if md == nil {
 			return ErrNoMetaData
 		}
-		rt := newRawTypes(md, ns)
-		m.Fields = make([]*message.Field, len(md.Fields))
+		m.Fields = make([]*message.Field, 0, min(len(md.Fields), b.Len()))
 		for i := range md.Fields {
 			v, err := rt.readRawField(b, i)
 			if err != nil {
 				return err
 			}
-			m.Fields[i] = &message.Field{Index: uint16(i), Value: &ua.DataValue{EncodingMask: ua.DataValueValue, Value: v}}
+			m.Fields = append(m.Fields, &message.Field{Index: uint16(i), Value: &ua.DataValue{EncodingMask: ua.DataValueValue, Value: v}})
 		}
 		return nil
 	}
@@ -419,7 +426,8 @@ func decodeKeyFrame(b *ua.Buffer, m *message.DataSetMessage, md *ua.DataSetMetaD
 	return nil
 }
 
-func decodeDeltaFrame(b *ua.Buffer, m *message.DataSetMessage, md *ua.DataSetMetaDataType, ns *nsindex.Map) error {
+func decodeDeltaFrame(b *ua.Buffer, m *message.DataSetMessage, rt *rawTypes) error {
+	md := rt.md
 	n := int(b.ReadUint16())
 	if b.Error() != nil {
 		return malformed("truncated field count")
@@ -431,7 +439,6 @@ func decodeDeltaFrame(b *ua.Buffer, m *message.DataSetMessage, md *ua.DataSetMet
 	if m.FieldEncoding == message.FieldEncodingRawData && md == nil {
 		return ErrNoMetaData
 	}
-	rt := newRawTypes(md, ns)
 	m.Fields = make([]*message.Field, n)
 	for i := range m.Fields {
 		idx := b.ReadUint16()

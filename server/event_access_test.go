@@ -75,7 +75,7 @@ func TestEventAccess_ReceiveEvents(t *testing.T) {
 				want = 0 // that of the AuditEventType
 			}
 			emit(c.eventType, c.source, audit)
-			evs, sent, _ := f.sub.takeEvents(0, true)
+			evs, sent, _ := f.sub.takeAll()
 			require.Len(t, evs, want, "%s audit=%v", name, audit)
 			require.Len(t, sent, want, name)
 		}
@@ -86,14 +86,14 @@ func TestEventAccess_ReceiveEvents(t *testing.T) {
 	source := f.srv.Node(openSource)
 	emit(openType, openSource, false)
 	emit(openType, plain, false)
-	evs, sent, _ := f.sub.takeEvents(0, true)
+	evs, sent, _ := f.sub.takeAll()
 	require.Len(t, evs, 2)
 	f.sub.storeSentMessage(&ua.NotificationMessage{SequenceNumber: 1}, sent)
 	require.NotNil(t, f.sub.resendable(1))
 	emit(openType, openSource, false)
 	emit(openType, plain, false)
 	source.rolePermissions = perms(all)
-	evs, sent, _ = f.sub.takeEvents(0, true)
+	evs, sent, _ = f.sub.takeAll()
 	require.Len(t, evs, 1)
 	require.Len(t, sent, 1)
 	f.srv.diag.subCounters(f.sub.ID)
@@ -104,11 +104,11 @@ func TestEventAccess_ReceiveEvents(t *testing.T) {
 	source.rolePermissions = perms(all | ua.PermissionTypeReceiveEvents)
 	emit(openType, openSource, false)
 	f.sub.Session.setRoles([]*ua.NodeID{ua.RoleObserver.NodeID()})
-	evs, _, _ = f.sub.takeEvents(0, true)
+	evs, _, _ = f.sub.takeAll()
 	require.Empty(t, evs)
 	f.sub.Session.setRoles(operator)
 	emit(openType, openSource, false)
-	evs, _, _ = f.sub.takeEvents(0, true)
+	evs, _, _ = f.sub.takeAll()
 	require.Len(t, evs, 1)
 }
 
@@ -125,8 +125,8 @@ func TestEventAccess_Restrictions(t *testing.T) {
 		server.mu.Unlock()
 	}
 	emit := func() int {
-		f.srv.deliverToItem(item, &BaseEvent{EventType: ua.NewNumericNodeID(0, id.BaseEventType)}, false, false)
-		evs, _, _ := f.sub.takeEvents(0, true)
+		f.srv.deliverToItem(item, &BaseEvent{EventType: ua.NewNumericNodeID(0, id.BaseEventType)}, false, false, &filterBudget{})
+		evs, _, _ := f.sub.takeAll()
 		return len(evs)
 	}
 	require.Equal(t, 1, emit())
@@ -140,9 +140,9 @@ func TestEventAccess_Restrictions(t *testing.T) {
 	require.Equal(t, 1, emit())
 
 	// An event queued before the node was restricted.
-	f.srv.deliverToItem(item, &BaseEvent{EventType: ua.NewNumericNodeID(0, id.BaseEventType)}, false, false)
+	f.srv.deliverToItem(item, &BaseEvent{EventType: ua.NewNumericNodeID(0, id.BaseEventType)}, false, false, &filterBudget{})
 	restrict(ua.AccessRestrictionTypeEncryptionRequired)
-	evs, _, _ := f.sub.takeEvents(0, true)
+	evs, _, _ := f.sub.takeAll()
 	require.Empty(t, evs)
 }
 
@@ -168,10 +168,10 @@ func TestEventAccess_TypeAndSourceRestrictions(t *testing.T) {
 		require.NoError(t, n.SetAttribute(ua.AttributeIDAccessRestrictions, DataValueFromValue(uint16(ar))))
 	}
 	emit := func(eventType, sourceNode *ua.NodeID) {
-		f.srv.deliverToItem(item, &BaseEvent{EventType: eventType, SourceNode: sourceNode}, false, false)
+		f.srv.deliverToItem(item, &BaseEvent{EventType: eventType, SourceNode: sourceNode}, false, false, &filterBudget{})
 	}
 	taken := func() int {
-		evs, _, _ := f.sub.takeEvents(0, true)
+		evs, _, _ := f.sub.takeAll()
 		return len(evs)
 	}
 	receives := func(mode ua.MessageSecurityMode, eventType, sourceNode *ua.NodeID) bool {
@@ -225,7 +225,7 @@ func TestEventAccess_TypeAndSourceRestrictions(t *testing.T) {
 	} {
 		over(encrypted)
 		emit(typ.ID(), source.ID())
-		evs, sent, _ := f.sub.takeEvents(0, true)
+		evs, sent, _ := f.sub.takeAll()
 		require.Len(t, evs, 1)
 		f.sub.storeSentMessage(&ua.NotificationMessage{SequenceNumber: seq}, sent)
 		require.NotNil(t, f.sub.resendable(seq))
@@ -256,8 +256,8 @@ func (a *sourceSwitch) CheckReceiveEventsFrom(_ context.Context, _ *Session, _, 
 func TestEventAccess_Controllers(t *testing.T) {
 	f, ac, item := eventAccessFixture(t)
 	receives := func(audit bool) bool {
-		f.srv.deliverToItem(item, &BaseEvent{EventType: ua.NewNumericNodeID(0, id.BaseEventType), SourceNode: f.node("rw_int32"), audit: audit}, false, false)
-		evs, _, _ := f.sub.takeEvents(0, true)
+		f.srv.deliverToItem(item, &BaseEvent{EventType: ua.NewNumericNodeID(0, id.BaseEventType), SourceNode: f.node("rw_int32"), audit: audit}, false, false, &filterBudget{})
+		evs, _, _ := f.sub.takeAll()
 		return len(evs) == 1
 	}
 	require.False(t, receives(true), "the RolePermissions of an audit EventType")

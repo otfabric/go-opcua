@@ -31,7 +31,7 @@ func TestBrowseMalformedReferences(t *testing.T) {
 	class := Attributes{ua.AttributeIDNodeClass: DataValueFromValue(uint32(ua.NodeClassReferenceType))}
 	ns.AddNode(NewNode(typ, class, refs(hasSubtype), nil))
 	require.Len(t, getSubRefs(srv, typ), 1)
-	require.True(t, suitableRefType(srv, typ, subtype, true))
+	require.True(t, (&refFilter{srv: srv, desc: &ua.BrowseDescription{ReferenceTypeID: typ, IncludeSubtypes: true}}).suitableType(subtype))
 
 	n := ns.AddNode(NewNode(ua.NewNumericNodeID(ns.ID(), 3), nil, refs(subtype), nil))
 	res := ns.Browse(&ua.BrowseDescription{NodeID: n.ID(), ReferenceTypeID: typ, IncludeSubtypes: true, ResultMask: uint32(ua.BrowseResultMaskAll)})

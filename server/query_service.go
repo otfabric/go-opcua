@@ -81,11 +81,13 @@ type queryScope struct {
 	// "only data defined by the View is returned" (Part 4 B.2.2).
 	view  *viewContent
 	views *views
+	// like keeps the patterns of the filter.
+	like *likePatterns
 }
 
 // queryScope returns the scope of a query of a request.
 func (s *Server) queryScope(ctx context.Context, sc *uasc.SecureChannel, sess *session) *queryScope {
-	return &queryScope{ctx: ctx, sess: sess, sc: sc, views: s.viewsOf(ctx, sc, sess)}
+	return &queryScope{ctx: ctx, sess: sess, sc: sc, views: s.viewsOf(ctx, sc, sess), like: &likePatterns{}}
 }
 
 // QueryFirst implements the OPC UA QueryFirst service.

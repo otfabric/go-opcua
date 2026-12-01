@@ -98,6 +98,15 @@ func (c *Condition) registerMethods() {
 				c.handle(obj, m.method, m.method.NodeID(0), h)
 				c.handle(obj, m.method, ua.NewNumericNodeID(0, m.inst), h)
 			}
+			// They act on the ShelvingState, whose rights and those of its
+			// Method decide as well.
+			own := callTarget{c.shelvingID, m.method.NodeID(0)}
+			c.srv.alarms.mu.Lock()
+			for _, key := range []string{methodKey(c.shelvingID, ua.NewNumericNodeID(0, m.inst)),
+				methodKey(c.id, ua.NewNumericNodeID(0, m.inst)), methodKey(c.id, m.method.NodeID(0))} {
+				c.srv.alarms.callTargets[key] = own
+			}
+			c.srv.alarms.mu.Unlock()
 		}
 	}
 }
@@ -114,6 +123,7 @@ func (c *Condition) serve(m *uamethod.Method, h MethodHandler) {
 // handle registers the handler h of the Method method, with the contract m,
 // of the Object obj, until the condition is removed.
 func (c *Condition) handle(obj *ua.NodeID, m *uamethod.Method, method *ua.NodeID, h MethodHandler) {
+	h = commentLimited(h)
 	c.srv.RegisterSerialMethod(obj, method, c.audited(m, h))
 	if len(m.Events) > 0 {
 		c.srv.AuditRefusedCalls(obj, method, func(ctx context.Context, _, methodID *ua.NodeID, args []*ua.Variant, sc ua.StatusCode) {
@@ -121,6 +131,29 @@ func (c *Condition) handle(obj *ua.NodeID, m *uamethod.Method, method *ua.NodeID
 		})
 	}
 	c.methods = append(c.methods, [2]*ua.NodeID{obj, method})
+}
+
+// maxCommentBytes bounds the Comment of a Method, the LocaleId included: the
+// condition keeps it, and each event of the condition has it. It is a limit of
+// this library.
+const maxCommentBytes = 64 << 10
+
+// commentLimited is h for calls whose Comment is not longer than
+// maxCommentBytes.
+func commentLimited(h MethodHandler) MethodHandler {
+	return func(ctx context.Context, object, method *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		results := make([]ua.StatusCode, len(args))
+		refuse := false
+		for i, a := range args {
+			if t := a.LocalizedText(); t != nil && len(t.Text)+len(t.Locale) > maxCommentBytes {
+				results[i], refuse = ua.StatusBadOutOfRange, true
+			}
+		}
+		if refuse {
+			return nil, InvalidArguments(ctx, results)
+		}
+		return h(ctx, object, method, args)
+	}
 }
 
 // eventArguments are the arguments of Acknowledge, Confirm and AddComment.
@@ -450,6 +483,8 @@ type refreshCondition struct {
 // was not called in the context of the Session that owns the Subscription",
 // Tables 19 and 22), a subscription without event items Bad_NothingToDo
 // (Table 19).
+//
+// The filters of the items are evaluated without the lock of the request.
 func (s *Server) conditionRefresh(ctx context.Context, subID, itemID uint32, one bool) ua.StatusCode {
 	if s.monitoredItems() == nil || s.SubscriptionService == nil {
 		return ua.StatusBadSubscriptionIDInvalid
@@ -504,46 +539,66 @@ func (s *Server) conditionRefresh(ctx context.Context, subID, itemID uint32, one
 		s.alarms.mu.Unlock()
 	}()
 
+	outside(ctx, func(context.Context) { s.refresh(targets) })
+	return ua.StatusOK
+}
+
+// refresh delivers the events of a ConditionRefresh to targets.
+func (s *Server) refresh(targets []refreshTarget) {
 	var conds []refreshCondition
 	for _, c := range s.alarms.list() {
 		conds = append(conds, refreshCondition{c, c.targets()})
 	}
 	start := s.refreshEvent(id.RefreshStartEventType, "ConditionRefresh start")
-	for _, t := range targets {
-		s.deliverToItem(t.item, start, true, true)
+	s.refreshItems(targets, start, true)
+	for _, c := range conds {
+		var items []refreshTarget
+		for _, t := range targets {
+			if slices.ContainsFunc(c.targets, t.node.Equal) {
+				items = append(items, t)
+			}
+		}
+		s.refreshFrom(c.Condition, items)
 	}
-	for _, t := range targets {
-		for _, c := range conds {
-			if !slices.ContainsFunc(c.targets, t.node.Equal) {
-				continue
-			}
-			// The condition and then its retained branches (Part 9
-			// §5.5.7).
-			c.emitMu.Lock()
-			c.mu.RLock()
-			var evs []*BaseEvent
-			if !c.st.removed {
-				if c.retainLocked() {
-					evs = append(evs, c.eventLocked())
-				}
-				for _, b := range c.branches {
-					if c.retainOfLocked(b) {
-						evs = append(evs, c.eventOfLocked(b))
-					}
-				}
-			}
-			c.mu.RUnlock()
-			for _, ev := range evs {
-				s.deliverToItem(t.item, ev, false, true)
-			}
-			c.emitMu.Unlock()
+	s.refreshItems(targets, s.refreshEvent(id.RefreshEndEventType, "ConditionRefresh end"), true)
+}
+
+// refreshFrom delivers the retained states of the condition and then of its
+// branches (Part 9 §5.5.7) to items.
+func (s *Server) refreshFrom(c *Condition, items []refreshTarget) {
+	c.emitMu.Lock()
+	defer c.emitMu.Unlock()
+	for _, ev := range c.retainedEvents() {
+		s.refreshItems(items, ev, false)
+	}
+}
+
+// refreshItems delivers the event ev of a ConditionRefresh to items.
+func (s *Server) refreshItems(items []refreshTarget, ev *BaseEvent, bypassWhere bool) {
+	budget := &filterBudget{}
+	for _, t := range items {
+		s.deliverToItem(t.item, ev, bypassWhere, true, budget)
+	}
+}
+
+// retainedEvents returns the events of the condition and of its branches that
+// a ConditionRefresh reports.
+func (c *Condition) retainedEvents() []*BaseEvent {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if c.st.removed {
+		return nil
+	}
+	var evs []*BaseEvent
+	if c.retainLocked() {
+		evs = append(evs, c.eventLocked())
+	}
+	for _, b := range c.branches {
+		if c.retainOfLocked(b) {
+			evs = append(evs, c.eventOfLocked(b))
 		}
 	}
-	end := s.refreshEvent(id.RefreshEndEventType, "ConditionRefresh end")
-	for _, t := range targets {
-		s.deliverToItem(t.item, end, true, true)
-	}
-	return ua.StatusOK
+	return evs
 }
 
 // refreshEvent is a RefreshStartEvent or RefreshEndEvent (Part 9 §5.11.2,

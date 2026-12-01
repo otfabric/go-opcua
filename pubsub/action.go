@@ -394,6 +394,9 @@ type actionState struct {
 	exchanges map[exchangeKey]*exchange
 	tombs     map[exchangeKey]*exchange
 	bucket    tokenBucket
+	// responses wait to be sent, by a goroutine while sending is set.
+	responses []*actionSend
+	sending   bool
 	// Requestor: the pending calls and the response topics they listen
 	// on ("" for the address of a datagram connection), counted.
 	calls  map[callKey]*actionCall
@@ -649,8 +652,9 @@ func (p *PubSub) receiveAction(c *connection, gen uint64, enc encoding, m *trans
 	// unknown is set for a request to this PublisherId for none of its
 	// running Action writers: it is rejected (counted, not answered).
 	unknown := false
-	opts := &decodeOptions{}
+	opts := &decodeOptions{Indexes: c.indexes}
 	opts.DecodeOptions = uadp.DecodeOptions{
+		RawDataTypes: c.rawTypes,
 		Accept: func(h *message.NetworkMessage) bool {
 			found := false
 			forUs(h, func(ua.MessageSecurityMode, string) { found = true })
@@ -703,7 +707,7 @@ func (p *PubSub) receiveAction(c *connection, gen uint64, enc encoding, m *trans
 	if err == nil && nm.Chunk != nil {
 		// A chunk of a request or response (§7.2.4.4.4), verified on its
 		// own: the message is handled once its chunks are complete.
-		if nm, err = p.reassemble(c, gen, reasm, cd, nm, opts, time.Now()); nm == nil && err == nil {
+		if nm, err = p.reassemble(c, gen, reasm, cd, nm, keyGroup, opts, time.Now()); nm == nil && err == nil {
 			return
 		}
 	}
@@ -750,10 +754,11 @@ func securedFor(want ua.MessageSecurityMode, groupID string, got ua.MessageSecur
 // exchangeKey identifies a request at the Responder (Part 14 §6.2.11.2.2:
 // the RequestId is unique within a RequestorId and CorrelationData).
 type exchangeKey struct {
-	requestor string
-	corr      string
-	reqID     uint16
-	dswid     uint16
+	requestor  string
+	requestorT message.PublisherIDType
+	corr       string
+	reqID      uint16
+	dswid      uint16
 }
 
 // replyTo is where and how a Responder answers a request.
@@ -819,16 +824,16 @@ type actionSend struct {
 // actionRequests handles a received ActionRequest NetworkMessage.
 func (p *PubSub) actionRequests(c *connection, gen uint64, enc encoding, nm *message.NetworkMessage, m *transport.Message, auth brokerAuth, got ua.MessageSecurityMode, keyGroup string) {
 	now := time.Now()
-	var sends []*actionSend
 	p.lock()
+	defer p.unlock()
 	if c.gen != gen || !c.hasPub || !samePublisher(nm.PublisherID, c.pubID, enc) {
-		p.unlock()
 		return
 	}
 	c.act.init()
-	requestor := ""
+	var requestor string
+	var requestorT message.PublisherIDType
 	if r := nm.Action.RequestorID; r != nil {
-		requestor = r.String()
+		requestor, requestorT = publisherKey(*r)
 	}
 	for _, dsm := range nm.Messages {
 		if !dsm.Valid {
@@ -843,15 +848,67 @@ func (p *PubSub) actionRequests(c *connection, gen uint64, enc encoding, nm *mes
 			continue
 		}
 		w.ctr.ActionRequestsReceived++
-		key := exchangeKey{requestor: requestor, corr: string(nm.Action.CorrelationData), reqID: dsm.RequestID, dswid: dsm.DataSetWriterID}
+		key := exchangeKey{requestor: requestor, requestorT: requestorT, corr: string(nm.Action.CorrelationData), reqID: dsm.RequestID, dswid: dsm.DataSetWriterID}
 		if s := p.actionRequestLocked(c, gen, enc, w, key, nm, dsm, m, now); s != nil {
-			sends = append(sends, s)
+			p.queueResponse(c, gen, s)
 		}
 	}
-	p.unlock()
-	for _, s := range sends {
-		_ = p.sendAction(s)
+}
+
+// maxActionResponses bounds the responses of a connection that wait to be sent: a
+// response above it is dropped, and its request is answered when it is repeated. It
+// is a limit of this library.
+const maxActionResponses = 256
+
+// queueResponse has a goroutine of the connection send s: the broker acknowledges
+// it, and the goroutine that receives a request may be the one that reads the
+// acknowledgement. p.mu is held.
+func (p *PubSub) queueResponse(c *connection, gen uint64, s *actionSend) {
+	if len(c.act.responses) >= maxActionResponses {
+		p.actionSendFailed(s, errActionResponses)
+		return
 	}
+	c.act.responses = append(c.act.responses, s)
+	if c.act.sending {
+		return
+	}
+	c.act.sending = true
+	p.wg.Add(1)
+	go func() {
+		defer p.wg.Done()
+		for {
+			p.lock()
+			if c.gen != gen {
+				p.unlock()
+				return
+			}
+			if len(c.act.responses) == 0 {
+				c.act.sending = false
+				p.unlock()
+				return
+			}
+			s := c.act.responses[0]
+			c.act.responses[0] = nil
+			c.act.responses = c.act.responses[1:]
+			p.unlock()
+			_ = p.sendAction(s)
+		}
+	}()
+}
+
+// errActionResponses is the error of a response that is not sent.
+var errActionResponses = fmt.Errorf("pubsub: more than %d Action responses wait to be sent", maxActionResponses)
+
+// actionSendFailed counts an action message that was not sent. p.mu is held.
+func (p *PubSub) actionSendFailed(s *actionSend, err error) {
+	p.log.Debug("pubsub: action message not sent", "connection", s.c.name, "type", s.msgType, "error", err)
+	if s.msgType != transport.MessageTypeActionResponse {
+		s.c.ctr.SendErrors++
+		return
+	}
+	s.g.ctr.SendErrors++
+	s.g.err = err
+	p.count(&s.g.base, CounterFailedTransmissions, 1)
 }
 
 func hasActionTarget(a *ua.PublishedActionDataType, id uint16) bool {
@@ -1358,7 +1415,7 @@ func (p *PubSub) encodeAction(s *actionSend, maxSize int) ([][]byte, error) {
 		if s.g != nil {
 			opts.NextNonceSequenceForToken = s.g.nextNonce
 		} else {
-			opts.NextNonceSequenceForToken = p.actNonces.next
+			opts.NextNonceSequenceForToken = p.actNonces.of(s.groupID).next
 		}
 	}
 	cd := p.codecs(s.enc)
@@ -1441,14 +1498,7 @@ func (p *PubSub) sendAction(s *actionSend) error {
 	}
 	resp := s.msgType == transport.MessageTypeActionResponse
 	if err != nil {
-		p.log.Debug("pubsub: action message not sent", "connection", s.c.name, "type", s.msgType, "error", err)
-		if resp {
-			s.g.ctr.SendErrors++
-			s.g.err = err
-			p.count(&s.g.base, CounterFailedTransmissions, 1)
-		} else {
-			s.c.ctr.SendErrors++
-		}
+		p.actionSendFailed(s, err)
 		return err
 	}
 	n := uint64(len(parts))
@@ -1671,7 +1721,7 @@ func (p *PubSub) CallAction(ctx context.Context, t ActionTarget, inputs []*ua.Va
 	p.reqSeq++
 	call := &actionCall{
 		key: callKey{corr: string(corr), reqID: p.reqSeq}, pub: responder, dswid: t.DataSetWriterID, target: t.ActionTargetID,
-		mode: mode, groupID: t.SecurityGroupID, md: t.ResponseMetaData,
+		mode: mode, groupID: t.SecurityGroupID, md: ownMetaData(t.ResponseMetaData),
 		ch: make(chan actionReply, actionReplyBuffer), gone: make(chan struct{}),
 	}
 	c.act.init()
@@ -1687,6 +1737,7 @@ func (p *PubSub) CallAction(ctx context.Context, t ActionTarget, inputs []*ua.Va
 			return
 		}
 		released = true
+		c.forget(call.md)
 		p.lock()
 		defer p.unlock()
 		if c.gen != gen {
@@ -1806,12 +1857,23 @@ func (p *PubSub) CallAction(ctx context.Context, t ActionTarget, inputs []*ua.Va
 	return res, nil
 }
 
+// ownMetaData returns a DataSetMetaData with the content of md and an address of
+// its own, by which the decoders know it.
+func ownMetaData(md *ua.DataSetMetaDataType) *ua.DataSetMetaDataType {
+	if md == nil {
+		return nil
+	}
+	cp := *md
+	return &cp
+}
+
 // acknowledge resends the Idle acknowledgement of a call every interval
 // until the Responder confirms it or the deadline passes, then releases the
 // call.
 func (p *PubSub) acknowledge(c *connection, gen uint64, call *actionCall, listen string, interval time.Duration, deadline time.Time, idle func(context.Context) *actionSend) {
 	defer p.wg.Done()
 	defer func() {
+		c.forget(call.md)
 		p.lock()
 		defer p.unlock()
 		if c.gen != gen {

@@ -514,7 +514,20 @@ func (t *target) children(ctx context.Context, parent *ua.NodeID) ([]*ua.Referen
 	if sc := res.Results[0].StatusCode; sc != ua.StatusOK {
 		return nil, sc
 	}
+	if err := complete(res.Results[0], parent); err != nil {
+		return nil, err
+	}
 	return res.Results[0].References, nil
+}
+
+// complete returns an error when r, the result of a Browse of n, is not all of
+// it (OPC 10000-4 §5.9.2.2, continuationPoint): what is looked for may be among
+// the others, so that nothing is absent.
+func complete(r *ua.BrowseResult, n *ua.NodeID) error {
+	if len(r.ContinuationPoint) > 0 {
+		return fmt.Errorf("fxcm: the server does not return the references of %v in one response: %w", n, ua.StatusBadTooManyMatches)
+	}
+	return nil
 }
 
 // child returns the child of parent with the BrowseName (ns, name).

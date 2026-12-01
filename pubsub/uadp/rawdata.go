@@ -507,6 +507,10 @@ func (c *rawCopy) element(rf *rawField) error {
 		if body.ReadStruct(reflect.New(t.goType).Interface()); body.Error() != nil {
 			return malformed("RawData structure: %v", body.Error())
 		}
+		if body.Pos() == 0 {
+			// The bytes left bound the elements of an array.
+			return unsupported("RawData structure without content")
+		}
 		c.out.Write(c.in.ReadN(body.Pos()))
 		return nil
 	}

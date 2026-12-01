@@ -96,13 +96,18 @@ func MustVariant(v interface{}) *Variant {
 	return va
 }
 
+// EncodingMask returns the encoding mask; that of a nil Variant is the one of
+// a null Variant.
 func (m *Variant) EncodingMask() byte {
+	if m == nil {
+		return 0
+	}
 	return m.mask
 }
 
 // Type returns the type id of the value.
 func (m *Variant) Type() TypeID {
-	return TypeID(m.mask & 0x3f)
+	return TypeID(m.EncodingMask() & 0x3f)
 }
 
 func (m *Variant) setType(t TypeID) {
@@ -111,37 +116,47 @@ func (m *Variant) setType(t TypeID) {
 
 // Has returns whether given encoding mask bits are set.
 func (m *Variant) Has(mask byte) bool {
-	return m.mask&mask == mask
+	return m.EncodingMask()&mask == mask
 }
 
 // IsArray returns true if the variant value is an array (one- or multi-dimensional).
 func (m *Variant) IsArray() bool {
-	return m != nil && m.Has(VariantArrayValues)
+	return m.Has(VariantArrayValues)
 }
 
 // ArrayLength returns the total number of elements for one and multi-dimensional
 // array values.
 func (m *Variant) ArrayLength() int32 {
+	if m == nil {
+		return 0
+	}
 	return m.arrayLength
 }
 
 // ArrayDimensions returns the dimensions of multi-dimensional arrays.
 func (m *Variant) ArrayDimensions() []int32 {
+	if m == nil {
+		return nil
+	}
 	return m.arrayDimensions
 }
 
-// Value returns the value.
+// Value returns the value, nil for a nil Variant, as a DataValue without a
+// value has it.
 func (m *Variant) Value() interface{} {
+	if m == nil {
+		return nil
+	}
 	return m.value
 }
 
 // VariantAs returns the variant value as the given type.
 // It returns an error if the value cannot be converted to the requested type.
 func VariantAs[T any](v *Variant) (T, error) {
-	val, ok := v.value.(T)
+	val, ok := v.Value().(T)
 	if !ok {
 		var zero T
-		return zero, fmt.Errorf("%w: got %T, want %T", errors.ErrUnsupportedType, v.value, zero)
+		return zero, fmt.Errorf("%w: got %T, want %T", errors.ErrUnsupportedType, v.Value(), zero)
 	}
 	return val, nil
 }
@@ -627,7 +642,7 @@ func (m *Variant) String() string {
 
 // formatValue formats a single or array variant value.
 func (m *Variant) formatValue() string {
-	if m.value == nil || m.Type() == TypeIDNull {
+	if m.Value() == nil || m.Type() == TypeIDNull {
 		return "null"
 	}
 
@@ -754,261 +769,129 @@ func (m *Variant) formatArray() string {
 	return "[" + strings.Join(parts, ", ") + "]"
 }
 
+// scalarOf returns the value of m if it is a scalar of the Go type T, else the
+// zero value: for another type, and for an array of any length, an empty and a
+// null one as well.
+func scalarOf[T any](m *Variant) T {
+	var zero T
+	if m.IsArray() {
+		return zero
+	}
+	if v, ok := m.Value().(T); ok {
+		return v
+	}
+	return zero
+}
+
 // Bool returns the boolean value if the type is Boolean.
 func (m *Variant) Bool() bool {
-	if m.ArrayLength() > 0 {
-		return false
-	}
-
-	switch m.Type() {
-	case TypeIDBoolean:
-		return m.value.(bool)
-	default:
-		return false
-	}
+	return scalarOf[bool](m)
 }
 
 // Float returns the float value if the type is one of the float types.
 func (m *Variant) Float() float64 {
-	if m.ArrayLength() > 0 {
-		return 0
+	if m.Type() == TypeIDFloat {
+		return float64(scalarOf[float32](m))
 	}
-
-	switch m.Type() {
-	case TypeIDFloat:
-		return float64(m.value.(float32))
-	case TypeIDDouble:
-		return m.value.(float64)
-	default:
-		return 0
-	}
+	return scalarOf[float64](m)
 }
 
 // Int returns the int value if the type is one of the int types.
 func (m *Variant) Int() int64 {
-	if m.ArrayLength() > 0 {
-		return 0
-	}
-
 	switch m.Type() {
 	case TypeIDSByte:
-		return int64(m.value.(int8))
+		return int64(scalarOf[int8](m))
 	case TypeIDInt16:
-		return int64(m.value.(int16))
+		return int64(scalarOf[int16](m))
 	case TypeIDInt32:
-		return int64(m.value.(int32))
-	case TypeIDInt64:
-		return m.value.(int64)
+		return int64(scalarOf[int32](m))
 	default:
-		return 0
+		return scalarOf[int64](m)
 	}
 }
 
 // Uint returns the uint value if the type is one of the uint types.
 func (m *Variant) Uint() uint64 {
-	if m.ArrayLength() > 0 {
-		return 0
-	}
-
 	switch m.Type() {
 	case TypeIDByte:
-		return uint64(m.value.(byte))
+		return uint64(scalarOf[byte](m))
 	case TypeIDUint16:
-		return uint64(m.value.(uint16))
+		return uint64(scalarOf[uint16](m))
 	case TypeIDUint32:
-		return uint64(m.value.(uint32))
-	case TypeIDUint64:
-		return m.value.(uint64)
+		return uint64(scalarOf[uint32](m))
 	default:
-		return 0
+		return scalarOf[uint64](m)
 	}
 }
 
 func (m *Variant) ByteArray() ByteArray {
-	if m.ArrayLength() == 0 {
+	if m.ArrayLength() == 0 || len(m.ArrayDimensions()) > 0 {
 		return nil
 	}
-	if len(m.ArrayDimensions()) > 0 {
-		return nil
-	}
-
-	switch m.Type() {
-	case TypeIDByte:
-		return m.value.(ByteArray)
-	default:
-		return nil
-	}
+	v, _ := m.Value().(ByteArray)
+	return v
 }
 
 func (m *Variant) ByteString() []byte {
-	if m.ArrayLength() > 0 {
-		return nil
-	}
-
-	switch m.Type() {
-	case TypeIDByteString:
-		return m.value.([]byte)
-	default:
-		return nil
-	}
+	return scalarOf[[]byte](m)
 }
 
 func (m *Variant) DataValue() *DataValue {
-	if m.ArrayLength() > 0 {
-		return nil
-	}
-
-	switch m.Type() {
-	case TypeIDDataValue:
-		return m.value.(*DataValue)
-	default:
-		return nil
-	}
+	return scalarOf[*DataValue](m)
 }
 
 func (m *Variant) DiagnosticInfo() *DiagnosticInfo {
-	if m.ArrayLength() > 0 {
-		return nil
-	}
-
-	switch m.Type() {
-	case TypeIDDiagnosticInfo:
-		return m.value.(*DiagnosticInfo)
-	default:
-		return nil
-	}
+	return scalarOf[*DiagnosticInfo](m)
 }
 
 func (m *Variant) ExpandedNodeID() *ExpandedNodeID {
-	if m.ArrayLength() > 0 {
-		return nil
-	}
-
-	switch m.Type() {
-	case TypeIDExpandedNodeID:
-		return m.value.(*ExpandedNodeID)
-	default:
-		return nil
-	}
+	return scalarOf[*ExpandedNodeID](m)
 }
 
 func (m *Variant) ExtensionObject() *ExtensionObject {
-	if m.ArrayLength() > 0 {
-		return nil
-	}
-
-	switch m.Type() {
-	case TypeIDExtensionObject:
-		return m.value.(*ExtensionObject)
-	default:
-		return nil
-	}
+	return scalarOf[*ExtensionObject](m)
 }
 
 func (m *Variant) GUID() *GUID {
-	if m.ArrayLength() > 0 {
-		return nil
-	}
-
-	switch m.Type() {
-	case TypeIDGUID:
-		return m.value.(*GUID)
-	default:
-		return nil
-	}
+	return scalarOf[*GUID](m)
 }
 
 func (m *Variant) LocalizedText() *LocalizedText {
-	if m.ArrayLength() > 0 {
-		return nil
-	}
-
-	switch m.Type() {
-	case TypeIDLocalizedText:
-		return m.value.(*LocalizedText)
-	default:
-		return nil
-	}
+	return scalarOf[*LocalizedText](m)
 }
 
 func (m *Variant) NodeID() *NodeID {
-	if m.ArrayLength() > 0 {
+	if m.Type() == TypeIDExpandedNodeID {
+		if e := scalarOf[*ExpandedNodeID](m); e != nil {
+			return e.NodeID
+		}
 		return nil
 	}
-
-	switch m.Type() {
-	case TypeIDNodeID:
-		return m.value.(*NodeID)
-	case TypeIDExpandedNodeID:
-		return m.value.(*ExpandedNodeID).NodeID
-	default:
-		return nil
-	}
+	return scalarOf[*NodeID](m)
 }
 
 func (m *Variant) QualifiedName() *QualifiedName {
-	if m.ArrayLength() > 0 {
-		return nil
-	}
-
-	switch m.Type() {
-	case TypeIDQualifiedName:
-		return m.value.(*QualifiedName)
-	default:
-		return nil
-	}
+	return scalarOf[*QualifiedName](m)
 }
 
 func (m *Variant) StatusCode() StatusCode {
-	if m.ArrayLength() > 0 {
+	if m.IsArray() || m.Type() != TypeIDStatusCode {
 		return StatusBadTypeMismatch
 	}
-
-	switch m.Type() {
-	case TypeIDStatusCode:
-		return m.value.(StatusCode)
-	default:
-		return StatusBadTypeMismatch
-	}
+	return scalarOf[StatusCode](m)
 }
 
 // Time returns the time value if the type is DateTime.
 func (m *Variant) Time() time.Time {
-	if m.ArrayLength() > 0 {
-		return time.Time{}
-	}
-
-	switch m.Type() {
-	case TypeIDDateTime:
-		return m.value.(time.Time)
-	default:
-		return time.Time{}
-	}
+	return scalarOf[time.Time](m)
 }
 
 func (m *Variant) Variant() *Variant {
-	if m.ArrayLength() > 0 {
-		return nil
-	}
-	switch m.Type() {
-	case TypeIDVariant:
-		return m.value.(*Variant)
-	default:
-		return nil
-	}
+	return scalarOf[*Variant](m)
 }
 
 func (m *Variant) XMLElement() XMLElement {
-	if m.ArrayLength() > 0 {
-		return ""
-	}
-
-	switch m.Type() {
-	case TypeIDXMLElement:
-		return m.value.(XMLElement)
-	default:
-		return ""
-	}
+	return scalarOf[XMLElement](m)
 }
 
 func isBuiltinType(v interface{}) bool {

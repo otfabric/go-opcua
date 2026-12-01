@@ -74,6 +74,7 @@ func (h *Historian) EnableEvents(notifier *ua.NodeID, maxEvents int) {
 		h.events = make(map[string]*eventHistory)
 	}
 	h.events[notifier.String()] = &eventHistory{maxSize: maxEvents}
+	delete(h.deleted, notifier.String())
 }
 
 // EventsEnabled reports whether the event history of notifier is kept.
@@ -127,7 +128,9 @@ func (h *Historian) insertEventLocked(eh *eventHistory, ev *HistoricalEvent) boo
 // startTime after endTime the events from startTime (inclusive) back to
 // endTime (exclusive), newest first; with equal times the events of that
 // Time. With only startTime the events from startTime on, oldest first;
-// with only endTime the events up to endTime (inclusive), newest first.
+// with only endTime the events up to endTime (inclusive), newest first. A
+// continued read returns at most the numValues of the first one, and no more
+// than its own.
 func (h *Historian) ReadEvents(notifier *ua.NodeID, startTime, endTime time.Time, numValues uint32, match func(*HistoricalEvent) bool, continuationPoint []byte) ([]*HistoricalEvent, []byte, ua.StatusCode) {
 	h.mu.Lock()
 	nodeKey := notifier.String()
@@ -145,7 +148,10 @@ func (h *Historian) ReadEvents(notifier *ua.NodeID, startTime, endTime time.Time
 			h.mu.Unlock()
 			return nil, nil, ua.StatusBadContinuationPointInvalid
 		}
-		startTime, endTime, numValues = cont.startTime, cont.endTime, cont.numValues
+		startTime, endTime = cont.startTime, cont.endTime
+		if n := cont.numValues; n > 0 && (numValues == 0 || n < numValues) {
+			numValues = n
+		}
 	}
 	eh, ok := h.events[nodeKey]
 	if !ok {

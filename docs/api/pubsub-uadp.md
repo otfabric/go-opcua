@@ -255,6 +255,11 @@ type DecodeOptions struct {
 	// the only DataSetMessage of a NetworkMessage and for action messages,
 	// Decode fails.
 	MessageError func(i int, dataSetWriterID uint16, err error)
+	// RawDataTypes, if set, keeps what the DataTypes of the DataSetMetaData
+	// of MetaData and Layout are resolved to for the next calls, which must
+	// not change them then. Without it they are resolved for each
+	// NetworkMessage.
+	RawDataTypes *RawDataTypes
 }
 ```
 
@@ -315,6 +320,32 @@ type MessagePosition struct {
 
 MessagePosition is the place of a DataSetMessage in a NetworkMessage without PayloadHeader, where "the Subscriber must know the number and size of DataSetMessages from the DataSetReader configuration" (Part 14 §7.2.4.4.2 Table 154).
 
+### type RawDataTypes
+
+```go
+type RawDataTypes struct {
+	// contains filtered or unexported fields
+}
+```
+
+RawDataTypes keeps what the DataTypes of the DataSetMetaData of RawData fields are resolved to, for DecodeOptions.RawDataTypes. It knows the DataSetMetaData by its address, and keeps it until [RawDataTypes.Forget](#func-rawdatatypes-forget) or until it makes room for others: those that are kept have a bounded number of fields, namespaces and DataTypes together. It is safe for concurrent use.
+
+#### func NewRawDataTypes
+
+```go
+func NewRawDataTypes() *RawDataTypes
+```
+
+NewRawDataTypes returns an empty RawDataTypes.
+
+#### func (RawDataTypes) Forget
+
+```go
+func (t *RawDataTypes) Forget(md *ua.DataSetMetaDataType)
+```
+
+Forget drops what is kept of a DataSetMetaData.
+
 ### type Reassembler
 
 ```go
@@ -325,7 +356,7 @@ type Reassembler struct {
 }
 ```
 
-Reassembler reassembles chunked NetworkMessages. Chunks are kept per PublisherId, WriterGroupId, DataSetWriterId, NetworkMessage type, security mode, SecurityTokenId and MessageSequenceNumber; the chunks of a message may arrive in any order and interleaved with those of other messages. Chunks that cannot belong to one message discard it: a chunk for a slot that holds other data, and, when the chunks carry the GroupHeader SequenceNumber or NetworkMessageNumber, numbers that neither are the same in every chunk nor advance by one per chunk. It is safe for concurrent use.
+Reassembler reassembles chunked NetworkMessages. Chunks are kept per PublisherId, WriterGroupId, DataSetWriterId, NetworkMessage type, security mode, SecurityGroup ([Reassembler.AddOfGroup](#func-reassembler-addofgroup)), SecurityTokenId and MessageSequenceNumber; the chunks of a message may arrive in any order and interleaved with those of other messages. Chunks that cannot belong to one message discard it: a chunk for a slot that holds other data, and, when the chunks carry the GroupHeader SequenceNumber or NetworkMessageNumber, numbers that neither are the same in every chunk nor advance by one per chunk. It is safe for concurrent use.
 
 #### func NewReassembler
 
@@ -342,6 +373,16 @@ func (r *Reassembler) Add(nm *message.NetworkMessage, now time.Time) (payload []
 ```
 
 Add adds a chunk NetworkMessage returned by Decode, received at now. It returns the reassembled message, to be decoded with DecodeReassembled, once the chunk completes it, and nil while chunks are missing. A chunk it discards returns an error wrapping ErrChunkRejected. dropped is the number of chunks of incomplete messages Add dropped because they expired or to make room. The returned payload does not reference nm.
+
+The secured chunks of all Add calls are verified with the keys of one SecurityGroup; use [Reassembler.AddOfGroup](#func-reassembler-addofgroup) for those of several.
+
+#### func (Reassembler) AddOfGroup
+
+```go
+func (r *Reassembler) AddOfGroup(nm *message.NetworkMessage, securityGroupID string, now time.Time) (payload []byte, dropped int, err error)
+```
+
+AddOfGroup is Add for a chunk that was verified with the keys of a SecurityGroup: a message is put together of secured chunks of one group only. The group of a chunk without security has no meaning.
 
 #### func (Reassembler) Expire
 

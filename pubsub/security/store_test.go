@@ -288,6 +288,8 @@ func TestKeyPusher_Store(t *testing.T) {
 	before = len(net.pushes())
 	p = open() // "a" is not in the KeyService
 	require.Equal(t, []string{"b"}, groupsOf(p)["urn:t2"])
+	_, targets, _ = st.stored()
+	require.Equal(t, []string{"b"}, targets[1].SecurityGroups, "forgotten at the start")
 	// Before "b" is removed, or its push fails.
 	for end := time.Now().Add(20 * time.Second); len(net.pushes()) < before+2; time.Sleep(time.Millisecond) {
 		require.False(t, time.Now().After(end), "2 pushes")
@@ -319,4 +321,151 @@ func TestKeyPusher_Store(t *testing.T) {
 		_, err := NewKeyPusher(ks, KeyPusherConfig{Dial: net.dial, Store: st})
 		require.Error(t, err, name)
 	}
+}
+
+// readOnlyTargets is a PushTargetStore that cannot be written.
+type readOnlyTargets struct{ memStore }
+
+func (*readOnlyTargets) StorePushTargets(context.Context, []StoredTarget, [][]string) error {
+	return errStore
+}
+
+// TestKeyPusher_StaleConnection: the store forgets a SecurityGroup that was
+// removed at the next start, or when one with its id is added before that; the
+// new one is not connected.
+func TestKeyPusher_StaleConnection(t *testing.T) {
+	for name, again := range map[string]func(t *testing.T, ks *KeyService, st *memStore, open func() *KeyPusher, p *KeyPusher){
+		"added after a start": func(t *testing.T, ks *KeyService, st *memStore, open func() *KeyPusher, p *KeyPusher) {
+			st.set(nil)
+			require.NoError(t, p.Close())
+			require.NoError(t, open().Close())
+			require.NoError(t, ks.AddSecurityGroup(storeGroup("a", 2)))
+		},
+		"added before a start": func(t *testing.T, ks *KeyService, st *memStore, open func() *KeyPusher, p *KeyPusher) {
+			require.NoError(t, ks.AddSecurityGroup(storeGroup("b", 2))) // refused once more
+			st.set(nil)
+			require.NoError(t, ks.AddSecurityGroup(storeGroup("a", 2)))
+			require.NoError(t, p.Close())
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			clk := fakeclock.New(pushStart)
+			net := &fakePushNet{clk: clk}
+			st := &memStore{}
+			ks := NewKeyService(WithClock(clk.Now))
+			require.NoError(t, ks.AddSecurityGroup(storeGroup("a", 2)))
+			open := func() *KeyPusher {
+				p, err := NewKeyPusher(ks, KeyPusherConfig{Dial: net.dial, Store: st})
+				require.NoError(t, err)
+				cleanup.Register(t, func() { _ = p.Close() })
+				return p
+			}
+			p := open()
+			require.NoError(t, p.AddPushTarget(pushTestTarget("urn:t")))
+			_, err := p.ConnectSecurityGroup("urn:t", "a")
+			require.NoError(t, err)
+			st.set(errStore)
+			require.NoError(t, ks.RemoveSecurityGroup("a"))
+			again(t, ks, st, open, p)
+			before := len(net.pushes())
+			p = open()
+			s, ok := p.PushTarget("urn:t")
+			require.True(t, ok)
+			require.Empty(t, s.SecurityGroups)
+			_, targets, _ := st.stored()
+			require.Empty(t, targets[0].SecurityGroups)
+			require.Len(t, net.pushes(), before)
+		})
+	}
+	// A store that cannot forget it fails the start.
+	st := &readOnlyTargets{memStore{targets: []StoredTarget{{PushTarget: pushTestTarget("urn:t"), SecurityGroups: []string{"a"}}}}}
+	_, err := NewKeyPusher(NewKeyService(), KeyPusherConfig{Dial: (&fakePushNet{}).dial, Store: st})
+	require.ErrorIs(t, err, errStore)
+	require.Equal(t, ua.StatusBadInternalError, StatusCode(err))
+}
+
+// TestKeyPusher_OtherInstance: a SecurityGroup that was removed and added again
+// while there was no KeyPusher is another one: no push target is connected to it.
+// One that was modified, or restored with the SKS, is the same.
+func TestKeyPusher_OtherInstance(t *testing.T) {
+	ctx := context.Background()
+	clk := fakeclock.New(pushStart)
+	net := &fakePushNet{clk: clk}
+	groups, targets := &memStore{}, &memStore{}
+	var ks *KeyService
+	openService := func() {
+		var err error
+		ks, err = OpenKeyService(ctx, groups, WithClock(clk.Now))
+		require.NoError(t, err)
+	}
+	var p *KeyPusher
+	connected := func() []string {
+		var err error
+		p, err = NewKeyPusher(ks, KeyPusherConfig{Dial: net.dial, Store: targets})
+		require.NoError(t, err)
+		cleanup.Register(t, func() { _ = p.Close() })
+		s, ok := p.PushTarget("urn:t")
+		require.True(t, ok)
+		return s.SecurityGroups
+	}
+	openService()
+	for _, id := range []string{"a", "b", "c"} {
+		require.NoError(t, ks.AddSecurityGroup(storeGroup(id, 2)))
+	}
+	var err error
+	p, err = NewKeyPusher(ks, KeyPusherConfig{Dial: net.dial, Store: targets})
+	require.NoError(t, err)
+	require.NoError(t, p.AddPushTarget(pushTestTarget("urn:t")))
+	for _, id := range []string{"a", "b", "c"} {
+		_, err = p.ConnectSecurityGroup("urn:t", id)
+		require.NoError(t, err)
+	}
+	require.NoError(t, p.Close())
+
+	openService()
+	modified := storeGroup("b", 2)
+	modified.KeyLifetime *= 2
+	_, err = ks.UpdateConfiguration(nil, ConfigurationUpdate{ModifyGroups: []SecurityGroupConfig{modified}})
+	require.NoError(t, err)
+	require.Equal(t, []string{"a", "b", "c"}, connected())
+	require.NoError(t, p.Close())
+
+	require.NoError(t, ks.RemoveSecurityGroup("a"))
+	require.NoError(t, ks.AddSecurityGroup(storeGroup("a", 2)))
+	_, err = ks.UpdateConfiguration(nil, ConfigurationUpdate{RemoveGroups: []string{"c"}, AddGroups: []SecurityGroupConfig{storeGroup("c", 2)}})
+	require.NoError(t, err)
+	require.NoError(t, ks.InvalidateKeys("b"))
+	openService()
+	require.Equal(t, []string{"b"}, connected())
+	_, stored, _ := targets.stored()
+	require.Equal(t, []string{"b"}, stored[0].SecurityGroups)
+	require.Len(t, stored[0].Instances, 1)
+	require.NoError(t, p.Close())
+
+	// A removal that is undone brings back the same one.
+	undo, err := ks.UpdateConfiguration(nil, ConfigurationUpdate{RemoveGroups: []string{"b"}})
+	require.NoError(t, err)
+	require.NoError(t, undo())
+	require.Equal(t, []string{"b"}, connected())
+	require.NoError(t, p.Close())
+
+	// A store that does not keep the instances.
+	targets.targets[0].Instances = nil
+	targets.targets[0].SecurityGroups = []string{"a", "b", "d"}
+	require.Equal(t, []string{"a", "b"}, connected())
+	_, ok := ks.instanceOf("d")
+	require.False(t, ok)
+	require.NoError(t, p.Close())
+
+	// SecurityGroups without instances are the same until one is added again.
+	for i := range groups.groups {
+		groups.groups[i].Instance = ""
+	}
+	targets.targets[0].Instances = map[string]string{"a": "", "b": ""}
+	openService()
+	require.Equal(t, []string{"a", "b"}, connected())
+	require.NoError(t, p.Close())
+	require.NoError(t, ks.RemoveSecurityGroup("a"))
+	require.NoError(t, ks.AddSecurityGroup(storeGroup("a", 2)))
+	require.Equal(t, []string{"b"}, connected())
 }

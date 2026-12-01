@@ -1280,12 +1280,9 @@ func (cfg *Config) validateServerCertificate(der []byte, securityMode ua.Message
 	// intermediate certificates (e.g. Siemens WinCC Unified Runtime). Parse all
 	// of them: x509.ParseCertificate rejects trailing data, so a chain must be
 	// parsed with ParseCertificates.
-	certs, err := uapolicy.ParseCertificates(der)
+	certs, err := trustlist.ParsePeer(der)
 	if err != nil {
-		return fmt.Errorf("opcua: server certificate validation failed: %w", err)
-	}
-	if len(certs) == 0 {
-		return fmt.Errorf("%w: the server presented no certificate", errors.ErrNoCertificate)
+		return fmt.Errorf("opcua: server certificate validation failed: %w: %w", errors.ErrInvalidCertificate, err)
 	}
 	cert := certs[0]
 

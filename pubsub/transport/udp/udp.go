@@ -13,15 +13,19 @@
 // [DefaultPort] if it has none (§7.3.2.2, §7.3.2.3).
 //
 //   - A multicast group (opc.udp://239.0.0.1:4840, opc.udp://[ff15::1]:4840)
-//     is the destination of Send. Subscribe binds the port on the wildcard
-//     address (or Config.ListenAddress) with SO_REUSEADDR and SO_REUSEPORT,
-//     so that several subscribers on one host can share it, and joins the
+//     is the destination of Send. Subscribe binds the group and the port (or
+//     Config.ListenAddress) with SO_REUSEADDR and SO_REUSEPORT, so that
+//     several subscribers on one host can share it, and joins the
 //     group on Config.Interface (the system default if empty). Datagrams
 //     are sent with Config.MulticastTTL (default 1) out of Config.Interface,
 //     and loop back to this host unless Config.MulticastLoopback is false.
-//     A connection receives the datagrams of its group only, not those of a
+//     A connection receives the datagrams of its group only: not those of a
 //     group another socket of the host joined with the same port (on Linux
-//     with IP_MULTICAST_ALL and IPV6_MULTICAST_ALL at 0).
+//     with IP_MULTICAST_ALL and IPV6_MULTICAST_ALL at 0), and not those sent
+//     to an address of the host. It binds the wildcard address instead, and
+//     receives the latter too, on systems that cannot bind a group (Windows),
+//     and for an IPv6 group of interface-local or link-local scope without an
+//     interface.
 //   - A broadcast address, 255.255.255.255 or that of a network of this host
 //     (opc.udp://192.168.1.255), is the destination of Send. Subscribe binds
 //     the port like that of a multicast group, without joining one. With
@@ -161,13 +165,8 @@ func Open(ctx context.Context, cfg transport.Config) (*Conn, error) {
 			return nil, err
 		}
 		c.bind = ap
-	case c.group || host == "" || strings.EqualFold(host, "localhost"):
+	case host == "" || strings.EqualFold(host, "localhost"):
 		c.bind = netip.AddrPortFrom(netip.Addr{}, port) // wildcard
-		if c.group && !c.v6 {
-			c.bind = netip.AddrPortFrom(netip.IPv4Unspecified(), port)
-		} else if c.group {
-			c.bind = netip.AddrPortFrom(netip.IPv6Unspecified(), port)
-		}
 	default:
 		c.bind = netip.AddrPortFrom(addr.WithZone(zone), port)
 	}
@@ -190,6 +189,9 @@ func Open(ctx context.Context, cfg transport.Config) (*Conn, error) {
 			// the configured interface" (§7.3.2.3).
 			c.bind = netip.AddrPortFrom(listenAddr(interfaceAddrs(c.ifi), ifName), port)
 		}
+	}
+	if c.group && cfg.ListenAddress == "" && !bindsGroup(addr, c.ifi) {
+		c.bind = netip.AddrPortFrom(wildcard(c.v6), port)
 	}
 
 	c.maxSize = cfg.MaxMessageSize
@@ -399,6 +401,22 @@ func listenAddr(addrs []netip.Addr, name string) netip.Addr {
 	return netip.Addr{}
 }
 
+// wildcard returns the wildcard address of IPv4 or IPv6.
+func wildcard(v6 bool) netip.Addr {
+	if v6 {
+		return netip.IPv6Unspecified()
+	}
+	return netip.IPv4Unspecified()
+}
+
+// bindsGroup reports whether a receiving socket can be bound to the multicast
+// group: a group of interface-local or link-local scope of IPv6 needs the
+// interface for it.
+func bindsGroup(group netip.Addr, ifi *net.Interface) bool {
+	scoped := group.Is6() && (group.IsInterfaceLocalMulticast() || group.IsLinkLocalMulticast())
+	return canBindGroup && (ifi != nil || !scoped)
+}
+
 // interfaceIPv4 returns the first IPv4 address of the interface, the
 // unspecified address for nil.
 func interfaceIPv4(ifi *net.Interface) [4]byte {
@@ -464,31 +482,44 @@ func (c *Conn) multicastOptions(fd uintptr) error {
 	return nil
 }
 
-// openRecv opens the receiving socket and joins the group.
-func (c *Conn) openRecv() (*net.UDPConn, error) {
+// recvOptions sets the options of the receiving socket.
+func (c *Conn) recvOptions(fd uintptr) error {
+	_ = growBuffer(fd, soRcvBuf, recvBuffer) // best effort, the system may cap it
+	joinedGroupsOnly(fd)
+	return setReuse(fd, !c.Unicast())
+}
+
+// listenAddress is what listen binds.
+func (c *Conn) listenAddress() string {
+	if c.bind.Addr().IsValid() {
+		return c.bind.String()
+	}
+	return net.JoinHostPort("", strconv.Itoa(int(c.bind.Port())))
+}
+
+// listen opens and binds the receiving socket.
+func (c *Conn) listen() (net.PacketConn, error) {
+	if c.bind.Addr().IsMulticast() {
+		// Package net binds the wildcard address for a multicast one.
+		return listenGroup(c.bind, c.ifi, c.recvOptions)
+	}
 	lc := net.ListenConfig{Control: func(_, _ string, rc syscall.RawConn) error {
 		var serr error
-		err := rc.Control(func(fd uintptr) {
-			serr = setReuse(fd, !c.Unicast())
-			_ = growBuffer(fd, soRcvBuf, recvBuffer) // best effort, the system may cap it
-			joinedGroupsOnly(fd)
-		})
-		if err != nil {
-			return err
-		}
-		return serr
+		err := rc.Control(func(fd uintptr) { serr = c.recvOptions(fd) })
+		return errors.Join(err, serr)
 	}}
 	netw := "udp"
 	if c.bind.Addr().IsValid() {
 		netw = network(c.bind.Addr().Is6())
 	}
-	laddr := net.JoinHostPort("", strconv.Itoa(int(c.bind.Port())))
-	if c.bind.Addr().IsValid() {
-		laddr = c.bind.String()
-	}
-	pc, err := lc.ListenPacket(context.Background(), netw, laddr)
+	return lc.ListenPacket(context.Background(), netw, c.listenAddress())
+}
+
+// openRecv opens the receiving socket and joins the group.
+func (c *Conn) openRecv() (*net.UDPConn, error) {
+	pc, err := c.listen()
 	if err != nil {
-		return nil, fmt.Errorf("pubsub/transport/udp: bind %s: %w", laddr, err)
+		return nil, fmt.Errorf("pubsub/transport/udp: bind %s: %w", c.listenAddress(), err)
 	}
 	conn := pc.(*net.UDPConn)
 	if c.group {

@@ -741,6 +741,11 @@ func (d eventDenier) CheckReceiveEvents(context.Context, *Session, *ua.NodeID) u
 	return ua.StatusBadUserAccessDenied
 }
 
+// eventOfType is a stored event of a type and a source.
+func eventOfType(eventType, source *ua.NodeID) *HistoricalEvent {
+	return NewHistoricalEvent(&BaseEvent{EventType: eventType, SourceNode: source})
+}
+
 // Audit events in the history go to the sessions an EventAccessController
 // allows, as their live events do.
 func TestHistoryReadAuditEvents(t *testing.T) {
@@ -768,12 +773,52 @@ func TestHistoryReadAuditEvents(t *testing.T) {
 	require.Equal(t, []string{"plain"}, idsOf(t, historyReadEvents(t, svc, d, false, node).Results[0]))
 
 	audit := ua.NewNumericNodeID(0, id.AuditEventType)
-	require.False(t, s.mayReadEvent(context.Background(), channelsec.Message(ua.MessageSecurityModeNone), admin, audit, nil))
+	require.False(t, s.mayReadEvent(context.Background(), channelsec.Message(ua.MessageSecurityModeNone), admin, eventOfType(audit, nil)))
 	s.cfg.accessController = eventDenier{allow: true}
-	require.True(t, s.mayReadEvent(context.Background(), channelsec.Message(ua.MessageSecurityModeNone), admin, audit, nil))
-	require.False(t, s.mayReadEvent(context.Background(), channelsec.Message(ua.MessageSecurityModeNone), &session{}, audit, nil))
-	require.False(t, s.mayReadEvent(context.Background(), channelsec.Message(ua.MessageSecurityModeNone), nil, audit, nil))
-	require.True(t, s.mayReadEvent(context.Background(), channelsec.Message(ua.MessageSecurityModeNone), nil, ua.NewNumericNodeID(0, id.BaseEventType), nil))
+	require.True(t, s.mayReadEvent(context.Background(), channelsec.Message(ua.MessageSecurityModeNone), admin, eventOfType(audit, nil)))
+	require.False(t, s.mayReadEvent(context.Background(), channelsec.Message(ua.MessageSecurityModeNone), &session{}, eventOfType(audit, nil)))
+	require.False(t, s.mayReadEvent(context.Background(), channelsec.Message(ua.MessageSecurityModeNone), nil, eventOfType(audit, nil)))
+	require.True(t, s.mayReadEvent(context.Background(), channelsec.Message(ua.MessageSecurityModeNone), nil, eventOfType(ua.NewNumericNodeID(0, id.BaseEventType), nil)))
+}
+
+// An event that was reported as an audit event stays one in the history, also
+// with an EventType that does not tell, and when it is replaced.
+func TestHistoryReadAuditEvents_Reported(t *testing.T) {
+	s, svc, h, src := eventHistoryServer(t)
+	s.SetAuditing(true)
+	unknown := ua.NewNumericNodeID(src.ID().Namespace(), 9999)
+	for name, typ := range map[string]*ua.NodeID{"unset": nil, "unknown": unknown} {
+		require.True(t, s.ReportAuditEvent(context.Background(), &BaseEvent{EventID: []byte(name), EventType: typ, Time: evAt(1)}, src.ID()))
+	}
+	d := &ua.ReadEventDetails{StartTime: evAt(0), EndTime: evAt(100), Filter: ua.NewEventFilter().Select("EventId").Build()}
+	node := &ua.HistoryReadValueID{NodeID: src.ID()}
+	read := func(roles []*ua.NodeID) []string {
+		t.Helper()
+		sess := s.sb.NewSession()
+		sess.setRoles(roles)
+		resp, err := svc.HistoryRead(context.Background(), nil, &ua.HistoryReadRequest{RequestHeader: &ua.RequestHeader{AuthenticationToken: sess.AuthTokenID},
+			HistoryReadDetails: ua.NewExtensionObject(d), TimestampsToReturn: ua.TimestampsToReturnBoth, NodesToRead: []*ua.HistoryReadValueID{node}}, 1)
+		require.NoError(t, err)
+		return idsOf(t, resp.(*ua.HistoryReadResponse).Results[0])
+	}
+	anonymous := []*ua.NodeID{ua.RoleAnonymous.NodeID()}
+	require.Empty(t, read(anonymous))
+	require.ElementsMatch(t, []string{"unset", "unknown"}, read(adminRoles()))
+
+	for _, perform := range []ua.PerformUpdateType{ua.PerformUpdateTypeReplace, ua.PerformUpdateTypeUpdate} {
+		ev := eventOfType(ua.NewNumericNodeID(0, id.SystemEventType), src.ID())
+		ev.Fields["EventId"], ev.Fields["Time"] = ua.MustVariant([]byte("unset")), ua.MustVariant(evAt(1))
+		res := h.UpdateEvents(src.ID(), perform, []*HistoricalEvent{ev})
+		require.Equal(t, ua.StatusGoodEntryReplaced, res.OperationResults[0])
+		require.Empty(t, read(anonymous))
+		events, _, _ := h.ReadEvents(src.ID(), evAt(0), evAt(100), 0, func(e *HistoricalEvent) bool { return string(e.EventID()) == "unset" }, nil)
+		require.Len(t, events, 1)
+		require.True(t, events[0].Audit)
+		require.True(t, events[0].EventType().Equal(ua.NewNumericNodeID(0, id.BaseEventType)))
+		require.True(t, events[0].sourceNode().Equal(ua.NewNumericNodeID(0, id.Server)))
+	}
+	s.cfg.accessController = eventDenier{}
+	require.Empty(t, read(adminRoles()))
 }
 
 // Events in the history go over a channel that fulfils the AccessRestrictions of

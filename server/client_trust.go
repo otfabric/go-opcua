@@ -11,7 +11,6 @@ import (
 
 	"github.com/otfabric/go-opcua/internal/trustlist"
 	"github.com/otfabric/go-opcua/ua"
-	"github.com/otfabric/go-opcua/uapolicy"
 )
 
 // The validation of the certificates of peers against trust lists (Part 4
@@ -46,9 +45,9 @@ func statusCodeOf(err error) ua.StatusCode {
 // checkTrustList validates der, a certificate that may be followed by its
 // issuers (Part 6 §6.7.2), against a trust list.
 func checkTrustList(list *trustlist.List, o trustlist.Options, der []byte, now time.Time) certCheck {
-	certs, err := uapolicy.ParseCertificates(der)
-	if err != nil || len(certs) == 0 {
-		return certCheck{err: ua.StatusBadCertificateInvalid}
+	certs, err := trustlist.ParsePeer(der)
+	if err != nil {
+		return certCheck{err: err}
 	}
 	var c certCheck
 	o.Now = now

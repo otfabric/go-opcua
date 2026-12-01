@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -1785,4 +1786,88 @@ func TestModificationTimeUncommitted(t *testing.T) {
 	require.NotNil(t, f.srv.Node(ep))
 	stored, _ := f.read(t, f.child(t, f.child(t, ep, "Diagnostics"), "ModificationTime")).(time.Time)
 	require.True(t, before.Equal(stored), "the store has the same ModificationTime: %v, was %v", stored, before)
+}
+
+// TestOldComponentKeys: the records of components whose names have a "/" or a
+// "%", of a version that did not escape them, are written under the keys of
+// this version when the store is opened.
+func TestOldComponentKeys(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	mem := &fxstore.MemoryStore{}
+	opts := fxserver.ConnectionOptions{Store: mem}
+	f := newFX(t, opts)
+	r := f.persistentRequest("P")
+	conns := r.CommunicationConfigurations[0].PubSubConfiguration.Connections
+	conns[0].Name, conns[1].Name = "Line/Cell", "100%"
+	conns[0].WriterGroups[0].Name, conns[1].ReaderGroups[0].Name = "a/b", "a%2Fb"
+	res := f.establish(t, r)
+	require.Equal(t, ua.StatusOK, res.Status, "%+v", res.ConnectionEndpointConfigurationResults[0])
+	ep := res.ConnectionEndpointConfigurationResults[0].ConnectionEndpointID
+	f.waitStatus(t, ep, uafx.ConnectionEndpointOperational)
+	f.stop(t)
+	want, err := mem.Load(ctx)
+	require.NoError(t, err)
+	old, err := fxserver.OldKeys(want)
+	require.NoError(t, err)
+	require.NotEqual(t, slices.Sorted(maps.Keys(want)), slices.Sorted(maps.Keys(old)))
+	mem = &fxstore.MemoryStore{}
+	require.NoError(t, mem.Apply(ctx, fxstore.Batch{Puts: old}))
+	opts.Store = mem
+
+	f = newFX(t, opts)
+	require.Empty(t, f.conns.Quarantined())
+	f.waitStatus(t, ep, uafx.ConnectionEndpointOperational)
+	got, err := mem.Load(ctx)
+	require.NoError(t, err)
+	require.Equal(t, slices.Sorted(maps.Keys(want)), slices.Sorted(maps.Keys(got)))
+	for k, v := range want {
+		if strings.HasPrefix(k, "ac/ep/") {
+			require.Equal(t, v, got[k], "the endpoint references the keys")
+		}
+	}
+
+	// The records go with the endpoint.
+	sc, _ := f.close(t, true, ep)
+	require.Equal(t, ua.StatusOK, sc)
+	f.stop(t)
+	got, err = mem.Load(ctx)
+	require.NoError(t, err)
+	for k := range got {
+		require.False(t, strings.HasPrefix(k, "ac/pc/") || strings.HasPrefix(k, "ac/ep/"), k)
+	}
+
+	// The store refuses the write: the records are used as they are, and the
+	// next start writes them.
+	inner := &fxstore.MemoryStore{}
+	require.NoError(t, inner.Apply(ctx, fxstore.Batch{Puts: old}))
+	fail := &refusingStore{Store: inner}
+	opts.Store = fail
+	fail.refuse.Store(true)
+	f = newFX(t, opts)
+	require.Empty(t, f.conns.Quarantined())
+	f.waitStatus(t, ep, uafx.ConnectionEndpointOperational)
+	got, err = inner.Load(ctx)
+	require.NoError(t, err)
+	require.Equal(t, slices.Sorted(maps.Keys(old)), slices.Sorted(maps.Keys(got)))
+	f.stop(t)
+	fail.refuse.Store(false)
+	f = newFX(t, opts)
+	f.waitStatus(t, ep, uafx.ConnectionEndpointOperational)
+	got, err = inner.Load(ctx)
+	require.NoError(t, err)
+	require.Equal(t, slices.Sorted(maps.Keys(want)), slices.Sorted(maps.Keys(got)))
+}
+
+// refusingStore refuses every Apply while refuse is set.
+type refusingStore struct {
+	fxstore.Store
+	refuse atomic.Bool
+}
+
+func (s *refusingStore) Apply(ctx context.Context, b fxstore.Batch) error {
+	if s.refuse.Load() {
+		return fxstore.ErrNotCommitted
+	}
+	return s.Store.Apply(ctx, b)
 }

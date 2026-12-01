@@ -4,7 +4,9 @@ package monitor
 
 import (
 	"errors"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/ua"
@@ -85,4 +87,27 @@ func TestParseNodeSlice(t *testing.T) {
 	ids, err = parseNodeSlice()
 	require.NoError(t, err)
 	assert.Empty(t, ids)
+}
+
+func TestSubscription_sendErrorBounded(t *testing.T) {
+	m, err := NewNodeMonitor(nil)
+	require.NoError(t, err)
+	s := &Subscription{monitor: m}
+	s.sendError(errors.New("no handler"))
+
+	var running atomic.Int32
+	release := make(chan struct{})
+	m.SetErrorHandler(func(_ *opcua.Client, _ *Subscription, _ error) {
+		running.Add(1)
+		<-release
+		running.Add(-1)
+	})
+	for range 2 * maxErrHandlers {
+		s.sendError(errors.New("slow handler"))
+	}
+	require.Eventually(t, func() bool { return running.Load() == maxErrHandlers }, 10*time.Second, time.Millisecond)
+	require.EqualValues(t, maxErrHandlers, s.errHandlers.Load())
+	close(release)
+	require.Eventually(t, func() bool { return s.errHandlers.Load() == 0 }, 10*time.Second, time.Millisecond)
+	require.Zero(t, running.Load())
 }

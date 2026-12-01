@@ -150,3 +150,51 @@ func TestActivateSession_Roles(t *testing.T) {
 	require.NoError(t, activate(nil))
 	require.Equal(t, []string{"i=15644"}, roles())
 }
+
+// TestRoleFacts_Transport: the Endpoint of a session is one of the transport of
+// its channel, whatever URL the client names.
+func TestRoleFacts_Transport(t *testing.T) {
+	const policy, https, tcp = ua.SecurityPolicyURIBasic256Sha256, "opc.https://h:443", "opc.tcp://h:4840"
+	s := newTestServer()
+	channel := func() *uasc.SecureChannel {
+		return uasc.NewCryptoChannel(&uasc.Config{SecurityMode: ua.MessageSecurityModeSign, SecurityPolicyURI: policy})
+	}
+	virtual, conversation, uajson := channel(), channel(), channel()
+	s.wj = &wssJSONServer{vc: &virtualChannels{channels: map[string]*virtualChannel{policy: {sc: uajson}}}}
+	s.hs = &httpsServer{vc: &virtualChannels{channels: map[string]*virtualChannel{policy: {sc: virtual}}}}
+	s.endpoints = nil
+	for url, profile := range map[string]string{https: ua.TransportProfileHTTPS, tcp: ua.TransportProfileUATCP} {
+		s.endpoints = append(s.endpoints, &ua.EndpointDescription{EndpointURL: url, TransportProfileURI: profile, SecurityPolicyURI: policy, SecurityMode: ua.MessageSecurityModeSign})
+	}
+	for _, c := range []struct {
+		sc                 *uasc.SecureChannel
+		url                string
+		included, excluded bool
+	}{
+		{virtual, https, true, false},
+		{virtual, tcp, false, false},
+		{conversation, tcp, false, true},
+		{conversation, https, false, false},
+	} {
+		sess := s.sb.NewSession()
+		sess.obs.describe(sess.ID, &ua.CreateSessionRequest{EndpointURL: c.url})
+		f := s.newRoleFacts(c.sc, sess, &ua.UserNameIdentityToken{UserName: "alice"})
+		r := &managedRole{
+			identities:  []*ua.IdentityMappingRuleType{{CriteriaType: ua.IdentityCriteriaTypeUserName, Criteria: "alice"}},
+			appsExclude: true,
+			endpoints:   []*ua.EndpointType{{EndpointURL: https}},
+		}
+		require.Equal(t, c.included, r.grants(f), c.url)
+		r.epExclude = true
+		require.Equal(t, c.excluded, r.grants(f), c.url)
+	}
+
+	const wss, binary, https1, httpsJSON, wssJSON = ua.TransportProfileWSS, ua.TransportProfileUATCP,
+		ua.TransportProfileHTTPS, ua.TransportProfileHTTPSJSON, ua.TransportProfileWSSJSON
+	for sc, profiles := range map[*uasc.SecureChannel][]string{virtual: {https1, httpsJSON}, uajson: {wssJSON}, conversation: {binary}} {
+		for _, profile := range []string{wss, binary, https1, httpsJSON, wssJSON} {
+			require.Equal(t, slices.Contains(profiles, profile), s.channelHas(sc, profile), profile)
+		}
+	}
+	require.True(t, s.channelHas(nil, binary))
+}

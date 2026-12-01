@@ -59,6 +59,8 @@ func TestWebSocketDialAndExchange(t *testing.T) {
 	defer func() { _ = s.Close() }()
 
 	require.Nil(t, c.TCPConn, "a WebSocket connection has no TCP connection of its own")
+	require.True(t, c.IsWebSocket())
+	require.True(t, s.IsWebSocket())
 	require.NotNil(t, c.LocalAddr())
 	require.NotNil(t, s.RemoteAddr())
 	require.Equal(t, DefaultServerACK.MaxChunkCount, c.MaxChunkCount())
@@ -177,6 +179,21 @@ func TestWebSocketListenerRejects(t *testing.T) {
 		_, _ = io.WriteString(c, "GET / HTTP/1.1\r\nHost: x\r\n\r\n")
 		require.ErrorContains(t, accept(), "WebSocket upgrade")
 		_ = c.Close()
+	})
+	t.Run("page of another origin", func(t *testing.T) {
+		upgrade := func() {
+			c, err := tls.Dial("tcp", addr, tlsPKI(t).ClientConfig())
+			require.NoError(t, err)
+			defer func() { _ = c.Close() }()
+			_, err = io.WriteString(c, "GET / HTTP/1.1\r\nHost: localhost\r\nOrigin: https://hmi.example.com\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"+
+				"Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: AQIDBAUGBwgJCgsMDQ4PEA==\r\nSec-WebSocket-Protocol: opcua+uacp\r\n\r\n")
+			require.NoError(t, err)
+		}
+		go upgrade()
+		require.ErrorContains(t, accept(), "origin")
+		l.AllowOrigins("https://hmi.example.com")
+		go upgrade()
+		require.NotContains(t, accept().Error(), "upgrade", "the Hello is missing")
 	})
 	t.Run("wrong endpoint in HEL", func(t *testing.T) {
 		errc := make(chan error, 1)

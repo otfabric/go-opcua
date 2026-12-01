@@ -265,7 +265,7 @@ func TestProcessingOffsetBound(t *testing.T) {
 	var mu sync.Mutex
 	for i := range maxProcessing + 1 {
 		f.p.lock()
-		f.p.process(f.r, func() { mu.Lock(); got = append(got, i); mu.Unlock() })
+		f.p.process(f.r, 1, func() { mu.Lock(); got = append(got, i); mu.Unlock() })
 		f.p.unlock()
 	}
 	require.Len(t, got, maxProcessing)
@@ -281,7 +281,7 @@ func TestProcessingOffsetBound(t *testing.T) {
 	f.now.Store(30 * int64(time.Millisecond))
 	<-entered // the timer fires within maxClockWait
 	f.p.lock()
-	f.p.process(f.r, func() { mu.Lock(); got = append(got, -2); mu.Unlock() })
+	f.p.process(f.r, 1, func() { mu.Lock(); got = append(got, -2); mu.Unlock() })
 	f.p.processNow(f.r, func() { mu.Lock(); got = append(got, -3); mu.Unlock() })
 	f.p.unlock()
 	require.Nil(t, f.timer(), "a second goroutine would change the order")
@@ -290,4 +290,22 @@ func TestProcessingOffsetBound(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	require.Equal(t, []int{-1, -2, -3}, got[maxProcessing:])
+}
+
+// The fields of what waits are bounded in the same way.
+func TestProcessingOffsetFieldsBound(t *testing.T) {
+	t.Parallel()
+	f := processingReader(t, nil)
+	n := 0
+	for range 2 {
+		for range 2 {
+			f.p.lock()
+			f.p.process(f.r, maxProcessingFields/2, func() { n++ })
+			f.p.unlock()
+		}
+		f.p.lock()
+		require.Zero(t, f.r.proc.fields)
+		f.p.unlock()
+	}
+	require.Equal(t, 4, n)
 }

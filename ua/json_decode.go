@@ -38,7 +38,7 @@ func DecodeJSON(data []byte, v interface{}, opts ...CodecOption) error {
 	if err != nil {
 		return err
 	}
-	d := &jsonDecoder{o: o}
+	d := &jsonDecoder{o: o, elements: max(minElementBudget, elementBudgetFactor*int64(len(data)))}
 	return decodeTop(rv, func(dst reflect.Value) error { return d.value(root, dst) })
 }
 
@@ -71,6 +71,63 @@ type jsonDecoder struct {
 	o *codecOptions
 	// dynamicFields counts the fields of the dynamic Structures decoded.
 	dynamicFields int
+	// elements is what is left for the elements of arrays, in bytes of
+	// memory. See takeElements.
+	elements int64
+}
+
+// The Compact form leaves out the fields with a default value, so that "{}" is
+// a structure of any size: three bytes of a document would take hundreds. The
+// elements in the arrays of a document are therefore bounded by its size: their
+// values alone may take elementBudgetFactor times as much memory as the document,
+// or minElementBudget bytes.
+const (
+	elementBudgetFactor = 16
+	minElementBudget    = 16 << 20
+)
+
+// takeElements accounts for an array of n elements of type t.
+func (d *jsonDecoder) takeElements(t reflect.Type, n int) error {
+	d.elements -= int64(n) * int64(valueSize(t))
+	if d.elements < 0 {
+		return codecError(StatusBadEncodingLimitsExceeded, "json", "", "too many array elements for the size of the document")
+	}
+	return nil
+}
+
+var valueSizes sync.Map // reflect.Type -> int
+
+// valueSize returns the memory of a value of type t with the structures and
+// built-in types in it, which a decoder fills in, counting no more than one level
+// of a recursive type.
+func valueSize(t reflect.Type) int {
+	if n, ok := valueSizes.Load(t); ok {
+		return n.(int)
+	}
+	n := walkValueSize(t, map[reflect.Type]struct{}{})
+	valueSizes.Store(t, n)
+	return n
+}
+
+func walkValueSize(t reflect.Type, visiting map[reflect.Type]struct{}) int {
+	n := int(t.Size())
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+		n += int(t.Size())
+	}
+	if _, seen := visiting[t]; seen || kindOf(t) != kindStruct {
+		return n
+	}
+	visiting[t] = struct{}{}
+	defer delete(visiting, t)
+	info := codecTypes.structInfo(t)
+	for i := 0; !info.union && i < t.NumField(); i++ {
+		if _, optional := info.optional[i]; !optional {
+			f := t.Field(i).Type
+			n += walkValueSize(f, visiting) - int(f.Size()) // the field itself is in t
+		}
+	}
+	return n
 }
 
 func (d *jsonDecoder) errorf(format string, args ...interface{}) error {
@@ -246,6 +303,9 @@ func (d *jsonDecoder) value(n *jsonNode, dst reflect.Value) error {
 	case kindArray:
 		if n.kind != jsonArray {
 			return d.mismatch(n, t.String())
+		}
+		if err := d.takeElements(t.Elem(), len(n.arr)); err != nil {
+			return err
 		}
 		s := reflect.MakeSlice(t, len(n.arr), len(n.arr))
 		for i := range n.arr {
@@ -854,6 +914,9 @@ func (d *jsonDecoder) variantOf(typeNode, value, dimsNode *jsonNode) (*Variant, 
 	if value != nil && value.kind == jsonArray {
 		if len(value.arr) > d.o.maxArray {
 			return nil, codecError(StatusBadEncodingLimitsExceeded, "json", "", "array of %d elements exceeds the limit of %d", len(value.arr), d.o.maxArray)
+		}
+		if err := d.takeElements(et, len(value.arr)); err != nil {
+			return nil, err
 		}
 		st, _ := variantSliceType(typ)
 		vals := reflect.MakeSlice(st, len(value.arr), len(value.arr))

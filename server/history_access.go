@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"slices"
 
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uasc"
@@ -24,7 +25,8 @@ import (
 //
 // A node the address space does not hold is left to the HistoryProvider,
 // which may serve history of nodes of its own, once the AccessController
-// has allowed it.
+// and the defaults of its namespace have allowed it. The [Historian] serves no
+// history of a node whose Node was deleted (Bad_NodeIdUnknown).
 func (s *Server) checkDataHistory(ctx context.Context, sc *uasc.SecureChannel, sess *session, nodeID *ua.NodeID, required ua.PermissionType) ua.StatusCode {
 	if nodeID == nil {
 		return ua.StatusBadNodeIDInvalid
@@ -34,12 +36,81 @@ func (s *Server) checkDataHistory(ctx context.Context, sc *uasc.SecureChannel, s
 	}
 	n := s.Node(nodeID)
 	if n == nil {
-		return ua.StatusOK
+		return s.checkProviderNode(sc, sess, nodeID, required)
 	}
 	if st := s.checkAccessRestrictions(sc, n); st != ua.StatusOK {
 		return st
 	}
-	return historyAccessStatus(n, required != ua.PermissionTypeReadHistory)
+	if st := historyAccessStatus(n, required != ua.PermissionTypeReadHistory); st != ua.StatusOK {
+		return st
+	}
+	if s.historyOfDeleted(nodeID) {
+		// The history is that of another Node, which a client added in place of.
+		return ua.StatusBadHistoryOperationUnsupported
+	}
+	return ua.StatusOK
+}
+
+// nodeDeleter is a HistoryProvider that knows the nodes of its stores that were
+// deleted: a [Historian], or a provider that embeds one.
+type nodeDeleter interface {
+	nodeDeleted(nodeID *ua.NodeID)
+	nodeAdded(nodeID *ua.NodeID)
+	isDeleted(nodeID *ua.NodeID) bool
+}
+
+// historyDeleter returns the HistoryProvider if it is a nodeDeleter.
+func (s *Server) historyDeleter() (nodeDeleter, bool) {
+	if s == nil {
+		return nil, false
+	}
+	h, _ := s.history()
+	d, ok := h.(nodeDeleter)
+	return d, ok
+}
+
+// historyNodeDeleted tells the HistoryProvider that a Node was deleted.
+func (s *Server) historyNodeDeleted(nodeID *ua.NodeID) {
+	if d, ok := s.historyDeleter(); ok {
+		d.nodeDeleted(nodeID)
+	}
+}
+
+// historyNodeAdded tells the HistoryProvider that the application added a Node.
+// One that AddNodes added has none of the history of a deleted one.
+func (s *Server) historyNodeAdded(nodeID *ua.NodeID) {
+	if d, ok := s.historyDeleter(); ok {
+		d.nodeAdded(nodeID)
+	}
+}
+
+// historyOfDeleted reports whether nodeID has the history of a deleted Node.
+func (s *Server) historyOfDeleted(nodeID *ua.NodeID) bool {
+	d, ok := s.historyDeleter()
+	return ok && d.isDeleted(nodeID)
+}
+
+// checkProviderNode authorizes a data history operation on a node that the
+// address space does not hold.
+func (s *Server) checkProviderNode(sc *uasc.SecureChannel, sess *session, nodeID *ua.NodeID, required ua.PermissionType) ua.StatusCode {
+	if s.historyOfDeleted(nodeID) {
+		return ua.StatusBadNodeIDUnknown
+	}
+	d := s.namespaceDefaults(nodeID.Namespace())
+	if d == nil {
+		return ua.StatusOK
+	}
+	if d.RolePermissions != nil {
+		for _, p := range slices.Concat(historyUpdatePermissions, []ua.PermissionType{ua.PermissionTypeReadHistory}) {
+			if required&p != 0 && !grants(sess, d.RolePermissions, p) {
+				return ua.StatusBadUserAccessDenied
+			}
+		}
+	}
+	if d.HasAccessRestrictions {
+		return restrictionsMet(d.AccessRestrictions, s.securityOf(sc))
+	}
+	return ua.StatusOK
 }
 
 // historyAccessStatus checks the HistoryRead (or HistoryWrite) bit of the

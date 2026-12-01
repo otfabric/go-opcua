@@ -331,7 +331,7 @@ func TestDynamicTypeDecoding_Read(t *testing.T) {
 	}
 	d := c.dynamic()
 	d.mu.Lock()
-	require.True(t, d.unknown[f.id(9999).String()], "the unknown encoding is not asked again")
+	require.True(t, d.isUnknown(f.id(9999).String()), "the unknown encoding is not asked again")
 	d.mu.Unlock()
 
 	// A field that allows subtypes holds an ExtensionObject of a subtype,

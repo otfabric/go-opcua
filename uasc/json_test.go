@@ -84,6 +84,8 @@ func TestServiceMessageJSONErrors(t *testing.T) {
 		`{"UaTypeId":"i=631"`:            ua.StatusBadDecodingError,
 		`{"UaTypeId":"i=999999"}`:        ua.StatusBadDecodingError,
 		`{"UaTypeId":"i=884","Low":1.5}`: ua.StatusBadServiceUnsupported, // a Range
+		// More levels in UA Binary than in JSON.
+		`{"UaTypeId":"i=673","NodesToWrite":[{"Value":{"UaType":23,"Value":` + strings.Repeat(`{"UaType":23,"Value":`, 80) + `null` + strings.Repeat("}", 80) + `}}]}`: ua.StatusBadDecodingError,
 	} {
 		_, err := DecodeServiceMessageJSON([]byte(doc), nil)
 		require.ErrorIs(t, err, want, doc)

@@ -285,6 +285,14 @@ func (c *Conn) Handshake(ctx context.Context, endpoint string) error
 func (c *Conn) ID() uint32
 ```
 
+#### func (Conn) IsWebSocket
+
+```go
+func (c *Conn) IsWebSocket() bool
+```
+
+IsWebSocket reports whether the transport is a WebSocket (opc.wss).
+
 #### func (Conn) LocalAddr
 
 ```go
@@ -595,6 +603,8 @@ type Listener struct {
 	// jsonHandler serves the WebSocket connections with the sub-protocol
 	// opcua+uajson (ServeWebSocketJSON).
 
+	// allowedOrigins are those of AllowOrigins.
+
 }
 ```
 
@@ -637,6 +647,14 @@ func (l *Listener) Addr() net.Addr
 ```
 
 Addr returns the listener's network address.
+
+#### func (Listener) AllowOrigins
+
+```go
+func (l *Listener) AllowOrigins(origins ...string)
+```
+
+AllowOrigins sets the origins of web pages that may open a WebSocket, such as "[https://hmi.example.com](https://hmi.example.com)", next to those of the host the connection is made to, on any port; "\*" is every origin. A browser sends the Origin of the page (RFC 6455 §10.2) and other pages are refused; a client without Origin is not affected. Call it before the first Accept; it has no effect on an opc.tcp listener.
 
 #### func (Listener) Close
 
@@ -856,7 +874,8 @@ type ReverseListenerConfig struct {
 	Filter func(*ReverseHello) error
 
 	// HelloTimeout is how long an accepted connection may take to deliver
-	// its ReverseHello message. Defaults to DefaultReverseHelloTimeout.
+	// its ReverseHello message, and later a server to answer the client's
+	// Hello (at most half of what is left of the client's wait). Defaults to DefaultReverseHelloTimeout.
 	HelloTimeout time.Duration
 
 	// MaxHandshakes is the number of accepted connections that may be

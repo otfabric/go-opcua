@@ -26,6 +26,10 @@ const (
 	// maxDiscoveryURLs bounds the discovery URLs of one registration.
 	maxDiscoveryURLs = 16
 
+	// maxRegistrationSize bounds the strings of one registration together:
+	// FindServers returns the registrations of all servers.
+	maxRegistrationSize = 16 << 10
+
 	defaultMaxRegisteredServers = 1024
 )
 
@@ -266,6 +270,21 @@ func (d *discoveryManager) cleanupLoop(ctx context.Context) {
 // long as the file does (Part 4 §5.5.5).
 func (d *discoveryManager) cleanup(now time.Time) {
 	timeout := d.ldsConfig().registrationTimeout()
+	// The paths are those of the registrants: looking at one may take long
+	// (a share that does not answer), so it is done without the locks.
+	missing := make(map[*registration]bool)
+	d.mu.Lock()
+	withFile := make([]*registration, 0, len(d.servers))
+	for _, r := range d.servers {
+		if r.server.SemaphoreFilePath != "" {
+			withFile = append(withFile, r)
+		}
+	}
+	d.mu.Unlock()
+	for _, r := range withFile {
+		missing[r] = !fileExists(r.server.SemaphoreFilePath)
+	}
+
 	d.annMu.Lock()
 	defer d.annMu.Unlock()
 	d.mu.Lock()
@@ -273,8 +292,8 @@ func (d *discoveryManager) cleanup(now time.Time) {
 	for _, uri := range slices.Clone(d.order) {
 		r := d.servers[uri]
 		reason := ""
-		if path := r.server.SemaphoreFilePath; path != "" {
-			if !fileExists(path) {
+		if r.server.SemaphoreFilePath != "" {
+			if missing[r] {
 				reason = "semaphore file deleted"
 			}
 		} else if timeout > 0 && now.Sub(r.lastSeen) > timeout {
@@ -403,6 +422,9 @@ func (d *discoveryManager) register(sc *uasc.SecureChannel, rs *ua.RegisteredSer
 	if len(rs.DiscoveryURLs) > maxDiscoveryURLs {
 		return ua.StatusBadTooManyOperations, results
 	}
+	if registrationSize(rs, mdnsCfg) > maxRegistrationSize {
+		return ua.StatusBadRequestTooLarge, results
+	}
 	if rs.SemaphoreFilePath != "" && !fileExists(rs.SemaphoreFilePath) {
 		return ua.StatusBadSemaphoreFileMissing, results
 	}
@@ -456,6 +478,25 @@ func cloneRegisteredServer(rs *ua.RegisteredServer) *ua.RegisteredServer {
 		}
 	}
 	return &c
+}
+
+// registrationSize is the encoded size of the strings of a registration: their
+// bytes and the 4 of each length (Part 6 §5.2.2.4).
+func registrationSize(rs *ua.RegisteredServer, mdnsCfg *ua.MdnsDiscoveryConfiguration) int {
+	texts := append([]string{rs.ServerURI, rs.ProductURI, rs.GatewayServerURI, rs.SemaphoreFilePath}, rs.DiscoveryURLs...)
+	for _, n := range rs.ServerNames {
+		if n != nil {
+			texts = append(texts, n.Locale, n.Text)
+		}
+	}
+	if mdnsCfg != nil {
+		texts = append(append(texts, mdnsCfg.MdnsServerName), mdnsCfg.ServerCapabilities...)
+	}
+	size := 0
+	for _, s := range texts {
+		size += 4 + len(s)
+	}
+	return size
 }
 
 // certificateHasURI reports whether the DER encoded certificate, or the first

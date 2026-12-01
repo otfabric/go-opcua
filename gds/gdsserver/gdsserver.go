@@ -30,6 +30,7 @@ const (
 	DefaultRequestLifetime     = 24 * time.Hour
 	DefaultMaxRequests         = 8
 	DefaultMaxApplications     = 10_000
+	DefaultMaxCertificates     = 64
 	defaultCARSABits           = 3072
 	defaultRSABits             = 2048
 )
@@ -100,6 +101,11 @@ type Config struct {
 	// 8), MaxApplications the registered applications (default 10000).
 	MaxRequests     int
 	MaxApplications int
+	// MaxCertificates bounds the certificates of one application that have
+	// not expired, revoked or not, with its open requests (default 64).
+	// StartSigningRequest and StartNewKeyPairRequest beyond it are refused
+	// with Bad_TooManyOperations.
+	MaxCertificates int
 
 	// SelfAdmin decides whether the application whose record is given may
 	// manage itself (the ApplicationSelfAdmin privilege of Part 12 §6.2)
@@ -258,6 +264,9 @@ func (g *GDS) setDefaults() {
 	}
 	if c.MaxApplications <= 0 {
 		c.MaxApplications = DefaultMaxApplications
+	}
+	if c.MaxCertificates <= 0 {
+		c.MaxCertificates = DefaultMaxCertificates
 	}
 }
 
@@ -583,12 +592,12 @@ func (g *GDS) refreshCRLsLocked() {
 
 // renewCRLLocked signs a new CRL of the CA and stores it.
 func (g *GDS) renewCRLLocked(c *ca) error {
-	old, oldNumber, oldCRL := c.rec.CRL, c.rec.CRLNumber, c.crl
+	old, oldNumber, oldRevoked, oldCRL := c.rec.CRL, c.rec.CRLNumber, c.rec.Revoked, c.crl
 	if err := c.makeCRL(g.now(), g.cfg.CRLLifetime); err != nil {
 		return err
 	}
 	if err := g.store.PutIssuer(context.Background(), c.rec); err != nil {
-		c.rec.CRL, c.rec.CRLNumber, c.crl = old, oldNumber, oldCRL
+		c.rec.CRL, c.rec.CRLNumber, c.rec.Revoked, c.crl = old, oldNumber, oldRevoked, oldCRL
 		return err
 	}
 	return nil

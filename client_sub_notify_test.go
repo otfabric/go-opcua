@@ -217,6 +217,20 @@ func TestHandleAcksNeedsSubMuxLock(t *testing.T) {
 	assert.Equal(t, []*ua.SubscriptionAcknowledgement{ackPending}, c.pendingAcks)
 	c.handleAcksNeedsSubMuxLock([]*ua.SubscriptionAcknowledgement{ackRetry}, []ua.StatusCode{ua.StatusBadTimeout})
 	assert.Equal(t, []*ua.SubscriptionAcknowledgement{ackPending, ackRetry}, c.pendingAcks, "a retry is added to the pending ones")
+
+	// A refused acknowledgement is not sent again without end.
+	ackRetry = &ua.SubscriptionAcknowledgement{SubscriptionID: 1, SequenceNumber: 6}
+	c.ackRetries = map[*ua.SubscriptionAcknowledgement]int{}
+	for range maxAckRetries + 1 {
+		c.pendingAcks = nil
+		c.handleAcksNeedsSubMuxLock([]*ua.SubscriptionAcknowledgement{ackRetry}, []ua.StatusCode{ua.StatusBadTimeout})
+	}
+	assert.Empty(t, c.pendingAcks)
+	assert.Empty(t, c.ackRetries)
+	c.handleAcksNeedsSubMuxLock([]*ua.SubscriptionAcknowledgement{ackRetry}, []ua.StatusCode{ua.StatusBadTimeout})
+	assert.NotEmpty(t, c.ackRetries)
+	c.handleAcksNeedsSubMuxLock([]*ua.SubscriptionAcknowledgement{ackRetry}, nil)
+	assert.Empty(t, c.ackRetries)
 	c.subMux.Unlock()
 }
 

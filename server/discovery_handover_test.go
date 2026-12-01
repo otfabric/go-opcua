@@ -3,6 +3,7 @@
 package server
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -93,7 +94,8 @@ func TestMulticast_TakesOverFromAResponderThatLeaves(t *testing.T) {
 
 	status, _ := s.disc.register(nil, regServer("urn:test:press"), nil)
 	require.Equal(t, ua.StatusOK, status)
-	require.Equal(t, "opc.tcp://press7.local:4841/self", onNetworkRecord(s, name).DiscoveryURL, "left to the responder")
+	require.Equal(t, "opc.tcp://press7:4841/ua", onNetworkRecord(s, name).DiscoveryURL, "the URL is the one registered")
+	require.Never(t, func() bool { return slices.Contains(seen()[name].Text, "path=/ua") }, 50*time.Millisecond, 5*time.Millisecond, "left to the responder")
 
 	require.True(t, peer.Unregister(name, opcuaServiceType))
 	require.Eventually(t, func() bool {
@@ -101,6 +103,91 @@ func TestMulticast_TakesOverFromAResponderThatLeaves(t *testing.T) {
 		inst, ok := seen()[name]
 		return rec != nil && rec.DiscoveryURL == "opc.tcp://press7:4841/ua" && ok && inst.Text[0] == "path=/ua"
 	}, wait, 5*time.Millisecond, "the discovery server did not take over the name of the registered server")
+}
+
+// TestMulticast_RegisteredURL: the row of a registered server that announces
+// itself has the URL it registered, in either order and whatever is announced
+// later, until the registration ends.
+func TestMulticast_RegisteredURL(t *testing.T) {
+	const name, found, registered = "Press-press7", "opc.tcp://press7.local:4841/self", "opc.tcp://press7:4841/ua"
+	event := func(host string, port uint16) mdns.Event {
+		return mdns.Event{Instance: mdns.Instance{Name: name, Type: opcuaServiceType, Host: host, Port: port, Text: []string{"path=/self", "caps=NA"}}}
+	}
+	rs := regServer("urn:test:press")
+	for _, itself := range []bool{true, false} {
+		s := multicastServer(t, mdns.NewMemNetwork(), WithMulticastDiscovery(MulticastHostname("lds-host")))
+		url := func() string { return onNetworkRecord(s, name).DiscoveryURL }
+		register := func(rs *ua.RegisteredServer) {
+			t.Helper()
+			status, _ := s.disc.register(nil, rs, nil)
+			require.Equal(t, ua.StatusOK, status)
+		}
+		if itself {
+			s.disc.onNetworkEvent(event("press7.local.", 4841))
+			require.Equal(t, found, url())
+		}
+		register(rs)
+		require.Equal(t, registered, url())
+		s.disc.onNetworkEvent(event("press7.local.", 4841))
+		register(rs) // a renewal
+		require.Equal(t, registered, url())
+		s.disc.onNetworkEvent(event("other.local.", 6666))
+		require.Equal(t, registered, url())
+		if !itself {
+			register(&ua.RegisteredServer{ServerURI: rs.ServerURI})
+			require.Nil(t, onNetworkRecord(s, name))
+			continue
+		}
+		s.disc.onNetworkEvent(event("press7.local.", 4841))
+		register(rs)
+		register(&ua.RegisteredServer{ServerURI: rs.ServerURI})
+		require.Equal(t, found, url(), "a discovered server again")
+		register(rs)
+		s.disc.onNetworkEvent(event("other.local.", 6666))
+		register(rs) // another host has the name: announced for the server
+		require.False(t, s.disc.byName["press-press7"].silent)
+		require.Equal(t, registered, url())
+
+		// A server that cannot be announced in place of itself has no row.
+		register(&ua.RegisteredServer{ServerURI: rs.ServerURI})
+		s.disc.onNetworkEvent(event("press7.local.", 4841))
+		register(rs)
+		require.Equal(t, registered, url())
+		require.NoError(t, s.disc.node.Close())
+		removed := event("press7.local.", 4841)
+		removed.Removed = true
+		s.disc.onNetworkEvent(removed)
+		require.Nil(t, onNetworkRecord(s, name))
+	}
+	for _, c := range []struct {
+		target string
+		same   bool
+	}{{"plc.local.", false}, {"plc.other.example.", true}, {"PLC.other.example", true}, {"plc.", false}} {
+		require.Equal(t, c.same, sameServerURL("opc.tcp://plc.other.example:4840", c.target, 4840), c.target)
+	}
+	require.False(t, sameServerURL("opc.tcp://plc.local:4840", "plc.local.", 4841))
+	require.False(t, sameServerURL("", "", 0))
+}
+
+// TestMulticast_ForeignAnnouncementDoesNotHideRegistration: an announcement of
+// another host under the instance name of a registered server gives way to the
+// registration.
+func TestMulticast_ForeignAnnouncementDoesNotHideRegistration(t *testing.T) {
+	const name = "Press-press7"
+	for _, svc := range []mdns.Service{
+		{Instance: name, Type: opcuaServiceType, Host: "other.local.", Port: 4841, Text: []string{"path=/", "caps=NA"}},
+		{Instance: name, Type: opcuaServiceType, Host: "press7.local.", Port: 6666, Text: []string{"path=/", "caps=NA"}},
+	} {
+		link := mdns.NewMemNetwork()
+		seen := browseLink(t, link)
+		s := multicastServer(t, link, WithMulticastDiscovery(MulticastHostname("lds-host")))
+		s.disc.onNetworkEvent(mdns.Event{Instance: mdns.Instance{Name: name, Type: svc.Type, Host: svc.Host, Port: svc.Port, Text: svc.Text}})
+		require.NotNil(t, onNetworkRecord(s, name))
+		status, _ := s.disc.register(nil, regServer("urn:test:press"), nil)
+		require.Equal(t, ua.StatusOK, status)
+		require.Equal(t, "opc.tcp://press7:4841/ua", onNetworkRecord(s, name).DiscoveryURL)
+		require.Eventually(t, func() bool { return seen()[name].Port == 4841 }, wait, 5*time.Millisecond)
+	}
 }
 
 // TestMulticast_TakesOverFromARegistrationThatEnds has two registered

@@ -90,6 +90,22 @@ func TestListenerOpenDeadline(t *testing.T) {
 		}
 	})
 
+	t.Run("an intermediate chunk does not count", func(t *testing.T) {
+		cli, srv := openPair(t, wait)
+		chunk := rawMessage("OPN", 16)
+		chunk[3] = 'C'
+		_, err := cli.nc.Write(chunk)
+		require.NoError(t, err)
+		_, err = srv.Receive()
+		require.NoError(t, err)
+		select {
+		case err := <-receiveResult(srv):
+			require.True(t, errors.Is(err, os.ErrDeadlineExceeded), "got %v", err)
+		case <-time.After(5 * time.Second):
+			t.Fatal("the deadline was cleared by a chunk that is not the final one")
+		}
+	})
+
 	t.Run("cleared by OPN", func(t *testing.T) {
 		cli, srv := openPair(t, wait)
 		_, err := cli.nc.Write(rawMessage("OPN", 16))

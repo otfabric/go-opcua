@@ -14,11 +14,10 @@ import (
 const maxSequenceRecords = 4096
 
 // groupSequences are the sequence numbers of a WriterGroup: that of its next
-// NetworkMessage, which belongs to the publish cycle, and those of its
-// MessageNonces. "The SequenceNumber starts at 0" (Part 14 §7.2.3).
+// NetworkMessage, which belongs to the publish cycle. "The SequenceNumber starts
+// at 0" (Part 14 §7.2.3).
 type groupSequences struct {
-	nm     atomic.Uint32
-	nonces nonceCounter
+	nm atomic.Uint32
 
 	// pubMu serialises the publish cycles, the last one of a group that was
 	// removed with those of the group that goes on with its numbers. The
@@ -45,10 +44,11 @@ func (s *groupSequences) next() uint16 { return uint16(s.nm.Load()) }
 // PublisherId share it.
 func (c *connection) nextAnnouncement() uint16 { return uint16(c.annSeq.Add(1) - 1) }
 
-// sequenceKey identifies a DataSetWriter or a WriterGroup of a publisher, or
-// without an url the publisher, to its subscribers, whatever the configuration calls it. The MessageNonces of a
-// group are numbered per key (Part 14 §7.2.4.4.3.2 Table 156), so that a group
-// of another SecurityGroup is another one.
+// sequenceKey identifies a DataSetWriter or a WriterGroup of a publisher to its
+// subscribers, whatever the configuration calls it, or without an url the
+// publisher or the MessageNonces of a WriterGroup. These are numbered per key
+// (Part 14 §7.2.4.4.3.2 Table 156), so that a group of another SecurityGroup is
+// another one, and one at another address is not.
 type sequenceKey struct {
 	url, pub      string
 	pubType       message.PublisherIDType
@@ -74,6 +74,7 @@ type sequenceRecord struct {
 	seq   uint32 // the next of a writer
 	group *groupSequences
 	ann   *atomic.Uint32 // the announcements of a PublisherId
+	nonce *nonceCounter  // the MessageNonces of a group
 }
 
 // sequenceRecords are the sequence numbers of the writers, groups and publishers
@@ -165,6 +166,48 @@ func (s *sequenceRecords) takeAnnouncements(c *connection, conns []*connection) 
 		return r.ann
 	}
 	return new(atomic.Uint32)
+}
+
+// nonceSequenceKey is the key of the MessageNonces of the group.
+func (g *writerGroup) nonceSequenceKey() sequenceKey {
+	k := g.sequenceKey()
+	k.url = ""
+	return k
+}
+
+// liveNonces returns the MessageNonces of the groups with the key k, nil without
+// one.
+func liveNonces(k sequenceKey, conns []*connection) *nonceCounter {
+	for _, c := range conns {
+		for _, g := range c.wgs {
+			if g.nonceSequenceKey() == k {
+				return g.nonces
+			}
+		}
+	}
+	return nil
+}
+
+// keepNonces keeps the MessageNonces of a secured group that is removed, unless
+// another group goes on with them. The group is not in conns.
+func (s *sequenceRecords) keepNonces(g *writerGroup, conns []*connection) {
+	if k := g.nonceSequenceKey(); k.securityGroup != "" && liveNonces(k, conns) == nil {
+		s.keep(k, sequenceRecord{nonce: g.nonces})
+	}
+}
+
+// takeNonces returns the MessageNonces of a new group, which is not in conns:
+// those of the groups with its PublisherId, WriterGroupId and SecurityGroupId,
+// at any address, that are there or were removed.
+func (s *sequenceRecords) takeNonces(g *writerGroup, conns []*connection) *nonceCounter {
+	k := g.nonceSequenceKey()
+	if n := liveNonces(k, conns); n != nil {
+		return n
+	}
+	if r := s.take(k); r.nonce != nil {
+		return r.nonce
+	}
+	return &nonceCounter{}
 }
 
 // takeGroup returns the sequence numbers a new group starts with.

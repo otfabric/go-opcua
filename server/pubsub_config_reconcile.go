@@ -45,7 +45,8 @@ func reconcilePubSub(rt *pubsub.PubSub, want *ua.PubSubConfigurationDataType) er
 // again with its children, one that is the same keeps running, and the
 // children of it are compared in turn. A GroupVersion of 0 in want does not
 // differ. The Enabled of the runtime follows want too. It reports to created
-// every PubSubConnection, group and PublishedDataSet it adds; without created
+// every PubSubConnection, group, DataSetWriter, DataSetReader and
+// PublishedDataSet it adds; without created
 // want is an earlier configuration, and no GroupVersion differs.
 func reconcilePubSubRecord(rt *pubsub.PubSub, want *ua.PubSubConfigurationDataType, created func(pubsub.ComponentID)) error {
 	undo := created == nil
@@ -105,12 +106,12 @@ func reconcilePubSubRecord(rt *pubsub.PubSub, want *ua.PubSubConfigurationDataTy
 			created(cid)
 			for _, g := range w.WriterGroups {
 				if gid, ok := rt.Lookup(pubsub.KindWriterGroup, cid, g.Name); ok {
-					created(gid)
+					createdWriterGroup(rt, gid, g, created)
 				}
 			}
 			for _, g := range w.ReaderGroups {
 				if gid, ok := rt.Lookup(pubsub.KindReaderGroup, cid, g.Name); ok {
-					created(gid)
+					createdReaderGroup(rt, gid, g, created)
 				}
 			}
 			continue
@@ -187,15 +188,17 @@ func addMissingGroups(rt *pubsub.PubSub, cid pubsub.ComponentID, c, w *ua.PubSub
 			if err != nil {
 				return err
 			}
-			created(gid)
+			createdWriterGroup(rt, gid, wg, created)
 			continue
 		}
 		gid, _ := rt.Lookup(pubsub.KindWriterGroup, cid, g.Name)
 		for _, y := range wg.DataSetWriters {
 			if writerNamed(g, y.Name) == nil {
-				if _, err := rt.AddDataSetWriter(gid, y); err != nil {
+				id, err := rt.AddDataSetWriter(gid, y)
+				if err != nil {
 					return err
 				}
+				created(id)
 			}
 		}
 	}
@@ -206,19 +209,42 @@ func addMissingGroups(rt *pubsub.PubSub, cid pubsub.ComponentID, c, w *ua.PubSub
 			if err != nil {
 				return err
 			}
-			created(gid)
+			createdReaderGroup(rt, gid, rg, created)
 			continue
 		}
 		gid, _ := rt.Lookup(pubsub.KindReaderGroup, cid, g.Name)
 		for _, y := range rg.DataSetReaders {
 			if readerNamed(g, y.Name) == nil {
-				if _, err := rt.AddDataSetReader(gid, y); err != nil {
+				id, err := rt.AddDataSetReader(gid, y)
+				if err != nil {
 					return err
 				}
+				created(id)
 			}
 		}
 	}
 	return nil
+}
+
+// createdWriterGroup reports the WriterGroup gid that was added with g, and its
+// DataSetWriters, which came with it.
+func createdWriterGroup(rt *pubsub.PubSub, gid pubsub.ComponentID, g *ua.WriterGroupDataType, created func(pubsub.ComponentID)) {
+	created(gid)
+	for _, w := range g.DataSetWriters {
+		if id, ok := rt.Lookup(pubsub.KindDataSetWriter, gid, w.Name); ok {
+			created(id)
+		}
+	}
+}
+
+// createdReaderGroup is createdWriterGroup for a ReaderGroup.
+func createdReaderGroup(rt *pubsub.PubSub, gid pubsub.ComponentID, g *ua.ReaderGroupDataType, created func(pubsub.ComponentID)) {
+	created(gid)
+	for _, r := range g.DataSetReaders {
+		if id, ok := rt.Lookup(pubsub.KindDataSetReader, gid, r.Name); ok {
+			created(id)
+		}
+	}
 }
 
 // connOwn, writerGroupOwn and readerGroupOwn are the parameters of a

@@ -236,7 +236,8 @@ func (g *GDS) registerApplication(ctx context.Context, c *caller, args []*ua.Var
 
 // updateApplication is UpdateApplication (OPC 10000-12 §6.5.7): the
 // DiscoveryAdmin role or the application itself, which may not change its
-// ApplicationUri.
+// ApplicationUri. The certificate requests of an application whose
+// ApplicationUri changes are dropped.
 func (g *GDS) updateApplication(ctx context.Context, c *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	if sc := c.channelCheck(false); sc != ua.StatusOK {
 		return nil, sc
@@ -269,6 +270,13 @@ func (g *GDS) updateApplication(ctx context.Context, c *caller, args []*ua.Varia
 	rec.ApplicationID = nil
 	app := cloneApplication(old)
 	app.Record = rec
+	if rec.ApplicationURI != old.Record.ApplicationURI {
+		// The certificate of a request has the ApplicationUri that was
+		// checked and approved.
+		if sc := g.dropRequestsLocked(ctx, old.ID); sc != ua.StatusOK {
+			return nil, sc
+		}
+	}
 	meta := cloneMeta(g.meta)
 	app.assignRecordIDs(meta)
 	if sc := g.putApplicationLocked(ctx, app, meta); sc != ua.StatusOK {
@@ -294,22 +302,11 @@ func (g *GDS) unregisterApplication(ctx context.Context, c *caller, args []*ua.V
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
-	app = cloneApplication(app)
-	for _, ic := range app.Certificates {
-		if !ic.Revoked {
-			if sc := g.revokeLocked(ctx, ic); sc != ua.StatusOK {
-				return nil, sc
-			}
-			ic.Revoked = true
-		}
+	if sc := g.revokeLocked(ctx, app.Certificates...); sc != ua.StatusOK {
+		return nil, sc
 	}
-	for rid, r := range g.reqs {
-		if r.ApplicationID == app.ID {
-			if err := g.store.DeleteRequest(ctx, rid); err != nil {
-				return nil, ua.StatusBadInternalError
-			}
-			delete(g.reqs, rid)
-		}
+	if sc := g.dropRequestsLocked(ctx, app.ID); sc != ua.StatusOK {
+		return nil, sc
 	}
 	if err := g.store.DeleteApplication(ctx, app.ID); err != nil {
 		g.log.Warn("gds: deleting the application failed", "error", err)
@@ -319,6 +316,21 @@ func (g *GDS) unregisterApplication(ctx context.Context, c *caller, args []*ua.V
 	delete(g.byURI, app.Record.ApplicationURI)
 	g.log.Info("gds: application unregistered", "application_uri", app.Record.ApplicationURI, "application_id", app.ID)
 	return nil, ua.StatusOK
+}
+
+// dropRequestsLocked deletes the certificate requests of an application.
+func (g *GDS) dropRequestsLocked(ctx context.Context, appID string) ua.StatusCode {
+	for rid, r := range g.reqs {
+		if r.ApplicationID != appID {
+			continue
+		}
+		if err := g.store.DeleteRequest(ctx, rid); err != nil {
+			g.log.Warn("gds: deleting a request failed", "error", err)
+			return ua.StatusBadInternalError
+		}
+		delete(g.reqs, rid)
+	}
+	return ua.StatusOK
 }
 
 // getApplication is GetApplication (OPC 10000-12 §6.5.9): an

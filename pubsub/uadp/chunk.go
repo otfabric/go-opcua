@@ -324,8 +324,9 @@ type ReassemblerStats struct {
 
 // Reassembler reassembles chunked NetworkMessages. Chunks are kept per
 // PublisherId, WriterGroupId, DataSetWriterId, NetworkMessage type, security
-// mode, SecurityTokenId and MessageSequenceNumber; the chunks of a message
-// may arrive in any order and interleaved with those of other messages.
+// mode, SecurityGroup ([Reassembler.AddOfGroup]), SecurityTokenId and
+// MessageSequenceNumber; the chunks of a message may arrive in any order and
+// interleaved with those of other messages.
 // Chunks that cannot belong to one message discard it: a chunk for a slot
 // that holds other data, and, when the chunks carry the GroupHeader
 // SequenceNumber or NetworkMessageNumber, numbers that neither are the same
@@ -356,8 +357,10 @@ type reasmKey struct {
 	hasDSW bool
 	dsw    uint16
 	mode   ua.MessageSecurityMode
-	// token is the SecurityTokenId of a secured chunk: the chunks of a
-	// message are secured with the same keys.
+	// group is the SecurityGroup whose keys verified a secured chunk and
+	// token its SecurityTokenId, which is unique in the group: the chunks
+	// of a message are secured with the same keys.
+	group string
 	token uint32
 	seq   uint16
 	// The ActionHeader of an action message: requests of several
@@ -460,10 +463,10 @@ func rejected(format string, args ...any) error {
 	return fmt.Errorf("%w: "+format, append([]any{ErrChunkRejected}, args...)...)
 }
 
-func keyOf(nm *message.NetworkMessage) reasmKey {
+func keyOf(nm *message.NetworkMessage, group string) reasmKey {
 	k := reasmKey{typ: nm.Type, seq: nm.Chunk.MessageSequenceNumber, mode: modeOf(nm.Security)}
 	if nm.Security != nil && nm.Security.Signed {
-		k.token = nm.Security.SecurityTokenID
+		k.group, k.token = group, nm.Security.SecurityTokenID
 	}
 	if nm.UADPMask&ua.UADPNetworkMessageContentMaskPublisherID != 0 {
 		k.pub = pubKey{has: true, typ: nm.PublisherID.Type, num: nm.PublisherID.Num, str: nm.PublisherID.Str}
@@ -489,7 +492,17 @@ func keyOf(nm *message.NetworkMessage) reasmKey {
 // discards returns an error wrapping ErrChunkRejected. dropped is the number
 // of chunks of incomplete messages Add dropped because they expired or to
 // make room. The returned payload does not reference nm.
+//
+// The secured chunks of all Add calls are verified with the keys of one
+// SecurityGroup; use [Reassembler.AddOfGroup] for those of several.
 func (r *Reassembler) Add(nm *message.NetworkMessage, now time.Time) (payload []byte, dropped int, err error) {
+	return r.AddOfGroup(nm, "", now)
+}
+
+// AddOfGroup is Add for a chunk that was verified with the keys of a
+// SecurityGroup: a message is put together of secured chunks of one group
+// only. The group of a chunk without security has no meaning.
+func (r *Reassembler) AddOfGroup(nm *message.NetworkMessage, securityGroupID string, now time.Time) (payload []byte, dropped int, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if nm == nil || nm.Chunk == nil {
@@ -498,14 +511,14 @@ func (r *Reassembler) Add(nm *message.NetworkMessage, now time.Time) (payload []
 	}
 	c := nm.Chunk
 	dropped = r.expireLocked(now)
-	payload, err = r.addLocked(nm, c, now, &dropped)
+	payload, err = r.addLocked(nm, c, securityGroupID, now, &dropped)
 	if err != nil {
 		r.stats.Rejected++
 	}
 	return payload, dropped, err
 }
 
-func (r *Reassembler) addLocked(nm *message.NetworkMessage, c *message.Chunk, now time.Time, dropped *int) ([]byte, error) {
+func (r *Reassembler) addLocked(nm *message.NetworkMessage, c *message.Chunk, group string, now time.Time, dropped *int) ([]byte, error) {
 	n := len(c.Data)
 	switch {
 	case n == 0:
@@ -517,7 +530,7 @@ func (r *Reassembler) addLocked(nm *message.NetworkMessage, c *message.Chunk, no
 	}
 	total, off := int(c.TotalSize), int(c.ChunkOffset)
 	last := off+n == total
-	key := keyOf(nm)
+	key := keyOf(nm, group)
 	e := r.pending[key]
 	isNew := e == nil
 	if isNew {

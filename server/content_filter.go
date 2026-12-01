@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
@@ -61,6 +63,12 @@ type filterEvaluator struct {
 	relations   map[int]*relation
 	relatedMemo map[relatedKey]bool
 	relatedLeft int
+	// like holds the compiled Like patterns that outlive the evaluation, nil
+	// for none.
+	like *likePatterns
+	// steps are the steps the evaluation took, more than maxFilterSteps when it
+	// had not enough of them.
+	steps int
 }
 
 // operandArity maps each operator to its required operand count. A negative
@@ -102,7 +110,7 @@ func evalFilterFor(srv *Server, node *Node, filter *ua.ContentFilter, scope *que
 	ev.node, ev.nodeID, ev.typeDef = node, node.ID(), nodeTypeDefinition(node)
 	ev.scope, ev.relatedLeft = scope, maxPathReferences
 	if scope != nil {
-		ev.views = scope.views
+		ev.views, ev.like = scope.views, scope.like
 	}
 	v, _ := ev.evalElement(0)
 	return variantTVL(v)
@@ -122,10 +130,102 @@ func newFilterEvaluator(srv *Server, filter *ua.ContentFilter) *filterEvaluator 
 }
 
 // maxFilterElements is the largest number of elements a ContentFilter of a
-// Query or an EventFilter may have. A larger filter is rejected with
+// Query or an EventFilter may have, and maxFilterOperands that of the operands
+// of all its elements. A larger filter is rejected with
 // Bad_ContentFilterInvalid or Bad_EventFilterInvalid (Part 4 §7.38.2, Table
-// 179). The limit is one of this server: Part 4 §7.7 names none.
-const maxFilterElements = 256
+// 179). The limits are those of this server: Part 4 §7.7 names none.
+const (
+	maxFilterElements = 256
+	maxFilterOperands = 4096
+)
+
+// maxFilterSteps is how many steps the evaluation of a ContentFilter for one
+// event or Node may take. A step is an element of an array or a byte of a text
+// that is compared or converted; Like takes one for each byte of the pattern
+// with each byte of the text. An operator that would need more is NULL, and so
+// is each one after it. The limit is one of this server.
+const maxFilterSteps = 1 << 19
+
+// likeTextSteps is the least length Like counts for a text: what a short text
+// costs is the pattern. For one that is compiled it is keptTextSteps.
+const (
+	likeTextSteps = 256
+	keptTextSteps = 16
+)
+
+// operandSteps is the number of steps for a field of an event.
+const operandSteps = 32
+
+// tooLarge reports whether filter has more elements or operands than a
+// ContentFilter may have.
+func tooLarge(filter *ua.ContentFilter) bool {
+	if filter == nil {
+		return false
+	}
+	if len(filter.Elements) > maxFilterElements {
+		return true
+	}
+	operands := 0
+	for _, el := range filter.Elements {
+		if el != nil {
+			operands += len(el.FilterOperands)
+		}
+	}
+	return operands > maxFilterOperands
+}
+
+// spend takes n steps, and reports whether the evaluation had them left.
+func (ev *filterEvaluator) spend(n int) bool {
+	ev.steps += min(n, maxFilterSteps+1-ev.steps)
+	return ev.steps <= maxFilterSteps
+}
+
+// spendOn takes the steps of comparing or converting values.
+func (ev *filterEvaluator) spendOn(values ...*ua.Variant) bool {
+	for _, v := range values {
+		if !ev.spendOnValue(reflect.ValueOf(v.Value()), 0) {
+			return false
+		}
+	}
+	return true
+}
+
+// maxValueDepth bounds the nesting of the values that spendOnValue looks into.
+const maxValueDepth = 64
+
+func (ev *filterEvaluator) spendOnValue(v reflect.Value, depth int) bool {
+	if !ev.spend(1) || depth > maxValueDepth {
+		return false
+	}
+	switch v.Kind() {
+	case reflect.String:
+		return ev.spend(v.Len())
+	case reflect.Slice:
+		if v.Type().Elem().Kind() == reflect.Uint8 {
+			return ev.spend(v.Len())
+		}
+		for i := range v.Len() {
+			if !ev.spendOnValue(v.Index(i), depth+1) {
+				return false
+			}
+		}
+	case reflect.Pointer, reflect.Interface:
+		return v.IsNil() || ev.spendOnValue(v.Elem(), depth+1)
+	case reflect.Struct:
+		if v.Type() == timeType {
+			return true
+		}
+		for i := range v.NumField() {
+			if !ev.spendOnValue(v.Field(i), depth+1) {
+				return false
+			}
+		}
+	default:
+	}
+	return true
+}
+
+var timeType = reflect.TypeFor[time.Time]()
 
 // validateFilter performs a structural validation pass without evaluating the
 // filter against any node. It returns a ContentFilterResult with a per-element
@@ -136,7 +236,7 @@ func validateFilter(filter *ua.ContentFilter) (*ua.ContentFilterResult, bool) {
 		return nil, true
 	}
 
-	if len(filter.Elements) > maxFilterElements {
+	if tooLarge(filter) {
 		return &ua.ContentFilterResult{
 			ElementResults:         []*ua.ContentFilterElementResult{},
 			ElementDiagnosticInfos: []*ua.DiagnosticInfo{},
@@ -316,7 +416,11 @@ func (ev *filterEvaluator) evalElementOnce(i int) (*ua.Variant, ua.StatusCode) {
 		return ev.compareOrd(el, func(c int) bool { return c <= 0 })
 
 	case ua.FilterOperatorIsNull:
-		return tvlVariant(boolTVL(ev.isNull(el))), ua.StatusGood
+		null := ev.isNull(el)
+		if !ev.spend(0) {
+			return nil, ua.StatusGood
+		}
+		return tvlVariant(boolTVL(null)), ua.StatusGood
 
 	case ua.FilterOperatorLike:
 		return ev.evalLike(el)
@@ -375,12 +479,21 @@ func (ev *filterEvaluator) resolveOperand(op *ua.ExtensionObject) (*ua.Variant, 
 		return ev.resolveAttributeOperand(v), ua.StatusGood
 	case *ua.SimpleAttributeOperand:
 		if ev.event != nil {
-			return ev.srv.whereField(ev.event, v), ua.StatusGood
+			return ev.eventOperand(v), ua.StatusGood
 		}
 		return ev.resolveSimpleAttributeOperand(v), ua.StatusGood
 	default:
 		return nil, ua.StatusBadFilterOperandInvalid
 	}
+}
+
+// eventOperand returns the field of the event of op, NULL without the steps for
+// it.
+func (ev *filterEvaluator) eventOperand(op *ua.SimpleAttributeOperand) *ua.Variant {
+	if !ev.spend(operandSteps) || op.IndexRange != "" && !ev.spend(variantSize(ev.event.eventField(op))) {
+		return nil
+	}
+	return ev.srv.whereField(ev.event, op)
 }
 
 // isNull reports whether the operand of IsNull "is a null value", or "a
@@ -487,10 +600,26 @@ func (ev *filterEvaluator) readAttribute(nodeID *ua.NodeID, attr ua.AttributeID)
 
 // --- comparison operators -------------------------------------------------
 
+// equal is variantEquals, NULL without the steps for it.
+func (ev *filterEvaluator) equal(a, b *ua.Variant) (eq, ok bool) {
+	if !ev.spendOn(a, b) {
+		return false, false
+	}
+	return variantEquals(a, b)
+}
+
+// order is variantOrder, NULL without the steps for it.
+func (ev *filterEvaluator) order(a, b *ua.Variant) (c int, ordered tvl) {
+	if !ev.spendOn(a, b) {
+		return 0, tvlNull
+	}
+	return variantOrder(a, b)
+}
+
 func (ev *filterEvaluator) compareEq(el *ua.ContentFilterElement) (*ua.Variant, ua.StatusCode) {
 	a := ev.operand(el, 0)
 	b := ev.operand(el, 1)
-	eq, ok := variantEquals(a, b)
+	eq, ok := ev.equal(a, b)
 	if !ok {
 		return nil, ua.StatusGood // NULL
 	}
@@ -498,7 +627,7 @@ func (ev *filterEvaluator) compareEq(el *ua.ContentFilterElement) (*ua.Variant, 
 }
 
 func (ev *filterEvaluator) compareOrd(el *ua.ContentFilterElement, keep func(int) bool) (*ua.Variant, ua.StatusCode) {
-	c, ordered := variantOrder(ev.operand(el, 0), ev.operand(el, 1))
+	c, ordered := ev.order(ev.operand(el, 0), ev.operand(el, 1))
 	if ordered != tvlTrue {
 		return tvlVariant(ordered), ua.StatusGood
 	}
@@ -507,8 +636,8 @@ func (ev *filterEvaluator) compareOrd(el *ua.ContentFilterElement, keep func(int
 
 func (ev *filterEvaluator) evalBetween(el *ua.ContentFilterElement) (*ua.Variant, ua.StatusCode) {
 	a := ev.operand(el, 0)
-	cLo, lo := variantOrder(a, ev.operand(el, 1))
-	cHi, hi := variantOrder(a, ev.operand(el, 2))
+	cLo, lo := ev.order(a, ev.operand(el, 1))
+	cHi, hi := ev.order(a, ev.operand(el, 2))
 	if lo == tvlNull || hi == tvlNull {
 		return nil, ua.StatusGood // NULL
 	}
@@ -523,7 +652,7 @@ func (ev *filterEvaluator) evalInList(el *ua.ContentFilterElement) (*ua.Variant,
 	sawNull := false
 	for j := 1; j < len(el.FilterOperands); j++ {
 		b := ev.operand(el, j)
-		eq, ok := variantEquals(a, b)
+		eq, ok := ev.equal(a, b)
 		if !ok {
 			sawNull = true
 			continue
@@ -541,7 +670,7 @@ func (ev *filterEvaluator) evalInList(el *ua.ContentFilterElement) (*ua.Variant,
 func (ev *filterEvaluator) evalLike(el *ua.ContentFilterElement) (*ua.Variant, ua.StatusCode) {
 	a := ev.operand(el, 0)
 	pat := ev.operand(el, 1)
-	if isNullVariant(a) || isNullVariant(pat) {
+	if isNullVariant(a) || isNullVariant(pat) || !ev.spendOn(a, pat) {
 		return nil, ua.StatusGood
 	}
 	s, ok1 := stringOf(a)
@@ -550,7 +679,14 @@ func (ev *filterEvaluator) evalLike(el *ua.ContentFilterElement) (*ua.Variant, u
 		// "resolves to FALSE if no operand can be resolved to a string".
 		return tvlVariant(tvlFalse), ua.StatusGood
 	}
-	re, err := likeToRegexp(p)
+	least := likeTextSteps
+	if ev.like.keeps(el) {
+		least = keptTextSteps
+	}
+	if t := max(len(s), least); len(p) > maxFilterSteps/t || !ev.spend(len(p)*t) {
+		return nil, ua.StatusGood
+	}
+	re, err := ev.like.compile(el, p)
 	if err != nil {
 		return nil, ua.StatusGood
 	}
@@ -564,7 +700,7 @@ func (ev *filterEvaluator) evalCast(el *ua.ContentFilterElement) (*ua.Variant, u
 		return nil, ua.StatusGood
 	}
 	to, ok := argumentBuiltinType(ev.srv, typ)
-	if !ok {
+	if !ok || !ev.spendOn(src) {
 		return nil, ua.StatusGood
 	}
 	return castVariant(src, to), ua.StatusGood
@@ -780,6 +916,51 @@ func nodeIDOperand(v *ua.Variant) *ua.NodeID {
 		return en.NodeID
 	}
 	return nil
+}
+
+// maxLikePatterns is how many bytes the patterns that a likePatterns keeps have.
+const maxLikePatterns = 1024
+
+// likePatterns keeps the compiled literal Like patterns of a ContentFilter that
+// is evaluated again and again. A nil one keeps none.
+type likePatterns struct {
+	mu       sync.Mutex
+	compiled map[*ua.ContentFilterElement]*regexp.Regexp
+	size     int
+}
+
+// keeps reports whether the pattern of the Like element el is compiled.
+func (l *likePatterns) keeps(el *ua.ContentFilterElement) bool {
+	if l == nil {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.compiled[el] != nil
+}
+
+// compile returns the regular expression for pattern, that of the Like element
+// el.
+func (l *likePatterns) compile(el *ua.ContentFilterElement, pattern string) (*regexp.Regexp, error) {
+	_, literal := operandConcrete(el.FilterOperands[1]).(*ua.LiteralOperand)
+	if l == nil || !literal {
+		return likeToRegexp(pattern)
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if re := l.compiled[el]; re != nil {
+		return re, nil
+	}
+	re, err := likeToRegexp(pattern)
+	if err != nil || l.size+len(pattern) > maxLikePatterns {
+		return re, err
+	}
+	if l.compiled == nil {
+		l.compiled = make(map[*ua.ContentFilterElement]*regexp.Regexp)
+	}
+	l.compiled[el] = re
+	l.size += len(pattern)
+	return re, nil
 }
 
 // likeToRegexp translates an OPC UA Like pattern into a Go regular expression.

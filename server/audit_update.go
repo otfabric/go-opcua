@@ -418,7 +418,20 @@ func (s *Server) oldAtTimes(h HistoryProvider, nodeID *ua.NodeID, times []time.T
 		})...)
 	}
 	if p, ok := h.(AnnotationHistoryProvider); ok && len(times) > 0 {
-		out = append(out, s.oldAnnotations(p, nodeID, times)...)
+		out = append(out, s.oldAnnotations(p, nodeID, distinctTimes(times))...)
+	}
+	return out
+}
+
+// distinctTimes returns times, each once.
+func distinctTimes(times []time.Time) []time.Time {
+	seen := make(map[timeKey]bool, len(times))
+	out := make([]time.Time, 0, len(times))
+	for _, t := range times {
+		if k := keyOfTime(t); !seen[k] {
+			seen[k] = true
+			out = append(out, t)
+		}
 	}
 	return out
 }

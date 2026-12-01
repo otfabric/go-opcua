@@ -197,9 +197,9 @@ func (c *Connections) storedHandler(fe *ua.NodeID, name string) server.MethodHan
 		}
 		var res []ua.StatusCode
 		if store {
-			res, sc = c.storeLocked(fe, set.VariablesToStore)
+			res, sc = c.storeLocked(ctx, fe, set.VariablesToStore)
 		} else {
-			res, sc = c.clearLocked(fe, clear.VariablesToClear)
+			res, sc = c.clearLocked(ctx, fe, clear.VariablesToClear)
 		}
 		if sc.Uint32()&0x80000000 != 0 {
 			return nil, sc
@@ -235,12 +235,14 @@ func (c *Connections) nonVolatile(n *ua.NodeID) bool {
 // such as a MapNamespace, whose value the server neither keeps nor can
 // apply again) or has a value that does not encode, Bad_ResourceUnavailable when the store did not commit the
 // write (over its Limits, fenced or failed: "There are not enough resources
-// to store this Variable", Table 52); the status is Good, or Uncertain when
+// to store this Variable", Table 52), and the status of the refused write
+// when the caller may not write it (server.CheckWriteValue; library
+// interpretation: what is stored is written at the next start); the status is Good, or Uncertain when
 // one of them is Bad (Table 51). A write whose outcome is unknown stores
 // nothing, once it is settled, and the call is Bad_InternalError (library
 // interpretation: Table 51 has no Bad code; decision C3-D13, as for the
 // endpoints). The caller holds c.call.
-func (c *Connections) storeLocked(fe *ua.NodeID, nodes []*ua.NodeID) ([]ua.StatusCode, ua.StatusCode) {
+func (c *Connections) storeLocked(ctx context.Context, fe *ua.NodeID, nodes []*ua.NodeID) ([]ua.StatusCode, ua.StatusCode) {
 	p := c.pers
 	res := make([]ua.StatusCode, len(nodes))
 	vars := c.folderVariables(fe, "ConfigurationData")
@@ -254,6 +256,10 @@ func (c *Connections) storeLocked(fe *ua.NodeID, nodes []*ua.NodeID) ([]ua.Statu
 			continue
 		case c.node(n) == nil || c.nonVolatile(n):
 			res[i] = ua.StatusBadNotSupported
+			continue
+		}
+		if sc := c.srv.CheckWriteValue(ctx, n); sc != ua.StatusOK {
+			res[i] = sc
 			continue
 		}
 		v := c.value(n)
@@ -289,17 +295,25 @@ func (c *Connections) storeLocked(fe *ua.NodeID, nodes []*ua.NodeID) ([]ua.Statu
 // clearLocked is ClearStoredVariables (Part 81 §6.4.6.4): it deletes the
 // records of the Variables nodes in one Apply. Each gets
 // Bad_InvalidArgument when it is not a configuration Variable of fe,
-// Bad_NotSupported when it is NonVolatile or has no record (§6.4.6.4). A
+// Bad_NotSupported when it is NonVolatile or has no record (§6.4.6.4), and
+// the status of the refused write when the caller may not write it, as
+// storeLocked. A
 // write that does not commit clears nothing and the call is
 // Bad_ResourceUnavailable, one whose outcome is unknown clears nothing once
 // it is settled and the call is Bad_InternalError (library interpretation:
 // the clause has no Bad code for the call; decision C3-D13). The caller
 // holds c.call.
-func (c *Connections) clearLocked(fe *ua.NodeID, nodes []*ua.NodeID) ([]ua.StatusCode, ua.StatusCode) {
+func (c *Connections) clearLocked(ctx context.Context, fe *ua.NodeID, nodes []*ua.NodeID) ([]ua.StatusCode, ua.StatusCode) {
 	p := c.pers
 	res := make([]ua.StatusCode, len(nodes))
 	vars := c.folderVariables(fe, "ConfigurationData")
 	ns := c.namespaces()
+	mayWrite := make([]ua.StatusCode, len(nodes))
+	for i, n := range nodes {
+		if n != nil && vars[n.String()] {
+			mayWrite[i] = c.srv.CheckWriteValue(ctx, n)
+		}
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	var dels []string
@@ -315,6 +329,10 @@ func (c *Connections) clearLocked(fe *ua.NodeID, nodes []*ua.NodeID) ([]ua.Statu
 		k := storedKey(n, ns)
 		if p.vars[k] == nil {
 			res[i] = ua.StatusBadNotSupported
+			continue
+		}
+		if mayWrite[i] != ua.StatusOK {
+			res[i] = mayWrite[i]
 			continue
 		}
 		if !slices.Contains(dels, k) {
@@ -460,7 +478,7 @@ func (x *call) storeConfiguration(el *element) bool {
 	if len(nodes) == 0 {
 		return true
 	}
-	res, sc := c.storeLocked(el.fe, nodes)
+	res, sc := c.storeLocked(x.ctx, el.fe, nodes)
 	if sc == ua.StatusOK {
 		return true
 	}

@@ -294,7 +294,7 @@ func (x *call) run() ua.StatusCode {
 		// The commit point: everything is staged, nothing enabled yet
 		// (design §4.3).
 		if cmd == uafx.EnableCommunicationCmd {
-			if !x.persist() {
+			if !x.mayEnable() || !x.persist() {
 				return abort()
 			}
 			x.letGo()
@@ -1420,7 +1420,7 @@ func (x *call) link(el *element, cc *uafx.PubSubCommunicationConfiguration, l *u
 			return sc
 		}
 		readerNode, _ = c.srv.PubSubNodeID(cid)
-		x.setLink(e, true, readerNode, has(refAdd, r), has(refModify, r))
+		x.setLink(e, true, readerNode, has(refAdd, r) && x.update.Created(cid), has(refModify, r))
 	}
 	if r := l.DataSetWriterRef; r != nil && r.ConfigurationMask != 0 {
 		conn := cfg.Connections[r.ConnectionIndex]
@@ -1459,7 +1459,7 @@ func (x *call) link(el *element, cc *uafx.PubSubCommunicationConfiguration, l *u
 			return sc
 		}
 		writerNode, _ = c.srv.PubSubNodeID(cid)
-		x.setLink(e, false, writerNode, has(refAdd, r), has(refModify, r))
+		x.setLink(e, false, writerNode, has(refAdd, r) && x.update.Created(cid), has(refModify, r))
 	}
 	if readerNode == nil && writerNode == nil {
 		return ua.StatusBadNotFound
@@ -1703,6 +1703,35 @@ func (x *call) enable() bool {
 			return false
 		}
 		el.res.EnableCommunicationResult = ua.StatusOK
+	}
+	return true
+}
+
+// mayEnable checks that the caller may enable what EnableCommunicationCmd
+// enables, as the Enable Methods would. What the command refuses for another
+// reason is left to it.
+func (x *call) mayEnable() bool {
+	rt := x.c.srv.PubSub()
+	for _, el := range x.els {
+		if !x.endpointOf(el) {
+			continue
+		}
+		x.c.mu.Lock()
+		nodes := []*ua.NodeID{el.ep.reader, el.ep.writer}
+		x.c.mu.Unlock()
+		for _, n := range nodes {
+			id, ok := x.c.componentOf(n)
+			for ok && id != pubsub.Root {
+				info, err := rt.Component(id) // one that is gone has no parent
+				if err == nil && !info.Enabled {
+					if sc := x.c.srv.CheckPubSubEnable(x.ctx, id); sc != ua.StatusOK {
+						el.res.EnableCommunicationResult = sc
+						return false
+					}
+				}
+				id = info.Parent
+			}
+		}
 	}
 	return true
 }

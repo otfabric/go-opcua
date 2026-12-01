@@ -641,7 +641,7 @@ func (p *PubSub) receiveAnnouncement(c *connection, gen uint64, enc encoding, m 
 		r := c.act.reasm
 		p.unlock()
 		r.Expire(now)
-		payload, _, err := r.Add(nm, now)
+		payload, _, err := r.AddOfGroup(nm, keyGroup, now)
 		if err != nil || payload == nil {
 			return false
 		}
@@ -665,6 +665,10 @@ func (p *PubSub) receiveAnnouncement(c *connection, gen uint64, enc encoding, m 
 // deliverActionMetaData hands an ActionMetaData to the waiters of its
 // writer whose security it satisfies.
 func (p *PubSub) deliverActionMetaData(c *connection, gen uint64, enc encoding, waiters []*discoveryWaiter, m *ActionMetaData, got ua.MessageSecurityMode, keyGroup string) {
+	if err := errors.Join(checkNetworkMetaData(m.Request), checkNetworkMetaData(m.Response)); err != nil {
+		p.log.Debug("pubsub: ActionMetaData ignored", "connection", c.name, "err", err)
+		return
+	}
 	// The sends do not block. They are made under the lock so that a
 	// waiter that reads the counters once it has the ActionMetaData sees
 	// this one counted.

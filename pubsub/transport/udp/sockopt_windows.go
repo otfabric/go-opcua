@@ -3,10 +3,18 @@
 package udp
 
 import (
+	"errors"
 	"net"
 	"net/netip"
 	"syscall"
 )
+
+// canBindGroup: a socket cannot be bound to a multicast group.
+const canBindGroup = false
+
+func listenGroup(netip.AddrPort, *net.Interface, func(uintptr) error) (net.PacketConn, error) {
+	return nil, errors.ErrUnsupported
+}
 
 func boolInt(b bool) int {
 	if b {

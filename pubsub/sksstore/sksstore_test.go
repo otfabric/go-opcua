@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -35,20 +36,24 @@ func groups(ids ...string) []security.StoredGroup {
 				SecurityGroupID: id, SecurityPolicyURI: security.PolicyURIAes256CTR, KeyLifetime: time.Hour + time.Nanosecond,
 				MaxFutureKeyCount: uint32(i), MaxPastKeyCount: 3, SecurityGroupFolder: []string{"plant", "line/1"},
 			},
-			LastTokenID: 7, Since: since,
+			LastTokenID: 7, Since: since, Instance: "instance of " + id,
 		})
 	}
 	return out
 }
 
 func target(uri string, gs ...string) security.StoredTarget {
+	instances := map[string]string{}
+	for _, g := range gs {
+		instances[g] = "instance of " + g
+	}
 	return security.StoredTarget{
 		PushTarget: security.PushTarget{
 			ApplicationURI: uri, EndpointURL: "opc.tcp://h:4840", SecurityPolicyURI: ua.SecurityPolicyURIBasic256Sha256,
 			UserTokenType: &ua.UserTokenPolicy{TokenType: ua.UserTokenTypeUserName}, RequestedKeyCount: 3,
 			RetryInterval: time.Second + time.Nanosecond, Folder: []string{"f", "g"},
 		},
-		SecurityGroups: gs,
+		SecurityGroups: gs, Instances: instances,
 	}
 }
 
@@ -176,15 +181,18 @@ func TestRecordErrors(t *testing.T) {
 		return append([]byte{recordFormat}, v...)
 	}
 	for name, edit := range map[string]func(map[string][]byte){
-		"unknown key":    func(m map[string][]byte) { m[k("zz")] = []byte{1} },
-		"empty":          func(m map[string][]byte) { m[k(g)] = nil },
-		"format":         func(m map[string][]byte) { m[k(g)][0] = 2 },
-		"short":          func(m map[string][]byte) { m[k(g)] = m[k(g)][:5] },
-		"long":           func(m map[string][]byte) { m[k(tg)] = append(m[k(tg)], 0) },
-		"short target":   func(m map[string][]byte) { m[k(tg)] = m[k(tg)][:5] },
-		"short folders":  func(m map[string][]byte) { m[k(foldersKey)] = []byte{1, 2} },
-		"other group":    func(m map[string][]byte) { m[k(key(groupPrefix, "b"))] = m[k(g)] },
-		"other target":   func(m map[string][]byte) { m[k(key(targetPrefix, "urn:u"))] = m[k(tg)] },
+		"unknown key":   func(m map[string][]byte) { m[k("zz")] = []byte{1} },
+		"empty":         func(m map[string][]byte) { m[k(g)] = nil },
+		"format":        func(m map[string][]byte) { m[k(g)][0] = 3 },
+		"short":         func(m map[string][]byte) { m[k(g)] = m[k(g)][:5] },
+		"long":          func(m map[string][]byte) { m[k(tg)] = append(m[k(tg)], 0) },
+		"short target":  func(m map[string][]byte) { m[k(tg)] = m[k(tg)][:5] },
+		"short folders": func(m map[string][]byte) { m[k(foldersKey)] = []byte{1, 2} },
+		"other group":   func(m map[string][]byte) { m[k(key(groupPrefix, "b"))] = m[k(g)] },
+		"other target":  func(m map[string][]byte) { m[k(key(targetPrefix, "urn:u"))] = m[k(tg)] },
+		"instances": func(m map[string][]byte) {
+			m[k(tg)] = rec(&targetBody{ApplicationURI: "urn:t", SecurityGroups: []string{"a", "b"}, Instances: []string{"x"}})
+		},
 		"no LastTokenID": func(m map[string][]byte) { m[k(g)] = rec(&groupBody{SecurityGroupID: "a"}) },
 	} {
 		cp := map[string][]byte{}
@@ -211,6 +219,51 @@ func TestRecordErrors(t *testing.T) {
 	require.Error(t, s.StoreSecurityGroups(ctx, groups("x")))
 	require.Error(t, s.StorePushTargets(ctx, []security.StoredTarget{target("urn:t")}, nil))
 	require.Error(t, s.StorePushTargets(ctx, nil, folders))
+}
+
+// TestRecordsWithoutInstances: the records of format 1 are read, as those of
+// SecurityGroups without instances, and written again with format 2.
+func TestRecordsWithoutInstances(t *testing.T) {
+	b := &fxstore.MemoryStore{}
+	s := openMem(t, b)
+	gs, ts := groups("b", "a"), []security.StoredTarget{target("urn:t", "a", "b"), target("urn:u")}
+	for i := range gs {
+		gs[i].Instance = ""
+	}
+	ts[0].Instances = map[string]string{"a": "", "b": ""}
+	require.NoError(t, s.StoreSecurityGroups(ctx, gs))
+	require.NoError(t, s.StorePushTargets(ctx, ts, folders))
+	st, err := b.Load(ctx)
+	require.NoError(t, err)
+	old := map[string][]byte{}
+	for k, v := range st {
+		rel := strings.TrimPrefix(k, Namespace+"/")
+		v = bytes.Clone(v)
+		switch {
+		case isGroup(rel): // an empty String
+			v = append([]byte{recordFormat1}, v[1:len(v)-4]...)
+		case rel == key(targetPrefix, "urn:t"): // two of them
+			v = append([]byte{recordFormat1}, v[1:len(v)-12]...)
+		case rel == key(targetPrefix, "urn:u"): // none
+			v = append([]byte{recordFormat1}, v[1:len(v)-4]...)
+		case rel == foldersKey:
+			v[0] = recordFormat1
+		}
+		old[k] = v
+	}
+	m := &fxstore.MemoryStore{}
+	require.NoError(t, m.Apply(ctx, fxstore.Batch{Puts: old}))
+	s = openMem(t, m)
+	want := content{gs, ts, folders}
+	require.Equal(t, want, load(t, s))
+	require.NoError(t, s.StoreSecurityGroups(ctx, gs))
+	require.NoError(t, s.StorePushTargets(ctx, ts, folders))
+	require.Equal(t, want, load(t, s))
+	again, err := m.Load(ctx)
+	require.NoError(t, err)
+	for _, k := range []string{key(groupPrefix, "a"), key(targetPrefix, "urn:t"), foldersKey} {
+		require.Equal(t, st[Namespace+"/"+k], again[Namespace+"/"+k])
+	}
 }
 
 // TestOpenErrors: a backend that does not load, a store of another owner
@@ -361,9 +414,9 @@ func FuzzRecords(f *testing.F) {
 			var g groupBody
 			var tb targetBody
 			switch {
-			case k == groupPrefix && get(k, b, &g) == nil:
+			case k == groupPrefix && get(k, b, &g, null) == nil:
 				k = key(k, g.SecurityGroupID)
-			case k == targetPrefix && get(k, b, &tb) == nil:
+			case k == targetPrefix && get(k, b, &tb, null) == nil:
 				k = key(k, tb.ApplicationURI)
 			}
 			s, err := decodeState(map[string][]byte{k: b}, nsA)

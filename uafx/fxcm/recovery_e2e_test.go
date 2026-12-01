@@ -4,6 +4,8 @@ package fxcm_test
 
 import (
 	"context"
+	"fmt"
+	"math"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -364,27 +366,29 @@ func TestAdoptionE2E(t *testing.T) {
 		assert.Len(t, res.Adopted, 2)
 		assert.Equal(t, nodeSet(nodes), nodeSet(endpointsOf(a, b)))
 	})
-	t.Run("changed is unresolved", func(t *testing.T) {
-		t.Parallel()
-		a, b := newAC(t, "a", fxserver.ConnectionOptions{}), newAC(t, "b", fxserver.ConnectionOptions{})
-		mem, k, _ := established(t, a, b, fxcm.Options{})
-		// The parameter of an endpoint is not the one recorded (its
-		// CleanupTimeout, §6.6.2 Table 73): the re-proof makes it
-		// Unresolved (§6.5), and it is never closed.
-		setProperty(t, b, ownEndpoint(t, b), "CleanupTimeout", 7.0)
-		m := newManager(t, fxcm.Options{Store: mem, Verify: fxcm.VerifyOptions{Manual: true}})
-		res := process(t, m, uafx.ActionEstablishConnectionsEnabled, k)
-		require.Equal(t, fxcm.StateError, res.State, "%+v", res)
-		assert.Empty(t, res.Adopted)
-		assert.Empty(t, res.Created)
-		assert.Equal(t, []string{"ToA"}, b.endpoints())
-		st, _ := m.Status(k)
-		for _, e := range st.Endpoints {
-			if e.ServerURI == b.uri {
-				assert.Equal(t, fxcm.Unresolved, e.Class)
+	for _, ct := range []float64{7, math.NaN()} {
+		t.Run(fmt.Sprintf("changed to %v is unresolved", ct), func(t *testing.T) {
+			t.Parallel()
+			a, b := newAC(t, "a", fxserver.ConnectionOptions{}), newAC(t, "b", fxserver.ConnectionOptions{})
+			mem, k, _ := established(t, a, b, fxcm.Options{})
+			// The parameter of an endpoint is not the one recorded (its
+			// CleanupTimeout, §6.6.2 Table 73): the re-proof makes it
+			// Unresolved (§6.5), and it is never closed.
+			setProperty(t, b, ownEndpoint(t, b), "CleanupTimeout", ct)
+			m := newManager(t, fxcm.Options{Store: mem, Verify: fxcm.VerifyOptions{Manual: true}})
+			res := process(t, m, uafx.ActionEstablishConnectionsEnabled, k)
+			require.Equal(t, fxcm.StateError, res.State, "%+v", res)
+			assert.Empty(t, res.Adopted)
+			assert.Empty(t, res.Created)
+			assert.Equal(t, []string{"ToA"}, b.endpoints())
+			st, _ := m.Status(k)
+			for _, e := range st.Endpoints {
+				if e.ServerURI == b.uri {
+					assert.Equal(t, fxcm.Unresolved, e.Class)
+				}
 			}
-		}
-	})
+		})
+	}
 	// The communication of an endpoint changed by another PubSub
 	// configuration mechanism (Part 14 §9.1.2, PS-2) under the same Names:
 	// ownership, parameter and links prove nothing about what it

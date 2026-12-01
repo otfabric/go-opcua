@@ -64,7 +64,7 @@ func TestAuditValues_Write(t *testing.T) {
 	queue := func(e *BaseEvent) { f.srv.emitEvent(ua.NewNumericNodeID(0, id.Server), e, false) }
 	take := func() []any {
 		t.Helper()
-		evs, sent, _ := f.sub.takeEvents(0, true)
+		evs, sent, _ := f.sub.takeAll()
 		require.Len(t, evs, 1)
 		require.Len(t, sent, 1)
 		return fieldValues(evs[0].EventFields)
@@ -135,14 +135,14 @@ func TestAuditValues_Write(t *testing.T) {
 	// And before it is sent again: one without the values may be.
 	evs := func() []sentItem {
 		queue(auditWriteEvent(node, ua.AttributeIDValue))
-		_, sent, _ := f.sub.takeEvents(0, true)
+		_, sent, _ := f.sub.takeAll()
 		return sent
 	}
 	f.sub.storeSentMessage(&ua.NotificationMessage{SequenceNumber: 1}, evs())
 	require.NotNil(t, f.sub.resendable(1))
 	queue(auditWriteEvent(node, ua.AttributeIDValue))
 	ac.set(denied)
-	_, sent, _ := f.sub.takeEvents(0, true)
+	_, sent, _ := f.sub.takeAll()
 	f.sub.storeSentMessage(&ua.NotificationMessage{SequenceNumber: 2}, sent)
 	require.NotNil(t, f.sub.resendable(2))
 	require.Nil(t, f.sub.resendable(1))
@@ -162,7 +162,7 @@ func TestAuditValues_Write(t *testing.T) {
 	require.Len(t, got(auditWriteEvent(node, ua.AttributeIDValue)), 1)
 	ac.set(denied)
 	queue(auditWriteEvent(node, ua.AttributeIDValue))
-	out, _, _ := f.sub.takeEvents(0, true)
+	out, _, _ := f.sub.takeAll()
 	require.Empty(t, out)
 }
 
@@ -194,7 +194,7 @@ func TestAuditValues_HistoryUpdate(t *testing.T) {
 			EventType: ua.NewNumericNodeID(0, id.AuditHistoryValueUpdateEventType), SourceNode: node, audit: true,
 			Fields: map[string]*ua.Variant{"OldValues": values, "NewValues": values},
 		}, false)
-		evs, _, _ := f.sub.takeEvents(0, true)
+		evs, _, _ := f.sub.takeAll()
 		require.Len(t, evs, 1)
 		want := []any{ua.StatusBadUserAccessDenied, ua.StatusBadUserAccessDenied, nil}
 		if visible {
@@ -236,9 +236,9 @@ func TestAuditValues_EventHistory(t *testing.T) {
 	n.rolePermissions = []*ua.RolePermissionType{{RoleID: ua.RoleOperator.NodeID(), Permissions: ^ua.PermissionType(0)}}
 	read := func(where *ua.ContentFilter) [][]any {
 		t.Helper()
-		res := svc.readEventHistory(context.Background(), nil, sess, h, &ua.ReadEventDetails{
+		res := svc.readEventHistory(context.Background(), nil, sess, h, h.ReleaseContinuation, &ua.ReadEventDetails{
 			StartTime: evAt(0), EndTime: evAt(100), Filter: &ua.EventFilter{SelectClauses: auditValueClauses("OldValue", "NewValue"), WhereClause: where},
-		}, src.ID(), nil)
+		}, src.ID(), 1, nil)
 		require.False(t, isBad(res.StatusCode), res.StatusCode)
 		var out [][]any
 		for _, l := range res.HistoryData.Value.(*ua.HistoryEvent).Events {

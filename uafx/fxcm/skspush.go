@@ -467,9 +467,9 @@ func (x *run) addPush(ctx context.Context, conf *uafx.SecurityKeyServerAddressCo
 
 // needs reports whether a set of cfgs has the push target r on its SKS, and
 // the SecurityGroups they connect to it.
-func needs(cfgs []*Config, r PushTargetRecord) (groups []string, used bool) {
+func needs(cfgs []*Config, local bool, r PushTargetRecord) (groups []string, used bool) {
 	for _, c := range cfgs {
-		s := sksAt(c, r.Address, r.ServerURI)
+		s := sksAt(c, local, r.Address, r.ServerURI)
 		if s == nil || !s.UsePushModel {
 			continue
 		}

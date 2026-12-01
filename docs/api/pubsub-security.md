@@ -284,7 +284,7 @@ type KeyPusher struct {
 
 	// from the KeyService
 
-	// an update was refused: it may be in the store
+	// the store refused an update or a removed SecurityGroup, and may not have the targets
 
 }
 ```
@@ -301,7 +301,7 @@ Every target has a goroutine of its own, which opens one session per round and p
 func NewKeyPusher(ks *KeyService, cfg KeyPusherConfig) (*KeyPusher, error)
 ```
 
-NewKeyPusher returns a KeyPusher for the SecurityGroups of ks, without push targets but those of the Store of cfg. A SecurityGroup that is removed from ks is disconnected from its targets. Close ends it. It fails when the Store cannot be loaded or holds a push target AddPushTarget refuses.
+NewKeyPusher returns a KeyPusher for the SecurityGroups of ks, without push targets but those of the Store of cfg. A SecurityGroup that is removed from ks is disconnected from its targets. Close ends it. It fails when the Store cannot be loaded, holds a push target AddPushTarget refuses, or holds a SecurityGroup that ks does not have and cannot be written.
 
 #### func (KeyPusher) AddFolder
 
@@ -436,8 +436,8 @@ type KeyPusherConfig struct {
 	// Store, if set, has the push targets, their folders and the
 	// SecurityGroups connected to them: NewKeyPusher adds them, and every
 	// change is made when it is durable (Bad_InternalError when the store
-	// refuses it). A SecurityGroup that the KeyService no longer has is not
-	// connected. The keys of the connected ones are pushed at once. Use a
+	// refuses it). A SecurityGroup that the KeyService no longer has is
+	// disconnected. The keys of the connected ones are pushed at once. Use a
 	// KeyService of OpenKeyService.
 	Store PushTargetStore
 	// OnError, if set, is called with the error of every failed push, and of
@@ -1147,6 +1147,10 @@ type StoredGroup struct {
 	// if no keys are requested" (Part 14 §8.3.2).
 	LastTokenID uint32
 	Since       time.Time
+	// Instance tells the SecurityGroup from others with its id, before and
+	// after it: AddSecurityGroup makes one. It is empty for a group of a
+	// store without instances.
+	Instance string
 }
 ```
 
@@ -1158,6 +1162,11 @@ StoredGroup is what a SecurityGroupStore keeps of a SecurityGroup: its configura
 type StoredTarget struct {
 	PushTarget
 	SecurityGroups []string
+	// Instances are the StoredGroup.Instance of the SecurityGroups, by
+	// SecurityGroupId: a KeyPusher connects the target to these only. A store
+	// that does not keep them returns nil, and the target is connected to the
+	// SecurityGroups with the ids.
+	Instances map[string]string
 }
 ```
 

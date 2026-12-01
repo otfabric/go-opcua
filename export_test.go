@@ -323,3 +323,6 @@ func TestingNewNetworkBrowser(conns []mdns.PacketConn, skipped []error, cfg Netw
 
 // TestingEvent hands the browser an event.
 func (b *NetworkBrowser) TestingEvent(e mdns.Event) { b.onEvent(e) }
+
+// TestingSetSessionCertificate sets the server certificate of the session.
+func (c *Client) TestingSetSessionCertificate(der []byte) { c.Session().serverCertificate = der }

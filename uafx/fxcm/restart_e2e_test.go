@@ -3,12 +3,15 @@
 package fxcm_test
 
 import (
+	"fmt"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/otfabric/go-opcua/internal/testutil/fxtest"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx"
@@ -142,6 +145,136 @@ func TestNamespaceReorderE2E(t *testing.T) {
 	}
 }
 
+// TestNamespaceReorderLiveE2E: an AutomationComponent restarts with another
+// NamespaceArray under a live ConnectionManager. Every step addresses the
+// endpoint where it is now; the node at the NodeId it had is not touched.
+func TestNamespaceReorderLiveE2E(t *testing.T) {
+	t.Parallel()
+	for _, store := range []bool{true, false} {
+		for _, action := range []uafx.FxProcess{uafx.ActionEstablishConnectionsEnabled, uafx.ActionRemoveConnections, uafx.ActionDisableConnections, uafx.ActionEnableConnections} {
+			t.Run(fmt.Sprintf("%v store %v", action, store), func(t *testing.T) {
+				t.Parallel()
+				storeB := &fxstore.MemoryStore{}
+				a := newAC(t, "a", fxserver.ConnectionOptions{Store: &fxstore.MemoryStore{}})
+				b := newAC(t, "b", fxserver.ConnectionOptions{Store: storeB})
+				opts := fxcm.Options{}
+				if store {
+					opts.Store = &fxstore.MemoryStore{}
+				}
+				m := newManager(t, opts)
+				k := persistentSet(t, m, a, b)
+				old := ownEndpoint(t, b)
+				if action == uafx.ActionEnableConnections {
+					res := process(t, m, uafx.ActionDisableConnections, k)
+					require.Equal(t, fxcm.StateReady, res.State, "%+v", res.Failures)
+				}
+				b.stop()
+				b2 := buildAC(t, "b", fxserver.ConnectionOptions{Store: storeB}, "", b.port, func(srv *server.Server) {
+					srv.AddNamespace(server.NewNodeNameSpace(srv, b.uri))
+					srv.AddNamespace(server.NewNodeNameSpace(srv, "urn:go-opcua:fxcm:first"))
+				})
+				moved := ownEndpoint(t, b2)
+				require.False(t, old.Equal(moved))
+				ns, err := b2.srv.Namespace(int(old.Namespace()))
+				require.NoError(t, err)
+				ns.AddNode(server.NewFolderNode(old, "ToA"))
+
+				res := process(t, m, action, k)
+				require.Equal(t, fxcm.StateReady, res.State, "%+v", res.Failures)
+				assert.NotNil(t, b2.srv.Node(old))
+				st, _ := m.Status(k)
+				if action == uafx.ActionRemoveConnections {
+					assert.Empty(t, b2.endpoints())
+					assert.Empty(t, st.Endpoints)
+					return
+				}
+				assert.True(t, ownEndpoint(t, b2).Equal(moved) || !store, "kept in place")
+				require.Len(t, st.Endpoints, 2)
+				for _, e := range st.Endpoints {
+					assert.Equal(t, fxcm.KnownOwned, e.Class)
+					if e.ServerURI == b.uri {
+						assert.True(t, e.NodeID.Equal(ownEndpoint(t, b2)), "%v", e.NodeID)
+					}
+				}
+				ep := ownEndpoint(t, b2)
+				require.Eventually(t, func() bool {
+					now, ok := b2.conns.Status(ep)
+					return ok && (now == uafx.ConnectionEndpointReady) == (action == uafx.ActionDisableConnections)
+				}, 20*time.Second, 5*time.Millisecond)
+			})
+		}
+	}
+}
+
+// TestIncarnationReadE2E: an endpoint without a CreationTime whose evidence
+// cannot be read is not closed or enabled, and is when it can be read again.
+func TestIncarnationReadE2E(t *testing.T) {
+	t.Parallel()
+	for _, action := range []uafx.FxProcess{uafx.ActionRemoveConnections, uafx.ActionDisableConnections, uafx.ActionEnableConnections} {
+		t.Run(action.String(), func(t *testing.T) {
+			t.Parallel()
+			a, b := newAC(t, "a", fxserver.ConnectionOptions{}), newAC(t, "b", fxserver.ConnectionOptions{})
+			d := newHookDialer()
+			var fail atomic.Bool
+			var sent atomic.Int32
+			d.fault = func(method string, addr fxcm.ServerAddress) error {
+				if fail.Load() && method == "Read" && addr.Address == b.url {
+					return ua.StatusBadTimeout
+				}
+				if fail.Load() && method == "Call" && addr.Address == b.url {
+					sent.Add(1)
+				}
+				return nil
+			}
+			m := newManager(t, fxcm.Options{Dialer: d})
+			cfg, err := m.Add(e2eConf(t, "Set", a, b))
+			require.NoError(t, err)
+			k := cfg.Key()
+			res := process(t, m, uafx.ActionEstablishConnectionsEnabled, k)
+			require.Equal(t, fxcm.StateReady, res.State, "%+v", res.Failures)
+			ep := ownEndpoint(t, b)
+			fail.Store(true)
+			res = process(t, m, action, k)
+			require.Equal(t, fxcm.StateError, res.State, "%+v", res)
+			require.Zero(t, sent.Load(), "nothing is sent")
+			require.True(t, ownEndpoint(t, b).Equal(ep))
+			require.Empty(t, res.Unresolved)
+			st, _ := m.Status(k)
+			require.True(t, hasClass(st, fxcm.KnownOwned), "%+v", st.Endpoints)
+			require.False(t, hasClass(st, fxcm.Unverified) || hasClass(st, fxcm.Unresolved), "%+v", st.Endpoints)
+			fail.Store(false)
+			res = process(t, m, action, k)
+			require.Equal(t, fxcm.StateReady, res.State, "%+v", res.Failures)
+		})
+	}
+}
+
+// TestIncarnationServerE2E: an endpoint is not closed on another server than
+// the one its record was made with.
+func TestIncarnationServerE2E(t *testing.T) {
+	t.Parallel()
+	a, b := newAC(t, "a", fxserver.ConnectionOptions{}), newAC(t, "b", fxserver.ConnectionOptions{})
+	d := newHookDialer()
+	m := newManager(t, fxcm.Options{Dialer: d, Store: &fxstore.MemoryStore{}})
+	cfg, err := m.Add(e2eConf(t, "Set", a, b))
+	require.NoError(t, err)
+	res := process(t, m, uafx.ActionEstablishConnectionsEnabled, cfg.Key())
+	require.Equal(t, fxcm.StateReady, res.State, "%+v", res.Failures)
+	fxcm.DropSessions(m)
+	d.ident = func(id fxcm.ServerIdentity) fxcm.ServerIdentity {
+		if id.ApplicationURI == b.uri {
+			id.ApplicationURI = "urn:go-opcua:fxcm:replaced"
+		}
+		return id
+	}
+	res = process(t, m, uafx.ActionRemoveConnections, cfg.Key())
+	require.Equal(t, fxcm.StateError, res.State, "%+v", res)
+	require.Equal(t, []string{"ToA"}, b.endpoints(), "not closed")
+	require.Empty(t, a.endpoints())
+	st, _ := m.Status(cfg.Key())
+	require.True(t, hasClass(st, fxcm.Unresolved), "%+v", st.Endpoints)
+}
+
 // TestReplacedIncarnationE2E (§6.5, §6.6.2 Table 74): an AutomationComponent
 // restarts and shows, under the Name and at the NodeId of an endpoint the
 // Manager recorded, with our ConnectionManagerApplicationUri, an endpoint
@@ -183,4 +316,55 @@ func TestReplacedIncarnationE2E(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestUnmarkedIncarnationE2E: an endpoint whose record has no CreationTime (no
+// Store here) is not closed or enabled when it shows another ConnectionManager.
+func TestUnmarkedIncarnationE2E(t *testing.T) {
+	t.Parallel()
+	t.Run("ConnectionManagerApplicationUri", func(t *testing.T) {
+		t.Parallel()
+		a, b := newAC(t, "a", fxserver.ConnectionOptions{}), newAC(t, "b", fxserver.ConnectionOptions{})
+		m := newManager(t, fxcm.Options{})
+		cfg, err := m.Add(e2eConf(t, "Set", a, b))
+		require.NoError(t, err)
+		k := cfg.Key()
+		res := process(t, m, uafx.ActionEstablishConnectionsEnabled, k)
+		require.Equal(t, fxcm.StateReady, res.State, "%+v", res.Failures)
+		ep := ownEndpoint(t, b)
+		uri := childNamed(t, b, ep, "ConnectionManagerApplicationUri")
+		require.NoError(t, b.srv.Node(uri).SetAttribute(ua.AttributeIDValue, &ua.DataValue{EncodingMask: ua.DataValueValue, Value: ua.MustVariant("urn:other")}))
+		res = process(t, m, uafx.ActionRemoveConnections, k)
+		require.Equal(t, fxcm.StateError, res.State, "%+v", res)
+		require.True(t, ownEndpoint(t, b).Equal(ep), "not closed")
+		st, _ := m.Status(k)
+		require.True(t, hasClass(st, fxcm.Unresolved), "%+v", st.Endpoints)
+	})
+	t.Run("RelatedEndpoint", func(t *testing.T) {
+		t.Parallel()
+		a, b := newAC(t, "a", fxserver.ConnectionOptions{}), newAC(t, "b", fxserver.ConnectionOptions{})
+		m := newManager(t, fxcm.Options{})
+		cfg, err := m.Add(presetConf(t, a, b))
+		require.NoError(t, err)
+		k := cfg.Key()
+		res := process(t, m, uafx.ActionEstablishConnectionsEnabled, k)
+		require.Equal(t, fxcm.StateReady, res.State, "%+v", res.Failures)
+		rel := b.srv.Node(childNamed(t, b, b.id(fxtest.ConnPreset), "RelatedEndpoint"))
+		ns := uafx.NamespaceIndexes{Data: e2eData, AC: e2eAC}
+		related := func() *uafx.RelatedEndpoint {
+			v, err := uafx.DecodeStructure(rel.Value().Value.Value().(*ua.ExtensionObject), ns)
+			require.NoError(t, err)
+			return v.(*uafx.RelatedEndpoint)
+		}
+		other := related()
+		other.Address = "opc.tcp://other:4840"
+		eo, err := uafx.EncodeStructure(other, ns)
+		require.NoError(t, err)
+		require.NoError(t, rel.SetAttribute(ua.AttributeIDValue, &ua.DataValue{EncodingMask: ua.DataValueValue, Value: ua.MustVariant(eo)}))
+		res = process(t, m, uafx.ActionRemoveConnections, k)
+		require.Equal(t, fxcm.StateError, res.State, "%+v", res)
+		require.Equal(t, "opc.tcp://other:4840", related().Address, "not released")
+		st, _ := m.Status(k)
+		require.True(t, hasClass(st, fxcm.Unresolved), "%+v", st.Endpoints)
+	})
 }

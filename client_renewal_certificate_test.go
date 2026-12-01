@@ -368,6 +368,29 @@ func TestClientSetTrustListAnchors(t *testing.T) {
 		require.ErrorIs(t, err, ua.StatusBadCertificateUntrusted)
 		requireTerminated(t, c, sc)
 	})
+	t.Run("HandlerBeforeRequests", func(t *testing.T) {
+		t.Parallel()
+		// A client that reconnects has a session. It sends nothing on the new
+		// channel before the server is accepted.
+		var again atomic.Bool
+		asked, answer := make(chan struct{}), make(chan struct{})
+		c := connectCovClient(t, url, renewalClientOpts(t, ep, opcua.TrustList(none), opcua.AutoReconnect(true), opcua.OnUntrustedCertificate(func([]*x509.Certificate) error {
+			if again.CompareAndSwap(true, false) {
+				close(asked)
+				<-answer
+			}
+			return nil
+		}))...)
+		old := c.SecureChannel()
+		again.Store(true)
+		c.TestingInjectChannelError(io.EOF)
+		<-asked
+		sc := c.SecureChannel()
+		require.True(t, sc == nil || sc == old, "the new channel is not used yet")
+		require.ErrorIs(t, readCurrentTime(c), ua.StatusBadServerNotConnected)
+		close(answer)
+		require.Eventually(t, func() bool { return readCurrentTime(c) == nil }, recoveryTimeout, 10*time.Millisecond)
+	})
 	t.Run("RevokedNotAccepted", func(t *testing.T) {
 		t.Parallel()
 		c := connectCovClient(t, url, renewalClientOpts(t, ep, opcua.TrustList(p.list(t)), opcua.InsecureAcceptAnyValidCertificate(),
@@ -509,6 +532,34 @@ func TestClientRecoversWithNewServerCertificate(t *testing.T) {
 			require.True(t, pc.Verified)
 		})
 	}
+}
+
+// TestClientServerCertificateOfSession: a session is not activated again on a
+// channel to a server with another certificate than the session was created
+// with; the client creates a new one.
+func TestClientServerCertificateOfSession(t *testing.T) {
+	t.Parallel()
+	p := newRenewalPKI(t, 12*time.Hour, 12*time.Hour, 12*time.Hour, 12*time.Hour)
+	_, ep, url := renewalServer(t, p.server)
+	c := connectCovClient(t, url, renewalClientOpts(t, ep, opcua.TrustList(p.list(t)), opcua.AutoReconnect(true))...)
+	for _, other := range []bool{false, true} {
+		old := c.TestingSessionAuthToken()
+		if other {
+			c.TestingSetSessionCertificate(p.leaf(t, 12*time.Hour).Cert)
+		}
+		sc := c.SecureChannel()
+		c.TestingInjectChannelError(io.EOF)
+		require.Eventually(t, func() bool {
+			now := c.SecureChannel()
+			return now != nil && now != sc && c.State() == opcua.Connected
+		}, recoveryTimeout, 10*time.Millisecond)
+		require.NoError(t, readCurrentTime(c))
+		require.Equal(t, other, !c.TestingSessionAuthToken().Equal(old))
+	}
+
+	// Nor by the application.
+	c.TestingSetSessionCertificate(p.leaf(t, 12*time.Hour).Cert)
+	require.ErrorIs(t, c.ActivateSession(context.Background(), c.Session()), ua.StatusBadSecurityChecksFailed)
 }
 
 // TestIsSecurityFailure: the errors after which the client fetches the

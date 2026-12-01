@@ -262,12 +262,22 @@ func (s *ViewService) BrowseNext(ctx context.Context, sc *uasc.SecureChannel, r 
 	}, nil
 }
 
-func suitableRef(srv *Server, desc *ua.BrowseDescription, ref *ua.ReferenceDescription) bool {
+// refFilter tells the References that a BrowseDescription asks for.
+type refFilter struct {
+	srv  *Server
+	desc *ua.BrowseDescription
+	// types are the ReferenceTypes asked for, resolved with the first
+	// Reference that is of another type than the one of desc.
+	types map[string]bool
+}
+
+func (f *refFilter) suitable(ref *ua.ReferenceDescription) bool {
+	srv, desc := f.srv, f.desc
 	if !suitableDirection(desc.BrowseDirection, ref.IsForward) {
 		srv.cfg.logger.Debug("not suitable because of direction", "ref", ref)
 		return false
 	}
-	if !suitableRefType(srv, desc.ReferenceTypeID, ref.ReferenceTypeID, desc.IncludeSubtypes) {
+	if !f.suitableType(ref.ReferenceTypeID) {
 		srv.cfg.logger.Debug("not suitable because of ref type", "ref", ref)
 		return false
 	}
@@ -335,20 +345,26 @@ func suitableDirection(bd ua.BrowseDirection, isForward bool) bool {
 	}
 }
 
-func suitableRefType(srv *Server, ref1, ref2 *ua.NodeID, subtypes bool) bool {
-	if ref1 == nil || ref1.Equal(ua.NewNumericNodeID(0, 0)) {
+func (f *refFilter) suitableType(typ *ua.NodeID) bool {
+	want := f.desc.ReferenceTypeID
+	if want == nil || want.Equal(ua.NewNumericNodeID(0, 0)) {
 		// refType is not specified in browse description. Return all types
 		return true
 	}
-	if ref1.Equal(ref2) {
+	if want.Equal(typ) {
 		return true
 	}
 	// Part 4: when IncludeSubtypes is false, only the exact ReferenceType matches.
-	if !subtypes {
+	if !f.desc.IncludeSubtypes {
 		return false
 	}
-	oktypes := getSubRefs(srv, ref1)
-	return slices.ContainsFunc(oktypes, func(nid *ua.NodeID) bool { return nid.Equal(ref2) })
+	if f.types == nil {
+		f.types = map[string]bool{}
+		for _, t := range getSubRefs(f.srv, want) {
+			f.types[t.String()] = true
+		}
+	}
+	return f.types[typ.String()]
 }
 
 func getSubRefs(srv *Server, nid *ua.NodeID) []*ua.NodeID {

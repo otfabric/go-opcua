@@ -353,3 +353,32 @@ func TestSubscription_LifetimeExpiry(t *testing.T) {
 	srv.SubscriptionService.Mu.Unlock()
 	require.False(t, stillThere, "expired subscription must be removed")
 }
+
+// TestCloseSession_Ended: CloseSession of a session that has ended leaves the
+// subscriptions that were kept for a transfer.
+func TestCloseSession_Ended(t *testing.T) {
+	for name, end := range map[string]func(*Server, *session){
+		"closed":   func(s *Server, sess *session) { require.NotNil(t, s.sb.closeID(sess.ID)) },
+		"timeout":  func(s *Server, sess *session) { require.Len(t, s.sb.reapExpired(time.Now().Add(time.Hour)), 1) },
+		"the same": func(s *Server, sess *session) { require.NoError(t, s.sb.Close(sess.AuthTokenID)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := newTestServer()
+			ss, sub, hdr := newTestSubscription(srv)
+			sc := uasc.NewCryptoChannel(&uasc.Config{SecurityMode: ua.MessageSecurityModeSign, SecurityPolicyURI: ua.SecurityPolicyURIBasic256Sha256})
+			sub.Session.channel.Store(sc)
+			svc := &SessionService{srv: srv}
+			closeOn := func(sc *uasc.SecureChannel) error {
+				_, err := svc.CloseSession(context.Background(), sc, &ua.CloseSessionRequest{RequestHeader: hdr, DeleteSubscriptions: true}, 1)
+				return err
+			}
+			require.ErrorIs(t, closeOn(scNone()), ua.StatusBadSecureChannelIDInvalid)
+			end(srv, sub.Session)
+			require.ErrorIs(t, closeOn(scNone()), ua.StatusBadSessionIDInvalid)
+			require.ErrorIs(t, closeOn(sc), ua.StatusBadSessionIDInvalid)
+			ss.Mu.Lock()
+			defer ss.Mu.Unlock()
+			require.Contains(t, ss.Subs, sub.ID)
+		})
+	}
+}

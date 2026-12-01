@@ -150,10 +150,10 @@ func TestHTTPSServerClosing(t *testing.T) {
 	// A request whose client went away gives no response.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	require.Nil(t, s.hs.handle(ctx, "", body, false))
+	require.Nil(t, s.hs.handle(ctx, "", "", body, false))
 
 	require.NoError(t, s.Close())
-	require.Nil(t, s.hs.handle(context.Background(), "", body, false), "the server has closed")
+	require.Nil(t, s.hs.handle(context.Background(), "", "", body, false), "the server has closed")
 
 	rec := &recorder{header: http.Header{}}
 	s.hs.ServeHTTP(rec, &http.Request{Method: http.MethodPost})
@@ -235,7 +235,7 @@ func TestHTTPSModesConfig(t *testing.T) {
 	require.NoError(t, err)
 	https := []Option{HTTPSEndPoint("localhost", 0), ListenHTTPSOn("127.0.0.1:0")}
 	// A server with opc.wss alone and an address to listen on for opc.https.
-	listenOnly := []Option{WebSocketEndPoint("localhost", 0), ListenWebSocketOn("127.0.0.1:0"), ListenHTTPSOn("127.0.0.1:0")}
+	listenOnly := []Option{WebSocketEndPoint("localhost", 0), WebSocketOrigins("https://hmi.example.com"), ListenWebSocketOn("127.0.0.1:0"), ListenHTTPSOn("127.0.0.1:0")}
 	for _, tc := range []struct {
 		name   string
 		listen []Option

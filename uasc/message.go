@@ -202,7 +202,6 @@ func (m *Message) encodeChunks(maxBodySize, maxMessageSize, maxChunkCount uint32
 		return nil, err
 	}
 	nrChunks := (bodySize-symmetricChunkHeaderSize)/maxBodySize + 1
-	chunks := make([][]byte, nrChunks)
 
 	switch m.MessageType {
 	case "OPN":
@@ -230,6 +229,7 @@ func (m *Message) encodeChunks(maxBodySize, maxMessageSize, maxChunkCount uint32
 		if err := checkPeerLimits(dataBody.Len(), nrChunks, maxMessageSize, maxChunkCount); err != nil {
 			return nil, err
 		}
+		chunks := make([][]byte, nrChunks)
 
 		for i := uint32(0); i < nrChunks-1; i++ {
 			m.MessageSize = maxBodySize + 24

@@ -230,7 +230,7 @@ func (c *Client) deliverInOrder(ctx context.Context, sub *Subscription, p *recei
 	// So is a message received after a newer one whose gap was filled
 	// meanwhile, see fillGap.
 	if msg := res.NotificationMessage; len(msg.NotificationData) > 0 && sub.lastSeq != 0 && seqBefore(msg.SequenceNumber, sub.nextSeq) {
-		c.pendingAcks = append(c.pendingAcks, &ua.SubscriptionAcknowledgement{
+		c.addAcksNeedsSubMuxLock(&ua.SubscriptionAcknowledgement{
 			SubscriptionID: res.SubscriptionID,
 			SequenceNumber: msg.SequenceNumber,
 		})

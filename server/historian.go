@@ -47,6 +47,9 @@ type Historian struct {
 	// §5.1.2), keyed by NodeID.String(), in the order of their
 	// SourceTimestamp; created by the first insert.
 	annotations map[string]*nodeHistory
+
+	// deleted are the nodes with a store whose Node was deleted.
+	deleted map[string]bool
 }
 
 // Compile-time check that *Historian implements HistoryProvider.
@@ -102,6 +105,36 @@ func (h *Historian) EnableNode(nodeID *ua.NodeID, maxSamples int) {
 	}
 	delete(h.annotations, nodeID.String())
 	delete(h.modifications, nodeID.String())
+	delete(h.deleted, nodeID.String())
+}
+
+// nodeDeleted notes that the Node of a store was deleted: nobody has the rights
+// to its history until the application adds the Node again, or calls EnableNode
+// or EnableEvents.
+func (h *Historian) nodeDeleted(nodeID *ua.NodeID) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.stores[nodeID.String()] == nil && h.events[nodeID.String()] == nil {
+		return
+	}
+	if h.deleted == nil {
+		h.deleted = make(map[string]bool)
+	}
+	h.deleted[nodeID.String()] = true
+}
+
+// nodeAdded notes that the application added the Node of a store.
+func (h *Historian) nodeAdded(nodeID *ua.NodeID) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delete(h.deleted, nodeID.String())
+}
+
+// isDeleted reports whether the Node of a store was deleted.
+func (h *Historian) isDeleted(nodeID *ua.NodeID) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.deleted[nodeID.String()]
 }
 
 // RecordValue stores a historical sample for a node. If the node is not

@@ -73,7 +73,7 @@ func (s *DiscoveryService) GetEndpoints(ctx context.Context, sc *uasc.SecureChan
 	// then those of the requested Transport Profiles.
 	response := &ua.GetEndpointsResponse{
 		ResponseHeader: responseHeader(req.RequestHeader.RequestHandle, ua.StatusOK),
-		Endpoints:      endpointsForProfiles(endpointsForURL(s.srv.endpoints, req.EndpointURL), req.ProfileURIs),
+		Endpoints:      endpointsForProfiles(endpointsForURL(s.srv.Endpoints(), req.EndpointURL), req.ProfileURIs),
 	}
 
 	return response, nil

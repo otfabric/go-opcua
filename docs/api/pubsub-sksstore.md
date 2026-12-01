@@ -17,7 +17,7 @@ The records, by key in the namespace:
 	group/<h>   a SecurityGroup,
 	target/<h>  a push target with the SecurityGroupIds connected to it,
 	folders     the folders of push targets in their order, when there
-	            are any: each a format byte (1) and, in the OPC UA Binary
+	            are any: each a format byte (2) and, in the OPC UA Binary
 	            encoding (Part 6 §5.2), the fields of groupBody, targetBody
 	            and foldersBody.
 
@@ -32,10 +32,10 @@ const Namespace = "sks"
 Namespace is the namespace of the records in the backend.
 
 ```go
-const Schema = 1
+const Schema = 2
 ```
 
-Schema is the version of the records this package writes.
+Schema is the version of the records this package writes. It reads those of version 1, which have no instances of the SecurityGroups.
 
 ## Variables
 

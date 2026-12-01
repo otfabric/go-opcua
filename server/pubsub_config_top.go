@@ -72,7 +72,11 @@ func checkKeyService(ep *ua.EndpointDescription) error {
 // written changes nothing.
 func validKeyServices(services, old []*ua.EndpointDescription) bool {
 	return !slices.ContainsFunc(services, func(ep *ua.EndpointDescription) bool { return ep != nil && checkKeyService(ep) != nil }) ||
-		sameEncoding(&ua.WriterGroupDataType{SecurityKeyServices: services}, &ua.WriterGroupDataType{SecurityKeyServices: old})
+		sameKeyServices(services, old)
+}
+
+func sameKeyServices(a, b []*ua.EndpointDescription) bool {
+	return sameEncoding(&ua.WriterGroupDataType{SecurityKeyServices: a}, &ua.WriterGroupDataType{SecurityKeyServices: b})
 }
 
 // WithPubSubConfigurationProperties sets the ConfigurationProperties of the

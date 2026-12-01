@@ -239,8 +239,8 @@ type Options struct {
 	ConnectTimeout time.Duration
 	// MinReconnectDelay and MaxReconnectDelay bound the exponential backoff
 	// between failed connection attempts; it starts over once the client
-	// is connected. After a DISCONNECT of the broker the client waits
-	// before it reconnects (after another lost connection it reconnects at
+	// is connected. After a DISCONNECT of the broker, or a protocol error of it,
+	// the client waits before it reconnects (after another lost connection it reconnects at
 	// once), with a backoff of its own that grows while the connections
 	// last shorter than it and starts over after one that lasted longer.
 	MinReconnectDelay time.Duration
@@ -470,7 +470,7 @@ func newClient(opts Options) (*Client, error) {
 func (c *Client) run(ctx context.Context, first chan<- error) {
 	defer c.wg.Done()
 	// delay is the backoff between failed connection attempts, discDelay
-	// the wait after a DISCONNECT of the broker.
+	// the wait after a DISCONNECT of the broker or a protocol error.
 	delay := c.opts.MinReconnectDelay
 	discDelay := c.opts.MinReconnectDelay
 	connected := false
@@ -533,8 +533,10 @@ func (c *Client) run(ctx context.Context, first chan<- error) {
 			discDelay = c.opts.MinReconnectDelay
 		}
 		var de *DisconnectError
-		if errors.As(err, &de) {
-			// The broker sent DISCONNECT. Reconnecting at once after a
+		var pe *protocolError
+		if errors.As(err, &de) || errors.As(err, &pe) {
+			// The broker sent DISCONNECT, or this client ended the connection
+			// for what the broker sent. Reconnecting at once after a
 			// session takeover would take the session back from the
 			// other connection while it connects, and two clients with
 			// one identifier would take it from each other in turn.
@@ -1054,8 +1056,7 @@ func (c *Client) write(l *link, p Packet) error {
 	}
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
-	timeout := max(c.keepAlive, l.keepAlive, 10*time.Second)
-	_ = l.conn.SetWriteDeadline(time.Now().Add(timeout))
+	_ = l.conn.SetWriteDeadline(time.Now().Add(max(c.keepAlive, 10*time.Second)))
 	_, err = l.conn.Write(b)
 	if err != nil {
 		_ = l.conn.Close() // the reader notices and the client reconnects
@@ -1097,23 +1098,27 @@ func (c *Client) serve(l *link, br *bufio.Reader) error {
 	}()
 	for {
 		p, err := ReadPacketVersion(br, c.opts.MaxPacketSize, l.version)
-		if errors.Is(err, ErrTooLarge) {
-			if l.version >= Version5 {
-				// The broker ignored our Maximum Packet Size (§3.1.2.11.4).
-				err = &protocolError{reason: ReasonPacketTooLarge, err: err}
-			} else {
-				c.log.Warn("mqtt: dropped a packet above the size limit", "error", err)
-				c.lastRecv.Store(time.Now().UnixNano())
-				if err := c.ackDropped(l, err); err != nil {
-					_ = l.conn.Close()
-					return err
-				}
+		var tl *TooLargeError
+		var up *UserPropertiesError
+		switch {
+		case errors.As(err, &tl) && l.version >= Version5:
+			// The broker ignored our Maximum Packet Size (§3.1.2.11.4).
+			err = &protocolError{reason: ReasonPacketTooLarge, err: err}
+		case errors.As(err, &tl):
+			c.log.Warn("mqtt: dropped a packet above the size limit", "error", err)
+			c.lastRecv.Store(time.Now().UnixNano())
+			if err = c.ackDropped(l, tl.QoS, tl.PacketID); err == nil {
 				continue
 			}
-		} else if errors.Is(err, ErrProtocol) {
+		case errors.As(err, &up):
+			c.log.Warn("mqtt: dropped a message", "error", err)
+			c.lastRecv.Store(time.Now().UnixNano())
+			if err = c.ackDropped(l, up.QoS, up.PacketID); err == nil {
+				continue
+			}
+		case errors.Is(err, ErrProtocol):
 			err = &protocolError{reason: ReasonMalformedPacket, err: err}
-		}
-		if err == nil {
+		case err == nil:
 			c.lastRecv.Store(time.Now().UnixNano())
 			err = c.handle(l, p)
 		}
@@ -1129,21 +1134,33 @@ func (c *Client) serve(l *link, br *bufio.Reader) error {
 	}
 }
 
-// ackDropped acknowledges a QoS 1 or 2 PUBLISH that was dropped for its
-// size (MQTT 3.1.1): unacknowledged, the broker would keep it in flight
-// for good and, once its in-flight window is full, deliver nothing more.
-func (c *Client) ackDropped(l *link, err error) error {
-	var tl *TooLargeError
-	if !errors.As(err, &tl) || tl.PacketID == 0 {
+// ackDropped acknowledges a QoS 1 or 2 PUBLISH, which has a packet identifier,
+// that was dropped: unacknowledged, the broker would keep it in flight for good
+// and, once its in-flight window is full, deliver nothing more.
+func (c *Client) ackDropped(l *link, qos byte, id uint16) error {
+	switch {
+	case id == 0:
 		return nil
+	case qos == 1:
+		return c.write(l, &Ack{Kind: TypePuback, PacketID: id})
 	}
-	if tl.QoS == 1 {
-		return c.write(l, &Ack{Kind: TypePuback, PacketID: tl.PacketID})
+	if _, err := c.receivedQoS2(l, id); err != nil {
+		return err
 	}
+	return c.write(l, &Ack{Kind: TypePubrec, PacketID: id})
+}
+
+// receivedQoS2 notes a QoS 2 PUBLISH, whose PUBREL is expected, and reports
+// whether it was noted before.
+func (c *Client) receivedQoS2(l *link, id uint16) (bool, error) {
 	c.mu.Lock()
-	c.qos2[tl.PacketID] = true // its PUBREL is expected
-	c.mu.Unlock()
-	return c.write(l, &Ack{Kind: TypePubrec, PacketID: tl.PacketID})
+	defer c.mu.Unlock()
+	seen := c.qos2[id]
+	if !seen && l.version >= Version5 && len(c.qos2) >= c.recvMax {
+		return false, violation(ReasonReceiveMaximumExceeded, "more than %d unacknowledged QoS 2 publications", c.recvMax)
+	}
+	c.qos2[id] = true
+	return seen, nil
 }
 
 func (c *Client) keepAliveLoop(l *link, stop <-chan struct{}) {
@@ -1308,15 +1325,11 @@ func (c *Client) handlePublish(l *link, p *Publish) error {
 		c.enqueue(msg)
 		return err
 	case 2:
-		c.mu.Lock()
-		seen := c.qos2[p.PacketID]
-		if !seen && l.version >= Version5 && len(c.qos2) >= c.recvMax {
-			c.mu.Unlock()
-			return violation(ReasonReceiveMaximumExceeded, "more than %d unacknowledged QoS 2 publications", c.recvMax)
+		seen, err := c.receivedQoS2(l, p.PacketID)
+		if err != nil {
+			return err
 		}
-		c.qos2[p.PacketID] = true
-		c.mu.Unlock()
-		err := c.write(l, &Ack{Kind: TypePubrec, PacketID: p.PacketID})
+		err = c.write(l, &Ack{Kind: TypePubrec, PacketID: p.PacketID})
 		if !seen {
 			c.enqueue(msg)
 		}

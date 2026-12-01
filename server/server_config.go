@@ -635,6 +635,11 @@ func WithResponseWriteTimeout(d time.Duration) Option {
 // answers; it never drops a request. Publish requests that are waiting for
 // a notification do not count.
 //
+// The clients of opc.https and of opcua+uajson share one SecureChannel each
+// per SecurityPolicy (Part 6 §7.4.1). There the bound is that of each Session,
+// and of the requests without a Session of each network address; the channel
+// has 16 times as many.
+//
 // The default is 256. Zero or a negative value selects the default.
 func WithMaxPendingResponses(n int) Option {
 	return func(s *serverConfig) error {

@@ -189,7 +189,9 @@ type Options struct {
 	// ConnectTimeout bounds one connection attempt (dial to begin).
 	ConnectTimeout time.Duration
 	// MinReconnectDelay and MaxReconnectDelay bound the exponential backoff
-	// between connection attempts.
+	// between connection attempts, and that after connections the broker closed,
+	// that ended for a protocol error or that did not last; the client reconnects
+	// at once after the loss of another one.
 	MinReconnectDelay time.Duration
 	MaxReconnectDelay time.Duration
 	// MaxFrameSize is the largest frame the client accepts (at least 512).
@@ -254,7 +256,8 @@ type link struct {
 	state          linkState
 	handle         uint32
 	remoteHandle   uint32
-	credit         uint32
+	credit         uint32 // of a receiver: what the peer was told
+	granting       bool   // a receiver: the next flow gives the whole credit
 	deliveryCount  uint32
 	maxMessageSize uint64
 	peerSettled    bool // the peer sends pre-settled deliveries
@@ -316,7 +319,8 @@ type conn struct {
 	nextDeliveryID       uint32
 	remoteIncomingWindow uint32
 	nextIncomingID       uint32
-	incomingWindow       uint32
+	incomingWindow       uint32 // what the peer was told
+	reopening            bool   // the next flow opens it
 
 	handles   map[uint32]*link // ours
 	remote    map[uint32]*link // by the peer's handle
@@ -520,7 +524,10 @@ func (c *Client) waitLocked(ctx context.Context) error {
 // run keeps the client connected until Close.
 func (c *Client) run(ctx context.Context, first chan<- error) {
 	defer c.wg.Done()
+	// delay is the backoff between failed connection attempts, wait the one
+	// after connections that did not last or that were ended for an error.
 	delay := c.opts.MinReconnectDelay
+	wait := c.opts.MinReconnectDelay
 	connected := false
 	for {
 		attemptCtx := ctx
@@ -556,7 +563,9 @@ func (c *Client) run(ctx context.Context, first chan<- error) {
 		if c.opts.OnConnect != nil {
 			c.opts.OnConnect()
 		}
+		up := time.Now()
 		err = c.serve(cs)
+		short := time.Since(up) < wait
 		c.detach(cs)
 		select {
 		case <-c.done:
@@ -566,6 +575,19 @@ func (c *Client) run(ctx context.Context, first chan<- error) {
 		c.log.Debug("amqp: connection lost", "server", c.addr, "error", err)
 		if c.opts.OnConnectionLost != nil {
 			c.opts.OnConnectionLost(err)
+		}
+		// The wait starts over after a connection that lasted at least that
+		// long, and grows while they do not.
+		if !short {
+			wait = c.opts.MinReconnectDelay
+		}
+		var ce *ConnectError
+		var pc *peerClose
+		if short || errors.As(err, &ce) || errors.As(err, &pc) || errors.Is(err, ErrProtocol) {
+			if !c.sleep(ctx, true, wait) {
+				return
+			}
+			wait = min(wait*2, c.opts.MaxReconnectDelay)
 		}
 	}
 }
@@ -748,7 +770,7 @@ func (c *Client) connect(ctx context.Context) (*conn, error) {
 		dead:                 make(chan struct{}),
 		writerDone:           make(chan struct{}),
 		wake:                 make(chan struct{}, 1),
-		maxFrame:             max(peer.MaxFrameSize, MinMaxFrameSize),
+		maxFrame:             clampFrameSize(peer.MaxFrameSize),
 		remoteIdle:           time.Duration(peer.IdleTimeout) * time.Millisecond,
 		handleMax:            pb.HandleMax,
 		remoteChannel:        f.Channel,
@@ -761,6 +783,12 @@ func (c *Client) connect(ctx context.Context) (*conn, error) {
 		unsettled:            map[uint32]*outDelivery{},
 	}
 	return cs, nil
+}
+
+// clampFrameSize is the largest frame sent to a peer whose max-frame-size is size:
+// at least MinMaxFrameSize (§2.4.1), and an int where that has 32 bits.
+func clampFrameSize(size uint32) uint32 {
+	return min(max(size, MinMaxFrameSize), math.MaxInt32)
 }
 
 // sasl performs the SASL exchange (Part 5 §5.3.2).
@@ -917,7 +945,7 @@ func (c *Client) attachLink(cs *conn, l *link) {
 	}
 	l.name = fmt.Sprintf("%s-%s-%d", c.opts.ContainerID, kind, c.nextName)
 	l.cs, l.state, l.handle, l.err = cs, linkAttaching, h, nil
-	l.credit, l.deliveryCount, l.maxMessageSize, l.drain = 0, 0, 0, false
+	l.credit, l.granting, l.deliveryCount, l.maxMessageSize, l.drain = 0, false, 0, 0, false
 	cs.handles[h] = l
 	cs.attaching[l.name] = l
 	a := &Attach{Name: l.name, Handle: h, Role: l.role, RcvSettleMode: ReceiverSettleFirst, Properties: c.opts.LinkProperties}
@@ -1054,8 +1082,7 @@ func (c *Client) onAttach(cs *conn, a *Attach) error {
 	l.retry = c.opts.MinReconnectDelay
 	if l.role == RoleReceiver {
 		l.deliveryCount = a.InitialDeliveryCount
-		l.credit = c.opts.Credit
-		cs.queueLink(&Flow{Handle: &l.handle}, l)
+		c.replenish(cs, l)
 	}
 	c.broadcast()
 	return nil
@@ -1127,12 +1154,13 @@ func (c *Client) checkDrain(cs *conn, l *link) {
 
 func (c *Client) onTransfer(cs *conn, t *Transfer, payload []byte) (*inbound, error) {
 	// Session flow control (§2.5.6): every transfer frame counts.
-	cs.nextIncomingID++
-	if cs.incomingWindow > 0 {
-		cs.incomingWindow--
+	if cs.incomingWindow == 0 {
+		return nil, protoErr("transfer beyond the session window")
 	}
-	if cs.incomingWindow < c.opts.SessionWindow/2 {
-		cs.incomingWindow = c.opts.SessionWindow
+	cs.nextIncomingID++
+	cs.incomingWindow--
+	if cs.incomingWindow < c.opts.SessionWindow/2 && !cs.reopening {
+		cs.reopening = true
 		cs.queue(&Flow{})
 	}
 	l := cs.remote[t.Handle]
@@ -1143,12 +1171,13 @@ func (c *Client) onTransfer(cs *conn, t *Transfer, payload []byte) (*inbound, er
 		if t.DeliveryID == nil {
 			return nil, protoErr("first transfer of a delivery without delivery-id")
 		}
+		if l.credit == 0 {
+			return nil, protoErr("transfer beyond the link credit")
+		}
 		l.inDelivery, l.curID = true, *t.DeliveryID
 		l.curSettled = l.peerSettled || t.Settled != nil && *t.Settled
 		l.partial, l.size, l.dropping = nil, 0, false
-		if l.credit > 0 {
-			l.credit--
-		}
+		l.credit--
 		l.deliveryCount++
 	} else if t.Settled != nil && *t.Settled {
 		l.curSettled = true
@@ -1203,8 +1232,8 @@ func (c *Client) onTransfer(cs *conn, t *Transfer, payload []byte) (*inbound, er
 
 // replenish gives a receiver link its credit back when half is used.
 func (c *Client) replenish(cs *conn, l *link) {
-	if l.active && l.state == linkAttached && l.credit <= c.opts.Credit/2 {
-		l.credit = c.opts.Credit
+	if l.active && l.state == linkAttached && l.credit <= c.opts.Credit/2 && !l.granting {
+		l.granting = true
 		cs.queueLink(&Flow{Handle: &l.handle}, l)
 	}
 }
@@ -1324,6 +1353,13 @@ func (c *Client) reattachLater(cs *conn, l *link, delay time.Duration) {
 	c.attachLink(cs, l)
 }
 
+// minHeartbeat is the shortest interval of the empty frames that keep a
+// connection from being idle. It is a limit of this library.
+const minHeartbeat = 10 * time.Millisecond
+
+// heartbeatInterval is half the idle-time-out of the peer (§2.4.5).
+func heartbeatInterval(idle time.Duration) time.Duration { return max(idle/2, minHeartbeat) }
+
 // writer sends the frames of cs: control frames first, then the transfer
 // frames of one delivery after the other, as the link credit and the
 // session window allow, and empty frames when the connection would be
@@ -1334,7 +1370,7 @@ func (c *Client) writer(cs *conn) {
 	var heartbeat <-chan time.Time
 	var timer *time.Timer
 	if cs.remoteIdle > 0 {
-		timer = time.NewTimer(cs.remoteIdle / 2)
+		timer = time.NewTimer(heartbeatInterval(cs.remoteIdle))
 		defer timer.Stop()
 		heartbeat = timer.C
 	}
@@ -1376,7 +1412,7 @@ func (c *Client) writer(cs *conn) {
 			return
 		}
 		if timer != nil {
-			timer.Reset(cs.remoteIdle / 2)
+			timer.Reset(heartbeatInterval(cs.remoteIdle))
 		}
 		if _, ok := f.Body.(*Close); ok {
 			return // nothing may follow a close
@@ -1396,6 +1432,11 @@ func (c *Client) nextFrame(cs *conn) (*Frame, *outDelivery, bool) {
 			continue
 		}
 		return &Frame{Body: it.body}, nil, false
+	}
+	if d := cs.cur; d != nil && !d.started && d.l.credit == 0 {
+		// The credit was taken back: another delivery may go first.
+		cs.xfers = slices.Insert(cs.xfers, 0, d)
+		cs.cur = nil
 	}
 	if cs.cur == nil {
 		for i, d := range cs.xfers {
@@ -1453,6 +1494,9 @@ func (c *Client) nextFrame(cs *conn) (*Frame, *outDelivery, bool) {
 // fillFlow completes a flow frame with the current session state and, for
 // a link flow, the state of the link; false if the link is gone.
 func (c *Client) fillFlow(cs *conn, f *Flow, l *link) bool {
+	if cs.reopening {
+		cs.reopening, cs.incomingWindow = false, c.opts.SessionWindow
+	}
 	nii := cs.nextIncomingID
 	f.NextIncomingID, f.IncomingWindow = &nii, cs.incomingWindow
 	f.NextOutgoingID, f.OutgoingWindow = cs.nextOutgoingID, math.MaxUint32
@@ -1461,6 +1505,9 @@ func (c *Client) fillFlow(cs *conn, f *Flow, l *link) bool {
 	}
 	if l.cs != cs || l.state != linkAttached {
 		return false
+	}
+	if l.granting {
+		l.granting, l.credit = false, c.opts.Credit
 	}
 	h, dc, lc := l.handle, l.deliveryCount, l.credit
 	f.Handle, f.DeliveryCount, f.LinkCredit = &h, &dc, &lc

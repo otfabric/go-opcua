@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"strings"
 	"sync"
 
@@ -139,6 +140,10 @@ func (d *FileDirectory) loadLocked(dir *dirEntry) error {
 		if validName(e.Name) != ua.StatusOK {
 			continue // a name the address space cannot have
 		}
+		if d.takenLocked(dir, e.Name) {
+			d.s.cfg.logger.Warn("file directory: the NodeIds of an entry are those of other nodes", "directory", d.base, "path", childPath(dir, e.Name))
+			continue
+		}
 		c, err := d.addEntryLocked(dir, e.Name, e.Dir)
 		if err != nil {
 			return err
@@ -168,11 +173,51 @@ func (d *FileDirectory) addEntryLocked(dir *dirEntry, name string, isDir bool) (
 	return d.addFileLocked(dir, name)
 }
 
+// entryID returns the NodeId of the entry name of dir.
+func (d *FileDirectory) entryID(dir *dirEntry, name string) *ua.NodeID {
+	return ua.NewStringNodeID(dir.id().Namespace(), d.base+"/"+childPath(dir, name))
+}
+
+// entryChildren are the names of the nodes of a directory or file below its
+// Object, whose NodeIds are its own and "." and the name (childPropertyID).
+var entryChildren = func() map[string]bool {
+	names := map[string]bool{}
+	for _, p := range fileProperties {
+		names[p.name] = true
+	}
+	for _, m := range slices.Concat(fileMethods, dirMethods) {
+		names[m.Name] = true
+		names[m.Name+".InputArguments"] = true
+		names[m.Name+".OutputArguments"] = true
+	}
+	return names
+}()
+
+// takenLocked reports whether the nodes of an entry name of dir would have the
+// NodeIds of other nodes: of the application, or of another entry, as "a.Open"
+// has that of the Method Open of "a".
+func (d *FileDirectory) takenLocked(dir *dirEntry, name string) bool {
+	for i := range len(name) {
+		if name[i] == '.' && dir.children[name[:i]] != nil && entryChildren[name[i+1:]] {
+			return true
+		}
+	}
+	nid := d.entryID(dir, name)
+	if d.s.Node(nid) != nil {
+		return true
+	}
+	for c := range entryChildren {
+		if dir.children[name+"."+c] != nil || d.s.Node(childPropertyID(nid, c)) != nil {
+			return true
+		}
+	}
+	return false
+}
+
 // newEntry returns the entry name of dir, with its NodeId and BrowseName.
 func (d *FileDirectory) newEntry(dir *dirEntry, name string, isDir bool) (*dirEntry, *ua.NodeID, *ua.QualifiedName) {
 	e := &dirEntry{path: childPath(dir, name), dir: isDir, parent: dir}
-	nid := ua.NewStringNodeID(dir.id().Namespace(), d.base+"/"+e.path)
-	return e, nid, &ua.QualifiedName{NamespaceIndex: dir.id().Namespace(), Name: name}
+	return e, d.entryID(dir, name), &ua.QualifiedName{NamespaceIndex: dir.id().Namespace(), Name: name}
 }
 
 // linkLocked adds e to its directory.
@@ -301,13 +346,17 @@ func (d *FileDirectory) authorize(ctx context.Context, op, p string) ua.StatusCo
 // newEntryLocked checks a name for a new entry of dir, the argument of m:
 // "A directory with the name already exists" or a file is Bad_BrowseNameDuplicated (OPC
 // 10000-20 §4.3.3, §4.3.4: the name is the BrowseName of the Object, which
-// is unique among those dir Organizes).
+// is unique among those dir Organizes). One whose nodes would have the NodeIds
+// of others is Bad_InvalidArgument (library interpretation).
 func (d *FileDirectory) newEntryLocked(ctx context.Context, m *uamethod.Method, argument string, dir *dirEntry, name string) ua.StatusCode {
 	if sc := validName(name); sc != ua.StatusOK {
 		return methodargs.OutOfRange(ctx, sc, m, argument)
 	}
 	if _, ok := dir.children[name]; ok {
 		return ua.StatusBadBrowseNameDuplicated
+	}
+	if d.takenLocked(dir, name) {
+		return methodargs.OutOfRange(ctx, ua.StatusBadInvalidArgument, m, argument)
 	}
 	return d.authorize(ctx, m.Name, childPath(dir, name))
 }

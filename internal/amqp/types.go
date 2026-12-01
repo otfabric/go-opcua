@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"time"
 )
 
@@ -149,8 +150,18 @@ const MaxDepth = 32
 // ErrProtocol is wrapped by all errors about malformed input.
 var ErrProtocol = errors.New("amqp: protocol error")
 
+// maxErrorText bounds the text of an error about malformed input, which may quote
+// it: the text is logged and is sent to the peer, in a frame of at least
+// MinMaxFrameSize bytes. It is a limit of this library.
+const maxErrorText = 256
+
 func protoErr(format string, args ...any) error {
-	return fmt.Errorf("%w: "+format, append([]any{ErrProtocol}, args...)...)
+	// Made valid first, which may make it longer, then cut between characters.
+	text := strings.ToValidUTF8(fmt.Sprintf(format, args...), "\ufffd")
+	if len(text) > maxErrorText {
+		text = strings.ToValidUTF8(text[:maxErrorText], "")
+	}
+	return fmt.Errorf("%w: %s", ErrProtocol, text)
 }
 
 // ---------------------------------------------------------------------------

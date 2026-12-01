@@ -103,6 +103,10 @@ type channelWriter struct {
 	// waiting, set with deliver, reports whether request reqID still waits
 	// for its response: the client of an HTTPS request may have gone.
 	waiting func(reqID uint32) bool
+
+	// parked, set with deliver, is told of a request that needs no response
+	// now and is no longer in flight.
+	parked func(reqID uint32)
 }
 
 func newChannelWriter(sc *uasc.SecureChannel, conn *uacp.Conn, logger *slog.Logger, timeout time.Duration, maxPending int) *channelWriter {
@@ -148,6 +152,15 @@ func (w *channelWriter) release() {
 	case <-w.slots:
 	default:
 	}
+}
+
+// park returns the slot of request reqID, which is answered later (a Publish
+// request).
+func (w *channelWriter) park(reqID uint32) {
+	if w.parked != nil {
+		w.parked(reqID)
+	}
+	w.release()
 }
 
 // drain waits until no request is in flight and no OpenSecureChannel request

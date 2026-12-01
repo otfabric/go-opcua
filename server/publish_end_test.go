@@ -118,7 +118,7 @@ func TestDeleteSubscription_EndsPublishRequests(t *testing.T) {
 func TestDeleteSessionSubscriptions_LeavesPublishRequests(t *testing.T) {
 	f := newPublishEndFixture(t)
 	for name, end := range map[string]func(){
-		"session": func() { f.subs.deleteSessionSubscriptions(f.sess.AuthTokenID) },
+		"session": func() { f.subs.deleteSessionSubscriptions(f.sess) },
 		"server":  f.subs.deleteAll,
 	} {
 		t.Run(name, func(t *testing.T) {

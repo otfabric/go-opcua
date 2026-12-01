@@ -140,9 +140,17 @@ MajorVersion. With the JSON mapping the field names travel in the message and
 the metadata can also arrive as a `ua-metadata` message on the broker. A
 reader takes a DataSetMetaData from the network (`ua-metadata`, or a UADP
 discovery announcement) with at most 65535 fields, the most a DataSetMessage
-carries; a larger one counts as a decode error. JSON field names are looked
+carries, 4096 Structures, Enumerations and simple DataTypes each, 1024 namespaces
+with URIs of at most 1024 bytes, and 4 MiB of DataTypes and namespaces in the
+binary encoding; a larger one counts as a decode error, and an ActionMetaData with
+a larger one is ignored. The DataSets of one
+NetworkMessage have at most 1048576 fields that its DataSetMessages do not carry
+(delta frames, and key frames with fewer fields than the DataSetMetaData); the
+DataSetMessages beyond that count as decode errors and are not delivered. The
+streams of a reader keep at most 1048576 fields together; beyond that those
+heard least recently wait for their next key frame. JSON field names are looked
 up in an index of the reader's DataSetMetaData, built once for each
-DataSetMetaData.
+DataSetMetaData, as are the indexes of its DataTypes in both mappings.
 
 A reader keeps the sequence number of a writer until it took no message of
 it for two MessageReceiveTimeouts (§7.2.3); the reader goes to Error after
@@ -163,8 +171,9 @@ through the PubSubConfiguration file or the Methods is, goes on with its sequenc
 number; so do the NetworkMessages of its group and, under the same token, their
 MessageNonces. A writer is the same by the Address and PublisherId of its
 connection and its DataSetWriterId, a group by these, its WriterGroupId and
-SecurityGroupId. The numbers of the last 4096 removed components are kept, in
-memory.
+SecurityGroupId. The MessageNonces go on at another Address too: the groups of a
+PublisherId, WriterGroupId and SecurityGroupId share them, at the same time as
+well. The numbers of the last 4096 removed components are kept, in memory.
 
 `Start` opens the transports in the background. `Ready` waits until every
 running connection has opened its transport and made its first
@@ -241,6 +250,13 @@ message cannot start like one). A subscriber decompresses at most
 `DefaultJSONDecompressionLimit` (16 MiB) of a message, or what
 `WithJSONDecompressionLimit` sets; a larger, truncated or corrupt message
 is a decode error. No other OPC UA stack compresses PubSub messages yet.
+
+A connection that is lost is made again at once, after a DISCONNECT of the broker
+or a protocol error with backoff (100 ms to 30 s). A message with more than 1024
+User Properties is acknowledged and dropped. A connection that is disabled,
+removed or closed unsubscribes for at most 2 s before its transport is closed. The
+write deadline is the keep-alive of the client, 10 s at least. The numbers are
+limits of this library.
 
 ## UDP addresses
 
@@ -353,7 +369,12 @@ The AMQP transport (Part 14 §7.3.4, Annex B.3, profiles `pubsub-amqp-uadp` and
 dependencies): SASL ANONYMOUS, PLAIN and EXTERNAL (TLS client certificates),
 TLS, idle time-outs with heartbeats, multi-frame messages, credit-based flow
 control and reconnection with backoff, after which the links are attached
-again and unsettled messages are sent again.
+again and unsettled messages are sent again. After a connection that the broker
+closed, that ended for a protocol error or that did not last as long as the wait,
+the wait grows (100 ms to 30 s); other lost connections are made again at once. A
+broker that sends transfers beyond the link credit or the session window is
+disconnected, and the text of the error in a rejected outcome is at most 256 bytes
+of the description.
 
 Queue names are AMQP addresses: the publisher sends to the target address
 `QueueName` (`MetaDataQueueName` for metadata), the subscriber receives from
@@ -414,7 +435,9 @@ ActiveMQ Artemis.
 - `PublishedEvents` publish the events the server emits,
 - readers with `TargetVariables` write the received fields to variables
   (WriteIndexRange, OverrideValueHandling), and `SubscribedDataSetMirror`
-  creates variables for them,
+  creates variables for them and deletes those of fields that another
+  DataSetMetaData, or a DataSet after more than 65535 of them, does not have
+  (a limit of this library),
 - the configuration appears below `Objects/Server/PublishSubscribe`, and
   clients can change it with AddConnection, AddWriterGroup,
   AddPublishedDataItems, AddDataSetWriter, AddReaderGroup, AddDataSetReader,
@@ -457,8 +480,13 @@ ActiveMQ Artemis.
   TransportSettings or ConnectionProperties of a connection; for readers these
   are the rights to their TargetVariables. Other changes, an ElementRemove,
   Enable and Disable need none of them. The AccessRestrictions of the nodes apply to the channel
-  of the client (`Bad_SecurityModeInsufficient`, Part 3 §8.56). A configuration
-  made with the Go API is the operator's and is not checked.
+  of the client (`Bad_SecurityModeInsufficient`, Part 3 §8.56). A node that does
+  not exist yet is checked with the DefaultRolePermissions and
+  DefaultAccessRestrictions of its namespace; the permissions it gets of its own
+  later are not known. A configuration
+  made with the Go API is the operator's and is not checked. The configuration
+  Methods refuse a call without a Session, such as that of a
+  `PublishedActionMethod` (`Bad_UserAccessDenied`).
 - the rights of a client are those it has when it configures. The configuration
   is the server's then: what it publishes and writes does not change with the
   Roles of that client or the end of its session. Remove or disable a component
@@ -812,10 +840,12 @@ The MessageNonce of a secured UADP message ends with a UInt32 sequence number
 that the publisher resets to 1 for every new SecurityTokenId (Part 14
 §7.2.4.4.3.2 Table 156). go-opcua counts per writer group and token (the
 DataSetMessages, discovery announcements and Action responses of a group
-share the counter; a Requestor has one for its requests), and sends the
-messages a receiver checks together in the order of their numbers. A receiver keeps the last number it
+share the counter; a Requestor has one per SecurityGroup for its requests), and
+sends the messages a receiver checks together in the order of their numbers. A
+token that is used again (a key list that arrives late) is not counted from 1
+but goes on. A receiver keeps the last number it
 processed per publisher (for an ActionRequest the RequestorId, or without one
-the CorrelationData), WriterGroupId and token, separately for DataSetMessages,
+the CorrelationData), WriterGroupId, token and the keys of the token, separately for DataSetMessages,
 ActionRequests and ActionResponses, and ignores a message - a chunk too - whose
 number is not newer by the rule of §7.2.3, before it is reassembled,
 delivered or executed. A repeated or replayed copy of a secured message is
@@ -823,12 +853,16 @@ so ignored even when its DataSetMessage sequence number would be taken, and
 an ActionRequest is not executed again after the Responder forgot the ended
 exchange. The connection counter `NonceSequenceDiscards` counts these
 messages; ignored ActionRequests count in `ActionRequestsRejected` as well.
-The records of a token are dropped when the token leaves the KeySource.
-Discovery messages are not checked.
+The records of a token are dropped when the token leaves the KeySource the
+SecurityGroup has. A connection keeps 4096 records for each of the three kinds of
+messages of a SecurityGroup; beyond that the one that took a message least
+recently makes room. Discovery messages are not checked.
 
 For DataSetMessages the record of a publisher is discarded like the
 sequence numbers of a reader: after two MessageReceiveTimeouts of its
-readers without a message it took (kept without a MessageReceiveTimeout). A
+readers without a message taken from the publisher, under any token (kept
+without a MessageReceiveTimeout): a publisher that goes on under the next key
+keeps the record of the one before. A
 publisher that restarts and keeps using the same token, counting from 1
 again, is ignored until then; a copy of an earlier message under that token
 is taken again after such a silence, as the reader's sequence numbers are
@@ -838,6 +872,12 @@ publisher on the same token is ignored until it uses the next token (an SKS
 hands out the next one at the KeyLifetime; with static keys, give it a new
 token). The records of ActionRequests and ActionResponses are always kept
 per token, so a Requestor or Responder restarted on the same token is
+ignored until the next token; those of ActionRequests also when the connection
+is removed and one with its PublisherId is added (a changed configuration; of
+the 256 connections removed last): the records of those that had its address or
+its name, else of all of them. Connections that exist at the same time have
+records of their own, so that a Requestor may number its requests to each
+address; one that numbers those to the new address of a Responder from 1 is
 ignored until the next token. Senders whose MessageNonce has another layout
 (other policies) are not checked, nor is a sender once one of its numbers is
 a quarter of the number space or more away from the last one: a sequence does
@@ -857,7 +897,10 @@ ConnectionProperties in place of the backoff (§6.2.7.4 Table 47; the shortest o
 the connections of the SecurityGroupId, as it was when the first fetch began);
 until then the group has no keys (§5.4.5.3: PreOperational). When the
 configuration no longer has the SecurityGroupId, the Puller removes and
-closes its KeySource; `Close` removes them all. `sks.EndpointDialer` is its
+closes its KeySource; `Close` removes them all. A change of the SKSs of a
+SecurityGroupId begins a first fetch that is not done again, and a KeySource set
+by the application ends it; the Puller replaces and removes only KeySources it
+set itself (`ReplaceKeySource`). `sks.EndpointDialer` is its
 usual `Dial`: GetEndpoints on the DiscoveryUrls of the element (its
 EndpointUrl without them), the SignAndEncrypt endpoint of its
 SecurityPolicyUri (`opcua.SelectEndpoint`), its ApplicationUri checked
@@ -1138,7 +1181,16 @@ pusher, err := security.NewKeyPusher(ks, security.KeyPusherConfig{Dial: dialer.D
   never names another role. Without the function only those of namespace 0 are
   stored.
 - A SecurityGroup removed while the push targets could not be written is
-  removed from them at the next start.
+  removed from them when a SecurityGroup is added, or at the next start, which
+  fails if they cannot be written then.
+- Each SecurityGroup that is added has an instance (`StoredGroup.Instance`),
+  which the push targets connected to it are stored with
+  (`StoredTarget.Instances`): a push target is not connected to a SecurityGroup
+  that was removed and added again with the same id while there was no
+  KeyPusher. Connect it again if it is to have the keys.
+- The records have `sksstore.Schema` 2. Those of version 1 are read, as
+  SecurityGroups without instances; a library that writes version 1 refuses a
+  store of version 2 (`fxstore.ErrSchema`).
 
 Other backends implement `security.SecurityGroupStore` and
 `security.PushTargetStore`.
@@ -1358,7 +1410,10 @@ shared address of the connection. A UDP address belongs to one PubSubConnection
 (§7.3.2.1 to §7.3.2.3): an Address that another connection, or a reader of it,
 receives from is a `*ConfigError`. A socket receives what is sent to the multicast
 group it joined, not to other groups of its port that the host has joined
-(`IP_MULTICAST_ALL` and `IPV6_MULTICAST_ALL` are 0 on Linux). A Topic
+(`IP_MULTICAST_ALL` and `IPV6_MULTICAST_ALL` are 0 on Linux), and not what is
+sent to an address of the host with that port (it is bound to the group; on
+Windows, and for an IPv6 group of interface-local or link-local scope without a
+NetworkInterface, it is bound to the wildcard address and receives that too). A Topic
 (§6.4.1.6.4) is refused: it is "the unique name of the data stream from the
 Publisher", no field of a NetworkMessage in a datagram has it (§7.3.2), and the
 clause does not say how else a reader selects by it. A reader that ignored it
@@ -1611,7 +1666,8 @@ the DataSetMetaData says all of it:
 - A reader gives its RawData fields the Uncertain Status of the header, and the
   fields of a DataSetMessage with a Bad Status no value.
 - `uadp.Decode` takes fields without bounds too, which are not padded. A field is
-  bounded by 64 MiB and Structures by `ua.MaxBinaryNestingDepth`.
+  bounded by 64 MiB and Structures by `ua.MaxBinaryNestingDepth`. A field of a
+  DataType whose values take no bytes (a Structure without fields) is refused.
 
 With the Variant encoding an Uncertain field is a DataValue with its status,
 a Bad one its StatusCode (Table 34).
@@ -1631,7 +1687,9 @@ the indexes are those of the `Namespaces` of the DataSetMetaData, and without th
 they are written as they are. A URI the Subscriber does not know makes a NodeId of
 namespace 0 with the JSON text as its String identifier (§5.4.2.10). The NodeIds
 in a DataSetMetaData with `Namespaces` are always of these, also in the metadata
-messages.
+messages. The UaTypeIds a JSON message leaves out because the DataSetMetaData has
+them take, added to its Structures, at most 32 times the bytes of the message or
+16 MiB, a limit of this library; beyond that the message is malformed.
 
 The NamespaceIndexes in a UADP message are those of the `Namespaces` of its
 DataSetMetaData, and the runtime maps them from and to the array of
@@ -1861,7 +1919,8 @@ chunked. The JSON mapping has no chunks: an oversized JSON message is an
 encoding error, as is a `MaxNetworkMessageSize` too small for any chunk data.
 
 Subscribers reassemble the chunks per publisher, writer group, DataSetWriter,
-security mode, SecurityTokenId and MessageSequenceNumber. Chunks are attacker-controlled
+security mode, SecurityGroup whose keys verified the chunk, SecurityTokenId and
+MessageSequenceNumber. Chunks are attacker-controlled
 input, so the reassembly is strict and bounded; set the limits with
 `pubsub.WithChunkReassembly(uadp.ReassemblerOptions{...})`, per connection:
 
@@ -2147,7 +2206,9 @@ res, err := requestor.CallAction(ctx, pubsub.ActionTarget{
   `MaxConcurrent` exchanges per connection (default 64; more are answered
   with Bad_TooManyOperations), `Rate`/`Burst` of new requests per connection
   (default 50/s, 50; more are dropped), `MaxTimeout` caps the TimeoutHint
-  (default 60 s), `DefaultTimeout` of CallAction (10 s). Requests that cannot
+  (default 60 s), `DefaultTimeout` of CallAction (10 s). At most 256 responses of
+  a connection wait to be sent (a limit of this library): more are dropped and
+  counted as SendErrors of the group. Requests that cannot
   be decoded, are for another Responder, writer or target, or lack the
   security of the writer group get no response (§6.2.11.2.2): the Requestor
   times out.

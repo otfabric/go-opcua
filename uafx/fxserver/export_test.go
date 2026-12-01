@@ -3,6 +3,8 @@
 package fxserver
 
 import (
+	"maps"
+	"strings"
 	"time"
 
 	"github.com/otfabric/go-opcua/pubsub"
@@ -189,6 +191,30 @@ func WithLateComponent(v []byte, uri string) (out []byte, ok bool, err error) {
 	}
 	out, err = encodeComponent(cr)
 	return out, err == nil && string(out) != string(before), err
+}
+
+// OldKeys returns the records st of a store ("ac/...") as a version that did
+// not escape the names of a component path wrote them.
+func OldKeys(st map[string][]byte) (map[string][]byte, error) {
+	moved, out := map[string]movedKey{}, maps.Clone(st)
+	for k, v := range st {
+		if k, ok := strings.CutPrefix(k, "ac/pc/"); ok {
+			cr, err := decodeComponent(v)
+			if err != nil {
+				return nil, err
+			}
+			path := strings.Join(append([]string{pubsub.ComponentKind(cr.Kind).String()}, cr.Path...), "/")
+			moved["pc/"+k] = movedKey{key: "pc/" + componentKey(path), path: path}
+			delete(out, "ac/pc/"+k)
+			out["ac/pc/"+componentKey(path)] = v
+		}
+	}
+	for k, v := range st {
+		if strings.HasPrefix(k, "ac/ep/") {
+			out[k] = rekeyEndpoint(v, moved)
+		}
+	}
+	return out, nil
 }
 
 // RemovePending returns the endpoint record v in the state RemovePending.

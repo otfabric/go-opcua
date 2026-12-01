@@ -365,10 +365,11 @@ func TestSKSLists(t *testing.T) {
 	conf.SecurityKeyServer = &uafx.SecurityKeyServerAddressConf{Address: "opc.tcp://sks", ServerURI: "urn:sks", SecurityGroups: []*ua.SecurityGroupDataType{testGroup()}}
 	c := &Config{conf: conf}
 	r := SecurityGroupRecord{Address: "opc.tcp://sks", ServerURI: "urn:sks", SecurityGroupID: "g"}
-	assert.True(t, lists(c, r))
+	assert.True(t, lists(c, false, r))
 	r.Address = "opc.tcp://other"
-	assert.False(t, lists(c, r))
-	assert.False(t, lists(&Config{conf: named("t")}, r))
+	assert.False(t, lists(c, false, r))
+	assert.True(t, lists(c, true, r), "a LocalSKS is the SKS of every set")
+	assert.False(t, lists(&Config{conf: named("t")}, false, r))
 }
 
 // TestSKSRecords (design §3.2): a SecurityGroup record that does not
