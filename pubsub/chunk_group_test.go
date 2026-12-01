@@ -114,6 +114,13 @@ func TestDiscoverActionChunksOfSecurityGroups(t *testing.T) {
 		defer req.unlock()
 		return len(c.act.waiters) == 2
 	}, 5*time.Second, time.Millisecond)
+	// The waiters are there before the subscription.
+	req.lock()
+	gen, seq := c.gen, c.topicsSeq
+	req.unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	require.NoError(t, req.waitSubscribed(ctx, c, gen, seq, ""))
 
 	own, other := signedAnnouncement(t, b, meta("name1")), signedAnnouncement(t, a, meta("name2"))
 	for _, x := range mixedChunks(t, other, own) {
