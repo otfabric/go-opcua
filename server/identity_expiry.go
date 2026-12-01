@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -179,17 +180,17 @@ func (s *Server) makeAnonymous(sess *session, now time.Time) (ok bool) {
 
 // closeExpired closes a session that cannot stay as an anonymous one.
 func (s *Server) closeExpired(sess *session) {
-	s.closeKeepingSubscriptions(sess, "the user identity token of the session expired")
+	s.closeKeepingSubscriptions(sess, slog.LevelInfo, "the user identity token of a session expired: the session is closed")
 }
 
 // closeKeepingSubscriptions closes a session. Its subscriptions are kept, as
 // those of a session that timed out: the user may transfer them with a new
-// token.
-func (s *Server) closeKeepingSubscriptions(sess *session, reason string) {
+// token. It logs msg.
+func (s *Server) closeKeepingSubscriptions(sess *session, level slog.Level, msg string) {
 	if s.sb.closeID(sess.ID) == nil {
 		return
 	}
-	s.cfg.logger.Warn("session closed", "reason", reason, "session_id", sess.ID)
+	s.cfg.logger.Log(context.Background(), level, msg, "session_id", sess.ID)
 	if ss := s.SubscriptionService; ss != nil {
 		ss.releasePublishRequests(sess, ua.StatusBadSessionClosed)
 	}

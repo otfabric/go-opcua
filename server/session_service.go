@@ -13,6 +13,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/otfabric/go-opcua/internal/trustlist"
@@ -455,7 +456,7 @@ func (s *SessionService) countFailedActivation(sess *session, err error) {
 		return
 	}
 	if sess.failedActivations.Add(1) == maxFailedActivations {
-		s.srv.closeKeepingSubscriptions(sess, "too many user identity tokens were refused")
+		s.srv.closeKeepingSubscriptions(sess, slog.LevelWarn, "too many user identity tokens of a session were refused: the session is closed")
 	}
 }
 
