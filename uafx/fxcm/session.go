@@ -5,6 +5,9 @@ package fxcm
 import (
 	"context"
 	"fmt"
+	"net/url"
+	"slices"
+	"strings"
 	"sync"
 
 	"github.com/otfabric/go-opcua"
@@ -91,11 +94,19 @@ type IdentifiedSession interface {
 // reconnection and session recovery (CL-1). With a secured endpoint the
 // client verifies that the server certificate is bound to that
 // ApplicationUri.
+//
+// GetEndpoints is not secured. Without a ServerUri, which verifies the server
+// (§9.2), the client therefore connects to the host of the Address, with the
+// port and path of the EndpointUrl, and over a secured channel the certificate of
+// the server has to be for that host (opcua.VerifyServerHostName),
+// Bad_CertificateHostNameInvalid otherwise. With SecurityMode None, where nothing
+// verifies the server, the host is that of the Address too.
 type ClientDialer struct {
 	// Options are the options of every client: the ApplicationURI of the
 	// ConnectionManager (required for the ownership checks, §6.6.2), the
 	// certificate and key, the user identity. The endpoint options are
-	// added from the selected endpoint.
+	// added from the selected endpoint; its SecurityPolicy and SecurityMode
+	// take precedence over those in Options.
 	Options []opcua.Option
 	// Certificate is the DER certificate given in Options, used to select
 	// an endpoint whose policy can use it (opcua.SelectEndpoint).
@@ -118,8 +129,15 @@ func (d *ClientDialer) Dial(ctx context.Context, addr ServerAddress) (Session, e
 	if err := checkServerURI(addr, ep); err != nil {
 		return nil, err
 	}
-	opts := append([]opcua.Option{opcua.SecurityFromEndpoint(ep, d.AuthType)}, d.Options...)
-	c, err := opcua.NewClient(ep.EndpointURL, opts...)
+	// The security of the endpoint is set last again: no option of the
+	// application, such as opcua.InsecureNoSecurity for the servers of
+	// SecurityMode None, makes it less.
+	opts := slices.Concat([]opcua.Option{opcua.SecurityFromEndpoint(ep, d.AuthType)}, d.Options,
+		[]opcua.Option{opcua.SecurityPolicy(ep.SecurityPolicyURI), opcua.SecurityMode(ep.SecurityMode)})
+	if addr.ServerURI == "" {
+		opts = append(opts, opcua.VerifyServerHostName())
+	}
+	c, err := opcua.NewClient(endpointURL(addr, ep), opts...)
 	if err != nil {
 		return nil, fmt.Errorf("fxcm: client for %s: %w", addr.Address, err)
 	}
@@ -134,6 +152,30 @@ func (d *ClientDialer) Dial(ctx context.Context, addr ServerAddress) (Session, e
 	return &clientSession{c: c, peer: c, uri: uri}, nil
 }
 
+// endpointURL is the URL to connect to for the selected endpoint ep of addr. ep
+// comes from GetEndpoints, which is not secured: the client goes to another host
+// than that of the Address only when the ServerUri verifies the server it finds
+// there, which takes a secured channel.
+func endpointURL(addr ServerAddress, ep *ua.EndpointDescription) string {
+	if addr.ServerURI != "" && ep.SecurityMode != ua.MessageSecurityModeNone {
+		return ep.EndpointURL
+	}
+	u, err := url.Parse(ep.EndpointURL)
+	a, aerr := url.Parse(addr.Address)
+	if err != nil || aerr != nil || u.Host == "" {
+		return addr.Address
+	}
+	if strings.EqualFold(u.Hostname(), a.Hostname()) {
+		return ep.EndpointURL
+	}
+	host := strings.TrimSuffix(a.Host, ":"+a.Port())
+	if p := u.Port(); p != "" {
+		host += ":" + p
+	}
+	u.Host = host
+	return u.String()
+}
+
 // peerSource is the part of an opcua.Client the identity is read from.
 type peerSource interface {
 	PeerCertificate() (opcua.PeerCertificate, bool)
@@ -143,7 +185,7 @@ type peerSource interface {
 // only when the client opened its active channel with message security
 // and validated the certificate of the server, bound to the ApplicationUri
 // of the endpoint (OPC 10000-6 §6.2.2, §6.7.4). The endpoint the client
-// selected is not that evidence: its Options may change the security, and
+// selected is not that evidence: its Options may turn the validation off, and
 // a reconnect opens another channel, possibly with a renewed certificate.
 // Anything less is the identity the server reported (uri), with the
 // thumbprint of the channel's certificate when it has one.

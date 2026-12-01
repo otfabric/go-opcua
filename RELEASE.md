@@ -10,6 +10,7 @@ Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
 
 ### Added
 
+- `opcua.VerifyServerHostName`: the server certificate has to name the host of the endpoint URL (OPC 10000-4 §6.1.3).
 - `Subscription.ID`: the id of a subscription, which may be read while it is recreated.
 
 ### Changed
@@ -17,6 +18,7 @@ Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
 - A client with AutoReconnect takes a new server certificate from GetEndpoints only when it is for the application it knows, from its configuration or from its first session, and for the host of the endpoint. It keeps the last certificate and endpoint list until a session with the new one is created. With `InsecureSkipVerify` it keeps the certificate it was given.
 - `Node.References` and `Client.BrowseAll` return at most 1048576 references (`Bad_ResponseTooLarge` beyond, `Node.BrowseAll` streams more); a server may return 1000 results without a reference in a row.
 - The client slows down when the server answers every Publish request with a fault, recreates a subscription that ends again at most once per `ReconnectInterval`, and asks for at most 10000 missed notification messages in one recovery.
+- UAFX: for a ServerAddress or SecurityKeyServer without a ServerUri the sessions of `fxcm.ClientDialer` go to the host of the Address, whatever host GetEndpoints names, and over a secured channel the certificate of the server has to be for it (`Bad_CertificateHostNameInvalid`). Its `Options`, `opcua.InsecureNoSecurity` among them, no longer make the channel less secure than the SecurityMode of the ServerAddress asks for.
 
 ### Fixed
 

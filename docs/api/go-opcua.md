@@ -2953,6 +2953,16 @@ TrustedCertificates adds the CA or self-signed certificates a server certificate
 
 Use this to trust self-signed server certificates or private CAs without disabling all validation via InsecureSkipVerify. Parse certificates with Brainpool or Ed448 keys, which crypto/x509 rejects, with uapolicy.ParseCertificate.
 
+#### func VerifyServerHostName
+
+```go
+func VerifyServerHostName() Option
+```
+
+VerifyServerHostName makes the client refuse a server certificate that does not name the host of the endpoint URL: "The HostName in the URL used to connect to the Server shall be the same as one of the HostNames specified in the Certificate" (OPC 10000-4 §6.1.3 Table 100). It applies to every validation of the certificate, also those of a reconnect and a renewal, with Bad\_CertificateHostNameInvalid, and not with SecurityMode None or [InsecureSkipVerify](#func-insecureskipverify).
+
+By default the client suppresses this error, as the clause allows, and knows the server by its ApplicationUri ([SecurityFromEndpoint](#func-securityfromendpoint)). Use the option when that comes from GetEndpoints alone, which is not secured, and is not compared with one the application knows.
+
 #### func WaitForEstimatedReturnTime
 
 ```go

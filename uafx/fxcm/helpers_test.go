@@ -296,6 +296,28 @@ func TestCheckServerURI(t *testing.T) {
 	assert.True(t, strings.HasPrefix(err.Error(), "fxcm: GetEndpoints"))
 }
 
+// TestEndpointURL: the host a ClientDialer connects to (§9.2).
+func TestEndpointURL(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ address, ep, want string }{
+		{"opc.tcp://ac:4840", "opc.tcp://AC:4841/x", "opc.tcp://AC:4841/x"},
+		{"opc.tcp://ac:4840/d", "opc.tcp://other:4841/x", "opc.tcp://ac:4841/x"},
+		{"opc.tcp://ac:4840", "opc.tcp://other", "opc.tcp://ac"},
+		{"opc.tcp://ac", "opc.tcp://other:4841", "opc.tcp://ac:4841"},
+		{"opc.tcp://[::1]:4840", "opc.tcp://other:4841/x", "opc.tcp://[::1]:4841/x"},
+		{"opc.tcp://[::1]:4840", "opc.tcp://other/x", "opc.tcp://[::1]/x"},
+		{"opc.tcp://ac:4840", "", "opc.tcp://ac:4840"},
+		{"opc.tcp://ac:4840", "opc.tcp:other", "opc.tcp://ac:4840"},
+		{"opc.tcp://ac:4840", "opc.tcp://%zz", "opc.tcp://ac:4840"},
+	} {
+		ep := &ua.EndpointDescription{EndpointURL: tc.ep, SecurityMode: ua.MessageSecurityModeSign}
+		assert.Equal(t, tc.want, endpointURL(ServerAddress{Address: tc.address}, ep), "%+v", tc)
+		assert.Equal(t, tc.ep, endpointURL(ServerAddress{Address: tc.address, ServerURI: "urn:ac"}, ep))
+		ep.SecurityMode = ua.MessageSecurityModeNone
+		assert.Equal(t, tc.want, endpointURL(ServerAddress{Address: tc.address, ServerURI: "urn:ac"}, ep), "%+v", tc)
+	}
+}
+
 func TestObserverFunc(t *testing.T) {
 	var got []Event
 	ObserverFunc(func(e Event) { got = append(got, e) }).Observe(Event{Run: 7})

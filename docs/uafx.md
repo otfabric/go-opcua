@@ -1211,7 +1211,15 @@ SecurityPolicyUri (§13.2.1), checks a ServerUri that is set against the
 ApplicationUri of that endpoint (`Bad_ServerUriInvalid`, §9.2), and opens an
 `opcua.Client`, which reconnects and recovers its session (§13.1). For
 SecurityMode None its `Options` need `opcua.InsecureNoSecurity()`, as for
-any client; the Dialer does not add it. Its identity is that of the
+any client; the Dialer does not add it, and it does not make the channel of
+another SecurityMode less. GetEndpoints is not secured. The ServerUri is what
+verifies the server ("It can be used to cryptographically verify the Server",
+§9.2): set it. Without it, which §9.2 allows, the client connects to the host
+of the Address, whatever host the EndpointUrl names, and over a secured channel the
+certificate of the server has to be for that host
+(`Bad_CertificateHostNameInvalid` otherwise, OPC 10000-4 §6.1.3 Table 100,
+`opcua.VerifyServerHostName`). With SecurityMode None nothing verifies the
+server, and the host is that of the Address too. Its identity is that of the
 application: grant it the Role ConnectionAdmin on the AutomationComponents
 (Part 81 §5.9). One session per ServerAddress is shared by the runs.
 
@@ -1607,7 +1615,7 @@ the secure channel, `ServerIdentity.Authenticated`), reported (a
 which is no proof), or unavailable. The sessions of `ClientDialer` read
 it from the active channel of their client (`opcua.Client.PeerCertificate`)
 for each record and intent, not from the endpoint they selected: the
-Options may change the security of the endpoint, and a reconnect opens
+Options may turn the validation off, and a reconnect opens
 another channel, possibly with a renewed certificate. It is authenticated
 only when that channel has message security and the client validated the
 certificate against its trust list and its URI SAN against the

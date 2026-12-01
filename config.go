@@ -39,6 +39,7 @@ type serverCertValidator struct {
 	// when the configuration has none (Client.recordApplication).
 	provenURI atomic.Pointer[string]
 	https     bool // the endpoint is one of opc.https
+	hostName  bool // see VerifyServerHostName
 
 	// trustList is the list of TrustList and Client.SetTrustList, nil
 	// without one; trustListOptions are those of TrustListValidation.
