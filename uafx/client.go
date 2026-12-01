@@ -28,6 +28,7 @@ var ErrCall = errors.New("uafx: call")
 type methodClient interface {
 	NamespaceArray(ctx context.Context) ([]string, error)
 	Browse(ctx context.Context, req *ua.BrowseRequest) (*ua.BrowseResponse, error)
+	BrowseNext(ctx context.Context, req *ua.BrowseNextRequest) (*ua.BrowseNextResponse, error)
 	Call(ctx context.Context, req *ua.CallMethodRequest) (*ua.CallMethodResult, error)
 }
 
@@ -141,29 +142,74 @@ func resolveMethod(ctx context.Context, c methodClient, ac *ua.NodeID, name stri
 	if data < 0 || acNS < 0 || data > 0xffff || acNS > 0xffff {
 		return 0, nil, fmt.Errorf("%w: the server has no UAFX Data and AC namespaces", ErrCall)
 	}
+	method, err := childOf(ctx, c, ac, ua.NodeClassMethod, &ua.QualifiedName{NamespaceIndex: uint16(acNS), Name: name})
+	if err != nil {
+		return 0, nil, err
+	}
+	return uint16(data), method, nil
+}
+
+// childOf returns the component of n of the NodeClass class with the
+// BrowseName bn. It follows the continuation points of the Browse.
+func childOf(ctx context.Context, c methodClient, n *ua.NodeID, class ua.NodeClass, bn *ua.QualifiedName) (*ua.NodeID, error) {
+	if n == nil {
+		return nil, fmt.Errorf("%w: no node", ErrCall)
+	}
 	res, err := c.Browse(ctx, &ua.BrowseRequest{
 		NodesToBrowse: []*ua.BrowseDescription{{
-			NodeID: ac, BrowseDirection: ua.BrowseDirectionForward,
+			NodeID: n, BrowseDirection: ua.BrowseDirectionForward,
 			ReferenceTypeID: ua.NewNumericNodeID(0, id.HasComponent), IncludeSubtypes: true,
-			NodeClassMask: uint32(ua.NodeClassMethod), ResultMask: uint32(ua.BrowseResultMaskBrowseName),
+			NodeClassMask: uint32(class), ResultMask: uint32(ua.BrowseResultMaskBrowseName),
 		}},
 	})
 	if err != nil {
-		return 0, nil, fmt.Errorf("%w: Browse: %w", ErrCall, err)
+		return nil, fmt.Errorf("%w: Browse: %w", ErrCall, err)
 	}
-	if len(res.Results) != 1 || res.Results[0] == nil {
-		return 0, nil, fmt.Errorf("%w: Browse: %d results", ErrCall, len(res.Results))
-	}
-	if sc := res.Results[0].StatusCode; sc != ua.StatusOK {
-		return 0, nil, fmt.Errorf("%w: Browse of %v: %w", ErrCall, ac, sc)
-	}
-	for _, r := range res.Results[0].References {
-		if r != nil && r.BrowseName != nil && r.BrowseName.Name == name && int(r.BrowseName.NamespaceIndex) == acNS &&
-			r.NodeID != nil && r.NodeID.NodeID != nil && r.NodeID.NamespaceURI == "" && r.NodeID.ServerIndex == 0 {
-			return uint16(data), r.NodeID.NodeID, nil
+	results := res.Results
+	for left := maxComponents; ; {
+		if len(results) != 1 || results[0] == nil {
+			return nil, fmt.Errorf("%w: Browse: %d results", ErrCall, len(results))
 		}
+		if sc := results[0].StatusCode; sc != ua.StatusOK {
+			return nil, fmt.Errorf("%w: Browse of %v: %w", ErrCall, n, sc)
+		}
+		refs, cp := results[0].References, results[0].ContinuationPoint
+		for _, r := range refs {
+			if r != nil && r.BrowseName != nil && r.BrowseName.Name == bn.Name && r.BrowseName.NamespaceIndex == bn.NamespaceIndex &&
+				r.NodeID != nil && r.NodeID.NodeID != nil && r.NodeID.NamespaceURI == "" && r.NodeID.ServerIndex == 0 {
+				releasePoint(ctx, c, cp)
+				return r.NodeID.NodeID, nil
+			}
+		}
+		if len(cp) == 0 {
+			return nil, fmt.Errorf("%w: %v has no %s", ErrCall, n, bn.Name)
+		}
+		if left -= len(refs); len(refs) == 0 || left <= 0 {
+			releasePoint(ctx, c, cp)
+			return nil, fmt.Errorf("%w: Browse of %v: no %s in the %d references read", ErrCall, n, bn.Name, maxComponents-left)
+		}
+		next, err := c.BrowseNext(ctx, &ua.BrowseNextRequest{ContinuationPoints: [][]byte{cp}})
+		if err != nil {
+			releasePoint(ctx, c, cp)
+			return nil, fmt.Errorf("%w: BrowseNext: %w", ErrCall, err)
+		}
+		results = next.Results
 	}
-	return 0, nil, fmt.Errorf("%w: %v has no %s Method", ErrCall, ac, name)
+}
+
+// maxComponents bounds the references childOf reads of a node.
+const maxComponents = 10000
+
+// releasePoint releases the continuation point cp of a Browse (Part 4 §5.9.3),
+// also when ctx is done. A failure is of no interest: the server releases it
+// with the session.
+func releasePoint(ctx context.Context, c methodClient, cp []byte) {
+	if len(cp) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseTimeout)
+	defer cancel()
+	_, _ = c.BrowseNext(ctx, &ua.BrowseNextRequest{ReleaseContinuationPoints: true, ContinuationPoints: [][]byte{cp}})
 }
 
 // call calls method on obj and returns its result unless its status is Bad.

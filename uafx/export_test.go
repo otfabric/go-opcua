@@ -9,3 +9,6 @@ package uafx
 type InspectClient = client
 
 var InspectWith = inspect
+
+// ResolveMethod exposes resolveMethod with a client that pages.
+var ResolveMethod = resolveMethod

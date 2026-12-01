@@ -24,12 +24,30 @@ type fakeMethods struct {
 	call      *ua.CallMethodResult
 	callErr   error
 	req       *ua.CallMethodRequest
+	// nexts are the answers of BrowseNext, an error for nil; points and
+	// released what it was called with.
+	nexts            []*ua.BrowseNextResponse
+	points, released [][]byte
 }
 
 func (f *fakeMethods) NamespaceArray(context.Context) ([]string, error) { return f.nsa, f.nsaErr }
 
 func (f *fakeMethods) Browse(context.Context, *ua.BrowseRequest) (*ua.BrowseResponse, error) {
 	return f.browse, f.browseErr
+}
+
+func (f *fakeMethods) BrowseNext(ctx context.Context, req *ua.BrowseNextRequest) (*ua.BrowseNextResponse, error) {
+	if req.ReleaseContinuationPoints {
+		f.released = append(f.released, req.ContinuationPoints...)
+		return &ua.BrowseNextResponse{}, ctx.Err()
+	}
+	f.points = append(f.points, req.ContinuationPoints...)
+	res := f.nexts[0]
+	f.nexts = f.nexts[1:]
+	if res == nil {
+		return nil, errFake
+	}
+	return res, nil
 }
 
 func (f *fakeMethods) Call(_ context.Context, req *ua.CallMethodRequest) (*ua.CallMethodResult, error) {
@@ -179,4 +197,51 @@ func FuzzDecodeEstablishConnections(f *testing.F) {
 			}
 		}
 	})
+}
+
+// TestChildOfPages: the continuation points of the Browse are followed until
+// the component is found, and released on every other way out.
+func TestChildOfPages(t *testing.T) {
+	t.Parallel()
+	const name = "EstablishConnections"
+	method := newFake(name).browse.Results[0].References
+	page := func(cp byte, refs ...*ua.ReferenceDescription) *ua.BrowseResult {
+		r := &ua.BrowseResult{References: refs}
+		if cp != 0 {
+			r.ContinuationPoint = []byte{cp}
+		}
+		return r
+	}
+	next := func(r ...*ua.BrowseResult) *ua.BrowseNextResponse { return &ua.BrowseNextResponse{Results: r} }
+	for _, tc := range []struct {
+		name     string
+		first    *ua.BrowseResult
+		nexts    []*ua.BrowseNextResponse
+		points   [][]byte
+		released [][]byte
+		ok       bool
+	}{
+		{"last page", page(1, method[0]), []*ua.BrowseNextResponse{next(page(2, method[1])), next(page(0, method[2]))}, [][]byte{{1}, {2}}, nil, true},
+		{"middle page", page(1, method[0]), []*ua.BrowseNextResponse{next(page(2, method[2]))}, [][]byte{{1}}, [][]byte{{2}}, true},
+		{"first page", page(1, method...), nil, nil, [][]byte{{1}}, true},
+		{"on no page", page(1, method[0]), []*ua.BrowseNextResponse{next(page(0, method[1]))}, [][]byte{{1}}, nil, false},
+		{"empty page", page(1, method[0]), []*ua.BrowseNextResponse{next(page(2))}, [][]byte{{1}}, [][]byte{{2}}, false},
+		{"too many", page(1, make([]*ua.ReferenceDescription, maxComponents)...), nil, nil, [][]byte{{1}}, false},
+		{"BrowseNext", page(1, method[0]), []*ua.BrowseNextResponse{nil}, [][]byte{{1}}, [][]byte{{1}}, false},
+		{"no results", page(1, method[0]), []*ua.BrowseNextResponse{next()}, [][]byte{{1}}, nil, false},
+		{"status", page(1, method[0]), []*ua.BrowseNextResponse{next(&ua.BrowseResult{StatusCode: ua.StatusBadContinuationPointInvalid})}, [][]byte{{1}}, nil, false},
+	} {
+		f := newFake(name)
+		f.browse.Results[0], f.nexts = tc.first, tc.nexts
+		data, n, err := resolveMethod(context.Background(), f, fakeAC, name)
+		if tc.ok {
+			require.NoError(t, err, tc.name)
+			assert.EqualValues(t, testData, data, tc.name)
+			assert.True(t, n.Equal(fakeMethod), tc.name)
+		} else {
+			require.ErrorIs(t, err, ErrCall, tc.name)
+		}
+		assert.Equal(t, tc.points, f.points, tc.name)
+		assert.Equal(t, tc.released, f.released, tc.name)
+	}
 }

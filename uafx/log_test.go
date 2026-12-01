@@ -121,6 +121,46 @@ func TestReadLog(t *testing.T) {
 	assert.Len(t, recs, 1)
 }
 
+// TestReadLogBounds: ReadLog ends, with the records it has, on a server whose
+// continuation points do not.
+func TestReadLogBounds(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	page := func(n int, cp ...byte) *ua.CallMethodResult { return recordsResult(cp, make([]string, n)...) }
+
+	// The same point with the same records does not go on, with other records
+	// it does.
+	f := newFakeLog(recordsResult([]byte{1}, "a"), recordsResult([]byte{1}, "b"), recordsResult([]byte{1}, "b"), recordsResult(nil))
+	recs, err := readLog(ctx, f, fakeLogNode, GetRecordsRequest{})
+	require.ErrorIs(t, err, ErrCall)
+	assert.Len(t, recs, 2)
+	assert.Len(t, f.reqs, 3)
+	f = newFakeLog(recordsResult([]byte{1}, "a"), recordsResult([]byte{1}), recordsResult([]byte{1}), recordsResult(nil))
+	recs, err = readLog(ctx, f, fakeLogNode, GetRecordsRequest{})
+	require.ErrorIs(t, err, ErrCall)
+	assert.Len(t, recs, 1)
+
+	// Other points without a record.
+	var pages []*ua.CallMethodResult
+	for i := range maxLogCalls + 1 {
+		pages = append(pages, page(0, byte(i), byte(i>>8)))
+	}
+	f = newFakeLog(pages...)
+	recs, err = readLog(ctx, f, fakeLogNode, GetRecordsRequest{})
+	require.ErrorIs(t, err, ErrCall)
+	assert.Empty(t, recs)
+	assert.Len(t, f.reqs, maxLogCalls)
+
+	// Records without end, and as many as there may be.
+	f = newFakeLog(page(maxLogRecords-1, 1), page(2, 2))
+	recs, err = readLog(ctx, f, fakeLogNode, GetRecordsRequest{})
+	require.ErrorIs(t, err, ErrCall)
+	assert.Len(t, recs, maxLogRecords)
+	recs, err = readLog(ctx, newFakeLog(page(maxLogRecords-1, 1), page(1)), fakeLogNode, GetRecordsRequest{})
+	require.NoError(t, err)
+	assert.Len(t, recs, maxLogRecords)
+}
+
 // TestGetRecordsErrors: what the client refuses.
 func TestGetRecordsErrors(t *testing.T) {
 	t.Parallel()

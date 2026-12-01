@@ -2390,7 +2390,10 @@ AccessController). §5.11 recommends restricting it.
 The client: `uafx.AutomationComponentLog(ctx, c, ac)` and
 `uafx.ConnectionManagerLog(ctx, c)` find the LogObject by its BrowseName,
 `uafx.GetRecords` makes one call (`GetRecordsRequest`, `GetRecordsResult`)
-and `uafx.ReadLog` follows the continuation points.
+and `uafx.ReadLog` follows the continuation points. It returns at most
+100000 records and ends with an error on a server whose continuation
+points do not end (§5.3 makes them opaque): read a larger log with
+`GetRecords`.
 
 ```go
 logNode, err := uafx.AutomationComponentLog(ctx, c, acID)

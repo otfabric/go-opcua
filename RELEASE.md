@@ -20,12 +20,14 @@ Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
 - The client slows down when the server answers every Publish request with a fault, recreates a subscription that ends again at most once per `ReconnectInterval`, and asks for at most 10000 missed notification messages in one recovery.
 - UAFX: two addresses are aliases of one server for `fxcm.Manager` only when the ApplicationUri of both is known (authenticated or configured), or only reported by both.
 - UAFX: `fxcm.Manager` refuses a run on a server whose NamespaceArray has more than 512 entries or 32 KiB (`FxErrorResolvingNamespacesError`, `Bad_EncodingLimitsExceeded`).
+- UAFX: `uafx.ReadLog` returns at most 100000 records (`ErrCall` with the records it has beyond), and ends on a server whose continuation points do not go on.
 - UAFX: for a ServerAddress or SecurityKeyServer without a ServerUri the sessions of `fxcm.ClientDialer` go to the host of the Address, whatever host GetEndpoints names, and over a secured channel the certificate of the server has to be for it (`Bad_CertificateHostNameInvalid`). Its `Options`, `opcua.InsecureNoSecurity` among them, no longer make the channel less secure than the SecurityMode of the ServerAddress asks for.
 
 ### Fixed
 
 - UAFX: the monitor of `fxcm.Manager` polls every server by itself, so that one that does not answer does not delay the others.
 - UAFX: an operation of `fxcm.Manager` that waits for the session another one dials ends with its own context, and dials itself when the dial failed only because the other one ended.
+- UAFX: the client functions find the Methods and LogObjects of a server that pages its Browse results.
 - A session whose server certificate the client refuses is closed on the server.
 - A server certificate that is refused, or seen in a CreateSession, on a channel that was replaced meanwhile does not count for the channel that replaced it.
 
